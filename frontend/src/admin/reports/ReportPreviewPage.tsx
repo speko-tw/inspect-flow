@@ -15,14 +15,16 @@ import { StatusBadge } from '../../ui/Badge'
 import { revealElement } from '../../ui/reveal'
 import { STATUS_BADGES } from '../../ui/statusBadge'
 import {
+  UnsavedLeaveBox,
+  useUnsavedNavigationGuard,
+} from '../../ui/navigation'
+import {
   getReportPreviewSources,
   type ReportPreviewFilters,
   type ReportPreviewItem,
   type ReportPreviewPhoto,
 } from './api'
 import { EXCLUDED_PHOTO_REASON, isReportPhoto } from './generation'
-import ReportGenerationStatus from './ReportGenerationStatus'
-import { useReportGeneration } from './useReportGeneration'
 import './ReportPreviewPage.css'
 
 const EMPTY_FILTERS: ReportPreviewFilters = {}
@@ -55,8 +57,10 @@ function summarize(items: SelectableItem[]) {
 }
 
 /**
- * 專案報告頁：在前端暫存勾選，按「產生報告」才送出並建立一份預覽。
- * `canGenerate` 與後端產製端點的授權一致（project_inspection_item.edit）。
+ * 報告第一步：挑選查核項目。勾選先暫存在畫面上，按「下一步」才存進報告。
+ * `canGenerate` 與後端的授權一致（project_inspection_item.edit）。
+ * `onContinue` 成功時回傳「要導覽時才執行」的動作，讓離開確認不誤攔；
+ * 有未存的挑選時，返回報告會先問（ADM-R15）。
  */
 export function ReportSourcePicker({
   canGenerate = false,
@@ -68,17 +72,15 @@ export function ReportSourcePicker({
 }: {
   canGenerate?: boolean
   busy?: boolean
-  onContinue?: (
+  onContinue: (
     items: ReportPreviewItem[],
     excluded: Set<string>,
-  ) => Promise<void>
-  onReturn?: () => void
+  ) => Promise<(() => void) | void>
+  onReturn: () => void
   initialSelections?: string[]
   initialExcludedCaptionIds?: string[]
 }) {
   const { projectId = '' } = useParams()
-  const generation = useReportGeneration(projectId)
-  const [choosing, setChoosing] = useState(Boolean(onContinue))
   const [draft, setDraft] = useState<ReportPreviewFilters>(EMPTY_FILTERS)
   const [filters, setFilters] = useState<ReportPreviewFilters>(EMPTY_FILTERS)
   const [items, setItems] = useState<SelectableItem[]>([])
@@ -91,6 +93,15 @@ export function ReportSourcePicker({
     focus: boolean
   } | null>(null)
   const [requestVersion, setRequestVersion] = useState(0)
+  // 原本收錄、但現在已待重查而被移出的項目（載入時不勾選，並說明原因）。
+  const [dropped, setDropped] = useState<string[]>([])
+  const [loaded, setLoaded] = useState(false)
+  const [baseline] = useState(() =>
+    JSON.stringify([
+      [...initialSelections].sort(),
+      [...initialExcludedCaptionIds].sort(),
+    ]),
+  )
   const [selectionNotice, setSelectionNotice] = useState('')
   const [selectionAttempt, setSelectionAttempt] = useState(0)
   const [levelNotice, setLevelNotice] = useState('')
@@ -119,7 +130,6 @@ export function ReportSourcePicker({
   }, [dateError])
 
   useEffect(() => {
-    if (!choosing) return
     const focusFailure = focusSourceError.current
     focusSourceError.current = false
     const controller = new AbortController()
@@ -128,10 +138,18 @@ export function ReportSourcePicker({
       .then((result) => {
         if (!active) return
         setSourceError(null)
+        setLoaded(true)
+        setDropped(
+          result.items
+            .filter(
+              (item) => !item.eligible && initialIds.current.includes(item.id),
+            )
+            .map((item) => item.title),
+        )
         setItems(
           result.items.map((item) => ({
             ...item,
-            selected: initialIds.current.includes(item.id),
+            selected: item.eligible && initialIds.current.includes(item.id),
           })),
         )
         setExcludedCaptionIds(new Set(initialExcluded.current))
@@ -158,7 +176,7 @@ export function ReportSourcePicker({
       active = false
       controller.abort()
     }
-  }, [choosing, filters, projectId, requestVersion])
+  }, [filters, projectId, requestVersion])
 
   useEffect(() => {
     if (!sourceError?.focus) return
@@ -176,7 +194,20 @@ export function ReportSourcePicker({
     [items],
   )
   const totals = summarize(items)
-  const generating = busy || generation.run.phase === 'generating'
+  const dirty =
+    loaded &&
+    JSON.stringify([
+      items
+        .filter((item) => item.selected)
+        .map((item) => item.id)
+        .sort(),
+      [...excludedCaptionIds].sort(),
+    ]) !== baseline
+  const leave = useUnsavedNavigationGuard(
+    dirty,
+    '挑選的項目還沒有存進報告。確定要離開嗎？',
+  )
+  const generating = busy
   const eligibleItems = items.filter((item) => item.eligible)
   const levels = new Set(eligibleItems.map((item) => item.inspection_level))
   const canSelectAll = levels.size <= 1
@@ -212,17 +243,6 @@ export function ReportSourcePicker({
     setExpanded([])
     setFilters({ ...draft })
     setRequestVersion((version) => version + 1)
-  }
-
-  function startSelection() {
-    setChoosing(true)
-    setLoading(true)
-    focusSourceError.current = false
-    setDateError(null)
-    setSourceError(null)
-    setItems([])
-    setExcludedCaptionIds(new Set())
-    setExpanded([])
   }
 
   function retrySourceLoad() {
@@ -277,30 +297,6 @@ export function ReportSourcePicker({
     )
   }
 
-  if (!choosing) {
-    return (
-      <section
-        className="report-preview"
-        aria-labelledby="report-preview-heading"
-      >
-        <header className="report-preview-header">
-          <h2 id="report-preview-heading">報告</h2>
-          <button
-            className="report-preview-new"
-            onClick={startSelection}
-            type="button"
-          >
-            新增報告
-          </button>
-        </header>
-        <p className="report-preview-empty-state">
-          還沒有報告。先勾選要放進報告的查核項目。
-        </p>
-        <ReportGenerationStatus generation={generation} />
-      </section>
-    )
-  }
-
   return (
     <section
       className="report-preview"
@@ -313,7 +309,7 @@ export function ReportSourcePicker({
         </div>
         <button
           className="report-preview-return"
-          onClick={() => (onReturn ? onReturn() : setChoosing(false))}
+          onClick={onReturn}
           type="button"
         >
           返回報告
@@ -453,6 +449,16 @@ export function ReportSourcePicker({
           <p className="report-preview-selection-note">
             變更篩選會清除已勾選項目。
           </p>
+          {dropped.length > 0 && (
+            <Notice variant="info" className="report-warning">
+              <p>這些項目原本在報告裡，但已經不能放進報告：</p>
+              <ul>
+                {dropped.map((title) => (
+                  <li key={title}>{title}已待重查，已從本報告移除。</li>
+                ))}
+              </ul>
+            </Notice>
+          )}
           {selectionNotice && (
             <Notice
               variant="info"
@@ -540,20 +546,16 @@ export function ReportSourcePicker({
           className="report-preview-generate"
           disabled={!canGenerate || totals.items === 0 || generating}
           onClick={() =>
-            void (onContinue ?? generation.generate)(
+            void onContinue(
               items.filter((item) => item.selected),
               excludedCaptionIds,
-            )
+            ).then((proceed) => {
+              if (proceed) leave.allowNavigation(proceed)
+            })
           }
           type="button"
         >
-          {generating
-            ? onContinue
-              ? '保存中…'
-              : '產生中…'
-            : onContinue
-              ? '下一步：填寫報告資料'
-              : '產生報告'}
+          {generating ? '保存中…' : '下一步：填寫報告資料'}
         </button>
         <span
           className="report-preview-generate-help"
@@ -563,10 +565,10 @@ export function ReportSourcePicker({
             ? '你在這個專案沒有產生報告的權限，需要的話請洽專案管理人。'
             : totals.items === 0
               ? '先勾選至少一個查核項目。'
-              : '用內建示範樣板產生預覽，DOCX 與 PDF 會一起產出。'}
+              : '下一步會先存好挑選範圍，再讓你填寫報告資料。'}
         </span>
       </div>
-      <ReportGenerationStatus generation={generation} />
+      <UnsavedLeaveBox guard={leave} />
       {photo && (
         <PhotoDialog
           onClose={() => setPhoto(null)}

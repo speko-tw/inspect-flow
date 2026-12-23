@@ -55,6 +55,16 @@
   border-bottom: 2px solid var(--color-action-primary);
 }
 
+.report-steps li[data-done] {
+  color: var(--color-text-primary);
+}
+
+.report-steps li[data-done] span {
+  border-color: var(--color-action-primary);
+  background: var(--color-action-primary);
+  color: var(--color-action-primary-text, #fff);
+}
+
 .report-steps li span {
   display: grid;
   place-items: center;
@@ -73,7 +83,9 @@
 
 .report-records > li {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(6rem, 1fr) minmax(0, 1fr);
+  grid-template-columns:
+    minmax(0, 2fr) minmax(6rem, 1fr) minmax(0, 1.2fr) minmax(0, 1fr)
+    minmax(0, 1fr);
   align-items: start;
   gap: var(--space-4);
   padding-block: var(--space-4);
@@ -229,4 +241,179 @@
 .report-workspace > .report-preview {
   min-width: 0;
   max-width: 100%;
+}
+
+/* 表單欄位：標籤旁小字、補充句貼著輸入框、「已改」整列對齊。 */
+.report-field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+}
+
+.report-field-head label {
+  font-weight: 600;
+}
+
+.report-field-where {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  font-weight: 400;
+}
+
+.report-field {
+  gap: var(--space-2);
+}
+
+.report-field > p,
+.report-help {
+  margin: 0;
+  font-size: var(--font-size-small);
+}
+
+.report-field-source {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: var(--space-2);
+  font-size: var(--font-size-small);
+}
+
+.report-pill {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-bg-subtle, transparent);
+  border: 1px solid var(--color-border-control);
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
+
+.report-original {
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.report-choice {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.report-choice legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+  padding: 0;
+  margin-bottom: var(--space-2);
+}
+
+.report-choice-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+
+.report-form .report-choice-options label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  font-weight: 400;
+}
+
+.report-form .report-choice-options input {
+  width: auto;
+  min-height: 0;
+}
+
+/* 重新產生、儲存結果與錯誤訊息各自留出距離，不貼在按鈕上。 */
+.report-panel > .report-actions {
+  margin-block: var(--space-4);
+}
+
+.report-panel > .notice {
+  margin-block: var(--space-3);
+}
+
+.report-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: var(--space-3) 0;
+}
+
+.report-facts > div {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.report-facts dt {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.report-facts dd {
+  margin: 0;
+}
+
+.report-failure ul,
+.report-panel .notice ul {
+  margin-block: var(--space-2);
+  padding-inline-start: var(--space-5);
+}
+
+.report-history ol {
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
+.report-history li {
+  display: grid;
+  gap: var(--space-1);
+  padding-block: var(--space-2);
+}
+
+.report-history small,
+.report-row-note,
+.report-readonly {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.report-row-note,
+.report-readonly {
+  margin: var(--space-1) 0 0;
+}
+
+.report-records > li > div[data-label] {
+  min-width: 0;
+}
+
+@media (width <= 40rem) {
+  .report-records > li > div[data-label]::before {
+    content: attr(data-label) '：';
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-small);
+  }
+
+  .report-field-source {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+}
+
+/* 「資料已變動」等需要留意但不是錯誤的提示：黃色警示樣式。 */
+.notice.report-warning {
+  color: var(--warning-text);
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+  --message-prefix: '！ ';
+}
+
+/* 欄位之間留出距離，補充句不貼著下一個欄位。 */
+.report-form fieldset > div + div {
+  margin-top: var(--space-5);
 }

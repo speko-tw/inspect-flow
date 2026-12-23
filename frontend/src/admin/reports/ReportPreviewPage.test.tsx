@@ -6,21 +6,17 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { useState } from 'react'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { HttpError, SERVER_ERROR_MESSAGE } from '../../http'
 import { ReportSourcePicker as ReportPreviewPage } from './ReportPreviewPage'
-import {
-  generateReport,
-  getReportPreviewSources,
-  type ReportPreviewItem,
-} from './api'
+import { getReportPreviewSources, type ReportPreviewItem } from './api'
 
 vi.mock('./api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api')>()),
   getReportPreviewSources: vi.fn(),
-  generateReport: vi.fn(),
 }))
 
 const source = (
@@ -72,19 +68,42 @@ const initialItems = [
   source('4'),
 ]
 
+const proceed = vi.fn()
+const onContinue = vi.fn()
+
+/** 模擬報告列表：按「新增報告」才掛上挑選步驟，返回時卸載。 */
+function Harness({ canGenerate }: { canGenerate: boolean }) {
+  const [open, setOpen] = useState(false)
+  return open ? (
+    <ReportPreviewPage
+      canGenerate={canGenerate}
+      onContinue={onContinue}
+      onReturn={() => setOpen(false)}
+    />
+  ) : (
+    <>
+      <p>還沒有報告。先勾選要放進報告的查核項目。</p>
+      <button type="button" onClick={() => setOpen(true)}>
+        新增報告
+      </button>
+    </>
+  )
+}
+
 function page(projectId = 'project-1', canGenerate = false) {
   return (
-    <MemoryRouter
+    <RouterProvider
       key={projectId}
-      initialEntries={[`/projects/${projectId}/reports`]}
-    >
-      <Routes>
-        <Route
-          path="/projects/:projectId/reports"
-          element={<ReportPreviewPage canGenerate={canGenerate} />}
-        />
-      </Routes>
-    </MemoryRouter>
+      router={createMemoryRouter(
+        [
+          {
+            path: '/projects/:projectId/reports',
+            element: <Harness canGenerate={canGenerate} />,
+          },
+        ],
+        { initialEntries: [`/projects/${projectId}/reports`] },
+      )}
+    />
   )
 }
 
@@ -103,6 +122,8 @@ describe('ReportPreviewPage', () => {
   })
 
   beforeEach(() => {
+    onContinue.mockReset()
+    onContinue.mockResolvedValue(proceed)
     vi.mocked(getReportPreviewSources).mockReset()
     vi.mocked(getReportPreviewSources).mockResolvedValue({
       items: initialItems,
@@ -147,11 +168,12 @@ describe('ReportPreviewPage', () => {
       screen.getByText('此項目待重查，完成複查後即可選取。'),
     ).toBeVisible()
     // 沒有產製權限：維持停用，並說明原因（不是「下一版」）。
-    expect(screen.getByRole('button', { name: '產生報告' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '產生報告' })).toHaveAttribute(
-      'aria-describedby',
-      'report-generate-help',
-    )
+    expect(
+      screen.getByRole('button', { name: '下一步：填寫報告資料' }),
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: '下一步：填寫報告資料' }),
+    ).toHaveAttribute('aria-describedby', 'report-generate-help')
     expect(
       screen.getByText(
         '你在這個專案沒有產生報告的權限，需要的話請洽專案管理人。',
@@ -655,392 +677,31 @@ describe('ReportPreviewPage', () => {
   })
 })
 
-describe('ReportPreviewPage generation', () => {
-  const generated = {
-    report_id: 'report-1',
-    attempt_id: 'attempt-1',
-    status: 'PENDING_ISSUE',
-    snapshot_sha256: 'abc',
-    downloads: {
-      docx: '/api/v1/projects/project-1/reports/report-1/preview.docx',
-      pdf: '/api/v1/projects/project-1/reports/report-1/preview.pdf',
-    },
-  }
-
-  afterEach(() => {
-    document.head.querySelector('meta[name="inspectflow-base-path"]')?.remove()
-  })
-
-  beforeEach(() => {
-    vi.mocked(getReportPreviewSources).mockReset()
-    vi.mocked(getReportPreviewSources).mockResolvedValue({
-      items: initialItems,
-    })
-    vi.mocked(generateReport).mockReset()
-  })
-
-  async function openAndSelect(canGenerate = true) {
-    render(page('project-1', canGenerate))
-    fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
-    await screen.findByText('查核項目 1', { selector: 'strong' })
-    fireEvent.click(within(itemRow('1')).getByRole('checkbox'))
-  }
-
-  const generateButton = () => screen.getByRole('button', { name: /^產生/ })
-
-  async function failWith(error: HttpError) {
-    vi.mocked(generateReport).mockRejectedValue(error)
-    await openAndSelect()
-    fireEvent.click(generateButton())
-    return screen.findByRole('alert')
-  }
-
-  it('keeps the button off until something is selected', async () => {
-    await openAndSelect()
-    expect(generateButton()).toBeEnabled()
-    expect(
-      screen.getByText('用內建示範樣板產生預覽，DOCX 與 PDF 會一起產出。'),
-    ).toBeVisible()
-    fireEvent.click(within(itemRow('1')).getByRole('checkbox'))
-    expect(generateButton()).toBeDisabled()
-    expect(screen.getByText('先勾選至少一個查核項目。')).toBeVisible()
-  })
-
-  it('posts every layer of the checked items, once, while generating', async () => {
-    let finish!: (value: typeof generated) => void
-    vi.mocked(generateReport).mockReturnValue(
-      new Promise((resolve) => {
-        finish = resolve
-      }),
-    )
-    await openAndSelect()
-    fireEvent.click(generateButton())
-    fireEvent.click(generateButton())
-    expect(generateReport).toHaveBeenCalledTimes(1)
-    expect(generateReport).toHaveBeenCalledWith('project-1', [
-      {
-        selection_type: 'inspection_item',
-        source_record_id: '1',
-        selected: true,
-      },
-      {
-        selection_type: 'inspection_point',
-        source_record_id: 'point-1',
-        selected: true,
-      },
-      {
-        selection_type: 'result',
-        source_record_id: 'result-1',
-        selected: true,
-      },
-      {
-        selection_type: 'measurement',
-        source_record_id: 'measurement-1',
-        selected: true,
-      },
-      {
-        selection_type: 'evidence',
-        source_record_id: 'photo-shared',
-        selected: true,
-      },
-      {
-        selection_type: 'evidence_caption',
-        source_record_id: 'photo-shared',
-        selected: true,
-      },
-    ])
-    // 產生中：按鈕停用並標示忙碌，旁邊有進度說明。
-    const busy = screen.getByRole('button', { name: '產生中…' })
-    expect(busy).toBeDisabled()
-    expect(busy).toHaveAttribute('aria-busy', 'true')
-    expect(screen.getByRole('status')).toHaveTextContent('產生中')
-    await act(async () => finish(generated))
-    expect(screen.queryByText(/產生中…已等/)).not.toBeInTheDocument()
-    expect(generateButton()).toBeEnabled()
-  })
-
-  it('lets the operator exclude a caption while keeping its photo selected', async () => {
-    vi.mocked(generateReport).mockResolvedValue(generated)
-    await openAndSelect()
-    const row = itemRow('1')
-    fireEvent.click(
-      within(row).getByRole('button', { name: /展開項次與照片/ }),
-    )
-    const checkbox = screen.getByRole('checkbox', {
-      name: '收錄查核項目 1第 1 張照片註記',
-    })
-    expect(checkbox).toBeChecked()
-    fireEvent.click(checkbox)
-    fireEvent.click(generateButton())
-    await waitFor(() => expect(generateReport).toHaveBeenCalled())
-    const selections = vi.mocked(generateReport).mock.calls[0]![1]
-    expect(selections).toContainEqual({
-      selection_type: 'evidence',
-      source_record_id: 'photo-shared',
-      selected: true,
-    })
-    expect(selections).not.toContainEqual(
-      expect.objectContaining({
-        selection_type: 'evidence_caption',
-        source_record_id: 'photo-shared',
-      }),
-    )
-  })
-
-  it('shows the preview with watermark wording and base-path download links', async () => {
-    const meta = document.createElement('meta')
-    meta.name = 'inspectflow-base-path'
-    meta.content = '/inspectflow'
-    document.head.append(meta)
-    vi.mocked(generateReport).mockResolvedValue(generated)
-    await openAndSelect()
-    fireEvent.click(generateButton())
-    const result = await screen.findByRole('status', { name: '預覽已產生' })
-    expect(result).toHaveTextContent('預覽 PREVIEW')
-    expect(result).toHaveTextContent('不是正式報告')
-    expect(result).toHaveTextContent('同一份報告的「重新產生」下一版開放')
-    expect(
-      within(result).getByRole('link', { name: '下載 DOCX 預覽' }),
-    ).toHaveAttribute(
-      'href',
-      '/inspectflow/api/v1/projects/project-1/reports/report-1/preview.docx',
-    )
-    expect(
-      within(result).getByRole('link', { name: '下載 PDF 預覽' }),
-    ).toHaveAttribute(
-      'href',
-      '/inspectflow/api/v1/projects/project-1/reports/report-1/preview.pdf',
-    )
-    // 不用 download 屬性；交給瀏覽器依回應標頭處理。
-    expect(
-      within(result).getByRole('link', { name: '下載 DOCX 預覽' }),
-    ).not.toHaveAttribute('download')
-    expect(result.textContent).not.toMatch(/R[234]/)
-  })
-
-  it('scrolls a failure into view and focuses it without scrolling again', async () => {
-    const scroll = vi.fn()
-    const previous = Object.getOwnPropertyDescriptor(
-      HTMLElement.prototype,
-      'scrollIntoView',
-    )
-    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-      configurable: true,
-      value: scroll,
-    })
-    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
-    try {
-      const alert = await failWith(new HttpError(409, 'report.source_changed'))
-      await waitFor(() => expect(alert).toHaveFocus())
-      expect(alert).toHaveAttribute('tabindex', '-1')
-      expect(scroll.mock.contexts).toContain(alert)
-      const call = focus.mock.calls.find(
-        (_, index) => focus.mock.contexts[index] === alert,
-      )
-      expect(call?.[0]).toEqual({ preventScroll: true })
-    } finally {
-      focus.mockRestore()
-      if (previous) {
-        Object.defineProperty(
-          HTMLElement.prototype,
-          'scrollIntoView',
-          previous,
-        )
-      } else {
-        Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
-      }
-    }
-  })
-
-  it('scrolls a success into view as a status and keeps focus where it was', async () => {
-    const scroll = vi.fn()
-    const previous = Object.getOwnPropertyDescriptor(
-      HTMLElement.prototype,
-      'scrollIntoView',
-    )
-    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-      configurable: true,
-      value: scroll,
-    })
-    vi.mocked(generateReport).mockResolvedValue(generated)
-    try {
-      await openAndSelect()
-      generateButton().focus()
-      fireEvent.click(generateButton())
-      const result = await screen.findByRole('status', {
-        name: '預覽已產生',
-      })
-      await waitFor(() => expect(scroll.mock.contexts).toContain(result))
-      expect(result).not.toHaveAttribute('tabindex')
-      expect(result).not.toContainElement(
-        document.activeElement as HTMLElement | null,
-      )
-      expect(document.activeElement).toBe(generateButton())
-    } finally {
-      if (previous) {
-        Object.defineProperty(
-          HTMLElement.prototype,
-          'scrollIntoView',
-          previous,
-        )
-      } else {
-        Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
-      }
-    }
-  })
-
-  it('counts only the photos that go into the report and explains the rest', async () => {
-    const item = source('1')
-    item.points[0]!.id = 'point-1'
-    item.photos = [
-      {
-        id: 'overview',
-        overview: true,
-        point_ids: [],
-        caption: null,
-        thumbnail_url: '/p/overview?max_edge=320',
-        image_url: '/p/overview',
-      },
-      {
-        id: 'linked',
-        overview: false,
-        point_ids: ['point-1'],
-        caption: null,
-        thumbnail_url: '/p/linked?max_edge=320',
-        image_url: '/p/linked',
-      },
-      {
-        id: 'follow-up',
-        overview: false,
-        point_ids: [],
-        caption: null,
-        thumbnail_url: '/p/follow-up?max_edge=320',
-        image_url: '/p/follow-up',
-      },
-    ]
-    vi.mocked(getReportPreviewSources).mockResolvedValue({ items: [item] })
-    await openAndSelect()
-    const summary = screen.getByLabelText('目前選取摘要')
-    expect(
-      within(summary).getByText('照片').nextElementSibling,
-    ).toHaveTextContent('2')
-    const row = itemRow('1')
-    const toggle = within(row).getByRole('button', {
-      name: '展開項次與照片（1 項次、3 張照片，1 張不放進報告）',
-    })
-    fireEvent.click(toggle)
-    const reasons = within(row).getAllByText('未連結到已選項次，不會放進報告')
-    expect(reasons).toHaveLength(1)
-    expect(reasons[0]!.closest('figure')).toHaveTextContent('未連結項次')
-  })
-
-  it('keeps the earlier preview when a later attempt fails', async () => {
-    vi.mocked(generateReport).mockResolvedValueOnce(generated)
-    await openAndSelect()
-    fireEvent.click(generateButton())
-    await screen.findByRole('status', { name: '預覽已產生' })
-    vi.mocked(generateReport).mockRejectedValueOnce(
-      new HttpError(409, 'report.source_changed'),
-    )
-    fireEvent.click(generateButton())
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      '資料剛被修改，請重新產生。',
-    )
-    expect(screen.getByRole('status', { name: '預覽已產生' })).toBeVisible()
-    expect(generateButton()).toBeEnabled()
-  })
-
-  it('says how long to wait when the server is busy', async () => {
-    const error = new HttpError(429, 'report.generation_busy')
-    error.retryAfterSeconds = 15
-    expect(await failWith(error)).toHaveTextContent('請等 15 秒後再按')
-    expect(generateButton()).toBeEnabled()
-  })
-
-  it('maps the two 409 codes', async () => {
-    expect(
-      await failWith(new HttpError(409, 'report.source_changed')),
-    ).toHaveTextContent('資料剛被修改，請重新產生。')
-  })
-
-  it('maps superseded attempts', async () => {
-    expect(
-      await failWith(new HttpError(409, 'report.attempt_superseded')),
-    ).toHaveTextContent('等太久，已被系統收回，請重新產生。')
-  })
-
-  it('lists the missing photos by where they belong', async () => {
-    const alert = await failWith(
-      new HttpError(422, 'request.validation_failed', {
-        code: 'PHOTO_UNAVAILABLE',
-        photo_ids: ['photo-shared', 'unknown-photo-id'],
-      }),
-    )
-    expect(alert).toHaveTextContent('有照片讀不到或已損壞')
-    const rows = within(alert).getAllByRole('listitem')
-    expect(rows[0]).toHaveTextContent('查核項目 1：項次 1 的照片')
-    expect(rows[1]).toHaveTextContent('照片 unknown-')
-  })
-
-  it.each([
-    ['PDF_CONVERSION_UNAVAILABLE', '無法轉成 PDF'],
-    ['PDF_CONVERSION_FAILED', '轉成 PDF 時失敗'],
-    ['STORAGE_UNAVAILABLE', '檔案暫時存不進去'],
-    ['INVALID_TEMPLATE', '內建報告樣板有問題'],
-    ['GENERATION_FAILED', '產生報告時發生錯誤'],
-  ])('explains the 503 failure %s and allows a retry', async (code, text) => {
-    const alert = await failWith(
-      new HttpError(503, 'server.temporarily_unavailable', { code }),
-    )
-    expect(alert).toHaveTextContent(text)
-    expect(alert).toHaveTextContent('沒有產出任何檔案')
-    expect(generateButton()).toBeEnabled()
-  })
-
-  it('falls back to the shared messages for other failures', async () => {
-    expect(
-      await failWith(new HttpError(403, 'permission.denied')),
-    ).toHaveTextContent('你沒有權限執行這項操作。')
-  })
-
-  it('never offers generation without the edit permission', async () => {
-    await openAndSelect(false)
-    expect(generateButton()).toBeDisabled()
-    fireEvent.click(generateButton())
-    expect(generateReport).not.toHaveBeenCalled()
-  })
-
-  it('keeps the preview links when going back to the report landing', async () => {
-    vi.mocked(generateReport).mockResolvedValue(generated)
-    await openAndSelect()
-    fireEvent.click(generateButton())
-    await screen.findByRole('status', { name: '預覽已產生' })
-    fireEvent.click(screen.getByRole('button', { name: '返回報告' }))
-    expect(screen.getByRole('status', { name: '預覽已產生' })).toBeVisible()
-  })
-})
-
 it('resumes the stored photo-caption exclusions when returning to selection', async () => {
   const next = vi.fn().mockResolvedValue(undefined)
   vi.mocked(getReportPreviewSources).mockResolvedValue({
     items: [source('1')],
   })
   render(
-    <MemoryRouter initialEntries={['/projects/project-1/reports']}>
-      <Routes>
-        <Route
-          path="/projects/:projectId/reports"
-          element={
-            <ReportPreviewPage
-              canGenerate
-              initialSelections={['1']}
-              initialExcludedCaptionIds={['photo-shared']}
-              onContinue={next}
-            />
-          }
-        />
-      </Routes>
-    </MemoryRouter>,
+    <RouterProvider
+      router={createMemoryRouter(
+        [
+          {
+            path: '/projects/:projectId/reports',
+            element: (
+              <ReportPreviewPage
+                canGenerate
+                initialSelections={['1']}
+                initialExcludedCaptionIds={['photo-shared']}
+                onContinue={next}
+                onReturn={() => {}}
+              />
+            ),
+          },
+        ],
+        { initialEntries: ['/projects/project-1/reports'] },
+      )}
+    />,
   )
   fireEvent.click(
     await screen.findByRole('button', { name: /展開項次與照片/ }),
@@ -1051,4 +712,57 @@ it('resumes the stored photo-caption exclusions when returning to selection', as
   fireEvent.click(screen.getByRole('button', { name: '下一步：填寫報告資料' }))
   await waitFor(() => expect(next).toHaveBeenCalled())
   expect(next.mock.calls[0][1]).toEqual(new Set(['photo-shared']))
+})
+
+describe('ReportSourcePicker report resume', () => {
+  function resume(ids: string[]) {
+    vi.mocked(getReportPreviewSources).mockResolvedValue({
+      items: initialItems,
+    })
+    render(
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            {
+              path: '/projects/:projectId/reports',
+              element: (
+                <ReportPreviewPage
+                  canGenerate
+                  initialSelections={ids}
+                  onContinue={onContinue}
+                  onReturn={() => {}}
+                />
+              ),
+            },
+          ],
+          { initialEntries: ['/projects/project-1/reports'] },
+        )}
+      />,
+    )
+  }
+
+  beforeEach(() => {
+    onContinue.mockReset()
+    onContinue.mockResolvedValue(undefined)
+  })
+
+  it('does not check an item that became reinspection and says it was removed', async () => {
+    resume(['1', '3'])
+    await screen.findByText('查核項目 1', { selector: 'strong' })
+    expect(within(itemRow('1')).getByRole('checkbox')).toBeChecked()
+    expect(within(itemRow('3')).getByRole('checkbox')).not.toBeChecked()
+    expect(selectedItemCount()).toHaveTextContent('1')
+    expect(
+      screen.getByText(/查核項目 3已待重查，已從本報告移除/),
+    ).toBeVisible()
+  })
+
+  it('offers only the next step and no longer talks about generating here', async () => {
+    resume(['1'])
+    await screen.findByText('查核項目 1', { selector: 'strong' })
+    expect(
+      screen.getByText('下一步會先存好挑選範圍，再讓你填寫報告資料。'),
+    ).toBeVisible()
+    expect(screen.queryByText(/DOCX 與 PDF 會一起產出/)).toBeNull()
+  })
 })

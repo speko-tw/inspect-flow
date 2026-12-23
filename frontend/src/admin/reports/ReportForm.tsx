@@ -8,12 +8,24 @@ import {
 } from '../../ui/navigation'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
 import * as api from './api'
-import { describeGenerationError, photoLabels } from './generation'
-import { ReportSteps } from './ReportWorkspace'
+import { GenerationFailureNotice } from './GenerationFailureNotice'
+import { describeGenerationError, type GenerationFailure } from './generation'
+import { NumberingComposer } from './NumberingComposer'
+import { ReportFieldInput } from './ReportFieldInputs'
+import { ReportSteps } from './ReportSteps'
 
 /** 文件編號以 NFKC、trim 與不分大小寫比較，後端仍負責全專案併發守門。 */
 export function documentNumberKey(value: string) {
   return value.normalize('NFKC').trim().toLocaleLowerCase('und')
+}
+
+/** 空白的日期等於「不覆寫」，送出前拿掉，後端才會用當天日期。 */
+function cleanFields(fields: Record<string, string>) {
+  return Object.fromEntries(
+    Object.entries(fields).filter(
+      ([key, value]) => !(key.endsWith('.report.date') && value === ''),
+    ),
+  )
 }
 
 /** R3：本報告文字表單，查核位置、日期與結果保持唯讀。 */
@@ -24,6 +36,7 @@ export default function ReportForm({
   onBack,
   onSelect,
   onSaved,
+  onReload,
 }: {
   detail: api.ReportDetail
   projectId: string
@@ -31,22 +44,20 @@ export default function ReportForm({
   onBack: () => void
   onSelect: (detail: api.ReportDetail) => void
   onSaved: (detail: api.ReportDetail, generateAfter: boolean) => void
+  /** 別的分頁已改過報告時，重新載入最新內容。 */
+  onReload: () => void
 }) {
   const [name, setName] = useState(detail.name ?? detail.default_name ?? '')
   const [number, setNumber] = useState(detail.document_number)
   const [fields, setFields] = useState(detail.text_fields)
   const [revision, setRevision] = useState(detail.form_revision)
   const [savedNumber, setSavedNumber] = useState(detail.document_number)
-  const [saved, setSaved] = useState(JSON.stringify([name, number, fields]))
+  const [savedForm, setSavedForm] = useState(JSON.stringify([name, fields]))
   const [proposals, setProposals] = useState(proposed)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [numbering, setNumbering] = useState({
-    prefix: detail.defaults['header.project.business_number'] ?? '',
-    floor_range: '',
-    system_code: '',
-    document_type: 'FCV',
-  })
+  const [conflict, setConflict] = useState(false)
+  const [failure, setFailure] = useState<GenerationFailure | null>(null)
   const [fieldError, setFieldError] = useState('')
   const guard = useSubmitGuard()
   const numberProbe = useRef(0)
@@ -57,7 +68,9 @@ export default function ReportForm({
       active.current = false
     }
   }, [])
-  const dirty = saved !== JSON.stringify([name, number, fields])
+  // 套用編號組成已經存進資料庫，不算「未儲存」；只比較還沒存的欄位。
+  const dirty =
+    savedForm !== JSON.stringify([name, fields]) || number !== savedNumber
   const leave = useUnsavedNavigationGuard(dirty)
   const value = (key: string) => fields[key] ?? detail.defaults[key] ?? ''
   const trailing = Number(number.normalize('NFKC').match(/(\d+)$/)?.[1])
@@ -66,7 +79,13 @@ export default function ReportForm({
     Number.isSafeInteger(trailing) && trailing > original + 100
 
   function update(key: string, next: string) {
-    setFields((current) => ({ ...current, [key]: next }))
+    const optional = key.endsWith('.report.date') || key.includes('workflow')
+    setFields((current) => {
+      const copy = { ...current }
+      if (optional && next === '') delete copy[key]
+      else copy[key] = next
+      return copy
+    })
     setError('')
   }
 
@@ -82,7 +101,11 @@ export default function ReportForm({
       }
       setBusy(true)
       setError('')
+      setFailure(null)
+      setConflict(false)
       setFieldError('')
+      // 存表單與產生報告是兩件事，錯誤要分開說，不能互相冒充。
+      let stage: 'save' | 'generate' = 'save'
       try {
         let currentRevision = revision
         if (number !== savedNumber) {
@@ -103,10 +126,11 @@ export default function ReportForm({
           detail.id,
           currentRevision,
           name,
-          fields,
+          cleanFields(fields),
         )
         setRevision(response.form_revision)
-        setSaved(JSON.stringify([name, number, fields]))
+        setSavedForm(JSON.stringify([name, fields]))
+        stage = 'generate'
         if (generateAfter) await api.regenerateReport(projectId, detail.id)
         const updated = await api.getReport(projectId, detail.id)
         if (!active.current) return
@@ -115,23 +139,36 @@ export default function ReportForm({
         )
       } catch (caught: unknown) {
         if (
+          stage === 'save' &&
           caught instanceof HttpError &&
           caught.code === 'report.document_number_conflict'
         ) {
           setFieldError(
             '這個專案已經用了這個文件編號。全半形與大小寫視為相同，請換一個。',
           )
-        } else if (caught instanceof HttpError && caught.status === 409) {
+        } else if (
+          stage === 'save' &&
+          caught instanceof HttpError &&
+          caught.status === 409
+        ) {
+          setConflict(true)
           setError(
-            '表單或來源資料已被修改。你填的內容仍保留；請另開此報告比對最新資料後重新載入。',
+            '別的分頁或同事剛改過這份報告，你的修改還沒有存進去。畫面上填的內容先保留，可以載入最新內容後再重填。',
           )
-        } else if (generateAfter) {
-          const failure = describeGenerationError(caught, photoLabels([]))
-          setError([failure.message, ...failure.photos].join('；'))
+        } else if (stage === 'generate') {
+          setFailure(describeGenerationError(caught))
         } else setError(httpErrorMessage(caught))
       } finally {
         setBusy(false)
       }
+    })
+  }
+
+  function dropProposal(key: string) {
+    setProposals((current) => {
+      const next = { ...current }
+      delete next[key]
+      return next
     })
   }
 
@@ -144,27 +181,14 @@ export default function ReportForm({
           <button
             type="button"
             onClick={() => {
-              if (key === 'name') setName(proposals[key])
-              else update(key, proposals[key])
-              setProposals((current) => {
-                const next = { ...current }
-                delete next[key]
-                return next
-              })
+              if (key === 'name') setName(proposals[key]!)
+              else update(key, proposals[key]!)
+              dropProposal(key)
             }}
           >
             套用新預設
           </button>
-          <button
-            type="button"
-            onClick={() =>
-              setProposals((current) => {
-                const next = { ...current }
-                delete next[key]
-                return next
-              })
-            }
-          >
+          <button type="button" onClick={() => dropProposal(key)}>
             保留目前填寫
           </button>
         </div>
@@ -239,9 +263,8 @@ export default function ReportForm({
               }}
             />
           </label>
-          <p id="report-number-help">
-            單份報告可依業主收文習慣修改編號；同專案不能重複。
-            核發後編號鎖定，捨棄不讓預設序號倒退。
+          <p id="report-number-help" className="report-help">
+            同一個專案不能重複；核發後編號就鎖定。
           </p>
           {fieldError && (
             <Notice variant="error" id="report-number-error">
@@ -254,60 +277,21 @@ export default function ReportForm({
             </Notice>
           )}
           {detail.revision === 1 && (
-            <details>
-              <summary>調整這份報告的編號組成</summary>
-              <p>
-                空白段落整段省略；系統代碼與文件類型各自配號。套用會立即保存編號。
-              </p>
-              {(
-                [
-                  ['prefix', '前綴'],
-                  ['floor_range', '樓層範圍'],
-                  ['system_code', '系統代碼'],
-                  ['document_type', '文件類型'],
-                ] as const
-              ).map(([key, label]) => (
-                <label key={key}>
-                  {label}
-                  <input
-                    value={numbering[key]}
-                    maxLength={key === 'document_type' ? 20 : 40}
-                    onChange={(event) =>
-                      setNumbering((current) => ({
-                        ...current,
-                        [key]: event.target.value,
-                      }))
-                    }
-                  />
-                </label>
-              ))}
-              <button
-                type="button"
-                onClick={() =>
-                  void guard.run(async () => {
-                    setBusy(true)
-                    setError('')
-                    try {
-                      const result = await api.applyDefaultNumber(
-                        projectId,
-                        detail.id,
-                        revision,
-                        numbering,
-                      )
-                      setRevision(result.form_revision)
-                      setNumber(result.document_number)
-                      setSavedNumber(result.document_number)
-                    } catch (caught: unknown) {
-                      setError(httpErrorMessage(caught))
-                    } finally {
-                      setBusy(false)
-                    }
-                  })
-                }
-              >
-                套用編號組成
-              </button>
-            </details>
+            <NumberingComposer
+              projectId={projectId}
+              reportId={detail.id}
+              revision={revision}
+              initialPrefix={
+                detail.defaults['header.project.business_number'] ?? ''
+              }
+              disabled={busy}
+              guardRun={guard.run}
+              onApplied={(result) => {
+                setRevision(result.form_revision)
+                setNumber(result.document_number)
+                setSavedNumber(result.document_number)
+              }}
+            />
           )}
           <p>
             版次 <strong>{detail.revision_label}</strong>（由系統決定，不能改）
@@ -316,51 +300,28 @@ export default function ReportForm({
         <fieldset className="report-panel" disabled={busy}>
           <legend>本報告的專案文字</legend>
           <p>這裡改的字不會改到專案或別份報告；要改專案資料請到「概況」。</p>
-          {detail.editable_fields.map((field) => {
-            const changed =
-              field.key in fields &&
-              fields[field.key] !== detail.defaults[field.key]
-            return (
-              <div className="report-field" key={field.key}>
-                <label>
-                  {field.label}
-                  <input
-                    type={field.key === 'header.report.date' ? 'date' : 'text'}
-                    maxLength={2000}
-                    value={value(field.key)}
-                    aria-describedby={`help-${field.key}`}
-                    onChange={(event) => update(field.key, event.target.value)}
-                  />
-                </label>
-                {changed && (
-                  <div className="report-field-source">
-                    <span>已改・只影響這份報告</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFields((current) => {
-                          const next = { ...current }
-                          delete next[field.key]
-                          return next
-                        })
-                      }
-                    >
-                      還原{field.label}
-                    </button>
-                    <p>原本的值：{detail.defaults[field.key] || '未填'}</p>
-                  </div>
-                )}
-                <p id={`help-${field.key}`}>{field.help}</p>
-                {changed &&
-                  ['header.project.name', 'header.company.client'].includes(
-                    field.key,
-                  ) && (
-                    <p>每份報告都要這樣印的話，請專案管理者修改專案資料。</p>
-                  )}
-                {proposal(field.key, value(field.key))}
-              </div>
-            )
-          })}
+          {detail.editable_fields.map((field) => (
+            <div key={field.key}>
+              <ReportFieldInput
+                field={field}
+                value={value(field.key)}
+                original={detail.defaults[field.key] ?? ''}
+                changed={
+                  field.key in fields &&
+                  fields[field.key] !== (detail.defaults[field.key] ?? '')
+                }
+                onChange={(next) => update(field.key, next)}
+                onRestore={() =>
+                  setFields((current) => {
+                    const next = { ...current }
+                    delete next[field.key]
+                    return next
+                  })
+                }
+              />
+              {proposal(field.key, value(field.key))}
+            </div>
+          ))}
         </fieldset>
         <section className="report-panel" aria-label="本報告涵蓋">
           <h3>本報告涵蓋</h3>
@@ -397,7 +358,27 @@ export default function ReportForm({
               若連線中斷，可從報告列表查看結果，未完成時再重試。
             </Notice>
           )}
-          {error && <Notice variant="error">{error}</Notice>}
+          {failure && (
+            <>
+              <Notice variant="info">
+                表單內容已存好，只是沒有產生預覽。
+              </Notice>
+              <GenerationFailureNotice
+                failure={failure}
+                onReselect={() => void save(false, true)}
+              />
+            </>
+          )}
+          {error && (
+            <Notice variant="error">
+              <p>{error}</p>
+              {conflict && (
+                <button type="button" onClick={onReload}>
+                  載入最新內容
+                </button>
+              )}
+            </Notice>
+          )}
           <div className="report-actions">
             <button
               type="button"

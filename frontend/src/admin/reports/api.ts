@@ -84,7 +84,7 @@ export interface ReportSelectionEntry {
   selected: boolean
 }
 
-/** 產生成功的回應；`downloads` 是不含部署前綴的預覽檔路徑。 */
+/** 同份重產成功的回應；`downloads` 是不含部署前綴的預覽檔路徑。 */
 export interface GeneratedReport {
   report_id: string
   attempt_id: string
@@ -93,23 +93,22 @@ export interface GeneratedReport {
   downloads: { docx: string; pdf: string }
 }
 
-/** 送出勾選，產生一份新的預覽報告（內建 DEMO 樣板）。 */
-export function generateReport(
-  projectId: string,
-  selections: ReportSelectionEntry[],
-): Promise<GeneratedReport> {
-  return request(`/projects/${projectId}/reports:generate`, {
-    method: 'POST',
-    body: JSON.stringify({ selections }),
-  })
-}
-
 /**
  * 預覽檔下載網址。後端回的是不含前綴的路徑，連結由瀏覽器直接開啟、
  * 不經 http.ts，所以要自己補部署子路徑（DPL-R09）。
  */
 export function previewDownloadUrl(path: string): string {
   return withBasePath(path)
+}
+
+/** 最近一次產製結果；失敗時附白話原因，重整後仍在。 */
+export interface ReportAttempt {
+  status: string
+  error_code: string | null
+  reason?: string | null
+  advice?: string | null
+  started_at?: string | null
+  finished_at?: string | null
 }
 
 /** 已保存的報告；重新整理與跨頁接續以此為準。 */
@@ -121,7 +120,36 @@ export interface ReportRecord {
   revision: number
   revision_label: string
   preview_stale: boolean
-  last_attempt: { status: string; error_code: string | null } | null
+  last_attempt: ReportAttempt | null
+  /** 列表「內容」欄：已收錄的項目與照片數。 */
+  content?: { items: number; photos: number }
+  updated_at?: string | null
+  /** 預覽過期時一句話說明是表單或查核資料改過。 */
+  change_summary?: string | null
+}
+
+/** 已存勾選與目前查核資料的落差；blocking 的會擋下產生。 */
+export interface SelectionIssue {
+  kind: string
+  item_id: string | null
+  item_title: string | null
+  count: number
+  blocking: boolean
+  message: string
+}
+
+/** 表單可編欄位來自樣板；`where` 說明印在哪裡，`choices` 表示單選。 */
+export interface EditableField {
+  key: string
+  label: string
+  where?: string
+  help: string
+  choices?: string[]
+}
+
+/** 單次產生紀錄（新的在前）。 */
+export interface ReportAttemptRow extends ReportAttempt {
+  number: number
 }
 
 /** 表單可編欄位來自樣板；來源查核資料另以 coverage 唯讀呈現。 */
@@ -139,6 +167,7 @@ export interface ReportDetail extends ReportRecord {
     zone_name: string | null
     location_text: string | null
     completed_at: string | null
+    eligible?: boolean
   }[]
   preview_form: {
     name?: string | null
@@ -146,7 +175,14 @@ export interface ReportDetail extends ReportRecord {
     revision_label?: string
     text_fields?: Record<string, string>
   } | null
-  editable_fields: { key: string; label: string; help: string }[]
+  editable_fields: EditableField[]
+  generated_at?: string | null
+  preview_counts?: { items: number; photos: number } | null
+  selection_issues?: SelectionIssue[]
+  changes?: string[]
+  attempts?: ReportAttemptRow[]
+  snapshot_id?: string | null
+  snapshot_sha256?: string | null
 }
 
 /** 以 cursor 續接報告列表，不在前端全量分頁。 */

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { request } from '../../http'
 import {
-  generateReport,
   getReportPreviewSources,
   previewDownloadUrl,
   saveReportSelections,
@@ -31,31 +30,6 @@ describe('getReportPreviewSources', () => {
     expect(params.get('completed_from')).toBe('2026-11-30')
     expect(params.get('completed_to')).toBe('2026-11-30')
     expect(init).toEqual({ signal })
-  })
-})
-
-describe('generateReport', () => {
-  beforeEach(() => vi.mocked(request).mockReset())
-
-  it('posts the selections to the generate endpoint', async () => {
-    vi.mocked(request).mockResolvedValue({ report_id: 'r' })
-    const selections = [
-      {
-        selection_type: 'inspection_item' as const,
-        source_record_id: 'i',
-        selected: true,
-      },
-      {
-        selection_type: 'evidence_caption' as const,
-        source_record_id: 'photo-1',
-        selected: true,
-      },
-    ]
-    await generateReport('project-1', selections)
-    expect(request).toHaveBeenCalledWith(
-      '/projects/project-1/reports:generate',
-      { method: 'POST', body: JSON.stringify({ selections }) },
-    )
   })
 })
 
