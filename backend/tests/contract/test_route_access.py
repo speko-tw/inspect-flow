@@ -138,6 +138,15 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         for info in iter_route_access(app)
         if info.path.startswith("/api/v1/projects")
     }
+    # #922：保留完整路由盤點，另驗公司讀取與修改／候選的不同門檻。
+    company_routes = {
+        ("GET", "/api/v1/projects/{project_id}/companies"): "project.read",
+        ("PUT", "/api/v1/projects/{project_id}/companies"): "project.update",
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/companies/candidates",
+        ): "project.update",
+    }
     project_update = ("PATCH", "/api/v1/projects/{project_id}")
     create_project = ("POST", "/api/v1/projects")
     cross_project_list = ("GET", "/api/v1/projects")
@@ -250,28 +259,26 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         ),
     }
 
-    assert (
-        set(routes)
-        == member_routes
-        | roster_routes
-        | report_routes
-        | {
-            manager_assignment,
-            manager_candidates,
-            project_update,
-            create_project,
-            cross_project_list,
-            planning_project_get,
-            workflow_summary,
-            report_preview_sources,
-            batch_member_roles,
-            apply_template,
-            save_template,
-            list_inspection_items,
-            ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
-        }
-        | planning_routes
-    )
+    assert set(routes) == member_routes | roster_routes | report_routes | {
+        manager_assignment,
+        manager_candidates,
+        project_update,
+        create_project,
+        cross_project_list,
+        planning_project_get,
+        workflow_summary,
+        report_preview_sources,
+        batch_member_roles,
+        apply_template,
+        save_template,
+        list_inspection_items,
+        ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
+    } | planning_routes | set(company_routes)
+    for route, code in company_routes.items():
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is AccessLevel.PROJECT_PERMISSION
+        assert declaration.permission_code == code
     # B4／RPT-R24：產製與編輯限工程師以上；草稿與歷史讀取限查核人員
     # 以上。
     report_read_routes = {

@@ -329,3 +329,5 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 ### PC1／#922 與 #923 整合交付
 
 依 #922 最新留言，以同一 PR 交付後端、設定頁、公司刪除預覽、引用追蹤與驗收。GET 為查閱人員以上／Admin，PUT 與候選為工程師以上／Admin；三管理權不另授內容權。以上屬協調者判斷，可推翻。公司退場與差異保存依已定 DOM-R84／R93，不再列待決。候選範圍集中於 `candidate_scope`，非 Admin 暫維持既有關係及本人公司。#770 共用 helper 尚未落地，本次條件式 UPDATE 驗 revision，另以專案無值異動 UPDATE 序列化首次建集合，並測兩請求競爭。migration 接工作單指定的 b1212a1e0003；兩張新表為空，首次真變更建立修訂列。公司引用 trigger 覆蓋 Core 批次寫入，並驗回滾及升降版。封存守門接點為專案範圍 PUT 及 `replace_company_set`，交 PR #1239 整合；本線不加入生命週期欄位，不處理 #904 報告映射。
+
+PC1 的必要共用測試接點含固定路由／權限完整盤點、現行 schema revision 的 fixture 清單，以及發版 metadata：郵件 0.7.6 契約固定驗已發布 tag；0.7.7 另以 v0.7.6 為基線驗兩張專案公司新空表的明確筆數，保留完整集合與欄位斷言。
