@@ -162,3 +162,16 @@ it('歷史切換列出修訂說明，單版不顯示歷史', async () => {
   fireEvent.click(screen.getByRole('button', { name: '版次 B・現行版' }))
   expect(open).toHaveBeenCalledWith('r2')
 })
+
+it('輸入中文後修訂說明仍保有固定標籤，可持續組字', () => {
+  show({ ...detail, status: 'ISSUED' })
+  fireEvent.click(screen.getByRole('button', { name: '出新版' }))
+  const field = screen.getByLabelText('修訂說明', { exact: true })
+  fireEvent.compositionStart(field)
+  fireEvent.change(field, { target: { value: '更正管線位置' } })
+  expect(screen.getByLabelText('修訂說明', { exact: true })).toBe(field)
+  fireEvent.keyDown(field, { key: 'Enter', isComposing: true })
+  fireEvent.compositionEnd(field)
+  expect(api.reviseReport).not.toHaveBeenCalled()
+  expect(field).toHaveValue('更正管線位置')
+})

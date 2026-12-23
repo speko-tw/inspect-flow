@@ -229,15 +229,14 @@ export function ReportVersionPanel({
           onConfirm={() => perform('revise')}
         >
           <p>沿用文件編號；新版核發前，原版仍是現行版。</p>
-          <label>
-            修訂說明
-            <textarea
-              maxLength={2000}
-              value={note}
-              disabled={busy}
-              onChange={(event) => setNote(event.target.value)}
-            />
-          </label>
+          <label htmlFor={`report-revision-note-${detail.id}`}>修訂說明</label>
+          <textarea
+            id={`report-revision-note-${detail.id}`}
+            maxLength={2000}
+            value={note}
+            disabled={busy}
+            onChange={(event) => setNote(event.target.value)}
+          />
           {error && <Notice variant="error">{error}</Notice>}
         </ConfirmBox>
       )}
