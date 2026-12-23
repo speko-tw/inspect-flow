@@ -300,6 +300,7 @@ export default function ProjectSectionShell({
             </div>
             <ProjectReadonlyNotice
               action={readonlyAction}
+              autoReveal={false}
               state={project?.lifecycle_state}
             />
           </header>

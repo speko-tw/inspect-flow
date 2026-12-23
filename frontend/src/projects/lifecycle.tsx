@@ -33,16 +33,21 @@ export function ProjectLifecycleBadge({
 export function ProjectReadonlyNotice({
   state,
   action,
+  autoReveal = true,
 }: {
   state?: ProjectLifecycleState
   /** 可恢復者看到的捷徑，例如專案概況的「恢復專案」。 */
   action?: ReactNode
+  /**
+   * 現場頁靠這條說明告知操作為何消失，預設要捲入畫面；專案頁另有
+   * 操作結果，須關閉，否則會把下方的結果拉出畫面（UDS-R18）。
+   */
+  autoReveal?: boolean
 }) {
   if (!state || state === 'ACTIVE') return null
   return (
-    // 狀態說明不是操作結果：捲到這裡會把下方剛出現的結果拉出畫面（UDS-R18）。
     <Notice
-      autoReveal={false}
+      autoReveal={autoReveal}
       variant="info"
       className="project-readonly-notice"
     >
