@@ -313,12 +313,17 @@ def test_closed_allows_real_report_draft_archived_denies(db_session):
     assert client.get(f"{path}/reports").status_code == 200
 
 
-def test_overdue_and_current_workload_exclude_closed_and_archived(perm_world):
-    """逾期信與儀表板共用過濾，結案不催辦；歷史查核資料不刪除。"""
+def test_overdue_and_current_workload_count_closed_exclude_archived(
+    perm_world,
+):
+    """ADM-R57／R62：結案仍計入逾期與目前工作量，只排除封存。"""
     from datetime import date
 
     from app.models import InspectionPlan, InspectionTask
-    from app.services.admin_dashboard import _task_counts
+    from app.services.admin_dashboard import (
+        _task_counts,
+        list_dashboard_engineers,
+    )
     from app.services.overdue_plans import unfinished_plan_filters
 
     world = perm_world
@@ -339,6 +344,7 @@ def test_overdue_and_current_workload_exclude_closed_and_archived(perm_world):
             plan_id=plan.id,
             name="DEMO 未完任務",
             status="PENDING",
+            assignee_id=actor.id,
             created_by=actor.id,
             updated_by=actor.id,
         )
@@ -353,8 +359,20 @@ def test_overdue_and_current_workload_exclude_closed_and_archived(perm_world):
                 InspectionPlan.id == plan.id,
             )
         ).all()
-        assert counts["pending_count"] == (1 if state == "ACTIVE" else 0)
-        assert bool(overdue_ids) is (state == "ACTIVE")
+        counted = state != "ARCHIVED"
+        assert counts["pending_count"] == (1 if counted else 0)
+        assert bool(overdue_ids) is counted
+        # 同頁的「派給誰」與摘要待開始必須同一口徑。
+        engineers = list_dashboard_engineers(
+            world.db,
+            user_id=actor.id,
+            project_id=None,
+            cursor=None,
+            limit=50,
+            query=None,
+        )["items"]
+        assigned = sum(int(row["assigned_pending_count"]) for row in engineers)
+        assert assigned == counts["pending_count"]
         world.db.rollback()
         if state == "ACTIVE":
             assert transition(world, "CLOSED", 0).status_code == 200

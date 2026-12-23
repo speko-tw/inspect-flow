@@ -81,11 +81,12 @@ def _task_counts(
     project_ids: set[UUID] | None,
 ) -> dict[str, int | float]:
     """依 ADM-R02～04 計算目前工作量與歷史完成率。"""
-    # ADM-R02：待開始／進行中只計非封存 Plan，且不依日期篩選。
+    # ADM-R02：待開始／進行中只計非封存 Plan，且不依日期篩選；
+    # ADM-R62：只排除封存 Project，結案 Project 仍計入。
     today_active = (
         InspectionPlan.is_archived.is_(False)
         & InspectionTask.project_id.in_(
-            select(Project.id).where(Project.lifecycle_state == "ACTIVE")
+            select(Project.id).where(Project.lifecycle_state != "ARCHIVED")
         )
     ) & InspectionTask.status.in_(("PENDING", "IN_PROGRESS"))
     # ADM-R03：完成率分母是非取消且已派出的任務；完成數與分母都不
