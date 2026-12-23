@@ -25,6 +25,22 @@ from app.models import ProjectMember, User
 from app.project_roles import ProjectRole, role_at_least, role_permission_codes
 
 
+def has_only_legacy_memberships(session: Session) -> bool:
+    """#1237：整庫有成員卻全無固定角色；只供啟動提醒，不判斷授權。"""
+    # 固定角色的讀取集中在既有邊界內，診斷也不替呼叫端 flush。
+    with session.no_autoflush:
+        if session.scalar(select(ProjectMember.id).limit(1)) is None:
+            return False
+        return (
+            session.scalar(
+                select(ProjectMember.id)
+                .where(ProjectMember.role.is_not(None))
+                .limit(1)
+            )
+            is None
+        )
+
+
 @dataclass(frozen=True)
 class EffectiveAccess:
     """集中回傳一個人的有效權限與專案身分快照。
