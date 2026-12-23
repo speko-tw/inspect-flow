@@ -297,7 +297,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | `join_request.approved` | 核准，與建帳及加入專案同交易 | `join_request` | 一般請求事件；有專案時 `project_scoped` | `request_id`、`state`（pending） | `request_id`、`state`（approved）、`user_id`、`project_id`、`role`、`source`、`account_created`（布林） |
 | `join_request.rejected` | 駁回 | `join_request` | 同上 | `request_id`、`state`（pending） | `request_id`、`state`（rejected） |
 | `join_request.expired` | 待核准逾期（系統事件） | `join_request` | 系統事件 | `request_id`、`state`（pending） | `request_id`、`state`（expired） |
-| `join_settings.updated` | Admin 修改開關或白名單 | `join_settings` | 一般請求事件 | 開關與白名單筆數（不含網域原文以外的資料） | 同左 |
+| `join_settings.updated` | Admin 修改加入連結開關 | `join_settings` | 一般請求事件 | `enabled` | `enabled` |
 
 <a id="帳號與公司連結事件"></a>
 ## 帳號與公司連結事件
