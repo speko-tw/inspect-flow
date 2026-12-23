@@ -43,6 +43,7 @@ from app.api.v1.project_inspection_items import (
 )
 from app.api.v1.projects import router as projects_router
 from app.api.v1.report_generation import router as report_generation_router
+from app.api.v1.report_issuance import router as report_issuance_router
 from app.api.v1.report_preview import router as report_preview_router
 from app.api.v1.report_records import router as report_records_router
 from app.api.v1.result_corrections import router as result_corrections_router
@@ -77,6 +78,7 @@ from app.deployment_config import load_deployment_config
 from app.mail.overdue_scheduler import OverdueDigestScheduler
 from app.mail.service import MailWorker
 from app.mail.settings import get_mail_settings
+from app.services.report_references import register_report_references
 from app.static_files import mount_frontend
 from app.version import release_identity
 
@@ -101,6 +103,7 @@ def create_app() -> FastAPI:
     unauthenticated write (AUT-R09).
     """
     validate_auth_settings()
+    register_report_references()
     mail_settings = get_mail_settings()
 
     @asynccontextmanager
@@ -148,6 +151,7 @@ def create_app() -> FastAPI:
     app.include_router(me_router, prefix="/api/v1")
     app.include_router(projects_router, prefix="/api/v1")
     app.include_router(report_generation_router, prefix="/api/v1")
+    app.include_router(report_issuance_router, prefix="/api/v1")
     app.include_router(report_records_router, prefix="/api/v1")
     app.include_router(project_company_roles_router, prefix="/api/v1")
     app.include_router(project_inspection_items_router, prefix="/api/v1")

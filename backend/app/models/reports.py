@@ -120,6 +120,9 @@ class Report(AuditMixin, TimestampedBase):
         ForeignKey("users.id", ondelete="RESTRICT")
     )
     issued_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # RPT-R14／#909：歷史不隨帳號更名或新版說明改變。
+    issued_by_name: Mapped[str | None] = mapped_column(String(200))
+    revision_note: Mapped[str | None] = mapped_column(String(2000))
     supersedes_report_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     series: Mapped[ReportSeries] = relationship()
 

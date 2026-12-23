@@ -235,6 +235,7 @@ def lock_photo(
     photo_id: UUID,
     *,
     task_statuses: frozenset[str] = frozenset({"IN_PROGRESS", "COMPLETED"}),
+    allow_report_reference: bool = False,
 ) -> tuple[Evidence, EvidenceVariant, EvidenceVariant]:
     """FEV-D18：可見性先於封存／任務／照片鎖；與計畫轉換同序上鎖。"""
     reference = session.get(InspectionTask, task_id)
@@ -275,7 +276,9 @@ def lock_photo(
         "voided"
         if photo.voided_at
         else "referenced_by_report"
-        if _report_checker is not None and _report_checker(session, photo)
+        if not allow_report_reference
+        and _report_checker is not None
+        and _report_checker(session, photo)
         else "deleted"
         if photo.deleted_at
         else None
@@ -459,7 +462,9 @@ def edit_office(
         # FEV-D4：否則後提交者會把先提交的新檔遺留為第三個檔案。
         if session.get_bind().dialect.name == "sqlite":
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        photo, field, office = lock_photo(session, task_id, photo_id)
+        photo, field, office = lock_photo(
+            session, task_id, photo_id, allow_report_reference=not maintenance
+        )
         edit, supplied_layer = normalize_edit(raw)
         previous = _snapshot(photo, office)
         saved_layer = normalize_layer(photo.label_layer)
@@ -557,7 +562,11 @@ def edit_office(
         if (
             fresh[2]
             or fresh[3]
-            or (_report_checker and _report_checker(session, photo))
+            or (
+                maintenance
+                and _report_checker
+                and _report_checker(session, photo)
+            )
         ):
             reason = (
                 "voided"
