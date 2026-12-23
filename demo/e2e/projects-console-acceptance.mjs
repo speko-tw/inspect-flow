@@ -254,11 +254,10 @@ try {
       params.get('lifecycle') === 'ARCHIVED' && params.get('anomaly') === null
     )
   })
-  assert.equal(
-    await page.getByRole('group', { name: '異常篩選' }).count(),
-    0,
-    '封存檢視不應顯示異常晶片',
-  )
+  // 封存檢視不應顯示異常晶片（等畫面依網址重畫完再看）。
+  await page
+    .getByRole('group', { name: '異常篩選' })
+    .waitFor({ state: 'detached' })
   const archivedResponse = page.waitForResponse(
     (r) =>
       r.url().includes('/admin/dashboard/console?') &&
@@ -459,6 +458,129 @@ try {
   await page.waitForTimeout(500)
   await crumb.click()
   assert.equal(page.url(), returnUrl, '換頁籤後應回全部專案原篩選')
+  // 必修 7（第 3 輪）：專案內更深的頁面也要回原管理台篩選。
+  const deepName = 'DEMO 示範廠 機電空調'
+  const deepReturn = `${base}/overview?q=${encodeURIComponent('機電空調')}&sort=name`
+  const crumbLabels = page
+    .getByRole('navigation', { name: '麵包屑' })
+    .getByRole('link')
+  async function enterProject() {
+    await page.goto(deepReturn)
+    await ready()
+    await page.getByRole('link', { name: deepName, exact: true }).waitFor()
+    await page.getByRole('link', { name: deepName, exact: true }).click()
+    await page.getByRole('navigation', { name: '麵包屑' }).waitFor()
+  }
+  async function openTab(name) {
+    const menu = page.getByRole('button', { name: /切換專案頁面/ })
+    if (await menu.isVisible()) await menu.click()
+    await page.getByRole('link', { name, exact: true }).first().click()
+  }
+  async function backToConsole(label) {
+    // 等頁面的一次性狀態清完再檢查，不趕在清除之前。
+    await page.waitForTimeout(800)
+    assert.equal(
+      await crumbLabels.first().textContent(),
+      '全部專案',
+      `${label}：麵包屑第一層不是全部專案`,
+    )
+    await crumbLabels.first().click()
+    await ready()
+    const back = new URL(page.url())
+    assert.equal(back.pathname, '/overview', `${label}：沒有回到全部專案`)
+    assert.equal(
+      back.searchParams.get('q'),
+      '機電空調',
+      `${label}：搜尋條件遺失`,
+    )
+    assert.equal(back.searchParams.get('sort'), 'name', `${label}：排序遺失`)
+  }
+  await enterProject()
+  await openTab('查核計畫')
+  await page.getByRole('link', { name: '新增查核計畫', exact: true }).click()
+  await page.waitForURL(/\/planning\/new/)
+  await backToConsole('新增計畫頁')
+  await enterProject()
+  await openTab('查核計畫')
+  await page
+    .getByRole('link', { name: /岩棉庫板 1F/ })
+    .first()
+    .click()
+  await page.waitForURL(/\/planning\/[^/]+$/)
+  await backToConsole('計畫詳情頁')
+  await enterProject()
+  await openTab('成員')
+  await page
+    .getByRole('link', { name: '加入成員', exact: true })
+    .first()
+    .click()
+  await page.waitForURL(/\/members\/new/)
+  await backToConsole('新增成員頁')
+  await enterProject()
+  await openTab('查核項目')
+  await page.getByRole('link', { name: '分區', exact: true }).click()
+  await page.getByRole('link', { name: '新增分區', exact: true }).click()
+  await page.waitForURL(/\/zones\/new/)
+  await backToConsole('新增分區頁')
+  // 從專案管理清單重新進入，不得帶到剛才的管理台篩選。
+  await page.goto(`${base}/projects/manage`)
+  await page
+    .getByRole('row', { name: /機電空調/ })
+    .getByRole('link', { name: '開啟專案', exact: true })
+    .click()
+  await page.getByRole('navigation', { name: '麵包屑' }).waitFor()
+  assert.equal(await crumbLabels.first().textContent(), '專案管理')
+  await openTab('成員')
+  assert.equal(await crumbLabels.first().textContent(), '專案管理')
+
+  // 必修 12：組字中點異常晶片、打字後立刻改狀態，條件都不能被計時器取消。
+  await page.goto(`${base}/overview`)
+  await ready()
+  const cdp12 = await page.context().newCDPSession(page)
+  const search12 = page.getByLabel('搜尋專案', { exact: true })
+  await search12.focus()
+  await cdp12.send('Input.imeSetComposition', {
+    text: 'ㄗㄡˇ',
+    selectionStart: 3,
+    selectionEnd: 3,
+  })
+  await page
+    .getByRole('combobox', { name: /^專案狀態/ })
+    .selectOption('ARCHIVED')
+  await page.waitForTimeout(900)
+  assert.equal(
+    await page.getByRole('combobox', { name: /^專案狀態/ }).inputValue(),
+    'ARCHIVED',
+    '組字中改選已封存後被改回',
+  )
+  assert.equal(new URL(page.url()).searchParams.get('lifecycle'), 'ARCHIVED')
+  await page
+    .getByRole('combobox', { name: /^專案狀態/ })
+    .selectOption('current')
+  await search12.fill('')
+  await page.waitForTimeout(600)
+  await search12.pressSequentially('DEMO', { delay: 20 })
+  await page
+    .getByRole('combobox', { name: /^專案狀態/ })
+    .selectOption('CLOSED')
+  await page.getByRole('combobox', { name: /^排序/ }).selectOption('name')
+  await page.waitForTimeout(900)
+  const finalParams = new URL(page.url()).searchParams
+  assert.equal(finalParams.get('q'), 'DEMO')
+  assert.equal(finalParams.get('lifecycle'), 'CLOSED')
+  assert.equal(finalParams.get('sort'), 'name')
+  assert.equal(
+    await page.getByRole('combobox', { name: /^專案狀態/ }).inputValue(),
+    'CLOSED',
+  )
+  const chip12 = page.getByRole('button', { name: /逾期計畫 \d/ })
+  await chip12.click()
+  await page.waitForTimeout(900)
+  assert.equal(new URL(page.url()).searchParams.get('anomaly'), 'overdue')
+  assert.equal(await chip12.getAttribute('aria-pressed'), 'true')
+  await chip12.click()
+  await search12.fill('')
+  await page.waitForTimeout(600)
 
   // 只用正式 API 準備沒有啟用經理的既有專案，再從畫面補指定。
   const disable = await page.request.put(
