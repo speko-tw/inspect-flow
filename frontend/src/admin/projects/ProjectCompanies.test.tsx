@@ -358,3 +358,62 @@ it('移除後不能自行選回時先確認，取消不送出', async () => {
   expect(fetchMock).toHaveBeenCalledTimes(2)
   expect(screen.getByLabelText('業主')).toHaveValue(company.id)
 })
+
+it('R2 公司角色下拉按 Enter 不送出表單', async () => {
+  const fetchMock = vi.fn(async (url: string) =>
+    Response.json(
+      url.includes('candidates')
+        ? { items: [company], next_cursor: null }
+        : empty,
+    ),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  mount()
+  const owner = await screen.findByLabelText('業主')
+  fireEvent.change(owner, { target: { value: company.id } })
+  expect(fireEvent.keyDown(owner, { key: 'Enter' })).toBe(false)
+  expect(fetchMock.mock.calls).toHaveLength(2)
+})
+
+it('R2 儲存後重取候選期間不閃「找不到符合的公司」', async () => {
+  let candidateCalls = 0
+  let release: (value: Response) => void = () => {}
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'PUT')
+      return Response.json({
+        revision: 1,
+        items: [
+          {
+            role_key: 'owner',
+            company_id: company.id,
+            company_name: company.name,
+            company_is_active: true,
+            company_deleted_at: null,
+          },
+        ],
+      })
+    if (url.includes('candidates')) {
+      candidateCalls++
+      if (candidateCalls === 2)
+        return new Promise<Response>((resolve) => (release = resolve))
+      return Response.json({ items: [company], next_cursor: null })
+    }
+    return Response.json(empty)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  mount()
+  fireEvent.change(await screen.findByLabelText('業主'), {
+    target: { value: company.id },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '儲存相關公司' }))
+  await screen.findByText('正在更新公司選項…')
+  expect(screen.queryByText(/找不到符合的公司/)).toBeNull()
+  expect(screen.queryByText(/目前沒有可新增的公司/)).toBeNull()
+  release(Response.json({ items: [company], next_cursor: null }))
+  await screen.findByText('專案相關公司已儲存。')
+  expect(screen.queryByText('正在更新公司選項…')).toBeNull()
+  expect(screen.queryByText(/找不到符合的公司/)).toBeNull()
+  expect(
+    screen.getByLabelText('承包商').querySelectorAll('option'),
+  ).toHaveLength(2)
+})

@@ -4589,6 +4589,23 @@ describe('R1 兩區草稿保護', () => {
             items: [{ id: 'company-1', name: 'DEMO 公司', is_active: true }],
             next_cursor: null,
           })
+        if (
+          init?.method === 'PUT' &&
+          /\/projects\/[^/]+\/companies$/.test(String(input))
+        ) {
+          const body = JSON.parse(String(init.body))
+          return Response.json({
+            revision: body.expected_revision + 1,
+            items: body.items.map(
+              (row: { role_key: string; company_id: string }) => ({
+                ...row,
+                company_name: 'DEMO 公司',
+                company_is_active: true,
+                company_deleted_at: null,
+              }),
+            ),
+          })
+        }
         return base(input, init)
       }),
     )
@@ -4631,6 +4648,82 @@ describe('R1 兩區草稿保護', () => {
       ).toContainElement(message)
     }
   })
+  it('R2-8 公司存好後再改別的角色，不會自己跳出未儲存提醒或搶焦點', async () => {
+    setup()
+    fireEvent.change(await screen.findByLabelText('設計單位'), {
+      target: { value: 'company-1' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存專案' }))
+    await screen.findByText(/相關公司還沒儲存/)
+    fireEvent.click(screen.getByRole('button', { name: '儲存相關公司' }))
+    await screen.findByText('專案相關公司已儲存。')
+    await waitFor(() =>
+      expect(screen.queryByText(/相關公司還沒儲存/)).toBeNull(),
+    )
+    const owner = screen.getByLabelText('業主')
+    owner.focus()
+    fireEvent.change(owner, { target: { value: 'company-1' } })
+    expect(screen.queryByText(/相關公司還沒儲存/)).toBeNull()
+    expect(owner).toHaveFocus()
+    // 再按一次儲存專案才重新提醒；存好後再改仍不會自己跳出。
+    fireEvent.click(screen.getByRole('button', { name: '儲存專案' }))
+    await screen.findByText(/相關公司還沒儲存/)
+    fireEvent.click(screen.getByRole('button', { name: '儲存相關公司' }))
+    await waitFor(() =>
+      expect(screen.queryByText(/相關公司還沒儲存/)).toBeNull(),
+    )
+    const supervisor = screen.getByLabelText('監造')
+    supervisor.focus()
+    fireEvent.change(supervisor, { target: { value: 'company-1' } })
+    expect(screen.queryByText(/相關公司還沒儲存/)).toBeNull()
+    expect(supervisor).toHaveFocus()
+  })
+  it('R2-8 改回原值後再改，同樣不會自己跳出提醒', async () => {
+    setup()
+    const designer = await screen.findByLabelText('設計單位')
+    fireEvent.change(designer, { target: { value: 'company-1' } })
+    fireEvent.click(screen.getByRole('button', { name: '儲存專案' }))
+    await screen.findByText(/相關公司還沒儲存/)
+    fireEvent.change(designer, { target: { value: '' } })
+    await waitFor(() =>
+      expect(screen.queryByText(/相關公司還沒儲存/)).toBeNull(),
+    )
+    fireEvent.change(designer, { target: { value: 'company-1' } })
+    expect(screen.queryByText(/相關公司還沒儲存/)).toBeNull()
+  })
+  it('R2-9 角色確認框在專案資料卡片內，緊鄰儲存專案，取消後下拉在畫面內', async () => {
+    setup()
+    const scroll = mockScrollIntoView()
+    const role = await screen.findByLabelText(/本公司在這個案子的角色/)
+    await waitFor(() => expect(role).toBeEnabled())
+    fireEvent.change(role, { target: { value: 'supervisor' } })
+    fireEvent.click(screen.getByRole('button', { name: '儲存專案' }))
+    const box = await screen.findByRole('group', { name: '修改本公司角色' })
+    const projectCard = screen.getByRole('region', { name: '專案資料' })
+    const companyCard = screen.getByRole('region', { name: '專案相關公司' })
+    expect(projectCard).toContainElement(box)
+    expect(companyCard).not.toContainElement(box)
+    const actions = within(projectCard).getByLabelText('專案表單操作')
+    expect(
+      box.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    const hint = within(projectCard).getByText('請先回答上方的確認')
+    expect(projectCard).toContainElement(hint)
+    expect(
+      screen.getByRole('button', { name: '儲存專案' }),
+    ).toHaveAccessibleDescription('請先回答上方的確認')
+    scroll.scrollIntoView.mockClear()
+    fireEvent.click(within(box).getByRole('button', { name: '取消' }))
+    expect(role).toHaveFocus()
+    expect(scroll.scrollIntoView.mock.contexts).toContain(role)
+  })
+  it('R2 角色下拉按 Enter 不會送出表單', async () => {
+    setup()
+    const designer = await screen.findByLabelText('設計單位')
+    expect(fireEvent.keyDown(designer, { key: 'Enter' })).toBe(false)
+    const role = screen.getByLabelText(/本公司在這個案子的角色/)
+    expect(fireEvent.keyDown(role, { key: 'Enter' })).toBe(false)
+  })
 })
 
 describe('R1 結案及封存公司畫面', () => {
@@ -4657,6 +4750,16 @@ describe('R1 結案及封存公司畫面', () => {
         ).toBeNull()
       }
       expect(screen.queryByRole('button', { name: '儲存專案' })).toBeNull()
+      // 結案／封存的修改頁也要有專案名稱與和入口一致的標題。
+      expect(
+        screen.getByRole('heading', { level: 1, name: /示範工程/ }),
+      ).toBeVisible()
+      expect(
+        screen.getByRole('heading', {
+          level: 2,
+          name: state === 'CLOSED' ? '修改相關公司' : '查看相關公司',
+        }),
+      ).toBeVisible()
       if (state === 'ARCHIVED')
         expect(
           fetchMock.mock.calls.some(([url]) =>

@@ -75,6 +75,8 @@ function CompanyEditor({
   const [retry, setRetry] = useState(0)
   const [confirmReload, setConfirmReload] = useState(false)
   const [confirmRemoval, setConfirmRemoval] = useState(false)
+  // 儲存後重取候選期間，候選暫時為空，不能誤報「找不到符合的公司」。
+  const [refreshing, setRefreshing] = useState(false)
   const [search, setSearch] = useState<Draft>({})
   const busy = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -157,12 +159,15 @@ function CompanyEditor({
       setDraft(draftOf(data))
       // 儲存後關係範圍可能縮小，不讓舊候選繼續提供無法保存的選項。
       setCandidates([])
+      setRefreshing(true)
       try {
         setCandidates(await getCompanyCandidates(projectId))
       } catch (caught) {
         setReloadAvailable(true)
         setError(`公司已儲存，但候選載入失敗。${httpErrorMessage(caught)}`)
         return
+      } finally {
+        setRefreshing(false)
       }
       setSuccess('專案相關公司已儲存。')
     } catch (caught) {
@@ -239,7 +244,18 @@ function CompanyEditor({
             })}
           </dl>
         ) : (
-          <form className="project-create-form" onSubmit={save}>
+          <form
+            className="project-create-form"
+            onSubmit={save}
+            onKeyDown={(event) => {
+              // 下拉選單按 Enter 不應直接送出選到一半的公司設定。
+              if (
+                event.key === 'Enter' &&
+                event.target instanceof HTMLSelectElement
+              )
+                event.preventDefault()
+            }}
+          >
             <fieldset disabled={saving || disabled}>
               <FormGroup title="公司角色">
                 {RELATED_COMPANY_ROLES.map(([role, label]) => {
@@ -282,7 +298,7 @@ function CompanyEditor({
                           />
                         )}
                       </FormField>
-                      {matching.length === 0 && (
+                      {matching.length === 0 && !refreshing && (
                         <p>
                           找不到符合的公司。
                           {!user.is_admin
@@ -337,7 +353,12 @@ function CompanyEditor({
                 })}
               </FormGroup>
             </fieldset>
-            {candidates.length === 0 && (
+            {refreshing && (
+              <Notice variant="info" autoReveal={false}>
+                正在更新公司選項…
+              </Notice>
+            )}
+            {candidates.length === 0 && !refreshing && (
               <p>目前沒有可新增的公司，可保留原設定或留空。</p>
             )}
             {removed.length > 0 && (

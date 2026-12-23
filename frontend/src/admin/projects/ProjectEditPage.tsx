@@ -1,11 +1,14 @@
 import { ProjectCompanies } from './ProjectCompanies'
-import {
-  ProjectReadonlyNotice,
-  type ProjectLifecycleState,
-} from '../../projects/lifecycle'
+import { type ProjectLifecycleState } from '../../projects/lifecycle'
 import { Notice } from '../../ui/Notice'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
+import { useLocation, useNavigate, useParams } from 'react-router'
 
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import { BackLink } from '../../layout/BackLink'
@@ -53,6 +56,9 @@ type LoadState =
       projectId: string
       lifecycleState?: ProjectLifecycleState
       canEditCompanies?: boolean
+      /** 結案／封存的修改頁仍要顯示專案名稱與導覽。 */
+      project?: { project_code: string; name: string }
+      viewerPermissions?: string[]
     }
   | { kind: 'not-found'; projectId: string }
   | {
@@ -130,6 +136,11 @@ export default function ProjectEditPage() {
   const [retry, setRetry] = useState(0)
   const [companiesDirty, setCompaniesDirty] = useState(false)
   const [companySaveRequest, setCompanySaveRequest] = useState(0)
+  // 公司區塊回到無變更時歸零，之後再改不會自動重跳「還沒儲存」提醒。
+  const handleCompaniesDirty = useCallback((dirty: boolean) => {
+    setCompaniesDirty(dirty)
+    if (!dirty) setCompanySaveRequest(0)
+  }, [])
   const [loadRetryProject, setLoadRetryProject] = useState('')
   const loadManualPending = useRef('')
   const [rolesRetryProject, setRolesRetryProject] = useState('')
@@ -190,6 +201,11 @@ export default function ProjectEditPage() {
               kind: 'denied',
               projectId,
               lifecycleState: summary.project.lifecycle_state,
+              project: {
+                project_code: summary.project.project_code,
+                name: summary.project.name,
+              },
+              viewerPermissions: summary.viewer_permission_codes,
               canEditCompanies:
                 user.is_admin ||
                 (summary.can_update_companies ??
@@ -263,6 +279,8 @@ export default function ProjectEditPage() {
   useEffect(() => {
     if (!confirmRoleChangeOpen && returnFocusToRole.current) {
       returnFocusToRole.current = false
+      // 確認框關閉後版面縮短，焦點的角色下拉要明確捲回視窗內，並留出上方標籤。
+      roleSelectRef.current?.scrollIntoView?.({ block: 'center' })
       roleSelectRef.current?.focus({ preventScroll: true })
     }
   }, [confirmRoleChangeOpen])
@@ -459,27 +477,43 @@ export default function ProjectEditPage() {
   ) {
     return <p role="status">正在載入專案…</p>
   }
-  if (loadState.kind === 'denied')
-    return loadState.lifecycleState &&
-      loadState.lifecycleState !== 'ACTIVE' ? (
-      <>
-        <ProjectReadonlyNotice state={loadState.lifecycleState} />
-        <ProjectCompanies
-          projectId={projectId}
-          readOnly={
-            loadState.lifecycleState === 'ARCHIVED' ||
-            !loadState.canEditCompanies
-          }
-          onDirtyChange={setCompaniesDirty}
-        />
-        <UnsavedLeaveBox guard={leaveGuard} />
-        <Link to={ROUTES.projectHome.path.replace(':projectId', projectId)}>
-          返回專案概況
-        </Link>
-      </>
-    ) : (
-      <ProjectDeniedPage />
+  if (loadState.kind === 'denied') {
+    const lifecycleState = loadState.lifecycleState
+    if (!lifecycleState || lifecycleState === 'ACTIVE')
+      return <ProjectDeniedPage />
+    const editable =
+      lifecycleState !== 'ARCHIVED' && Boolean(loadState.canEditCompanies)
+    return (
+      <ProjectSectionShell
+        activeSection="home"
+        backLabel={backLabel}
+        backState={returnState}
+        backTo={returnTo}
+        project={
+          loadState.project
+            ? { ...loadState.project, lifecycle_state: lifecycleState }
+            : null
+        }
+        projectId={projectId}
+        viewerPermissions={loadState.viewerPermissions ?? []}
+      >
+        <section
+          className="project-edit-page"
+          aria-labelledby="project-edit-heading"
+        >
+          <h2 id="project-edit-heading">
+            {editable ? '修改相關公司' : '查看相關公司'}
+          </h2>
+          <ProjectCompanies
+            projectId={projectId}
+            readOnly={!editable}
+            onDirtyChange={handleCompaniesDirty}
+          />
+          <UnsavedLeaveBox guard={leaveGuard} />
+        </section>
+      </ProjectSectionShell>
     )
+  }
   if (loadState.kind === 'not-found') return <ProjectNotFound />
   if (loadState.kind === 'error') {
     return (
@@ -535,7 +569,15 @@ export default function ProjectEditPage() {
           <form
             id="project-edit-form"
             className="project-create-form"
-            onKeyDown={blockImeEnter}
+            onKeyDown={(event) => {
+              if (blockImeEnter(event)) return
+              // 下拉選單按 Enter 不應直接送出整張表單。
+              if (
+                event.key === 'Enter' &&
+                event.target instanceof HTMLSelectElement
+              )
+                event.preventDefault()
+            }}
             onSubmit={submit}
           >
             <FormErrorSummary
@@ -715,6 +757,70 @@ export default function ProjectEditPage() {
               </p>
             )}
           </form>
+          {confirmRoleChangeOpen && (
+            <ConfirmBox
+              asForm
+              busy={saving}
+              cancelLabel="取消"
+              confirmLabel="確認修改角色"
+              label="修改本公司角色"
+              noValidate
+              onCancel={() => {
+                returnFocusToRole.current = true
+                setConfirmRoleChangeOpen(false)
+              }}
+              onConfirm={confirmRoleChange}
+              variant="neutral"
+            >
+              <p>
+                要把「{project.name}」的本公司角色由「
+                {companyRoles.find(
+                  (role) => role.value === project.company_role,
+                )?.label ?? project.company_role}
+                」改為「
+                {companyRoles.find((role) => role.value === draft.company_role)
+                  ?.label ?? draft.company_role}
+                」嗎？
+              </p>
+              <p>
+                之後新增的查核任務改為新的檢查層級，既有查核任務與已產生的報告維持原樣。
+              </p>
+              <label htmlFor="edit-company-role-reason">
+                <span className="required-label">
+                  變更原因 <RequiredMark />
+                </span>
+                <textarea
+                  aria-describedby={
+                    reasonError ? 'edit-company-role-reason-error' : undefined
+                  }
+                  aria-invalid={reasonError ? 'true' : undefined}
+                  id="edit-company-role-reason"
+                  maxLength={REASON_MAX_LENGTH}
+                  onChange={(event) => {
+                    setReason(event.target.value)
+                    setReasonError('')
+                  }}
+                  ref={reasonRef}
+                  required
+                  aria-required="true"
+                  value={reason}
+                />
+              </label>
+              <FieldError id="edit-company-role-reason-error">
+                {reasonError}
+              </FieldError>
+            </ConfirmBox>
+          )}
+          {confirmRoleChangeOpen && (
+            <p id="project-confirm-help" className="field-hint">
+              請先回答上方的確認
+            </p>
+          )}
+          {roleStatus === 'loading' && (
+            <p id="project-role-help" className="field-hint">
+              正在載入角色選項，完成後即可儲存。
+            </p>
+          )}
           <div className="project-edit-actions" aria-label="專案表單操作">
             <button
               className="btn"
@@ -747,71 +853,8 @@ export default function ProjectEditPage() {
           projectId={projectId}
           disabled={saving}
           saveRequest={companySaveRequest}
-          onDirtyChange={setCompaniesDirty}
+          onDirtyChange={handleCompaniesDirty}
         />
-        {confirmRoleChangeOpen && (
-          <ConfirmBox
-            asForm
-            busy={saving}
-            cancelLabel="取消"
-            confirmLabel="確認修改角色"
-            label="修改本公司角色"
-            noValidate
-            onCancel={() => {
-              returnFocusToRole.current = true
-              setConfirmRoleChangeOpen(false)
-            }}
-            onConfirm={confirmRoleChange}
-            variant="neutral"
-          >
-            <p>
-              要把「{project.name}」的本公司角色由「
-              {companyRoles.find((role) => role.value === project.company_role)
-                ?.label ?? project.company_role}
-              」改為「
-              {companyRoles.find((role) => role.value === draft.company_role)
-                ?.label ?? draft.company_role}
-              」嗎？
-            </p>
-            <p>
-              之後新增的查核任務改為新的檢查層級，既有查核任務與已產生的報告維持原樣。
-            </p>
-            <label htmlFor="edit-company-role-reason">
-              <span className="required-label">
-                變更原因 <RequiredMark />
-              </span>
-              <textarea
-                aria-describedby={
-                  reasonError ? 'edit-company-role-reason-error' : undefined
-                }
-                aria-invalid={reasonError ? 'true' : undefined}
-                id="edit-company-role-reason"
-                maxLength={REASON_MAX_LENGTH}
-                onChange={(event) => {
-                  setReason(event.target.value)
-                  setReasonError('')
-                }}
-                ref={reasonRef}
-                required
-                aria-required="true"
-                value={reason}
-              />
-            </label>
-            <FieldError id="edit-company-role-reason-error">
-              {reasonError}
-            </FieldError>
-          </ConfirmBox>
-        )}
-        {confirmRoleChangeOpen && (
-          <p id="project-confirm-help" className="field-hint">
-            請先回答上方的確認
-          </p>
-        )}
-        {roleStatus === 'loading' && (
-          <p id="project-role-help" className="field-hint">
-            正在載入角色選項，完成後即可儲存。
-          </p>
-        )}
       </section>
     </ProjectSectionShell>
   )
