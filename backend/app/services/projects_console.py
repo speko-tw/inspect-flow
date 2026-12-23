@@ -195,13 +195,16 @@ def _page(session, statement, *, cursor, limit, context, score, name, key):
             if (
                 ctx != context
                 or type(rank) is not int
-                or not 0 <= rank <= 2**63 - 1
+                # 排序值在資料庫是 32 位元整數，超出會在 PostgreSQL 變成 500。
+                or not 0 <= rank <= 2**31 - 1
                 or not isinstance(title, str)
                 or "\x00" in title
                 or not isinstance(identifier, str)
                 or _encode(payload) != cursor
             ):
                 raise ValueError("invalid cursor")
+            # 不成對的代理字元無法編成 UTF-8，交給資料庫會變成 500。
+            title.encode("utf-8")
             if identifier != "none" or context[0] != "managers":
                 UUID(identifier)
         except (

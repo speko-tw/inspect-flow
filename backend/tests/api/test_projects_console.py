@@ -512,6 +512,24 @@ def test_review_cursor_overflow_and_nul_rejected(db_session, make_client):
         assert result.status_code == 422, result.text
 
 
+def test_cursor_beyond_database_integer_or_lone_surrogate_rejected(
+    db_session, make_client
+):
+    """排序值超出資料庫整數欄位、或含不成對代理字元，一律回422而非500。"""
+    from app.services.projects_console import _encode
+
+    world = _dashboard_fixture(db_session, make_client)
+    project_id = str(world["project"].id)
+    context = ["projects", "current", None, "anomalies", None, None, None]
+    for cursor in (
+        _encode([context, 2**31, "DEMO", project_id]),
+        _encode([context, 2**62, "DEMO", project_id]),
+        _encode([context, 0, "DEMO\ud800", project_id]),
+    ):
+        result = world["admin"].get(PATH, params={"cursor": cursor})
+        assert result.status_code == 422, (cursor, result.text)
+
+
 def test_review_unmanaged_and_field_activity(db_session, make_client):
     """共用經理母體與現場時間，不以基本資料更新偽裝最後動靜。"""
     world = _dashboard_fixture(db_session, make_client)
