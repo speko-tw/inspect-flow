@@ -41,7 +41,7 @@ R1 契約同步：郵件模式只依 [PDP-R39](../pilot-deployment/spec.md#業�
 | J7 | 前端：專案成員頁連結區、加入申請清單與批次、導覽數量提示 | ADM-R90～R92、R94／ADM-AC91～AC95 | J3、J5 | 1 |
 | J8 | 登入頁入口與網域白名單（選用） | AUT-R77／AUT-AC108 | J5、J6、原型核可 | 2 |
 | J9 | 貼上名單批次邀請（預覽、排隊寄送、公司網域信箱處理） | AUT-R78／AUT-AC109、ADM-R93／ADM-AC96 | J5、#1212 | 2 |
-| J10 | 與公司帳號登入銜接：公司網域信箱導引、登入意圖、公司帳號來源的申請、「我沒有公司帳號」出口、欄位合併 | AUT-R79～R81／AUT-AC110～AC111、AC114；對應 EIS 規格 | J5、J6，且 `external-identity-sync` 的登入核心完成 | 2 |
+| J10 | 與公司帳號登入銜接：公司網域信箱導引、登入意圖、公司帳號來源的申請、「我沒有公司帳號」出口、欄位合併 | AUT-R79～R81／AUT-AC110～AC111、AC114；對應 `external-identity-sync` 的 EIS-R14～R15（該規格計畫的 E7） | J5、J6，且 `external-identity-sync` 的登入核心完成 | 2 |
 | J11 | 使用手冊、Q&A、DEMO 資料、發版宣告（`release/outbound-calls.json`、`release/audit-events.json`、`release/overrides.json`）與外部信箱實寄檢查 | AUT-R83、PDP-R43～R45／PDP-AC40～AC41 | 隨各任務，最後收斂 | 1、2 |
 
 ### 並行與共用檔案
