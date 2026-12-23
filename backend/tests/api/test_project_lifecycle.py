@@ -1,5 +1,7 @@
 """DOM-AC106：生命週期、授權、衝突與集中守門。"""
 
+from typing import Any, cast
+
 import pytest
 from sqlalchemy import select
 
@@ -379,14 +381,15 @@ def test_overdue_and_current_workload_count_closed_exclude_archived(
         assert counts["pending_count"] == (1 if counted else 0)
         assert bool(overdue_ids) is counted
         # 同頁的「派給誰」與摘要待開始必須同一口徑。
-        engineers = list_dashboard_engineers(
+        page = list_dashboard_engineers(
             world.db,
             user_id=actor.id,
             project_id=None,
             cursor=None,
             limit=50,
             query=None,
-        )["items"]
+        )
+        engineers = cast(list[dict[str, Any]], page["items"])
         assigned = sum(int(row["assigned_pending_count"]) for row in engineers)
         assert assigned == counts["pending_count"]
         world.db.rollback()
