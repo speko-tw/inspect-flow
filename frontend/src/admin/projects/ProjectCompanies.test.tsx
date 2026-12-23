@@ -311,6 +311,12 @@ it('422 指到對應角色；封存 409 不會誤稱他人修改', async () => {
   fireEvent.click(screen.getByRole('button', { name: '儲存相關公司' }))
   await screen.findByText(/專案已封存，您的選擇已保留/)
   expect(screen.queryByText(/公司設定已由其他人修改/)).toBeNull()
+  expect(
+    screen.queryByRole('button', { name: '重新載入公司設定…' }),
+  ).toBeNull()
+  code = 'project.company_revision_conflict'
+  fireEvent.click(screen.getByRole('button', { name: '儲存相關公司' }))
+  await screen.findByText(/公司設定已由其他人修改/)
   fireEvent.click(screen.getByRole('button', { name: '重新載入公司設定…' }))
   fireEvent.click(
     await screen.findByRole('button', { name: '捨棄變更並重新載入' }),

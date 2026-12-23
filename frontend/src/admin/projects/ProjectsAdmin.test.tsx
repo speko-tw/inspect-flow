@@ -395,6 +395,7 @@ function projectFetch({
             project_code: summaryProject?.project_code ?? 'DEMO-001',
             name: summaryProject?.name ?? '示範工程',
             company_role: summaryProject?.company_role ?? 'contractor',
+            lifecycle_state: summaryProject?.lifecycle_state ?? 'ACTIVE',
           },
           member_count: memberRows.length,
           inspection_item_count: 0,
@@ -4626,4 +4627,38 @@ describe('R1 兩區草稿保護', () => {
       ).toContainElement(message)
     }
   })
+})
+
+describe('R1 結案及封存公司畫面', () => {
+  it.each(['CLOSED', 'ARCHIVED'] as const)(
+    '%s 按生命週期提供公司操作',
+    async (state) => {
+      const fetchMock = projectFetch({
+        projects: [makeProject({ lifecycle_state: state })],
+      })
+      renderAt('/projects/project-1/edit')
+      const companyArea = await screen.findByRole('region', {
+        name: '專案相關公司',
+      })
+      if (state === 'CLOSED') {
+        expect(
+          await within(companyArea).findByRole('button', {
+            name: '儲存相關公司',
+          }),
+        ).toBeVisible()
+      } else {
+        await within(companyArea).findAllByText('未設定')
+        expect(
+          within(companyArea).queryByRole('button', { name: '儲存相關公司' }),
+        ).toBeNull()
+      }
+      expect(screen.queryByRole('button', { name: '儲存專案' })).toBeNull()
+      if (state === 'ARCHIVED')
+        expect(
+          fetchMock.mock.calls.some(([url]) =>
+            String(url).includes('/companies/candidates'),
+          ),
+        ).toBe(false)
+    },
+  )
 })

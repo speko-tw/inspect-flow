@@ -125,6 +125,7 @@ def test_migration_round_trip_preserves_existing_rows(world):
     revision = next(
         r for r in scripts.walk_revisions() if r.doc.startswith("專案相關公司")
     )
+    assert isinstance(revision.down_revision, str)
     command.downgrade(cfg, revision.down_revision)
     assert "project_companies" not in inspect(db.bind).get_table_names()
     assert db.get(Project, project).name == "DEMO 工程"

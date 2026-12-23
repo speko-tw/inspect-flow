@@ -68,6 +68,7 @@ function CompanyEditor({
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [reloadAvailable, setReloadAvailable] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Draft>({})
   const [success, setSuccess] = useState('')
   const [manualFeedback, setManualFeedback] = useState(false)
@@ -108,7 +109,10 @@ function CompanyEditor({
         setCandidates(options)
       })
       .catch((caught: unknown) => {
-        if (active) setError(httpErrorMessage(caught))
+        if (active) {
+          setError(httpErrorMessage(caught))
+          setReloadAvailable(true)
+        }
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -128,6 +132,7 @@ function CompanyEditor({
     setManualFeedback(true)
     setLoading(true)
     setError('')
+    setReloadAvailable(false)
     setFieldErrors({})
     setSuccess('')
     setSearch({})
@@ -141,6 +146,7 @@ function CompanyEditor({
     setSaving(true)
     setSuccess('')
     setError('')
+    setReloadAvailable(false)
     setFieldErrors({})
     const items = RELATED_COMPANY_ROLES.flatMap(([role_key]) =>
       draft[role_key] ? [{ role_key, company_id: draft[role_key]! }] : [],
@@ -151,9 +157,19 @@ function CompanyEditor({
       setDraft(draftOf(data))
       // 儲存後關係範圍可能縮小，不讓舊候選繼續提供無法保存的選項。
       setCandidates([])
-      setCandidates(await getCompanyCandidates(projectId))
+      try {
+        setCandidates(await getCompanyCandidates(projectId))
+      } catch (caught) {
+        setReloadAvailable(true)
+        setError(`公司已儲存，但候選載入失敗。${httpErrorMessage(caught)}`)
+        return
+      }
       setSuccess('專案相關公司已儲存。')
     } catch (caught) {
+      setReloadAvailable(
+        caught instanceof HttpError &&
+          caught.code === 'project.company_revision_conflict',
+      )
       const lock =
         caught instanceof HttpError ? projectLockLabel(caught.code) : null
       if (
@@ -355,7 +371,7 @@ function CompanyEditor({
           {error}
         </Notice>
       )}
-      {!loading && error && (
+      {!loading && error && reloadAvailable && (
         <button
           className="btn"
           type="button"
