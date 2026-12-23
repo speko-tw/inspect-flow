@@ -1,13 +1,14 @@
 """提供 ADM-R01～ADM-R06 的後台進度查詢 API。"""
 
-from datetime import date
-from typing import Annotated
+from datetime import date, datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.api.errors import APIError, ErrorCode
 from app.auth.access import (
     require_all_projects_management_or_any_project_permission,
     require_login_access,
@@ -22,6 +23,7 @@ from app.services.admin_dashboard import (
     list_dashboard_tasks,
     list_overdue_plans,
 )
+from app.services.projects_console import get_console
 
 router = APIRouter(
     prefix="/admin/dashboard",
@@ -239,6 +241,127 @@ def overdue_plans(
         list_overdue_plans(
             db,
             user_id=user.id,
+            project_id=project_id,
+            cursor=cursor,
+            limit=limit,
+        )
+    )
+
+
+class ConsoleSummary(BaseModel):
+    """#1080：同篩選範圍的完整彙總，不以目前頁計算。"""
+
+    project_count: int
+    active_project_count: int
+    pending_count: int
+    in_progress_count: int
+    completed_count: int
+    completion_rate: float
+    overdue_count: int
+    stalled_count: int
+    undispatched_count: int
+    no_manager_count: int
+
+
+class ConsoleManager(BaseModel):
+    """僅提供經理識別，不帶聯絡個資。"""
+
+    user_id: UUID
+    name: str
+
+
+class ConsoleProject(BaseModel):
+    """#1080：專案管理台允許的摘要欄位白名單。"""
+
+    project_id: UUID
+    name: str
+    project_code: str
+    lifecycle_state: str
+    planned_completion_date: date | None
+    updated_at: datetime
+    pending_count: int
+    in_progress_count: int
+    completed_count: int
+    completion_rate: float
+    overdue_count: int
+    stalled_count: int
+    undispatched_count: int
+    manager_count: int
+    member_count: int
+    can_open_project: bool
+    managers: list[ConsoleManager]
+
+
+class ConsoleManagerGroup(BaseModel):
+    """經理群組跨其全部符合篩選的專案彙總。"""
+
+    manager_id: str
+    name: str
+    project_count: int
+    completed_count: int
+    completion_rate: float
+    overdue_count: int
+    stalled_count: int
+    undispatched_count: int
+
+
+class ConsolePerson(BaseModel):
+    """人員工作量依不同歸屬欄位分開統計。"""
+
+    user_id: UUID
+    name: str
+    username: str
+    project_count: int
+    assigned_pending_count: int
+    assigned_in_progress_count: int
+    started_in_progress_count: int
+    completed_by_count: int
+    stalled_count: int
+    overdue_count: int
+    recent_completed_count: int
+
+
+class ConsoleResponse(BaseModel):
+    """#1080：摘要與穩定游標分頁同一次回傳。"""
+
+    summary: ConsoleSummary
+    items: list[ConsoleProject | ConsoleManagerGroup | ConsolePerson]
+    next_cursor: str | None
+
+
+@router.get("/console", response_model=ConsoleResponse)
+def projects_console(
+    view: Literal["projects", "managers", "people"] = "projects",
+    lifecycle: Literal[
+        "current", "all", "ACTIVE", "CLOSED", "ARCHIVED"
+    ] = "current",
+    anomaly: Literal["overdue", "stalled", "undispatched", "no_manager"]
+    | None = None,
+    sort: Literal["anomalies", "name"] = "anomalies",
+    q: Annotated[str | None, Query(max_length=128)] = None,
+    manager_id: str | None = None,
+    project_id: UUID | None = None,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 10,
+    db: Session = _DB_DEPENDENCY,
+    user: User = _LOGIN_DEPENDENCY,
+) -> ConsoleResponse:
+    """Admin 或跨專案管理者查詢；不放行任何查核內容權限。"""
+    if manager_id is not None and manager_id != "none":
+        try:
+            UUID(manager_id)
+        except ValueError as exc:
+            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422) from exc
+    return ConsoleResponse.model_validate(
+        get_console(
+            db,
+            user_id=user.id,
+            view=view,
+            lifecycle=lifecycle,
+            anomaly=anomaly,
+            sort=sort,
+            query=q,
+            manager_id=manager_id,
             project_id=project_id,
             cursor=cursor,
             limit=limit,

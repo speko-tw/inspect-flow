@@ -1,0 +1,300 @@
+"""#1080：跨專案管理台的分頁、彙總與最小投影。"""
+
+from datetime import timedelta
+from time import perf_counter
+
+from sqlalchemy import event
+
+from app.db.clock import utc_now
+from app.models import InspectionPlan, InspectionTask, Project, ProjectMember
+from app.services.projects_console import get_console
+from tests.api.test_admin_dashboard import _dashboard_fixture
+
+PATH = "/api/v1/admin/dashboard/console"
+
+
+def test_console_scope_and_lifecycle(db_session, make_client):
+    world = _dashboard_fixture(db_session, make_client)
+    project = world["project"]
+    plan = InspectionPlan(
+        project_id=project.id,
+        name="DEMO 待派出計畫",
+        planned_completion_date=utc_now().date() - timedelta(days=2),
+        created_by=world["admin_user"].id,
+        updated_by=world["admin_user"].id,
+    )
+    db_session.add(plan)
+    db_session.flush()
+    task = InspectionTask(
+        project_id=project.id,
+        plan_id=plan.id,
+        name="DEMO 停滯任務",
+        status="PENDING",
+        dispatched_at=utc_now() - timedelta(days=8),
+        created_by=world["admin_user"].id,
+        updated_by=world["admin_user"].id,
+    )
+    db_session.add(task)
+    db_session.commit()
+    response = world["admin"].get(PATH)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    row = next(p for p in data["items"] if p["project_id"] == str(project.id))
+    assert row["overdue_count"] == 1
+    assert row["stalled_count"] == 1
+    assert row["pending_count"] == 2
+    assert data["summary"]["active_project_count"] >= 1
+    assert world["field"].get(PATH).status_code == 403
+
+    project.lifecycle_state = "CLOSED"
+    db_session.commit()
+    row = next(
+        p
+        for p in world["admin"].get(PATH).json()["items"]
+        if p["project_id"] == str(project.id)
+    )
+    assert row["pending_count"] == row["stalled_count"] == 0
+    assert row["overdue_count"] == 0
+    assert row["completed_count"] == 2
+    project.lifecycle_state = "ARCHIVED"
+    db_session.commit()
+    assert not any(
+        p["project_id"] == str(project.id)
+        for p in world["admin"].get(PATH).json()["items"]
+    )
+    archived = world["admin"].get(PATH, params={"lifecycle": "ARCHIVED"})
+    assert archived.status_code == 200
+    assert archived.json()["items"][0]["project_id"] == str(project.id)
+
+
+def test_console_200_projects_fixed_queries(db_session, make_client):
+    world = _dashboard_fixture(db_session, make_client)
+    admin_id = world["admin_user"].id
+
+    def measure(view="projects"):
+        queries = []
+
+        def record(conn, cursor, statement, params, context, many):
+            if statement.lstrip().upper().startswith("SELECT"):
+                queries.append(statement)
+
+        event.listen(db_session.bind, "before_cursor_execute", record)
+        start = perf_counter()
+        try:
+            result = get_console(
+                db_session, user_id=admin_id, limit=10, view=view
+            )
+        finally:
+            elapsed = perf_counter() - start
+            event.remove(db_session.bind, "before_cursor_execute", record)
+        assert queries, "正向探針必須收集到實際 SELECT"
+        assert result["items"]
+        return len(queries), elapsed
+
+    small, small_time = measure()
+    smaller = {view: measure(view) for view in ("managers", "people")}
+    for n in range(199):
+        project = Project(
+            project_code=f"DEMO-{n:03}",
+            name=f"DEMO 工程 {n:03}",
+            client_name="DEMO 示範公司",
+            site_location="DEMO 示範工區",
+            created_by=admin_id,
+            updated_by=admin_id,
+        )
+        db_session.add(project)
+        db_session.flush()
+        plan = InspectionPlan(
+            project_id=project.id,
+            name=f"DEMO 計畫 {n}",
+            created_by=admin_id,
+            updated_by=admin_id,
+        )
+        db_session.add(plan)
+        db_session.flush()
+        db_session.add(
+            InspectionTask(
+                project_id=project.id,
+                plan_id=plan.id,
+                name=f"DEMO 任務 {n}",
+                status="PENDING",
+                assignee_id=world["field_user"].id,
+                created_by=admin_id,
+                updated_by=admin_id,
+            )
+        )
+        db_session.add(
+            ProjectMember(
+                project_id=project.id,
+                user_id=world["field_user_two"].id,
+                role="manager",
+                created_by=admin_id,
+                updated_by=admin_id,
+            )
+        )
+    db_session.commit()
+    for view, (count, duration) in smaller.items():
+        total, elapsed = measure(view)
+        assert total == count
+        print(
+            f"{view} SELECT={count}/{total}; "
+            f"seconds={duration:.4f}/{elapsed:.4f}"
+        )
+    large, large_time = measure()
+    assert large == small
+    print(
+        f"console SELECT: small={small}, 200={large}; "
+        f"seconds={small_time:.4f}/{large_time:.4f}"
+    )
+    seen = []
+    cursor = None
+    while True:
+        result = get_console(
+            db_session, user_id=admin_id, limit=37, cursor=cursor
+        )
+        seen.extend(row["project_id"] for row in result["items"])
+        cursor = result["next_cursor"]
+        if cursor is None:
+            break
+    assert len(seen) == len(set(seen)) == 200
+
+
+def test_console_groups_and_cursor_context(db_session, make_client):
+    world = _dashboard_fixture(db_session, make_client)
+    client = world["admin"]
+    response = client.get(PATH, params={"view": "managers", "limit": 1})
+    assert response.status_code == 200, response.text
+    assert response.json()["items"]
+    people = client.get(PATH, params={"view": "people"})
+    assert people.status_code == 200, people.text
+    assert any(p["completed_by_count"] == 1 for p in people.json()["items"])
+    assert client.get(PATH, params={"cursor": "bad"}).status_code == 422
+    rows = client.get(PATH, params={"limit": 1}).json()
+    if rows["next_cursor"]:
+        assert (
+            client.get(
+                PATH,
+                params={
+                    "cursor": rows["next_cursor"],
+                    "sort": "name",
+                },
+            ).status_code
+            == 422
+        )
+
+
+def test_nonmember_console_has_no_content(db_session, make_client):
+    world = _dashboard_fixture(db_session, make_client)
+    person = world["field_user"]
+    person.can_manage_all_projects = True
+    for member in db_session.query(ProjectMember).filter_by(user_id=person.id):
+        db_session.delete(member)
+    db_session.commit()
+    client = world["field"]
+    response = client.get(PATH)
+    assert response.status_code == 200, response.text
+    row = response.json()["items"][0]
+    assert row["can_open_project"] is False
+    project_id = row["project_id"]
+    tasks = client.get(f"/api/v1/admin/dashboard/projects/{project_id}/tasks")
+    assert tasks.status_code == 200
+    assert tasks.json()["items"]
+    allowed = {
+        "task_id",
+        "name",
+        "status",
+        "plan_archived",
+        "location",
+        "suggested_assignee",
+    }
+    assert all(set(t) == allowed for t in tasks.json()["items"])
+    for forbidden in (
+        "photos",
+        "evidence",
+        "results",
+        "reports",
+        "storage_key",
+        "download_url",
+    ):
+        assert forbidden not in response.text
+        assert forbidden not in tasks.text
+
+
+def test_console_empty_plans_and_multiple_managers(db_session, make_client):
+    """零任務計畫與草稿分開計件，多經理不倍增任務統計。"""
+    world = _dashboard_fixture(db_session, make_client)
+    project = world["project"]
+    actor = world["admin_user"].id
+    for name, status in (
+        ("DEMO 空計畫", "DRAFT"),
+        ("DEMO 已取消", "CANCELLED"),
+    ):
+        db_session.add(
+            InspectionPlan(
+                project_id=project.id,
+                name=name,
+                status=status,
+                created_by=actor,
+                updated_by=actor,
+            )
+        )
+    # 既有成員改角色，不新增重複 membership。
+    members = db_session.query(ProjectMember).filter_by(project_id=project.id)
+    for member in members:
+        if member.user_id in (
+            world["field_user"].id,
+            world["field_user_two"].id,
+        ):
+            member.role = "manager"
+    db_session.commit()
+    client = world["admin"]
+    data = client.get(PATH, params={"anomaly": "undispatched"}).json()
+    row = next(p for p in data["items"] if p["project_id"] == str(project.id))
+    assert row["undispatched_count"] == 1
+    assert row["completed_count"] == 2
+    assert len(row["managers"]) >= 2
+    grouped = client.get(PATH, params={"view": "managers"}).json()["items"]
+    for manager in row["managers"]:
+        group = next(
+            g
+            for g in grouped
+            if g["manager_id"].replace("-", "")
+            == manager["user_id"].replace("-", "")
+        )
+        assert group["completed_count"] == 2
+
+
+def test_console_people_same_actor_and_separate_tasks(db_session, make_client):
+    """同人同任務不重算，不同任務即使欄位相同也不能被 UNION 吃掉。"""
+    world = _dashboard_fixture(db_session, make_client)
+    actor = world["admin_user"].id
+    person = world["field_user"].id
+    project = world["project"].id
+    plan = InspectionPlan(
+        project_id=project,
+        name="DEMO 多人歸屬",
+        created_by=actor,
+        updated_by=actor,
+    )
+    db_session.add(plan)
+    db_session.flush()
+    for _ in range(2):
+        db_session.add(
+            InspectionTask(
+                project_id=project,
+                plan_id=plan.id,
+                name="DEMO 同名任務",
+                status="IN_PROGRESS",
+                assignee_id=person,
+                started_by=person,
+                started_at=utc_now() - timedelta(days=8),
+                created_by=actor,
+                updated_by=actor,
+            )
+        )
+    db_session.commit()
+    data = world["admin"].get(PATH, params={"view": "people"}).json()
+    row = next(p for p in data["items"] if p["user_id"] == str(person))
+    assert row["assigned_in_progress_count"] == 3
+    assert row["started_in_progress_count"] == 2
+    assert row["stalled_count"] == 2
