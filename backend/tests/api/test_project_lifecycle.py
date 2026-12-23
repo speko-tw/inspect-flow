@@ -121,19 +121,20 @@ def test_every_project_write_has_guard_and_inventory():
         for method in sorted(route.methods or set()):
             if method not in {"POST", "PUT", "PATCH", "DELETE"}:
                 continue
-            if not any(
+            project_scoped = any(
                 "{" + key + "}" in path
                 for key in ("project_id", "task_id", "plan_id", "report_id")
-            ):
-                continue
+            )
             policy = (
-                "lifecycle"
+                "global"
+                if not project_scoped
+                else "lifecycle"
                 if path.endswith("/lifecycle")
                 else "report"
                 if "reports" in path
                 else "inspection"
             )
-            if policy != "lifecycle":
+            if policy in {"inspection", "report"}:
                 assert has_guard(deps), f"{method} {path} missing guard"
             actual.append(dict(method=method, path=path, policy=policy))
     actual.sort(key=lambda row: (row["path"], row["method"]))
@@ -185,7 +186,7 @@ def test_inventory_writes_are_rejected_before_handlers(perm_world, state):
     )
     tested = 0
     for row in rows:
-        if row["policy"] == "lifecycle":
+        if row["policy"] in {"lifecycle", "global"}:
             continue
         path = re.sub(
             r"\{([^}]+)\}",
@@ -200,7 +201,9 @@ def test_inventory_writes_are_rejected_before_handlers(perm_world, state):
             assert response.status_code == 409, (path, response.text)
             assert code == f"project.{state.lower()}", path
         tested += 1
-    assert tested == len(rows) - 1
+    assert tested == sum(
+        row["policy"] in {"inspection", "report"} for row in rows
+    )
 
 
 def test_parallel_transitions_only_one_commits(perm_world, engine):

@@ -1,5 +1,135 @@
 [
   {
+    "method": "PUT",
+    "path": "/api/v1/admin/mail/notification-settings",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/mail/test",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/email-change-requests",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/email-changes",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/email-verification-requests",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/email-verifications",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/invitation-acceptances",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/login",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/logout",
+    "policy": "global"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/auth/me",
+    "policy": "global"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/auth/me/contact",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/password",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/password-change-requests",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/password-changes",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/password-reset-requests",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/password-resets",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/companies",
+    "policy": "global"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/companies/{company_id}",
+    "policy": "global"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/companies/{company_id}",
+    "policy": "global"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/companies/{company_id}/active",
+    "policy": "global"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/companies/{company_id}/contacts",
+    "policy": "global"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/companies/{company_id}/logo",
+    "policy": "global"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/companies/{company_id}/logo",
+    "policy": "global"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/companies/{company_id}/report-profile",
+    "policy": "global"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/companies/{company_id}/vendor-profile",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/companies:batch-status",
+    "policy": "global"
+  },
+  {
     "method": "PATCH",
     "path": "/api/v1/inspection-plans/{plan_id}",
     "policy": "inspection"
@@ -113,6 +243,16 @@
     "method": "POST",
     "path": "/api/v1/inspection-tasks/{task_id}:start",
     "policy": "inspection"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/me/mail-preferences",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects",
+    "policy": "global"
   },
   {
     "method": "PATCH",
@@ -238,5 +378,155 @@
     "method": "PATCH",
     "path": "/api/v1/projects/{project_id}/zones/{zone_id}",
     "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/setup/admin-password",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/template-categories",
+    "policy": "global"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/template-categories/{category_id}",
+    "policy": "global"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/template-categories/{category_id}",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/template-categories/{category_id}/systems",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/template-suggestions/{suggestion_id}/revisions",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/template-suggestions/{suggestion_id}:approve",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/template-suggestions/{suggestion_id}:return",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/template-suggestions/{suggestion_id}:submit",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/template-suggestions/{suggestion_id}:withdraw",
+    "policy": "global"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/template-systems/{system_id}",
+    "policy": "global"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/template-systems/{system_id}",
+    "policy": "global"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/template-systems/{system_id}/templates",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/templates",
+    "policy": "global"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/templates/{template_id}",
+    "policy": "global"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/templates/{template_id}",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/users",
+    "policy": "global"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/users/{user_id}",
+    "policy": "global"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/users/{user_id}",
+    "policy": "global"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/users/{user_id}/active",
+    "policy": "global"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/users/{user_id}/admin",
+    "policy": "global"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/users/{user_id}/company",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/users/{user_id}/email-overrides",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/users/{user_id}/invitation-fallback",
+    "policy": "global"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/users/{user_id}/invitations",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/users/{user_id}/invitations",
+    "policy": "global"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/users/{user_id}/management-rights",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/users/{user_id}/temporary-password",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/users/{user_id}:reactivate",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/users:batch-active-status",
+    "policy": "global"
   }
 ]
