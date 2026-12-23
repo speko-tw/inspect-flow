@@ -3213,7 +3213,7 @@ describe('admin project members', () => {
       await within(confirm).findByText('降級或移出專案經理須填寫原因。'),
     ).toBeVisible()
     // 漏填原因時，焦點回到原因欄，不讓使用者自己找。
-    expect(within(confirm).getByLabelText(/移出原因/)).toHaveFocus()
+    await waitForFocus(() => within(confirm).getByLabelText(/移出原因/))
     expect(calls(fetchMock, 'DELETE', /members/)).toHaveLength(0)
 
     fireEvent.change(within(confirm).getByLabelText(/移出原因/), {
@@ -3253,7 +3253,7 @@ describe('admin project members', () => {
     expect(
       await within(confirm).findByText('原因請在 500 字以內。'),
     ).toBeVisible()
-    expect(within(confirm).getByLabelText(/移出原因/)).toHaveFocus()
+    await waitForFocus(() => within(confirm).getByLabelText(/移出原因/))
     expect(within(confirm).getByLabelText(/移出原因/)).toHaveAttribute(
       'aria-invalid',
       'true',
@@ -3284,7 +3284,7 @@ describe('admin project members', () => {
     expect(
       await screen.findByText('降級或移出專案經理須填寫原因。'),
     ).toBeVisible()
-    expect(screen.getByLabelText(/降級原因/)).toHaveFocus()
+    await waitForFocus(() => screen.getByLabelText(/降級原因/))
   })
 
   it('requires an Admin to give a reason before demoting a manager', async () => {

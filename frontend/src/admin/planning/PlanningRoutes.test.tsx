@@ -15,6 +15,7 @@ import { ManagementApiError } from '../api'
 import { CurrentUserProvider } from '../../auth/useCurrentUser'
 import { currentUserFixture } from '../../testing/contractFixtures'
 import { createMockPlanningClient } from './api.mock'
+import { waitForFocus } from '../../testing/focus'
 
 const projectId = 'project-demo-1'
 const base = `/projects/${projectId}/planning`
@@ -800,7 +801,7 @@ describe('動作與表單一致性', () => {
       within(dialog).getByRole('button', { name: '確認封存' }),
     ).toHaveClass('btn-primary')
     await click(within(dialog).getByRole('button', { name: '取消' }))
-    expect(trigger).toHaveFocus()
+    await waitForFocus(trigger)
 
     trigger.focus()
     await click(trigger)
