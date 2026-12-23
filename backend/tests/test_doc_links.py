@@ -1,11 +1,25 @@
 """內部文件連結的正反案例；避免 CI 探針忽略失效片段。"""
 
 import runpy
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 _SCRIPT = Path(__file__).parents[2] / "scripts/check-doc-links.py"
 links = SimpleNamespace(**runpy.run_path(str(_SCRIPT)))
+
+
+def test_empty_inventory_fails_instead_of_silently_passing(tmp_path):
+    subprocess.run(["git", "init", "--quiet", str(tmp_path)], check=True)
+    result = subprocess.run(
+        [sys.executable, str(_SCRIPT), "--root", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert "找不到版控 Markdown" in result.stdout
 
 
 def test_anchors_include_explicit_ids_and_duplicate_heading_suffixes():

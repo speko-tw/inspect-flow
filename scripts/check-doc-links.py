@@ -101,6 +101,9 @@ def main() -> int:
         text=True,
     )
     paths = [root / name for name in listed.stdout.split("\0") if name]
+    if not paths:
+        print("找不到版控 Markdown，拒絕略過檢查")
+        return 1
     errors = check(root, paths)
     print(f"檢查 {len(paths)} 份 Markdown，{len(errors)} 處內部連結錯誤")
     for error in errors:
