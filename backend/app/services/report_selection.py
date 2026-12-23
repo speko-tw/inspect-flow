@@ -8,7 +8,7 @@ import re
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -38,6 +38,18 @@ from app.models import (
     TaskSnapshotTextStandard,
 )
 from app.services.report_docx_values import TEXT_PATHS
+from app.services.report_numbering import has_control_text
+from app.services.report_selection_issues import (
+    BACK_TO_SELECT,
+    SelectionIssue,
+    find_selection_issues,
+)
+from app.services.report_selection_resolve import (
+    Resolution,
+    SourceLookup,
+    persist_remap,
+    resolve_selections,
+)
 from app.services.report_state import edit_form
 
 ITEM = "inspection_item"
@@ -88,6 +100,13 @@ def is_read_only_text_path(path: str) -> bool:
     )
 
 
+def _valid_date(text: str) -> bool:
+    try:
+        return date.fromisoformat(text).isoformat() == text
+    except ValueError:
+        return False
+
+
 def validate_report_text_overrides(value: object) -> dict[str, str]:
     """RPT-AC05：確認鍵在可編輯欄位目錄內，值是有長度上限的字串。"""
     if isinstance(value, dict) and len(value) > MAX_TEXT_OVERRIDE_KEYS:
@@ -120,6 +139,22 @@ def validate_report_text_overrides(value: object) -> dict[str, str]:
                 "（header、form、cover 或 application 區段）。"
             ],
         )
+    if any(
+        has_control_text(text, allow_whitespace=True)
+        for text in value.values()
+    ):
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=["文字欄位不能含控制字元。"],
+        )
+    for key, text in value.items():
+        if key.endswith(".report.date") and text and not _valid_date(text):
+            raise APIError(
+                ErrorCode.REQUEST_VALIDATION_FAILED,
+                422,
+                details=["報告日期須是有效的日期（YYYY-MM-DD）。"],
+            )
     if any(
         len(text) > MAX_TEXT_OVERRIDE_VALUE_LENGTH for text in value.values()
     ):
@@ -160,6 +195,9 @@ class SourceTree:
     revision_hash: str
     project_source: dict | None = None
     revision_sources: list[dict] | None = None
+    lookup: SourceLookup | None = None
+    resolution: Resolution | None = None
+    issues: tuple[SelectionIssue, ...] = ()
 
 
 def _stable_hash(value: object) -> str:
@@ -400,38 +438,55 @@ def load_source_tree(
     for photo in evidence:
         evidence_by_item[photo.task_inspection_item_id].append(photo)
 
-    selection_rows = []
+    selection_rows: list[ReportSelection] = []
     if report_id is not None:
-        selection_rows = db.scalars(
-            select(ReportSelection).where(
-                ReportSelection.report_id == report_id
-            )
-        ).all()
-    selected = {
-        (row.selection_type, row.source_record_id): row.selected
-        for row in selection_rows
-    }
-    selected_point_ids = [
-        row.source_record_id
-        for row in selection_rows
-        if row.selection_type == POINT and row.selected
-    ]
-    selected_point_keys = set()
-    if selected_point_ids:
-        selected_point_keys = set(
-            db.execute(
-                select(
-                    TaskRequirementSnapshot.task_inspection_item_id,
-                    TaskSnapshotPoint.source_point_id,
+        selection_rows = list(
+            db.scalars(
+                select(ReportSelection).where(
+                    ReportSelection.report_id == report_id
                 )
-                .join(
-                    TaskRequirementSnapshot,
-                    TaskRequirementSnapshot.id
-                    == TaskSnapshotPoint.snapshot_id,
-                )
-                .where(TaskSnapshotPoint.id.in_(selected_point_ids))
             ).all()
         )
+    item_by_snapshot = {
+        snapshot.id: item_id for item_id, snapshot in snapshot_by_item.items()
+    }
+    point_by_key = {
+        (item_by_snapshot[point.snapshot_id], point.source_point_id): point.id
+        for point in points
+    }
+    result_by_key = {
+        key: result.id
+        for key, result in result_by_item_point.items()
+        if key in point_by_key
+    }
+    current_result_ids = frozenset(result_by_key.values())
+    lookup = SourceLookup(
+        item_ids=frozenset(item_ids),
+        point_ids=frozenset(point_by_key.values()),
+        result_ids=current_result_ids,
+        measurement_ids=frozenset(
+            measurement.id
+            for measurement in measurements
+            if measurement.result_id in current_result_ids
+        ),
+        evidence_ids=frozenset(evidence_ids),
+        point_by_key=point_by_key,
+        result_by_key=result_by_key,
+        measurement_by_key={
+            (measurement.result_id, measurement.source_field_id): (
+                measurement.id
+            )
+            for measurement in measurements
+        },
+    )
+    resolution = (
+        resolve_selections(
+            db, {report_id: selection_rows}, lookup, use_snapshot=True
+        )[report_id]
+        if report_id is not None
+        else Resolution()
+    )
+    selected = resolution.selected
     nodes: dict[tuple[str, UUID], tuple[str, UUID | None]] = {}
     serialized_items = []
     revision_sources = []
@@ -464,14 +519,7 @@ def load_source_tree(
                 "sequence": point.sequence,
                 "title": point.title,
                 "instruction": point.instruction,
-                "selected": (
-                    selected.get((POINT, point.id), False)
-                    or (
-                        snapshot.task_inspection_item_id,
-                        point.source_point_id,
-                    )
-                    in selected_point_keys
-                ),
+                "selected": selected.get((POINT, point.id), False),
                 "text_standard": text_standard_by_point.get(point.id),
                 "numeric_standard": numeric_standard_by_point.get(point.id),
                 "measurement_fields": fields_by_point[point.id],
@@ -584,17 +632,6 @@ def load_source_tree(
                 ],
             }
         )
-    selected_rows = sorted(
-        [
-            (
-                row.selection_type,
-                str(row.source_record_id),
-                row.selected,
-                row.display_order,
-            )
-            for row in selection_rows
-        ]
-    )
     project = db.get(Project, project_id)
     project_source = (
         {
@@ -609,15 +646,85 @@ def load_source_tree(
     return SourceTree(
         serialized_items,
         nodes,
-        _stable_hash(
-            {
-                "project": project_source,
-                "sources": revision_sources,
-                "selection": selected_rows,
-            }
-        ),
+        scoped_revision_hash(project_source, revision_sources, resolution),
         project_source,
         revision_sources,
+        lookup,
+        resolution,
+        tuple(
+            find_selection_issues(
+                items=serialized_items,
+                resolution=resolution,
+                baseline=max(
+                    (row.created_at for row in selection_rows), default=None
+                ),
+                created={
+                    **{point.id: point.created_at for point in points},
+                    **{result.id: result.created_at for result in results},
+                    **{m.id: m.created_at for m in measurements},
+                    **{photo.id: photo.created_at for photo in evidence},
+                },
+            )
+        )
+        if report_id is not None
+        else (),
+    )
+
+
+def scoped_revision_hash(
+    project_source: dict | None,
+    revision_sources: Sequence[dict],
+    resolution: Resolution,
+) -> str:
+    """RPT-R12：來源修訂雜湊只涵蓋本報告勾選的內容與專案表頭。
+
+    為什麼：以前雜湊涵蓋整個專案，無關任務上傳一張照片就讓所有報告
+    過期（#1145）。現在只算已勾選的項目、項次、結果、量測，以及這些
+    項目底下的全部照片（新增照片要提示使用者決定是否收錄）。單份與
+    批次共用同一個函式，兩邊的值才會一致。
+    """
+    selected = resolution.selected
+    sources = []
+    for source in revision_sources:
+        if not selected.get((ITEM, UUID(source["item"])), False):
+            continue
+        points = []
+        for point in source["points"]:
+            if not selected.get((POINT, UUID(point["id"])), False):
+                continue
+            result = point["result"]
+            points.append(
+                {
+                    **point,
+                    "result": (
+                        {
+                            **result,
+                            "selected": selected.get(
+                                (RESULT, UUID(result["id"])), False
+                            ),
+                            "measurements": [
+                                {
+                                    **measurement,
+                                    "selected": selected.get(
+                                        (MEASUREMENT, UUID(measurement["id"])),
+                                        False,
+                                    ),
+                                }
+                                for measurement in result["measurements"]
+                            ],
+                        }
+                        if result is not None
+                        else None
+                    ),
+                }
+            )
+        sources.append({**source, "points": points})
+    return _stable_hash(
+        {
+            "project": project_source,
+            "sources": sources,
+            "selection": resolution.hash_rows,
+        }
     )
 
 
@@ -641,68 +748,20 @@ def current_source_revision_hashes(
     for row in rows:
         rows_by_report[row.report_id].append(row)
     revision_sources = tree.revision_sources or []
-    hashes = {}
-    for report_id in report_ids:
-        selections = rows_by_report[report_id]
-        selected = {
-            (row.selection_type, row.source_record_id): row.selected
-            for row in selections
-        }
-        current_sources = [
-            {
-                **source,
-                "points": [
-                    {
-                        **point,
-                        "result": (
-                            {
-                                **point["result"],
-                                "selected": selected.get(
-                                    (RESULT, UUID(point["result"]["id"])),
-                                    False,
-                                ),
-                                "measurements": [
-                                    {
-                                        **measurement,
-                                        "selected": selected.get(
-                                            (
-                                                MEASUREMENT,
-                                                UUID(measurement["id"]),
-                                            ),
-                                            False,
-                                        ),
-                                    }
-                                    for measurement in point["result"][
-                                        "measurements"
-                                    ]
-                                ],
-                            }
-                            if point["result"] is not None
-                            else None
-                        ),
-                    }
-                    for point in source["points"]
-                ],
-            }
-            for source in revision_sources
-        ]
-        selected_rows = sorted(
-            (
-                row.selection_type,
-                str(row.source_record_id),
-                row.selected,
-                row.display_order,
-            )
-            for row in selections
+    assert tree.lookup is not None
+    # 與單份載入共用對回規則，雜湊才會一致；列表不讀快照，查詢數固定。
+    resolutions = resolve_selections(
+        db,
+        {report_id: rows_by_report[report_id] for report_id in report_ids},
+        tree.lookup,
+        use_snapshot=False,
+    )
+    return {
+        report_id: scoped_revision_hash(
+            tree.project_source, revision_sources, resolutions[report_id]
         )
-        hashes[report_id] = _stable_hash(
-            {
-                "project": tree.project_source,
-                "sources": current_sources,
-                "selection": selected_rows,
-            }
-        )
-    return hashes
+        for report_id in report_ids
+    }
 
 
 def list_report_sources(
@@ -739,7 +798,15 @@ def save_report_selections(
     """RPT-AC02～R05：驗證三層來源後整批保存，不寫回查核資料。"""
     report = _report(db, report_id)
     if report.status not in {"DRAFT", "PENDING_ISSUE"}:
-        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            409,
+            details=[
+                "報告正在產生中，請等產生完成後再修改挑選範圍。"
+                if report.status == "GENERATING"
+                else "這份報告目前的狀態不能修改挑選範圍。"
+            ],
+        )
     tree = load_source_tree(db, report.project_id)
     normalized = []
     seen: set[tuple[str, UUID]] = set()
@@ -756,6 +823,15 @@ def save_report_selections(
         seen.add(key)
         normalized.append((order, kind, identifier, selected, key))
     selected_by_key = {key: selected for _, _, _, selected, key in normalized}
+    if not any(
+        selected and kind == ITEM for _, kind, _, selected, _ in normalized
+    ):
+        # RPT-R03：沒有任何查核項目的報告沒有意義，也不能清空後再產生。
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=["至少要選取一個查核項目。"],
+        )
     selected_levels = set()
     for _, kind, identifier, selected, key in normalized:
         parent_kind, parent_id = tree.nodes[key]
@@ -867,8 +943,88 @@ def save_report_text_overrides(
     return {"form_revision": report.form_revision}
 
 
-def detect_stale_previews(db: Session, reports: Sequence[Report]) -> None:
-    """RPT-AC12：批次判定多份報告的來源與選取是否已過期。"""
+@dataclass(frozen=True)
+class ReportSelectionState:
+    """報告勾選對回目前有效來源後的結果，重產與日後出新版共用。"""
+
+    # 已對回目前 id 的勾選，格式與 save_report_selections 的輸入相同。
+    selections: list[dict]
+    # 對不回來或需要使用者決定的項目；blocking 的不得產製。
+    issues: tuple[SelectionIssue, ...]
+    resolution: Resolution
+
+    @property
+    def blocking(self) -> list[SelectionIssue]:
+        """會擋下產製的落差。"""
+        return [issue for issue in self.issues if issue.blocking]
+
+
+def resolve_report_selection(
+    db: Session, report: Report
+) -> ReportSelectionState:
+    """RPT-R12：把報告已存的勾選對回目前有效的查核來源（單一共用入口）。
+
+    只讀取，不改寫任何列；作廢或刪除的照片、被更正取代的結果與量測，
+    能用自然鍵對回的就對回，對不回的列入 ``issues``。
+    """
+    tree = load_source_tree(db, report.project_id, report_id=report.id)
+    assert tree.resolution is not None
+    return ReportSelectionState(
+        selections=[
+            {
+                "selection_type": kind,
+                "source_record_id": identifier,
+                "selected": selected,
+            }
+            for (
+                kind,
+                identifier,
+            ), selected in tree.resolution.selected.items()
+        ],
+        issues=tree.issues,
+        resolution=tree.resolution,
+    )
+
+
+def blocking_error(state: ReportSelectionState) -> APIError | None:
+    """有擋下產製的落差時回傳 409 錯誤（含項目名稱），否則 None。"""
+    if not state.blocking:
+        return None
+    return APIError(
+        ErrorCode.REPORT_SELECTION_OUTDATED,
+        409,
+        details=[issue.message for issue in state.blocking] + [BACK_TO_SELECT],
+    )
+
+
+def ensure_selection_ready(db: Session, report: Report) -> None:
+    """產製前的最後一道防線：擋下對不回來源的勾選，對得回的原地改寫。
+
+    不 commit；呼叫端持有報告列鎖。擋下時不做任何改寫。
+    """
+    state = resolve_report_selection(db, report)
+    error = blocking_error(state)
+    if error is not None:
+        raise error
+    persist_remap(db, state.resolution)
+
+
+@dataclass(frozen=True)
+class StaleInfo:
+    """預覽過期的兩種來源：表單改過，或查核資料改過。"""
+
+    form_changed: bool
+    data_changed: bool
+
+
+def detect_stale_previews(
+    db: Session, reports: Sequence[Report]
+) -> dict[UUID, StaleInfo]:
+    """RPT-AC12：批次判定多份報告的來源與選取是否已過期。
+
+    回傳每份有快照的草稿或待核發報告的過期原因，供列表說明
+    「表單改過」或「查核資料改過」；查詢數與報告數無關。
+    """
     candidates = [
         report
         for report in reports
@@ -876,7 +1032,7 @@ def detect_stale_previews(db: Session, reports: Sequence[Report]) -> None:
         and report.snapshot_id is not None
     ]
     if not candidates:
-        return
+        return {}
     snapshot_ids = [report.snapshot_id for report in candidates]
     snapshots = db.scalars(
         select(ReportSnapshot).where(ReportSnapshot.id.in_(snapshot_ids))
@@ -887,19 +1043,26 @@ def detect_stale_previews(db: Session, reports: Sequence[Report]) -> None:
     )
     now = utc_now()
     changed = False
+    info: dict[UUID, StaleInfo] = {}
     for report in candidates:
         assert report.snapshot_id is not None
         snapshot = snapshots_by_id.get(report.snapshot_id)
-        if (
+        data_changed = (
             snapshot is None
             or snapshot.source_revision_hash != hashes[report.id]
-        ):
-            if not report.preview_stale:
-                report.preview_stale = True
-                report.updated_at = now
-                changed = True
+        )
+        info[report.id] = StaleInfo(
+            form_changed=snapshot is not None
+            and snapshot.form_revision != report.form_revision,
+            data_changed=data_changed,
+        )
+        if data_changed and not report.preview_stale:
+            report.preview_stale = True
+            report.updated_at = now
+            changed = True
     if changed:
         db.flush()
+    return info
 
 
 def detect_stale_preview(db: Session, report_id: UUID) -> bool:

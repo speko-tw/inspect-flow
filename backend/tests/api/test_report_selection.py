@@ -137,6 +137,21 @@ def test_report_text_update_is_scoped_and_view_model_uses_overrides(
     db_session.flush()
     world = _world(db_session, operator)
     report = world["report"]
+    from app.services.report_selection import save_report_selections
+
+    # 空勾選不能產生預覽，這裡只驗文字覆寫，先勾一個項目。
+    save_report_selections(
+        db_session,
+        report.id,
+        operator.id,
+        [
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": world["task_item"].id,
+                "selected": True,
+            }
+        ],
+    )
     other = create_draft(
         db_session,
         project_id=report.project_id,
@@ -144,6 +159,7 @@ def test_report_text_update_is_scoped_and_view_model_uses_overrides(
         actor_id=operator.id,
     )
     client = _report_text_client(db_session, operator)
+    before = report.form_revision
 
     response = client.patch(
         f"/api/v1/reports/{report.id}/text",
@@ -153,7 +169,7 @@ def test_report_text_update_is_scoped_and_view_model_uses_overrides(
         },
     )
     assert response.status_code == 200, response.text
-    assert response.json()["form_revision"] == 2
+    assert response.json()["form_revision"] == before + 1
     assert report.preview_stale is True
     view = build_report_view_model(
         db_session,

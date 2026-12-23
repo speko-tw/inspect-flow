@@ -260,9 +260,16 @@ def test_report_list_batches_stale_checks_and_keeps_selection_hashes(
     db_session.commit()
     response = client.get(f"{base}?limit=10")
     assert response.status_code == 200, response.text
-    assert all(
-        item["status"] == "EXPIRED" for item in response.json()["items"]
-    )
+    # #1145：共用來源異動只讓「有勾選該項次」的報告過期。
+    statuses = {
+        item["id"]: item["status"] for item in response.json()["items"]
+    }
+    for index, report in enumerate(reports):
+        expected = "EXPIRED" if index % 2 == 0 else "PENDING_ISSUE"
+        if index == 1:
+            # 這份稍早被改過勾選，已是過期。
+            expected = "EXPIRED"
+        assert statuses[str(report.id)] == expected, index
 
 
 def test_report_list_and_detail_enforce_project_access(db_session):
@@ -700,7 +707,17 @@ def test_regenerate_keeps_report_and_form_revision(
                 "selection_type": "inspection_item",
                 "source_record_id": world["task_item"].id,
                 "selected": True,
-            }
+            },
+            {
+                "selection_type": "inspection_point",
+                "source_record_id": world["point"].id,
+                "selected": True,
+            },
+            {
+                "selection_type": "result",
+                "source_record_id": world["result"].id,
+                "selected": True,
+            },
         ],
     )
     db_session.commit()
@@ -775,7 +792,17 @@ def test_failed_regeneration_keeps_previous_preview_downloadable(
                 "selection_type": "inspection_item",
                 "source_record_id": world["task_item"].id,
                 "selected": True,
-            }
+            },
+            {
+                "selection_type": "inspection_point",
+                "source_record_id": world["point"].id,
+                "selected": True,
+            },
+            {
+                "selection_type": "result",
+                "source_record_id": world["result"].id,
+                "selected": True,
+            },
         ],
     )
     db_session.commit()
@@ -875,7 +902,17 @@ def test_form_edit_failed_regeneration_keeps_draft_preview_downloadable(
                 "selection_type": "inspection_item",
                 "source_record_id": world["task_item"].id,
                 "selected": True,
-            }
+            },
+            {
+                "selection_type": "inspection_point",
+                "source_record_id": world["point"].id,
+                "selected": True,
+            },
+            {
+                "selection_type": "result",
+                "source_record_id": world["result"].id,
+                "selected": True,
+            },
         ],
     )
     db_session.commit()
@@ -1025,7 +1062,17 @@ def test_regenerate_failure_keeps_report_retryable(
                 "selection_type": "inspection_item",
                 "source_record_id": world["task_item"].id,
                 "selected": True,
-            }
+            },
+            {
+                "selection_type": "inspection_point",
+                "source_record_id": world["point"].id,
+                "selected": True,
+            },
+            {
+                "selection_type": "result",
+                "source_record_id": world["result"].id,
+                "selected": True,
+            },
         ],
     )
     db_session.commit()

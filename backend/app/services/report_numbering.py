@@ -20,3 +20,26 @@ def revision_label(revision: int) -> str:
         revision, remainder = divmod(revision - 1, 26)
         label = chr(65 + remainder) + label
     return label
+
+
+def has_control_text(value: str, *, allow_whitespace: bool = False) -> bool:
+    """是否含控制字元（含 NUL）；``allow_whitespace`` 放行換行與跳格。
+
+    為什麼：NUL 會讓 PostgreSQL 的文字欄位寫入失敗而回 500，
+    其他控制字元在報告與稽核裡沒有合理用途。
+    """
+    return any(
+        unicodedata.category(char) == "Cc"
+        and not (allow_whitespace and char in "\n\r\t")
+        for char in value
+    )
+
+
+def has_invisible_text(value: str) -> bool:
+    """是否含零寬、方向控制等看不見的格式字元（Unicode 類別 Cf／行段分隔）。
+
+    文件編號靠肉眼比對，這類字元會讓兩個看起來一樣的號碼被當成不同。
+    """
+    return any(
+        unicodedata.category(char) in {"Cf", "Zl", "Zp"} for char in value
+    )
