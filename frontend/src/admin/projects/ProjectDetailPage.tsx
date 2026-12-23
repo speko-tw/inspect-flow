@@ -427,7 +427,10 @@ function ProjectMembersSection({
     membersState.status === 'ready'
       ? membersState.data.find((member) => member.user_id === currentUser.id)
       : undefined
-  const canManage = isAdmin || self?.role_id === 'manager'
+  const canManage =
+    (isAdmin || self?.role_id === 'manager') &&
+    (projectState.status !== 'ready' ||
+      (projectState.data.lifecycle_state ?? 'ACTIVE') === 'ACTIVE')
   const [adminCompanyName, setAdminCompanyName] = useState<
     string | null | undefined
   >(undefined)

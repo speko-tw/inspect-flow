@@ -1,3 +1,4 @@
+import { ProjectLifecycleBadge } from '../../projects/lifecycle'
 import { Notice } from '../../ui/Notice'
 // 非系統管理者的專案清單（ADM-R24）：列出我可讀取的參與專案，唯讀
 // 專案不顯示範本套用等修改入口。資料來自既有的 `GET /me/projects`。
@@ -36,6 +37,7 @@ export default function MyProjectsPage({
   canManageProjectList?: boolean
 }) {
   const [state, setState] = useState<State>({ kind: 'loading' })
+  const [showArchived, setShowArchived] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
@@ -129,10 +131,31 @@ export default function MyProjectsPage({
         </div>
       )}
       {state.kind === 'ready' && state.projects.length > 0 && (
+        <div>
+          <label className="project-archive-filter">
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(event) => setShowArchived(event.target.checked)}
+            />
+            顯示已封存專案（
+            {
+              state.projects.filter(
+                (project) => project.lifecycle_state === 'ARCHIVED',
+              ).length
+            }
+            ）
+          </label>
+        </div>
+      )}
+      {state.kind === 'ready' && state.projects.length > 0 && (
         <DataTable
           label="我的專案"
           className="project-list-table"
-          rows={state.projects}
+          rows={state.projects.filter(
+            (project) =>
+              showArchived || project.lifecycle_state !== 'ARCHIVED',
+          )}
           rowKey={(project) => project.id}
           columns={[
             {
@@ -142,6 +165,7 @@ export default function MyProjectsPage({
                 <>
                   <Tag className="project-code">{project.project_code}</Tag>
                   <h2>{project.name}</h2>
+                  <ProjectLifecycleBadge state={project.lifecycle_state} />
                   <p>{project.site_location}</p>
                   {project.role_name && <p>我的角色：{project.role_name}</p>}
                 </>
@@ -165,7 +189,8 @@ export default function MyProjectsPage({
               render: (project) => (
                 <div className="card-actions project-card-actions">
                   {project.has_office_access &&
-                    project.can_apply_templates && (
+                    project.can_apply_templates &&
+                    (project.lifecycle_state ?? 'ACTIVE') === 'ACTIVE' && (
                       <Link
                         className="btn btn-secondary"
                         to={projectTemplatePath(project.id)}

@@ -80,7 +80,9 @@ export async function resolveLandingPath(
     (isProjectManager(user) || !user.can_inspect_tasks)
   if (!memberCanLandInsideProject) return landingPath(user)
   try {
-    const projects = await getProjects()
+    const projects = (await getProjects()).filter(
+      (project) => project.lifecycle_state !== 'ARCHIVED',
+    )
     if (projects.length !== 1) return landingPath(user)
     const project = projects[0]
     if (isProjectManager(user)) {

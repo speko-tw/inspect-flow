@@ -3402,3 +3402,16 @@ describe('B8 更正頁捨棄確認（UDS-R24、R27）', () => {
     },
   )
 })
+
+it.each(['CLOSED', 'ARCHIVED'] as const)(
+  '專案 %s 只能查看進行中任務結果，不提供作答與完成',
+  async (state) => {
+    renderResults({ ...task, project_lifecycle_state: state })
+    await screen.findAllByRole('button', { name: /查看結果/ })
+    expect(
+      screen.queryByRole('button', {
+        name: /開始作答|修改作答|檢查並完成/,
+      }),
+    ).not.toBeInTheDocument()
+  },
+)

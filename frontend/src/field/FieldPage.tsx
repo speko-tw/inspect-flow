@@ -583,7 +583,11 @@ function TaskList({
                       <SuggestedAssignee
                         person={task.suggested_assignee}
                         status={task.status}
-                        archived={Boolean(task.plan_archived)}
+                        archived={Boolean(
+                          task.plan_archived ||
+                          (task.project_lifecycle_state &&
+                            task.project_lifecycle_state !== 'ACTIVE'),
+                        )}
                       />
                     </span>
                   </span>

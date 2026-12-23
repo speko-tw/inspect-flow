@@ -1,3 +1,4 @@
+import { useProjectLifecycleState } from '../projectHome/ProjectSectionShell'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router'
 
@@ -403,7 +404,9 @@ export default function ProjectItemChangePage({
     [] as ProjectItemPreview['affectedTasks'],
   )
   const [confirming, setConfirming] = useState(false)
-  const [readOnly, setReadOnly] = useState(false)
+  const lifecycleState = useProjectLifecycleState()
+  const [itemReadOnly, setReadOnly] = useState(false)
+  const readOnly = itemReadOnly || lifecycleState !== 'ACTIVE'
   const [loading, setLoading] = useState(true)
   const [accessDenied, setAccessDenied] = useState(false)
   const [notFound, setNotFound] = useState(false)
