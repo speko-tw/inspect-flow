@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 
 import { BottomBar } from '../../components/BottomBar'
 import { Button } from '../../components/Button'
-import { FieldError, FormError } from '../../ui/Form'
+import { FieldError } from '../../ui/Form'
 import { Notice } from '../../ui/Notice'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { albumThumbnail, prepareAlbumPhoto } from './albumImages'
@@ -19,7 +25,7 @@ interface AlbumRow {
   thumbnail?: Blob
   url?: string
   error?: string
-  values?: TargetValues
+  values?: Partial<TargetValues>
 }
 
 /** #1249：多張相簿先共用設定、再逐張處理；原檔與待傳內容只留記憶體。 */
@@ -31,14 +37,16 @@ export function AlbumSelection({
   onDone,
   onCancel,
   confirmingAbandon = false,
+  confirmation,
 }: {
   files: File[]
   item: CoverageItem
   initial: Omit<TargetValues, 'caption'>
   onReady: (draft: UploadDraft, target: CaptureTarget) => void
-  onDone: () => void
+  onDone: (queued: boolean) => void
   onCancel: () => void
   confirmingAbandon?: boolean
+  confirmation?: ReactNode
 }) {
   const [rows, setRows] = useState<AlbumRow[]>(() =>
     files.map((file, id) => ({ id, file })),
@@ -55,12 +63,41 @@ export function AlbumSelection({
   const alive = useRef(true)
   const submitting = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
+  const added = useRef(0)
+  const removeButtons = useRef(new Map<number, HTMLButtonElement>())
+  const nextFocus = useRef<number | null>(null)
+
+  useLayoutEffect(() => {
+    if (nextFocus.current === null) return
+    removeButtons.current
+      .get(nextFocus.current)
+      ?.focus({ preventScroll: true })
+    nextFocus.current = null
+  }, [rows])
+
+  function valuesOf(row: AlbumRow): TargetValues {
+    return { ...common, ...row.values }
+  }
+
+  function remove(row: AlbumRow) {
+    const index = rows.findIndex((entry) => entry.id === row.id)
+    const remaining = rows.filter((entry) => entry.id !== row.id)
+    nextFocus.current =
+      remaining[Math.min(index, remaining.length - 1)]?.id ?? null
+    setRows(remaining)
+    setRemoving(null)
+    const failures = remaining.filter((entry) => entry.error).length
+    setPreparationError(
+      failures ? `有 ${failures} 張照片無法準備，請移除後改選照片。` : '',
+    )
+    if (!remaining.length) onDone(added.current > 0)
+  }
 
   useEffect(() => {
     alive.current = true
     let cancelled = false
     const urls: string[] = []
-    heading.current?.focus()
+    heading.current?.focus({ preventScroll: true })
     async function open() {
       // 不可 Promise.all：手機一次只解碼一張原圖，完成縮圖就釋放。
       for (let id = 0; id < files.length; id++) {
@@ -96,23 +133,25 @@ export function AlbumSelection({
     }
   }, [files])
 
-  const invalid = rows.some((row) => {
-    const values = row.values ?? common
+  const invalid = rows.filter((row) => {
+    const values = valuesOf(row)
     return !values.overview && !values.pointIds.length
   })
   const reason = confirmingAbandon
     ? '請先回答捨棄照片的確認。'
     : opening
       ? '正在逐張產生縮圖，請稍候。'
-      : invalid
-        ? '請為每張非總覽照片選擇至少一個項次。'
+      : invalid.length > 0
+        ? `請為第 ${invalid.map((row) => row.id + 1).join('、')} 張照片選擇至少一個項次。`
         : !rows.length
           ? '沒有待上傳照片。'
-          : undefined
+          : rows.every((row) => row.error)
+            ? '請移除無法開啟的照片後重新選擇。'
+            : undefined
 
   function settings(
     values: TargetValues,
-    change: (value: TargetValues) => void,
+    change: (value: Partial<TargetValues>) => void,
     prefix: string,
   ) {
     return (
@@ -122,9 +161,7 @@ export function AlbumSelection({
             className="evidence-checkbox"
             type="checkbox"
             checked={values.overview}
-            onChange={(event) =>
-              change({ ...values, overview: event.target.checked })
-            }
+            onChange={(event) => change({ overview: event.target.checked })}
           />
           {prefix}總覽照片（不計入項次需求）
         </label>
@@ -139,7 +176,6 @@ export function AlbumSelection({
                   checked={values.pointIds.includes(point.id)}
                   onChange={() =>
                     change({
-                      ...values,
                       pointIds: values.pointIds.includes(point.id)
                         ? values.pointIds.filter((id) => id !== point.id)
                         : [...values.pointIds, point.id],
@@ -156,9 +192,7 @@ export function AlbumSelection({
           <textarea
             maxLength={500}
             value={values.caption}
-            onChange={(event) =>
-              change({ ...values, caption: event.target.value })
-            }
+            onChange={(event) => change({ caption: event.target.value })}
           />
         </label>
       </>
@@ -179,7 +213,7 @@ export function AlbumSelection({
         if (!row.thumbnail) throw new Error('Missing thumbnail')
         const processed = await prepareAlbumPhoto(row.file)
         if (!alive.current) break
-        const values = row.values ?? common
+        const values = valuesOf(row)
         const pointIds = values.overview ? [] : values.pointIds
         const target = {
           itemId: item.item_id,
@@ -212,6 +246,7 @@ export function AlbumSelection({
           },
           target,
         )
+        added.current++
         setRows((current) => current.filter((entry) => entry.id !== row.id))
       } catch {
         failures++
@@ -222,7 +257,7 @@ export function AlbumSelection({
                 ? {
                     ...entry,
                     error:
-                      '這張照片準備失敗，其他照片已繼續上傳；可再試或移除。',
+                      '這張照片無法準備，其他照片已繼續上傳；請移除後改選照片。',
                   }
                 : entry,
             ),
@@ -233,10 +268,10 @@ export function AlbumSelection({
     if (alive.current) {
       setBusy(false)
       setProgress('')
-      if (!failures) onDone()
+      if (!failures) onDone(true)
       else
         setPreparationError(
-          `有 ${failures} 張照片準備失敗，請查看個別原因後再試或移除。`,
+          `有 ${failures} 張照片無法準備，請移除後改選照片。`,
         )
     }
   }
@@ -257,7 +292,11 @@ export function AlbumSelection({
       </p>
       <fieldset disabled={busy || removing !== null || confirmingAbandon}>
         <legend>共用設定（個別設定優先）</legend>
-        {settings(common, setCommon, '共用')}
+        {settings(
+          common,
+          (changes) => setCommon((current) => ({ ...current, ...changes })),
+          '共用',
+        )}
       </fieldset>
       <ol className="evidence-album-list">
         {rows.map((row) => (
@@ -268,6 +307,20 @@ export function AlbumSelection({
             <p>
               第 {row.id + 1} 張：{row.file.name}
             </p>
+            <p>
+              對應：
+              {valuesOf(row).overview
+                ? '總覽照片'
+                : item.points
+                    .filter((point) =>
+                      valuesOf(row).pointIds.includes(point.id),
+                    )
+                    .map(pointLabel)
+                    .join('、') || '尚未選擇項次'}
+              {(row.values?.pointIds !== undefined ||
+                row.values?.overview !== undefined) &&
+                '（個別設定）'}
+            </p>
             <FieldError>{row.error}</FieldError>
             <details>
               <summary>第 {row.id + 1} 張個別設定</summary>
@@ -275,11 +328,16 @@ export function AlbumSelection({
                 disabled={busy || removing !== null || confirmingAbandon}
               >
                 {settings(
-                  row.values ?? common,
+                  valuesOf(row),
                   (values) =>
                     setRows((current) =>
                       current.map((entry) =>
-                        entry.id === row.id ? { ...entry, values } : entry,
+                        entry.id === row.id
+                          ? {
+                              ...entry,
+                              values: { ...entry.values, ...values },
+                            }
+                          : entry,
                       ),
                     ),
                   `第 ${row.id + 1} 張`,
@@ -302,6 +360,10 @@ export function AlbumSelection({
               </Button>
             </details>
             <Button
+              ref={(element) => {
+                if (element) removeButtons.current.set(row.id, element)
+                else removeButtons.current.delete(row.id)
+              }}
               type="button"
               variant="danger"
               disabled={busy || removing !== null || confirmingAbandon}
@@ -309,33 +371,34 @@ export function AlbumSelection({
             >
               移除這張照片
             </Button>
+            {removing === row.id && (
+              <ConfirmBox
+                title={`移除第 ${row.id + 1} 張相簿照片？`}
+                confirmLabel="捨棄變更"
+                variant="danger"
+                onCancel={() => setRemoving(null)}
+                onConfirm={() => remove(row)}
+              >
+                <p>
+                  第 {row.id + 1} 張：{row.file.name}
+                  。這張照片尚未上傳；移除後需重新從相簿選擇。
+                </p>
+              </ConfirmBox>
+            )}
           </li>
         ))}
       </ol>
-      {removing !== null && (
-        <ConfirmBox
-          title="移除這張相簿照片？"
-          confirmLabel="捨棄變更"
-          variant="danger"
-          onCancel={() => setRemoving(null)}
-          onConfirm={() => {
-            setRows((current) => current.filter((row) => row.id !== removing))
-            setRemoving(null)
-          }}
-        >
-          <p>這張照片尚未上傳；移除後需重新從相簿選擇。</p>
-        </ConfirmBox>
-      )}
       {(progress || reason) && (
         <Notice id="album-status" variant="info" autoReveal={false}>
           {progress || reason}
         </Notice>
       )}
       {preparationError && (
-        <FormError focusRequest={1} tabIndex={-1}>
+        <Notice variant="error" autoReveal={false}>
           {preparationError}
-        </FormError>
+        </Notice>
       )}
+      {confirmation}
       <BottomBar aria-label="相簿照片操作">
         <Button
           type="button"

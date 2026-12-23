@@ -822,21 +822,28 @@ export default function EvidenceSection({
                 })
                 queue.enqueue(draft)
               }}
-              onDone={() =>
-                goHome({
-                  variant: 'info',
-                  text: '照片已加入上傳，請確認每張狀態後再離開。',
-                })
+              onDone={(queued) =>
+                goHome(
+                  queued
+                    ? {
+                        variant: 'info',
+                        text: '照片已加入上傳，請確認每張狀態後再離開。',
+                      }
+                    : null,
+                )
+              }
+              confirmation={
+                abandoning && (
+                  <AbandonBox
+                    title="捨棄這批照片？"
+                    what="這批尚未上傳的相簿照片"
+                    onCancel={() => setAbandoning(false)}
+                    onConfirm={() => goHome(null)}
+                  />
+                )
               }
               onCancel={() => setAbandoning(true)}
             />
-            {abandoning && (
-              <AbandonBox
-                what="這批尚未上傳的相簿照片"
-                onCancel={() => setAbandoning(false)}
-                onConfirm={() => goHome(null)}
-              />
-            )}
             <UploadList
               uploads={queue.uploads}
               canResend={canCapture}
@@ -1139,10 +1146,12 @@ export default function EvidenceSection({
 
 /** 捨棄尚未上傳的照片前的頁內確認；說明對象與後果（FEV-R15）。 */
 function AbandonBox({
+  title = '捨棄這張照片？',
   what,
   onCancel,
   onConfirm,
 }: {
+  title?: string
   what: string
   onCancel: () => void
   onConfirm: () => void
@@ -1154,7 +1163,7 @@ function AbandonBox({
       headingLevel={3}
       onCancel={onCancel}
       onConfirm={onConfirm}
-      title="捨棄這張照片？"
+      title={title}
       variant="danger"
     >
       <p>要捨棄{what}。照片還沒有上傳，捨棄後無法找回；需要時請重新拍攝。</p>

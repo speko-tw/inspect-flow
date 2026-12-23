@@ -2618,7 +2618,7 @@ describe('B8 照片卡與修改頁（UDS-R23、R26、R34、R36）', () => {
   })
 })
 
-it('#1249 相簿多選進共用設定，拍照仍單選', async () => {
+it('#1254 R1 相簿捨棄確認在底部列正上方，拍照仍單選', async () => {
   stubCanvas()
   stubApi(defaultServer())
   renderSection()
@@ -2651,6 +2651,8 @@ it('#1249 相簿多選進共用設定，拍照仍單選', async () => {
   )
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   expect(screen.getByRole('button', { name: '上傳 2 張照片' })).toBeDisabled()
+  const confirmation = screen.getByRole('group', { name: '捨棄這批照片？' })
+  expect(confirmation.nextElementSibling).toHaveAttribute('data-bottom-bar')
   fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
   expect(screen.getByRole('button', { name: '上傳 2 張照片' })).toBeEnabled()
 })

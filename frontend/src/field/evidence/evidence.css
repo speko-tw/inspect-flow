@@ -472,3 +472,8 @@ button.thumb-image {
   width: 100%;
   min-width: 0;
 }
+
+/* UDS-R18／R24：就地確認須避開 sticky 底部列，避免焦點被遮住。 */
+.evidence-album .confirm-box {
+  scroll-margin-block-end: calc(var(--field-action-bar-height, 80px) + 24px);
+}

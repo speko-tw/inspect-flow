@@ -240,3 +240,10 @@
 新增行為先測試；涵蓋原格式回歸、多欄標題與換序、部分失敗及重送；用真後端 Chrome 驗手機與桌面、深淺色、24 張照片與弱網路。同步手冊、Q&A 及合成 DEMO。
 
 改動範圍：`frontend/src/field/evidence/AlbumSelection.tsx`、`albumImages.ts`、`EvidenceSection.tsx`、`useUploadQueue.ts`、`UploadList.tsx`、`evidence.css` 與對應測試；`frontend/src/support/content/` 的現場手冊與 Q&A；`demo/e2e/album-paste-acceptance.mjs`、`demo/README.md`。
+
+
+### PR #1254 第 1 輪修正
+
+協調者判斷，可推翻，非負責人裁定：相簿個別設定逐欄覆寫，收合仍顯示每張實際對應。移除確認置於該張列內，標明序號／檔名，移除後焦點到鄰張；捨棄整批確認在 sticky 操作列前並保留捲動邊距。其餘已入上傳後移除最後壞檔直接完成，無入列則返回清單，不保留錯誤或未上傳警告。壞檔移除後改選；網路失敗可全部重送，各張仍沿原冪等鍵與同一份請求。
+
+驗收先留各意見 RED，再以相關元件／頁面測試及真後端 Chrome 375／1280 驗證；完整 gate 交 CI，不新增 migration 或稽核事件。

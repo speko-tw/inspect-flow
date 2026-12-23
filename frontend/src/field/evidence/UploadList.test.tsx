@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { UploadList } from './UploadList'
 import type { QueuedUpload } from './useUploadQueue'
@@ -59,3 +59,24 @@ it.each(['failed', 'rejected'] as const)(
     expect(focus).not.toHaveBeenCalled()
   },
 )
+
+it('#1254 R1 全部重送只傳可重送失敗列的原鍵', () => {
+  const resend = vi.fn()
+  const uploads = (['failed', 'failed', 'rejected', 'sending'] as const).map(
+    (status, i) => ({
+      localId: `original-${i}`,
+      itemTitle: 'DEMO',
+      targetText: '項次 1',
+      caption: '',
+      previewUrl: '/demo.jpg',
+      status,
+      retry: 0,
+      message: '失敗',
+    }),
+  )
+  render(
+    <UploadList uploads={uploads} onResend={resend} onAbandon={vi.fn()} />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '全部重送' }))
+  expect(resend.mock.calls).toEqual([['original-0'], ['original-1']])
+})

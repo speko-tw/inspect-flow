@@ -43,6 +43,19 @@ export function UploadList({
       <p className="evidence-hint">
         照片只暫留在這個頁面，請先完成上傳再離開。
       </p>
+      {uploads.some((entry) => entry.status === 'failed') && (
+        <Button
+          type="button"
+          disabled={!canResend || confirming !== null}
+          onClick={() =>
+            uploads
+              .filter((entry) => entry.status === 'failed')
+              .forEach((entry) => onResend(entry.localId))
+          }
+        >
+          全部重送
+        </Button>
+      )}
       <ul className="evidence-upload-list">
         {uploads.map((entry) => (
           <li
