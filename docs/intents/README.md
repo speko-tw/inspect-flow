@@ -49,6 +49,7 @@ InspectFlow 管理規劃、現場查核、證據與正式報告。本目錄整�
 | 人員、角色與權限相關功能 | [07-permission-model.md](07-permission-model.md)、[PR-18](02-principles.md#pr-18)、[KD-17](03-decisions-and-stack.md#kd-17)、[KD-19](03-decisions-and-stack.md#kd-19)～[KD-29](03-decisions-and-stack.md#kd-29)、[KD-43](03-decisions-and-stack.md#kd-43)～[KD-46](03-decisions-and-stack.md#kd-46)、[KD-78](03-decisions-and-stack.md#kd-78)、[KD-71](03-decisions-and-stack.md#kd-71) |
 | 登入、登入狀態與密碼 | [KD-21](03-decisions-and-stack.md#kd-21)、[KD-30](03-decisions-and-stack.md#kd-30)、[KD-31](03-decisions-and-stack.md#kd-31)、[KD-43](03-decisions-and-stack.md#kd-43)、[KD-45](03-decisions-and-stack.md#kd-45)、[認證與授權](03-decisions-and-stack.md#stack-auth) |
 | 郵件、邀請、email 驗證、密碼自助重設與逾期通知 | [KD-79](03-decisions-and-stack.md#kd-79)～[KD-81](03-decisions-and-stack.md#kd-81)、[authentication](../specs/authentication/spec.md)、[admin-dashboard](../specs/admin-dashboard/spec.md)、[pilot-deployment](../specs/pilot-deployment/spec.md) |
+| 申請加入、加入連結與專案經理核准 | [KD-82](03-decisions-and-stack.md#kd-82)、[07-permission-model.md](07-permission-model.md#加入申請與專案經理核准)、[authentication](../specs/authentication/spec.md) |
 | 遇到看似矛盾或未定案的地方 | [05-open-questions.md](05-open-questions.md) |
 
 ## 用語
