@@ -1626,7 +1626,19 @@ a.app-header-tab[aria-current='page'] {
   width: calc(100% - 2 * var(--space-4));
 }
 
+/* UDS-R38：對齊 app-shell main 的內容內緣；桌機頁框寬 1200px 並留 32px
+   內距，手機留 16px，避免 banner 回到舊的 content-width 外緣。 */
+.email-verification-banner {
+  max-width: none;
+  width: calc(
+    100% - 2 * max(var(--space-8), calc((100% - 1200px) / 2 + 32px))
+  );
+}
+
 .temporary-password-result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
   margin-block: var(--space-4);
   padding: var(--space-4);
   border: 1px solid var(--border-strong);
@@ -1637,9 +1649,20 @@ a.app-header-tab[aria-current='page'] {
   margin-inline: 0;
 }
 
+.temporary-password-result > :not(button) {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
 .temporary-password-result .temporary-password + button,
 .temporary-password-result > button:last-child {
-  margin-block-start: var(--space-3);
+  margin-block-start: 0;
+}
+
+@media (max-width: 40rem) {
+  .email-verification-banner {
+    width: calc(100% - 2 * var(--space-4));
+  }
 }
 
 .users-table-scroll .confirm-box {
