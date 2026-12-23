@@ -2091,6 +2091,10 @@ def test_regenerate_maps_synthetic_running_attempt_unique_conflict(
     world, monkeypatch
 ):
     """RPT-AC23：合成 DRAFT+RUNNING 資料驗證 partial unique 防線。"""
+    # 這裡只驗 attempt 層的資料庫唯一約束；合成世界沒有查核來源，
+    # 略過「已存勾選對回來源」的最後防線；該防線另由
+    # test_report_source_drift 覆蓋。
+    monkeypatch.setattr(generation, "ensure_selection_ready", lambda *_: None)
     session, actor, project, *_ = world
     report = _draft(world)
     report_id = report.id
@@ -2164,6 +2168,10 @@ def test_regenerate_does_not_map_other_integrity_errors_to_conflict(
     world, monkeypatch
 ):
     """RPT-AC23：idempotency 唯一衝突仍是伺服器錯誤。"""
+    # 這裡只驗 attempt 層的資料庫唯一約束；合成世界沒有查核來源，
+    # 略過「已存勾選對回來源」的最後防線；該防線另由
+    # test_report_source_drift 覆蓋。
+    monkeypatch.setattr(generation, "ensure_selection_ready", lambda *_: None)
     session, actor, project, *_ = world
     report = _draft(world)
     report_id = report.id
