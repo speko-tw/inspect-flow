@@ -1087,7 +1087,7 @@ describe('admin projects page', () => {
     expect(screen.getByLabelText(/工程名稱/)).toHaveValue('伺服器更新後的名稱')
   })
 
-  it('keeps the direct management route without a duplicate navigation entry', async () => {
+  it('keeps direct management without duplicate navigation', async () => {
     projectFetch({
       projects: [
         makeProject(),

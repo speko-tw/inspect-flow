@@ -41,7 +41,8 @@ async function screenshot(label) {
     controls: Array.from(
       document.querySelectorAll(
         '.projects-console button, .projects-console a, ' +
-          '.projects-console select, .projects-console input, .projects-console summary',
+          '.projects-console select, .projects-console input, ' +
+          '.projects-console summary',
       ),
     )
       .filter((node) => node.getClientRects().length)
@@ -66,8 +67,13 @@ async function screenshot(label) {
 }
 async function selectProject(name) {
   const input = page.getByLabel('搜尋專案', { exact: true })
-  if (await input.inputValue() !== name) {
-    const response = page.waitForResponse((r) => r.url().includes('/admin/dashboard/console?') && new URL(r.url()).searchParams.get('q') === name && r.status() === 200)
+  if ((await input.inputValue()) !== name) {
+    const response = page.waitForResponse(
+      (r) =>
+        r.url().includes('/admin/dashboard/console?') &&
+        new URL(r.url()).searchParams.get('q') === name &&
+        r.status() === 200,
+    )
     await input.fill(name)
     await response
   }
@@ -76,7 +82,10 @@ async function selectProject(name) {
 
 async function changed(name = createdName) {
   await page.getByText(new RegExp(`「${name}」`)).waitFor()
-  await page.waitForFunction((name) => document.activeElement?.textContent?.includes(name), name)
+  await page.waitForFunction(
+    (name) => document.activeElement?.textContent?.includes(name),
+    name,
+  )
 }
 
 async function action(label) {
@@ -130,18 +139,30 @@ try {
   const search = page.getByLabel('搜尋專案', { exact: true })
   const beforeY = (await search.boundingBox()).y
   for (const text of ['D', 'DE', 'DEMO', '']) {
-    const response = page.waitForResponse((r) => r.url().includes('/admin/dashboard/console?') && r.status() === 200)
+    const response = page.waitForResponse(
+      (r) =>
+        r.url().includes('/admin/dashboard/console?') && r.status() === 200,
+    )
     await search.fill(text)
     await response
-    assert(Math.abs((await search.boundingBox()).y - beforeY) < 1, '搜尋框位置移動')
+    assert(
+      Math.abs((await search.boundingBox()).y - beforeY) < 1,
+      '搜尋框位置移動',
+    )
   }
   const chip = page.getByRole('button', { name: /逾期計畫 \d/ })
   for (let n = 0; n < 2; n++) {
-    const response = page.waitForResponse((r) => r.url().includes('/admin/dashboard/console?') && r.status() === 200)
+    const response = page.waitForResponse(
+      (r) =>
+        r.url().includes('/admin/dashboard/console?') && r.status() === 200,
+    )
     await chip.focus()
     await chip.press('Space')
     await response
-    assert(await chip.evaluate((node) => document.activeElement === node), '晶片焦點遺失')
+    assert(
+      await chip.evaluate((node) => document.activeElement === node),
+      '晶片焦點遺失',
+    )
   }
   await page.setViewportSize({ width: 360, height: 900 })
   await page.goto(`${base}/overview`)
@@ -284,11 +305,18 @@ try {
   await page.getByRole('button', { name: '新增專案', exact: true }).click()
   await page.getByRole('heading', { name: '進度摘要', exact: true }).waitFor()
   assert.match(page.url(), /\/overview\/projects\/.+\/tasks$/)
-  await page.getByText(`已新增專案「${outsiderName}」`, { exact: true }).waitFor()
+  await page
+    .getByText(`已新增專案「${outsiderName}」`, { exact: true })
+    .waitFor()
   await page.getByText(/代號重複.*仍已儲存/).waitFor()
   await page.reload()
   await page.getByRole('heading', { name: '進度摘要', exact: true }).waitFor()
-  assert.equal(await page.getByText(`已新增專案「${outsiderName}」`, { exact: true }).count(), 0)
+  assert.equal(
+    await page
+      .getByText(`已新增專案「${outsiderName}」`, { exact: true })
+      .count(),
+    0,
+  )
   assert.equal(await page.getByText(/代號重複.*仍已儲存/).count(), 0)
   await page.context().clearCookies()
   await login('admin', 'DemoAdmin2026')
@@ -299,7 +327,10 @@ try {
   await adminLink.click()
   await page.getByRole('button', { name: /切換專案頁面/ }).click()
   await page.getByRole('link', { name: '查核計畫', exact: true }).click()
-  await page.getByRole('navigation', { name: '麵包屑' }).getByRole('link', { name: '全部專案', exact: true }).click()
+  await page
+    .getByRole('navigation', { name: '麵包屑' })
+    .getByRole('link', { name: '全部專案', exact: true })
+    .click()
   assert.equal(page.url(), returnUrl, '換頁籤後應回全部專案原篩選')
 
   // 只用正式 API 準備沒有啟用經理的既有專案，再從畫面補指定。

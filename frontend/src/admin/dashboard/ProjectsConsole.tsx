@@ -6,7 +6,9 @@ import { DataTable, EmptyState, SegmentedFilter } from '../../components'
 import { PageHeader } from '../../components/PageHeader'
 import { Notice } from '../../ui/Notice'
 import { ProjectLifecycleBadge } from '../../projects/lifecycle'
-import ProjectLifecyclePanel from '../projectHome/ProjectLifecyclePanel'
+import ProjectLifecyclePanel, {
+  type ProjectLifecycleChange,
+} from '../projectHome/ProjectLifecyclePanel'
 import { AssignManager } from './AssignManager'
 import {
   listConsole,
@@ -18,7 +20,6 @@ import {
   type ConsolePerson,
 } from './consoleApi'
 import { consoleOptions, consoleParams } from './consoleState'
-import type { ProjectLifecycleChange } from '../projectHome/ProjectLifecyclePanel'
 import './ProjectsConsole.css'
 
 const rate = (value: number) =>

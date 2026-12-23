@@ -138,7 +138,8 @@ it('R6：他人更新使用資訊回饋，不顯示假成功', async () => {
 })
 it('R7/R8：網址還原篩選，連結攜帶返回來源並標明經理', async () => {
   setup(
-    '?view=projects&lifecycle=CLOSED&anomaly=stalled&sort=name&q=DEMO&manager=none&managerName=沒有專案經理',
+    '?view=projects&lifecycle=CLOSED&anomaly=stalled&sort=name' +
+      '&q=DEMO&manager=none&managerName=沒有專案經理',
   )
   await screen.findByRole('link', { name: project.name })
   expect(api.listConsole).toHaveBeenCalledWith(
