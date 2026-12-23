@@ -1,0 +1,251 @@
+import { useEffect, useRef } from 'react'
+import { Link } from 'react-router'
+
+import { Notice } from '../../ui/Notice'
+import * as api from './api'
+import { formatContent, formatTime, STATUS_LABELS } from './format'
+import { GenerationFailureNotice } from './GenerationFailureNotice'
+import type { GenerationFailure } from './generation'
+import { ReportSteps } from './ReportSteps'
+
+const EDITABLE = ['DRAFT', 'PENDING_ISSUE', 'EXPIRED']
+
+/** 產生紀錄：新的在前，失敗列附白話原因，重新整理後仍在。 */
+function AttemptHistory({ attempts }: { attempts: api.ReportAttemptRow[] }) {
+  if (attempts.length === 0) return null
+  return (
+    <details className="report-history">
+      <summary>產生紀錄（{attempts.length}）</summary>
+      <ol>
+        {attempts.map((attempt) => (
+          <li key={attempt.number}>
+            <strong>{formatTime(attempt.started_at)}</strong>
+            {attempt.status === 'SUCCEEDED' && '：成功'}
+            {attempt.status === 'FAILED' &&
+              `：失敗，${attempt.reason ?? '產生時發生錯誤'}`}
+            {attempt.status === 'FAILED' && attempt.advice && (
+              <small>{attempt.advice}</small>
+            )}
+            {attempt.status === 'RUNNING' && '：進行中'}
+          </li>
+        ))}
+      </ol>
+    </details>
+  )
+}
+
+/**
+ * 報告詳情：預覽、變動說明、產生紀錄與重新產生。
+ * 產生成功的訊息與按鈕相鄰，成功後焦點移到預覽區（UDS-R18）。
+ */
+export function ReportDetailView({
+  detail,
+  projectId,
+  canGenerate,
+  busy,
+  failure,
+  error,
+  message,
+  generatedTick,
+  onGenerate,
+  onEditForm,
+  onReselect,
+  onBack,
+}: {
+  detail: api.ReportDetail
+  projectId: string
+  canGenerate: boolean
+  busy: boolean
+  failure: GenerationFailure | null
+  error: string
+  message: string
+  generatedTick: number
+  onGenerate: () => void
+  onEditForm: () => void
+  onReselect: () => void
+  onBack: () => void
+}) {
+  const previewRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (generatedTick > 0) previewRef.current?.focus()
+  }, [generatedTick])
+  const hasPreview = Boolean(detail.downloads.docx || detail.downloads.pdf)
+  const old = detail.preview_form
+  const issues = detail.selection_issues ?? []
+  const blocking = issues.filter((issue) => issue.blocking)
+  const hints = issues.filter((issue) => !issue.blocking)
+  const changes = detail.changes ?? []
+  const attempts = detail.attempts ?? []
+  const editable = EDITABLE.includes(detail.status)
+
+  return (
+    <section className="report-workspace">
+      <ReportSteps step={3} />
+      <header className="report-titlebar">
+        <div>
+          <h2>報告詳情</h2>
+          <p>{detail.name ?? detail.document_number}</p>
+        </div>
+        <button type="button" onClick={onBack}>
+          回到報告列表
+        </button>
+      </header>
+      <section className="report-panel">
+        <h3>{STATUS_LABELS[detail.status] ?? detail.status}</h3>
+        <p>
+          {detail.document_number} 版次 {detail.revision_label}
+        </p>
+        {!canGenerate && (
+          <p className="report-readonly">
+            你可以查看報告與下載預覽；修改或重新產生需要專案管理人開通。
+          </p>
+        )}
+        {hasPreview && (
+          <dl className="report-facts">
+            <div>
+              <dt>產生時間</dt>
+              <dd>{formatTime(detail.generated_at)}</dd>
+            </div>
+            <div>
+              <dt>涵蓋內容</dt>
+              <dd>{formatContent(detail.preview_counts)}</dd>
+            </div>
+          </dl>
+        )}
+        {detail.preview_stale && hasPreview && (
+          <Notice variant="info" className="report-warning">
+            <p>資料已變動。舊預覽保留產製當時的內容；請重新產生後再核對。</p>
+            {changes.length > 0 && (
+              <>
+                <p>變動了什麼：</p>
+                <ul>
+                  {changes.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </Notice>
+        )}
+        {blocking.length > 0 && canGenerate && (
+          <Notice variant="error" className="report-failure">
+            <p>
+              這份報告收錄的內容和目前的查核資料對不上，需要先回到「挑選」確認：
+            </p>
+            <ul>
+              {blocking.map((issue, index) => (
+                <li key={`${issue.kind}-${index}`}>{issue.message}</li>
+              ))}
+            </ul>
+            <button type="button" onClick={onReselect}>
+              回到「挑選」
+            </button>
+          </Notice>
+        )}
+        {hints.length > 0 && canGenerate && (
+          <Notice variant="info">
+            <ul>
+              {hints.map((issue, index) => (
+                <li key={`${issue.kind}-${index}`}>{issue.message}</li>
+              ))}
+            </ul>
+          </Notice>
+        )}
+        {hasPreview && (
+          <section
+            className="report-preview-grid"
+            aria-label="預覽"
+            ref={previewRef}
+            tabIndex={-1}
+          >
+            <div className="report-paper" aria-label="產製當時的報告文字">
+              <strong>
+                {old?.text_fields?.['header.project.name'] ?? '預覽文件'}
+              </strong>
+              <p>{old?.name ?? '請下載檔案檢視完整內容'}</p>
+              <p>{old?.document_number ?? detail.document_number}</p>
+              <span>預覽</span>
+            </div>
+            <div>
+              <h3>下載預覽</h3>
+              <p>以產製當時的資料為準，尚未核發。</p>
+              <div className="report-actions">
+                {(['docx', 'pdf'] as const).map(
+                  (extension) =>
+                    detail.downloads[extension] && (
+                      <a
+                        className="btn-secondary"
+                        key={extension}
+                        href={api.previewDownloadUrl(
+                          detail.downloads[extension]!,
+                        )}
+                      >
+                        {detail.preview_stale ? '過期・僅供核對 ' : '下載 '}
+                        {extension.toUpperCase()}
+                      </a>
+                    ),
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+        <AttemptHistory attempts={attempts} />
+        <details>
+          <summary>目前表單與改過的欄位</summary>
+          <dl className="report-definitions">
+            {detail.editable_fields.map((field) => (
+              <div key={field.key}>
+                <dt>
+                  {field.label}
+                  {field.key in detail.text_fields &&
+                  detail.text_fields[field.key] !== detail.defaults[field.key]
+                    ? '（已改・只影響這份報告）'
+                    : ''}
+                </dt>
+                <dd>
+                  {detail.text_fields[field.key] ??
+                    detail.defaults[field.key] ??
+                    '未填'}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+        {canGenerate && editable && (
+          <div className="report-actions">
+            <button
+              className="btn-primary"
+              disabled={busy}
+              aria-busy={busy}
+              type="button"
+              onClick={onGenerate}
+            >
+              {busy ? '產生中…' : hasPreview ? '重新產生' : '產生報告'}
+            </button>
+            <button type="button" disabled={busy} onClick={onEditForm}>
+              {hasPreview ? '修改報告表單' : '繼續填寫'}
+            </button>
+          </div>
+        )}
+        {busy && (
+          <Notice variant="info" autoReveal={false}>
+            報告正在產生，完成時間依內容而定。離開可能中斷連線；可從列表查看結果，未完成時再重試。
+          </Notice>
+        )}
+        {detail.status === 'GENERATING' && !busy && (
+          <Notice variant="info" autoReveal={false}>
+            報告仍在產生，完成時間依內容而定。此頁會自動更新；逾時後可重試。
+          </Notice>
+        )}
+        {message && <Notice variant="success">{message}</Notice>}
+        {failure && (
+          <GenerationFailureNotice failure={failure} onReselect={onReselect} />
+        )}
+        {error && <Notice variant="error">{error}</Notice>}
+      </section>
+      <Link to={`/projects/${projectId}/inspection-items`}>
+        前往查核項目修正來源
+      </Link>
+    </section>
+  )
+}

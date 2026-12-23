@@ -1,0 +1,82 @@
+{
+  "handled_codes": [
+    "project.archived",
+    "project.closed",
+    "report.attempt_superseded",
+    "report.document_number_conflict",
+    "report.document_number_too_long",
+    "report.form_conflict",
+    "report.generating",
+    "report.generation_busy",
+    "report.numbering_conflict",
+    "report.selection_conflict",
+    "report.selection_outdated",
+    "report.source_changed"
+  ],
+  "errors": {
+    "form_conflict": {
+      "status": 409,
+      "code": "report.form_conflict",
+      "details": ["表單已被修改，請重新載入後再儲存。"]
+    },
+    "selection_conflict": {
+      "status": 409,
+      "code": "report.selection_conflict",
+      "details": ["別的分頁或同事剛改過這份報告，請重新載入後再挑選。"]
+    },
+    "numbering_conflict": {
+      "status": 409,
+      "code": "report.numbering_conflict",
+      "details": ["這份報告在你套用前已被修改，請重新載入後再套用。"]
+    },
+    "document_number_too_long": {
+      "status": 422,
+      "code": "report.document_number_too_long",
+      "fields": [
+        {
+          "path": "/document_number",
+          "code": "field.too_long"
+        }
+      ]
+    },
+    "document_number_conflict": {
+      "status": 409,
+      "code": "report.document_number_conflict",
+      "details": {
+        "path": "document_number",
+        "code": "conflict"
+      }
+    },
+    "generating": {
+      "status": 409,
+      "code": "report.generating",
+      "details": ["報告正在產生中，請等產生完成後再修改挑選範圍。"]
+    },
+    "project_archived": {
+      "status": 409,
+      "code": "project.archived"
+    },
+    "selection_outdated": {
+      "status": 409,
+      "code": "report.selection_outdated",
+      "details": [
+        "「合成查核項目」已待重查或尚未完成，不能放進報告；完成複查後可再加回。",
+        "請回到「挑選」重新確認範圍後再產生。"
+      ]
+    },
+    "source_changed": {
+      "status": 409,
+      "code": "report.source_changed",
+      "details": {
+        "code": "SOURCE_CHANGED"
+      }
+    },
+    "attempt_superseded": {
+      "status": 409,
+      "code": "report.attempt_superseded",
+      "details": {
+        "code": "ATTEMPT_SUPERSEDED"
+      }
+    }
+  }
+}

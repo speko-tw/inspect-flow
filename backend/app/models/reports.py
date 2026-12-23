@@ -59,9 +59,12 @@ class ReportSequence(AuditMixin, TimestampedBase):
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False
     )
+    scope_key: Mapped[str] = mapped_column(
+        String(200), nullable=False, default="", server_default=""
+    )
     last_sequence: Mapped[int] = mapped_column(nullable=False, default=0)
     __table_args__ = (
-        UniqueConstraint("project_id"),
+        UniqueConstraint("project_id", "scope_key"),
         CheckConstraint("last_sequence >= 0", name="sequence_nonnegative"),
     )
 
@@ -89,6 +92,10 @@ class Report(AuditMixin, TimestampedBase):
     )
     # RPT-R02：文字覆寫只屬於本報告，不回寫查核來源或樣板。
     name_override: Mapped[str | None] = mapped_column(String(200))
+    # 使用者看過並決定的預設名稱：挑選範圍改變後，預設名稱與它不同、
+    # 又與目前名稱不同時，才提示「新預設」；選「保留」就記在這裡，
+    # 重新整理或從列表接續都不會再問同一個預設。
+    name_default_ack: Mapped[str | None] = mapped_column(String(200))
     text_overrides_json: Mapped[dict[str, str]] = mapped_column(
         JSON(none_as_null=True), nullable=False, default=dict
     )
@@ -131,7 +138,9 @@ class Report(AuditMixin, TimestampedBase):
     @property
     def revision_label(self) -> str:
         """RPT-AC09：統一提供唯讀版次標籤。"""
-        return f"REV.{self.revision}"
+        from app.services.report_numbering import revision_label
+
+        return revision_label(self.revision)
 
     __table_args__ = (
         ForeignKeyConstraint(

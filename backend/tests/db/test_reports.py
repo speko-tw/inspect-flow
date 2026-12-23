@@ -805,7 +805,7 @@ def test_initial_cancel_reuses_number_with_new_series_and_tombstone(world):
     new = _draft(world, number)
     session.commit()
     assert new.series_id != old_series_id
-    assert new.revision_label == "REV.1"
+    assert new.revision_label == "A"
     assert report.status == "CANCELLED"
     with pytest.raises(ReportStateError, match="SERIES_RELEASED"):
         create_revision(session, report, actor_id=actor.id)
@@ -842,7 +842,7 @@ def test_revision_cancel_keeps_number_and_issued_photo_skips_tombstone(world):
     assert session.get(ReportPhotoReference, ref_id).issued
     assert session.get(ReportPhotoReference, second_ref_id) is None
     session.commit()
-    with pytest.raises(IntegrityError):
+    with pytest.raises(ReportStateError, match="DOCUMENT_NUMBER_CONFLICT"):
         with session.begin_nested():
             _draft(world, number)
     with pytest.raises(ReportStateError, match="INVALID_STATE"):
@@ -944,7 +944,16 @@ def test_duplicate_reserved_number_revision_and_cross_project_rejected(world):
     session.commit()
     with pytest.raises(IntegrityError):
         with session.begin_nested():
-            _draft(world, "CUSTOM")
+            # 服務層先擋視覺重複；此例直接驗資料庫的精確唯一約束。
+            session.add(
+                ReportSeries(
+                    project_id=project.id,
+                    document_number="CUSTOM",
+                    created_by=actor.id,
+                    updated_by=actor.id,
+                )
+            )
+            session.flush()
     with pytest.raises(IntegrityError):
         with session.begin_nested():
             session.add(
@@ -2085,6 +2094,10 @@ def test_regenerate_maps_synthetic_running_attempt_unique_conflict(
     world, monkeypatch
 ):
     """RPT-AC23：合成 DRAFT+RUNNING 資料驗證 partial unique 防線。"""
+    # 這裡只驗 attempt 層的資料庫唯一約束；合成世界沒有查核來源，
+    # 略過「已存勾選對回來源」的最後防線；該防線另由
+    # test_report_source_drift 覆蓋。
+    monkeypatch.setattr(generation, "ensure_selection_ready", lambda *_: None)
     session, actor, project, *_ = world
     report = _draft(world)
     report_id = report.id
@@ -2158,6 +2171,10 @@ def test_regenerate_does_not_map_other_integrity_errors_to_conflict(
     world, monkeypatch
 ):
     """RPT-AC23：idempotency 唯一衝突仍是伺服器錯誤。"""
+    # 這裡只驗 attempt 層的資料庫唯一約束；合成世界沒有查核來源，
+    # 略過「已存勾選對回來源」的最後防線；該防線另由
+    # test_report_source_drift 覆蓋。
+    monkeypatch.setattr(generation, "ensure_selection_ready", lambda *_: None)
     session, actor, project, *_ = world
     report = _draft(world)
     report_id = report.id
@@ -2228,3 +2245,137 @@ def test_regenerate_does_not_map_other_integrity_errors_to_conflict(
         assert len(attempts) == 1
         assert attempts[0].idempotency_key == str(key_uuid)
         assert attempts[0].status == "FAILED"
+
+
+# --- 第 2 輪：先鎖報告列再讀狀態（PostgreSQL 並行；SQLite 同樣須通過） -----
+
+
+def _independent_client(session, actor):
+    """每個請求各開一條獨立連線，才能重現兩個使用者同時操作。"""
+    engine = session.get_bind()
+    app = create_app()
+
+    def override_db():
+        with Session(engine) as own:
+            yield own
+
+    app.dependency_overrides[get_db] = override_db
+    client = TestClient(
+        app,
+        base_url="https://testserver",
+        raise_server_exceptions=False,
+    )
+    _, token = create_session(session, actor)
+    session.commit()
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+    return client
+
+
+def test_form_save_waits_for_a_generating_report_instead_of_overwriting_it(
+    world,
+):
+    """重新產生（持報告列鎖）與儲存表單同時發生，表單不得把狀態改回草稿。
+
+    舊作法先讀狀態、後寫入：讀到尚未提交的產生中之前的草稿，再把報告
+    改回草稿，產製紀錄卻停在進行中，報告之後永遠回 409。
+    """
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.services.report_state import lock_report_row
+
+    session, actor, project, *_ = world
+    make_system_admin(actor)
+    report = _draft(world)
+    session.commit()
+    client = _independent_client(session, actor)
+    revision = report.form_revision
+    report_id = report.id
+    holder = Session(session.get_bind())
+    try:
+        locked = lock_report_row(holder, report_id)
+        assert locked is not None
+        locked.status = "GENERATING"
+        holder.flush()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(
+                client.patch,
+                f"/api/v1/projects/{project.id}/reports/{report_id}/form",
+                json={
+                    "expected_form_revision": revision,
+                    "name": "另一人的名稱",
+                },
+            )
+            time.sleep(1.0)
+            # 儲存卡在報告列鎖，還沒有讀到舊狀態。
+            assert not future.done()
+            holder.commit()
+            response = future.result(timeout=30)
+    finally:
+        holder.close()
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "report.generating"
+    session.expire_all()
+    fresh = session.get(Report, report_id)
+    assert fresh is not None
+    assert fresh.status == "GENERATING"
+    assert fresh.form_revision == revision
+    assert fresh.name_override is None
+
+
+def test_selection_change_and_regeneration_do_not_deadlock(world):
+    """改挑選範圍與重新產生同時發生：兩邊都先鎖報告列，不死結也不回 500。
+
+    重新產生持報告列鎖後會改寫勾選列；改範圍以前先改勾選列再更新報告列，
+    順序相反，PostgreSQL 會偵測到死結並讓其中一邊回 500。
+    """
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from sqlalchemy import update
+
+    from app.services.report_selection import save_report_selections
+    from app.services.report_state import lock_report_row
+    from tests.api.test_report_source_drift import _all_selections
+    from tests.services.test_report_selection import _world
+
+    session, actor, *_ = world
+    make_system_admin(actor)
+    source = _world(session, actor)
+    rows = _all_selections(source)
+    save_report_selections(session, source["report"].id, actor.id, rows)
+    session.commit()
+    report_id = source["report"].id
+    project_id = source["project"].id
+    client = _independent_client(session, actor)
+    session.expire_all()
+    revision = session.get(Report, report_id).form_revision  # type: ignore[union-attr]
+    body = {
+        "expected_form_revision": revision,
+        "selections": [
+            {**row, "source_record_id": str(row["source_record_id"])}
+            for row in rows
+        ],
+    }
+    holder = Session(session.get_bind())
+    try:
+        assert lock_report_row(holder, report_id) is not None
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(
+                client.put,
+                f"/api/v1/projects/{project_id}/reports/{report_id}"
+                "/selections",
+                json=body,
+            )
+            # 改範圍在這段時間卡在報告列鎖；重新產生這一方照舊改寫勾選列。
+            time.sleep(1.0)
+            holder.execute(
+                update(ReportSelection)
+                .where(ReportSelection.report_id == report_id)
+                .values(updated_at=ReportSelection.updated_at)
+            )
+            holder.commit()
+            response = future.result(timeout=60)
+    finally:
+        holder.close()
+    assert response.status_code == 200, response.text

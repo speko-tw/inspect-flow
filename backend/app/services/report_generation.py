@@ -15,7 +15,7 @@ from sqlalchemy import event, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer
 
-from app.api.errors import ErrorCode
+from app.api.errors import APIError, ErrorCode
 from app.db.clock import utc_now
 from app.models import (
     InspectionPlan,
@@ -51,9 +51,11 @@ from app.services.report_photo_assets import (
 )
 from app.services.report_renderer import ReportRendererError, render_report
 from app.services.report_selection import (
+    ensure_selection_ready,
     load_source_tree,
     save_report_selections,
 )
+from app.services.report_selection_issues import photo_labels
 from app.services.report_state import (
     ReportStateError,
     VerifiedReportFiles,
@@ -346,12 +348,16 @@ def _record_failure(
 
 
 def _failure_response(
-    error_code: str, photo_ids: tuple[str, ...]
+    error_code: str,
+    photo_ids: tuple[str, ...],
+    photos: list[dict[str, str]] | None = None,
 ) -> GenerationFailure:
     if error_code == "PHOTO_UNAVAILABLE":
         details: dict[str, object] = {
             "code": error_code,
             "photo_ids": list(dict.fromkeys(photo_ids)),
+            # 逐張說明是哪個項目、哪個項次的照片（RPT-R27）。
+            "photos": photos or [],
         }
         return GenerationFailure(
             422, ErrorCode.REQUEST_VALIDATION_FAILED, details
@@ -454,6 +460,19 @@ def _classify_failure(exc: Exception) -> tuple[str, tuple[str, ...]]:
     return "GENERATION_FAILED", ()
 
 
+def _photo_details(
+    db: Session, project_id: UUID, photo_ids: tuple[str, ...]
+) -> list[dict[str, str]] | None:
+    """失敗回應用的照片位置說明；查不到時略過，不影響原錯誤。"""
+    if not photo_ids:
+        return None
+    try:
+        tree = load_source_tree(db, project_id)
+    except Exception:  # noqa: BLE001 - 說明只是輔助，不能蓋掉原錯誤
+        return None
+    return photo_labels(tree.items, list(dict.fromkeys(photo_ids)))
+
+
 def _fail_generation(
     db: Session,
     storage: Storage,
@@ -500,7 +519,11 @@ def _fail_generation(
     except ReportStateError:
         db.rollback()
         logger.warning("報告 attempt 已非 RUNNING，略過失敗紀錄")
-    return _failure_response(error_code, photo_ids)
+    return _failure_response(
+        error_code,
+        photo_ids,
+        _photo_details(db, report.project_id, photo_ids) if report else None,
+    )
 
 
 def recover_expired_attempts(
@@ -592,8 +615,6 @@ def generate_report(
         and item.get("selected") is True
         for item in selections
     ):
-        from app.api.errors import APIError
-
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
             422,
@@ -601,8 +622,6 @@ def generate_report(
         )
     project = db.get(Project, project_id)
     if project is None:
-        from app.api.errors import APIError
-
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
 
     # 先回收同專案已過 lease 的卡死產製，避免留下無人結案的 GENERATING。
@@ -674,6 +693,9 @@ def _generate_in_slot(
         template = db.get(ReportTemplate, template_version.template_id)
         assert template is not None
         template_project_id = template.project_id
+        # RPT-R12：先確認已存勾選仍對得回目前來源，再建立 attempt；
+        # 對不回來就以 409 說明原因，不留下失敗紀錄也不產出缺漏的報告。
+        ensure_selection_ready(db, report)
         origin_status = report.status
     attempt = ReportGenerationAttempt(
         report_id=report.id,
@@ -725,9 +747,13 @@ def _generate_in_slot(
             db.flush()
             attempt.snapshot_id = snapshot.id
     except Exception as exc:
+        # 快照階段的 APIError 是來源在準備期間被改動（已驗證過才進來），
+        # 屬可直接重試的衝突，不是伺服器故障。
         error_code = (
             exc.code
             if isinstance(exc, ReportGenerationError)
+            else "SOURCE_CHANGED"
+            if isinstance(exc, APIError)
             else "GENERATION_FAILED"
         )
         photo_ids = (
@@ -747,7 +773,11 @@ def _generate_in_slot(
             photo_ids=photo_ids,
             now=utc_now(),
         )
-        return _failure_response(error_code, photo_ids)
+        return _failure_response(
+            error_code,
+            photo_ids,
+            _photo_details(db, report.project_id, photo_ids),
+        )
 
     # 先取出純值：提交後 ORM 物件會過期，後續檔案 I/O 階段不再碰它們。
     report_id = report.id
@@ -883,8 +913,6 @@ def regenerate_report(
         )
     )
     if report is None:
-        from app.api.errors import APIError
-
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     recover_expired_attempts(db, actor_id=actor_id, report_id=report_id)
     try:

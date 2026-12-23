@@ -50,3 +50,31 @@ def test_invalid_photo_time_string_falls_back_to_source_text():
 
 def test_photo_time_preserves_missing_timestamp_as_empty():
     assert _photo_time(None) is None
+
+
+def test_report_date_uses_own_form_value_and_catalog_marker():
+    """#907：報告日期與逐筆查核／產製日期分開，舊快照不補寫。"""
+    from app.services.report_docx_values import (
+        TEXT_PATHS,
+        RenderContext,
+        field_value,
+    )
+    from app.services.report_templates import FIELD_CATALOG
+
+    assert FIELD_CATALOG["報告日期"][1:3] == ("report.date", True)
+    assert "report.date" in TEXT_PATHS
+    model = {
+        "report": {"text_fields": {"header.report.date": "2026-12-20"}},
+        "generated_at": "2026-12-23T12:00:00Z",
+    }
+    assert (
+        field_value("report.date", RenderContext(model), preview=True)
+        == "2026-12-20"
+    )
+    assert model["generated_at"] == "2026-12-23T12:00:00Z"
+    assert (
+        field_value(
+            "report.date", RenderContext({"report": {}}), preview=False
+        )
+        == ""
+    )
