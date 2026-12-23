@@ -231,3 +231,12 @@
 入口與 CI 呼叫見 completion-validation 計畫的 #1004～#1006 段落。
 上傳成功通知以 localId／冪等鍵保留各自歸屬，避免逆序完成錯用來源；
 失敗捷徑同時搜尋 portal host 與原 section，保留重送按鈕的焦點路徑。
+
+
+## #1249 操作改善計畫
+
+相簿多選共用設定與逐張處理（#1249，協調者判斷，可推翻）：沿用 FEV-R04 的同一項目對應規則及 FEV-R06～R08 單張 API、雜湊、冪等與重試。拍照及相簿單選維持原編修流程，多選先逐張解碼成 320px 縮圖並釋放原圖；確認共用或逐張歸屬／註記後，逐張產生現場版、至多兩個單張請求並行。張數不設上限，不新增批次 API、持久化原檔或離線／背景佇列；畫面就地說明單張預設 30 MB、格式由伺服器檢查、切換 App 可能暫停與關閉後無法接續。成功的保留，失敗的單獨重送同一請求。多選使用原始方向與亮度；需要調整時改為單選編修。
+
+新增行為先測試；涵蓋原格式回歸、多欄標題與換序、部分失敗及重送；用真後端 Chrome 驗手機與桌面、深淺色、24 張照片與弱網路。同步手冊、Q&A 及合成 DEMO。
+
+改動範圍：`frontend/src/field/evidence/AlbumSelection.tsx`、`albumImages.ts`、`EvidenceSection.tsx`、`useUploadQueue.ts`、`UploadList.tsx`、`evidence.css` 與對應測試；`frontend/src/support/content/` 的現場手冊與 Q&A；`demo/e2e/album-paste-acceptance.mjs`、`demo/README.md`。

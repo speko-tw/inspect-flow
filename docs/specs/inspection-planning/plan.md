@@ -246,3 +246,12 @@ T17 只允許為 nullable API 契約及既有 gate 做必要的最小前端型�
 - SQLite／PostgreSQL migration：升級前後保留來源四欄、時間、子結構、Task 引用、外鍵與索引；新空來源可寫入。降級若仍有空來源項目須拒絕，不回填偽造來源；需回滾資料時使用升級前備份。
 - TPL-AC44：建立的自有項目分別存為範本、提議及核准，對照完整結構與原項目不變；既有套用／存入／提議規則不變。
 - `make check` 為最終 gate；PostgreSQL 實跑與 SQLite 分開留證，缺環境標 NOT_RUN，不用方言編譯或 SQLite 代替。
+
+
+## #1249 操作改善計畫
+
+貼上標題辨識（#1249，協調者判斷，可推翻）：共用 PointGrid 的所有入口沿用同一 parser 與預覽。常見「項次／檢查項目／檢查標準／檢查結果／備註」可換序，空白列略過；序號與結果預設不匯入，未知欄位可人工對應或不匯入，重複目的欄位須修正。沒有標題的原六欄順序保留；兩欄的名稱／標準自動對應，第二欄為明確判定值時沿用舊名稱／判定格式。缺少判定欄時，標準非空預設文字，空白預設無；不推測數值判定，預覽可修改統一預設、加入後可逐項改。表格複製與逗號分欄的格式支援不變，產品說明改用白話。
+
+新增行為先測試；涵蓋原格式回歸、多欄標題與換序、部分失敗及重送；用真後端 Chrome 驗手機與桌面、深淺色、24 張照片與弱網路。同步手冊、Q&A 及合成 DEMO。
+
+改動範圍：`frontend/src/admin/templates/batchRows.ts`、`pasteColumns.ts`、`PastePreviewDialog.tsx`、`TemplatePointPaste.tsx`、`TemplateItemEditor.tsx`、`PointGrid.css` 與對應測試；`frontend/src/support/content/` 的項目手冊與 Q&A；`demo/data/self-inspection-paste.tsv`、`demo/e2e/album-paste-acceptance.mjs`、`demo/README.md`。
