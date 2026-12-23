@@ -4,7 +4,7 @@ from tests.test_release_metadata import ROOT, load_script
 
 
 def test_project_company_tables_have_explicit_zero_counts(monkeypatch):
-    """以 0.7.6 為基線試算 0.7.7，驗兩張新空表與 schema。"""
+    """以 0.7.6 為基線試算 0.7.7，驗兩張專案公司新空表與 schema。"""
     module = load_script()
     current = module.resolve_commit("HEAD")
     export_tree = module.export_tree
@@ -34,6 +34,9 @@ def test_project_company_tables_have_explicit_zero_counts(monkeypatch):
     assert result["alembic"]["head"] == (
         ScriptDirectory.from_config(config).get_current_head()
     )
-    assert {
+    new_tables = {
         row["name"]: row["expected_rows"] for row in result["tables"]["new"]
-    } == {"project_companies": 0, "project_company_sets": 0}
+    }
+    # 同一版若有其他 PR 新增資料表，不應連動讓本測試失敗。
+    assert new_tables.get("project_companies") == 0
+    assert new_tables.get("project_company_sets") == 0

@@ -304,3 +304,25 @@ def test_r1_summary_company_capability_survives_closed(
     )
     if state != "ACTIVE":
         assert "project.update" not in data["viewer_permission_codes"]
+
+
+def test_r2_422_lists_only_changed_roles(perm_world):
+    """已保留的停用公司不得被標成不能選用，只標真的新增的角色。"""
+    world = perm_world
+    company = create_company(world.db, name="DEMO 歷史業主")
+    world.db.commit()
+    old = relation(company)
+    assert put(world, [old]).status_code == 200
+    world.db.refresh(company)
+    company.is_active = False
+    world.db.commit()
+    response = put(
+        world,
+        [relation(company, "supervisor"), old, relation(company, "designer")],
+        1,
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["fields"] == [
+        {"path": "/items/0/company_id", "code": "field.invalid"},
+        {"path": "/items/2/company_id", "code": "field.invalid"},
+    ]

@@ -155,8 +155,9 @@ def replace_company_set(
                         "path": f"/items/{index}/company_id",
                         "code": "field.invalid",
                     }
-                    for index, (_, value) in enumerate(items)
-                    if value == company_id
+                    for index, (role, value) in enumerate(items)
+                    # 原本就保留的關係不是這次選的，不標成不能選用。
+                    if value == company_id and current.get(role) != value
                 ],
             )
     if current == submitted:

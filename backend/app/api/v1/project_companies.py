@@ -123,7 +123,7 @@ def save_companies(
     db: Session = Depends(get_db, scope="function"),  # noqa
     caller: User = _WRITE,
 ) -> dict:
-    """結案仍可調整公司；封存的共用寫入守門由 PR #1239 整合。"""
+    """結案仍可調整公司；封存由共用生命週期寫入守門拒絕。"""
     return replace_company_set(
         db,
         project_id,
