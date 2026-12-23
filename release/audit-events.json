@@ -92,6 +92,16 @@
         "after.revision"
       ],
       "conditions": []
+    },
+    {
+      "event_type": "report.draft_discarded",
+      "entity_type": "report",
+      "description": "捨棄未核發草稿；釋放草稿引用，預設配號高水位不回退。",
+      "fields": [
+        "before.status",
+        "after.status"
+      ],
+      "conditions": []
     }
   ]
 }

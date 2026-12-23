@@ -805,7 +805,7 @@ def test_initial_cancel_reuses_number_with_new_series_and_tombstone(world):
     new = _draft(world, number)
     session.commit()
     assert new.series_id != old_series_id
-    assert new.revision_label == "REV.1"
+    assert new.revision_label == "A"
     assert report.status == "CANCELLED"
     with pytest.raises(ReportStateError, match="SERIES_RELEASED"):
         create_revision(session, report, actor_id=actor.id)
@@ -842,7 +842,7 @@ def test_revision_cancel_keeps_number_and_issued_photo_skips_tombstone(world):
     assert session.get(ReportPhotoReference, ref_id).issued
     assert session.get(ReportPhotoReference, second_ref_id) is None
     session.commit()
-    with pytest.raises(IntegrityError):
+    with pytest.raises(ReportStateError, match="DOCUMENT_NUMBER_CONFLICT"):
         with session.begin_nested():
             _draft(world, number)
     with pytest.raises(ReportStateError, match="INVALID_STATE"):
@@ -944,7 +944,16 @@ def test_duplicate_reserved_number_revision_and_cross_project_rejected(world):
     session.commit()
     with pytest.raises(IntegrityError):
         with session.begin_nested():
-            _draft(world, "CUSTOM")
+            # 服務層先擋視覺重複；此例直接驗資料庫的精確唯一約束。
+            session.add(
+                ReportSeries(
+                    project_id=project.id,
+                    document_number="CUSTOM",
+                    created_by=actor.id,
+                    updated_by=actor.id,
+                )
+            )
+            session.flush()
     with pytest.raises(IntegrityError):
         with session.begin_nested():
             session.add(
@@ -2082,6 +2091,10 @@ def test_regenerate_maps_synthetic_running_attempt_unique_conflict(
     world, monkeypatch
 ):
     """RPT-AC23：合成 DRAFT+RUNNING 資料驗證 partial unique 防線。"""
+    # 這裡只驗 attempt 層的資料庫唯一約束；合成世界沒有查核來源，
+    # 略過「已存勾選對回來源」的最後防線；該防線另由
+    # test_report_source_drift 覆蓋。
+    monkeypatch.setattr(generation, "ensure_selection_ready", lambda *_: None)
     session, actor, project, *_ = world
     report = _draft(world)
     report_id = report.id
@@ -2155,6 +2168,10 @@ def test_regenerate_does_not_map_other_integrity_errors_to_conflict(
     world, monkeypatch
 ):
     """RPT-AC23：idempotency 唯一衝突仍是伺服器錯誤。"""
+    # 這裡只驗 attempt 層的資料庫唯一約束；合成世界沒有查核來源，
+    # 略過「已存勾選對回來源」的最後防線；該防線另由
+    # test_report_source_drift 覆蓋。
+    monkeypatch.setattr(generation, "ensure_selection_ready", lambda *_: None)
     session, actor, project, *_ = world
     report = _draft(world)
     report_id = report.id

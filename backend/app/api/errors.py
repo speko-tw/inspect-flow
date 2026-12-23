@@ -96,6 +96,10 @@ class ErrorCode(DescribedStrEnum):
         "report.source_changed",
         "The report source changed while it was generating. Please retry.",
     )
+    REPORT_SELECTION_OUTDATED = (
+        "report.selection_outdated",
+        "The saved selection no longer matches the inspection data.",
+    )
     REPORT_ATTEMPT_SUPERSEDED = (
         "report.attempt_superseded",
         "The generation attempt expired before it finished. Please retry.",

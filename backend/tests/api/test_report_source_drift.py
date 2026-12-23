@@ -1,0 +1,649 @@
+"""#907 審查必修 1、4：來源改變後重產不得產出缺漏內容的報告。
+
+每個情境都實際產出 DOCX 並檢查內容；不是只看狀態碼。
+"""
+
+import hashlib
+from io import BytesIO
+from uuid import UUID, uuid4
+
+import pytest
+from docx import Document
+from PIL import Image
+from sqlalchemy import select
+
+from app.db.clock import utc_now
+from app.models import (
+    Evidence,
+    EvidencePointLink,
+    EvidenceVariant,
+    InspectionResult,
+    ReportSelection,
+    ResultMeasurement,
+    TaskRequirementSnapshot,
+    TaskSnapshotMeasurementField,
+    TaskSnapshotPoint,
+)
+from app.services import report_generation as generation
+from app.services.report_docx_template import build_mvp_template
+from app.services.report_selection import save_report_selections
+from app.services.report_templates import (
+    activate_template_version,
+    create_template_version,
+)
+from app.storage import LocalStorage
+from tests.api.test_report_records import _client
+from tests.db.conftest import create_root_user_with_company, make_system_admin
+from tests.services.test_report_selection import _world
+
+_BUILTIN = build_mvp_template()
+
+
+def _png() -> bytes:
+    buffer = BytesIO()
+    Image.new("RGB", (8, 8), "white").save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+_PNG_SHA = hashlib.sha256(_png()).hexdigest()
+
+
+def _docx_facts(content: bytes) -> dict:
+    """取出 DOCX 的全部文字與嵌入圖片數。"""
+    document = Document(BytesIO(content))
+    text = "\n".join(
+        node.text or ""
+        for node in document.element.iter()
+        if node.tag.endswith("}t")
+    )
+    images = sum(
+        1 for node in document.element.iter() if node.tag.endswith("}blip")
+    )
+    return {"text": text, "images": images}
+
+
+@pytest.fixture
+def env(db_session, monkeypatch, tmp_path):
+    """真實 DOCX 轉換以外的部分都用真的：樣板、渲染與快照。"""
+    monkeypatch.setenv(
+        "INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path / "storage")
+    )
+    monkeypatch.setattr(
+        generation,
+        "read_global_template_docx",
+        lambda *args, **kwargs: _BUILTIN,
+    )
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        lambda _docx, *, preview: b"%PDF-1.7\nsynthetic\n%%EOF",
+    )
+    png = _png()
+    monkeypatch.setattr(
+        generation,
+        "_read_photos",
+        lambda _storage, view_model: {
+            photo["office_sha256"]: png
+            for item in view_model["inspection_items"]
+            for photo in item["photos"]
+        },
+    )
+    user = create_root_user_with_company(db_session, "DRIFT")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    for variant in world["variants"]:
+        variant.sha256 = hashlib.sha256(png).hexdigest()
+    report = world["report"]
+    storage = LocalStorage(tmp_path / "storage")
+    template, version = create_template_version(
+        db_session,
+        storage,
+        name="DRIFT builtin",
+        content=_BUILTIN,
+        actor_id=user.id,
+    )
+    activate_template_version(
+        db_session,
+        template_id=template.id,
+        version_id=version.id,
+        actor_id=user.id,
+    )
+    report.template_version_id = version.id
+    selections = _all_selections(world)
+    save_report_selections(db_session, report.id, user.id, selections)
+    db_session.commit()
+    client = _client(db_session, user)
+    base = f"/api/v1/projects/{world['project'].id}/reports/{report.id}"
+    return {
+        "db": db_session,
+        "user": user,
+        "world": world,
+        "client": client,
+        "base": base,
+        "report": report,
+        "storage_root": tmp_path / "storage",
+    }
+
+
+def _all_selections(world) -> list[dict]:
+    """與挑選畫面相同：選取項目就展開全部項次、結果、量測與照片。"""
+    rows = [("inspection_item", world["task_item"].id)]
+    rows.append(("inspection_point", world["point"].id))
+    rows.append(("result", world["result"].id))
+    rows.append(("measurement", world["measurement"].id))
+    for photo in (world["overview"], world["photo"]):
+        rows.append(("evidence", photo.id))
+        rows.append(("evidence_caption", photo.id))
+    return [
+        {"selection_type": kind, "source_record_id": ident, "selected": True}
+        for kind, ident in rows
+    ]
+
+
+def _generate(env):
+    response = env["client"].post(f"{env['base']}:generate")
+    return response
+
+
+def _preview_facts(env) -> dict:
+    from app.storage import LocalStorage
+
+    db = env["db"]
+    db.expire_all()
+    report = env["report"]
+    db.refresh(report)
+    storage = LocalStorage(env["storage_root"])
+    with storage.open(UUID(report.preview_docx_storage_key)) as stream:
+        return _docx_facts(stream.read())
+
+
+def _audit(env) -> dict:
+    return {"created_by": env["user"].id, "updated_by": env["user"].id}
+
+
+def _add_photo(
+    env, *, overview=False, linked=True, caption="新照片"
+) -> Evidence:
+    """模擬現場補拍：新增有效照片與內業版本，必要時連到項次。"""
+    world, db = env["world"], env["db"]
+    audit = _audit(env)
+    evidence = Evidence(
+        project_id=world["project"].id,
+        task_id=world["task"].id,
+        task_inspection_item_id=world["task_item"].id,
+        snapshot_revision=1,
+        upload_key=uuid4(),
+        request_fingerprint=uuid4().hex * 2,
+        is_overview=overview,
+        caption=caption,
+        uploader_snapshot={"name_zh": env["user"].name_zh},
+        label_source={},
+        **audit,
+    )
+    db.add(evidence)
+    db.flush()
+    db.add(
+        EvidenceVariant(
+            evidence_id=evidence.id,
+            variant_type="OFFICE",
+            storage_key=uuid4(),
+            content_type="image/jpeg",
+            byte_size=100,
+            sha256=_PNG_SHA,
+            width=10,
+            height=10,
+            edit_params={"rotation": 0},
+            edited_by=env["user"].id,
+            edited_at=utc_now(),
+            label_rule={},
+            **audit,
+        )
+    )
+    if linked and not overview:
+        db.add(
+            EvidencePointLink(
+                evidence_id=evidence.id,
+                source_point_id=world["point"].source_point_id,
+                **audit,
+            )
+        )
+    db.flush()
+    return evidence
+
+
+def _correct_result(env, *, values: dict[UUID, str]) -> None:
+    """模擬更正作答：同一筆結果，實測值整批刪除後以新 id 重建。"""
+    world, db = env["world"], env["db"]
+    db.query(ResultMeasurement).filter(
+        ResultMeasurement.result_id == world["result"].id
+    ).delete()
+    for field_id, value in values.items():
+        db.add(
+            ResultMeasurement(
+                result_id=world["result"].id,
+                source_field_id=field_id,
+                value=value,
+                unit="mm",
+                **_audit(env),
+            )
+        )
+    world["result"].revision += 1
+    db.flush()
+
+
+def _recheck_and_complete(env, *, outcome_value="9.9") -> None:
+    """模擬標準修改後複查：快照升版、結果與照片作廢，現場重新完成。"""
+    world, db = env["world"], env["db"]
+    audit, now = _audit(env), utc_now()
+    item = world["task_item"]
+    old = db.scalar(
+        select(TaskRequirementSnapshot).where(
+            TaskRequirementSnapshot.task_inspection_item_id == item.id,
+            TaskRequirementSnapshot.is_current.is_(True),
+        )
+    )
+    old_point = world["point"]
+    old_field = db.scalar(
+        select(TaskSnapshotMeasurementField).where(
+            TaskSnapshotMeasurementField.point_id == old_point.id
+        )
+    )
+    old.is_current = False
+    old.superseded_reason = "STANDARD_CHANGED"
+    old.superseded_at = now
+    db.flush()
+    snapshot = TaskRequirementSnapshot(
+        task_inspection_item_id=item.id,
+        revision=2,
+        source_standard_revision=2,
+        title=old.title,
+        instruction=old.instruction,
+        source_template_name=old.source_template_name,
+        **audit,
+    )
+    db.add(snapshot)
+    db.flush()
+    point = TaskSnapshotPoint(
+        snapshot_id=snapshot.id,
+        source_point_id=old_point.source_point_id,
+        sequence=1,
+        title=old_point.title,
+        instruction=old_point.instruction,
+        **audit,
+    )
+    db.add(point)
+    db.flush()
+    db.add(
+        TaskSnapshotMeasurementField(
+            point_id=point.id,
+            source_field_id=old_field.source_field_id,
+            name=old_field.name,
+            field_type=old_field.field_type,
+            unit=old_field.unit,
+            sort_order=0,
+            **audit,
+        )
+    )
+    old_result = world["result"]
+    old_result.voided_at = now
+    old_result.void_reason = "STANDARD_CHANGED"
+    for photo in (world["overview"], world["photo"]):
+        photo.voided_at = now
+        photo.void_reason = "STANDARD_CHANGED"
+    item.needs_reinspection = True
+    item.item_status = "PENDING"
+    db.flush()
+    env["pending_state"] = (snapshot, point)
+    env["fresh"] = {"outcome_value": outcome_value}
+
+
+def _complete_again(env) -> dict:
+    """現場重新作答、補拍並完成；回傳新建的結果、量測與照片。"""
+    world, db = env["world"], env["db"]
+    audit = _audit(env)
+    snapshot, point = env["pending_state"]
+    field = db.scalar(
+        select(TaskSnapshotMeasurementField).where(
+            TaskSnapshotMeasurementField.point_id == point.id
+        )
+    )
+    result = InspectionResult(
+        project_id=world["project"].id,
+        task_id=world["task"].id,
+        task_inspection_item_id=world["task_item"].id,
+        source_point_id=point.source_point_id,
+        snapshot_revision=snapshot.revision,
+        outcome="PASS",
+        recorded_by_snapshot={"name_zh": env["user"].name_zh},
+        **audit,
+    )
+    db.add(result)
+    db.flush()
+    measurement = ResultMeasurement(
+        result_id=result.id,
+        source_field_id=field.source_field_id,
+        value=env["fresh"]["outcome_value"],
+        unit="mm",
+        **audit,
+    )
+    db.add(measurement)
+    world["task_item"].item_status = "COMPLETED"
+    world["task_item"].needs_reinspection = False
+    db.flush()
+    overview = _add_photo(env, overview=True, caption="複查總覽")
+    photo = _add_photo(env, linked=True, caption="複查項次照片")
+    db.commit()
+    return {
+        "result": result,
+        "measurement": measurement,
+        "overview": overview,
+        "photo": photo,
+    }
+
+
+def test_first_generation_contains_result_measurement_and_photos(env):
+    """基準：初次產生有判定、實測值與兩張照片。"""
+    response = _generate(env)
+    assert response.status_code == 200, response.text
+    facts = _preview_facts(env)
+    assert "12.5" in facts["text"]
+    assert facts["images"] == 2
+
+
+def test_recheck_blocks_until_completed_then_blocks_on_replaced_photos(env):
+    """審查必修 1 的原始重現：複查完成後直接重產不得得到空白報告。"""
+    assert _generate(env).status_code == 200
+    _recheck_and_complete(env)
+    env["db"].commit()
+    pending = _generate(env)
+    assert pending.status_code == 409, pending.text
+    assert pending.json()["error"]["code"] == "report.selection_outdated"
+    assert any("待重查" in text for text in pending.json()["error"]["details"])
+    # 沒有留下失敗紀錄，舊預覽與檔案仍在。
+    detail = env["client"].get(env["base"]).json()
+    assert detail["last_attempt"]["status"] == "SUCCEEDED"
+    _complete_again(env)
+    blocked = _generate(env)
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["error"]["code"] == "report.selection_outdated"
+    assert any("照片" in text for text in blocked.json()["error"]["details"])
+    # 舊預覽不動，也沒有被空白內容取代。
+    assert "12.5" in _preview_facts(env)["text"]
+
+
+def test_recheck_then_reselecting_current_source_regenerates_full_report(
+    env,
+):
+    """回到挑選重新確認後，重產包含新的判定、實測值與新照片。"""
+    assert _generate(env).status_code == 200
+    _recheck_and_complete(env)
+    fresh = _complete_again(env)
+    selections = [
+        ("inspection_item", env["world"]["task_item"].id),
+        ("inspection_point", env["pending_state"][1].id),
+        ("result", fresh["result"].id),
+        ("measurement", fresh["measurement"].id),
+        ("evidence", fresh["overview"].id),
+        ("evidence", fresh["photo"].id),
+    ]
+    detail = env["client"].get(env["base"]).json()
+    saved = env["client"].put(
+        f"{env['base']}/selections",
+        json={
+            "expected_form_revision": detail["form_revision"],
+            "selections": [
+                {
+                    "selection_type": kind,
+                    "source_record_id": str(ident),
+                    "selected": True,
+                }
+                for kind, ident in selections
+            ],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert _generate(env).status_code == 200
+    facts = _preview_facts(env)
+    assert "9.9" in facts["text"]
+    assert "12.5" not in facts["text"]
+    assert facts["images"] == 2
+
+
+def test_result_and_measurement_ids_are_remapped_after_correction(env):
+    """更正會重建實測值 id；能對回同一欄位的要自動對回並寫回勾選。"""
+    assert _generate(env).status_code == 200
+    field_id = env["db"].scalar(
+        select(TaskSnapshotMeasurementField.source_field_id).where(
+            TaskSnapshotMeasurementField.point_id == env["world"]["point"].id
+        )
+    )
+    _correct_result(env, values={field_id: "13.5"})
+    env["db"].commit()
+    response = _generate(env)
+    assert response.status_code == 200, response.text
+    facts = _preview_facts(env)
+    assert "13.5" in facts["text"]
+    assert "12.5" not in facts["text"]
+    # 勾選已改寫成目前的量測 id；再產生一次仍然成功。
+    env["db"].expire_all()
+    current = env["db"].scalar(
+        select(ResultMeasurement.id).where(
+            ResultMeasurement.result_id == env["world"]["result"].id
+        )
+    )
+    rows = (
+        env["db"]
+        .scalars(
+            select(ReportSelection.source_record_id).where(
+                ReportSelection.report_id == env["report"].id,
+                ReportSelection.selection_type == "measurement",
+            )
+        )
+        .all()
+    )
+    assert rows == [current]
+    assert _generate(env).status_code == 200
+
+
+def test_correction_that_adds_a_measurement_must_be_reconfirmed(env):
+    """更正時新增量測：不得悄悄漏掉新的實測值，要求回到挑選確認。"""
+    assert _generate(env).status_code == 200
+    field_id = env["db"].scalar(
+        select(TaskSnapshotMeasurementField.source_field_id).where(
+            TaskSnapshotMeasurementField.point_id == env["world"]["point"].id
+        )
+    )
+    _correct_result(env, values={field_id: "13.5", uuid4(): "7.7"})
+    env["db"].commit()
+    response = _generate(env)
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "report.selection_outdated"
+    assert any("新增" in text for text in response.json()["error"]["details"])
+    assert "12.5" in _preview_facts(env)["text"]
+
+
+def test_deleted_photo_blocks_and_new_photo_only_warns(env):
+    """刪照片後重傳要擋；單純新增照片只提示，已收錄內容照常產生。"""
+    assert _generate(env).status_code == 200
+    extra = _add_photo(env, caption="之後補拍")
+    env["db"].commit()
+    # 新照片：提示但不擋；報告只含原本兩張。
+    detail = env["client"].get(env["base"]).json()
+    notes = [
+        i for i in detail["selection_issues"] if i["kind"] == "new_photos"
+    ]
+    assert notes and notes[0]["blocking"] is False
+    assert _generate(env).status_code == 200
+    assert _preview_facts(env)["images"] == 2
+    # 刪掉已收錄的照片後重傳：擋下並說明。
+    world = env["world"]
+    deleted_by = env["user"].id
+    with env["db"].no_autoflush:
+        world["photo"].deleted_at = utc_now()
+        world["photo"].deleted_by = deleted_by
+    env["db"].commit()
+    del extra
+    blocked = _generate(env)
+    assert blocked.status_code == 409, blocked.text
+    assert any("照片" in text for text in blocked.json()["error"]["details"])
+    after = env["client"].get(env["base"]).json()
+    assert any(
+        i["kind"] == "photo_removed" and i["blocking"]
+        for i in after["selection_issues"]
+    )
+    assert _preview_facts(env)["images"] == 2
+
+
+def test_cleared_selection_cannot_be_saved_or_generated(env):
+    """範圍清空：PUT 回 422；既有資料也不會因此產生出空報告。"""
+    detail = env["client"].get(env["base"]).json()
+    empty = env["client"].put(
+        f"{env['base']}/selections",
+        json={
+            "expected_form_revision": detail["form_revision"],
+            "selections": [],
+        },
+    )
+    assert empty.status_code == 422, empty.text
+    # 直接清掉資料庫列模擬舊資料：產生也要擋。
+    env["db"].query(ReportSelection).filter(
+        ReportSelection.report_id == env["report"].id
+    ).delete()
+    env["db"].commit()
+    blocked = _generate(env)
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["error"]["code"] == "report.selection_outdated"
+
+
+def test_selection_change_while_generating_is_a_clear_conflict(env):
+    """產生中改範圍回 409 並說明，不是 404。"""
+    env["report"].status = "GENERATING"
+    env["db"].commit()
+    detail = env["client"].get(env["base"]).json()
+    response = env["client"].put(
+        f"{env['base']}/selections",
+        json={
+            "expected_form_revision": detail["form_revision"],
+            "selections": [
+                {
+                    "selection_type": "inspection_item",
+                    "source_record_id": str(env["world"]["task_item"].id),
+                    "selected": True,
+                }
+            ],
+        },
+    )
+    assert response.status_code == 409, response.text
+    assert "產生中" in response.json()["error"]["details"][0]
+
+
+def _status(env) -> dict:
+    env["db"].expire_all()
+    return env["client"].get(env["base"]).json()
+
+
+def test_unrelated_changes_do_not_expire_the_preview(env):
+    """#1145：改未勾選的項目，這份報告的預覽不過期。"""
+    assert _generate(env).status_code == 200
+    assert _status(env)["status"] == "PENDING_ISSUE"
+    other = env["world"]["recheck_item"]
+    env["db"].add(
+        Evidence(
+            project_id=env["world"]["project"].id,
+            task_id=env["world"]["task"].id,
+            task_inspection_item_id=other.id,
+            snapshot_revision=1,
+            upload_key=uuid4(),
+            request_fingerprint="c" * 64,
+            is_overview=True,
+            caption="無關項目的照片",
+            uploader_snapshot={"name_zh": env["user"].name_zh},
+            label_source={},
+            **_audit(env),
+        )
+    )
+    other.item_status = "PENDING"
+    env["db"].commit()
+    detail = _status(env)
+    assert detail["status"] == "PENDING_ISSUE"
+    assert detail["preview_stale"] is False
+
+
+def test_selected_content_change_expires_and_explains(env):
+    """改已勾選內容必過期，並說明改了什麼；快照識別隨預覽回傳。"""
+    assert _generate(env).status_code == 200
+    first = _status(env)
+    assert first["snapshot_sha256"] and first["snapshot_id"]
+    assert first["generated_at"] and first["preview_counts"] == {
+        "items": 1,
+        "photos": 2,
+    }
+    env["world"]["result"].comment = "更正後的備註"
+    env["db"].commit()
+    detail = _status(env)
+    assert detail["status"] == "EXPIRED"
+    assert any("查核結果" in line for line in detail["changes"])
+    # 預覽仍對應當時的快照。
+    assert detail["snapshot_sha256"] == first["snapshot_sha256"]
+
+
+def test_new_photo_on_selected_item_expires_and_prompts(env):
+    """已勾選項目新增照片：預覽過期並提示，但不擋產生。"""
+    assert _generate(env).status_code == 200
+    _add_photo(env, caption="補拍")
+    env["db"].commit()
+    detail = _status(env)
+    assert detail["status"] == "EXPIRED"
+    assert any("新增了 1 張照片" in line for line in detail["changes"])
+    assert any(i["kind"] == "new_photos" for i in detail["selection_issues"])
+
+
+def test_shared_resolver_reports_voided_photos_and_missing_results(env):
+    """共用的對回函式：作廢照片列為失效勾選，缺有效結果的項次擋下。"""
+    from app.services.report_selection import resolve_report_selection
+
+    assert _generate(env).status_code == 200
+    world, db = env["world"], env["db"]
+    world["result"].voided_at = utc_now()
+    world["result"].void_reason = "STANDARD_CHANGED"
+    world["overview"].voided_at = utc_now()
+    world["overview"].void_reason = "STANDARD_CHANGED"
+    db.commit()
+    state = resolve_report_selection(db, env["report"])
+    kinds = {issue.kind for issue in state.blocking}
+    assert {"photo_removed", "missing_result"} <= kinds
+    assert all(issue.item_title for issue in state.blocking)
+    blocked = _generate(env)
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "report.selection_outdated"
+    assert any("合成查核項目" in t for t in blocked.json()["error"]["details"])
+
+
+def test_missing_photo_failure_names_item_and_point(env, monkeypatch):
+    """照片讀不到：錯誤說明要逐張列出所屬項目與項次，不只是代碼。"""
+
+    def broken(_storage, view_model):
+        ids = tuple(
+            photo["id"]
+            for item in view_model["inspection_items"]
+            for photo in item["photos"]
+        )
+        raise generation.ReportGenerationError("PHOTO_UNAVAILABLE", ids)
+
+    monkeypatch.setattr(generation, "_read_photos", broken)
+    response = _generate(env)
+    assert response.status_code == 422, response.text
+    photos = response.json()["error"]["details"]["photos"]
+    labels = sorted(photo["label"] for photo in photos)
+    assert labels == ["合成查核項目：總覽照片", "合成查核項目：項次 1 的照片"]
+
+
+def test_unlinked_new_photo_is_not_described_as_added(env):
+    """沒連到項次的照片本來就不收錄，變動說明不能寫成「新增」。"""
+    assert _generate(env).status_code == 200
+    _add_photo(env, linked=False, caption="沒連到項次")
+    env["db"].commit()
+    detail = _status(env)
+    assert not any("新增了" in line for line in detail["changes"])
+    assert all(i["kind"] != "new_photos" for i in detail["selection_issues"])

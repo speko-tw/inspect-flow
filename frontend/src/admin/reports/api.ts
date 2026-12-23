@@ -84,7 +84,7 @@ export interface ReportSelectionEntry {
   selected: boolean
 }
 
-/** 產生成功的回應；`downloads` 是不含部署前綴的預覽檔路徑。 */
+/** 同份重產成功的回應；`downloads` 是不含部署前綴的預覽檔路徑。 */
 export interface GeneratedReport {
   report_id: string
   attempt_id: string
@@ -93,21 +93,211 @@ export interface GeneratedReport {
   downloads: { docx: string; pdf: string }
 }
 
-/** 送出勾選，產生一份新的預覽報告（內建 DEMO 樣板）。 */
-export function generateReport(
-  projectId: string,
-  selections: ReportSelectionEntry[],
-): Promise<GeneratedReport> {
-  return request(`/projects/${projectId}/reports:generate`, {
-    method: 'POST',
-    body: JSON.stringify({ selections }),
-  })
-}
-
 /**
  * 預覽檔下載網址。後端回的是不含前綴的路徑，連結由瀏覽器直接開啟、
  * 不經 http.ts，所以要自己補部署子路徑（DPL-R09）。
  */
 export function previewDownloadUrl(path: string): string {
   return withBasePath(path)
+}
+
+/** 最近一次產製結果；失敗時附白話原因，重整後仍在。 */
+export interface ReportAttempt {
+  status: string
+  error_code: string | null
+  reason?: string | null
+  advice?: string | null
+  started_at?: string | null
+  finished_at?: string | null
+}
+
+/** 已保存的報告；重新整理與跨頁接續以此為準。 */
+export interface ReportRecord {
+  id: string
+  name: string | null
+  status: string
+  document_number: string
+  revision: number
+  revision_label: string
+  preview_stale: boolean
+  last_attempt: ReportAttempt | null
+  /** 列表「內容」欄：已收錄的項目與照片數。 */
+  content?: { items: number; photos: number }
+  updated_at?: string | null
+  /** 預覽過期時一句話說明是表單或查核資料改過。 */
+  change_summary?: string | null
+}
+
+/** 已存勾選與目前查核資料的落差；blocking 的會擋下產生。 */
+export interface SelectionIssue {
+  kind: string
+  item_id: string | null
+  item_title: string | null
+  count: number
+  blocking: boolean
+  message: string
+}
+
+/** 表單可編欄位來自樣板；`where` 說明印在哪裡，`choices` 表示單選。 */
+export interface EditableField {
+  key: string
+  label: string
+  where?: string
+  help: string
+  choices?: string[]
+}
+
+/** 單次產生紀錄（新的在前）。 */
+export interface ReportAttemptRow extends ReportAttempt {
+  number: number
+}
+
+/** 表單可編欄位來自樣板；來源查核資料另以 coverage 唯讀呈現。 */
+export interface ReportDetail extends ReportRecord {
+  text_fields: Record<string, string>
+  default_name?: string
+  defaults: Record<string, string>
+  form_revision: number
+  selections: ReportSelectionEntry[]
+  downloads: { docx: string | null; pdf: string | null }
+  coverage: {
+    id: string
+    title: string
+    task_name: string
+    zone_name: string | null
+    location_text: string | null
+    completed_at: string | null
+    eligible?: boolean
+  }[]
+  preview_form: {
+    name?: string | null
+    document_number?: string
+    revision_label?: string
+    text_fields?: Record<string, string>
+  } | null
+  editable_fields: EditableField[]
+  generated_at?: string | null
+  preview_counts?: { items: number; photos: number } | null
+  selection_issues?: SelectionIssue[]
+  changes?: string[]
+  attempts?: ReportAttemptRow[]
+  snapshot_id?: string | null
+  snapshot_sha256?: string | null
+}
+
+/** 以 cursor 續接報告列表，不在前端全量分頁。 */
+export function listReports(projectId: string, cursor?: string) {
+  const query = new URLSearchParams({ limit: '30' })
+  if (cursor) query.set('cursor', cursor)
+  return request<{ items: ReportRecord[]; next_cursor: string | null }>(
+    `/projects/${projectId}/reports?${query}`,
+  )
+}
+
+/** 讀取草稿或預覽，包括目前表單與產製當時的文字。 */
+export function getReport(projectId: string, reportId: string) {
+  return request<ReportDetail>(`/projects/${projectId}/reports/${reportId}`)
+}
+
+/** 下一步才建立草稿與配號；選取與草稿在同一交易保存。 */
+export function createReportDraft(
+  projectId: string,
+  selections: ReportSelectionEntry[],
+) {
+  return request<ReportRecord>(`/projects/${projectId}/reports`, {
+    method: 'POST',
+    body: JSON.stringify({ selections }),
+  })
+}
+
+/** 送出期望版次以防止覆蓋另一人的表單；省略欄位維持原值。 */
+export function saveReportForm(
+  projectId: string,
+  reportId: string,
+  expected_form_revision: number,
+  name: string,
+  text_fields: Record<string, string>,
+) {
+  return request<{ form_revision: number }>(
+    `/projects/${projectId}/reports/${reportId}/form`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ expected_form_revision, name, text_fields }),
+    },
+  )
+}
+
+/** 改號仍由後端在專案鎖內確認視覺唯一性。 */
+export function saveDocumentNumber(
+  projectId: string,
+  reportId: string,
+  document_number: string,
+  expected_form_revision: number,
+) {
+  return request<{ document_number: string; form_revision: number }>(
+    `/projects/${projectId}/reports/${reportId}/document-number`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ document_number, expected_form_revision }),
+    },
+  )
+}
+
+/** 更新收錄範圍；不建立另一份報告。 */
+export function saveReportSelections(
+  projectId: string,
+  reportId: string,
+  selections: ReportSelectionEntry[],
+  expected_form_revision: number,
+) {
+  return request<{ form_revision: number }>(
+    `/projects/${projectId}/reports/${reportId}/selections`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ selections, expected_form_revision }),
+    },
+  )
+}
+
+/** 同份報告重產或重試，沿用既有 attempt、lease 與快照流程。 */
+export function regenerateReport(projectId: string, reportId: string) {
+  return request<GeneratedReport>(
+    `/projects/${projectId}/reports/${reportId}:generate`,
+    { method: 'POST' },
+  )
+}
+
+/** 確認後捨棄草稿；序號不倒退，取消列保留供追溯。 */
+export function discardReport(projectId: string, reportId: string) {
+  return request(`/projects/${projectId}/reports/${reportId}:discard`, {
+    method: 'POST',
+  })
+}
+
+/** 只為本份初版草稿重新配號，不改全站或專案的預設格式。 */
+export function applyDefaultNumber(
+  projectId: string,
+  reportId: string,
+  expected_form_revision: number,
+  numbering: Record<string, string>,
+) {
+  return request<{ document_number: string; form_revision: number }>(
+    `/projects/${projectId}/reports/${reportId}/document-number:default`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ ...numbering, expected_form_revision }),
+    },
+  )
+}
+
+/** 輸入完成後檢查視覺重複；此查詢不保留編號。 */
+export function checkDocumentNumber(
+  projectId: string,
+  reportId: string,
+  value: string,
+) {
+  return request<{ conflict: boolean; document_number: string | null }>(
+    `/projects/${projectId}/reports/${reportId}/document-number:check?` +
+      new URLSearchParams({ value }),
+  )
 }

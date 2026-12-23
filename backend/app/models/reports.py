@@ -59,9 +59,12 @@ class ReportSequence(AuditMixin, TimestampedBase):
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False
     )
+    scope_key: Mapped[str] = mapped_column(
+        String(200), nullable=False, default="", server_default=""
+    )
     last_sequence: Mapped[int] = mapped_column(nullable=False, default=0)
     __table_args__ = (
-        UniqueConstraint("project_id"),
+        UniqueConstraint("project_id", "scope_key"),
         CheckConstraint("last_sequence >= 0", name="sequence_nonnegative"),
     )
 
@@ -134,7 +137,9 @@ class Report(AuditMixin, TimestampedBase):
     @property
     def revision_label(self) -> str:
         """RPT-AC09：統一提供唯讀版次標籤。"""
-        return f"REV.{self.revision}"
+        from app.services.report_numbering import revision_label
+
+        return revision_label(self.revision)
 
     __table_args__ = (
         ForeignKeyConstraint(

@@ -83,7 +83,7 @@ def test_report_list_and_detail_return_report_state(db_session):
     assert item["id"] == str(world["report"].id)
     assert item["status"] == "DRAFT"
     assert item["document_number"] == world["report"].document_number
-    assert item["revision_label"] == "REV.1"
+    assert item["revision_label"] == "A"
     assert item["last_attempt"] is None
 
     invalid_limit = client.get(
@@ -92,16 +92,12 @@ def test_report_list_and_detail_return_report_state(db_session):
     assert invalid_limit.status_code == 422
     assert invalid_limit.json()["error"] == {
         "code": "request.validation_failed",
-        "details": ["limit 須為 1～200，offset 不可小於 0。"],
+        "details": ["limit 須為 1～200。"],
     }
-    invalid_offset = client.get(
-        f"/api/v1/projects/{world['project'].id}/reports?offset=-1"
+    invalid_cursor = client.get(
+        f"/api/v1/projects/{world['project'].id}/reports?cursor=invalid"
     )
-    assert invalid_offset.status_code == 422
-    assert invalid_offset.json()["error"] == {
-        "code": "request.validation_failed",
-        "details": ["limit 須為 1～200，offset 不可小於 0。"],
-    }
+    assert invalid_cursor.status_code == 422
 
     detail = client.get(
         f"/api/v1/projects/{world['project'].id}/reports/{world['report'].id}"
@@ -264,9 +260,16 @@ def test_report_list_batches_stale_checks_and_keeps_selection_hashes(
     db_session.commit()
     response = client.get(f"{base}?limit=10")
     assert response.status_code == 200, response.text
-    assert all(
-        item["status"] == "EXPIRED" for item in response.json()["items"]
-    )
+    # #1145：共用來源異動只讓「有勾選該項次」的報告過期。
+    statuses = {
+        item["id"]: item["status"] for item in response.json()["items"]
+    }
+    for index, report in enumerate(reports):
+        expected = "EXPIRED" if index % 2 == 0 else "PENDING_ISSUE"
+        if index == 1:
+            # 這份稍早被改過勾選，已是過期。
+            expected = "EXPIRED"
+        assert statuses[str(report.id)] == expected, index
 
 
 def test_report_list_and_detail_enforce_project_access(db_session):
@@ -335,7 +338,11 @@ def test_report_endpoints_require_member_and_edit_permission(
         (
             "patch",
             f"{report_url}/form",
-            {"name": "Auth", "text_fields": {}},
+            {
+                "name": "Auth",
+                "text_fields": {},
+                "expected_form_revision": world["report"].form_revision,
+            },
         ),
         (
             "patch",
@@ -468,6 +475,7 @@ def test_form_update_audits_text_and_rejects_source_fields(db_session):
     updated = client.patch(
         url,
         json={
+            "expected_form_revision": world["report"].form_revision,
             "name": "本次報告",
             "text_fields": {"header.project.name": "報告工程"},
         },
@@ -482,7 +490,10 @@ def test_form_update_audits_text_and_rejects_source_fields(db_session):
 
     rejected = client.patch(
         url,
-        json={"text_fields": {"form.measurement.value": "不可改"}},
+        json={
+            "expected_form_revision": world["report"].form_revision,
+            "text_fields": {"form.measurement.value": "不可改"},
+        },
     )
     assert rejected.status_code == 422
     assert rejected.json()["error"] == {
@@ -493,7 +504,10 @@ def test_form_update_audits_text_and_rejects_source_fields(db_session):
 
     invalid_namespace = client.patch(
         url,
-        json={"text_fields": {"unsupported.field": "不可改"}},
+        json={
+            "expected_form_revision": world["report"].form_revision,
+            "text_fields": {"unsupported.field": "不可改"},
+        },
     )
     assert invalid_namespace.status_code == 422
     assert invalid_namespace.json()["error"] == {
@@ -529,7 +543,13 @@ def test_form_update_without_change_returns_current_revision(db_session):
     )
     revision = world["report"].form_revision
 
-    empty = client.patch(url, json={"text_fields": {}})
+    empty = client.patch(
+        url,
+        json={
+            "expected_form_revision": world["report"].form_revision,
+            "text_fields": {},
+        },
+    )
     assert empty.status_code == 200, empty.text
     assert empty.json() == {"form_revision": revision}
     assert _form_audit_count(db_session) == 0
@@ -538,11 +558,13 @@ def test_form_update_without_change_returns_current_revision(db_session):
         "name": "本次報告",
         "text_fields": {"header.project.name": "報告工程"},
     }
+    body["expected_form_revision"] = revision
     first = client.patch(url, json=body)
     assert first.status_code == 200, first.text
     assert first.json() == {"form_revision": revision + 1}
     assert _form_audit_count(db_session) == 1
 
+    body["expected_form_revision"] = revision + 1
     resend = client.patch(url, json=body)
     assert resend.status_code == 200, resend.text
     assert resend.json() == {"form_revision": revision + 1}
@@ -562,7 +584,10 @@ def test_form_update_without_change_still_rejects_locked_report(db_session):
     response = client.patch(
         f"/api/v1/projects/{world['project'].id}/reports/"
         f"{world['report'].id}/form",
-        json={"text_fields": {}},
+        json={
+            "expected_form_revision": world["report"].form_revision,
+            "text_fields": {},
+        },
     )
 
     assert response.status_code == 409, response.text
@@ -584,7 +609,13 @@ def test_report_defaults_can_be_sent_back_as_text_fields(db_session):
     defaults = client.get(base).json()["defaults"]
     assert set(defaults) <= EDITABLE_TEXT_KEYS
     sent = {key: value or "" for key, value in defaults.items()}
-    saved = client.patch(f"{base}/form", json={"text_fields": sent})
+    saved = client.patch(
+        f"{base}/form",
+        json={
+            "expected_form_revision": world["report"].form_revision,
+            "text_fields": sent,
+        },
+    )
 
     assert saved.status_code == 200, saved.text
     assert client.get(base).json()["text_fields"] == sent
@@ -615,7 +646,13 @@ def test_form_update_rejects_unbounded_text_fields(db_session):
         {f"header.k{i}": "x" for i in range(MAX_TEXT_OVERRIDE_KEYS + 1)},
     ]
     for text_fields in cases:
-        response = client.patch(url, json={"text_fields": text_fields})
+        response = client.patch(
+            url,
+            json={
+                "expected_form_revision": world["report"].form_revision,
+                "text_fields": text_fields,
+            },
+        )
         assert response.status_code == 422, response.text
         assert response.json()["error"]["fields"] == [
             {"path": "/text_fields", "code": "field.invalid"}
@@ -624,9 +661,10 @@ def test_form_update_rejects_unbounded_text_fields(db_session):
     at_limit = client.patch(
         url,
         json={
+            "expected_form_revision": world["report"].form_revision,
             "text_fields": {
                 "header.project.name": "x" * MAX_TEXT_OVERRIDE_VALUE_LENGTH
-            }
+            },
         },
     )
     assert at_limit.status_code == 200, at_limit.text
@@ -669,7 +707,17 @@ def test_regenerate_keeps_report_and_form_revision(
                 "selection_type": "inspection_item",
                 "source_record_id": world["task_item"].id,
                 "selected": True,
-            }
+            },
+            {
+                "selection_type": "inspection_point",
+                "source_record_id": world["point"].id,
+                "selected": True,
+            },
+            {
+                "selection_type": "result",
+                "source_record_id": world["result"].id,
+                "selected": True,
+            },
         ],
     )
     db_session.commit()
@@ -744,7 +792,17 @@ def test_failed_regeneration_keeps_previous_preview_downloadable(
                 "selection_type": "inspection_item",
                 "source_record_id": world["task_item"].id,
                 "selected": True,
-            }
+            },
+            {
+                "selection_type": "inspection_point",
+                "source_record_id": world["point"].id,
+                "selected": True,
+            },
+            {
+                "selection_type": "result",
+                "source_record_id": world["result"].id,
+                "selected": True,
+            },
         ],
     )
     db_session.commit()
@@ -844,7 +902,17 @@ def test_form_edit_failed_regeneration_keeps_draft_preview_downloadable(
                 "selection_type": "inspection_item",
                 "source_record_id": world["task_item"].id,
                 "selected": True,
-            }
+            },
+            {
+                "selection_type": "inspection_point",
+                "source_record_id": world["point"].id,
+                "selected": True,
+            },
+            {
+                "selection_type": "result",
+                "source_record_id": world["result"].id,
+                "selected": True,
+            },
         ],
     )
     db_session.commit()
@@ -874,7 +942,11 @@ def test_form_edit_failed_regeneration_keeps_draft_preview_downloadable(
 
     patched = client.patch(
         f"{base}/form",
-        json={"name": "編輯後草稿", "text_fields": {}},
+        json={
+            "expected_form_revision": world["report"].form_revision,
+            "name": "編輯後草稿",
+            "text_fields": {},
+        },
     )
     assert patched.status_code == 200, patched.text
     assert patched.json()["form_revision"] == revision_before_edit + 1
@@ -990,7 +1062,17 @@ def test_regenerate_failure_keeps_report_retryable(
                 "selection_type": "inspection_item",
                 "source_record_id": world["task_item"].id,
                 "selected": True,
-            }
+            },
+            {
+                "selection_type": "inspection_point",
+                "source_record_id": world["point"].id,
+                "selected": True,
+            },
+            {
+                "selection_type": "result",
+                "source_record_id": world["result"].id,
+                "selected": True,
+            },
         ],
     )
     db_session.commit()
@@ -1104,7 +1186,10 @@ def test_document_number_update_with_same_value_skips_audit(db_session):
 
     same = client.patch(url, json={"document_number": current})
     assert same.status_code == 200, same.text
-    assert same.json() == {"document_number": current}
+    assert same.json() == {
+        "document_number": current,
+        "form_revision": revision,
+    }
     db_session.refresh(world["report"])
     assert world["report"].form_revision == revision
 
@@ -1112,7 +1197,10 @@ def test_document_number_update_with_same_value_skips_audit(db_session):
     assert changed.status_code == 200, changed.text
     resend = client.patch(url, json={"document_number": "SPEC-2026-7"})
     assert resend.status_code == 200, resend.text
-    assert resend.json() == {"document_number": "SPEC-2026-7"}
+    assert resend.json() == {
+        "document_number": "SPEC-2026-7",
+        "form_revision": revision + 1,
+    }
     events = db_session.scalars(
         select(AuditLog).where(
             AuditLog.event_type == "report.document_number_updated"

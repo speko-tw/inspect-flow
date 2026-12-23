@@ -1700,3 +1700,13 @@ register_audit_event(
     always_recorded=("conversion_id", "plan_digest", "confirmed_by"),
     system_event=True,
 )
+
+
+register_audit_event(
+    "report.draft_discarded",
+    entity_type="report",
+    kind=AuditEventKind.UPDATED,
+    fields=("status",),
+    always_recorded=("status",),
+    project_scoped=True,
+)
