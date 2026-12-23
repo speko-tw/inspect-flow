@@ -50,6 +50,22 @@ def test_lifecycle_round_trip(perm_world, actor):
     assert len(events) == 4
 
 
+def test_lifecycle_member_count_matches_project_overview(perm_world):
+    """確認框的成員數與概況「啟用成員」同一口徑（DOM-R77）。"""
+    from app.models import User
+
+    world = perm_world
+    stranger = world.user("viewer")
+    stranger_row = world.db.get(User, stranger.id)
+    stranger_row.is_active = False
+    world.db.commit()
+    path = f"/api/v1/projects/{world.project.id}"
+    overview = world.client("manager").get(f"{path}/workflow-summary")
+    lifecycle = world.client("manager").get(f"{path}/lifecycle")
+    assert overview.status_code == 200, overview.text
+    assert lifecycle.json()["member_count"] == overview.json()["member_count"]
+
+
 @pytest.mark.parametrize(
     "actor",
     [

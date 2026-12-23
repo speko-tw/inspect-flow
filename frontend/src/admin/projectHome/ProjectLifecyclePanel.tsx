@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react'
+import { Link } from 'react-router'
 
 import { request, managementErrorMessage } from '../api'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
 import { FieldError } from '../../ui/Form'
+import { ROUTES } from '../../routes'
 import type { ProjectLifecycleState } from '../../projects/lifecycle'
 
 interface Impact {
@@ -13,7 +15,22 @@ interface Impact {
   member_count: number
 }
 
-/** DOM-R94：先讀影響摘要，再就近確認；恢復理由只進稽核。 */
+/** 成功後的結果說明，依轉換前後的狀態寫成白話。 */
+function resultMessage(
+  from: ProjectLifecycleState,
+  to: ProjectLifecycleState,
+): string {
+  if (to === 'CLOSED') {
+    return from === 'ARCHIVED' ? '專案已恢復為結案。' : '專案已結案。'
+  }
+  return to === 'ARCHIVED' ? '專案已封存。' : '專案已恢復為進行中。'
+}
+
+/**
+ * DOM-R94：先讀影響摘要，再就近確認；恢復理由只進稽核。
+ * 結案、封存很少用，放在概況最下方；成功結果留在本區塊並承接焦點
+ * （UDS-R18、RG-M25），因為被按下的按鈕會隨狀態改變而消失。
+ */
 export default function ProjectLifecyclePanel({
   projectId,
   state = 'ACTIVE',
@@ -29,6 +46,7 @@ export default function ProjectLifecyclePanel({
   const [reasonError, setReasonError] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [done, setDone] = useState('')
   const reasonRef = useRef<HTMLTextAreaElement>(null)
   const path = `/projects/${projectId}/lifecycle`
   const restore =
@@ -43,6 +61,7 @@ export default function ProjectLifecyclePanel({
     if (loading) return
     setLoading(true)
     setError('')
+    setDone('')
     try {
       const current = await request<Impact>(path)
       if (current.state !== state) {
@@ -77,6 +96,7 @@ export default function ProjectLifecyclePanel({
           reason: reason.trim() || null,
         }),
       })
+      setDone(resultMessage(state, target))
       setTarget(null)
       onChanged()
     } catch (caught) {
@@ -85,8 +105,14 @@ export default function ProjectLifecyclePanel({
   }
 
   return (
-    <section aria-label="專案生命週期" className="project-lifecycle">
-      <h3>專案生命週期</h3>
+    <section
+      aria-labelledby="project-state-heading"
+      className="project-lifecycle"
+      id="project-state"
+    >
+      <h3 id="project-state-heading" tabIndex={-1}>
+        專案狀態
+      </h3>
       {!target && (
         <div className="card-actions">
           {state === 'ACTIVE' && (
@@ -123,6 +149,11 @@ export default function ProjectLifecyclePanel({
         </div>
       )}
       {loading && <Notice variant="info">正在讀取影響範圍…</Notice>}
+      {done && !target && (
+        <Notice focusResult variant="success">
+          {done}
+        </Notice>
+      )}
       {target && impact && (
         <ConfirmBox
           title={`${label}？`}
@@ -134,10 +165,21 @@ export default function ProjectLifecyclePanel({
           }}
           onConfirm={change}
         >
-          <p>
-            未完成任務 {impact.unfinished_task_count} 筆，專案成員{' '}
-            {impact.member_count} 人。
-          </p>
+          {target === 'CLOSED' && impact.unfinished_task_count > 0 && (
+            <p>
+              還有 {impact.unfinished_task_count} 筆任務尚未完成，結案後這{' '}
+              {impact.unfinished_task_count} 筆不能再填寫結果。{' '}
+              <Link
+                to={ROUTES.projectProgress.path.replace(
+                  ':projectId',
+                  projectId,
+                )}
+              >
+                查看這 {impact.unfinished_task_count} 筆任務
+              </Link>
+            </p>
+          )}
+          <p>啟用成員 {impact.member_count} 人。</p>
           <p>
             {target === 'ARCHIVED'
               ? '封存後所有專案資料與報告都不能修改，仍可查看、下載既有成果。'

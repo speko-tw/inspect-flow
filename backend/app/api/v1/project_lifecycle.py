@@ -15,8 +15,9 @@ from app.auth.access import (
     require_project_permission_or_all_projects_management,
 )
 from app.auth.dependencies import get_db
-from app.models import InspectionTask, Project, ProjectMember
+from app.models import InspectionTask, Project
 from app.services.project_lifecycle import LifecycleError, transition_project
+from app.services.project_member_counts import count_active_project_members
 
 router = APIRouter(
     prefix="/projects/{project_id}/lifecycle",
@@ -58,12 +59,10 @@ def _summary(db: Session, project_id: UUID) -> dict:
             )
         )
         or 0,
-        "member_count": db.scalar(
-            select(func.count(ProjectMember.id)).where(
-                ProjectMember.project_id == project_id
-            )
-        )
-        or 0,
+        # 與專案概況「啟用成員」同一口徑（DOM-R77），確認框不另造數字。
+        "member_count": count_active_project_members(db, {project_id})[
+            project_id
+        ],
     }
 
 
