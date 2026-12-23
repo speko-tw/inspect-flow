@@ -40,11 +40,6 @@ export function ReportList({
     <>
       {message && <Notice variant="success">{message}</Notice>}
       {archived && <p className="report-readonly">{ARCHIVED_MESSAGE}</p>}
-      {!archived && !canGenerate && records.length > 0 && (
-        <p className="report-readonly">
-          你可以查看有權限的報告；新增或修改需要專案工程師以上角色。
-        </p>
-      )}
       <ul className="report-records">
         {records.map((record) => {
           const draft = canGenerate && record.status === 'DRAFT'

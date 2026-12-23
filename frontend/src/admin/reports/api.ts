@@ -170,6 +170,8 @@ export interface ReportDetail extends ReportRecord {
   can_issue?: boolean
   can_read_history?: boolean
   managers?: string[]
+  template_name?: string | null
+  template_version?: number | null
   text_fields: Record<string, string>
   default_name?: string
   /** 範圍改變後的新預設名稱；已套用或選過「保留」就是 null。 */

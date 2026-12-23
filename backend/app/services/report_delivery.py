@@ -3,7 +3,13 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Report, ReportSnapshot, User
+from app.models import (
+    Report,
+    ReportSnapshot,
+    ReportTemplate,
+    ReportTemplateVersion,
+    User,
+)
 from app.services.permissions import (
     EffectiveAccess,
     active_project_manager_ids,
@@ -31,7 +37,11 @@ def review_metadata(
         if manager_ids
         else []
     )
+    version = db.get(ReportTemplateVersion, report.template_version_id)
+    template = db.get(ReportTemplate, version.template_id) if version else None
     return {
+        "template_name": template.name if template else None,
+        "template_version": version.version if version else None,
         "can_issue": access.is_admin
         or "report.issue" in access.project_permissions,
         "can_read_history": access.is_admin
@@ -78,7 +88,9 @@ def issued_detail(
         "coverage": [],
         "preview_form": snapshot_report,
         "editable_fields": [],
-        "generated_at": None,
+        "generated_at": (
+            snapshot.created_at.isoformat() if snapshot else None
+        ),
         "preview_counts": None,
         "selection_issues": [],
         "snapshot_id": str(snapshot.id) if snapshot else None,
@@ -104,6 +116,6 @@ def series_working_states(db: Session, series_ids: list) -> dict:
         )
         if row.status == "ISSUED":
             state["current_revision_label"] = row.revision_label
-        if row.status in {"DRAFT", "PENDING_ISSUE", "GENERATING"}:
+        if row.status in {"DRAFT", "PENDING_ISSUE", "GENERATING", "EXPIRED"}:
             state["has_working_revision"] = True
     return result

@@ -22,6 +22,8 @@ page.on('pageerror', (error) => errors.push(error.message))
 const positions = []
 const captures = []
 const retries = []
+const lostResponses = []
+let dropIssueResponse = true
 async function capture(name, result) {
   console.log('檢查畫面', name)
   if (result) {
@@ -55,6 +57,13 @@ async function capture(name, result) {
           `結果必須完整落在畫面內：${name} ${width} ${JSON.stringify(bounds)}`,
         )
         positions.push({ name, width, theme, bounds })
+      }
+      if (name === 'pending' || name === 'changed') {
+        const cluster = page.locator('.report-primary-actions')
+        await cluster.scrollIntoViewIfNeeded()
+        const bounds = await cluster.boundingBox()
+        assert.ok(bounds && bounds.height <= 812, '主要操作須在一個手機視窗高度內')
+        positions.push({ name, width, theme, cluster: bounds })
       }
       assert.ok(
         await page.evaluate(
@@ -112,12 +121,21 @@ async function issue() {
   await page.getByRole('button', { name: '核發報告', exact: true }).click()
   const box = page.getByRole('group', { name: '核發這份報告？' })
   await capture('confirm', box)
-  for (let attempt = 0; attempt < 2; attempt++) {
+  if (dropIssueResponse) {
+    dropIssueResponse = false
+    await page.route(/\/api\/v1\/projects\/[^/]+\/reports\/[^/]+:issue$/, async (route) => {
+      const response = await route.fetch({ timeout: 90000 })
+      assert.equal(response.status(), 200, await response.text())
+      lostResponses.push({ action: 'issue', serverStatus: response.status(), body: await response.json() })
+      await route.abort('failed')
+    }, { times: 1 })
+    await page.getByRole('button', { name: /^(確認|仍要)核發$/ }).click()
+  } else for (let attempt = 0; attempt < 2; attempt++) {
     const responsePromise = page.waitForResponse(
       (response) => /(?:%3A|:)issue$/.test(response.url()),
       { timeout: 90000 },
     )
-    await page.getByRole('button', { name: '確認核發', exact: true }).click()
+    await page.getByRole('button', { name: /^(確認|仍要)核發$/ }).click()
     const response = await responsePromise
     if (response.status() === 200) break
     const failure = await response.json()
@@ -172,8 +190,8 @@ try {
   assert.ok(firstId)
   await capture('pending')
   assert.equal(await page.getByText(/^版次歷史/).count(), 0, '單版不顯示歷史')
-  await download('下載 DOCX', 'preview.docx')
-  await download('下載 PDF', 'preview.pdf')
+  await download('下載預覽 DOCX', 'preview.docx')
+  await download('下載預覽 PDF', 'preview.pdf')
   for (const extension of ['docx', 'pdf']) {
     assert.match(
       documentText(path.join(output, `preview.${extension}`), extension),
@@ -188,7 +206,7 @@ try {
     { data: {}, timeout: 90000 },
   )
   assert.equal(regenerated.status(), 200)
-  await page.getByRole('button', { name: '確認核發', exact: true }).click()
+  await page.getByRole('button', { name: /^(確認|仍要)核發$/ }).click()
   const conflict = page
     .getByRole('alert')
     .filter({ hasText: '內容剛被更新，請重新核對' })
@@ -216,6 +234,12 @@ try {
     1,
   )
   await note.dispatchEvent('compositionend')
+  await page.route(/\/api\/v1\/projects\/[^/]+\/reports\/[^/]+:revise$/, async (route) => {
+    const response = await route.fetch({ timeout: 90000 })
+    assert.equal(response.status(), 201, await response.text())
+    lostResponses.push({ action: 'revise', serverStatus: response.status(), body: await response.json() })
+    await route.abort('failed')
+  }, { times: 1 })
   await page.getByRole('button', { name: '建立新版草稿', exact: true }).click()
   await page.waitForURL((url) => url.searchParams.get('report') !== firstId)
   await page.getByRole('button', { name: '產生報告', exact: true }).waitFor()
@@ -275,6 +299,7 @@ try {
         errors,
         documents,
         retries,
+        lostResponses,
       },
       null,
       2,

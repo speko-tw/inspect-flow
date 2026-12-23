@@ -432,3 +432,11 @@
   margin-block-start: var(--space-2);
   font: inherit;
 }
+
+/* 核發與預覽核對集中；桌機維持內容寬度，手機才垂直排列。 */
+.report-version-panel > button {
+  justify-self: start;
+}
+.report-primary-actions {
+  margin-block: var(--space-2);
+}

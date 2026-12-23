@@ -8,7 +8,7 @@ import { GenerationFailureNotice } from './GenerationFailureNotice'
 import type { GenerationFailure } from './generation'
 import { ReportSteps } from './ReportSteps'
 import { ReportVersionPanel } from './ReportVersionPanel'
-import { useProjectLifecycleState } from '../projectHome/ProjectSectionShell'
+import { ARCHIVED_MESSAGE } from './errors'
 
 const EDITABLE = ['DRAFT', 'PENDING_ISSUE', 'EXPIRED']
 
@@ -56,6 +56,9 @@ export function ReportDetailView({
   onChanged,
   onOpen,
   onBusyChange,
+  archived,
+  onArchived,
+  onUncertainChange,
 }: {
   detail: api.ReportDetail
   projectId: string
@@ -69,11 +72,13 @@ export function ReportDetailView({
   onEditForm: () => void
   onReselect: () => void
   onBack: () => void
-  onChanged: () => void
-  onOpen: (id: string) => void
+  onChanged: (latest?: api.ReportDetail) => void
+  onOpen: (id: string, message?: string) => void
   onBusyChange: (busy: boolean) => void
+  archived: boolean
+  onArchived: () => void
+  onUncertainChange: (uncertain: boolean) => void
 }) {
-  const archived = useProjectLifecycleState() === 'ARCHIVED'
   const formal = ['ISSUED', 'SUPERSEDED'].includes(detail.status)
   const previewRef = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -104,9 +109,11 @@ export function ReportDetailView({
         <p>
           {detail.document_number} 版次 {detail.revision_label}
         </p>
-        {!canGenerate && !formal && (
+        {(archived || (!canGenerate && !formal)) && (
           <p className="report-readonly">
-            你可以查看報告與下載預覽；修改或重新產生需要專案工程師以上角色。
+            {archived
+              ? ARCHIVED_MESSAGE
+              : '你可以查看報告與下載預覽；修改或重新產生需要專案工程師以上角色。'}
           </p>
         )}
         <ReportVersionPanel
@@ -117,6 +124,68 @@ export function ReportDetailView({
           onChanged={onChanged}
           onOpen={onOpen}
           onBusyChange={onBusyChange}
+          onArchived={onArchived}
+          onUncertainChange={onUncertainChange}
+          onReselect={onReselect}
+          previewNotice={
+            detail.preview_stale &&
+            hasPreview && (
+              <Notice variant="info" className="report-warning">
+                <p>
+                  資料已變動。舊預覽保留產製當時的內容；請重新產生後再核對。
+                </p>
+                {changes.length > 0 && (
+                  <>
+                    <p>變動了什麼：</p>
+                    <ul>
+                      {changes.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </Notice>
+            )
+          }
+          actions={
+            <>
+              {!formal &&
+                hasPreview &&
+                (['pdf', 'docx'] as const).map(
+                  (extension) =>
+                    detail.downloads[extension] && (
+                      <a
+                        key={extension}
+                        className="btn-secondary"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        href={api.previewDownloadUrl(
+                          detail.downloads[extension]!,
+                        )}
+                      >
+                        {detail.preview_stale ? '下載舊預覽 ' : '下載預覽 '}
+                        {extension.toUpperCase()}
+                      </a>
+                    ),
+                )}
+              {canGenerate && editable && (
+                <>
+                  <button
+                    className="btn-primary"
+                    disabled={busy}
+                    aria-busy={busy}
+                    type="button"
+                    onClick={onGenerate}
+                  >
+                    {busy ? '產生中…' : hasPreview ? '重新產生' : '產生報告'}
+                  </button>
+                  <button type="button" disabled={busy} onClick={onEditForm}>
+                    {hasPreview ? '修改報告表單' : '繼續填寫'}
+                  </button>
+                </>
+              )}
+            </>
+          }
         />
         {!formal && <ReportSteps step={3} />}
         {hasPreview && (
@@ -130,21 +199,6 @@ export function ReportDetailView({
               <dd>{formatContent(detail.preview_counts)}</dd>
             </div>
           </dl>
-        )}
-        {detail.preview_stale && hasPreview && (
-          <Notice variant="info" className="report-warning">
-            <p>資料已變動。舊預覽保留產製當時的內容；請重新產生後再核對。</p>
-            {changes.length > 0 && (
-              <>
-                <p>變動了什麼：</p>
-                <ul>
-                  {changes.map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </Notice>
         )}
         {blocking.length > 0 && canGenerate && (
           <Notice variant="error" className="report-failure">
@@ -191,25 +245,6 @@ export function ReportDetailView({
                 以產製當時的資料為準，尚未核發。要列印請先下載 PDF， 再以 PDF
                 閱讀器列印。
               </p>
-              <div className="report-actions">
-                {(['docx', 'pdf'] as const).map(
-                  (extension) =>
-                    detail.downloads[extension] && (
-                      <a
-                        className="btn-secondary"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        key={extension}
-                        href={api.previewDownloadUrl(
-                          detail.downloads[extension]!,
-                        )}
-                      >
-                        {detail.preview_stale ? '過期・僅供核對 ' : '下載 '}
-                        {extension.toUpperCase()}
-                      </a>
-                    ),
-                )}
-              </div>
             </div>
           </section>
         )}
@@ -238,22 +273,6 @@ export function ReportDetailView({
             </dl>
           </details>
         )}
-        {canGenerate && editable && (
-          <div className="report-actions">
-            <button
-              className="btn-primary"
-              disabled={busy}
-              aria-busy={busy}
-              type="button"
-              onClick={onGenerate}
-            >
-              {busy ? '產生中…' : hasPreview ? '重新產生' : '產生報告'}
-            </button>
-            <button type="button" disabled={busy} onClick={onEditForm}>
-              {hasPreview ? '修改報告表單' : '繼續填寫'}
-            </button>
-          </div>
-        )}
         {busy && (
           <Notice variant="info" autoReveal={false}>
             報告正在產生，完成時間依內容而定。離開可能中斷連線；可從列表查看結果，未完成時再重試。
@@ -270,9 +289,11 @@ export function ReportDetailView({
         )}
         {error && <Notice variant="error">{error}</Notice>}
       </section>
-      <Link to={`/projects/${projectId}/inspection-items`}>
-        前往查核項目修正來源
-      </Link>
+      {canGenerate && (
+        <Link to={`/projects/${projectId}/inspection-items`}>
+          前往查核項目修正來源
+        </Link>
+      )}
     </section>
   )
 }

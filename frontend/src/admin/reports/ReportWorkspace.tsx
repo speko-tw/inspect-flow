@@ -3,10 +3,13 @@ import { useParams, useSearchParams } from 'react-router'
 
 import { HttpError, httpErrorMessage, isForbidden } from '../../http'
 import { Notice } from '../../ui/Notice'
-import { useProjectLifecycleState } from '../projectHome/ProjectSectionShell'
+import {
+  useProjectLifecycleState,
+  useProjectLifecycleChange,
+} from '../projectHome/ProjectSectionShell'
 import { useSubmitGuard } from '../../ui/submitGuard'
 import * as api from './api'
-import { ARCHIVED_MESSAGE, describeReportError } from './errors'
+import { describeReportError } from './errors'
 import { buildSelections, describeGenerationError } from './generation'
 import type { GenerationFailure } from './generation'
 import { ReportDetailView } from './ReportDetailView'
@@ -23,8 +26,12 @@ export default function ReportWorkspace({
   canGenerate?: boolean
 }) {
   // 專案封存時所有內容唯讀（DOM-R94）；結案仍可編修與產生。
-  const archived = useProjectLifecycleState() === 'ARCHIVED'
-  const canGenerate = allowed && !archived
+  const lifecycle = useProjectLifecycleState()
+  const changeLifecycle = useProjectLifecycleChange()
+  const [archivedHere, setArchivedHere] = useState(false)
+  const [uncertain, setUncertain] = useState(false)
+  const archived = lifecycle === 'ARCHIVED' || archivedHere
+  const canGenerate = allowed && !archived && !uncertain
   const { projectId = '' } = useParams()
   const [params, setParams] = useSearchParams()
   const reportId = params.get('report')
@@ -35,6 +42,7 @@ export default function ReportWorkspace({
   const [reload, setReload] = useState(0)
   const [loadedKey, setLoadedKey] = useState('')
   const [forbidden, setForbidden] = useState(false)
+  const [currentId, setCurrentId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -73,6 +81,8 @@ export default function ReportWorkspace({
         if (!active) return
         setError('')
         setForbidden(false)
+        setUncertain(false)
+        setCurrentId(null)
         if ('items' in result) {
           setRecords(result.items)
           setCursor(result.next_cursor)
@@ -81,8 +91,18 @@ export default function ReportWorkspace({
       .catch((caught: unknown) => {
         if (!active) return
         // 唯讀成員沒有報告讀取權限：用白話說明，不丟權限錯誤。
-        if (isForbidden(caught)) setForbidden(true)
-        else setError(httpErrorMessage(caught))
+        if (isForbidden(caught)) {
+          setForbidden(true)
+          const details = caught instanceof HttpError ? caught.details : null
+          setCurrentId(
+            details &&
+              typeof details === 'object' &&
+              'current_report_id' in details &&
+              typeof details.current_report_id === 'string'
+              ? details.current_report_id
+              : null,
+          )
+        } else setError(httpErrorMessage(caught))
       })
       .finally(() => {
         if (active) setLoadedKey(loadKey)
@@ -102,6 +122,8 @@ export default function ReportWorkspace({
 
   function go(id?: string, nextMode?: string) {
     setError('')
+    setForbidden(false)
+    setUncertain(false)
     setMessage('')
     setSavedNote('')
     setFailure(null)
@@ -213,6 +235,23 @@ export default function ReportWorkspace({
     })
   }
 
+  if (forbidden && reportId)
+    return (
+      <section className="report-panel">
+        <p>你只能看現行版。</p>
+        <div className="report-actions">
+          {currentId && (
+            <button type="button" onClick={() => go(currentId)}>
+              看現行版
+            </button>
+          )}
+          <button type="button" onClick={() => go()}>
+            返回報告清單
+          </button>
+        </div>
+      </section>
+    )
+
   if (reportId && !ready && !error && !forbidden)
     return (
       <Notice variant="info" autoReveal={false}>
@@ -300,11 +339,6 @@ export default function ReportWorkspace({
   if (reportId && ready)
     return (
       <>
-        {archived && (
-          <Notice variant="info" autoReveal={false}>
-            {ARCHIVED_MESSAGE}
-          </Notice>
-        )}
         {savedNote && <Notice variant="success">{savedNote}</Notice>}
         <ReportDetailView
           detail={detail}
@@ -319,8 +353,21 @@ export default function ReportWorkspace({
           onEditForm={() => go(detail.id, 'form')}
           onReselect={() => go(detail.id, 'select')}
           onBack={() => go()}
-          onChanged={() => setReload((v) => v + 1)}
-          onOpen={(id) => go(id)}
+          archived={archived}
+          onArchived={() => {
+            setArchivedHere(true)
+            changeLifecycle('ARCHIVED')
+          }}
+          onUncertainChange={setUncertain}
+          onChanged={(latest) => {
+            if (latest && currentReport.current === latest.id)
+              setDetail(latest)
+            else if (!latest) setReload((v) => v + 1)
+          }}
+          onOpen={(id, notice) => {
+            go(id)
+            if (notice) setSavedNote(notice)
+          }}
           onBusyChange={(active) => {
             setBusy(active)
             if (active) setMessage('')
@@ -334,7 +381,7 @@ export default function ReportWorkspace({
       <header className="report-titlebar">
         <div>
           <h2>報告</h2>
-          <p>從列表接續草稿，或下載已產生的報告。</p>
+          {allowed && <p>從列表接續草稿，或下載已產生的報告。</p>}
         </div>
         {canGenerate && (
           <button

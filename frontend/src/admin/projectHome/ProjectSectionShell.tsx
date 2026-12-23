@@ -66,6 +66,15 @@ const SECTION_PERMISSIONS: Record<ProjectSection, string[]> = {
 /** 依 ADM-R17 限定專案首頁與正式區段的路由識別字。 */
 export type ProjectSection = (typeof SECTIONS)[number]['id'] | 'zones'
 
+const LifecycleChangeContext = createContext<
+  (state: ProjectLifecycleState) => void
+>(() => {})
+
+/** 後端明確回報生命週期變動時，同步外殼與目前子頁的唯讀狀態。 */
+export function useProjectLifecycleChange() {
+  return useContext(LifecycleChangeContext)
+}
+
 const ProjectCodeContext = createContext<string | null>(null)
 /** 區段殼載入的專案狀態；測試可直接提供，不必掛完整外殼。 */
 export const ProjectLifecycleContext =
@@ -112,6 +121,14 @@ export default function ProjectSectionShell({
   children: ReactNode
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [observedLifecycle, setObservedLifecycle] = useState<{
+    projectId: string
+    state: ProjectLifecycleState
+  } | null>(null)
+  const lifecycle =
+    observedLifecycle?.projectId === projectId
+      ? observedLifecycle.state
+      : (project?.lifecycle_state ?? 'ACTIVE')
   const location = useLocation()
   const [menuRoute, setMenuRoute] = useState(location.key)
   if (menuRoute !== location.key) {
@@ -241,9 +258,7 @@ export default function ProjectSectionShell({
   )
 
   return (
-    <ProjectLifecycleContext.Provider
-      value={project?.lifecycle_state ?? 'ACTIVE'}
-    >
+    <ProjectLifecycleContext.Provider value={lifecycle}>
       <ProjectCodeContext.Provider value={project?.project_code ?? null}>
         <div className="project-home-layout">
           <header className="project-home-header">
@@ -294,14 +309,12 @@ export default function ProjectSectionShell({
                   '專案'
                 )}
               </h1>
-              {project && (
-                <ProjectLifecycleBadge state={project.lifecycle_state} />
-              )}
+              {project && <ProjectLifecycleBadge state={lifecycle} />}
             </div>
             <ProjectReadonlyNotice
               action={readonlyAction}
               autoReveal={false}
-              state={project?.lifecycle_state}
+              state={lifecycle}
             />
           </header>
           <button
@@ -324,7 +337,13 @@ export default function ProjectSectionShell({
             {navigation}
           </div>
           <div className="project-home-body">
-            <div className="project-section-content">{children}</div>
+            <div className="project-section-content">
+              <LifecycleChangeContext.Provider
+                value={(state) => setObservedLifecycle({ projectId, state })}
+              >
+                {children}
+              </LifecycleChangeContext.Provider>
+            </div>
           </div>
         </div>
       </ProjectCodeContext.Provider>

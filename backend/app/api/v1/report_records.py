@@ -182,6 +182,8 @@ class ReportDetailResponse(ReportSummary):
     can_issue: bool = False
     can_read_history: bool = False
     managers: list[str] = []
+    template_name: str | None = None
+    template_version: int | None = None
 
 
 class ReportFormResponse(BaseModel):
@@ -555,6 +557,22 @@ def list_project_reports(
     }
 
 
+def _current_only_error(db: Session, report: Report) -> APIError:
+    """只指向本已授權專案的現行版，不洩漏草稿內容或狀態。"""
+    current_id = db.scalar(
+        select(Report.id).where(
+            Report.project_id == report.project_id,
+            Report.series_id == report.series_id,
+            Report.status == "ISSUED",
+        )
+    )
+    return APIError(
+        ErrorCode.PERMISSION_DENIED,
+        403,
+        details={"current_report_id": str(current_id)} if current_id else None,
+    )
+
+
 @router.get(
     "/projects/{project_id}/reports/{report_id}",
     response_model=ReportDetailResponse,
@@ -578,14 +596,14 @@ def get_project_report(
     # 回收會提交交易；須先確認專案歸屬，避免錯專案的 404 仍有副作用。
     scoped = _record(db, project_id, report_id)
     if not history and scoped.status != "ISSUED":
-        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+        raise _current_only_error(db, scoped)
     recover_expired_attempts(
         db, actor_id=user.id, project_id=project_id, report_id=report_id
     )
     report = _record(db, project_id, report_id)
     # 回收可能提交交易；核發版剛被取代時仍須重新檢查查閱門檻。
     if not history and report.status != "ISSUED":
-        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+        raise _current_only_error(db, report)
     project = db.get(Project, project_id)
     assert project is not None
     stale = (
@@ -631,7 +649,12 @@ def get_project_report(
             report,
             snapshot,
             snapshot_report,
-            _summary(report, None),
+            {
+                **_summary(report, None),
+                **series_working_states(db, [report.series_id]).get(
+                    str(report.series_id), {}
+                ),
+            },
             access,
         )
     selected_ids = {
@@ -668,6 +691,9 @@ def get_project_report(
     )
     return {
         **_summary(report, last_attempt, counts, stale),
+        **series_working_states(db, [report.series_id]).get(
+            str(report.series_id), {}
+        ),
         **review_metadata(db, report, snapshot, access),
         "name": report.name_override,
         "text_fields": keep_valid_text_overrides(report.text_overrides_json),
