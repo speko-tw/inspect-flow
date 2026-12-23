@@ -418,6 +418,9 @@ def _issue_in_slot(
             report_ids.append(predecessor_id)
         for target_id in sorted(report_ids, key=str):
             lock_report_row(db, target_id)
+        current = scoped_report(db, project_id, report_id)
+        if current.snapshot_id != snapshot_id:
+            raise APIError(ErrorCode.REPORT_PREVIEW_CHANGED, 409)
         _lock_source_for_completion(db, project_id)
         _lock_project(db, project_id)
         _lock_series(db, series_id)

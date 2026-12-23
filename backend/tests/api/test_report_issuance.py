@@ -815,3 +815,46 @@ def test_revision_locks_both_reports_before_source_locks(pending, monkeypatch):
         *[("report", key) for key in sorted((report_id, next_id), key=str)],
         ("source", world["project"].id),
     ]
+
+
+def test_regeneration_during_issuance_keeps_new_preview(
+    pending, db_session, make_client, monkeypatch
+):
+    """核發轉檔期間換預覽，仍回專用核對衝突，不能改動新預覽。"""
+    world, admin, client, base, report_id = pending
+    other = create_root_user_with_company(db_session, "R4REPLACED")
+    other.is_admin = True
+    db_session.commit()
+    engineer = _make_client(make_client, db_session, other)
+    original = issuance.convert_docx_to_pdf
+    regenerated = []
+    inner_results = []
+
+    def replacing(docx, *, preview):
+        response = engineer.post(base + ":generate")
+        inner_results.append((response.status_code, response.text))
+        assert response.status_code == 200, response.text
+        regenerated.append(client.get(base).json()["snapshot_id"])
+        return original(docx, preview=preview)
+
+    monkeypatch.setattr(issuance, "convert_docx_to_pdf", replacing)
+    response = _issue(client, base)
+    assert [row[0] for row in inner_results] == [200], inner_results
+    assert regenerated
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "report.preview_changed"
+    db_session.expire_all()
+    report = db_session.get(Report, report_id)
+    assert str(report.snapshot_id) == regenerated[0]
+    assert report.status == "PENDING_ISSUE" and not report.preview_stale
+    assert report.issued_at is None
+    assert client.get(base + "/preview.pdf").status_code == 200
+    attempts = list(
+        db_session.scalars(
+            select(ReportGenerationAttempt).where(
+                ReportGenerationAttempt.report_id == report_id
+            )
+        )
+    )
+    assert len(attempts) == 2
+    assert all(attempt.status == "SUCCEEDED" for attempt in attempts)
