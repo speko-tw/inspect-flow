@@ -214,3 +214,35 @@ def test_delete_impact_counts_distinct_related_projects(perm_world):
     assert response.json()["project_company_count"] == 2
     assert world.project.name not in response.text
     assert world.other_project.name not in response.text
+
+
+@pytest.mark.parametrize(
+    "change,status", [("is_admin", 422), ("is_active", 403)]
+)
+def test_service_rechecks_current_actor_state(perm_world, change, status):
+    """鎖後不得沿用先前載入的管理員旗標或啟用狀態。"""
+    from sqlalchemy import update
+
+    from app.api.errors import APIError
+    from app.models import User
+    from app.services.project_companies import replace_company_set
+
+    world = perm_world
+    caller = world.user("engineer")
+    caller.is_admin = True
+    company = create_company(world.db, name="DEMO 非本人公司")
+    world.db.commit()
+    assert caller.is_admin
+    # Core 更新刻意保留 identity map 中的舊值，模擬等待鎖期間被撤權。
+    world.db.connection().execute(
+        update(User).where(User.id == caller.id).values(**{change: False})
+    )
+    with pytest.raises(APIError) as error:
+        replace_company_set(
+            world.db,
+            world.project.id,
+            caller,
+            expected_revision=0,
+            items=[("owner", company.id)],
+        )
+    assert error.value.status_code == status

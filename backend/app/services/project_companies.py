@@ -39,6 +39,8 @@ def require_company_access(
     db: Session, project_id: UUID, caller: User, *, write: bool = False
 ) -> Project:
     """固定角色檢查：唯讀成員以上可讀、工程師以上可改；管理權不放行。"""
+    # DOM-R84：等待專案鎖期間可能撤權或換公司，不沿用登入時的旗標。
+    db.refresh(caller)
     cache = get_request_effective_access_cache()
     if cache is not None:
         cache.clear()
@@ -46,7 +48,9 @@ def require_company_access(
         db, user_id=caller.id, project_id=project_id
     )
     code = "project.update" if write else "project.read"
-    if not access.is_admin and code not in access.project_permissions:
+    if not access.is_active or (
+        not access.is_admin and code not in access.project_permissions
+    ):
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     project = db.get(Project, project_id)
     if project is None:
