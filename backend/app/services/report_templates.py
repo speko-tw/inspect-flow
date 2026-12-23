@@ -115,6 +115,7 @@ FIELD_CATALOG = {
         "每份報告",
         "必要識別不得空白",
     ),
+    "報告日期": ("每頁共用表頭", "report.date", True, "每份報告", "產製當天"),
     "版次": (
         "每頁共用表頭",
         "report.revision_label",

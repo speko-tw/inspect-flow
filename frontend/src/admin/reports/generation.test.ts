@@ -2,11 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { HttpError } from '../../http'
 import type { ReportPreviewItem } from './api'
-import {
-  buildSelections,
-  describeGenerationError,
-  photoLabels,
-} from './generation'
+import { buildSelections, describeGenerationError } from './generation'
 
 const item = {
   id: 'item-1',
@@ -73,29 +69,16 @@ describe('buildSelections', () => {
   })
 })
 
-describe('photoLabels', () => {
-  it('names photos by item and where they belong', () => {
-    const labels = photoLabels([item])
-    expect(labels.get('overview')).toBe('給水管試壓：總覽照片')
-    expect(labels.get('linked')).toBe('給水管試壓：項次 2 的照片')
-    expect(labels.get('unlinked')).toBe('給水管試壓：照片')
-  })
-})
-
 describe('describeGenerationError', () => {
-  const labels = new Map<string, string>()
-
   it('treats a non-HTTP failure as a network problem', () => {
-    expect(describeGenerationError(new TypeError('x'), labels).message).toBe(
+    expect(describeGenerationError(new TypeError('x')).message).toBe(
       '無法連線到伺服器，請稍後再試。',
     )
   })
 
   it('does not promise a wait time the server did not give', () => {
     const error = new HttpError(429, 'report.generation_busy')
-    expect(describeGenerationError(error, labels).message).toContain(
-      '請稍等一會兒',
-    )
+    expect(describeGenerationError(error).message).toContain('請稍等一會兒')
   })
 
   it('shows API detail strings for other 422 and 409 failures', () => {
@@ -104,14 +87,11 @@ describe('describeGenerationError', () => {
         new HttpError(422, 'request.validation_failed', [
           '不同檢查層級不可混合，請另建報告。',
         ]),
-        labels,
       ).message,
     ).toBe('不同檢查層級不可混合，請另建報告。')
     expect(
-      describeGenerationError(
-        new HttpError(409, 'request.validation_failed'),
-        labels,
-      ).message,
+      describeGenerationError(new HttpError(409, 'request.validation_failed'))
+        .message,
     ).toContain('重新整理後再選一次')
   })
 
@@ -119,8 +99,48 @@ describe('describeGenerationError', () => {
     expect(
       describeGenerationError(
         new HttpError(503, 'server.temporarily_unavailable', { code: 'X' }),
-        labels,
       ).message,
     ).toBe('伺服器暫時無法處理，請稍後再試。')
+  })
+})
+
+describe('describeGenerationError for drifted sources', () => {
+  it('says the form is saved and a retry is enough for source_changed', () => {
+    const failure = describeGenerationError(
+      new HttpError(409, 'report.source_changed', { code: 'SOURCE_CHANGED' }),
+    )
+    expect(failure.message).toContain('表單已保存')
+    expect(failure.retry).toBe(true)
+    expect(failure.message).not.toContain('另開此報告')
+  })
+
+  it('lists each reason and asks to reselect when the selection is outdated', () => {
+    const failure = describeGenerationError(
+      new HttpError(409, 'report.selection_outdated', [
+        '「給水管試壓」有 2 張原本收錄的照片已被刪除或作廢。',
+        '請回到「挑選」重新確認範圍後再產生。',
+      ]),
+    )
+    expect(failure.reselect).toBe(true)
+    expect(failure.lines).toEqual([
+      '「給水管試壓」有 2 張原本收錄的照片已被刪除或作廢。',
+    ])
+  })
+
+  it('names each broken photo by item and point', () => {
+    const failure = describeGenerationError(
+      new HttpError(422, 'request.validation_failed', {
+        code: 'PHOTO_UNAVAILABLE',
+        photo_ids: ['01a2a340-aaaa', '01a2a340-bbbb'],
+        photos: [
+          { id: '01a2a340-aaaa', label: '給水管試壓：總覽照片' },
+          { id: '01a2a340-bbbb', label: '給水管試壓：項次 2 的照片' },
+        ],
+      }),
+    )
+    expect(failure.lines).toEqual([
+      '給水管試壓：總覽照片',
+      '給水管試壓：項次 2 的照片',
+    ])
   })
 })

@@ -717,6 +717,13 @@ def test_missing_photo_returns_422_and_commits_failed_attempt_and_audit(
         "details": {
             "code": "PHOTO_UNAVAILABLE",
             "photo_ids": [str(world["overview"].id)],
+            # 逐張說明所屬項目與位置，畫面才能條列給使用者。
+            "photos": [
+                {
+                    "id": str(world["overview"].id),
+                    "label": "合成查核項目：總覽照片",
+                }
+            ],
         },
     }
     reports = db_session.scalars(
@@ -1118,6 +1125,12 @@ def test_corrupt_photo_returns_problem_id_and_commits_audit(
     assert response.json()["error"]["details"] == {
         "code": "PHOTO_UNAVAILABLE",
         "photo_ids": [str(world["overview"].id)],
+        "photos": [
+            {
+                "id": str(world["overview"].id),
+                "label": "合成查核項目：總覽照片",
+            }
+        ],
     }
     event_row = db_session.scalar(
         select(AuditLog).where(

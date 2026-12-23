@@ -202,6 +202,24 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         ("POST", "/api/v1/projects/{project_id}/reports"),
         ("GET", "/api/v1/projects/{project_id}/reports/{report_id}"),
         (
+            "POST",
+            "/api/v1/projects/{project_id}/reports/{report_id}:discard",
+        ),
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/reports/"
+            "{report_id}/document-number:default",
+        ),
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/reports/"
+            "{report_id}/document-number:check",
+        ),
+        (
+            "PUT",
+            "/api/v1/projects/{project_id}/reports/{report_id}/selections",
+        ),
+        (
             "PATCH",
             "/api/v1/projects/{project_id}/reports/{report_id}/form",
         ),

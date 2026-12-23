@@ -345,8 +345,23 @@
     "policy": "report"
   },
   {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}/document-number:default",
+    "policy": "report"
+  },
+  {
     "method": "PATCH",
     "path": "/api/v1/projects/{project_id}/reports/{report_id}/form",
+    "policy": "report"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}/selections",
+    "policy": "report"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}:discard",
     "policy": "report"
   },
   {

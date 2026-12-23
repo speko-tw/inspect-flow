@@ -78,6 +78,16 @@
       "conditions": []
     },
     {
+      "event_type": "report.draft_discarded",
+      "entity_type": "report",
+      "description": "捨棄未核發草稿；釋放草稿引用，預設配號高水位不回退。",
+      "fields": [
+        "before.status",
+        "after.status"
+      ],
+      "conditions": []
+    },
+    {
       "event_type": "project.closed",
       "entity_type": "project",
       "description": "專案結案，查核資料唯讀；報告仍可操作。",
