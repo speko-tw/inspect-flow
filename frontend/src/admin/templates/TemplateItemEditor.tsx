@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 
+import { TemplatePointPaste } from './TemplatePointPaste'
+
 import { RequiredMark } from '../../ui/Form'
 import { blockImeEnter } from '../../ui/submitGuard'
 import { formatInspectionStandard } from '../../ui/inspectionStandard'
@@ -253,6 +255,17 @@ export function TemplateItemEditor({
     }
   }
   if (!itemDraft) return null
+  const onlyPoint = itemDraft.inspection_points[0]
+  const replaceEmpty =
+    itemDraft.inspection_points.length === 1 &&
+    !onlyPoint.id &&
+    !onlyPoint.title.trim() &&
+    !onlyPoint.instruction.trim() &&
+    !onlyPoint.text_standard &&
+    !onlyPoint.numeric_standard &&
+    !onlyPoint.measurement_fields.length &&
+    (photoDraft['0'] ?? '1') === '1'
+  const pasteOffset = replaceEmpty ? 0 : itemDraft.inspection_points.length
   const alert =
     Object.keys(errors).length > 0
       ? `尚有 ${Object.keys(errors).length} 處要修正`
@@ -608,6 +621,30 @@ export function TemplateItemEditor({
                 {errors.points}
               </p>
             )}
+            <TemplatePointPaste
+              count={pasteOffset}
+              disabled={readOnly || structureLocked || saveBusy}
+              onAppend={(points) => {
+                const offset = pasteOffset
+                updateDraft({
+                  inspection_points: [
+                    ...(replaceEmpty ? [] : itemDraft.inspection_points),
+                    ...points,
+                  ],
+                })
+                setPhotoDraft((current) => ({
+                  ...current,
+                  ...Object.fromEntries(
+                    points.map((point, index) => [
+                      String(offset + index),
+                      String(point.evidence_requirements[0]?.min_count ?? 1),
+                    ]),
+                  ),
+                }))
+                setOpenPoint(offset)
+                focusPointTitle(offset)
+              }}
+            />
             <button
               disabled={structureLocked}
               onClick={() => {

@@ -202,7 +202,9 @@ describe('PointGrid', () => {
     fireEvent.change(within(dialog).getByLabelText('貼上表格資料內容'), {
       target: { value: '壓力\t數值\t>= 0.5\tMPa\t1\t記錄' },
     })
-    expect(within(dialog).getByText('偵測格式：Tab 分隔')).toBeVisible()
+    expect(
+      within(dialog).getByText('偵測格式：試算表複製的表格'),
+    ).toBeVisible()
     expect(
       within(dialog).getByRole('button', { name: '加入項次' }),
     ).toBeEnabled()
@@ -389,7 +391,7 @@ describe('PointGrid', () => {
           '標示\t待確認\t\t\t0',
       },
     })
-    expect(screen.getByText('偵測格式：Tab 分隔')).toBeVisible()
+    expect(screen.getByText('偵測格式：試算表複製的表格')).toBeVisible()
     expect(screen.getByText('已略過第一列表頭')).toBeVisible()
     expect(screen.getByText('欄數基準：6 欄')).toBeVisible()
     expect(screen.getByText('1 列需修正')).toBeVisible()

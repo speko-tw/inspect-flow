@@ -7,6 +7,12 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
+import {
+  PASTE_COLUMN_LABELS,
+  type PasteColumn,
+  type PasteOptions,
+} from './pasteColumns'
+
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { FieldError } from '../../ui/Form'
 import { useModalInert } from '../../ui/useModalInert'
@@ -56,10 +62,12 @@ export function PastePreviewDialog({
   onTextChange,
   onCancel,
   onConfirm,
+  requireValid = false,
 }: {
   text: string
   /** 表格目前已有的項次數，用來判斷加入後是否超過上限。 */
   currentCount: number
+  requireValid?: boolean
   strip: boolean
   onTextChange: (text: string) => void
   onCancel: () => void
@@ -72,10 +80,15 @@ export function PastePreviewDialog({
     area.current?.focus({ preventScroll: true })
   }, [])
 
+  const [options, setOptions] = useState<PasteOptions>({})
   const parsed = useMemo(
-    () => (text.trim() ? parseBatchRows(text) : null),
-    [text],
+    () => (text.trim() ? parseBatchRows(text, options) : null),
+    [text, options],
   )
+  function changeText(value: string) {
+    setOptions({})
+    onTextChange(value)
+  }
   const issues = useMemo(() => (parsed ? groupIssues(parsed) : []), [parsed])
   const overLimit = Boolean(
     parsed && currentCount + parsed.rows.length > MAX_INSPECTION_POINTS,
@@ -95,7 +108,9 @@ export function PastePreviewDialog({
   else if (parsed.parseError) {
     disabledReason = '資料格式無法解析，請修正後再加入。'
   } else if (!parsed.rows.length) disabledReason = '沒有可加入的列。'
-  else if (overLimit) {
+  else if (requireValid && errorRows) {
+    disabledReason = '請先修正預覽標出的列，再加入項次。'
+  } else if (overLimit) {
     disabledReason = `加入後超過 ${MAX_INSPECTION_POINTS} 個項次，請減少列數後再貼上。`
   }
 
@@ -103,7 +118,7 @@ export function PastePreviewDialog({
     const pasted = event.clipboardData.getData('text/plain')
     if (!pasted) return
     event.preventDefault()
-    onTextChange(pasted)
+    changeText(pasted)
   }
 
   return createPortal(
@@ -124,24 +139,72 @@ export function PastePreviewDialog({
     >
       <div className="point-grid__paste-body">
         <p>
-          欄位順序：項次名稱、判定（無／文字／數值）、標準內容、單位、照片至少、說明。Tab
-          優先解析為 TSV；沒有 Tab 時解析 CSV。
+          從試算表複製後貼在下方，有標題會自動對應；請確認每一欄要放在哪裡。
+          沒有標題時，兩欄預設為名稱、標準；原有六欄順序也可直接使用。
         </p>
         <textarea
           ref={area}
           aria-label="貼上表格資料內容"
           value={text}
-          onChange={(event) => onTextChange(event.target.value)}
+          onChange={(event) => changeText(event.target.value)}
           onPaste={handleTextareaPaste}
         />
         {parsed && (
           <>
+            <fieldset className="point-grid__column-mapping">
+              <legend>這一欄是什麼</legend>
+              {parsed.columns?.map((column, index) => (
+                <label key={index}>
+                  第 {index + 1} 欄：{parsed.headers?.[index]}
+                  <select
+                    aria-label={`第 ${index + 1} 欄對應`}
+                    value={column}
+                    onChange={(event) => {
+                      const columns = [...(parsed.columns ?? [])]
+                      columns[index] = event.target.value as PasteColumn
+                      setOptions({ ...options, columns })
+                    }}
+                  >
+                    {Object.entries(PASTE_COLUMN_LABELS).map(
+                      ([key, label]) => (
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+              ))}
+            </fieldset>
+            {!parsed.columns?.includes('judgment') && (
+              <label className="point-grid__default-judgment">
+                沒有判定欄時
+                <select
+                  value={options.defaultJudgment ?? 'auto'}
+                  onChange={(event) =>
+                    setOptions({
+                      ...options,
+                      defaultJudgment: event.target
+                        .value as PasteOptions['defaultJudgment'],
+                    })
+                  }
+                >
+                  <option value="auto">有標準用文字，空白用無</option>
+                  <option value="text">全部用文字</option>
+                  <option value="none">全部用無</option>
+                  <option value="numeric">全部用數值（需標準與單位）</option>
+                </select>
+                <small>不會自動猜成數值；加入後也可逐項修改判定。</small>
+              </label>
+            )}
             <FieldError>{parsed.parseError}</FieldError>
             <div className="point-grid__paste-summary">
               <strong>將加入 {parsed.rows.length} 列</strong>
               <span>
                 偵測格式：
-                {parsed.format === 'tsv' ? 'Tab 分隔' : '逗號分隔 CSV'}
+                {parsed.format === 'tsv'
+                  ? '試算表複製的表格'
+                  : '以逗號分欄的表格'}
               </span>
               {parsed.headerSkips > 0 && <span>已略過第一列表頭</span>}
               <span>欄數基準：{parsed.baselineColumns} 欄</span>
