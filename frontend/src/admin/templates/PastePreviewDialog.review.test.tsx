@@ -186,3 +186,48 @@ it('#1254 R2 只是欄位未確認時，說明指出哪一欄', () => {
   expect(button).toHaveAccessibleDescription(/第 3 欄/)
   expect(button).not.toHaveAccessibleDescription(/無法解析/)
 })
+
+const UNKNOWN_HEADER = [
+  '檢查重點\t驗收要求',
+  '管路\t無漏水',
+  '支架\t無鬆脫',
+  '接地\t連續',
+].join('\n')
+
+it('#1254 R3 標題認不出、手動勾選後刪掉標題列，取消勾選並提示', () => {
+  const confirmed = vi.fn()
+  render(<Preview initial={UNKNOWN_HEADER} onConfirm={confirmed} />)
+  const box = () =>
+    screen.getByRole('checkbox', { name: '第一列是標題，不加入' })
+  fireEvent.click(box())
+  expect(screen.getByText('將加入 3 列')).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('貼上表格資料內容'), {
+    target: { value: UNKNOWN_HEADER.split('\n').slice(1).join('\n') },
+  })
+  expect(box()).not.toBeChecked()
+  expect(screen.getByText(/標題列已不在/)).toBeInTheDocument()
+  expect(screen.getByText('將加入 3 列')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '加入項次' }))
+  expect(addedTitles(confirmed)[0]).toEqual(['管路', '無漏水'])
+})
+
+it.each([
+  ['刪掉最後一筆', (lines: string[]) => lines.slice(0, 3), 2],
+  ['刪掉第一筆資料', (lines: string[]) => [lines[0], ...lines.slice(2)], 2],
+  [
+    '改後面資料的字',
+    (lines: string[]) => lines.map((line) => line.replace('無鬆脫', '無鬆動')),
+    3,
+  ],
+])('#1254 R3 手動勾選後%s，不誤取消', (_name, edit, count) => {
+  render(<Preview initial={UNKNOWN_HEADER} />)
+  const box = () =>
+    screen.getByRole('checkbox', { name: '第一列是標題，不加入' })
+  fireEvent.click(box())
+  fireEvent.change(screen.getByLabelText('貼上表格資料內容'), {
+    target: { value: edit(UNKNOWN_HEADER.split('\n')).join('\n') },
+  })
+  expect(box()).toBeChecked()
+  expect(screen.queryByText(/標題列已不在/)).not.toBeInTheDocument()
+  expect(screen.getByText(`將加入 ${count} 列`)).toBeInTheDocument()
+})

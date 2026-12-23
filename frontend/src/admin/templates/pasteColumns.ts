@@ -54,8 +54,16 @@ const aliases: Record<PasteColumn, string[]> = {
   skip: ['項次', 'no.', 'no', '序號', '編號', '檢查結果', '查核結果', '結果'],
 }
 
+/**
+ * 太籠統、容易與其他欄撞用途的別名：只在沒有其他欄對到同一用途時
+ * 才自動對應，有衝突就改請使用者確認（整欄空白則直接不匯入）。
+ */
+const weakAliases = new Set(['項目', '檢查內容', '檢查方法'])
+
+type HeaderMatch = { key: PasteColumn; weak: boolean }
+
 /** 正規化全半形及補充括號，不把標題中的說明當成不同欄位。 */
-function headerMatches(row: string[]): Array<PasteColumn | undefined> {
+function headerMatches(row: string[]): Array<HeaderMatch | undefined> {
   if (
     row.some((value) =>
       ['無', '文字', '數值', 'none', 'text', 'numeric'].includes(
@@ -71,9 +79,25 @@ function headerMatches(row: string[]): Array<PasteColumn | undefined> {
       .toLowerCase()
       .replace(/\([^)]*\)/g, '')
       .replace(/\s/g, '')
-    return (Object.keys(aliases) as PasteColumn[]).find((key) =>
-      aliases[key].includes(normalized),
+    const key = (Object.keys(aliases) as PasteColumn[]).find((candidate) =>
+      aliases[candidate].includes(normalized),
     )
+    return key && { key, weak: weakAliases.has(normalized) }
+  })
+}
+
+/** 套用弱別名規則：有衝突的弱別名欄改為待確認，整欄空白則不匯入。 */
+function resolveMatches(
+  matches: Array<HeaderMatch | undefined>,
+  dataRows: string[][],
+): Array<PasteColumn | undefined> {
+  return matches.map((match, index) => {
+    if (!match) return undefined
+    const sameUse = matches.filter((other) => other?.key === match.key)
+    if (!match.weak || sameUse.length === 1) return match.key
+    return dataRows.every((row) => !row[index]?.trim())
+      ? 'skip'
+      : 'unconfirmed'
   })
 }
 
@@ -97,8 +121,9 @@ export function detectPasteColumns(records: string[][]): {
     leadingSkips++
   }
   const first = records[leadingSkips] ?? []
-  const matches = headerMatches(first)
-  const matched = matches.filter(Boolean).length
+  const rawMatches = headerMatches(first)
+  const matched = rawMatches.filter(Boolean).length
+  const matches = resolveMatches(rawMatches, records.slice(leadingSkips + 1))
   if (matched > 0) {
     return {
       headers: Array.from(

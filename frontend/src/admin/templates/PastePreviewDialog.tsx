@@ -87,6 +87,28 @@ export function PastePreviewDialog({
     () => (text.trim() ? parseBatchRows(text, options) : null),
     [text, options],
   )
+  /**
+   * 標題認不出時無法靠名稱判斷標題列是否還在：若在略過標題的狀態下，
+   * 新文字第一列已經等於原本的第一筆資料，代表標題列被刪掉了。
+   */
+  function firstRowIsOldData(value: string): boolean {
+    const old = parsed?.rows[0]
+    if (!old) return false
+    const first = parseBatchRows(value, {
+      ...options,
+      columns: options.columns ?? parsed?.columns,
+      firstRowIsHeader: false,
+    }).rows[0]
+    const same = (key: keyof typeof old) => first?.[key] === old[key]
+    return (
+      same('title') &&
+      same('judgment') &&
+      same('standard') &&
+      same('unit') &&
+      same('photos') &&
+      same('instruction')
+    )
+  }
   function changeText(value: string, replaced = false) {
     const next = parseBatchRows(value)
     const hasHeader = (batch: ParsedBatch | null) =>
@@ -102,8 +124,8 @@ export function PastePreviewDialog({
       // 使用者親自勾選的值決定，自動偵測的結果每次重新判斷。
       const headerGone =
         options.firstRowIsHeader !== undefined &&
-        hasHeader(parsed) &&
-        !hasHeader(next)
+        ((hasHeader(parsed) && !hasHeader(next)) ||
+          (options.firstRowIsHeader && firstRowIsOldData(value)))
       setOptions((current) => ({
         ...current,
         columns: current.columns ?? parsed.columns,

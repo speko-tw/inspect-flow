@@ -1,5 +1,6 @@
 import {
   detectPasteColumns,
+  PASTE_COLUMN_LABELS,
   type PasteOptions,
   type PasteColumn,
 } from './pasteColumns'
@@ -361,7 +362,7 @@ export function parseBatchRows(
   const mappingError = unconfirmedColumns.length
     ? `請確認第 ${unconfirmedColumns.join('、')} 欄要放在哪裡，或明確選擇不匯入。`
     : new Set(imported).size !== imported.length
-      ? '欄位對應重複，請讓每個欄位只對應一次。'
+      ? duplicateMessage(columns)
       : !columns.includes('title')
         ? '請選擇哪一欄是項次名稱。'
         : undefined
@@ -493,6 +494,27 @@ export function parseBatchRows(
     baselineColumns,
     format,
   }
+}
+
+/** 重複對應的訊息要指出是哪幾欄、選了哪個用途，使用者才知道改哪裡。 */
+function duplicateMessage(columns: PasteColumn[]): string {
+  const duplicated = [
+    ...new Set(
+      columns.filter(
+        (key, index) =>
+          key !== 'skip' &&
+          key !== 'unconfirmed' &&
+          columns.indexOf(key) !== index,
+      ),
+    ),
+  ]
+  const detail = duplicated.map((key) => {
+    const where = columns.flatMap((column, index) =>
+      column === key ? [index + 1] : [],
+    )
+    return `第 ${where.join('、')} 欄都選了${PASTE_COLUMN_LABELS[key]}`
+  })
+  return `欄位對應重複：${detail.join('；')}，請讓每個用途只對應一欄，其餘改成不匯入。`
 }
 
 /** 驗證完整表格，錯誤鍵以穩定列 ID 與欄位組成。 */
