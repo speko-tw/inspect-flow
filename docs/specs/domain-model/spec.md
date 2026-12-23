@@ -1,6 +1,6 @@
 # 領域模型（domain-model）
 
-**代碼**：`DOM`　**Phase**：P1、P3、P4、P6、P8　**狀態**：部分凍結
+**代碼**：`DOM`　**Phase**：P1、P3、P4、P6、P7（申請加入資料）、P8　**狀態**：部分凍結
 **前置規格**：`database-foundation`（UUID 主鍵、業務編號、建立與修改紀錄等共通結構，見 DBF-R11～DBF-R14）、`api-conventions`（UUID 字串 ID、UTC 時間格式）
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-08](../../intents/02-principles.md#pr-08)、[PR-18](../../intents/02-principles.md#pr-18)、[KD-07](../../intents/03-decisions-and-stack.md#kd-07)、[KD-15](../../intents/03-decisions-and-stack.md#kd-15)、[KD-17](../../intents/03-decisions-and-stack.md#kd-17)、[KD-19](../../intents/03-decisions-and-stack.md#kd-19)～[KD-29](../../intents/03-decisions-and-stack.md#kd-29)、[KD-43](../../intents/03-decisions-and-stack.md#kd-43)～[KD-46](../../intents/03-decisions-and-stack.md#kd-46)、[KD-78](../../intents/03-decisions-and-stack.md#kd-78)、[權限表](../../intents/07-permission-model.md#permission-table)、[部分凍結](../../specs/README.md#partial-freeze)
 **被擋議題**：本次新增的 ProjectZone／Plan／Task 凍結範圍無開工門檻阻擋；KD-61、KD-62 已依負責人裁定（#542，2026-10-13 確認）分別記錄於 KD-61、KD-62。其他仍為草稿的實體依其責任範圍受 KD-75、G-07 等未決議題影響，見[其他實體](#draft-others)與下方門檻比對表；本次不判定 Evidence 是否可凍結。
@@ -241,6 +241,16 @@
 | DOM-R96 | User 新增 email_verified_at（UTC、可空）及 pending_email（可空）；email_verified_at 只證明目前正式 email。既有帳號 migration 一律留空，不批次認證。本人與人員管理者改已啟用帳號時，先存待確認資料，正式 email 與其驗證標記不變；確認須新信箱 token 加本人登入與現密碼（AUT-R60），不得由人員管理者或新信箱持有人單憑連結取代本人；成功才依 DOM-R02 不分大小寫唯一性原子換值並驗證、清 pending。Admin 強制更正需明確確認、清驗證標記與舊 token／Session、新舊信箱通知。未接受邀請改信箱可直接修正，但清標記與舊邀請並重寄；舊地址不再具安全憑證效力。驗證狀態及 pending 只提供本人與可管理帳號者，不擴張專案名冊欄位。 | 必須 | KD-79；AUT-R60～R61；#1210 | DOM-AC110 |
 | DOM-R97 | 一般 local 帳號以 account_activation=pending_invitation／ready 區分待接受與可登入，與 is_active 分開；既有帳號預設 ready。待接受者不能密碼登入，但可以被先加入專案，ProjectMember 與指定角色依 KD-78 加入即生效；接受邀請、可登入後即能看到這些既有專案，不再要求接受專案加入，不因邀請接受額外授權。新任務指派及唯一可履責的啟用經理候選仍須 ready，避免尚不能登入者成為唯一負責人；此限制不阻擋一般成員的預先加入。本人接受邀請或切臨時密碼後備才轉 ready，is_active=false／deleted_at 非空仍不可登入或接受。token／邀請明細由 authentication 定義，不存明文連結於 User。 | 必須 | KD-78、KD-79；#1212；帳號狀態、預先加入及候選細節為規格設計，非負責人裁定；除明列負責人要求外，本條細節為規格設計，非負責人裁定 | DOM-AC111 |
 | DOM-R98 | 本人維護個人 overdue_email_enabled（布林、預設 true），Admin 全站逾期開關由獨立單例 MailNotificationSettings 保存：overdue_email_enabled（不可空、預設 true）、updated_at／updated_by，部署初始化／升級建立唯一一列，僅 Admin 可改，不放公開 TOML／profile。這是系統設定資料，不是第四種管理權。個人與全站只管逾期信，不能關帳號安全信；PDP-R39 的 off／dry-run／on 始終優先，預設 off 保證不外寄，不靠全站關閉保護演練。寄送紀錄／每日冪等資料依 PDP-R40／ADM-R86，不存密碼、token 或全文。 | 必須；應（資料名稱及偏好預設） | KD-80、KD-81；#1213；設定實體、初始化與預設為規格設計，非負責人裁定；除明列負責人要求外，本條細節為規格設計，非負責人裁定 | DOM-AC112 |
+
+### 申請加入帳號資料（#1214）
+
+依 [KD-82](../../intents/03-decisions-and-stack.md#kd-82)；欄位與約束為規格設計（協調者判斷，可推翻），負責人決定見 [`authentication`](../authentication/spec.md#申請加入與加入連結1214) 的 AUT-R65～R84。`JoinSettings`、`ProjectJoinLink`、`JoinRequest` 的欄位定義在 `authentication` 的資料表，本節只定義與 `User`、`ProjectMember` 的資料契約。
+
+| 編號 | 需求 | 強度 | 依據 | 驗收 |
+| --- | --- | --- | --- | --- |
+| DOM-R99 | 申請核准建立的 `User`：`auth_source=local`；`username` 依 DOM-R54 與 DOM-R45 由 email 前段產生（重複加數字、避開保留字）；`email`、`name_zh` 取自申請，`email_verified_at` 為申請人確認信箱的時間，`account_activation=ready`，`is_active=true`，`is_admin=false`，不授任何管理權；`company_id` 只能是核准者選定的**既有**公司或不指定，`department`、`employee_no`、`location` 只在 `company_id` 有值時保存（DOM-R47），`mobile` 取自申請；其餘欄位留空。`created_by`、`updated_by` 為核准者（ALG-R05），不退回內建 `admin`。密碼雜湊搬到 `UserPassword`，`must_change_password=false`。`ProjectMember` 為單一固定角色，核准者（只有該專案經理與 Admin，AUT-R70）一律不得給專案經理，最高到專案工程師（專案經理角色只能由專案現任經理或 Admin 依 DOM-R67 轉移，不經申請核准），規則同 KD-78「加入即生效」。信箱已有可用帳號時**不建第二個帳號，也不修改既有帳號的任何欄位**，只加入專案；已是該專案成員者不改角色。信箱屬 `pending_invitation` 帳號者，申請人確認信箱並設密碼即視同接受邀請（AUT-R69），核准只加入專案。 | 必須 | KD-82；DOM-R45、R46、R47、R54、R96、R97；負責人 2026-12-24 指示 | DOM-AC113 |
+| DOM-R100 | 申請（`JoinRequest`）不是 `User`：不進人員清單、成員候選與任何權限計算，也不受 DOM-R02 的 email 唯一約束（同一 email 可在不同連結各有申請，但同一連結同一 email 至多一筆待核准申請，另可有一筆待確認信箱的新申請，待新申請確認完成才取代舊的待核准申請，AUT-R69）。申請的姓名、信箱、手機、部門、工號與公司文字為申請人個資，終態（核准、駁回、過期、被取代）滿 30 天後清除，只留編號、來源、連結、專案、決定、決定者與時間；密碼雜湊於終態立即清除。稽核紀錄不得保存申請人的姓名、信箱、手機、部門、工號與公司文字（ALG-R43）；核准建立的帳號另依 ALG-R31 寫 `user.created`。 | 必須；應（30 天） | KD-82；PR-14（個資最小化）；個資法第 11 條；天數為協調者判斷 | DOM-AC114 |
+| DOM-R101 | 加入連結與申請隨專案生命週期（DOM-R94）：專案結案或封存時連結自動停用，專案恢復或重新開案不復活連結；申請核准至結案或封存專案被拒絕，該申請仍可駁回。已停用或刪除的專案、已刪除或停用的帳號不得被申請核准重新啟用（DOM-R93 不被繞過）：信箱屬已停用帳號者不能核准。 | 必須 | KD-82；DOM-R93、DOM-R94 | DOM-AC115 |
 
 ## 資料
 
@@ -611,6 +621,14 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 | DOM-AC111 | 舊帳號、待接受／已接受、停用／刪除；有權專案管理者先將待接受者加入成員 | 升級、查成員／指派／經理候選、登入、接受邀請及改後備 | 舊帳號仍可用；待接受可先入成員且角色即生效，不能登入或成為新任務指派／唯一履責經理候選；接受／切後備才可登入並依已存在成員關係看到專案，無二次加入同意或額外擴權；停用／刪除不復活 | DOM-R97 |
 | DOM-AC112 | 單例 MailNotificationSettings 初始化及升級預設開；個人與全站逾期開關、三郵件模式各組合 | 保存偏好並寄逾期／安全信；讀取寄送資料 | 本人偏好可跨裝置讀回，其他人不可代改；單例僅一列、全站及個人預設開；全站關閉不寄逾期，個人拒收不影響安全信；off／dry-run 不真寄，資料不含密碼、token 或全文 | DOM-R98 |
 
+### 申請加入資料驗收（#1214）
+
+| 編號 | Given | When | Then | 對應需求 |
+| --- | --- | --- | --- | --- |
+| DOM-AC113 | 新信箱申請與既有帳號信箱申請；核准者選既有公司、不指定、嘗試新增公司與經理角色；帶部門與工號 | 核准 | 新信箱建出的 User 欄位符合 DOM-R99（local、ready、已驗證、無管理權、`created_by` 為核准者）；部門與工號只在有公司時保存；新增公司與經理角色被拒（核准者含 Admin）；既有帳號不建第二個帳號、欄位完全不變，只多一筆成員；已是成員者角色不變；邀請中帳號不因唯一性失敗 | DOM-R99 |
+| DOM-AC114 | 各終態的申請，含密碼雜湊；30 天邊界；同信箱同連結再次申請；同信箱不同連結 | 終態當下與滿 30 天後查詢、重跑清除 | 雜湊在終態當下清除；滿 30 天個資欄位清除、決定與時間保留；申請不出現在人員清單與成員候選；同連結同信箱至多一筆待核准申請（新申請確認完成才取代），不同連結可並存；被取代者不計連結額度 | DOM-R100 |
+| DOM-AC115 | 專案結案、封存、恢復；申請待核准；信箱屬已停用帳號 | 結案後核准、恢復後檢視連結、核准停用帳號的申請 | 核准至結案／封存專案被拒；恢復後連結仍停用；已停用帳號不能被核准重新啟用 | DOM-R101 |
+
 ## 待釐清
 
 撰寫中發現、本規格不自行拍板的問題。若負責人判定需要團隊裁定，另開 issue 移到 `05-open-questions.md`，並在此留連結。
@@ -790,3 +808,5 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 - 恢復與內容修改預留 `cancel_pending_removal` 單一接點；#1109 尚無資料表，本切片不建立申請、移出或刪除功能，也不顯示刪除等待期。
 
 稽核新增 `project.closed`、`project.archived`、`project.restored`，保存前後狀態與恢復原因；和狀態同交易提交，拒絕、版本衝突與回滾均不留下成功事件。公開事件目錄同步於 `release/audit-events.json`。
+
+- 範圍變更（負責人指示，[#1214](https://github.com/speko-tw/inspect-flow/issues/1214#issuecomment-8002657842)，2026-12-24）：新增申請加入帳號資料契約 DOM-R99～R101、DOM-AC113～AC115（核准建帳欄位、申請個資保存與清除、與專案生命週期的關係）；欄位細節為協調者判斷，可推翻。DOM-R105 以後的編號預留給 `external-identity-sync`（#1244）。

@@ -74,7 +74,7 @@
 
 ### G-10：來源缺漏：備份範圍（並非互相矛盾，而是來源未把三者寫在同一句）（部分裁定）
 
-**已裁定**：資料庫 RPO 在試營運期間為 24 小時，正式大量使用後資料庫 RPO ≤ 4 小時、RTO ≤ 4 小時，達成 4 小時 RPO 的前提是不停機線上備份（[#98 負責人裁定，2026-12-08](https://github.com/speko-tw/inspect-flow/issues/98)）。異地或異機備份需要，位置由 IT 提供，不列為現階段阻擋條件，排在 0.10.x（[#98 負責人裁定，2026-12-13](https://github.com/speko-tw/inspect-flow/issues/98#issuecomment-7656264579)）。規則落在 `pilot-deployment` 規格的 PDP-R20、PDP-R24、PDP-R27。
+**已裁定**：資料庫 RPO 在試營運期間為 24 小時，正式大量使用後資料庫 RPO ≤ 4 小時、RTO ≤ 4 小時，達成 4 小時 RPO 的前提是不停機線上備份（[#98 負責人裁定，2026-12-08](https://github.com/speko-tw/inspect-flow/issues/98)）。異地或異機備份需要，位置由 IT 提供，原不列為現階段阻擋條件、排在 0.10.x；2026-12-24 起改為輸入真實資料前完成（[#1089](https://github.com/speko-tw/inspect-flow/issues/1089#issuecomment-8005240711)；[#98 負責人裁定，2026-12-13](https://github.com/speko-tw/inspect-flow/issues/98#issuecomment-7656264579)）。規則落在 `pilot-deployment` 規格的 PDP-R20、PDP-R24、PDP-R27。
 
 **未定**：備份範圍其餘項目（範本檔案、衍生檔、已核發 DOCX／PDF 的封存方式）；範圍仍以下方暫定的整合範圍為準。
 
