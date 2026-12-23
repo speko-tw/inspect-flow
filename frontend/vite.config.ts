@@ -454,6 +454,8 @@ export default defineConfig(({ mode, command, isPreview }) => {
     },
     test: {
       environment: 'jsdom',
+      // #1237：大量 DOM 案例同時跑會互搶記憶體，拖慢同步渲染與查詢。
+      maxWorkers: 4,
       env: { TZ: 'Asia/Taipei' },
       setupFiles: ['./src/setupTests.ts'],
     },
