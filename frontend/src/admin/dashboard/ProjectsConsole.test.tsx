@@ -204,11 +204,9 @@ it('舊分頁晚回應不混入新搜尋結果', async () => {
 it('專案列保留既有逾期計畫最小明細入口', async () => {
   setup()
   await screen.findByRole('link', { name: project.name })
-  fireEvent.click(
-    screen.getByRole('button', { name: '管理專案', exact: true }),
-  )
+  fireEvent.click(screen.getByRole('button', { name: '管理專案' }))
   expect(
-    await screen.findByRole('heading', { name: '查核逾期', exact: true }),
+    await screen.findByRole('heading', { name: '查核逾期' }),
   ).toBeInTheDocument()
   await waitFor(() =>
     expect(api.listOverduePlans).toHaveBeenCalledWith('demo-1'),
