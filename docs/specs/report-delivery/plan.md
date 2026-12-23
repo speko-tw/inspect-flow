@@ -64,6 +64,8 @@ T3 透過 `report.name` 與 `report.text_fields` 將本報告文字提供給 Rep
 
 ## R4 後端切片（#905）
 
+新增 migration 時同步測試 fixture 的現行完整 schema revision 清單（`backend/tests/db/conftest.py`），保持既有「現行資料表缺欄必須先拒絕」守門；`backend/tests/test_mail_release.py` 的精確 head 斷言同步新 revision，保留原有新表筆數與外呼斷言，不放寬歷史 migration 測試。
+
 R4 後端由 #905 同一 PR 承接 #909 的 API 部分：新增 `report_issuance` service／router、`report_references` checker、版次字母 helper，為 Report 加核發姓名快照與新版修訂說明欄位。沿用 `report_state` 的核發／取代／新版轉移及 `report_generation` 鎖序、快照 hash、並行上限；檔案 I/O 與最終 metadata 交易分離。只掛接照片 blob metadata，正式核發後使用現有交易後清理入口清除無引用預覽；沒有單筆刪除已核發版 API。web 與 #842 CLI 呼叫同一 checker 註冊入口。結案／封存線只需在 `require_report_write_project` 接入專案生命週期檢查。不得修改 #907 獨占的 report_records、report_selection、report_docx 或 frontend。
 
 此 PR 以 `Closes #905`、`Refs #909` 交付，不關閉 #909 或 #842。修訂說明選填、2000 字上限及終態核發 attempt 的保存為協調者判斷，可推翻；作廢缺口依 spec 的 R4 契約保留，不自行定義狀態。驗收由 `test_report_issuance.py`、`test_report_evidence_references.py` 及既有照片／狀態／稽核／路由契約測試覆蓋；真實 LibreOffice 與 UI 整合須各自留證，不能以 PDF 替身測試冒充。
