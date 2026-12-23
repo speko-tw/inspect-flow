@@ -15,11 +15,13 @@ from app.api.pagination import ilike_contains
 from app.db.clock import utc_now
 from app.models import (
     InspectionPlan,
+    InspectionResult,
     InspectionTask,
     Project,
     ProjectMember,
     User,
 )
+from app.services.account_status import effectively_active_user_clause
 from app.services.overdue_plans import (
     overdue_deadline_filter,
     taipei_today,
@@ -103,7 +105,28 @@ def _project_totals():
     )
     members = (
         select(ProjectMember.project_id, func.count().label("member_count"))
+        .join(User, User.id == ProjectMember.user_id)
+        .where(effectively_active_user_clause())
         .group_by(ProjectMember.project_id)
+        .subquery()
+    )
+    # 現場實際開始、完成與結果編修時間，不以專案基本資料更新代替。
+    activity_rows = (
+        select(task.project_id, task.started_at.label("occurred_at"))
+        .union_all(
+            select(task.project_id, task.completed_at),
+            select(task.project_id, InspectionResult.updated_at).join(
+                InspectionResult, InspectionResult.task_id == task.id
+            ),
+        )
+        .subquery()
+    )
+    activity = (
+        select(
+            activity_rows.c.project_id,
+            func.max(activity_rows.c.occurred_at).label("last_activity_at"),
+        )
+        .group_by(activity_rows.c.project_id)
         .subquery()
     )
     return (
@@ -114,6 +137,17 @@ def _project_totals():
             Project.lifecycle_state,
             Project.planned_completion_date,
             Project.updated_at,
+            activity.c.last_activity_at,
+            case(
+                (
+                    and_(
+                        Project.lifecycle_state == "ACTIVE",
+                        func.coalesce(managers.c.manager_count, 0) == 0,
+                    ),
+                    1,
+                ),
+                else_=0,
+            ).label("no_manager_count"),
             *(
                 func.coalesce(counts.c[key], 0).label(key)
                 for key in (
@@ -132,6 +166,7 @@ def _project_totals():
             func.coalesce(managers.c.manager_count, 0).label("manager_count"),
             func.coalesce(members.c.member_count, 0).label("member_count"),
         )
+        .outerjoin(activity, activity.c.project_id == Project.id)
         .outerjoin(counts, counts.c.project_id == Project.id)
         .outerjoin(plans, plans.c.project_id == Project.id)
         .outerjoin(managers, managers.c.project_id == Project.id)
@@ -160,11 +195,15 @@ def _page(session, statement, *, cursor, limit, context, score, name, key):
             if (
                 ctx != context
                 or type(rank) is not int
+                or not 0 <= rank <= 2**63 - 1
                 or not isinstance(title, str)
+                or "\x00" in title
                 or not isinstance(identifier, str)
                 or _encode(payload) != cursor
             ):
                 raise ValueError("invalid cursor")
+            if identifier != "none" or context[0] != "managers":
+                UUID(identifier)
         except (
             ValueError,
             TypeError,
@@ -204,6 +243,7 @@ def _page(session, statement, *, cursor, limit, context, score, name, key):
         for field in ("rank", "sort_name", "sort_id"):
             item.pop(field, None)
         denominator = item.pop("denominator", 0)
+        item["completion_denominator_count"] = denominator
         item["completion_rate"] = (
             item.get("completed_count", 0) / denominator if denominator else 0
         )
@@ -228,6 +268,8 @@ def get_console(
     access = calculate_effective_access(session, user_id=user_id)
     if not access.is_active or not access.has_all_projects_management:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    if query and "\x00" in query:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
     totals = _project_totals()
     filters = []
     if lifecycle == "current":
@@ -260,20 +302,28 @@ def get_console(
         "overdue": totals.c.overdue_count > 0,
         "stalled": totals.c.stalled_count > 0,
         "undispatched": totals.c.undispatched_count > 0,
-        "no_manager": totals.c.manager_count == 0,
+        "no_manager": totals.c.no_manager_count > 0,
     }
-    if anomaly:
-        filters.append(anomalies[anomaly])
-    scoped = select(totals).where(*filters).subquery()
+    # 單選晶片只篩清單；概況一律排除封存，且不跟著晶片縮小。
+    overview = (
+        select(totals)
+        .where(*filters, totals.c.lifecycle_state != "ARCHIVED")
+        .subquery()
+    )
+    scoped = (
+        select(totals)
+        .where(*filters, *([anomalies[anomaly]] if anomaly else []))
+        .subquery()
+    )
     summary = dict(
         session.execute(
             select(
                 func.count().label("project_count"),
                 func.count(
-                    case((scoped.c.lifecycle_state == "ACTIVE", 1))
+                    case((overview.c.lifecycle_state == "ACTIVE", 1))
                 ).label("active_project_count"),
                 *(
-                    func.coalesce(func.sum(scoped.c[k]), 0).label(k)
+                    func.coalesce(func.sum(overview.c[k]), 0).label(k)
                     for k in (
                         "pending_count",
                         "in_progress_count",
@@ -284,9 +334,13 @@ def get_console(
                         "undispatched_count",
                     )
                 ),
-                func.count(case((scoped.c.manager_count == 0, 1))).label(
+                func.coalesce(func.sum(overview.c.no_manager_count), 0).label(
                     "no_manager_count"
                 ),
+                select(func.count())
+                .select_from(scoped)
+                .scalar_subquery()
+                .label("filtered_project_count"),
             )
         )
         .mappings()
@@ -311,7 +365,8 @@ def get_console(
         data = _managers(session, scoped, sort, query, cursor, limit, context)
     else:
         data = _people(session, scoped, sort, query, cursor, limit, context)
-    return {**data, "summary": summary}
+    filtered = summary.pop("filtered_project_count")
+    return {**data, "summary": summary, "filtered_project_count": filtered}
 
 
 def _rank(table):
@@ -324,7 +379,7 @@ def _rank(table):
                 "undispatched_count",
             )
         ),
-        case((table.c.manager_count == 0, 1), else_=0),
+        case((table.c.no_manager_count > 0, 1), else_=0),
     )
 
 
@@ -399,6 +454,7 @@ def _managers(session, scoped, sort, query, cursor, limit, context):
                     "stalled_count",
                     "undispatched_count",
                     "manager_count",
+                    "no_manager_count",
                 )
             ),
         )
@@ -510,7 +566,16 @@ def _people(session, scoped, sort, query, cursor, limit, context):
             .join(scoped, scoped.c.project_id == task.project_id)
             .where(
                 attribution.is_not(None),
-                task.status.in_(("PENDING", "IN_PROGRESS", "COMPLETED")),
+                or_(
+                    current
+                    & task.status.in_(("PENDING", "IN_PROGRESS"))
+                    & (attribution == task.assignee_id),
+                    current
+                    & (task.status == "IN_PROGRESS")
+                    & (attribution == task.started_by),
+                    (task.status == "COMPLETED")
+                    & (attribution == task.completed_by),
+                ),
             )
         )
     # 同一任務同一人可能同時是指派／開始／完成者；UNION 去重後再加總。

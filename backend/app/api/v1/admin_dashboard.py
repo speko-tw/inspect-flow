@@ -279,8 +279,10 @@ class ConsoleProject(BaseModel):
     lifecycle_state: str
     planned_completion_date: date | None
     updated_at: datetime
+    last_activity_at: datetime | None
     pending_count: int
     in_progress_count: int
+    completion_denominator_count: int
     completed_count: int
     completion_rate: float
     overdue_count: int
@@ -298,6 +300,7 @@ class ConsoleManagerGroup(BaseModel):
     manager_id: str
     name: str
     project_count: int
+    completion_denominator_count: int
     completed_count: int
     completion_rate: float
     overdue_count: int
@@ -325,6 +328,7 @@ class ConsoleResponse(BaseModel):
     """#1080：摘要與穩定游標分頁同一次回傳。"""
 
     summary: ConsoleSummary
+    filtered_project_count: int
     items: list[ConsoleProject | ConsoleManagerGroup | ConsolePerson]
     next_cursor: str | None
 

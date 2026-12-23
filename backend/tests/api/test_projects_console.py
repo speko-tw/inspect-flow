@@ -373,3 +373,170 @@ def test_console_manager_eligibility_uses_permission_service(
     )
     assert row["manager_count"] == 1
     assert row["managers"][0]["user_id"] == str(person.id)
+
+
+def test_review_people_population_matches_engineers(db_session, make_client):
+    """R1：非指派人完成、封存計畫待開始皆不能產生零工作量列。"""
+    world = _dashboard_fixture(db_session, make_client)
+    person = world["field_user"]
+    tasks = db_session.query(InspectionTask).all()
+    for task in tasks:
+        if task.assignee_id == person.id:
+            task.assignee_id = None
+    plan = (
+        db_session.query(InspectionPlan).filter_by(is_archived=False).first()
+    )
+    assert plan
+    for archived, status in ((False, "COMPLETED"), (True, "PENDING")):
+        extra = InspectionPlan(
+            project_id=world["project"].id,
+            name="DEMO 人員母體",
+            is_archived=archived,
+            created_by=world["admin_user"].id,
+            updated_by=world["admin_user"].id,
+        )
+        db_session.add(extra)
+        db_session.flush()
+        db_session.add(
+            InspectionTask(
+                project_id=world["project"].id,
+                plan_id=extra.id,
+                name="DEMO 歸屬",
+                status=status,
+                assignee_id=person.id,
+                completed_by=(
+                    world["field_user_two"].id
+                    if status == "COMPLETED"
+                    else None
+                ),
+                created_by=world["admin_user"].id,
+                updated_by=world["admin_user"].id,
+            )
+        )
+    db_session.commit()
+    console = world["admin"].get(PATH, params={"view": "people"})
+    existing = world["admin"].get("/api/v1/admin/dashboard/engineers")
+    assert console.status_code == existing.status_code == 200
+    assert {p["user_id"] for p in console.json()["items"]} == {
+        p["user_id"] for p in existing.json()["items"]
+    }
+
+
+def test_review_chips_do_not_filter_overview(db_session, make_client):
+    """R2：單選晶片只篩清單，其他晶片數不因當前選取消失。"""
+    world = _dashboard_fixture(db_session, make_client)
+    actor = world["admin_user"].id
+    db_session.add(
+        Project(
+            project_code="DEMO-NO-PM",
+            name="DEMO 待指定",
+            client_name="DEMO",
+            site_location="DEMO",
+            created_by=actor,
+            updated_by=actor,
+        )
+    )
+    db_session.commit()
+    client = world["admin"]
+    baseline = client.get(PATH).json()["summary"]
+    assert baseline["no_manager_count"] > 0
+    filtered = client.get(PATH, params={"anomaly": "overdue"}).json()
+    assert filtered["summary"] == baseline
+    assert filtered["filtered_project_count"] == len(filtered["items"])
+
+
+def test_review_active_member_count_and_completion_total(
+    db_session, make_client
+):
+    """R3/R4：只計啟用成員，歷史完成率須提供真正分母。"""
+    world = _dashboard_fixture(db_session, make_client)
+    world["field_user"].is_active = False
+    pid = world["project"].id
+    member = (
+        db_session.query(ProjectMember)
+        .filter_by(project_id=pid, user_id=world["field_user_two"].id)
+        .one()
+    )
+    member.role = "manager"
+    db_session.commit()
+    client = world["admin"]
+    original = client.get("/api/v1/projects").json()["items"]
+    expected = next(p for p in original if p["id"] == str(pid))
+    row = client.get(PATH).json()["items"][0]
+    assert row["member_count"] == expected["member_count"]
+    assert row["completion_denominator_count"] == 4
+    group = client.get(PATH, params={"view": "managers"}).json()["items"][0]
+    assert group["completion_denominator_count"] == 4
+
+
+def test_review_archived_overview_and_closed_anomaly(db_session, make_client):
+    """ADM-R62：封存列保留歷史，概況永遠排除；結案不列缺經理。"""
+    world = _dashboard_fixture(db_session, make_client)
+    project = world["project"]
+    client = world["admin"]
+    project.lifecycle_state = "ARCHIVED"
+    db_session.commit()
+    data = client.get(PATH, params={"lifecycle": "all"}).json()
+    assert data["summary"]["completed_count"] == 0
+    assert data["items"][0]["completed_count"] == 2
+    project.lifecycle_state = "CLOSED"
+    for member in db_session.query(ProjectMember):
+        member.role = "viewer"
+    db_session.commit()
+    data = client.get(PATH, params={"anomaly": "no_manager"}).json()
+    assert data["items"] == []
+    assert data["summary"]["no_manager_count"] == 0
+
+
+def test_review_cursor_overflow_and_nul_rejected(db_session, make_client):
+    """不信任游標中的整數、識別字或PostgreSQL不接受的NUL。"""
+    from app.services.projects_console import _encode
+
+    world = _dashboard_fixture(db_session, make_client)
+    context = ["projects", "current", None, "anomalies", None, None, None]
+    for params in (
+        {"q": "DEMO\x00"},
+        {
+            "cursor": _encode(
+                [context, 2**100, "DEMO", str(world["project"].id)]
+            )
+        },
+        {"cursor": _encode([context, 0, "DEMO", "not-an-id"])},
+        {
+            "cursor": _encode(
+                [context, 0, "DEMO\x00", str(world["project"].id)]
+            )
+        },
+    ):
+        result = world["admin"].get(PATH, params=params)
+        assert result.status_code == 422, result.text
+
+
+def test_review_unmanaged_and_field_activity(db_session, make_client):
+    """共用經理母體與現場時間，不以基本資料更新偽裝最後動靜。"""
+    world = _dashboard_fixture(db_session, make_client)
+    person = world["field_user"]
+    project = world["project"]
+    for member in db_session.query(ProjectMember):
+        member.role = "manager" if member.user_id == person.id else "viewer"
+    person.account_activation = "pending_invitation"
+    task = (
+        db_session.query(InspectionTask).filter_by(status="IN_PROGRESS").one()
+    )
+    when = utc_now() - timedelta(hours=1)
+    task.started_at = when
+    db_session.commit()
+    client = world["admin"]
+    unmanaged = client.get("/api/v1/admin/projects/unmanaged")
+    assert unmanaged.status_code == 200, unmanaged.text
+    assert str(project.id) in {p["id"] for p in unmanaged.json()["items"]}
+    row = client.get(PATH).json()["items"][0]
+    from datetime import datetime
+
+    assert (
+        datetime.fromisoformat(row["last_activity_at"].replace("Z", "+00:00"))
+        == when
+    )
+    project.lifecycle_state = "CLOSED"
+    db_session.commit()
+    assert client.get("/api/v1/admin/projects/unmanaged").json()["items"] == []
