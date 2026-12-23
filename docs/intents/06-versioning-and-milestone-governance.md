@@ -172,8 +172,9 @@ Milestone 不代表 Sprint、開發者、Priority、Effort 或 Issue 狀態；**
 | 支援中心第一批（#965） | 0.7.x | 依負責人指示（2026-12-11，[#965](https://github.com/speko-tw/inspect-flow/issues/965)）排入 0.7.x |
 | 郵件能力（#1208～#1213、#966）與申請加入選配（#1214） | 郵件底座、email 驗證、密碼重設／變更、邀請及逾期彙整歸 0.7.x；#1214 歸 0.8.x | 依負責人 2026-12-21 指示（[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)）；選配申請預設關閉，不代表公開註冊 |
 | Docker 試用部署（#758）與客戶伺服器部署上線（#109、#769、#86、#98、#220、#872） | Docker image、Compose、試用安裝說明依負責人指示（2026-10-27，[#758](https://github.com/speko-tw/inspect-flow/issues/758)）歸 0.6.x；客戶伺服器部署與上線依負責人指示（2026-11-29，[#871](https://github.com/speko-tw/inspect-flow/issues/871)）歸 0.7.x；客戶伺服器正式部署與上線範圍見上列 0.7.x 路線圖 | 試用 Docker 安裝見 [安裝說明](../deployment/pilot-install.md) |
+| 公司 Microsoft 帳號登入（#1244） | 0.7.x | 依負責人 2026-12-24 指示（[#1244](https://github.com/speko-tw/inspect-flow/issues/1244#issuecomment-8003922734)）排入 0.7.x，預計接在申請加入之後；第一段只有登入與本人資料帶入，業主 IT 的應用程式註冊與同意是前置，未備齊時功能做完預設關閉即可發版 |
 
-規格索引標為「延後」的能力（例如 `external-identity-sync`）排進路線圖前**不**開 Issue，因此不需要 Milestone；決定要做時，再依 [VG-06](#vg-06)（新增系列的條件）或排入 1.0 之後的版本。（依據：負責人決定（2026-09-27））
+規格索引標為「延後」的能力排進路線圖前**不**開 Issue，因此不需要 Milestone；決定要做時，再依 [VG-06](#vg-06)（新增系列的條件）或排入 1.0 之後的版本。（依據：負責人決定（2026-09-27））`external-identity-sync` 的第一段（公司帳號登入，#1244）已依負責人 2026-12-24 指示排進 0.7.x；其第二段（通訊錄搜尋、離職同步）仍屬延後，未排入前不開 Issue。
 
 <a id="vg-09"></a>
 **VG-09：Issue 跨多個版本先判斷能否拆分**
