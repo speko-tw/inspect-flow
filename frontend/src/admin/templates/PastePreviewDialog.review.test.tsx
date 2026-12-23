@@ -98,3 +98,91 @@ it('#1254 R1 第 51 列之後的錯誤可以看到列號與原因', () => {
     ),
   ).toBeInTheDocument()
 })
+
+const HEADED = [
+  '項次\t檢查項目\t檢查標準\t檢查結果',
+  '1\t管路外觀\t無漏水\t',
+  '2\t支架\t無鬆脫\t',
+  '3\t接地\t連續\t',
+].join('\n')
+const HEADER_LINE_REMOVED = HEADED.split('\n').slice(1).join('\n')
+
+function addedTitles(confirmed: ReturnType<typeof vi.fn>) {
+  const parsed = confirmed.mock.calls[0][0] as ParsedBatch
+  return parsed.rows.map((row) => [row.title, row.standard])
+}
+
+it('#1254 R2 貼上後刪掉標題列，三筆資料原樣加入', () => {
+  const confirmed = vi.fn()
+  render(<Preview initial={HEADED} onConfirm={confirmed} />)
+  expect(screen.getByText('將加入 3 列')).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('貼上表格資料內容'), {
+    target: { value: HEADER_LINE_REMOVED },
+  })
+  expect(screen.getByText('將加入 3 列')).toBeInTheDocument()
+  expect(
+    screen.getByRole('checkbox', { name: '第一列是標題，不加入' }),
+  ).not.toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: '加入項次' }))
+  expect(addedTitles(confirmed)).toEqual([
+    ['管路外觀', '無漏水'],
+    ['支架', '無鬆脫'],
+    ['接地', '連續'],
+  ])
+})
+
+it('#1254 R2 使用者手動切換後只改一個字，選擇保留', () => {
+  const confirmed = vi.fn()
+  render(<Preview initial={HEADED} onConfirm={confirmed} />)
+  const box = () =>
+    screen.getByRole('checkbox', { name: '第一列是標題，不加入' })
+  fireEvent.click(box())
+  fireEvent.click(box())
+  expect(box()).toBeChecked()
+  fireEvent.change(screen.getByLabelText('貼上表格資料內容'), {
+    target: { value: HEADED.replace('無漏水', '無滲漏') },
+  })
+  expect(box()).toBeChecked()
+  expect(screen.getByText('將加入 3 列')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '加入項次' }))
+  expect(addedTitles(confirmed)[0]).toEqual(['管路外觀', '無滲漏'])
+})
+
+it('#1254 R2 使用者勾選後刪掉標題列，取消勾選並提示', () => {
+  const confirmed = vi.fn()
+  render(<Preview initial={HEADED} onConfirm={confirmed} />)
+  const box = () =>
+    screen.getByRole('checkbox', { name: '第一列是標題，不加入' })
+  fireEvent.click(box())
+  fireEvent.click(box())
+  fireEvent.change(screen.getByLabelText('貼上表格資料內容'), {
+    target: { value: HEADER_LINE_REMOVED },
+  })
+  expect(box()).not.toBeChecked()
+  expect(screen.getByText(/標題列已不在/)).toBeInTheDocument()
+  expect(screen.getByText('將加入 3 列')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '加入項次' }))
+  expect(addedTitles(confirmed)).toHaveLength(3)
+})
+
+it('#1254 R2 No.、項目、檢查方法標題自動對應', () => {
+  render(
+    <Preview
+      initial={'No.\t項目\t檢查標準\t檢查方法\n1\t管路\t無漏水\t目視'}
+    />,
+  )
+  expect(screen.getByLabelText('第 1 欄對應')).toHaveValue('skip')
+  expect(screen.getByLabelText('第 2 欄對應')).toHaveValue('title')
+  expect(screen.getByLabelText('第 4 欄對應')).toHaveValue('instruction')
+  expect(screen.getByRole('button', { name: '加入項次' })).toBeEnabled()
+})
+
+it('#1254 R2 只是欄位未確認時，說明指出哪一欄', () => {
+  render(
+    <Preview initial={'檢查項目\t檢查標準\t自訂欄\n管路\t無漏水\t重要內容'} />,
+  )
+  const button = screen.getByRole('button', { name: '加入項次' })
+  expect(button).toBeDisabled()
+  expect(button).toHaveAccessibleDescription(/第 3 欄/)
+  expect(button).not.toHaveAccessibleDescription(/無法解析/)
+})

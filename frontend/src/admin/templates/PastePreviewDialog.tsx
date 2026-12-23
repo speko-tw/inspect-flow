@@ -89,6 +89,8 @@ export function PastePreviewDialog({
   )
   function changeText(value: string, replaced = false) {
     const next = parseBatchRows(value)
+    const hasHeader = (batch: ParsedBatch | null) =>
+      Boolean(batch?.headerDetected || batch?.headerUncertain)
     if (
       parsed?.columns?.length &&
       (replaced || next.columns?.length !== parsed.columns.length)
@@ -96,11 +98,22 @@ export function PastePreviewDialog({
       setOptions({})
       setMappingNotice('欄位對應已重新判斷，請再確認。')
     } else if (parsed?.columns?.length) {
+      // 只固定使用者可能手動改過的欄位對應；標題列是否略過由
+      // 使用者親自勾選的值決定，自動偵測的結果每次重新判斷。
+      const headerGone =
+        options.firstRowIsHeader !== undefined &&
+        hasHeader(parsed) &&
+        !hasHeader(next)
       setOptions((current) => ({
         ...current,
         columns: current.columns ?? parsed.columns,
-        firstRowIsHeader: current.firstRowIsHeader ?? parsed.headerDetected,
+        firstRowIsHeader: headerGone ? undefined : current.firstRowIsHeader,
       }))
+      if (headerGone) {
+        setMappingNotice(
+          '標題列已不在，已取消「第一列是標題，不加入」，請確認第一列是資料。',
+        )
+      }
     }
     onTextChange(value)
   }
@@ -120,8 +133,11 @@ export function PastePreviewDialog({
 
   let disabledReason: string | undefined
   if (!parsed) disabledReason = '請先貼上或輸入表格資料。'
-  else if (parsed.parseError) {
+  else if (parsed.parseError && !parsed.columns) {
     disabledReason = '資料格式無法解析，請修正後再加入。'
+  } else if (parsed.parseError) {
+    // 欄位對應尚未確認不是格式錯誤，直接指出還要處理哪幾欄。
+    disabledReason = `請先確認欄位對應：${parsed.parseError}`
   } else if (!parsed.rows.length) disabledReason = '沒有可加入的列。'
   else if (requireValid && errorRows) {
     disabledReason = '請先修正預覽標出的列，再加入項次。'

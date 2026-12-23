@@ -33,6 +33,7 @@ const aliases: Record<PasteColumn, string[]> = {
     '項目名稱',
     '查核項目',
     '檢查內容',
+    '項目',
   ],
   judgment: ['判定', 'judgment', 'type', '判定類型'],
   standard: [
@@ -48,9 +49,9 @@ const aliases: Record<PasteColumn, string[]> = {
   ],
   unit: ['單位', 'unit'],
   photos: ['照片至少', '至少照片數', '照片', 'photos', 'photo'],
-  instruction: ['說明', 'instruction', 'note', '備註', '注意事項'],
+  instruction: ['說明', 'instruction', 'note', '備註', '注意事項', '檢查方法'],
   unconfirmed: [],
-  skip: ['項次', '序號', '編號', '檢查結果', '查核結果', '結果'],
+  skip: ['項次', 'no.', 'no', '序號', '編號', '檢查結果', '查核結果', '結果'],
 }
 
 /** 正規化全半形及補充括號，不把標題中的說明當成不同欄位。 */
