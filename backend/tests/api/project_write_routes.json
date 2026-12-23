@@ -340,13 +340,38 @@
     "policy": "report"
   },
   {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}/document-number:default",
+    "policy": "report"
+  },
+  {
     "method": "PATCH",
     "path": "/api/v1/projects/{project_id}/reports/{report_id}/form",
     "policy": "report"
   },
   {
+    "method": "PUT",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}/selections",
+    "policy": "report"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}:discard",
+    "policy": "report"
+  },
+  {
     "method": "POST",
     "path": "/api/v1/projects/{project_id}/reports/{report_id}:generate",
+    "policy": "report"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}:issue",
+    "policy": "report"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}:revise",
     "policy": "report"
   },
   {
