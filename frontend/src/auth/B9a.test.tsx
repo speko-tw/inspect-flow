@@ -79,8 +79,9 @@ describe('B9a 登入類呈現與當欄重驗', () => {
     fireEvent.change(account, { target: { value: 'valid' } })
     expect(account).toHaveAttribute('aria-invalid', 'false')
     expect(screen.queryByText('請輸入帳號名稱或 Email。')).toBeNull()
-    expect(screen.getByRole('link', { name: '需要協助？' })).toHaveClass(
-      'btn-text',
+    expect(screen.getByRole('link', { name: '需要協助？' })).toHaveAttribute(
+      'href',
+      '/support',
     )
     expect(screen.queryByRole('navigation')).toBeNull()
   })
