@@ -193,7 +193,8 @@ def test_new_draft_saves_selection_and_filters_source_storage(db_session):
     assert response.status_code == 201, response.text
     detail = client.get(f"{base}/{response.json()['id']}").json()
     assert detail["name"]
-    assert detail["text_fields"]["header.report.date"]
+    assert detail["defaults"]["header.report.date"]
+    assert "header.report.date" not in detail["text_fields"]
     assert len(detail["selections"]) == len(detail["coverage"]) == 1
     assert set(detail["coverage"][0]) == {
         "id",
@@ -277,3 +278,24 @@ def test_number_check_and_apply_use_same_normalization(db_session):
         "document_number": "DEMO-HV-FCV-001",
     }
     assert client.post(f"{prefix}:default", json=body).status_code == 409
+
+
+def test_default_report_date_is_generation_day_in_taipei(db_session):
+    from datetime import UTC, datetime
+
+    from app.services.report_docx_values import RenderContext, field_value
+    from app.services.report_view_model import build_report_view_model
+
+    world, _, _ = _context(db_session)
+    report = world["report"]
+    model = build_report_view_model(
+        db_session,
+        report.id,
+        generated_by=report.created_by,
+        generated_at=datetime(2026, 12, 23, 16, 5, tzinfo=UTC),
+    )
+    assert (
+        field_value("report.date", RenderContext(model), preview=True)
+        == "2026-12-24"
+    )
+    assert report.text_overrides_json == {}

@@ -472,9 +472,7 @@ def create_project_report(
             }
             defaults = form_defaults(project, tree.items, ids)
             report.name_override = defaults.pop("name")
-            report.text_overrides_json = {
-                "header.report.date": defaults["header.report.date"]
-            }
+            report.text_overrides_json = {}
         db.commit()
     except IntegrityError as exc:
         db.rollback()

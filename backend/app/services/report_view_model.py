@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -213,6 +214,10 @@ def build_report_view_model(
             "document_number": series.document_number,
             "revision": report.revision,
             "revision_label": report.revision_label,
+            # #907：未人工覆寫時採本次產製當天；日期進入快照後固定。
+            "date": generated_at.astimezone(ZoneInfo("Asia/Taipei"))
+            .date()
+            .isoformat(),
             "form_revision": report.form_revision,
             "name": report.name_override,
             "text_fields": dict(report.text_overrides_json or {}),

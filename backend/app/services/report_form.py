@@ -66,7 +66,7 @@ def editable_fields(db: Session, report: Report) -> list[dict]:
         "project.business_number": "印在自主檢查表內。",
         "company.client": "目前內建樣板未印業主；自訂樣板可映射。",
         "project.location": "目前內建樣板未印工程地點；檢查位置依紀錄帶出。",
-        "report.date": "印在頁首，與逐筆查核日期不同。",
+        "report.date": "印在頁首；未修改時採產製當天，與逐筆查核日期不同。",
     }
     return [
         {

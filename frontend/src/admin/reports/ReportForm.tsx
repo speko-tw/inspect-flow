@@ -103,14 +103,7 @@ export default function ReportForm({
           detail.id,
           currentRevision,
           name,
-          {
-            ...(detail.defaults['header.report.date']
-              ? {
-                  'header.report.date': value('header.report.date'),
-                }
-              : {}),
-            ...fields,
-          },
+          fields,
         )
         setRevision(response.form_revision)
         setSaved(JSON.stringify([name, number, fields]))
