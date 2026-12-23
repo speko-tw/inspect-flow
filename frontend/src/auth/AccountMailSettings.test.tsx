@@ -2,7 +2,7 @@
 // 驗證措辭依伺服器回應（dry-run 不說已寄出）、新密碼不在這一頁收、
 // 錯誤碼各有白話訊息。
 
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -120,7 +120,8 @@ describe('登入信箱區塊', () => {
     expect(await screen.findByText(/目前密碼錯誤/)).toBeVisible()
     const field = screen.getByLabelText(/目前密碼/)
     expect(field).toHaveAttribute('aria-invalid', 'true')
-    expect(field).toHaveFocus()
+    // 焦點由 passive effect 移動，需等實際焦點到位再驗收。
+    await waitFor(() => expect(field).toHaveFocus())
   })
 
   it('有待確認的新信箱時顯示提示', () => {
