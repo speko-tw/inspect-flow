@@ -555,6 +555,37 @@ class TestFallback:
         # 已轉 ready，不能再當成待接受邀請處理。
         assert client.post(f"{USERS}/{uid}/invitations").status_code == 409
 
+    @pytest.mark.parametrize(
+        ("status", "category"),
+        [
+            ("queued", None),
+            ("failed", "delivery_unknown"),
+            ("failed", "connection_failed"),
+        ],
+    )
+    def test_works_for_any_delivery_status(
+        self,
+        db_session,
+        make_client,
+        mail_on,
+        status,
+        category,
+    ):
+        """AUT-AC93：不必等寄送失敗；排隊中的信改用後不得寄出。"""
+        _admin, client = admin_client(db_session, make_client)
+        uid = new_person(client).json()["id"]
+        delivery = db_session.scalar(select(MailDelivery))
+        delivery.status = status
+        delivery.error_category = category
+        db_session.commit()
+
+        response = client.post(f"{USERS}/{uid}/invitation-fallback")
+
+        assert response.status_code == 200
+        assert response.json()["temporary_password"]
+        run_worker(db_session)
+        assert mail_on == []
+
     def test_works_when_mail_is_dry_run_without_waiting(
         self,
         db_session,

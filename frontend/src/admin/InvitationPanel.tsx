@@ -33,7 +33,7 @@ export function invitationSummary(invitation: InvitationInfo): string {
     case 'queued':
       return '邀請信已排入寄送，還沒寄出。稍後重新整理可看到結果。'
     case 'sent':
-      return `邀請信已在 ${sentAt} 寄出，連結有效到 ${formatTime(invitation.expires_at ?? null)}。本人設定密碼後才能登入。`
+      return `邀請信已在 ${sentAt} 寄出，連結有效到 ${formatTime(invitation.expires_at ?? null)}。本人設定密碼後才能登入。收不到信時，可以重寄或改用臨時密碼。`
     case 'dry_run':
       return `這個環境只模擬寄信（${sentAt}），沒有真的寄出邀請信。請改用臨時密碼交給本人。`
     case 'failed': {
@@ -45,7 +45,7 @@ export function invitationSummary(invitation: InvitationInfo): string {
       return `邀請信寄送失敗（${reason}）。可以重寄，或改用臨時密碼。`
     }
     case 'expired':
-      return '邀請連結已過期或失效。請重寄邀請。'
+      return '邀請連結已過期或失效。可以重寄邀請，或改用臨時密碼。'
     case 'revoked':
       return '邀請已撤銷，舊連結不能再用。可以重新寄送邀請，或改用臨時密碼。'
   }
@@ -150,7 +150,7 @@ export function InvitationPanel({
           title={`改用臨時密碼給 ${name}？`}
         >
           <p>
-            邀請會撤銷，系統產生一組臨時密碼，只顯示一次，請你轉交給本人。本人第一次登入必須改成自己的密碼。
+            邀請會撤銷，已寄出的連結立刻失效。系統產生一組臨時密碼，只顯示一次，請你轉交給本人。本人第一次登入必須改成自己的密碼。
           </p>
         </ConfirmBox>
       ) : null}

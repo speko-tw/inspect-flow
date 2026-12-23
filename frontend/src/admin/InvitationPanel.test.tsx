@@ -119,10 +119,21 @@ describe('邀請操作', () => {
     await waitFor(() => expect(onRevoke).toHaveBeenCalledTimes(1))
   })
 
-  it('改用臨時密碼要先確認，說明只顯示一次', async () => {
-    const { onFallback } = setup({ state: 'dry_run' })
+  // AUT-R46：待接受期間不論寄送狀態都能改用，不必等寄送失敗。
+  it.each([
+    'queued',
+    'sent',
+    'dry_run',
+    'failed',
+    'expired',
+    'revoked',
+  ] as const)('%s：改用臨時密碼要先確認', async (state) => {
+    const { onFallback } = setup({ state })
     fireEvent.click(screen.getByRole('button', { name: '改用臨時密碼' }))
-    expect(screen.getByText(/只顯示一次/)).toBeVisible()
+    expect(onFallback).not.toHaveBeenCalled()
+    expect(
+      screen.getByText(/連結立刻失效.*只顯示一次.*第一次登入必須改/),
+    ).toBeVisible()
     fireEvent.click(screen.getAllByRole('button', { name: '改用臨時密碼' })[1])
     await waitFor(() => expect(onFallback).toHaveBeenCalledTimes(1))
   })

@@ -210,9 +210,10 @@ def switch_to_temporary_password(
 ) -> None:
     """AUT-R46 後備：撤銷邀請、帳號轉 ready，改用一次性臨時密碼。
 
-    off、dry-run 與確認寄送失敗都可用；密碼由呼叫端產生並只在回應
-    顯示一次。``user.invitation_revoked`` 與 ``user.password_set`` 在
-    同一交易，操作者是目前管理者（ALG-R40）。
+    待接受期間不論寄送狀態都可用（負責人指示，#1212）：信顯示已寄出
+    不代表本人收得到。密碼由呼叫端產生並只在回應顯示一次。
+    ``user.invitation_revoked`` 與 ``user.password_set`` 在同一交易，
+    操作者是目前管理者（ALG-R40）。
     """
     _require_pending(user)
     invitation = active_invitation(db, user)
