@@ -202,6 +202,15 @@ export default function ProjectHomePage() {
         (primary !== 'complete_reinspection' ||
           canViewProgress ||
           canViewPlanning))
+  // ADM-R16：保留唯一主要步驟，報告另作有權限者的次要提示。
+  const reportStep = summary?.next_steps.find(
+    (step) => step.code === 'create_report',
+  )
+  const showReportReminder =
+    (summary?.project.lifecycle_state ?? 'ACTIVE') === 'ACTIVE' &&
+    primary !== 'create_report' &&
+    reportStep?.pending === true &&
+    summary?.viewer_permission_codes.includes('report.generate') === true
   const progressFallback = canViewProgress ? '/progress' : '/planning'
   const currentFeedback = feedback?.projectId === projectId ? feedback : null
   const projectNotice = currentFeedback?.notice ?? ''
@@ -346,6 +355,21 @@ export default function ProjectHomePage() {
                     </Link>
                   </>
                 )}
+              </section>
+            )}
+            {showReportReminder && (
+              <section
+                aria-labelledby="project-report-reminder-heading"
+                className="project-report-reminder"
+              >
+                <div>
+                  <h3 id="project-report-reminder-heading">報告提示</h3>
+                  <p>可以出報告了</p>
+                  <p>還有 {reportStep?.count} 件已完成的查核可以放進報告。</p>
+                </div>
+                <Link className="btn" to={`${base}/reports`}>
+                  前往報告
+                </Link>
               </section>
             )}
             {/* IP-R09：草稿僅供同專案工程師以上或 Admin 查看；其他

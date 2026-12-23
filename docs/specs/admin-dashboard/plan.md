@@ -230,3 +230,8 @@ ADM-R86～R88、ADM-AC86～AC89，由 #1210／#1212 更新待確認 email、邀�
 ## #1245／#1248：日誌與完成後導覽
 
 協調者判斷，可推翻（非負責人裁定）。依兩張 issue 的驗收條件，同一張 PR 修復正式 uvicorn 入口的應用日誌、來源 IP 與專案「下一步」，保持報告 API／表單及權限不變。以實際子程序 stdout、可信／不可信代理、報告來源選取與重查後提示、四角色元件測試及 Chrome 真後端走查驗收。CI check 納入既有 Docker、示範資料、照片修正 jobs；PDF workflow 保持獨立，整合建議與等待時間影響記在 PR。
+
+
+### PR #1253 第 1 輪修正
+
+協調者判斷，可推翻，非負責人裁定。`frontend/src/admin/projectHome/ProjectHomePage.tsx`／`.css` 僅對可產生報告者並列次要提示，保留主要步驟優先序、不重複、不對結案／封存提示；元件與真後端 Chrome 驗四角色、375／1280 深淺色。同步手冊、Q&A、DEMO；CI Docker timeout 依近期實際耗時設定。不新增 migration；後端受影響測試序列執行，完整 gate 交 CI。
