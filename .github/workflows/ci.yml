@@ -54,7 +54,9 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - run: make setup-backend
-      - run: make check-env check-version check-licenses check-backend-static
+      - run: >-
+          make check-env check-version check-doc-links
+          check-licenses check-backend-static
 
   backend-sqlite:
     runs-on: ubuntu-latest

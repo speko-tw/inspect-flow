@@ -2,7 +2,7 @@
 
 **代碼**：`FUI`　**Phase**：P1、P3　**狀態**：部分凍結
 **前置規格**：`inspection-planning`、`state-machines`、`authentication`、`domain-model`、`api-conventions`
-**引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-10](../../intents/02-principles.md#pr-10)、[KD-21](../../intents/03-decisions-and-stack.md#kd-21)、[KD-12](../../intents/03-decisions-and-stack.md#kd-12)、[06 路線圖](../../intents/06-versioning-and-milestone-governance.md#roadmap)、[KD-58](../../intents/03-decisions-and-stack.md#kd-58)、[KD-69](../../intents/03-decisions-and-stack.md#kd-69)、[權限表](../../intents/07-permission-model.md#permission-table)、[KD-12](../../intents/03-decisions-and-stack.md#kd-12)
+**引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-10](../../intents/02-principles.md#pr-10)、[KD-21](../../intents/03-decisions-and-stack.md#kd-21)、[KD-12](../../intents/03-decisions-and-stack.md#kd-12)、[06 路線圖](../../intents/06-versioning-and-milestone-governance.md#roadmap)、[KD-58](../../intents/03-decisions-and-stack.md#kd-58)、[KD-78](../../intents/03-decisions-and-stack.md#kd-78)、[權限表](../../intents/07-permission-model.md#permission-table)、[KD-12](../../intents/03-decisions-and-stack.md#kd-12)
 **被擋議題**：無。`KD-12` 已裁定；Plan／Task 行為依已凍結的 `state-machines` 與 `inspection-planning`。
 **凍結範圍**：我的任務與查核入口涵蓋專案查核人員以上，工程師被指派後可在我的任務看到並完成查核（FUI-R02、FUI-R04～R06、FUI-AC08、FUI-AC17；依據負責人裁定（2026-12-15，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7720731381)），見 [KD-78](../../intents/03-decisions-and-stack.md#kd-78)）；分頁、排序與草稿安全沿既有契約。未列入者為草稿。
 
@@ -60,7 +60,7 @@
 
 本規格不新增資料實體或欄位。`Inspection Task`、Task 項目與 `Task Requirement Snapshot` 沿用 [domain-model](../domain-model/spec.md)；Project、Task 地點與派任務規則沿用 [inspection-planning](../inspection-planning/spec.md)；狀態與轉換沿用 [state-machines](../state-machines/spec.md)。Task Requirement Snapshot 建立時保存需求；依 KD-55 核准的文字更正例外由 Task API 回傳更新後內容，Field 只呈現伺服器權威資料，不自行修改或還原快照。Task 地點使用 Task 回應內嵌的分區 `{id, name}` 與 `location_text`；Field 不呼叫分區列表 API，也不要求 `project_zone.read`。無分區時只顯示 `location_text`。
 
-排序使用 `Inspection Task.dispatched_at`，首次派送時記錄伺服器時間；既有非 DRAFT Task 以 `created_at` 近似回填，細節見 [DOM-R56](../domain-model/spec.md#plan-task-與需求快照-部分凍結)、[IP-R11](../inspection-planning/spec.md#需求) 與 #416。
+排序使用 `Inspection Task.dispatched_at`，首次派送時記錄伺服器時間；既有非 DRAFT Task 以 `created_at` 近似回填，細節見 [DOM-R56](../domain-model/spec.md#plantask-與需求快照部分凍結)、[IP-R11](../inspection-planning/spec.md#需求) 與 #416。
 
 ## 介面
 
