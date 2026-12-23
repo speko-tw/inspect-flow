@@ -10,7 +10,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.engine import get_session_factory
-from app.models import AuditLog, ProjectMember
+from app.models import AuditLog
+from app.services.permissions import has_only_legacy_memberships
 
 CONVERSION_EVENT = "user.permission_migrated"
 logger = logging.getLogger(__name__)
@@ -20,15 +21,9 @@ def warn_if_permission_cutover_pending() -> None:
     """#1237：僅提醒整庫尚未轉換的舊成員；檢查失敗也不阻擋啟動。"""
     try:
         with get_session_factory()() as session:
-            has_members = session.scalar(select(ProjectMember.id).limit(1))
-            if has_members is None:
-                return
-            has_roles = session.scalar(
-                select(ProjectMember.id)
-                .where(ProjectMember.role.is_not(None))
-                .limit(1)
-            )
-            if has_roles is not None or prior_conversion_events(session):
+            if not has_only_legacy_memberships(
+                session
+            ) or prior_conversion_events(session):
                 return
     except (SQLAlchemyError, OSError):
         # 不輸出例外：資料庫錯誤可能夾帶連線資訊或參數。

@@ -11,6 +11,20 @@ from sqlalchemy.orm import Session
 from app.db.clock import utc_now
 from app.main import create_app
 from app.models import AuditLog, ProjectMember
+from app.services.permissions import has_only_legacy_memberships
+
+
+def test_cutover_inventory_does_not_flush_pending_role_changes(perm_world):
+    db = perm_world.db
+    db.execute(update(ProjectMember).values(role=None))
+    db.commit()
+    member = db.scalars(select(ProjectMember)).first()
+    assert member is not None
+    member.role = "viewer"
+    assert has_only_legacy_memberships(db) is True
+    assert member in db.dirty
+    db.flush()
+    assert has_only_legacy_memberships(db) is False
 
 
 @pytest.mark.parametrize("state", ["legacy", "fixed", "mixed", "converted"])
