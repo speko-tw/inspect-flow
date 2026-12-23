@@ -10,7 +10,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { HttpError, SERVER_ERROR_MESSAGE } from '../../http'
-import ReportPreviewPage from './ReportPreviewPage'
+import { ReportSourcePicker as ReportPreviewPage } from './ReportPreviewPage'
 import {
   generateReport,
   getReportPreviewSources,

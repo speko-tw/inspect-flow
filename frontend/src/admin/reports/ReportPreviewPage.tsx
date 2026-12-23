@@ -58,14 +58,25 @@ function summarize(items: SelectableItem[]) {
  * 專案報告頁：在前端暫存勾選，按「產生報告」才送出並建立一份預覽。
  * `canGenerate` 與後端產製端點的授權一致（project_inspection_item.edit）。
  */
-export default function ReportPreviewPage({
+export function ReportSourcePicker({
   canGenerate = false,
+  busy = false,
+  onContinue,
+  onReturn,
+  initialSelections = [],
 }: {
   canGenerate?: boolean
+  busy?: boolean
+  onContinue?: (
+    items: ReportPreviewItem[],
+    excluded: Set<string>,
+  ) => Promise<void>
+  onReturn?: () => void
+  initialSelections?: string[]
 }) {
   const { projectId = '' } = useParams()
   const generation = useReportGeneration(projectId)
-  const [choosing, setChoosing] = useState(false)
+  const [choosing, setChoosing] = useState(Boolean(onContinue))
   const [draft, setDraft] = useState<ReportPreviewFilters>(EMPTY_FILTERS)
   const [filters, setFilters] = useState<ReportPreviewFilters>(EMPTY_FILTERS)
   const [items, setItems] = useState<SelectableItem[]>([])
@@ -96,6 +107,7 @@ export default function ReportPreviewPage({
   const dateErrorRef = useRef<HTMLParagraphElement>(null)
   const sourceErrorRef = useRef<HTMLParagraphElement>(null)
   const focusSourceError = useRef(false)
+  const initialIds = useRef(initialSelections)
 
   useEffect(() => {
     if (!dateError) return
@@ -113,7 +125,12 @@ export default function ReportPreviewPage({
       .then((result) => {
         if (!active) return
         setSourceError(null)
-        setItems(result.items.map((item) => ({ ...item, selected: false })))
+        setItems(
+          result.items.map((item) => ({
+            ...item,
+            selected: initialIds.current.includes(item.id),
+          })),
+        )
         setExcludedCaptionIds(new Set())
         if (Object.values(filters).every((value) => !value)) {
           setFilterOptions(result.items)
@@ -154,7 +171,7 @@ export default function ReportPreviewPage({
     [items],
   )
   const totals = summarize(items)
-  const generating = generation.run.phase === 'generating'
+  const generating = busy || generation.run.phase === 'generating'
   const eligibleItems = items.filter((item) => item.eligible)
   const levels = new Set(eligibleItems.map((item) => item.inspection_level))
   const canSelectAll = levels.size <= 1
@@ -289,7 +306,7 @@ export default function ReportPreviewPage({
         </div>
         <button
           className="report-preview-return"
-          onClick={() => setChoosing(false)}
+          onClick={() => (onReturn ? onReturn() : setChoosing(false))}
           type="button"
         >
           返回報告
@@ -516,14 +533,20 @@ export default function ReportPreviewPage({
           className="report-preview-generate"
           disabled={!canGenerate || totals.items === 0 || generating}
           onClick={() =>
-            void generation.generate(
+            void (onContinue ?? generation.generate)(
               items.filter((item) => item.selected),
               excludedCaptionIds,
             )
           }
           type="button"
         >
-          {generating ? '產生中…' : '產生報告'}
+          {generating
+            ? onContinue
+              ? '保存中…'
+              : '產生中…'
+            : onContinue
+              ? '下一步：填寫報告資料'
+              : '產生報告'}
         </button>
         <span
           className="report-preview-generate-help"
@@ -806,3 +829,5 @@ function PhotoDialog({
     </dialog>
   )
 }
+
+export { default } from './ReportWorkspace'

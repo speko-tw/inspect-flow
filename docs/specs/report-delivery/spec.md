@@ -66,7 +66,7 @@ RPT-R08 欄位目錄（可修改範圍只限本報告表單值；查核來源結
 | 編號 | 需求 | 強度 | 依據 |
 |---|---|---|---|
 | RPT-R09 | 公司角色 Company **必須**依專案既有設定建立預設帶入；報告人得在本份 Report 為每個角色選擇一個符合 DOM-R84 候選範圍的 Company，或只覆寫本份報告公司欄值，此選擇與覆寫不回寫 Project、ProjectCompany 或 Company。角色無預設時，報告人得明確選擇或留空；每個角色在單一 Report 至多一家公司，同一家公司可對應多角色。Company 的 Logo、完整名稱、英文名稱、統一編號、地址、電話、傳真、email、網站均為選填；有值才輸出，未填不印。Report 快照**必須**保存通用角色鍵、Company ID、預填與覆寫欄值及來源修訂；既有快照不可變，來源變更依 RPT-R12、RPT-R14 標示過期並守住重產／核發檢查。既裁定部分依[負責人裁定 #873](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264571526)及[負責人追加裁定 #873](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)。依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)定稿：專案設定為首順位；第二順位只以啟用中的出報告者 `User.company_id` 作「本公司」候選，`Project.company_role` 現行只將 `contractor`→`contractor`、`supervisor`→`supervisor`，未知值不猜，報告人可更改。第三順位僅對 `owner` 顯示 `Project.client_name` 名稱建議；不以 client_name 比對 Company 或寫關係。都沒有則留空讓人填；不得沿用上一份報告的公司。每個公司欄位皆可修改，修改只屬該份報告。新草稿對單純停用的關係／公司維持跳過、繼續順位並提示；公司已刪除但既有啟用 ProjectCompany 關係仍在時，須由其保留的歷史識別與報告公司資料帶入，不因該公司 is_active=false 而套用停用跳過分支或換成另一家公司。已刪除公司不因此回到一般名錄／新選候選；原本已停用的關係也不因公司刪除而重新生效。既有草稿的預填只在建立時執行；來源變更不靜默覆蓋表單選擇。報告人明確要求刷新時才重新計算預填，保留已有人工選擇；新表單修訂使舊產製快照保持不可變並標 stale，核發仍須通過 RPT-R12／RPT-R14 的來源 revision 檢查。非 Admin 新選候選限專案既有可選關係及本人啟用且未刪除公司；既有已刪除公司僅以原關係保留資料帶入，不授新選用能力；Admin 沿用既有公司管理授權挑選啟用且未刪除公司。ProjectCompany 依 DOM-R84；角色鍵、候選/API 契約及並行更新細節為規格設計；公司關係不授予存取權。 | 必須 | 負責人裁定 [#873 留言](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264571526)、[#873 追加留言](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)、KD-73、KD-72；ProjectCompany 與順位依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565) |
-| RPT-R10 | 規格設計：文件系列以不可變的 `ReportSeries.id`（`series_id`）識別；`(project_id, document_number)` 僅在未釋放的系列間唯一，同一 `series_id` 的每個 revision 唯一。初版取消並釋放編號後，使用原編號建立的是新 `series_id`，revision 從 1 起，與舊系列 tombstone 分開。文件編號預設格式為每個 Project 各自遞增的 `RPT-{sequence:06d}`（每個 Project 從 `RPT-000001` 起）；畫面顯示 `REV.{revision}`。預設序號不因取消倒退；已釋放編號可由使用者明確指定重用。文件編號由 Report 模組產生、使用者可修改且在同專案未釋放系列間唯一；核發時鎖定。revision≥2 的新版草稿文件編號唯讀並沿用原系列編號（KD-57）。錯誤更正沿用同一 `series_id` 並建立下一版；不同檢查層級屬不同文件系列。 | 必須 | KD-57、KD-72；系列識別、編號保留與唯一約束為規格設計 |
+| RPT-R10 | 規格設計：文件系列以不可變的 `ReportSeries.id`（`series_id`）識別；`(project_id, document_number)` 僅在未釋放的系列間唯一，同一 `series_id` 的每個 revision 唯一。初版取消並釋放編號後，使用原編號建立的是新 `series_id`，revision 從 1 起，與舊系列 tombstone 分開。R3 預設格式為 `{前綴}-{樓層範圍}-{系統代碼}-{文件類型}-{流水號:03d}`，空段整段略過，序號按專案及「系統代碼＋文件類型」分開；畫面、表頭與下載檔名使用 A、B、…、Z、AA，內部 revision 不變。舊 R2／顯式樣板 API 未指定組成時保留原 `RPT-{sequence:06d}` 相容入口。預設序號不因取消倒退；已釋放編號可由使用者明確指定重用。文件編號由 Report 模組產生、使用者可修改且在同專案未釋放系列間唯一；核發時鎖定。revision≥2 的新版草稿文件編號唯讀並沿用原系列編號（KD-57）。錯誤更正沿用同一 `series_id` 並建立下一版；不同檢查層級屬不同文件系列。 | 必須 | KD-57、KD-72；系列識別、編號保留與唯一約束為規格設計 |
 | RPT-R11 | 狀態流程必須為草稿（表單）→ 產出中 → 待核發（預覽）→ 核發；舊核發版只在新版成功核發後轉為已被取代。規格設計：待核發可直接重新產製預覽，不要求先修改表單；每個預覽 attempt 保存起始狀態。預覽產製失敗須可辨識並可重試：從草稿開始者回草稿；從待核發開始者回待核發並標過期，不得核發。正式檔產製失敗依 RPT-R13 留在待核發並可重試。預覽重試必須使用單一快照產出 DOCX 與 PDF。 | 必須 | KD-75、PR-15；重產與失敗返回規則為規格設計 |
 | RPT-R12 | 規格設計：草稿或待核發重新產製沿用同一 Report 實體與版次序號；每次嘗試有獨立識別、起始狀態、開始／結束時間與結果。來源異動後可從待核發直接重產，不修改表單或增加 form revision。產製開始時凍結新的輸入快照，DOCX、PDF 共用該快照；只有全數成功才可切換待核發並清除過期標記，提交時仍須符合來源／表單 revision。失敗時依 RPT-R11 返回起始狀態，保留失敗紀錄與前次預覽供下載檢視，但明確標示過期且禁止核發；無前次成功預覽時沒有可下載預覽。 | 必須 | PR-06、PR-15；規格設計 |
 | RPT-R13 | 待核發版本僅可下載 DOCX／PDF 預覽與列印；每頁有淡斜向「預覽 PREVIEW」浮水印。正式 DOCX 與 PDF 僅於核發請求時，以同一凍結快照重新產生去標記 DOCX 並轉換 PDF；兩檔完成儲存、可讀性與 SHA-256 驗證後才可核發。轉換或驗證失敗維持待核發，可重試，不得標已核發。核發前不可下載正式檔；預覽與正式檔使用各自唯一儲存鍵。 | 必須 | 負責人裁定 [#94 留言](https://github.com/speko-tw/inspect-flow/issues/94#issuecomment-7267531825)；同快照雙產物為規格設計 |
@@ -207,3 +207,21 @@ R2 依既有稽核單一入口只登記產製失敗事件 `report.generation_fai
 - 初版依 #108 工作單建立，引用 #94、#95、#77、#80、#84、#871、#873 的裁定及來源；依審查意見重整資料歸屬、狀態、API、AC 與任務計畫。
 
 - 範圍變更（負責人指示，#1136）：RPT-R22 完成日期篩選改用 Asia/Taipei 日曆日，起訖日皆包含；API 的 aware timestamp 仍按 instant 篩選。依據：[負責人指示記錄](https://github.com/speko-tw/inspect-flow/issues/1136)。
+
+## R3 表單契約（#907）
+
+依 issue 2026-12-18 澄清與 2026-12-20 協調者定案（非負責人裁定，可推翻）：
+
+- 挑選 → 填寫 → 產生與下載。按下一步才原子建立草稿、編號與選取；報告列表及詳情可接續草稿。新增不直接重做 R2 pipeline。
+- 工程名稱、業務編號、業主與工程地點可還原且只影響本報告；修改工程名稱／業主時提示改專案資料的入口。分項、逐筆檢查位置／日期、查核結果、實測值與照片只讀。欄位旁如實說明目前內建樣板實際印出位置。
+- 報告日期預設建立當天（Asia/Taipei），可改，使用 `header.report.date` 及 `{{報告日期}}`；核發後沿用既有不可編輯守門。它與查核日期分開，舊快照不補寫。
+- GET 列表改 cursor；依 `(created_at, id)` 降冪，回 `items`／`next_cursor`。GET 詳情濾掉舊無效覆寫鍵，另回 `defaults`、`editable_fields`、唯讀 `coverage` 與產製當時的 `preview_form`。
+- PATCH `/form` 必帶 `expected_form_revision`，在專案鎖內比對，不符 409；省略 name 或 text_fields 保留原值，明示 text_fields 代表整包取代（空物件可還原）。未變更不增版或記稽核。舊 `/text` 入口轉入同一表單稽核實作，新畫面只走 `/form`。
+- 文件編號比較在前後端採 trim、NFKC 及不分大小寫；後端在專案鎖內檢查所有未釋放系列，避免併發占號。顯示值保留大小寫；前端提示遠大於原號的手填流水號。
+- 列表提供原地確認的捨棄草稿。確認文字「編號不回收」指系統預設序號不倒退；初版取消後明示重用仍沿用 RPT-R21，系列 tombstone 保留。
+- 資料異動顯示「資料已變動」；舊預覽取不可變快照文字，下載註明「過期・僅供核對」。下載檔名為 `{文件編號}_{字母版次}.docx`／`.pdf`，以 UTF-8 filename* 傳送。
+- 產製沿用 R2 的同步請求、10 分鐘 lease 與回收；不保證離開後持續運作，文案提醒保留頁面，連線中斷可由列表回查，GET 回收過期 attempt 後可重試。
+
+協調者判斷，可推翻：前綴預設採既有 Project.project_code，文件類型採 FCV；系統代碼與樓層範圍留空供本報告文字輸入，不新增專案設定。名稱使用首個分區加「等 N 區」及完成日期區間；日期採既有完成時間的台北日曆日。未提供自訂樣板時使用現有內建樣板服務，不修改舊版本。
+
+捨棄新增稽核 `report.draft_discarded`，project-scoped，before／after 只記 status；不記檔案內容。編號與表單沿用既有兩項事件。

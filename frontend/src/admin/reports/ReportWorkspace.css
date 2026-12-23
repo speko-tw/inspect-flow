@@ -1,0 +1,207 @@
+.report-workspace {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.report-titlebar,
+.report-actions,
+.report-field-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.report-titlebar {
+  justify-content: space-between;
+}
+
+.report-titlebar h2,
+.report-titlebar p {
+  margin-block: 0 var(--space-2);
+}
+
+.report-panel {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  overflow-wrap: anywhere;
+}
+
+.report-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.report-steps li {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.report-steps li[aria-current] {
+  color: var(--color-text-primary);
+  font-weight: 700;
+  border-bottom: 2px solid var(--color-action-primary);
+}
+
+.report-steps li span {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-full);
+}
+
+.report-records {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block: 1px solid var(--color-border);
+}
+
+.report-records > li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(6rem, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+  padding-block: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.report-records > li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.report-row-actions,
+.report-form,
+.report-field {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.report-form label {
+  display: grid;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.report-form input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.report-form legend {
+  font-weight: 700;
+}
+
+.report-form p,
+.report-form li {
+  color: var(--color-text-secondary);
+}
+
+.report-form fieldset > label + label,
+.report-field + .report-field {
+  margin-top: var(--space-4);
+}
+
+.report-form-footer {
+  display: grid;
+  gap: var(--space-3);
+  padding-block: var(--space-4);
+}
+
+.report-preview-grid {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr);
+  gap: var(--space-5);
+  margin-block: var(--space-5);
+}
+
+.report-paper {
+  position: relative;
+  aspect-ratio: 210 / 297;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-control);
+  background: var(--color-bg-surface);
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-small);
+}
+
+.report-paper > span {
+  position: absolute;
+  inset: 45% 0 auto;
+  text-align: center;
+  color: var(--color-text-secondary);
+  transform: rotate(-30deg);
+  opacity: 0.5;
+}
+
+.report-definitions > div {
+  padding-block: var(--space-2);
+}
+
+.report-definitions dd {
+  margin: 0;
+}
+
+.report-workspace summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+}
+
+@media (width <= 40rem) {
+  .report-steps,
+  .report-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .report-records > li,
+  .report-preview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .report-panel {
+    padding: var(--space-4);
+  }
+
+  .report-paper {
+    width: 7.5rem;
+  }
+}
+
+@media (width > 60rem) {
+  .report-form {
+    width: 100%;
+    max-width: none;
+    grid-template-columns: minmax(0, 1fr) 20rem;
+    align-items: start;
+  }
+
+  .report-form > fieldset {
+    grid-column: 1;
+  }
+
+  .report-form > section[aria-label='本報告涵蓋'] {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  .report-form-footer {
+    grid-column: 1 / -1;
+  }
+}

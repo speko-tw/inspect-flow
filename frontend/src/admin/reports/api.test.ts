@@ -5,6 +5,7 @@ import {
   generateReport,
   getReportPreviewSources,
   previewDownloadUrl,
+  saveReportSelections,
 } from './api'
 
 vi.mock('../../http', () => ({ request: vi.fn() }))
@@ -71,5 +72,15 @@ describe('previewDownloadUrl', () => {
     meta.content = '/inspectflow'
     document.head.append(meta)
     expect(previewDownloadUrl(path)).toBe(`/inspectflow${path}`)
+  })
+})
+
+it('sends the saved form revision when changing report scope', async () => {
+  vi.mocked(request).mockReset()
+  vi.mocked(request).mockResolvedValue({ form_revision: 8 })
+  await saveReportSelections('p1', 'r1', [], 7)
+  expect(request).toHaveBeenCalledWith('/projects/p1/reports/r1/selections', {
+    method: 'PUT',
+    body: JSON.stringify({ selections: [], expected_form_revision: 7 }),
   })
 })

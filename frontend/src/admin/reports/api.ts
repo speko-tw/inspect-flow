@@ -111,3 +111,157 @@ export function generateReport(
 export function previewDownloadUrl(path: string): string {
   return withBasePath(path)
 }
+
+/** 已保存的報告；重新整理與跨頁接續以此為準。 */
+export interface ReportRecord {
+  id: string
+  name: string | null
+  status: string
+  document_number: string
+  revision: number
+  revision_label: string
+  preview_stale: boolean
+  last_attempt: { status: string; error_code: string | null } | null
+}
+
+/** 表單可編欄位來自樣板；來源查核資料另以 coverage 唯讀呈現。 */
+export interface ReportDetail extends ReportRecord {
+  text_fields: Record<string, string>
+  default_name?: string
+  defaults: Record<string, string>
+  form_revision: number
+  selections: ReportSelectionEntry[]
+  downloads: { docx: string | null; pdf: string | null }
+  coverage: {
+    id: string
+    title: string
+    task_name: string
+    zone_name: string | null
+    location_text: string | null
+    completed_at: string | null
+  }[]
+  preview_form: {
+    name?: string | null
+    document_number?: string
+    revision_label?: string
+    text_fields?: Record<string, string>
+  } | null
+  editable_fields: { key: string; label: string; help: string }[]
+}
+
+/** 以 cursor 續接報告列表，不在前端全量分頁。 */
+export function listReports(projectId: string, cursor?: string) {
+  const query = new URLSearchParams({ limit: '30' })
+  if (cursor) query.set('cursor', cursor)
+  return request<{ items: ReportRecord[]; next_cursor: string | null }>(
+    `/projects/${projectId}/reports?${query}`,
+  )
+}
+
+/** 讀取草稿或預覽，包括目前表單與產製當時的文字。 */
+export function getReport(projectId: string, reportId: string) {
+  return request<ReportDetail>(`/projects/${projectId}/reports/${reportId}`)
+}
+
+/** 下一步才建立草稿與配號；選取與草稿在同一交易保存。 */
+export function createReportDraft(
+  projectId: string,
+  selections: ReportSelectionEntry[],
+) {
+  return request<ReportRecord>(`/projects/${projectId}/reports`, {
+    method: 'POST',
+    body: JSON.stringify({ selections }),
+  })
+}
+
+/** 送出期望版次以防止覆蓋另一人的表單；省略欄位維持原值。 */
+export function saveReportForm(
+  projectId: string,
+  reportId: string,
+  expected_form_revision: number,
+  name: string,
+  text_fields: Record<string, string>,
+) {
+  return request<{ form_revision: number }>(
+    `/projects/${projectId}/reports/${reportId}/form`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ expected_form_revision, name, text_fields }),
+    },
+  )
+}
+
+/** 改號仍由後端在專案鎖內確認視覺唯一性。 */
+export function saveDocumentNumber(
+  projectId: string,
+  reportId: string,
+  document_number: string,
+  expected_form_revision: number,
+) {
+  return request<{ document_number: string; form_revision: number }>(
+    `/projects/${projectId}/reports/${reportId}/document-number`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ document_number, expected_form_revision }),
+    },
+  )
+}
+
+/** 更新收錄範圍；不建立另一份報告。 */
+export function saveReportSelections(
+  projectId: string,
+  reportId: string,
+  selections: ReportSelectionEntry[],
+  expected_form_revision: number,
+) {
+  return request<{ form_revision: number }>(
+    `/projects/${projectId}/reports/${reportId}/selections`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ selections, expected_form_revision }),
+    },
+  )
+}
+
+/** 同份報告重產或重試，沿用既有 attempt、lease 與快照流程。 */
+export function regenerateReport(projectId: string, reportId: string) {
+  return request<GeneratedReport>(
+    `/projects/${projectId}/reports/${reportId}:generate`,
+    { method: 'POST' },
+  )
+}
+
+/** 確認後捨棄草稿；序號不倒退，取消列保留供追溯。 */
+export function discardReport(projectId: string, reportId: string) {
+  return request(`/projects/${projectId}/reports/${reportId}:discard`, {
+    method: 'POST',
+  })
+}
+
+/** 只為本份初版草稿重新配號，不改全站或專案的預設格式。 */
+export function applyDefaultNumber(
+  projectId: string,
+  reportId: string,
+  expected_form_revision: number,
+  numbering: Record<string, string>,
+) {
+  return request<{ document_number: string; form_revision: number }>(
+    `/projects/${projectId}/reports/${reportId}/document-number:default`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ ...numbering, expected_form_revision }),
+    },
+  )
+}
+
+/** 輸入完成後檢查視覺重複；此查詢不保留編號。 */
+export function checkDocumentNumber(
+  projectId: string,
+  reportId: string,
+  value: string,
+) {
+  return request<{ conflict: boolean; document_number: string | null }>(
+    `/projects/${projectId}/reports/${reportId}/document-number:check?` +
+      new URLSearchParams({ value }),
+  )
+}
