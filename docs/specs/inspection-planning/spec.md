@@ -362,3 +362,8 @@ Plan 的有效狀態為 `DRAFT`、`IN_PROGRESS`、`COMPLETED`、`CANCELLED`；�
 - 規格澄清（#914）：落實 IP-R09 草稿只給內業，內業判定沿用 ADM-R59 同專案有效操作碼；讀取碼本身不代表內業，清單與流程摘要同步排除不可見草稿。
 
 - 範圍變更（負責人裁定，#1071）：IP-R05、R09、R10、R12、R15、R17、R19～R21、R23、R30、R31 與 IP-AC11～AC13、AC18、AC19、AC23、AC30 的權限改依四固定角色：規劃、派出及調整指派限專案工程師以上，查核人員以上得被指派並執行查核；候選資格含專案工程師與經理依負責人裁定（2026-12-15，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7720731381)；[KD-78](../../intents/03-decisions-and-stack.md#kd-78)）。Plan／Task 資料、狀態與需求快照契約不變。來源：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)。
+
+
+### #1248 流程摘要接點
+
+IP-R30／IP-AC12 增補（協調者判斷，可推翻，非負責人裁定）：既有準備、派出與重查步驟之後，新增 `create_report`。沿用報告來源資格（Task／項目均完成、項目不待重查且有目前需求副本）；任一合格項目尚未由同專案報告的 `inspection_item` 選取列勾選時，該 Task 計一次。選取列的更新時間早於本次 `completed_at` 視為前一輪完成的選取，重新查核完成後再次提示。單次資料庫聚合完成計數，不逐筆查報告；不變更報告內容或選取 API。驗收未勾選、已勾選、待重查、重新完成、跨專案與查詢數固定。

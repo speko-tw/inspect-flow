@@ -1056,3 +1056,103 @@ def test_view_model_preserves_each_task_location_and_zone(
         item["id"]: (item["location_text"], item["zone_name"])
         for item in view["inspection_items"]
     } == expected
+
+
+def test_unreported_count_reuses_sources_and_reappears_after_reinspection(
+    session, operator
+):
+    from datetime import timedelta
+
+    from app.models import ReportSelection
+    from app.services.project_workflow_summary import (
+        count_unreported_completed_tasks,
+    )
+
+    world = _world(session, operator)
+    project_id = world["project"].id
+
+    def count():
+        return count_unreported_completed_tasks(session, project_id)
+
+    assert count() == 1
+    # 僅有 parent selected=true 才是報告納入的查核項目。
+    selection = ReportSelection(
+        report_id=world["report"].id,
+        source_record_id=world["task_item"].id,
+        selection_type="inspection_item",
+        selected=False,
+        display_order=0,
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    session.add(selection)
+    session.flush()
+    assert count() == 1
+    selection.selected = True
+    session.flush()
+    assert count() == 0
+    world["task"].completed_at = selection.updated_at + timedelta(seconds=1)
+    session.flush()
+    assert count() == 1
+    world["task_item"].needs_reinspection = True
+    session.flush()
+    assert count() == 0
+
+
+def test_unreported_count_is_one_query_for_many_tasks(session, operator):
+    from app.services.project_workflow_summary import (
+        count_unreported_completed_tasks,
+    )
+
+    world = _world(session, operator)
+    session.flush()
+    project_id = world["project"].id
+    selects = []
+
+    def collect(_conn, _cursor, statement, *_args):
+        if statement.lstrip().upper().startswith("SELECT"):
+            selects.append(statement)
+
+    event.listen(session.get_bind(), "before_cursor_execute", collect)
+    try:
+        assert count_unreported_completed_tasks(session, project_id) == 1
+        assert len(selects) == 1
+        audit = {"created_by": operator.id, "updated_by": operator.id}
+        for _ in range(8):
+            task = InspectionTask(
+                project_id=project_id,
+                plan_id=world["plan"].id,
+                status="COMPLETED",
+                completed_at=_NOW,
+                completed_by=operator.id,
+                **audit,
+            )
+            session.add(task)
+            session.flush()
+            item = TaskInspectionItem(
+                task_id=task.id,
+                project_id=project_id,
+                project_inspection_item_id=(
+                    world["task_item"].project_inspection_item_id
+                ),
+                item_status="COMPLETED",
+                **audit,
+            )
+            session.add(item)
+            session.flush()
+            session.add(
+                TaskRequirementSnapshot(
+                    task_inspection_item_id=item.id,
+                    revision=1,
+                    source_standard_revision=1,
+                    title="DEMO",
+                    instruction="",
+                    **audit,
+                )
+            )
+        session.flush()
+        selects.clear()
+        assert count_unreported_completed_tasks(session, project_id) == 9
+        assert len(selects) == 1
+    finally:
+        event.remove(session.get_bind(), "before_cursor_execute", collect)

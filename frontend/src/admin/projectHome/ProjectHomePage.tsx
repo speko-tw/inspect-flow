@@ -54,6 +54,11 @@ const STEP_CONTENT: Record<
     action: '前往追蹤任務進度',
     suffix: '/progress?status=reinspection',
   },
+  create_report: {
+    label: '可以出報告了',
+    action: '前往報告',
+    suffix: '/reports',
+  },
 }
 
 /**
@@ -69,6 +74,7 @@ const STEP_PERMISSION: Partial<Record<WorkflowStepCode, string>> = {
   add_members: 'project_member.manage',
   create_plan: 'inspection_plan.create',
   dispatch_draft_tasks: 'inspection_task.dispatch',
+  create_report: 'report.generate',
 }
 
 /**
@@ -192,7 +198,7 @@ export default function ProjectHomePage() {
     (summary?.project.lifecycle_state ?? 'ACTIVE') === 'ACTIVE' &&
     (primary === null
       ? canViewProgress || canViewPlanning
-      : canActOnPrimary &&
+      : (canActOnPrimary || primary === 'create_report') &&
         (primary !== 'complete_reinspection' ||
           canViewProgress ||
           canViewPlanning))
@@ -316,16 +322,21 @@ export default function ProjectHomePage() {
                 {primary ? (
                   <>
                     <p>{STEP_CONTENT[primary].label}</p>
-                    <Link
-                      className="btn btn-primary"
-                      to={`${base}${
-                        primary === 'complete_reinspection' && !canViewProgress
-                          ? '/planning'
-                          : STEP_CONTENT[primary].suffix
-                      }`}
-                    >
-                      {STEP_CONTENT[primary].action}
-                    </Link>
+                    {primary === 'create_report' && !canActOnPrimary ? (
+                      <p>請專案工程師或專案經理產生報告。</p>
+                    ) : (
+                      <Link
+                        className="btn btn-primary"
+                        to={`${base}${
+                          primary === 'complete_reinspection' &&
+                          !canViewProgress
+                            ? '/planning'
+                            : STEP_CONTENT[primary].suffix
+                        }`}
+                      >
+                        {STEP_CONTENT[primary].action}
+                      </Link>
+                    )}
                   </>
                 ) : (
                   <>

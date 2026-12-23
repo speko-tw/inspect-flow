@@ -464,3 +464,8 @@ ADM-AC50 是目前 UI 路由、登入落點及導覽權限的權威驗收；ADM-
 - 規格澄清（#1082，ADM-R50／ADM-AC50）：`/templates` 由任一專案成員、範本管理權者與 Admin 讀取；全站入口限工程師以上、範本管理權者與 Admin。審核 `/templates/suggestions/*` 仍只限範本管理權與 Admin，本人 `/settings/template-suggestions/*` 保留已登入即可讀取自己歷史的契約。兩種建議頁沿用範本子頁籤往返；舊 `/templates/from-project` 回 404。讀取權與頁籤變更不影響 ADM-R23 的 A1 預設落點。
 
 - 範圍變更（負責人指示，[#1212](https://github.com/speko-tw/inspect-flow/issues/1212#issuecomment-7974357394)，2026-12-23）：ADM-R88 的臨時密碼後備改為待接受期間隨時可用，不以寄送失敗為前提；與 AUT-R46、R62 同步。
+
+
+### #1248 完成後的下一步
+
+ADM-R16／ADM-AC15 增補（協調者判斷，可推翻，非負責人裁定）：流程摘要的下一步為 `create_report` 時顯示「可以出報告了」。具 `report.generate` 者可按「前往報告」到既有報告頁籤；其他角色顯示「請專案工程師或專案經理產生報告。」完成查核的結果畫面也只為具此權限者提供同一入口；專案唯讀時不顯示新增入口。首次設定頁不顯示開發指令；人員詳情只說明已上線的範本管理能力。

@@ -12,7 +12,10 @@ from app.models import (
     Project,
     ProjectInspectionItem,
     ProjectZone,
+    Report,
+    ReportSelection,
     TaskInspectionItem,
+    TaskRequirementSnapshot,
 )
 from app.permission_codes import (
     PermissionCode,
@@ -76,6 +79,52 @@ class ProjectWorkflowSummary(TypedDict):
     draft_tasks_missing_assignee: int
     primary_step: str | None
     next_steps: list[WorkflowStep]
+
+
+def count_unreported_completed_tasks(
+    session: Session, project_id: UUID
+) -> int:
+    """沿用報告來源資格，以單次聚合計數尚未選入報告的完成查核。
+
+    選取屬於查核項目；任一合格項目未被選取就提示該任務一次。
+    重查完成時間晚於舊選取時，舊報告不能吃掉本輪完成的提示。
+    """
+    included = (
+        select(ReportSelection.id)
+        .join(Report, Report.id == ReportSelection.report_id)
+        .where(
+            Report.project_id == project_id,
+            ReportSelection.source_record_id == TaskInspectionItem.id,
+            ReportSelection.selection_type == "inspection_item",
+            ReportSelection.selected.is_(True),
+            ReportSelection.updated_at >= InspectionTask.completed_at,
+        )
+        .exists()
+    )
+    return (
+        session.scalar(
+            select(func.count(func.distinct(InspectionTask.id)))
+            .select_from(InspectionTask)
+            .join(
+                TaskInspectionItem,
+                TaskInspectionItem.task_id == InspectionTask.id,
+            )
+            .join(
+                TaskRequirementSnapshot,
+                TaskRequirementSnapshot.task_inspection_item_id
+                == TaskInspectionItem.id,
+            )
+            .where(
+                InspectionTask.project_id == project_id,
+                InspectionTask.status == "COMPLETED",
+                TaskInspectionItem.item_status == "COMPLETED",
+                TaskInspectionItem.needs_reinspection.is_(False),
+                TaskRequirementSnapshot.is_current.is_(True),
+                ~included,
+            )
+        )
+        or 0
+    )
 
 
 def get_project_workflow_summary(
@@ -241,6 +290,7 @@ def get_project_workflow_summary(
             )
         )
 
+    unreported_count = count_unreported_completed_tasks(session, project_id)
     # IP-R30：準備工作以缺少資料為待辦，派出／重查則以尚有工作為待辦。
     step_data = (
         ("add_members", member_count, member_count == 0),
@@ -252,6 +302,7 @@ def get_project_workflow_summary(
             pending_reinspection_count,
             pending_reinspection_count > 0,
         ),
+        ("create_report", unreported_count, unreported_count > 0),
     )
     next_steps: list[WorkflowStep] = [
         {"code": code, "count": count, "pending": pending}

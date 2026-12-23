@@ -1207,3 +1207,33 @@ it('B4a T34-1 以 API 可見性隱藏整組任務 KPI，保留可讀的成員與
     expect(within(numbers).queryByText(label)).toBeNull()
   }
 })
+
+// #1248：四角色沿用後端權限；低角色獲得可執行者說明。
+it.each(['viewer', 'inspector', 'engineer', 'manager'])(
+  '完成查核後 %s 的報告下一步不形成死路',
+  async (role) => {
+    const canGenerate = ['engineer', 'manager'].includes(role)
+    mocks.getWorkflowSummary.mockResolvedValue(
+      summary({
+        primary_step: 'create_report',
+        viewer_permission_codes: canGenerate
+          ? ['project.read', 'report.generate']
+          : ['project.read'],
+        next_steps: [{ code: 'create_report', count: 1, pending: true }],
+      }),
+    )
+    renderAt()
+    expect(await screen.findByText('可以出報告了')).toBeVisible()
+    if (canGenerate) {
+      expect(screen.getByRole('link', { name: '前往報告' })).toHaveAttribute(
+        'href',
+        '/projects/project-1/reports',
+      )
+    } else {
+      expect(
+        screen.getByText('請專案工程師或專案經理產生報告。'),
+      ).toBeVisible()
+      expect(screen.queryByRole('link', { name: '前往報告' })).toBeNull()
+    }
+  },
+)
