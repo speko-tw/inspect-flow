@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -292,6 +293,64 @@ def resolve_selections(
         resolution.hash_rows.sort()
         outcomes[report_id] = resolution
     return outcomes
+
+
+def seen_content_keys(
+    db: Session, item_ids: Sequence[UUID], baseline: datetime | None
+) -> frozenset[tuple[str, UUID, UUID, UUID | None]]:
+    """勾選最後儲存時（含）以前就存在的項次、結果與實測值自然鍵。
+
+    為什麼：複查會換新的項次、結果與量測列，建立時間必然晚於勾選時間，
+    但「項次 N」「某欄位的實測值」是使用者先前就看過、有權不收錄的內容。
+    判斷「新增」要看自然鍵（項目＋來源項次＋來源欄位）先前有沒有出現過，
+    不能只看新列的建立時間。作廢或被取代的舊列仍留在資料庫，可當歷史。
+    鍵的形狀：``(層級, 查核項目 id, 來源項次 id, 來源欄位 id 或 None)``。
+    """
+    if baseline is None or not item_ids:
+        return frozenset()
+    seen: set[tuple[str, UUID, UUID, UUID | None]] = set()
+    for item_id, point_id in db.execute(
+        select(
+            TaskRequirementSnapshot.task_inspection_item_id,
+            TaskSnapshotPoint.source_point_id,
+        )
+        .join(
+            TaskRequirementSnapshot,
+            TaskRequirementSnapshot.id == TaskSnapshotPoint.snapshot_id,
+        )
+        .where(
+            TaskRequirementSnapshot.task_inspection_item_id.in_(item_ids),
+            TaskSnapshotPoint.created_at <= baseline,
+        )
+    ):
+        seen.add((POINT, item_id, point_id, None))
+    for item_id, point_id in db.execute(
+        select(
+            InspectionResult.task_inspection_item_id,
+            InspectionResult.source_point_id,
+        ).where(
+            InspectionResult.task_inspection_item_id.in_(item_ids),
+            InspectionResult.created_at <= baseline,
+        )
+    ):
+        seen.add((RESULT, item_id, point_id, None))
+    for item_id, point_id, field_id in db.execute(
+        select(
+            InspectionResult.task_inspection_item_id,
+            InspectionResult.source_point_id,
+            ResultMeasurement.source_field_id,
+        )
+        .join(
+            InspectionResult,
+            InspectionResult.id == ResultMeasurement.result_id,
+        )
+        .where(
+            InspectionResult.task_inspection_item_id.in_(item_ids),
+            ResultMeasurement.created_at <= baseline,
+        )
+    ):
+        seen.add((MEASUREMENT, item_id, point_id, field_id))
+    return frozenset(seen)
 
 
 def persist_remap(db: Session, resolution: Resolution) -> None:

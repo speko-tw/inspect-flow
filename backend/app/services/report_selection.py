@@ -41,6 +41,7 @@ from app.services.report_docx_values import TEXT_PATHS
 from app.services.report_numbering import has_control_text
 from app.services.report_selection_issues import (
     BACK_TO_SELECT,
+    ContentKey,
     SelectionIssue,
     find_selection_issues,
 )
@@ -49,6 +50,7 @@ from app.services.report_selection_resolve import (
     SourceLookup,
     persist_remap,
     resolve_selections,
+    seen_content_keys,
 )
 from app.services.report_state import edit_form
 
@@ -643,6 +645,28 @@ def load_source_tree(
         if project is not None
         else None
     )
+    baseline = max((row.created_at for row in selection_rows), default=None)
+    content_keys: dict[UUID, ContentKey] = {}
+    if report_id is not None:
+        for (item_id, source_id), point_id in point_by_key.items():
+            content_keys[point_id] = (POINT, item_id, source_id, None)
+        for (item_id, source_id), result_id in result_by_key.items():
+            content_keys[result_id] = (RESULT, item_id, source_id, None)
+        result_key = {value: key for key, value in result_by_key.items()}
+        for measurement in measurements:
+            owner = result_key.get(measurement.result_id)
+            if owner is not None:
+                content_keys[measurement.id] = (
+                    MEASUREMENT,
+                    owner[0],
+                    owner[1],
+                    measurement.source_field_id,
+                )
+    seen_keys = (
+        seen_content_keys(db, item_ids, baseline)
+        if report_id is not None
+        else frozenset()
+    )
     return SourceTree(
         serialized_items,
         nodes,
@@ -655,9 +679,9 @@ def load_source_tree(
             find_selection_issues(
                 items=serialized_items,
                 resolution=resolution,
-                baseline=max(
-                    (row.created_at for row in selection_rows), default=None
-                ),
+                baseline=baseline,
+                keys=content_keys,
+                seen=seen_keys,
                 created={
                     **{point.id: point.created_at for point in points},
                     **{result.id: result.created_at for result in results},
@@ -797,15 +821,17 @@ def save_report_selections(
 ) -> dict:
     """RPT-AC02～R05：驗證三層來源後整批保存，不寫回查核資料。"""
     report = _report(db, report_id)
+    if report.status == "GENERATING":
+        raise APIError(
+            ErrorCode.REPORT_GENERATING,
+            409,
+            details=["報告正在產生中，請等產生完成後再修改挑選範圍。"],
+        )
     if report.status not in {"DRAFT", "PENDING_ISSUE"}:
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
             409,
-            details=[
-                "報告正在產生中，請等產生完成後再修改挑選範圍。"
-                if report.status == "GENERATING"
-                else "這份報告目前的狀態不能修改挑選範圍。"
-            ],
+            details=["這份報告目前的狀態不能修改挑選範圍。"],
         )
     tree = load_source_tree(db, report.project_id)
     normalized = []
@@ -919,6 +945,12 @@ def save_report_text_overrides(
 ) -> dict:
     """RPT-AC05：只更新本報告的文字欄，不寫回查核來源。"""
     report = _report(db, report_id)
+    if report.status == "GENERATING":
+        raise APIError(
+            ErrorCode.REPORT_GENERATING,
+            409,
+            details=["報告正在產生中，請等產生完成後再修改表單。"],
+        )
     if report.status not in {"DRAFT", "PENDING_ISSUE"}:
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,

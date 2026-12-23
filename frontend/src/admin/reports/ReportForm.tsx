@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { HttpError, httpErrorMessage } from '../../http'
+import { HttpError } from '../../http'
 import { Notice } from '../../ui/Notice'
 import {
   useUnsavedNavigationGuard,
@@ -9,6 +9,7 @@ import {
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
 import * as api from './api'
 import { GenerationFailureNotice } from './GenerationFailureNotice'
+import { describeReportError } from './errors'
 import { describeGenerationError, type GenerationFailure } from './generation'
 import { NumberingComposer } from './NumberingComposer'
 import { ReportFieldInput } from './ReportFieldInputs'
@@ -32,7 +33,6 @@ function cleanFields(fields: Record<string, string>) {
 export default function ReportForm({
   detail,
   projectId,
-  proposed,
   onBack,
   onSelect,
   onSaved,
@@ -40,7 +40,6 @@ export default function ReportForm({
 }: {
   detail: api.ReportDetail
   projectId: string
-  proposed: Record<string, string>
   onBack: () => void
   onSelect: (detail: api.ReportDetail) => void
   onSaved: (detail: api.ReportDetail, generateAfter: boolean) => void
@@ -53,7 +52,9 @@ export default function ReportForm({
   const [revision, setRevision] = useState(detail.form_revision)
   const [savedNumber, setSavedNumber] = useState(detail.document_number)
   const [savedForm, setSavedForm] = useState(JSON.stringify([name, fields]))
-  const [proposals, setProposals] = useState(proposed)
+  // 新預設名稱的提示來自詳情；選「保留」已存進報告，這裡只管這個畫面。
+  const [keptName, setKeptName] = useState(false)
+  const [keepError, setKeepError] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
@@ -138,8 +139,9 @@ export default function ReportForm({
           goSelect ? onSelect(updated) : onSaved(updated, generateAfter),
         )
       } catch (caught: unknown) {
-        if (
-          stage === 'save' &&
+        if (stage === 'generate') {
+          setFailure(describeGenerationError(caught))
+        } else if (
           caught instanceof HttpError &&
           caught.code === 'report.document_number_conflict'
         ) {
@@ -147,53 +149,37 @@ export default function ReportForm({
             '這個專案已經用了這個文件編號。全半形與大小寫視為相同，請換一個。',
           )
         } else if (
-          stage === 'save' &&
           caught instanceof HttpError &&
-          caught.status === 409
+          caught.code === 'report.document_number_too_long'
         ) {
-          setConflict(true)
-          setError(
-            '別的分頁或同事剛改過這份報告，你的修改還沒有存進去。畫面上填的內容先保留，可以載入最新內容後再重填。',
-          )
-        } else if (stage === 'generate') {
-          setFailure(describeGenerationError(caught))
-        } else setError(httpErrorMessage(caught))
+          setFieldError(describeReportError(caught, 'save').message)
+        } else {
+          // 依後端專用錯誤碼說明原因與下一步，不再只看狀態碼。
+          const view = describeReportError(caught, 'save')
+          setError(view.message)
+          setConflict(view.reload)
+        }
       } finally {
         setBusy(false)
       }
     })
   }
 
-  function dropProposal(key: string) {
-    setProposals((current) => {
-      const next = { ...current }
-      delete next[key]
-      return next
-    })
-  }
+  const suggested = detail.name_proposal
+  const showProposal =
+    Boolean(suggested) && !keptName && name !== suggested && !busy
 
-  function proposal(key: string, current: string) {
-    if (!(key in proposals) || proposals[key] === current) return null
-    return (
-      <Notice variant="info">
-        挑選範圍已變，新預設是「{proposals[key]}」，要套用嗎？
-        <div className="report-actions">
-          <button
-            type="button"
-            onClick={() => {
-              if (key === 'name') setName(proposals[key]!)
-              else update(key, proposals[key]!)
-              dropProposal(key)
-            }}
-          >
-            套用新預設
-          </button>
-          <button type="button" onClick={() => dropProposal(key)}>
-            保留目前填寫
-          </button>
-        </div>
-      </Notice>
-    )
+  /** 選「保留」：先存進報告，之後重新整理或接續都不會再問。 */
+  async function keepName() {
+    setKeepError('')
+    try {
+      await api.keepDefaultName(projectId, detail.id, revision)
+      setKeptName(true)
+    } catch (caught: unknown) {
+      const view = describeReportError(caught, 'keep')
+      setKeepError(view.message)
+      setConflict(view.reload)
+    }
   }
 
   return (
@@ -227,7 +213,29 @@ export default function ReportForm({
               onChange={(event) => setName(event.target.value)}
             />
           </label>
-          {proposal('name', name)}
+          {showProposal && (
+            <Notice variant="info" autoReveal={false}>
+              挑選範圍已改，新預設名稱是「{suggested}」，要套用嗎？
+              <div className="report-actions">
+                <button type="button" onClick={() => setName(suggested!)}>
+                  套用新預設
+                </button>
+                <button type="button" onClick={() => void keepName()}>
+                  保留目前填寫
+                </button>
+              </div>
+            </Notice>
+          )}
+          {keepError && (
+            <Notice variant="error" autoReveal={false}>
+              <p>{keepError}</p>
+              {conflict && (
+                <button type="button" onClick={onReload}>
+                  載入最新內容
+                </button>
+              )}
+            </Notice>
+          )}
           <label>
             文件編號
             <input
@@ -286,6 +294,7 @@ export default function ReportForm({
               }
               disabled={busy}
               guardRun={guard.run}
+              onReload={onReload}
               onApplied={(result) => {
                 setRevision(result.form_revision)
                 setNumber(result.document_number)
@@ -319,7 +328,6 @@ export default function ReportForm({
                   })
                 }
               />
-              {proposal(field.key, value(field.key))}
             </div>
           ))}
         </fieldset>

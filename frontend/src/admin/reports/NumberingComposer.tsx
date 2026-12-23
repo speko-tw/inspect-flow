@@ -1,8 +1,8 @@
 import { useState } from 'react'
 
-import { httpErrorMessage } from '../../http'
 import { Notice } from '../../ui/Notice'
 import * as api from './api'
+import { describeReportError } from './errors'
 
 const SEGMENTS = [
   ['prefix', '前綴'],
@@ -24,6 +24,7 @@ export function NumberingComposer({
   disabled,
   onApplied,
   guardRun,
+  onReload,
 }: {
   projectId: string
   reportId: string
@@ -35,6 +36,8 @@ export function NumberingComposer({
     form_revision: number
   }) => void
   guardRun: (action: () => Promise<void>) => Promise<void>
+  /** 報告已被別處改過時，載入最新內容。 */
+  onReload: () => void
 }) {
   const [values, setValues] = useState({
     prefix: initialPrefix,
@@ -44,21 +47,22 @@ export function NumberingComposer({
   })
   const [applying, setApplying] = useState(false)
   const [error, setError] = useState('')
+  const [reloadable, setReloadable] = useState(false)
 
   function apply() {
     void guardRun(async () => {
       setApplying(true)
       setError('')
+      setReloadable(false)
       try {
         onApplied(
           await api.applyDefaultNumber(projectId, reportId, revision, values),
         )
       } catch (caught: unknown) {
-        setError(
-          `沒有套用成功：${httpErrorMessage(caught, {
-            fallback: '編號組成暫時無法套用，請稍後再試。',
-          })}`,
-        )
+        // 依後端專用錯誤碼說明原因與下一步（別處改過、產生中、太長…）。
+        const view = describeReportError(caught, 'number')
+        setError(`沒有套用成功：${view.message}`)
+        setReloadable(view.reload)
       } finally {
         setApplying(false)
       }
@@ -104,7 +108,16 @@ export function NumberingComposer({
           套用編號組成
         </button>
       </div>
-      {error && <Notice variant="error">{error}</Notice>}
+      {error && (
+        <Notice variant="error">
+          <p>{error}</p>
+          {reloadable && (
+            <button type="button" onClick={onReload}>
+              載入最新內容
+            </button>
+          )}
+        </Notice>
+      )}
     </details>
   )
 }

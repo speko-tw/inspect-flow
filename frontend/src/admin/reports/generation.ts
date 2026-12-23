@@ -9,6 +9,7 @@ import type {
   ReportPreviewPhoto,
   ReportSelectionEntry,
 } from './api'
+import { ARCHIVED_MESSAGE } from './errors'
 
 /** 後端單次請求的勾選筆數上限（RPT-R23）；超過會回 422。 */
 export const MAX_SELECTIONS = 10_000
@@ -132,6 +133,9 @@ export function describeGenerationError(error: unknown): GenerationFailure {
   if (outage) return { message: outage, lines: [] }
   const code = detailsCode(error.details)
 
+  if (error.code === 'project.archived') {
+    return { message: ARCHIVED_MESSAGE, lines: [] }
+  }
   if (error.code === 'report.generation_busy') {
     const wait = error.retryAfterSeconds
     return {

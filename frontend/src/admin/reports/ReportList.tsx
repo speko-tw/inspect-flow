@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
 import type { ReportRecord } from './api'
+import { ARCHIVED_MESSAGE } from './errors'
 import { formatContent, formatTime, STATUS_LABELS } from './format'
 
 const DISCARDABLE = ['DRAFT', 'PENDING_ISSUE', 'EXPIRED']
@@ -14,6 +15,7 @@ const DISCARDABLE = ['DRAFT', 'PENDING_ISSUE', 'EXPIRED']
 export function ReportList({
   records,
   canGenerate,
+  archived = false,
   busy,
   discarding,
   discardError,
@@ -24,6 +26,8 @@ export function ReportList({
 }: {
   records: ReportRecord[]
   canGenerate: boolean
+  /** 專案已封存：唯讀，並說明原因。 */
+  archived?: boolean
   busy: boolean
   discarding: string | null
   discardError: string
@@ -35,7 +39,8 @@ export function ReportList({
   return (
     <>
       {message && <Notice variant="success">{message}</Notice>}
-      {!canGenerate && records.length > 0 && (
+      {archived && <p className="report-readonly">{ARCHIVED_MESSAGE}</p>}
+      {!archived && !canGenerate && records.length > 0 && (
         <p className="report-readonly">
           你可以查看報告與下載預覽；新增或修改報告需要專案管理人開通。
         </p>

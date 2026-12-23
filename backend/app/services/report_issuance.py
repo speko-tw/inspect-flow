@@ -61,6 +61,7 @@ from app.services.report_state import (
     _lock_series,
     create_revision,
     issue_verified_report,
+    lock_report_row,
     supersede_report,
 )
 from app.storage import Storage
@@ -354,6 +355,7 @@ def _issue_in_slot(
     form_revision = report.form_revision
     number = report.document_number
     series_id = report.series_id
+    predecessor_id = report.supersedes_report_id
     source_hash = snapshot.source_revision_hash
     if (
         snapshot.form_revision != form_revision
@@ -408,8 +410,14 @@ def _issue_in_slot(
         files = VerifiedReportFiles(
             docx_key, pdf_key, docx_hash, pdf_hash, docx_size, pdf_size
         )
-        # 與所有內容寫入相同，先取生命週期鎖再取來源細鎖。
         require_report_write_project(db, project_id)
+        # 新版核發也會更新前版；兩列都要先鎖，避免編修前版持報告列
+        # 等專案、核發持專案等前版的反向鎖序。多列固定按 UUID 排序。
+        report_ids = [report_id]
+        if predecessor_id is not None:
+            report_ids.append(predecessor_id)
+        for target_id in sorted(report_ids, key=str):
+            lock_report_row(db, target_id)
         _lock_source_for_completion(db, project_id)
         _lock_project(db, project_id)
         _lock_series(db, series_id)

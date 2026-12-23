@@ -784,3 +784,34 @@ def test_archiving_during_issuance_prevents_final_commit(
     assert report.status == "PENDING_ISSUE" and not report.preview_stale
     assert report.issued_at is None
     assert set(storage.iter_keys()) == before
+
+
+def test_revision_locks_both_reports_before_source_locks(pending, monkeypatch):
+    """R3／R4 共用鎖序：取代前版前，舊新版報告列都必須先於來源上鎖。"""
+    world, admin, client, base, report_id = pending
+    assert _issue(client, base).status_code == 200
+    revised = client.post(base + ":revise", json={})
+    assert revised.status_code == 201
+    next_id = UUID(revised.json()["report_id"])
+    new_base = base.rsplit("/", 1)[0] + f"/{next_id}"
+    assert client.post(new_base + ":generate").status_code == 200
+    locks = []
+    lock_report = issuance.lock_report_row
+    lock_source = issuance._lock_source_for_completion
+
+    def report_locked(db, identifier):
+        locks.append(("report", identifier))
+        return lock_report(db, identifier)
+
+    def source_locked(db, identifier):
+        locks.append(("source", identifier))
+        return lock_source(db, identifier)
+
+    monkeypatch.setattr(issuance, "lock_report_row", report_locked)
+    monkeypatch.setattr(issuance, "_lock_source_for_completion", source_locked)
+    response = _issue(client, new_base)
+    assert response.status_code == 200, response.text
+    assert locks == [
+        *[("report", key) for key in sorted((report_id, next_id), key=str)],
+        ("source", world["project"].id),
+    ]

@@ -5,6 +5,7 @@
 
 import hashlib
 from io import BytesIO
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -647,3 +648,436 @@ def test_unlinked_new_photo_is_not_described_as_added(env):
     detail = _status(env)
     assert not any("新增了" in line for line in detail["changes"])
     assert all(i["kind"] != "new_photos" for i in detail["selection_issues"])
+
+
+# --- 第 2 輪：刻意沒收的內容不得在來源改變後被當成「新增」 -----------------
+# 只有直接呼叫 API 才存得出「沒勾」的列（畫面一次收整個項目），所以這裡
+# 用 API 存範圍，再模擬複查，分辨「先前就有而使用者沒選」與「真的新增」。
+
+
+def _save(env, rows: list[tuple[str, object, bool]]):
+    detail = env["client"].get(env["base"]).json()
+    return env["client"].put(
+        f"{env['base']}/selections",
+        json={
+            "expected_form_revision": detail["form_revision"],
+            "selections": [
+                {
+                    "selection_type": kind,
+                    "source_record_id": str(ident),
+                    "selected": selected,
+                }
+                for kind, ident, selected in rows
+            ],
+        },
+    )
+
+
+def _field_id(env):
+    return env["db"].scalar(
+        select(TaskSnapshotMeasurementField.source_field_id).where(
+            TaskSnapshotMeasurementField.point_id == env["world"]["point"].id
+        )
+    )
+
+
+def _add_new_point(env) -> None:
+    """複查時標準新增了一個項次（來源項次是全新的）。"""
+    snapshot, _point = env["pending_state"]
+    env["db"].add(
+        TaskSnapshotPoint(
+            snapshot_id=snapshot.id,
+            source_point_id=uuid4(),
+            sequence=2,
+            title="新增項次",
+            instruction="新增項次",
+            created_by=env["user"].id,
+            updated_by=env["user"].id,
+        )
+    )
+    env["db"].flush()
+
+
+def _issue_kinds(env) -> list[str]:
+    return [issue["kind"] for issue in _status(env)["selection_issues"]]
+
+
+@pytest.mark.parametrize("shape", ["omitted", "unselected", "item_only"])
+def test_unselected_content_is_not_new_after_a_recheck(env, shape):
+    """沒收的項次、結果與實測值，複查換新列後仍是原本就有的內容。
+
+    直接呼叫 API 時，沒收可能是「明列 selected=false」或「整列不送」，
+    兩種都不能在複查後被當成新增而擋下。
+    """
+    world = env["world"]
+    point, result, measurement = (
+        world["point"].id,
+        world["result"].id,
+        world["measurement"].id,
+    )
+    rows = {
+        "omitted": [
+            ("inspection_item", world["task_item"].id, True),
+            ("inspection_point", point, True),
+            ("result", result, True),
+        ],
+        "unselected": [
+            ("inspection_item", world["task_item"].id, True),
+            ("inspection_point", point, True),
+            ("result", result, True),
+            ("measurement", measurement, False),
+        ],
+        "item_only": [("inspection_item", world["task_item"].id, True)],
+    }[shape]
+    assert _save(env, rows).status_code == 200
+    _recheck_and_complete(env)
+    _complete_again(env)
+    assert "new_content" not in _issue_kinds(env)
+
+
+def test_a_new_point_is_still_new_content(env):
+    """真的新增的項次（先前沒有）仍要使用者確認，不能悄悄漏掉。"""
+    world = env["world"]
+    assert (
+        _save(
+            env,
+            [
+                ("inspection_item", world["task_item"].id, True),
+                ("inspection_point", world["point"].id, True),
+                ("result", world["result"].id, True),
+                ("measurement", world["measurement"].id, True),
+            ],
+        ).status_code
+        == 200
+    )
+    _recheck_and_complete(env)
+    _add_new_point(env)
+    _complete_again(env)
+    assert "new_content" in _issue_kinds(env)
+
+
+def test_a_measurement_for_a_new_field_is_still_new(env):
+    """真的新增（先前沒有這個欄位的實測值）仍要使用者確認。"""
+    world = env["world"]
+    saved = _save(
+        env,
+        [
+            ("inspection_item", world["task_item"].id, True),
+            ("inspection_point", world["point"].id, True),
+            ("result", world["result"].id, True),
+            ("measurement", world["measurement"].id, False),
+        ],
+    )
+    assert saved.status_code == 200, saved.text
+    assert _generate(env).status_code == 200
+    _correct_result(env, values={_field_id(env): "13.5", uuid4(): "7.7"})
+    env["db"].commit()
+    assert "new_content" in _issue_kinds(env)
+
+
+def test_a_new_unlinked_photo_does_not_block_a_regenerate(env):
+    """新照片只提示；刻意不收也不影響產生。"""
+    world = env["world"]
+    assert (
+        _save(
+            env,
+            [
+                ("inspection_item", world["task_item"].id, True),
+                ("inspection_point", world["point"].id, True),
+                ("result", world["result"].id, True),
+                ("measurement", world["measurement"].id, True),
+            ],
+        ).status_code
+        == 200
+    )
+    assert _generate(env).status_code == 200
+    _add_photo(env, caption="之後補拍")
+    env["db"].commit()
+    assert _generate(env).status_code == 200
+    assert "12.5" in _preview_facts(env)["text"]
+
+
+# --- 第 2 輪：專用錯誤碼契約（畫面與後端共用同一份固定檔） -------------------
+
+_CONTRACT = (
+    Path(__file__).parents[3]
+    / "frontend/src/admin/reports/fixtures/report-errors-contract.json"
+)
+
+
+def _envelope(response) -> dict:
+    """只留畫面會用到的欄位：狀態碼、代碼、說明與欄位錯誤。"""
+    error = response.json()["error"]
+    return {
+        "status": response.status_code,
+        **{
+            key: error[key]
+            for key in ("code", "details", "fields")
+            if key in error
+        },
+    }
+
+
+def _put_selections(env, revision: int, rows=None):
+    return env["client"].put(
+        f"{env['base']}/selections",
+        json={
+            "expected_form_revision": revision,
+            "selections": [
+                {**row, "source_record_id": str(row["source_record_id"])}
+                for row in (rows or _all_selections(env["world"]))
+            ],
+        },
+    )
+
+
+def _revision(env) -> int:
+    return _status(env)["form_revision"]
+
+
+def _real_errors(env) -> dict[str, dict]:
+    """逐一觸發畫面要說明的錯誤，回傳後端實際的回應。"""
+    client, base = env["client"], env["base"]
+    found: dict[str, dict] = {}
+    stale = _revision(env) + 5
+    found["form_conflict"] = _envelope(
+        client.patch(
+            f"{base}/form",
+            json={"expected_form_revision": stale, "name": "新名稱"},
+        )
+    )
+    found["selection_conflict"] = _envelope(_put_selections(env, stale))
+    numbering = {
+        "prefix": "DEMO",
+        "floor_range": "1F",
+        "system_code": "",
+        "document_type": "RPT",
+    }
+    found["numbering_conflict"] = _envelope(
+        client.post(
+            f"{base}/document-number:default",
+            json={**numbering, "expected_form_revision": stale},
+        )
+    )
+    found["document_number_too_long"] = _envelope(
+        client.post(
+            f"{base}/document-number:default",
+            json={
+                "prefix": "P" * 40,
+                "floor_range": "F" * 40,
+                "system_code": "S" * 40,
+                "document_type": "T" * 20,
+                "expected_form_revision": _revision(env),
+            },
+        )
+    )
+    other = client.post(
+        f"/api/v1/projects/{env['world']['project'].id}/reports",
+        json={
+            "template_version_id": str(env["report"].template_version_id),
+            "document_number": "DEMO-DUP-001",
+        },
+    )
+    assert other.status_code == 201, other.text
+    found["document_number_conflict"] = _envelope(
+        client.patch(
+            f"{base}/document-number",
+            json={
+                "document_number": "demo-dup-001",
+                "expected_form_revision": _revision(env),
+            },
+        )
+    )
+    report = env["report"]
+    report.status = "GENERATING"
+    env["db"].commit()
+    found["generating"] = _envelope(_put_selections(env, _revision(env)))
+    report.status = "DRAFT"
+    env["db"].commit()
+    project = env["world"]["project"]
+    project.lifecycle_state = "ARCHIVED"
+    env["db"].commit()
+    found["project_archived"] = _envelope(
+        client.patch(
+            f"{base}/form",
+            json={
+                "expected_form_revision": _revision(env),
+                "name": "封存後",
+            },
+        )
+    )
+    project.lifecycle_state = "ACTIVE"
+    env["db"].commit()
+    assert _generate(env).status_code == 200
+    _recheck_and_complete(env)
+    env["db"].commit()
+    found["selection_outdated"] = _envelope(_generate(env))
+    # 產製期間才會出現的兩種失敗，封包由同一個函式組成（見
+    # test_report_generation 對實際回應的逐字斷言）。
+    for name, key in (
+        ("source_changed", "SOURCE_CHANGED"),
+        ("attempt_superseded", "ATTEMPT_SUPERSEDED"),
+    ):
+        failure = generation._failure_response(key, ())
+        found[name] = {
+            "status": failure.status_code,
+            "code": failure.error_code.value,
+            "details": failure.details,
+        }
+    return found
+
+
+def test_frontend_error_contract_matches_real_backend_responses(env):
+    """畫面測試用的錯誤回應必須逐字等於後端實際回應，兩邊才對得上。"""
+    import json
+    import os
+
+    from app.api.errors import ErrorCode
+
+    real = _real_errors(env)
+    if os.environ.get("REPORT_CONTRACT_WRITE"):
+        existing = (
+            json.loads(_CONTRACT.read_text(encoding="utf-8"))
+            if (_CONTRACT.exists())
+            else {}
+        )
+        existing["errors"] = real
+        _CONTRACT.parent.mkdir(parents=True, exist_ok=True)
+        _CONTRACT.write_text(
+            json.dumps(existing, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    contract = json.loads(_CONTRACT.read_text(encoding="utf-8"))
+    assert contract["errors"] == real
+    codes = {code.value for code in ErrorCode}
+    # 畫面有處理的代碼都必須真的存在於後端，改名或刪除會立刻擋下。
+    assert set(contract["handled_codes"]) <= codes
+    assert {entry["code"] for entry in real.values()} <= set(
+        contract["handled_codes"]
+    )
+
+
+def test_numbering_too_long_names_the_field(env):
+    response = env["client"].post(
+        f"{env['base']}/document-number:default",
+        json={
+            "prefix": "P" * 40,
+            "floor_range": "F" * 40,
+            "system_code": "S" * 40,
+            "document_type": "T" * 20,
+            "expected_form_revision": _revision(env),
+        },
+    )
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["code"] == "report.document_number_too_long"
+    assert error["fields"][0]["path"] == "/document_number"
+
+
+@pytest.mark.parametrize("state", ["CLOSED", "ARCHIVED"])
+def test_report_page_follows_the_shared_project_state(env, state):
+    """結案：可改表單、改範圍並產生；封存：全部拒絕並說明專案已封存。"""
+    env["world"]["project"].lifecycle_state = state
+    env["db"].commit()
+    client, base = env["client"], env["base"]
+    form = client.patch(
+        f"{base}/form",
+        json={"expected_form_revision": _revision(env), "name": "狀態測試"},
+    )
+    select = _put_selections(env, _revision(env) if state == "CLOSED" else 1)
+    generate = _generate(env)
+    read = client.get(base)
+    assert read.status_code == 200
+    if state == "CLOSED":
+        assert form.status_code == 200, form.text
+        assert select.status_code == 200, select.text
+        assert generate.status_code == 200, generate.text
+        return
+    for response in (form, select, generate):
+        assert response.status_code == 409, response.text
+        assert response.json()["error"]["code"] == "project.archived"
+    # 封存後什麼都沒有被改到。
+    assert _status(env)["name"] != "狀態測試"
+
+
+# --- 第 2 輪：範圍改變後的「新預設名稱」提示由詳情推導，且記得住 ---------
+
+
+def test_new_default_name_survives_reload_and_keep_is_remembered(env):
+    client, base, report = env["client"], env["base"], env["report"]
+    detail = _status(env)
+    default = detail["default_name"]
+    assert detail["name_proposal"] is None
+    # 舊的預設名稱已寫在報告上；範圍改變後預設變了，名稱仍是舊的。
+    report.name_override = "舊的預設名稱"
+    report.name_default_ack = "舊的預設名稱"
+    env["db"].commit()
+    detail = _status(env)
+    assert detail["name"] == "舊的預設名稱"
+    assert detail["name_proposal"] == default
+    # 重新載入（再讀一次）仍在，不靠畫面狀態。
+    assert _status(env)["name_proposal"] == default
+    revision = detail["form_revision"]
+    kept = client.patch(
+        f"{base}/form",
+        json={"expected_form_revision": revision, "keep_default_name": True},
+    )
+    assert kept.status_code == 200, kept.text
+    # 只是記住決定：表單版次不變，預覽也不因此過期。
+    assert kept.json()["form_revision"] == revision
+    after = _status(env)
+    assert after["name"] == "舊的預設名稱"
+    assert after["name_proposal"] is None
+    assert after["form_revision"] == revision
+
+
+def test_applying_the_new_default_clears_the_proposal(env):
+    report = env["report"]
+    default = _status(env)["default_name"]
+    report.name_override = "舊的預設名稱"
+    report.name_default_ack = "舊的預設名稱"
+    env["db"].commit()
+    detail = _status(env)
+    saved = env["client"].patch(
+        f"{env['base']}/form",
+        json={
+            "expected_form_revision": detail["form_revision"],
+            "name": default,
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert _status(env)["name_proposal"] is None
+
+
+def test_editing_the_name_counts_as_deciding(env):
+    """使用者自己改了名稱，就不再為同一個預設追問。"""
+    report = env["report"]
+    report.name_override = "舊的預設名稱"
+    report.name_default_ack = "舊的預設名稱"
+    env["db"].commit()
+    detail = _status(env)
+    assert detail["name_proposal"] is not None
+    saved = env["client"].patch(
+        f"{env['base']}/form",
+        json={
+            "expected_form_revision": detail["form_revision"],
+            "name": "我自己取的名稱",
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert _status(env)["name_proposal"] is None
+
+
+def test_range_change_remembers_the_default_of_a_legacy_report(env):
+    """沒有記錄的舊報告：改範圍前先記住當時的預設，之後才分得出誰改了。"""
+    report = env["report"]
+    report.name_override = "自己取的名稱"
+    report.name_default_ack = None
+    env["db"].commit()
+    detail = _status(env)
+    assert detail["name_proposal"] is None
+    saved = _put_selections(env, detail["form_revision"])
+    assert saved.status_code == 200, saved.text
+    env["db"].expire_all()
+    env["db"].refresh(report)
+    assert report.name_default_ack == detail["default_name"]
