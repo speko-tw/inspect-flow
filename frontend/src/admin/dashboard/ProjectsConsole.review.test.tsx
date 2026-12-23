@@ -484,3 +484,15 @@ it('必修 12：尚未寫入網址的搜尋字，也帶進開專案後的返回�
   )
   expect(state.consoleSearch).toContain('q=DEMO')
 })
+
+it('必修 12：組字被失焦中斷、沒有 compositionend 時，搜尋仍會寫入', async () => {
+  setup()
+  await screen.findByRole('link', { name: project.name })
+  const input = screen.getByLabelText('搜尋專案', { exact: true })
+  fireEvent.compositionStart(input)
+  fireEvent.change(input, { target: { value: 'ㄗㄡˇ' } })
+  fireEvent.blur(input)
+  fireEvent.change(input, { target: { value: 'DEMO' } })
+  await pause()
+  expect(screen.getByLabelText('網址').textContent).toContain('q=DEMO')
+})

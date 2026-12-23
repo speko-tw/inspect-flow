@@ -355,12 +355,23 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
               options.view === 'projects' ? '輸入名稱或代號' : '輸入姓名或帳號'
             }
             onChange={(event) => {
+              // 瀏覽器明確回報不在組字（例如組字被失焦中斷、沒有
+              // compositionend）時，不能一直當成組字中。
+              const native = event.nativeEvent as { isComposing?: boolean }
+              if (native.isComposing === false) composingRef.current = false
               textRef.current = event.target.value
               setText(event.target.value)
               scheduleSearchWrite()
             }}
             onCompositionStart={() => {
               composingRef.current = true
+            }}
+            onBlur={() => {
+              // 失焦時瀏覽器會確認組字內容。
+              if (composingRef.current) {
+                composingRef.current = false
+                scheduleSearchWrite()
+              }
             }}
             onCompositionEnd={(event) => {
               composingRef.current = false
