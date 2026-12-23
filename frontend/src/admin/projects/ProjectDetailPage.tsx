@@ -172,7 +172,7 @@ function memberRemoveLabel(member: ProjectMember): string {
 }
 
 function isDeletedMember(member: ProjectMember): boolean {
-  return member.username.startsWith('deleted-')
+  return member.is_deleted
 }
 
 /** 依 ADM-R52 按路由呈現成員清單、加入表單或角色編輯表單。 */

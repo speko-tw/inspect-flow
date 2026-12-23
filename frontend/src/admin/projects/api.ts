@@ -77,6 +77,8 @@ export interface ProjectMember {
   company_name: string | null
   is_active: boolean
   is_effectively_active: boolean
+  /** 由後端依人員刪除狀態判定，不從帳號名稱推測。 */
+  is_deleted: boolean
 }
 
 export interface BatchProjectMemberRolesItem {

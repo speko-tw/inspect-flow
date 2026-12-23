@@ -77,6 +77,9 @@ from app.deployment_config import load_deployment_config
 from app.mail.overdue_scheduler import OverdueDigestScheduler
 from app.mail.service import MailWorker
 from app.mail.settings import get_mail_settings
+from app.services.permission_cutover_state import (
+    warn_if_permission_cutover_pending,
+)
 from app.static_files import mount_frontend
 from app.version import release_identity
 
@@ -106,6 +109,7 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         logger.info("%s", release_identity())
+        warn_if_permission_cutover_pending()
         worker = MailWorker(
             mail_settings,
             unit_name=_app.state.deployment.config.identity.display_name,
