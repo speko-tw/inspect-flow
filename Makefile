@@ -1,5 +1,6 @@
 .PHONY: help setup setup-backend setup-frontend check \
 	check-env check-version check-licenses licenses check-backend \
+	check-doc-links \
 	check-backend-static check-backend-lint check-backend-types \
 	check-backend-compile check-sqlite-shard check-postgres-shard \
 	check-postgres check-frontend \
@@ -137,6 +138,7 @@ run-frontend-https: dev-cert
 check:
 	$(MAKE) --no-print-directory check-env
 	$(MAKE) --no-print-directory check-version
+	$(MAKE) --no-print-directory check-doc-links
 	$(MAKE) --no-print-directory check-licenses
 	$(MAKE) --no-print-directory check-backend
 	$(MAKE) --no-print-directory check-postgres
@@ -162,6 +164,10 @@ check-env:
 # VERSION is the source of truth; keep both package manifests aligned.
 check-version:
 	python3 scripts/check-version.py
+
+# 工程文件檔案與片段連結；產品手冊另由 check:manual 驗證。
+check-doc-links:
+	python3 scripts/check-doc-links.py
 
 # Third-party license list for the support page (SUP-R44). `licenses`
 # rewrites frontend/src/support/licenses/third-party-licenses.json from
@@ -192,10 +198,14 @@ check-backend-lint:
 		--config pyproject.toml ../scripts/check-compose-config.py \
 		../scripts/generate-release-metadata.py \
 		../scripts/licenses.py
+	cd backend && uv run --locked ruff format --check \
+		--config pyproject.toml ../scripts/check-doc-links.py
 	cd backend && uv run --locked ruff check \
 		--config pyproject.toml ../scripts/check-compose-config.py \
 		../scripts/generate-release-metadata.py \
 		../scripts/licenses.py
+	cd backend && uv run --locked ruff check \
+		--config pyproject.toml ../scripts/check-doc-links.py
 	cd backend && uv run --locked ruff format --check .
 	cd backend && uv run --locked ruff check .
 
