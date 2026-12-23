@@ -38,7 +38,10 @@ def test_viewer_reads_current_only(pending, db_session, make_client):
         base + ":revise", json={"revision_note": "DEMO 更正"}
     )
     next_base = listing + "/" + revised.json()["report_id"]
-    assert len(reader.get(listing).json()["items"]) == 1
+    # RPT-R24：新版草稿存在時，查閱人員的清單仍只含現行已核發版。
+    visible = reader.get(listing).json()["items"]
+    assert [row["id"] for row in visible] == [str(report_id)]
+    assert {row["status"] for row in visible} == {"ISSUED"}
     assert client.post(next_base + ":generate").status_code == 200
     assert _issue(client, next_base).status_code == 200
     assert reader.get(base).status_code == 403
