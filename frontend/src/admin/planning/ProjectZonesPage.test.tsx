@@ -773,6 +773,46 @@ describe('adding and renaming zones', () => {
     expect(screen.getByTestId('zone-location-state')).toHaveTextContent('null')
   })
 
+  it('必修 7：清除分區提示時保留全部專案來源', async () => {
+    const client = createMockPlanningClient()
+    render(
+      <CurrentUserProvider
+        value={{ user: currentUserFixture(), clear: vi.fn() }}
+      >
+        <DataMemoryRouter
+          initialEntries={[
+            {
+              pathname: `/projects/${PROJECT}/zones`,
+              state: {
+                returnTo: '/overview',
+                consoleSearch: '?anomaly=stalled',
+                zoneNotice: { zoneId: 'missing', text: '已新增分區。' },
+              },
+            },
+          ]}
+        >
+          <Routes>
+            <Route
+              element={
+                <ProjectZonesPage client={client} viewerPermissions={MANAGE} />
+              }
+              path="/projects/:projectId/zones"
+            />
+          </Routes>
+          <ZoneLocationState />
+        </DataMemoryRouter>
+      </CurrentUserProvider>,
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByTestId('zone-location-state').textContent,
+      ).not.toContain('zoneNotice'),
+    )
+    expect(
+      JSON.parse(screen.getByTestId('zone-location-state').textContent!),
+    ).toEqual({ returnTo: '/overview', consoleSearch: '?anomaly=stalled' })
+  })
+
   it('creates instead of renaming after entering the add route', async () => {
     const client = createMockPlanningClient()
     await client.createZone(PROJECT, 'A')

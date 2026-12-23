@@ -6,12 +6,7 @@ import {
   type FormEvent,
   type MouseEvent,
 } from 'react'
-import {
-  Link,
-  useLocation,
-  useNavigate,
-  useNavigationType,
-} from 'react-router'
+import { Link, useLocation, useNavigationType } from 'react-router'
 import { BackLink } from '../../layout/BackLink'
 import RouteNotFound from '../../RouteNotFound'
 
@@ -30,6 +25,11 @@ import { getProject } from '../projects/api'
 import { listProjectItems } from '../projectItems/api'
 import { planningClient, planningErrorMessage } from './api'
 import { UnsavedLeaveBox } from '../../ui/navigation'
+import {
+  hasOneTimeState,
+  settledState,
+  useOriginNavigate,
+} from '../projectHome/routeOrigin'
 import { useUnsavedNavigationGuard } from '../../ui/navigation'
 import type { InspectionPlan, InspectionTask } from './api'
 
@@ -192,7 +192,7 @@ function PlanningContent({
   taskId: string
   editSection: EditSection
 }) {
-  const navigate = useNavigate()
+  const navigate = useOriginNavigate()
   const location = useLocation()
   const navigationType = useNavigationType()
   const planPath = `${base}/${encodeURIComponent(planId)}`
@@ -560,11 +560,12 @@ function PlanningContent({
   const hasUnsavedChanges = resultDirty || hasPlanningChanges
   const leaveGuard = useUnsavedNavigationGuard(hasUnsavedChanges)
   useEffect(() => {
-    if (!location.state) return
+    // 只清自己的一次性欄位，返回來源（全部專案）必須留著。
+    if (!hasOneTimeState(location.state)) return
     leaveGuard.allowNavigation(() =>
       navigate(location.pathname + location.search + location.hash, {
         replace: true,
-        state: null,
+        state: settledState(location.state),
       }),
     )
   }, [
@@ -1075,7 +1076,11 @@ function PlanningContent({
         <p className="notice notice-info" role="status">
           你沒有使用這個頁面的權限
         </p>
-        <Link className="btn" to={base}>
+        <Link
+          className="btn"
+          to={base}
+          state={settledState(location.state) ?? undefined}
+        >
           返回計畫清單
         </Link>
       </section>
@@ -1089,7 +1094,11 @@ function PlanningContent({
     return (
       <section>
         <h2>找不到計畫</h2>
-        <Link className="btn" to={base}>
+        <Link
+          className="btn"
+          to={base}
+          state={settledState(location.state) ?? undefined}
+        >
           返回計畫清單
         </Link>
       </section>
@@ -1105,7 +1114,11 @@ function PlanningContent({
     return (
       <section>
         <h2>找不到任務</h2>
-        <Link className="btn" to={planPath}>
+        <Link
+          className="btn"
+          to={planPath}
+          state={settledState(location.state) ?? undefined}
+        >
           返回計畫詳情
         </Link>
       </section>
@@ -1123,7 +1136,11 @@ function PlanningContent({
       <section>
         <h2>目前無法修改</h2>
         <p>計畫已封存或任務狀態不允許此操作。</p>
-        <Link className="btn" to={taskId ? taskPath : planPath}>
+        <Link
+          className="btn"
+          to={taskId ? taskPath : planPath}
+          state={settledState(location.state) ?? undefined}
+        >
           返回詳情
         </Link>
       </section>
