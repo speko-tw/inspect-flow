@@ -3403,6 +3403,41 @@ describe('B8 更正頁捨棄確認（UDS-R24、R27）', () => {
   )
 })
 
+it.each([
+  ['project.closed', '專案已結案'],
+  ['project.archived', '專案已封存'],
+] as const)(
+  '頁面開著時專案被改為 %s：儲存說明狀態與下一步，不說成被別人修改（FEV-R08）',
+  async (code, label) => {
+    const fetcher = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PUT') {
+          return Response.json({ error: { code } }, { status: 409 })
+        }
+        return Response.json(table)
+      },
+    )
+    renderResults(task, fetcher)
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^開始作答，項次 \d+：/ }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '不適用' }))
+    fireEvent.change(screen.getByLabelText(/不適用原因/), {
+      target: { value: '保留我的草稿' },
+    })
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/,
+      }),
+    )
+    const message = await screen.findByText(new RegExp(`^${label}`))
+    expect(message).toHaveTextContent('仍保留在畫面上')
+    expect(message).toHaveTextContent('專案經理')
+    expect(screen.queryByText(/已被其他人修改/)).toBeNull()
+    expect(screen.getByLabelText(/不適用原因/)).toHaveValue('保留我的草稿')
+  },
+)
+
 it.each(['CLOSED', 'ARCHIVED'] as const)(
   '專案 %s 只能查看進行中任務結果，不提供作答與完成',
   async (state) => {

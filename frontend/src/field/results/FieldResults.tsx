@@ -33,6 +33,7 @@ import {
   validFieldText,
 } from '../../ui/fieldErrors'
 import { HttpError } from '../../http'
+import { projectLockLabel } from '../../projects/lifecycle'
 import { Notice } from '../../ui/Notice'
 import { Badge, StatusBadge } from '../../ui/Badge'
 import type { BadgeVariant } from '../../ui/statusBadge'
@@ -158,6 +159,14 @@ const emptyDraft: Draft = {
   comment: '',
   naReason: '',
   measurements: {},
+}
+
+/** 頁面開著時專案被結案或封存：內容沒存，說明原因與下一步（DOM-R94）。 */
+function lockedMessage(cause: unknown): string | null {
+  const label = projectLockLabel(cause instanceof HttpError && cause.code)
+  return label
+    ? `${label}，這次沒有儲存，你填寫的內容仍保留在畫面上。請聯絡專案經理恢復專案後再送出。`
+    : null
 }
 
 function joinCopy(...parts: string[]) {
@@ -790,6 +799,11 @@ export default function FieldResults({
     cause: unknown,
     failureContext: 'result' | { captionPhotoId: string } | null = null,
   ) {
+    const locked = lockedMessage(cause)
+    if (locked) {
+      setError(locked)
+      return
+    }
     if (
       cause instanceof FieldApiError &&
       cause.code === 'inspection_result.correction_unchanged'
@@ -1222,7 +1236,10 @@ export default function FieldResults({
           (photo) => !savedCaptionIds.has(photo.id),
         )
         setPhotoCorrectionDirty(remainingCaptions.length > 0)
-        if (savedMutations > 0) {
+        const locked = lockedMessage(cause)
+        if (locked) {
+          setError(locked)
+        } else if (savedMutations > 0) {
           if (
             failureContext === 'result' ||
             (typeof failureContext === 'object' && failureContext)
