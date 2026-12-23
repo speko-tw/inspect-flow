@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { request } from '../../http'
 import {
-  generateReport,
   getReportPreviewSources,
   previewDownloadUrl,
+  saveReportSelections,
 } from './api'
 
 vi.mock('../../http', () => ({ request: vi.fn() }))
@@ -33,31 +33,6 @@ describe('getReportPreviewSources', () => {
   })
 })
 
-describe('generateReport', () => {
-  beforeEach(() => vi.mocked(request).mockReset())
-
-  it('posts the selections to the generate endpoint', async () => {
-    vi.mocked(request).mockResolvedValue({ report_id: 'r' })
-    const selections = [
-      {
-        selection_type: 'inspection_item' as const,
-        source_record_id: 'i',
-        selected: true,
-      },
-      {
-        selection_type: 'evidence_caption' as const,
-        source_record_id: 'photo-1',
-        selected: true,
-      },
-    ]
-    await generateReport('project-1', selections)
-    expect(request).toHaveBeenCalledWith(
-      '/projects/project-1/reports:generate',
-      { method: 'POST', body: JSON.stringify({ selections }) },
-    )
-  })
-})
-
 describe('previewDownloadUrl', () => {
   afterEach(() => {
     document.head.querySelector('meta[name="inspectflow-base-path"]')?.remove()
@@ -71,5 +46,15 @@ describe('previewDownloadUrl', () => {
     meta.content = '/inspectflow'
     document.head.append(meta)
     expect(previewDownloadUrl(path)).toBe(`/inspectflow${path}`)
+  })
+})
+
+it('sends the saved form revision when changing report scope', async () => {
+  vi.mocked(request).mockReset()
+  vi.mocked(request).mockResolvedValue({ form_revision: 8 })
+  await saveReportSelections('p1', 'r1', [], 7)
+  expect(request).toHaveBeenCalledWith('/projects/p1/reports/r1/selections', {
+    method: 'PUT',
+    body: JSON.stringify({ selections: [], expected_form_revision: 7 }),
   })
 })
