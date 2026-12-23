@@ -78,6 +78,17 @@ export async function reviewAcceptance({
         await dialog
           .getByLabel('貼上表格資料內容')
           .fill('檢查項目\t檢查標準\t照片至少\nDEMO 貼上第三項\t無漏水\t5')
+        const area = dialog.getByLabel('貼上表格資料內容')
+        await area.fill(
+          '檢查項目\t檢查標準\t照片至少\t備註\n' +
+            'DEMO 貼上第三項\t無漏水\t5\tDEMO 說明',
+        )
+        await dialog
+          .getByRole('status')
+          .getByText('欄位對應已重新判斷，請再確認。', { exact: true })
+          .waitFor()
+        assert.ok(await area.evaluate((el) => document.activeElement === el))
+        await shot(page, 'mapping-notice')
         await dialog
           .getByRole('button', { name: '加入項次', exact: true })
           .click()

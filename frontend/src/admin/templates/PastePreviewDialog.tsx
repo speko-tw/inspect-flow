@@ -15,6 +15,7 @@ import {
 
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { FieldError } from '../../ui/Form'
+import { Notice } from '../../ui/Notice'
 import { useModalInert } from '../../ui/useModalInert'
 import {
   MAX_INSPECTION_POINTS,
@@ -165,7 +166,11 @@ export function PastePreviewDialog({
         />
         {parsed && (
           <>
-            {mappingNotice && <p role="status">{mappingNotice}</p>}
+            {mappingNotice && (
+              <Notice variant="info" preserveInputFocus>
+                {mappingNotice}
+              </Notice>
+            )}
             {parsed.headerUncertain && (
               <p className="is-warning">
                 請確認第一列是不是標題，再選擇是否略過。

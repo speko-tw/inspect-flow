@@ -72,9 +72,12 @@ it('#1254 R1 可選表頭且同欄數修字保留人工對應與判定', () => {
       ],
     }),
   )
+  const textarea = screen.getByLabelText('貼上表格資料內容')
+  textarea.focus()
   fireEvent.change(screen.getByLabelText('貼上表格資料內容'), {
     target: { value: '檢查項目\t檢查標準\t備註\n管路\t無漏水\t看這裡' },
   })
+  expect(textarea).toHaveFocus()
   expect(
     screen.getByText('欄位對應已重新判斷，請再確認。'),
   ).toBeInTheDocument()
