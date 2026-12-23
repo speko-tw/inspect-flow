@@ -1,6 +1,10 @@
+import {
+  ProjectReadonlyNotice,
+  type ProjectLifecycleState,
+} from '../../projects/lifecycle'
 import { Notice } from '../../ui/Notice'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import { BackLink } from '../../layout/BackLink'
@@ -48,7 +52,11 @@ type Draft = Omit<
 type LoadState =
   | { kind: 'loading' }
   | { kind: 'error'; message: string; projectId: string }
-  | { kind: 'denied'; projectId: string }
+  | {
+      kind: 'denied'
+      projectId: string
+      lifecycleState?: ProjectLifecycleState
+    }
   | { kind: 'not-found'; projectId: string }
   | {
       kind: 'ready'
@@ -171,10 +179,16 @@ export default function ProjectEditPage() {
     getWorkflowSummary(projectId)
       .then(async (summary) => {
         if (
-          !user.is_admin &&
-          !summary.viewer_permission_codes.includes('project.update')
+          (summary.project.lifecycle_state ?? 'ACTIVE') !== 'ACTIVE' ||
+          (!user.is_admin &&
+            !summary.viewer_permission_codes.includes('project.update'))
         ) {
-          if (active) setLoadState({ kind: 'denied', projectId })
+          if (active)
+            setLoadState({
+              kind: 'denied',
+              projectId,
+              lifecycleState: summary.project.lifecycle_state,
+            })
           return
         }
         const [project, companyRoles] = await Promise.all([
@@ -429,7 +443,18 @@ export default function ProjectEditPage() {
   ) {
     return <p role="status">正在載入專案…</p>
   }
-  if (loadState.kind === 'denied') return <ProjectDeniedPage />
+  if (loadState.kind === 'denied')
+    return loadState.lifecycleState &&
+      loadState.lifecycleState !== 'ACTIVE' ? (
+      <>
+        <ProjectReadonlyNotice state={loadState.lifecycleState} />
+        <Link to={ROUTES.projectHome.path.replace(':projectId', projectId)}>
+          返回專案概況
+        </Link>
+      </>
+    ) : (
+      <ProjectDeniedPage />
+    )
   if (loadState.kind === 'not-found') return <ProjectNotFound />
   if (loadState.kind === 'error') {
     return (

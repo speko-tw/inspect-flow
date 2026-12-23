@@ -1,8 +1,8 @@
 """專案的業務欄位與長度檢查（DOM-R40～R44、DOM-R76）。"""
 
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import Date
+from sqlalchemy import CheckConstraint, Date, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from app.company_roles import (
@@ -10,7 +10,7 @@ from app.company_roles import (
     DEFAULT_COMPANY_ROLE,
     is_company_role_registered,
 )
-from app.db.base import TimestampedBase
+from app.db.base import TimestampedBase, UTCDateTime
 from app.models._audit import AuditMixin
 from app.models._bounded_string import BoundedString, validate_nullable
 
@@ -53,6 +53,23 @@ class Project(AuditMixin, TimestampedBase):
     """專案：內部以 UUID 識別，專案代號允許重複。"""
 
     __tablename__ = "projects"
+    __table_args__ = (
+        CheckConstraint(
+            "lifecycle_state IN ('ACTIVE', 'CLOSED', 'ARCHIVED')",
+            name="lifecycle_state",
+        ),
+        CheckConstraint("lifecycle_revision >= 0", name="lifecycle_revision"),
+    )
+    # DOM-R94：server_default 讓歷史 migration 可省略新增欄位。
+    lifecycle_state: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default="ACTIVE"
+    )
+    lifecycle_revision: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
+    )
+    archived_at: Mapped[datetime | None] = mapped_column(
+        UTCDateTime, nullable=True, server_default=text("NULL")
+    )
     # 不在 INSERT 後立刻用 RETURNING 取回 server_default 的值；理由是
     # 舊結構資料庫沒有 ``company_role`` 欄，見該欄位的註解。
     __mapper_args__ = {"eager_defaults": False}

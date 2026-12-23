@@ -537,6 +537,9 @@ def _field_task_summary(
         "id": task.id,
         "project_id": task.project_id,
         "project_name": project.name if project else None,
+        "project_lifecycle_state": (
+            project.lifecycle_state if project else "ACTIVE"
+        ),
         "plan_archived": bool(plan and plan.is_archived),
         "name": task.name,
         "status": task.status,

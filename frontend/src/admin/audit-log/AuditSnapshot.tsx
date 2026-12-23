@@ -41,6 +41,7 @@ const FIELD_LABELS: Record<string, string> = {
   source: '來源',
   reason: '原因',
   status: '狀態',
+  state: '專案狀態',
   sequence: '順序',
   instruction: '說明',
   location_text: '位置',
@@ -92,6 +93,9 @@ const FIELD_LABELS: Record<string, string> = {
   cleared_task_ids: '清除指派的任務',
 }
 const VALUE_LABELS: Record<string, string> = {
+  ACTIVE: '進行中',
+  CLOSED: '已結案',
+  ARCHIVED: '已封存',
   project: '專案',
   inspection: '查核',
   template: '範本',
@@ -170,6 +174,9 @@ const UUID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i
 // 以及審核者退回範本建議時填寫的退回原因。
 // 其他事件的 reason 是內部代碼（如套用規則），不認得就隱藏，不外露。
 const FREE_TEXT_REASON_EVENTS = new Set([
+  'project.closed',
+  'project.archived',
+  'project.restored',
   'project_member.roles_changed',
   'project_member.removed',
   'project.manager_transferred',
@@ -350,6 +357,7 @@ function readable(
       'module',
       'source',
       'status',
+      'state',
       'outcome',
       'company_role',
       'role',

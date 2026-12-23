@@ -145,7 +145,9 @@ def test_roster_has_no_email_or_phone(perm_world):
             "company_name",
             "is_active",
             "is_effectively_active",
+            "is_deleted",
         }
+        assert row["is_deleted"] is False
 
 
 def test_fixed_role_directory_is_read_only_and_four_roles(perm_world):

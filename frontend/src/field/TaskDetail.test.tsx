@@ -1063,3 +1063,22 @@ describe('#1004 完成者摘要', () => {
     },
   )
 })
+
+it.each(['CLOSED', 'ARCHIVED'])(
+  '專案 %s 時隱藏現場開始操作並說明恢復者',
+  async (state) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({ ...detail, project_lifecycle_state: state }),
+      ),
+    )
+    renderDetail()
+    await screen.findByText(
+      /專案經理、跨專案管理者或系統管理員可在專案概況恢復/,
+    )
+    expect(
+      screen.queryByRole('button', { name: '開始查核' }),
+    ).not.toBeInTheDocument()
+  },
+)

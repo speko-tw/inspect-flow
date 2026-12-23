@@ -56,12 +56,14 @@ class WorkflowProjectIdentity(TypedDict):
     project_code: str
     name: str
     company_role: str
+    lifecycle_state: str
 
 
 class ProjectWorkflowSummary(TypedDict):
     """提供專案首頁所需的可見計數、有效權限與流程建議。"""
 
     project: WorkflowProjectIdentity
+    can_manage_lifecycle: bool
     viewer_permission_codes: list[str]
     can_apply_templates: bool
     member_count: int
@@ -228,6 +230,17 @@ def get_project_workflow_summary(
     else:
         draft_count = 0
 
+    if project.lifecycle_state != "ACTIVE":
+        permissions = frozenset(
+            code
+            for code in permissions
+            if code.endswith((".read", ".read_history"))
+            or (
+                project.lifecycle_state == "CLOSED"
+                and code.startswith("report.")
+            )
+        )
+
     # IP-R30：準備工作以缺少資料為待辦，派出／重查則以尚有工作為待辦。
     step_data = (
         ("add_members", member_count, member_count == 0),
@@ -254,11 +267,21 @@ def get_project_workflow_summary(
             "project_code": project.project_code,
             "name": project.name,
             "company_role": project.company_role,
+            "lifecycle_state": project.lifecycle_state,
         },
+        "can_manage_lifecycle": (
+            access.is_admin
+            or access.has_all_projects_management
+            or "project_member.manage" in access.project_permissions
+        ),
         "viewer_permission_codes": sorted(permissions),
         # TPL-R09：與套用端點共用固定角色權限來源（工程師以上）。
         "can_apply_templates": (
-            access.is_admin or "template.apply" in access.project_permissions
+            project.lifecycle_state == "ACTIVE"
+            and (
+                access.is_admin
+                or "template.apply" in access.project_permissions
+            )
         ),
         "member_count": member_count,
         "inspection_item_count": item_count,

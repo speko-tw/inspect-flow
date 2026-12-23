@@ -38,6 +38,7 @@ from app.services.evidence_labels import (
     uploader_display_name,
     with_system_uploader,
 )
+from app.services.project_lifecycle import require_task_writable
 from app.services.storage_guard import guarded
 from app.storage import LocalStorage, get_storage_settings
 from app.storage.base import Storage
@@ -237,6 +238,7 @@ def lock_photo(
     task_statuses: frozenset[str] = frozenset({"IN_PROGRESS", "COMPLETED"}),
 ) -> tuple[Evidence, EvidenceVariant, EvidenceVariant]:
     """FEV-D18：可見性先於封存／任務／照片鎖；與計畫轉換同序上鎖。"""
+    require_task_writable(session, task_id)
     reference = session.get(InspectionTask, task_id)
     if reference is None:
         raise _error(ErrorCode.RESOURCE_NOT_FOUND, 404)
@@ -457,7 +459,11 @@ def edit_office(
     try:
         # SQLite 無列鎖，必須先取得寫鎖，避免兩個取代者讀到同一舊鍵。
         # FEV-D4：否則後提交者會把先提交的新檔遺留為第三個檔案。
-        if session.get_bind().dialect.name == "sqlite":
+        if session.get_bind().dialect.name == "sqlite" and not getattr(
+            session.connection().connection.driver_connection,
+            "in_transaction",
+            False,
+        ):
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
         photo, field, office = lock_photo(session, task_id, photo_id)
         edit, supplied_layer = normalize_edit(raw)

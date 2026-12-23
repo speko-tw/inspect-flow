@@ -13,6 +13,7 @@
     "company_name",
     "id",
     "is_active",
+    "is_deleted",
     "is_effectively_active",
     "name_zh",
     "role_id",

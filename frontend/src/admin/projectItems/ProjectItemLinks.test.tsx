@@ -18,6 +18,8 @@ import { CurrentUserProvider } from '../../auth/useCurrentUser'
 import { currentUserFixture } from '../../testing/contractFixtures'
 import ProjectItemLinks from './ProjectItemLinks'
 import { ProjectItemLibraryActions } from './ProjectItemLibraryActions'
+import { ProjectLifecycleContext } from '../projectHome/ProjectSectionShell'
+import type { ProjectLifecycleState } from '../../projects/lifecycle'
 
 // 範本建議入口（件數、提出確認）自己讀寫 API，由 suggestions 目錄的
 // 元件測試涵蓋；這裡只驗證它們在哪些人、哪些位置出現，以及提出成功後
@@ -617,6 +619,41 @@ describe('#435 刪除專案查核項目', () => {
       ),
     )
   })
+
+  it.each([
+    ['ACTIVE', true],
+    ['CLOSED', false],
+    ['ARCHIVED', false],
+  ] as const)(
+    '範本管理者兼查閱人員在 %s 專案，存為範本入口顯示為 %s（TPL-R09 門檻不變）',
+    (state: ProjectLifecycleState, visible: boolean) => {
+      // 只有範本管理權、沒有專案編輯權：進行中仍可存為範本。
+      render(
+        <CurrentUserProvider
+          value={{
+            user: currentUserFixture({ can_manage_template_library: true }),
+            clear: vi.fn(),
+          }}
+        >
+          <ProjectLifecycleContext.Provider value={state}>
+            <MemoryRouter>
+              <ProjectItemLibraryActions
+                projectId="p1"
+                itemId="i1"
+                title="未使用項目"
+                editable={false}
+              />
+            </MemoryRouter>
+          </ProjectLifecycleContext.Provider>
+        </CurrentUserProvider>,
+      )
+      const link = screen.queryByRole('link', {
+        name: '將「未使用項目」存為範本',
+      })
+      if (visible) expect(link).toBeVisible()
+      else expect(link).toBeNull()
+    },
+  )
 
   it('刪除收到 403 時在確認框提示權限不足並保留項目', async () => {
     const fetchMock = vi

@@ -1,3 +1,4 @@
+import { useProjectLifecycleState } from './projectHome/ProjectSectionShell'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -108,12 +109,17 @@ function ProjectPlanningRoute({
 }) {
   const { projectId } = useParams()
   const { user } = useCurrentUser()
+  const lifecycleState = useProjectLifecycleState()
   return (
     <Suspense fallback={<p>載入中…</p>}>
       <PlanningPage
         key={projectId}
         initialProjectId={projectId}
-        viewerPermissions={user.is_admin ? undefined : viewerPermissions}
+        viewerPermissions={
+          user.is_admin && lifecycleState === 'ACTIVE'
+            ? undefined
+            : viewerPermissions
+        }
       />
     </Suspense>
   )

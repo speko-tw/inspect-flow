@@ -444,6 +444,9 @@ class TestProjectBusinessFields:
             "company_role",
             "planned_start_date",
             "planned_completion_date",
+            "lifecycle_state",
+            "lifecycle_revision",
+            "archived_at",
             "created_at",
             "updated_at",
             "created_by",
@@ -466,6 +469,9 @@ class TestProjectBusinessFields:
         assert session.get(Project, first.id) is not None
         assert first.planned_start_date is None
         assert first.planned_completion_date is None
+        assert first.lifecycle_state == "ACTIVE"
+        assert first.lifecycle_revision == 0
+        assert first.archived_at is None
 
         dated = Project(
             **self._values(owner.id),

@@ -54,6 +54,7 @@ from app.services.inspection_results import (
     validate_result,
 )
 from app.services.permissions import calculate_effective_access
+from app.services.project_lifecycle import require_task_writable
 from app.services.storage_guard import guarded
 from app.storage import LocalStorage, get_storage_settings
 
@@ -78,6 +79,7 @@ def authorize_correction(db: Session, task_id: UUID, user: User):
 def _lock_task(
     db: Session, task_id: UUID, user: User
 ) -> tuple[InspectionTask, InspectionPlan | None]:
+    require_task_writable(db, task_id)
     task = authorize_correction(db, task_id, user)
     # SQLite 無列鎖；在重讀狀態之前先取得寫鎖，與 T2／T3 相同。
     if db.get_bind().dialect.name == "sqlite":

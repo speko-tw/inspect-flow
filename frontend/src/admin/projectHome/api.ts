@@ -1,3 +1,4 @@
+import type { ProjectLifecycleState } from '../../projects/lifecycle'
 import { request } from '../api'
 
 /**
@@ -23,7 +24,9 @@ export type WorkflowStepCode = WorkflowStep['code']
  * false 時任務數字固定回 0，畫面不得當成真的 0 顯示（ADM-R16）。
  */
 export interface WorkflowSummary {
+  can_manage_lifecycle?: boolean
   project: {
+    lifecycle_state?: ProjectLifecycleState
     id: string
     project_code: string
     name: string

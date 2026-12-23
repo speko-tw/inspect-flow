@@ -1,3 +1,4 @@
+import type { ProjectLifecycleState } from '../../projects/lifecycle'
 import { Notice } from '../../ui/Notice'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -52,7 +53,11 @@ export default function ProjectSectionPage({
   const manualPending = useRef('')
   const [result, setResult] = useState<{
     projectId: string
-    project: { project_code: string; name: string }
+    project: {
+      project_code: string
+      name: string
+      lifecycle_state?: ProjectLifecycleState
+    }
     viewerPermissions: string[]
     canApplyTemplates: boolean
     canViewIndoor: boolean
@@ -80,6 +85,7 @@ export default function ProjectSectionPage({
             project: {
               project_code: summary.project.project_code,
               name: summary.project.name,
+              lifecycle_state: summary.project.lifecycle_state,
             },
           })
         }
@@ -178,9 +184,12 @@ export default function ProjectSectionPage({
     } else if (section === 'reports') {
       content = (
         <ReportPreviewPage
-          canGenerate={currentResult.viewerPermissions.includes(
-            'project_inspection_item.edit',
-          )}
+          canGenerate={
+            currentResult.viewerPermissions.includes('report.generate') ||
+            currentResult.viewerPermissions.includes(
+              'project_inspection_item.edit',
+            )
+          }
           key={projectId}
         />
       )

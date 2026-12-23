@@ -557,6 +557,21 @@ const ERROR_MESSAGES: Record<string, string> = {
 }
 
 export function managementErrorMessage(error: unknown): string {
+  if (error instanceof ManagementApiError) {
+    const lifecycleMessages: Record<string, string> = {
+      'project.closed':
+        '專案已結案，查核資料只能查看。請由專案經理、跨專案管理者或系統管理員恢復專案。',
+      'project.archived':
+        '專案已封存，所有資料只能查看。請由專案經理、跨專案管理者或系統管理員恢復專案。',
+      'project.lifecycle_conflict': '專案狀態已變更，請重新載入後再操作。',
+      'project.invalid_transition': '目前專案狀態不能執行此操作，請重新載入。',
+      'project.restore_reason_required': '請填寫恢復原因。',
+      'project.generation_in_progress':
+        '報告正在產製，請等產製結束後再封存專案。',
+    }
+    if (error.code && lifecycleMessages[error.code])
+      return lifecycleMessages[error.code]
+  }
   const batchLimitMessage = '一次最多選取 200 筆，請減少數量後再試。'
   // ADM-R13、#414：只轉達已知的批次提示，不顯示其他原始錯誤細節。
   if (

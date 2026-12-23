@@ -132,6 +132,7 @@ export default function EvidenceSection({
   projectName,
   location,
   planArchived = false,
+  projectReadonly = false,
   onUnsavedChange,
   onCoverageChange,
   onCaptureReady,
@@ -149,6 +150,8 @@ export default function EvidenceSection({
   status: TaskStatus
   /** FEV-R09：計畫封存優先於任務的進行中狀態，照片只供查看。 */
   planArchived?: boolean
+  /** DOM-R94：專案結案／封存時照片只供查看。 */
+  projectReadonly?: boolean
   projectName: string
   location: { zone_name: string | null; location_text: string | null }
   onCoverageChange?: (coverage: Coverage) => void
@@ -240,7 +243,8 @@ export default function EvidenceSection({
     }
   }
 
-  const canCapture = status === 'IN_PROGRESS' && !planArchived
+  const canCapture =
+    status === 'IN_PROGRESS' && !planArchived && !projectReadonly
 
   const refresh = useCallback(async () => {
     if (currentTask.current !== taskId) return false
@@ -1060,17 +1064,19 @@ export default function EvidenceSection({
           所屬計畫已封存，照片只能查看，無法新增、修改或刪除。
         </Notice>
       )}
-      {!planArchived && (status === 'COMPLETED' || status === 'CANCELLED') && (
-        <Notice variant="info" autoReveal={false}>
-          {status === 'COMPLETED' ? (
-            <>
-              任務已完成，照片不能直接新增、修改或刪除。要修改請按「更正這一項」（需有更正權限）。
-            </>
-          ) : (
-            '任務已取消，照片只能查看，無法新增、修改或刪除。'
-          )}
-        </Notice>
-      )}
+      {!planArchived &&
+        !projectReadonly &&
+        (status === 'COMPLETED' || status === 'CANCELLED') && (
+          <Notice variant="info" autoReveal={false}>
+            {status === 'COMPLETED' ? (
+              <>
+                任務已完成，照片不能直接新增、修改或刪除。要修改請按「更正這一項」（需有更正權限）。
+              </>
+            ) : (
+              '任務已取消，照片只能查看，無法新增、修改或刪除。'
+            )}
+          </Notice>
+        )}
       {body()}
     </section>
   )
