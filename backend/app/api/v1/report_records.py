@@ -323,7 +323,11 @@ def get_project_report(
     _authorize(db, project_id, user, "report.read_history")
     from app.services.report_generation import recover_expired_attempts
 
-    recover_expired_attempts(db, actor_id=user.id, report_id=report_id)
+    # 回收會提交交易；須先確認專案歸屬，避免錯專案的 404 仍有副作用。
+    _record(db, project_id, report_id)
+    recover_expired_attempts(
+        db, actor_id=user.id, project_id=project_id, report_id=report_id
+    )
     report = _record(db, project_id, report_id)
     project = db.get(Project, project_id)
     assert project is not None

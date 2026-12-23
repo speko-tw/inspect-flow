@@ -333,3 +333,35 @@ def test_scoped_defaults_advance_past_existing_manual_numbers(
     )
     assert next_report.status_code == 201, next_report.text
     assert next_report.json()["document_number"] == "DEMO-HV-FCV-002"
+
+
+def test_cross_project_detail_does_not_run_attempt_recovery(
+    db_session, monkeypatch
+):
+    from app.models import Project
+
+    world, client, base = _context(db_session)
+    calls = []
+    monkeypatch.setattr(
+        "app.services.report_generation.recover_expired_attempts",
+        lambda *args, **kwargs: calls.append(kwargs),
+    )
+    valid = client.get(f"{base}/{world['report'].id}")
+    assert valid.status_code == 200, valid.text
+    assert len(calls) == 1
+    calls.clear()
+    other = Project(
+        project_code="DEMO-OTHER",
+        name="DEMO 另一專案",
+        client_name="DEMO 業主",
+        site_location="DEMO 地點",
+        created_by=world["report"].created_by,
+        updated_by=world["report"].created_by,
+    )
+    db_session.add(other)
+    db_session.commit()
+    wrong_scope = client.get(
+        f"/api/v1/projects/{other.id}/reports/{world['report'].id}"
+    )
+    assert wrong_scope.status_code == 404
+    assert calls == []
