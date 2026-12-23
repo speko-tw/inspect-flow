@@ -274,7 +274,10 @@ export default function SetupPage() {
             請將以下臨時密碼交給 {step.user.username}
             。首次登入時必須變更密碼；離開此頁後無法再次查看。
           </p>
-          <TemporaryPassword password={step.user.temporary_password} />
+          {/* 第一位人員固定走臨時密碼（AUT-R46），邀請不適用於首次設定。 */}
+          {step.user.temporary_password ? (
+            <TemporaryPassword password={step.user.temporary_password} />
+          ) : null}
         </Notice>
         <Link
           className="btn btn-primary"

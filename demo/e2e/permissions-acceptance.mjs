@@ -484,8 +484,9 @@ try {
   await page.getByRole('textbox', { name: '電話' }).fill('0912345678')
   await page.getByRole('button', { name: '新增人員' }).click()
   await page.getByRole('heading', { name: '已新增人員' }).waitFor()
-  const temporaryPassword = await page.getByLabel('臨時密碼').textContent()
-  assert.ok(temporaryPassword.length >= 12)
+  // 示範環境是 dry-run：新增人員走邀請（AUT-R46），完成頁不顯示密碼。
+  await page.getByText(/已排入寄送邀請信給林以安/).waitFor()
+  assert.equal(await page.getByLabel('臨時密碼').count(), 0)
   const createdPath = new URL(page.url()).pathname
   assert.match(createdPath, /^\/accounts\/[0-9a-f-]+$/)
   const createdId = createdPath.slice('/accounts/'.length)
@@ -520,8 +521,10 @@ try {
   assert.equal(joinedProject.roles[0].name, '專案查核人員')
   assert.ok(joinedProject.roles[0].id)
   await page.getByRole('link', { name: '返回人員清單' }).click()
-  await page.getByRole('heading', { name: '臨時密碼抄下了嗎？' }).waitFor()
-  await page.getByRole('button', { name: '離開此頁' }).click()
+  assert.equal(
+    await page.getByRole('heading', { name: '臨時密碼抄下了嗎？' }).count(),
+    0,
+  )
   await page.getByRole('link', { name: '林以安', exact: true }).click()
   const projectRole = page
     .getByRole('region', { name: '參與專案與角色' })
@@ -535,7 +538,6 @@ try {
     (await projectRole.textContent())?.trim() ?? '',
     /^DEMO-B／示範廠擴建機電工程：\s*專案查核人員$/,
   )
-  assert.equal(await page.getByText(temporaryPassword).count(), 0)
   await mkdir(screenshots, { recursive: true })
   await page.screenshot({
     path: path.join(screenshots, '09-admin-person-create.png'),
@@ -555,8 +557,8 @@ try {
         peopleManager:
           'people-only management links and denial boundaries verified',
         personCreate:
-          'single-page create, project join, one-time password removal',
-        temporaryPassword: 'shown once, gone after leaving the screen',
+          'single-page create, project join, invitation instead of password',
+        invitation: 'dry-run create sends an invitation, no password shown',
         deletedPerson:
           'same user ID pseudonymized; PII cleared; role reference retained',
         runtimeUrls: [

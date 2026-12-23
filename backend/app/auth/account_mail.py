@@ -167,6 +167,8 @@ def request_password_reset(
     IP 名額後直接返回，與合格但超限的行為對外無法區分（AUT-R58）。
     """
     user = lookup_login(db, login)
+    if user is not None:
+        user = lock_user_for_mutation(db, user)
     if (
         not is_ordinary_local(user)
         or user is None
@@ -221,6 +223,7 @@ def request_email_verification(
 ) -> None:
     """本人一鍵寄驗證信；已驗證就什麼都不做。"""
     require_enabled(settings)
+    user = lock_user_for_mutation(db, user)
     if not is_ordinary_local(user) or user.email is None:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     if user.email_verified_at is not None:
@@ -269,6 +272,7 @@ def start_email_change(
     本人與人員管理者發起共用這個入口，確認一律由本人完成。
     """
     require_enabled(settings)
+    user = lock_user_for_mutation(db, user)
     if not limits.allow_send(db, account=user.id, ip=ip, recipient=new_email):
         raise rate_limited()
     user.pending_email = new_email
@@ -357,6 +361,7 @@ def request_password_change(
     settings: MailSettings,
 ) -> None:
     """現密碼已由呼叫端驗證；這裡只負責資格與排程，不改密碼。"""
+    user = lock_user_for_mutation(db, user)
     if user.email is None or user.email_verified_at is None:
         raise APIError(ErrorCode.AUTH_EMAIL_UNVERIFIED, 409)
     if not limits.allow_send(db, account=user.id, ip=ip, recipient=user.email):

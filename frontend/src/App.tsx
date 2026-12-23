@@ -7,6 +7,7 @@ import {
   useNavigationType,
 } from 'react-router'
 
+import AcceptInvitationPage from './auth/AcceptInvitationPage'
 import ConfirmEmailChangePage from './auth/ConfirmEmailChangePage'
 import ConfirmPasswordChangePage from './auth/ConfirmPasswordChangePage'
 import ForgotPasswordPage from './auth/ForgotPasswordPage'
@@ -17,6 +18,7 @@ import RequireAuth from './auth/RequireAuth'
 import ResetPasswordPage from './auth/ResetPasswordPage'
 import VerifyEmailPage from './auth/VerifyEmailPage'
 import CapturedMailTokenRoute from './auth/CapturedMailTokenRoute'
+import MailReferrerPolicy from './auth/MailReferrerPolicy'
 import NotFoundPage from './NotFoundPage'
 import RouteLoadErrorBoundary, {
   PageLoadError,
@@ -111,6 +113,7 @@ export default function App() {
 
   return (
     <div className="app-root">
+      <MailReferrerPolicy />
       <MaintenanceBanner />
       <div className="app-content">
         {sessionExpiredKey === location.key &&
@@ -167,6 +170,10 @@ export default function App() {
             <Route
               path={ROUTES.verifyEmail.path}
               element={<VerifyEmailPage />}
+            />
+            <Route
+              path={ROUTES.acceptInvitation.path}
+              element={<AcceptInvitationPage />}
             />
             <Route
               path={ROUTES.confirmEmailChange.path}

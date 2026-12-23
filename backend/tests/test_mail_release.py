@@ -51,7 +51,51 @@ def test_all_mail_purposes_are_declared():
     rows = json.loads((ROOT / "release/outbound-calls.json").read_text())
     declared = {row["name"] for row in rows}
     purposes = {"test", OVERDUE_PURPOSE, *FLOW_PURPOSES}
+    assert "invitation" in purposes
     assert {f"mail.{purpose}" for purpose in purposes} <= declared
+
+
+def test_next_release_mail_tables_have_explicit_row_counts(monkeypatch):
+    """PDP-R16：以未發版版號試算，不能沿用已發布版的覆寫。"""
+    from tests.test_release_metadata import ROOT
+
+    module = load_script()
+    current = module.resolve_commit("HEAD")
+    export_tree = module.export_tree
+
+    def export_next_release(commit, destination):
+        export_tree(commit, destination)
+        if commit == current:
+            # VERSION 尚未遞增；只在匯出的暫存樹模擬下一版。
+            (destination / "VERSION").write_text("0.7.6\n")
+
+    monkeypatch.setattr(module, "export_tree", export_next_release)
+    result = module.build_metadata(
+        previous_tag="v0.7.5",
+        current_ref=current,
+        image_name=module.DEFAULT_IMAGE_NAME,
+        image_tag=None,
+        image_digest=None,
+    )
+    module.validate(
+        result, module.load_json(ROOT / "release/release.schema.json")
+    )
+    assert result["version"] == "0.7.6"
+    assert result["alembic"]["head"] == "b1212a1e0003"
+    assert {
+        row["name"]: row["expected_rows"] for row in result["tables"]["new"]
+    } == {
+        "mail_deliveries": 0,
+        "mail_tokens": 0,
+        "mail_rate_slots": 0,
+        "mail_notification_settings": 1,
+        "user_mail_preferences": 0,
+        "mail_generation_fences": 0,
+        "user_invitations": 0,
+    }
+    assert "mail.invitation" in {
+        row["name"] for row in result["outbound_calls"]["new"]
+    }
 
 
 def test_mail_catalog_declarations_are_valid(tmp_path):

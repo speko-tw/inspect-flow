@@ -219,7 +219,11 @@ uv run --locked python ../scripts/generate-release-metadata.py
   操作信依入口受帳號、可信來源 IP 及收件信箱每日總量限制；安全通知本身
   不受每日收件上限限制且不占名額。off 不排程，dry-run 不寄信、不簽 token。
   正式寄送前簽發一次性 token、只存雜湊；重寄受理時撤銷同用途舊 token。
-  邀請用途由後續功能首次發版時另行登記，不把尚未實作的用途列成本次外呼。
+  帳號邀請（#1212）新增操作信用途 `mail.invitation`，同樣受每日收件上限限制；
+  重寄受理即撤銷舊連結，邀請 token 為 7 天、單次使用，寄前重驗邀請狀態。
+  新表 `user_invitations` 升級後預期 **0 筆**。
+- 上述七張郵件／邀請新表的筆數覆寫歸 `0.7.6`；`v0.7.5` 已包含
+  `company_identifier_reservations`，其歷史覆寫維持 `0.7.5`。
 - 新表 `mail_tokens`、`mail_rate_slots` 升級後預期均為 **0 筆**，
   既有帳號的 email 驗證欄位留空，不將舊地址視為已驗證。
 - 逾期彙整信（#1213）新增用途 `mail.overdue_digest`，同樣預設 off、演練強制 dry-run。

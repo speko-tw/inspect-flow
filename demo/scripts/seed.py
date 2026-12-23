@@ -96,6 +96,19 @@ def login(base: str, username: str, password: str) -> Api:
     return api
 
 
+def temporary_password_of(admin: Api, created: dict) -> str:
+    """取得新人員的臨時密碼；示範環境是 dry-run，新增會走邀請。
+
+    郵件模式不是 off 時，新增人員回傳的 ``temporary_password`` 是
+    ``None``（改寄邀請，AUT-R46）。示範資料需要能直接登入的帳號，所以
+    改用「改用臨時密碼」退路（``invitation-fallback``）取得一組。
+    """
+    if created.get("temporary_password"):
+        return created["temporary_password"]
+    result = admin.call("POST", f"/users/{created['id']}/invitation-fallback")
+    return result["temporary_password"]
+
+
 def change_first_password(
     base: str, username: str, temporary: str, password: str
 ) -> Api:
@@ -174,7 +187,7 @@ def create_accounts(
         change_first_password(
             base,
             account["username"],
-            created["temporary_password"],
+            temporary_password_of(admin, created),
             account["password"],
         )
         rights = account.get("management_rights")

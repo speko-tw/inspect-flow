@@ -58,5 +58,11 @@
     "purpose": "密碼變更或重設完成後的安全通知",
     "transport": "smtp",
     "protection": "預設 off；demo/rehearsal/test 強制 dry-run；僅成功完成密碼操作後觸發；通知本身不受收件信箱每日上限限制且不占名額；不含 token 或確認連結，寄前重驗帳號資格"
+  },
+  {
+    "name": "mail.invitation",
+    "purpose": "管理者建立帳號或重寄的本人設密碼邀請信",
+    "transport": "smtp",
+    "protection": "預設 off；demo/rehearsal/test 強制 dry-run；受帳號與跨用途收件信箱每日上限限制（dry-run 亦計額）；重寄受理即撤銷舊連結，寄前重驗待接受與有效邀請；token 7 天、單次使用、只存雜湊與 fragment 連結；dry-run 不簽 token；撤銷、停用、更正信箱及改用後備後失效"
   }
 ]

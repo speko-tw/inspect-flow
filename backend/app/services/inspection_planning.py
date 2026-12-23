@@ -29,6 +29,7 @@ from app.models import (
     ProjectZone,
     TaskInspectionItem,
     TaskRequirementSnapshot,
+    User,
 )
 from app.permission_codes import PermissionCode, permission_code_scope
 from app.services.access_summary import has_project_office_access
@@ -505,6 +506,10 @@ def _validate_assignee(
         or access.is_admin
         or "inspection_task.inspect" not in access.project_permissions
     ):
+        raise PlanningError("inspection_task.invalid_assignee")
+    # DOM-R97：待接受邀請者可先加入專案，但不能被指派新任務。
+    assignee = session.get(User, assignee_id)
+    if assignee is None or assignee.account_activation != "ready":
         raise PlanningError("inspection_task.invalid_assignee")
 
 

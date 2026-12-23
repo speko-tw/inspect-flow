@@ -17,6 +17,7 @@ LINK_PATHS = {
     "change_password": "/confirm-password-change",
     "verify_email": "/verify-email",
     "change_email": "/confirm-email-change",
+    "invitation": "/accept-invitation",
 }
 # 不含連結、只通知的用途。
 NOTICE_PURPOSES = (
@@ -57,6 +58,7 @@ _SUBJECTS = {
     "change_password": "InspectFlow 確認變更密碼",
     "verify_email": "InspectFlow 驗證信箱",
     "change_email": "InspectFlow 確認變更登入信箱",
+    "invitation": "InspectFlow 帳號邀請",
     "email_change_notice": "InspectFlow 登入信箱變更通知",
     "email_changed_notice": "InspectFlow 登入信箱已變更",
     "email_change_done_notice": "InspectFlow 登入信箱已完成變更",
@@ -109,6 +111,18 @@ def _paragraphs(ctx: MessageContext) -> tuple[list[str], str | None]:
                 "請忽略這封信。",
             ],
             "確認變更登入信箱",
+        )
+    if ctx.purpose == "invitation":
+        return (
+            [
+                hello,
+                f"管理者已為您建立 InspectFlow 帳號 {ctx.username}。請在 "
+                "7 天內開啟下方連結，設定您自己的密碼並啟用帳號；連結只能"
+                "使用一次，重寄後舊連結會失效。",
+                "設定密碼時會一併確認這個信箱是您的。接受邀請不會改變您"
+                "的專案或管理權限。若您不認識這項邀請，請忽略這封信。",
+            ],
+            "接受邀請並設定密碼",
         )
     if ctx.purpose == "email_change_notice":
         return (

@@ -4,10 +4,10 @@ import secrets
 from collections.abc import Sequence
 from datetime import datetime
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -26,6 +26,7 @@ from app.api.pagination import (
 from app.api.v1._management_errors import (
     management_api_error,
 )
+from app.auth import invitations
 from app.auth.access import (
     calculate_effective_access,
     permission_gaps,
@@ -105,6 +106,20 @@ _DEFAULT_PAGE_SIZE = 50
 _MAX_PAGE_SIZE = 100
 
 
+class InvitationInfo(BaseModel):
+    """待接受邀請的狀態摘要（AUT-R62、ADM-R88）。
+
+    只有狀態、時間與安全的失敗類別碼；不含連結、token 或信件內容。
+    ``queued`` 排隊中、``sent`` 已寄出且連結有效、``dry_run`` 只記模擬、
+    ``failed`` 寄送失敗、``expired`` 連結已過期或失效、``revoked`` 已撤銷。
+    """
+
+    state: Literal["queued", "sent", "dry_run", "failed", "expired", "revoked"]
+    last_sent_at: datetime | None = None
+    expires_at: datetime | None = None
+    failure_category: str | None = None
+
+
 class UserResponse(BaseModel):
     """帳號清單與詳情共用的回應欄位，不含任何密碼資料。
 
@@ -137,6 +152,9 @@ class UserResponse(BaseModel):
     # DOM-R96：可管理帳號者看得到驗證狀態與待本人確認的信箱。
     email_verified_at: datetime | None = None
     pending_email: str | None = None
+    # DOM-R97：待接受邀請者尚未設定密碼、不能登入。
+    account_activation: str = "ready"
+    invitation: InvitationInfo | None = None
 
 
 class UserListItemResponse(UserResponse):
@@ -207,7 +225,9 @@ class CreateUserRequest(BaseModel):
 
 
 class CreatedUserResponse(UserResponse):
-    temporary_password: str
+    """郵件啟用時走邀請，``temporary_password`` 為空（AUT-R46）。"""
+
+    temporary_password: str | None
 
 
 class TemporaryPasswordResetResponse(BaseModel):
@@ -535,6 +555,19 @@ def _check_company_exists(db: Session, company_id: UUID | None) -> None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
 
 
+def _invitation_info(
+    status: invitations.InvitationStatus | None,
+) -> InvitationInfo | None:
+    if status is None:
+        return None
+    return InvitationInfo(
+        state=status.state,
+        last_sent_at=status.last_sent_at,
+        expires_at=status.expires_at,
+        failure_category=status.failure_category,
+    )
+
+
 def _serialize_user_page(
     db: Session, users: Sequence[User]
 ) -> list[UserListItemResponse]:
@@ -551,9 +584,13 @@ def _serialize_user_page(
         if company_ids
         else {}
     )
+    statuses = invitations.invitation_statuses(db, list(users))
     return [
         UserListItemResponse(
-            **UserResponse.model_validate(user).model_dump(),
+            **{
+                **UserResponse.model_validate(user).model_dump(),
+                "invitation": _invitation_info(statuses.get(user.id)),
+            },
             company_name=(
                 company_names.get(user.company_id)
                 if user.company_id is not None
@@ -739,20 +776,30 @@ def _temporary_password() -> str:
 @router.post("", response_model=CreatedUserResponse, status_code=201)
 def add_user(
     body: CreateUserRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> CreatedUserResponse:
-    """Admin 新增帳號，並回傳只顯示一次的臨時密碼（AUT-R20）。
+    """Admin 新增帳號（AUT-R20、AUT-R46）。
 
-    帳號、``user.created`` 稽核、Admin 標記與臨時密碼在同一交易寫入
-    （ALG-R31、AUT-R36）；回應標 ``no-store``，臨時密碼不留快取。
+    郵件為 dry-run／on 時走邀請：帳號是待接受狀態、不設密碼，回應不含
+    密碼或連結；off 時回傳只顯示一次的臨時密碼。帳號、``user.created``
+    稽核、Admin 標記與邀請（或臨時密碼）在同一交易寫入（ALG-R31、
+    AUT-R36）；回應標 ``no-store``，臨時密碼不留快取。
     """
     actor = get_current_operator(db)
     if body.is_admin and not actor.is_admin:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     _check_company_exists(db, body.company_id)
+    mail_settings = get_mail_settings()
+    # KD-43、AUT-R46：首次設定精靈建立的第一位人員（此前沒有任何一般
+    # 帳號）保留臨時密碼，不依賴郵件；其餘依郵件模式走邀請。
+    has_ordinary_user = db.scalar(
+        select(User.id).where(User.is_system.is_(False)).limit(1)
+    )
+    invite = mail_settings.mode != "off" and has_ordinary_user is not None
 
-    def create_user_and_password() -> tuple[User, str]:
+    def create_user_and_password() -> tuple[User, str | None]:
         user = create_user(db, **body.model_dump(exclude={"is_admin"}))
         # ALG-R31：與帳號、角色及臨時密碼同交易寫入，且不含密碼資料。
         record_audit_event(
@@ -771,6 +818,17 @@ def add_user(
             # 不經 create_user：set_is_admin 寫 user.admin_changed 稽核
             # （DOM-R22）。
             set_is_admin(db, user, True)
+        if invite:
+            # AUT-R46：本人點信中連結設定密碼；建帳者看不到密碼或連結。
+            user.account_activation = invitations.PENDING
+            db.flush()
+            invitations.invite_created_user(
+                db,
+                user,
+                mail_settings,
+                ip=request.client.host if request.client else None,
+            )
+            return user, None
         password = _temporary_password()
         set_password(db, user, password, is_temporary=True)
         return user, password
@@ -783,8 +841,12 @@ def add_user(
     except _USER_BUSINESS_ERRORS as exc:
         raise _user_error(exc) from exc
     response.headers["Cache-Control"] = "no-store"
+    status = invitations.invitation_statuses(db, [user]).get(user.id)
     return CreatedUserResponse(
-        **UserResponse.model_validate(user).model_dump(),
+        **{
+            **UserResponse.model_validate(user).model_dump(),
+            "invitation": _invitation_info(status),
+        },
         temporary_password=password,
     )
 
@@ -821,10 +883,19 @@ def reset_temporary_password(
     if user.is_system or user.auth_source != "local":
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
     password = _temporary_password()
-    write_call(
-        lambda: set_password(db, user, password, is_temporary=True),
-        error_mapper=management_api_error,
-    )
+    if invitations.is_pending(user):
+        # AUT-R46：待接受帳號改用臨時密碼，等同切換後備並撤銷邀請。
+        write_call(
+            lambda: invitations.switch_to_temporary_password(
+                db, user, password
+            ),
+            error_mapper=management_api_error,
+        )
+    else:
+        write_call(
+            lambda: set_password(db, user, password, is_temporary=True),
+            error_mapper=management_api_error,
+        )
     response.headers["Cache-Control"] = "no-store"
     return TemporaryPasswordResetResponse(
         user_id=user.id,
@@ -838,6 +909,7 @@ def reset_temporary_password(
 def edit_user(
     user_id: UUID,
     body: UpdateUserRequest,
+    request: Request,
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> UserListItemResponse:
     """ADM-R47：寫入成功也回公司名稱，詳情可直接採用回應。"""
@@ -864,11 +936,28 @@ def edit_user(
     pending_email = _pending_email_request(user, fields)
     if pending_email is not None:
         fields.pop("email")
+    # AUT-R60：尚未接受邀請的人還沒有本人可確認，誤植的信箱直接更正，
+    # 並作廢舊邀請、向新信箱重寄。
+    old_email = user.email
+    was_pending = invitations.is_pending(user)
 
     def apply_edit() -> User:
         updated_user = (
             update_user_manual(db, user, **fields) if fields else user
         )
+        if (
+            was_pending
+            and updated_user.email is not None
+            and (old_email or "").lower() != updated_user.email.lower()
+        ):
+            if email_in_use(db, updated_user.email, updated_user):
+                raise APIError(ErrorCode.USER_EMAIL_CONFLICT, 409)
+            invitations.reissue_after_email_change(
+                db,
+                updated_user,
+                get_mail_settings(),
+                ip=request.client.host if request.client else None,
+            )
         if pending_email is not None:
             if email_in_use(db, pending_email, updated_user):
                 raise APIError(ErrorCode.USER_EMAIL_CONFLICT, 409)
@@ -897,6 +986,8 @@ def _pending_email_request(user: User, fields: dict[str, Any]) -> str | None:
     if "email" not in fields or get_mail_settings().mode == "off":
         return None
     if user.auth_source != "local" or user.is_system:
+        return None
+    if invitations.is_pending(user):
         return None
     raw = fields["email"]
     if raw is None:
@@ -959,6 +1050,12 @@ def override_user_email(
             422,
             details=["請在個人設定變更自己的 email。"],
         )
+    if invitations.is_pending(user):
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=["尚未接受邀請的帳號請直接修改 Email，系統會重寄邀請。"],
+        )
     try:
         updated = write_call(
             lambda: override_email(db, user, email, get_mail_settings()),
@@ -967,6 +1064,80 @@ def override_user_email(
         return _serialize_user_page(db, [updated])[0]
     except _USER_BUSINESS_ERRORS as exc:
         raise _user_error(exc) from exc
+
+
+@router.post(
+    "/{user_id}/invitations",
+    response_model=UserListItemResponse,
+    status_code=202,
+)
+def send_user_invitation(
+    user_id: UUID,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db, scope="function"),  # noqa
+) -> UserListItemResponse:
+    """AUT-R62：寄送或重寄邀請；舊連結立即失效，回應不含連結。"""
+    actor = get_current_operator(db)
+    user = _get_user(db, user_id)
+    user = _lock_general_user_target(db, actor, user)
+    write_call(
+        lambda: invitations.send_invitation(
+            db,
+            user,
+            get_mail_settings(),
+            ip=request.client.host if request.client else None,
+        ),
+        error_mapper=management_api_error,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return _serialize_user_page(db, [user])[0]
+
+
+@router.delete("/{user_id}/invitations", status_code=204)
+def revoke_user_invitation(
+    user_id: UUID,
+    db: Session = Depends(get_db, scope="function"),  # noqa
+) -> None:
+    """AUT-R62：撤銷邀請；帳號維持待接受，可再寄或改用臨時密碼。"""
+    actor = get_current_operator(db)
+    user = _get_user(db, user_id)
+    user = _lock_general_user_target(db, actor, user)
+    write_call(
+        lambda: invitations.revoke_invitation(db, user),
+        error_mapper=management_api_error,
+    )
+
+
+@router.post(
+    "/{user_id}/invitation-fallback",
+    response_model=TemporaryPasswordResetResponse,
+)
+def switch_invitation_to_temporary_password(
+    user_id: UUID,
+    response: Response,
+    db: Session = Depends(get_db, scope="function"),  # noqa
+) -> TemporaryPasswordResetResponse:
+    """AUT-R46：邀請寄不到時改用一次性臨時密碼，只在此回應顯示一次。
+
+    人員管理權也可使用（與 Admin 專用的既有帳號重設不同）；邀請同時
+    撤銷、帳號轉為可用，首次登入必須改密碼（AUT-R34、R36）。
+    """
+    actor = get_current_operator(db)
+    user = _get_user(db, user_id)
+    user = _lock_general_user_target(db, actor, user)
+    password = _temporary_password()
+    write_call(
+        lambda: invitations.switch_to_temporary_password(db, user, password),
+        error_mapper=management_api_error,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return TemporaryPasswordResetResponse(
+        user_id=user.id,
+        username=user.username,
+        temporary_password=password,
+        must_change_password=True,
+    )
 
 
 @router.put("/{user_id}/company", response_model=UserListItemResponse)

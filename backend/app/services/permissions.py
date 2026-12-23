@@ -214,6 +214,8 @@ def active_project_manager_ids(
                     ProjectMember.project_id == project_id,
                     ProjectMember.role == ProjectRole.MANAGER.value,
                     User.is_active.is_(True),
+                    # DOM-R97：尚未接受邀請、不能登入的人不算可履責經理。
+                    User.account_activation == "ready",
                 )
             ).all()
         )

@@ -56,6 +56,11 @@ export const ROUTES = {
     title: PAGE_TITLES.verifyEmail,
     permission: 'public',
   },
+  acceptInvitation: {
+    path: '/accept-invitation',
+    title: PAGE_TITLES.acceptInvitation,
+    permission: 'public',
+  },
   confirmEmailChange: {
     path: '/confirm-email-change',
     title: PAGE_TITLES.confirmEmailChange,
@@ -406,6 +411,7 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.forgotPassword, end: true },
   { route: ROUTES.resetPassword, end: true },
   { route: ROUTES.verifyEmail, end: true },
+  { route: ROUTES.acceptInvitation, end: true },
   { route: ROUTES.confirmEmailChange, end: true },
   { route: ROUTES.confirmPasswordChange, end: true },
   { route: ROUTES.supportManualPage, end: true },

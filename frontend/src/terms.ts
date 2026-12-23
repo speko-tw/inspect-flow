@@ -25,6 +25,7 @@ export const PAGE_TITLES = {
   forgotPassword: '忘記密碼',
   resetPassword: '設定新密碼',
   verifyEmail: '驗證信箱',
+  acceptInvitation: '接受邀請',
   confirmEmailChange: '確認變更登入信箱',
   confirmPasswordChange: '確認變更密碼',
   setup: '初始設定',

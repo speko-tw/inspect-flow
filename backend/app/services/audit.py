@@ -1211,6 +1211,29 @@ register_audit_event(
     fields=("locked_until",),
     system_event=True,
 )
+# 邀請事件（ALG-R40、AUT-R62）：sent／revoked 由管理者的 HTTP 請求
+# 寫入；accepted 由 token 證明的本人寫入。欄位只有 ID、狀態與時間。
+register_audit_event(
+    "user.invitation_sent",
+    entity_type="user",
+    kind=AuditEventKind.CREATED,
+    fields=("invitation_id", "delivery_id", "state", "requested_at"),
+)
+register_audit_event(
+    "user.invitation_accepted",
+    entity_type="user",
+    kind=AuditEventKind.UPDATED,
+    fields=("invitation_id", "account_activation", "accepted_at"),
+    always_recorded=("invitation_id",),
+)
+register_audit_event(
+    "user.invitation_revoked",
+    entity_type="user",
+    kind=AuditEventKind.UPDATED,
+    fields=("invitation_id", "revoked_at"),
+    always_recorded=("invitation_id",),
+    nullable_fields=("revoked_at",),
+)
 
 # Two-layer permission and project events (ALG-R25~ALG-R28, plan.md T6).
 # 刻意不標 project_scoped：停用或啟用牽動的專案不只一個
