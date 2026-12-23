@@ -10,8 +10,8 @@
 
 | 任務 | 內容 | 規格／驗收 | 前置 |
 | --- | --- | --- | --- |
-| E1 | 資料表與 migration：暫存表 `CompanyLoginState`、`User.external_provided_fields`、`User.company_login_allowed_until`、`AuthSession.login_method`；一支 migration | EIS 資料表、DOM-R105／DOM-AC119 | — |
-| E2 | 部署設定與檢查：環境變數解析與啟動驗證（四個必要項，含 `INSPECTFLOW_PUBLIC_BASE_URL`）、`validate_deployment_config`、公開 profile 旗標、`.env.example` | EIS-R01～R03、PDP-R46～R47／EIS-AC01、PDP-AC42～AC43 | E1 |
+| E1 | 資料表與 migration：暫存表 `CompanyLoginState`、`User.external_provided_fields`、`User.company_login_allowed_until`、`User.external_unbound_at`、`AuthSession.login_method`；一支 migration | EIS 資料表、DOM-R105／DOM-AC119 | — |
+| E2 | 部署設定與檢查：環境變數解析與啟動驗證（啟用只看三個 `INSPECTFLOW_ENTRA_*`，任一有值才要求四項齊備；只設公開網址須正常啟動）、`validate_deployment_config`、公開 profile 旗標、`.env.example` | EIS-R01～R03、PDP-R46～R47／EIS-AC01、PDP-AC42～AC43 | E1 |
 | E3 | OIDC 核心與假 IdP：`start`／`callback`、`state`／`nonce`／PKCE、ID token 驗證、Graph 讀取、拒絕情形與日誌；**應用程式端遮蔽回呼查詢字串**；假 IdP 測試工具 | EIS-R04～R07、R16、R20～R22／EIS-AC02～AC05、AC18、AC19、AC22 | E1、E2；**[#1245](https://github.com/speko-tw/inspect-flow/issues/1245)（正式環境輸出認證日誌，EIS-R16 的原因類別與 EIS-AC22 才驗得到）** |
 | E4 | 建帳與逐欄合併：帳號名稱產生、欄位對照、`external_provided_fields`、每次登入校正公司、AD 補值與變空、AD 換信箱衝突、稽核、`user.created` 與 `user.external_synced`、公司登入本人上下文 | EIS-R08～R11／EIS-AC06～AC10、DOM-R105～R108、R111～R112、ALG-R44～R46／DOM-AC121～AC123、AC125、AC128、ALG-AC47～AC49 | E3 |
 | E5 | 綁定確認與 Admin 動作：既有帳號綁定（按「是」與輸入原密碼兩種情形）、綁定後效果、Admin 的「允許改用公司帳號登入」與「改回一般帳號」、不能綁定時的出路說明 | EIS-R12、R13、R24／EIS-AC11、AC12、AC21、AUT-R88、DOM-R108、DOM-AC124、AC130、AC131、ALG-R44 | E4 |
@@ -40,7 +40,7 @@ E1 → E2 → E3（先用假 IdP 跑通全流程；需 #1245 先合併）→ E4�
 | 業主 IT 的應用程式註冊與同意拖延 | 預設關閉、先交付；設定說明與問題清單提早給 IT（EIS-Q1） |
 | `acct` 宣告沒出現、`User.Read` 讀不到部門與工號 | E9 提早實測；`acct` 缺值一律拒絕（寧可擋掉）；欄位讀不到時該欄位留空、其餘照常 |
 | 伺服器連不到 Microsoft | PDP-R48 啟用前確認；不通就維持不啟用 |
-| 信箱重新配發造成誤綁 | 綁定確認（按「是」要求信箱已驗證且與公司帳號信箱相同）、通知原信箱、稽核、離職時先停用或刪除舊帳號；殘餘風險見 EIS-Q5 |
+| 信箱重新配發造成誤綁 | 一般帳號按「是」須信箱已驗證且相同、頁面顯示前人姓名、按「不是」有出路；有管理權或專案經理的帳號一律輸入原密碼；「改回一般帳號」清除信箱已驗證、重新綁定須 Admin 允許；稽核；離職時先停用或刪除舊帳號；IT 答覆「使用者能否自改 `mail`」前不在正式站啟用（不再把「通知原信箱」列為緩解，它會寄給接手的人）；殘餘風險見 EIS-Q5 |
 | 與 #1214 同時改 authentication 等規格與 migration | 編號區段已劃開；合併順序見 PR 說明 |
 | 逐欄來源讓人員編輯畫面變複雜 | 只在外部帳號顯示「由公司帳號提供」；本機帳號畫面不變；先過原型關卡 |
 
