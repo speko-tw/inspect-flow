@@ -821,15 +821,17 @@ def save_report_selections(
 ) -> dict:
     """RPT-AC02～R05：驗證三層來源後整批保存，不寫回查核資料。"""
     report = _report(db, report_id)
+    if report.status == "GENERATING":
+        raise APIError(
+            ErrorCode.REPORT_GENERATING,
+            409,
+            details=["報告正在產生中，請等產生完成後再修改挑選範圍。"],
+        )
     if report.status not in {"DRAFT", "PENDING_ISSUE"}:
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
             409,
-            details=[
-                "報告正在產生中，請等產生完成後再修改挑選範圍。"
-                if report.status == "GENERATING"
-                else "這份報告目前的狀態不能修改挑選範圍。"
-            ],
+            details=["這份報告目前的狀態不能修改挑選範圍。"],
         )
     tree = load_source_tree(db, report.project_id)
     normalized = []
@@ -943,6 +945,12 @@ def save_report_text_overrides(
 ) -> dict:
     """RPT-AC05：只更新本報告的文字欄，不寫回查核來源。"""
     report = _report(db, report_id)
+    if report.status == "GENERATING":
+        raise APIError(
+            ErrorCode.REPORT_GENERATING,
+            409,
+            details=["報告正在產生中，請等產生完成後再修改表單。"],
+        )
     if report.status not in {"DRAFT", "PENDING_ISSUE"}:
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,

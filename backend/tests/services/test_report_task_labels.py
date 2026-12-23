@@ -1,6 +1,7 @@
 """#1240 第 2 輪：同一項目用在多個任務時，說明要帶任務名稱。"""
 
 from types import SimpleNamespace
+from typing import Any, cast
 from uuid import UUID
 
 from app.services.report_changes import describe_changes
@@ -59,10 +60,18 @@ def test_change_lines_name_the_task_for_shared_titles():
     lines = describe_changes(
         snapshot=snapshot,
         items=[first, second],
-        project=SimpleNamespace(
-            name=None, project_code=None, client_name=None, site_location=None
+        project=cast(
+            Any,
+            SimpleNamespace(
+                name=None,
+                project_code=None,
+                client_name=None,
+                site_location=None,
+            ),
         ),
-        report=SimpleNamespace(name_override=None, text_overrides_json={}),
+        report=cast(
+            Any, SimpleNamespace(name_override=None, text_overrides_json={})
+        ),
         document_number="DEMO-001",
         form_changed=False,
     )

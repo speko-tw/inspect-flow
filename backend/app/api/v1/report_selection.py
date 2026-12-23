@@ -30,6 +30,7 @@ from app.services.report_selection import (
     save_report_selections,
     validate_report_text_overrides,
 )
+from app.services.report_state import lock_report_row
 from app.services.report_view_model import build_report_view_model
 
 router = APIRouter(tags=["report-selection"])
@@ -129,6 +130,8 @@ def update_report_selections(
 ) -> dict:
     """RPT-R03：保存已驗證的三層選擇，不修改來源查核資料。"""
     report = _authorize_report(db, report_id, user, write=True)
+    # 與表單、範圍入口同一個鎖序：先鎖報告列，再讀狀態與改勾選列。
+    lock_report_row(db, report.id)
     selections = [entry.model_dump() for entry in body.selections]
     return save_report_selections(db, report.id, user.id, selections)
 

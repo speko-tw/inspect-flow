@@ -409,10 +409,47 @@ def _lock_project(session: Session, project_id: UUID) -> None:
         raise ReportStateError("PROJECT_NOT_FOUND")
 
 
+def lock_report_row(session: Session, report_id: UUID) -> Report | None:
+    """先鎖報告列、再讀狀態；回傳最新的列，不存在回 None。
+
+    為什麼：重新產生（持報告列鎖）與儲存表單、改挑選範圍、改編號、
+    捨棄草稿同時發生時，後者若不先鎖就讀狀態，會拿到「尚未提交的產生中」
+    之前的舊狀態，之後把報告改回草稿，產製紀錄卻停在進行中，報告永遠
+    卡住。先鎖就會等產生那一方提交，再讀到產生中並明確拒絕。
+
+    鎖序（所有路徑一致，才不會死結）：
+    生命週期鎖（應用層守門）→ 報告列 → 來源 Plan／Task／分區（共享）→
+    專案列 → 序列／勾選列。重新產生沿用同一順序；改挑選範圍以前先改勾選
+    列再更新報告列，與重新產生相反，現在先鎖報告列即與之一致。
+
+    PostgreSQL 用 ``FOR UPDATE``；SQLite 沒有列鎖，沿用既有作法，以不改
+    內容的 UPDATE 先取得寫鎖，行為與以前（接著鎖專案）相同。
+    """
+    if session.get_bind().dialect.name == "postgresql":
+        statement = select(Report).where(Report.id == report_id)
+        return session.scalars(
+            statement.with_for_update().execution_options(
+                populate_existing=True
+            )
+        ).one_or_none()
+    session.execute(
+        update(Report)
+        .where(Report.id == report_id)
+        .values(updated_at=Report.updated_at)
+        .execution_options(synchronize_session=False)
+    )
+    return session.scalars(
+        select(Report)
+        .where(Report.id == report_id)
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+
+
 def _validate_number(number: str) -> None:
+    if len(number) > 100:
+        raise ReportStateError("DOCUMENT_NUMBER_TOO_LONG")
     if (
         not number.strip()
-        or len(number) > 100
         or has_control_text(number)
         or has_invisible_text(number)
     ):

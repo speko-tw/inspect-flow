@@ -41,6 +41,7 @@ from app.services.report_state import (
     ReportStateError,
     _lock_project,
     can_read_preview,
+    lock_report_row,
     rename_document,
 )
 
@@ -83,6 +84,8 @@ class ReportFormBody(BaseModel):
     name: StrictStr | None = Field(default=None, max_length=200)
     text_fields: dict[str, StrictStr] | None = None
     expected_form_revision: int = Field(ge=1, strict=True)
+    # 使用者看過新預設名稱並選「保留目前填寫」：記住，不再重問。
+    keep_default_name: bool = False
 
     @field_validator("name")
     @classmethod
@@ -148,6 +151,8 @@ class ReportDetailResponse(ReportSummary):
 
     name: str | None
     default_name: str
+    # 範圍改變後的新預設名稱；使用者選過「保留」或已套用就為 None。
+    name_proposal: str | None
     text_fields: dict[str, str]
     defaults: dict[str, str]
     form_revision: int
@@ -218,6 +223,86 @@ def _record(db: Session, project_id: UUID, report_id: UUID) -> Report:
     if report is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     return report
+
+
+def _lock_record(db: Session, project_id: UUID, report_id: UUID) -> Report:
+    """先確認報告屬於本專案，再鎖報告列讀最新狀態（鎖序見該函式）。"""
+    _record(db, project_id, report_id)
+    report = lock_report_row(db, report_id)
+    if report is None:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    return report
+
+
+def _reject_generating(report: Report, what: str) -> None:
+    """產生中不得改動；專用代碼讓畫面說清楚原因與下一步。"""
+    if report.status == "GENERATING":
+        raise APIError(
+            ErrorCode.REPORT_GENERATING,
+            409,
+            details=[f"報告正在產生中，請等產生完成後再{what}。"],
+        )
+
+
+def _number_length_error(exc: ReportStateError) -> APIError | None:
+    """編號超過長度上限：回專用代碼與欄位，畫面可指到編號欄。"""
+    if str(exc) != "DOCUMENT_NUMBER_TOO_LONG":
+        return None
+    return APIError(
+        ErrorCode.REPORT_DOCUMENT_NUMBER_TOO_LONG,
+        422,
+        fields=[
+            {
+                "path": "/document_number",
+                "code": FieldErrorCode.TOO_LONG.value,
+            }
+        ],
+    )
+
+
+def _default_name(db: Session, project_id: UUID, report_id: UUID) -> str:
+    """依報告目前已存的挑選範圍算出預設名稱（與詳情的 default_name 同源）。"""
+    from app.services.report_form import form_defaults
+
+    project = db.get(Project, project_id)
+    assert project is not None
+    selected_ids = {
+        row.source_record_id
+        for row in db.scalars(
+            select(ReportSelection).where(
+                ReportSelection.report_id == report_id,
+                ReportSelection.selection_type == "inspection_item",
+                ReportSelection.selected.is_(True),
+            )
+        )
+    }
+    tree = load_source_tree(db, project_id)
+    return form_defaults(project, tree.items, selected_ids)["name"]
+
+
+def _remember_default_name(
+    db: Session, project_id: UUID, report: Report
+) -> None:
+    """改範圍之前，替沒有記錄的舊報告記住「當時的預設名稱」。
+
+    之後預設名稱變了，才分得出是「範圍改了、要不要換新預設」，
+    而不是使用者從頭就自己取了名字。已有記錄的不動。
+    """
+    if report.name_override is not None and report.name_default_ack is None:
+        report.name_default_ack = _default_name(db, project_id, report.id)
+
+
+def _name_proposal(report: Report, default_name: str) -> str | None:
+    """範圍改變後的「新預設名稱」提示；使用者決定過的不再重問。"""
+    if (
+        report.status in {"DRAFT", "PENDING_ISSUE"}
+        and report.name_override is not None
+        and report.name_default_ack is not None
+        and report.name_override != default_name
+        and report.name_default_ack != default_name
+    ):
+        return default_name
+    return None
 
 
 def _status(report: Report) -> str:
@@ -536,6 +621,7 @@ def get_project_report(
         # 預設值原樣放進 text_fields 送回；否則會被 422 擋下。
         "defaults": defaults,
         "default_name": default_name,
+        "name_proposal": _name_proposal(report, default_name),
         "coverage": [
             {
                 key: item.get(key)
@@ -659,6 +745,7 @@ def create_project_report(
             }
             defaults = form_defaults(project, tree.items, ids)
             report.name_override = defaults.pop("name")
+            report.name_default_ack = report.name_override
             report.text_overrides_json = {}
         db.commit()
     except IntegrityError as exc:
@@ -676,6 +763,9 @@ def create_project_report(
         raise
     except ReportStateError as exc:
         db.rollback()
+        too_long = _number_length_error(exc)
+        if too_long is not None:
+            raise too_long from exc
         code = str(exc)
         if code == "DOCUMENT_NUMBER_CONFLICT":
             raise APIError(
@@ -723,12 +813,12 @@ def update_project_report_form(
 ) -> dict:
     """修改本報告文字欄，並以 audit-log 單一入口留存差異。"""
     _authorize(db, project_id, user)
+    report = _lock_record(db, project_id, report_id)
     _lock_project(db, project_id)
-    report = _record(db, project_id, report_id)
-    db.refresh(report)
+    _reject_generating(report, "修改表單")
     if body.expected_form_revision != report.form_revision:
         raise APIError(
-            ErrorCode.REQUEST_VALIDATION_FAILED,
+            ErrorCode.REPORT_FORM_CONFLICT,
             409,
             details=["表單已被修改，請重新載入後再儲存。"],
         )
@@ -758,9 +848,14 @@ def update_project_report_form(
         body.name if "name" in body.model_fields_set else report.name_override
     )
     after = {"name": name, "text_fields": text}
+    editable = report.status in {"DRAFT", "PENDING_ISSUE"}
+    # 選「保留」或自己改了名稱，都算使用者已對目前的預設名稱做過決定。
+    if editable and (body.keep_default_name or name != before["name"]):
+        report.name_default_ack = _default_name(db, project_id, report.id)
     # 內容沒變（含空表單首次儲存、重送）時稽核會拒絕「未變更」，
     # 直接回目前版次；狀態不可編輯時仍交給 save 回 409。
-    if before == after and report.status in {"DRAFT", "PENDING_ISSUE"}:
+    if before == after and editable:
+        db.commit()
         return {"form_revision": report.form_revision}
     result = save_report_text_overrides(
         db,
@@ -794,13 +889,17 @@ def update_project_report_number(
 ) -> dict:
     """修改初版文件編號；唯一衝突回傳欄位 409。"""
     _authorize(db, project_id, user)
+    report = _lock_record(db, project_id, report_id)
     _lock_project(db, project_id)
-    report = _record(db, project_id, report_id)
-    db.refresh(report)
+    _reject_generating(report, "修改文件編號")
     if body.expected_form_revision is not None and (
         body.expected_form_revision != report.form_revision
     ):
-        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 409)
+        raise APIError(
+            ErrorCode.REPORT_FORM_CONFLICT,
+            409,
+            details=["表單已被修改，請重新載入後再儲存。"],
+        )
     from app.services.report_numbering import normalize_number
 
     body.document_number = normalize_number(body.document_number)
@@ -842,6 +941,9 @@ def update_project_report_number(
         raise
     except ReportStateError as exc:
         db.rollback()
+        too_long = _number_length_error(exc)
+        if too_long is not None:
+            raise too_long from exc
         if str(exc) == "DOCUMENT_NUMBER_CONFLICT":
             raise APIError(
                 ErrorCode.REPORT_DOCUMENT_NUMBER_CONFLICT,
@@ -878,8 +980,9 @@ def discard_project_report(
     from app.storage import LocalStorage, get_storage_settings
 
     _authorize(db, project_id, user)
+    report = _lock_record(db, project_id, report_id)
     _lock_project(db, project_id)
-    report = _record(db, project_id, report_id)
+    _reject_generating(report, "捨棄草稿")
     before = report.status
     try:
         keys = cancel_draft(db, report, actor_id=user.id)
@@ -927,11 +1030,15 @@ def apply_default_document_number(
     from app.services.report_state import allocate_scoped_number
 
     _authorize(db, project_id, user)
+    report = _lock_record(db, project_id, report_id)
     _lock_project(db, project_id)
-    report = _record(db, project_id, report_id)
-    db.refresh(report)
+    _reject_generating(report, "套用編號組成")
     if body.expected_form_revision != report.form_revision:
-        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 409)
+        raise APIError(
+            ErrorCode.REPORT_NUMBERING_CONFLICT,
+            409,
+            details=["這份報告在你套用前已被修改，請重新載入後再套用。"],
+        )
     try:
         number = allocate_scoped_number(
             db,
@@ -951,6 +1058,9 @@ def apply_default_document_number(
         )
     except ReportStateError as exc:
         db.rollback()
+        too_long = _number_length_error(exc)
+        if too_long is not None:
+            raise too_long from exc
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422) from exc
 
 
@@ -1000,11 +1110,16 @@ def update_project_report_selections(
 ) -> dict:
     """改範圍只改同份草稿，與表單寫入共用專案鎖及修訂保護。"""
     _authorize(db, project_id, user)
+    report = _lock_record(db, project_id, report_id)
     _lock_project(db, project_id)
-    report = _record(db, project_id, report_id)
-    db.refresh(report)
+    _reject_generating(report, "修改挑選範圍")
     if body.expected_form_revision != report.form_revision:
-        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 409)
+        raise APIError(
+            ErrorCode.REPORT_SELECTION_CONFLICT,
+            409,
+            details=["別的分頁或同事剛改過這份報告，請重新載入後再挑選。"],
+        )
+    _remember_default_name(db, project_id, report)
     result = save_report_selections(
         db,
         report.id,

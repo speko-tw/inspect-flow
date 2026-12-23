@@ -100,6 +100,28 @@ class ErrorCode(DescribedStrEnum):
         "report.selection_outdated",
         "The saved selection no longer matches the inspection data.",
     )
+    REPORT_FORM_CONFLICT = (
+        "report.form_conflict",
+        "The report form was changed elsewhere. Reload the latest content.",
+    )
+    REPORT_SELECTION_CONFLICT = (
+        "report.selection_conflict",
+        "The report selection was changed elsewhere. Reload the latest "
+        "content.",
+    )
+    REPORT_NUMBERING_CONFLICT = (
+        "report.numbering_conflict",
+        "The report changed before the numbering could be applied. "
+        "Reload the latest content.",
+    )
+    REPORT_GENERATING = (
+        "report.generating",
+        "The report is being generated and cannot be changed yet.",
+    )
+    REPORT_DOCUMENT_NUMBER_TOO_LONG = (
+        "report.document_number_too_long",
+        "The document number is longer than 100 characters.",
+    )
     REPORT_ATTEMPT_SUPERSEDED = (
         "report.attempt_superseded",
         "The generation attempt expired before it finished. Please retry.",
