@@ -195,7 +195,12 @@ export default function ReportWorkspace({
     })
   }
 
-  if (reportId && !detail && !error) return <p role="status">載入報告…</p>
+  if (reportId && !detail && !error)
+    return (
+      <Notice variant="info" autoReveal={false}>
+        載入報告…
+      </Notice>
+    )
 
   if (mode === 'select')
     return (
@@ -345,9 +350,9 @@ export default function ReportWorkspace({
             </div>
           )}
           {detail.status === 'GENERATING' && (
-            <p role="status">
+            <Notice variant="info" autoReveal={false}>
               報告仍在產生，完成時間依內容而定。此頁會自動更新；逾時後可重試。
-            </p>
+            </Notice>
           )}
           {detail.last_attempt?.status === 'FAILED' && (
             <Notice variant="info">
@@ -379,7 +384,11 @@ export default function ReportWorkspace({
           </button>
         )}
       </header>
-      {loading && <p role="status">載入報告…</p>}
+      {loading && (
+        <Notice variant="info" autoReveal={false}>
+          載入報告…
+        </Notice>
+      )}
       {error && (
         <Notice variant="error">
           {error}
