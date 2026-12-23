@@ -182,6 +182,19 @@
 | PDP-R41 | 【產品／部署端】模式依 PDP-R39，示範站與演練環境即使載入正式 email、SMTP 及待寄紀錄亦須由環境隔離強制 dry-run，只記安全化寄送紀錄／日誌，不連 SMTP；不得記錄密碼、token、信件全文或完整真實收件位址。自動測試只用替身。還原備份後先停 worker、保留 dry-run 並取消還原出的舊待寄／重試紀錄及未完成郵件 token，不重播舊信；由 dry-run 恢復 on 前，須建立新的寄送世代與當日彙整防重寄柵欄，當日已寄狀態無法可靠重建時略過當日彙整，以保證每人每日最多一封，不以重新開機清除冪等。只有部署端確認環境／收件來源後才可顯式改成 on；Admin 逾期開關另依 ADM-R87，不代替郵件模式；正式 SMTP 實測須獨立於演練且僅用獲授權測試信箱，證據去識別。 | 必須 | KD-81；PDP-R36；#1209、#1213；世代與柵欄為規格設計（非負責人裁定）；除明列負責人要求外，本條細節為規格設計，非負責人裁定 |
 | PDP-R42 | 【產品】提供繁中純文字與簡單 HTML 信件範本，使用固定寄件顯示名稱，頁尾保留既有開發商資訊；密碼不可放信中。CLI mail-test 與 Admin「寄測試信」共用寄送底座；Admin 端後端驗權、限速，限可控的測試收件者，非 Admin 拒絕。成功／失敗都有寄送紀錄，off 不啟用／不連網、dry-run 只記模擬而不真寄；對外回應與日誌不回傳 SMTP 憑證、token 或全文。release.json 與 docs/release.md 須宣告新表、預期筆數／變動原因、環境變數名稱與新增外呼；還原／重試與 TLS 整合測試須涵蓋 SQLite 與 PostgreSQL。 | 必須 | KD-81；PDP-R32、R36；#1209；範本與介面細節為規格設計（非負責人裁定）；除明列負責人要求外，本條細節為規格設計，非負責人裁定 |
 
+### 公司帳號登入部署需求（#1244）
+
+依 [KD-83](../../intents/03-decisions-and-stack.md#kd-83) 與 [`external-identity-sync`](../external-identity-sync/spec.md)；設定名稱與預設值為協調者判斷，可推翻。
+
+| 編號 | 需求 | 強度 | 依據 |
+|---|---|---|---|
+| PDP-R46 | 【產品／部署端】部署 `.env` 新增（皆不進 repo，`.env.example` 只放空白範例）：必要三項 `INSPECTFLOW_ENTRA_TENANT_ID`、`INSPECTFLOW_ENTRA_CLIENT_ID`、`INSPECTFLOW_ENTRA_CLIENT_SECRET`（三者齊備才啟用，部分設定時啟動拒絕並指出缺哪項、不含任何值，全無則整個功能不存在）；選填 `INSPECTFLOW_ENTRA_SECRET_EXPIRES_ON`（日期，30 天內到期時 Admin 首頁提醒）、`INSPECTFLOW_COMPANY_LOGIN_EMAIL_DOMAINS`（逗號分隔小寫網域）、`INSPECTFLOW_COMPANY_LOGIN_HOME_COMPANY`（須與既有公司名稱完全相同）、`INSPECTFLOW_COMPANY_LOGIN_BIND_EXISTING`（`on`／`off`，預設 `on`）。個資告知文字放使用單位部署設定檔（KD-77 第二層，鍵名由 #1244 計畫訂定）。非法值（網域格式、日期格式、布林）啟動拒絕並指出變數名稱。 | 必須 | KD-77；EIS-R01、R02 |
+| PDP-R47 | 【產品】`validate_deployment_config` 與部署前檢查納入公司登入設定：必要三項是否齊備、網域與日期格式、對應公司是否存在（找不到只警告）、個資告知文字有無（沒有只警告）；輸出只顯示有或沒有，不輸出機密值。公開 deployment profile 只新增 `auth.company_login_enabled`（SUP-R33），不得帶任何設定值。 | 必須 | SUP-R33；EIS-R03；PDP-R39 的檢查做法 |
+| PDP-R48 | 【產品／部署端】對外連線只有 `login.microsoftonline.com`（授權、權杖、探索文件、金鑰）與 `graph.microsoft.com`（本人資料），皆為 HTTPS、由伺服器發出；依 PDP-R36 在 `release/outbound-calls.json` 以 `entra.authorize`、`entra.token`、`entra.discovery`、`entra.jwks`、`graph.me` 登記（名稱、用途、傳輸、保護），並於 Release Notes 與 `release.json` 宣告；`docs/release.md` 的「新增對外呼叫檢查」逐項通過。部署端須確認**伺服器本身**（不只員工瀏覽器）能連出這兩個主機，防火牆與代理規則先行處理；不通時維持不啟用。 | 必須；應（連線確認） | PDP-R36；docs/release.md；EIS-R20 |
+| PDP-R49 | 【部署端】用戶端密碼只存主機 `.env`，不進映像檔、repo、日誌、備份 manifest 與任何 API 回應；輪替流程（新密碼上線後再作廢舊密碼）與到期提醒寫入部署文件；密碼到期前 30 天起 Admin 首頁提醒（ADM-R99）。是否改用憑證**待確認**。 | 必須 | KD-77；EIS-R01 |
+| PDP-R50 | 【產品／部署端】示範與演練環境（PDP-R41）預設不啟用公司登入：從正式備份還原後，因 `.env` 不含這些變數而自動停用；若要啟用，只能使用測試租用戶，不得把正式租用戶的設定帶進演練或示範環境；暫存表與待處理列隨備份還原後須清除或視為過期。自動測試以假 IdP 完成（EIS-R21），不連真實 Microsoft。 | 必須 | PDP-R41；EIS-R21 |
+| PDP-R51 | 【產品】實作 PR 須在 Release Notes 與 `release.json` 宣告：新增三張表（`CompanyLoginState`、`UserFieldSource`、`CompanyLoginHold`）與 `AuthSession.login_method` 欄位、預期筆數（新表皆為 0；`AuthSession.login_method` 既有列為 `password`）、三種新稽核事件（PDP-R34）、`release/outbound-calls.json`、`release/audit-events.json`、`release/overrides.json` 的對應條目；並附給業主 IT 的設定說明（[`docs/deployment/company-login-setup.md`](../../deployment/company-login-setup.md)）與上線前待確認項目的實測結果。 | 必須 | PDP-R32、R34、R36；EIS-Q1、Q2 |
+
 ## 資料
 
 本規格**不新增資料實體**，也不改資料表。
@@ -295,6 +308,17 @@
 | PDP-AC37 | 演練／示範複製正式 email、SMTP、待寄／重試及當日彙整資料 | 啟動、還原、重啟、觸發安全信／測試信／彙整，再顯式準備正式恢復 | 預設 dry-run 且 SMTP 替身呼叫為零，有安全化紀錄無 token／真實完整收件位址；舊信與 token 取消、舊佇列不重播；正式恢復需新世代與當日防重柵欄，無可靠已寄紀錄則略過當日 | PDP-R36、PDP-R41 |
 | PDP-AC38 | Admin／非 Admin、CLI、測試信限流邊界與一次郵件功能發版 | 寄成功／失敗、dry-run，檢查範本與 release 產物 | 非 Admin 拒絕，超限不寄；有無機密的成功／失敗紀錄，文字／HTML 繁中、固定名稱及既有頁尾；Release Notes、release.json 與 release.md 宣告外呼、新表與筆數、環境變數且不含實際值 | PDP-R32、PDP-R36、PDP-R42 |
 
+### 公司帳號登入部署驗收（#1244）
+
+| 編號 | Given | When | Then | 對應需求 |
+|---|---|---|---|---|
+| PDP-AC42 | 變數全無、只設部分、全設、非法值 | 啟動與部署檢查 | 全無功能不存在；部分設定啟動拒絕並指出變數名稱且不含值；非法值指出名稱；全設正常 | PDP-R46 |
+| PDP-AC43 | 對應公司存在與不存在、有無個資告知文字 | 執行 `validate_deployment_config` | 只顯示有或沒有；不存在與沒有告知只警告；輸出無機密；profile 只多 `auth.company_login_enabled` | PDP-R47 |
+| PDP-AC44 | 發版產物與前端建置 | 檢查 `release/outbound-calls.json`、Release Notes、`release.json` | 五個 `entra.*`／`graph.me` 用途已登記並宣告；沒有其他新增對外主機；`docs/release.md` 檢查通過 | PDP-R48 |
+| PDP-AC45 | 部署端伺服器可連／不可連兩個主機 | 啟用前檢查 | 文件有確認步驟；不通時維持不啟用 | PDP-R48 |
+| PDP-AC46 | 密碼設定、輪替、到期前 30 天；日誌、備份 manifest、API 回應 | 檢查各處與 Admin 首頁 | 密碼只在 `.env`；無任何外洩；到期前有提醒；輪替文件齊備 | PDP-R49 |
+| PDP-AC47 | 從正式備份還原的演練與示範環境；新表與升級 | 啟動與升級 | 預設停用公司登入、暫存與待處理列已清除或過期；發版宣告新表與欄位及預期筆數；附 IT 設定說明 | PDP-R50、R51 |
+
 ## 待釐清
 
 以下**都未經負責人裁定**（已裁定的見上方[裁定紀錄](#裁定紀錄)），「協調者建議」只是整理來源與現況後的提案，負責人可推翻。
@@ -319,3 +343,5 @@
 - 意圖變更＋範圍變更（負責人指示，2026-12-21，[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)）：新增 PDP-R39～R42、PDP-AC35～AC38 郵件底座、部署連線及演練防護；PDP-R30 區分部署告警與業務信，R32／R36 納入發版外呼宣告。本 PR 僅修改文件，後續實作依相關 issue；合併前新增條文仍為草稿。寄信重設、變更密碼寄信認證、0.7.x 排程與寄件名稱為負責人直接要求，其餘細節依 #1208 協調者決定與各條規格設計，不混作逐項負責人裁定。
 
 - 新增本規格（#109，協調者整理，非負責人裁定）：依部署端 2026-12-13 的正式機現況，納入負責人已裁定的 [#86（2026-12-08）](https://github.com/speko-tw/inspect-flow/issues/86) 升級流程、[#98（2026-12-08，部分）](https://github.com/speko-tw/inspect-flow/issues/98) RPO／RTO 與 [PR-13](../../intents/02-principles.md#pr-13) 的部署順序；未定項列於待釐清。
+
+- 範圍變更（負責人指示，[#1244](https://github.com/speko-tw/inspect-flow/issues/1244#issuecomment-8003922734)，2026-12-24）：新增公司帳號登入部署需求 PDP-R46～R51、PDP-AC42～AC47（環境變數、設定檢查、對外連線宣告、密碼保管與輪替、演練隔離、發版宣告）；細節為協調者判斷，可推翻。PDP-R43～R45 屬 #1214（另一個 PR）。

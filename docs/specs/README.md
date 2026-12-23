@@ -50,7 +50,7 @@ docs/specs/
 | [`state-machines`](state-machines/spec.md) | P4、P6、P7、P8 | 共用 | 部分凍結 | Plan／Task 狀態轉換維持原契約；專案結案／封存、恢復、移出及正式銷毀依 STM-R19、DOM-R94～R95 與 report-delivery RPT-R25，於本 PR 合併後凍結；Plan 封存仍為 STM-R16。 |
 | [`authentication`](authentication/spec.md) | P2、P3、P4、P7（郵件）；P8（申請加入選配） | 功能 | 已凍結 | 登入與停用立即失效依現行契約；專案權限使用單一固定角色逐層包含，另有三種全域管理權，依 [#1071](https://github.com/speko-tw/inspect-flow/issues/1071)；歷史 KD-69 模組權限規則不作現行授權依據；首次登入碼與帳號名稱登入依 [#259](https://github.com/speko-tw/inspect-flow/issues/259)，[AUT-Q7](authentication/spec.md#aut-q7) 已裁定 |
 | [`audit-log`](audit-log/spec.md) | P2、P3、P4 | 共用 | 部分凍結 | 管理權、角色、經理轉移與專案生命週期稽核依 ALG-R26；既有事件與歷史資料保留。其餘待決項目依各 Q 列，不阻擋逐切片交付。 |
-| `external-identity-sync`（外部身分同步） | 延後 | 功能 | 未開始 | — |
+| [`external-identity-sync`](external-identity-sync/spec.md)（外部身分同步） | P7（第一段，0.7.x）；第二段延後 | 功能 | 草稿 | Microsoft 公司帳號登入（單一租用戶）、首次登入自動建帳、逐欄資料合併與綁定確認，依 [#1244](https://github.com/speko-tw/inspect-flow/issues/1244)；通訊錄搜尋與離職同步是否排入待負責人決定 |
 | [`template-system`](template-system/spec.md) | P1、P3、P6 | 功能 | 部分凍結 | 範本讀取、導覽、套用、建議審核及 DOCX 樣板管理依 TPL-R09、[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)；僅封存專案成員範本讀取細節待決（負責人）。 |
 | [`inspection-planning`](inspection-planning/spec.md) | P1、P3、P4 | 功能 | 部分凍結 | 候選資格、規劃操作者及查核執行權分離依 IP-R05、R09、R12；Plan／Task 資料與狀態維持既有凍結契約，依 #1071 逐切片實作。 |
 | [`field-ui`](field-ui/spec.md) | P1、P3 | 功能 | 部分凍結 | 我的任務與查核入口涵蓋查核人員以上，工程師被指派後可見並完成查核（FUI-AC17）；分頁、排序、草稿安全依既有契約。 |
@@ -79,6 +79,20 @@ docs/specs/
 | admin-dashboard | ADM-R86～R88、ADM-AC86～AC89；R15／R56 的邀請及後備分支 |
 | pilot-deployment | PDP-R39～R42、PDP-AC35～AC38；R30／R32／R36 的外呼與演練邊界 |
 | inspection-planning | IP-R33／IP-AC31 日期說明改引逾期彙整，不宣稱永不通知 |
+
+### 公司帳號登入規格增量（#1244）
+
+[#1244](https://github.com/speko-tw/inspect-flow/issues/1244) 依負責人 2026-12-24 指示提前至 0.7.x；本 PR 只改文件，規格先行、實作接續。申請加入（#1214，另一個 PR）與本規格互相引用編號、不重複定義，合併前對方的編號為預留。任務與依賴見[計畫](external-identity-sync/plan.md)。
+
+| 規格 | 公司帳號登入契約及驗收 |
+| --- | --- |
+| external-identity-sync | EIS-R01～R23、EIS-AC01～AC20（新規格） |
+| authentication | AUT-R85～R94、AUT-AC125～AC134、AUT-Q9；R06／R08／R27／R29 補述；`AuthSession.login_method` |
+| domain-model | DOM-R105～R112、DOM-AC119～AC130；R04／R09／R14 改寫 |
+| audit-log | ALG-R44～R47、ALG-AC47～AC50；R13 指向新事件 |
+| admin-dashboard | ADM-R97～R101、ADM-AC100～AC104 |
+| pilot-deployment | PDP-R46～R51、PDP-AC42～AC47 |
+| support-center | SUP-R33 新增公開旗標 `auth.company_login_enabled` |
 
 ## 狀態
 
