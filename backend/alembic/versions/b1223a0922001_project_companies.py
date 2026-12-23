@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "b1223a0922001"
-down_revision = "b1108a1e0001"
+down_revision = "b0907a1e0001"
 branch_labels = None
 depends_on = None
 # 新表為空；trigger 僅在日後寫入關係時維護 companies，不回填舊資料。
