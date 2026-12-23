@@ -64,6 +64,8 @@ T3 透過 `report.name` 與 `report.text_fields` 將本報告文字提供給 Rep
 
 ## R4 後端切片（#905）
 
+`backend/tests/contract/test_route_access.py` 的精確路由清單同步新增核發、新版、歷史與正式下載四個端點，逐一驗證最低權限；保留完整集合相等與所有業務路由恰有一項權限宣告的檢查。
+
 既有 `test_evidence_mutations.py` 的組合守門案例同步 RPT-R16：只將報告引用下的人工內業整理改驗成功與稽核；刪除、其他原有拒絕及拒絕後資料／檔案不變的斷言保留。不可用移除拒絕案例代替新行為驗收。
 
 新增 migration 時同步測試 fixture 的現行完整 schema revision 清單（`backend/tests/db/conftest.py`），保持既有「現行資料表缺欄必須先拒絕」守門；`backend/tests/test_mail_release.py` 的精確 head 斷言同步新 revision，保留原有新表筆數與外呼斷言，不放寬歷史 migration 測試。

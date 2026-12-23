@@ -250,11 +250,19 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         ),
     }
 
+    issuance_prefix = "/api/v1/projects/{project_id}/reports/{report_id}"
+    issuance_routes = {
+        ("POST", issuance_prefix + ":issue"): "report.issue",
+        ("POST", issuance_prefix + ":revise"): "report.issue",
+        ("GET", issuance_prefix + "/history"): "report.read_history",
+        ("GET", issuance_prefix + "/issued.{extension}"): "report.read",
+    }
     assert (
         set(routes)
         == member_routes
         | roster_routes
         | report_routes
+        | set(issuance_routes)
         | {
             manager_assignment,
             manager_candidates,
@@ -295,6 +303,12 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
             if route in report_read_routes
             else "report.generate"
         )
+    # RPT-R24：新公開端點逐一對照最低權限；仍保留完整路由集合相等。
+    for route, permission in issuance_routes.items():
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is AccessLevel.PROJECT_PERMISSION
+        assert declaration.permission_code == permission
     declaration = routes[project_update]
     assert declaration is not None
     assert declaration.level is AccessLevel.PROJECT_PERMISSION
