@@ -1,0 +1,206 @@
+"""RPT-R12：說明舊預覽之後，查核資料與表單「變動了什麼」。
+
+只列後端能可靠比對的差異（專案欄位、項目狀態、結果與實測值、項次與標準、
+照片增減、表單欄位）；算不出具體內容時，呼叫端改顯示通則說明，
+不猜測。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from app.models import Project, Report
+from app.services.report_selection_issues import (
+    duplicate_titles,
+    item_label,
+)
+
+# 失敗原因的白話說明與建議做法；未列的代碼一律當一般錯誤。
+FAILURE_REASONS: dict[str, tuple[str, str]] = {
+    "PHOTO_UNAVAILABLE": (
+        "有照片檔案讀不到或已損壞",
+        "請修復照片，或回到挑選取消含有它們的項目。",
+    ),
+    "SOURCE_CHANGED": (
+        "產生期間查核資料被修改",
+        "表單已保存，直接再按一次重新產生即可。",
+    ),
+    "ATTEMPT_SUPERSEDED": (
+        "產生等太久，已被系統收回",
+        "直接再按一次重新產生即可。",
+    ),
+    "LEASE_EXPIRED": (
+        "產生等太久，已被系統收回",
+        "直接再按一次重新產生即可。",
+    ),
+    "PDF_CONVERSION_UNAVAILABLE": (
+        "伺服器目前無法轉成 PDF",
+        "稍後再試；一直失敗請聯絡系統管理員。",
+    ),
+    "PDF_CONVERSION_FAILED": (
+        "轉成 PDF 時失敗",
+        "可以再試一次；一直失敗請聯絡系統管理員。",
+    ),
+    "STORAGE_UNAVAILABLE": (
+        "檔案暫時存不進去",
+        "稍後再試一次。",
+    ),
+    "INVALID_TEMPLATE": (
+        "報告樣板有問題",
+        "請聯絡系統管理員。",
+    ),
+    "TEMPLATE_MAPPING_MISMATCH": (
+        "報告樣板有問題",
+        "請聯絡系統管理員。",
+    ),
+    "REQUIRED_FIELD_EMPTY": (
+        "必填欄位沒有內容",
+        "請回到表單補上後再產生。",
+    ),
+    "GENERATION_FAILED": (
+        "產生時發生錯誤",
+        "可以再試一次；一直失敗請聯絡系統管理員。",
+    ),
+}
+
+_MAX_LINES = 20
+
+
+def failure_reason(code: str | None) -> tuple[str, str] | None:
+    """回傳（原因, 建議做法）；沒有失敗代碼回 None。"""
+    if not code:
+        return None
+    return FAILURE_REASONS.get(code, FAILURE_REASONS["GENERATION_FAILED"])
+
+
+def _result_key(point: Mapping[str, Any]) -> object:
+    result = point.get("result")
+    # 目前來源的結果帶有「是否收錄」旗標；未收錄的結果不會進報告。
+    if not isinstance(result, Mapping) or result.get("selected") is False:
+        return None
+    return (
+        result.get("outcome"),
+        result.get("severity"),
+        result.get("comment"),
+        result.get("na_reason"),
+        tuple(
+            sorted(
+                (str(m.get("field_id")), str(m.get("value")), m.get("unit"))
+                for m in result.get("measurements", [])
+                if m.get("selected", True)
+            )
+        ),
+    )
+
+
+def _standard_key(point: Mapping[str, Any]) -> object:
+    return (
+        point.get("title"),
+        point.get("instruction"),
+        repr(point.get("text_standard")),
+        repr(point.get("numeric_standard")),
+        tuple(
+            sorted(
+                (str(f.get("id")), f.get("name"), f.get("unit"))
+                for f in point.get("measurement_fields", [])
+            )
+        ),
+    )
+
+
+def describe_changes(
+    *,
+    snapshot: Mapping[str, Any],
+    items: Sequence[Mapping[str, Any]],
+    project: Project,
+    report: Report,
+    document_number: str,
+    form_changed: bool,
+) -> list[str]:
+    """比對產生當時的快照與現在的來源，回傳白話差異清單。"""
+    lines: list[str] = []
+    old_report = snapshot.get("report", {})
+    if form_changed:
+        if old_report.get("name") != report.name_override:
+            lines.append("報告名稱已修改。")
+        if old_report.get("document_number") != document_number:
+            lines.append("文件編號已修改。")
+        if dict(old_report.get("text_fields", {})) != dict(
+            report.text_overrides_json or {}
+        ):
+            lines.append("表單裡的專案文字已修改。")
+        if not lines:
+            lines.append("表單內容已修改。")
+    old_project = snapshot.get("project", {})
+    for key, label in (
+        ("name", "工程名稱"),
+        ("project_code", "業務編號"),
+        ("client_name", "業主"),
+        ("site_location", "工程地點"),
+    ):
+        if old_project.get(key) != getattr(project, key):
+            lines.append(f"專案的{label}已修改。")
+    current = {str(item["id"]): item for item in items}
+    duplicated = duplicate_titles(items)
+    for old in snapshot.get("inspection_items", []):
+        item = current.get(str(old.get("id")))
+        # 同一項目用在多個任務時，說明要帶任務名稱才分得出是哪一筆。
+        label = item_label(
+            old.get("title", "查核項目"),
+            old.get("task_name"),
+            old.get("title") in duplicated,
+        )
+        if item is None:
+            lines.append(f"{label}已不在專案的查核資料中。")
+            continue
+        if not item["eligible"]:
+            lines.append(f"{label}已待重查或尚未完成。")
+            continue
+        meta = ("task_name", "zone_name", "location_text", "completed_at")
+        if any(old.get(key) != item.get(key) for key in meta) or (
+            old.get("title") != item.get("title")
+        ):
+            lines.append(f"{label}的任務、位置或完成日期已修改。")
+        old_points = {
+            str(p.get("source_point_id")): p for p in old.get("points", [])
+        }
+        new_points = {str(p["source_point_id"]): p for p in item["points"]}
+        missing = [key for key in old_points if key not in new_points]
+        if missing:
+            lines.append(f"{label}有 {len(missing)} 個項次已被移除。")
+        if any(
+            _standard_key(old_points[key]) != _standard_key(new_points[key])
+            for key in old_points
+            if key in new_points
+        ):
+            lines.append(f"{label}的項次說明或標準已修改。")
+        if any(
+            _result_key(old_points[key]) != _result_key(new_points[key])
+            for key in old_points
+            if key in new_points
+        ):
+            lines.append(f"{label}的查核結果或實測值已修改。")
+        old_photos = {str(p.get("id")) for p in old.get("photos", [])}
+        now_photos = {str(p["id"]) for p in item["photos"]}
+        gone = old_photos - now_photos
+        # 只算「會放進報告」的新照片（總覽照片或連到項次的照片）；
+        # 沒連到項次的照片本來就不會收錄，不能說成新增。
+        point_ids = {str(p["id"]) for p in item["points"]}
+        added = {
+            str(p["id"])
+            for p in item["photos"]
+            if str(p["id"]) not in old_photos
+            and (
+                p.get("is_overview")
+                or point_ids.intersection(map(str, p.get("point_ids", [])))
+            )
+        }
+        if gone:
+            lines.append(f"{label}有 {len(gone)} 張照片已被刪除或換掉。")
+        if added:
+            lines.append(f"{label}新增了 {len(added)} 張照片。")
+    if len(lines) > _MAX_LINES:
+        extra = len(lines) - _MAX_LINES
+        lines = lines[:_MAX_LINES] + [f"另有 {extra} 處修改。"]
+    return lines
