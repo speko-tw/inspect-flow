@@ -132,7 +132,7 @@ export function templateError(error: unknown): string {
       | undefined
     const hints: Record<string, string> = {
       TEMPLATE_VERSION_ACTIVE: '這版正在使用，請先啟用別的版本再移除。',
-      TEMPLATE_VERSION_BUSY: '有人正在產生或核發報告，請稍後再試。',
+      TEMPLATE_VERSION_BUSY: '有人正在使用這版樣板，請稍後再試。',
       TEMPLATE_VERSION_REMOVED: '這個版本已被移除，請重新載入版本清單。',
       TEMPLATE_NAME_CONFLICT: '已有同名樣板，請換個容易辨認的名稱。',
     }

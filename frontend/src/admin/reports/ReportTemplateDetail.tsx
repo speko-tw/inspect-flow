@@ -174,7 +174,7 @@ export function ReportTemplateDetail({
                     </button>
                     <a
                       href={api.templateFileUrl(template.id, version.id)}
-                      download
+                      download={`${template.name}_v${version.version}.docx`}
                     >
                       下載 Word 檔 v{version.version}
                     </a>
@@ -242,7 +242,10 @@ export function ReportTemplateDetail({
                           template.id,
                           pending.version.id,
                         )}
-                        download
+                        download={
+                          `${template.name}_v` +
+                          `${pending.version.version}.docx`
+                        }
                       >
                         移除前先下載 Word 檔
                       </a>
