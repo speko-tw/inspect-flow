@@ -329,7 +329,13 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         assert declaration is not None
         assert declaration.level is AccessLevel.PROJECT_PERMISSION
         assert declaration.permission_code == (
-            "report.read_history"
+            "report.read"
+            if route
+            in {
+                ("GET", "/api/v1/projects/{project_id}/reports"),
+                ("GET", "/api/v1/projects/{project_id}/reports/{report_id}"),
+            }
+            else "report.read_history"
             if route in report_read_routes
             else "report.generate"
         )
