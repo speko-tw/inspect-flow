@@ -74,6 +74,8 @@ R4 後端由 #905 同一 PR 承接 #909 的 API 部分：新增 `report_issuance
 
 此 PR 以 `Closes #905`、`Refs #909` 交付，不關閉 #909 或 #842。修訂說明選填、2000 字上限及終態核發 attempt 的保存為協調者判斷，可推翻；作廢缺口依 spec 的 R4 契約保留，不自行定義狀態。驗收由 `test_report_issuance.py`、`test_report_evidence_references.py` 及既有照片／狀態／稽核／路由契約測試覆蓋；真實 LibreOffice 與 UI 整合須各自留證，不能以 PDF 替身測試冒充。
 
+共用稽核契約的必要例外：CI 的 `test_event_catalog_matches_frontend_label_contract` 要求事件目錄與前端 fixture 完全相同。依工作單「必須動到時先最小化並在回報列出」，僅同步 `frontend/src/admin/audit-log/fixtures/audit-log-contract.json` 的三個新事件，以及 `auditLabels.ts` 的對應白話標籤與下拉分組；不修改報告畫面或其他前端流程。先補 fixture 重現缺標籤／分組的兩項測試失敗，再補標籤驗綠。
+
 ## 共用檔案與責任界線
 
 T1 實作檔案對應（#898，計畫調整）：模型為 `backend/app/models/reports.py`，
