@@ -11,6 +11,10 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from app.models import Project, Report
+from app.services.report_selection_issues import (
+    duplicate_titles,
+    item_label,
+)
 
 # 失敗原因的白話說明與建議做法；未列的代碼一律當一般錯誤。
 FAILURE_REASONS: dict[str, tuple[str, str]] = {
@@ -138,39 +142,45 @@ def describe_changes(
         if old_project.get(key) != getattr(project, key):
             lines.append(f"專案的{label}已修改。")
     current = {str(item["id"]): item for item in items}
+    duplicated = duplicate_titles(items)
     for old in snapshot.get("inspection_items", []):
         item = current.get(str(old.get("id")))
-        title = old.get("title", "查核項目")
+        # 同一項目用在多個任務時，說明要帶任務名稱才分得出是哪一筆。
+        label = item_label(
+            old.get("title", "查核項目"),
+            old.get("task_name"),
+            old.get("title") in duplicated,
+        )
         if item is None:
-            lines.append(f"「{title}」已不在專案的查核資料中。")
+            lines.append(f"{label}已不在專案的查核資料中。")
             continue
         if not item["eligible"]:
-            lines.append(f"「{title}」已待重查或尚未完成。")
+            lines.append(f"{label}已待重查或尚未完成。")
             continue
         meta = ("task_name", "zone_name", "location_text", "completed_at")
         if any(old.get(key) != item.get(key) for key in meta) or (
             old.get("title") != item.get("title")
         ):
-            lines.append(f"「{title}」的任務、位置或完成日期已修改。")
+            lines.append(f"{label}的任務、位置或完成日期已修改。")
         old_points = {
             str(p.get("source_point_id")): p for p in old.get("points", [])
         }
         new_points = {str(p["source_point_id"]): p for p in item["points"]}
         missing = [key for key in old_points if key not in new_points]
         if missing:
-            lines.append(f"「{title}」有 {len(missing)} 個項次已被移除。")
+            lines.append(f"{label}有 {len(missing)} 個項次已被移除。")
         if any(
             _standard_key(old_points[key]) != _standard_key(new_points[key])
             for key in old_points
             if key in new_points
         ):
-            lines.append(f"「{title}」的項次說明或標準已修改。")
+            lines.append(f"{label}的項次說明或標準已修改。")
         if any(
             _result_key(old_points[key]) != _result_key(new_points[key])
             for key in old_points
             if key in new_points
         ):
-            lines.append(f"「{title}」的查核結果或實測值已修改。")
+            lines.append(f"{label}的查核結果或實測值已修改。")
         old_photos = {str(p.get("id")) for p in old.get("photos", [])}
         now_photos = {str(p["id"]) for p in item["photos"]}
         gone = old_photos - now_photos
@@ -187,9 +197,9 @@ def describe_changes(
             )
         }
         if gone:
-            lines.append(f"「{title}」有 {len(gone)} 張照片已被刪除或換掉。")
+            lines.append(f"{label}有 {len(gone)} 張照片已被刪除或換掉。")
         if added:
-            lines.append(f"「{title}」新增了 {len(added)} 張照片。")
+            lines.append(f"{label}新增了 {len(added)} 張照片。")
     if len(lines) > _MAX_LINES:
         extra = len(lines) - _MAX_LINES
         lines = lines[:_MAX_LINES] + [f"另有 {extra} 處修改。"]

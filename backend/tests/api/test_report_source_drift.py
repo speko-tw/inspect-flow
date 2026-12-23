@@ -647,3 +647,150 @@ def test_unlinked_new_photo_is_not_described_as_added(env):
     detail = _status(env)
     assert not any("新增了" in line for line in detail["changes"])
     assert all(i["kind"] != "new_photos" for i in detail["selection_issues"])
+
+
+# --- 第 2 輪：刻意沒收的內容不得在來源改變後被當成「新增」 -----------------
+# 只有直接呼叫 API 才存得出「沒勾」的列（畫面一次收整個項目），所以這裡
+# 用 API 存範圍，再模擬複查，分辨「先前就有而使用者沒選」與「真的新增」。
+
+
+def _save(env, rows: list[tuple[str, object, bool]]):
+    detail = env["client"].get(env["base"]).json()
+    return env["client"].put(
+        f"{env['base']}/selections",
+        json={
+            "expected_form_revision": detail["form_revision"],
+            "selections": [
+                {
+                    "selection_type": kind,
+                    "source_record_id": str(ident),
+                    "selected": selected,
+                }
+                for kind, ident, selected in rows
+            ],
+        },
+    )
+
+
+def _field_id(env):
+    return env["db"].scalar(
+        select(TaskSnapshotMeasurementField.source_field_id).where(
+            TaskSnapshotMeasurementField.point_id == env["world"]["point"].id
+        )
+    )
+
+
+def _add_new_point(env) -> None:
+    """複查時標準新增了一個項次（來源項次是全新的）。"""
+    snapshot, _point = env["pending_state"]
+    env["db"].add(
+        TaskSnapshotPoint(
+            snapshot_id=snapshot.id,
+            source_point_id=uuid4(),
+            sequence=2,
+            title="新增項次",
+            instruction="新增項次",
+            created_by=env["user"].id,
+            updated_by=env["user"].id,
+        )
+    )
+    env["db"].flush()
+
+
+def _issue_kinds(env) -> list[str]:
+    return [issue["kind"] for issue in _status(env)["selection_issues"]]
+
+
+@pytest.mark.parametrize("shape", ["omitted", "unselected", "item_only"])
+def test_unselected_content_is_not_new_after_a_recheck(env, shape):
+    """沒收的項次、結果與實測值，複查換新列後仍是原本就有的內容。
+
+    直接呼叫 API 時，沒收可能是「明列 selected=false」或「整列不送」，
+    兩種都不能在複查後被當成新增而擋下。
+    """
+    world = env["world"]
+    point, result, measurement = (
+        world["point"].id,
+        world["result"].id,
+        world["measurement"].id,
+    )
+    rows = {
+        "omitted": [
+            ("inspection_item", world["task_item"].id, True),
+            ("inspection_point", point, True),
+            ("result", result, True),
+        ],
+        "unselected": [
+            ("inspection_item", world["task_item"].id, True),
+            ("inspection_point", point, True),
+            ("result", result, True),
+            ("measurement", measurement, False),
+        ],
+        "item_only": [("inspection_item", world["task_item"].id, True)],
+    }[shape]
+    assert _save(env, rows).status_code == 200
+    _recheck_and_complete(env)
+    _complete_again(env)
+    assert "new_content" not in _issue_kinds(env)
+
+
+def test_a_new_point_is_still_new_content(env):
+    """真的新增的項次（先前沒有）仍要使用者確認，不能悄悄漏掉。"""
+    world = env["world"]
+    assert (
+        _save(
+            env,
+            [
+                ("inspection_item", world["task_item"].id, True),
+                ("inspection_point", world["point"].id, True),
+                ("result", world["result"].id, True),
+                ("measurement", world["measurement"].id, True),
+            ],
+        ).status_code
+        == 200
+    )
+    _recheck_and_complete(env)
+    _add_new_point(env)
+    _complete_again(env)
+    assert "new_content" in _issue_kinds(env)
+
+
+def test_a_measurement_for_a_new_field_is_still_new(env):
+    """真的新增（先前沒有這個欄位的實測值）仍要使用者確認。"""
+    world = env["world"]
+    saved = _save(
+        env,
+        [
+            ("inspection_item", world["task_item"].id, True),
+            ("inspection_point", world["point"].id, True),
+            ("result", world["result"].id, True),
+            ("measurement", world["measurement"].id, False),
+        ],
+    )
+    assert saved.status_code == 200, saved.text
+    assert _generate(env).status_code == 200
+    _correct_result(env, values={_field_id(env): "13.5", uuid4(): "7.7"})
+    env["db"].commit()
+    assert "new_content" in _issue_kinds(env)
+
+
+def test_a_new_unlinked_photo_does_not_block_a_regenerate(env):
+    """新照片只提示；刻意不收也不影響產生。"""
+    world = env["world"]
+    assert (
+        _save(
+            env,
+            [
+                ("inspection_item", world["task_item"].id, True),
+                ("inspection_point", world["point"].id, True),
+                ("result", world["result"].id, True),
+                ("measurement", world["measurement"].id, True),
+            ],
+        ).status_code
+        == 200
+    )
+    assert _generate(env).status_code == 200
+    _add_photo(env, caption="之後補拍")
+    env["db"].commit()
+    assert _generate(env).status_code == 200
+    assert "12.5" in _preview_facts(env)["text"]

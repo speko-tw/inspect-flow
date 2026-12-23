@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -23,6 +23,9 @@ from app.services.report_selection_resolve import (
     RESULT,
     Resolution,
 )
+
+# (層級, 查核項目 id, 來源項次 id, 來源欄位 id 或 None)
+ContentKey = tuple[str, UUID, UUID, UUID | None]
 
 BACK_TO_SELECT = "請回到「挑選」重新確認範圍後再產生。"
 
@@ -50,8 +53,19 @@ class SelectionIssue:
         }
 
 
-def _name(title: str | None) -> str:
-    return f"「{title}」" if title else "有些查核項目"
+def duplicate_titles(items: Sequence[Mapping[str, Any]]) -> frozenset[str]:
+    """同一個標題用在多個任務的項目；說明時需要再帶上任務名稱。"""
+    counts = Counter(str(item["title"]) for item in items)
+    return frozenset(title for title, total in counts.items() if total > 1)
+
+
+def item_label(title: str | None, task_name: object, ambiguous: bool) -> str:
+    """錯誤與變動說明裡的項目稱呼；同名項目加上任務名稱才分得出是哪一筆。"""
+    if not title:
+        return "有些查核項目"
+    if ambiguous and task_name:
+        return f"「{title}」（任務：{task_name}）"
+    return f"「{title}」"
 
 
 def find_selection_issues(
@@ -60,14 +74,27 @@ def find_selection_issues(
     resolution: Resolution,
     baseline: datetime | None,
     created: Mapping[UUID, datetime],
+    keys: Mapping[UUID, ContentKey] | None = None,
+    seen: frozenset[ContentKey] = frozenset(),
 ) -> list[SelectionIssue]:
     """比對目前來源與報告勾選，回傳依項目分組的落差。
 
     ``baseline`` 是勾選最後一次儲存的時間；晚於它才出現的項次、結果、
     量測與照片，使用者當時不可能看過，才算「新增」。沒勾而早就存在的
-    內容是使用者刻意不收錄，不算落差。
+    內容是使用者刻意不收錄，不算落差：複查換了新列時，以 ``keys``
+    （目前列的自然鍵）對照 ``seen``（勾選當時已有的自然鍵）判斷，
+    不能只看新列的建立時間。照片沒有自然鍵，仍只看建立時間。
     """
     titles = {str(item["id"]): str(item["title"]) for item in items}
+    duplicated = duplicate_titles(items)
+    tasks = {str(item["id"]): item.get("task_name") for item in items}
+
+    def name(item_id: str | None) -> str:
+        title = titles.get(item_id) if item_id else None
+        return item_label(
+            title, tasks.get(item_id) if item_id else None, title in duplicated
+        )
+
     selected_items = [item for item in items if item["selected"]]
     issues: list[SelectionIssue] = []
     unavailable = {
@@ -82,7 +109,7 @@ def find_selection_issues(
                     str(item["title"]),
                     1,
                     True,
-                    f"{_name(str(item['title']))}已待重查或尚未完成，"
+                    f"{name(str(item['id']))}已待重查或尚未完成，"
                     "不能放進報告；完成複查後可再加回。",
                 )
             )
@@ -104,7 +131,7 @@ def find_selection_issues(
                     str(item["title"]),
                     missing,
                     True,
-                    f"{_name(str(item['title']))}有 {missing} 個項次"
+                    f"{name(str(item['id']))}有 {missing} 個項次"
                     "沒有有效的查核結果。",
                 )
             )
@@ -135,13 +162,21 @@ def find_selection_issues(
         if kind == "item_missing":
             text = f"有 {count} 個原本收錄的項目{wording[kind]}。"
         elif kind == "photo_removed":
-            text = f"{_name(title)}有 {count} 張{wording[kind]}。"
+            text = f"{name(owner_id)}有 {count} 張{wording[kind]}。"
         else:
-            text = f"{_name(title)}{wording[kind]}。"
+            text = f"{name(owner_id)}{wording[kind]}。"
         issues.append(SelectionIssue(kind, owner_id, title, count, True, text))
     if baseline is not None:
         issues.extend(
-            _new_content(selected_items, resolution, baseline, created)
+            _new_content(
+                selected_items,
+                resolution,
+                baseline,
+                created,
+                keys or {},
+                seen,
+                name,
+            )
         )
     if not selected_items:
         issues.append(
@@ -162,14 +197,20 @@ def _new_content(
     resolution: Resolution,
     baseline: datetime,
     created: Mapping[UUID, datetime],
+    keys: Mapping[UUID, ContentKey],
+    seen: frozenset[ContentKey],
+    name: Callable[[str | None], str],
 ) -> list[SelectionIssue]:
     known = resolution.selected
 
     def is_new(kind: str, identifier: str) -> bool:
         uid = UUID(identifier)
-        return (kind, uid) not in known and created.get(
-            uid, baseline
-        ) > baseline
+        if (kind, uid) in known:
+            return False
+        if created.get(uid, baseline) <= baseline:
+            return False
+        # 先前就有同一個項次／欄位（只是換了新列）：不是新增。
+        return keys.get(uid) not in seen
 
     issues: list[SelectionIssue] = []
     for item in selected_items:
@@ -214,8 +255,8 @@ def _new_content(
                     title,
                     content,
                     True,
-                    f"{_name(title)}有 {content} 筆新增的項次、結果或實測值，"
-                    "還沒有收錄。",
+                    f"{name(str(item['id']))}有 {content} 筆"
+                    "新增的項次、結果或實測值，還沒有收錄。",
                 )
             )
         if photos:
@@ -226,7 +267,7 @@ def _new_content(
                     title,
                     photos,
                     False,
-                    f"{_name(title)}有 {photos} 張新照片還沒有收錄；"
+                    f"{name(str(item['id']))}有 {photos} 張新照片還沒有收錄；"
                     "要放進報告請回到「挑選」。",
                 )
             )
@@ -238,6 +279,7 @@ def photo_labels(
 ) -> list[dict[str, str]]:
     """把問題照片的 id 轉成「項目：總覽照片／項次 N 的照片」，供錯誤說明。"""
     where: dict[str, str] = {}
+    duplicated = duplicate_titles(items)
     for item in items:
         sequence = {point["id"]: point["sequence"] for point in item["points"]}
         for photo in item["photos"]:
@@ -251,7 +293,11 @@ def photo_labels(
                 if numbers
                 else "照片"
             )
-            where[photo["id"]] = f"{item['title']}：{kind}"
+            where[photo["id"]] = (
+                f"{item['title']}（任務：{item.get('task_name')}）：{kind}"
+                if str(item["title"]) in duplicated and item.get("task_name")
+                else f"{item['title']}：{kind}"
+            )
     return [
         {"id": pid, "label": where.get(pid, "已不存在的照片")}
         for pid in photo_ids

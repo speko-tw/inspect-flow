@@ -41,6 +41,7 @@ from app.services.report_docx_values import TEXT_PATHS
 from app.services.report_numbering import has_control_text
 from app.services.report_selection_issues import (
     BACK_TO_SELECT,
+    ContentKey,
     SelectionIssue,
     find_selection_issues,
 )
@@ -49,6 +50,7 @@ from app.services.report_selection_resolve import (
     SourceLookup,
     persist_remap,
     resolve_selections,
+    seen_content_keys,
 )
 from app.services.report_state import edit_form
 
@@ -643,6 +645,28 @@ def load_source_tree(
         if project is not None
         else None
     )
+    baseline = max((row.created_at for row in selection_rows), default=None)
+    content_keys: dict[UUID, ContentKey] = {}
+    if report_id is not None:
+        for (item_id, source_id), point_id in point_by_key.items():
+            content_keys[point_id] = (POINT, item_id, source_id, None)
+        for (item_id, source_id), result_id in result_by_key.items():
+            content_keys[result_id] = (RESULT, item_id, source_id, None)
+        result_key = {value: key for key, value in result_by_key.items()}
+        for measurement in measurements:
+            owner = result_key.get(measurement.result_id)
+            if owner is not None:
+                content_keys[measurement.id] = (
+                    MEASUREMENT,
+                    owner[0],
+                    owner[1],
+                    measurement.source_field_id,
+                )
+    seen_keys = (
+        seen_content_keys(db, item_ids, baseline)
+        if report_id is not None
+        else frozenset()
+    )
     return SourceTree(
         serialized_items,
         nodes,
@@ -655,9 +679,9 @@ def load_source_tree(
             find_selection_issues(
                 items=serialized_items,
                 resolution=resolution,
-                baseline=max(
-                    (row.created_at for row in selection_rows), default=None
-                ),
+                baseline=baseline,
+                keys=content_keys,
+                seen=seen_keys,
                 created={
                     **{point.id: point.created_at for point in points},
                     **{result.id: result.created_at for result in results},
