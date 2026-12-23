@@ -329,6 +329,14 @@ def test_two_issuers_only_publish_once(
         barrier.wait(timeout=15)
         return b"%PDF-1.7\nDEMO concurrent\n%%EOF"
 
+    source_locks = []
+    original_lock = issuance._lock_source_for_completion
+
+    def source_locked(db, identifier):
+        source_locks.append(identifier)
+        return original_lock(db, identifier)
+
+    monkeypatch.setattr(issuance, "_lock_source_for_completion", source_locked)
     monkeypatch.setattr(issuance, "convert_docx_to_pdf", converting)
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [
@@ -339,6 +347,9 @@ def test_two_issuers_only_publish_once(
     assert sorted(row.status_code for row in responses) == [200, 409], [
         row.text for row in responses
     ]
+    loser = next(row for row in responses if row.status_code == 409)
+    assert loser.json()["error"]["code"] == "report.already_issued"
+    assert source_locks == [world["project"].id]
     db_session.expire_all()
     report = db_session.get(Report, report_id)
     assert report.status == "ISSUED"

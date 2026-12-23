@@ -35,6 +35,7 @@ from app.services.report_generation import (
     _classify_failure,
     _failure_response,
     _lock_source_for_completion,
+    _photo_details,
     _read_photos,
     _snapshot_hash,
 )
@@ -419,6 +420,12 @@ def _issue_in_slot(
         for target_id in sorted(report_ids, key=str):
             lock_report_row(db, target_id)
         current = scoped_report(db, project_id, report_id)
+        # RPT-R14：等待列鎖期間可能已核發，應先回終態錯誤，
+        # 不再取得來源或專案鎖，也不把並行成功誤報為來源變更。
+        if current.status in {"ISSUED", "SUPERSEDED"}:
+            raise APIError(ErrorCode.REPORT_ALREADY_ISSUED, 409)
+        if current.status != "PENDING_ISSUE":
+            raise APIError(ErrorCode.REPORT_INVALID_STATE, 409)
         if current.snapshot_id != snapshot_id:
             raise APIError(ErrorCode.REPORT_PREVIEW_CHANGED, 409)
         _lock_source_for_completion(db, project_id)
@@ -559,7 +566,10 @@ def _issue_in_slot(
             photo_ids=photo_ids,
         )
         logger.error("核發失敗 error_type=%s", type(exc).__name__)
-        failure = _failure_response(code, photo_ids)
+        # RPT-R27：核發與產製共用逐張位置說明，讓畫面能指出問題照片。
+        failure = _failure_response(
+            code, photo_ids, _photo_details(db, project_id, photo_ids)
+        )
         raise APIError(
             failure.error_code,
             failure.status_code,
