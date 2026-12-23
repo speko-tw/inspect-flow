@@ -893,6 +893,15 @@ def test_pdf_conversion_failure_commits_failed_attempt_and_audit(
     assert report.preview_docx_storage_key is None
     assert report.preview_pdf_storage_key is None
 
+    from app.services.project_workflow_summary import (
+        count_unreported_completed_tasks,
+    )
+
+    assert report.snapshot_id is None
+    assert (
+        count_unreported_completed_tasks(db_session, world["project"].id) == 1
+    )
+
 
 def test_view_model_failure_commits_failed_attempt_and_audit(
     db_session, make_client, monkeypatch, tmp_path: Path

@@ -1119,3 +1119,96 @@ def test_document_number_update_with_same_value_skips_audit(db_session):
         )
     ).all()
     assert len(events) == 1
+
+
+def test_workflow_hint_clears_when_same_report_is_regenerated(
+    db_session, monkeypatch, tmp_path
+):
+    """#1248：重查後成功重產使用新快照，選取列時間不變也會消除提示。"""
+    from datetime import timedelta
+
+    from app.db import clock
+    from app.services.project_workflow_summary import (
+        count_unreported_completed_tasks,
+    )
+
+    monkeypatch.setenv(
+        "INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path / "storage")
+    )
+    monkeypatch.setattr(
+        generation,
+        "read_global_template_docx",
+        lambda *args, **kwargs: b"DEMO-template",
+    )
+    monkeypatch.setattr(
+        generation, "render_report", lambda *args, **kwargs: b"DEMO-docx"
+    )
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        lambda *args, **kwargs: b"%PDF-1.7\nDEMO\n%%EOF",
+    )
+    now = utc_now()
+    clock.set_clock(lambda: now)
+    try:
+        user = create_root_user_with_company(db_session, "DEMO-R1-REGEN")
+        make_system_admin(user)
+        db_session.flush()
+        world = _world(db_session, user)
+        report = world["report"]
+        save_report_selections(
+            db_session,
+            report.id,
+            user.id,
+            [
+                {
+                    "selection_type": "inspection_item",
+                    "source_record_id": world["task_item"].id,
+                    "selected": True,
+                }
+            ],
+        )
+        db_session.commit()
+        client = _client(db_session, user)
+        path = (
+            f"/api/v1/projects/{world['project'].id}/reports/"
+            f"{report.id}:generate"
+        )
+        selected_at = db_session.scalar(
+            select(ReportSelection.updated_at).where(
+                ReportSelection.report_id == report.id
+            )
+        )
+        first = client.post(path)
+        assert first.status_code == 200, first.text
+        first_snapshot = report.snapshot_id
+        assert (
+            count_unreported_completed_tasks(db_session, world["project"].id)
+            == 0
+        )
+        now += timedelta(minutes=1)
+        world["task"].completed_at = now
+        db_session.commit()
+        assert (
+            count_unreported_completed_tasks(db_session, world["project"].id)
+            == 1
+        )
+        now += timedelta(seconds=1)
+        second = client.post(path)
+        assert second.status_code == 200, second.text
+        assert second.json()["report_id"] == str(report.id)
+        assert report.snapshot_id != first_snapshot
+        assert (
+            db_session.scalar(
+                select(ReportSelection.updated_at).where(
+                    ReportSelection.report_id == report.id
+                )
+            )
+            == selected_at
+        )
+        assert (
+            count_unreported_completed_tasks(db_session, world["project"].id)
+            == 0
+        )
+    finally:
+        clock.reset_clock()

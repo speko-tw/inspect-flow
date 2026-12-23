@@ -3,7 +3,7 @@
 from typing import Literal, TypedDict, cast
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -14,6 +14,7 @@ from app.models import (
     ProjectZone,
     Report,
     ReportSelection,
+    ReportSnapshot,
     TaskInspectionItem,
     TaskRequirementSnapshot,
 )
@@ -84,22 +85,33 @@ class ProjectWorkflowSummary(TypedDict):
 def count_unreported_completed_tasks(
     session: Session, project_id: UUID
 ) -> int:
-    """沿用報告來源資格，以單次聚合計數尚未選入報告的完成查核。
+    """沿用報告來源資格，以單次聚合計數尚未成功納入的完成查核。
 
-    選取屬於查核項目；任一合格項目未被選取就提示該任務一次。
-    重查完成時間晚於舊選取時，舊報告不能吃掉本輪完成的提示。
+    選取屬於查核項目；任一合格項目未成功納入就提示該任務一次。
+    重查完成時間晚於成功快照時，舊報告不能吃掉本輪完成的提示。
     """
-    included = (
-        select(ReportSelection.id)
+    # #1248：先彙總成功產製時間，避免每個完成項目重掃全部報告。
+    # 失敗 attempt 也可能有快照；只有 Report 指向的快照才代表成功。
+    latest_inclusion = (
+        select(
+            ReportSelection.source_record_id.label("item_id"),
+            func.max(ReportSnapshot.created_at).label("generated_at"),
+        )
+        .select_from(ReportSelection)
         .join(Report, Report.id == ReportSelection.report_id)
+        .join(
+            ReportSnapshot,
+            (ReportSnapshot.id == Report.snapshot_id)
+            & (ReportSnapshot.report_id == Report.id),
+        )
         .where(
             Report.project_id == project_id,
-            ReportSelection.source_record_id == TaskInspectionItem.id,
+            Report.status != "CANCELLED",
             ReportSelection.selection_type == "inspection_item",
             ReportSelection.selected.is_(True),
-            ReportSelection.updated_at >= InspectionTask.completed_at,
         )
-        .exists()
+        .group_by(ReportSelection.source_record_id)
+        .subquery()
     )
     return (
         session.scalar(
@@ -114,13 +126,21 @@ def count_unreported_completed_tasks(
                 TaskRequirementSnapshot.task_inspection_item_id
                 == TaskInspectionItem.id,
             )
+            .outerjoin(
+                latest_inclusion,
+                latest_inclusion.c.item_id == TaskInspectionItem.id,
+            )
             .where(
                 InspectionTask.project_id == project_id,
                 InspectionTask.status == "COMPLETED",
                 TaskInspectionItem.item_status == "COMPLETED",
                 TaskInspectionItem.needs_reinspection.is_(False),
                 TaskRequirementSnapshot.is_current.is_(True),
-                ~included,
+                or_(
+                    latest_inclusion.c.generated_at.is_(None),
+                    latest_inclusion.c.generated_at
+                    < InspectionTask.completed_at,
+                ),
             )
         )
         or 0

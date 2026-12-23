@@ -1090,8 +1090,12 @@ def test_unreported_count_reuses_sources_and_reappears_after_reinspection(
     assert count() == 1
     selection.selected = True
     session.flush()
+    assert count() == 1
+    generated = _workflow_generated_snapshot(
+        session, world["report"], operator
+    )
     assert count() == 0
-    world["task"].completed_at = selection.updated_at + timedelta(seconds=1)
+    world["task"].completed_at = generated.created_at + timedelta(seconds=1)
     session.flush()
     assert count() == 1
     world["task_item"].needs_reinspection = True
@@ -1109,9 +1113,9 @@ def test_unreported_count_is_one_query_for_many_tasks(session, operator):
     project_id = world["project"].id
     selects = []
 
-    def collect(_conn, _cursor, statement, *_args):
+    def collect(_conn, _cursor, statement, parameters, *_args):
         if statement.lstrip().upper().startswith("SELECT"):
-            selects.append(statement)
+            selects.append((statement, parameters))
 
     event.listen(session.get_bind(), "before_cursor_execute", collect)
     try:
@@ -1156,3 +1160,168 @@ def test_unreported_count_is_one_query_for_many_tasks(session, operator):
         assert len(selects) == 1
     finally:
         event.remove(session.get_bind(), "before_cursor_execute", collect)
+    statement, parameters = selects[-1]
+    plan = (
+        session.connection()
+        .exec_driver_sql("EXPLAIN QUERY PLAN " + statement, parameters)
+        .all()
+    )
+    assert plan
+    assert all("CORRELATED" not in row[-1] for row in plan)
+
+
+def _workflow_generated_snapshot(
+    session, report, operator, *, at=None, attach=True
+):
+    """模擬成功提交指標；失敗 attempt 可有快照卻不會接到 Report。"""
+    snapshot = ReportSnapshot(
+        report_id=report.id,
+        form_revision=report.form_revision,
+        source_revision_hash="1" * 64,
+        data_snapshot_json={},
+        snapshot_sha256=uuid4().hex * 2,
+        created_by=operator.id,
+        updated_by=operator.id,
+        **({"created_at": at} if at is not None else {}),
+    )
+    session.add(snapshot)
+    session.flush()
+    if attach:
+        report.snapshot_id = snapshot.id
+        session.flush()
+    return snapshot
+
+
+def test_three_failed_reports_leave_all_completed_tasks_unreported(
+    session, operator
+):
+    from datetime import timedelta
+
+    from app.models import ReportGenerationAttempt, ReportSelection
+    from app.services.project_workflow_summary import (
+        count_unreported_completed_tasks,
+    )
+
+    world = _world(session, operator)
+    audit = {"created_by": operator.id, "updated_by": operator.id}
+    items = [world["task_item"]]
+    for index in range(2):
+        task = InspectionTask(
+            project_id=world["project"].id,
+            plan_id=world["plan"].id,
+            status="COMPLETED",
+            completed_at=_NOW,
+            completed_by=operator.id,
+            **audit,
+        )
+        session.add(task)
+        session.flush()
+        item = TaskInspectionItem(
+            task_id=task.id,
+            project_id=world["project"].id,
+            project_inspection_item_id=world[
+                "task_item"
+            ].project_inspection_item_id,
+            item_status="COMPLETED",
+            **audit,
+        )
+        session.add(item)
+        session.flush()
+        session.add(
+            TaskRequirementSnapshot(
+                task_inspection_item_id=item.id,
+                revision=1,
+                source_standard_revision=1,
+                title=f"DEMO {index}",
+                instruction="",
+                **audit,
+            )
+        )
+        items.append(item)
+    session.flush()
+    for item in items:
+        report = create_draft(
+            session,
+            project_id=world["project"].id,
+            template_version_id=world["report"].template_version_id,
+            actor_id=operator.id,
+        )
+        session.add(
+            ReportSelection(
+                report_id=report.id,
+                source_record_id=item.id,
+                selection_type="inspection_item",
+                selected=True,
+                display_order=0,
+                **audit,
+            )
+        )
+        failed_snapshot = _workflow_generated_snapshot(
+            session, report, operator, attach=False
+        )
+        session.add(
+            ReportGenerationAttempt(
+                report_id=report.id,
+                idempotency_key=str(uuid4()),
+                snapshot_id=failed_snapshot.id,
+                status="FAILED",
+                origin_status="DRAFT",
+                started_at=_NOW,
+                finished_at=_NOW,
+                error_code="PDF_CONVERSION_FAILED",
+                lease_expires_at=_NOW + timedelta(minutes=10),
+                worker_heartbeat_at=_NOW,
+                **audit,
+            )
+        )
+        session.flush()
+        assert report.status == "DRAFT" and report.snapshot_id is None
+        assert (
+            count_unreported_completed_tasks(session, world["project"].id) == 3
+        )
+
+
+@pytest.mark.parametrize(
+    "status,expected",
+    [
+        ("DRAFT", 0),
+        ("PENDING_ISSUE", 0),
+        ("ISSUED", 0),
+        ("CANCELLED", 1),
+    ],
+)
+def test_report_hint_uses_successful_snapshot_and_report_status(
+    session, operator, status, expected
+):
+    from app.models import ReportSelection
+    from app.services.project_workflow_summary import (
+        count_unreported_completed_tasks,
+    )
+
+    world = _world(session, operator)
+    report = world["report"]
+    session.add(
+        ReportSelection(
+            report_id=report.id,
+            source_record_id=world["task_item"].id,
+            selection_type="inspection_item",
+            selected=True,
+            display_order=0,
+            created_by=operator.id,
+            updated_by=operator.id,
+        )
+    )
+    _workflow_generated_snapshot(session, report, operator, at=_NOW)
+    report.status = status
+    if status == "ISSUED":
+        report.issued_at = _NOW
+        report.issued_by = operator.id
+        report.issued_docx_storage_key = "DEMO/issued.docx"
+        report.issued_pdf_storage_key = "DEMO/issued.pdf"
+        report.issued_docx_sha256 = "2" * 64
+        report.issued_pdf_sha256 = "3" * 64
+    session.flush()
+    assert (
+        count_unreported_completed_tasks(session, world["project"].id)
+        == expected
+    )
