@@ -5,7 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { MemoryRouter, useLocation } from 'react-router'
+import { Link, MemoryRouter, useLocation } from 'react-router'
 import { beforeEach, expect, it, vi } from 'vitest'
 import ProjectsConsole from './ProjectsConsole'
 import { currentUserFixture } from '../../testing/contractFixtures'
@@ -139,7 +139,7 @@ it('R6：他人更新使用資訊回饋，不顯示假成功', async () => {
 it('R7/R8：網址還原篩選，連結攜帶返回來源並標明經理', async () => {
   setup(
     '?view=projects&lifecycle=CLOSED&anomaly=stalled&sort=name' +
-      '&q=DEMO&manager=none&managerName=沒有專案經理',
+      '&q=DEMO&manager=none',
   )
   await screen.findByRole('link', { name: project.name })
   expect(api.listConsole).toHaveBeenCalledWith(
@@ -155,8 +155,10 @@ it('R7/R8：網址還原篩選，連結攜帶返回來源並標明經理', async
   fireEvent.change(screen.getByLabelText('搜尋專案', { exact: true }), {
     target: { value: '新條件' },
   })
-  expect(screen.getByLabelText('網址')).toHaveTextContent(
-    'q=%E6%96%B0%E6%A2%9D%E4%BB%B6',
+  await waitFor(() =>
+    expect(screen.getByLabelText('網址')).toHaveTextContent(
+      'q=%E6%96%B0%E6%A2%9D%E4%BB%B6',
+    ),
   )
 })
 it('R62：封存不顯示概況數字，全部狀態標明排除封存', async () => {
@@ -235,7 +237,12 @@ it('R8：實際32碼經理識別字在網址與重新進入後仍保留', async 
               undispatched_count: 3,
             },
           ]
-        : [project],
+        : [
+            {
+              ...project,
+              managers: [{ user_id: managerId, name: 'DEMO 真實經理' }],
+            },
+          ],
     next_cursor: null,
   }))
   const rendered = setup('?view=managers')
@@ -256,4 +263,128 @@ it('R8：實際32碼經理識別字在網址與重新進入後仍保留', async 
     expect.objectContaining({ managerId }),
   )
   expect(screen.getByText('目前只看：DEMO 真實經理負責的專案')).toBeVisible()
+})
+
+it('必修 10：組字中不寫網址，輸入框保持即時值', async () => {
+  setup()
+  await screen.findByRole('link', { name: project.name })
+  const input = screen.getByLabelText('搜尋專案', { exact: true })
+  fireEvent.compositionStart(input)
+  fireEvent.change(input, { target: { value: 'ㄗ' } })
+  fireEvent.change(input, { target: { value: 'ㄗㄡˇ' } })
+  // 組字期間即使超過停頓時間，也不能寫網址或查詢。
+  await new Promise((done) => setTimeout(done, 600))
+  expect(input).toHaveValue('ㄗㄡˇ')
+  expect(screen.getByLabelText('網址')).toHaveTextContent(/^$/)
+  expect(api.listConsole.mock.calls.some(([o]) => o.q.includes('ㄗ'))).toBe(
+    false,
+  )
+  fireEvent.change(input, { target: { value: '走查' } })
+  fireEvent.compositionEnd(input, { data: '走查' })
+  await waitFor(() =>
+    expect(screen.getByLabelText('網址')).toHaveTextContent(
+      'q=%E8%B5%B0%E6%9F%A5',
+    ),
+  )
+  expect(input).toHaveValue('走查')
+})
+
+it('必修 10：連續快速輸入只在停止後寫一次網址，不掉字', async () => {
+  setup()
+  await screen.findByRole('link', { name: project.name })
+  const input = screen.getByLabelText('搜尋專案', { exact: true })
+  for (const value of ['D', 'DE', 'DEM', 'DEMO', 'DEMO-', 'DEMO-W03']) {
+    fireEvent.change(input, { target: { value } })
+    expect(input).toHaveValue(value)
+  }
+  expect(screen.getByLabelText('網址')).toHaveTextContent(/^$/)
+  await waitFor(() =>
+    expect(screen.getByLabelText('網址')).toHaveTextContent('q=DEMO-W03'),
+  )
+  expect(input).toHaveValue('DEMO-W03')
+  const queries = api.listConsole.mock.calls.map(([o]) => o.q)
+  expect(queries.filter((q) => q && q !== 'DEMO-W03')).toEqual([])
+})
+
+it('必修 10：外部改網址與切換檢視時輸入框跟著同步', async () => {
+  render(
+    <MemoryRouter initialEntries={['/overview?q=abc']}>
+      <ProjectsConsole user={currentUserFixture()} />
+      <Location />
+      <Link to="/overview?q=xyz">外部連結</Link>
+    </MemoryRouter>,
+  )
+  const input = await screen.findByLabelText('搜尋專案', { exact: true })
+  expect(input).toHaveValue('abc')
+  fireEvent.click(screen.getByRole('link', { name: '外部連結' }))
+  await waitFor(() => expect(input).toHaveValue('xyz'))
+  // 尚未寫進網址的輸入，在切換檢視時要一併清掉。
+  fireEvent.change(input, { target: { value: '未送出' } })
+  fireEvent.click(screen.getByRole('button', { name: '依專案經理' }))
+  await waitFor(() =>
+    expect(screen.getByLabelText('搜尋人員', { exact: true })).toHaveValue(''),
+  )
+})
+
+it('必修 11：切到已封存時清掉異常篩選', async () => {
+  setup('?anomaly=stalled')
+  await screen.findByRole('link', { name: project.name })
+  fireEvent.change(screen.getByLabelText('專案狀態'), {
+    target: { value: 'ARCHIVED' },
+  })
+  await waitFor(() =>
+    expect(screen.getByLabelText('網址')).toHaveTextContent(
+      'lifecycle=ARCHIVED',
+    ),
+  )
+  expect(screen.getByLabelText('網址')).not.toHaveTextContent('anomaly')
+})
+
+it('必修 11：網址同時帶已封存與異常時忽略異常', async () => {
+  setup('?lifecycle=ARCHIVED&anomaly=stalled')
+  await screen.findByRole('link', { name: project.name })
+  expect(api.listConsole).toHaveBeenCalledWith(
+    expect.objectContaining({ lifecycle: 'ARCHIVED', anomaly: '' }),
+  )
+})
+
+it('網址不再保存經理名稱，名稱由資料取得', async () => {
+  const managerId = '0123456789abcdef0123456789abcdef'
+  api.listConsole.mockResolvedValue({
+    summary,
+    filtered_project_count: 1,
+    items: [
+      {
+        ...project,
+        managers: [
+          {
+            user_id: '01234567-89ab-cdef-0123-456789abcdef',
+            name: 'DEMO 經理',
+          },
+        ],
+      },
+    ],
+    next_cursor: null,
+  })
+  setup(`?manager=${managerId}&managerName=<b>偽造名稱</b>`)
+  expect(
+    await screen.findByText('目前只看：DEMO 經理負責的專案'),
+  ).toBeVisible()
+  expect(screen.queryByText(/目前只看：.*偽造名稱/)).not.toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('排序'), {
+    target: { value: 'name' },
+  })
+  await waitFor(() =>
+    expect(screen.getByLabelText('網址')).toHaveTextContent('sort=name'),
+  )
+  expect(screen.getByLabelText('網址')).not.toHaveTextContent('managerName')
+})
+
+it('清單載入失敗時不顯示已篩選 0 個專案', async () => {
+  api.listConsole.mockRejectedValue(new Error('boom'))
+  setup()
+  expect(
+    await screen.findByText('無法載入全部專案，請重新載入。'),
+  ).toBeVisible()
+  expect(screen.queryByText(/已篩選/)).not.toBeInTheDocument()
 })

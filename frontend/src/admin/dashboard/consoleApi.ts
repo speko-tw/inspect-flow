@@ -74,7 +74,6 @@ export interface ConsoleOptions {
   sort: string
   q: string
   projectId?: string
-  managerName?: string
   managerId?: string
   cursor?: string | null
 }

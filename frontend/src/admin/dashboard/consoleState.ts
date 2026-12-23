@@ -6,18 +6,24 @@ export function consoleOptions(params: URLSearchParams): ConsoleOptions {
   const lifecycle = params.get('lifecycle') ?? ''
   const anomaly = params.get('anomaly') ?? ''
   const manager = params.get('manager') ?? ''
+  const parsedLifecycle = [
+    'current',
+    'all',
+    'ACTIVE',
+    'CLOSED',
+    'ARCHIVED',
+  ].includes(lifecycle)
+    ? lifecycle
+    : 'current'
   return {
     view: view === 'managers' || view === 'people' ? view : 'projects',
-    lifecycle: ['current', 'all', 'ACTIVE', 'CLOSED', 'ARCHIVED'].includes(
-      lifecycle,
-    )
-      ? lifecycle
-      : 'current',
-    anomaly: ['overdue', 'stalled', 'undispatched', 'no_manager'].includes(
-      anomaly,
-    )
-      ? anomaly
-      : '',
+    lifecycle: parsedLifecycle,
+    // 封存專案的異常件數固定為 0，同時帶兩者只會得到空清單，所以忽略異常。
+    anomaly:
+      parsedLifecycle !== 'ARCHIVED' &&
+      ['overdue', 'stalled', 'undispatched', 'no_manager'].includes(anomaly)
+        ? anomaly
+        : '',
     sort: params.get('sort') === 'name' ? 'name' : 'anomalies',
     q: (params.get('q') ?? '').replaceAll('\0', '').slice(0, 128),
     managerId:
@@ -27,7 +33,6 @@ export function consoleOptions(params: URLSearchParams): ConsoleOptions {
       /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(manager)
         ? manager
         : undefined,
-    managerName: (params.get('managerName') ?? '').slice(0, 200),
   }
 }
 /** 只保留已驗證的管理台參數，不能改變返回網站或路徑。 */
@@ -48,7 +53,6 @@ export function consoleParams(options: ConsoleOptions): URLSearchParams {
     sort: options.sort,
     q: options.q,
     manager: options.managerId,
-    managerName: options.managerId ? options.managerName : undefined,
   }))
     if (value) result.set(key, value)
   return result

@@ -27,6 +27,11 @@ const rate = (value: number) =>
     style: 'percent',
     maximumFractionDigits: 1,
   }).format(value)
+/** 停止輸入這麼久且不在組字，才把搜尋文字寫進網址。 */
+const SEARCH_PAUSE_MS = 300
+/** SQLite 與 PostgreSQL 的識別字格式不同（有無連字號、大小寫），比較時先正規化。 */
+const sameId = (a: string, b: string) =>
+  a.replaceAll('-', '').toLowerCase() === b.replaceAll('-', '').toLowerCase()
 const anomalies = [
   ['overdue', '逾期計畫', 'overdue_count'],
   ['stalled', '停滯任務', 'stalled_count'],
@@ -40,6 +45,20 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
   const [params, setParams] = useSearchParams()
   const options = useMemo(() => consoleOptions(params), [params])
   const loadedPages = useRef(1)
+  // 搜尋框用元件內的即時值；網址只在停止輸入且不在組字時才更新，
+  // 否則每個字都等路由回寫，輸入法的組字會被還原的舊值打斷。
+  const [text, setText] = useState(options.q)
+  const [composing, setComposing] = useState(false)
+  // 已寫進網址、但路由還沒回報的值；網址回報這些值時不覆蓋輸入框。
+  const [written, setWritten] = useState<string[]>([])
+  const [seenQ, setSeenQ] = useState(options.q)
+  if (options.q !== seenQ) {
+    // 網址的 q 變了：自己寫的就消耗掉，其餘（返回、重整、外部連結）同步回輸入框。
+    setSeenQ(options.q)
+    const index = written.indexOf(options.q)
+    if (index >= 0) setWritten(written.slice(index + 1))
+    else setText(options.q)
+  }
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<{
     key: string
@@ -51,6 +70,10 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
   } | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const [moreError, setMoreError] = useState(false)
+  const [pickedManager, setPickedManager] = useState<{
+    id: string
+    name: string
+  } | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const [noticeProject, setNoticeProject] = useState('')
@@ -105,8 +128,22 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
       window.clearTimeout(timer)
     }
   }, [key, options])
+  useEffect(() => {
+    if (composing || text === options.q || written.includes(text)) return
+    const timer = window.setTimeout(() => {
+      setWritten((list) => [...list, text])
+      change({ q: text })
+    }, SEARCH_PAUSE_MS)
+    return () => window.clearTimeout(timer)
+    // change 每次渲染重建，只在輸入狀態變動時重排計時。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, composing, options.q, written])
   function change(patch: Partial<ConsoleOptions>) {
-    setParams(consoleParams({ ...options, ...patch }), { replace: true })
+    const next = { ...options, ...patch }
+    // 封存專案沒有異常件數，帶著晶片切過去一定是空清單。
+    if (next.lifecycle === 'ARCHIVED') next.anomaly = ''
+    if (patch.q !== undefined) setText(patch.q)
+    setParams(consoleParams(next), { replace: true })
     loadedPages.current = 1
     setOpen(null)
     setNotice('')
@@ -155,6 +192,21 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
   const overview =
     current?.summary ??
     (result?.key.startsWith(`["${user.id}"`) ? result.summary : null)
+  // 網址只存經理識別碼；名稱優先取自已載入的專案資料，
+  // 其次是剛按下的那一列，不依賴可被改寫的網址文字。
+  const managerLabel =
+    options.managerId === 'none'
+      ? '沒有專案經理'
+      : (projects
+          .flatMap((p) => p.managers ?? [])
+          .find(
+            (m) =>
+              options.managerId !== undefined &&
+              sameId(m.user_id, options.managerId),
+          )?.name ??
+        (pickedManager && sameId(pickedManager.id, options.managerId ?? '')
+          ? pickedManager.name
+          : '所選經理'))
   const returnState = { returnTo: '/overview', consoleSearch: location.search }
   return (
     <section className="projects-console" aria-label="全部專案管理台">
@@ -271,11 +323,16 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
           搜尋{options.view === 'projects' ? '專案' : '人員'}
           <input
             type="search"
-            value={options.q}
+            value={text}
             placeholder={
               options.view === 'projects' ? '輸入名稱或代號' : '輸入姓名或帳號'
             }
-            onChange={(event) => change({ q: event.target.value })}
+            onChange={(event) => setText(event.target.value)}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={(event) => {
+              setText(event.currentTarget.value)
+              setComposing(false)
+            }}
           />
         </label>
         <label>
@@ -295,7 +352,6 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
               change({
                 view: 'managers',
                 managerId: undefined,
-                managerName: '',
               })
             }
           >
@@ -306,12 +362,13 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
       {options.managerId && (
         <p>
           目前只看：
-          {options.managerName ||
-            (options.managerId === 'none' ? '沒有專案經理' : '所選經理')}
+          {managerLabel}
           負責的專案
         </p>
       )}
-      {current && <p>已篩選 {current.filteredCount} 個專案</p>}
+      {current && !current.error && (
+        <p>已篩選 {current.filteredCount} 個專案</p>
+      )}
       {notice &&
         (!current ||
           !current.items.some(
@@ -591,14 +648,14 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                   render: (p) => (
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
                         change({
                           view: 'projects',
                           managerId: p.manager_id,
-                          managerName: p.name,
                           q: '',
                         })
-                      }
+                        setPickedManager({ id: p.manager_id, name: p.name })
+                      }}
                     >
                       查看負責專案
                     </button>
