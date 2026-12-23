@@ -447,18 +447,11 @@ function TaskList({
             ? '全部任務'
             : PAGE_TITLES.tasks}
       </h1>
-      <p className="field-intro">已派出的未完成任務，依派送時間排列。</p>
-      {noAssignedTasks && scope === 'mine' && Boolean(state?.items.length) && (
-        <Notice variant="info" autoReveal={false}>
-          <p>目前沒有指派給你的任務。</p>
-          <Button
-            variant="secondary"
-            onClick={() => updateFilter('all', 'all')}
-          >
-            查看全部任務
-          </Button>
-        </Notice>
-      )}
+      <p className="field-intro">
+        {noAssignedTasks
+          ? '目前沒有指派給你的任務，先列出全部可查核的任務。'
+          : '已派出的未完成任務，依派送時間排列。'}
+      </p>
       {error !== 'forbidden' && (
         <>
           <SegmentedFilter

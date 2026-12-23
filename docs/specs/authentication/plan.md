@@ -167,7 +167,7 @@ P1 是相容導覽版本，底層授權仍沿用當前行為；P3 才把 API 授
 | AUT-AC26 | `backend/tests/auth/test_sessions.py`：直接呼叫建立登入狀態的函式後以 Cookie 呼叫 `me`；以 `inspect.signature` 斷言參數不含密碼 |
 | AUT-AC27 | `backend/tests/auth/test_login_lockout.py`（T8）：以可控時間觸發鎖定，斷言鎖定期間三次嘗試的狀態碼與本體和一般失敗相同、沒有 `Set-Cookie`，剛好 15 分鐘時登入成功 |
 | AUT-AC28 | `frontend/src/auth/RequireAuth.test.tsx`（T7）：以 `MemoryRouter` 渲染 `/admin`、`/field`，替身回 401，斷言導向 `/login` 並帶原路徑；替身改回 200 後送出表單，斷言回到原路徑；`npm run test` |
-| AUT-AC29 | `frontend/src/auth/LoginPage.test.tsx`（T7）：替身回 401，斷言顯示通用訊息、密碼欄位的 `type`；`npm run test`；錯誤框的「查看聯絡窗口」連結由 support-center T4（#970）補測 |
+| AUT-AC29 | `frontend/src/auth/LoginPage.support.test.tsx`：profile 旗標 true／false／失敗時驗證兩個登入求助連結的去向；401／503／網路錯誤驗證簡短訊息與無額外錯誤框連結；`npm run test -- src/auth/LoginPage.support.test.tsx` |
 | AUT-AC30 | `frontend/src/auth/LoginPage.test.tsx`（T7）：以 `vi.spyOn` 監看 `Storage.prototype.setItem` 與 `fetch`，斷言沒有寫入、沒有自訂 `Authorization` 或 `Cookie` 標頭、登出呼叫 API 並導向 `/login`；`npm run test` |
 | AUT-AC31 | `backend/tests/db/test_auth_tables.py`（T2；`SetupCode` 的斷言由 B 增列）：inspector 檢查三張表的欄位、可空性、唯一與外鍵（`SetupCode` 含 `failed_attempts` 的整數型別、不可空與預設 0，`failure_window_started_at`、`locked_until` 可空），並斷言 `User` 資料表沒有密碼或 token 欄位；依 AC 的錯誤寫入斷言 `IntegrityError` 且筆數不變 |
 | AUT-AC32 | `backend/tests/cli/test_set_password.py`（T6）：初始化後以標準輸入對內建 `admin` 執行指令，斷言 `UserPassword` 有一筆，再以登入 API 斷言 200 與 `is_admin`。**已被取代**（[#259](https://github.com/speko-tw/inspect-flow/issues/259)）：由 AUT-AC58 接手 |

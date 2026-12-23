@@ -728,7 +728,8 @@ describe('project home', () => {
     })
 
     expect(await screen.findByText('待重查')).toBeVisible()
-    expect(screen.getByText('4 件')).toBeVisible()
+    expect(screen.queryByText('草稿任務')).not.toBeInTheDocument()
+    expect(screen.queryByText('4 件')).not.toBeInTheDocument()
     const dispatchedCount = screen.getByText('已派出未完成').parentElement
     expect(dispatchedCount).toHaveTextContent('待開始 2')
     expect(dispatchedCount).toHaveTextContent('進行中 1')

@@ -107,10 +107,13 @@ async function renderReadyPage() {
   await screen.findByRole('heading', { name: '請先設定新密碼' })
   expect(screen.getByLabelText('臨時密碼')).toBeVisible()
   expect(
-    screen.getByText(
+    screen.queryByText(
       '你用的是系統管理員提供的臨時密碼，設定自己的密碼後才能繼續使用。',
     ),
-  ).toBeVisible()
+  ).toBeNull()
+  expect(screen.getByRole('group', { name: '密碼資料' })).toHaveTextContent(
+    '請輸入臨時密碼，再設定自己的新密碼。',
+  )
 }
 
 describe('全無權限帳號的設定落點（role-tasks.md）', () => {
@@ -201,7 +204,7 @@ describe('全無權限帳號的設定落點（role-tasks.md）', () => {
     )
   })
 
-  it('沒有功能權限的臨時密碼帳號同時顯示引言與資訊框', async () => {
+  it('沒有功能權限的臨時密碼帳號只顯示一次密碼說明', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -215,10 +218,13 @@ describe('全無權限帳號的設定落點（role-tasks.md）', () => {
 
     await screen.findByRole('heading', { name: '請先設定新密碼' })
     expect(
-      screen.getByText(
+      screen.queryByText(
         '你用的是系統管理員提供的臨時密碼，設定自己的密碼後才能繼續使用。',
       ),
-    ).toBeVisible()
+    ).toBeNull()
+    expect(screen.getByRole('group', { name: '密碼資料' })).toHaveTextContent(
+      '請輸入臨時密碼，再設定自己的新密碼。',
+    )
     expect(screen.getByRole('status')).toHaveTextContent(
       '你的帳號尚未開通任何功能，請洽系統管理員開通。',
     )

@@ -112,11 +112,11 @@ describe('PointGrid', () => {
     render(<Harness />)
     fireEvent.click(screen.getByRole('button', { name: '卡片' }))
     const first = screen.getByLabelText('項次名稱 第 1 項')
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     expect(screen.getAllByRole('article')).toHaveLength(1)
     expect(first).toHaveFocus()
     fireEvent.change(first, { target: { value: '第一列' } })
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     expect(screen.getAllByRole('article')).toHaveLength(2)
     expect(screen.getByLabelText('項次名稱 第 2 項')).toHaveFocus()
     fireEvent.change(screen.getByLabelText('項次名稱 第 2 項'), {
@@ -181,7 +181,7 @@ describe('PointGrid', () => {
     )
     expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveValue('留存項次')
     expect(screen.queryByLabelText('項次名稱 新項次')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     expect(screen.getByLabelText('項次名稱 第 2 項')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('項次名稱 第 2 項'), {
       target: { value: '第二項' },
@@ -230,10 +230,7 @@ describe('PointGrid', () => {
     expect(screen.getByText('→ 0.5 以上 MPa')).toHaveClass(
       'point-grid__standard-preview',
     )
-    expect(screen.getByText('數值格式需修正')).toHaveClass(
-      'point-grid__standard-preview',
-      'is-invalid',
-    )
+    expect(screen.queryByText('數值格式需修正')).not.toBeInTheDocument()
   })
 
   it('卡片明確新增的卡片清空後仍保留到使用者移除', () => {
@@ -242,7 +239,7 @@ describe('PointGrid', () => {
     fireEvent.change(screen.getByLabelText('項次名稱 第 1 項'), {
       target: { value: '保留第一項' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     const title = screen.getByLabelText('項次名稱 第 2 項')
     fireEvent.change(title, { target: { value: '暫填項次' } })
     fireEvent.change(title, { target: { value: '' } })
@@ -277,7 +274,7 @@ describe('PointGrid', () => {
   it('卡片 Enter 移到下一個可見欄位', () => {
     stubMedia(false)
     render(<Harness />)
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     const title = screen.getByLabelText('項次名稱 第 1 項')
     title.focus()
     fireEvent.keyDown(title, { key: 'Enter' })
@@ -387,7 +384,7 @@ describe('PointGrid', () => {
     fireEvent.change(within(dialog).getByLabelText('貼上表格資料內容'), {
       target: {
         value:
-          '項次名稱\t判定\t標準內容\t單位\t照片至少\t說明\n' +
+          '項次名稱\t判定\t標準內容\t單位\t至少照片數\t說明\n' +
           '壓力\t數值\t≥ 0.5\tMPa\t1\t記錄\n' +
           '標示\t待確認\t\t\t0',
       },
@@ -479,9 +476,9 @@ describe('PointGrid', () => {
     expect(screen.getByLabelText('項次名稱 新項次')).toBeInTheDocument()
   })
 
-  it('照片至少欄位限制在既有 API 接受的 1 到 20', () => {
+  it('至少照片數欄位限制在既有 API 接受的 1 到 20', () => {
     render(<Harness />)
-    const photos = screen.getByLabelText('照片至少 新項次')
+    const photos = screen.getByLabelText('至少照片數 新項次')
     expect(photos).toHaveAttribute('min', '1')
     expect(photos).toHaveAttribute('max', '20')
   })
@@ -521,11 +518,11 @@ describe('PointGrid', () => {
       testBlankPointRow(),
     ]
     render(<Harness initialRows={rows} />)
-    const tailPhotos = screen.getByLabelText('照片至少 新項次')
+    const tailPhotos = screen.getByLabelText('至少照片數 新項次')
     expect(tailPhotos).toBeEnabled()
     fireEvent.change(tailPhotos, { target: { value: '' } })
 
-    const lastPhotos = screen.getByLabelText('照片至少 第 200 項')
+    const lastPhotos = screen.getByLabelText('至少照片數 第 200 項')
     const lastRow = lastPhotos.closest('tr')
     expect(lastRow).not.toBeNull()
     expect(lastPhotos).toBeEnabled()
@@ -680,11 +677,11 @@ describe('PointGrid', () => {
     expect(copy).toHaveAccessibleDescription(hint.textContent ?? '')
   })
 
-  it('再填一個項次、複製、移除後焦點交給對應列，不掉到頁面', () => {
+  it('新增項次、複製、移除後焦點交給對應列，不掉到頁面', () => {
     const first = { ...testBlankPointRow(), title: '一列' }
     render(<Harness initialRows={[first, testBlankPointRow()]} />)
 
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     expect(screen.getByLabelText('項次名稱 新項次')).toHaveFocus()
 
     fireEvent.click(screen.getByRole('button', { name: '複製第 1 列' }))

@@ -691,7 +691,7 @@ it('T13：範本快照先顯示白話欄位，識別碼只在進階原文', asyn
     within(card).getByText('範本項目：排水管坡度檢查（業主版）'),
   ).toBeVisible()
   const toggle = within(card).getByRole('button', {
-    name: '查看改前與改後內容',
+    name: '查看內容',
   })
   expect(toggle).toHaveAttribute('aria-expanded', 'false')
   fireEvent.click(toggle)
@@ -721,6 +721,71 @@ it('T13：範本快照先顯示白話欄位，識別碼只在進階原文', asyn
   expect(originals[1]).toBeVisible()
 })
 
+it('首次設定臨時密碼顯示設定，不誤稱重設', async () => {
+  mockFetch(() =>
+    Response.json(
+      auditLogPageFixture({
+        items: [
+          auditLogEntryFixture({
+            event_type: 'user.password_set',
+            entity_type: 'user',
+            before: null,
+            after: { is_temporary: true },
+          }),
+        ],
+      }),
+    ),
+  )
+  renderAuditLogPage()
+  fireEvent.click(await screen.findByRole('button', { name: '查看內容' }))
+  expect(
+    await screen.findByText('已設定臨時密碼（不記錄密碼內容）'),
+  ).toBeVisible()
+})
+
+it('before 為空但改後不是臨時密碼時不誤標首次臨時設定', async () => {
+  mockFetch(() =>
+    Response.json(
+      auditLogPageFixture({
+        items: [
+          auditLogEntryFixture({
+            event_type: 'user.password_set',
+            entity_type: 'user',
+            before: null,
+            after: { is_temporary: false },
+          }),
+        ],
+      }),
+    ),
+  )
+  renderAuditLogPage()
+  fireEvent.click(await screen.findByRole('button', { name: '查看內容' }))
+  expect(await screen.findByText('已變更密碼（不記錄密碼內容）')).toBeVisible()
+  expect(screen.queryByText('已設定臨時密碼（不記錄密碼內容）')).toBeNull()
+})
+
+it('密碼事件改後欄位缺漏時保留既有文案', async () => {
+  mockFetch(() =>
+    Response.json(
+      auditLogPageFixture({
+        items: [
+          auditLogEntryFixture({
+            event_type: 'user.password_set',
+            entity_type: 'user',
+            before: null,
+            after: null,
+          }),
+        ],
+      }),
+    ),
+  )
+  renderAuditLogPage()
+  fireEvent.click(await screen.findByRole('button', { name: '查看內容' }))
+  expect(
+    await screen.findByText('已重設臨時密碼（不記錄密碼內容）'),
+  ).toBeVisible()
+})
+
 it('#1196：UUID 與不認得的代碼只出現在技術細節，白話區顯示業務欄位', async () => {
   const taskId = '0190a000-0000-7000-8000-0000000000c1'
   const after = {
@@ -747,7 +812,7 @@ it('#1196：UUID 與不認得的代碼只出現在技術細節，白話區顯示
     ),
   )
   renderAuditLogPage()
-  fireEvent.click(await screen.findByText('查看改前與改後內容'))
+  fireEvent.click(await screen.findByText('查看內容'))
   const area = screen.getByRole('region', { name: '改了什麼' })
   expect(area).toHaveTextContent('結果已改善')
   expect(area).toHaveTextContent('說明已重新灌漿')
@@ -780,7 +845,7 @@ it('舊制角色識別在歷史事件中只顯示「舊制角色」，不露 UUI
     ),
   )
   renderAuditLogPage()
-  fireEvent.click(await screen.findByText('查看改前與改後內容'))
+  fireEvent.click(await screen.findByText('查看內容'))
   expect(await screen.findByText('舊制角色')).toBeVisible()
   expect(screen.queryByText('field-role')).toBeNull()
 })
@@ -1505,7 +1570,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     ).closest('tr') as HTMLElement
     expect(document.querySelector('.data-table-detail')).toBeNull()
     const toggle = within(row).getByRole('button', {
-      name: '查看改前與改後內容',
+      name: '查看內容',
     })
     fireEvent.click(toggle)
     expect(document.querySelectorAll('.data-table-detail')).toHaveLength(1)

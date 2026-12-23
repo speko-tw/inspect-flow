@@ -15,6 +15,7 @@ import {
   type Role,
 } from '../projects/api'
 import MemberRoleFields from '../projects/MemberRoleFields'
+import { RoleAssignmentSummary } from '../projects/RoleAssignmentSummary'
 import { Notice } from '../../ui/Notice'
 import { FormError } from '../../ui/Form'
 import { mapWithConcurrency } from '../mapWithConcurrency'
@@ -310,6 +311,19 @@ export function PeopleCreatedCompletion({
               }}
               roles={rolesState.roles}
               selected={selectedRoleId}
+            />
+          )}
+          {rolesState.kind === 'ready' && (
+            <RoleAssignmentSummary
+              mode="add"
+              projectName={
+                visibleProjects.find(
+                  (project) => project.id === selectedProjectId,
+                )?.project_code ?? ''
+              }
+              role={rolesState.roles.find(
+                (role) => role.id === selectedRoleId,
+              )}
             />
           )}
           {rolesState.kind === 'ready' &&

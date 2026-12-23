@@ -16,7 +16,7 @@
 **包含**：
 
 - 公開的支援頁、操作手冊與 Q&A 的路由、版面與規則（內容正文由各批 issue 撰寫，本規格只定結構與規則）。
-- 入口：帳號選單「支援」、登入頁與首次設定頁的「需要協助？」，以及登入失敗時的分流連結。
+- 入口：帳號選單「支援」、登入頁與首次設定頁的「需要協助？」；登入頁的「忘記密碼？」依郵件模式連到重設頁或支援頁聯絡窗口。
 - 回報信格式（自 `ui-design-system` UDS-R21 接手）與系統資訊。
 - 部署設定檔：格式、欄位、驗證、降級、公開端點與白名單、Logo、檢查指令、範例檔，以及登入頁、首次設定頁與支援頁的使用單位識別。
 - 登入後沒有任何可用頁面時的歡迎頁（#1155）：使用單位識別、白話指引、聯絡窗口與資源連結。
@@ -72,10 +72,10 @@
 
 | 編號 | 需求 | 強度 | 依據 |
 |---|---|---|---|
-| SUP-R13 | 登入頁**必須**在密碼欄下方、登入鈕上方放求助列：依 SUP-R33 的 auth.password_reset_enabled：true（dry-run／on）顯示「忘記密碼」自助入口及「需要協助？」；false（off 或 profile 不可用）顯示「忘記密碼或無法登入？請聯絡貴公司的系統管理員。」並保留「需要協助？」連到 `/support`（`from='/login'`），各郵件模式均依 PDP-R39／SUP-R16；dry-run 且有 environment_label 時加註「此環境不會寄出實際郵件」（SUP-R33 固定衍生提示），不預告未交付功能。認證失敗（401）時，通用錯誤「帳號或密碼錯誤，請再試一次。」**不變**（AUT-R06），同一錯誤框內另加「還是登入不了？可能是密碼不對、帳號被停用或暫時鎖定。請聯絡貴公司的系統管理員，查看聯絡窗口。」連到 `/support#contact`；不論實際原因都是同一句，連結不帶帳號資訊。503 維持「伺服器暫時忙碌」，網路錯誤等其他非 401 錯誤顯示「無法連線到伺服器，請確認網路後再試」，兩者都加「如果一直出現這個訊息（這不是帳號或密碼的問題），回報給開發商。」連到 `/support#report`。**只有** 401 顯示「聯絡窗口」連結；欄位空白錯誤**不加**連結。 | 必須 | 負責人裁定（[#965：支援頁不需登入](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516088134)）；忘記密碼依郵件啟用狀態採 SUP-R16；AUT-R06、AUT-R29；除明列負責人要求外，本條細節為規格設計，非負責人裁定 |
-| SUP-R14 | 登入頁與首次設定頁不得依賴新增 API：支援連結仍是純前端路由。忘記密碼入口只讀既有 GET /api/v1/deployment/profile 的 auth.password_reset_enabled（SUP-R33／PDP-R39），不新增公開設定端點。profile 失敗、逾時、缺漏該欄位時當 false，維持通用版與聯絡管理員，不顯示載入錯誤；登入與首次設定照常。LoginPage／SetupPage 不得 import 支援頁本體，支援手冊仍獨立 lazy-load 並通過 check:split。 | 必須 | KD-77、KD-81；SKL-AC03、AUT-R29；公開衍生旗標及失敗預設為規格設計，非負責人裁定；除明列負責人要求外，本條細節為規格設計，非負責人裁定 |
+| SUP-R13 | 登入頁**必須**在密碼欄下方、登入鈕上方只放「忘記密碼？」與「需要協助？」兩個連結。「忘記密碼？」依 SUP-R33 的 `auth.password_reset_enabled`：true（dry-run／on）連到 `/forgot-password`；false（off）連到 `/support#contact`。公開 profile 載入中、失敗或無效時按 false 處理，連到 `/support#contact`；不另顯示說明段落。dry-run 且有 `environment_label` 時不在登入頁顯示郵件提示。「需要協助？」連到 `/support` 並帶 `from='/login'`。401 登入錯誤只顯示 AUT-R06 通用訊息；503 顯示簡短忙碌訊息，其他網路錯誤顯示簡短連線錯誤；錯誤框不重複提供求助文字或連結。欄位空白錯誤不附加求助連結。 | 必須 | 負責人裁定（[#965：支援頁不需登入](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516088134)）；登入頁只留兩個入口及失敗訊息精簡依[負責人指示（#1235）](https://github.com/speko-tw/inspect-flow/issues/1235)；旗標行為依 SUP-R16；AUT-R06、AUT-R29 |
+| SUP-R14 | 登入頁與首次設定頁不得依賴新增 API：支援連結仍是純前端路由。忘記密碼入口只讀既有 GET /api/v1/deployment/profile 的 `auth.password_reset_enabled`（SUP-R33／PDP-R39），不新增公開設定端點。profile 失敗、逾時、缺漏該欄位時當 false，「忘記密碼？」連到 `/support#contact`，登入與首次設定照常且不顯示載入錯誤；登入頁保留兩個入口（SUP-R13），不顯示郵件提示。LoginPage／SetupPage 不得 import 支援頁本體，支援手冊仍獨立 lazy-load 並通過 check:split。 | 必須 | KD-77、KD-81；SKL-AC03、AUT-R29；公開衍生旗標及失敗預設為規格設計，非負責人裁定；除明列負責人要求外，本條細節為規格設計，非負責人裁定 |
 | SUP-R15 | 首次設定頁（`/setup`）**必須**在設定碼欄位下方放「需要協助？」，連到 `/support`（`from='/setup'`），文案**應**為「設定碼或首次設定有問題？請聯絡部署這個系統的人員或開發商」。 | 必須；應（文案與位置） | 負責人裁定（[#965：支援頁不需登入](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516088134)）；核可原型 |
-| SUP-R16 | 模式依 PDP-R39：off 不顯示忘記密碼自助入口，請聯絡系統管理員，由 Admin 設臨時密碼。dry-run／on 由公開布林 auth.password_reset_enabled 顯示入口；on 請求固定回「若帳號存在，已寄出重設信」，dry-run 固定回「若帳號存在，已建立重設要求；此環境不會寄出實際郵件」，各模式內對所有帳號資格與限流結果回應一致，只對符合 AUT-R58 者排程；dry-run 只記安全化伺服器紀錄、不真寄。dry-run 有 environment_label 時登入頁加註固定不真寄提示；不把模擬顯示成已寄出。收不到信保留窗口及 Admin 強制更正 email 後重寄驗證的出口。所有臨時密碼登入不論模式、SMTP 或未驗證 email 都直接以現密碼＋新密碼完成並進系統，之後才提示驗證 email。內建 admin 只走伺服器救援。登入頁、手冊及 Q&A 一致，保留「忘記密碼怎麼辦」現場故事、不要寄密碼給開發商的提醒。 | 必須（提供寄信重設）；其餘為規格設計契約 | [負責人要求寄信自助重設](https://github.com/speko-tw/inspect-flow/issues/1208)；KD-79；#966；模式、回應及後備細節為規格設計，非負責人裁定；除明列負責人要求外，本條細節為規格設計，非負責人裁定 |
+| SUP-R16 | 模式依 PDP-R39：off 不提供 Email 忘記密碼入口，登入頁「忘記密碼？」連到支援頁聯絡窗口，由 Admin 設臨時密碼；dry-run／on 由公開布林 `auth.password_reset_enabled` 提供登入頁的重設連結。profile 讀取失敗時登入頁依 SUP-R14 使用 off 的支援頁後備。on 請求固定回「若帳號存在，已寄出重設信」，dry-run 固定回「若帳號存在，已建立重設要求；此環境不會寄出實際郵件」，各模式內對所有帳號資格與限流結果回應一致，只對符合 AUT-R58 者排程；dry-run 只記安全化伺服器紀錄、不真寄。登入頁不顯示 `mail_delivery_notice`，避免與只保留兩個入口的 SUP-R13 衝突；重設要求頁依本條的正式／模擬固定回應說明結果。收不到信保留窗口及 Admin 強制更正 email 後重寄驗證的出口。所有臨時密碼登入不論模式、SMTP 或未驗證 email 都直接以現密碼＋新密碼完成並進系統，之後才提示驗證 email。內建 admin 只走伺服器救援。登入頁、手冊及 Q&A 一致，保留「忘記密碼怎麼辦」現場故事、不要寄密碼給開發商的提醒。 | 必須（提供寄信重設）；其餘為規格設計契約 | [負責人要求寄信自助重設](https://github.com/speko-tw/inspect-flow/issues/1208)；[登入入口精簡](https://github.com/speko-tw/inspect-flow/issues/1235)；KD-79；#966；模式、回應及後備細節為規格設計，非負責人裁定 |
 | SUP-R17 | 登入頁、首次設定頁卡片頂端與支援頁頁首**必須**顯示使用單位識別：有 Logo 時顯示 Logo（高度上限 56px，用 profile 的寬高預留空間），有名稱時顯示名稱；Logo 旁有名稱時 Logo 的 `alt=""`，只有 Logo 時 `alt` 依序取 `logo_alt`、`display_name`、「使用單位標誌」。深色主題用 `logo_dark`，沒有則同一張圖放在白色底板上（不反相、不改色）；兩張 `<img>` 以 CSS 依主題切換，不用 JavaScript。profile 失敗、逾時或圖片載入失敗時**必須**維持通用版（只有產品名）、不顯示錯誤，Logo 載入失敗改顯示名稱文字。profile 回來後**應**淡入。登入後頁首的識別不在本規格。 | 必須；應（淡入） | SUP-D1（非負責人裁定）；專家設計；[KD-77](../../intents/03-decisions-and-stack.md#kd-77) |
 | SUP-R18 | 系統名稱固定為 InspectFlow，頁面標題維持「InspectFlow 工程查核系統」。使用單位的 `display_name` 只在系統名稱之外加識別，**不得**取代系統名稱，也**不得**作為任何驗證、授權或邏輯判斷依據。 | 必須 | SUP-D2（非負責人裁定）；[KD-77](../../intents/03-decisions-and-stack.md#kd-77) |
 | SUP-R19 | `environment_label` 有值時，登入卡片與支援頁**必須**以文字徽章顯示：純文字，色彩不由使用單位指定，不做色線與頁首；沒有值就不顯示（只有非正式環境才填）。 | 必須 | SUP-D3（非負責人裁定）；專家設計 |
@@ -256,10 +256,10 @@ dry-run／on 即使沒有 TOML 仍由執行期模式回 true；沒有 environmen
 | SUP-AC08 | 郵件 App 可用與不可用（頁面始終在前景）兩種情境 | 按方法一；按方法二各複製鈕；模擬剪貼簿失敗 | 按下後就地顯示「信件尚未寄出」，約 1.2 秒仍在前景升級為方法二提示且不寫「失敗了」；常駐跳轉連結把焦點移到方法二；預覽完整顯示收件者、主旨、提示與系統資訊，「時間」每秒更新；四個複製鈕各就地顯示「已複製」（`role=status`）；剪貼簿失敗時自動反白並顯示手動選取提示；「複製系統資訊」與信件內文系統資訊逐字相同 | SUP-R10 |
 | SUP-AC09 | 有、無部署子路徑兩種部署；來源頁帶 query、hash 與實際 ID | 取得 `mailto:` 連結與預覽內容；超長內容 | 收件者、主旨、兩行提示、分隔線、系統資訊標題、欄位名稱（含「時間（UTC）」）與 SUP-R11 的規定逐字相符；「網站」有子路徑時為網域加子路徑、無則只有網域；「頁面」為來源頁路由樣板；時間為點擊當下的 UTC 秒；編碼無 `+`、換行為 `%0D%0A`、長度 ≤ 1500、超長降級；不含實際 ID、query、hash 與個資；收件者不來自設定檔 | SUP-R11 |
 | SUP-AC10 | 設定檔窗口欄位與手冊內容含 `javascript:`、`<script>`、帶特殊字元的 `tel` 與 `email` | 渲染支援頁與手冊 | 不產生非白名單 scheme 的連結；HTML 字串以純文字顯示；`tel:`、`mailto:` 的 href 經 `encodeURIComponent`；原始碼靜態掃描沒有 `dangerouslySetInnerHTML` | SUP-R12 |
-| SUP-AC11 | off／dry-run／on 及 profile 缺漏／失敗；environment_label 有／無；登入替身回 401／503／網路錯誤／空白欄位 | 檢查求助列、旗標及各種送出結果 | 求助列在密碼欄下、登入鈕上；只依 password_reset_enabled 顯示入口，false 保留聯絡管理員；dry-run 有標籤時加固定不真寄提示，回應用模擬文字，on 用正式固定訊息；不洩漏帳號資格／限流。需要協助連 /support 並帶 from=/login；401 通用訊息不變且只加 #contact，503／網路錯誤加 #report，連結不帶帳號，空白欄位錯誤不加連結；不預告未交付能力 | SUP-R13、SUP-R14、SUP-R16、SUP-R33 |
+| SUP-AC11 | off／dry-run／on 及 profile 缺漏／失敗；登入替身回 401／503／網路錯誤／空白欄位 | 檢查求助列、旗標及各種送出結果 | 登入頁僅有「忘記密碼？」與「需要協助？」；true 連 `/forgot-password`，false、缺漏或失敗連 `/support#contact`；需要協助連 `/support` 並帶 from=/login；登入頁不顯示 dry-run 郵件提示；401 只顯示 AUT-R06 通用訊息，503／網路錯誤各顯示簡短狀態訊息，錯誤框無求助文字或連結；空白欄位錯誤不加連結。重設要求頁依模式顯示固定正式／模擬回應，不洩漏帳號資格或限流 | SUP-R13、SUP-R14、SUP-R16、SUP-R33；AUT-R06、AUT-R29 |
 | SUP-AC12 | profile 端點失敗、逾時；登入與首次設定流程；建置後的拆包檢查 | 載入登入頁與首次設定頁並登入 | 兩頁維持通用版、無載入錯誤訊息，忘記密碼旗標失敗預設 false，登入與首次設定照常；`LoginPage`、`SetupPage` 沒有 import 支援頁本體；`check:split` 通過，支援與手冊是獨立 lazy chunk | SUP-R14 |
 | SUP-AC13 | `setup_required` 為 `true` 的首次設定頁 | 檢視設定碼欄位下方並點擊 | 有「需要協助？」與指定文案，連到 `/support`（`from='/setup'`） | SUP-R15 |
-| SUP-AC14 | off／dry-run／on；已驗證、未驗證、停用、不存在、內建 admin；SMTP 故障且有臨時密碼 | 從登入頁及「忘記密碼怎麼辦」Q&A 操作 | 三模式入口與固定回應符合 R16，dry-run 不宣稱寄出且不洩漏資格；off／收不到信有管理員出口，臨時密碼直接改密碼並進系統後才引導驗證；admin 伺服器救援，手冊及 Q&A 一致且不寄密碼給開發商 | SUP-R13、SUP-R16；AUT-R34、R58、R64 |
+| SUP-AC14 | off／dry-run／on；已驗證、未驗證、停用、不存在、內建 admin；SMTP 故障且有臨時密碼 | 從登入頁及「忘記密碼怎麼辦」Q&A 操作 | 三模式入口與固定回應符合 R16；登入頁只有兩個連結、profile 失敗走聯絡窗口，錯誤框不重複求助文字；dry-run 不宣稱寄出且不洩漏資格；off／收不到信有管理員出口，臨時密碼直接改密碼並進系統後才引導驗證；admin 伺服器救援，手冊及 Q&A 一致且不寄密碼給開發商 | SUP-R13、SUP-R16；AUT-R06、R29、R34、R58、R64 |
 | SUP-AC15 | 完整設定（名稱、淺深色 Logo、`logo_alt`）、只有名稱、只有 Logo、無設定、Logo 檔載入失敗、profile 失敗 | 開啟登入頁、首次設定頁、支援頁；切換淺色與深色 | 完整設定顯示 Logo 加名稱（Logo 的 `alt=""`）；只有 Logo 時 `alt` 依序取 `logo_alt`、`display_name`、「使用單位標誌」；深色主題用深色版或白底板；兩張 `<img>` 由 CSS 切換；Logo 區域依寬高預留；Logo 載入失敗改顯示名稱；無設定與 profile 失敗時為通用版且無錯誤 | SUP-R17 |
 | SUP-AC16 | 設定 `display_name` 與 `environment_label`；另一份只設名稱 | 開啟登入頁、支援頁並讀頁面標題 | 頁面標題仍是「InspectFlow 工程查核系統」；有 `environment_label` 時登入卡片與支援頁顯示純文字徽章，沒有就不顯示；程式沒有以 `display_name` 做驗證、授權或分支判斷（靜態搜尋與審查） | SUP-R18、SUP-R19 |
 | SUP-AC17 | 空、最小、完整三份固定設定，用同一個映像檔載入；另有一份寫了假想的 SPEKO 相關欄位 | 開啟登入頁、首次設定頁、支援頁與登入後外殼 | 三種設定得到三種不同的外觀；每種情況 SPEKO 頁尾都在且符合 UDS-R22；頁尾沒有使用單位 Logo、不接受設定輸入；使用單位 Logo 沒有 fixed／absolute 定位、不與 SPEKO Logo 同列；假想欄位只得到「未知欄位」警告、無任何效果 | SUP-R20、SUP-R42 |
@@ -309,6 +309,8 @@ dry-run／on 即使沒有 TOML 仍由執行期模式回 true；沒有 environmen
 - **SUP-Q5：`docs-manual` label**。設計初稿曾提議用 `docs-manual` label 追蹤說明有誤的回報；label 固定為 7 個，新增需先開 issue 說明（`docs/specs/README.md`），本規格不採用，追蹤方式改為一般 issue。
 
 ## 變更紀錄
+
+- 範圍變更（負責人指示，#1235）：登入頁的忘記密碼入口改為「忘記密碼？」並依公開 profile 連到重設頁；off 或 profile 讀取失敗時連支援頁聯絡窗口。登入頁只保留兩個求助連結，登入錯誤框不再重複求助說明；dry-run 郵件提示留在重設要求頁 — [#1235](https://github.com/speko-tw/inspect-flow/issues/1235)。
 
 - 審查修正（#1208／PR #1215 R1，協調者規格設計，非負責人裁定）：SUP-AC11／AC14 對齊三模式，SUP-R14／R33 於既有 profile 白名單新增執行期公開布林與固定提示，失敗預設關閉入口、不新增端點；[議題依據](https://github.com/speko-tw/inspect-flow/issues/1208)。僅修文件，不宣告產品實作驗收。
 

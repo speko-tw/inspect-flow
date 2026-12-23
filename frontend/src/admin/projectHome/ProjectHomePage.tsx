@@ -326,21 +326,23 @@ export default function ProjectHomePage() {
               </div>
               {summary.task_counts_visible !== false && (
                 <>
-                  <div>
-                    <dt className="muted-text">草稿任務</dt>
-                    <dd>
-                      {canViewProgress ? (
-                        <Link to={`${base}/progress?status=DRAFT`}>
-                          {summary.task_counts.DRAFT} 件
-                        </Link>
-                      ) : (
-                        <>{summary.task_counts.DRAFT} 件</>
-                      )}
-                      <span className="project-key-number-detail muted-text">
-                        未指派 {summary.draft_tasks_missing_assignee} 件
-                      </span>
-                    </dd>
-                  </div>
+                  {canViewProgress && (
+                    <div>
+                      <dt className="muted-text">草稿任務</dt>
+                      <dd>
+                        {canViewProgress ? (
+                          <Link to={`${base}/progress?status=DRAFT`}>
+                            {summary.task_counts.DRAFT} 件
+                          </Link>
+                        ) : (
+                          <>{summary.task_counts.DRAFT} 件</>
+                        )}
+                        <span className="project-key-number-detail muted-text">
+                          未指派 {summary.draft_tasks_missing_assignee} 件
+                        </span>
+                      </dd>
+                    </div>
+                  )}
                   <div>
                     <dt className="muted-text">已派出未完成</dt>
                     <dd>

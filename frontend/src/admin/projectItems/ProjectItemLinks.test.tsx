@@ -217,7 +217,7 @@ describe('ProjectItemLinks', () => {
       const summaries = screen.getAllByText(/出水壓力｜/)
       expect(summaries).toHaveLength(1)
       expect(summaries[0]).toHaveTextContent(
-        '出水壓力｜> 1 MPa｜照片至少 2 張',
+        '出水壓力｜> 1 MPa｜至少照片數 2 張',
       )
       expect(summaries[0].closest('details')).toHaveAttribute('open')
     })
@@ -311,9 +311,8 @@ describe('ProjectItemLinks', () => {
       </CurrentUserProvider>,
     )
 
-    expect(await screen.findByText('來源範本：給排水')).toBeInTheDocument()
     expect(
-      screen.getByText('來源分類／系統： 建築設備 / 給排水系統'),
+      await screen.findByText('來源：給排水（建築設備 / 給排水系統）'),
     ).toBeInTheDocument()
     expect(screen.getByText('剛套用')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '到範本庫查看' })).toBeVisible()
@@ -385,8 +384,7 @@ describe('ProjectItemLinks', () => {
     )
 
     expect(await screen.findByText('管線查核')).toBeInTheDocument()
-    expect(screen.getByText('來源範本：舊來源名稱')).toBeInTheDocument()
-    expect(screen.getByText('來源分類／系統： 未記錄')).toBeInTheDocument()
+    expect(screen.getByText('來源：舊來源名稱（未記錄）')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /刪除/ })).toBeNull()
     const viewLinkName = '查看「管線查核」'
     const viewLink = screen.getByRole('link', { name: viewLinkName })

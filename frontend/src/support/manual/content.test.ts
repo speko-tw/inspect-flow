@@ -248,14 +248,16 @@ describe('SUP-AC14：忘記密碼的說法一致', () => {
       expect(file.text, file.path).not.toMatch(forbidden)
     expect(loginPage).not.toMatch(forbidden)
     // AUT-R64：Email 重設只在郵件啟用時提供；手冊要同時交代兩種做法。
-    expect(forgot.text).toContain('用 Email 重設密碼')
-    expect(forgot.text).toContain('沒有 Email 重設')
-    expect(loginPage).toContain('用 Email 重設密碼')
+    expect(forgot.text).toContain('有開啟 Email 重設')
+    expect(forgot.text).toContain('沒有開啟這項功能')
+    expect(loginPage).toContain('ROUTES.forgotPassword.path')
   })
 
-  it('登入頁與手冊都說「請聯絡貴公司的系統管理員」', () => {
-    expect(loginPage).toContain('請聯絡貴公司的系統管理員')
-    expect(forgot.text).toContain('請聯絡貴公司的系統管理員')
+  it('登入頁只保留忘記密碼與需要協助入口', () => {
+    expect(loginPage).toContain('忘記密碼？')
+    expect(loginPage).toContain('需要協助？')
+    expect(loginPage).not.toContain('請聯絡貴公司的系統管理員')
+    expect(forgot.text).toContain('找公司的聯絡窗口')
   })
 })
 

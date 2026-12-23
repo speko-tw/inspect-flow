@@ -365,7 +365,9 @@ function ProgressList({
                   />
                 </span>
                 <span>計畫：{task.plan.name}</span>
-                {needsReinspection(task) && <span>待重查</span>}
+                {needsReinspection(task) && (
+                  <span className="badge">待重查</span>
+                )}
                 {task.plan.archived && <span>計畫已封存</span>}
               </Link>
             </li>

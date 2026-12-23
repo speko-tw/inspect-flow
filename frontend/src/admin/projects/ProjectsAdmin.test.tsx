@@ -2986,18 +2986,18 @@ describe('admin project members', () => {
       user_id: bob.id,
       role_id: roleB.id,
     })
-    expect(screen.getByRole('status')).toHaveTextContent(
-      '已加入「林鮑伯（bob.lin）」。',
+    const result = screen.getByRole('status')
+    expect(result).toHaveTextContent(
+      '已將「林鮑伯（bob.lin）」以「審核者」加入 DEMO-001。',
     )
     expect(screen.getByRole('status')).toHaveClass('notice-success')
     const addedRow = screen.getByRole('link', { name: '林鮑伯' }).closest('tr')
     await waitFor(() => {
       expect(addedRow).toHaveStyle({ backgroundColor: 'var(--success-bg)' })
     })
-    const rowNotice = within(addedRow as HTMLElement).getByRole('status')
-    expect(rowNotice).toHaveTextContent('已加入「林鮑伯（bob.lin）」。')
+    expect(within(addedRow as HTMLElement).queryByRole('status')).toBeNull()
     await waitFor(() => {
-      expect(scroll.scrollIntoView.mock.contexts).toContain(rowNotice)
+      expect(scroll.scrollIntoView.mock.contexts).toContain(addedRow)
     })
     expect(scroll.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
     expect(screen.getByRole('heading', { name: '成員列表' })).toBeVisible()
@@ -3029,13 +3029,16 @@ describe('admin project members', () => {
     expect(await screen.findByRole('link', { name: '林鮑伯' })).toBeVisible()
     expect(calls(fetchMock, 'GET', /\/assignable-roles/)).toHaveLength(2)
     const addedRow = screen.getByRole('link', { name: '林鮑伯' }).closest('tr')
-    const rowNotice = within(addedRow as HTMLElement).getByRole('status')
-    expect(rowNotice).toHaveTextContent('已加入「林鮑伯（bob.lin）」。')
-    expect(scroll.scrollIntoView.mock.contexts).not.toContain(rowNotice)
+    const result = screen.getByRole('status')
+    expect(result).toHaveTextContent(
+      '已將「林鮑伯（bob.lin）」以「查核員」加入 DEMO-001。',
+    )
+    expect(within(addedRow as HTMLElement).queryByRole('status')).toBeNull()
+    expect(scroll.scrollIntoView.mock.contexts).not.toContain(addedRow)
 
     rolesGate.resolve()
     await waitFor(() => {
-      expect(scroll.scrollIntoView.mock.contexts).toContain(rowNotice)
+      expect(scroll.scrollIntoView.mock.contexts).toContain(addedRow)
     })
     expect(scroll.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
   })
@@ -3058,9 +3061,9 @@ describe('admin project members', () => {
     expect(link).toHaveAttribute('aria-disabled', 'true')
     expect(link).toHaveAttribute('tabindex', '-1')
     const checkbox = screen.getByRole('checkbox', {
-      name: /選取.*鄧安娜.*的角色/,
+      name: /選取.*鄧安娜.*批次角色操作/,
     })
-    expect(checkbox.closest('label')).toHaveTextContent(/^選取$/)
+    expect(checkbox.closest('label')).toHaveTextContent(/^選取成員$/)
     const warning = screen.getByText('不能修改自己的角色或把自己移出專案。')
     expect(screen.getByRole('button', { name: /移出專案/ })).toBeDisabled()
     expect(warning).toHaveClass('field-hint')
@@ -3099,7 +3102,9 @@ describe('admin project members', () => {
     fireEvent.click(
       within(addForm()).getByRole('button', { name: '加入成員' }),
     )
-    expect(await screen.findByRole('status')).toHaveTextContent('已加入')
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      /已將.*加入 DEMO-001/,
+    )
     expect(calls(fetchMock, 'POST', /\/members$/)).toHaveLength(1)
   })
 
@@ -3144,7 +3149,9 @@ describe('admin project members', () => {
     expect(screen.getByLabelText('查核員')).not.toBeChecked()
     fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent('已更新')
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      /已將.*在 DEMO-001 的角色改為/,
+    )
     const card = (await screen.findByRole('link', { name: '鄧安娜' })).closest(
       'tr',
     ) as HTMLElement
@@ -3381,9 +3388,15 @@ describe('admin project members', () => {
     fireEvent.click(
       within(addForm()).getByRole('button', { name: '加入成員' }),
     )
-    expect(await screen.findByRole('status')).toHaveTextContent('已加入')
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      /已將.*加入 DEMO-001/,
+    )
 
-    fireEvent.click(screen.getAllByRole('button', { name: /移出專案/ })[0])
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: /林鮑伯.*移出專案/,
+      }),
+    )
     expect(screen.queryByRole('status')).toBeNull()
   })
 
@@ -3695,7 +3708,7 @@ describe('project members for an office user (not admin, #481)', () => {
       JSON.parse(String(calls(fetchMock, 'POST', /\/members$/)[0][1]?.body)),
     ).toEqual({ user_id: bob.id, role_id: roleA.id })
     expect(await screen.findByRole('status')).toHaveTextContent(
-      '已加入「林鮑伯（bob.lin）」。',
+      '已將「林鮑伯（bob.lin）」以「查核員」加入 DEMO-001。',
     )
   })
 
@@ -3719,7 +3732,11 @@ describe('project members for an office user (not admin, #481)', () => {
     fireEvent.click(screen.getByLabelText('審核者'))
     fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
 
-    expect(await screen.findByText(/已更新「.*」的角色/)).toBeVisible()
+    expect(
+      await screen.findByText(
+        /已將「鄧安娜（anna.deng）」在 DEMO-001 的角色改為「審核者」/,
+      ),
+    ).toBeVisible()
     expect(
       JSON.parse(
         String(calls(fetchMock, 'PUT', /\/members\/.*\/roles$/)[0][1]?.body),
@@ -3972,7 +3989,9 @@ describe('project members forms guard (#507)', () => {
     fireEvent.submit(form)
     gate.resolve()
 
-    expect(await screen.findByRole('status')).toHaveTextContent('已加入')
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      /已將.*加入 DEMO-001/,
+    )
     expect(calls(fetchMock, 'POST', /\/members$/)).toHaveLength(1)
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -4027,7 +4046,9 @@ describe('project members forms guard (#507)', () => {
     fireEvent.submit(form)
     gate.resolve()
 
-    expect(await screen.findByRole('status')).toHaveTextContent('已更新')
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      /已將.*在 DEMO-001 的角色改為/,
+    )
     expect(calls(fetchMock, 'PUT', /\/roles$/)).toHaveLength(1)
   })
 
@@ -4539,6 +4560,8 @@ it('B4a 加入成員送出時呈現進行式、busy 與同交易取消停用', a
   ).toHaveAttribute('aria-disabled', 'true')
   fireEvent.submit(formOf(button))
   gate.resolve()
-  expect(await screen.findByRole('status')).toHaveTextContent('已加入')
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    /已將.*加入 DEMO-001/,
+  )
   expect(calls(fetchMock, 'POST', /\/members$/)).toHaveLength(1)
 })

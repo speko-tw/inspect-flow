@@ -269,7 +269,13 @@ export default function ProjectItemLinks({
 
   // IP-R23：清單預設只列啟用項目，停用者收進底部「已停用（N）」，
   // 須先恢復才可修改（API 清單預設兩種狀態都回，依 IP-R26 由前端過濾）。
-  const activeItems = items.filter((item) => item.is_active !== false)
+  const activeItems = items
+    .filter((item) => item.is_active !== false)
+    .sort(
+      (left, right) =>
+        Number(highlightedItemIds.has(right.id)) -
+        Number(highlightedItemIds.has(left.id)),
+    )
   const inactiveItems = items.filter((item) => item.is_active === false)
 
   if (accessDenied) return <AccessDeniedPage headingLevel={2} />
@@ -396,15 +402,13 @@ export default function ProjectItemLinks({
                     // IP-R34：自建項目沒有來源，不顯示空的來源欄位。
                     <p>專案自建項目</p>
                   ) : (
-                    <>
-                      <p>來源範本：{item.source_template_name}</p>
-                      <p>
-                        來源分類／系統：{' '}
-                        {item.source_category_name && item.source_system_name
-                          ? `${item.source_category_name} / ${item.source_system_name}`
-                          : '未記錄'}
-                      </p>
-                    </>
+                    <p>
+                      來源：{item.source_template_name}（
+                      {item.source_category_name && item.source_system_name
+                        ? `${item.source_category_name} / ${item.source_system_name}`
+                        : '未記錄'}
+                      ）
+                    </p>
                   )}
                   {item.applied_at && (
                     <time
@@ -433,7 +437,11 @@ export default function ProjectItemLinks({
                     {canEdit && (
                       <button
                         aria-label={`刪除「${item.title}」`}
-                        className="btn btn-sm btn-danger-outline"
+                        className={`btn btn-sm ${
+                          (item.task_count ?? 0) > 0
+                            ? 'btn-secondary'
+                            : 'btn-danger-outline'
+                        }`}
                         disabled={
                           busy || (deleting?.id === item.id && !isInUse)
                         }
@@ -598,7 +606,7 @@ function PointSummary({ item }: { item: ProjectItemListData }) {
         {item.inspection_points.map((point, index) => (
           <li key={point.id ?? index}>
             {point.title.trim() || '（未命名）'}｜
-            {formatInspectionStandard(point)}｜照片至少{' '}
+            {formatInspectionStandard(point)}｜至少照片數{' '}
             {point.evidence_requirements[0]?.min_count ?? 1} 張
           </li>
         ))}
