@@ -182,6 +182,14 @@
 | PDP-R41 | 【產品／部署端】模式依 PDP-R39，示範站與演練環境即使載入正式 email、SMTP 及待寄紀錄亦須由環境隔離強制 dry-run，只記安全化寄送紀錄／日誌，不連 SMTP；不得記錄密碼、token、信件全文或完整真實收件位址。自動測試只用替身。還原備份後先停 worker、保留 dry-run 並取消還原出的舊待寄／重試紀錄及未完成郵件 token，不重播舊信；由 dry-run 恢復 on 前，須建立新的寄送世代與當日彙整防重寄柵欄，當日已寄狀態無法可靠重建時略過當日彙整，以保證每人每日最多一封，不以重新開機清除冪等。只有部署端確認環境／收件來源後才可顯式改成 on；Admin 逾期開關另依 ADM-R87，不代替郵件模式；正式 SMTP 實測須獨立於演練且僅用獲授權測試信箱，證據去識別。 | 必須 | KD-81；PDP-R36；#1209、#1213；世代與柵欄為規格設計（非負責人裁定）；除明列負責人要求外，本條細節為規格設計，非負責人裁定 |
 | PDP-R42 | 【產品】提供繁中純文字與簡單 HTML 信件範本，使用固定寄件顯示名稱，頁尾保留既有開發商資訊；密碼不可放信中。CLI mail-test 與 Admin「寄測試信」共用寄送底座；Admin 端後端驗權、限速，限可控的測試收件者，非 Admin 拒絕。成功／失敗都有寄送紀錄，off 不啟用／不連網、dry-run 只記模擬而不真寄；對外回應與日誌不回傳 SMTP 憑證、token 或全文。release.json 與 docs/release.md 須宣告新表、預期筆數／變動原因、環境變數名稱與新增外呼；還原／重試與 TLS 整合測試須涵蓋 SQLite 與 PostgreSQL。 | 必須 | KD-81；PDP-R32、R36；#1209；範本與介面細節為規格設計（非負責人裁定）；除明列負責人要求外，本條細節為規格設計，非負責人裁定 |
 
+### 申請加入部署需求（#1214）
+
+| 編號 | 需求 | 強度 | 依據 |
+|---|---|---|---|
+| PDP-R43 | 【產品／部署端】申請頁蒐集外部人員個資，蒐集者是使用單位而非開發商。**個資告知文字**（個資法第 8 條各項）由使用單位法務提供，放使用單位部署設定檔（KD-77 第二層，與支援窗口同類的公開內容；鍵名由 #1214 計畫訂定），不寫進程式碼與公開 repo。未設定時，申請功能不得開啟（AUT-R76），已開啟後文字被移除則公開申請路由視為關閉（404）。`validate_deployment_config` 在郵件啟用而申請開關開啟時檢查此文字。文字內容與是否有免告知事由由使用單位法務判斷，開發商只提供欄位清單與保存期間（DOM-R100）。 | 必須 | KD-82；KD-77；個資法第 8、11 條；AUT-R67 |
+| PDP-R44 | 【部署端】開啟申請加入前，部署端**應**以既有寄測試信（PDP-R42）實際寄一封到外部網域信箱（例如個人信箱與一家協力廠商網域）並確認收得到；微軟 365 的 Direct Send 不能寄給外部收件者，SMTP relay 可以（依據：[微軟官方文件](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/how-to-set-up-a-multifunction-device-or-application-to-send-email-using-microsoft-365-or-office-365)；業主實際類型**待確認**）。結果記在升級／上線檢查表，不通時申請加入維持關閉。 | 應 | KD-81；PDP-R39；協調者判斷，可推翻 |
+| PDP-R45 | 【產品】新增郵件用途 `mail.join_confirm`、`mail.join_approved`、`mail.join_rejected`、`mail.company_login_notice` 依 PDP-R36 登記於對外呼叫清單（寄信沿用既有 SMTP，不新增外部主機）；示範與演練環境依 PDP-R41 強制 dry-run。加入連結的 QR code 一律在前端本機產生，**不得**呼叫外部 QR 服務，也不得載入外部腳本、字型或圖片。實作 PR 須在 Release Notes 與 `release.json` 宣告：新增三張表（`JoinSettings`、`ProjectJoinLink`、`JoinRequest`）與預期筆數（皆為 0，`JoinSettings` 無資料列等同全部關閉）、七種新稽核事件（PDP-R34）、`release/outbound-calls.json`、`release/audit-events.json` 與 `release/overrides.json` 的對應條目。 | 必須 | KD-82；PDP-R32、R34、R36、R41；AUT-R83 |
+
 ## 資料
 
 本規格**不新增資料實體**，也不改資料表。
@@ -295,6 +303,14 @@
 | PDP-AC37 | 演練／示範複製正式 email、SMTP、待寄／重試及當日彙整資料 | 啟動、還原、重啟、觸發安全信／測試信／彙整，再顯式準備正式恢復 | 預設 dry-run 且 SMTP 替身呼叫為零，有安全化紀錄無 token／真實完整收件位址；舊信與 token 取消、舊佇列不重播；正式恢復需新世代與當日防重柵欄，無可靠已寄紀錄則略過當日 | PDP-R36、PDP-R41 |
 | PDP-AC38 | Admin／非 Admin、CLI、測試信限流邊界與一次郵件功能發版 | 寄成功／失敗、dry-run，檢查範本與 release 產物 | 非 Admin 拒絕，超限不寄；有無機密的成功／失敗紀錄，文字／HTML 繁中、固定名稱及既有頁尾；Release Notes、release.json 與 release.md 宣告外呼、新表與筆數、環境變數且不含實際值 | PDP-R32、PDP-R36、PDP-R42 |
 
+### 申請加入部署驗收（#1214）
+
+| 編號 | Given | When | Then | 對應需求 |
+|---|---|---|---|---|
+| PDP-AC39 | 個資告知文字已設定、未設定、開啟後被移除 | 嘗試開啟申請、開啟後移除文字、執行部署設定檢查 | 未設定不可開啟；移除後公開申請路由 404；檢查指令在條件不齊時回報缺項且不含文字全文外的任何機密 | PDP-R43 |
+| PDP-AC40 | 部署端以寄測試信寄到外部網域信箱；Direct Send 與 SMTP relay 兩種環境 | 開啟前檢查、寄信 | 檢查表有外部信箱實寄結果；收不到時申請維持關閉並說明下一步；文件註明兩種寄信方式的差異 | PDP-R44 |
+| PDP-AC41 | 申請加入實作 PR 的發版產物 | 檢查 Release Notes、`release.json`、`release/outbound-calls.json`、`release/audit-events.json`、`release/overrides.json`；掃描前端建置的外部請求 | 宣告四種新郵件用途、三張新表與預期筆數 0、七種新事件；前端沒有任何外部 QR、腳本、字型或圖片請求 | PDP-R45 |
+
 ## 待釐清
 
 以下**都未經負責人裁定**（已裁定的見上方[裁定紀錄](#裁定紀錄)），「協調者建議」只是整理來源與現況後的提案，負責人可推翻。
@@ -319,3 +335,5 @@
 - 意圖變更＋範圍變更（負責人指示，2026-12-21，[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)）：新增 PDP-R39～R42、PDP-AC35～AC38 郵件底座、部署連線及演練防護；PDP-R30 區分部署告警與業務信，R32／R36 納入發版外呼宣告。本 PR 僅修改文件，後續實作依相關 issue；合併前新增條文仍為草稿。寄信重設、變更密碼寄信認證、0.7.x 排程與寄件名稱為負責人直接要求，其餘細節依 #1208 協調者決定與各條規格設計，不混作逐項負責人裁定。
 
 - 新增本規格（#109，協調者整理，非負責人裁定）：依部署端 2026-12-13 的正式機現況，納入負責人已裁定的 [#86（2026-12-08）](https://github.com/speko-tw/inspect-flow/issues/86) 升級流程、[#98（2026-12-08，部分）](https://github.com/speko-tw/inspect-flow/issues/98) RPO／RTO 與 [PR-13](../../intents/02-principles.md#pr-13) 的部署順序；未定項列於待釐清。
+
+- 範圍變更（負責人指示，[#1214](https://github.com/speko-tw/inspect-flow/issues/1214#issuecomment-8002657842)，2026-12-24）：新增申請加入部署需求 PDP-R43～R45、PDP-AC39～AC41（個資告知文字放部署設定、開啟前實寄外部信箱檢查、新郵件用途與發版宣告、QR 不呼叫外部服務）；細節為協調者判斷，可推翻。PDP-R46 以後的編號預留給 `external-identity-sync`（#1244）。

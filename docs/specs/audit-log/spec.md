@@ -287,6 +287,18 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 寫入時機由 `authentication` 驗收（AUT-AC49～AUT-AC51、AUT-AC62）。
 
+申請加入事件（#1214，欄位白名單見 ALG-R43）：
+
+| 事件代碼 | 什麼時候寫 | `entity_type` | 標記 | `before` | `after` |
+|---|---|---|---|---|---|
+| `join_link.created` | 專案經理或 Admin 產生加入連結 | `project_join_link` | 一般請求事件；`project_scoped` | null | `link_id`、`project_id`、`expires_at`、`max_requests`、`default_role` |
+| `join_link.regenerated` | 重產，與停用舊連結同交易 | `project_join_link` | 同上 | 舊連結 `link_id`、`disabled_at`（null） | 新 `link_id`、`expires_at`、`max_requests`、`default_role` |
+| `join_link.disabled` | 手動停用；專案結案或封存自動停用（系統事件） | `project_join_link` | 一般請求事件或系統事件；`project_scoped` | `link_id`、`disabled_at`（null） | `link_id`、`disabled_at`、`reason` |
+| `join_request.approved` | 核准，與建帳及加入專案同交易 | `join_request` | 一般請求事件；有專案時 `project_scoped` | `request_id`、`state`（pending） | `request_id`、`state`（approved）、`user_id`、`project_id`、`role`、`source`、`account_created`（布林） |
+| `join_request.rejected` | 駁回 | `join_request` | 同上 | `request_id`、`state`（pending） | `request_id`、`state`（rejected） |
+| `join_request.expired` | 待核准逾期（系統事件） | `join_request` | 系統事件 | `request_id`、`state`（pending） | `request_id`、`state`（expired） |
+| `join_settings.updated` | Admin 修改開關或白名單 | `join_settings` | 一般請求事件 | 開關與白名單筆數（不含網域原文以外的資料） | 同左 |
+
 <a id="帳號與公司連結事件"></a>
 ## 帳號與公司連結事件
 
@@ -359,6 +371,14 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | --- | --- | --- | --- | --- |
 | ALG-R39 | 公開郵件 token 先驗證用途、期限、未消耗／未撤銷、綁定帳號與 email 及啟用狀態，成功後在該用途的 Service 內建立本人上下文；目前操作者入口據此填 token 所屬帳號，不能由 HTTP 參數指定 actor，不能沿用任意登入者或退回 admin。重設密碼、邀請設定密碼沿用 user.password_set；email 正式變更沿用 user.email_changed；確認／驗證完成與 token 消耗、資料修改、對應事件同交易。請求重設只寫不含輸入原文的應用日誌；無效或僅開頁不寫成功稽核。未驗證請求及非該用途寫入仍拒絕。 | 必須 | KD-79；AUT-R09、R57～R62；[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)；上下文機制為規格設計（非負責人裁定） | ALG-AC42 |
 | ALG-R40 | 邀請事件 user.invitation_sent／user.invitation_accepted／user.invitation_revoked 必須登記於 authentication 事件目錄。管理者發起寄送／重寄或撤銷時，在該 HTTP 請求交易中與邀請／待寄紀錄更新一起寫入，actor 為目前管理者；sent 表示管理者的寄送請求已接受排程，不表示 SMTP 已送達。背景 worker 只更新寄送紀錄，不寫稽核、不保留或重建管理者 actor 上下文。接受時 actor=經 token 驗證的帳號本人（ALG-R05／R39），與 token 消耗及密碼設定同交易；另依 ALG-R39 寫 user.password_set。後備切換時，同交易寫 user.invitation_revoked 與 user.password_set，actor＝該管理者。各成功業務動作一筆事件，拒絕／回滾不寫，不因 worker 重試多寫。欄位只記目錄白名單 ID／狀態／時間，不含 token、雜湊、全文或 SMTP 憑證。 | 必須 | KD-79；#1212；事件碼、時點、actor 與欄位為協調者規格設計，非負責人裁定 | ALG-AC43 |
+
+### 申請加入稽核（#1214）
+
+| 編號 | 需求 | 強度 | 依據 | 驗收 |
+| --- | --- | --- | --- | --- |
+| ALG-R41 | 下列事件必須登記於 `authentication` 事件目錄：`join_link.created`、`join_link.regenerated`、`join_link.disabled`（`after.reason`：manual、regenerated、project_closed、project_archived）、`join_request.approved`、`join_request.rejected`、`join_request.expired`、`join_settings.updated`。`join_link.*` 與 `join_request.approved`／`rejected`（有專案時）為 `project_scoped`（ALG-R24）。`entity_type` 依序為 `project_join_link`、`join_request`、`join_settings`。 | 必須 | KD-29；KD-82；AUT-R84 | ALG-AC44 |
+| ALG-R42 | 寫入時機與 actor：連結產生、重產、停用、設定變更與申請的核准、駁回由 HTTP 請求交易寫入，actor 為該操作者（專案經理或管理者，ALG-R05）；`join_request.approved` 與同交易的 `user.created`（ALG-R31，僅新建帳號時）及 `project_member.roles_changed` 各一筆，三者同交易、全成功或全回滾；批次逐筆各自一筆。`join_request.expired` 與專案結案或封存造成的 `join_link.disabled` 為系統事件（ALG-R18，actor 為內建 `admin`）。申請人端的送出與確認信箱**不寫稽核**，只寫不含輸入原文的應用日誌（AUT-R58 做法）。 | 必須 | ALG-R05、R14、R18、R31；AUT-R84 | ALG-AC45 |
+| ALG-R43 | 申請加入事件的 `before`／`after` 白名單：識別用的 `request_id`、`link_id`、`project_id`、`user_id`、`source`、`role`、`reason`、`state`、`expires_at`、`max_requests`；**不得**含申請人的姓名、信箱、手機、部門、工號、公司文字、密碼雜湊、token 或完整連結。理由：申請個資滿 30 天要清除（DOM-R100），稽核紀錄不能反過來留住它；核准建立的帳號個資已由 `user.created` 依既有規則記錄。ALG-AC06 的欄位名稱掃描照常適用。 | 必須 | KD-82；DOM-R100；ALG-R08 | ALG-AC46 |
 
 ## 資料
 
@@ -466,6 +486,14 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | ALG-AC42 | 有效／無效／過期／跨用途 token；不同本人登入、無登入、任意 actor 參數及可注入交易失敗 | 重設密碼、確認 email／邀請，另嘗試無上下文直接寫入或用 token 寫無關事件 | 成功者 token 與更新及既定事件同交易，actor 為綁定本人；錯 actor 不可指定，無關事件／未驗證均拒絕；失敗全部回滾；GET／請求重設無成功稽核，不含輸入原文、密碼或 token | ALG-R05、ALG-R39 |
 | ALG-AC43 | 管理者 HTTP 寄送／重寄／撤銷邀請，含 dry-run；worker SMTP 成功／失敗／重試／狀態不確定；本人接受及交易失敗注入 | 逐次檢查稽核事件目錄、請求交易與背景更新 | 三事件皆有 when／entity／before／after 白名單；寄送請求及撤銷只在 HTTP 成功交易各一筆、actor=該管理者，背景 worker 無新增稽核；送達／失敗只更新寄送紀錄；接受各一筆本人 invitation_accepted／password_set；回滾無事件，無 token／雜湊／全文／SMTP 憑證 | ALG-R40 |
 
+### 申請加入稽核驗收（#1214）
+
+| 編號 | Given | When | Then | 對應需求 |
+| --- | --- | --- | --- | --- |
+| ALG-AC44 | 事件目錄 | 檢查七種事件的登記 | 代碼、`entity_type`、`project_scoped` 標記與 before／after 欄位齊備且符合 ALG-R41、R43 | ALG-R41 |
+| ALG-AC45 | 單筆與批次核准（新建帳號與既有帳號）、駁回、重產、停用、過期、專案結案；交易失敗注入 | 逐一操作 | 核准與 `user.created`、`project_member.roles_changed` 同交易，失敗全部回滾；既有帳號不寫 `user.created`；批次逐筆各一筆；過期與自動停用為系統事件；申請人送出與確認不寫稽核 | ALG-R42 |
+| ALG-AC46 | 申請含姓名、信箱、手機、部門、工號、公司文字；30 天清除後 | 掃描所有申請加入事件的 before／after 與欄位名稱 | 無任何申請人個資、密碼雜湊、token 或完整連結；清除申請個資後稽核紀錄仍完整可讀 | ALG-R43 |
+
 ## 待釐清
 
 以下未裁定議題沒有 intents 依據，本規格不自行拍板；需要團隊裁定時另開 issue 移到 `05-open-questions.md`。ALG-Q1、Q3、Q4 不影響資料表；ALG-Q5 若選 B，要另加一支 migration 新增可空值的來源欄位，本規格已凍結的欄位不變。ALG-Q2、Q6 已裁定；都不擋凍結。
@@ -560,3 +588,5 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 #1088 退役工項類別事件產生器與事件目錄登記（`company.work_categories_updated`、`work_category.created`、`work_category.updated`、`work_category.deleted`），不修改或刪除既有 audit rows（AuditLog 仍為 append-only）。歷史 `event_type` 仍由 API 作字串讀取；前端對沒有事件標籤的舊事件沿既有未知事件 fallback 顯示「其他操作」，未登記的 payload 欄位沿既有行為不顯示。承接工項的變更沿用 `company.vendor_profile_updated`，同交易記錄有變動的 `work_scope` 前後值，清空值為 null，無變更不寫。來源：[Issue #1088](https://github.com/speko-tw/inspect-flow/issues/1088)。
 
 - 規格澄清（[#1196](https://github.com/speko-tw/inspect-flow/issues/1196)）：新增 ALG-R38、ALG-AC41，明定稽核查詢頁白話區須列出每種事件的業務欄位並轉成白話值，不認得的代碼與識別碼不外露，「對象」欄只在有名稱快照時補名稱；不新增事件、不改後端欄位。
+
+- 範圍變更（負責人指示，[#1214](https://github.com/speko-tw/inspect-flow/issues/1214#issuecomment-8002657842)，2026-12-24）：新增申請加入事件 ALG-R41～R43、ALG-AC44～AC46（連結、申請、設定共七種事件）；事件不得保存申請人個資，以配合 30 天清除；欄位為協調者判斷，可推翻。ALG-R44 以後的編號預留給 `external-identity-sync`（#1244）。
