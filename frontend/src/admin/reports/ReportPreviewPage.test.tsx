@@ -875,6 +875,7 @@ describe('ReportPreviewPage generation', () => {
       expect(result).not.toContainElement(
         document.activeElement as HTMLElement | null,
       )
+      // focus-sync: 驗證焦點沒被搶走，留在原按鈕。
       expect(document.activeElement).toBe(generateButton())
     } finally {
       if (previous) {
