@@ -356,6 +356,7 @@ def load_source_tree(
             select(Evidence)
             .where(
                 Evidence.project_id == project_id,
+                Evidence.result_id.is_(None),
                 Evidence.task_inspection_item_id.in_(item_ids),
                 Evidence.deleted_at.is_(None),
                 Evidence.voided_at.is_(None),

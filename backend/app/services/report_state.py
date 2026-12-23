@@ -525,6 +525,9 @@ def create_revision(
     session: Session, current: Report, *, actor_id: UUID
 ) -> Report:
     """RPT-AC24：取消版次不重用，新版不改編號、不提前取代舊核發版。"""
+    # RPT-AC24：與核發取代前版一致，先取報告列鎖再取系列鎖，
+    # 避免新增前版外鍵時反向等待持有報告列的核發交易。
+    lock_report_row(session, current.id)
     _lock_series(session, current.series_id)
     session.refresh(current)
     _require(current, "ISSUED")
@@ -559,6 +562,8 @@ def create_revision(
                 selection_type=selection.selection_type,
                 selected=selection.selected,
                 display_order=selection.display_order,
+                # RPT-R12：新版沿用使用者確認來源的時間，避免吞掉新增項次。
+                created_at=selection.created_at,
                 created_by=actor_id,
                 updated_by=actor_id,
             )

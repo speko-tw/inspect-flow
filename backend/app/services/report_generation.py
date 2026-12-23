@@ -65,6 +65,7 @@ from app.services.report_state import (
     create_draft,
     expire_preview,
     fail_preview,
+    lock_report_row,
     start_preview,
 )
 from app.services.report_templates import (
@@ -397,8 +398,8 @@ def _lock_source_for_completion(db: Session, project_id: UUID) -> None:
     路徑在持有 Plan 鎖之後才以 FOR SHARE 讀專案列（見
     `_current_inspection_level`），若本交易先鎖專案再等 Plan 會與之死結。
     ProjectInspectionItem 的欄位不在雜湊內（只用 id；標題等來自快照），
-    項目編輯改快照時需要 Plan 的列鎖，所以不必另鎖。SQLite 的寫鎖由
-    `_lock_project` 取得並涵蓋整個交易，故此處不需額外動作。
+    項目編輯改快照時需要 Plan 的列鎖，所以不必另鎖。SQLite 的全域
+    寫鎖由呼叫端先取得的報告列鎖涵蓋，故此處不需額外動作。
     """
     if db.get_bind().dialect.name != "postgresql":
         return
@@ -495,6 +496,7 @@ def _fail_generation(
     db.rollback()
     # 與回收程序同一個條件式搶占：attempt 若已被回收成終態，晚到的
     # worker 不得再覆寫，只回錯誤給呼叫端。
+    lock_report_row(db, report_id)
     if not _claim_running_attempt(db, attempt_id):
         db.rollback()
         logger.warning("報告 attempt 已非 RUNNING，略過失敗紀錄")
@@ -537,16 +539,16 @@ def recover_expired_attempts(
     """RPT-R11／R12：回收已過 lease 的 RUNNING attempt，回傳回收筆數。
 
     attempt 在檔案 I/O 前就已提交，程序中斷或失敗紀錄寫入失敗都會留下
-    RUNNING；沒有背景排程，改在同專案產製與讀取預覽時順手回收。以
-    條件式 UPDATE 先搶占（SQLite 取寫鎖、PostgreSQL 取列鎖，沿用
-    `_lock_series` 的作法），輸的一方看到 0 筆就略過，因此並行與重複
+    RUNNING；沒有背景排程，改在同專案產製與讀取預覽時順手回收。
+    先鎖報告列，再以條件式 UPDATE 搶占 attempt（SQLite 取寫鎖、
+    PostgreSQL 取列鎖）；輸的一方看到 0 筆就略過，因此並行與重複
     呼叫都只會回收一次、只寫一筆稽核。返回狀態與保留舊預覽的規則
     完全交給 `expire_preview`，不在此重寫。`commit=False` 供專案封存
     在持有生命週期鎖的同一交易內回收，由呼叫端一併提交。
     """
     now = utc_now()
     query = (
-        select(ReportGenerationAttempt.id)
+        select(ReportGenerationAttempt.id, Report.id)
         .join(Report, Report.id == ReportGenerationAttempt.report_id)
         .where(
             ReportGenerationAttempt.status == "RUNNING",
@@ -560,7 +562,10 @@ def recover_expired_attempts(
         query = query.where(Report.id == report_id)
     recovered = 0
     claimed_any = False
-    for attempt_id in db.scalars(query).all():
+    for attempt_id, target_id in db.execute(
+        query.order_by(Report.id, ReportGenerationAttempt.id)
+    ).all():
+        lock_report_row(db, target_id)
         if not _claim_running_attempt(db, attempt_id, expired_before=now):
             continue
         claimed_any = True
@@ -829,9 +834,11 @@ def _generate_in_slot(
             docx_byte_size=len(docx),
             pdf_byte_size=len(pdf),
         )
-        # 新的短交易：先鎖來源列（Plan→Task→分區），再鎖專案（沿用
-        # create_draft 的共同鎖）、搶占 attempt，之後才重新載入列；鎖持有
-        # 到 commit，檢查到提交之間沒有空窗。
+        # RPT-R23：與核發／表單編修一致，先鎖報告列，再鎖來源與
+        # 專案；否則重產持專案等報告、核發持報告等專案會死鎖。
+        report = lock_report_row(db, report_id)
+        if report is None or report.status != "GENERATING":
+            raise ReportGenerationError("ATTEMPT_SUPERSEDED")
         _lock_source_for_completion(db, project_id)
         _lock_project(db, project_id)
         if not _claim_running_attempt(db, attempt_id):
