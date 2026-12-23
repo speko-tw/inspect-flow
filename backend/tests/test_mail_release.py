@@ -72,7 +72,8 @@ def test_mail_release_tables_have_explicit_row_counts():
         result, module.load_json(ROOT / "release/release.schema.json")
     )
     assert result["version"] == "0.7.6"
-    assert result["alembic"]["head"] == "b1108a1e0001"
+    # 已發布 v0.7.6 的固定 head，不跟隨開發分支的新 migration。
+    assert result["alembic"]["head"] == "b1212a1e0003"
     assert {
         row["name"]: row["expected_rows"] for row in result["tables"]["new"]
     } == {
