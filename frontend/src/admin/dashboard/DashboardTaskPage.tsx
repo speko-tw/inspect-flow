@@ -1,3 +1,4 @@
+import { getConsoleProject, type ConsoleProject } from './consoleApi'
 import { SuggestedAssignee } from '../../ui/SuggestedAssignee'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -13,7 +14,6 @@ import { ROUTES } from '../../routes'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
 import {
   getDashboardTask,
-  listDashboardProjects,
   listDashboardTasks,
   type DashboardTask,
 } from './api'
@@ -67,7 +67,13 @@ export default function DashboardTaskPage() {
     ':projectId',
     encodeURIComponent(projectId),
   )
-  const [projectName, setProjectName] = useState(FALLBACK_PROJECT_NAME)
+  const [projectInfo, setProjectInfo] = useState<{
+    projectId: string
+    summary: ConsoleProject | null
+  } | null>(null)
+  const summary =
+    projectInfo?.projectId === projectId ? projectInfo.summary : null
+  const projectName = summary?.name ?? FALLBACK_PROJECT_NAME
   const [listResult, setListResult] = useState<{
     requestKey: string
     tasks: DashboardTask[]
@@ -96,13 +102,10 @@ export default function DashboardTaskPage() {
 
   useEffect(() => {
     let active = true
-    listDashboardProjects({ limit: 100 })
-      .then((page) => {
+    getConsoleProject(projectId)
+      .then((project) => {
         if (!active) return
-        const project = page.items.find(
-          (item) => item.project_id === projectId,
-        )
-        if (project) setProjectName(project.name)
+        setProjectInfo({ projectId, summary: project })
       })
       .catch(() => undefined)
     return () => {
@@ -222,6 +225,23 @@ export default function DashboardTaskPage() {
         </div>
         <Tag className="dashboard-task-scope">全部進度・唯讀</Tag>
       </header>
+      {summary && (
+        <section aria-label="專案進度摘要">
+          <h2>進度摘要</h2>
+          <p>
+            待開始 {summary.pending_count} 筆、進行中{' '}
+            {summary.in_progress_count} 筆、已完成 {summary.completed_count}{' '}
+            筆。
+          </p>
+          <p>
+            完成率{' '}
+            {new Intl.NumberFormat('zh-TW', {
+              style: 'percent',
+              maximumFractionDigits: 1,
+            }).format(summary.completion_rate)}
+          </p>
+        </section>
+      )}
       <p className="dashboard-task-notice">
         {'顯示任務、狀態、地點與建議指派。' + '照片與查核結果不在此權限範圍。'}
       </p>

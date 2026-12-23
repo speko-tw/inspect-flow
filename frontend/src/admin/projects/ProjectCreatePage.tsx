@@ -1,3 +1,4 @@
+import { getConsoleProject } from '../dashboard/consoleApi'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
@@ -26,9 +27,11 @@ export default function ProjectCreatePage() {
     returnTo?: unknown
   } | null
   const returnTo =
-    routeState?.returnTo === ROUTES.adminProjects.path
-      ? ROUTES.adminProjects.path
-      : ROUTES.projectListManage.path
+    routeState?.returnTo === ROUTES.dashboardIndex.path
+      ? ROUTES.dashboardIndex.path
+      : routeState?.returnTo === ROUTES.adminProjects.path
+        ? ROUTES.adminProjects.path
+        : ROUTES.projectListManage.path
   const returnQuery =
     returnTo === ROUTES.projectListManage.path &&
     typeof routeState?.returnQuery === 'string' &&
@@ -55,7 +58,7 @@ export default function ProjectCreatePage() {
     navigate(returnPath, { state: returnState })
   }
 
-  function created(project: Project) {
+  async function created(project: Project) {
     if (!active.current) return
     const state = {
       projectNotice: `已新增專案「${project.name}」`,
@@ -65,8 +68,20 @@ export default function ProjectCreatePage() {
         ? { duplicateProjectCode: project.project_code }
         : {}),
     }
+    let destination = `/projects/${project.id}`
+    if (!user.is_admin && user.management_rights.all_projects) {
+      // 管理權不等於成員；建案時指定他人為經理就回到安全摘要。
+      destination = `/overview/projects/${project.id}/tasks`
+      try {
+        const summary = await getConsoleProject(project.id)
+        if (summary?.can_open_project) destination = `/projects/${project.id}`
+      } catch {
+        /* 已建立的專案仍可從安全摘要入口查看。 */
+      }
+    }
+    if (!active.current) return
     guard.allowNavigation(() =>
-      navigate(`/projects/${project.id}`, { replace: true, state }),
+      navigate(destination, { replace: true, state }),
     )
   }
 
@@ -76,7 +91,9 @@ export default function ProjectCreatePage() {
       <BackLink state={returnState} to={returnPath}>
         {returnTo === ROUTES.projectListManage.path
           ? '返回專案管理'
-          : '返回我的專案'}
+          : returnTo === ROUTES.dashboardIndex.path
+            ? '返回全部專案'
+            : '返回我的專案'}
       </BackLink>
       <ProjectCreationForm
         isAdmin={user.is_admin}

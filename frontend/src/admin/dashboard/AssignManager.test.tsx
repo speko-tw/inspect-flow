@@ -1,0 +1,72 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { AssignManager } from './AssignManager'
+
+const api = vi.hoisted(() => ({ request: vi.fn(), search: vi.fn() }))
+vi.mock('../api', async (original) => ({
+  ...(await original<typeof import('../api')>()),
+  request: api.request,
+}))
+vi.mock('../projects/api', async (original) => ({
+  ...(await original<typeof import('../projects/api')>()),
+  searchManagerCandidates: api.search,
+}))
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.search.mockResolvedValue({
+    items: [
+      {
+        id: 'person-1',
+        username: 'demo-one',
+        name_zh: 'DEMO 一',
+        company_name: 'DEMO 公司',
+      },
+      {
+        id: 'person-2',
+        username: 'demo-two',
+        name_zh: 'DEMO 二',
+        company_name: 'DEMO 公司',
+      },
+    ],
+    hasMore: false,
+  })
+  api.request.mockResolvedValue({})
+})
+it('候選可由標籤選取，換人必須重新確認；成功才重查', async () => {
+  const changed = vi.fn()
+  render(<AssignManager projectId="demo-project" onChanged={changed} />)
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜尋經理人選' }), {
+    target: { value: 'demo' },
+  })
+  await screen.findByRole('option', { name: /DEMO 一/ })
+  const select = screen.getByLabelText('經理人選', { exact: true })
+  fireEvent.change(select, { target: { value: 'person-1' } })
+  expect(screen.getByRole('button', { name: '確認指定' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.change(select, { target: { value: 'person-2' } })
+  expect(screen.getByRole('checkbox')).not.toBeChecked()
+  expect(api.request).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(screen.getByRole('button', { name: '確認指定' }))
+  await waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
+  expect(api.request).toHaveBeenCalledWith(
+    '/projects/demo-project/manager-assignment',
+    {
+      method: 'POST',
+      body: JSON.stringify({ user_id: 'person-2' }),
+    },
+  )
+})
+it('搜尋失敗可就地重試，無候選不能送出', async () => {
+  api.search.mockRejectedValueOnce(new Error('offline'))
+  render(<AssignManager projectId="demo-project" onChanged={vi.fn()} />)
+  fireEvent.change(screen.getByRole('searchbox'), {
+    target: { value: 'demo' },
+  })
+  fireEvent.click(await screen.findByRole('button', { name: '重新搜尋' }))
+  expect(
+    await screen.findByRole('option', { name: /DEMO 一/ }),
+  ).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '確認指定' })).toBeDisabled()
+  expect(api.request).not.toHaveBeenCalled()
+})

@@ -464,3 +464,13 @@ ADM-AC50 是目前 UI 路由、登入落點及導覽權限的權威驗收；ADM-
 - 規格澄清（#1082，ADM-R50／ADM-AC50）：`/templates` 由任一專案成員、範本管理權者與 Admin 讀取；全站入口限工程師以上、範本管理權者與 Admin。審核 `/templates/suggestions/*` 仍只限範本管理權與 Admin，本人 `/settings/template-suggestions/*` 保留已登入即可讀取自己歷史的契約。兩種建議頁沿用範本子頁籤往返；舊 `/templates/from-project` 回 404。讀取權與頁籤變更不影響 ADM-R23 的 A1 預設落點。
 
 - 範圍變更（負責人指示，[#1212](https://github.com/speko-tw/inspect-flow/issues/1212#issuecomment-7974357394)，2026-12-23）：ADM-R88 的臨時密碼後備改為待接受期間隨時可用，不以寄送失敗為前提；與 AUT-R46、R62 同步。
+
+## 全部專案管理台查詢澄清（#1080）
+
+以下為既有 ADM-R02～R06、R32、R36、R62 的實作細節澄清（協調者判斷，可推翻；非負責人裁定），依 #1080 核可原型與 #1239 的生命週期口徑實作；不包含 #1109 的刪除或移出。
+
+`GET /api/v1/admin/dashboard/console` 限 Admin 或跨專案管理權，參數為 `view=projects|managers|people`、`lifecycle=current|ACTIVE|CLOSED|ARCHIVED|all`、`anomaly=overdue|stalled|undispatched|no_manager`、`sort=anomalies|name`、`q`、`project_id`、`manager_id`、`cursor`、`limit`。預設不列封存；回應為同專案範圍的 `summary`、當頁 `items` 與 `next_cursor`，不帶照片、結果、報告或其儲存／下載資訊。專案搜尋比對名稱與代號，人員搜尋比對姓名與帳號，經理搜尋比對顯示姓名；人名搜尋只影響該檢視清單，不改上方專案範圍概況。篩選切換不沿用舊游標。
+
+停滯為派出至少七天仍待開始，或開始至少七天仍進行中；待派出為非封存且未完成／未取消計畫下的草稿任務，加上沒有任何任務的計畫。結案與封存不計目前工作量、停滯、待派出與逾期；歷史完成率仍按 ADM-R03～R04。異常優先依異常種類數排序，同值按名稱、ID；人員依逾期任務與停滯件數排序。經理彙總同一專案可計入多位經理，不能跨群組加總。人員工作量仍依 ADM-R05 分開呈現，另列依指派者的逾期／停滯與依完成者的近三十天完成數。
+
+#1126 B 的頁名固定、檢視方式名稱、共用 PageHeader、inline 範圍及概況分組在本切片一併處理。已核可原型使用「新增專案」為唯一頁級主要操作，不再放重複的「專案管理」入口。專案名稱依實際內容權限進完整頁籤或最小摘要；管理權本身不授予任何專案內容權。

@@ -15,11 +15,12 @@ import DashboardTaskPage from './DashboardTaskPage'
 
 const api = vi.hoisted(() => ({
   getDashboardTask: vi.fn(),
-  listDashboardProjects: vi.fn(),
+  getConsoleProject: vi.fn(),
   listDashboardTasks: vi.fn(),
 }))
 
 vi.mock('./api', () => api)
+vi.mock('./consoleApi', () => api)
 
 const project = {
   project_id: 'project-1',
@@ -82,7 +83,7 @@ function renderAt(path: string) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  api.listDashboardProjects.mockResolvedValue({ items: [project] })
+  api.getConsoleProject.mockResolvedValue(project)
   api.listDashboardTasks.mockResolvedValue({
     items: [task],
     next_cursor: null,
@@ -157,7 +158,7 @@ describe('Dashboard 任務唯讀頁', () => {
       ...task,
       suggested_assignee: { user_id: userUuid, name_zh: null },
     }
-    api.listDashboardProjects.mockResolvedValue({ items: [] })
+    api.getConsoleProject.mockResolvedValue(null)
     api.listDashboardTasks.mockResolvedValue({
       items: [unnamed],
       next_cursor: null,
@@ -168,7 +169,7 @@ describe('Dashboard 任務唯讀頁', () => {
     expect(
       await screen.findByRole('heading', { level: 2, name: 'A 棟・二樓機房' }),
     ).toBeInTheDocument()
-    await waitFor(() => expect(api.listDashboardProjects).toHaveBeenCalled())
+    await waitFor(() => expect(api.getConsoleProject).toHaveBeenCalled())
     expect(screen.getAllByText('未指派').length).toBeGreaterThan(0)
     expect(
       screen.getByRole('heading', { level: 1, name: '這個專案' }),

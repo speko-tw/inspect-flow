@@ -1,3 +1,4 @@
+import ProjectsConsole from './ProjectsConsole'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 
@@ -41,7 +42,7 @@ function formatPerson(person: DashboardEngineer): string {
 }
 
 /** ADM-R01、ADM-R04、ADM-R05：呈現後端計算的進度與人員工作量。 */
-export default function DashboardPage({ user }: { user: CurrentUser }) {
+function ProjectProgressDashboard({ user }: { user: CurrentUser }) {
   const navigate = useNavigate()
   const globalAccess = hasGlobalDashboardAccess(user)
   const [tab, setTab] = useState<Tab>('projects')
@@ -670,3 +671,14 @@ function RetryNotice({
     </Notice>
   )
 }
+
+/** 全域管理台與成員專案進度使用各自授權的查詢入口。 */
+export default function DashboardPage({ user }: { user: CurrentUser }) {
+  return hasGlobalDashboardAccess(user) ? (
+    <ProjectsConsole user={user} />
+  ) : (
+    <ProjectProgressDashboard user={user} />
+  )
+}
+
+export { ProjectProgressDashboard }

@@ -1,0 +1,176 @@
+// #1080：真後端管理台流程與手機／桌面深淺色驗收。
+import assert from 'node:assert/strict'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { chromium } from 'playwright'
+import { demoBaseUrl } from './base-url.mjs'
+
+const base = demoBaseUrl()
+const work = process.env.DEMO_WORK_DIR
+const output = process.env.DEMO_SCREENSHOTS_DIR
+assert(work && output, '請指定本輪 DEMO 與證據目錄')
+const seed = JSON.parse(await readFile(path.join(work, 'seed-result.json'), 'utf8'))
+await mkdir(output, { recursive: true })
+const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const page = await browser.newPage()
+page.setDefaultTimeout(20000)
+const createdName = `DEMO 管理台驗收工程 ${Date.now()}`
+const outsiderName = `DEMO 非成員開案工程 ${Date.now()}`
+const measurements = []
+const errors = []
+page.on('pageerror', (error) => errors.push(error.message))
+async function ready() {
+  await page.getByRole('heading', { level: 1, name: '全部專案', exact: true }).waitFor()
+  await page.getByLabel('概況', { exact: true }).waitFor()
+}
+async function login(username, password) {
+  await page.goto(`${base}/login`)
+  await page.getByLabel('帳號名稱或 Email').fill(username)
+  await page.getByLabel('密碼', { exact: true }).fill(password)
+  await page.getByRole('button', { name: '登入', exact: true }).click()
+  await ready()
+}
+async function screenshot(label) {
+  const metrics = await page.evaluate(() => ({
+    width: innerWidth, scrollWidth: document.documentElement.scrollWidth,
+    controls: Array.from(document.querySelectorAll('.projects-console button, .projects-console a, .projects-console select, .projects-console input'))
+      .filter((node) => node.getClientRects().length)
+      .map((node) => ({ label: node.textContent || node.getAttribute('aria-label'),
+        width: node.getBoundingClientRect().width,
+        height: node.getBoundingClientRect().height })),
+  }))
+  assert(metrics.scrollWidth <= metrics.width, `${label}: 水平溢位`)
+  assert(metrics.controls.every((control) => control.width >= 44 && control.height >= 44), JSON.stringify(metrics))
+  measurements.push({ label, ...metrics })
+  await page.screenshot({ path: path.join(output, `${label}.png`), fullPage: true })
+}
+async function selectProject(name) {
+  await page.getByLabel('搜尋專案', { exact: true }).fill(name)
+  await page.getByRole('link', { name, exact: true }).waitFor()
+}
+async function action(label) {
+  const panel = page.getByLabel('專案生命週期')
+  await panel.getByRole('button', { name: label, exact: true }).click()
+  await panel.getByRole('button', { name: '取消', exact: true }).waitFor()
+  return panel
+}
+try {
+  await login('admin', 'DemoAdmin2026')
+  const candidate = await page.request.get(`${base}/api/v1/users/${seed.users.no_access}`)
+  assert.equal(candidate.status(), 200)
+  if (!(await candidate.json()).is_active) {
+    const restored = await page.request.post(`${base}/api/v1/users/${seed.users.no_access}:reactivate`, { data: { restore: {} } })
+    assert.equal(restored.status(), 200, await restored.text())
+  }
+  await page.context().clearCookies()
+  await login('demo-manager', 'DemoManager2026')
+  for (const width of [375, 1280]) {
+    for (const colorScheme of ['light', 'dark']) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.emulateMedia({ colorScheme })
+      for (const [view, label] of [['依專案', 'projects'], ['依專案經理', 'managers'], ['依人員', 'people']]) {
+        const response = page.waitForResponse((response) => response.url().includes('/admin/dashboard/console?') && response.status() === 200)
+        if (view === '依專案') await page.goto(`${base}/overview`)
+        else await page.getByRole('button', { name: view, exact: true }).click()
+        await response
+        await ready()
+        await page.getByRole('table').waitFor()
+        await screenshot(`${width}-${colorScheme}-${label}`)
+      }
+    }
+  }
+  await page.setViewportSize({ width: 360, height: 900 })
+  await page.goto(`${base}/overview`)
+  await ready()
+  await page.getByRole('table').waitFor()
+  await screenshot('360-dark-projects')
+  const projectLink = page.locator('.projects-console .data-table a').first()
+  assert.match(await projectLink.getAttribute('href'), /^\/overview\/projects\//)
+  await projectLink.click()
+  await page.getByRole('heading', { name: '進度摘要', exact: true }).waitFor()
+  await page.getByRole('heading', { name: '任務清單', exact: true }).waitFor()
+  assert.equal(await page.getByRole('link', { name: '報告', exact: true }).count(), 0)
+  const tasks = await page.request.get(`${base}/api/v1/admin/dashboard/projects/${seed.projects.B}/tasks`)
+  assert.equal(tasks.status(), 200)
+  const taskItems = (await tasks.json()).items
+  assert(taskItems.length > 0)
+  for (const task of taskItems) assert.deepEqual(Object.keys(task).sort(),
+    ['task_id', 'name', 'status', 'plan_archived', 'location', 'suggested_assignee'].sort())
+  // 新增由正式畫面操作，經理選擇自己；另一案選他人驗非成員導向。
+  await page.getByRole('link', { name: '全部專案', exact: true }).first().click()
+  await ready()
+  await page.getByRole('link', { name: '新增專案', exact: true }).click()
+  await page.getByLabel('專案代號', { exact: false }).fill('DEMO-1080')
+  await page.getByLabel('工程名稱', { exact: false }).fill(createdName)
+  await page.getByLabel('業主', { exact: false }).fill('DEMO 示範公司')
+  await page.getByLabel('整體工程地點', { exact: false }).fill('DEMO 示範工區')
+  await page.getByRole('button', { name: '新增專案', exact: true }).click()
+  await page.getByRole('heading', { level: 1, name: /DEMO/ }).waitFor()
+  await page.getByRole('link', { name: '全部專案', exact: true }).first().click()
+  await ready()
+  await selectProject(createdName)
+  await page.getByRole('button', { name: '管理專案', exact: true }).click()
+  let panel = await action('結案專案')
+  await panel.getByRole('button', { name: '結案專案', exact: true }).click()
+  await page.getByText('已更新專案。', { exact: true }).waitFor()
+  await ready()
+  await page.getByRole('button', { name: '管理專案', exact: true }).click()
+  panel = await action('封存專案')
+  await panel.getByRole('button', { name: '封存專案', exact: true }).click()
+  await page.getByText('已更新專案。', { exact: true }).waitFor()
+  await ready()
+  await page.getByLabel('專案狀態').selectOption('ARCHIVED')
+  await page.getByRole('link', { name: createdName, exact: true }).waitFor()
+  await page.getByRole('button', { name: '管理專案', exact: true }).click()
+  panel = await action('恢復專案')
+  await panel.getByLabel('恢復原因（必填）').fill('DEMO 需要重新處理')
+  await panel.getByRole('button', { name: '恢復專案', exact: true }).click()
+  await page.getByText('已更新專案。', { exact: true }).waitFor()
+  await page.getByLabel('專案狀態').selectOption('CLOSED')
+  await page.getByRole('link', { name: createdName, exact: true }).waitFor()
+  await page.getByRole('button', { name: '管理專案', exact: true }).click()
+  panel = await action('恢復專案')
+  await panel.getByLabel('恢復原因（必填）').fill('DEMO 恢復現場查核')
+  await panel.getByRole('button', { name: '恢復專案', exact: true }).click()
+  await page.getByText('已更新專案。', { exact: true }).waitFor()
+  // 建案指定他人，成功後不得誤入專案內容；候選仍經正式搜尋。
+  await page.getByLabel('專案狀態').selectOption('current')
+  await page.getByRole('link', { name: '新增專案', exact: true }).click()
+  await page.getByLabel('專案代號', { exact: false }).fill('DEMO-1080-OTHER')
+  await page.getByLabel('工程名稱', { exact: false }).fill(outsiderName)
+  await page.getByLabel('業主', { exact: false }).fill('DEMO 示範公司')
+  await page.getByLabel('整體工程地點', { exact: false }).fill('DEMO 示範工區')
+  await page.getByRole('searchbox', { name: '搜尋人員' }).fill('demo-no-access')
+  await page.locator('#manager-user option').filter({ hasText: 'demo-no-access' }).waitFor({ state: 'attached' })
+  await page.locator('#manager-user').selectOption(seed.users.no_access)
+  await page.getByRole('button', { name: '新增專案', exact: true }).click()
+  await page.getByRole('heading', { name: '進度摘要', exact: true }).waitFor()
+  assert.match(page.url(), /\/overview\/projects\/.+\/tasks$/)
+  await page.context().clearCookies()
+  await login('admin', 'DemoAdmin2026')
+  await selectProject(outsiderName)
+  const adminLink = page.getByRole('link', { name: outsiderName, exact: true })
+  assert.match(await adminLink.getAttribute('href'), /^\/projects\//)
+  // 只用正式 API 準備沒有啟用經理的既有專案，再從畫面補指定。
+  const disable = await page.request.put(`${base}/api/v1/users/${seed.users.no_access}/active`, { data: { is_active: false } })
+  assert.equal(disable.status(), 200, await disable.text())
+  await page.context().clearCookies()
+  await login('demo-manager', 'DemoManager2026')
+  await selectProject(outsiderName)
+  await page.getByRole('button', { name: '指定專案經理', exact: true }).click()
+  const assignment = page.getByRole('region', { name: '指定專案經理', exact: true })
+  await assignment.getByRole('searchbox', { name: '搜尋經理人選' }).fill('demo-field-b')
+  await assignment.locator('option').filter({ hasText: 'demo-field-b' }).waitFor({ state: 'attached' })
+  await assignment.getByLabel('經理人選', { exact: true }).selectOption(seed.users.field_b)
+  await assignment.getByRole('checkbox').check()
+  await assignment.getByRole('button', { name: '確認指定', exact: true }).click()
+  await page.getByText('已更新專案。', { exact: true }).waitFor()
+  await ready()
+  await page.getByRole('table').waitFor()
+  await screenshot('360-dark-assigned-manager')
+  assert.deepEqual(errors, [])
+  await writeFile(path.join(output, 'measurements.json'), JSON.stringify({ measurements, errors }, null, 2))
+  console.log('PASS：三檢視、非成員投影、新增與可逆生命週期、14 張截圖及指定經理及觸控／溢位量測')
+} finally {
+  await browser.close()
+}

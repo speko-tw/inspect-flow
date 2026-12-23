@@ -10,7 +10,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { currentUserFixture } from '../../testing/contractFixtures'
-import DashboardPage from './DashboardPage'
+import { ProjectProgressDashboard as DashboardPage } from './DashboardPage'
 
 const navigateMock = vi.hoisted(() => vi.fn())
 
