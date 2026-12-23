@@ -24,6 +24,11 @@
   min-width: 0;
 }
 
+.audit-filters .audit-search {
+  width: max-content;
+  min-height: var(--control-input-height);
+}
+
 /* Safari 的空 datetime-local 會畫成灰色的「現在時間」，像是已填值；
    用提示說明留空的意思，有值時再給清除鈕。 */
 .audit-datetime-hint {
@@ -212,6 +217,10 @@
 
 /* 表格外框、表頭與手機列卡由 DataTable（UDS-R33）負責，這裡只處理
    本頁儲存格內的內容。 */
+.audit-table tr:last-child > td {
+  border-bottom: 1px solid var(--color-border);
+}
+
 .audit-table h2 {
   margin: 0 0 var(--space-1);
   font-size: var(--font-size-h3);

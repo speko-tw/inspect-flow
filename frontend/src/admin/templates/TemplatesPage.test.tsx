@@ -666,7 +666,7 @@ describe('TemplatesPage', () => {
     render(<TemplatesPage canManage />)
     await openSystem()
     fireEvent.click(screen.getByRole('button', { name: '新增查核項目' }))
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     const cards = document.querySelectorAll('.tpl-point-card')
     expect(cards[0]).not.toHaveAttribute('open')
     expect(cards[1]).toHaveAttribute('open')
@@ -692,8 +692,8 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
       target: { value: '管線查核' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     fireEvent.change(document.getElementById('point-1-title')!, {
       target: { value: '已完成' },
     })
@@ -727,8 +727,8 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
       target: { value: '管線查核' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     fireEvent.change(document.getElementById('point-1-title')!, {
       target: { value: '已完成' },
     })
@@ -768,8 +768,8 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
       target: { value: '管線查核' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     fireEvent.change(document.getElementById('point-1-title')!, {
       target: { value: '已完成' },
     })
@@ -799,8 +799,8 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
       target: { value: '管線查核' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     fireEvent.change(document.getElementById('point-1-title')!, {
       target: { value: '已完成' },
     })
@@ -828,9 +828,9 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
       target: { value: '管線查核' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     fireEvent.change(document.getElementById('point-1-title')!, {
       target: { value: '已完成' },
     })
@@ -1415,7 +1415,7 @@ describe('TemplatesPage', () => {
     expect(
       await screen.findAllByText('請至少新增一個查核項次'),
     ).not.toHaveLength(0)
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     fireEvent.change(screen.getByLabelText(/項次標題/), {
       target: { value: '外觀' },
     })
@@ -1635,7 +1635,7 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/^上限/), {
       target: { value: '3' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     fireEvent.change(screen.getAllByLabelText(/項次標題/)[1], {
       target: { value: '寬度' },
     })
@@ -1821,24 +1821,24 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/^上限/), {
       target: { value: '3' },
     })
-    fireEvent.change(screen.getByLabelText(/照片至少幾張/), {
+    fireEvent.change(screen.getByLabelText(/至少照片數/), {
       target: { value: '1001' },
     })
     fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
 
     expect(await screen.findAllByText('數值超出允許範圍。')).toHaveLength(2)
-    expect(screen.getByLabelText(/照片至少幾張/)).toHaveAttribute(
+    expect(screen.getByLabelText(/至少照片數/)).toHaveAttribute(
       'aria-invalid',
       'true',
     )
 
-    fireEvent.change(screen.getByLabelText(/照片至少幾張/), {
+    fireEvent.change(screen.getByLabelText(/至少照片數/), {
       target: { value: '2' },
     })
     await waitFor(() =>
       expect(screen.queryAllByText('數值超出允許範圍。')).toHaveLength(0),
     )
-    expect(screen.getByLabelText(/照片至少幾張/)).toHaveAttribute(
+    expect(screen.getByLabelText(/至少照片數/)).toHaveAttribute(
       'aria-invalid',
       'false',
     )

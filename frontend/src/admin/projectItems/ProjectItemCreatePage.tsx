@@ -545,14 +545,14 @@ function ProjectItemCreateEditor({
   const statusText =
     persistence.savedAt && dirty && !persistence.suspended
       ? `草稿已暫存 ${timeFormat.format(persistence.savedAt)}`
-      : persistence.notice || '草稿只保存在本機，不會新增項目。'
+      : persistence.notice || ''
 
   return (
     <section className="project-item-create" aria-label="新增專案查核項目">
       <div className="project-item-create__body">
         <h1>新增專案查核項目</h1>
         <p className="tpl-hint muted-text">
-          在本專案整理多個查核項次；完成後一次新增。範本庫仍可用於其他專案。
+          可直接在本專案新增查核項目，也可以從範本庫套用項目。
         </p>
         <form noValidate onSubmit={submit}>
           <fieldset disabled={busy} className="project-item-create__fieldset">
@@ -579,9 +579,6 @@ function ProjectItemCreateEditor({
                 }}
               />
               <FieldError id={TITLE_ERROR_ID}>{titleError}</FieldError>
-            </div>
-            <div className="project-item-create__notice" role="note">
-              尚未新增，資料只存在這台裝置；沒按「新增查核項目」就不會存進系統。離開頁面時仍會提醒。
             </div>
             <PointGrid
               rows={draft.rows}

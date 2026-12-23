@@ -2,7 +2,13 @@
 // 郵件啟用時新增人員不顯示密碼也不擋離頁；詳情可重寄、撤銷、改用
 // 臨時密碼，狀態與清單標籤跟著更新。
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { useLocation, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -187,6 +193,17 @@ describe('新增人員走邀請', () => {
       screen.queryByRole('heading', { name: '臨時密碼抄下了嗎？' }),
     ).toBeNull()
   })
+
+  it('停用狀態優先於尚未接受邀請，詳情不並列兩個狀態', async () => {
+    stubBackend({
+      ...pendingQueued,
+      is_active: false,
+    })
+    renderPeople('/accounts/new-person')
+    const profile = await screen.findByRole('region', { name: '基本資料' })
+    expect(within(profile).getByText('已停用')).toBeVisible()
+    expect(within(profile).queryByText('待接受邀請')).toBeNull()
+  })
 })
 
 describe('人員詳情的邀請操作', () => {
@@ -245,7 +262,7 @@ describe('人員詳情的邀請操作', () => {
       expect(shown).toHaveBeenCalledWith(
         'new.person',
         '12345678901234567890',
-        'reset',
+        'invitation',
         '新進人員',
       ),
     )

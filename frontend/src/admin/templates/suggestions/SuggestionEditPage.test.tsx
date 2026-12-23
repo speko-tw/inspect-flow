@@ -271,7 +271,7 @@ describe('TPL-R32 審核者修改待審內容', () => {
     renderEdit('review', WU.id, detail, revisions)
     vi.mocked(saveRevision).mockResolvedValue(saveResult(makeRevision(2)))
     await screen.findByText(/目前已存第 1 版/)
-    fireEvent.change(screen.getAllByLabelText(/照片至少幾張/)[0], {
+    fireEvent.change(screen.getAllByLabelText(/至少照片數/)[0], {
       target: { value: '3' },
     })
     fireEvent.click(screen.getAllByRole('button', { name: '下移欄位' })[0])

@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { Link, useLocation } from 'react-router'
 
 import { ROUTES } from '../../routes'
@@ -54,6 +61,13 @@ const SECTION_PERMISSIONS: Record<ProjectSection, string[]> = {
 /** 依 ADM-R17 限定專案首頁與正式區段的路由識別字。 */
 export type ProjectSection = (typeof SECTIONS)[number]['id'] | 'zones'
 
+const ProjectCodeContext = createContext<string | null>(null)
+
+/** 讓專案區段沿用外殼已載入的代號，不追加權限或 API 讀取。 */
+export function useProjectCode(): string | null {
+  return useContext(ProjectCodeContext)
+}
+
 /**
  * 依 ADM-R17 篩選專案區段入口並提供共用頁面外殼。
  * 無對應讀取權限的入口不顯示；實際存取仍由區段 API 驗證。
@@ -96,9 +110,11 @@ export default function ProjectSectionShell({
     highlightedItemIds?: unknown
     highlightSource?: unknown
     returnTo?: unknown
+    projectListReturnTo?: unknown
     returnQuery?: unknown
   } | null
   const sectionBackTo =
+    routeState?.projectListReturnTo === ROUTES.projectListManage.path ||
     routeState?.returnTo === ROUTES.projectListManage.path
       ? ROUTES.projectListManage.path
       : ROUTES.adminProjects.path
@@ -205,73 +221,78 @@ export default function ProjectSectionShell({
   )
 
   return (
-    <div className="project-home-layout">
-      <header className="project-home-header">
-        <nav aria-label="麵包屑" className="project-breadcrumbs">
-          <ol>
-            <li>
-              <Link
-                state={backState ?? sectionBackState}
-                to={backTo ?? sectionBackTo}
-              >
-                {backLabel?.replace(/^返回/, '') ?? sectionBackLabel}
-              </Link>
-            </li>
-            <li>
-              {activeSection === 'home' ? (
-                <span aria-current="page">
-                  {project?.project_code ?? '專案'}
-                </span>
-              ) : (
-                <Link
-                  to={ROUTES.projectHome.path.replace(':projectId', projectId)}
-                >
-                  {project?.project_code ?? '專案'}
-                </Link>
-              )}
-            </li>
-            {activeSection !== 'home' && (
+    <ProjectCodeContext.Provider value={project?.project_code ?? null}>
+      <div className="project-home-layout">
+        <header className="project-home-header">
+          <nav aria-label="麵包屑" className="project-breadcrumbs">
+            <ol>
               <li>
-                <span aria-current="page">{currentSection.label}</span>
+                <Link
+                  state={backState ?? sectionBackState}
+                  to={backTo ?? sectionBackTo}
+                >
+                  {backLabel?.replace(/^返回/, '') ?? sectionBackLabel}
+                </Link>
               </li>
+              <li>
+                {activeSection === 'home' ? (
+                  <span aria-current="page">
+                    {project?.project_code ?? '專案'}
+                  </span>
+                ) : (
+                  <Link
+                    to={ROUTES.projectHome.path.replace(
+                      ':projectId',
+                      projectId,
+                    )}
+                  >
+                    {project?.project_code ?? '專案'}
+                  </Link>
+                )}
+              </li>
+              {activeSection !== 'home' && (
+                <li>
+                  <span aria-current="page">{currentSection.label}</span>
+                </li>
+              )}
+            </ol>
+          </nav>
+          <h1>
+            {project ? (
+              <>
+                <span className="project-title-code">
+                  {`${project.project_code}｜`}
+                </span>
+                <span className="project-title-name">{project.name}</span>
+              </>
+            ) : (
+              '專案'
             )}
-          </ol>
-        </nav>
-        <h1>
-          {project ? (
-            <>
-              <span className="project-title-code">
-                {`${project.project_code}｜`}
-              </span>
-              <span className="project-title-name">{project.name}</span>
-            </>
-          ) : (
-            '專案'
-          )}
-        </h1>
-      </header>
-      <button
-        aria-expanded={menuOpen}
-        aria-controls="project-mobile-sections"
-        aria-label={`切換專案頁面，目前在${currentSection.label}`}
-        className="project-section-menu-button"
-        ref={triggerRef}
-        onClick={() => setMenuOpen((open) => !open)}
-        type="button"
-      >
-        {currentSection.label} {menuOpen ? '▴' : '▾'}
-      </button>
-      <div
-        className="project-section-tabs"
-        hidden={mobile && !menuOpen}
-        id="project-mobile-sections"
-        ref={navigationRef}
-      >
-        {navigation}
+          </h1>
+        </header>
+        <button
+          aria-expanded={menuOpen}
+          aria-controls="project-mobile-sections"
+          aria-label={`切換專案頁面，目前在${currentSection.label}`}
+          className="project-section-menu-button"
+          ref={triggerRef}
+          onClick={() => setMenuOpen((open) => !open)}
+          type="button"
+        >
+          {currentSection.label} {menuOpen ? '▴' : '▾'}
+        </button>
+        <div
+          className="project-section-tabs"
+          hidden={mobile && !menuOpen}
+          id="project-mobile-sections"
+          ref={navigationRef}
+        >
+          {navigation}
+        </div>
+        <div className="project-home-body">
+          <div className="project-section-content">{children}</div>
+        </div>
       </div>
-      <div className="project-home-body">
-        <div className="project-section-content">{children}</div>
-      </div>
-    </div>
+    </ProjectCodeContext.Provider>
   )
 }

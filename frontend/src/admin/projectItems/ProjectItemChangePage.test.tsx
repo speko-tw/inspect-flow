@@ -500,7 +500,7 @@ describe('ProjectItemChangePage', () => {
     renderPage(api)
     await screen.findByLabelText('查核項目名稱')
     expect(screen.queryByRole('radio', { name: reinspectChoice })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     const pointTitles = await screen.findAllByLabelText('項次標題')
     await waitFor(() => expect(pointTitles[1]).toHaveFocus())
     fireEvent.change(pointTitles[1], {
@@ -593,7 +593,7 @@ describe('ProjectItemChangePage', () => {
     const api = apiWith({ loadPreview: vi.fn(async () => assigned) })
     renderPage(api)
     await screen.findByLabelText('查核項目名稱')
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     const pointTitles = await screen.findAllByLabelText('項次標題')
     fireEvent.change(pointTitles.at(-1)!, { target: { value: '新增點位' } })
     expect(
@@ -632,7 +632,7 @@ describe('ProjectItemChangePage', () => {
     const api = apiWith({ loadPreview: vi.fn(async () => assigned) })
     renderPage(api)
     await screen.findByLabelText('查核項目名稱')
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     const pointTitles = await screen.findAllByLabelText('項次標題')
     fireEvent.change(pointTitles.at(-1)!, { target: { value: '新增點位' } })
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
@@ -1102,7 +1102,7 @@ describe('ProjectItemChangePage', () => {
     expect(cards()[2].open).toBe(false)
     fireEvent.change(title, { target: { value: '修正第一項次' } })
     expect(cards()[2].open).toBe(false)
-    fireEvent.change(screen.getAllByLabelText('照片至少幾張')[0], {
+    fireEvent.change(screen.getAllByLabelText('至少照片數')[0], {
       target: { value: '0' },
     })
     expect(cards()[2].open).toBe(false)
@@ -1477,7 +1477,7 @@ describe('ProjectItemChangePage review round 2', () => {
       within(firstDialog).getByRole('radio', { name: noReinspectChoice }),
     )
     fireEvent.click(within(firstDialog).getByRole('button', { name: '取消' }))
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     const pointTitles = await screen.findAllByLabelText('項次標題')
     fireEvent.change(pointTitles.at(-1)!, { target: { value: '新增點位' } })
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
@@ -1632,7 +1632,7 @@ describe('ProjectItemChangePage review round 2', () => {
     })
     renderPage(api)
     await screen.findByLabelText('查核項目名稱')
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     const titles = await screen.findAllByLabelText('項次標題')
     fireEvent.change(titles[1], { target: { value: '新增點位' } })
     await confirm('yes')
@@ -1660,7 +1660,7 @@ describe('ProjectItemChangePage review round 2', () => {
   it('keys a new point error by its own client key', async () => {
     renderPage(apiWith())
     await screen.findByLabelText('查核項目名稱')
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     const titles = await screen.findAllByLabelText('項次標題')
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
     await waitFor(() => expect(titles[1]).toHaveFocus())
@@ -1699,13 +1699,13 @@ describe('W-P1c 修改內容與重查選擇', () => {
     ['項目說明', '不同說明'],
     ['項次標題', '不同點位'],
     ['標準文字', '不同標準'],
-    ['照片至少幾張', '2'],
+    ['至少照片數', '2'],
   ])('純改名再修改 %s 時取消隱含預設', async (label, value) => {
     const api = apiWith()
     renderPage(api)
     const title = await screen.findByLabelText('查核項目名稱')
     fireEvent.change(title, { target: { value: '純改名' } })
-    if (label === '照片至少幾張') {
+    if (label === '至少照片數') {
       fireEvent.change(screen.getByLabelText('項目說明'), {
         target: { value: '不同說明' },
       })
@@ -1872,10 +1872,10 @@ describe('ProjectItemChangePage 修改頁止血（IP-R35）', () => {
     expect(screen.queryByRole('heading', { name: /^編輯「/ })).toBeNull()
   })
 
-  it('按「再填一個項次」後不填就離開，不跳出離頁確認', async () => {
+  it('按「新增項次」後不填就離開，不跳出離頁確認', async () => {
     renderPage(apiWith())
     await screen.findByLabelText('查核項目名稱')
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
     expect(await screen.findAllByLabelText('項次標題')).toHaveLength(2)
 
     fireEvent.click(
@@ -1891,12 +1891,12 @@ describe('ProjectItemChangePage 修改頁止血（IP-R35）', () => {
     async (field) => {
       renderPage(apiWith())
       await screen.findByLabelText('查核項目名稱')
-      fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+      fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
       if (field === '標題') {
         const titles = await screen.findAllByLabelText('項次標題')
         fireEvent.change(titles[1], { target: { value: '新點位' } })
       } else {
-        const photos = await screen.findAllByLabelText(/照片至少幾張/)
+        const photos = await screen.findAllByLabelText(/至少照片數/)
         fireEvent.change(photos[1], { target: { value: '3' } })
       }
       fireEvent.click(

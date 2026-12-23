@@ -278,6 +278,13 @@ function payloadOf(entry: AuditLogEntry): Record<string, unknown> {
 
 /** 事件的白話名稱；停用與啟用共用一個事件碼，依改後狀態分開說。 */
 export function eventLabel(entry: AuditLogEntry): string {
+  if (entry.event_type === 'project_member.roles_changed') {
+    const before = entry.before as { role?: unknown } | null
+    const after = entry.after as { role?: unknown } | null
+    if (before?.role === null && typeof after?.role === 'string') {
+      return '加入專案'
+    }
+  }
   if (entry.event_type === 'user.active_changed') {
     const active = (entry.after as { is_active?: unknown } | null)?.is_active
     if (active === true) return '啟用人員'

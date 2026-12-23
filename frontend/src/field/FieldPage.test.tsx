@@ -159,6 +159,9 @@ describe('今日任務首頁', () => {
     await waitFor(() => expect(fieldTaskCalls(fetcher)).toHaveLength(2))
     expect(screen.getByRole('heading', { name: '全部任務' })).toBeVisible()
     expect(
+      screen.getByText('目前沒有指派給你的任務，先列出全部可查核的任務。'),
+    ).toBeVisible()
+    expect(
       screen.queryByRole('heading', { name: '我的任務' }),
     ).not.toBeInTheDocument()
     await act(async () => {

@@ -40,6 +40,27 @@ describe('稽核事件白話對照', () => {
     ).toBe(label)
   })
 
+  it('首次加入專案顯示加入專案；既有成員角色異動仍顯示調整角色', () => {
+    expect(
+      eventLabel(
+        auditLogEntryFixture({
+          event_type: 'project_member.roles_changed',
+          before: { role: null },
+          after: { role: 'engineer' },
+        }),
+      ),
+    ).toBe('加入專案')
+    expect(
+      eventLabel(
+        auditLogEntryFixture({
+          event_type: 'project_member.roles_changed',
+          before: { role: 'engineer' },
+          after: { role: 'manager' },
+        }),
+      ),
+    ).toBe('調整成員角色')
+  })
+
   it('停用與啟用的資料不全時仍給白話，不露出事件碼', () => {
     const label = eventLabel(
       auditLogEntryFixture({ event_type: 'user.active_changed', after: null }),

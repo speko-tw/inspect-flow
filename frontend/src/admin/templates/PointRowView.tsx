@@ -19,7 +19,7 @@ export const POINT_COLUMNS: Array<{ key: PointCell; label: string }> = [
   { key: 'judgment', label: '判定' },
   { key: 'standard', label: '標準內容' },
   { key: 'unit', label: '單位' },
-  { key: 'photos', label: '照片至少' },
+  { key: 'photos', label: '至少照片數' },
   { key: 'instruction', label: '說明' },
 ]
 
@@ -153,16 +153,14 @@ function PointRowViewBase({
           value={row[key]}
         />
       )
+    const formattedStandard = formatPointRowStandard(row)
     const preview =
-      key === 'standard' && row.judgment === 'numeric' && row.standard ? (
-        <small
-          className={
-            formatPointRowStandard(row) === '數值格式需修正'
-              ? 'point-grid__standard-preview is-invalid'
-              : 'point-grid__standard-preview'
-          }
-        >
-          {formatPointRowStandard(row)}
+      key === 'standard' &&
+      row.judgment === 'numeric' &&
+      row.standard &&
+      formattedStandard !== '數值格式需修正' ? (
+        <small className="point-grid__standard-preview">
+          {formattedStandard}
         </small>
       ) : null
     return {

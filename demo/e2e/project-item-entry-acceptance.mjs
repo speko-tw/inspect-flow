@@ -75,7 +75,9 @@ try {
       await shot('error')
       for (let index = 0; index < 3; index += 1) {
         if (index > 0 && width < 640) {
-          await grid.getByRole('button', { name: '＋ 新增項次' }).click()
+          await grid
+            .getByRole('button', { name: '＋ 再填一個項次' })
+            .click()
         }
         await titles.nth(index).fill(`手打項次 ${index + 1}`)
         await grid
