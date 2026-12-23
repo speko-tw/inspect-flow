@@ -21,6 +21,7 @@ vi.mock('./api', async (original) => ({
   keepDefaultName: vi.fn(),
   regenerateReport: vi.fn(),
   issueReport: vi.fn(),
+  reviseReport: vi.fn(),
   discardReport: vi.fn(),
   getReportPreviewSources: vi.fn(),
 }))
@@ -245,15 +246,140 @@ it('換到另一份報告時顯示載入中，不閃出上一份的內容', asyn
   expect(screen.queryByText('報告詳情')).toBeNull()
 })
 
-it('產生成功：訊息在按鈕旁，焦點移到預覽區', async () => {
+it('產生成功：訊息在核發操作區內，焦點留在訊息而不是頁底', async () => {
   vi.mocked(api.getReport).mockResolvedValue(generated)
   vi.mocked(api.regenerateReport).mockResolvedValue({} as never)
   render(page('/projects/p1/reports?report=r1'))
   fireEvent.click(await screen.findByRole('button', { name: '重新產生' }))
-  expect(await screen.findByText(/預覽已產生/)).toBeInTheDocument()
-  await waitFor(() =>
-    expect(document.activeElement).toBe(screen.getByLabelText('預覽')),
+  const message = await screen.findByText('預覽已產生，請下載核對。')
+  const region = screen.getByRole('region', { name: '核發與版次' })
+  expect(region).toContainElement(message)
+  await waitFor(() => expect(document.activeElement).toBe(message))
+  expect(
+    screen.queryByRole('heading', { name: '下載預覽' }),
+  ).not.toBeInTheDocument()
+})
+
+it('產生失敗與進行中的說明也在操作區內', async () => {
+  let fail!: (reason: unknown) => void
+  vi.mocked(api.getReport).mockResolvedValue(generated)
+  vi.mocked(api.regenerateReport).mockReturnValue(
+    new Promise((_, reject) => {
+      fail = reject
+    }),
   )
+  render(page('/projects/p1/reports?report=r1'))
+  fireEvent.click(await screen.findByRole('button', { name: '重新產生' }))
+  const region = screen.getByRole('region', { name: '核發與版次' })
+  expect(await screen.findByRole('button', { name: '產生中…' })).toBeDisabled()
+  expect(region).toContainElement(screen.getByText(/報告正在產生/))
+  fail(
+    new HttpError(422, 'request.validation_failed', {
+      code: 'PHOTO_UNAVAILABLE',
+    }),
+  )
+  const alert = await screen.findByRole('alert')
+  expect(region).toContainElement(alert)
+})
+
+it('核發進行中，重新產生按鈕不顯示產生中', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...generated,
+    can_issue: true,
+    snapshot_id: 's1',
+  })
+  vi.mocked(api.issueReport).mockReturnValue(new Promise(() => {}))
+  render(page('/projects/p1/reports?report=r1'))
+  fireEvent.click(await screen.findByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
+  expect(await screen.findByText(/正在核發/)).toBeVisible()
+  expect(screen.getByRole('button', { name: '重新產生' })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: '產生中…' })).toBeNull()
+  expect(screen.queryByText(/報告正在產生/)).toBeNull()
+})
+
+it('新版草稿說明：產生預覽與核發後不再出現', async () => {
+  const issued = {
+    ...generated,
+    status: 'ISSUED',
+    can_issue: true,
+    snapshot_id: 's1',
+    downloads: { docx: null, pdf: null },
+    issued_downloads: { docx: '/i.docx', pdf: '/i.pdf' },
+  }
+  const draftTwo = {
+    ...detail,
+    id: 'r2',
+    revision: 2,
+    revision_label: 'B',
+    can_issue: true,
+    can_read_history: true,
+    current_revision_label: 'A',
+  }
+  vi.mocked(api.reportHistory).mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  })
+  vi.mocked(api.getReport).mockImplementation(async (_project, id) =>
+    id === 'r2' ? draftTwo : issued,
+  )
+  vi.mocked(api.reviseReport).mockResolvedValue({ report_id: 'r2' })
+  render(page('/projects/p1/reports?report=r1'))
+  fireEvent.click(await screen.findByRole('button', { name: '出新版' }))
+  fireEvent.change(screen.getByLabelText('修訂說明'), {
+    target: { value: 'DEMO 更正' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '建立新版草稿' }))
+  expect(await screen.findByText(/新版草稿已建立/)).toBeVisible()
+  vi.mocked(api.regenerateReport).mockResolvedValue({} as never)
+  const pendingTwo = {
+    ...generated,
+    id: 'r2',
+    revision: 2,
+    revision_label: 'B',
+    can_issue: true,
+    can_read_history: true,
+    snapshot_id: 's2',
+  }
+  vi.mocked(api.getReport).mockImplementation(async (_project, id) =>
+    id === 'r2' ? pendingTwo : issued,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '產生報告' }))
+  await screen.findByText('預覽已產生，請下載核對。')
+  expect(screen.queryByText(/新版草稿已建立/)).toBeNull()
+  vi.mocked(api.issueReport).mockResolvedValue({})
+  vi.mocked(api.getReport).mockImplementation(async () => ({
+    ...issued,
+    id: 'r2',
+    revision: 2,
+    revision_label: 'B',
+  }))
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
+  await screen.findByText(/系統不會幫你寄出/)
+  expect(screen.queryByText(/新版草稿已建立/)).toBeNull()
+  expect(screen.queryByText(/請核對內容後產生預覽/)).toBeNull()
+})
+
+it('列表：已被取代與已捨棄的列不說新版草稿核發後才會取代', async () => {
+  const row = {
+    ...detail,
+    content: { items: 1, photos: 0 },
+    updated_at: '2026-12-18T03:00:00Z',
+    current_revision_label: 'B',
+    has_working_revision: true,
+  }
+  vi.mocked(api.listReports).mockResolvedValue({
+    items: [
+      { ...row, id: 'a', status: 'SUPERSEDED' },
+      { ...row, id: 'b', status: 'CANCELLED' },
+      { ...row, id: 'c', status: 'ISSUED' },
+    ],
+    next_cursor: null,
+  })
+  render(page())
+  await screen.findAllByRole('button', { name: '查看報告' })
+  expect(screen.getAllByText(/新版草稿核發後才會取代/)).toHaveLength(1)
 })
 
 it('產生期間來源被改：說表單已保存、再按一次即可，不說表單被修改', async () => {
@@ -703,6 +829,7 @@ it('核發中途封存立即收起全部寫入入口且不誤說角色不足', a
   expect(
     await screen.findByText(/專案已封存，報告只能查看與下載/),
   ).toBeVisible()
+  expect(screen.getByText(/這次沒有核發/)).toBeVisible()
   expect(screen.queryByRole('button', { name: '核發報告' })).toBeNull()
   expect(screen.queryByRole('button', { name: '重新產生' })).toBeNull()
   expect(screen.queryByText(/修改或重新產生需要專案工程師/)).toBeNull()

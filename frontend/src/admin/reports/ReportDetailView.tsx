@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 
 import { Notice } from '../../ui/Notice'
@@ -38,13 +37,15 @@ function AttemptHistory({ attempts }: { attempts: api.ReportAttemptRow[] }) {
 
 /**
  * 報告詳情：預覽、變動說明、產生紀錄與重新產生。
- * 產生成功的訊息與按鈕相鄰，成功後焦點移到預覽區（UDS-R18）。
+ * 產生的進行中、成功與失敗都放在操作區內、與按鈕相鄰，成功後焦點留在
+ * 操作區，核發與下載按鈕不會被捲出視窗（UDS-R18）。
  */
 export function ReportDetailView({
   detail,
   projectId,
   canGenerate,
   busy,
+  generating,
   failure,
   error,
   message,
@@ -65,6 +66,8 @@ export function ReportDetailView({
   projectId: string
   canGenerate: boolean
   busy: boolean
+  /** 只有「重新產生」進行中才為 true；核發與出新版的忙碌不算。 */
+  generating: boolean
   failure: GenerationFailure | null
   error: string
   message: string
@@ -82,10 +85,6 @@ export function ReportDetailView({
   onUncertainChange: (uncertain: boolean) => void
 }) {
   const formal = ['ISSUED', 'SUPERSEDED'].includes(detail.status)
-  const previewRef = useRef<HTMLElement>(null)
-  useEffect(() => {
-    if (generatedTick > 0) previewRef.current?.focus()
-  }, [generatedTick])
   const hasPreview = Boolean(detail.downloads.docx || detail.downloads.pdf)
   const old = detail.preview_form
   const issues = detail.selection_issues ?? []
@@ -94,6 +93,10 @@ export function ReportDetailView({
   const changes = detail.changes ?? []
   const attempts = detail.attempts ?? []
   const editable = EDITABLE.includes(detail.status)
+  // 「已建立／已儲存草稿，請產生預覽」只在還沒產生預覽的草稿階段成立；
+  // 狀態前進（預覽、待核發、核發）後就不再成立。
+  const showRevisionMessage =
+    ['DRAFT', 'EXPIRED'].includes(detail.status) && !hasPreview
 
   return (
     <section className="report-workspace">
@@ -129,9 +132,39 @@ export function ReportDetailView({
           onArchived={onArchived}
           onUncertainChange={onUncertainChange}
           onReselect={onReselect}
+          operationNotice={
+            <>
+              {generating && (
+                <Notice variant="info" autoReveal={false}>
+                  報告正在產生，完成時間依內容而定。離開可能中斷連線；可從列表查看結果，未完成時再重試。
+                </Notice>
+              )}
+              {detail.status === 'GENERATING' && !busy && (
+                <Notice variant="info" autoReveal={false}>
+                  報告仍在產生，完成時間依內容而定。此頁會自動更新；逾時後可重試。
+                </Notice>
+              )}
+              {message && (
+                <Notice
+                  variant="success"
+                  focusResult
+                  requestKey={generatedTick}
+                >
+                  {message}
+                </Notice>
+              )}
+              {failure && (
+                <GenerationFailureNotice
+                  failure={failure}
+                  onReselect={onReselect}
+                />
+              )}
+              {error && <Notice variant="error">{error}</Notice>}
+            </>
+          }
           previewNotice={
             <>
-              {revisionMessage && (
+              {revisionMessage && showRevisionMessage && (
                 <Notice variant="success">{revisionMessage}</Notice>
               )}
               {detail.preview_stale && hasPreview && (
@@ -183,11 +216,15 @@ export function ReportDetailView({
                   <button
                     className="btn-primary"
                     disabled={busy}
-                    aria-busy={busy}
+                    aria-busy={generating}
                     type="button"
                     onClick={onGenerate}
                   >
-                    {busy ? '產生中…' : hasPreview ? '重新產生' : '產生報告'}
+                    {generating
+                      ? '產生中…'
+                      : hasPreview
+                        ? '重新產生'
+                        : '產生報告'}
                   </button>
                   <button type="button" disabled={busy} onClick={onEditForm}>
                     {hasPreview ? '修改報告表單' : '繼續填寫'}
@@ -235,12 +272,7 @@ export function ReportDetailView({
           </Notice>
         )}
         {hasPreview && (
-          <section
-            className="report-preview-grid"
-            aria-label="預覽"
-            ref={previewRef}
-            tabIndex={-1}
-          >
+          <section className="report-preview-grid" aria-label="預覽">
             <div className="report-paper" aria-label="產製當時的報告文字">
               <strong>
                 {old?.text_fields?.['header.project.name'] ?? '預覽文件'}
@@ -250,7 +282,6 @@ export function ReportDetailView({
               <span>預覽</span>
             </div>
             <div>
-              <h3>下載預覽</h3>
               <p>
                 以產製當時的資料為準，尚未核發。要列印請先下載 PDF， 再以 PDF
                 閱讀器列印。
@@ -283,21 +314,6 @@ export function ReportDetailView({
             </dl>
           </details>
         )}
-        {busy && (
-          <Notice variant="info" autoReveal={false}>
-            報告正在產生，完成時間依內容而定。離開可能中斷連線；可從列表查看結果，未完成時再重試。
-          </Notice>
-        )}
-        {detail.status === 'GENERATING' && !busy && (
-          <Notice variant="info" autoReveal={false}>
-            報告仍在產生，完成時間依內容而定。此頁會自動更新；逾時後可重試。
-          </Notice>
-        )}
-        {message && <Notice variant="success">{message}</Notice>}
-        {failure && (
-          <GenerationFailureNotice failure={failure} onReselect={onReselect} />
-        )}
-        {error && <Notice variant="error">{error}</Notice>}
       </section>
       {canGenerate && editable && (
         <Link to={`/projects/${projectId}/inspection-items`}>

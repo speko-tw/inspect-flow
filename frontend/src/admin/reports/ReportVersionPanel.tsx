@@ -10,7 +10,7 @@ import {
 } from '../../ui/navigation'
 import { useSubmitGuard } from '../../ui/submitGuard'
 import * as api from './api'
-import { formatTime, STATUS_LABELS } from './format'
+import { formatTime, STATUS_LABELS, templateLabel } from './format'
 import { ARCHIVED_MESSAGE } from './errors'
 import { describeGenerationError, type GenerationFailure } from './generation'
 
@@ -27,6 +27,7 @@ export function ReportVersionPanel({
   onReselect,
   actions,
   previewNotice,
+  operationNotice,
 }: {
   detail: api.ReportDetail
   projectId: string
@@ -39,6 +40,8 @@ export function ReportVersionPanel({
   onReselect?: () => void
   actions?: ReactNode
   previewNotice?: ReactNode
+  /** 重新產生的進行中、成功與失敗結果，放在操作旁，不沉到頁底。 */
+  operationNotice?: ReactNode
 }) {
   const [reviewed, setReviewed] = useState<string | null>(null)
   const [revising, setRevising] = useState(false)
@@ -54,6 +57,13 @@ export function ReportVersionPanel({
   const [historyError, setHistoryError] = useState('')
   const [issuedHere, setIssuedHere] = useState(false)
   const [historyReload, setHistoryReload] = useState(0)
+  // 進行中文字依操作種類決定；重新確認期間確認框已收起，不能看 reviewed。
+  const [operation, setOperation] = useState<'issue' | 'revise' | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  // 操作被封存拒絕時，確認框已消失，結果要留在操作旁。
+  const [archiveRefused, setArchiveRefused] = useState<
+    'issue' | 'revise' | null
+  >(null)
   const actionRegion = useRef<HTMLDivElement>(null)
   // UDS-R18：只揭露變動提示會把重產留在視窗外，改為揭露完整操作區。
   useEffect(() => {
@@ -63,8 +73,12 @@ export function ReportVersionPanel({
   const leave = useUnsavedNavigationGuard(revising && Boolean(note))
   const formal = ['ISSUED', 'SUPERSEDED'].includes(detail.status)
   const canIssue = detail.can_issue && !archived && !uncertain
-  const working = versions.find((row) =>
-    ['DRAFT', 'PENDING_ISSUE', 'GENERATING', 'EXPIRED'].includes(row.status),
+  // 只有版次高於目前這一版的工作版才算「新版」；剛核發的這一版在舊歷史
+  // 裡仍是待核發，不能把自己當成新版。
+  const working = versions.find(
+    (row) =>
+      row.revision > detail.revision &&
+      ['DRAFT', 'PENDING_ISSUE', 'GENERATING', 'EXPIRED'].includes(row.status),
   )
   const current = versions.find((row) => row.is_current)
   const hasWorking = detail.has_working_revision || Boolean(working)
@@ -115,10 +129,12 @@ export function ReportVersionPanel({
         const history = await api.reportHistory(projectId, detail.id)
         setVersions(history.items)
         setCursor(history.next_cursor)
-        const draft = history.items.find((row) =>
-          ['DRAFT', 'PENDING_ISSUE', 'GENERATING', 'EXPIRED'].includes(
-            row.status,
-          ),
+        const draft = history.items.find(
+          (row) =>
+            row.revision > latest.revision &&
+            ['DRAFT', 'PENDING_ISSUE', 'GENERATING', 'EXPIRED'].includes(
+              row.status,
+            ),
         )
         if (draft) {
           setRevising(false)
@@ -148,6 +164,8 @@ export function ReportVersionPanel({
   async function perform(kind: 'issue' | 'revise') {
     await guard.run(async () => {
       setBusy(true)
+      setOperation(kind)
+      setArchiveRefused(null)
       setMessageKey(feedbackKey)
       onBusyChange?.(true)
       setError('')
@@ -191,6 +209,7 @@ export function ReportVersionPanel({
         ) {
           setReviewed(null)
           setRevising(false)
+          setArchiveRefused(kind)
           onArchived?.()
           setError(onArchived ? '' : ARCHIVED_MESSAGE)
         } else if (caught instanceof HttpError && caught.status === 409) {
@@ -232,9 +251,40 @@ export function ReportVersionPanel({
         }
       } finally {
         setBusy(false)
+        setOperation(null)
         onBusyChange?.(false)
       }
     })
+  }
+
+  // 重新整理要一併重抓歷史，才能找回「看新版」入口；仍連不上就明說。
+  async function refreshResult() {
+    setRefreshing(true)
+    try {
+      const latest = await readLatest()
+      const history = detail.can_read_history
+        ? await api.reportHistory(projectId, detail.id)
+        : null
+      if (history) {
+        setVersions(history.items)
+        setCursor(history.next_cursor)
+        setHistoryError('')
+      }
+      setMessageKey(`${latest.id}:${latest.snapshot_id}:${latest.status}`)
+      if (
+        ['ISSUED', 'SUPERSEDED'].includes(latest.status) &&
+        detail.status === 'PENDING_ISSUE'
+      )
+        setIssuedHere(true)
+      setUncertain(false)
+      onUncertainChange?.(false)
+      setError('')
+    } catch {
+      setMessageKey(feedbackKey)
+      setError('還是連不上，目前無法確認結果。請檢查網路後再按「重新整理」。')
+    } finally {
+      setRefreshing(false)
+    }
   }
 
   const feedback = messageKey === feedbackKey && (error || failure) && (
@@ -255,17 +305,10 @@ export function ReportVersionPanel({
       {uncertain && (
         <button
           type="button"
-          onClick={() => {
-            void readLatest()
-              .then(() => {
-                setUncertain(false)
-                onUncertainChange?.(false)
-                setError('')
-              })
-              .catch(() => {})
-          }}
+          disabled={refreshing}
+          onClick={() => void refreshResult()}
         >
-          重新整理
+          {refreshing ? '重新整理中…' : '重新整理'}
         </button>
       )}
     </Notice>
@@ -381,6 +424,22 @@ export function ReportVersionPanel({
               </button>
             )}
         </div>
+        {operationNotice}
+        {busy && operation && (
+          <Notice variant="info" autoReveal={false}>
+            {operation === 'issue'
+              ? '正在核發，正式 DOCX 與 PDF 都完成後才算核發成功。'
+              : '正在建立新版草稿…'}
+          </Notice>
+        )}
+        {archived && archiveRefused && (
+          <Notice variant="error">
+            專案已封存，這次沒有
+            {archiveRefused === 'issue' ? '核發' : '建立新版'}。
+            報告只能查看與下載。
+          </Notice>
+        )}
+        {!reviewed && !revising && feedback}
       </div>
       {!detail.can_issue &&
         detail.can_read_history &&
@@ -410,7 +469,7 @@ export function ReportVersionPanel({
             {detail.review_counts?.photos ?? '—'} 張照片。
           </p>
           <p>
-            使用樣板：{detail.template_name ?? '報告樣板'}
+            使用樣板：{templateLabel(detail.template_name)}
             {detail.template_version
               ? `（版本 ${detail.template_version}）`
               : ''}
@@ -457,14 +516,6 @@ export function ReportVersionPanel({
           {feedback}
         </ConfirmBox>
       )}
-      {busy && (
-        <Notice variant="info">
-          {reviewed
-            ? '正在核發，正式 DOCX 與 PDF 都完成後才算核發成功。'
-            : '正在建立新版草稿…'}
-        </Notice>
-      )}
-      {!reviewed && !revising && feedback}
       {detail.revision_note && <p>修訂說明：{detail.revision_note}</p>}
       {historyError && (
         <Notice variant="error" autoReveal={historyReload > 0}>

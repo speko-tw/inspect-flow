@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, expect, it, vi } from 'vitest'
 
@@ -35,7 +36,11 @@ beforeEach(() => {
     next_cursor: null,
   })
 })
-function show(value = detail, archived = false) {
+function show(
+  value = detail,
+  archived = false,
+  extra: Partial<React.ComponentProps<typeof ReportVersionPanel>> = {},
+) {
   return render(
     <RouterProvider
       router={createMemoryRouter([
@@ -48,6 +53,7 @@ function show(value = detail, archived = false) {
               archived={archived}
               onChanged={update}
               onOpen={open}
+              {...extra}
             />
           ),
         },
@@ -384,3 +390,159 @@ it.each(['unknown', 'not-found'] as const)(
     expect(open).not.toHaveBeenCalled()
   },
 )
+
+const draftB = {
+  report_id: 'r2',
+  revision: 2,
+  revision_letter: 'B',
+  status: 'DRAFT',
+  is_current: false,
+  issued_at: null,
+  issued_by_name: null,
+  revision_note: 'DEMO 更正',
+}
+
+function pendingRead<T>() {
+  let release!: (value: T) => void
+  let fail!: (reason: unknown) => void
+  const promise = new Promise<T>((resolve, reject) => {
+    release = resolve
+    fail = reject
+  })
+  return { promise, release, fail }
+}
+
+it('核發回應遺失重新確認期間，說的是核發不是建立新版', async () => {
+  const latest = pendingRead<api.ReportDetail>()
+  vi.mocked(api.issueReport).mockRejectedValue(new Error('network'))
+  vi.mocked(api.getReport).mockReturnValue(latest.promise)
+  show()
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '仍要核發' }))
+  await waitFor(() => expect(api.getReport).toHaveBeenCalled())
+  expect(screen.getByText(/正在核發/)).toBeVisible()
+  expect(screen.queryByText(/正在建立新版草稿/)).toBeNull()
+  latest.release({ ...detail, status: 'ISSUED' })
+})
+
+it('建立新版回應遺失重新確認期間，說的是建立新版', async () => {
+  const latest = pendingRead<api.ReportDetail>()
+  vi.mocked(api.reviseReport).mockRejectedValue(new Error('network'))
+  vi.mocked(api.getReport).mockReturnValue(latest.promise)
+  show({ ...detail, status: 'ISSUED' })
+  fireEvent.click(screen.getByRole('button', { name: '出新版' }))
+  fireEvent.change(screen.getByLabelText('修訂說明'), {
+    target: { value: 'DEMO 更正' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '建立新版草稿' }))
+  expect(await screen.findByText(/正在建立新版草稿/)).toBeVisible()
+  expect(screen.queryByText(/正在核發/)).toBeNull()
+  latest.release({ ...detail, status: 'ISSUED' })
+})
+
+it('剛核發完，舊歷史裡自己的待核發列不算新版進行中', async () => {
+  vi.mocked(api.reportHistory).mockResolvedValue({
+    items: [
+      {
+        ...draftB,
+        report_id: 'r1',
+        revision: 1,
+        revision_letter: 'A',
+        status: 'PENDING_ISSUE',
+      },
+    ],
+    next_cursor: null,
+  })
+  show({
+    ...detail,
+    status: 'ISSUED',
+    issued_downloads: { docx: '/a.docx', pdf: '/a.pdf' },
+  })
+  await waitFor(() => expect(api.reportHistory).toHaveBeenCalled())
+  expect(screen.getByRole('button', { name: '出新版' })).toBeVisible()
+  expect(screen.queryByText(/進行中，核發前這一版仍是現行版/)).toBeNull()
+  expect(screen.queryByRole('button', { name: /看新版/ })).toBeNull()
+})
+
+it('無法確認是否建立新版，重新整理後一併重抓歷史並出現看新版', async () => {
+  vi.mocked(api.reviseReport).mockRejectedValue(new Error('network'))
+  vi.mocked(api.getReport).mockRejectedValue(new Error('offline'))
+  show({ ...detail, status: 'ISSUED' })
+  fireEvent.click(screen.getByRole('button', { name: '出新版' }))
+  fireEvent.change(screen.getByLabelText('修訂說明'), {
+    target: { value: 'DEMO 更正' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '建立新版草稿' }))
+  await screen.findByText(/無法確認是否已建立新版/)
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...detail,
+    status: 'ISSUED',
+    has_working_revision: true,
+  })
+  vi.mocked(api.reportHistory).mockResolvedValue({
+    items: [draftB],
+    next_cursor: null,
+  })
+  fireEvent.click(screen.getByRole('button', { name: '重新整理' }))
+  fireEvent.click(await screen.findByRole('button', { name: '看新版 B' }))
+  expect(open).toHaveBeenCalledWith('r2')
+})
+
+it('重新整理仍連不上時明說還是連不上，按鈕可再按', async () => {
+  vi.mocked(api.issueReport).mockRejectedValue(new Error('network'))
+  vi.mocked(api.getReport).mockRejectedValue(new Error('offline'))
+  show()
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '仍要核發' }))
+  await screen.findByText(/無法確認是否已核發/)
+  fireEvent.click(screen.getByRole('button', { name: '重新整理' }))
+  expect(await screen.findByText(/還是連不上/)).toBeVisible()
+  expect(screen.getByRole('button', { name: '重新整理' })).toBeEnabled()
+})
+
+it('核發確認框：內建樣板不顯示英文代稱，自訂樣板照實顯示', () => {
+  const view = show({
+    ...detail,
+    template_name: 'InspectFlow R2 demonstration',
+    template_version: 1,
+  })
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  expect(
+    screen.getByText('使用樣板：系統內建報告樣板（版本 1）'),
+  ).toBeVisible()
+  expect(screen.queryByText(/demonstration/)).toBeNull()
+  view.unmount()
+  show({ ...detail, template_name: '示範廠自訂樣板', template_version: 3 })
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  expect(screen.getByText('使用樣板：示範廠自訂樣板（版本 3）')).toBeVisible()
+})
+
+function ArchiveHost() {
+  const [archived, setArchived] = useState(false)
+  return (
+    <ReportVersionPanel
+      detail={detail}
+      projectId="p1"
+      archived={archived}
+      onChanged={update}
+      onOpen={open}
+      onArchived={() => setArchived(true)}
+    />
+  )
+}
+
+it('核發被封存拒絕：操作區內說明這次沒有核發', async () => {
+  vi.mocked(api.issueReport).mockRejectedValue(
+    new HttpError(409, 'project.archived'),
+  )
+  render(
+    <RouterProvider
+      router={createMemoryRouter([{ path: '/', element: <ArchiveHost /> }])}
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '仍要核發' }))
+  const note = await screen.findByText(/這次沒有核發/)
+  expect(note.closest('.report-action-region')).not.toBeNull()
+  expect(screen.queryByRole('button', { name: '核發報告' })).toBeNull()
+})

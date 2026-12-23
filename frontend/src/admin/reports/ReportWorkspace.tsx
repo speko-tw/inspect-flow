@@ -44,6 +44,8 @@ export default function ReportWorkspace({
   const [forbidden, setForbidden] = useState(false)
   const [currentId, setCurrentId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // 只有「重新產生」才顯示產生中；核發與出新版也會讓 busy 為 true。
+  const [generating, setGenerating] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [savedNote, setSavedNote] = useState('')
@@ -200,7 +202,9 @@ export default function ReportWorkspace({
     const id = detail.id
     await operation(async () => {
       setMessage('')
+      setSavedNote('')
       setFailure(null)
+      setGenerating(true)
       try {
         await api.regenerateReport(projectId, id)
         if (alive.current && currentReport.current === id) {
@@ -213,6 +217,8 @@ export default function ReportWorkspace({
           setDetail(await api.getReport(projectId, id))
           setFailure(describeGenerationError(caught))
         }
+      } finally {
+        if (alive.current) setGenerating(false)
       }
     })
   }
@@ -344,6 +350,7 @@ export default function ReportWorkspace({
           projectId={projectId}
           canGenerate={canGenerate}
           busy={busy}
+          generating={generating}
           failure={failure}
           error={error}
           message={message}
@@ -370,7 +377,10 @@ export default function ReportWorkspace({
           }}
           onBusyChange={(active) => {
             setBusy(active)
-            if (active) setMessage('')
+            if (active) {
+              setMessage('')
+              setSavedNote('')
+            }
           }}
         />
       </>

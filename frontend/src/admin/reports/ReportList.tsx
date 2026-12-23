@@ -56,7 +56,8 @@ export function ReportList({
               <div data-label="狀態">
                 <span>{STATUS_LABELS[record.status] ?? record.status}</span>
                 {record.current_revision_label &&
-                  record.has_working_revision && (
+                  record.has_working_revision &&
+                  !['SUPERSEDED', 'CANCELLED'].includes(record.status) && (
                     <p className="report-row-note">
                       版次 {record.current_revision_label}{' '}
                       仍是現行版；新版草稿核發後才會取代。
