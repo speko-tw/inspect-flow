@@ -79,7 +79,8 @@ def test_sup_ac24_behavior_and_secret_keys_are_ignored_with_warning(
         "support.api_token",
     }
     assert loaded.config.identity.display_name == "示範公司"
-    assert "password" not in loaded.profile.model_dump_json()
+    # 郵件旗標的鍵名含 password，只檢查設定檔裡被忽略的欄位名。
+    assert '"password"' not in loaded.profile.model_dump_json()
 
 
 def test_unknown_field_gets_spelling_and_case_hints(tmp_path: Path) -> None:

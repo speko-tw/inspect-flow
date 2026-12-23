@@ -15,6 +15,10 @@ export interface User {
   id: string
   username: string
   email: string | null
+  /** DOM-R96：目前 email 的驗證時間；未驗證為 null。 */
+  email_verified_at?: string | null
+  /** AUT-R60：等本人確認的新信箱。 */
+  pending_email?: string | null
   name_zh: string | null
   name_en: string | null
   company_id: string | null
@@ -296,6 +300,21 @@ export function updateUser(
   return request(`/users/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(input),
+  })
+}
+
+/**
+ * ADM-R88：系統管理員在信箱確實登記錯誤時強制更正；新舊信箱都會收到
+ * 通知，新信箱需重新驗證，對方所有登入都會失效。後端要求明確的
+ * `confirm: true`，缺少時回 422，所以這裡永遠帶上。
+ */
+export function overrideUserEmail(
+  id: string,
+  email: string,
+): Promise<UserDetail> {
+  return request(`/users/${encodeURIComponent(id)}/email-overrides`, {
+    method: 'POST',
+    body: JSON.stringify({ email, confirm: true }),
   })
 }
 

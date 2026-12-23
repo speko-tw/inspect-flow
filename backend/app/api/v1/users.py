@@ -33,8 +33,15 @@ from app.auth.access import (
     require_all_projects_management,
     require_people_management,
 )
+from app.auth.account_mail import (
+    email_in_use,
+    normalize_email,
+    override_email,
+    start_email_change,
+)
 from app.auth.dependencies import get_db
 from app.auth.password_service import PasswordLengthError, set_password
+from app.mail.settings import get_mail_settings
 from app.models import (
     Company,
     Project,
@@ -127,6 +134,9 @@ class UserResponse(BaseModel):
     is_admin: bool
     is_system: bool
     deleted_at: datetime | None = None
+    # DOM-R96：可管理帳號者看得到驗證狀態與待本人確認的信箱。
+    email_verified_at: datetime | None = None
+    pending_email: str | None = None
 
 
 class UserListItemResponse(UserResponse):
@@ -849,9 +859,109 @@ def edit_user(
     ):
         raise APIError(ErrorCode.USER_BUILTIN_PROTECTED, 422)
 
+    # AUT-R60、ADM-R88：郵件啟用時，已啟用帳號的 email 不能被直接覆寫，
+    # 改成待本人確認；人員管理權不能用欄位更新繞過。
+    pending_email = _pending_email_request(user, fields)
+    if pending_email is not None:
+        fields.pop("email")
+
+    def apply_edit() -> User:
+        updated_user = (
+            update_user_manual(db, user, **fields) if fields else user
+        )
+        if pending_email is not None:
+            if email_in_use(db, pending_email, updated_user):
+                raise APIError(ErrorCode.USER_EMAIL_CONFLICT, 409)
+            start_email_change(
+                db,
+                updated_user,
+                pending_email,
+                # 已登入的管理者：限流看帳號與收件信箱，不另計來源 IP。
+                None,
+                get_mail_settings(),
+            )
+        return updated_user
+
+    try:
+        updated = write_call(apply_edit, error_mapper=management_api_error)
+        return _serialize_user_page(db, [updated])[0]
+    except _USER_BUSINESS_ERRORS as exc:
+        raise _user_error(exc) from exc
+
+
+def _pending_email_request(user: User, fields: dict[str, Any]) -> str | None:
+    """回傳需走「待本人確認」的新 email；不需要時回 None。
+
+    off、external、內建帳號與沒有變動都維持原本的直接更新行為。
+    """
+    if "email" not in fields or get_mail_settings().mode == "off":
+        return None
+    if user.auth_source != "local" or user.is_system:
+        return None
+    raw = fields["email"]
+    if raw is None:
+        return None
+    try:
+        email = normalize_email(raw)
+    except APIError:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            fields=[{"path": "/email", "code": "field.invalid"}],
+        ) from None
+    if user.email is not None and email.lower() == user.email.lower():
+        fields.pop("email")
+        return None
+    return email
+
+
+class EmailOverrideRequest(BaseModel):
+    """Admin 強制更正 email：必須明確確認影響（AUT-R60、ADM-R88）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(max_length=254)
+    confirm: bool
+
+
+@admin_lifecycle_router.post(
+    "/{user_id}/email-overrides", response_model=UserListItemResponse
+)
+def override_user_email(
+    user_id: UUID,
+    body: EmailOverrideRequest,
+    actor: User = Depends(require_admin, scope="function"),  # noqa
+    db: Session = Depends(get_db, scope="function"),  # noqa
+) -> UserListItemResponse:
+    """只限 Admin；清驗證、撤銷舊憑證與登入，並通知新舊信箱。"""
+    if not body.confirm:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            fields=[{"path": "/confirm", "code": "field.required"}],
+        )
+    try:
+        email = normalize_email(body.email)
+    except APIError:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            fields=[{"path": "/email", "code": "field.invalid"}],
+        ) from None
+    user = _get_user(db, user_id)
+    try:
+        user = lock_user_for_mutation(db, user)
+    except UserNoLongerExistsError as exc:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404) from exc
+    if user.id == actor.id:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=["請在個人設定變更自己的 email。"],
+        )
     try:
         updated = write_call(
-            lambda: update_user_manual(db, user, **fields),
+            lambda: override_email(db, user, email, get_mail_settings()),
             error_mapper=management_api_error,
         )
         return _serialize_user_page(db, [updated])[0]

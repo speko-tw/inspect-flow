@@ -7,7 +7,7 @@ from sqlalchemy.engine import Engine as SQLAlchemyEngine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
-from app.api.v1 import auth as auth_api
+from app.auth import current_password
 from app.auth import login as login_module
 from app.auth.passwords import hash_password
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
@@ -205,7 +205,7 @@ def test_password_change_cannot_recreate_credentials_after_user_retirement(
     admin_client = _client(actor, db_session, make_client)
 
     interleaved = False
-    original_wait = auth_api.wait_for_sqlite_login_write_lock
+    original_wait = current_password.wait_for_sqlite_login_write_lock
 
     def retire_before_user_lock(session):
         nonlocal interleaved
@@ -225,7 +225,7 @@ def test_password_change_cannot_recreate_credentials_after_user_retirement(
         original_wait(session)
 
     monkeypatch.setattr(
-        auth_api,
+        current_password,
         "wait_for_sqlite_login_write_lock",
         retire_before_user_lock,
     )

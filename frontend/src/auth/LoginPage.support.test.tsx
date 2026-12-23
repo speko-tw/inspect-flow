@@ -7,7 +7,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import LoginPage from './LoginPage'
 import { currentUserFixture } from '../testing/contractFixtures'
-import { stubSupportBackend } from '../testing/supportBackend'
+import {
+  GENERIC_PROFILE_BODY,
+  stubSupportBackend,
+} from '../testing/supportBackend'
 
 function SupportProbe() {
   const location = useLocation()
@@ -141,13 +144,44 @@ describe('SUP-AC11：求助列', () => {
     expect(screen.queryByRole('link', { name: '回報給開發商' })).toBeNull()
   })
 
-  it('文案沒有「不提供自助」或預告自助找回的字樣', () => {
+  it('off：只說請聯絡系統管理員，沒有重設連結，也不預告之後會有', () => {
     stubSupportBackend()
     renderLogin()
-    expect(document.body.textContent).not.toMatch(
-      /不提供自助|自助重設|自助找回|忘記密碼\?|即將|之後會/,
-    )
+    expect(document.body.textContent).toContain('請聯絡貴公司的系統管理員')
+    expect(
+      screen.queryByRole('link', { name: '用 Email 重設密碼' }),
+    ).toBeNull()
+    expect(document.body.textContent).not.toMatch(/即將|之後會|敬請期待/)
   })
+
+  it.each([
+    ['on', null, null],
+    ['dry-run', '此環境不會寄出實際郵件', '此環境不會寄出實際郵件'],
+  ])(
+    '%s：公開旗標為真時出現重設入口，並保留聯絡管理員的退路',
+    async (_mode, notice, expectedNotice) => {
+      stubSupportBackend({
+        profile: {
+          ...GENERIC_PROFILE_BODY,
+          auth: {
+            password_reset_enabled: true,
+            mail_delivery_notice: notice,
+          },
+        },
+      })
+      renderLogin()
+      const link = await screen.findByRole('link', {
+        name: '用 Email 重設密碼',
+      })
+      expect(link).toHaveAttribute('href', '/forgot-password')
+      expect(document.body.textContent).toContain('請聯絡貴公司的系統管理員')
+      if (expectedNotice) {
+        expect(document.body.textContent).toContain(expectedNotice)
+      } else {
+        expect(document.body.textContent).not.toContain('不會寄出實際郵件')
+      }
+    },
+  )
 })
 
 describe('SUP-AC12：登入頁不依賴新增 API', () => {

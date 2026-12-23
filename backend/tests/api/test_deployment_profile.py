@@ -11,7 +11,7 @@ from app.main import create_app
 from tests.deployment_config.support import copy_fixture, write_config
 
 PATH = "/api/v1/deployment/profile"
-TOP_KEYS = {"identity", "branding", "support"}
+TOP_KEYS = {"identity", "branding", "support", "auth"}
 CONTACT_KEYS = {
     "title",
     "name",
@@ -47,6 +47,12 @@ def test_sup_ac28_full_profile_has_exactly_the_whitelisted_keys(
     assert set(body["identity"]) == {"display_name", "environment_label"}
     assert set(body["branding"]) == {"logo"}
     assert set(body["support"]) == {"contacts"}
+    # SUP-R33：郵件模式 off（預設）時不提供自助入口、沒有不真寄提示。
+    assert body["auth"] == {
+        "password_reset_enabled": False,
+        "mail_simulated": False,
+        "mail_delivery_notice": None,
+    }
     assert body["identity"] == {
         "display_name": "示範公司",
         "environment_label": "試用環境",
@@ -90,6 +96,11 @@ def test_sup_ac28_generic_mode_is_200_with_empty_data(
         "identity": {"display_name": None, "environment_label": None},
         "branding": {"logo": None},
         "support": {"contacts": []},
+        "auth": {
+            "password_reset_enabled": False,
+            "mail_simulated": False,
+            "mail_delivery_notice": None,
+        },
     }
 
 
@@ -181,3 +192,43 @@ def test_sup_ac28_non_public_config_fields_never_reach_the_response(
         "display_name",
         "environment_label",
     }
+
+
+@pytest.mark.parametrize(
+    ("mode", "enabled", "notice_with_label"),
+    [
+        ("off", False, None),
+        ("dry-run", True, "此環境不會寄出實際郵件"),
+        ("on", True, None),
+    ],
+)
+def test_sup_r33_auth_flags_follow_mail_mode(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    enabled: bool,
+    notice_with_label: str | None,
+) -> None:
+    """auth 旗標只由郵件模式衍生，不洩漏 SMTP 或原始模式。"""
+    monkeypatch.setenv("INSPECTFLOW_MAIL_MODE", mode)
+    monkeypatch.setenv(
+        "INSPECTFLOW_PUBLIC_BASE_URL", "https://inspect.example.test"
+    )
+    monkeypatch.setenv("INSPECTFLOW_SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("INSPECTFLOW_SMTP_FROM_ADDRESS", "no@example.test")
+    client = client_for(monkeypatch, copy_fixture("full", tmp_path))
+
+    body = client.get(PATH).json()
+
+    assert body["auth"] == {
+        "password_reset_enabled": enabled,
+        "mail_simulated": mode == "dry-run",
+        "mail_delivery_notice": notice_with_label,
+    }
+    assert "smtp" not in client.get(PATH).text.lower()
+    # 通用模式沒有環境標籤時，dry-run 也不顯示提示。
+    generic = client_for(monkeypatch, None).get(PATH).json()
+    assert generic["auth"]["mail_delivery_notice"] is None
+    assert generic["auth"]["password_reset_enabled"] is enabled
+    # 沒有環境標籤時仍要讓前端知道是模擬，設定頁才能一進頁就說明。
+    assert generic["auth"]["mail_simulated"] is (mode == "dry-run")

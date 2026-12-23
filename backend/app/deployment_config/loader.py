@@ -27,6 +27,7 @@ from app.deployment_config.models import (
     Branding,
     DeploymentConfig,
     Identity,
+    PublicAuth,
     PublicBranding,
     PublicContact,
     PublicDeploymentProfile,
@@ -36,6 +37,7 @@ from app.deployment_config.models import (
     PublicSupport,
     SupportContact,
 )
+from app.mail.settings import get_mail_settings
 from app.services.logo_images import LogoImageError, normalize_logo_image
 
 ENV_VAR = "INSPECTFLOW_DEPLOYMENT_CONFIG"
@@ -135,7 +137,18 @@ def build_public_profile(
             light=_public_image(logos["light"]),
             dark=_public_image(dark) if dark else None,
         )
+    mail = get_mail_settings()
     return PublicDeploymentProfile(
+        auth=PublicAuth(
+            password_reset_enabled=mail.mode != "off",
+            mail_simulated=mail.mode == "dry-run",
+            # 只在 dry-run 且有環境標籤時提示（SUP-R33）。
+            mail_delivery_notice=(
+                "此環境不會寄出實際郵件"
+                if mail.mode == "dry-run" and config.identity.environment_label
+                else None
+            ),
+        ),
         identity=PublicIdentity(
             display_name=config.identity.display_name,
             environment_label=config.identity.environment_label,

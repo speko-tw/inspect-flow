@@ -196,6 +196,10 @@ PUBLIC_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/api/v1/version"),
         ("POST", "/api/v1/auth/login"),
         ("POST", "/api/v1/auth/logout"),
+        # AUT-R57～R61：只憑郵件 token 完成的公開入口。
+        ("POST", "/api/v1/auth/password-reset-requests"),
+        ("POST", "/api/v1/auth/password-resets"),
+        ("POST", "/api/v1/auth/email-verifications"),
         ("GET", "/api/v1/setup/status"),
         ("POST", "/api/v1/setup/admin-password"),
         # SUP-R36：登入前就要用的使用單位部署資訊（API-R16）。

@@ -1,4 +1,4 @@
-"""交易佇列與有限重試；目前只接受測試信用途（PDP-R40、R42）。"""
+"""交易佇列與有限重試；測試信與帳號郵件流程共用（PDP-R40、R42）。"""
 
 import logging
 import threading
@@ -12,8 +12,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.db import clock
 from app.db.engine import get_session_factory
 from app.mail import overdue
+from app.mail.flows import FLOW_PURPOSES, prepare
+from app.mail.messages import LINK_PATHS
 from app.mail.overdue import OVERDUE_PURPOSE
 from app.mail.settings import MailSettings, address
+from app.mail.tokens import revoke_tokens
 from app.mail.transport import DeliveryError, send_smtp, test_message
 from app.models import MailDelivery, User
 
@@ -46,6 +49,40 @@ def queue_test(
         generation=settings.generation,
         throttle_key=throttle_key,
         global_throttle_key=global_throttle_key,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+def queue_mail(
+    db: Session,
+    purpose: str,
+    user: User,
+    recipient: str,
+    settings: MailSettings,
+) -> MailDelivery:
+    """帳號郵件流程的排程入口；只寫呼叫者的交易，提交後 worker 才看得到。
+
+    這裡不簽發 token：token 在 worker 寄前才產生，重試會換新（PDP-R40）。
+    off 不排程；dry-run 照常排程，worker 只記模擬。
+    """
+    if purpose not in FLOW_PURPOSES:
+        raise ValueError(f"unknown mail purpose: {purpose}")
+    if settings.mode == "off":
+        raise MailDisabledError("郵件已關閉")
+    if purpose in LINK_PATHS:
+        # AUT-R57：受理即撤銷，不能讓舊連結在 worker 等待期間仍有效。
+        # 呼叫端先完成資格及限流檢查；撤銷與排程隨同一交易提交／回滾。
+        revoke_tokens(db, user.id, (purpose,))
+    row = MailDelivery(
+        purpose=purpose,
+        recipient=address(recipient),
+        user_id=user.id,
+        status="queued",
+        attempts=0,
+        next_attempt_at=clock.utc_now(),
+        generation=settings.generation,
     )
     db.add(row)
     db.flush()
@@ -151,8 +188,11 @@ class MailWorker:
             if candidate is None:
                 return False
         # commit 已離開上面的 begin；傳送中 process crash 由 lease 清理。
+        # 簽發 token 要隨交易提交，所以用 begin；SMTP 在交易外進行。
+        message = None
         build = None
-        with self.factory() as db:
+        blocked = None
+        with self.factory.begin() as db:
             row = db.get(MailDelivery, candidate)
             assert row is not None
             recipient, attempts, purpose = (
@@ -160,34 +200,45 @@ class MailWorker:
                 row.attempts,
                 row.purpose,
             )
-            blocked = None
             if purpose == OVERDUE_PURPOSE:
-                # 逾期彙整每次寄前都重驗並重組內容（ADM-R86）。
-                prepared = overdue.prepare(db, row, clock.utc_now())
-                blocked, build = prepared.category, prepared.build
-            else:
-                eligible = purpose == "test"
+                # ADM-R86：寄前重驗並重組；只取純值，不新增寄送副作用。
+                digest = overdue.prepare(db, row, clock.utc_now())
+                blocked, build = digest.category, digest.build
+                eligible = blocked is None
+            elif purpose == "test":
+                eligible = True
                 if row.user_id is not None:
                     user = db.get(User, row.user_id)
-                    eligible = eligible and bool(
+                    eligible = bool(
                         user
                         and user.is_active
                         and user.deleted_at is None
                         and user.is_admin
                     )
-                blocked = None if eligible else "ineligible"
+                if eligible and self.settings.mode == "on":
+                    message = test_message(
+                        recipient, self.settings, self.unit_name
+                    )
+            elif purpose in FLOW_PURPOSES:
+                prepared = prepare(
+                    db,
+                    row,
+                    self.settings,
+                    mint=self.settings.mode == "on",
+                )
+                eligible, message = prepared.eligible, prepared.message
+            else:
+                eligible = False
         status, category, delay = "sent", None, 0
-        if blocked is not None:
-            status, category = "cancelled", blocked
+        if not eligible:
+            status, category = "cancelled", blocked or "ineligible"
         elif self.settings.mode == "dry-run":
             status = "dry-run"
         else:
             try:
-                message = (
-                    build(self.settings)
-                    if build is not None
-                    else test_message(recipient, self.settings, self.unit_name)
-                )
+                if build is not None:
+                    message = build(self.settings)
+                assert message is not None
                 send_smtp(message, self.settings, recipient)
             except DeliveryError as error:
                 category = error.category

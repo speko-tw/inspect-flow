@@ -201,9 +201,24 @@ class PublicSupport(BaseModel):
     contacts: list[PublicContact]
 
 
+class PublicAuth(BaseModel):
+    """由 PDP-R39 郵件模式衍生的登入頁旗標（SUP-R33）。
+
+    只有布林與固定提示，不含 SMTP、原始模式或任何機密；與帳號是否
+    存在無關。
+    """
+
+    password_reset_enabled: bool
+    # dry-run：郵件只模擬、不會真寄；前端據此在設定頁一進頁就說明，
+    # 不必等使用者操作後才知道（與有無環境標籤無關）。
+    mail_simulated: bool
+    mail_delivery_notice: str | None
+
+
 class PublicDeploymentProfile(BaseModel):
     """`GET /api/v1/deployment/profile` 的完整回應。"""
 
     identity: PublicIdentity
     branding: PublicBranding
     support: PublicSupport
+    auth: PublicAuth

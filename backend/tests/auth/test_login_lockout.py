@@ -18,7 +18,7 @@ from sqlalchemy.pool import QueuePool
 
 from alembic import command
 from app.api.errors import APIError, ErrorCode
-from app.api.v1 import auth as auth_api
+from app.auth import current_password
 from app.auth import lockout as lockout_module
 from app.auth import login as login_module
 from app.auth.dependencies import get_db
@@ -755,7 +755,7 @@ def test_tenth_failure_wins_race_with_password_change(
 
     change_reached_lock = threading.Event()
     tenth_failure_finished = threading.Event()
-    actual_lock = auth_api._lock_password_account
+    actual_lock = current_password.lock_password_account
 
     def pause_before_serialized_recheck(db, target_id):
         change_reached_lock.set()
@@ -763,8 +763,8 @@ def test_tenth_failure_wins_race_with_password_change(
         return actual_lock(db, target_id)
 
     monkeypatch.setattr(
-        auth_api,
-        "_lock_password_account",
+        current_password,
+        "lock_password_account",
         pause_before_serialized_recheck,
     )
 

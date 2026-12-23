@@ -21,6 +21,20 @@ import { ROUTES } from '../routes'
  */
 const CHANGE_PASSWORD_PATH = ROUTES.settings.path
 
+/**
+ * 導向登入頁時帶的原頁面位置。郵件連結的 token 在片段裡（AUT-R57），
+ * 不得寫進 router state 或歷程；token 已由頁面外層讀進記憶體，登入後
+ * 回到不帶片段的同一頁，由記憶體取回 token。
+ */
+function returnTarget(location: {
+  pathname: string
+  search: string
+  hash: string
+}): string {
+  const hash = /token=/.test(location.hash) ? '' : location.hash
+  return `${location.pathname}${location.search}${hash}`
+}
+
 type Status =
   | { kind: 'loading' }
   | { kind: 'unauthenticated' }
@@ -89,7 +103,7 @@ export default function RequireAuth({
 
   if (status.kind === 'unauthenticated') {
     if (route.permission === 'public') return children
-    const from = `${location.pathname}${location.search}${location.hash}`
+    const from = returnTarget(location)
     return <Navigate to={ROUTES.login.path} replace state={{ from }} />
   }
 
@@ -103,7 +117,7 @@ export default function RequireAuth({
     status.user.must_change_password &&
     location.pathname !== CHANGE_PASSWORD_PATH
   ) {
-    const from = `${location.pathname}${location.search}${location.hash}`
+    const from = returnTarget(location)
     return <Navigate to={CHANGE_PASSWORD_PATH} replace state={{ from }} />
   }
 

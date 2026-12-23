@@ -11,10 +11,20 @@ export const GENERIC_PROFILE_BODY: DeploymentProfile = {
   identity: { display_name: null, environment_label: null },
   branding: { logo: null },
   support: { contacts: [] },
+  auth: {
+    password_reset_enabled: false,
+    mail_simulated: false,
+    mail_delivery_notice: null,
+  },
 }
 
 /** 完整設定：名稱、環境標籤、淺深色 Logo 與兩位窗口。 */
 export const FULL_PROFILE_BODY: DeploymentProfile = {
+  auth: {
+    password_reset_enabled: false,
+    mail_simulated: false,
+    mail_delivery_notice: null,
+  },
   identity: { display_name: '示範公司', environment_label: '試用環境' },
   branding: {
     logo: {

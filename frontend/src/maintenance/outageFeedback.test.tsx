@@ -95,7 +95,8 @@ describe('各操作區就地顯示維護文案（UDS-R40）', () => {
           </CurrentUserProvider>
         </DataMemoryRouter>,
       )
-      fireEvent.change(screen.getByLabelText('目前密碼'), {
+      // 旗標載入完成前設定頁不畫表單，先等欄位出現。
+      fireEvent.change(await screen.findByLabelText('目前密碼'), {
         target: { value: 'old-password' },
       })
       fireEvent.change(screen.getByLabelText('新密碼'), {

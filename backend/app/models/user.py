@@ -210,6 +210,13 @@ class User(AuditMixin, TimestampedBase):
         _bounded_string("employee_no"), nullable=True
     )
 
+    # DOM-R96：只證明目前正式 email；migration 不批次補，既有帳號為空。
+    email_verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # AUT-R60：待本人確認的新信箱，確認前登入與重設都仍用舊信箱。
+    pending_email: Mapped[str | None] = mapped_column(
+        _bounded_string("email"), nullable=True
+    )
+
     # DOM-R78：偏好屬帳號，資料庫預設也涵蓋直接 SQL 建立的帳號。
     appearance: Mapped[str] = mapped_column(
         String(6), nullable=False, default="system", server_default="system"

@@ -7,10 +7,16 @@ import {
   useNavigationType,
 } from 'react-router'
 
+import ConfirmEmailChangePage from './auth/ConfirmEmailChangePage'
+import ConfirmPasswordChangePage from './auth/ConfirmPasswordChangePage'
+import ForgotPasswordPage from './auth/ForgotPasswordPage'
 import HomeRedirect from './auth/HomeRedirect'
 import LoginPage from './auth/LoginPage'
 import OptionalSession from './auth/OptionalSession'
 import RequireAuth from './auth/RequireAuth'
+import ResetPasswordPage from './auth/ResetPasswordPage'
+import VerifyEmailPage from './auth/VerifyEmailPage'
+import CapturedMailTokenRoute from './auth/CapturedMailTokenRoute'
 import NotFoundPage from './NotFoundPage'
 import RouteLoadErrorBoundary, {
   PageLoadError,
@@ -148,6 +154,40 @@ export default function App() {
                 <RouteLoadErrorBoundary>
                   <SetupPage />
                 </RouteLoadErrorBoundary>
+              }
+            />
+            <Route
+              path={ROUTES.forgotPassword.path}
+              element={<ForgotPasswordPage />}
+            />
+            <Route
+              path={ROUTES.resetPassword.path}
+              element={<ResetPasswordPage />}
+            />
+            <Route
+              path={ROUTES.verifyEmail.path}
+              element={<VerifyEmailPage />}
+            />
+            <Route
+              path={ROUTES.confirmEmailChange.path}
+              element={
+                <CapturedMailTokenRoute
+                  purpose="change_email"
+                  route={ROUTES.confirmEmailChange}
+                >
+                  <ConfirmEmailChangePage />
+                </CapturedMailTokenRoute>
+              }
+            />
+            <Route
+              path={ROUTES.confirmPasswordChange.path}
+              element={
+                <CapturedMailTokenRoute
+                  purpose="change_password"
+                  route={ROUTES.confirmPasswordChange}
+                >
+                  <ConfirmPasswordChangePage />
+                </CapturedMailTokenRoute>
               }
             />
             <Route path={ROUTES.support.path} element={<SupportRoute />} />

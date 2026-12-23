@@ -39,6 +39,33 @@ export const ROUTES = {
     title: PAGE_TITLES.setup,
     permission: 'public',
   },
+  // AUT-R57～R64：郵件連結開啟的頁面。公開頁不被未登入導頁攔走；
+  // 變更信箱與變更密碼必須是本人登入後才能完成。
+  forgotPassword: {
+    path: '/forgot-password',
+    title: PAGE_TITLES.forgotPassword,
+    permission: 'public',
+  },
+  resetPassword: {
+    path: '/reset-password',
+    title: PAGE_TITLES.resetPassword,
+    permission: 'public',
+  },
+  verifyEmail: {
+    path: '/verify-email',
+    title: PAGE_TITLES.verifyEmail,
+    permission: 'public',
+  },
+  confirmEmailChange: {
+    path: '/confirm-email-change',
+    title: PAGE_TITLES.confirmEmailChange,
+    permission: 'authenticated',
+  },
+  confirmPasswordChange: {
+    path: '/confirm-password-change',
+    title: PAGE_TITLES.confirmPasswordChange,
+    permission: 'authenticated',
+  },
   // SUP-R01：支援頁、手冊與 Q&A 不需登入，由 `OptionalSession` 外殼
   // 辨識身分，不導向登入、首次設定或改密碼。
   support: {
@@ -376,6 +403,11 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.home, end: true },
   { route: ROUTES.login, end: true },
   { route: ROUTES.setup, end: true },
+  { route: ROUTES.forgotPassword, end: true },
+  { route: ROUTES.resetPassword, end: true },
+  { route: ROUTES.verifyEmail, end: true },
+  { route: ROUTES.confirmEmailChange, end: true },
+  { route: ROUTES.confirmPasswordChange, end: true },
   { route: ROUTES.supportManualPage, end: true },
   { route: ROUTES.supportManual, end: true },
   { route: ROUTES.supportFaqItem, end: true },

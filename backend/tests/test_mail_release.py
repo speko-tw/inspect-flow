@@ -40,3 +40,24 @@ def test_exported_ref_includes_outbound_catalog(tmp_path):
     path = tmp_path / "release/outbound-calls.json"
     assert path.is_file()
     assert json.loads(path.read_text())[0]["name"] == "mail.test"
+
+
+def test_all_mail_purposes_are_declared():
+    """PDP-R36：worker 可寄送的每種用途都須在完整外呼目錄登記。"""
+    from app.mail.flows import FLOW_PURPOSES
+    from app.mail.overdue import OVERDUE_PURPOSE
+    from tests.test_release_metadata import ROOT
+
+    rows = json.loads((ROOT / "release/outbound-calls.json").read_text())
+    declared = {row["name"] for row in rows}
+    purposes = {"test", OVERDUE_PURPOSE, *FLOW_PURPOSES}
+    assert {f"mail.{purpose}" for purpose in purposes} <= declared
+
+
+def test_mail_catalog_declarations_are_valid(tmp_path):
+    """PDP-R36：完整目錄沿用發版產生器的欄位與重名驗證。"""
+    from tests.test_release_metadata import ROOT
+
+    result = load_script().compare_outbound_calls(tmp_path, ROOT)
+    assert result["declaration"] == "added"
+    assert all(row["transport"] == "smtp" for row in result["new"])

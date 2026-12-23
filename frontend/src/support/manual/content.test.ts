@@ -67,7 +67,7 @@ describe('SUP-AC22：實際內容通過建置檢查', () => {
 })
 
 describe('SUP-AC18：正式目錄範圍', () => {
-  it('只列九篇已發布手冊與十則 Q&A，草稿不進正式目錄', () => {
+  it('只列九篇已發布手冊與十二則 Q&A，草稿不進正式目錄', () => {
     const production = buildContent(files, { includeDrafts: false })
     expect(production.errors).toEqual([])
     expect(
@@ -96,7 +96,7 @@ describe('SUP-AC18：正式目錄範圍', () => {
       '範本庫：查看、套用與建議',
       '查核計畫逾期通知信',
     ])
-    expect(production.content.faq).toHaveLength(11)
+    expect(production.content.faq).toHaveLength(12)
     expect(production.content.manual.every((page) => !page.draft)).toBe(true)
 
     const drafts = manual.filter((page) => page.draft)
@@ -242,12 +242,15 @@ describe('SUP-AC14：忘記密碼的說法一致', () => {
     })
   })
 
-  it('手冊、Q&A 與登入頁沒有「不提供自助重設」或暗示之後會有自助找回的字樣', () => {
-    const forbidden =
-      /不提供自助|自助重設|自助找回|之後(會|將)(有|提供)|將來(會|將)|敬請期待/
+  it('手冊、Q&A 與登入頁沒有預告之後會有的字樣；說法依郵件模式一致', () => {
+    const forbidden = /之後(會|將)(有|提供)|將來(會|將)|敬請期待/
     for (const file of files)
       expect(file.text, file.path).not.toMatch(forbidden)
     expect(loginPage).not.toMatch(forbidden)
+    // AUT-R64：Email 重設只在郵件啟用時提供；手冊要同時交代兩種做法。
+    expect(forgot.text).toContain('用 Email 重設密碼')
+    expect(forgot.text).toContain('沒有 Email 重設')
+    expect(loginPage).toContain('用 Email 重設密碼')
   })
 
   it('登入頁與手冊都說「請聯絡貴公司的系統管理員」', () => {

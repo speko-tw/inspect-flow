@@ -9,6 +9,14 @@
         "expected_rows": 0,
         "reason": "郵件底座只新增空寄送紀錄表，不回填舊信"
       },
+      "mail_tokens": {
+        "expected_rows": 0,
+        "reason": "郵件 token 表只新增空表；token 只在使用者觸發流程時產生"
+      },
+      "mail_rate_slots": {
+        "expected_rows": 0,
+        "reason": "郵件限流名額表只新增空表，隨時窗過期清除"
+      },
       "mail_notification_settings": {
         "expected_rows": 1,
         "reason": "全站逾期信開關單例，migration 建立一列且預設開啟"

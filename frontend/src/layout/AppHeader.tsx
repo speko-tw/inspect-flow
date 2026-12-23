@@ -17,6 +17,7 @@ import type { CurrentUser } from '../auth/api'
 import { landingPath } from '../auth/landing'
 import LogoutButton from '../auth/LogoutButton'
 import '../styles/g7-shell.css'
+import EmailVerificationBanner from './EmailVerificationBanner'
 import { canAccessRoute, ROUTES, showTemplatesNavigation } from '../routes'
 import { NAV_LABELS } from '../terms'
 
@@ -42,6 +43,8 @@ type HeaderUser = Pick<
   | 'can_manage_template_library'
   | 'project_roles'
   | 'must_change_password'
+  | 'id'
+  | 'email_verification_prompt'
 > &
   Partial<Pick<CurrentUser, 'management_rights'>>
 
@@ -483,6 +486,10 @@ export default function AppHeader({
           </div>
         </div>
       </header>
+      <EmailVerificationBanner
+        prompt={user.email_verification_prompt}
+        userId={user.id}
+      />
       {logoutError && (
         <Notice variant="error" className="app-header-error">
           {logoutError}

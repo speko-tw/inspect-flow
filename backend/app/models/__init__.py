@@ -36,6 +36,7 @@ from app.models.mail_notification import (
     MailNotificationSettings,
     UserMailPreference,
 )
+from app.models.mail_token import MailRateSlot, MailToken
 from app.models.module_permissions import (
     CreatorRoleSetting,
     PermissionBundle,
@@ -89,6 +90,8 @@ from app.models.user_password import UserPassword
 
 __all__ = [
     "MailDelivery",
+    "MailRateSlot",
+    "MailToken",
     "MailGenerationFence",
     "MailNotificationSettings",
     "Report",
