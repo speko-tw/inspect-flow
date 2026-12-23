@@ -4687,3 +4687,21 @@ it('R1 結案後的工程師依公司能力旗標編輯，不依已移除的專�
   ).toBeVisible()
   expect(screen.queryByRole('button', { name: '儲存專案' })).toBeNull()
 })
+
+it('R1 非 Admin 封存專案也顯示唯讀公司卡片', async () => {
+  const fetchMock = projectFetch({
+    projects: [makeProject({ lifecycle_state: 'ARCHIVED' })],
+    viewerPermissions: ['project.read'],
+  })
+  renderAt('/projects/project-1/edit', officeUser)
+  const area = await screen.findByRole('region', { name: '專案相關公司' })
+  await within(area).findAllByText('未設定')
+  expect(
+    within(area).queryByRole('button', { name: '儲存相關公司' }),
+  ).toBeNull()
+  expect(
+    fetchMock.mock.calls.some(([url]) =>
+      String(url).includes('/companies/candidates'),
+    ),
+  ).toBe(false)
+})

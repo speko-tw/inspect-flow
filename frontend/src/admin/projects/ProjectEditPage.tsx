@@ -464,16 +464,14 @@ export default function ProjectEditPage() {
       loadState.lifecycleState !== 'ACTIVE' ? (
       <>
         <ProjectReadonlyNotice state={loadState.lifecycleState} />
-        {(user.is_admin || loadState.lifecycleState === 'CLOSED') && (
-          <ProjectCompanies
-            projectId={projectId}
-            readOnly={
-              loadState.lifecycleState === 'ARCHIVED' ||
-              !loadState.canEditCompanies
-            }
-            onDirtyChange={setCompaniesDirty}
-          />
-        )}
+        <ProjectCompanies
+          projectId={projectId}
+          readOnly={
+            loadState.lifecycleState === 'ARCHIVED' ||
+            !loadState.canEditCompanies
+          }
+          onDirtyChange={setCompaniesDirty}
+        />
         <UnsavedLeaveBox guard={leaveGuard} />
         <Link to={ROUTES.projectHome.path.replace(':projectId', projectId)}>
           返回專案概況
