@@ -312,6 +312,11 @@ def create_draft(
         )
     if parts is not None:
         _validate_number("-".join([part for part in parts if part] + ["001"]))
+        if document_number is None:
+            assert numbering is not None
+            document_number = allocate_scoped_number(
+                session, project_id, actor_id, numbering
+            )
     sequence_state = session.scalar(
         select(ReportSequence)
         .where(
@@ -621,6 +626,21 @@ def allocate_scoped_number(
         )
         session.add(state)
         session.flush()
+    # 舊草稿可能先手填過新格式；釋放歷史也算高水位，不能自動配回去。
+    prefix = "-".join(part for part in parts if part)
+    pattern = re.compile(
+        re.escape(number_key(prefix) + ("-" if prefix else "")) + r"([0-9]+)"
+    )
+    for previous in session.scalars(
+        select(ReportSeries.document_number).where(
+            ReportSeries.project_id == project_id,
+        )
+    ):
+        match = pattern.fullmatch(number_key(previous))
+        if match:
+            sequence = int(match.group(1))
+            if sequence <= _MAX_REPORT_SEQUENCE:
+                state.last_sequence = max(state.last_sequence, sequence)
     while state.last_sequence < _MAX_REPORT_SEQUENCE:
         state.last_sequence += 1
         state.updated_by = actor_id

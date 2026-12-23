@@ -120,7 +120,7 @@ try {
   assert.equal(regenerated.revision_label, 'A')
   await page.getByRole('button', { name: '回到報告列表', exact: true }).click()
   const row = page.locator('.report-records > li').filter({
-    has: page.locator(`a[href="?report=${reportId}"]`),
+    has: page.locator(`a[href$="report=${reportId}"]`),
   })
   await row.getByRole('button', { name: '捨棄草稿', exact: true }).click()
   await page.getByRole('button', { name: '取消', exact: true }).click()

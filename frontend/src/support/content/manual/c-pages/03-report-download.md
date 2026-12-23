@@ -1,7 +1,6 @@
 ---
 slug: page-report-download
 title: 產生與下載報告
-route: /projects/:projectId/reports
 roles: [all]
 updated_for: 0.7
 ---

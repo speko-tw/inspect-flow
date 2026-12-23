@@ -1,5 +1,6 @@
 """#907：R3 表單版本、cursor、正規化編號與草稿接續契約。"""
 
+import pytest
 from sqlalchemy import select
 
 from app.models import ReportSequence
@@ -299,3 +300,36 @@ def test_default_report_date_is_generation_day_in_taipei(db_session):
         == "2026-12-24"
     )
     assert report.text_overrides_json == {}
+
+
+@pytest.mark.parametrize("discard", [False, True])
+def test_scoped_defaults_advance_past_existing_manual_numbers(
+    db_session, discard
+):
+    world, client, base = _context(db_session)
+    first = client.post(
+        base,
+        json={
+            "template_version_id": str(world["report"].template_version_id),
+            "document_number": "DEMO-HV-FCV-001",
+        },
+    )
+    assert first.status_code == 201, first.text
+    if discard:
+        assert (
+            client.post(f"{base}/{first.json()['id']}:discard").status_code
+            == 200
+        )
+    next_report = client.post(
+        base,
+        json={
+            "template_version_id": str(world["report"].template_version_id),
+            "numbering": {
+                "prefix": "DEMO",
+                "system_code": "HV",
+                "document_type": "FCV",
+            },
+        },
+    )
+    assert next_report.status_code == 201, next_report.text
+    assert next_report.json()["document_number"] == "DEMO-HV-FCV-002"
