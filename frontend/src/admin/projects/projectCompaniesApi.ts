@@ -8,6 +8,7 @@ export const RELATED_COMPANY_ROLES = [
   ['designer', '設計單位'],
   ['project_manager', '專案管理單位'],
 ] as const
+/** 專案相關公司的五種業務角色鍵。 */
 export type RelatedCompanyRole = (typeof RELATED_COMPANY_ROLES)[number][0]
 
 /** 候選僅含必要的名稱與識別，不使用公司管理資料端點。 */
