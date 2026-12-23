@@ -12,6 +12,7 @@ from app.services.evidence_images import default_layer
 from app.services.evidence_office import edit_office, lock_photo
 from app.services.report_references import is_issued_report_reference
 from app.storage import LocalStorage, get_storage_settings
+from tests.api.test_report_issuance import _issue
 from tests.api.test_report_issuance import pending as pending
 from tests.db.conftest import create_root_user_with_company, make_system_admin
 
@@ -20,7 +21,7 @@ def test_draft_does_not_lock_issued_and_superseded_do(pending, db_session):
     world, user, client, base, report_id = pending
     photo = world["overview"]
     assert is_issued_report_reference(db_session, photo) is False
-    assert client.post(base + ":issue").status_code == 200
+    assert _issue(client, base).status_code == 200
     db_session.expire_all()
     assert is_issued_report_reference(db_session, photo) is True
     with pytest.raises(APIError) as caught:
@@ -31,12 +32,12 @@ def test_draft_does_not_lock_issued_and_superseded_do(pending, db_session):
     assert revision.status_code == 201
     next_base = base.rsplit("/", 1)[0] + "/" + revision.json()["report_id"]
     assert client.post(next_base + ":generate").status_code == 200
-    assert client.post(next_base + ":issue").status_code == 200
+    assert _issue(client, next_base).status_code == 200
     assert len(list(db_session.scalars(select(ReportPhotoBlob)))) == 1
     assert is_issued_report_reference(db_session, photo) is True
 
 
-def test_manual_office_edit_keeps_issued_blob_and_cli_skips(
+def test_manual_office_edit_and_cli_keep_issued_blob(
     pending, db_session, monkeypatch, capsys
 ):
     world, user, client, base, report_id = pending
@@ -65,7 +66,7 @@ def test_manual_office_edit_keeps_issued_blob_and_cli_skips(
     db_session.commit()
     # FIELD 與 label layer 屬來源，必須先重產才能核發。
     assert client.post(base + ":generate").status_code == 200
-    assert client.post(base + ":issue").status_code == 200
+    assert _issue(client, base).status_code == 200
     blob = db_session.scalar(select(ReportPhotoBlob))
     assert blob is not None
     frozen = client.get(base + "/issued.docx").content
@@ -73,19 +74,19 @@ def test_manual_office_edit_keeps_issued_blob_and_cli_skips(
         assert src.read() == source_bytes
     photo_id, task_id, actor_id = photo.id, photo.task_id, user.id
     db_session.rollback()
-    # 既有 maintenance 路徑與 web 共用 checker，跳過已核發引用。
-    with pytest.raises(APIError) as caught:
-        edit_office(
-            db_session,
-            task_id=task_id,
-            photo_id=photo_id,
-            operator_id=actor_id,
-            raw={},
-            maintenance=True,
-            storage=storage,
-        )
-    assert caught.value.details == {"reason": "referenced_by_report"}
-    db_session.rollback()
+    system = create_root_user_with_company(db_session, "R4SYSTEM")
+    make_system_admin(system)
+    db_session.commit()
+    # FEV-D21：維運與 web 都允許整理內業版，已核發內容靠副本保留。
+    edit_office(
+        db_session,
+        task_id=task_id,
+        photo_id=photo_id,
+        operator_id=actor_id,
+        raw={},
+        maintenance=True,
+        storage=storage,
+    )
     edited = client.put(
         f"/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/office-version",
         json={"brightness": 10},
@@ -101,12 +102,10 @@ def test_manual_office_edit_keeps_issued_blob_and_cli_skips(
     from app.cli import regenerate_office_versions as cli
     from app.services.evidence_office import register_report_reference_checker
 
-    system = create_root_user_with_company(db_session, "R4SYSTEM")
-    make_system_admin(system)
     world["photo"].voided_at = world["photo"].created_at
     world["photo"].void_reason = "STANDARD_CHANGED"
     db_session.commit()
     register_report_reference_checker(None)
     assert cli.main() == 0
-    assert "Regenerated: 0; skipped locked: 2" in capsys.readouterr().out
+    assert "Regenerated: 1; skipped locked: 1" in capsys.readouterr().out
     assert is_issued_report_reference(db_session, photo) is True

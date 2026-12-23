@@ -42,10 +42,15 @@ from app.services.report_generation_limits import (
 )
 from app.services.report_pdf import convert_docx_to_pdf
 from app.services.report_photo_assets import (
+    _key_is_referenced,
     schedule_unreferenced_storage_cleanup,
 )
 from app.services.report_renderer import ReportRendererError
-from app.services.report_selection import load_source_tree
+from app.services.report_selection import (
+    load_source_tree,
+    resolve_report_selection,
+)
+from app.services.report_selection_resolve import persist_remap
 from app.services.report_state import (
     ReportStateError,
     VerifiedReportFiles,
@@ -209,18 +214,30 @@ def _prepare_photos(db, storage, project_id, view_model, generated):
     for digest, content in sorted(photo_bytes.items()):
         previous = metadata.get(digest)
         if previous is not None:
-            _read_verified(storage, previous[1], digest)
-            prepared[digest] = (previous[0], previous[1], len(content))
+            try:
+                _read_verified(storage, previous[1], digest)
+            except APIError:
+                key, _, size = _save_verified(storage, content, generated)
+                prepared[digest] = (previous[0], key, size, previous[1])
+            else:
+                prepared[digest] = (
+                    previous[0],
+                    previous[1],
+                    len(content),
+                    previous[1],
+                )
         else:
             key, _, size = _save_verified(storage, content, generated)
-            prepared[digest] = (None, key, size)
+            prepared[digest] = (None, key, size, None)
     return photo_bytes, prepared
 
 
 def _attach_photos(db, report, actor_id, view_model, prepared):
     """共同來源鎖持有期間只提交已驗證 blob 與引用列。"""
     blobs = {}
-    for digest, (expected_id, key, size) in sorted(prepared.items()):
+    for digest, (expected_id, key, size, previous_key) in sorted(
+        prepared.items()
+    ):
         blob = db.scalar(
             select(ReportPhotoBlob)
             .where(
@@ -231,7 +248,7 @@ def _attach_photos(db, report, actor_id, view_model, prepared):
         )
         if blob is None:
             if expected_id is not None:
-                raise _conflict()
+                raise APIError(ErrorCode.REPORT_PHOTO_RETRY, 409)
             blob = ReportPhotoBlob(
                 project_id=report.project_id,
                 sha256=digest,
@@ -242,9 +259,13 @@ def _attach_photos(db, report, actor_id, view_model, prepared):
             )
             db.add(blob)
             db.flush()
-        elif blob.id != expected_id or str(blob.storage_key) != key:
-            # 並行建立者贏得唯一鍵時，不能採用尚未驗證的檔案。
-            raise _conflict()
+        elif blob.id != expected_id or str(blob.storage_key) != previous_key:
+            # 尚未驗證贏家的副本，請使用者直接重試，不把來源標成過期。
+            raise APIError(ErrorCode.REPORT_PHOTO_RETRY, 409)
+        else:
+            blob.storage_key = UUID(key)
+            blob.byte_size = size
+            blob.updated_by = actor_id
         blobs[digest] = blob
     seen = set()
     for item in view_model["inspection_items"]:
@@ -284,6 +305,7 @@ def issue_report(
     project_id: UUID,
     report_id: UUID,
     actor_id: UUID,
+    expected_snapshot_id: UUID,
 ) -> dict:
     """只把完整正式檔發布一次；重送或競態輸者不得改核發成果。"""
     try:
@@ -294,6 +316,7 @@ def issue_report(
                 project_id=project_id,
                 report_id=report_id,
                 actor_id=actor_id,
+                expected_snapshot_id=expected_snapshot_id,
             )
     except GenerationBusyError as exc:
         raise APIError(
@@ -304,10 +327,16 @@ def issue_report(
         ) from exc
 
 
-def _issue_in_slot(db, storage, *, project_id, report_id, actor_id):
+def _issue_in_slot(
+    db, storage, *, project_id, report_id, actor_id, expected_snapshot_id
+):
     require_report_write_project(db, project_id)
     report = scoped_report(db, project_id, report_id)
-    if report.status != "PENDING_ISSUE" or report.preview_stale:
+    if report.status != "PENDING_ISSUE":
+        raise APIError(ErrorCode.REPORT_INVALID_STATE, 409)
+    if report.snapshot_id != expected_snapshot_id:
+        raise APIError(ErrorCode.REPORT_PREVIEW_CHANGED, 409)
+    if report.preview_stale:
         raise _conflict()
     snapshot = db.get(ReportSnapshot, report.snapshot_id)
     if snapshot is None:
@@ -344,7 +373,6 @@ def _issue_in_slot(db, storage, *, project_id, report_id, actor_id):
     db.commit()
     generated: list[UUID] = []
     started_at = utc_now()
-    committed = False
     try:
         with storage.open(UUID(template_key)) as source:
             template_docx = source.read()
@@ -463,7 +491,6 @@ def _issue_in_slot(db, storage, *, project_id, report_id, actor_id):
             if key:
                 schedule_unreferenced_storage_cleanup(db, storage, key)
         db.commit()
-        committed = True
         return {"report_id": report_id, "status": "ISSUED"}
     except (APIError, ReportStateError) as exc:
         db.rollback()
@@ -474,8 +501,16 @@ def _issue_in_slot(db, storage, *, project_id, report_id, actor_id):
             snapshot_id=snapshot_id,
             actor_id=actor_id,
             started_at=started_at,
-            error_code="SOURCE_CHANGED",
-            stale=True,
+            error_code=(
+                "PHOTO_RETRY"
+                if isinstance(exc, APIError)
+                and exc.code == ErrorCode.REPORT_PHOTO_RETRY
+                else "SOURCE_CHANGED"
+            ),
+            stale=(
+                isinstance(exc, ReportStateError)
+                or exc.code == ErrorCode.REPORT_SOURCE_CHANGED
+            ),
         )
         if isinstance(exc, ReportStateError):
             raise _conflict() from exc
@@ -506,12 +541,18 @@ def _issue_in_slot(db, storage, *, project_id, report_id, actor_id):
             details=failure.details,
         ) from exc
     finally:
-        if not committed:
-            for key in generated:
-                try:
+        # commit 可能已生效卻因回覆中斷丟出例外；甚至回滾也無法撤銷。
+        # 一律重新確認 DB 引用，查詢失敗則保留交給維運盤點，不能猜測刪除。
+        db.rollback()
+        for key in generated:
+            try:
+                referenced = _key_is_referenced(db, key)
+                db.rollback()
+                if not referenced:
                     storage.delete(key)
-                except OSError:
-                    logger.error("核發殘檔清理失敗 key=%s", key)
+            except Exception:
+                db.rollback()
+                logger.error("核發殘檔清理未完成 key=%s", key)
 
 
 def revise_report(
@@ -529,8 +570,16 @@ def revise_report(
         result = create_revision(db, current, actor_id=actor_id)
     except ReportStateError as exc:
         db.rollback()
-        raise _conflict() from exc
-    result.revision_note = revision_note
+        code = (
+            ErrorCode.REPORT_REVISION_EXISTS
+            if str(exc) == "DRAFT_ALREADY_EXISTS"
+            else ErrorCode.REPORT_INVALID_STATE
+        )
+        raise APIError(code, 409) from exc
+    # 先由同一 resolver 對回自然鍵；無法對回的舊勾選保留給產製守門。
+    state = resolve_report_selection(db, result)
+    persist_remap(db, state.resolution)
+    result.revision_note = (revision_note or "").strip() or None
     record_audit_event(
         db,
         "report.revision_created",
@@ -543,7 +592,8 @@ def revise_report(
         "report_id": result.id,
         "status": result.status,
         "revision": result.revision,
-        "revision_note": revision_note,
+        "revision_note": result.revision_note,
+        "selection_issues": [issue.as_dict() for issue in state.issues],
     }
     db.commit()
     return response

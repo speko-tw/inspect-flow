@@ -23,7 +23,7 @@ from app.services.report_issuance import (
     revise_report,
     scoped_report,
 )
-from app.services.report_revision_labels import revision_letter
+from app.services.report_numbering import revision_label
 from app.storage import LocalStorage, get_storage_settings
 
 router = APIRouter(tags=["report-issuance"])
@@ -37,6 +37,13 @@ _LIMIT = Query(default=50, ge=1, le=200)
 _CURSOR = Query(default=None, max_length=2000)
 
 
+class IssueBody(BaseModel):
+    """RPT-R14：必須核發使用者實際核對過的那份預覽。"""
+
+    model_config = ConfigDict(extra="forbid")
+    expected_snapshot_id: UUID
+
+
 class RevisionBody(BaseModel):
     """#909：說明屬於新版次；選填為協調者判斷，可推翻。"""
 
@@ -48,6 +55,7 @@ class RevisionBody(BaseModel):
 def issue_project_report(
     project_id: UUID,
     report_id: UUID,
+    body: IssueBody,
     db: Session = _DB,
     user: User = _ISSUER,
 ) -> dict:
@@ -58,6 +66,7 @@ def issue_project_report(
         project_id=project_id,
         report_id=report_id,
         actor_id=user.id,
+        expected_snapshot_id=body.expected_snapshot_id,
     )
 
 
@@ -137,7 +146,7 @@ def report_history(
             {
                 "report_id": row.id,
                 "revision": row.revision,
-                "revision_letter": revision_letter(row.revision),
+                "revision_letter": revision_label(row.revision),
                 "status": row.status,
                 "issued_by_name": row.issued_by_name,
                 "issued_at": format_utc(row.issued_at)
@@ -173,7 +182,7 @@ def download_issued_report(
     key = getattr(report, f"issued_{extension}_storage_key")
     digest = getattr(report, f"issued_{extension}_sha256")
     filename = (
-        f"{report.document_number}_{revision_letter(report.revision)}"
+        f"{report.document_number}_{revision_label(report.revision)}"
         f".{extension}"
     )
     db.commit()

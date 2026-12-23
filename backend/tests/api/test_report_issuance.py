@@ -36,6 +36,20 @@ from tests.db.conftest import create_root_user_with_company
 from tests.services.test_report_selection import _world
 
 
+def _reviewed(client, base):
+    """模擬畫面讀取並核對預覽；識別隨核發請求送回。"""
+    detail = client.get(base)
+    return {
+        "expected_snapshot_id": detail.json().get("snapshot_id")
+        or str(uuid4())
+    }
+
+
+def _issue(client, base):
+    """一般成功流程使用當次核對識別；舊預覽測試自行保存原識別。"""
+    return client.post(base + ":issue", json=_reviewed(client, base))
+
+
 @pytest.fixture
 def pending(db_session, make_client, monkeypatch, tmp_path):
     """真實 renderer／Storage，僅 PDF 轉換以合成輸出替代。"""
@@ -67,7 +81,7 @@ def pending(db_session, make_client, monkeypatch, tmp_path):
 def test_issue_revision_history_and_immutable_files(pending, db_session):
     world, user, client, base, report_id = pending
     assert client.get(base + "/issued.docx").status_code == 404
-    issued = client.post(base + ":issue")
+    issued = _issue(client, base)
     assert issued.status_code == 200, issued.text
     docx = client.get(base + "/issued.docx")
     assert docx.status_code == 200
@@ -76,7 +90,9 @@ def test_issue_revision_history_and_immutable_files(pending, db_session):
     db_session.refresh(report)
     assert sha256(docx.content).hexdigest() == report.issued_docx_sha256
     assert report.preview_docx_storage_key is None
-    assert client.post(base + ":issue").status_code == 409
+    repeated = _issue(client, base)
+    assert repeated.status_code == 409
+    assert repeated.json()["error"]["code"] == "report.invalid_state"
     revision = client.post(
         base + ":revise", json={"revision_note": "DEMO 更正說明"}
     )
@@ -88,10 +104,15 @@ def test_issue_revision_history_and_immutable_files(pending, db_session):
         )
     )
     assert selections
-    assert client.post(base + ":revise", json={}).status_code == 409
+    repeated = client.post(base + ":revise", json={})
+    assert repeated.status_code == 409
+    assert repeated.json()["error"]["code"] == "report.revision_exists"
     next_base = base.rsplit("/", 1)[0] + f"/{next_id}"
+    draft = _issue(client, next_base)
+    assert draft.status_code == 409
+    assert draft.json()["error"]["code"] == "report.invalid_state"
     assert client.post(next_base + ":generate").status_code == 200
-    assert client.post(next_base + ":issue").status_code == 200
+    assert _issue(client, next_base).status_code == 200
     assert client.get(base + "/issued.docx").content == docx.content
     history = client.get(base + "/history")
     assert history.status_code == 200, history.text
@@ -152,7 +173,7 @@ def test_issuance_failure_is_retryable_and_cleans_files(
         return original(docx, **kwargs)
 
     monkeypatch.setattr(issuance, "convert_docx_to_pdf", fail)
-    response = client.post(base + ":issue")
+    response = _issue(client, base)
     assert response.status_code == (
         409 if failure in {"source", "form"} else 503
     ), response.text
@@ -176,7 +197,7 @@ def test_issuance_failure_is_retryable_and_cleans_files(
     if failure in {"source", "form"}:
         assert report.preview_stale is True
         assert client.post(base + ":generate").status_code == 200
-    assert client.post(base + ":issue").status_code == 200
+    assert _issue(client, base).status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -204,10 +225,10 @@ def test_issuance_role_matrix(
     )
     db_session.commit()
     member_client = _make_client(make_client, db_session, user)
-    response = member_client.post(base + ":issue")
+    response = _issue(member_client, base)
     assert response.status_code == (200 if can_issue else 403)
     if not can_issue:
-        assert client.post(base + ":issue").status_code == 200
+        assert _issue(client, base).status_code == 200
     assert member_client.get(base + "/issued.docx").status_code == 200
     assert member_client.get(base + "/history").status_code == (
         200 if can_history else 403
@@ -219,7 +240,7 @@ def test_issuance_role_matrix(
     assert revised.status_code == 201
     next_base = base.rsplit("/", 1)[0] + "/" + revised.json()["report_id"]
     assert client.post(next_base + ":generate").status_code == 200
-    assert client.post(next_base + ":issue").status_code == 200
+    assert _issue(client, next_base).status_code == 200
     assert member_client.get(base + "/issued.pdf").status_code == (
         200 if can_history else 403
     )
@@ -235,14 +256,14 @@ def test_pure_management_and_cross_project_denied(
     user.can_manage_all_projects = True
     db_session.commit()
     outsider = _make_client(make_client, db_session, user)
-    assert outsider.post(base + ":issue").status_code == 403
+    assert _issue(outsider, base).status_code == 403
     assert outsider.post(base + ":revise", json={}).status_code == 403
     assert outsider.get(base + "/history").status_code == 403
-    assert client.post(base + ":issue").status_code == 200
+    assert _issue(client, base).status_code == 200
     assert outsider.get(base + "/issued.pdf").status_code == 403
     foreign = base.replace(str(world["project"].id), str(uuid4()))
     assert client.get(foreign + "/issued.docx").status_code == 404
-    assert client.post(foreign + ":issue").status_code == 404
+    assert _issue(client, foreign).status_code == 404
 
 
 def test_history_cursor_scope_and_page_bounds(pending):
@@ -281,7 +302,7 @@ def test_storage_readback_corruption_rejects_issuance(
         return BytesIO(content)
 
     monkeypatch.setattr(LocalStorage, "open", corrupt)
-    response = client.post(base + ":issue")
+    response = _issue(client, base)
     assert response.status_code == 409, response.text
     assert probes
     db_session.expire_all()
@@ -300,6 +321,7 @@ def test_two_issuers_only_publish_once(
     other.is_admin = True
     db_session.commit()
     second = _make_client(make_client, db_session, other)
+    reviewed = _reviewed(first, base)
     barrier = Barrier(2)
 
     def converting(docx, *, preview):
@@ -310,7 +332,7 @@ def test_two_issuers_only_publish_once(
     monkeypatch.setattr(issuance, "convert_docx_to_pdf", converting)
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [
-            pool.submit(client.post, base + ":issue")
+            pool.submit(client.post, base + ":issue", json=reviewed)
             for client in (first, second)
         ]
         responses = [future.result(timeout=30) for future in futures]
@@ -369,7 +391,7 @@ def test_no_storage_io_in_write_transaction(pending, engine, monkeypatch):
 
         monkeypatch.setattr(LocalStorage, method, checking)
     try:
-        response = client.post(base + ":issue")
+        response = _issue(client, base)
         assert response.status_code == 200, response.text
         assert observed["writes"] > 0
         assert observed["io"] > 0
@@ -386,6 +408,8 @@ def test_issuance_holds_source_lock_until_commit(
     world, admin, client, base, report_id = pending
     project_id = world["project"].id
     db_session.rollback()
+    if engine.dialect.name != "sqlite":
+        pytest.skip("SQLite timeout／locked 探針；PG 鎖由 db 測試另驗")
     probe_engine = create_engine(engine.url, connect_args={"timeout": 0.1})
 
     def writer():
@@ -409,7 +433,7 @@ def test_issuance_holds_source_lock_until_commit(
     try:
         writer()
         monkeypatch.setattr(issuance, "issue_verified_report", verifying)
-        response = client.post(base + ":issue")
+        response = _issue(client, base)
         assert response.status_code == 200, response.text
         assert blocked == [True]
         writer()
@@ -430,10 +454,254 @@ def test_real_libreoffice_issuance(pending, monkeypatch):
     monkeypatch.setattr(issuance, "convert_docx_to_pdf", convert_docx_to_pdf)
     generated = client.post(base + ":generate")
     assert generated.status_code == 200, generated.text
-    response = client.post(base + ":issue")
+    response = _issue(client, base)
     assert response.status_code == 200, response.text
     pdf = client.get(base + "/issued.pdf")
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")
     docx = client.get(base + "/issued.docx")
     document = Document(BytesIO(docx.content))
     assert "預覽" not in document.sections[0].header.tables[0].cell(0, 1).text
+
+
+def test_issue_requires_reviewed_snapshot_and_rejects_old_preview(
+    pending, db_session
+):
+    """經理核對後被別人重產，不得核發沒看過的版本或標過期。"""
+    world, admin, client, base, report_id = pending
+    reviewed = client.get(base).json()["snapshot_id"]
+    assert reviewed
+    assert client.post(base + ":issue").status_code == 422
+    assert client.post(base + ":generate").status_code == 200
+    current = client.get(base).json()["snapshot_id"]
+    assert current != reviewed
+    before = set(LocalStorage(get_storage_settings().root).iter_keys())
+    attempts_before = list(
+        db_session.scalars(
+            select(ReportGenerationAttempt.id).where(
+                ReportGenerationAttempt.report_id == report_id
+            )
+        )
+    )
+    audit_before = list(
+        db_session.scalars(
+            select(AuditLog.id).where(AuditLog.entity_id == report_id)
+        )
+    )
+    response = client.post(
+        base + ":issue", json={"expected_snapshot_id": reviewed}
+    )
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "report.preview_changed"
+    db_session.expire_all()
+    report = db_session.get(Report, report_id)
+    assert report.status == "PENDING_ISSUE"
+    assert report.preview_stale is False
+    assert report.issued_at is None
+    assert set(LocalStorage(get_storage_settings().root).iter_keys()) == before
+    assert (
+        list(
+            db_session.scalars(
+                select(ReportGenerationAttempt.id).where(
+                    ReportGenerationAttempt.report_id == report_id
+                )
+            )
+        )
+        == attempts_before
+    )
+    assert (
+        list(
+            db_session.scalars(
+                select(AuditLog.id).where(AuditLog.entity_id == report_id)
+            )
+        )
+        == audit_before
+    )
+    assert (
+        client.post(
+            base + ":issue", json={"expected_snapshot_id": current}
+        ).status_code
+        == 200
+    )
+
+
+def test_commit_reply_failure_preserves_referenced_files(
+    pending, db_session, monkeypatch
+):
+    """DB 已提交卻未收到成功回覆時，正式檔與照片副本都必須保留。"""
+    from app.models import ReportPhotoBlob
+
+    world, admin, client, base, report_id = pending
+    original_audit = issuance.record_audit_event
+    original_commit = Session.commit
+    interrupted = []
+
+    def audited(db, event_type, **kwargs):
+        original_audit(db, event_type, **kwargs)
+        if event_type == "report.issued":
+            db.info["interrupt_issue_reply"] = True
+
+    def interrupted_commit(db):
+        interrupt = db.info.pop("interrupt_issue_reply", False)
+        original_commit(db)
+        if interrupt:
+            interrupted.append(True)
+            raise OSError("synthetic committed reply interruption")
+
+    monkeypatch.setattr(issuance, "record_audit_event", audited)
+    monkeypatch.setattr(Session, "commit", interrupted_commit)
+    response = _issue(client, base)
+    assert response.status_code == 503, response.text
+    assert interrupted == [True]
+    db_session.expire_all()
+    assert db_session.get(Report, report_id).status == "ISSUED"
+    assert client.get(base + "/issued.docx").status_code == 200
+    assert client.get(base + "/issued.pdf").status_code == 200
+    blob = db_session.scalar(select(ReportPhotoBlob))
+    storage = LocalStorage(get_storage_settings().root)
+    with storage.open(blob.storage_key) as source:
+        assert sha256(source.read()).hexdigest() == blob.sha256
+    from app.cli.check_evidence_storage import orphan_keys
+
+    assert list(orphan_keys(db_session, storage)) == []
+    orphan = storage.save(BytesIO(b"DEMO orphan probe"))
+    assert list(orphan_keys(db_session, storage)) == [orphan]
+
+
+def test_missing_shared_photo_copy_is_repaired_for_new_revision(
+    pending, db_session
+):
+    """共用副本遺失後，新版使用已驗證來源建立新鍵，避免永久卡 409。"""
+    from app.models import ReportPhotoBlob
+
+    world, admin, client, base, report_id = pending
+    assert _issue(client, base).status_code == 200
+    blob = db_session.scalar(select(ReportPhotoBlob))
+    missing = blob.storage_key
+    LocalStorage(get_storage_settings().root).delete(missing)
+    revised = client.post(base + ":revise", json={"revision_note": " \t\n "})
+    assert revised.status_code == 201, revised.text
+    assert revised.json()["revision_note"] is None
+    assert revised.json()["selection_issues"] == []
+    new_base = base.rsplit("/", 1)[0] + "/" + revised.json()["report_id"]
+    assert client.post(new_base + ":generate").status_code == 200
+    assert _issue(client, new_base).status_code == 200
+    db_session.expire_all()
+    assert db_session.get(ReportPhotoBlob, blob.id).storage_key != missing
+    assert client.get(base + "/issued.docx").status_code == 200
+
+
+def test_two_reports_first_issue_same_photo_can_retry_without_regeneration(
+    pending, db_session, make_client, monkeypatch
+):
+    """兩份報告同時首次引用同照片，競態輸者只需重試，不標過期。"""
+    world, admin, first, base, report_id = pending
+    other = create_root_user_with_company(db_session, "R4SHARED")
+    other.is_admin = True
+    db_session.commit()
+    second = _make_client(make_client, db_session, other)
+    created = second.post(
+        base.split("/reports/")[0] + "/reports:generate",
+        json={"selections": _selections(world, include_photo=True)},
+    )
+    assert created.status_code == 201, created.text
+    other_id = UUID(created.json()["report_id"])
+    other_base = base.rsplit("/", 1)[0] + f"/{other_id}"
+    requests = [
+        (first, base, _reviewed(first, base)),
+        (second, other_base, _reviewed(second, other_base)),
+    ]
+    barrier = Barrier(2)
+    original = issuance.convert_docx_to_pdf
+
+    def converting(docx, *, preview):
+        barrier.wait(timeout=15)
+        return original(docx, preview=preview)
+
+    monkeypatch.setattr(issuance, "convert_docx_to_pdf", converting)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [
+            pool.submit(client.post, url + ":issue", json=body)
+            for client, url, body in requests
+        ]
+        responses = [future.result(timeout=30) for future in futures]
+    assert sorted(row.status_code for row in responses) == [200, 409]
+    failed = next(
+        i for i, row in enumerate(responses) if row.status_code == 409
+    )
+    assert responses[failed].json()["error"]["code"] == "report.photo_retry"
+    db_session.expire_all()
+    loser = db_session.get(Report, (report_id, other_id)[failed])
+    assert loser.status == "PENDING_ISSUE" and not loser.preview_stale
+    monkeypatch.setattr(issuance, "convert_docx_to_pdf", original)
+    assert _issue(requests[failed][0], requests[failed][1]).status_code == 200
+
+
+@pytest.mark.parametrize("selected", [False, True])
+def test_issuance_only_checks_selected_source_changes(
+    pending, db_session, selected
+):
+    """未勾選任務上傳照片可核發；已勾選結果改變必須重產。"""
+    from app.models import (
+        Evidence,
+        InspectionTask,
+        TaskInspectionItem,
+        TaskRequirementSnapshot,
+    )
+
+    world, admin, client, base, report_id = pending
+    reviewed = _reviewed(client, base)
+    if selected:
+        world["result"].comment = "DEMO selected source changed"
+    else:
+        audit = {"created_by": admin.id, "updated_by": admin.id}
+        task = InspectionTask(
+            plan_id=world["task"].plan_id,
+            project_id=world["project"].id,
+            name="DEMO unrelated task",
+            status="IN_PROGRESS",
+            **audit,
+        )
+        db_session.add(task)
+        db_session.flush()
+        item = TaskInspectionItem(
+            task_id=task.id,
+            project_id=world["project"].id,
+            project_inspection_item_id=(
+                world["recheck_item"].project_inspection_item_id
+            ),
+            **audit,
+        )
+        db_session.add(item)
+        db_session.flush()
+        db_session.add(
+            TaskRequirementSnapshot(
+                task_inspection_item_id=item.id,
+                revision=1,
+                source_standard_revision=1,
+                title="DEMO unrelated snapshot",
+                instruction="DEMO",
+                **audit,
+            )
+        )
+        db_session.flush()
+        db_session.add(
+            Evidence(
+                project_id=world["project"].id,
+                task_id=task.id,
+                task_inspection_item_id=item.id,
+                snapshot_revision=1,
+                upload_key=uuid4(),
+                request_fingerprint="d" * 64,
+                is_overview=True,
+                uploader_snapshot={},
+                label_source={},
+                **audit,
+            )
+        )
+    db_session.commit()
+    response = client.post(base + ":issue", json=reviewed)
+    assert response.status_code == (409 if selected else 200), response.text
+    db_session.expire_all()
+    report = db_session.get(Report, report_id)
+    assert report.preview_stale is selected
+    assert report.status == ("PENDING_ISSUE" if selected else "ISSUED")

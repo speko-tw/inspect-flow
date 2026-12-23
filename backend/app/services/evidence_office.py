@@ -463,7 +463,7 @@ def edit_office(
         if session.get_bind().dialect.name == "sqlite":
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
         photo, field, office = lock_photo(
-            session, task_id, photo_id, allow_report_reference=not maintenance
+            session, task_id, photo_id, allow_report_reference=True
         )
         edit, supplied_layer = normalize_edit(raw)
         previous = _snapshot(photo, office)
@@ -559,15 +559,8 @@ def edit_office(
             raise _error(ErrorCode.INSPECTION_PLAN_ARCHIVED, 409)
         if fresh[1] not in {"IN_PROGRESS", "COMPLETED"}:
             raise _error(ErrorCode.EVIDENCE_TASK_LOCKED, 409)
-        if (
-            fresh[2]
-            or fresh[3]
-            or (
-                maintenance
-                and _report_checker
-                and _report_checker(session, photo)
-            )
-        ):
+        # FEV-D21／AC31：引用只保護已核發快照，不阻擋維運整理內業版。
+        if fresh[2] or fresh[3]:
             reason = (
                 "voided"
                 if fresh[2]

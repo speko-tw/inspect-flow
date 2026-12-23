@@ -515,8 +515,14 @@ def test_maintenance_preserves_inputs_skips_locks_and_is_repeatable(
             ((lambda session, photo: True) if locked == "report" else None),
         )
         before = _state(db_session, world)
-        assert regenerate_office_versions(db_session) == (0, 1)
-        assert _state(db_session, world) == before
+        if locked == "report":
+            assert regenerate_office_versions(db_session) == (1, 0)
+            after = _state(db_session, world)
+            assert after["variants"]["FIELD"] == before["variants"]["FIELD"]
+            assert len(after["files"]) == 2
+        else:
+            assert regenerate_office_versions(db_session) == (0, 1)
+            assert _state(db_session, world) == before
 
 
 @pytest.mark.parametrize(
