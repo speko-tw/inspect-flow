@@ -52,7 +52,7 @@ try {
   await captureThemes('selection')
   await page.getByRole('button', { name: '下一步：填寫報告資料' }).click()
   await page.getByRole('heading', { name: '填寫報告資料', exact: true }).waitFor()
-  assert.match(await page.getByLabel('文件編號', { exact: true }).inputValue(), /FCV-\d{3,}$/)
+  assert.match(await page.getByLabel('文件編號', { exact: true }).inputValue(), /RPT-\d{3,}$/)
   const original = await page.getByLabel('工程名稱', { exact: true }).inputValue()
   await page.getByLabel('工程名稱', { exact: true }).fill('DEMO 契約工程名稱')
   await page.getByText('每份報告都要這樣印的話，請專案管理者修改專案資料。').waitFor()
@@ -124,19 +124,25 @@ try {
     }
   }
   await page.getByRole('button', { name: '重新產生', exact: true }).click()
-  await page.getByText('報告已產生，請下載預覽核對。').waitFor({ timeout: 90000 })
+  await page.getByText('預覽已產生，請下載核對。').waitFor({ timeout: 90000 })
+  // 產生成功後焦點移到預覽區（UDS-R18）。
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '預覽')
   const regenerated = await (await page.request.get(detailUrl)).json()
   assert.equal(regenerated.id, reportId)
   assert.equal(regenerated.preview_stale, false)
   assert.equal(regenerated.preview_form.text_fields['header.project.name'], 'DEMO 第二次工程名稱')
   assert.equal(regenerated.revision_label, 'A')
   await page.getByRole('button', { name: '回到報告列表', exact: true }).click()
+  // 列表要有「內容」與「最後更新」欄。
+  await page.locator('.report-records [data-label="最後更新"]').first().waitFor()
+  await page.locator('.report-records [data-label="內容"]').filter({ hasText: /\d+ 個項目／\d+ 張照片/ }).first().waitFor()
   const row = page.locator('.report-records > li').filter({
     has: page.locator(`a[href$="report=${reportId}"]`),
   })
   await row.getByRole('button', { name: '捨棄草稿', exact: true }).click()
   await page.getByRole('button', { name: '取消', exact: true }).click()
   assert.equal((await (await page.request.get(detailUrl)).json()).status, 'PENDING_ISSUE')
+  assert.ok((await (await page.request.get(detailUrl)).json()).snapshot_sha256)
 
   await row.getByRole('button', { name: '查看報告', exact: true }).click()
   await page.getByRole('link', { name: '前往查核項目修正來源' }).click()
