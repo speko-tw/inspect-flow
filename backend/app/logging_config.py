@@ -8,6 +8,8 @@ from ipaddress import ip_address
 
 from starlette.requests import Request
 
+from app.logging_utils import safe_exception_details
+
 
 def request_source_ip(request: Request) -> str | None:
     """沿用 uvicorn 已套用可信代理規則的 client，不自行相信標頭。"""
@@ -34,6 +36,10 @@ class ApplicationFormatter(logging.Formatter):
         if record.name == "app.auth":
             for key in ("event", "user_id", "reason", "source_ip"):
                 payload[key] = getattr(record, key, None)
+        if record.exc_info and record.exc_info[1] is not None:
+            exception_type, frames = safe_exception_details(record.exc_info[1])
+            payload["exception_type"] = exception_type
+            payload["traceback"] = frames
         return json.dumps(payload, ensure_ascii=False)
 
 

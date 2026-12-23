@@ -149,12 +149,12 @@
 
 ### 稽核紀錄與日誌
 
-依 [AUT-Q6](#aut-q6) 裁定（負責人，[#148](https://github.com/speko-tw/inspect-flow/issues/148)，2026-09-27）：少見且重要的事件寫稽核紀錄，頻繁的事件寫應用程式日誌。請求來源（IP 等）不記，待 `audit-log` 的 [ALG-Q5](../audit-log/spec.md#alg-q5)。
+依 [AUT-Q6](#aut-q6) 裁定（負責人，[#148](https://github.com/speko-tw/inspect-flow/issues/148)，2026-09-27）：少見且重要的事件寫稽核紀錄，頻繁的事件寫應用程式日誌。登入應用程式日誌依 AUT-R40 記錄經可信代理解析的來源 IP（#1245，協調者判斷，可推翻）；資料庫稽核是否另記請求來源仍待 `audit-log` 的 [ALG-Q5](../audit-log/spec.md#alg-q5)，兩者分開。
 
 | 編號 | 需求 | 強度 | 依據 |
 |---|---|---|---|
 | AUT-R39 | 下列事件成功時，**必須**在同一個交易裡經 `audit-log` 的寫入入口（ALG-R05）寫恰好一筆稽核紀錄，事件代碼與欄位依 `audit-log` 的[`authentication` 事件](../audit-log/spec.md#authentication-事件)：（1）設定密碼，含首次設定 `admin` 密碼（AUT-R44，系統事件，ALG-R18）、`admin` 重設指令（AUT-R47，系統事件）、Service 入口（AUT-R36，含由 Admin 或人員管理權持有人新增使用者與設定臨時密碼）、本人變更密碼（AUT-R34／R59）、寄信重設（AUT-R58）與接受邀請設定密碼（AUT-R62），寫 `user.password_set`；（2）帳號因 AUT-R28 被鎖，寫 `user.locked`。設定被拒絕、資料不變時**不得**寫；鎖定期間的嘗試不再寫。首次登入碼被鎖（AUT-R45）**不**寫稽核，只寫應用程式日誌 | 必須 | [AUT-Q6](#aut-q6) 裁定（負責人，[#148](https://github.com/speko-tw/inspect-flow/issues/148)，2026-09-27）；「同一個交易、恰好一筆」依 ALG-R06、ALG-R14 的做法；首次設定與重設的事件來源與首次登入碼被鎖不寫稽核依 [KD-43](../../intents/03-decisions-and-stack.md#kd-43)（負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）） |
-| AUT-R40 | 登入成功、登入失敗（含鎖定期間被拒絕）、登出**必須**寫一筆應用程式日誌，不寫資料庫。日誌**應**用 Python `logging`、固定的 logger 名稱，並以結構化欄位記錄：事件（`auth.login_succeeded`、`auth.login_failed`、`auth.logout`）、`user_id`（帳號不存在時為空值）、失敗原因（帳密不符、帳號停用、鎖定中，只在日誌內區分，回應仍依 AUT-R06 一致） | 必須（三種事件、不寫資料庫）；應（logger 與欄位） | [AUT-Q6](#aut-q6) 裁定；OWASP Logging Cheat Sheet（登入成功與失敗都要記）；logger 與欄位是本規格的建議，理由：專案目前只有 `app.api.errors` 用 `logging.getLogger`，沒有統一的日誌設定（[#41](https://github.com/speko-tw/inspect-flow/issues/41) 仍未完成），先用標準 `logging` 最不綁實作。#1245 統一 `app` 家族 INFO／stdout JSON（時間、層級、logger、訊息）；認證另含來源 IP，沿用 uvicorn 可信代理解析，不改稽核事件。此為協調者實作判斷，可推翻 |
+| AUT-R40 | 登入成功、登入失敗（含鎖定期間被拒絕）、登出**必須**寫一筆應用程式日誌，不寫資料庫。日誌**應**用 Python `logging`、固定的 logger 名稱，並以結構化欄位記錄：事件（`auth.login_succeeded`、`auth.login_failed`、`auth.logout`）、來源 `source_ip`（既有可信代理解析後的有效 IP，無法取得時為空值）、`user_id`（帳號不存在時為空值）、失敗原因（帳密不符、帳號停用、鎖定中，只在日誌內區分，回應仍依 AUT-R06 一致） | 必須（三種事件、不寫資料庫）；應（logger 與欄位） | [AUT-Q6](#aut-q6) 裁定；OWASP Logging Cheat Sheet（登入成功與失敗都要記）；logger 與欄位是本規格的建議，理由：專案目前只有 `app.api.errors` 用 `logging.getLogger`，沒有統一的日誌設定（[#41](https://github.com/speko-tw/inspect-flow/issues/41) 仍未完成），先用標準 `logging` 最不綁實作。#1245 統一 `app` 家族 INFO／stdout JSON（時間、層級、logger、訊息）；認證另含來源 IP，沿用 uvicorn 可信代理解析，不改稽核事件。此為協調者實作判斷，可推翻 |
 | AUT-R41 | 稽核紀錄與應用程式日誌**不得**含密碼（含錯誤的密碼）、密碼雜湊、登入 token、Cookie 值，以及首次登入碼及所有郵件 token／完整連結（含輸入與產生值，雜湊也不得寫日誌）；登入失敗與首次登入碼失敗的日誌**不得**記錄使用者輸入的帳號名稱、email 或碼的原文（使用者可能把密碼打在帳號欄） | 必須 | [AUT-Q6](#aut-q6) 裁定（任何紀錄不得含密碼或 token）；[PR-14](../../intents/02-principles.md#pr-14)；不記輸入原文依 OWASP Logging Cheat Sheet（不記錄可能誤輸入的密碼），是本規格的推導；首次登入碼比照密碼處理是 [KD-43](../../intents/03-decisions-and-stack.md#kd-43) 的落地（負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）） |
 
 ### 前端

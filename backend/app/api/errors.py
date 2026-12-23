@@ -8,7 +8,6 @@ an equivalent table.
 """
 
 import logging
-import traceback
 import types
 import uuid
 from collections.abc import Iterable, Mapping
@@ -20,6 +19,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.params import Form
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.logging_utils import safe_exception_details
 
 logger = logging.getLogger(__name__)
 
@@ -922,20 +923,13 @@ def register_error_handlers(app: FastAPI) -> None:
         if not isinstance(template, str):
             template = "<unmatched>"
         request_id = uuid.uuid4().hex
-        frames = []
-        if exc.__traceback__ is not None:
-            for frame, line_number in traceback.walk_tb(exc.__traceback__):
-                frames.append(
-                    f"{frame.f_code.co_filename.rsplit('/', 1)[-1]}:"
-                    f"{line_number} in {frame.f_code.co_name}"
-                )
-        safe_traceback = " -> ".join(frames) or "<no frames>"
+        exception_type, safe_traceback = safe_exception_details(exc)
         logger.error(
             "Unhandled exception request_id=%s method=%s type=%s "
             "route=%s traceback=%s",
             request_id,
             request.method,
-            type(exc).__name__,
+            exception_type,
             template,
             safe_traceback,
         )

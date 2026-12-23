@@ -17,7 +17,13 @@ from tests.db.conftest import make_system_admin
 
 
 @pytest.mark.parametrize("trusted", [True, False])
-def test_uvicorn_auth_events(db_session, tmp_path, trusted):
+def test_uvicorn_auth_events(db_session, tmp_path, trusted, monkeypatch):
+    if trusted:
+        config = tmp_path / "deployment.toml"
+        config.write_text("schema_version = 1\n[identity]\ndisplay_name = 7\n")
+        monkeypatch.setenv("INSPECTFLOW_DEPLOYMENT_CONFIG", str(config))
+    else:
+        monkeypatch.delenv("INSPECTFLOW_DEPLOYMENT_CONFIG", raising=False)
     user = make_local_user(db_session, "RUNNING-LOG")
     make_system_admin(user)
     db_session.commit()
@@ -121,6 +127,19 @@ def test_uvicorn_auth_events(db_session, tmp_path, trusted):
             )
             assert record["timestamp"]
             assert record["level"] == "INFO"
+        expected_deployment = (
+            "部署設定檔 identity.display_name"
+            if trusted
+            else "未設定 INSPECTFLOW_DEPLOYMENT_CONFIG"
+        )
+        deployment = [
+            r
+            for r in records
+            if r["logger"] == "app.deployment_config.loader"
+            and expected_deployment in r["message"]
+        ]
+        assert len(deployment) == 1
+        assert expected_deployment not in errors.read_text()
         combined = output.read_text() + errors.read_text()
         for secret in (
             DEFAULT_TEST_PASSWORD,
