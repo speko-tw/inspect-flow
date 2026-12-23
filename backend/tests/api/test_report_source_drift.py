@@ -352,6 +352,97 @@ def test_first_generation_contains_result_measurement_and_photos(env):
     assert facts["images"] == 2
 
 
+def test_partial_rpt_r03_selection_omits_result_measurement_and_photo(env):
+    """RPT-R03：判定量測與照片可各自排除，真 DOCX 只留已選內容。"""
+    world = env["world"]
+    saved = _save(
+        env,
+        [
+            ("inspection_item", world["task_item"].id, True),
+            ("inspection_point", world["point"].id, True),
+            ("result", world["result"].id, False),
+            ("measurement", world["measurement"].id, False),
+            ("evidence", world["overview"].id, True),
+            ("evidence_caption", world["overview"].id, True),
+            ("evidence", world["photo"].id, False),
+            ("evidence_caption", world["photo"].id, False),
+        ],
+    )
+    assert saved.status_code == 200, saved.text
+    detail = env['client'].get(env['base']).json()
+    assert any(
+        row['selection_type'] == 'evidence_caption'
+        and row['source_record_id'] == str(world['photo'].id)
+        and row['selected'] is False
+        for row in detail['selections']
+    )
+
+    response = _generate(env)
+
+    assert response.status_code == 200, response.text
+    facts = _preview_facts(env)
+    assert "12.5" not in facts["text"]
+    assert "總覽註記" in facts["text"]
+    assert "項次照片註記" not in facts["text"]
+    assert facts["images"] == 1
+    assert "照片 1" in facts["text"]
+    assert "照片 2" not in facts["text"]
+
+
+def test_shared_photo_only_labels_selected_point(env):
+    """RPT-AC03：共用照片保留，但快照只標仍收錄的項次。"""
+    world, db = env["world"], env["db"]
+    snapshot = db.scalar(
+        select(TaskRequirementSnapshot).where(
+            TaskRequirementSnapshot.task_inspection_item_id
+            == world["task_item"].id,
+            TaskRequirementSnapshot.is_current.is_(True),
+        )
+    )
+    second_point = TaskSnapshotPoint(
+        snapshot_id=snapshot.id,
+        source_point_id=uuid4(),
+        sequence=2,
+        title="不收錄的第二項次",
+        instruction="此項次不放進報告",
+        **_audit(env),
+    )
+    db.add(second_point)
+    db.flush()
+    db.add(
+        EvidencePointLink(
+            evidence_id=world["photo"].id,
+            source_point_id=second_point.source_point_id,
+            **_audit(env),
+        )
+    )
+    db.flush()
+    saved = _save(
+        env,
+        [
+            ("inspection_item", world["task_item"].id, True),
+            ("inspection_point", world["point"].id, True),
+            ("inspection_point", second_point.id, False),
+            ("result", world["result"].id, True),
+            ("measurement", world["measurement"].id, True),
+            ("evidence", world["overview"].id, True),
+            ("evidence", world["photo"].id, True),
+        ],
+    )
+    assert saved.status_code == 200, saved.text
+
+    response = _generate(env)
+
+    assert response.status_code == 200, response.text
+    facts = _preview_facts(env)
+    assert facts["images"] == 2
+    assert "項次：\n1" in facts["text"]
+    assert "項次：\n2" not in facts["text"]
+    assert "照片 1" in facts["text"]
+    assert "照片 2" in facts["text"]
+    assert "不收錄的第二項次" not in facts["text"]
+
+
 def test_recheck_blocks_until_completed_then_blocks_on_replaced_photos(env):
     """審查必修 1 的原始重現：複查完成後直接重產不得得到空白報告。"""
     assert _generate(env).status_code == 200
