@@ -40,7 +40,8 @@ async function screenshot(label) {
     scrollWidth: document.documentElement.scrollWidth,
     controls: Array.from(
       document.querySelectorAll(
-        '.projects-console button, .projects-console a, .projects-console select, .projects-console input',
+        '.projects-console button, .projects-console a, ' +
+          '.projects-console select, .projects-console input',
       ),
     )
       .filter((node) => node.getClientRects().length)

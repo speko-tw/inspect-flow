@@ -162,6 +162,18 @@ def test_console_200_projects_fixed_queries(db_session, make_client):
 def test_console_groups_and_cursor_context(db_session, make_client):
     world = _dashboard_fixture(db_session, make_client)
     client = world["admin"]
+    actor = world["admin_user"].id
+    db_session.add(
+        Project(
+            project_code="DEMO-CURSOR",
+            name="DEMO 游標工程",
+            client_name="DEMO 公司",
+            site_location="DEMO 工區",
+            created_by=actor,
+            updated_by=actor,
+        )
+    )
+    db_session.commit()
     response = client.get(PATH, params={"view": "managers", "limit": 1})
     assert response.status_code == 200, response.text
     assert response.json()["items"]
@@ -170,17 +182,17 @@ def test_console_groups_and_cursor_context(db_session, make_client):
     assert any(p["completed_by_count"] == 1 for p in people.json()["items"])
     assert client.get(PATH, params={"cursor": "bad"}).status_code == 422
     rows = client.get(PATH, params={"limit": 1}).json()
-    if rows["next_cursor"]:
-        assert (
-            client.get(
-                PATH,
-                params={
-                    "cursor": rows["next_cursor"],
-                    "sort": "name",
-                },
-            ).status_code
-            == 422
-        )
+    assert rows["next_cursor"], "正向案例必須實際產生續頁游標"
+    assert (
+        client.get(
+            PATH,
+            params={
+                "cursor": rows["next_cursor"],
+                "sort": "name",
+            },
+        ).status_code
+        == 422
+    )
 
 
 def test_nonmember_console_has_no_content(db_session, make_client):
@@ -298,3 +310,28 @@ def test_console_people_same_actor_and_separate_tasks(db_session, make_client):
     assert row["assigned_in_progress_count"] == 3
     assert row["started_in_progress_count"] == 2
     assert row["stalled_count"] == 2
+
+
+def test_console_validation_and_revocation(db_session, make_client):
+    """管理權即時收回、未登入及無效參數不能沿用既有存取。"""
+    world = _dashboard_fixture(db_session, make_client)
+    assert make_client().get(PATH).status_code == 401
+    person = world["field_user"]
+    person.can_manage_all_projects = True
+    db_session.commit()
+    client = world["field"]
+    assert client.get(PATH).status_code == 200
+    person.can_manage_all_projects = False
+    db_session.commit()
+    assert client.get(PATH).status_code == 403
+    for params in (
+        {"view": "invalid"},
+        {"lifecycle": "invalid"},
+        {"manager_id": "not-a-uuid"},
+        {"limit": 0},
+        {"limit": 101},
+        {"anomaly": "invalid"},
+    ):
+        result = world["admin"].get(PATH, params=params)
+        assert result.status_code == 422, result.text
+        assert result.json()["error"]["code"]

@@ -59,8 +59,11 @@ export interface ConsolePerson {
   recent_completed_count: number
   stalled_count: number
 }
+/** 三種檢視的最小投影聯集，由查詢的 view 決定。 */
 export type ConsoleRow = ConsoleProject | ConsoleManager | ConsolePerson
+/** 核可原型的三種檢視方式。 */
 export type ConsoleView = 'projects' | 'managers' | 'people'
+/** 篩選變更即重設分頁，單一專案摘要另帶 projectId。 */
 export interface ConsoleOptions {
   view: ConsoleView
   lifecycle: string
