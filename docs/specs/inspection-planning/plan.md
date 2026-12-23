@@ -256,3 +256,10 @@ T17 只允許為 nullable API 契約及既有 gate 做必要的最小前端型�
 ### PR #1253 第 1 輪修正
 
 協調者判斷，可推翻，非負責人裁定。`backend/app/services/project_workflow_summary.py` 按項目彙總 `Report.snapshot_id` 所指成功快照的最近時間，排除取消，不依賴選取列時間；保留來源資格。測試覆蓋三件失敗仍待出、草稿／核發／取消、同份重產成功、查詢數與非相關子查詢計畫；報告 API 測試驗真實失敗及重產入口。不新增 migration；後端受影響測試序列執行，完整 gate 交 CI。
+
+
+### PR #1253 第 2 輪修正
+
+協調者判斷，可推翻，非負責人裁定。`ReportSelection` 儲存時整批重建，故不能以列的建立時間比對成功時間。改由 `Report.snapshot_id` 指向的快照之 `data_snapshot_json.inspection_items` 項目 ID 判定實際納入，保留完成時間與非取消條件。SQLite 用 `json_each`、PostgreSQL 用 `json_array_elements` 在資料庫展開並分組後連接；成本隨同專案成功快照中的項目總量成長，固定一次 SELECT，不把報告全文載入應用層，不逐項相關子查詢。不新增 migration。
+
+API 回歸依序驗證三件完成查核中成功輸出一件、重存同樣勾選、只改名、加勾另兩件未重產、重產失敗、重產成功、取消勾選及再成功重產；同步檢查實際成功快照中的 ID 與提示件數。單筆／多筆含成功快照的查詢量及雙資料庫查詢計畫驗證固定查詢成本；本輪只跑受影響測試及靜態檢查，完整 gate 與推送後 CI 交協調者追蹤。
