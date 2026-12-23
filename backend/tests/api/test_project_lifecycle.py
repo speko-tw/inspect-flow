@@ -3,6 +3,7 @@
 import pytest
 from sqlalchemy import select
 
+from app.api.errors import ErrorCode
 from app.models import AuditLog
 
 
@@ -38,7 +39,11 @@ def test_lifecycle_round_trip(perm_world, actor):
         select(AuditLog).where(
             AuditLog.project_id == world.project.id,
             AuditLog.event_type.in_(
-                ["project.closed", "project.archived", "project.restored"]
+                [
+                    "project.closed",
+                    "project.archived",
+                    "project.restored",
+                ]
             ),
         )
     ).all()
@@ -196,7 +201,10 @@ def test_inventory_writes_are_rejected_before_handlers(perm_world, state):
         response = world.client("admin").request(row["method"], path, json={})
         code = response.json().get("error", {}).get("code")
         if state == "CLOSED" and row["policy"] == "report":
-            assert code not in {"project.closed", "project.archived"}, path
+            assert code not in {
+                ErrorCode.PROJECT_CLOSED,
+                ErrorCode.PROJECT_ARCHIVED,
+            }, path
         else:
             assert response.status_code == 409, (path, response.text)
             assert code == f"project.{state.lower()}", path

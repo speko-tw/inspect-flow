@@ -152,6 +152,7 @@ def test_my_projects_lists_only_own_projects_with_own_roles(seed):
         {
             "id": str(seed["mine"].id),
             "project_code": "DEMO-290-A",
+            "lifecycle_state": "ACTIVE",
             "name": "示範工程甲",
             "client_name": "示範業主",
             "site_location": "示範工地甲",
@@ -214,6 +215,7 @@ def test_my_projects_role_name_query_count_does_not_grow(
         == {
             "id",
             "project_code",
+            "lifecycle_state",
             "name",
             "client_name",
             "site_location",

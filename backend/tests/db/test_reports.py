@@ -1504,8 +1504,11 @@ def test_migration_roundtrip_preserves_sources_with_populated_report_tables(
         inspect(engine).get_table_names()
     )
     with Session(engine) as check:
-        saved = check.get(Project, project_id)
-        assert saved is not None and saved.created_by == actor_id
+        # 降版後只查當時已有欄位，不能載入包含未來生命週期欄位的 ORM。
+        saved_actor = check.scalar(
+            select(Project.created_by).where(Project.id == project_id)
+        )
+        assert saved_actor == actor_id
     command.upgrade(cfg, "head")
     assert {m.__tablename__ for m in _MODELS} <= set(
         inspect(engine).get_table_names()

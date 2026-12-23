@@ -1,10 +1,12 @@
 """DOM-R94：專案生命週期的交易、鎖定與寫入政策。"""
 
+from hashlib import sha256
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.api.errors import ErrorCode
 from app.db.clock import utc_now
 from app.models import InspectionTask, Project, Report, ReportGenerationAttempt
 from app.services.audit import record_audit_event
@@ -28,40 +30,53 @@ class LifecycleError(ValueError):
         super().__init__(code)
 
 
-def lock_lifecycle(session: Session, project_id: UUID) -> Project:
-    """先取得交易寫鎖再讀狀態；SQLite 與 PostgreSQL 共用同一路徑。
+def lock_lifecycle(
+    session: Session, project_id: UUID, *, exclusive: bool = True
+) -> Project:
+    """先取得生命週期交易鎖再讀狀態，保留內容既有的細粒度鎖序。
 
-    no-op UPDATE 同時取得 SQLite 寫鎖與 PostgreSQL 列鎖。明確保留
-    updated_at，避免一般寫入守門改變專案顯示的修改時間。
+    PostgreSQL 內容寫入共用 advisory lock，狀態轉換獨占同一把鎖；
+    不先鎖專案列，避免阻塞既有項目／任務的鎖序。SQLite 維持
+    no-op UPDATE 取得寫鎖，並保留 updated_at，避免變更顯示時間。
     """
-    found = session.scalar(
-        update(Project)
-        .where(Project.id == project_id)
-        .values(
-            lifecycle_revision=Project.lifecycle_revision,
-            updated_at=Project.updated_at,
+    if session.get_bind().dialect.name == "postgresql":
+        digest = sha256(f"project-lifecycle:{project_id}".encode()).digest()
+        key = int.from_bytes(digest[:8], "big", signed=True)
+        lock = (
+            func.pg_advisory_xact_lock
+            if exclusive
+            else func.pg_advisory_xact_lock_shared
         )
-        .returning(Project.id)
-        .execution_options(synchronize_session=False)
-    )
-    if found is None:
-        raise LifecycleError("resource.not_found", 404)
-    return session.scalars(
+        session.execute(select(lock(key)))
+    else:
+        session.execute(
+            update(Project)
+            .where(Project.id == project_id)
+            .values(
+                lifecycle_revision=Project.lifecycle_revision,
+                updated_at=Project.updated_at,
+            )
+            .execution_options(synchronize_session=False)
+        )
+    project = session.scalars(
         select(Project)
         .where(Project.id == project_id)
         .execution_options(populate_existing=True)
-    ).one()
+    ).one_or_none()
+    if project is None:
+        raise LifecycleError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    return project
 
 
 def require_project_writable(
     session: Session, project_id: UUID, *, report: bool = False
 ) -> Project:
     """在寫入交易持鎖到提交；結案保留報告、封存拒絕所有內容寫入。"""
-    project = lock_lifecycle(session, project_id)
+    project = lock_lifecycle(session, project_id, exclusive=False)
     if project.lifecycle_state == "ARCHIVED":
-        raise LifecycleError("project.archived")
+        raise LifecycleError(ErrorCode.PROJECT_ARCHIVED)
     if project.lifecycle_state == "CLOSED" and not report:
-        raise LifecycleError("project.closed")
+        raise LifecycleError(ErrorCode.PROJECT_CLOSED)
     return project
 
 
@@ -85,15 +100,15 @@ def transition_project(
     project = lock_lifecycle(session, project_id)
     before_state = project.lifecycle_state
     if project.lifecycle_revision != expected_revision:
-        raise LifecycleError("project.lifecycle_conflict")
+        raise LifecycleError(ErrorCode.PROJECT_LIFECYCLE_CONFLICT)
     event_type = _TRANSITIONS.get((before_state, state))
     if event_type is None:
-        raise LifecycleError("project.invalid_transition")
+        raise LifecycleError(ErrorCode.PROJECT_INVALID_TRANSITION)
     reason = (reason or "").strip()
     if event_type == "project.restored" and not reason:
-        raise LifecycleError("project.restore_reason_required", 422)
+        raise LifecycleError(ErrorCode.PROJECT_RESTORE_REASON_REQUIRED, 422)
     if len(reason) > 1000:
-        raise LifecycleError("request.validation_failed", 422)
+        raise LifecycleError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
     # 產製分段提交；RUNNING 租約結束前不能封存，避免中途凍結後仍落檔。
     if state == "ARCHIVED" and session.scalar(
         select(ReportGenerationAttempt.id)
@@ -104,7 +119,7 @@ def transition_project(
         )
         .limit(1)
     ):
-        raise LifecycleError("project.generation_in_progress")
+        raise LifecycleError(ErrorCode.PROJECT_GENERATION_IN_PROGRESS)
     operator = get_current_operator(session)
     project.lifecycle_state = state
     project.lifecycle_revision += 1
@@ -127,5 +142,5 @@ def require_task_writable(session: Session, task_id: UUID) -> None:
     """串流本文或影像排隊後重取專案鎖，避免沿用已釋放交易的守門結果。"""
     task = session.get(InspectionTask, task_id)
     if task is None:
-        raise LifecycleError("resource.not_found", 404)
+        raise LifecycleError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     require_project_writable(session, task.project_id)

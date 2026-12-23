@@ -76,7 +76,9 @@ def guard_project_write(
         or access.has_all_projects_management
         or "project.read" in access.project_permissions
     ):
-        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+        # 沒有內容存取權時由端點維持既有 403／404 與驗證優先序，
+        # 不透過生命週期錯誤洩露其他專案資源是否存在。
+        return
     try:
         require_project_writable(db, project_id, report=report)
     except LifecycleError as exc:

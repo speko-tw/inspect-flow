@@ -145,6 +145,40 @@ def test_sqlite_snapshot_change_during_render_rolls_back_and_cleans_files(
     assert list(LocalStorage(root).iter_keys()) == []
 
 
+@pytest.mark.parametrize("state", ["CLOSED", "ARCHIVED"])
+def test_lifecycle_change_during_render_rejects_upload_without_files(
+    db_session, engine, make_client, monkeypatch, tmp_path, state
+):
+    """渲染後才結案／封存也不得提交照片，不先持 SQLite 寫鎖。"""
+    from app.services import evidence as service
+
+    root = tmp_path / "photos"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(root))
+    world, task, item, point = _ready(db_session, make_client)
+    original = service.render_office
+    path = f"/api/v1/projects/{world['project'].id}/lifecycle"
+
+    def render(*args):
+        response = world["admin"].post(
+            path, json={"state": "CLOSED", "expected_revision": 0}
+        )
+        assert response.status_code == 200, response.text
+        if state == "ARCHIVED":
+            response = world["admin"].post(
+                path, json={"state": "ARCHIVED", "expected_revision": 1}
+            )
+            assert response.status_code == 200, response.text
+        return original(*args)
+
+    monkeypatch.setattr(service, "render_office", render)
+    response = _upload(world, task, item, point, _jpeg(), uuid4())
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == f"project.{state.lower()}"
+    with Session(engine) as verify:
+        assert verify.scalar(select(Evidence)) is None
+    assert list(LocalStorage(root).iter_keys()) == []
+
+
 @pytest.mark.parametrize("boundary", ["length", "chunked", "fields", "part"])
 def test_multipart_limits_before_upload(
     db_session, make_client, monkeypatch, tmp_path, boundary

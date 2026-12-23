@@ -192,7 +192,6 @@ def validate_upload_state(
     allow_completed: bool = False,
 ) -> None:
     """FEV-R03/R21：重放後依序鎖定並檢查計畫、任務與快照。"""
-    require_task_writable(session, task_id)
     task = session.scalar(
         select(InspectionTask)
         .where(InspectionTask.id == task_id)
@@ -437,6 +436,9 @@ def upload_evidence(
     saved_keys: list[UUID] = []
     committed = False
     try:
+        # SQLite 渲染期間不持寫鎖；落檔前重驗並持鎖到提交，保留 KD-55
+        # 可於渲染期間更新快照的既有行為，也阻擋期間完成的結案／封存。
+        require_task_writable(session, task_id)
         field_key = storage.save(BytesIO(content))
         saved_keys.append(field_key)
         office_key = storage.save(BytesIO(office_bytes))
