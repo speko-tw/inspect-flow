@@ -4448,9 +4448,9 @@ it('IP-AC24：取消勾選停用項目後焦點移到選單群組，警告綁在
   expect(
     within(editForm).queryByLabelText(new RegExp(items[0].title)),
   ).toBeNull()
-  expect(
+  await waitForFocus(() =>
     within(editForm).getByRole('group', { name: /選擇一筆以上查核項目/ }),
-  ).toHaveFocus()
+  )
 })
 
 it('IP-AC24：送出時項目剛被停用，自動重載並保留其他欄位', async () => {

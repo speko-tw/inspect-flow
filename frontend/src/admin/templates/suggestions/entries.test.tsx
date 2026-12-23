@@ -19,6 +19,7 @@ import { IDS, makeSummary } from './fixtures'
 import { ProjectSuggestionLink } from './ProjectSuggestionLink'
 import { ProposeSuggestion } from './ProposeSuggestion'
 import { SettingsSuggestionsSection } from './SettingsSuggestionsSection'
+import { waitForFocus } from '../../../testing/focus'
 
 vi.mock('./api')
 
@@ -142,7 +143,7 @@ describe('TPL-AC42 提出建議的事前確認', () => {
       '待審期間不能修改，只能撤回；撤回後不能再重送。',
     )
     // 先聚焦取消，避免 Enter 直接送出。
-    expect(within(box).getByRole('button', { name: '取消' })).toHaveFocus()
+    await waitForFocus(() => within(box).getByRole('button', { name: '取消' }))
     fireEvent.click(within(box).getByRole('button', { name: '取消' }))
     expect(createSuggestion).not.toHaveBeenCalled()
     expect(screen.queryByRole('group', { name: '確認提出建議' })).toBeNull()
