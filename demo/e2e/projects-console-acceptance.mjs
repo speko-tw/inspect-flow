@@ -177,6 +177,100 @@ try {
       '晶片焦點遺失',
     )
   }
+  // 必修 10：真瀏覽器輸入法組字（注音「走查」）與連續快速輸入。
+  const queries = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.endsWith('/admin/dashboard/console'))
+      queries.push(url.searchParams.get('q') ?? '')
+  })
+  await page.goto(`${base}/overview`)
+  await page.getByRole('table').waitFor()
+  queries.length = 0
+  const cdp = await page.context().newCDPSession(page)
+  await search.focus()
+  for (const text of ['ㄗ', 'ㄗㄡ', 'ㄗㄡˇ']) {
+    await cdp.send('Input.imeSetComposition', {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    })
+    await page.waitForTimeout(150)
+  }
+  // 組字期間超過停頓時間，網址與查詢都不能動，輸入框保留組字內容。
+  await page.waitForTimeout(800)
+  assert.equal(
+    new URL(page.url()).searchParams.get('q'),
+    null,
+    '組字中寫了網址',
+  )
+  assert.equal(await search.inputValue(), 'ㄗㄡˇ', '組字內容被還原')
+  assert(!queries.some((q) => /[ㄅ-ㄩ]/.test(q)), '組字中送出查詢')
+  await cdp.send('Input.insertText', { text: '走查' })
+  await page.waitForFunction(
+    () => new URL(location.href).searchParams.get('q') === '走查',
+  )
+  assert.equal(await search.inputValue(), '走查', '注音輸入結果不是走查')
+  // 對照組：專案管理頁同一段輸入的結果。
+  await search.fill('')
+  await page.waitForFunction(
+    () => new URL(location.href).searchParams.get('q') === null,
+  )
+  await search.pressSequentially('DEMO-W03', { delay: 25 })
+  assert.equal(await search.inputValue(), 'DEMO-W03', '連續快速輸入掉字')
+  await page.waitForFunction(
+    () => new URL(location.href).searchParams.get('q') === 'DEMO-W03',
+  )
+  assert.equal(await search.inputValue(), 'DEMO-W03')
+  assert(
+    !queries.some((q) => q && q !== 'DEMO-W03' && !'走查'.startsWith(q)),
+    `出現中間值查詢：${JSON.stringify(queries)}`,
+  )
+  // 重新進入帶搜尋的網址與瀏覽器返回時，輸入框跟著網址同步。
+  await page.goto(`${base}/overview?q=ABC`)
+  await ready()
+  assert.equal(await search.inputValue(), 'ABC')
+  await page.goto(`${base}/overview?q=XYZ`)
+  await ready()
+  assert.equal(await search.inputValue(), 'XYZ')
+  await page.goBack()
+  await page.waitForFunction(
+    () => document.querySelector('input[type="search"]')?.value === 'ABC',
+  )
+  // 必修 11：帶著異常晶片切到已封存，異常清掉，清單不是空的篩選。
+  await page.goto(`${base}/overview`)
+  await page.getByRole('table').waitFor()
+  const stalled = page.getByRole('button', { name: /停滯任務 \d/ })
+  await stalled.click()
+  await page.waitForFunction(
+    () => new URL(location.href).searchParams.get('anomaly') === 'stalled',
+  )
+  await page
+    .getByRole('combobox', { name: /^專案狀態/ })
+    .selectOption('ARCHIVED')
+  await page.waitForFunction(() => {
+    const params = new URL(location.href).searchParams
+    return (
+      params.get('lifecycle') === 'ARCHIVED' && params.get('anomaly') === null
+    )
+  })
+  assert.equal(
+    await page.getByRole('group', { name: '異常篩選' }).count(),
+    0,
+    '封存檢視不應顯示異常晶片',
+  )
+  const archivedResponse = page.waitForResponse(
+    (r) =>
+      r.url().includes('/admin/dashboard/console?') &&
+      new URL(r.url()).searchParams.get('lifecycle') === 'ARCHIVED',
+  )
+  await page.goto(`${base}/overview?lifecycle=ARCHIVED&anomaly=stalled`)
+  assert.equal(
+    new URL((await archivedResponse).url()).searchParams.get('anomaly'),
+    null,
+    '網址同時帶已封存與異常時不應送出異常篩選',
+  )
+  await ready()
   await page.setViewportSize({ width: 360, height: 900 })
   await page.goto(`${base}/overview`)
   await ready()
@@ -340,10 +434,30 @@ try {
   await adminLink.click()
   await page.getByRole('button', { name: /切換專案頁面/ }).click()
   await page.getByRole('link', { name: '查核計畫', exact: true }).click()
-  await page
+  await page.waitForURL(/\/planning/)
+  const crumb = page
     .getByRole('navigation', { name: '麵包屑' })
     .getByRole('link', { name: '全部專案', exact: true })
-    .click()
+  // 必修 7：頁面載入後會清掉自己的一次性狀態；持續取樣 1.5 秒，
+  // 麵包屑任何時刻都不能變成「我的專案」，不能只在清除前點一次。
+  for (let n = 0; n < 15; n++) {
+    assert.equal(
+      await page
+        .getByRole('navigation', { name: '麵包屑' })
+        .getByRole('link', { name: '我的專案', exact: true })
+        .count(),
+      0,
+      '查核計畫頁的麵包屑變成我的專案',
+    )
+    await page.waitForTimeout(100)
+  }
+  // 查核計畫 → 概況 → 返回：換頁籤後來源仍在。
+  await page.getByRole('button', { name: /切換專案頁面/ }).click()
+  await page.getByRole('link', { name: '概況', exact: true }).click()
+  await page.waitForURL((url) => /^\/projects\/[^/]+$/.test(url.pathname))
+  await crumb.waitFor()
+  await page.waitForTimeout(500)
+  await crumb.click()
   assert.equal(page.url(), returnUrl, '換頁籤後應回全部專案原篩選')
 
   // 只用正式 API 準備沒有啟用經理的既有專案，再從畫面補指定。

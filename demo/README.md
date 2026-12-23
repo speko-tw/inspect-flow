@@ -576,4 +576,4 @@ demo/scripts/run-e2e.sh
 
 使用 `demo-manager` 登入，確認三種檢視、異常篩選與排序；概況數字依狀態、專案搜尋與經理範圍計算，不受異常晶片及清單頁數影響，且一律排除封存；選「已封存」只顯示清單歷史數字。待派出包含草稿任務和尚無任務的計畫；停滯依實際派出／開始時間計七天。現有種子保留 DEMO-A/B 的不同任務狀態，新增 DEMO 專案時必選經理。封存預設隱藏，可用「專案狀態」查看。
 
-自動走查：以獨立 `DEMO_WORK_DIR` 與未占用的埠啟動本輪環境後，設定 `DEMO_BASE_URL`、`DEMO_SCREENSHOTS_DIR`，執行 `node demo/e2e/projects-console-acceptance.mjs`。流程涵蓋三檢視、非成員內容隔離、新增與經理搜尋、結案／封存／恢復，並保存 375／1280 淺深色截圖。
+自動走查：以獨立 `DEMO_WORK_DIR` 與未占用的埠啟動本輪環境後，設定 `DEMO_BASE_URL`、`DEMO_SCREENSHOTS_DIR`，執行 `node demo/e2e/projects-console-acceptance.mjs`。流程涵蓋三檢視、非成員內容隔離、新增與經理搜尋、結案／封存／恢復，並保存 375／1280 淺深色截圖。另有 Chrome 輸入法組字（CDP `Input.imeSetComposition`）、連續快速輸入、查核計畫頁麵包屑持續取樣與封存檢視清掉異常篩選的驗收。
