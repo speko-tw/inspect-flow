@@ -311,6 +311,7 @@ it.each([
   ['user.management_right_changed', '變更管理權'],
   ['report.form_updated', '修改報告表單'],
   ['report.document_number_updated', '修改文件編號'],
+  ['report.draft_discarded', '捨棄報告草稿'],
   ['evidence.layer_updated', '修改照片標示'],
   ['evidence.office_version_edited', '編修內業版'],
   ['evidence.photo_deleted', '刪除照片'],

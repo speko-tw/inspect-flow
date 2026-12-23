@@ -69,6 +69,7 @@ const EVENT_LABELS: Record<string, string> = {
   'user.admin_changed': '變更人員的系統管理身分',
   'user.company_changed': '修改人員的公司與部門',
   'report.document_number_updated': '修改文件編號',
+  'report.draft_discarded': '捨棄報告草稿',
   'report.form_updated': '修改報告表單',
   'report.generation_failed': '報告產製失敗',
   'template_suggestion.approved': '核准範本建議',
@@ -249,6 +250,7 @@ export const EVENT_TYPE_GROUPS: ReadonlyArray<{
     codes: [
       'report.form_updated',
       'report.document_number_updated',
+      'report.draft_discarded',
       'report.generation_failed',
     ],
   },
