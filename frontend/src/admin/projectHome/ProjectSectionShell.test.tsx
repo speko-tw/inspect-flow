@@ -3,6 +3,9 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { describe, expect, it } from 'vitest'
 
 import ProjectSectionShell from './ProjectSectionShell'
+import { useProjectOriginTracking } from './projectOrigin'
+import { CurrentUserProvider } from '../../auth/useCurrentUser'
+import { currentUserFixture } from '../../testing/contractFixtures'
 
 function LocationState() {
   const location = useLocation()
@@ -199,45 +202,58 @@ describe('project section navigation state', () => {
   })
 })
 
+function Tracker() {
+  useProjectOriginTracking()
+  return null
+}
+
 it('R7：全部專案來源經換頁仍可返回原篩選', () => {
   render(
-    <MemoryRouter
-      initialEntries={[
-        {
-          pathname: '/projects/project-1',
-          state: { returnTo: '/overview', consoleSearch: '?anomaly=stalled' },
-        },
-      ]}
+    <CurrentUserProvider
+      value={{ user: currentUserFixture(), clear: () => {} }}
     >
-      <Routes>
-        <Route
-          path="/projects/:projectId"
-          element={
-            <ProjectSectionShell
-              activeSection="home"
-              project={{ project_code: 'DEMO', name: 'DEMO' }}
-              projectId="project-1"
-              viewerPermissions={['inspection_plan.read']}
-            >
-              <p>概況內容</p>
-            </ProjectSectionShell>
-          }
-        />
-        <Route
-          path="/projects/:projectId/planning"
-          element={
-            <ProjectSectionShell
-              activeSection="planning"
-              project={{ project_code: 'DEMO', name: 'DEMO' }}
-              projectId="project-1"
-              viewerPermissions={['inspection_plan.read']}
-            >
-              <p>計畫內容</p>
-            </ProjectSectionShell>
-          }
-        />
-      </Routes>
-    </MemoryRouter>,
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: '/projects/project-1',
+            state: {
+              returnTo: '/overview',
+              consoleSearch: '?anomaly=stalled',
+            },
+          },
+        ]}
+      >
+        <Tracker />
+        <Routes>
+          <Route
+            path="/projects/:projectId"
+            element={
+              <ProjectSectionShell
+                activeSection="home"
+                project={{ project_code: 'DEMO', name: 'DEMO' }}
+                projectId="project-1"
+                viewerPermissions={['inspection_plan.read']}
+              >
+                <p>概況內容</p>
+              </ProjectSectionShell>
+            }
+          />
+          <Route
+            path="/projects/:projectId/planning"
+            element={
+              <ProjectSectionShell
+                activeSection="planning"
+                project={{ project_code: 'DEMO', name: 'DEMO' }}
+                projectId="project-1"
+                viewerPermissions={['inspection_plan.read']}
+              >
+                <p>計畫內容</p>
+              </ProjectSectionShell>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    </CurrentUserProvider>,
   )
   expect(screen.getByRole('link', { name: '全部專案' })).toHaveAttribute(
     'href',

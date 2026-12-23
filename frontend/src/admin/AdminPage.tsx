@@ -1,4 +1,5 @@
 import { useProjectLifecycleState } from './projectHome/ProjectSectionShell'
+import { useProjectOriginTracking } from './projectHome/projectOrigin'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -349,6 +350,8 @@ const DASHBOARD_NAV_ITEM = {
 
 export default function AdminPage() {
   const { user } = useCurrentUser()
+  // 先於所有子頁記錄專案進入來源，專案頁外框才讀得到最新的值。
+  useProjectOriginTracking()
   return (
     <WorkflowSummaryProvider key={user.id}>
       <AccountCreationProvider>

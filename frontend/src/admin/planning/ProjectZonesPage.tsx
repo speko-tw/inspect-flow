@@ -5,8 +5,14 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react'
-import { settledState, useOriginNavigate } from '../projectHome/routeOrigin'
-import { Link, useLocation, useMatch, useParams } from 'react-router'
+import { settledState } from '../projectHome/routeOrigin'
+import {
+  Link,
+  useLocation,
+  useMatch,
+  useNavigate,
+  useParams,
+} from 'react-router'
 
 import { BottomBar, DataTable, EmptyState } from '../../components'
 import { HttpError, isForbidden } from '../../http'
@@ -54,7 +60,7 @@ export default function ProjectZonesPage({
 }) {
   const { projectId = '' } = useParams()
   const location = useLocation()
-  const navigate = useOriginNavigate()
+  const navigate = useNavigate()
   const isAddPage = useMatch('/projects/:projectId/zones/new') !== null
   const listPath = `/projects/${encodeURIComponent(projectId)}/zones`
   const zoneNotice = (
@@ -449,11 +455,7 @@ export default function ProjectZonesPage({
               取消
             </button>
           ) : (
-            <Link
-              className="btn"
-              state={settledState(location.state) ?? undefined}
-              to={listPath}
-            >
+            <Link className="btn" to={listPath}>
               取消
             </Link>
           )}
@@ -518,11 +520,7 @@ export default function ProjectZonesPage({
         </h2>{' '}
         {canManage && !editing && !loading && !loadFailed && (
           <div className="card-actions">
-            <Link
-              className="btn btn-primary"
-              state={settledState(location.state) ?? undefined}
-              to={`${listPath}/new`}
-            >
+            <Link className="btn btn-primary" to={`${listPath}/new`}>
               新增分區
             </Link>
           </div>

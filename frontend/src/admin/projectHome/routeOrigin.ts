@@ -1,11 +1,3 @@
-import { useCallback, useLayoutEffect, useRef } from 'react'
-import {
-  useLocation,
-  useNavigate,
-  type NavigateOptions,
-  type To,
-} from 'react-router'
-
 /**
  * 專案頁返回來源的導覽欄位（全部專案、專案管理清單）。
  * 這些欄位要跨頁籤與頁內導覽保留，不是一次性指令。
@@ -38,30 +30,4 @@ export function hasOneTimeState(state: unknown): boolean {
 export function settledState(state: unknown): Record<string, unknown> | null {
   const origin = pickOrigin(state)
   return Object.keys(origin).length ? origin : null
-}
-
-/**
- * 頁內導覽用：新的 state 預設帶著目前的返回來源，
- * 否則按「查核計畫」內的連結後專案頁就退回「我的專案」。
- */
-export function useOriginNavigate() {
-  const navigate = useNavigate()
-  const location = useLocation()
-  const stateRef = useRef(location.state)
-  useLayoutEffect(() => {
-    stateRef.current = location.state
-  }, [location.state])
-  return useCallback(
-    (to: To | number, options?: NavigateOptions) => {
-      if (typeof to === 'number') return navigate(to)
-      const origin = pickOrigin(stateRef.current)
-      const own = options?.state
-      const merged =
-        Object.keys(origin).length === 0
-          ? own
-          : { ...origin, ...(typeof own === 'object' && own ? own : {}) }
-      return navigate(to, { ...options, state: merged })
-    },
-    [navigate],
-  )
 }
