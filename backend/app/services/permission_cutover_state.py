@@ -30,9 +30,11 @@ def warn_if_permission_cutover_pending() -> None:
             )
             if has_roles is not None or prior_conversion_events(session):
                 return
-    except SQLAlchemyError:
+    except (SQLAlchemyError, OSError):
         # 不輸出例外：資料庫錯誤可能夾帶連線資訊或參數。
-        logger.warning("無法檢查權限轉換狀態，請確認資料庫已完成升版。")
+        logger.warning(
+            "無法檢查權限轉換狀態，請確認資料庫連線、存取權限與升版狀態。"
+        )
         return
     logger.warning(
         "資料庫仍有專案成員，但尚未完成權限轉換，成員可能看不到專案。"

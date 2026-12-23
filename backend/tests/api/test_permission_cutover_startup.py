@@ -73,6 +73,20 @@ def test_database_check_failure_does_not_block_startup(monkeypatch, caplog):
     assert "private-url" not in caplog.text
 
 
+def test_database_directory_failure_does_not_block_startup(
+    tmp_path, monkeypatch, caplog
+):
+    blocker = tmp_path / "private-database-parent"
+    blocker.write_text("這是檔案，不能當資料夾", encoding="utf-8")
+    monkeypatch.setenv(
+        "INSPECTFLOW_DATABASE_URL", f"sqlite:///{blocker / 'data.db'}"
+    )
+    with caplog.at_level(logging.WARNING), TestClient(create_app()) as client:
+        assert client.get("/api/v1/health").status_code == 200
+    assert "無法檢查權限轉換狀態" in caplog.text
+    assert str(blocker) not in caplog.text
+
+
 def test_roster_exposes_deletion_state_independent_of_username(perm_world):
     world = perm_world
     normal = world.user("viewer")
