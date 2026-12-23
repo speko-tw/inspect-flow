@@ -511,7 +511,7 @@ AUT-R20～AUT-R22 中「哪些端點必須使用哪一層」的部分（管理�
     6. **請求欄位名稱 `login`、比對前去除前後空白**（AUT-R05）；**首次登入碼至少 128 位元隨機量、用 AUT-R01 的雜湊函式儲存**（AUT-R42）；**`SetupCode` 獨立成表**（[資料](#資料)）：都是實作細節的建議，可由計畫調整，不影響裁定。
   - **落地**：新增 AUT-R42～AUT-R47、AUT-AC54～AUT-AC66；AUT-R24、AUT-AC23、AUT-AC32 已被取代；改寫 AUT-R04～AUT-R06、AUT-R08、AUT-R09、AUT-R18、AUT-R20、AUT-R26、AUT-R28、AUT-R29、AUT-R36、AUT-R37、AUT-R39、AUT-R41 與 AUT-AC04～AUT-AC06、AUT-AC08、AUT-AC16、AUT-AC24、AUT-AC25、AUT-AC34、AUT-AC49、AUT-AC53。實作由計畫「本次變更後續實作」的 C（[#261](https://github.com/speko-tw/inspect-flow/issues/261)）、D（[#262](https://github.com/speko-tw/inspect-flow/issues/262)）、E（[#263](https://github.com/speko-tw/inspect-flow/issues/263)）、F（[#264](https://github.com/speko-tw/inspect-flow/issues/264)）、H（[#266](https://github.com/speko-tw/inspect-flow/issues/266)）負責。
 <a id="aut-q9"></a>
-- **AUT-Q9：本機密碼規則與管理者多因素驗證**（待負責人決定，不在 #1244 定案）。資安專家審查指出：AUT-Q3 裁定最短 8 字元、不做常見密碼黑名單的理由（公司內網、之後改 AD）在開放外部申請與公司登入並存後需重新評估；建議外部一般帳號改 12 字元加黑名單、Admin 與管理權帳號 15 字元加多因素驗證（驗證器 App 加救援碼）。此為建議，**不是本 PR 的決定**，也不改 AUT-R04。
+- **AUT-Q9：本機密碼規則與管理者多因素驗證**（已決定：維持現行，日後需符合規範時再議；負責人 2026-12-24，[#1089](https://github.com/speko-tw/inspect-flow/issues/1089#issuecomment-8005240711)：「這是內網，照之前的決定就好！當有需要符合規範時候再調整」）。維持 AUT-R04 與 AUT-Q3 的現行規則（最短 8 字元、不要求字元組成、不做常見密碼黑名單），不做管理者多因素驗證，**不列為需求**。記錄供日後參考：資安審查指出 NIST SP 800-63B 對只用密碼要求最短 15 字元並比對常見密碼清單、OWASP ASVS 第 1 級要求常見密碼比對、高權限帳號建議多因素驗證；重新評估的條件是業主或主管機關要求符合相關規範時，或系統離開內網使用時。
 
 
 本規格另依賴 `domain-model` 的下列題目；尚未裁定的，本規格不自行定案：

@@ -165,7 +165,7 @@ Corporate SSO（其他協定，見下）           檢查時機／停留點
                                          串接文件管理系統
 ```
 
-Microsoft 公司帳號登入（單一租用戶，首次登入自動建帳並帶入本人資料）依負責人 2026-12-24 指示提前至 0.7.x（[#1244](https://github.com/speko-tw/inspect-flow/issues/1244#issuecomment-8003922734)，[KD-83](03-decisions-and-stack.md#kd-83)）；上表的 Corporate SSO 指其他 SSO 協定，通訊錄搜尋與離職同步另待負責人決定是否排入。
+Microsoft 公司帳號登入（單一租用戶，首次登入自動建帳並帶入本人資料）依負責人 2026-12-24 指示提前至 0.7.x（[#1244](https://github.com/speko-tw/inspect-flow/issues/1244#issuecomment-8003922734)，[KD-83](03-decisions-and-stack.md#kd-83)）；上表的 Corporate SSO 指其他 SSO 協定，通訊錄搜尋與離職同步有需要才做、不排日期（[#1089](https://github.com/speko-tw/inspect-flow/issues/1089#issuecomment-8005240711)）。
 
 照片在 0.6.x **得**於壓縮前只讀取拍攝時間，原 EXIF **不得**保存；完整解析與保存 EXIF 仍為延後能力（依據：架構基準 §35；[負責人照片來源裁定](https://github.com/speko-tw/inspect-flow/issues/795#issuecomment-6542925874)）。理由是內業需要辨識照片來源與時間差，只讀拍攝時間即可提供提示，無須提前引入完整 EXIF 能力。
 
