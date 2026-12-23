@@ -180,7 +180,10 @@ export default function ProjectEditPage() {
         if (
           (summary.project.lifecycle_state ?? 'ACTIVE') !== 'ACTIVE' ||
           (!user.is_admin &&
-            !summary.viewer_permission_codes.includes('project.update'))
+            !(
+              summary.can_update_companies ??
+              summary.viewer_permission_codes.includes('project.update')
+            ))
         ) {
           if (active)
             setLoadState({
@@ -189,7 +192,8 @@ export default function ProjectEditPage() {
               lifecycleState: summary.project.lifecycle_state,
               canEditCompanies:
                 user.is_admin ||
-                summary.viewer_permission_codes.includes('project.update'),
+                (summary.can_update_companies ??
+                  summary.viewer_permission_codes.includes('project.update')),
             })
           return
         }

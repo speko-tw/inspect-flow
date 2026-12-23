@@ -284,3 +284,23 @@ def test_r1_company_lifecycle(perm_world, state, status):
     assert response.status_code == status
     if status == 409:
         assert response.json()["error"]["code"] == "project.archived"
+
+
+@pytest.mark.parametrize("state", ["ACTIVE", "CLOSED", "ARCHIVED"])
+@pytest.mark.parametrize("actor", ["admin", "engineer", "viewer"])
+def test_r1_summary_company_capability_survives_closed(
+    perm_world, state, actor
+):
+    world = perm_world
+    world.project.lifecycle_state = state
+    world.db.commit()
+    response = world.client(actor).get(
+        f"/api/v1/projects/{world.project.id}/workflow-summary"
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["can_update_companies"] == (
+        state != "ARCHIVED" and actor != "viewer"
+    )
+    if state != "ACTIVE":
+        assert "project.update" not in data["viewer_permission_codes"]

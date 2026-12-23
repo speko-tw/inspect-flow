@@ -795,3 +795,5 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 稽核新增 `project.closed`、`project.archived`、`project.restored`，保存前後狀態與恢復原因；和狀態同交易提交，拒絕、版本衝突與回滾均不留下成功事件。公開事件目錄同步於 `release/audit-events.json`。
 
 #922 R1 澄清（協調者判斷，可推翻）：相關公司 PUT 接共用生命週期交易守門；與其他查核資料不同，結案仍可修改相關公司供報告使用，封存不可修改。422 不可選公司回 `/items/{index}/company_id` 與 `field.invalid`，不透露不存在、停用或越界的差別。稽核快照保存角色到當時公司名稱的 `company_names` 映射；日後改名或退場不改寫歷史。
+
+流程摘要新增 `can_update_companies`（依原固定角色權限與非封存狀態計算），獨立於唯讀狀態過濾後的 `viewer_permission_codes`；結案不重新開放其他專案或查核資料寫入入口。

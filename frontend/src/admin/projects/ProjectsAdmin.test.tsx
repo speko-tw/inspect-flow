@@ -4662,3 +4662,28 @@ describe('R1 結案及封存公司畫面', () => {
     },
   )
 })
+
+it('R1 結案後的工程師依公司能力旗標編輯，不依已移除的專案修改碼', async () => {
+  const base = projectFetch({
+    projects: [makeProject({ lifecycle_state: 'CLOSED' })],
+    viewerPermissions: ['project.read'],
+  })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await base(input, init)
+      if (String(input).endsWith('/workflow-summary')) {
+        return Response.json({
+          ...(await response.json()),
+          can_update_companies: true,
+        })
+      }
+      return response
+    }),
+  )
+  renderAt('/projects/project-1/edit', officeUser)
+  expect(
+    await screen.findByRole('button', { name: '儲存相關公司' }),
+  ).toBeVisible()
+  expect(screen.queryByRole('button', { name: '儲存專案' })).toBeNull()
+})

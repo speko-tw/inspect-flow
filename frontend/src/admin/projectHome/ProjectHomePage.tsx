@@ -252,9 +252,10 @@ export default function ProjectHomePage() {
               {' '}
               {(summary.project.lifecycle_state ?? 'ACTIVE') !== 'ARCHIVED' &&
                 (user.is_admin ||
-                  summary.viewer_permission_codes.includes(
-                    'project.update',
-                  )) && (
+                  (summary.can_update_companies ??
+                    summary.viewer_permission_codes.includes(
+                      'project.update',
+                    ))) && (
                   <div className="card-actions">
                     <Link
                       className="btn"
