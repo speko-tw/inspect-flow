@@ -673,7 +673,7 @@ def _render_builtin_report(
         revision = revision.removesuffix("／PREVIEW")
     report_date = field_value("report.date", root_context, preview=preview)
     header_table.cell(0, 1).text = f"{document_number}　{revision}" + (
-        f"　{report_date}" if report_date else ""
+        f"\n報告日期：{report_date}" if report_date else ""
     )
     for run in header_table.cell(0, 0).paragraphs[0].runs:
         set_font(run, size=FONT_PROJECT_HEADER_PT, bold=True)

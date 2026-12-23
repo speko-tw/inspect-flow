@@ -842,7 +842,7 @@ def test_revision_cancel_keeps_number_and_issued_photo_skips_tombstone(world):
     assert session.get(ReportPhotoReference, ref_id).issued
     assert session.get(ReportPhotoReference, second_ref_id) is None
     session.commit()
-    with pytest.raises(IntegrityError):
+    with pytest.raises(ReportStateError, match="DOCUMENT_NUMBER_CONFLICT"):
         with session.begin_nested():
             _draft(world, number)
     with pytest.raises(ReportStateError, match="INVALID_STATE"):
@@ -944,7 +944,16 @@ def test_duplicate_reserved_number_revision_and_cross_project_rejected(world):
     session.commit()
     with pytest.raises(IntegrityError):
         with session.begin_nested():
-            _draft(world, "CUSTOM")
+            # 服務層先擋視覺重複；此例直接驗資料庫的精確唯一約束。
+            session.add(
+                ReportSeries(
+                    project_id=project.id,
+                    document_number="CUSTOM",
+                    created_by=actor.id,
+                    updated_by=actor.id,
+                )
+            )
+            session.flush()
     with pytest.raises(IntegrityError):
         with session.begin_nested():
             session.add(
