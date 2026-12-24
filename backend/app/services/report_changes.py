@@ -1,7 +1,7 @@
 """RPT-R12：說明舊預覽之後，查核資料與表單「變動了什麼」。
 
 只列後端能可靠比對的差異（專案欄位、項目狀態、結果與實測值、項次與標準、
-照片增減、表單欄位）；算不出具體內容時，呼叫端改顯示通則說明，
+照片增減與註記、表單欄位）；算不出具體內容時，呼叫端改顯示通則說明，
 不猜測。
 """
 
@@ -113,6 +113,22 @@ def _standard_key(point: Mapping[str, Any]) -> object:
     )
 
 
+def _caption_changed(
+    old: Mapping[str, Any], new: Mapping[str, Any], *, form_changed: bool
+) -> bool:
+    """照片註記是否被改寫、補上或清空；只看目前有收錄註記的照片。
+
+    快照只存收錄的註記，沒收錄與沒有註記都是空值。改過表單或挑選時，
+    空值可能是使用者剛把註記加回來，分不出來就不算註記被改。
+    """
+    if not new.get("caption_selected", True):
+        return False
+    before, after = old.get("caption") or None, new.get("caption") or None
+    if before is None and form_changed:
+        return False
+    return before != after
+
+
 def describe_changes(
     *,
     snapshot: Mapping[str, Any],
@@ -185,9 +201,15 @@ def describe_changes(
             if key in new_points
         ):
             lines.append(f"{label}的查核結果或實測值已修改。")
-        old_photos = {str(p.get("id")) for p in old.get("photos", [])}
-        now_photos = {str(p["id"]) for p in item["photos"]}
-        gone = old_photos - now_photos
+        old_photos = {str(p.get("id")): p for p in old.get("photos", [])}
+        now_photos = {str(p["id"]): p for p in item["photos"]}
+        gone = old_photos.keys() - now_photos.keys()
+        captions = sum(
+            _caption_changed(
+                old_photos[key], now_photos[key], form_changed=form_changed
+            )
+            for key in old_photos.keys() & now_photos.keys()
+        )
         # 只算「會放進報告」的新照片（總覽照片或連到項次的照片）；
         # 沒連到項次的照片本來就不會收錄，不能說成新增。
         point_ids = {str(p["id"]) for p in item["points"]}
@@ -204,6 +226,8 @@ def describe_changes(
             lines.append(f"{label}有 {len(gone)} 張照片已被刪除或換掉。")
         if added:
             lines.append(f"{label}新增了 {len(added)} 張照片。")
+        if captions:
+            lines.append(f"{label}有 {captions} 張照片的註記已修改。")
     if len(lines) > _MAX_LINES:
         extra = len(lines) - _MAX_LINES
         lines = lines[:_MAX_LINES] + [f"另有 {extra} 處修改。"]
