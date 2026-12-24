@@ -322,7 +322,7 @@ export default function SetupPage() {
       <AuthLayout
         title="首次設定"
         deploymentIdentity
-        lead="請輸入 make init 印出的首次登入碼。"
+        lead="請輸入部署人員提供的首次登入碼。"
         progress={<StepIndicator current={1} />}
       >
         <Form

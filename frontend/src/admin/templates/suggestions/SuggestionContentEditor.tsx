@@ -235,6 +235,7 @@ export function SuggestionContentEditor({
         目前已存第 {revisionNo} 版；本次修改另存新版本，前版與審核紀錄保留。
       </p>
       <TemplateItemEditor
+        replacePoints={setPoints}
         initialOpenPoint={nameOnly ? null : 0}
         movePoint={(from, to) => {
           const order = points.map((_point, index) => index)

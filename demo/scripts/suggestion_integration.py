@@ -534,7 +534,7 @@ def scenario_ac34_ac43(f: Flow) -> None:
     """TPL-AC34／AC43：來源改刪不影響待審件與已核准件。"""
     admin = f.s["admin"]
     project = f.project
-    slope = "排水管坡度檢查"
+    slope = "排水管坡度與吊架檢查"
     # 來源項目掛一筆現場任務，證明任務引用不被複製或改動。
     plan = admin.call(
         "POST", f"/projects/{project}/inspection-plans", {"name": "驗收計畫"}

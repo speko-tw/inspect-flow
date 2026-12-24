@@ -458,3 +458,23 @@ describe('TPL-R36 提議人修改退回件', () => {
     ).toBeVisible()
   })
 })
+
+it('#1254 R1 審核建議貼上後項次存在且實際儲存新版', async () => {
+  const { detail, revisions } = pendingCase()
+  vi.mocked(saveRevision).mockResolvedValue(saveResult(makeRevision(2)))
+  renderEdit('review', WU.id, detail, revisions)
+  fireEvent.click(await screen.findByRole('button', { name: '貼上表格資料' }))
+  const dialog = screen.getByRole('dialog')
+  fireEvent.change(within(dialog).getByLabelText('貼上表格資料內容'), {
+    target: { value: '檢查項目\t檢查標準\t照片至少\nDEMO 新管路\t無漏水\t5' },
+  })
+  fireEvent.click(within(dialog).getByRole('button', { name: '加入項次' }))
+  expect(screen.getByDisplayValue('DEMO 新管路')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '儲存新版本' }))
+  await waitFor(() => expect(saveRevision).toHaveBeenCalled())
+  expect(vi.mocked(saveRevision).mock.calls[0][1].inspection_points).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ title: 'DEMO 新管路' }),
+    ]),
+  )
+})

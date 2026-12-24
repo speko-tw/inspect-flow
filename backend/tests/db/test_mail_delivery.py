@@ -1,5 +1,6 @@
 """PDP-R39～R42：真實本機 SMTP sink 與跨資料庫寄送整合驗收。"""
 
+import json
 import logging
 import multiprocessing
 import socketserver
@@ -444,15 +445,34 @@ def test_two_processes_single_delivery(factory, db_url):
             results.close()
 
 
-def test_cli_dry_run_and_restore_cancel(factory, monkeypatch, capsys):
+def test_cli_dry_run_and_restore_cancel(
+    factory, monkeypatch, capsys, tmp_path
+):
     from app.cli.mail_test import main, reset
 
     monkeypatch.setenv("INSPECTFLOW_MAIL_MODE", "dry-run")
     monkeypatch.setenv(
         "INSPECTFLOW_PUBLIC_BASE_URL", "https://inspect.example.test/sub"
     )
+    config = tmp_path / "deployment.toml"
+    config.write_text("schema_version = 1\n[identity]\ndisplay_name = 7\n")
+    monkeypatch.setenv("INSPECTFLOW_DEPLOYMENT_CONFIG", str(config))
     assert main(["--to", "operator@example.test"]) == 0
-    assert "status=dry-run" in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert "status=dry-run" in captured.out
+    records = [
+        json.loads(line)
+        for line in captured.out.splitlines()
+        if line.startswith("{")
+    ]
+    assert (
+        sum(
+            "部署設定檔 identity.display_name" in row["message"]
+            for row in records
+        )
+        == 1
+    )
+    assert "部署設定檔 identity.display_name" not in captured.err
     identity = enqueue(factory, settings(mode="dry-run"))
     assert reset([]) == 0
     assert record(factory, identity).status == "cancelled"

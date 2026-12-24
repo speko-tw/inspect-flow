@@ -961,6 +961,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
   function renderItemEditor(): ReactNode {
     return (
       <TemplateItemEditor
+        replacePoints={(points) => updateDraft({ inspection_points: points })}
         addPoint={addPoint}
         confirmField={confirmField}
         dirty={dirty}

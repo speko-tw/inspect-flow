@@ -166,6 +166,8 @@ class ReportDetailResponse(ReportSummary):
     defaults: dict[str, str]
     form_revision: int
     selections: list[dict[str, str | bool]]
+    # 刻意不收、新增與判定改變；已核發版不再對照來源，為 None。
+    selection_review: dict | None = None
     downloads: dict[str, str | None]
     coverage: list[dict]
     preview_form: dict | None
@@ -694,6 +696,7 @@ def get_project_report(
             document_number=report.series.document_number,
             form_changed=bool(stale and stale.form_changed),
             template_replaced=stale.template_replaced if stale else None,
+            new_sources=tree.review.new_sources,
         )
         if not changes and not (
             last_attempt is not None and last_attempt.status != "SUCCEEDED"
@@ -761,14 +764,19 @@ def get_project_report(
         "preview_form": snapshot_report,
         "editable_fields": editable_fields(db, report),
         "form_revision": report.form_revision,
+        # RPT-R12：複查與更正會換掉來源的識別。回傳對回目前來源後的
+        # 勾選，重開挑選與出新版才會認得哪些是刻意取消的。
         "selections": [
             {
-                "selection_type": row.selection_type,
-                "source_record_id": str(row.source_record_id),
-                "selected": row.selected,
+                "selection_type": kind,
+                "source_record_id": str(identifier),
+                "selected": selected,
             }
-            for row in selections
+            for (kind, identifier), selected in sorted(
+                tree.resolution.selected.items() if tree.resolution else ()
+            )
         ],
+        "selection_review": tree.review.as_dict(),
         "downloads": {
             extension: f"{base}/preview.{extension}"
             if readable_preview and storage_key

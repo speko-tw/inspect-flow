@@ -4,73 +4,10 @@ import {
   httpErrorMessage,
   outageErrorMessage,
 } from '../../http'
-import type {
-  ReportPreviewItem,
-  ReportPreviewPhoto,
-  ReportSelectionEntry,
-} from './api'
 import { ARCHIVED_MESSAGE } from './errors'
 
 /** 後端單次請求的勾選筆數上限（RPT-R23）；超過會回 422。 */
 export const MAX_SELECTIONS = 10_000
-
-/** 不放進報告的照片，在畫面上要說明的原因。 */
-export const EXCLUDED_PHOTO_REASON = '未連結到已選項次，不會放進報告'
-
-/**
- * 這張照片會不會放進報告：總覽照片，或連到該項目某個項次的照片。
- * 後端規定非總覽照片必須連到已勾選的項次，否則整批 422；勾選項目時
- * 項目的全部項次都會一起勾選，所以沒連到任何項次的照片（如複查補拍）
- * 不送，也不算進摘要。
- */
-export function isReportPhoto(
-  item: ReportPreviewItem,
-  photo: ReportPreviewPhoto,
-): boolean {
-  if (photo.overview) return true
-  const pointIds = new Set(item.points.map((point) => point.id))
-  return photo.point_ids.some((pointId) => pointIds.has(pointId))
-}
-
-/**
- * 把「勾選的查核項目」展開成後端要的逐層勾選：項目、全部項次、
- * 各項次的判定結果與量測、全部可選的照片。
- *
- * 後端只收有明列的層級，沒列的層級不會進報告；摘要的項次與判定數
- * 算的就是整個項目，所以這裡整個項目全選。
- */
-export function buildSelections(
-  items: ReportPreviewItem[],
-  excludedCaptionIds: ReadonlySet<string> = new Set(),
-): ReportSelectionEntry[] {
-  const entries: ReportSelectionEntry[] = []
-  const add = (
-    selection_type: ReportSelectionEntry['selection_type'],
-    source_record_id: string,
-  ) => entries.push({ selection_type, source_record_id, selected: true })
-  for (const item of items) {
-    add('inspection_item', item.id)
-    for (const point of item.points) {
-      add('inspection_point', point.id)
-      if (point.result_id) {
-        add('result', point.result_id)
-        for (const measurementId of point.measurement_ids) {
-          add('measurement', measurementId)
-        }
-      }
-    }
-    for (const photo of item.photos) {
-      if (isReportPhoto(item, photo)) {
-        add('evidence', photo.id)
-        // RPT-R03：註記預設收錄，明確排除時仍保留照片本身。
-        if (!excludedCaptionIds.has(photo.id)) {
-          add('evidence_caption', photo.id)
-        }
-      }
-    }
-  }
-  return entries
-}
 
 /** 產生失敗時要顯示的文字；`lines` 非空時要用條列逐項說明。 */
 export interface GenerationFailure {

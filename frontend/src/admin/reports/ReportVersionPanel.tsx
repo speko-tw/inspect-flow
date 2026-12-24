@@ -13,6 +13,7 @@ import * as api from './api'
 import { formatTime, STATUS_LABELS, templateLabel } from './format'
 import { ARCHIVED_MESSAGE } from './errors'
 import { describeGenerationError, type GenerationFailure } from './generation'
+import { OmittedNonconforming } from './OmittedNonconforming'
 
 /** R4 核發與新版操作，核對識別隨確認框固定，失敗不丟失修訂說明。 */
 export function ReportVersionPanel({
@@ -479,6 +480,7 @@ export function ReportVersionPanel({
               個不符合，業主會看到。 要先改善請按「取消」。
             </p>
           )}
+          <OmittedNonconforming issues={detail.selection_issues} />
           <p>請先下載並核對預覽。核發後內容不能修改，更正必須出新版。</p>
           {feedback}
         </ConfirmBox>

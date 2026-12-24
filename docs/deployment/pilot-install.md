@@ -519,7 +519,15 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
 - 登入頁沒有使用單位名稱或 Logo、支援頁沒有窗口：先看 `docker compose logs app` 的「部署設定檔」ERROR 行，再執行部署前檢查；最常見的是 `INSPECTFLOW_CONFIG_DIR` 打錯路徑、檔案權限不是 644、Logo 檔名大小寫不符、文字沒加雙引號。
 - 健康檢查：`docker compose ps -a`；容器內 HTTP healthcheck 不依賴 Nginx 憑證。
 - Compose 已設定每份 log 上限 10 MiB、保留 3 份；設定碼 logs 可能輪替，使用上述救援指令。
-- 代理 IP：目前登入鎖定以帳號為準，認證與稽核紀錄沒有記錄來源 IP；可由 Uvicorn access log 驗證實際解析 IP。Nginx 覆寫 X-Forwarded-For，避免信任用戶端偽造的值。
+- 代理 IP：登入鎖定仍以帳號為準；認證應用日誌的 `source_ip` 沿用 Uvicorn 依 `INSPECTFLOW_FORWARDED_ALLOW_IPS` 解析的來源，不自行相信標頭。稽核資料庫事件不新增來源 IP。Nginx 覆寫 X-Forwarded-For，避免信任用戶端偽造的值。
+
+### 查看應用日誌
+
+執行 `docker compose logs --since 24h app`，或用 `docker compose logs -f app` 持續查看。`app` 家族以 INFO 為門檻輸出到 stdout，每行 JSON 包含 `timestamp`（UTC）、`level`、`logger`、`message`。認證事件另含 `event`、`user_id`、`reason`、`source_ip`；不存在的帳號或未知 IP 為 null，不記登入輸入、密碼、Cookie 或 token。`auth.login_failed` 的 `reason=locked` 表示鎖定期間被拒絕。
+
+郵件 worker 每次實際處理郵件記一筆遮罩後結果；排程器只在當日實際排程時記彙總，不記空輪詢。權限轉換提醒維持 WARNING，部署設定與版本只在啟動載入時記錄；不開啟第三方套件 DEBUG。事件輸出不改變資料庫稽核事件目錄。
+
+保存天數由部署端依存取需求與主機容量決定；Compose 現有 10 MiB × 3 份是容量輪替，**不保證保留幾天**。需要固定天數時由部署端日誌收集器設定保存及存取權限。
 
 ## 進階：主機資料夾與搬機
 
