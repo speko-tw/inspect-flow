@@ -8,7 +8,9 @@
 
 import json
 import os
+import sqlite3
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -244,3 +246,97 @@ def test_issue_503_does_not_record_a_failed_issuance(
     report = db_session.get(Report, report_id)
     assert report.status == "PENDING_ISSUE" and not report.preview_stale
     assert call().status_code == 200
+
+
+def _write_while_waiting(call, root: Path, out: Path) -> dict[str, Any]:
+    """備份持鎖時，另一個請求在等儲存鎖；此時別的連線必須仍能寫入。
+
+    SQLite 只有一把寫鎖：等鎖的請求若還開著寫入交易，全系統的寫入
+    （含每個請求更新最後使用時間）都會被它擋住。
+    """
+    database = Path(
+        os.environ["INSPECTFLOW_DATABASE_URL"].removeprefix("sqlite:///")
+    )
+    outcome: dict[str, Any] = {}
+
+    def hook(phase: str) -> None:
+        if phase != "after_snapshot":
+            return
+        worker = threading.Thread(
+            target=lambda: outcome.setdefault("response", call())
+        )
+        worker.start()
+        # 讓請求走到等鎖（含登入檢查與專案守門的寫入）。
+        time.sleep(1.5)
+        connection = sqlite3.connect(database, timeout=1.0)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("UPDATE projects SET updated_at = updated_at")
+            connection.commit()
+            outcome["write"] = "ok"
+        except sqlite3.OperationalError as exc:
+            outcome["write"] = str(exc)
+        finally:
+            connection.close()
+        worker.join(15)
+
+    _run(_options(root, out), _hook=hook)
+    return outcome
+
+
+@pytest.mark.parametrize("action", ACTIONS)
+def test_waiting_for_backup_does_not_hold_the_sqlite_write_lock(
+    action,
+    pending,
+    db_session,
+    monkeypatch,
+    tmp_path,
+):
+    """等備份的儲存鎖時，請求不占著 SQLite 寫鎖：其他人照常寫入。"""
+    monkeypatch.setenv("INSPECTFLOW_STORAGE_LOCK_TIMEOUT_SECONDS", "4")
+    call, _keys, root = _scenario(action, pending, db_session)
+    outcome = _write_while_waiting(call, root, tmp_path / "bk")
+    assert outcome["write"] == "ok", outcome["write"]
+    assert outcome["response"].status_code == 503
+
+
+def test_discard_rechecks_project_state_after_waiting_for_the_lock(
+    pending, db_session, monkeypatch, tmp_path
+):
+    """等鎖期間專案被封存：進鎖後重新檢查，捨棄被拒、預覽原封不動。"""
+    monkeypatch.setenv("INSPECTFLOW_STORAGE_LOCK_TIMEOUT_SECONDS", "30")
+    call, preview_keys, root = _scenario("discard", pending, db_session)
+    old = preview_keys()
+    database = Path(
+        os.environ["INSPECTFLOW_DATABASE_URL"].removeprefix("sqlite:///")
+    )
+    outcome: dict[str, Any] = {}
+    workers: list[threading.Thread] = []
+
+    def hook(phase: str) -> None:
+        if phase != "after_snapshot":
+            return
+        worker = threading.Thread(
+            target=lambda: outcome.setdefault("response", call())
+        )
+        worker.start()
+        workers.append(worker)
+        time.sleep(1.5)
+        connection = sqlite3.connect(database, timeout=5.0)
+        try:
+            connection.execute(
+                "UPDATE projects SET lifecycle_state = 'ARCHIVED'"
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+    _run(_options(root, tmp_path / "bk"), _hook=hook)
+    workers[0].join(30)
+    response = outcome["response"]
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "project.archived"
+    assert preview_keys() == old
+    assert all((root / key).exists() for key in old)
+    db_session.expire_all()
+    assert db_session.get(Report, pending[4]).status == "PENDING_ISSUE"

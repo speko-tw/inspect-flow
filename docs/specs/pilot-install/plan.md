@@ -15,7 +15,7 @@
 | T7 | 唯讀資料完整性報告（DPL-R15）：新增 CLI、與備份共用的維運工具、測試 | `backend/app/cli/integrity_report.py`、`backend/app/cli/ops_common.py`、`backend/tests/cli/test_integrity_report.py`、`backend/tests/cli/ops_support.py` | T2 | DPL-AC16 | #955 |
 | T8 | 不停機線上備份（DPL-R13、DPL-R14）、安裝說明對應（DPL-R16）與規格同步；與 T7 同一個 PR | `backend/app/cli/backup.py`、`backend/tests/cli/test_backup.py`、`docs/deployment/pilot-install.md`、`docs/specs/pilot-install/` | T7、T9 | DPL-AC14、DPL-AC15、DPL-AC17 | #947 |
 | T9 | 儲存鎖（DPL-R17）：共用鎖原語、會刪檔的三個寫入套用、備份持排他鎖；與 T7、T8 同一個 PR | `backend/app/storage/lock.py`、`backend/app/services/storage_guard.py`、`backend/app/services/evidence_office.py`、`backend/app/services/result_corrections.py`、`backend/app/services/company_profile.py`、`backend/tests/cli/test_storage_lock.py`、`backend/tests/api/test_backup_storage_lock.py` | T2 | DPL-AC18 | #947 |
-| T10 | 報告核發、捨棄草稿、重新產生套用儲存鎖（DPL-R17，只包最後提交與刪舊預覽那一段）；基底映像更新；升級到 v0.7.7 的部署手冊注意事項 | `backend/app/services/report_generation.py`、`backend/app/services/report_issuance.py`、`backend/app/api/v1/report_records.py`、`backend/app/services/storage_guard.py`、`backend/tests/api/test_backup_report_files.py`、`Dockerfile`、`docs/deployment/pilot-install.md` | T9 | DPL-AC18 | #1271 |
+| T10 | 報告核發、捨棄草稿、重新產生套用儲存鎖（DPL-R17，只包最後提交與刪舊預覽那一段，捨棄草稿與 Logo 更換進鎖前先提交）；基底映像更新；升級到 v0.7.7 的部署手冊注意事項 | `backend/app/services/report_generation.py`、`backend/app/services/report_issuance.py`、`backend/app/api/v1/report_records.py`、`backend/app/services/storage_guard.py`、`backend/app/services/company_profile.py`、`backend/tests/api/test_backup_report_files.py`、`Dockerfile`、`docs/deployment/pilot-install.md` | T9 | DPL-AC18 | #1271 |
 
 ## 並行分組
 
@@ -55,7 +55,7 @@
 | DPL-AC14 | `backend/tests/cli/test_backup.py`：manifest 欄位與 image digest、快照後新上傳、並行寫入執行緒下的快照一致性、缺檔結束碼 4、硬連結與 `--full`、舊備份同大小損毀時重新複製、來源與資料庫雜湊不符結束碼 4；本機 demo 資料庫（埠 18498／18499）實跑一次備份。 |
 | DPL-AC15 | 同檔：維運鎖（以 `flock` 模擬升級腳本）、自訂鎖路徑、保留份數與 `-keep`／`-incomplete`、不安全輸出位置、逾時（上傳複製、快照階段、驗證階段與等鎖，以可快轉的時鐘測試）、殘留 `.part`。 |
 | DPL-AC16 | `backend/tests/cli/test_integrity_report.py`：各檢查的正反案例、唯讀保證（執行前後 sha256 與 mtime、寫入嘗試失敗）；`--backup` 驗證見 `test_backup.py`；demo 資料庫實跑報告。 |
-| DPL-AC18 | `backend/tests/api/test_backup_storage_lock.py`：內業編修、更正取代、Logo 更換各兩個情境（備份持鎖時寫入回 503 且檔案不動；寫入刪檔中備份不快照）；`backend/tests/cli/test_storage_lock.py`：跨行程互斥與持有者被結束後釋放；已驗證拿掉鎖後這些測試會失敗；`backend/tests/api/test_backup_report_files.py`：報告核發、捨棄草稿、重新產生各三個情境（備份持鎖時回 503 且預覽檔與新產物都沒動、備份結束後重試成功並清掉舊預覽、刪舊預覽進行中備份不快照），並確認核發因鎖忙碌回 503 時不寫失敗紀錄；未修正前三種動作都會讓備份多缺兩個預覽檔。跨容器（同一資料 volume）實機驗證 **NOT_RUN**。 |
+| DPL-AC18 | `backend/tests/api/test_backup_storage_lock.py`：內業編修、更正取代、Logo 更換各兩個情境（備份持鎖時寫入回 503 且檔案不動；寫入刪檔中備份不快照）；`backend/tests/cli/test_storage_lock.py`：跨行程互斥與持有者被結束後釋放；已驗證拿掉鎖後這些測試會失敗；`backend/tests/api/test_backup_report_files.py`：報告核發、捨棄草稿、重新產生各三個情境（備份持鎖時回 503 且預覽檔與新產物都沒動、備份結束後重試成功並清掉舊預覽、刪舊預覽進行中備份不快照），並確認核發因鎖忙碌回 503 時不寫失敗紀錄、三種動作與 Logo 更換等鎖期間另一個連線仍可寫入 SQLite、捨棄等鎖後專案若已封存會被拒；未修正前三種動作都會讓備份多缺兩個預覽檔。跨容器（同一資料 volume）實機驗證 **NOT_RUN**。 |
 | DPL-AC17 | 安裝說明逐項檢視；`docker compose exec` 實機驗證 **NOT_RUN**（需部署端環境）。 |
 
 ## 範圍調整紀錄

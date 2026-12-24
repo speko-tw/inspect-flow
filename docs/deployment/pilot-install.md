@@ -290,6 +290,7 @@ manifest 與 `integrity_report` 共用同一組欄位（`tables`、`photos`、`u
 5. 照片以 UUID 命名、寫入後不變，所以與上一份大小相同的檔案用硬連結重用，每日多份備份不會佔多倍空間。重用前會實際讀取舊檔並與來源雜湊比對，舊備份被損毀就改從來源重新複製（因此備份仍會讀一遍舊檔，只是不重寫）。硬連結的代價是各份共用同一份磁碟內容；仍建議每週加 `--full`，並定期以 4.3 驗證備份。
 6. 備份與還原在同一台主機的同一個磁碟，不能防磁碟損毀；請依 4.4 異地保存。
 7. 鎖靠同一個本機磁碟上的檔案鎖（`flock`），資料目錄不可放 NFS／CIFS（見文末「進階」）。鎖檔無法建立（例如資料目錄唯讀）時，app 的刪檔寫入與備份都 **fail-closed**：刪檔寫入回可重試的 503、不刪檔，備份以結束碼 1 失敗，一致性優先；先修好資料目錄權限。
+8. **目前只支援 SQLite。** `compose.yaml` 與線上備份指令都只支援 SQLite。若自行把容器改接 PostgreSQL，儲存鎖檔預設會落在唯讀的根目錄，報告的核發、捨棄草稿、重新產生，以及內業編修、更正取代、Logo 更換都會一直回 503；須用 `INSPECTFLOW_STORAGE_LOCK` 指到可寫的位置（例如 `/data` 內）。這樣的部署仍須自行處理資料庫備份，本指令不會備份 PostgreSQL。
 
 **排程範例**（主機 crontab，以部署目錄為工作目錄；指令內建維運鎖，上一份還沒跑完時下一份會以結束碼 3 離開，不會重疊）：
 
@@ -459,7 +460,7 @@ docker image inspect "$(docker compose images -q app)" \
    docker compose exec -T app python -c "import sqlite3; c = sqlite3.connect('file:/data/inspectflow.db?mode=ro', uri=True); print(c.execute(\"select count(*) from report_generation_attempts where status = 'RUNNING'\").fetchone()[0])"
    ```
 
-2. **升級前一定先做 4.2 停機備份並在隔離區還原驗證**（上面的流程）。v0.7.7 沒有新的資料庫轉換，但**不能降版**：回滾一律是「停機、還原升級前備份、`.env` 改回舊版 tag 或記下的 digest」，**不要**對資料庫執行 `alembic downgrade`，也不要讓舊版 image 直接連已升級的資料庫。
+2. **升級前一定先做 4.2 停機備份並在隔離區還原驗證**（上面的流程）。v0.7.7 有 4 支新的資料庫轉換（migration），版本鏈是 `b1212a1e0003`（v0.7.6）→ `b1108a1e0001`（專案結案與封存）→ `b0907a1e0001`（報告編號範圍）→ `b1223a0922001`（專案相關公司）→ `c905a1e00001`（核發紀錄）；`up` 時由 `migrate` 服務自動執行，不像 v0.7.6 有人工步驟。轉換完成後**不能降版**：只把 `.env` 換回舊 image **不能回滾**，舊版不得連到已升級的資料庫。回滾一律是「停機、還原升級前備份、`.env` 改回舊版 tag 或記下的 digest」，**不要**對資料庫執行 `alembic downgrade`。
 3. **升級前（v0.7.6）產生、尚未核發的預覽，升級後要重新產生。** 報告內容的計算方式在新版改變，舊預覽可能顯示「產生後查核資料有修改」，但實際上沒有人改過資料；請對每份待核發的報告按「重新產生」，確認新預覽後再核發。已核發的報告與正式檔不受影響。
 4. **映像基底已更新**：新版 image 的 Python 與建置用 Node 基底改為較新的固定版本，排除了可修正的高風險套件漏洞。升級照一般流程 `pull` 即可，不需要額外動作。
 5. **備份與報告動作會短暫互斥**：線上備份進行時，核發、捨棄草稿、重新產生可能回「稍後再試」，見 4.1。排程備份避開上班時間可減少打擾。
@@ -467,9 +468,9 @@ docker image inspect "$(docker compose images -q app)" \
 
    | 項目 | 估算 | 說明 |
    |---|---|---|
-   | 停機備份 | 約 `/data` 加 `/uploads` 目前用量（tar.gz 後通常略小） | 用 `du -sh` 查資料卷與照片卷；保留到確認升級成功後 |
+   | 停機備份 | 約 `/data` 加 `/uploads` 目前用量（tar.gz 後通常略小） | 用量在服務還在跑時查：`docker compose exec -T app du -sh /data /uploads`；保留到確認升級成功後 |
    | 隔離區還原驗證 | 再加一份同樣大小 | 驗證完清除隔離區即歸還 |
-   | 新 image | 約 0.9 GB（本次建置實測 866 MB，含 LibreOffice 與中文字型） | 與舊 image 並存到舊的被清除；`docker system df` 查目前用量，升級成功後 `docker image prune` 清掉舊層 |
+   | 新 image | 約 0.9 GB（本次建置實測 866 MB，含 LibreOffice 與中文字型） | 與舊 image 並存到舊的被清除；`docker system df` 查目前用量。升級成功、確認不回滾後，用 `docker image ls` 找出舊版標籤並 `docker image rm <舊標籤>`；**`docker image prune` 不會清掉仍有標籤的舊 image**，只清沒有標籤的懸空層 |
    | 線上備份 | 第一份約等於資料與照片用量；之後同樣大小的檔案以硬連結重用，只多出新增或變動的檔案 | 預設保留 14 份，每週加 `--full` 那一份會重新佔滿一份 |
    | 報告預覽與正式檔 | 每份報告約 2 個檔（DOCX 與 PDF），重新產生後舊預覽被刪除，不累積 | 含照片的報告以照片大小為主 |
 
