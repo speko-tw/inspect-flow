@@ -839,3 +839,41 @@ describe('動作與表單一致性', () => {
     expect(screen.queryByRole('button', { name: '指定建議指派人' })).toBeNull()
   })
 })
+
+describe('必修 7：一次性路由狀態清除時保留來源', () => {
+  const origin = { returnTo: '/overview', consoleSearch: '?anomaly=stalled' }
+
+  it('consumes planningNotice but keeps the console origin', async () => {
+    const { client, plan } = await seeded()
+    render(
+      <DataMemoryRouter
+        initialEntries={[
+          {
+            pathname: `${base}/${plan.id}`,
+            state: {
+              ...origin,
+              planningNotice: { message: '已新增。', focusResult: false },
+            },
+          },
+        ]}
+      >
+        <CurrentUserProvider
+          value={{ user: currentUserFixture(), clear: () => {} }}
+        >
+          <PlanningPage client={client} initialProjectId={projectId} />
+        </CurrentUserProvider>
+        <LocationProbe />
+      </DataMemoryRouter>,
+    )
+    await screen.findByRole('heading', { name: /橋梁計畫/, level: 2 })
+    // 先等一次性欄位被清掉、狀態穩定，才檢查來源仍在。
+    await waitFor(() =>
+      expect(screen.getByLabelText('路由狀態').textContent).not.toContain(
+        'planningNotice',
+      ),
+    )
+    expect(JSON.parse(screen.getByLabelText('路由狀態').textContent!)).toEqual(
+      origin,
+    )
+  })
+})

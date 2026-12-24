@@ -1,3 +1,4 @@
+import { originFromState, storedProjectOrigin } from './projectOrigin'
 import {
   ProjectLifecycleBadge,
   ProjectReadonlyNotice,
@@ -146,30 +147,24 @@ export default function ProjectSectionShell({
   const routeState = location.state as {
     highlightedItemIds?: unknown
     highlightSource?: unknown
-    returnTo?: unknown
-    projectListReturnTo?: unknown
-    returnQuery?: unknown
   } | null
-  const sectionBackTo =
-    routeState?.projectListReturnTo === ROUTES.projectListManage.path ||
-    routeState?.returnTo === ROUTES.projectListManage.path
+  // 進入來源按專案記住：專案內任何頁面換頁、深層返回都不必各自帶 state。
+  const origin =
+    originFromState(location.state) ?? storedProjectOrigin(projectId)
+  const fromConsole = origin?.returnTo === ROUTES.dashboardIndex.path
+  const sectionBackTo = fromConsole
+    ? ROUTES.dashboardIndex.path + (origin?.consoleSearch ?? '')
+    : origin?.returnTo === ROUTES.projectListManage.path
       ? ROUTES.projectListManage.path
       : ROUTES.adminProjects.path
-  const sectionBackLabel =
-    sectionBackTo === ROUTES.projectListManage.path ? '專案管理' : '我的專案'
-  const sectionReturnState =
-    sectionBackTo === ROUTES.projectListManage.path
-      ? {
-          returnTo: ROUTES.projectListManage.path,
-          ...(typeof routeState?.returnQuery === 'string'
-            ? { returnQuery: routeState.returnQuery }
-            : {}),
-        }
-      : undefined
+  const sectionBackLabel = fromConsole
+    ? '全部專案'
+    : sectionBackTo === ROUTES.projectListManage.path
+      ? '專案管理'
+      : '我的專案'
   const sectionBackState =
-    sectionBackTo === ROUTES.projectListManage.path &&
-    typeof routeState?.returnQuery === 'string'
-      ? { projectQuery: routeState.returnQuery }
+    sectionBackTo === ROUTES.projectListManage.path && origin?.returnQuery
+      ? { projectQuery: origin.returnQuery }
       : undefined
   const highlightedItemIds = Array.isArray(routeState?.highlightedItemIds)
     ? routeState.highlightedItemIds.filter(
@@ -238,16 +233,13 @@ export default function ProjectSectionShell({
           state={
             section.id === 'inspection-items' && highlightedItemIds.length > 0
               ? {
-                  ...(sectionReturnState ?? {}),
                   highlightedItemIds,
                   // 標亮文字依來源（剛新增／剛套用），切分頁後不能掉。
                   ...(routeState?.highlightSource === 'created'
                     ? { highlightSource: 'created' }
                     : {}),
                 }
-              : routeState?.returnTo === ROUTES.projectListManage.path
-                ? sectionReturnState
-                : undefined
+              : undefined
           }
           to={section.route.path.replace(':projectId', projectId)}
         >

@@ -30,11 +30,9 @@ function projectTemplatePath(projectId: string): string {
 export default function MyProjectsPage({
   canCreateProject = false,
   isSystemAdmin = false,
-  canManageProjectList = false,
 }: {
   canCreateProject?: boolean
   isSystemAdmin?: boolean
-  canManageProjectList?: boolean
 }) {
   const [state, setState] = useState<State>({ kind: 'loading' })
   const [showArchived, setShowArchived] = useState(false)
@@ -70,13 +68,8 @@ export default function MyProjectsPage({
         {' '}
         <h1 id="my-projects-heading">我的專案</h1>{' '}
         <p className="project-page-description">你參與的專案會列在這裡。</p>
-        {(canManageProjectList || canCreateProject) && (
+        {canCreateProject && (
           <div className="card-actions">
-            {canManageProjectList && (
-              <Link className="btn" to={ROUTES.projectListManage.path}>
-                專案管理
-              </Link>
-            )}
             {canCreateProject && (
               <Link
                 className="btn btn-primary"
