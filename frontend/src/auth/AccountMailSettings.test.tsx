@@ -2,7 +2,7 @@
 // 驗證措辭依伺服器回應（dry-run 不說已寄出）、新密碼不在這一頁收、
 // 錯誤碼各有白話訊息。
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
