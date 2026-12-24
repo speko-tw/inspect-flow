@@ -5,7 +5,9 @@ from __future__ import annotations
 import logging
 import re
 import zipfile
+from collections.abc import Iterable
 from dataclasses import dataclass
+from difflib import get_close_matches
 from importlib import import_module
 from io import BytesIO
 from typing import BinaryIO
@@ -65,7 +67,19 @@ TEMPLATE_ERROR_HINTS = {
     "INVALID_DOCX_PACKAGE": "請用 Word 開啟並另存為有效的 DOCX 後重新上傳",
     "TEMPLATE_TOO_LARGE": "請壓縮圖片或刪減內容，讓 DOCX 不超過 10 MiB",
     "INVALID_TEMPLATE_NAME": (
-        "請輸入 1 到 200 字名稱，並將說明控制在 2000 字內"
+        "名稱請填 1 到 200 個看得見的字，不能有換行或控制字元；"
+        "說明最多 2000 字"
+    ),
+    "INVALID_CHANGE_NOTE": "「這版改了什麼」最多 500 字，不能有控制字元",
+    "TEMPLATE_METADATA_CHANGED": (
+        "有人剛改過這份樣板的名稱或說明，你的修改還沒存進去；"
+        "請載入最新內容後再改一次"
+    ),
+    "PHOTO_FIELD_OUTSIDE_BLOCK": (
+        "請把 {{照片}} 放進 {{#照片}} 與 {{/照片}} 包住的那一列"
+    ),
+    "PREVIEW_RENDER_FAILED": (
+        "這份樣板套上資料時失敗，請對照欄位清單檢查標記後重新上傳"
     ),
     "NESTED_TRANSACTION_UNSUPPORTED": "請結束目前交易後重新匯入樣板",
     "TEMPLATE_NOT_FOUND": "請重新整理樣板清單並選擇現有樣板",
@@ -74,7 +88,9 @@ TEMPLATE_ERROR_HINTS = {
     "TEMPLATE_NAME_CONFLICT": "請使用其他樣板名稱，或選擇原樣板新增版本",
     "TEMPLATE_VERSION_ACTIVE": "使用中的版本不能移除",
     "TEMPLATE_VERSION_REMOVED": "這個版本已移除，請改用目前使用中的版本",
-    "TEMPLATE_VERSION_BUSY": ("有人正在使用這版樣板，請稍後再試。"),
+    "TEMPLATE_VERSION_BUSY": (
+        "有人正在用這版樣板產生、核發、預覽或下載檔案，請稍後再試"
+    ),
     "TEMPLATE_VERSION_IMPACT_CHANGED": (
         "未核發報告數或替代版本已變更，請重新確認"
     ),
@@ -87,6 +103,8 @@ TEMPLATE_ERROR_HINTS = {
 
 MAX_TEMPLATE_BYTES = 10 * 1024 * 1024
 MAX_BLOCK_DEPTH = 3
+# 一次列出的問題上限；再多也該先改完這些，避免回應過大。
+MAX_TEMPLATE_ISSUES = 50
 MAX_ZIP_ENTRIES = 500
 MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
 MAX_COMPRESSION_RATIO = 200
@@ -142,13 +160,39 @@ class TemplateSyntax:
     blocks: tuple[TemplateMarker, ...]
 
 
-class TemplateSyntaxError(ValueError):
-    """DOCX 樣板語法無效，包含可顯示的錯誤位置。"""
+@dataclass(frozen=True)
+class TemplateIssue:
+    """一個要改的地方：哪個標記、在哪裡，以及可直接貼上的建議寫法。"""
 
-    def __init__(self, code: str, location: TemplateLocation) -> None:
+    code: str
+    location: TemplateLocation
+    marker: str
+    suggestion: str | None = None
+
+    @property
+    def hint(self) -> str:
+        """這類問題的修法。"""
+        return TEMPLATE_ERROR_HINTS[self.code]
+
+
+class TemplateSyntaxError(ValueError):
+    """DOCX 樣板語法無效；`issues` 依文件順序列出全部要改的地方。
+
+    `code`、`location` 固定是第一個問題，供只需要一個原因的呼叫端使用。
+    """
+
+    def __init__(
+        self,
+        code: str,
+        location: TemplateLocation,
+        issues: Iterable[TemplateIssue] = (),
+    ) -> None:
         self.code = code
         self.location = location
         self.hint = TEMPLATE_ERROR_HINTS[code]
+        self.issues = tuple(issues) or (
+            TemplateIssue(code, location, location.nearby_text),
+        )
         super().__init__(f"{code}: {location}；{self.hint}")
 
 
@@ -411,14 +455,114 @@ def _only_block_markers(text: str, kind: str) -> bool:
     return not remainder.strip()
 
 
+# 現場常見但不在欄位目錄的叫法；只用來提示，不當別名接受（RPT-R08）。
+_FIELD_SYNONYMS = {
+    "案名": "工程名稱",
+    "專案名稱": "工程名稱",
+    "專案": "工程名稱",
+    "工程": "工程名稱",
+    "編號": "文件編號",
+    "報告編號": "文件編號",
+    "日期": "報告日期",
+    "製表日期": "報告日期",
+    "客戶": "業主",
+    "位置": "查核位置",
+    "檢查日期": "查核日期",
+    "檢查員": "檢查人員",
+    "檢查結果": "結果",
+    "判定": "結果",
+    "實測值": "實際情形",
+    "檢查標準": "標準",
+    "檢查項目": "項次名稱",
+    "廠商": "承包商",
+    "簽名": "簽名欄",
+    "照片說明": "照片註記",
+}
+
+
+def _suggest_field(name: str, allowed: Iterable[str]) -> str | None:
+    """替認不得的欄位找一個相近的正式名稱；找不到就不猜。"""
+    names = sorted(allowed)
+    synonym = _FIELD_SYNONYMS.get(name)
+    if synonym in names:
+        return synonym
+    close = get_close_matches(name, names, n=1, cutoff=0.6)
+    if close:
+        return close[0]
+    # 「報告日」少一個字、「工程名稱欄」多一個字：互相包含也算相近。
+    contained = [
+        item
+        for item in names
+        if len(name) >= 2 and len(item) >= 2 and (name in item or item in name)
+    ]
+    return min(contained, key=len) if contained else None
+
+
+class _TooManyIssuesError(Exception):
+    """問題數已達上限，後面的內容不必再查。"""
+
+
+class _IssueCollector:
+    """依文件順序收集問題；達上限就停止走訪。"""
+
+    def __init__(self) -> None:
+        self.items: list[TemplateIssue] = []
+
+    def add(
+        self,
+        code: str,
+        location: TemplateLocation,
+        marker: str,
+        suggestion: str | None = None,
+    ) -> None:
+        self.items.append(TemplateIssue(code, location, marker, suggestion))
+        if len(self.items) >= MAX_TEMPLATE_ISSUES:
+            raise _TooManyIssuesError
+
+
 def _parse_document(document, allowed_fields, allowed_blocks, required_fields):
-    """在受控套件邊界內驗證段落與成對區塊。"""
+    """走訪整份文件並一次收集全部問題；有任何問題就不通過。
+
+    只有表格結構本身讀不下去時才提早停：之後的內容無法判斷，硬猜會列出
+    不存在的問題。
+    """
     fields: list[TemplateMarker] = []
     blocks: list[TemplateMarker] = []
+    issues = _IssueCollector()
+    try:
+        _collect_document(
+            document,
+            allowed_fields,
+            allowed_blocks,
+            required_fields,
+            fields,
+            blocks,
+            issues,
+        )
+    except _TooManyIssuesError:
+        pass
+    except TemplateSyntaxError as exc:
+        issues.items.extend(exc.issues)
+    if issues.items:
+        first = issues.items[0]
+        raise TemplateSyntaxError(first.code, first.location, issues.items)
+    return TemplateSyntax(tuple(fields), tuple(blocks))
+
+
+def _collect_document(
+    document,
+    allowed_fields,
+    allowed_blocks,
+    required_fields,
+    fields: list[TemplateMarker],
+    blocks: list[TemplateMarker],
+    issues: _IssueCollector,
+) -> None:
+    """在受控套件邊界內驗證段落與成對區塊，逐項記下問題。"""
     seen_fields: set[str] = set()
     stack: list[tuple[str, TemplateLocation, bool]] = []
     matched_pairs: list[
-        tuple[TemplateLocation, TemplateLocation, bool, bool]
+        tuple[str, TemplateLocation, TemplateLocation, bool, bool]
     ] = []
     for (
         section,
@@ -440,33 +584,42 @@ def _parse_document(document, allowed_fields, allowed_blocks, required_fields):
             text.strip()[:80] or "（空段落）",
         )
         # 即使位於 Fallback，文字方塊內標記仍須明確提示修法。
+        reported_boxes: set[str] = set()
         for textbox in paragraph._p.iter(qn("w:txbxContent")):
             box_text = "".join(
                 node.text or ""
                 for node in textbox.iter()
                 if node.tag in {qn("w:t"), qn("w:delText")}
             )
-            if "{{" in box_text:
-                raise TemplateSyntaxError(
+            # Word 會替同一個文字方塊另存一份相容副本，只列一次。
+            if "{{" in box_text and box_text not in reported_boxes:
+                reported_boxes.add(box_text)
+                nearby = box_text.strip()[:80]
+                issues.add(
                     "MARKER_IN_TEXT_BOX",
                     TemplateLocation(
-                        section,
-                        table,
-                        row,
-                        paragraph_index,
-                        box_text.strip()[:80],
+                        section, table, row, paragraph_index, nearby
                     ),
+                    nearby,
                 )
         consumed = [False] * len(text)
         for match in BLOCK_RE.finditer(text):
             start, end = match.span()
-            if any(index in forbidden for index in range(start, end)):
-                raise TemplateSyntaxError("UNSUPPORTED_BOUNDARY", location)
             consumed[start:end] = [True] * (end - start)
+            marker = match.group(0)
             kind, name = match.groups()
             name = name.strip()
+            if any(index in forbidden for index in range(start, end)):
+                issues.add("UNSUPPORTED_BOUNDARY", location, marker)
             if name not in allowed_blocks:
-                raise TemplateSyntaxError("UNKNOWN_BLOCK", location)
+                similar = _suggest_field(name, allowed_blocks)
+                issues.add(
+                    "UNKNOWN_BLOCK",
+                    location,
+                    marker,
+                    f"{{{{{kind}{similar}}}}}" if similar else None,
+                )
+                continue
             if kind == "#":
                 valid_opening = (
                     cell_index == 0
@@ -475,56 +628,79 @@ def _parse_document(document, allowed_fields, allowed_blocks, required_fields):
                 )
                 stack.append((name, location, valid_opening))
                 if len(stack) > MAX_BLOCK_DEPTH:
-                    raise TemplateSyntaxError(
-                        "BLOCK_NESTING_TOO_DEEP", location
-                    )
+                    issues.add("BLOCK_NESTING_TOO_DEEP", location, marker)
                 blocks.append(TemplateMarker("block_start", name, location))
-            else:
-                if not stack or stack[-1][0] != name:
-                    raise TemplateSyntaxError("UNMATCHED_BLOCK", location)
-                _, opening, valid_opening = stack.pop()
-                valid_closing = (
-                    cell_count is not None
-                    and cell_index == cell_count - 1
-                    and last_paragraph
-                    and _only_block_markers(text[end:], "/")
+                continue
+            if not stack or stack[-1][0] != name:
+                outer = [i for i, item in enumerate(stack) if item[0] == name]
+                issues.add(
+                    "UNMATCHED_BLOCK",
+                    location,
+                    marker,
+                    None if outer else f"{{{{#{name}}}}}",
                 )
-                matched_pairs.append(
-                    (
-                        opening,
-                        location,
-                        valid_opening,
-                        valid_closing,
-                    )
-                )
-                blocks.append(TemplateMarker("block_end", name, location))
+                # 對應的開頭在更外層（交錯關閉）：只收掉那一個，內層的
+                # 仍等自己的結尾，才不會把一個錯誤算成好幾個。
+                if outer:
+                    stack.pop(outer[-1])
+                continue
+            _, opening, valid_opening = stack.pop()
+            valid_closing = (
+                cell_count is not None
+                and cell_index == cell_count - 1
+                and last_paragraph
+                and _only_block_markers(text[end:], "/")
+            )
+            matched_pairs.append(
+                (name, opening, location, valid_opening, valid_closing)
+            )
+            blocks.append(TemplateMarker("block_end", name, location))
         for match in FIELD_RE.finditer(text):
             start, end = match.span()
-            if any(index in forbidden for index in range(start, end)):
-                raise TemplateSyntaxError("UNSUPPORTED_BOUNDARY", location)
+            consumed[start:end] = [True] * (end - start)
+            marker = match.group(0)
             name = match.group(1).strip()
+            if any(index in forbidden for index in range(start, end)):
+                issues.add("UNSUPPORTED_BOUNDARY", location, marker)
             if name not in allowed_fields:
-                raise TemplateSyntaxError("UNKNOWN_FIELD", location)
+                similar = _suggest_field(name, allowed_fields)
+                issues.add(
+                    "UNKNOWN_FIELD",
+                    location,
+                    marker,
+                    f"{{{{{similar}}}}}" if similar else None,
+                )
+                continue
             if name in seen_fields:
-                raise TemplateSyntaxError("DUPLICATE_FIELD", location)
+                issues.add("DUPLICATE_FIELD", location, marker)
+                continue
             seen_fields.add(name)
             fields.append(TemplateMarker("field", name, location))
-            consumed[start:end] = [True] * (end - start)
-        if any(
-            not consumed[i] and text[i : i + 2] in ("{{", "}}")
+        broken = [
+            i
             for i in range(len(text))
-        ):
-            raise TemplateSyntaxError("MALFORMED_MARKER", location)
-    if stack:
-        raise TemplateSyntaxError("UNMATCHED_BLOCK", stack[-1][1])
-    if missing := set(required_fields) - seen_fields:
-        raise TemplateSyntaxError(
-            "MISSING_REQUIRED_FIELD",
-            TemplateLocation(
-                "主文件", None, None, None, ", ".join(sorted(missing))
-            ),
+            if not consumed[i] and text[i : i + 2] in ("{{", "}}")
+        ]
+        if broken:
+            # 同一段的殘缺大括號通常是同一個標記，只列一次。
+            start = broken[0]
+            snippet = text[max(0, start - 8) : start + 16].strip()
+            issues.add("MALFORMED_MARKER", location, snippet)
+    for name, opening, _ in reversed(stack):
+        issues.add(
+            "UNMATCHED_BLOCK",
+            opening,
+            f"{{{{#{name}}}}}",
+            f"{{{{/{name}}}}}",
         )
-    for opening, closing, valid_opening, valid_closing in matched_pairs:
+    for name in sorted(set(required_fields) - seen_fields):
+        issues.add(
+            "MISSING_REQUIRED_FIELD",
+            TemplateLocation("主文件", None, None, None, name),
+            f"{{{{{name}}}}}",
+            f"{{{{{name}}}}}",
+        )
+    for name, opening, closing, valid_opening, valid_closing in matched_pairs:
         if (
             opening.table is None
             or closing.table is None
@@ -534,5 +710,4 @@ def _parse_document(document, allowed_fields, allowed_blocks, required_fields):
             or not valid_opening
             or not valid_closing
         ):
-            raise TemplateSyntaxError("BLOCK_MUST_WRAP_ONE_ROW", opening)
-    return TemplateSyntax(tuple(fields), tuple(blocks))
+            issues.add("BLOCK_MUST_WRAP_ONE_ROW", opening, f"{{{{#{name}}}}}")
