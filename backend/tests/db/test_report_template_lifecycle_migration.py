@@ -47,6 +47,26 @@ def test_lifecycle_migration_renames_only_legacy_builtin_rows(db_url):
                     for row_id, name in legacy_rows
                 ],
             )
+            versions = Table(
+                "report_template_versions", MetaData(), autoload_with=engine
+            )
+            session.execute(
+                versions.insert(),
+                [
+                    {
+                        "id": uuid4().hex,
+                        "template_id": row_id.hex,
+                        "version": 1,
+                        "docx_storage_key": str(uuid4()),
+                        "mapping_json": {},
+                        "created_by": actor.id.hex,
+                        "updated_by": actor.id.hex,
+                        "created_at": now,
+                        "updated_at": now,
+                    }
+                    for row_id, _ in legacy_rows
+                ],
+            )
             session.commit()
 
         command.upgrade(config, "head")
@@ -55,7 +75,8 @@ def test_lifecycle_migration_renames_only_legacy_builtin_rows(db_url):
                 "report_templates", MetaData(), autoload_with=connection
             )
             rows = {
-                UUID(hex=row.id): (
+                # SQLite 讀回字串、PostgreSQL 讀回 UUID 物件。
+                UUID(str(row.id)): (
                     row.name,
                     row.is_builtin,
                     row.description,
@@ -69,6 +90,29 @@ def test_lifecycle_migration_renames_only_legacy_builtin_rows(db_url):
                     )
                 )
             }
+            versions = Table(
+                "report_template_versions",
+                MetaData(),
+                autoload_with=connection,
+            )
+            shipped = {
+                UUID(str(row.template_id))
+                for row in connection.execute(
+                    select(versions.c.template_id).where(
+                        versions.c.is_system.is_(True)
+                    )
+                )
+            }
+            # 升級不替管理者做選擇：沒有自選，之後跟著系統版面更新。
+            assert all(
+                row == (None, 1)
+                for row in connection.execute(
+                    select(
+                        templates.c.version_chosen_at,
+                        templates.c.metadata_revision,
+                    )
+                )
+            )
         ids_by_name = {name: row_id for row_id, name in legacy_rows}
         canonical_id = ids_by_name["InspectFlow R2 demonstration"]
         suffix_id = ids_by_name["InspectFlow R2 demonstration (built-in 2)"]
@@ -82,6 +126,7 @@ def test_lifecycle_migration_renames_only_legacy_builtin_rows(db_url):
         invalid_zero_id = ids_by_name[
             "InspectFlow R2 demonstration (built-in 01)"
         ]
+        assert shipped == {canonical_id, suffix_id, ten_id, hundred_id}
         assert rows[canonical_id] == (
             "通用自主檢查表（系統內建 3）",
             True,
