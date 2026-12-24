@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import viteConfig from './vite.config'
 
 import {
   createLanAccessPlugin,
@@ -349,4 +350,28 @@ describe('manualDraftPlugin', () => {
     ).toBeNull()
     expect(load.call(context, '/repo/frontend/src/other/a.md?raw')).toBeNull()
   })
+})
+
+it('DEMO 開發快取與同目錄驗證工具隔離，build 不採用此覆寫', async () => {
+  const cacheDir = path.join(os.tmpdir(), 'demo-isolated-vite-cache')
+  vi.stubEnv('INSPECTFLOW_DEV_CACHE_DIR', cacheDir)
+  try {
+    if (typeof viteConfig !== 'function') throw new Error('需為環境設定函式')
+    const development = await viteConfig({
+      command: 'serve',
+      mode: 'development',
+      isPreview: false,
+    })
+    expect(development.cacheDir).toBe(cacheDir)
+    const build = await viteConfig({ command: 'build', mode: 'production' })
+    expect(build.cacheDir).toBeUndefined()
+    const preview = await viteConfig({
+      command: 'serve',
+      mode: 'production',
+      isPreview: true,
+    })
+    expect(preview.cacheDir).toBeUndefined()
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })
