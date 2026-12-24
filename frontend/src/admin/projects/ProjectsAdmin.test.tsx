@@ -1877,6 +1877,10 @@ describe('admin projects page', () => {
     })
     expect(screen.getByRole('heading', { name: '修改專案' })).toBeVisible()
     expect(screen.getByLabelText(/工程名稱/)).toHaveValue('B 的未儲存草稿')
+    // 先等相關公司載入完成，否則載入中的 status 會被當成舊儲存的通知。
+    await waitFor(() =>
+      expect(screen.queryByText('正在載入相關公司…')).toBeNull(),
+    )
     expect(screen.queryByRole('status')).toBeNull()
   })
 
@@ -2001,6 +2005,10 @@ describe('admin projects page', () => {
     })
     expect(screen.getByRole('heading', { name: '修改專案' })).toBeVisible()
     expect(reopenedName).toHaveValue('新 session 的草稿')
+    // 先等相關公司載入完成，否則載入中的 status 會被當成舊儲存的通知。
+    await waitFor(() =>
+      expect(screen.queryByText('正在載入相關公司…')).toBeNull(),
+    )
     expect(screen.queryByRole('status')).toBeNull()
   })
 
@@ -4205,9 +4213,11 @@ describe('project members forms guard (#507)', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: '儲存專案' }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      '專案「修改後工程」已儲存。',
-    )
+    // 儲存後頁面同時有「正在載入相關公司…」這則載入中狀態，只等任一則
+    // status 會抓到它；要等儲存結果本身出現，再確認它是 status 通知。
+    expect(
+      await screen.findByText('專案「修改後工程」已儲存。'),
+    ).toHaveAttribute('role', 'status')
     expect(calls(fetchMock, 'PATCH', /\/projects\/project-1$/)).toHaveLength(1)
     expect(screen.getByTestId('member-path')).toHaveTextContent(
       '/projects/project-1',
