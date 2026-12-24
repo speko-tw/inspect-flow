@@ -104,6 +104,7 @@ from app.services.permissions import (
     calculate_effective_access,
     project_member_ids_with_permission,
 )
+from app.services.task_inspector import resolve_task_inspector
 
 router = APIRouter(
     tags=["inspection-planning"],
@@ -588,6 +589,12 @@ def _field_task_summary(
     )
     # CMV-R22：完成者使用完成當下快照；不能由作答者或改名後資料推測。
     completer = db.get(User, task.completed_by) if task.completed_by else None
+    # 檢查人員的判斷與報告共用（#1264）；舊任務沒有快照時，現場畫面
+    # 沿用目前帳號姓名，報告則不猜。
+    inspector = resolve_task_inspector(
+        task,
+        legacy_recorder_name=completer.name_zh if completer else None,
+    )
     name = (
         task.completed_by_snapshot.get("name_zh")
         if task.completed_by_snapshot
@@ -610,11 +617,7 @@ def _field_task_summary(
         else None
     )
     result["proxy_entry"] = completed and task.proxy_entry
-    result["actual_inspector"] = (
-        (task.actual_inspector if task.proxy_entry else name)
-        if completed
-        else None
-    )
+    result["actual_inspector"] = inspector.name if completed else None
     result["cancellation_reason"] = (
         task.cancellation_reason if task.status == "CANCELLED" else None
     )
