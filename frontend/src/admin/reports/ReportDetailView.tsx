@@ -5,6 +5,7 @@ import * as api from './api'
 import { formatContent, formatTime, STATUS_LABELS } from './format'
 import { GenerationFailureNotice } from './GenerationFailureNotice'
 import type { GenerationFailure } from './generation'
+import { OmittedNonconforming } from './OmittedNonconforming'
 import { ReportSteps } from './ReportSteps'
 import { ReportVersionPanel } from './ReportVersionPanel'
 import { ARCHIVED_MESSAGE } from './errors'
@@ -89,7 +90,10 @@ export function ReportDetailView({
   const old = detail.preview_form
   const issues = detail.selection_issues ?? []
   const blocking = issues.filter((issue) => issue.blocking)
-  const hints = issues.filter((issue) => !issue.blocking)
+  // 沒有收錄的不符合放在產生與核發按鈕旁，不混在頁尾的一般提示裡。
+  const hints = issues.filter(
+    (issue) => !issue.blocking && issue.kind !== 'nonconforming_omitted',
+  )
   const changes = detail.changes ?? []
   const attempts = detail.attempts ?? []
   const editable = EDITABLE.includes(detail.status)
@@ -167,6 +171,7 @@ export function ReportDetailView({
               {revisionMessage && showRevisionMessage && (
                 <Notice variant="success">{revisionMessage}</Notice>
               )}
+              {!formal && <OmittedNonconforming issues={issues} />}
               {detail.preview_stale && hasPreview && (
                 <Notice
                   variant="info"

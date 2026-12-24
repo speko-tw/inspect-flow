@@ -582,7 +582,7 @@ describe('首次設定第 1 步說明文字（#284 第 8 項）', () => {
     renderApp('/setup')
     await screen.findByLabelText('首次登入碼')
 
-    const lead = screen.getByText('請輸入 make init 印出的首次登入碼。')
+    const lead = screen.getByText('請輸入部署人員提供的首次登入碼。')
     expect(lead).toBeInTheDocument()
     // jsdom 不排版，無法直接驗證折行；用長度當代理：一句 24 字內
     // 在卡片寬度內不會折行（實際畫面由負責人複驗）。

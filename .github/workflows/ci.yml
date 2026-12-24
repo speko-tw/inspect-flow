@@ -176,7 +176,14 @@ jobs:
 
   check:
     if: ${{ always() }}
-    needs: [backend-static, backend-sqlite, backend-postgres, frontend]
+    needs:
+      - backend-static
+      - backend-sqlite
+      - backend-postgres
+      - frontend
+      - docker
+      - demo-seed
+      - photo-corrections
     runs-on: ubuntu-latest
     steps:
       - name: Require every check component to pass
@@ -185,9 +192,13 @@ jobs:
           BACKEND_SQLITE: ${{ needs.backend-sqlite.result }}
           BACKEND_POSTGRES: ${{ needs.backend-postgres.result }}
           FRONTEND: ${{ needs.frontend.result }}
+          DOCKER: ${{ needs.docker.result }}
+          DEMO_SEED: ${{ needs.demo-seed.result }}
+          PHOTO_CORRECTIONS: ${{ needs.photo-corrections.result }}
         run: |
           for result in "$BACKEND_STATIC" "$BACKEND_SQLITE" \
-            "$BACKEND_POSTGRES" "$FRONTEND"; do
+            "$BACKEND_POSTGRES" "$FRONTEND" "$DOCKER" \
+            "$DEMO_SEED" "$PHOTO_CORRECTIONS"; do
             if [ "$result" != success ]; then
               echo "A required check component ended with: $result" >&2
               exit 1
@@ -196,6 +207,8 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
+    # 近期三次成功約 99～106 秒；保留冷快取／下載餘裕，避免卡滿 60 分鐘。
+    timeout-minutes: 10
     env:
       INSPECTFLOW_IMAGE_TAG: ci-test
     steps:

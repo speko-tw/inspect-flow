@@ -288,6 +288,115 @@ describe('現場逐項結果', () => {
     expect(onCapture).toHaveBeenCalledWith(origin, 'camera')
   })
 
+  it('#1267 在項次 2 把照片改歸項次 1，成功訊息寫項次 1', async () => {
+    const coverage = {
+      ...COVERAGE,
+      items: COVERAGE.items.map((item) => ({ ...item, item_id: 'item-1' })),
+    }
+    renderResults(
+      twoPointTask,
+      vi.fn(async () => Response.json(twoPointTable)),
+      undefined,
+      coverage,
+      false,
+      undefined,
+      undefined,
+      {
+        target: { itemId: 'item-1', pointIds: ['point-1'], overview: false },
+        originTarget: {
+          itemId: 'item-1',
+          pointIds: ['point-2'],
+          overview: false,
+        },
+        text: '照片已上傳。',
+      },
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^開始作答，項次 2：/ }),
+    )
+    const notice = await screen.findByText(/^照片已上傳：項次 1/)
+    expect(notice).toBeVisible()
+    // 不得寫「本項」：使用者在項次 2，歸屬是項次 1，兩者張數可能不同。
+    expect(notice.textContent).not.toMatch(/本項/)
+    expect(notice.textContent).toBe(
+      '照片已上傳：項次 1（還差 1 張）；目前的項次 2 還差 1 張',
+    )
+  })
+
+  it('#1267 改歸別的項次後，歸屬已齊也不能說本項已齊', async () => {
+    const coverage = {
+      ...COVERAGE,
+      items: COVERAGE.items.map((item) => ({
+        ...item,
+        item_id: 'item-1',
+        points: item.points.map((point) =>
+          point.id === 'point-1'
+            ? { ...point, photo_count: 1, missing_count: 0, satisfied: true }
+            : point,
+        ),
+      })),
+    }
+    renderResults(
+      twoPointTask,
+      vi.fn(async () => Response.json(twoPointTable)),
+      undefined,
+      coverage,
+      false,
+      undefined,
+      undefined,
+      {
+        target: { itemId: 'item-1', pointIds: ['point-1'], overview: false },
+        originTarget: {
+          itemId: 'item-1',
+          pointIds: ['point-2'],
+          overview: false,
+        },
+        text: '照片已上傳。',
+      },
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^開始作答，項次 2：/ }),
+    )
+    const notice = await screen.findByText(/^照片已上傳：項次 1/)
+    expect(notice.textContent).toBe(
+      '照片已上傳：項次 1（照片已齊）；目前的項次 2 還差 1 張',
+    )
+    expect(notice.textContent).not.toMatch(/本項/)
+  })
+
+  it('#1267 一張照片歸多個項次時列出全部實際歸屬', async () => {
+    const coverage = {
+      ...COVERAGE,
+      items: COVERAGE.items.map((item) => ({ ...item, item_id: 'item-1' })),
+    }
+    renderResults(
+      twoPointTask,
+      vi.fn(async () => Response.json(twoPointTable)),
+      undefined,
+      coverage,
+      false,
+      undefined,
+      undefined,
+      {
+        target: {
+          itemId: 'item-1',
+          pointIds: ['point-1', 'point-2'],
+          overview: false,
+        },
+        originTarget: {
+          itemId: 'item-1',
+          pointIds: ['point-2'],
+          overview: false,
+        },
+        text: '照片已上傳。',
+      },
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^開始作答，項次 2：/ }),
+    )
+    expect(await screen.findByText(/^照片已上傳：項次 1、2/)).toBeVisible()
+  })
+
   it('NA 項次的上傳提示維持照片選填文案', async () => {
     const origin = {
       itemId: 'item-1',
@@ -3450,3 +3559,36 @@ it.each(['CLOSED', 'ARCHIVED'] as const)(
     ).not.toBeInTheDocument()
   },
 )
+
+it.each([true, false])('完成後依報告權限顯示入口：%s', async (allowed) => {
+  const saved: FieldResultTable = structuredClone(table)
+  saved.items[0]!.points[0]!.result = {
+    point_id: 'point-1',
+    outcome: 'NA',
+    severity: null,
+    comment: null,
+    na_reason: '示範不適用',
+    measurements: [],
+    revision: 1,
+    recorded_by: { name_zh: '示範人員', is_me: true },
+    updated_at: '2026-12-01T00:00:00Z',
+  }
+  renderResults(
+    { ...task, status: 'COMPLETED' } as FieldTaskDetail,
+    vi.fn(async (input) =>
+      String(input).endsWith('/workflow-summary')
+        ? Response.json({
+            viewer_permission_codes: allowed ? ['report.generate'] : [],
+          })
+        : Response.json(saved),
+    ),
+  )
+  await screen.findByRole('heading', { name: '查核結果' })
+  if (allowed) {
+    expect(
+      await screen.findByRole('link', { name: '前往報告' }),
+    ).toHaveAttribute('href', '/projects/project-1/reports')
+  } else {
+    expect(screen.queryByRole('link', { name: '前往報告' })).toBeNull()
+  }
+})

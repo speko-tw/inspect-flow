@@ -10,7 +10,7 @@ import {
 import { useSubmitGuard } from '../../ui/submitGuard'
 import * as api from './api'
 import { describeReportError } from './errors'
-import { buildSelections, describeGenerationError } from './generation'
+import { describeGenerationError } from './generation'
 import type { GenerationFailure } from './generation'
 import { ReportDetailView } from './ReportDetailView'
 import ReportForm from './ReportForm'
@@ -153,13 +153,11 @@ export default function ReportWorkspace({
 
   /** 存挑選範圍；成功回傳「要導覽時才執行」的動作，讓離開確認不誤攔。 */
   async function continueSelection(
-    items: api.ReportPreviewItem[],
-    excluded: Set<string>,
+    selections: api.ReportSelectionEntry[],
   ): Promise<(() => void) | void> {
     let proceed: (() => void) | undefined
     await operation(async () => {
       setSelectionConflict(false)
-      const selections = buildSelections(items, excluded)
       if (selections.length > 10000) {
         throw new Error('選取內容太多，請縮小範圍後再試。')
       }
@@ -273,25 +271,6 @@ export default function ReportWorkspace({
           key={`${pickerKey}-${detail?.form_revision ?? 0}`}
           canGenerate={canGenerate}
           busy={busy}
-          initialExcludedCaptionIds={detail?.selections
-            .filter(
-              (entry) =>
-                entry.selection_type === 'evidence' &&
-                entry.selected &&
-                !detail.selections.some(
-                  (caption) =>
-                    caption.selection_type === 'evidence_caption' &&
-                    caption.selected &&
-                    caption.source_record_id === entry.source_record_id,
-                ),
-            )
-            .map((entry) => entry.source_record_id)}
-          initialSelections={detail?.selections
-            .filter(
-              (entry) =>
-                entry.selection_type === 'inspection_item' && entry.selected,
-            )
-            .map((entry) => entry.source_record_id)}
           onContinue={continueSelection}
           onReturn={() =>
             go(reportId ?? undefined, reportId ? 'form' : undefined)

@@ -678,6 +678,24 @@
     "excerpt": "<p className=\"notice notice-warning\" role=\"status\"> 照片目前無法讀取，請確認內業照片權限。 </p>"
   },
   {
+    "file": "admin/reports/OmittedNonconforming.tsx",
+    "signature": "c32d47db",
+    "reason": "依目前勾選與來源持續顯示的靜態提醒，不是操作結果；不捲動、不搶焦點",
+    "excerpt": "<div className=\"notice notice-warning report-warning\" role=\"note\"> <p> 另有 {omitted.reduce((sum, issue) => sum + issue.count, 0)}{' '} 個不符合沒有收錄在這份報告： </p> <ul> {omitted.map((issue) => ( <li key={issue.item_id}>{issue.message}</li> ))} </ul> </div>"
+  },
+  {
+    "file": "admin/reports/ReportPreviewPage.tsx",
+    "signature": "af2ae131",
+    "reason": "動態選取總數由鍵盤與勾選操作即時公告，保留原生 live region",
+    "excerpt": "<small aria-live=\"polite\"> 已選 {counts.selected} / {counts.total}{' '} 項次內容、判定量測、照片與註記 </small>"
+  },
+  {
+    "file": "admin/reports/ReportPreviewPage.tsx",
+    "signature": "17006d7",
+    "reason": "來源有項次但全部取消時，在該項目旁說明空範圍且以原生 status 公告",
+    "excerpt": "<p className=\"report-preview-point-note\" role=\"status\"> 這個項目沒有勾選任何項次，因此不會放進報告。 </p>"
+  },
+  {
     "file": "admin/reports/ReportVersionPanel.tsx",
     "signature": "88430a3f",
     "reason": "核發確認框內的靜態提醒，由已載入的核對數量衍生，隨確認框一起揭露；不是操作結果。共用 Notice 沒有 warning 樣式",
