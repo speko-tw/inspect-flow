@@ -178,10 +178,12 @@ R4 收尾再合併 #1240 的 a31c88e：沿用新的來源落差判定、命名�
 
 基底為 #1238 的 880de8e 並含最新 origin/main；#1238 合併後依工作單改以 main 更新。範圍依 #908 2026-12-24 三則負責人核可與補充，T9-B 同 PR 承接必要的後端管理接線、可編文字與可移除版本，逐條驗收 RPT-AC31～AC35，不沿舊 T9-A 邊界排除本次明示要求。
 
-後端由 report_templates service 與獨立路由組裝承接檢查、合成預覽、改名、移除、影響範圍與短期使用保護；沿用現有範本讀寫守門及專案報告選版權限。單一 additive migration 接 c905a1e00001，宣告既有資料變動與新增表，若 #1241 先合併再依通知正常 merge 並重接，不預先改鏈。新增 description／is_builtin、版本移除與冪等欄位、report_template_leases；既有精確舊系統預設名稱轉為繁中並加上穩定內建旗標；名稱碰撞保留他列、不覆蓋自訂文字，報告快照不回填。既有檔案及狀態守門由受影響測試回歸。公開稽核事件在 backend/app/services/audit.py 中央登錄，不依賴 router 匯入順序；release/audit-events.json 同步實際可空欄位說明。合成預覽替換 w:t 節點，保留原 run 樣式與靜態圖片。
+後端由 report_templates service 與獨立路由組裝承接檢查、合成預覽、改名、移除、影響範圍與短期使用保護；沿用現有範本讀寫守門及專案報告選版權限。單一 additive migration 接 c905a1e00001，宣告既有資料變動與新增表，若 #1241 先合併再依通知正常 merge 並重接，不預先改鏈。新增 description／is_builtin、版本移除與冪等欄位、report_template_leases；既有精確舊系統預設名稱轉為繁中並加上穩定內建旗標；名稱碰撞保留他列、不覆蓋自訂文字，報告快照不回填；舊內建樣板的既有版本標為系統出貨（is_system）。既有檔案及狀態守門由受影響測試回歸。公開稽核事件在 backend/app/services/audit.py 中央登錄，不依賴 router 匯入順序；release/audit-events.json 同步實際可空欄位說明。試印由 report_template_preview 以固定虛構資料走 report_docx 正式產製程式，保留原 run 樣式與靜態圖片。
 
 前端新增 ReportTemplate* 元件，沿核可原型提供清單、上傳檢查、版本與影響確認、合成預覽及說明；TemplateTabs、routes、AdminPage 只增加入口與既有管理資格。為「建立報告選用」的必要最小接點，ReportSourcePicker 增加獨立 ReportTemplateChoice，ReportWorkspace 只傳可選 templateVersionId 給 createReportDraft、標示是否為新建；不改核發畫面及 ReportVersionPanel。此共用檔改動於交付回報列明，避免與 #1257 衝突。
 
 驗收先有 tabs／API 失敗基線，再跑受影響 SQLite（專用 PostgreSQL 網址存在才加跑）、ruff、pyright；完整前端 format/lint/type/test/build。真 Chrome channel:'chrome' 連隔離後端於 375／1280、深淺色完成指定流程並截圖。新增焦點斷言依 testing/focus.ts 的 waitForFocus 等待實際焦點，不在 await 後立即同步斷言；#1257 合併後移除 format.ts 舊名稱比對，改讀正式旗標。只在可審查完整版本時分段 commit、一次 push、開 draft PR 與自審留言，不等 CI，不 approve／merge／ready。
 
-後續清單：空白業主查驗表、結果符號映射、核取方塊群組、固定照片格、版型分組與缺失報告 #1170；本輪不默默擴張或縮減。
+第 1 輪審查修正：內建樣板分開系統出貨版面與管理者自選，兩條真實升級路徑（v0.7.4 → v0.7.6 → 本切片、只有 v0.7.4）在 SQLite 與 PostgreSQL 驗證；移除前回收逾時產製並說明何時可再試；移除後由後端回傳樣板原因；樣板列先寫入取鎖，固定順序競態測試兩種資料庫都跑；啟動初始化失敗不阻擋服務；選樣板移到「下一步」之前；檢查一次列全部問題；試印放在該版本區塊。協調者決定同輪補做原型已有的清單版次／份數／日期、每版上傳者／日期／改了什麼／份數，以及接近正式報告的試印。新欄位（version_chosen_at、metadata_revision、is_system、change_note）直接併入尚未合併的 d8f914a7c201。共用檔改動：ReportSourcePicker 移動選版位置、ReportDetailView 增加一行使用樣板；ReportWorkspace 與 ReportVersionPanel 本輪未改。
+
+後續清單：空白業主查驗表、結果符號映射、核取方塊群組、固定照片格、版型分組與缺失報告 #1170；逾時租約清除、未宣告類型的巨集檔、降版再升版後的內建標示、主要按鈕樣式與欄位清單展開記號（第 1 輪審查列為可延後）；上傳檢查提前指出 {{照片}} 放在區塊外；本輪不默默擴張或縮減。

@@ -97,8 +97,8 @@ RPT-R08 欄位目錄（可修改範圍只限本報告表單值；查核來源結
 | Report | `id`、`series_id`、`project_id`、`revision`、`status`、`template_version_id`、`snapshot_id`、`form_revision`、`name_override`、`text_overrides_json`、`preview_docx_storage_key`、`preview_pdf_storage_key`、`issued_docx_storage_key`、`issued_pdf_storage_key`、各檔 `sha256` 與 nullable `byte_size`、`created_by`、`issued_by`、`issued_at`、`supersedes_report_id` | `name_override` 保存本報告名稱文字；`text_overrides_json` 僅保存本報告表頭、說明及其他表單文字欄位的字串覆寫，不得包含查核結果、實測值或照片；未覆寫欄位依樣板及來源產生。屬於一個 ReportSeries 與 Project；`(series_id, project_id)` 外鍵指向 ReportSeries 的 `(id, project_id)`，禁止跨專案；文件編號由系列讀取。引用一個樣板版本及快照；`(series_id, revision)` 永久唯一（含已取消 tombstone），不設 `(project_id, document_number, revision)` 全域唯一；每個 storage key 唯一；`supersedes_report_id` 自我關聯至同一系列前版 Report；每系列至多一個現行已核發版本。 |
 | ReportGenerationAttempt | `id`、`report_id`、`idempotency_key`、`snapshot_id`、`status`、`origin_status`、`started_at`、`finished_at`、`error_code`、`lease_expires_at`、`worker_heartbeat_at` | 多筆 attempt 屬於一個 Report；引用一個快照；`(report_id, idempotency_key)` 唯一；預覽產製的 `origin_status` 保存開始時的草稿或待核發狀態，失敗、取消執行或 lease 逾時時據此返回；與取消整份草稿分開。 |
 | ReportSnapshot | `id`、`report_id`、`form_revision`、`source_revision_hash`、`data_snapshot_json`、`snapshot_sha256`、`created_at` | 多筆不可變快照屬於一個 Report；`report_id` 引用 Report；`(report_id, form_revision, snapshot_sha256)` 唯一。 |
-| ReportTemplate | `id`、`project_id`（nullable）、`name`、`description`、`is_builtin`、`active_version_id`、`created_by` | 全域或屬於一個 Project；`(project_id, name)` 於相同作用域唯一（全域與 Project 範圍分別維持唯一）。 |
-| ReportTemplateVersion | `id`、`template_id`、`version`、`docx_storage_key`、`mapping_json`、`removed_at`、`upload_request_id`、`content_sha256`、`created_at`、`created_by` | 多版本屬於一個 Template；`(template_id, version)` 唯一；檔案與 mapping 不可變；移除只加 tombstone，版次不重用。 |
+| ReportTemplate | `id`、`project_id`（nullable）、`name`、`description`、`metadata_revision`、`is_builtin`、`version_chosen_at`（nullable）、`active_version_id`、`created_by` | 全域或屬於一個 Project；`(project_id, name)` 於相同作用域唯一（全域與 Project 範圍分別維持唯一）。 |
+| ReportTemplateVersion | `id`、`template_id`、`version`、`docx_storage_key`、`mapping_json`、`is_system`、`change_note`、`removed_at`、`upload_request_id`、`content_sha256`、`created_at`、`created_by` | 多版本屬於一個 Template；`(template_id, version)` 唯一；檔案與 mapping 不可變；移除只加 tombstone，版次不重用。 |
 | ReportTemplateLease | `id`、`version_id`、`expires_at`、`created_at`、`updated_at` | 短交易取得／釋放使用租約；檔案 I/O 期間不持資料庫寫鎖，有效租約阻擋版本移除。 |
 | ReportSelection | `id`、`report_id`、`source_record_id`、`selection_type`、`selected`、`display_order` | 多筆選擇屬於一個 Report；`(report_id, source_record_id, selection_type)` 唯一；來源 ID 指向所選查核項目、項次、內容、照片或註記。 |
 | ReportCompanyRoleMapping | `id`、`report_id`、`role_key`、`company_id`（nullable）、`field_overrides_json`、`source_revision` | 多個角色映射屬於一個 Report；`(report_id, role_key)` 唯一；Company 可供多個 Report／角色引用。 ReportCompanyRoleMapping.company_id 採可空 FK／ON DELETE SET NULL，替換現有 RESTRICT 的阻擋；原 Company UUID 與報告欄值仍由快照保存，FK 不是唯一顯示來源。有引用公司依 DOM-R75 只永久退場，保留該 FK／關係，不改已核發檔案或快照；實體刪除分支不得連帶刪除 mapping／報告。 |
@@ -278,13 +278,21 @@ R2 依既有稽核單一入口只登記產製失敗事件 `report.generation_fai
 範圍變更依[負責人核可原型](https://github.com/speko-tw/inspect-flow/issues/908#issuecomment-8006520062)、[子頁籤補充](https://github.com/speko-tw/inspect-flow/issues/908#issuecomment-8006551436)、[名稱與說明補充](https://github.com/speko-tw/inspect-flow/issues/908#issuecomment-8006652453)，在 #908 同一 PR 寫回規格與實作；本切片待人工審查合併後放行，不替未完成的報告能力定稿。
 
 - 「範本」子頁籤依序為「查核項目｜報告樣板｜建議」；頁外保留「查核項目範本」全稱。既有可讀範本的成員可以唯讀查看；上傳、改名、改說明、啟用、移除只用現有範本管理權，系統管理員例外沿用現制。管理權不開放專案報告與照片。
-- 清單顯示名稱、說明與啟用狀態，可搜尋名稱與說明。新增填自訂名稱與說明、選 Word，先檢查，再保存為未啟用版本，逐項列標記與位置；用固定合成資料產生 PDF 預覽，不能取真實專案資料。另有 Word 下載。確認後才啟用，之後建立報告可選啟用版本，顯示名稱與說明。
-- 名稱 1～200 字，同名先提醒並由後端覆核；說明選填、上限 2000 字（協調者判斷，可推翻）。名稱與說明可改且留下操作紀錄，內建樣板亦可改（協調者判斷，可推翻）；內建身分採正式 `is_builtin` 欄位提供前後端使用，不依可改名稱判斷；預設名稱為「通用自主檢查表」，不覆蓋管理員自訂名稱。報告快照記錄當時樣板名稱與版本，改名不回填已核發資料。
+- 清單顯示名稱、說明、使用中的版次、使用這版的報告份數與最後更新日期，可搜尋名稱與說明；詳情每一版列上傳者、日期、「這版改了什麼」與使用份數。份數是全系統資料，只給有範本管理權的人，其他人的回應為空值、畫面不顯示。「這版改了什麼」在上傳新版本時選填，上限 500 字（協調者判斷，可推翻），附在該版本、不可再改。
+- 新增填自訂名稱與說明、選 Word，先檢查，再保存為未啟用版本。檢查一次列出全部問題，每項附標記、位置、修法，認不得的欄位附相近名稱；只有表格結構讀不下去時才提早停，一次最多列 50 項。相近名稱只是提示，不當別名接受；有任何問題仍一律拒絕。通過後逐項列標記與位置。
+- 試印用固定虛構資料走與正式報告相同的產製程式：頁碼、簽名留白、重複列與浮水印都和報告預覽一致；示範資料有四列項次與三張圖形照片。正式報告目前沒有資料來源的欄位照樣留白（協調者判斷，可推翻）。結果顯示在該版本的區塊內並捲入視窗，按鈕旁有進度；不能取真實專案資料。另有 Word 下載。確認後才啟用，之後建立報告可選啟用版本，顯示名稱與說明。
+- 名稱 1～200 字，不得含換行或控制字元，也不得整串都是看不見的字元；同名先提醒並由後端覆核；儲存時帶修訂號，別人先改過就拒絕並請使用者載入最新內容。說明選填、上限 2000 字（協調者判斷，可推翻）。名稱與說明可改且留下操作紀錄，內建樣板亦可改（協調者判斷，可推翻）；內建身分採正式 `is_builtin` 欄位提供前後端使用，不依可改名稱判斷；預設名稱為「通用自主檢查表」，不覆蓋管理員自訂名稱。
+- 內建樣板分開記錄「系統出貨的版面」（`is_system`）與「管理者自選的版本」（`version_chosen_at`）。沒有自選時一律用系統最新版面：程式帶來新版面時，啟動即在同一份內建樣板加一版並啟用，舊版本與已採用它的報告都保留。管理者啟用系統最新版面以外的版本就是自選，之後系統仍會登錄新版面但不啟用；選回系統最新版面即恢復自動跟著更新（協調者判斷，可推翻）。v0.7.4 與 v0.7.6 都產過報告的站台會有兩份內建樣板，不合併，預設指向版面最新的那一份。
+- 啟動時登錄內建版面失敗只記警告（不含路徑或連線字串），不阻擋服務；之後建立報告時補建，若因此換版，回應請使用者確認目前的樣板後再送出，不默默改用別版。
+- 建立報告的選單列出全部可用樣板，包含每一份內建樣板，一律送出畫面顯示的實際版本；位置在「下一步」之前，摘要也列出目前的樣板。選了哪份樣板不影響文件編號的預設格式。報告詳情列出使用的樣板名稱與版次，已核發者以快照為準。
+- 報告快照記錄當時樣板名稱與版本，改名不回填已核發資料。
 - 已上傳版本內容不可覆寫；上傳新版本後再明確啟用。啟用別版不改既有草稿或核發成果；舊版本尚未移除時，原本採用它的草稿仍可重產。新增版本的同一次上傳重試沿用識別，避免回覆中斷而重複建立。
 - 已移除版本讀檔回 409 `TEMPLATE_VERSION_REMOVED`，回應只含狀態說明、不提供檔案；不存在或不屬於指定樣板的版本回 404 `TEMPLATE_VERSION_NOT_FOUND`（協調者判斷，可推翻）。
 - 使用中的版本不能移除。移除前伺服器計算未核發報告份數，畫面說明會改用哪個使用中版本、需要重新產生，並提供先下載 Word；確認後不可復原，只留版次與稽核，不留檔案。移除的版次不重用，不能再下載、預覽或啟用。
-- 移除同交易把未核發報告改接啟用版並標示過期；已核發／被取代版的正式檔、快照與名稱紀錄不變，詳情及下載不得依賴已移除的 Word。之後出新版採同一樣板當時啟用版。檢查與最終寫入皆須處理並行變更，不用過時影響份數默默改動額外報告（協調者判斷，可推翻）。
-- 產製、核發與移除須共同保護樣板檔案；有人正使用時可拒絕移除並請稍後重試，不得缺檔、錯版或 500。不持有資料庫寫交易跨檔案 I/O。上傳檢查沿用 10 MiB、巨集、外部連結、損壞與壓縮內容限制；失敗指出位置與修正方式，不放寬受限文字語法。
+- 移除同交易把未核發報告改接啟用版、退回草稿並標示過期，舊預覽保留供核對；表單修訂不變，清單與詳情由後端回傳原因「使用的樣板版本 v1 已移除，改用 v2，需重新產生」，不得說成表單內容已修改；已核發／被取代版的正式檔、快照與名稱紀錄不變，詳情及下載不得依賴已移除的 Word。之後出新版採同一樣板當時啟用版。檢查與最終寫入皆須處理並行變更，不用過時影響份數默默改動額外報告（協調者判斷，可推翻）。
+- 產製、核發與移除須共同保護樣板檔案；移除前先回收使用該版、已過租約的產製，程序中斷不得讓版本永遠移除不掉。仍被占用時拒絕移除，回應說明原因與最晚何時可再試（`retry_at`、`Retry-After`），不帶專案或報告內容；不得缺檔、錯版或 500。
+- 啟用、移除、上傳新版、取得讀檔租約與建立報告都先鎖樣板列再讀狀態；SQLite 會忽略 `FOR UPDATE`，以不改內容的 UPDATE 取得寫鎖。鎖序為樣板列 → 報告列 → 樣板版本列 → 專案列。改接報告的更新條件含樣板版本與狀態，筆數不符即拒絕。
+- 不持有資料庫寫交易跨檔案 I/O。上傳檢查沿用 10 MiB、巨集、外部連結、損壞與壓縮內容限制；失敗指出位置與修正方式，不放寬受限文字語法。
 - 本輪不做空白業主查驗表、結果符號映射、核取方塊群組、固定照片格、版型分組、缺失報告（#1170）或缺失區塊。核發畫面由 #909／#1257 接續，本輪不修改其操作流程。
 
 版本移除的使用中限制、影響確認、未核發重綁、之後新版選用與檔案保留細節，依 #908 核可留言中的協調者整理實作，屬協調者判斷，可推翻；不宣稱負責人逐項裁定這些技術細節。
@@ -294,7 +302,7 @@ R2 依既有稽核單一入口只登記產製失敗事件 `report.generation_fai
 | 編號 | 情境與要求 | 對應 |
 |---|---|---|
 | RPT-AC31 | 375／1280 深淺色由真後端走上傳錯檔 → 依檢查修正 → 保存 → 合成預覽 → 啟用 → 建報告選用；三個子頁籤名稱、入口、觸控與無橫捲符合 UDS；未存離開有確認，重複送出不重建版本。 | RPT-R02、R06、R08 |
-| RPT-AC32 | 建立後改名稱與說明（含內建），同名與長度覆核，稽核有紀錄；已核發報告名稱、版次及檔案不變。 | RPT-R06、R14 |
-| RPT-AC33 | 上傳第二版啟用後移除第一版，事前顯示未核發影響份數與先下載；使用中版不可移除。未核發改接啟用版並需重產，舊核發詳情、下載、新版正常；已移除檔案不保留、版次不重用。 | RPT-R06、R12、R14 |
+| RPT-AC32 | 建立後改名稱與說明（含內建），同名與長度覆核，稽核有紀錄；兩人同時改名時後存者被拒絕；已核發報告名稱、版次及檔案不變。從 v0.7.4、以及 v0.7.4 再到 v0.7.6 升級的站台，沒有自選時預設與選單都是系統最新版面，舊報告版本不變；管理者自選優先。 | RPT-R06、R14 |
+| RPT-AC33 | 上傳第二版啟用後移除第一版，事前顯示未核發影響份數與先下載；使用中版不可移除。未核發改接啟用版並需重產，清單與詳情說明是樣板版本移除；產製中斷且租約逾時後可以移除，稽核紀錄帶樣板名稱與版次。舊核發詳情、下載、新版正常；已移除檔案不保留、版次不重用。 | RPT-R06、R12、R14 |
 | RPT-AC34 | 移除與產製／核發同時發生，返回可解釋衝突或安全完成，無缺檔、錯版或 500；巨集、外部連結、壓縮炸彈、損壞與過大 DOCX 不得通過。 | RPT-R06、R23 |
 | RPT-AC35 | 只有範本管理權可管理但不能讀專案報告；無管理權可讀範本但寫入拒絕；專案工程師以既有專案授權選啟用樣板，沒有第四種管理權。 | RPT-R24 |

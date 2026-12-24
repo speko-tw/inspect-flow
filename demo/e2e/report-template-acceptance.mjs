@@ -95,6 +95,13 @@ async function clickAndWait(page, label, route) {
   const response = await result
   assert.ok(response.ok(), `${route}: ${await response.text()}`)
 }
+/** 元素目前就在視窗內，不必使用者自己捲動去找。 */
+async function inViewport(locator) {
+  return locator.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    return rect.top >= -1 && rect.top < window.innerHeight
+  })
+}
 async function upload(page, file) {
   await page
     .getByLabel('Word 檔（必填）')
@@ -183,10 +190,19 @@ try {
         .getByLabel('Word 檔（必填）')
         .setInputFiles(path.join(fixtures, 'report-template-invalid.docx'))
       await page.getByRole('button', { name: '上傳並檢查' }).click()
-      await page
-        .getByRole('alert')
-        .filter({ hasText: /必要|文件編號/ })
-        .waitFor()
+      const issues = page.getByRole('region', { name: '要先處理的問題' })
+      await issues.waitFor()
+      // 四個問題一次列完，改一次就能再傳。
+      assert.equal(await issues.getByRole('listitem').count(), 4)
+      for (const text of [
+        '{{案名}}',
+        '你可能想用：{{工程名稱}}',
+        '你可能想用：{{報告日期}}',
+        '請加上：{{/照片}}',
+        '整份檔案都找不到',
+      ])
+        await issues.getByText(text).first().waitFor()
+      assert.ok(await inViewport(issues.getByRole('alert')))
       await capture(page, `${label}-01-check-error`)
       await upload(page, 'report-template-v1.docx')
       const templateId = new URL(page.url()).pathname.split('/').pop()
@@ -211,7 +227,16 @@ try {
                 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/',
               ),
         }),
-        page.getByRole('button', { name: '預覽 v1', exact: true }).click(),
+        (async () => {
+          await page
+            .getByRole('button', { name: '預覽 v1', exact: true })
+            .click()
+          await page.getByRole('button', { name: '試印 v1 中…' }).waitFor()
+          assert.ok(
+            await inViewport(page.getByRole('region', { name: 'v1 預覽' })),
+            '試印區塊要捲入視窗',
+          )
+        })(),
       ])
       assert.equal(preview.status(), 200)
       assert.match(preview.headers()['content-type'], /application\/pdf/)
@@ -232,6 +257,11 @@ try {
         )
       })
       await capture(page, `${label}-02-preview`)
+      const row = page.locator('article').filter({
+        has: page.getByRole('heading', { name: /^v1・/ }),
+      })
+      assert.equal(await row.getByTitle('v1 合成資料預覽').count(), 1)
+      await row.getByRole('button', { name: '收起 v1 預覽' }).click()
       await activate(page, 1)
       await page.goto(`${base}/projects/${projectId}`)
       if (width < 768) {
@@ -242,11 +272,17 @@ try {
       await page.getByRole('option', { name: `${name}・v1` }).waitFor({
         state: 'attached',
       })
-      await page.getByLabel('報告樣板', { exact: true }).selectOption(v1.id)
-      assert.equal(
-        await page.getByLabel('報告樣板', { exact: true }).inputValue(),
-        v1.id,
+      const choice = page.getByLabel('報告樣板', { exact: true })
+      const next = page.getByRole('button', { name: '下一步：填寫報告資料' })
+      assert.ok(
+        (await choice.boundingBox()).y < (await next.boundingBox()).y,
+        '選樣板要在下一步之前',
       )
+      await choice.selectOption(templateId)
+      const summary = page.getByRole('complementary', {
+        name: '目前選取摘要',
+      })
+      await summary.getByText(`報告樣板：${name}・v1`).waitFor()
       await page
         .locator('.report-preview-item-main input:not(:disabled)')
         .first()
@@ -290,7 +326,9 @@ try {
         .getByRole('heading', { name: `${name} 已改名`, exact: true })
         .waitFor()
       await page.getByRole('link', { name: '上傳新版本' }).click()
+      await page.getByLabel('這版改了什麼（選填）').fill('標題改為第二版')
       await upload(page, 'report-template-v2.docx')
+      await page.getByText('標題改為第二版').waitFor()
       await activate(page, 2)
       await page.getByRole('button', { name: '移除 v1', exact: true }).click()
       await page.getByText(/還沒核發的 1 份報告會改用使用中的/).waitFor()
@@ -354,6 +392,22 @@ try {
       assert.equal(old.snapshot_sha256, before.snapshot_sha256)
       const pending = await json(page, 'GET', `${projectReports}/${draft.id}`)
       assert.equal(pending.preview_stale, true)
+      assert.deepEqual(
+        [old.template_name, old.template_version, pending.template_version],
+        [name, 1, 2],
+      )
+      const reason = '使用的樣板版本 v1 已移除，改用 v2，需重新產生'
+      await page.goto(`${base}/projects/${projectId}/reports`)
+      await page.getByText(reason).first().waitFor()
+      await capture(page, `${label}-05-list-reason`)
+      await page.goto(
+        `${base}/projects/${projectId}/reports?report=${draft.id}`,
+      )
+      await page.getByText(`使用樣板：${name} 已改名・v2`).waitFor()
+      await page.getByText(`${reason}。`).waitFor()
+      await capture(page, `${label}-06-detail-reason`)
+      await page.goto(`${base}/templates/report/${templateId}`)
+      await page.getByRole('heading', { name: 'v1・已移除' }).waitFor()
       await json(page, 'POST', `${projectReports}/${draft.id}:generate`)
       const currentDocx = await page.request.get(
         `${base}${projectReports}/${draft.id}/preview.docx`,
@@ -374,10 +428,10 @@ try {
         `${base}${projectReports}/${revision.report_id}/preview.docx`,
       )
       assert.match(docxText(await revisedDocx.body()), /DEMO 合成查驗表 v2/)
-      await capture(page, `${label}-05-removed-history`)
+      await capture(page, `${label}-07-removed-history`)
       if (width === 375) {
         await page.setViewportSize({ width: 360, height: 1000 })
-        await capture(page, `360-${theme}-06-layout`)
+        await capture(page, `360-${theme}-08-layout`)
       }
       await context.close()
     }

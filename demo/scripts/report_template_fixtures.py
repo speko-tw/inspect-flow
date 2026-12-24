@@ -7,7 +7,7 @@ from docx import Document
 
 
 def create(output: Path) -> None:
-    """建立可用的兩版與缺必要標記的修正情境，不帶客戶資料。"""
+    """建立可用的兩版與有四個問題的修正情境，不帶客戶資料。"""
     output.mkdir(parents=True, exist_ok=True)
     for version in (1, 2):
         document = Document()
@@ -18,11 +18,18 @@ def create(output: Path) -> None:
         row = document.add_table(rows=1, cols=2).rows[0]
         row.cells[0].text = "{{#項次}}{{項次名稱}}"
         row.cells[1].text = "{{結果}}{{/項次}}"
-        document.add_paragraph("檢查人員簽名：________________")
+        document.add_paragraph("檢查人員簽名：{{簽名欄}}")
+        footer = document.sections[0].footer.paragraphs[0]
+        footer.text = "第 {{頁碼}} 頁／共 {{總頁數}} 頁"
         document.save(output / f"report-template-v{version}.docx")
+    # 四個問題：兩個認不得的欄位、少了文件編號、照片區塊沒有結尾。
     invalid = Document()
-    invalid.add_paragraph("DEMO 缺少必要文件編號")
-    invalid.add_paragraph("{{工程名稱}}")
+    invalid.add_paragraph("DEMO 有四個問題的樣板 {{工程名稱}}")
+    invalid.add_paragraph("案名：{{案名}}")
+    invalid.add_paragraph("日期：{{報告日}}")
+    photo = invalid.add_table(rows=1, cols=2).rows[0]
+    photo.cells[0].text = "{{#照片}}{{照片}}"
+    photo.cells[1].text = "{{照片註記}}"
     invalid.save(output / "report-template-invalid.docx")
 
 
