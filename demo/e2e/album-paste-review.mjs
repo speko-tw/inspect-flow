@@ -271,7 +271,7 @@ export async function reviewAcceptance({
         )
         await shot(fp, 'remove-inline')
         await confirm
-          .getByRole('button', { name: '捨棄變更', exact: true })
+          .getByRole('button', { name: '移除照片', exact: true })
           .click()
         await fp.waitForFunction(
           () => document.activeElement?.textContent === '移除這張照片',
@@ -313,7 +313,7 @@ export async function reviewAcceptance({
         await fp
           .getByRole('button', { name: '移除這張照片', exact: true })
           .click()
-        await fp.getByRole('button', { name: '捨棄變更', exact: true }).click()
+        await fp.getByRole('button', { name: '移除照片', exact: true }).click()
         await fp
           .getByRole('heading', { name: '確認相簿照片（0 張）', exact: true })
           .waitFor({ state: 'detached' })
