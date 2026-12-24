@@ -510,6 +510,89 @@ def test_affected_report_says_template_was_removed_until_regenerated(
     assert done["changes"] == []
 
 
+def test_broken_template_failure_points_to_the_template_manager(
+    templates, monkeypatch
+):
+    """樣板造成的失敗重試不會好；修好並移除舊版後，同一份報告就能產生。"""
+    world = templates
+    with monkeypatch.context() as earlier:
+        # 位置檢查上線前就存入並啟用的樣板。
+        earlier.setattr(report_templates, "BLOCK_FIELDS", {})
+        template, broken = create_template_version(
+            world.db,
+            world.storage,
+            name="照片放錯位置的樣板",
+            content=_docx("照片：{{照片}}"),
+            actor_id=world.actor_id,
+        )
+    world.template_id, world.v1 = template.id, broken.id
+    world.activate(broken.id)
+    created = world.client.post(
+        world.reports,
+        json={
+            "template_version_id": str(broken.id),
+            "selections": _selections(world.world),
+        },
+    )
+    assert created.status_code == 201, created.text
+    report_url = f"{world.reports}/{created.json()['id']}"
+
+    failed = world.client.post(f"{report_url}:generate")
+
+    assert failed.status_code == 503, failed.text
+    assert failed.json()["error"]["details"] == {
+        "code": "PHOTO_FIELD_OUTSIDE_BLOCK"
+    }
+    attempt = world.client.get(report_url).json()["last_attempt"]
+    assert attempt["reason"] == "樣板的照片標記放錯位置"
+    assert "請找範本管理者修正樣板" in attempt["advice"]
+    assert "可以再試" not in attempt["advice"]
+
+    fixed = create_template_version(
+        world.db,
+        world.storage,
+        name=template.name,
+        content=_docx("修正版"),
+        template_id=template.id,
+        actor_id=world.actor_id,
+    )[1]
+    world.activate(fixed.id)
+    removed = world.client.request(
+        "DELETE",
+        f"/api/v1/reports/templates/{template.id}/versions/{broken.id}",
+    )
+    assert removed.status_code == 200, removed.text
+    again = world.client.post(f"{report_url}:generate")
+    assert again.status_code == 200, again.text
+
+
+def test_draft_without_preview_explains_the_new_template_version(templates):
+    """還沒產生過的草稿沒有快照可比對，仍要說明換過樣板版本。"""
+    world = templates
+    created = world.client.post(
+        world.reports,
+        json={
+            "template_version_id": str(world.v1),
+            "selections": _selections(world.world),
+        },
+    )
+    report_id = created.json()["id"]
+    world.activate(world.v2)
+    assert world.remove_first().status_code == 200
+
+    reason = "原本選的樣板版本 v1 已移除，會改用 v2 產生"
+    listed = world.client.get(world.reports).json()["items"]
+    row = next(item for item in listed if item["id"] == report_id)
+    assert (row["status"], row["change_summary"]) == ("DRAFT", reason)
+    detail = world.client.get(f"{world.reports}/{report_id}").json()
+    assert detail["change_summary"] == reason
+
+    done = world.client.post(f"{world.reports}/{report_id}:generate")
+    assert done.status_code == 200, done.text
+    after = world.client.get(f"{world.reports}/{report_id}").json()
+    assert after["change_summary"] is None
+
+
 def test_removal_leaves_no_lock_order_cycle_with_form_editing(
     templates, engine
 ):

@@ -147,6 +147,7 @@ def complete_preview(
     report.preview_pdf_sha256 = files.pdf_sha256
     report.status = "PENDING_ISSUE"
     report.preview_stale = False
+    report.replaced_template_version = None
     attempt.status = "SUCCEEDED"
     attempt.finished_at = now
     report.preview_docx_byte_size = files.docx_byte_size

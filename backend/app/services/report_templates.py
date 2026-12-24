@@ -1320,8 +1320,8 @@ def remove_template_version(
         raise ReportTemplateError("TEMPLATE_VERSION_IMPACT_CHANGED")
     if replacement is not None and count:
         # 比照改表單退回草稿並把舊預覽標成過期，但不加表單修訂：沒有人
-        # 改過表單，過期原因由快照與報告記錄的樣板版本不同推得。條件再帶
-        # 一次狀態與版本，已核發的紀錄無論如何都不會被改到。
+        # 改過表單，原因另記在 replaced_template_version。條件再帶一次狀態
+        # 與版本，已核發的紀錄無論如何都不會被改到。
         rebound = db.execute(
             update(Report)
             .where(
@@ -1332,6 +1332,10 @@ def remove_template_version(
                 template_version_id=replacement.id,
                 status="DRAFT",
                 preview_stale=True,
+                # 連續換版時，保留產生現有預覽的那一版。
+                replaced_template_version=func.coalesce(
+                    Report.replaced_template_version, version.version
+                ),
             )
             .execution_options(synchronize_session=False)
             .returning(Report.id)

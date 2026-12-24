@@ -265,6 +265,26 @@ def test_removed_system_layout_is_not_added_back_while_choice_stands(site):
     assert [item["version"] for item in listed] == [1, 2, 3]
 
 
+def test_removed_layout_from_an_older_release_is_not_added_back(site):
+    """v0.7.6 以前留下的系統版面沒有內容摘要，移除後同樣不得再加回。"""
+    layout = _layout("一")
+    template_id, shipped = site.legacy_builtin("通用自主檢查表", layout)
+    site.program_ships(layout)
+    site.start()
+    chosen = site.upload(template_id, _layout("自訂"))
+    site.activate(template_id, chosen)
+    removed = site.client.request(
+        "DELETE",
+        f"/api/v1/reports/templates/{template_id}/versions/{shipped}",
+    )
+    assert removed.status_code == 200, removed.text
+    site.start()
+    listed = site.client.get(
+        f"/api/v1/reports/templates/{template_id}/versions"
+    ).json()["items"]
+    assert [item["version"] for item in listed] == [1, 2]
+
+
 def test_report_creation_fills_in_a_layout_missed_at_startup(site):
     """啟動時沒登錄成功：建立報告時補上，並請使用者確認換版後的樣板。"""
     old = _layout("舊")
@@ -348,6 +368,41 @@ def test_parallel_startup_registers_the_new_layout_once(site, engine):
     for thread in threads:
         thread.join(30)
     assert errors == []
+    versions = site.db.scalars(
+        select(ReportTemplateVersion.version)
+        .where(ReportTemplateVersion.template_id == template_id)
+        .order_by(ReportTemplateVersion.version)
+    ).all()
+    assert versions == [1, 2]
+
+
+def test_layout_registered_during_the_search_is_reused(
+    site, engine, monkeypatch
+):
+    """找不到之後、登錄之前，另一個程序剛好登錄完成：沿用它那一版。"""
+    old = _layout("舊")
+    template_id, _ = site.legacy_builtin("通用自主檢查表", old)
+    site.program_ships(old)
+    site.start()
+    site.program_ships(_layout("新"))
+    search = generation._shipped_builtin_version
+    calls = []
+
+    def interrupted(db, storage, content_sha256):
+        found = search(db, storage, content_sha256)
+        calls.append(found)
+        if len(calls) == 1:
+            with Session(engine) as other:
+                generation.initialize_builtin_template(
+                    other, storage, site.actor_id
+                )
+                other.commit()
+        return found
+
+    monkeypatch.setattr(generation, "_shipped_builtin_version", interrupted)
+    site.start()
+
+    assert calls[0] is None
     versions = site.db.scalars(
         select(ReportTemplateVersion.version)
         .where(ReportTemplateVersion.template_id == template_id)

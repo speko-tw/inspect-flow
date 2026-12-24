@@ -74,6 +74,9 @@ def upgrade() -> None:
             nullable=False,
         ),
     )
+    op.add_column(
+        "reports", sa.Column("replaced_template_version", sa.Integer())
+    )
     bind = op.get_bind()
     templates = sa.table(
         "report_templates",
@@ -176,6 +179,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """開發回退；正式環境依備份還原。"""
+    op.drop_column("reports", "replaced_template_version")
     op.drop_index(
         "ix_report_template_leases_version_id",
         table_name="report_template_leases",

@@ -235,20 +235,21 @@ def _shipped_builtin_version(
                 # 儲存空間暫時讀不到不等於版本損壞，不可因此重複登錄。
                 raise
             continue
+        if version.content_sha256 is None:
+            # 補上舊版留下的摘要；之後即使移除，也認得出曾經登錄過。
+            db.execute(
+                update(ReportTemplateVersion)
+                .where(ReportTemplateVersion.id == version.id)
+                .values(content_sha256=identity)
+            )
         if identity == content_sha256:
             return version
     return None
 
 
-def _ship_builtin_version(
-    db: Session,
-    storage: Storage,
-    content: bytes,
-    content_sha256: str,
-    actor_id: UUID,
-) -> ReportTemplateVersion:
-    """登錄目前程式的內建版面：已有內建樣板就加一版，否則新建一份。"""
-    home = db.execute(
+def _builtin_home(db: Session):
+    """最近一次登錄系統版面的內建樣板，與它目前的最大版次。"""
+    return db.execute(
         select(
             ReportTemplate.id,
             ReportTemplate.name,
@@ -269,6 +270,17 @@ def _ship_builtin_version(
         )
         .limit(1)
     ).one_or_none()
+
+
+def _ship_builtin_version(
+    db: Session,
+    storage: Storage,
+    home,
+    content: bytes,
+    content_sha256: str,
+    actor_id: UUID,
+) -> ReportTemplateVersion:
+    """登錄目前程式的內建版面：已有內建樣板就加一版，否則新建一份。"""
     if home is not None:
         template_id, name, latest = home
         return create_template_version(
@@ -279,8 +291,8 @@ def _ship_builtin_version(
             template_id=template_id,
             is_system=True,
             change_note="系統更新內建版面",
-            # 帶上目前最大版次：同時啟動的程序算出同一個識別碼而只留一版；
-            # 舊檔損壞要重新登錄時版次已不同，仍會產生新的一版。
+            # 帶上尋找前看到的最大版次：同時啟動的程序算出同一個識別碼而
+            # 只留一版；舊檔損壞要重新登錄時版次已不同，仍會產生新的一版。
             upload_request_id=uuid5(
                 _BUILTIN_UPLOAD_NAMESPACE, f"{content_sha256}:{latest}"
             ),
@@ -316,12 +328,15 @@ def _registered_builtin_version(
     content = _demo_template_content()
     content_sha256 = hashlib.sha256(content).hexdigest()
     for _ in range(8):
+        # 版次要在尋找之前讀：尋找期間別的程序可能剛登錄完，之後才讀會
+        # 算出不同的識別碼而重複加一版。
+        home = _builtin_home(db)
         shipped = _shipped_builtin_version(db, storage, content_sha256)
         if shipped is not None:
             return shipped
         try:
             return _ship_builtin_version(
-                db, storage, content, content_sha256, actor_id
+                db, storage, home, content, content_sha256, actor_id
             )
         except ReportTemplateError as exc:
             # 另一個程序同時登錄：重讀它的結果，不重複建立。

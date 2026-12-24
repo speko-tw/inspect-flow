@@ -74,9 +74,14 @@ _MAX_LINES = 20
 
 def replacement_text(change: TemplateReplacement) -> str:
     """樣板版本被移除的說明；清單與詳情用同一句話。"""
-    old = f" v{change.old_version}" if change.old_version else ""
+    if not change.has_preview:
+        return (
+            f"原本選的樣板版本 v{change.old_version} 已移除，"
+            f"會改用 v{change.new_version} 產生"
+        )
     return (
-        f"使用的樣板版本{old} 已移除，改用 v{change.new_version}，需重新產生"
+        f"使用的樣板版本 v{change.old_version} 已移除，"
+        f"改用 v{change.new_version}，需重新產生"
     )
 
 

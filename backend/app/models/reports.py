@@ -130,6 +130,8 @@ class Report(AuditMixin, TimestampedBase):
     # RPT-R14／#909：歷史不隨帳號更名或新版說明改變。
     issued_by_name: Mapped[str | None] = mapped_column(String(200))
     revision_note: Mapped[str | None] = mapped_column(String(2000))
+    # 樣板版本被移除、改接使用中版本時記下原版次；重新產生後清空。
+    replaced_template_version: Mapped[int | None]
     supersedes_report_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     series: Mapped[ReportSeries] = relationship()
 

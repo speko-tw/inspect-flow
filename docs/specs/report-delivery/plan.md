@@ -188,6 +188,6 @@ R4 收尾再合併 #1240 的 a31c88e：沿用新的來源落差判定、命名�
 
 驗收先有 tabs／API 失敗基線，再跑受影響 SQLite（專用 PostgreSQL 網址存在才加跑）、ruff、pyright；完整前端 format/lint/type/test/build。真 Chrome channel:'chrome' 連隔離後端於 375／1280、深淺色完成指定流程並截圖。新增焦點斷言依 testing/focus.ts 的 waitForFocus 等待實際焦點，不在 await 後立即同步斷言；#1257 合併後移除 format.ts 舊名稱比對，改讀正式旗標。只在可審查完整版本時分段 commit、一次 push、開 draft PR 與自審留言，不等 CI，不 approve／merge／ready。
 
-第 1 輪審查修正：內建樣板分開系統出貨版面與管理者自選，兩條真實升級路徑（v0.7.4 → v0.7.6 → 本切片、只有 v0.7.4）在 SQLite 與 PostgreSQL 驗證；移除前回收逾時產製並說明何時可再試；移除後由後端回傳樣板原因；樣板列先寫入取鎖，固定順序競態測試兩種資料庫都跑；啟動初始化失敗不阻擋服務；選樣板移到「下一步」之前；檢查一次列全部問題；試印放在該版本區塊。協調者決定同輪補做原型已有的清單版次／份數／日期、每版上傳者／日期／改了什麼／份數，以及接近正式報告的試印。新欄位（version_chosen_at、metadata_revision、is_system、change_note）直接併入尚未合併的 d8f914a7c201。共用檔改動：ReportSourcePicker 移動選版位置、ReportDetailView 增加一行使用樣板；ReportWorkspace 與 ReportVersionPanel 本輪未改。
+第 1 輪審查修正：內建樣板分開系統出貨版面與管理者自選，兩條真實升級路徑（v0.7.4 → v0.7.6 → 本切片、只有 v0.7.4）在 SQLite 與 PostgreSQL 驗證；移除前回收逾時產製並說明何時可再試；移除後由後端回傳樣板原因；樣板列先寫入取鎖，固定順序競態測試兩種資料庫都跑；啟動初始化失敗不阻擋服務；選樣板移到「下一步」之前；檢查一次列全部問題；試印放在該版本區塊。協調者決定同輪補做原型已有的清單版次／份數／日期、每版上傳者／日期／改了什麼／份數，以及接近正式報告的試印。新欄位（version_chosen_at、metadata_revision、is_system、change_note、reports.replaced_template_version）直接併入尚未合併的 d8f914a7c201。共用檔改動：ReportSourcePicker 移動選版位置、ReportDetailView 增加一行使用樣板；ReportWorkspace 與 ReportVersionPanel 本輪未改。
 
-後續清單：空白業主查驗表、結果符號映射、核取方塊群組、固定照片格、版型分組與缺失報告 #1170；逾時租約清除、未宣告類型的巨集檔、降版再升版後的內建標示、主要按鈕樣式與欄位清單展開記號（第 1 輪審查列為可延後）；上傳檢查提前指出 {{照片}} 放在區塊外；本輪不默默擴張或縮減。
+後續清單：空白業主查驗表、結果符號映射、核取方塊群組、固定照片格、版型分組與缺失報告 #1170；逾時租約清除、未宣告類型的巨集檔、降版再升版後的內建標示、主要按鈕樣式與欄位清單展開記號（第 1 輪審查列為可延後）；查核項目層級的欄位在自訂樣板放在表頭時印不出內容，需另定呈現方式；本輪不默默擴張或縮減。
