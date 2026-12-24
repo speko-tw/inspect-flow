@@ -90,6 +90,14 @@ it('封存恢復到結案，空白原因不寫入，衝突時保留輸入與說�
   ).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '恢復專案' }))
   const reason = await screen.findByLabelText('恢復原因（必填）')
+  // #1295：封存要恢復兩次，按下去之前就要知道這次只回到「已結案」。
+  expect(
+    screen.getByText(
+      '恢復後會先回到「已結案」：查核資料仍只能查看，報告可以新增、產製與編修。要繼續查核，請再按一次「恢復專案」回到「進行中」。',
+    ),
+  ).toBeVisible()
+  // 未完成任務在封存時本來就不能填，不是這次恢復造成的。
+  expect(screen.queryByText(/結案後/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '恢復專案' }))
   expect(await screen.findByText('請填寫恢復原因。')).toBeVisible()
   await waitForFocus(reason)

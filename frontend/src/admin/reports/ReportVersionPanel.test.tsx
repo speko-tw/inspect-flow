@@ -71,7 +71,12 @@ it('確認列出編號、版次與不符合，必帶核對識別且連按只送�
   )
   show()
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-  expect(screen.getByText(/這份報告有 1 個不符合/)).toBeVisible()
+  // #1295：數量含已改善的不符合，不能說成都還沒改善。
+  const warning = screen.getByText(/這份報告有 1 個不符合/)
+  expect(warning).toHaveTextContent(
+    '這份報告有 1 個不符合，業主會看到。報告印查核當時的判定，已改善的也會列出；還沒改善的，可以先按「取消」去處理。',
+  )
+  expect(warning).not.toHaveTextContent('要先改善請按')
   expect(screen.getByText(/DEMO-001/)).toBeVisible()
   const confirm = screen.getByRole('button', { name: '仍要核發' })
   fireEvent.click(confirm)
@@ -126,6 +131,26 @@ it('工程師看到經理姓名，封存不提供核發', () => {
   view.unmount()
   show(detail, true)
   expect(screen.queryByRole('button', { name: '核發報告' })).toBeNull()
+})
+it('#1295：查閱人員看核發版，說明寫怎麼看，不叫他請業主簽名', () => {
+  const issued = {
+    ...detail,
+    status: 'ISSUED',
+    can_issue: false,
+    issued_downloads: { docx: '/a.docx', pdf: '/a.pdf' },
+  } as api.ReportDetail
+  const view = show({ ...issued, can_read_history: false })
+  expect(
+    screen.getByText(
+      '這是現行核發版，可以下載 PDF 查看或列印。內容需要更正時，請聯絡專案經理。',
+    ),
+  ).toBeVisible()
+  expect(screen.queryByText(/請業主簽名|系統不會幫你寄出/)).toBeNull()
+  expect(screen.getByRole('link', { name: '下載正式 PDF' })).toBeVisible()
+  view.unmount()
+  // 查核人員以上負責送出，下一步說明不變。
+  show(issued)
+  expect(screen.getByText(/列印 → 請業主簽名/)).toBeVisible()
 })
 it('正式版下載與下一步，出新版保留中文修訂說明', async () => {
   vi.mocked(api.reviseReport).mockResolvedValue({ report_id: 'r2' })

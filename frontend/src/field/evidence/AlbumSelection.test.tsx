@@ -70,7 +70,7 @@ it('#1249 多張共用歸屬、可個別改註記，壞檔移除且成功不重�
   expect(done).not.toHaveBeenCalled()
   expect(screen.getByRole('button', { name: '上傳 1 張照片' })).toBeDisabled()
   fireEvent.click(screen.getByRole('button', { name: '移除這張照片' }))
-  fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
+  fireEvent.click(screen.getByRole('button', { name: '移除照片' }))
   expect(done).toHaveBeenCalledWith(true)
   expect(onReady).toHaveBeenCalledTimes(2)
 })
@@ -167,7 +167,7 @@ it('#1254 R1 移除確認在同張列內，完成後焦點到下一張', async (
   fireEvent.click(screen.getAllByRole('button', { name: '移除這張照片' })[1])
   const confirm = screen.getByRole('group', { name: '移除第 2 張相簿照片？' })
   expect(confirm.closest('li')).toHaveTextContent('第 2 張：b')
-  fireEvent.click(within(confirm).getByRole('button', { name: '捨棄變更' }))
+  fireEvent.click(within(confirm).getByRole('button', { name: '移除照片' }))
   expect(
     screen.getAllByRole('button', { name: '移除這張照片' })[1],
   ).toHaveFocus()
@@ -196,7 +196,7 @@ it('#1254 R1 成功加入後移除最後壞檔直接完成且不再殘留錯誤'
   expect(screen.queryByText(/可再試/)).not.toBeInTheDocument()
   expect(screen.getAllByText(/移除後改選/).length).toBeGreaterThan(0)
   fireEvent.click(screen.getByRole('button', { name: '移除這張照片' }))
-  fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
+  fireEvent.click(screen.getByRole('button', { name: '移除照片' }))
   expect(done).toHaveBeenCalledWith(true)
   expect(screen.queryByText(/移除後改選/)).not.toBeInTheDocument()
 })
