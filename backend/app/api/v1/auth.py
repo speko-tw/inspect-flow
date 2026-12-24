@@ -39,6 +39,7 @@ from app.auth.sessions import (
     hash_token,
     set_session_cookie,
 )
+from app.logging_config import request_source_ip
 from app.mail.settings import get_mail_settings
 from app.models import AuthSession, Company, User
 from app.services.access_summary import summarize_access
@@ -247,6 +248,7 @@ def _clear_session_cookie(response: Response) -> None:
 @router.post("/login", response_model=MeResponse, dependencies=[PUBLIC])
 def login(
     body: LoginRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> MeResponse:
@@ -256,7 +258,9 @@ def login(
     the exact same error -- no ``AuthSession`` is created and no
     ``Set-Cookie`` header is sent.
     """
-    user = authenticate(db, body.login, body.password)
+    user = authenticate(
+        db, body.login, body.password, source_ip=request_source_ip(request)
+    )
     if user is None:
         # A raised APIError rolls back get_db's unit of work. Persist
         # the failure counter and any user.locked event first.
@@ -304,6 +308,7 @@ def logout(
             "event": "auth.logout",
             "user_id": str(user_id) if user_id is not None else None,
             "reason": None,
+            "source_ip": request_source_ip(request),
         },
     )
 

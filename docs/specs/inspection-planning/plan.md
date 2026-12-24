@@ -246,3 +246,35 @@ T17 只允許為 nullable API 契約及既有 gate 做必要的最小前端型�
 - SQLite／PostgreSQL migration：升級前後保留來源四欄、時間、子結構、Task 引用、外鍵與索引；新空來源可寫入。降級若仍有空來源項目須拒絕，不回填偽造來源；需回滾資料時使用升級前備份。
 - TPL-AC44：建立的自有項目分別存為範本、提議及核准，對照完整結構與原項目不變；既有套用／存入／提議規則不變。
 - `make check` 為最終 gate；PostgreSQL 實跑與 SQLite 分開留證，缺環境標 NOT_RUN，不用方言編譯或 SQLite 代替。
+
+
+## #1249 操作改善計畫
+
+貼上標題辨識（#1249，協調者判斷，可推翻）：共用 PointGrid 的所有入口沿用同一 parser 與預覽。常見「項次／檢查項目／檢查標準／檢查結果／備註」可換序，空白列略過；序號與結果預設不匯入，未知欄位可人工對應或不匯入，重複目的欄位須修正。沒有標題的原六欄順序保留；兩欄的名稱／標準自動對應，第二欄為明確判定值時沿用舊名稱／判定格式。缺少判定欄時，標準非空預設文字，空白預設無；不推測數值判定，預覽可修改統一預設、加入後可逐項改。表格複製與逗號分欄的格式支援不變，產品說明改用白話。
+
+新增行為先測試；涵蓋原格式回歸、多欄標題與換序、部分失敗及重送；用真後端 Chrome 驗手機與桌面、深淺色、24 張照片與弱網路。同步手冊、Q&A 及合成 DEMO。
+
+改動範圍：`frontend/src/admin/templates/batchRows.ts`、`pasteColumns.ts`、`PastePreviewDialog.tsx`、`TemplatePointPaste.tsx`、`TemplateItemEditor.tsx`、`PointGrid.css` 與對應測試；`frontend/src/support/content/` 的項目手冊與 Q&A；`demo/data/self-inspection-paste.tsv`、`demo/e2e/album-paste-acceptance.mjs`、`demo/README.md`。
+
+
+### PR #1254 第 1 輪修正
+
+協調者判斷，可推翻，非負責人裁定：貼上欄位依標題及資料最大欄數呈現，正規化全半形與括號補充，加入允收標準／檢查基準別名。未知有內容欄位必須選用途或明確不匯入；第一列標題可切換，單欄相符提示確認，前置表名不加入。原六欄及真正引用儲存格保留，儲存格中間吋記號為原文。同欄數修字保留手動對應，重貼／欄數變動提示重判；第 51 列以後的錯誤仍列號定位。
+
+驗收先留各意見 RED，再以相關元件／頁面測試及真後端 Chrome 375／1280 驗證；完整 gate 交 CI，不新增 migration 或稽核事件。
+
+## #1245／#1248：日誌與完成後導覽
+
+協調者判斷，可推翻（非負責人裁定）。依兩張 issue 的驗收條件，同一張 PR 修復正式 uvicorn 入口的應用日誌、來源 IP 與專案「下一步」，保持報告 API／表單及權限不變。以實際子程序 stdout、可信／不可信代理、報告來源選取與重查後提示、四角色元件測試及 Chrome 真後端走查驗收。CI check 納入既有 Docker、示範資料、照片修正 jobs；PDF workflow 保持獨立，整合建議與等待時間影響記在 PR。
+
+
+### PR #1253 第 1 輪修正
+
+協調者判斷，可推翻，非負責人裁定。`backend/app/services/project_workflow_summary.py` 按項目彙總 `Report.snapshot_id` 所指成功快照的最近時間，排除取消，不依賴選取列時間；保留來源資格。測試覆蓋三件失敗仍待出、草稿／核發／取消、同份重產成功、查詢數與非相關子查詢計畫；報告 API 測試驗真實失敗及重產入口。不新增 migration；後端受影響測試序列執行，完整 gate 交 CI。
+
+
+### PR #1253 第 2 輪修正
+
+協調者判斷，可推翻，非負責人裁定。`ReportSelection` 儲存時整批重建，故不能以列的建立時間比對成功時間。改由 `Report.snapshot_id` 指向的快照之 `data_snapshot_json.inspection_items` 項目 ID 判定實際納入，保留完成時間與非取消條件。SQLite 用 `json_each`、PostgreSQL 用 `json_array_elements` 在資料庫展開並分組後連接；成本隨同專案成功快照中的項目總量成長，固定一次 SELECT，不把報告全文載入應用層，不逐項相關子查詢。不新增 migration。
+
+API 回歸依序驗證三件完成查核中成功輸出一件、重存同樣勾選、只改名、加勾另兩件未重產、重產失敗、重產成功、取消勾選及再成功重產；同步檢查實際成功快照中的 ID 與提示件數。單筆／多筆含成功快照的查詢量及雙資料庫查詢計畫驗證固定查詢成本；本輪只跑受影響測試及靜態檢查，完整 gate 與推送後 CI 交協調者追蹤。

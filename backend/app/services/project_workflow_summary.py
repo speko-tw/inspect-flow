@@ -3,7 +3,8 @@
 from typing import Literal, TypedDict, cast
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import JSON, Uuid, func, or_, select, true
+from sqlalchemy import cast as sql_cast
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -12,7 +13,10 @@ from app.models import (
     Project,
     ProjectInspectionItem,
     ProjectZone,
+    Report,
+    ReportSnapshot,
     TaskInspectionItem,
+    TaskRequirementSnapshot,
 )
 from app.permission_codes import (
     PermissionCode,
@@ -77,6 +81,85 @@ class ProjectWorkflowSummary(TypedDict):
     draft_tasks_missing_assignee: int
     primary_step: str | None
     next_steps: list[WorkflowStep]
+
+
+def count_unreported_completed_tasks(
+    session: Session, project_id: UUID
+) -> int:
+    """沿用報告來源資格，以單次聚合計數尚未成功納入的完成查核。
+
+    選取屬於查核項目；任一合格項目未成功納入就提示該任務一次。
+    重查完成時間晚於成功快照時，舊報告不能吃掉本輪完成的提示。
+    """
+    # #1248：儲存草稿會重建選取列；只能認成功快照中的實際輸出內容。
+    # 在資料庫展開項目並彙總時間，避免逐項查詢或載入整份報告 JSON。
+    if session.get_bind().dialect.name == "postgresql":
+        snapshot_items = func.json_array_elements(
+            ReportSnapshot.data_snapshot_json["inspection_items"]
+        ).table_valued("value")
+        item_id = sql_cast(
+            sql_cast(snapshot_items.c.value, JSON)["id"].as_string(), Uuid
+        )
+    else:
+        snapshot_items = func.json_each(
+            ReportSnapshot.data_snapshot_json, "$.inspection_items"
+        ).table_valued("value")
+        # SQLite 的 Uuid 欄位存 32 碼，快照則保留標準 UUID 的連字號。
+        item_id = func.replace(
+            func.json_extract(snapshot_items.c.value, "$.id"), "-", ""
+        )
+    # 失敗 attempt 也可能有快照；只有 Report 指向的快照才代表成功。
+    latest_inclusion = (
+        select(
+            item_id.label("item_id"),
+            func.max(ReportSnapshot.created_at).label("generated_at"),
+        )
+        .select_from(Report)
+        .join(
+            ReportSnapshot,
+            (ReportSnapshot.id == Report.snapshot_id)
+            & (ReportSnapshot.report_id == Report.id),
+        )
+        .join(snapshot_items, true())
+        .where(
+            Report.project_id == project_id,
+            Report.status != "CANCELLED",
+        )
+        .group_by(item_id)
+        .subquery()
+    )
+    return (
+        session.scalar(
+            select(func.count(func.distinct(InspectionTask.id)))
+            .select_from(InspectionTask)
+            .join(
+                TaskInspectionItem,
+                TaskInspectionItem.task_id == InspectionTask.id,
+            )
+            .join(
+                TaskRequirementSnapshot,
+                TaskRequirementSnapshot.task_inspection_item_id
+                == TaskInspectionItem.id,
+            )
+            .outerjoin(
+                latest_inclusion,
+                latest_inclusion.c.item_id == TaskInspectionItem.id,
+            )
+            .where(
+                InspectionTask.project_id == project_id,
+                InspectionTask.status == "COMPLETED",
+                TaskInspectionItem.item_status == "COMPLETED",
+                TaskInspectionItem.needs_reinspection.is_(False),
+                TaskRequirementSnapshot.is_current.is_(True),
+                or_(
+                    latest_inclusion.c.generated_at.is_(None),
+                    latest_inclusion.c.generated_at
+                    < InspectionTask.completed_at,
+                ),
+            )
+        )
+        or 0
+    )
 
 
 def get_project_workflow_summary(
@@ -242,6 +325,7 @@ def get_project_workflow_summary(
             )
         )
 
+    unreported_count = count_unreported_completed_tasks(session, project_id)
     # IP-R30：準備工作以缺少資料為待辦，派出／重查則以尚有工作為待辦。
     step_data = (
         ("add_members", member_count, member_count == 0),
@@ -253,6 +337,7 @@ def get_project_workflow_summary(
             pending_reinspection_count,
             pending_reinspection_count > 0,
         ),
+        ("create_report", unreported_count, unreported_count > 0),
     )
     next_steps: list[WorkflowStep] = [
         {"code": code, "count": count, "pending": pending}

@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest'
 
 const css = readFileSync('src/styles.css', 'utf8')
 const tokens = readFileSync('src/styles/tokens.css', 'utf8')
-const dashboardCss = readFileSync(
-  'src/admin/dashboard/DashboardPage.css',
+const consoleCss = readFileSync(
+  'src/admin/dashboard/ProjectsConsole.css',
   'utf8',
 )
 
@@ -325,7 +325,7 @@ describe('page-level rules that must not flatten the primary button', () => {
 
   it('leaves horizontal padding to the outer main on all admin pages', () => {
     // 外層 main 已提供左右內縮；頁面再加會讓左緣與 h1 起點各頁不一致。
-    expect(declarationsOf('.dashboard-page', dashboardCss).padding).toMatch(
+    expect(declarationsOf('.projects-console', consoleCss).padding).toMatch(
       /^0 0 /,
     )
     expect(
@@ -547,7 +547,7 @@ describe('Shared brand header interaction tokens', () => {
       'var(--color-brand-primary)',
     )
     expect(shellCss).not.toContain('dashboard-shell')
-    expect(dashboardCss).not.toContain('.app-header')
+    expect(consoleCss).not.toContain('.app-header')
   })
 
   it('keeps both AdminPage shells independent of overview routing', () => {
@@ -737,33 +737,6 @@ describe('PageTabs focus and contrast modes', () => {
     const block = pageTabsCss.slice(start, pageTabsCss.indexOf('\n}\n', start))
     expect(block).toContain("[aria-selected='true']")
     expect(block).toContain('border-bottom: 3px solid Highlight')
-  })
-
-  it('lays the dashboard heading out as a grid without right-aligned text', () => {
-    // UDS-R38：h1 與頁級動作同列、說明在下方靠左；說明不得再被 text-align 推到右側。
-    expect(declarationsOf('.dashboard-heading', dashboardCss).display).toBe(
-      'grid',
-    )
-    expect(
-      declarationsOf('.dashboard-description', dashboardCss),
-    ).not.toHaveProperty('text-align')
-  })
-
-  it('switches the dashboard to the mobile layout at the UDS 40rem breakpoint', () => {
-    expect(dashboardCss).toContain('@media (max-width: 40rem)')
-    expect(dashboardCss).not.toContain('max-width: 760px')
-  })
-
-  it('does not let the dashboard focus ring override the tab ring', () => {
-    expect(dashboardCss).toContain(
-      ".dashboard-page button:not([role='tab']):focus-visible",
-    )
-    expect(dashboardCss).not.toMatch(/\.dashboard-page button:focus-visible/)
-    expect(
-      declarationsIn(
-        /\.tab:focus-visible\s*\{[^}]*\}/.exec(pageTabsCss)?.[0] ?? '',
-      )['outline-offset'],
-    ).toBe('-3px')
   })
 })
 

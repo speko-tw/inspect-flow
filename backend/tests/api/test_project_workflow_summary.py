@@ -125,6 +125,7 @@ def test_empty_project_reports_first_setup_step(db_session, make_client):
             "count": 0,
             "pending": False,
         },
+        {"code": "create_report", "count": 0, "pending": False},
     ]
 
 
@@ -367,6 +368,7 @@ def test_summary_excludes_cancelled_or_archived_rechecks(
                 "count": 1,
                 "pending": True,
             },
+            {"code": "create_report", "count": 0, "pending": False},
         ],
     }
 
@@ -422,6 +424,7 @@ def test_next_steps_primary_step_moves_through_intermediate_states(
     response = world["admin"].get(_summary_path(project.id))
     assert response.json()["primary_step"] is None
     assert [step["pending"] for step in response.json()["next_steps"]] == [
+        False,
         False,
         False,
         False,

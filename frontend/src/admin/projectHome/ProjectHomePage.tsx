@@ -55,6 +55,11 @@ const STEP_CONTENT: Record<
     action: '前往追蹤任務進度',
     suffix: '/progress?status=reinspection',
   },
+  create_report: {
+    label: '可以出報告了',
+    action: '前往報告',
+    suffix: '/reports',
+  },
 }
 
 /**
@@ -70,6 +75,7 @@ const STEP_PERMISSION: Partial<Record<WorkflowStepCode, string>> = {
   add_members: 'project_member.manage',
   create_plan: 'inspection_plan.create',
   dispatch_draft_tasks: 'inspection_task.dispatch',
+  create_report: 'report.generate',
 }
 
 /**
@@ -193,10 +199,19 @@ export default function ProjectHomePage() {
     (summary?.project.lifecycle_state ?? 'ACTIVE') === 'ACTIVE' &&
     (primary === null
       ? canViewProgress || canViewPlanning
-      : canActOnPrimary &&
+      : (canActOnPrimary || primary === 'create_report') &&
         (primary !== 'complete_reinspection' ||
           canViewProgress ||
           canViewPlanning))
+  // ADM-R16：保留唯一主要步驟，報告另作有權限者的次要提示。
+  const reportStep = summary?.next_steps.find(
+    (step) => step.code === 'create_report',
+  )
+  const showReportReminder =
+    (summary?.project.lifecycle_state ?? 'ACTIVE') === 'ACTIVE' &&
+    primary !== 'create_report' &&
+    reportStep?.pending === true &&
+    summary?.viewer_permission_codes.includes('report.generate') === true
   const progressFallback = canViewProgress ? '/progress' : '/planning'
   const currentFeedback = feedback?.projectId === projectId ? feedback : null
   const projectNotice = currentFeedback?.notice ?? ''
@@ -320,16 +335,21 @@ export default function ProjectHomePage() {
                 {primary ? (
                   <>
                     <p>{STEP_CONTENT[primary].label}</p>
-                    <Link
-                      className="btn btn-primary"
-                      to={`${base}${
-                        primary === 'complete_reinspection' && !canViewProgress
-                          ? '/planning'
-                          : STEP_CONTENT[primary].suffix
-                      }`}
-                    >
-                      {STEP_CONTENT[primary].action}
-                    </Link>
+                    {primary === 'create_report' && !canActOnPrimary ? (
+                      <p>請專案工程師或專案經理產生報告。</p>
+                    ) : (
+                      <Link
+                        className="btn btn-primary"
+                        to={`${base}${
+                          primary === 'complete_reinspection' &&
+                          !canViewProgress
+                            ? '/planning'
+                            : STEP_CONTENT[primary].suffix
+                        }`}
+                      >
+                        {STEP_CONTENT[primary].action}
+                      </Link>
+                    )}
                   </>
                 ) : (
                   <>
@@ -339,6 +359,21 @@ export default function ProjectHomePage() {
                     </Link>
                   </>
                 )}
+              </section>
+            )}
+            {showReportReminder && (
+              <section
+                aria-labelledby="project-report-reminder-heading"
+                className="project-report-reminder"
+              >
+                <div>
+                  <h3 id="project-report-reminder-heading">報告提示</h3>
+                  <p>可以出報告了</p>
+                  <p>還有 {reportStep?.count} 件已完成的查核可以放進報告。</p>
+                </div>
+                <Link className="btn" to={`${base}/reports`}>
+                  前往報告
+                </Link>
               </section>
             )}
             {/* IP-R09：草稿僅供同專案工程師以上或 Admin 查看；其他

@@ -15,11 +15,12 @@ import DashboardTaskPage from './DashboardTaskPage'
 
 const api = vi.hoisted(() => ({
   getDashboardTask: vi.fn(),
-  listDashboardProjects: vi.fn(),
+  getConsoleProject: vi.fn(),
   listDashboardTasks: vi.fn(),
 }))
 
 vi.mock('./api', () => api)
+vi.mock('./consoleApi', () => api)
 
 const project = {
   project_id: 'project-1',
@@ -82,7 +83,7 @@ function renderAt(path: string) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  api.listDashboardProjects.mockResolvedValue({ items: [project] })
+  api.getConsoleProject.mockResolvedValue(project)
   api.listDashboardTasks.mockResolvedValue({
     items: [task],
     next_cursor: null,
@@ -157,7 +158,7 @@ describe('Dashboard 任務唯讀頁', () => {
       ...task,
       suggested_assignee: { user_id: userUuid, name_zh: null },
     }
-    api.listDashboardProjects.mockResolvedValue({ items: [] })
+    api.getConsoleProject.mockResolvedValue(null)
     api.listDashboardTasks.mockResolvedValue({
       items: [unnamed],
       next_cursor: null,
@@ -168,7 +169,7 @@ describe('Dashboard 任務唯讀頁', () => {
     expect(
       await screen.findByRole('heading', { level: 2, name: 'A 棟・二樓機房' }),
     ).toBeInTheDocument()
-    await waitFor(() => expect(api.listDashboardProjects).toHaveBeenCalled())
+    await waitFor(() => expect(api.getConsoleProject).toHaveBeenCalled())
     expect(screen.getAllByText('未指派').length).toBeGreaterThan(0)
     expect(
       screen.getByRole('heading', { level: 1, name: '這個專案' }),
@@ -277,4 +278,39 @@ it.each([
   expect(within(detail).getByText(notice)).toBeVisible()
   if (notice.includes('請改派'))
     expect(within(detail).getByText(notice)).toHaveClass('field-error')
+})
+
+it('R9：非成員建案成功及重複代號警告只消費一次', async () => {
+  render(
+    <MemoryRouter
+      initialEntries={[
+        {
+          pathname: '/overview/projects/project-1/tasks',
+          state: {
+            projectNotice: '已新增專案「DEMO」',
+            duplicateProjectCode: 'DEMO-1',
+          },
+        },
+      ]}
+    >
+      <Routes>
+        <Route
+          path="/overview/projects/:projectId/tasks"
+          element={<DashboardTaskPage />}
+        />
+      </Routes>
+    </MemoryRouter>,
+  )
+  expect(await screen.findByText('已新增專案「DEMO」')).toBeVisible()
+  expect(screen.getByText(/代號重複.*仍已儲存/)).toBeVisible()
+})
+
+it('摘要失敗可單獨重試，不讓進度靜默消失', async () => {
+  api.getConsoleProject.mockRejectedValueOnce(new Error('offline'))
+  renderAt('/overview/projects/project-1/tasks')
+  expect(await screen.findByText(/進度摘要載入失敗/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '重新載入摘要' }))
+  expect(
+    await screen.findByRole('heading', { name: '進度摘要' }),
+  ).toBeVisible()
 })

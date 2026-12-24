@@ -1219,3 +1219,83 @@ it('B4a T34-1 以 API 可見性隱藏整組任務 KPI，保留可讀的成員與
     expect(within(numbers).queryByText(label)).toBeNull()
   }
 })
+
+// #1248：四角色沿用後端權限；低角色獲得可執行者說明。
+it.each(['viewer', 'inspector', 'engineer', 'manager'])(
+  '完成查核後 %s 的報告下一步不形成死路',
+  async (role) => {
+    const canGenerate = ['engineer', 'manager'].includes(role)
+    mocks.getWorkflowSummary.mockResolvedValue(
+      summary({
+        primary_step: 'create_report',
+        viewer_permission_codes: canGenerate
+          ? ['project.read', 'report.generate']
+          : ['project.read'],
+        next_steps: [{ code: 'create_report', count: 1, pending: true }],
+      }),
+    )
+    renderAt()
+    expect(await screen.findByText('可以出報告了')).toBeVisible()
+    if (canGenerate) {
+      expect(screen.getByRole('link', { name: '前往報告' })).toHaveAttribute(
+        'href',
+        '/projects/project-1/reports',
+      )
+    } else {
+      expect(
+        screen.getByText('請專案工程師或專案經理產生報告。'),
+      ).toBeVisible()
+      expect(screen.queryByRole('link', { name: '前往報告' })).toBeNull()
+    }
+  },
+)
+
+it.each(['viewer', 'inspector', 'engineer', 'manager'])(
+  '#1253 R1：草稿與待出報告同時存在時 %s 的次要提示遵守權限',
+  async (role) => {
+    const canGenerate = ['engineer', 'manager'].includes(role)
+    mocks.getWorkflowSummary.mockResolvedValue(
+      summary({
+        primary_step: 'dispatch_draft_tasks',
+        viewer_permission_codes: canGenerate
+          ? ['project.read', 'report.generate', 'inspection_task.dispatch']
+          : ['project.read', 'inspection_task.read'],
+        next_steps: [
+          { code: 'dispatch_draft_tasks', count: 1, pending: true },
+          { code: 'create_report', count: 3, pending: true },
+        ],
+      }),
+    )
+    renderAt()
+    await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
+    if (canGenerate) {
+      const primary = screen.getByRole('region', { name: '下一步' })
+      expect(within(primary).getByText('完成草稿任務並派出')).toBeVisible()
+      expect(screen.getByText('可以出報告了')).toBeVisible()
+      expect(screen.getAllByRole('link', { name: '前往報告' })).toHaveLength(1)
+      expect(screen.getByRole('link', { name: '前往報告' })).toHaveAttribute(
+        'href',
+        '/projects/project-1/reports',
+      )
+    } else {
+      expect(screen.queryByText('可以出報告了')).toBeNull()
+      expect(screen.queryByRole('link', { name: '前往報告' })).toBeNull()
+    }
+  },
+)
+
+it.each(['CLOSED', 'ARCHIVED'])(
+  '#1253 R1：%s 不顯示次要報告提示',
+  async (state) => {
+    const value = summary({
+      primary_step: 'dispatch_draft_tasks',
+      viewer_permission_codes: ['project.read', 'report.generate'],
+      next_steps: [{ code: 'create_report', count: 3, pending: true }],
+    })
+    value.project.lifecycle_state = state as 'CLOSED' | 'ARCHIVED'
+    mocks.getWorkflowSummary.mockResolvedValue(value)
+    renderAt()
+    await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
+    expect(screen.queryByText('可以出報告了')).toBeNull()
+  },
+)

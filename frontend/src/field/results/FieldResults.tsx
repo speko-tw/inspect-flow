@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router'
 
 import { Button } from '../../components/Button'
 import { BottomBar } from '../../components/BottomBar'
@@ -322,6 +323,7 @@ export default function FieldResults({
   const [candidates, setCandidates] = useState<FieldInspectorCandidate[]>([])
   const [candidatesFailed, setCandidatesFailed] = useState(false)
   const [canReadCorrections, setCanReadCorrections] = useState(false)
+  const [canGenerateReport, setCanGenerateReport] = useState(false)
   const projectReadonly = Boolean(
     task.project_lifecycle_state && task.project_lifecycle_state !== 'ACTIVE',
   )
@@ -418,6 +420,7 @@ export default function FieldResults({
       .then((summary) => {
         if (active) {
           const codes = summary.viewer_permission_codes ?? []
+          setCanGenerateReport(codes.includes('report.generate'))
           setCanReadCorrections(codes.includes('inspection_result.read'))
           setCanCorrectResults(codes.includes('inspection_task.correct'))
         }
@@ -425,6 +428,7 @@ export default function FieldResults({
       .catch(() => {
         if (active) {
           setCanReadCorrections(false)
+          setCanGenerateReport(false)
           setCanCorrectResults(false)
         }
       })
@@ -1485,6 +1489,11 @@ export default function FieldResults({
         )}
       {screen === 'list' && (
         <>
+          {completed && canGenerateReport && !projectReadonly && (
+            <Link className="btn" to={`/projects/${task.project_id}/reports`}>
+              前往報告
+            </Link>
+          )}
           <div className="field-result-heading">
             <div>
               <h2 ref={screenHeadingRef} tabIndex={-1}>

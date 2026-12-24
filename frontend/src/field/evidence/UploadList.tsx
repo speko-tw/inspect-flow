@@ -7,6 +7,7 @@ import { MAX_AUTO_RETRIES } from './uploadRetry'
 
 /** 一張待上傳照片的進度說明；失敗訊息已由 `messages.ts` 轉成白話。 */
 function statusText(entry: QueuedUpload): string {
+  if (entry.status === 'waiting') return '等待上傳…'
   if (entry.status === 'sending') return '上傳中…'
   if (entry.status === 'paused') {
     return '系統維護中，照片已暫存在這個畫面，恢復後會自動繼續上傳。'
@@ -42,6 +43,19 @@ export function UploadList({
       <p className="evidence-hint">
         照片只暫留在這個頁面，請先完成上傳再離開。
       </p>
+      {uploads.some((entry) => entry.status === 'failed') && (
+        <Button
+          type="button"
+          disabled={!canResend || confirming !== null}
+          onClick={() =>
+            uploads
+              .filter((entry) => entry.status === 'failed')
+              .forEach((entry) => onResend(entry.localId))
+          }
+        >
+          全部重送
+        </Button>
+      )}
       <ul className="evidence-upload-list">
         {uploads.map((entry) => (
           <li

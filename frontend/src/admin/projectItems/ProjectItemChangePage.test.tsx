@@ -1908,3 +1908,31 @@ describe('ProjectItemChangePage 修改頁止血（IP-R35）', () => {
     },
   )
 })
+
+it('#1254 R1 修改專案項目貼上後項次存在且實際送入儲存', async () => {
+  const api = apiWith()
+  renderPage(api)
+  fireEvent.click(await screen.findByRole('button', { name: '貼上表格資料' }))
+  const dialog = screen.getByRole('dialog')
+  fireEvent.change(within(dialog).getByLabelText('貼上表格資料內容'), {
+    target: { value: '檢查項目\t檢查標準\t照片至少\nDEMO 新管路\t無漏水\t5' },
+  })
+  fireEvent.click(within(dialog).getByRole('button', { name: '加入項次' }))
+  expect(screen.getByDisplayValue('DEMO 新管路')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+  expect(screen.getAllByLabelText('至少照片數')[2]).toHaveValue('1')
+  fireEvent.change(screen.getAllByLabelText('項次標題')[2], {
+    target: { value: 'DEMO 下一項' },
+  })
+  await confirm('yes')
+  await waitFor(() => expect(api.update).toHaveBeenCalled())
+  expect(vi.mocked(api.update).mock.calls[0][2].inspection_points).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        title: 'DEMO 新管路',
+        text_standard: { text: '無漏水' },
+        evidence_requirements: [{ min_count: 5 }],
+      }),
+    ]),
+  )
+})

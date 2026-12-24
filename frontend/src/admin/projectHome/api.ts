@@ -12,6 +12,7 @@ export interface WorkflowStep {
     | 'create_plan'
     | 'dispatch_draft_tasks'
     | 'complete_reinspection'
+    | 'create_report'
   count: number
   pending: boolean
 }

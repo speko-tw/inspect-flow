@@ -3450,3 +3450,36 @@ it.each(['CLOSED', 'ARCHIVED'] as const)(
     ).not.toBeInTheDocument()
   },
 )
+
+it.each([true, false])('完成後依報告權限顯示入口：%s', async (allowed) => {
+  const saved: FieldResultTable = structuredClone(table)
+  saved.items[0]!.points[0]!.result = {
+    point_id: 'point-1',
+    outcome: 'NA',
+    severity: null,
+    comment: null,
+    na_reason: '示範不適用',
+    measurements: [],
+    revision: 1,
+    recorded_by: { name_zh: '示範人員', is_me: true },
+    updated_at: '2026-12-01T00:00:00Z',
+  }
+  renderResults(
+    { ...task, status: 'COMPLETED' } as FieldTaskDetail,
+    vi.fn(async (input) =>
+      String(input).endsWith('/workflow-summary')
+        ? Response.json({
+            viewer_permission_codes: allowed ? ['report.generate'] : [],
+          })
+        : Response.json(saved),
+    ),
+  )
+  await screen.findByRole('heading', { name: '查核結果' })
+  if (allowed) {
+    expect(
+      await screen.findByRole('link', { name: '前往報告' }),
+    ).toHaveAttribute('href', '/projects/project-1/reports')
+  } else {
+    expect(screen.queryByRole('link', { name: '前往報告' })).toBeNull()
+  }
+})

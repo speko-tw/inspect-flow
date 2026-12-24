@@ -122,6 +122,8 @@ describe('PersonGovernanceDetails', () => {
       screen.getByText(/不能查看系統管理員、重設臨時密碼/),
     ).toBeInTheDocument()
 
+    expect(screen.queryByText(/匯入 Excel 範本|管理報告樣板/)).toBeNull()
+
     // 固定角色模型（#1071 P3）起三種管理權都立即生效，不得再寫「下一版起生效」。
     expect(screen.queryByText(/下一版起生效/)).toBeNull()
     expect(
