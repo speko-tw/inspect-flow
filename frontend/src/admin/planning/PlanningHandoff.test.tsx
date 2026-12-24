@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react'
-import { useLocation } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { CurrentUserProvider } from '../../auth/useCurrentUser'
@@ -27,6 +27,15 @@ function Probe() {
   return <output aria-label="目前網址">{location.pathname}</output>
 }
 
+let go: (to: string) => void = () => {}
+
+/** 讓測試能像使用者換頁一樣改網址。 */
+function Nav() {
+  const navigate = useNavigate()
+  go = (to) => navigate(to)
+  return null
+}
+
 function open(
   client: ReturnType<typeof createMockPlanningClient>,
   path: string,
@@ -44,6 +53,7 @@ function open(
         />
       </CurrentUserProvider>
       <Probe />
+      <Nav />
     </DataMemoryRouter>,
   )
 }
@@ -57,7 +67,7 @@ async function click(element: Element) {
 afterEach(() => clearTaskDraftHandoff())
 
 describe('#1267 新增項目後接到任務表單', () => {
-  it('進入新增任務時，已交接的項目預先勾選並只用一次', async () => {
+  it('進入新增任務時，已交接的項目預先勾選；建立任務成功後才清掉', async () => {
     const client = createMockPlanningClient()
     const plan = await client.createPlan(projectId, { name: '橋梁計畫' })
     const items = await client.listProjectItems(projectId)
@@ -70,6 +80,56 @@ describe('#1267 新增項目後接到任務表單', () => {
     expect(
       screen.getByRole('checkbox', { name: new RegExp(items[0].title) }),
     ).not.toBeChecked()
+    // 還沒建立任務前保留，選錯計畫再換時預選不會消失。
+    expect(peekTaskDraftHandoff(projectId)).toEqual([items[1].id])
+    await click(screen.getByRole('button', { name: '新增草稿查核任務' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText('目前網址').textContent).not.toMatch(
+        /tasks\/new$/,
+      ),
+    )
+    expect(peekTaskDraftHandoff(projectId)).toEqual([])
+  })
+
+  it('離開表單後改選另一個計畫，預選仍在', async () => {
+    const client = createMockPlanningClient()
+    const planA = await client.createPlan(projectId, { name: '甲計畫' })
+    const planB = await client.createPlan(projectId, { name: '乙計畫' })
+    const items = await client.listProjectItems(projectId)
+    setTaskDraftHandoff(projectId, [items[0].id])
+    open(client, `${base}/${planA.id}/tasks/new`)
+    await waitFor(async () =>
+      expect(
+        await screen.findByRole('checkbox', {
+          name: new RegExp(items[0].title),
+        }),
+      ).toBeChecked(),
+    )
+    // 預選過的表單算有變更，取消要先確認捨棄。
+    await click(screen.getByRole('button', { name: '取消' }))
+    await click(await screen.findByRole('button', { name: '捨棄變更' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText('目前網址').textContent).toBe(
+        `${base}/${planA.id}`,
+      ),
+    )
+    await act(async () => go(`${base}/${planB.id}/tasks/new`))
+    const box = await screen.findByRole('checkbox', {
+      name: new RegExp(items[0].title),
+    })
+    await waitFor(() => expect(box).toBeChecked())
+  })
+
+  it('清單提示可以關閉，關閉後預選也不再套用', async () => {
+    const client = createMockPlanningClient()
+    await client.createPlan(projectId, { name: '甲計畫' })
+    await client.createPlan(projectId, { name: '乙計畫' })
+    const items = await client.listProjectItems(projectId)
+    setTaskDraftHandoff(projectId, [items[0].id])
+    open(client, base)
+    await screen.findByText(/請先選一個計畫/)
+    await click(screen.getByRole('button', { name: '不用了，關閉提示' }))
+    expect(screen.queryByText(/請先選一個計畫/)).toBeNull()
     expect(peekTaskDraftHandoff(projectId)).toEqual([])
   })
 

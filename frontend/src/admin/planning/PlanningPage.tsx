@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type FormEvent,
@@ -91,7 +92,10 @@ import { usePlanningData } from './page/usePlanningData'
 import { usePlanningFeedback } from './page/usePlanningFeedback'
 import { usePlanningFocus } from './page/usePlanningFocus'
 import { useTaskCreateDraft } from './page/useTaskCreateDraft'
-import { peekTaskDraftHandoff, takeTaskDraftHandoff } from './taskDraftHandoff'
+import {
+  clearTaskDraftHandoff,
+  peekTaskDraftHandoff,
+} from './taskDraftHandoff'
 
 export type { PlanningPageClient }
 // 照片授權規則已移到 page/planningHelpers；這裡保留原匯出位置，
@@ -349,12 +353,20 @@ function PlanningContent({
     retryingMembers,
     retryAssigneeListFrom,
   } = data
-  // #1267：從「新增項目」帶來的項目，在新增任務表單載入後預先勾選一次。
-  // 以 view 與載入完成為條件，換計畫或重整時不會誤用過期的交接。
+  // #1267：從「新增項目」帶來的項目，在新增任務表單載入後預先勾選。
+  // 只在進入表單時套用一次（離開再進入會再套用），並保留到任務建立成功
+  // 或使用者關掉提示為止：選錯計畫、離開表單再改選，預選才不會消失。
   const { setTaskItems } = createDraft
+  const handoffApplied = useRef(false)
+  const [, refreshHandoff] = useReducer((count: number) => count + 1, 0)
   useEffect(() => {
-    if (view !== 'task-new' || loading || items.length === 0) return
-    const ids = takeTaskDraftHandoff(initialProjectId)
+    if (view !== 'task-new') {
+      handoffApplied.current = false
+      return
+    }
+    if (loading || items.length === 0 || handoffApplied.current) return
+    handoffApplied.current = true
+    const ids = peekTaskDraftHandoff(initialProjectId)
     if (ids.length === 0) return
     const active = new Set(
       items.filter((item) => item.is_active !== false).map((item) => item.id),
@@ -952,6 +964,8 @@ function PlanningContent({
       TASK_CREATE_CODE_FIELDS,
     )
     if (created) {
+      // 任務建立成功，預選的任務才算用掉。
+      clearTaskDraftHandoff()
       resetTaskForm()
       leaveGuard.allowNavigation(() =>
         navigate(taskUrl(pendingTaskHeading.current), {
@@ -1339,7 +1353,16 @@ function PlanningContent({
                     <Notice variant="info" autoReveal={false}>
                       要用「{titles.join('」「')}
                       」建立任務：請先選一個計畫，進入後按「＋ 新增任務」，
-                      項目會先幫你勾好。
+                      項目會先幫你勾好。{' '}
+                      <button
+                        onClick={() => {
+                          clearTaskDraftHandoff()
+                          refreshHandoff()
+                        }}
+                        type="button"
+                      >
+                        不用了，關閉提示
+                      </button>
                     </Notice>
                   ) : null
                 })()}
