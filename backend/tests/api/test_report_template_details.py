@@ -211,3 +211,31 @@ def test_earlier_template_with_misplaced_photo_is_explained(
     details = preview.json()["error"]["details"]
     assert details["code"] == "PHOTO_FIELD_OUTSIDE_BLOCK"
     assert "{{#照片}}" in details["hint"]
+
+
+def test_example_template_can_be_downloaded_and_uploaded_as_is(world):
+    """手冊用的示範樣板：看得到範本的人都能下載，原檔直接上傳就會通過。"""
+    downloaded = world.client("engineer").get(
+        "/api/v1/reports/templates/example"
+    )
+    assert downloaded.status_code == 200, downloaded.text
+    assert "attachment" in downloaded.headers["content-disposition"]
+    created = _upload(world.client("template_mgr"), content=downloaded.content)
+    assert created.status_code == 201, created.text
+    assert (
+        world.client("people_mgr")
+        .get("/api/v1/reports/templates/example")
+        .status_code
+        == 403
+    )
+
+
+def test_field_catalog_marks_fields_without_data(world):
+    """沒有資料來源的欄位不列給人複製，否則放進去只會被退回。"""
+    listed = (
+        world.client("engineer").get("/api/v1/reports/templates/fields").json()
+    )
+    unavailable = {
+        field["name"] for field in listed["fields"] if not field["available"]
+    }
+    assert unavailable == report_templates.UNAVAILABLE_FIELDS

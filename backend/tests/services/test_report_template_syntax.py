@@ -13,6 +13,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
 from app.report_template_syntax import (
+    PlacementRules,
     TemplatePackageError,
     TemplateSyntaxError,
     parse_template,
@@ -83,7 +84,6 @@ def test_merges_split_runs_and_normalizes_smart_quotes():
     ("paragraph_text", "code"),
     [
         ("{{未知欄位}}", "UNKNOWN_FIELD"),
-        ("{{工程名稱}} {{工程名稱}}", "DUPLICATE_FIELD"),
         ("{{#項次}}", "UNMATCHED_BLOCK"),
         ("{{#項次}}X{{/項次}}", "BLOCK_MUST_WRAP_ONE_ROW"),
         ("前{{工程名稱", "MALFORMED_MARKER"),
@@ -603,7 +603,10 @@ def test_package_failures_keep_distinct_codes(monkeypatch, case, code):
         "BLOCK_NESTING_TOO_DEEP",
         "UNMATCHED_BLOCK",
         "UNKNOWN_FIELD",
-        "DUPLICATE_FIELD",
+        "ITEM_FIELD_IN_HEADER",
+        "FIELD_NOT_AVAILABLE",
+        "PHOTO_FIELD_OUTSIDE_BLOCK",
+        "POINT_FIELD_OUTSIDE_BLOCK",
         "MALFORMED_MARKER",
         "MISSING_REQUIRED_FIELD",
         "BLOCK_MUST_WRAP_ONE_ROW",
@@ -779,17 +782,17 @@ def test_all_problems_are_listed_with_place_and_suggestion():
 
 
 def test_one_mistake_does_not_cascade_into_unrelated_problems():
-    """交錯、重複與殘缺各算一個，不把同一處錯誤重複列出。"""
+    """交錯、認不得與殘缺各算一個，不把同一處錯誤重複列出。"""
     document = _base_document()
     cell = document.add_table(rows=1, cols=1).cell(0, 0)
     cell.text = "{{#項次}}{{#照片}}{{/項次}}{{/照片}}"
-    document.add_paragraph("{{文件編號}}")
+    document.add_paragraph("{{認不得}}")
     document.add_paragraph("前{{結果")
     with pytest.raises(TemplateSyntaxError) as error:
         _parse(document)
     assert [issue.code for issue in error.value.issues] == [
         "UNMATCHED_BLOCK",
-        "DUPLICATE_FIELD",
+        "UNKNOWN_FIELD",
         "MALFORMED_MARKER",
     ]
 
@@ -840,7 +843,7 @@ def _placement_issues(document: DocumentObject) -> list[tuple]:
             _docx_bytes(document),
             allowed_fields=_FIELDS | {"照片"},
             required_fields=_REQUIRED,
-            block_fields=_BLOCK_FIELDS,
+            placement=PlacementRules(_BLOCK_FIELDS),
         )
     except TemplateSyntaxError as error:
         return [

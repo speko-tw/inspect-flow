@@ -156,7 +156,11 @@ from app.services.report_layout import (
     set_table_borders,
     set_table_widths,
 )
-from app.services.report_templates import FIELD_CATALOG, REQUIRED_FIELDS
+from app.services.report_templates import (
+    FIELD_CATALOG,
+    ITEM_FIELDS,
+    REQUIRED_FIELDS,
+)
 
 _MARKER = re.compile(r"{{\s*(?:[#/]\s*)?([^{}]+?)\s*}}")
 _VML = "urn:schemas-microsoft-com:vml"
@@ -462,8 +466,19 @@ def _render_table(table, context, fields, photos, preview):
 
 
 def _render_container(container, context, fields, photos, preview):
+    _render_blocks(
+        container._element.iterchildren(),
+        container,
+        context,
+        fields,
+        photos,
+        preview,
+    )
+
+
+def _render_blocks(elements, container, context, fields, photos, preview):
     # RPT-R06／R08：沿用 T4 的透明容器走訪，驗證接受的區塊均須渲染。
-    for element in list(_container_blocks(container._element)):
+    for element in list(_blocks(elements)):
         if element.tag == qn("w:p"):
             _render_paragraph(
                 Paragraph(element, container), context, fields, photos, preview
@@ -472,6 +487,111 @@ def _render_container(container, context, fields, photos, preview):
             _render_table(
                 Table(element, container), context, fields, photos, preview
             )
+
+
+def _blocks(elements):
+    """展開包住段落或表格的透明容器，維持文件順序。"""
+    for element in elements:
+        if element.tag in {qn("w:p"), qn("w:tbl")}:
+            yield element
+        else:
+            yield from _container_blocks(element)
+
+
+def _starts_page(element, container) -> bool:
+    return element.tag == qn("w:p") and bool(
+        Paragraph(element, container).paragraph_format.page_break_before
+    )
+
+
+def _ends_page(element) -> bool:
+    """段落含手動分頁或分節符號，之後的內容從新的一頁開始。"""
+    return any(
+        node.get(qn("w:type")) == "page" for node in element.iter(qn("w:br"))
+    ) or any(
+        True
+        for node in element.iter(qn("w:sectPr"))
+        if (kind := node.find(qn("w:type"))) is None
+        or kind.get(qn("w:val")) != "continuous"
+    )
+
+
+def _page_segments(container) -> list[list]:
+    """以作者自己放的分頁切開主文件；沒有分頁就是一整段。"""
+    segments: list[list] = [[]]
+    for element in container._element.iterchildren():
+        if element.tag == qn("w:sectPr"):
+            continue
+        if segments[-1] and _starts_page(element, container):
+            segments.append([])
+        segments[-1].append(element)
+        if _ends_page(element):
+            segments.append([])
+    return [segment for segment in segments if segment]
+
+
+def _uses_item_fields(elements, container) -> bool:
+    """這一段是否在重複列之外用了隨查核項目不同的欄位。"""
+    for element in _blocks(elements):
+        if element.tag == qn("w:p"):
+            groups = [(Paragraph(element, container).text, [])]
+        else:
+            table = Table(element, container)
+            groups = [
+                (
+                    "".join(p.text for p in _row_paragraphs(row)),
+                    [cell._element for cell in _row_cells(row)],
+                )
+                for row in table.rows
+            ]
+        for text, cells in groups:
+            text = text.translate(SMART_QUOTES)
+            if BLOCK_RE.search(text):
+                # 重複列自己會帶出所屬的查核項目。
+                continue
+            if ITEM_FIELDS & {
+                match.group(1).strip() for match in FIELD_RE.finditer(text)
+            }:
+                return True
+            if any(
+                _uses_item_fields(cell.iterchildren(qn("w:tbl")), container)
+                for cell in cells
+            ):
+                return True
+    return False
+
+
+def _render_body(document, context, fields, photos, preview):
+    """RPT-R08：表頭用了查核項目欄位的那一頁，每個項目各印一份。
+
+    只重複該分頁範圍，封面、共用照片頁等不含這類欄位的頁面仍只印一次。
+    """
+    body = document._body
+    for segment in _page_segments(body):
+        contexts = [context]
+        if _uses_item_fields(segment, body):
+            contexts = [
+                RenderContext(context.model, item)
+                for item in context.model["inspection_items"]
+            ] or contexts
+        for current in contexts[:-1]:
+            copy = [deepcopy(element) for element in segment]
+            for element in copy:
+                segment[0].addprevious(element)
+            if not _ends_page(segment[-1]):
+                segment[0].addprevious(_page_break())
+            _render_blocks(copy, body, current, fields, photos, preview)
+        _render_blocks(segment, body, contexts[-1], fields, photos, preview)
+
+
+def _page_break():
+    paragraph = OxmlElement("w:p")
+    run = OxmlElement("w:r")
+    line_break = OxmlElement("w:br")
+    line_break.set(qn("w:type"), "page")
+    run.append(line_break)
+    paragraph.append(run)
+    return paragraph
 
 
 def _render_paragraph(paragraph, context, fields, photos, preview):
@@ -1621,7 +1741,9 @@ def render_report_docx(
         document = _render_builtin_report(model, photo_bytes, preview=preview)
     else:
         document = source_document
-        for part in _parts(document):
+        _, *others = _parts(document)
+        _render_body(document, context, fields, photo_bytes, preview)
+        for part in others:
             _render_container(part, context, fields, photo_bytes, preview)
     # 複製列也會複製 drawing ID；重新配號避免 Word 修復文件。
     drawing_id = 0

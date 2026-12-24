@@ -2,10 +2,11 @@
 
 from collections.abc import Callable
 from typing import Annotated, Any
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, File, Form, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, StrictInt, StrictStr
 from sqlalchemy import or_, select
@@ -26,6 +27,10 @@ from app.services.report_generation_limits import (
     generation_slot,
 )
 from app.services.report_pdf import PdfConversionError, convert_docx_to_pdf
+from app.services.report_template_example import (
+    EXAMPLE_FILENAME,
+    build_example_template,
+)
 from app.services.report_template_preview import render_template_preview
 from app.services.report_templates import (
     MAX_CHANGE_NOTE,
@@ -46,6 +51,10 @@ from app.services.report_templates import (
     update_global_template,
 )
 from app.storage.base import Storage
+
+_DOCX_MEDIA_TYPE = (
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+)
 
 
 def _api_error(exc: Exception) -> APIError:
@@ -192,6 +201,19 @@ def create_report_template_router(
         """回傳 RPT-R08 欄位目錄，供管理者建立對映。"""
         return {"fields": field_catalog()}
 
+    @router.get("/example", dependencies=read)
+    def download_example() -> Response:
+        """下載可照著改的示範樣板；內容完全虛構，不屬於任何專案。"""
+        return Response(
+            build_example_template(),
+            media_type=_DOCX_MEDIA_TYPE,
+            headers={
+                "Content-Disposition": (
+                    f"attachment; filename*=UTF-8''{quote(EXAMPLE_FILENAME)}"
+                )
+            },
+        )
+
     @router.get("", dependencies=read)
     def list_templates(
         db: Annotated[Session, Depends(db_dependency, scope="function")],
@@ -245,10 +267,7 @@ def create_report_template_router(
                 release_template_lease(db, lease_id)
         return StreamingResponse(
             iter([content]),
-            media_type=(
-                "application/vnd.openxmlformats-officedocument."
-                "wordprocessingml.document"
-            ),
+            media_type=_DOCX_MEDIA_TYPE,
         )
 
     @router.get(

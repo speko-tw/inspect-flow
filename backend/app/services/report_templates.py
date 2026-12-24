@@ -28,6 +28,7 @@ from app.models.reports import (
 from app.report_template_syntax import (
     MAX_TEMPLATE_BYTES,
     TEMPLATE_ERROR_HINTS,
+    PlacementRules,
     parse_template,
 )
 from app.services.audit import record_audit_event
@@ -438,9 +439,29 @@ FIELD_CATALOG = {
     ),
 }
 REQUIRED_FIELDS = frozenset({"工程名稱", "文件編號"})
+# 目錄先列出、系統還沒有資料來源的欄位；放進樣板只會印成空白。
+UNAVAILABLE_FIELDS = frozenset(
+    {
+        "公司Logo",
+        "表單編號",
+        "專業別",
+        "種類",
+        "自主查驗結果",
+        "改善前照片",
+        "改善中照片",
+        "改善後照片",
+        "複查日期",
+        "複查人員",
+    }
+)
+# 隨查核項目不同的欄位；放在內文區塊外時，該頁會逐項目各印一份。
+ITEM_FIELDS = frozenset(
+    name
+    for name, (_, path, *_) in FIELD_CATALOG.items()
+    if path.startswith("inspection_item.")
+)
 # 依目錄的重複單位決定欄位只能放在哪個區塊。照片放在外面會讓每次產製都
-# 失敗，其餘一律印成空白。「每個已勾選查核項目」沒有自己的區塊，內建樣板
-# 也放在表頭，因此不列入。
+# 失敗，其餘一律印成空白。
 _REPEAT_BLOCKS = {
     "每張已勾照片": "照片",
     "每個已勾選項次": "項次",
@@ -449,7 +470,7 @@ _REPEAT_BLOCKS = {
 BLOCK_FIELDS = {
     name: _REPEAT_BLOCKS[repeat]
     for name, (_, _, _, repeat, _) in FIELD_CATALOG.items()
-    if repeat in _REPEAT_BLOCKS
+    if repeat in _REPEAT_BLOCKS and name not in UNAVAILABLE_FIELDS
 }
 
 
@@ -566,6 +587,7 @@ def field_catalog() -> list[dict[str, object]]:
             "repeat": repeat,
             "empty": empty,
             "required": name in REQUIRED_FIELDS,
+            "available": name not in UNAVAILABLE_FIELDS,
         }
         for name, (
             section,
@@ -599,7 +621,9 @@ def _parse_upload(content: bytes):
         content,
         allowed_fields=frozenset(FIELD_CATALOG),
         required_fields=REQUIRED_FIELDS,
-        block_fields=BLOCK_FIELDS,
+        placement=PlacementRules(
+            BLOCK_FIELDS, ITEM_FIELDS, UNAVAILABLE_FIELDS
+        ),
     )
 
 

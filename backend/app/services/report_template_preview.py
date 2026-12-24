@@ -20,7 +20,6 @@ from app.services.report_templates import (
 )
 
 _TAIPEI = ZoneInfo("Asia/Taipei")
-_ITEM_ID = "sample-item"
 _THICKNESS = "sample-thickness"
 
 # 四列涵蓋文字與數值標準、符合／不符合／不適用、長短備註，
@@ -62,6 +61,21 @@ _POINTS: tuple[dict[str, Any], ...] = (
         "comment": None,
     },
 )
+# 第二個查核項目只有一列，讓人看出表頭有分項、位置時會各印一份。
+_SECOND_POINTS: tuple[dict[str, Any], ...] = (
+    {
+        "title": "試壓壓力",
+        "instruction": "加壓後靜置 60 分鐘",
+        "numeric_standard": {
+            "condition": ">=",
+            "value": "10",
+            "unit": "kgf/cm²",
+        },
+        "measurement": "10.2",
+        "outcome": "PASS",
+        "comment": "壓力沒有下降",
+    },
+)
 _PHOTOS = (
     ("施作區域全景", True, ()),
     ("塗膜厚度量測", False, (1,)),
@@ -89,14 +103,16 @@ def _sample_photos() -> dict[str, bytes]:
     return {sha256(content).hexdigest(): content for content in photos}
 
 
-def _sample_points() -> list[dict[str, Any]]:
+def _sample_points(
+    sources: tuple[dict[str, Any], ...], prefix: str
+) -> list[dict[str, Any]]:
     points = []
-    for index, source in enumerate(_POINTS):
+    for index, source in enumerate(sources):
         measured = source.get("measurement")
         points.append(
             {
-                "id": f"sample-point-{index}",
-                "source_point_id": f"sample-source-{index}",
+                "id": f"{prefix}-point-{index}",
+                "source_point_id": f"{prefix}-source-{index}",
                 "sequence": index + 1,
                 "title": source["title"],
                 "instruction": source["instruction"],
@@ -143,35 +159,23 @@ def _sample_model(mapping: dict[str, Any], now: datetime) -> dict[str, Any]:
             "client_name": "示範公司",
             "site_location": "示範市示範路 1 號",
         },
-        "company": {
-            "name": "示範機電工程行",
-            "english_name": "Demo M&E Works",
-            "tax_id": "00000000",
-            "address": "示範市示範路 2 號",
-            "phone": "00-0000-0000",
-            "fax": "00-0000-0001",
-            "email": "demo@example.test",
-            "website": "https://example.test",
-            "client": "示範公司",
-            "contractor": "示範機電工程行",
-        },
         "company_roles": [],
         "inspection_items": [
             {
-                "id": _ITEM_ID,
+                "id": "first",
                 "title": "地下室防水層施作",
                 "task_name": "地下室防水工程",
                 "zone_name": "地下一樓",
                 "location_text": "東側機房",
                 "completed_at": taken.isoformat(),
                 "actual_inspector": "示範檢查員甲",
-                "points": _sample_points(),
+                "points": _sample_points(_POINTS, "first"),
                 "photos": [
                     {
                         "id": f"sample-photo-{index}",
                         "is_overview": overview,
                         "caption": caption,
-                        "point_ids": [f"sample-point-{i}" for i in linked],
+                        "point_ids": [f"first-point-{i}" for i in linked],
                         "office_sha256": digest,
                         "captured_at": taken.replace(
                             minute=20 + index * 5
@@ -182,7 +186,18 @@ def _sample_model(mapping: dict[str, Any], now: datetime) -> dict[str, Any]:
                         enumerate(zip(_PHOTOS, _sample_photos(), strict=True))
                     )
                 ],
-            }
+            },
+            {
+                "id": "second",
+                "title": "給水管試壓",
+                "task_name": "給水系統",
+                "zone_name": "一樓",
+                "location_text": "管道間",
+                "completed_at": taken.isoformat(),
+                "actual_inspector": "示範檢查員乙",
+                "points": _sample_points(_SECOND_POINTS, "second"),
+                "photos": [],
+            },
         ],
         "template_version": {"mapping": mapping},
         "report": {
@@ -191,11 +206,21 @@ def _sample_model(mapping: dict[str, Any], now: datetime) -> dict[str, Any]:
             "revision_label": "A",
             "date": today,
             "name": "地下室防水層施作 自主檢查報告",
-            "application_date": today,
-            "inspection_category": "施工查驗",
-            "specification_reference": "DEMO-SPEC-01",
-            "workflow": "施工中",
+            # 比照正式報告：公司與申請資料由建立報告的人在表單填寫。
             "text_fields": {
+                "header.company.name": "示範機電工程行",
+                "header.company.english_name": "Demo M&E Works",
+                "header.company.tax_id": "00000000",
+                "header.company.address": "示範市示範路 2 號",
+                "header.company.phone": "00-0000-0000",
+                "header.company.fax": "00-0000-0001",
+                "header.company.email": "demo@example.test",
+                "header.company.website": "https://example.test",
+                "header.company.contractor": "示範機電工程行",
+                "header.report.review_note": "示範意見",
+                "header.report.application_date": today,
+                "header.report.inspection_category": "施工查驗",
+                "header.report.specification_reference": "DEMO-SPEC-01",
                 "form.report.workflow": "施工中",
                 "form.company.contractor": "示範機電工程行",
             },

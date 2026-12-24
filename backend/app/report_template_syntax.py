@@ -36,7 +36,6 @@ TEMPLATE_ERROR_HINTS = {
         "請補齊同名的 {{#區塊}} 與 {{/區塊}}，並由內向外依序關閉"
     ),
     "UNKNOWN_FIELD": "請依欄位目錄更正標記名稱，名稱須逐字相同",
-    "DUPLICATE_FIELD": "請刪除重複的欄位標記，每個欄位只保留一個",
     "MALFORMED_MARKER": (
         "請把完整的 {{欄位}} 放在同一儲存格的同一段落，並補齊大括號"
     ),
@@ -66,6 +65,14 @@ TEMPLATE_ERROR_HINTS = {
     ),
     "INVALID_DOCX_PACKAGE": "請用 Word 開啟並另存為有效的 DOCX 後重新上傳",
     "TEMPLATE_TOO_LARGE": "請壓縮圖片或刪減內容，讓 DOCX 不超過 10 MiB",
+    "ITEM_FIELD_IN_HEADER": (
+        "頁首與頁尾每一頁都相同，放不了各查核項目不同的內容；"
+        "請把這個欄位移到內文，例如檢查表最上方的表格"
+    ),
+    "FIELD_NOT_AVAILABLE": (
+        "系統目前沒有這個欄位的資料，印出來會是空白，請先拿掉；"
+        "Logo、表單編號這類固定內容請直接放進 Word"
+    ),
     "INVALID_TEMPLATE_NAME": (
         "名稱請填 1 到 200 個看得見的字，不能有換行或控制字元；"
         "說明最多 2000 字"
@@ -163,6 +170,18 @@ class TemplateSyntax:
 
     fields: tuple[TemplateMarker, ...]
     blocks: tuple[TemplateMarker, ...]
+
+
+@dataclass(frozen=True)
+class PlacementRules:
+    """欄位可以放在哪裡；檢查通過的樣板，產製時不得默默印成空白。"""
+
+    # 欄位 → 只能放在哪個重複區塊內。
+    blocks: Mapping[str, str]
+    # 隨查核項目不同的欄位；放在內文會逐項目列印，頁首頁尾則無法。
+    item_fields: frozenset[str] = frozenset()
+    # 目錄有列、但還沒有資料來源的欄位。
+    unavailable: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -423,13 +442,13 @@ def parse_template(
     allowed_fields: set[str] | frozenset[str],
     allowed_blocks: set[str] | frozenset[str] = frozenset({"項次", "照片"}),
     required_fields: set[str] | frozenset[str] = frozenset(),
-    block_fields: Mapping[str, str] | None = None,
+    placement: PlacementRules | None = None,
     max_bytes: int = MAX_TEMPLATE_BYTES,
 ) -> TemplateSyntax:
     """驗證 DOCX 標記並回傳 renderer 可用的純 mapping 資料。
 
-    ``block_fields`` 指定哪些欄位只能放在哪個重複區塊內；只在匯入時檢查，
-    不影響已經存入的樣板。
+    ``placement`` 檢查欄位放的位置印不印得出內容；只在匯入時檢查，不影響
+    已經存入的樣板。
 
     標記不能跨段落、儲存格、修訂或超連結；重複區塊只能完整圍住
     單一表格列，最多三層。呼叫端應直接保存這份結果供 T6 使用。
@@ -451,7 +470,7 @@ def parse_template(
             allowed_fields,
             allowed_blocks,
             required_fields,
-            block_fields or {},
+            placement or PlacementRules({}),
         )
     except TemplateSyntaxError:
         raise
@@ -546,7 +565,7 @@ class _IssueCollector:
 
 
 def _parse_document(
-    document, allowed_fields, allowed_blocks, required_fields, block_fields
+    document, allowed_fields, allowed_blocks, required_fields, placement
 ):
     """走訪整份文件並一次收集全部問題；有任何問題就不通過。
 
@@ -562,7 +581,7 @@ def _parse_document(
             allowed_fields,
             allowed_blocks,
             required_fields,
-            block_fields,
+            placement,
             fields,
             blocks,
             issues,
@@ -582,7 +601,7 @@ def _collect_document(
     allowed_fields,
     allowed_blocks,
     required_fields,
-    block_fields: Mapping[str, str],
+    placement: PlacementRules,
     fields: list[TemplateMarker],
     blocks: list[TemplateMarker],
     issues: _IssueCollector,
@@ -593,7 +612,8 @@ def _collect_document(
     matched_pairs: list[
         tuple[str, TemplateLocation, TemplateLocation, bool, bool]
     ] = []
-    misplaced: list[tuple[str, TemplateLocation, str]] = []
+    # 區塊標記本身寫錯時不能判斷位置，最後才決定要不要列。
+    misplaced: list[tuple[str, TemplateLocation, str | None]] = []
     for (
         section,
         table,
@@ -702,16 +722,21 @@ def _collect_document(
                     f"{{{{{similar}}}}}" if similar else None,
                 )
                 continue
-            if name in seen_fields:
-                issues.add("DUPLICATE_FIELD", location, marker)
-                continue
             seen_fields.add(name)
             fields.append(TemplateMarker("field", name, location))
-            block = block_fields.get(name)
-            if block and block not in _open_blocks(
-                opened_before, text[:start]
-            ):
+            if name in placement.unavailable:
+                issues.add("FIELD_NOT_AVAILABLE", location, marker)
+                continue
+            opened = _open_blocks(opened_before, text[:start])
+            block = placement.blocks.get(name)
+            if block and block not in opened:
                 misplaced.append((name, location, block))
+            elif (
+                name in placement.item_fields
+                and not opened
+                and section != "主文件"
+            ):
+                misplaced.append((name, location, None))
         broken = [
             i
             for i in range(len(text))
@@ -756,7 +781,9 @@ def _collect_document(
     if any(issue.code == "UNKNOWN_BLOCK" for issue in issues.items):
         broken_blocks |= set(allowed_blocks)
     for name, location, block in misplaced:
-        if block not in broken_blocks:
+        if block is None:
+            issues.add("ITEM_FIELD_IN_HEADER", location, f"{{{{{name}}}}}")
+        elif block not in broken_blocks:
             issues.add(
                 "PHOTO_FIELD_OUTSIDE_BLOCK"
                 if block == "照片"

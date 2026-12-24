@@ -96,20 +96,23 @@ def point_contexts(context: RenderContext) -> list[RenderContext]:
 
 
 def photo_contexts(context: RenderContext) -> list[RenderContext]:
-    """RPT-R03：每項目的總覽照先列，項次內僅展開關聯照片。"""
+    """RPT-R03：每項目的總覽照先列，項次內僅展開關聯照片。
+
+    編號以整份報告連續計算；只展開單一項目時也一樣，才對得上項次欄的
+    照片編號。
+    """
     if context.photo is not None:
         return [context]
     result = []
-    items = (
-        [context.item] if context.item else context.model["inspection_items"]
-    )
     number = 0
-    for item in items:
+    for item in context.model["inspection_items"]:
         photos = sorted(
             item.get("photos", []), key=lambda p: not p["is_overview"]
         )
         for photo in photos:
             number += 1
+            if context.item is not None and item is not context.item:
+                continue
             if context.point and context.point["id"] not in photo["point_ids"]:
                 continue
             result.append(
@@ -235,13 +238,17 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
         "inspection_item.location": _join_nonempty(
             item.get("zone_name"), item.get("location_text")
         ),
-        "inspection_item.date": item.get("completed_at"),
+        "inspection_item.date": format_date(item.get("completed_at")),
         "inspection_result.item_number": point.get("sequence"),
         "inspection_result.title": point.get("title"),
         "inspection_result.instruction": point.get("instruction"),
         "inspection_result.standard": _standard(point),
         "inspection_result.actual_condition": _measurements(point, result),
-        "inspection_result.result": _outcome(result),
+        "inspection_result.result": (
+            _photo_result(item, photo)
+            if photo and context.point is None
+            else _outcome(result)
+        ),
         "inspection_result.note": result.get("comment"),
         "inspection_result.photo_numbers": _photo_numbers(
             context, point.get("id")
@@ -270,7 +277,8 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
     if path == "report.result_summary":
         outcomes = [
             read_path(p, "result.outcome")
-            for i in model["inspection_items"]
+            # 逐項目列印的頁面只統計該項目，否則會與同頁表格對不上。
+            for i in ([item] if item else model["inspection_items"])
             for p in i.get("points", [])
         ]
         value = "、".join(
@@ -309,6 +317,23 @@ def _photo_numbers(context: RenderContext, point_id: Any) -> str:
             if number is not None:
                 result.append(str(number))
     return "、".join(result)
+
+
+def _photo_result(item: Mapping[str, Any], photo: Mapping[str, Any]) -> str:
+    """照片本身沒有判定，印它所連項次的結果；總覽照片與內建版面同樣標示。"""
+    point_ids = set(photo.get("point_ids", []))
+    if not point_ids:
+        return "總覽"
+    return "、".join(
+        filter(
+            None,
+            (
+                _outcome(point.get("result") or {})
+                for point in item.get("points", [])
+                if point.get("id") in point_ids
+            ),
+        )
+    )
 
 
 def _photo_points(item: Mapping[str, Any], photo: Mapping[str, Any]) -> str:
