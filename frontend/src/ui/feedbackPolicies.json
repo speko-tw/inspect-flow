@@ -678,6 +678,12 @@
     "excerpt": "<p className=\"notice notice-warning\" role=\"status\"> 照片目前無法讀取，請確認內業照片權限。 </p>"
   },
   {
+    "file": "admin/reports/OmittedNonconforming.tsx",
+    "signature": "c32d47db",
+    "reason": "依目前勾選與來源持續顯示的靜態提醒，不是操作結果；不捲動、不搶焦點",
+    "excerpt": "<div className=\"notice notice-warning report-warning\" role=\"note\"> <p> 另有 {omitted.reduce((sum, issue) => sum + issue.count, 0)}{' '} 個不符合沒有收錄在這份報告： </p> <ul> {omitted.map((issue) => ( <li key={issue.item_id}>{issue.message}</li> ))} </ul> </div>"
+  },
+  {
     "file": "admin/reports/ReportPreviewPage.tsx",
     "signature": "af2ae131",
     "reason": "動態選取總數由鍵盤與勾選操作即時公告，保留原生 live region",
