@@ -69,7 +69,9 @@ from app.services.report_state import (
     lock_report_row,
     supersede_report,
 )
+from app.services.storage_guard import storage_busy_error
 from app.storage import Storage
+from app.storage.lock import StorageLockTimeoutError, shared_deletion_lock
 
 logger = logging.getLogger(__name__)
 
@@ -430,117 +432,129 @@ def _issue_in_slot(
         files = VerifiedReportFiles(
             docx_key, pdf_key, docx_hash, pdf_hash, docx_size, pdf_size
         )
-        require_report_write_project(db, project_id)
-        # 新版核發也會更新前版；兩列都要先鎖，避免編修前版持報告列
-        # 等專案、核發持專案等前版的反向鎖序。多列固定按 UUID 排序。
-        report_ids = [report_id]
-        if predecessor_id is not None:
-            report_ids.append(predecessor_id)
-        for target_id in sorted(report_ids, key=str):
-            lock_report_row(db, target_id)
-        current = scoped_report(db, project_id, report_id)
-        # RPT-R14：等待列鎖期間可能已核發，應先回終態錯誤，
-        # 不再取得來源或專案鎖，也不把並行成功誤報為來源變更。
-        if current.status in {"ISSUED", "SUPERSEDED"}:
-            raise APIError(ErrorCode.REPORT_ALREADY_ISSUED, 409)
-        if current.status != "PENDING_ISSUE":
-            raise APIError(ErrorCode.REPORT_INVALID_STATE, 409)
-        if current.snapshot_id != snapshot_id:
-            raise APIError(ErrorCode.REPORT_PREVIEW_CHANGED, 409)
-        _lock_source_for_completion(db, project_id)
-        _lock_project(db, project_id)
-        _lock_series(db, series_id)
-        claimed = db.scalar(
-            update(Report)
-            .where(
-                Report.id == report_id,
-                Report.status == "PENDING_ISSUE",
-                Report.snapshot_id == snapshot_id,
-                Report.form_revision == form_revision,
-                Report.preview_stale.is_(False),
+        # #1271：提交與提交後刪舊預覽必須與線上備份互斥，否則備份在
+        # 快照後、複製前被刪檔會缺檔。只包住這最後一段，不含轉檔等
+        # 耗時的產製；等不到鎖由下方 `StorageLockTimeoutError` 分支回
+        # 可重試的 503，不寫失敗紀錄（預覽未動，可直接再核發）。
+        with shared_deletion_lock():
+            require_report_write_project(db, project_id)
+            # 新版核發也會更新前版；兩列都要先鎖，避免編修前版持報告列
+            # 等專案、核發持專案等前版的反向鎖序。多列固定按 UUID 排序。
+            report_ids = [report_id]
+            if predecessor_id is not None:
+                report_ids.append(predecessor_id)
+            for target_id in sorted(report_ids, key=str):
+                lock_report_row(db, target_id)
+            current = scoped_report(db, project_id, report_id)
+            # RPT-R14：等待列鎖期間可能已核發，應先回終態錯誤，
+            # 不再取得來源或專案鎖，也不把並行成功誤報為來源變更。
+            if current.status in {"ISSUED", "SUPERSEDED"}:
+                raise APIError(ErrorCode.REPORT_ALREADY_ISSUED, 409)
+            if current.status != "PENDING_ISSUE":
+                raise APIError(ErrorCode.REPORT_INVALID_STATE, 409)
+            if current.snapshot_id != snapshot_id:
+                raise APIError(ErrorCode.REPORT_PREVIEW_CHANGED, 409)
+            _lock_source_for_completion(db, project_id)
+            _lock_project(db, project_id)
+            _lock_series(db, series_id)
+            claimed = db.scalar(
+                update(Report)
+                .where(
+                    Report.id == report_id,
+                    Report.status == "PENDING_ISSUE",
+                    Report.snapshot_id == snapshot_id,
+                    Report.form_revision == form_revision,
+                    Report.preview_stale.is_(False),
+                )
+                .values(updated_at=Report.updated_at)
+                .returning(Report.id)
             )
-            .values(updated_at=Report.updated_at)
-            .returning(Report.id)
-        )
-        if claimed is None:
-            raise _conflict()
-        report = scoped_report(db, project_id, report_id)
-        snapshot = db.get(ReportSnapshot, snapshot_id, populate_existing=True)
-        if snapshot is not None and not is_current_format(
-            snapshot.data_snapshot_json
-        ):
-            raise _outdated()
-        if (
-            snapshot is None
-            or snapshot.snapshot_sha256 != snapshot_hash
-            or _snapshot_hash(snapshot.data_snapshot_json) != snapshot_hash
-            or report.document_number != number
-            or load_source_tree(
-                db, project_id, report_id=report_id
-            ).revision_hash
-            != source_hash
-        ):
-            raise _conflict()
-        _attach_photos(db, report, actor_id, view_model, prepared)
-        previous = (
-            db.get(Report, report.supersedes_report_id, populate_existing=True)
-            if report.supersedes_report_id
-            else None
-        )
-        old_keys = [
-            report.preview_docx_storage_key,
-            report.preview_pdf_storage_key,
-        ]
-        issue_verified_report(
-            report,
-            snapshot,
-            files,
-            source_revision_hash=source_hash,
-            actor_id=actor_id,
-            now=utc_now(),
-        )
-        report.issued_by_name = actor_name
-        report.updated_by = actor_id
-        if previous is not None:
-            supersede_report(previous, report)
-            previous.updated_by = actor_id
-            # 部分唯一索引立即檢查；先釋放前版現行狀態，再 flush 新版。
-            db.flush([previous])
+            if claimed is None:
+                raise _conflict()
+            report = scoped_report(db, project_id, report_id)
+            snapshot = db.get(
+                ReportSnapshot, snapshot_id, populate_existing=True
+            )
+            if snapshot is not None and not is_current_format(
+                snapshot.data_snapshot_json
+            ):
+                raise _outdated()
+            if (
+                snapshot is None
+                or snapshot.snapshot_sha256 != snapshot_hash
+                or _snapshot_hash(snapshot.data_snapshot_json) != snapshot_hash
+                or report.document_number != number
+                or load_source_tree(
+                    db, project_id, report_id=report_id
+                ).revision_hash
+                != source_hash
+            ):
+                raise _conflict()
+            _attach_photos(db, report, actor_id, view_model, prepared)
+            previous = (
+                db.get(
+                    Report, report.supersedes_report_id, populate_existing=True
+                )
+                if report.supersedes_report_id
+                else None
+            )
+            old_keys = [
+                report.preview_docx_storage_key,
+                report.preview_pdf_storage_key,
+            ]
+            issue_verified_report(
+                report,
+                snapshot,
+                files,
+                source_revision_hash=source_hash,
+                actor_id=actor_id,
+                now=utc_now(),
+            )
+            report.issued_by_name = actor_name
+            report.updated_by = actor_id
+            if previous is not None:
+                supersede_report(previous, report)
+                previous.updated_by = actor_id
+                # 部分唯一索引立即檢查；先釋放前版現行狀態，再 flush 新版。
+                db.flush([previous])
+                record_audit_event(
+                    db,
+                    "report.superseded",
+                    entity_id=previous.id,
+                    before={"status": "ISSUED"},
+                    after={"status": "SUPERSEDED"},
+                    project_id=project_id,
+                )
+            report.preview_docx_storage_key = None
+            report.preview_pdf_storage_key = None
+            report.preview_docx_sha256 = None
+            report.preview_pdf_sha256 = None
+            report.preview_docx_byte_size = None
+            report.preview_pdf_byte_size = None
+            db.flush()
+            _terminal_attempt(
+                db,
+                report_id=report_id,
+                snapshot_id=snapshot_id,
+                actor_id=actor_id,
+                started_at=started_at,
+            )
             record_audit_event(
                 db,
-                "report.superseded",
-                entity_id=previous.id,
-                before={"status": "ISSUED"},
-                after={"status": "SUPERSEDED"},
+                "report.issued",
+                entity_id=report_id,
+                before={"status": "PENDING_ISSUE"},
+                after={"status": "ISSUED"},
                 project_id=project_id,
             )
-        report.preview_docx_storage_key = None
-        report.preview_pdf_storage_key = None
-        report.preview_docx_sha256 = None
-        report.preview_pdf_sha256 = None
-        report.preview_docx_byte_size = None
-        report.preview_pdf_byte_size = None
-        db.flush()
-        _terminal_attempt(
-            db,
-            report_id=report_id,
-            snapshot_id=snapshot_id,
-            actor_id=actor_id,
-            started_at=started_at,
-        )
-        record_audit_event(
-            db,
-            "report.issued",
-            entity_id=report_id,
-            before={"status": "PENDING_ISSUE"},
-            after={"status": "ISSUED"},
-            project_id=project_id,
-        )
-        for key in old_keys:
-            if key:
-                schedule_unreferenced_storage_cleanup(db, storage, key)
-        db.commit()
-        return {"report_id": report_id, "status": "ISSUED"}
+            for key in old_keys:
+                if key:
+                    schedule_unreferenced_storage_cleanup(db, storage, key)
+            db.commit()
+            return {"report_id": report_id, "status": "ISSUED"}
+    except StorageLockTimeoutError:
+        db.rollback()
+        raise storage_busy_error() from None
     except (APIError, ReportStateError) as exc:
         db.rollback()
         if (
