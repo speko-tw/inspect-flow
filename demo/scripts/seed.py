@@ -336,7 +336,6 @@ def create_templates(admin: Api, templates: list[dict]) -> dict[str, str]:
             },
         )
         template_ids[template["title"]] = created["id"]
-    template_ids["system_id"] = systems["給排水"]["id"]
     template_ids["systems"] = {
         name: system["id"] for name, system in systems.items()
     }
@@ -591,12 +590,14 @@ def complete_story_task(api: Api, office: Api, task_id: str, task: dict):
         values = spec.get("measurements", {})
         body = {
             "outcome": spec.get("outcome", "PASS"),
-            "measurements": [
+        }
+        # 不適用沒有實測值，只要寫原因。
+        if body["outcome"] != "NA":
+            body["measurements"] = [
                 {"field_id": field["id"], "value": values[field["name"]]}
                 for field in point["measurement_fields"]
-            ],
-        }
-        for key in ("severity", "comment"):
+            ]
+        for key in ("severity", "comment", "na_reason"):
             if spec.get(key):
                 body[key] = spec[key]
         row = api.call(
@@ -685,11 +686,55 @@ def create_inactive_company(admin: Api, name: str) -> dict:
     return company
 
 
-def seed(base: str, code: str) -> dict:
+def check_test_dashboard(admin_view: Api, project_id: str) -> dict:
+    """核對測試專案 B 的統計，數字不對就中止。"""
+    summary = admin_view.call(
+        "GET", f"/admin/dashboard/summary?project_id={project_id}"
+    )
+    engineers = admin_view.call(
+        "GET", f"/admin/dashboard/engineers?project_id={project_id}"
+    )
+    if (
+        summary["pending_count"],
+        summary["in_progress_count"],
+        summary["completed_count"],
+    ) != (1, 2, 3):
+        raise RuntimeError("示範 Dashboard 狀態數字與 seed 情境不一致")
+    if not any(item["name_zh"] == "吳怡君" for item in engineers["items"]):
+        raise RuntimeError("示範 Dashboard 必須列出現場工作量")
+    return summary
+
+
+PROFILES = ("full", "trial")
+
+
+def profile_data(data: dict, profile: str) -> dict:
+    """依載入組合挑資料。
+
+    full 載入全部，供自動測試使用；trial 只留標成給人試用的專案與範本
+    （略過 audience 為 test 的資料），並改用 trial_members 的成員名單。
+    """
+    if profile == "full":
+        return data
+    shown = dict(data, deleted_people=[])
+    for name in ("projects", "templates"):
+        shown[name] = [
+            row for row in data[name] if row.get("audience") != "test"
+        ]
+    shown["projects"] = [
+        {**row, "members": row.get("trial_members", row["members"])}
+        for row in shown["projects"]
+    ]
+    return shown
+
+
+def seed(base: str, code: str, profile: str = "full") -> dict:
     """建立公司、人員、專案、範本及各狀態示範任務。"""
     import evidence_photos
 
     data = json.loads(DATA_FILE.read_text())
+    trial = profile == "trial"
+    data = profile_data(data, profile)
     admin = Api(base)
     admin.call(
         "POST",
@@ -791,15 +836,15 @@ def seed(base: str, code: str) -> dict:
                         "role_id": role_ids[person["role_key"]],
                     },
                 )
-        office.call(
-            "POST",
-            f"/projects/{project_id}/inspection-items:apply-template",
-            {
-                "system_id": template_ids["systems"][
-                    project.get("template_system", "給排水")
-                ]
-            },
-        )
+        # 一個專案可套用多個系統，讓練習專案放得下好幾個工種。
+        for system_name in project.get(
+            "template_systems", [project.get("template_system", "給排水")]
+        ):
+            office.call(
+                "POST",
+                f"/projects/{project_id}/inspection-items:apply-template",
+                {"system_id": template_ids["systems"][system_name]},
+            )
         item_path = f"/projects/{project_id}/inspection-items"
         items = office.call("GET", item_path)["items"]
         item_ids = {item["title"]: item["id"] for item in items}
@@ -871,7 +916,8 @@ def seed(base: str, code: str) -> dict:
                 key = f"{project['key']}_{task['key']}"
                 tasks[key] = task_id
                 task_specs[key] = {**task, "project_key": project["key"]}
-    photos = evidence_photos.seed_photos(sessions, tasks)
+    # 測試用照片與統計只存在 A、B；trial 組合不載入。
+    photos = {} if trial else evidence_photos.seed_photos(sessions, tasks)
     completed_records = {}
     for key, task in task_specs.items():
         if task["status"] != "COMPLETED":
@@ -995,21 +1041,9 @@ def seed(base: str, code: str) -> dict:
     admin_config = data["admin"]
     credentials = admin_config["username"], admin_config["password"]
     admin_view = login(base, *credentials)
-    project_id = projects["B"]
-    summary = admin_view.call(
-        "GET", f"/admin/dashboard/summary?project_id={project_id}"
-    )
-    engineers = admin_view.call(
-        "GET", f"/admin/dashboard/engineers?project_id={project_id}"
-    )
-    if (
-        summary["pending_count"],
-        summary["in_progress_count"],
-        summary["completed_count"],
-    ) != (1, 2, 3):
-        raise RuntimeError("示範 Dashboard 狀態數字與 seed 情境不一致")
-    if not any(item["name_zh"] == "吳怡君" for item in engineers["items"]):
-        raise RuntimeError("示範 Dashboard 必須列出現場工作量")
+    summary = {}
+    if not trial:
+        summary = check_test_dashboard(admin_view, projects["B"])
     create_deleted_people(admin_view, data, users, projects)
     return {
         "company_id": company["id"],
@@ -1028,10 +1062,17 @@ def main() -> None:
     parser.add_argument("--base", default="http://127.0.0.1:8300")
     parser.add_argument("--code", required=True)
     parser.add_argument("--out")
+    parser.add_argument(
+        "--profile",
+        choices=PROFILES,
+        default="full",
+        help="full：全部資料（自動測試用，預設）；"
+        "trial：只載入 DEMO-D、DEMO-E 與相關範本",
+    )
     args = parser.parse_args()
     try:
         require_loopback_base(args.base)
-        result = seed(args.base, args.code)
+        result = seed(args.base, args.code, args.profile)
     except (
         OSError,
         RuntimeError,
