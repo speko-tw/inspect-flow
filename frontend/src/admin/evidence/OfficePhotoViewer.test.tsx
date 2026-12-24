@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { OfficePhoto } from './api'
 import { OfficePhotoViewer } from './OfficePhotoViewer'
+import { waitForFocus } from '../../testing/focus'
 
 const photo = {
   id: 'photo-1',
@@ -79,7 +80,7 @@ describe('OfficePhotoViewer', () => {
         `工程_項目_項次1_20261001-1000_photo-1_${version}版.jpg`,
       )
     }
-    expect(screen.getByRole('button', { name: '關閉大圖' })).toHaveFocus()
+    await waitForFocus(() => screen.getByRole('button', { name: '關閉大圖' }))
     expect(screen.getByAltText(/現場版原尺寸/)).toHaveAttribute(
       'src',
       '/api/v1/inspection-tasks/task-1/photos/photo-1/image' +

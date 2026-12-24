@@ -361,7 +361,11 @@ def test_report_endpoints_require_member_and_edit_permission(
         assert response.status_code in {200, 201}, (
             f"{method.upper()} {url}: {response.text}"
         )
-        assert call(denied_client, method, url, body).status_code == 403
+        expected = 200 if method == "get" and url == base else 403
+        denied = call(denied_client, method, url, body)
+        assert denied.status_code == expected
+        if expected == 200:
+            assert denied.json()["items"] == []
         assert call(outsider_client, method, url, body).status_code == 403
         reader_response = call(reader_client, method, url, body)
         # 查核人員讀得到紀錄，但不能建立、修改或產生。

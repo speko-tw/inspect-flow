@@ -184,12 +184,9 @@ export default function ProjectSectionPage({
     } else if (section === 'reports') {
       content = (
         <ReportPreviewPage
-          canGenerate={
-            currentResult.viewerPermissions.includes('report.generate') ||
-            currentResult.viewerPermissions.includes(
-              'project_inspection_item.edit',
-            )
-          }
+          canGenerate={currentResult.viewerPermissions.includes(
+            'report.generate',
+          )}
           key={projectId}
         />
       )

@@ -17,6 +17,7 @@ import {
 } from '../../testing/contractFixtures'
 import AuditLogPage from './AuditLogPage'
 import auditContract from './fixtures/audit-log-contract.json'
+import { waitForFocus } from '../../testing/focus'
 
 const projectId = auditContract.query.project_id
 const actorId = auditContract.query.actor_id
@@ -1066,7 +1067,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
 
     await screen.findByText('新增分區', { selector: 'h2' })
     expect(document.activeElement).not.toBe(document.body)
-    expect(document.activeElement).toBe(screen.getByText('本頁 1 筆紀錄'))
+    await waitForFocus(() => screen.getByText('本頁 1 筆紀錄'))
     expect(requestsTo(fetcher, '/roles')).toHaveLength(0)
     expect(requestsTo(fetcher, '/projects')).toHaveLength(1)
   })

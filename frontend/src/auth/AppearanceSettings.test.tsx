@@ -114,17 +114,20 @@ describe('AUT-R55 三態外觀', () => {
     const light = screen.getByLabelText('淺色')
     const dark = screen.getByLabelText('深色')
     await keyboard.tab()
+    // focus-sync: Tab 的移焦由 user-event 同步完成，與 effect 無關。
     expect(initial).toHaveFocus()
     await keyboard.keyboard('{ArrowRight}')
     expect(light).toBeChecked()
     await waitFor(() => expect(light).toHaveFocus())
     await keyboard.keyboard('{ArrowRight}{ArrowRight}')
     expect(light).toBeChecked()
+    // focus-sync: 方向鍵的移焦由 user-event 同步完成，與 effect 無關。
     expect(light).toHaveFocus()
     expect(dark).not.toBeChecked()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     pending.resolve(Response.json({ appearance: 'light' }))
     await screen.findByText('外觀已儲存。')
+    // focus-sync: 儲存完成後焦點本來就留在已選的選項，沒有移焦。
     expect(light).toHaveFocus()
     await keyboard.keyboard('{ArrowRight}')
     await waitFor(() => expect(dark).toBeChecked())
