@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import { StrictMode } from 'react'
 import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { beforeEach, expect, it, vi } from 'vitest'
 
@@ -113,8 +114,12 @@ function summary(): WorkflowSummary {
   }
 }
 
-function page(initial: string, viewerPermissions = ['inspection_task.read']) {
-  render(
+function page(
+  initial: string,
+  viewerPermissions = ['inspection_task.read'],
+  strict = false,
+) {
+  const tree = (
     <MemoryRouter initialEntries={[initial]}>
       <header>
         <h1>DEMO-001｜示範工程</h1>
@@ -142,8 +147,10 @@ function page(initial: string, viewerPermissions = ['inspection_task.read']) {
           element={<ProgressPage viewerPermissions={viewerPermissions} />}
         />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   )
+  // main.tsx 以 StrictMode 掛載；開發時 effect 會多執行一次。
+  render(strict ? <StrictMode>{tree}</StrictMode> : tree)
 }
 
 function BrowserBack() {
@@ -404,6 +411,38 @@ it('restores multiple loaded pages and the scroll position after task detail', a
   expect(mocks.list).toHaveBeenCalledTimes(2)
   await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 720))
 })
+
+it.each([false, true])(
+  'ADM-R44：清單畫出來之後才還原捲動位置（StrictMode：%s）',
+  async (strict) => {
+    // 頁面還沒長高就捲動，瀏覽器會把位置夾在頂端附近。
+    const cardsAtScroll: number[] = []
+    vi.stubGlobal(
+      'scrollTo',
+      vi.fn(() => {
+        cardsAtScroll.push(document.querySelectorAll('.progress-card').length)
+      }),
+    )
+    page(`/projects/${projectId}/progress`, ['inspection_task.read'], strict)
+    const card = await screen.findByRole('link', { name: /表面檢查等 2 項/ })
+    const reads = mocks.list.mock.calls.length
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      value: 720,
+    })
+    fireEvent.click(card)
+    await screen.findByRole('heading', { name: '任務詳情' })
+    cardsAtScroll.length = 0
+    fireEvent.click(screen.getByRole('link', { name: '返回進度' }))
+
+    await screen.findByRole('link', { name: /表面檢查等 2 項/ })
+    await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 720))
+    expect(cardsAtScroll.length).toBeGreaterThan(0)
+    expect(cardsAtScroll.every((count) => count === 1)).toBe(true)
+    // 沿用已載入的卡片，不重讀第一頁。
+    expect(mocks.list).toHaveBeenCalledTimes(reads)
+  },
+)
 
 it('clears saved progress pages when the user signs out', async () => {
   page(`/projects/${projectId}/progress`)

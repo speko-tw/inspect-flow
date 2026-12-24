@@ -105,6 +105,7 @@ function renderPage(
   taskId = 'task-1',
   taskStatus: TaskStatus = 'IN_PROGRESS',
   planArchived = false,
+  canReadHistory = true,
 ) {
   return render(
     <DataMemoryRouter
@@ -115,6 +116,7 @@ function renderPage(
       <OfficeEvidencePage
         canDelete={canDelete}
         canEdit={canEdit}
+        canReadHistory={canReadHistory}
         items={items}
         planId="plan-1"
         projectId="project-1"
@@ -177,6 +179,35 @@ describe('OfficeEvidencePage', () => {
     renderPage(false)
     const card = (await screen.findAllByRole('article'))[0]
     expect(card.getAttribute('aria-label')).toContain(expected)
+  })
+
+  it('FEV-R12、R24：查閱人員只看有效照片，不提供讀不到的篩選與歷程', async () => {
+    vi.mocked(listOfficePhotos).mockResolvedValue({
+      items: [photo],
+      next_cursor: null,
+    })
+    renderPage(false, false, 'task-1', 'COMPLETED', false, false)
+    const card = await screen.findByRole('article')
+    expect(
+      within(card).getByRole('button', { name: /^查看大圖，/ }),
+    ).toBeVisible()
+    expect(
+      within(card).getByRole('link', { name: '下載內業版' }),
+    ).toBeVisible()
+    expect(screen.queryByLabelText('照片狀態')).toBeNull()
+    expect(
+      within(card).queryByRole('button', { name: /^查看歷程，/ }),
+    ).toBeNull()
+    expect(screen.getByRole('button', { name: '重新載入' })).toBeVisible()
+  })
+
+  it('沒有篩選可用的人，空清單不說「符合條件」', async () => {
+    vi.mocked(listOfficePhotos).mockResolvedValue({
+      items: [],
+      next_cursor: null,
+    })
+    renderPage(false, false, 'task-1', 'IN_PROGRESS', false, false)
+    expect(await screen.findByText('目前沒有有效照片。')).toBeVisible()
   })
 
   it('compares variants and shows badges to read-only staff', async () => {

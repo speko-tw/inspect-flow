@@ -45,6 +45,8 @@ type Props = {
   items: TaskItem[]
   canEdit: boolean
   canDelete: boolean
+  /** FEV-R12、R24：作廢、已刪除照片與圖層歷程，查核人員以上才為真。 */
+  canReadHistory: boolean
   taskStatus: TaskStatus
   planArchived: boolean
 }
@@ -107,6 +109,7 @@ export function OfficeEvidencePage({
   items,
   canEdit,
   canDelete,
+  canReadHistory,
   taskStatus,
   planArchived,
 }: Props) {
@@ -549,18 +552,21 @@ export function OfficeEvidencePage({
       </header>
 
       <div className="office-evidence-toolbar">
-        <label>
-          照片狀態
-          <select
-            onChange={(event) => setFilter(event.target.value as Filter)}
-            value={filter}
-          >
-            <option value="all">全部</option>
-            <option value="active">有效</option>
-            <option value="voided">標準變更作廢</option>
-            <option value="deleted">已刪除</option>
-          </select>
-        </label>
+        {/* 讀不到失效照片的人只有有效照片，篩選沒有作用還會收到 403。 */}
+        {canReadHistory && (
+          <label>
+            照片狀態
+            <select
+              onChange={(event) => setFilter(event.target.value as Filter)}
+              value={filter}
+            >
+              <option value="all">全部</option>
+              <option value="active">有效</option>
+              <option value="voided">標準變更作廢</option>
+              <option value="deleted">已刪除</option>
+            </select>
+          </label>
+        )}
         <button disabled={loading} onClick={() => void reload()} type="button">
           重新載入
         </button>
@@ -578,7 +584,9 @@ export function OfficeEvidencePage({
       )}
       {loading && <p role="status">正在載入照片…</p>}
       {!loading && !loadError && photos.length === 0 && (
-        <p>目前沒有符合條件的照片。</p>
+        <p>
+          {canReadHistory ? '目前沒有符合條件的照片。' : '目前沒有有效照片。'}
+        </p>
       )}
 
       <div className="office-photo-groups">
@@ -714,25 +722,30 @@ export function OfficeEvidencePage({
                         >
                           查看大圖
                         </button>
-                        <button
-                          aria-controls={`history-${photo.id}`}
-                          aria-expanded={expandedHistoryIds.includes(photo.id)}
-                          aria-label={[
-                            expandedHistoryIds.includes(photo.id)
+                        {/* 後端對查閱人員一律回空歷程，顯示出來會被誤認為沒改過。 */}
+                        {canReadHistory && (
+                          <button
+                            aria-controls={`history-${photo.id}`}
+                            aria-expanded={expandedHistoryIds.includes(
+                              photo.id,
+                            )}
+                            aria-label={[
+                              expandedHistoryIds.includes(photo.id)
+                                ? '收起歷程'
+                                : '查看歷程',
+                              photoIdentity(photo),
+                            ].join('，')}
+                            onClick={() => void openHistory(photo)}
+                            ref={(node) => {
+                              historyTriggers.current[photo.id] = node
+                            }}
+                            type="button"
+                          >
+                            {expandedHistoryIds.includes(photo.id)
                               ? '收起歷程'
-                              : '查看歷程',
-                            photoIdentity(photo),
-                          ].join('，')}
-                          onClick={() => void openHistory(photo)}
-                          ref={(node) => {
-                            historyTriggers.current[photo.id] = node
-                          }}
-                          type="button"
-                        >
-                          {expandedHistoryIds.includes(photo.id)
-                            ? '收起歷程'
-                            : '查看歷程'}
-                        </button>
+                              : '查看歷程'}
+                          </button>
+                        )}
                         {canEdit && !photo.deleted_at && !photo.voided_at && (
                           <button
                             aria-label={`編修內業版，${photoIdentity(photo)}`}

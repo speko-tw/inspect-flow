@@ -10,6 +10,7 @@ import {
   type Identity,
   type MeasurementField,
 } from './api'
+import type { ResultHistoryState } from './useResultHistory'
 
 /** CMV-R22：直接呈現寫入快照；不從姓名判定原檢查人。 */
 export function identityText(identity: Identity): string {
@@ -180,6 +181,32 @@ function displayValue(value: unknown): string {
   }
   if (typeof value === 'object') return '照片內容已變更'
   return String(value)
+}
+
+/**
+ * CMV-R19：作廢與更正紀錄的載入中與失敗提示，只占歷史區塊，不擋住結果。
+ * 背景失敗不搶焦點，主動重試又失敗才揭露（UDS-R18）。
+ */
+export function HistoryLoadStatus({
+  history,
+}: {
+  history: ResultHistoryState
+}) {
+  if (history.failure) {
+    return (
+      <Notice
+        variant="error"
+        autoReveal={history.failure.manual}
+        requestKey={history.failure}
+      >
+        作廢與更正紀錄載入失敗。
+        <button onClick={history.reload} type="button">
+          重新載入
+        </button>
+      </Notice>
+    )
+  }
+  return history.entries ? null : <p>載入作廢與更正紀錄中…</p>
 }
 
 /** CMV-R11：逐欄前後值與後端原檢查人旗標，避免錯認代登實際檢查人。 */
