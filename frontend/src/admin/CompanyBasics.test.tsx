@@ -13,6 +13,7 @@ import type { Company } from './api'
 import { CompanyBasics } from './CompanyBasics'
 import type { CompanyChecks } from './companyVendorApi'
 import { sentBodies, stubRoutes } from './companyTestFixtures'
+import { waitForFocus } from '../testing/focus'
 
 const company: Company = {
   id: 'demo',
@@ -161,7 +162,9 @@ it('一次儲存：先廠商資料、再簡稱、最後報告資料，且只送�
   ])
   expect(onCompanyChange).toHaveBeenCalledWith({ ...company, name: '新簡稱' })
   expect(onChanged).toHaveBeenCalled()
-  expect(screen.getByRole('button', { name: '修改基本資料' })).toHaveFocus()
+  await waitForFocus(() =>
+    screen.getByRole('button', { name: '修改基本資料' }),
+  )
 })
 
 it('承接工項不設字數上限，內部換行保留並隨基本資料送出', async () => {

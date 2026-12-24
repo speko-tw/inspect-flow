@@ -11,6 +11,7 @@ import MailPasswordChange from './MailPasswordChange'
 import { CurrentUserProvider } from './useCurrentUser'
 import type { CurrentUser } from './api'
 import { currentUserFixture } from '../testing/contractFixtures'
+import { waitForFocus } from '../testing/focus'
 
 type Calls = Array<{ url: string; body: unknown }>
 
@@ -120,8 +121,7 @@ describe('登入信箱區塊', () => {
     expect(await screen.findByText(/目前密碼錯誤/)).toBeVisible()
     const field = screen.getByLabelText(/目前密碼/)
     expect(field).toHaveAttribute('aria-invalid', 'true')
-    // 焦點由 passive effect 移動，需等實際焦點到位再驗收。
-    await waitFor(() => expect(field).toHaveFocus())
+    await waitForFocus(field)
   })
 
   it('有待確認的新信箱時顯示提示', () => {

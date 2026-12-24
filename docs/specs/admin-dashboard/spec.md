@@ -3,7 +3,7 @@
 **代碼**：`ADM`　**Phase**：P1、P2、P3、P4、P5　**狀態**：草稿
 **前置規格**：`inspection-planning`、`authentication`、`audit-log`、`domain-model`；四固定角色與三管理權依 #1071（domain-model DOM-R19～DOM-R22、DOM-R92；authentication AUT-R19～AUT-R22、AUT-R50）
 **引用意圖**：[PR-03](../../intents/02-principles.md#pr-03)、[PR-08](../../intents/02-principles.md#pr-08)、[KD-13](../../intents/03-decisions-and-stack.md#kd-13)、[KD-24](../../intents/03-decisions-and-stack.md#kd-24)、[KD-49](../../intents/03-decisions-and-stack.md#kd-49)、[KD-66](../../intents/03-decisions-and-stack.md#kd-66)、[KD-78](../../intents/03-decisions-and-stack.md#kd-78)、[04-glossary](../../intents/04-glossary.md)
-**待決接點**：ProjectCompany GET／PUT／候選 API 精確角色門檻、封存專案範本讀取細節依各條標示「待決（負責人）」；承接工項為選填（[負責人裁定](https://github.com/speko-tw/inspect-flow/issues/1088#issuecomment-7702731583)）。落點已依 #1071 多重角色登入裁定同步至意圖與本規格，不再待決。P1 導覽、P2 人員／公司、P3 固定角色、P4 摘要與生命週期分期依 #1089。
+**待決接點**：封存專案範本讀取細節依各條標示「待決（負責人）」；ProjectCompany 門檻依 #922 協調者開工前整理，屬可推翻判斷；承接工項為選填（[負責人裁定](https://github.com/speko-tw/inspect-flow/issues/1088#issuecomment-7702731583)）。落點已依 #1071 多重角色登入裁定同步至意圖與本規格，不再待決。P1 導覽、P2 人員／公司、P3 固定角色、P4 摘要與生命週期分期依 #1089。
 
 ## 目的
 
@@ -124,7 +124,7 @@ P1 僅更新導覽名稱與入口並沿用既有授權；P2 人員／公司可�
 | ADM-R57 | 總覽**必須**以 `Asia/Taipei` 當日判定查核逾期：有日期且日期早於當日，Plan 未完成、未封存、未取消，且所屬 Project 未封存（ADM-R62；結案 Project 仍計入）。未派出 Task 也算未完成，取消 Task 不計未完成；零 Task 草稿仍屬未完成，全部取消或有效 Task 全完成不計。日期為今天或未來不逾期。未設日期數使用相同未完成、未封存、未取消與所屬 Project 未封存範圍；不將空日期顯示為正常。 | 必須 | KD-74、#778；[負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)（排除封存專案）；零 Task 與未設日期母體為沿用 IP-R06 的規格設計（非負責人裁定） |
 | ADM-R58 | 總覽**必須**呈現逾期計畫數、「未設日期 N 個」及可展開逾期明細：計畫名、預定日、逾期天數、未完成 Task 件數（含未派出）及改期次數。改期次數依 ALG-R33 的成功變更事件計，不包含建立時設定；無變更不累加。淺色／深色與手機可讀，載入、失敗、空清單及分頁有明確回饋，切範圍立即隱藏舊資料。 | 必須 | #778；分頁與互動為規格設計（非負責人裁定） |
 | ADM-R59 | `GET /api/v1/admin/dashboard/overdue-plans` **必須**沿用總覽授權：全域需 Admin 或跨專案管理權，指定專案請求仍限制於呼叫者實際成員範圍；非成員僅可讀全域摘要白名單，無權讀取照片、結果、報告或 Plan 詳情。既有 IP-R09 草稿讀取規則不變。回應為 `as_of_date`、完整範圍 `overdue_count`／`undated_count`、`items` 及 `next_cursor`；所屬 Project 已封存的 Plan 不計入計數也不出現在 `items`，指定封存專案時兩個計數為 0、`items` 為空，授權檢查不變（ADM-R62）；明細只投影 `plan_id`、`name`、`planned_completion_date`、`overdue_days`、`unfinished_task_count`、`reschedule_count`，不含照片、結果或任務草稿內容，也不授予 Plan 詳情／修改權。cursor 依建立時間與 UUID 升冪，limit 1～100、預設 50；無效參數 422、無權限或越權專案 403。每頁批次聚合 Task 與稽核，SQL 查詢數不得隨計畫數增加。 | 必須 | ADM-R06、KD-69、#778；API 及額外內業限制為協調者判斷／規格設計（非 #778 負責人裁定）；額外內業限制經本次工作單確認 |
-| ADM-R60 | 專案設定的選填 ProjectCompany 區塊依 DOM-R84；GET／PUT／候選精確角色門檻仍待決，不沿用舊 project.update 當既定政策。一般公司入口供 Admin／人員管理權；非 Admin 新選候選仍限專案既有關係及本人可選公司；無候選可留空，報告欄位可另行覆寫；不以 client_name 建關係。新選／變更的公司須啟用且未刪除；整批 PUT 對未變的 (role_key, company_id) 不重做公司可選檢查，既有停用／已刪除引用須可原樣保存，不能為儲存其他角色而被迫移除。既有關係依狀態標「（已停用）」／「（已刪除）」，已刪除只讀必要公司資料、無窗口／恢復入口。UI 過濾不能取代伺服器端授權、集合 CAS、差異檢查與並行重驗；公司生命週期不擴張人員或專案權限，既有引用不等於可新增同公司到另一角色。刪除及 FK／revision／稽核依 DOM-R75／R84 已定，不再列待決。 | 必須；API 門檻待決 | #917；[公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)；DOM-R84 |
+| ADM-R60 | 專案設定的選填 ProjectCompany 區塊依 DOM-R84；GET 供專案查閱人員以上／Admin，PUT 與獨立候選查詢供工程師以上／Admin；三管理權本身不授權（#922 協調者判斷，可推翻）。一般公司入口供 Admin／人員管理權；非 Admin 新選候選仍限專案既有關係及本人可選公司；無候選可留空，報告欄位可另行覆寫；不以 client_name 建關係。新選／變更的公司須啟用且未刪除；整批 PUT 對未變的 (role_key, company_id) 不重做公司可選檢查，既有停用／已刪除引用須可原樣保存，不能為儲存其他角色而被迫移除。既有關係依狀態標「（已停用）」／「（已刪除）」，已刪除只讀必要公司資料、無窗口／恢復入口。UI 過濾不能取代伺服器端授權、集合 CAS、差異檢查與並行重驗；公司生命週期不擴張人員或專案權限，既有引用不等於可新增同公司到另一角色。刪除及 FK／revision／稽核依 DOM-R75／R84 已定，不再列待決。 | 必須；門檻為協調者判斷，可推翻 | #917；[公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)；DOM-R84 |
 
 
 <a id="landing-priority"></a>
@@ -260,7 +260,7 @@ ADM-AC50 是目前 UI 路由、登入落點及導覽權限的權威驗收；ADM-
 | ADM-AC32 | 停用成員、其唯一專案經理情境、Admin 或人員管理者的啟用流程 | 停用前看提醒；從名冊檢查停用狀態；重新啟用並確認 | 提醒包含未完成任務改派且不阻擋；保留原成員與固定角色資料並顯示停用狀態；不恢復已移除的舊管理結構；membership 與固定角色依 domain-model；最後經理保護仍生效；人員管理者啟用經理時只能全部還原（見 ADM-AC82） | 必須 |  #1071；domain-model | ADM-R33、ADM-R22、ADM-R34 |
 | ADM-AC33 | 經理、Admin、工程師及查核人員；兩公司成員與最後一位經理情境 | 查看名冊、搜尋、加入、修改角色、移出、轉移；直接呼叫未授權操作 | 名冊全員可讀姓名／公司／固定角色且不含 email/phone；經理／Admin 才可改；不得改自己或一般移出其他經理，轉移保護最後經理；公司提醒不阻擋 | 必須 | [#1071 已定案的模型](https://github.com/speko-tw/inspect-flow/issues/1071)（名冊人人可看，不顯示 email 與電話） | ADM-R22、ADM-R34 |
 | ADM-AC34 | CompanyContact 與一般 User；人員管理權者及 Admin | 使用單頁表單新增人員、公司與聯絡窗口；嘗試給聯絡人密碼／登入 | 單頁新增人員取代五職務精靈；三種管理權僅 Admin 可授予／收回；CompanyContact 無登入身分；個人欄位驗證與附近錯誤提示保持 | 必須 |  #1071；#1088 | ADM-R35、ADM-R46、ADM-R56 |
-| ADM-AC35 | 純文字承接工項、公司停用／刪除與既有 ProjectCompany 引用 | 輸入／清空承接工項，刪公司並保存未變引用 | 承接工項可清空、不設 WorkCategory；承接工項為選填（[負責人裁定](https://github.com/speko-tw/inspect-flow/issues/1088#issuecomment-7702731583)），API 精確角色門檻仍待決；公司停用／永久退場／零引用實體刪除依 DOM-R75，未變引用可存且標示正確，不因 FK 或整批 PUT 可選檢查誤擋 | 必須 | [公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)；#1088；DOM-R84 | ADM-R60、R61 |
+| ADM-AC35 | 純文字承接工項、公司停用／刪除與既有 ProjectCompany 引用 | 輸入／清空承接工項，刪公司並保存未變引用 | 承接工項可清空、不設 WorkCategory；承接工項為選填（[負責人裁定](https://github.com/speko-tw/inspect-flow/issues/1088#issuecomment-7702731583)），公司角色 API 門檻依 DOM-R84；公司停用／永久退場／零引用實體刪除依 DOM-R75，未變引用可存且標示正確，不因 FK 或整批 PUT 可選檢查誤擋 | 必須 | [公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)；#1088；DOM-R84 | ADM-R60、R61 |
 
 | 編號 | Given | When | Then | 對應需求 |
 |---|---|---|---|---|
@@ -340,7 +340,7 @@ ADM-AC50 是目前 UI 路由、登入落點及導覽權限的權威驗收；ADM-
 
 ## 待釐清
 
-- 已裁定的固定角色、三種管理權、報告矩陣及分期依 #1071／#1089，內容見本規格及 domain-model／authentication／report-delivery；仍待決項僅為頁首待決接點與各條明列的 ProjectCompany、封存範本讀取；承接工項已裁定為選填。
+- 已裁定的固定角色、三種管理權、報告矩陣及分期依 #1071／#1089，內容見本規格及 domain-model／authentication／report-delivery；仍待決項僅為頁首待決接點與各條明列的非 Admin 公司候選是否放寬、封存範本讀取；ProjectCompany 門檻依 #922 協調者判斷，可推翻，刪除依 DOM-R75／R84／R93；承接工項已裁定為選填。
 - ALG-Q2 已由負責人裁定選 C（[#107 留言](https://github.com/speko-tw/inspect-flow/issues/107#issuecomment-5977843511)）。T5a 將此裁定獨立同步至 `audit-log` spec／plan；T5b 依賴 T5a 合併後即可實作稽核查詢 API／頁面。
 - 完成數與完成率依 Task 狀態計算；0.7.x 完成驗證上線後，同一指標改採伺服器驗證完成（依 [KD-66](../../intents/03-decisions-and-stack.md#kd-66)），不另增新完成率。
 
@@ -481,3 +481,7 @@ ADM-AC50 是目前 UI 路由、登入落點及導覽權限的權威驗收；ADM-
 - 已結案且缺經理不列缺經理異常；啟用成員依 DOM-R77，無可履責經理時顯示啟用成員數。依人員僅保留實際計數的歸屬，不列零工作量人員。
 - 完成率顯示「完成／派出總數・百分比」與長條；「最後動靜」取任務開始／完成及結果更新的最大時間，無資料時明示「資料更新」。不回傳任何結果內容。
 - 檢視、狀態、異常、排序、搜尋與經理範圍存網址；從全部專案進完整頁籤及建案的返回來源沿用該網址。操作更新保留已載入頁數；結果具名並區分成功與他人更新。非成員建案亦消費一次性成功／重複代號提示。
+
+### #923 專案相關公司設定接點
+
+由「我的專案」開啟概況，可唯讀查看業主、承包商、監造、設計單位與專案管理單位；工程師以上或 Admin 按「修改專案」調整選填公司並按「儲存相關公司」。公司設定獨立保存，尚未保存時阻止專案表單直接離開。更新衝突保留草稿；使用者確認捨棄後才重新載入，不自動換 revision 覆寫。停用／已刪除公司的原角色可保留，不能在其他角色新選。結案仍可改相關公司（與其他查核資料不同），封存唯讀，由專案生命週期共用交易守門拒絕；結案與封存的頁面一樣顯示專案名稱，標題與入口用詞一致（結案「修改相關公司」、封存「查看相關公司」）。本公司角色的確認框留在「專案資料」卡片內、緊鄰「儲存專案」，取消後焦點的角色下拉捲回視窗內。公司區塊回到無變更後，之後再改不會自動重跳「尚未儲存」提醒或搶走焦點；下拉選單按 Enter 不送出表單；儲存後重取候選期間只顯示「正在更新公司選項…」，不閃「找不到符合的公司」。伺服器 422 只標出這次真的新增或改選的角色。此為既有表單新增選填區塊與沿用元件，依現行原型關卡不另作重大改版；屬協調者判斷，可推翻。

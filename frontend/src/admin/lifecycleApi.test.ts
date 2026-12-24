@@ -68,6 +68,7 @@ describe('lifecycleApi', () => {
   it('以公司專屬五欄摘要拒絕舊四欄回應', async () => {
     const fetchMock = stubJsonResponse({
       employee_count: 4,
+      project_company_count: 0,
       report_project_count: 3,
       unfinished_assignments: 1,
       sole_project_manager: false,
@@ -85,6 +86,7 @@ describe('lifecycleApi', () => {
   it('讀取完整公司五欄摘要且不保留額外欄位', async () => {
     stubJsonResponse({
       employee_count: 4,
+      project_company_count: 0,
       report_project_count: 3,
       unfinished_assignments: 1,
       sole_project_manager: true,
@@ -96,6 +98,7 @@ describe('lifecycleApi', () => {
 
     expect(result).toEqual({
       employee_count: 4,
+      project_company_count: 0,
       report_project_count: 3,
       unfinished_assignments: 1,
       sole_project_manager: true,

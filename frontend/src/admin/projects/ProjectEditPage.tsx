@@ -1,21 +1,20 @@
-import {
-  ProjectReadonlyNotice,
-  type ProjectLifecycleState,
-} from '../../projects/lifecycle'
+import { ProjectCompanies } from './ProjectCompanies'
+import { type ProjectLifecycleState } from '../../projects/lifecycle'
 import { Notice } from '../../ui/Notice'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
+import { useLocation, useNavigate, useParams } from 'react-router'
 
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import { BackLink } from '../../layout/BackLink'
 import { ProjectNotFound } from '../../RouteNotFound'
 import { ConfirmBox } from '../../ui/ConfirmBox'
-import {
-  BottomBar,
-  FormErrorSummary,
-  FormField,
-  FormGroup,
-} from '../../components'
+import { FormErrorSummary, FormField, FormGroup } from '../../components'
 import { FieldError, FormSubmitButton, RequiredMark } from '../../ui/Form'
 import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
@@ -56,6 +55,10 @@ type LoadState =
       kind: 'denied'
       projectId: string
       lifecycleState?: ProjectLifecycleState
+      canEditCompanies?: boolean
+      /** 結案／封存的修改頁仍要顯示專案名稱與導覽。 */
+      project?: { project_code: string; name: string }
+      viewerPermissions?: string[]
     }
   | { kind: 'not-found'; projectId: string }
   | {
@@ -131,6 +134,13 @@ export default function ProjectEditPage() {
         : '返回概況'
   const [loadState, setLoadState] = useState<LoadState>({ kind: 'loading' })
   const [retry, setRetry] = useState(0)
+  const [companiesDirty, setCompaniesDirty] = useState(false)
+  const [companySaveRequest, setCompanySaveRequest] = useState(0)
+  // 公司區塊回到無變更時歸零，之後再改不會自動重跳「還沒儲存」提醒。
+  const handleCompaniesDirty = useCallback((dirty: boolean) => {
+    setCompaniesDirty(dirty)
+    if (!dirty) setCompanySaveRequest(0)
+  }, [])
   const [loadRetryProject, setLoadRetryProject] = useState('')
   const loadManualPending = useRef('')
   const [rolesRetryProject, setRolesRetryProject] = useState('')
@@ -181,13 +191,25 @@ export default function ProjectEditPage() {
         if (
           (summary.project.lifecycle_state ?? 'ACTIVE') !== 'ACTIVE' ||
           (!user.is_admin &&
-            !summary.viewer_permission_codes.includes('project.update'))
+            !(
+              summary.can_update_companies ??
+              summary.viewer_permission_codes.includes('project.update')
+            ))
         ) {
           if (active)
             setLoadState({
               kind: 'denied',
               projectId,
               lifecycleState: summary.project.lifecycle_state,
+              project: {
+                project_code: summary.project.project_code,
+                name: summary.project.name,
+              },
+              viewerPermissions: summary.viewer_permission_codes,
+              canEditCompanies:
+                user.is_admin ||
+                (summary.can_update_companies ??
+                  summary.viewer_permission_codes.includes('project.update')),
             })
           return
         }
@@ -257,6 +279,8 @@ export default function ProjectEditPage() {
   useEffect(() => {
     if (!confirmRoleChangeOpen && returnFocusToRole.current) {
       returnFocusToRole.current = false
+      // 確認框關閉後版面縮短，焦點的角色下拉要明確捲回視窗內，並留出上方標籤。
+      roleSelectRef.current?.scrollIntoView?.({ block: 'center' })
       roleSelectRef.current?.focus({ preventScroll: true })
     }
   }, [confirmRoleChangeOpen])
@@ -288,7 +312,7 @@ export default function ProjectEditPage() {
         draft[key as keyof Draft] !== toDraft(project)[key as keyof Draft],
     ),
   )
-  const leaveGuard = useUnsavedNavigationGuard(isDirty)
+  const leaveGuard = useUnsavedNavigationGuard(isDirty || companiesDirty)
 
   async function retryRoles() {
     setRolesRetryProject(projectId)
@@ -321,6 +345,11 @@ export default function ProjectEditPage() {
     setError('')
     setFieldErrors({})
     setReasonError('')
+    if (companiesDirty) {
+      setCompanySaveRequest((value) => value + 1)
+      guard.leave()
+      return
+    }
     if (draft.company_role !== project.company_role) {
       setConfirmRoleChangeOpen(true)
       guard.leave()
@@ -421,6 +450,11 @@ export default function ProjectEditPage() {
   }
 
   async function confirmRoleChange() {
+    if (companiesDirty) {
+      setConfirmRoleChangeOpen(false)
+      setCompanySaveRequest((value) => value + 1)
+      return
+    }
     const trimmed = reason.trim()
     if (!trimmed) {
       setReasonFocusRequest((value) => value + 1)
@@ -443,18 +477,43 @@ export default function ProjectEditPage() {
   ) {
     return <p role="status">正在載入專案…</p>
   }
-  if (loadState.kind === 'denied')
-    return loadState.lifecycleState &&
-      loadState.lifecycleState !== 'ACTIVE' ? (
-      <>
-        <ProjectReadonlyNotice state={loadState.lifecycleState} />
-        <Link to={ROUTES.projectHome.path.replace(':projectId', projectId)}>
-          返回專案概況
-        </Link>
-      </>
-    ) : (
-      <ProjectDeniedPage />
+  if (loadState.kind === 'denied') {
+    const lifecycleState = loadState.lifecycleState
+    if (!lifecycleState || lifecycleState === 'ACTIVE')
+      return <ProjectDeniedPage />
+    const editable =
+      lifecycleState !== 'ARCHIVED' && Boolean(loadState.canEditCompanies)
+    return (
+      <ProjectSectionShell
+        activeSection="home"
+        backLabel={backLabel}
+        backState={returnState}
+        backTo={returnTo}
+        project={
+          loadState.project
+            ? { ...loadState.project, lifecycle_state: lifecycleState }
+            : null
+        }
+        projectId={projectId}
+        viewerPermissions={loadState.viewerPermissions ?? []}
+      >
+        <section
+          className="project-edit-page"
+          aria-labelledby="project-edit-heading"
+        >
+          <h2 id="project-edit-heading">
+            {editable ? '修改相關公司' : '查看相關公司'}
+          </h2>
+          <ProjectCompanies
+            projectId={projectId}
+            readOnly={!editable}
+            onDirtyChange={handleCompaniesDirty}
+          />
+          <UnsavedLeaveBox guard={leaveGuard} />
+        </section>
+      </ProjectSectionShell>
     )
+  }
   if (loadState.kind === 'not-found') return <ProjectNotFound />
   if (loadState.kind === 'error') {
     return (
@@ -506,274 +565,296 @@ export default function ProjectEditPage() {
         <h2 id="project-edit-heading" ref={headingRef} tabIndex={-1}>
           修改專案
         </h2>
-        <form
-          id="project-edit-form"
-          className="project-create-form"
-          onKeyDown={blockImeEnter}
-          onSubmit={submit}
-        >
-          <FormErrorSummary
-            errors={[
-              ['company_role', 'edit-company-role', '本公司在這個案子的角色'],
-              ['project_code', 'edit-project-code', '專案代號'],
-              ['name', 'edit-project-name', '工程名稱'],
-              ['client_name', 'edit-client-name', '業主／委託單位'],
-              ['site_location', 'edit-site-location', '整體工程地點'],
-            ].flatMap(([key, fieldId, fieldLabel]) =>
-              fieldErrors[key]
-                ? [{ fieldId, fieldLabel, message: fieldErrors[key] }]
-                : [],
-            )}
-          />
-          <fieldset disabled={saving}>
-            <FormGroup title="專案資料">
-              <FormField
-                description="選您公司在這個工地的身分，會決定報表種類。同一工地要用另一種身分，請另開專案。"
-                error={fieldErrors.company_role}
-                id="edit-company-role"
-                label="本公司在這個案子的角色"
-                required
-                aria-required="true"
-              >
-                {(control) => (
-                  <select
-                    {...control}
-                    disabled={roleStatus !== 'ready'}
-                    onChange={(event) =>
-                      change('company_role', event.target.value)
-                    }
-                    ref={roleSelectRef}
-                    required
-                    aria-required="true"
-                    value={draft.company_role}
-                  >
-                    {companyRoles.map((role) => (
-                      <option key={role.value} value={role.value}>
-                        {role.label}
-                      </option>
-                    ))}
-                    {!companyRoles.some(
-                      (role) => role.value === draft.company_role,
-                    ) && (
-                      <option value={draft.company_role}>
-                        {draft.company_role}
-                      </option>
-                    )}
-                  </select>
-                )}
-              </FormField>
-              {roleStatus === 'error' && (
-                <Notice
-                  variant="error"
-                  autoReveal={rolesRetryProject === projectId}
-                  requestKey={rolesRetry}
-                >
-                  無法載入角色選項。{' '}
-                  <button onClick={() => void retryRoles()} type="button">
-                    重新載入
-                  </button>
-                </Notice>
+        <section className="project-settings-card" aria-label="專案資料">
+          <form
+            id="project-edit-form"
+            className="project-create-form"
+            onKeyDown={(event) => {
+              if (blockImeEnter(event)) return
+              // 下拉選單按 Enter 不應直接送出整張表單。
+              if (
+                event.key === 'Enter' &&
+                event.target instanceof HTMLSelectElement
+              )
+                event.preventDefault()
+            }}
+            onSubmit={submit}
+          >
+            <FormErrorSummary
+              errors={[
+                [
+                  'company_role',
+                  'edit-company-role',
+                  '本公司在這個案子的角色',
+                ],
+                ['project_code', 'edit-project-code', '專案代號'],
+                ['name', 'edit-project-name', '工程名稱'],
+                ['client_name', 'edit-client-name', '業主／委託單位'],
+                ['site_location', 'edit-site-location', '整體工程地點'],
+              ].flatMap(([key, fieldId, fieldLabel]) =>
+                fieldErrors[key]
+                  ? [{ fieldId, fieldLabel, message: fieldErrors[key] }]
+                  : [],
               )}
-              <FormField
-                error={fieldErrors.project_code}
-                id="edit-project-code"
-                label="專案代號"
-                required
-                aria-required="true"
-              >
-                {(control) => (
-                  <Input
-                    {...control}
-                    maxLength={32}
-                    onChange={(event) =>
-                      change('project_code', event.target.value)
-                    }
-                    required
-                    aria-required="true"
-                    value={draft.project_code}
-                  />
+            />
+            <fieldset disabled={saving}>
+              <FormGroup title="專案資料">
+                <FormField
+                  description="選您公司在這個工地的身分，會決定報表種類。同一工地要用另一種身分，請另開專案。"
+                  error={fieldErrors.company_role}
+                  id="edit-company-role"
+                  label="本公司在這個案子的角色"
+                  required
+                  aria-required="true"
+                >
+                  {(control) => (
+                    <select
+                      {...control}
+                      disabled={roleStatus !== 'ready'}
+                      onChange={(event) =>
+                        change('company_role', event.target.value)
+                      }
+                      ref={roleSelectRef}
+                      required
+                      aria-required="true"
+                      value={draft.company_role}
+                    >
+                      {companyRoles.map((role) => (
+                        <option key={role.value} value={role.value}>
+                          {role.label}
+                        </option>
+                      ))}
+                      {!companyRoles.some(
+                        (role) => role.value === draft.company_role,
+                      ) && (
+                        <option value={draft.company_role}>
+                          {draft.company_role}
+                        </option>
+                      )}
+                    </select>
+                  )}
+                </FormField>
+                {roleStatus === 'error' && (
+                  <Notice
+                    variant="error"
+                    autoReveal={rolesRetryProject === projectId}
+                    requestKey={rolesRetry}
+                  >
+                    無法載入角色選項。{' '}
+                    <button onClick={() => void retryRoles()} type="button">
+                      重新載入
+                    </button>
+                  </Notice>
                 )}
-              </FormField>
-              <FormField
-                error={fieldErrors.name}
-                id="edit-project-name"
-                label="工程名稱"
-                required
-                aria-required="true"
-              >
-                {(control) => (
-                  <Input
-                    {...control}
-                    maxLength={128}
-                    onChange={(event) => change('name', event.target.value)}
-                    required
-                    aria-required="true"
-                    value={draft.name}
-                  />
-                )}
-              </FormField>
-              <FormField
-                error={fieldErrors.client_name}
-                id="edit-client-name"
-                label="業主／委託單位"
-                required
-                aria-required="true"
-              >
-                {(control) => (
-                  <Input
-                    {...control}
-                    maxLength={128}
-                    onChange={(event) =>
-                      change('client_name', event.target.value)
-                    }
-                    required
-                    aria-required="true"
-                    value={draft.client_name}
-                  />
-                )}
-              </FormField>
-              <FormField
-                error={fieldErrors.site_location}
-                id="edit-site-location"
-                label="整體工程地點"
-                required
-                aria-required="true"
-              >
-                {(control) => (
-                  <Input
-                    {...control}
-                    maxLength={256}
-                    onChange={(event) =>
-                      change('site_location', event.target.value)
-                    }
-                    required
-                    aria-required="true"
-                    value={draft.site_location}
-                  />
-                )}
-              </FormField>
-              <FormField id="edit-start-date" label="預定開工日">
-                {(control) => (
-                  <Input
-                    {...control}
-                    onChange={(event) =>
-                      change('planned_start_date', event.target.value)
-                    }
-                    type="date"
-                    value={draft.planned_start_date}
-                  />
-                )}
-              </FormField>
-              <FormField id="edit-completion-date" label="預定完工日">
-                {(control) => (
-                  <Input
-                    {...control}
-                    onChange={(event) =>
-                      change('planned_completion_date', event.target.value)
-                    }
-                    type="date"
-                    value={draft.planned_completion_date}
-                  />
-                )}
-              </FormField>
-            </FormGroup>
-          </fieldset>
-          {error && (
-            <p ref={errorRef} role="alert" tabIndex={-1}>
-              {error}
+                <FormField
+                  error={fieldErrors.project_code}
+                  id="edit-project-code"
+                  label="專案代號"
+                  required
+                  aria-required="true"
+                >
+                  {(control) => (
+                    <Input
+                      {...control}
+                      maxLength={32}
+                      onChange={(event) =>
+                        change('project_code', event.target.value)
+                      }
+                      required
+                      aria-required="true"
+                      value={draft.project_code}
+                    />
+                  )}
+                </FormField>
+                <FormField
+                  error={fieldErrors.name}
+                  id="edit-project-name"
+                  label="工程名稱"
+                  required
+                  aria-required="true"
+                >
+                  {(control) => (
+                    <Input
+                      {...control}
+                      maxLength={128}
+                      onChange={(event) => change('name', event.target.value)}
+                      required
+                      aria-required="true"
+                      value={draft.name}
+                    />
+                  )}
+                </FormField>
+                <FormField
+                  description="此文字會列印於專案資料；下方相關公司另用於帶入統編、地址等公司資料。"
+                  error={fieldErrors.client_name}
+                  id="edit-client-name"
+                  label="業主／委託單位"
+                  required
+                  aria-required="true"
+                >
+                  {(control) => (
+                    <Input
+                      {...control}
+                      maxLength={128}
+                      onChange={(event) =>
+                        change('client_name', event.target.value)
+                      }
+                      required
+                      aria-required="true"
+                      value={draft.client_name}
+                    />
+                  )}
+                </FormField>
+                <FormField
+                  error={fieldErrors.site_location}
+                  id="edit-site-location"
+                  label="整體工程地點"
+                  required
+                  aria-required="true"
+                >
+                  {(control) => (
+                    <Input
+                      {...control}
+                      maxLength={256}
+                      onChange={(event) =>
+                        change('site_location', event.target.value)
+                      }
+                      required
+                      aria-required="true"
+                      value={draft.site_location}
+                    />
+                  )}
+                </FormField>
+                <FormField id="edit-start-date" label="預定開工日">
+                  {(control) => (
+                    <Input
+                      {...control}
+                      onChange={(event) =>
+                        change('planned_start_date', event.target.value)
+                      }
+                      type="date"
+                      value={draft.planned_start_date}
+                    />
+                  )}
+                </FormField>
+                <FormField id="edit-completion-date" label="預定完工日">
+                  {(control) => (
+                    <Input
+                      {...control}
+                      onChange={(event) =>
+                        change('planned_completion_date', event.target.value)
+                      }
+                      type="date"
+                      value={draft.planned_completion_date}
+                    />
+                  )}
+                </FormField>
+              </FormGroup>
+            </fieldset>
+            {error && (
+              <p ref={errorRef} role="alert" tabIndex={-1}>
+                {error}
+              </p>
+            )}
+          </form>
+          {confirmRoleChangeOpen && (
+            <ConfirmBox
+              asForm
+              busy={saving}
+              cancelLabel="取消"
+              confirmLabel="確認修改角色"
+              label="修改本公司角色"
+              noValidate
+              onCancel={() => {
+                returnFocusToRole.current = true
+                setConfirmRoleChangeOpen(false)
+              }}
+              onConfirm={confirmRoleChange}
+              variant="neutral"
+            >
+              <p>
+                要把「{project.name}」的本公司角色由「
+                {companyRoles.find(
+                  (role) => role.value === project.company_role,
+                )?.label ?? project.company_role}
+                」改為「
+                {companyRoles.find((role) => role.value === draft.company_role)
+                  ?.label ?? draft.company_role}
+                」嗎？
+              </p>
+              <p>
+                之後新增的查核任務改為新的檢查層級，既有查核任務與已產生的報告維持原樣。
+              </p>
+              <label htmlFor="edit-company-role-reason">
+                <span className="required-label">
+                  變更原因 <RequiredMark />
+                </span>
+                <textarea
+                  aria-describedby={
+                    reasonError ? 'edit-company-role-reason-error' : undefined
+                  }
+                  aria-invalid={reasonError ? 'true' : undefined}
+                  id="edit-company-role-reason"
+                  maxLength={REASON_MAX_LENGTH}
+                  onChange={(event) => {
+                    setReason(event.target.value)
+                    setReasonError('')
+                  }}
+                  ref={reasonRef}
+                  required
+                  aria-required="true"
+                  value={reason}
+                />
+              </label>
+              <FieldError id="edit-company-role-reason-error">
+                {reasonError}
+              </FieldError>
+            </ConfirmBox>
+          )}
+          {confirmRoleChangeOpen && (
+            <p id="project-confirm-help" className="field-hint">
+              請先回答上方的確認
             </p>
           )}
-        </form>
-        {confirmRoleChangeOpen && (
-          <ConfirmBox
-            asForm
-            busy={saving}
-            cancelLabel="取消"
-            confirmLabel="確認修改角色"
-            label="修改本公司角色"
-            noValidate
-            onCancel={() => {
-              returnFocusToRole.current = true
-              setConfirmRoleChangeOpen(false)
-            }}
-            onConfirm={confirmRoleChange}
-            variant="neutral"
-          >
-            <p>
-              要把「{project.name}」的本公司角色由「
-              {companyRoles.find((role) => role.value === project.company_role)
-                ?.label ?? project.company_role}
-              」改為「
-              {companyRoles.find((role) => role.value === draft.company_role)
-                ?.label ?? draft.company_role}
-              」嗎？
+          {roleStatus === 'loading' && (
+            <p id="project-role-help" className="field-hint">
+              正在載入角色選項，完成後即可儲存。
             </p>
-            <p>
-              之後新增的查核任務改為新的檢查層級，既有查核任務與已產生的報告維持原樣。
-            </p>
-            <label htmlFor="edit-company-role-reason">
-              <span className="required-label">
-                變更原因 <RequiredMark />
-              </span>
-              <textarea
-                aria-describedby={
-                  reasonError ? 'edit-company-role-reason-error' : undefined
-                }
-                aria-invalid={reasonError ? 'true' : undefined}
-                id="edit-company-role-reason"
-                maxLength={REASON_MAX_LENGTH}
-                onChange={(event) => {
-                  setReason(event.target.value)
-                  setReasonError('')
-                }}
-                ref={reasonRef}
-                required
-                aria-required="true"
-                value={reason}
-              />
-            </label>
-            <FieldError id="edit-company-role-reason-error">
-              {reasonError}
-            </FieldError>
-          </ConfirmBox>
-        )}
-        {confirmRoleChangeOpen && (
-          <p id="project-confirm-help" className="field-hint">
-            請先回答上方的確認
-          </p>
-        )}
-        {roleStatus === 'loading' && (
-          <p id="project-role-help" className="field-hint">
-            正在載入角色選項，完成後即可儲存。
-          </p>
-        )}
-        <BottomBar className="project-edit-actions" aria-label="專案表單操作">
-          <button
-            className="btn"
-            disabled={saving || confirmRoleChangeOpen}
-            onClick={() => navigate(returnTo, { state: returnState })}
-            type="button"
-          >
-            取消
-          </button>
-          <FormSubmitButton
-            form="project-edit-form"
-            aria-busy={saving}
-            className={confirmRoleChangeOpen ? 'btn' : 'btn-primary'}
-            aria-describedby={
-              confirmRoleChangeOpen
-                ? 'project-confirm-help'
-                : roleStatus === 'loading'
-                  ? 'project-role-help'
-                  : undefined
-            }
-            disabled={
-              confirmRoleChangeOpen || saving || roleStatus === 'loading'
-            }
-          >
-            {saving ? '儲存中…' : '儲存專案'}
-          </FormSubmitButton>
-        </BottomBar>
+          )}
+          <div className="project-edit-actions" aria-label="專案表單操作">
+            <button
+              className="btn"
+              disabled={saving || confirmRoleChangeOpen}
+              onClick={() => navigate(returnTo, { state: returnState })}
+              type="button"
+            >
+              取消
+            </button>
+            <FormSubmitButton
+              form="project-edit-form"
+              aria-busy={saving}
+              className={confirmRoleChangeOpen ? 'btn' : 'btn-primary'}
+              aria-describedby={
+                confirmRoleChangeOpen
+                  ? 'project-confirm-help'
+                  : roleStatus === 'loading'
+                    ? 'project-role-help'
+                    : undefined
+              }
+              disabled={
+                confirmRoleChangeOpen || saving || roleStatus === 'loading'
+              }
+            >
+              {saving ? '儲存中…' : '儲存專案'}
+            </FormSubmitButton>
+          </div>
+        </section>
+        <ProjectCompanies
+          projectId={projectId}
+          disabled={saving}
+          saveRequest={companySaveRequest}
+          onDirtyChange={handleCompaniesDirty}
+        />
       </section>
     </ProjectSectionShell>
   )

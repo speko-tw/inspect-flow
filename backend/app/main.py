@@ -36,6 +36,7 @@ from app.api.v1.mail_notifications import (
 )
 from app.api.v1.mail_notifications import router as mail_preference_router
 from app.api.v1.me import router as me_router
+from app.api.v1.project_companies import router as project_companies_router
 from app.api.v1.project_company_roles import (
     router as project_company_roles_router,
 )
@@ -45,6 +46,7 @@ from app.api.v1.project_inspection_items import (
 from app.api.v1.project_lifecycle import router as project_lifecycle_router
 from app.api.v1.projects import router as projects_router
 from app.api.v1.report_generation import router as report_generation_router
+from app.api.v1.report_issuance import router as report_issuance_router
 from app.api.v1.report_preview import router as report_preview_router
 from app.api.v1.report_records import router as report_records_router
 from app.api.v1.result_corrections import router as result_corrections_router
@@ -82,6 +84,7 @@ from app.mail.settings import get_mail_settings
 from app.services.permission_cutover_state import (
     warn_if_permission_cutover_pending,
 )
+from app.services.report_references import register_report_references
 from app.static_files import mount_frontend
 from app.version import release_identity
 
@@ -106,6 +109,7 @@ def create_app() -> FastAPI:
     unauthenticated write (AUT-R09).
     """
     validate_auth_settings()
+    register_report_references()
     mail_settings = get_mail_settings()
 
     @asynccontextmanager
@@ -165,6 +169,16 @@ def create_app() -> FastAPI:
     )
     app.include_router(
         report_records_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        report_issuance_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        project_companies_router,
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
     )

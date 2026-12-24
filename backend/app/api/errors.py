@@ -96,6 +96,26 @@ class ErrorCode(DescribedStrEnum):
         "report.source_changed",
         "The report source changed while it was generating. Please retry.",
     )
+    REPORT_PREVIEW_CHANGED = (
+        "report.preview_changed",
+        "The reviewed preview was replaced. Please review it again.",
+    )
+    REPORT_ALREADY_ISSUED = (
+        "report.already_issued",
+        "This report was already issued. Create a revision to make changes.",
+    )
+    REPORT_INVALID_STATE = (
+        "report.invalid_state",
+        "The report state does not allow this operation.",
+    )
+    REPORT_REVISION_EXISTS = (
+        "report.revision_exists",
+        "A newer draft already exists in this report series.",
+    )
+    REPORT_PHOTO_RETRY = (
+        "report.photo_retry",
+        "A shared photo copy changed. Please retry issuance.",
+    )
     REPORT_SELECTION_OUTDATED = (
         "report.selection_outdated",
         "The saved selection no longer matches the inspection data.",
@@ -278,6 +298,10 @@ class ErrorCode(DescribedStrEnum):
     PROJECT_COMPANY_ROLE_REASON_REQUIRED = (
         "project.company_role_reason_required",
         "Changing the company role requires a change reason.",
+    )
+    PROJECT_COMPANY_REVISION_CONFLICT = (
+        "project.company_revision_conflict",
+        "專案相關公司已由其他人修改，請重新載入後再儲存。",
     )
     PROJECT_MEMBER_CONFLICT = (
         "project.member_conflict",

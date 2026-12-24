@@ -15,6 +15,7 @@ export interface UserDeleteImpact {
 export interface CompanyDeleteImpact {
   employee_count: number
   report_project_count: number
+  project_company_count: number
   unfinished_assignments: number
   sole_project_manager: boolean
   reference_count: number
@@ -85,6 +86,8 @@ export async function getCompanyDeleteImpact(
     typeof result !== 'object' ||
     !('employee_count' in result) ||
     !isNonNegativeInteger(result.employee_count) ||
+    !('project_company_count' in result) ||
+    !isNonNegativeInteger(result.project_company_count) ||
     !('report_project_count' in result) ||
     !isNonNegativeInteger(result.report_project_count) ||
     !('unfinished_assignments' in result) ||
@@ -99,6 +102,7 @@ export async function getCompanyDeleteImpact(
   return {
     employee_count: result.employee_count,
     report_project_count: result.report_project_count,
+    project_company_count: result.project_company_count,
     unfinished_assignments: result.unfinished_assignments,
     sole_project_manager: result.sole_project_manager,
     reference_count: result.reference_count,
