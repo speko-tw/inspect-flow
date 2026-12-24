@@ -15,8 +15,10 @@ from typing import Any, cast
 from docx import Document
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.opc.oxml import serialize_part_xml
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.oxml.parser import parse_xml
 from docx.shared import Cm, Inches, Pt
 from docx.styles.style import ParagraphStyle
 from docx.table import Table, _Row
@@ -553,10 +555,13 @@ def _uses_item_fields(elements, container) -> bool:
                 match.group(1).strip() for match in FIELD_RE.finditer(text)
             }:
                 return True
-            if any(
-                _uses_item_fields(cell.iterchildren(qn("w:tbl")), container)
+            nested = [
+                block
                 for cell in cells
-            ):
+                for block in _container_blocks(cell)
+                if block.tag == qn("w:tbl")
+            ]
+            if _uses_item_fields(nested, container):
                 return True
     return False
 
@@ -1626,6 +1631,25 @@ def _render_builtin_report(
     return document
 
 
+def _clear_template_identity(document, model) -> None:
+    """正式檔會交給業主，不帶出製作樣板的人與公司；標題改用報告名稱。"""
+    report = model.get("report", {})
+    properties = document.core_properties
+    properties.author = ""
+    properties.last_modified_by = ""
+    properties.title = _text(
+        report.get("name") or report.get("document_number")
+    )[:200]
+    for part in document.part.package.iter_parts():
+        if part.partname != "/docProps/app.xml":
+            continue
+        root = parse_xml(part.blob)
+        for element in list(root):
+            if etree.QName(element).localname in {"Company", "Manager"}:
+                root.remove(element)
+        part._blob = serialize_part_xml(root)
+
+
 def _watermarks(document):
     """RPT-R13：每種頁首皆含淡斜浮水印，正式文件從原樣板重產。"""
     seen = set()
@@ -1745,6 +1769,7 @@ def render_report_docx(
         _render_body(document, context, fields, photo_bytes, preview)
         for part in others:
             _render_container(part, context, fields, photo_bytes, preview)
+        _clear_template_identity(document, model)
     # 複製列也會複製 drawing ID；重新配號避免 Word 修復文件。
     drawing_id = 0
     for part in _parts(document):

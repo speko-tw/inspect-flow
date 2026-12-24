@@ -1,6 +1,7 @@
 """RPT-R06／R08：檢查通過的樣板，產製時不得默默印成空白。"""
 
 from io import BytesIO
+from zipfile import ZipFile
 
 import pytest
 from docx import Document
@@ -247,3 +248,42 @@ def test_example_template_passes_the_check_and_prints_each_item():
     assert "{{" not in text
     assert text.count("地下室防水層施作|查核位置") == 1
     assert text.count("給水管試壓|查核位置") == 1
+
+
+def test_output_does_not_carry_the_template_authors_details():
+    """正式檔會交給業主：不得帶出製作樣板的人與公司，標題用報告名稱。"""
+    document = _base()
+    properties = document.core_properties
+    properties.author = "樣板製作者"
+    properties.last_modified_by = "樣板修改者"
+    properties.title = "樣板檔名"
+    package = document.part.package
+    assert package is not None
+    app = next(
+        part
+        for part in package.iter_parts()
+        if part.partname == "/docProps/app.xml"
+    )
+    app._blob = app.blob.replace(
+        b"</Properties>",
+        "<Company>樣板公司</Company><Manager>樣板主管</Manager>"
+        "</Properties>".encode(),
+    )
+    content = _docx_bytes(document)
+    assert "樣板公司" in _member(content, "docProps/app.xml")
+
+    output = render_template_preview(content)
+
+    rendered = Document(BytesIO(output)).core_properties
+    assert (rendered.author, rendered.last_modified_by) == ("", "")
+    assert rendered.title == "地下室防水層施作 自主檢查報告"
+    metadata = "".join(
+        _member(output, name)
+        for name in ("docProps/app.xml", "docProps/core.xml")
+    )
+    assert "樣板" not in metadata
+
+
+def _member(content: bytes, name: str) -> str:
+    with ZipFile(BytesIO(content)) as archive:
+        return archive.read(name).decode("utf-8")
