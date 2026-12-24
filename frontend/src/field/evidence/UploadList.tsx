@@ -76,8 +76,8 @@ export function UploadList({
               <p className="evidence-upload-title">
                 {entry.caption || '未填註記的照片'}
               </p>
-              <p className="evidence-hint">
-                {entry.itemTitle}・{entry.targetText}
+              <p className="evidence-hint evidence-upload-target">
+                <strong>{entry.targetText}</strong>・屬於{entry.itemTitle}
               </p>
               <p
                 className={
@@ -125,8 +125,8 @@ export function UploadList({
                 variant="danger"
               >
                 <p>
-                  這張照片還沒有上傳（{entry.itemTitle}・{entry.targetText}
-                  ）。捨棄後無法找回，需要時請重新拍攝。
+                  這張照片還沒有上傳（{entry.targetText}・屬於
+                  {entry.itemTitle}）。捨棄後無法找回，需要時請重新拍攝。
                 </p>
               </ConfirmBox>
             )}

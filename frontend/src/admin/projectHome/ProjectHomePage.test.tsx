@@ -86,6 +86,7 @@ function summary(overrides: Partial<WorkflowSummary> = {}): WorkflowSummary {
       'inspection_plan.read',
       'inspection_plan.create',
       'inspection_task.read',
+      'inspection_task.create',
       'inspection_task.dispatch',
     ],
     ...overrides,
@@ -277,6 +278,7 @@ describe('project home', () => {
     ['add_members', '加入專案成員'],
     ['add_inspection_items', '新增查核項目'],
     ['create_plan', '新增第一份查核計畫'],
+    ['create_tasks', '建立查核任務'],
     ['dispatch_draft_tasks', '完成草稿任務並派出'],
   ] as const)('外部協作看不到「%s」的寫入入口', async (step, label) => {
     mocks.getProject.mockResolvedValue(project)
@@ -310,6 +312,7 @@ describe('project home', () => {
   it.each([
     ['add_members', 'project_member.manage', '/members'],
     ['create_plan', 'inspection_plan.create', '/planning'],
+    ['create_tasks', 'inspection_task.create', '/planning'],
     ['dispatch_draft_tasks', 'inspection_task.dispatch', '/planning'],
   ] as const)('「%s」只在有 %s 時顯示入口', async (step, code, suffix) => {
     mocks.getProject.mockResolvedValue(project)
@@ -759,6 +762,7 @@ describe('project home', () => {
     ['add_members', '加入專案成員', '前往加入專案成員'],
     ['add_inspection_items', '新增查核項目', '前往新增查核項目'],
     ['create_plan', '新增第一份查核計畫', '前往新增查核計畫'],
+    ['create_tasks', '建立查核任務', '前往建立查核任務'],
     ['dispatch_draft_tasks', '完成草稿任務並派出', '前往完成草稿任務並派出'],
     ['complete_reinspection', '追蹤任務進度', '前往追蹤任務進度'],
   ] as const)('uses primary step %s', async (code, label, action) => {

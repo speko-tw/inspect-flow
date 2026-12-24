@@ -45,6 +45,11 @@ const STEP_CONTENT: Record<
     action: '前往新增查核計畫',
     suffix: '/planning',
   },
+  create_tasks: {
+    label: '建立查核任務',
+    action: '前往建立查核任務',
+    suffix: '/planning',
+  },
   dispatch_draft_tasks: {
     label: '完成草稿任務並派出',
     action: '前往完成草稿任務並派出',
@@ -74,6 +79,7 @@ const STEP_CONTENT: Record<
 const STEP_PERMISSION: Partial<Record<WorkflowStepCode, string>> = {
   add_members: 'project_member.manage',
   create_plan: 'inspection_plan.create',
+  create_tasks: 'inspection_task.create',
   dispatch_draft_tasks: 'inspection_task.dispatch',
   create_report: 'report.generate',
 }

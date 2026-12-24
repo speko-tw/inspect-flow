@@ -477,3 +477,18 @@ button.thumb-image {
 .evidence-album .confirm-box {
   scroll-margin-block-end: calc(var(--field-action-bar-height, 80px) + 24px);
 }
+
+/* #1267：歸屬摘要以項次名稱為主；多個項次或名稱很長時自動換行不破版。 */
+.evidence-album-target {
+  font-weight: 600;
+}
+.evidence-target-summary,
+.evidence-upload-target {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.evidence-target-item {
+  color: var(--text-muted, inherit);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}

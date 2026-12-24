@@ -281,7 +281,7 @@ export function AlbumSelection({
       <h2 ref={heading} tabIndex={-1}>
         確認相簿照片（{rows.length} 張）
       </h2>
-      <p>查核項目：{item.title}</p>
+      <p className="evidence-target-item">屬於查核項目：{item.title}</p>
       <p>
         照片張數不設上限；一次只處理一張、最多同時上傳兩張。 單張上傳上限預設
         30 MB，格式與大小仍由伺服器檢查。
@@ -307,7 +307,7 @@ export function AlbumSelection({
             <p>
               第 {row.id + 1} 張：{row.file.name}
             </p>
-            <p>
+            <p className="evidence-album-target">
               對應：
               {valuesOf(row).overview
                 ? '總覽照片'

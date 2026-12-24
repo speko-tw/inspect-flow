@@ -288,6 +288,70 @@ describe('現場逐項結果', () => {
     expect(onCapture).toHaveBeenCalledWith(origin, 'camera')
   })
 
+  it('#1267 在項次 2 把照片改歸項次 1，成功訊息寫項次 1', async () => {
+    const coverage = {
+      ...COVERAGE,
+      items: COVERAGE.items.map((item) => ({ ...item, item_id: 'item-1' })),
+    }
+    renderResults(
+      twoPointTask,
+      vi.fn(async () => Response.json(twoPointTable)),
+      undefined,
+      coverage,
+      false,
+      undefined,
+      undefined,
+      {
+        target: { itemId: 'item-1', pointIds: ['point-1'], overview: false },
+        originTarget: {
+          itemId: 'item-1',
+          pointIds: ['point-2'],
+          overview: false,
+        },
+        text: '照片已上傳。',
+      },
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^開始作答，項次 2：/ }),
+    )
+    const notice = await screen.findByText(/^照片已上傳：項次 1/)
+    expect(notice).toBeVisible()
+    expect(notice.textContent).not.toMatch(/項次 2/)
+  })
+
+  it('#1267 一張照片歸多個項次時列出全部實際歸屬', async () => {
+    const coverage = {
+      ...COVERAGE,
+      items: COVERAGE.items.map((item) => ({ ...item, item_id: 'item-1' })),
+    }
+    renderResults(
+      twoPointTask,
+      vi.fn(async () => Response.json(twoPointTable)),
+      undefined,
+      coverage,
+      false,
+      undefined,
+      undefined,
+      {
+        target: {
+          itemId: 'item-1',
+          pointIds: ['point-1', 'point-2'],
+          overview: false,
+        },
+        originTarget: {
+          itemId: 'item-1',
+          pointIds: ['point-2'],
+          overview: false,
+        },
+        text: '照片已上傳。',
+      },
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^開始作答，項次 2：/ }),
+    )
+    expect(await screen.findByText(/^照片已上傳：項次 1、2/)).toBeVisible()
+  })
+
   it('NA 項次的上傳提示維持照片選填文案', async () => {
     const origin = {
       itemId: 'item-1',

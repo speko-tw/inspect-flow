@@ -326,11 +326,45 @@ def get_project_workflow_summary(
         )
 
     unreported_count = count_unreported_completed_tasks(session, project_id)
+    # #1267：有項目與可新增任務的計畫、卻沒有任何未取消任務時，提示建立
+    # 任務。只對能建立任務者計算：總數不受任務可見性過濾，其餘人回 0，
+    # 不洩漏他們看不到的任務數。結案與封存專案不再新增任務。
+    can_create_tasks = access.is_admin or (
+        "inspection_task.create" in access.project_permissions
+    )
+    open_plan_count = (
+        session.scalar(
+            select(func.count(InspectionPlan.id)).where(
+                InspectionPlan.project_id == project_id,
+                InspectionPlan.is_archived.is_(False),
+            )
+        )
+        or 0
+    )
+    live_task_count = (
+        session.scalar(
+            select(func.count(InspectionTask.id)).where(
+                InspectionTask.project_id == project_id,
+                InspectionTask.status != "CANCELLED",
+            )
+        )
+        or 0
+        if can_create_tasks
+        else 0
+    )
+    create_tasks_pending = (
+        can_create_tasks
+        and project.lifecycle_state == "ACTIVE"
+        and item_count > 0
+        and open_plan_count > 0
+        and live_task_count == 0
+    )
     # IP-R30：準備工作以缺少資料為待辦，派出／重查則以尚有工作為待辦。
     step_data = (
         ("add_members", member_count, member_count == 0),
         ("add_inspection_items", item_count, item_count == 0),
         ("create_plan", plan_count, plan_count == 0),
+        ("create_tasks", live_task_count, create_tasks_pending),
         ("dispatch_draft_tasks", draft_count, draft_count > 0),
         (
             "complete_reinspection",

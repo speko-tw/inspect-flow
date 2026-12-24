@@ -553,29 +553,53 @@ export default function FieldResults({
           photoOrigin.pointIds.includes(point.pointId),
       )
     : undefined
-  const photoOriginCoverage = photoOriginPoint
-    ? coverage?.items
-        .find((item) => item.item_id === photoOriginPoint.itemId)
-        ?.points.find((point) => point.id === photoOriginPoint.pointId)
-    : undefined
-  const photoOriginIsNa =
+  // #1267：訊息寫照片實際歸屬的項次，不是使用者當時所在的項次；
+  // 「本項照片還差幾張」仍對應目前頁面（來源項次），歸屬不含來源時
+  // 只有單一項次才改用該項次的張數。
+  const photoTargetPoints = (photoNotice?.target.pointIds ?? []).flatMap(
+    (pointId) =>
+      points.filter(
+        (point) =>
+          point.itemId === photoNotice?.target.itemId &&
+          point.pointId === pointId,
+      ),
+  )
+  const photoStatusPoint =
     photoOriginPoint &&
-    screen === 'answer' &&
-    current?.pointId === photoOriginPoint.pointId &&
-    draft.outcome === 'NA'
-      ? true
-      : photoOriginPoint?.result?.outcome === 'NA'
-  const photoOriginStatus = photoOriginIsNa
-    ? '本項照片選填'
-    : photoOriginCoverage?.missing_count
-      ? `本項照片還差 ${photoOriginCoverage.missing_count} 張`
-      : '本項照片已齊'
+    photoTargetPoints.some(
+      (point) => point.pointId === photoOriginPoint.pointId,
+    )
+      ? photoOriginPoint
+      : photoTargetPoints.length === 1
+        ? photoTargetPoints[0]
+        : undefined
+  const statusFor = (point: typeof photoOriginPoint) => {
+    if (!point) return ''
+    const coveragePoint = coverage?.items
+      .find((item) => item.item_id === point.itemId)
+      ?.points.find((entry) => entry.id === point.pointId)
+    const notApplicable =
+      screen === 'answer' &&
+      current?.pointId === point.pointId &&
+      draft.outcome === 'NA'
+        ? true
+        : point.result?.outcome === 'NA'
+    return notApplicable
+      ? '本項照片選填'
+      : coveragePoint?.missing_count
+        ? `本項照片還差 ${coveragePoint.missing_count} 張`
+        : '本項照片已齊'
+  }
+  const photoOriginStatus = statusFor(photoOriginPoint)
+  const photoTargetStatus = statusFor(photoStatusPoint)
   const photoNoticeText = !photoNotice
     ? ''
     : photoNotice.target.overview && photoOriginPoint
       ? `總覽照片已上傳；${photoOriginStatus}`
-      : photoOriginPoint
-        ? `照片已上傳：項次 ${photoOriginPoint.sequence}，${photoOriginStatus}`
+      : photoTargetPoints.length > 0
+        ? `照片已上傳：項次 ${photoTargetPoints
+            .map((point) => point.sequence)
+            .join('、')}${photoTargetStatus ? `，${photoTargetStatus}` : ''}`
         : photoNotice.target.overview
           ? '總覽照片已上傳。'
           : photoNotice.text

@@ -10,6 +10,7 @@ export interface WorkflowStep {
     | 'add_members'
     | 'add_inspection_items'
     | 'create_plan'
+    | 'create_tasks'
     | 'dispatch_draft_tasks'
     | 'complete_reinspection'
     | 'create_report'
