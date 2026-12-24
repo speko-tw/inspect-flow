@@ -46,6 +46,10 @@ function selectedPoints(item: SelectableItem) {
   )
 }
 
+function hasSelectedScope(item: SelectableItem) {
+  return item.points.length === 0 || selectedPoints(item).length > 0
+}
+
 function selectedPhotos(item: SelectableItem) {
   return item.photos.filter(
     (photo) =>
@@ -97,7 +101,7 @@ function contentCounts(
  */
 function summarize(items: SelectableItem[]) {
   const selected = items.filter(
-    (item) => item.selected && selectedPoints(item).length > 0,
+    (item) => item.selected && hasSelectedScope(item),
   )
   const photoIds = new Set(
     selected.flatMap((item) => selectedPhotos(item).map((photo) => photo.id)),
@@ -318,7 +322,7 @@ export function ReportSourcePicker({
     () =>
       new Set(
         items
-          .filter((item) => item.selected && selectedPoints(item).length > 0)
+          .filter((item) => item.selected && hasSelectedScope(item))
           .map((item) => item.inspection_level),
       ),
     [items],
@@ -794,9 +798,7 @@ export function ReportSourcePicker({
           disabled={!canGenerate || totals.items === 0 || generating}
           onClick={() =>
             void onContinue(
-              items.filter(
-                (item) => item.selected && selectedPoints(item).length > 0,
-              ),
+              items.filter((item) => item.selected && hasSelectedScope(item)),
               excludedCaptionIds,
             ).then((proceed) => {
               if (proceed) leave.allowNavigation(proceed)
@@ -862,7 +864,6 @@ function ReportItem({
   onToggle: () => void
 }) {
   const itemCheckbox = useRef<HTMLInputElement>(null)
-  const pickedPoints = selectedPoints(item)
   const counts = contentCounts(item, excludedCaptionIds)
   const partial = item.selected && counts.selected < counts.total
   useEffect(() => {
@@ -876,7 +877,7 @@ function ReportItem({
       <label className="report-preview-item-main">
         <input
           aria-checked={partial ? 'mixed' : item.selected}
-          checked={item.selected && pickedPoints.length > 0}
+          checked={item.selected && hasSelectedScope(item)}
           disabled={!item.eligible}
           onChange={(event) => onSelect(event.target.checked)}
           ref={itemCheckbox}

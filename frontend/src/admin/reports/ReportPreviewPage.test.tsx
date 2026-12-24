@@ -757,7 +757,7 @@ describe('ReportSourcePicker report resume', () => {
   it('does not check an item that became reinspection and says it was removed', async () => {
     resume(['1', '3'])
     await screen.findByText('查核項目 1', { selector: 'strong' })
-    expect(within(itemRow('1')).getByRole('checkbox')).toBeChecked()
+    expect(within(itemRow('1')).getAllByRole('checkbox')[0]).toBeChecked()
     expect(within(itemRow('3')).getByRole('checkbox')).not.toBeChecked()
     expect(selectedItemCount()).toHaveTextContent('1')
     expect(
@@ -816,6 +816,82 @@ describe('ReportSourcePicker report resume', () => {
       'inspection_point:point-1b': false,
     })
     picker.unmount()
+  })
+
+  it('allows an originally point-free source item to continue', async () => {
+    const item = { ...source('9'), points: [], photos: [] }
+    vi.mocked(getReportPreviewSources).mockResolvedValue({ items: [item] })
+    render(page('project-1', true))
+    fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
+    await screen.findByText('查核項目 9', { selector: 'strong' })
+
+    const itemCheckbox = within(itemRow('9')).getByRole('checkbox')
+    fireEvent.click(itemCheckbox)
+    expect(itemCheckbox).toBeChecked()
+    expect(
+      screen.getByRole('button', { name: '下一步：填寫報告資料' }),
+    ).toBeEnabled()
+    expect(
+      screen.queryByText('這個項目沒有勾選任何項次，因此不會放進報告。'),
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(
+      screen.getByRole('button', { name: '下一步：填寫報告資料' }),
+    )
+    await waitFor(() => expect(onContinue).toHaveBeenCalled())
+    expect(onContinue.mock.calls[0][0]).toEqual([
+      expect.objectContaining({ id: '9', points: [] }),
+    ])
+  })
+
+  it('blocks only after every source point is individually excluded', async () => {
+    const item = source('1')
+    item.points.push({
+      ...item.points[0],
+      id: 'point-1b',
+      sequence: 2,
+      result_id: 'result-1b',
+      measurement_ids: ['measurement-1b'],
+    })
+    vi.mocked(getReportPreviewSources).mockResolvedValue({ items: [item] })
+    render(
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            {
+              path: '/projects/:projectId/reports',
+              element: (
+                <ReportPreviewPage
+                  canGenerate
+                  initialSelections={['1']}
+                  onContinue={onContinue}
+                  onReturn={() => {}}
+                />
+              ),
+            },
+          ],
+          { initialEntries: ['/projects/project-1/reports'] },
+        )}
+      />,
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /展開項次與照片/ }),
+    )
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /第 1 項次$/ }))
+    expect(within(itemRow('1')).getAllByRole('checkbox')[0]).toBeChecked()
+    expect(
+      screen.queryByText('這個項目沒有勾選任何項次，因此不會放進報告。'),
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /第 2 項次$/ }))
+    expect(within(itemRow('1')).getAllByRole('checkbox')[0]).not.toBeChecked()
+    expect(
+      screen.getByText('這個項目沒有勾選任何項次，因此不會放進報告。'),
+    ).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: '下一步：填寫報告資料' }),
+    ).toBeDisabled()
   })
 
   it('shows a local note when a nonconforming point is excluded', async () => {
