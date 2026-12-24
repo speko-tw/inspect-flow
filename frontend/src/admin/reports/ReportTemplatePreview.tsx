@@ -1,11 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { Notice } from '../../ui/Notice'
-import {
-  loadTemplatePreview,
-  templateError,
-  templateFileUrl,
-} from './ReportTemplateApi'
+import { loadTemplatePreview, templateError } from './ReportTemplateApi'
 
 /** RPT-AC06：預覽失敗就在按鈕附近解釋，不把 JSON 錯誤塞進 PDF 視窗。 */
 export function ReportTemplatePreview({
@@ -71,21 +67,21 @@ export function ReportTemplatePreview({
           </button>
         </Notice>
       ) : url ? (
-        <iframe title={`v${version} 合成資料預覽`} src={url} />
+        <>
+          <iframe title={`v${version} 合成資料預覽`} src={url} />
+          {/* 開同一份成品，不再向後端要一次：重印要再等一次，同一人同時
+              只能印一份，撞到時新分頁只會看到錯誤代碼。 */}
+          <p>
+            <a href={url} target="_blank" rel="noreferrer">
+              另開預覽 PDF
+            </a>
+          </p>
+        </>
       ) : (
         <Notice variant="info" autoReveal={false}>
           正在用示範資料試印，通常需要幾秒…
         </Notice>
       )}
-      <p>
-        <a
-          href={templateFileUrl(templateId, versionId, true)}
-          target="_blank"
-          rel="noreferrer"
-        >
-          另開預覽 PDF
-        </a>
-      </p>
     </>
   )
 }
