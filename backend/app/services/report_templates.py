@@ -4,21 +4,23 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import re
-from datetime import timedelta
+import math
+import unicodedata
+from collections.abc import Sequence
+from datetime import datetime, timedelta
 from io import BytesIO
 from typing import BinaryIO
 from uuid import UUID
 
-from docx import Document
-from docx.oxml.ns import qn
-from sqlalchemy import delete, event, func, select
+from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.clock import utc_now
+from app.models import User
 from app.models.reports import (
     Report,
+    ReportGenerationAttempt,
     ReportTemplate,
     ReportTemplateLease,
     ReportTemplateVersion,
@@ -29,6 +31,8 @@ from app.report_template_syntax import (
     parse_template,
 )
 from app.services.audit import record_audit_event
+from app.services.report_numbering import has_control_text
+from app.services.report_state import lock_template_row
 from app.storage.base import Storage
 
 logger = logging.getLogger(__name__)
@@ -436,6 +440,12 @@ FIELD_CATALOG = {
 REQUIRED_FIELDS = frozenset({"工程名稱", "文件編號"})
 
 
+# 還沒定案的報告；移除樣板版本只會動到這些。
+_OPEN_REPORT_STATES = ("DRAFT", "GENERATING", "PENDING_ISSUE")
+_ISSUED_REPORT_STATES = ("ISSUED", "SUPERSEDED")
+MAX_CHANGE_NOTE = 500
+
+
 class ReportTemplateError(ValueError):
     """樣板名稱、版本或欄位映射不符合契約。"""
 
@@ -443,6 +453,57 @@ class ReportTemplateError(ValueError):
         self.code = code
         self.hint = TEMPLATE_ERROR_HINTS[code]
         super().__init__(f"{code}；{self.hint}")
+
+
+class TemplateVersionBusyError(ReportTemplateError):
+    """版本仍被占用；附上最晚何時可再試，不帶任何報告內容。"""
+
+    def __init__(self, retry_at: datetime | None, now: datetime) -> None:
+        super().__init__("TEMPLATE_VERSION_BUSY")
+        self.retry_at = retry_at
+        self.retry_after_seconds: int | None = None
+        if retry_at is not None:
+            self.retry_after_seconds = max(
+                1, math.ceil((retry_at - now).total_seconds())
+            )
+            minutes = math.ceil(self.retry_after_seconds / 60)
+            self.hint = (
+                "有人正在用這版樣板產生、核發、預覽或下載檔案，"
+                "通常很快就完成，請稍等再試。"
+                f"若對方中途斷線，最晚 {minutes} 分鐘後就可以移除"
+            )
+
+
+def _clean_name(name: str) -> str:
+    """去除首尾空白；拒絕換行、控制字元與整串都看不見的名稱。"""
+    cleaned = name.strip()
+    visible = any(
+        unicodedata.category(char) not in {"Cc", "Cf", "Zs", "Zl", "Zp"}
+        for char in cleaned
+    )
+    if (
+        not visible
+        or len(cleaned) > 200
+        or has_control_text(cleaned)
+        or any(unicodedata.category(c) in {"Zl", "Zp"} for c in cleaned)
+    ):
+        raise ReportTemplateError("INVALID_TEMPLATE_NAME")
+    return cleaned
+
+
+def _check_description(description: str) -> None:
+    # NUL 會讓 PostgreSQL 寫入失敗；換行與跳格在說明裡是正常內容。
+    if len(description) > 2000 or has_control_text(
+        description, allow_whitespace=True
+    ):
+        raise ReportTemplateError("INVALID_TEMPLATE_NAME")
+
+
+def _check_change_note(note: str) -> None:
+    if len(note) > MAX_CHANGE_NOTE or has_control_text(
+        note, allow_whitespace=True
+    ):
+        raise ReportTemplateError("INVALID_CHANGE_NOTE")
 
 
 def _cleanup_storage(session: Session) -> None:
@@ -544,14 +605,21 @@ def create_template_version(
     template_id: UUID | None = None,
     description: str = "",
     is_builtin: bool = False,
+    is_system: bool = False,
+    change_note: str = "",
     upload_request_id: UUID | None = None,
     actor_id: UUID,
 ) -> tuple[ReportTemplate, ReportTemplateVersion]:
-    """驗證後新增不可變樣板版本；失敗時清理已保存 DOCX。"""
+    """驗證後新增不可變樣板版本；失敗時清理已保存 DOCX。
+
+    ``is_builtin`` 建立內建樣板；其第一版與 ``is_system`` 的後續版本是
+    系統出貨版面，管理者上傳的版本兩者皆為 False。
+    """
     if db.in_nested_transaction():
         raise ReportTemplateError("NESTED_TRANSACTION_UNSUPPORTED")
-    if not name.strip() or len(name) > 200 or len(description) > 2000:
-        raise ReportTemplateError("INVALID_TEMPLATE_NAME")
+    name = _clean_name(name)
+    _check_description(description)
+    _check_change_note(change_note)
     raw = (
         content
         if isinstance(content, bytes)
@@ -583,7 +651,7 @@ def create_template_version(
     try:
         if template_id is None:
             template = ReportTemplate(
-                name=name.strip(),
+                name=name,
                 description=description,
                 is_builtin=is_builtin,
                 created_by=actor_id,
@@ -593,16 +661,7 @@ def create_template_version(
             db.flush()
             version = 1
         else:
-            template = db.execute(
-                select(ReportTemplate)
-                .where(
-                    ReportTemplate.id == template_id,
-                    ReportTemplate.project_id.is_(None),
-                )
-                .with_for_update()
-            ).scalar_one_or_none()
-            if template is None:
-                raise ReportTemplateError("TEMPLATE_NOT_FOUND")
+            template = _lock_global_template(db, template_id)
             if upload_request_id is not None:
                 existing = db.scalar(
                     select(ReportTemplateVersion).where(
@@ -638,6 +697,8 @@ def create_template_version(
             mapping_json=_mapping_json(syntax),
             upload_request_id=upload_request_id,
             content_sha256=digest,
+            is_system=is_builtin or is_system,
+            change_note=change_note,
             created_by=actor_id,
             updated_by=actor_id,
         )
@@ -666,7 +727,7 @@ def create_template_version(
                 and db.scalar(
                     select(ReportTemplate.id).where(
                         ReportTemplate.project_id.is_(None),
-                        ReportTemplate.name == name.strip(),
+                        ReportTemplate.name == name,
                     )
                 )
                 is not None
@@ -693,63 +754,228 @@ def create_template_version(
         raise
 
 
+def _lock_global_template(db: Session, template_id: UUID) -> ReportTemplate:
+    """鎖住全域樣板列；不存在或屬於專案時一律當作找不到。"""
+    template = lock_template_row(db, template_id)
+    if template is None or template.project_id is not None:
+        raise ReportTemplateError("TEMPLATE_NOT_FOUND")
+    return template
+
+
+def _latest_system_version_id(db: Session, template_id: UUID) -> UUID | None:
+    """這份內建樣板裡，系統最後出貨且尚未移除的版本。"""
+    return db.scalar(
+        select(ReportTemplateVersion.id)
+        .where(
+            ReportTemplateVersion.template_id == template_id,
+            ReportTemplateVersion.is_system.is_(True),
+            ReportTemplateVersion.removed_at.is_(None),
+        )
+        .order_by(ReportTemplateVersion.version.desc())
+        .limit(1)
+    )
+
+
 def activate_template_version(
     db: Session, *, template_id: UUID, version_id: UUID, actor_id: UUID
 ) -> ReportTemplate:
-    """只切換同一樣板擁有的不可變版本。"""
-    template = db.execute(
-        select(ReportTemplate)
-        .where(
-            ReportTemplate.id == template_id,
-            ReportTemplate.project_id.is_(None),
-        )
-        .with_for_update()
-    ).scalar_one_or_none()
-    version = db.get(ReportTemplateVersion, version_id)
-    if template is None or version is None:
+    """只切換同一樣板擁有的不可變版本。
+
+    內建樣板另外記住這是不是管理者的選擇：選了系統最新版面以外的版本，
+    之後系統更新就不再自動更換；選回系統最新版面即恢復自動跟著更新。
+    """
+    template = _lock_global_template(db, template_id)
+    version = db.get(ReportTemplateVersion, version_id, populate_existing=True)
+    if version is None:
         raise ReportTemplateError("TEMPLATE_NOT_FOUND")
     if version.template_id != template.id:
         raise ReportTemplateError("VERSION_OWNER_MISMATCH")
     if version.removed_at is not None:
         raise ReportTemplateError("TEMPLATE_VERSION_REMOVED")
     template.active_version_id = version.id
+    if template.is_builtin:
+        template.version_chosen_at = (
+            None
+            if version.id == _latest_system_version_id(db, template.id)
+            else utc_now()
+        )
     template.updated_by = actor_id
     db.flush()
     return template
 
 
-def list_global_templates(db: Session) -> list[dict[str, object]]:
-    """列出全域樣板及目前啟用版本，不含專案範圍樣板。"""
+def follow_system_version(
+    db: Session, version: ReportTemplateVersion, *, actor_id: UUID
+) -> bool:
+    """讓沒有自選的內建樣板改用系統版面；管理者剛選過就不動，回傳 False。"""
+    template = _lock_global_template(db, version.template_id)
+    if template.version_chosen_at is not None:
+        return False
+    if template.active_version_id != version.id:
+        template.active_version_id = version.id
+        template.updated_by = actor_id
+        db.flush()
+    return True
+
+
+def _usable_builtin_versions(
+    db: Session,
+) -> list[tuple[ReportTemplate, ReportTemplateVersion]]:
+    return [
+        (template, version)
+        for template, version in db.execute(
+            select(ReportTemplate, ReportTemplateVersion)
+            .join(
+                ReportTemplateVersion,
+                ReportTemplateVersion.id == ReportTemplate.active_version_id,
+            )
+            .where(
+                ReportTemplate.project_id.is_(None),
+                ReportTemplate.is_builtin.is_(True),
+                ReportTemplateVersion.removed_at.is_(None),
+            )
+        )
+    ]
+
+
+def chosen_builtin_version(db: Session) -> ReportTemplateVersion | None:
+    """管理者自選的內建版本；從 v0.7.4 升級的站台可能有兩份，取最後選的。"""
+    chosen = [
+        (template.version_chosen_at, version)
+        for template, version in _usable_builtin_versions(db)
+        if template.version_chosen_at is not None
+    ]
+    return max(chosen, key=lambda row: row[0])[1] if chosen else None
+
+
+def default_builtin_version(db: Session) -> ReportTemplateVersion | None:
+    """沒有指定樣板時會採用的內建版本；只讀資料庫，不補建。"""
+    chosen = chosen_builtin_version(db)
+    if chosen is not None:
+        return chosen
+    shipped = [
+        version
+        for _, version in _usable_builtin_versions(db)
+        if version.is_system
+    ]
+    return max(shipped, key=lambda v: (v.created_at, v.id), default=None)
+
+
+def _usage_counts(
+    db: Session, version_ids: Sequence[UUID]
+) -> dict[UUID, tuple[int, int]]:
+    """一次查出各版本的（未核發, 已核發）報告份數，查詢數與版本數無關。"""
+    counts = {version_id: [0, 0] for version_id in version_ids}
+    if not version_ids:
+        return {}
+    for version_id, status, count in db.execute(
+        select(Report.template_version_id, Report.status, func.count())
+        .where(Report.template_version_id.in_(version_ids))
+        .group_by(Report.template_version_id, Report.status)
+    ):
+        if status in _OPEN_REPORT_STATES:
+            counts[version_id][0] += count
+        elif status in _ISSUED_REPORT_STATES:
+            counts[version_id][1] += count
+    return {key: (value[0], value[1]) for key, value in counts.items()}
+
+
+def _uploader_name(user: User | None) -> str | None:
+    if user is None:
+        return None
+    return user.name_zh or ("系統管理員" if user.is_system else user.username)
+
+
+def _version_items(
+    db: Session, templates: Sequence[ReportTemplate], *, include_usage: bool
+) -> dict[UUID, list[dict[str, object]]]:
+    """各樣板的版本清單；份數是全系統資料，只在 ``include_usage`` 時給。"""
+    items: dict[UUID, list[dict[str, object]]] = {
+        template.id: [] for template in templates
+    }
+    active = {template.active_version_id for template in templates}
+    rows = db.execute(
+        select(ReportTemplateVersion, User)
+        .outerjoin(User, User.id == ReportTemplateVersion.created_by)
+        .where(ReportTemplateVersion.template_id.in_(items))
+        .order_by(ReportTemplateVersion.version)
+    ).all()
+    usage = (
+        _usage_counts(db, [row.id for row, _ in rows]) if include_usage else {}
+    )
+    for row, uploader in rows:
+        pending, issued = usage.get(row.id, (None, None))
+        items[row.template_id].append(
+            {
+                "id": row.id,
+                "version": row.version,
+                "mapping": row.mapping_json,
+                "active": row.id in active,
+                "is_system": row.is_system,
+                "change_note": row.change_note,
+                "created_at": row.created_at,
+                "created_by_name": (
+                    "系統" if row.is_system else _uploader_name(uploader)
+                ),
+                "removed_at": row.removed_at,
+                "pending_report_count": pending,
+                "issued_report_count": issued,
+            }
+        )
+    return items
+
+
+def list_global_templates(
+    db: Session, *, include_usage: bool = True
+) -> list[dict[str, object]]:
+    """列出全域樣板、版本與目前啟用版本，不含專案範圍樣板。"""
     rows = db.scalars(
         select(ReportTemplate)
         .where(ReportTemplate.project_id.is_(None))
         .order_by(ReportTemplate.name, ReportTemplate.id)
     ).all()
+    versions = _version_items(db, rows, include_usage=include_usage)
+    default = default_builtin_version(db)
     items = []
     for row in rows:
-        active = (
-            db.get(ReportTemplateVersion, row.active_version_id)
-            if row.active_version_id is not None
-            else None
+        active = next(
+            (item for item in versions[row.id] if item["active"]), None
         )
+        changed = [row.updated_at] + [
+            stamp
+            for item in versions[row.id]
+            for stamp in (item["created_at"], item["removed_at"])
+            if isinstance(stamp, datetime)
+        ]
         items.append(
             {
                 "id": row.id,
                 "name": row.name,
                 "description": row.description,
+                "metadata_revision": row.metadata_revision,
                 "is_builtin": row.is_builtin,
+                "is_default": default is not None
+                and default.template_id == row.id,
+                # 內建樣板是否跟著系統更新；自己上傳的樣板沒有這件事。
+                "follows_system": row.is_builtin
+                and row.version_chosen_at is None,
                 "active_version_id": row.active_version_id,
-                "active_version": active.version
-                if active is not None
+                "active_version": active["version"] if active else None,
+                "issued_report_count": active["issued_report_count"]
+                if active
                 else None,
-                "updated_at": row.updated_at,
+                "pending_report_count": active["pending_report_count"]
+                if active
+                else None,
+                "updated_at": max(changed),
+                "versions": versions[row.id],
             }
         )
     return items
 
 
 def list_global_template_versions(
-    db: Session, *, template_id: UUID
+    db: Session, *, template_id: UUID, include_usage: bool = True
 ) -> list[dict[str, object]]:
     """回傳單一全域樣板的版本與 mapping 中繼資料。"""
     template = db.scalar(
@@ -760,21 +986,8 @@ def list_global_template_versions(
     )
     if template is None:
         raise ReportTemplateError("TEMPLATE_NOT_FOUND")
-    rows = db.scalars(
-        select(ReportTemplateVersion)
-        .where(ReportTemplateVersion.template_id == template.id)
-        .order_by(ReportTemplateVersion.version)
-    ).all()
-    return [
-        {
-            "id": row.id,
-            "version": row.version,
-            "mapping": row.mapping_json,
-            "active": row.id == template.active_version_id,
-            "removed_at": row.removed_at,
-            "pending_report_count": pending_report_count(db, row.id),
-        }
-        for row in rows
+    return _version_items(db, [template], include_usage=include_usage)[
+        template.id
     ]
 
 
@@ -853,17 +1066,7 @@ def read_project_template_docx(
 
 def pending_report_count(db: Session, version_id: UUID) -> int:
     """計算仍引用指定版本的未核發報告。"""
-    return int(
-        db.scalar(
-            select(func.count())
-            .select_from(Report)
-            .where(
-                Report.template_version_id == version_id,
-                Report.status.not_in(("ISSUED", "SUPERSEDED", "CANCELLED")),
-            )
-        )
-        or 0
-    )
+    return _usage_counts(db, [version_id])[version_id][0]
 
 
 def update_global_template(
@@ -872,22 +1075,15 @@ def update_global_template(
     template_id: UUID,
     name: str,
     description: str,
+    expected_revision: int,
     actor_id: UUID,
 ) -> ReportTemplate:
-    """更新樣板中繼資料並寫入稽核事件。"""
-    normalized = name.strip()
-    if not normalized or len(normalized) > 200 or len(description) > 2000:
-        raise ReportTemplateError("INVALID_TEMPLATE_NAME")
-    row = db.scalar(
-        select(ReportTemplate)
-        .where(
-            ReportTemplate.id == template_id,
-            ReportTemplate.project_id.is_(None),
-        )
-        .with_for_update()
-    )
-    if row is None:
-        raise ReportTemplateError("TEMPLATE_NOT_FOUND")
+    """更新樣板中繼資料並寫入稽核事件；開啟編輯後有人改過就拒絕。"""
+    normalized = _clean_name(name)
+    _check_description(description)
+    row = _lock_global_template(db, template_id)
+    if row.metadata_revision != expected_revision:
+        raise ReportTemplateError("TEMPLATE_METADATA_CHANGED")
     before_name, before_description = row.name, row.description
     changed = []
     if row.name != normalized:
@@ -896,6 +1092,8 @@ def update_global_template(
         changed.append("description")
     row.name = normalized
     row.description = description
+    if changed:
+        row.metadata_revision += 1
     row.updated_by = actor_id
     try:
         if changed:
@@ -986,6 +1184,36 @@ def removal_impact(
     }
 
 
+def _busy_error(
+    db: Session, version_id: UUID, busy_report_ids: Sequence[UUID]
+) -> TemplateVersionBusyError | None:
+    """版本仍被讀取或產製時，回傳附有最晚可再試時間的錯誤。"""
+    now = utc_now()
+    expirations = [
+        db.scalar(
+            select(func.max(ReportTemplateLease.expires_at)).where(
+                ReportTemplateLease.version_id == version_id,
+                ReportTemplateLease.expires_at > now,
+            )
+        )
+    ]
+    if busy_report_ids:
+        expirations.append(
+            db.scalar(
+                select(
+                    func.max(ReportGenerationAttempt.lease_expires_at)
+                ).where(
+                    ReportGenerationAttempt.report_id.in_(busy_report_ids),
+                    ReportGenerationAttempt.status == "RUNNING",
+                )
+            )
+        )
+    known = [value for value in expirations if value is not None]
+    if not known and not busy_report_ids:
+        return None
+    return TemplateVersionBusyError(max(known, default=None), now)
+
+
 def remove_template_version(
     db: Session,
     storage: Storage,
@@ -997,26 +1225,29 @@ def remove_template_version(
     expected_replacement_version: int | None = None,
     expected_replacement_version_provided: bool = False,
 ) -> dict[str, object]:
-    """建立 tombstone 並重綁未核發報告，檔案於 commit 後移除。"""
-    template = db.scalar(
-        select(ReportTemplate)
+    """建立 tombstone 並重綁未核發報告，檔案於 commit 後移除。
+
+    先用獨立短交易回收已逾時的產製：程序中斷會讓報告一直停在產生中，
+    只有打開那一份報告才會解除，而範本管理者看不到是哪一份。
+    """
+    from app.services.report_generation import recover_expired_attempts
+
+    recover_expired_attempts(
+        db, actor_id=actor_id, template_version_id=version_id
+    )
+    # 沒有搶到任何產製時，回收仍可能握著報告列鎖；先結束交易，
+    # 才能維持「樣板列 → 報告列」的鎖序。
+    db.commit()
+    template = _lock_global_template(db, template_id)
+    open_reports = db.execute(
+        select(Report.id, Report.status)
         .where(
-            ReportTemplate.id == template_id,
-            ReportTemplate.project_id.is_(None),
+            Report.template_version_id == version_id,
+            Report.status.in_(_OPEN_REPORT_STATES),
         )
+        .order_by(Report.id)
         .with_for_update()
-    )
-    if template is None:
-        raise ReportTemplateError("TEMPLATE_NOT_FOUND")
-    # 先取得報告列並鎖定，再鎖版本，排序固定且移除交易不跨 Storage I/O。
-    affected = list(
-        db.scalars(
-            select(Report)
-            .where(Report.template_version_id == version_id)
-            .order_by(Report.id)
-            .with_for_update()
-        )
-    )
+    ).all()
     version = db.scalar(
         select(ReportTemplateVersion)
         .where(
@@ -1024,6 +1255,7 @@ def remove_template_version(
             ReportTemplateVersion.template_id == template_id,
         )
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if version is None:
         raise ReportTemplateError("TEMPLATE_VERSION_NOT_FOUND")
@@ -1032,26 +1264,24 @@ def remove_template_version(
     if template.active_version_id == version.id:
         raise ReportTemplateError("TEMPLATE_VERSION_ACTIVE")
     replacement = (
-        db.get(ReportTemplateVersion, template.active_version_id)
+        db.get(
+            ReportTemplateVersion,
+            template.active_version_id,
+            populate_existing=True,
+        )
         if template.active_version_id is not None
         else None
     )
     if replacement is not None and replacement.removed_at is not None:
         raise ReportTemplateError("TEMPLATE_ACTIVE_VERSION_REQUIRED")
-    has_lease = db.scalar(
-        select(ReportTemplateLease.id).where(
-            ReportTemplateLease.version_id == version.id,
-            ReportTemplateLease.expires_at > utc_now(),
-        )
+    busy = _busy_error(
+        db,
+        version.id,
+        [row.id for row in open_reports if row.status == "GENERATING"],
     )
-    if has_lease or any(report.status == "GENERATING" for report in affected):
-        raise ReportTemplateError("TEMPLATE_VERSION_BUSY")
-    editable_ids = [
-        report.id
-        for report in affected
-        if report.status not in {"ISSUED", "SUPERSEDED", "CANCELLED"}
-    ]
-    count = len(editable_ids)
+    if busy is not None:
+        raise busy
+    count = len(open_reports)
     if count and replacement is None:
         raise ReportTemplateError("TEMPLATE_ACTIVE_VERSION_REQUIRED")
     if (
@@ -1063,36 +1293,27 @@ def remove_template_version(
         != (replacement.version if replacement is not None else None)
     ):
         raise ReportTemplateError("TEMPLATE_VERSION_IMPACT_CHANGED")
-    for report in affected:
-        if report.id not in editable_ids:
-            continue
-        for key_value in (
-            report.preview_docx_storage_key,
-            report.preview_pdf_storage_key,
-        ):
-            if key_value:
-                try:
-                    db.info.setdefault(
-                        "report_template_deleted_after_commit", []
-                    ).append((storage, UUID(key_value)))
-                except ValueError:
-                    logger.warning("忽略無效預覽檔識別碼")
-    if editable_ids:
-        assert replacement is not None
-        db.query(Report).filter(Report.id.in_(editable_ids)).update(
-            {
-                Report.template_version_id: replacement.id,
-                Report.preview_stale: True,
-                Report.form_revision: Report.form_revision + 1,
-                Report.preview_docx_storage_key: None,
-                Report.preview_pdf_storage_key: None,
-                Report.preview_docx_sha256: None,
-                Report.preview_pdf_sha256: None,
-                Report.preview_docx_byte_size: None,
-                Report.preview_pdf_byte_size: None,
-            },
-            synchronize_session=False,
-        )
+    if replacement is not None and count:
+        # 比照改表單退回草稿並把舊預覽標成過期，但不加表單修訂：沒有人
+        # 改過表單，過期原因由快照與報告記錄的樣板版本不同推得。條件再帶
+        # 一次狀態與版本，已核發的紀錄無論如何都不會被改到。
+        rebound = db.execute(
+            update(Report)
+            .where(
+                Report.template_version_id == version.id,
+                Report.status.in_(("DRAFT", "PENDING_ISSUE")),
+            )
+            .values(
+                template_version_id=replacement.id,
+                status="DRAFT",
+                preview_stale=True,
+            )
+            .execution_options(synchronize_session=False)
+            .returning(Report.id)
+        ).all()
+        if len(rebound) != count:
+            raise ReportTemplateError("TEMPLATE_VERSION_IMPACT_CHANGED")
+        db.expire_all()
     key = UUID(version.docx_storage_key)
     version.removed_at = utc_now()
     record_audit_event(
@@ -1102,6 +1323,7 @@ def remove_template_version(
         before=None,
         after={
             "template_id": str(template.id),
+            "template_name": template.name,
             "version": version.version,
             "replacement_version_id": (
                 str(replacement.id) if replacement is not None else None
@@ -1137,11 +1359,7 @@ def acquire_template_lease(
         template_id is not None and version_template_id != template_id
     ):
         raise ReportTemplateError("TEMPLATE_VERSION_NOT_FOUND")
-    template = db.scalar(
-        select(ReportTemplate)
-        .where(ReportTemplate.id == version_template_id)
-        .with_for_update(read=True)
-    )
+    template = lock_template_row(db, version_template_id, shared=True)
     version = db.scalar(
         select(ReportTemplateVersion)
         .where(
@@ -1149,6 +1367,7 @@ def acquire_template_lease(
             ReportTemplateVersion.template_id == version_template_id,
         )
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if template is None or version is None:
         raise ReportTemplateError("TEMPLATE_VERSION_NOT_FOUND")
@@ -1169,78 +1388,3 @@ def release_template_lease(db: Session, lease_id: UUID) -> None:
         delete(ReportTemplateLease).where(ReportTemplateLease.id == lease_id)
     )
     db.commit()
-
-
-def synthetic_template_preview(content: bytes) -> bytes:
-    """用固定 DEMO 值替換標記，建立不含專案或報告資料的合成 DOCX。"""
-    doc = Document(BytesIO(content))
-    samples = {
-        "工程名稱": "DEMO 工程",
-        "文件編號": "DEMO-RPT-001",
-        "公司名稱": "示範公司 DEMO",
-        "公司英文名稱": "Demo Company",
-        "公司統編": "00000000",
-        "報告日期": "2026-01-01",
-        "版次": "初版",
-        "項次": "1",
-        "結果": "合格",
-        "照片註記": "DEMO 合成預覽資料",
-        "照片編號": "DEMO-PHOTO-01",
-    }
-
-    def replace_paragraph(paragraph) -> None:
-        nodes = list(paragraph._p.iter(qn("w:t")))
-        text = "".join(node.text or "" for node in nodes)
-        marker = re.compile(
-            r"\{\{\s*[#/]\s*[^{}]+\s*\}\}"
-            r"|\{\{([^{}#/]+)\}\}"
-        )
-        for match in reversed(list(marker.finditer(text))):
-            field_name = match.group(1)
-            replacement = (
-                ""
-                if field_name is None
-                else samples.get(field_name.strip(), "DEMO")
-            )
-            start, end = match.span()
-            offset = 0
-            first = None
-            prefix = ""
-            for node in nodes:
-                content = node.text or ""
-                stop = offset + len(content)
-                if offset <= start < stop:
-                    first = node
-                    prefix = content[: start - offset]
-                if first is not None and offset < end:
-                    suffix = (
-                        content[max(0, end - offset) :] if stop >= end else ""
-                    )
-                    node.text = (
-                        prefix + replacement + suffix
-                        if node is first
-                        else suffix
-                    )
-                offset = stop
-
-    def replace_table(table) -> None:
-        for row in table.rows:
-            for cell in row.cells:
-                for paragraph in cell.paragraphs:
-                    replace_paragraph(paragraph)
-                for nested in cell.tables:
-                    replace_table(nested)
-
-    for paragraph in doc.paragraphs:
-        replace_paragraph(paragraph)
-    for table in doc.tables:
-        replace_table(table)
-    for section in doc.sections:
-        for part in (section.header, section.footer):
-            for paragraph in part.paragraphs:
-                replace_paragraph(paragraph)
-            for table in part.tables:
-                replace_table(table)
-    output = BytesIO()
-    doc.save(output)
-    return output.getvalue()

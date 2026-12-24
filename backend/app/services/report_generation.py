@@ -9,10 +9,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import lru_cache
 from io import BytesIO
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
-from sqlalchemy import event, select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import event, func, select, text, update
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, defer
 
 from app.api.errors import APIError, ErrorCode
@@ -72,8 +72,9 @@ from app.services.report_state import (
 from app.services.report_templates import (
     ReportTemplateError,
     acquire_template_lease,
-    activate_template_version,
+    chosen_builtin_version,
     create_template_version,
+    follow_system_version,
     read_global_template_docx,
     read_project_template_docx,
     release_template_lease,
@@ -84,6 +85,8 @@ from app.storage import Storage
 logger = logging.getLogger(__name__)
 
 _DEMO_TEMPLATE_NAME = "通用自主檢查表"
+# 同一份內建版面只登錄一次；兩個程序同時啟動時由識別碼去重。
+_BUILTIN_UPLOAD_NAMESPACE = UUID("5d6f0f0c-2c4e-5b7c-9b43-908908908908")
 _DEMO_TEMPLATE_ZIP_TIMESTAMP = BUILTIN_TEMPLATE_ZIP_TIMESTAMP
 _CLEANUP_KEY = "report_generation_storage_cleanup"
 _SAFE_ERROR_CODES = frozenset(
@@ -189,88 +192,228 @@ def _delete_artifacts(db: Session, storage: Storage, keys: list[UUID]) -> None:
             _forget_key(db, storage, key)
 
 
+def _shipped_builtin_version(
+    db: Session, storage: Storage, content_sha256: str
+) -> ReportTemplateVersion | None:
+    """找出與目前程式內建版面內容相同、檔案仍讀得到的系統版本。
+
+    v0.7.6 以前沒有保存內容摘要，因此逐版讀檔比對；讀不到或損壞的版本
+    視同沒有，讓呼叫端重新登錄一版。
+    """
+    for version in db.scalars(
+        select(ReportTemplateVersion)
+        .join(
+            ReportTemplate,
+            ReportTemplate.id == ReportTemplateVersion.template_id,
+        )
+        .where(
+            ReportTemplate.project_id.is_(None),
+            ReportTemplate.is_builtin.is_(True),
+            ReportTemplateVersion.is_system.is_(True),
+            ReportTemplateVersion.removed_at.is_(None),
+        )
+        .order_by(
+            ReportTemplateVersion.created_at.desc(),
+            ReportTemplateVersion.id.desc(),
+        )
+    ).all():
+        if version.content_sha256 not in {None, content_sha256}:
+            continue
+        try:
+            stored = read_global_template_docx(
+                db,
+                storage,
+                template_id=version.template_id,
+                version_id=version.id,
+            )
+            identity = hashlib.sha256(
+                _canonicalize_demo_template(stored)
+            ).hexdigest()
+        except (ReportTemplateError, *DOCX_PACKAGE_ERRORS) as exc:
+            if isinstance(exc, OSError):
+                # 儲存空間暫時讀不到不等於版本損壞，不可因此重複登錄。
+                raise
+            continue
+        if identity == content_sha256:
+            return version
+    return None
+
+
+def _ship_builtin_version(
+    db: Session,
+    storage: Storage,
+    content: bytes,
+    content_sha256: str,
+    actor_id: UUID,
+) -> ReportTemplateVersion:
+    """登錄目前程式的內建版面：已有內建樣板就加一版，否則新建一份。"""
+    home = db.execute(
+        select(
+            ReportTemplate.id,
+            ReportTemplate.name,
+            func.max(ReportTemplateVersion.version),
+        )
+        .join(
+            ReportTemplateVersion,
+            ReportTemplateVersion.template_id == ReportTemplate.id,
+        )
+        .where(
+            ReportTemplate.project_id.is_(None),
+            ReportTemplate.is_builtin.is_(True),
+        )
+        .group_by(ReportTemplate.id, ReportTemplate.name)
+        .order_by(
+            func.max(ReportTemplateVersion.created_at).desc(),
+            ReportTemplate.id,
+        )
+        .limit(1)
+    ).one_or_none()
+    if home is not None:
+        template_id, name, latest = home
+        return create_template_version(
+            db,
+            storage,
+            name=name,
+            content=content,
+            template_id=template_id,
+            is_system=True,
+            change_note="系統更新內建版面",
+            # 帶上目前最大版次：同時啟動的程序算出同一個識別碼而只留一版；
+            # 舊檔損壞要重新登錄時版次已不同，仍會產生新的一版。
+            upload_request_id=uuid5(
+                _BUILTIN_UPLOAD_NAMESPACE, f"{content_sha256}:{latest}"
+            ),
+            actor_id=actor_id,
+        )[1]
+    names = set(
+        db.scalars(
+            select(ReportTemplate.name).where(
+                ReportTemplate.project_id.is_(None)
+            )
+        )
+    )
+    name = _DEMO_TEMPLATE_NAME
+    suffix = 1
+    while name in names:
+        suffix += 1
+        name = f"{_DEMO_TEMPLATE_NAME}（系統內建 {suffix}）"
+    return create_template_version(
+        db,
+        storage,
+        name=name,
+        content=content,
+        is_builtin=True,
+        change_note="系統內建版面",
+        actor_id=actor_id,
+    )[1]
+
+
+def _registered_builtin_version(
+    db: Session, storage: Storage, actor_id: UUID
+) -> ReportTemplateVersion:
+    """取得目前程式內建版面的版本，還沒登錄就登錄；不改變使用中版本。"""
+    content = _demo_template_content()
+    content_sha256 = hashlib.sha256(content).hexdigest()
+    for _ in range(8):
+        shipped = _shipped_builtin_version(db, storage, content_sha256)
+        if shipped is not None:
+            return shipped
+        try:
+            return _ship_builtin_version(
+                db, storage, content, content_sha256, actor_id
+            )
+        except ReportTemplateError as exc:
+            # 另一個程序同時登錄：重讀它的結果，不重複建立。
+            if exc.code not in {
+                "TEMPLATE_NAME_CONFLICT",
+                "TEMPLATE_VERSION_CONFLICT",
+            }:
+                raise
+    raise ReportTemplateError("TEMPLATE_NAME_CONFLICT")
+
+
 def _demo_template(
     db: Session, storage: Storage, actor_id: UUID
 ) -> ReportTemplateVersion:
-    """只重用 active bytes 與生成樣板內容身份相同的版本。"""
-    content = _demo_template_content()
-    content_sha256 = hashlib.sha256(content).hexdigest()
+    """回傳沒有指定樣板時要用的內建版本，必要時登錄目前程式的版面。
 
+    系統出貨的版面與管理者的選擇分開：管理者選過就用他選的那一版；
+    沒選過則一律跟著目前程式的內建版面，升級帶來新版面時加一版並啟用，
+    舊版本與已引用它的報告都保留。
+    """
     for _ in range(8):
-        templates = db.scalars(
-            select(ReportTemplate)
-            .where(
-                ReportTemplate.project_id.is_(None),
-                ReportTemplate.is_builtin.is_(True),
-            )
-            .order_by(ReportTemplate.name, ReportTemplate.id)
-        ).all()
-        for template in templates:
-            if template.active_version_id is None:
-                continue
-            version = db.get(ReportTemplateVersion, template.active_version_id)
-            if version is None or version.template_id != template.id:
-                continue
-            if version.removed_at is None:
-                # 內建樣板也可由管理者上傳並啟用自訂內容；使用者的
-                # 選擇優先於系統原始 demo bytes，不可自動切回或重建。
-                return version
-            try:
-                active_content = read_global_template_docx(
-                    db,
-                    storage,
-                    template_id=template.id,
-                    version_id=version.id,
-                )
-            except ReportTemplateError:
-                continue
-            try:
-                active_identity = hashlib.sha256(
-                    _canonicalize_demo_template(active_content)
-                ).hexdigest()
-            except DOCX_PACKAGE_ERRORS:
-                continue
-            if active_identity == content_sha256:
-                return version
+        chosen = chosen_builtin_version(db)
+        if chosen is not None:
+            return chosen
+        shipped = _registered_builtin_version(db, storage, actor_id)
+        template = db.get(ReportTemplate, shipped.template_id)
+        if (
+            template is not None
+            and template.active_version_id == shipped.id
+            and template.version_chosen_at is None
+        ):
+            # 平常已經在用：不必取得樣板寫鎖，讓報告可以同時建立。
+            return shipped
+        if follow_system_version(db, shipped, actor_id=actor_id):
+            return shipped
+        # 取得鎖之後才發現管理者剛選了版本：重讀一次，改用他選的。
+    raise ReportTemplateError("TEMPLATE_VERSION_CONFLICT")
 
-        names = set(
-            db.scalars(
-                select(ReportTemplate.name).where(
-                    ReportTemplate.project_id.is_(None)
-                )
-            ).all()
-        )
-        suffix = 0
-        while True:
-            suffix += 1
-            name = (
-                _DEMO_TEMPLATE_NAME
-                if suffix == 1
-                else f"{_DEMO_TEMPLATE_NAME} (built-in {suffix})"
+
+def initialize_builtin_template(
+    db: Session, storage: Storage, actor_id: UUID
+) -> None:
+    """啟動時登錄內建版面，讓選單在有人建立報告之前就看得到最新版。
+
+    管理者自選時也會登錄系統的新版面，但不啟用，留給他自己決定。
+    """
+    _demo_template(db, storage, actor_id)
+    content = _demo_template_content()
+    if chosen_builtin_version(db) is not None and not _was_shipped(
+        db, hashlib.sha256(content).hexdigest()
+    ):
+        _registered_builtin_version(db, storage, actor_id)
+
+
+def _was_shipped(db: Session, content_sha256: str) -> bool:
+    """自選期間管理者移除過這份系統版面，就不在每次啟動時又加回來。"""
+    return (
+        db.scalar(
+            select(ReportTemplateVersion.id)
+            .where(
+                ReportTemplateVersion.is_system.is_(True),
+                ReportTemplateVersion.content_sha256 == content_sha256,
+                ReportTemplateVersion.removed_at.is_not(None),
             )
-            if name not in names:
-                break
-        try:
-            template, version = create_template_version(
-                db,
-                storage,
-                name=name,
-                content=content,
-                is_builtin=True,
-                actor_id=actor_id,
-            )
-        except ReportTemplateError as exc:
-            if exc.code == "TEMPLATE_NAME_CONFLICT":
-                continue
-            raise
-        activate_template_version(
-            db,
-            template_id=template.id,
-            version_id=version.id,
-            actor_id=actor_id,
+            .limit(1)
         )
-        return version
-    raise ReportTemplateError("TEMPLATE_NAME_CONFLICT")
+        is not None
+    )
+
+
+def ship_builtin_before_use(
+    db: Session, storage: Storage, *, version_id: UUID, actor_id: UUID
+) -> None:
+    """指定內建版本建立報告前，補上啟動時沒登錄成功的最新內建版面。
+
+    補建後原本指定的版本若不再是使用中，建立報告會被拒絕並請使用者
+    重新確認樣板，不會默默用到舊版面。補建失敗不影響原本的選擇。
+    """
+    if not db.scalar(
+        select(ReportTemplate.is_builtin)
+        .join(
+            ReportTemplateVersion,
+            ReportTemplateVersion.template_id == ReportTemplate.id,
+        )
+        .where(ReportTemplateVersion.id == version_id)
+    ):
+        return
+    try:
+        _demo_template(db, storage, actor_id)
+        db.commit()
+    except (OSError, ReportTemplateError, SQLAlchemyError) as exc:
+        db.rollback()
+        logger.warning("內建樣板補建失敗 error_type=%s", type(exc).__name__)
 
 
 def _read_photos(storage: Storage, view_model: dict) -> dict[str, bytes]:
@@ -551,6 +694,7 @@ def recover_expired_attempts(
     actor_id: UUID,
     project_id: UUID | None = None,
     report_id: UUID | None = None,
+    template_version_id: UUID | None = None,
     commit: bool = True,
 ) -> int:
     """RPT-R11／R12：回收已過 lease 的 RUNNING attempt，回傳回收筆數。
@@ -562,6 +706,7 @@ def recover_expired_attempts(
     呼叫都只會回收一次、只寫一筆稽核。返回狀態與保留舊預覽的規則
     完全交給 `expire_preview`，不在此重寫。`commit=False` 供專案封存
     在持有生命週期鎖的同一交易內回收，由呼叫端一併提交。
+    ``template_version_id`` 供移除樣板版本前，只回收使用該版的報告。
     """
     now = utc_now()
     query = (
@@ -577,6 +722,8 @@ def recover_expired_attempts(
         query = query.where(Report.project_id == project_id)
     if report_id is not None:
         query = query.where(Report.id == report_id)
+    if template_version_id is not None:
+        query = query.where(Report.template_version_id == template_version_id)
     recovered = 0
     claimed_any = False
     for attempt_id, target_id in db.execute(

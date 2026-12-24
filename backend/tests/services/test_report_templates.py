@@ -26,10 +26,12 @@ from app.models import Company, User
 from app.models.audit_log import AuditLog
 from app.models.reports import (
     Report,
+    ReportGenerationAttempt,
     ReportTemplate,
     ReportTemplateLease,
     ReportTemplateVersion,
 )
+from app.services.report_template_preview import render_template_preview
 from app.services.report_templates import (
     ReportTemplateError,
     acquire_template_lease,
@@ -41,7 +43,6 @@ from app.services.report_templates import (
     read_global_template_docx,
     release_template_lease,
     remove_template_version,
-    synthetic_template_preview,
     update_global_template,
 )
 from app.storage.base import Storage
@@ -92,6 +93,7 @@ def _create_template_schema(engine: Engine) -> None:
                 ReportTemplateVersion.__table__,
                 ReportTemplateLease.__table__,
                 Report.__table__,
+                ReportGenerationAttempt.__table__,
                 AuditLog.__table__,
             ],
         ),
@@ -212,7 +214,11 @@ def test_template_check_and_editable_metadata_api_contract(db):
     db.commit()
     changed = client.patch(
         f"/reports/templates/{template_id}",
-        json={"name": "DEMO renamed", "description": "Updated"},
+        json={
+            "name": "DEMO renamed",
+            "description": "Updated",
+            "expected_revision": 1,
+        },
     )
     assert changed.status_code == 200, changed.text
     assert changed.json()["name"] == "DEMO renamed"
@@ -433,6 +439,7 @@ def test_renamed_builtin_keeps_manager_selected_active_version(db):
         template_id=template.id,
         name="DEMO builtin renamed",
         description="DEMO description",
+        expected_revision=template.metadata_revision,
         actor_id=_ACTOR,
     )
     db.commit()
@@ -534,23 +541,29 @@ def test_synthetic_preview_preserves_runs_and_inline_picture():
     Image.new("RGB", (8, 8), "navy").save(image, format="PNG")
     paragraph.add_run().add_picture(BytesIO(image.getvalue()))
     paragraph.add_run("名稱}}")
-    controls = document.add_paragraph()
+    document.add_paragraph("{{文件編號}}")
+    cell = document.add_table(rows=1, cols=1).cell(0, 0)
+    controls = cell.paragraphs[0]
     controls.add_run("{{ ")
     controls.add_run("#照片")
-    controls.add_run(" }}照片 {{ 照片編號 }} {{ ")
+    controls.add_run(" }}照片 {{ 照片編號 }} {{ 照片註記 }}{{ ")
     controls.add_run("/照片")
     controls.add_run(" }}")
     source = BytesIO()
     document.save(source)
 
-    preview = Document(BytesIO(synthetic_template_preview(source.getvalue())))
+    preview = Document(BytesIO(render_template_preview(source.getvalue())))
 
     result = preview.paragraphs[0]
     assert "DEMO 工程" in result.text
     assert any(run.bold and "粗體標籤" in run.text for run in result.runs)
     assert len(result._p.xpath(".//w:drawing")) == 1
-    text = " ".join(paragraph.text for paragraph in preview.paragraphs)
-    assert "DEMO-PHOTO-01" in text
+    rows = [row.cells[0].text for row in preview.tables[0].rows]
+    assert rows[:2] == ["照片 1 施作區域全景", "照片 2 塗膜厚度量測"]
+    assert len(rows) == 3
+    text = " ".join(
+        [paragraph.text for paragraph in preview.paragraphs] + rows
+    )
     assert "{{" not in text and "}}" not in text
     package = preview.part.package
     assert package is not None
@@ -616,8 +629,8 @@ def test_preview_uses_synthetic_data_only(db, monkeypatch):
         for row in table.rows
         for cell in row.cells
     )
-    assert "DEMO-PHOTO-01" in all_text
-    assert "{{#照片}}" not in all_text
+    assert "照片 1" in all_text and "照片 3" in all_text
+    assert "{{" not in all_text
     assert "{{/照片}}" not in all_text
 
 
@@ -816,6 +829,7 @@ def test_metadata_name_race_rolls_back_before_conflict_lookup(db):
             template_id=first.id,
             name=second.name,
             description="updated description",
+            expected_revision=first.metadata_revision,
             actor_id=_ACTOR,
         )
 
@@ -841,6 +855,7 @@ def test_template_metadata_audit_records_only_changed_fields(db):
         template_id=template.id,
         name="DEMO audit name only",
         description="before description",
+        expected_revision=template.metadata_revision,
         actor_id=_ACTOR,
     )
     db.commit()
@@ -862,6 +877,7 @@ def test_template_metadata_audit_records_only_changed_fields(db):
         template_id=template.id,
         name="DEMO audit name only",
         description="description only",
+        expected_revision=template.metadata_revision,
         actor_id=_ACTOR,
     )
     db.commit()
@@ -884,6 +900,7 @@ def test_template_metadata_audit_records_only_changed_fields(db):
         template_id=template.id,
         name="DEMO audit both",
         description="both changed",
+        expected_revision=template.metadata_revision,
         actor_id=_ACTOR,
     )
     db.commit()
@@ -910,6 +927,7 @@ def test_template_metadata_audit_records_only_changed_fields(db):
         template_id=template.id,
         name="DEMO audit both",
         description="both changed",
+        expected_revision=template.metadata_revision,
         actor_id=_ACTOR,
     )
     db.commit()

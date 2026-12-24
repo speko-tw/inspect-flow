@@ -22,11 +22,17 @@ from app.models import (
     ReportSelection,
     ReportSeries,
     ReportSnapshot,
+    ReportTemplate,
+    ReportTemplateVersion,
     User,
 )
 from app.services.audit import record_audit_event
 from app.services.permissions import calculate_effective_access
-from app.services.report_changes import describe_changes, failure_reason
+from app.services.report_changes import (
+    describe_changes,
+    failure_reason,
+    replacement_text,
+)
 from app.services.report_numbering import has_control_text
 from app.services.report_selection import (
     StaleInfo,
@@ -172,6 +178,10 @@ class ReportDetailResponse(ReportSummary):
     # 舊預覽之後改了什麼；算不出具體內容時為通則說明。
     changes: list[str]
     attempts: list[dict]
+    # 這份報告用哪份樣板的哪一版；已核發者以快照記錄的名稱與版次為準。
+    template_name: str | None = None
+    template_version: int | None = None
+    template_is_builtin: bool = False
 
 
 class ReportFormResponse(BaseModel):
@@ -432,6 +442,11 @@ def _content_counts(
 def _change_summary(info: StaleInfo | None) -> str | None:
     if info is None:
         return None
+    if info.template_replaced is not None:
+        text = replacement_text(info.template_replaced)
+        if info.form_changed or info.data_changed:
+            text += "；表單或查核資料也有修改"
+        return text
     if info.form_changed and info.data_changed:
         return "表單內容已修改，查核資料也有修改"
     if info.form_changed:
@@ -439,6 +454,35 @@ def _change_summary(info: StaleInfo | None) -> str | None:
     if info.data_changed:
         return "產生後查核資料有修改"
     return None
+
+
+def _template_label(
+    db: Session, report: Report, snapshot: ReportSnapshot | None
+) -> dict[str, object]:
+    """報告使用的樣板名稱與版次。
+
+    已核發的報告固定讀快照：樣板之後改名、換版或移除都不影響它。
+    v0.7.6 以前的快照沒有保存名稱，改用樣板目前的名稱。
+    """
+    version = db.get(ReportTemplateVersion, report.template_version_id)
+    template = db.get(ReportTemplate, version.template_id) if version else None
+    label = {
+        "template_name": template.name if template else None,
+        "template_version": version.version if version else None,
+        "template_is_builtin": bool(template and template.is_builtin),
+    }
+    if report.status in {"ISSUED", "SUPERSEDED"} and snapshot is not None:
+        frozen = snapshot.data_snapshot_json.get("template_version") or {}
+        label["template_name"] = (
+            frozen.get("template_name") or label["template_name"]
+        )
+        label["template_version"] = (
+            frozen.get("version") or label["template_version"]
+        )
+        label["template_is_builtin"] = frozen.get(
+            "is_builtin", label["template_is_builtin"]
+        )
+    return label
 
 
 def _summary(
@@ -603,6 +647,7 @@ def get_project_report(
             report=report,
             document_number=report.series.document_number,
             form_changed=bool(stale and stale.form_changed),
+            template_replaced=stale.template_replaced if stale else None,
         )
         if not changes and not (
             last_attempt is not None and last_attempt.status != "SUCCEEDED"
@@ -615,6 +660,7 @@ def get_project_report(
     )
     return {
         **_summary(report, last_attempt, counts, stale),
+        **_template_label(db, report, snapshot),
         "name": report.name_override,
         "text_fields": keep_valid_text_overrides(report.text_overrides_json),
         # 鍵必須是可編輯欄位目錄的路徑（EDITABLE_TEXT_KEYS），畫面才能把
@@ -704,19 +750,42 @@ def create_project_report(
 
     _authorize(db, project_id, user)
     from app.services.report_form import form_defaults
-    from app.services.report_generation import _demo_template
+    from app.services.report_generation import (
+        _demo_template,
+        ship_builtin_before_use,
+    )
+    from app.services.report_templates import ReportTemplateError
     from app.storage import LocalStorage, get_storage_settings
 
     try:
         if body.template_version_id is None and not body.selections:
             raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+        storage = LocalStorage(get_storage_settings().root)
         version_id = body.template_version_id
         if version_id is None:
-            version_id = _demo_template(
-                db, LocalStorage(get_storage_settings().root), user.id
-            ).id
+            try:
+                version_id = _demo_template(db, storage, user.id).id
+            except (OSError, ReportTemplateError) as exc:
+                # 內建樣板補建失敗與產製失敗用同一個可重試的回應。
+                raise APIError(
+                    ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
+                    503,
+                    details={
+                        "code": "STORAGE_UNAVAILABLE"
+                        if isinstance(exc, OSError)
+                        else "INVALID_TEMPLATE"
+                    },
+                ) from exc
+        else:
+            ship_builtin_before_use(
+                db, storage, version_id=version_id, actor_id=user.id
+            )
         numbering = body.numbering.model_dump() if body.numbering else None
-        if numbering is None and body.template_version_id is None:
+        # 從挑選範圍建立的報告一律用專案的預設編號格式，不因選了哪份
+        # 樣板而改變。
+        if numbering is None and (
+            body.template_version_id is None or body.selections
+        ):
             project = db.get(Project, project_id)
             assert project is not None
             numbering = {
@@ -778,6 +847,13 @@ def create_project_report(
             raise APIError(
                 ErrorCode.REQUEST_VALIDATION_FAILED,
                 status_code,
+                # 選樣板到按下一步之間可能有人換了使用中的版本。
+                details=[
+                    "選的樣板剛換了使用中的版本，報告還沒建立。"
+                    "請確認畫面上的樣板後再按一次。"
+                ]
+                if code in {"TEMPLATE_NOT_ACTIVE", "TEMPLATE_VERSION_REMOVED"}
+                else None,
                 fields=[{"path": f"/{path}", "code": code}],
             ) from exc
         raise APIError(

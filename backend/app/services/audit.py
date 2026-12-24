@@ -1694,6 +1694,7 @@ register_audit_event(
     kind=AuditEventKind.CREATED,
     fields=(
         "template_id",
+        "template_name",
         "version",
         "replacement_version_id",
         "affected_report_count",

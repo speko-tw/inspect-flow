@@ -1,0 +1,551 @@
+"""RPT-AC33／AC34：移除樣板版本的固定順序競態、逾時回收與原因說明。
+
+同一組測試在 SQLite 與 PostgreSQL 都執行。正式部署的 SQLite 會忽略
+``SELECT … FOR UPDATE``，只有先寫入取得的鎖才擋得住另一條連線，因此
+每個競態都把第二個操作固定插在「檢查完成之後、寫入之前」。
+"""
+
+from __future__ import annotations
+
+import threading
+from datetime import timedelta
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from docx import Document
+from sqlalchemy import select, text, update
+from sqlalchemy.orm import Session
+
+from app.auth.dependencies import acting_as
+from app.db.clock import utc_now
+from app.models import (
+    AuditLog,
+    Report,
+    ReportGenerationAttempt,
+    ReportTemplate,
+    ReportTemplateVersion,
+    User,
+)
+from app.services import report_generation as generation
+from app.services import report_issuance as issuance
+from app.services import report_state, report_templates
+from app.services.report_templates import (
+    acquire_template_lease,
+    activate_template_version,
+    create_template_version,
+    release_template_lease,
+    remove_template_version,
+)
+from app.storage import LocalStorage
+from tests.api.test_report_generation import _make_client, _selections
+from tests.db.conftest import create_root_user_with_company
+from tests.db.test_evidence_upload_postgresql import (
+    _dispose_shared_engine,
+    db_session,
+    engine,
+    make_client,
+    migrated_url,
+)
+from tests.services.test_report_selection import _world
+
+__all__ = [
+    "_dispose_shared_engine",
+    "db_session",
+    "engine",
+    "make_client",
+    "migrated_url",
+]
+
+
+def _docx(marker: str) -> bytes:
+    document = Document()
+    document.add_paragraph(f"示範查驗表 {marker}")
+    document.add_paragraph("{{工程名稱}} {{文件編號}}")
+    output = BytesIO()
+    document.save(output)
+    return output.getvalue()
+
+
+def _pdf(_docx_bytes: bytes, *, preview: bool) -> bytes:
+    return b"%PDF-1.7\nsynthetic\n%%EOF"
+
+
+class _TemplateWorld:
+    """一份自訂樣板：v1 使用中，另有 v2 已上傳未啟用。"""
+
+    def __init__(self, db, make_client, root: Path) -> None:
+        self.db = db
+        self.storage = LocalStorage(root)
+        user = create_root_user_with_company(db, "TPLREMOVE")
+        user.is_admin = True
+        db.flush()
+        self.actor_id = user.id
+        self.world = _world(db, user)
+        self.project_id = self.world["project"].id
+        template, first = create_template_version(
+            db,
+            self.storage,
+            name="示範查驗表",
+            content=_docx("一"),
+            actor_id=user.id,
+        )
+        self.template_id, self.v1 = template.id, first.id
+        activate_template_version(
+            db, template_id=template.id, version_id=first.id, actor_id=user.id
+        )
+        db.commit()
+        _, second = create_template_version(
+            db,
+            self.storage,
+            name=template.name,
+            content=_docx("二"),
+            template_id=template.id,
+            actor_id=user.id,
+        )
+        self.v2 = second.id
+        db.commit()
+        self.client = _make_client(make_client, db, user)
+        self.reports = f"/api/v1/projects/{self.project_id}/reports"
+        self.removal = (
+            f"/api/v1/reports/templates/{self.template_id}/versions/{self.v1}"
+        )
+
+    def activate(self, version_id: UUID) -> None:
+        activate_template_version(
+            self.db,
+            template_id=self.template_id,
+            version_id=version_id,
+            actor_id=self.actor_id,
+        )
+        self.db.commit()
+
+    def pending_report(self) -> str:
+        """用 v1 建立並產出一份待核發報告。"""
+        created = self.client.post(
+            self.reports,
+            json={
+                "template_version_id": str(self.v1),
+                "selections": _selections(self.world),
+            },
+        )
+        assert created.status_code == 201, created.text
+        report_id = created.json()["id"]
+        generated = self.client.post(f"{self.reports}/{report_id}:generate")
+        assert generated.status_code == 200, generated.text
+        assert generated.json()["status"] == "PENDING_ISSUE"
+        return report_id
+
+    def post_activate(self, version_id: UUID):
+        """由另一個請求（獨立連線）啟用版本。"""
+        return self.client.post(
+            f"/api/v1/reports/templates/{self.template_id}"
+            f"/versions/{version_id}:activate"
+        )
+
+    def remove_first(self, *, pending: int | None = None):
+        """由獨立請求移除 v1；給份數時比照畫面送出確認內容。"""
+        return self.client.request(
+            "DELETE",
+            self.removal,
+            json=None
+            if pending is None
+            else {
+                "expected_pending_report_count": pending,
+                "expected_replacement_version": 2,
+            },
+        )
+
+    def remove_in_service(self, *, pending: int) -> dict:
+        """直接呼叫服務移除 v1，不經過登入。
+
+        登入檢查會更新最後使用時間，在 SQLite 上等於整個請求都先握著
+        寫鎖，會遮住服務本身有沒有上鎖。中途提交過的請求與命令列沒有
+        這層保護，所以競態一律從服務入口驗證。
+        """
+        user = self.db.get(User, self.actor_id)
+        assert user is not None
+        with acting_as(user):
+            result = remove_template_version(
+                self.db,
+                self.storage,
+                template_id=self.template_id,
+                version_id=self.v1,
+                actor_id=self.actor_id,
+                expected_pending_report_count=pending,
+                expected_replacement_version=2,
+                expected_replacement_version_provided=True,
+            )
+            self.db.commit()
+        return result
+
+    def report(self, report_id: str) -> Report:
+        self.db.expire_all()
+        row = self.db.get(Report, UUID(report_id))
+        assert row is not None
+        return row
+
+
+@pytest.fixture
+def templates(db_session, make_client, monkeypatch, tmp_path):
+    root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(root))
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", _pdf)
+    monkeypatch.setattr(issuance, "convert_docx_to_pdf", _pdf)
+    return _TemplateWorld(db_session, make_client, root)
+
+
+class _Interleave:
+    """在第一次呼叫某函式時，讓另一個請求插隊執行並觀察有沒有被擋。"""
+
+    def __init__(self, action) -> None:
+        self.finished_early: bool | None = None
+        self.response: Any = None
+        self._fired = False
+        self._action = action
+        self._thread = threading.Thread(target=self._run)
+
+    def _run(self) -> None:
+        self.response = self._action()
+
+    def fire_once(self) -> None:
+        # 插隊的請求自己也會走到同一個函式，只有第一次要觸發。
+        if self._fired:
+            return
+        self._fired = True
+        self._thread.start()
+        self._thread.join(0.8)
+        self.finished_early = not self._thread.is_alive()
+
+    def join(self) -> None:
+        self._thread.join(30)
+        assert not self._thread.is_alive()
+
+    @property
+    def code(self) -> str | None:
+        """插隊請求被拒絕時的樣板錯誤代碼。"""
+        assert self.response is not None
+        if self.response.status_code < 400:
+            return None
+        return self.response.json()["error"]["details"]["code"]
+
+
+def _gate_clock(monkeypatch, interleave: _Interleave) -> None:
+    """檢查狀態之後、寫入之前都會取得目前時間，用它固定插隊的位置。"""
+
+    def gated():
+        interleave.fire_once()
+        return utc_now()
+
+    monkeypatch.setattr(report_templates, "utc_now", gated)
+
+
+def test_activation_cannot_slip_between_removal_check_and_write(
+    templates, monkeypatch
+):
+    """使用中的版本不得變成已移除、檔案已刪的版本。"""
+    world = templates
+    world.activate(world.v2)
+    interleave = _Interleave(lambda: world.post_activate(world.v1))
+    _gate_clock(monkeypatch, interleave)
+
+    removed = world.remove_in_service(pending=0)
+    interleave.join()
+
+    assert interleave.finished_early is False
+    assert removed["version"] == 1
+    assert interleave.code == "TEMPLATE_VERSION_REMOVED"
+    world.db.expire_all()
+    template = world.db.get(ReportTemplate, world.template_id)
+    assert template.active_version_id == world.v2
+    active = world.db.get(ReportTemplateVersion, template.active_version_id)
+    assert active.removed_at is None
+
+
+def test_issuance_cannot_slip_between_removal_check_and_write(
+    templates, monkeypatch
+):
+    """移除途中核發要排在後面；已核發報告記錄的樣板版本不得被改掉。"""
+    world = templates
+    report_id = world.pending_report()
+    world.activate(world.v2)
+    snapshot_id = str(world.report(report_id).snapshot_id)
+    world.db.commit()
+    interleave = _Interleave(
+        lambda: world.client.post(
+            f"{world.reports}/{report_id}:issue",
+            json={"expected_snapshot_id": snapshot_id},
+        )
+    )
+    _gate_clock(monkeypatch, interleave)
+
+    removed = world.remove_in_service(pending=1)
+    interleave.join()
+
+    assert interleave.finished_early is False
+    assert removed["affected_report_count"] == 1
+    assert interleave.response.status_code == 409, interleave.response.text
+    report = world.report(report_id)
+    assert report.status == "DRAFT"
+    assert report.issued_at is None
+    assert report.template_version_id == world.v2
+
+
+def test_issued_report_keeps_its_version_when_removal_follows(templates):
+    """核發先完成：移除只算未核發的，核發紀錄與正式檔都不變。"""
+    world = templates
+    report_id = world.pending_report()
+    world.activate(world.v2)
+    issued = world.client.post(
+        f"{world.reports}/{report_id}:issue",
+        json={
+            "expected_snapshot_id": str(world.report(report_id).snapshot_id)
+        },
+    )
+    assert issued.status_code == 200, issued.text
+    before = world.report(report_id)
+    frozen = (
+        before.template_version_id,
+        before.form_revision,
+        before.issued_docx_sha256,
+        before.updated_at,
+    )
+    stale = world.remove_first(pending=1)
+    assert stale.status_code == 409
+    assert (
+        stale.json()["error"]["details"]["code"]
+        == "TEMPLATE_VERSION_IMPACT_CHANGED"
+    )
+    removed = world.remove_first(pending=0)
+    assert removed.status_code == 200, removed.text
+    after = world.report(report_id)
+    assert after.status == "ISSUED"
+    assert after.preview_stale is False
+    assert (
+        after.template_version_id,
+        after.form_revision,
+        after.issued_docx_sha256,
+        after.updated_at,
+    ) == frozen
+    detail = world.client.get(f"{world.reports}/{report_id}").json()
+    assert (detail["template_name"], detail["template_version"]) == (
+        "示範查驗表",
+        1,
+    )
+
+
+def test_removal_cannot_slip_between_lease_check_and_write(
+    templates, monkeypatch
+):
+    """取得讀檔租約途中不得移除該版，否則讀檔會變成找不到檔案。"""
+    world = templates
+    world.activate(world.v2)
+    interleave = _Interleave(world.remove_first)
+    _gate_clock(monkeypatch, interleave)
+
+    lease_id = acquire_template_lease(world.db, world.v1)
+    interleave.join()
+
+    assert interleave.finished_early is False
+    assert interleave.code == "TEMPLATE_VERSION_BUSY"
+    world.db.expire_all()
+    version = world.db.get(ReportTemplateVersion, world.v1)
+    assert version.removed_at is None
+    release_template_lease(world.db, lease_id)
+
+
+def test_new_report_cannot_be_bound_to_a_version_removed_meanwhile(
+    templates, monkeypatch
+):
+    """建立報告確認版本後，換版與移除要等報告建立完成。"""
+    world = templates
+
+    def replace_and_remove():
+        activated = world.post_activate(world.v2)
+        assert activated.status_code == 200, activated.text
+        return world.remove_first()
+
+    interleave = _Interleave(replace_and_remove)
+    lock_project = report_state._lock_project
+
+    def gated(session, project_id) -> None:
+        # 樣板已確認、報告還沒寫入。
+        interleave.fire_once()
+        lock_project(session, project_id)
+
+    monkeypatch.setattr(report_state, "_lock_project", gated)
+    created = world.client.post(
+        world.reports,
+        json={
+            "template_version_id": str(world.v1),
+            "selections": _selections(world.world),
+        },
+    )
+    interleave.join()
+
+    assert interleave.finished_early is False
+    assert created.status_code == 201, created.text
+    assert interleave.response.status_code == 200, interleave.response.text
+    assert interleave.response.json()["affected_report_count"] == 1
+    report = world.report(created.json()["id"])
+    assert report.template_version_id == world.v2
+
+
+def _start_generation(world, report_id: str, *, expired: bool) -> UUID:
+    """留下程序中斷後的狀態：報告停在產生中、產製紀錄仍在進行。"""
+    now = utc_now()
+    attempt = ReportGenerationAttempt(
+        report_id=UUID(report_id),
+        idempotency_key=str(uuid4()),
+        status="RUNNING",
+        origin_status="PENDING_ISSUE",
+        started_at=now - timedelta(minutes=20 if expired else 4),
+        lease_expires_at=now + timedelta(minutes=-1 if expired else 6),
+        worker_heartbeat_at=now,
+        created_by=world.actor_id,
+        updated_by=world.actor_id,
+    )
+    world.db.add(attempt)
+    world.db.execute(
+        update(Report)
+        .where(Report.id == UUID(report_id))
+        .values(status="GENERATING")
+    )
+    world.db.commit()
+    return attempt.id
+
+
+def test_interrupted_generation_past_its_lease_does_not_block_removal(
+    templates,
+):
+    """範本管理者看不到是哪份報告，不能要求有人先去打開它。"""
+    world = templates
+    report_id = world.pending_report()
+    attempt_id = _start_generation(world, report_id, expired=True)
+    world.activate(world.v2)
+
+    removed = world.remove_first(pending=1)
+
+    assert removed.status_code == 200, removed.text
+    report = world.report(report_id)
+    assert (report.status, report.preview_stale) == ("DRAFT", True)
+    assert report.template_version_id == world.v2
+    attempt = world.db.get(ReportGenerationAttempt, attempt_id)
+    assert (attempt.status, attempt.error_code) == ("FAILED", "LEASE_EXPIRED")
+    audit = world.db.scalar(
+        select(AuditLog).where(
+            AuditLog.event_type == "report.template_version_removed"
+        )
+    )
+    assert audit.after["template_name"] == "示範查驗表"
+    assert audit.after["version"] == 1
+
+
+def test_running_generation_blocks_removal_and_says_when_to_retry(templates):
+    world = templates
+    report_id = world.pending_report()
+    _start_generation(world, report_id, expired=False)
+    world.activate(world.v2)
+
+    blocked = world.remove_first()
+
+    assert blocked.status_code == 409, blocked.text
+    details = blocked.json()["error"]["details"]
+    assert details["code"] == "TEMPLATE_VERSION_BUSY"
+    assert "產生" in details["hint"] and "最晚 6 分鐘" in details["hint"]
+    assert 300 < int(blocked.headers["Retry-After"]) <= 360
+    # 只說樣板被占用；不得帶出是哪個專案或哪份報告。
+    assert set(details) == {"code", "hint", "retry_at"}
+    assert report_id not in blocked.text
+    assert str(world.project_id) not in blocked.text
+    assert world.report(report_id).status == "GENERATING"
+
+
+def test_affected_report_says_template_was_removed_until_regenerated(
+    templates,
+):
+    """清單與詳情說明真正的原因，不得說成表單內容已修改。"""
+    world = templates
+    report_id = world.pending_report()
+    form_revision = world.report(report_id).form_revision
+    world.activate(world.v2)
+    removed = world.remove_first()
+    assert removed.status_code == 200, removed.text
+
+    reason = "使用的樣板版本 v1 已移除，改用 v2，需重新產生"
+    row = next(
+        item
+        for item in world.client.get(world.reports).json()["items"]
+        if item["id"] == report_id
+    )
+    assert row["change_summary"] == reason
+    assert row["status"] == "EXPIRED"
+    detail = world.client.get(f"{world.reports}/{report_id}").json()
+    assert detail["status"] == "EXPIRED"
+    assert detail["changes"][0] == f"{reason}。"
+    assert not any("表單" in line for line in detail["changes"])
+    assert (detail["template_name"], detail["template_version"]) == (
+        "示範查驗表",
+        2,
+    )
+    # 沒有人改過表單：修訂不變，正在填表的人也不會因此存不進去。
+    assert detail["form_revision"] == form_revision
+
+    saved = world.client.patch(
+        f"{world.reports}/{report_id}/form",
+        json={"name": "改過的名稱", "expected_form_revision": form_revision},
+    )
+    assert saved.status_code == 200, saved.text
+    both = world.client.get(f"{world.reports}/{report_id}").json()
+    assert both["changes"][:2] == [f"{reason}。", "報告名稱已修改。"]
+    assert both["change_summary"].startswith(reason)
+
+    again = world.client.post(f"{world.reports}/{report_id}:generate")
+    assert again.status_code == 200, again.text
+    done = world.client.get(f"{world.reports}/{report_id}").json()
+    assert done["status"] == "PENDING_ISSUE"
+    assert done["change_summary"] is None
+    assert done["changes"] == []
+
+
+def test_removal_leaves_no_lock_order_cycle_with_form_editing(
+    templates, engine
+):
+    """建立報告先鎖樣板再鎖專案，與移除、改表單合在一起不會互等。"""
+    world = templates
+    if engine.dialect.name != "postgresql":
+        pytest.skip("列鎖順序只有 PostgreSQL 能觀察")
+    with Session(engine) as holder:
+        # 有人握著專案鎖時，建立報告應先取得樣板鎖才等專案。
+        holder.execute(
+            text("SELECT id FROM projects WHERE id = :id FOR UPDATE"),
+            {"id": world.project_id},
+        )
+        created = []
+        thread = threading.Thread(
+            target=lambda: created.append(
+                world.client.post(
+                    world.reports,
+                    json={
+                        "template_version_id": str(world.v1),
+                        "selections": _selections(world.world),
+                    },
+                )
+            )
+        )
+        thread.start()
+        thread.join(0.8)
+        assert thread.is_alive()
+        with Session(engine) as probe:
+            locked = probe.scalar(
+                select(ReportTemplate.id)
+                .where(ReportTemplate.id == world.template_id)
+                .with_for_update(skip_locked=True)
+            )
+            probe.rollback()
+        assert locked is None
+        holder.rollback()
+        thread.join(30)
+    assert created[0].status_code == 201, created[0].text

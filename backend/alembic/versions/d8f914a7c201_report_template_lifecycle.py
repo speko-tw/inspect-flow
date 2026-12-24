@@ -14,7 +14,11 @@ MAY_CHANGE_ROWS = [
     {
         "table": "report_templates",
         "reason": "精確辨識舊內建 R2 名稱、轉為繁中並保留改名後穩定旗標",
-    }
+    },
+    {
+        "table": "report_template_versions",
+        "reason": "舊內建樣板的既有版本標為系統出貨，供升級後換用新版面",
+    },
 ]
 
 
@@ -38,6 +42,38 @@ def upgrade() -> None:
             nullable=False,
         ),
     )
+    # 空值代表管理者沒有自選版本，內建樣板跟著系統出貨的最新版面。
+    op.add_column(
+        "report_templates",
+        sa.Column("version_chosen_at", sa.DateTime(timezone=True)),
+    )
+    op.add_column(
+        "report_templates",
+        sa.Column(
+            "metadata_revision",
+            sa.Integer(),
+            server_default="1",
+            nullable=False,
+        ),
+    )
+    op.add_column(
+        "report_template_versions",
+        sa.Column(
+            "is_system",
+            sa.Boolean(),
+            server_default=sa.false(),
+            nullable=False,
+        ),
+    )
+    op.add_column(
+        "report_template_versions",
+        sa.Column(
+            "change_note",
+            sa.String(500),
+            server_default="",
+            nullable=False,
+        ),
+    )
     bind = op.get_bind()
     templates = sa.table(
         "report_templates",
@@ -45,6 +81,11 @@ def upgrade() -> None:
         sa.column("project_id", sa.Uuid()),
         sa.column("name", sa.String()),
         sa.column("is_builtin", sa.Boolean()),
+    )
+    versions = sa.table(
+        "report_template_versions",
+        sa.column("template_id", sa.Uuid()),
+        sa.column("is_system", sa.Boolean()),
     )
     old_name = "InspectFlow R2 demonstration"
     suffix_pattern = re.compile(
@@ -90,6 +131,12 @@ def upgrade() -> None:
             templates.update()
             .where(templates.c.id == row_id)
             .values(is_builtin=True, name=desired)
+        )
+        # 本版以前沒有上傳入口，舊內建樣板底下的版本都是系統建立的。
+        bind.execute(
+            versions.update()
+            .where(versions.c.template_id == row_id)
+            .values(is_system=True)
         )
         occupied.add(desired)
     op.add_column(
@@ -138,8 +185,12 @@ def downgrade() -> None:
         "uq_report_template_versions_upload_request",
         table_name="report_template_versions",
     )
+    op.drop_column("report_template_versions", "change_note")
+    op.drop_column("report_template_versions", "is_system")
     op.drop_column("report_template_versions", "upload_request_id")
     op.drop_column("report_template_versions", "content_sha256")
     op.drop_column("report_template_versions", "removed_at")
+    op.drop_column("report_templates", "metadata_revision")
+    op.drop_column("report_templates", "version_chosen_at")
     op.drop_column("report_templates", "description")
     op.drop_column("report_templates", "is_builtin")

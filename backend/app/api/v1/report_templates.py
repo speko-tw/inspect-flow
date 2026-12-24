@@ -1,13 +1,13 @@
 """RPT-R06：T4 的授權注入式樣板 API adapter。"""
 
 from collections.abc import Callable
-from typing import Annotated, Any, cast
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, File, Form, UploadFile
 from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, Field, StrictStr
+from pydantic import BaseModel, Field, StrictInt, StrictStr
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 from starlette.types import Message, Receive, Scope, Send
@@ -26,12 +26,16 @@ from app.services.report_generation_limits import (
     generation_slot,
 )
 from app.services.report_pdf import PdfConversionError, convert_docx_to_pdf
+from app.services.report_template_preview import render_template_preview
 from app.services.report_templates import (
+    MAX_CHANGE_NOTE,
     ReportTemplateError,
+    TemplateVersionBusyError,
     acquire_template_lease,
     activate_template_version,
     check_template,
     create_template_version,
+    default_builtin_version,
     field_catalog,
     list_global_template_versions,
     list_global_templates,
@@ -39,7 +43,6 @@ from app.services.report_templates import (
     release_template_lease,
     removal_impact,
     remove_template_version,
-    synthetic_template_preview,
     update_global_template,
 )
 from app.storage.base import Storage
@@ -65,14 +68,30 @@ def _api_error(exc: Exception) -> APIError:
         "TEMPLATE_VERSION_BUSY",
         "TEMPLATE_VERSION_REMOVED",
         "TEMPLATE_VERSION_IMPACT_CHANGED",
+        "TEMPLATE_METADATA_CHANGED",
         "IDEMPOTENCY_KEY_REUSED",
     }:
         status = 409
     else:
         status = 422
     details: dict[str, object] = {"code": code}
+    headers: dict[str, str] | None = None
     if isinstance(exc, TemplateSyntaxError):
         details["location"] = str(exc.location)
+        # RPT-R06：一次列出全部問題，使用者改一次就能再傳。
+        details["issues"] = [
+            {
+                "code": issue.code,
+                "marker": issue.marker,
+                "location": str(issue.location),
+                "hint": issue.hint,
+                "suggestion": issue.suggestion,
+            }
+            for issue in exc.issues
+        ]
+    if isinstance(exc, TemplateVersionBusyError) and exc.retry_at is not None:
+        details["retry_at"] = exc.retry_at.isoformat()
+        headers = {"Retry-After": str(exc.retry_after_seconds)}
     if isinstance(
         exc, (TemplateSyntaxError, TemplatePackageError, ReportTemplateError)
     ):
@@ -81,6 +100,7 @@ def _api_error(exc: Exception) -> APIError:
         envelope,
         status,
         details=details,
+        headers=headers,
     )
 
 
@@ -148,6 +168,7 @@ def create_report_template_router(
     storage_dependency: Callable[..., Any],
     actor_id_dependency: Callable[..., Any],
     read_dependency: Callable[..., Any] | None = None,
+    can_manage_dependency: Callable[..., bool] | None = None,
 ) -> APIRouter:
     """建立授權依賴由 T2 提供的 router；缺依賴時拒絕建立。"""
     if (
@@ -161,6 +182,8 @@ def create_report_template_router(
         tags=["report-templates"],
         route_class=ReportTemplateRoute,
     )
+    # 沒有另外提供判斷時，讀取者就是通過管理守門的人。
+    can_manage = can_manage_dependency or (lambda: True)
     write = [Depends(require_template_manage)]
     read = [Depends(read_dependency or require_template_manage)]
 
@@ -172,23 +195,22 @@ def create_report_template_router(
     @router.get("", dependencies=read)
     def list_templates(
         db: Annotated[Session, Depends(db_dependency, scope="function")],
+        manages: Annotated[bool, Depends(can_manage, scope="function")],
     ) -> dict:
-        """列出目前可選用的全域樣板。"""
-        items = list_global_templates(db)
-        for item in items:
-            item["versions"] = list_global_template_versions(
-                db, template_id=cast(UUID, item["id"])
-            )
-        return {"items": items}
+        """列出全域樣板與版本；報告份數只給有範本管理權的人。"""
+        return {"items": list_global_templates(db, include_usage=manages)}
 
     @router.get("/{template_id}/versions", dependencies=read)
     def list_versions(
         template_id: UUID,
         db: Annotated[Session, Depends(db_dependency, scope="function")],
+        manages: Annotated[bool, Depends(can_manage, scope="function")],
     ) -> dict:
-        """回傳樣板不可變版本與欄位 mapping。"""
+        """回傳樣板不可變版本、上傳資訊與欄位 mapping。"""
         try:
-            items = list_global_template_versions(db, template_id=template_id)
+            items = list_global_template_versions(
+                db, template_id=template_id, include_usage=manages
+            )
         except ReportTemplateError as exc:
             raise _api_error(exc) from exc
         return {"items": items}
@@ -240,7 +262,7 @@ def create_report_template_router(
         storage: Annotated[Storage, Depends(storage_dependency)],
         actor_id: Annotated[UUID, Depends(actor_id_dependency)],
     ) -> StreamingResponse:
-        """產生只含固定 DEMO 值的 PDF 預覽，不載入任何正式報告。"""
+        """用固定示範資料走正式產製程式試印，不載入任何正式報告。"""
         try:
             lease_id = acquire_template_lease(
                 db, version_id, template_id=template_id
@@ -255,8 +277,8 @@ def create_report_template_router(
                 )
             finally:
                 release_template_lease(db, lease_id)
-            docx = synthetic_template_preview(content)
             with generation_slot(actor_id):
+                docx = render_template_preview(content)
                 pdf = convert_docx_to_pdf(docx, preview=True)
         except ReportTemplateError as exc:
             raise _api_error(exc) from exc
@@ -298,6 +320,7 @@ def create_report_template_router(
         actor_id: Annotated[UUID, Depends(actor_id_dependency)],
         template_id: Annotated[UUID | None, Form()] = None,
         description: Annotated[str, Form(max_length=2000)] = "",
+        change_note: Annotated[str, Form(max_length=MAX_CHANGE_NOTE)] = "",
         upload_request_id: Annotated[UUID | None, Form()] = None,
     ) -> dict:
         """驗證 DOCX 後建立新樣板或追加不可變版本。"""
@@ -309,6 +332,7 @@ def create_report_template_router(
                 content=file.file,
                 template_id=template_id,
                 description=description,
+                change_note=change_note.strip(),
                 upload_request_id=upload_request_id,
                 actor_id=actor_id,
             )
@@ -326,6 +350,7 @@ def create_report_template_router(
 
         name: StrictStr = Field(min_length=1, max_length=200)
         description: StrictStr = Field(max_length=2000)
+        expected_revision: StrictInt = Field(ge=1)
 
     @router.patch("/{template_id}", dependencies=write)
     def update_template(
@@ -341,6 +366,7 @@ def create_report_template_router(
                 template_id=template_id,
                 name=body.name,
                 description=body.description,
+                expected_revision=body.expected_revision,
                 actor_id=actor_id,
             )
         except ReportTemplateError as exc:
@@ -349,6 +375,7 @@ def create_report_template_router(
             "id": row.id,
             "name": row.name,
             "description": row.description,
+            "metadata_revision": row.metadata_revision,
             "is_builtin": row.is_builtin,
             "active_version_id": row.active_version_id,
         }
@@ -448,6 +475,8 @@ def create_report_template_candidate_router(
         project_id: UUID,
         db: Annotated[Session, Depends(db_dependency, scope="function")],
     ) -> dict:
+        """列出每一份啟用中的樣板；`is_default` 是沒有另選時會用的那份。"""
+        default = default_builtin_version(db)
         rows = db.execute(
             select(ReportTemplate, ReportTemplateVersion)
             .join(
@@ -463,18 +492,19 @@ def create_report_template_candidate_router(
             )
             .order_by(ReportTemplate.name, ReportTemplate.id)
         )
-        return {
-            "items": [
-                {
-                    "id": template.id,
-                    "name": template.name,
-                    "description": template.description,
-                    "is_builtin": template.is_builtin,
-                    "active_version_id": version.id,
-                    "version": version.version,
-                }
-                for template, version in rows
-            ]
-        }
+        items = [
+            {
+                "id": template.id,
+                "name": template.name,
+                "description": template.description,
+                "is_builtin": template.is_builtin,
+                "is_default": default is not None and version.id == default.id,
+                "active_version_id": version.id,
+                "version": version.version,
+            }
+            for template, version in rows
+        ]
+        # 預設的排最前面，其餘維持名稱順序。
+        return {"items": sorted(items, key=lambda i: not i["is_default"])}
 
     return router

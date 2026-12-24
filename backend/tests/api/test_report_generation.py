@@ -271,7 +271,7 @@ def test_builtin_demo_template_is_generated_with_stable_semantics():
         assert not any(name.startswith("word/media/") for name in names)
 
 
-def test_builtin_template_preserves_admin_selected_legacy_version(
+def test_builtin_template_upgrade_preserves_legacy_version_and_existing_report(
     db_session, make_client, monkeypatch, tmp_path: Path
 ):
     storage_root = tmp_path / "storage"
@@ -291,6 +291,7 @@ def test_builtin_template_preserves_admin_selected_legacy_version(
         storage,
         name="InspectFlow R2 demonstration",
         content=legacy_content,
+        # 升級後由 migration 標記；名稱可以改，不再用來辨識內建樣板。
         is_builtin=True,
         actor_id=user.id,
     )
@@ -335,16 +336,25 @@ def test_builtin_template_preserves_admin_selected_legacy_version(
         table.rows[0].cells[0].text == "項次"
         for table in rendered_document.tables
     )
-    assert report.template_version_id == legacy_version.id
+    preview_header = rendered_document.sections[0].header.tables[0].cell(0, 1)
+    assert "（預覽）" in preview_header.text
+    assert "／PREVIEW" not in preview_header.text
+    assert report.template_version_id != legacy_version.id
     assert world["report"].template_version_id == legacy_version.id
-    assert template.active_version_id == legacy_version.id
+    db_session.refresh(template)
+    db_session.refresh(legacy_version)
+    # 新版面加在同一份內建樣板並啟用；舊版本保留、沒有移除。
+    assert template.active_version_id == report.template_version_id
+    assert legacy_version.removed_at is None
     upgraded = db_session.get(
         ReportTemplateVersion, report.template_version_id
     )
-    assert upgraded is not None and upgraded.id == legacy_version.id
+    assert upgraded is not None and upgraded.id != legacy_version.id
     upgraded_template = db_session.get(ReportTemplate, upgraded.template_id)
     assert upgraded_template is not None
-    assert upgraded_template.active_version_id == legacy_version.id
+    assert upgraded_template.active_version_id == upgraded.id
+    assert upgraded_template.id == template.id
+    assert (legacy_version.version, upgraded.version) == (1, 2)
     assert db_session.get(ReportTemplateVersion, legacy_version.id) is not None
     assert (
         sha256(
@@ -362,8 +372,9 @@ def test_builtin_template_preserves_admin_selected_legacy_version(
             select(ReportTemplate).where(ReportTemplate.is_builtin.is_(True))
         ).all()
     )
+    assert template_count == 1
     repeated = generation._demo_template(db_session, storage, user.id)
-    assert repeated.id == legacy_version.id
+    assert repeated.id == upgraded.id
     assert (
         len(
             db_session.scalars(
@@ -377,7 +388,7 @@ def test_builtin_template_preserves_admin_selected_legacy_version(
     assert (
         db_session.scalar(
             select(ReportTemplate.id).where(
-                ReportTemplate.name.like("InspectFlow R2 demonstration%")
+                ReportTemplate.is_builtin.is_(True)
             )
         )
         == template.id
@@ -495,7 +506,7 @@ def test_generate_creates_fresh_report_attempt_and_downloads_both_files(
     ).all()
 
 
-def test_builtin_template_keeps_malformed_admin_active_candidate_selected(
+def test_builtin_template_skips_malformed_active_candidate(
     db_session, make_client, monkeypatch, tmp_path: Path
 ):
     storage_root = tmp_path / "storage"
@@ -542,20 +553,16 @@ def test_builtin_template_keeps_malformed_admin_active_candidate_selected(
 
     assert response.status_code == 201, response.text
     report = db_session.get(Report, UUID(response.json()["report_id"]))
-    assert report.template_version_id == candidate_version.id
-    assert (
-        db_session.scalar(
-            select(ReportTemplate.id).where(
-                ReportTemplate.is_builtin.is_(True)
-            )
-        )
-        == candidate.id
-    )
     active_version = db_session.get(
-        ReportTemplateVersion, candidate.active_version_id
+        ReportTemplateVersion, report.template_version_id
     )
-    assert active_version.id == candidate_version.id
-    assert candidate.active_version_id == candidate_version.id
+    assert active_version.id != candidate_version.id
+    # 系統版面讀不出來時，在同一份內建樣板重新登錄一版並改用它。
+    db_session.refresh(candidate)
+    db_session.refresh(candidate_version)
+    assert active_version.template_id == candidate.id
+    assert candidate.active_version_id == active_version.id
+    assert candidate_version.removed_at is None
 
 
 def test_builtin_template_identity_survives_name_collision_and_active_change(
@@ -618,7 +625,11 @@ def test_builtin_template_identity_survives_name_collision_and_active_change(
     assert frozen_template["is_builtin"] is True
     renamed = client.patch(
         f"/api/v1/reports/templates/{first_template.id}",
-        json={"name": "管理員改名的通用表", "description": "新說明"},
+        json={
+            "name": "管理員改名的通用表",
+            "description": "新說明",
+            "expected_revision": 1,
+        },
     )
     assert renamed.status_code == 200, renamed.text
     db_session.refresh(first_template)

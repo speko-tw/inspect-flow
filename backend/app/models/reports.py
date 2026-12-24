@@ -294,6 +294,12 @@ class ReportTemplate(AuditMixin, TimestampedBase):
         nullable=False, default=False, server_default="false"
     )
     active_version_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    # 只用於內建樣板：空值代表管理者沒有自選，跟著系統最新版面。
+    version_chosen_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # 名稱與說明的修訂號；兩人同時修改時，後存的不會蓋掉前一人。
+    metadata_revision: Mapped[int] = mapped_column(
+        nullable=False, default=1, server_default="1"
+    )
     __table_args__ = (
         UniqueConstraint("project_id", "name"),
         ForeignKeyConstraint(
@@ -333,6 +339,13 @@ class ReportTemplateVersion(AuditMixin, TimestampedBase):
     removed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     upload_request_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     content_sha256: Mapped[str | None] = mapped_column(String(64))
+    # 系統隨程式出貨的內建版面；管理者上傳的一律為 False。
+    is_system: Mapped[bool] = mapped_column(
+        nullable=False, default=False, server_default="false"
+    )
+    change_note: Mapped[str] = mapped_column(
+        String(500), nullable=False, default="", server_default=""
+    )
     __table_args__ = (
         UniqueConstraint("template_id", "version"),
         Index(
