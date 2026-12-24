@@ -655,7 +655,8 @@ def test_distinct_mapping_locations_preserve_earlier_version(db):
     changed = Document(BytesIO(_FIXTURE))
     result_cell = changed.tables[0].cell(0, 0)
     result_cell.text = result_cell.text.replace("{{結果}}", "結果：")
-    changed.add_paragraph("結果說明：{{結果}}")
+    closing_cell = changed.tables[0].cell(0, 1)
+    closing_cell.text = "結果說明：{{結果}}" + closing_cell.text
     changed_bytes = BytesIO()
     changed.save(changed_bytes)
     _, second = create_template_version(

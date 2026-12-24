@@ -438,6 +438,19 @@ FIELD_CATALOG = {
     ),
 }
 REQUIRED_FIELDS = frozenset({"工程名稱", "文件編號"})
+# 依目錄的重複單位決定欄位只能放在哪個區塊。照片放在外面會讓每次產製都
+# 失敗，其餘一律印成空白。「每個已勾選查核項目」沒有自己的區塊，內建樣板
+# 也放在表頭，因此不列入。
+_REPEAT_BLOCKS = {
+    "每張已勾照片": "照片",
+    "每個已勾選項次": "項次",
+    "每個已勾選不符合項次": "項次",
+}
+BLOCK_FIELDS = {
+    name: _REPEAT_BLOCKS[repeat]
+    for name, (_, _, _, repeat, _) in FIELD_CATALOG.items()
+    if repeat in _REPEAT_BLOCKS
+}
 
 
 # 還沒定案的報告；移除樣板版本只會動到這些。
@@ -566,12 +579,28 @@ def field_catalog() -> list[dict[str, object]]:
 
 def check_template(content: bytes) -> dict[str, object]:
     """只檢查合成 DOCX bytes，回傳 mapping，完全不寫 Storage 或資料庫。"""
-    syntax = parse_template(
+    return {"mapping": _mapping_json(_parse_upload(content))}
+
+
+def template_mapping(content: bytes) -> dict:
+    """已存入樣板的 mapping；不套用後來才加的位置檢查，讓舊樣板仍可試印。"""
+    return _mapping_json(
+        parse_template(
+            content,
+            allowed_fields=frozenset(FIELD_CATALOG),
+            required_fields=REQUIRED_FIELDS,
+        )
+    )
+
+
+def _parse_upload(content: bytes):
+    """檢查與匯入共用同一套規則，畫面說通過的檔案一定存得進去。"""
+    return parse_template(
         content,
         allowed_fields=frozenset(FIELD_CATALOG),
         required_fields=REQUIRED_FIELDS,
+        block_fields=BLOCK_FIELDS,
     )
-    return {"mapping": _mapping_json(syntax)}
 
 
 def _mapping_json(syntax) -> dict:
@@ -625,11 +654,7 @@ def create_template_version(
         if isinstance(content, bytes)
         else content.read(MAX_TEMPLATE_BYTES + 1)
     )
-    syntax = parse_template(
-        raw,
-        allowed_fields=frozenset(FIELD_CATALOG),
-        required_fields=REQUIRED_FIELDS,
-    )
+    syntax = _parse_upload(raw)
     digest = hashlib.sha256(raw).hexdigest()
     if template_id is not None and upload_request_id is not None:
         existing = db.scalar(

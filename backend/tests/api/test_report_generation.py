@@ -692,7 +692,7 @@ def test_builtin_template_identity_survives_name_collision_and_active_change(
     assert paragraphs[0] == "示範公司｜自主檢查表"
     assert "{{工程名稱}}" in paragraphs[1]
     assert "{{文件編號}}" in paragraphs[1]
-    assert "{{照片註記}}" in paragraphs[2]
+    assert "{{照片註記}}" in template_document.tables[1].cell(0, 0).text
     assert "{{#項次}}{{項次}} {{結果}}" in (
         template_document.tables[0].cell(0, 0).text
     )

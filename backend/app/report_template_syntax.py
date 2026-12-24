@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import zipfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from difflib import get_close_matches
 from importlib import import_module
@@ -76,7 +76,12 @@ TEMPLATE_ERROR_HINTS = {
         "請載入最新內容後再改一次"
     ),
     "PHOTO_FIELD_OUTSIDE_BLOCK": (
-        "請把 {{照片}} 放進 {{#照片}} 與 {{/照片}} 包住的那一列"
+        "請把照片欄位放進 {{#照片}} 與 {{/照片}} 包住的表格列，"
+        "放在外面產不出照片"
+    ),
+    "POINT_FIELD_OUTSIDE_BLOCK": (
+        "請把這個欄位放進 {{#項次}} 與 {{/項次}} 包住的表格列，"
+        "放在外面會印成空白"
     ),
     "PREVIEW_RENDER_FAILED": (
         "這份樣板套上資料時失敗，請對照欄位清單檢查標記後重新上傳"
@@ -418,9 +423,13 @@ def parse_template(
     allowed_fields: set[str] | frozenset[str],
     allowed_blocks: set[str] | frozenset[str] = frozenset({"項次", "照片"}),
     required_fields: set[str] | frozenset[str] = frozenset(),
+    block_fields: Mapping[str, str] | None = None,
     max_bytes: int = MAX_TEMPLATE_BYTES,
 ) -> TemplateSyntax:
     """驗證 DOCX 標記並回傳 renderer 可用的純 mapping 資料。
+
+    ``block_fields`` 指定哪些欄位只能放在哪個重複區塊內；只在匯入時檢查，
+    不影響已經存入的樣板。
 
     標記不能跨段落、儲存格、修訂或超連結；重複區塊只能完整圍住
     單一表格列，最多三層。呼叫端應直接保存這份結果供 T6 使用。
@@ -438,7 +447,11 @@ def parse_template(
         raise TemplatePackageError("INVALID_DOCX_PACKAGE") from exc
     try:
         return _parse_document(
-            document, allowed_fields, allowed_blocks, required_fields
+            document,
+            allowed_fields,
+            allowed_blocks,
+            required_fields,
+            block_fields or {},
         )
     except TemplateSyntaxError:
         raise
@@ -498,6 +511,18 @@ def _suggest_field(name: str, allowed: Iterable[str]) -> str | None:
     return min(contained, key=len) if contained else None
 
 
+def _open_blocks(before: list[str], text: str) -> list[str]:
+    """這段文字結束時還開著的區塊；同一段可能先關閉、後面才放欄位。"""
+    names = list(before)
+    for match in BLOCK_RE.finditer(text):
+        name = match.group(2).strip()
+        if match.group(1) == "#":
+            names.append(name)
+        elif name in names:
+            names.remove(name)
+    return names
+
+
 class _TooManyIssuesError(Exception):
     """問題數已達上限，後面的內容不必再查。"""
 
@@ -520,7 +545,9 @@ class _IssueCollector:
             raise _TooManyIssuesError
 
 
-def _parse_document(document, allowed_fields, allowed_blocks, required_fields):
+def _parse_document(
+    document, allowed_fields, allowed_blocks, required_fields, block_fields
+):
     """走訪整份文件並一次收集全部問題；有任何問題就不通過。
 
     只有表格結構本身讀不下去時才提早停：之後的內容無法判斷，硬猜會列出
@@ -535,6 +562,7 @@ def _parse_document(document, allowed_fields, allowed_blocks, required_fields):
             allowed_fields,
             allowed_blocks,
             required_fields,
+            block_fields,
             fields,
             blocks,
             issues,
@@ -554,6 +582,7 @@ def _collect_document(
     allowed_fields,
     allowed_blocks,
     required_fields,
+    block_fields: Mapping[str, str],
     fields: list[TemplateMarker],
     blocks: list[TemplateMarker],
     issues: _IssueCollector,
@@ -564,6 +593,7 @@ def _collect_document(
     matched_pairs: list[
         tuple[str, TemplateLocation, TemplateLocation, bool, bool]
     ] = []
+    misplaced: list[tuple[str, TemplateLocation, str]] = []
     for (
         section,
         table,
@@ -603,6 +633,7 @@ def _collect_document(
                     nearby,
                 )
         consumed = [False] * len(text)
+        opened_before = [item[0] for item in stack]
         for match in BLOCK_RE.finditer(text):
             start, end = match.span()
             consumed[start:end] = [True] * (end - start)
@@ -676,6 +707,11 @@ def _collect_document(
                 continue
             seen_fields.add(name)
             fields.append(TemplateMarker("field", name, location))
+            block = block_fields.get(name)
+            if block and block not in _open_blocks(
+                opened_before, text[:start]
+            ):
+                misplaced.append((name, location, block))
         broken = [
             i
             for i in range(len(text))
@@ -711,3 +747,21 @@ def _collect_document(
             or not valid_closing
         ):
             issues.add("BLOCK_MUST_WRAP_ONE_ROW", opening, f"{{{{#{name}}}}}")
+    # 區塊標記本身就寫錯時，先請使用者修好區塊，不把同一個錯誤再算一次。
+    broken_blocks = {
+        issue.marker.strip("{}#/ ")
+        for issue in issues.items
+        if issue.code == "UNMATCHED_BLOCK"
+    }
+    if any(issue.code == "UNKNOWN_BLOCK" for issue in issues.items):
+        broken_blocks |= set(allowed_blocks)
+    for name, location, block in misplaced:
+        if block not in broken_blocks:
+            issues.add(
+                "PHOTO_FIELD_OUTSIDE_BLOCK"
+                if block == "照片"
+                else "POINT_FIELD_OUTSIDE_BLOCK",
+                location,
+                f"{{{{{name}}}}}",
+                f"{{{{#{block}}}}}{{{{{name}}}}}{{{{/{block}}}}}",
+            )

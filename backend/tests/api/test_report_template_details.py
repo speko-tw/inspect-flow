@@ -8,6 +8,7 @@ from docx import Document
 from sqlalchemy import select
 
 from app.models import ReportTemplate
+from app.services import report_templates
 
 
 def _docx(*lines: str) -> bytes:
@@ -176,10 +177,32 @@ def test_check_returns_every_problem_at_once(world):
     assert len(refused.json()["error"]["details"]["issues"]) == 3
 
 
-def test_preview_explains_a_photo_field_outside_its_block(world, monkeypatch):
-    """標記都合法、但套資料時會失敗的樣板，在試印就說清楚。"""
+def test_misplaced_photo_field_cannot_be_uploaded(world):
+    """審查重現的樣板：只有一行「照片：{{照片}}」，不得通過檢查。"""
     client = world.client("template_mgr")
-    created = _upload(client, content=_docx("{{照片}}")).json()
+    content = _docx("照片：{{照片}}", "判定：{{結果}}")
+    checked = client.post(
+        "/api/v1/reports/templates:check",
+        files={"file": ("demo.docx", content, "application/docx")},
+    )
+    assert checked.status_code == 422, checked.text
+    issues = checked.json()["error"]["details"]["issues"]
+    assert [(issue["code"], issue["marker"]) for issue in issues] == [
+        ("PHOTO_FIELD_OUTSIDE_BLOCK", "{{照片}}"),
+        ("POINT_FIELD_OUTSIDE_BLOCK", "{{結果}}"),
+    ]
+    assert "{{#照片}}" in issues[0]["hint"]
+    assert _upload(client, content=content).status_code == 422
+
+
+def test_earlier_template_with_misplaced_photo_is_explained(
+    world, monkeypatch
+):
+    """檢查上線前已經存入的樣板：試印說明哪裡放錯，不是 500。"""
+    client = world.client("template_mgr")
+    with monkeypatch.context() as earlier:
+        earlier.setattr(report_templates, "BLOCK_FIELDS", {})
+        created = _upload(client, content=_docx("{{照片}}")).json()
     preview = client.get(
         f"/api/v1/reports/templates/{created['template_id']}"
         f"/versions/{created['version_id']}/preview"

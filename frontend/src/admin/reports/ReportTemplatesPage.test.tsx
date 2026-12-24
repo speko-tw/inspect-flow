@@ -507,6 +507,33 @@ it('檢查不過一次列出全部問題，附位置、修法與可複製的建�
   vi.unstubAllGlobals()
 })
 
+it('欄位放在區塊外：說明放錯位置並給可直接貼上的寫法', async () => {
+  vi.mocked(api.checkTemplate).mockRejectedValueOnce(
+    new HttpError(422, 'request.validation_failed', {
+      code: 'PHOTO_FIELD_OUTSIDE_BLOCK',
+      issues: [
+        {
+          code: 'PHOTO_FIELD_OUTSIDE_BLOCK',
+          marker: '{{照片}}',
+          location: '主文件 段落 2：照片：{{照片}}',
+          hint: '請把照片欄位放進 {{#照片}} 與 {{/照片}} 包住的表格列',
+          suggestion: '{{#照片}}{{照片}}{{/照片}}',
+        },
+      ],
+    }),
+  )
+  page('/templates/report/demo-template/upload')
+  await chooseFile('bad.docx')
+  fireEvent.submit(
+    screen.getByRole('button', { name: '上傳並檢查' }).closest('form')!,
+  )
+  const list = await screen.findByRole('region', { name: '要先處理的問題' })
+  expect(within(list).getByText(/放錯位置/)).toBeVisible()
+  expect(within(list).getByText(/可以寫成/)).toHaveTextContent(
+    '可以寫成：{{#照片}}{{照片}}{{/照片}}',
+  )
+})
+
 it('試印結果在該版本的區塊內並捲入視窗，按鈕旁有進度', async () => {
   let finish: ((url: string) => void) | undefined
   vi.mocked(api.loadTemplatePreview).mockImplementation(

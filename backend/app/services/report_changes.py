@@ -17,6 +17,12 @@ from app.services.report_selection_issues import (
     item_label,
 )
 
+# 樣板本身的問題重試不會好；移除壞掉的舊版後，報告會自動改接新版。
+_FIX_TEMPLATE = (
+    "再試一次不會成功，請找範本管理者修正樣板。"
+    "修好並移除舊版後，這份報告會改用新版。"
+)
+
 # 失敗原因的白話說明與建議做法；未列的代碼一律當一般錯誤。
 FAILURE_REASONS: dict[str, tuple[str, str]] = {
     "PHOTO_UNAVAILABLE": (
@@ -47,13 +53,11 @@ FAILURE_REASONS: dict[str, tuple[str, str]] = {
         "檔案暫時存不進去",
         "稍後再試一次。",
     ),
-    "INVALID_TEMPLATE": (
-        "報告樣板有問題",
-        "請聯絡系統管理員。",
-    ),
-    "TEMPLATE_MAPPING_MISMATCH": (
-        "報告樣板有問題",
-        "請聯絡系統管理員。",
+    "INVALID_TEMPLATE": ("報告樣板有問題", _FIX_TEMPLATE),
+    "TEMPLATE_MAPPING_MISMATCH": ("報告樣板有問題", _FIX_TEMPLATE),
+    "PHOTO_FIELD_OUTSIDE_BLOCK": (
+        "樣板的照片標記放錯位置",
+        _FIX_TEMPLATE,
     ),
     "REQUIRED_FIELD_EMPTY": (
         "必填欄位沒有內容",

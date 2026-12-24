@@ -16,7 +16,7 @@ from app.services.report_docx import ReportRenderError, render_report_docx
 from app.services.report_docx_template import is_builtin_mvp_template
 from app.services.report_templates import (
     ReportTemplateError,
-    check_template,
+    template_mapping,
 )
 
 _TAIPEI = ZoneInfo("Asia/Taipei")
@@ -205,11 +205,9 @@ def _sample_model(mapping: dict[str, Any], now: datetime) -> dict[str, Any]:
 
 def render_template_preview(content: bytes) -> bytes:
     """回傳套上示範資料的 DOCX；頁碼、簽名留白與重複列都同正式報告。"""
-    mapping = check_template(content)["mapping"]
-    assert isinstance(mapping, dict)
     try:
         return render_report_docx(
-            _sample_model(mapping, utc_now()),
+            _sample_model(template_mapping(content), utc_now()),
             photo_bytes=_sample_photos(),
             template_docx=content,
             builtin_template=is_builtin_mvp_template(content),

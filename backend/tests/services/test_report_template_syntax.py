@@ -57,7 +57,12 @@ def test_demo_fixture_has_synthetic_fields_and_valid_mapping():
         "結果",
         "照片註記",
     }
-    assert [block.name for block in parsed.blocks] == ["項次", "項次"]
+    assert [block.name for block in parsed.blocks] == [
+        "項次",
+        "項次",
+        "照片",
+        "照片",
+    ]
 
 
 def test_merges_split_runs_and_normalizes_smart_quotes():
@@ -824,3 +829,87 @@ def test_unknown_field_without_a_close_name_does_not_guess():
     with pytest.raises(TemplateSyntaxError) as error:
         _parse(document)
     assert error.value.issues[0].suggestion is None
+
+
+_BLOCK_FIELDS = {"照片": "照片", "照片註記": "照片", "結果": "項次"}
+
+
+def _placement_issues(document: DocumentObject) -> list[tuple]:
+    try:
+        parse_template(
+            _docx_bytes(document),
+            allowed_fields=_FIELDS | {"照片"},
+            required_fields=_REQUIRED,
+            block_fields=_BLOCK_FIELDS,
+        )
+    except TemplateSyntaxError as error:
+        return [
+            (issue.code, issue.marker, issue.suggestion)
+            for issue in error.issues
+        ]
+    return []
+
+
+def test_fields_outside_their_block_are_listed():
+    """放在區塊外，照片會讓每次產製都失敗，其他欄位則一律印成空白。"""
+    document = _base_document()
+    document.add_paragraph("照片：{{照片}} {{照片註記}}")
+    document.add_paragraph("結果：{{結果}}")
+    assert _placement_issues(document) == [
+        (
+            "PHOTO_FIELD_OUTSIDE_BLOCK",
+            "{{照片}}",
+            "{{#照片}}{{照片}}{{/照片}}",
+        ),
+        (
+            "PHOTO_FIELD_OUTSIDE_BLOCK",
+            "{{照片註記}}",
+            "{{#照片}}{{照片註記}}{{/照片}}",
+        ),
+        (
+            "POINT_FIELD_OUTSIDE_BLOCK",
+            "{{結果}}",
+            "{{#項次}}{{結果}}{{/項次}}",
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    "cells",
+    [
+        ("{{#照片}}{{照片}}{{照片註記}}{{/照片}}",),
+        ("{{#照片}}{{照片}}", "{{照片註記}}{{/照片}}"),
+        ("{{#項次}}{{#照片}}{{照片}}", "{{結果}}{{/照片}}{{/項次}}"),
+    ],
+)
+def test_fields_inside_their_block_pass(cells):
+    document = _base_document()
+    row = document.add_table(rows=1, cols=len(cells)).rows[0]
+    for cell, text in zip(row.cells, cells, strict=True):
+        cell.text = text
+    assert _placement_issues(document) == []
+
+
+def test_field_beside_a_block_in_the_same_cell_is_outside():
+    """同一格裡區塊已經關閉，後面的照片仍算放在外面。"""
+    document = _base_document()
+    cell = document.add_table(rows=1, cols=1).cell(0, 0)
+    cell.text = "{{#照片}}{{照片註記}}{{/照片}}{{照片}}"
+    assert [issue[:2] for issue in _placement_issues(document)] == [
+        ("BLOCK_MUST_WRAP_ONE_ROW", "{{#照片}}"),
+        ("PHOTO_FIELD_OUTSIDE_BLOCK", "{{照片}}"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "codes"),
+    [
+        ("{{#相片}}{{照片}}{{/相片}}", ["UNKNOWN_BLOCK", "UNKNOWN_BLOCK"]),
+        ("{{照片}}{{/照片}}", ["UNMATCHED_BLOCK"]),
+        ("{{#照片}}{{照片}}", ["UNMATCHED_BLOCK"]),
+    ],
+)
+def test_broken_block_is_not_reported_again_as_misplaced(text, codes):
+    document = _base_document()
+    document.add_table(rows=1, cols=1).cell(0, 0).text = text
+    assert [issue[0] for issue in _placement_issues(document)] == codes
