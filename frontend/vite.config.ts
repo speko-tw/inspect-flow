@@ -424,6 +424,10 @@ export default defineConfig(({ mode, command, isPreview }) => {
   const { lanAccessPlugin, ...devServerOptions } = devHttps
 
   return {
+    // DEMO 與同 repo 的驗證工具不可互刪預打包檔，否則延遲路由回 504。
+    cacheDir: isDevServer
+      ? env.INSPECTFLOW_DEV_CACHE_DIR || undefined
+      : undefined,
     // DPL-R09：動態預載以模組網址解析，避免綁死部署根目錄。
     base: './',
     define: {

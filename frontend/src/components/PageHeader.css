@@ -1,0 +1,29 @@
+.page-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'title action' 'description description';
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-6);
+}
+.page-header h1 {
+  grid-area: title;
+  margin: 0;
+}
+.page-header > p {
+  grid-area: description;
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+.page-header-action {
+  grid-area: action;
+}
+@media (max-width: 40rem) {
+  .page-header {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'title' 'description' 'action';
+  }
+  .page-header-action > a {
+    width: 100%;
+  }
+}

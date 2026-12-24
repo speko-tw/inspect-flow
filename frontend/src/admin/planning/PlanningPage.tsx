@@ -30,6 +30,7 @@ import { getProject } from '../projects/api'
 import { listProjectItems } from '../projectItems/api'
 import { planningClient, planningErrorMessage } from './api'
 import { UnsavedLeaveBox } from '../../ui/navigation'
+import { hasOneTimeState, settledState } from '../projectHome/routeOrigin'
 import { useUnsavedNavigationGuard } from '../../ui/navigation'
 import type { InspectionPlan, InspectionTask } from './api'
 
@@ -560,11 +561,12 @@ function PlanningContent({
   const hasUnsavedChanges = resultDirty || hasPlanningChanges
   const leaveGuard = useUnsavedNavigationGuard(hasUnsavedChanges)
   useEffect(() => {
-    if (!location.state) return
+    // 只清自己的一次性欄位，返回來源（全部專案）必須留著。
+    if (!hasOneTimeState(location.state)) return
     leaveGuard.allowNavigation(() =>
       navigate(location.pathname + location.search + location.hash, {
         replace: true,
-        state: null,
+        state: settledState(location.state),
       }),
     )
   }, [
