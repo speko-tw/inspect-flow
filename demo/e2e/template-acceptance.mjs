@@ -58,6 +58,76 @@ async function api(pathname, method = 'GET', body) {
   )
 }
 
+// 範本庫各層的寫入入口。名稱必須對到畫面上實際的按鈕名稱：「新增系統」
+// 實際叫「在「類別名」新增系統」，用 exact 比對會永遠是 0 而變成空斷言，
+// 所以改用 regex；並用有權限的帳號確認同一組比對找得到（見 walkLibrary）。
+const WRITE_CONTROLS = {
+  library: [{ name: '新增工程類別', exact: true }],
+  category: [
+    { name: '重新命名', exact: true },
+    { name: '刪除', exact: true },
+    { name: /^在「.+」新增系統$/ },
+  ],
+  system: [
+    { name: '重新命名', exact: true },
+    { name: '刪除', exact: true },
+    { name: '新增查核項目', exact: true },
+  ],
+  item: [
+    { name: '編輯查核項目', exact: true },
+    { name: '刪除查核項目', exact: true },
+  ],
+}
+
+async function checkWriteControls(level, canWrite) {
+  for (const control of WRITE_CONTROLS[level]) {
+    const count = await page.getByRole('button', control).count()
+    if (canWrite) {
+      assert.ok(count > 0, `有權限的帳號在${level}層應看到「${control.name}」`)
+    } else {
+      assert.equal(count, 0, `唯讀在${level}層不得出現「${control.name}」`)
+    }
+  }
+}
+
+/**
+ * 實際走進範本庫的類別頁、系統頁與項次頁，逐層檢查寫入入口。
+ * canWrite=true 用來證明比對本身有效（找得到），canWrite=false 才有意義。
+ */
+async function walkLibrary(canWrite) {
+  await page.goto(`${base}/templates`)
+  if (canWrite) {
+    await page.getByRole('button', { name: '新增工程類別' }).waitFor()
+  } else {
+    await page.getByText('唯讀查看', { exact: true }).waitFor()
+  }
+  await page
+    .getByRole('button', { name: /建築工程/ })
+    .first()
+    .waitFor()
+  await checkWriteControls('library', canWrite)
+  await page
+    .getByRole('button', { name: /建築工程/ })
+    .first()
+    .click()
+  await page.getByRole('heading', { level: 2, name: '建築工程' }).waitFor()
+  await checkWriteControls('category', canWrite)
+  await page
+    .getByRole('button', { name: /電氣設備/ })
+    .first()
+    .click()
+  await page.getByRole('heading', { level: 2, name: '電氣設備' }).waitFor()
+  await checkWriteControls('system', canWrite)
+  await page
+    .getByRole('button', { name: /配電盤外觀檢查/ })
+    .first()
+    .click()
+  await page
+    .getByRole('heading', { level: 2, name: '配電盤外觀檢查' })
+    .waitFor()
+  await checkWriteControls('item', canWrite)
+}
+
 /**
  * 導覽的「我的專案」；麵包屑也有同名連結，所以限定在導覽內。
  * 導覽名稱依身分不同：管理者「管理功能」、現場「我的功能」、其他「全站導覽」。
@@ -210,6 +280,10 @@ try {
     fullPage: true,
   })
 
+  // 先以範本管理者確認上述比對在每一層都找得到寫入入口，唯讀檢查才不是空斷言。
+  await signIn('demo-template-manager', 'DemoTemplate2026')
+  await walkLibrary(true)
+
   await signIn('demo-consultant', 'DemoConsultant2026')
   const externalProjectCards = page.getByRole('row')
   await openMyProjects()
@@ -224,21 +298,14 @@ try {
     await page.getByRole('link', { name: '範本', exact: true }).count(),
     0,
   )
-  await page.goto(`${base}/templates`)
-  await page.getByRole('heading', { name: '無權限' }).waitFor()
+  // 專案查閱人員沒有「範本」導覽，但直接開網址可唯讀查看範本庫：
+  // 走進類別、系統與項次頁，看得到內容，且每一層都沒有寫入入口。
+  await walkLibrary(false)
+  assert.equal(await page.getByRole('heading', { name: '無權限' }).count(), 0)
   await page
-    .getByText('你沒有使用這個頁面的權限', {
-      exact: true,
-    })
-    .waitFor()
-  await page.getByRole('link', { name: '前往我的首頁' }).waitFor()
-  assert.equal(
-    await page
-      .getByRole('link', { name: '前往我的首頁' })
-      .getAttribute('href'),
-    '/projects',
-  )
-  await page.getByRole('link', { name: '前往我的首頁' }).click()
+    .getByRole('navigation')
+    .getByRole('link', { name: '我的專案', exact: true })
+    .click()
   await page.waitForURL(`${base}/projects`)
   await page.getByRole('heading', { name: '我的專案' }).waitFor()
   const homeProject = page.getByRole('row').filter({
