@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from app.models import Project, Report
+from app.services.report_selection import TemplateReplacement
 from app.services.report_selection_issues import (
     duplicate_titles,
     item_label,
@@ -67,6 +68,14 @@ FAILURE_REASONS: dict[str, tuple[str, str]] = {
 _MAX_LINES = 20
 
 
+def replacement_text(change: TemplateReplacement) -> str:
+    """樣板版本被移除的說明；清單與詳情用同一句話。"""
+    old = f" v{change.old_version}" if change.old_version else ""
+    return (
+        f"使用的樣板版本{old} 已移除，改用 v{change.new_version}，需重新產生"
+    )
+
+
 def failure_reason(code: str | None) -> tuple[str, str] | None:
     """回傳（原因, 建議做法）；沒有失敗代碼回 None。"""
     if not code:
@@ -117,9 +126,12 @@ def describe_changes(
     report: Report,
     document_number: str,
     form_changed: bool,
+    template_replaced: TemplateReplacement | None = None,
 ) -> list[str]:
     """比對產生當時的快照與現在的來源，回傳白話差異清單。"""
     lines: list[str] = []
+    if template_replaced is not None:
+        lines.append(f"{replacement_text(template_replaced)}。")
     old_report = snapshot.get("report", {})
     if form_changed:
         if old_report.get("name") != report.name_override:
