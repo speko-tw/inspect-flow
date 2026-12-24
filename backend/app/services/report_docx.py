@@ -569,8 +569,9 @@ _MARKS = (_HEADER_MARK, _ROW_MARK, _TABLE_MARK, _POINT_MARK)
 def _check_item_pages(body, items) -> None:
     """RPT-R08 防呆：同一頁的表頭與項次必須同一個查核項目，且一列不少。
 
-    直接核對填好的成品，不沿用列印時的分頁結果；判斷再出錯時寧可不出
-    報告，也不能把別的項目的結果列在這個分項與檢查人員名下。
+    核對的是填好的成品，擋得住表頭與項次不符：表頭沒有換頁、列了別的
+    項目的項次，或少印項次。分頁範圍與列印共用 ``page_ranges``，所以
+    分頁判斷本身出錯時，這裡不一定看得出來。
     """
     expected = {
         str(item["id"]): {str(point["id"]) for point in item.get("points", [])}

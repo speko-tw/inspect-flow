@@ -320,13 +320,14 @@ def test_stored_template_with_continuous_section_fails_clearly():
 
 @pytest.mark.parametrize("defect", ["split", "no_page", "one", "all"])
 def test_mismatched_item_pages_are_never_delivered(monkeypatch, defect):
-    """防呆：分頁判斷再出錯時，成品核對不過就失敗，不交出錯的報告。"""
+    """防呆：成品的表頭與項次不符時就失敗，不交出錯的報告。"""
     document = Document()
     _form(document)
     content = _docx_bytes(document)
     _assert_item_pages(_pages(_render(content)))
     if defect == "split":
-        # 把表頭和項次表切開，重現表頭各印一次、項次全擠在最後的錯誤。
+        # 只讓列印把表頭和項次表切開，核對仍照實際分頁：表頭各印一次、
+        # 項次全擠在最後一個表頭底下。
         real = report_docx.page_ranges
         calls = []
 
