@@ -164,6 +164,14 @@ async function login(role) {
   await page.waitForURL(
     (url) => url.pathname === (role === 'office' ? '/projects' : '/tasks'),
   )
+  // 信箱尚未驗證的提示會壓住小螢幕底部的欄位錯誤文字，先關掉。
+  const later = page.getByRole('button', { name: '稍後再說', exact: true })
+  try {
+    await later.waitFor({ timeout: 3000 })
+    await later.click()
+  } catch {
+    // 沒有提示就直接往下。
+  }
 }
 
 /** 以目前登入的工作階段讀回 API；只做 GET，用來核對畫面背後的資料。 */
@@ -177,7 +185,7 @@ async function apiGet(pathname) {
 }
 
 async function fieldOpenTask() {
-  await page.getByRole('link', { name: '任務', exact: true }).click()
+  await page.getByRole('link', { name: '我的任務', exact: true }).click()
   await page.getByRole('heading', { name: '我的任務' }).waitFor()
   await page.getByText(TASK, { exact: true }).click()
   await page.getByRole('heading', { name: '查核結果' }).waitFor()
@@ -185,7 +193,7 @@ async function fieldOpenTask() {
 
 /** 非被指派的專案成員：切到「全部」範圍，從近期已完成清單開任務。 */
 async function fieldOpenCompletedTaskAsMember() {
-  await page.getByRole('link', { name: '任務', exact: true }).click()
+  await page.getByRole('link', { name: '我的任務', exact: true }).click()
   await page
     .getByRole('group', { name: '任務範圍' })
     .getByRole('button', { name: '全部', exact: true })
@@ -214,7 +222,7 @@ async function officeOpenTask() {
   const sidebar = page.getByRole('link', { name: '查核計畫', exact: true })
   if (!(await sidebar.count())) {
     await openMyProjects()
-    const card = page.locator('article').filter({ hasText: PROJECT })
+    const card = page.getByRole('row').filter({ hasText: PROJECT })
     await card.getByRole('link', { name: '開啟專案' }).click()
   }
   await page.getByRole('link', { name: '查核計畫', exact: true }).click()
@@ -870,7 +878,7 @@ try {
 
   // ── 5. 內業改標準選「要」重查（CMV-AC21）───────────────────
   await openMyProjects()
-  const card = page.locator('article').filter({ hasText: PROJECT })
+  const card = page.getByRole('row').filter({ hasText: PROJECT })
   await card.getByRole('link', { name: '開啟專案' }).click()
   await page.getByRole('link', { name: '查核項目', exact: true }).click()
   await page
