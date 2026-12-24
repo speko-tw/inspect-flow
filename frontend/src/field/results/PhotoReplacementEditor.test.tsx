@@ -111,8 +111,10 @@ it('已核發引用就地列出報告，沒有相機或相簿入口', () => {
     />,
   )
   expect(screen.getByText('DEMO-001 版次 A')).toBeVisible()
-  expect(screen.getByText(/請先由內業依現有的重新查核流程處理/)).toBeVisible()
-  expect(screen.getByText(/現場補查並上傳正確照片、完成查核後/)).toBeVisible()
+  expect(screen.getByText(/照片放錯、查核判定與實測值正確/)).toBeVisible()
+  expect(screen.getByText(/出新版，並在挑選時取消這張照片/)).toBeVisible()
+  expect(screen.getByText(/判定、實測值或現場查核也要更正/)).toBeVisible()
+  expect(screen.getByText(/重新查核流程/)).toBeVisible()
   expect(screen.queryByText(/新增正確照片/)).toBeNull()
   expect(screen.queryByRole('button', { name: '拍照' })).toBeNull()
 })

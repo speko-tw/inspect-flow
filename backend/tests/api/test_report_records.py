@@ -1211,3 +1211,261 @@ def test_document_number_update_with_same_value_skips_audit(db_session):
         )
     ).all()
     assert len(events) == 1
+
+
+def test_workflow_hint_clears_when_same_report_is_regenerated(
+    db_session, monkeypatch, tmp_path
+):
+    """#1248：重查後成功重產使用新快照，選取列時間不變也會消除提示。"""
+    from datetime import timedelta
+
+    from app.db import clock
+    from app.services.project_workflow_summary import (
+        count_unreported_completed_tasks,
+    )
+
+    monkeypatch.setenv(
+        "INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path / "storage")
+    )
+    monkeypatch.setattr(
+        generation,
+        "read_global_template_docx",
+        lambda *args, **kwargs: b"DEMO-template",
+    )
+    monkeypatch.setattr(
+        generation, "render_report", lambda *args, **kwargs: b"DEMO-docx"
+    )
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        lambda *args, **kwargs: b"%PDF-1.7\nDEMO\n%%EOF",
+    )
+    now = utc_now()
+    clock.set_clock(lambda: now)
+    try:
+        user = create_root_user_with_company(db_session, "DEMO-R1-REGEN")
+        make_system_admin(user)
+        db_session.flush()
+        world = _world(db_session, user)
+        report = world["report"]
+        save_report_selections(
+            db_session,
+            report.id,
+            user.id,
+            [
+                {
+                    "selection_type": "inspection_item",
+                    "source_record_id": world["task_item"].id,
+                    "selected": True,
+                }
+            ],
+        )
+        db_session.commit()
+        client = _client(db_session, user)
+        path = (
+            f"/api/v1/projects/{world['project'].id}/reports/"
+            f"{report.id}:generate"
+        )
+        selected_at = db_session.scalar(
+            select(ReportSelection.updated_at).where(
+                ReportSelection.report_id == report.id
+            )
+        )
+        first = client.post(path)
+        assert first.status_code == 200, first.text
+        first_snapshot = report.snapshot_id
+        assert (
+            count_unreported_completed_tasks(db_session, world["project"].id)
+            == 0
+        )
+        now += timedelta(minutes=1)
+        world["task"].completed_at = now
+        db_session.commit()
+        assert (
+            count_unreported_completed_tasks(db_session, world["project"].id)
+            == 1
+        )
+        now += timedelta(seconds=1)
+        second = client.post(path)
+        assert second.status_code == 200, second.text
+        assert second.json()["report_id"] == str(report.id)
+        assert report.snapshot_id != first_snapshot
+        assert (
+            db_session.scalar(
+                select(ReportSelection.updated_at).where(
+                    ReportSelection.report_id == report.id
+                )
+            )
+            == selected_at
+        )
+        assert (
+            count_unreported_completed_tasks(db_session, world["project"].id)
+            == 0
+        )
+    finally:
+        clock.reset_clock()
+
+
+def test_workflow_hint_tracks_successful_contents_after_selection_edits(
+    db_session, monkeypatch, tmp_path
+):
+    """#1248：草稿增刪與失敗重產均不能改寫已成功輸出的納入範圍。"""
+    from app.models import (
+        InspectionTask,
+        TaskInspectionItem,
+        TaskRequirementSnapshot,
+    )
+    from app.services.project_workflow_summary import (
+        count_unreported_completed_tasks,
+    )
+
+    monkeypatch.setenv(
+        "INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path / "storage")
+    )
+    monkeypatch.setattr(
+        generation,
+        "read_global_template_docx",
+        lambda *args, **kwargs: b"DEMO-template",
+    )
+    monkeypatch.setattr(
+        generation, "render_report", lambda *args, **kwargs: b"DEMO-docx"
+    )
+    fail_conversion = False
+
+    def convert(_docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
+        if fail_conversion:
+            raise PdfConversionError("conversion")
+        return b"%PDF-1.7\nDEMO\n%%EOF"
+
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", convert)
+    user = create_root_user_with_company(db_session, "DEMO-R2-CONTENTS")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    report = world["report"]
+    project_id = world["project"].id
+    items = [world["task_item"]]
+    audit = {"created_by": user.id, "updated_by": user.id}
+    for _ in range(2):
+        task = InspectionTask(
+            project_id=project_id,
+            plan_id=world["plan"].id,
+            status="COMPLETED",
+            completed_at=world["task"].completed_at,
+            completed_by=user.id,
+            **audit,
+        )
+        db_session.add(task)
+        db_session.flush()
+        item = TaskInspectionItem(
+            task_id=task.id,
+            project_id=project_id,
+            project_inspection_item_id=(
+                world["task_item"].project_inspection_item_id
+            ),
+            item_status="COMPLETED",
+            **audit,
+        )
+        db_session.add(item)
+        db_session.flush()
+        db_session.add(
+            TaskRequirementSnapshot(
+                task_inspection_item_id=item.id,
+                revision=1,
+                source_standard_revision=1,
+                title="DEMO",
+                instruction="",
+                **audit,
+            )
+        )
+        items.append(item)
+    db_session.flush()
+
+    def save(selected_items):
+        save_report_selections(
+            db_session,
+            report.id,
+            user.id,
+            [
+                {
+                    "selection_type": "inspection_item",
+                    "source_record_id": item.id,
+                    "selected": True,
+                }
+                for item in selected_items
+            ],
+        )
+        db_session.commit()
+
+    def count():
+        return count_unreported_completed_tasks(db_session, project_id)
+
+    def contents():
+        snapshot = db_session.get(ReportSnapshot, report.snapshot_id)
+        return {
+            item["id"]
+            for item in snapshot.data_snapshot_json["inspection_items"]
+        }
+
+    save(items[:1])
+    client = _client(db_session, user)
+    base = f"/api/v1/projects/{project_id}/reports/{report.id}"
+    first = client.post(f"{base}:generate")
+    assert first.status_code == 200, first.text
+    first_snapshot = report.snapshot_id
+    assert contents() == {str(items[0].id)}
+    assert count() == 2
+
+    # 儲存會重建所有選取列；相同勾選及只改名稱仍沿用成功內容。
+    first_selection = db_session.scalar(
+        select(ReportSelection.id).where(
+            ReportSelection.report_id == report.id
+        )
+    )
+    save(items[:1])
+    assert (
+        db_session.scalar(
+            select(ReportSelection.id).where(
+                ReportSelection.report_id == report.id
+            )
+        )
+        != first_selection
+    )
+    assert count() == 2
+    renamed = client.patch(
+        f"{base}/form",
+        json={
+            "expected_form_revision": report.form_revision,
+            "name": "DEMO 改名報告",
+            "text_fields": {},
+        },
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert report.snapshot_id == first_snapshot
+    assert count() == 2
+
+    save(items)
+    assert report.snapshot_id == first_snapshot
+    assert contents() == {str(items[0].id)}
+    assert count() == 2
+    fail_conversion = True
+    failed = client.post(f"{base}:generate")
+    assert failed.status_code == 503, failed.text
+    assert report.snapshot_id == first_snapshot
+    assert contents() == {str(items[0].id)}
+    assert count() == 2
+
+    fail_conversion = False
+    succeeded = client.post(f"{base}:generate")
+    assert succeeded.status_code == 200, succeeded.text
+    assert report.snapshot_id != first_snapshot
+    assert contents() == {str(item.id) for item in items}
+    assert count() == 0
+    save(items[:1])
+    assert count() == 0
+    # 取消勾選要等下一次成功輸出後才改變實際納入範圍。
+    reduced = client.post(f"{base}:generate")
+    assert reduced.status_code == 200, reduced.text
+    assert contents() == {str(items[0].id)}
+    assert count() == 2

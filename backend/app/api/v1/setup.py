@@ -2,7 +2,7 @@
 
 import logging
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -14,6 +14,7 @@ from app.auth.dependencies import get_db
 from app.auth.password_service import PasswordLengthError, set_password
 from app.auth.passwords import check_password_length
 from app.auth.sessions import create_session, set_session_cookie
+from app.logging_config import request_source_ip
 from app.models import User, UserPassword
 from app.services.setup_codes import verify_setup_code, void_setup_code
 
@@ -60,6 +61,7 @@ def get_setup_status(
 @router.post("/admin-password", status_code=204, dependencies=[PUBLIC])
 def set_initial_admin_password(
     body: AdminPasswordRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> Response:
@@ -106,6 +108,7 @@ def set_initial_admin_password(
             "event": "auth.login_succeeded",
             "user_id": str(admin.id),
             "reason": None,
+            "source_ip": request_source_ip(request),
         },
     )
     return response

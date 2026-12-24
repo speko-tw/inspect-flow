@@ -1,0 +1,46 @@
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { beforeEach, expect, it, vi } from 'vitest'
+
+import { uploadPhoto } from './evidenceApi'
+import { uploadRequest, uploadedPhoto } from './testFixtures'
+import { useUploadQueue } from './useUploadQueue'
+
+vi.mock('./evidenceApi', () => ({ uploadPhoto: vi.fn() }))
+
+beforeEach(() => {
+  vi.mocked(uploadPhoto).mockReset()
+  vi.stubGlobal('URL', { revokeObjectURL: vi.fn() })
+})
+
+it('#1249 最多同時上傳兩張，重送不重複啟動，依序釋放名額', async () => {
+  const pending: Array<() => void> = []
+  vi.mocked(uploadPhoto).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        pending.push(() => resolve(uploadedPhoto()))
+      }),
+  )
+  const success = vi.fn()
+  const { result, unmount } = renderHook(() =>
+    useUploadQueue('task-1', success),
+  )
+  act(() => {
+    for (let index = 0; index < 24; index++) {
+      result.current.enqueue({
+        request: uploadRequest({ key: `key-${index}` }),
+        itemTitle: 'DEMO',
+        targetText: '項次 1',
+        previewUrl: `blob:${index}`,
+      })
+    }
+    result.current.resend('key-0')
+  })
+  await waitFor(() => expect(uploadPhoto).toHaveBeenCalledTimes(2))
+  expect(
+    result.current.uploads.filter((row) => row.status === 'waiting'),
+  ).toHaveLength(22)
+  await act(async () => pending[0]())
+  await waitFor(() => expect(uploadPhoto).toHaveBeenCalledTimes(3))
+  expect(success).toHaveBeenCalledTimes(1)
+  unmount()
+})
