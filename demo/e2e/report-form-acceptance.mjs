@@ -111,7 +111,7 @@ try {
     const response = await page.request.get(base + detail.downloads[extension])
     assert.equal(response.status(), 200)
     assert.match(response.headers()['content-disposition'], new RegExp(`_A\\.${extension}`))
-    const link = page.getByRole('link', { name: `下載 ${extension.toUpperCase()}`, exact: true })
+    const link = page.getByRole('link', { name: `下載預覽 ${extension.toUpperCase()}`, exact: true })
     assert.ok((await link.boundingBox()).height >= 44, '下載命中區至少 44px')
     const body = await response.body()
     assert.ok(body.length > 1000)
@@ -122,7 +122,7 @@ try {
   await page.getByRole('button', { name: '儲存草稿', exact: true }).click()
   await page.getByText('資料已變動', { exact: true }).waitFor()
   assert.equal(await page.locator('.report-paper strong').textContent(), 'DEMO 契約工程名稱')
-  await page.getByRole('link', { name: '過期・僅供核對 DOCX' }).waitFor()
+  await page.getByRole('link', { name: '下載舊預覽 DOCX' }).waitFor()
   for (const width of [1280, 375]) {
     for (const theme of ['light', 'dark']) {
       await page.evaluate((value) => { document.documentElement.dataset.theme = value }, theme)
