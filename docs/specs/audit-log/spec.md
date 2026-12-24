@@ -560,3 +560,15 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 #1088 退役工項類別事件產生器與事件目錄登記（`company.work_categories_updated`、`work_category.created`、`work_category.updated`、`work_category.deleted`），不修改或刪除既有 audit rows（AuditLog 仍為 append-only）。歷史 `event_type` 仍由 API 作字串讀取；前端對沒有事件標籤的舊事件沿既有未知事件 fallback 顯示「其他操作」，未登記的 payload 欄位沿既有行為不顯示。承接工項的變更沿用 `company.vendor_profile_updated`，同交易記錄有變動的 `work_scope` 前後值，清空值為 null，無變更不寫。來源：[Issue #1088](https://github.com/speko-tw/inspect-flow/issues/1088)。
 
 - 規格澄清（[#1196](https://github.com/speko-tw/inspect-flow/issues/1196)）：新增 ALG-R38、ALG-AC41，明定稽核查詢頁白話區須列出每種事件的業務欄位並轉成白話值，不認得的代碼與識別碼不外露，「對象」欄只在有名稱快照時補名稱；不新增事件、不改後端欄位。
+
+## 報告核發與新版事件（R4）
+
+依 RPT-R14～R16、ALG-R07～R09／R14 登記，三項均為 `project_scoped=true`、`entity_type=report`，與業務變更同交易；拒絕或回滾不寫成功事件。操作者與 UTC 時間由共用入口保存，不記文件內容或修訂說明全文。
+
+| 事件代碼 | 寫入時機 | before | after |
+|---|---|---|---|
+| `report.issued` | 正式雙檔驗證與來源 CAS 成功後核發 | status=PENDING_ISSUE | status=ISSUED |
+| `report.superseded` | 新版核發成功，同交易取代前版；entity_id 為前版 | status=ISSUED | status=SUPERSEDED |
+| `report.revision_created` | 由現行核發版建立新版草稿；entity_id 為新版 | null | predecessor_id、revision |
+
+契約同步 `release/audit-events.json`，由報告 API 與公開稽核契約測試驗證。

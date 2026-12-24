@@ -46,7 +46,7 @@ def _authorize(
         if task.status == "DRAFT":
             raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
-    lock_photo(session, task_id, photo_id)
+    lock_photo(session, task_id, photo_id, allow_report_reference=True)
     missing_read = permission_gaps(access, project_codes=("evidence.read",))
     # 登入活動寫入已完成；排隊期間不占 DB 交易／鎖。
     session.commit()

@@ -1663,6 +1663,29 @@ register_audit_event(
     project_scoped=True,
 )
 
+# RPT-R14／R15：公開核發契約不依賴 router 匯入順序才完成註冊。
+register_audit_event(
+    "report.issued",
+    entity_type="report",
+    kind=AuditEventKind.UPDATED,
+    fields=("status",),
+    project_scoped=True,
+)
+register_audit_event(
+    "report.superseded",
+    entity_type="report",
+    kind=AuditEventKind.UPDATED,
+    fields=("status",),
+    project_scoped=True,
+)
+register_audit_event(
+    "report.revision_created",
+    entity_type="report",
+    kind=AuditEventKind.CREATED,
+    fields=("predecessor_id", "revision"),
+    project_scoped=True,
+)
+
 # ALG-R35／#1083：P3 轉換對每位實際轉換的人員寫一筆，不仿造逐項人工授權
 # 事件。同一次轉換的各筆以 conversion_id 串起；只記有變動的欄位，
 # 轉換識別、計畫 digest 與確認者兩側都保留。
@@ -1690,7 +1713,6 @@ register_audit_event(
     always_recorded=("status",),
     project_scoped=True,
 )
-
 # ALG-AC37：所有可逆生命週期動作與專案狀態同交易提交。
 for _lifecycle_event in (
     "project.closed",
