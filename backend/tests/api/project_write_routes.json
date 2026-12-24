@@ -260,6 +260,11 @@
     "policy": "inspection"
   },
   {
+    "method": "PUT",
+    "path": "/api/v1/projects/{project_id}/companies",
+    "policy": "companies"
+  },
+  {
     "method": "POST",
     "path": "/api/v1/projects/{project_id}/inspection-items",
     "policy": "inspection"
@@ -362,6 +367,16 @@
   {
     "method": "POST",
     "path": "/api/v1/projects/{project_id}/reports/{report_id}:generate",
+    "policy": "report"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}:issue",
+    "policy": "report"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}:revise",
     "policy": "report"
   },
   {

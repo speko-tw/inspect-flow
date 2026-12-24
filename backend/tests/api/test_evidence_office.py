@@ -342,7 +342,9 @@ def test_task_plan_and_photo_lock_precedence(
     db_session.commit()
     photo = db_session.get(Evidence, world["photo_id"])
     assert photo is not None
-    for reason in ("voided", "referenced_by_report", "deleted"):
+    # RPT-R16：核發引用允許人工內業整理，另由 R4 整合測試驗證；
+    # 作廢與刪除照片仍在讀取本文前拒絕。
+    for reason in ("voided", "deleted"):
         photo.voided_at = photo.created_at if reason == "voided" else None
         photo.void_reason = "STANDARD_CHANGED" if reason == "voided" else None
         photo.deleted_at = photo.created_at if reason == "deleted" else None
@@ -513,8 +515,14 @@ def test_maintenance_preserves_inputs_skips_locks_and_is_repeatable(
             ((lambda session, photo: True) if locked == "report" else None),
         )
         before = _state(db_session, world)
-        assert regenerate_office_versions(db_session) == (0, 1)
-        assert _state(db_session, world) == before
+        if locked == "report":
+            assert regenerate_office_versions(db_session) == (1, 0)
+            after = _state(db_session, world)
+            assert after["variants"]["FIELD"] == before["variants"]["FIELD"]
+            assert len(after["files"]) == 2
+        else:
+            assert regenerate_office_versions(db_session) == (0, 1)
+            assert _state(db_session, world) == before
 
 
 @pytest.mark.parametrize(

@@ -602,6 +602,18 @@ describe('project home', () => {
       })
     }
 
+    it('結案公司設定入口使用獨立能力，不依查核唯讀權限碼', async () => {
+      mocks.getWorkflowSummary.mockResolvedValue({
+        ...managed('CLOSED'),
+        can_update_companies: true,
+        viewer_permission_codes: ['project.read'],
+      })
+      renderAt()
+      expect(
+        await screen.findByRole('link', { name: '修改相關公司' }),
+      ).toHaveAttribute('href', '/projects/project-1/edit')
+    })
+
     it('結案與封存是少用操作：放在概況最下方，不擋在下一步之前', async () => {
       mocks.getWorkflowSummary.mockResolvedValue(managed('ACTIVE'))
       renderAt()

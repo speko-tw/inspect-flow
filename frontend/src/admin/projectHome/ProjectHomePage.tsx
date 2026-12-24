@@ -1,3 +1,4 @@
+import { ProjectCompanies } from '../projects/ProjectCompanies'
 import ProjectLifecyclePanel from './ProjectLifecyclePanel'
 import { Notice } from '../../ui/Notice'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -264,11 +265,12 @@ export default function ProjectHomePage() {
           {summary && (
             <>
               {' '}
-              {(summary.project.lifecycle_state ?? 'ACTIVE') === 'ACTIVE' &&
+              {(summary.project.lifecycle_state ?? 'ACTIVE') !== 'ARCHIVED' &&
                 (user.is_admin ||
-                  summary.viewer_permission_codes.includes(
-                    'project.update',
-                  )) && (
+                  (summary.can_update_companies ??
+                    summary.viewer_permission_codes.includes(
+                      'project.update',
+                    ))) && (
                   <div className="card-actions">
                     <Link
                       className="btn"
@@ -278,7 +280,9 @@ export default function ProjectHomePage() {
                         projectId,
                       )}
                     >
-                      修改專案
+                      {summary.project.lifecycle_state === 'CLOSED'
+                        ? '修改相關公司'
+                        : '修改專案'}
                     </Link>
                   </div>
                 )}
@@ -438,6 +442,7 @@ export default function ProjectHomePage() {
                 </>
               )}
             </dl>
+            <ProjectCompanies projectId={projectId} readOnly />
           </>
         )}
         {/* 結案、封存很少用，放在概況最下方，不擋在「下一步」之前。 */}

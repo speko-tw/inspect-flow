@@ -30,6 +30,7 @@ import {
   WU,
 } from './fixtures'
 import SuggestionComparePage from './SuggestionComparePage'
+import { waitForFocus } from '../../../testing/focus'
 
 vi.mock('./api')
 
@@ -326,7 +327,7 @@ describe('TPL-AC36 管理者比較相鄰兩版', () => {
           await Promise.resolve()
         })
         expect(await screen.findByRole('alert')).toBeVisible()
-        expect(navigation).toHaveFocus()
+        await waitForFocus(navigation)
         expect(scroll).not.toHaveBeenCalled()
         expect(focus).not.toHaveBeenCalled()
         expect(vi.mocked(compareRevisions).mock.calls).not.toContainEqual([
