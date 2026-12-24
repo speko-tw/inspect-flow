@@ -10,6 +10,7 @@ from typing import Any
 from uuid import UUID, uuid4
 from zipfile import ZipFile
 
+import pytest
 from docx import Document
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -872,8 +873,15 @@ def test_real_renderer_uses_snapshot_photo_and_converter_receives_same_docx(
     assert report.preview_pdf_byte_size == len(pdf_response.content)
 
 
+@pytest.mark.parametrize(
+    ("reason", "code", "advice"),
+    [
+        ("conversion", "PDF_CONVERSION_FAILED", "可以再試一次"),
+        ("timeout", "PDF_CONVERSION_TIMEOUT", "請減少照片"),
+    ],
+)
 def test_pdf_conversion_failure_commits_failed_attempt_and_audit(
-    db_session, make_client, monkeypatch, tmp_path: Path
+    db_session, make_client, monkeypatch, tmp_path: Path, reason, code, advice
 ):
     storage_root = tmp_path / "storage"
     monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
@@ -886,7 +894,7 @@ def test_pdf_conversion_failure_commits_failed_attempt_and_audit(
 
     def fail_conversion(docx: bytes, *, preview: bool) -> bytes:
         assert preview is True
-        raise PdfConversionError("conversion")
+        raise PdfConversionError(reason)
 
     monkeypatch.setattr(
         generation,
@@ -902,7 +910,7 @@ def test_pdf_conversion_failure_commits_failed_attempt_and_audit(
     assert response.status_code == 503
     assert response.json()["error"] == {
         "code": "server.temporarily_unavailable",
-        "details": {"code": "PDF_CONVERSION_FAILED"},
+        "details": {"code": code},
     }
     report = db_session.scalar(
         select(Report).where(
@@ -917,6 +925,11 @@ def test_pdf_conversion_failure_commits_failed_attempt_and_audit(
     )
     assert report.status == "DRAFT"
     assert attempt.status == "FAILED"
+    # 之後回來看報告詳情，仍看得到原因與該怎麼做。
+    detail = client.get(
+        f"/api/v1/projects/{world['project'].id}/reports/{report.id}"
+    ).json()
+    assert advice in detail["last_attempt"]["advice"]
     assert (
         db_session.scalar(
             select(AuditLog.id).where(

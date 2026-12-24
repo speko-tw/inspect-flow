@@ -193,6 +193,27 @@ describe('describeGenerationError', () => {
   })
 })
 
+describe('describeGenerationError for PDF conversion', () => {
+  const describeCode = (code: string) =>
+    describeGenerationError(
+      new HttpError(503, 'server.temporarily_unavailable', { code }),
+    ).message
+
+  it('逾時：說明照片較多或系統忙碌，並告訴使用者可以怎麼做', () => {
+    const message = describeCode('PDF_CONVERSION_TIMEOUT')
+    expect(message).toContain('照片較多或系統忙碌')
+    expect(message).toContain('請減少照片或分成幾份')
+    expect(message).toContain('本次沒有產出任何檔案')
+  })
+
+  it('其他失敗維持原本的說明', () => {
+    expect(describeCode('PDF_CONVERSION_FAILED')).toBe(
+      '轉成 PDF 時失敗，本次沒有產出任何檔案。' +
+        '可以再試一次；一直失敗請聯絡系統管理員。',
+    )
+  })
+})
+
 describe('describeGenerationError for a broken template', () => {
   it.each([
     'INVALID_TEMPLATE',
