@@ -1682,6 +1682,24 @@ register_audit_event(
     fields=("predecessor_id", "revision"),
     project_scoped=True,
 )
+register_audit_event(
+    "report.template_updated",
+    entity_type="report",
+    kind=AuditEventKind.UPDATED,
+    fields=("name", "description", "changed_fields"),
+)
+register_audit_event(
+    "report.template_version_removed",
+    entity_type="report",
+    kind=AuditEventKind.CREATED,
+    fields=(
+        "template_id",
+        "version",
+        "replacement_version_id",
+        "affected_report_count",
+    ),
+    nullable_fields=("replacement_version_id",),
+)
 
 # ALG-R35／#1083：P3 轉換對每位實際轉換的人員寫一筆，不仿造逐項人工授權
 # 事件。同一次轉換的各筆以 conversion_id 串起；只記有變動的欄位，

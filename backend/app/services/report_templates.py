@@ -28,33 +28,10 @@ from app.report_template_syntax import (
     TEMPLATE_ERROR_HINTS,
     parse_template,
 )
-from app.services.audit import (
-    AuditEventKind,
-    record_audit_event,
-    register_audit_event,
-)
+from app.services.audit import record_audit_event
 from app.storage.base import Storage
 
 logger = logging.getLogger(__name__)
-
-register_audit_event(
-    "report.template_updated",
-    entity_type="report",
-    kind=AuditEventKind.UPDATED,
-    fields=("name", "description", "changed_fields"),
-)
-register_audit_event(
-    "report.template_version_removed",
-    entity_type="report",
-    kind=AuditEventKind.CREATED,
-    fields=(
-        "template_id",
-        "version",
-        "replacement_version_id",
-        "affected_report_count",
-    ),
-    nullable_fields=("replacement_version_id",),
-)
 
 FIELD_CATALOG = {
     # RPT-R08：key 是唯一錨點名；不接受別名，避免兩個範本解析成不同來源。

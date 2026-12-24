@@ -119,16 +119,14 @@
     {
       "event_type": "report.template_version_removed",
       "entity_type": "report",
-      "description": "未啟用報告樣板版本移除並建立 tombstone；記錄重綁版本與未核發報告數。",
+      "description": "未啟用報告樣板版本移除並建立 tombstone；記錄重綁版本與未核發報告數。replacement_version_id 可為 JSON null，表示無替代啟用版且零份待重綁。",
       "fields": [
         "after.template_id",
         "after.version",
         "after.replacement_version_id",
         "after.affected_report_count"
       ],
-      "conditions": [
-        "replacement_version_id may be null when no pending report needs rebinding"
-      ]
+      "conditions": []
     },
     {
       "event_type": "project.closed",
