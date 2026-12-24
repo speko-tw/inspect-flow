@@ -337,6 +337,7 @@ def test_summary_excludes_cancelled_or_archived_rechecks(
         ),
         "can_apply_templates": True,
         "can_manage_lifecycle": True,
+        "can_update_companies": True,
         "member_count": 6,
         "inspection_item_count": 2,
         "zone_count": 1,

@@ -209,7 +209,7 @@
 | 編號 | 需求 | 等級 | 依據 | 驗收 |
 |---|---|---|---|---|
 | DOM-R83 | `InspectionPlan.planned_completion_date` **必須**為可空的 DATE；預設及既有資料為空，不從 Project 日期或建立時間推算。只保存人工日期，不保存逾期旗標或天數；Plan 狀態仍依 DOM-R56／IP-R06 衍生。 | 必須 | KD-74；#778 | DOM-AC82 |
-| DOM-R84 | ProjectCompany／ProjectCompanySet 保存專案與公司角色集合、唯一角色鍵及 revision CAS；GET／PUT／候選精確角色門檻仍待決（負責人），不從公司關係推得授權。公司停用／永久退場不移除或改寫既有 ProjectCompany，不遞增其集合 revision；公司自己的來源版本依實際生命週期變更更新，草稿仍依既有 revision／stale 守門。GET 保留已停用／已刪除公司的既有關係、狀態與必要報告欄位。整批 PUT 只對新增或改變的 (role_key, company_id) 檢查公司是否啟用且未刪除；原對應未變者允許保留，不因既有公司已停用／已刪除而使保存失敗，不得藉原引用把公司新增到其他角色。移除關係或真正改值才沿 CAS 遞增集合 revision 並同交易稽核；無變更不遞增。Company 實體刪除只限從未引用分支，ProjectCompany FK 保留引用安全，不作拒絕永久退場的業務門檻；不得 cascade 工程關係。 | 必須；API 門檻待決（負責人） | #917；[公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623) | DOM-AC83、AC99、AC105 |
+| DOM-R84 | ProjectCompany／ProjectCompanySet 保存專案與公司角色集合、唯一角色鍵及 revision CAS；GET 限專案查閱人員以上或 Admin；PUT 與獨立候選查詢限專案工程師以上或 Admin，三種管理權本身不授予讀寫。此門檻依 #922 最新開工前整理，屬協調者判斷，可推翻。公司關係不授權。角色鍵為 owner、contractor、supervisor、designer、project_manager，每案每角色至多一家公司，同公司可有多角色。結案仍可修改，封存不可修改但可讀，封存由專案生命週期共用交易守門拒絕。公司停用／永久退場不移除或改寫既有 ProjectCompany，不遞增其集合 revision；公司自己的來源版本依實際生命週期變更更新，草稿仍依既有 revision／stale 守門。GET 保留已停用／已刪除公司的既有關係、狀態與必要報告欄位。整批 PUT 只對新增或改變的 (role_key, company_id) 檢查公司是否啟用且未刪除；原對應未變者允許保留，不因既有公司已停用／已刪除而使保存失敗，不得藉原引用把公司新增到其他角色。移除關係或真正改值才沿 CAS 遞增集合 revision 並同交易稽核；無變更不遞增。Company 實體刪除只限從未引用分支，ProjectCompany FK 保留引用安全，不作拒絕永久退場的業務門檻；不得 cascade 工程關係。 | 必須；角色門檻為協調者判斷，可推翻 | #917；[公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623) | DOM-AC83、AC99、AC105 |
 
 <a id="deletion-contract"></a>
 ### 公司與人員的刪除資料契約
@@ -320,7 +320,7 @@
 | 程式介面 | `User` 修改入口（區分人工修改與同步；內建帳號與最後一個 Admin 的保護；帳號名稱修改；換公司或解除連結時清空欄位；Admin 專屬的 Admin／管理權授予與收回） | DOM-R04、DOM-R06、DOM-R07、DOM-R45、DOM-R47、DOM-R51 |
 | 程式介面 | `User` 新增入口（拒絕停用中的公司；帳號名稱、公司連結的檢查） | DOM-R32、DOM-R45～DOM-R47 |
 | 程式介面 | `Company` 新增與修改入口（填建立與修改紀錄；名稱去空白與不分大小寫唯一）；列出公司啟用中的人員與人數 | DOM-R14、DOM-R33、DOM-R49 |
-| API | `GET /api/v1/projects/{project_id}/companies` 回 `{items: [{role_key, company_id, company_name, company_is_active}], revision, candidates}`；Admin 及具跨專案管理權者可讀；其他角色門檻待決（負責人），僅回專案既有關係及自身啟用公司，停用既有關係可檢視但不列候選。`PUT /api/v1/projects/{project_id}/companies` body `{expected_revision, items: [{role_key, company_id}]}` 完整替換，空 `items` 移除全部；revision 衝突 409；伺服器重驗 scope、候選與啟用狀態。契約依 DOM-R84 定稿，由 #922 實作 | DOM-R84 |
+| API | `GET /api/v1/projects/{project_id}/companies` 回 `{items: [{role_key, company_id, company_name, company_is_active, company_deleted_at}], revision}`，限查閱人員以上或 Admin。`GET /api/v1/projects/{project_id}/companies/candidates` 限工程師以上或 Admin，回 `{items: [{id, name, is_active}], next_cursor}`，支援 `q`、`cursor`、`limit`；候選只含啟用且未刪除公司，非 Admin 限既有專案關係及本人公司；Admin 可搜尋所有啟用公司。`PUT` body `{expected_revision, items: [{role_key, company_id}]}` 完整替換，空集合清空，限工程師以上或 Admin；候選與 scope 由伺服器重驗，無變更不增 revision，衝突 409。角色門檻依 #922 協調者整理，可推翻 | DOM-R84 |
 | 程式介面 | 唯讀固定角色定義；建立／修改 ProjectMember 唯一角色與移出成員；單一權限計算依 DOM-R26 | DOM-R19～DOM-R27、DOM-R36 |
 | 程式碼 | 固定角色權限動作碼登記表；各功能模組只登記被固定角色矩陣使用的代碼 | DOM-R35 |
 | 程式介面 | `Project` 新增、修改入口；依 `project_code` 查出既有 `Project` 的介面（供重複警告） | DOM-R40、DOM-R42 |
@@ -374,7 +374,7 @@
 | 方法與路徑 | 行為 | 存取層級 |
 |---|---|---|
 | `GET /api/v1/projects/{project_id}` | 專案成員依既有回應格式讀取專案基本欄位（含 `company_role` 與生命週期狀態）；專案工程師、專案經理與 Admin 可取得可修改欄位；狀態與操作依 DOM-R43、DOM-R94 | 專案成員；Admin 僅依固定系統管理例外，管理權不授予專案內容讀取 |
-| `GET /api/v1/projects/{project_id}/companies`、`PUT /api/v1/projects/{project_id}/companies` | GET 回關係、Company 啟用狀態與 revision；PUT 以 `expected_revision` 完整替換，伺服器重驗候選及授權，成功與稽核同交易 | GET／PUT／候選 API 精確角色門檻待決（負責人）；保留 `expected_revision`、完整替換與候選／scope 驗證契約。其他 scope 403、停用／不合資格 Company 422、revision 衝突 409；依 DOM-R84 |
+| `GET /api/v1/projects/{project_id}/companies`、`PUT /api/v1/projects/{project_id}/companies` | GET 回關係、Company 啟用狀態與 revision；PUT 以 `expected_revision` 完整替換，伺服器重驗候選及授權，成功與稽核同交易 | GET 限專案查閱人員以上或 Admin；PUT 與獨立候選端點限專案工程師以上或 Admin；管理權不帶出專案內容（#922 協調者判斷，可推翻）；保留 `expected_revision`、完整替換與候選／scope 驗證契約。其他 scope 403、停用／不合資格 Company 422、revision 衝突 409；依 DOM-R84 |
 | `GET /api/v1/projects?q=&cursor=&limit=` | `{items: [{id, project_code, name, client_name, site_location, company_role, planned_start_date, planned_completion_date, warnings, member_count}], next_cursor}`；`client_name`（客戶名稱）與 `site_location`（地點）屬專案基本資料，依跨專案摘要白名單提供；`warnings` 為 `[{code: "project_code.duplicate"}]` 或空陣列；`member_count` 依 DOM-R77 計算有效啟用成員；依 `(name,id)` 升冪 cursor 分頁，預設 `limit=50`、範圍 1–100；`q` 省略或空白時不篩選，否則以不分大小寫子字串搜尋 `name`、`project_code`；無效 cursor、超長 `q` 或超出範圍的 `limit` 回 422 | Admin 或跨專案管理權可進入跨專案摘要；僅提供核准的進度數字、異常與任務清單，不含照片或查核結果；`GET /me/projects` 僅本人 ProjectMember 範圍（DOM-R69） |
 | `POST /api/v1/projects` | 新增專案；本文必填 `manager_user_id`，同一交易必須指定一位啟用、非系統帳號的專案經理並建立其 ProjectMember（DOM-R65）；建立者可指定自己；缺少或不合格的人選回 422（`/manager_user_id`），專案與成員不得部分提交；不得使用獨立建立者角色或自動套用建立者角色。可帶 `company_role`，省略為 `contractor`（DOM-R76）；寫 `project.created`（含 `manager_user_id`）與經理加入事件 | Admin 或跨專案管理權 |
 | `PATCH /api/v1/projects/{project_id}` | 修改專案；可帶 `company_role` 與 `company_role_change_reason`，改角色時缺原因或原因為空白回 422 專用錯誤碼 `project.company_role_reason_required`，原因超過上限回共用驗證錯誤（DOM-R76） | 專案工程師、專案經理或 Admin；成功寫 `project.updated` |
@@ -397,7 +397,7 @@ ProjectMember 回應包含成員 UUID、`user_id`、`username` 與唯一固定�
 回 HTTP 204。重複加入同一人回 HTTP 409、`project.member_conflict`；缺少專案或人員回 HTTP 404、`resource.not_found`；不合法角色回 HTTP 422、`request.validation_failed`；其餘無效輸入回 HTTP
 422、`request.validation_failed`。
 
-HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTTP 401、`auth.not_authenticated`；已登入但無該操作權限回 HTTP 403。ProjectCompany 的 GET／PUT／候選 API 精確角色門檻仍為待決（負責人）；其路徑、revision、成功回應、交易及錯誤格式照本節既有契約，待裁定前不將舊 `project.update` gate 宣稱為最終規則。
+HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTTP 401、`auth.not_authenticated`；已登入但無該操作權限回 HTTP 403。ProjectCompany 的 GET 限查閱人員以上／Admin，PUT 與候選限工程師以上／Admin（#922 協調者判斷，可推翻）；沿既有路徑、revision、交易及錯誤格式，不將舊模組權限當作現行授權。
 
 ### 我的專案 API（#290）
 
@@ -407,7 +407,7 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 |---|---|---|
 | `GET /api/v1/me/projects` | 回傳屬於目前使用者的 ProjectMember 專案陣列，不分頁，依 `project_code`、`name`、`id` 排序。每筆含 `id`、`project_code`、`name`、`client_name`、`site_location`、選填 `planned_start_date`、`planned_completion_date`、本人唯一固定角色鍵 `role_id`（尚未轉換的舊資料為空值）與白話名稱 `role_name`，另有 `has_office_access`（工程師以上）與 `can_apply_templates`；專案封存功能上線時，每筆另帶足以區分使用中／已封存的生命週期狀態，具體欄位表示由該功能技術設計承接。完整本人會員集合保留封存專案的角色資訊供 ADM-R23 判斷角色，唯一使用中專案只在完整集合排除封存後計數，不以 PM 角色或管理權再過濾；不含他人專案或角色。Admin 也只看到自己參與的專案，未參與任何專案時回空陣列。 | 需登入；未登入 401（AUT-R18） |
 
-固定角色讀取 API 不提供寫入操作；專案成員加入、角色更新、移出及經理轉移沿用共用錯誤 envelope，未登入 401、未授權 403、無效輸入 422。ProjectCompany API 的 GET／PUT／候選權限門檻仍待決（負責人），revision 衝突維持 409。
+固定角色讀取 API 不提供寫入操作；專案成員加入、角色更新、移出及經理轉移沿用共用錯誤 envelope，未登入 401、未授權 403、無效輸入 422。ProjectCompany API 的 GET／PUT／候選門檻依 DOM-R84 與 #922 協調者判斷（可推翻），revision 衝突維持 409。
 
 ### 管理介面錯誤
 
@@ -775,6 +775,9 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 
 - 範圍變更（負責人指示，2026-12-13，#1034）：依 [#1023 負責人指示與暫定決議 1～5](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)，第一階段提前到 0.7.x。DOM-R48 新增選填廠商代碼（32 字元、不分大小寫全系統唯一、使用者填或匯入、系統不自動編）與 ERP 廠商代號（32 字元），並註明 KD-51 不限制廠商資料；DOM-R80 新增備註（2000 字元）、畫面標示「簡稱」「全名」與統編重複只提示；新增 DOM-R85（`CompanyContact`）、DOM-R88（加入專案作為廠商時才檢查必填，提供可重用檢查函式）、DOM-R89（API、授權與稽核）、DOM-R90（畫面），驗收 DOM-AC84～AC90。必填檢查的加入入口（`ProjectVendor`）與 Excel 匯入屬第二、三階段（0.8.x），不在本批。欄位上限、API 形狀、稽核事件與個資遮罩為規格設計與協調者判斷（非負責人裁定）。
 
+## #922／#923 實作澄清
+
+依 [#922 開工前整理](https://github.com/speko-tw/inspect-flow/issues/922#issuecomment-7993974829)，以上角色門檻為協調者判斷，可推翻，並非負責人裁定。非 Admin 候選維持既有關係與本人啟用公司；是否放寬至所有啟用公司仍待負責人決定。候選只回識別、名稱、啟用狀態，不包含統編或聯絡資料。刪除預覽新增 `project_company_count`，按不同專案計且只回數量；建立或改變引用由資料庫 trigger 同交易標記曾引用，含批次寫入。公司永久退場沿 DOM-R75／R93，未變角色可保留已停用或已刪除公司。#770 尚未提供共用 CAS helper，本次使用條件式 UPDATE 加集合 revision；不依賴 SQLite 會忽略的 FOR UPDATE。
 ### #1108 可逆生命週期 API（協調者判斷，可推翻）
 
 本節是 DOM-R94 的實作細節，不改負責人裁定。刪除、移出及其後續裁定不在 #1108 範圍。
@@ -790,3 +793,7 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 - 恢復與內容修改預留 `cancel_pending_removal` 單一接點；#1109 尚無資料表，本切片不建立申請、移出或刪除功能，也不顯示刪除等待期。
 
 稽核新增 `project.closed`、`project.archived`、`project.restored`，保存前後狀態與恢復原因；和狀態同交易提交，拒絕、版本衝突與回滾均不留下成功事件。公開事件目錄同步於 `release/audit-events.json`。
+
+#922 R1 澄清（協調者判斷，可推翻）：相關公司 PUT 接共用生命週期交易守門；與其他查核資料不同，結案仍可修改相關公司供報告使用，封存不可修改。422 不可選公司回 `/items/{index}/company_id` 與 `field.invalid`，不透露不存在、停用或越界的差別。稽核快照保存角色到當時公司名稱的 `company_names` 映射；日後改名或退場不改寫歷史。
+
+流程摘要新增 `can_update_companies`（依原固定角色權限與非封存狀態計算），獨立於唯讀狀態過濾後的 `viewer_permission_codes`；結案不重新開放其他專案或查核資料寫入入口。
