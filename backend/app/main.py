@@ -36,6 +36,7 @@ from app.api.v1.mail_notifications import (
 )
 from app.api.v1.mail_notifications import router as mail_preference_router
 from app.api.v1.me import router as me_router
+from app.api.v1.project_companies import router as project_companies_router
 from app.api.v1.project_company_roles import (
     router as project_company_roles_router,
 )
@@ -165,6 +166,11 @@ def create_app() -> FastAPI:
     )
     app.include_router(
         report_records_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        project_companies_router,
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
     )

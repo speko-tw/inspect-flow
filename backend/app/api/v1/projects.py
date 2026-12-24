@@ -154,6 +154,7 @@ class WorkflowProjectIdentity(BaseModel):
 
 class ProjectWorkflowSummaryResponse(BaseModel):
     project: WorkflowProjectIdentity
+    can_update_companies: bool
     can_manage_lifecycle: bool
     viewer_permission_codes: list[str]
     can_apply_templates: bool
@@ -708,6 +709,7 @@ def get_workflow_summary(
         raise
     return ProjectWorkflowSummaryResponse(
         project=WorkflowProjectIdentity(**summary["project"]),
+        can_update_companies=summary["can_update_companies"],
         can_manage_lifecycle=summary["can_manage_lifecycle"],
         viewer_permission_codes=summary["viewer_permission_codes"],
         can_apply_templates=summary["can_apply_templates"],
