@@ -39,6 +39,15 @@ jobs:
         run: |
           trap 'demo/scripts/stop.sh' EXIT
           demo/scripts/start.sh --seed-only
+      # trial 載入只給人試用，預設的 full 不會跑到它，要另外重建一次才不會
+      # 悄悄壞掉。
+      - name: Seed the trial profile through the API
+        env:
+          DEMO_WORK_DIR: ${{ runner.temp }}/inspectflow-demo-seed-trial
+          DEMO_PROFILE: trial
+        run: |
+          trap 'demo/scripts/stop.sh' EXIT
+          demo/scripts/start.sh --seed-only
 
   backend-static:
     runs-on: ubuntu-latest
