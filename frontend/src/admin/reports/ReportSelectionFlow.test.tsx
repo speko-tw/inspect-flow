@@ -348,6 +348,20 @@ describe('沒有收錄的不符合一直看得到', () => {
     expect(screen.queryByText(omitted)).toBeNull()
   })
 
+  it('沒勾選也沒展開時，展開按鈕寫出不符合數量', async () => {
+    await start()
+    const label = (title: string) =>
+      within(itemOf(title)).getByRole('button', { name: /展開項次與照片/ })
+    expect(mainBox('泵浦試壓')).not.toBeChecked()
+    expect(label('泵浦試壓')).toHaveTextContent(
+      '展開項次與照片（3 項次，其中 1 項不符合、4 張照片）',
+    )
+    // 沒有不符合的項目維持原本的寫法。
+    expect(label('抽查項目')).toHaveTextContent(
+      '展開項次與照片（1 項次、1 張照片）',
+    )
+  })
+
   it('只取消判定也提醒，並說是判定沒有收錄', async () => {
     await start()
     fireEvent.click(mainBox('泵浦試壓'))

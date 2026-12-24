@@ -610,3 +610,33 @@ def test_an_unselected_item_can_keep_its_own_cancellations(env):
         )
     )
     assert len(rows.all()) == before
+
+
+# --- 專案概況的「可以出報告了」（#1253） ------------------------------------
+
+
+def test_a_partly_collected_item_counts_as_reported(env):
+    """只收一部分項次、判定與照片，成功產生後就不再提醒出報告。"""
+    summary = f"/api/v1/projects/{env['world']['project'].id}/workflow-summary"
+
+    def waiting() -> int:
+        steps = env["client"].get(summary).json()["next_steps"]
+        return next(x["count"] for x in steps if x["code"] == "create_report")
+
+    second = _add_point(env, 2, "FAIL")
+    env["db"].commit()
+    assert waiting() == 1
+    _saved(
+        env,
+        [
+            *_rows(env, photos=[env["world"]["overview"]]),
+            ("inspection_point", env["world"]["point"].id, True),
+            ("result", env["world"]["result"].id, False),
+            ("inspection_point", second["point"].id, False),
+            ("evidence", env["world"]["photo"].id, False),
+        ],
+    )
+    # 只存草稿不算，成功產生後才算。
+    assert waiting() == 1
+    assert _generate(env).status_code == 200
+    assert waiting() == 0

@@ -636,6 +636,10 @@ function ReportItem({
   const excludedCount = scope.photos.filter(
     (entry) => !entry.reportable,
   ).length
+  // 沒勾的項目不提醒「沒有收錄」，但挑選時要看得出裡面有不符合。
+  const nonconforming = item.points.filter(
+    (point) => point.judgment === 'FAIL',
+  ).length
   const omitted = omittedPoints(scope)
   const changed = scope.points.flatMap(({ point }) => {
     const change = saved.judgmentChanges.get(point.id)
@@ -702,7 +706,7 @@ function ReportItem({
       <button aria-expanded={expanded} onClick={onToggle} type="button">
         {expanded
           ? '收合項次與照片'
-          : `展開項次與照片（${item.points.length} 項次、${item.photos.length} 張照片${excludedCount ? `，${excludedCount} 張不放進報告` : ''}）`}
+          : `展開項次與照片（${item.points.length} 項次${nonconforming ? `，其中 ${nonconforming} 項不符合` : ''}、${item.photos.length} 張照片${excludedCount ? `，${excludedCount} 張不放進報告` : ''}）`}
       </button>
       {expanded && (
         <div className="report-preview-details">
