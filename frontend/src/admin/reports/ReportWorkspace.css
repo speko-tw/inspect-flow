@@ -417,3 +417,32 @@
 .report-form fieldset > div + div {
   margin-top: var(--space-5);
 }
+
+.report-version-panel {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.report-version-panel textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 96px;
+  margin-block-start: var(--space-2);
+  font: inherit;
+}
+
+/* 核發與預覽核對集中；桌機維持內容寬度，手機才垂直排列。 */
+.report-version-panel > button {
+  justify-self: start;
+}
+.report-primary-actions {
+  margin-block: var(--space-2);
+}
+
+.report-action-region {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
