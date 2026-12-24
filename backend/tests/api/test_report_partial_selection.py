@@ -4,9 +4,11 @@
 不符合沒有收錄時要說得出來。每個情境都走正式 API 並產出 DOCX。
 """
 
-from uuid import uuid4
+from io import BytesIO
+from uuid import UUID, uuid4
 
 import pytest
+from docx import Document
 from sqlalchemy import select
 
 from app.db.clock import utc_now
@@ -493,3 +495,66 @@ def test_changing_the_scope_is_not_described_as_a_source_change(env):
         ],
     )
     assert _status(env)["changes"] == ["收錄範圍已修改。"]
+
+
+# --- 照片頁的結果欄 --------------------------------------------------------
+
+
+def _photo_details(env, number: int) -> dict[str, str]:
+    """讀出照片頁某一張照片右側的「標籤：內容」。"""
+    from app.storage import LocalStorage
+
+    env["db"].expire_all()
+    key = UUID(env["report"].preview_docx_storage_key)
+    with LocalStorage(env["storage_root"]).open(key) as stream:
+        document = Document(BytesIO(stream.read()))
+    for table in document.tables:
+        for row in table.rows:
+            lines = [p.text for p in row.cells[-1].paragraphs]
+            if lines and lines[0] == f"照片 {number}":
+                return dict(line.split("：", 1) for line in lines[1:])
+    raise AssertionError(f"找不到照片 {number}")
+
+
+def test_a_photo_of_a_point_without_judgment_is_not_an_overview(env):
+    """只取消判定：項次照片的結果寫「—」，總覽照片才寫「總覽」。"""
+    world = env["world"]
+    photos = [world["overview"], world["photo"]]
+    _saved(
+        env,
+        [
+            *_rows(env, photos=photos),
+            ("inspection_point", world["point"].id, True),
+            ("result", world["result"].id, False),
+            ("measurement", world["measurement"].id, False),
+        ],
+    )
+    assert _generate(env).status_code == 200
+    overview, linked = _photo_details(env, 1), _photo_details(env, 2)
+    assert (overview["項次"], overview["結果"]) == ("總覽", "總覽")
+    assert (linked["項次"], linked["結果"]) == ("1", "—")
+
+
+@pytest.mark.parametrize(
+    ("omitted", "outcome", "text"),
+    [(1, "PASS", "—、符合"), (2, "PASS", "符合、—"), (1, "FAIL", "—、不符合")],
+)
+def test_a_shared_photo_keeps_each_judgment_in_point_order(
+    env, omitted, outcome, text
+):
+    """一張照片連兩個項次、只收一個判定：依項次順序，沒收的寫「—」。"""
+    second = _add_point(env, 2, outcome)
+    _link(env, env["world"]["photo"], second["point"])
+    rows = _rows(env, photos=[env["world"]["photo"]])
+    for number, entry in enumerate((_first(env), second), 1):
+        rows += [
+            ("inspection_point", entry["point"].id, True),
+            ("result", entry["result"].id, number != omitted),
+            ("measurement", entry["measurement"].id, number != omitted),
+        ]
+    _saved(env, rows)
+    assert _generate(env).status_code == 200
+    details = _photo_details(env, 1)
+    assert details["項次"] == "1、2"
+    assert details["結果"].endswith(text)
+    assert "總覽" not in details["結果"]
