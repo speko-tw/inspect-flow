@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react'
+import { useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -32,7 +33,9 @@ let go: (to: string) => void = () => {}
 /** 讓測試能像使用者換頁一樣改網址。 */
 function Nav() {
   const navigate = useNavigate()
-  go = (to) => navigate(to)
+  useEffect(() => {
+    go = (to) => navigate(to)
+  }, [navigate])
   return null
 }
 
