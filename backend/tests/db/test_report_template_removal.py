@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import threading
+import time
+from contextlib import contextmanager
 from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
@@ -16,7 +18,8 @@ from uuid import UUID, uuid4
 
 import pytest
 from docx import Document
-from sqlalchemy import select, text, update
+from sqlalchemy import event, select, text, update
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import acting_as
@@ -34,6 +37,7 @@ from app.services import report_generation as generation
 from app.services import report_issuance as issuance
 from app.services import report_state, report_templates
 from app.services.report_templates import (
+    ReportTemplateError,
     acquire_template_lease,
     activate_template_version,
     create_template_version,
@@ -198,10 +202,71 @@ def templates(db_session, make_client, monkeypatch, tmp_path):
     return _TemplateWorld(db_session, make_client, root)
 
 
-class _Interleave:
-    """在第一次呼叫某函式時，讓另一個請求插隊執行並觀察有沒有被擋。"""
+# 等某個狀態出現的上限；正常不到 1 秒，遠端機器慢時也不該誤判。
+_WAIT_SECONDS = 15
 
-    def __init__(self, action) -> None:
+
+def _wait_until(condition, message: str) -> None:
+    """反覆檢查到條件成立；只有一直不成立才失敗，不猜固定要等多久。"""
+    deadline = time.monotonic() + _WAIT_SECONDS
+    while not condition():
+        assert time.monotonic() < deadline, message
+        time.sleep(0.02)
+
+
+def _sessions_waiting_for(engine, holder_pid: int | None = None) -> int:
+    """PostgreSQL 目前卡在別人鎖上的連線數；可指定只算某條連線擋住的。"""
+    with engine.connect() as observer:
+        return observer.scalar(
+            text(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() "
+                "AND cardinality(pg_blocking_pids(pid)) > 0 "
+                "AND (CAST(:holder AS integer) IS NULL "
+                "OR :holder = ANY(pg_blocking_pids(pid)))"
+            ),
+            {"holder": holder_pid},
+        )
+
+
+class _RunningStatement:
+    """SQLite 看不到誰在等鎖；改看插隊請求是不是停在同一句 SQL。
+
+    測試資料很小，正常一句只要幾毫秒，停住就是在等寫鎖。
+    """
+
+    def __init__(self) -> None:
+        self._started: float | None = None
+
+    def __enter__(self) -> _RunningStatement:
+        event.listen(Engine, "before_cursor_execute", self._before)
+        event.listen(Engine, "after_cursor_execute", self._after)
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        event.remove(Engine, "before_cursor_execute", self._before)
+        event.remove(Engine, "after_cursor_execute", self._after)
+
+    def _before(self, *_: object) -> None:
+        self._started = time.monotonic()
+
+    def _after(self, *_: object) -> None:
+        self._started = None
+
+    def stuck(self) -> bool:
+        started = self._started
+        return started is not None and time.monotonic() - started > 0.5
+
+
+class _Interleave:
+    """在第一次呼叫某函式時，讓另一個請求插隊執行並觀察有沒有被擋。
+
+    「被擋」要看到插隊請求真的停在等鎖。只等固定秒數的話，機器慢時請求
+    還沒走到那一步也會被當成擋住，測試就驗不到東西。
+    """
+
+    def __init__(self, world: _TemplateWorld, action) -> None:
+        self._engine: Any = world.db.get_bind()
         self.finished_early: bool | None = None
         self.response: Any = None
         self._fired = False
@@ -216,8 +281,18 @@ class _Interleave:
         if self._fired:
             return
         self._fired = True
-        self._thread.start()
-        self._thread.join(0.8)
+        with _RunningStatement() as statement:
+
+            def waiting() -> bool:
+                if self._engine.dialect.name == "postgresql":
+                    return _sessions_waiting_for(self._engine) > 0
+                return statement.stuck()
+
+            self._thread.start()
+            _wait_until(
+                lambda: not self._thread.is_alive() or waiting(),
+                "插隊的請求沒有做完，也沒有在等鎖",
+            )
         self.finished_early = not self._thread.is_alive()
 
     def join(self) -> None:
@@ -249,7 +324,7 @@ def test_activation_cannot_slip_between_removal_check_and_write(
     """使用中的版本不得變成已移除、檔案已刪的版本。"""
     world = templates
     world.activate(world.v2)
-    interleave = _Interleave(lambda: world.post_activate(world.v1))
+    interleave = _Interleave(world, lambda: world.post_activate(world.v1))
     _gate_clock(monkeypatch, interleave)
 
     removed = world.remove_in_service(pending=0)
@@ -275,10 +350,11 @@ def test_issuance_cannot_slip_between_removal_check_and_write(
     snapshot_id = str(world.report(report_id).snapshot_id)
     world.db.commit()
     interleave = _Interleave(
+        world,
         lambda: world.client.post(
             f"{world.reports}/{report_id}:issue",
             json={"expected_snapshot_id": snapshot_id},
-        )
+        ),
     )
     _gate_clock(monkeypatch, interleave)
 
@@ -425,7 +501,7 @@ def test_removal_cannot_slip_between_lease_check_and_write(
     """取得讀檔租約途中不得移除該版，否則讀檔會變成找不到檔案。"""
     world = templates
     world.activate(world.v2)
-    interleave = _Interleave(world.remove_first)
+    interleave = _Interleave(world, world.remove_first)
     _gate_clock(monkeypatch, interleave)
 
     lease_id = acquire_template_lease(world.db, world.v1)
@@ -450,7 +526,7 @@ def test_new_report_cannot_be_bound_to_a_version_removed_meanwhile(
         assert activated.status_code == 200, activated.text
         return world.remove_first()
 
-    interleave = _Interleave(replace_and_remove)
+    interleave = _Interleave(world, replace_and_remove)
     lock_project = report_state._lock_project
 
     def gated(session, project_id) -> None:
@@ -698,42 +774,182 @@ def test_draft_without_preview_explains_the_new_template_version(templates):
     assert after["change_summary"] is None
 
 
-def test_removal_leaves_no_lock_order_cycle_with_form_editing(
+def test_creating_a_report_locks_the_template_before_the_project(
     templates, engine
 ):
     """建立報告先鎖樣板再鎖專案，與移除、改表單合在一起不會互等。"""
     world = templates
     if engine.dialect.name != "postgresql":
         pytest.skip("列鎖順序只有 PostgreSQL 能觀察")
+    body = {
+        "template_version_id": str(world.v1),
+        "selections": _selections(world.world),
+    }
+    world.db.commit()
+    created = []
+    thread = threading.Thread(
+        target=lambda: created.append(
+            world.client.post(world.reports, json=body)
+        )
+    )
     with Session(engine) as holder:
         # 有人握著專案鎖時，建立報告應先取得樣板鎖才等專案。
         holder.execute(
             text("SELECT id FROM projects WHERE id = :id FOR UPDATE"),
             {"id": world.project_id},
         )
-        created = []
-        thread = threading.Thread(
-            target=lambda: created.append(
-                world.client.post(
-                    world.reports,
-                    json={
-                        "template_version_id": str(world.v1),
-                        "selections": _selections(world.world),
-                    },
+        pid = holder.scalar(text("SELECT pg_backend_pid()"))
+
+        def template_locked() -> bool:
+            with Session(engine) as probe:
+                free = probe.scalar(
+                    select(ReportTemplate.id)
+                    .where(ReportTemplate.id == world.template_id)
+                    .with_for_update(skip_locked=True)
                 )
-            )
-        )
+            return free is None
+
         thread.start()
-        thread.join(0.8)
-        assert thread.is_alive()
-        with Session(engine) as probe:
-            locked = probe.scalar(
-                select(ReportTemplate.id)
-                .where(ReportTemplate.id == world.template_id)
-                .with_for_update(skip_locked=True)
+        try:
+            _wait_until(template_locked, "建立報告沒有先鎖住樣板")
+            _wait_until(
+                lambda: _sessions_waiting_for(engine, pid) == 1,
+                "鎖住樣板之後沒有停在專案列",
             )
-            probe.rollback()
-        assert locked is None
-        holder.rollback()
-        thread.join(30)
+            # 停在專案列時樣板仍鎖著，移除與啟用都要排在後面。
+            assert template_locked()
+            assert thread.is_alive()
+        finally:
+            holder.rollback()
+            thread.join(30)
     assert created[0].status_code == 201, created[0].text
+
+
+def _before_the_storage_lock(monkeypatch, action) -> list:
+    """移除已結束前一個交易、還沒拿到儲存鎖時，讓別人先做完一件事。
+
+    這段空檔沒有任何列鎖（等備份時最長可達等鎖上限），所以別人一定做得
+    完；移除拿到鎖後要看到的是這時的狀態，不是等鎖之前的。
+    """
+    real = report_templates.deletion_guard
+    responses: list = []
+
+    @contextmanager
+    def gated():
+        responses.append(action())
+        with real():
+            yield
+
+    monkeypatch.setattr(report_templates, "deletion_guard", gated)
+    return responses
+
+
+def _rename(world, report_id: str, name: str):
+    return world.client.patch(
+        f"{world.reports}/{report_id}/form",
+        json={
+            "name": name,
+            "expected_form_revision": world.report(report_id).form_revision,
+        },
+    )
+
+
+@pytest.mark.parametrize("action", ["edit", "generate"])
+def test_report_changed_while_removal_waits_still_moves_to_the_new_version(
+    templates, monkeypatch, action
+):
+    """等儲存鎖時有人改表單或重新產生：改動保留，報告一樣改接新版。"""
+    world = templates
+    report_id = world.pending_report()
+    world.activate(world.v2)
+    responses = _before_the_storage_lock(
+        monkeypatch,
+        lambda: (
+            _rename(world, report_id, "等鎖時改的名稱")
+            if action == "edit"
+            else world.client.post(f"{world.reports}/{report_id}:generate")
+        ),
+    )
+
+    removed = world.remove_in_service(pending=1)
+
+    assert responses[0].status_code == 200, responses[0].text
+    assert removed["affected_report_count"] == 1
+    report = world.report(report_id)
+    assert report.template_version_id == world.v2
+    assert report.replaced_template_version == 1
+    assert (report.status, report.preview_stale) == ("DRAFT", True)
+    if action == "edit":
+        assert report.name_override == "等鎖時改的名稱"
+    version = world.db.get(ReportTemplateVersion, world.v1)
+    assert version.removed_at is not None
+    again = world.client.post(f"{world.reports}/{report_id}:generate")
+    assert again.status_code == 200, again.text
+
+
+@pytest.mark.parametrize(
+    ("action", "code"),
+    [
+        ("issue", "TEMPLATE_VERSION_IMPACT_CHANGED"),
+        ("activate", "TEMPLATE_VERSION_ACTIVE"),
+    ],
+)
+def test_removal_rechecks_everything_after_waiting_for_the_lock(
+    templates, monkeypatch, action, code
+):
+    """等儲存鎖時報告已核發，或這一版被重新啟用：移除要拒絕，檔案還在。"""
+    world = templates
+    report_id = world.pending_report()
+    world.activate(world.v2)
+    snapshot_id = str(world.report(report_id).snapshot_id)
+    responses = _before_the_storage_lock(
+        monkeypatch,
+        lambda: (
+            world.client.post(
+                f"{world.reports}/{report_id}:issue",
+                json={"expected_snapshot_id": snapshot_id},
+            )
+            if action == "issue"
+            else world.post_activate(world.v1)
+        ),
+    )
+
+    with pytest.raises(ReportTemplateError) as error:
+        world.remove_in_service(pending=1)
+    world.db.rollback()
+
+    assert responses[0].status_code == 200, responses[0].text
+    assert error.value.code == code
+    assert world.report(report_id).template_version_id == world.v1
+    version = world.db.get(ReportTemplateVersion, world.v1)
+    assert version.removed_at is None
+    with world.storage.open(UUID(version.docx_storage_key)) as stream:
+        assert stream.read()
+
+
+def test_form_editing_cannot_restore_the_removed_version(
+    templates, monkeypatch
+):
+    """移除寫入途中有人改表單：要排在後面，不得把舊版本寫回報告。"""
+    world = templates
+    report_id = world.pending_report()
+    world.activate(world.v2)
+    revision = world.report(report_id).form_revision
+    world.db.commit()
+    interleave = _Interleave(
+        world,
+        lambda: world.client.patch(
+            f"{world.reports}/{report_id}/form",
+            json={"name": "移除途中改的", "expected_form_revision": revision},
+        ),
+    )
+    _gate_clock(monkeypatch, interleave)
+
+    world.remove_in_service(pending=1)
+    interleave.join()
+
+    assert interleave.finished_early is False
+    assert interleave.response.status_code == 200, interleave.response.text
+    report = world.report(report_id)
+    assert report.template_version_id == world.v2
+    assert report.name_override == "移除途中改的"
