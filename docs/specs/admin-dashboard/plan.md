@@ -226,6 +226,21 @@ ADM-R86～R88、ADM-AC86～AC89，由 #1210／#1212 更新待確認 email、邀�
 
 改動責任範圍：`frontend/src/routes.ts`、`auth/landing.ts`、`layout/AppHeader.tsx`、`admin/AdminPage.tsx` 與各自測試；`admin/templates/TemplateTabs.*`、`TemplatesPage.*`、`suggestions/api.*`、`suggestions/routing.test.tsx`；移除 `SaveTemplateFromProjectPage.*`；`frontend/src/styles.css` 僅唯讀標記中性色；`backend/tests/api/test_template_read_rules.py`；本工作單涉及的 ADM／TPL／UDS 規格、計畫與意圖用詞。沒有 migration、manifest 或 lockfile 變更。
 
+
+## #1245／#1248：日誌與完成後導覽
+
+協調者判斷，可推翻（非負責人裁定）。依兩張 issue 的驗收條件，同一張 PR 修復正式 uvicorn 入口的應用日誌、來源 IP 與專案「下一步」，保持報告 API／表單及權限不變。以實際子程序 stdout、可信／不可信代理、報告來源選取與重查後提示、四角色元件測試及 Chrome 真後端走查驗收。CI check 納入既有 Docker、示範資料、照片修正 jobs；PDF workflow 保持獨立，整合建議與等待時間影響記在 PR。
+
+
+### PR #1253 第 1 輪修正
+
+協調者判斷，可推翻，非負責人裁定。`frontend/src/admin/projectHome/ProjectHomePage.tsx`／`.css` 僅對可產生報告者並列次要提示，保留主要步驟優先序、不重複、不對結案／封存提示；元件與真後端 Chrome 驗四角色、375／1280 深淺色。同步手冊、Q&A、DEMO；CI Docker timeout 依近期實際耗時設定。不新增 migration；後端受影響測試序列執行，完整 gate 交 CI。
+
+
+### PR #1253 第 2 輪修正
+
+協調者判斷，可推翻，非負責人裁定。報告提示的納入定義依 IP-R30，以各報告上次成功輸出的項目為準；加勾未重產或失敗仍提示新增項目，重存相同勾選、只改名稱或取消勾選不改變上次成功範圍，成功重產才更新。同步手冊、Q&A 與 DEMO；本輪不變更畫面元件或權限。
+
 ## 全部專案管理台（#1080、#1126 B）
 
 本節是協調者的計畫調整，可推翻，非負責人裁定。生命週期基礎已隨 #1239 併入 main；本切片不包含 #1109 的刪除與移出。

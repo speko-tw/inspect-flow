@@ -1,4 +1,6 @@
 import type { MouseEvent, Ref } from 'react'
+import { Link } from 'react-router'
+import { ROUTES, routePath } from '../../../routes'
 import { inactiveAssigneeNotice } from '../../../ui/SuggestedAssignee'
 import type { InspectionTask } from '../api'
 import {
@@ -240,6 +242,39 @@ export function TaskActions({
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * #1267：已派出、本人有現場查核權限時，從內業任務頁直接進現場頁。
+ * 兼內業與現場的人不必回到首頁找入口；草稿、已完成、已取消與封存
+ * 計畫沒有可做的現場工作，所以不顯示。實際由誰開始查核由現場頁決定，
+ * 這裡不依建議指派人過濾。
+ */
+export function FieldInspectLink({
+  task,
+  planArchived,
+  canInspect,
+}: {
+  task: InspectionTask
+  planArchived: boolean
+  canInspect: boolean
+}) {
+  if (
+    !canInspect ||
+    planArchived ||
+    !['PENDING', 'IN_PROGRESS'].includes(task.status)
+  )
+    return null
+  return (
+    <div className="planning-field-link">
+      <Link
+        className="btn btn-primary"
+        to={routePath(ROUTES.fieldTask, { id: task.id })}
+      >
+        去現場查核
+      </Link>
     </div>
   )
 }

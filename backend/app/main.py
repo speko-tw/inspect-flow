@@ -2,7 +2,6 @@
 
 import logging
 import os
-import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -78,6 +77,7 @@ from app.api.v1.version import router as version_router
 from app.auth.dependencies import bind_request_scope
 from app.auth.settings import validate_auth_settings
 from app.deployment_config import load_deployment_config
+from app.logging_config import configure_application_logging
 from app.mail.overdue_scheduler import OverdueDigestScheduler
 from app.mail.service import MailWorker
 from app.mail.settings import get_mail_settings
@@ -89,12 +89,6 @@ from app.static_files import mount_frontend
 from app.version import release_identity
 
 logger = logging.getLogger(__name__)
-logger.setLevel(logging.INFO)
-if not logger.handlers:
-    handler = logging.StreamHandler(sys.stderr)
-    handler.setFormatter(logging.Formatter("%(message)s"))
-    logger.addHandler(handler)
-    logger.propagate = False
 
 
 def create_app() -> FastAPI:
@@ -108,6 +102,7 @@ def create_app() -> FastAPI:
     back to the built-in ``admin`` instead of rejecting an
     unauthenticated write (AUT-R09).
     """
+    configure_application_logging()
     validate_auth_settings()
     register_report_references()
     mail_settings = get_mail_settings()

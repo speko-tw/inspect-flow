@@ -12,7 +12,6 @@ import hashlib
 import logging
 import os
 import re
-import sys
 import tomllib
 import traceback
 from collections.abc import Mapping
@@ -61,12 +60,6 @@ _PERMISSION_HINT = (
 )
 
 logger = logging.getLogger(__name__)
-logger.setLevel(logging.INFO)
-if not logger.handlers:
-    # uvicorn 不設定 root logger，不加 handler 的話 INFO 摘要會消失。
-    _handler = logging.StreamHandler(sys.stderr)
-    _handler.setFormatter(logging.Formatter("%(message)s"))
-    logger.addHandler(_handler)
 
 
 @dataclass(frozen=True)

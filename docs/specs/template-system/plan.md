@@ -262,3 +262,10 @@ T1～T20 的條文是各歷史 issue／PR 的實作範圍記錄；其舊授權�
 | T24 | 數值標準新增嚴格比較 `<`、`>`：後端 `Literal` 與三張標準表 CHECK（migration 可升降版，降級遇嚴格條件資料時拒絕）、報告標準文字；前端共用條件型別、格式器、表格文法與白話預覽、範本編輯器條件選項；表格輸入的錯誤訊息改列全部可用寫法；同步手冊與 Q&A | `backend/alembic/versions/c1226a1b2c3d_strict_numeric_conditions.py`、`backend/app/template_structure.py`、`backend/app/models/template_system.py`、`backend/app/models/inspection_planning.py`、`backend/app/services/report_docx_values.py`、`frontend/src/ui/inspectionStandard.ts`、`frontend/src/admin/templates/batchRows.ts`、`NumericStandardEditor.tsx`、`api.ts`、`suggestions/content.ts`、`frontend/src/field/api.ts`、相關測試、`frontend/src/support/content/` | T22 | TPL-AC46 | #1226 |
 
 系統仍不依標準值自動判定（KD-37、CMV-R01）；本任務只讓 `<`、`>` 能被記錄、顯示並印進報告。
+
+
+### PR #1254 第 1 輪修正
+
+協調者判斷，可推翻，非負責人裁定：共用項次編輯器以必填 replacePoints 寫回整批項次，範本庫、專案修改及範本建議修改／審核均接入；不得只更新照片草稿卻遺失項次。兩個漏接入口由頁面測試驗證新增項次與實際儲存 payload，並同步範本庫手冊。
+
+驗收先留各意見 RED，再以相關元件／頁面測試及真後端 Chrome 375／1280 驗證；完整 gate 交 CI，不新增 migration 或稽核事件。

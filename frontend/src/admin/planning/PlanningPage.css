@@ -148,3 +148,8 @@
 .planning-section-title > h3 {
   margin-block: 0;
 }
+
+/* #1267：任務頁的「去現場查核」入口，與操作列保持間距。 */
+.planning-field-link {
+  margin-block: 12px;
+}

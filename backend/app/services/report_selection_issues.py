@@ -2,7 +2,8 @@
 
 「擋下」的原則：報告已收錄的內容若對不回目前的查核資料，重產就會缺判定、
 缺實測值或缺照片，所以一律不讓產生，並用白話說出是哪個項目、要做什麼。
-只有「新照片」例外：它不影響已收錄內容的正確性，只提示、不擋。
+「新照片」「判定改變」「不符合沒有收錄」例外：已收錄的內容仍然正確，
+只提示、不擋；報告成品也不印這些提示（RPT-R03）。
 """
 
 from __future__ import annotations
@@ -10,9 +11,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any
-from uuid import UUID
 
 from app.services.report_selection_resolve import (
     EVIDENCE,
@@ -23,11 +22,13 @@ from app.services.report_selection_resolve import (
     RESULT,
     Resolution,
 )
-
-# (層級, 查核項目 id, 來源項次 id, 來源欄位 id 或 None)
-ContentKey = tuple[str, UUID, UUID, UUID | None]
+from app.services.report_selection_review import (
+    SelectionReview,
+    is_tracked,
+)
 
 BACK_TO_SELECT = "請回到「挑選」重新確認範圍後再產生。"
+_JUDGMENTS = {"PASS": "符合", "FAIL": "不符合", "NA": "不適用"}
 
 
 @dataclass(frozen=True)
@@ -72,18 +73,12 @@ def find_selection_issues(
     *,
     items: Sequence[Mapping[str, object]],
     resolution: Resolution,
-    baseline: datetime | None,
-    created: Mapping[UUID, datetime],
-    keys: Mapping[UUID, ContentKey] | None = None,
-    seen: frozenset[ContentKey] = frozenset(),
+    review: SelectionReview,
 ) -> list[SelectionIssue]:
     """比對目前來源與報告勾選，回傳依項目分組的落差。
 
-    ``baseline`` 是勾選最後一次儲存的時間；晚於它才出現的項次、結果、
-    量測與照片，使用者當時不可能看過，才算「新增」。沒勾而早就存在的
-    內容是使用者刻意不收錄，不算落差：複查換了新列時，以 ``keys``
-    （目前列的自然鍵）對照 ``seen``（勾選當時已有的自然鍵）判斷，
-    不能只看新列的建立時間。照片沒有自然鍵，仍只看建立時間。
+    哪些算新增、哪些是刻意不收，一律由 ``review`` 決定，這裡只負責
+    分項目說明。
     """
     titles = {str(item["id"]): str(item["title"]) for item in items}
     duplicated = duplicate_titles(items)
@@ -166,18 +161,14 @@ def find_selection_issues(
         else:
             text = f"{name(owner_id)}{wording[kind]}。"
         issues.append(SelectionIssue(kind, owner_id, title, count, True, text))
-    if baseline is not None:
-        issues.extend(
-            _new_content(
-                selected_items,
-                resolution,
-                baseline,
-                created,
-                keys or {},
-                seen,
-                name,
-            )
+    issues.extend(_new_content(selected_items, review, name))
+    issues.extend(
+        _judgment_notes(
+            [item for item in items if is_tracked(item, resolution)],
+            review,
+            name,
         )
+    )
     if not selected_items:
         issues.append(
             SelectionIssue(
@@ -193,60 +184,15 @@ def find_selection_issues(
 
 
 def _new_content(
-    selected_items: Sequence[Mapping[str, object]],
-    resolution: Resolution,
-    baseline: datetime,
-    created: Mapping[UUID, datetime],
-    keys: Mapping[UUID, ContentKey],
-    seen: frozenset[ContentKey],
+    selected_items: Sequence[Mapping[str, Any]],
+    review: SelectionReview,
     name: Callable[[str | None], str],
 ) -> list[SelectionIssue]:
-    known = resolution.selected
-
-    def is_new(kind: str, identifier: str) -> bool:
-        uid = UUID(identifier)
-        if (kind, uid) in known:
-            return False
-        if created.get(uid, baseline) <= baseline:
-            return False
-        # 先前就有同一個項次／欄位（只是換了新列）：不是新增。
-        return keys.get(uid) not in seen
-
+    """新增的項次、結果或實測值要重新確認；新照片只提示。"""
     issues: list[SelectionIssue] = []
     for item in selected_items:
-        if not item["eligible"]:
-            continue
         title = str(item["title"])
-        content = 0
-        photos = 0
-        selected_points = set()
-        for point in item["points"]:  # type: ignore[attr-defined]
-            if point["selected"]:
-                selected_points.add(point["id"])
-            elif is_new(POINT, point["id"]):
-                content += 1
-                continue
-            result = point["result"]
-            if not point["selected"] or result is None:
-                continue
-            if not result["selected"]:
-                if is_new(RESULT, result["id"]):
-                    content += 1
-                continue
-            content += sum(
-                1
-                for measurement in result["measurements"]
-                if not measurement["selected"]
-                and is_new(MEASUREMENT, measurement["id"])
-            )
-        for photo in item["photos"]:  # type: ignore[attr-defined]
-            if photo["selected"] or not is_new(EVIDENCE, photo["id"]):
-                continue
-            # 與挑選畫面一致：總覽照片，或連到本項目某個項次的照片。
-            if photo["is_overview"] or selected_points.intersection(
-                photo["point_ids"]
-            ):
-                photos += 1
+        content, photos = review.new_counts.get(item["id"], (0, 0))
         if content:
             issues.append(
                 SelectionIssue(
@@ -269,6 +215,60 @@ def _new_content(
                     False,
                     f"{name(str(item['id']))}有 {photos} 張新照片還沒有收錄；"
                     "要放進報告請回到「挑選」。",
+                )
+            )
+    return issues
+
+
+def _judgment_notes(
+    tracked_items: Sequence[Mapping[str, Any]],
+    review: SelectionReview,
+    name: Callable[[str | None], str],
+) -> list[SelectionIssue]:
+    """判定改變的項次，以及目前判定不符合卻沒有收錄的項次。
+
+    沒有收錄的不符合一律依目前的判定與勾選推導：取消當時符合、重新
+    查核後才改判的也要說得出來，不能只在按下取消的當下提醒。
+    """
+    issues: list[SelectionIssue] = []
+    for item in tracked_items:
+        item_id, title = str(item["id"]), str(item["title"])
+        changes = [
+            f"項次 {change.sequence} 由「{_JUDGMENTS[change.before]}」"
+            f"改為「{_JUDGMENTS[change.after]}」"
+            for change in review.judgment_changes
+            if change.item_id == item_id
+        ]
+        if changes:
+            issues.append(
+                SelectionIssue(
+                    "judgment_changed",
+                    item_id,
+                    title,
+                    len(changes),
+                    False,
+                    f"{name(item_id)}在上次確認挑選後判定改變："
+                    f"{'、'.join(changes)}。",
+                )
+            )
+        omitted = [
+            f"項次 {point['sequence']}"
+            + (" 的判定" if point["selected"] else "")
+            for point in item["points"]
+            if point["result"] is not None
+            and point["result"]["outcome"] == "FAIL"
+            and not (point["selected"] and point["result"]["selected"])
+        ]
+        if omitted:
+            issues.append(
+                SelectionIssue(
+                    "nonconforming_omitted",
+                    item_id,
+                    title,
+                    len(omitted),
+                    False,
+                    f"{name(item_id)}有 {len(omitted)} 個不符合沒有收錄："
+                    f"{'、'.join(omitted)}。",
                 )
             )
     return issues

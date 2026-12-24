@@ -441,3 +441,54 @@ button.thumb-image {
   color: var(--color-text-secondary);
   font-size: var(--font-size-small);
 }
+
+.evidence-album fieldset {
+  min-width: 0;
+  margin-block: 16px;
+}
+.evidence-album-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
+  padding: 0;
+  list-style: none;
+}
+.evidence-album-list > li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.evidence-album-list img {
+  width: 100%;
+  height: 180px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.evidence-album summary {
+  min-height: 44px;
+  padding-block: 12px;
+  cursor: pointer;
+}
+.evidence-album textarea {
+  width: 100%;
+  min-width: 0;
+}
+
+/* UDS-R18／R24：就地確認須避開 sticky 底部列，避免焦點被遮住。 */
+.evidence-album .confirm-box {
+  scroll-margin-block-end: calc(var(--field-action-bar-height, 80px) + 24px);
+}
+
+/* #1267：歸屬摘要以項次名稱為主；多個項次或名稱很長時自動換行不破版。 */
+.evidence-album-target {
+  font-weight: 600;
+}
+.evidence-target-summary,
+.evidence-upload-target {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.evidence-target-item {
+  color: var(--text-muted, inherit);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
