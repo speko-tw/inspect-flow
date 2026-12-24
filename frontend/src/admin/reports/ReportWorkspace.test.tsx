@@ -18,6 +18,7 @@ vi.mock('./api', async (original) => ({
   saveDocumentNumber: vi.fn(),
   saveReportSelections: vi.fn(),
   applyDefaultNumber: vi.fn(),
+  checkDocumentNumber: vi.fn(),
   keepDefaultName: vi.fn(),
   regenerateReport: vi.fn(),
   issueReport: vi.fn(),
@@ -543,6 +544,80 @@ it('套用編號失敗：原因顯示在套用鈕旁', async () => {
   const message = await screen.findByText(/沒有套用成功/)
   const button = screen.getByRole('button', { name: '套用編號組成' })
   expect(button.closest('details')).toContainElement(message)
+})
+
+it('流水號和別份相同時就地提醒，不擋儲存，改掉就消失', async () => {
+  vi.mocked(api.checkDocumentNumber).mockResolvedValue({
+    conflict: false,
+    document_number: null,
+    same_serial_number: 'DEMO-1F-HV-RPT-005',
+  })
+  await openForm()
+  const number = screen.getByRole('textbox', { name: '文件編號' })
+  fireEvent.change(number, { target: { value: 'DEMO-2F-HV-RPT-005' } })
+  fireEvent.blur(number)
+  const hint = await screen.findByText(/流水號和「DEMO-1F-HV-RPT-005」相同/)
+  // 只看結尾三段，分不出哪裡不同，文字不得斷言是前綴或樓層不同。
+  expect(hint).toHaveTextContent('請確認沒有重號。確定要用可以直接儲存。')
+  expect(hint).not.toHaveTextContent(/前綴|樓層/)
+  // 提醒在編號欄所在的區塊內，不是錯誤，也不標欄位無效。
+  expect(hint).toHaveRole('status')
+  expect(
+    screen.getByRole('group', { name: '文件編號與名稱' }),
+  ).toContainElement(hint)
+  expect(number).toHaveAttribute('aria-invalid', 'false')
+
+  fireEvent.change(number, { target: { value: 'DEMO-2F-HV-RPT-006' } })
+  expect(screen.queryByText(/流水號和「/)).toBeNull()
+
+  fireEvent.change(number, { target: { value: 'DEMO-2F-HV-RPT-005' } })
+  fireEvent.blur(number)
+  await screen.findByText(/流水號和「DEMO-1F-HV-RPT-005」相同/)
+  fireEvent.click(screen.getByRole('button', { name: '儲存草稿' }))
+  await waitFor(() =>
+    expect(api.saveDocumentNumber).toHaveBeenCalledWith(
+      'p1',
+      'r1',
+      'DEMO-2F-HV-RPT-005',
+      2,
+    ),
+  )
+})
+
+it('系統接續大號碼不提示打錯，手改成更大的號碼才提示', async () => {
+  // 上一份手填起始號 150，這份由系統接著配 151。
+  vi.mocked(api.applyDefaultNumber).mockResolvedValueOnce({
+    document_number: 'DEMO-2F-HV-RPT-151',
+    form_revision: 3,
+  })
+  await openForm()
+  fireEvent.click(screen.getByText('調整這份報告的編號組成'))
+  fireEvent.click(screen.getByRole('button', { name: '套用編號組成' }))
+  const number = screen.getByRole('textbox', { name: '文件編號' })
+  await waitFor(() => expect(number).toHaveValue('DEMO-2F-HV-RPT-151'))
+  expect(screen.queryByText(/遠大於原本序號/)).toBeNull()
+
+  fireEvent.change(number, { target: { value: 'DEMO-2F-HV-RPT-1510' } })
+  expect(screen.getByText(/遠大於原本序號/)).toBeInTheDocument()
+
+  fireEvent.change(number, { target: { value: 'DEMO-2F-HV-RPT-152' } })
+  expect(screen.queryByText(/遠大於原本序號/)).toBeNull()
+})
+
+it('編號完全重複時只顯示錯誤，不疊加流水號提醒', async () => {
+  vi.mocked(api.checkDocumentNumber).mockResolvedValue({
+    conflict: true,
+    document_number: 'DEMO-1F-HV-RPT-005',
+    same_serial_number: null,
+  })
+  await openForm()
+  const number = screen.getByRole('textbox', { name: '文件編號' })
+  fireEvent.change(number, { target: { value: 'demo-1f-hv-rpt-005' } })
+  fireEvent.blur(number)
+  expect(
+    await screen.findByText(/這個專案已用了「DEMO-1F-HV-RPT-005」/),
+  ).toHaveRole('alert')
+  expect(screen.queryByText(/流水號和「/)).toBeNull()
 })
 
 it('流程只能單選，存成表單鍵 form.report.workflow', async () => {

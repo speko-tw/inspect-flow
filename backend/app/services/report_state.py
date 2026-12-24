@@ -801,9 +801,17 @@ def allocate_scoped_number(
         session.add(state)
         session.flush()
     # 舊草稿可能先手填過新格式；釋放歷史也算高水位，不能自動配回去。
-    prefix = "-".join(part for part in parts if part)
+    # RPT-R10：流水號只分「系統代碼＋文件類型」，手填在別的樓層或舊前綴
+    # 的號碼也要算，否則換樓層會重號。任一段空白時分不出哪段是樓層、
+    # 哪段是代碼，才比對完全相同的前段。
+    scoped = bool(parts[2] and parts[3])
+    prefix = "-".join(
+        part for part in (parts[2:] if scoped else parts) if part
+    )
     pattern = re.compile(
-        re.escape(number_key(prefix) + ("-" if prefix else "")) + r"([0-9]+)"
+        (r"(?:.*-)?" if scoped else "")
+        + re.escape(number_key(prefix) + ("-" if prefix else ""))
+        + r"([0-9]+)"
     )
     for previous in session.scalars(
         select(ReportSeries.document_number).where(
