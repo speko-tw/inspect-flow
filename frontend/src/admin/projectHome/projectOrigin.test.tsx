@@ -40,6 +40,8 @@ function Nav() {
       <output aria-label="位置">{location.pathname}</output>
       {go('/projects/p1/planning/plans/a/tasks/b')}
       {go('/projects/p1/members/new')}
+      {go('/projects/p1/reports?report=r1&revision=B')}
+      {go('/projects/p1/edit')}
       {go('/projects/p1/inspection-items/zones/new')}
       {go('/projects/p1')}
       {go('/projects/p2')}
@@ -116,6 +118,8 @@ describe('專案進入來源按專案記住', () => {
     for (const path of [
       '/projects/p1/planning/plans/a/tasks/b',
       '/projects/p1/members/new',
+      '/projects/p1/reports?report=r1&revision=B',
+      '/projects/p1/edit',
       '/projects/p1/inspection-items/zones/new',
       '/projects/p1',
     ]) {
