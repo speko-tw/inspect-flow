@@ -182,11 +182,14 @@ R4 收尾再合併 #1240 的 a31c88e：沿用新的來源落差判定、命名�
 
 ## #1259 個別項次與照片選取（協調者判斷）
 
-- 前端只在 RPT-R22 挑選頁呈現逐項核取狀態；報告 ID 已在 URL 時由挑選頁讀取報告詳細 API 還原每個 selection row，避免更動 ReportWorkspace 或其他報告流程元件。
-- `buildSelections` 將暫存狀態投影成既有 RPT-R03 selection rows；未選的父項次會使其判定／量測及僅關聯該項次的照片不收，共用照片只要仍連一個已選項次便保留。判定與全部實測值作為一組。
+- 前端 `selectionModel.ts` 分成「使用者的選擇」與「實際是否收錄」兩層，挑選頁的勾選、摘要、提醒、檢查層級限制與 `buildSelections` 都只用推導結果。判定與全部實測值作為一組。
+- 報告 ID 在 URL 時，挑選頁由報告詳情還原選擇；識別對回與「刻意不收／新增／判定改變」由後端 `report_selection_review.py` 判斷，挑選提示、產製守門與變動說明共用同一份結果。
+- 提醒由 `OmittedNonconforming.tsx` 共用於挑選摘要、表單、詳情與核發確認框。
+- 不新增 migration：沿用 `ReportSelection`，隨上層取消的內容不寫列，`selected=false` 只表示個別取消。舊草稿與已核發版的列照原意解讀。
 - 來源本來有項次時，使用者取消全部項次會解除該項目勾選並就地說明，且不可送出空範圍；來源本來沒有項次時，維持既有可選取及繼續行為。
 - #1253 的概況提醒看成功快照 `inspection_items` 的項目 ID；本切片保持此口徑，部分項次仍視為該查核項目已納入。
 - 驗收需包含真 DOCX/PDF 的內容／影像數量、共享照片標籤、重查新增提示及刻意排除保留；新版複製保留原 ReportSelection.created_at。
+- 案例檔 `frontend/src/admin/reports/fixtures/report-selection-contract.json` 由前後端共用：`selectionModel.test.ts` 驗「畫面摘要＝送出內容」及所有取消／勾回組合，`test_report_selection_contract.py` 以同一份送出內容驗「送出內容＝快照＝DOCX＝重開後的勾選」。逐項重現在 `ReportSelectionFlow.test.tsx` 與 `test_report_partial_selection.py`。
 
 ### #909 第 1 輪驗收
 
