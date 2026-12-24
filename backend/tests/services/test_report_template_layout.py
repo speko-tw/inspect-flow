@@ -159,6 +159,34 @@ def test_pages_without_item_fields_are_printed_once():
     ]
 
 
+def test_photo_result_marks_points_without_a_collected_judgment():
+    """只收錄部分判定時寫「符合、—」，與內建版面相同，不得只寫「符合」。"""
+    document = _base()
+    cell = document.add_table(rows=1, cols=1).cell(0, 0)
+    cell.text = "{{#照片}}{{照片項次}} {{照片結果}}{{/照片}}"
+    content = _docx_bytes(document)
+    model = _sample_model(template_mapping(content), _now())
+    item = model["inspection_items"][0]
+    item["points"][2]["result"] = None
+    item["photos"] = [
+        {
+            **item["photos"][1],
+            "point_ids": [item["points"][i]["id"] for i in (0, 2)],
+        }
+    ]
+    rendered = Document(
+        BytesIO(
+            render_report_docx(
+                model,
+                photo_bytes=_sample_photos(),
+                template_docx=content,
+                preview=False,
+            )
+        )
+    )
+    assert _texts(rendered)[-1] == "1、3 符合、—"
+
+
 def test_template_without_item_fields_keeps_one_table_for_all_items():
     document = _base()
     cell = document.add_table(rows=1, cols=1).cell(0, 0)

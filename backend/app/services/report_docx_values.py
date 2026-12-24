@@ -349,19 +349,17 @@ def _photo_numbers(context: RenderContext, point_id: Any) -> str:
 
 
 def _photo_result(item: Mapping[str, Any], photo: Mapping[str, Any]) -> str:
-    """照片本身沒有判定，印它所連項次的結果；總覽照片與內建版面同樣標示。"""
+    """照片本身沒有判定，印它所連項次的結果；與內建版面同一套標示。
+
+    沒有收錄判定的項次寫「—」，才不會讓「符合」看起來像是全部項次的結果。
+    """
     point_ids = set(photo.get("point_ids", []))
     if not point_ids:
         return "總覽"
     return "、".join(
-        filter(
-            None,
-            (
-                _outcome(point.get("result") or {})
-                for point in item.get("points", [])
-                if point.get("id") in point_ids
-            ),
-        )
+        _outcome(point.get("result") or {}) or "—"
+        for point in item.get("points", [])
+        if point.get("id") in point_ids
     )
 
 
