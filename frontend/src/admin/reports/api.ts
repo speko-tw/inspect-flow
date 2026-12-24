@@ -130,8 +130,10 @@ export interface ReportRecord {
   /** 列表「內容」欄：已收錄的項目與照片數。 */
   content?: { items: number; photos: number }
   updated_at?: string | null
-  /** 預覽過期時一句話說明是表單或查核資料改過。 */
+  /** 預覽過期時一句話說明是表單、查核資料改過或系統已更新。 */
   change_summary?: string | null
+  /** 預覽由舊版系統產生（#1270）；不得說成有人改過資料。 */
+  system_updated?: boolean
 }
 
 /** 已存勾選與目前查核資料的落差；blocking 的會擋下產生。 */
@@ -209,6 +211,8 @@ export interface ReportDetail extends ReportRecord {
     location_text: string | null
     completed_at: string | null
     eligible?: boolean
+    /** 任務的檢查層級；二級（spot_check）報告目前沿用一級格式。 */
+    inspection_level?: string
   }[]
   preview_form: {
     name?: string | null

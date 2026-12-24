@@ -5,7 +5,7 @@ import * as api from './api'
 import {
   formatContent,
   formatTime,
-  STATUS_LABELS,
+  statusLabel,
   templateLabel,
 } from './format'
 import { GenerationFailureNotice } from './GenerationFailureNotice'
@@ -119,7 +119,7 @@ export function ReportDetailView({
         </button>
       </header>
       <section className="report-panel">
-        <h3>{STATUS_LABELS[detail.status] ?? detail.status}</h3>
+        <h3>{statusLabel(detail)}</h3>
         <p>
           {detail.document_number} 版次 {detail.revision_label}
         </p>
@@ -190,11 +190,17 @@ export function ReportDetailView({
                   autoReveal={false}
                 >
                   <p>
-                    資料已變動。舊預覽保留產製當時的內容；請重新產生後再核對。
+                    {detail.system_updated
+                      ? '系統已更新，請重新產生預覽。舊預覽保留產製當時的內容。'
+                      : '資料已變動。舊預覽保留產製當時的內容；請重新產生後再核對。'}
                   </p>
                   {changes.length > 0 && (
                     <>
-                      <p>變動了什麼：</p>
+                      <p>
+                        {detail.system_updated
+                          ? '產生之後也有這些修改：'
+                          : '變動了什麼：'}
+                      </p>
                       <ul>
                         {changes.map((line) => (
                           <li key={line}>{line}</li>

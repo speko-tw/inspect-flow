@@ -168,7 +168,11 @@ def _sample_model(mapping: dict[str, Any], now: datetime) -> dict[str, Any]:
                 "zone_name": "地下一樓",
                 "location_text": "東側機房",
                 "completed_at": taken.isoformat(),
-                "actual_inspector": "示範檢查員甲",
+                "inspector": {
+                    "name": "示範檢查員甲",
+                    "proxy": False,
+                    "recorder_name": "示範檢查員甲",
+                },
                 "points": _sample_points(_POINTS, "first"),
                 "photos": [
                     {
@@ -194,12 +198,18 @@ def _sample_model(mapping: dict[str, Any], now: datetime) -> dict[str, Any]:
                 "zone_name": "一樓",
                 "location_text": "管道間",
                 "completed_at": taken.isoformat(),
-                "actual_inspector": "示範檢查員乙",
+                # 這一項示範代登，製作樣板的人才看得到「代登資訊」。
+                "inspector": {
+                    "name": "示範檢查員乙",
+                    "proxy": True,
+                    "recorder_name": "示範內業人員",
+                },
                 "points": _sample_points(_SECOND_POINTS, "second"),
                 "photos": [],
             },
         ],
         "template_version": {"mapping": mapping},
+        "generated_at": now.isoformat(),
         "report": {
             "document_number": "DEMO-B-B1-CE-RPT-001",
             "revision": 1,

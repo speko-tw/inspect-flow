@@ -136,7 +136,7 @@ def _simple_refs(
     *,
     size_column: str | None = None,
     nullable: bool = True,
-    where_clause: str | None = None,
+    live_only: bool = False,
 ) -> list[tuple]:
     columns = _columns(connection, table)
     if not {"id", column} <= columns:
@@ -150,8 +150,9 @@ def _simple_refs(
     predicates = []
     if nullable:
         predicates.append(f"{column} IS NOT NULL")
-    if where_clause is not None and where_clause in {"removed_at IS NULL"}:
-        predicates.append(where_clause)
+    # 樣板檔案在移除版本時一併刪除；更早的資料庫還沒有這一欄。
+    if live_only and "removed_at" in columns:
+        predicates.append("removed_at IS NULL")
     where = f" WHERE {' AND '.join(predicates)}" if predicates else ""
     rows = connection.execute(
         f"SELECT id, {column}, {size_value}, {digest_value} "
@@ -180,7 +181,7 @@ def _collect_references(
         "report_template_versions",
         "docx_storage_key",
         nullable=False,
-        where_clause="removed_at IS NULL",
+        live_only=True,
     )
     raw += _simple_refs(
         connection,

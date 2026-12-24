@@ -6,6 +6,7 @@ import re
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from hashlib import sha256
 from importlib import import_module
 from io import BytesIO
@@ -43,6 +44,7 @@ from app.report_template_syntax import (
 )
 from app.services.report_docx_template import (
     build_mvp_template,
+    canonicalize_docx_package,
     is_builtin_mvp_template,
 )
 from app.services.report_docx_values import (
@@ -484,6 +486,13 @@ def _render_table(table, context, fields, photos, preview):
             for cell in _row_cells(rendered):
                 _render_container(cell, current, fields, photos, preview)
         table._tbl.remove(element)
+    if not table._tbl.findall(qn("w:tr")):
+        # 例如沒有照片或沒有缺失：Word 會把沒有任何列的表格當成損壞。
+        blank = OxmlElement("w:p")
+        if table._tbl.get(_TABLE_MARK) is not None:
+            blank.set(_TABLE_MARK, "")
+        table._tbl.addprevious(blank)
+        table._tbl.getparent().remove(table._tbl)
 
 
 def _render_container(container, context, fields, photos, preview):
@@ -720,6 +729,51 @@ def _field_code(instruction: str):
     return result
 
 
+# 檔案屬性標題上限；超長名稱截斷，避免撐壞檔案檢視器的標題列。
+_TITLE_MAX_CHARS = 200
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
+# 快照沒有產製時間（只有合成資料會發生）時的固定值，確保輸出可重現。
+_NO_TIMESTAMP = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def _clean_title(value: str) -> str:
+    """去除控制字元、收斂空白並限長；結果可能為空字串。"""
+    text = " ".join(_CONTROL_CHARS.sub(" ", value).split())
+    return text[:_TITLE_MAX_CHARS].strip()
+
+
+def _set_report_properties(document, model: Mapping[str, Any]) -> None:
+    """設定正式檔的檔案屬性（#1264）；內建版面與自訂樣板共用。
+
+    標題用報告名稱，沒有名稱就用「文件編號 工程名稱」；作者與最後修改者
+    留空；說明清除 python-docx 預設字樣；建立與修改時間取快照的
+    ``generated_at``，同一快照重新輸出才會得到相同的檔案。
+    """
+    properties = document.core_properties
+    report = model.get("report", {})
+    name = _clean_title(_text(report.get("name")))
+    properties.title = name or _clean_title(
+        f"{_text(report.get('document_number'))} "
+        f"{_text(model.get('project', {}).get('name'))}"
+    )
+    properties.author = ""
+    properties.last_modified_by = ""
+    properties.comments = ""
+    stamp = _NO_TIMESTAMP
+    raw = model.get("generated_at")
+    if isinstance(raw, str):
+        try:
+            stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            pass
+        else:
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=UTC)
+    stamp = stamp.astimezone(UTC).replace(microsecond=0, tzinfo=None)
+    properties.created = stamp
+    properties.modified = stamp
+
+
 def _render_builtin_report(
     model: Mapping[str, Any],
     photos: Mapping[str, bytes],
@@ -820,8 +874,7 @@ def _render_builtin_report(
         run._r.append(element)
     run = footer.add_run(" 頁")
     set_font(run, size=FONT_SMALL_PT, color=MUTED)
-    document.core_properties.author = "InspectFlow"
-    document.core_properties.title = "DEMO 自主檢查表"
+    _set_report_properties(document, model)
     document.core_properties.identifier = "inspectflow:report-mvp:v2"
     optional_pages = model.get("report", {}).get("optional_pages", [])
 
@@ -1013,7 +1066,7 @@ def _render_builtin_report(
                 (
                     "檢查人員",
                     field_value(
-                        "inspection_item.inspector",
+                        "inspection_item.inspector_label",
                         item_context,
                         preview=preview,
                     ),
@@ -1625,13 +1678,11 @@ def _render_builtin_report(
 
 
 _TEMPLATE_PROPERTIES = (
-    "author",
-    "last_modified_by",
     "subject",
     "keywords",
-    "comments",
     "category",
     "content_status",
+    "identifier",
 )
 _TEMPLATE_APP_PROPERTIES = {"Company", "Manager", "Template", "HyperlinkBase"}
 # 自訂屬性，以及印著樣板第一頁的檔案縮圖。
@@ -1639,14 +1690,10 @@ _TEMPLATE_PARTS = ("/custom-properties", "/metadata/thumbnail")
 
 
 def _clear_template_identity(document, model) -> None:
-    """正式檔會交給業主，不帶出樣板檔案自己的屬性；標題改用報告名稱。"""
-    report = model.get("report", {})
-    properties = document.core_properties
+    """正式檔會交給業主，不帶出樣板檔案自己的屬性；其餘與內建版面相同。"""
+    _set_report_properties(document, model)
     for name in _TEMPLATE_PROPERTIES:
-        setattr(properties, name, "")
-    properties.title = _text(
-        report.get("name") or report.get("document_number")
-    )[:200]
+        setattr(document.core_properties, name, "")
     package = document.part.package
     for key, relationship in list(package.rels.items()):
         if relationship.reltype.endswith(_TEMPLATE_PARTS):
@@ -1800,4 +1847,6 @@ def render_report_docx(
     document.settings._element.append(update)
     output = BytesIO()
     document.save(output)
-    return output.getvalue()
+    # ZIP 封裝預設寫入當下時間（精度 2 秒）；固定後，同一份快照重試
+    # 才會得到位元組相同的檔案（RPT-R29）。
+    return canonicalize_docx_package(output.getvalue())

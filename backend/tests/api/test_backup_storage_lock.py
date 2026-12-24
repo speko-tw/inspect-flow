@@ -6,7 +6,9 @@
 
 import io
 import os
+import sqlite3
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -247,3 +249,44 @@ def test_dpl_ac18_backup_waits_for_logo_old_file_cleanup(
     _check_backup_waits_for_deletion(
         call, key_of, root, tmp_path / "bk", monkeypatch
     )
+
+
+def test_logo_replacement_waiting_for_backup_keeps_sqlite_writable(
+    company_api,
+    db_session,
+    tmp_path,
+    monkeypatch,
+):
+    """等備份的儲存鎖時不占著 SQLite 寫鎖：其他連線照常寫入（#1271）。"""
+    monkeypatch.setenv("INSPECTFLOW_STORAGE_LOCK_TIMEOUT_SECONDS", "4")
+    call, key_of, root = _logo_scenario(company_api, db_session)
+    database = Path(
+        os.environ["INSPECTFLOW_DATABASE_URL"].removeprefix("sqlite:///")
+    )
+    before = key_of()
+    outcome: dict[str, Any] = {}
+
+    def hook(phase: str) -> None:
+        if phase != "after_snapshot":
+            return
+        worker = threading.Thread(
+            target=lambda: outcome.setdefault("response", call())
+        )
+        worker.start()
+        time.sleep(1.5)
+        connection = sqlite3.connect(database, timeout=1.0)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("UPDATE companies SET updated_at = updated_at")
+            connection.commit()
+            outcome["write"] = "ok"
+        except sqlite3.OperationalError as exc:
+            outcome["write"] = str(exc)
+        finally:
+            connection.close()
+        worker.join(15)
+
+    backup.run_backup(_options(root, tmp_path / "bk"), _hook=hook)
+    assert outcome["write"] == "ok", outcome["write"]
+    assert outcome["response"].status_code == 503
+    assert key_of() == before

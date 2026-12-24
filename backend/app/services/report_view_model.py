@@ -23,6 +23,11 @@ from app.models import (
 )
 from app.services.report_selection import load_source_tree
 from app.services.report_selection_issues import BACK_TO_SELECT
+from app.services.report_snapshot_format import (
+    SNAPSHOT_FORMAT_KEY,
+    SNAPSHOT_FORMAT_VERSION,
+)
+from app.services.task_inspector import resolve_task_inspector
 
 
 def build_report_view_model(
@@ -147,14 +152,15 @@ def build_report_view_model(
             }
         )
     task_ids = {UUID(item["task_id"]) for item in selected_items}
+    # #1264：檢查人員只取任務完成當時保存的資料（共用 KD-51 判斷），
+    # 日後帳號改名、停用或刪除都不影響；舊任務沒有快照就如實留空。
     inspector_by_task = (
-        dict(
-            db.execute(
-                select(
-                    InspectionTask.id, InspectionTask.actual_inspector
-                ).where(InspectionTask.id.in_(task_ids))
-            ).all()
-        )
+        {
+            task.id: resolve_task_inspector(task)
+            for task in db.scalars(
+                select(InspectionTask).where(InspectionTask.id.in_(task_ids))
+            )
+        }
         if task_ids
         else {}
     )
@@ -177,7 +183,12 @@ def build_report_view_model(
         for evidence_id, captured_at, uploaded_at in evidence_times
     }
     for item in selected_items:
-        item["actual_inspector"] = inspector_by_task.get(UUID(item["task_id"]))
+        inspector = inspector_by_task.get(UUID(item["task_id"]))
+        item["inspector"] = {
+            "name": inspector.name if inspector else None,
+            "proxy": inspector.proxy if inspector else False,
+            "recorder_name": inspector.recorder_name if inspector else None,
+        }
         for photo in item["photos"]:
             captured_at, uploaded_at = evidence_time_by_id.get(
                 UUID(photo["id"]), (None, None)
@@ -206,6 +217,7 @@ def build_report_view_model(
     ]
     snapshot_id = str(report.snapshot_id) if report.snapshot_id else None
     return {
+        SNAPSHOT_FORMAT_KEY: SNAPSHOT_FORMAT_VERSION,
         "project": {
             "id": str(project.id),
             "project_code": project.project_code,

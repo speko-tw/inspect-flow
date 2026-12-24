@@ -40,6 +40,7 @@
    2. 負責人確認要修的項目，以小 PR 逐項（或同類一組）修正。
    3. 這次不修的項目，開 issue 並設 Milestone 追蹤，不可只記在留言。
    4. 完成條件：清單全部處理完、`make check` 與 CI 通過、手動驗收重跑通過；檢查 issue 關閉。
+   - 報告內容、版面或雜湊有改動時，依[報告快照格式檢查](#report-snapshot-format)確認版本號。
    - PATCH 版（例：`v0.2.1`）只檢查 `上一版 tag..main` 的變更，並含相依套件漏洞掃描（後端 `uv`、前端 `npm audit`）。
 4. **用 PR 更新發布版本**：建立 tag 前，開 PR 將根目錄 `VERSION` 更新為本次完整版號（例如 `0.3.0`），並同步更新 `backend/pyproject.toml` 與 `frontend/package.json`。PR 的 `make check` 必須確認三處一致；PR 合併後才進行下一步。
 5. **確認可以發**：
@@ -197,6 +198,31 @@ uv run --locked python ../scripts/generate-release-metadata.py
 
 - 自動建立 tag 與 Release、自動撰寫 Release Notes：維持手動（負責人操作）。除了附 `release.json`，發布流程沒有其他自動化；需要時再開 issue。
 
+
+<a id="report-snapshot-format"></a>
+## 報告快照格式檢查（#1270）
+
+報告內容或雜湊算法改變卻沒有提升格式版本時，舊預覽會被誤判：不是說成有人改過資料，就是核發出舊格式的正式檔。每次發版前比較上一個正式版：
+
+```bash
+PREVIOUS=v0.7.7   # 換成上一個正式版 tag
+git diff "$PREVIOUS" -- \
+  backend/app/services/report_snapshot_format.py \
+  backend/tests/fixtures/report_snapshot_format.json
+git diff --stat "$PREVIOUS" -- backend/app/services/ \
+  | grep -E 'report_(docx|layout|renderer|view_model|selection)'
+```
+
+| 情況 | 怎麼做 |
+|---|---|
+| 紀錄檔有差異，版本號也已加 1 | 通過 |
+| 紀錄檔有差異，版本號沒變 | 提升 `SNAPSHOT_FORMAT_VERSION`，補版本紀錄並更新紀錄檔 |
+| 紀錄檔沒差異，但同一份內容印出來的樣子變了 | 一樣要提升；測試看不到版面改動，這一項人工判斷 |
+| 都沒變 | 不用做 |
+
+- 同一次發版的多項改動只加 1 次；例如 v0.7.8 的所有報告改動共用一次升版。
+- 版本有提升時，Release Notes 的「升級或初始化步驟」寫明：「升級前產生、尚未核發的報告預覽，要重新產生才能核發；這不代表有人改過資料。」
+- v0.7.7 是第一個有版本的格式（版本 1）；v0.7.6 以前的預覽都要重新產生，這次的 Release Notes 要寫上面那句。
 
 ## 新增對外呼叫檢查（PDP-R36）
 

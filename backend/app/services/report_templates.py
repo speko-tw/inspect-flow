@@ -34,6 +34,7 @@ from app.report_template_syntax import (
 from app.services.audit import record_audit_event
 from app.services.report_numbering import has_control_text
 from app.services.report_state import lock_template_row
+from app.services.storage_guard import deletion_guard
 from app.storage.base import Storage
 
 logger = logging.getLogger(__name__)
@@ -181,6 +182,13 @@ FIELD_CATALOG = {
         False,
         "每個已勾選查核項目",
         "空值略過",
+    ),
+    "代登資訊": (
+        "自主檢查表",
+        "inspection_item.proxy_note",
+        False,
+        "每個已勾選查核項目",
+        "非代登略過",
     ),
     "承包商": (
         "自主檢查表",
@@ -1274,10 +1282,14 @@ def remove_template_version(
     expected_replacement_version: int | None = None,
     expected_replacement_version_provided: bool = False,
 ) -> dict[str, object]:
-    """建立 tombstone 並重綁未核發報告，檔案於 commit 後移除。
+    """建立 tombstone 並重綁未核發報告，提交後移除檔案；自行提交交易。
 
     先用獨立短交易回收已逾時的產製：程序中斷會讓報告一直停在產生中，
     只有打開那一份報告才會解除，而範本管理者看不到是哪一份。
+
+    提交與刪檔須與線上備份互斥（DPL-R17），否則備份的資料庫仍引用這份
+    樣板、檔案卻已不在。等鎖前先結束交易，才不會占住 SQLite 的寫鎖；
+    版本、狀態與影響份數都在鎖內重新讀取。
     """
     from app.services.report_generation import recover_expired_attempts
 
@@ -1287,6 +1299,34 @@ def remove_template_version(
     # 沒有搶到任何產製時，回收仍可能握著報告列鎖；先結束交易，
     # 才能維持「樣板列 → 報告列」的鎖序。
     db.commit()
+    with deletion_guard():
+        result = _remove_template_version_locked(
+            db,
+            storage,
+            template_id=template_id,
+            version_id=version_id,
+            actor_id=actor_id,
+            expected_pending_report_count=expected_pending_report_count,
+            expected_replacement_version=expected_replacement_version,
+            expected_replacement_version_provided=(
+                expected_replacement_version_provided
+            ),
+        )
+        db.commit()
+    return result
+
+
+def _remove_template_version_locked(
+    db: Session,
+    storage: Storage,
+    *,
+    template_id: UUID,
+    version_id: UUID,
+    actor_id: UUID,
+    expected_pending_report_count: int | None,
+    expected_replacement_version: int | None,
+    expected_replacement_version_provided: bool,
+) -> dict[str, object]:
     template = _lock_global_template(db, template_id)
     open_reports = db.execute(
         select(Report.id, Report.status)

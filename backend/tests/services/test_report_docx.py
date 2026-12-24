@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 from copy import deepcopy
+from datetime import UTC, datetime
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -113,7 +114,12 @@ def world():
                 "id": "item-1",
                 "title": "DEMO 項目",
                 "task_name": "DEMO 任務一",
-                "actual_inspector": "合成檢查員",
+                # #1264：新快照的檢查人員（代登時另有登錄者）。
+                "inspector": {
+                    "name": "合成檢查員",
+                    "proxy": True,
+                    "recorder_name": "合成登錄者",
+                },
                 "location_text": "示範位置",
                 "completed_at": "2026-12-14T01:00:00Z",
                 "points": points,
@@ -419,6 +425,102 @@ def test_two_template_mappings_split_runs_and_blank_signatures(world, reverse):
         assert document.paragraphs[0].text == "工程：DEMO 工程"
     else:
         assert document.tables[0].cell(0, 0).text == "DEMO 工程"
+
+
+def test_custom_template_inspector_fields_keep_their_meaning(world):
+    """#1264：{{檢查人員}} 仍是姓名；代登資訊另用 {{代登資訊}}。"""
+    model, images = world
+    document = Document()
+    document.add_paragraph("{{工程名稱}} {{文件編號}}")
+    row = document.add_table(rows=1, cols=3).rows[0]
+    row.cells[0].text = "{{#項次}}{{檢查人員}}"
+    row.cells[1].text = "{{代登資訊}}"
+    row.cells[2].text = "{{項次名稱}}{{/項次}}"
+    template = _save(document)
+    model["template_version"]["mapping"] = _mapping(template)
+    second = deepcopy(model["inspection_items"][0])
+    second["inspector"] = {
+        "name": "合成本人",
+        "proxy": False,
+        "recorder_name": "合成本人",
+    }
+    third = deepcopy(second)
+    third["inspector"] = {"name": None, "proxy": False, "recorder_name": None}
+    model["inspection_items"].extend([second, third])
+    raw = render_report_docx(
+        model, photo_bytes=images, template_docx=template, preview=False
+    )
+    rows = Document(BytesIO(raw)).tables[0].rows
+    texts = [(r.cells[0].text, r.cells[1].text) for r in rows]
+    # 每個項次一列；代登的人員欄只有姓名，標示在另一欄。
+    assert texts[0] == ("合成檢查員", "代登：合成登錄者")
+    assert texts[3] == ("合成本人", "")
+    assert texts[6] == ("（舊資料，未記錄）", "")
+
+
+def _properties(raw):
+    return Document(BytesIO(raw)).core_properties
+
+
+def test_builtin_properties_use_report_name_and_snapshot_time(world):
+    """#1264：標題用報告名稱；作者、說明清空；時間取快照且可重現。"""
+    model, images = world
+    model["generated_at"] = "2026-12-24T08:30:45.123456+00:00"
+    first = render_report_docx(model, photo_bytes=images, preview=False)
+    second = render_report_docx(model, photo_bytes=images, preview=False)
+    properties = _properties(first)
+    assert properties.title == "DEMO 文件"
+    assert properties.author == "" and properties.last_modified_by == ""
+    assert "python-docx" not in properties.comments
+    assert properties.created == datetime(2026, 12, 24, 8, 30, 45, tzinfo=UTC)
+    assert properties.modified == properties.created
+    # 重試同一快照必須得到相同的檔案（位元組相同）。
+    assert first == second
+    assert "DEMO 自主檢查表" not in _xml(first)["docProps/core.xml"]
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_retry_across_the_zip_clock_gives_identical_bytes(
+    world, monkeypatch, custom
+):
+    """RPT-R29：ZIP 封裝時間精度 2 秒；跨過 2 秒重試仍須位元組相同。"""
+    model, images = world
+    kwargs = {}
+    if custom:
+        template = _custom()
+        model["template_version"]["mapping"] = _mapping(template)
+        kwargs["template_docx"] = template
+    clock = {"now": 1_800_000_000.0}
+    # python-docx 以 zipfile 寫封裝，entry 時間取自 time.time()。
+    monkeypatch.setattr("zipfile.time.time", lambda: clock["now"])
+    first = render_report_docx(
+        model, photo_bytes=images, preview=False, **kwargs
+    )
+    clock["now"] += 10.0
+    second = render_report_docx(
+        model, photo_bytes=images, preview=False, **kwargs
+    )
+    assert first == second
+
+
+def test_builtin_title_falls_back_to_number_and_project(world):
+    model, images = world
+    model["report"]["name"] = None
+    raw = render_report_docx(model, photo_bytes=images, preview=False)
+    assert _properties(raw).title == "RPT-000001 DEMO 工程"
+
+
+def test_builtin_title_strips_control_characters_and_limits_length(world):
+    model, images = world
+    model["report"]["name"] = "甲\x00\x07乙\n丙\u2028丁" + "字" * 400
+    raw = render_report_docx(model, photo_bytes=images, preview=False)
+    title = _properties(raw).title
+    assert title.startswith("甲乙 丙 丁字")
+    assert len(title) == 200
+    assert not any(ord(c) < 32 or 127 <= ord(c) < 160 for c in title)
+    model["report"]["name"] = "\x00\x07  "
+    raw = render_report_docx(model, photo_bytes=images, preview=False)
+    assert _properties(raw).title == "RPT-000001 DEMO 工程"
 
 
 def test_untrusted_mapping_rejected(world):
@@ -806,9 +908,11 @@ def test_builtin_layout_keeps_item_task_tables_and_photo_groups_separate(
         task_id="task-two",
         task_name="DEMO 任務二",
         title="DEMO 同項目不同任務",
-        actual_inspector="合成檢查員二",
         location_text="第二位置",
     )
+    # 更早產出的快照只有 actual_inspector：維持原樣，核發時不得悄悄改變。
+    del second["inspector"]
+    second["actual_inspector"] = "合成檢查員二"
     second["points"][0].update(
         id="point-two",
         sequence=1,

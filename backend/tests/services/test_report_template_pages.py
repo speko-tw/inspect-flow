@@ -1,6 +1,7 @@
 """RPT-R08：逐項目列印時，每一頁的表頭與項次必須是同一個查核項目。"""
 
 from copy import deepcopy
+from datetime import UTC
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -44,7 +45,7 @@ def _model(content: bytes) -> dict:
         item = deepcopy(source)
         item["id"] = title
         item["title"] = title
-        item["actual_inspector"] = f"{title}檢查員"
+        item["inspector"] = {**item["inspector"], "name": f"{title}檢查員"}
         item["points"] = item["points"][:count]
         for point in item["points"]:
             point["id"] = f"{title}-{point['id']}"
@@ -382,6 +383,40 @@ def test_partial_point_tables_are_not_mistaken_for_missing_rows():
     assert all(any("連到 2" in line for line in page) for page in pages)
 
 
+def test_no_table_without_rows_is_left_in_the_file():
+    """沒有缺失、沒有照片時改成空段落；Word 會把沒有列的表格當成損壞。"""
+    document = Document()
+    _form(document)
+    # 儲存格裡的小表也一樣；儲存格仍要留著段落才是有效的 Word。
+    nested = document.add_table(rows=1, cols=1).cell(0, 0)
+    nested.add_table(rows=1, cols=1).cell(
+        0, 0
+    ).text = "{{#照片}}{{照片編號}}{{/照片}}"
+    document.add_table(rows=1, cols=1).cell(
+        0, 0
+    ).text = "{{#照片}}{{照片編號}}{{/照片}}"
+    document.add_paragraph("簽名")
+    document.sections[0].footer.add_table(1, 1, Cm(5)).cell(
+        0, 0
+    ).text = "{{#照片}}{{照片編號}}{{/照片}}"
+    content = _docx_bytes(document)
+    model = _model(content)
+    for item in model["inspection_items"]:
+        item["photos"] = []
+
+    rendered = _render(content, model=model)
+
+    footer = rendered.sections[0].footer._element
+    for root in (rendered.element.body, footer):
+        for table in root.iter(qn("w:tbl")):
+            assert table.findall(qn("w:tr"))
+        for cell in root.iter(qn("w:tc")):
+            assert cell[-1].tag == qn("w:p")
+    for title, page in zip(_ITEMS, _pages(rendered), strict=True):
+        assert page[-1] == "簽名"
+        assert len(page) == 2 + _ITEMS[title] + 2
+
+
 def test_internal_marks_do_not_reach_the_delivered_file():
     """核對用的記號只存在產製過程，不能留在交給業主的檔案。"""
     document = Document()
@@ -415,8 +450,10 @@ def test_output_drops_the_template_authors_descriptive_properties():
     document.paragraphs[-1]._p.addnext(control)
     raw = _add_document_properties(_docx_bytes(document))
 
+    model = _model(raw)
+    model["generated_at"] = "2026-11-30T01:02:03+00:00"
     output = BytesIO()
-    _render(raw).save(output)
+    _render(raw, model=model).save(output)
 
     with ZipFile(output) as archive:
         names = archive.namelist()
@@ -429,6 +466,10 @@ def test_output_drops_the_template_authors_descriptive_properties():
         links = archive.read("_rels/.rels").decode()
         types = archive.read("[Content_Types].xml").decode()
     assert "樣板" not in metadata
+    # 時間取報告的產製時間，不是做樣板的日期；同一份快照可重現。
+    created = Document(output).core_properties.created
+    assert created is not None
+    assert created.replace(tzinfo=UTC).isoformat() == model["generated_at"]
     assert "docProps/custom.xml" not in names
     assert "custom-properties" not in links + types
     assert "w:dataBinding" not in body

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 
-import { templateLabel } from './format'
+import { statusLabel, templateLabel } from './format'
 
 it('內建與否看後端旗標，改名後仍標示內建，名稱相像也不誤認', () => {
   expect(
@@ -23,5 +23,17 @@ it('沒有樣板資訊時只說報告樣板，不顯示空白版次', () => {
   expect(templateLabel({})).toBe('報告樣板')
   expect(templateLabel({ template_name: '示範廠自訂樣板' })).toBe(
     '示範廠自訂樣板',
+  )
+})
+
+it('系統更新造成的過期不叫「資料已變動」', () => {
+  expect(statusLabel({ status: 'EXPIRED', system_updated: true })).toBe(
+    '需重新產生',
+  )
+  expect(statusLabel({ status: 'EXPIRED', system_updated: false })).toBe(
+    '資料已變動',
+  )
+  expect(statusLabel({ status: 'ISSUED', system_updated: true })).toBe(
+    '已核發',
   )
 })

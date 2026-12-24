@@ -1,7 +1,7 @@
 """RPT-R12：說明舊預覽之後，查核資料與表單「變動了什麼」。
 
 只列後端能可靠比對的差異（專案欄位、項目狀態、結果與實測值、項次與標準、
-照片增減、表單欄位）；算不出具體內容時，呼叫端改顯示通則說明，
+照片增減與註記、表單欄位）；算不出具體內容時，呼叫端改顯示通則說明，
 不猜測。使用者改了要收哪些內容，不是來源變動：來源只比對前後都有收錄的
 部分，取捨的差異另寫「收錄範圍已修改」。
 """
@@ -35,6 +35,10 @@ FAILURE_REASONS: dict[str, tuple[str, str]] = {
     "SOURCE_CHANGED": (
         "產生期間查核資料被修改",
         "表單已保存，直接再按一次重新產生即可。",
+    ),
+    "PREVIEW_OUTDATED": (
+        "系統已更新",
+        "請重新產生預覽後再核發。",
     ),
     "ATTEMPT_SUPERSEDED": (
         "產生等太久，已被系統收回",
@@ -147,6 +151,22 @@ def _standard_key(point: Mapping[str, Any]) -> object:
     )
 
 
+def _caption_changed(
+    old: Mapping[str, Any], new: Mapping[str, Any], *, form_changed: bool
+) -> bool:
+    """照片註記是否被改寫、補上或清空；只看目前有收錄註記的照片。
+
+    快照只存收錄的註記，沒收錄與沒有註記都是空值。改過表單或挑選時，
+    空值可能是使用者剛把註記加回來，分不出來就不算註記被改。
+    """
+    if not new.get("caption_selected", True):
+        return False
+    before, after = old.get("caption") or None, new.get("caption") or None
+    if before is None and form_changed:
+        return False
+    return before != after
+
+
 def describe_changes(
     *,
     snapshot: Mapping[str, Any],
@@ -252,12 +272,20 @@ def describe_changes(
             and not now_photos[key].get("caption_selected")
             for key in kept & old_photos.keys()
         )
+        captions = sum(
+            _caption_changed(
+                old_photos[key], now_photos[key], form_changed=form_changed
+            )
+            for key in kept & old_photos.keys()
+        )
         # 沒連到項次的照片本來就不會收錄，刻意取消的照片也不是新增。
         added = [key for key in now_photos if (EVIDENCE, key) in new_sources]
         if gone:
             lines.append(f"{label}有 {len(gone)} 張照片已被刪除或換掉。")
         if added:
             lines.append(f"{label}新增了 {len(added)} 張照片。")
+        if captions:
+            lines.append(f"{label}有 {captions} 張照片的註記已修改。")
     if scope_changed:
         lines.insert(form_lines, "收錄範圍已修改。")
     elif form_changed and not form_lines:
