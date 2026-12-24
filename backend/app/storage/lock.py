@@ -13,6 +13,7 @@
 import fcntl
 import logging
 import os
+import stat
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -26,6 +27,8 @@ from app.storage.settings import get_storage_settings
 STORAGE_LOCK_ENV = "INSPECTFLOW_STORAGE_LOCK"
 STORAGE_LOCK_TIMEOUT_ENV = "INSPECTFLOW_STORAGE_LOCK_TIMEOUT_SECONDS"
 LOCK_NAME = ".storage-delete.lock"
+RESTORE_ACTIVE_LOCK_NAME = ".restore-active.lock"
+RESTORE_JOURNAL_NAME = ".restore-in-progress.json"
 DEFAULT_TIMEOUT_SECONDS = 10.0
 _POLL_SECONDS = 0.05
 
@@ -56,6 +59,113 @@ def lock_path_for(database: Path | None = None) -> Path:
     if database is not None:
         return database.resolve().parent / LOCK_NAME
     return get_storage_settings().root.resolve().parent / LOCK_NAME
+
+
+def restore_active_lock_path(database: Path | None = None) -> Path | None:
+    """回傳跨容器共用的還原活動鎖，與線上備份鎖分開。"""
+    if database is None:
+        url = make_url(get_database_url())
+        if url.get_backend_name() == "sqlite" and url.database not in (
+            None,
+            "",
+            ":memory:",
+        ):
+            database = Path(url.database)
+    if database is None:
+        return None
+    return database.absolute().parent / RESTORE_ACTIVE_LOCK_NAME
+
+
+def restore_journal_path(database: Path | None = None) -> Path | None:
+    """回傳跨服務可見的還原交易記錄位置。"""
+    path = restore_active_lock_path(database)
+    return path.with_name(RESTORE_JOURNAL_NAME) if path else None
+
+
+def _open_directory_chain(path: Path) -> int:
+    """逐段以 no-follow fd 開啟目錄，避免 root 維護時跟隨替換的連結。"""
+    if not path.is_absolute() or ".." in path.parts:
+        raise ValueError("directory must be canonical and absolute")
+    descriptor = os.open(path.anchor, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for name in path.parts[1:]:
+            following = os.open(
+                name,
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                dir_fd=descriptor,
+            )
+            os.close(descriptor)
+            descriptor = following
+        return descriptor
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
+@contextmanager
+def restore_active_lock(
+    *,
+    exclusive: bool,
+    database: Path | None = None,
+    runtime_owner: tuple[int, int] | None = None,
+) -> Iterator[None]:
+    """持安全 fd 鎖；root 維護只調整此確切 inode 的執行身分。"""
+    path = restore_active_lock_path(database)
+    if path is None:
+        raise ValueError("restore requires a file-backed SQLite database")
+    parent = _open_directory_chain(path.parent)
+    descriptor = None
+    try:
+        flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+        try:
+            descriptor = os.open(
+                path.name,
+                flags | os.O_CREAT | os.O_EXCL,
+                0o600,
+                dir_fd=parent,
+            )
+            created = True
+        except FileExistsError:
+            descriptor = os.open(path.name, flags, dir_fd=parent)
+            created = False
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("restore lock must be an unlinked regular file")
+        mode = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+        try:
+            fcntl.flock(descriptor, mode | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise StorageLockTimeoutError(
+                "application service or restore operation is active"
+            ) from None
+        if runtime_owner is not None:
+            try:
+                os.fchmod(descriptor, 0o600)
+                if (info.st_uid, info.st_gid) != runtime_owner:
+                    os.fchown(descriptor, *runtime_owner)
+                os.fsync(descriptor)
+                os.fsync(parent)
+            except BaseException:
+                # 只撤銷本次新建且仍指向所持 fd 的鎖；不碰替換者或舊鎖。
+                if created:
+                    try:
+                        current = os.stat(
+                            path.name, dir_fd=parent, follow_symlinks=False
+                        )
+                    except FileNotFoundError:
+                        current = None
+                    if current and (current.st_dev, current.st_ino) == (
+                        info.st_dev,
+                        info.st_ino,
+                    ):
+                        os.unlink(path.name, dir_fd=parent)
+                        os.fsync(parent)
+                raise
+        yield
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+        os.close(parent)
 
 
 def lock_timeout_seconds() -> float:

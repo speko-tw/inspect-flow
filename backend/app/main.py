@@ -83,6 +83,7 @@ from app.services.permission_cutover_state import (
     warn_if_permission_cutover_pending,
 )
 from app.static_files import mount_frontend
+from app.storage.lock import restore_active_lock, restore_journal_path
 from app.version import release_identity
 
 logger = logging.getLogger(__name__)
@@ -110,20 +111,48 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        logger.info("%s", release_identity())
-        warn_if_permission_cutover_pending()
-        worker = MailWorker(
-            mail_settings,
-            unit_name=_app.state.deployment.config.identity.display_name,
-        )
-        worker.start()
-        scheduler = OverdueDigestScheduler(mail_settings)
-        scheduler.start()
-        try:
-            yield
-        finally:
-            scheduler.stop()
-            worker.stop()
+        journal = restore_journal_path()
+        if journal is None:
+            logger.info("%s", release_identity())
+            warn_if_permission_cutover_pending()
+            worker = MailWorker(
+                mail_settings,
+                unit_name=_app.state.deployment.config.identity.display_name,
+            )
+            worker.start()
+            scheduler = OverdueDigestScheduler(mail_settings)
+            scheduler.start()
+            try:
+                yield
+            finally:
+                scheduler.stop()
+                worker.stop()
+            return
+        if journal.exists():
+            raise RuntimeError(
+                "An unfinished restore requires operator recovery before "
+                "the application can start."
+            )
+        with restore_active_lock(exclusive=False):
+            if journal.exists():
+                raise RuntimeError(
+                    "An unfinished restore requires operator recovery before "
+                    "the application can start."
+                )
+            logger.info("%s", release_identity())
+            warn_if_permission_cutover_pending()
+            worker = MailWorker(
+                mail_settings,
+                unit_name=_app.state.deployment.config.identity.display_name,
+            )
+            worker.start()
+            scheduler = OverdueDigestScheduler(mail_settings)
+            scheduler.start()
+            try:
+                yield
+            finally:
+                scheduler.stop()
+                worker.stop()
 
     enable_api_docs = (
         os.environ.get("INSPECTFLOW_ENABLE_API_DOCS", "").lower() == "true"
