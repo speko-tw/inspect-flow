@@ -1,6 +1,7 @@
 """進料到試壓與各工種的合成示意圖：一張圖只畫一件事，讓報告照片看得懂。"""
 
 import io
+import math
 
 from PIL import Image, ImageDraw
 
@@ -185,7 +186,19 @@ def _recorder(draw, value, clock, temp=""):
             width=2,
         )
     draw.arc((285, 325, 565, 605), 200, 520, fill=RED, width=7)
-    draw.line((425, 465, 600, 330), fill=INK, width=8)
+    # 指針依讀值畫：0 在刻度弧起點（200 度），滿刻度 10 在終點（520 度）。
+    # 讀值是歸零時指針也要回到起點，不能停在高壓的位置。
+    angle = math.radians(200 + min(float(value) / 10, 1) * 320)
+    draw.line(
+        (
+            425,
+            465,
+            425 + 200 * math.cos(angle),
+            465 + 200 * math.sin(angle),
+        ),
+        fill=INK,
+        width=8,
+    )
     draw.rectangle((170, 170, 400, 240), fill=INK)
     draw.text((190, 180), value, fill=(255, 120, 90), font_size=48)
     if clock:
