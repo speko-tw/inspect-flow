@@ -67,6 +67,7 @@ from app.services.report_state import (
 )
 from app.storage import LocalStorage
 from tests.db.conftest import create_root_user_with_company, make_system_admin
+from tests.report_snapshots import snapshot_payload
 
 _CONFIG = Path(__file__).resolve().parents[2] / "alembic.ini"
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -150,10 +151,10 @@ def _seed_running_attempt(session, report, actor, *, generating):
     now = utc_now()
     snapshot_id = uuid4()
     source_hash = "a" * 64
-    payload = {
-        "report": {"id": str(report.id), "snapshot_id": str(snapshot_id)},
-        "source_revision_hash": source_hash,
-    }
+    payload = snapshot_payload(
+        report={"id": str(report.id), "snapshot_id": str(snapshot_id)},
+        source_revision_hash=source_hash,
+    )
     snapshot = ReportSnapshot(
         id=snapshot_id,
         report_id=report.id,
@@ -217,7 +218,7 @@ def _preview(world, report):
         report_id=report.id,
         form_revision=report.form_revision,
         source_revision_hash="a" * 64,
-        data_snapshot_json={"synthetic": True},
+        data_snapshot_json=snapshot_payload(synthetic=True),
         snapshot_sha256=uuid4().hex * 2,
         **audit,
     )

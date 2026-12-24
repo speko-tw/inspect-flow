@@ -34,6 +34,7 @@ from app.services.report_state import (
     issue_verified_report,
 )
 from tests.db.conftest import create_root_user_with_company, make_system_admin
+from tests.report_snapshots import snapshot_payload
 from tests.services.test_report_selection import _world
 
 
@@ -181,7 +182,7 @@ def test_report_list_batches_stale_checks_and_keeps_selection_hashes(
             report_id=report.id,
             form_revision=report.form_revision,
             source_revision_hash=expected_hash,
-            data_snapshot_json={},
+            data_snapshot_json=snapshot_payload(),
             snapshot_sha256=f"{index + 1:064x}",
             created_by=user.id,
             updated_by=user.id,

@@ -184,6 +184,54 @@ it('重整詳情可讀舊快照，資料已變動時用黃色提示說明改了�
   ).toHaveAttribute('href', '/api/new.docx')
 })
 
+const outdated: api.ReportDetail = {
+  ...generated,
+  status: 'EXPIRED',
+  preview_stale: true,
+  system_updated: true,
+  change_summary: '系統已更新，請重新產生預覽',
+  changes: [],
+  can_issue: true,
+}
+
+it('系統更新後的舊預覽，清單與詳情都不說資料改過', async () => {
+  vi.mocked(api.listReports).mockResolvedValue({
+    items: [outdated],
+    next_cursor: null,
+  })
+  const list = render(page())
+  expect(await screen.findByText('需重新產生')).toBeVisible()
+  expect(screen.getByText('系統已更新，請重新產生預覽')).toBeVisible()
+  expect(screen.queryByText(/資料已變動|資料有修改/)).toBeNull()
+  list.unmount()
+
+  vi.mocked(api.getReport).mockResolvedValue(outdated)
+  render(page('/projects/p1/reports?report=r1'))
+  expect(
+    await screen.findByRole('heading', { name: '需重新產生' }),
+  ).toBeVisible()
+  const notice = screen
+    .getByText(/系統已更新，請重新產生預覽。舊預覽/)
+    .closest('.notice')!
+  expect(notice).not.toHaveTextContent('修改')
+  expect(screen.queryByText(/資料已變動/)).toBeNull()
+  expect(screen.getByRole('button', { name: '重新產生' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: '核發報告' })).toBeNull()
+})
+
+it('系統更新後又真的有人改資料，另外列出改了什麼', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...outdated,
+    changes: ['「給水管試壓」有 1 張照片的註記已修改。'],
+  })
+  render(page('/projects/p1/reports?report=r1'))
+  const notice = (
+    await screen.findByText(/系統已更新，請重新產生預覽。舊預覽/)
+  ).closest('.notice')!
+  expect(notice).toHaveTextContent('產生之後也有這些修改：')
+  expect(notice).toHaveTextContent('1 張照片的註記已修改')
+})
+
 it('產生紀錄含失敗原因，重新整理後仍在', async () => {
   vi.mocked(api.getReport).mockResolvedValue(generated)
   render(page('/projects/p1/reports?report=r1'))
