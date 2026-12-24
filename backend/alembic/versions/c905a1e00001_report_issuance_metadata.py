@@ -1,11 +1,11 @@
-"""R4 保存核發姓名快照與新版修訂說明。"""
+"""R4 接續 b1223a0922001，保存核發姓名快照與新版修訂說明。"""
 
 import sqlalchemy as sa
 
 from alembic import op
 
 revision = "c905a1e00001"
-down_revision = "b0907a1e0001"
+down_revision = "b1223a0922001"
 branch_labels = None
 depends_on = None
 MAY_CHANGE_ROWS: list[dict[str, str]] = []

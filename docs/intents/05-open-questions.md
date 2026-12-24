@@ -102,7 +102,7 @@
 **仍在擋門檻**：
 
 - G-07（見錨點）及 OQ-19 已裁定，不再阻擋報告或 Domain Model／API 契約。OQ-07 尚未定的呈現與簽認延伸細節，只在相關契約需要時先取得負責人裁定。
-- KD-78 列出的 ProjectCompany API 門檻與其他具體待決事項只限制各自相關範圍，不推定為其他實體的全域凍結。
+- KD-78 列出的非 Admin 公司候選是否放寬與其他具體待決事項（ProjectCompany API 門檻已依 #922 協調者判斷，可推翻）只限制各自相關範圍，不推定為其他實體的全域凍結。
 
 [README.md](README.md) 亦連結至本節；規劃 Domain Model／API Specification 前，請先確認上列項目是否已有團隊裁定的答案。本節的「凍結」對應規格文件的「已凍結」狀態，以及「部分凍結」規格標頭列出的凍結範圍（見 [docs/specs/README.md](../specs/README.md)）；門檻未裁定前，確認與門檻無關的實體得先凍結，其餘維持草稿（做法見 [docs/specs/README.md 部分凍結](../specs/README.md#partial-freeze)）。
 

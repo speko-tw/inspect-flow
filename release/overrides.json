@@ -44,6 +44,14 @@
       "report_template_leases": {
         "expected_rows": 0,
         "reason": "樣板讀取租約只在產製或核發期間短暫存在，升級時不回填"
+      },
+      "project_company_sets": {
+        "expected_rows": 0,
+        "reason": "新增空表；既有專案讀取空集合為 revision 0，首次變更才建立集合與角色關係"
+      },
+      "project_companies": {
+        "expected_rows": 0,
+        "reason": "新增空表；既有專案讀取空集合為 revision 0，首次變更才建立集合與角色關係"
       }
     }
   }

@@ -260,6 +260,11 @@
     "policy": "inspection"
   },
   {
+    "method": "PUT",
+    "path": "/api/v1/projects/{project_id}/companies",
+    "policy": "companies"
+  },
+  {
     "method": "POST",
     "path": "/api/v1/projects/{project_id}/inspection-items",
     "policy": "inspection"

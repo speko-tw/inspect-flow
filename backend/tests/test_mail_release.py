@@ -55,15 +55,15 @@ def test_all_mail_purposes_are_declared():
     assert {f"mail.{purpose}" for purpose in purposes} <= declared
 
 
-def test_v076_historical_mail_tables_have_explicit_row_counts():
-    """PDP-R16：保留 0.7.6 mail 發版的固定筆數與外呼契約。"""
+def test_mail_release_tables_have_explicit_row_counts():
+    """PDP-R16：固定已發布郵件版，後續 migration 不改歷史驗收基準。"""
     from tests.test_release_metadata import ROOT
 
     module = load_script()
-    historical = module.resolve_commit("v0.7.6")
+    current = module.resolve_commit("v0.7.6")
     result = module.build_metadata(
         previous_tag="v0.7.5",
-        current_ref=historical,
+        current_ref=current,
         image_name=module.DEFAULT_IMAGE_NAME,
         image_tag=None,
         image_digest=None,
@@ -72,6 +72,7 @@ def test_v076_historical_mail_tables_have_explicit_row_counts():
         result, module.load_json(ROOT / "release/release.schema.json")
     )
     assert result["version"] == "0.7.6"
+    # 已發布 v0.7.6 的固定 head，不跟隨開發分支的新 migration。
     assert result["alembic"]["head"] == "b1212a1e0003"
     assert {
         row["name"]: row["expected_rows"] for row in result["tables"]["new"]
@@ -89,8 +90,8 @@ def test_v076_historical_mail_tables_have_explicit_row_counts():
     }
 
 
-def test_next_release_adds_only_report_template_lease(monkeypatch):
-    """RPT-R12：0.7.7 僅新增 lease，歷史 mail 表不重算。"""
+def test_next_release_new_tables_are_declared_empty(monkeypatch):
+    """RPT-R12：0.7.7 新表都宣告為空，歷史 mail 表不重算。"""
     from tests.test_release_metadata import ROOT
 
     module = load_script()
@@ -118,7 +119,12 @@ def test_next_release_adds_only_report_template_lease(monkeypatch):
     assert result["alembic"]["head"] == "d8f914a7c201"
     assert {
         row["name"]: row["expected_rows"] for row in result["tables"]["new"]
-    } == {"report_template_leases": 0}
+    } == {
+        "report_template_leases": 0,
+        # 同版的 #922 專案公司新表。
+        "project_company_sets": 0,
+        "project_companies": 0,
+    }
     assert result["outbound_calls"]["new"] == []
 
 

@@ -138,6 +138,15 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         for info in iter_route_access(app)
         if info.path.startswith("/api/v1/projects")
     }
+    # #922：保留完整路由盤點，另驗公司讀取與修改／候選的不同門檻。
+    company_routes = {
+        ("GET", "/api/v1/projects/{project_id}/companies"): "project.read",
+        ("PUT", "/api/v1/projects/{project_id}/companies"): "project.update",
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/companies/candidates",
+        ): "project.update",
+    }
     lifecycle_routes = {
         ("GET", "/api/v1/projects/{project_id}/lifecycle"),
         ("POST", "/api/v1/projects/{project_id}/lifecycle"),
@@ -282,6 +291,7 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     assert (
         set(routes)
         == member_routes
+        | set(company_routes)
         | lifecycle_routes
         | roster_routes
         | report_routes
@@ -303,6 +313,11 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         }
         | planning_routes
     )
+    for route, code in company_routes.items():
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is AccessLevel.PROJECT_PERMISSION
+        assert declaration.permission_code == code
     for route in lifecycle_routes:
         declaration = routes[route]
         assert declaration is not None

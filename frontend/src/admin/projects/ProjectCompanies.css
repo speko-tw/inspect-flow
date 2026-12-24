@@ -1,0 +1,48 @@
+.project-companies {
+  margin-block: var(--space-6, 1.5rem);
+  min-width: 0;
+}
+
+.project-companies select,
+.project-companies input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.project-companies button {
+  min-height: 44px;
+  white-space: normal;
+}
+
+.project-company-values {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.project-company-values > div {
+  min-width: 0;
+}
+
+.project-company-values dd {
+  margin-inline-start: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 兩區的操作留在各自卡片，避免黏貼操作列遮住另一區。 */
+.project-settings-card {
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+  min-width: 0;
+}
+.project-company-role + .project-company-role {
+  margin-block-start: var(--space-4);
+}
+.project-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block-start: var(--space-4);
+}

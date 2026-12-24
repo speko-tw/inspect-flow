@@ -237,6 +237,13 @@ function stubBackend(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       const method = init?.method ?? 'GET'
+      if (method === 'GET' && /\/projects\/[^/]+\/companies$/.test(url)) {
+        return Response.json({ items: [], revision: 0 })
+      }
+      if (method === 'GET' && /\/companies\/candidates(?:\?|$)/.test(url)) {
+        return Response.json({ items: [], next_cursor: null })
+      }
+
       if (url.endsWith('/setup/status')) {
         return Response.json({ setup_required: false })
       }

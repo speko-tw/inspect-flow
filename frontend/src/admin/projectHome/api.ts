@@ -24,6 +24,8 @@ export type WorkflowStepCode = WorkflowStep['code']
  * false 時任務數字固定回 0，畫面不得當成真的 0 顯示（ADM-R16）。
  */
 export interface WorkflowSummary {
+  /** 相關公司結案仍可修改；不以其他專案寫入入口反推。 */
+  can_update_companies?: boolean
   can_manage_lifecycle?: boolean
   project: {
     lifecycle_state?: ProjectLifecycleState
