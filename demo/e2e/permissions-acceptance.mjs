@@ -212,7 +212,7 @@ try {
   await signIn('demo-manager', 'DemoManager2026', '/overview')
   await page.getByRole('heading', { name: '全部專案', exact: true }).waitFor()
   await page
-    .getByRole('button', {
+    .getByRole('link', {
       name: '示範廠擴建機電工程',
     })
     .click()
@@ -437,7 +437,7 @@ try {
   await consultantProject.getByRole('link', { name: '套用範本' }).waitFor({
     state: 'detached',
   })
-  for (const name of ['示範大樓機電工程', 'DEMO 示範廠 機電空調']) {
+  for (const name of ['示範大樓機電工程', 'DEMO 給水管更新（從進料到試壓）']) {
     assert.equal(
       await page
         .getByRole('table', { name: '我的專案' })
