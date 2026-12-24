@@ -300,13 +300,24 @@ def test_field_task_entry_needs_inspector_or_above(perm_world):
 
 def test_report_matrix_follows_b4(perm_world):
     project_id = perm_world.project.id
-    # 草稿與歷史版本：查核人員以上；產製、編輯、重產：工程師以上。
+    # RPT-R24：清單查閱人員以上可讀（只含現行已核發版，見
+    # test_viewer_reads_current_only）；草稿與歷史版本：查核人員以上；
+    # 產製、編輯、重產：工程師以上。
     _check(
         perm_world,
         "get",
         f"/api/v1/projects/{project_id}/reports",
-        INSPECTOR_UP,
+        VIEWER_UP,
     )
+    # 世界裡沒有報告，放行者會得到 404 而不是 200，故不走 _check；
+    # 這裡只驗證授權門檻：沒有 report.read_history 一律 403，其餘不是 403。
+    history = f"/api/v1/projects/{project_id}/reports/{uuid4()}/history"
+    for name in EVERYONE:
+        status = perm_world.client(name).get(history).status_code
+        if name in INSPECTOR_UP:
+            assert status == 404, (name, status)
+        else:
+            assert status == 403, (name, status)
     _check(
         perm_world,
         "post",

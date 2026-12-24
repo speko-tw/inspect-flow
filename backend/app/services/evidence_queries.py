@@ -191,7 +191,22 @@ def serialize_photos(
     """FEV-R13、R24：分批取兩版與對應，明列現場可見欄位。"""
     if not photos:
         return []
+    from app.services.permissions import calculate_effective_access
+    from app.services.report_references import photo_report_references
+
     identifiers = [photo.id for photo in photos]
+
+    access = calculate_effective_access(
+        db, user_id=user_id, project_id=task.project_id
+    )
+    references = photo_report_references(
+        db,
+        identifiers,
+        include_history=(
+            access.is_admin
+            or "report.read_history" in access.project_permissions
+        ),
+    )
     variants: dict[UUID, dict[str, EvidenceVariant]] = defaultdict(dict)
     for variant in db.scalars(
         select(EvidenceVariant).where(
@@ -248,6 +263,7 @@ def serialize_photos(
         rule = versions["OFFICE"].label_rule or {}
         data = {
             "id": str(photo.id),
+            "report_references": references.get(photo.id, []),
             "image_version": field_image_version(field.sha256),
             "item_id": str(photo.task_inspection_item_id),
             "is_overview": photo.is_overview,

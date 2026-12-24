@@ -34,6 +34,7 @@ import {
 } from '../../ui/fieldErrors'
 import { HttpError } from '../../http'
 import { projectLockLabel } from '../../projects/lifecycle'
+import { PhotoReportReferences } from '../evidence/PhotoReportReferences'
 import { Notice } from '../../ui/Notice'
 import { Badge, StatusBadge } from '../../ui/Badge'
 import type { BadgeVariant } from '../../ui/statusBadge'
@@ -2372,20 +2373,22 @@ export default function FieldResults({
                           </small>
                         )}
                       </label>
-                      {!replacementPhoto && (
-                        <Button
-                          disabled={saving}
-                          type="button"
-                          variant="secondary"
-                          onClick={() => {
-                            setReplacementPhoto(photo)
-                            setReplacementDraft(null)
-                            setPendingReplacement(null)
-                          }}
-                        >
-                          替換現場版
-                        </Button>
-                      )}
+                      <PhotoReportReferences photo={photo} />
+                      {!replacementPhoto &&
+                        !photo.report_references?.length && (
+                          <Button
+                            disabled={saving}
+                            type="button"
+                            variant="secondary"
+                            onClick={() => {
+                              setReplacementPhoto(photo)
+                              setReplacementDraft(null)
+                              setPendingReplacement(null)
+                            }}
+                          >
+                            替換現場版
+                          </Button>
+                        )}
                     </article>
                   ))}
                   {replacementPhoto && (
