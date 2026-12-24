@@ -61,6 +61,8 @@ export default function ReportForm({
   const [conflict, setConflict] = useState(false)
   const [failure, setFailure] = useState<GenerationFailure | null>(null)
   const [fieldError, setFieldError] = useState('')
+  // RPT-R10：和別份結尾的代碼、類型、流水號相同；只提醒，不擋儲存。
+  const [sameSerial, setSameSerial] = useState('')
   const guard = useSubmitGuard()
   const numberProbe = useRef(0)
   const active = useRef(true)
@@ -76,9 +78,11 @@ export default function ReportForm({
   const leave = useUnsavedNavigationGuard(dirty)
   const value = (key: string) => fields[key] ?? detail.defaults[key] ?? ''
   const trailing = Number(number.normalize('NFKC').match(/(\d+)$/)?.[1])
-  const original = Number(detail.document_number.match(/(\d+)$/)?.[1])
+  // RPT-R10：和已儲存的編號比，只在使用者自己改大時提醒；系統接續
+  // 較大的起始號碼（例如 150 後配到 151）不是打錯，不提示。
+  const savedTrailing = Number(savedNumber.match(/(\d+)$/)?.[1])
   const highNumber =
-    Number.isSafeInteger(trailing) && trailing > original + 100
+    Number.isSafeInteger(trailing) && trailing > savedTrailing + 100
 
   function update(key: string, next: string) {
     const optional = key.endsWith('.report.date') || key.includes('workflow')
@@ -255,11 +259,13 @@ export default function ReportForm({
                 void api
                   .checkDocumentNumber(projectId, detail.id, number)
                   .then((result) => {
-                    if (version === numberProbe.current && result.conflict) {
+                    if (version !== numberProbe.current) return
+                    if (result.conflict) {
                       setFieldError(
                         `這個專案已用了「${result.document_number}」，請換一個編號。`,
                       )
                     }
+                    setSameSerial(result.same_serial_number ?? '')
                   })
                   .catch(() => {
                     /* 儲存仍由伺服器完整覆核。 */
@@ -269,6 +275,7 @@ export default function ReportForm({
                 setNumber(event.target.value)
                 numberProbe.current += 1
                 setFieldError('')
+                setSameSerial('')
               }}
             />
           </label>
@@ -278,6 +285,12 @@ export default function ReportForm({
           {fieldError && (
             <Notice variant="error" id="report-number-error">
               {fieldError}
+            </Notice>
+          )}
+          {sameSerial && (
+            <Notice variant="info">
+              {`流水號和「${sameSerial}」相同，請確認沒有重號。` +
+                '確定要用可以直接儲存。'}
             </Notice>
           )}
           {highNumber && (
@@ -300,6 +313,7 @@ export default function ReportForm({
                 setRevision(result.form_revision)
                 setNumber(result.document_number)
                 setSavedNumber(result.document_number)
+                setSameSerial('')
               }}
             />
           )}
