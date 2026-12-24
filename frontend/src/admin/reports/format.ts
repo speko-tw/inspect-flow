@@ -9,6 +9,18 @@ export const STATUS_LABELS: Record<string, string> = {
   CANCELLED: '已捨棄',
 }
 
+/**
+ * 報告目前的狀態名稱。系統更新造成的過期不能叫「資料已變動」，
+ * 否則使用者會以為有人改過查核資料（#1270）。
+ */
+export function statusLabel(report: {
+  status: string
+  system_updated?: boolean
+}): string {
+  if (report.status === 'EXPIRED' && report.system_updated) return '需重新產生'
+  return STATUS_LABELS[report.status] ?? report.status
+}
+
 /** 以台北時間顯示到分鐘；沒有時間就回傳破折號。 */
 export function formatTime(value: string | null | undefined): string {
   if (!value) return '—'

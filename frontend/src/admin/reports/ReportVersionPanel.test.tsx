@@ -95,6 +95,17 @@ it('並行變更載入最新並要求重新核對', async () => {
   await screen.findByText(/內容剛被更新，請重新核對/)
   expect(update).toHaveBeenCalled()
 })
+it('舊格式預覽被拒絕核發時說系統已更新，不說資料改過', async () => {
+  vi.mocked(api.issueReport).mockRejectedValue(
+    new HttpError(409, 'report.preview_outdated'),
+  )
+  show()
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '仍要核發' }))
+  await screen.findByText('系統已更新，請重新產生預覽，核對後再核發。')
+  expect(screen.queryByText(/資料已變動|內容剛被更新/)).toBeNull()
+  expect(update).toHaveBeenCalled()
+})
 it('工程師看到經理姓名，封存不提供核發', () => {
   const view = show({ ...detail, can_issue: false, managers: ['示範經理'] })
   expect(screen.getByText(/示範經理/)).toBeVisible()

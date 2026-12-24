@@ -220,6 +220,8 @@ export function ReportVersionPanel({
             'report.source_changed':
               '內容剛被更新，請重新核對。資料已變動時，請重新產生預覽。',
             'report.preview_changed': '內容剛被更新，請重新核對最新預覽。',
+            'report.preview_outdated':
+              '系統已更新，請重新產生預覽，核對後再核發。',
             'report.already_issued': '這份報告已經核發。請下載正式檔。',
             'report.revision_exists':
               '這份報告已經有新版草稿，請接續處理新版。',
