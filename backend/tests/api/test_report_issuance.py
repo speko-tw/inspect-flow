@@ -98,6 +98,10 @@ def test_issue_revision_history_and_immutable_files(pending, db_session):
     )
     assert revision.status_code == 201, revision.text
     next_id = UUID(revision.json()["report_id"])
+    # #909：詳情與清單必須對同系列工作版回相同事實。
+    detail = client.get(base).json()
+    assert detail["has_working_revision"] is True
+    assert detail["current_revision_label"] == "A"
     selections = list(
         db_session.scalars(
             select(ReportSelection).where(ReportSelection.report_id == next_id)
@@ -239,8 +243,22 @@ def test_issuance_role_matrix(
         revised = client.post(base + ":revise", json={})
     assert revised.status_code == 201
     next_base = base.rsplit("/", 1)[0] + "/" + revised.json()["report_id"]
+    if not can_history:
+        denied = member_client.get(next_base)
+        assert denied.status_code == 403
+        assert denied.json()["error"] == {
+            "code": "permission.denied",
+            "details": {"current_report_id": str(report_id)},
+        }
     assert client.post(next_base + ":generate").status_code == 200
     assert _issue(client, next_base).status_code == 200
+    if not can_history:
+        denied = member_client.get(base)
+        assert denied.status_code == 403
+        assert denied.json()["error"] == {
+            "code": "permission.denied",
+            "details": {"current_report_id": revised.json()["report_id"]},
+        }
     assert member_client.get(base + "/issued.pdf").status_code == (
         200 if can_history else 403
     )

@@ -1,3 +1,4 @@
+import { originFromState, storedProjectOrigin } from './projectOrigin'
 import {
   ProjectLifecycleBadge,
   ProjectReadonlyNotice,
@@ -66,6 +67,15 @@ const SECTION_PERMISSIONS: Record<ProjectSection, string[]> = {
 /** 依 ADM-R17 限定專案首頁與正式區段的路由識別字。 */
 export type ProjectSection = (typeof SECTIONS)[number]['id'] | 'zones'
 
+const LifecycleChangeContext = createContext<
+  (state: ProjectLifecycleState) => void
+>(() => {})
+
+/** DOM-R94：後端明確回報生命週期變動時，同步外殼與目前子頁的唯讀狀態。 */
+export function useProjectLifecycleChange() {
+  return useContext(LifecycleChangeContext)
+}
+
 const ProjectCodeContext = createContext<string | null>(null)
 /** 區段殼載入的專案狀態；測試可直接提供，不必掛完整外殼。 */
 export const ProjectLifecycleContext =
@@ -112,6 +122,14 @@ export default function ProjectSectionShell({
   children: ReactNode
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [observedLifecycle, setObservedLifecycle] = useState<{
+    projectId: string
+    state: ProjectLifecycleState
+  } | null>(null)
+  const lifecycle =
+    observedLifecycle?.projectId === projectId
+      ? observedLifecycle.state
+      : (project?.lifecycle_state ?? 'ACTIVE')
   const location = useLocation()
   const [menuRoute, setMenuRoute] = useState(location.key)
   if (menuRoute !== location.key) {
@@ -129,30 +147,24 @@ export default function ProjectSectionShell({
   const routeState = location.state as {
     highlightedItemIds?: unknown
     highlightSource?: unknown
-    returnTo?: unknown
-    projectListReturnTo?: unknown
-    returnQuery?: unknown
   } | null
-  const sectionBackTo =
-    routeState?.projectListReturnTo === ROUTES.projectListManage.path ||
-    routeState?.returnTo === ROUTES.projectListManage.path
+  // 進入來源按專案記住：專案內任何頁面換頁、深層返回都不必各自帶 state。
+  const origin =
+    originFromState(location.state) ?? storedProjectOrigin(projectId)
+  const fromConsole = origin?.returnTo === ROUTES.dashboardIndex.path
+  const sectionBackTo = fromConsole
+    ? ROUTES.dashboardIndex.path + (origin?.consoleSearch ?? '')
+    : origin?.returnTo === ROUTES.projectListManage.path
       ? ROUTES.projectListManage.path
       : ROUTES.adminProjects.path
-  const sectionBackLabel =
-    sectionBackTo === ROUTES.projectListManage.path ? '專案管理' : '我的專案'
-  const sectionReturnState =
-    sectionBackTo === ROUTES.projectListManage.path
-      ? {
-          returnTo: ROUTES.projectListManage.path,
-          ...(typeof routeState?.returnQuery === 'string'
-            ? { returnQuery: routeState.returnQuery }
-            : {}),
-        }
-      : undefined
+  const sectionBackLabel = fromConsole
+    ? '全部專案'
+    : sectionBackTo === ROUTES.projectListManage.path
+      ? '專案管理'
+      : '我的專案'
   const sectionBackState =
-    sectionBackTo === ROUTES.projectListManage.path &&
-    typeof routeState?.returnQuery === 'string'
-      ? { projectQuery: routeState.returnQuery }
+    sectionBackTo === ROUTES.projectListManage.path && origin?.returnQuery
+      ? { projectQuery: origin.returnQuery }
       : undefined
   const highlightedItemIds = Array.isArray(routeState?.highlightedItemIds)
     ? routeState.highlightedItemIds.filter(
@@ -221,16 +233,13 @@ export default function ProjectSectionShell({
           state={
             section.id === 'inspection-items' && highlightedItemIds.length > 0
               ? {
-                  ...(sectionReturnState ?? {}),
                   highlightedItemIds,
                   // 標亮文字依來源（剛新增／剛套用），切分頁後不能掉。
                   ...(routeState?.highlightSource === 'created'
                     ? { highlightSource: 'created' }
                     : {}),
                 }
-              : routeState?.returnTo === ROUTES.projectListManage.path
-                ? sectionReturnState
-                : undefined
+              : undefined
           }
           to={section.route.path.replace(':projectId', projectId)}
         >
@@ -241,9 +250,7 @@ export default function ProjectSectionShell({
   )
 
   return (
-    <ProjectLifecycleContext.Provider
-      value={project?.lifecycle_state ?? 'ACTIVE'}
-    >
+    <ProjectLifecycleContext.Provider value={lifecycle}>
       <ProjectCodeContext.Provider value={project?.project_code ?? null}>
         <div className="project-home-layout">
           <header className="project-home-header">
@@ -294,14 +301,12 @@ export default function ProjectSectionShell({
                   '專案'
                 )}
               </h1>
-              {project && (
-                <ProjectLifecycleBadge state={project.lifecycle_state} />
-              )}
+              {project && <ProjectLifecycleBadge state={lifecycle} />}
             </div>
             <ProjectReadonlyNotice
               action={readonlyAction}
               autoReveal={false}
-              state={project?.lifecycle_state}
+              state={lifecycle}
             />
           </header>
           <button
@@ -324,7 +329,13 @@ export default function ProjectSectionShell({
             {navigation}
           </div>
           <div className="project-home-body">
-            <div className="project-section-content">{children}</div>
+            <div className="project-section-content">
+              <LifecycleChangeContext.Provider
+                value={(state) => setObservedLifecycle({ projectId, state })}
+              >
+                {children}
+              </LifecycleChangeContext.Provider>
+            </div>
           </div>
         </div>
       </ProjectCodeContext.Provider>
