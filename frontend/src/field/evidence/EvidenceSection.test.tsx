@@ -2617,3 +2617,42 @@ describe('B8 照片卡與修改頁（UDS-R23、R26、R34、R36）', () => {
     ).toBeNull()
   })
 })
+
+it('#1254 R1 相簿捨棄確認在底部列正上方，拍照仍單選', async () => {
+  stubCanvas()
+  stubApi(defaultServer())
+  renderSection()
+  expect(libraryInput()).toHaveAttribute('multiple')
+  expect(cameraInput()).not.toHaveAttribute('multiple')
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: '從相簿選擇，項次 1：鋼筋間距',
+    }),
+  )
+  fireEvent.change(libraryInput(), {
+    target: {
+      files: [
+        new File(['raw'], 'DEMO-1.jpg'),
+        new File(['raw'], 'DEMO-2.jpg'),
+      ],
+    },
+  })
+  expect(
+    await screen.findByRole('heading', {
+      name: '確認相簿照片（2 張）',
+    }),
+  ).toBeVisible()
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', {
+        name: '上傳 2 張照片',
+      }),
+    ).toBeEnabled(),
+  )
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  expect(screen.getByRole('button', { name: '上傳 2 張照片' })).toBeDisabled()
+  const confirmation = screen.getByRole('group', { name: '捨棄這批照片？' })
+  expect(confirmation.nextElementSibling).toHaveAttribute('data-bottom-bar')
+  fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
+  expect(screen.getByRole('button', { name: '上傳 2 張照片' })).toBeEnabled()
+})

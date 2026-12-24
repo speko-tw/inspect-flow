@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest'
+
+import { parseBatchRows } from './batchRows'
+
+const paste = (header: string[], row: string[]) =>
+  parseBatchRows([header.join('\t'), row.join('\t')].join('\n'))
+
+describe('#1249 R3 弱別名只在沒有衝突時自動對應', () => {
+  it('檢查方法空白、另有備註：直接加入，空白欄不匯入', () => {
+    const parsed = paste(
+      ['項次', '檢查項目', '檢查標準', '檢查方法', '檢查結果', '備註'],
+      ['1', '管路', '無漏水', '', '', '看這裡'],
+    )
+    expect(parsed.parseError).toBeUndefined()
+    expect(parsed.columns?.[3]).toBe('skip')
+    expect(parsed.rows[0]).toMatchObject({
+      title: '管路',
+      instruction: '看這裡',
+    })
+  })
+
+  it.each(['備註', '說明'])('檢查方法有內容、另有%s：指出欄號', (other) => {
+    const parsed = paste(
+      ['項次', '檢查項目', '檢查標準', '檢查方法', '檢查結果', other],
+      ['1', '管路', '無漏水', '目視', '', '看這裡'],
+    )
+    expect(parsed.columns?.[3]).toBe('unconfirmed')
+    expect(parsed.parseError).toMatch(/第 4 欄/)
+  })
+
+  it.each(['檢查內容'])('項目與%s並存：指出欄號', (other) => {
+    const parsed = paste(
+      ['項目', other, '檢查標準'],
+      ['外觀', '管路', '無漏水'],
+    )
+    expect(parsed.parseError).toMatch(/第 1、2 欄/)
+    expect(parsed.columns).not.toContain('title')
+  })
+
+  it('項目與檢查項目並存：項目被標為待確認，檢查項目照常對應', () => {
+    const parsed = paste(
+      ['項目', '檢查項目', '檢查標準'],
+      ['外觀', '管路', '無漏水'],
+    )
+    expect(parsed.columns).toEqual(['unconfirmed', 'title', 'standard'])
+    expect(parsed.parseError).toMatch(/第 1 欄/)
+  })
+
+  it.each([
+    ['No.、項次＋項目', ['No.', '項次', '項目', '檢查標準']],
+    ['只有檢查方法', ['項目名稱', '檢查標準', '檢查方法']],
+    ['四欄自檢表', ['項次', '檢查項目', '檢查標準', '檢查結果']],
+    ['原六欄', ['項次名稱', '判定', '標準內容', '單位', '照片至少', '說明']],
+  ])('%s：直接加入', (_name, header) => {
+    const parsed = paste(
+      header,
+      header.map((_, i) => (i === 0 ? '1' : i === 1 ? '管路' : '文字')),
+    )
+    expect(parsed.parseError).toBeUndefined()
+  })
+
+  it('兩欄都明確寫說明與備註：訊息指出欄號與用途', () => {
+    const parsed = paste(['檢查項目', '說明', '備註'], ['管路', '甲', '乙'])
+    expect(parsed.parseError).toMatch(/第 2、3 欄都選了說明/)
+  })
+})

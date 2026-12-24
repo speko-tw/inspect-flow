@@ -119,12 +119,14 @@ def test_empty_project_reports_first_setup_step(db_session, make_client):
             "pending": True,
         },
         {"code": "create_plan", "count": 0, "pending": True},
+        {"code": "create_tasks", "count": 0, "pending": False},
         {"code": "dispatch_draft_tasks", "count": 0, "pending": False},
         {
             "code": "complete_reinspection",
             "count": 0,
             "pending": False,
         },
+        {"code": "create_report", "count": 0, "pending": False},
     ]
 
 
@@ -361,12 +363,14 @@ def test_summary_excludes_cancelled_or_archived_rechecks(
                 "pending": False,
             },
             {"code": "create_plan", "count": 2, "pending": False},
+            {"code": "create_tasks", "count": 7, "pending": False},
             {"code": "dispatch_draft_tasks", "count": 2, "pending": True},
             {
                 "code": "complete_reinspection",
                 "count": 1,
                 "pending": True,
             },
+            {"code": "create_report", "count": 0, "pending": False},
         ],
     }
 
@@ -420,10 +424,13 @@ def test_next_steps_primary_step_moves_through_intermediate_states(
     db_session.add_all([item, plan])
     db_session.commit()
     response = world["admin"].get(_summary_path(project.id))
-    assert response.json()["primary_step"] is None
+    # #1267：有項目與計畫但還沒有任何任務時，提示建立任務。
+    assert response.json()["primary_step"] == "create_tasks"
     assert [step["pending"] for step in response.json()["next_steps"]] == [
         False,
         False,
+        False,
+        True,
         False,
         False,
         False,
@@ -466,7 +473,7 @@ def test_next_steps_primary_step_moves_through_intermediate_states(
     db_session.commit()
     response = world["admin"].get(_summary_path(project.id))
     assert response.json()["primary_step"] == "complete_reinspection"
-    assert response.json()["next_steps"][4]["pending"] is True
+    assert response.json()["next_steps"][5]["pending"] is True
 
     recheck_item = db_session.scalar(
         select(TaskInspectionItem).where(
@@ -523,7 +530,13 @@ def test_task_count_visibility_draft_permissions_and_access_errors(
     assert field.json()["task_counts"]["DRAFT"] == 0
     assert field.json()["task_counts"]["PENDING"] == 1
     assert field.json()["draft_tasks_missing_assignee"] == 0
-    assert field.json()["next_steps"][3]["count"] == 0
+    assert field.json()["next_steps"][4]["count"] == 0
+    # 沒有建立任務權限的人不會被提示建立任務，也看不到任務總數。
+    assert field.json()["next_steps"][3] == {
+        "code": "create_tasks",
+        "count": 0,
+        "pending": False,
+    }
 
     plan_reader = world["reader"].get(_summary_path(project.id))
     assert plan_reader.status_code == 200, plan_reader.text
@@ -574,3 +587,137 @@ def test_viewer_summary_lists_role_codes_and_task_counts(
     # 查閱人員不含更新、核發等代碼。
     assert not codes & {"project.update", "report.issue"}
     assert response.json()["task_counts_visible"] is True
+
+
+def _create_tasks_step(client, project_id):
+    steps = client.get(_summary_path(project_id)).json()["next_steps"]
+    return next(step for step in steps if step["code"] == "create_tasks")
+
+
+def test_create_tasks_step_follows_tasks_plans_and_lifecycle(
+    db_session, make_client
+):
+    # #1267：有項目與可用計畫、沒有任何未取消任務才提示建立任務。
+    world = _planning_world(db_session, make_client)
+    admin = world["admin_user"]
+    project = Project(
+        project_code="SUMMARY-CREATE-TASKS",
+        name="建立任務提示專案",
+        client_name="示範業主",
+        site_location="示範工地",
+        created_by=admin.id,
+        updated_by=admin.id,
+    )
+    db_session.add(project)
+    db_session.commit()
+    client = world["admin"]
+    assert _create_tasks_step(client, project.id)["pending"] is False
+
+    item = ProjectInspectionItem(
+        project_id=project.id,
+        sequence=1,
+        title="提示項目",
+        instruction="檢查提示項目",
+        source_template_name="示範範本",
+        applied_at=admin.created_at,
+        created_by=admin.id,
+        updated_by=admin.id,
+    )
+    archived_plan = InspectionPlan(
+        project_id=project.id,
+        name="封存計畫",
+        is_archived=True,
+        created_by=admin.id,
+        updated_by=admin.id,
+    )
+    db_session.add_all([item, archived_plan])
+    db_session.commit()
+    # 只有封存計畫時不能新增任務，不提示。
+    assert _create_tasks_step(client, project.id)["pending"] is False
+
+    plan = InspectionPlan(
+        project_id=project.id,
+        name="可用計畫",
+        created_by=admin.id,
+        updated_by=admin.id,
+    )
+    db_session.add(plan)
+    db_session.commit()
+    assert _create_tasks_step(client, project.id) == {
+        "code": "create_tasks",
+        "count": 0,
+        "pending": True,
+    }
+
+    cancelled = InspectionTask(
+        plan_id=plan.id,
+        project_id=project.id,
+        status="CANCELLED",
+        dispatched_at=admin.created_at,
+        cancelled_from_status="PENDING",
+        cancellation_reason="測試取消",
+        created_by=admin.id,
+        updated_by=admin.id,
+        name="已取消任務",
+    )
+    db_session.add(cancelled)
+    db_session.commit()
+    # 取消的任務不算，仍要提示。
+    assert _create_tasks_step(client, project.id)["pending"] is True
+
+    db_session.add(
+        InspectionTask(
+            plan_id=plan.id,
+            project_id=project.id,
+            status="PENDING",
+            created_by=admin.id,
+            updated_by=admin.id,
+            name="已派出任務",
+        )
+    )
+    db_session.commit()
+    assert _create_tasks_step(client, project.id) == {
+        "code": "create_tasks",
+        "count": 1,
+        "pending": False,
+    }
+
+
+def test_create_tasks_step_hidden_when_project_not_active(
+    db_session, make_client
+):
+    world = _planning_world(db_session, make_client)
+    admin = world["admin_user"]
+    project = Project(
+        project_code="SUMMARY-CLOSED-TASKS",
+        name="結案專案",
+        client_name="示範業主",
+        site_location="示範工地",
+        lifecycle_state="CLOSED",
+        created_by=admin.id,
+        updated_by=admin.id,
+    )
+    db_session.add(project)
+    db_session.flush()
+    db_session.add_all(
+        [
+            ProjectInspectionItem(
+                project_id=project.id,
+                sequence=1,
+                title="提示項目",
+                instruction="檢查提示項目",
+                source_template_name="示範範本",
+                applied_at=admin.created_at,
+                created_by=admin.id,
+                updated_by=admin.id,
+            ),
+            InspectionPlan(
+                project_id=project.id,
+                name="可用計畫",
+                created_by=admin.id,
+                updated_by=admin.id,
+            ),
+        ]
+    )
+    db_session.commit()
+    assert _create_tasks_step(world["admin"], project.id)["pending"] is False

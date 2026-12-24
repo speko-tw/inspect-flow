@@ -1,0 +1,1827 @@
+{
+  "items": [
+    {
+      "task_id": "task",
+      "task_name": "DEMO 任務",
+      "plan_id": "plan",
+      "plan_name": "DEMO 計畫",
+      "zone_id": null,
+      "zone_name": null,
+      "inspection_level": "self_inspection",
+      "completed_at": "2026-12-20T02:00:00Z",
+      "eligible": true,
+      "ineligible_reason": null,
+      "id": "a",
+      "project_item_id": "work-a",
+      "title": "DEMO 三個項次",
+      "points": [
+        {
+          "id": "p1",
+          "sequence": 1,
+          "title": "DEMO 項次 1",
+          "instruction": "DEMO 說明",
+          "result_id": "r1",
+          "measurement_ids": ["m1"],
+          "judgment": "PASS",
+          "severity": null
+        },
+        {
+          "id": "p2",
+          "sequence": 2,
+          "title": "DEMO 項次 2",
+          "instruction": "DEMO 說明",
+          "result_id": "r2",
+          "measurement_ids": ["m2"],
+          "judgment": "FAIL",
+          "severity": "SEVERE"
+        },
+        {
+          "id": "p3",
+          "sequence": 3,
+          "title": "DEMO 項次 3",
+          "instruction": "DEMO 說明",
+          "result_id": "r3",
+          "measurement_ids": ["m3"],
+          "judgment": "PASS",
+          "severity": null
+        }
+      ],
+      "photos": [
+        {
+          "id": "total",
+          "overview": true,
+          "point_ids": [],
+          "caption": "註記：總覽",
+          "thumbnail_url": "/total?max_edge=320",
+          "image_url": "/total"
+        },
+        {
+          "id": "first",
+          "overview": false,
+          "point_ids": ["p1"],
+          "caption": "註記：項次一",
+          "thumbnail_url": "/first?max_edge=320",
+          "image_url": "/first"
+        },
+        {
+          "id": "both",
+          "overview": false,
+          "point_ids": ["p1", "p2"],
+          "caption": "註記：項次一與二",
+          "thumbnail_url": "/both?max_edge=320",
+          "image_url": "/both"
+        },
+        {
+          "id": "second",
+          "overview": false,
+          "point_ids": ["p2"],
+          "caption": null,
+          "thumbnail_url": "/second?max_edge=320",
+          "image_url": "/second"
+        }
+      ]
+    },
+    {
+      "task_id": "task",
+      "task_name": "DEMO 任務",
+      "plan_id": "plan",
+      "plan_name": "DEMO 計畫",
+      "zone_id": null,
+      "zone_name": null,
+      "inspection_level": "self_inspection",
+      "completed_at": "2026-12-20T02:00:00Z",
+      "eligible": true,
+      "ineligible_reason": null,
+      "id": "b",
+      "project_item_id": "work-b",
+      "title": "DEMO 沒有項次",
+      "points": [],
+      "photos": [
+        {
+          "id": "bare",
+          "overview": true,
+          "point_ids": [],
+          "caption": "註記：沒有項次",
+          "thumbnail_url": "/bare?max_edge=320",
+          "image_url": "/bare"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "name": "全部收錄",
+      "actions": [
+        ["item", "a", true],
+        ["item", "b", true]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r1",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m1",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r2",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m2",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r3",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m3",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "second",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "second",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "b",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "bare",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "bare",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 2,
+        "points": 3,
+        "judgments": 3,
+        "photos": 5
+      },
+      "omitted": []
+    },
+    {
+      "name": "取消不符合的項次",
+      "actions": [
+        ["item", "a", true],
+        ["point", "p2", false]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r1",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m1",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": false
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r3",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m3",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "both",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 2,
+        "judgments": 2,
+        "photos": 3
+      },
+      "omitted": ["「DEMO 三個項次」有 1 個不符合沒有收錄：項次 2。"]
+    },
+    {
+      "name": "取消項次再勾回",
+      "actions": [
+        ["item", "a", true],
+        ["point", "p2", false],
+        ["point", "p2", true]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r1",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m1",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r2",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m2",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r3",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m3",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "second",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "second",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 3,
+        "judgments": 3,
+        "photos": 4
+      },
+      "omitted": []
+    },
+    {
+      "name": "只取消不符合的判定",
+      "actions": [
+        ["item", "a", true],
+        ["judgment", "p2", false]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r1",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m1",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r2",
+          "selected": false
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m2",
+          "selected": false
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r3",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m3",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "second",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "second",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 3,
+        "judgments": 2,
+        "photos": 4
+      },
+      "omitted": ["「DEMO 三個項次」有 1 個不符合沒有收錄：項次 2 的判定。"]
+    },
+    {
+      "name": "判定取消後，項次取消再勾回",
+      "actions": [
+        ["item", "a", true],
+        ["judgment", "p1", false],
+        ["point", "p1", false],
+        ["point", "p1", true]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r1",
+          "selected": false
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m1",
+          "selected": false
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r2",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m2",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r3",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m3",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "second",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "second",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 3,
+        "judgments": 2,
+        "photos": 4
+      },
+      "omitted": []
+    },
+    {
+      "name": "共用照片的兩個項次都取消",
+      "actions": [
+        ["item", "a", true],
+        ["point", "p1", false],
+        ["point", "p2", false]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": false
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": false
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r3",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m3",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "total",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 1,
+        "judgments": 1,
+        "photos": 1
+      },
+      "omitted": ["「DEMO 三個項次」有 1 個不符合沒有收錄：項次 2。"]
+    },
+    {
+      "name": "共用照片的項次勾回一個",
+      "actions": [
+        ["item", "a", true],
+        ["point", "p1", false],
+        ["point", "p2", false],
+        ["point", "p1", true]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r1",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m1",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": false
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r3",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m3",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "both",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 2,
+        "judgments": 2,
+        "photos": 3
+      },
+      "omitted": ["「DEMO 三個項次」有 1 個不符合沒有收錄：項次 2。"]
+    },
+    {
+      "name": "取消共用照片",
+      "actions": [
+        ["item", "a", true],
+        ["photo", "both", false]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r1",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m1",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r2",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m2",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r3",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m3",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "both",
+          "selected": false
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "second",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "second",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 3,
+        "judgments": 3,
+        "photos": 3
+      },
+      "omitted": []
+    },
+    {
+      "name": "取消總覽照片",
+      "actions": [
+        ["item", "a", true],
+        ["photo", "total", false]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r1",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m1",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r2",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m2",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r3",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m3",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "total",
+          "selected": false
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "second",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "second",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 3,
+        "judgments": 3,
+        "photos": 3
+      },
+      "omitted": []
+    },
+    {
+      "name": "取消註記",
+      "actions": [
+        ["item", "a", true],
+        ["caption", "both", false]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r1",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m1",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r2",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m2",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r3",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m3",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "both",
+          "selected": false
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "second",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "second",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 3,
+        "judgments": 3,
+        "photos": 4
+      },
+      "omitted": []
+    },
+    {
+      "name": "註記取消後，照片取消再勾回",
+      "actions": [
+        ["item", "a", true],
+        ["caption", "both", false],
+        ["photo", "both", false],
+        ["photo", "both", true]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r1",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m1",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r2",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m2",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r3",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m3",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "both",
+          "selected": false
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "second",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "second",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 3,
+        "judgments": 3,
+        "photos": 4
+      },
+      "omitted": []
+    },
+    {
+      "name": "照片取消後，所屬項次取消再勾回",
+      "actions": [
+        ["item", "a", true],
+        ["photo", "first", false],
+        ["point", "p1", false],
+        ["point", "p1", true]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r1",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m1",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r2",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m2",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r3",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m3",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "first",
+          "selected": false
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "second",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "second",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 3,
+        "judgments": 3,
+        "photos": 3
+      },
+      "omitted": []
+    },
+    {
+      "name": "只剩一個項次而且沒有判定",
+      "actions": [
+        ["item", "a", true],
+        ["point", "p1", false],
+        ["point", "p2", false],
+        ["judgment", "p3", false]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": false
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": false
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r3",
+          "selected": false
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m3",
+          "selected": false
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "total",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 1,
+        "judgments": 0,
+        "photos": 1
+      },
+      "omitted": ["「DEMO 三個項次」有 1 個不符合沒有收錄：項次 2。"]
+    },
+    {
+      "name": "照片全部取消",
+      "actions": [
+        ["item", "a", true],
+        ["photo", "total", false],
+        ["photo", "first", false],
+        ["photo", "both", false],
+        ["photo", "second", false]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r1",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m1",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r2",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m2",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r3",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m3",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "total",
+          "selected": false
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "first",
+          "selected": false
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "both",
+          "selected": false
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "second",
+          "selected": false
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 3,
+        "judgments": 3,
+        "photos": 0
+      },
+      "omitted": []
+    },
+    {
+      "name": "項目取消再勾回",
+      "actions": [
+        ["item", "a", true],
+        ["photo", "total", false],
+        ["judgment", "p2", false],
+        ["item", "a", false],
+        ["item", "a", true]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r1",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m1",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r2",
+          "selected": false
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m2",
+          "selected": false
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r3",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m3",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "total",
+          "selected": false
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "second",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "second",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 3,
+        "judgments": 2,
+        "photos": 3
+      },
+      "omitted": ["「DEMO 三個項次」有 1 個不符合沒有收錄：項次 2 的判定。"]
+    },
+    {
+      "name": "項次全部取消，只剩沒有項次的項目",
+      "actions": [
+        ["item", "a", true],
+        ["item", "b", true],
+        ["point", "p1", false],
+        ["point", "p2", false],
+        ["point", "p3", false]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": false
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": false
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": false
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": false
+        },
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "b",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "bare",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "bare",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 0,
+        "judgments": 0,
+        "photos": 1
+      },
+      "omitted": ["「DEMO 三個項次」有 1 個不符合沒有收錄：項次 2。"]
+    },
+    {
+      "name": "項次全部取消後勾回項目",
+      "actions": [
+        ["item", "a", true],
+        ["judgment", "p2", false],
+        ["point", "p1", false],
+        ["point", "p2", false],
+        ["point", "p3", false],
+        ["item", "a", true]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p1",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r1",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m1",
+          "selected": true
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p2",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r2",
+          "selected": false
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m2",
+          "selected": false
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": true
+        },
+        {
+          "selection_type": "result",
+          "source_record_id": "r3",
+          "selected": true
+        },
+        {
+          "selection_type": "measurement",
+          "source_record_id": "m3",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "total",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "first",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "both",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "second",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "second",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 3,
+        "judgments": 2,
+        "photos": 4
+      },
+      "omitted": ["「DEMO 三個項次」有 1 個不符合沒有收錄：項次 2 的判定。"]
+    },
+    {
+      "name": "沒有項次的項目取消照片",
+      "actions": [
+        ["item", "b", true],
+        ["photo", "bare", false]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "b",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "bare",
+          "selected": false
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 0,
+        "judgments": 0,
+        "photos": 0
+      },
+      "omitted": []
+    },
+    {
+      "name": "沒有項次的項目照片取消再勾回",
+      "actions": [
+        ["item", "b", true],
+        ["photo", "bare", false],
+        ["photo", "bare", true]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "b",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "bare",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "bare",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 0,
+        "judgments": 0,
+        "photos": 1
+      },
+      "omitted": []
+    },
+    {
+      "name": "個別取消後沒收的項目仍記得",
+      "actions": [
+        ["item", "a", true],
+        ["photo", "first", false],
+        ["point", "p3", false],
+        ["item", "a", false],
+        ["item", "b", true]
+      ],
+      "entries": [
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "a",
+          "selected": false
+        },
+        {
+          "selection_type": "inspection_point",
+          "source_record_id": "p3",
+          "selected": false
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "first",
+          "selected": false
+        },
+        {
+          "selection_type": "inspection_item",
+          "source_record_id": "b",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence",
+          "source_record_id": "bare",
+          "selected": true
+        },
+        {
+          "selection_type": "evidence_caption",
+          "source_record_id": "bare",
+          "selected": true
+        }
+      ],
+      "summary": {
+        "items": 1,
+        "points": 0,
+        "judgments": 0,
+        "photos": 1
+      },
+      "omitted": []
+    }
+  ]
+}

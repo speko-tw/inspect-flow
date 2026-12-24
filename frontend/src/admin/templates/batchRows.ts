@@ -1,3 +1,9 @@
+import {
+  detectPasteColumns,
+  PASTE_COLUMN_LABELS,
+  type PasteOptions,
+  type PasteColumn,
+} from './pasteColumns'
 import type { InspectionPoint } from './api'
 import { blankPoint } from './templateEditorUtils'
 import {
@@ -34,6 +40,11 @@ export type BatchRowIssue = {
 }
 /** 保留偵測格式、欄數基準及表頭略過資訊的解析結果。 */
 export type ParsedBatch = {
+  columns?: PasteColumn[]
+  headers?: string[]
+  headerUncertain?: boolean
+  headerDetected?: boolean
+  unconfirmedColumns?: number[]
   rows: PointRow[]
   issues: BatchRowIssue[]
   headerSkips: number
@@ -260,7 +271,8 @@ function parseDelimited(input: string, delimiter: '\t' | ','): string[][] {
     } else if (char === '"' && cell === '' && !closedQuote) {
       quoted = true
     } else if (char === '"') {
-      throw new Error('欄位內的雙引號必須成對跳脫')
+      // 只有儲存格開頭才開啟引用；1/2" 管等吋記號保留原文。
+      cell += char
     } else if (char === delimiter) {
       record.push(cell)
       cell = ''
@@ -284,23 +296,6 @@ function parseDelimited(input: string, delimiter: '\t' | ','): string[][] {
   return records.filter((row) => row.some((value) => value.trim() !== ''))
 }
 
-const headers = [
-  ['項次名稱', '名稱', 'name', 'title'],
-  ['判定', 'judgment', 'type'],
-  ['標準內容', '標準', 'standard'],
-  ['單位', 'unit'],
-  ['照片至少', '照片', 'photos', 'photo'],
-  ['說明', 'instruction', 'note'],
-]
-
-function headerIndex(row: string[]): number[] | null {
-  const normalized = row.map((cell) => normalize(cell).toLowerCase())
-  const positions = headers.map((names) =>
-    normalized.findIndex((cell) => names.includes(cell)),
-  )
-  return positions[0] === 0 && positions[1] === 1 ? positions : null
-}
-
 function judgment(value: string): PointJudgment {
   const normalized = value.trim().toLowerCase()
   if (['無', 'none'].includes(normalized)) return 'none'
@@ -319,7 +314,10 @@ export function looksLikeTablePaste(text: string): boolean {
 }
 
 /** 解析貼上的 TSV 或 RFC 4180 CSV；空格分隔不會被當成資料表。 */
-export function parseBatchRows(input: string): ParsedBatch {
+export function parseBatchRows(
+  input: string,
+  options: PasteOptions = {},
+): ParsedBatch {
   const format = input.includes('\t') ? 'tsv' : 'csv'
   let records: string[][]
   try {
@@ -337,8 +335,47 @@ export function parseBatchRows(input: string): ParsedBatch {
       parseError: error instanceof Error ? error.message : '貼上資料格式無效',
     }
   }
-  const mapping = records.length ? headerIndex(records[0]) : null
-  const data = mapping ? records.slice(1) : records
+  const detected = detectPasteColumns(records)
+  const columns = options.columns ?? detected.columns
+  const headerSkips =
+    options.firstRowIsHeader === undefined
+      ? detected.headerSkips
+      : detected.leadingSkips + Number(options.firstRowIsHeader)
+  const unconfirmedColumns = columns.flatMap((key, index) =>
+    key === 'unconfirmed' &&
+    records.slice(headerSkips).some((row) => row[index]?.trim())
+      ? [index + 1]
+      : [],
+  )
+  const keys: PasteColumn[] = [
+    'title',
+    'judgment',
+    'standard',
+    'unit',
+    'photos',
+    'instruction',
+  ]
+  const mapping = keys.map((key) => columns.indexOf(key))
+  const imported = columns.filter(
+    (key) => key !== 'skip' && key !== 'unconfirmed',
+  )
+  const mappingError = unconfirmedColumns.length
+    ? `請確認第 ${unconfirmedColumns.join('、')} 欄要放在哪裡，或明確選擇不匯入。`
+    : new Set(imported).size !== imported.length
+      ? duplicateMessage(columns)
+      : !columns.includes('title')
+        ? '請選擇哪一欄是項次名稱。'
+        : undefined
+  const data = records
+    .slice(headerSkips)
+    .filter((cells) =>
+      cells.some(
+        (value, index) =>
+          columns[index] !== 'skip' &&
+          columns[index] !== undefined &&
+          value.trim() !== '',
+      ),
+    )
   const issues: BatchRowIssue[] = []
   const columnCounts = data.map((cells) => cells.length)
   const frequencies = new Map<number, number>()
@@ -355,12 +392,17 @@ export function parseBatchRows(input: string): ParsedBatch {
     const rawValue = (column: number) =>
       column < 0 ? '' : (cells[column] ?? '')
     const row = empty(`parsed-${rowIndex}`)
-    row.title = mapping ? value(mapping[0]) : value(0)
-    row.judgment = judgment(mapping ? value(mapping[1]) : value(1))
-    row.standard = mapping ? value(mapping[2]) : value(2)
-    row.unit = mapping ? value(mapping[3]) : value(3)
-    row.photos = (mapping ? value(mapping[4]) : value(4)) || '1'
-    row.instruction = rawValue(mapping ? mapping[5] : 5)
+    row.title = value(mapping[0])
+    row.judgment = judgment(value(mapping[1]))
+    row.standard = value(mapping[2])
+    row.unit = value(mapping[3])
+    row.photos = value(mapping[4]) || '1'
+    row.instruction = rawValue(mapping[5])
+    if (mapping[1] < 0) {
+      const fallback = options.defaultJudgment ?? 'auto'
+      row.judgment =
+        fallback === 'auto' ? (row.standard ? 'text' : 'none') : fallback
+    }
     if (!row.title)
       issues.push({
         row: rowIndex,
@@ -372,8 +414,8 @@ export function parseBatchRows(input: string): ParsedBatch {
       issues.push({
         row: rowIndex,
         field: 'judgment',
-        message: value(mapping ? mapping[1] : 1)
-          ? `判定「${value(mapping ? mapping[1] : 1)}」無法辨識，請改為無、文字或數值`
+        message: value(mapping[1])
+          ? `判定「${value(mapping[1])}」無法辨識，請改為無、文字或數值`
           : '請明確選擇無、文字或數值',
         severity: 'error',
       })
@@ -423,7 +465,7 @@ export function parseBatchRows(input: string): ParsedBatch {
         message: `這列有 ${cells.length} 欄，多數列有 ${baselineColumns} 欄`,
         severity: 'warning',
       })
-    if (cells.length > 6)
+    if (!detected.headerSkips && !options.columns && cells.length > 6)
       issues.push({
         row: rowIndex,
         field: 'instruction',
@@ -442,10 +484,37 @@ export function parseBatchRows(input: string): ParsedBatch {
   return {
     rows,
     issues,
-    headerSkips: mapping ? 1 : 0,
+    columns,
+    headers: detected.headers,
+    headerSkips,
+    headerDetected: detected.headerDetected,
+    headerUncertain: detected.headerUncertain,
+    unconfirmedColumns,
+    ...(mappingError ? { parseError: mappingError } : {}),
     baselineColumns,
     format,
   }
+}
+
+/** 重複對應的訊息要指出是哪幾欄、選了哪個用途，使用者才知道改哪裡。 */
+function duplicateMessage(columns: PasteColumn[]): string {
+  const duplicated = [
+    ...new Set(
+      columns.filter(
+        (key, index) =>
+          key !== 'skip' &&
+          key !== 'unconfirmed' &&
+          columns.indexOf(key) !== index,
+      ),
+    ),
+  ]
+  const detail = duplicated.map((key) => {
+    const where = columns.flatMap((column, index) =>
+      column === key ? [index + 1] : [],
+    )
+    return `第 ${where.join('、')} 欄都選了${PASTE_COLUMN_LABELS[key]}`
+  })
+  return `欄位對應重複：${detail.join('；')}，請讓每個用途只對應一欄，其餘改成不匯入。`
 }
 
 /** 驗證完整表格，錯誤鍵以穩定列 ID 與欄位組成。 */
