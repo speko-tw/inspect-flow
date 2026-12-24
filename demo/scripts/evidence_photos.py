@@ -38,24 +38,37 @@ def upload_photo(
     api, task_id: str, item: dict, index: int, *, caption: str | None = None
 ) -> dict:
     """以正式上傳端點產生兩版照片；不直接寫資料庫或儲存。"""
-    image = synthetic_photo(index)
-    boundary = f"demo-{uuid.uuid4()}"
-    fields = {
-        "sha256": hashlib.sha256(image).hexdigest(),
-        "item_id": item["item_id"],
-        "is_overview": "false",
-        "capture_source": "library",
-        "caption": caption
+    return upload_image(
+        api,
+        task_id,
+        item["item_id"],
+        [point["id"] for point in item["points"]],
+        synthetic_photo(index),
+        caption
         or (
             ["DEMO 已做內業編修", "DEMO 尚未內業編修"][index]
             if index < 2
             else f"DEMO 佐證照片 {index + 1:02d}"
         ),
+    )
+
+
+def upload_image(
+    api, task_id: str, item_id: str, point_ids: list, image: bytes, caption
+) -> dict:
+    """上傳指定圖片並標明佐證哪些項次。"""
+    boundary = f"demo-{uuid.uuid4()}"
+    fields = {
+        "sha256": hashlib.sha256(image).hexdigest(),
+        "item_id": item_id,
+        "is_overview": "false",
+        "capture_source": "library",
+        "caption": caption,
         "layer": json.dumps({"enabled": True, "corner": "bottom_right"}),
     }
     parts = []
     values = list(fields.items()) + [
-        ("point_ids", point["id"]) for point in item["points"]
+        ("point_ids", point_id) for point_id in point_ids
     ]
     for name, value in values:
         parts.append(
@@ -82,7 +95,11 @@ def upload_photo(
 
 def upload_follow_up_photo(api, task_id: str, point_id: str) -> dict:
     """透過改善複查 API 上傳無真實人物或公司資訊的照片。"""
-    image = synthetic_photo(8)
+    return upload_follow_up_image(api, task_id, point_id, synthetic_photo(8))
+
+
+def upload_follow_up_image(api, task_id, point_id, image: bytes) -> dict:
+    """上傳指定的改善照片。"""
     boundary = f"demo-{uuid.uuid4()}"
     values = {
         "sha256": hashlib.sha256(image).hexdigest(),

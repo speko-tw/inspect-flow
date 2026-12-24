@@ -112,7 +112,7 @@ def test_demo_accounts_cover_fixed_role_and_management_right_identities():
 
     assert project_roles == {
         "admin": [],
-        "office": ["manager", "manager", "manager"],
+        "office": ["manager", "manager", "manager", "manager"],
         "manager": [],
         "people_manager": [],
         "field_a": ["inspector", "inspector", "inspector"],
@@ -131,7 +131,7 @@ def test_demo_projects_cover_statuses_and_real_dispatch_walkthrough():
         task for project in projects.values() for task in seed_tasks(project)
     ]
 
-    assert set(projects) == {"A", "B", "C"}
+    assert set(projects) == {"A", "B", "C", "D"}
     assert {task["status"] for task in tasks} == {
         "DRAFT",
         "PENDING",
@@ -251,8 +251,8 @@ def test_demo_c_has_three_trades_and_complete_plan_task_inventory():
     assert dimensions["fields"][0]["standard"] == {
         "condition": "range",
         "range_form": "tolerance",
-        "value": "7000",
-        "tolerance": "2",
+        "value": "1000",
+        "tolerance": "3",
     }
     trial = next(
         point
@@ -276,7 +276,7 @@ def test_template_payload_links_numeric_standard_to_its_field():
     points = [point for template in payloads for point in template]
     numeric_points = [point for point in points if point["numeric_standard"]]
 
-    assert len(numeric_points) == 4
+    assert len(numeric_points) == 10
     for point in numeric_points:
         standard = point["numeric_standard"]
         field_ids = {
@@ -294,7 +294,7 @@ def test_templates_include_a_separate_system_for_apply_walkthrough():
         by_system.setdefault(system, []).append(template["title"])
 
     assert by_system["給排水"] == [
-        "排水管坡度檢查",
+        "排水管坡度與吊架檢查",
         "給水管試壓檢查",
         "止水閥標示檢查",
     ]
@@ -302,6 +302,13 @@ def test_templates_include_a_separate_system_for_apply_walkthrough():
         "配電盤外觀檢查",
         "接地電阻量測",
     ]
+    assert by_system["給水配管（進料到試壓）"] == [
+        "進料查驗：鋼管",
+        "進料查驗：閥件",
+        "施工中查驗：配管與吊架",
+        "施工完成查驗：管路試壓",
+    ]
+    assert by_system["材料進場（通用）"] == ["進料查驗：通用材料"]
 
 
 def test_seed_creates_systems_and_resets_sequences_per_system():
@@ -326,14 +333,36 @@ def test_seed_creates_systems_and_resets_sequences_per_system():
     ]
 
     assert ids["system_id"] == "給排水"
-    assert [item["sequence"] for item in created] == [1, 2, 3, 1, 2]
+    assert [item["sequence"] for item in created] == [
+        1,
+        2,
+        3,
+        1,
+        2,
+        1,
+        2,
+        3,
+        4,
+        1,
+    ]
     assert [item["system_id"] for item in created] == [
         "給排水",
         "給排水",
         "給排水",
         "電氣設備",
         "電氣設備",
+        "給水配管（進料到試壓）",
+        "給水配管（進料到試壓）",
+        "給水配管（進料到試壓）",
+        "給水配管（進料到試壓）",
+        "材料進場（通用）",
     ]
+    assert set(ids["systems"]) == {
+        "給排水",
+        "電氣設備",
+        "給水配管（進料到試壓）",
+        "材料進場（通用）",
+    }
 
 
 def test_seed_retains_default_system_id_for_project_task_templates():
@@ -351,7 +380,7 @@ def test_seed_retains_default_system_id_for_project_task_templates():
         RecordingApi(), load_seed_data()["templates"]
     )
 
-    assert result["排水管坡度檢查"] == "排水管坡度檢查"
+    assert result["排水管坡度與吊架檢查"] == "排水管坡度與吊架檢查"
     assert result["接地電阻量測"] == "接地電阻量測"
     assert result["system_id"] == "給排水"
 
@@ -576,3 +605,284 @@ def test_e2e_scripts_reject_non_loopback_base_url():
         text = (REPO / "demo" / "e2e" / f"{name}.mjs").read_text()
         assert "process.env.DEMO_BASE_URL" not in text
         assert "demoBaseUrl()" in text
+
+
+STORY_SYSTEM = "給水配管（進料到試壓）"
+STORY_STAGES = ("進料查驗", "施工中查驗", "施工完成查驗")
+
+# 照片標示只印項目名稱，所以名稱必須涵蓋底下每個項次：每個項次
+# 都要歸到一個主題，且該主題字樣出現在項目名稱裡。新增項次時，這張表
+# 沒補上就會失敗，逼人想清楚名稱還對不對得上。
+TEMPLATE_TOPICS = {
+    "排水管坡度與吊架檢查": {
+        "排水橫管坡度": "坡度",
+        "支撐吊架間距": "吊架",
+    },
+    "進料查驗：鋼管": {
+        "規格與數量": "鋼管",
+        "出廠證明與批號": "鋼管",
+        "外觀": "鋼管",
+        "管外徑抽驗": "鋼管",
+        "管壁厚抽驗": "鋼管",
+        "存放": "鋼管",
+    },
+    "進料查驗：閥件": {
+        "規格與數量": "閥件",
+        "出廠證明": "閥件",
+        "外觀與標示": "閥件",
+        "開關動作": "閥件",
+    },
+    "施工中查驗：配管與吊架": {
+        "使用已查驗合格的管材": "配管",
+        "管路位置與高程": "配管",
+        "接頭": "配管",
+        "吊架間距": "吊架",
+        "管口保護": "配管",
+    },
+    "施工完成查驗：管路試壓": {
+        "試壓前準備": "試壓",
+        "試驗壓力": "試壓",
+        "持壓時間": "試壓",
+        "壓力降": "試壓",
+        "接頭滲漏": "試壓",
+    },
+    "進料查驗：通用材料": {
+        "品名、規格與數量": "材料",
+        "證明文件": "材料",
+        "外觀與包裝": "材料",
+        "尺寸抽驗": "材料",
+        "存放": "材料",
+    },
+}
+
+
+def story_project() -> dict:
+    return next(
+        item for item in load_seed_data()["projects"] if item["key"] == "D"
+    )
+
+
+def story_tasks() -> dict[str, dict]:
+    return {task["key"]: task for task in seed_tasks(story_project())}
+
+
+def template_by_title() -> dict[str, dict]:
+    return {item["title"]: item for item in load_seed_data()["templates"]}
+
+
+def test_demo_d_tells_the_story_from_incoming_to_pressure_test():
+    """DEMO-D 一個帳號走完：先後順序、狀態與練習用草稿都要在。"""
+    project = story_project()
+    data = load_seed_data()
+
+    assert project["code"] == "DEMO-D"
+    assert project["members"] == []
+    assert project["template_system"] == STORY_SYSTEM
+    assert STORY_SYSTEM in {item.get("system") for item in data["templates"]}
+    assert [plan["name"][0] for plan in project["plans"]] == ["1", "2", "3"]
+    dates = [plan["planned_completion_date"] for plan in project["plans"]]
+    assert dates == sorted(dates)
+    assert all(date.startswith("2027-") for date in dates)
+    for plan, stage in zip(project["plans"], STORY_STAGES, strict=True):
+        assert stage in plan["name"]
+
+    tasks = story_tasks()
+    status = {key: task["status"] for key, task in tasks.items()}
+    assert status == {
+        "in_pipe1": "COMPLETED",
+        "in_valve": "COMPLETED",
+        "in_pipe2": "DRAFT",
+        "in_pipe3": "DRAFT",
+        "co_pipe": "COMPLETED",
+        "co_test": "COMPLETED",
+    }
+    # 一個人從頭做到尾：所有任務指派給 demo-office，不需要換帳號。
+    assert {task["assignee"] for task in tasks.values()} == {"office"}
+    practice = [task for task in tasks.values() if task["status"] == "DRAFT"]
+    assert len(practice) == 2
+    assert all("練習" in task["name"] for task in practice)
+    assert {task["item"] for task in practice} == {"進料查驗：鋼管"}
+    # 練習用草稿只有名稱與地點，不帶結果，才是空白任務。
+    assert all(
+        not {"point_results", "photos"} & set(task) for task in practice
+    )
+
+
+def test_demo_d_incoming_failure_is_followed_up_and_kept_in_history():
+    """進料外觀不符合 4 支：改善中到已改善，原判定不被覆蓋。"""
+    appearance = story_tasks()["in_pipe1"]["point_results"]["外觀"]
+
+    assert appearance["outcome"] == "FAIL"
+    assert appearance["severity"] == "MODERATE"
+    assert appearance["measurements"] == {
+        "檢查數量": "60",
+        "不合格數量": "4",
+    }
+    assert "4 支" in appearance["comment"]
+    steps = appearance["follow_ups"]
+    assert [step["outcome"] for step in steps] == [
+        "NOT_IMPROVED",
+        "IMPROVED",
+    ]
+    assert steps[-1]["scene"]
+    # 缺失說明由任務自帶，不得是試壓用語。
+    assert "試壓" not in appearance["comment"]
+
+
+def test_demo_d_lot_number_is_the_same_from_incoming_to_installation():
+    """進料登記的批號，就是施工中填的使用批號，也畫在示意圖上。"""
+    tasks = story_tasks()
+    incoming = tasks["in_pipe1"]["point_results"]["出廠證明與批號"]
+    used = tasks["co_pipe"]["point_results"]["使用已查驗合格的管材"]
+    lot = incoming["measurements"]["批號"]
+
+    assert lot
+    assert used["measurements"]["使用批號"] == lot
+    scenes = (SCRIPT_PATH.parent / "photo_scenes.py").read_text()
+    # 證明文件與管身標示兩張圖都印著同一個批號。
+    assert scenes.count(lot) >= 2
+
+
+def test_demo_d_pressure_test_holds_pressure_and_time_is_consistent():
+    results = story_tasks()["co_test"]["point_results"]
+    start = results["試驗壓力"]["measurements"]["起始壓力"]
+    hold = results["持壓時間"]["measurements"]
+    end = results["壓力降"]["measurements"]
+    templates = template_by_title()["施工完成查驗：管路試壓"]
+    standard = {
+        point["title"]: field["standard"]
+        for point in templates["points"]
+        for field in point.get("fields", [])
+        if field.get("standard")
+    }
+
+    assert float(start) >= float(standard["試驗壓力"]["value"])
+    assert float(hold["持壓時間"]) >= float(standard["持壓時間"]["value"])
+    assert hold["開始時間"] == "10:00" and hold["結束時間"] == "11:00"
+    drop = float(start) - float(end["結束壓力"])
+    assert drop <= float(standard["壓力降"]["value"])
+    # 壓力降欄位是人填的，系統不會自動算，所以要和兩端壓力一致。
+    assert abs(float(end["壓力降"]) - drop) < 1e-9
+
+
+def test_demo_d_story_results_and_photos_match_template_points():
+    """結果與照片只能指向範本裡真的有的項次；每個項次至少一張。"""
+    templates = template_by_title()
+    for key, task in story_tasks().items():
+        if task["status"] != "COMPLETED":
+            continue
+        points = templates[task["item"]]["points"]
+        titles = [point["title"] for point in points]
+        specs = task["point_results"]
+        assert set(specs) <= set(titles), key
+        fields = {
+            point["title"]: {field["name"] for field in point["fields"]}
+            for point in points
+        }
+        for title, spec in specs.items():
+            measured = set(spec.get("measurements", {}))
+            assert measured <= fields[title], (key, title)
+        # 每個量測欄位都要有值，seed 才不會送出空欄位。
+        for title in titles:
+            given = set(specs.get(title, {}).get("measurements", {}))
+            assert given == fields[title], (key, title)
+        covered = [t for photo in task["photos"] for t in photo["points"]]
+        assert set(covered) == set(titles), key
+        assert all(photo["caption"] for photo in task["photos"]), key
+
+
+def test_demo_d_scene_names_all_render():
+    """示意圖名稱打錯字要在測試就失敗，不要等到重建資料才爆。"""
+    scenes = {
+        photo["scene"]
+        for task in story_tasks().values()
+        for photo in task.get("photos", [])
+    }
+    for task in story_tasks().values():
+        for spec in task.get("point_results", {}).values():
+            for step in spec.get("follow_ups", []):
+                if step.get("scene"):
+                    scenes.add(step["scene"])
+    module_path = SCRIPT_PATH.parent / "photo_scenes.py"
+    spec = importlib.util.spec_from_file_location("demo_scenes", module_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    assert len(scenes) >= 12
+    for scene in scenes:
+        assert module.scene_photo(scene)[:2] == b"\xff\xd8", scene
+    import pytest
+
+    with pytest.raises(KeyError):
+        module.scene_photo("typo")
+
+
+def test_template_titles_cover_every_point_they_contain():
+    """項目名稱是照片標示唯一印出的文字，必須涵蓋底下所有項次。"""
+    templates = template_by_title()
+
+    assert set(TEMPLATE_TOPICS) <= set(templates)
+    for title, topics in TEMPLATE_TOPICS.items():
+        points = [point["title"] for point in templates[title]["points"]]
+        assert sorted(points) == sorted(topics), title
+        for point, topic in topics.items():
+            assert topic in title, (title, point)
+
+    for title in (
+        name
+        for name, item in templates.items()
+        if item.get("system") in {STORY_SYSTEM, "材料進場（通用）"}
+    ):
+        stage, _, topic = title.partition("：")
+        assert stage in STORY_STAGES and topic, title
+        # 範本說明要告訴使用者何時查、一批查一次還是一處查一次。
+        assert templates[title]["instruction"]
+
+
+def test_story_templates_are_labelled_as_demo_values():
+    """數值標準是示範值，說明要寫明，避免被當成驗收依據。"""
+    templates = template_by_title()
+    for title in (
+        "進料查驗：鋼管",
+        "施工中查驗：配管與吊架",
+        "施工完成查驗：管路試壓",
+    ):
+        numeric = [
+            point
+            for point in templates[title]["points"]
+            for field in point.get("fields", [])
+            if field.get("standard")
+        ]
+        assert numeric, title
+        assert all("示範值" in point["instruction"] for point in numeric)
+
+
+def test_complete_story_task_rejects_unknown_point_names(monkeypatch):
+    """項次名稱打錯要明確失敗，不能悄悄少填。"""
+    import pytest
+
+    # 與 seed 同在 demo/scripts，執行時靠腳本目錄在 sys.path。
+    monkeypatch.syspath_prepend(str(SCRIPT_PATH.parent))
+    seed = load_seed_module()
+
+    class Api:
+        def call(self, method, path, body=None):
+            return {
+                "items": [
+                    {
+                        "item_id": "item",
+                        "points": [
+                            {
+                                "title": "規格與數量",
+                                "point_id": "p1",
+                                "measurement_fields": [],
+                            }
+                        ],
+                    }
+                ]
+            }
+
+    task = {"point_results": {"不存在的項次": {}}, "photos": []}
+    with pytest.raises(RuntimeError, match="對不到"):
+        seed.complete_story_task(Api(), Api(), "task", task)

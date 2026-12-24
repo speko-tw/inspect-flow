@@ -337,6 +337,9 @@ def create_templates(admin: Api, templates: list[dict]) -> dict[str, str]:
         )
         template_ids[template["title"]] = created["id"]
     template_ids["system_id"] = systems["給排水"]["id"]
+    template_ids["systems"] = {
+        name: system["id"] for name, system in systems.items()
+    }
     return template_ids
 
 
@@ -488,11 +491,14 @@ def complete_task(
     measurement_values: dict | None = None,
     photo_caption: str | None = None,
     overview_captured_minutes_ago: int | None = None,
+    failure_comment: str | None = None,
 ) -> list[tuple[dict, dict]]:
     """依現行 API 建立結果與足量照片後完成任務。
 
     proxy_member_name 有值時以代登完成，實際檢查人是該姓名的專案成員。
     overview_photo 為真時每個項目另補一張總覽照片，供報告頁籤示範。
+    failure_comment 讓缺失說明跟著任務內容走；沒給才用通用說明，
+    避免進料的缺失印成試壓用語。
     """
     from evidence_photos import upload_photo
 
@@ -508,13 +514,15 @@ def complete_task(
                 body = {
                     "outcome": "FAIL",
                     "severity": "MODERATE",
-                    "comment": "DEMO 一般缺失：固定件間距需調整。",
+                    "comment": failure_comment
+                    or "DEMO 一般缺失：固定件間距需調整。",
                 }
             elif outcome == "severe":
                 body = {
                     "outcome": "FAIL",
                     "severity": "SEVERE",
-                    "comment": "DEMO 嚴重缺失：試壓讀值未達要求。",
+                    "comment": failure_comment
+                    or "DEMO 嚴重缺失：試壓讀值未達要求。",
                 }
             elif outcome == "not_applicable":
                 body = {
@@ -595,6 +603,78 @@ def complete_task(
             }
     api.call("POST", f"/inspection-tasks/{task_id}:complete", complete_body)
     return saved_results
+
+
+def complete_story_task(api: Api, office: Api, task_id: str, task: dict):
+    """依項次名稱寫入各自的結果、照片與改善歷程後完成任務。"""
+    from evidence_photos import upload_image
+    from photo_scenes import scene_photo
+
+    results = api.call("GET", f"/field/inspection-tasks/{task_id}/results")
+    specs = task.get("point_results", {})
+    (item,) = results["items"]
+    points = {row["title"]: row for row in item["points"]}
+    unknown = set(specs) - set(points)
+    if unknown:
+        raise RuntimeError(f"示範項次名稱對不到：{unknown}")
+    saved = []
+    for title, point in points.items():
+        spec = specs.get(title, {})
+        values = spec.get("measurements", {})
+        body = {
+            "outcome": spec.get("outcome", "PASS"),
+            "measurements": [
+                {"field_id": field["id"], "value": values[field["name"]]}
+                for field in point["measurement_fields"]
+            ],
+        }
+        for key in ("severity", "comment"):
+            if spec.get(key):
+                body[key] = spec[key]
+        row = api.call(
+            "PUT",
+            f"/inspection-tasks/{task_id}/results/{point['point_id']}",
+            body,
+        )
+        saved.append((point, row))
+    for photo in task["photos"]:
+        upload_image(
+            api,
+            task_id,
+            item["item_id"],
+            [points[title]["point_id"] for title in photo["points"]],
+            scene_photo(photo["scene"]),
+            photo["caption"],
+        )
+    api.call("POST", f"/inspection-tasks/{task_id}:complete", None)
+    for title, spec in specs.items():
+        for step in spec.get("follow_ups", []):
+            path = (
+                f"/inspection-tasks/{task_id}/results/"
+                f"{points[title]['point_id']}"
+            )
+            ids = []
+            if step.get("scene"):
+                from evidence_photos import upload_follow_up_image
+
+                ids.append(
+                    upload_follow_up_image(
+                        office,
+                        task_id,
+                        points[title]["point_id"],
+                        scene_photo(step["scene"]),
+                    )["id"]
+                )
+            office.call(
+                "POST",
+                f"{path}/follow-ups",
+                {
+                    "outcome": step["outcome"],
+                    "note": step["note"],
+                    "photo_ids": ids,
+                },
+            )
+    return saved
 
 
 def add_follow_up(
@@ -759,7 +839,11 @@ def seed(base: str, code: str) -> dict:
             office.call(
                 "POST",
                 f"/projects/{project_id}/inspection-items:apply-template",
-                {"system_id": template_ids["system_id"]},
+                {
+                    "system_id": template_ids["systems"][
+                        project.get("template_system", "給排水")
+                    ]
+                },
             )
             item_path = f"/projects/{project_id}/inspection-items"
             items = office.call("GET", item_path)["items"]
@@ -840,6 +924,14 @@ def seed(base: str, code: str) -> dict:
     for key, task in task_specs.items():
         if task["status"] != "COMPLETED":
             continue
+        if task.get("photos"):
+            complete_story_task(
+                sessions[task["assignee"]],
+                sessions["office"],
+                tasks[key],
+                task,
+            )
+            continue
         records = complete_task(
             sessions[task["assignee"]],
             tasks[key],
@@ -850,6 +942,7 @@ def seed(base: str, code: str) -> dict:
             task.get("measurement_values"),
             task.get("photo_caption"),
             task.get("overview_captured_minutes_ago"),
+            task.get("failure_comment"),
         )
         completed_records[key] = records
         office_results = sessions["office"].call(

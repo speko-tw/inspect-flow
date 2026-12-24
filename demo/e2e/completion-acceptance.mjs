@@ -59,7 +59,7 @@ const confirmFinish = () =>
 
 const TASK = '完成驗證走查任務'
 const PROJECT = '示範大樓機電工程'
-const ITEM = '排水管坡度檢查'
+const ITEM = '排水管坡度與吊架檢查'
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 const page = await browser.newPage({
   viewport: { width: 1280, height: 960 },
