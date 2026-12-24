@@ -132,8 +132,8 @@ try {
   }
   await page.getByRole('button', { name: '重新產生', exact: true }).click()
   await page.getByText('預覽已產生，請下載核對。').waitFor({ timeout: 90000 })
-  // 產生成功後焦點移到預覽區（UDS-R18）。
-  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '預覽')
+  // 產生成功後焦點停在操作區內的成功訊息（UDS-R18）。
+  await page.waitForFunction(() => document.activeElement?.textContent === '預覽已產生，請下載核對。')
   const regenerated = await (await page.request.get(detailUrl)).json()
   assert.equal(regenerated.id, reportId)
   assert.equal(regenerated.preview_stale, false)
