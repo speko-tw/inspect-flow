@@ -76,7 +76,7 @@ try {
       for (let index = 0; index < 3; index += 1) {
         if (index > 0 && width < 640) {
           await grid
-            .getByRole('button', { name: '＋ 再填一個項次' })
+            .getByRole('button', { name: '再填一個項次', exact: true })
             .click()
         }
         await titles.nth(index).fill(`手打項次 ${index + 1}`)
@@ -153,7 +153,12 @@ try {
         }
         await page.setViewportSize({ width, height: 1000 })
       }
-      await page.getByRole('button', { name: '暫時保存', exact: true }).click()
+      // 草稿改為輸入後自動暫存（沒有「暫時保存」按鈕）：等到狀態列顯示
+      // 「草稿已暫存」才重新整理，確認寫出的是最後一次輸入。
+      await page
+        .locator('#project-item-draft-status')
+        .getByText(/^草稿已暫存 /)
+        .waitFor()
       await page.reload()
       await page
         .getByRole('dialog')

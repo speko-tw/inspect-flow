@@ -224,21 +224,40 @@ try {
     await page.getByRole('link', { name: '範本', exact: true }).count(),
     0,
   )
+  // 專案查閱人員沒有「範本」導覽，但直接開網址可唯讀查看範本庫：
+  // 看得到類別、系統與項目，沒有任何新增、重新命名、刪除的入口。
   await page.goto(`${base}/templates`)
-  await page.getByRole('heading', { name: '無權限' }).waitFor()
+  await page.getByText('唯讀查看', { exact: true }).waitFor()
   await page
-    .getByText('你沒有使用這個頁面的權限', {
-      exact: true,
-    })
+    .getByRole('button', { name: /電氣設備/ })
+    .first()
     .waitFor()
-  await page.getByRole('link', { name: '前往我的首頁' }).waitFor()
-  assert.equal(
-    await page
-      .getByRole('link', { name: '前往我的首頁' })
-      .getAttribute('href'),
-    '/projects',
-  )
-  await page.getByRole('link', { name: '前往我的首頁' }).click()
+  await page
+    .getByRole('button', { name: /電氣設備/ })
+    .first()
+    .click()
+  await page
+    .getByRole('button', { name: /配電盤外觀檢查/ })
+    .first()
+    .waitFor()
+  assert.equal(await page.getByRole('heading', { name: '無權限' }).count(), 0)
+  for (const name of [
+    '新增工程類別',
+    '重新命名',
+    '刪除',
+    '新增查核項目',
+    '新增系統',
+  ]) {
+    assert.equal(
+      await page.getByRole('button', { name, exact: true }).count(),
+      0,
+      `唯讀的範本庫不得出現「${name}」`,
+    )
+  }
+  await page
+    .getByRole('navigation')
+    .getByRole('link', { name: '我的專案', exact: true })
+    .click()
   await page.waitForURL(`${base}/projects`)
   await page.getByRole('heading', { name: '我的專案' }).waitFor()
   const homeProject = page.getByRole('row').filter({

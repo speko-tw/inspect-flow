@@ -1,4 +1,8 @@
 // #1108：以真後端驗證可逆生命週期、唯讀守門與手機確認流程。
+//
+// 執行順序：與 project-company-acceptance 共用 DEMO-B 且兩者都會改它的
+// 狀態；本腳本開頭會先把 DEMO-B 恢復為進行中，所以前後順序都可以，
+// 只是同一個資料庫上不要同時跑。
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -124,6 +128,35 @@ async function confirm(label) {
     .waitFor({ state: 'detached' })
 }
 
+/**
+ * 本腳本與 project-company-acceptance 共用 DEMO-B，後者會把它封存。接在
+ * 後面跑時，先用正式的「恢復專案」操作回到進行中（封存要恢復兩次：
+ * 封存 → 結案 → 進行中），不假設資料庫是剛重建的。
+ */
+async function restoreToActive() {
+  await page.goto(`${base}/projects/${projectId}`)
+  await page.getByRole('heading', { name: '專案狀態' }).waitFor()
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const current = await page.request.get(
+      `${base}/api/v1/projects/${projectId}/lifecycle`,
+    )
+    assert.equal(current.status(), 200)
+    if ((await current.json()).state === 'ACTIVE') return
+    await page
+      .getByRole('region', { name: '專案狀態', exact: true })
+      .getByRole('button', { name: '恢復專案', exact: true })
+      .click()
+    const box = page.getByRole('group', { name: '恢復專案？', exact: true })
+    await box.getByLabel('恢復原因（必填）').fill('DEMO 重跑生命週期驗收')
+    await box.getByRole('button', { name: '恢復專案', exact: true }).click()
+    await box.waitFor({ state: 'detached' })
+  }
+  const last = await page.request.get(
+    `${base}/api/v1/projects/${projectId}/lifecycle`,
+  )
+  assert.equal((await last.json()).state, 'ACTIVE', '專案未能恢復為進行中')
+}
+
 try {
   await page.goto(base)
   // 專案經理身分走完整流程；Admin 另有其他入口，不代表一般管理者看到的畫面。
@@ -131,6 +164,7 @@ try {
   await page.getByLabel('密碼', { exact: true }).fill('DemoOffice2026')
   await page.getByRole('button', { name: '登入', exact: true }).click()
   await page.getByLabel('帳號名稱或 Email').waitFor({ state: 'detached' })
+  await restoreToActive()
   for (const width of [375, 1280]) {
     for (const colorScheme of ['light', 'dark']) {
       await page.setViewportSize({ width, height: 900 })
