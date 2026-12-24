@@ -2,9 +2,14 @@ import { useEffect, useState } from 'react'
 
 import { request } from '../../http'
 import { Notice } from '../../ui/Notice'
-import { templateError } from './ReportTemplateApi'
+import { exampleTemplateUrl, templateError } from './ReportTemplateApi'
 
-type Field = { name: string; section: string; required: boolean }
+type Field = {
+  name: string
+  section: string
+  required: boolean
+  available?: boolean
+}
 
 /** RPT-R08：只列支援的標記，不引入自訂程式語法或缺失報告區塊。 */
 export function ReportTemplateCatalog() {
@@ -17,7 +22,13 @@ export function ReportTemplateCatalog() {
       signal: controller.signal,
     })
       .then(({ fields }) =>
-        setFields(fields.filter((field) => field.section !== '缺失複查頁')),
+        // 還沒有資料來源的欄位放進樣板會被退回，不列給人複製。
+        setFields(
+          fields.filter(
+            (field) =>
+              field.section !== '缺失複查頁' && field.available !== false,
+          ),
+        ),
       )
       .catch((caught) => {
         if (!controller.signal.aborted) setError(templateError(caught))
@@ -28,8 +39,16 @@ export function ReportTemplateCatalog() {
     <details className="report-template-catalog">
       <summary>製作 Word 樣板：欄位清單與標記說明</summary>
       <p>
-        在 Word 放入下列標記，不能加入程式語法。必要欄位不能省略。
+        在 Word
+        放入下列標記，不能加入程式語法。必要欄位不能省略，同一個欄位可以放在好幾個地方。
         重複區塊只支援項次與照片，而且必須完整包住同一列。
+      </p>
+      <p>
+        第一次做，先
+        <a href={exampleTemplateUrl()} download="自主檢查表示範樣板.docx">
+          下載示範樣板
+        </a>
+        照著改：表頭有分項、位置、日期與檢查人員，每個查核項目會各印一張。
       </p>
       {error && <Notice variant="error">{error}</Notice>}
       {feedback && <Notice>{feedback}</Notice>}

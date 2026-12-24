@@ -186,6 +186,9 @@ export function templateUsage(row: {
   )
 }
 
+/** 可照著改的示範樣板；內容完全虛構，原檔直接上傳就會通過檢查。 */
+export const exampleTemplateUrl = () => withBasePath(`/api/v1${base}/example`)
+
 /** 把受限的安全 hint／位置轉成使用者能採取動作的錯誤訊息。 */
 export function templateError(error: unknown): string {
   if (error instanceof HttpError) {

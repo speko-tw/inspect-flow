@@ -15,6 +15,7 @@ def create(output: Path) -> None:
         document.add_paragraph("工程：{{工程名稱}}")
         document.add_paragraph("編號：{{文件編號}}")
         document.add_paragraph("版次：{{版次}}")
+        document.add_paragraph("分項：{{分項}}｜位置：{{查核位置}}｜")
         row = document.add_table(rows=1, cols=2).rows[0]
         row.cells[0].text = "{{#項次}}{{項次名稱}}"
         row.cells[1].text = "{{結果}}{{/項次}}"

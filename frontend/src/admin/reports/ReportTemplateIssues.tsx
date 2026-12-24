@@ -3,8 +3,12 @@ import { useState } from 'react'
 import { Notice } from '../../ui/Notice'
 import type { TemplateIssue } from './ReportTemplateApi'
 
-/** 只能放在重複區塊內的欄位被放在外面。 */
-const MISPLACED = ['PHOTO_FIELD_OUTSIDE_BLOCK', 'POINT_FIELD_OUTSIDE_BLOCK']
+/** 欄位放在印不出內容的位置。 */
+const MISPLACED = [
+  'PHOTO_FIELD_OUTSIDE_BLOCK',
+  'POINT_FIELD_OUTSIDE_BLOCK',
+  'ITEM_FIELD_IN_HEADER',
+]
 
 /** 檢查不過時一次列出全部問題，使用者在 Word 改一次就能再傳。 */
 export function ReportTemplateIssues({ issues }: { issues: TemplateIssue[] }) {
@@ -33,6 +37,7 @@ export function ReportTemplateIssues({ issues }: { issues: TemplateIssue[] }) {
               {issue.code === 'UNKNOWN_FIELD' && '：系統沒有這個欄位'}
               {issue.code === 'MISSING_REQUIRED_FIELD' && '：少了這個必要欄位'}
               {MISPLACED.includes(issue.code) && '：放錯位置'}
+              {issue.code === 'FIELD_NOT_AVAILABLE' && '：目前帶不出資料'}
             </strong>
             <span>
               位置：

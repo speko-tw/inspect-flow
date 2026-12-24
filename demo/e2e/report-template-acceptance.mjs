@@ -182,6 +182,26 @@ try {
       await page
         .getByRole('link', { name: '通用自主檢查表', exact: true })
         .waitFor()
+      await page.getByText('製作 Word 樣板：欄位清單與標記說明').click()
+      const exampleDownload = page.waitForEvent('download')
+      await page.getByRole('link', { name: '下載示範樣板' }).click()
+      const example = await exampleDownload
+      assert.equal(example.suggestedFilename(), '自主檢查表示範樣板.docx')
+      const examplePath = path.join(output, `${label}-example.docx`)
+      await example.saveAs(examplePath)
+      await capture(page, `${label}-00-example`)
+      // 原檔直接檢查就要通過。
+      const accepted = await page.request.post(`${base}${templates}:check`, {
+        headers: { Origin: new URL(base).origin },
+        multipart: {
+          file: {
+            name: 'example.docx',
+            mimeType: 'application/octet-stream',
+            buffer: await readFile(examplePath),
+          },
+        },
+      })
+      assert.equal(accepted.status(), 200, await accepted.text())
       await page.getByRole('link', { name: '上傳新樣板' }).click()
       const name = `DEMO 樣板 ${run} ${label}`
       await page.getByLabel('樣板名稱（必填）').fill(name)
@@ -314,7 +334,10 @@ try {
         `${base}${projectReports}/${reportId}/issued.docx`,
       )
       assert.equal(issued.status(), 200)
-      const frozen = digest(await issued.body())
+      const issuedBody = await issued.body()
+      const frozen = digest(issuedBody)
+      // 表頭的查核項目欄位要帶得出內容，不能印成空白。
+      assert.match(docxText(issuedBody), /分項：[^｜<]+｜位置：[^｜<]+｜/)
       const draft = await json(page, 'POST', projectReports, {
         template_version_id: v1.id,
         selections: before.selections.map((entry) => ({
