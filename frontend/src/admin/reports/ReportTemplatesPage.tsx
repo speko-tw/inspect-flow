@@ -137,9 +137,26 @@ export default function ReportTemplatesPage({
                     </h2>
                     {row.is_builtin && <p>系統內建報告樣板</p>}
                     <p>{row.description || '尚未填寫說明'}</p>
-                    <span>
-                      {row.active_version_id ? '已有使用中的版本' : '尚未啟用'}
-                    </span>
+                    <dl className="report-template-facts">
+                      <div>
+                        <dt>使用中的版本</dt>
+                        <dd>
+                          {row.active_version
+                            ? `v${row.active_version}`
+                            : '尚未啟用'}
+                        </dd>
+                      </div>
+                      {row.active_version && api.templateUsage(row) && (
+                        <div>
+                          <dt>使用這版的報告</dt>
+                          <dd>{api.templateUsage(row)}</dd>
+                        </div>
+                      )}
+                      <div>
+                        <dt>最後更新</dt>
+                        <dd>{api.templateDate(row.updated_at)}</dd>
+                      </div>
+                    </dl>
                   </li>
                 ))}
             </ul>

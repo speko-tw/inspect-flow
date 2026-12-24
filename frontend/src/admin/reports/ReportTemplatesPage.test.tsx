@@ -35,6 +35,11 @@ const template: api.ReportTemplate = {
   description: '合成資料專用',
   is_builtin: false,
   active_version_id: 'v2',
+  metadata_revision: 4,
+  active_version: 2,
+  issued_report_count: 7,
+  pending_report_count: 1,
+  updated_at: '2026-12-20T02:00:00Z',
 }
 const mapping: api.TemplateMapping = {
   fields: [
@@ -47,8 +52,30 @@ const mapping: api.TemplateMapping = {
   blocks: [],
 }
 const versions: api.TemplateVersion[] = [
-  { id: 'v1', version: 1, active: false, removed_at: null, mapping },
-  { id: 'v2', version: 2, active: true, removed_at: null, mapping },
+  {
+    id: 'v1',
+    version: 1,
+    active: false,
+    removed_at: null,
+    mapping,
+    created_by_name: '示範管理員甲',
+    created_at: '2026-11-02T02:00:00Z',
+    change_note: '',
+    issued_report_count: 3,
+    pending_report_count: 0,
+  },
+  {
+    id: 'v2',
+    version: 2,
+    active: true,
+    removed_at: null,
+    mapping,
+    created_by_name: '示範管理員乙',
+    created_at: '2026-12-20T02:00:00Z',
+    change_note: '簽名欄改成三格',
+    issued_report_count: 7,
+    pending_report_count: 1,
+  },
 ]
 function page(path = '/templates/report', canManage = true) {
   render(
@@ -232,6 +259,7 @@ it('啟用先確認，改名稱與說明有清楚結果且不重傳 Word', async
       template.id,
       '新名稱',
       template.description,
+      4,
     ),
   )
   expect(api.importTemplate).not.toHaveBeenCalled()
@@ -376,4 +404,197 @@ it('StrictMode 重播不重複啟動耗時合成預覽', async () => {
   fireEvent.click(await screen.findByRole('button', { name: '預覽 v2' }))
   expect(await screen.findByTitle('v2 合成資料預覽')).toBeVisible()
   expect(api.loadTemplatePreview).toHaveBeenCalledTimes(1)
+})
+
+it('清單列出使用中版次、使用份數與最後更新日期', async () => {
+  page()
+  const row = (
+    await screen.findByRole('link', { name: template.name })
+  ).closest('li')!
+  expect(within(row).getByText('v2')).toBeVisible()
+  expect(within(row).getByText('已核發 7 份・未核發 1 份')).toBeVisible()
+  expect(within(row).getByText('2026/12/20')).toBeVisible()
+})
+
+it('每一版列出上傳者、日期、改了什麼與使用份數', async () => {
+  page('/templates/report/demo-template')
+  const first = (
+    await screen.findByRole('heading', { name: 'v1・未使用' })
+  ).closest('article')!
+  expect(within(first).getByText('示範管理員甲・2026/11/02')).toBeVisible()
+  expect(within(first).getByText('第一版')).toBeVisible()
+  expect(within(first).getByText('已核發 3 份・未核發 0 份')).toBeVisible()
+  const second = screen
+    .getByRole('heading', { name: 'v2・使用中' })
+    .closest('article')!
+  expect(within(second).getByText('簽名欄改成三格')).toBeVisible()
+})
+
+it('查閱人員拿不到份數時，不顯示使用份數欄位', async () => {
+  const hidden = { issued_report_count: null, pending_report_count: null }
+  vi.mocked(api.listTemplates).mockResolvedValue({
+    items: [{ ...template, ...hidden }],
+  })
+  vi.mocked(api.listVersions).mockResolvedValue({
+    items: versions.map((version) => ({ ...version, ...hidden })),
+  })
+  page('/templates/report', false)
+  const link = await screen.findByRole('link', { name: template.name })
+  expect(screen.getByText('v2')).toBeVisible()
+  expect(screen.queryByText('使用這版的報告')).toBeNull()
+  fireEvent.click(link)
+  await screen.findByRole('heading', { name: 'v2・使用中' })
+  expect(screen.queryByText('使用這版的報告')).toBeNull()
+})
+
+it('檢查不過一次列出全部問題，附位置、修法與可複製的建議', async () => {
+  const issue = {
+    code: 'UNKNOWN_FIELD',
+    marker: '{{案名}}',
+    location: '頁首 1 表 1 第 1 列：案名：{{案名}}',
+    hint: '請依欄位目錄更正標記名稱，名稱須逐字相同',
+    suggestion: '{{工程名稱}}',
+  }
+  vi.mocked(api.checkTemplate).mockRejectedValueOnce(
+    new HttpError(422, 'request.validation_failed', {
+      ...issue,
+      issues: [
+        issue,
+        {
+          code: 'UNMATCHED_BLOCK',
+          marker: '{{#照片}}',
+          location: '主文件 表 4 第 2 列：{{#照片}}照片',
+          hint: '請補齊同名的 {{#區塊}} 與 {{/區塊}}',
+          suggestion: '{{/照片}}',
+        },
+        {
+          code: 'MISSING_REQUIRED_FIELD',
+          marker: '{{文件編號}}',
+          location: '主文件：文件編號',
+          hint: '請加入 {{工程名稱}} 與 {{文件編號}} 標記',
+          suggestion: '{{文件編號}}',
+        },
+      ],
+    }),
+  )
+  const write = vi.fn(async () => undefined)
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: write } })
+  page('/templates/report/new')
+  fireEvent.change(await screen.findByLabelText('樣板名稱（必填）'), {
+    target: { value: '另一份合成樣板' },
+  })
+  await chooseFile('bad.docx')
+  fireEvent.submit(
+    screen.getByRole('button', { name: '上傳並檢查' }).closest('form')!,
+  )
+  const list = await screen.findByRole('region', { name: '要先處理的問題' })
+  expect(
+    within(list).getByText('有 3 個問題要先處理，現在還不能儲存。'),
+  ).toBeVisible()
+  expect(within(list).getAllByRole('listitem')).toHaveLength(3)
+  expect(
+    within(list).getByText('位置：頁首 1 表 1 第 1 列：案名：{{案名}}'),
+  ).toBeVisible()
+  expect(within(list).getByText('位置：整份檔案都找不到')).toBeVisible()
+  fireEvent.click(
+    within(list).getByRole('button', { name: '複製 {{工程名稱}}' }),
+  )
+  expect(await within(list).findByText('已複製 {{工程名稱}}')).toBeVisible()
+  expect(write).toHaveBeenCalledWith('{{工程名稱}}')
+  // 換成修好的檔案後，舊的問題清單不留在畫面上。
+  await chooseFile('fixed.docx')
+  expect(screen.queryByRole('region', { name: '要先處理的問題' })).toBeNull()
+  vi.unstubAllGlobals()
+})
+
+it('試印結果在該版本的區塊內並捲入視窗，按鈕旁有進度', async () => {
+  let finish: ((url: string) => void) | undefined
+  vi.mocked(api.loadTemplatePreview).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+  )
+  const reveal = vi.fn()
+  Element.prototype.scrollIntoView = reveal
+  page('/templates/report/demo-template')
+  const first = (
+    await screen.findByRole('heading', { name: 'v1・未使用' })
+  ).closest('article')!
+  fireEvent.click(within(first).getByRole('button', { name: '預覽 v1' }))
+  const button = within(first).getByRole('button', { name: '試印 v1 中…' })
+  expect(button).toHaveAttribute('aria-busy', 'true')
+  const panel = within(first).getByRole('region', { name: 'v1 預覽' })
+  expect(reveal.mock.instances).toContain(panel)
+  await waitFor(() => expect(finish).toBeDefined())
+  finish?.('blob:demo')
+  expect(await within(panel).findByTitle('v1 合成資料預覽')).toBeVisible()
+  fireEvent.click(within(first).getByRole('button', { name: '收起 v1 預覽' }))
+  expect(within(first).queryByRole('region', { name: 'v1 預覽' })).toBeNull()
+})
+
+it('上傳新版本可寫這版改了什麼，新樣板不需要', async () => {
+  vi.mocked(api.importTemplate).mockResolvedValue({
+    template_id: template.id,
+    version_id: 'v3',
+    version: 3,
+  })
+  page('/templates/report/demo-template/upload')
+  fireEvent.change(await screen.findByLabelText('這版改了什麼（選填）'), {
+    target: { value: '照片改成一頁三張' },
+  })
+  await chooseFile()
+  fireEvent.submit(
+    screen.getByRole('button', { name: '上傳並檢查' }).closest('form')!,
+  )
+  fireEvent.submit(
+    (await screen.findByRole('button', { name: '儲存這個版本' })).closest(
+      'form',
+    )!,
+  )
+  await screen.findByText('v3 已上傳，確認預覽後再啟用。')
+  expect(vi.mocked(api.importTemplate).mock.calls[0][6]).toBe(
+    '照片改成一頁三張',
+  )
+})
+
+it('別人先改過名稱：保留輸入並可載入最新內容', async () => {
+  vi.mocked(api.updateTemplate).mockRejectedValueOnce(
+    new HttpError(409, 'request.validation_failed', {
+      code: 'TEMPLATE_METADATA_CHANGED',
+      hint: '有人剛改過這份樣板的名稱或說明，你的修改還沒存進去；請載入最新內容後再改一次',
+    }),
+  )
+  page('/templates/report/demo-template')
+  fireEvent.click(
+    await screen.findByRole('button', { name: '修改名稱與說明' }),
+  )
+  fireEvent.change(screen.getByLabelText('樣板名稱（必填）'), {
+    target: { value: '我的名稱' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '儲存名稱與說明' }))
+  expect(await screen.findByText(/你的修改還沒存進去/)).toBeVisible()
+  expect(screen.getByLabelText('樣板名稱（必填）')).toHaveValue('我的名稱')
+  vi.mocked(api.listTemplates).mockResolvedValue({
+    items: [{ ...template, name: '同事的名稱', metadata_revision: 5 }],
+  })
+  fireEvent.click(screen.getByRole('button', { name: '載入最新內容' }))
+  expect(
+    await screen.findByRole('heading', { name: '同事的名稱' }),
+  ).toBeVisible()
+})
+
+it('內建樣板說明是跟著系統還是固定用自己選的，啟用前講清楚', async () => {
+  vi.mocked(api.listTemplates).mockResolvedValue({
+    items: [{ ...template, is_builtin: true, follows_system: false }],
+  })
+  vi.mocked(api.listVersions).mockResolvedValue({
+    items: [{ ...versions[0], is_system: true }, versions[1]],
+  })
+  page('/templates/report/demo-template')
+  expect(
+    await screen.findByText(/目前固定用你們自己選的版本.*請啟用 v1/),
+  ).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '啟用 v1' }))
+  expect(screen.getByText(/會自動改用新的/)).toBeVisible()
 })

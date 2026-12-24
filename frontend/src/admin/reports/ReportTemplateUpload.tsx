@@ -9,6 +9,7 @@ import {
 } from '../../ui/navigation'
 import * as api from './ReportTemplateApi'
 import { ReportTemplateFields } from './ReportTemplateFields'
+import { ReportTemplateIssues } from './ReportTemplateIssues'
 
 /** RPT-AC06：檢查與匯入分兩步，不把未確認的上傳直接設成使用中。 */
 export function ReportTemplateUpload({
@@ -26,6 +27,8 @@ export function ReportTemplateUpload({
   const [description, setDescription] = useState(template?.description ?? '')
   const [file, setFile] = useState<File | null>(null)
   const [checked, setChecked] = useState<api.TemplateMapping | null>(null)
+  const [changeNote, setChangeNote] = useState('')
+  const [issues, setIssues] = useState<api.TemplateIssue[]>([])
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [working, setWorking] = useState(false)
@@ -47,15 +50,25 @@ export function ReportTemplateUpload({
     !saved &&
       Boolean(
         file ||
+        changeNote ||
         name !== (template?.name ?? '') ||
         description !== (template?.description ?? ''),
       ),
   )
+  /** 檢查與儲存共用：有逐項問題就列清單，否則說明單一原因。 */
+  function fail(caught: unknown) {
+    const found = api.templateIssues(caught)
+    setIssues(found)
+    if (found.length > 0) setChecked(null)
+    else setError(api.templateError(caught))
+  }
+
   const duplicate =
     !templateId && templates.some((row) => row.name.trim() === name.trim())
 
   async function check() {
     setError('')
+    setIssues([])
     if (!file) {
       setError('請先選擇 Word 的 .docx 檔。')
       fileRef.current?.focus()
@@ -74,7 +87,7 @@ export function ReportTemplateUpload({
       const result = await api.checkTemplate(file, request.current.signal)
       if (alive.current) setChecked(result.mapping)
     } catch (caught) {
-      setError(api.templateError(caught))
+      fail(caught)
     }
   }
 
@@ -90,6 +103,7 @@ export function ReportTemplateUpload({
         templateId,
         uploadRequestId,
         request.current.signal,
+        changeNote.trim(),
       )
       if (!alive.current) return
       await onSaved()
@@ -103,7 +117,7 @@ export function ReportTemplateUpload({
         }),
       )
     } catch (caught) {
-      setError(api.templateError(caught))
+      fail(caught)
     }
   }
 
@@ -170,9 +184,28 @@ export function ReportTemplateUpload({
               setUploadRequestId(crypto.randomUUID())
               setFile(event.target.files?.[0] ?? null)
               setChecked(null)
+              setIssues([])
               setError('')
             }}
           />
+          {templateId && (
+            <>
+              <label htmlFor="report-template-note">
+                這版改了什麼（選填）
+              </label>
+              <textarea
+                id="report-template-note"
+                value={changeNote}
+                maxLength={500}
+                aria-describedby="report-template-note-help"
+                onChange={(event) => setChangeNote(event.target.value)}
+              />
+              <p className="field-hint" id="report-template-note-help">
+                例如「簽名欄改成三格」。會顯示在版本清單，之後要換回舊版時方便辨認。
+              </p>
+            </>
+          )}
+          {issues.length > 0 && <ReportTemplateIssues issues={issues} />}
           {checked && (
             <>
               <Notice>

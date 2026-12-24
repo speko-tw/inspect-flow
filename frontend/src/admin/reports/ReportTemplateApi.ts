@@ -14,6 +14,15 @@ export interface ReportTemplate {
   description: string
   is_builtin: boolean
   active_version_id: string | null
+  /** 名稱與說明的修訂號；改名時帶回，避免蓋掉別人剛存的內容。 */
+  metadata_revision?: number
+  /** 內建樣板沒有自選版本時，跟著系統更新換用新版面。 */
+  follows_system?: boolean
+  active_version?: number | null
+  /** 使用中版本的報告份數；只有範本管理權者拿得到，其他人是 null。 */
+  issued_report_count?: number | null
+  pending_report_count?: number | null
+  updated_at?: string
 }
 
 /** 每個標記的位置用來協助使用者回 Word 修正。 */
@@ -29,6 +38,22 @@ export interface TemplateVersion {
   active: boolean
   removed_at: string | null
   mapping: TemplateMapping
+  /** 系統隨程式更新帶來的內建版面，不是管理者上傳的。 */
+  is_system?: boolean
+  change_note?: string
+  created_at?: string
+  created_by_name?: string | null
+  issued_report_count?: number | null
+  pending_report_count?: number | null
+}
+
+/** 檢查出的一個問題：哪個標記、在哪裡、怎麼改，以及可直接貼上的寫法。 */
+export interface TemplateIssue {
+  code: string
+  marker: string
+  location: string
+  hint: string
+  suggestion: string | null
 }
 
 /** 移除前顯示伺服器計算的影響範圍，送出時仍由伺服器重查。 */
@@ -64,6 +89,7 @@ export function importTemplate(
   templateId?: string,
   uploadRequestId?: string,
   signal?: AbortSignal,
+  changeNote = '',
 ) {
   const body = new FormData()
   body.set('file', file)
@@ -71,6 +97,7 @@ export function importTemplate(
   body.set('description', description)
   if (templateId) {
     body.set('template_id', templateId)
+    body.set('change_note', changeNote)
     if (uploadRequestId) body.set('upload_request_id', uploadRequestId)
   }
   return request<{ template_id: string; version_id: string; version: number }>(
@@ -79,11 +106,20 @@ export function importTemplate(
   )
 }
 
-/** 編修父樣板文字，不改已保存版本與報告快照。 */
-export function updateTemplate(id: string, name: string, description: string) {
+/** 編修父樣板文字，不改已保存版本與報告快照；別人先存過就會被拒絕。 */
+export function updateTemplate(
+  id: string,
+  name: string,
+  description: string,
+  expectedRevision: number,
+) {
   return request<ReportTemplate>(`${base}/${id}`, {
     method: 'PATCH',
-    body: JSON.stringify({ name, description }),
+    body: JSON.stringify({
+      name,
+      description,
+      expected_revision: expectedRevision,
+    }),
   })
 }
 /** RPT-R06：只有確認操作才切換之後新報告可選的版本。 */
@@ -118,6 +154,36 @@ export function templateFileUrl(
 ) {
   const file = preview ? 'preview' : 'docx'
   return withBasePath(`/api/v1${base}/${id}/versions/${versionId}/${file}`)
+}
+
+/** 檢查沒過時的全部問題；其他錯誤（檔案太大、斷線）回空陣列。 */
+export function templateIssues(error: unknown): TemplateIssue[] {
+  if (!(error instanceof HttpError)) return []
+  const issues = (error.details as { issues?: unknown } | undefined)?.issues
+  return Array.isArray(issues) ? (issues as TemplateIssue[]) : []
+}
+
+/** 以台北日期顯示上傳與更新時間；沒有時間就回傳破折號。 */
+export function templateDate(value: string | null | undefined): string {
+  if (!value) return '—'
+  return new Date(value).toLocaleDateString('zh-TW', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  })
+}
+
+/** 使用份數；查閱人員拿不到份數時回空字串，畫面就不顯示。 */
+export function templateUsage(row: {
+  issued_report_count?: number | null
+  pending_report_count?: number | null
+}): string {
+  if (row.issued_report_count == null) return ''
+  return (
+    `已核發 ${row.issued_report_count} 份・` +
+    `未核發 ${row.pending_report_count ?? 0} 份`
+  )
 }
 
 /** 把受限的安全 hint／位置轉成使用者能採取動作的錯誤訊息。 */

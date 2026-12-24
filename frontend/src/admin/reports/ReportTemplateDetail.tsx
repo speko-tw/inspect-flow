@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
+import { revealElement } from '../../ui/reveal'
 import { HttpError } from '../../http'
 import * as api from './ReportTemplateApi'
 import { ReportTemplateFields } from './ReportTemplateFields'
@@ -42,7 +43,8 @@ export function ReportTemplateDetail({
       '',
   )
   const [noticeVersionId, setNoticeVersionId] = useState<string | null>(null)
-  const [preview, setPreview] = useState<api.TemplateVersion | null>(null)
+  const [previewId, setPreviewId] = useState<string | null>(null)
+  const [settledPreviewId, setSettledPreviewId] = useState<string | null>(null)
   const [loadingImpact, setLoadingImpact] = useState(false)
   const [reload, setReload] = useState(0)
 
@@ -86,7 +88,7 @@ export function ReportTemplateDetail({
           pending.impact,
         )
         setNotice(`v${pending.version.version} 已移除。已核發報告不受影響。`)
-        setPreview(null)
+        setPreviewId(null)
       } else {
         await api.activateTemplate(template.id, pending.version.id)
         setNotice(`v${pending.version.version} 已啟用，之後建立報告就能選用。`)
@@ -108,6 +110,11 @@ export function ReportTemplateDetail({
     }
   }
 
+  // 內建樣板裡系統最後帶來的版面；選回它就恢復跟著系統更新。
+  const latestSystem = versions
+    ?.filter((version) => version.is_system && !version.removed_at)
+    .at(-1)
+
   return (
     <section>
       <Link to="/templates/report">返回報告樣板</Link>
@@ -127,9 +134,12 @@ export function ReportTemplateDetail({
       </header>
       {canManage ? (
         <ReportTemplateMetadata
-          key={template.name + template.description}
+          key={
+            template.metadata_revision ?? template.name + template.description
+          }
           template={template}
           templates={templates}
+          onReload={onChanged}
           onSaved={async () => {
             await onChanged()
             setNoticeVersionId(null)
@@ -142,6 +152,17 @@ export function ReportTemplateDetail({
         </Notice>
       )}
       <p>每版上傳後內容固定。啟用別版只影響新報告，已做好的報告仍保留原版。</p>
+      {template.is_builtin && (
+        <p>
+          {template.follows_system === false
+            ? '目前固定用你們自己選的版本，系統更新內建版面時不會自動更換。' +
+              (latestSystem
+                ? `想恢復自動更換，請啟用 v${latestSystem.version}。`
+                : '')
+            : '目前跟著系統更新：系統帶來新的內建版面時，' +
+              '之後新建立的報告會自動改用新版面。'}
+        </p>
+      )}
       {notice && !noticeVersionId && <Notice>{notice}</Notice>}
       {!pending && error && !actionVersionId && (
         <Notice variant="error">{error}</Notice>
@@ -164,6 +185,7 @@ export function ReportTemplateDetail({
                     ? '使用中'
                     : '未使用'}
               </h3>
+              <VersionFacts version={version} />
               {notice && noticeVersionId === version.id && (
                 <Notice>{notice}</Notice>
               )}
@@ -176,8 +198,25 @@ export function ReportTemplateDetail({
               ) : (
                 <>
                   <div className="report-template-actions">
-                    <button type="button" onClick={() => setPreview(version)}>
-                      預覽 v{version.version}
+                    <button
+                      type="button"
+                      aria-expanded={previewId === version.id}
+                      aria-busy={
+                        previewId === version.id &&
+                        settledPreviewId !== version.id
+                      }
+                      onClick={() => {
+                        setSettledPreviewId(null)
+                        setPreviewId((current) =>
+                          current === version.id ? null : version.id,
+                        )
+                      }}
+                    >
+                      {previewId !== version.id
+                        ? `預覽 v${version.version}`
+                        : settledPreviewId === version.id
+                          ? `收起 v${version.version} 預覽`
+                          : `試印 v${version.version} 中…`}
                     </button>
                     <a
                       href={api.templateFileUrl(template.id, version.id)}
@@ -214,6 +253,13 @@ export function ReportTemplateDetail({
                     </p>
                   )}
                 </>
+              )}
+              {previewId === version.id && !version.removed_at && (
+                <PreviewPanel
+                  templateId={template.id}
+                  version={version}
+                  onSettled={setSettledPreviewId}
+                />
               )}
               {pending?.version.id === version.id && (
                 <ConfirmBox
@@ -258,7 +304,16 @@ export function ReportTemplateDetail({
                       </a>
                     </>
                   ) : (
-                    <p>之後新建立的報告可選用這版；現有報告不會被改動。</p>
+                    <>
+                      <p>之後新建立的報告會用這版；現有報告不會被改動。</p>
+                      {template.is_builtin && (
+                        <p>
+                          {version.id === latestSystem?.id
+                            ? '這是系統最新的內建版面。之後系統更新版面時，會自動改用新的。'
+                            : '之後系統更新內建版面時，不會自動更換，會一直用這版。'}
+                        </p>
+                      )}
+                    </>
                   )}
                   {error && <Notice variant="error">{error}</Notice>}
                 </ConfirmBox>
@@ -272,19 +327,66 @@ export function ReportTemplateDetail({
           正在確認影響範圍…
         </Notice>
       )}
-      {preview && !preview.removed_at && (
-        <section aria-label="樣板預覽">
-          <h2>v{preview.version} 預覽</h2>
-          <p>這是合成示範資料，不是任何專案的報告。</p>
-          <ReportTemplatePreview
-            key={preview.id}
-            templateId={template.id}
-            versionId={preview.id}
-            version={preview.version}
-          />
-          <ReportTemplateFields mapping={preview.mapping} />
-        </section>
+    </section>
+  )
+}
+
+/** 誰在什麼時候上傳、改了什麼、有多少報告在用；移除前靠這些分辨版本。 */
+function VersionFacts({ version }: { version: api.TemplateVersion }) {
+  const usage = api.templateUsage(version)
+  return (
+    <dl className="report-template-facts">
+      <div>
+        <dt>{version.is_system ? '帶入' : '上傳'}</dt>
+        <dd>
+          {version.created_by_name ?? '—'}・
+          {api.templateDate(version.created_at)}
+        </dd>
+      </div>
+      <div>
+        <dt>這版改了什麼</dt>
+        <dd>
+          {version.change_note ||
+            (version.version === 1 ? '第一版' : '沒有填寫')}
+        </dd>
+      </div>
+      {usage && (
+        <div>
+          <dt>使用這版的報告</dt>
+          <dd>{usage}</dd>
+        </div>
       )}
+    </dl>
+  )
+}
+
+/** 試印結果放在該版本的區塊內，打開時捲入視窗，不必到頁尾去找。 */
+function PreviewPanel({
+  templateId,
+  version,
+  onSettled,
+}: {
+  templateId: string
+  version: api.TemplateVersion
+  onSettled: (versionId: string) => void
+}) {
+  const panel = useRef<HTMLElement>(null)
+  useEffect(() => revealElement(panel.current, 'start'), [])
+  return (
+    <section
+      aria-label={`v${version.version} 預覽`}
+      className="report-template-preview"
+      ref={panel}
+    >
+      <h4>v{version.version} 預覽</h4>
+      <p>這是合成示範資料，不是任何專案的報告。</p>
+      <ReportTemplatePreview
+        templateId={templateId}
+        versionId={version.id}
+        version={version.version}
+        onSettled={onSettled}
+      />
+      <ReportTemplateFields mapping={version.mapping} />
     </section>
   )
 }

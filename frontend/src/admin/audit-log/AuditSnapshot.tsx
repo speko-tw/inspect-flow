@@ -91,6 +91,10 @@ const FIELD_LABELS: Record<string, string> = {
   restored_project_ids: '恢復的專案',
   removed_project_ids: '移出的專案',
   cleared_task_ids: '清除指派的任務',
+  description: '說明',
+  template_name: '樣板名稱',
+  version: '版次',
+  affected_report_count: '改用其他版本的未核發報告份數',
 }
 const VALUE_LABELS: Record<string, string> = {
   ACTIVE: '進行中',

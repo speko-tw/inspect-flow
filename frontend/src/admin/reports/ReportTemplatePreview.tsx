@@ -12,10 +12,13 @@ export function ReportTemplatePreview({
   templateId,
   versionId,
   version,
+  onSettled,
 }: {
   templateId: string
   versionId: string
   version: number
+  /** 試印完成或失敗時通知，讓觸發的按鈕不再顯示進行中。 */
+  onSettled: (versionId: string) => void
 }) {
   const [url, setUrl] = useState('')
   const [error, setError] = useState('')
@@ -38,16 +41,19 @@ export function ReportTemplatePreview({
         else {
           setUrl(value)
           setError('')
+          onSettled(versionId)
         }
       })
       .catch((caught) => {
-        if (!controller.signal.aborted) setError(templateError(caught))
+        if (controller.signal.aborted) return
+        setError(templateError(caught))
+        onSettled(versionId)
       })
     return () => {
       controller.abort()
       if (objectUrl) URL.revokeObjectURL?.(objectUrl)
     }
-  }, [templateId, versionId, reload])
+  }, [templateId, versionId, reload, onSettled])
   return (
     <>
       {error ? (
@@ -68,7 +74,7 @@ export function ReportTemplatePreview({
         <iframe title={`v${version} 合成資料預覽`} src={url} />
       ) : (
         <Notice variant="info" autoReveal={false}>
-          正在產生合成資料預覽…
+          正在用示範資料試印，通常需要幾秒…
         </Notice>
       )}
       <p>

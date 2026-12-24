@@ -1,0 +1,66 @@
+import { useState } from 'react'
+
+import { Notice } from '../../ui/Notice'
+import type { TemplateIssue } from './ReportTemplateApi'
+
+/** 檢查不過時一次列出全部問題，使用者在 Word 改一次就能再傳。 */
+export function ReportTemplateIssues({ issues }: { issues: TemplateIssue[] }) {
+  const [copied, setCopied] = useState<{ index: number; text: string }>()
+
+  async function copy(index: number, value: string) {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied({ index, text: `已複製 ${value}` })
+    } catch {
+      setCopied({ index, text: '無法自動複製，請選取文字手動複製。' })
+    }
+  }
+
+  return (
+    <section aria-label="要先處理的問題" className="report-template-issues">
+      <Notice variant="error">
+        <strong>有 {issues.length} 個問題要先處理，現在還不能儲存。</strong>
+        <p>用 Word 改好全部問題後，重新選擇檔案再檢查一次。</p>
+      </Notice>
+      <ol>
+        {issues.map((issue, index) => (
+          <li key={`${issue.code}-${index}`}>
+            <strong>
+              <code>{issue.marker}</code>
+              {issue.code === 'UNKNOWN_FIELD' && '：系統沒有這個欄位'}
+              {issue.code === 'MISSING_REQUIRED_FIELD' && '：少了這個必要欄位'}
+            </strong>
+            <span>
+              位置：
+              {issue.code === 'MISSING_REQUIRED_FIELD'
+                ? '整份檔案都找不到'
+                : issue.location}
+            </span>
+            <span>{issue.hint}</span>
+            {issue.suggestion && (
+              <span className="report-template-suggestion">
+                <span>
+                  {issue.code === 'UNKNOWN_FIELD' ||
+                  issue.code === 'UNKNOWN_BLOCK'
+                    ? '你可能想用：'
+                    : '請加上：'}
+                  <code>{issue.suggestion}</code>
+                </span>
+                <button
+                  type="button"
+                  aria-label={`複製 ${issue.suggestion}`}
+                  onClick={() => void copy(index, issue.suggestion!)}
+                >
+                  複製
+                </button>
+              </span>
+            )}
+            {copied?.index === index && (
+              <Notice autoReveal={false}>{copied.text}</Notice>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}

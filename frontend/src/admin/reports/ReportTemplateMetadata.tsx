@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { HttpError } from '../../http'
 import { Form, FormSubmitButton } from '../../ui/Form'
 import { Notice } from '../../ui/Notice'
 import {
@@ -13,15 +14,19 @@ export function ReportTemplateMetadata({
   template,
   templates,
   onSaved,
+  onReload,
 }: {
   template: api.ReportTemplate
   templates: api.ReportTemplate[]
   onSaved: () => Promise<void>
+  /** 別人先改過時，重新讀取最新名稱與說明。 */
+  onReload: () => Promise<void>
 }) {
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(template.name)
   const [description, setDescription] = useState(template.description ?? '')
   const [error, setError] = useState('')
+  const [conflict, setConflict] = useState(false)
   const dirty =
     editing &&
     (name !== template.name || description !== (template.description ?? ''))
@@ -32,11 +37,22 @@ export function ReportTemplateMetadata({
 
   async function save() {
     setError('')
+    setConflict(false)
     try {
-      await api.updateTemplate(template.id, name.trim(), description.trim())
+      await api.updateTemplate(
+        template.id,
+        name.trim(),
+        description.trim(),
+        template.metadata_revision ?? 1,
+      )
       await onSaved()
       setEditing(false)
     } catch (caught) {
+      setConflict(
+        caught instanceof HttpError &&
+          (caught.details as { code?: string } | undefined)?.code ===
+            'TEMPLATE_METADATA_CHANGED',
+      )
       setError(api.templateError(caught))
     }
   }
@@ -74,9 +90,23 @@ export function ReportTemplateMetadata({
             >
               儲存名稱與說明
             </FormSubmitButton>
+            {conflict && (
+              <button
+                type="button"
+                onClick={() =>
+                  void onReload().catch((caught) =>
+                    setError(api.templateError(caught)),
+                  )
+                }
+              >
+                載入最新內容
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
+                setError('')
+                setConflict(false)
                 setName(template.name)
                 setDescription(template.description ?? '')
                 setEditing(false)
