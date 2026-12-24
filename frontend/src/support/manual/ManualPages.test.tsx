@@ -134,7 +134,7 @@ describe('SUP-AC18：手冊首頁', () => {
       screen
         .getAllByRole('link')
         .filter((a) => a.getAttribute('href')?.startsWith('/support/faq/')),
-    ).toHaveLength(14)
+    ).toHaveLength(15)
   })
 })
 

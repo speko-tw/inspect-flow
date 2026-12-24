@@ -205,6 +205,7 @@ def test_new_draft_saves_selection_and_filters_source_storage(db_session):
         "location_text",
         "completed_at",
         "eligible",
+        "inspection_level",
     }
     body["selections"][0]["selected"] = "false"
     assert client.post(base, json=body).status_code == 422

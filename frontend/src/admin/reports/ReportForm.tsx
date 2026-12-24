@@ -10,6 +10,7 @@ import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
 import * as api from './api'
 import { GenerationFailureNotice } from './GenerationFailureNotice'
 import { describeReportError } from './errors'
+import { hasSpotCheckItems, SPOT_CHECK_LAYOUT_NOTE } from './format'
 import { describeGenerationError, type GenerationFailure } from './generation'
 import { OmittedNonconforming } from './OmittedNonconforming'
 import { NumberingComposer } from './NumberingComposer'
@@ -199,6 +200,11 @@ export default function ReportForm({
           回到報告列表
         </button>
       </header>
+      {hasSpotCheckItems(detail.coverage) && (
+        <Notice variant="info" autoReveal={false}>
+          {SPOT_CHECK_LAYOUT_NOTE}
+        </Notice>
+      )}
       <form
         className="report-form"
         onKeyDown={blockImeEnter}
