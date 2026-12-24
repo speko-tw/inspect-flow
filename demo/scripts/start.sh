@@ -133,6 +133,8 @@ if [ "$HTTPS" != 0 ]; then
   fi
 fi
 export VITE_BACKEND_URL="http://127.0.0.1:$BACKEND_PORT"
+# 與同 repo 的手冊掃描／測試隔離，避免它們重建預打包快取造成路由 504。
+export INSPECTFLOW_DEV_CACHE_DIR="$DEMO_WORK_DIR/vite-cache"
 (cd "$REPO/frontend"; nohup node_modules/.bin/vite \
   ${HOST_ARGS[@]+"${HOST_ARGS[@]}"} --port "$FRONTEND_PORT" \
   --strictPort >"$DEMO_WORK_DIR/frontend.log" 2>&1 &

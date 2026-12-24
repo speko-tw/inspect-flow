@@ -340,13 +340,14 @@ function renderPage(
     'project_inspection_item.edit',
   ),
   saveItemId?: string,
+  originState: Record<string, unknown> = {},
 ) {
   return render(
     <MemoryRouter
       initialEntries={[
         {
           pathname: '/projects/project-1/inspection-items/templates',
-          state: saveItemId ? { saveItemId } : null,
+          state: saveItemId ? { ...originState, saveItemId } : null,
         },
       ]}
     >
@@ -1213,6 +1214,25 @@ describe('專案範本套用與存為範本（#429）', () => {
       savedFromItemId: PROJECT_ITEM.id,
       savedTemplateTitle: '管線查核',
     })
+  })
+
+  it('必修 7：消費存檔指令時保留全部專案來源', async () => {
+    mockApi({ canSave: true, projectItems: [PROJECT_ITEM] })
+    renderPage(
+      { ...USER, has_template_access: true },
+      [],
+      false,
+      false,
+      false,
+      PROJECT_ITEM.id,
+      { returnTo: '/overview', consoleSearch: '?anomaly=stalled' },
+    )
+    await screen.findByRole('heading', { name: '將「管線查核」存為範本' })
+    await waitFor(() =>
+      expect(
+        JSON.parse(screen.getByTestId('save-route-probe').textContent!).state,
+      ).toEqual({ returnTo: '/overview', consoleSearch: '?anomaly=stalled' }),
+    )
   })
 
   it('可編輯項目但無範本管理權限時只提示一次存回範本需求', async () => {

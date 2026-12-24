@@ -20,11 +20,11 @@ from app.models import (
     UserPassword,
 )
 from app.project_roles import ROLE_NAMES
-from app.services.account_status import effectively_active_user_clause
 from app.services.audit import record_audit_event
 from app.services.operator import get_current_operator
 from app.services.permissions import (
     active_project_manager_ids,
+    active_project_managers_statement,
     calculate_effective_access,
 )
 from app.services.report_state import _lock_project
@@ -395,30 +395,15 @@ def unmanaged_project_ids(session: Session) -> frozenset[uuid.UUID]:
     供 Admin 的「無人管理的專案」清單（ADM-R36），讓 Admin 或跨專案
     管理者替專案指定經理。
     """
-    # 以 outer join 加上 count == 0 找缺口，因此完全沒有成員的專案
-    # 也會列入。
-    effective_managers = (
-        select(
-            ProjectMember.id.label("member_id"),
-            ProjectMember.project_id.label("project_id"),
-        )
-        .join(User, User.id == ProjectMember.user_id)
-        .where(
-            ProjectMember.role == "manager",
-            effectively_active_user_clause(),
-            User.deleted_at.is_(None),
-        )
-        .subquery()
-    )
+    managers = active_project_managers_statement().subquery()
     return frozenset(
         session.scalars(
-            select(Project.id)
-            .outerjoin(
-                effective_managers,
-                effective_managers.c.project_id == Project.id,
+            select(Project.id).where(
+                Project.lifecycle_state == "ACTIVE",
+                ~select(managers.c.user_id)
+                .where(managers.c.project_id == Project.id)
+                .exists(),
             )
-            .group_by(Project.id)
-            .having(func.count(effective_managers.c.member_id) == 0)
         ).all()
     )
 
