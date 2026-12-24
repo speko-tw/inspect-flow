@@ -16,6 +16,37 @@ from app.services.permissions import (
 )
 
 
+def template_label(
+    db: Session, report: Report, snapshot: ReportSnapshot | None
+) -> dict:
+    """報告使用的樣板名稱與版次；詳情與核發確認都以此為準。
+
+    已核發，或預覽有效、等著核發的報告讀快照：正式檔記錄的就是那個名稱，
+    樣板之後改名、換版或移除都不影響。還要重新產生的報告顯示下一次會用
+    的名稱。v0.7.6 以前的快照沒有保存名稱，改用樣板目前的名稱。
+    """
+    version = db.get(ReportTemplateVersion, report.template_version_id)
+    template = db.get(ReportTemplate, version.template_id) if version else None
+    label = {
+        "template_name": template.name if template else None,
+        "template_version": version.version if version else None,
+        "template_is_builtin": bool(template and template.is_builtin),
+    }
+    settled = report.status in {"ISSUED", "SUPERSEDED"} or (
+        report.status == "PENDING_ISSUE" and not report.preview_stale
+    )
+    if settled and snapshot is not None:
+        frozen = snapshot.data_snapshot_json.get("template_version") or {}
+        for key, source in (
+            ("template_name", "template_name"),
+            ("template_version", "version"),
+            ("template_is_builtin", "is_builtin"),
+        ):
+            if frozen.get(source) is not None:
+                label[key] = frozen[source]
+    return label
+
+
 def review_metadata(
     db: Session,
     report: Report,
@@ -37,15 +68,15 @@ def review_metadata(
         if manager_ids
         else []
     )
-    version = db.get(ReportTemplateVersion, report.template_version_id)
-    template = db.get(ReportTemplate, version.template_id) if version else None
+    can_read_history = access.is_admin or (
+        "report.read_history" in access.project_permissions
+    )
     return {
-        "template_name": template.name if template else None,
-        "template_version": version.version if version else None,
+        # 查閱人員只看正式檔，不提供樣板資訊（RPT-R24）。
+        **(template_label(db, report, snapshot) if can_read_history else {}),
         "can_issue": access.is_admin
         or "report.issue" in access.project_permissions,
-        "can_read_history": access.is_admin
-        or "report.read_history" in access.project_permissions,
+        "can_read_history": can_read_history,
         "managers": [user.name_zh or user.username for user in managers],
         "review_counts": {
             "items": len(items),

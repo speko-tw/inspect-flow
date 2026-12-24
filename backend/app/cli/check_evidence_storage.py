@@ -45,9 +45,10 @@ def orphan_keys(session: Session, storage: Storage) -> Iterator[UUID]:
         ReportPhotoBlob.storage_key,
         ReportPhotoReference.report_storage_key,
     ):
-        for value in session.scalars(
-            select(column).where(column.is_not(None))
-        ):
+        query = select(column).where(column.is_not(None))
+        if column is ReportTemplateVersion.docx_storage_key:
+            query = query.where(ReportTemplateVersion.removed_at.is_(None))
+        for value in session.scalars(query):
             try:
                 referenced.add(UUID(str(value)))
             except ValueError:

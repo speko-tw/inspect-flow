@@ -93,6 +93,10 @@
     "template_version": {
       "id": "template_version",
       "version": 1,
+      "template_id": "template",
+      "template_name": "合成報告範本",
+      "template_description": "",
+      "is_builtin": false,
       "mapping": {}
     },
     "report": {

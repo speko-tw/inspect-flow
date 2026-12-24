@@ -657,7 +657,8 @@ def test_nested_row_blocks_stay_with_their_item(world):
     assert len(rows) == 3
     assert len(rows[0].cells[0].tables[0].rows) == 1
     assert rows[0].cells[0].tables[0].cell(0, 0).text == "第一項次的照片"
-    assert len(rows[1].cells[0].tables[0].rows) == 0
+    # 這個項次沒有照片：不留下沒有列的表格，Word 會當成檔案損壞。
+    assert rows[1].cells[0].tables == []
 
 
 @pytest.mark.parametrize(

@@ -189,6 +189,16 @@ export const ROUTES = {
     title: PAGE_TITLES.templates,
     permission: 'template-library-access',
   },
+  reportTemplates: {
+    path: '/templates/report',
+    title: '報告樣板',
+    permission: 'template-library-access',
+  },
+  reportTemplateDetail: {
+    path: '/templates/report/*',
+    title: '報告樣板',
+    permission: 'template-library-access',
+  },
   // TPL-R34：審核清單在範本管理頁之下；個人清單在 `/settings` 之下。
   // 兩者都只有子頁面，不新增全域導覽項目。
   reviewSuggestions: {
@@ -456,6 +466,8 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.projectHome, end: true },
   { route: ROUTES.adminProjects, end: true },
   { route: ROUTES.reviewSuggestions, end: false },
+  { route: ROUTES.reportTemplates, end: true },
+  { route: ROUTES.reportTemplateDetail, end: false },
   { route: ROUTES.adminTemplates, end: true },
   { route: ROUTES.fieldTask, end: true },
   { route: ROUTES.fieldTasks, end: true },

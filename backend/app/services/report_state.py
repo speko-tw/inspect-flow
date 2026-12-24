@@ -147,6 +147,7 @@ def complete_preview(
     report.preview_pdf_sha256 = files.pdf_sha256
     report.status = "PENDING_ISSUE"
     report.preview_stale = False
+    report.replaced_template_version = None
     attempt.status = "SUCCEEDED"
     attempt.finished_at = now
     report.preview_docx_byte_size = files.docx_byte_size
@@ -267,20 +268,78 @@ def _lock_series(session: Session, series_id: UUID) -> ReportSeries:
     return series
 
 
+def lock_template_row(
+    session: Session, template_id: UUID, *, shared: bool = False
+) -> ReportTemplate | None:
+    """先鎖樣板列、再讀使用中版本與移除狀態；不存在回 None。
+
+    啟用、移除、上傳、取得讀檔租約與建立報告都要先過這道鎖。正式部署
+    的 SQLite 會忽略 ``FOR UPDATE``，若先讀再寫，檢查與寫入之間別人可以
+    改完並提交，曾造成使用中的版本被移除。
+
+    鎖序（所有路徑一致）：樣板列 → 報告列 → 樣板版本列 → 專案列。
+    PostgreSQL 用列鎖，``shared`` 讓多份報告可同時讀同一份樣板；SQLite
+    沿用 ``_lock_project`` 的作法，以不改內容的 UPDATE 取得寫鎖。
+    """
+    statement = (
+        select(ReportTemplate)
+        .where(ReportTemplate.id == template_id)
+        .execution_options(populate_existing=True)
+    )
+    if session.get_bind().dialect.name == "postgresql":
+        return session.scalar(statement.with_for_update(read=shared))
+    session.execute(
+        update(ReportTemplate)
+        .where(ReportTemplate.id == template_id)
+        .values(updated_at=ReportTemplate.updated_at)
+        .execution_options(synchronize_session=False)
+    )
+    return session.scalar(statement)
+
+
 def _check_template(
-    session: Session, version_id: UUID, project_id: UUID
+    session: Session,
+    version_id: UUID,
+    project_id: UUID,
+    *,
+    require_active: bool = True,
 ) -> ReportTemplateVersion:
-    version = session.get(ReportTemplateVersion, version_id)
+    # 先鎖父樣板，再鎖版次，與移除作業保持相同順序。
+    template_id = session.scalar(
+        select(ReportTemplateVersion.template_id).where(
+            ReportTemplateVersion.id == version_id
+        )
+    )
     template = (
-        session.get(ReportTemplate, version.template_id) if version else None
+        lock_template_row(session, template_id, shared=True)
+        if template_id is not None
+        else None
+    )
+    version = (
+        session.scalar(
+            select(ReportTemplateVersion)
+            .where(ReportTemplateVersion.id == version_id)
+            .with_for_update(read=True)
+            .execution_options(populate_existing=True)
+        )
+        if template is not None
+        else None
     )
     if (
         template is None
+        or version is None
         or template.project_id not in {None, project_id}
-        or template.active_version_id != version_id
+        or version.removed_at is not None
+        or (
+            (require_active or template.project_id is not None)
+            and template.active_version_id != version_id
+        )
     ):
-        raise ReportStateError("TEMPLATE_NOT_ACTIVE")
-    assert version is not None
+        raise ReportStateError(
+            "TEMPLATE_VERSION_REMOVED"
+            if version is not None and version.removed_at is not None
+            else "TEMPLATE_NOT_ACTIVE"
+        )
     return version
 
 
@@ -294,8 +353,10 @@ def create_draft(
     numbering: dict[str, str] | None = None,
 ) -> Report:
     """RPT-R10：保留新系列編號；預設序號含釋放歷史，不因取消倒退。"""
-    _lock_project(session, project_id)
+    # 樣板鎖在專案鎖之前：移除樣板版本會等報告列，報告列的持有者又會
+    # 等專案列；若先鎖專案再等樣板，三方會互相等待。
     _check_template(session, template_version_id, project_id)
+    _lock_project(session, project_id)
     scope_key = ""
     parts = None
     if numbering is not None:
@@ -445,6 +506,48 @@ def lock_report_row(session: Session, report_id: UUID) -> Report | None:
     ).one_or_none()
 
 
+def lock_report_template_then_report(
+    session: Session, report_id: UUID, project_id: UUID
+) -> tuple[Report | None, ReportTemplate | None]:
+    """沿樣板→報告順序鎖住既有報告所引用的樣板。"""
+    version_id = session.scalar(
+        select(Report.template_version_id).where(
+            Report.id == report_id,
+            Report.project_id == project_id,
+        )
+    )
+    if version_id is None:
+        return None, None
+    template_id = session.scalar(
+        select(ReportTemplateVersion.template_id).where(
+            ReportTemplateVersion.id == version_id
+        )
+    )
+    template = (
+        lock_template_row(session, template_id, shared=True)
+        if template_id is not None
+        else None
+    )
+    if template is None:
+        raise ReportStateError("TEMPLATE_NOT_ACTIVE")
+    report = lock_report_row(session, report_id)
+    if report is None or report.project_id != project_id:
+        return None, None
+    session.refresh(report)
+    # 等鎖期間原本的版本可能剛被移除，報告改接同一份樣板的使用中版本；
+    # 樣板沒換，持有的鎖仍然有效，直接用新的版本繼續。
+    if report.template_version_id != version_id and (
+        session.scalar(
+            select(ReportTemplateVersion.template_id).where(
+                ReportTemplateVersion.id == report.template_version_id
+            )
+        )
+        != template.id
+    ):
+        raise ReportStateError("TEMPLATE_NOT_ACTIVE")
+    return report, template
+
+
 def _validate_number(number: str) -> None:
     if len(number) > 100:
         raise ReportStateError("DOCUMENT_NUMBER_TOO_LONG")
@@ -525,11 +628,13 @@ def create_revision(
     session: Session, current: Report, *, actor_id: UUID
 ) -> Report:
     """RPT-AC24：取消版次不重用，新版不改編號、不提前取代舊核發版。"""
-    # RPT-AC24：與核發取代前版一致，先取報告列鎖再取系列鎖，
-    # 避免新增前版外鍵時反向等待持有報告列的核發交易。
-    lock_report_row(session, current.id)
+    locked_current, template = lock_report_template_then_report(
+        session, current.id, current.project_id
+    )
+    if locked_current is None or template is None:
+        raise ReportStateError("REPORT_NOT_FOUND")
+    current = locked_current
     _lock_series(session, current.series_id)
-    session.refresh(current)
     _require(current, "ISSUED")
     siblings = list(
         session.scalars(
@@ -540,11 +645,28 @@ def create_revision(
         r.status in {"DRAFT", "GENERATING", "PENDING_ISSUE"} for r in siblings
     ):
         raise ReportStateError("DRAFT_ALREADY_EXISTS")
+    active_version = (
+        session.scalar(
+            select(ReportTemplateVersion)
+            .where(ReportTemplateVersion.id == template.active_version_id)
+            .with_for_update(read=True)
+            .execution_options(populate_existing=True)
+        )
+        if template.active_version_id is not None
+        else None
+    )
+    if (
+        active_version is None
+        or active_version.removed_at is not None
+        or template is None
+        or template.project_id not in {None, current.project_id}
+    ):
+        raise ReportStateError("TEMPLATE_NOT_ACTIVE")
     report = Report(
         series_id=current.series_id,
         project_id=current.project_id,
         revision=max(r.revision for r in siblings) + 1,
-        template_version_id=current.template_version_id,
+        template_version_id=active_version.id,
         name_override=current.name_override,
         text_overrides_json=deepcopy(current.text_overrides_json),
         supersedes_report_id=current.id,

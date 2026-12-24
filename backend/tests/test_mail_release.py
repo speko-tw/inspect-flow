@@ -90,6 +90,44 @@ def test_mail_release_tables_have_explicit_row_counts():
     }
 
 
+def test_next_release_new_tables_are_declared_empty(monkeypatch):
+    """RPT-R12：0.7.7 新表都宣告為空，歷史 mail 表不重算。"""
+    from tests.test_release_metadata import ROOT
+
+    module = load_script()
+    current = module.resolve_commit("HEAD")
+    export_tree = module.export_tree
+
+    def export_next_release(commit, destination):
+        export_tree(commit, destination)
+        if commit == current:
+            # 只在目前 ref 的暫存匯出樹模擬下一版，不改 repo 檔案。
+            (destination / "VERSION").write_text("0.7.7\n")
+
+    monkeypatch.setattr(module, "export_tree", export_next_release)
+    result = module.build_metadata(
+        previous_tag="v0.7.6",
+        current_ref=current,
+        image_name=module.DEFAULT_IMAGE_NAME,
+        image_tag=None,
+        image_digest=None,
+    )
+    module.validate(
+        result, module.load_json(ROOT / "release/release.schema.json")
+    )
+    assert result["version"] == "0.7.7"
+    assert result["alembic"]["head"] == "d8f914a7c201"
+    assert {
+        row["name"]: row["expected_rows"] for row in result["tables"]["new"]
+    } == {
+        "report_template_leases": 0,
+        # 同版的 #922 專案公司新表。
+        "project_company_sets": 0,
+        "project_companies": 0,
+    }
+    assert result["outbound_calls"]["new"] == []
+
+
 def test_mail_catalog_declarations_are_valid(tmp_path):
     """PDP-R36：完整目錄沿用發版產生器的欄位與重名驗證。"""
     from tests.test_release_metadata import ROOT

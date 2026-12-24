@@ -12,12 +12,19 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from app.models import Project, Report
+from app.services.report_selection import TemplateReplacement
 from app.services.report_selection_issues import (
     duplicate_titles,
     item_label,
 )
 from app.services.report_selection_resolve import EVIDENCE
 from app.services.report_selection_review import SourceRef
+
+# 樣板本身的問題重試不會好；移除壞掉的舊版後，報告會自動改接新版。
+_FIX_TEMPLATE = (
+    "再試一次不會成功，請找範本管理者修正樣板。"
+    "修好並移除舊版後，這份報告會改用新版。"
+)
 
 # 失敗原因的白話說明與建議做法；未列的代碼一律當一般錯誤。
 FAILURE_REASONS: dict[str, tuple[str, str]] = {
@@ -53,13 +60,19 @@ FAILURE_REASONS: dict[str, tuple[str, str]] = {
         "檔案暫時存不進去",
         "稍後再試一次。",
     ),
-    "INVALID_TEMPLATE": (
-        "報告樣板有問題",
-        "請聯絡系統管理員。",
+    "INVALID_TEMPLATE": ("報告樣板有問題", _FIX_TEMPLATE),
+    "TEMPLATE_MAPPING_MISMATCH": ("報告樣板有問題", _FIX_TEMPLATE),
+    "PHOTO_FIELD_OUTSIDE_BLOCK": (
+        "樣板的照片標記放錯位置",
+        _FIX_TEMPLATE,
     ),
-    "TEMPLATE_MAPPING_MISMATCH": (
-        "報告樣板有問題",
-        "請聯絡系統管理員。",
+    "CONTINUOUS_SECTION_ON_ITEM_PAGE": (
+        "樣板的檢查表中間有不換頁的分節，表頭和檢查項次會對不上",
+        _FIX_TEMPLATE,
+    ),
+    "ITEM_PAGE_MISMATCH": (
+        "核對時發現查核項目的表頭和檢查項次對不上",
+        _FIX_TEMPLATE,
     ),
     "REQUIRED_FIELD_EMPTY": (
         "必填欄位沒有內容",
@@ -72,6 +85,19 @@ FAILURE_REASONS: dict[str, tuple[str, str]] = {
 }
 
 _MAX_LINES = 20
+
+
+def replacement_text(change: TemplateReplacement) -> str:
+    """樣板版本被移除的說明；清單與詳情用同一句話。"""
+    if not change.has_preview:
+        return (
+            f"原本選的樣板版本 v{change.old_version} 已移除，"
+            f"會改用 v{change.new_version} 產生"
+        )
+    return (
+        f"使用的樣板版本 v{change.old_version} 已移除，"
+        f"改用 v{change.new_version}，需重新產生"
+    )
 
 
 def failure_reason(code: str | None) -> tuple[str, str] | None:
@@ -149,6 +175,7 @@ def describe_changes(
     report: Report,
     document_number: str,
     form_changed: bool,
+    template_replaced: TemplateReplacement | None = None,
     new_sources: Collection[SourceRef] = (),
 ) -> list[str]:
     """比對產生當時的快照與現在的來源，回傳白話差異清單。
@@ -157,6 +184,8 @@ def describe_changes(
     用來分辨真的新增與使用者先前取消的照片。
     """
     lines: list[str] = []
+    if template_replaced is not None:
+        lines.append(f"{replacement_text(template_replaced)}。")
     old_report = snapshot.get("report", {})
     if form_changed:
         if old_report.get("name") != report.name_override:

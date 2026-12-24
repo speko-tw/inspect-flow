@@ -524,21 +524,22 @@ it('重新整理仍連不上時明說還是連不上，按鈕可再按', async (
   expect(screen.getByRole('button', { name: '重新整理' })).toBeEnabled()
 })
 
-it('核發確認框：內建樣板不顯示英文代稱，自訂樣板照實顯示', () => {
+it('核發確認框：樣板名稱、版次與是否內建照後端回傳顯示', () => {
   const view = show({
     ...detail,
-    template_name: 'InspectFlow R2 demonstration',
+    template_name: '廠內通用表',
+    template_is_builtin: true,
     template_version: 1,
   })
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
   expect(
-    screen.getByText('使用樣板：系統內建報告樣板（版本 1）'),
+    screen.getByText('使用樣板：廠內通用表・v1（系統內建）'),
   ).toBeVisible()
   expect(screen.queryByText(/demonstration/)).toBeNull()
   view.unmount()
   show({ ...detail, template_name: '示範廠自訂樣板', template_version: 3 })
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-  expect(screen.getByText('使用樣板：示範廠自訂樣板（版本 3）')).toBeVisible()
+  expect(screen.getByText('使用樣板：示範廠自訂樣板・v3')).toBeVisible()
 })
 
 function ArchiveHost() {

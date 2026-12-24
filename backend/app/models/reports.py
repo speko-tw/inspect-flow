@@ -130,6 +130,8 @@ class Report(AuditMixin, TimestampedBase):
     # RPT-R14／#909：歷史不隨帳號更名或新版說明改變。
     issued_by_name: Mapped[str | None] = mapped_column(String(200))
     revision_note: Mapped[str | None] = mapped_column(String(2000))
+    # 樣板版本被移除、改接使用中版本時記下原版次；重新產生後清空。
+    replaced_template_version: Mapped[int | None]
     supersedes_report_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     series: Mapped[ReportSeries] = relationship()
 
@@ -287,7 +289,19 @@ class ReportTemplate(AuditMixin, TimestampedBase):
         ForeignKey("projects.id", ondelete="RESTRICT")
     )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(
+        String(2000), nullable=False, default="", server_default=""
+    )
+    is_builtin: Mapped[bool] = mapped_column(
+        nullable=False, default=False, server_default="false"
+    )
     active_version_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    # 只用於內建樣板：空值代表管理者沒有自選，跟著系統最新版面。
+    version_chosen_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # 名稱與說明的修訂號；兩人同時修改時，後存的不會蓋掉前一人。
+    metadata_revision: Mapped[int] = mapped_column(
+        nullable=False, default=1, server_default="1"
+    )
     __table_args__ = (
         UniqueConstraint("project_id", "name"),
         ForeignKeyConstraint(
@@ -324,10 +338,42 @@ class ReportTemplateVersion(AuditMixin, TimestampedBase):
     mapping_json: Mapped[dict] = mapped_column(
         JSON(none_as_null=True), nullable=False
     )
+    removed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    upload_request_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    content_sha256: Mapped[str | None] = mapped_column(String(64))
+    # 系統隨程式出貨的內建版面；管理者上傳的一律為 False。
+    is_system: Mapped[bool] = mapped_column(
+        nullable=False, default=False, server_default="false"
+    )
+    change_note: Mapped[str] = mapped_column(
+        String(500), nullable=False, default="", server_default=""
+    )
     __table_args__ = (
         UniqueConstraint("template_id", "version"),
+        Index(
+            "uq_report_template_versions_upload_request",
+            "template_id",
+            "upload_request_id",
+            unique=True,
+        ),
         UniqueConstraint("id", "template_id"),
         CheckConstraint("version >= 1", name="version_positive"),
+    )
+
+
+class ReportTemplateLease(TimestampedBase):
+    """報告產製／核發讀取樣板期間的短期跨程序租約。"""
+
+    __tablename__ = "report_template_leases"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("report_template_versions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    __table_args__ = (
+        Index("ix_report_template_leases_version_id", "version_id"),
     )
 
 
@@ -423,9 +469,21 @@ class ReportPhotoReference(AuditMixin, TimestampedBase):
 
 
 def _reject_immutable_change(mapper, connection, target) -> None:
-    # RPT-R06/R12：用新快照或新樣板版本承接變更，不能覆寫已保存輸入。
+    # RPT-R06/R12：移除樣板版本唯一允許的變更為 removed_at None->time。
     state = inspect(target)
-    if any(a.history.has_changes() for a in state.attrs):
+    changed = [
+        name
+        for name, attr in state.attrs.items()
+        if attr.history.has_changes()
+    ]
+    if (
+        isinstance(target, ReportTemplateVersion)
+        and changed == ["removed_at"]
+        and state.attrs.removed_at.history.deleted == [None]
+        and state.attrs.removed_at.history.added
+    ):
+        return
+    if changed:
         raise ValueError("IMMUTABLE_REPORT_INPUT")
 
 

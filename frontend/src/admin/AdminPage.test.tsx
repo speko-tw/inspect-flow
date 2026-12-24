@@ -2431,7 +2431,7 @@ describe('admin user and company pages', () => {
       can_manage_template_library: false,
     })
     expect(
-      await screen.findByRole('heading', { name: '查核範本' }),
+      await screen.findByRole('heading', { name: '查核項目' }),
     ).toBeVisible()
     expect(screen.queryByRole('link', { name: '範本' })).toBeNull()
     expect(screen.queryByRole('button', { name: '新增工程類別' })).toBeNull()

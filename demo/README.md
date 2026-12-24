@@ -713,3 +713,19 @@ DEMO_SCREENSHOTS_DIR=/private/tmp/w909-evidence \
 
 自動走查：以獨立 `DEMO_WORK_DIR` 與未占用的埠啟動本輪環境後，設定 `DEMO_BASE_URL`、`DEMO_SCREENSHOTS_DIR`，執行 `node demo/e2e/next-step-acceptance.mjs`。流程同一帳號走完新增項目、建立任務、派出、去現場查核、完成，保存 1280 淺色與 375 深色截圖，並在 `next-step-report.json` 記錄各階段的換頁與點按次數。
 
+## 報告樣板管理（#908）
+
+「範本」子頁籤為「查核項目｜報告樣板｜建議」。以管理者上傳合成 Word，依檢查一次列出的五個問題修正、試印、啟用後，在專案新增報告選用；再改名、上傳第二版（寫改了什麼）並啟用、移除第一版，並確認報告列表與詳情說明的是樣板版本已移除。移除前需確認未核發報告份數，舊核發檔仍能下載且位元組不變。
+
+可重現的合成資料與真後端走查：
+
+```bash
+backend/.venv/bin/python demo/scripts/report_template_fixtures.py \
+  /private/tmp/report-template-fixtures
+DEMO_WORK_DIR=/private/tmp/inspectflow-report-template-demo \
+DEMO_SCREENSHOTS_DIR=/private/tmp/report-template-evidence \
+DEMO_BASE_URL=http://127.0.0.1:5398 \
+  node demo/e2e/report-template-acceptance.mjs
+```
+
+先以獨立 `DEMO_WORK_DIR`、`BACKEND_PORT=8398 FRONTEND_PORT=5398` 啟動示範環境。腳本用真 Chrome，375／1280 深淺色各走完整流程，另檢查 360 無橫捲；不攔截 API、不放入客戶樣板。舊報告從畫面核發：確認框、核發後詳情都寫核發當時的樣板名稱，之後改名、換版、移除都不變。產物與截圖留在 repo 外。

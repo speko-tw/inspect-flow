@@ -101,6 +101,34 @@ def test_database_directory_failure_does_not_block_startup(
     assert str(blocker) not in caplog.text
 
 
+def test_unwritable_template_storage_does_not_block_startup(
+    perm_world, tmp_path, monkeypatch, caplog
+):
+    """樣板存不進去時其他功能照常；恢復後建立報告會補建內建樣板。"""
+    blocker = tmp_path / "private-storage"
+    blocker.write_text("這是檔案，不能當資料夾", encoding="utf-8")
+    monkeypatch.setenv(
+        "INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(blocker / "photos")
+    )
+    candidates = f"/api/v1/projects/{perm_world.project.id}/report-templates"
+    with caplog.at_level(logging.WARNING), TestClient(create_app()) as client:
+        assert client.get("/api/v1/health").status_code == 200
+    assert "內建報告樣板初始化未完成" in caplog.text
+    assert str(blocker) not in caplog.text
+    engineer = perm_world.client("engineer")
+    assert engineer.get(candidates).json()["items"] == []
+
+    monkeypatch.setenv(
+        "INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path / "photos")
+    )
+    with TestClient(create_app()) as client:
+        assert client.get("/api/v1/health").status_code == 200
+    items = engineer.get(candidates).json()["items"]
+    assert [(item["is_default"], item["version"]) for item in items] == [
+        (True, 1)
+    ]
+
+
 def test_roster_exposes_deletion_state_independent_of_username(perm_world):
     world = perm_world
     normal = world.user("viewer")

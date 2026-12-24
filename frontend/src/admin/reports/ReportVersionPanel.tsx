@@ -477,12 +477,7 @@ export function ReportVersionPanel({
             {detail.review_counts?.points ?? '—'} 個項次、
             {detail.review_counts?.photos ?? '—'} 張照片。
           </p>
-          <p>
-            使用樣板：{templateLabel(detail.template_name)}
-            {detail.template_version
-              ? `（版本 ${detail.template_version}）`
-              : ''}
-          </p>
+          <p>使用樣板：{templateLabel(detail)}</p>
           <p>預覽產生時間：{formatTime(detail.generated_at)}</p>
           {detail.revision > 1 && detail.current_revision_label && (
             <p>會取代現行版 {detail.current_revision_label}</p>

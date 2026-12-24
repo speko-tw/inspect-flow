@@ -34,7 +34,7 @@ export const PAGE_TITLES = {
   projects: '我的專案',
   myProjects: '我的專案',
   overview: '全部專案',
-  templates: '查核範本',
+  templates: '查核項目範本',
   templateSuggestions: '範本建議審核',
   mySuggestions: '我的範本建議',
   account: '人員',
@@ -99,4 +99,11 @@ export const APPEARANCE_LABELS = {
   system: '跟隨裝置（預設）',
   light: '淺色',
   dark: '深色',
+} as const
+
+/** #908：在「範本」裡省略重複詞，頁外仍用完整領域名稱。 */
+export const TEMPLATE_TAB_LABELS = {
+  items: '查核項目',
+  reports: '報告樣板',
+  suggestions: '建議',
 } as const

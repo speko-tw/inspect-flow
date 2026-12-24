@@ -29,6 +29,7 @@ from app.models import (
     Report,
     ReportSelection,
     ReportSnapshot,
+    ReportTemplateVersion,
     ResultMeasurement,
     TaskInspectionItem,
     TaskRequirementSnapshot,
@@ -1050,13 +1051,58 @@ def ensure_selection_ready(db: Session, report: Report) -> None:
 
 
 @dataclass(frozen=True)
+class TemplateReplacement:
+    """報告原本用的樣板版本已移除，改接同一份樣板的使用中版本。"""
+
+    old_version: int
+    new_version: int
+    has_preview: bool
+
+
+@dataclass(frozen=True)
 class StaleInfo:
-    """預覽過期的來源：表單改過、查核資料改過，或系統更新了快照格式。"""
+    """預覽過期的來源：表單或查核資料改過、樣板版本被移除，或系統更新了
+    快照格式。"""
 
     form_changed: bool
     data_changed: bool
+    template_replaced: TemplateReplacement | None = None
     # #1270：格式不同時雜湊無法比較，不能推論資料有沒有改過。
     system_updated: bool = False
+
+
+def _template_replacements(
+    db: Session, reports: Sequence[Report]
+) -> dict[UUID, TemplateReplacement]:
+    """移除版本時記在報告上的舊版次；沒有換版的一般情況不多查資料庫。"""
+    replaced = [
+        (report, old_version)
+        for report in reports
+        if (old_version := report.replaced_template_version) is not None
+        and report.status in {"DRAFT", "PENDING_ISSUE"}
+    ]
+    if not replaced:
+        return {}
+    versions = {
+        row.id: row.version
+        for row in db.execute(
+            select(
+                ReportTemplateVersion.id, ReportTemplateVersion.version
+            ).where(
+                ReportTemplateVersion.id.in_(
+                    {report.template_version_id for report, _ in replaced}
+                )
+            )
+        )
+    }
+    return {
+        report.id: TemplateReplacement(
+            old_version=old_version,
+            new_version=versions[report.template_version_id],
+            has_preview=report.snapshot_id is not None,
+        )
+        for report, old_version in replaced
+    }
 
 
 def detect_stale_previews(
@@ -1066,7 +1112,13 @@ def detect_stale_previews(
 
     回傳每份有快照的草稿或待核發報告的過期原因，供列表說明
     「表單改過」、「查核資料改過」或「系統已更新」；查詢數與報告數無關。
+    還沒產生過預覽的草稿只在樣板版本被移除時才有說明。
     """
+    replacements = _template_replacements(db, reports)
+    info = {
+        report_id: StaleInfo(False, False, change)
+        for report_id, change in replacements.items()
+    }
     candidates = [
         report
         for report in reports
@@ -1074,7 +1126,7 @@ def detect_stale_previews(
         and report.snapshot_id is not None
     ]
     if not candidates:
-        return {}
+        return info
     snapshot_ids = [report.snapshot_id for report in candidates]
     snapshots = db.scalars(
         select(ReportSnapshot).where(ReportSnapshot.id.in_(snapshot_ids))
@@ -1085,7 +1137,6 @@ def detect_stale_previews(
     )
     now = utc_now()
     changed = False
-    info: dict[UUID, StaleInfo] = {}
     for report in candidates:
         assert report.snapshot_id is not None
         snapshot = snapshots_by_id.get(report.snapshot_id)
@@ -1100,6 +1151,7 @@ def detect_stale_previews(
             form_changed=snapshot is not None
             and snapshot.form_revision != report.form_revision,
             data_changed=data_changed,
+            template_replaced=replacements.get(report.id),
             system_updated=system_updated,
         )
         if (data_changed or system_updated) and not report.preview_stale:

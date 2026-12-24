@@ -11,7 +11,12 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
-from app.models import Evidence, InspectionResult, TaskSnapshotPoint
+from app.models import (
+    Evidence,
+    InspectionResult,
+    ReportTemplateVersion,
+    TaskSnapshotPoint,
+)
 from app.services import report_selection
 from app.services.report_selection import save_report_selections
 from app.services.report_snapshot_format import (
@@ -131,8 +136,11 @@ def _expected_world(session, operator) -> tuple[dict, dict[str, str]]:
         for name, value in world.items()
         if hasattr(value, "id")
     }
+    version = session.get(ReportTemplateVersion, report.template_version_id)
+    assert version is not None
     names |= {
-        str(report.template_version_id): "template_version",
+        str(version.id): "template_version",
+        str(version.template_id): "template",
         str(point.source_point_id): "point.source",
         str(unselected_point.source_point_id): "unselected_point.source",
         str(world["measurement"].source_field_id): "measurement.field",

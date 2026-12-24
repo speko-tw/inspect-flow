@@ -192,8 +192,6 @@ export interface ReportDetail extends ReportRecord {
   can_issue?: boolean
   can_read_history?: boolean
   managers?: string[]
-  template_name?: string | null
-  template_version?: number | null
   text_fields: Record<string, string>
   default_name?: string
   /** 範圍改變後的新預設名稱；已套用或選過「保留」就是 null。 */
@@ -230,6 +228,10 @@ export interface ReportDetail extends ReportRecord {
   attempts?: ReportAttemptRow[]
   snapshot_id?: string | null
   snapshot_sha256?: string | null
+  /** 這份報告用的樣板；已核發的以當時記錄的名稱與版次為準。 */
+  template_name?: string | null
+  template_version?: number | null
+  template_is_builtin?: boolean
 }
 
 /** 以 cursor 續接報告列表，不在前端全量分頁。 */
@@ -250,10 +252,14 @@ export function getReport(projectId: string, reportId: string) {
 export function createReportDraft(
   projectId: string,
   selections: ReportSelectionEntry[],
+  templateVersionId?: string,
 ) {
   return request<ReportRecord>(`/projects/${projectId}/reports`, {
     method: 'POST',
-    body: JSON.stringify({ selections }),
+    body: JSON.stringify({
+      selections,
+      ...(templateVersionId ? { template_version_id: templateVersionId } : {}),
+    }),
   })
 }
 

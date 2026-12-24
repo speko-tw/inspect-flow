@@ -2,7 +2,12 @@ import { Link } from 'react-router'
 
 import { Notice } from '../../ui/Notice'
 import * as api from './api'
-import { formatContent, formatTime, statusLabel } from './format'
+import {
+  formatContent,
+  formatTime,
+  statusLabel,
+  templateLabel,
+} from './format'
 import { GenerationFailureNotice } from './GenerationFailureNotice'
 import type { GenerationFailure } from './generation'
 import { OmittedNonconforming } from './OmittedNonconforming'
@@ -118,6 +123,7 @@ export function ReportDetailView({
         <p>
           {detail.document_number} 版次 {detail.revision_label}
         </p>
+        {detail.template_name && <p>使用樣板：{templateLabel(detail)}</p>}
         {(archived || (!canGenerate && !formal)) && (
           <p className="report-readonly">
             {archived
@@ -170,6 +176,11 @@ export function ReportDetailView({
             <>
               {revisionMessage && showRevisionMessage && (
                 <Notice variant="success">{revisionMessage}</Notice>
+              )}
+              {!hasPreview && detail.change_summary && (
+                <Notice variant="info" autoReveal={false}>
+                  {detail.change_summary}。
+                </Notice>
               )}
               {!formal && <OmittedNonconforming issues={issues} />}
               {detail.preview_stale && hasPreview && (

@@ -42,16 +42,18 @@ export function formatContent(
   return content ? `${content.items} 個項目／${content.photos} 張照片` : '—'
 }
 
-const BUILTIN_TEMPLATE_PATTERN =
-  /^InspectFlow R2 demonstration(?: \(built-in \d+\))?$/
-
-/**
- * 系統內建樣板在資料庫裡是英文代稱（含重名時的 built-in 序號），
- * 畫面一律說「系統內建報告樣板」；自訂樣板照實顯示名稱。
- */
-export function templateLabel(name: string | null | undefined): string {
-  if (!name) return '報告樣板'
-  return BUILTIN_TEMPLATE_PATTERN.test(name.trim()) ? '系統內建報告樣板' : name
+/** 「名稱・v版次」；內建樣板可以改名，是否內建一律看後端的旗標。 */
+export function templateLabel(row: {
+  template_name?: string | null
+  template_version?: number | null
+  template_is_builtin?: boolean
+}): string {
+  if (!row.template_name) return '報告樣板'
+  return (
+    row.template_name +
+    (row.template_version ? `・v${row.template_version}` : '') +
+    (row.template_is_builtin ? '（系統內建）' : '')
+  )
 }
 
 /**

@@ -49,7 +49,11 @@ const NO_FILE_NOTE = '本次沒有產出任何檔案。'
 
 // 503 的 details.code 是後端的產製失敗分類（RPT-R23）。
 const RETRY_NOTE = '可以再試一次；一直失敗請聯絡系統管理員。'
-const TEMPLATE_BROKEN = `報告樣板有問題，${NO_FILE_NOTE}請聯絡系統管理員。`
+// 樣板本身的問題，重試不會好；要找能改樣板的人。
+const FIX_TEMPLATE =
+  '再試一次不會成功，請找範本管理者修正樣板。' +
+  '修好並移除舊版後，這份報告會改用新版。'
+const TEMPLATE_BROKEN = `報告樣板有問題，${NO_FILE_NOTE}${FIX_TEMPLATE}`
 const SERVER_FAILURE_MESSAGES: Record<string, string> = {
   PDF_CONVERSION_UNAVAILABLE:
     `這台伺服器目前無法轉成 PDF，${NO_FILE_NOTE}` +
@@ -58,6 +62,13 @@ const SERVER_FAILURE_MESSAGES: Record<string, string> = {
   STORAGE_UNAVAILABLE: `檔案暫時存不進去，${NO_FILE_NOTE}稍後再試一次。`,
   INVALID_TEMPLATE: TEMPLATE_BROKEN,
   TEMPLATE_MAPPING_MISMATCH: TEMPLATE_BROKEN,
+  PHOTO_FIELD_OUTSIDE_BLOCK: `樣板的照片標記放錯位置，${NO_FILE_NOTE}${FIX_TEMPLATE}`,
+  CONTINUOUS_SECTION_ON_ITEM_PAGE:
+    '樣板的檢查表中間有不換頁的分節，表頭和檢查項次會對不上，' +
+    `${NO_FILE_NOTE}${FIX_TEMPLATE}`,
+  ITEM_PAGE_MISMATCH:
+    '核對時發現查核項目的表頭和檢查項次對不上，' +
+    `${NO_FILE_NOTE}${FIX_TEMPLATE}`,
   GENERATION_FAILED: `產生報告時發生錯誤，${NO_FILE_NOTE}${RETRY_NOTE}`,
 }
 

@@ -193,6 +193,24 @@ describe('describeGenerationError', () => {
   })
 })
 
+describe('describeGenerationError for a broken template', () => {
+  it.each([
+    'INVALID_TEMPLATE',
+    'TEMPLATE_MAPPING_MISMATCH',
+    'PHOTO_FIELD_OUTSIDE_BLOCK',
+    'CONTINUOUS_SECTION_ON_ITEM_PAGE',
+    'ITEM_PAGE_MISMATCH',
+  ])('%s：找範本管理者修正，不叫人重試', (code) => {
+    const { message, retry } = describeGenerationError(
+      new HttpError(503, 'server.temporarily_unavailable', { code }),
+    )
+    expect(message).toContain('請找範本管理者修正樣板')
+    expect(message).toContain('再試一次不會成功')
+    expect(message).not.toContain('稍後')
+    expect(retry).toBeUndefined()
+  })
+})
+
 describe('describeGenerationError for drifted sources', () => {
   it('says the form is saved and a retry is enough for source_changed', () => {
     const failure = describeGenerationError(

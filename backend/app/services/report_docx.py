@@ -16,8 +16,10 @@ from typing import Any, cast
 from docx import Document
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.opc.oxml import serialize_part_xml
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.oxml.parser import parse_xml
 from docx.shared import Cm, Inches, Pt
 from docx.styles.style import ParagraphStyle
 from docx.table import Table, _Row
@@ -25,14 +27,20 @@ from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from PIL import Image
 
+from app.report_template_pages import (
+    container_blocks,
+    expand_blocks,
+    page_ranges,
+    start_on_new_page,
+)
 from app.report_template_syntax import (
     BLOCK_RE,
     FIELD_RE,
     SMART_QUOTES,
     TemplatePackageError,
     TemplateSyntaxError,
-    _container_blocks,
     parse_template,
+    uses_item_fields,
 )
 from app.services.report_docx_template import (
     build_mvp_template,
@@ -158,7 +166,11 @@ from app.services.report_layout import (
     set_table_borders,
     set_table_widths,
 )
-from app.services.report_templates import FIELD_CATALOG, REQUIRED_FIELDS
+from app.services.report_templates import (
+    FIELD_CATALOG,
+    ITEM_FIELDS,
+    REQUIRED_FIELDS,
+)
 
 _MARKER = re.compile(r"{{\s*(?:[#/]\s*)?([^{}]+?)\s*}}")
 _VML = "urn:schemas-microsoft-com:vml"
@@ -429,7 +441,7 @@ def _row_cells(row):
 
 def _row_paragraphs(row):
     for cell in _row_cells(row):
-        for element in _container_blocks(cell._element):
+        for element in container_blocks(cell._element):
             if element.tag == qn("w:p"):
                 yield Paragraph(element, cell)
 
@@ -454,18 +466,49 @@ def _render_table(table, context, fields, photos, preview):
         names = {m.group(1).strip() for m in FIELD_RE.finditer(text)}
         if names & {"缺失項次", "缺失說明"}:
             contexts = [c for c in contexts if c.point and failed(c.point)]
+        # 只列部分項次的表（缺失、照片所連的項次）不能拿來核對列數。
+        complete = (
+            blocks == ["項次"]
+            and not names & {"缺失項次", "缺失說明"}
+            and context.point is None
+            and context.photo is None
+        )
+        if complete:
+            table._tbl.set(_TABLE_MARK, "")
         for current in contexts:
             clone = deepcopy(element)
             element.addprevious(clone)
+            if blocks and current.item:
+                clone.set(_ROW_MARK, str(current.item["id"]))
+            if complete and current.point:
+                clone.set(_POINT_MARK, str(current.point["id"]))
             rendered = _Row(clone, table)
             for cell in _row_cells(rendered):
                 _render_container(cell, current, fields, photos, preview)
         table._tbl.remove(element)
+    if not table._tbl.findall(qn("w:tr")):
+        # 例如沒有照片或沒有缺失：Word 會把沒有任何列的表格當成損壞。
+        blank = OxmlElement("w:p")
+        if table._tbl.get(_TABLE_MARK) is not None:
+            blank.set(_TABLE_MARK, "")
+        table._tbl.addprevious(blank)
+        table._tbl.getparent().remove(table._tbl)
 
 
 def _render_container(container, context, fields, photos, preview):
+    _render_blocks(
+        container._element.iterchildren(),
+        container,
+        context,
+        fields,
+        photos,
+        preview,
+    )
+
+
+def _render_blocks(elements, container, context, fields, photos, preview):
     # RPT-R06／R08：沿用 T4 的透明容器走訪，驗證接受的區塊均須渲染。
-    for element in list(_container_blocks(container._element)):
+    for element in list(expand_blocks(elements)):
         if element.tag == qn("w:p"):
             _render_paragraph(
                 Paragraph(element, container), context, fields, photos, preview
@@ -474,6 +517,89 @@ def _render_container(container, context, fields, photos, preview):
             _render_table(
                 Table(element, container), context, fields, photos, preview
             )
+
+
+def _render_body(document, context, fields, photos, preview):
+    """RPT-R08：表頭用了查核項目欄位的那一頁，每個項目各印一份。
+
+    只重複該分頁範圍，封面、共用照片頁等不含這類欄位的頁面仍只印一次。
+    """
+    body = document._body
+    if not uses_item_fields([body._element], ITEM_FIELDS):
+        _render_container(body, context, fields, photos, preview)
+        return
+    pages = [
+        (page, uses_item_fields(page.elements, ITEM_FIELDS))
+        for page in page_ranges(body)
+    ]
+    if any(repeated and page.inner_sections for page, repeated in pages):
+        raise ReportRenderError("CONTINUOUS_SECTION_ON_ITEM_PAGE")
+    for page, repeated in pages:
+        contexts = [context]
+        if repeated:
+            contexts = [
+                RenderContext(context.model, item)
+                for item in context.model["inspection_items"]
+            ] or contexts
+        for index, current in enumerate(contexts):
+            elements = page.elements
+            # 最後一份直接用原本的內容，前面各份先複製再填值。
+            if index + 1 < len(contexts):
+                elements = [deepcopy(element) for element in elements]
+                for element in elements:
+                    page.elements[0].addprevious(element)
+            if index:
+                start_on_new_page(elements, body)
+            if current.item is not None:
+                for element in elements:
+                    if uses_item_fields([element], ITEM_FIELDS):
+                        element.set(_HEADER_MARK, str(current.item["id"]))
+            _render_blocks(elements, body, current, fields, photos, preview)
+    _check_item_pages(body, context.model["inspection_items"])
+
+
+# 只在產製過程存在的記號，核對後、存檔前一律移除。
+_HEADER_MARK = "inspection-header"
+_ROW_MARK = "inspection-row"
+_TABLE_MARK = "inspection-points"
+_POINT_MARK = "inspection-point"
+_MARKS = (_HEADER_MARK, _ROW_MARK, _TABLE_MARK, _POINT_MARK)
+
+
+def _check_item_pages(body, items) -> None:
+    """RPT-R08 防呆：同一頁的表頭與項次必須同一個查核項目，且一列不少。
+
+    核對的是填好的成品，擋得住表頭與項次不符：表頭沒有換頁、列了別的
+    項目的項次，或少印項次。分頁範圍與列印共用 ``page_ranges``，所以
+    分頁判斷本身出錯時，這裡不一定看得出來。
+    """
+    expected = {
+        str(item["id"]): {str(point["id"]) for point in item.get("points", [])}
+        for item in items
+    }
+    for page in page_ranges(body):
+        nodes = [node for root in page.elements for node in root.iter("*")]
+
+        def marks(name, nodes=nodes):
+            return {node.get(name) for node in nodes} - {None}
+
+        headers = marks(_HEADER_MARK)
+        if not headers:
+            continue
+        owner = next(iter(headers))
+        if (
+            len(headers) > 1
+            or marks(_ROW_MARK) - headers
+            or (marks(_TABLE_MARK) and marks(_POINT_MARK) != expected[owner])
+        ):
+            raise ReportRenderError("ITEM_PAGE_MISMATCH")
+
+
+def _remove_marks(document) -> None:
+    for part in _parts(document):
+        for node in part._element.iter("*"):
+            for name in _MARKS:
+                node.attrib.pop(name, None)
 
 
 def _render_paragraph(paragraph, context, fields, photos, preview):
@@ -617,27 +743,23 @@ def _clean_title(value: str) -> str:
     return text[:_TITLE_MAX_CHARS].strip()
 
 
-def _set_builtin_properties(
-    document,
-    model: Mapping[str, Any],
-    project_name: str,
-    document_number: str,
-) -> None:
-    """設定內建版面的檔案屬性（#1264）。
+def _set_report_properties(document, model: Mapping[str, Any]) -> None:
+    """設定正式檔的檔案屬性（#1264）；內建版面與自訂樣板共用。
 
     標題用報告名稱，沒有名稱就用「文件編號 工程名稱」；作者與最後修改者
     留空；說明清除 python-docx 預設字樣；建立與修改時間取快照的
     ``generated_at``，同一快照重新輸出才會得到相同的檔案。
     """
     properties = document.core_properties
-    name = _clean_title(_text(model.get("report", {}).get("name")))
+    report = model.get("report", {})
+    name = _clean_title(_text(report.get("name")))
     properties.title = name or _clean_title(
-        f"{document_number} {project_name}"
+        f"{_text(report.get('document_number'))} "
+        f"{_text(model.get('project', {}).get('name'))}"
     )
     properties.author = ""
     properties.last_modified_by = ""
     properties.comments = ""
-    properties.identifier = "inspectflow:report-mvp:v2"
     stamp = _NO_TIMESTAMP
     raw = model.get("generated_at")
     if isinstance(raw, str):
@@ -753,7 +875,8 @@ def _render_builtin_report(
         run._r.append(element)
     run = footer.add_run(" 頁")
     set_font(run, size=FONT_SMALL_PT, color=MUTED)
-    _set_builtin_properties(document, model, project_name, document_number)
+    _set_report_properties(document, model)
+    document.core_properties.identifier = "inspectflow:report-mvp:v2"
     optional_pages = model.get("report", {}).get("optional_pages", [])
 
     def title_line(value):
@@ -1555,6 +1678,42 @@ def _render_builtin_report(
     return document
 
 
+_TEMPLATE_PROPERTIES = (
+    "subject",
+    "keywords",
+    "category",
+    "content_status",
+    "identifier",
+)
+_TEMPLATE_APP_PROPERTIES = {"Company", "Manager", "Template", "HyperlinkBase"}
+# 自訂屬性，以及印著樣板第一頁的檔案縮圖。
+_TEMPLATE_PARTS = ("/custom-properties", "/metadata/thumbnail")
+
+
+def _clear_template_identity(document, model) -> None:
+    """正式檔會交給業主，不帶出樣板檔案自己的屬性；其餘與內建版面相同。"""
+    _set_report_properties(document, model)
+    for name in _TEMPLATE_PROPERTIES:
+        setattr(document.core_properties, name, "")
+    package = document.part.package
+    for key, relationship in list(package.rels.items()):
+        if relationship.reltype.endswith(_TEMPLATE_PARTS):
+            del package.rels[key]
+    for part in package.iter_parts():
+        if part.partname != "/docProps/app.xml":
+            continue
+        root = parse_xml(part.blob)
+        for element in list(root):
+            if etree.QName(element).localname in _TEMPLATE_APP_PROPERTIES:
+                root.remove(element)
+        part._blob = serialize_part_xml(root)
+    # 封面範本常把主旨、公司等屬性連到內文；屬性清空後要解除連結，否則
+    # Word 開檔時會用空值蓋掉頁面上原有的文字。
+    for part in _parts(document):
+        for binding in list(part._element.iter(qn("w:dataBinding"))):
+            binding.getparent().remove(binding)
+
+
 def _watermarks(document):
     """RPT-R13：每種頁首皆含淡斜浮水印，正式文件從原樣板重產。"""
     seen = set()
@@ -1670,8 +1829,12 @@ def render_report_docx(
         document = _render_builtin_report(model, photo_bytes, preview=preview)
     else:
         document = source_document
-        for part in _parts(document):
+        _, *others = _parts(document)
+        _render_body(document, context, fields, photo_bytes, preview)
+        for part in others:
             _render_container(part, context, fields, photo_bytes, preview)
+        _remove_marks(document)
+        _clear_template_identity(document, model)
     # 複製列也會複製 drawing ID；重新配號避免 Word 修復文件。
     drawing_id = 0
     for part in _parts(document):

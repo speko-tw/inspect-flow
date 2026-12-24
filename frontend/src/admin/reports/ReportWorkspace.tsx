@@ -154,6 +154,7 @@ export default function ReportWorkspace({
   /** 存挑選範圍；成功回傳「要導覽時才執行」的動作，讓離開確認不誤攔。 */
   async function continueSelection(
     selections: api.ReportSelectionEntry[],
+    templateVersionId?: string,
   ): Promise<(() => void) | void> {
     let proceed: (() => void) | undefined
     await operation(async () => {
@@ -187,7 +188,9 @@ export default function ReportWorkspace({
         // 範圍存檔已經讓表單版次往前，表單必須拿最新的，否則存檔會 409。
         setDetail(next)
       } else {
-        id = (await api.createReportDraft(projectId, selections)).id
+        id = (
+          await api.createReportDraft(projectId, selections, templateVersionId)
+        ).id
       }
       const target = id
       proceed = () => go(target, 'form')
@@ -270,6 +273,7 @@ export default function ReportWorkspace({
         <ReportSourcePicker
           key={`${pickerKey}-${detail?.form_revision ?? 0}`}
           canGenerate={canGenerate}
+          chooseTemplate={!reportId}
           busy={busy}
           onContinue={continueSelection}
           onReturn={() =>

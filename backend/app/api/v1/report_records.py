@@ -26,7 +26,11 @@ from app.models import (
 )
 from app.services.audit import record_audit_event
 from app.services.permissions import calculate_effective_access
-from app.services.report_changes import describe_changes, failure_reason
+from app.services.report_changes import (
+    describe_changes,
+    failure_reason,
+    replacement_text,
+)
 from app.services.report_delivery import review_metadata, series_working_states
 from app.services.report_issuance import require_report_write_project
 from app.services.report_numbering import has_control_text
@@ -189,8 +193,10 @@ class ReportDetailResponse(ReportSummary):
     can_issue: bool = False
     can_read_history: bool = False
     managers: list[str] = []
+    # 這份報告用哪份樣板的哪一版；已核發者以快照記錄的為準。
     template_name: str | None = None
     template_version: int | None = None
+    template_is_builtin: bool = False
 
 
 class ReportFormResponse(BaseModel):
@@ -451,6 +457,11 @@ def _content_counts(
 def _change_summary(info: StaleInfo | None) -> str | None:
     if info is None:
         return None
+    if info.template_replaced is not None:
+        text = replacement_text(info.template_replaced)
+        if info.form_changed or info.data_changed:
+            text += "；表單或查核資料也有修改"
+        return text
     if info.system_updated:
         # 舊格式的雜湊無法比較，這裡不提查核資料；詳情另列實際的異動。
         prefix = "表單內容已修改；" if info.form_changed else ""
@@ -694,6 +705,7 @@ def get_project_report(
             report=report,
             document_number=report.series.document_number,
             form_changed=bool(stale and stale.form_changed),
+            template_replaced=stale.template_replaced if stale else None,
             new_sources=tree.review.new_sources,
         )
         if (
@@ -810,19 +822,42 @@ def create_project_report(
 
     _authorize(db, project_id, user)
     from app.services.report_form import form_defaults
-    from app.services.report_generation import _demo_template
+    from app.services.report_generation import (
+        _demo_template,
+        ship_builtin_before_use,
+    )
+    from app.services.report_templates import ReportTemplateError
     from app.storage import LocalStorage, get_storage_settings
 
     try:
         if body.template_version_id is None and not body.selections:
             raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+        storage = LocalStorage(get_storage_settings().root)
         version_id = body.template_version_id
         if version_id is None:
-            version_id = _demo_template(
-                db, LocalStorage(get_storage_settings().root), user.id
-            ).id
+            try:
+                version_id = _demo_template(db, storage, user.id).id
+            except (OSError, ReportTemplateError) as exc:
+                # 內建樣板補建失敗與產製失敗用同一個可重試的回應。
+                raise APIError(
+                    ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
+                    503,
+                    details={
+                        "code": "STORAGE_UNAVAILABLE"
+                        if isinstance(exc, OSError)
+                        else "INVALID_TEMPLATE"
+                    },
+                ) from exc
+        else:
+            ship_builtin_before_use(
+                db, storage, version_id=version_id, actor_id=user.id
+            )
         numbering = body.numbering.model_dump() if body.numbering else None
-        if numbering is None and body.template_version_id is None:
+        # 從挑選範圍建立的報告一律用專案的預設編號格式，不因選了哪份
+        # 樣板而改變。
+        if numbering is None and (
+            body.template_version_id is None or body.selections
+        ):
             project = db.get(Project, project_id)
             assert project is not None
             numbering = {
@@ -884,6 +919,13 @@ def create_project_report(
             raise APIError(
                 ErrorCode.REQUEST_VALIDATION_FAILED,
                 status_code,
+                # 選樣板到按下一步之間可能有人換了使用中的版本。
+                details=[
+                    "選的樣板剛換了使用中的版本，報告還沒建立。"
+                    "請確認畫面上的樣板後再按一次。"
+                ]
+                if code in {"TEMPLATE_NOT_ACTIVE", "TEMPLATE_VERSION_REMOVED"}
+                else None,
                 fields=[{"path": f"/{path}", "code": code}],
             ) from exc
         raise APIError(
