@@ -138,6 +138,15 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         for info in iter_route_access(app)
         if info.path.startswith("/api/v1/projects")
     }
+    # #922：保留完整路由盤點，另驗公司讀取與修改／候選的不同門檻。
+    company_routes = {
+        ("GET", "/api/v1/projects/{project_id}/companies"): "project.read",
+        ("PUT", "/api/v1/projects/{project_id}/companies"): "project.update",
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/companies/candidates",
+        ): "project.update",
+    }
     lifecycle_routes = {
         ("GET", "/api/v1/projects/{project_id}/lifecycle"),
         ("POST", "/api/v1/projects/{project_id}/lifecycle"),
@@ -272,12 +281,21 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         ),
     }
 
+    issuance_prefix = "/api/v1/projects/{project_id}/reports/{report_id}"
+    issuance_routes = {
+        ("POST", issuance_prefix + ":issue"): "report.issue",
+        ("POST", issuance_prefix + ":revise"): "report.issue",
+        ("GET", issuance_prefix + "/history"): "report.read_history",
+        ("GET", issuance_prefix + "/issued.{extension}"): "report.read",
+    }
     assert (
         set(routes)
         == member_routes
+        | set(company_routes)
         | lifecycle_routes
         | roster_routes
         | report_routes
+        | set(issuance_routes)
         | {
             manager_assignment,
             manager_candidates,
@@ -295,6 +313,11 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         }
         | planning_routes
     )
+    for route, code in company_routes.items():
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is AccessLevel.PROJECT_PERMISSION
+        assert declaration.permission_code == code
     for route in lifecycle_routes:
         declaration = routes[route]
         assert declaration is not None
@@ -321,10 +344,22 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         assert declaration is not None
         assert declaration.level is AccessLevel.PROJECT_PERMISSION
         assert declaration.permission_code == (
-            "report.read_history"
+            "report.read"
+            if route
+            in {
+                ("GET", "/api/v1/projects/{project_id}/reports"),
+                ("GET", "/api/v1/projects/{project_id}/reports/{report_id}"),
+            }
+            else "report.read_history"
             if route in report_read_routes
             else "report.generate"
         )
+    # RPT-R24：新公開端點逐一對照最低權限；仍保留完整路由集合相等。
+    for route, permission in issuance_routes.items():
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is AccessLevel.PROJECT_PERMISSION
+        assert declaration.permission_code == permission
     declaration = routes[project_update]
     assert declaration is not None
     assert declaration.level is AccessLevel.PROJECT_PERMISSION

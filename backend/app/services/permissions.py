@@ -17,7 +17,7 @@ DOM-R69）。
 import uuid
 from dataclasses import dataclass, field
 
-from sqlalchemy import event, select
+from sqlalchemy import Select, event, select
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_request_effective_access_cache
@@ -217,21 +217,41 @@ def project_member_ids_with_permission(
     )
 
 
+def active_project_managers_statement() -> Select[
+    uuid.UUID, uuid.UUID, str | None, str
+]:
+    """DOM-R67／DOM-R97：可履責經理的唯一查詢母體。
+
+    只回傳名冊識別欄位；呼叫者仍須先驗證用途權限。管理台彙總和
+    成員保護共用啟用、已完成邀請條件，避免畫面誤判已有經理。
+    """
+    return (
+        select(
+            ProjectMember.project_id,
+            User.id.label("user_id"),
+            User.name_zh,
+            User.username,
+        )
+        .select_from(ProjectMember)
+        .join(User, User.id == ProjectMember.user_id)
+        .where(
+            ProjectMember.role == ProjectRole.MANAGER.value,
+            User.is_active.is_(True),
+            User.account_activation == "ready",
+        )
+    )
+
+
 def active_project_manager_ids(
     session: Session, *, project_id: uuid.UUID
 ) -> frozenset[uuid.UUID]:
-    """DOM-R67：專案中啟用的專案經理成員。"""
+    """DOM-R67：專案中啟用且已完成邀請的專案經理。"""
+    managers = active_project_managers_statement().subquery()
     with session.no_autoflush:
         return frozenset(
             session.scalars(
-                select(ProjectMember.user_id)
-                .join(User, User.id == ProjectMember.user_id)
-                .where(
-                    ProjectMember.project_id == project_id,
-                    ProjectMember.role == ProjectRole.MANAGER.value,
-                    User.is_active.is_(True),
-                    # DOM-R97：尚未接受邀請、不能登入的人不算可履責經理。
-                    User.account_activation == "ready",
+                select(managers.c.user_id).where(
+                    managers.c.project_id == project_id
                 )
             ).all()
         )

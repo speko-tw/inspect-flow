@@ -666,6 +666,9 @@ def seed(base: str, code: str) -> dict:
             "name": data["company"],
         },
     )
+    related_company = admin.call(
+        "POST", "/companies", {"name": data["related_company"]}
+    )
     work_scope = data.get("company_work_scope")
     if work_scope:
         # 承接工項是選填的文字欄位（DOM-R88），不是類別清單。
@@ -717,6 +720,18 @@ def seed(base: str, code: str) -> dict:
         )
         project_id = created["id"]
         projects[project["key"]] = project_id
+        # DOM-R84：明確選取示範公司，不以 client_name 推測或比對關係。
+        admin.call(
+            "PUT",
+            f"/projects/{project_id}/companies",
+            {
+                "expected_revision": 0,
+                "items": [
+                    {"role_key": "owner", "company_id": related_company["id"]},
+                    {"role_key": "contractor", "company_id": company["id"]},
+                ],
+            },
+        )
         for user_key, role_key in project["members"]:
             office.call(
                 "POST",

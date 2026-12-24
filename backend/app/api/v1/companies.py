@@ -248,6 +248,7 @@ class CompanyDeleteImpactResponse(BaseModel):
 
     employee_count: int
     report_project_count: int
+    project_company_count: int
     unfinished_assignments: int
     sole_project_manager: bool
     reference_count: int

@@ -4,6 +4,7 @@ import { Button } from '../../components/Button'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { FormError } from '../../ui/Form'
 import type { DeleteState } from './PhotoList'
+import { PhotoReportReferences } from './PhotoReportReferences'
 import { photoIdentity, targetOf } from './PhotoList'
 import type { CoverageItem, FieldPhoto } from './types'
 
@@ -41,22 +42,25 @@ export function PhotoDeleteZone({
       className="evidence-danger"
     >
       <h3 id="evidence-danger-title">危險操作</h3>
-      <div className="evidence-danger-row">
-        <p>刪除後這張照片不再計入「已拍幾張」，現場清單也看不到。</p>
-        <Button
-          aria-label={`刪除照片，${photoIdentity(photo)}`}
-          disabled={disabled || Boolean(confirming?.busy)}
-          onClick={(event) => {
-            trigger.current = event.currentTarget
-            onAsk(photo)
-          }}
-          type="button"
-          variant="danger"
-        >
-          刪除照片
-        </Button>
-      </div>
-      {confirming && (
+      <PhotoReportReferences photo={photo} />
+      {!photo.report_references?.length && (
+        <div className="evidence-danger-row">
+          <p>刪除後這張照片不再計入「已拍幾張」，現場清單也看不到。</p>
+          <Button
+            aria-label={`刪除照片，${photoIdentity(photo)}`}
+            disabled={disabled || Boolean(confirming?.busy)}
+            onClick={(event) => {
+              trigger.current = event.currentTarget
+              onAsk(photo)
+            }}
+            type="button"
+            variant="danger"
+          >
+            刪除照片
+          </Button>
+        </div>
+      )}
+      {confirming && !photo.report_references?.length && (
         <ConfirmBox
           busy={confirming.busy}
           cancelLabel="取消"

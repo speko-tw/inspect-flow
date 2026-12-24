@@ -31,8 +31,8 @@
   },
   {
     "file": "admin/CompanyDeleteAction.tsx",
-    "signature": "7f40ee29",
-    "reason": "刪除影響載入區的 live 容器：載入、讀取失敗與阻擋說明皆為畫面衍生狀態，不是操作結果；不因背景更新捲動",
+    "signature": "91945b8a",
+    "reason": "背景載入與讀取摘要，不因查詢進度捲動或聚焦；操作結果仍沿用 Notice。",
     "excerpt": "<div aria-live=\"polite\"> {impactLoading && <p role=\"status\">正在載入刪除影響…</p>} {impactError && ( <> <Notice variant=\"error\">{impactError}</Notice> <Button type=\"but"
   },
   {
@@ -678,6 +678,12 @@
     "excerpt": "<p className=\"notice notice-warning\" role=\"status\"> 照片目前無法讀取，請確認內業照片權限。 </p>"
   },
   {
+    "file": "admin/reports/ReportVersionPanel.tsx",
+    "signature": "88430a3f",
+    "reason": "核發確認框內的靜態提醒，由已載入的核對數量衍生，隨確認框一起揭露；不是操作結果。共用 Notice 沒有 warning 樣式",
+    "excerpt": "<p className=\"notice notice-warning\" role=\"note\"> 這份報告有 {detail.review_counts!.nonconforming}{' '} 個不符合，業主會看到。 要先改善請按「取消」。 </p>"
+  },
+  {
     "file": "admin/templates/MeasurementFieldEditor.tsx",
     "signature": "1bf738e",
     "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
@@ -1036,5 +1042,11 @@
     "signature": "b019550e",
     "reason": "IP-R35 項次計數膠囊：隨輸入持續更新的衍生狀態，以 polite 播報；每個按鍵不得捲動或搶走欄位焦點，貼上結果另由 Notice 負責",
     "excerpt": "<span className=\"point-grid__count\" aria-live=\"polite\"> 已填 {count}／{MAX_INSPECTION_POINTS} </span>"
+  },
+  {
+    "file": "admin/projects/ProjectCompanies.tsx",
+    "signature": "dc115d28",
+    "reason": "背景載入與讀取摘要，不因查詢進度捲動或聚焦；操作結果仍沿用 Notice。",
+    "excerpt": "<p role=\"status\">正在載入相關公司…</p>"
   }
 ]

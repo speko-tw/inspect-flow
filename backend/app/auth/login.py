@@ -53,7 +53,9 @@ def _lock_login_user(db: Session, user: User) -> User | None:
         return None
 
 
-def authenticate(db: Session, login: str, password: str) -> User | None:
+def authenticate(
+    db: Session, login: str, password: str, *, source_ip: str | None = None
+) -> User | None:
     """Verify ``login``/``password`` against a local account.
 
     Returns the matching ``User`` only when every one of AUT-R06's
@@ -106,6 +108,7 @@ def authenticate(db: Session, login: str, password: str) -> User | None:
                 "event": "auth.login_failed",
                 "user_id": user_id,
                 "reason": reason,
+                "source_ip": source_ip,
             },
         )
 
@@ -195,6 +198,7 @@ def authenticate(db: Session, login: str, password: str) -> User | None:
             "event": "auth.login_succeeded",
             "user_id": str(user.id),
             "reason": None,
+            "source_ip": source_ip,
         },
     )
 

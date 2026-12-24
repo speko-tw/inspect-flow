@@ -230,6 +230,7 @@ it('dirty公司不可刪除；成功刪除經離頁守衛回清單且不留舊�
         })
       : Response.json({
           employee_count: 0,
+          project_company_count: 0,
           report_project_count: 0,
           unfinished_assignments: 0,
           sole_project_manager: false,
@@ -298,6 +299,7 @@ it('刪除結果回報實體移除時，清單提示依實際結果呈現', asyn
           })
         : Response.json({
             employee_count: 0,
+            project_company_count: 0,
             report_project_count: 0,
             unfinished_assignments: 0,
             sole_project_manager: false,

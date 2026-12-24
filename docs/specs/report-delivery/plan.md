@@ -62,6 +62,20 @@ T3 透過 `report.name` 與 `report.text_fields` 將本報告文字提供給 Rep
 - 報告文字覆寫以 `report.text_fields["header.<source_path>"]`、`form.*`、`cover.*`、`application.*` 提供，僅投影公司／報告文字與專案表頭；不可覆寫來源結果、照片、鎖定編號或簽認值。缺少的選填來源輸出空值，不查詢即時資料猜值。
 - `ReportRenderError.code`／`photo_ids` 供 T2 記錄產製失敗、顯示問題照片與重試。T6 不寫 attempt／狀態、不產 PDF、不發布 Storage 檔案。正式版以相同固定資料重產，不能把預覽存檔直接改成已核發。
 
+## R4 後端切片（#905）
+
+`backend/tests/contract/test_route_access.py` 的精確路由清單同步新增核發、新版、歷史與正式下載四個端點，逐一驗證最低權限；保留完整集合相等與所有業務路由恰有一項權限宣告的檢查。
+
+既有 `test_evidence_mutations.py` 的組合守門案例同步 RPT-R16：只將報告引用下的人工內業整理改驗成功與稽核；刪除、其他原有拒絕及拒絕後資料／檔案不變的斷言保留。不可用移除拒絕案例代替新行為驗收。
+
+新增 migration 時同步測試 fixture 的現行完整 schema revision 清單（`backend/tests/db/conftest.py`），保持既有「現行資料表缺欄必須先拒絕」守門；`backend/tests/test_mail_release.py` 的精確 head 斷言同步新 revision，保留原有新表筆數與外呼斷言，不放寬歷史 migration 測試。
+
+R4 後端由 #905 同一 PR 承接 #909 的 API 部分：新增 `report_issuance` service／router、`report_references` checker、版次字母 helper，為 Report 加核發姓名快照與新版修訂說明欄位。沿用 `report_state` 的核發／取代／新版轉移及 `report_generation` 鎖序、快照 hash、並行上限；檔案 I/O 與最終 metadata 交易分離。只掛接照片 blob metadata，正式核發後使用現有交易後清理入口清除無引用預覽；沒有單筆刪除已核發版 API。web 與 #842 CLI 呼叫同一 checker 註冊入口。`require_report_write_project` 已接入共用 `require_project_writable(report=True)`：結案允許核發／新版，封存拒絕寫入；最終提交重取生命週期鎖後才依既有鎖序鎖來源。不得修改 #907 獨占的 report_records、report_selection、report_docx 或 frontend。
+
+此 PR 以 `Closes #905`、`Refs #909` 交付，不關閉 #909 或 #842。修訂說明選填、2000 字上限及終態核發 attempt 的保存為協調者判斷，可推翻；作廢缺口依 spec 的 R4 契約保留，不自行定義狀態。驗收由 `test_report_issuance.py`、`test_report_evidence_references.py` 及既有照片／狀態／稽核／路由契約測試覆蓋；真實 LibreOffice 與 UI 整合須各自留證，不能以 PDF 替身測試冒充。
+
+共用稽核契約的必要例外：CI 的 `test_event_catalog_matches_frontend_label_contract` 要求事件目錄與前端 fixture 完全相同。依工作單「必須動到時先最小化並在回報列出」，僅同步 `frontend/src/admin/audit-log/fixtures/audit-log-contract.json` 的三個新事件，以及 `auditLabels.ts` 的對應白話標籤與下拉分組；不修改報告畫面或其他前端流程。先補 fixture 重現缺標籤／分組的兩項測試失敗，再補標籤驗綠。
+
 ## 共用檔案與責任界線
 
 T1 實作檔案對應（#898，計畫調整）：模型為 `backend/app/models/reports.py`，
@@ -133,3 +147,49 @@ snapshot 及 attempt 的歷史資料保留；取消時 snapshot 中的 Storage �
 驗收包括 API 衝突／欄位／權限／cursor、來源唯讀、舊預覽固定文字、前端接續／還原／確認與錯誤、375／1280 深淺色真後端流程，另跑既有報告及全專案 gate。實際結果以工作單回報為準，不將本計畫當通過證據。
 
 R3 第 1 輪審查修正（#907）：重產前以 `report_selection` 共用函式對回目前來源並擋下對不回去的勾選（`report.selection_outdated`）、來源修訂雜湊縮到本報告範圍（#1145）、詳情與列表補齊原型欄位、表單鍵與樣板一致、輸入驗證與唯讀成員白話說明；前端拆出列表、詳情、欄位與編號組成元件，並移除只剩測試使用的舊產生元件與 `generateReport`。規格見 spec.md 的「R3 審查修正」。
+
+## R4 第 1 輪審查修正（#905）
+
+先一般 merge #1240，共用來源對回、報告範圍修訂雜湊與字母版次；核發請求必填使用者核對的 `expected_snapshot_id`，不符僅回 `report.preview_changed`。新版以共用 resolver 改寫可對回的來源，失效照片等問題在回應列出，產製前仍由同一守門阻擋。兩個來源 scope 測試分別證明無關任務異動可核發、收錄內容異動必須重產。
+
+正式檔／副本清理先查 DB 引用，涵蓋 commit 已生效但回覆中斷；孤兒檔盤點識別所有報告與樣板引用。照片副本競態只回可重試 409，不標預覽過期；遺失副本在檔案階段準備新鍵，最後 CAS 掛接。維運重產依 field-evidence D21／FEV-AC31 與 #95 裁定，不因已核發引用而跳過，保留其他既有狀態守門；#842 舊驗收矛盾於該 issue 留言說明，不代為關閉。
+
+新增 `test_report_issuance_revision.py` 驗證複查前後出新版、失效照片阻擋、重選後正式 DOCX 判定／實測／圖片完整；既有 issuance 測試補核對識別、提交回覆中斷、共用副本競態與修復、錯誤碼、空白修訂說明及盤點正向孤兒探針。SQLite 專用 timeout 鎖探針不宣稱 PostgreSQL API 驗收；CI PostgreSQL 分片僅測 `tests/db`。
+
+合併 main（#1239、#1243）後，migration 保留單一鏈 `b1108a1e0001 → b0907a1e0001 → b1223a0922001 → c905a1e00001`；核發／新版 router 與 service 均接共用生命週期守門。核發最終提交在來源細鎖之前取得生命週期共享交易鎖；轉檔期間可結案／封存，封存後最終提交拒絕且不另寫失敗 metadata、不標預覽過期。新增真 API 狀態切換與讀取既有正式檔回歸；所有驗收以整合後 head 重跑。
+
+R4 收尾再合併 #1240 的 a31c88e：沿用新的來源落差判定、命名確認與報告列鎖入口。核發最終提交先取生命週期鎖，再按 UUID 排序鎖新版與前版報告列，之後才取來源／專案／系列鎖，避免新版取代與前版編修反向等待；既有檔案 I/O 仍在寫入交易外。以真 API 回歸追蹤新舊報告列皆早於來源鎖，並重驗產製／新版、schema、路由與稽核契約。
+
+核發轉檔期間若由另一人成功重產預覽，最終取得報告列鎖後也比對核對識別，回同一 `report.preview_changed`；不將該情境當成來源過期、不寫失敗 attempt，保留另一人的新預覽及成功紀錄。以兩個真實登入使用者的 API 重現紅→綠。
+
+
+### T10 核發畫面（#909）
+
+在 #1238 核發 API 與 #1240 報告表單上，以 ReportVersionPanel 串接核發、修訂說明與版次歷史；ReportDetailView／ReportList 保留原表單與產生流程。查閱人員入口接現行核發版清單與固定詳情；照片刪除／替換旁顯示正式引用報告。同步手冊、Q&A、DEMO 核發驗收腳本，驗證建立、產生、兩次核發與舊版被取代，以及正式雙檔內容與無浮水印。360／375／1280 深淺色與結果區塊位置須另以真後端 Chrome 驗收。
+
+## R4 第 2 輪審查修正（#905）
+
+已合併 main 的 #1240；本輪先保留既有 migration；第 3 輪依協調者工作單整合 #1241，改接 `b0907a1e0001 → b1223a0922001 → c905a1e00001`。
+
+1. 新版保留勾選建立時間。以真實標準編修、重查作答、照片上傳、完成及報告 API 驗收核發 A → 新增不符合項次 → 出新版後必須重新確認；並驗先出新版再重查、直接重產草稿。盤點所有 `ReportSelection` 建立點：新版複製須保留基準；使用者明確儲存挑選的重建則是新的確認基準；自然鍵 remap 就地更新、不重建時間。
+2. 一般查驗報告的共用來源排除改善複查照片；以真 API 補傳後仍可核發，驗挑選、照片計數、真 DOCX 內容與正式引用；一般查驗照片異動仍標過期。此範圍澄清為協調者判斷，可推翻，#1170 另讀改善照片。
+3. 核發報告列鎖後先查終態，同時核發的後者回 `report.already_issued` 且不取來源鎖。產製成功、失敗與租約回收均先鎖報告列；成功收尾再來源 → 專案 → attempt，失敗／回收為報告 → attempt。新版為報告 → 系列；捨棄為報告 → 專案 → 系列；表單、編號與挑選為報告 → 專案 → 其餘寫入。核發舊新版報告列依 UUID 排序後才鎖來源 → 專案 → 系列，生命週期寫入守門保持最外層。
+
+驗收使用 `test_report_review_round2.py`、`test_report_issuance.py` 與既有受影響的產製、來源落差、狀態、引用和專案生命週期測試；只跑受影響測試與靜態檢查。真實 PostgreSQL 死鎖驗收需 PostgreSQL 測試網址；沒有網址時標 NOT_RUN，鎖序追蹤不能冒充 PostgreSQL 實測。推送後完整檢查由 CI 承接，本輪不等待 CI。
+
+同輪補充：核發照片錯誤沿用產製的逐張位置說明。先重現遺失照片時的 `photos: []`，再以真 Storage 遺失與損壞兩種情境驗核發與同草稿重產的 422 完整 payload 一致，含照片 ID、查核項目與總覽位置，核發失敗不發布正式檔。
+
+
+### #909 第 1 輪驗收
+
+協調者判斷，可推翻。先針對回應遺失三種讀回結果、錯誤分類、新版衝突與詳情工作版錯誤補失敗測試，再驗證真後端已提交後中斷核發／新版回應。#1238 的第 2 輪 `880de8e` 推送後已再次正常合併；詳情工作版與安全現行版導覽的 API 缺口在本分支修正。原型缺少的確認資訊、狀態說明、下載命名與手機集中操作一併補上。照片更正先以真畫面驗兩路：逐張取消照片目前無入口，列缺口；重新查核、補拍、完成後再出新版重選已走通，才同步文案。只跑受影響測試及靜態檢查；完整 gate 與推送後 CI 交協調者追蹤。
+
+本輪修正檔案含 `ReportVersionPanel`、`ReportDetailView`、`ReportWorkspace`、`ReportList`、`ProjectSectionShell` 的生命週期同步、`PhotoReportReferences`、詳情 DTO／`report_delivery` 與相應測試、手冊及 DEMO 驗收腳本；均為 #909 的核發／狀態／安全導覽與照片說明修正，不新增 migration 或樣板管理。
+
+### #909 第 2 輪驗收
+
+協調者判斷，可推翻。重新產生的進行中、成功與失敗說明移入核發操作區，成功後焦點留在訊息；封存拒絕時在原處說明這次沒有核發或建立新版。「新版草稿已建立」只在尚未產生預覽的草稿階段顯示。進行中文字依操作種類決定，「新版進行中」只認版次高於目前這一版的草稿，重新整理一併重抓歷史；重新產生以專屬旗標顯示「產生中」，核發與出新版期間不顯示。詳情與清單共用 `report.read_history` 條件決定是否帶工作版狀態（RPT-R24）。內建樣板以共用函式顯示「系統內建報告樣板」，自訂樣板照實顯示；除核發確認框外，報告清單、表單與詳情沒有顯示樣板名稱的位置。
+
+## R4 第 3 輪整合（#905，協調者工作安排）
+
+一般 merge main 與 #1241 專案公司分支，保留兩邊 router、公開稽核事件與 schema 守門。migration 單鏈為 `b1108a1e0001 → b0907a1e0001 → b1223a0922001 → c905a1e00001`；郵件發版測試採固定已發布 v0.7.6 基準，不以開發 HEAD 改寫歷史。核發／新版／來源雜湊與過期判定沿用既有契約，逐項整合回歸；本輪不新增功能。

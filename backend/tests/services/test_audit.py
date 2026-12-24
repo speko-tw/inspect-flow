@@ -264,6 +264,9 @@ def test_alg_ac19_to_ac24_two_layer_event_catalog():
             "company_role_change_reason",
             "planned_start_date",
             "planned_completion_date",
+            "companies",
+            "company_revision",
+            "company_names",
         },
         "project_member.assignment_denied": {
             "project_id",
@@ -350,6 +353,9 @@ def test_project_scoped_catalog_covers_all_project_event_families():
         "report.generation_failed",
         "report.form_updated",
         "report.document_number_updated",
+        "report.issued",
+        "report.revision_created",
+        "report.superseded",
         "report.draft_discarded",
     }
     project_entities = {

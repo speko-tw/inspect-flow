@@ -56,6 +56,12 @@ export interface LayerRender {
 
 /** 現場視圖的一張照片（只含有效照片）。 */
 export interface FieldPhoto {
+  /** RPT-R16：正式報告引用者；草稿不鎖定刪除與現場版替換。 */
+  report_references?: {
+    report_id: string
+    document_number: string
+    revision_label: string
+  }[]
   id: string
   item_id: string
   is_overview: boolean

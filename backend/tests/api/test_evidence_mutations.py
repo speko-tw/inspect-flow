@@ -273,7 +273,7 @@ def test_mutation_status_matrix_and_priority(read_world):
 
 
 def test_photo_locks_rejection_does_not_change_rows_or_files(read_world):
-    """AC15：作廢、報告引用、已刪除依序守門，未註冊則可修改。"""
+    """AC15／RPT-R16：保留拒絕守門，核發引用允許人工內業整理。"""
     from app.services import evidence_office as office
 
     w = read_world
@@ -299,7 +299,6 @@ def test_photo_locks_rejection_does_not_change_rows_or_files(read_world):
             responses = [
                 w["field"].patch(url, json={"caption": "不允許"}),
                 w["admin"].delete(url),
-                w["admin"].put(f"{url}/office-version", json={}),
             ]
             for response in responses:
                 assert response.status_code == 409, response.text
@@ -310,6 +309,22 @@ def test_photo_locks_rejection_does_not_change_rows_or_files(read_world):
                     "reason": reason
                 }
             assert _state(w) == before
+            office_response = w["admin"].put(f"{url}/office-version", json={})
+            if reason == "referenced_by_report":
+                # R4 明定可整理 OFFICE；拒絕操作的不變性已於上面驗證，
+                # 正式文件與封存 blob 不變另由 R4 真引用整合測試守住。
+                assert office_response.status_code == 200, office_response.text
+                assert office_response.json()["id"] == photo["id"]
+                assert len(_events(w, photo, "office_version_edited")) == 1
+                after = _state(w)
+                assert after["photos"] == before["photos"]
+                assert len(after["files"]) == len(before["files"])
+            else:
+                assert office_response.status_code == 409, office_response.text
+                assert office_response.json()["error"]["details"] == {
+                    "reason": reason
+                }
+                assert _state(w) == before
         row.deleted_at = row.deleted_by = None
         db.commit()
         office.register_report_reference_checker(None)

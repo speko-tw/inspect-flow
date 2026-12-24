@@ -2379,3 +2379,124 @@ def test_selection_change_and_regeneration_do_not_deadlock(world):
     finally:
         holder.close()
     assert response.status_code == 200, response.text
+
+
+def test_workflow_inclusion_uses_snapshot_items_on_database_backend(world):
+    """#1248：雙資料庫執行 JSON 聚合，草稿不能提前納入未輸出項目。"""
+    from app.services.project_workflow_summary import (
+        count_unreported_completed_tasks,
+    )
+    from app.services.report_selection import save_report_selections
+    from tests.services.test_report_selection import (
+        _workflow_generated_snapshot,
+    )
+
+    session, actor, *_ = world
+    sources = _report_generation_world(session, actor)
+    report = sources["report"]
+    project_id = sources["project"].id
+    selections = _report_generation_selections(sources)
+    save_report_selections(session, report.id, actor.id, selections)
+    _workflow_generated_snapshot(session, report, actor)
+    queries = []
+
+    def collect(_conn, _cursor, statement, parameters, *_args):
+        if statement.lstrip().upper().startswith("SELECT"):
+            queries.append((statement, parameters))
+
+    def count(expected):
+        queries.clear()
+        assert (
+            count_unreported_completed_tasks(session, project_id) == expected
+        )
+        assert len(queries) == 1
+
+    event.listen(session.get_bind(), "before_cursor_execute", collect)
+    try:
+        count(0)
+        sources["recheck_item"].needs_reinspection = False
+        session.flush()
+        count(1)
+        selections.append(
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": sources["recheck_item"].id,
+                "selected": True,
+            }
+        )
+        save_report_selections(session, report.id, actor.id, selections)
+        count(1)
+        _workflow_generated_snapshot(session, report, actor)
+        count(0)
+    finally:
+        event.remove(session.get_bind(), "before_cursor_execute", collect)
+    statement, parameters = queries[-1]
+    dialect = session.get_bind().dialect.name
+    prefix = (
+        "EXPLAIN (FORMAT JSON) "
+        if dialect == "postgresql"
+        else "EXPLAIN QUERY PLAN "
+    )
+    plan = session.connection().exec_driver_sql(prefix + statement, parameters)
+    rows = plan.all()
+    assert rows
+    # PostgreSQL 的相關子查詢會形成 SubPlan；SQLite 直接標示 CORRELATED。
+    assert "SubPlan" not in str(rows)
+    assert "CORRELATED" not in str(rows)
+
+
+def test_issuance_metadata_roundtrip_after_populated_project_companies(world):
+    """整合鏈保留正式報表與公司關係，姓名欄不回填猜測值。"""
+    from app.models import ProjectCompany, ProjectCompanySet
+
+    session, actor, project, *_ = world
+    report = _draft(world)
+    _issue(world, report)
+    session.add_all(
+        [
+            ProjectCompanySet(project_id=project.id, revision=1),
+            ProjectCompany(
+                project_id=project.id,
+                role_key="owner",
+                company_id=actor.company_id,
+                created_by=actor.id,
+                updated_by=actor.id,
+            ),
+        ]
+    )
+    session.commit()
+    engine = session.get_bind()
+    session.close()
+    cfg = Config(str(_CONFIG))
+    command.downgrade(cfg, "b1223a0922001")
+
+    def preserved_rows():
+        with engine.connect() as connection:
+            return {
+                table: connection.execute(text(query)).all()
+                for table, query in {
+                    "reports": "SELECT id, status, snapshot_id FROM reports",
+                    "companies": "SELECT id, name FROM companies",
+                    "relations": (
+                        "SELECT project_id, role_key, company_id "
+                        "FROM project_companies"
+                    ),
+                    "revision": "SELECT * FROM project_company_sets",
+                    "snapshots": (
+                        "SELECT id, snapshot_sha256 FROM report_snapshots"
+                    ),
+                }.items()
+            }
+
+    baseline = preserved_rows()
+    assert all(baseline.values())
+    for target in ("head", "b1223a0922001", "head"):
+        if target == "head":
+            command.upgrade(cfg, target)
+            with engine.connect() as connection:
+                assert connection.execute(
+                    text("SELECT issued_by_name, revision_note FROM reports")
+                ).one() == (None, None)
+        else:
+            command.downgrade(cfg, target)
+        assert preserved_rows() == baseline
