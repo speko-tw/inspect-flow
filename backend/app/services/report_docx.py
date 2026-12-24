@@ -1624,23 +1624,46 @@ def _render_builtin_report(
     return document
 
 
+_TEMPLATE_PROPERTIES = (
+    "author",
+    "last_modified_by",
+    "subject",
+    "keywords",
+    "comments",
+    "category",
+    "content_status",
+)
+_TEMPLATE_APP_PROPERTIES = {"Company", "Manager", "Template", "HyperlinkBase"}
+# 自訂屬性，以及印著樣板第一頁的檔案縮圖。
+_TEMPLATE_PARTS = ("/custom-properties", "/metadata/thumbnail")
+
+
 def _clear_template_identity(document, model) -> None:
-    """正式檔會交給業主，不帶出製作樣板的人與公司；標題改用報告名稱。"""
+    """正式檔會交給業主，不帶出樣板檔案自己的屬性；標題改用報告名稱。"""
     report = model.get("report", {})
     properties = document.core_properties
-    properties.author = ""
-    properties.last_modified_by = ""
+    for name in _TEMPLATE_PROPERTIES:
+        setattr(properties, name, "")
     properties.title = _text(
         report.get("name") or report.get("document_number")
     )[:200]
-    for part in document.part.package.iter_parts():
+    package = document.part.package
+    for key, relationship in list(package.rels.items()):
+        if relationship.reltype.endswith(_TEMPLATE_PARTS):
+            del package.rels[key]
+    for part in package.iter_parts():
         if part.partname != "/docProps/app.xml":
             continue
         root = parse_xml(part.blob)
         for element in list(root):
-            if etree.QName(element).localname in {"Company", "Manager"}:
+            if etree.QName(element).localname in _TEMPLATE_APP_PROPERTIES:
                 root.remove(element)
         part._blob = serialize_part_xml(root)
+    # 封面範本常把主旨、公司等屬性連到內文；屬性清空後要解除連結，否則
+    # Word 開檔時會用空值蓋掉頁面上原有的文字。
+    for part in _parts(document):
+        for binding in list(part._element.iter(qn("w:dataBinding"))):
+            binding.getparent().remove(binding)
 
 
 def _watermarks(document):

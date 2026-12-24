@@ -10,6 +10,7 @@ import pytest
 from docx import Document
 from docx.enum.section import WD_ORIENT, WD_SECTION
 from docx.enum.text import WD_BREAK
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm
 
@@ -392,3 +393,81 @@ def test_internal_marks_do_not_reach_the_delivered_file():
         for name in archive.namelist():
             if name.endswith(".xml"):
                 assert b"inspection-" not in archive.read(name), name
+
+
+def test_output_drops_the_template_authors_descriptive_properties():
+    """主旨、關鍵字等是製作者自己填的，也不帶進正式檔。"""
+    document = Document()
+    _form(document)
+    properties = document.core_properties
+    for name in ("subject", "keywords", "comments", "category"):
+        setattr(properties, name, f"樣板{name}")
+    properties.content_status = "樣板狀態"
+    # Word 封面範本會把主旨等屬性連到內文；不解除連結，開檔時會變空白。
+    control = OxmlElement("w:sdt")
+    settings = OxmlElement("w:sdtPr")
+    settings.append(OxmlElement("w:dataBinding"))
+    content = OxmlElement("w:sdtContent")
+    content.append(deepcopy(document.paragraphs[-1]._p))
+    control.append(settings)
+    control.append(content)
+    document.paragraphs[-1]._p.addnext(control)
+    raw = _add_document_properties(_docx_bytes(document))
+
+    output = BytesIO()
+    _render(raw).save(output)
+
+    with ZipFile(output) as archive:
+        names = archive.namelist()
+        metadata = "".join(
+            archive.read(name).decode()
+            for name in names
+            if name.startswith("docProps/") and name.endswith(".xml")
+        )
+        body = archive.read("word/document.xml").decode()
+        links = archive.read("_rels/.rels").decode()
+        types = archive.read("[Content_Types].xml").decode()
+    assert "樣板" not in metadata
+    assert "docProps/custom.xml" not in names
+    assert "custom-properties" not in links + types
+    assert "w:dataBinding" not in body
+
+
+def _add_document_properties(content: bytes) -> bytes:
+    """補上 python-docx 不會寫的自訂屬性與範本名稱。"""
+    custom = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Properties xmlns="http://schemas.openxmlformats.org/'
+        'officeDocument/2006/custom-properties" xmlns:vt="http://'
+        "schemas.openxmlformats.org/officeDocument/2006/"
+        'docPropsVTypes"><property fmtid="{D5CDD505-2E9C-101B-9397-'
+        '08002B2CF9AE}" pid="2" name="樣板客戶"><vt:lpwstr>樣板'
+        "</vt:lpwstr></property></Properties>"
+    )
+    output = BytesIO()
+    with ZipFile(BytesIO(content)) as source, ZipFile(output, "w") as target:
+        for name in source.namelist():
+            text = source.read(name)
+            if name == "docProps/app.xml":
+                text = text.replace(
+                    b"</Properties>",
+                    "<Template>樣板路徑.dotx</Template></Properties>".encode(),
+                )
+            elif name == "_rels/.rels":
+                text = text.replace(
+                    b"</Relationships>",
+                    b'<Relationship Id="rIdCustom" Type="http://schemas.'
+                    b"openxmlformats.org/officeDocument/2006/relationships/"
+                    b'custom-properties" Target="docProps/custom.xml"/>'
+                    b"</Relationships>",
+                )
+            elif name == "[Content_Types].xml":
+                text = text.replace(
+                    b"</Types>",
+                    b'<Override PartName="/docProps/custom.xml" '
+                    b'ContentType="application/vnd.openxmlformats-'
+                    b'officedocument.custom-properties+xml"/></Types>',
+                )
+            target.writestr(name, text)
+        target.writestr("docProps/custom.xml", custom)
+    return output.getvalue()
