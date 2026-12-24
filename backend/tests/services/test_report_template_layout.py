@@ -230,9 +230,8 @@ def test_example_template_passes_the_check_and_prints_each_item():
     """手冊教學用的示範樣板必須通過檢查，且每個查核項目各成一頁。"""
     content = build_example_template()
     assert build_example_template() == content
-    names = {
-        field["name"] for field in check_template(content)["mapping"]["fields"]
-    }
+    check_template(content)
+    names = {field["name"] for field in template_mapping(content)["fields"]}
     assert {
         "工程名稱",
         "分項",
