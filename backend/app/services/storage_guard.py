@@ -11,6 +11,15 @@ from app.storage.lock import StorageLockTimeoutError, shared_deletion_lock
 _RETRY_AFTER_SECONDS = "5"
 
 
+def storage_busy_error() -> APIError:
+    """備份持有儲存鎖時回給呼叫端的可重試 503。"""
+    return APIError(
+        ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
+        503,
+        headers={"Retry-After": _RETRY_AFTER_SECONDS},
+    )
+
+
 @contextmanager
 def deletion_guard() -> Iterator[None]:
     """線上備份進行中時，刪檔端等鎖；逾時回可重試的 503，不動任何檔案。"""
@@ -18,11 +27,7 @@ def deletion_guard() -> Iterator[None]:
         with shared_deletion_lock():
             yield
     except StorageLockTimeoutError:
-        raise APIError(
-            ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
-            503,
-            headers={"Retry-After": _RETRY_AFTER_SECONDS},
-        ) from None
+        raise storage_busy_error() from None
 
 
 def guarded[F: Callable[..., Any]](function: F) -> F:

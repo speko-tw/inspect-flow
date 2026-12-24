@@ -45,6 +45,7 @@ from app.services.report_state import (
     lock_report_row,
     rename_document,
 )
+from app.services.storage_guard import deletion_guard
 
 router = APIRouter(tags=["report-records"])
 _DB = Depends(get_db, scope="function")
@@ -1061,32 +1062,35 @@ def discard_project_report(
     from app.storage import LocalStorage, get_storage_settings
 
     _authorize(db, project_id, user)
-    report = _lock_record(db, project_id, report_id)
-    _lock_project(db, project_id)
-    _reject_generating(report, "捨棄草稿")
-    before = report.status
-    try:
-        keys = cancel_draft(db, report, actor_id=user.id)
-    except ReportStateError as exc:
-        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 409) from exc
-    record_audit_event(
-        db,
-        "report.draft_discarded",
-        entity_id=report.id,
-        before={"status": before},
-        after={"status": "CANCELLED"},
-        project_id=project_id,
-    )
-    db.commit()
-    storage = LocalStorage(get_storage_settings().root)
-    for key in keys:
+    # #1271：提交與刪預覽檔須與線上備份互斥（取鎖在任何資料列鎖之前，
+    # 放鎖在刪檔之後）；備份進行中回可重試的 503，不動任何檔案。
+    with deletion_guard():
+        report = _lock_record(db, project_id, report_id)
+        _lock_project(db, project_id)
+        _reject_generating(report, "捨棄草稿")
+        before = report.status
         try:
-            storage.delete(UUID(key))
-        except (OSError, ValueError):
-            # 已取消的產物立即不可下載；殘檔留給完整性盤點處理。
-            import logging
+            keys = cancel_draft(db, report, actor_id=user.id)
+        except ReportStateError as exc:
+            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 409) from exc
+        record_audit_event(
+            db,
+            "report.draft_discarded",
+            entity_id=report.id,
+            before={"status": before},
+            after={"status": "CANCELLED"},
+            project_id=project_id,
+        )
+        db.commit()
+        storage = LocalStorage(get_storage_settings().root)
+        for key in keys:
+            try:
+                storage.delete(UUID(key))
+            except (OSError, ValueError):
+                # 已取消的產物立即不可下載；殘檔留給完整性盤點處理。
+                import logging
 
-            logging.getLogger(__name__).warning("取消報告的預覽清理失敗")
+                logging.getLogger(__name__).warning("取消報告的預覽清理失敗")
     return {"status": "CANCELLED"}
 
 
