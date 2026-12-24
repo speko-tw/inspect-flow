@@ -369,12 +369,12 @@ def test_partial_rpt_r03_selection_omits_result_measurement_and_photo(env):
         ],
     )
     assert saved.status_code == 200, saved.text
-    detail = env['client'].get(env['base']).json()
+    detail = env["client"].get(env["base"]).json()
     assert any(
-        row['selection_type'] == 'evidence_caption'
-        and row['source_record_id'] == str(world['photo'].id)
-        and row['selected'] is False
-        for row in detail['selections']
+        row["selection_type"] == "evidence_caption"
+        and row["source_record_id"] == str(world["photo"].id)
+        and row["selected"] is False
+        for row in detail["selections"]
     )
 
     response = _generate(env)
