@@ -188,6 +188,8 @@ export interface ReportDetail extends ReportRecord {
     location_text: string | null
     completed_at: string | null
     eligible?: boolean
+    /** 任務的檢查層級；二級（spot_check）報告目前沿用一級格式。 */
+    inspection_level?: string
   }[]
   preview_form: {
     name?: string | null

@@ -194,6 +194,13 @@ export default function ReportForm({
           回到報告列表
         </button>
       </header>
+      {detail.coverage.some(
+        (item) => item.inspection_level === 'spot_check',
+      ) && (
+        <Notice variant="info" autoReveal={false}>
+          這份報告會用承攬方的自主檢查表格式；監造用的抽查紀錄表尚未提供。
+        </Notice>
+      )}
       <form
         className="report-form"
         onKeyDown={blockImeEnter}
