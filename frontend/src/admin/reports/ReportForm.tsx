@@ -60,6 +60,8 @@ export default function ReportForm({
   const [conflict, setConflict] = useState(false)
   const [failure, setFailure] = useState<GenerationFailure | null>(null)
   const [fieldError, setFieldError] = useState('')
+  // RPT-R10：流水號和別份相同、只有前綴或樓層不同；只提醒，不擋儲存。
+  const [sameSerial, setSameSerial] = useState('')
   const guard = useSubmitGuard()
   const numberProbe = useRef(0)
   const active = useRef(true)
@@ -254,11 +256,13 @@ export default function ReportForm({
                 void api
                   .checkDocumentNumber(projectId, detail.id, number)
                   .then((result) => {
-                    if (version === numberProbe.current && result.conflict) {
+                    if (version !== numberProbe.current) return
+                    if (result.conflict) {
                       setFieldError(
                         `這個專案已用了「${result.document_number}」，請換一個編號。`,
                       )
                     }
+                    setSameSerial(result.same_serial_number ?? '')
                   })
                   .catch(() => {
                     /* 儲存仍由伺服器完整覆核。 */
@@ -268,6 +272,7 @@ export default function ReportForm({
                 setNumber(event.target.value)
                 numberProbe.current += 1
                 setFieldError('')
+                setSameSerial('')
               }}
             />
           </label>
@@ -277,6 +282,12 @@ export default function ReportForm({
           {fieldError && (
             <Notice variant="error" id="report-number-error">
               {fieldError}
+            </Notice>
+          )}
+          {sameSerial && (
+            <Notice variant="info">
+              {`流水號和「${sameSerial}」相同，只有前綴或樓層範圍不同。` +
+                '確定要用可以直接儲存。'}
             </Notice>
           )}
           {highNumber && (
@@ -299,6 +310,7 @@ export default function ReportForm({
                 setRevision(result.form_revision)
                 setNumber(result.document_number)
                 setSavedNumber(result.document_number)
+                setSameSerial('')
               }}
             />
           )}

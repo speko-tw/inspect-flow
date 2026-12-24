@@ -1153,12 +1153,18 @@ def check_document_number(
     db: Session = _DB,
     user: User = _USER,
 ) -> dict:
-    """提供即時重複提示；儲存時仍須持專案鎖重驗，不能當保留號碼。"""
-    from app.services.report_numbering import number_key
+    """提供即時重複提示；儲存時仍須持專案鎖重驗，不能當保留號碼。
+
+    ``same_serial_number`` 是代碼、類型、流水號都相同，只有前綴或樓層
+    不同的既有編號（RPT-R10）；只供提醒，不影響能否儲存。
+    """
+    from app.services.report_numbering import number_key, serial_key
 
     _authorize(db, project_id, user)
     report = _record(db, project_id, report_id)
     number = None
+    same_serial = None
+    serial = serial_key(value)
     # 與正式儲存共用 Unicode 比較鍵，不讓資料庫 collation 決定全半形。
     for candidate in db.scalars(
         select(ReportSeries.document_number).where(
@@ -1170,7 +1176,14 @@ def check_document_number(
         if number_key(candidate) == number_key(value):
             number = candidate
             break
-    return {"conflict": number is not None, "document_number": number}
+        if serial is not None and serial_key(candidate) == serial:
+            same_serial = candidate
+    return {
+        "conflict": number is not None,
+        "document_number": number,
+        # 完全重複時已有明確錯誤，不再疊加提醒。
+        "same_serial_number": None if number is not None else same_serial,
+    }
 
 
 class ReportSelectionsBody(BaseModel):
