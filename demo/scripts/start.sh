@@ -12,6 +12,14 @@ DB_FILE="$DEMO_WORK_DIR/demo.db"
 DB_URL="sqlite:///$DB_FILE"
 HTTPS=0
 SEED_ONLY=0
+# DEMO_PROFILE=trial：只載入 DEMO-D、DEMO-E 與相關範本；預設 full
+# 載入全部資料，供自動測試使用。
+SEED_ARGS=()
+case "${DEMO_PROFILE:-full}" in
+  full) ;;
+  trial) SEED_ARGS=(--profile trial) ;;
+  *) echo "DEMO_PROFILE 只能是 full 或 trial" >&2; exit 2 ;;
+esac
 case "${1:-}" in
   --https) HTTPS=1 ;;
   --https-local) HTTPS=2 ;;
@@ -91,7 +99,8 @@ curl -fsS "http://127.0.0.1:$BACKEND_PORT/api/v1/version" \
 if [ "$SEED_ONLY" = 1 ]; then
   "$REPO/backend/.venv/bin/python" "$HERE/seed.py" \
     --base "http://127.0.0.1:$BACKEND_PORT" --code="$CODE" \
-    --out "$DEMO_WORK_DIR/seed-result.json"
+    --out "$DEMO_WORK_DIR/seed-result.json" \
+    ${SEED_ARGS[@]+"${SEED_ARGS[@]}"}
   trap - EXIT
   echo "示範資料已建立：$DEMO_WORK_DIR/seed-result.json"
   exit 0
@@ -152,7 +161,8 @@ curl -fsS ${CURL_OPTS[@]+"${CURL_OPTS[@]}"} \
 
 "$REPO/backend/.venv/bin/python" "$HERE/seed.py" \
   --base "http://127.0.0.1:$BACKEND_PORT" --code="$CODE" \
-  --out "$DEMO_WORK_DIR/seed-result.json"
+  --out "$DEMO_WORK_DIR/seed-result.json" \
+  ${SEED_ARGS[@]+"${SEED_ARGS[@]}"}
 trap - EXIT
 
 cat <<MESSAGE

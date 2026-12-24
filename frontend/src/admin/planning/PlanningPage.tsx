@@ -1195,6 +1195,7 @@ function PlanningContent({
           canRead={allowed('inspection_result.read')}
           canFollowUp={allowed('inspection_result.follow_up')}
           canCorrect={allowed('inspection_task.correct')}
+          canReadHistory={allowed('inspection_result.read_history')}
           canReadPhotos={allowed('evidence.read')}
         />
       </>
@@ -1223,6 +1224,10 @@ function PlanningContent({
         <OfficeEvidencePage
           canEdit={photoCapabilities.canEdit}
           canDelete={photoCapabilities.canDelete}
+          canReadHistory={
+            viewerPermissions === undefined ||
+            viewerPermissions.includes('evidence.read_history')
+          }
           taskStatus={routeTask.status}
           planArchived={planArchived}
           items={routeTask.items}

@@ -152,11 +152,18 @@ function ProgressList({
   const { user } = useCurrentUser()
   const navigate = useNavigate()
   const key = `${user.id}:${projectId}:${filter}`
+  // ADM-R44：從詳情返回時，第一次繪製就放回已載入的卡片，頁面夠高
+  // 才捲得到原位置。這裡只讀不清除標記，StrictMode 重複執行才會一致。
+  const [returned] = useState(() => {
+    const value = detailReturnKeys.has(key) ? listMemory.get(key) : undefined
+    return value ? { key, value } : null
+  })
+  const pendingRestore = useRef(returned)
   const [listEntry, setListEntry] = useState<{
     key: string
     value: ListState
-  } | null>(null)
-  const [loadedKey, setLoadedKey] = useState('')
+  } | null>(returned)
+  const [loadedKey, setLoadedKey] = useState(returned?.key ?? '')
   const [errorEntry, setErrorEntry] = useState<{
     key: string
     value: 'forbidden' | 'other'
@@ -205,23 +212,17 @@ function ProgressList({
 
   useEffect(() => {
     // 路由或篩選觸發的重讀，不能繼承上次手動載入更多的身分。
-    const restore = detailReturnKeys.delete(key)
-    const saved = restore ? listMemory.get(key) : null
-    if (saved) {
-      let active = true
-      const frame = requestAnimationFrame(() => {
-        if (!active) return
-        setListRetryKey('')
-        setListEntry({ key, value: saved })
-        setErrorEntry(null)
-        setLoadedKey(key)
-        window.scrollTo(0, saved.scrollY)
-      })
-      return () => {
-        active = false
-        cancelAnimationFrame(frame)
-      }
+    detailReturnKeys.delete(key)
+    const saved = pendingRestore.current
+    if (saved?.key === key) {
+      // 換頁時 App 會先捲到頂端，下一個影格再還原才不會被蓋掉。
+      const frame = requestAnimationFrame(() =>
+        window.scrollTo(0, saved.value.scrollY),
+      )
+      return () => cancelAnimationFrame(frame)
     }
+    // 換過篩選就不再還原；切回來要重新讀取。
+    pendingRestore.current = null
     listMemory.delete(key)
     let active = true
     listProgressTasks(projectId, filter)
@@ -454,11 +455,17 @@ function ProgressDetail({
   const back = `${base}/progress${filter === 'all' ? '' : `?status=${filter}`}`
   const { user } = useCurrentUser()
   const key = `${user.id}:${projectId}:${filter}`
+  const leaving = useRef(false)
   useEffect(() => {
+    leaving.current = false
     return () => {
       // 返回清單時 effect 會先消耗標記；
-      // 離開詳情則清除殘留。
-      queueMicrotask(() => detailReturnKeys.delete(key))
+      // 離開詳情則清除殘留。StrictMode 會先模擬一次卸載，
+      // 那時還在詳情，不能清掉剛從清單帶來的標記。
+      leaving.current = true
+      queueMicrotask(() => {
+        if (leaving.current) detailReturnKeys.delete(key)
+      })
     }
   }, [key])
   useEffect(() => {

@@ -112,7 +112,8 @@ def test_demo_accounts_cover_fixed_role_and_management_right_identities():
 
     assert project_roles == {
         "admin": [],
-        "office": ["manager", "manager", "manager"],
+        # DEMO-E 在完整組合沒有其他成員，只有專案經理。
+        "office": ["manager", "manager", "manager", "manager"],
         "manager": [],
         "people_manager": [],
         "field_a": ["inspector", "inspector"],
@@ -131,7 +132,7 @@ def test_demo_projects_cover_statuses_and_real_dispatch_walkthrough():
         task for project in projects.values() for task in seed_tasks(project)
     ]
 
-    assert set(projects) == {"A", "B", "D"}
+    assert set(projects) == {"A", "B", "D", "E"}
     assert {task["status"] for task in tasks} == {
         "DRAFT",
         "PENDING",
@@ -174,7 +175,8 @@ def test_template_payload_links_numeric_standard_to_its_field():
     points = [point for template in payloads for point in template]
     numeric_points = [point for point in points if point["numeric_standard"]]
 
-    assert len(numeric_points) == 10
+    assert len(points) == 127
+    assert len(numeric_points) == 35
     for point in numeric_points:
         standard = point["numeric_standard"]
         field_ids = {
@@ -207,6 +209,35 @@ def test_templates_include_a_separate_system_for_apply_walkthrough():
         "施工完成查驗：管路試壓",
     ]
     assert by_system["材料進場（通用）"] == ["進料查驗：通用材料"]
+    assert by_system["隔間庫板（進料到安裝）"] == [
+        "進料查驗：隔間庫板",
+        "施工中查驗：隔間庫板安裝",
+    ]
+    assert by_system["空調風管（進料到測試）"] == [
+        "進料查驗：風管",
+        "進料查驗：風門與風口",
+        "施工中查驗：風管安裝",
+        "施工完成查驗：風管漏風測試",
+    ]
+    assert by_system["空調水與空壓管路（進料到試壓）"] == [
+        "進料查驗：不鏽鋼管",
+        "施工中查驗：立管與支撐",
+        "施工完成查驗：空調水管水壓試驗",
+        "施工完成查驗：管路氣壓試驗",
+    ]
+    assert by_system["電氣配線（進料到測試）"] == [
+        "進料查驗：電纜與導線管",
+        "施工中查驗：導線管與配線",
+        "施工完成查驗：絕緣電阻測試",
+    ]
+    assert by_system["防火填塞"] == [
+        "進料查驗：防火填塞材料",
+        "施工中查驗：防火填塞",
+    ]
+    assert by_system["管路保溫"] == [
+        "進料查驗：保溫材料",
+        "施工完成查驗：管路保溫",
+    ]
 
 
 def test_seed_creates_systems_and_resets_sequences_per_system():
@@ -230,40 +261,28 @@ def test_seed_creates_systems_and_resets_sequences_per_system():
         body for method, path, body in api.calls if path == "/templates"
     ]
 
-    assert ids["system_id"] == "給排水"
+    systems = [
+        ("給排水", 3),
+        ("電氣設備", 2),
+        ("給水配管（進料到試壓）", 4),
+        ("材料進場（通用）", 1),
+        ("隔間庫板（進料到安裝）", 2),
+        ("空調風管（進料到測試）", 4),
+        ("空調水與空壓管路（進料到試壓）", 4),
+        ("電氣配線（進料到測試）", 3),
+        ("防火填塞", 2),
+        ("管路保溫", 2),
+    ]
     assert [item["sequence"] for item in created] == [
-        1,
-        2,
-        3,
-        1,
-        2,
-        1,
-        2,
-        3,
-        4,
-        1,
+        sequence for _, count in systems for sequence in range(1, count + 1)
     ]
     assert [item["system_id"] for item in created] == [
-        "給排水",
-        "給排水",
-        "給排水",
-        "電氣設備",
-        "電氣設備",
-        "給水配管（進料到試壓）",
-        "給水配管（進料到試壓）",
-        "給水配管（進料到試壓）",
-        "給水配管（進料到試壓）",
-        "材料進場（通用）",
+        name for name, count in systems for _ in range(count)
     ]
-    assert set(ids["systems"]) == {
-        "給排水",
-        "電氣設備",
-        "給水配管（進料到試壓）",
-        "材料進場（通用）",
-    }
+    assert set(ids["systems"]) == {name for name, _ in systems}
 
 
-def test_seed_retains_default_system_id_for_project_task_templates():
+def test_seed_returns_template_ids_by_title_without_default_system():
     seed = load_seed_module()
 
     class RecordingApi:
@@ -280,7 +299,83 @@ def test_seed_retains_default_system_id_for_project_task_templates():
 
     assert result["排水管坡度與吊架檢查"] == "排水管坡度與吊架檢查"
     assert result["接地電阻量測"] == "接地電阻量測"
-    assert result["system_id"] == "給排水"
+    # 精簡組合沒有「給排水」，不得再假設它存在。
+    assert "system_id" not in result
+
+
+def test_trial_profile_keeps_only_the_shown_projects_and_templates():
+    data = load_seed_data()
+    seed = load_seed_module()
+    full = seed.profile_data(data, "full")
+    trial = seed.profile_data(data, "trial")
+
+    assert full is data
+    assert [project["key"] for project in trial["projects"]] == ["D", "E"]
+    assert all(
+        template.get("audience") != "test" for template in trial["templates"]
+    )
+    # 精簡組合用到的系統都在，專案套用的系統也都建得出來。
+    systems = {
+        template.get("system", "給排水") for template in trial["templates"]
+    }
+    for project in trial["projects"]:
+        wanted = project.get(
+            "template_systems", [project.get("template_system")]
+        )
+        assert set(wanted) <= systems
+    assert trial["deleted_people"] == []
+    members = {
+        project["key"]: project["members"] for project in trial["projects"]
+    }
+    assert members["D"] == []
+    assert members["E"] == [
+        ["field_a", "field"],
+        ["field_b", "field"],
+        ["consultant", "reader"],
+    ]
+
+
+def test_trial_profile_roles_match_the_two_shown_projects():
+    data = load_seed_data()
+    trial = load_seed_module().profile_data(data, "trial")
+    roles = {}
+    for project in trial["projects"]:
+        roles.setdefault("office", []).append("manager")
+        for member, role in project["members"]:
+            roles.setdefault(member, []).append(data["roles"][role])
+
+    assert roles == {
+        "office": ["manager", "manager"],
+        "field_a": ["inspector"],
+        "field_b": ["inspector"],
+        "consultant": ["viewer"],
+    }
+
+
+def test_demo_e_tasks_cover_three_finished_examples_and_six_exercises():
+    project = next(
+        project
+        for project in load_seed_data()["projects"]
+        if project["key"] == "E"
+    )
+    tasks = seed_tasks(project)
+    finished = [task for task in tasks if task["status"] == "COMPLETED"]
+    exercises = [task for task in tasks if task["status"] != "COMPLETED"]
+
+    assert [task["key"] for task in finished] == [
+        "board_in1",
+        "riser",
+        "air_test",
+    ]
+    assert len(exercises) == 6
+    assert all("（練習）" in task["name"] for task in exercises)
+    # 每個任務都對得到專案套用的範本項目。
+    titles = {
+        template["title"]
+        for template in load_seed_data()["templates"]
+        if template.get("system") in project["template_systems"]
+    }
+    assert {task["item"] for task in tasks} <= titles
 
 
 README_PATH = REPO / "demo" / "README.md"

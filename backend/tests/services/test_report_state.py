@@ -19,6 +19,7 @@ from app.services.report_state import (
     start_preview,
     supersede_report,
 )
+from tests.report_snapshots import snapshot_payload
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _FILES = VerifiedReportFiles(
@@ -45,7 +46,7 @@ def _records(status="DRAFT"):
         form_revision=1,
         source_revision_hash="e" * 64,
         snapshot_sha256="f" * 64,
-        data_snapshot_json={},
+        data_snapshot_json=snapshot_payload(),
     )
     attempt = ReportGenerationAttempt(
         id=uuid4(),

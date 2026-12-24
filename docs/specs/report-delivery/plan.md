@@ -201,6 +201,17 @@ R4 收尾再合併 #1240 的 a31c88e：沿用新的來源落差判定、命名�
 
 協調者判斷，可推翻。重新產生的進行中、成功與失敗說明移入核發操作區，成功後焦點留在訊息；封存拒絕時在原處說明這次沒有核發或建立新版。「新版草稿已建立」只在尚未產生預覽的草稿階段顯示。進行中文字依操作種類決定，「新版進行中」只認版次高於目前這一版的草稿，重新整理一併重抓歷史；重新產生以專屬旗標顯示「產生中」，核發與出新版期間不顯示。詳情與清單共用 `report.read_history` 條件決定是否帶工作版狀態（RPT-R24）。內建樣板以共用函式顯示「系統內建報告樣板」，自訂樣板照實顯示；除核發確認框外，報告清單、表單與詳情沒有顯示樣板名稱的位置。
 
+## 快照格式版本（#1270）
+
+規格見 [spec.md 的「快照格式版本」](spec.md#snapshot-format)。不需要 migration。
+
+- 新增 `report_snapshot_format`：版本常數、何時提升的說明與唯一判斷放在同一處。`report_view_model` 蓋版本；`report_selection`（清單、詳情、預覽下載）與 `report_issuance`（轉檔前、鎖內各一次）共用判斷。
+- `report_changes` 補上照片註記的比對；`errors.py` 新增 `report.preview_outdated`；`report_records` 多回 `system_updated`。
+- 前端以 `format.ts` 的 `statusLabel` 分開兩種過期，用在 `ReportList`、`ReportDetailView`；`ReportVersionPanel` 說明核發被拒的原因。同步手冊、Q&A 與 `docs/release.md`。
+- 測試的手寫快照改用 `backend/tests/report_snapshots.py`；`report_snapshot_format.json` 記錄目前格式。
+- 同樣還沒發布的報告改動共用版本 1，合併時更新紀錄檔即可：#1260 併入後快照內容不變；#1264 把 `actual_inspector` 換成 `inspector`，紀錄檔已更新；#1261 尚未合併。
+- 驗收以 v0.7.6 真實程式建立四種舊預覽（部分勾選、另一專案部分勾選、全部勾選、含改善照片），在 SQLite 與 PostgreSQL 升級後各走一次。
+
 ## R4 第 3 輪整合（#905，協調者工作安排）
 
 一般 merge main 與 #1241 專案公司分支，保留兩邊 router、公開稽核事件與 schema 守門。migration 單鏈為 `b1108a1e0001 → b0907a1e0001 → b1223a0922001 → c905a1e00001`；郵件發版測試採固定已發布 v0.7.6 基準，不以開發 HEAD 改寫歷史。核發／新版／來源雜湊與過期判定沿用既有契約，逐項整合回歸；本輪不新增功能。

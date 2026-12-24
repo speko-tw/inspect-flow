@@ -152,6 +152,28 @@ describe('T9 與既有任務路由整合', () => {
     expect(getResults).toHaveBeenCalledTimes(1)
   })
 
+  it('CMV-R16：查閱人員只讀結果，查核人員以上才讀歷史', async () => {
+    await show(
+      ['inspection_task.read', 'inspection_result.read'],
+      '?tab=results',
+    )
+    expect(await screen.findByLabelText('結果篩選')).toBeVisible()
+    expect(readHistory).not.toHaveBeenCalled()
+  })
+
+  it('有歷史讀取權時請求作廢結果與更正紀錄', async () => {
+    await show(
+      [
+        'inspection_task.read',
+        'inspection_result.read',
+        'inspection_result.read_history',
+      ],
+      '?tab=results',
+    )
+    expect(await screen.findByText('更正紀錄')).toBeVisible()
+    expect(readHistory).toHaveBeenCalledTimes(2)
+  })
+
   it('沒有結果讀取權不顯示入口', async () => {
     await show(['inspection_task.read'])
     await screen.findByRole('heading', { name: /結果任務/ })

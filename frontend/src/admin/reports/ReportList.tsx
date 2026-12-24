@@ -4,7 +4,7 @@ import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
 import type { ReportRecord } from './api'
 import { ARCHIVED_MESSAGE } from './errors'
-import { formatContent, formatTime, STATUS_LABELS } from './format'
+import { formatContent, formatTime, statusLabel } from './format'
 
 const DISCARDABLE = ['DRAFT', 'PENDING_ISSUE', 'EXPIRED']
 
@@ -54,7 +54,7 @@ export function ReportList({
                 </p>
               </div>
               <div data-label="狀態">
-                <span>{STATUS_LABELS[record.status] ?? record.status}</span>
+                <span>{statusLabel(record)}</span>
                 {record.current_revision_label &&
                   record.has_working_revision &&
                   !['SUPERSEDED', 'CANCELLED'].includes(record.status) && (

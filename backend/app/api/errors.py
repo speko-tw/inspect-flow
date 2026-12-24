@@ -101,6 +101,11 @@ class ErrorCode(DescribedStrEnum):
         "report.preview_changed",
         "The reviewed preview was replaced. Please review it again.",
     )
+    REPORT_PREVIEW_OUTDATED = (
+        "report.preview_outdated",
+        "The system was updated after this preview was created. "
+        "Please regenerate the preview.",
+    )
     REPORT_ALREADY_ISSUED = (
         "report.already_issued",
         "This report was already issued. Create a revision to make changes.",

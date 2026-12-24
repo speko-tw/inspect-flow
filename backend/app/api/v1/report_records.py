@@ -28,6 +28,7 @@ from app.services.audit import record_audit_event
 from app.services.permissions import calculate_effective_access
 from app.services.report_changes import describe_changes, failure_reason
 from app.services.report_delivery import review_metadata, series_working_states
+from app.services.report_issuance import require_report_write_project
 from app.services.report_numbering import has_control_text
 from app.services.report_selection import (
     StaleInfo,
@@ -38,6 +39,7 @@ from app.services.report_selection import (
     save_report_text_overrides,
     validate_report_text_overrides,
 )
+from app.services.report_snapshot_format import SYSTEM_UPDATED_MESSAGE
 from app.services.report_state import (
     ReportStateError,
     _lock_project,
@@ -45,6 +47,7 @@ from app.services.report_state import (
     lock_report_row,
     rename_document,
 )
+from app.services.storage_guard import deletion_guard
 
 router = APIRouter(tags=["report-records"])
 _DB = Depends(get_db, scope="function")
@@ -134,8 +137,10 @@ class ReportSummary(BaseModel):
     last_attempt: AttemptSummary | None
     content: ContentCounts
     updated_at: str | None
-    # 預覽過期時，一句話說明是表單或查核資料改過。
+    # 預覽過期時，一句話說明是表單、查核資料改過或系統已更新。
     change_summary: str | None = None
+    # #1270：預覽由舊格式產生；畫面不得說成有人改過資料。
+    system_updated: bool = False
     series_id: str
     issued_at: str | None = None
     issued_by_name: str | None = None
@@ -446,6 +451,10 @@ def _content_counts(
 def _change_summary(info: StaleInfo | None) -> str | None:
     if info is None:
         return None
+    if info.system_updated:
+        # 舊格式的雜湊無法比較，這裡不提查核資料；詳情另列實際的異動。
+        prefix = "表單內容已修改；" if info.form_changed else ""
+        return prefix + SYSTEM_UPDATED_MESSAGE
     if info.form_changed and info.data_changed:
         return "表單內容已修改，查核資料也有修改"
     if info.form_changed:
@@ -481,6 +490,7 @@ def _summary(
         if report.updated_at
         else None,
         "change_summary": _change_summary(stale),
+        "system_updated": bool(stale and stale.system_updated),
     }
 
 
@@ -686,10 +696,15 @@ def get_project_report(
             form_changed=bool(stale and stale.form_changed),
             new_sources=tree.review.new_sources,
         )
-        if not changes and not (
-            last_attempt is not None and last_attempt.status != "SUCCEEDED"
+        if (
+            not changes
+            and not (stale and stale.system_updated)
+            and not (
+                last_attempt is not None and last_attempt.status != "SUCCEEDED"
+            )
         ):
-            # 比對不出具體差異時不猜測，只如實說明。
+            # 比對不出具體差異時不猜測，只如實說明；舊格式的過期原因是
+            # 系統更新，沒有比對到異動就不提查核資料。
             changes = ["查核資料有修改。"]
     succeeded = next(
         (a for a in attempts if a.status == "SUCCEEDED" and a.finished_at),
@@ -1071,32 +1086,41 @@ def discard_project_report(
     from app.storage import LocalStorage, get_storage_settings
 
     _authorize(db, project_id, user)
-    report = _lock_record(db, project_id, report_id)
-    _lock_project(db, project_id)
-    _reject_generating(report, "捨棄草稿")
-    before = report.status
-    try:
-        keys = cancel_draft(db, report, actor_id=user.id)
-    except ReportStateError as exc:
-        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 409) from exc
-    record_audit_event(
-        db,
-        "report.draft_discarded",
-        entity_id=report.id,
-        before={"status": before},
-        after={"status": "CANCELLED"},
-        project_id=project_id,
-    )
+    actor_id = user.id
+    # #1271：提交與刪預覽檔須與線上備份互斥；備份進行中回可重試的 503，
+    # 不動任何檔案。進鎖之前先結束交易：登入檢查與專案守門已經寫過
+    # 資料，SQLite 只有一把寫鎖，帶著寫入交易等鎖會讓全系統的寫入
+    # 卡住。提交會放掉專案守門的鎖，所以進鎖後要重新檢查專案可寫；
+    # 草稿狀態在下面鎖報告列時重讀。
     db.commit()
-    storage = LocalStorage(get_storage_settings().root)
-    for key in keys:
+    with deletion_guard():
+        require_report_write_project(db, project_id)
+        report = _lock_record(db, project_id, report_id)
+        _lock_project(db, project_id)
+        _reject_generating(report, "捨棄草稿")
+        before = report.status
         try:
-            storage.delete(UUID(key))
-        except (OSError, ValueError):
-            # 已取消的產物立即不可下載；殘檔留給完整性盤點處理。
-            import logging
+            keys = cancel_draft(db, report, actor_id=actor_id)
+        except ReportStateError as exc:
+            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 409) from exc
+        record_audit_event(
+            db,
+            "report.draft_discarded",
+            entity_id=report.id,
+            before={"status": before},
+            after={"status": "CANCELLED"},
+            project_id=project_id,
+        )
+        db.commit()
+        storage = LocalStorage(get_storage_settings().root)
+        for key in keys:
+            try:
+                storage.delete(UUID(key))
+            except (OSError, ValueError):
+                # 已取消的產物立即不可下載；殘檔留給完整性盤點處理。
+                import logging
 
-            logging.getLogger(__name__).warning("取消報告的預覽清理失敗")
+                logging.getLogger(__name__).warning("取消報告的預覽清理失敗")
     return {"status": "CANCELLED"}
 
 

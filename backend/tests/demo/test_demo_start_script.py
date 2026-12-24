@@ -19,8 +19,9 @@ def _write_executable(path: Path, contents: str) -> None:
 
 
 @pytest.mark.parametrize("local_https", [False, True])
+@pytest.mark.parametrize("profile", [None, "full", "trial"])
 def test_start_script_passes_leading_dash_setup_code_to_seed_cli(
-    tmp_path, local_https
+    tmp_path, local_https, profile
 ):
     """啟動腳本必須將減號開頭設定碼當作 --code 的值傳入。"""
     fake_repo = tmp_path / "repo"
@@ -43,7 +44,8 @@ def test_start_script_passes_leading_dash_setup_code_to_seed_cli(
         f"    'demo_seed', {str(SEED_SCRIPT)!r})\n"
         "module = importlib.util.module_from_spec(spec)\n"
         "spec.loader.exec_module(module)\n"
-        "module.seed = lambda base, code: {'code': code}\n"
+        "module.seed = lambda base, code, profile: {\n"
+        "    'code': code, 'profile': profile}\n"
         "sys.argv = sys.argv[1:]\n"
         "module.main()\n",
     )
@@ -75,6 +77,9 @@ def test_start_script_passes_leading_dash_setup_code_to_seed_cli(
             "FRONTEND_PORT": "15300",
         }
     )
+    env.pop("DEMO_PROFILE", None)
+    if profile:
+        env["DEMO_PROFILE"] = profile
     result = subprocess.run(
         [
             "bash",
@@ -94,3 +99,27 @@ def test_start_script_passes_leading_dash_setup_code_to_seed_cli(
         args = (work_dir / "cert-args").read_text().splitlines()
         assert args[-2:] == ["localhost", "127.0.0.1"]
     assert '"code": "-demo-once"' in result.stdout
+    # 沒指定時維持完整組合，自動測試與既有流程不受影響。
+    assert f'"profile": "{profile or "full"}"' in result.stdout
+
+
+def test_start_script_rejects_unknown_demo_profile(tmp_path):
+    """DEMO_PROFILE 打錯字要立刻停下，不可默默載入預設組合。"""
+    env = os.environ.copy()
+    env.update(
+        {
+            "DEMO_PROFILE": "bogus",
+            "DEMO_WORK_DIR": str(tmp_path / "demo-work"),
+        }
+    )
+    result = subprocess.run(
+        ["bash", str(START_SCRIPT)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert "DEMO_PROFILE" in result.stderr

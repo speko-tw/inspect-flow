@@ -1,5 +1,7 @@
-# 已由 Docker Hub 官方 registry 即時查證多平台映像索引 digest。
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS frontend-build
+# 已由 Docker Hub 官方 registry 即時查證多平台映像索引 digest（2026-12-24 更新：
+# python:3.12-slim 與 node:24-alpine 取同標籤最新版，排除可修正的高風險套件漏洞；
+# 之後更新 digest 要重跑映像掃描與 report-pdf 轉檔驗收）。
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS frontend-build
 
 WORKDIR /src/frontend
 COPY VERSION /src/VERSION
@@ -14,7 +16,7 @@ RUN npm run build && rm -rf dist/.vite
 
 FROM ghcr.io/astral-sh/uv:0.13.14@sha256:c27ad011934a5ce853963fef628d402706dac38f6621bf9ccdae416e8fb225e8 AS uv
 
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS backend-build
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS backend-build
 COPY --from=uv /uv /uvx /bin/
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -24,7 +26,7 @@ COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY backend/ ./
 
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS runtime
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     INSPECTFLOW_DATABASE_URL=sqlite:////data/inspectflow.db \
