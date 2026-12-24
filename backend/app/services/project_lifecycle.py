@@ -69,13 +69,17 @@ def lock_lifecycle(
 
 
 def require_project_writable(
-    session: Session, project_id: UUID, *, report: bool = False
+    session: Session,
+    project_id: UUID,
+    *,
+    report: bool = False,
+    companies: bool = False,
 ) -> Project:
-    """在寫入交易持鎖到提交；結案保留報告、封存拒絕所有內容寫入。"""
+    """在寫入交易持鎖到提交；結案保留報告與相關公司，封存拒絕所有內容寫入。"""
     project = lock_lifecycle(session, project_id, exclusive=False)
     if project.lifecycle_state == "ARCHIVED":
         raise LifecycleError(ErrorCode.PROJECT_ARCHIVED)
-    if project.lifecycle_state == "CLOSED" and not report:
+    if project.lifecycle_state == "CLOSED" and not (report or companies):
         raise LifecycleError(ErrorCode.PROJECT_CLOSED)
     return project
 

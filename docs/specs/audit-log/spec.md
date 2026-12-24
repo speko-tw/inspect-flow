@@ -213,7 +213,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | 事件代碼 | 什麼時候寫 | `entity_type` | `before` | `after` |
 |---|---|---|---|---|
 | `project.created` | 新增專案且指定啟用中的專案經理，與該初始成員加入事件在同一交易；任一失敗全回滾 | `project` | 空值 | `project_code`、`name`、`company_role`、`manager_user_id` |
-| `project.updated` | 修改專案基本欄位（DOM-R66）；沒有變動不寫；改本公司角色（DOM-R76）沿用此事件，不另登記 | `project` | 有變動的欄位（含 `company_role`） | 同左；`company_role` 有變動時另含 `company_role_change_reason`（原因） |
+| `project.updated` | 修改專案基本欄位（DOM-R66）；沒有變動不寫；改本公司角色（DOM-R76）沿用此事件，不另登記 | `project` | 有變動的欄位（含 `company_role`）；相關公司變更另含 `companies`（角色到公司識別）、`company_names`（角色到當時公司名稱）及 `company_revision` | 同左；相關公司的名稱快照不隨主檔改名／刪除更新，畫面按角色顯示改前、改後名稱，修訂及識別僅供技術細節；`company_role` 有變動時另含 `company_role_change_reason`（原因） |
 | `project_member.assignment_denied` | 未符合固定角色／經理保護而被拒絕的角色指派或修改，依ALG-R28記錄獨立交易安全事件；不使用外部可用／可指派旗標 | `project_member` | 空值 | `project_id`、`user_id`、企圖指定的固定 `role`、`reason`（`self_role_change`、`manager_protected`、`self_assignment`、`self_created_account`）；移出被拒時 `role` 為空值 |
 
 - project_member.assignment_denied 與 user.management_right_grant_denied 是 ALG-R14「拒絕不留成功紀錄」的安全事件例外，依ALG-R28獨立交易保存；一般狀態／輸入拒絕不變造為成功事件。舊 module_permission.grant_denied 只保留歷史讀取。

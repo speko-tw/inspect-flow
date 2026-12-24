@@ -264,6 +264,9 @@ def test_alg_ac19_to_ac24_two_layer_event_catalog():
             "company_role_change_reason",
             "planned_start_date",
             "planned_completion_date",
+            "companies",
+            "company_revision",
+            "company_names",
         },
         "project_member.assignment_denied": {
             "project_id",

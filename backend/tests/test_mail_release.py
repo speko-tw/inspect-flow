@@ -55,21 +55,12 @@ def test_all_mail_purposes_are_declared():
     assert {f"mail.{purpose}" for purpose in purposes} <= declared
 
 
-def test_next_release_mail_tables_have_explicit_row_counts(monkeypatch):
-    """PDP-R16：以未發版版號試算，不能沿用已發布版的覆寫。"""
+def test_mail_release_tables_have_explicit_row_counts():
+    """PDP-R16：固定已發布郵件版，後續 migration 不改歷史驗收基準。"""
     from tests.test_release_metadata import ROOT
 
     module = load_script()
-    current = module.resolve_commit("HEAD")
-    export_tree = module.export_tree
-
-    def export_next_release(commit, destination):
-        export_tree(commit, destination)
-        if commit == current:
-            # VERSION 尚未遞增；只在匯出的暫存樹模擬下一版。
-            (destination / "VERSION").write_text("0.7.6\n")
-
-    monkeypatch.setattr(module, "export_tree", export_next_release)
+    current = module.resolve_commit("v0.7.6")
     result = module.build_metadata(
         previous_tag="v0.7.5",
         current_ref=current,
@@ -81,7 +72,8 @@ def test_next_release_mail_tables_have_explicit_row_counts(monkeypatch):
         result, module.load_json(ROOT / "release/release.schema.json")
     )
     assert result["version"] == "0.7.6"
-    assert result["alembic"]["head"] == "c905a1e00001"
+    # 已發布 v0.7.6 的固定 head，不跟隨開發分支的新 migration。
+    assert result["alembic"]["head"] == "b1212a1e0003"
     assert {
         row["name"]: row["expected_rows"] for row in result["tables"]["new"]
     } == {

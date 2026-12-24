@@ -63,6 +63,7 @@ class ProjectWorkflowSummary(TypedDict):
     """提供專案首頁所需的可見計數、有效權限與流程建議。"""
 
     project: WorkflowProjectIdentity
+    can_update_companies: bool
     can_manage_lifecycle: bool
     viewer_permission_codes: list[str]
     can_apply_templates: bool
@@ -269,6 +270,14 @@ def get_project_workflow_summary(
             "company_role": project.company_role,
             "lifecycle_state": project.lifecycle_state,
         },
+        # 相關公司供結案後報告使用，不能沿用已過濾的 project.update。
+        "can_update_companies": (
+            project.lifecycle_state != "ARCHIVED"
+            and (
+                access.is_admin
+                or "project.update" in access.project_permissions
+            )
+        ),
         "can_manage_lifecycle": (
             access.is_admin
             or access.has_all_projects_management

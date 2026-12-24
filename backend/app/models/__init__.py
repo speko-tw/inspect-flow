@@ -45,6 +45,7 @@ from app.models.module_permissions import (
     UserModulePermission,
 )
 from app.models.project import Project
+from app.models.project_companies import ProjectCompany, ProjectCompanySet
 from app.models.project_member import ProjectMember, ProjectMemberRole
 from app.models.reports import (
     Report,
@@ -138,6 +139,8 @@ __all__ = [
     "UserModuleDelegation",
     "UserModulePermission",
     "Project",
+    "ProjectCompany",
+    "ProjectCompanySet",
     "ProjectMember",
     "ProjectMemberRole",
     "Role",
