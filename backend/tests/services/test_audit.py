@@ -355,6 +355,10 @@ def test_project_scoped_catalog_covers_all_project_event_families():
         "report.superseded",
         "report.draft_discarded",
     }
+    global_template_events = {
+        "report.template_updated",
+        "report.template_version_removed",
+    }
     project_entities = {
         "evidence",
         "project",
@@ -370,8 +374,16 @@ def test_project_scoped_catalog_covers_all_project_event_families():
     actual = {
         event_type
         for event_type, definition in _EVENT_CATALOG.items()
-        if definition.entity_type in project_entities
+        if (
+            definition.entity_type in project_entities
+            and event_type not in global_template_events
+        )
         or event_type == "template_item.created_from_project"
+    }
+    unscoped_report_events = {
+        event_type
+        for event_type, definition in _EVENT_CATALOG.items()
+        if definition.entity_type == "report" and not definition.project_scoped
     }
     marked = {
         event_type
@@ -380,6 +392,12 @@ def test_project_scoped_catalog_covers_all_project_event_families():
     }
     assert actual == expected
     assert marked == expected
+    assert unscoped_report_events == global_template_events
+    assert all(
+        _EVENT_CATALOG[event_type].entity_type == "report"
+        and not _EVENT_CATALOG[event_type].project_scoped
+        for event_type in global_template_events
+    )
 
 
 def test_events_declaring_project_id_field_are_project_scoped():
