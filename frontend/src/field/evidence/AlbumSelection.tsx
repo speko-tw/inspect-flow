@@ -374,7 +374,7 @@ export function AlbumSelection({
             {removing === row.id && (
               <ConfirmBox
                 title={`移除第 ${row.id + 1} 張相簿照片？`}
-                confirmLabel="捨棄變更"
+                confirmLabel="移除照片"
                 variant="danger"
                 onCancel={() => setRemoving(null)}
                 onConfirm={() => remove(row)}
