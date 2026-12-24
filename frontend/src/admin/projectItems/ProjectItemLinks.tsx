@@ -46,35 +46,45 @@ function listTarget(projectId: string): TaskTarget {
   }
 }
 
-/** 讀完所有頁的計畫，只留還能新增任務的（未封存、未結束）。 */
-async function loadUsablePlans(projectId: string): Promise<InspectionPlan[]> {
+type PlanOverview = {
+  /** 還能新增任務的計畫：後端只擋封存，完成的計畫仍可新增。 */
+  usable: InspectionPlan[]
+  /** 專案裡所有計畫（含封存）的數量。 */
+  total: number
+}
+
+/** 讀完所有頁的計畫，分出還能新增任務的（未封存）。 */
+async function loadPlanOverview(projectId: string): Promise<PlanOverview> {
   const usable: InspectionPlan[] = []
+  let total = 0
   let cursor: string | null = null
   for (let page = 0; page < 10; page++) {
     const result = await planningClient.listPlans(projectId, cursor)
+    total += result.items.length
     usable.push(
       ...result.items.filter(
-        (plan) =>
-          plan.archived === false &&
-          (plan.status === 'DRAFT' || plan.status === 'IN_PROGRESS'),
+        (plan) => plan.archived === false && plan.status !== 'ARCHIVED',
       ),
     )
     if (!result.next_cursor) break
     cursor = result.next_cursor
   }
-  return usable
+  return { usable, total }
 }
 
 function resolveTaskTarget(
   projectId: string,
-  plans: InspectionPlan[],
+  { usable: plans, total }: PlanOverview,
 ): TaskTarget {
   const base = `/projects/${projectId}/planning`
   if (plans.length === 0)
     return {
       kind: 'new-plan',
       to: `${base}/new`,
-      hint: '這個專案還沒有查核計畫，先建立一份，接著就能建立任務。',
+      hint:
+        total === 0
+          ? '這個專案還沒有查核計畫，先建立一份，接著就能建立任務。'
+          : '這個專案沒有可用的查核計畫（都已封存），先建立一份，接著就能建立任務。',
     }
   if (plans.length === 1)
     return {
@@ -141,9 +151,9 @@ export default function ProjectItemLinks({
   useEffect(() => {
     if (!wantsTaskLink) return
     let cancelled = false
-    void loadUsablePlans(projectId)
-      .then((plans) => {
-        if (!cancelled) setTaskTarget(resolveTaskTarget(projectId, plans))
+    void loadPlanOverview(projectId)
+      .then((overview) => {
+        if (!cancelled) setTaskTarget(resolveTaskTarget(projectId, overview))
       })
       .catch(() => {
         // 讀不到計畫時退回計畫清單，讓使用者自己選。

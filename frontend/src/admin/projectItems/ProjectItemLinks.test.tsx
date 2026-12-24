@@ -354,6 +354,44 @@ describe('ProjectItemLinks', () => {
         expect(screen.getByText(/2 個計畫/)).toBeVisible()
       })
 
+      it('只有已完成的計畫：計畫沒封存仍可新增任務，帶去該計畫並寫出名稱', async () => {
+        renderWithPlans([plan('p-1', '主體計畫', 'COMPLETED')])
+        const link = await screen.findByRole('link', {
+          name: '用這個項目建立任務',
+        })
+        expect(link).toHaveAttribute(
+          'href',
+          '/projects/project-1/planning/p-1/tasks/new',
+        )
+        expect(screen.getByText(/主體計畫/)).toBeVisible()
+        expect(screen.queryByText(/還沒有查核計畫/)).toBeNull()
+      })
+
+      it('已完成與進行中的計畫都沒封存：帶去計畫清單讓使用者選', async () => {
+        renderWithPlans([
+          plan('p-1', '甲計畫', 'COMPLETED'),
+          plan('p-2', '乙計畫', 'IN_PROGRESS'),
+        ])
+        const link = await screen.findByRole('link', {
+          name: '用這個項目建立任務',
+        })
+        expect(link).toHaveAttribute('href', '/projects/project-1/planning')
+        expect(screen.getByText(/2 個計畫/)).toBeVisible()
+      })
+
+      it('只剩封存的計畫：說沒有可用的計畫，帶去新增計畫', async () => {
+        renderWithPlans([plan('p-1', '舊計畫', 'ARCHIVED')])
+        const link = await screen.findByRole('link', {
+          name: '用這個項目建立任務',
+        })
+        expect(link).toHaveAttribute(
+          'href',
+          '/projects/project-1/planning/new',
+        )
+        expect(screen.getByText(/沒有可用的查核計畫/)).toBeVisible()
+        expect(screen.queryByText(/還沒有查核計畫/)).toBeNull()
+      })
+
       it('沒有建立任務與計畫的權限時不顯示', async () => {
         renderWithPlans(
           [plan('p-1', '主體計畫')],
