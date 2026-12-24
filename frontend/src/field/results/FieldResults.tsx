@@ -573,8 +573,10 @@ export default function FieldResults({
       : photoTargetPoints.length === 1
         ? photoTargetPoints[0]
         : undefined
-  const statusFor = (point: typeof photoOriginPoint) => {
-    if (!point) return ''
+  // 張數狀態：選填、還差幾張、已齊；「本項」只在照片歸屬就是目前項次時
+  // 才能這樣稱呼，歸到別的項次時要寫出項次號，不能讓兩個張數互相矛盾。
+  const photoStateFor = (point: typeof photoOriginPoint) => {
+    if (!point) return null
     const coveragePoint = coverage?.items
       .find((item) => item.item_id === point.itemId)
       ?.points.find((entry) => entry.id === point.pointId)
@@ -584,25 +586,62 @@ export default function FieldResults({
       draft.outcome === 'NA'
         ? true
         : point.result?.outcome === 'NA'
-    return notApplicable
-      ? '本項照片選填'
-      : coveragePoint?.missing_count
-        ? `本項照片還差 ${coveragePoint.missing_count} 張`
-        : '本項照片已齊'
+    if (notApplicable) return { kind: 'optional' as const, missing: 0 }
+    return coveragePoint?.missing_count
+      ? { kind: 'missing' as const, missing: coveragePoint.missing_count }
+      : { kind: 'complete' as const, missing: 0 }
   }
-  const photoOriginStatus = statusFor(photoOriginPoint)
-  const photoTargetStatus = statusFor(photoStatusPoint)
+  type PhotoState = NonNullable<ReturnType<typeof photoStateFor>>
+  const thisPointPhrase = (state: PhotoState | null) =>
+    !state
+      ? ''
+      : state.kind === 'optional'
+        ? '本項照片選填'
+        : state.kind === 'missing'
+          ? `本項照片還差 ${state.missing} 張`
+          : '本項照片已齊'
+  const otherPointPhrase = (state: PhotoState | null) =>
+    !state
+      ? ''
+      : state.kind === 'optional'
+        ? '照片選填'
+        : state.kind === 'missing'
+          ? `還差 ${state.missing} 張`
+          : '照片已齊'
+  const photoOriginState = photoStateFor(photoOriginPoint)
+  const photoTargetState = photoStateFor(photoStatusPoint)
+  const photoOriginStatus = thisPointPhrase(photoOriginState)
+  const photoTargetStatus = thisPointPhrase(photoTargetState)
+  // 歸屬不含目前項次：兩邊各寫各的，例如「項次 1（照片已齊）；
+  // 目前的項次 2 還差 1 張」。
+  const filedElsewhere =
+    photoOriginPoint !== undefined &&
+    photoTargetPoints.length > 0 &&
+    !photoTargetPoints.some(
+      (point) => point.pointId === photoOriginPoint.pointId,
+    )
+  const filedElsewhereText = filedElsewhere
+    ? `照片已上傳：項次 ${photoTargetPoints
+        .map((point) => point.sequence)
+        .join('、')}${
+        photoTargetState ? `（${otherPointPhrase(photoTargetState)}）` : ''
+      }；目前的項次 ${photoOriginPoint.sequence} ${otherPointPhrase(
+        photoOriginState,
+      )}`
+    : ''
   const photoNoticeText = !photoNotice
     ? ''
     : photoNotice.target.overview && photoOriginPoint
       ? `總覽照片已上傳；${photoOriginStatus}`
-      : photoTargetPoints.length > 0
-        ? `照片已上傳：項次 ${photoTargetPoints
-            .map((point) => point.sequence)
-            .join('、')}${photoTargetStatus ? `，${photoTargetStatus}` : ''}`
-        : photoNotice.target.overview
-          ? '總覽照片已上傳。'
-          : photoNotice.text
+      : filedElsewhere
+        ? filedElsewhereText
+        : photoTargetPoints.length > 0
+          ? `照片已上傳：項次 ${photoTargetPoints
+              .map((point) => point.sequence)
+              .join('、')}${photoTargetStatus ? `，${photoTargetStatus}` : ''}`
+          : photoNotice.target.overview
+            ? '總覽照片已上傳。'
+            : photoNotice.text
   const shownProblems = visibleCompletionProblems(check?.problems ?? [])
   const changedFields =
     current?.fields.filter(

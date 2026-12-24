@@ -316,7 +316,52 @@ describe('現場逐項結果', () => {
     )
     const notice = await screen.findByText(/^照片已上傳：項次 1/)
     expect(notice).toBeVisible()
-    expect(notice.textContent).not.toMatch(/項次 2/)
+    // 不得寫「本項」：使用者在項次 2，歸屬是項次 1，兩者張數可能不同。
+    expect(notice.textContent).not.toMatch(/本項/)
+    expect(notice.textContent).toBe(
+      '照片已上傳：項次 1（還差 1 張）；目前的項次 2 還差 1 張',
+    )
+  })
+
+  it('#1267 改歸別的項次後，歸屬已齊也不能說本項已齊', async () => {
+    const coverage = {
+      ...COVERAGE,
+      items: COVERAGE.items.map((item) => ({
+        ...item,
+        item_id: 'item-1',
+        points: item.points.map((point) =>
+          point.id === 'point-1'
+            ? { ...point, photo_count: 1, missing_count: 0, satisfied: true }
+            : point,
+        ),
+      })),
+    }
+    renderResults(
+      twoPointTask,
+      vi.fn(async () => Response.json(twoPointTable)),
+      undefined,
+      coverage,
+      false,
+      undefined,
+      undefined,
+      {
+        target: { itemId: 'item-1', pointIds: ['point-1'], overview: false },
+        originTarget: {
+          itemId: 'item-1',
+          pointIds: ['point-2'],
+          overview: false,
+        },
+        text: '照片已上傳。',
+      },
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^開始作答，項次 2：/ }),
+    )
+    const notice = await screen.findByText(/^照片已上傳：項次 1/)
+    expect(notice.textContent).toBe(
+      '照片已上傳：項次 1（照片已齊）；目前的項次 2 還差 1 張',
+    )
+    expect(notice.textContent).not.toMatch(/本項/)
   })
 
   it('#1267 一張照片歸多個項次時列出全部實際歸屬', async () => {
