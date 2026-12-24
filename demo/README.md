@@ -555,3 +555,20 @@ demo/scripts/run-e2e.sh
 4. 從上方說明條或區塊內按「恢復專案」，不填原因按恢復應就地提示；填「DEMO 補辦報告」恢復到結案，仍不能查核。再填「DEMO 繼續查核」恢復到進行中，原有角色與任務保持。
 5. 人員管理者或範本管理者不能操作生命週期；跨專案管理僅取得計數與操作權，不取得查核內容。刪除與等待期不在本切片。
 6. 以 375px／1280px 與深淺色重做；確認無橫向捲動、就近確認、取消焦點與恢復原因。報告頁的唯讀 UI 由報告整合切片驗收；後端守門仍須有效。
+
+## 報告樣板管理（#908）
+
+「範本」子頁籤為「查核項目｜報告樣板｜建議」。以管理者上傳合成 Word，依檢查修正、預覽、啟用後，在專案新增報告選用；再改名、上傳第二版並啟用、移除第一版。移除前需確認未核發報告份數，舊核發檔仍能下載且位元組不變。
+
+可重現的合成資料與真後端走查：
+
+```bash
+backend/.venv/bin/python demo/scripts/report_template_fixtures.py \
+  /private/tmp/report-template-fixtures
+DEMO_WORK_DIR=/private/tmp/inspectflow-report-template-demo \
+DEMO_SCREENSHOTS_DIR=/private/tmp/report-template-evidence \
+DEMO_BASE_URL=http://127.0.0.1:5398 \
+  node demo/e2e/report-template-acceptance.mjs
+```
+
+先以獨立 `DEMO_WORK_DIR`、`BACKEND_PORT=8398 FRONTEND_PORT=5398` 啟動示範環境。腳本用真 Chrome，375／1280 深淺色各走完整流程，另檢查 360 無橫捲；不攔截 API、不放入客戶樣板。核發畫面屬 #909，此腳本只用既有核發 API 準備舊報告，再以 UI 驗樣板管理及選用。產物與截圖留在 repo 外。
