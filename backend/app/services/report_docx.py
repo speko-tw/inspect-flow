@@ -1686,8 +1686,12 @@ _TEMPLATE_PROPERTIES = (
     "identifier",
 )
 _TEMPLATE_APP_PROPERTIES = {"Company", "Manager", "Template", "HyperlinkBase"}
-# 自訂屬性，以及印著樣板第一頁的檔案縮圖。
-_TEMPLATE_PARTS = ("/custom-properties", "/metadata/thumbnail")
+# 自訂屬性、印著樣板第一頁的檔案縮圖，以及做樣板時留下的增益集面板。
+_TEMPLATE_PARTS = (
+    "/custom-properties",
+    "/metadata/thumbnail",
+    "/webextensiontaskpanes",
+)
 
 
 def _clear_template_identity(document, model) -> None:

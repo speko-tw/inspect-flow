@@ -12,6 +12,10 @@ from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw
 
 from app.db.clock import utc_now
+from app.report_template_syntax import (
+    TemplatePackageError,
+    TemplateSyntaxError,
+)
 from app.services.report_docx import ReportRenderError, render_report_docx
 from app.services.report_docx_template import is_builtin_mvp_template
 from app.services.report_templates import (
@@ -249,8 +253,13 @@ _TEMPLATE_FAULTS = {
 def render_template_preview(content: bytes) -> bytes:
     """回傳套上示範資料的 DOCX；頁碼、簽名留白與重複列都同正式報告。"""
     try:
+        mapping = template_mapping(content)
+    except (TemplatePackageError, TemplateSyntaxError) as exc:
+        # 早期存入的樣板可能過不了後來加強的檢查，要說得出原因。
+        raise ReportTemplateError(exc.code) from exc
+    try:
         return render_report_docx(
-            _sample_model(template_mapping(content), utc_now()),
+            _sample_model(mapping, utc_now()),
             photo_bytes=_sample_photos(),
             template_docx=content,
             builtin_template=is_builtin_mvp_template(content),
