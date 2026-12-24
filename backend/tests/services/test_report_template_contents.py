@@ -293,6 +293,31 @@ def test_references_to_other_files_in_the_text_are_refused(place):
     assert _refused(content).code == "TEMPLATE_EMBEDDED_FILE"
 
 
+def test_parts_are_found_the_way_other_programs_find_them():
+    """檔名可以寫成編碼；兩種讀法找到的檔案都要合格，找不到就退回。"""
+    relation = _RELATIONS + "footnotes"
+    footnotes = (
+        "application/vnd.openxmlformats-officedocument."
+        "wordprocessingml.footnotes+xml"
+    )
+    encoded = "word/note%41.xml"
+    check_template(_with_part(relation, footnotes, name=encoded))
+    # 宣告成別的類型就不會被當成 XML 檢查，不能因為檔名特別而放行。
+    disguised = _with_part(relation, "image/png", name=encoded)
+    assert _refused(disguised).code == "TEMPLATE_UNSUPPORTED_CONTENT"
+    beside = BytesIO(disguised)
+    with ZipFile(beside, "a") as archive:
+        archive.writestr("word/noteA.xml", _XML)
+    assert _refused(beside.getvalue()).code == "TEMPLATE_UNSUPPORTED_CONTENT"
+    complete = _with_part(relation, footnotes)
+    output = BytesIO()
+    with ZipFile(BytesIO(complete)) as source, ZipFile(output, "w") as target:
+        for entry in source.namelist():
+            if entry != "word/extra/part1.bin":
+                target.writestr(entry, source.read(entry))
+    assert _refused(output.getvalue()).code == "INVALID_DOCX_PACKAGE"
+
+
 def test_repeated_or_unreadable_parts_are_refused():
     """同名檔案有兩份或 XML 讀不下去時，無法確認內容，一律退回。"""
     repeated = BytesIO(_base())

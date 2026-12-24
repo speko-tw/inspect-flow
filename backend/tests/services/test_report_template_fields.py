@@ -218,6 +218,24 @@ def test_fields_that_programs_may_read_differently_are_refused(content):
     assert _refused(_document(content)).code == "TEMPLATE_LINKED_FIELD"
 
 
+@pytest.mark.parametrize("outer", ["instrText", "t"])
+@pytest.mark.parametrize("inner", ["instrText", "t"])
+def test_text_that_contains_other_elements_is_refused(outer, inner):
+    """文字裡不會再有其他元素；出現時讀不準欄位種類，一律退回。"""
+    nested = (
+        f'<w:r><w:{outer} xml:space="preserve">{_OTHER}'
+        f"<w:{inner}> PAGE </w:{inner}></w:{outer}></w:r>"
+    )
+    error = _refused(_document(_field(nested)))
+    assert error.code == "TEMPLATE_LINKED_FIELD"
+
+
+def test_simple_field_without_a_code_is_refused():
+    assert (
+        _refused(_document("<w:fldSimple/>")).code == "TEMPLATE_LINKED_FIELD"
+    )
+
+
 def test_fully_inserted_or_deleted_field_is_judged_as_one_field():
     whole = f"<w:ins>{_field(_code(' PAGE '))}</w:ins>"
     check_template(_document(whole))

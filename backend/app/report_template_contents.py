@@ -214,6 +214,9 @@ class _ElementScanner:
             raise _ContentError(EMBEDDED_FILE)
         if tag in _UNSUPPORTED_ELEMENTS:
             raise _ContentError(UNSUPPORTED)
+        if self._text is not None:
+            # 文字裡不會再有其他元素；無法確定欄位內容時一律退回。
+            raise _ContentError(LINKED_FIELD)
         kind = _FIELD_TAGS.get(tag)
         if kind is None:
             return
@@ -228,7 +231,10 @@ class _ElementScanner:
         else:
             self._add_code(_COMPUTED)
             if kind == "simple":
-                _check_field(_attribute(tag, attributes, "instr"))
+                code = _attribute(tag, attributes, "instr")
+                if code is None:
+                    raise _ContentError(LINKED_FIELD)
+                _check_field(code)
             if kind != "object":
                 self._stories.append([])
 
@@ -266,7 +272,7 @@ class _ElementScanner:
         fields[-1].revisions.add(tuple(self._revisions))
         return True
 
-    def _mark(self, kind: str) -> None:
+    def _mark(self, kind: str | None) -> None:
         fields = self._stories[-1]
         if kind == "begin":
             self._add_code(_COMPUTED)
@@ -287,8 +293,8 @@ class _ElementScanner:
                 raise _ContentError(LINKED_FIELD)
 
 
-def _attribute(tag: str, attributes, name: str) -> str:
-    return attributes.get(f"{tag.partition('}')[0]}}}{name}", "")
+def _attribute(tag: str, attributes, name: str) -> str | None:
+    return attributes.get(f"{tag.partition('}')[0]}}}{name}")
 
 
 def _check_field(code: str) -> None:
@@ -426,20 +432,35 @@ def _check_relations(content: bytes, rels: str, names, types) -> None:
             # 外部連結另有檢查，只放行一般超連結。
             continue
         kind = relation.get("Type", "")
-        target = unquote(relation.get("Target", "")).replace("\\", "/")
-        path = posixpath.normpath(
-            target.lstrip("/")
-            if target.startswith("/")
-            else posixpath.join(folder, target)
-        ).lower()
-        content_type = types(path) if path in names else None
-        if not _relation_allowed(kind, folder + filename, content_type):
-            raise _ContentError(_reason(kind))
+        if kind == _HYPERLINK_RELATION:
+            continue
+        target = relation.get("Target", "")
+        # 檔名可以寫成編碼，各程式的讀法不一；找得到的都要合格。
+        found = {
+            path
+            for path in (
+                _part_path(folder, target),
+                _part_path(folder, unquote(target)),
+            )
+            if path in names
+        }
+        for path in found:
+            if not _relation_allowed(kind, folder + filename, types(path)):
+                raise _ContentError(_reason(kind))
+        if not found:
+            raise _ContentError(UNREADABLE)
 
 
-def _relation_allowed(kind: str, source: str, content_type) -> bool:
-    if kind == _HYPERLINK_RELATION:
-        return True
+def _part_path(folder: str, target: str) -> str:
+    target = target.replace("\\", "/")
+    return posixpath.normpath(
+        target.lstrip("/")
+        if target.startswith("/")
+        else posixpath.join(folder, target)
+    ).lower()
+
+
+def _relation_allowed(kind: str, source: str, content_type: str) -> bool:
     if kind in _XML_RELATIONS:
         allowed = _is_xml
     elif kind in _IMAGE_RELATIONS:
@@ -452,8 +473,7 @@ def _relation_allowed(kind: str, source: str, content_type) -> bool:
         allowed = _is_workbook
     else:
         return False
-    # 找不到檔案時由後續的讀檔步驟回報，這裡不重複判斷。
-    return content_type is None or allowed(content_type)
+    return allowed(content_type)
 
 
 def _is_image(content_type: str) -> bool:
