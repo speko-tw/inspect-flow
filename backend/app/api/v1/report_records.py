@@ -684,6 +684,7 @@ def get_project_report(
             report=report,
             document_number=report.series.document_number,
             form_changed=bool(stale and stale.form_changed),
+            new_sources=tree.review.new_sources,
         )
         if not changes and not (
             last_attempt is not None and last_attempt.status != "SUCCEEDED"

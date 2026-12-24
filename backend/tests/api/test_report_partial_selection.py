@@ -432,3 +432,64 @@ def test_judgment_changes_name_the_point_and_both_outcomes(env):
     # 重新確認挑選後，新的判定就是使用者看過的，不再提示。
     _saved(env, _rows(env, *fresh))
     assert _status(env)["selection_review"]["judgment_changes"] == []
+
+
+# --- 變動說明：收錄範圍的取捨不是來源變動 ----------------------------------
+
+
+def _rename(env, name: str) -> None:
+    detail = _status(env)
+    response = env["client"].patch(
+        f"{env['base']}/form",
+        json={
+            "expected_form_revision": detail["form_revision"],
+            "name": name,
+        },
+    )
+    assert response.status_code == 200, response.text
+
+
+def _without_photo(env) -> list[tuple[str, object, bool]]:
+    world = env["world"]
+    return [
+        *_rows(env, _first(env), photos=[world["overview"]]),
+        ("evidence", world["photo"].id, False),
+    ]
+
+
+def test_renaming_does_not_report_a_cancelled_photo_as_new(env):
+    """取消照片後只改名稱：只說名稱改了，不說多了一張照片。"""
+    _saved(env, _without_photo(env))
+    assert _generate(env).status_code == 200
+    _rename(env, "DEMO 新名稱")
+    assert _status(env)["changes"] == ["報告名稱已修改。"]
+
+
+def test_a_really_new_photo_is_still_reported(env):
+    _saved(env, _without_photo(env))
+    assert _generate(env).status_code == 200
+    _add_photo(env, caption="真的新增")
+    env["db"].commit()
+    lines = [x for x in _status(env)["changes"] if "照片" in x]
+    assert lines == ["「合成查核項目」新增了 1 張照片。"]
+
+
+def test_changing_the_scope_is_not_described_as_a_source_change(env):
+    """取消判定、照片與項次後存檔：說收錄範圍改了，不說查核結果改了。"""
+    second = _add_point(env, 2)
+    world = env["world"]
+    photos = [world["overview"], world["photo"]]
+    _saved(env, _rows(env, _first(env), second, photos=photos))
+    assert _generate(env).status_code == 200
+    _saved(
+        env,
+        [
+            *_rows(env, photos=[world["overview"]]),
+            ("inspection_point", world["point"].id, True),
+            ("result", world["result"].id, False),
+            ("measurement", world["measurement"].id, False),
+            ("inspection_point", second["point"].id, False),
+            ("evidence", world["photo"].id, False),
+        ],
+    )
+    assert _status(env)["changes"] == ["收錄範圍已修改。"]
