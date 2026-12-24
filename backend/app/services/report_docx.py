@@ -188,7 +188,7 @@ class ReportRenderError(ValueError):
 
 
 def _checkbox_lines(cell, labels, selected_labels):
-    """用 Noto CJK 具備的黑白方框顯示唯讀勾選結果。"""
+    """用 Noto CJK 具備的黑白方框顯示唯讀勾選結果；三行都靠左對齊。"""
     cell.text = ""
     for index, label in enumerate(labels):
         paragraph = cell.paragraphs[0] if index == 0 else cell.add_paragraph()
@@ -1284,7 +1284,7 @@ def _render_builtin_report(
                             "color": GRID,
                         },
                     )
-                if index in (0, 4, 6):
+                if index in (0, 6):
                     cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
         total_cells = table.add_row().cells
         total_cells[0].merge(total_cells[-1])
@@ -1714,6 +1714,20 @@ def _clear_template_identity(document, model) -> None:
             binding.getparent().remove(binding)
 
 
+def _watermark_paragraph(header):
+    """浮水印放進頁首既有的段落，不另外占一行。
+
+    多一行會讓頁首變高，每頁排滿的照片被擠到下一頁，預覽的頁數與頁碼
+    就和正式檔不同。
+    """
+    for paragraph in header.paragraphs:
+        return paragraph
+    # 頁首只有表格或內容控制項時，借用裡面第一個段落。
+    for element in header._element.iter(qn("w:p")):
+        return Paragraph(element, header)
+    return header.add_paragraph()
+
+
 def _watermarks(document):
     """RPT-R13：每種頁首皆含淡斜浮水印，正式文件從原樣板重產。"""
     seen = set()
@@ -1728,7 +1742,7 @@ def _watermarks(document):
                 continue
             seen.add(id(header.part._element))
             index += 1
-            paragraph = header.add_paragraph()
+            paragraph = _watermark_paragraph(header)
             pict = OxmlElement("w:pict")
             # VML 名稱不加入全域 namespace map，避免影響其他 DOCX 工作。
 
@@ -1756,6 +1770,8 @@ def _watermarks(document):
             )
             shape.set("fillcolor", f"#{WATERMARK_COLOR}")
             shape.set("stroked", "f")
+            # 放在表格裡的段落時，仍以整頁為準定位，不受儲存格限制。
+            shape.set(f"{{{_OFFICE}}}allowincell", "f")
             etree.SubElement(shape, f"{{{_VML}}}path").set("textpathok", "t")
             text = etree.SubElement(shape, f"{{{_VML}}}textpath")
             text.set("on", "t")

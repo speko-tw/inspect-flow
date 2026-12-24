@@ -322,6 +322,75 @@ def test_preview_watermark_revision_and_page_field(world):
     )
 
 
+def test_builtin_result_choices_share_one_alignment(world):
+    """「符合、不符合、不適用」三行的方框要對齊，不能只有第一行置中。"""
+    model, images = world
+    document = Document(
+        BytesIO(render_report_docx(model, photo_bytes=images, preview=False))
+    )
+    cells = [
+        cell
+        for table in document.tables
+        for row in table.rows
+        for cell in row.cells
+        if [p.text[2:] for p in cell.paragraphs]
+        == ["符合", "不符合", "不適用"]
+    ]
+    assert cells
+    for cell in cells:
+        assert len({p.alignment for p in cell.paragraphs}) == 1
+
+
+def _header_shapes(content: bytes) -> list[list[str]]:
+    """各頁首依序有哪些段落與表格；多一段就會多占一行。"""
+    document = Document(BytesIO(content))
+    section = document.sections[0]
+    return [
+        [child.tag.rpartition("}")[2] for child in header._element]
+        for header in (
+            section.header,
+            section.first_page_header,
+            section.even_page_header,
+        )
+    ]
+
+
+@pytest.mark.parametrize("header_text", [None, "{{工程名稱}}", "table"])
+def test_preview_watermark_takes_no_extra_line_in_the_header(
+    world, header_text
+):
+    """頁首變高會把每頁第三張照片擠到下一頁，預覽頁數就和正式檔不同。"""
+    model, images = world
+    template = None
+    if header_text is not None:
+        document = Document()
+        document.add_paragraph("{{工程名稱}} {{文件編號}}")
+        header = document.sections[0].header
+        if header_text == "table":
+            # 頁首只有表格、沒有獨立段落的樣板也常見。
+            header.add_table(1, 1, Cm(5)).cell(0, 0).text = "{{工程名稱}}"
+            header._element.remove(header.paragraphs[0]._p)
+        else:
+            header.paragraphs[0].text = header_text
+        template = _save(document)
+        model["template_version"]["mapping"] = _mapping(template)
+
+    def render(preview: bool) -> bytes:
+        return render_report_docx(
+            model, photo_bytes=images, template_docx=template, preview=preview
+        )
+
+    preview, formal = render(True), render(False)
+
+    assert _header_shapes(preview) == _header_shapes(formal)
+    headers = [
+        value
+        for name, value in _xml(preview).items()
+        if name.startswith("word/header")
+    ]
+    assert sum("InspectFlowPreviewWatermark" in value for value in headers) > 0
+
+
 @pytest.mark.parametrize(
     ("caption", "expected"),
     [

@@ -305,6 +305,21 @@ def verify_renderer_watermark(output: Path) -> None:
     )
 
 
+def verify_photo_page_count(output: Path) -> None:
+    """照片排滿一頁以上時，預覽與正式檔的頁數必須相同（#1294）。"""
+    for photos in (3, 7):
+        pages = {}
+        for preview in (True, False):
+            name = f"photos-{photos}-{'preview' if preview else 'formal'}"
+            docx = render_sample(preview=preview, photos=photos)
+            pdf = output / f"{name}.pdf"
+            pdf.write_bytes(convert_docx_to_pdf(docx, preview=preview))
+            text = _run("pdftotext", "-layout", str(pdf), "-")
+            pages[preview] = len([p for p in text.split("\f") if p.strip()])
+        assert pages[True] == pages[False], (photos, pages)
+        print(f"PASS {photos} photos: preview and formal {pages[True]} pages")
+
+
 def main() -> None:
     """在 Docker 內嚴格驗收；工具、字型或轉檔缺失直接失敗。"""
     output = Path(sys.argv[1])
@@ -316,6 +331,7 @@ def main() -> None:
     for case in _CASES:
         verify_case(output, case)
     verify_renderer_watermark(output)
+    verify_photo_page_count(output)
     try:
         convert_docx_to_pdf(b"not a DOCX")
     except PdfConversionError as error:

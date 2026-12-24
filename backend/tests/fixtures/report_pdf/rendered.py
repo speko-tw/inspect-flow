@@ -10,10 +10,12 @@ from PIL import Image
 from app.services.report_docx import render_report_docx
 
 
-def render_sample(*, preview: bool = True) -> bytes:
+def render_sample(*, preview: bool = True, photos: int = 1) -> bytes:
     """沿用 report DOCX service fixture 的最小合法快照與照片雜湊。"""
     image = BytesIO()
-    Image.new("RGB", (240, 120), "lightblue").save(image, format="PNG")
+    # 直式照片會用滿照片框的高度，才驗得到每頁剛好排滿的情況。
+    size = (240, 120) if photos == 1 else (240, 320)
+    Image.new("RGB", size, "lightblue").save(image, format="PNG")
     photo = image.getvalue()
     digest = sha256(photo).hexdigest()
     model = {
@@ -26,6 +28,7 @@ def render_sample(*, preview: bool = True) -> bytes:
             "document_number": "RPT-0001144",
             "revision_label": "REV.1",
             "name": "DEMO 文件",
+            "date": "2026-12-14",
             "text_fields": {},
         },
         "template_version": {},
@@ -38,12 +41,13 @@ def render_sample(*, preview: bool = True) -> bytes:
                 "points": [],
                 "photos": [
                     {
-                        "id": "photo-1",
+                        "id": f"photo-{index}",
                         "is_overview": True,
                         "point_ids": [],
                         "caption": "合成照片註記 DEMO",
                         "office_sha256": digest,
                     }
+                    for index in range(1, photos + 1)
                 ],
             }
         ],
