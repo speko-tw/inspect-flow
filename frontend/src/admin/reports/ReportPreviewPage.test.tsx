@@ -16,6 +16,7 @@ import {
   getReport,
   getReportPreviewSources,
   type ReportPreviewItem,
+  type ReportSelectionEntry,
 } from './api'
 
 vi.mock('./api', async (importOriginal) => ({
@@ -109,6 +110,44 @@ function page(projectId = 'project-1', canGenerate = false) {
         { initialEntries: [`/projects/${projectId}/reports`] },
       )}
     />
+  )
+}
+
+const itemRows = (ids: string[]): ReportSelectionEntry[] =>
+  ids.map((id) => ({
+    selection_type: 'inspection_item',
+    source_record_id: id,
+    selected: true,
+  }))
+
+/** 開啟已存報告的挑選頁；勾選由報告詳情還原，與正式路徑相同。 */
+function renderSaved(
+  selections: ReportSelectionEntry[] = itemRows(['1']),
+  next = onContinue,
+) {
+  vi.mocked(getReport).mockResolvedValue({ selections } as never)
+  return render(
+    <RouterProvider
+      router={createMemoryRouter(
+        [
+          {
+            path: '/projects/:projectId/reports',
+            element: (
+              <ReportPreviewPage
+                canGenerate
+                onContinue={next}
+                onReturn={() => {}}
+              />
+            ),
+          },
+        ],
+        {
+          initialEntries: [
+            '/projects/project-1/reports?report=report-1&mode=select',
+          ],
+        },
+      )}
+    />,
   )
 }
 
@@ -690,26 +729,21 @@ it('resumes the stored photo-caption exclusions when returning to selection', as
   vi.mocked(getReportPreviewSources).mockResolvedValue({
     items: [source('1')],
   })
-  render(
-    <RouterProvider
-      router={createMemoryRouter(
-        [
-          {
-            path: '/projects/:projectId/reports',
-            element: (
-              <ReportPreviewPage
-                canGenerate
-                initialSelections={['1']}
-                initialExcludedCaptionIds={['photo-shared']}
-                onContinue={next}
-                onReturn={() => {}}
-              />
-            ),
-          },
-        ],
-        { initialEntries: ['/projects/project-1/reports'] },
-      )}
-    />,
+  renderSaved(
+    [
+      ...itemRows(['1']),
+      {
+        selection_type: 'evidence',
+        source_record_id: 'photo-shared',
+        selected: true,
+      },
+      {
+        selection_type: 'evidence_caption',
+        source_record_id: 'photo-shared',
+        selected: false,
+      },
+    ],
+    next,
   )
   fireEvent.click(
     await screen.findByRole('button', { name: /展開項次與照片/ }),
@@ -719,7 +753,17 @@ it('resumes the stored photo-caption exclusions when returning to selection', as
   ).not.toBeChecked()
   fireEvent.click(screen.getByRole('button', { name: '下一步：填寫報告資料' }))
   await waitFor(() => expect(next).toHaveBeenCalled())
-  expect(next.mock.calls[0][1]).toEqual(new Set(['photo-shared']))
+  const sent = next.mock.calls[0][0]
+  expect(sent).toContainEqual({
+    selection_type: 'evidence',
+    source_record_id: 'photo-shared',
+    selected: true,
+  })
+  expect(sent).toContainEqual({
+    selection_type: 'evidence_caption',
+    source_record_id: 'photo-shared',
+    selected: false,
+  })
 })
 
 describe('ReportSourcePicker report resume', () => {
@@ -727,26 +771,7 @@ describe('ReportSourcePicker report resume', () => {
     vi.mocked(getReportPreviewSources).mockResolvedValue({
       items: initialItems,
     })
-    render(
-      <RouterProvider
-        router={createMemoryRouter(
-          [
-            {
-              path: '/projects/:projectId/reports',
-              element: (
-                <ReportPreviewPage
-                  canGenerate
-                  initialSelections={ids}
-                  onContinue={onContinue}
-                  onReturn={() => {}}
-                />
-              ),
-            },
-          ],
-          { initialEntries: ['/projects/project-1/reports'] },
-        )}
-      />,
-    )
+    renderSaved(itemRows(ids))
   }
 
   beforeEach(() => {
@@ -776,26 +801,7 @@ describe('ReportSourcePicker report resume', () => {
     })
     item.photos[0].point_ids.push('point-1b')
     vi.mocked(getReportPreviewSources).mockResolvedValue({ items: [item] })
-    const picker = render(
-      <RouterProvider
-        router={createMemoryRouter(
-          [
-            {
-              path: '/projects/:projectId/reports',
-              element: (
-                <ReportPreviewPage
-                  canGenerate
-                  initialSelections={['1']}
-                  onContinue={onContinue}
-                  onReturn={() => {}}
-                />
-              ),
-            },
-          ],
-          { initialEntries: ['/projects/project-1/reports'] },
-        )}
-      />,
-    )
+    const picker = renderSaved()
     fireEvent.click(
       await screen.findByRole('button', { name: /展開項次與照片/ }),
     )
@@ -812,8 +818,10 @@ describe('ReportSourcePicker report resume', () => {
       screen.getByRole('button', { name: '下一步：填寫報告資料' }),
     )
     await waitFor(() => expect(onContinue).toHaveBeenCalled())
-    expect(onContinue.mock.calls[0][0][0].selected_content).toMatchObject({
-      'inspection_point:point-1b': false,
+    expect(onContinue.mock.calls[0][0]).toContainEqual({
+      selection_type: 'inspection_point',
+      source_record_id: 'point-1b',
+      selected: false,
     })
     picker.unmount()
   })
@@ -839,9 +847,7 @@ describe('ReportSourcePicker report resume', () => {
       screen.getByRole('button', { name: '下一步：填寫報告資料' }),
     )
     await waitFor(() => expect(onContinue).toHaveBeenCalled())
-    expect(onContinue.mock.calls[0][0]).toEqual([
-      expect.objectContaining({ id: '9', points: [] }),
-    ])
+    expect(onContinue.mock.calls[0][0]).toEqual(itemRows(['9']))
   })
 
   it('blocks only after every source point is individually excluded', async () => {
@@ -854,26 +860,7 @@ describe('ReportSourcePicker report resume', () => {
       measurement_ids: ['measurement-1b'],
     })
     vi.mocked(getReportPreviewSources).mockResolvedValue({ items: [item] })
-    render(
-      <RouterProvider
-        router={createMemoryRouter(
-          [
-            {
-              path: '/projects/:projectId/reports',
-              element: (
-                <ReportPreviewPage
-                  canGenerate
-                  initialSelections={['1']}
-                  onContinue={onContinue}
-                  onReturn={() => {}}
-                />
-              ),
-            },
-          ],
-          { initialEntries: ['/projects/project-1/reports'] },
-        )}
-      />,
-    )
+    renderSaved()
     fireEvent.click(
       await screen.findByRole('button', { name: /展開項次與照片/ }),
     )
@@ -898,26 +885,7 @@ describe('ReportSourcePicker report resume', () => {
     const item = source('1')
     item.points[0].judgment = 'FAIL'
     vi.mocked(getReportPreviewSources).mockResolvedValue({ items: [item] })
-    render(
-      <RouterProvider
-        router={createMemoryRouter(
-          [
-            {
-              path: '/projects/:projectId/reports',
-              element: (
-                <ReportPreviewPage
-                  canGenerate
-                  initialSelections={['1']}
-                  onContinue={onContinue}
-                  onReturn={() => {}}
-                />
-              ),
-            },
-          ],
-          { initialEntries: ['/projects/project-1/reports'] },
-        )}
-      />,
-    )
+    renderSaved()
     fireEvent.click(
       await screen.findByRole('button', { name: /展開項次與照片/ }),
     )
@@ -939,64 +907,38 @@ describe('ReportSourcePicker report resume', () => {
     vi.mocked(getReportPreviewSources).mockResolvedValue({
       items: [source('1')],
     })
-    vi.mocked(getReport).mockResolvedValue({
-      selections: [
-        {
-          selection_type: 'inspection_item',
-          source_record_id: '1',
-          selected: true,
-        },
-        {
-          selection_type: 'inspection_point',
-          source_record_id: 'point-1',
-          selected: false,
-        },
-        {
-          selection_type: 'result',
-          source_record_id: 'result-1',
-          selected: false,
-        },
-        {
-          selection_type: 'measurement',
-          source_record_id: 'measurement-1',
-          selected: false,
-        },
-        {
-          selection_type: 'evidence',
-          source_record_id: 'photo-shared',
-          selected: false,
-        },
-        {
-          selection_type: 'evidence_caption',
-          source_record_id: 'photo-shared',
-          selected: false,
-        },
-      ],
-    } as never)
-    render(
-      <RouterProvider
-        router={createMemoryRouter(
-          [
-            {
-              path: '/projects/:projectId/reports',
-              element: (
-                <ReportPreviewPage
-                  canGenerate
-                  initialSelections={['1']}
-                  onContinue={onContinue}
-                  onReturn={() => {}}
-                />
-              ),
-            },
-          ],
-          {
-            initialEntries: [
-              '/projects/project-1/reports?report=report-1&mode=select',
-            ],
-          },
-        )}
-      />,
-    )
+    renderSaved([
+      {
+        selection_type: 'inspection_item',
+        source_record_id: '1',
+        selected: true,
+      },
+      {
+        selection_type: 'inspection_point',
+        source_record_id: 'point-1',
+        selected: false,
+      },
+      {
+        selection_type: 'result',
+        source_record_id: 'result-1',
+        selected: false,
+      },
+      {
+        selection_type: 'measurement',
+        source_record_id: 'measurement-1',
+        selected: false,
+      },
+      {
+        selection_type: 'evidence',
+        source_record_id: 'photo-shared',
+        selected: false,
+      },
+      {
+        selection_type: 'evidence_caption',
+        source_record_id: 'photo-shared',
+        selected: false,
+      },
+    ])
     fireEvent.click(
       await screen.findByRole('button', { name: /展開項次與照片/ }),
     )
@@ -1012,68 +954,42 @@ describe('ReportSourcePicker report resume', () => {
     expect(getReport).toHaveBeenCalledWith('project-1', 'report-1')
   })
 
-  it('resets photo and caption exclusions when an item is selected again', async () => {
+  it('keeps photo and caption choices when an item is selected again', async () => {
     vi.mocked(getReportPreviewSources).mockResolvedValue({
       items: [source('1')],
     })
-    vi.mocked(getReport).mockResolvedValue({
-      selections: [
-        {
-          selection_type: 'inspection_item',
-          source_record_id: '1',
-          selected: true,
-        },
-        {
-          selection_type: 'inspection_point',
-          source_record_id: 'point-1',
-          selected: true,
-        },
-        {
-          selection_type: 'result',
-          source_record_id: 'result-1',
-          selected: true,
-        },
-        {
-          selection_type: 'measurement',
-          source_record_id: 'measurement-1',
-          selected: true,
-        },
-        {
-          selection_type: 'evidence',
-          source_record_id: 'photo-shared',
-          selected: false,
-        },
-        {
-          selection_type: 'evidence_caption',
-          source_record_id: 'photo-shared',
-          selected: false,
-        },
-      ],
-    } as never)
-    render(
-      <RouterProvider
-        router={createMemoryRouter(
-          [
-            {
-              path: '/projects/:projectId/reports',
-              element: (
-                <ReportPreviewPage
-                  canGenerate
-                  initialSelections={['1']}
-                  onContinue={onContinue}
-                  onReturn={() => {}}
-                />
-              ),
-            },
-          ],
-          {
-            initialEntries: [
-              '/projects/project-1/reports?report=report-1&mode=select',
-            ],
-          },
-        )}
-      />,
-    )
+    renderSaved([
+      {
+        selection_type: 'inspection_item',
+        source_record_id: '1',
+        selected: true,
+      },
+      {
+        selection_type: 'inspection_point',
+        source_record_id: 'point-1',
+        selected: true,
+      },
+      {
+        selection_type: 'result',
+        source_record_id: 'result-1',
+        selected: true,
+      },
+      {
+        selection_type: 'measurement',
+        source_record_id: 'measurement-1',
+        selected: true,
+      },
+      {
+        selection_type: 'evidence',
+        source_record_id: 'photo-shared',
+        selected: false,
+      },
+      {
+        selection_type: 'evidence_caption',
+        source_record_id: 'photo-shared',
+        selected: false,
+      },
+    ])
     fireEvent.click(
       await screen.findByRole('button', { name: /展開項次與照片/ }),
     )
@@ -1089,73 +1005,52 @@ describe('ReportSourcePicker report resume', () => {
       '.report-preview-item-main input',
     )!
     fireEvent.click(parent)
+    expect(photo).toBeDisabled()
     fireEvent.click(parent)
-    expect(photo).toBeChecked()
-    expect(caption).toBeChecked()
+    // 取消項目不改寫下層的選擇：照片與註記是使用者刻意取消的。
+    expect(photo).not.toBeChecked()
+    expect(photo).toBeEnabled()
+    fireEvent.click(photo)
+    expect(caption).not.toBeChecked()
+    expect(caption).toBeEnabled()
   })
 
-  it('resets excluded captions when select all is applied again', async () => {
+  it('keeps excluded captions when select all is applied again', async () => {
     vi.mocked(getReportPreviewSources).mockResolvedValue({
       items: [source('1')],
     })
-    vi.mocked(getReport).mockResolvedValue({
-      selections: [
-        {
-          selection_type: 'inspection_item',
-          source_record_id: '1',
-          selected: true,
-        },
-        {
-          selection_type: 'inspection_point',
-          source_record_id: 'point-1',
-          selected: true,
-        },
-        {
-          selection_type: 'result',
-          source_record_id: 'result-1',
-          selected: true,
-        },
-        {
-          selection_type: 'measurement',
-          source_record_id: 'measurement-1',
-          selected: true,
-        },
-        {
-          selection_type: 'evidence',
-          source_record_id: 'photo-shared',
-          selected: false,
-        },
-        {
-          selection_type: 'evidence_caption',
-          source_record_id: 'photo-shared',
-          selected: false,
-        },
-      ],
-    } as never)
-    render(
-      <RouterProvider
-        router={createMemoryRouter(
-          [
-            {
-              path: '/projects/:projectId/reports',
-              element: (
-                <ReportPreviewPage
-                  canGenerate
-                  initialSelections={['1']}
-                  onContinue={onContinue}
-                  onReturn={() => {}}
-                />
-              ),
-            },
-          ],
-          {
-            initialEntries: [
-              '/projects/project-1/reports?report=report-1&mode=select',
-            ],
-          },
-        )}
-      />,
-    )
+    renderSaved([
+      {
+        selection_type: 'inspection_item',
+        source_record_id: '1',
+        selected: true,
+      },
+      {
+        selection_type: 'inspection_point',
+        source_record_id: 'point-1',
+        selected: true,
+      },
+      {
+        selection_type: 'result',
+        source_record_id: 'result-1',
+        selected: true,
+      },
+      {
+        selection_type: 'measurement',
+        source_record_id: 'measurement-1',
+        selected: true,
+      },
+      {
+        selection_type: 'evidence',
+        source_record_id: 'photo-shared',
+        selected: false,
+      },
+      {
+        selection_type: 'evidence_caption',
+        source_record_id: 'photo-shared',
+        selected: false,
+      },
+    ])
     fireEvent.click(
       await screen.findByRole('checkbox', { name: '全選目前結果' }),
     )
@@ -1163,7 +1058,7 @@ describe('ReportSourcePicker report resume', () => {
     fireEvent.click(screen.getByRole('button', { name: /展開項次與照片/ }))
     expect(
       screen.getByRole('checkbox', { name: '收錄查核項目 1第 1 張照片註記' }),
-    ).toBeChecked()
+    ).not.toBeChecked()
   })
 
   it('does not count a photo detached from every selected point', async () => {
@@ -1188,26 +1083,7 @@ describe('ReportSourcePicker report resume', () => {
     vi.mocked(getReportPreviewSources).mockResolvedValue({
       items: [twoPoints],
     })
-    render(
-      <RouterProvider
-        router={createMemoryRouter(
-          [
-            {
-              path: '/projects/:projectId/reports',
-              element: (
-                <ReportPreviewPage
-                  canGenerate
-                  initialSelections={['1']}
-                  onContinue={onContinue}
-                  onReturn={() => {}}
-                />
-              ),
-            },
-          ],
-          { initialEntries: ['/projects/project-1/reports'] },
-        )}
-      />,
-    )
+    renderSaved()
     fireEvent.click(
       await screen.findByRole('button', { name: /展開項次與照片/ }),
     )

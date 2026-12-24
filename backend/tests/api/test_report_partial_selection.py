@@ -15,6 +15,7 @@ from app.db.clock import utc_now
 from app.models import (
     EvidencePointLink,
     InspectionResult,
+    ReportSelection,
     ResultMeasurement,
     TaskRequirementSnapshot,
     TaskSnapshotMeasurementField,
@@ -558,3 +559,54 @@ def test_a_shared_photo_keeps_each_judgment_in_point_order(
     assert details["項次"] == "1、2"
     assert details["結果"].endswith(text)
     assert "總覽" not in details["結果"]
+
+
+# --- 事後補上的註記 --------------------------------------------------------
+
+
+def test_a_caption_added_later_is_collected_unless_cancelled(env):
+    """沒有文字時也存註記的選擇，之後補上的文字才不會靜默漏掉。"""
+    world = env["world"]
+    world["photo"].caption = None
+    world["overview"].caption = None
+    env["db"].commit()
+    rows = [
+        row
+        for row in _rows(
+            env, _first(env), photos=[world["overview"], world["photo"]]
+        )
+        if row[:2] != ("evidence_caption", world["overview"].id)
+    ]
+    _saved(env, [*rows, ("evidence_caption", world["overview"].id, False)])
+    assert _generate(env).status_code == 200
+    world["photo"].caption = "後補的註記"
+    world["overview"].caption = "取消過的註記"
+    env["db"].commit()
+    assert _generate(env).status_code == 200
+    text = _preview_facts(env)["text"]
+    assert "後補的註記" in text
+    assert "取消過的註記" not in text
+
+
+def test_an_unselected_item_can_keep_its_own_cancellations(env):
+    """項目沒收時，仍可存下個別取消；勾回項目才恢復得了原本的選擇。"""
+    world = env["world"]
+    before = len(_states(_status(env)))
+    assert before
+    second = _add_point(env, 2)
+    env["db"].commit()
+    response = _save(
+        env,
+        [
+            ("inspection_item", world["task_item"].id, False),
+            ("inspection_point", second["point"].id, False),
+        ],
+    )
+    # 沒有任何收錄的項目仍然擋下，不會存成空報告。
+    assert response.status_code == 422, response.text
+    rows = env["db"].scalars(
+        select(ReportSelection).where(
+            ReportSelection.report_id == env["report"].id
+        )
+    )
+    assert len(rows.all()) == before
