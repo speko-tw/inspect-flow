@@ -594,6 +594,7 @@ def _field_task_summary(
     inspector = resolve_task_inspector(
         task,
         legacy_recorder_name=completer.name_zh if completer else None,
+        include_last_known_name=True,
     )
     name = (
         task.completed_by_snapshot.get("name_zh")

@@ -409,33 +409,82 @@ def test_task_without_snapshot_is_marked_not_guessed(
     assert _field_inspector(world, task_id) == _NAMES["field_user"]
 
 
-def test_legacy_task_keeps_last_known_name_after_account_deletion(
+def _delete_account(admin, user):
+    disabled = admin.put(
+        f"/api/v1/users/{user.id}/active", json={"is_active": False}
+    )
+    assert disabled.status_code == 200, disabled.text
+    deleted = admin.request(
+        "DELETE",
+        f"/api/v1/users/{user.id}",
+        json={"confirmation_name": user.username},
+    )
+    assert deleted.status_code == 200, deleted.text
+
+
+def test_last_known_name_after_deletion_is_not_printed_as_snapshot(
     db_session, make_client, monkeypatch, tmp_path, stub_pdf
 ):
-    """舊任務的帳號被刪除：只印刪除流程保留的歷史姓名，不讀已清除的主檔。"""
+    """DOM-R93：刪除帳號替舊任務補寫的姓名不是完成當時的快照。
+
+    報告的檢查人員與登錄者一律印「（舊資料，未記錄）」；現場詳情維持
+    既有行為。補寫姓名時不重新讀取已清除的主檔。
+    """
     world = _world(db_session, make_client, monkeypatch, tmp_path)
     admin, user = world["admin"], world["field_user"]
     task_id = _complete_task(world, db_session, "舊資料任務")
     task = db_session.get(InspectionTask, UUID(task_id))
     task.completed_by_snapshot = None
     db_session.commit()
-    username = user.username
-    assert (
-        admin.put(
-            f"/api/v1/users/{user.id}/active", json={"is_active": False}
-        ).status_code
-        == 200
-    )
-    deleted = admin.request(
-        "DELETE",
-        f"/api/v1/users/{user.id}",
-        json={"confirmation_name": username},
-    )
-    assert deleted.status_code == 200, deleted.text
-    db_session.expire_all()
-    assert db_session.get(type(user), user.id).name_zh == "已刪除人員"
     _, base = _generate(world, db_session)
-    assert _inspector_text(world, base, "舊資料任務") == _NAMES["field_user"]
+    assert _inspector_text(world, base, "舊資料任務") == _UNRECORDED
+    # 完成後才改名，再停用、刪除帳號；刪除流程會替沒有快照的任務補寫
+    # 「最後可得姓名」，內容是改名後的名字。
+    renamed = admin.patch(
+        f"/api/v1/users/{user.id}", json={"name_zh": "完成後才改的名"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    _delete_account(admin, user)
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, UUID(task_id))
+    assert task.completed_by_snapshot["name_source"] == (
+        "pre_deletion_last_known_name"
+    )
+    response = admin.post(base + ":generate")
+    assert response.status_code == 200, response.text
+    assert _inspector_text(world, base, "舊資料任務") == _UNRECORDED
+    printed = _info_by_task(admin.get(base + "/preview.docx").content)
+    assert "完成後才改的名" not in str(printed)
+
+
+def test_last_known_name_proxy_task_marks_recorder_unrecorded(
+    db_session, make_client, monkeypatch, tmp_path, stub_pdf
+):
+    """代登任務的登錄者只有補寫姓名：實際檢查人照印，登錄者標未記錄。"""
+    world = _world(db_session, make_client, monkeypatch, tmp_path)
+    admin, user = world["admin"], world["field_user"]
+    task_id = _complete_task(
+        world,
+        db_session,
+        "舊代登任務",
+        body={
+            "proxy_entry": True,
+            "actual_inspector_identity_type": "PROJECT_MEMBER",
+            "actual_inspector_project_member_id": _member_id(
+                db_session, world["project"], world["field_reader_user"]
+            ),
+        },
+    )
+    task = db_session.get(InspectionTask, UUID(task_id))
+    task.completed_by_snapshot = None
+    db_session.commit()
+    _delete_account(admin, user)
+    _, base = _generate(world, db_session)
+    printed = _inspector_text(world, base, "舊代登任務")
+    assert printed == (
+        f"{_NAMES['field_reader_user']}\n（代登：登錄者未記錄）"
+    )
+    assert _NAMES["field_user"] not in printed
 
 
 def test_issued_report_files_and_status_do_not_change(
