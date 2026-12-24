@@ -1,5 +1,6 @@
 import { Notice } from '../../ui/Notice'
 import { ReportTemplateChoice } from './ReportTemplateChoice'
+import { useReportTemplateChoice } from './useReportTemplateChoice'
 import {
   useEffect,
   useMemo,
@@ -85,7 +86,9 @@ export function ReportSourcePicker({
   initialExcludedCaptionIds?: string[]
 }) {
   const { projectId = '' } = useParams()
-  const [templateVersionId, setTemplateVersionId] = useState('')
+  // 已建立的報告不能換樣板，只有新報告需要選。
+  const selectable = chooseTemplate && canGenerate
+  const template = useReportTemplateChoice(projectId, selectable)
   const [draft, setDraft] = useState<ReportPreviewFilters>(EMPTY_FILTERS)
   const [filters, setFilters] = useState<ReportPreviewFilters>(EMPTY_FILTERS)
   const [items, setItems] = useState<SelectableItem[]>([])
@@ -209,7 +212,7 @@ export function ReportSourcePicker({
       [...excludedCaptionIds].sort(),
     ]) !== baseline
   const leave = useUnsavedNavigationGuard(
-    dirty || Boolean(templateVersionId),
+    dirty || template.changed,
     '挑選的項目還沒有存進報告。確定要離開嗎？',
   )
   const generating = busy
@@ -320,6 +323,8 @@ export function ReportSourcePicker({
           返回報告
         </button>
       </header>
+
+      {selectable && <ReportTemplateChoice choice={template} />}
 
       <form className="report-preview-filters" onSubmit={applyFilters}>
         <label>
@@ -542,6 +547,14 @@ export function ReportSourcePicker({
             <SummaryValue label="已有判定" value={totals.judgments} />
             <SummaryValue label="照片" value={totals.photos} />
           </dl>
+          {selectable && (
+            <p className="report-preview-template">
+              報告樣板：
+              {template.selected
+                ? `${template.selected.name}・v${template.selected.version}`
+                : '系統內建自主檢查表'}
+            </p>
+          )}
         </aside>
       </div>
       <div className="report-preview-generate-row">
@@ -554,9 +567,11 @@ export function ReportSourcePicker({
             void onContinue(
               items.filter((item) => item.selected),
               excludedCaptionIds,
-              templateVersionId || undefined,
+              template.selected?.active_version_id,
             ).then((proceed) => {
               if (proceed) leave.allowNavigation(proceed)
+              // 可能是樣板剛換版：重新讀取，讓摘要顯示目前的版本再確認。
+              else template.reload()
             })
           }
           type="button"
@@ -574,13 +589,6 @@ export function ReportSourcePicker({
               : '下一步會先存好挑選範圍，再讓你填寫報告資料。'}
         </span>
       </div>
-      {chooseTemplate && canGenerate && (
-        <ReportTemplateChoice
-          projectId={projectId}
-          value={templateVersionId}
-          onChange={setTemplateVersionId}
-        />
-      )}
       <UnsavedLeaveBox guard={leave} />
       {photo && (
         <PhotoDialog

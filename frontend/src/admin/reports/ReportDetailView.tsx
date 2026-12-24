@@ -95,6 +95,12 @@ export function ReportDetailView({
         <p>
           {detail.document_number} 版次 {detail.revision_label}
         </p>
+        {detail.template_name && (
+          <p>
+            使用樣板：{detail.template_name}・v{detail.template_version}
+            {detail.template_is_builtin ? '（系統內建）' : ''}
+          </p>
+        )}
         {!canGenerate && (
           <p className="report-readonly">
             你可以查看報告與下載預覽；修改或重新產生需要專案管理人開通。

@@ -185,6 +185,10 @@ export interface ReportDetail extends ReportRecord {
   attempts?: ReportAttemptRow[]
   snapshot_id?: string | null
   snapshot_sha256?: string | null
+  /** 這份報告用的樣板；已核發的以當時記錄的名稱與版次為準。 */
+  template_name?: string | null
+  template_version?: number | null
+  template_is_builtin?: boolean
 }
 
 /** 以 cursor 續接報告列表，不在前端全量分頁。 */
