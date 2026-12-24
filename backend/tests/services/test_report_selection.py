@@ -36,6 +36,7 @@ from app.services.report_selection import (
 )
 from app.services.report_state import create_draft
 from app.services.report_view_model import build_report_view_model
+from tests.report_snapshots import snapshot_payload
 
 _NOW = datetime(2026, 11, 30, tzinfo=UTC)
 
@@ -742,7 +743,7 @@ def test_plan_rename_makes_preview_stale(session, operator):
         source_revision_hash=list_report_sources(session, report.id)[
             "source_revision_hash"
         ],
-        data_snapshot_json={},
+        data_snapshot_json=snapshot_payload(),
         snapshot_sha256="a" * 64,
         created_by=operator.id,
         updated_by=operator.id,
@@ -874,7 +875,7 @@ def test_source_content_and_office_photo_change_make_preview_stale(
         report_id=report.id,
         form_revision=report.form_revision,
         source_revision_hash=current,
-        data_snapshot_json={},
+        data_snapshot_json=snapshot_payload(),
         snapshot_sha256="f" * 64,
         **{"created_by": operator.id, "updated_by": operator.id},
     )

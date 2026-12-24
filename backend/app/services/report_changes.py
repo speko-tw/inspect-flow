@@ -26,6 +26,10 @@ FAILURE_REASONS: dict[str, tuple[str, str]] = {
         "產生期間查核資料被修改",
         "表單已保存，直接再按一次重新產生即可。",
     ),
+    "PREVIEW_OUTDATED": (
+        "系統已更新",
+        "請重新產生預覽後再核發。",
+    ),
     "ATTEMPT_SUPERSEDED": (
         "產生等太久，已被系統收回",
         "直接再按一次重新產生即可。",

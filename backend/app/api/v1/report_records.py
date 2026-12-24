@@ -38,6 +38,7 @@ from app.services.report_selection import (
     save_report_text_overrides,
     validate_report_text_overrides,
 )
+from app.services.report_snapshot_format import SYSTEM_UPDATED_MESSAGE
 from app.services.report_state import (
     ReportStateError,
     _lock_project,
@@ -134,8 +135,10 @@ class ReportSummary(BaseModel):
     last_attempt: AttemptSummary | None
     content: ContentCounts
     updated_at: str | None
-    # 預覽過期時，一句話說明是表單或查核資料改過。
+    # 預覽過期時，一句話說明是表單、查核資料改過或系統已更新。
     change_summary: str | None = None
+    # #1270：預覽由舊格式產生；畫面不得說成有人改過資料。
+    system_updated: bool = False
     series_id: str
     issued_at: str | None = None
     issued_by_name: str | None = None
@@ -444,6 +447,10 @@ def _content_counts(
 def _change_summary(info: StaleInfo | None) -> str | None:
     if info is None:
         return None
+    if info.system_updated:
+        # 舊格式的雜湊無法比較，這裡不提查核資料；詳情另列實際的異動。
+        prefix = "表單內容已修改；" if info.form_changed else ""
+        return prefix + SYSTEM_UPDATED_MESSAGE
     if info.form_changed and info.data_changed:
         return "表單內容已修改，查核資料也有修改"
     if info.form_changed:
@@ -479,6 +486,7 @@ def _summary(
         if report.updated_at
         else None,
         "change_summary": _change_summary(stale),
+        "system_updated": bool(stale and stale.system_updated),
     }
 
 
@@ -683,10 +691,15 @@ def get_project_report(
             document_number=report.series.document_number,
             form_changed=bool(stale and stale.form_changed),
         )
-        if not changes and not (
-            last_attempt is not None and last_attempt.status != "SUCCEEDED"
+        if (
+            not changes
+            and not (stale and stale.system_updated)
+            and not (
+                last_attempt is not None and last_attempt.status != "SUCCEEDED"
+            )
         ):
-            # 比對不出具體差異時不猜測，只如實說明。
+            # 比對不出具體差異時不猜測，只如實說明；舊格式的過期原因是
+            # 系統更新，沒有比對到異動就不提查核資料。
             changes = ["查核資料有修改。"]
     succeeded = next(
         (a for a in attempts if a.status == "SUCCEEDED" and a.finished_at),

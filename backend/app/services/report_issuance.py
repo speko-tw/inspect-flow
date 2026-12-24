@@ -55,6 +55,10 @@ from app.services.report_selection import (
     resolve_report_selection,
 )
 from app.services.report_selection_resolve import persist_remap
+from app.services.report_snapshot_format import (
+    SYSTEM_UPDATED_MESSAGE,
+    is_current_format,
+)
 from app.services.report_state import (
     ReportStateError,
     VerifiedReportFiles,
@@ -98,6 +102,15 @@ def _conflict() -> APIError:
         ErrorCode.REPORT_SOURCE_CHANGED,
         409,
         details={"code": "STALE_OR_INVALID_ISSUANCE"},
+    )
+
+
+def _outdated() -> APIError:
+    """#1270：舊格式不是資料變動，用專用代碼讓畫面說對原因。"""
+    return APIError(
+        ErrorCode.REPORT_PREVIEW_OUTDATED,
+        409,
+        details=[f"{SYSTEM_UPDATED_MESSAGE}。"],
     )
 
 
@@ -345,10 +358,16 @@ def _issue_in_slot(
         raise APIError(ErrorCode.REPORT_INVALID_STATE, 409)
     if report.snapshot_id != expected_snapshot_id:
         raise APIError(ErrorCode.REPORT_PREVIEW_CHANGED, 409)
-    if report.preview_stale:
-        raise _conflict()
     snapshot = db.get(ReportSnapshot, report.snapshot_id)
     if snapshot is None:
+        raise _conflict()
+    # 先看格式再看過期旗標：清單可能已因舊格式標過期，原因仍是系統更新。
+    # 這裡提早擋下，省去轉檔；鎖內的最後檢查才是準據。
+    if not is_current_format(snapshot.data_snapshot_json):
+        report.preview_stale = True
+        db.commit()
+        raise _outdated()
+    if report.preview_stale:
         raise _conflict()
     view_model = deepcopy(snapshot.data_snapshot_json)
     snapshot_id = snapshot.id
@@ -447,6 +466,10 @@ def _issue_in_slot(
             raise _conflict()
         report = scoped_report(db, project_id, report_id)
         snapshot = db.get(ReportSnapshot, snapshot_id, populate_existing=True)
+        if snapshot is not None and not is_current_format(
+            snapshot.data_snapshot_json
+        ):
+            raise _outdated()
         if (
             snapshot is None
             or snapshot.snapshot_sha256 != snapshot_hash
@@ -526,6 +549,7 @@ def _issue_in_slot(
         ):
             # 封存後不得再補寫失敗 metadata；新檔由 finally 查引用後清理。
             raise
+        code = exc.code if isinstance(exc, APIError) else None
         _record_failed_issuance(
             db,
             project_id=project_id,
@@ -535,14 +559,17 @@ def _issue_in_slot(
             started_at=started_at,
             error_code=(
                 "PHOTO_RETRY"
-                if isinstance(exc, APIError)
-                and exc.code == ErrorCode.REPORT_PHOTO_RETRY
+                if code == ErrorCode.REPORT_PHOTO_RETRY
+                else "PREVIEW_OUTDATED"
+                if code == ErrorCode.REPORT_PREVIEW_OUTDATED
                 else "SOURCE_CHANGED"
             ),
-            stale=(
-                isinstance(exc, ReportStateError)
-                or exc.code == ErrorCode.REPORT_SOURCE_CHANGED
-            ),
+            stale=code
+            in {
+                None,
+                ErrorCode.REPORT_SOURCE_CHANGED,
+                ErrorCode.REPORT_PREVIEW_OUTDATED,
+            },
         )
         if isinstance(exc, ReportStateError):
             raise _conflict() from exc

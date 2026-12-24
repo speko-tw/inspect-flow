@@ -22,6 +22,10 @@ from app.models import (
 )
 from app.services.report_selection import load_source_tree
 from app.services.report_selection_issues import BACK_TO_SELECT
+from app.services.report_snapshot_format import (
+    SNAPSHOT_FORMAT_KEY,
+    SNAPSHOT_FORMAT_VERSION,
+)
 
 
 def build_report_view_model(
@@ -199,6 +203,7 @@ def build_report_view_model(
     ]
     snapshot_id = str(report.snapshot_id) if report.snapshot_id else None
     return {
+        SNAPSHOT_FORMAT_KEY: SNAPSHOT_FORMAT_VERSION,
         "project": {
             "id": str(project.id),
             "project_code": project.project_code,
