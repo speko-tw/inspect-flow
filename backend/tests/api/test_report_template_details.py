@@ -1,4 +1,4 @@
-"""RPT-AC31／AC32／AC35：版本資訊、份數可見範圍、名稱檢查與改名衝突。"""
+"""RPT-AC32／AC35／AC36：版本資訊、份數可見範圍、名稱檢查與改名衝突。"""
 
 from io import BytesIO
 from uuid import UUID
