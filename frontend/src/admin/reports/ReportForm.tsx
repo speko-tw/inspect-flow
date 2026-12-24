@@ -60,7 +60,7 @@ export default function ReportForm({
   const [conflict, setConflict] = useState(false)
   const [failure, setFailure] = useState<GenerationFailure | null>(null)
   const [fieldError, setFieldError] = useState('')
-  // RPT-R10：流水號和別份相同、只有前綴或樓層不同；只提醒，不擋儲存。
+  // RPT-R10：和別份結尾的代碼、類型、流水號相同；只提醒，不擋儲存。
   const [sameSerial, setSameSerial] = useState('')
   const guard = useSubmitGuard()
   const numberProbe = useRef(0)
@@ -77,9 +77,11 @@ export default function ReportForm({
   const leave = useUnsavedNavigationGuard(dirty)
   const value = (key: string) => fields[key] ?? detail.defaults[key] ?? ''
   const trailing = Number(number.normalize('NFKC').match(/(\d+)$/)?.[1])
-  const original = Number(detail.document_number.match(/(\d+)$/)?.[1])
+  // RPT-R10：和已儲存的編號比，只在使用者自己改大時提醒；系統接續
+  // 較大的起始號碼（例如 150 後配到 151）不是打錯，不提示。
+  const savedTrailing = Number(savedNumber.match(/(\d+)$/)?.[1])
   const highNumber =
-    Number.isSafeInteger(trailing) && trailing > original + 100
+    Number.isSafeInteger(trailing) && trailing > savedTrailing + 100
 
   function update(key: string, next: string) {
     const optional = key.endsWith('.report.date') || key.includes('workflow')
@@ -286,7 +288,7 @@ export default function ReportForm({
           )}
           {sameSerial && (
             <Notice variant="info">
-              {`流水號和「${sameSerial}」相同，只有前綴或樓層範圍不同。` +
+              {`流水號和「${sameSerial}」相同，請確認沒有重號。` +
                 '確定要用可以直接儲存。'}
             </Notice>
           )}
