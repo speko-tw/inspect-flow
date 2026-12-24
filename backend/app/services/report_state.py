@@ -267,6 +267,35 @@ def _lock_series(session: Session, series_id: UUID) -> ReportSeries:
     return series
 
 
+def lock_template_row(
+    session: Session, template_id: UUID, *, shared: bool = False
+) -> ReportTemplate | None:
+    """先鎖樣板列、再讀使用中版本與移除狀態；不存在回 None。
+
+    啟用、移除、上傳、取得讀檔租約與建立報告都要先過這道鎖。正式部署
+    的 SQLite 會忽略 ``FOR UPDATE``，若先讀再寫，檢查與寫入之間別人可以
+    改完並提交，曾造成使用中的版本被移除。
+
+    鎖序（所有路徑一致）：樣板列 → 報告列 → 樣板版本列 → 專案列。
+    PostgreSQL 用列鎖，``shared`` 讓多份報告可同時讀同一份樣板；SQLite
+    沿用 ``_lock_project`` 的作法，以不改內容的 UPDATE 取得寫鎖。
+    """
+    statement = (
+        select(ReportTemplate)
+        .where(ReportTemplate.id == template_id)
+        .execution_options(populate_existing=True)
+    )
+    if session.get_bind().dialect.name == "postgresql":
+        return session.scalar(statement.with_for_update(read=shared))
+    session.execute(
+        update(ReportTemplate)
+        .where(ReportTemplate.id == template_id)
+        .values(updated_at=ReportTemplate.updated_at)
+        .execution_options(synchronize_session=False)
+    )
+    return session.scalar(statement)
+
+
 def _check_template(
     session: Session,
     version_id: UUID,
@@ -281,11 +310,7 @@ def _check_template(
         )
     )
     template = (
-        session.scalar(
-            select(ReportTemplate)
-            .where(ReportTemplate.id == template_id)
-            .with_for_update(read=True)
-        )
+        lock_template_row(session, template_id, shared=True)
         if template_id is not None
         else None
     )
@@ -294,6 +319,7 @@ def _check_template(
             select(ReportTemplateVersion)
             .where(ReportTemplateVersion.id == version_id)
             .with_for_update(read=True)
+            .execution_options(populate_existing=True)
         )
         if template is not None
         else None
@@ -326,8 +352,10 @@ def create_draft(
     numbering: dict[str, str] | None = None,
 ) -> Report:
     """RPT-R10：保留新系列編號；預設序號含釋放歷史，不因取消倒退。"""
-    _lock_project(session, project_id)
+    # 樣板鎖在專案鎖之前：移除樣板版本會等報告列，報告列的持有者又會
+    # 等專案列；若先鎖專案再等樣板，三方會互相等待。
     _check_template(session, template_version_id, project_id)
+    _lock_project(session, project_id)
     scope_key = ""
     parts = None
     if numbering is not None:
@@ -495,11 +523,7 @@ def lock_report_template_then_report(
         )
     )
     template = (
-        session.scalar(
-            select(ReportTemplate)
-            .where(ReportTemplate.id == template_id)
-            .with_for_update(read=True)
-        )
+        lock_template_row(session, template_id, shared=True)
         if template_id is not None
         else None
     )
@@ -509,7 +533,16 @@ def lock_report_template_then_report(
     if report is None or report.project_id != project_id:
         return None, None
     session.refresh(report)
-    if report.template_version_id != version_id:
+    # 等鎖期間原本的版本可能剛被移除，報告改接同一份樣板的使用中版本；
+    # 樣板沒換，持有的鎖仍然有效，直接用新的版本繼續。
+    if report.template_version_id != version_id and (
+        session.scalar(
+            select(ReportTemplateVersion.template_id).where(
+                ReportTemplateVersion.id == report.template_version_id
+            )
+        )
+        != template.id
+    ):
         raise ReportStateError("TEMPLATE_NOT_ACTIVE")
     return report, template
 
@@ -616,6 +649,7 @@ def create_revision(
             select(ReportTemplateVersion)
             .where(ReportTemplateVersion.id == template.active_version_id)
             .with_for_update(read=True)
+            .execution_options(populate_existing=True)
         )
         if template.active_version_id is not None
         else None
