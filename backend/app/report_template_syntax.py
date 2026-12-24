@@ -11,7 +11,6 @@ from difflib import get_close_matches
 from importlib import import_module
 from io import BytesIO
 from typing import BinaryIO
-from urllib.parse import urlsplit
 
 from docx import Document
 from docx.exceptions import PythonDocxError
@@ -20,7 +19,10 @@ from docx.oxml.ns import qn
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
-from app.report_template_contents import find_unsupported_content
+from app.report_template_contents import (
+    find_unsupported_content,
+    link_target_allowed,
+)
 from app.report_template_pages import container_blocks, page_ranges
 
 etree = import_module("lxml.etree")
@@ -74,6 +76,9 @@ TEMPLATE_ERROR_HINTS = {
     "TEMPLATE_EMBEDDED_FILE": (
         "這份檔案裡夾帶了其他檔案，例如 Excel 表格、網頁內容、影片或表單"
         "控制項。請在 Word 刪掉它，需要顯示的部分改貼成圖片，另存新檔後再上傳"
+    ),
+    "TEMPLATE_LINKED_FIELD": (
+        "樣板裡有會連到其他程式或檔案的欄位，請在 Word 刪除或改成一般文字。"
     ),
     "TEMPLATE_UNSUPPORTED_CONTENT": (
         "這份檔案含有系統不支援的內容。請在 Word 開一份空白文件，把需要的"
@@ -432,10 +437,7 @@ def _validate_package(raw: bytes) -> None:
                         raise TemplatePackageError(
                             "TEMPLATE_EXTERNAL_RELATIONSHIP"
                         )
-                    target = relationship.get("Target", "").strip()
-                    if target.startswith(("\\", "//")) or urlsplit(
-                        target
-                    ).scheme.lower() not in {"", "http", "https", "mailto"}:
+                    if not link_target_allowed(relationship.get("Target", "")):
                         raise TemplatePackageError("TEMPLATE_UNSAFE_HYPERLINK")
             unsupported = find_unsupported_content(archive)
             if unsupported is not None:

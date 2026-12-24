@@ -256,6 +256,7 @@ R4 收尾再合併 #1240 的 a31c88e：沿用新的來源落差判定、命名�
 
 - `_watermarks` 改用頁首既有的第一個段落；`tests/fixtures/report_pdf/verify.py` 在 Docker 內比對 3 張與 7 張照片的預覽與正式頁數。
 - 新增 `report_template_contents`：允許清單依 Word 附的範本與 LibreOffice 實際存出的檔案訂定，同時看關聯、宣告的內容類型與內文元素；由 `_validate_package` 呼叫，上傳、試印、產製與核發共用。試印把樣板檢查的失敗轉成可說明的回應。
+- 加強樣板欄位檢查：同一次掃描把拆成多段的欄位指令合併後判斷種類，允許清單依實際使用的 Word 檔統計訂定。`tests/api/test_report_template_stored_checks.py` 逐一驗上傳、試印、重新產生與核發。
 - 檢查表的照片編號由 `report_docx_values.number_ranges` 縮寫連號，內建與自訂樣板共用；一個項次 30 張照片時，簽名欄仍在第一頁。
 - 樣板試印的「另開預覽 PDF」改開已經印好的那一份，試印中與失敗時不提供連結。原本會再要求試印一次，撞到同時只能印一份的限制時，新分頁只看到錯誤代碼。
 - 逾時改用 `PDF_CONVERSION_TIMEOUT`；核發畫面改讀 `generation.ts` 的同一份失敗清單，不另列代碼。

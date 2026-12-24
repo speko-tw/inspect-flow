@@ -1,16 +1,18 @@
 """RPT-R06、RPT-AC34：樣板 Word 檔裡可以放哪些內容。
 
 樣板只需要文字、表格、圖片與版面設定。採允許清單：關聯種類、檔案宣告
-的內容類型、內文引用的元素都要在清單內，不認得的一律退回並說明怎麼移除。
-清單依 Word 與 LibreOffice 實際存出的檔案訂定，含常見的公司敏感度標籤、
-增益集面板、圖示、圖表與流程圖。
+的內容類型、內文引用的元素、Word 欄位都要在清單內，不認得的一律退回並
+說明怎麼移除。清單依 Word 與 LibreOffice 實際存出的檔案訂定，含常見的
+公司敏感度標籤、增益集面板、圖示、圖表與流程圖。
 """
 
 from __future__ import annotations
 
 import posixpath
+import re
+from dataclasses import dataclass, field
 from importlib import import_module
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 from zipfile import ZipFile
 
 etree = import_module("lxml.etree")
@@ -18,6 +20,8 @@ etree = import_module("lxml.etree")
 HAS_MACRO = "TEMPLATE_HAS_MACRO"
 EMBEDDED_FILE = "TEMPLATE_EMBEDDED_FILE"
 UNSUPPORTED = "TEMPLATE_UNSUPPORTED_CONTENT"
+LINKED_FIELD = "TEMPLATE_LINKED_FIELD"
+UNSAFE_LINK = "TEMPLATE_UNSAFE_HYPERLINK"
 UNREADABLE = "INVALID_DOCX_PACKAGE"
 
 _CONTENT_TYPES = "[Content_Types].xml"
@@ -127,6 +131,57 @@ _EMBEDDED_ELEMENTS = frozenset(
         "{urn:schemas-microsoft-com:office:office}OLEObject",
     }
 )
+# 合併列印的主文件開啟時會去找資料來源；報告資料一律由系統帶入。
+_UNSUPPORTED_ELEMENTS = frozenset(
+    f"{{{namespace}}}mailMerge" for namespace in _WORD_NAMESPACES
+)
+
+# 樣板可以用的 Word 欄位：頁碼、日期、文件屬性、目錄與索引、交互參照、
+# 編號、算式與條件、表單核取方塊等，內容都來自這份文件自己。欄位會留在
+# 交付給業主的 Word 裡，所以其他種類一律退回。
+_ALLOWED_FIELDS = frozenset(
+    (
+        "PAGE NUMPAGES SECTION SECTIONPAGES NUMWORDS NUMCHARS REVNUM "
+        "DATE TIME CREATEDATE SAVEDATE PRINTDATE EDITTIME "
+        "TITLE SUBJECT AUTHOR KEYWORDS COMMENTS LASTSAVEDBY FILENAME "
+        "FILESIZE TEMPLATE INFO DOCPROPERTY DOCVARIABLE "
+        "USERNAME USERINITIALS USERADDRESS "
+        "TOC TC INDEX XE TOA TA BIBLIOGRAPHY CITATION "
+        "REF PAGEREF NOTEREF FTNREF STYLEREF HYPERLINK "
+        "SEQ LISTNUM AUTONUM AUTONUMLGL AUTONUMOUT BIDIOUTLINE "
+        "IF COMPARE QUOTE SYMBOL EQ ADVANCE SHAPE BARCODE DISPLAYBARCODE "
+        "FORMTEXT FORMCHECKBOX FORMDROPDOWN"
+    ).split()
+)
+_FIELD_NAME = re.compile(r'\s*([^\s\\"]*)')
+_LINK_ARGUMENT = re.compile(r'"([^"]*)"?|\\([A-Za-z])|([^\s"]+)')
+# 這幾個開關後面接的是段落名稱、提示文字與視窗名稱，不是連結目標。
+_LINK_SWITCHES = frozenset("lot")
+_CURLY_QUOTES = str.maketrans("“”„", '"""')
+# 指令裡的圖形或另一個欄位；內容要等更新時才知道。
+_COMPUTED = "\ufffc"
+
+_COMPATIBILITY = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+_FIELD_TAGS = {
+    **{
+        f"{{{namespace}}}{name}": kind
+        for namespace in _WORD_NAMESPACES
+        for kind, names in {
+            "mark": "fldChar",
+            "simple": "fldSimple",
+            "code": "instrText delInstrText",
+            "text": "t delText",
+            "space": "p tab ptab br cr",
+            "object": "sym noBreakHyphen softHyphen drawing pict object",
+            "revision": "ins del moveFrom moveTo",
+            # 欄位不能跨出這些範圍，各自獨立判斷。
+            "story": "txbxContent footnote endnote comment docPartBody",
+        }.items()
+        for name in names.split()
+    },
+    f"{{{_COMPATIBILITY}}}Choice": "story",
+    f"{{{_COMPATIBILITY}}}Fallback": "story",
+}
 
 
 class _ContentError(Exception):
@@ -137,19 +192,145 @@ class _ContentError(Exception):
         super().__init__(code)
 
 
-class _ElementScanner:
-    """只看元素名稱、不建立整棵樹，大檔案也不占記憶體。"""
+@dataclass
+class _Field:
+    """讀到一半的欄位；指令常被拆成好幾段，讀完才合併判斷。"""
 
-    def start(self, tag: str, _attributes: object) -> None:
+    code: list[str] = field(default_factory=list)
+    in_code: bool = True
+    revisions: set[tuple[str, ...]] = field(default_factory=set)
+
+
+class _ElementScanner:
+    """依序看元素與欄位、不建立整棵樹，大檔案也不占記憶體。"""
+
+    def __init__(self) -> None:
+        self._stories: list[list[_Field]] = [[]]
+        self._revisions: list[str] = []
+        self._text: list[str] | None = None
+
+    def start(self, tag: str, attributes) -> None:
         if tag in _EMBEDDED_ELEMENTS:
             raise _ContentError(EMBEDDED_FILE)
+        if tag in _UNSUPPORTED_ELEMENTS:
+            raise _ContentError(UNSUPPORTED)
+        kind = _FIELD_TAGS.get(tag)
+        if kind is None:
+            return
+        if kind == "mark":
+            self._mark(_attribute(tag, attributes, "fldCharType"))
+        elif kind in {"code", "text"}:
+            self._text = []
+        elif kind == "revision":
+            self._revisions.append(tag)
+        elif kind == "space":
+            self._add_code(" ")
+        else:
+            self._add_code(_COMPUTED)
+            if kind == "simple":
+                _check_field(_attribute(tag, attributes, "instr"))
+            if kind != "object":
+                self._stories.append([])
+
+    def data(self, text: str) -> None:
+        if self._text is not None:
+            self._text.append(text)
+
+    def end(self, tag: str) -> None:
+        kind = _FIELD_TAGS.get(tag)
+        if kind in {"code", "text"}:
+            text = "".join(self._text or ())
+            self._text = None
+            if not self._add_code(text) and kind == "code" and text.strip():
+                # 不在任何欄位裡的指令，不同程式的讀法不同。
+                raise _ContentError(LINKED_FIELD)
+        elif kind == "revision":
+            self._revisions.pop()
+        elif kind in {"simple", "story"} and self._stories.pop():
+            raise _ContentError(LINKED_FIELD)
 
     def doctype(self, *_: object) -> None:
         # Office 存出的檔案沒有 DTD。
         raise _ContentError(UNREADABLE)
 
-    def close(self) -> None:
-        return None
+    def close(self) -> bool:
+        """回傳欄位是否都有結尾；提早停下時也會被呼叫，不能在這裡拋錯。"""
+        return self._stories == [[]]
+
+    def _add_code(self, text: str) -> bool:
+        """目前在欄位指令裡就接上去；不在就回 False。"""
+        fields = self._stories[-1]
+        if not fields or not fields[-1].in_code:
+            return False
+        fields[-1].code.append(text)
+        fields[-1].revisions.add(tuple(self._revisions))
+        return True
+
+    def _mark(self, kind: str) -> None:
+        fields = self._stories[-1]
+        if kind == "begin":
+            self._add_code(_COMPUTED)
+            fields.append(_Field())
+        elif not fields or kind not in {"separate", "end"}:
+            raise _ContentError(LINKED_FIELD)
+        current = fields[-1]
+        current.revisions.add(tuple(self._revisions))
+        if kind == "begin":
+            return
+        if current.in_code:
+            _check_field("".join(current.code))
+        current.in_code = False
+        if kind == "end":
+            fields.pop()
+            if len(current.revisions) > 1:
+                # 只有一部分被插入或刪除：接受修訂後會變成另一個欄位。
+                raise _ContentError(LINKED_FIELD)
+
+
+def _attribute(tag: str, attributes, name: str) -> str:
+    return attributes.get(f"{tag.partition('}')[0]}}}{name}", "")
+
+
+def _check_field(code: str) -> None:
+    """RPT-R06：欄位種類要在清單內；超連結另外看連到哪裡。"""
+    match = _FIELD_NAME.match(code)
+    name = match.group(1).upper() if match else ""
+    if not code.strip() or name.startswith("="):
+        return
+    if name not in _ALLOWED_FIELDS:
+        raise _ContentError(LINKED_FIELD)
+    if name == "HYPERLINK" and match:
+        _check_link(code[match.end() :])
+
+
+def _check_link(arguments: str) -> None:
+    if _COMPUTED in arguments:
+        raise _ContentError(UNSAFE_LINK)
+    skip = False
+    for quoted, switch, bare in _LINK_ARGUMENT.findall(
+        arguments.translate(_CURLY_QUOTES)
+    ):
+        if switch:
+            skip = switch.lower() in _LINK_SWITCHES
+        elif skip:
+            skip = False
+        elif not link_target_allowed(quoted or bare):
+            raise _ContentError(UNSAFE_LINK)
+
+
+def link_target_allowed(target: str) -> bool:
+    """超連結只能開網頁、寄信，或指向這份文件自己的相對位置。"""
+    target = target.strip()
+    try:
+        scheme = urlsplit(target).scheme.lower()
+    except ValueError:
+        return False
+    return not target.startswith(("\\", "//")) and scheme in {
+        "",
+        "http",
+        "https",
+        "mailto",
+    }
 
 
 def find_unsupported_content(archive: ZipFile) -> str | None:
@@ -178,16 +359,19 @@ def _check(archive: ZipFile) -> None:
         if lowered.endswith(".rels"):
             _check_relations(archive.read(name), lowered, names, types)
     for lowered, name in names.items():
-        if _is_xml(types(lowered)):
-            etree.fromstring(
-                archive.read(name),
-                etree.XMLParser(
-                    target=_ElementScanner(),
-                    resolve_entities=False,
-                    no_network=True,
-                    load_dtd=False,
-                ),
-            )
+        if not _is_xml(types(lowered)):
+            continue
+        complete = etree.fromstring(
+            archive.read(name),
+            etree.XMLParser(
+                target=_ElementScanner(),
+                resolve_entities=False,
+                no_network=True,
+                load_dtd=False,
+            ),
+        )
+        if not complete:
+            raise _ContentError(LINKED_FIELD)
 
 
 def _content_types(archive: ZipFile):
