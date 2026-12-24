@@ -112,11 +112,11 @@ def test_demo_accounts_cover_fixed_role_and_management_right_identities():
 
     assert project_roles == {
         "admin": [],
-        "office": ["manager", "manager", "manager", "manager"],
+        "office": ["manager", "manager", "manager"],
         "manager": [],
         "people_manager": [],
-        "field_a": ["inspector", "inspector", "inspector"],
-        "field_b": ["inspector", "inspector", "inspector"],
+        "field_a": ["inspector", "inspector"],
+        "field_b": ["inspector", "inspector"],
         "inactive_field": [],
         "consultant": ["viewer"],
         "template_manager": [],
@@ -131,7 +131,7 @@ def test_demo_projects_cover_statuses_and_real_dispatch_walkthrough():
         task for project in projects.values() for task in seed_tasks(project)
     ]
 
-    assert set(projects) == {"A", "B", "C", "D"}
+    assert set(projects) == {"A", "B", "D"}
     assert {task["status"] for task in tasks} == {
         "DRAFT",
         "PENDING",
@@ -162,108 +162,6 @@ def test_demo_task_locations_do_not_include_status_or_demo_notes():
     assert all(
         word not in location for location in locations for word in forbidden
     )
-
-
-def test_demo_c_has_three_trades_and_complete_plan_task_inventory():
-    project = next(
-        item for item in load_seed_data()["projects"] if item["key"] == "C"
-    )
-    tasks = seed_tasks(project)
-    items = project["inspection_items"]
-
-    assert project["code"] == "DEMO-C"
-    assert len(project["zones"]) == 13
-    assert len(items) == 17
-    assert sum(len(item["points"]) for item in items) == 60
-    assert {item["code"] for item in items} == {
-        "IN-01",
-        "CO-01",
-        "CO-02",
-        "IN-02",
-        "IN-03",
-        "IN-04",
-        "CO-03",
-        "CO-04",
-        "CO-05",
-        "CO-06",
-        "CO-07",
-        "IN-05",
-        "IN-06",
-        "CO-10",
-        "CO-11",
-        "CO-12",
-        "CO-13",
-    }
-    assert {item["code"]: len(item["points"]) for item in items} == {
-        "IN-01": 8,
-        "CO-01": 5,
-        "CO-02": 1,
-        "IN-02": 6,
-        "IN-03": 2,
-        "IN-04": 2,
-        "CO-03": 5,
-        "CO-04": 3,
-        "CO-05": 4,
-        "CO-06": 3,
-        "CO-07": 4,
-        "IN-05": 7,
-        "IN-06": 2,
-        "CO-10": 2,
-        "CO-11": 4,
-        "CO-12": 1,
-        "CO-13": 1,
-    }
-    assert all(
-        point["title"].startswith(point["sequence"])
-        for item in items
-        for point in item["points"]
-    )
-    assert "待提供" not in json.dumps(project, ensure_ascii=False)
-    assert len(project["plans"]) == 8
-    assert len(tasks) == 37
-    assert {task["status"] for task in tasks} == {
-        "DRAFT",
-        "PENDING",
-        "COMPLETED",
-    }
-    assert sum(task["status"] == "COMPLETED" for task in tasks) == 4
-    assert sum(task["status"] == "PENDING" for task in tasks) == 2
-    assert all(
-        plan["planned_completion_date"].startswith("2027-")
-        for plan in project["plans"]
-    )
-    assert any(task.get("follow_up") for task in tasks)
-    assert any(task.get("proxy_external_name") for task in tasks)
-    assert any(task.get("items") == ["CO-03", "CO-04"] for task in tasks)
-    assert any(task["zone"] == "進料暫存區" for task in tasks)
-    by_code = {item["code"]: item for item in items}
-    dimensions = next(
-        point
-        for point in by_code["IN-01"]["points"]
-        if point["sequence"] == "1.2"
-    )
-    assert [field["unit"] for field in dimensions["fields"]] == [
-        "mm",
-        "mm",
-        "mm",
-        "mm/1000 mm",
-    ]
-    assert dimensions["fields"][0]["standard"] == {
-        "condition": "range",
-        "range_form": "tolerance",
-        "value": "1000",
-        "tolerance": "3",
-    }
-    trial = next(
-        point
-        for point in by_code["CO-12"]["points"]
-        if point["sequence"] == "5.1"
-    )
-    assert trial["fields"][0]["unit"] == "L/s"
-    assert trial["fields"][0]["standard"] == {
-        "condition": "<=",
-        "value": "0.5",
-    }
 
 
 def test_template_payload_links_numeric_standard_to_its_field():
@@ -741,6 +639,38 @@ def test_demo_d_lot_number_is_the_same_from_incoming_to_installation():
     scenes = (SCRIPT_PATH.parent / "photo_scenes.py").read_text()
     # 證明文件與管身標示兩張圖都印著同一個批號。
     assert scenes.count(lot) >= 2
+
+
+def test_demo_d_certificate_photos_carry_their_own_numbers():
+    """出廠證明圖只能印自己那批的編號：閥件不得出現鋼管批號。"""
+    tasks = story_tasks()
+    lot = tasks["in_pipe1"]["point_results"]["出廠證明與批號"]["measurements"][
+        "批號"
+    ]
+    sources = (SCRIPT_PATH.parent / "photo_scenes.py").read_text()
+
+    def branch(scene: str) -> str:
+        head = f'scene == "{scene}":'
+        body = sources.split(head, 1)[1]
+        return body.split("\n    elif scene", 1)[0]
+
+    def scenes_of(key: str) -> set[str]:
+        return {photo["scene"] for photo in tasks[key]["photos"]}
+
+    assert lot in branch("certificate")
+    assert lot not in branch("valve_certificate")
+    assert "certificate" in scenes_of("in_pipe1")
+    assert "valve_certificate" in scenes_of("in_valve")
+    assert "certificate" not in scenes_of("in_valve")
+    # 證明圖印的證明編號，要與任務填的一致。
+    valve_no = tasks["in_valve"]["point_results"]["出廠證明"]["measurements"][
+        "證明編號"
+    ]
+    pipe_no = tasks["in_pipe1"]["point_results"]["出廠證明與批號"][
+        "measurements"
+    ]["證明編號"]
+    assert valve_no in branch("valve_certificate")
+    assert pipe_no in branch("certificate")
 
 
 def test_demo_d_pressure_test_holds_pressure_and_time_is_consistent():

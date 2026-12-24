@@ -459,8 +459,8 @@ try {
   await crumb.click()
   assert.equal(page.url(), returnUrl, '換頁籤後應回全部專案原篩選')
   // 必修 7（第 3 輪）：專案內更深的頁面也要回原管理台篩選。
-  const deepName = 'DEMO 示範廠 機電空調'
-  const deepReturn = `${base}/overview?q=${encodeURIComponent('機電空調')}&sort=name`
+  const deepName = 'DEMO 給水管更新（從進料到試壓）'
+  const deepReturn = `${base}/overview?q=${encodeURIComponent('給水管更新')}&sort=name`
   const crumbLabels = page
     .getByRole('navigation', { name: '麵包屑' })
     .getByRole('link')
@@ -490,7 +490,7 @@ try {
     assert.equal(back.pathname, '/overview', `${label}：沒有回到全部專案`)
     assert.equal(
       back.searchParams.get('q'),
-      '機電空調',
+      '給水管更新',
       `${label}：搜尋條件遺失`,
     )
     assert.equal(back.searchParams.get('sort'), 'name', `${label}：排序遺失`)
@@ -503,7 +503,7 @@ try {
   await enterProject()
   await openTab('查核計畫')
   await page
-    .getByRole('link', { name: /岩棉庫板 1F/ })
+    .getByRole('link', { name: /1 進料查驗/ })
     .first()
     .click()
   await page.waitForURL(/\/planning\/[^/]+$/)
@@ -525,7 +525,7 @@ try {
   // 從專案管理清單重新進入，不得帶到剛才的管理台篩選。
   await page.goto(`${base}/projects/manage`)
   await page
-    .getByRole('row', { name: /機電空調/ })
+    .getByRole('row', { name: /給水管更新/ })
     .getByRole('link', { name: '開啟專案', exact: true })
     .click()
   await page.getByRole('navigation', { name: '麵包屑' }).waitFor()
