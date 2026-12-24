@@ -3,6 +3,8 @@
 import os
 import re
 import shutil
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -283,3 +285,20 @@ def test_sup_ac32_configured_but_missing_file_exits_nonzero(
     code, out = run(capsys, monkeypatch, tmp_path)
 
     assert code == 1 and "找不到設定檔" in out
+
+
+def test_cli_diagnostics_do_not_require_application_logging(tmp_path):
+    """#1253：獨立部署檢查仍直接印出必要診斷，不依賴 app handler。"""
+    config = tmp_path / CONFIG_NAME
+    config.write_text("schema_version = 1\n[identity]\ndisplay_name = 7\n")
+    env = {**os.environ, ENV_VAR: str(config)}
+    result = subprocess.run(
+        [sys.executable, "-m", "app.cli.validate_deployment_config"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 1
+    assert result.stdout.count("identity.display_name") == 1
+    assert "錯誤 1 項" in result.stdout
+    assert "identity.display_name" not in result.stderr

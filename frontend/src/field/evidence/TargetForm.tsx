@@ -90,6 +90,15 @@ export function TargetForm({
   const modify = mode === 'modify'
   // 確認框展開時底部列保留但停用，不卸載（UDS-R24）。
   const locked = Boolean(pending) || confirmingAbandon
+  // #1267：項次名稱為主、項目名稱為輔；多個項次逐一列出。
+  const selectedPoints = item.points.filter((point) =>
+    pointIds.includes(point.id),
+  )
+  const summaryText = overview
+    ? '總覽照片（選拍，不計入項次需求）'
+    : selectedPoints.length > 0
+      ? selectedPoints.map(pointLabel).join('、')
+      : '尚未選擇項次'
   const existingPhotoLabel = existingPhoto
     ? existingPhoto.photo.caption || photoIdentity(existingPhoto.photo)
     : ''
@@ -164,7 +173,14 @@ export function TargetForm({
           timezone={existingPhoto.photo.label_timezone}
         />
       )}
-      <p className="evidence-target-item">查核項目：{item.title}</p>
+      <p
+        className="evidence-target-summary"
+        data-testid="evidence-target-summary"
+        data-wrap="anywhere"
+      >
+        照片歸屬：<strong>{summaryText}</strong>
+      </p>
+      <p className="evidence-target-item">屬於查核項目：{item.title}</p>
       {preview && (
         <figure className="thumb">
           <div className="thumb-image">

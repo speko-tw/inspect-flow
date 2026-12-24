@@ -140,7 +140,7 @@ export function TaskCreateForm({
           選擇一筆以上查核項目 <RequiredMark />
         </legend>
         <p className="field-hint" id="task-items-hint">
-          至少選擇一筆查核項目。
+          至少選擇一筆查核項目。一次可以勾選多個項目，交給同一個人一起查。
         </p>
         {removedTaskItems.length > 0 && (
           <p role="status">
@@ -344,6 +344,9 @@ export function TaskCreateForm({
           }}
         />
       )}
+      <p className="field-hint" id="task-assignee-hint">
+        派出任務前要先指定建議指派人，但那只是建議，不限制誰能查核；實際由開始查核的人留下紀錄。
+      </p>
       {membersUnavailable && (
         <p
           className="assignee-list-unavailable"

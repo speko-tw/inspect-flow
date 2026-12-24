@@ -2,12 +2,13 @@
 
 只列後端能可靠比對的差異（專案欄位、項目狀態、結果與實測值、項次與標準、
 照片增減與註記、表單欄位）；算不出具體內容時，呼叫端改顯示通則說明，
-不猜測。
+不猜測。使用者改了要收哪些內容，不是來源變動：來源只比對前後都有收錄的
+部分，取捨的差異另寫「收錄範圍已修改」。
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from app.models import Project, Report
@@ -15,6 +16,8 @@ from app.services.report_selection_issues import (
     duplicate_titles,
     item_label,
 )
+from app.services.report_selection_resolve import EVIDENCE
+from app.services.report_selection_review import SourceRef
 
 # 失敗原因的白話說明與建議做法；未列的代碼一律當一般錯誤。
 FAILURE_REASONS: dict[str, tuple[str, str]] = {
@@ -78,23 +81,32 @@ def failure_reason(code: str | None) -> tuple[str, str] | None:
     return FAILURE_REASONS.get(code, FAILURE_REASONS["GENERATION_FAILED"])
 
 
-def _result_key(point: Mapping[str, Any]) -> object:
-    result = point.get("result")
-    # 目前來源的結果帶有「是否收錄」旗標；未收錄的結果不會進報告。
-    if not isinstance(result, Mapping) or result.get("selected") is False:
-        return None
+def _values(result: Mapping[str, Any]) -> dict[str, object]:
+    """欄位 id → 有收錄的實測值；快照只存已收錄的，沒有旗標。"""
+    return {
+        str(m.get("field_id")): (str(m.get("value")), m.get("unit"))
+        for m in result.get("measurements", [])
+        if m.get("selected", True)
+    }
+
+
+def _compare_results(
+    old: Mapping[str, Any] | None, now: Mapping[str, Any] | None
+) -> tuple[bool, bool]:
+    """回傳（來源變了, 收錄範圍變了）；只比對前後都有收錄的判定與數值。"""
+    if now is None:
+        # 收錄過的判定已不存在（例如作廢後還沒重新作答）才是來源變動。
+        return old is not None, False
+    if old is None or not now.get("selected", True):
+        return False, (old is not None) != bool(now.get("selected", True))
+    judged = ("outcome", "severity", "comment", "na_reason")
+    before, after = _values(old), _values(now)
+    existing = {str(m.get("field_id")) for m in now.get("measurements", [])}
     return (
-        result.get("outcome"),
-        result.get("severity"),
-        result.get("comment"),
-        result.get("na_reason"),
-        tuple(
-            sorted(
-                (str(m.get("field_id")), str(m.get("value")), m.get("unit"))
-                for m in result.get("measurements", [])
-                if m.get("selected", True)
-            )
-        ),
+        any(old.get(key) != now.get(key) for key in judged)
+        or any(before[key] != after[key] for key in before.keys() & after)
+        or bool(before.keys() - existing),
+        bool((before.keys() & existing) ^ after.keys()),
     )
 
 
@@ -137,8 +149,13 @@ def describe_changes(
     report: Report,
     document_number: str,
     form_changed: bool,
+    new_sources: Collection[SourceRef] = (),
 ) -> list[str]:
-    """比對產生當時的快照與現在的來源，回傳白話差異清單。"""
+    """比對產生當時的快照與現在的來源，回傳白話差異清單。
+
+    ``new_sources`` 是上次確認挑選後才出現的內容（與挑選提示同一份），
+    用來分辨真的新增與使用者先前取消的照片。
+    """
     lines: list[str] = []
     old_report = snapshot.get("report", {})
     if form_changed:
@@ -150,8 +167,7 @@ def describe_changes(
             report.text_overrides_json or {}
         ):
             lines.append("表單裡的專案文字已修改。")
-        if not lines:
-            lines.append("表單內容已修改。")
+    form_lines = len(lines)
     old_project = snapshot.get("project", {})
     for key, label in (
         ("name", "工程名稱"),
@@ -163,6 +179,11 @@ def describe_changes(
             lines.append(f"專案的{label}已修改。")
     current = {str(item["id"]): item for item in items}
     duplicated = duplicate_titles(items)
+    previous = {str(o.get("id")) for o in snapshot.get("inspection_items", [])}
+    scope_changed = any(
+        item.get("selected") and key not in previous
+        for key, item in current.items()
+    )
     for old in snapshot.get("inspection_items", []):
         item = current.get(str(old.get("id")))
         # 同一項目用在多個任務時，說明要帶任務名稱才分得出是哪一筆。
@@ -173,6 +194,9 @@ def describe_changes(
         )
         if item is None:
             lines.append(f"{label}已不在專案的查核資料中。")
+            continue
+        if not item.get("selected", True):
+            scope_changed = True
             continue
         if not item["eligible"]:
             lines.append(f"{label}已待重查或尚未完成。")
@@ -189,45 +213,54 @@ def describe_changes(
         missing = [key for key in old_points if key not in new_points]
         if missing:
             lines.append(f"{label}有 {len(missing)} 個項次已被移除。")
+        collected = {
+            key for key, p in new_points.items() if p.get("selected", True)
+        }
+        scope_changed |= collected != old_points.keys() & new_points.keys()
+        common = collected & old_points.keys()
         if any(
             _standard_key(old_points[key]) != _standard_key(new_points[key])
-            for key in old_points
-            if key in new_points
+            for key in common
         ):
             lines.append(f"{label}的項次說明或標準已修改。")
-        if any(
-            _result_key(old_points[key]) != _result_key(new_points[key])
-            for key in old_points
-            if key in new_points
-        ):
+        compared = [
+            _compare_results(
+                old_points[key].get("result"), new_points[key].get("result")
+            )
+            for key in common
+        ]
+        if any(source for source, _ in compared):
             lines.append(f"{label}的查核結果或實測值已修改。")
+        scope_changed |= any(scope for _, scope in compared)
         old_photos = {str(p.get("id")): p for p in old.get("photos", [])}
         now_photos = {str(p["id"]): p for p in item["photos"]}
         gone = old_photos.keys() - now_photos.keys()
+        kept = {key for key, p in now_photos.items() if p.get("selected")}
+        scope_changed |= kept != old_photos.keys() & now_photos.keys()
+        scope_changed |= any(
+            old_photos[key].get("caption")
+            and now_photos[key].get("caption")
+            and not now_photos[key].get("caption_selected")
+            for key in kept & old_photos.keys()
+        )
         captions = sum(
             _caption_changed(
                 old_photos[key], now_photos[key], form_changed=form_changed
             )
-            for key in old_photos.keys() & now_photos.keys()
+            for key in kept & old_photos.keys()
         )
-        # 只算「會放進報告」的新照片（總覽照片或連到項次的照片）；
-        # 沒連到項次的照片本來就不會收錄，不能說成新增。
-        point_ids = {str(p["id"]) for p in item["points"]}
-        added = {
-            str(p["id"])
-            for p in item["photos"]
-            if str(p["id"]) not in old_photos
-            and (
-                p.get("is_overview")
-                or point_ids.intersection(map(str, p.get("point_ids", [])))
-            )
-        }
+        # 沒連到項次的照片本來就不會收錄，刻意取消的照片也不是新增。
+        added = [key for key in now_photos if (EVIDENCE, key) in new_sources]
         if gone:
             lines.append(f"{label}有 {len(gone)} 張照片已被刪除或換掉。")
         if added:
             lines.append(f"{label}新增了 {len(added)} 張照片。")
         if captions:
             lines.append(f"{label}有 {captions} 張照片的註記已修改。")
+    if scope_changed:
+        lines.insert(form_lines, "收錄範圍已修改。")
+    elif form_changed and not form_lines:
+        lines.insert(0, "表單內容已修改。")
     if len(lines) > _MAX_LINES:
         extra = len(lines) - _MAX_LINES
         lines = lines[:_MAX_LINES] + [f"另有 {extra} 處修改。"]

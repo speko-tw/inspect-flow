@@ -41,7 +41,6 @@ from app.services.report_docx_values import TEXT_PATHS
 from app.services.report_numbering import has_control_text
 from app.services.report_selection_issues import (
     BACK_TO_SELECT,
-    ContentKey,
     SelectionIssue,
     find_selection_issues,
 )
@@ -50,7 +49,12 @@ from app.services.report_selection_resolve import (
     SourceLookup,
     persist_remap,
     resolve_selections,
-    seen_content_keys,
+    seen_content,
+)
+from app.services.report_selection_review import (
+    ContentKey,
+    SelectionReview,
+    review_selection,
 )
 from app.services.report_snapshot_format import is_current_format
 from app.services.report_state import edit_form
@@ -201,6 +205,7 @@ class SourceTree:
     lookup: SourceLookup | None = None
     resolution: Resolution | None = None
     issues: tuple[SelectionIssue, ...] = ()
+    review: SelectionReview = SelectionReview()
 
 
 def _stable_hash(value: object) -> str:
@@ -664,11 +669,27 @@ def load_source_tree(
                     owner[1],
                     measurement.source_field_id,
                 )
-    seen_keys = (
-        seen_content_keys(db, item_ids, baseline)
-        if report_id is not None
-        else frozenset()
-    )
+    review = SelectionReview()
+    issues: tuple[SelectionIssue, ...] = ()
+    if report_id is not None:
+        review = review_selection(
+            items=serialized_items,
+            resolution=resolution,
+            baseline=baseline,
+            created={
+                **{point.id: point.created_at for point in points},
+                **{result.id: result.created_at for result in results},
+                **{m.id: m.created_at for m in measurements},
+                **{photo.id: photo.created_at for photo in evidence},
+            },
+            keys=content_keys,
+            seen=seen_content(db, item_ids, baseline),
+        )
+        issues = tuple(
+            find_selection_issues(
+                items=serialized_items, resolution=resolution, review=review
+            )
+        )
     return SourceTree(
         serialized_items,
         nodes,
@@ -677,23 +698,8 @@ def load_source_tree(
         revision_sources,
         lookup,
         resolution,
-        tuple(
-            find_selection_issues(
-                items=serialized_items,
-                resolution=resolution,
-                baseline=baseline,
-                keys=content_keys,
-                seen=seen_keys,
-                created={
-                    **{point.id: point.created_at for point in points},
-                    **{result.id: result.created_at for result in results},
-                    **{m.id: m.created_at for m in measurements},
-                    **{photo.id: photo.created_at for photo in evidence},
-                },
-            )
-        )
-        if report_id is not None
-        else (),
+        issues,
+        review,
     )
 
 
