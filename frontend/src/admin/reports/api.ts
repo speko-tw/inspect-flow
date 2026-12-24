@@ -200,7 +200,8 @@ export interface ReportDetail extends ReportRecord {
   form_revision: number
   /** 已存的勾選，識別已對回目前來源。 */
   selections: ReportSelectionEntry[]
-  selection_review?: SelectionReview
+  /** 已核發版不再對照來源，為 null。 */
+  selection_review?: SelectionReview | null
   downloads: { docx: string | null; pdf: string | null }
   coverage: {
     id: string
