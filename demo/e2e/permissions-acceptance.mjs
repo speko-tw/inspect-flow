@@ -256,7 +256,7 @@ try {
   await page.getByRole('heading', { name: '我的任務' }).waitFor()
   await page.getByText('大樓機房排水檢查').waitFor()
   await page.goto(`${base}/templates`)
-  await page.getByRole('heading', { name: '查核範本' }).waitFor()
+  await page.getByRole('heading', { name: '查核項目', level: 1 }).waitFor()
   await page.getByText('唯讀查看', { exact: true }).waitFor()
   assert.equal(
     await page.getByRole('link', { name: '範本', exact: true }).count(),
@@ -281,7 +281,7 @@ try {
   assert.equal((await api('/users')).status, 403)
 
   await signIn('demo-template-manager', 'DemoTemplate2026', '/templates')
-  await page.getByRole('heading', { name: '查核範本' }).waitFor()
+  await page.getByRole('heading', { name: '查核項目', level: 1 }).waitFor()
   await page.getByRole('link', { name: '範本', exact: true }).waitFor()
   // ADM-R50：範本管理權限不包含專案入口；由無權限頁提供返回落點。
   await assertDenied('/projects')

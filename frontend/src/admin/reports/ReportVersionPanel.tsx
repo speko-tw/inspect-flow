@@ -348,7 +348,10 @@ export function ReportVersionPanel({
           >
             {detail.status === 'SUPERSEDED'
               ? '這是已被新版取代的舊版，請查看現行版。'
-              : '這是現行核發版。系統不會幫你寄出。下一步：下載 PDF → 列印 → 請業主簽名。'}
+              : detail.can_read_history === false
+                ? // 查閱人員多半就是業主代表，送出與簽名不是他的下一步。
+                  '這是現行核發版，可以下載 PDF 查看或列印。內容需要更正時，請聯絡專案經理。'
+                : '這是現行核發版。系統不會幫你寄出。下一步：下載 PDF → 列印 → 請業主簽名。'}
             {detail.can_read_history && !archived && (
               <p>核發後內容不能修改；需要更正時請由專案經理出新版。</p>
             )}
@@ -479,10 +482,10 @@ export function ReportVersionPanel({
           {detail.revision > 1 && detail.current_revision_label && (
             <p>會取代現行版 {detail.current_revision_label}</p>
           )}
+          {/* 數量含已改善的不符合，不能說成都還沒改善（#1295）。 */}
           {Boolean(detail.review_counts?.nonconforming) && (
             <p className="notice notice-warning" role="note">
-              這份報告有 {detail.review_counts!.nonconforming}{' '}
-              個不符合，業主會看到。 要先改善請按「取消」。
+              {`這份報告有 ${detail.review_counts!.nonconforming} 個不符合，業主會看到。報告印查核當時的判定，已改善的也會列出；還沒改善的，可以先按「取消」去處理。`}
             </p>
           )}
           {hasSpotCheckItems(detail.coverage) && (

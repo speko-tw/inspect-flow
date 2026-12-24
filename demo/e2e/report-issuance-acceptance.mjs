@@ -68,10 +68,11 @@ async function capture(name, result) {
         const cluster = page.locator('.report-primary-actions')
         await cluster.scrollIntoViewIfNeeded()
         const bounds = await cluster.boundingBox()
+        // 捲動位置只到整數像素，版面卻有小數，上緣容許不到 1 像素的誤差。
         assert.ok(
           bounds &&
             bounds.height <= height &&
-            bounds.y >= 0 &&
+            bounds.y > -1 &&
             bounds.y + bounds.height <= height + 1,
           '主要操作須在同一視窗內',
         )

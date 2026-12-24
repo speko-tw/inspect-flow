@@ -697,9 +697,9 @@
   },
   {
     "file": "admin/reports/ReportVersionPanel.tsx",
-    "signature": "88430a3f",
+    "signature": "9bf47b8e",
     "reason": "核發確認框內的靜態提醒，由已載入的核對數量衍生，隨確認框一起揭露；不是操作結果。共用 Notice 沒有 warning 樣式",
-    "excerpt": "<p className=\"notice notice-warning\" role=\"note\"> 這份報告有 {detail.review_counts!.nonconforming}{' '} 個不符合，業主會看到。 要先改善請按「取消」。 </p>"
+    "excerpt": "<p className=\"notice notice-warning\" role=\"note\"> {`這份報告有 ${detail.review_counts!.nonconforming} 個不符合，業主會看到。報告印查核當時的判定，已改善的也會列出；還沒改善的，可以先按「取消」去處理。`} </p>"
   },
   {
     "file": "admin/templates/MeasurementFieldEditor.tsx",
