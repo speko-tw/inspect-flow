@@ -23,6 +23,7 @@ from app.auth.dependencies import acting_as
 from app.db.clock import utc_now
 from app.models import (
     AuditLog,
+    ProjectMember,
     Report,
     ReportGenerationAttempt,
     ReportTemplate,
@@ -333,6 +334,88 @@ def test_issued_report_keeps_its_version_when_removal_follows(templates):
     assert (detail["template_name"], detail["template_version"]) == (
         "示範查驗表",
         1,
+    )
+
+
+def _member_client(world, make_client, role: str):
+    user = create_root_user_with_company(world.db, f"TPL{role}")
+    world.db.add(
+        ProjectMember(
+            project_id=world.project_id,
+            user_id=user.id,
+            role=role,
+            created_by=world.actor_id,
+            updated_by=world.actor_id,
+        )
+    )
+    world.db.commit()
+    return _make_client(make_client, world.db, user)
+
+
+def test_issued_report_shows_the_template_name_it_was_issued_with(
+    templates, make_client
+):
+    """核發確認看到的名稱就是會記下的名稱；之後改名、換版都不影響。"""
+    world = templates
+    report_id = world.pending_report()
+    url = f"{world.reports}/{report_id}"
+    fields = ("template_name", "template_version", "template_is_builtin")
+    frozen = ("示範查驗表", 1, False)
+
+    def shown(client) -> tuple:
+        detail = client.get(url)
+        assert detail.status_code == 200, detail.text
+        return tuple(detail.json()[field] for field in fields)
+
+    def rename(name: str, revision: int) -> None:
+        renamed = world.client.patch(
+            f"/api/v1/reports/templates/{world.template_id}",
+            json={
+                "name": name,
+                "description": "",
+                "expected_revision": revision,
+            },
+        )
+        assert renamed.status_code == 200, renamed.text
+
+    rename("核發前改名", 1)
+    assert shown(world.client) == frozen
+    issued = world.client.post(
+        f"{url}:issue",
+        json={
+            "expected_snapshot_id": str(world.report(report_id).snapshot_id)
+        },
+    )
+    assert issued.status_code == 200, issued.text
+    rename("核發後又改名", 2)
+    world.activate(world.v2)
+    assert world.remove_first(pending=0).status_code == 200
+
+    assert shown(world.client) == frozen
+    assert shown(_member_client(world, make_client, "inspector")) == frozen
+    # 查閱人員只看正式檔，不因此多看到樣板資訊。
+    assert shown(_member_client(world, make_client, "viewer")) == (
+        None,
+        None,
+        False,
+    )
+
+
+def test_draft_shows_the_current_template_name(templates):
+    """還要重新產生的報告，顯示下一次會用的名稱與版次。"""
+    world = templates
+    report_id = world.pending_report()
+    world.activate(world.v2)
+    assert world.remove_first(pending=1).status_code == 200
+    renamed = world.client.patch(
+        f"/api/v1/reports/templates/{world.template_id}",
+        json={"name": "新名稱", "description": "", "expected_revision": 1},
+    )
+    assert renamed.status_code == 200, renamed.text
+    detail = world.client.get(f"{world.reports}/{report_id}").json()
+    assert (detail["template_name"], detail["template_version"]) == (
+        "新名稱",
+        2,
     )
 
 

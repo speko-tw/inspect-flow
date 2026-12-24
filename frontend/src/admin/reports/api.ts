@@ -114,6 +114,12 @@ export interface ReportAttempt {
 /** 已保存的報告；重新整理與跨頁接續以此為準。 */
 export interface ReportRecord {
   id: string
+  series_id?: string
+  current_revision_label?: string | null
+  has_working_revision?: boolean
+  issued_at?: string | null
+  issued_by_name?: string | null
+  revision_note?: string | null
   name: string | null
   status: string
   document_number: string
@@ -154,6 +160,16 @@ export interface ReportAttemptRow extends ReportAttempt {
 
 /** 表單可編欄位來自樣板；來源查核資料另以 coverage 唯讀呈現。 */
 export interface ReportDetail extends ReportRecord {
+  issued_downloads?: { docx: string | null; pdf: string | null }
+  review_counts?: {
+    items: number
+    points: number
+    photos: number
+    nonconforming: number
+  }
+  can_issue?: boolean
+  can_read_history?: boolean
+  managers?: string[]
   text_fields: Record<string, string>
   default_name?: string
   /** 範圍改變後的新預設名稱；已套用或選過「保留」就是 null。 */
@@ -327,5 +343,53 @@ export function checkDocumentNumber(
   return request<{ conflict: boolean; document_number: string | null }>(
     `/projects/${projectId}/reports/${reportId}/document-number:check?` +
       new URLSearchParams({ value }),
+  )
+}
+
+/** 核發只接受畫面核對過的預覽識別。 */
+export function issueReport(
+  projectId: string,
+  reportId: string,
+  expected_snapshot_id: string,
+) {
+  return request(`/projects/${projectId}/reports/${reportId}:issue`, {
+    method: 'POST',
+    body: JSON.stringify({ expected_snapshot_id }),
+  })
+}
+
+/** 從現行版出新版；修訂說明只存在新版上。 */
+export function reviseReport(
+  projectId: string,
+  reportId: string,
+  revision_note: string,
+) {
+  return request<{ report_id: string }>(
+    `/projects/${projectId}/reports/${reportId}:revise`,
+    { method: 'POST', body: JSON.stringify({ revision_note }) },
+  )
+}
+
+/** 同系列歷史列；舊版的核發姓名與說明不可變。 */
+export interface ReportVersion {
+  report_id: string
+  revision: number
+  revision_letter: string
+  status: string
+  issued_by_name: string | null
+  issued_at: string | null
+  revision_note: string | null
+  is_current: boolean
+}
+
+/** 版次歷史有界分頁；查閱人員不呼叫此入口。 */
+export function reportHistory(
+  projectId: string,
+  reportId: string,
+  cursor?: string,
+) {
+  const query = cursor ? `?${new URLSearchParams({ cursor })}` : ''
+  return request<{ items: ReportVersion[]; next_cursor: string | null }>(
+    `/projects/${projectId}/reports/${reportId}/history${query}`,
   )
 }

@@ -22,8 +22,6 @@ from app.models import (
     ReportSelection,
     ReportSeries,
     ReportSnapshot,
-    ReportTemplate,
-    ReportTemplateVersion,
     User,
 )
 from app.services.audit import record_audit_event
@@ -33,6 +31,7 @@ from app.services.report_changes import (
     failure_reason,
     replacement_text,
 )
+from app.services.report_delivery import review_metadata, series_working_states
 from app.services.report_numbering import has_control_text
 from app.services.report_selection import (
     StaleInfo,
@@ -56,9 +55,7 @@ _DB = Depends(get_db, scope="function")
 _USER = Depends(
     require_project_permission("report.generate"), scope="function"
 )
-_HISTORY_USER = Depends(
-    require_project_permission("report.read_history"), scope="function"
-)
+_READER = Depends(require_project_permission("report.read"), scope="function")
 
 
 class NumberingBody(BaseModel):
@@ -143,6 +140,12 @@ class ReportSummary(BaseModel):
     updated_at: str | None
     # 預覽過期時，一句話說明是表單或查核資料改過。
     change_summary: str | None = None
+    series_id: str
+    issued_at: str | None = None
+    issued_by_name: str | None = None
+    revision_note: str | None = None
+    current_revision_label: str | None = None
+    has_working_revision: bool = False
 
 
 class ReportListResponse(BaseModel):
@@ -178,7 +181,12 @@ class ReportDetailResponse(ReportSummary):
     # 舊預覽之後改了什麼；算不出具體內容時為通則說明。
     changes: list[str]
     attempts: list[dict]
-    # 這份報告用哪份樣板的哪一版；已核發者以快照記錄的名稱與版次為準。
+    issued_downloads: dict[str, str | None] = {}
+    review_counts: dict[str, int] = {}
+    can_issue: bool = False
+    can_read_history: bool = False
+    managers: list[str] = []
+    # 這份報告用哪份樣板的哪一版；已核發者以快照記錄的為準。
     template_name: str | None = None
     template_version: int | None = None
     template_is_builtin: bool = False
@@ -456,35 +464,6 @@ def _change_summary(info: StaleInfo | None) -> str | None:
     return None
 
 
-def _template_label(
-    db: Session, report: Report, snapshot: ReportSnapshot | None
-) -> dict[str, object]:
-    """報告使用的樣板名稱與版次。
-
-    已核發的報告固定讀快照：樣板之後改名、換版或移除都不影響它。
-    v0.7.6 以前的快照沒有保存名稱，改用樣板目前的名稱。
-    """
-    version = db.get(ReportTemplateVersion, report.template_version_id)
-    template = db.get(ReportTemplate, version.template_id) if version else None
-    label = {
-        "template_name": template.name if template else None,
-        "template_version": version.version if version else None,
-        "template_is_builtin": bool(template and template.is_builtin),
-    }
-    if report.status in {"ISSUED", "SUPERSEDED"} and snapshot is not None:
-        frozen = snapshot.data_snapshot_json.get("template_version") or {}
-        label["template_name"] = (
-            frozen.get("template_name") or label["template_name"]
-        )
-        label["template_version"] = (
-            frozen.get("version") or label["template_version"]
-        )
-        label["template_is_builtin"] = frozen.get(
-            "is_builtin", label["template_is_builtin"]
-        )
-    return label
-
-
 def _summary(
     report: Report,
     attempt: ReportGenerationAttempt | None,
@@ -493,6 +472,12 @@ def _summary(
 ) -> dict:
     return {
         "id": str(report.id),
+        "series_id": str(report.series_id),
+        "issued_at": report.issued_at.isoformat()
+        if report.issued_at
+        else None,
+        "issued_by_name": report.issued_by_name,
+        "revision_note": report.revision_note,
         "status": _status(report),
         "document_number": report.series.document_number,
         "revision": report.revision,
@@ -516,10 +501,16 @@ def list_project_reports(
     limit: int = 100,
     cursor: str | None = None,
     db: Session = _DB,
-    user: User = _HISTORY_USER,
+    user: User = _READER,
 ) -> dict:
     """R3 清單：回傳同專案報告與最後 attempt 狀態。"""
-    _authorize(db, project_id, user, "report.read_history")
+    _authorize(db, project_id, user, "report.read")
+    access = calculate_effective_access(
+        db, user_id=user.id, project_id=project_id
+    )
+    history = access.is_admin or (
+        "report.read_history" in access.project_permissions
+    )
     if limit < 1 or limit > 200:
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
@@ -527,6 +518,7 @@ def list_project_reports(
             details=["limit 須為 1～200。"],
         )
     key = page_cursor_key(cursor)
+    visible = [] if history else [Report.status == "ISSUED"]
     cursor_filter = (
         []
         if key is None
@@ -541,7 +533,7 @@ def list_project_reports(
         select(Report)
         .options(joinedload(Report.series))
         .join(ReportSeries, ReportSeries.id == Report.series_id)
-        .where(Report.project_id == project_id, *cursor_filter)
+        .where(Report.project_id == project_id, *visible, *cursor_filter)
         .order_by(Report.created_at.desc(), Report.id.desc())
         .limit(limit + 1)
     ).all()
@@ -550,14 +542,22 @@ def list_project_reports(
     ids = [report.id for report in reports]
     attempts = _last_attempts(db, ids)
     counts = _content_counts(db, ids)
+    states = (
+        series_working_states(db, [report.series_id for report in reports])
+        if history
+        else {}
+    )
     return {
         "items": [
-            _summary(
-                report,
-                attempts.get(report.id),
-                counts[report.id],
-                stale.get(report.id),
-            )
+            {
+                **_summary(
+                    report,
+                    attempts.get(report.id),
+                    counts[report.id],
+                    stale.get(report.id),
+                ),
+                **states.get(str(report.series_id), {}),
+            }
             for report in reports
         ],
         "next_cursor": encode_page_cursor(
@@ -568,6 +568,22 @@ def list_project_reports(
     }
 
 
+def _current_only_error(db: Session, report: Report) -> APIError:
+    """只指向本已授權專案的現行版，不洩漏草稿內容或狀態。"""
+    current_id = db.scalar(
+        select(Report.id).where(
+            Report.project_id == report.project_id,
+            Report.series_id == report.series_id,
+            Report.status == "ISSUED",
+        )
+    )
+    return APIError(
+        ErrorCode.PERMISSION_DENIED,
+        403,
+        details={"current_report_id": str(current_id)} if current_id else None,
+    )
+
+
 @router.get(
     "/projects/{project_id}/reports/{report_id}",
     response_model=ReportDetailResponse,
@@ -576,18 +592,29 @@ def get_project_report(
     project_id: UUID,
     report_id: UUID,
     db: Session = _DB,
-    user: User = _HISTORY_USER,
+    user: User = _READER,
 ) -> dict:
     """R3 詳情：回傳本報告表單、勾選與可用預覽下載 URL。"""
-    _authorize(db, project_id, user, "report.read_history")
+    _authorize(db, project_id, user, "report.read")
+    access = calculate_effective_access(
+        db, user_id=user.id, project_id=project_id
+    )
+    history = access.is_admin or (
+        "report.read_history" in access.project_permissions
+    )
     from app.services.report_generation import recover_expired_attempts
 
     # 回收會提交交易；須先確認專案歸屬，避免錯專案的 404 仍有副作用。
-    _record(db, project_id, report_id)
+    scoped = _record(db, project_id, report_id)
+    if not history and scoped.status != "ISSUED":
+        raise _current_only_error(db, scoped)
     recover_expired_attempts(
         db, actor_id=user.id, project_id=project_id, report_id=report_id
     )
     report = _record(db, project_id, report_id)
+    # 回收可能提交交易；核發版剛被取代時仍須重新檢查查閱門檻。
+    if not history and report.status != "ISSUED":
+        raise _current_only_error(db, report)
     project = db.get(Project, project_id)
     assert project is not None
     stale = (
@@ -625,6 +652,25 @@ def get_project_report(
                 "report.date",
             )
         }
+    # RPT-R24：草稿存在與否是草稿資訊，與清單同條件，只給可讀歷史者。
+    working_state = (
+        series_working_states(db, [report.series_id]).get(
+            str(report.series_id), {}
+        )
+        if history
+        else {}
+    )
+    if report.status in {"ISSUED", "SUPERSEDED"}:
+        from app.services.report_delivery import issued_detail
+
+        return issued_detail(
+            db,
+            report,
+            snapshot,
+            snapshot_report,
+            {**_summary(report, None), **working_state},
+            access,
+        )
     selected_ids = {
         row.source_record_id
         for row in selections
@@ -660,7 +706,8 @@ def get_project_report(
     )
     return {
         **_summary(report, last_attempt, counts, stale),
-        **_template_label(db, report, snapshot),
+        **working_state,
+        **review_metadata(db, report, snapshot, access),
         "name": report.name_override,
         "text_fields": keep_valid_text_overrides(report.text_overrides_json),
         # 鍵必須是可編輯欄位目錄的路徑（EDITABLE_TEXT_KEYS），畫面才能把

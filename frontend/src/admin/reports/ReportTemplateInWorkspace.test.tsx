@@ -142,3 +142,32 @@ it('報告詳情寫出使用的樣板與版次；樣板版本移除時說明真�
   expect(screen.getByText(reason)).toBeVisible()
   expect(screen.queryByText(/表單內容已修改/)).toBeNull()
 })
+
+it('還沒產生預覽的草稿換過樣板版本，詳情也說明', async () => {
+  const reason = '原本選的樣板版本 v1 已移除，會改用 v2 產生'
+  vi.mocked(api.getReport).mockResolvedValue({
+    id: 'r2',
+    name: '地下室防水層報告',
+    status: 'DRAFT',
+    document_number: 'DEMO-RPT-002',
+    revision: 1,
+    revision_label: 'A',
+    preview_stale: true,
+    last_attempt: null,
+    form_revision: 1,
+    text_fields: {},
+    defaults: {},
+    selections: [],
+    downloads: { docx: null, pdf: null },
+    coverage: [],
+    preview_form: null,
+    editable_fields: [],
+    change_summary: reason,
+    template_name: '示範查驗表',
+    template_version: 2,
+  })
+  open('/projects/p1/reports?report=r2')
+  expect(await screen.findByText('使用樣板：示範查驗表・v2')).toBeVisible()
+  expect(screen.getAllByText(/^使用樣板：/)).toHaveLength(1)
+  expect(screen.getByText(`${reason}。`)).toBeVisible()
+})

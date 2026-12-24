@@ -192,13 +192,14 @@ try {
       await page.getByRole('button', { name: '上傳並檢查' }).click()
       const issues = page.getByRole('region', { name: '要先處理的問題' })
       await issues.waitFor()
-      // 四個問題一次列完，改一次就能再傳。
-      assert.equal(await issues.getByRole('listitem').count(), 4)
+      // 五個問題一次列完，改一次就能再傳。
+      assert.equal(await issues.getByRole('listitem').count(), 5)
       for (const text of [
         '{{案名}}',
         '你可能想用：{{工程名稱}}',
         '你可能想用：{{報告日期}}',
         '請加上：{{/照片}}',
+        '可以寫成：{{#項次}}{{結果}}{{/項次}}',
         '整份檔案都找不到',
       ])
         await issues.getByText(text).first().waitFor()
@@ -299,10 +300,16 @@ try {
       )
       const before = await json(page, 'GET', `${projectReports}/${reportId}`)
       assert.match(before.snapshot_sha256, /^[a-f0-9]{64}$/)
-      // 核發畫面屬 #909，這裡以既有 API 準備不可變舊報告驗收資料。
-      await json(page, 'POST', `${projectReports}/${reportId}:issue`, {
-        expected_snapshot_id: before.snapshot_id,
-      })
+      await page.getByRole('button', { name: '核發報告' }).click()
+      const confirmation = page.getByRole('group', { name: /核發/ })
+      await confirmation.getByText(`使用樣板：${name}・v1`).waitFor()
+      await capture(page, `${label}-03b-issue-confirm`)
+      await clickAndWait(
+        page,
+        /^(確認核發|仍要核發)$/,
+        `${projectReports}/${reportId}:issue`,
+      )
+      await page.getByText('已核發', { exact: true }).first().waitFor()
       const issued = await page.request.get(
         `${base}${projectReports}/${reportId}/issued.docx`,
       )
@@ -325,6 +332,13 @@ try {
       await page
         .getByRole('heading', { name: `${name} 已改名`, exact: true })
         .waitFor()
+      // 改名之後，已核發報告仍寫核發當時的名稱與版次，而且只寫一處。
+      const issuedUrl = `${base}/projects/${projectId}/reports?report=${reportId}`
+      await page.goto(issuedUrl)
+      await page.getByText(`使用樣板：${name}・v1`, { exact: true }).waitFor()
+      assert.equal(await page.getByText(/^使用樣板：/).count(), 1)
+      await capture(page, `${label}-03c-issued-after-rename`)
+      await page.goto(`${base}/templates/report/${templateId}`)
       await page.getByRole('link', { name: '上傳新版本' }).click()
       await page.getByLabel('這版改了什麼（選填）').fill('標題改為第二版')
       await upload(page, 'report-template-v2.docx')

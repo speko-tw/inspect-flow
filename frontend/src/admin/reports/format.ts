@@ -29,3 +29,17 @@ export function formatContent(
 ): string {
   return content ? `${content.items} 個項目／${content.photos} 張照片` : '—'
 }
+
+/** 「名稱・v版次」；內建樣板可以改名，是否內建一律看後端的旗標。 */
+export function templateLabel(row: {
+  template_name?: string | null
+  template_version?: number | null
+  template_is_builtin?: boolean
+}): string {
+  if (!row.template_name) return '報告樣板'
+  return (
+    row.template_name +
+    (row.template_version ? `・v${row.template_version}` : '') +
+    (row.template_is_builtin ? '（系統內建）' : '')
+  )
+}
