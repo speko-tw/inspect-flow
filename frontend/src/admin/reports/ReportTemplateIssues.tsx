@@ -38,6 +38,8 @@ export function ReportTemplateIssues({ issues }: { issues: TemplateIssue[] }) {
               {issue.code === 'MISSING_REQUIRED_FIELD' && '：少了這個必要欄位'}
               {MISPLACED.includes(issue.code) && '：放錯位置'}
               {issue.code === 'FIELD_NOT_AVAILABLE' && '：目前帶不出資料'}
+              {issue.code === 'CONTINUOUS_SECTION_ON_ITEM_PAGE' &&
+                '：表頭和項次會對不上'}
             </strong>
             <span>
               位置：

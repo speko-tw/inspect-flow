@@ -59,6 +59,14 @@ FAILURE_REASONS: dict[str, tuple[str, str]] = {
         "樣板的照片標記放錯位置",
         _FIX_TEMPLATE,
     ),
+    "CONTINUOUS_SECTION_ON_ITEM_PAGE": (
+        "樣板的檢查表中間有不換頁的分節，表頭和檢查項次會對不上",
+        _FIX_TEMPLATE,
+    ),
+    "ITEM_PAGE_MISMATCH": (
+        "核對時發現查核項目的表頭和檢查項次對不上",
+        _FIX_TEMPLATE,
+    ),
     "REQUIRED_FIELD_EMPTY": (
         "必填欄位沒有內容",
         "請回到表單補上後再產生。",

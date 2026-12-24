@@ -26,14 +26,20 @@ from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from PIL import Image
 
+from app.report_template_pages import (
+    container_blocks,
+    expand_blocks,
+    page_ranges,
+    start_on_new_page,
+)
 from app.report_template_syntax import (
     BLOCK_RE,
     FIELD_RE,
     SMART_QUOTES,
     TemplatePackageError,
     TemplateSyntaxError,
-    _container_blocks,
     parse_template,
+    uses_item_fields,
 )
 from app.services.report_docx_template import (
     build_mvp_template,
@@ -433,7 +439,7 @@ def _row_cells(row):
 
 def _row_paragraphs(row):
     for cell in _row_cells(row):
-        for element in _container_blocks(cell._element):
+        for element in container_blocks(cell._element):
             if element.tag == qn("w:p"):
                 yield Paragraph(element, cell)
 
@@ -458,9 +464,22 @@ def _render_table(table, context, fields, photos, preview):
         names = {m.group(1).strip() for m in FIELD_RE.finditer(text)}
         if names & {"缺失項次", "缺失說明"}:
             contexts = [c for c in contexts if c.point and failed(c.point)]
+        # 只列部分項次的表（缺失、照片所連的項次）不能拿來核對列數。
+        complete = (
+            blocks == ["項次"]
+            and not names & {"缺失項次", "缺失說明"}
+            and context.point is None
+            and context.photo is None
+        )
+        if complete:
+            table._tbl.set(_TABLE_MARK, "")
         for current in contexts:
             clone = deepcopy(element)
             element.addprevious(clone)
+            if blocks and current.item:
+                clone.set(_ROW_MARK, str(current.item["id"]))
+            if complete and current.point:
+                clone.set(_POINT_MARK, str(current.point["id"]))
             rendered = _Row(clone, table)
             for cell in _row_cells(rendered):
                 _render_container(cell, current, fields, photos, preview)
@@ -480,7 +499,7 @@ def _render_container(container, context, fields, photos, preview):
 
 def _render_blocks(elements, container, context, fields, photos, preview):
     # RPT-R06／R08：沿用 T4 的透明容器走訪，驗證接受的區塊均須渲染。
-    for element in list(_blocks(elements)):
+    for element in list(expand_blocks(elements)):
         if element.tag == qn("w:p"):
             _render_paragraph(
                 Paragraph(element, container), context, fields, photos, preview
@@ -491,112 +510,86 @@ def _render_blocks(elements, container, context, fields, photos, preview):
             )
 
 
-def _blocks(elements):
-    """展開包住段落或表格的透明容器，維持文件順序。"""
-    for element in elements:
-        if element.tag in {qn("w:p"), qn("w:tbl")}:
-            yield element
-        else:
-            yield from _container_blocks(element)
-
-
-def _starts_page(element, container) -> bool:
-    return element.tag == qn("w:p") and bool(
-        Paragraph(element, container).paragraph_format.page_break_before
-    )
-
-
-def _ends_page(element) -> bool:
-    """段落含手動分頁或分節符號，之後的內容從新的一頁開始。"""
-    return any(
-        node.get(qn("w:type")) == "page" for node in element.iter(qn("w:br"))
-    ) or any(
-        True
-        for node in element.iter(qn("w:sectPr"))
-        if (kind := node.find(qn("w:type"))) is None
-        or kind.get(qn("w:val")) != "continuous"
-    )
-
-
-def _page_segments(container) -> list[list]:
-    """以作者自己放的分頁切開主文件；沒有分頁就是一整段。"""
-    segments: list[list] = [[]]
-    for element in container._element.iterchildren():
-        if element.tag == qn("w:sectPr"):
-            continue
-        if segments[-1] and _starts_page(element, container):
-            segments.append([])
-        segments[-1].append(element)
-        if _ends_page(element):
-            segments.append([])
-    return [segment for segment in segments if segment]
-
-
-def _uses_item_fields(elements, container) -> bool:
-    """這一段是否在重複列之外用了隨查核項目不同的欄位。"""
-    for element in _blocks(elements):
-        if element.tag == qn("w:p"):
-            groups = [(Paragraph(element, container).text, [])]
-        else:
-            table = Table(element, container)
-            groups = [
-                (
-                    "".join(p.text for p in _row_paragraphs(row)),
-                    [cell._element for cell in _row_cells(row)],
-                )
-                for row in table.rows
-            ]
-        for text, cells in groups:
-            text = text.translate(SMART_QUOTES)
-            if BLOCK_RE.search(text):
-                # 重複列自己會帶出所屬的查核項目。
-                continue
-            if ITEM_FIELDS & {
-                match.group(1).strip() for match in FIELD_RE.finditer(text)
-            }:
-                return True
-            nested = [
-                block
-                for cell in cells
-                for block in _container_blocks(cell)
-                if block.tag == qn("w:tbl")
-            ]
-            if _uses_item_fields(nested, container):
-                return True
-    return False
-
-
 def _render_body(document, context, fields, photos, preview):
     """RPT-R08：表頭用了查核項目欄位的那一頁，每個項目各印一份。
 
     只重複該分頁範圍，封面、共用照片頁等不含這類欄位的頁面仍只印一次。
     """
     body = document._body
-    for segment in _page_segments(body):
+    if not uses_item_fields([body._element], ITEM_FIELDS):
+        _render_container(body, context, fields, photos, preview)
+        return
+    pages = [
+        (page, uses_item_fields(page.elements, ITEM_FIELDS))
+        for page in page_ranges(body)
+    ]
+    if any(repeated and page.inner_sections for page, repeated in pages):
+        raise ReportRenderError("CONTINUOUS_SECTION_ON_ITEM_PAGE")
+    for page, repeated in pages:
         contexts = [context]
-        if _uses_item_fields(segment, body):
+        if repeated:
             contexts = [
                 RenderContext(context.model, item)
                 for item in context.model["inspection_items"]
             ] or contexts
-        for current in contexts[:-1]:
-            copy = [deepcopy(element) for element in segment]
-            for element in copy:
-                segment[0].addprevious(element)
-            if not _ends_page(segment[-1]):
-                segment[0].addprevious(_page_break())
-            _render_blocks(copy, body, current, fields, photos, preview)
-        _render_blocks(segment, body, contexts[-1], fields, photos, preview)
+        for index, current in enumerate(contexts):
+            elements = page.elements
+            # 最後一份直接用原本的內容，前面各份先複製再填值。
+            if index + 1 < len(contexts):
+                elements = [deepcopy(element) for element in elements]
+                for element in elements:
+                    page.elements[0].addprevious(element)
+            if index:
+                start_on_new_page(elements, body)
+            if current.item is not None:
+                for element in elements:
+                    if uses_item_fields([element], ITEM_FIELDS):
+                        element.set(_HEADER_MARK, str(current.item["id"]))
+            _render_blocks(elements, body, current, fields, photos, preview)
+    _check_item_pages(body, context.model["inspection_items"])
 
 
-def _page_break():
-    paragraph = OxmlElement("w:p")
-    run = OxmlElement("w:r")
-    line_break = OxmlElement("w:br")
-    line_break.set(qn("w:type"), "page")
-    run.append(line_break)
-    paragraph.append(run)
-    return paragraph
+# 只在產製過程存在的記號，核對後、存檔前一律移除。
+_HEADER_MARK = "inspection-header"
+_ROW_MARK = "inspection-row"
+_TABLE_MARK = "inspection-points"
+_POINT_MARK = "inspection-point"
+_MARKS = (_HEADER_MARK, _ROW_MARK, _TABLE_MARK, _POINT_MARK)
+
+
+def _check_item_pages(body, items) -> None:
+    """RPT-R08 防呆：同一頁的表頭與項次必須同一個查核項目，且一列不少。
+
+    直接核對填好的成品，不沿用列印時的分頁結果；判斷再出錯時寧可不出
+    報告，也不能把別的項目的結果列在這個分項與檢查人員名下。
+    """
+    expected = {
+        str(item["id"]): {str(point["id"]) for point in item.get("points", [])}
+        for item in items
+    }
+    for page in page_ranges(body):
+        nodes = [node for root in page.elements for node in root.iter("*")]
+
+        def marks(name, nodes=nodes):
+            return {node.get(name) for node in nodes} - {None}
+
+        headers = marks(_HEADER_MARK)
+        if not headers:
+            continue
+        owner = next(iter(headers))
+        if (
+            len(headers) > 1
+            or marks(_ROW_MARK) - headers
+            or (marks(_TABLE_MARK) and marks(_POINT_MARK) != expected[owner])
+        ):
+            raise ReportRenderError("ITEM_PAGE_MISMATCH")
+
+
+def _remove_marks(document) -> None:
+    for part in _parts(document):
+        for node in part._element.iter("*"):
+            for name in _MARKS:
+                node.attrib.pop(name, None)
 
 
 def _render_paragraph(paragraph, context, fields, photos, preview):
@@ -1769,6 +1762,7 @@ def render_report_docx(
         _render_body(document, context, fields, photo_bytes, preview)
         for part in others:
             _render_container(part, context, fields, photo_bytes, preview)
+        _remove_marks(document)
         _clear_template_identity(document, model)
     # 複製列也會複製 drawing ID；重新配號避免 Word 修復文件。
     drawing_id = 0

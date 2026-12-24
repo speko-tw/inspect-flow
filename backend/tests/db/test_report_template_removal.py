@@ -593,19 +593,43 @@ def test_affected_report_says_template_was_removed_until_regenerated(
     assert done["changes"] == []
 
 
+def _continuous_section() -> bytes:
+    """表頭與項次表分在同一頁的兩節，逐項目列印會對錯項目。"""
+    path = Path(__file__).parents[1] / "fixtures/report_templates"
+    return (path / "libreoffice-continuous-section.docx").read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("rules", "content", "code", "reason"),
+    [
+        (
+            {"BLOCK_FIELDS": {}},
+            _docx("照片：{{照片}}"),
+            "PHOTO_FIELD_OUTSIDE_BLOCK",
+            "樣板的照片標記放錯位置",
+        ),
+        (
+            {"ITEM_FIELDS": frozenset()},
+            _continuous_section(),
+            "CONTINUOUS_SECTION_ON_ITEM_PAGE",
+            "樣板的檢查表中間有不換頁的分節，表頭和檢查項次會對不上",
+        ),
+    ],
+)
 def test_broken_template_failure_points_to_the_template_manager(
-    templates, monkeypatch
+    templates, monkeypatch, rules, content, code, reason
 ):
     """樣板造成的失敗重試不會好；修好並移除舊版後，同一份報告就能產生。"""
     world = templates
     with monkeypatch.context() as earlier:
-        # 位置檢查上線前就存入並啟用的樣板。
-        earlier.setattr(report_templates, "BLOCK_FIELDS", {})
+        # 這項檢查上線前就存入並啟用的樣板。
+        for name, value in rules.items():
+            earlier.setattr(report_templates, name, value)
         template, broken = create_template_version(
             world.db,
             world.storage,
-            name="照片放錯位置的樣板",
-            content=_docx("照片：{{照片}}"),
+            name="早期存入的樣板",
+            content=content,
             actor_id=world.actor_id,
         )
     world.template_id, world.v1 = template.id, broken.id
@@ -623,11 +647,9 @@ def test_broken_template_failure_points_to_the_template_manager(
     failed = world.client.post(f"{report_url}:generate")
 
     assert failed.status_code == 503, failed.text
-    assert failed.json()["error"]["details"] == {
-        "code": "PHOTO_FIELD_OUTSIDE_BLOCK"
-    }
+    assert failed.json()["error"]["details"] == {"code": code}
     attempt = world.client.get(report_url).json()["last_attempt"]
-    assert attempt["reason"] == "樣板的照片標記放錯位置"
+    assert attempt["reason"] == reason
     assert "請找範本管理者修正樣板" in attempt["advice"]
     assert "可以再試" not in attempt["advice"]
 

@@ -228,6 +228,14 @@ def _sample_model(mapping: dict[str, Any], now: datetime) -> dict[str, Any]:
     }
 
 
+# 說得出樣板哪裡要改的失敗；其餘一律回通用說明。
+_TEMPLATE_FAULTS = {
+    "PHOTO_FIELD_OUTSIDE_BLOCK",
+    "CONTINUOUS_SECTION_ON_ITEM_PAGE",
+    "ITEM_PAGE_MISMATCH",
+}
+
+
 def render_template_preview(content: bytes) -> bytes:
     """回傳套上示範資料的 DOCX；頁碼、簽名留白與重複列都同正式報告。"""
     try:
@@ -241,6 +249,6 @@ def render_template_preview(content: bytes) -> bytes:
     except ReportRenderError as exc:
         raise ReportTemplateError(
             exc.code
-            if exc.code == "PHOTO_FIELD_OUTSIDE_BLOCK"
+            if exc.code in _TEMPLATE_FAULTS
             else "PREVIEW_RENDER_FAILED"
         ) from exc

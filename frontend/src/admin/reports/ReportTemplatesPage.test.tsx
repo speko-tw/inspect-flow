@@ -534,6 +534,35 @@ it('欄位放在區塊外：說明放錯位置並給可直接貼上的寫法', a
   )
 })
 
+it('連續分節的樣板：說明為什麼退回、在哪裡與怎麼改', async () => {
+  vi.mocked(api.checkTemplate).mockRejectedValueOnce(
+    new HttpError(422, 'request.validation_failed', {
+      code: 'CONTINUOUS_SECTION_ON_ITEM_PAGE',
+      issues: [
+        {
+          code: 'CONTINUOUS_SECTION_ON_ITEM_PAGE',
+          marker: '連續分節符號',
+          location: '主文件 段落 3：在「檢查人員 {{檢查人員}}」後面',
+          hint: '請刪掉這個分節符號',
+          suggestion: null,
+        },
+      ],
+    }),
+  )
+  page('/templates/report/demo-template/upload')
+  await chooseFile('bad.docx')
+  fireEvent.submit(
+    screen.getByRole('button', { name: '上傳並檢查' }).closest('form')!,
+  )
+  const list = await screen.findByRole('region', { name: '要先處理的問題' })
+  expect(within(list).getByText(/表頭和項次會對不上/)).toHaveTextContent(
+    '連續分節符號：表頭和項次會對不上',
+  )
+  expect(within(list).getByText(/在「檢查人員/)).toBeVisible()
+  expect(within(list).getByText('請刪掉這個分節符號')).toBeVisible()
+  expect(within(list).queryByRole('button', { name: /複製/ })).toBeNull()
+})
+
 it('試印結果在該版本的區塊內並捲入視窗，按鈕旁有進度', async () => {
   let finish: ((url: string) => void) | undefined
   vi.mocked(api.loadTemplatePreview).mockImplementation(

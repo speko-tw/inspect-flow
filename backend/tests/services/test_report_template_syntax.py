@@ -604,6 +604,8 @@ def test_package_failures_keep_distinct_codes(monkeypatch, case, code):
         "UNMATCHED_BLOCK",
         "UNKNOWN_FIELD",
         "ITEM_FIELD_IN_HEADER",
+        "CONTINUOUS_SECTION_ON_ITEM_PAGE",
+        "ITEM_PAGE_MISMATCH",
         "FIELD_NOT_AVAILABLE",
         "PHOTO_FIELD_OUTSIDE_BLOCK",
         "POINT_FIELD_OUTSIDE_BLOCK",

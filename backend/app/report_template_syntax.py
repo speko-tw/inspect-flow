@@ -20,6 +20,8 @@ from docx.oxml.ns import qn
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
+from app.report_template_pages import container_blocks, page_ranges
+
 etree = import_module("lxml.etree")
 logger = logging.getLogger(__name__)
 
@@ -89,6 +91,16 @@ TEMPLATE_ERROR_HINTS = {
     "POINT_FIELD_OUTSIDE_BLOCK": (
         "請把這個欄位放進 {{#項次}} 與 {{/項次}} 包住的表格列，"
         "放在外面會印成空白"
+    ),
+    "CONTINUOUS_SECTION_ON_ITEM_PAGE": (
+        "這一頁放了分項、檢查人員等欄位，會依查核項目各印一張；中間有不換頁的"
+        "分節，表頭和檢查項次會對不上。請刪掉這個分節符號（在 Word 開啟"
+        "「顯示/隱藏編輯標記」就看得到）；要分成兩頁就改用分頁符號，"
+        "後一頁也要放分項等欄位，才會各印一張"
+    ),
+    "ITEM_PAGE_MISMATCH": (
+        "套上資料後，查核項目的表頭和檢查項次對不上；"
+        "請把表頭欄位和檢查項次放在同一頁，中間不要有分頁或分節符號"
     ),
     "PREVIEW_RENDER_FAILED": (
         "這份樣板套上資料時失敗，請對照欄位清單檢查標記後重新上傳"
@@ -229,27 +241,9 @@ class TemplatePackageError(ValueError):
         super().__init__(f"{code}；{self.hint}")
 
 
-def _container_blocks(element):
-    """展開透明容器，維持 Word 區塊順序與段落編號。"""
-    wrappers = {
-        qn("w:sdt"),
-        qn("w:sdtContent"),
-        qn("w:customXml"),
-        qn("w:ins"),
-        qn("w:del"),
-        qn("w:moveFrom"),
-        qn("w:moveTo"),
-    }
-    for child in element.iterchildren():
-        if child.tag in {qn("w:p"), qn("w:tbl")}:
-            yield child
-        elif child.tag in wrappers:
-            yield from _container_blocks(child)
-
-
 def _iter_container(container, section: str, next_table, context=None):
     """依 XML 順序走訪；合併格只在根儲存格所屬列產出一次。"""
-    children = list(_container_blocks(container._element))
+    children = list(container_blocks(container._element))
     paragraph_count = sum(child.tag == qn("w:p") for child in children)
     paragraph_number = 0
     for child in children:
@@ -530,6 +524,36 @@ def _suggest_field(name: str, allowed: Iterable[str]) -> str | None:
     return min(contained, key=len) if contained else None
 
 
+def _own_text(element) -> str:
+    """段落或表格列自己的文字；儲存格內的巢狀表格不算在外層。"""
+    if element.tag == qn("w:tr"):
+        return "".join(
+            _own_text(block)
+            for cell in element.findall(qn("w:tc"))
+            for block in container_blocks(cell)
+            if block.tag == qn("w:p")
+        )
+    return "".join(
+        node.text or "" for node in _paragraph_text_nodes(element)
+    ).translate(SMART_QUOTES)
+
+
+def uses_item_fields(elements, names: Iterable[str]) -> bool:
+    """這些內容是否在重複列之外用了隨查核項目不同的欄位。"""
+    for paragraph in (p for item in elements for p in item.iter(qn("w:p"))):
+        used = {
+            match.group(1).strip()
+            for match in FIELD_RE.finditer(_own_text(paragraph))
+        }
+        # 重複列自己會帶出所屬的查核項目。
+        if not used.isdisjoint(names) and not any(
+            BLOCK_RE.search(_own_text(row))
+            for row in paragraph.iterancestors(qn("w:tr"))
+        ):
+            return True
+    return False
+
+
 def _open_blocks(before: list[str], text: str) -> list[str]:
     """這段文字結束時還開著的區塊；同一段可能先關閉、後面才放欄位。"""
     names = list(before)
@@ -614,6 +638,9 @@ def _collect_document(
     ] = []
     # 區塊標記本身寫錯時不能判斷位置，最後才決定要不要列。
     misplaced: list[tuple[str, TemplateLocation, str | None]] = []
+    # 分節所在的段落通常是空的，要用前面的文字說明位置。
+    sections_at: dict[object, TemplateLocation] = {}
+    previous_text = ""
     for (
         section,
         table,
@@ -633,6 +660,15 @@ def _collect_document(
             paragraph_index,
             text.strip()[:80] or "（空段落）",
         )
+        previous_text = text.strip() or previous_text
+        if paragraph._p.find(qn("w:pPr") + "/" + qn("w:sectPr")) is not None:
+            sections_at[paragraph._p] = TemplateLocation(
+                section,
+                table,
+                row,
+                paragraph_index,
+                f"在「{previous_text[:40]}」後面",
+            )
         # 即使位於 Fallback，文字方塊內標記仍須明確提示修法。
         reported_boxes: set[str] = set()
         for textbox in paragraph._p.iter(qn("w:txbxContent")):
@@ -792,3 +828,12 @@ def _collect_document(
                 f"{{{{{name}}}}}",
                 f"{{{{#{block}}}}}{{{{{name}}}}}{{{{/{block}}}}}",
             )
+    if placement.item_fields:
+        for page in page_ranges(document._body):
+            if uses_item_fields(page.elements, placement.item_fields):
+                for element in page.inner_sections:
+                    issues.add(
+                        "CONTINUOUS_SECTION_ON_ITEM_PAGE",
+                        sections_at[element],
+                        "連續分節符號",
+                    )

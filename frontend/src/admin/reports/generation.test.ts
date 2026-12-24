@@ -109,6 +109,8 @@ describe('describeGenerationError for a broken template', () => {
     'INVALID_TEMPLATE',
     'TEMPLATE_MAPPING_MISMATCH',
     'PHOTO_FIELD_OUTSIDE_BLOCK',
+    'CONTINUOUS_SECTION_ON_ITEM_PAGE',
+    'ITEM_PAGE_MISMATCH',
   ])('%s：找範本管理者修正，不叫人重試', (code) => {
     const { message, retry } = describeGenerationError(
       new HttpError(503, 'server.temporarily_unavailable', { code }),
