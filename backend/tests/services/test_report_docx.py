@@ -479,6 +479,30 @@ def test_builtin_properties_use_report_name_and_snapshot_time(world):
     assert "DEMO 自主檢查表" not in _xml(first)["docProps/core.xml"]
 
 
+@pytest.mark.parametrize("custom", [False, True])
+def test_retry_across_the_zip_clock_gives_identical_bytes(
+    world, monkeypatch, custom
+):
+    """RPT-R29：ZIP 封裝時間精度 2 秒；跨過 2 秒重試仍須位元組相同。"""
+    model, images = world
+    kwargs = {}
+    if custom:
+        template = _custom()
+        model["template_version"]["mapping"] = _mapping(template)
+        kwargs["template_docx"] = template
+    clock = {"now": 1_800_000_000.0}
+    # python-docx 以 zipfile 寫封裝，entry 時間取自 time.time()。
+    monkeypatch.setattr("zipfile.time.time", lambda: clock["now"])
+    first = render_report_docx(
+        model, photo_bytes=images, preview=False, **kwargs
+    )
+    clock["now"] += 10.0
+    second = render_report_docx(
+        model, photo_bytes=images, preview=False, **kwargs
+    )
+    assert first == second
+
+
 def test_builtin_title_falls_back_to_number_and_project(world):
     model, images = world
     model["report"]["name"] = None

@@ -36,6 +36,7 @@ from app.report_template_syntax import (
 )
 from app.services.report_docx_template import (
     build_mvp_template,
+    canonicalize_docx_package,
     is_builtin_mvp_template,
 )
 from app.services.report_docx_values import (
@@ -1684,4 +1685,6 @@ def render_report_docx(
     document.settings._element.append(update)
     output = BytesIO()
     document.save(output)
-    return output.getvalue()
+    # ZIP 封裝預設寫入當下時間（精度 2 秒）；固定後，同一份快照重試
+    # 才會得到位元組相同的檔案（RPT-R29）。
+    return canonicalize_docx_package(output.getvalue())
