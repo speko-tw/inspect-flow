@@ -873,6 +873,153 @@ def test_default_number_is_project_scoped_and_does_not_regress(world):
     assert other_report.document_number == "RPT-000001"
 
 
+def _scoped(world, floor="", *, code="HV", kind="RPT", prefix="DEMO"):
+    """依組成自動配號，回傳新草稿；樓層範圍不屬於流水號範圍。"""
+    session, actor, project, _, version = world
+    return create_draft(
+        session,
+        project_id=project.id,
+        template_version_id=version.id,
+        actor_id=actor.id,
+        numbering={
+            "prefix": prefix,
+            "floor_range": floor,
+            "system_code": code,
+            "document_type": kind,
+        },
+    )
+
+
+@pytest.mark.parametrize("state", ["DRAFT", "ISSUED", "CANCELLED"])
+def test_scoped_serial_continues_across_floors_after_manual_number(
+    world, state
+):
+    """RPT-R10：手填的最大號不分樓層都要算，核發或捨棄後也一樣。"""
+    session, actor, *_ = world
+    manual = _draft(world)
+    rename_document(session, manual, "DEMO-1F-HV-RPT-013", actor_id=actor.id)
+    if state == "ISSUED":
+        _issue(world, manual)
+    elif state == "CANCELLED":
+        cancel_draft(session, manual, actor_id=actor.id)
+    session.commit()
+    assert manual.status == state
+
+    assert _scoped(world, "2F").document_number == "DEMO-2F-HV-RPT-014"
+    assert _scoped(world, "1F").document_number == "DEMO-1F-HV-RPT-015"
+    assert _scoped(world, "2F").document_number == "DEMO-2F-HV-RPT-016"
+
+
+def test_scoped_serial_skips_manual_number_on_another_floor(world):
+    """自動配號途中手填別的樓層，後續不得再配出同一個流水號。"""
+    session, *_ = world
+    serials = [_scoped(world, "1F").document_number[-3:] for _ in range(3)]
+    assert serials == ["001", "002", "003"]
+    _draft(world, "DEMO-2F-HV-RPT-005")
+    session.commit()
+
+    assert _scoped(world, "1F").document_number == "DEMO-1F-HV-RPT-006"
+
+
+def test_scoped_serial_ignores_prefix_changes_and_visual_variants(world):
+    """RPT-R10 的範圍沒有前綴：改過前綴、沒有前綴與全半形都要接續。"""
+    session, *_ = world
+    _draft(world, "OLD-1F-HV-RPT-007")
+    session.commit()
+    assert _scoped(world, "1F").document_number == "DEMO-1F-HV-RPT-008"
+
+    _draft(world, "hv-ｒｐｔ-０１１")
+    session.commit()
+    assert _scoped(world, "2F").document_number == "DEMO-2F-HV-RPT-012"
+
+
+@pytest.mark.parametrize(
+    "manual",
+    [
+        "DEMO-1F-EL-RPT-013",
+        "DEMO-1F-HV-CHK-013",
+        # 只有部分字樣相同，不是同一個代碼或類型。
+        "DEMO-1F-XHV-RPT-013",
+        "DEMO-1F-HV-RPT-013-REV",
+        "DEMO-1F-HV-RPT-A13",
+    ],
+)
+def test_scoped_serial_is_independent_per_code_and_type(world, manual):
+    session, *_ = world
+    _draft(world, manual)
+    session.commit()
+
+    assert _scoped(world, "2F").document_number == "DEMO-2F-HV-RPT-001"
+
+
+def test_scoped_serial_without_code_or_type_keeps_exact_segments(world):
+    """任一段空白時分不出樓層與代碼，維持只比對完全相同的前段。"""
+    session, *_ = world
+    _draft(world, "DEMO-1F-RPT-013")
+    _draft(world, "DEMO-1F-HV-013")
+    session.commit()
+
+    assert _scoped(world, "2F", code="").document_number == "DEMO-2F-RPT-001"
+    assert _scoped(world, "1F", code="").document_number == "DEMO-1F-RPT-014"
+    assert _scoped(world, "2F", kind="").document_number == "DEMO-2F-HV-001"
+    assert _scoped(world, "1F", kind="").document_number == "DEMO-1F-HV-014"
+
+
+def test_scoped_serial_ignores_numbers_beyond_integer_range(world):
+    """超出範圍的手填數字仍是自訂編號，不得推進流水號。"""
+    session, *_ = world
+    _draft(world, "DEMO-1F-HV-RPT-9223372036854775808")
+    session.commit()
+
+    assert _scoped(world, "2F").document_number == "DEMO-2F-HV-RPT-001"
+
+
+def test_concurrent_scoped_allocation_waits_for_manual_number(world):
+    """另一人手填中尚未提交時，自動配號要等它提交並接在後面。"""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    session, actor, project, _, version = world
+    report = _draft(world)
+    session.commit()
+    engine = session.get_bind()
+    report_id, actor_id, project_id = report.id, actor.id, project.id
+    version_id = version.id
+
+    def allocate(floor):
+        with Session(engine) as other:
+            created = create_draft(
+                other,
+                project_id=project_id,
+                template_version_id=version_id,
+                actor_id=actor_id,
+                numbering={
+                    "prefix": "DEMO",
+                    "floor_range": floor,
+                    "system_code": "HV",
+                    "document_type": "RPT",
+                },
+            )
+            number = created.document_number
+            other.commit()
+            return number
+
+    with Session(engine) as holder:
+        manual = holder.get(Report, report_id)
+        assert manual is not None
+        rename_document(
+            holder, manual, "DEMO-1F-HV-RPT-013", actor_id=actor_id
+        )
+        holder.flush()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(allocate, floor) for floor in ("2F", "3F")]
+            time.sleep(1.0)
+            assert not any(future.done() for future in futures)
+            holder.commit()
+            numbers = [future.result(timeout=30) for future in futures]
+    assert sorted(number[-3:] for number in numbers) == ["014", "015"]
+
+
 def test_default_number_does_not_regress_after_renamed_draft_is_cancelled(
     world,
 ):

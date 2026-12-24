@@ -351,13 +351,21 @@ export function applyDefaultNumber(
   )
 }
 
-/** 輸入完成後檢查視覺重複；此查詢不保留編號。 */
+/**
+ * 輸入完成後檢查視覺重複；此查詢不保留編號。
+ * same_serial_number：只有前綴或樓層不同、流水號相同的既有編號，
+ * 只供提醒（RPT-R10）。
+ */
 export function checkDocumentNumber(
   projectId: string,
   reportId: string,
   value: string,
 ) {
-  return request<{ conflict: boolean; document_number: string | null }>(
+  return request<{
+    conflict: boolean
+    document_number: string | null
+    same_serial_number: string | null
+  }>(
     `/projects/${projectId}/reports/${reportId}/document-number:check?` +
       new URLSearchParams({ value }),
   )
