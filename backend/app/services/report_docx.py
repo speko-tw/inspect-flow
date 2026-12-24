@@ -53,6 +53,7 @@ from app.services.report_docx_values import (
     failed,
     field_value,
     format_date,
+    number_ranges,
     photo_contexts,
     point_contexts,
     read_path,
@@ -1162,7 +1163,7 @@ def _render_builtin_report(
                     )
                 )
             photos_for_point = [
-                str(number)
+                number
                 for number, photo_context in enumerate(
                     (
                         photo
@@ -1200,7 +1201,7 @@ def _render_builtin_report(
                 measurement_text or "—",
                 None,
                 None,
-                "、".join(photos_for_point),
+                number_ranges(photos_for_point),
             )
             for index, (cell, value) in enumerate(
                 zip(cells, values, strict=True)

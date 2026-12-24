@@ -2,7 +2,12 @@ from datetime import UTC, datetime
 
 import pytest
 
-from app.services.report_docx_values import _outcome, _photo_time, format_date
+from app.services.report_docx_values import (
+    _outcome,
+    _photo_time,
+    format_date,
+    number_ranges,
+)
 
 
 @pytest.mark.parametrize(
@@ -50,6 +55,22 @@ def test_invalid_photo_time_string_falls_back_to_source_text():
 
 def test_photo_time_preserves_missing_timestamp_as_empty():
     assert _photo_time(None) is None
+
+
+@pytest.mark.parametrize(
+    ("numbers", "expected"),
+    [
+        ([], ""),
+        ([5], "5"),
+        # 兩個連號寫成範圍沒有比較短，照樣列出。
+        ([1, 2], "1、2"),
+        ([1, 2, 3], "1～3"),
+        ([1, 3, *range(7, 31)], "1、3、7～30"),
+        ([4, 2, 3, 9, 9], "2～4、9"),
+    ],
+)
+def test_photo_numbers_are_shortened_to_ranges(numbers, expected):
+    assert number_ranges(numbers) == expected
 
 
 def test_report_date_uses_own_form_value_and_catalog_marker():

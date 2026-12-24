@@ -320,6 +320,19 @@ def verify_photo_page_count(output: Path) -> None:
         print(f"PASS {photos} photos: preview and formal {pages[True]} pages")
 
 
+def verify_many_photos_on_one_point(output: Path) -> None:
+    """一個項次很多照片時，簽名欄仍和檢查表在同一頁（#1294）。"""
+    docx = render_sample(preview=False, photos=30, on_one_point=True)
+    pdf = output / "one-point-30-photos.pdf"
+    pdf.write_bytes(convert_docx_to_pdf(docx))
+    text = _run("pdftotext", "-layout", str(pdf), "-")
+    first = text.split("\f")[0]
+    assert "檢查人員簽名" in first, first
+    # 欄位很窄，範圍會在「～」後換行。
+    assert "1～" in first and "2、" not in first, first
+    print("PASS 30 photos on one point: signatures stay on the first page")
+
+
 def main() -> None:
     """在 Docker 內嚴格驗收；工具、字型或轉檔缺失直接失敗。"""
     output = Path(sys.argv[1])
@@ -332,6 +345,7 @@ def main() -> None:
         verify_case(output, case)
     verify_renderer_watermark(output)
     verify_photo_page_count(output)
+    verify_many_photos_on_one_point(output)
     try:
         convert_docx_to_pdf(b"not a DOCX")
     except PdfConversionError as error:
