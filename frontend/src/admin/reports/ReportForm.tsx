@@ -10,6 +10,7 @@ import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
 import * as api from './api'
 import { GenerationFailureNotice } from './GenerationFailureNotice'
 import { describeReportError } from './errors'
+import { hasSpotCheckItems, SPOT_CHECK_LAYOUT_NOTE } from './format'
 import { describeGenerationError, type GenerationFailure } from './generation'
 import { NumberingComposer } from './NumberingComposer'
 import { ReportFieldInput } from './ReportFieldInputs'
@@ -194,11 +195,9 @@ export default function ReportForm({
           回到報告列表
         </button>
       </header>
-      {detail.coverage.some(
-        (item) => item.inspection_level === 'spot_check',
-      ) && (
+      {hasSpotCheckItems(detail.coverage) && (
         <Notice variant="info" autoReveal={false}>
-          這份報告會用承攬方的自主檢查表格式；監造用的抽查紀錄表尚未提供。
+          {SPOT_CHECK_LAYOUT_NOTE}
         </Notice>
       )}
       <form

@@ -10,7 +10,13 @@ import {
 } from '../../ui/navigation'
 import { useSubmitGuard } from '../../ui/submitGuard'
 import * as api from './api'
-import { formatTime, STATUS_LABELS, templateLabel } from './format'
+import {
+  formatTime,
+  hasSpotCheckItems,
+  SPOT_CHECK_LAYOUT_NOTE,
+  STATUS_LABELS,
+  templateLabel,
+} from './format'
 import { ARCHIVED_MESSAGE } from './errors'
 import { describeGenerationError, type GenerationFailure } from './generation'
 
@@ -482,6 +488,11 @@ export function ReportVersionPanel({
             <p className="notice notice-warning" role="note">
               這份報告有 {detail.review_counts!.nonconforming}{' '}
               個不符合，業主會看到。 要先改善請按「取消」。
+            </p>
+          )}
+          {hasSpotCheckItems(detail.coverage) && (
+            <p className="notice notice-info" role="note">
+              {SPOT_CHECK_LAYOUT_NOTE}
             </p>
           )}
           <p>請先下載並核對預覽。核發後內容不能修改，更正必須出新版。</p>
