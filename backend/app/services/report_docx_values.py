@@ -139,6 +139,31 @@ def _text(value: Any) -> str:
     return _XML_ILLEGAL.sub("", str(value))
 
 
+# 舊任務沒有完成當時的身分快照時，如實標示，不猜測也不印目前帳號。
+UNRECORDED_INSPECTOR = "（舊資料，未記錄）"
+UNRECORDED_RECORDER = "登錄者未記錄"
+
+
+def _inspector(item: Mapping[str, Any]) -> tuple[str, str, str]:
+    """回傳（檢查人員姓名、代登資訊、內建表單的檢查人員欄文字）。
+
+    新快照帶 ``inspector``（#1264，KD-51）；更早產出的快照只有
+    ``actual_inspector``，維持當時的樣子，已預覽的內容才不會在核發時
+    悄悄改變。
+    """
+    inspector = item.get("inspector")
+    if not isinstance(inspector, Mapping):
+        legacy = _text(item.get("actual_inspector"))
+        return legacy, "", legacy
+    name = _text(inspector.get("name")) or UNRECORDED_INSPECTOR
+    if not inspector.get("proxy"):
+        return name, "", name
+    recorder = _text(inspector.get("recorder_name")) or UNRECORDED_RECORDER
+    note = f"代登：{recorder}"
+    # 換行放第二行：長姓名換行時，「代登」不會被攔腰切開。
+    return name, note, f"{name}\n（{note}）"
+
+
 def _outcome(result: Mapping[str, Any]) -> str:
     value = {"PASS": "符合", "FAIL": "不符合", "NA": "不適用"}.get(
         str(result.get("outcome", "")), str(result.get("outcome", ""))
@@ -226,12 +251,16 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
         if path == "company.client" and value in (None, ""):
             value = read_path(model, "project.client_name")
         return _text(value)
+    inspector = _inspector(item)
     projections = {
         "project.business_number": read_path(model, "project.project_code"),
         "project.location": read_path(model, "project.site_location"),
         "inspection_item.section": item.get("title"),
         "inspection_item.task_name": item.get("task_name"),
-        "inspection_item.inspector": item.get("actual_inspector"),
+        "inspection_item.inspector": inspector[0],
+        "inspection_item.proxy_note": inspector[1],
+        # 內建樣板的檢查人員欄：代登時「實際檢查人（代登：登錄者）」。
+        "inspection_item.inspector_label": inspector[2],
         "inspection_item.location": _join_nonempty(
             item.get("zone_name"), item.get("location_text")
         ),

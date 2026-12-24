@@ -165,6 +165,13 @@ FIELD_CATALOG = {
         "每個已勾選查核項目",
         "空值略過",
     ),
+    "代登資訊": (
+        "自主檢查表",
+        "inspection_item.proxy_note",
+        False,
+        "每個已勾選查核項目",
+        "非代登略過",
+    ),
     "承包商": (
         "自主檢查表",
         "company.contractor",
