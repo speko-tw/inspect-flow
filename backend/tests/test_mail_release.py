@@ -67,7 +67,7 @@ def test_next_release_mail_tables_have_explicit_row_counts(monkeypatch):
         export_tree(commit, destination)
         if commit == current:
             # VERSION 尚未遞增；只在匯出的暫存樹模擬下一版。
-            (destination / "VERSION").write_text("0.7.6\n")
+            (destination / "VERSION").write_text("0.7.7\n")
 
     monkeypatch.setattr(module, "export_tree", export_next_release)
     result = module.build_metadata(
@@ -80,8 +80,8 @@ def test_next_release_mail_tables_have_explicit_row_counts(monkeypatch):
     module.validate(
         result, module.load_json(ROOT / "release/release.schema.json")
     )
-    assert result["version"] == "0.7.6"
-    assert result["alembic"]["head"] == "c905a1e00001"
+    assert result["version"] == "0.7.7"
+    assert result["alembic"]["head"] == "d8f914a7c201"
     assert {
         row["name"]: row["expected_rows"] for row in result["tables"]["new"]
     } == {
@@ -92,6 +92,7 @@ def test_next_release_mail_tables_have_explicit_row_counts(monkeypatch):
         "user_mail_preferences": 0,
         "mail_generation_fences": 0,
         "user_invitations": 0,
+        "report_template_leases": 0,
     }
     assert "mail.invitation" in {
         row["name"] for row in result["outbound_calls"]["new"]

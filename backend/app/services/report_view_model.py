@@ -17,6 +17,7 @@ from app.models import (
     Report,
     ReportCompanyRoleMapping,
     ReportSeries,
+    ReportTemplate,
     ReportTemplateVersion,
     User,
 )
@@ -40,11 +41,17 @@ def build_report_view_model(
     template_version = db.get(
         ReportTemplateVersion, report.template_version_id
     )
+    template = (
+        db.get(ReportTemplate, template_version.template_id)
+        if template_version is not None
+        else None
+    )
     actor = db.get(User, generated_by)
     if (
         project is None
         or series is None
         or template_version is None
+        or template is None
         or actor is None
     ):
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
@@ -211,6 +218,10 @@ def build_report_view_model(
         "template_version": {
             "id": str(template_version.id),
             "version": template_version.version,
+            "template_id": str(template.id),
+            "template_name": template.name,
+            "template_description": template.description,
+            "is_builtin": template.is_builtin,
             "mapping": template_version.mapping_json,
         },
         "report": {

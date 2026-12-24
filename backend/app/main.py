@@ -48,6 +48,12 @@ from app.api.v1.report_generation import router as report_generation_router
 from app.api.v1.report_issuance import router as report_issuance_router
 from app.api.v1.report_preview import router as report_preview_router
 from app.api.v1.report_records import router as report_records_router
+from app.api.v1.report_template_routes import (
+    initialize_report_template_routes,
+)
+from app.api.v1.report_template_routes import (
+    router as report_template_router,
+)
 from app.api.v1.result_corrections import router as result_corrections_router
 from app.api.v1.result_follow_ups import router as result_follow_ups_router
 from app.api.v1.setup import router as setup_router
@@ -113,6 +119,7 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        initialize_report_template_routes()
         logger.info("%s", release_identity())
         warn_if_permission_cutover_pending()
         worker = MailWorker(
@@ -176,6 +183,7 @@ def create_app() -> FastAPI:
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
     )
+    app.include_router(report_template_router, prefix="/api/v1")
     app.include_router(project_company_roles_router, prefix="/api/v1")
     app.include_router(
         project_inspection_items_router,

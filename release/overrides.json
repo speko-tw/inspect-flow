@@ -38,5 +38,13 @@
         "reason": "邀請只在管理者建立或重寄時產生，升級不回填邀請"
       }
     }
+  },
+  "0.7.7": {
+    "new_table_rows": {
+      "report_template_leases": {
+        "expected_rows": 0,
+        "reason": "樣板讀取租約只在產製或核發期間短暫存在，升級時不回填"
+      }
+    }
   }
 }

@@ -570,5 +570,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | `report.issued` | 正式雙檔驗證與來源 CAS 成功後核發 | status=PENDING_ISSUE | status=ISSUED |
 | `report.superseded` | 新版核發成功，同交易取代前版；entity_id 為前版 | status=ISSUED | status=SUPERSEDED |
 | `report.revision_created` | 由現行核發版建立新版草稿；entity_id 為新版 | null | predecessor_id、revision |
+| `report.template_updated` | 全域報告樣板名稱或說明變更；entity_id 為樣板 | name、description | name、description、changed_fields |
+| `report.template_version_removed` | 未啟用樣板版本建立移除 tombstone；entity_id 為版本 | null | template_id、version、replacement_version_id（可空）、affected_report_count |
 
 契約同步 `release/audit-events.json`，由報告 API 與公開稽核契約測試驗證。

@@ -268,19 +268,51 @@ def _lock_series(session: Session, series_id: UUID) -> ReportSeries:
 
 
 def _check_template(
-    session: Session, version_id: UUID, project_id: UUID
+    session: Session,
+    version_id: UUID,
+    project_id: UUID,
+    *,
+    require_active: bool = True,
 ) -> ReportTemplateVersion:
-    version = session.get(ReportTemplateVersion, version_id)
+    # 先鎖父樣板，再鎖版次，與移除作業保持相同順序。
+    template_id = session.scalar(
+        select(ReportTemplateVersion.template_id).where(
+            ReportTemplateVersion.id == version_id
+        )
+    )
     template = (
-        session.get(ReportTemplate, version.template_id) if version else None
+        session.scalar(
+            select(ReportTemplate)
+            .where(ReportTemplate.id == template_id)
+            .with_for_update(read=True)
+        )
+        if template_id is not None
+        else None
+    )
+    version = (
+        session.scalar(
+            select(ReportTemplateVersion)
+            .where(ReportTemplateVersion.id == version_id)
+            .with_for_update(read=True)
+        )
+        if template is not None
+        else None
     )
     if (
         template is None
+        or version is None
         or template.project_id not in {None, project_id}
-        or template.active_version_id != version_id
+        or version.removed_at is not None
+        or (
+            (require_active or template.project_id is not None)
+            and template.active_version_id != version_id
+        )
     ):
-        raise ReportStateError("TEMPLATE_NOT_ACTIVE")
-    assert version is not None
+        raise ReportStateError(
+            "TEMPLATE_VERSION_REMOVED"
+            if version is not None and version.removed_at is not None
+            else "TEMPLATE_NOT_ACTIVE"
+        )
     return version
 
 
@@ -445,6 +477,43 @@ def lock_report_row(session: Session, report_id: UUID) -> Report | None:
     ).one_or_none()
 
 
+def lock_report_template_then_report(
+    session: Session, report_id: UUID, project_id: UUID
+) -> tuple[Report | None, ReportTemplate | None]:
+    """沿樣板→報告順序鎖住既有報告所引用的樣板。"""
+    version_id = session.scalar(
+        select(Report.template_version_id).where(
+            Report.id == report_id,
+            Report.project_id == project_id,
+        )
+    )
+    if version_id is None:
+        return None, None
+    template_id = session.scalar(
+        select(ReportTemplateVersion.template_id).where(
+            ReportTemplateVersion.id == version_id
+        )
+    )
+    template = (
+        session.scalar(
+            select(ReportTemplate)
+            .where(ReportTemplate.id == template_id)
+            .with_for_update(read=True)
+        )
+        if template_id is not None
+        else None
+    )
+    if template is None:
+        raise ReportStateError("TEMPLATE_NOT_ACTIVE")
+    report = lock_report_row(session, report_id)
+    if report is None or report.project_id != project_id:
+        return None, None
+    session.refresh(report)
+    if report.template_version_id != version_id:
+        raise ReportStateError("TEMPLATE_NOT_ACTIVE")
+    return report, template
+
+
 def _validate_number(number: str) -> None:
     if len(number) > 100:
         raise ReportStateError("DOCUMENT_NUMBER_TOO_LONG")
@@ -525,11 +594,13 @@ def create_revision(
     session: Session, current: Report, *, actor_id: UUID
 ) -> Report:
     """RPT-AC24：取消版次不重用，新版不改編號、不提前取代舊核發版。"""
-    # RPT-AC24：與核發取代前版一致，先取報告列鎖再取系列鎖，
-    # 避免新增前版外鍵時反向等待持有報告列的核發交易。
-    lock_report_row(session, current.id)
+    locked_current, template = lock_report_template_then_report(
+        session, current.id, current.project_id
+    )
+    if locked_current is None or template is None:
+        raise ReportStateError("REPORT_NOT_FOUND")
+    current = locked_current
     _lock_series(session, current.series_id)
-    session.refresh(current)
     _require(current, "ISSUED")
     siblings = list(
         session.scalars(
@@ -540,11 +611,27 @@ def create_revision(
         r.status in {"DRAFT", "GENERATING", "PENDING_ISSUE"} for r in siblings
     ):
         raise ReportStateError("DRAFT_ALREADY_EXISTS")
+    active_version = (
+        session.scalar(
+            select(ReportTemplateVersion)
+            .where(ReportTemplateVersion.id == template.active_version_id)
+            .with_for_update(read=True)
+        )
+        if template.active_version_id is not None
+        else None
+    )
+    if (
+        active_version is None
+        or active_version.removed_at is not None
+        or template is None
+        or template.project_id not in {None, current.project_id}
+    ):
+        raise ReportStateError("TEMPLATE_NOT_ACTIVE")
     report = Report(
         series_id=current.series_id,
         project_id=current.project_id,
         revision=max(r.revision for r in siblings) + 1,
-        template_version_id=current.template_version_id,
+        template_version_id=active_version.id,
         name_override=current.name_override,
         text_overrides_json=deepcopy(current.text_overrides_json),
         supersedes_report_id=current.id,

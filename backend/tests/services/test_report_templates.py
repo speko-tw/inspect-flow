@@ -1,6 +1,7 @@
 """RPT-AC06：樣板版本、欄位目錄、Storage 與 adapter 契約。"""
 
 from collections.abc import Generator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from io import BytesIO
 from types import SimpleNamespace
@@ -12,7 +13,8 @@ import pytest
 from docx import Document
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, Table, create_engine
+from PIL import Image
+from sqlalchemy import Engine, Table, create_engine, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -21,15 +23,26 @@ from app.api.errors import register_error_handlers
 from app.api.v1.report_templates import create_report_template_router
 from app.db.base import Base
 from app.models import Company, User
-from app.models.reports import ReportTemplate, ReportTemplateVersion
+from app.models.audit_log import AuditLog
+from app.models.reports import (
+    Report,
+    ReportTemplate,
+    ReportTemplateLease,
+    ReportTemplateVersion,
+)
 from app.services.report_templates import (
     ReportTemplateError,
+    acquire_template_lease,
     activate_template_version,
     create_template_version,
     field_catalog,
     list_global_template_versions,
     list_global_templates,
     read_global_template_docx,
+    release_template_lease,
+    remove_template_version,
+    synthetic_template_preview,
+    update_global_template,
 )
 from app.storage.base import Storage
 
@@ -77,6 +90,9 @@ def _create_template_schema(engine: Engine) -> None:
                 User.__table__,
                 ReportTemplate.__table__,
                 ReportTemplateVersion.__table__,
+                ReportTemplateLease.__table__,
+                Report.__table__,
+                AuditLog.__table__,
             ],
         ),
     )
@@ -157,6 +173,452 @@ def test_version_mapping_activation_and_docx_readback(db):
     db.commit()
     assert list_global_templates(db)[0]["active_version_id"] == second.id
     assert len(field_catalog()) >= 40
+
+
+def test_template_check_and_editable_metadata_api_contract(db):
+    """檢查與樣板 metadata 編輯不建立報告，也不需先上傳版本。"""
+    storage = MemoryStorage()
+    app = FastAPI()
+    app.include_router(
+        create_report_template_router(
+            require_template_manage=lambda: None,
+            db_dependency=lambda: db,
+            storage_dependency=lambda: storage,
+            actor_id_dependency=lambda: _ACTOR,
+        )
+    )
+    register_error_handlers(app)
+    client = TestClient(app)
+    checked = client.post(
+        "/reports/templates:check",
+        files={"file": ("demo.docx", _FIXTURE, "application/docx")},
+    )
+    assert checked.status_code == 200
+    assert checked.json()["mapping"]["fields"]
+    assert checked.json()["mapping"]["blocks"] is not None
+    assert db.query(ReportTemplate).count() == 0
+    assert storage.files == {}
+
+    uploaded = client.post(
+        "/reports/templates",
+        data={"name": "DEMO editable", "description": "Initial"},
+        files={"file": ("demo.docx", _FIXTURE, "application/docx")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    template_id = uploaded.json()["template_id"]
+    row = db.get(ReportTemplate, UUID(template_id))
+    assert row is not None
+    row.is_builtin = True
+    db.commit()
+    changed = client.patch(
+        f"/reports/templates/{template_id}",
+        json={"name": "DEMO renamed", "description": "Updated"},
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["name"] == "DEMO renamed"
+    assert changed.json()["description"] == "Updated"
+    assert changed.json()["is_builtin"] is True
+    listed = client.get("/reports/templates")
+    assert listed.status_code == 200, listed.text
+    assert (
+        next(
+            item
+            for item in listed.json()["items"]
+            if item["id"] == template_id
+        )["is_builtin"]
+        is True
+    )
+
+
+def test_removed_version_keeps_tombstone_and_removes_blob(db):
+    """刪除未啟用版本只移除 blob，版次與 mapping 保持可盤點。"""
+    storage = MemoryStorage()
+    template, first = create_template_version(
+        db, storage, name="DEMO lifecycle", content=_FIXTURE, actor_id=_ACTOR
+    )
+    db.commit()
+    _, second = create_template_version(
+        db,
+        storage,
+        name=template.name,
+        content=_FIXTURE,
+        template_id=template.id,
+        actor_id=_ACTOR,
+    )
+    activate_template_version(
+        db,
+        template_id=template.id,
+        version_id=second.id,
+        actor_id=_ACTOR,
+    )
+    db.commit()
+    first_key = UUID(first.docx_storage_key)
+    with pytest.raises(ReportTemplateError) as stale_impact:
+        remove_template_version(
+            db,
+            storage,
+            template_id=template.id,
+            version_id=first.id,
+            actor_id=_ACTOR,
+            expected_pending_report_count=2,
+            expected_replacement_version=2,
+        )
+    assert stale_impact.value.code == "TEMPLATE_VERSION_IMPACT_CHANGED"
+    db.rollback()
+    result = remove_template_version(
+        db,
+        storage,
+        template_id=template.id,
+        version_id=first.id,
+        actor_id=_ACTOR,
+    )
+    db.commit()
+    assert result["version"] == 1
+    assert first_key not in storage.files
+    assert db.get(ReportTemplateVersion, first.id).removed_at is not None
+    assert [
+        item["version"]
+        for item in list_global_template_versions(db, template_id=template.id)
+    ] == [1, 2]
+    with pytest.raises(ReportTemplateError) as error:
+        read_global_template_docx(
+            db, storage, template_id=template.id, version_id=first.id
+        )
+    assert error.value.code == "TEMPLATE_VERSION_REMOVED"
+
+
+def test_unused_first_version_can_be_removed_without_replacement(db):
+    """未啟用且無報告引用的第一版可移除，不需先啟用替代版。"""
+    storage = MemoryStorage()
+    template, version = create_template_version(
+        db,
+        storage,
+        name="DEMO first removal",
+        content=_FIXTURE,
+        actor_id=_ACTOR,
+    )
+    db.commit()
+    key = UUID(version.docx_storage_key)
+    result = remove_template_version(
+        db,
+        storage,
+        template_id=template.id,
+        version_id=version.id,
+        actor_id=_ACTOR,
+        expected_pending_report_count=0,
+        expected_replacement_version_provided=True,
+        expected_replacement_version=None,
+    )
+    db.commit()
+    assert result["replacement_version_id"] is None
+    assert key not in storage.files
+    assert db.get(ReportTemplateVersion, version.id).removed_at is not None
+
+
+def test_upload_request_id_is_idempotent_and_content_bound(db):
+    """網路重試回同一版次，重用 key 上傳其他內容則拒絕。"""
+    storage = MemoryStorage()
+    template, first = create_template_version(
+        db, storage, name="DEMO idempotent", content=_FIXTURE, actor_id=_ACTOR
+    )
+    db.commit()
+    request_id = uuid4()
+    _, second = create_template_version(
+        db,
+        storage,
+        name=template.name,
+        content=_FIXTURE,
+        template_id=template.id,
+        upload_request_id=request_id,
+        actor_id=_ACTOR,
+    )
+    _, retry = create_template_version(
+        db,
+        storage,
+        name=template.name,
+        content=_FIXTURE,
+        template_id=template.id,
+        upload_request_id=request_id,
+        actor_id=_ACTOR,
+    )
+    assert retry.id == second.id
+    assert retry.version == 2
+    changed = Document(BytesIO(_FIXTURE))
+    changed.add_paragraph("DEMO idempotency collision")
+    content = BytesIO()
+    changed.save(content)
+    with pytest.raises(ReportTemplateError) as error:
+        create_template_version(
+            db,
+            storage,
+            name=template.name,
+            content=content.getvalue(),
+            template_id=template.id,
+            upload_request_id=request_id,
+            actor_id=_ACTOR,
+        )
+    assert error.value.code == "IDEMPOTENCY_KEY_REUSED"
+    assert db.get(ReportTemplateVersion, first.id) is not None
+    assert len(list_global_template_versions(db, template_id=template.id)) == 2
+
+
+def test_live_reader_lease_blocks_removal_until_released(db):
+    """讀取中的版本不會被移除；短租約釋放後可安全移除。"""
+    storage = MemoryStorage()
+    template, old = create_template_version(
+        db, storage, name="DEMO leased", content=_FIXTURE, actor_id=_ACTOR
+    )
+    db.commit()
+    _, active = create_template_version(
+        db,
+        storage,
+        name=template.name,
+        content=_FIXTURE,
+        template_id=template.id,
+        actor_id=_ACTOR,
+    )
+    activate_template_version(
+        db,
+        template_id=template.id,
+        version_id=active.id,
+        actor_id=_ACTOR,
+    )
+    db.commit()
+    lease_id = acquire_template_lease(db, old.id)
+    with pytest.raises(ReportTemplateError) as error:
+        remove_template_version(
+            db,
+            storage,
+            template_id=template.id,
+            version_id=old.id,
+            actor_id=_ACTOR,
+        )
+    assert error.value.code == "TEMPLATE_VERSION_BUSY"
+    assert UUID(old.docx_storage_key) in storage.files
+    db.rollback()
+    release_template_lease(db, lease_id)
+    remove_template_version(
+        db,
+        storage,
+        template_id=template.id,
+        version_id=old.id,
+        actor_id=_ACTOR,
+    )
+    db.commit()
+    assert UUID(old.docx_storage_key) not in storage.files
+
+
+def test_renamed_builtin_keeps_manager_selected_active_version(db):
+    """改名後的內建樣板沿用管理者啟用版本，不重建或自動降版。"""
+    from app.services.report_generation import _demo_template
+
+    storage = MemoryStorage()
+    template, first = create_template_version(
+        db,
+        storage,
+        name="DEMO builtin original",
+        content=_FIXTURE,
+        is_builtin=True,
+        actor_id=_ACTOR,
+    )
+    activate_template_version(
+        db,
+        template_id=template.id,
+        version_id=first.id,
+        actor_id=_ACTOR,
+    )
+    db.commit()
+    update_global_template(
+        db,
+        template_id=template.id,
+        name="DEMO builtin renamed",
+        description="DEMO description",
+        actor_id=_ACTOR,
+    )
+    db.commit()
+    _, second = create_template_version(
+        db,
+        storage,
+        name=template.name,
+        content=_FIXTURE,
+        template_id=template.id,
+        actor_id=_ACTOR,
+    )
+    activate_template_version(
+        db,
+        template_id=template.id,
+        version_id=second.id,
+        actor_id=_ACTOR,
+    )
+    db.commit()
+    assert _demo_template(db, storage, _ACTOR).id == second.id
+    assert (
+        db.scalar(
+            select(func.count())
+            .select_from(ReportTemplate)
+            .where(ReportTemplate.is_builtin.is_(True))
+        )
+        == 1
+    )
+
+
+def test_parallel_builtin_initialization_is_serialized(tmp_path, monkeypatch):
+    """兩個同時啟動 worker 不會建立重複內建樣板或鎖住 SQLite。"""
+    from app.api.v1 import report_template_routes as routes
+    from app.db.unit_of_work import unit_of_work
+
+    engine = create_engine(f"sqlite+pysqlite:///{tmp_path / 'startup.db'}")
+    _create_template_schema(engine)
+    sessions = sessionmaker(bind=engine)
+    monkeypatch.setattr(
+        routes, "unit_of_work", lambda: unit_of_work(session_factory=sessions)
+    )
+    monkeypatch.setattr(
+        routes,
+        "get_current_operator",
+        lambda session: session.get(User, _ACTOR),
+    )
+    monkeypatch.setenv(
+        "INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path / "storage")
+    )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(
+            executor.map(lambda _: routes._ensure_builtin_template(), range(2))
+        )
+    assert results == [None, None]
+    with sessions() as session:
+        builtins = session.scalars(
+            select(ReportTemplate).where(ReportTemplate.is_builtin.is_(True))
+        ).all()
+        assert len(builtins) == 1
+        assert builtins[0].active_version_id is not None
+    engine.dispose()
+
+
+def test_create_app_custom_lifespan_calls_template_initializer(monkeypatch):
+    """正式 create_app 的自訂 lifespan 會執行樣板初始化接線。"""
+    from types import SimpleNamespace
+
+    calls: list[bool] = []
+    monkeypatch.setenv("SECRET_KEY", "test-secret-for-lifespan")
+    from app import main
+
+    monkeypatch.setattr(
+        main,
+        "initialize_report_template_routes",
+        lambda: calls.append(True),
+    )
+    monkeypatch.setattr(
+        main,
+        "load_deployment_config",
+        lambda: SimpleNamespace(
+            config=SimpleNamespace(
+                identity=SimpleNamespace(display_name="Test")
+            )
+        ),
+    )
+    with TestClient(main.create_app()) as client:
+        assert client.get("/api/v1/health").status_code == 200
+    assert calls == [True]
+
+
+def test_synthetic_preview_preserves_runs_and_inline_picture():
+    """合成值跨 runs 替換時仍保留同段樣式與圖片。"""
+    document = Document()
+    paragraph = document.add_paragraph()
+    label = paragraph.add_run("粗體標籤 ")
+    label.bold = True
+    paragraph.add_run("{{工程")
+    image = BytesIO()
+    Image.new("RGB", (8, 8), "navy").save(image, format="PNG")
+    paragraph.add_run().add_picture(BytesIO(image.getvalue()))
+    paragraph.add_run("名稱}}")
+    controls = document.add_paragraph()
+    controls.add_run("{{ ")
+    controls.add_run("#照片")
+    controls.add_run(" }}照片 {{ 照片編號 }} {{ ")
+    controls.add_run("/照片")
+    controls.add_run(" }}")
+    source = BytesIO()
+    document.save(source)
+
+    preview = Document(BytesIO(synthetic_template_preview(source.getvalue())))
+
+    result = preview.paragraphs[0]
+    assert "DEMO 工程" in result.text
+    assert any(run.bold and "粗體標籤" in run.text for run in result.runs)
+    assert len(result._p.xpath(".//w:drawing")) == 1
+    text = " ".join(paragraph.text for paragraph in preview.paragraphs)
+    assert "DEMO-PHOTO-01" in text
+    assert "{{" not in text and "}}" not in text
+    package = preview.part.package
+    assert package is not None
+    assert len(package.image_parts) == 1
+
+
+def test_preview_uses_synthetic_data_only(db, monkeypatch):
+    """合成預覽沿用樣板排版，不讀取任何專案報告。"""
+    from app.api.v1 import report_templates as api
+
+    storage = MemoryStorage()
+    app = FastAPI()
+    app.include_router(
+        create_report_template_router(
+            require_template_manage=lambda: None,
+            db_dependency=lambda: db,
+            storage_dependency=lambda: storage,
+            actor_id_dependency=lambda: _ACTOR,
+        )
+    )
+    register_error_handlers(app)
+    seen: list[bytes] = []
+
+    def pdf_stub(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
+        seen.append(docx)
+        return b"%PDF-DEMO"
+
+    monkeypatch.setattr(api, "convert_docx_to_pdf", pdf_stub)
+    client = TestClient(app)
+    source_docx = Document(BytesIO(_FIXTURE))
+    photo_row = source_docx.add_table(rows=1, cols=2).rows[0]
+    photo_row.cells[0].text = "{{#照片}}照片 {{照片編號}}"
+    photo_row.cells[1].text = "{{/照片}}"
+    source_buffer = BytesIO()
+    source_docx.save(source_buffer)
+    uploaded = client.post(
+        "/reports/templates",
+        data={"name": "DEMO preview"},
+        files={
+            "file": (
+                "demo.docx",
+                source_buffer.getvalue(),
+                "application/docx",
+            )
+        },
+    )
+    template_id = uploaded.json()["template_id"]
+    version_id = uploaded.json()["version_id"]
+    response = client.get(
+        f"/reports/templates/{template_id}/versions/{version_id}/preview"
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("application/pdf")
+    assert response.content == b"%PDF-DEMO"
+    preview_docx = Document(BytesIO(seen[0]))
+    preview_text = " ".join(p.text for p in preview_docx.paragraphs)
+    assert "DEMO 工程" in preview_text
+    assert "{{工程名稱}}" not in preview_text
+    all_text = preview_text + " ".join(
+        cell.text
+        for table in preview_docx.tables
+        for row in table.rows
+        for cell in row.cells
+    )
+    assert "DEMO-PHOTO-01" in all_text
+    assert "{{#照片}}" not in all_text
+    assert "{{/照片}}" not in all_text
 
 
 def test_distinct_mapping_locations_preserve_earlier_version(db):
@@ -327,6 +789,141 @@ def test_name_conflict_rolls_back_and_removes_new_blob(db):
     assert error.value.code == "TEMPLATE_NAME_CONFLICT"
     assert set(storage.files) == before
     assert len(list_global_templates(db)) == 1
+
+
+def test_metadata_name_race_rolls_back_before_conflict_lookup(db):
+    """unique flush 失敗後先 rollback，仍回衝突且 Session 可用。"""
+    storage = MemoryStorage()
+    first, _ = create_template_version(
+        db,
+        storage,
+        name="DEMO metadata first",
+        content=_FIXTURE,
+        actor_id=_ACTOR,
+    )
+    second, _ = create_template_version(
+        db,
+        storage,
+        name="DEMO metadata second",
+        content=_FIXTURE,
+        actor_id=_ACTOR,
+    )
+    db.commit()
+
+    with pytest.raises(ReportTemplateError) as error:
+        update_global_template(
+            db,
+            template_id=first.id,
+            name=second.name,
+            description="updated description",
+            actor_id=_ACTOR,
+        )
+
+    assert error.value.code == "TEMPLATE_NAME_CONFLICT"
+    assert db.scalar(select(func.count()).select_from(ReportTemplate)) == 2
+
+
+def test_template_metadata_audit_records_only_changed_fields(db):
+    """單欄位更新不記錄未變欄位，noop不新增稽核列。"""
+    storage = MemoryStorage()
+    template, _ = create_template_version(
+        db,
+        storage,
+        name="DEMO audit before",
+        description="before description",
+        content=_FIXTURE,
+        actor_id=_ACTOR,
+    )
+    db.commit()
+
+    update_global_template(
+        db,
+        template_id=template.id,
+        name="DEMO audit name only",
+        description="before description",
+        actor_id=_ACTOR,
+    )
+    db.commit()
+    first = db.scalar(
+        select(AuditLog).where(
+            AuditLog.event_type == "report.template_updated",
+            AuditLog.entity_id == template.id,
+        )
+    )
+    assert first is not None
+    assert first.before == {"name": "DEMO audit before"}
+    assert first.after == {
+        "name": "DEMO audit name only",
+        "changed_fields": ["name"],
+    }
+
+    update_global_template(
+        db,
+        template_id=template.id,
+        name="DEMO audit name only",
+        description="description only",
+        actor_id=_ACTOR,
+    )
+    db.commit()
+    events = db.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.event_type == "report.template_updated",
+            AuditLog.entity_id == template.id,
+        )
+        .order_by(AuditLog.created_at, AuditLog.id)
+    ).all()
+    assert events[1].before == {"description": "before description"}
+    assert events[1].after == {
+        "description": "description only",
+        "changed_fields": ["description"],
+    }
+
+    update_global_template(
+        db,
+        template_id=template.id,
+        name="DEMO audit both",
+        description="both changed",
+        actor_id=_ACTOR,
+    )
+    db.commit()
+    events = db.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.event_type == "report.template_updated",
+            AuditLog.entity_id == template.id,
+        )
+        .order_by(AuditLog.created_at, AuditLog.id)
+    ).all()
+    assert events[2].before == {
+        "name": "DEMO audit name only",
+        "description": "description only",
+    }
+    assert events[2].after == {
+        "name": "DEMO audit both",
+        "description": "both changed",
+        "changed_fields": ["description", "name"],
+    }
+
+    update_global_template(
+        db,
+        template_id=template.id,
+        name="DEMO audit both",
+        description="both changed",
+        actor_id=_ACTOR,
+    )
+    db.commit()
+    assert (
+        db.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(
+                AuditLog.event_type == "report.template_updated",
+                AuditLog.entity_id == template.id,
+            )
+        )
+        == 3
+    )
 
 
 def test_wrong_template_owner_is_rejected(db):
@@ -603,6 +1200,44 @@ def test_api_missing_resources_use_404(template_client, operation):
     assert response.status_code == 404, response.text
     assert response.json()["error"]["code"] == "resource.not_found"
     assert storage.files == {}
+
+
+def test_lease_lookup_distinguishes_missing_wrong_owner_and_removed(
+    template_client, db
+):
+    client, storage = template_client
+    template, version = create_template_version(
+        db,
+        storage,
+        name="DEMO lease lookup states",
+        content=_FIXTURE,
+        actor_id=_ACTOR,
+    )
+    db.commit()
+    base = f"/reports/templates/{template.id}/versions"
+
+    missing = client.get(f"{base}/{uuid4()}/docx")
+    wrong_owner = client.get(
+        f"/reports/templates/{uuid4()}/versions/{version.id}/docx"
+    )
+    assert missing.status_code == 404, missing.text
+    assert missing.json()["error"]["code"] == "resource.not_found"
+    assert wrong_owner.status_code == 404, wrong_owner.text
+    assert wrong_owner.json()["error"]["code"] == "resource.not_found"
+
+    remove_template_version(
+        db,
+        storage,
+        template_id=template.id,
+        version_id=version.id,
+        actor_id=_ACTOR,
+    )
+    db.commit()
+    removed = client.get(f"{base}/{version.id}/docx")
+    assert removed.status_code == 409, removed.text
+    assert removed.json()["error"]["details"]["code"] == (
+        "TEMPLATE_VERSION_REMOVED"
+    )
 
 
 def test_api_missing_blob_is_controlled(template_client, db, monkeypatch):

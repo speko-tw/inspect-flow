@@ -104,6 +104,33 @@
       "conditions": []
     },
     {
+      "event_type": "report.template_updated",
+      "entity_type": "report",
+      "description": "全域報告樣板名稱或說明更新；僅記實際異動欄位，不影響既有報告快照。",
+      "fields": [
+        "before.name",
+        "before.description",
+        "after.name",
+        "after.description",
+        "after.changed_fields"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.template_version_removed",
+      "entity_type": "report",
+      "description": "未啟用報告樣板版本移除並建立 tombstone；記錄重綁版本與未核發報告數。",
+      "fields": [
+        "after.template_id",
+        "after.version",
+        "after.replacement_version_id",
+        "after.affected_report_count"
+      ],
+      "conditions": [
+        "replacement_version_id may be null when no pending report needs rebinding"
+      ]
+    },
+    {
       "event_type": "project.closed",
       "entity_type": "project",
       "description": "專案結案，查核資料唯讀；報告仍可操作。",

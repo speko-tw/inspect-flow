@@ -65,6 +65,11 @@ from app.services.report_state import (
     lock_report_row,
     supersede_report,
 )
+from app.services.report_templates import (
+    ReportTemplateError,
+    acquire_template_lease,
+    release_template_lease,
+)
 from app.storage import Storage
 
 logger = logging.getLogger(__name__)
@@ -382,8 +387,15 @@ def _issue_in_slot(
     # 取得純值後結束讀取交易，檔案階段不持寫鎖。
     db.commit()
     generated: list[UUID] = []
+    template_lease_id: UUID | None = None
     started_at = utc_now()
     try:
+        try:
+            template_lease_id = acquire_template_lease(db, version.id)
+        except ReportTemplateError as exc:
+            if exc.code == "TEMPLATE_VERSION_REMOVED":
+                raise _conflict() from exc
+            raise
         with storage.open(UUID(template_key)) as source:
             template_docx = source.read()
         photo_bytes, prepared = _prepare_photos(
@@ -579,6 +591,12 @@ def _issue_in_slot(
         # commit 可能已生效卻因回覆中斷丟出例外；甚至回滾也無法撤銷。
         # 一律重新確認 DB 引用，查詢失敗則保留交給維運盤點，不能猜測刪除。
         db.rollback()
+        if template_lease_id is not None:
+            try:
+                release_template_lease(db, template_lease_id)
+            except Exception:
+                db.rollback()
+                logger.error("樣板讀取租約清理未完成")
         for key in generated:
             try:
                 referenced = _key_is_referenced(db, key)

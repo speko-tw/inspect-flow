@@ -64,12 +64,22 @@ TEMPLATE_ERROR_HINTS = {
     ),
     "INVALID_DOCX_PACKAGE": "請用 Word 開啟並另存為有效的 DOCX 後重新上傳",
     "TEMPLATE_TOO_LARGE": "請壓縮圖片或刪減內容，讓 DOCX 不超過 10 MiB",
-    "INVALID_TEMPLATE_NAME": "請輸入 1 至 200 字的樣板名稱",
+    "INVALID_TEMPLATE_NAME": (
+        "請輸入 1 到 200 字名稱，並將說明控制在 2000 字內"
+    ),
     "NESTED_TRANSACTION_UNSUPPORTED": "請結束目前交易後重新匯入樣板",
     "TEMPLATE_NOT_FOUND": "請重新整理樣板清單並選擇現有樣板",
     "TEMPLATE_VERSION_NOT_FOUND": "請重新整理版本清單並選擇現有版本",
     "VERSION_OWNER_MISMATCH": "請選擇屬於目前樣板的版本後再啟用",
     "TEMPLATE_NAME_CONFLICT": "請使用其他樣板名稱，或選擇原樣板新增版本",
+    "TEMPLATE_VERSION_ACTIVE": "使用中的版本不能移除",
+    "TEMPLATE_VERSION_REMOVED": "這個版本已移除，請改用目前使用中的版本",
+    "TEMPLATE_VERSION_BUSY": ("有人正在使用這版樣板，請稍後再試。"),
+    "TEMPLATE_VERSION_IMPACT_CHANGED": (
+        "未核發報告數或替代版本已變更，請重新確認"
+    ),
+    "TEMPLATE_ACTIVE_VERSION_REQUIRED": "樣板需先有可用的使用中版本",
+    "IDEMPOTENCY_KEY_REUSED": "上傳識別碼已用於不同檔案，請重新選取檔案",
     "TEMPLATE_VERSION_CONFLICT": "請重新整理版本清單後再匯入一次",
     "TEMPLATE_STORAGE_KEY_INVALID": "請重新匯入樣板，建立可讀取的新版本",
     "TEMPLATE_STORAGE_FILE_NOT_FOUND": "請重新匯入樣板，建立可讀取的新版本",

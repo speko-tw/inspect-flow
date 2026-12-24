@@ -66,21 +66,24 @@ from app.services.report_state import (
     expire_preview,
     fail_preview,
     lock_report_row,
+    lock_report_template_then_report,
     start_preview,
 )
 from app.services.report_templates import (
     ReportTemplateError,
+    acquire_template_lease,
     activate_template_version,
     create_template_version,
     read_global_template_docx,
     read_project_template_docx,
+    release_template_lease,
 )
 from app.services.report_view_model import build_report_view_model
 from app.storage import Storage
 
 logger = logging.getLogger(__name__)
 
-_DEMO_TEMPLATE_NAME = "InspectFlow R2 demonstration"
+_DEMO_TEMPLATE_NAME = "通用自主檢查表"
 _DEMO_TEMPLATE_ZIP_TIMESTAMP = BUILTIN_TEMPLATE_ZIP_TIMESTAMP
 _CLEANUP_KEY = "report_generation_storage_cleanup"
 _SAFE_ERROR_CODES = frozenset(
@@ -96,6 +99,7 @@ _SAFE_ERROR_CODES = frozenset(
         # 完成預覽時來源已變，或 attempt 已被 lease 回收（晚到的 worker）。
         "SOURCE_CHANGED",
         "ATTEMPT_SUPERSEDED",
+        "TEMPLATE_VERSION_REMOVED",
     }
 )
 
@@ -197,7 +201,7 @@ def _demo_template(
             select(ReportTemplate)
             .where(
                 ReportTemplate.project_id.is_(None),
-                ReportTemplate.name.like(f"{_DEMO_TEMPLATE_NAME}%"),
+                ReportTemplate.is_builtin.is_(True),
             )
             .order_by(ReportTemplate.name, ReportTemplate.id)
         ).all()
@@ -207,6 +211,10 @@ def _demo_template(
             version = db.get(ReportTemplateVersion, template.active_version_id)
             if version is None or version.template_id != template.id:
                 continue
+            if version.removed_at is None:
+                # 內建樣板也可由管理者上傳並啟用自訂內容；使用者的
+                # 選擇優先於系統原始 demo bytes，不可自動切回或重建。
+                return version
             try:
                 active_content = read_global_template_docx(
                     db,
@@ -225,7 +233,13 @@ def _demo_template(
             if active_identity == content_sha256:
                 return version
 
-        names = {template.name for template in templates}
+        names = set(
+            db.scalars(
+                select(ReportTemplate.name).where(
+                    ReportTemplate.project_id.is_(None)
+                )
+            ).all()
+        )
         suffix = 0
         while True:
             suffix += 1
@@ -242,6 +256,7 @@ def _demo_template(
                 storage,
                 name=name,
                 content=content,
+                is_builtin=True,
                 actor_id=actor_id,
             )
         except ReportTemplateError as exc:
@@ -451,6 +466,8 @@ def _classify_failure(exc: Exception) -> tuple[str, tuple[str, ...]]:
         )
         return code, ()
     if isinstance(exc, ReportTemplateError):
+        if exc.code == "TEMPLATE_VERSION_REMOVED":
+            return "SOURCE_CHANGED", ()
         return "INVALID_TEMPLATE", ()
     if isinstance(exc, OSError):
         return "STORAGE_UNAVAILABLE", ()
@@ -684,16 +701,16 @@ def _generate_in_slot(
         save_report_selections(db, report.id, actor_id, selections)
         origin_status = "DRAFT"
     else:
-        report = db.scalar(
-            select(Report)
-            .where(Report.id == report_id, Report.project_id == project_id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
+        report, _template = lock_report_template_then_report(
+            db, report_id, project_id
         )
         if report is None or report.status not in {"DRAFT", "PENDING_ISSUE"}:
             raise ReportStateError("INVALID_STATE")
         template_version = _check_template(
-            db, report.template_version_id, project_id
+            db,
+            report.template_version_id,
+            project_id,
+            require_active=False,
         )
         template = db.get(ReportTemplate, template_version.template_id)
         assert template is not None
@@ -794,14 +811,21 @@ def _generate_in_slot(
     db.commit()
 
     generated_keys: list[UUID] = []
+    template_lease_id: UUID | None = None
     try:
         if template_project_id is None:
-            template_docx = read_global_template_docx(
-                db,
-                storage,
-                template_id=template_id,
-                version_id=template_version_id,
-            )
+            template_lease_id = acquire_template_lease(db, template_version_id)
+            try:
+                template_docx = read_global_template_docx(
+                    db,
+                    storage,
+                    template_id=template_id,
+                    version_id=template_version_id,
+                )
+            finally:
+                if template_lease_id is not None:
+                    release_template_lease(db, template_lease_id)
+                    template_lease_id = None
         else:
             template_docx = read_project_template_docx(
                 db,
