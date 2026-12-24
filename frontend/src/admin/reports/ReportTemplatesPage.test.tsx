@@ -541,7 +541,7 @@ it('連續分節的樣板：說明為什麼退回、在哪裡與怎麼改', asyn
       issues: [
         {
           code: 'CONTINUOUS_SECTION_ON_ITEM_PAGE',
-          marker: '連續分節符號',
+          marker: '分節符號（接續本頁）',
           location: '主文件 段落 3：在「檢查人員 {{檢查人員}}」後面',
           hint: '請刪掉這個分節符號',
           suggestion: null,
@@ -556,7 +556,7 @@ it('連續分節的樣板：說明為什麼退回、在哪裡與怎麼改', asyn
   )
   const list = await screen.findByRole('region', { name: '要先處理的問題' })
   expect(within(list).getByText(/表頭和項次會對不上/)).toHaveTextContent(
-    '連續分節符號：表頭和項次會對不上',
+    '分節符號（接續本頁）：表頭和項次會對不上',
   )
   expect(within(list).getByText(/在「檢查人員/)).toBeVisible()
   expect(within(list).getByText('請刪掉這個分節符號')).toBeVisible()

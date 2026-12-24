@@ -278,7 +278,8 @@ def test_continuous_section_on_an_item_page_is_refused(source):
     (issue,) = _issues(content)
 
     assert issue.code == "CONTINUOUS_SECTION_ON_ITEM_PAGE"
-    assert issue.marker == "連續分節符號"
+    # 和繁中版 Word 顯示編輯標記時的名稱一致，使用者才找得到。
+    assert issue.marker == "分節符號（接續本頁）"
     assert "檢查人員 {{檢查人員}}" in str(issue.location)
     assert "請刪掉這個分節符號" in issue.hint
     assert "分頁符號" in issue.hint
