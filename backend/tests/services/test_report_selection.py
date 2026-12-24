@@ -267,7 +267,6 @@ def test_report_source_tree_saves_selection_and_builds_view_model(
     session, operator
 ):
     world = _world(session, operator)
-    world["task"].actual_inspector = "DEMO 現場檢查員"
     world["overview"].created_at = datetime(2026, 12, 16, 9, tzinfo=UTC)
     world["photo"].captured_at = datetime(2026, 12, 16, 10, tzinfo=UTC)
     world["photo"].created_at = datetime(2026, 12, 16, 10, 30, tzinfo=UTC)
@@ -355,7 +354,13 @@ def test_report_source_tree_saves_selection_and_builds_view_model(
     assert len(view["inspection_items"]) == 1
     selected_item = view["inspection_items"][0]
     assert selected_item["completed_at"] == _NOW.isoformat()
-    assert selected_item["actual_inspector"] == "DEMO 現場檢查員"
+    # 這個合成任務沒有完成當時的身分快照（舊資料形狀）：不得猜測。
+    # 有快照的檢查人員由 test_report_inspector_name.py 走真實端點驗證。
+    assert selected_item["inspector"] == {
+        "name": None,
+        "proxy": False,
+        "recorder_name": None,
+    }
     assert (
         selected_item["points"][0]["result"]["measurements"][0]["value"]
         == "12.5"

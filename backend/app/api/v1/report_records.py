@@ -730,6 +730,8 @@ def get_project_report(
                     "location_text",
                     "completed_at",
                     "eligible",
+                    # 畫面據此對二級報告提示目前沿用一級格式（#1264）。
+                    "inspection_level",
                 )
             }
             for item in tree.items

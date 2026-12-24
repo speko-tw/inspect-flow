@@ -53,3 +53,19 @@ export function templateLabel(name: string | null | undefined): string {
   if (!name) return '報告樣板'
   return BUILTIN_TEMPLATE_PATTERN.test(name.trim()) ? '系統內建報告樣板' : name
 }
+
+/**
+ * 二級（抽查驗）專案的報告目前沿用承攬方自主檢查表格式（RPT-R30）。
+ * 表單與核發確認共用同一句，避免兩處說法分歧。
+ */
+export const SPOT_CHECK_LAYOUT_NOTE =
+  '這份報告會用承攬方的自主檢查表格式；監造用的抽查紀錄表尚未提供。'
+
+/** 報告涵蓋的項目是否含二級（抽查驗）；舊資料沒有 coverage 視為否。 */
+export function hasSpotCheckItems(
+  coverage: readonly { inspection_level?: string }[] | undefined,
+): boolean {
+  return Boolean(
+    coverage?.some((item) => item.inspection_level === 'spot_check'),
+  )
+}

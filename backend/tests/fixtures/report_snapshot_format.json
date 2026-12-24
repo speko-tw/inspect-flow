@@ -83,7 +83,11 @@
             "uploaded_at": "2026-11-30T00:01:00+00:00"
           }
         ],
-        "actual_inspector": null
+        "inspector": {
+          "name": null,
+          "proxy": false,
+          "recorder_name": null
+        }
       }
     ],
     "template_version": {

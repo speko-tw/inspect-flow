@@ -85,6 +85,19 @@ it('確認列出編號、版次與不符合，必帶核對識別且連按只送�
   )
   finish()
 })
+it.each([
+  ['spot_check', true],
+  ['self_inspection', false],
+])('核發確認的二級提示：%s 顯示 %s', (level, shown) => {
+  show({
+    ...detail,
+    coverage: [{ id: 'i1', inspection_level: level }],
+  } as unknown as api.ReportDetail)
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  const note =
+    '這份報告會用承攬方的自主檢查表格式；監造用的抽查紀錄表尚未提供。'
+  expect(screen.queryByText(note) !== null).toBe(shown)
+})
 it('並行變更載入最新並要求重新核對', async () => {
   vi.mocked(api.issueReport).mockRejectedValue(
     new HttpError(409, 'report.source_changed'),
