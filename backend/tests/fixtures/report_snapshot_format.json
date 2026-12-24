@@ -1,0 +1,237 @@
+{
+  "format_version": 1,
+  "snapshot": {
+    "format_version": 1,
+    "project": {
+      "id": "project",
+      "project_code": "RPT900",
+      "name": "合成工程",
+      "client_name": "合成業主",
+      "site_location": "合成地點"
+    },
+    "company_roles": [],
+    "inspection_items": [
+      {
+        "id": "task_item",
+        "task_id": "task",
+        "task_name": "合成任務",
+        "plan_id": "plan",
+        "plan_name": "合成計畫",
+        "zone_id": "zone",
+        "zone_name": "合成分區",
+        "location_text": null,
+        "project_item_id": "project_item",
+        "title": "合成查核項目",
+        "inspection_level": "self_inspection",
+        "completed_at": "2026-11-30T00:00:00+00:00",
+        "points": [
+          {
+            "id": "point",
+            "source_point_id": "point.source",
+            "sequence": 1,
+            "title": "合成項次",
+            "instruction": "合成檢查內容",
+            "text_standard": null,
+            "numeric_standard": null,
+            "measurement_fields": [
+              {
+                "id": "measurement.field",
+                "name": "合成量測值",
+                "field_type": "number",
+                "unit": "mm"
+              }
+            ],
+            "result": {
+              "id": "result",
+              "outcome": "PASS",
+              "severity": null,
+              "comment": null,
+              "na_reason": null,
+              "measurements": [
+                {
+                  "id": "measurement",
+                  "field_id": "measurement.field",
+                  "value": "12.5",
+                  "unit": "mm",
+                  "selected": true
+                }
+              ]
+            }
+          }
+        ],
+        "photos": [
+          {
+            "id": "overview",
+            "is_overview": true,
+            "caption": null,
+            "point_ids": [],
+            "office_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+            "office_storage_key": "office_file_1",
+            "captured_at": null,
+            "uploaded_at": "2026-11-30T00:00:00+00:00"
+          },
+          {
+            "id": "photo",
+            "is_overview": false,
+            "caption": "項次照片註記",
+            "point_ids": [
+              "point"
+            ],
+            "office_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+            "office_storage_key": "office_file_2",
+            "captured_at": null,
+            "uploaded_at": "2026-11-30T00:01:00+00:00"
+          }
+        ],
+        "actual_inspector": null
+      }
+    ],
+    "template_version": {
+      "id": "template_version",
+      "version": 1,
+      "mapping": {}
+    },
+    "report": {
+      "id": "report",
+      "document_number": "RPT-000001",
+      "revision": 1,
+      "revision_label": "A",
+      "date": "2026-11-30",
+      "form_revision": 2,
+      "name": null,
+      "text_fields": {},
+      "snapshot_id": null
+    },
+    "generated_by": {
+      "id": "operator",
+      "name_zh": null
+    },
+    "generated_at": "2026-11-30T00:00:00+00:00",
+    "source_revision_hash": "source_revision_hash"
+  },
+  "hash_input": {
+    "project": {
+      "project_code": "RPT900",
+      "name": "合成工程",
+      "client_name": "合成業主",
+      "site_location": "合成地點"
+    },
+    "sources": [
+      {
+        "item": "task_item",
+        "task_status": "COMPLETED",
+        "task_name": "合成任務",
+        "plan_name": "合成計畫",
+        "task_location_text": null,
+        "zone_name": "合成分區",
+        "completed_at": "2026-11-30T00:00:00+00:00",
+        "item_status": "COMPLETED",
+        "needs_reinspection": false,
+        "snapshot_revision": 1,
+        "points": [
+          {
+            "id": "point",
+            "title": "合成項次",
+            "instruction": "合成檢查內容",
+            "text_standard": null,
+            "numeric_standard": null,
+            "measurement_fields": [
+              {
+                "id": "measurement.field",
+                "name": "合成量測值",
+                "field_type": "number",
+                "unit": "mm"
+              }
+            ],
+            "result": {
+              "id": "result",
+              "outcome": "PASS",
+              "severity": null,
+              "comment": null,
+              "na_reason": null,
+              "measurements": [
+                {
+                  "id": "measurement",
+                  "field_id": "measurement.field",
+                  "value": "12.5",
+                  "unit": "mm",
+                  "selected": true
+                }
+              ],
+              "selected": true
+            }
+          }
+        ],
+        "photos": [
+          {
+            "id": "overview",
+            "overview": true,
+            "caption": "總覽註記",
+            "point_ids": [],
+            "office_sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          {
+            "id": "photo",
+            "overview": false,
+            "caption": "項次照片註記",
+            "point_ids": [
+              "point"
+            ],
+            "office_sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+          },
+          {
+            "id": "unselected_photo",
+            "overview": false,
+            "caption": "unselected_photo",
+            "point_ids": [],
+            "office_sha256": null
+          }
+        ]
+      }
+    ],
+    "selection": [
+      [
+        "evidence",
+        "overview",
+        true,
+        4
+      ],
+      [
+        "evidence",
+        "photo",
+        true,
+        5
+      ],
+      [
+        "evidence_caption",
+        "photo",
+        true,
+        6
+      ],
+      [
+        "inspection_item",
+        "task_item",
+        true,
+        0
+      ],
+      [
+        "inspection_point",
+        "point",
+        true,
+        1
+      ],
+      [
+        "measurement",
+        "measurement",
+        true,
+        3
+      ],
+      [
+        "result",
+        "result",
+        true,
+        2
+      ]
+    ]
+  }
+}
