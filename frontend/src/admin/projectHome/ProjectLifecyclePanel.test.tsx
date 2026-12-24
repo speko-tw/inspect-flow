@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 import { ManagementApiError } from '../api'
 import ProjectLifecyclePanel from './ProjectLifecyclePanel'
+import { waitForFocus } from '../../testing/focus'
 
 const request = vi.hoisted(() => vi.fn())
 vi.mock('../api', async (original) => ({
@@ -35,7 +36,7 @@ it('先列影響、取消不寫入，確認時帶版本，連按只送一次', a
   fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
   await screen.findByText(/啟用成員 5 人/)
   expect(request).toHaveBeenCalledTimes(1)
-  expect(screen.getByRole('button', { name: '取消' })).toHaveFocus()
+  await waitForFocus(() => screen.getByRole('button', { name: '取消' }))
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   expect(request).toHaveBeenCalledTimes(1)
 
@@ -91,7 +92,7 @@ it('封存恢復到結案，空白原因不寫入，衝突時保留輸入與說�
   const reason = await screen.findByLabelText('恢復原因（必填）')
   fireEvent.click(screen.getByRole('button', { name: '恢復專案' }))
   expect(await screen.findByText('請填寫恢復原因。')).toBeVisible()
-  expect(reason).toHaveFocus()
+  await waitForFocus(reason)
   expect(request).toHaveBeenCalledTimes(1)
   fireEvent.change(reason, { target: { value: '  補辦報告  ' } })
   request.mockRejectedValueOnce(
