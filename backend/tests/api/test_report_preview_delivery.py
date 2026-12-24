@@ -1,12 +1,117 @@
 """#909：現行正式報告清單、不可變詳情與核發核對摘要。"""
 
-import pytest
+from io import BytesIO
+from uuid import UUID
 
-from app.models import ProjectMember
+import pytest
+from docx import Document
+from sqlalchemy import select
+
+from app.models import (
+    ProjectInspectionItem,
+    ProjectMember,
+    ReportSnapshot,
+    TaskInspectionItem,
+    TaskRequirementSnapshot,
+)
 from tests.api.test_report_generation import _make_client
 from tests.api.test_report_issuance import _issue
 from tests.api.test_report_issuance import pending as pending
 from tests.db.conftest import create_root_user_with_company
+
+
+def test_existing_point_free_task_item_can_generate_a_report(
+    pending, db_session
+):
+    """RPT-R22：既存完成項目可沒有項次，產製保留空項次清單。"""
+    world, user, client, _, _ = pending
+    audit = {"created_by": user.id, "updated_by": user.id}
+    project_item = ProjectInspectionItem(
+        project_id=world["project"].id,
+        sequence=99,
+        title="DEMO 既有零項次項目",
+        instruction="既有資料未含項次",
+        **audit,
+    )
+    db_session.add(project_item)
+    db_session.flush()
+    task_item = TaskInspectionItem(
+        task_id=world["task"].id,
+        project_id=world["project"].id,
+        project_inspection_item_id=project_item.id,
+        item_status="COMPLETED",
+        **audit,
+    )
+    db_session.add(task_item)
+    db_session.flush()
+    db_session.add(
+        TaskRequirementSnapshot(
+            task_inspection_item_id=task_item.id,
+            revision=1,
+            source_standard_revision=1,
+            title=project_item.title,
+            instruction=project_item.instruction,
+            **audit,
+        )
+    )
+    db_session.commit()
+
+    source_url = (
+        f"/api/v1/projects/{world['project'].id}/report-preview/sources"
+    )
+    sources = client.get(source_url)
+    assert sources.status_code == 200, sources.text
+    source = next(
+        item
+        for item in sources.json()["items"]
+        if item["id"] == str(task_item.id)
+    )
+    assert source["eligible"] is True
+    assert source["points"] == []
+
+    generated = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={
+            "selections": [
+                {
+                    "selection_type": "inspection_item",
+                    "source_record_id": str(task_item.id),
+                    "selected": True,
+                }
+            ]
+        },
+    )
+    assert generated.status_code == 201, generated.text
+    report_id = generated.json()["report_id"]
+    snapshot = db_session.scalar(
+        select(ReportSnapshot).where(
+            ReportSnapshot.report_id == UUID(report_id)
+        )
+    )
+    assert snapshot is not None
+    selected_items = snapshot.data_snapshot_json["inspection_items"]
+    assert len(selected_items) == 1
+    assert selected_items[0]["id"] == str(task_item.id)
+    assert selected_items[0]["title"] == "DEMO 既有零項次項目"
+    assert selected_items[0]["points"] == []
+    detail = client.get(
+        f"/api/v1/projects/{world['project'].id}/reports/{report_id}"
+    )
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["preview_counts"]["items"] == 1
+    docx = client.get(detail.json()["downloads"]["docx"])
+    assert docx.status_code == 200
+    document = Document(BytesIO(docx.content))
+    text = "\n".join(
+        [paragraph.text for paragraph in document.paragraphs]
+        + [
+            cell.text
+            for table in document.tables
+            for row in table.rows
+            for cell in row.cells
+        ]
+    )
+    assert "DEMO 既有零項次項目" in text
 
 
 def test_viewer_reads_current_only(pending, db_session, make_client):

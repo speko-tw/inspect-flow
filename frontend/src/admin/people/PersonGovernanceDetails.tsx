@@ -31,7 +31,7 @@ const grantDescriptions = [
   {
     key: 'templates',
     title: '範本管理',
-    can: '新增、修改、刪除範本；審核範本建議；匯入 Excel 範本；管理報告樣板。',
+    can: '新增、修改、刪除範本；審核範本建議。',
     cannot: '看不到專案內容，也不會取得人員管理權。',
   },
 ] as const

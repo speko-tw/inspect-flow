@@ -144,6 +144,26 @@ export interface SelectionIssue {
   message: string
 }
 
+/** 來源內容的識別；一律是目前來源的識別。 */
+export type SelectionSource = Pick<
+  ReportSelectionEntry,
+  'selection_type' | 'source_record_id'
+>
+
+/** RPT-R12：已存勾選對照目前來源後，挑選頁需要知道的差異。 */
+export interface SelectionReview {
+  /** 沒有勾選紀錄、但上次確認時就看得到的內容，視為刻意不收。 */
+  not_collected: SelectionSource[]
+  /** 上次確認後才出現、還沒決定要不要收錄的內容。 */
+  new_sources: SelectionSource[]
+  /** 重新查核後判定不同的項次，不論目前有沒有收錄。 */
+  judgment_changes: {
+    point_id: string
+    before: 'PASS' | 'FAIL' | 'NA'
+    after: 'PASS' | 'FAIL' | 'NA'
+  }[]
+}
+
 /** 表單可編欄位來自樣板；`where` 說明印在哪裡，`choices` 表示單選。 */
 export interface EditableField {
   key: string
@@ -178,7 +198,10 @@ export interface ReportDetail extends ReportRecord {
   name_proposal?: string | null
   defaults: Record<string, string>
   form_revision: number
+  /** 已存的勾選，識別已對回目前來源。 */
   selections: ReportSelectionEntry[]
+  /** 已核發版不再對照來源，為 null。 */
+  selection_review?: SelectionReview | null
   downloads: { docx: string | null; pdf: string | null }
   coverage: {
     id: string

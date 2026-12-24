@@ -1436,14 +1436,14 @@ def _render_builtin_report(
                     "FAIL": "不符合",
                     "NA": "不適用",
                 }
+                # RPT-R03：只有總覽照片寫「總覽」。項次照片依項次順序列出
+                # 判定，沒有收錄判定的寫「—」，才看得出是哪個項次沒有，
+                # 也不會讓「符合」看起來像是全部項次的結果。
                 result_text = (
                     "、".join(
                         outcome_labels.get(
-                            str((point.get("result") or {}).get("outcome"))
-                            if (point.get("result") or {}).get("outcome")
-                            is not None
-                            else "",
-                            "",
+                            str((point.get("result") or {}).get("outcome")),
+                            "—",
                         )
                         for point in points
                     )

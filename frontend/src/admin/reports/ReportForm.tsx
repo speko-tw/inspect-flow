@@ -12,6 +12,7 @@ import { GenerationFailureNotice } from './GenerationFailureNotice'
 import { describeReportError } from './errors'
 import { hasSpotCheckItems, SPOT_CHECK_LAYOUT_NOTE } from './format'
 import { describeGenerationError, type GenerationFailure } from './generation'
+import { OmittedNonconforming } from './OmittedNonconforming'
 import { NumberingComposer } from './NumberingComposer'
 import { ReportFieldInput } from './ReportFieldInputs'
 import { ReportSteps } from './ReportSteps'
@@ -356,6 +357,7 @@ export default function ReportForm({
               </li>
             ))}
           </ul>
+          <OmittedNonconforming issues={detail.selection_issues} />
           <p>查核結果、實測值、照片不能在報告上改。要修正請回到查核資料。</p>
           <button
             type="button"

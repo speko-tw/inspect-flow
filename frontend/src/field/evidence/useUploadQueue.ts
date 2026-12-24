@@ -18,6 +18,9 @@ import {
 } from '../../maintenance/maintenanceState'
 import { MAX_AUTO_RETRIES, sendWithRetry } from './uploadRetry'
 
+/** 同時送出的單張請求上限，避免手機與弱網路被大量連線塞滿。 */
+export const MAX_CONCURRENT_UPLOADS = 2
+
 /** 畫面上一張待上傳照片的狀態。 */
 export interface QueuedUpload {
   localId: string
@@ -30,7 +33,7 @@ export interface QueuedUpload {
    * `sending` 上傳中；`retrying` 自動重試中；`paused` 維護中暫停、
    * 恢復後自動續傳（UDS-R40）；`failed` 可手動重送；`rejected` 後端拒絕且重試不會變好，只能放棄後重拍。
    */
-  status: 'sending' | 'retrying' | 'paused' | 'failed' | 'rejected'
+  status: 'waiting' | 'sending' | 'retrying' | 'paused' | 'failed' | 'rejected'
   retry: number
   message: string
 }
@@ -55,6 +58,9 @@ export function useUploadQueue(
   // 請求內容與中止器不進 state：它們不影響畫面，且必須維持同一份。
   const requests = useRef(new Map<string, UploadRequest>())
   const controllers = useRef(new Map<string, AbortController>())
+  const waiting = useRef<string[]>([])
+  const pumpRef = useRef<() => void>(() => {})
+  const disposed = useRef(false)
   const urls = useRef(new Map<string, string>())
   const callback = useRef(onUploaded)
   useEffect(() => {
@@ -72,6 +78,7 @@ export function useUploadQueue(
   )
 
   const drop = useCallback((localId: string) => {
+    waiting.current = waiting.current.filter((id) => id !== localId)
     requests.current.delete(localId)
     controllers.current.delete(localId)
     const url = urls.current.get(localId)
@@ -83,7 +90,8 @@ export function useUploadQueue(
   const run = useCallback(
     async (localId: string) => {
       const request = requests.current.get(localId)
-      if (!request) return
+      if (!request || disposed.current || controllers.current.has(localId))
+        return
       const controller = new AbortController()
       controllers.current.set(localId, controller)
       patch(localId, { status: 'sending', retry: 0, message: '' })
@@ -134,14 +142,49 @@ export function useUploadQueue(
           status: 'failed',
           message: uploadFailureMessage(error),
         })
+      } finally {
+        if (controllers.current.get(localId) === controller) {
+          controllers.current.delete(localId)
+        }
+        pumpRef.current()
       }
     },
     [drop, patch, taskId],
   )
 
+  const pump = useCallback(() => {
+    while (
+      !disposed.current &&
+      controllers.current.size < MAX_CONCURRENT_UPLOADS &&
+      waiting.current.length
+    ) {
+      const localId = waiting.current.shift()
+      if (localId) void run(localId)
+    }
+  }, [run])
+  useEffect(() => {
+    pumpRef.current = pump
+  }, [pump])
+
+  const schedule = useCallback(
+    (localId: string) => {
+      if (
+        disposed.current ||
+        controllers.current.has(localId) ||
+        waiting.current.includes(localId)
+      )
+        return
+      waiting.current.push(localId)
+      patch(localId, { status: 'waiting', message: '' })
+      pump()
+    },
+    [patch, pump],
+  )
+
   const enqueue = useCallback(
     (draft: UploadDraft) => {
       const localId = draft.request.key
+      if (requests.current.has(localId) || disposed.current) return
       requests.current.set(localId, draft.request)
       urls.current.set(localId, draft.previewUrl)
       setUploads((list) => [
@@ -152,17 +195,17 @@ export function useUploadQueue(
           targetText: draft.targetText,
           caption: draft.request.caption,
           previewUrl: draft.previewUrl,
-          status: 'sending',
+          status: 'waiting',
           retry: 0,
           message: '',
         },
       ])
-      void run(localId)
+      schedule(localId)
     },
-    [run],
+    [schedule],
   )
 
-  const resend = useCallback((localId: string) => void run(localId), [run])
+  const resend = schedule
 
   const abandon = useCallback(
     (localId: string) => {
@@ -173,10 +216,16 @@ export function useUploadQueue(
   )
 
   useEffect(() => {
+    disposed.current = false
     const pending = controllers.current
+    const storedRequests = requests.current
     const previews = urls.current
     return () => {
+      disposed.current = true
+      waiting.current = []
+      storedRequests.clear()
       for (const controller of pending.values()) controller.abort()
+      pending.clear()
       for (const url of previews.values()) URL.revokeObjectURL(url)
     }
   }, [])

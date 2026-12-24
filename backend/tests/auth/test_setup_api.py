@@ -5,7 +5,7 @@ import re
 from datetime import timedelta
 
 import pytest
-from fastapi import Response
+from fastapi import Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -129,6 +129,7 @@ def test_first_setup_commits_before_cookie_response(
 
         response = setup_api.set_initial_admin_password(
             AdminPasswordRequest(code=code, password=_PASSWORD),
+            Request({"type": "http", "client": ("127.0.0.1", 12345)}),
             Response(),
             session,
         )
