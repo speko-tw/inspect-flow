@@ -13,6 +13,7 @@ const active: Company = {
 const inactive: Company = { ...active, is_active: false }
 const impact = {
   employee_count: 0,
+  project_company_count: 0,
   report_project_count: 2,
   unfinished_assignments: 1,
   sole_project_manager: true,
@@ -125,6 +126,7 @@ describe('CompanyDeleteAction', () => {
   it('公司摘要 shape 不完整時禁止刪除且不假設旗下人員為零', async () => {
     const fetchMock = vi.fn(async () =>
       Response.json({
+        project_company_count: 0,
         report_project_count: 2,
         unfinished_assignments: 1,
         sole_project_manager: false,

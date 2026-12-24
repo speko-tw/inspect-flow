@@ -869,3 +869,35 @@ def test_regeneration_during_issuance_keeps_new_preview(
     )
     assert len(attempts) == 2
     assert all(attempt.status == "SUCCEEDED" for attempt in attempts)
+
+
+def test_project_company_audit_preserves_reviewed_preview(pending, db_session):
+    """公司集合非列印來源，其稽核事件不得誤使已核對預覽過期。"""
+    world, user, client, base, report_id = pending
+    reviewed = _reviewed(client, base)
+    project_id = world["project"].id
+    response = client.put(
+        f"/api/v1/projects/{project_id}/companies",
+        json={
+            "expected_revision": 0,
+            "items": [
+                {"role_key": "owner", "company_id": str(user.company_id)}
+            ],
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["revision"] == 1
+    db_session.expire_all()
+    report = db_session.get(Report, report_id)
+    assert not report.preview_stale
+    assert _reviewed(client, base) == reviewed
+    event = db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.event_type == "project.updated",
+            AuditLog.project_id == project_id,
+        )
+    )
+    assert event is not None
+    assert event.after["company_revision"] == 1
+    issued = client.post(base + ":issue", json=reviewed)
+    assert issued.status_code == 200, issued.text

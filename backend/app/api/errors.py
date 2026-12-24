@@ -299,6 +299,10 @@ class ErrorCode(DescribedStrEnum):
         "project.company_role_reason_required",
         "Changing the company role requires a change reason.",
     )
+    PROJECT_COMPANY_REVISION_CONFLICT = (
+        "project.company_revision_conflict",
+        "專案相關公司已由其他人修改，請重新載入後再儲存。",
+    )
     PROJECT_MEMBER_CONFLICT = (
         "project.member_conflict",
         "The user is already a member of this project.",

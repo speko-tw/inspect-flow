@@ -27,6 +27,7 @@ from app.models import (
     CompanyContact,
     CompanyIdentifierReservation,
     InspectionTask,
+    ProjectCompany,
     ProjectMember,
     Report,
     ReportCompanyRoleMapping,
@@ -226,6 +227,14 @@ def company_delete_impact(session: Session, company: Company) -> dict:
     )
     return {
         "employee_count": len(users),
+        "project_company_count": int(
+            session.scalar(
+                select(
+                    func.count(func.distinct(ProjectCompany.project_id))
+                ).where(ProjectCompany.company_id == company.id)
+            )
+            or 0
+        ),
         "report_project_count": int(report_project_count),
         "unfinished_assignments": int(unfinished),
         "sole_project_manager": sole_project_manager,
