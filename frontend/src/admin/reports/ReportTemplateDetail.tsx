@@ -38,7 +38,8 @@ export function ReportTemplateDetail({
   const [error, setError] = useState('')
   const [actionVersionId, setActionVersionId] = useState<string | null>(null)
   const [notice, setNotice] = useState(
-    (location.state as { notice?: string } | null)?.notice ?? '',
+    (location.state as { templateNotice?: string } | null)?.templateNotice ??
+      '',
   )
   const [noticeVersionId, setNoticeVersionId] = useState<string | null>(null)
   const [preview, setPreview] = useState<api.TemplateVersion | null>(null)

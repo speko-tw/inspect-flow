@@ -97,7 +97,9 @@ export function ReportTemplateUpload({
       setSaved(true)
       leave.allowNavigation(() =>
         navigate(`/templates/report/${result.template_id}`, {
-          state: { notice: `v${result.version} 已上傳，確認預覽後再啟用。` },
+          state: {
+            templateNotice: `v${result.version} 已上傳，確認預覽後再啟用。`,
+          },
         }),
       )
     } catch (caught) {
