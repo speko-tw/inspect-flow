@@ -29,7 +29,7 @@ const roles = [
     'demo-office',
     'DemoOffice2026',
     '/projects',
-    ['我的任務', '我的專案'],
+    ['我的任務', '我的專案', '範本'],
     false,
   ],
   [
