@@ -492,9 +492,9 @@ export function ReportVersionPanel({
             </p>
           )}
           {hasSpotCheckItems(detail.coverage) && (
-            <p className="notice notice-info" role="note">
+            <Notice variant="info" autoReveal={false}>
               {SPOT_CHECK_LAYOUT_NOTE}
-            </p>
+            </Notice>
           )}
           <OmittedNonconforming issues={detail.selection_issues} />
           <p>請先下載並核對預覽。核發後內容不能修改，更正必須出新版。</p>
