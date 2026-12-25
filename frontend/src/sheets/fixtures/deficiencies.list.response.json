@@ -25,6 +25,11 @@
           },
           "created_at": "2026-12-24T03:00:00Z"
         }
+      ],
+      "allowed_actions": [
+        "register_improving",
+        "register_improved",
+        "add_place"
       ]
     },
     {
@@ -37,7 +42,12 @@
       "severity": "MODERATE",
       "origin": "AUTO",
       "state": "OPEN",
-      "follow_ups": []
+      "follow_ups": [],
+      "allowed_actions": [
+        "register_improving",
+        "register_improved",
+        "add_place"
+      ]
     }
   ]
 }

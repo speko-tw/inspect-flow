@@ -1457,3 +1457,146 @@ describe('張數與刪除守門一致，紀錄不會消失', () => {
     expect(withRecords(after)).toBe(withRecords(before) + 1)
   })
 })
+
+describe('四點澄清的行為', () => {
+  const completedWithDeficiency = (controls: MockControls) => {
+    const world = controls.world()
+    return world.sheets.find(
+      (sheet) =>
+        sheet.status === 'COMPLETED' &&
+        (world.deficiencies.get(sheet.id)?.length ?? 0) > 0,
+    )!
+  }
+
+  it('缺失的動作依角色與專案狀態：結案與封存為空', async () => {
+    const { controls } = start({ role: 'viewer' })
+    const sheet = completedWithDeficiency(controls)
+    const actionsFor = async () =>
+      (await deficienciesApi.list(sheet.id)).items.map(
+        (item) => item.allowed_actions,
+      )
+    expect((await actionsFor()).every((list) => list.length === 0)).toBe(true)
+    controls.setRole('inspector')
+    expect((await actionsFor())[0]).toEqual(['register_improving'])
+    controls.setRole('engineer')
+    expect((await actionsFor())[0]).toEqual([
+      'register_improving',
+      'register_improved',
+      'add_place',
+    ])
+    controls.setLifecycle('CLOSED')
+    expect((await actionsFor()).every((list) => list.length === 0)).toBe(true)
+    controls.setLifecycle('ARCHIVED')
+    expect((await actionsFor()).every((list) => list.length === 0)).toBe(true)
+  })
+
+  it('結案時單只剩 make_report，封存時什麼都沒有', async () => {
+    const { pid, controls } = start({ role: 'manager' })
+    controls.setLifecycle('CLOSED')
+    const closed = await allSheets(pid, 'ALL')
+    expect(sheetsOf(closed).problems).toEqual([])
+    const kinds = new Set(closed.flatMap((sheet) => sheet.allowed_actions))
+    expect([...kinds]).toEqual(['make_report'])
+    expect((await summaryApi.get(pid)).project.lifecycle_state).toBe('CLOSED')
+    controls.setLifecycle('ARCHIVED')
+    const archived = await allSheets(pid, 'ALL')
+    expect(archived.flatMap((sheet) => sheet.allowed_actions)).toEqual([])
+    const field = await fieldApi.list({ assigned_to_me: false })
+    expect(field.items[0].project_lifecycle_state).toBe('ARCHIVED')
+  })
+
+  it('改善紀錄新的在前', async () => {
+    const { controls } = start({ role: 'engineer' })
+    const sheet = completedWithDeficiency(controls)
+    const [deficiency] = (await deficienciesApi.list(sheet.id)).items
+    for (const [index, state] of (
+      ['IMPROVING', 'IMPROVING'] as const
+    ).entries()) {
+      await deficienciesApi.registerFollowUp(
+        sheet.id,
+        deficiency.id,
+        { state, note: `第 ${index + 1} 次` },
+        `order-${index}`,
+      )
+    }
+    const [after] = (await deficienciesApi.list(sheet.id)).items
+    expect(after.follow_ups[0].note).toBe('第 2 次')
+    expect(after.follow_ups.at(-1)?.note).not.toBe('第 2 次')
+  })
+
+  it('PATCH：省略不動、null 清空；name 與 system 傳 null 回 422', async () => {
+    const { controls } = start({ role: 'engineer' })
+    const world = controls.world()
+    const sheet = world.sheets.find(
+      (s) =>
+        s.status === 'PENDING' && s.due_date && s.location_text !== undefined,
+    )!
+    const before = await sheetsApi.get(sheet.id)
+    const cleared = await sheetsApi.update(sheet.id, {
+      expected_row_version: before.row_version,
+      due_date: null,
+    })
+    expect(cleared.due_date).toBeNull()
+    expect(cleared.name).toBe(before.name)
+    const bad = (await sheetsApi
+      .update(sheet.id, {
+        expected_row_version: cleared.row_version,
+        name: null as unknown as string,
+      })
+      .catch((e: unknown) => e)) as SheetsApiError
+    expect(bad.status).toBe(422)
+    expect(bad.fields).toContainEqual({
+      path: '/name',
+      code: 'field.required',
+    })
+  })
+
+  it('needs_after_photos 只受「我的／全部」與搜尋影響，不受晶片與樓層影響', async () => {
+    const { controls } = start({ role: 'engineer' })
+    const world = controls.world()
+    const sheet = completedWithDeficiency(controls)
+    const target = world.deficiencies.get(sheet.id)![0]
+    target.state = 'IMPROVING'
+    target.follow_ups = [
+      {
+        id: '6c1f0e0a-0000-4000-8000-0000000000f1',
+        state: 'IMPROVING',
+        method: null,
+        note: '待補照片',
+        photos: [],
+        created_by: sheet.assignee
+          ? {
+              name_zh: sheet.assignee.name_zh,
+              company_name: null,
+              department: null,
+              is_external_collaborator: false,
+            }
+          : {
+              name_zh: null,
+              company_name: null,
+              department: null,
+              is_external_collaborator: false,
+            },
+        created_at: world.clock.now,
+      },
+    ]
+    const all = await fieldApi.list({ assigned_to_me: false })
+    expect(all.header.needs_after_photos).toBeGreaterThan(0)
+    const chip = await fieldApi.list({
+      assigned_to_me: false,
+      view: 'WAITING',
+    })
+    const floor = await fieldApi.list({ assigned_to_me: false, floor: 'NONE' })
+    expect(chip.header.needs_after_photos).toBe(all.header.needs_after_photos)
+    expect(floor.header.needs_after_photos).toBe(all.header.needs_after_photos)
+    const searched = await fieldApi.list({
+      assigned_to_me: false,
+      q: '不存在的名稱',
+    })
+    expect(searched.header.needs_after_photos).toBe(0)
+  })
+})
+
+function sheetsOf(items: Sheet[]) {
+  return { problems: items.flatMap(sheetProblems) }
+}

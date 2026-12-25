@@ -27,6 +27,13 @@ export type ChecklistInclude = (typeof ChecklistInclude)[number]
 export const ChecklistSort = ['DEFAULT', 'RECENT'] as const
 export type ChecklistSort = (typeof ChecklistSort)[number]
 
+export const DeficiencyAction = [
+  'register_improving',
+  'register_improved',
+  'add_place',
+] as const
+export type DeficiencyAction = (typeof DeficiencyAction)[number]
+
 export const DeficiencyOrigin = ['AUTO', 'MANUAL'] as const
 export type DeficiencyOrigin = (typeof DeficiencyOrigin)[number]
 
@@ -192,6 +199,7 @@ export const enums: Record<string, readonly string[]> = {
   ChangeKind,
   ChecklistInclude,
   ChecklistSort,
+  DeficiencyAction,
   DeficiencyOrigin,
   DeficiencyState,
   FieldType,
@@ -521,6 +529,7 @@ export interface DeficiencyOut {
   origin: DeficiencyOrigin
   state: DeficiencyState
   follow_ups: FollowUpOut[]
+  allowed_actions: DeficiencyAction[]
 }
 
 export interface DeficiencySummary {
@@ -1879,6 +1888,7 @@ export const shapes: Record<string, ModelShape> = {
     origin: 'DeficiencyOrigin',
     state: 'DeficiencyState',
     follow_ups: 'FollowUpOut[]',
+    allowed_actions: 'DeficiencyAction[]',
   },
   DeficiencySummary: {
     total: 'int',
@@ -3427,13 +3437,16 @@ export const endpoints = {
 // ---- 有型別的 error.details（錯誤碼 → 模型）----
 export const errorDetails: Record<string, string> = {
   'zones.delete|project_zone.in_use': 'ZoneInUseDetails',
-  'sheets.create_batch|inspection_task.batch_too_large': 'BatchTooLargeDetails',
-  'sheets.dispatch_batch|inspection_task.invalid_transition': 'InvalidTransitionDetails',
+  'sheets.create_batch|inspection_task.batch_too_large':
+    'BatchTooLargeDetails',
+  'sheets.dispatch_batch|inspection_task.invalid_transition':
+    'InvalidTransitionDetails',
   'sheets.undo_batch|inspection_task.undo_blocked': 'UndoBlockedDetails',
   'sheets.cancel|inspection_task.in_issued_report': 'InIssuedReportDetails',
   'sheets.delete|inspection_task.has_record': 'HasRecordDetails',
   'sheets.complete|inspection_task.items_incomplete': 'ItemsIncompleteDetails',
   'results.bulk_na|inspection_result.bulk_conflict': 'BulkConflictDetails',
-  'checklists.update|project_inspection_item.apply_choice_required': 'ApplyChoiceDetails',
+  'checklists.update|project_inspection_item.apply_choice_required':
+    'ApplyChoiceDetails',
   'checklists.delete|project_inspection_item.in_use': 'ChecklistInUseDetails',
 }

@@ -279,6 +279,14 @@ class ReportState(StrEnum):
     ISSUED = "ISSUED"
 
 
+class DeficiencyAction(StrEnum):
+    """缺失上可做的動作，只供顯示（SHT-R56）。"""
+
+    REGISTER_IMPROVING = "register_improving"
+    REGISTER_IMPROVED = "register_improved"
+    ADD_PLACE = "add_place"
+
+
 class OpenMode(StrEnum):
     """開單模式。"""
 
@@ -1403,7 +1411,11 @@ class DeficiencyOut(Wire):
     severity: Severity
     origin: DeficiencyOrigin
     state: DeficiencyState
+    # 新的在前。
     follow_ups: list[FollowUpOut]
+    # 依角色與專案狀態：查核人員可登記改善中，工程師以上可登記已改善與
+    # 新增另一處；結案或封存的專案為空。
+    allowed_actions: list[DeficiencyAction]
 
 
 class DeficiencyList(Wire):

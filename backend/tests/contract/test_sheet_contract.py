@@ -151,8 +151,11 @@ def _array(items: list[str], indent: str, prefix: str, suffix: str) -> str:
 
 
 def _prop(indent: str, key: str, value: str, trailer: str = ",") -> str:
-    # prettier 不會為了寬度把字串值換到下一行，所以一律單行。
-    return f"{indent}{_key(key)}: {value}{trailer}\n"
+    line = f"{indent}{_key(key)}: {value}{trailer}"
+    # prettier 對太長的「帶引號的鍵」會把值換到下一行；一般的鍵與字串值不會。
+    if len(line) > 79 and not _IDENT.match(key):
+        return f"{indent}{_key(key)}:\n{indent}  {value}{trailer}\n"
+    return line + "\n"
 
 
 def _ts_type(type_string: str) -> str:
