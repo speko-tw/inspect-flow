@@ -363,6 +363,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | --- | --- | --- | --- | --- |
 | ALG-R39 | 公開郵件 token 先驗證用途、期限、未消耗／未撤銷、綁定帳號與 email 及啟用狀態，成功後在該用途的 Service 內建立本人上下文；目前操作者入口據此填 token 所屬帳號，不能由 HTTP 參數指定 actor，不能沿用任意登入者或退回 admin。重設密碼、邀請設定密碼沿用 user.password_set；email 正式變更沿用 user.email_changed；確認／驗證完成與 token 消耗、資料修改、對應事件同交易。請求重設只寫不含輸入原文的應用日誌；無效或僅開頁不寫成功稽核。未驗證請求及非該用途寫入仍拒絕。 | 必須 | KD-79；AUT-R09、R57～R62；[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)；上下文機制為規格設計（非負責人裁定） | ALG-AC42 |
 | ALG-R40 | 邀請事件 user.invitation_sent／user.invitation_accepted／user.invitation_revoked 必須登記於 authentication 事件目錄。管理者發起寄送／重寄或撤銷時，在該 HTTP 請求交易中與邀請／待寄紀錄更新一起寫入，actor 為目前管理者；sent 表示管理者的寄送請求已接受排程，不表示 SMTP 已送達。背景 worker 只更新寄送紀錄，不寫稽核、不保留或重建管理者 actor 上下文。接受時 actor=經 token 驗證的帳號本人（ALG-R05／R39），與 token 消耗及密碼設定同交易；另依 ALG-R39 寫 user.password_set。後備切換時，同交易寫 user.invitation_revoked 與 user.password_set，actor＝該管理者。各成功業務動作一筆事件，拒絕／回滾不寫，不因 worker 重試多寫。欄位只記目錄白名單 ID／狀態／時間，不含 token、雜湊、全文或 SMTP 憑證。 | 必須 | KD-79；#1212；事件碼、時點、actor 與欄位為協調者規格設計，非負責人裁定 | ALG-AC43 |
+| ALG-R41 | `AuditLog` 新增可空 `task_id`（uuid，索引 `(task_id, created_at)`，以 ADD COLUMN 加上，不設外鍵，使單被刪除後稽核仍保留）：所有主體屬於某張查驗單的事件（單本身、結果、缺失與改善、照片、更正、批次動作）寫入時一併帶 `task_id`；舊事件的 `task_id` 保持空值、不回填；不改既有欄位與不可變規則（ALG-R04）。供「單頁的紀錄分頁」（`GET /inspection-tasks/{id}/events`，只回該單事件的白名單摘要，不放寬整站操作紀錄的 Admin 限制）使用。 | 必須 | [KD-87](../../intents/03-decisions-and-stack.md#kd-87)；SHT 資料段與 SHT-R52；欄位與索引為規格設計（非負責人裁定） |
 
 ## 資料
 
@@ -469,6 +470,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | --- | --- | --- | --- | --- |
 | ALG-AC42 | 有效／無效／過期／跨用途 token；不同本人登入、無登入、任意 actor 參數及可注入交易失敗 | 重設密碼、確認 email／邀請，另嘗試無上下文直接寫入或用 token 寫無關事件 | 成功者 token 與更新及既定事件同交易，actor 為綁定本人；錯 actor 不可指定，無關事件／未驗證均拒絕；失敗全部回滾；GET／請求重設無成功稽核，不含輸入原文、密碼或 token | ALG-R05、ALG-R39 |
 | ALG-AC43 | 管理者 HTTP 寄送／重寄／撤銷邀請，含 dry-run；worker SMTP 成功／失敗／重試／狀態不確定；本人接受及交易失敗注入 | 逐次檢查稽核事件目錄、請求交易與背景更新 | 三事件皆有 when／entity／before／after 白名單；寄送請求及撤銷只在 HTTP 成功交易各一筆、actor=該管理者，背景 worker 無新增稽核；送達／失敗只更新寄送紀錄；接受各一筆本人 invitation_accepted／password_set；回滾無事件，無 token／雜湊／全文／SMTP 憑證 | ALG-R40 |
+| ALG-AC44 | 已有歷史稽核的資料庫；某張單的結果、缺失、照片、更正與批次動作事件，另有他單事件 | 升級後寫入新事件；刪除該單後再查；嘗試修改既有稽核列的 `task_id` | 新事件帶 `task_id`、舊事件為空且不回填；單被刪除後事件仍在；`audit_logs` 仍拒絕 UPDATE／DELETE（ALG-R04）；只依 `task_id` 取得該單的事件 | ALG-R41 |
 
 ## 待釐清
 

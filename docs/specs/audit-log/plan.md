@@ -238,6 +238,6 @@ API 成功後查驗事件恰一筆、對象及操作者／專案皆正確；失�
 
 ## v0.8.0 對照（#1302）
 
-歷史任務與 #778 的 InspectionPlan 日期工作不改寫。v0.8.0 的事件目錄調整（新增查驗單事件、位置停用、批次事件，停用四個舊事件，預定完成日改記 `inspection_task.updated`）由 [`inspection-sheet` 計畫](../inspection-sheet/plan.md)的 T7（事件目錄與權限碼一次定義，四處同步）承接；對應規則為 ALG-R33 與「查驗單與檢查表事件」表，驗收為 ALG-AC32。
+歷史任務與 #778 的 InspectionPlan 日期工作不改寫。v0.8.0 的事件目錄調整（新增查驗單事件、位置停用、批次事件，停用四個舊事件，預定完成日改記 `inspection_task.updated`）由 [`inspection-sheet` 計畫](../inspection-sheet/plan.md)承接：權限碼由 T7 一次定義，每個新事件由實際寫入它的任務在同一個 PR 登記並四處同步（契約測試要求程式已使用該事件字串），`audit_logs.task_id` 由 M1（T5）加欄；對應規則為 ALG-R33 與「查驗單與檢查表事件」表，驗收為 ALG-AC32。
 
 - 範圍變更（#1302，v0.8.0）：新增本節 — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)
