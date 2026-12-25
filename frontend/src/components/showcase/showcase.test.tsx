@@ -121,6 +121,7 @@ describe('元件展示頁', () => {
       'judge',
       'danger-zone',
       'wizard',
+      'form-states',
       'bottom-bar',
     ])
     expect(

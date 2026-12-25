@@ -134,7 +134,7 @@ export function DataTable<T>({
               <Fragment key={rowKey(row)}>
                 {heading ? (
                   <tr role="row" className="data-table-group">
-                    <th scope="colgroup" colSpan={columns.length}>
+                    <th scope="row" colSpan={columns.length}>
                       {heading}
                     </th>
                   </tr>

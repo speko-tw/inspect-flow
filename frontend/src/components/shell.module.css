@@ -77,14 +77,18 @@
 
 .countValue {
   min-width: 0;
-  /* 底線是「這可以點」的線索（示範頁也是），不只靠顏色或箭頭。 */
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.18em;
   font-size: var(--font-size-kpi);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   line-height: 1.2;
+}
+
+/* 可點的數字才有底線（2px 主色），純數字不畫；手機沒有箭頭，靠它一眼看出能點。 */
+.countLinked {
+  text-decoration: underline;
+  text-decoration-color: var(--color-action-primary);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
 }
 
 .countDanger {
@@ -243,18 +247,6 @@ a.matrixChip:focus-visible {
 }
 
 /* 類型名稱只在手機出現；電腦有欄標題。 */
-.matrixType {
-  display: none;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-micro);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.matrixChipDone .matrixType {
-  color: inherit;
-}
-
 .matrixFraction {
   font-size: var(--font-size-body);
   font-variant-numeric: tabular-nums;
@@ -299,45 +291,26 @@ a.matrixChip:focus-visible {
 
 @media (max-width: 40rem) {
   /*
-   * 手機：每個系統一張扁平的列卡。第一行是系統名稱，合計靠右同一行；
-   * 第二行是各類型的格子並排（類型名稱寫在格子上）。三個系統加合計卡
-   * 的總高約 360px，不橫向捲動（UDS-R33、UDS-R42 第 6 條）。
+   * 手機：同一個容器，列與列只用細線分隔。類型標題在最上方出現一次，
+   * 與下面每列的三個格子對齊；每列第一行是「系統名＋合計」，第二行是三個
+   * 44px 的格子。3 個系統加合計約 310px（不橫向捲動，UDS-R33、R42 第 6 條）。
    */
-  .matrixWrap {
-    overflow: visible;
-    border: 0;
-    background: transparent;
-  }
   .matrix,
+  .matrix thead,
   .matrix tbody,
   .matrix tfoot {
     display: block;
   }
-  .matrix tbody {
-    display: grid;
-    gap: var(--space-1);
-  }
-  .matrix tfoot {
-    margin-top: var(--space-1);
-  }
-  .matrix thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
+  .matrix thead tr,
   .matrix tr {
     display: grid;
     grid-template-columns: repeat(var(--matrix-cols, 3), minmax(0, 1fr));
-    gap: var(--space-1) var(--space-2);
-    padding: var(--space-2);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    background: var(--color-bg-surface);
+    column-gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
   }
-  .matrix tfoot tr {
+  .matrix thead tr {
+    padding-bottom: 0;
+    border-bottom: 0;
     background: var(--color-bg-muted);
   }
   .matrix th,
@@ -345,6 +318,31 @@ a.matrixChip:focus-visible {
     padding: 0;
     border: 0;
   }
+  .matrix thead th {
+    background: transparent;
+    line-height: 1.25;
+    text-align: center;
+  }
+  /* 「系統」「合計」的欄標題在手機改由每列第一行呈現，視覺隱藏、保留給讀屏。 */
+  .matrix thead .matrixSystemHead,
+  .matrix thead .matrixTotalHead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  /* 列間細線用內陰影畫，不占高度（手機總高要壓在示範頁的 1.2 倍內）。 */
+  .matrix tbody tr,
+  .matrix tfoot tr {
+    box-shadow: inset 0 1px 0 var(--color-border);
+  }
+  .matrix tfoot tr {
+    background: var(--color-bg-muted);
+  }
+  .matrix th,
+  .matrix td,
   .matrix tfoot th,
   .matrix tfoot td {
     background: transparent;
@@ -355,7 +353,7 @@ a.matrixChip:focus-visible {
     align-self: center;
     width: auto;
     min-width: 0;
-    line-height: 1.25;
+    line-height: 1.2;
   }
   .matrix td {
     display: block;
@@ -377,35 +375,29 @@ a.matrixChip:focus-visible {
   .matrixTotal > .matrixLine {
     display: inline-flex;
   }
-  .matrixType {
-    display: inline;
-  }
   .matrix .matrixChip {
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
     min-height: 44px;
-    padding: var(--space-1) var(--space-2);
+    padding: 0 var(--space-1);
   }
-  /* 合計卡的各類型小計：不畫框，只留文字，維持同樣的格寬與高度。 */
+  /* 合計列各類型的小計：不畫框，只留文字，維持同樣的格寬與高度。 */
   .matrix tfoot td.matrixSub {
     display: grid;
     align-content: center;
     min-height: 44px;
     text-align: center;
   }
-  .matrix tfoot td.matrixSub .matrixLine {
-    justify-self: center;
-  }
+  .matrix tfoot td.matrixSub .matrixLine,
   .matrix tfoot td.matrixSub .matrixDefects {
     justify-self: center;
   }
+  /* 沒有這一類時：「—」在格子正中，不被推到兩側。 */
   .matrixEmpty {
     display: grid;
     min-height: 44px;
     place-items: center;
-    grid-auto-flow: column;
-    gap: var(--space-label);
   }
 }
 
@@ -431,7 +423,7 @@ a.matrixChip:focus-visible {
 
 .statusSentences {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   overflow: hidden;
   border: 1px solid var(--color-border);
@@ -445,7 +437,7 @@ a.matrixChip:focus-visible {
 }
 
 .statusSentences > div + div {
-  border-inline-start: 1px solid var(--color-border);
+  border-block-start: 1px solid var(--color-border);
 }
 
 .statusSentences dt {
@@ -461,19 +453,21 @@ a.matrixChip:focus-visible {
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 40rem) {
+/* 三句並排需要夠寬：平板以下改上下排，每句才不會被擠成三行。 */
+@media (min-width: 60rem) {
   .statusSentences {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .statusSentences > div + div {
-    border-inline-start: 0;
-    border-block-start: 1px solid var(--color-border);
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--color-border);
   }
 }
 
 /* ---------- 危險區（DangerZone） ---------- */
 
 .dangerZone {
+  margin: 0;
   padding: var(--space-4) var(--space-5);
   border: 1px solid var(--color-status-danger-border);
   border-radius: var(--radius-lg);
@@ -611,6 +605,8 @@ a.matrixChip:focus-visible {
 }
 
 .wizardPreview {
+  /* 全站 `section` 有 margin-bottom，預覽卡與動作卡之間不能多出這一段。 */
+  margin: 0;
   display: grid;
   gap: var(--space-2);
   padding: var(--space-4);

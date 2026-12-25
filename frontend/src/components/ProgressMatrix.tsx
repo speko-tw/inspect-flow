@@ -42,25 +42,11 @@ function describe(cell: MatrixCell): string {
   return `${cell.total} 張裡完成 ${cell.done} 張${defects}`
 }
 
-/**
- * 一格的內容：「n/m」與有缺失時的紅字。`typeLabel` 只在手機顯示（手機沒有
- * 欄標題，類型名稱直接寫在格子上，整張卡才不必再多一列標題）。
- */
-function Fraction({
-  cell,
-  typeLabel,
-}: {
-  cell: MatrixCell
-  typeLabel?: string
-}) {
+/** 一格的內容：「n/m」與有缺失時的紅字。 */
+function Fraction({ cell }: { cell: MatrixCell }) {
   return (
     <>
       <span className={styles.matrixLine}>
-        {typeLabel ? (
-          <span className={styles.matrixType} aria-hidden="true">
-            {typeLabel}
-          </span>
-        ) : null}
         <span className={styles.matrixFraction}>
           <NoBreak>
             {cell.done}/{cell.total}
@@ -142,7 +128,9 @@ export function ProgressMatrix({
                 {column.label}
               </th>
             ))}
-            <th scope="col">{totalLabel}</th>
+            <th scope="col" className={styles.matrixTotalHead}>
+              {totalLabel}
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -175,12 +163,6 @@ export function ProgressMatrix({
                           role="img"
                           aria-label={`${row.label}沒有${column.label}查驗單`}
                         >
-                          <span
-                            className={styles.matrixType}
-                            aria-hidden="true"
-                          >
-                            {column.label}
-                          </span>
                           —
                         </span>
                       ) : to ? (
@@ -189,11 +171,11 @@ export function ProgressMatrix({
                           className={className}
                           aria-label={`${row.label} ${column.label}：${describe(cell)}`}
                         >
-                          <Fraction cell={cell} typeLabel={column.label} />
+                          <Fraction cell={cell} />
                         </Link>
                       ) : (
                         <span className={className}>
-                          <Fraction cell={cell} typeLabel={column.label} />
+                          <Fraction cell={cell} />
                         </span>
                       )}
                     </td>
@@ -218,10 +200,7 @@ export function ProgressMatrix({
                 data-label={column.label}
               >
                 {columnTotals[index] ? (
-                  <Fraction
-                    cell={columnTotals[index]}
-                    typeLabel={column.label}
-                  />
+                  <Fraction cell={columnTotals[index]} />
                 ) : (
                   '—'
                 )}

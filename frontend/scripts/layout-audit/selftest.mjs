@@ -24,6 +24,13 @@ const BAD = [
   },
   { file: 'bad-date-wrap.html', width: 375, rule: 'R42-3', note: '日期斷行' },
   {
+    file: 'bad-id-wrap.html',
+    width: 375,
+    rule: 'R42-3',
+    note: '報告編號 R-0009 斷行',
+    match: /R-0009/,
+  },
+  {
     file: 'bad-label-glue.html',
     width: 375,
     rule: 'R42-4',
@@ -70,6 +77,15 @@ const BAD = [
     match: /被擠成/,
   },
   {
+    // 要求有 sticky 底部列、頁面卻沒有：量測不能默默空轉。
+    file: 'good.html',
+    width: 375,
+    rule: 'R42-1',
+    note: '找不到 sticky 底部列（量測空轉）',
+    match: /sticky/,
+    config: { expectSticky: true },
+  },
+  {
     file: 'bad-bar-cover.html',
     width: 375,
     rule: 'R42-1',
@@ -80,7 +96,7 @@ const BAD = [
 const browser = await launchBrowser()
 let failed = 0
 try {
-  async function run(file, width) {
+  async function run(file, width, extra = {}) {
     const { context, page } = await newAuditPage(browser, {
       width,
       theme: 'light',
@@ -88,13 +104,13 @@ try {
     try {
       await page.setContent(fs.readFileSync(path.join(dir, file), 'utf8'))
       await page.evaluate(() => document.fonts.ready)
-      return await auditPage(page, { width, settleMs: 30 })
+      return await auditPage(page, { width, settleMs: 30, ...extra })
     } finally {
       await context.close()
     }
   }
   for (const item of BAD) {
-    const { violations } = await run(item.file, item.width)
+    const { violations } = await run(item.file, item.width, item.config)
     const hit = violations.filter(
       (v) =>
         v.rule === item.rule && (!item.match || item.match.test(v.message)),
@@ -125,5 +141,5 @@ if (failed > 0) {
   process.exit(1)
 }
 console.log(
-  '\n自我測試通過：十一個反例（六條規則加四個補查）都被抓到，對照組零違規',
+  '\n自我測試通過：十三個反例（六條規則加六個補查）都被抓到，對照組零違規',
 )

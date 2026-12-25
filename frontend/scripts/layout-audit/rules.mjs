@@ -396,6 +396,17 @@ export function auditInPage(config) {
       return position === 'sticky' || position === 'fixed'
     })
     stats.stickyBars = bars.length
+    if (
+      config.expectSticky &&
+      window.innerWidth <= MOBILE_MAX &&
+      bars.length === 0
+    ) {
+      add(
+        'R42-1',
+        '找不到 sticky 的底部列：「底部列不蓋住欄位」的檢查沒有實際執行',
+        [document.body],
+      )
+    }
     if (bars.length > 0) {
       const fields = [...document.querySelectorAll(TEXT_ENTRY_SEL)].filter(
         (el) => isVisible(el) && !el.disabled,
@@ -549,7 +560,7 @@ export function auditInPage(config) {
     const PATTERNS = [
       /\d{4}[/.-]\d{1,2}[/.-]\d{1,2}/g, // 日期
       /\d{1,3}(?:,\d{3})*\/\d{1,3}(?:,\d{3})*/g, // n/m 與月/日
-      /\b[A-Z]{2,}[-–]\d{2,}(?:[-–]\d+)*/g, // 編號
+      /\b[A-Z]+[-–]\d{2,}(?:[-–]\d+)*/g, // 編號
       /第\s?\d+\s?次/g, // 版次
       /\d+(?:[.,]\d+)?\s?(?:張|份|項|個|支|台|組|筆|人|天|mm|cm|kg|MPa|kPa|bar|%|m³)/g, // 數量加單位
     ]
@@ -578,8 +589,8 @@ export function auditInPage(config) {
   }
 
   // ---------- 規則 5（前置）：短句欄被擠成多行 ----------
-  // 表格儲存格裡的短句（≤ 16 字）折成 2 行以上，代表這一欄被別欄搶走寬度；
-  // 任何 ≤ 40 字的文字折成 3 行以上也算。名稱這類長文字不在此限。
+  // 表格儲存格裡的短句（≤ 12 字）折成 2 行以上，代表這一欄被別欄搶走寬度；
+  // 任何 ≤ 24 字的文字折成 3 行以上也算。名稱、位置這類長文字不在此限。
   {
     const reported = new Set()
     for (const run of textRuns(document.body)) {
@@ -587,17 +598,16 @@ export function auditInPage(config) {
         .map((n) => n.data)
         .join('')
         .replace(/\s+/g, '')
-      if (text.length === 0 || text.length > 40) continue
+      if (text.length === 0 || text.length > 24) continue
       const cell = run.host.closest('td, th')
       const inTableCell =
         cell && getComputedStyle(cell).display === 'table-cell'
-      if (!inTableCell && text.length > 40) continue
       const range = document.createRange()
       range.setStartBefore(run.nodes[0])
       range.setEndAfter(run.nodes[run.nodes.length - 1])
       const lines = lineCount(range.getClientRects())
       const squeezed =
-        (inTableCell && text.length <= 16 && lines >= 2) || lines >= 3
+        (inTableCell && text.length <= 12 && lines >= 2) || lines >= 3
       if (squeezed && !reported.has(run.host)) {
         reported.add(run.host)
         add(

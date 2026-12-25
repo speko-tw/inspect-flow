@@ -12,6 +12,7 @@ import {
   STATUS_BADGES,
 } from '../ui/statusBadge'
 import {
+  Badge,
   BadgeRow,
   BottomBar,
   Button,
@@ -28,6 +29,7 @@ import {
   RowActions,
   StatusLine,
   StatusSentences,
+  Tag,
   WizardLayout,
   WizardPreview,
   WizardSection,
@@ -87,6 +89,24 @@ describe('CountCards', () => {
       'true',
     )
     expect(screen.getByText('載入中')).toBeInTheDocument()
+  })
+
+  it('只有可點的數字有底線，純數字沒有底線也沒有箭頭', () => {
+    renderWithRouter(
+      <CountCards
+        label="摘要"
+        items={[
+          { key: 'a', label: '待填', count: 7, to: '/a' },
+          { key: 'b', label: '按鈕', count: 8, onSelect: () => {} },
+          { key: 'c', label: '只讀', count: 9 },
+        ]}
+      />,
+    )
+    expect(screen.getByText('7').className).toContain('countLinked')
+    expect(screen.getByText('8').className).toContain('countLinked')
+    expect(screen.getByText('9').className).not.toContain('countLinked')
+    const staticCell = screen.getByText('只讀').closest('li')!
+    expect(staticCell.querySelector('[aria-hidden="true"]')).toBeNull()
   })
 
   it('千位數加逗號，0 張的危險卡不變紅', () => {
@@ -468,6 +488,28 @@ describe('BottomBar（v0.8.0）', () => {
     )
   })
 
+  it('split=content 只標在兩個操作的列上，預設維持 1:2', () => {
+    render(
+      <>
+        <BottomBar aria-label="填寫操作" split="content">
+          <button>暫存離開</button>
+          <button>完成查驗（還剩 2 項）</button>
+        </BottomBar>
+        <BottomBar aria-label="預設操作">
+          <button>取消</button>
+          <button>儲存</button>
+        </BottomBar>
+      </>,
+    )
+    expect(screen.getByRole('group', { name: '填寫操作' })).toHaveAttribute(
+      'data-split',
+      'content',
+    )
+    expect(
+      screen.getByRole('group', { name: '預設操作' }),
+    ).not.toHaveAttribute('data-split')
+  })
+
   it('說明行數字不斷行，停用鈕可另以 noteId 關聯同一段文字', () => {
     render(
       <BottomBar aria-label="完成" note="還差 2 項才能完成" noteId="why">
@@ -611,6 +653,7 @@ describe('成對清單（DataTable 擴充）', () => {
     ])
     // 標題列跨全部欄、在該組第一列之前。
     expect(headings[0]).toHaveAttribute('colspan', '2')
+    expect(headings[0]).toHaveAttribute('scope', 'row')
     const order = [...table.querySelectorAll('tbody tr')].map(
       (tr) => tr.textContent,
     )
@@ -658,10 +701,52 @@ describe('keepTogether', () => {
     )
   })
 
+  it('單一字母開頭的報告編號（R-0009）也包起來', () => {
+    const { container } = render(
+      <p>{keepTogether('已收進報告 R-0009，另有 RPT-2026-0012。')}</p>,
+    )
+    const marked = [...container.querySelectorAll('span')].map(
+      (el) => el.textContent,
+    )
+    expect(marked).toEqual(['R-0009', 'RPT-2026-0012'])
+  })
+
   it('沒有需要保護的內容或不是字串時原樣回傳', () => {
     expect(keepTogether('沒有數字')).toBe('沒有數字')
     const element = <b>x</b>
     expect(keepTogether(element)).toBe(element)
+  })
+})
+
+describe('Tag 與 Badge 被截斷時才補 title', () => {
+  it('文字被刪節（scrollWidth 大於 clientWidth）時加上完整文字的 title', () => {
+    const scroll = vi
+      .spyOn(HTMLElement.prototype, 'scrollWidth', 'get')
+      .mockReturnValue(200)
+    const client = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockReturnValue(100)
+    render(
+      <>
+        <Tag>地下二層冷凍機房</Tag>
+        <Badge>已查完，缺失待處理</Badge>
+      </>,
+    )
+    expect(screen.getByText('地下二層冷凍機房')).toHaveAttribute(
+      'title',
+      '地下二層冷凍機房',
+    )
+    expect(screen.getByText('已查完，缺失待處理')).toHaveAttribute(
+      'title',
+      '已查完，缺失待處理',
+    )
+    scroll.mockRestore()
+    client.mockRestore()
+  })
+
+  it('沒被截斷就不加 title', () => {
+    render(<Tag>阿偉</Tag>)
+    expect(screen.getByText('阿偉')).not.toHaveAttribute('title')
   })
 })
 

@@ -307,6 +307,10 @@
   .bottom-bar > .btn {
     padding-inline: var(--space-3);
   }
+  /* 依文字寬度分欄：第一顆依內容、第二顆吃剩下的。 */
+  .bottom-bar[data-split='content'][data-actions='2'] {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
   /* 只在電腦側欄出現的操作，手機不放（手機最多兩個，UDS-R24）。 */
   .bottom-bar-desktop-only {
     display: none;
@@ -336,6 +340,8 @@
     white-space: nowrap;
     /* 全表的 anywhere 會讓最小寬度只算一個字，短欄反而被擠扁。 */
     overflow-wrap: normal;
+    /* 短欄的左右內距收到 12：平板寬度（641～1000px）名稱欄才有地方放副行。 */
+    padding-inline: var(--space-3);
   }
   .data-table td.data-table-fit .data-table-value {
     white-space: nowrap;
@@ -358,6 +364,10 @@
   border-top: 1px solid var(--color-border);
 }
 
+.data-table-actions:not(:first-child) {
+  /* 儲存格裡文字在上、按鈕在下時，兩者之間留 8px。 */
+  margin-top: var(--space-2);
+}
 .data-table-actions {
   display: flex;
   flex-wrap: nowrap;

@@ -47,6 +47,7 @@ export function CountCards({
                 className={[
                   styles.countValue,
                   danger ? styles.countDanger : '',
+                  item.to || item.onSelect ? styles.countLinked : '',
                 ]
                   .filter(Boolean)
                   .join(' ')}

@@ -16,7 +16,7 @@
 //   --config <file>    JSON 陣列：[{ name, url, waitFor?, steps?, firstRow?,
 //                      barSelector? }]；steps 支援 { click }、{ fill: [選擇器, 文字] }、
 //                      { press }、{ wait }（毫秒）
-//   --widths 1440,375,360   --themes light,dark
+//   --widths 1440,820,375,360   --themes light,dark
 //   --out <dir>        報告與截圖位置（預設 $LAYOUT_AUDIT_OUT 或系統暫存）
 //   --concurrency <n>  同時開幾個頁面（預設 4）
 //   --shots all        每組都存截圖（預設只存有違規的）
@@ -66,14 +66,33 @@ function freePort() {
 
 async function startVite() {
   const port = await freePort()
+  // 直接用 node 執行 vite：經過 npx 會多一層程序，結束時殺不到真正的伺服器。
   const child = spawn(
-    'npx',
-    ['vite', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    process.execPath,
+    [
+      path.join(frontendRoot, 'node_modules', 'vite', 'bin', 'vite.js'),
+      '--host',
+      '127.0.0.1',
+      '--port',
+      String(port),
+      '--strictPort',
+    ],
     { cwd: frontendRoot, stdio: ['ignore', 'pipe', 'pipe'] },
   )
   let log = ''
   child.stdout.on('data', (chunk) => (log += chunk))
   child.stderr.on('data', (chunk) => (log += chunk))
+  const stop = () => {
+    if (child.exitCode === null) child.kill('SIGTERM')
+  }
+  // 無論正常結束、例外或 Ctrl-C，都要把自己開的伺服器關掉。
+  process.on('exit', stop)
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.on(signal, () => {
+      stop()
+      process.exit(130)
+    })
+  }
   const base = `http://127.0.0.1:${port}`
   const deadline = Date.now() + 60_000
   for (;;) {
@@ -89,12 +108,34 @@ async function startVite() {
       /* 還沒起來 */
     }
     if (Date.now() > deadline) {
-      child.kill()
+      stop()
       throw new Error(`vite 60 秒內沒有起來：\n${log}`)
     }
     await new Promise((resolve) => setTimeout(resolve, 250))
   }
-  return { base, stop: () => child.kill() }
+  return { base, stop }
+}
+
+/**
+ * 第一次載入時 vite 會預打包相依並整頁重載；先序列載入兩次，
+ * 等它穩定再並行量測，避免量到載到一半的頁面。
+ */
+async function warmUp(browser, urls) {
+  const { context, page } = await newAuditPage(browser, {
+    width: 1440,
+    theme: 'light',
+  })
+  try {
+    for (let round = 0; round < 2; round += 1) {
+      for (const url of urls) {
+        await page.goto(url, { waitUntil: 'load' })
+        await page.waitForSelector('[data-showcase]', { timeout: 60_000 })
+        await page.waitForLoadState('networkidle')
+      }
+    }
+  } finally {
+    await context.close()
+  }
 }
 
 const SHOWCASE_PATH = '/src/components/showcase/index.html'
@@ -110,6 +151,8 @@ const SHOWCASE_TARGETS = [
     name: `showcase-sticky-${data}`,
     path: `${SHOWCASE_PATH}?c=sticky&data=${data}`,
     waitFor: '[data-showcase]',
+    // 手機寬度必須真的量到 sticky 底部列，否則「不蓋住欄位」的檢查等於空轉。
+    expectSticky: true,
   })),
 ]
 
@@ -138,6 +181,7 @@ async function runJob(browser, job, out, shots) {
       width: job.width,
       firstRow: job.firstRow,
       barSelector: job.barSelector,
+      expectSticky: job.expectSticky,
     })
     const failed = result.violations.length > 0
     let shot
@@ -180,7 +224,7 @@ async function runJob(browser, job, out, shots) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2))
-  const widths = (args.widths ?? '1440,375,360').split(',').map(Number)
+  const widths = (args.widths ?? '1440,820,375,360').split(',').map(Number)
   const themes = (args.themes ?? 'light,dark').split(',')
   const concurrency = Number(args.concurrency ?? 4)
   const out =
@@ -192,6 +236,7 @@ async function main() {
   let vite
   let base = args['base-url']
   let targets
+  const showcaseMode = !args.config && args.url.length === 0
   if (args.config) {
     targets = JSON.parse(fs.readFileSync(args.config, 'utf8'))
   } else if (args.url.length > 0) {
@@ -227,6 +272,9 @@ async function main() {
   const browser = await launchBrowser()
   const results = []
   try {
+    if (showcaseMode) {
+      await warmUp(browser, [...new Set(targets.map((target) => target.url))])
+    }
     let next = 0
     await Promise.all(
       Array.from({ length: Math.min(concurrency, jobs.length) }, async () => {

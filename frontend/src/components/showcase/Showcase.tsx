@@ -502,6 +502,45 @@ function Wizard({ data }: { data: ShowcaseData }) {
   )
 }
 
+/** 欄位錯誤與鍵盤焦點：另用一組展示，方便截圖比對。 */
+function FormStates() {
+  return (
+    <Group id="form-states" title="欄位狀態（錯誤、鍵盤焦點）">
+      <State title="欄位錯誤：頁頂錯誤摘要加欄位紅框、欄位正下方的錯誤文字">
+        <Notice variant="error" autoReveal={false}>
+          <strong>還有 3 處要補</strong>
+          ：請選一張檢查表、請填分項名稱、請選一位現場人員。
+        </Notice>
+        <Field
+          id="state-name"
+          label="分項名稱"
+          required
+          hint="例：避震器、水管 200A"
+          error="請填分項名稱"
+        >
+          <Input />
+        </Field>
+      </State>
+      <State title="鍵盤焦點（Tab 到的環）：按鈕、晶片、判定、數字卡">
+        <div className="showcase-row" data-focus-demo>
+          <Button variant="primary">暫存離開</Button>
+          <Button variant="secondary">完成查驗</Button>
+          <ChipFilter
+            label="焦點示範"
+            value="a"
+            onChange={() => {}}
+            options={[
+              { value: 'a', label: '全部', count: 3 },
+              { value: 'b', label: '待填', count: 1 },
+            ]}
+          />
+        </div>
+        <JudgeButtons value="PASS" onChange={() => {}} legend="焦點示範判定" />
+      </State>
+    </Group>
+  )
+}
+
 function Bars() {
   return (
     <Group id="bottom-bar" title="底部固定列（BottomBar，展示頁以文流呈現）">
@@ -510,16 +549,10 @@ function Bars() {
           <Button variant="primary">暫存離開</Button>
         </BottomBar>
       </State>
-      <State title="兩個操作＋說明行（停用原因）">
-        <BottomBar
-          aria-label="兩個操作"
-          note="還差 2 項才能完成"
-          noteId="demo-bar-note"
-        >
-          <Button variant="secondary">暫存離開</Button>
-          <Button variant="primary" disabled aria-describedby="demo-bar-note">
-            完成查驗（還剩 2 項）
-          </Button>
+      <State title="兩個操作：暫存離開是主要，完成查驗是次要且可按（缺項時帶到第一個沒填齊的項目）">
+        <BottomBar aria-label="填寫操作" split="content">
+          <Button variant="primary">暫存離開</Button>
+          <Button variant="secondary">完成查驗（還剩 2 項）</Button>
         </BottomBar>
       </State>
       <State title="電腦側欄版：多一個只在電腦出現的取消（手機只有兩個）">
@@ -585,6 +618,7 @@ export function Showcase({
           <Judging />
           <Danger />
           <Wizard data={data} />
+          <FormStates />
           <Bars />
         </>
       )}

@@ -41,8 +41,14 @@ export function BottomBar({
   note,
   noteId,
   desktopOnly,
+  split = 'weighted',
   ...props
 }: HTMLAttributes<HTMLDivElement> & {
+  /**
+   * 手機兩個操作的欄寬：預設 1:2（左邊退出、右邊主要）；`content` 依文字寬度分，
+   * 給「［暫存離開］［完成查驗（還剩 N 項）］」這種其中一顆字比較長的列。
+   */
+  split?: 'weighted' | 'content'
   stacked?: boolean
   note?: ReactNode
   noteId?: string
@@ -109,6 +115,7 @@ export function BottomBar({
       data-bottom-bar
       data-actions={count}
       data-stacked={stacked || undefined}
+      data-split={split === 'content' ? 'content' : undefined}
       data-has-note={note ? true : undefined}
       aria-describedby={note ? resolvedNoteId : props['aria-describedby']}
       className={['bottom-bar', className].filter(Boolean).join(' ')}
