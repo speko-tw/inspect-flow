@@ -11,7 +11,7 @@ import { Notice } from '../ui/Notice'
 // 不連結、導覽弱化且不可操作、沒有個人選單；不代表已接上鎖定流程。
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, NavLink, useLocation } from 'react-router'
+import { Link, matchPath, NavLink, useLocation } from 'react-router'
 
 import type { CurrentUser } from '../auth/api'
 import { landingPath } from '../auth/landing'
@@ -20,9 +20,54 @@ import '../styles/g7-shell.css'
 import './AppHeader.css'
 import EmailVerificationBanner from './EmailVerificationBanner'
 import { canAccessRoute, ROUTES, showTemplatesNavigation } from '../routes'
-import { highestRoleLabel, NAV_LABELS } from '../terms'
+import { listMyProjects, type MyProject } from '../projects/myProjects'
+import { isResourceId } from '../resourceId'
+import { highestRoleLabel, NAV_LABELS, ROLE_LABELS } from '../terms'
 
 export const SYSTEM_NAME = 'InspectFlow 工程查核系統'
+
+/** 專案網址中的專案 id；`new`、`manage` 是專案清單的子頁，不是專案。 */
+function projectIdOf(pathname: string): string | null {
+  const id = matchPath({ path: '/projects/:projectId', end: false }, pathname)
+    ?.params.projectId
+  return id && id !== 'new' && id !== 'manage' ? id : null
+}
+
+/**
+ * SHT-R90：在專案內顯示「這個專案」的角色，專案外才顯示所有專案中最高的角色，
+ * 避免在只當查閱人員的專案裡看到「專案經理」。專案內的角色由 `GET /me/projects`
+ * 取得（只在進入專案頁時讀一次）；讀不到或不是成員時不顯示，不退回最高角色。
+ */
+function useHeaderRoleLabel(
+  user: HeaderUser,
+  pathname: string,
+  enabled: boolean,
+): string | null {
+  const projectId = projectIdOf(pathname)
+  // 特製網址的專案 id 不拿去發請求，也不顯示角色（ADM-R25）。
+  const needProjects =
+    enabled && !user.is_admin && projectId !== null && isResourceId(projectId)
+  const [projects, setProjects] = useState<MyProject[] | null>(null)
+  useEffect(() => {
+    if (!needProjects || projects !== null) return
+    let active = true
+    listMyProjects()
+      .then(
+        (items) => active && setProjects(Array.isArray(items) ? items : []),
+      )
+      .catch(() => active && setProjects([]))
+    return () => {
+      active = false
+    }
+  }, [needProjects, projects])
+  if (!enabled || user.is_admin) return null
+  if (projectId === null) return highestRoleLabel(user.project_roles)
+  if (!isResourceId(projectId)) return null
+  const role = projects?.find((project) => project.id === projectId)?.role_id
+  return role && role in ROLE_LABELS
+    ? ROLE_LABELS[role as keyof typeof ROLE_LABELS]
+    : null
+}
 
 export type HeaderNavItem = {
   to: string
@@ -387,8 +432,8 @@ export default function AppHeader({
     updateScrollHints(nav)
   }
   const name = user.name_zh ?? user.username
-  // Admin 沒有專案角色，只有 Admin 標記；其餘人顯示最高的專案角色。
-  const roleLabel = user.is_admin ? null : highestRoleLabel(user.project_roles)
+  // Admin 沒有專案角色，只有 Admin 標記；其餘人見 useHeaderRoleLabel。
+  const roleLabel = useHeaderRoleLabel(user, pathname, !locked)
   return (
     <>
       <header className="app-header">

@@ -181,7 +181,8 @@ export default function ProjectSectionPage({
     } else if (section === 'sheets') {
       content = (
         <>
-          {/* T24 的「開查驗單」頁取代前，開單仍走現有的計畫與任務頁。 */}
+          {/* 【暫存程式】T24 的「開查驗單」頁取代前，開單仍走現有的計畫與任務頁；
+              由 T6（改占位頁）與 T24 移除這個連結。 */}
           {currentResult.viewerPermissions.includes(
             'inspection_plan.read',
           ) && (

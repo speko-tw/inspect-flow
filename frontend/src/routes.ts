@@ -271,8 +271,9 @@ export const ROUTES = {
     title: PAGE_TITLES.projectZoneNew,
     permission: 'project-access',
   },
-  // 查驗單。`/sheets/planning*` 是 T6、T24 取代前，現有「計畫與任務」頁
-  // 的過渡位置；靜態段須排在 :sheetId 之前比對。
+  // 查驗單。`/sheets/planning*` 是【暫存程式】：現有「計畫與任務」頁在新頁
+  // 取代前的過渡位置，由 T6（改占位頁）與 T24（開單頁、刪 planning/*）
+  // 移除；靜態段須排在 :sheetId 之前比對。
   projectPlanning: {
     path: '/projects/:projectId/sheets/planning',
     title: PAGE_TITLES.projectPlanning,

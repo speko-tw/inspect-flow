@@ -58,8 +58,8 @@ const SECTION_PERMISSIONS: Record<TabId, string[]> = {
 
 /**
  * 不是頁籤的區段歸到哪個頁籤底下，並可多一層麵包屑：
- * 位置管理放在概況內「管理」；`planning` 是現有「計畫與任務」頁在
- * 新頁取代前的過渡位置，屬查驗單頁籤。
+ * 位置管理放在概況內「管理」；`planning` 是【暫存程式】，現有「計畫與任務」頁
+ * 在新頁取代前的過渡位置，屬查驗單頁籤，由 T6 與 T24 移除。
  */
 const SECTION_PARENT: Record<
   Exclude<ProjectSection, TabId>,
