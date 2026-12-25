@@ -23,3 +23,39 @@
     color: var(--on-danger);
   }
 }
+
+/*
+ * 版面：確認框展開時把選單加寬到約 18rem（不超過視窗寬減 2rem），
+ * 標題才不會折行；外觀依 UDS-R35（1px 語意全框、8px 圓角、內距 12×16）；
+ * 兩顆按鈕同寬並排、至少 44px 高，放不下才上下排列（仍同寬）。
+ * 共用 `.confirm-box` 預設是左側 4px 粗邊條，這裡只在選單內蓋掉，
+ * 不改共用元件。
+ */
+.app-header-personal-menu:has(.confirm-box-danger) {
+  width: 18rem;
+  max-width: calc(100vw - 2rem);
+}
+
+.app-header-personal-menu .confirm-box-danger {
+  margin-block: var(--space-1) 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+}
+
+.app-header-personal-menu .confirm-box-danger .confirm-box-title {
+  font-size: 1rem;
+  font-weight: 600;
+  overflow-wrap: normal;
+}
+
+.app-header-personal-menu .confirm-box-danger .confirm-box-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+}
+
+.app-header-personal-menu .confirm-box-danger .confirm-box-actions button {
+  justify-content: center;
+  min-height: 2.75rem;
+  text-align: center;
+}
