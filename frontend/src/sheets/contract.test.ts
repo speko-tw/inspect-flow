@@ -204,26 +204,38 @@ describe('代碼列舉', () => {
   })
 })
 
+const boundCodes = Object.keys(errorDetails).map((key) => {
+  const [endpoint, code] = key.split('|')
+  return { endpoint, code }
+})
+
 describe('錯誤附帶資料', () => {
-  it('每個有型別的 details 都有範例，且符合模型', () => {
+  it('每個有型別的 details 都有範例，且符合綁定端點的模型', () => {
     const seen = new Set<string>()
     for (const fixture of errorFixtures) {
       const error = (
         fixture.data as { error: { code: string; details?: unknown } }
       ).error
+      const bound = boundCodes.find((item) => item.code === error.code)
+      if (!bound) continue
       seen.add(error.code)
-      if (error.code in errorDetails) {
-        expect(errorDetailsProblems(error.code, error.details)).toEqual([])
-      }
+      expect(
+        errorDetailsProblems(bound.endpoint, error.code, error.details),
+      ).toEqual([])
     }
-    expect([...seen]).toEqual(
-      expect.arrayContaining(Object.keys(errorDetails)),
-    )
+    expect([...seen].sort()).toEqual(boundCodes.map((i) => i.code).sort())
+  })
+
+  it('綁定的端點都存在於端點表', () => {
+    for (const { endpoint } of boundCodes) {
+      expect(Object.keys(endpoints)).toContain(endpoint)
+    }
   })
 
   it('details 多一個鍵或型別不對都算錯', () => {
+    const at = 'sheets.delete'
     expect(
-      errorDetailsProblems('inspection_task.has_record', {
+      errorDetailsProblems(at, 'inspection_task.has_record', {
         results: 1,
         drafts: 0,
         photos: 0,
@@ -233,15 +245,35 @@ describe('錯誤附帶資料', () => {
       }),
     ).toEqual(['/extra: unknown key'])
     expect(
-      errorDetailsProblems('inspection_task.batch_too_large', {
-        limit: '50',
-        requested: 62,
-      }),
+      errorDetailsProblems(
+        'sheets.create_batch',
+        'inspection_task.batch_too_large',
+        { limit: '50', requested: 62 },
+      ),
     ).not.toEqual([])
-    expect(errorDetailsProblems('inspection_task.undo_blocked', {})).toEqual([
-      '/blocked: missing',
-    ])
-    expect(errorDetailsProblems('field.required', undefined)).toEqual([])
+    expect(
+      errorDetailsProblems(
+        'sheets.undo_batch',
+        'inspection_task.undo_blocked',
+        {},
+      ),
+    ).toEqual(['/blocked: missing'])
+    expect(errorDetailsProblems(at, 'field.required', undefined)).toEqual([])
+  })
+
+  it('同名錯誤碼在其他端點不帶 details（單張動作的 invalid_transition）', () => {
+    const code = 'inspection_task.invalid_transition'
+    expect(
+      errorDetailsProblems('sheets.dispatch_batch', code, {
+        task_ids: ['6c1f0e0a-0000-4000-8000-000000000001'],
+      }),
+    ).toEqual([])
+    expect(errorDetailsProblems('sheets.dispatch', code, undefined)).toEqual(
+      [],
+    )
+    expect(
+      errorDetailsProblems('sheets.dispatch', code, { task_ids: [] }),
+    ).not.toEqual([])
   })
 })
 
@@ -315,5 +347,12 @@ describe('共用範例不含規格排除的狀態', () => {
         cards: { ...summary.cards, waiting: 99 },
       }),
     ).not.toEqual([])
+    // 同一個呼叫者的草稿數不能一半有、一半 null。
+    const mixed = structuredClone(summary)
+    mixed.matrix.rows[0].cells.BUILD!.draft = null
+    expect(summaryProblems(mixed)).not.toEqual([])
+    const hidden = structuredClone(summary)
+    hidden.draft_count = null
+    expect(summaryProblems(hidden)).not.toEqual([])
   })
 })

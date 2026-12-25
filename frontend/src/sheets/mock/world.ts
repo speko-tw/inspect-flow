@@ -59,6 +59,10 @@ export interface World {
   results: Map<string, ResultOut[]>
   /** 檢查表套用後標為歷史的舊結果（舊結果，標準已變更）。 */
   voided: Map<string, ResultOut[]>
+  /** 同上：被標為歷史的暫存草稿。 */
+  voidedDrafts: Map<string, DraftOut[]>
+  /** 同上：被標為歷史的照片連結張數（檔案保留，不計覆蓋）。 */
+  voidedPhotos: Map<string, number>
   drafts: Map<string, DraftOut[]>
   deficiencies: Map<string, DeficiencyOut[]>
   reports: Map<string, ReportRef[]>
@@ -668,6 +672,8 @@ export function buildWorld(options: WorldOptions = {}): World {
     sheets: [],
     results: new Map(),
     voided: new Map(),
+    voidedDrafts: new Map(),
+    voidedPhotos: new Map(),
     drafts: new Map(),
     deficiencies: new Map(),
     reports: new Map(),

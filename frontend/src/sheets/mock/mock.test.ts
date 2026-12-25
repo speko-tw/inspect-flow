@@ -50,7 +50,7 @@ function start(options: Parameters<typeof createMockSheets>[0] = {}) {
       // 錯誤帶的 details 與 current 也要符合契約。
       if (error instanceof SheetsApiError && error.code) {
         expect(
-          errorDetailsProblems(error.code, error.details),
+          errorDetailsProblems(id, error.code, error.details),
           error.code,
         ).toEqual([])
         if (error.current !== undefined) {
@@ -1022,9 +1022,14 @@ describe('53 個端點全部由假資料回答，且回應都符合契約', () =
     await fieldApi.list({ assigned_to_me: false })
     await fieldApi.get(id('COMPLETED').id)
     await overdueApi.list()
-    await sheetsApi
-      .dispatch(opened.data.items[0].sheet.id)
-      .catch(() => undefined)
+    // 已派出的單再派出：409，單張動作的 invalid_transition 不帶 details。
+    await expect(
+      sheetsApi.dispatch(opened.data.items[0].sheet.id),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'inspection_task.invalid_transition',
+      details: undefined,
+    })
 
     expect([...seen].sort()).toEqual(
       (Object.keys(endpoints) as EndpointId[]).sort(),
@@ -1081,7 +1086,7 @@ describe('不可能的狀態不會出現（所有場景、所有角色）', () =
 })
 
 describe('SHT-R58：看不到的東西不進任何數字', () => {
-  it('查閱人員的位置與批次張數不含草稿與作廢', async () => {
+  it('查閱人員的位置與批次張數不含草稿', async () => {
     const { pid, controls } = start({ role: 'engineer' })
     const engineerZones = await zonesApi.list(pid)
     const engineerBatches = await batchesApi.list(pid)
@@ -1091,9 +1096,8 @@ describe('SHT-R58：看不到的東西不進任何數字', () => {
     const world = controls.world()
     const sum = (list: Array<{ sheet_count: number }>) =>
       list.reduce((total, item) => total + item.sheet_count, 0)
-    const viewable = world.sheets.filter(
-      (sheet) => sheet.status !== 'DRAFT' && sheet.status !== 'CANCELLED',
-    )
+    // 作廢單看得到，所以計入；只有草稿被隱藏。
+    const viewable = world.sheets.filter((sheet) => sheet.status !== 'DRAFT')
     expect(sum(zones.items)).toBe(
       viewable.filter((sheet) => sheet.zone).length,
     )
@@ -1257,5 +1261,199 @@ describe('其他行為', () => {
     )
     later.abort()
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  })
+})
+
+describe('張數與刪除守門一致，紀錄不會消失', () => {
+  it('張數 0 的位置與批次刪得掉，張數大於 0 的刪不掉', async () => {
+    const { pid, controls } = start({ role: 'engineer' })
+    const zones = await zonesApi.list(pid, { include_inactive: true })
+    for (const zone of zones.items.filter((z) => z.kind === 'ZONE')) {
+      const result = await zonesApi
+        .remove(pid, zone.id)
+        .then(() => 'deleted')
+        .catch((e: unknown) => (e as SheetsApiError).code)
+      expect(result, `${zone.name} 張數 ${zone.sheet_count}`).toBe(
+        zone.sheet_count === 0 ? 'deleted' : 'project_zone.in_use',
+      )
+    }
+    for (const batch of (await batchesApi.list(pid)).items) {
+      const result = await batchesApi
+        .remove(pid, batch.id)
+        .then(() => 'deleted')
+        .catch((e: unknown) => (e as SheetsApiError).code)
+      expect(result, `${batch.name} 張數 ${batch.sheet_count}`).toBe(
+        batch.sheet_count === 0 ? 'deleted' : 'inspection_batch.in_use',
+      )
+    }
+    expect(controls.world().zones.length).toBeGreaterThan(0)
+  })
+
+  it('作廢單算在張數裡：只被作廢單使用的位置不是 0 張，也刪不掉', async () => {
+    const { pid, controls } = start({ role: 'engineer' })
+    const world = controls.world()
+    const target = world.sheets.find((sheet) => sheet.zone)!.zone!
+    for (const sheet of world.sheets) {
+      if (sheet.zone?.id === target.id) sheet.status = 'CANCELLED'
+    }
+    const zone = (await zonesApi.list(pid)).items.find(
+      (i) => i.id === target.id,
+    )!
+    expect(zone.sheet_count).toBeGreaterThan(0)
+    const error = (await zonesApi
+      .remove(pid, target.id)
+      .catch((e: unknown) => e)) as SheetsApiError
+    expect(error.code).toBe('project_zone.in_use')
+  })
+
+  // 只有一種紀錄的單：每一種都要擋下刪除，details 也要算到。
+  const recordKinds: Array<{
+    name: string
+    key: 'results' | 'drafts' | 'photos'
+    setup: (
+      world: ReturnType<MockControls['world']>,
+      sheet: ReturnType<MockControls['world']>['sheets'][number],
+    ) => void
+  }> = [
+    {
+      name: '只有有效的暫存草稿',
+      key: 'drafts',
+      setup: (world, sheet) => {
+        world.drafts.set(sheet.id, [
+          {
+            point_id: sheet.points[0].point_id,
+            version: 1,
+            comment: '先記著',
+            outcome: null,
+            severity: null,
+            na_kind: null,
+            na_reason: null,
+            measurements: [],
+            saved_by: sheet.assignee!,
+            updated_at: world.clock.now,
+          },
+        ])
+      },
+    },
+    {
+      name: '只有照片',
+      key: 'photos',
+      setup: (_world, sheet) => {
+        sheet.points[0].photo_count = 2
+      },
+    },
+    {
+      name: '只有被標為歷史的舊結果',
+      key: 'results',
+      setup: (world, sheet) => {
+        world.voided.set(sheet.id, [
+          {
+            point_id: sheet.points[0].point_id,
+            outcome: 'PASS',
+            severity: null,
+            comment: null,
+            na_kind: null,
+            na_reason: null,
+            measurements: [],
+            revision: 1,
+            filled_by: {
+              name_zh: '王小明',
+              company_name: null,
+              department: null,
+              is_external_collaborator: false,
+            },
+            judged_by: {
+              name_zh: '王小明',
+              company_name: null,
+              department: null,
+              is_external_collaborator: false,
+            },
+            filled_by_me: true,
+            updated_at: world.clock.now,
+            voided_at: world.clock.now,
+            void_reason: 'STANDARD_CHANGED',
+          },
+        ])
+      },
+    },
+    {
+      name: '只有被標為歷史的暫存草稿',
+      key: 'drafts',
+      setup: (world, sheet) => {
+        world.voidedDrafts.set(sheet.id, [
+          {
+            point_id: sheet.points[0].point_id,
+            version: 1,
+            comment: '舊的暫存',
+            outcome: null,
+            severity: null,
+            na_kind: null,
+            na_reason: null,
+            measurements: [],
+            saved_by: sheet.assignee!,
+            updated_at: world.clock.now,
+          },
+        ])
+      },
+    },
+    {
+      name: '只有被標為歷史的照片',
+      key: 'photos',
+      setup: (world, sheet) => {
+        world.voidedPhotos.set(sheet.id, 3)
+      },
+    },
+  ]
+
+  for (const kind of recordKinds) {
+    it(`${kind.name}的單不能刪，details 算到那一項`, async () => {
+      const { controls } = start({ role: 'manager' })
+      const world = controls.world()
+      const sheet = world.sheets.find(
+        (s) =>
+          s.status === 'IN_PROGRESS' &&
+          !world.results.get(s.id)?.length &&
+          !world.drafts.get(s.id)?.length,
+      )!
+      // 先確認它原本沒有紀錄、經理刪得掉。
+      expect((await sheetsApi.get(sheet.id)).has_record).toBe(false)
+      expect((await sheetsApi.get(sheet.id)).allowed_actions).toContain(
+        'delete',
+      )
+      kind.setup(world, sheet)
+      const detail = await sheetsApi.get(sheet.id)
+      expect(detail.has_record).toBe(true)
+      expect(detail.allowed_actions).not.toContain('delete')
+      const error = (await sheetsApi
+        .remove(sheet.id)
+        .catch((e: unknown) => e)) as SheetsApiError
+      expect(error.code).toBe('inspection_task.has_record')
+      const counts = error.details as Record<string, number>
+      expect(counts[kind.key]).toBeGreaterThan(0)
+    })
+  }
+
+  it('有紀錄的單所屬檢查表，使用中的紀錄數也要算到', async () => {
+    const { pid, controls } = start({ role: 'engineer' })
+    const world = controls.world()
+    const sheet = world.sheets.find(
+      (s) =>
+        s.status === 'IN_PROGRESS' &&
+        !world.results.get(s.id)?.length &&
+        !world.drafts.get(s.id)?.length,
+    )!
+    const checklist = world.checklists.find(
+      (c) => c.id === sheet.checklist.id,
+    )!
+    const before = (await checklistsApi
+      .remove(pid, checklist.id)
+      .catch((e: unknown) => e)) as SheetsApiError
+    sheet.points[0].photo_count = 1
+    const after = (await checklistsApi
+      .remove(pid, checklist.id)
+      .catch((e: unknown) => e)) as SheetsApiError
+    const withRecords = (error: SheetsApiError) =>
+      (error.details as { with_record_count: number }).with_record_count
+    expect(withRecords(after)).toBe(withRecords(before) + 1)
   })
 })

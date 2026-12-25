@@ -215,13 +215,21 @@ export function assertContract<T>(name: string, value: unknown): T {
 }
 
 /**
- * 有型別的 `error.details`（SHT 各錯誤碼的附帶資料）與模型不符之處；
- * 該錯誤碼沒有型別化的 details 時回傳空陣列。
+ * 有型別的 `error.details` 與模型不符之處。依「端點＋錯誤碼」綁定：
+ * 綁定的端點必須符合模型；同名錯誤碼出現在其他端點時不帶 details。
+ * 沒有型別化的錯誤碼回傳空陣列。
  */
 export function errorDetailsProblems(
+  endpoint: string,
   code: string,
   details: unknown,
 ): string[] {
-  const model = errorDetails[code]
-  return model === undefined ? [] : contractProblems(model, details)
+  const model = errorDetails[`${endpoint}|${code}`]
+  if (model !== undefined) return contractProblems(model, details)
+  const boundElsewhere = Object.keys(errorDetails).some((key) =>
+    key.endsWith(`|${code}`),
+  )
+  return boundElsewhere && details !== undefined && details !== null
+    ? [`${endpoint} 的 ${code} 不帶 details`]
+    : []
 }

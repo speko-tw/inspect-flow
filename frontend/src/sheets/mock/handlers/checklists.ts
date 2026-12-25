@@ -12,7 +12,7 @@ import type {
   SheetDetail,
 } from '../../types'
 import type { HttpFieldError } from '../../../http'
-import { atLeast, visibleTo } from '../rules'
+import { atLeast, recordCounts, visibleTo } from '../rules'
 import {
   fail,
   notFound,
@@ -392,11 +392,22 @@ export const checklists = {
           sheet.id,
           results.filter((r) => !drop.has(r.point_id)),
         )
+        // 暫存與照片也標為歷史：保留紀錄與檔案，不計覆蓋與進度（R48）。
+        const drafts = ctx.world.drafts.get(sheet.id) ?? []
+        ctx.world.voidedDrafts.set(sheet.id, [
+          ...(ctx.world.voidedDrafts.get(sheet.id) ?? []),
+          ...drafts.filter((d) => drop.has(d.point_id)),
+        ])
         ctx.world.drafts.set(
           sheet.id,
-          (ctx.world.drafts.get(sheet.id) ?? []).filter(
-            (d) => !drop.has(d.point_id),
-          ),
+          drafts.filter((d) => !drop.has(d.point_id)),
+        )
+        const lostPhotos = sheet.points
+          .filter((point) => drop.has(point.point_id))
+          .reduce((sum, point) => sum + point.photo_count, 0)
+        ctx.world.voidedPhotos.set(
+          sheet.id,
+          (ctx.world.voidedPhotos.get(sheet.id) ?? 0) + lostPhotos,
         )
         const kept = new Map(
           sheet.points.map((point) => [point.point_id, point]),
@@ -454,9 +465,8 @@ export const checklists = {
         details: {
           sheet_count: used.length,
           draft_count: used.filter((s) => s.status === 'DRAFT').length,
-          with_record_count: used.filter(
-            (s) => (ctx.world.results.get(s.id)?.length ?? 0) > 0,
-          ).length,
+          with_record_count: used.filter((s) => recordCounts(ctx.world, s).any)
+            .length,
         },
       })
     }
