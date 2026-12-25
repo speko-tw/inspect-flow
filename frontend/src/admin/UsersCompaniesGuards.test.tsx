@@ -2121,6 +2121,9 @@ describe('帳號詳情與批次的審查修正（#414）', () => {
     )
     const first = await screen.findByRole('alert')
     expect(first).toHaveTextContent('公司清單載入失敗')
+    // 第一次失敗的 effect 要先跑完：它若拖到按下重試才跑，會把重試旗標
+    // 用在舊警示上，第二次失敗就不再聚焦，測試只能等到逾時。
+    await flushEffects()
     expect(first).not.toHaveFocus()
 
     fireEvent.click(screen.getByRole('button', { name: '重新載入公司清單' }))
