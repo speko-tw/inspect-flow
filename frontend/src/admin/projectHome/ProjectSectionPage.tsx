@@ -2,7 +2,7 @@ import type { ProjectLifecycleState } from '../../projects/lifecycle'
 import { Notice } from '../../ui/Notice'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Navigate, useParams } from 'react-router'
+import { Link, Navigate, useParams } from 'react-router'
 
 import { landingPath } from '../../auth/landing'
 import { useCurrentUser } from '../../auth/useCurrentUser'
@@ -20,14 +20,15 @@ import { canViewIndoorSections } from './permissions'
 import ProjectDeniedPage from './ProjectDeniedPage'
 import ProgressPage from '../progress/ProgressPage'
 import ReportPreviewPage from '../reports/ReportPreviewPage'
-import { PAGE_TITLES } from '../../terms'
+import { ROUTES, routePath } from '../../routes'
+import { PAGE_TITLES, TERMS } from '../../terms'
 
 const SECTION_TITLES: Record<Exclude<ProjectSection, 'home'>, string> = {
   members: PAGE_TITLES.projectMembers,
-  'inspection-items': PAGE_TITLES.projectItems,
+  checklists: PAGE_TITLES.projectItems,
   zones: PAGE_TITLES.projectZones,
   planning: PAGE_TITLES.projectPlanning,
-  progress: PAGE_TITLES.projectProgress,
+  sheets: PAGE_TITLES.projectProgress,
   reports: PAGE_TITLES.projectReports,
 }
 
@@ -140,7 +141,7 @@ export default function ProjectSectionPage({
     return <p role="status">正在確認專案權限…</p>
   }
   if (
-    section === 'progress' &&
+    section === 'sheets' &&
     !currentResult.viewerPermissions.includes('inspection_task.read')
   ) {
     return <ProjectDeniedPage headingLevel={2} />
@@ -163,7 +164,7 @@ export default function ProjectSectionPage({
   if (!children && currentResult.canViewIndoor) {
     if (section === 'members') {
       content = <ProjectDetailPage />
-    } else if (section === 'inspection-items') {
+    } else if (section === 'checklists') {
       content = (
         <ProjectItemLinks
           projectId={projectId}
@@ -177,9 +178,24 @@ export default function ProjectSectionPage({
           viewerPermissions={currentResult.viewerPermissions}
         />
       )
-    } else if (section === 'progress') {
+    } else if (section === 'sheets') {
       content = (
-        <ProgressPage viewerPermissions={currentResult.viewerPermissions} />
+        <>
+          {/* T24 的「開查驗單」頁取代前，開單仍走現有的計畫與任務頁。 */}
+          {currentResult.viewerPermissions.includes(
+            'inspection_plan.read',
+          ) && (
+            <p className="project-section-actions">
+              <Link
+                className="btn btn-primary"
+                to={routePath(ROUTES.projectPlanning, { projectId })}
+              >
+                ＋ {TERMS.open}
+              </Link>
+            </p>
+          )}
+          <ProgressPage viewerPermissions={currentResult.viewerPermissions} />
+        </>
       )
     } else if (section === 'reports') {
       content = (

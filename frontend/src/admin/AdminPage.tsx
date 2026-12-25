@@ -186,7 +186,7 @@ function ProjectTemplatesRoute() {
   }
 
   return (
-    <ProjectSectionPage section="inspection-items">
+    <ProjectSectionPage section="checklists">
       {(viewerPermissions, canApplyTemplates) => (
         <AdminRouteSuspense>
           <ProjectTemplatesPage
@@ -226,7 +226,7 @@ const PROJECT_ROUTES = (
       path={nestedRoutePath(ROUTES.projectMemberEdit, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="inspection-items" />}
+      element={<ProjectSectionPage section="checklists" />}
       path={nestedRoutePath(ROUTES.projectItems, ROUTES.adminShell)}
     />
     <Route
@@ -305,7 +305,7 @@ const PROJECT_ROUTES = (
       path={nestedRoutePath(ROUTES.projectTaskEdit, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="progress" />}
+      element={<ProjectSectionPage section="sheets" />}
       path={nestedRoutePath(ROUTES.projectProgress, ROUTES.adminShell)}
     />
     <Route
@@ -313,12 +313,12 @@ const PROJECT_ROUTES = (
       path={nestedRoutePath(ROUTES.projectReports, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="progress" />}
+      element={<ProjectSectionPage section="sheets" />}
       path={nestedRoutePath(ROUTES.projectProgressTask, ROUTES.adminShell)}
     />
     <Route
       element={
-        <ProjectSectionPage section="inspection-items">
+        <ProjectSectionPage section="checklists">
           {(viewerPermissions) => (
             <AdminRouteSuspense>
               <ProjectItemCreatePage
@@ -333,7 +333,7 @@ const PROJECT_ROUTES = (
     />
     <Route
       element={
-        <ProjectSectionPage section="inspection-items">
+        <ProjectSectionPage section="checklists">
           <AdminRouteSuspense>
             <ProjectItemChangePage api={projectItemApi} />
           </AdminRouteSuspense>

@@ -10,7 +10,7 @@ describe('AccessDeniedPage', () => {
   it.each([
     [currentUserFixture(), '/welcome'],
     [currentUserFixture({ has_project_access: true }), '/projects'],
-    [currentUserFixture({ can_inspect_tasks: true }), '/tasks'],
+    [currentUserFixture({ can_inspect_tasks: true }), '/sheets'],
     [
       currentUserFixture({
         management_rights: {

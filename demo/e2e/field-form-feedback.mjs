@@ -104,7 +104,7 @@ try {
   await page.getByLabel('帳號名稱或 Email').fill('demo-field-a')
   await page.getByLabel('密碼', { exact: true }).fill('DemoFieldA2026')
   await page.getByRole('button', { name: '登入', exact: true }).click()
-  await page.waitForURL('**/tasks')
+  await page.waitForURL('**/sheets')
   const cookie = (await context.cookies()).find(
     (row) => row.name === '__Host-inspectflow_session',
   )
@@ -114,9 +114,9 @@ try {
   assert.equal(cookie.sameSite, 'Strict')
   assert.equal(cookie.path, '/')
   await page.reload()
-  await page.getByRole('heading', { name: '我的任務' }).waitFor()
+  await page.getByRole('heading', { name: '我的查驗單' }).waitFor()
 
-  await page.goto(`${base}/tasks/${seed.tasks.A_completion_walk}`)
+  await page.goto(`${base}/sheets/${seed.tasks.A_completion_walk}`)
   const answerPointTitle = '排水橫管坡度'
   await page
     .getByRole('button', {
@@ -202,7 +202,7 @@ try {
     .waitFor()
   await page.getByRole('button', { name: '返回項次清單' }).click()
 
-  await page.goto(`${base}/tasks/${seed.tasks.B_completed_severe}`)
+  await page.goto(`${base}/sheets/${seed.tasks.B_completed_severe}`)
   await page
     .getByRole('button', {
       name: /^查看結果，項次 1：試壓保壓壓力$/,

@@ -67,7 +67,7 @@ export async function reviewAcceptance({
           },
         )
         const itemPath = `/projects/${seed.projects.B}/inspection-items/${item.id}`
-        await page.goto(`${base}/projects/${seed.projects.B}/inspection-items`)
+        await page.goto(`${base}/projects/${seed.projects.B}/checklists`)
         await page
           .getByRole('link', { name: `修改「${title}」`, exact: true })
           .click()
@@ -196,7 +196,7 @@ export async function reviewAcceptance({
         await login(fp, 'demo-field-a', 'DemoFieldA2026')
         await call(field, '/auth/me', 'PATCH', { appearance: theme })
         await call(field, `/inspection-tasks/${task.id}:start`, 'POST')
-        await fp.goto(`${base}/tasks`)
+        await fp.goto(`${base}/sheets`)
         await fp.getByRole('link', { name: new RegExp(title) }).click()
         await fp
           .getByRole('button', {
@@ -342,7 +342,7 @@ export async function reviewAcceptance({
         )
         await shot(fp, 'finished')
         // 真正斷網後整批重送，逐張沿用失敗時的冪等鍵。
-        await fp.goto(`${base}/tasks/${task.id}`)
+        await fp.goto(`${base}/sheets/${task.id}`)
         await fp
           .getByRole('button', {
             name: '開始作答，項次 1：DEMO 項次1',

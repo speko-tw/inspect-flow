@@ -17,9 +17,10 @@ import type { CurrentUser } from '../auth/api'
 import { landingPath } from '../auth/landing'
 import LogoutButton from '../auth/LogoutButton'
 import '../styles/g7-shell.css'
+import './AppHeader.css'
 import EmailVerificationBanner from './EmailVerificationBanner'
 import { canAccessRoute, ROUTES, showTemplatesNavigation } from '../routes'
-import { NAV_LABELS } from '../terms'
+import { highestRoleLabel, NAV_LABELS } from '../terms'
 
 export const SYSTEM_NAME = 'InspectFlow 工程查核系統'
 
@@ -386,6 +387,8 @@ export default function AppHeader({
     updateScrollHints(nav)
   }
   const name = user.name_zh ?? user.username
+  // Admin 沒有專案角色，只有 Admin 標記；其餘人顯示最高的專案角色。
+  const roleLabel = user.is_admin ? null : highestRoleLabel(user.project_roles)
   return (
     <>
       <header className="app-header">
@@ -430,7 +433,13 @@ export default function AppHeader({
               </>
             )}
           </div>
-          <div className="app-header-account">
+          <div
+            className="app-header-account"
+            data-has-role={roleLabel ? '' : undefined}
+          >
+            {!locked && roleLabel && (
+              <span className="app-header-role">{roleLabel}</span>
+            )}
             {locked ? (
               <span className="topbar-user">登入者：{name}</span>
             ) : (

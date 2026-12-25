@@ -129,7 +129,7 @@ let scrollIntoViewMocked = false
 const TEMPLATE_ONLY_LANDING_CASE = [
   '只有範本管理員',
   TEMPLATE_ONLY,
-  '返回查核項目範本',
+  '返回檢查表範本',
   '/templates',
 ] as const
 const NOBODY = {
@@ -435,7 +435,7 @@ async function signIn() {
 async function expectMyTasksLanding() {
   await screen.findByText(ASSIGNED_FIELD_TASK.name)
   expect(
-    screen.getByRole('heading', { level: 1, name: '我的任務' }),
+    screen.getByRole('heading', { level: 1, name: '我的查驗單' }),
   ).toBeVisible()
 }
 
@@ -485,7 +485,7 @@ describe('登入後依身分導向（#284 第 1 項）', () => {
   it('安全的 from 優先於身分預設落點', async () => {
     const backend = stubBackend(null, ADMIN)
     backend.assignedTasks = [ASSIGNED_FIELD_TASK]
-    renderApp('/login', { from: '/tasks' })
+    renderApp('/login', { from: '/sheets' })
     await signIn()
 
     await expectMyTasksLanding()
@@ -598,7 +598,7 @@ describe('依後端存取摘要決定落點（#480）', () => {
     ['純現場', MEMBER, '全部任務'],
     ['具專案管理與現場權限', BOTH, 'DEMO-A｜示範工程甲'],
     ['兩者皆無', NOBODY, '先確認你的帳號可以使用哪些功能'],
-    ['只有範本管理員', TEMPLATE_ONLY, '查核項目'],
+    ['只有範本管理員', TEMPLATE_ONLY, '檢查表範本'],
     ['範本管理員兼現場', TEMPLATE_FIELD, '全部任務'],
   ] as const
 
@@ -688,7 +688,7 @@ describe('依後端存取摘要決定落點（#480）', () => {
 
     await screen.findByRole('heading', { name: '全部任務' })
     expect(screen.queryByRole('link', { name: '我的專案' })).toBeNull()
-    expect(screen.getByRole('link', { name: '範本' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '檢查表範本' })).toHaveAttribute(
       'href',
       '/templates',
     )
@@ -696,7 +696,7 @@ describe('依後端存取摘要決定落點（#480）', () => {
 
   it('只有範本管理員可從任務頁返回範本', async () => {
     stubBackend(TEMPLATE_ONLY)
-    renderApp('/tasks')
+    renderApp('/sheets')
 
     expect(
       await screen.findByRole('heading', { name: '無權限' }),
@@ -708,7 +708,7 @@ describe('依後端存取摘要決定落點（#480）', () => {
       'href',
       '/templates',
     )
-    expect(screen.getByRole('link', { name: '範本' })).toBeVisible()
+    expect(screen.getByRole('link', { name: '檢查表範本' })).toBeVisible()
     const projectsLink = screen.queryByRole('link', {
       name: '前往我的專案',
     })
@@ -717,7 +717,7 @@ describe('依後端存取摘要決定落點（#480）', () => {
 
   it('全無權限開任務頁顯示說明並可前往設定', async () => {
     stubBackend(NOBODY)
-    renderApp('/tasks')
+    renderApp('/sheets')
 
     expect(
       await screen.findByRole('heading', { name: '無權限' }),
@@ -736,7 +736,7 @@ describe('出路與 404（#480）', () => {
   it.each([
     ['系統管理者', ADMIN, '返回全部專案', '/overview'],
     ['純內業', OFFICE, '返回我的專案', '/projects'],
-    ['純現場', MEMBER, '返回我的任務', '/tasks'],
+    ['純現場', MEMBER, '返回我的查驗單', '/sheets'],
     ['具專案管理與現場權限', BOTH, '返回我的專案', '/projects'],
     TEMPLATE_ONLY_LANDING_CASE,
   ] as const)('變更密碼頁的返回連結：%s', async (_n, user, name, href) => {
@@ -842,7 +842,7 @@ describe('出路與 404（#480）', () => {
     for (const name of ['分區', '管理', '公司', '角色', '範本']) {
       expect(screen.queryByRole('link', { name })).toBeNull()
     }
-    expect(screen.getByRole('link', { name: '進度' })).toBeVisible()
+    expect(screen.getByRole('link', { name: '查驗單' })).toBeVisible()
 
     fireEvent.click(within(bar).getByRole('link', { name: '我的專案' }))
     expect(
@@ -1064,7 +1064,7 @@ describe('換帳號登入一律落在新帳號的首頁（#489）', () => {
 
   it('現場帳號登出後換內業帳號登入，落在我的專案', async () => {
     stubWithLogout(MEMBER, OFFICE)
-    renderApp('/tasks')
+    renderApp('/sheets')
     await screen.findByRole('heading', { name: '全部任務' })
 
     await logOut()
@@ -1128,13 +1128,13 @@ describe('換帳號登入一律落在新帳號的首頁（#489）', () => {
       }
       return original(input, init)
     })
-    renderApp('/login', { from: '/tasks?scope=all' })
+    renderApp('/login', { from: '/sheets?scope=all' })
     await signIn()
     await waitFor(() => expect(fieldScopes(backend)[0]).toBe('true'))
     if (delayed) {
       expect(fieldScopes(backend)).toEqual(['true'])
       expect(screen.getByRole('heading', { name: '任務' })).toBeVisible()
-      expect(screen.queryByRole('heading', { name: '我的任務' })).toBeNull()
+      expect(screen.queryByRole('heading', { name: '我的查驗單' })).toBeNull()
       expect(scopeAll()).toHaveAttribute('aria-pressed', 'false')
       expect(screen.queryByRole('region', { name: '我的任務提醒' })).toBeNull()
     }
@@ -1182,7 +1182,7 @@ describe('換帳號登入一律落在新帳號的首頁（#489）', () => {
 
   it('沒有任何記錄時（直接開深層連結），登入後回到原頁面', async () => {
     stubBackend(null, MEMBER)
-    renderAppWithHistory(['/tasks?scope=all'])
+    renderAppWithHistory(['/sheets?scope=all'])
     await signIn()
 
     await screen.findByRole('heading', { name: '目前沒有符合的任務' })
@@ -1196,7 +1196,7 @@ describe('換帳號登入一律落在新帳號的首頁（#489）', () => {
     // 歷史：「全部」任務 → 今日任務（登出時被取代成 /login）。
     const backend = stubWithLogout(MEMBER, next)
     backend.assignedTasks = [ASSIGNED_FIELD_TASK]
-    renderAppWithHistory(['/tasks?scope=all', '/tasks'])
+    renderAppWithHistory(['/sheets?scope=all', '/sheets'])
     await expectMyTasksLanding()
 
     await logOut()
@@ -1214,7 +1214,7 @@ describe('換帳號登入一律落在新帳號的首頁（#489）', () => {
   it('逾時後同一個人重新登入，回到原本的頁面', async () => {
     rememberUser(BOTH.id)
     stubBackend(null, BOTH)
-    renderApp('/login', { from: '/tasks?scope=all' })
+    renderApp('/login', { from: '/sheets?scope=all' })
     await signIn()
 
     expect(
@@ -1267,7 +1267,7 @@ describe('我的專案入口依專案存取權限顯示（ADM-R23、ADM-R24）',
     ).toBeVisible()
     expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
-      '/tasks',
+      '/sheets',
     )
     const projectsHeading = screen.queryByRole('heading', {
       name: '我的專案',
@@ -1321,10 +1321,10 @@ describe('我的專案入口依專案存取權限顯示（ADM-R23、ADM-R24）',
     stubBackend(TEMPLATE_FIELD)
     renderApp('/templates')
 
-    await screen.findByRole('heading', { name: '查核項目' })
+    await screen.findByRole('heading', { name: '檢查表範本' })
     const bar = screen.getByRole('navigation', { name: '全站導覽' })
     expect(within(bar).queryByRole('link', { name: '我的專案' })).toBeNull()
-    expect(within(bar).getByRole('link', { name: '我的任務' })).toBeVisible()
+    expect(within(bar).getByRole('link', { name: '我的查驗單' })).toBeVisible()
   })
 
   it('有內業權限的人仍看得到入口', async () => {

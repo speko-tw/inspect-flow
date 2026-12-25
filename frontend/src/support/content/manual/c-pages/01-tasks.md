@@ -1,7 +1,7 @@
 ---
 slug: page-tasks
 title: 任務清單
-route: /tasks
+route: /sheets
 roles: [field]
 updated_for: 0.7
 ---

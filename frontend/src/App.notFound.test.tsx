@@ -189,7 +189,7 @@ describe('專案網址的 id 無效或不存在', () => {
     )
   })
 
-  it.each(['members', 'inspection-items', 'planning'])(
+  it.each(['members', 'checklists', 'sheets', 'sheets/planning'])(
     '專案的 %s 頁：id 無效或不存在時顯示找不到',
     async (section) => {
       stubBackend(OFFICE)
@@ -210,7 +210,7 @@ describe('專案網址的 id 無效或不存在', () => {
 
   it('套用範本頁：專案 id 無效時顯示找不到', async () => {
     stubBackend(ADMIN)
-    await renderApp('/projects/bad/inspection-items/templates')
+    await renderApp('/projects/bad/checklists/library')
 
     expect(
       await screen.findByRole('heading', { name: '找不到這個專案' }),
@@ -223,7 +223,7 @@ describe('專案網址的 id 無效或不存在', () => {
 
   it('查核項目 id 不存在時顯示找不到，專案頁框仍在', async () => {
     stubBackend(OFFICE)
-    await renderApp('/projects/project-a/inspection-items/abc123')
+    await renderApp('/projects/project-a/checklists/abc123')
 
     expect(
       await screen.findByRole('heading', { name: '找不到這個查核項目' }),
@@ -326,7 +326,7 @@ describe('任務 id 無效或不存在', () => {
     ['不存在（404）', 'gone'],
   ])('現場帳號：任務 id %s 顯示找不到，可回首頁', async (_n, id) => {
     stubBackend(FIELD)
-    await renderApp(`/tasks/${id}`)
+    await renderApp(`/sheets/${id}`)
 
     expect(
       await screen.findByRole('heading', { name: '找不到這筆任務' }),
@@ -337,7 +337,7 @@ describe('任務 id 無效或不存在', () => {
 
   it('同時有內業權限的帳號：找不到任務時回首頁連到落點', async () => {
     stubBackend(BOTH)
-    await renderApp('/tasks/bad')
+    await renderApp('/sheets/bad')
 
     expect(
       await screen.findByRole('heading', { name: '找不到這筆任務' }),

@@ -423,7 +423,7 @@ export function OfficeEvidencePage({
   }
 
   function backToTask() {
-    return `/projects/${projectId}/planning/${planId}/tasks/${taskId}`
+    return `/projects/${projectId}/sheets/planning/${planId}/tasks/${taskId}`
   }
 
   if (editing) {
