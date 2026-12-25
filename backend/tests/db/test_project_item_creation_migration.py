@@ -133,7 +133,23 @@ def seed_legacy(engine):
 def legacy_state(engine, ids):
     """連資料列時間一併比較，避免重建觸發預設值而悄悄改寫來源。"""
     with Session(engine) as db:
-        item = db.get(ProjectInspectionItem, ids[2])
+        # 只載入比對的欄位：資料庫停在舊 revision，模型之後新增的欄位
+        # （0.8.0 M1 的預設類型等）在那個結構上還不存在。
+        item = db.get(
+            ProjectInspectionItem,
+            ids[2],
+            options=[
+                load_only(
+                    ProjectInspectionItem.id,
+                    ProjectInspectionItem.source_template_name,
+                    ProjectInspectionItem.source_category_name,
+                    ProjectInspectionItem.source_system_name,
+                    ProjectInspectionItem.applied_at,
+                    ProjectInspectionItem.created_at,
+                    ProjectInspectionItem.updated_at,
+                )
+            ],
+        )
         snapshot = db.get(TaskRequirementSnapshot, ids[5])
         association = db.get(TaskInspectionItem, ids[4])
         point = db.get(ProjectInspectionPoint, ids[6])
@@ -250,8 +266,11 @@ def test_source_nullable_upgrade_preserves_rows_and_safe_roundtrip(
                 updated_by=ids[0],
             )
             db.add(snapshot)
-            db.commit()
+            db.flush()
+            # 提交前先取主鍵：提交會使物件過期，之後讀屬性會用模型的
+            # 全部欄位重新查詢，而這個資料庫停在舊 revision。
             new_ids = item.id, association.id, snapshot.id
+            db.commit()
         if engine.dialect.name == "sqlite":
             with engine.connect() as connection:
                 assert connection.scalar(text("PRAGMA foreign_keys")) == 1
@@ -267,7 +286,16 @@ def test_source_nullable_upgrade_preserves_rows_and_safe_roundtrip(
     try:
         assert legacy_state(engine, ids) == before
         with Session(engine) as db:
-            own_item = db.get(ProjectInspectionItem, new_ids[0])
+            own_item = db.get(
+                ProjectInspectionItem,
+                new_ids[0],
+                options=[
+                    load_only(
+                        ProjectInspectionItem.id,
+                        ProjectInspectionItem.source_template_name,
+                    )
+                ],
+            )
             own_snapshot = db.get(TaskRequirementSnapshot, new_ids[2])
             assert own_item is not None and own_snapshot is not None
             assert own_item.source_template_name is None

@@ -344,7 +344,12 @@ def has_gated_rows(target: Target) -> bool:
 def adapt_to_variant(
     expectation: UpgradeExpectation, before: DatabaseSnapshot
 ) -> UpgradeExpectation:
-    """資料變體裡本來就空的表，不能宣告「要清空」。"""
+    """資料變體裡本來就空的表，不能宣告「要清空」；與資料量有關的宣告
+    （``adapt``）也在這裡依升級前快照補齊。"""
+    if expectation.adapt is not None:
+        expectation = replace(
+            expectation.adapt(before, expectation), adapt=None
+        )
     cleared = frozenset(
         name
         for name in expectation.cleared

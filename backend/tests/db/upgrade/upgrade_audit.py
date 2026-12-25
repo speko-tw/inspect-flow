@@ -121,6 +121,10 @@ class UpgradeExpectation:
     - ``added_column_values``：表 -> {新增欄位 -> 預期值或 ``f(列)``}；
       每個新增欄位都必須宣告，並對升級後每一列核對內容。
     - ``env``：升級當次要設定的環境變數（如保護閘門的旗標）。
+    - ``adapt``：依升級前的資料庫快照補上與資料量有關的宣告（例如
+      「每個專案補一列」的筆數差額）。同一份宣告要套在四種資料變體，
+      而專案數、撞名數在每個變體不同，靜態數字寫不出來。它收到升級前
+      快照與這份宣告，回傳補完的宣告。
     - ``reason``：寫給人看的原因（引用規格編號）。
     """
 
@@ -136,6 +140,12 @@ class UpgradeExpectation:
         default_factory=dict
     )
     env: Mapping[str, str] = field(default_factory=dict)
+    adapt: (
+        Callable[
+            ["DatabaseSnapshot", "UpgradeExpectation"], "UpgradeExpectation"
+        ]
+        | None
+    ) = None
     reason: str = ""
 
     def __post_init__(self) -> None:

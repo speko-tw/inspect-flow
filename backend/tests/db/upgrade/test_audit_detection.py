@@ -19,6 +19,7 @@ from alembic.util.exc import CommandError
 from sqlalchemy import Connection, text
 
 from alembic import command
+from app.db.engine import dispose_engine
 from tests.db.test_migrations import _alembic_config
 from tests.db.upgrade.harness import DatabaseFactory, Target
 from tests.db.upgrade.upgrade_audit import (
@@ -411,6 +412,12 @@ def test_alembic_check_catches_schema_drift(
     target = database_factory.target("populated")
     target.activate(monkeypatch)
     config = _alembic_config()
+    # 目標停在 v0.7.7，模型已是 head；check 要比對的是升到 head 之後的
+    # 結構。第一支 0.8.0 migration 之後升級必須明確同意重置查驗域。
+    with monkeypatch.context() as scoped:
+        scoped.setenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", "1")
+        command.upgrade(config, "head")
+    dispose_engine()
     command.check(config)
     with target.connection() as connection:
         connection.exec_driver_sql("DROP INDEX uq_reports_current_issued")

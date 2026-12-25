@@ -185,7 +185,11 @@ def _seed_old_schema(engine: Engine) -> dict[str, object]:
         return ids
 
 
-def test_migration_backfills_by_project_role_and_downgrades(db_url):
+def test_migration_backfills_by_project_role_and_downgrades(
+    db_url, monkeypatch: pytest.MonkeyPatch
+):
+    # 0.8.0 M1 的保護閘門：這個測試刻意在有查驗資料的資料庫上升到 head。
+    monkeypatch.setenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", "1")
     cfg = _config()
     command.upgrade(cfg, _PARENT)
     engine = create_engine_from_settings(db_url)
