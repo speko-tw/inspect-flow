@@ -79,7 +79,7 @@ docs/specs/
 | support-center | SUP-R13／R16、SUP-AC14 |
 | admin-dashboard | ADM-R86～R88、ADM-AC86～AC89；R15／R56 的邀請及後備分支 |
 | pilot-deployment | PDP-R39～R42、PDP-AC35～AC38；R30／R32／R36 的外呼與演練邊界 |
-| inspection-planning | IP-R33／IP-AC31 日期說明改引逾期彙整，不宣稱永不通知 |
+| inspection-sheet | SHT-R86、R87、SHT-AC85、AC86 日期說明改引逾期彙整，不宣稱永不通知（原 IP-R33／IP-AC31，已移入） |
 
 ## 狀態
 

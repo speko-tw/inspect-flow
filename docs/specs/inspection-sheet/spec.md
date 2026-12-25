@@ -60,7 +60,7 @@
 | SHT-R02 | 一張查驗單**必須**恰有一張檢查表（`TaskInspectionItem` 單層保留為內部結構）與至多一個位置；API 只收一張檢查表，建立後不得更換檢查表或類型。 | 必須／不得 | `KD-82` |
 | SHT-R03 | 查驗單欄位依[資料](#inspection_tasks)定義。分項名稱 `name` 必填；類型 `inspection_type` 與系統必填；時機、預定完成日、批次、位置補充選填。 | 必須 | `KD-83` |
 | SHT-R04 | 類型為 `INTAKE`、`BUILD`、`TEST`，建立後不可改。時機 `phase` 只記錄與列印：`BUILD` 預設 `DURING`、`TEST` 預設空、`INTAKE` 不適用（必須為空）；不得用於篩選或統計。 | 必須／不得 | `KD-83` |
-| SHT-R05 | 系統以「代碼加中文名稱」存在單上（快照，之後範本庫改名不回改）。可選值＝範本庫系統加本專案已用過的值；0.8.0 範本庫系統尚無代碼，`system_code` 恆為空，欄位預留給編號代碼設定。 | 必須 | `KD-83` |
+| SHT-R05 | 系統以「代碼加中文名稱」存在單上（快照，之後範本庫改名不回改）。可選值＝範本庫系統加本專案已用過的值。範本庫系統（`template_systems`）新增選填的代碼欄 `code`：不重複（忽略大小寫與前後空白）、可在範本庫維護。自由輸入的系統得一併填代碼；代碼不可與範本庫其他系統的代碼相同（422 `inspection_task.system_code_conflict`），名稱與範本庫系統相同而沒填代碼時沿用範本庫的代碼。 | 必須 | `KD-83` |
 | SHT-R06 | 批次是專案內可管理的清單 `inspection_batches`（id、名稱）：同專案名稱不重複（trim、casefold）、可改名；不帶狀態、日期或封存。單以 `batch_id` 指向它，選填，可篩選。刪除批次僅限沒有單使用時。 | 必須 | `KD-82` |
 | SHT-R07 | 進料單專用欄位：進場日、送貨單號、存放位置、進貨數量（Decimal，必須大於 0）與單位；數量與單位**必須**同空或同有。測試單專用：介質、測試壓力（皆為文字）。其他類型不得帶對方的專用欄位。 | 必須／不得 | `KD-83`、`KD-84` |
 | SHT-R08 | 檢查表 `ProjectInspectionItem` 新增預設類型 `inspection_type`（可空）與預設系統（名稱、代碼，可空）；範本庫項目新增預設類型。預設值只在開單時帶入，開單時可改。 | 必須 | `KD-83` |
@@ -90,7 +90,7 @@
 | SHT-R22 | 請求**必須**帶 `Idempotency-Key`；同鍵同內容重送回原結果且不重建，同鍵不同內容回 409 `inspection_task.idempotency_conflict`。 | 必須 | 負責人定案 |
 | SHT-R23 | 開單模式 `DRAFT` 只建草稿、不需指派人，不通知任何人；模式 `DISPATCH` 建立並派出，**必須**有指派人。 | 必須 | 負責人定案 |
 | SHT-R24 | 既有草稿得批次派出：全有全無、**必須**有指派人、只收 `DRAFT`。 | 必須 | 負責人定案 |
-| SHT-R25 | 剛建立的一批（同一個 `creation_group_id`）得整批復原：全部仍為 `DRAFT` 或 `PENDING` 且無紀錄才執行，任一張不符整批拒絕並列出原因；復原是刪除，依 R41 在鎖內重判。 | 必須 | 負責人定案 |
+| SHT-R25 | 剛建立的一批（同一個 `creation_group_id`）得整批復原：全部仍為 `DRAFT` 或 `PENDING` 且無紀錄才執行，任一張不符整批拒絕並列出原因；復原是刪除，依 R41 在鎖內重判；不設時間限制，只看狀態與有無紀錄。 | 必須 | 負責人定案 |
 | SHT-R26 | 同名同位置、還沒做完（`DRAFT`、`PENDING`、`IN_PROGRESS`）的單只提醒、不擋；以獨立端點查詢，伺服器建立時不拒絕。 | 必須／不得 | 負責人定案 |
 | SHT-R27 | 位置規則依類型：`BUILD` 每列至少一個位置；`INTAKE`、`TEST` 位置選填。一列可有多個位置，每個位置建一張單；進貨數量可每位置各填。不需位置時該列只有一筆「無位置」。 | 必須 | `KD-82`（修改 KD-40／KD-58） |
 | SHT-R28 | 派出時指派人**必須**是同專案、啟用、具查核人員以上角色的成員（沿用可指派成員端點）；不合格整批失敗，`error.fields` 指到 `assignee_id`。 | 必須 | IP-R12 移入 |
@@ -100,7 +100,7 @@
 | SHT-R32 | 檢查表需求快照於開單時建立（沿用 `Task Requirement Snapshot` 結構）；完成的單永不更新（R48）。 | 必須 | KD-55 修訂 |
 | SHT-R33 | 開單在單一交易內為每張單寫 `inspection_task.created`（帶 `creation_group_id`、批次、類型、系統、位置）；`DISPATCH` 另寫 `inspection_task.dispatched` 與 `inspection_task.assigned`。稽核失敗整筆回滾。 | 必須 | ALG-R06 |
 | SHT-R34 | 開單的取鎖對象見[鎖序](#鎖序)：只鎖所選檢查表列，不鎖專案、不鎖批次。 | 必須 | 鎖序 |
-| SHT-R35 | 「一次開多張」貼上格式固定為[開單貼上欄位](#一次開多張的貼上欄位)；貼上後先預覽、可逐格修改，沒問題才帶入表格。貼上只在前端解析，後端只收結構化列。 | 必須 | 負責人定案 |
+| SHT-R35 | 「一次開多張」貼上格式固定為[開單貼上欄位](#一次開多張的貼上欄位)；貼上後先預覽、可逐格修改，沒問題才帶入表格。貼上只在前端解析，後端只收結構化列；貼上的批次名稱在專案內找不到時預覽標「將新增批次」，確認後前端先建立批次再開單，開單失敗時批次保留（批次只是標籤）。 | 必須 | 負責人定案 |
 | SHT-R36 | 「檢查表」貼上格式固定為[檢查表貼上欄位](#檢查表的貼上欄位)，沿用既有貼上功能的欄位並新增三欄；後端只收結構化的檢查項目。 | 必須 | 負責人定案 |
 
 ### 狀態與動作（R40～R59）
@@ -144,7 +144,7 @@
 | SHT-R71 | 完成前修改判定、嚴重度或實測值，**必須**在操作紀錄留前一版（`inspection_result.overwritten`）；首次填寫、內容相同的重送、符合項只改說明不記。 | 必須 | #1277 B |
 | SHT-R72 | 照片尚未傳完時，畫面不得顯示「已暫存」，要顯示尚有幾張未上傳；照片上傳佇列屬現場層級，離開填寫頁後仍繼續；重新整理後的保留不在本版（#811）。 | 不得／必須 | 負責人定案 |
 | SHT-R73 | 現場得從相簿一次選多張；拍照與相簿兩個入口都要保留（`capture_source` 必填）。 | 必須 | FEV-R26 |
-| SHT-R74 | 缺失一處一筆（`result_deficiencies`），一個檢查項目可多筆；完成單時，伺服器為每個有效的 `FAIL` 結果自動建立第一筆。只在 `COMPLETED` 的單登記。 | 必須 | #1140 |
+| SHT-R74 | 缺失一處一筆（`result_deficiencies`），一個檢查項目可多筆；完成單時，伺服器為每個有效的 `FAIL` 結果自動建立第一筆。只在 `COMPLETED` 的單登記。「新增另一處」的 API 於 0.8.0 提供，畫面可後續版本補。 | 必須 | #1140 |
 | SHT-R75 | 改善紀錄 `deficiency_follow_ups` 只增不改；狀態為 `IMPROVING` 改善中、`IMPROVED` 已改善；`IMPROVED` 須有說明與至少一張改善後照片；未通過＝再登記一筆 `IMPROVING`。缺失狀態由最新一筆推導（無紀錄＝待處理）。 | 必須 | #1140 |
 | SHT-R76 | 查核人員以上得登記 `IMPROVING` 與補照片；`IMPROVED` 限工程師以上；新增另一處缺失限工程師以上。 | 必須 | CMV-R16 |
 | SHT-R77 | 處置方式 `method` 選填單選：`INTAKE`＝`RETURN` 退貨、`EXCHANGE` 換貨、`RECHECK` 複驗；`BUILD`＝`REPAIR` 修復、`REWORK` 拆除重做；`TEST`＝`RETEST` 修復後重測；各類型另可選 `OTHER`。 | 必須 | 負責人定案 |
@@ -179,7 +179,7 @@
 | SHT-R102 | 位置可改名；改名後所有單的顯示隨之改變（單以 id 引用）。 | 必須 | 規格設計 |
 | SHT-R103 | 位置可停用與恢復：停用後新開單選不到；已有單不受影響；停用寫 `project_zone.active_changed`。被單引用的位置不可刪除，回 409 `project_zone.in_use` 並建議停用。 | 必須／不得 | 規格設計 |
 | SHT-R104 | 位置可一次貼上多個，格式見[位置貼上欄位](#位置貼上欄位)；全有全無。 | 得 | 負責人定案 |
-| SHT-R105 | 進貨數量統計：專案成員（查閱人員以上，碼 `inspection_task.read`）可看；依「名稱＋單位」加總（名稱 trim、casefold 比對）；草稿與已作廢不計；用 Decimal 在程式內加總，不用 SQL `SUM`；不是庫存，不扣領用，也不印在報告上。 | 必須／不得 | `KD-84` |
+| SHT-R105 | 進貨數量統計：只有專案經理與專案查閱人員兩種角色可看，以**明確角色清單**判斷、不用四層逐層包含（Admin 放行）；專案工程師與查核人員 API 回 403，畫面不出現入口；依「名稱＋單位」加總（名稱 trim、casefold 比對）；草稿與已作廢不計；用 Decimal 在程式內加總，不用 SQL `SUM`；不是庫存，不扣領用，也不印在報告上。 | 必須／不得 | `KD-84` |
 | SHT-R106 | 統計另列：其中還沒查完的數量、含退貨或換貨處置的單數、沒填數量的進料單；退換貨只標示，不自動扣。 | 必須 | `KD-84` |
 
 ## 資料
@@ -195,7 +195,7 @@
 | `name` | str(128) | 否 | trim 後 1～128 | 分項名稱；可重複，不加唯一限制 |
 | `inspection_type` | str(8) | 否 | `INTAKE`／`BUILD`／`TEST` | 建立後不可改 |
 | `system_name` | str(64) | 否 | trim 後 1～64 | 系統中文名稱快照 |
-| `system_code` | str(16) | 空 | `[A-Z0-9_-]{1,16}` | 0.8.0 恆為空（R05） |
+| `system_code` | str(16) | 空 | `[A-Za-z0-9_-]{1,16}`，trim 後存放 | 系統代碼快照（R05） |
 | `phase` | str(8) | 空 | `BEFORE`／`DURING`／`AFTER`；`INTAKE` 必須為空 | 時機（R04） |
 | `due_date` | date | 空 | — | 預定完成日，固定日期 |
 | `batch_id` | uuid | 空 | 與 `project_id` 複合 FK → `inspection_batches`，`RESTRICT` | 批次標籤 |
@@ -249,10 +249,11 @@
 |---|---|
 | `project_inspection_items` | `inspection_type` str(8) 空（列舉同上）、`default_system_name` str(64) 空、`default_system_code` str(16) 空；`default_system_name` 由 `source_system_name` 回填（超過 64 字截斷） |
 | `template_items` | `inspection_type` str(8) 空 |
-| `template_measurement_fields`、`project_measurement_fields`、`task_snapshot_measurement_fields` | `required` bool 否預設 true；`time_role` str(8) 空；`field_type` 放寬為 `text`／`number`／`datetime`；CHECK：`time_role` 非空時 `field_type='datetime'` 且值為 `START`／`END`；`datetime` 欄 `unit` 必須為空 |
+| `template_systems` | `code` str(16) 空：`[A-Za-z0-9_-]{1,16}`，trim 後存放；唯一索引 `(lower(trim(code)))`（只對非空值），全庫不重複。範本庫維護的 API 與畫面接受與回傳 `code`，重複回 409 `template_system.code_conflict`（由 `template-system` 的下一批修訂接收條文） |
+| `template_measurement_fields`、`project_measurement_fields`、`task_snapshot_measurement_fields` | `required` bool 否預設 true；`value_format` str(8) 否預設 `PLAIN`，CHECK `PLAIN`／`DATETIME`；`time_role` str(8) 空；`field_type` 的 CHECK **不改**（維持 `text`／`number`）；CHECK：`time_role` 非空時 `value_format='DATETIME'` 且值為 `START`／`END`；`DATETIME` 時 `field_type='text'` 且 `unit` 為空 |
 
 - 既有檢查表的 `inspection_type` 回填為空：它們在各類型的挑選清單都出現，並標「請補類型」，補上後才只在該類型出現。
-- 放寬 `field_type` 的 CHECK 對 `template_measurement_fields`、`project_measurement_fields` 兩張保留表在 SQLite 需要重建。實作得擇一：（甲）關外鍵重建並逐表核對筆數（R14）；（乙）保留原 CHECK，另加欄位 `value_format`（`PLAIN`／`DATETIME`）表示日期時間。**無論哪種，API 的 `field_type` 都是 `text`／`number`／`datetime`**，實作選擇不外露；選擇與理由寫進 PR 說明。
+- 日期時間不放寬 `field_type`，改以 `value_format='DATETIME'`（搭配 `field_type='text'`）表示，所以 M1 只用 ADD COLUMN，不重建任何保留表。**API 的 `field_type` 仍是 `text`／`number`／`datetime`**：讀出時 `DATETIME` 輸出為 `datetime`，寫入時 `datetime` 存為 `text`＋`DATETIME`。
 - 專案內檢查表名稱不可重複（trim、casefold；沿用 IP-R22、R25 的服務層檢查，移至 `template-system`）；得另加資料庫唯一索引 `(project_id, lower(trim(title)))`，與 #384 併案評估。
 
 ### inspection_results（重建）
@@ -347,7 +348,7 @@
 | 代號 | 內容 | SQLite 重建 |
 |---|---|---|
 | M0 | 不是 migration：先合併「有資料的 v0.7.7 資料庫」升級測試（R15） | — |
-| M1 | 保留表加欄：`project_zones`（`floor`、`kind`、`is_active`、`WHOLE` 部分唯一索引與補列）、檢查表與範本庫項目（類型、預設系統）、三張 measurement field 表（`required`、`time_role`、`field_type` 放寬） | 視「檢查表與範本庫」節的選擇，最多 2 張保留表 |
+| M1 | 保留表加欄：`project_zones`（`floor`、`kind`、`is_active`、`WHOLE` 部分唯一索引與補列）、`template_systems.code` 與其唯一索引、檢查表與範本庫項目（類型、預設系統）、三張 measurement field 表（`required`、`value_format`、`time_role`） | 無（只 ADD COLUMN 與建索引） |
 | M2 | 任務域重置：依外鍵反序 drop 16 張，再建新結構；先過保護閘門（R13）。報告域 8 張也在此支先 drop（避免外鍵依賴），PostgreSQL 的循環外鍵 `reports.snapshot_id` 先拆或用 `DROP … CASCADE`，SQLite 先 `PRAGMA foreign_keys=OFF` | 無（只 drop／create） |
 | M3 | 報告域新結構（`report-delivery` 負責）；緊接 M2，兩者同屬 0.8.0，不單獨部署 | 無 |
 
@@ -468,7 +469,7 @@
 | 38 | POST | `/projects/{pid}/inspection-items/{item_id}:preview-change` | 預覽檢查表改動的影響 | `project_inspection_item.edit`（工程師） |
 | 39 | PATCH | `/projects/{pid}/inspection-items/{item_id}` | 修改檢查表（沿用，加套用選擇） | `project_inspection_item.edit` |
 | 40 | GET | `/projects/{pid}/workflow-summary` | 概況（重寫） | `project.read`（查閱） |
-| 41 | GET | `/projects/{pid}/intake-quantities` | 進貨數量統計 | `inspection_task.read`（查閱） |
+| 41 | GET | `/projects/{pid}/intake-quantities` | 進貨數量統計 | 明確角色清單：專案經理、專案查閱人員（Admin 放行）；工程師與查核人員 403，不用逐層包含 |
 | 42 | GET | `/field/inspection-tasks` | 我的查驗單（沿用，加欄位） | 查核人員以上 |
 | 43 | GET | `/field/inspection-tasks/{id}` | 現場單頁（沿用） | 查核人員以上 |
 | 44 | GET | `/admin/dashboard/overdue-sheets` | 管理台逾期單（取代 `overdue-plans`） | 沿用管理台權限（ADM-R59） |
@@ -485,7 +486,7 @@
   "project_id": "0d2e…77",
   "name": "避震器",
   "inspection_type": "INTAKE",
-  "system": {"code": null, "name": "空調系統"},
+  "system": {"code": "HVAC", "name": "空調系統"},
   "phase": null,
   "due_date": "2026-12-31",
   "batch": {"id": "a3c1…09", "name": "第二批進場"},
@@ -529,7 +530,7 @@
 - `PATCH zones/{id}` body 任一組 `name`、`floor`、`is_active`（沿用名稱規則）。`WHOLE` 不可改名或停用：409 `project_zone.protected`。
 - `DELETE zones/{id}`：被單引用 409 `project_zone.in_use`（`details: {"sheet_count": n}`）；`WHOLE` 409 `project_zone.protected`。
 - 批次：`GET` 回 `{"items": [{id, name, sheet_count}]}`；`POST`／`PATCH` body `{"name"}`，重名 409 `inspection_batch.name_conflict`；`DELETE` 被使用 409 `inspection_batch.in_use`。
-- `GET inspection-systems` 回 `{"items": [{"code": null, "name": "空調系統", "source": "LIBRARY"}]}`；`source` 為 `LIBRARY`、`PROJECT`（本專案單或檢查表用過）、`BOTH`；依名稱排序。單上的 `system` 可以是清單外的新名稱（trim 後 1～64 字，與清單以 casefold 比對，已存在則沿用清單的寫法）。
+- `GET inspection-systems` 回 `{"items": [{"code": "HVAC", "name": "空調系統", "source": "LIBRARY"}]}`；`code` 可為 null；`source` 為 `LIBRARY`、`PROJECT`（本專案單或檢查表用過）、`BOTH`；依名稱排序；同名只出現一筆（範本庫的代碼優先，否則取本專案最近一次用的代碼）。單上的 `system` 為 `{name, code?}`：可以是清單外的新名稱（trim 後 1～64 字，與清單以 casefold 比對，已存在則沿用清單的寫法與代碼），自由輸入時得一併填 `code`（R05）。
 
 ### 開單
 
@@ -542,7 +543,7 @@
     {
       "name": "避震器",
       "inspection_type": "INTAKE",
-      "system": {"name": "空調系統"},
+      "system": {"name": "空調系統", "code": "HVAC"},
       "checklist_id": "e1f0…4d",
       "assignee_id": "9c3d…e8",
       "due_date": "2026-12-31",
@@ -749,7 +750,7 @@
 
 ### 概況、統計、逾期
 
-`GET …/workflow-summary` 保留既有欄位 `can_apply_templates`、`can_update_companies`、`viewer_permission_codes`、`project`、`members` 計數，撤回 `plan_count` 與 `create_plan` 步驟，新增：
+`GET …/workflow-summary` 保留既有欄位 `can_apply_templates`、`can_update_companies`、`viewer_permission_codes`、`project`、`members` 計數，撤回 `plan_count` 與 `create_plan` 步驟，新增 `can_view_intake_quantities`（布林，依 R105 的角色清單；false 時畫面不顯示入口），以及：
 
 ```json
 {
@@ -902,13 +903,13 @@
 | `project_inspection_item.read`、`.edit` | 查閱人員、工程師 | 沿用 |
 | `inspection_plan.read`、`.create`、`.manage`、`.archive`、`.unarchive` | — | **撤回**（5 個） |
 
-進貨統計與批次、系統選單不另設碼（R105 用 `inspection_task.read`）。每個新碼與改名要同步：`permission_codes.json`、`services/access_summary.py`、前端權限契約檔與 `planningPermissions` 對應、`tests/services/test_permissions.py`、`tests/api/test_permission_matrix.py`、`tests/permission_conversion_fixtures.py`、`docs/intents/07-permission-model.md`（意圖 PR 負責）。舊 alembic 版本檔不改。查閱人員的讀取範圍不收窄（R94）。
+批次與系統選單不另設碼。進貨統計不用權限碼，由服務層依明確角色清單判斷（專案經理、專案查閱人員；Admin 放行），每個端點與路由守衛共用同一個判斷函式。每個新碼與改名要同步：`permission_codes.json`、`services/access_summary.py`、前端權限契約檔與 `planningPermissions` 對應、`tests/services/test_permissions.py`、`tests/api/test_permission_matrix.py`、`tests/permission_conversion_fixtures.py`、`docs/intents/07-permission-model.md`（意圖 PR 負責）。舊 alembic 版本檔不改。查閱人員的讀取範圍不收窄（R94）。
 
 ## 逾期與通知
 
 - 唯一判定入口：`overdue_sheets` 服務（取代 `overdue_plans`）：`due_date < 臺灣今天` 且 `status IN ('PENDING','IN_PROGRESS')`；`overdue_days` ＝今天減 `due_date` 的日數。清單、概況卡、管理台逾期頁、逾期彙整信共用，並提供批次函式（一頁清單的查詢數不隨張數增加，有測試）。
 - 逾期彙整信：沿用 ADM-R86 的開關、收件人（專案經理與被指派人）與每日彙整；單位由計畫改為單，每專案一段、段內列單（分項名稱、位置、預定完成日、逾期天數、連結 `/projects/{id}/sheets/{sheetId}`）。信件量會比以前多，只列未完成的逾期單。
-- 修改預定完成日不即時寄信（IP-R33 的說明改引此處）。不新增其他郵件（無派出信、無業主通知信）。
+- 修改預定完成日不即時寄信（原 IP-R33 的說明移入本條）。不新增其他郵件（無派出信、無業主通知信）。
 
 ## 前端
 
@@ -978,7 +979,7 @@
 | `/projects/:projectId/members`、`/new`、`/:userId/edit` | 成員 | 成員 | 查閱／經理 |
 | `/projects/:projectId/zones` | 位置管理 | （概況內「管理」） | 工程師 |
 | `/projects/:projectId/batches` | 批次管理 | （概況內「管理」） | 工程師 |
-| `/projects/:projectId/intake-quantities` | 進貨數量統計 | （概況內） | 查閱 |
+| `/projects/:projectId/intake-quantities` | 進貨數量統計 | （概況內，只有經理與查閱人員看得到入口） | 專案經理、專案查閱人員（明確清單） |
 
 「照這張再開」＝ `/projects/:projectId/sheets/new?from=:sheetId`（預填基本資料）。清單的篩選條件以查詢參數保存在網址（`view`、`type`、`system`、`assignee`、`q`），從概況卡進入時帶入並顯示可一鍵移除的條件列。
 
@@ -1020,17 +1021,18 @@
 | SHT-AC01 | 升級後的系統 | 呼叫任何 `inspection-plans` 端點；列出資料表、權限碼、錯誤碼、事件目錄 | 端點 404；`inspection_plans` 表、`plan_id` 欄與 5 個 `inspection_plan.*` 碼不存在；錯誤碼 `INSPECTION_PLAN_*` 不存在；計畫事件在目錄標停用 | R01 |
 | SHT-AC02 | 專案有啟用的檢查表 | 開一張單；嘗試改檢查表或類型；少填必填欄位 | 一張單恰一個檢查表；PATCH 帶 `inspection_type` 或檢查表被拒絕；缺 `name`、類型、系統回欄位錯誤 | R02、R03 |
 | SHT-AC03 | 三種類型各一張 | 開單時不帶 `phase`、帶 `phase`、`INTAKE` 帶 `phase` | `BUILD` 預設 `DURING`、`TEST` 為空、`INTAKE` 帶值 422；資料庫 CHECK 同樣擋 | R04 |
-| SHT-AC04 | 範本庫系統「空調系統」，單 A 已選用 | 範本庫把系統改名；再列系統選單 | A 的 `system.name` 不變；選單含範本庫值與專案用過的值（`source` 正確）；`system_code` 為空 | R05 |
+| SHT-AC04 | 範本庫系統「空調系統」，單 A 已選用 | 範本庫把系統改名；再列系統選單 | A 的 `system.name` 與 `system.code` 不變；選單含範本庫值與專案用過的值（`source` 正確）並回代碼 | R05 |
 | SHT-AC05 | 專案有批次「第二批」 | 新增同名（含大小寫、空白差異）；改名；刪除使用中與未使用的批次 | 重名 409 `inspection_batch.name_conflict`；改名後單顯示新名；使用中 409 `in_use`；未使用 204；批次無狀態、日期欄位 | R06 |
 | SHT-AC06 | 進料單與測試單 | 寫入數量 0、負數、4 位小數、有數量缺單位、施工單帶進場日、進料單帶介質 | 皆被拒（欄位錯誤或 `inspection_task.field_not_allowed`／`qty_invalid`）；資料庫 CHECK 同樣擋；合法值以十進位字串往返不失真 | R07 |
 | SHT-AC07 | 專案檢查表 | 設預設類型與系統；加三種型別實測欄（含 `required=false`、`time_role`）；選填欄留空後完成 | 預設值只在開單時帶入；`datetime` 欄寫入與讀回；選填欄空白不擋完成；`time_role` 只允許用在 `datetime` | R08、R09 |
 | SHT-AC08 | 一筆結果 | 查詢結果與資料列 | 同時有 `filled_by` 與 `judged_by`，目前相同；畫面不分開顯示 | R10 |
 | SHT-AC09 | 「有資料的 v0.7.7 資料庫」（SQLite、PostgreSQL 各一）含帳號、公司、專案、位置、檢查表、範本、報告樣板、操作紀錄、報告編號高水位與若干查驗單與報告 | 不設旗標升級；設 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 升級 | 前者中止且訊息提及備份、資料不變；後者成功，保留表筆數逐表相同，任務域與報告域各表為空，`audit_logs` 與 `report_sequences` 不變，既有專案各有一個 `WHOLE` 位置 | R12、R13、R15 |
-| SHT-AC10 | 同上資料庫另含檢查表與位置 | 升級；核對保留表的子表筆數 | 兩張 measurement field 表若重建，其子表（數值標準、照片需求、快照）筆數升級前後相同；外鍵檢查通過 | R14 |
+| SHT-AC10 | 同上資料庫另含檢查表與位置 | 升級；核對保留表的子表筆數 | M1 沒有重建任何保留表（只 ADD COLUMN 與建索引）；所有保留表與其子表（數值標準、照片需求等）筆數升級前後相同；外鍵檢查通過 | R14 |
 | SHT-AC11 | repo 的 CI | 檢視第一支 0.8.0 migration 的合併順序 | 升級測試先於它合併，且在 CI 兩種資料庫都執行 | R15 |
 | SHT-AC12 | 0.8.0 之後新增 migration 的 PR | 靜態檢查 | 無 drop 資料表／清空資料的語句；只用內建型別；重置 migration 的 `MAY_CHANGE_ROWS` 逐表宣告 | R16、R17 |
 | SHT-AC13 | 重置後的儲存目錄 | 執行 `check_evidence_storage` | 列出孤兒照片檔；migration 本身未刪檔 | R18 |
 | SHT-AC14 | 實測欄 `datetime` | 寫入 `2026-12-24T09:30`、`2026-12-24 09:30`、含秒或時區的值 | 第一種接受並原樣讀回；其餘 422 欄位錯誤；時間欄位 API 輸出為 UTC `Z` | R19 |
+| SHT-AC16 | 範本庫系統 X（代碼 `HVAC`）；另一系統 Y | 把 Y 的代碼設成 ` hvac `；設成空白；開單時自由輸入新系統並填 `HVAC`；自由輸入新系統填 `PIPE`；名稱同 X 不填代碼 | Y 設 ` hvac ` 409 `template_system.code_conflict`（忽略大小寫與前後空白）；空白視為未設；自由輸入填 `HVAC` 422 `system_code_conflict`；填 `PIPE` 成功並存於單上；同名不填代碼沿用 X 的 `HVAC`；單上的代碼與名稱之後不隨範本庫改動 | R05 |
 | SHT-AC15 | 單 A | 連續兩次 PATCH，第二次帶舊 `expected_row_version` | 第二次 409 `inspection_task.version_conflict` 並帶目前內容；每次變更 `row_version` 加 1 | R11、R54 |
 
 ### 開單（AC20～AC39）
@@ -1110,7 +1112,7 @@
 | SHT-AC87 | 查核人員有跨專案的單 | 讀我的查驗單 | 預設派給我，可切全部；含進度與樓層；已完成不限 14 天；有需補改善後照片的缺失時 `header.needs_after_photos` 大於 0 | R88 |
 | SHT-AC88 | 四種角色 | 登入並檢視導覽 | 專案頁籤依序為概況、查驗單、檢查表、報告、成員；全站為我的查驗單、我的專案、檢查表範本；登入落點與現行一致；經理顯示「專案經理（工地經理）」 | R89、R90 |
 | SHT-AC89 | 全部畫面 | 搜尋舊詞「任務」「查核項目」「查核項次」「分區」「取消任務」；檢視各頁頂端 | 使用者可見字串全部來自詞庫且不含舊詞（技術識別字除外）；各主要頁有這／現在／下一步三句；沒有教學導覽與自動消失的提示 | R91、R92 |
-| SHT-AC90 | 查閱人員 | 讀進度、結果、已核發報告、進貨統計 | 能力與升級前一致、沒有被收窄；沒有任何寫入入口 | R94 |
+| SHT-AC90 | 查閱人員 | 讀進度、結果、已核發報告 | 能力與升級前一致、沒有被收窄；沒有任何寫入入口 | R94 |
 | SHT-AC91 | 舊路由 | 直接開 `/planning`、`/progress`、`/inspection-items`、`/tasks` 等 | 404 頁，不轉址；程式庫中舊頁面檔與其測試已刪除，測試去向表逐檔交代 | R95 |
 
 **SHT-AC93　新外殼保留既有功能（R93）**：每列各需一個測試或一段操作證明，全部通過才算通過。
@@ -1149,23 +1151,14 @@
 | SHT-AC102 | 被單使用與未使用的位置 | 停用、恢復、刪除 | 停用後新開單選不到、既有單不受影響、寫 `active_changed`；恢復後可選；被使用者刪除 409 `in_use` 帶張數；未使用者可刪除 | R103 |
 | SHT-AC103 | 位置貼上範例 | 預覽並帶入；含重名列 | 全有全無；貼上內重名、與既有重名、與內建重名皆標錯；一次最多 100 列 | R104 |
 | SHT-AC104 | 進料單：同名同單位多張、同名不同單位、含草稿與作廢、含退貨與換貨處置、有未完成與未填數量 | 讀進貨統計 | 同名同單位加總；不同單位分列；草稿與作廢不計；`unfinished_qty`、`return_or_exchange_count`、`missing_qty_sheets` 正確；小數以 Decimal 加總無誤差；查閱人員可讀；畫面標明不是庫存 | R105、R106 |
+| SHT-AC105 | 專案經理、專案查閱人員、工程師、查核人員、Admin、非成員各一 | 讀進貨統計；讀概況 | 經理、查閱人員、Admin 200；工程師與查核人員 403；非成員 404；概況的 `can_view_intake_quantities` 對經理與查閱人員為 true、其餘 false；工程師與查核人員的畫面沒有入口、直接輸入網址得到無權限頁 | R105 |
 
 ## 待釐清
 
-撰寫時發現、本規格自行決定但需要團隊確認或留意的事項；非負責人裁定。
+撰寫時發現、尚未決定的事項；其餘設計點已由協調者依定案表裁量並寫入正文（非負責人裁定）。
 
-- **實測欄型別在 SQLite 的做法**：放寬 `field_type` CHECK 需重建兩張保留表，或改用 `value_format` 欄繞開；API 不受影響，由 migration PR 擇一並在說明寫理由（見資料段）。
-- **`system_code` 恆為空**：範本庫系統目前沒有代碼，編號代碼設定在後續版本；欄位先預留。
-- **起訖角色 `time_role`**：定案表只要求「擋結束早於開始」，未說明如何辨識哪兩欄；本規格以實測欄的 `time_role` 標示，且只在同一個檢查項目內檢核。
-- **整批復原沒有時間限制**：只看狀態與有無紀錄（等同批次刪除）。
-- **進貨統計權限**：定案表寫「專案經理與查閱人員」；權限為四層逐層包含，最低角色取查閱人員即所有成員皆可讀。要只給經理需另設權限碼。
-- **貼上開單的新批次名稱**：預覽時標「將新增批次」，確認後前端先建立批次再開單；開單失敗時批次保留（批次只是標籤）。
-- **檢查表名稱唯一的資料庫索引**：與 #384 一併評估，不是 0.8.0 必要。
-- **缺失「新增另一處」**：API 在 0.8.0 提供，畫面可後續版本補（#1140）。
-- **報告接點**：作廢守門、移出待核發報告、清單的 `report_refs`、快照鍵與雜湊來源（含類型、系統、時機、進場日、送貨單號、介質、測試壓力、不適用種類、處置、位置改名與停用）由 `report-delivery` 實作；兩份規格的函式簽章在 BE 契約 PR 一併確認。
+- **報告接點**：作廢守門、移出待核發報告、清單的 `report_refs`、快照鍵與雜湊來源（含類型、系統、時機、進場日、送貨單號、介質、測試壓力、不適用種類、處置、位置改名與停用）由 `report-delivery` 實作；兩份規格的函式簽章在後端契約 PR 一併確認。
 - **缺失待處理排序的效能**：資料量大時是否需冗餘計數欄，待實測。
-- **業主線上查驗**：`OQ-20`，不在本規格。
-- **選配報告頁欄位**（查驗申請單、送審面單）：欄位未定案，屬 `report-delivery`。
 
 ## 變更紀錄
 
