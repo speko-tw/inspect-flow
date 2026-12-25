@@ -2,6 +2,7 @@
 
 **代碼**：`ALG`　**Phase**：P2、P3、P4　**狀態**：部分凍結
 **前置規格**：`database-foundation`（UUID 主鍵、UTC 時間、`created_by` 外鍵，見 DBF-R08、DBF-R11、DBF-R14）、`domain-model`（`User`、`Role`、`ProjectMember`、目前操作者，見 DOM-R05、DOM-R14、DOM-R19～DOM-R25；帳號名稱與公司連結見 DOM-R45、DOM-R47、DOM-R53）、`api-conventions`（UUID 字串、時間格式，見 API-R06、API-R09）
+**用語**：v0.8.0 起畫面稱「任務」為「查驗單」、「分區」為「位置」、「查核項目」為「檢查表」、「取消」為「作廢」；事件代碼沿用舊名（SHT 名詞表）。查驗單的完整事件清單與四處同步要求以 [`inspection-sheet`](../inspection-sheet/spec.md) 的「操作紀錄事件」為準，本檔登記目錄與形狀。
 **引用意圖**：[PR-03](../../intents/02-principles.md#pr-03)、[PR-08](../../intents/02-principles.md#pr-08)、[PR-14](../../intents/02-principles.md#pr-14)、[KD-07](../../intents/03-decisions-and-stack.md#kd-07)、[KD-14](../../intents/03-decisions-and-stack.md#kd-14)、[KD-20](../../intents/03-decisions-and-stack.md#kd-20)、[KD-24](../../intents/03-decisions-and-stack.md#kd-24)、[KD-43](../../intents/03-decisions-and-stack.md#kd-43)、[KD-45](../../intents/03-decisions-and-stack.md#kd-45)、[KD-46](../../intents/03-decisions-and-stack.md#kd-46)、[KD-29](../../intents/03-decisions-and-stack.md#kd-29)、[04-glossary](../../intents/04-glossary.md)「稽核紀錄」
 **被擋議題**：無（[ALG-Q1](#alg-q1)、[ALG-Q3](#alg-q3)、[ALG-Q5](#alg-q5) 不擋凍結：Q1、Q3 不影響資料表；Q5 若選 B，另加一支 migration 新增可空值欄位，已凍結的欄位不變；[ALG-Q2](#alg-q2)、[ALG-Q4](#alg-q4)、[ALG-Q6](#alg-q6) 已裁定）
 **凍結範圍**：既有資料模型、事件目錄與歷史資料保留；#1071 的管理權、角色、經理轉移與專案生命週期稽核（ALG-R25～R28、R35、R36，ALG-AC19～AC22、AC26、AC33、AC35～AC37）。未列入者為草稿，其餘待決項目依各 Q 列，不阻擋逐切片交付。
@@ -20,7 +21,7 @@
 - `authentication` 的兩種事件：設定密碼、帳號被鎖（[AUT-Q6](../authentication/spec.md#aut-q6) 裁定，[#148](https://github.com/speko-tw/inspect-flow/issues/148)），見 [`authentication` 事件](#authentication-事件)；首次設定 `admin` 密碼與 `admin` 重設指令沿用 `user.password_set`（ALG-R18、ALG-R21）。
 - 帳號名稱修改與公司連結變更（含因此清空的欄位）兩種事件（DOM-R22；負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）），見[帳號與公司連結事件](#帳號與公司連結事件)。
 - 帳號停用與啟用、專案成員固定角色變更、經理轉移、管理權授予／收回、專案生命週期及資料轉換事件；範本與查核資料事件依各功能規格。
-- `ProjectZone` 新增、改名與刪除事件，依 `inspection-planning` IP-R10 登記，見[`inspection-planning` 事件](#inspection-planning-事件)。
+- 位置（`ProjectZone`）新增、改名、停用與刪除事件，依 SHT-R52、SHT-R103 登記，見[查驗單與檢查表事件](#inspection-planning-事件)。
 - 寫入時機的驗收：DOM-R22 列出的每一種變更是否寫出正確的紀錄（DOM-R22 寫明由本規格驗收）。
 - 預留：外部身分同步覆蓋基本欄位的事件（[KD-20](../../intents/03-decisions-and-stack.md#kd-20)），只保證之後不用改資料表就能套用。
 - 0.5.x 的 Admin 唯讀稽核查詢 API 與管理後台頁面，依[ALG-Q2](#alg-q2) 裁定及 [admin-dashboard](../admin-dashboard/spec.md#介面)契約實作。
@@ -123,11 +124,11 @@ PostgreSQL 在原表執行 ALTER COLUMN SET NOT NULL，升級與降級都不
 Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 索引的 migration，不限制必要的欄位 migration。
 
-### 計畫改期（#778）
+### 預定完成日變更（#778，v0.8.0 改以查驗單計）
 
 | 編號 | 需求 | 等級 | 依據 |
 |---|---|---|---|
-| ALG-R33 | 預定查完日變更**必須**在相同交易透過既有單一入口寫 `inspection_plan.completion_date_changed`（entity_type=`inspection_plan`，project_scoped）；`entity_id` 為 Plan，`before`／`after` 各包含 `planned_completion_date`，以 ISO 日期或 JSON null 表示。操作者與時間由既有入口取得。從空設定、更換及清空都記一次，相同值、失敗、回滾與建立時設定不寫改期事件；查詢事件筆數作為改期次數，不提供任何修改或刪除稽核的路徑。 | 必須 | KD-74、#778；事件碼、形狀及計數為規格設計（非負責人裁定） |
+| ALG-R33 | 查驗單預定完成日變更**必須**在相同交易透過既有單一入口寫 `inspection_task.updated`（`entity_type=inspection_task`，project_scoped；取代已停用的 `inspection_plan.completion_date_changed`）；`entity_id` 為該查驗單，`before`／`after` 各包含 `due_date`，以 ISO 日期或 JSON null 表示。操作者與時間由既有入口取得。從空設定、更換及清空都記一次，相同值、失敗、回滾與建立時設定不寫改期事件；改期次數＝`before`／`after` 含 `due_date` 的 `inspection_task.updated` 事件筆數，不提供任何修改或刪除稽核的路徑。 | 必須 | [KD-74](../../intents/03-decisions-and-stack.md#kd-74)、#778、#1302；事件碼、形狀及計數為規格設計（非負責人裁定）；SHT-R52 |
 | ALG-R34 | Report 產製 attempt 失敗時，必須在同一交易以既有單一入口寫恰好一筆 `report.generation_failed`（entity_type=`report`，`entity_id` 為新草稿 Report ID，`project_scoped=true`，`project_id` 為所屬專案）。`before` 為空；`after` 僅含 attempt ID、安全 error code，及非空時的問題 photo IDs。操作者與時間沿用共用入口；事件不得包含文件內容、儲存鍵、路徑或敏感錯誤。稽核寫入失敗時 Report、attempt 與產物同交易回滾。事件使用 `CREATED` kind 代表新增失敗紀錄，不表示 Report 產製成功。 | 必須 | RPT-R23（範圍依 #899 R2；事件欄位與 kind 為規格設計，非負責人裁定），ALG-R07～ALG-R09、ALG-R14 |
 
 ## 第一批事件
@@ -160,7 +161,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | `template_category.updated` | 改名工程類別 | `template_category` | 變更前的 `name` | 變更後的 `name` |
 | `template_category.deleted` | 刪除空工程類別 | `template_category` | `name` | 空值 |
 | `template_system.created` | 新增系統 | `template_system` | 空值 | `category_id`、`name` |
-| `template_system.updated` | 改名系統 | `template_system` | 變更前的 `name` | 變更後的 `name` |
+| `template_system.updated` | 改名系統或修改系統代碼 | `template_system` | 變更前的 `name`、`code`（只列有變動者） | 變更後的 `name`、`code`（TPL-R48） |
 | `template_system.deleted` | 刪除空系統 | `template_system` | `category_id`、`name` | 空值 |
 | `template_item.created` | 新增範本項目 | `template_item` | 空值 | `system_id`、`sequence`、`title`、`instruction`、`inspection_points` |
 | `template_item.updated` | 覆蓋範本項目 | `template_item` | 僅包含變更欄位 | 僅包含變更欄位 |
@@ -220,29 +221,32 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 - `project.created`、`project.updated` 與事件目錄其他事件一樣不得含密碼或 token（ALG-R08）。
 
 <a id="inspection-planning-事件"></a>
-## `inspection-planning` 事件
+## 查驗單與檢查表事件（原 `inspection-planning` 事件）
 
-依 `inspection-planning` IP-R03、IP-R04、IP-R10、IP-R17、IP-R20、IP-R26、IP-R34 登記 Plan／Task 與專案查核項目變更事件，包括 ProjectZone 管理、Task 地點、Task 名稱、草稿 Task 查核項目替換、刪除、取消、恢復、專案查核項目停用與恢復，以及 KD-55 選擇與修改內容。每次成功變更依下表記錄；失敗或回滾不得留紀錄，且事件須與領域變更在同一交易內寫入。欄位依 ALG-R07～ALG-R10，刪除事件保存分區名稱與所屬 Project ID，避免依賴已刪除實體。
+依 [`inspection-sheet`](../inspection-sheet/spec.md) 的 SHT-R33、R44、R52、R100～R106 與 `template-system` TPL-R37～R46 登記查驗單、位置、批次與檢查表變更事件。每次成功變更依下表記錄；失敗或回滾不得留紀錄，且事件須與領域變更在同一交易內寫入。欄位依 ALG-R07～ALG-R10，刪除事件保存名稱與所屬 Project ID，避免依賴已刪除實體。每個新事件須四處同步登記（`services/audit.py`、`release/audit-events.json`、`auditLabels.ts`、契約 fixture）。
 
 | 事件代碼 | 什麼時候寫 | `entity_type` | `before` | `after` |
 |---|---|---|---|---|
-| `inspection_plan.completion_date_changed` | 修改預定查完日（ALG-R33） | `inspection_plan` | `planned_completion_date`，日期字串或 JSON null | 修改後的日期字串或 JSON null；與 Plan 寫入同交易 |
-| `project_zone.created` | 新增專案分區 | `project_zone` | 空值 | `project_id`、`name` |
-| `project_zone.updated` | 修改分區名稱 | `project_zone` | 有變動的 `name` | 同左 |
-| `project_zone.deleted` | 刪除未被 Task 引用的專案分區 | `project_zone` | `project_id`、`name` | 空值 |
-| `inspection_task.deleted` | 硬刪除 DRAFT Task | `inspection_task` | `project_id`、`status`、`item_count`；可選 task_name 保存事件當下任務名稱 | 空值 |
-| `inspection_task.cancelled` | 取消 PENDING／IN_PROGRESS Task | `inspection_task` | 變更前 `status` | `CANCELLED`、取消原因；可選 task_name 保存事件當下任務名稱 |
-| `inspection_task.restored` | 恢復已取消 Task | `inspection_task` | `CANCELLED` | 恢復後 `status`；可選 task_name 保存事件當下任務名稱 |
-| `inspection_task.location_updated` | 修改 Task 地點 | `inspection_task` | 有變動的 `zone_id`、`location_text` | 同左；可選 task_name 保存事件當下任務名稱 |
-| `inspection_task.renamed` | 修改 Task 名稱且新舊名稱不同（名稱未變不寫） | `inspection_task` | 修改前的 `name` | 修改後的 `name` |
-| `inspection_task.items_updated` | 替換 DRAFT Task 的查核項目集合（新集合與目前相同時不寫） | `inspection_task` | 修改前的項目，格式為 `items`：`{項目 ID: 名稱}` 對照 | 修改後的項目，格式同左；可選 task_name 保存事件當下任務名稱 |
-| `project_inspection_item.created` | 依 IP-R34 直接建立專案查核項目 | `project_inspection_item` | 空值 | `project_id`、`title`；與項目及全部子結構同交易，失敗回滾 |
-| `project_inspection_item.updated` | 修改專案查核項目並選擇是否重新查核 | `project_inspection_item` | 有變動的 `title`／`instruction`，以及重新查核選擇 | 修改後欄位與重新查核選擇 |
-| `project_inspection_item.deleted` | 刪除未被任何 Task 明細引用的專案查核項目（IP-R21）；含草稿與已取消的引用一律拒絕 | `project_inspection_item` | `project_id`、`title` | 空值 |
-| `project_inspection_item.deactivated` | 停用來源項目（IP-R26）；同狀態不寫 | `project_inspection_item` | `is_active=true`、一律保留 `title` | `is_active=false`、`title` |
-| `project_inspection_item.reactivated` | 恢復來源項目（IP-R26）；同狀態不寫 | `project_inspection_item` | `is_active=false`、一律保留 `title` | `is_active=true`、`title` |
+| `inspection_task.created` | 開單（單張或批次，每張各一筆，SHT-R33） | `inspection_task` | 空值 | `creation_group_id`、批次、類型、系統、位置、狀態、`from_task_id`（有的話） |
+| `inspection_task.dispatched` | 派出 | `inspection_task` | 空值 | 派出人、指派人 |
+| `inspection_task.assigned` | 指派或改派 | `inspection_task` | 前一位指派人（清空為空值，事件須宣告該欄可空） | 後一位指派人 |
+| `inspection_task.updated` | 修改查驗單欄位（分項名稱、系統、時機、預定完成日、批次、位置等；取代 `renamed`、`location_updated`）；新舊相同不寫 | `inspection_task` | 有變動欄位的前值 | 同左的後值；預定完成日變更見 ALG-R33 |
+| `inspection_task.basics_corrected` | 完成後更正基本資料（SHT-R46） | `inspection_task` | 有變動欄位的前值 | 後值與原因 |
+| `inspection_task.checklist_applied` | 檢查表修改一起更新到未完成的單（TPL-R37） | `inspection_task` | 空值 | 檢查表、`apply_to_open_sheets`、`reinspect`、每項 `change` 摘要 |
+| `inspection_task.cancelled` | 作廢（可為已完成的單，原因必填，SHT-R43） | `inspection_task` | 作廢前 `status` | `CANCELLED`、作廢原因 |
+| `inspection_task.restored` | 恢復已作廢的單 | `inspection_task` | `CANCELLED` | 恢復後 `status` |
+| `inspection_task.deleted` | 刪除（含復原剛建立的一批，`via`＝`delete`／`undo_batch`） | `inspection_task` | `project_id`、`status`、類型、系統、位置、指派人、`started_by`、批次、`creation_group_id` | 空值 |
+| `project_zone.created`、`.updated`、`.deleted` | 新增位置、修改名稱或樓層、刪除未被引用的位置 | `project_zone` | 新增：空值；修改：有變動欄位；刪除：`project_id`、`name` | 新增：`project_id`、`name`；修改：同左；刪除：空值 |
+| `project_zone.active_changed` | 位置停用或恢復（SHT-R103） | `project_zone` | `is_active` 前值 | `is_active` 後值 |
+| `inspection_batch.created`、`.updated`、`.deleted` | 批次新增、改名、刪除 | `inspection_batch` | 改名帶前值 | 批次名稱 |
+| `project_inspection_item.created` | 直接建立檢查表（TPL-R46） | `project_inspection_item` | 空值 | `project_id`、`title`；與項目及全部子結構同交易，失敗回滾 |
+| `project_inspection_item.updated` | 修改檢查表並選擇是否一起更新與重新查核（TPL-R37） | `project_inspection_item` | 有變動的 `title`／`instruction`，以及選擇 | 修改後欄位與選擇 |
+| `project_inspection_item.deleted` | 刪除未被任何查驗單引用的檢查表（TPL-R40）；含草稿與已作廢的引用一律拒絕 | `project_inspection_item` | `project_id`、`title` | 空值 |
+| `project_inspection_item.deactivated` | 停用檢查表（TPL-R45）；同狀態不寫 | `project_inspection_item` | `is_active=true`、一律保留 `title` | `is_active=false`、`title` |
+| `project_inspection_item.reactivated` | 恢復檢查表（TPL-R45）；同狀態不寫 | `project_inspection_item` | `is_active=false`、一律保留 `title` | `is_active=true`、`title` |
+| `inspection_plan.completion_date_changed`、`inspection_task.items_updated`、`inspection_task.renamed`、`inspection_task.location_updated` | **停用**：保留在目錄並標「停用」，不再產生；歷史資料仍可顯示 | — | — | — |
 
-`inspection_task.location_updated` 的 `zone_id` 與 `location_text` 可為空值，以表達移除分區或補充文字。`inspection_task.items_updated` 的 `items` 用 `{項目 ID: 名稱}` 對照而非陣列，因為 ALG-R10 會把陣列排序，元素為物件時無法比較；對照表同時保留 ID 與名稱且不依賴順序。Task 刪除、取消、恢復、地點修改、名稱修改、草稿 Task 查核項目替換及專案查核項目修改、刪除、停用與恢復事件，均須與對應資料變更在同一交易內寫入；草稿 Task 查核項目替換失敗或回滾時不留事件。`project_inspection_item.updated` 每次都記錄重新查核選擇；未改變的標準文字欄位不重複記錄。
+`inspection_task.updated` 與 `inspection_task.assigned` 的位置、指派人欄位可為空值，以表達移除位置或清空指派。查驗單的建立、派出、指派、修改、更正、套用、作廢、恢復與刪除，以及位置、批次與檢查表的變更事件，均須與對應資料變更在同一交易內寫入。`project_inspection_item.updated` 每次都記錄選擇；未改變的標準文字欄位不重複記錄。
 
 <a id="completion-validation-事件"></a>
 ## `completion-validation` 事件
@@ -438,7 +442,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 | 編號 | 條件與操作 | 預期結果 | 需求 |
 |---|---|---|---|
-| ALG-AC32 | 建立日期、空轉日期、改期、相同值重送、清空、無權限／封存失敗、注入稽核失敗或 rollback | 僅三次成功變更各一筆，保留前後日期／操作者／時間／專案；回滾不留主資料或稽核；主管改期數一致，前端白話呈現日期前後值。 | ALG-R33 |
+| ALG-AC32 | 建立日期、空轉日期、改期、相同值重送、清空、無權限／封存失敗、注入稽核失敗或 rollback | 僅三次成功變更各一筆 `inspection_task.updated`，保留前後日期／操作者／時間／專案；回滾不留主資料或稽核；主管改期數一致，前端白話呈現日期前後值 | ALG-R33 |
 | ALG-AC34 | 產製 attempt 分別因 View Model、快照序列化／保存、缺／壞照片、PDF 轉換或 Storage 失敗；另注入 AuditLog 寫入失敗 | 每個產製失敗且 AuditLog 可寫時恰有一筆 project-scoped `report.generation_failed`，Report entity ID、操作者、project ID、空 `before` 及安全 `after` 欄位正確，無文件內容或路徑；失敗 attempt 同時持久存在，且沒有可下載或被預覽欄位引用的半成品。若 Storage 清理失敗，須記錄可診斷 UUID，並由 `integrity_report` 辨識孤兒檔。AuditLog 寫入失敗時 Report、attempt、事件及產物皆回滾 | ALG-R34、RPT-R23、RPT-AC26 |
 
 ### 專案直接建立稽核驗收（#1065）
@@ -574,3 +578,6 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | `report.template_version_removed` | 未啟用樣板版本建立移除 tombstone；entity_id 為版本 | null | template_id、template_name、version、replacement_version_id（可空）、affected_report_count |
 
 契約同步 `release/audit-events.json`，由報告 API 與公開稽核契約測試驗證。
+
+
+- 範圍變更（意圖 #1302，v0.8.0）：事件目錄由 `inspection-planning` 事件改為查驗單與檢查表事件；新增 `inspection_task.created／dispatched／assigned／updated／basics_corrected／checklist_applied`、`project_zone.active_changed`、`inspection_batch.*`，`inspection_task.cancelled／restored／deleted` 補欄位，停用 `inspection_plan.completion_date_changed` 等四個舊事件；ALG-R33 改以 `inspection_task.updated` 記預定完成日變更；`template_system.updated` 加 `code` — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)

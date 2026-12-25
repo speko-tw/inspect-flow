@@ -184,7 +184,7 @@ T13 純前端沿用事件目錄：只列變動且認得的欄位，既有帳號�
 
 ## #717 專案查核項目停用與恢復
 
-事件目錄補 `project_inspection_item.deactivated`、`project_inspection_item.reactivated`（IP-R26）；與來源項目 `is_active` 轉換同交易，before／after 含 `is_active` 與 `title`，同狀態重送不寫事件，稽核失敗連同旗標回滾。
+事件目錄補 `project_inspection_item.deactivated`、`project_inspection_item.reactivated`（TPL-R45，原 IP-R26）；與來源項目 `is_active` 轉換同交易，before／after 含 `is_active` 與 `title`，同狀態重送不寫事件，稽核失敗連同旗標回滾。
 
 - 前端 `auditLabels` 補兩個事件的白話名稱，並由 `auditLabels.test.ts` 驗證。
 - 依 `backend/tests/api/test_project_item_activation.py` 與完整 `make check` 驗收（IP-AC26）；不新增 migration。
@@ -234,3 +234,10 @@ API 成功後查驗事件恰一筆、對象及操作者／專案皆正確；失�
 驗收需以摘要與明細 API 對照每位操作者筆數，覆蓋同時間游標、AND 篩選、Admin-only 與 GET 無寫入；前端驗證篩選／返回 URL 狀態、刪除狀態不洩露 UUID、對象快照與桌面／手機版面。此計畫列出規格要求與 AC 映射，不代表尚未執行的視覺檢查或完整 gate 已通過。
 
 #922 R1：`project.updated` 公司設定前後保留 `companies`、`company_names` 與 `company_revision`，名稱採事件發生當時快照；公開目錄與 service 白名單同步。UI 差異表逐角色顯示當時名稱，不以現存公司查詢覆蓋歷史，修訂不作主要摘要。
+
+
+## v0.8.0 對照（#1302）
+
+歷史任務與 #778 的 InspectionPlan 日期工作不改寫。v0.8.0 的事件目錄調整（新增查驗單事件、位置停用、批次事件，停用四個舊事件，預定完成日改記 `inspection_task.updated`）由 [`inspection-sheet` 計畫](../inspection-sheet/plan.md)的 T7（事件目錄與權限碼一次定義，四處同步）承接；對應規則為 ALG-R33 與「查驗單與檢查表事件」表，驗收為 ALG-AC32。
+
+- 範圍變更（#1302，v0.8.0）：新增本節 — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)
