@@ -21,6 +21,7 @@ import {
 
 import { fetchCurrentUser } from '../../auth/api'
 import { onSignedOut, onUserRemembered } from '../../auth/sessionMemory'
+import { SESSION_EXPIRED_EVENT } from '../../http'
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import type {
   UploadEntry,
@@ -90,9 +91,12 @@ export function UploadQueueRoot({
   useEffect(() => {
     const stopSignedOut = onSignedOut(store.reset)
     const stopRemembered = onUserRemembered(store.bindUser)
+    // 任何地方收到 401（登入逾時）：暫停佇列，重新登入後續傳；不清空。
+    window.addEventListener(SESSION_EXPIRED_EVENT, store.suspend)
     return () => {
       stopSignedOut()
       stopRemembered()
+      window.removeEventListener(SESSION_EXPIRED_EVENT, store.suspend)
     }
   }, [store])
   return (

@@ -112,6 +112,22 @@ export function countUploads(
 const USER_CHANGED_MESSAGE =
   '目前登入的帳號和拍這些照片時不同，照片先不送出，仍留在這個畫面。請改回原本的帳號後按「手動重送」。'
 
+/** 登入逾時時掛在照片上的說明（與 `evidence/messages.ts` 的 401 同文）。 */
+const SESSION_MESSAGE = '登入狀態已失效，請重新登入後再上傳。'
+
+/**
+ * 送出前發現不能送（暫停中、登入逾時、帳號不符）。以 401 的 `HttpError`
+ * 表示，重試機制就不會把它當成可重試的失敗。
+ */
+class HeldError extends HttpError {
+  readonly userMessage: string
+  constructor(userMessage: string) {
+    super(401)
+    this.name = 'HeldError'
+    this.userMessage = userMessage
+  }
+}
+
 export interface UploadQueueOptions {
   /**
    * 查目前登入的使用者 id；沒登入回 null，查不到（斷線等）就丟錯。
@@ -132,6 +148,7 @@ export function createUploadQueueStore(
   let closed = false
   // 登入逾時或帳號不符：暫停，不再啟動新的上傳，直到重新登入或手動重送。
   let held = false
+  let heldMessage = SESSION_MESSAGE
   let owner: string | null = null
   let identityCheck: Promise<'ok' | 'session' | 'mismatch'> | null = null
 
@@ -186,20 +203,19 @@ export function createUploadQueueStore(
       const { uploadPhoto, canResend, uploadFailureMessage } =
         pendingDeps instanceof Promise ? await pendingDeps : pendingDeps
       if (controller.signal.aborted) return
-      const identity = checkIdentity()
-      const who = identity ? await identity : 'ok'
-      if (controller.signal.aborted) return
-      if (who !== 'ok') {
-        hold(
-          localId,
-          who === 'session'
-            ? uploadFailureMessage(new HttpError(401))
-            : USER_CHANGED_MESSAGE,
-        )
-        return
-      }
       const result = await sendWithRetry(
-        () => uploadPhoto(entry.taskId, request, controller.signal),
+        async () => {
+          // 每一次實際送出前（含自動重試、維護恢復後）都確認：佇列沒被
+          // 暫停，且目前登入的人還是照片的主人。
+          if (held) throw new HeldError(heldMessage)
+          const identity = checkIdentity()
+          const who = identity ? await identity : 'ok'
+          if (controller.signal.aborted)
+            throw new DOMException('Aborted', 'AbortError')
+          if (who === 'session') throw new HeldError(SESSION_MESSAGE)
+          if (who === 'mismatch') throw new HeldError(USER_CHANGED_MESSAGE)
+          return uploadPhoto(entry.taskId, request, controller.signal)
+        },
         {
           signal: controller.signal,
           onRetry: (retry) => patch(localId, { status: 'retrying', retry }),
@@ -232,6 +248,10 @@ export function createUploadQueueStore(
           'Photo upload rejected:',
           errorDetailStrings(result.error.details),
         )
+      }
+      if (result.error instanceof HeldError) {
+        hold(localId, result.error.userMessage)
+        return
       }
       if (result.error instanceof HttpError && result.error.status === 401) {
         // 登入逾時：整個佇列暫停；這一張可重送，重新登入後自動續傳。
@@ -275,6 +295,7 @@ export function createUploadQueueStore(
   function close() {
     closed = true
     held = false
+    heldMessage = SESSION_MESSAGE
     waiting.length = 0
     for (const record of records.values()) {
       record.controller?.abort()
@@ -284,22 +305,38 @@ export function createUploadQueueStore(
     if (snapshot.length > 0) publish()
   }
 
-  /** 暫停整個佇列，並把這一張標成可重送、等重新登入後續傳。 */
+  /** 把一張還沒送出的照片標成可重送，等重新登入或手動重送後續傳。 */
+  function park(localId: string, message: string) {
+    const record = records.get(localId)
+    if (!record) return
+    record.resumeOnLogin = true
+    const index = waiting.indexOf(localId)
+    if (index >= 0) waiting.splice(index, 1)
+    patch(localId, { status: 'failed', retry: MAX_AUTO_RETRIES, message })
+  }
+
+  /**
+   * 暫停整個佇列：這一張與所有還沒開始的照片都標成可重送並說明原因，
+   * 不讓後面的照片一張張去撞同一個問題。
+   */
   function hold(localId: string, message: string) {
     held = true
-    const record = records.get(localId)
-    if (record) record.resumeOnLogin = true
-    patch(localId, { status: 'failed', retry: MAX_AUTO_RETRIES, message })
+    heldMessage = message
+    park(localId, message)
+    for (const id of [...waiting]) park(id, message)
   }
 
   /** 解除暫停並讓因暫停而失敗的照片重新排隊（同冪等鍵）。 */
   function resume() {
     held = false
-    for (const [localId, record] of records) {
-      if (!record.resumeOnLogin) continue
-      record.resumeOnLogin = false
-      // 先前就該送的，排在還沒開始的照片前面。
-      schedule(localId, true)
+    const parked = [...records]
+      .filter(([, record]) => record.resumeOnLogin)
+      .map(([localId]) => localId)
+    // 先前就該送的，依原順序排在還沒開始的照片前面。
+    for (const localId of parked.reverse()) {
+      const record = records.get(localId)
+      if (record) record.resumeOnLogin = false
+      schedule(localId, true, false)
     }
     pump()
   }
@@ -324,14 +361,18 @@ export function createUploadQueueStore(
     }
   }
 
-  function schedule(localId: string, front = false) {
+  function schedule(localId: string, front = false, pumpNow = true) {
     const record = records.get(localId)
     if (closed || !record || record.controller || waiting.includes(localId))
       return
+    if (held) {
+      park(localId, heldMessage)
+      return
+    }
     if (front) waiting.unshift(localId)
     else waiting.push(localId)
     patch(localId, { status: 'waiting', message: '' })
-    pump()
+    if (pumpNow) pump()
   }
 
   return {
@@ -431,6 +472,10 @@ export function createUploadQueueStore(
       const wasHeld = held
       owner = userId
       if (wasHeld) resume()
+    },
+    suspend() {
+      // 別處收到 401（登入逾時）：沒開始的照片先停，進行中的自己會結束。
+      hold('', SESSION_MESSAGE)
     },
     reset,
     open,

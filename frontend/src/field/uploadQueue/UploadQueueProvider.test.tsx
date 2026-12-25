@@ -24,6 +24,12 @@ import {
   rememberUser,
   resetSessionMemory,
 } from '../../auth/sessionMemory'
+import { SESSION_EXPIRED_EVENT } from '../../http'
+import {
+  checkHealth,
+  enterMaintenance,
+  resetMaintenance,
+} from '../../maintenance/maintenanceState'
 import {
   UploadQueueRoot,
   UploadQueueUser,
@@ -668,6 +674,74 @@ describe('登入逾時與換人（401、多分頁）', () => {
     await waitFor(() => expect(probe.totals.failed).toBe(1))
     expect(calls).toHaveLength(0)
     expect(views['task-a'].uploads[0].message).toContain('重新登入')
+  })
+})
+
+describe('每一次實際送出前都重驗帳號', () => {
+  it('自動重試的退避期間換人：不再送出，照片留著可重送', async () => {
+    vi.useFakeTimers()
+    upload.mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<Tree />)
+    act(() => views['task-a'].enqueue(draft('a-1')))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(upload).toHaveBeenCalledTimes(1)
+    // 第一次失敗後正在退避；此時另一分頁換了人。
+    session.id = 'user-2'
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expect(upload).toHaveBeenCalledTimes(1)
+    const [entry] = views['task-a'].uploads
+    expect(entry.status).toBe('failed')
+    expect(entry.message).toContain('帳號')
+  })
+
+  it('維護期間換人：恢復後不送出', async () => {
+    const fetchMock = vi.fn(async () => Response.json({}))
+    vi.stubGlobal('fetch', fetchMock)
+    enterMaintenance('maintenance', 30)
+    upload.mockResolvedValue(uploadedPhoto())
+    render(<Tree />)
+    act(() => views['task-a'].enqueue(draft('a-1')))
+    await waitFor(() =>
+      expect(views['task-a'].uploads[0].status).toBe('paused'),
+    )
+    session.id = 'user-2'
+    try {
+      await act(() => checkHealth())
+      await waitFor(() =>
+        expect(views['task-a'].uploads[0].status).toBe('failed'),
+      )
+      expect(upload).not.toHaveBeenCalled()
+      expect(views['task-a'].uploads[0].message).toContain('帳號')
+    } finally {
+      resetMaintenance()
+    }
+  })
+
+  it('別處收到 401（登入逾時事件）：沒開始的照片先停，同一人重登續傳', async () => {
+    const calls = deferred()
+    const page = render(<Tree />)
+    act(() => {
+      views['task-a'].enqueue(draft('a-1'))
+      views['task-a'].enqueue(draft('a-2'))
+      views['task-a'].enqueue(draft('a-3'))
+    })
+    await waitFor(() => expect(calls).toHaveLength(2))
+    act(() => {
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+    })
+    expect(views['task-a'].uploads.map((e) => e.status)).toEqual([
+      'sending',
+      'sending',
+      'failed',
+    ])
+    act(() => page.getByText('to-admin').click())
+    await act(async () => calls[0].resolve())
+    await waitFor(() => expect(calls).toHaveLength(3))
+    expect(calls[2].key).toBe('a-3')
   })
 })
 

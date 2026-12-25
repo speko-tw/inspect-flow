@@ -1,0 +1,25 @@
+/*
+ * 登出確認框掛在頁首個人選單裡時，選單的「按鈕一律用內文色」規則
+ * （`.app-header-personal-menu button`）會蓋掉危險按鈕的文字色與
+ * 懸停底色，淺色與深色模式的「仍要登出」都變得難讀。這裡只把確認框
+ * 裡的危險按鈕還給它自己的配色。
+ */
+.app-header-personal-menu
+  .confirm-box-danger
+  .confirm-box-actions
+  button.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-danger);
+}
+
+@media (hover: hover) {
+  .app-header-personal-menu
+    .confirm-box-danger
+    .confirm-box-actions
+    button.btn-danger:hover:not(:disabled) {
+    background: var(--danger-hover);
+    border-color: var(--danger-hover);
+    color: var(--on-danger);
+  }
+}

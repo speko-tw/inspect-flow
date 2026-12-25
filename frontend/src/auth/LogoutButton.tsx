@@ -15,6 +15,7 @@ import { logout } from './api'
 import { useCurrentUser } from './useCurrentUser'
 import { NAV_LABELS } from '../layout/navigationLabels'
 import { ConfirmBox } from '../ui/ConfirmBox'
+import './logoutConfirm.css'
 
 const ERROR_MESSAGE = '登出失敗，請再試一次。'
 

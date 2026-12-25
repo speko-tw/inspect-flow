@@ -102,6 +102,11 @@ export interface UploadQueueStore {
    * 同一位：因登入逾時或帳號不符而暫停的佇列接著送（沿用原冪等鍵）。
    */
   bindUser(userId: string): void
+  /**
+   * 登入逾時（別處收到 401）：暫停，沒開始的照片標成可重送；之後
+   * 同一位使用者重新登入或手動重送時續傳。
+   */
+  suspend(): void
   /** 主動登出：中止並清空，也忘掉是誰的。 */
   reset(): void
   /** 開始接受與送出（掛載時）。 */
