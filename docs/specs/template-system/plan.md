@@ -56,7 +56,7 @@ T1～T20 的條文是各歷史 issue／PR 的實作範圍記錄；其舊授權�
 - **專案列表授權影響**：範本管理員跨專案瀏覽需調整既有 `/api/v1/projects` 授權；T2 應與 `domain-model`／projects 契約對齊並驗證其他呼叫者。
 - **歷史全系統角色模型**：T1/T2 當時使用的 `SystemRoleAssignment`／`template_admin` 不屬現行授權；新任務依四角色與範本管理權契約執行，不新增舊角色指派路由或跨專案內容權。範本管理權授撤稽核依 TPL-R09 與 audit-log 現行事件目錄。
 - **待決 direct-save**：專案內存為範本入口及 POST API 的保留範圍／門檻待負責人裁定；不影響既定讀取、套用、建議及審核工作，也不授予舊範本管理員能力。
-- **專案副本與任務快照界線**：專案副本欄位及修改後作廢／重查／更正流程由 P4 `inspection-planning` 定義；T4、T6 只依本規格處理套用複製與來源名稱／時間，不依賴 KD-56。
+- **專案副本與任務快照界線**：專案副本欄位及修改後套用到未完成查驗單的流程由 TPL-R37 與 `inspection-sheet` 定義；T4、T6 只依本規格處理套用複製與來源名稱／時間，不依賴 KD-56。
 - **照片欄位與證據類型**：MVP 只收照片且照片無張數上限；MVP 不建立 `TEXT` Evidence 類型。
 - **分類名稱唯一性**：名稱先去除前後空白，再以不分大小寫的方式於相同父層比較；T1 依此規則建立與驗證唯一性約束。
 - **資料複製完整性**：套用整個系統須涵蓋分類、項目、項次、檢查標準及照片需求；使用交易確保複製完整或全數回滾，依架構基準 §12.3–12.7 與 KD-47。
@@ -88,7 +88,7 @@ T1～T20 的條文是各歷史 issue／PR 的實作範圍記錄；其舊授權�
 ## 考慮過但沒採用的做法
 
 - **把全系統角色模型交由其他規格**：KD-49 已裁定全系統角色機制與專案角色、`is_admin` 並存且互相獨立；`domain-model` 目前沒有此實體，本規格負責定義範本管理員及其角色／指派模型，避免依賴不存在的模型。
-- **把專案副本與任務需求快照合併**：KD-55 已把作廢／重查／更正流程交給 P4；本規格仍定義 0.3.x 最小 `ProjectInspectionItem`，避免範本覆蓋語意改寫任務既有需求。
+- **把專案副本與任務需求快照合併**：KD-55 已把修改檢查表後的處理交給查驗單規格（TPL-R37、SHT-R48）；本規格仍定義 0.3.x 最小 `ProjectInspectionItem`，避免範本覆蓋語意改寫任務既有需求。
 - **替查核範本保留版本表**：與 KD-03、PR-04 的現行裁定相反；專案套用副本承接快照，任務快照仍在建立任務時產生。
 - #432 新增 `error.fields`：T11、T12 與 TPL-AC26、TPL-AC27 只涵蓋範本 API 與範本編輯器；其他 API 與畫面之後逐步採用，不在本計畫。
 
@@ -105,7 +105,7 @@ T1～T20 的條文是各歷史 issue／PR 的實作範圍記錄；其舊授權�
 
 ### W-P1c 審查修正（#435）
 
-- IP-R22／TPL-R27 與 ADM-R28／AC27 一致：純改名才有隱含預設；其他內容改變時未選不可存；草稿不詢問。
+- TPL-R41／TPL-R27 與 ADM-R28／AC27 一致：純改名只問是否一起更新未完成單；涉及標準或記錄方式時未選不可存（TPL-R37）。
 - 刪除提示明確說明保留紀錄與草稿刪除的解除方式，取消不解除引用。
 - 舊資料已有同名時，正規化標題未變的編輯仍可成功；新增 API 與 PostgreSQL 重用驗收。
 - 存為範本持來源 `FOR SHARE` 到複製及稽核完成；PostgreSQL 以固定交錯及 `pg_stat_activity` 驗證兩種先後均互斥：先存完整複製、先刪回 404。
@@ -231,7 +231,7 @@ T1～T20 的條文是各歷史 issue／PR 的實作範圍記錄；其舊授權�
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|---|
-| T22 | 配合 IP T17 放寬來源欄位；確認來源為空的項目仍依既有規則存為範本、提議及核准；不改範本管理／使用授權 | `backend/app/models/template_system.py`、共用項目序列化；`backend/tests/api/test_project_item_creation.py` 的存入與提議整合驗收；必要時修正 `services/project_templates.py`／`template_suggestions.py`，migration 只由 IP T17 新增一支 | IP-R34、IP T17；既有 TPL-R26、TPL-R29～R36 | TPL-AC44、IP-AC37 | #1065 |
+| T22 | 配合 #1065 放寬來源欄位；確認來源為空的項目仍依既有規則存為範本、提議及核准；不改範本管理／使用授權 | `backend/app/models/template_system.py`、共用項目序列化；`backend/tests/api/test_project_item_creation.py` 的存入與提議整合驗收；必要時修正 `services/project_templates.py`／`template_suggestions.py`，migration 只由當時的 inspection-planning T17 新增一支 | TPL-R46（原 IP-R34）、#1065；既有 TPL-R26、TPL-R29～R36 | TPL-AC44、SHT-AC09 | #1065 |
 | T23 | 依 TPL-R18／TPL-R22，範本建立／修改與專案查核項目新增／修改頁收到含多個 `error.fields` 的 422 時，展開所有出錯項次並聚焦第一個錯誤；展開只由 422 事件觸發，輸入即時驗證不得改變卡片狀態；手動收合後編輯其他項次仍保持收合，新 422 即使錯誤 key 相同仍重新展開。建議修改頁已由 `SuggestionContentEditor` 回傳所有出錯項次索引，沿用既有展開機制，不改該頁 | `frontend/src/admin/templates/TemplateItemEditor.tsx`、`TemplatesPage.tsx`、`TemplatesPage.test.tsx`、`frontend/src/admin/projectItems/ProjectItemCreatePage.tsx`、`ProjectItemCreatePage.test.tsx`、`ProjectItemChangePage.tsx`、`ProjectItemChangePage.test.tsx`、本計畫 | TPL-R18、TPL-R22 | TPL-AC20、TPL-AC27；三頁測多項次 422 展開、首錯焦點及輸入期間狀態穩定；修改頁另測即時驗證，範本頁測相同 keys 的新 422 再展開 | #1129 |
 
 驗證完整項次、文字／數值標準、欄位綁定及照片需求複製；來源四欄仍為 null，複製後內容獨立；SQL migrations 以 SQLite 與 PostgreSQL 執行並保留既有套用來源。前端留待 #1054 後另單處理。
@@ -269,3 +269,17 @@ T1～T20 的條文是各歷史 issue／PR 的實作範圍記錄；其舊授權�
 協調者判斷，可推翻，非負責人裁定：共用項次編輯器以必填 replacePoints 寫回整批項次，範本庫、專案修改及範本建議修改／審核均接入；不得只更新照片草稿卻遺失項次。兩個漏接入口由頁面測試驗證新增項次與實際儲存 payload，並同步範本庫手冊。
 
 驗收先留各意見 RED，再以相關元件／頁面測試及真後端 Chrome 375／1280 驗證；完整 gate 交 CI，不新增 migration 或稽核事件。
+
+
+## v0.8.0 檢查表與查驗單接點（#1302）
+
+接收 `inspection-planning` 移來的條文（TPL-R37～R47、TPL-AC47～AC61）與新增的系統代碼、預設類型與預設系統（TPL-R48～R49、TPL-AC62～AC63）。實作任務由 [`inspection-sheet` 計畫](../inspection-sheet/plan.md)統一排程，本計畫不另開任務：
+
+| 規則 | 由哪個 SHT 任務實作 |
+|---|---|
+| TPL-R37～R39、R49（修改檢查表、套用到未完成單、識別保留、預設類型與實測欄新屬性） | T12（後端）、T22（編輯器） |
+| TPL-R40～R45（刪除、改名、停用與同名檢查） | T12、T21 |
+| TPL-R46、R47（直接建立、表格與卡片輸入、貼上） | T12、T22 |
+| TPL-R48（範本庫系統代碼） | T5（欄位與索引）、T16（維護 API 與畫面） |
+
+- 範圍變更（#1302，v0.8.0）：新增本節，TPL 既有任務與 Proof 不變 — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)

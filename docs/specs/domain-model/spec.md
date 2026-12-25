@@ -3,8 +3,8 @@
 **代碼**：`DOM`　**Phase**：P1、P3、P4、P6、P8　**狀態**：部分凍結
 **前置規格**：`database-foundation`（UUID 主鍵、業務編號、建立與修改紀錄等共通結構，見 DBF-R11～DBF-R14）、`api-conventions`（UUID 字串 ID、UTC 時間格式）
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-08](../../intents/02-principles.md#pr-08)、[PR-18](../../intents/02-principles.md#pr-18)、[KD-07](../../intents/03-decisions-and-stack.md#kd-07)、[KD-15](../../intents/03-decisions-and-stack.md#kd-15)、[KD-17](../../intents/03-decisions-and-stack.md#kd-17)、[KD-19](../../intents/03-decisions-and-stack.md#kd-19)～[KD-29](../../intents/03-decisions-and-stack.md#kd-29)、[KD-43](../../intents/03-decisions-and-stack.md#kd-43)～[KD-46](../../intents/03-decisions-and-stack.md#kd-46)、[KD-78](../../intents/03-decisions-and-stack.md#kd-78)、[權限表](../../intents/07-permission-model.md#permission-table)、[部分凍結](../../specs/README.md#partial-freeze)
-**被擋議題**：本次新增的 ProjectZone／Plan／Task 凍結範圍無開工門檻阻擋；KD-61、KD-62 已依負責人裁定（#542，2026-10-13 確認）分別記錄於 KD-61、KD-62。其他仍為草稿的實體依其責任範圍受 KD-75、G-07 等未決議題影響，見[其他實體](#draft-others)與下方門檻比對表；本次不判定 Evidence 是否可凍結。
-**凍結範圍**：`ProjectCompany`／`ProjectCompanySet`（DOM-R84、DOM-AC83；依 #917 定稿，隨本 PR 合併納入），`InspectionPlan.planned_completion_date`（DOM-R83、DOM-AC82；依 #778），`ProjectInspectionItem.is_active`（DOM-R79、DOM-AC78；只改來源項目的新選用旗標，不涉及 Evidence／Report 門檻）、`User`（業務欄位、帳號名稱、`is_admin`、`is_system`、身分同步來源預留欄位（供既有外部認證整合及歷史／遷移相容，不代表本系統內外部人員分類或現行授權旗標））、`Company`（名稱、啟用狀態及 DOM-R80～R82 的選填報告資料／Logo，以及 DOM-R48、R80 的廠商代碼、ERP 廠商代號、備註）、`CompanyContact`、`Company.work_scope` 承接工項純文字（DOM-R85～R91、DOM-AC84～AC91；依 #1023 第一階段，#1034、#1088）、`Role`、`ProjectMember`、`Project` 業務欄位，以及初始化指令、認證前的操作者、字串欄位的長度及格式、稽核紀錄的寫入範圍、固定角色指派介面、`ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯與 `Task Requirement Snapshot`（DOM-R01～DOM-R36、DOM-R40～DOM-R77、DOM-R92～DOM-R94、DOM-AC01～DOM-AC76、DOM-AC92～DOM-AC105（固定角色、三管理權及 P1／P3 分期，見 DOM-R19～DOM-R22、DOM-R92；專案成員數口徑依 #286 見 DOM-R77）；其中已被取代或已撤回的條目見各條，不在凍結範圍）。`Evidence`、`Evidence Variant`、`Result`、`Report` 等其餘實體依各自門檻維持草稿
+**被擋議題**：本次新增的 ProjectZone／查驗單 凍結範圍無開工門檻阻擋；KD-61、KD-62 已依負責人裁定（#542，2026-10-13 確認）分別記錄於 KD-61、KD-62。其他仍為草稿的實體依其責任範圍受 KD-75、G-07 等未決議題影響，見[其他實體](#draft-others)與下方門檻比對表；本次不判定 Evidence 是否可凍結。
+**凍結範圍**：`ProjectCompany`／`ProjectCompanySet`（DOM-R84、DOM-AC83；依 #917 定稿，隨本 PR 合併納入），`ProjectInspectionItem.is_active`（DOM-R79、DOM-AC78；只改來源項目的新選用旗標，不涉及 Evidence／Report 門檻）、`User`（業務欄位、帳號名稱、`is_admin`、`is_system`、身分同步來源預留欄位（供既有外部認證整合及歷史／遷移相容，不代表本系統內外部人員分類或現行授權旗標））、`Company`（名稱、啟用狀態及 DOM-R80～R82 的選填報告資料／Logo，以及 DOM-R48、R80 的廠商代碼、ERP 廠商代號、備註）、`CompanyContact`、`Company.work_scope` 承接工項純文字（DOM-R85～R91、DOM-AC84～AC91；依 #1023 第一階段，#1034、#1088）、`Role`、`ProjectMember`、`Project` 業務欄位，以及初始化指令、認證前的操作者、字串欄位的長度及格式、稽核紀錄的寫入範圍、固定角色指派介面、`ProjectZone`、`Inspection Task`、Task 地點、Task 項目關聯與 `Task Requirement Snapshot`（DOM-R01～DOM-R36、DOM-R40～DOM-R77、DOM-R92～DOM-R94、DOM-AC01～DOM-AC76、DOM-AC92～DOM-AC105（固定角色、三管理權及 P1／P3 分期，見 DOM-R19～DOM-R22、DOM-R92；專案成員數口徑依 #286 見 DOM-R77）；其中已被取代或已撤回的條目見各條，不在凍結範圍）。`Evidence`、`Evidence Variant`、`Result`、`Report` 等其餘實體依各自門檻維持草稿
 
 **本 PR 生命週期條文**：DOM-R43、DOM-R94～R95、DOM-AC106～AC107 依 [#1076 負責人裁定](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)，本 PR 合併後納入凍結範圍；未來實作須新增 migration。
 
@@ -24,7 +24,7 @@
   - 建立內建 `admin` 的初始化指令，以及既有資料的回填規則。
   - 登入功能完成前，Service 層取得「目前操作者」的規則。
   - `Project` 的業務欄位：依 [KD-39](../../intents/03-decisions-and-stack.md#kd-39)，見 [`Project` 業務欄位](#project-business-fields)。
-  - `ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯與 `Task Requirement Snapshot`（DOM-R56～DOM-R58、DOM-AC51～DOM-AC53）。
+  - `ProjectZone`、`Inspection Task`、Task 地點、Task 項目關聯與 `Task Requirement Snapshot`（DOM-R56～DOM-R58、DOM-AC51～DOM-AC53）。
 - 草稿（本次不凍結，不拆任務）：
   - `Template Item`、`Evidence Requirement`、`Evidence`、`Evidence Variant`、`Result`、`Report` 等其餘實體依各自開工門檻維持草稿，見[其他實體](#draft-others)（`Evidence`、`Evidence Variant` 的欄位由 [`field-evidence`](../field-evidence/spec.md) 定義，`Result` 由 `completion-validation` 定義）；`Inspection Template` 由 `template-system` 定義。0.6.x `Template Suggestion` 及其不可變修訂／審核／狀態歷程由 [template-system 專節](../template-system/spec.md#template-suggestions)定義，與正式範本分離，不新增 Template Version；只引用既有 User／Project／專案項目識別，不改本規格其他實體或凍結範圍。依據：[負責人 #314 版本留存裁定](https://github.com/speko-tw/inspect-flow/issues/314#issuecomment-6231403803)。
 
@@ -48,7 +48,7 @@
 - 專案工程師、專案經理或 Admin 可修改專案資料。只有 Admin 或具有跨專案管理權者可建立專案；跨專案管理權本身不授予專案成員身分或專案內容權限，建立時仍須指定經理。
 - `/api/v1/me/projects` 只列登入者實際參與的專案。Admin 沒有 ProjectMember 時也得到空列表；固定顯示「我的專案」入口不代表可讀取全部專案內容。全部專案管理入口另依 Admin 或跨專案管理權顯示。
 - 跨專案管理者可查看管理台允許的進度數字、異常與任務清單，不可因此讀取照片、查核結果或加入他人專案。人員／公司管理由 Admin 或人員管理權執行；重設臨時密碼、授予／收回 Admin、授予／收回管理權及帳號操作紀錄僅 Admin 可執行。
-- 專案工程師被指派任務後，能在「我的任務」看到任務並完成查核；候選資格與建立／修改指派的操作者權限分開判斷。
+- 專案工程師被指派任務後，能在「我的查驗單」看到任務並完成查核；候選資格與建立／修改指派的操作者權限分開判斷。
 
 ## 需求
 
@@ -75,7 +75,7 @@
 | DOM-R46 | `User` **必須**具備基本欄位：帳號名稱 `username`（DOM-R45）、email `email`、中文姓名 `name_zh`、英文姓名 `name_en`、公司 `company_id`（外鍵指向 `Company`）、部門 `department`、地點 `location`、工號 `employee_no`（定義見 DBF-R12，唯一性見 DBF-R13、DOM-R47）、啟用狀態 `is_active`。`username`、`is_active` 在資料庫層不可空值（NOT NULL）；`email`、`name_zh` 在資料庫層**允許**空值，另加 CHECK：`is_system = true`、`deleted_at IS NOT NULL`，或 email 與 name_zh 都不為空值；只有內建帳號或已刪除識別列可空值，普通未刪除帳號仍不可空。刪除列另須 `is_active=false`；`name_en`、`company_id`、`department`、`location`、`employee_no` 允許空值，其中後三者只有在 `company_id` 有值時才能有值（DOM-R47）。內建帳號（`is_system = true`）是例外：`email` 允許空值，且公司、部門、地點、工號、中文姓名、英文姓名都必須為空值（DOM-R50）。NOT NULL 與上述 CHECK 由資料庫約束保證；其餘跨欄位的約束（沒有公司就不能填三個欄位、內建帳號公司與姓名為空）用資料庫 CHECK 或寫入前檢查，由計畫選擇，但**必須**涵蓋所有經 ORM model 的寫入（比照 DOM-R31）。`is_active` 未指定時為 `true`；建立時 `username`、`email`、`name_zh` 都**必須**由呼叫端提供（內建帳號除外） | 必須；應（欄位名） | [KD-46](../../intents/03-decisions-and-stack.md#kd-46)、[KD-45](../../intents/03-decisions-and-stack.md#kd-45)；`is_active` 預設啟用為負責人裁定（[DOM-Q7](#dom-q7)，[#127](https://github.com/speko-tw/inspect-flow/issues/127)，2026-09-26）；公司可選、英文姓名選填、工號與部門與地點跟著公司：負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）；跨欄位約束的寫法交計畫選擇是本規格的推導，理由同 DOM-R31 | DOM-AC33、DOM-AC40 |
 | DOM-R47 | 人員最多連結一家公司，得沒有；`employee_no`、`department`、`location` 在 `company_id` 為空值時**必須**為空值。本系統帳號換公司或解除連結（`company_id` 改為空值）時，Service 層**必須**在同一次修改內清空這三個欄位，並寫稽核紀錄（DOM-R22）；同一次修改若明確提供新的值，則保留新值。`employee_no` 在同一家公司內**必須**唯一，不同公司得相同；沒有公司的人沒有工號，不受這條約束；由資料庫約束保證。外部帳號的公司與這三個欄位依 DOM-R04，不能人工修改 | 必須 | [KD-46](../../intents/03-decisions-and-stack.md#kd-46)；負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）：不一定屬於公司、連結前不能填、換公司或解除時清空並寫稽核、工號同公司內唯一；「同一次修改提供新值則保留」是本規格的判讀，已由負責人確認（見 [DOM-Q9](#dom-q9)） | DOM-AC38、DOM-AC39；清空的稽核由 `audit-log` 驗收 |
 | DOM-R78 | `User.appearance` **必須**為不可空值字串，僅允許 `system`、`light`、`dark`，ORM 與資料庫預設 `system`。migration 回填所有既有帳號為 `system`，保留原資料與外鍵；DB CHECK 拒絕 null 以外的非法值，NOT NULL 拒絕 null。此欄位是本人偏好，不加入管理他人帳號的寫入欄位，讀寫 API 依 AUT-R55；修改紀錄依 PR-08，不新增 audit event | 必須 | [#515](https://github.com/speko-tw/inspect-flow/issues/515)、[最終導覽指示](https://github.com/speko-tw/inspect-flow/issues/515#issuecomment-6250057575)；範圍變更依[負責人同意](https://github.com/speko-tw/inspect-flow/issues/515#issuecomment-6370968608)於同一 PR 落地 | DOM-AC77 |
-| DOM-R79 | `ProjectInspectionItem.is_active` 為不可空 Boolean，ORM／資料庫預設 true；既有項目由一支 migration 全部啟用，不重建項目、不更動任務、Snapshot 或其外鍵。旗標僅控制新選用與編輯，狀態操作、保留與稽核依 IP-R23～IP-R26。 | 必須 | [負責人指示（#717）](https://github.com/speko-tw/inspect-flow/issues/717)；[實作細節](https://github.com/speko-tw/inspect-flow/issues/717#issuecomment-6397735011)，細節為規格設計（非負責人裁定）；PR-03、PR-04 | DOM-AC78 |
+| DOM-R79 | `ProjectInspectionItem.is_active` 為不可空 Boolean，ORM／資料庫預設 true；既有項目由一支 migration 全部啟用，不重建項目、不更動任務、Snapshot 或其外鍵。旗標僅控制新選用與編輯，狀態操作、保留與稽核依 TPL-R42～TPL-R45（`template-system`）。 | 必須 | [負責人指示（#717）](https://github.com/speko-tw/inspect-flow/issues/717)；[實作細節](https://github.com/speko-tw/inspect-flow/issues/717#issuecomment-6397735011)，細節為規格設計（非負責人裁定）；PR-03、PR-04 | DOM-AC78 |
 
 | 編號 | 需求 | 強度 | 依據 | 驗收 |
 |---|---|---|---|---|
@@ -126,7 +126,7 @@
 |---|---|---|---|---|
 | DOM-R19 | 專案成員每個專案恰有一個固定角色：專案查閱人員、專案查核人員、專案工程師或專案經理。角色依此順序逐層包含；高階角色包含低階角色能力，不得多角色並存、合併權限或以權限聯集授權。 | 必須 | #1071 | DOM-AC14 |
 | DOM-R20 | 固定角色定義只讀，系統提供上述四個角色；不得提供自訂角色新增、改名、刪除、權限集合或角色範本管理。 | 必須／不得 | #1071 | DOM-AC14、DOM-AC47 |
-| DOM-R21 | 單一專案角色決定該專案權限；專案查核人員以上（含工程師、經理）具有被指派候選、我的任務可見與執行查核資格。規劃、派出及調整指派的操作者須為專案工程師以上。 | 必須 | #1071 四角色逐層包含；候選資格含專案工程師與經理、工程師完成查核：負責人裁定（2026-12-15，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7720731381)；[KD-78](../../intents/03-decisions-and-stack.md#kd-78)） | 由 inspection-planning、field-ui 驗收 |
+| DOM-R21 | 單一專案角色決定該專案權限；專案查核人員以上（含工程師、經理）具有被指派候選、我的查驗單可見與執行查核資格。規劃、派出及調整指派的操作者須為專案工程師以上。 | 必須 | #1071 四角色逐層包含；候選資格含專案工程師與經理、工程師完成查核：負責人裁定（2026-12-15，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7720731381)；[KD-78](../../intents/03-decisions-and-stack.md#kd-78)） | 由 inspection-planning、field-ui 驗收 |
 | DOM-R22 | 權限與角色變更必須寫稽核紀錄；包括固定角色指派、專案成員新增／移除、全域管理權授予／收回及專案生命週期操作。稽核資料模型及事件內容由 audit-log 定義。 | 必須 | KD-29；#1071；事件細節由 audit-log 驗收 | 由 audit-log 驗收 |
 | DOM-R23 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限）。原規定：Service 層應能算出一個 `Role` 的影響範圍（持有它的 `ProjectMember` 筆數與涉及的不重複 `User` 人數），供修改或刪除前顯示。四個固定角色唯讀，不再有角色的修改或刪除，這條隨之撤回。 | 撤回 | 原依據：[PR-18](../../intents/02-principles.md#pr-18)、[KD-26](../../intents/03-decisions-and-stack.md#kd-26)；撤回依據：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071) | 原驗收：DOM-AC17（同樣撤回） |
 | DOM-R24 | **已被取代**（已取消，沒有取代條目，[#259](https://github.com/speko-tw/inspect-flow/issues/259)）。原規定：替 `kind = customer` 的 `Company` 所屬人員指派「有修改能力」的角色時，功能規格必須顯示確認提示、但不阻擋，Service 層提供「有修改能力」的判斷（角色的權限代碼中只要有一個動作不是 `read` 就算）；公司不再有類型，這個提示與判斷一併取消，沒有取代條目。 | 已取代 | 原依據（已取消）：負責人決定（#63，2026-09-26）；判斷規則為負責人裁定（[DOM-Q3](#dom-q3)，[#123](https://github.com/speko-tw/inspect-flow/issues/123)，2026-09-27）：規則簡單，寧可多提醒一次；讀取的動作一律寫成 `read` 為負責人裁定（[PR #205](https://github.com/speko-tw/inspect-flow/pull/205#issuecomment-5851837293)，2026-09-27），見 DOM-R35；取代依據：負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29） | 原驗收：DOM-AC26（判斷）；確認提示由提供指派操作的功能規格驗收（已隨取代條文改寫） |
@@ -189,26 +189,26 @@
 | DOM-R43 | `Project` 建立後**必須**直接可用，供內業建立查核工項，**不要求**額外的啟用步驟；`Project` **必須**有生命週期狀態，依序為進行中、結案、封存，建立時為進行中，既有專案由 migration 回填為進行中。其他參與單位（承攬／送審等）**不**列為建立 `Project` 的必填欄位，待上線後依需求調整；選填專案相關公司依 DOM-R84 管理，不改變建立時可留空的規則；`company_role` 是本公司自己在專案的角色，不屬於「其他參與單位」，不受此限（DOM-R76）。驗收依 DOM-AC31、DOM-AC106。 | 必須 | [負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)；[KD-39](../../intents/03-decisions-and-stack.md#kd-39) |
 | DOM-R44 | `Project` 字串欄位的長度上限：`project_code` 32（沿用 DOM-Q1 的暫定值，[#121](https://github.com/speko-tw/inspect-flow/issues/121#issuecomment-5845332305)，**待確認**）、`name` 128、`client_name` 128、`site_location` 256；超過上限的值**必須**被拒絕。`name`、`client_name`、`site_location` 不限格式；長度的算法與檢查方式見 DOM-R31 | 必須 | `project_code` 依 [DOM-Q1](#dom-q1)（[#121](https://github.com/speko-tw/inspect-flow/issues/121)）暫定、待確認；`name`、`client_name`、`site_location` 是本規格依 DOM-R28（`User`）、DOM-R29（`Company`）的既有長度慣例推導的暫定值，intents 未定，見 PR 說明 |
 
-### Plan／Task 與需求快照（部分凍結）
+### 查驗單與需求快照（部分凍結）
 
-本次凍結 Plan、Task、Task 項目關聯及 Task Requirement Snapshot 的資料模型基線。業務狀態與行為依 `state-machines` 的凍結範圍；本節只定義領域關聯與歷史資料責任。未明確由意圖裁定的欄位結構均為**規格設計（非負責人裁定）**。
+本次凍結查驗單（`Inspection Task`，v0.8.0 起直接屬於專案、不再有查核計畫）、Task 項目關聯及 Task Requirement Snapshot 的資料模型基線。業務狀態與行為依 `state-machines` 的凍結範圍；開單、動作矩陣與欄位明細見 [`inspection-sheet`](../inspection-sheet/spec.md)；本節只定義領域關聯與歷史資料責任。未明確由意圖裁定的欄位結構均為**規格設計（非負責人裁定）**。
 
 | 編號 | 需求 | 強度 | 依據 | 驗收 |
 |---|---|---|---|---|
-| DOM-R56 | `Inspection Plan` **必須**關聯一個 `Project`；`Inspection Task` **必須**關聯一個 Plan。Plan 與 Task 各自以 UUID 識別並沿用 `database-foundation` 的共通建立、修改欄位。Task 另有可空、含時區的 `dispatched_at`；首次由 `DRAFT` 派送時記錄伺服器時間，之後狀態轉換不得變更。新建 `DRAFT` 的值為空。新增欄位的 migration 對既有非 `DRAFT` Task 以 `created_at` 近似回填，既有 `DRAFT` 保持空值。Task 的狀態與 Plan 衍生狀態依 [state-machines](../state-machines/spec.md#凍結範圍與阻擋議題)；關聯欄位、外鍵、時間回填及刪除約束為規格設計（非負責人裁定） | 必須 | [PR-01](../../intents/02-principles.md#pr-01)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)；`dispatched_at` 與歷史回填依 #416 維護者裁定；欄位與約束為規格設計（非負責人裁定） | DOM-AC51、DOM-AC54 |
-| DOM-R57 | 一筆 Task **得**包含一筆以上的專案查核項目；系統**必須**以明確的 Task 項目關聯保存每筆項目對應的 `ProjectInspectionItem`，並為每筆關聯保存建立任務當時的 `Task Requirement Snapshot`。Snapshot 必須能保留當時需求並可追溯標準變更；KD-55 的作廢與文字更正依 `inspection-planning`，不得以目前項目內容靜默覆寫既有歷史。關聯與 Snapshot 的表格／子表及精確欄位為規格設計（非負責人裁定） | 必須；得（多項目） | [PR-04](../../intents/02-principles.md#pr-04)、[KD-55](../../intents/03-decisions-and-stack.md#kd-55)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)；表示法為規格設計（非負責人裁定） | DOM-AC52 |
-| DOM-R58 | `ProjectZone` **必須**屬於一個 `Project`，名稱最多 128 字元（沿用 `Project.name` 的暫定上限），先去除名稱前後空白並保存，trim 後不得為空，再以 Unicode casefold 比對，於專案內唯一；空名稱拒絕、名稱長度與正規化算法是**規格設計（非負責人裁定）**。`Inspection Task` **得**關聯一個 `ProjectZone` 並**得**保存補充地點文字；分區與 Task 所屬 Project 必須相同。專案已有分區時建立 Task 必須選一區；無分區時 Task 不得有 `zone_id`。Task 引用中的分區不得刪除。名稱的資料庫唯一約束作法由 T1 選擇，並受 DOM-R34 的 SQLite ASCII 限制；Service 層仍**必須**執行名稱正規化及唯一性檢查。分區管理 API 與細節由 `inspection-planning` 定義。 | 必須／得／不得 | [KD-40](../../intents/03-decisions-and-stack.md#kd-40)、[KD-58](../../intents/03-decisions-and-stack.md#kd-58)；技術細節為規格設計（非負責人裁定） | DOM-AC53 |
+| DOM-R56 | `Inspection Task`（查驗單）**必須**直接關聯一個 `Project`，不再有 `Inspection Plan`（[KD-82](../../intents/03-decisions-and-stack.md#kd-82)）。查驗單以 UUID 識別並沿用 `database-foundation` 的共通建立、修改欄位；另有可空、含時區的 `dispatched_at`，首次由 `DRAFT` 派送時記錄伺服器時間，之後狀態轉換不得變更，新建 `DRAFT` 的值為空。查驗單的欄位（分項名稱、類型、系統、時機、預定完成日、批次、位置、進料與測試專用欄位）、狀態與批次表見 [`inspection-sheet`](../inspection-sheet/spec.md) 的資料段與 SHT-R01～R11；狀態依 [state-machines](../state-machines/spec.md#凍結範圍與阻擋議題)。關聯欄位、外鍵及刪除約束為規格設計（非負責人裁定）。 | 必須 | [PR-01](../../intents/02-principles.md#pr-01)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-82](../../intents/03-decisions-and-stack.md#kd-82)；`dispatched_at` 依 #416 維護者裁定；欄位與約束為規格設計（非負責人裁定） | DOM-AC51、DOM-AC54 |
+| DOM-R57 | 一張查驗單**必須**恰有一張檢查表（`ProjectInspectionItem`，SHT-R02）；系統**必須**以明確的 Task 項目關聯（`TaskInspectionItem`，內部結構，一張單恆有一筆）保存單與檢查表的對應，並保存建立任務當時的 `Task Requirement Snapshot`。Snapshot 必須能保留當時需求並可追溯標準變更；KD-55 的舊結果標示與文字更正依 [`inspection-sheet`](../inspection-sheet/spec.md) SHT-R48 與 `template-system` TPL-R37，不得以目前項目內容靜默覆寫既有歷史。關聯與 Snapshot 的表格／子表及精確欄位為規格設計（非負責人裁定） | 必須 | [PR-04](../../intents/02-principles.md#pr-04)、[KD-55](../../intents/03-decisions-and-stack.md#kd-55)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)；表示法為規格設計（非負責人裁定） | DOM-AC52 |
+| DOM-R58 | `ProjectZone`（位置）**必須**屬於一個 `Project`，名稱最多 128 字元，先去除前後空白並保存，trim 後不得為空，再以 Unicode casefold 比對，於專案內唯一；名稱長度與正規化算法是**規格設計（非負責人裁定）**。位置新增選填樓層 `floor`（不從名稱推測）、種類 `kind`（`ZONE`、`WHOLE`）與停用旗標 `is_active`；每個專案恰有一個內建 `WHOLE`「跨區／整棟」，不可改名、停用或刪除（SHT-R100、R101）。`Inspection Task` **得**關聯至多一個 `ProjectZone` 並**得**保存補充地點文字 `location_text`；位置與查驗單所屬 Project 必須相同。是否必選依類型：施工單**必須**選位置，進料與測試單選填（SHT-R27，修改 [KD-40](../../intents/03-decisions-and-stack.md#kd-40)、[KD-58](../../intents/03-decisions-and-stack.md#kd-58)「有分區必選一個」）。被查驗單引用的位置不得刪除（回 409，建議停用，SHT-R103）；已停用的位置新開單選不到，既有單不受影響。名稱的資料庫唯一約束作法由計畫選擇，並受 DOM-R34 的 SQLite ASCII 限制；Service 層仍**必須**執行名稱正規化及唯一性檢查。位置管理 API 與細節由 [`inspection-sheet`](../inspection-sheet/spec.md) 定義。 | 必須／得／不得 | [KD-40](../../intents/03-decisions-and-stack.md#kd-40)、[KD-58](../../intents/03-decisions-and-stack.md#kd-58)、[KD-82](../../intents/03-decisions-and-stack.md#kd-82)；技術細節為規格設計（非負責人裁定） | DOM-AC53 |
 
 <a id="draft-others"></a>
 ### 其他實體（草稿）
 
-`ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯及 `Task Requirement Snapshot` 由本次加入凍結範圍（DOM-R56～DOM-R58、DOM-AC51～DOM-AC53）；`Evidence`、`Evidence Variant` 與照片的項次對應由 [`field-evidence`](../field-evidence/spec.md) 定義（草稿，欄位與關聯以該規格為準）；`Result` 與改善登記由 `completion-validation` 規格定義（草稿）；`Report`、版本、產製嘗試、快照、樣板、樣板版本、勾選保存、公司角色映射與照片引用的欄位一律由 [`report-delivery`](../report-delivery/spec.md) 定義，本規格只保留交接引用；其餘 `Template Item`、`Evidence Requirement` 依各自門檻維持草稿。`Inspection Template` 由 `template-system` 定義且不版本化（KD-03）。
+`ProjectZone`、`Inspection Task`、Task 地點、Task 項目關聯及 `Task Requirement Snapshot` 由本次加入凍結範圍（DOM-R56～DOM-R58、DOM-AC51～DOM-AC53）；`Evidence`、`Evidence Variant` 與照片的項次對應由 [`field-evidence`](../field-evidence/spec.md) 定義（草稿，欄位與關聯以該規格為準）；`Result` 與改善登記由 `completion-validation` 規格定義（草稿）；`Report`、版本、產製嘗試、快照、樣板、樣板版本、勾選保存、公司角色映射與照片引用的欄位一律由 [`report-delivery`](../report-delivery/spec.md) 定義，本規格只保留交接引用；其餘 `Template Item`、`Evidence Requirement` 依各自門檻維持草稿。`Inspection Template` 由 `template-system` 定義且不版本化（KD-03）。
 
 ### 預定查完日（#778）
 
 | 編號 | 需求 | 等級 | 依據 | 驗收 |
 |---|---|---|---|---|
-| DOM-R83 | `InspectionPlan.planned_completion_date` **必須**為可空的 DATE；預設及既有資料為空，不從 Project 日期或建立時間推算。只保存人工日期，不保存逾期旗標或天數；Plan 狀態仍依 DOM-R56／IP-R06 衍生。 | 必須 | KD-74；#778 | DOM-AC82 |
+| DOM-R83 | **已撤回**（v0.8.0 取消查核計畫層，`InspectionPlan.planned_completion_date` 不再存在）。預定完成日改為查驗單的選填 `due_date`，只保存人工日期、不保存逾期旗標或天數，逾期判定見 SHT-R86 與 [KD-74](../../intents/03-decisions-and-stack.md#kd-74)。編號保留，不重複使用。 | 撤回 | [KD-74](../../intents/03-decisions-and-stack.md#kd-74)、[KD-82](../../intents/03-decisions-and-stack.md#kd-82) | DOM-AC82 |
 | DOM-R84 | ProjectCompany／ProjectCompanySet 保存專案與公司角色集合、唯一角色鍵及 revision CAS；GET 限專案查閱人員以上或 Admin；PUT 與獨立候選查詢限專案工程師以上或 Admin，三種管理權本身不授予讀寫。此門檻依 #922 最新開工前整理，屬協調者判斷，可推翻。公司關係不授權。角色鍵為 owner、contractor、supervisor、designer、project_manager，每案每角色至多一家公司，同公司可有多角色。結案仍可修改，封存不可修改但可讀，封存由專案生命週期共用交易守門拒絕。公司停用／永久退場不移除或改寫既有 ProjectCompany，不遞增其集合 revision；公司自己的來源版本依實際生命週期變更更新，草稿仍依既有 revision／stale 守門。GET 保留已停用／已刪除公司的既有關係、狀態與必要報告欄位。整批 PUT 只對新增或改變的 (role_key, company_id) 檢查公司是否啟用且未刪除；原對應未變者允許保留，不因既有公司已停用／已刪除而使保存失敗，不得藉原引用把公司新增到其他角色。移除關係或真正改值才沿 CAS 遞增集合 revision 並同交易稽核；無變更不遞增。Company 實體刪除只限從未引用分支，ProjectCompany FK 保留引用安全，不作拒絕永久退場的業務門檻；不得 cascade 工程關係。 | 必須；角色門檻為協調者判斷，可推翻 | #917；[公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623) | DOM-AC83、AC99、AC105 |
 
 <a id="deletion-contract"></a>
@@ -258,11 +258,11 @@
 | 專案經理設定 | 不另設資料表，技術表示待設計 | 每專案需有一位專案經理成員；最後一位經理保護（DOM-R65、DOM-R67） | 凍結業務契約 |
 | `Project` | UUID 主鍵、`project_code`（得重複，DBF-R13）、建立與修改紀錄（DBF-R11～DBF-R14） | 必填業務欄位（含 `company_role`）、選填業務欄位、重複查詢介面、字串長度（`project_code` 暫定 32、待確認）（DOM-R40～DOM-R44、DOM-R76） | 凍結 |
 | `ProjectCompanySet`／`ProjectCompany` | `ProjectCompanySet.project_id` 同時為 PK/FK、保存 revision（初值 0）；`ProjectCompany` UUID、`project_id`、`role_key`、`company_id` 與建立／修改紀錄 | 每專案關係集合版本及公司角色關係；`UNIQUE(project_id, role_key)`；Company 永久退場保留引用、不 cascade；整案刪除沿專案既定策略；僅集合真正變更交易遞增 revision（DOM-R84） | 定稿（#917；隨本 PR 合併凍結） |
-| `Inspection Plan` | UUID 主鍵與建立／修改紀錄（database-foundation） | 與 Project 的關聯（DOM-R56） | 凍結 |
-| `Inspection Task` | UUID 主鍵與建立／修改紀錄（database-foundation） | 與 Plan 的關聯及選填地點（DOM-R56、DOM-R58） | 凍結 |
-| `ProjectZone` | UUID 主鍵與建立／修改紀錄（database-foundation） | 所屬 Project、專案內名稱唯一性（DOM-R58） | 凍結 |
+| `Inspection Plan` | （v0.8.0 撤回） | 取消查核計畫層，由查驗單直接屬於 Project（DOM-R56、[KD-82](../../intents/03-decisions-and-stack.md#kd-82)） | 撤回 |
+| `Inspection Task` | UUID 主鍵與建立／修改紀錄（database-foundation） | 與 Project 的關聯及選填位置（DOM-R56、DOM-R58） | 凍結 |
+| `ProjectZone` | UUID 主鍵與建立／修改紀錄（database-foundation） | 所屬 Project、專案內名稱唯一性、樓層、種類、停用旗標（DOM-R58） | 凍結 |
 | Task 項目關聯 | — | Task 與 `ProjectInspectionItem` 多項目關聯（DOM-R57） | 凍結 |
-| Task 地點 | — | 選用分區及補充文字（DOM-R58） | 凍結 |
+| Task 地點 | — | 選用位置及補充文字（DOM-R58） | 凍結 |
 | `Task Requirement Snapshot` | — | 每項 Task 項目的建立時需求及歷史責任（DOM-R57） | 凍結 |
 | Report 及交付實體 | — | 欄位與關聯由 [`report-delivery`](../report-delivery/spec.md) RPT-R20 定義；本規格不重複定義 | 草稿（G-07 部分裁定） |
 | 其他實體 | — | 見[其他實體](#draft-others) | 草稿 |
@@ -285,29 +285,29 @@
 上述 #538 的模組權限、委派、權限組合及僅屬歷史模型，不屬本規格現行實體或 P3 授權契約；本次依 #1071 固定角色與三管理權重建，不以這些歷史資料新增現行資料表。
 
 <a id="projectzone-plan-task-門檻比對"></a>
-### ProjectZone、Plan／Task 開工門檻比對
+### ProjectZone、查驗單開工門檻比對
 
 | 實體 | 門檻與原文理由／選項比對 | 結論與理由 |
 |---|---|---|
-| `Inspection Plan` | interval 歸屬（KD-36）涉及 Plan：A 將未來 interval 放 Template，B 放 Plan 輸入；KD-36 已裁定 MVP 無 interval，故不納入 Plan 欄位。架構基準 §13.1 的儲存鍵範例路徑（KD-32、PR-02）含 `project_id` UUID，僅引用 Project，不改 Plan 欄位或規則；Task 儲存鍵路徑中的 `task_id` UUID 僅引用 Task，也不改 Plan。KD-61 的照片流程由負責人裁定（#542，2026-10-13 確認），見 KD-61；KD-34 由負責人依 #92 裁定不設獨立核可且報表一律使用內業版（KD-34、KD-35），當時比對：缺圖時能否出報表及圖片選用細節仍未定；現況：圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，缺圖時能否出報表仍未定；KD-62 的刪除與保留政策另依負責人裁定（#542，2026-10-13 確認），見 KD-62；KD-75 是 Report 狀態；G-07 是 Report Snapshot 時點及版次；KD-54 是 Result 欄位，均未要求改 Plan 本身。KD-56 明列 Plan 狀態；已裁定規則依 KD-42／KD-56，剩餘狀態表示依 state-machines 規格設計明示。 | KD-36 的 MVP interval 欄位被明確排除；KD-32 的 `project_id`／`task_id` 只作 ID 引用，其餘門檻沒有改 Plan 欄位的選項。KD-56 有關，業務裁定與技術設計分開列明，不宣稱未裁定為負責人裁定。 |
-| `ProjectZone` | KD-75、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-56、KD-61、KD-62）都未涉及分區欄位；KD-58 已裁定專案可選分區及名稱唯一規則。 | 凍結 `ProjectZone` 的 Project 關聯、專案內名稱唯一性及 Task 引用限制；名稱長度與 trim/casefold 算法為規格設計（非負責人裁定）。 |
-| `Inspection Task` | interval 歸屬議題（KD-36）原文點名 Task，討論未來 interval 的歸屬／快照，但 KD-36 排除 MVP interval。架構基準 §13.1 的儲存鍵範例路徑（KD-32、PR-02）含 `<task_id>`；此 UUID 外鍵只引用 Task，依 README 規則 1「只用 ID 引用」例外，不改 Task 本身欄位或約束。KD-61 照片流程由負責人裁定（#542，2026-10-13 確認），見 KD-61；KD-34 由負責人依 #92 裁定不設獨立核可、報表一律使用內業版（KD-34、KD-35），當時比對：缺圖與圖片選用細節仍未定；現況：圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，缺圖時能否出報表仍未定；KD-62 刪除／保留政策另依負責人裁定（#542，2026-10-13 確認），見 KD-62。以上均未要求 Task 欄位或狀態改動；KD-75／G-07 僅 Report 狀態與 Report Snapshot。任務完成判定依賴 Result 資料（KD-54）與伺服器端覆核（PR-01、PR-16）；Result 與完成所需資料已由 KD-54 裁定，狀態轉換及伺服器覆核由 state-machines 負責。KD-56 明列 Task 狀態與更正例外；KD-58 裁定 Task 地點由選用分區與補充文字組成，MVP 有分區時必選、無分區時只填補充文字。 | 凍結 Task 對 Plan 關聯、地點欄位及需求 IP-R02～R10；KD-58 對分區及地點已有依據，分區／Task 同專案約束及欄位表示由規格設計收斂。KD-32 的 `task_id` 僅為 UUID 引用；完成所需資料依 KD-54，Task 狀態行為另由 state-machines 定義。其他 Evidence／Report／Result 門檻不改 Task 定義。 |
+| `Inspection Plan` | v0.8.0 取消查核計畫層，實體撤回（DOM-R56、[KD-82](../../intents/03-decisions-and-stack.md#kd-82)）；原門檻比對隨之失效，不再適用。 | 無需比對 |
+| `ProjectZone` | KD-75、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-56、KD-61、KD-62）都未涉及分區欄位；KD-58 已裁定專案可選分區及名稱唯一規則。 | 凍結 `ProjectZone` 的 Project 關聯、專案內名稱唯一性、樓層／種類／停用旗標及 Task 引用限制；名稱長度與 trim/casefold 算法為規格設計（非負責人裁定）。 |
+| `Inspection Task` | interval 歸屬議題（KD-36）原文點名 Task，討論未來 interval 的歸屬／快照，但 KD-36 排除 MVP interval。架構基準 §13.1 的儲存鍵範例路徑（KD-32、PR-02）含 `<task_id>`；此 UUID 外鍵只引用 Task，依 README 規則 1「只用 ID 引用」例外，不改 Task 本身欄位或約束。KD-61 照片流程由負責人裁定（#542，2026-10-13 確認），見 KD-61；KD-34 由負責人依 #92 裁定不設獨立核可、報表一律使用內業版（KD-34、KD-35），當時比對：缺圖與圖片選用細節仍未定；現況：圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，缺圖時能否出報表仍未定；KD-62 刪除／保留政策另依負責人裁定（#542，2026-10-13 確認），見 KD-62。以上均未要求 Task 欄位或狀態改動；KD-75／G-07 僅 Report 狀態與 Report Snapshot。任務完成判定依賴 Result 資料（KD-54）與伺服器端覆核（PR-01、PR-16）；Result 與完成所需資料已由 KD-54 裁定，狀態轉換及伺服器覆核由 state-machines 負責。KD-56 明列 Task 狀態與更正例外；KD-58 裁定 Task 地點由位置與補充文字組成；v0.8.0 起位置依類型必選或選填（KD-82、SHT-R27）。 | 凍結查驗單對 Project 的關聯與地點欄位（DOM-R56、R58）；KD-58 對位置及地點已有依據，分區／Task 同專案約束及欄位表示由規格設計收斂。KD-32 的 `task_id` 僅為 UUID 引用；完成所需資料依 KD-54，Task 狀態行為另由 state-machines 定義。其他 Evidence／Report／Result 門檻不改 Task 定義。 |
 | Task 項目關聯 | interval 歸屬議題（KD-36）：未來 interval 可能進 Snapshot，但不裁定關聯方式；MVP 不設 interval。KD-32 的照片版本模型由負責人依 #90 裁定（KD-32）；KD-61 的現場編輯與上傳流程、KD-62 的刪除與保留政策分別由負責人裁定（#542，2026-10-13 確認），見 KD-61、KD-62；KD-34 由負責人依 #92 裁定不設獨立核可、報表一律用內業版，當時比對：缺圖能否出報表與每項圖片選用細節仍未定；現況：圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，缺圖能否出報表仍未定。上述議題均未要求 Task 項目關聯。KD-75／G-07 與 KD-54 分別處理 Report 狀態／快照與 Result 欄位；沒有要求關聯表改動。KD-56／KD-55 明確要求標準變更影響特定項目，且負責人已裁定一個 Task 得含多項目。 | 凍結以明細關聯表達多項目與項目級變更的資料責任；表／子表表示法為規格設計。門檻其他選項不要求 Task 項目關聯變更。 |
 | `Task Requirement Snapshot` | interval 歸屬議題（KD-36）原文直接問 interval 要不要快照、兩種歸屬立場尚有未來分歧；KD-36 排除 MVP interval。KD-32 的照片版本模型由負責人依 #90 裁定（KD-32）；KD-61 的上傳與編輯流程及 KD-62 的刪除與保留政策分別由負責人裁定（#542，2026-10-13 確認）（KD-61、KD-62），影響 Snapshot 所參照的 Evidence 歷史，不改 Snapshot 建立時需求。KD-34 由負責人依 #92 裁定不設獨立核可、報表一律使用內業版（KD-34、KD-35）；當時比對：缺圖能否出報表與每項圖片選用細節仍未定；現況：圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，缺圖能否出報表仍未定。KD-75／G-07 的「為什麼要先決定」與選項原文限於 Report 狀態及 Report 自己的快照時點／DRAFT 覆寫；KD-54 是 Result 欄位。KD-03、PR-04 規定建立 Task 時必須有需求快照，KD-55 的修改、更正及作廢歷史依其裁定；新舊標準資料表示列規格設計。 | 凍結建立 Task 時保存需求與不靜默改寫歷史；interval 不進 MVP Snapshot。KD-32、KD-61、KD-34、KD-62、KD-54 與 KD-75、G-07 不改 Snapshot 業務欄位；KD-56 沒有涵蓋的資料表示維持規格設計（非負責人裁定）。 |
 
-### Plan／Task 開工門檻逐項比對
+### 查驗單開工門檻逐項比對
 
 | 門檻項 | 狀態 | 依據 | 是否阻擋本凍結範圍 |
 |---|---|---|---|
 | KD-36：Interval 歸屬 | 方向已定；MVP 不需要 interval 欄位，歸屬另裁 | [KD-36](../../intents/03-decisions-and-stack.md#kd-36) | 否；未來選用功能另行裁定 |
-| KD-32：Original Evidence | 負責人依 #90 裁定 | [KD-32](../../intents/03-decisions-and-stack.md#kd-32) | 否；不影響 Plan／Task 關聯 |
-| KD-61：Evidence 編輯時序 | 已決定；負責人裁定（#542，2026-10-13 確認） | [KD-61](../../intents/03-decisions-and-stack.md#kd-61) | 否；不影響 Plan／Task，本單不判定 Evidence 凍結 |
+| KD-32：Original Evidence | 負責人依 #90 裁定 | [KD-32](../../intents/03-decisions-and-stack.md#kd-32) | 否；不影響 查驗單 關聯 |
+| KD-61：Evidence 編輯時序 | 已決定；負責人裁定（#542，2026-10-13 確認） | [KD-61](../../intents/03-decisions-and-stack.md#kd-61) | 否；不影響 查驗單，本單不判定 Evidence 凍結 |
 | KD-34：Evidence 核可與報表選圖 | 負責人依 #92 部分裁定：不設獨立核可，報表一律使用內業版；當時比對：缺圖時能否出報表及每項圖片選用細節仍未定；現況：圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，缺圖時能否出報表仍未定 | [KD-34](../../intents/03-decisions-and-stack.md#kd-34)、[KD-35](../../intents/03-decisions-and-stack.md#kd-35) | 否；未定餘項屬 Evidence／Report，不凍結該等實體 |
-| KD-62：Evidence 刪除與保留 | 已決定；負責人裁定（#542，2026-10-13 確認） | [KD-62](../../intents/03-decisions-and-stack.md#kd-62) | 否；不影響 Plan／Task，本單不判定 Evidence 凍結 |
+| KD-62：Evidence 刪除與保留 | 已決定；負責人裁定（#542，2026-10-13 確認） | [KD-62](../../intents/03-decisions-and-stack.md#kd-62) | 否；不影響 查驗單，本單不判定 Evidence 凍結 |
 | KD-75：Report 狀態 | 已由 report-delivery 定義 | [KD-75](../../intents/03-decisions-and-stack.md#kd-75) | 否；不凍結 Report 實體 |
 | G-07：Report Snapshot 與版次 | 已部分裁定；RPT-R12 草稿更新方案待團隊審查採納，僅限制 report-delivery | [G-07](../../intents/05-open-questions.md#g-07) | 否；不凍結 Report 實體 |
 | KD-54：Result 語意與任務完成判定 | 已裁定；KD-54 已解除 Result 必要資料門檻 | [KD-54](../../intents/03-decisions-and-stack.md#kd-54) | 否；不凍結 Result 實體，Task 狀態行為由 state-machines 定義 |
-| KD-56：Plan／Task 狀態例外 | 已裁定行為依 KD-42、KD-55～KD-57；其餘表示細節在本規格明標為規格設計（非負責人裁定） | [KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-42](../../intents/03-decisions-and-stack.md#kd-42)、[KD-55](../../intents/03-decisions-and-stack.md#kd-55) | 否；僅凍結本規格列出的資料關聯與歷史責任，不宣稱未裁定業務規則已裁定 |
+| KD-56：查驗單 狀態例外 | 已裁定行為依 KD-42、KD-55～KD-57；其餘表示細節在本規格明標為規格設計（非負責人裁定） | [KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-42](../../intents/03-decisions-and-stack.md#kd-42)、[KD-55](../../intents/03-decisions-and-stack.md#kd-55) | 否；僅凍結本規格列出的資料關聯與歷史責任，不宣稱未裁定業務規則已裁定 |
 
 ## 介面
 
@@ -558,10 +558,10 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 |---|---|---|---|---|
 | DOM-AC47 | 已登入的 Admin、專案經理與一般專案成員；系統初始化後四個固定角色已存在 | 各呼叫固定角色列表／單筆讀取端點；嘗試建立、改名、刪除角色或修改權限集合；未登入與無權限者呼叫列表 | 已登入且具專案存取者只讀取得四個固定角色；建立／改名／刪除／修改權限集合的操作不存在且不得提供；未登入 401、無權限 403；回應不含自訂權限集合 | DOM-R20、DOM-R34、DOM-R55、AUT-R18 |
 | DOM-AC50 | 使用者 A、B 為一般成員；Admin 未參與任何專案；跨專案管理者 C 未參與專案；均已登入 | 各呼叫 `GET /api/v1/me/projects` | A、B 僅取得各自具有 ProjectMember 的專案與唯一固定角色；Admin、C 均為空陣列；全案摘要需另呼叫管理台受權端點；未登入回 401；原有回應排序、分頁及欄位格式維持介面契約 | DOM-R69、AUT-R54 |
-| DOM-AC51 | 專案 P1、P2；Plan PL1 關聯 P1；Plan PL2 關聯 P2；Task T1、T2 | 建立 PL1、PL2，分別建立 T1、T2；再嘗試以不存在的 Plan UUID 建立另一筆 Task | T1 關聯 PL1，T2 關聯 PL2；無效 Plan 外鍵遭拒絕；Plan／Task 狀態依 state-machines 規則保存 | DOM-R56 |
-| DOM-AC52 | 專案項目 I1、I2 有各自有效需求；Plan PL1、Task T1 | 建立 T1 並明確選取 I1、I2；之後修改 I1 的來源需求，分別選 KD-55「要」及「不要」重新查核，再讀取 T1 的項目關聯與 Snapshot | T1 有兩筆獨立項目關聯；每筆快照保留建立時需求；選「要」保留並標記受影響舊需求歷史，選「不要」只更正 Snapshot 文字且記錄變更，兩者皆不影響 I2 歷史 | DOM-R57 |
-| DOM-AC53 | 專案 P 有分區 Z1、專案 Q 有分區 Z2、專案 R 無分區；P、R 各有一筆尚無 Task 的 Plan；具／不具 `project_zone.manage` 權限的成員 | 以 Service/API 新增 P 的未引用分區 Z3、修改 Z3 名稱並刪除 Z3；嘗試新增同名分區與只含空白的分區；建立 P 的 T1 並分別提供同專案 Z1、Q 的 Z2、未提供分區；在 R 的 Plan 建立 T2 且不提供分區；最後嘗試刪除被 T1 引用的 Z1 | Z3 新增、修改與未引用刪除成功；同專案重名、trim 後空白及無權限操作拒絕；P 有分區時建立 Task 必須指定 Z1，且不得引用 Q 的 Z2；R 無分區時不得指定 `zone_id`；Task 引用時 Z1 不得刪除。名稱 Unicode casefold/trim 與長度依 inspection-planning 規則驗收 | DOM-R58 |
-| DOM-AC54 | 資料庫有一筆 `DRAFT` Task 與一筆非 `DRAFT` Task，並各自保留原始 `created_at` | 執行派送時間 migration；新建 Task 後首次派送，再執行開始、取消及恢復 | migration 只新增可空的 timezone-aware `dispatched_at` 欄位並以 `created_at` 回填既有非 `DRAFT` Task，`DRAFT` 為空；首次派送記錄伺服器 UTC 時間，Task 後續狀態轉換不更改該值；migration 不重建資料表 | DOM-R56 |
+| DOM-AC51 | 專案 P1、P2；查驗單 T1、T2 | 建立 T1 關聯 P1、T2 關聯 P2；再嘗試以不存在的 Project UUID 建立另一張查驗單 | T1 關聯 P1，T2 關聯 P2；無效 Project 外鍵遭拒絕；狀態依 state-machines 規則保存 | DOM-R56 |
+| DOM-AC52 | 檢查表 I1 有兩個檢查項目 I1a、I1b，各有有效需求；查驗單 T1 使用 I1 | 建立 T1 並明確選取 I1；之後修改 I1a 的來源需求，分別選 KD-55「要」及「不要」重新查核（T1 為未完成單且選擇一起更新），再讀取 T1 的項目關聯與 Snapshot | T1 恰有一筆項目關聯，快照保留建立時需求；選「要」保留並標記 I1a 的舊結果為「舊結果（標準已變更）」，選「不要」只更正 Snapshot 文字且記錄變更，兩者皆不影響 I1b 歷史；T1 若已完成則不受影響 | DOM-R57 |
+| DOM-AC53 | 專案 P 有位置 Z1、專案 Q 有位置 Z2、專案 R 無自建位置（只有內建「跨區／整棟」）；具／不具位置管理權限的成員 | 以 Service/API 新增 P 的未引用位置 Z3（含樓層）、修改 Z3 名稱、停用並恢復 Z3、刪除 Z3；嘗試新增同名位置與只含空白的位置；開 P 的施工單 T1 分別提供同專案 Z1、Q 的 Z2、未提供位置；開 P 的進料單 T2 不提供位置；最後嘗試刪除被 T1 引用的 Z1，以及改名、停用、刪除內建「跨區／整棟」 | Z3 新增、修改、停用、恢復與未引用刪除成功；同專案重名、trim 後空白及無權限操作拒絕；施工單必須有位置，且不得引用 Q 的 Z2，已停用位置不可選；進料單得無位置；被引用的 Z1 不可刪除（409，建議停用）；內建位置不可改名、停用或刪除。名稱 Unicode casefold/trim 與長度依本規格驗收，端點細節見 SHT-AC100～AC103 | DOM-R58 |
+| DOM-AC54 | 資料庫有一筆 `DRAFT` Task 與一筆非 `DRAFT` Task，並各自保留原始 `created_at` | 執行派送時間 migration；新建 Task 後首次派送，再執行開始、作廢及恢復 | migration 只新增可空的 timezone-aware `dispatched_at` 欄位並以 `created_at` 回填既有非 `DRAFT` Task，`DRAFT` 為空；首次派送記錄伺服器 UTC 時間，Task 後續狀態轉換不更改該值；migration 不重建資料表 | DOM-R56 |
 
 ### `Project`
 
@@ -577,7 +577,7 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 
 | 編號 | 條件與操作 | 預期結果 | 需求 |
 |---|---|---|---|
-| DOM-AC82 | 舊 schema 含 Plan／Task／Snapshot；升版、設定日期、降版並再次升版 | 日期可空、以 DATE 儲存；既有 Plan 不推算日期；升降版保留既有 Plan、Task 與 Snapshot，重新升版日期為空。 | DOM-R83 |
+| DOM-AC82 | （撤回）計畫層與 `planned_completion_date` 已隨 v0.8.0 取消；預定完成日驗收見 SHT-AC80～AC86 | — | — | DOM-R83（撤回） |
 | DOM-AC83 | 公司角色集合、相同 revision 並行 PUT、既有已停用／已刪除公司引用與新增不可選公司；操作：驗唯一鍵與 CAS，僅修改其他角色、保存未變引用，再嘗試新選停用／刪除公司；變更公司生命週期 | 未變 (role_key, company_id) 可原樣保留，不因公司狀態使保存失敗；新增／變更選用不可選公司被拒絕且全交易不變；真關係修改才遞增集合 revision、同交易稽核，單純公司停用／退場不動集合 revision 或移除引用 | DOM-R84、DOM-R75 |
 
 | 編號 | Given | When | Then | 對應需求 |
@@ -714,7 +714,7 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 
 - 規格澄清（#433）：`GET /api/v1/me/projects` 每筆回應新增 `can_apply_templates`，明定依 TPL-R09 檢查 `template.use`、`inspection.use` 與專案 `project_inspection_item.edit`；Admin 為 `true`。
 
-- 新增 Plan／Task、Task 項目關聯及 Task Requirement Snapshot 的凍結資料基線 DOM-R56～DOM-R57、DOM-AC51～DOM-AC52，並逐項比對開工門檻 — #358
+- 新增 查驗單、Task 項目關聯及 Task Requirement Snapshot 的凍結資料基線 DOM-R56～DOM-R57、DOM-AC51～DOM-AC52，並逐項比對開工門檻 — #358
 - 範圍變更（負責人指示，#369）：新增 `ProjectZone`、Task 地點欄位、同專案關聯與分區刪除限制 DOM-R58／DOM-AC53，並納入凍結範圍；名稱 trim/casefold 算法標示為規格設計 — [#73 裁定](https://github.com/speko-tw/inspect-flow/issues/73#issuecomment-5976192382)、[#369](https://github.com/speko-tw/inspect-flow/issues/369)
 
 - DOM-R28～DOM-R31、DOM-AC19～DOM-AC21：依 DOM-Q1 裁定，新增 `User`、`Company`、`Role` 與權限代碼的字串長度上限及格式，並擴大凍結範圍；`project_code` 的長度暫定、待確認（DOM-R40，草稿） — [#121](https://github.com/speko-tw/inspect-flow/issues/121)
@@ -797,3 +797,6 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 #922 R1 澄清（協調者判斷，可推翻）：相關公司 PUT 接共用生命週期交易守門；與其他查核資料不同，結案仍可修改相關公司供報告使用，封存不可修改。422 不可選公司回 `/items/{index}/company_id` 與 `field.invalid`，不透露不存在、停用或越界的差別。稽核快照保存角色到當時公司名稱的 `company_names` 映射；日後改名或退場不改寫歷史。
 
 流程摘要新增 `can_update_companies`（依原固定角色權限與非封存狀態計算），獨立於唯讀狀態過濾後的 `viewer_permission_codes`；結案不重新開放其他專案或查核資料寫入入口。
+
+
+- 範圍變更（意圖 #1302，v0.8.0）：取消查核計畫層。DOM-R56 改為查驗單直接屬於專案；DOM-R57 改為一單一張檢查表；DOM-R58 加位置樓層、種類（`WHOLE`）、停用與依類型必選或選填；DOM-R83 與 DOM-AC82 撤回（編號保留）；DOM-R79 改指 TPL-R42～R45；DOM-AC51～AC54 同步改寫 — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)
