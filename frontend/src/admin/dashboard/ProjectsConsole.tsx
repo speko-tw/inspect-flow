@@ -340,7 +340,9 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                 </button>
               ))}
             </div>
-            <p>概況不受異常晶片影響；異常數為件數，沒有經理為進行中專案數。</p>
+            <p>
+              按上面的異常按鈕，只會篩選下面的清單，概況數字不變。「沒有專案經理」算的是進行中的專案，其他算的是件數。
+            </p>
             {options.lifecycle === 'all' && <p>概況不含已封存</p>}
           </>
         )}
@@ -541,7 +543,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                 {
                   key: 'date',
                   label: '預定完工日',
-                  className: 'console-date',
+                  className: 'console-nowrap',
                   render: (p) =>
                     p.planned_completion_date ? (
                       date(p.planned_completion_date)
@@ -554,6 +556,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                   label: projects.some((p) => p.last_activity_at)
                     ? '最後動靜'
                     : '資料更新',
+                  className: 'console-nowrap',
                   render: (p) => (
                     <>
                       {!p.last_activity_at &&
@@ -567,6 +570,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                 {
                   key: 'actions',
                   label: '操作',
+                  className: 'console-nowrap',
                   render: (p) => (
                     <button
                       type="button"

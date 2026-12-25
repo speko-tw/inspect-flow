@@ -736,7 +736,8 @@ function ReportItem({
               先勾選這個項目，才能挑選下面的內容。
             </p>
           )}
-          <ol>
+          {/* role="list"：Safari 在 list-style: none 時會丟掉清單語意。 */}
+          <ol role="list">
             {scope.points.map((entry) => (
               <PointChoice
                 entry={entry}
@@ -792,6 +793,10 @@ function PointChoice({
   const change = saved.judgmentChanges.get(point.id)
   return (
     <li value={point.sequence}>
+      {/* 編號自己排：Safari 的原生編號會壓到勾選框。 */}
+      <span aria-hidden="true" className="report-preview-point-no">
+        {point.sequence}.
+      </span>
       <label className="report-preview-child-choice">
         <ScopeCheckbox
           aria-label={`收錄${scope.item.title}第 ${point.sequence} 項次`}
@@ -832,7 +837,7 @@ function PointChoice({
           />
         </label>
       )}
-      <span>
+      <span className="report-preview-point-judgment">
         判定：
         {point.judgment ? <StatusBadge status={point.judgment} /> : '未判定'}
         {point.severity
