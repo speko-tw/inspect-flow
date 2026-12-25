@@ -137,10 +137,23 @@ export function createMockSheets(options: MockOptions = {}): {
     id: K,
     args: CallArgs<K>,
   ): Promise<CallResult<K>> => {
-    if (state.latency > 0) {
-      await new Promise((resolve) => setTimeout(resolve, state.latency))
-    }
     const loose = args as unknown as Args
+    // 與真實 fetch 一樣：已中止就丟 AbortError，等待中被中止也立刻丟。
+    const { signal } = loose
+    signal?.throwIfAborted()
+    if (state.latency > 0) {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, state.latency)
+        signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer)
+            reject(signal.reason)
+          },
+          { once: true },
+        )
+      })
+    }
     calls.push({ id, args: loose })
     const queued =
       state.queue.get(id)?.shift() ?? state.queue.get('*')?.shift()

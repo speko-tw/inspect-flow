@@ -4,6 +4,7 @@
 // 單獨測試，也讓 engine.ts 專心處理請求。
 
 import type {
+  CompletionProblem,
   DeficiencyOut,
   DraftOut,
   ReportRef,
@@ -125,6 +126,7 @@ export function presentSheet(
   stored: SheetDetail,
 ): SheetDetail {
   const results = world.results.get(stored.id) ?? []
+  const voided = world.voided.get(stored.id) ?? []
   const drafts = world.drafts.get(stored.id) ?? []
   const deficiencies = world.deficiencies.get(stored.id) ?? []
   const refs = world.reports.get(stored.id) ?? []
@@ -137,14 +139,23 @@ export function presentSheet(
       ...point,
       result: result ?? null,
       draft: canSeeDrafts ? (draft ?? null) : null,
-      needs_refill: point.needs_refill,
+      // 舊結果已因標準變更標為歷史、還沒重填的項目（SHT-R48）。
+      needs_refill:
+        !result &&
+        voided.some(
+          (item) =>
+            item.point_id === point.point_id &&
+            item.void_reason === 'STANDARD_CHANGED',
+        ),
     }
   })
   const completeCount = stored.points.filter((point) =>
     isComplete(
       point,
       results.find((item) => item.point_id === point.point_id),
-      drafts.find((item) => item.point_id === point.point_id),
+      canSeeDrafts
+        ? drafts.find((item) => item.point_id === point.point_id)
+        : undefined,
     ),
   ).length
   const photos = stored.points.reduce(
@@ -152,6 +163,7 @@ export function presentSheet(
     0,
   )
   const hasRecord =
+    voided.length > 0 ||
     results.length > 0 ||
     drafts.length > 0 ||
     photos > 0 ||
@@ -331,5 +343,37 @@ export function compareFloors(a: string | null, b: string | null): number {
     left[0] - right[0] ||
     left[1] - right[1] ||
     left[2].localeCompare(right[2], 'zh-Hant', { numeric: true })
+  )
+}
+
+/** 完成前預檢的問題清單；完成端點被擋下時回同一份（`details.problems`）。 */
+export function completionProblems(detail: SheetDetail): CompletionProblem[] {
+  return detail.points.flatMap((point): CompletionProblem[] => {
+    const base = { item_id: detail.checklist.id, point_id: point.point_id }
+    if (point.draft) return [{ kind: 'draft_pending', ...base }]
+    if (point.needs_refill) return [{ kind: 'needs_refill', ...base }]
+    if (!point.result) return [{ kind: 'result_missing', ...base }]
+    if (isComplete(point, point.result, undefined)) return []
+    if (
+      point.result.outcome !== 'NA' &&
+      point.photo_count < point.min_photos
+    ) {
+      return [
+        {
+          kind: 'photos_insufficient',
+          ...base,
+          required: point.min_photos,
+          covered: point.photo_count,
+        },
+      ]
+    }
+    return [{ kind: 'result_incomplete', ...base }]
+  })
+}
+
+/** 角色看得到、且不算作廢的單（位置、批次與統計的張數用，SHT-R58）。 */
+export function countableSheets(world: World, role: SheetRole): SheetDetail[] {
+  return world.sheets.filter(
+    (sheet) => visibleTo(role, sheet) && sheet.status !== 'CANCELLED',
   )
 }

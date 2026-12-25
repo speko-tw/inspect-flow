@@ -58,7 +58,10 @@
       },
       "zone": null,
       "location_text": "機房北側",
-      "assignee": null,
+      "assignee": {
+        "id": "6c1f0e0a-0000-4000-8000-00000000000b",
+        "name_zh": "王小明"
+      },
       "dispatched_at": "2026-12-21T02:10:00Z",
       "completed_at": null,
       "due_date": "2026-12-31",
@@ -68,10 +71,10 @@
       },
       "progress": {
         "point_count": 5,
-        "judged_count": 3,
-        "complete_count": 2,
-        "draft_count": 1,
-        "fail_count": 1,
+        "judged_count": 0,
+        "complete_count": 0,
+        "draft_count": 0,
+        "fail_count": 0,
         "na_count": 0
       },
       "deficiency": {

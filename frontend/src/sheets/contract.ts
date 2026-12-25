@@ -12,7 +12,7 @@
 // 驗證是「精確」的：多出來的鍵與缺少的必填鍵都算錯，所以前後端任何一邊
 // 增減欄位而沒同步，共用範例（fixtures）就會驗證失敗。
 
-import { enums, shapes } from './contract.generated'
+import { enums, errorDetails, shapes } from './contract.generated'
 
 /** 一個模型：欄位名稱對應形狀字串，或整個模型是一個別名（如陣列）。 */
 export type ModelShape = string | Readonly<Record<string, string>>
@@ -212,4 +212,16 @@ export function assertContract<T>(name: string, value: unknown): T {
   const problems = contractProblems(name, value)
   if (problems.length > 0) throw new ContractError(name, problems)
   return value as T
+}
+
+/**
+ * 有型別的 `error.details`（SHT 各錯誤碼的附帶資料）與模型不符之處；
+ * 該錯誤碼沒有型別化的 details 時回傳空陣列。
+ */
+export function errorDetailsProblems(
+  code: string,
+  details: unknown,
+): string[] {
+  const model = errorDetails[code]
+  return model === undefined ? [] : contractProblems(model, details)
 }

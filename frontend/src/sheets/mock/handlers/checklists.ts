@@ -12,13 +12,14 @@ import type {
   SheetDetail,
 } from '../../types'
 import type { HttpFieldError } from '../../../http'
-import { atLeast } from '../rules'
+import { atLeast, visibleTo } from '../rules'
 import {
   fail,
   notFound,
   paginate,
   pathParam,
   requireRole,
+  view,
   type Ctx,
   type Handler,
 } from '../support'
@@ -376,6 +377,17 @@ export const checklists = {
             )
             .map((p) => p.point_id),
         )
+        // 舊結果標為歷史（保留紀錄，不計進度與統計），不能默默消失。
+        ctx.world.voided.set(sheet.id, [
+          ...(ctx.world.voided.get(sheet.id) ?? []),
+          ...results
+            .filter((r) => drop.has(r.point_id))
+            .map((r) => ({
+              ...r,
+              voided_at: ctx.world.clock.now,
+              void_reason: 'STANDARD_CHANGED',
+            })),
+        ])
         ctx.world.results.set(
           sheet.id,
           results.filter((r) => !drop.has(r.point_id)),
@@ -394,10 +406,7 @@ export const checklists = {
           const old = kept.get(point.id)
           return old && !drop.has(point.id)
             ? { ...fresh, photo_count: old.photo_count }
-            : {
-                ...fresh,
-                needs_refill: drop.has(point.id) && kept.has(point.id),
-              }
+            : fresh
         })
         sheet.row_version += 1
       }
@@ -460,16 +469,15 @@ export const checklists = {
   'checklists.sheets': (ctx, args) => {
     requireRole(ctx, 'viewer')
     const record = findChecklist(ctx, pathParam(args, 'item_id'))
-    const items = usedBy(ctx, record.id).map((sheet) => ({
-      id: sheet.id,
-      name: sheet.name,
-      status: sheet.status,
-      has_record:
-        (ctx.world.results.get(sheet.id)?.length ?? 0) > 0 ||
-        (ctx.world.drafts.get(sheet.id)?.length ?? 0) > 0 ||
-        sheet.points.some((point) => point.photo_count > 0),
-      zone_name: sheet.zone?.name ?? null,
-    }))
+    const items = usedBy(ctx, record.id)
+      .filter((sheet) => visibleTo(ctx.role(), sheet))
+      .map((sheet) => ({
+        id: sheet.id,
+        name: sheet.name,
+        status: sheet.status,
+        has_record: view(ctx, sheet).has_record,
+        zone_name: sheet.zone?.name ?? null,
+      }))
     return { data: paginate(items, args.query) }
   },
 

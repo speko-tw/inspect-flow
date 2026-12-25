@@ -123,6 +123,11 @@ export const views = {
     const codes = Object.entries(PERMISSIONS)
       .filter(([name]) => atLeast(role, name as typeof role))
       .flatMap(([, list]) => list)
+    const reinspect = live.filter(
+      (sheet) =>
+        (sheet.status === 'PENDING' || sheet.status === 'IN_PROGRESS') &&
+        sheet.points.some((point) => point.needs_refill),
+    ).length
     const activeChecklists = world.checklists.filter((item) => item.is_active)
     const drafts = live.filter((sheet) => sheet.status === 'DRAFT').length
     const reportable = live.filter(
@@ -156,7 +161,11 @@ export const views = {
         count: drafts,
         pending: drafts > 0,
       },
-      { code: 'complete_reinspection', count: 0, pending: false },
+      {
+        code: 'complete_reinspection',
+        count: reinspect,
+        pending: reinspect > 0,
+      },
       { code: 'create_report', count: reportable, pending: reportable > 0 },
     ]
     return {
@@ -174,9 +183,24 @@ export const views = {
         can_view_intake_quantities: role === 'manager' || role === 'viewer',
         viewer_permission_codes: codes,
         member_count: world.people.length,
-        inspection_item_count: world.checklists.length,
+        inspection_item_count: activeChecklists.length,
         zone_count: world.zones.length,
+        task_counts: {
+          DRAFT: engineer ? drafts : 0,
+          PENDING: all.filter((sheet) => sheet.status === 'PENDING').length,
+          IN_PROGRESS: all.filter((sheet) => sheet.status === 'IN_PROGRESS')
+            .length,
+          COMPLETED: all.filter((sheet) => sheet.status === 'COMPLETED')
+            .length,
+          CANCELLED: all.filter((sheet) => sheet.status === 'CANCELLED')
+            .length,
+        },
         task_counts_visible: true,
+        pending_reinspection_task_count: reinspect,
+        draft_tasks_missing_assignee: engineer
+          ? live.filter((sheet) => sheet.status === 'DRAFT' && !sheet.assignee)
+              .length
+          : 0,
         cards: {
           waiting: live.filter((sheet) => sheet.status === 'PENDING').length,
           deficiency_open: live.filter(
@@ -378,8 +402,10 @@ export const views = {
         .map((sheet) => fieldRow(sheet, ctx.world.project.name)),
       args.query,
     )
-    const improving = [...ctx.world.deficiencies.values()]
-      .flat()
+    // 範圍＝「我的／全部」加專案與搜尋，不受狀態晶片與樓層影響（規格沒定，
+    // 這是協調者待裁定的建議）。
+    const improving = base
+      .flatMap((sheet) => ctx.world.deficiencies.get(sheet.id) ?? [])
       .filter(
         (item) =>
           item.state === 'IMPROVING' &&

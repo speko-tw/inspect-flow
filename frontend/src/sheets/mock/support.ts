@@ -31,6 +31,7 @@ export interface Args {
   body?: Record<string, unknown> & object
   idempotencyKey?: string
   file?: Blob
+  signal?: AbortSignal
 }
 
 export interface Reply {

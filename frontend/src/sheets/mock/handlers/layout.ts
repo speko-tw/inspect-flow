@@ -8,7 +8,9 @@ import type {
   ZoneItem,
   ZonePatch,
 } from '../../types'
+import { countableSheets } from '../rules'
 import {
+  type Ctx,
   fail,
   invalid,
   notFound,
@@ -21,12 +23,17 @@ import type { World, ZoneRecord } from '../world'
 
 const fold = (text: string) => text.trim().toLowerCase()
 
-export function zoneSheetCount(world: World, zoneId: string): number {
+/** 刪除守門看全部的單（含草稿與作廢）。 */
+function zoneUsage(world: World, zoneId: string): number {
   return world.sheets.filter((sheet) => sheet.zone?.id === zoneId).length
 }
 
-export function zoneItem(world: World, zone: ZoneRecord): ZoneItem {
-  return { ...zone, sheet_count: zoneSheetCount(world, zone.id) }
+/** 畫面上的張數只算呼叫者看得到、且沒作廢的單（SHT-R58）。 */
+export function zoneItem(ctx: Ctx, zone: ZoneRecord): ZoneItem {
+  const shown = countableSheets(ctx.world, ctx.role()).filter(
+    (sheet) => sheet.zone?.id === zone.id,
+  )
+  return { ...zone, sheet_count: shown.length }
 }
 
 function zoneNameTaken(world: World, name: string, except?: string): boolean {
@@ -49,7 +56,7 @@ export const zones = {
           Number(b.kind === 'WHOLE') - Number(a.kind === 'WHOLE') ||
           a.name.localeCompare(b.name, 'zh-Hant', { numeric: true }),
       )
-    return { data: { items: list.map((zone) => zoneItem(ctx.world, zone)) } }
+    return { data: { items: list.map((zone) => zoneItem(ctx, zone)) } }
   },
   'zones.create': (ctx, args) => {
     requireRole(ctx, 'engineer')
@@ -67,7 +74,7 @@ export const zones = {
       is_active: true,
     }
     ctx.world.zones.push(zone)
-    return { data: zoneItem(ctx.world, zone) }
+    return { data: zoneItem(ctx, zone) }
   },
   'zones.batch_create': (ctx, args) => {
     requireRole(ctx, 'engineer')
@@ -93,7 +100,7 @@ export const zones = {
         is_active: true,
       }
       ctx.world.zones.push(zone)
-      return zoneItem(ctx.world, zone)
+      return zoneItem(ctx, zone)
     })
     return { data: { items: created } }
   },
@@ -121,13 +128,13 @@ export const zones = {
     for (const sheet of ctx.world.sheets) {
       if (sheet.zone?.id === zone.id) sheet.zone = { ...zone }
     }
-    return { data: zoneItem(ctx.world, zone) }
+    return { data: zoneItem(ctx, zone) }
   },
   'zones.delete': (ctx, args) => {
     requireRole(ctx, 'engineer')
     const zone = findZone(ctx.world, pathParam(args, 'zone_id'))
     if (zone.kind === 'WHOLE') fail(409, 'project_zone.protected')
-    const count = zoneSheetCount(ctx.world, zone.id)
+    const count = zoneUsage(ctx.world, zone.id)
     if (count > 0) {
       fail(409, 'project_zone.in_use', { details: { sheet_count: count } })
     }
@@ -136,8 +143,14 @@ export const zones = {
   },
 } satisfies Record<string, Handler>
 
-function batchSheetCount(world: World, batchId: string): number {
+function batchUsage(world: World, batchId: string): number {
   return world.sheets.filter((sheet) => sheet.batch?.id === batchId).length
+}
+
+function batchShown(ctx: Ctx, batchId: string): number {
+  return countableSheets(ctx.world, ctx.role()).filter(
+    (sheet) => sheet.batch?.id === batchId,
+  ).length
 }
 
 function batchNameTaken(world: World, name: string, except?: string): boolean {
@@ -151,7 +164,7 @@ export const batches = {
     data: {
       items: ctx.world.batches.map((batch) => ({
         ...batch,
-        sheet_count: batchSheetCount(ctx.world, batch.id),
+        sheet_count: batchShown(ctx, batch.id),
       })),
     },
   }),
@@ -183,7 +196,7 @@ export const batches = {
       if (sheet.batch?.id === batch.id) sheet.batch = { ...batch }
     }
     return {
-      data: { ...batch, sheet_count: batchSheetCount(ctx.world, batch.id) },
+      data: { ...batch, sheet_count: batchShown(ctx, batch.id) },
     }
   },
   'batches.delete': (ctx, args) => {
@@ -192,7 +205,7 @@ export const batches = {
       ctx.world.batches.find(
         (item) => item.id === pathParam(args, 'batch_id'),
       ) ?? notFound()
-    if (batchSheetCount(ctx.world, batch.id) > 0) {
+    if (batchUsage(ctx.world, batch.id) > 0) {
       fail(409, 'inspection_batch.in_use')
     }
     ctx.world.batches = ctx.world.batches.filter(
@@ -205,35 +218,43 @@ export const batches = {
 export const systems = {
   'systems.list': (ctx) => {
     const options = new Map<string, SystemOption>()
-    const add = (
-      code: string | null,
-      name: string,
-      source: 'LIBRARY' | 'PROJECT',
-    ) => {
+    const touch = (name: string, source: 'LIBRARY' | 'PROJECT') => {
       const key = fold(name)
       const known = options.get(key)
       if (!known) {
-        options.set(key, { code, name, source })
-        return
+        const created: SystemOption = { code: null, name, source }
+        options.set(key, created)
+        return created
       }
       if (known.source !== source) known.source = 'BOTH'
-      known.code = known.code ?? code
+      return known
     }
+    // 範本庫的代碼優先；沒有時取本專案最近一次用的代碼（SHT「位置、批次、系統」）。
     for (const template of ctx.world.templates) {
-      if (template.system)
-        add(template.system.code, template.system.name, 'LIBRARY')
+      if (!template.system) continue
+      const option = touch(template.system.name, 'LIBRARY')
+      option.code = option.code ?? template.system.code
     }
-    for (const checklist of ctx.world.checklists) {
-      if (checklist.default_system) {
-        add(
-          checklist.default_system.code,
-          checklist.default_system.name,
-          'PROJECT',
-        )
+    const libraryCoded = new Set(
+      [...options.entries()].filter(([, o]) => o.code).map(([key]) => key),
+    )
+    const recent = [...ctx.world.sheets].sort((a, b) =>
+      b.created_at.localeCompare(a.created_at),
+    )
+    for (const sheet of recent) {
+      const option = touch(sheet.system.name, 'PROJECT')
+      const key = fold(sheet.system.name)
+      if (!libraryCoded.has(key) && !option.code && sheet.system.code) {
+        option.code = sheet.system.code
       }
     }
-    for (const sheet of ctx.world.sheets) {
-      add(sheet.system.code, sheet.system.name, 'PROJECT')
+    for (const checklist of ctx.world.checklists) {
+      const system = checklist.default_system
+      if (!system) continue
+      const option = touch(system.name, 'PROJECT')
+      if (!libraryCoded.has(fold(system.name)) && !option.code) {
+        option.code = system.code
+      }
     }
     return {
       data: {

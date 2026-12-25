@@ -57,6 +57,8 @@ export interface World {
   /** 儲存的詳情；進度、動作與逾期在讀取時重算。 */
   sheets: SheetDetail[]
   results: Map<string, ResultOut[]>
+  /** 檢查表套用後標為歷史的舊結果（舊結果，標準已變更）。 */
+  voided: Map<string, ResultOut[]>
   drafts: Map<string, DraftOut[]>
   deficiencies: Map<string, DeficiencyOut[]>
   reports: Map<string, ReportRef[]>
@@ -665,6 +667,7 @@ export function buildWorld(options: WorldOptions = {}): World {
     templates: [],
     sheets: [],
     results: new Map(),
+    voided: new Map(),
     drafts: new Map(),
     deficiencies: new Map(),
     reports: new Map(),
@@ -842,7 +845,7 @@ function seedSheets(world: World, count: number, options: WorldOptions): void {
         type === 'TEST'
           ? { medium: '水', test_pressure: '10 kgf/cm2' }
           : undefined,
-      dispatchedBy: engineer,
+      dispatchedBy: n % 2 === 0 ? me : engineer,
       createdBy: engineer,
     })
     const total = sheet.points.length

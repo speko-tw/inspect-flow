@@ -4,7 +4,6 @@
 
 import type {
   BulkNaBody,
-  CompletionProblem,
   DeficiencyCreate,
   DeficiencyOut,
   DraftOut,
@@ -19,7 +18,7 @@ import type {
   SheetDetail,
 } from '../../types'
 import type { HttpFieldError } from '../../../http'
-import { atLeast, isComplete } from '../rules'
+import { atLeast, completionProblems } from '../rules'
 import {
   emit,
   fail,
@@ -317,22 +316,7 @@ export const fill = {
   'completion_check.get': (ctx, args) => {
     requireRole(ctx, 'inspector')
     const sheet = view(ctx, findSheet(ctx, pathParam(args, 'id')))
-    const problems = sheet.points.flatMap((point): CompletionProblem[] => {
-      const base = {
-        item_id: sheet.checklist.id,
-        point_id: point.point_id,
-        field: null,
-        reason: null,
-        measurement_field_id: null,
-      }
-      if (point.draft) return [{ kind: 'draft_pending' as const, ...base }]
-      if (!point.result) return [{ kind: 'result_missing' as const, ...base }]
-      if (isComplete(point, point.result, undefined)) return []
-      return point.photo_count < point.min_photos &&
-        point.result.outcome !== 'NA'
-        ? [{ kind: 'photos_insufficient' as const, ...base }]
-        : [{ kind: 'result_incomplete' as const, ...base }]
-    })
+    const problems = completionProblems(sheet)
     const results = sheet.points.flatMap((point) =>
       point.result ? [point.result] : [],
     )

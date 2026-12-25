@@ -17,15 +17,22 @@ import json
 import re
 import sys
 from collections.abc import Iterator
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import pytest
+from fastapi import FastAPI, Query
+from fastapi.testclient import TestClient
 from pydantic import BaseModel, RootModel, ValidationError
 
 from app.schemas import inspection_sheet as sheets
-from app.schemas.inspection_sheet import ENDPOINTS, ERROR_MODELS
+from app.schemas.inspection_sheet import (
+    ENDPOINTS,
+    ERROR_DETAILS,
+    ERROR_MODELS,
+)
 
 REPO = Path(__file__).resolve().parents[3]
 SHEETS_DIR = REPO / "frontend" / "src" / "sheets"
@@ -58,7 +65,7 @@ def _root_models() -> list[type[BaseModel]]:
         ):
             if model is not None and model not in roots:
                 roots.append(model)
-    for model in ERROR_MODELS:
+    for model in (*ERROR_MODELS, *ERROR_DETAILS):
         if model not in roots:
             roots.append(model)
     return roots
@@ -258,7 +265,12 @@ def generate() -> str:  # noqa: C901 - 單純的串接
         for key, value in entries.items():
             out.append(_prop("    ", key, value))
         out.append("  },\n")
-    out.append("} as const\n")
+    out.append("} as const\n\n")
+    out.append("// ---- 有型別的 error.details（錯誤碼 → 模型）----\n")
+    out.append("export const errorDetails: Record<string, string> = {\n")
+    for model in ERROR_DETAILS:
+        out.append(_prop("  ", model.error_code, _quote(model.__name__)))  # type: ignore[attr-defined]
+    out.append("}\n")
     return "".join(out)
 
 
@@ -329,15 +341,63 @@ def test_generated_typescript_is_current() -> None:
     )
 
 
-def test_registry_covers_the_spec_endpoint_table() -> None:
-    """規格端點總表 52 列、53 個操作，一個都不能漏。"""
-    assert len(ENDPOINTS) == sheets.SPEC_OPERATIONS == 53
-    assert {e.number for e in ENDPOINTS} == set(
-        range(1, sheets.SPEC_ENDPOINT_ROWS + 1)
+def _spec() -> str:
+    """規格全文。規格是錨點：檔案不存在時測試失敗，不跳過。"""
+    assert SPEC.exists(), f"找不到規格 {SPEC.relative_to(REPO)}"
+    return SPEC.read_text(encoding="utf-8")
+
+
+def _section(text: str, start: str, end: str) -> str:
+    first = text.index(start)
+    return text[first : text.index(end, first + len(start))]
+
+
+_SPEC_ROW = re.compile(
+    r"^\| (\d+) \| (GET|POST|PATCH|PUT|DELETE) \| (.+?) \| (.+?) \| (.+?) \|$",
+    re.MULTILINE,
+)
+
+
+def _spec_rows() -> dict[int, tuple[str, list[str], str]]:
+    rows: dict[int, tuple[str, list[str], str]] = {}
+    for number, method, path, _, permission in _SPEC_ROW.findall(_spec()):
+        rows[int(number)] = (
+            method,
+            re.findall(r"`([^`]+)`", path),
+            permission,
+        )
+    return rows
+
+
+def test_registry_matches_the_spec_endpoint_table() -> None:
+    """登記表逐列對上規格端點總表：方法、路徑、列數與操作數。"""
+    rows = _spec_rows()
+    assert set(rows) == set(range(1, len(rows) + 1))
+    assert {e.number for e in ENDPOINTS} == set(rows)
+    expected_operations = sum(
+        max(len(paths), 1) for _, paths, _ in rows.values()
     )
+    # 第 48 列把停用與恢復寫在同一列的兩個路徑。
+    assert len(ENDPOINTS) == expected_operations
     assert len({e.id for e in ENDPOINTS}) == len(ENDPOINTS)
     assert len({(e.method, e.path) for e in ENDPOINTS}) == len(ENDPOINTS)
     for endpoint in ENDPOINTS:
+        method, paths, permission = rows[endpoint.number]
+        assert endpoint.method == method, endpoint.id
+        # 第 48 列把「:deactivate」與「:activate」寫在同一格。
+        suffix = ":" + endpoint.path.rsplit(":", 1)[-1]
+        assert any(
+            endpoint.path == path
+            or (endpoint.number == 48 and path.endswith(suffix))
+            for path in paths
+        ), (endpoint.id, paths)
+        if not endpoint.permission.startswith(("role:", "admin_")):
+            # 只寫角色或「同上」的列不重複寫碼；寫了碼的就要對得上。
+            if "`" in permission and not permission.startswith("同上"):
+                assert endpoint.permission in permission, (
+                    endpoint.id,
+                    permission,
+                )
         assert endpoint.statuses, endpoint.id
         if endpoint.statuses[0] == 204:
             assert endpoint.response is None, endpoint.id
@@ -345,45 +405,6 @@ def test_registry_covers_the_spec_endpoint_table() -> None:
             assert endpoint.response is not None, endpoint.id
         if endpoint.method in {"GET", "DELETE"}:
             assert endpoint.request is None, endpoint.id
-        path_params = set(re.findall(r"{(\w+)}", endpoint.path))
-        assert path_params <= {
-            "pid",
-            "id",
-            "zone_id",
-            "batch_id",
-            "item_id",
-            "point_id",
-            "deficiency_id",
-        }, endpoint.id
-
-
-_SPEC_ROW = re.compile(
-    r"^\| (\d+) \| (GET|POST|PATCH|PUT|DELETE) \| (.+?) \|", re.MULTILINE
-)
-
-
-@pytest.mark.skipif(
-    not SPEC.exists(), reason="inspection-sheet 規格尚未合併（#1302）"
-)
-def test_registry_matches_the_spec_table_when_the_spec_is_present() -> None:
-    """規格合併後，登記表的方法與路徑要逐列對上規格。"""
-    rows: dict[int, tuple[str, list[str]]] = {}
-    for number, method, cell in _SPEC_ROW.findall(SPEC.read_text("utf-8")):
-        paths = re.findall(r"`([^`]+)`", cell)
-        rows[int(number)] = (method, paths)
-    assert set(rows) == set(range(1, 53))
-    for endpoint in ENDPOINTS:
-        method, paths = rows[endpoint.number]
-        assert endpoint.method == method, endpoint.id
-        normalized = {
-            p.replace("{pid}", "{pid}").replace("{id}", "{id}") for p in paths
-        }
-        tail = endpoint.path
-        if endpoint.number == 48:
-            # 兩個操作共用一列：`...:deactivate`、`:activate`。
-            assert tail.rsplit(":", 1)[-1] in {"deactivate", "activate"}
-            continue
-        assert tail in normalized, (endpoint.id, normalized)
 
 
 @pytest.mark.parametrize(
@@ -409,6 +430,29 @@ def test_error_fixture_matches_schema(
     raw = _load(path)
     instance = model.model_validate(raw)
     assert json.loads(instance.model_dump_json(exclude_unset=True)) == raw
+    _check_details(raw)
+
+
+def _details_models() -> dict[str, type[BaseModel]]:
+    return {model.error_code: model for model in ERROR_DETAILS}  # type: ignore[attr-defined]
+
+
+def _check_details(raw: dict[str, Any]) -> None:
+    """有型別的 details 必須通過各自的模型。"""
+    error = raw.get("error", {})
+    model = _details_models().get(error.get("code", ""))
+    if model is not None:
+        model.model_validate(error["details"])
+
+
+def test_every_typed_details_model_has_an_error_fixture() -> None:
+    """規格有帶 details 的錯誤碼，每一個都有範例。"""
+    seen = {_load(path)["error"]["code"] for _, path in _error_cases()}
+    missing = set(_details_models()) - seen
+    assert not missing, missing
+    spec = _spec()
+    for code in _details_models():
+        assert code in spec, code
 
 
 def test_every_endpoint_has_fixtures_for_each_declared_shape() -> None:
@@ -450,7 +494,11 @@ def test_fixtures_exercise_every_field_of_every_model() -> None:
     for _, model, path in _fixture_cases():
         _walk(model.model_validate(_load(path)), seen)
     for model, path in _error_cases():
-        _walk(model.model_validate(_load(path)), seen)
+        raw = _load(path)
+        _walk(model.model_validate(raw), seen)
+        details = _details_models().get(raw["error"]["code"])
+        if details is not None:
+            _walk(details.model_validate(raw["error"]["details"]), seen)
 
     schemas = _collect_schemas()
     uncovered: list[str] = []
@@ -463,81 +511,73 @@ def test_fixtures_exercise_every_field_of_every_model() -> None:
     assert not uncovered, uncovered
 
 
+_SPEC_ENUMS: dict[str, type] = {
+    "inspection_type": sheets.InspectionType,
+    "phase": sheets.Phase,
+    "status": sheets.SheetStatus,
+    "outcome": sheets.Outcome,
+    "severity": sheets.Severity,
+    "na_kind": sheets.NaKind,
+    "kind": sheets.ZoneKind,
+    "field_type": sheets.FieldType,
+    "time_role": sheets.TimeRole,
+    "state": sheets.FollowUpState,
+    "method": sheets.Method,
+    "origin": sheets.DeficiencyOrigin,
+}
+
+
 def test_enum_values_match_the_spec_code_table() -> None:
-    """代碼列舉與規格「代碼列舉」一節逐字一致。"""
-    assert [e.value for e in sheets.InspectionType] == [
-        "INTAKE",
-        "BUILD",
-        "TEST",
-    ]
-    assert [e.value for e in sheets.Phase] == ["BEFORE", "DURING", "AFTER"]
-    assert [e.value for e in sheets.SheetStatus] == [
-        "DRAFT",
-        "PENDING",
-        "IN_PROGRESS",
-        "COMPLETED",
-        "CANCELLED",
-    ]
-    assert [e.value for e in sheets.Outcome] == ["PASS", "FAIL", "NA"]
-    assert [e.value for e in sheets.Severity] == [
-        "MINOR",
-        "MODERATE",
-        "SEVERE",
-    ]
-    assert [e.value for e in sheets.NaKind] == ["NONE", "CANNOT_MEASURE"]
-    assert [e.value for e in sheets.ZoneKind] == ["ZONE", "WHOLE"]
-    assert [e.value for e in sheets.FieldType] == [
-        "text",
-        "number",
-        "datetime",
-    ]
-    assert [e.value for e in sheets.TimeRole] == ["START", "END"]
+    """代碼列舉由規格「代碼列舉」表解析，不在測試內寫第二份。"""
+    table = _section(_spec(), "### 代碼列舉", "### 升級與保護")
+    parsed: dict[str, list[str]] = {}
+    for _, name, cell in re.findall(
+        r"^\| (.+?) `(\w+)` \| (.+?) \|", table, re.M
+    ):
+        parsed[name] = re.findall(r"`([^`]+)`", cell.split("（")[0])
+    assert set(_SPEC_ENUMS) <= set(parsed), set(_SPEC_ENUMS) - set(parsed)
+    for name, enum in _SPEC_ENUMS.items():
+        assert [e.value for e in enum] == parsed[name], name  # type: ignore[attr-defined]
+    # 缺失狀態另有「無紀錄＝OPEN」。
     assert [e.value for e in sheets.DeficiencyState] == [
         "OPEN",
-        "IMPROVING",
-        "IMPROVED",
-    ]
-    assert [e.value for e in sheets.Method] == [
-        "RETURN",
-        "EXCHANGE",
-        "RECHECK",
-        "REPAIR",
-        "REWORK",
-        "RETEST",
-        "OTHER",
-    ]
-    assert [e.value for e in sheets.DeficiencyOrigin] == ["AUTO", "MANUAL"]
-    assert {e.value for e in sheets.SheetAction} == {
-        "edit",
-        "dispatch",
-        "assign",
-        "start",
-        "fill",
-        "complete",
-        "cancel",
-        "restore",
-        "delete",
-        "correct_basics",
-        "make_report",
-    }
-    assert [e.value for e in sheets.ListView] == [
-        "ALL",
-        "DRAFT",
-        "PENDING",
-        "IN_PROGRESS",
-        "DEFICIENCY_OPEN",
-        "OVERDUE",
-        "COMPLETED",
-        "COMPLETED_CLEAN",
-        "VOIDED",
+        *parsed["state"],
     ]
 
 
-def test_error_codes_are_dot_namespaced_and_unique() -> None:
-    """錯誤碼為 `<resource>.<reason>`，不重複。"""
+def _spec_error_codes(text: str) -> set[str]:
+    """規格 API 契約一節裡，緊接在狀態碼或「＝」後面的錯誤碼。"""
+    api = _section(text, "## API 契約", "## 貼上格式")
+    first = api.index("### 端點總表")
+    api = api[:first] + api[api.index("沿用不改的端點") :]
+    codes = set(
+        re.findall(
+            r"\b(?:403|404|409|422|503)\b[^`\n]{0,6}`([a-z_]+\.[a-z_]+)`", api
+        )
+    )
+    for line in api.splitlines():
+        if "常見欄位錯誤碼" in line:
+            codes |= set(re.findall(r"`([a-z_]+\.[a-z_]+)`", line))
+        codes |= set(re.findall(r"`/[^`]+`＝`([a-z_]+\.[a-z_]+)`", line))
+    return {code for code in codes if not code.startswith("error.")}
+
+
+def test_error_codes_are_dot_namespaced_and_match_the_spec() -> None:
+    """錯誤碼為 `<resource>.<reason>`、不重複，並與規格雙向對得上。"""
     pattern = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
     assert len(set(sheets.ERROR_CODES)) == len(sheets.ERROR_CODES)
     assert all(pattern.match(code) for code in sheets.ERROR_CODES)
+    text = _spec()
+    # 規格寫了的錯誤碼，契約都要有。
+    missing = _spec_error_codes(text) - set(sheets.ERROR_CODES)
+    assert not missing, missing
+    # 契約有的錯誤碼，規格裡都要提到（沿用的舊碼只寫短名）。
+    unmentioned = {
+        code
+        for code in sheets.ERROR_CODES
+        if code not in text and code.split(".", 1)[1] not in text
+    }
+    assert not unmentioned, unmentioned
 
 
 # ---- 傳輸格式 ----
@@ -682,6 +722,142 @@ def test_list_query_defaults_and_bounds() -> None:
         sheets.SheetListQuery.model_validate({"limit": 101})
     with pytest.raises(ValidationError):
         sheets.SheetListQuery.model_validate({"view": "EVERYTHING"})
+
+
+# ---- 掛上 FastAPI 實跑：查詢字串與回應序列化 ----
+
+
+def _client_query_string(query: dict[str, Any]) -> dict[str, str]:
+    """與前端 client 相同的編碼：略過 null，布林寫成 true／false。"""
+    return {
+        key: (str(value).lower() if isinstance(value, bool) else str(value))
+        for key, value in query.items()
+        if value is not None
+    }
+
+
+def _query_app() -> FastAPI:
+    app = FastAPI()
+    for endpoint in ENDPOINTS:
+        model = endpoint.query
+        if model is None:
+            continue
+
+        def handler(
+            q: Annotated[model, Query()],  # pyright: ignore[reportInvalidTypeForm]
+        ) -> dict[str, Any]:
+            return q.model_dump(mode="json", exclude_unset=True)
+
+        app.get(f"/q/{endpoint.id}")(handler)
+    return app
+
+
+@pytest.mark.parametrize(
+    "case",
+    [case for case in _fixture_cases() if case[2].name.count(".query") == 1],
+    ids=lambda case: case[2].name,
+)
+def test_query_models_parse_a_real_query_string(
+    case: tuple[str, type[BaseModel], Path],
+) -> None:
+    """query string 一律是字串：數字與布林要能解析（不能被 Strict 擋下）。"""
+    endpoint_id, _, path = case
+    fixture = _load(path)
+    response = TestClient(_query_app()).get(
+        f"/q/{endpoint_id}", params=_client_query_string(fixture)
+    )
+    assert response.status_code == 200, response.text
+    expected = {k: v for k, v in fixture.items() if v is not None}
+    assert response.json() == expected
+
+
+def test_list_query_rejects_values_the_spec_does_not_allow() -> None:
+    client = TestClient(_query_app())
+    url = "/q/sheets.list"
+    assert (
+        client.get(url, params={"dispatched_by_me": "false"}).status_code
+        == 422
+    )
+    assert (
+        client.get(url, params={"assignee_id": "someone"}).status_code == 422
+    )
+    assert client.get(url, params={"assignee_id": "NONE"}).status_code == 200
+    assert client.get(url, params={"limit": "101"}).status_code == 422
+    assert client.get(url, params={"limit": "abc"}).status_code == 422
+    assert client.get(url, params={"surprise": "1"}).status_code == 422
+    stats = "/q/sheets.stats"
+    assert client.get(stats, params={"limit": "10"}).status_code == 422
+    assert client.get(stats, params={"cursor": "x"}).status_code == 422
+
+
+def _response_app() -> tuple[FastAPI, list[tuple[str, Path]]]:
+    app = FastAPI()
+    routes: list[tuple[str, Path]] = []
+    for index, (_, model, path) in enumerate(_fixture_cases()):
+        if ".response" not in path.name:
+            continue
+        instance = model.model_validate(_load(path))
+
+        def handler(value: BaseModel = instance) -> BaseModel:
+            return value
+
+        url = f"/r/{index}"
+        app.get(url, response_model=model, response_model_exclude_unset=True)(
+            handler
+        )
+        routes.append((url, path))
+    return app, routes
+
+
+def test_responses_leave_a_real_fastapi_route_as_the_fixture() -> None:
+    """用 response_model 實跑：輸出與共用範例逐值相同。"""
+    app, routes = _response_app()
+    client = TestClient(app)
+    expected = [c for c in _fixture_cases() if ".response" in c[2].name]
+    assert len(routes) == len(expected) > 0
+    for url, path in routes:
+        response = client.get(url)
+        assert response.status_code == 200, (path.name, response.text)
+        assert response.json() == _load(path), path.name
+
+
+def test_server_built_values_use_the_wire_format() -> None:
+    """伺服端用 Python 物件組出的時間與數量，輸出仍是規格的格式。"""
+    app = FastAPI()
+    zone = timezone(timedelta(hours=8))
+
+    @app.get("/match", response_model=sheets.DuplicateMatch)
+    def match() -> sheets.DuplicateMatch:
+        return sheets.DuplicateMatch(
+            id=sheets.UUID("6c1f0e0a-0000-4000-8000-000000000001"),
+            status=sheets.SheetStatus.DRAFT,
+            assignee_name=None,
+            created_at=datetime(2026, 12, 21, 10, 5, 0, 987654, tzinfo=zone),
+        )
+
+    @app.get("/qty", response_model=sheets.IntakeQuantityRow)
+    def qty() -> sheets.IntakeQuantityRow:
+        return sheets.IntakeQuantityRow(
+            name="避震器",
+            unit="組",
+            total_qty=Decimal("48.000"),
+            sheet_count=3,
+            unfinished_qty=Decimal("12.50"),
+            return_or_exchange_count=1,
+        )
+
+    client = TestClient(app)
+    assert client.get("/match").json()["created_at"] == "2026-12-21T02:05:00Z"
+    body = client.get("/qty").json()
+    assert (body["total_qty"], body["unfinished_qty"]) == ("48", "12.5")
+    # 沒有時區的時間不得默默當成 UTC。
+    with pytest.raises(ValueError, match="aware"):
+        sheets.DuplicateMatch(
+            id=sheets.UUID("6c1f0e0a-0000-4000-8000-000000000001"),
+            status=sheets.SheetStatus.DRAFT,
+            assignee_name=None,
+            created_at=datetime(2026, 12, 21, 2, 5, 0),
+        ).model_dump(mode="json")
 
 
 if __name__ == "__main__":
