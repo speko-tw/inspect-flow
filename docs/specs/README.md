@@ -52,7 +52,8 @@ docs/specs/
 | [`audit-log`](audit-log/spec.md) | P2、P3、P4 | 共用 | 部分凍結 | 管理權、角色、經理轉移與專案生命週期稽核依 ALG-R26；既有事件與歷史資料保留。其餘待決項目依各 Q 列，不阻擋逐切片交付。 |
 | `external-identity-sync`（外部身分同步） | 延後 | 功能 | 未開始 | — |
 | [`template-system`](template-system/spec.md) | P1、P3、P6 | 功能 | 部分凍結 | 範本讀取、導覽、套用、建議審核及 DOCX 樣板管理依 TPL-R09、[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)；僅封存專案成員範本讀取細節待決（負責人）。 |
-| [`inspection-planning`](inspection-planning/spec.md) | P1、P3、P4 | 功能 | 部分凍結 | 候選資格、規劃操作者及查核執行權分離依 IP-R05、R09、R12；Plan／Task 資料與狀態維持既有凍結契約，依 #1071 逐切片實作。 |
+| [`inspection-planning`](inspection-planning/spec.md) | P1、P3、P4 | 功能 | 已取代 | 由 [`inspection-sheet`](inspection-sheet/spec.md) 與 [`template-system`](template-system/spec.md) 取代（v0.8.0 取消查核計畫層）；條文移往處見該規格的「移往對照」，編號不重複使用。 |
+| [`inspection-sheet`](inspection-sheet/spec.md) | P4、P6、P7、P8 | 功能 | 草稿 | 意圖 PR（`KD-82`～`KD-87`、`OQ-20`）先合併；v0.7.7 發布後才合併；v0.8.0 資料、API、前端平行開工的凍結契約；業主線上查驗屬 `OQ-20`，不在範圍。 |
 | [`field-ui`](field-ui/spec.md) | P1、P3 | 功能 | 部分凍結 | 我的任務與查核入口涵蓋查核人員以上，工程師被指派後可見並完成查核（FUI-AC17）；分頁、排序、草稿安全依既有契約。 |
 | [`field-evidence`](field-evidence/spec.md) | P3、P6 | 功能 | 部分凍結 | 有效／歷史照片可見範圍、現場寫入與工程師以上內業編修門檻分開（FEV-R12、R24）；照片雜湊、引用與保留不變式沿用。 |
 | [`pilot-install`](pilot-install/spec.md) | P6（自 P9 提前） | 功能 | 草稿 | 無；`pilot-deployment` 的精簡子集，依負責人指示提前至 0.6.x；完整客戶部署 `pilot-deployment` 已依 #871 歸 0.7.x，排在 v0.7.0 之後的小版本，由負責人主導（依 [#884 的 v0.7.0 發版範圍決定](https://github.com/speko-tw/inspect-flow/issues/884)） |

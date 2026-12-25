@@ -1,0 +1,133 @@
+# 查驗單（inspection-sheet）：實作計畫
+
+**規格**：[spec.md](spec.md)
+
+計畫記錄「為什麼這樣拆」。目標是 v0.8.0 的後端、內業前端、現場前端三組在規格合併後立刻同時開工，所以先做三件讓大家能平行的事：升級測試先行、契約與假資料、殼層與路由先合併。進度看 issue，不在這裡打勾。
+
+## 拆法的原則
+
+1. **先契約、後實作。** T1 把端點的型別、範例與前端 mock 一次放進 repo；前端用 mock 開發，後端合併後才切真後端並跑真後端 E2E（field-ui、completion-validation 規格要求）。
+2. **熱點檔案一次處理。** 路由、詞庫、外殼、權限碼與事件目錄、元件索引這些大家都會碰的檔案，各由一個任務先改完，其餘任務只換內容、不碰它們（見[共用檔案](#共用檔案規則)）。
+3. **刪舊與換新同 PR。** 前端每換一頁，同 PR 刪舊頁與其測試，並附「測試去向表」（行為已消失→刪；規則仍有效→移植）。不並存、不轉址。
+4. **migration 一個 PR 一支**，依序接 head；M0（升級測試）不是 migration，但必須先於 M1 合併（SHT-R15）。
+
+## 任務
+
+大小：S＝半天內可審完；M＝一般；L＝大 PR，單獨審。「組」：D＝資料與後端、O＝內業前端、F＝現場前端、X＝跨組。
+
+### 前置與契約
+
+| ID | 組 | 內容 | 獨占的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|---|
+| T0 | D | 「有資料的 v0.7.7 資料庫」升級測試與夾具（SQLite、PostgreSQL），逐表核對保留表筆數；之後每支 migration 沿用 | `backend/tests/db/upgrade/`、`backend/tests/fixtures/upgrade/` | — | AC09～AC11 | 待開 |
+| T1 | X | 契約與假資料：每個端點的請求／回應型別、範例 JSON、錯誤碼表；前端 `sheets` 資料層（型別、API client、mock、fixture）；後端契約測試骨架 | `frontend/src/sheets/`（api、types、mock、fixtures）、`backend/tests/contract/test_sheet_contract.py`、`backend/app/schemas/inspection_sheet.py` | — | 全部（形狀） | 待開 |
+| T2 | O | 設計元件補件：可點計數卡、系統×類型矩陣、精靈區段、狀態句列、危險區、`Notice` warning、`BottomBar` 三操作 | `frontend/src/components/`（含 `index.ts`、`components.module.css`）、`frontend/src/ui/Notice*`、`ui/statusBadge.ts` | — | AC89 | 待開 |
+| T3 | F | 現場上傳佇列抽成現場層級 provider，與逐項頁脫鉤，不改畫面；離頁提示保留 | `frontend/src/field/evidence/useUploadQueue*`、`field/evidence/EvidenceSection*`、`field/uploadQueue/` | — | AC71（機制） | 待開 |
+| T4 | O | 殼層、詞庫與完整路由表：頁籤五項、全站導覽、`terms.ts`、`routes.ts`、`AdminPage.tsx`、角色顯示名稱；新路由先掛占位頁，舊路由移除；`check-button-copy` 清單同步。**必須單獨最先合併** | `frontend/src/terms.ts`、`routes.ts`、`admin/AdminPage*`、`AppHeader*`、`auth/landing.ts`、`admin/projects/ProjectSection*`、`scripts/check-button-copy.mjs` 與其測試 | T1 | AC88、AC89、AC91、AC93.05～07 | 待開 |
+
+### 後端
+
+| ID | 組 | 內容 | 獨占的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|---|
+| T5 | D | **M1**：保留表加欄（位置的樓層／種類／停用與 `WHOLE` 補列、檢查表與範本庫的類型與預設系統、三張實測欄表的 `required`／`time_role`／`datetime`），模型與服務層同步 | `backend/alembic/versions/`（1 支）、`backend/app/models/template_system.py`、`models/inspection_planning.py` 的 `ProjectZone` 段、`backend/tests/db/test_m1_*` | T0 | AC07、AC09、AC10、AC100 | 待開 |
+| T6 | D | **M2**：查驗域重置。新結構（單、批次、結果、暫存、缺失、改善、更正、冪等表）、拿掉計畫層、`lock_rows` 與鎖序、5 處計畫守門改專案結案判斷、保護閘門；同時把位置端點零行為搬到 `api/v1/project_zones.py`，讓後續任務檔案不重疊；重寫受影響的測試（先搬斷言、不重寫） | `backend/alembic/versions/`（1 支）、`backend/app/models/`（任務域各檔）、`backend/app/services/inspection_planning*.py`、`services/inspection_results.py`、`services/evidence*.py`、`services/result_*.py`、`services/completion_validation.py`、`backend/app/api/v1/inspection_planning.py`、`api/v1/project_zones.py`、`api/errors.py`、相關 `backend/tests/` | T5 | AC01～AC04、AC06、AC08、AC09、AC12～AC15 | 待開 |
+| T7 | D | 事件目錄與權限碼一次定義：規格列的全部新事件與權限碼、改名、撤回、停用標示，四處同步（`audit.py`、`audit-events.json`、`auditLabels.ts`、fixture）；契約與權限矩陣測試 | `backend/app/services/audit.py`、`release/audit-events.json`、`backend/app/permission_codes.json`、`services/access_summary.py`、`frontend/src/admin/audit-log/auditLabels.ts`、`backend/tests/services/test_permissions.py`、`tests/api/test_permission_matrix.py`、`tests/permission_conversion_fixtures.py`、`backend/tests/contract/test_route_access.py`、`project_write_routes.json` | T6 | AC44、AC50 | 待開 |
+| T8 | D | 開單：`:create-batch`、`:check-duplicates`、`:dispatch-batch`、`:undo-batch`、批次 CRUD、系統選單、冪等表；原子性與併發測試 | `backend/app/services/inspection_sheets_open.py`（新）、`api/v1/inspection_sheets_open.py`（新）、`api/v1/inspection_batches.py`（新）、對應 `backend/tests/` | T7 | AC05、AC20～AC32 | 待開 |
+| T9 | D | 狀態與動作：刪除／作廢／恢復矩陣、`has_record`、已完成作廢、報告守門接點、`PATCH` 與 `row_version`、改派、更正基本資料、`allowed_actions` | `backend/app/services/inspection_sheets_actions.py`（新）、`api/v1/inspection_sheets_actions.py`（新）、對應 `backend/tests/` | T7 | AC40～AC55 | 待開 |
+| T10 | D | 暫存與填寫：不適用兩種、暫存草稿、`:bulk-na`、`datetime`／選填／起訖檢核、前一版留存、實際檢查日、完成與預檢調整 | `backend/app/services/inspection_results_drafts.py`（新）、`services/inspection_results.py` 的新增段落（T6 後歸此任務）、`api/v1/inspection_results.py`、`api/v1/completion_validation.py`、對應 `backend/tests/` | T7 | AC60～AC70 | 待開 |
+| T11 | D | 缺失與改善：完成時自動建缺失、新增另一處、改善紀錄、處置方式、照片綁定、權限分層 | `backend/app/services/result_deficiencies.py`（新）、`api/v1/result_deficiencies.py`（新）、`services/evidence_follow_up*.py`、對應 `backend/tests/` | T7 | AC73～AC76 | 待開 |
+| T12 | D | 檢查表：預覽影響、套用到未完成的單、類型與預設系統、刪除舊的重新查核分支 | `backend/app/services/project_inspection_items*.py`、`api/v1/project_inspection_items.py`、對應 `backend/tests/` | T7 | AC07、AC48 | 待開 |
+| T13 | D | 位置與批次的規則：改名、停用、`WHOLE` 保護、一次貼上多個 | `backend/app/services/project_zones.py`、`api/v1/project_zones.py`、對應 `backend/tests/` | T7 | AC100～AC103 | 待開 |
+| T14 | D | 清單、統計、概況、我的查驗單、進貨統計；`overdue_sheets`、逾期信與管理台逾期頁改以單計 | `backend/app/services/project_workflow_summary.py`、`services/overdue_sheets.py`（新，取代 `overdue_plans.py`）、`services/mail/overdue*`、`services/admin_dashboard.py`、`api/v1/projects.py` 的摘要段、`api/v1/admin_dashboard.py`、`api/v1/inspection_sheets_list.py`（新）、對應 `backend/tests/` | T8、T9、T11 | AC80～AC87、AC104 | 待開 |
+| T15 | D | 報告接點：作廢守門與移出待核發報告的函式、清單的 `report_refs`、快照鍵與雜湊來源（與 `report-delivery` 的計畫對齊；報告域 M3 由其負責） | `backend/app/services/report_references.py`、`report_selection.py` 的接點段（細節由 `report-delivery` 計畫決定） | T9、`report-delivery` 計畫 | AC45、AC81 | 待開 |
+
+### 內業前端
+
+| ID | 組 | 內容 | 獨占的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|---|
+| T20 | O | 位置管理、批次管理、專案設定與結案頁換詞（含一次貼上位置） | `frontend/src/admin/zones/`、`admin/batches/`、`admin/projects/ProjectEditPage*`、`ProjectLifecyclePanel*` | T4、T1 | AC100～AC103、AC93.15～17 | 待開 |
+| T21 | O | 檢查表清單與從檢查表範本挑選加入 | `frontend/src/admin/checklists/list/`、`admin/projects/ProjectTemplatesPage*` | T4、T1 | AC07、AC93.11 | 待開 |
+| T22 | O | 檢查表編輯器（表格與卡片、貼上、多實測欄、起訖、儲存時的套用選擇）；`PointGrid` 抽共用 | `frontend/src/admin/checklists/editor/`、`admin/templates/PointGrid*`、`PastePreviewDialog*` 與貼上解析 | T4、T1、T12（切真後端） | AC07、AC34、AC48 | 待開 |
+| T23 | O | 查驗單清單與單頁（內業）：篩選、分組、批次列、單頁分頁、作廢／刪除／恢復／改派／更正基本資料對話框；刪 `progress/*` | `frontend/src/admin/sheets/list/`、`admin/sheets/detail/`、`admin/progress/`（刪）、`admin/results/`、`admin/evidence/` 的掛載點 | T4、T1、T2 | AC40～AC54、AC80～AC83 | 待開 |
+| T24 | O | 開查驗單（單張）三段頁、完成頁、復原；刪 `planning/*` 並同 PR 改 `backend/tests/contract/test_error_envelope.py` 的 fixture 路徑 | `frontend/src/admin/sheets/open/`、`admin/planning/`（刪）、`backend/tests/contract/test_error_envelope.py` | T4、T1、T2 | AC20～AC31 | 待開 |
+| T25 | O | 一次開多張（表格／卡片、貼上預覽、批次建立失敗保留輸入） | `frontend/src/admin/sheets/open-many/`、貼上解析（從 `templates/batchRows.ts` 抽通用 TSV 解析） | T24 | AC33、AC20、AC21 | 待開 |
+| T26 | O | 概況（卡片、矩陣、報告卡、管理區）與進貨數量統計；刪 `OverduePlans` | `frontend/src/admin/projectHome/`、`admin/intake/`、`admin/dashboard/OverduePlans*` | T4、T2、T1 | AC84、AC104 | 待開 |
+| T27 | O | 成員頁拆檔與換詞（名冊／新增／改角色） | `frontend/src/admin/projects/ProjectDetailPage*`、`MemberRoleFields*` | T4 | AC88、AC90 | 待開 |
+| T28 | O | 全站殼層保留功能逐項驗收與修補（SHT-AC93.01～22 中屬內業的項目） | 各項既有頁面的測試檔；缺口修補限於該頁 | T4 及各頁面任務 | AC93 | 待開 |
+
+### 現場前端
+
+| ID | 組 | 內容 | 獨占的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|---|
+| T30 | F | 「FieldResults」零行為拆檔（純搬移，測試不改） | `frontend/src/field/results/FieldResults*` 與拆出的檔案 | — | （無新行為） | 待開 |
+| T31 | F | 我的查驗單（搜尋、晶片、我的／全部、樓層分組、補改善後照片提示、派給別人先問一次） | `frontend/src/field/FieldPage*`、`field/TaskDetail*`（改為現場單頁）、`field/StartAction*` | T4、T1、T14（切真後端） | AC87 | 待開 |
+| T32 | F | 逐項填寫、項目清單、完成前檢視（照片置前、判定大鈕、不適用兩種、datetime、暫存、起訖檢核、實際檢查日、代登、超標提醒的前端比對）；同 PR 換 `photo-corrections` 等 e2e | `frontend/src/field/results/`（T30 之後）、`demo/e2e/photo-corrections-acceptance.mjs`、`field-form-feedback.mjs` | T3、T30、T4、T10（切真後端） | AC60～AC72 | 待開 |
+| T33 | F | 單頁分頁（項目、照片、紀錄）、更正單項對話框、照片詳情與內業編修入口、完成後換照片 | `frontend/src/field/evidence/` 的頁面段、`admin/evidence/OfficeEvidencePage*` 的入口 | T3、T4 | AC93.18～22 | 待開 |
+| T34 | F | 缺失與處置分頁（每缺失一張卡）、處置對話框、改善後照片 | `frontend/src/field/deficiencies/` | T32、T11（切真後端） | AC73～AC76 | 待開 |
+
+### 收尾
+
+| ID | 組 | 內容 | 獨占的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|---|
+| T40 | X | 手冊與 Q&A（用詞、故事式教學）、DEMO 資料與 `seed.py`（走新 API）、九章故事 E2E（真後端）、其餘 demo／e2e 腳本、孤兒 CSS、過期的 `feedbackPolicies.json` 條目、剩餘舊詞硬字串 | `docs/user-guide/`、`frontend/src/support/content/`、`demo/`、`frontend/src/styles.css`（只刪孤兒）、`frontend/src/ui/feedbackPolicies.json` | 其餘全部 | AC89、AC91、AC93 | 待開 |
+
+報告相關的任務（清單、五步、詳情、版次與更正紀錄、核發與送出、快照升版、報告域重建 M3）由 [`report-delivery`](../report-delivery/plan.md) 負責，不在本計畫。
+
+## 並行分組
+
+同一波內的任務檔案不重疊。對後端與資料庫都有動作的任務標明依賴；前端任務在對應後端任務合併前用 T1 的 mock 開發，合併前最後一步切真後端並跑真後端 E2E。
+
+- **第 1 波**（互不相依）：T0、T1、T2、T3、T30。
+- **第 2 波**：T4（單獨最先合併前端）、T5。
+- **第 3 波**：T6（L，後端單獨）；前端同時可做 T20、T21、T27（只依賴 T4）。
+- **第 4 波**：T7（目錄與權限碼一次定義）；前端 T23、T24、T26 以 mock 進行。
+- **第 5 波**：T8、T9、T10、T11、T12、T13 全部以新檔案為主、彼此檔案不重疊，可同時；前端 T22、T25、T31、T32 以 mock 進行。
+- **第 6 波**：T14、T15（依賴多個後端任務）；前端 T33、T34、T28 與切真後端。
+- **第 7 波**：T40，加上整體走查與逐角色試用。
+
+共用檔案責任（其他任務不得修改，需要時開小 PR 交給責任任務）：
+
+| 共用檔案 | 責任任務 |
+|---|---|
+| `terms.ts`、`routes.ts`、`AdminPage.tsx`、`AppHeader.tsx`、`ProjectSection*`、`check-button-copy.mjs` | T4（之後各任務只換 element 與自己的字串） |
+| `components/index.ts`、`components.module.css`、`ui/Notice` | T2 |
+| `styles.css` | 各任務禁動，T40 只刪孤兒 |
+| `ui/feedbackPolicies.json` | 各任務只增不刪（衝突時後合併者 rebase），T40 清過期條目 |
+| `permission_codes.json`、事件目錄四處、權限矩陣測試 | T7 |
+| Alembic migration 鏈 | T5（M1）、T6（M2）、`report-delivery`（M3）；每個 PR 至多一支，依序接 head |
+| `frontend/src/sheets/`（型別、client、mock） | T1；契約變更走獨立小 PR 並同步後端契約測試 |
+| `backend/tests/contract/test_error_envelope.py` 等讀前端 fixture 的測試 | 刪對應前端 fixture 的任務同 PR 一起改 |
+
+## 風險
+
+- **T6 是大石頭**，也是其他後端任務的前提：單獨審、單獨合併；把位置端點搬檔與逾期、郵件、管理台改寫留給後續任務，降低一次改動量。
+- **SQLite 重建表的連鎖刪除**（M1 的實測欄型別放寬）：T0 的筆數核對是第一道防線；若風險過高改用 `value_format` 欄（規格「資料」段）。
+- **主線半新半舊**：T4 之後到切換完成前，main 會是半新半舊；示範站與業主環境固定在 v0.7.7 的 tag，業主只看第一個「舊頁已刪除」的建置。
+- **CI 必要檢查**：`check` 需要 7 個元件全綠，含 `photo-corrections` Playwright；T32 必須同 PR 換掉該 e2e，否則 CI 紅。
+- **`FieldResults` 約 2.7k 行**：T30 先零行為拆檔，T32 再改；不就地大改舊檔。
+- **併發與鎖**：T6 到 T11 每個含鎖的任務都要在 `backend/tests/db/` 補 SQLite 與 PostgreSQL 的併發測試（`tests/api` 只跑 PostgreSQL 參數案例，放錯位置會漏測）。
+- **視覺與可用性**：新頁依 README 的原型關卡，由負責人逐角色走過；規格的畫面區塊與狀態句即原型依據，不得另立與規格衝突的版面。
+- **報告接點延遲**：T9 的作廢守門先用 `report-delivery` 提供的函式簽章；若報告域尚未合併，以介面與測試替身先做，T15 補實作。
+
+## 驗證（Proof）
+
+| AC | 驗證方式 |
+|---|---|
+| AC01～AC15 | `backend/tests/db/`（含 T0 的升級測試）、`backend/tests/api/`；SQLite 與 PostgreSQL 各跑 |
+| AC20～AC34 | `backend/tests/api/test_sheets_open*.py`、`tests/db/test_sheets_open_concurrency*.py`；前端貼上解析的單元測試與 T24、T25 的元件測試 |
+| AC40～AC55 | 表驅動的矩陣測試（狀態×角色×動作）；併發測試放 `tests/db/`；契約測試 `test_route_access.py` |
+| AC60～AC77 | `backend/tests/api/`（結果、暫存、缺失）；前端逐項頁測試；T32 的真後端 E2E |
+| AC71 | 前端元件測試（模擬上傳佇列未完成）加真機操作紀錄（沿用 BottomBar 與 iOS 的既有備註：iOS 真機行為需實機驗證） |
+| AC80～AC91 | `backend/tests/api/`（含查詢次數斷言）、前端頁面測試、T40 的九章故事 E2E（真後端、各角色走完整流程） |
+| AC93.01～22 | 逐項各一個 E2E 步驟或測試；T28 彙整成清單附在 PR |
+| AC100～AC104 | `backend/tests/api/`、`tests/db/`；前端 T20、T26 的測試 |
+| 發版驗收 | 負責人逐角色試用；`make check`；SQLite 與 PostgreSQL 的 migration 在 CI 皆綠 |
+
+## 考慮過但沒採用的做法
+
+- **保留計畫層為隱藏預設批次**：資料庫改動最少，但每次開單要取得或建立預設計畫、`is_default` 唯一索引、狀態與封存欄位永遠無人使用，詞彙與規則多一層；正式站沒有需要保留的舊資料，故不採用。
+- **整庫重建新 baseline**：多刪約 60 支舊 migration，但會丟失永久 append-only 的操作紀錄與帳號，release 與備份流程以 Alembic revision 為準的鏈也會斷；不採用。
+- **保留資料升級（約 9 支 migration）**：兩支要重建被引用最多的表，且舊資料的類型與系統永遠是空，要長期維護「未分類」分支；不採用。
+- **前端暫存、不建草稿表**：不符合「換裝置也能接著填」的需求與定案表（暫存存伺服器）；不採用。
+- **報告改成只收整張單**：與既有的取捨自由（可展開選項次與照片）牴觸，已改為預設整張收錄、可展開；詳見 `report-delivery`。
+- **新舊畫面並存、整合分支**：測試與守門檔案雙份、衝突熱點更多、最後一次大 rebase；不採用，改主線逐頁替換。
