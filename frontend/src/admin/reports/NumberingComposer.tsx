@@ -71,6 +71,7 @@ export function NumberingComposer({
 
   return (
     <details
+      className="report-numbering"
       onKeyDown={(event) => {
         if (
           event.key === 'Enter' &&

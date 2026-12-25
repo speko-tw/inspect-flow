@@ -173,6 +173,10 @@ def test_check_returns_every_problem_at_once(world):
         ("MISSING_REQUIRED_FIELD", "{{文件編號}}", "{{文件編號}}"),
     ]
     assert details["code"] == "UNKNOWN_FIELD"
+    # 只缺文件編號時，說明只提缺的那一個，不連已放好的工程名稱一起叫人加。
+    missing = details["issues"][2]
+    assert missing["hint"] == "請加入 {{文件編號}} 標記"
+    assert "工程名稱" not in missing["hint"]
     # 上傳入口用同一套檢查，仍然不讓有問題的檔案存進去。
     refused = _upload(client, content=output.getvalue())
     assert refused.status_code == 422

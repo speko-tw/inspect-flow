@@ -198,7 +198,12 @@ describe('ReportPreviewPage', () => {
       })
       .closest('li')
     expect(firstPoint).toHaveAttribute('value', '1')
+    // 編號自己排（aria-hidden），不靠原生清單編號：Safari 會壓到勾選框。
     expect(firstPoint).not.toHaveTextContent(/^1\. /)
+    const marker = firstPoint!.querySelector('.report-preview-point-no')
+    expect(marker).toHaveTextContent('1.')
+    expect(marker).toHaveAttribute('aria-hidden', 'true')
+    expect(firstPoint!.closest('ol')).toHaveAttribute('role', 'list')
     expect(within(itemRow('1')).getByText('✓ 符合')).toBeVisible()
     expect(within(itemRow('4')).getByText('✓ 符合')).toBeVisible()
     expect(

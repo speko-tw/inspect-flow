@@ -132,7 +132,28 @@
 .report-preview-details ol {
   display: grid;
   gap: var(--space-2);
-  padding-inline-start: 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* 編號不靠原生 list marker：Safari 會把它排進勾選框的位置。 */
+.report-preview-details ol > li {
+  position: relative;
+  padding-inline-start: 2rem;
+}
+.report-preview-point-no {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+.report-preview-point-judgment {
+  display: block;
+  margin-block: var(--space-1) var(--space-3);
 }
 .report-preview-details li p {
   margin-block: var(--space-1);
@@ -180,26 +201,32 @@
   padding-inline-start: 1.25rem;
 }
 .report-preview-photos {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: var(--space-4) var(--space-3);
+  margin-block-start: var(--space-4);
 }
 .report-preview-photos figure {
-  width: 120px;
+  min-width: 0;
   margin: 0;
 }
 .report-preview-photos button {
   display: grid;
+  box-sizing: border-box;
+  width: 100%;
   min-height: 44px;
   gap: var(--space-1);
   padding: var(--space-1);
   text-align: center;
 }
+.report-preview-photos .report-preview-child-choice {
+  white-space: nowrap;
+}
 .report-preview-photos img,
 .report-preview-photo-unavailable {
   display: grid;
   box-sizing: border-box;
-  width: 120px;
+  width: 100%;
   height: 90px;
   place-items: center;
   object-fit: contain;
@@ -272,12 +299,8 @@
   .report-preview-filters select {
     min-height: 48px;
   }
-  .report-preview-photos figure {
-    width: 96px;
-  }
   .report-preview-photos img,
   .report-preview-photo-unavailable {
-    width: 96px;
     height: 72px;
   }
   .report-preview-summary dl {

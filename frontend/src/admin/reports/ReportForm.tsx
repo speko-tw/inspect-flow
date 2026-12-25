@@ -226,7 +226,7 @@ export default function ReportForm({
           </label>
           {showProposal && (
             <Notice variant="info" autoReveal={false}>
-              挑選範圍已改，新預設名稱是「{suggested}」，要套用嗎？
+              <p>挑選範圍已改，新預設名稱是「{suggested}」，要套用嗎？</p>
               <div className="report-actions">
                 <button type="button" onClick={() => setName(suggested!)}>
                   套用新預設
