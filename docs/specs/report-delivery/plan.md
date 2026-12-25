@@ -53,15 +53,15 @@ T3 透過 `report.name` 與 `report.text_fields` 將本報告文字提供給 Rep
 | PR | 內容 | 大小 | 相依 | 對應 AC |
 |---|---|---|---|---|
 | B1 | 報告線 M3：`reports` 六欄、`report_events`、`projects` 兩欄，只加欄與新表，不 drop 報告表；報告域八張表的資料列由資料線 T6（M2）先刪除，M2 並先把所有系列編號併入 `report_sequences`（RPT-R43）；保護閘門與「有資料的 v0.7.7 資料庫」升級測試由資料線 T0／T5／T6 提供，B1 補報告面的逐表核對 | M | 資料線 T6（M2，先合併）；同一升級窗口 | AC52 |
-| B2 | 版次與送出：字母與送出次數推導與重驗（以快照值比對）、登記事件與作廢登記 API、更正流程（`previous_sent`）、事件表讀取 API、清單改每系列一列、歷史 API、稽核事件。`revision_label`、`revision_letter`、`is_current` 先保留為 `letter`／`lifecycle` 的過渡別名（舊報告頁還在讀），`report_references.py` 改讀 `letter`；別名到 B7 才刪 | M-L | B1 | AC38～AC43、AC54 |
+| B2 | 版次與送出：先加快照鍵 `report.letter`、`letter_index`、`send_no` 與雜湊 `numbering` 並更新 fixture（版號仍為 1，由 B4a 升）；字母與送出次數推導與重驗（以快照值比對）、預覽序號、登記事件與作廢登記 API、更正流程（`previous_sent`）、事件表讀取 API、清單改每系列一列、歷史 API、稽核事件。`revision_label`、`revision_letter`、`is_current` 先保留為 `letter`／`lifecycle` 的過渡別名（舊報告頁還在讀），`report_references.py` 改讀 `letter`；別名到 B7 才刪 | M-L | B1 | AC38～AC43、AC54 |
 | B3 | 收錄來源：來源 API 篩選與回應改為查驗單、整張展開、批次建立（依系統與類型各做一份，header `Idempotency-Key`）、重複與混類型提醒、移除計畫層欄位與篩選；作廢接點三個函式 `report_refs_for_tasks`、`lock_open_reports_for_task`、`detach_task_from_open_reports`（查驗單的作廢與清單任務只呼叫，不重寫）；雜湊來源的來源面調整 | M-L | B1；甲線查驗單結構 | AC01、AC04、AC25、AC50、AC51 |
-| B4a | 快照格式 2：view model 鍵、`scoped_revision_hash` 輸入、fixture、版號 1→2（**唯一改版號的 PR**） | M | B1；B3 | AC49 |
+| B4a | 快照格式 2：B2 以外的 view model 鍵、`scoped_revision_hash` 輸入、fixture、版號 1→2（**唯一改版號的 PR**） | M | B1；B3 | AC49 |
 | B4b | 列印內容 v2：抬頭（含承包廠商與監造單位：預填、表單欄位、`company_roles` 進快照與雜湊，RPT-R44）、依類型表頭、六欄項次表、缺失與改善（含位置說明）、簽名欄、照片頁、頁尾、檔名；核發時間（`issued_at`）接線；自訂樣板相容欄位表的空值支援 | L | B4a | AC30、AC39、AC46～AC48、AC55 |
 | B4c | 選配頁：送審面單、查驗申請單、空白業主查驗表；表單 `optional_pages`；整份輸出順序；預設沿用上一份 | M | B4a | AC45 |
 | B5 | 專案預設樣板與編號起始號：`report-defaults` API、建立時帶入、編號下限、稽核 | S | B1 | AC44 |
 | B7 | 清理：移除 `revision_label`、`revision_letter`、`is_current` 過渡別名與其測試斷言；須在 F1、F3 都合併、`report_references.py` 已讀 `letter` 之後 | S | B2、F1、F3 | AC38、AC42 |
 | F1 | 報告清單（每系列一列）與版次與更正紀錄頁；與 F3 同一波合併，之前先讓 `ReportList`、`ReportVersionPanel`、`ReportDetailView`、`api.ts` 改讀 `letter`／`lifecycle` | M | B2（先用範例檔） | AC42、AC43 |
-| F2 | 新報告流程：挑選查驗單、確認資料（選配頁、預設樣板）、依系統與類型各做一份；取代舊挑選器（`ReportPreviewPage.tsx` 與其測試） | L | B3、B5；範例檔 | AC01、AC25、AC45、AC50 |
+| F2 | 新報告流程：挑選查驗單、確認資料（選配頁、預設樣板、承包廠商與監造單位的更換與逐欄覆寫，RPT-R44）、依系統與類型各做一份；取代舊挑選器（`ReportPreviewPage.tsx` 與其測試） | L | B3、B5；範例檔 | AC01、AC25、AC45、AC50、AC55 |
 | F3 | 詳情頁與五步驟、核發／更正對話框（問前版是否已送出）、「正在更正」橫幅；與 F1 同一波合併 | M-L | B2（先用範例檔） | AC41 |
 | F4 | 登記 UI：送出、業主接受或不接受、紙本退回 | S-M | B2 | AC40 |
 | F5 | 專案報告設定（預設樣板、編號起始號）畫面 | S | B5 | AC44 |
