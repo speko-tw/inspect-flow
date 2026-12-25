@@ -180,8 +180,21 @@
 .projects-console .data-table .badge {
   margin-inline: 0;
 }
-.console-date {
+/* 日期與操作鈕不換行；表格太窄時由專案名稱欄讓位，不夠再捲動。
+ * data-table 的 overflow-wrap: anywhere 會讓欄寬縮到一個字，
+ * 所以要同時指定 nowrap，欄位才會保有完整內容寬度。 */
+.console-nowrap,
+.console-nowrap button {
   white-space: nowrap;
+}
+@media (min-width: 40.0625rem) {
+  .projects-console .data-table-container {
+    overflow-x: auto;
+  }
+  .projects-console .data-table th:first-child,
+  .projects-console .data-table td:first-child {
+    min-width: 9rem;
+  }
 }
 .console-help {
   margin-block: var(--space-4);

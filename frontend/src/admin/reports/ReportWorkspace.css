@@ -446,3 +446,14 @@
   gap: var(--space-3);
   min-width: 0;
 }
+
+/* 編號組成：各欄之間與按鈕上方留出間距，欄位標籤不貼住上一個輸入框。 */
+.report-numbering > p {
+  margin-block: var(--space-2) var(--space-4);
+}
+.report-numbering > label {
+  margin-block-start: var(--space-4);
+}
+.report-numbering > .report-actions {
+  margin-block: var(--space-5) var(--space-2);
+}

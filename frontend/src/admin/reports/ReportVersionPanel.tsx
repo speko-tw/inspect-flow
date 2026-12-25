@@ -346,12 +346,15 @@ export function ReportVersionPanel({
             autoReveal={issuedHere}
             focusResult={issuedHere}
           >
-            {detail.status === 'SUPERSEDED'
-              ? '這是已被新版取代的舊版，請查看現行版。'
-              : detail.can_read_history === false
-                ? // 查閱人員多半就是業主代表，送出與簽名不是他的下一步。
-                  '這是現行核發版，可以下載 PDF 查看或列印。內容需要更正時，請聯絡專案經理。'
-                : '這是現行核發版。系統不會幫你寄出。下一步：下載 PDF → 列印 → 請業主簽名。'}
+            {/* 文字與多個段落混排時 ⓘ 會掉到第二段；一律包成段落。 */}
+            <p>
+              {detail.status === 'SUPERSEDED'
+                ? '這是已被新版取代的舊版，請查看現行版。'
+                : detail.can_read_history === false
+                  ? // 查閱人員多半就是業主代表，送出與簽名不是他的下一步。
+                    '這是現行核發版，可以下載 PDF 查看或列印。內容需要更正時，請聯絡專案經理。'
+                  : '這是現行核發版。系統不會幫你寄出。下一步：下載 PDF → 列印 → 請業主簽名。'}
+            </p>
             {detail.can_read_history && !archived && (
               <p>核發後內容不能修改；需要更正時請由專案經理出新版。</p>
             )}
