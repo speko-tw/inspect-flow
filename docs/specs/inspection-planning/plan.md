@@ -1,6 +1,8 @@
 # 查核計畫與任務（inspection-planning）：實作計畫
 
-**規格**：[spec.md](spec.md)
+**規格**：[spec.md](spec.md)（已取代，見 [`inspection-sheet` 計畫](../inspection-sheet/plan.md)）
+
+> 本計畫隨規格一併標為已取代，內容保留作歷史紀錄；新的任務切分以 [`inspection-sheet` 的 plan.md](../inspection-sheet/plan.md) 為準。
 
 本計畫依已凍結的 Plan／Task、ProjectZone 與 Task 地點需求及驗收條件拆分工作。KD-56 沒有涵蓋的細節及本規格選定的規格設計見 [spec.md](spec.md#開工門檻逐實體比對)；實作 task 開立前仍須核對最新來源及責任檔案。
 
