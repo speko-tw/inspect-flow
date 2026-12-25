@@ -11,7 +11,7 @@ def test_project_item_patch_endpoint_delegates_orm_work_to_service():
         / "app"
         / "api"
         / "v1"
-        / "inspection_planning.py"
+        / "project_inspection_items_write.py"
     )
     tree = ast.parse(api_path.read_text())
     endpoint = next(

@@ -296,7 +296,10 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
     db_session, make_client, monkeypatch, tmp_path, state
 ):
     """AC21：在作廢後注入稽核失敗，含恢復交易全部回滾。"""
-    from app.services import inspection_planning
+    from app.services import (
+        inspection_planning_item_usage,
+        inspection_planning_tasks,
+    )
 
     w = _result_world(db_session, make_client)
     assert _put(w, {"outcome": "PASS"}).status_code == 201
@@ -349,7 +352,7 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
     files = {
         p.name: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()
     }
-    original = inspection_planning.record_audit_event
+    original = inspection_planning_tasks.record_audit_event
     seen = []
 
     def fail(session, event_type, **kwargs):
@@ -377,7 +380,9 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
             raise RuntimeError("injected transaction failure")
         return original(session, event_type, **kwargs)
 
-    monkeypatch.setattr(inspection_planning, "record_audit_event", fail)
+    # 拆檔後兩個事件分屬不同模組，兩處都要注入同一個失敗替身。
+    for module in (inspection_planning_item_usage, inspection_planning_tasks):
+        monkeypatch.setattr(module, "record_audit_event", fail)
     with pytest.raises(RuntimeError, match="injected transaction failure"):
         if restoring:
             w["admin"].post(f"/api/v1/inspection-tasks/{w['task_id']}:restore")
@@ -622,10 +627,10 @@ def test_standard_change_action_uses_locked_task_status(
     """回應採用鎖後狀態，避免取鎖前的舊狀態誤述退回動作。"""
     from sqlalchemy import update
 
-    from app.services import inspection_planning
+    from app.services import project_inspection_items_edit
 
     w = _result_world(db_session, make_client)
-    original = inspection_planning.update_project_item_usage
+    original = project_inspection_items_edit.update_project_item_usage
 
     def complete_before_lock(session, **kwargs):
         session.execute(
@@ -637,7 +642,9 @@ def test_standard_change_action_uses_locked_task_status(
         return original(session, **kwargs)
 
     monkeypatch.setattr(
-        inspection_planning, "update_project_item_usage", complete_before_lock
+        project_inspection_items_edit,
+        "update_project_item_usage",
+        complete_before_lock,
     )
     changed = _change(w)
     assert changed.status_code == 200, changed.text
@@ -652,7 +659,7 @@ def test_standard_change_omits_draft_deleted_before_lock(
     db_session, make_client, monkeypatch
 ):
     """取鎖前已刪除的草稿不列入影響清單，也不讀取過時狀態。"""
-    from app.services import inspection_planning
+    from app.services import project_inspection_items_edit
 
     w = _result_world(db_session, make_client)
     created = w["admin"].post(
@@ -661,7 +668,7 @@ def test_standard_change_omits_draft_deleted_before_lock(
     )
     assert created.status_code == 201, created.text
     deleted_id = UUID(created.json()["id"])
-    original = inspection_planning.update_project_item_usage
+    original = project_inspection_items_edit.update_project_item_usage
 
     def delete_before_lock(session, **kwargs):
         task = session.get(InspectionTask, deleted_id)
@@ -671,7 +678,9 @@ def test_standard_change_omits_draft_deleted_before_lock(
         return original(session, **kwargs)
 
     monkeypatch.setattr(
-        inspection_planning, "update_project_item_usage", delete_before_lock
+        project_inspection_items_edit,
+        "update_project_item_usage",
+        delete_before_lock,
     )
     changed = _change(w)
     assert changed.status_code == 200, changed.text
