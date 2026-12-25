@@ -336,7 +336,8 @@ function Statuses() {
           查驗單＝這一次要查的一張單；檢查表＝事先印好的表。
         </Notice>
         <Notice variant="warning" autoReveal={false}>
-          實測 4.2 mm 超出標準「≤ 3 mm」，仍可判定為符合，請確認。
+          實測 <NoBreak>4.2 mm</NoBreak> 超出標準「≤ <NoBreak>3 mm</NoBreak>
+          」，仍可判定為符合，請確認。
         </Notice>
         <Notice variant="error" autoReveal={false}>
           沒有建立任何一張單：地下二層冷凍機房之冷凍水主管避震軟管與支撐吊架的位置已停用。你填的內容還在。

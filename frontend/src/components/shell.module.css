@@ -77,6 +77,10 @@
 
 .countValue {
   min-width: 0;
+  /* 底線是「這可以點」的線索（示範頁也是），不只靠顏色或箭頭。 */
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
   font-size: var(--font-size-kpi);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
@@ -101,6 +105,11 @@
 }
 
 @media (max-width: 40rem) {
+  /* 手機的格子窄（五張卡的下三格約 100px），箭頭讓位給數字；
+     四位數加逗號的數字才不會與箭頭相交。 */
+  .countChevron {
+    display: none;
+  }
   /* 五張卡上二下三：六欄格線，前兩張各占三欄、其餘各占兩欄。 */
   .countCards {
     grid-template-columns: repeat(6, minmax(0, 1fr));

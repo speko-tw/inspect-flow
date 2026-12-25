@@ -313,6 +313,11 @@
   .bottom-bar > .bottom-bar-note {
     grid-column: 1 / -1;
   }
+  /* 窄螢幕的 1:2 欄：主要鈕的左右內距縮到 12，「完成查驗（還剩 2 項）」
+     這類 10 字的按鈕文字才不會折行（UDS-R42 第 2 條）。 */
+  .bottom-bar > .btn {
+    padding-inline: var(--space-3);
+  }
   /* 三個操作：退出類兩顆並排，主要鈕自成一行、仍是最後一顆。 */
   .bottom-bar[data-actions='3'] {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

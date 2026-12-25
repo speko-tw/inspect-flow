@@ -20,6 +20,7 @@
 //   --out <dir>        報告與截圖位置（預設 $LAYOUT_AUDIT_OUT 或系統暫存）
 //   --concurrency <n>  同時開幾個頁面（預設 4）
 //   --shots all        每組都存截圖（預設只存有違規的）
+//   --letter-spacing <值>  壓力測試：字距加寬（例 0.05em），模擬 CI 的 Linux 字型比 macOS 寬
 // 結束碼：有任何「error」等級違規為 1；只有 warn（手機第一筆起點）為 0。
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -126,6 +127,11 @@ async function runJob(browser, job, out, shots) {
     const url = new URL(job.url)
     if (job.themeParam) url.searchParams.set('theme', job.theme)
     await page.goto(url.toString(), { waitUntil: 'load' })
+    if (job.letterSpacing) {
+      await page.addStyleTag({
+        content: `*{letter-spacing:${job.letterSpacing} !important}`,
+      })
+    }
     if (job.waitFor) await page.waitForSelector(job.waitFor)
     for (const step of job.steps ?? []) await runStep(page, step)
     const result = await auditPage(page, {
@@ -209,7 +215,12 @@ async function main() {
 
   const jobs = targets.flatMap((target) =>
     widths.flatMap((width) =>
-      themes.map((theme) => ({ ...target, width, theme })),
+      themes.map((theme) => ({
+        ...target,
+        width,
+        theme,
+        letterSpacing: args['letter-spacing'],
+      })),
     ),
   )
   const started = Date.now()
