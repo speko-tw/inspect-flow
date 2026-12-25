@@ -18,7 +18,11 @@ import {
   templateLabel,
 } from './format'
 import { ARCHIVED_MESSAGE } from './errors'
-import { describeGenerationError, type GenerationFailure } from './generation'
+import {
+  describeGenerationError,
+  isKnownServerFailure,
+  type GenerationFailure,
+} from './generation'
 import { OmittedNonconforming } from './OmittedNonconforming'
 
 /** R4 核發與新版操作，核對識別隨確認框固定，失敗不丟失修訂說明。 */
@@ -196,14 +200,7 @@ export function ReportVersionPanel({
           caught.details &&
           typeof caught.details === 'object' &&
           'code' in caught.details &&
-          [
-            'STORAGE_UNAVAILABLE',
-            'PDF_CONVERSION_FAILED',
-            'PDF_CONVERSION_UNAVAILABLE',
-            'INVALID_TEMPLATE',
-            'TEMPLATE_MAPPING_MISMATCH',
-            'GENERATION_FAILED',
-          ].includes(String(caught.details.code))
+          isKnownServerFailure(caught.details.code)
         const rejected =
           caught instanceof HttpError &&
           ((caught.status >= 400 && caught.status < 500) ||

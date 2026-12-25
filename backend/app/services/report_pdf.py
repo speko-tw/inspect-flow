@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -16,6 +17,8 @@ from typing import Literal
 from zipfile import BadZipFile, LargeZipFile, ZipFile
 
 import lxml.etree as etree
+
+logger = logging.getLogger(__name__)
 
 ConversionFailure = Literal[
     "workspace", "unavailable", "timeout", "conversion", "invalid_pdf"
@@ -213,6 +216,13 @@ def _convert(
         try:
             returncode = process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
+            # 只記大小與上限，供判斷是照片太多還是主機忙碌；不記內容。
+            logger.warning(
+                "PDF 轉檔逾時 limit_seconds=%g docx_bytes=%d preview=%s",
+                timeout,
+                len(docx),
+                preview,
+            )
             raise PdfConversionError("timeout") from None
         if returncode != 0:
             raise PdfConversionError("conversion")

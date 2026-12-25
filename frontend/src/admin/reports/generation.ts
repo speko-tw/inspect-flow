@@ -58,6 +58,9 @@ const SERVER_FAILURE_MESSAGES: Record<string, string> = {
   PDF_CONVERSION_UNAVAILABLE:
     `這台伺服器目前無法轉成 PDF，${NO_FILE_NOTE}` +
     '稍後可以再試一次；一直失敗請聯絡系統管理員。',
+  PDF_CONVERSION_TIMEOUT:
+    `照片較多或系統忙碌，轉檔超過時間，${NO_FILE_NOTE}` +
+    '請減少照片或分成幾份再試；也可以等人少的時候再試一次。',
   PDF_CONVERSION_FAILED: `轉成 PDF 時失敗，${NO_FILE_NOTE}${RETRY_NOTE}`,
   STORAGE_UNAVAILABLE: `檔案暫時存不進去，${NO_FILE_NOTE}稍後再試一次。`,
   INVALID_TEMPLATE: TEMPLATE_BROKEN,
@@ -70,6 +73,13 @@ const SERVER_FAILURE_MESSAGES: Record<string, string> = {
     '核對時發現查核項目的表頭和檢查項次對不上，' +
     `${NO_FILE_NOTE}${FIX_TEMPLATE}`,
   GENERATION_FAILED: `產生報告時發生錯誤，${NO_FILE_NOTE}${RETRY_NOTE}`,
+}
+
+/** 後端明確說明的產製失敗；這時可以確定沒有核發，不必再查詢結果。 */
+export function isKnownServerFailure(code: unknown): boolean {
+  return (
+    typeof code === 'string' && Object.hasOwn(SERVER_FAILURE_MESSAGES, code)
+  )
 }
 
 /** 把產生報告的錯誤轉成白話文字；各分支對應 RPT-R23 的失敗類型。 */

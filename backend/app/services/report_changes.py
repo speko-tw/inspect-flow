@@ -52,6 +52,10 @@ FAILURE_REASONS: dict[str, tuple[str, str]] = {
         "伺服器目前無法轉成 PDF",
         "稍後再試；一直失敗請聯絡系統管理員。",
     ),
+    "PDF_CONVERSION_TIMEOUT": (
+        "照片較多或系統忙碌，轉檔超過時間",
+        "請減少照片或分成幾份再試；也可以等人少的時候再試一次。",
+    ),
     "PDF_CONVERSION_FAILED": (
         "轉成 PDF 時失敗",
         "可以再試一次；一直失敗請聯絡系統管理員。",

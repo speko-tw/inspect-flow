@@ -225,6 +225,12 @@ it.each([
     { code: 'STORAGE_UNAVAILABLE' },
     /檔案暫時存不進去/,
   ],
+  [
+    503,
+    'server.temporarily_unavailable',
+    { code: 'PDF_CONVERSION_TIMEOUT' },
+    /照片較多或系統忙碌.*這次尚未核發.*請減少照片或分成幾份/,
+  ],
   [429, 'report.generation_busy', undefined, /等 7 秒後再按「核發」/],
   [409, 'project.archived', undefined, /專案已封存，報告只能查看與下載/],
 ] as const)('核發依原因說明 %s %s', async (status, code, details, message) => {

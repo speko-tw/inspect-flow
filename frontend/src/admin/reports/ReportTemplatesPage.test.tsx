@@ -563,6 +563,35 @@ it('連續分節的樣板：說明為什麼退回、在哪裡與怎麼改', asyn
   expect(within(list).queryByRole('button', { name: /複製/ })).toBeNull()
 })
 
+it('另開預覽只開已經印好的那一份，試印中與失敗時不提供連結', async () => {
+  // 直接連到試印端點會再轉一次檔；試印中會被擋，新分頁只看到錯誤代碼。
+  let finish: ((url: string) => void) | undefined
+  vi.mocked(api.loadTemplatePreview)
+    .mockRejectedValueOnce(new HttpError(429, 'report.generation_busy'))
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+  page('/templates/report/demo-template')
+  const first = (
+    await screen.findByRole('heading', { name: 'v1・未使用' })
+  ).closest('article')!
+  fireEvent.click(within(first).getByRole('button', { name: '預覽 v1' }))
+  const link = () =>
+    within(first).queryByRole('link', { name: '另開預覽 PDF' })
+  const retry = await within(first).findByRole('button', { name: '重試預覽' })
+  expect(link()).toBeNull()
+  fireEvent.click(retry)
+  await waitFor(() => expect(finish).toBeDefined())
+  expect(link()).toBeNull()
+  finish!('blob:printed')
+  await waitFor(() => expect(link()).toHaveAttribute('href', 'blob:printed'))
+  expect(link()).toHaveAttribute('target', '_blank')
+  expect(api.loadTemplatePreview).toHaveBeenCalledTimes(2)
+})
+
 it('試印結果在該版本的區塊內並捲入視窗，按鈕旁有進度', async () => {
   let finish: ((url: string) => void) | undefined
   vi.mocked(api.loadTemplatePreview).mockImplementation(

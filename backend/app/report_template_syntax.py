@@ -11,7 +11,6 @@ from difflib import get_close_matches
 from importlib import import_module
 from io import BytesIO
 from typing import BinaryIO
-from urllib.parse import urlsplit
 
 from docx import Document
 from docx.exceptions import PythonDocxError
@@ -20,6 +19,10 @@ from docx.oxml.ns import qn
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
+from app.report_template_contents import (
+    find_unsupported_content,
+    link_target_allowed,
+)
 from app.report_template_pages import container_blocks, page_ranges
 
 etree = import_module("lxml.etree")
@@ -66,6 +69,21 @@ TEMPLATE_ERROR_HINTS = {
         "請移除檔案或網路共用連結；超連結只允許 http、https、mailto 或相對路徑"
     ),
     "INVALID_DOCX_PACKAGE": "請用 Word 開啟並另存為有效的 DOCX 後重新上傳",
+    "TEMPLATE_HAS_MACRO": (
+        "這份檔案含有巨集，不能當樣板。請用 Word 開啟後另存新檔，"
+        "類型選「Word 文件 (*.docx)」，再上傳新的檔案"
+    ),
+    "TEMPLATE_EMBEDDED_FILE": (
+        "這份檔案裡夾帶了其他檔案，例如 Excel 表格、網頁內容、影片或表單"
+        "控制項。請在 Word 刪掉它，需要顯示的部分改貼成圖片，另存新檔後再上傳"
+    ),
+    "TEMPLATE_LINKED_FIELD": (
+        "樣板裡有會連到其他程式或檔案的欄位，請在 Word 刪除或改成一般文字。"
+    ),
+    "TEMPLATE_UNSUPPORTED_CONTENT": (
+        "這份檔案含有系統不支援的內容。請在 Word 開一份空白文件，把需要的"
+        "文字、表格與圖片複製過去，另存成 .docx 後再上傳"
+    ),
     "TEMPLATE_TOO_LARGE": "請壓縮圖片或刪減內容，讓 DOCX 不超過 10 MiB",
     "ITEM_FIELD_IN_HEADER": (
         "頁首與頁尾每一頁都相同，放不了各查核項目不同的內容；"
@@ -419,11 +437,11 @@ def _validate_package(raw: bytes) -> None:
                         raise TemplatePackageError(
                             "TEMPLATE_EXTERNAL_RELATIONSHIP"
                         )
-                    target = relationship.get("Target", "").strip()
-                    if target.startswith(("\\", "//")) or urlsplit(
-                        target
-                    ).scheme.lower() not in {"", "http", "https", "mailto"}:
+                    if not link_target_allowed(relationship.get("Target", "")):
                         raise TemplatePackageError("TEMPLATE_UNSAFE_HYPERLINK")
+            unsupported = find_unsupported_content(archive)
+            if unsupported is not None:
+                raise TemplatePackageError(unsupported)
     except TemplatePackageError:
         raise
     except Exception as exc:

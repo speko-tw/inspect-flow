@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -334,18 +334,36 @@ def _photo_number_map(model: Mapping[str, Any]) -> dict[str, int]:
     }
 
 
+def number_ranges(numbers: Iterable[int]) -> str:
+    """照片編號依序列出，三個以上的連號縮寫，例如「1、3、7～30」。
+
+    照片編號欄很窄，一個項次有很多照片時逐一列出會撐滿整頁。
+    """
+    runs: list[list[int]] = []
+    for number in sorted(set(numbers)):
+        if runs and number == runs[-1][-1] + 1:
+            runs[-1].append(number)
+        else:
+            runs.append([number])
+    return "、".join(
+        f"{run[0]}～{run[-1]}"
+        if len(run) > 2
+        else "、".join(str(number) for number in run)
+        for run in runs
+    )
+
+
 def _photo_numbers(context: RenderContext, point_id: Any) -> str:
     if point_id is None:
         return ""
     numbers = _photo_number_map(context.model)
     item = context.item or {}
-    result = []
-    for photo in item.get("photos", []):
-        if str(point_id) in photo.get("point_ids", []):
-            number = numbers.get(str(photo["id"]))
-            if number is not None:
-                result.append(str(number))
-    return "、".join(result)
+    return number_ranges(
+        numbers[str(photo["id"])]
+        for photo in item.get("photos", [])
+        if str(point_id) in photo.get("point_ids", [])
+        and str(photo["id"]) in numbers
+    )
 
 
 def _photo_result(item: Mapping[str, Any], photo: Mapping[str, Any]) -> str:

@@ -100,6 +100,7 @@ _SAFE_ERROR_CODES = frozenset(
         "CONTINUOUS_SECTION_ON_ITEM_PAGE",
         "ITEM_PAGE_MISMATCH",
         "PDF_CONVERSION_UNAVAILABLE",
+        "PDF_CONVERSION_TIMEOUT",
         "PDF_CONVERSION_FAILED",
         "STORAGE_UNAVAILABLE",
         "GENERATION_FAILED",
@@ -621,11 +622,12 @@ def _classify_failure(exc: Exception) -> tuple[str, tuple[str, ...]]:
     if isinstance(exc, (ReportGenerationError, ReportRendererError)):
         return exc.code, exc.photo_ids
     if isinstance(exc, PdfConversionError):
-        code = (
-            "PDF_CONVERSION_UNAVAILABLE"
-            if exc.reason in {"unavailable", "workspace"}
-            else "PDF_CONVERSION_FAILED"
-        )
+        code = {
+            "unavailable": "PDF_CONVERSION_UNAVAILABLE",
+            "workspace": "PDF_CONVERSION_UNAVAILABLE",
+            # 重試多半一樣會逾時，要讓使用者知道可以減少照片。
+            "timeout": "PDF_CONVERSION_TIMEOUT",
+        }.get(exc.reason, "PDF_CONVERSION_FAILED")
         return code, ()
     if isinstance(exc, ReportTemplateError):
         if exc.code == "TEMPLATE_VERSION_REMOVED":

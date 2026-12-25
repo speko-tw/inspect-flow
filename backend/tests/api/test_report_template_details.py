@@ -7,8 +7,10 @@ import pytest
 from docx import Document
 from sqlalchemy import select
 
+from app import report_template_syntax
 from app.models import ReportTemplate
 from app.services import report_templates
+from tests.services.test_report_template_contents import _with_part
 
 
 def _docx(*lines: str) -> bytes:
@@ -211,6 +213,37 @@ def test_earlier_template_with_misplaced_photo_is_explained(
     details = preview.json()["error"]["details"]
     assert details["code"] == "PHOTO_FIELD_OUTSIDE_BLOCK"
     assert "{{#照片}}" in details["hint"]
+
+
+def test_template_with_other_files_inside_is_refused_and_explained(
+    world, monkeypatch
+):
+    """上傳直接退回；檢查上線前存入的樣板，試印說明原因而不是 500。"""
+    client = world.client("template_mgr")
+    content = _with_part(
+        "http://schemas.openxmlformats.org/officeDocument/2006/"
+        "relationships/oleObject",
+        "application/vnd.openxmlformats-officedocument.oleObject",
+    )
+    refused = _upload(client, content=content)
+    assert refused.status_code == 422, refused.text
+    details = refused.json()["error"]["details"]
+    assert details["code"] == "TEMPLATE_EMBEDDED_FILE"
+    assert "請在 Word 刪掉它" in details["hint"]
+
+    with monkeypatch.context() as earlier:
+        earlier.setattr(
+            report_template_syntax,
+            "find_unsupported_content",
+            lambda _archive: None,
+        )
+        created = _upload(client, content=content).json()
+    preview = client.get(
+        f"/api/v1/reports/templates/{created['template_id']}"
+        f"/versions/{created['version_id']}/preview"
+    )
+    assert preview.status_code == 422, preview.text
+    assert preview.json()["error"]["details"] == details
 
 
 def test_example_template_can_be_downloaded_and_uploaded_as_is(world):
