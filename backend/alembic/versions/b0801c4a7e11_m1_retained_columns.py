@@ -200,10 +200,14 @@ def _guard_domain_reset(bind: sa.Connection) -> None:
         "升級中止：資料庫仍有查驗單、報告等資料，0.8.0 的升級會重置查驗域，"
         "將刪除所有查驗單與報告（照片檔會成為孤兒檔）。"
         f"目前有資料的表：{listing}。"
-        "資料庫沒有任何變動，版本仍是升級前，舊版程式可照常啟動。"
-        "請先備份資料庫與照片目錄；確定要繼續時，只在這一次升級指令前"
-        f"明確設定 {RESET_FLAG}=1（例如 {RESET_FLAG}=1 alembic upgrade "
-        "head），升級完成後不要把它寫進 compose 或 .env 預設值。"
+        "0.8.0 的升級沒有做任何變更：資料庫停在 v0.7.7 的版本，可用 "
+        "v0.7.7 程式啟動。若是從更早的版本直接升級，更早版本的升級已經先"
+        "生效，原本的舊版可能已無法啟動；要回到舊版請還原升級前的備份。"
+        "請先備份資料庫與照片目錄；確定要繼續時，只在這一次升級指令明確"
+        f"設定 {RESET_FLAG}=1。容器部署：docker compose run --rm --no-deps "
+        f"-e {RESET_FLAG}=1 migrate；直接執行 alembic：{RESET_FLAG}=1 "
+        "alembic upgrade head。升級完成後不要把它寫進 compose 或 .env "
+        "預設值。"
     )
 
 
@@ -536,12 +540,53 @@ def _drop_column(table: str, column: str) -> None:
         op.drop_column(table, column)
 
 
+def _guard_whole_zone_references(bind: sa.Connection) -> None:
+    """已有資料引用內建 WHOLE 位置時，在任何變更之前中止 downgrade。
+
+    移除 WHOLE 會被外鍵擋下；SQLite 的 DDL 逐句提交，若等到刪列才失敗，
+    索引早已被刪掉而版本仍是 M1，留下半套結構。
+    """
+    inspector = sa.inspect(bind)
+    if "kind" not in {
+        c["name"] for c in inspector.get_columns("project_zones")
+    }:
+        return
+    for table in inspector.get_table_names():
+        for fk in inspector.get_foreign_keys(table):
+            if fk["referred_table"] != "project_zones":
+                continue
+            pairs = dict(
+                zip(
+                    fk["referred_columns"],
+                    fk["constrained_columns"],
+                    strict=True,
+                )
+            )
+            column = pairs.get("id")
+            if column is None:
+                continue
+            count = bind.execute(
+                sa.text(
+                    f'SELECT count(*) FROM "{table}" WHERE "{column}" IN '
+                    "(SELECT id FROM project_zones WHERE kind = 'WHOLE')"
+                )
+            ).scalar_one()
+            if count:
+                raise RuntimeError(
+                    "降版中止：已有資料使用內建的「跨區／整棟」位置"
+                    f"（{table} 有 {count} 筆），移除它會破壞這些資料。"
+                    "資料庫沒有任何變動。要回到舊版請還原升級前的備份，"
+                    "不要降版。"
+                )
+
+
 def downgrade() -> None:
     """還原結構；內建位置一併移除，已改名的位置不改回。
 
     改名已有稽核紀錄，且無法得知使用者之後是否又改過，所以保留新名稱。
     """
     bind = op.get_bind()
+    _guard_whole_zone_references(bind)
     op.drop_index(
         "ix_audit_logs_task_id_created_at",
         table_name="audit_logs",

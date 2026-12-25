@@ -13,6 +13,7 @@
 import json
 import os
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -113,6 +114,74 @@ def _project_count(target: Target) -> int:
     return _rows(target, "SELECT count(*) AS n FROM projects")[0]["n"]
 
 
+def _expected_snapshot(target: Target, user_id: Any) -> str:
+    """稽核的操作者身分快照（ALG-R29 的格式）：獨立於 migration 重算。"""
+    user = _rows(
+        target,
+        "SELECT username, name_zh, company_id, is_external_collaborator "
+        "FROM users WHERE id = :id",
+        id=user_id,
+    )[0]
+    name_zh = user["name_zh"] or ""
+    name = name_zh if name_zh.strip() else user["username"]
+    company = None
+    if user["company_id"] is not None:
+        company = _rows(
+            target,
+            "SELECT name FROM companies WHERE id = :id",
+            id=user["company_id"],
+        )[0]["name"]
+    if user["is_external_collaborator"]:
+        if company is None and name_zh.strip():
+            return "外部協作人員（未填單位）"
+        if company is None:
+            return name
+        return f"{name}．外部協作人員．{company}"
+    return name if company is None else f"{name}．{company}"
+
+
+def _moment(value: Any) -> datetime:
+    """SQLite 回傳字串、PostgreSQL 回傳帶時區的時間；統一成無時區 UTC。"""
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value)
+    if value.tzinfo is not None:
+        value = value.astimezone(UTC).replace(tzinfo=None)
+    return value
+
+
+def _spread_project_creators(target: Target) -> dict[Any, Any]:
+    """把專案的建立者輪流改成不同的非系統帳號，回傳 {專案: 建立者}。
+
+    示範資料的專案建立者全是系統帳號，補列時「用系統帳號」與「用專案
+    建立者」看不出差別；先讓兩者不同，測試才分得出誰被當成操作者。
+    """
+    others = [
+        row["id"]
+        for row in _rows(
+            target,
+            "SELECT id FROM users WHERE is_system = :no ORDER BY username",
+            no=False,
+        )
+    ]
+    assert len(others) >= 3
+    projects = [
+        row["id"]
+        for row in _rows(target, "SELECT id FROM projects ORDER BY id")
+    ]
+    creators = {
+        project: others[index % len(others)]
+        for index, project in enumerate(projects)
+    }
+    with target.connection() as connection:
+        for project, creator in creators.items():
+            connection.execute(
+                sa.text("UPDATE projects SET created_by = :c WHERE id = :p"),
+                {"c": creator, "p": project},
+            )
+        connection.commit()
+    return creators
+
+
 # ------------------------------------------------------------------ 閘門
 @pytest.mark.parametrize("flag", [None, "0", "true", "yes", ""])
 def test_gate_aborts_with_explanation_and_leaves_database_untouched(
@@ -127,8 +196,21 @@ def test_gate_aborts_with_explanation_and_leaves_database_untouched(
     with pytest.raises(RuntimeError) as error:
         _upgrade(target, monkeypatch, flag=flag)
     message = str(error.value)
-    for needle in ("備份", "刪除所有查驗單與報告", f"{RESET_FLAG}=1"):
+    for needle in (
+        "備份",
+        "刪除所有查驗單與報告",
+        f"{RESET_FLAG}=1",
+        # 容器部署的寫法：旗標必須用 -e 傳進 migrate 容器。
+        f"docker compose run --rm --no-deps -e {RESET_FLAG}=1 migrate",
+        f"{RESET_FLAG}=1 alembic upgrade head",
+        # 只講成立的事：沒有做任何變更、停在 v0.7.7、更早版本要還原備份。
+        "沒有做任何變更",
+        "v0.7.7",
+        "還原升級前的備份",
+        "compose 或 .env",
+    ):
         assert needle in message, message
+    assert "舊版程式可照常啟動" not in message
     assert _head(target) == FIXTURE_REVISION
     after, orphans = target.snapshot()
     assert not orphans
@@ -163,8 +245,10 @@ def test_missing_system_account_falls_back_to_project_creator(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """找不到唯一的內建系統帳號（不完整的資料庫）不中止升級：補列與
-    改名事件改以各專案的建立者為操作者。"""
+    改名事件改以各專案的建立者為操作者，各記各的（身分快照也是各自的）。"""
     target = database_factory.target("populated")
+    creators = _spread_project_creators(target)
+    assert len(set(creators.values())) >= 3
     with target.connection() as connection:
         connection.execute(
             sa.text(
@@ -175,10 +259,11 @@ def test_missing_system_account_falls_back_to_project_creator(
             {"off": False, "on": True},
         )
         connection.commit()
-    creators = {
-        row["id"]: row["created_by"]
-        for row in _rows(target, "SELECT id, created_by FROM projects")
+    snapshots = {
+        creator: _expected_snapshot(target, creator)
+        for creator in set(creators.values())
     }
+    assert len(set(snapshots.values())) >= 3
     _upgrade(target, monkeypatch)
     whole = _rows(
         target,
@@ -191,12 +276,22 @@ def test_missing_system_account_falls_back_to_project_creator(
         assert row["created_by"] == row["updated_by"] == creator
     events = _rows(
         target,
-        "SELECT project_id, created_by FROM audit_logs "
+        "SELECT project_id, created_by, actor_snapshot FROM audit_logs "
         "WHERE event_type = 'project_zone.updated'",
     )
     assert len(events) == 2
     for event in events:
-        assert event["created_by"] == creators[event["project_id"]]
+        creator = creators[event["project_id"]]
+        assert event["created_by"] == creator
+        assert event["actor_snapshot"] == snapshots[creator]
+    renamed = _rows(
+        target,
+        "SELECT project_id, updated_by FROM project_zones WHERE name = :name",
+        name=RENAMED_ZONE_NAME,
+    )
+    assert len(renamed) == 2
+    for row in renamed:
+        assert row["updated_by"] == creators[row["project_id"]]
 
 
 # ------------------------------------------------------------------ 補列
@@ -218,6 +313,21 @@ def test_whole_zone_backfill_details(
     system = _rows(
         target, "SELECT id FROM users WHERE is_system = :yes", yes=True
     )[0]["id"]
+    # 專案建立者都不是系統帳號：操作者仍必須是系統帳號。
+    creators = _spread_project_creators(target)
+    assert system not in creators.values()
+    old_updated = {
+        zone_id: _moment(
+            _rows(
+                target,
+                "SELECT updated_at FROM project_zones WHERE id = :id",
+                id=zone_id,
+            )[0]["updated_at"]
+        )
+        for zone_id in clashing
+    }
+    system_snapshot = _expected_snapshot(target, system)
+    assert system_snapshot.strip()
     _upgrade(target, monkeypatch)
 
     whole = _rows(target, "SELECT * FROM project_zones WHERE kind = 'WHOLE'")
@@ -229,6 +339,7 @@ def test_whole_zone_backfill_details(
         assert row["floor"] is None
         assert bool(row["is_active"]) is True
         assert row["created_by"] == row["updated_by"] == system
+        assert row["created_by"] != creators[row["project_id"]]
     # 其餘位置都不是 WHOLE，也都保持啟用。
     others = _rows(target, "SELECT * FROM project_zones WHERE kind <> 'WHOLE'")
     assert others and all(
@@ -239,8 +350,8 @@ def test_whole_zone_backfill_details(
     for zone_id, project_id in clashing.items():
         zone = _rows(
             target,
-            "SELECT name, name_key, updated_by, kind FROM project_zones "
-            "WHERE id = :id",
+            "SELECT name, name_key, updated_by, updated_at, kind "
+            "FROM project_zones WHERE id = :id",
             id=zone_id,
         )[0]
         assert zone["name"] == RENAMED_ZONE_NAME
@@ -257,9 +368,12 @@ def test_whole_zone_backfill_details(
         event = events[0]
         assert event["entity_type"] == "project_zone"
         assert event["project_id"] == project_id
-        assert event["created_by"] == system
+        assert event["created_by"] == system != creators[project_id]
         assert event["task_id"] is None
-        assert event["actor_snapshot"].strip()
+        assert event["actor_snapshot"] == system_snapshot
+        # 改名要更新時間，且與稽核事件同一刻。
+        assert _moment(zone["updated_at"]) > old_updated[zone_id]
+        assert _moment(zone["updated_at"]) == _moment(event["created_at"])
 
         # SQLite 以文字保存 JSON；PostgreSQL 回傳已解析的值。
         def decode(value: Any) -> Any:
@@ -489,6 +603,61 @@ def test_downgrade_restores_structure_and_keeps_data(
     )
     assert compare_snapshots(before, after, expectation) == []
     assert _head(target) == FIXTURE_REVISION
+
+
+def test_downgrade_refuses_before_any_change_when_whole_zone_is_in_use(
+    database_factory: DatabaseFactory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """已有查驗單引用內建 WHOLE 位置時，downgrade 在任何變更之前中止：
+    索引、筆數、版本與全部資料都不變（SQLite 的 DDL 逐句提交，等刪列失敗
+    就太晚了）。"""
+    target = database_factory.target("tasks_only")
+    _upgrade(target, monkeypatch)
+    task = _rows(
+        target,
+        "SELECT id, project_id FROM inspection_tasks ORDER BY id LIMIT 1",
+    )[0]
+    whole = _rows(
+        target,
+        "SELECT id FROM project_zones WHERE kind = 'WHOLE' "
+        "AND project_id = :p",
+        p=task["project_id"],
+    )[0]["id"]
+    with target.connection() as connection:
+        connection.execute(
+            sa.text("UPDATE inspection_tasks SET zone_id = :z WHERE id = :t"),
+            {"z": whole, "t": task["id"]},
+        )
+        connection.commit()
+    target.activate(monkeypatch)
+    before, _ = target.snapshot()
+    with pytest.raises(RuntimeError, match="降版中止") as error:
+        command.downgrade(_alembic_config(), FIXTURE_REVISION)
+    dispose_engine()
+    assert "inspection_tasks" in str(error.value)
+    assert "還原升級前的備份" in str(error.value)
+    assert _head(target) == M1_REVISION
+    after, orphans = target.snapshot()
+    assert not orphans
+    assert compare_snapshots(before, after, UpgradeExpectation()) == []
+    structure = after.tables["project_zones"].structure
+    assert "index:uq_project_zones_whole" in structure
+    assert "index:ix_project_zones_project_id_is_active" in structure
+    assert "index:ix_audit_logs_task_id_created_at" in (
+        after.tables["audit_logs"].structure
+    )
+    assert "task_id" in _columns(target, "audit_logs")
+    # 引用解除後 downgrade 可以完成。
+    with target.connection() as connection:
+        connection.execute(
+            sa.text("UPDATE inspection_tasks SET zone_id = NULL"),
+        )
+        connection.commit()
+    command.downgrade(_alembic_config(), FIXTURE_REVISION)
+    dispose_engine()
+    assert _head(target) == FIXTURE_REVISION
+    assert "kind" not in _columns(target, "project_zones")
 
 
 # -------------------------------------------------------------- 約束與索引
