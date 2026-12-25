@@ -13,7 +13,7 @@
 
 **已裁定**：報告範圍、選取內容、樣板欄位帶入、文件編號與版次依 [KD-72](03-decisions-and-stack.md#kd-72)；核發、不送審與出新版依 [KD-57](03-decisions-and-stack.md#kd-57)、[KD-75](03-decisions-and-stack.md#kd-75)。照片使用內業版，查驗流程與報表樣板分離，依 [KD-34](03-decisions-and-stack.md#kd-34)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-41](03-decisions-and-stack.md#kd-41)。簽名欄留白、列印親簽且角色由樣板決定依 [KD-76](03-decisions-and-stack.md#kd-76)。B1 同一報告編號重產為新 attempt、每次有不可變快照、DOCX/PDF 同快照、來源異動使草稿過期；B2 必要照片缺損時產製失敗、不輸出占位；B3 報告不標照片調整並留內部操作者、時間及原圖雜湊。
 
-**仍未定**：受限標記匯入以外的欄位呈現或簽認延伸細節；需要時先由負責人裁定，不自行增設電子簽署。這些細節不重開 B1、B2、B3。
+**仍未定**：受限標記匯入以外的欄位呈現或簽認延伸細節；選配頁「查驗申請單」與「送審面單」的欄位（規格註明待確認）；需要時先由負責人裁定，不自行增設電子簽署。這些細節不重開 B1、B2、B3。
 
 **為什麼要先決定**：影響 [KD-05](03-decisions-and-stack.md#kd-05) 及 Report／Report Template 欄位設計。
 
@@ -28,6 +28,28 @@
 **已裁定**：報告不標示照片曾裁切、轉向等調整，也不增加使用者開關；系統內保留操作者、時間與原圖雜湊供稽核。此結論依負責人 B3，見 [KD-78](03-decisions-and-stack.md#kd-78)、[#87 B3](https://github.com/speko-tw/inspect-flow/issues/87#issuecomment-7682759490)。
 
 **影響的原則**：[PR-05](02-principles.md#pr-05)、[PR-08](02-principles.md#pr-08)。
+<a id="oq-20"></a>
+
+### OQ-20：業主線上查驗的細節（待決議）
+
+**範圍**：v0.8.1 提供業主線上接受與查驗、成員層級的可見範圍、通知信與簽回檔（見 [版本路線圖](06-versioning-and-milestone-governance.md#roadmap)）。在那之前不開業主帳號。
+
+**仍未定**：
+- 業主帳號如何建立與驗證身分，成員層級的可見範圍要細到哪裡（只看報告、或同時看進度）。
+- 業主在線上「接受／不接受」與 [KD-86](03-decisions-and-stack.md#kd-86) 的「登記送出、業主回覆」如何對應，哪些由業主自己登記、哪些仍由專案經理登記。
+- 業主線上查驗發現不符合時，是否退回報告、缺失如何登記（[KD-65](03-decisions-and-stack.md#kd-65)）。
+- 通知信的內容與觸發時機；簽回檔的保存方式與和「送出次數」的關係。
+
+**為什麼要先決定**：影響 v0.8.1 的角色可見範圍、報告送出紀錄與通知設計；先不定案，才不會讓 0.8.0 的報告流程提前綁死。
+
+**目前暫定**（協調者整理，非負責人裁定）：不新增第五種專案角色，以成員層級的可見範圍限制業主只看報告（[KD-26](03-decisions-and-stack.md#kd-26)）；登記送出與業主回覆在 0.8.0 仍由專案經理登記（[KD-86](03-decisions-and-stack.md#kd-86)）；查閱人員能力維持現況。
+
+**誰決定、何時**：負責人，v0.8.1 開工前。
+
+**影響的原則**：[KD-26](03-decisions-and-stack.md#kd-26)、[KD-78](03-decisions-and-stack.md#kd-78)、[KD-86](03-decisions-and-stack.md#kd-86)。
+
+**依據**：[#1302](https://github.com/speko-tw/inspect-flow/issues/1302)；總表 [#1301](https://github.com/speko-tw/inspect-flow/issues/1301)。
+
 ## B. 技術與維運待決
 
 <a id="oq-18"></a>
@@ -102,6 +124,7 @@
 **仍在擋門檻**：
 
 - G-07（見錨點）及 OQ-19 已裁定，不再阻擋報告或 Domain Model／API 契約。OQ-07 尚未定的呈現與簽認延伸細節，只在相關契約需要時先取得負責人裁定。
+- [OQ-20](#oq-20) 只限制 v0.8.1 業主線上查驗相關的契約，不擋 0.8.0。
 - KD-78 列出的非 Admin 公司候選是否放寬與其他具體待決事項（ProjectCompany API 門檻已依 #922 協調者判斷，可推翻）只限制各自相關範圍，不推定為其他實體的全域凍結。
 
 [README.md](README.md) 亦連結至本節；規劃 Domain Model／API Specification 前，請先確認上列項目是否已有團隊裁定的答案。本節的「凍結」對應規格文件的「已凍結」狀態，以及「部分凍結」規格標頭列出的凍結範圍（見 [docs/specs/README.md](../specs/README.md)）；門檻未裁定前，確認與門檻無關的實體得先凍結，其餘維持草稿（做法見 [docs/specs/README.md 部分凍結](../specs/README.md#partial-freeze)）。
