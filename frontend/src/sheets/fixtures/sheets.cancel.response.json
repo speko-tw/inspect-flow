@@ -1,0 +1,70 @@
+{
+  "id": "6c1f0e0a-0000-4000-8000-000000000069",
+  "project_id": "6c1f0e0a-0000-4000-8000-000000000001",
+  "name": "電纜架",
+  "inspection_type": "BUILD",
+  "system": {
+    "code": "HVAC",
+    "name": "空調系統"
+  },
+  "phase": "BEFORE",
+  "due_date": "2026-12-31",
+  "batch": {
+    "id": "6c1f0e0a-0000-4000-8000-000000000029",
+    "name": "第二批進場"
+  },
+  "checklist": {
+    "id": "6c1f0e0a-0000-4000-8000-00000000001f",
+    "title": "材料進場檢查表"
+  },
+  "zone": {
+    "id": "6c1f0e0a-0000-4000-8000-000000000015",
+    "name": "3F 東區",
+    "kind": "ZONE",
+    "floor": "3F",
+    "is_active": true
+  },
+  "location_text": "機房北側",
+  "intake": null,
+  "test": null,
+  "status": "CANCELLED",
+  "assignee": {
+    "id": "6c1f0e0a-0000-4000-8000-00000000000b",
+    "name_zh": "王小明"
+  },
+  "dispatched_at": "2026-12-21T02:10:00Z",
+  "started_at": "2026-12-22T01:00:00Z",
+  "completed_at": null,
+  "inspection_date": null,
+  "cancelled": {
+    "reason": "派錯位置，改開新單",
+    "from_status": "PENDING",
+    "at": "2026-12-22T03:00:00Z",
+    "by": {
+      "id": "6c1f0e0a-0000-4000-8000-00000000000c",
+      "name_zh": "李大華"
+    }
+  },
+  "progress": {
+    "point_count": 5,
+    "judged_count": 3,
+    "complete_count": 2,
+    "draft_count": 1,
+    "fail_count": 1,
+    "na_count": 0
+  },
+  "deficiency": {
+    "total": 0,
+    "open": 0
+  },
+  "has_record": true,
+  "overdue": {
+    "is_overdue": false,
+    "days": 0
+  },
+  "report_refs": [],
+  "allowed_actions": ["restore", "delete"],
+  "creation_group_id": "6c1f0e0a-0000-4000-8000-000000000385",
+  "row_version": 3,
+  "created_at": "2026-12-21T02:05:00Z"
+}

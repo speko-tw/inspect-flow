@@ -1,0 +1,9 @@
+{
+  "outcome": "NA",
+  "severity": null,
+  "comment": null,
+  "na_kind": "CANNOT_MEASURE",
+  "na_reason": "管段被保溫層包覆，無法量測",
+  "measurements": [],
+  "expected_revision": 2
+}

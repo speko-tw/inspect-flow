@@ -1,0 +1,12 @@
+{
+  "id": "6c1f0e0a-0000-4000-8000-000000000191",
+  "result_id": "6c1f0e0a-0000-4000-8000-0000000000fb",
+  "point_id": "6c1f0e0a-0000-4000-8000-0000000000c9",
+  "seq": 1,
+  "place_note": "東側第 2 跨",
+  "description": "吊架鬆脫",
+  "severity": "MODERATE",
+  "origin": "MANUAL",
+  "state": "OPEN",
+  "follow_ups": []
+}

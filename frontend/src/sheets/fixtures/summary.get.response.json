@@ -1,0 +1,81 @@
+{
+  "project": {
+    "id": "6c1f0e0a-0000-4000-8000-000000000001",
+    "lifecycle_state": "ACTIVE",
+    "project_code": "DEMO-001",
+    "name": "示範廠機電工程",
+    "company_role": "GENERAL_CONTRACTOR"
+  },
+  "can_update_companies": true,
+  "can_manage_lifecycle": true,
+  "can_apply_templates": true,
+  "can_view_intake_quantities": true,
+  "viewer_permission_codes": ["inspection_task.read"],
+  "member_count": 5,
+  "inspection_item_count": 3,
+  "zone_count": 6,
+  "task_counts_visible": true,
+  "cards": {
+    "waiting": 9,
+    "deficiency_open": 2,
+    "reportable": 5,
+    "dispatched_by_me_open": 3,
+    "overdue": 1
+  },
+  "matrix": {
+    "types": ["INTAKE", "BUILD", "TEST"],
+    "rows": [
+      {
+        "system": "空調系統",
+        "cells": {
+          "INTAKE": {
+            "done": 6,
+            "total": 8,
+            "draft": 0,
+            "deficiency_open": 1
+          },
+          "BUILD": {
+            "done": 4,
+            "total": 4,
+            "draft": null,
+            "deficiency_open": 0
+          },
+          "TEST": null
+        }
+      }
+    ],
+    "totals": {
+      "INTAKE": {
+        "done": 6,
+        "total": 8,
+        "deficiency_open": 1
+      },
+      "BUILD": {
+        "done": 4,
+        "total": 4,
+        "deficiency_open": 0
+      },
+      "TEST": null,
+      "all": {
+        "done": 10,
+        "total": 12,
+        "deficiency_open": 1
+      }
+    }
+  },
+  "draft_count": 3,
+  "reports": {
+    "pending_issue": 1,
+    "issued": 2,
+    "latest": {
+      "id": "6c1f0e0a-0000-4000-8000-0000000002bd",
+      "number": "DEMO-RPT-001",
+      "issued_at": "2026-12-23T09:00:00Z"
+    }
+  },
+  "onboarding": {
+    "has_members": true,
+    "has_checklists": false,
+    "has_sheets": false
+  }
+}

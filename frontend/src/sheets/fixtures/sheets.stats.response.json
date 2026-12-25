@@ -1,0 +1,45 @@
+{
+  "total": 42,
+  "by_type": {
+    "INTAKE": 10,
+    "BUILD": 28,
+    "TEST": 4
+  },
+  "by_system": [
+    {
+      "name": "空調系統",
+      "count": 20,
+      "done": 12,
+      "total": 18,
+      "draft": 2
+    },
+    {
+      "name": "消防系統",
+      "count": 6,
+      "done": 2,
+      "total": 6,
+      "draft": null
+    }
+  ],
+  "by_assignee": [
+    {
+      "id": "6c1f0e0a-0000-4000-8000-00000000000b",
+      "name_zh": "王小明",
+      "count": 8
+    },
+    {
+      "id": null,
+      "name_zh": null,
+      "count": 2
+    }
+  ],
+  "by_view": {
+    "DRAFT": 3,
+    "PENDING": 9,
+    "IN_PROGRESS": 6,
+    "DEFICIENCY_OPEN": 2,
+    "OVERDUE": 1,
+    "COMPLETED_CLEAN": 20
+  },
+  "voided_count": 4
+}

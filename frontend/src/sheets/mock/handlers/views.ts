@@ -1,0 +1,404 @@
+// 概況、進貨統計、現場清單與管理台逾期單的假資料處理器（端點 40～44）。
+
+import type {
+  FieldSheetDetail,
+  FieldSheet,
+  FieldView,
+  InspectionType,
+  SheetDetail,
+} from '../../types'
+import {
+  atLeast,
+  compareFloors,
+  liveReports,
+  matchesFilters,
+  visibleTo,
+} from '../rules'
+import {
+  findSheet,
+  forbidden,
+  fromMilli,
+  paginate,
+  pathParam,
+  requireRole,
+  toMilli,
+  view,
+  type Ctx,
+  type Handler,
+} from '../support'
+
+const TYPES: InspectionType[] = ['INTAKE', 'BUILD', 'TEST']
+const PERMISSIONS: Record<string, string[]> = {
+  viewer: ['inspection_task.read', 'inspection_result.read'],
+  inspector: ['inspection_task.inspect'],
+  engineer: ['inspection_task.create', 'inspection_task.manage'],
+  manager: ['inspection_task.void_completed'],
+}
+
+function visible(ctx: Ctx): SheetDetail[] {
+  return ctx.world.sheets
+    .filter((sheet) => visibleTo(ctx.role(), sheet))
+    .map((sheet) => view(ctx, sheet))
+}
+
+const alive = (list: SheetDetail[]) =>
+  list.filter((sheet) => sheet.status !== 'CANCELLED')
+
+function cell(list: SheetDetail[], engineer: boolean) {
+  const open = alive(list)
+  if (open.length === 0) return null
+  const counted = open.filter((sheet) => sheet.status !== 'DRAFT')
+  return {
+    done: counted.filter(
+      (sheet) => sheet.status === 'COMPLETED' && sheet.deficiency.open === 0,
+    ).length,
+    total: counted.length,
+    draft: engineer ? open.length - counted.length : null,
+    deficiency_open: counted.filter(
+      (sheet) => sheet.status === 'COMPLETED' && sheet.deficiency.open > 0,
+    ).length,
+  }
+}
+
+function total(list: SheetDetail[]) {
+  const counted = alive(list).filter((sheet) => sheet.status !== 'DRAFT')
+  if (counted.length === 0) return null
+  return {
+    done: counted.filter(
+      (sheet) => sheet.status === 'COMPLETED' && sheet.deficiency.open === 0,
+    ).length,
+    total: counted.length,
+    deficiency_open: counted.filter(
+      (sheet) => sheet.status === 'COMPLETED' && sheet.deficiency.open > 0,
+    ).length,
+  }
+}
+
+function fieldRow(sheet: SheetDetail, projectName: string): FieldSheet {
+  return {
+    id: sheet.id,
+    project_id: sheet.project_id,
+    project_name: projectName,
+    project_lifecycle_state: 'ACTIVE',
+    name: sheet.name,
+    status: sheet.status,
+    inspection_type: sheet.inspection_type,
+    system: sheet.system,
+    zone: sheet.zone,
+    location_text: sheet.location_text,
+    assignee: sheet.assignee,
+    dispatched_at: sheet.dispatched_at,
+    completed_at: sheet.completed_at,
+    due_date: sheet.due_date,
+    overdue: sheet.overdue,
+    progress: sheet.progress,
+    deficiency: sheet.deficiency,
+  }
+}
+
+export const views = {
+  'summary.get': (ctx) => {
+    const { world } = ctx
+    const role = ctx.role()
+    const engineer = atLeast(role, 'engineer')
+    const all = visible(ctx)
+    const live = alive(all)
+    const me = ctx.me().id
+    const reports = new Map<
+      string,
+      { id: string; number: string; state: string }
+    >()
+    for (const sheet of live) {
+      for (const ref of liveReports(world.reports.get(sheet.id))) {
+        reports.set(ref.id, ref)
+      }
+    }
+    const issued = [...reports.values()].filter(
+      (ref) => ref.state === 'ISSUED',
+    )
+    const systems = [...new Set(live.map((sheet) => sheet.system.name))].sort(
+      (a, b) => a.localeCompare(b, 'zh-Hant'),
+    )
+    const codes = Object.entries(PERMISSIONS)
+      .filter(([name]) => atLeast(role, name as typeof role))
+      .flatMap(([, list]) => list)
+    return {
+      data: {
+        project: {
+          id: world.project.id,
+          lifecycle_state: 'ACTIVE',
+          project_code: world.project.code,
+          name: world.project.name,
+          company_role: 'GENERAL_CONTRACTOR',
+        },
+        can_update_companies: engineer,
+        can_manage_lifecycle: atLeast(role, 'manager'),
+        can_apply_templates: engineer,
+        can_view_intake_quantities: role === 'manager' || role === 'viewer',
+        viewer_permission_codes: codes,
+        member_count: world.people.length,
+        inspection_item_count: world.checklists.length,
+        zone_count: world.zones.length,
+        task_counts_visible: true,
+        cards: {
+          waiting: live.filter((sheet) => sheet.status === 'PENDING').length,
+          deficiency_open: live.filter(
+            (sheet) =>
+              sheet.status === 'COMPLETED' && sheet.deficiency.open > 0,
+          ).length,
+          reportable: live.filter(
+            (sheet) =>
+              sheet.status === 'COMPLETED' &&
+              liveReports(world.reports.get(sheet.id)).length === 0,
+          ).length,
+          dispatched_by_me_open: live.filter(
+            (sheet) =>
+              (sheet.status === 'PENDING' || sheet.status === 'IN_PROGRESS') &&
+              world.dispatchedBy.get(sheet.id) === me,
+          ).length,
+          overdue: live.filter((sheet) => sheet.overdue.is_overdue).length,
+        },
+        matrix: {
+          types: TYPES,
+          rows: systems.map((system) => {
+            const mine = (type: InspectionType) =>
+              cell(
+                all.filter(
+                  (sheet) =>
+                    sheet.system.name === system &&
+                    sheet.inspection_type === type,
+                ),
+                engineer,
+              )
+            return {
+              system,
+              cells: {
+                INTAKE: mine('INTAKE'),
+                BUILD: mine('BUILD'),
+                TEST: mine('TEST'),
+              },
+            }
+          }),
+          totals: {
+            INTAKE: total(all.filter((s) => s.inspection_type === 'INTAKE')),
+            BUILD: total(all.filter((s) => s.inspection_type === 'BUILD')),
+            TEST: total(all.filter((s) => s.inspection_type === 'TEST')),
+            all: total(all) ?? { done: 0, total: 0, deficiency_open: 0 },
+          },
+        },
+        draft_count: engineer
+          ? live.filter((sheet) => sheet.status === 'DRAFT').length
+          : null,
+        reports: {
+          pending_issue: atLeast(role, 'inspector')
+            ? [...reports.values()].filter(
+                (ref) => ref.state === 'PENDING_ISSUE',
+              ).length
+            : null,
+          issued: issued.length,
+          latest: issued[0]
+            ? {
+                id: issued[0].id,
+                number: issued[0].number,
+                issued_at: world.clock.now,
+              }
+            : null,
+        },
+        onboarding: {
+          has_members: world.people.length > 1,
+          has_checklists: world.checklists.length > 0,
+          has_sheets: world.sheets.length > 0,
+        },
+      },
+    }
+  },
+
+  'intake_quantities.get': (ctx, args) => {
+    const role = ctx.role()
+    if (role !== 'manager' && role !== 'viewer') forbidden()
+    const query = args.query ?? {}
+    const rows = new Map<
+      string,
+      {
+        name: string
+        unit: string
+        total: bigint
+        unfinished: bigint
+        count: number
+        exchange: number
+      }
+    >()
+    const missing: Array<{ id: string; name: string }> = []
+    for (const sheet of visible(ctx)) {
+      if (sheet.inspection_type !== 'INTAKE') continue
+      if (sheet.status === 'DRAFT' || sheet.status === 'CANCELLED') continue
+      const intake = sheet.intake
+      if (
+        query.q &&
+        !sheet.name.toLowerCase().includes(String(query.q).toLowerCase())
+      )
+        continue
+      const arrival = intake?.arrival_date ?? null
+      if (
+        query.arrival_from &&
+        (!arrival || arrival < String(query.arrival_from))
+      )
+        continue
+      if (query.arrival_to && (!arrival || arrival > String(query.arrival_to)))
+        continue
+      if (!intake?.received_qty || !intake.received_qty_unit) {
+        missing.push({ id: sheet.id, name: sheet.name })
+        continue
+      }
+      const nameKey = sheet.name.trim().toLowerCase()
+      const key = `${nameKey}|${intake.received_qty_unit}`
+      const row = rows.get(key) ?? {
+        name: sheet.name,
+        unit: intake.received_qty_unit,
+        total: 0n,
+        unfinished: 0n,
+        count: 0,
+        exchange: 0,
+      }
+      const qty = toMilli(intake.received_qty)
+      row.total += qty
+      if (sheet.status !== 'COMPLETED') row.unfinished += qty
+      row.count += 1
+      const disposed = (ctx.world.deficiencies.get(sheet.id) ?? []).some(
+        (item) =>
+          item.follow_ups.some(
+            (f) => f.method === 'RETURN' || f.method === 'EXCHANGE',
+          ),
+      )
+      if (disposed) row.exchange += 1
+      rows.set(key, row)
+    }
+    return {
+      data: {
+        rows: [...rows.values()]
+          .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'))
+          .map((row) => ({
+            name: row.name,
+            unit: row.unit,
+            total_qty: fromMilli(row.total),
+            sheet_count: row.count,
+            unfinished_qty: fromMilli(row.unfinished),
+            return_or_exchange_count: row.exchange,
+          })),
+        missing_qty_sheets: missing,
+        note: 'NOT_INVENTORY',
+      },
+    }
+  },
+
+  'field.sheets.list': (ctx, args) => {
+    requireRole(ctx, 'inspector')
+    const query = args.query ?? {}
+    const mine = query.assigned_to_me !== false
+    const me = ctx.me().id
+    const base = visible(ctx).filter(
+      (sheet) =>
+        sheet.status !== 'DRAFT' &&
+        sheet.status !== 'CANCELLED' &&
+        (!mine || sheet.assignee?.id === me) &&
+        (!query.project_id || sheet.project_id === query.project_id) &&
+        matchesFilters(ctx.world, me, sheet, {
+          q: query.q as string | undefined,
+        }),
+    )
+    const floorOf = (sheet: SheetDetail) => sheet.zone?.floor ?? null
+    const byFloor = (sheet: SheetDetail) =>
+      query.floor === undefined || query.floor === null
+        ? true
+        : query.floor === 'NONE'
+          ? floorOf(sheet) === null
+          : floorOf(sheet) === query.floor
+    const chip = (sheet: SheetDetail, name: FieldView) =>
+      name === 'WAITING'
+        ? sheet.status === 'PENDING'
+        : name === 'INCOMPLETE'
+          ? sheet.status === 'IN_PROGRESS'
+          : sheet.status === 'COMPLETED'
+    const shown = base
+      .filter(byFloor)
+      .filter((sheet) => !query.view || chip(sheet, query.view as FieldView))
+    const floors = new Map<string | null, number>()
+    for (const sheet of base.filter(
+      (item) => !query.view || chip(item, query.view as FieldView),
+    )) {
+      floors.set(floorOf(sheet), (floors.get(floorOf(sheet)) ?? 0) + 1)
+    }
+    const perChip = base.filter(byFloor)
+    const page = paginate(
+      shown
+        .sort(
+          (a, b) =>
+            (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999') ||
+            a.id.localeCompare(b.id),
+        )
+        .map((sheet) => fieldRow(sheet, ctx.world.project.name)),
+      args.query,
+    )
+    const improving = [...ctx.world.deficiencies.values()]
+      .flat()
+      .filter(
+        (item) =>
+          item.state === 'IMPROVING' &&
+          item.follow_ups[0]?.photos.length === 0,
+      )
+    return {
+      data: {
+        ...page,
+        header: {
+          counts: {
+            WAITING: perChip.filter((s) => chip(s, 'WAITING')).length,
+            INCOMPLETE: perChip.filter((s) => chip(s, 'INCOMPLETE')).length,
+            DONE: perChip.filter((s) => chip(s, 'DONE')).length,
+          },
+          floors: [...floors.entries()]
+            .sort(([a], [b]) => compareFloors(a, b))
+            .map(([floor, count]) => ({ floor, count })),
+          needs_after_photos: improving.length,
+        },
+      },
+    }
+  },
+
+  'field.sheets.get': (ctx, args) => {
+    requireRole(ctx, 'inspector')
+    const sheet = view(ctx, findSheet(ctx, pathParam(args, 'id')))
+    const detail: FieldSheetDetail = {
+      ...fieldRow(sheet, ctx.world.project.name),
+      points: sheet.points,
+      started_at: sheet.started_at,
+      inspection_date: sheet.inspection_date,
+      cancelled: sheet.cancelled,
+      actual_inspector: sheet.actual_inspector,
+      proxy_entry: sheet.proxy_entry,
+      allowed_actions: sheet.allowed_actions,
+      row_version: sheet.row_version,
+      last_photo: sheet.last_photo,
+    }
+    return { data: detail }
+  },
+
+  'overdue_sheets.list': (ctx, args) => {
+    requireRole(ctx, 'manager')
+    const rows = visible(ctx)
+      .filter((sheet) => sheet.overdue.is_overdue)
+      .sort(
+        (a, b) => b.overdue.days - a.overdue.days || a.id.localeCompare(b.id),
+      )
+      .map((sheet) => ({
+        project_id: sheet.project_id,
+        project_name: ctx.world.project.name,
+        sheet_id: sheet.id,
+        name: sheet.name,
+        due_date: sheet.due_date!,
+        overdue_days: sheet.overdue.days,
+        status: sheet.status,
+        assignee_name: sheet.assignee?.name_zh ?? null,
+      }))
+    return { data: paginate(rows, args.query) }
+  },
+} satisfies Record<string, Handler>

@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "id": "6c1f0e0a-0000-4000-8000-000000000065",
+      "name": "避震器",
+      "status": "IN_PROGRESS",
+      "has_record": true,
+      "zone_name": "3F 東區"
+    },
+    {
+      "id": "6c1f0e0a-0000-4000-8000-000000000066",
+      "name": "吊架",
+      "status": "DRAFT",
+      "has_record": false,
+      "zone_name": null
+    }
+  ],
+  "next_cursor": null
+}

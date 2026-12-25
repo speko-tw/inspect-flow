@@ -1,0 +1,25 @@
+{
+  "point_id": "6c1f0e0a-0000-4000-8000-0000000000ca",
+  "outcome": "NA",
+  "severity": null,
+  "comment": null,
+  "na_kind": "CANNOT_MEASURE",
+  "na_reason": "管段被保溫層包覆，無法量測",
+  "measurements": [],
+  "revision": 1,
+  "filled_by": {
+    "name_zh": "王小明",
+    "company_name": "示範機電工程有限公司",
+    "department": "工務部",
+    "is_external_collaborator": false
+  },
+  "judged_by": {
+    "name_zh": "王小明",
+    "company_name": "示範機電工程有限公司",
+    "department": "工務部",
+    "is_external_collaborator": false
+  },
+  "updated_at": "2026-12-22T01:30:00Z",
+  "voided_at": "2026-12-22T02:00:00Z",
+  "void_reason": "STANDARD_CHANGED"
+}
