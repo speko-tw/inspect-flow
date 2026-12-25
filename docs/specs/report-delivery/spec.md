@@ -204,7 +204,7 @@ Report 檔案為預覽與正式 DOCX/PDF storage key、各自 SHA-256 與實際 
 
 **批次建立的冪等紀錄**：使用查驗單總規格的共用表 `idempotency_requests`（由資料線 M2 建立），以 `purpose = 'REPORT_BATCH_CREATE'` 區分；欄位為 `project_id`、`created_by`、`purpose`、`idempotency_key`、`request_fingerprint`、`response`、`resource_group_id`（本用途為空）、`undone_at`（本用途為空），`(project_id, created_by, purpose, idempotency_key)` 唯一，保留期限依該規格。報告線不另建請求表。
 
-**資料清除與保留（RPT-R43）**：升級時由查驗域 M2 依外鍵順序刪除 `reports`、`report_series`、`report_snapshots`、`report_generation_attempts`、`report_selections`、`report_company_role_mappings`、`report_photo_references`、`report_photo_blobs` 的資料列（表結構保留，不 drop）；報告線的 M3 只加欄與建 `report_events`、`report_batch_requests`，依賴 M2；保留 `report_templates`、`report_template_versions`、`report_template_leases`、`report_sequences` 與稽核紀錄。
+**資料清除與保留（RPT-R43）**：升級時由查驗域 M2 依外鍵順序刪除 `reports`、`report_series`、`report_snapshots`、`report_generation_attempts`、`report_selections`、`report_company_role_mappings`、`report_photo_references`、`report_photo_blobs` 的資料列（表結構保留，不 drop）；報告線的 M3 只加欄與建 `report_events`，依賴 M2；保留 `report_templates`、`report_template_versions`、`report_template_leases`、`report_sequences` 與稽核紀錄。
 
 
 照片引用關係以報告與來源 Evidence ID 連結；只有已核發版本的照片引用註冊至 `field-evidence` checker，草稿引用不新增鎖。已核發版本的視覺內容以檔案及快照封存；已核發引用額外拒絕刪除與替換現場版。所有照片異動仍須通過 `field-evidence`／`completion-validation` 的既有權限與狀態守門，不能因報告引用而放寬或繞過。
