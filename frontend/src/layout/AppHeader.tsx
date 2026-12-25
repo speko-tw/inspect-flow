@@ -20,7 +20,8 @@ import '../styles/g7-shell.css'
 import './AppHeader.css'
 import EmailVerificationBanner from './EmailVerificationBanner'
 import { canAccessRoute, ROUTES, showTemplatesNavigation } from '../routes'
-import { listMyProjects, type MyProject } from '../projects/myProjects'
+import { onProjectMembershipChanged } from '../projects/membershipEvents'
+import { listMyProjects } from '../projects/myProjects'
 import { isResourceId } from '../resourceId'
 import { highestRoleLabel, NAV_LABELS, ROLE_LABELS } from '../terms'
 
@@ -36,7 +37,9 @@ function projectIdOf(pathname: string): string | null {
 /**
  * SHT-R90：在專案內顯示「這個專案」的角色，專案外才顯示所有專案中最高的角色，
  * 避免在只當查閱人員的專案裡看到「專案經理」。專案內的角色由 `GET /me/projects`
- * 取得（只在進入專案頁時讀一次）；讀不到或不是成員時不顯示，不退回最高角色。
+ * 取得，以專案 id 為鍵：每次進入專案頁都重讀（換專案、上次沒讀到、清單裡沒有
+ * 這個專案都因此重試），成員頁改角色或轉移經理成功後也會重讀。讀取中、讀取失敗
+ * 或不是成員時角色留空，不退回最高角色，也不沿用舊的值（失敗時清掉）。
  */
 function useHeaderRoleLabel(
   user: HeaderUser,
@@ -47,23 +50,43 @@ function useHeaderRoleLabel(
   // 特製網址的專案 id 不拿去發請求，也不顯示角色（ADM-R25）。
   const needProjects =
     enabled && !user.is_admin && projectId !== null && isResourceId(projectId)
-  const [projects, setProjects] = useState<MyProject[] | null>(null)
+  // 最近一次讀到的角色，帶著它屬於哪個專案；換專案時對不上就不顯示，
+  // 讀取失敗或不是成員時 role 為 null。
+  const [loaded, setLoaded] = useState<{
+    projectId: string
+    role: string | null
+  } | null>(null)
+  const [refresh, setRefresh] = useState(0)
   useEffect(() => {
-    if (!needProjects || projects !== null) return
+    if (!needProjects || projectId === null) return
     let active = true
     listMyProjects()
-      .then(
-        (items) => active && setProjects(Array.isArray(items) ? items : []),
-      )
-      .catch(() => active && setProjects([]))
+      .then((items) => {
+        const found = Array.isArray(items)
+          ? items.find((project) => project.id === projectId)
+          : undefined
+        if (active) setLoaded({ projectId, role: found?.role_id ?? null })
+      })
+      .catch(() => {
+        if (active) setLoaded({ projectId, role: null })
+      })
     return () => {
       active = false
     }
-  }, [needProjects, projects])
+  }, [needProjects, projectId, refresh])
+  useEffect(
+    () =>
+      onProjectMembershipChanged((changed) => {
+        // 先清掉舊值，重讀完成前不顯示可能已經不對的角色。
+        setLoaded((prev) => (prev?.projectId === changed ? null : prev))
+        setRefresh((value) => value + 1)
+      }),
+    [],
+  )
   if (!enabled || user.is_admin) return null
   if (projectId === null) return highestRoleLabel(user.project_roles)
   if (!isResourceId(projectId)) return null
-  const role = projects?.find((project) => project.id === projectId)?.role_id
+  const role = loaded?.projectId === projectId ? loaded.role : null
   return role && role in ROLE_LABELS
     ? ROLE_LABELS[role as keyof typeof ROLE_LABELS]
     : null

@@ -1,11 +1,18 @@
 // SHT-R90：頁首角色在專案內是「這個專案」的角色，專案外才是最高角色。
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
+import { Link, MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CurrentUserProvider } from '../auth/useCurrentUser'
 import { currentUserFixture } from '../testing/contractFixtures'
+import { notifyProjectMembershipChanged } from '../projects/membershipEvents'
 import AppHeader from './AppHeader'
 
 const mocks = vi.hoisted(() => ({ listMyProjects: vi.fn() }))
@@ -28,6 +35,9 @@ function renderAt(path: string, user = USER) {
     <MemoryRouter initialEntries={[path]}>
       <CurrentUserProvider value={{ user, clear: vi.fn() }}>
         <AppHeader navItems={[]} navLabel="全站導覽" user={user} />
+        <Link to="/projects/project-v">到 V 專案</Link>
+        <Link to="/projects/project-m">到 M 專案</Link>
+        <Link to="/projects/project-x">到 X 專案</Link>
       </CurrentUserProvider>
     </MemoryRouter>,
   )
@@ -89,5 +99,68 @@ describe('頁首角色名稱依所在位置而定', () => {
     renderAt('/projects/new')
     expect(role()).toHaveTextContent('專案經理（工地經理）')
     expect(mocks.listMyProjects).not.toHaveBeenCalled()
+  })
+
+  it('換到另一個專案就重讀，畫面顯示該專案的角色', async () => {
+    renderAt('/projects/project-v')
+    await waitFor(() => expect(role()).toHaveTextContent('專案查閱人員'))
+    fireEvent.click(screen.getByRole('link', { name: '到 M 專案' }))
+    await waitFor(() =>
+      expect(role()).toHaveTextContent('專案經理（工地經理）'),
+    )
+    fireEvent.click(screen.getByRole('link', { name: '到 V 專案' }))
+    await waitFor(() => expect(role()).toHaveTextContent('專案查閱人員'))
+  })
+
+  it('清單裡原本沒有該專案時留空，之後被加入再進來就顯示', async () => {
+    mocks.listMyProjects.mockResolvedValue([PROJECTS[1]])
+    renderAt('/projects/project-m')
+    await waitFor(() => expect(mocks.listMyProjects).toHaveBeenCalled())
+    await act(async () => {})
+    expect(role()).toBeNull()
+    mocks.listMyProjects.mockResolvedValue(PROJECTS)
+    fireEvent.click(screen.getByRole('link', { name: '到 V 專案' }))
+    await waitFor(() => expect(role()).toHaveTextContent('專案查閱人員'))
+    fireEvent.click(screen.getByRole('link', { name: '到 M 專案' }))
+    await waitFor(() =>
+      expect(role()).toHaveTextContent('專案經理（工地經理）'),
+    )
+  })
+
+  it('上次讀取失敗時留空，不顯示錯的；再進來就恢復', async () => {
+    mocks.listMyProjects.mockRejectedValueOnce(new Error('offline'))
+    renderAt('/projects/project-m')
+    await act(async () => {})
+    expect(role()).toBeNull()
+    expect(screen.queryByText('專案經理（工地經理）')).toBeNull()
+    fireEvent.click(screen.getByRole('link', { name: '到 V 專案' }))
+    await waitFor(() => expect(role()).toHaveTextContent('專案查閱人員'))
+    fireEvent.click(screen.getByRole('link', { name: '到 M 專案' }))
+    await waitFor(() =>
+      expect(role()).toHaveTextContent('專案經理（工地經理）'),
+    )
+  })
+
+  it('同一專案內角色被改掉後，頁首更新成新角色', async () => {
+    renderAt('/projects/project-v')
+    await waitFor(() => expect(role()).toHaveTextContent('專案查閱人員'))
+    mocks.listMyProjects.mockResolvedValue([
+      { id: 'project-v', role_id: 'engineer' },
+    ])
+    act(() => notifyProjectMembershipChanged('project-v'))
+    await waitFor(() => expect(role()).toHaveTextContent('專案工程師'))
+  })
+
+  it('經理被轉移後，頁首不再顯示專案經理', async () => {
+    renderAt('/projects/project-m')
+    await waitFor(() =>
+      expect(role()).toHaveTextContent('專案經理（工地經理）'),
+    )
+    mocks.listMyProjects.mockResolvedValue([
+      { id: 'project-m', role_id: 'engineer' },
+    ])
+    act(() => notifyProjectMembershipChanged('project-m'))
+    await waitFor(() => expect(role()).toHaveTextContent('專案工程師'))
+    expect(screen.queryByText('專案經理（工地經理）')).toBeNull()
   })
 })
