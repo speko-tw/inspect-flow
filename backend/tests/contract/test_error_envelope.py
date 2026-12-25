@@ -61,6 +61,8 @@ ALLOWED_CODE_MENTIONS: frozenset[str] = frozenset(
         # Frozen specifications and their plans state the required
         # template error responses in requirement/verification tables.
         # They describe the contract, not a second code lookup table.
+        "docs/specs/inspection-sheet/spec.md",
+        "docs/specs/report-delivery/spec.md",
         "docs/specs/database-foundation/spec.md",
         # T6 的 plan row 複述 frozen API 錯誤契約，不是程式查表。
         "docs/specs/completion-validation/plan.md",

@@ -74,7 +74,7 @@ DOM-R96～R98、DOM-AC110～AC112，由 #1210／#1212／#1213 分波承接 email
 | P1 | 導覽名稱與入口相容 | 只調整名稱及導覽；沿用當前授權與 API，不能宣稱四角色已生效 | 可與 P2、P3 並行 | #1089 v0.7.4；ADM／UDS 導覽 AC |
 | P2 | 人員與公司單頁資料 | 保留 User、Company、CompanyContact 原欄位約束、FK、長度、唯一性、稽核與 API 回應；新增三項管理權資料接點；CompanyContact 不可登入；承接工項純文字且可清空。ProjectCompany 公司刪除引用依 DOM-R75／R84／R93 | #1088；P1 可並行，不依賴 P3 | DOM-R46～R52、R85～R90；DOM-AC84～90；ADM P2 AC |
 | P3 | 固定角色與授權切換 | 保留 ProjectMember 非空 FK、唯一約束及原非授權資料行為；四角色單一指派、逐層包含；保留已裁定遷移映射；三管理權與專案內容隔離；建立專案必指定經理、專案修改工程師以上、成員管理經理/Admin、Admin 專屬管理操作；同步 auth/me 與 me/projects。候選資格查核人員以上，不能推出候選可操作指派 | P2 資料模型；#1071；身份映射只有未知項待決；auth/admin UI 可並行準備 | DOM-R19～R27、R34～R36、R59～R70；DOM-AC14～27、47、50；AUT R18～22、51、54；對應 AC |
-| P4 | 專案封存、恢復與刪除 | 實作 Project 生命周期、Report 筆數摘要、經理/跨專案管理/Admin 恢復及原因；不改 Plan／Task 歷史資料契約；ProjectCompany FK/revision/稽核與公司刪除引用依 DOM-R75／R84／R93；門檻依 #922 協調者判斷，可推翻；僅非 Admin 候選是否放寬待負責人決定 | P3 授權切換；state-machines、audit-log、report-delivery | DOM-R94、R74、R75、R84；DOM-AC83；相關 lifecycle AC |
+| P4 | 專案封存、恢復與刪除 | 實作 Project 生命周期、Report 筆數摘要、經理/跨專案管理/Admin 恢復及原因；不改查驗單歷史資料契約；ProjectCompany FK/revision/稽核與公司刪除引用依 DOM-R75／R84／R93；門檻依 #922 協調者判斷，可推翻；僅非 Admin 候選是否放寬待負責人決定 | P3 授權切換；state-machines、audit-log、report-delivery | DOM-R94、R74、R75、R84；DOM-AC83；相關 lifecycle AC |
 
 **非授權契約檢查點**：所有階段沿用 baseline 的 API 路徑、參數、排序／分頁、回應資料、錯誤狀態、資料庫非空／FK／唯一約束、revision CAS、同交易及既有狀態語意；變更只限本表列出的授權或政策。Proof 歷史保留原文，不代表本輪產品 AC 已實作。
 
@@ -248,21 +248,9 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 - 驗收：`backend/tests/api/test_company_profile.py`、`backend/tests/db/test_company.py`、`backend/tests/db/conftest.py`（舊 schema 的公司資料僅用當時欄位與 UUID 型別，現行 head 仍檢查完整 schema）、`backend/tests/db/test_account_redesign_migration.py`（DOM-R80 之後更新 head 欄位等值）、`frontend/src/admin/CompanyReportProfile.test.tsx`、`frontend/src/admin/AdminPage.test.tsx`（共用讀取 fixture）、`frontend/src/admin/ManagementRoutes.test.tsx`（補上公司報告資料讀取成功回應，讓重試失敗測試聚焦於公司 API）。真實瀏覽器、截圖與 log 留於 repo 外。
 
 
-## #778 查核逾期
+## #778 查核逾期（v0.8.0 改為查驗單預定完成日）
 
-依據：[負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；意圖 KD-74，於本任務同一 PR 同步規格與實作。
-
-| 工作 | 範圍與依賴 | 驗收 |
-|---|---|---|
-| 日期資料 | InspectionPlan 新增可空 DATE；migration 接最新 main head，升降版不重建父表或影響 Task／Snapshot；合併前 main 新增 migration 時調整 down_revision | DOM-AC82 |
-| 設定與稽核 | 計畫 create／patch／read；沿用建立與管理權限、封存守門、同交易單一稽核入口；日期清空與 no-op | IP-AC30、ALG-AC32 |
-| 主管總覽 | 查核模組提供受限投影與固定數量批次查詢，主管只讀；日期採 Asia/Taipei，未派出阻止完成；分頁與完整範圍計數 | ADM-AC57～ADM-AC59 |
-| 前端 | 沿用既有計畫表單加選填日期與離頁保護；總覽獨立區塊，展開明細與分頁／重試；日期前後值白話稽核 | IP-AC31、ADM-AC59、ALG-AC32 |
-
-以 API／service／migration／前端測試驗收，補真瀏覽器 1280px／360px 淺深色視覺檢查，執行完整 make check。未設定 PostgreSQL 時列 SKIPPED，不冒充實跑。責任檔案為兩個 planning／dashboard model-service-router、單一新 migration、planning／dashboard 前端、稽核標籤與其測試；其他同時進行中的規格與 CMV-* 編號不修改。本次同步 #893 後保留 main 的公司資料編號，預定查完日使用 DOM-R83／DOM-AC82；需求與驗收內容不變。
-
-本工作單完整檔案責任見 [inspection-planning 的 #778 檔案清單](../inspection-planning/plan.md#issue-778-files)，各規格只修改本單所需條目。
-
+依據：[負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；意圖 [KD-74](../../intents/03-decisions-and-stack.md#kd-74)。v0.8.0 取消查核計畫層，`InspectionPlan.planned_completion_date` 撤回（DOM-R83、DOM-AC82），預定完成日改為查驗單的選填 `due_date`；實作拆分見 [`inspection-sheet` 計畫](../inspection-sheet/plan.md) 的 T14。
 
 ## 專案相關公司（#917）
 
@@ -340,3 +328,6 @@ PostgreSQL 的內容寫入取得共用交易 advisory lock，生命週期轉換�
 `backend/tests/api/project_write_routes.json` 是全部已掛載寫入端點足跡，明列全域入口與專案寫入政策；新增任何寫入路由（即使改用新的 ID 參數名稱）都會因足跡不符而失敗，必須先明確分類；測試從實際應用列舉方法與路徑，新增端點需更新盤點且含共用守門，並逐一發送結案／封存請求驗證拒絕。全域樣板 router 與尚未掛載的歷史 report_selection／report_templates API 不屬目前專案寫入入口；若日後掛載專案報告寫入，須納入守門與盤點。CLI 盤點含 OFFICE 重產；其他備份、完整性檢查、初始化及權限轉換維持既有系統維運邊界。
 
 驗收涵蓋 migration 回填及約束、固定角色／管理權矩陣、合法／非法轉換、恢復原因、獨立連線競爭、同交易稽核、每條寫入拒絕、結案報告放行至既有規則、唯讀讀取、落點與封存篩選，以及真實後端 Chrome 流程。未實跑項目於 PR 明列。
+
+
+- 範圍變更（#1302，v0.8.0）：#778 逾期工作改指查驗單 `due_date`；P4 敘述改詞 — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)

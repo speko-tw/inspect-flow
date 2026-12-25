@@ -63,8 +63,8 @@ ADM-R86～R88、ADM-AC86～AC89，由 #1210／#1212 更新待確認 email、邀�
 | T17 | 同步 v0.3.1 已實作的 UI 共通規則（危險操作顏色、確認框、狀態標籤顏色、啟用使用者確認）到規格與計畫，並把 skeleton 規格的版本範例改為 `<VERSION>`；對應程式已於 #510、#511、#530 完成，本任務只更新文件，不改程式 | `docs/specs/admin-dashboard/`、`docs/specs/field-ui/`、`docs/specs/template-system/plan.md`、`docs/specs/skeleton/spec.md` | 無 | ADM-AC14、ADM-AC36～38；`field-ui` FUI-AC14 | [#533](https://github.com/speko-tw/inspect-flow/issues/533) |
 | T18 | 本公司角色的畫面：新增專案表單最上面的角色欄（預設承攬施工方、註明與提示、明確送出值）、專案首頁顯示角色（資料取自 workflow summary）、專案設定的改角色確認框與原因欄（依 ADM-R37、ADM-R38）；補元件測試與真後端走查 | `frontend/src/admin/projects/`、`frontend/src/admin/ProjectsAdmin` 相關測試（依當時程式碼盤點） | `domain-model` 任務 L（`project.update` 登記）與任務 R；`inspection-planning` T11；T17（確認框規則，#533） | ADM-AC39～41 | [#559](https://github.com/speko-tw/inspect-flow/issues/559) |
 | T19 | 範本套用頁的可見性與操作資格依 TPL 角色讀取／管理權分離；具範本管理權者可進管理功能，但純管理者不取得來源專案內容 | 範本套用頁與測試；相關規格 | template-system TPL 契約；直接保存與 backend 授權界線仍按其待決處理 | ADM-R46、ADM-AC50 | #736 |
-| T20 | 將 #451 分區正式區段、規劃／任務表單錯誤、離頁確認與派出阻擋互動同步至規格及 AC；維持既有 API 契約 | `docs/specs/admin-dashboard/spec.md`、`docs/specs/admin-dashboard/plan.md`、`frontend/src/admin/planning/PlanningPage.tsx`、`PlanningPage.test.tsx`、`ProjectZonesPage.tsx`、`ProjectZonesPage.test.tsx`、`useUnsavedNavigationGuard.ts`、`useUnsavedNavigationGuard.test.tsx`、`UnsavedLeaveBox.tsx`、`frontend/src/admin/planning/fixtures/name-too-long-422.json`、`frontend/src/admin/planning/fixtures/task-assignee-validation-422.json`、`frontend/src/admin/planning/fixtures/task-cancel-validation-422.json`、`frontend/src/admin/planning/fixtures/task-create-validation-422.json`、`frontend/src/admin/planning/fixtures/task-location-validation-422.json`、`frontend/src/admin/projectHome/ProjectSectionPage.tsx`、`ProjectSectionShell.tsx`、`ProjectSectionShell.test.tsx`、`ProjectHomePage.test.tsx`、`frontend/src/styles.css`、`frontend/src/ui/fieldErrors.ts`、`frontend/src/ui/fieldErrors.test.ts`、`frontend/src/admin/templates/TemplatesPage.tsx`、`backend/tests/api/test_planning_field_error_contract.py`、`backend/tests/contract/test_error_envelope.py` | T10 專案區段殼；#601 共用欄位錯誤處理已合併；既有 inspection-planning T1～T4 API；維持既有 API 契約，不新增或放寬後端端點 | ADM-AC42 | #451 |
-| T21 | 專案進度區段前端：區段導覽的「進度」（專案查閱人員以上；草稿另依 IP-R09）、七個篩選與數字、網址 `?status=`、卡片清單與載入更多、全頁唯讀詳情、返回保留篩選／已載入頁數／捲動位置；首頁關鍵數字可點、「追蹤進度」與待重查步驟改連進度區段；任務名稱在 [#497](https://github.com/speko-tw/inspect-flow/issues/497) 合併前用項目摘要；先以 mock 接版型，`inspection-planning` T13 合併後接真 client 並以真後端走查；補元件測試與契約 fixture | 依當時程式碼盤點，預計 `frontend/src/admin/progress/`（新增）、`frontend/src/admin/projectHome/`、`frontend/src/admin/AdminPage.tsx`、`frontend/src/styles.css`、相關測試 | T10、T20；`inspection-planning` T13（IP-R18、IP-R19）；任務名稱依 #497 另行調整 | ADM-AC15、ADM-AC16、ADM-AC25、ADM-AC42～ADM-AC44 | [#452](https://github.com/speko-tw/inspect-flow/issues/452) |
+| T20 | （已被取代）#451 分區正式區段與規劃／任務表單的互動規則，隨 v0.8.0 取消計畫層改由 [`inspection-sheet` 計畫](../inspection-sheet/plan.md)的 T20（位置與批次管理）、T24（開查驗單）承接 | — | — | — | — |
+| T21 | （已被取代）專案進度區段前端，隨 v0.8.0 改為查驗單區段：清單、篩選與單頁由 SHT 計畫的 T23 承接；概況卡片由 T26 承接；對應規則為 ADM-R16、R43、R44 | — | — | — | — |
 | T22 | P3 Admin 唯讀有效能力診斷：回傳三種管理權與專案唯一固定角色摘要，不回傳舊模組／委派／權限組合來源，不寫入資料 | `backend/app/api/v1/users.py`、API 測試、規格 | authentication `/auth/me`、domain-model 固定角色契約 | ADM-R45～46、ADM-AC46～47 | #702；#1073 P3 |
 | T23 | 跨切片易用性驗收：核對導覽、管理權入口、固定角色名冊、候選資格、查核入口及手機／鍵盤操作；不得新增自訂角色、模組授權或委派流程 | Admin layout、people、roles、projects、dashboard 頁及相關測試 | 各 P1～P4 契約；不跨期等待 | ADM-AC49、61～66 | #582、#583、#584、#704、#1073 |
 | T24 | #734 帳號與權限區試用修正：回饋就近、白話停用後果、清單訊息生命週期、臨時密碼安全、固定角色／公司確認及稽核快照呈現；維持共用視覺與操作回饋 | `frontend/src/admin/UsersPage.tsx`、`AdminPage.tsx`、`people/`、`roles/`、`CompaniesPage.tsx`、audit-log 與相關測試；本規格 | #734 裁定；按目前固定角色與管理權契約更新，不保留模組／委派 UI | ADM-AC27；UDS-AC17 | #735 |
@@ -88,7 +88,7 @@ ADM-R86～R88、ADM-AC86～AC89，由 #1210／#1212 更新待確認 email、邀�
 - 第 2 波：T2、T3 依賴 T1；兩者共用 Dashboard 前端區域，應同一責任人串接或錯開。T5b 在 T5a 合併後開始。T6b 在 T0 與 DOM-R77 契約可用後開始；未管理專案列表計數等 #414 合併後再共用。
 - 第 3 波：T26 可先交付名稱；T27 人員／公司切片不等待 P3；T28 接固定角色與成員守門；T29 最後接跨專案摘要及生命週期。共用路由依檔案責任錯開。
 - 0.7.x 後續版本：T8 等 `completion-validation` 契約與實作完成後執行，僅切換既有完成數與完成率的計算來源。
-- T21 依賴 `inspection-planning` T13 的 API；先以 mock 開工時，合併前須接真 client 並重跑真後端走查（mock 與真 API 的欄位以契約 fixture 對齊）。
+- （T21 已被取代，原依賴 `inspection-planning` T13 的 API；先以 mock 開工時，合併前須接真 client 並重跑真後端走查（mock 與真 API 的欄位以契約 fixture 對齊）。）
 - #104 Field UI 僅在路由、共用 API client 或共用元件有重疊時錯開；其餘可平行。
 
 ## 風險
@@ -281,3 +281,10 @@ ADM-R57 的既有查核逾期明細保留在未封存專案的展開列，直接
 T25 驗收接點：`ProjectCompanies` 元件、`projectCompaniesApi`、概況唯讀與修改頁編輯、離頁保護、409 草稿保留；公司刪除預覽 `project_company_count` 以不同專案計。後端契約與同交易／並行證據見 #922；真後端 Chrome 深淺色 375／1280 與 360px 溢出、鍵盤走查另留報告，未跑不得列 PASS。
 
 #923 R1：專案資料與相關公司分卡、各自儲存；五角色各自搜尋，Enter 不儲存，候選縮小前確認並在儲存後重查。失敗依角色就近提示，每次被公司草稿阻擋均重新揭露。雙區草稿及角色確認期間受保護；封存唯讀，結案可設定公司。375／1280 深淺色與真後端流程留驗收證據。
+
+
+## v0.8.0 對照（#1302）
+
+歷史任務與 Proof 不改寫。v0.8.0 的導覽改名（概況、查驗單、檢查表、報告、成員）、查驗單清單與單頁、概況卡片、逾期改以單計（`overdue_sheets`、`overdue-sheets` 端點、逾期信以單計）由 [`inspection-sheet` 計畫](../inspection-sheet/plan.md)的 T4（殼層與詞庫）、T14（清單、統計與逾期後端）、T23（清單與單頁）、T26（概況）、T27（成員頁）、T28（既有功能逐項驗收）承接。對應規則為 ADM-R16、R17、R28、R43、R44、R53、R57～R59、R86，驗收為 ADM-AC15、AC16、AC27、AC42～AC44、AC53、AC57～AC59、AC80、AC81、AC86；ADM-AC45 撤回。
+
+- 範圍變更（#1302，v0.8.0）：T20、T21 標已被取代，新增本節 — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)
