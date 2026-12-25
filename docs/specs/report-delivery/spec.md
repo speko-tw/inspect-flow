@@ -5,7 +5,7 @@
 **前置規格**：`domain-model`、`state-machines`、`field-evidence`、`completion-validation`、`template-system`、`inspection-sheet`（查驗單總規格，位於 `docs/specs/inspection-sheet/spec.md`，本規格只引用檔案，不寫死其規則編號）
 **引用意圖**：PR-01、PR-02、PR-04、PR-06、PR-07、PR-12、PR-15、PR-16、KD-05、KD-34、KD-35、KD-38、KD-41、KD-50、KD-51、KD-56、KD-57、KD-69、KD-72、KD-73、KD-75、KD-76、KD-82、KD-83、KD-86、KD-87
 **被擋議題**：無。#1071 B1～B6 已由 RPT-R24～R27 定案；各報告切片在自身 PR 內驗收與放行，不等待全部 P4 規格或功能。RPT-R25／RPT-AC27 的 Project 生命週期規則依 #1076 新裁定更新，隨本 PR 合併後凍結；來源：[負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)。尚未裁定的原有報告議題依各 OQ／G 列，不影響已定切片。
-**v0.8.0 改版**（#1302）：報告改以查驗單為收錄單位，加入版次字母、送出次數、登記事件、版次與更正紀錄頁、專案預設樣板、選配頁與列印內容 v2、快照格式 2。範圍變更與規則改寫見 RPT-R01、R03～R04、R07～R08、R10、R22、R24 與新增的 RPT-R31～R43；業主線上查驗、業主可見範圍與簽回掃描檔屬 v0.8.1 之後，OQ-20 保留給業主線上查驗細節。
+**v0.8.0 改版**（#1302）：報告改以查驗單為收錄單位，加入版次字母、送出次數、登記事件、版次與更正紀錄頁、專案預設樣板、選配頁與列印內容 v2、快照格式 2。範圍變更與規則改寫見 RPT-R01、R03～R04、R07～R08、R10、R22、R24 與新增的 RPT-R31～R44；業主線上查驗、業主可見範圍與簽回掃描檔屬 v0.8.1 之後，OQ-20 保留給業主線上查驗細節。
 
 ## DOCX 渲染範圍（B7 部分定案）
 
@@ -15,7 +15,7 @@
 - 照片遺失、損壞或與快照雜湊不符時，渲染失敗並列出問題照片 ID，不回傳半成品，不放替代圖／空白框。依[負責人 B2 裁定](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7682759186)；狀態與修復後重試由 T2 承接。
 - 報告不標示照片曾調整，不新增使用者開關。依[負責人 B3 裁定](https://github.com/speko-tw/inspect-flow/issues/87#issuecomment-7682759490)；調整紀錄仍由既有來源保存，renderer 不改動。
 - 簽名欄留白，角色由樣板靜態定義，不帶入操作者／人員姓名或假簽核值；延續 RPT-R18。
-- 通用 MVP 產生自主檢查表及照片頁；封面、申請單依固定輸入選擇，缺失複查頁僅由已收錄且結果不符合的項次觸發。自訂樣板沿用 T4 的受限文字標記與 mapping，不新增任意程式語法。
+- 通用 MVP 產生自主檢查表及照片頁；封面、申請單依固定輸入選擇；有收錄且不符合的缺失在檢查表內印「缺失與改善」區塊，不另設複查頁（RPT-R07、R39）。自訂樣板沿用 T4 的受限文字標記與 mapping，不新增任意程式語法。
 - DOCX 預覽含版次旁標記與每頁淡斜浮水印；正式產物從原樣板與相同固定資料重新渲染去除標記，不以修改已存在的預覽檔取代正式核發流程。
 
 本段是 #903 的開工邊界澄清。B1～B6 的全規格同步、Report 狀態、授權、封存／刪除、快照持久化、PDF／Storage 串接及核發仍由各自任務承接；既有章節尚待同步的「未定」文字不推翻本段已明示的 B2／B3 渲染規則。
@@ -45,7 +45,7 @@
 | RPT-R02 | Report 表單必須選定一個啟用中的 Report Template（建立時自動帶入專案預設樣板，沒有則帶系統最新內建版面，可更換，RPT-R37）；可修改本份報告名稱、表頭與說明，僅影響本份 Report；文字覆寫鍵須是報告可編輯的欄位：區段前綴（`header.`、`form.`、`cover.`、`application.`）加樣板欄位目錄（RPT-R08）中的文字路徑，目錄外的鍵一律拒絕；只接受字串值，最多 100 個鍵、每個值最多 2000 字，超過回 422，`fields` 為 `[{"path": "/text_fields", "code": "field.invalid"}]`。查核結果、實測值與照片位元組不可編修；修正回來源查核資料並留下歷程，再重新產製。 | 必須 | KD-72、PR-04、PR-06 |
 | RPT-R03 | 收錄選擇必須支援查驗單→項次→項次內容三層（以查驗單為單位選取時預設整張展開並全選，可再取消個別項次、判定與實測值、照片與註記）；可分別挑選結果、照片及照片註記。總覽照片亦可選；已收錄的總覽照片必須排在所屬查驗單的最前面（KD-38、KD-50）。未勾選內容不輸出；排除不符合項次不得額外輸出部分報告或缺失警示，但畫面必須持續提醒哪些不符合沒有收錄，不阻擋（規格澄清，#1259，見[收錄範圍的判定](#收錄範圍的判定1259協調者判斷可推翻非負責人裁定)）。 | 必須 | KD-72、KD-38、KD-50、KD-56 |
 | RPT-R04 | 同一報告可混合不同查驗單類型（進料、施工、測試）與系統，只提醒不阻擋，不得混合檢查層級。使用者嘗試選取不同層級時，系統必須阻止並說明須另建報告（422 `report.level_mixed`）。 | 必須 | KD-51、KD-72 |
-| RPT-R05 | `Report View Model` 必須是文件產製的唯一輸入，包含 Project、公司角色資料、查核紀錄與所選呈現內容、樣板版本、編號與版次、操作者及時間。本報告名稱與文字覆寫分別以 `report.name`、`report.text_fields` 提供；查核結果、實測值與照片維持來源欄位，不接受表單覆寫。樣板只能讀取模型欄位；不可直接查詢資料庫或即時讀取 UI state。 | 必須 | KD-05、KD-72、PR-01 |
+| RPT-R05 | `Report View Model` 必須是文件產製的唯一輸入，包含 Project、公司角色資料、查核紀錄與所選呈現內容、樣板版本、編號與版次、操作者及時間。本報告名稱與文字覆寫分別以 `report.name`、`report.text_fields` 提供；查核結果、實測值與照片維持來源欄位，不接受表單覆寫。樣板只能讀取模型欄位；不可直接查詢資料庫或即時讀取 UI state。唯一例外是正式檔的 `issued_at`（頁尾核發時間）：它不在快照內，由核發請求傳給 renderer，預覽沒有這個輸入。 | 必須 | KD-05、KD-72、PR-01 |
 | RPT-R06 | `Report Template` 必須為具版本的 DOCX 版面與欄位對應；每個版本的 DOCX 內容與 mapping 不可覆寫；依 #908 的移除規則可標記移除並保留版次與稽核紀錄，Report 記錄實際使用的 template version。文字欄位錨點採 `{{欄位}}`，欄位名稱必須逐字符合 RPT-R08 目錄，不設別名；必要欄位為 `工程名稱` 與 `文件編號`。重複區塊僅允許 `項次` 與 `照片`，採成對 `{{#區塊}}`／`{{/區塊}}` 標記；開啟標記須位於該列第一格文字起始處，關閉標記須位於最後一格文字結尾處，完整包住單一表格列；可在同一列內巢狀，最多 3 層。協調者實作選擇：巢狀起始標記須在首格第一段開頭連續出現，關閉標記須在末格最後一段結尾連續出現，標記之間只允許空白，且內外層須正確配對。mapping 保存為 `report-template-mapping-v1`，欄位項含錨點名、對應目錄 `source_path` 與文件位置；T6 以 `source_path` 讀取 View Model。驗證須先合併同一段落的文字 runs，再正規化智慧引號；跨儲存格、修訂或超連結邊界的標記一律拒絕。錯誤須指出「主文件／頁首／頁尾＋表 N 列 M 或段落 K＋附近文字」。同一欄位可放在多處，每處都帶入（規格澄清，協調者判斷：重複不影響產製，原限制只增加製作困難）。匯入驗證拒絕未知欄位、未配對區塊、缺少必要欄位及不支援結構；上傳大小上限為 10 MiB。上述語法選項 A 依負責人裁定（#77 留言）；區塊形式、巢狀上限、python-docx 解析方式與引號正規化細節屬協調者實作判斷，未列為負責人裁定。 | 必須 | KD-05、KD-41；負責人裁定 [#77 留言](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7331067154) |
 | RPT-R07 | 內建版面必須提供通用的查驗報告：每張收錄的查驗單一份自主檢查表（標題為該查驗單的檢查表名稱，不再寫死「自主檢查表」）與查驗照片頁為必要頁；送審面單、查驗申請單、空白業主查驗表為選配頁（RPT-R38）；有收錄且不符合的缺失在檢查表內印「缺失與改善」區塊（RPT-R39），不再另設複查頁。欄位須支援樣板映射，不把特定公司、業主或工程寫進 repository。 | 必須 | KD-76、KD-72、KD-73 |
 | RPT-R08 | 樣板欄位須依欄位目錄映射。目錄必須定義頁面／區塊、欄位、資料來源、報告表單可否修改、重複單位及空值處理；涵蓋共用表頭與報告抬頭、依查驗單類型的表頭、項次表、缺失與改善、簽名欄、查驗照片頁、頁尾、檔名及選配頁，同一張表也是內建版面的列印內容目錄（印出什麼以它為準）。報告樣板保留：既有自訂樣板的欄位名稱不改，來源改對照為 `分項`、`任務名稱`→查驗單的分項名稱，`查核位置`→位置（含樓層與補充），`查核日期`→實際檢查日；本版新增的欄位（類型、進場日、送貨單號、介質、測試壓力、施工階段、第 N 次送出）只提供內建版面，自訂樣板開放另案（協調者判斷，可推翻）。不得固定特定工程類別的實測欄位，實測內容由來源資料提供。來源標記〔範〕為負責人提供範例、〔規〕為規範或公開表單、〔慣〕為業界慣例、〔系〕為系統既有資料；多來源並列表示共同參考，非負責人裁定。 | 必須 | KD-51、KD-72、KD-76；欄位目錄為規格設計 |
@@ -61,7 +61,7 @@ RPT-R08 欄位目錄即內建版面的列印內容目錄（可修改範圍只限
 | 自主檢查表表頭：施工 | 分項工程名稱、檢查位置（位置、樓層、位置補充）、檢查日期、施工階段（時機，未設不印）、檢查人員、代登資訊 | 同上 | 唯讀 | 每張施工查驗單 | 同上 | 同上 |
 | 自主檢查表表頭：測試 | 測試對象（＝分項名稱）、檢查位置、測試日期、介質、測試壓力（文字原樣印出）、檢查人員、代登資訊 | 同上 | 唯讀 | 每張測試查驗單 | 介質、測試壓力有填才印；不自動計算持壓時間、壓力降，也不另印試壓起訖列 | v0.8.0 總計畫（#1302） |
 | 自主檢查表：項次表 | 六欄：項次、檢查項目（名稱與說明）、標準、實際情形（含單位的實測值；日期時間型印原值）、結果（符合／不符合／不適用）、備註（嚴重度、說明、不適用原因與種類、照片編號） | 已勾選項次及 Result／Evidence；照片編號依被勾照片，三個以上的連號縮寫為「7～30」（#1294） | 只可勾選是否呈現；來源值唯讀 | 每個已勾選項次 | 未勾選不輸出；文字型與日期時間型項次、沒有判定者的結果印「—」；不適用印「不適用（無此項目）」或「不適用（無法量測）」並附原因；結果統計（`{{統計}}`）照舊 | 〔規〕〔範〕〔系〕；#1151 |
-| 自主檢查表：缺失與改善 | 每處缺失一列：項次、不符合說明、嚴重度（初查）；狀態（待處理／改善中／已改善）、登記日、登記人、改善說明、改善照片張數（最新一次）；複查日期、複查人員、簽名（留白）；表尾固定說明 | 缺失與其最新一次改善紀錄（RPT-R39） | 只可選擇呈現；不得改結果或改善資料 | 每處有收錄的缺失 | 沒有缺失不產生該區塊；沒有改善紀錄印「待處理」；預定改善日、改善照片本身不印 | KD-65；#1274；#1140 |
+| 自主檢查表：缺失與改善 | 每處缺失一列：項次、位置說明（`place_note`，同項次多處時用來分辨）、不符合說明、嚴重度（初查）；狀態（待處理／改善中／已改善）、登記日、登記人、改善說明、改善照片張數（最新一次）；複查日期、複查人員、簽名（留白）；表尾固定說明 | 缺失與其最新一次改善紀錄（RPT-R39） | 只可選擇呈現；不得改結果或改善資料 | 每處有收錄的缺失 | 沒有缺失不產生該區塊；沒有改善紀錄印「待處理」；預定改善日、改善照片本身不印 | KD-65；#1274；#1140 |
 | 自主檢查表：簽名欄 | 一級：現場檢查人員、品管或工地負責人；二級：現場檢查人員、監造單位代表（待確認） | 樣板列舉的簽名角色（RPT-R18），依檢查層級切換（RPT-R30） | 角色由樣板決定；簽名保持空白 | 每張查驗單 | 不得輸出假簽核值 | 〔範〕〔規〕 |
 | 查驗照片頁 | 照片、編號、查驗單、涵蓋項次、位置、拍攝／上傳時間、註記、結果 | 已勾選 Evidence 與來源 Result；群組依查驗單、總覽優先；照片時間取 captured_at，測試單的照片若涵蓋日期時間型項次，改取該項實填的日期（隔夜試壓的結束照片是隔天） | 可勾照片／註記是否呈現；不可改位元組或來源註記 | 每張查驗單每頁最多 3 張已勾 Evidence；照片編號全報告一致 | 無拍攝時間時使用 created_at 並標示「上傳時間」；空註記略過；只有總覽照片的結果寫「總覽」，項次照片依項次順序列出判定，沒有收錄判定的寫「—」；必要照片缺失依 OQ-07 | 〔範〕〔規〕〔系〕；#1151、#1259 |
 | 頁尾（每頁） | 第 k 頁／共 n 頁、第 N 次送出、核發時間（台北時間，到分鐘） | Report `send_no`、`issued_at`；預覽的核發時間欄印「未核發」 | 唯讀 | 每頁 | 預覽與正式檔頁數必須相同（RPT-R13） | KD-86；RPT-R32 |
@@ -72,6 +72,21 @@ RPT-R08 欄位目錄即內建版面的列印內容目錄（可修改範圍只限
 | 附圖／附件（延後） | 報告最後附的圖片 | #1162 | — | — | 本版不做；排在整份輸出最後 | v0.8.0 總計畫（#1302） |
 
 整份輸出順序（內建版面，RPT-R38）：送審面單、業主查驗表、查驗照片（業主查驗用，v0.8.0 無資料，略過）、查驗申請單、自主檢查表（每張查驗單一份，含缺失與改善、簽名欄）、查驗照片，最後才是附圖。未選的頁略過。
+
+**自訂樣板相容欄位**：既有樣板可用的欄位全部保留支援，下列是內建版面不印、或來源改變的欄位；沒有來源者產製時給空值，不拒絕樣板（升級保留的自訂樣板須仍能通過檢查與產製）：
+
+| 欄位 | 來源 | 內建版面 | 說明 |
+|---|---|---|---|
+| `版次` | `report.letter`（字母） | 印字母 | 舊樣板的 `{{版次}}` 改印字母，不再是 REV 序號 |
+| `流程` | 報告表單單選（施工前、施工中、施工完成） | 不印，改印查驗單的施工階段 | 未選則空白 |
+| `規範圖號`、`查驗類別`、`申請填表日期`、`會簽意見` | 報告表單文字（`report.specification_reference`、`report.inspection_category`、`report.application_date`、`report.review_note`） | 查驗類別改印所收錄的類型，其餘不印 | 未填則空白 |
+| `專業別`、`表單編號` | 樣板常值（`template.discipline`、`template.form_number`） | 不印 | 沒有值為空白 |
+| `簽名欄`、`業主審核欄` | 樣板列舉的簽名角色，留白（RPT-R18） | 依層級印簽名欄 | 簽名保持空白 |
+| `自主查驗結果` | 由已收錄項次計算的符合、不符合、不適用項數 | 查驗申請單印 | 不需表單輸入 |
+| `缺失項次`、`缺失說明` | 缺失的項次編號與 `description`（含 `place_note`） | 在檢查表內印缺失與改善 | 無缺失則該區塊無列 |
+| `改善前照片`、`改善中照片`、`改善後照片`、`複查日期`、`複查人員` | 沒有來源（改善照片留給 #1170） | 不印 | 空值，不拒絕 |
+| `公司*`、`業主`、`承包商`、`承商` | 公司角色映射（RPT-R09、R44）與專案業主 | 抬頭 | 空則略過 |
+| `分項`、`任務名稱`、`查核位置`、`查核日期`、`項次`、`照片` 等其餘目錄欄位 | 依欄位目錄與 RPT-R08 的來源對照 | 依列印內容目錄 | 不變 |
 
 〔範〕＝負責人提供的 6 份成品範例；〔規〕＝官方規範或公開表單；〔慣〕＝業界慣例；〔系〕＝系統已有資料。圖例只標示來源類別，不表示來源中的建議已成裁定。
 
@@ -91,27 +106,28 @@ RPT-R08 欄位目錄即內建版面的列印內容目錄（可修改範圍只限
 | RPT-R20 | ReportSeries、ReportSequence、Report、revision、產製嘗試、快照、樣板、樣板版本、勾選保存、公司角色映射、照片引用與報告事件（`report_events`）之資料表欄位及關聯，以及 Project 上與報告相關的兩個新增欄（預設樣板、編號起始號）由本規格定義，其他規格只引用本規格，不得重複定義。ReportSeries 的系列識別、編號保留／釋放與部分唯一索引、ReportSequence 的專案配號高水位，以及 Report 的 `(series_id, revision)` 唯一約束屬規格設計，詳見資料章節。 | 必須 | 開工門檻 G-07；本規格資料章節；系列資料模型為規格設計 |
 | RPT-R21 | 草稿取消時必須釋放該草稿的勾選照片引用。規格設計：初版尚無已核發 revision 時，在同一交易將 Report 留作已取消 tombstone，並設定所屬 ReportSeries.released_at 以釋放編號；已釋放系列不可恢復或再建 revision。以原編號重建時建立新 series_id 與 REV.1，舊系列及 tombstone 仍保存。新版草稿沿用既有系列，不釋放該編號；已取消 revision 在同一 series_id 內永不重用，下一份草稿 revision 取該系列最高已核發或已取消 revision 加一。已核發版不得取消。取消的草稿不占版次字母（RPT-R31）。本規格的 REV.n 一律指內部流水序 `revision`＝n，不是版次字母。 | 必須 | KD-57、KD-75；取消保留規則為規格設計 |
 | RPT-R22 | 報告頁籤與挑選頁：專案的「報告」頁籤與挑選頁依 RPT-R24 的角色門檻開放（挑選與建立限工程師以上；查閱人員只見已核發現行版，沒有可看的報告時顯示「目前還沒有可看的正式報告」，不顯示權限錯誤）。挑選頁以查驗單為列（RPT-R01、R41），顯示名稱、類型、系統、位置、實際檢查日、符合／不符合／不適用數、尚未改善完成的缺失數與已被哪些報告收錄；篩選條件見 RPT-R01，起日晚於迄日拒絕套用並保留目前選取。選取只存在目前畫面，不建立 Report、ReportSelection 或檔案，按「下一步」才原子建立草稿（見 R3 表單契約）。未完成、已作廢與不同檢查層級的查驗單仍可見但不可選並說明原因；全選只作用於目前篩選結果中的可選項目，層級衝突時全選停用並說明。即時摘要顯示查驗單數、項次數、判定數及依照片 ID 去重後會放進報告的照片數（總覽照片，或連到已收錄項次的照片；沒連到項次的非總覽照片不計，並逐張標示「未連結到已選項次，不會放進報告」）。展開查驗單可唯讀檢視項次與照片，縮圖可開啟原比例檢視；照片影像仍走受保護的 Evidence 讀取 URL 與既有授權，不得暴露 storage key，載入失敗顯示佔位且不重複自動請求。桌機摘要置右、手機置於內容下方，依 UDS-R06、R11、R27、R38、R39 於 375px 與 1280／1440px、淺色與深色主題可讀可操作。空報告頁顯示「還沒有報告。先勾選要放進報告的查驗單。」。來源每個項次帶判定結果 id（`result_id`，未判定為 null）與量測 id 清單（`measurement_ids`），供產製請求逐層勾選。「產生報告」對沒有權限或未勾選者停用，並以 `aria-describedby` 關聯原因說明。 | 必須 | 範圍：負責人直接指示（#1089、#1090）；UDS-R06、R11、R27、R38、R39；v0.8.0 總計畫（#1302） |
-| RPT-R23 | R2 初次產製請求必須建立新的 Report 草稿、獨立 attempt 與不可變 View Model snapshot；同一 snapshot 必須同時作為 DOCX renderer 的輸入，並由該 DOCX 位元組轉換 PDF。兩檔必須各自保存 storage key 與 SHA-256，僅兩檔完成後才轉為待核發並可下載。Report／attempt 建立後的產製失敗（含選用照片缺檔、損壞或 hash 不符）必須列出問題 photo ID（若有）、不提供半成品，並在同交易留下失敗 attempt 與 `report.generation_failed` 稽核事件。規格澄清（#1119，協調者判斷，非負責人裁定）：產製交易切成短交易，不得讓寫入交易跨越檔案 I/O——Report、RUNNING attempt 與快照先提交；DOCX 渲染、PDF 轉換與 Storage 寫入在無開啟寫入交易下進行；完成預覽另以新的短交易提交：先鎖報告列，再依序鎖來源 Task／分區與專案列，之後以條件式更新搶占仍為 RUNNING 的 attempt（已被 lease 回收者回 409，錯誤碼為 `ErrorCode.REPORT_ATTEMPT_SUPERSEDED`，不補寫失敗紀錄），再重算目前來源修訂（PostgreSQL 上先鎖報告列，再以共享鎖依序鎖住同專案全部 Task 與分區列（雜湊讀到的來源列），再鎖專案列，沿用來源寫入者既有的來源項目→Task→專案鎖序，使修訂檢查到提交之間來源寫入者需等待；SQLite 由全域寫鎖涵蓋），與快照不符即視為來源已變，依 RPT-R11／R12 記失敗並回 409（`ErrorCode.REPORT_SOURCE_CHANGED`），清除新檔，且標過期、禁止核發；鎖持有到提交為止，失敗時清除未發布檔案，並以新的短交易同成同敗地提交失敗 attempt 與稽核事件。renderer 的任何非預期例外同樣記為 `GENERATION_FAILED`；輸出 DOCX 時移除 XML 1.0 不合法字元（來源紀錄不改）。失敗紀錄本身寫入失敗或程序中斷時，已提交的 attempt 維持 RUNNING，於 lease 到期後回收：沒有背景排程，改在同專案發起產製與讀取報告預覽時，先以條件式更新搶占並呼叫既有的 `expire_preview`，依 RPT-R11／R12 回起始狀態、保留舊預覽並標過期、attempt 記 `LEASE_EXPIRED`，並寫一筆 `report.generation_failed` 稽核；重複或並行呼叫只回收一次，未過 lease 的 RUNNING 不動（RPT-AC23）。為保護 LibreOffice 與主機資源，每個應用程式行程同時進行的產製上限 2 個、單一使用者 1 個，超過即回 429（錯誤碼為 `ErrorCode.REPORT_GENERATION_BUSY`，附 `Retry-After`，不建立草稿）；單次請求的 `selections` 上限 10,000 筆，超過回 422。預覽下載回應附 `X-Content-Type-Options: nosniff`。DOCX 內嵌圖縮小後，無透明度者以 JPEG（品質 88）編碼，有透明度者維持 PNG；快照位元組與 SHA-256 仍不改（RPT-R16）。內建樣板初始化若在有效 template version 建立前失敗，回安全服務錯誤，不建立 Report、attempt 或事件。每次 R2 請求建立新草稿；同一草稿重產與已核發生命週期不屬 R2。依負責人 B1 裁定，後續 R3 的同報告重新產製沿用報告編號並建立新 attempt 與 snapshot。權限暫用既有 `project_inspection_item.edit`，Admin 沿用既有通行規則；不得新增權限碼。前端（#1121，協調者判斷）：為每個勾選項目送出項目、全部項次、各項次的判定結果與量測，以及可用照片（總覽照片，或連到已勾選項次的照片；未連到項次的非總覽照片不送）；進度、失敗原因（429 附等待秒數、409、422 逐張列出問題照片、503 依失敗分類）與預覽下載連結只呈現本次操作的狀態，不顯示持久清單或過期標示，這需要 R3 的讀取 API；下載連結為一般連結並補部署前綴（DPL-R09）。 | 必須 | R2 切片依 #899（2026-12-14）；同快照依[負責人 B1 裁定（#95）](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7682758889)；缺／壞照片依[負責人 B2 裁定（#77）](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7682759186)；暫用權限與切片範圍依 #899（協調者判斷，非負責人裁定） |
+| RPT-R23 | R2 初次產製請求必須建立新的 Report 草稿、獨立 attempt 與不可變 View Model snapshot；同一 snapshot 必須同時作為 DOCX renderer 的輸入，並由該 DOCX 位元組轉換 PDF。兩檔必須各自保存 storage key 與 SHA-256，僅兩檔完成後才轉為待核發並可下載。Report／attempt 建立後的產製失敗（含選用照片缺檔、損壞或 hash 不符）必須列出問題 photo ID（若有）、不提供半成品，並在同交易留下失敗 attempt 與 `report.generation_failed` 稽核事件。規格澄清（#1119，協調者判斷，非負責人裁定）：產製交易切成短交易，不得讓寫入交易跨越檔案 I/O——Report、RUNNING attempt 與快照先提交；DOCX 渲染、PDF 轉換與 Storage 寫入在無開啟寫入交易下進行；完成預覽另以新的短交易提交：先鎖報告列，再依鎖序（見[鎖序](#lock-order)）鎖來源檢查表與單，之後以條件式更新搶占仍為 RUNNING 的 attempt（已被 lease 回收者回 409，錯誤碼為 `ErrorCode.REPORT_ATTEMPT_SUPERSEDED`，不補寫失敗紀錄），再重算目前來源修訂（PostgreSQL 上先鎖報告列，再以共享鎖依鎖序鎖住雜湊讀到的檢查表與單，沿用來源寫入者的鎖序，使修訂檢查到提交之間來源寫入者需等待；SQLite 由全域寫鎖涵蓋），與快照不符即視為來源已變，依 RPT-R11／R12 記失敗並回 409（`ErrorCode.REPORT_SOURCE_CHANGED`），清除新檔，且標過期、禁止核發；鎖持有到提交為止，失敗時清除未發布檔案，並以新的短交易同成同敗地提交失敗 attempt 與稽核事件。renderer 的任何非預期例外同樣記為 `GENERATION_FAILED`；輸出 DOCX 時移除 XML 1.0 不合法字元（來源紀錄不改）。失敗紀錄本身寫入失敗或程序中斷時，已提交的 attempt 維持 RUNNING，於 lease 到期後回收：沒有背景排程，改在同專案發起產製與讀取報告預覽時，先以條件式更新搶占並呼叫既有的 `expire_preview`，依 RPT-R11／R12 回起始狀態、保留舊預覽並標過期、attempt 記 `LEASE_EXPIRED`，並寫一筆 `report.generation_failed` 稽核；重複或並行呼叫只回收一次，未過 lease 的 RUNNING 不動（RPT-AC23）。為保護 LibreOffice 與主機資源，每個應用程式行程同時進行的產製上限 2 個、單一使用者 1 個，超過即回 429（錯誤碼為 `ErrorCode.REPORT_GENERATION_BUSY`，附 `Retry-After`，不建立草稿）；單次請求的 `selections` 上限 10,000 筆，超過回 422。預覽下載回應附 `X-Content-Type-Options: nosniff`。DOCX 內嵌圖縮小後，無透明度者以 JPEG（品質 88）編碼，有透明度者維持 PNG；快照位元組與 SHA-256 仍不改（RPT-R16）。內建樣板初始化若在有效 template version 建立前失敗，回安全服務錯誤，不建立 Report、attempt 或事件。每次 R2 請求建立新草稿；同一草稿重產與已核發生命週期不屬 R2。依負責人 B1 裁定，後續 R3 的同報告重新產製沿用報告編號並建立新 attempt 與 snapshot。權限暫用既有 `project_inspection_item.edit`，Admin 沿用既有通行規則；不得新增權限碼。前端（#1121，協調者判斷）：為每個勾選項目送出項目、全部項次、各項次的判定結果與量測，以及可用照片（總覽照片，或連到已勾選項次的照片；未連到項次的非總覽照片不送）；進度、失敗原因（429 附等待秒數、409、422 逐張列出問題照片、503 依失敗分類）與預覽下載連結只呈現本次操作的狀態，不顯示持久清單或過期標示，這需要 R3 的讀取 API；下載連結為一般連結並補部署前綴（DPL-R09）。 | 必須 | R2 切片依 #899（2026-12-14）；同快照依[負責人 B1 裁定（#95）](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7682758889)；缺／壞照片依[負責人 B2 裁定（#77）](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7682759186)；暫用權限與切片範圍依 #899（協調者判斷，非負責人裁定） |
 | RPT-R24 | 報告存取與操作依專案四角色及系統管理例外分權：已核發現行版本查閱限查閱人員以上；歷史、草稿、被取代版本及版次與更正紀錄查閱限查核人員以上；草稿產製、編修及重產限工程師以上；核發、作廢、建立新版、登記送出／業主回覆／紙本退回，以及設定專案預設樣板與編號起始號限專案經理。報告樣板的上傳與管理依樣板管理權（沿用 `template-system` 既有的「範本管理權」，對象是報告樣板），該權限本身不授予報告內容讀取；Admin 例外依系統管理規則。權限碼沿用 `report.read`、`report.read_history`、`report.generate`、`report.issue`，不新增。 | 必須 | [#1071 B4](https://github.com/speko-tw/inspect-flow/issues/1071)、[#1089](https://github.com/speko-tw/inspect-flow/issues/1089)；#1172 |
 | RPT-R25 | Project 結案時查核資料唯讀，報告仍可新增草稿、重產、核發、建立新版及作廢，且沿用 RPT-R24 角色門檻與 RPT-R12／RPT-R14 快照檢查；Project 封存時報告與查核資料全部凍結，只能查看、下載及重新打包既有成果。移出線上系統前，#1105 上線前顯示未匯出紅字與另存確認但不硬擋；#1105 上線後必須先匯出已核發報告，Admin 得填理由例外並留紀錄。該例外不豁免完整封存包驗證、交付指定保管人及存放位置登記。一般移出申請自提出日起 30 天冷靜期，重開或內容變動取消；測試／示範專案僅在提交時確認從未核發報告得直接刪除。移出不刪除已核發報告，只移除線上副本並留目錄卡；正式銷毀另須保存期滿、無保全且經核可，無保存期限依據時不得銷毀。公司刪除政策依 DOM-R75／R93，不 cascade 報告。 | 必須 | [負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)、RPT-R24；[#903](https://github.com/speko-tw/inspect-flow/issues/903) |
 | RPT-R26 | 每次產製必須建立同一報告編號下的新產製 attempt，保存不可變來源快照及其雜湊；DOCX 與 PDF 必須由同一快照產生。來源或表單修訂改變時，既有草稿標示過期；過期草稿不得核發，須以新 attempt 重新產製並通過現有來源 revision 檢查。 | 必須 | [#95](https://github.com/speko-tw/inspect-flow/issues/95)、PR-06、PR-15 |
 | RPT-R27 | 產製遇到缺失或毀損的必要照片時必須失敗，列出每張缺損照片及所屬項目；不得以空白圖、占位圖或略過照片繼續產製。報告不得新增「照片已調整」標示或使用者開關。 | 必須／不得 | [#77](https://github.com/speko-tw/inspect-flow/issues/77)、[#87](https://github.com/speko-tw/inspect-flow/issues/87) |
 | RPT-R28 | 報告「檢查人員」必須取任務完成當時保存的資料，與現場任務詳情共用同一個判斷（KD-51、CMV-R22）：非代登印完成者的完成當時姓名快照；代登印實際檢查人，並在同一欄標明「代登：登錄者姓名」（登錄者即完成者的快照姓名），兩者都放在既有的檢查人員欄，長姓名與外部單位名稱在欄內換行，不得破版。不得讀目前帳號資料：之後改名、停用或刪除（個資清除）都不改變已保存的結果，也不把已清除的個資印回來。舊任務沒有完成者快照時不得猜測或印錯人，固定印「（舊資料，未記錄）」；刪除帳號流程替沒有快照的舊任務補寫的「最後可得姓名」（`name_source` 為 `pre_deletion_last_known_name`）不是完成當時的快照（DOM-R93），報告視同沒有記錄：檢查人員印「（舊資料，未記錄）」，代登任務的登錄者標「登錄者未記錄」；現場任務詳情維持既有行為，沿用補寫的姓名。自訂樣板的 `{{檢查人員}}` 維持只印姓名，代登資訊由新欄位 `{{代登資訊}}`（非代登為空）另行提供。這項規則不納入來源修訂雜湊，不會讓已核發報告的檔案或狀態改變；修正前產生的預覽快照維持當時內容，改版後舊預覽是否一律過期、須重新產生，由 #1270 的格式版本機制決定，本規則不自行實作。 | 必須／不得 | [KD-51](../../intents/03-decisions-and-stack.md#kd-51)、[KD-76](../../intents/03-decisions-and-stack.md#kd-76)；欄位格式、舊資料文字與新欄位為協調者判斷，可推翻（#1264，非負責人裁定） |
-| RPT-R29 | 內建版面產出的 Word 與 PDF 檔案屬性：標題用報告名稱，沒有名稱用「文件編號 工程名稱」，先去除控制字元、收斂空白並限 200 字；作者與最後修改者留空；說明不得留產生工具的預設字樣；Word 的建立與修改時間取快照的 `generated_at`，同一快照重試必須得到位元組相同的檔案（輸出前固定 ZIP 封裝時間）；PDF 由轉檔程式寫入，標題與作者同上，但建立與修改時間是轉檔當下，不承諾取快照時間，重試也不承諾位元組相同。內建樣板的內容不得為此更動（以 SHA-256 辨識）。自訂樣板的產出套用相同規則，並清除樣板檔案自己的其他屬性，見 R5。 | 必須／不得 | 協調者判斷，可推翻（#1264，非負責人裁定） |
+| RPT-R29 | 內建版面產出的 Word 與 PDF 檔案屬性：標題用報告名稱，沒有名稱用「文件編號 工程名稱」，先去除控制字元、收斂空白並限 200 字；作者與最後修改者留空；說明不得留產生工具的預設字樣；Word 的建立與修改時間取快照的 `generated_at`，同一快照重試必須得到位元組相同的檔案（輸出前固定 ZIP 封裝時間）；正式檔另有 `issued_at` 這個快照外輸入，同一快照且 `issued_at` 相同才保證位元組相同，核發重試取新的 `issued_at`；PDF 由轉檔程式寫入，標題與作者同上，但建立與修改時間是轉檔當下，不承諾取快照時間，重試也不承諾位元組相同。內建樣板的內容不得為此更動（以 SHA-256 辨識）。自訂樣板的產出套用相同規則，並清除樣板檔案自己的其他屬性，見 R5。 | 必須／不得 | 協調者判斷，可推翻（#1264，非負責人裁定） |
 | RPT-R30 | 報告的標題一律是每張查驗單的檢查表名稱，簽名欄依該查驗單的檢查層級顯示，不再把二級印成自主檢查：一級（自主檢查）印「現場檢查人員」「品管或工地負責人」；二級（抽查（驗），監造方專案）印「現場檢查人員」「監造單位代表」（角色名稱待確認，仍由樣板列舉並留白，RPT-R18）。內建版面依 `inspection_level` 切換簽名欄，自訂樣板可取得檢查層級欄位。不再顯示「沿用承攬方格式」的提示，一份報告不得混合檢查層級（RPT-R04），所以同份報告簽名欄一致。 | 必須 | 協調者判斷，可推翻（#1265 已併入 #1308；非負責人裁定）；KD-51 |
-| RPT-R31 | 版次字母：`Report.letter_index`（1＝A、26＝Z、27＝AA，畫面、表頭、頁尾、檔名只出現字母）只有在業主高層退回紙本後才進位。新版草稿的 `letter_index` ＝ 前版 `letter_index`＋（前版有未作廢的紙本退回登記 ? 1 : 0）；前版指同系列最近一份已核發或已被取代的 Report，初版為 1。其他更正（送出前更正、業主不接受查驗申請後補件、送出後發現錯誤）一律同字母。取消的草稿不占字母，也不影響下一份草稿的字母。字母在建立新版草稿與每次產製快照時推導；登記前版的送出或紙本退回事件時，同交易重算進行中的工作版，值有變就標預覽過期；核發時在鎖內再驗一次，不符回 409 `report.numbering_changed`，把工作版改為正確值並標預覽過期，重新產生預覽後才可核發。核發後固定。內部 `revision` 保留為同系列的流水序（RPT-R10、R21），不印也不顯示。 | 必須 | KD-86；#1172 v0.8.0 範圍補充；字母推導與重驗時點為規格設計 |
-| RPT-R32 | 送出次數：`Report.send_no` ＝ 同系列、同字母中，其他已登記送出（`sent_on` 非空；登記被作廢者已清空，不算）的 Report 份數＋1。建立草稿時暫算，每次產製快照時重算並納入快照與來源修訂雜湊；登記送出或紙本退回時同交易重算進行中的工作版（值有變就標預覽過期）；核發時在鎖內重驗，不符回 409 `report.numbering_changed`；核發後固定，之後的登記不改它。預覽與正式檔的頁尾都印「第 N 次送出」，正式檔檔名帶 `_第N次送出`，版次欄只寫字母。系統看不到紙本是否寄出，只依登記計算；未登記視為沒送出，漏登會讓兩份印成同一次，更正對話框（RPT-R34）必須明寫此限制。 | 必須 | KD-86；#1172 v0.8.0 範圍補充；固定時點為規格設計 |
-| RPT-R33 | 登記事件：登記送出、業主接受／不接受（原因必填）、紙本退回，由專案經理（Admin 例外）在已核發報告上登記，寫入只增不改的 `report_events`，送出另記在 Report 的送出資訊（`sent_on`、`sent_by`、`sent_by_name`）。這些是紀錄事件，不是 Report 狀態：不改狀態、不擋核發、更正與下載。規則：(1) 送出只能登記在同系列現行已核發版，一份同時至多一筆有效登記，被取代的舊版不可事後補登（補登時機是更正開始時的詢問，RPT-R34）；(2) 業主接受或不接受只能登記在已登記送出的 Report，一份同時至多一筆有效登記（兩者擇一），不接受的原因必填、上限 2000 字；(3) 紙本退回只能登記在已登記送出的現行已核發版，一份同時至多一筆有效登記，意見選填；(4) 發生日 `occurred_on` 為台北日曆日，預設今天，不得晚於今天，回覆與退回不得早於該份的送出日；(5) 操作者姓名於登記時存入，不隨帳號更名改變；(6) 誤登記的出口：專案經理可作廢自己專案的登記事件（送出、接受、不接受、紙本退回），原因必填；作廢以追加一筆 `EVENT_VOIDED` 事件表示，不改不刪原事件；作廢送出時同交易清空該份的送出資訊，次數與字母的推導排除已作廢者，並重算進行中的工作版（RPT-R31、R32）；同系列之後已有新版核發（`ISSUED` 或 `SUPERSEDED`）時不可作廢，回 409 並指出原因；已有依附的有效登記（回覆或退回依附於送出）時須先作廢依附者；作廢後可重新登記（唯一性見資料章節）；(7) 業主簽回的掃描檔不在本版，之後處理。 | 必須 | KD-86；#1172；登記限制為規格設計 |
+| RPT-R31 | 版次字母：`Report.letter_index`（1＝A、26＝Z、27＝AA，畫面、表頭、頁尾、檔名只出現字母）只有在業主高層退回紙本後才進位。新版草稿的 `letter_index` ＝ 前版 `letter_index`＋（同系列、與前版同字母的任一份 Report 有未作廢的紙本退回登記 ? 1 : 0）；前版指同系列最近一份已核發或已被取代的 Report，初版為 1。其他更正（送出前更正、業主不接受查驗申請後補件、送出後發現錯誤）一律同字母。取消的草稿不占字母，也不影響下一份草稿的字母。字母與送出次數合稱「編號推導值」，在建立新版草稿與每次產製快照時推導並寫入快照；登記或作廢事件時，同交易重算進行中的工作版欄位，值有變就標預覽過期並記原因 `numbering_changed`（清單與詳情說「版次或送出次數已更新，請重新產生預覽」，不得說成查核資料有修改）。核發時在鎖內以「快照內的字母與送出次數」對照當下推導值，這個比對先於一般過期判斷；不符回 409 `report.numbering_changed`、標預覽過期，重新產生預覽後才可核發。核發後固定。內部 `revision` 保留為同系列的流水序（RPT-R10、R21），不印也不顯示。 | 必須 | KD-86；#1172 v0.8.0 範圍補充；字母推導與重驗時點為規格設計 |
+| RPT-R32 | 送出次數：`Report.send_no` ＝ 同系列、同字母中，其他已登記送出（`sent_on` 非空；登記被作廢者已清空，不算）的 Report 份數＋1。與字母同屬編號推導值：建立草稿時暫算，每次產製快照時重算並納入快照與來源修訂雜湊；登記或作廢事件時同交易重算進行中的工作版；核發時依 RPT-R31 以快照值重驗；核發後固定，之後的登記不改它。預覽與正式檔的頁尾都印「第 N 次送出」，正式檔檔名帶 `_第N次送出`，版次欄只寫字母。系統看不到紙本是否寄出，只依登記計算；未登記視為沒送出，漏登會讓兩份印成同一次，更正對話框（RPT-R34）必須明寫此限制。 | 必須 | KD-86；#1172 v0.8.0 範圍補充；固定時點為規格設計 |
+| RPT-R33 | 登記事件：登記送出、業主接受／不接受（原因必填）、紙本退回，由專案經理（Admin 例外）登記，寫入只增不改的 `report_events`，送出另記在 Report 的送出資訊（`sent_on`、`sent_by`、`sent_by_name`）。這些是紀錄事件，不是 Report 狀態：不改狀態、不擋核發、更正與下載。規則：(1) 送出只能登記在同系列現行已核發版，一份同時至多一筆有效登記，被取代的舊版不可事後補登（補登時機是更正開始時的詢問，RPT-R34）；(2) 業主接受或不接受登記在同系列「最近一份已送出且未作廢登記」的 Report（內部流水序最大且 `sent_on` 非空者，不要求是現行版：例如第 1 次已送出、第 2 次已核發未送出時，第 1 份的回覆仍登記在第 1 份），一份同時至多一筆有效登記（兩者擇一），不接受的原因必填、上限 2000 字；(3) 紙本退回登記在同一份對象，一份同時至多一筆有效登記，意見選填；同字母任一份有有效退回，下一版就進位（RPT-R31）；(4) 發生日 `occurred_on` 為台北日曆日，預設今天，不得晚於今天；送出日不得早於該份的核發日，回覆與退回不得早於該份的送出日，違反回 422 `report.event_date_invalid`（更正時的 `previous_sent_on` 同樣檢查）；(5) 操作者姓名於登記時存入，不隨帳號更名改變；(6) 誤登記的出口：專案經理可作廢自己專案的登記事件（送出、接受、不接受、紙本退回），原因必填；作廢以追加一筆 `EVENT_VOIDED` 事件表示，不改不刪原事件；作廢送出時同交易清空該份的送出資訊，次數與字母的推導排除已作廢者，並重算進行中的工作版（RPT-R31、R32）；同系列之後已有新版核發（`ISSUED` 或 `SUPERSEDED`）時不可作廢，回 409 並指出原因；已有依附的有效登記（回覆或退回依附於送出）時須先作廢依附者；作廢後可重新登記（唯一性見資料章節）；(7) 業主簽回的掃描檔不在本版，之後處理。 | 必須 | KD-86；#1172；登記限制為規格設計 |
 | RPT-R34 | 更正流程：只有現行已核發版可建立新版。新版沿用文件編號，字母與送出次數依 RPT-R31、R32 推導。開始更正時，若前版尚未登記送出，請求必須帶 `previous_sent`：`true` 時同交易補登前版送出（發生日可指定、預設今天）；`false` 時前版事後在歷程與清單顯示「未送出，已換掉」。前版已登記送出時不得帶 `previous_sent`（422）。新版成功核發前，舊版維持現行且可下載（RPT-R15 不變），報告詳情與清單顯示「正在更正」橫幅；新版核發後舊版轉為已被取代，仍可依 RPT-R24 下載。已核發檔的位元組不改、不加浮水印或標示，「已被取代」「更正中」「未送出」只用畫面橫幅與標籤呈現。修訂說明畫面必填（API 選填，沿用 #909）。開始更正、取消草稿、核發各寫一筆事件。 | 必須 | KD-86、KD-57；#1172；舊版不加浮水印為v0.8.0 總計畫（#1302） |
 | RPT-R35 | 清單一份一列：報告清單每個文件系列只占一列，列出代表版本——有現行已核發版就是它，否則是最新的草稿或待核發版；已取消的 tombstone 不列。同列顯示字母、送出狀態（還沒送出／第 N 次送出與日期）、最近一次業主回覆或紙本退回；有進行中的工作版時顯示「新版編輯中」與工作版字母，查閱人員只看得到已核發版，不顯示草稿與工作版。具查核人員以上資格者同列有「紀錄 n 筆」入口（RPT-R36）。排序依系列建立時間與系列 ID 降冪，cursor 沿用 API-R08。 | 必須 | KD-86；#1172 |
-| RPT-R36 | 版次與更正紀錄頁：獨立一頁，由清單與詳情進入，限查核人員以上（`report.read_history`）；查閱人員與無權者看不到入口，API 回 403。頁面分兩段：「對外版次」列送出、業主接受或不接受與原因、紙本退回與其作廢（原事件保留並標「已作廢」，作廢事件列出原因）；「內部更正與送出次數」列建立、開始更正、取消草稿、核發與換掉的舊檔。每列顯示時間、事件、操作者、原因或業主意見、對應檔案的下載入口。預覽序號（預覽 1、2、3）由同系列、同字母已成功的產製嘗試依序推得，只在內部段與詳情顯示，不寫成事件、不印在任何檔案或檔名，查閱人員看不到。紀錄只增不改。 | 必須 | KD-86；#1172；預覽序號只供內部為v0.8.0 總計畫（#1302） |
+| RPT-R36 | 版次與更正紀錄頁：獨立一頁，由清單與詳情進入，限查核人員以上（`report.read_history`）；查閱人員與無權者看不到入口，API 回 403。頁面分兩段：「對外版次」列送出、業主接受或不接受與原因、紙本退回與其作廢（原事件保留並標「已作廢」，作廢事件列出原因）；「內部更正與送出次數」列建立、開始更正、取消草稿、核發與換掉的舊檔。每列顯示時間、事件、操作者、原因或業主意見、對應檔案的下載入口。預覽序號（預覽 1、2、3）以同系列、快照內字母相同的「不重複 `snapshot_id`」（取自成功的產製嘗試，依完成時間排序）的名次推得；核發產製的嘗試沿用預覽的快照，不另計，所以更正後不會跳號；只在內部段與詳情顯示，不寫成事件、不印在任何檔案或檔名，查閱人員看不到。紀錄只增不改。 | 必須 | KD-86；#1172；預覽序號只供內部（v0.8.0 總計畫，#1302） |
 | RPT-R37 | 專案預設樣板與編號起始號：專案可設預設報告樣板（`projects.default_report_template_id`，限全域樣板或本專案樣板，可為空），建立報告時自動帶入其使用中版本並可更換；預設樣板被移除或無使用中版本時，退回系統最新內建版面並提示，不默默改用別版。專案可設編號起始號（`projects.report_number_start`，正整數，可空）：預設序號不低於起始號，起始號只能往上調，不回收已配發的號碼（RPT-R10）。兩項由專案經理設定並寫稽核。 | 必須 | v0.8.0 總計畫（#1302）（樣板保留、編號組合沿用並可設起始號）；欄位為規格設計 |
 | RPT-R38 | 選配頁與整份輸出順序：選配頁為送審面單（`cover`）、查驗申請單（`application`）、空白業主查驗表（`owner_form`），記在 `Report.optional_pages`（JSON 字串陣列），改動屬表單修訂（`form_revision`＋1、預覽過期）並進快照。新草稿預設沿用同專案上一份未取消報告的勾選，沒有上一份就不附。內建版面的整份輸出順序固定為：送審面單、業主查驗表、查驗照片、查驗申請單、自主檢查表、查驗照片，未選的頁略過；其中第一組查驗照片屬業主查驗用，v0.8.0 沒有資料來源，本版略過（定案），業主線上查驗（v0.8.1）才會出現。附圖（#1162）排最後，可延後。空白業主查驗表每張收錄的查驗單一個區塊，逐檢查項目一列（項次、查驗項目、標準、位置，與自主檢查表同一來源），結果、簽名、日期、備註留白，不印任何查核結果、不記錄業主結果。送審面單與查驗申請單的欄位待確認，版面可更換。自訂樣板沿用樣板自己的版面，不因這些選項增頁，報告表單須如實提示。 | 必須 | v0.8.0 總計畫（#1302）；#1285；欄位待確認 |
 | RPT-R39 | 缺失與改善的列印與提醒：內建版面對每一處有收錄、且其不符合判定也有收錄的缺失印一列（依缺失模型一處一筆、一個項次可多筆），顯示最新一次改善紀錄的狀態（待處理、改善中、已改善，沒有改善紀錄印待處理）、登記日、登記人、改善說明與改善照片張數，改善照片本身不印，預定改善日不印；初查欄（項次、說明、嚴重度）永遠照印不符合；複查日期、複查人員、簽名留白；表尾固定「登記日為系統登記時間；是否改善完成以複查人員簽名與業主確認為準。」。最新一次的識別、狀態、說明、時間與登記人納入來源修訂雜湊（只計該項次與其判定都有收錄者），因此登記改善會讓待核發預覽過期，說明寫「改善狀態有更新」並指出項次；只上傳改善照片、尚未登記時不過期。有尚未改善完成（待處理或改善中）的缺失時，產生與核發前提醒件數，只提醒不阻擋。已核發檔不變，要更新就出新版。 | 必須 | KD-65；#1274；#1140；缺失欄位名稱以缺失規格為準 |
 | RPT-R40 | 快照格式 2：v0.8.0 的報告快照與雜湊格式整版只升一次（1→2），由報告線統一負責，其他規格與 PR 不自行改版號；改動項目見[快照格式版本](#snapshot-format)的格式 2 清單。格式 1 的預覽升級後一律依既有規則顯示「系統已更新，請重新產生預覽」。 | 必須 | KD-86；#1270 機制 |
 | RPT-R41 | 從查驗單產生收錄：(1) 整張展開——以查驗單為單位選取時，伺服器展開成該查驗單的全部節點（項次、判定、實測、照片、註記）並預設全選，可再展開取消個別項次與照片，取消的選擇沿用 RPT-R03 的兩層判定；(2) 依系統與類型各做一份——所選查驗單依（系統名稱，類型）分組，每組一份報告草稿，一次最多 20 組，全部成功或全部不建立；(3) 可混合類型與系統、重複收錄已在其他報告的查驗單，只提醒不阻擋；不同檢查層級（RPT-R04）一律阻止。 | 必須 | v0.8.0 總計畫（#1302）；KD-72 |
-| RPT-R42 | 作廢與報告的互動：被現行已核發報告收錄的查驗單不可作廢，查驗單端回報告編號；只被草稿或待核發報告收錄時，作廢同交易把它移出這些報告的收錄、預覽標過期並說明「收錄的查驗單已作廢」，移出後恢復查驗單不會自動加回；移出後報告沒有任何查驗單時不得產生。已被取代的歷史版不擋也不改。報告端提供兩個服務函式給查驗單規格呼叫：`report_refs_for_tasks(db, task_ids)` 回傳每張查驗單的 `[{id, number, state}]`（只含未取消且未被取代者），以及 `detach_task_from_open_reports(db, task_id, actor)` 在作廢交易內把查驗單移出草稿與待核發報告並標預覽過期、回傳受影響報告 ID；被現行已核發報告收錄時由查驗單端回 409 `inspection_task.in_issued_report`，`details` 為 `{report_id, report_number}`。 | 必須 | KD-87；v0.8.0 總計畫（#1302） |
-| RPT-R43 | 升級（v0.7.7→v0.8.0）：報告資料清空、結構原地加欄，不寫回填與相容程式。分工：查驗域 migration（M2，資料線）先依外鍵順序刪除報告域八張表（`report_photo_references`、`report_photo_blobs`、`report_selections`、`report_company_role_mappings`、`report_generation_attempts`、`report_snapshots`、`reports`、`report_series`）的資料列，再重建任務域；循環外鍵 `reports.snapshot_id` 與自我外鍵 `supersedes_report_id` 先清空再刪，報告表結構不 drop。報告線的 M3 只加欄（`reports` 六欄、`projects` 兩欄）與新表 `report_events`，依賴 M2，兩者同一升級窗口、不單獨部署。保留報告樣板與其版本、樣板租約、`report_sequences` 編號高水位、稽核紀錄與其他保留表。新欄一律有伺服器預設值，使 SQLite 與 PostgreSQL 的 ADD COLUMN 都能執行。資料庫已有查驗單（或報告資料列）時，未設定 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 就在 M2 開頭中止，訊息要求先備份。migration 只處理資料列，不刪 Storage 檔案；孤兒檔由維運盤點處理。這是 RPT-R15 唯一的一次性例外，0.8.0 之後的升級一律保留資料。 | 必須 | v0.8.0 總計畫（#1302）（升級）；孤兒檔處置為規格設計 |
+| RPT-R42 | 作廢與報告的互動：被現行已核發報告收錄的查驗單不可作廢，查驗單端回 409 `inspection_task.in_issued_report`（`details` 為 `{report_id, report_number}`）；只被草稿、產出中或待核發報告收錄時，作廢同交易把它移出這些報告的收錄、預覽標過期並說明「收錄的查驗單已作廢」，移出後恢復查驗單不會自動加回；移出後報告沒有任何查驗單時不得產生。產出中的報告被移出後，其收尾提交依來源修訂不符回 409 `report.source_changed`。已被取代的歷史版不擋也不改。鎖序依[鎖序](#lock-order)：作廢必須先鎖報告、再鎖單。報告端提供三個服務函式（由報告線 B3 實作），查驗單的作廢任務只呼叫：(1) `report_refs_for_tasks(db, task_ids)` 回傳每張查驗單的 `[{id, number, state}]`（只含未取消且未被取代者），供清單與守門；(2) `lock_open_reports_for_task(db, task_id)` 在鎖單之前呼叫，查出收錄該單的草稿、產出中與待核發報告，依 id 升冪鎖住並回傳 ID；(3) `detach_task_from_open_reports(db, task_id, report_ids, actor)` 在已鎖單之後呼叫，鎖後重查收錄集合，若與 (2) 不同（有報告新增或移除收錄）就丟出可重試例外，呼叫端整筆回滾並最多重試 2 次，仍失敗回 503 `server.busy`；成功則移出並標預覽過期。 | 必須 | KD-87；v0.8.0 總計畫（#1302） |
+| RPT-R43 | 升級（v0.7.7→v0.8.0）：報告資料清空、結構原地加欄，不寫回填與相容程式。分工：查驗域 migration（M2，資料線）先依外鍵順序刪除報告域八張表（`report_photo_references`、`report_photo_blobs`、`report_selections`、`report_company_role_mappings`、`report_generation_attempts`、`report_snapshots`、`reports`、`report_series`）的資料列，再重建任務域；循環外鍵 `reports.snapshot_id` 與自我外鍵 `supersedes_report_id` 先清空再刪，報告表結構不 drop。報告線的 M3 只加欄（`reports` 六欄、`projects` 兩欄）與新表 `report_events`、`report_batch_requests`，依賴 M2，兩者同一升級窗口、不單獨部署。保留報告樣板與其版本、樣板租約、`report_sequences` 編號高水位、稽核紀錄與其他保留表。新欄一律有伺服器預設值，使 SQLite 與 PostgreSQL 的 ADD COLUMN 都能執行。資料庫已有查驗單（或報告資料列）時，未設定 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 就在 M2 開頭中止，訊息要求先備份。M2 刪除前先呼叫報告線提供的 `fold_document_numbers_into_sequences`：把所有系列的文件編號（含已釋放）依 RPT-R10 的結尾三段規則解析，把各專案、各「系統代碼＋文件類型」範圍的 `report_sequences` 高水位推到已出現的最大流水號（解析不出或超過上限者略過），使升級後的自動配號不再發出已出現過的號碼（例如手改成 -050 後清空系列，不會再配出 050）；此函式以純 SQL／Python 實作、不依賴應用程式模型，須先於 M2 合併（B0）。migration 只處理資料列，不刪 Storage 檔案；孤兒檔由維運盤點處理。這是 RPT-R15 唯一的一次性例外，0.8.0 之後的升級一律保留資料。 | 必須 | v0.8.0 總計畫（#1302）（升級）；孤兒檔處置為規格設計 |
+| RPT-R44 | 承包廠商與監造單位：建立草稿時依 RPT-R09 的順位預填 `contractor`、`supervisor` 兩個角色（專案相關公司設定→報告人所屬公司映射→留空），寫入 `ReportCompanyRoleMapping`；報告人可在表單更換公司或逐欄覆寫（不回寫專案或公司）。兩個角色的公司與覆寫欄值進快照的 `company_roles`，並納入來源修訂雜湊，所以改專案相關公司或公司資料會讓待核發預覽過期（RPT-R12）。詳情回傳 `company_roles`，表單 PATCH 可整包取代這兩個角色（API 契約第六項）。自訂樣板的 `承包商`、`承商` 欄位沿用同一個承包廠商來源；協力廠商欄不在本版。 | 必須 | #904（已併入 #1308）；RPT-R09 |
 
 ## 資料
 
@@ -186,7 +202,9 @@ Report 檔案為預覽與正式 DOCX/PDF storage key、各自 SHA-256 與實際 
 | `default_report_template_id` | UUID，FK `report_templates.id` RESTRICT | 是 | 專案預設報告樣板；服務層限全域或本專案樣板（RPT-R37） |
 | `report_number_start` | integer | 是 | CHECK `>= 1`；預設序號的下限，只能往上調 |
 
-**資料清除與保留（RPT-R43）**：升級時由查驗域 M2 依外鍵順序刪除 `reports`、`report_series`、`report_snapshots`、`report_generation_attempts`、`report_selections`、`report_company_role_mappings`、`report_photo_references`、`report_photo_blobs` 的資料列（表結構保留，不 drop）；報告線的 M3 只加欄與建 `report_events`，依賴 M2；保留 `report_templates`、`report_template_versions`、`report_template_leases`、`report_sequences` 與稽核紀錄。
+**`report_batch_requests`（新表，M3 建立）**：`id`、`project_id`（FK `projects.id`，CASCADE）、`created_by`（FK `users.id`，RESTRICT）、`idempotency_key`（UUID）、`request_fingerprint`（varchar(64)，請求本文的 SHA-256 十六進位）、`response`（JSON，原回應）、`created_at`；`(project_id, created_by, idempotency_key)` 唯一。查驗單總規格的 `inspection_task_open_requests` 專屬於開單（帶 `creation_group_id`、`undone_at`），兩者不共用。
+
+**資料清除與保留（RPT-R43）**：升級時由查驗域 M2 依外鍵順序刪除 `reports`、`report_series`、`report_snapshots`、`report_generation_attempts`、`report_selections`、`report_company_role_mappings`、`report_photo_references`、`report_photo_blobs` 的資料列（表結構保留，不 drop）；報告線的 M3 只加欄與建 `report_events`、`report_batch_requests`，依賴 M2；保留 `report_templates`、`report_template_versions`、`report_template_leases`、`report_sequences` 與稽核紀錄。
 
 
 照片引用關係以報告與來源 Evidence ID 連結；只有已核發版本的照片引用註冊至 `field-evidence` checker，草稿引用不新增鎖。已核發版本的視覺內容以檔案及快照封存；已核發引用額外拒絕刪除與替換現場版。所有照片異動仍須通過 `field-evidence`／`completion-validation` 的既有權限與狀態守門，不能因報告引用而放寬或繞過。
@@ -196,7 +214,7 @@ Report 檔案為預覽與正式 DOCX/PDF storage key、各自 SHA-256 與實際 
 後端切片提供核發、出新版、正式檔下載、歷史及照片守門；本 PR 另由 #909 串接核發畫面，介面契約見文末核發畫面切片。下列 API 與欄位為協調者實作判斷，可推翻；不新增已核發版作廢狀態，也不解除其他 OQ／G。
 
 - 核發與新版共用 `require_project_writable(report=True)` 與交易鎖；結案保留報告操作，封存拒絕寫入但可讀取既有正式檔。核發在檔案階段後、來源細鎖前重新檢查，轉檔期間封存不得提交核發。
-- `POST /projects/{project_id}/reports/{report_id}:issue`：請求必填 `expected_snapshot_id`（UUID），由使用者核對預覽時取得；缺少回 422，與目前快照不符回 409 `report.preview_changed`，不改資料、不標過期。經理或 Admin 將待核發版的同一不可變快照重產為無預覽標記的 DOCX／PDF。先在無寫入交易下轉檔、存檔並讀回校驗，再取得生命週期鎖、按 UUID 排序鎖報告列（新版與前版），檢查狀態後才依來源 Task→分區→專案→系列鎖序，以來源／表單 revision、編號、快照 ID／SHA 與狀態 CAS 提交。失敗維持待核發、保留預覽及重試能力，清理新檔前重新確認資料庫未引用（含提交已生效但回覆中斷）；引用查詢失敗則保留供維運盤點。來源／表單異動標過期並回 409。重送或競態僅一方可成功；受既有產製上限限制的請求回 429。正式檔發布後清除已無引用的預覽。
+- `POST /projects/{project_id}/reports/{report_id}:issue`：請求必填 `expected_snapshot_id`（UUID），由使用者核對預覽時取得；缺少回 422，與目前快照不符回 409 `report.preview_changed`，不改資料、不標過期。經理或 Admin 將待核發版的同一不可變快照重產為無預覽標記的 DOCX／PDF。先在無寫入交易下轉檔、存檔並讀回校驗，再取得生命週期鎖、按 UUID 排序鎖報告列（新版與前版），檢查狀態後才依鎖序（見[鎖序](#lock-order)）鎖來源檢查表與單與系列，以來源／表單 revision、編號、快照 ID／SHA 與狀態 CAS 提交。失敗維持待核發、保留預覽及重試能力，清理新檔前重新確認資料庫未引用（含提交已生效但回覆中斷）；引用查詢失敗則保留供維運盤點。來源／表單異動標過期並回 409。重送或競態僅一方可成功；受既有產製上限限制的請求回 429。正式檔發布後清除已無引用的預覽。
 - 照片先在檔案階段準備原始 bytes 副本，提交交易只掛接同專案 SHA blob 與已核發引用。既有共用 blob 的 ID／鍵必須仍與讀回校驗時相同；並行建立者若尚未驗證彼此副本，回 409 後重試，不在交易內讀檔。並行副本競爭回 `report.photo_retry`，不標過期；副本遺失則從已驗證來源準備新 UUID，提交時 CAS 更新 metadata。一般內業整理與維運重產均允許已核發引用（field-evidence D21／FEV-AC31、負責人 #95 裁定），已核發內容由快照保存；刪除與現場版替換仍被 checker 拒絕。
 - `POST .../{report_id}:revise`：僅現行核發版可建立下一草稿，複製前版表單、公司欄位，並以 `resolve_report_selection` 將前版勾選對回目前有效來源；可對回的判定／量測改用目前 ID。對不回的勾選保留並在 `selection_issues` 列出，草稿仍可建立，產製前必須處理 blocking 問題，缺少判定不得產出空白正式報告。開始更正時依 RPT-R34 處理前版的送出登記與字母、送出次數推導。依 [#909 負責人留言](https://github.com/speko-tw/inspect-flow/issues/909#issuecomment-7802636266) 保存 `revision_note` 並於歷史回傳；選填、上限 2000 字為協調者判斷，可推翻；首尾去空白後為空存 null。已有未完成新版回 `report.revision_exists`；已核發版再次核發回 `report.already_issued`，草稿核發或其他核發／新版狀態不符回 `report.invalid_state`，與來源異動分開。取消版次不重用；新版核發成功才原子取代前版。
 - `GET .../{report_id}/issued.docx`、`issued.pdf`：只提供已提交正式檔並檢查 SHA；現行版限查閱人員以上，被取代版限查核人員以上。檔名為 `{document_number}_{字母}_第{N}次送出.docx/.pdf`，使用 UTF-8 Content-Disposition 編碼（v0.8.0 API 契約第十二項）。
@@ -231,6 +249,11 @@ Report 檔案為預覽與正式 DOCX/PDF storage key、各自 SHA-256 與實際 
 
 併發相同產製請求以 idempotency key 保證同一 Report revision 只建立一個有效執行；不同請求同時產製時以 compare-and-swap 檢查 draft revision，僅一個可提交，其他回 409，不得回寫或改變勝出 attempt 的狀態。產製卡死依 heartbeat/lease 到期由回收程序標記失敗，依 attempt.origin_status 回草稿或待核發；前次成功預覽保留但標過期且禁止核發，半成品依 Storage 復原契約清理或標為不可下載。上述重產與返回規則屬規格設計。文件編號只在核發時正式鎖定；未釋放系列仍透過部分唯一索引保留編號。初版草稿取消會在同交易釋放系列編號，舊 series_id 永久封存；以原編號重建時使用新 series_id 並從 REV.1 開始。新版草稿取消時保留已核發系列編號，該 revision 留 tombstone 且在同一 series_id 內不重用，後續 revision 取該系列最高已核發或已取消序號加一。所有草稿照片引用均於取消時釋放；已核發版本不得取消或釋放編號／引用。
 
+<a id="lock-order"></a>
+### 鎖序
+
+全系統固定順序（與查驗單總規格一致，不得反向）：生命週期鎖 → 報告列（依 id 升冪）→ 檢查表列（依 id 升冪）→ 查驗單列（依 id 升冪）→ 子列（結果、草稿、缺失，以及報告的勾選與序列列）。專案列與位置只讀、不另鎖，沿用 `guard_project_write` 的讀取（非完全確定，需實作時以併發測試確認）。取鎖方式、死結重試與併發測試位置依查驗單總規格。產製收尾、核發、新版、捨棄、表單編修、登記與作廢事件都先鎖報告列；作廢查驗單的流程是先鎖報告（RPT-R42）再鎖單，鎖後重查。
+
 ## 介面
 
 API 路徑與 schema 由 T2 實作並依本表驗收。以下 P3 角色門檻依 RPT-R24；「工程師以上」與「查核人員以上」依 #1071 四角色逐層包含。系統管理員例外依系統管理規則。DOCX 樣板管理權與報告內容讀取分開判斷。P3 切換前，各操作維持既有報告授權，不新增舊模組權限碼。
@@ -261,7 +284,7 @@ API 路徑與 schema 由 T2 實作並依本表驗收。以下 P3 角色門檻依
 |---|---|---|
 | `GET /projects/{project_id}/report-preview/sources` | `report.generate` | 改變：以查驗單為列；篩選條件換新；回應加查驗單欄位與被收錄狀態 |
 | `POST /projects/{project_id}/reports:expand` | `report.generate` | 新增：整張展開成勾選清單（不寫入） |
-| `POST /projects/{project_id}/reports:batch-create` | `report.generate` | 新增：依系統與類型各做一份，或一次建立多份草稿 |
+| `POST /projects/{project_id}/reports:batch-create` | `report.generate` | 新增：依系統與類型各做一份，或一次建立多份草稿（header `Idempotency-Key`） |
 | `POST /projects/{project_id}/reports` | `report.generate` | 改變：可帶 `task_ids`、`optional_pages`；樣板預設取專案預設樣板 |
 | `GET /projects/{project_id}/reports` | `report.read` | 改變：每個文件系列一列 |
 | `GET /projects/{project_id}/reports/{report_id}` | `report.read` | 改變：回應加字母、送出次數、送出資訊、警告 |
@@ -276,7 +299,7 @@ API 路徑與 schema 由 T2 實作並依本表驗收。以下 P3 角色門檻依
 | `GET /projects/{project_id}/report-defaults` | `report.generate` | 新增：讀專案預設樣板與編號起始號 |
 | `PATCH /projects/{project_id}/report-defaults` | `report.issue` | 新增：設定上述兩項 |
 
-**一、可選來源**（`report-preview/sources`）。查詢參數：`inspection_type`（`INTAKE`／`BUILD`／`TEST`）、`system_name`、`zone_id`、`checklist_id`（檢查表）、`batch_id`、`inspection_date_from`／`inspection_date_to`（實際檢查日 `inspection_date`，含兩端）、`in_report`（`ANY` 預設、`NONE`＝只看還沒收進任何有效報告的；與查驗單清單同名）。起日晚於迄日回 422。不分頁（沿用現況）。`plan_id`、`work_item_id`、`completed_from`、`completed_to` 移除。
+**一、可選來源**（`report-preview/sources`）。查詢參數：`inspection_type`（`INTAKE`／`BUILD`／`TEST`）、`system_name`、`zone_id`、`checklist_id`（檢查表）、`batch_id`、`inspection_date_from`／`inspection_date_to`（實際檢查日 `inspection_date`，含兩端）、`in_report`（不帶＝不限；`NONE`＝只看還沒收進任何有效報告的，`ANY`＝只看已收進的，與查驗單清單同名同義）。起日晚於迄日回 422。不分頁（沿用現況）。`plan_id`、`work_item_id`、`completed_from`、`completed_to` 移除。
 
 ```json
 {
@@ -297,7 +320,7 @@ API 路徑與 schema 由 T2 實作並依本表驗收。以下 P3 角色門檻依
       "result_summary": {"conforming": 5, "nonconforming": 1, "not_applicable": 0},
       "open_defects": 1,
       "report_refs": [
-        {"id": "6c1f0e0a-0000-4000-8000-000000000d01", "number": "DEMO-B1-HV-RPT-001", "state": "ISSUED"}
+        {"id": "6c1f0e0a-0000-4000-8000-000000000d01", "number": "DEMO-RPT-001", "state": "ISSUED"}
       ],
       "points": [],
       "photos": []
@@ -322,7 +345,7 @@ API 路徑與 schema 由 T2 實作並依本表驗收。以下 P3 角色門檻依
   ],
   "warnings": [
     {"code": "mixed_types", "types": ["INTAKE", "TEST"]},
-    {"code": "already_in_report", "task_id": "6c1f0e0a-0000-4000-8000-000000000b02", "document_numbers": ["DEMO-B1-HV-RPT-001"]},
+    {"code": "already_in_report", "task_id": "6c1f0e0a-0000-4000-8000-000000000b02", "document_numbers": ["DEMO-RPT-001"]},
     {"code": "open_defects", "count": 2}
   ]
 }
@@ -330,15 +353,14 @@ API 路徑與 schema 由 T2 實作並依本表驗收。以下 P3 角色門檻依
 
 錯誤：不同檢查層級 422 `report.level_mixed`（`details.task_ids` 列出衝突者）；查驗單未完成、已作廢或不屬於本專案 422 `report.sheet_not_available`（`details` 逐張列原因）。
 
-**三、依系統與類型各做一份／批次建立**（`POST …/reports:batch-create`）。`group_by` 為 `["system","type"]` 時，所選查驗單依（系統名稱，類型）分組，每組一份草稿；`group_by` 為空陣列時整批只建一份。`dry_run=true` 只回分組預覽、不寫入。單一交易、全部成功或全部不建立；一次最多 20 組。每份草稿的名稱依 R3 預設名稱規則產生，文件編號依 RPT-R10 逐份自動配號。
+**三、依系統與類型各做一份／批次建立**（`POST …/reports:batch-create`）。`group_by` 為 `["system","type"]` 時，所選查驗單依（系統名稱，類型）分組，每組一份草稿；`group_by` 為空陣列時整批只建一份。`dry_run=true` 只回分組預覽、不寫入（不需 header）。實際建立必須帶 header `Idempotency-Key`（UUID，與開單同一慣例）。單一交易、全部成功或全部不建立；一次最多 20 組。每份草稿的名稱依 R3 預設名稱規則產生，文件編號依 RPT-R10 逐份自動配號。
 
 ```json
 {
   "task_ids": ["6c1f0e0a-0000-4000-8000-000000000b01", "6c1f0e0a-0000-4000-8000-000000000b02", "6c1f0e0a-0000-4000-8000-000000000b03"],
   "group_by": ["system", "type"],
   "template_version_id": null,
-  "dry_run": false,
-  "idempotency_key": "demo-batch-0001"
+  "dry_run": false
 }
 ```
 
@@ -350,20 +372,20 @@ API 路徑與 schema 由 T2 實作並依本表驗收。以下 P3 角色門檻依
       "inspection_type": "TEST",
       "task_ids": ["6c1f0e0a-0000-4000-8000-000000000b01"],
       "report_id": "6c1f0e0a-0000-4000-8000-000000000d02",
-      "document_number": "DEMO-B1-HV-RPT-002"
+      "document_number": "DEMO-RPT-002"
     },
     {
       "system": {"name": "空調水系統", "code": "HV"},
       "inspection_type": "INTAKE",
       "task_ids": ["6c1f0e0a-0000-4000-8000-000000000b02", "6c1f0e0a-0000-4000-8000-000000000b03"],
       "report_id": "6c1f0e0a-0000-4000-8000-000000000d03",
-      "document_number": "DEMO-B1-HV-RPT-003"
+      "document_number": "DEMO-RPT-003"
     }
   ]
 }
 ```
 
-`dry_run=true` 時 `report_id`、`document_number` 為 null、回 200；否則回 201。`idempotency_key`（1～100 字）相同且內容相同時回上次結果，內容不同回 409 `report.idempotency_conflict`。超過 20 組回 422 `report.batch_too_large`；層級衝突同上。建立後每份草稿仍須個別產生預覽（RPT-R23 的產製上限不變）。
+`dry_run=true` 時 `report_id`、`document_number` 為 null、回 200；否則回 201。同鍵同內容重送回原回應且不重建，同鍵不同內容回 409 `report.idempotency_conflict`，缺 header 回 422 `request.validation_failed`；紀錄存在 `report_batch_requests`（資料章節），保留至少 24 小時、超過 30 天得清除。超過 20 組回 422 `report.batch_too_large`；層級衝突同上。建立後每份草稿仍須個別產生預覽（RPT-R23 的產製上限不變）。
 
 **四、建立草稿**（`POST …/reports`）。新增選填 `task_ids`（伺服器整張展開，與 `selections` 擇一，同時帶回 422）與 `optional_pages`；`template_version_id` 省略時依序取專案預設樣板（RPT-R37）、系統最新內建版面；`optional_pages` 省略時沿用同專案上一份未取消報告的勾選。回應為 `ReportSummary`（下節欄位）。
 
@@ -375,7 +397,7 @@ API 路徑與 schema 由 T2 實作並依本表驗收。以下 P3 角色門檻依
     {
       "id": "6c1f0e0a-0000-4000-8000-000000000d01",
       "series_id": "6c1f0e0a-0000-4000-8000-000000000f01",
-      "document_number": "DEMO-B1-HV-RPT-001",
+      "document_number": "DEMO-RPT-001",
       "name": "冷水管路耐壓測試",
       "status": "ISSUED",
       "revision": 2,
@@ -393,9 +415,9 @@ API 路徑與 schema 由 T2 實作並依本表驗收。以下 P3 角色門檻依
 }
 ```
 
-`revision_label` 欄位由 `letter` 取代（`revision_letter`、`revision_label` 不再提供，不做相容）；`revision` 保留為流水序。`owner_response` 為最近一筆未作廢的接受或不接受，沒有為 null；`working` 對查閱人員一律為 null；`paper_returned_on` 為未作廢的紙本退回發生日；`event_count` 與 `can_read_history` 只有具查核人員以上資格者有值。詳情另回 `sent_on`、`sent_by_name`、`optional_pages`、`warnings[]`（`mixed_types`、`duplicate_sheets`、`open_defects`、`nonconforming_omitted`，只提醒）與 `numbering`（`letter`、`send_no`、`provisional`，未核發為 true）。
+`revision_label` 欄位由 `letter` 取代，`revision` 保留為流水序；v0.8.0 發版時不再提供 `revision_label`、`revision_letter`（過渡期怎麼保留見 `plan.md`）。`owner_response` 為最近一筆未作廢的接受或不接受，沒有為 null；`working` 對查閱人員一律為 null；`paper_returned_on` 為未作廢的紙本退回發生日；`event_count` 與 `can_read_history` 只有具查核人員以上資格者有值。詳情另回 `sent_on`、`sent_by_name`、`optional_pages`、`company_roles`（每個角色 `role_key`、`company_id`、`company_name`、`source`：`PROJECT`／`OWN_COMPANY`／`MANUAL`／`EMPTY`、`field_overrides`）、`warnings[]`（`mixed_types`、`duplicate_sheets`、`open_defects`、`nonconforming_omitted`，只提醒）與 `numbering`（`letter`、`send_no`、`provisional`，未核發為 true）。
 
-**六、表單**（`PATCH …/form`）。新增選填 `optional_pages`（子集於 `cover`、`application`、`owner_form`，整包取代，重複或未知值 422，`fields` 指到 `/optional_pages`）；內容改變時依既有規則 `form_revision`＋1、預覽過期，未變更不增版。
+**六、表單**（`PATCH …/form`）。新增選填 `optional_pages`（子集於 `cover`、`application`、`owner_form`，整包取代，重複或未知值 422，`fields` 指到 `/optional_pages`）與 `company_roles`（整包取代 `contractor`、`supervisor` 兩個角色，例：`[{"role_key": "contractor", "company_id": "6c1f0e0a-0000-4000-8000-000000000301", "field_overrides": {}}]`；公司必須在 RPT-R09 的候選範圍內，否則 422，`fields` 指 `/company_roles/0/company_id`）；內容改變時依既有規則 `form_revision`＋1、預覽過期，未變更不增版。
 
 **七、更正**（`POST …/reports/{report_id}:revise`）。
 
@@ -405,7 +427,7 @@ API 路徑與 schema 由 T2 實作並依本表驗收。以下 P3 角色門檻依
 
 `previous_sent` 僅在前版尚未登記送出時必填：缺少回 422 `report.previous_sent_required`（`fields` 指 `/previous_sent`）；前版已登記送出時帶了回 422 `report.previous_sent_not_applicable`。`previous_sent_on` 選填，預設今天，只在 `previous_sent=true` 時有意義。回應新增 `letter`、`send_no`；其餘錯誤碼不變（`report.revision_exists`、`report.invalid_state`）。
 
-**八、核發**（`POST …/reports/{report_id}:issue`）。請求不變。鎖內重驗版次字母與送出次數，不符回 409 `report.numbering_changed`，`details` 為 `{"letter": "B", "send_no": 1}`（正確值），工作版已改正並標預覽過期。核發請求開始產製正式檔的時間即為 `issued_at`，同一值印在頁尾並寫入紀錄（協調者判斷，可推翻）。回應新增 `file_names`：`{"docx": "DEMO-B1-HV-RPT-001_A_第2次送出.docx", "pdf": "DEMO-B1-HV-RPT-001_A_第2次送出.pdf"}`。
+**八、核發**（`POST …/reports/{report_id}:issue`）。請求不變。鎖內重驗版次字母與送出次數，不符回 409 `report.numbering_changed`，`details` 為 `{"letter": "B", "send_no": 1}`（正確值），工作版已改正並標預覽過期。核發請求開始產製正式檔的時間即為 `issued_at`，同一值印在頁尾並寫入紀錄（協調者判斷，可推翻）。回應新增 `file_names`：`{"docx": "DEMO-RPT-001_A_第2次送出.docx", "pdf": "DEMO-RPT-001_A_第2次送出.pdf"}`。
 
 **九、登記事件**（`POST …/reports/{report_id}/events`）。
 
@@ -434,11 +456,11 @@ API 路徑與 schema 由 T2 實作並依本表驗收。以下 P3 角色門檻依
 
 | 錯誤碼 | HTTP | 情境 |
 |---|---|---|
-| `report.event_not_allowed` | 409 | 狀態不符；`details.reason` 為 `NOT_CURRENT`（不是現行已核發版）、`NOT_SENT`（回覆或退回前未登記送出） |
+| `report.event_not_allowed` | 409 | 狀態不符；`details.reason` 為 `NOT_CURRENT`（登記送出時，不是現行已核發版）、`NOT_LATEST_SENT`（回覆或退回時，不是最近一份已送出且未作廢登記的 Report）、`NOT_SENT`（同系列還沒有任何有效的送出登記） |
 | `report.send_already_registered` | 409 | 這份已登記過送出 |
 | `report.response_already_registered` | 409 | 這份已有業主接受或不接受 |
 | `report.paper_return_already_registered` | 409 | 這份已登記紙本退回 |
-| `report.event_date_invalid` | 422 | `occurred_on` 晚於今天，或回覆、退回早於送出日（`fields` 指 `/occurred_on`） |
+| `report.event_date_invalid` | 422 | `occurred_on` 晚於今天，送出早於核發日，或回覆、退回早於送出日（`fields` 指 `/occurred_on`；更正時指 `/previous_sent_on`） |
 | `report.numbering_changed` | 409 | 核發時字母或送出次數與工作版不符 |
 | `report.previous_sent_required`、`report.previous_sent_not_applicable` | 422 | 見上節 |
 | `report.level_mixed`、`report.sheet_not_available` | 422 | 見第二節 |
@@ -474,7 +496,7 @@ API 路徑與 schema 由 T2 實作並依本表驗收。以下 P3 角色門檻依
       "report_id": "6c1f0e0a-0000-4000-8000-000000000d01",
       "letter": "A",
       "send_no": 2,
-      "file": {"downloadable": true, "name": "DEMO-B1-HV-RPT-001_A_第2次送出.pdf"}
+      "file": {"downloadable": true, "name": "DEMO-RPT-001_A_第2次送出.pdf"}
     },
     {
       "id": "6c1f0e0a-0000-4000-8000-000000000102",
@@ -513,14 +535,14 @@ API 路徑與 schema 由 T2 實作並依本表驗收。以下 P3 角色門檻依
       "issued_at": "2026-12-22T01:30:00Z",
       "sent_on": "2026-12-22",
       "revision_note": "更正第 3 項實測值",
-      "file_names": {"docx": "DEMO-B1-HV-RPT-001_A_第2次送出.docx", "pdf": "DEMO-B1-HV-RPT-001_A_第2次送出.pdf"}
+      "file_names": {"docx": "DEMO-RPT-001_A_第2次送出.docx", "pdf": "DEMO-RPT-001_A_第2次送出.pdf"}
     }
   ],
   "next_cursor": null
 }
 ```
 
-`lifecycle` 為 `CURRENT`（現行）、`SUPERSEDED_SENT`（已被取代、曾送出）、`SUPERSEDED_UNSENT`（未送出，已換掉）、`WORKING`（草稿或待核發）；`is_current`、`revision_letter` 移除。
+`lifecycle` 為 `CURRENT`（現行）、`SUPERSEDED_SENT`（已被取代、曾送出）、`SUPERSEDED_UNSENT`（未送出，已換掉）、`WORKING`（草稿或待核發）、`GENERATING`（產出中）、`CANCELLED`（已取消的 tombstone，只出現在查核人員以上的歷史）；`is_current`、`revision_letter` 於 v0.8.0 發版時移除。
 
 **十二、下載檔名**。預覽：`{文件編號}_{字母}_預覽.docx／.pdf`；正式：`{文件編號}_{字母}_第{N}次送出.docx／.pdf`；一律以 UTF-8 `filename*` 傳送，預覽檔名不含預覽序號。
 
@@ -568,23 +590,24 @@ PATCH 兩欄皆選填，`null` 代表清除預設樣板；樣板不存在、已�
 | RPT-AC29 | 使用中與結案專案仍引用公司 C；另有封存專案；C 停用、永久退場的變體，既有草稿與已核發版各一；歷史查核／拍照人也已刪除 | 在使用中／結案專案刪除 C 與人員後建立／刷新草稿、產製與補發／出新版，嘗試新選退場公司；在封存專案嘗試新建／刷新／產製報告並下載既有成果 | C 單純停用維持 RPT-R09 原跳過／提示；已刪除則原啟用關係仍帶必要名稱、統編、地址及 Logo，不換新公司、不恢復名錄候選；公司 FK 不阻擋業務刪除。已核發檔與快照不變、不 cascade；新報告的歷史姓名依原快照，不拿接任者替換；既有 revision／stale 守門與人工覆寫保留。使用中／結案可依原權限建立與管理報告；封存阻擋報告寫入，仍可讀取與下載既有成果 | RPT-R09、R15、R20、R25；DOM-R75、R93 |
 | RPT-AC30 | 內建樣板資料含同一檢查表的不同查驗單、另一張全符合的查驗單、符合／不符合／不適用結果、0 與含單位實測值、總覽與項次照片、拍攝及僅上傳時間，且一張查驗單有超過 3 張照片 | 以正常 app 內建樣板選版入口產製 DOCX，並用 LibreOffice 轉成 PDF 逐頁檢視 | 每張查驗單各有獨立檢查表；表頭來源值、結果文字、嚴重度中文、照片編號與照片群組一致；照片每頁至多 3 張、總覽在前，缺拍攝時間時明示上傳時間；頁首版次（字母）與預覽標記、頁尾頁碼／總頁數可見；來源 View Model 不變；舊版與自訂 TemplateVersion bytes/hash 不被改寫 | RPT-R05～R08、R13、R18；#1151 負責人試用回饋 2026-12-17（照片時間以拍攝時間為準） |
 | RPT-AC31 | 承攬與監造專案各有本人完成、代登專案成員、代登外部人員的任務，另有一份含多位檢查人員的報告，以及沒有完成者快照的舊任務 | 走真實現場端點完成、報告端點產生；完成後改名、停用、刪除帳號再重新產生；真轉檔取 PDF 文字與標題 | DOCX 與 PDF 都印出各任務對應的檢查人員，代登標明登錄者，帳號異動後不變；舊任務印「（舊資料，未記錄）」，刪除帳號補寫的最後可得姓名同樣不印；已核發檔案與狀態不變；檔案標題為報告名稱、作者留空；Word 時間取快照且跨過 2 秒重試位元組相同；二級專案的報告標題為檢查表名稱、簽名欄為二級角色，不印「自主檢查表」 | RPT-R28、RPT-R29、RPT-R30 |
-| RPT-AC38 | 一個系列：版次 A 第 1 份已核發並登記送出；另一系列：版次 A 第 1 份已核發但未送出；皆可更正 | 依序：更正並核發（未登記紙本退回）、取消一份草稿後再建新版、登記紙本退回後再更正；工作版存在時才登記紙本退回；核發時字母與工作版不符 | 未登記紙本退回的更正，新版字母仍為 A；登記紙本退回後新版為 B 且送出次數重算為 1；取消的草稿不占字母，取消後再建的新版字母正確；工作版存在時登記紙本退回，工作版字母同交易改為 B 並標預覽過期；核發時不符回 409 `report.numbering_changed`、工作版已改正，重新產生後可核發；核發後字母固定；頁尾與檔名只寫字母，內部 `revision` 不出現在畫面、頁尾與檔名 | RPT-R31 |
+| RPT-AC38 | 一個系列：版次 A 第 1 份已核發並登記送出；另一系列：版次 A 第 1 份已核發但未送出；第三個系列：A 第 1 份已送出、第 2 份已核發但未送出 | 依序：更正並核發（未登記紙本退回）、取消一份草稿後再建新版、登記紙本退回後再更正；工作版存在時才登記紙本退回；第三個系列把紙本退回登記在第 1 份；核發時快照字母與當下推導值不符 | 未登記紙本退回的更正，新版字母仍為 A；登記紙本退回後新版為 B 且送出次數重算為 1；取消的草稿不占字母；工作版存在時登記紙本退回，工作版欄位同交易改為 B 並標預覽過期，說明為「版次或送出次數已更新，請重新產生預覽」而不是查核資料有修改；第三個系列的下一版為 B（同字母任一份有有效退回即進位）；核發時以快照值比對，不符回 409 `report.numbering_changed`，重新產生後可核發；核發後字母固定；頁尾與檔名只寫字母，內部 `revision` 不出現在畫面、頁尾與檔名 | RPT-R31、RPT-R33 |
 | RPT-AC39 | 同系列同字母已登記送出 0、1、2 份 | 建立工作版、產製預覽、登記送出後核發 | 送出次數分別為 1、2、3；預覽與正式檔頁尾印同一個 N、正式檔檔名帶 `_第N次送出`；漏登送出時兩份印同一次且不阻擋；核發後登記其他事件不改該份送出次數；預覽與正式檔只差浮水印與核發時間欄（預覽印「未核發」），頁數相同；登記送出使進行中的工作版預覽過期 | RPT-R32、RPT-R13 |
-| RPT-AC40 | 專案經理、工程師、查核人員；現行已核發版、被取代版、草稿 | 登記送出、業主不接受（有原因與無原因）、接受、紙本退回；重複登記；登記在非現行版；日期晚於今天或早於送出日 | 只有經理可登記，其他角色 403 且不改資料；送出一份一次；回覆一份一筆；不接受無原因 422；回覆或退回在未送出時 409 `NOT_SENT`；非現行版 409 `NOT_CURRENT`；日期錯誤 422；事件不改 Report 狀態，不擋核發、更正與下載；操作者姓名不隨帳號更名改變；每筆事件同交易寫稽核 | RPT-R33、RPT-R24 |
+| RPT-AC40 | 專案經理、工程師、查核人員；現行已核發版、被取代版、草稿；第 1 份已送出、第 2 份已核發未送出的系列 | 登記送出、業主不接受（有原因與無原因）、接受、紙本退回；重複登記；送出登記在非現行版；回覆登記在較舊的已送出版與最近一份已送出版；日期晚於今天、送出早於核發日、回覆早於送出日 | 只有經理可登記，其他角色 403 且不改資料；送出一份同時一筆有效登記；回覆一份同時一筆；不接受無原因 422；同系列沒有有效送出登記時回覆或退回 409 `NOT_SENT`；送出登記在非現行版 409 `NOT_CURRENT`；回覆登記在最近一份已送出者成功，登記在更早者 409 `NOT_LATEST_SENT`；日期錯誤 422 `report.event_date_invalid`；事件不改 Report 狀態，不擋核發、更正與下載；操作者姓名不隨帳號更名改變；每筆事件同交易寫稽核 | RPT-R33、RPT-R24 |
 | RPT-AC41 | 現行已核發版，分別為未登記送出與已登記送出 | 開始更正（帶或不帶 `previous_sent`）並核發新版 | 未登記送出時缺 `previous_sent` 回 422；`true` 同交易補登前版送出，新版送出次數因此加 1；`false` 時前版事後顯示「未送出，已換掉」；已登記送出時帶 `previous_sent` 回 422；新版核發前舊版仍為現行且可下載，清單與詳情顯示「正在更正」；舊版檔案位元組與 SHA-256 不變、無浮水印；新版核發後舊版為被取代，仍依權限下載 | RPT-R34、RPT-R15 |
 | RPT-AC42 | 一個系列有現行已核發版加工作版；另一個系列只有草稿；一份已取消的 tombstone；查閱人員與查核人員各自查看 | 取得清單並分頁 | 每個系列一列，代表版本與「新版編輯中」徽章正確；tombstone 不列；查閱人員看不到草稿與工作版；查核人員看到紀錄筆數；cursor 分頁無重複與遺漏 | RPT-R35 |
 | RPT-AC43 | 查閱人員、查核人員、經理；有送出、回覆、紙本退回、開始更正、取消、核發事件與多次預覽 | 讀取版次與更正紀錄頁及其 API；嘗試更新或刪除事件 | 查閱人員 403；查核人員以上看到對外與內部兩段，歸屬正確、依時間降冪；預覽序號只出現在內部段與詳情，任何下載檔的內容與檔名都沒有；服務層與 API 沒有更新或刪除路徑；舊版檔案依 RPT-R24 可下載 | RPT-R36、RPT-R24 |
 | RPT-AC44 | 專案有或沒有預設樣板；預設樣板的版本被移除；起始號 100 | 建立報告、更換樣板、改預設樣板、調降起始號 | 建立時自動帶入預設樣板的使用中版本且可更換；預設不可用時退回系統最新內建版面並提示；自動序號不低於起始號、不與同專案未釋放編號重複、使用者可手改；起始號調降被拒；只有經理能設定，設定寫稽核 | RPT-R37、RPT-R10 |
 | RPT-AC45 | 內建版面；選配頁全選、部分選、不選；同專案上一份報告的勾選；自訂樣板 | 產生預覽 | 輸出順序為送審面單、業主查驗表、（業主查驗照片略過）、查驗申請單、自主檢查表、查驗照片，未選的頁略過；都不勾時與只含必要頁的輸出逐頁一致；新草稿預設沿用上一份的勾選，沒有上一份就不附，改勾只影響本份；選項進快照，同一快照產生兩次 Word 內容相同；空白業主查驗表只有項次、查驗項目、標準與位置，結果與簽名留白，不出現任何查核結果；系統沒有儲存業主結果的欄位或 API；自訂樣板不因選項增頁且表單有提示 | RPT-R38 |
 | RPT-AC46 | 進料、施工、測試查驗單各一張混在同一份報告；進料單有進貨數量、單位與存放位置；測試單有介質與壓力；施工單有時機 | 產生 Word 與 PDF | 各張依自己類型印表頭欄位；進貨數量、單位與存放位置不出現在檔案內容；標題為檢查表名稱；抬頭含業主、承包廠商、監造單位與列印日期；項次表六欄，文字型與日期時間型項次的結果印「—」；兩種不適用分別標示並附原因；簽名欄留白；修改進貨數量不使預覽過期 | RPT-R08 |
-| RPT-AC47 | 不符合項次含 0、1、多處缺失，各種改善狀態；含未收錄的不符合項次 | 產生預覽、登記改善、只上傳改善照片 | 每處有收錄的缺失一列，初查欄不因改善而變；狀態印最新一次（沒有改善紀錄印待處理）；登記改善使預覽過期，說明「改善狀態有更新」並指出項次；只上傳改善照片不過期；未收錄項次的缺失不出現、登記改善不使預覽過期；尚未改善完成者在產生與核發前提醒件數但不阻擋；表尾說明逐字相符；預定改善日與改善照片不印；已核發檔位元組不變 | RPT-R39 |
+| RPT-AC47 | 不符合項次含 0、1、多處缺失（同項次多處各有位置說明），各種改善狀態；含未收錄的不符合項次 | 產生預覽、登記改善、只上傳改善照片 | 每處有收錄的缺失一列且印位置說明，初查欄不因改善而變；狀態印最新一次（沒有改善紀錄印待處理）；登記改善使預覽過期，說明「改善狀態有更新」並指出項次；只上傳改善照片不過期；未收錄項次的缺失不出現、登記改善不使預覽過期；尚未改善完成者在產生與核發前提醒件數但不阻擋；表尾說明逐字相符；預定改善日與改善照片不印；已核發檔位元組不變 | RPT-R39 |
 | RPT-AC48 | 一張查驗單含 7 張照片；另一張含總覽照片；測試單的照片涵蓋日期時間型項次 | 產生 Word 與 PDF | 每頁最多 3 張；每張印編號、涵蓋項次、位置、日期、檢查人員與查驗結果；總覽照片的結果寫「總覽」；照片編號全報告連續一致；測試單照片日期取該日期時間項的實填日期 | RPT-R08 |
 | RPT-AC49 | 固定資料的完整快照與雜湊輸入 | 與 `backend/tests/fixtures/report_snapshot_format.json` 逐項比對；改變各欄位後比對來源修訂雜湊；用格式 1 預覽嘗試核發 | 格式版本為 2；沒有 `plan_id`、`plan_name`、`revision_label`；有 `letter`、`send_no`、`optional_pages`、`sheet`、`na_kind`、`defects`；修改進貨數量、系統、批次標籤不改變雜湊；修改實際檢查日、類型、位置名稱或送出次數會改變；格式 1 預覽顯示「系統已更新，請重新產生預覽」且不可核發，重新產生後可核發 | RPT-R40 |
-| RPT-AC50 | 三張查驗單跨兩種類型與系統，其中一張已在其他報告，另有已作廢與不同檢查層級者 | 呼叫整張展開、批次建立（預覽與實際）與建立草稿 | 展開結果與逐項全選等價，提醒含 `mixed_types`、`already_in_report`、`open_defects`；分組依（系統名稱，類型），每組一份，全部成功或全部不建立；超過 20 組 422；同 `idempotency_key` 重送回相同結果、內容不同 409；已作廢或層級衝突被拒並列出原因；混類型與重複收錄不阻擋 | RPT-R41、RPT-R01、RPT-R04 |
-| RPT-AC51 | 查驗單分別被現行已核發報告、僅草稿或待核發報告、歷史被取代報告收錄 | 嘗試作廢，之後恢復 | 被現行已核發報告收錄者不可作廢並回報告編號；僅草稿或待核發者作廢後被移出、預覽標過期並說明原因；恢復不自動加回；歷史版不擋也不變；移出後沒有查驗單的報告不能產生預覽；查詢服務回傳正確報告清單 | RPT-R42 |
-| RPT-AC52 | 有資料的 v0.7.7 資料庫（報告、系列、快照、樣板、編號高水位、稽核） | 未設定與設定 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 各執行升級（M2、M3） | 未設定時 M2 中止且不改資料；設定後報告相關八張表為空但表結構仍在，樣板、樣板版本、`report_sequences`、稽核筆數不變；M3 只加欄與建 `report_events`，新欄存在且預設值有效；M3 依賴 M2；SQLite 與 PostgreSQL 都通過；升級後新配的編號不與已發出的紙本撞號；migration 不刪 Storage 檔案 | RPT-R43 |
+| RPT-AC50 | 三張查驗單跨兩種類型與系統，其中一張已在其他報告，另有已作廢與不同檢查層級者 | 呼叫整張展開、批次建立（預覽與實際）與建立草稿 | 展開結果與逐項全選等價，提醒含 `mixed_types`、`already_in_report`、`open_defects`；分組依（系統名稱，類型），每組一份，全部成功或全部不建立；超過 20 組 422；同 `Idempotency-Key` 重送回相同結果、內容不同 409，缺 header 422；已作廢或層級衝突被拒並列出原因；混類型與重複收錄不阻擋 | RPT-R41、RPT-R01、RPT-R04 |
+| RPT-AC51 | 查驗單分別被現行已核發報告、僅草稿或待核發報告、產出中報告、歷史被取代報告收錄；作廢與報告的新增收錄並行 | 嘗試作廢（含並行情境），之後恢復 | 被現行已核發報告收錄者不可作廢並回報告編號；僅草稿、產出中或待核發者作廢後被移出、預覽標過期並說明原因；產出中的報告收尾回 409 `report.source_changed`；恢復不自動加回；歷史版不擋也不變；移出後沒有查驗單的報告不能產生預覽；作廢與產製收尾、核發並行不死結（先鎖報告再鎖單，鎖後重查，重試至多 2 次後 503）；三個服務函式回傳符合契約 | RPT-R42 |
+| RPT-AC52 | 有資料的 v0.7.7 資料庫（報告、系列、快照、樣板、編號高水位、稽核；其中一個專案有手改成「-050」後已清空或已釋放的系列） | 未設定與設定 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 各執行升級（M2、M3） | 未設定時 M2 中止且不改資料；設定後報告相關八張表為空但表結構仍在，樣板、樣板版本、`report_sequences`（高水位只增不減）、稽核筆數不變；升級後自動配號不再發出 050 或更小的已出現號碼；M3 只加欄與建 `report_events`、`report_batch_requests`，新欄存在且預設值有效；M3 依賴 M2；SQLite 與 PostgreSQL 都通過；之後新配的編號不與已發出的紙本撞號；migration 不刪 Storage 檔案 | RPT-R43 |
 | RPT-AC53 | 報告相關畫面、錯誤訊息與手冊 | 逐頁檢查用詞 | Word 樣板一律稱「報告樣板」，檢查表範本庫一律稱「檢查表範本」，兩詞不混稱「範本」；權限名稱沿用既有「範本管理權」處須註明對象是報告樣板 | RPT-R08、RPT-R24 |
 | RPT-AC54 | 現行已核發版已登記送出，且有回覆與紙本退回；另一系列在登記後已核發同系列新版；工程師與經理各自操作 | 作廢登記（無原因、有原因）、依附未清先作廢送出、依序作廢退回與送出、作廢後重新登記、對已有後續核發的登記作廢、重複作廢、作廢內部事件 | 只有專案經理可作廢，其他角色 403；原因必填 422；依附未清回 `report.void_blocked_by_dependents`；依序作廢成功，原事件仍在且標已作廢、追加一筆 `EVENT_VOIDED`，沒有任何更新或刪除；作廢送出清空送出資訊，進行中的工作版送出次數與字母重算並標預覽過期；作廢後重新登記取得下一個 `slot_no` 且不被舊登記擋住；後續已核發時回 `report.void_blocked_by_later_issue` 並指出版次；重複作廢與作廢內部事件 409；每筆作廢同交易寫稽核 | RPT-R33、RPT-R31、RPT-R32 |
+| RPT-AC55 | 專案相關公司設有承包廠商與監造單位；另一專案沒有設定；報告人所屬公司為承攬方 | 建立草稿、更換公司與逐欄覆寫、產生預覽、改專案相關公司後再看預覽 | 兩個角色依順位預填，沒有來源者為空；覆寫與更換只屬本報告；內建版面抬頭印承包廠商與監造單位，空者不印欄位；`company_roles` 進快照，改專案相關公司使待核發預覽過期；超出候選範圍的公司 422 | RPT-R44、RPT-R09 |
 
 ## 待釐清
 
@@ -604,7 +627,7 @@ R2 依既有稽核單一入口只登記產製失敗事件 `report.generation_fai
 
 ## 變更紀錄
 
-- 範圍變更（負責人同意 v0.8.0 總計畫，#1302）：報告以查驗單為收錄單位；新增版次字母、送出次數、登記事件、版次與更正紀錄頁、專案預設樣板、選配頁、列印內容目錄與快照格式 2（RPT-R31～R43、RPT-AC38～AC54）；改寫 RPT-R01、R03、R04、R07、R08、R10、R22、R24；移除 R1 暫行切片敘述與 Plan 篩選；升級時報告資料一次性清空。逐條規則以意圖與規格 PR 合併為確認；追蹤：[issue #1302](https://github.com/speko-tw/inspect-flow/issues/1302)。
+- 範圍變更（負責人同意 v0.8.0 總計畫，#1302）：報告以查驗單為收錄單位；新增版次字母、送出次數、登記事件、版次與更正紀錄頁、專案預設樣板、選配頁、列印內容目錄與快照格式 2（RPT-R31～R44、RPT-AC38～AC55）；改寫 RPT-R01、R03、R04、R07、R08、R10、R22、R24；移除 R1 暫行切片敘述與 Plan 篩選；升級時報告資料一次性清空。逐條規則以意圖與規格 PR 合併為確認；追蹤：[issue #1302](https://github.com/speko-tw/inspect-flow/issues/1302)。
 - 範圍變更（負責人直接指示，#908）：依[核可原型與版本移除](https://github.com/speko-tw/inspect-flow/issues/908#issuecomment-8006520062)、[子頁籤命名](https://github.com/speko-tw/inspect-flow/issues/908#issuecomment-8006551436)、[名稱與說明](https://github.com/speko-tw/inspect-flow/issues/908#issuecomment-8006652453)，新增 R5 管理切片與 RPT-AC32～AC36；技術細節依 R5 標為協調者判斷，同 PR 更新計畫與實作，不改其他未定案範圍。
 
 - 範圍／意圖變更（負責人直接指示，#1076）：更新結案、封存、報告匯出例外、完整封存包、移出與正式銷毀的報告門檻；RPT-R25／RPT-AC27 於本 PR 合併後凍結。來源：[負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)；追蹤：[issue #1076](https://github.com/speko-tw/inspect-flow/issues/1076)。
@@ -650,7 +673,7 @@ R2 依既有稽核單一入口只登記產製失敗事件 `report.generation_fai
 
 - **新預設名稱由詳情推導且記得住**：報告記住「使用者最後看過並決定的預設名稱」（`name_default_ack`，可空，既有報告為空值）。挑選範圍改變後，預設名稱與它不同、也與目前名稱不同，詳情就回 `name_proposal`；重新整理或從列表接續都還在。選「套用新預設」只是把名稱換成新預設；選「保留目前填寫」或自己改了名稱，記在報告上、不再追問同一個預設（保留不增加表單版次，預覽也不因此過期）。沒有記錄的舊報告，改範圍前先記下當時的預設名稱。只有名稱依挑選範圍而變，其餘欄位的預設來自專案資料，不提示。
 - **專用錯誤碼**：表單或編號被別處改過回 409 `report.form_conflict`；兩個分頁改挑選範圍回 409 `report.selection_conflict`；套用編號組成時報告已被改過回 409 `report.numbering_conflict`；產生中改範圍、表單、編號或捨棄回 409 `report.generating`；編號（含組成後）超過 100 字回 422 `report.document_number_too_long`（欄位 `/document_number`）。畫面依代碼說明原因與下一步（載入最新內容、等產生完成、縮短哪些欄位）。契約檔 `frontend/src/admin/reports/fixtures/report-errors-contract.json` 由後端測試逐字比對實際回應，畫面測試的錯誤取自它，兩邊對不上會立刻失敗。
-- **先鎖報告列再讀狀態**：儲存表單、改編號、套用編號組成、改挑選範圍、捨棄草稿，都先鎖報告列（PostgreSQL `FOR UPDATE`；SQLite 以不改內容的 UPDATE 先取得寫鎖）再讀狀態。避免「重新產生」與儲存同時發生時，表單把「產生中」改回草稿、產製紀錄卻停在進行中而永久卡住，以及改範圍與重新產生因順序相反而死結。鎖序：生命週期鎖 → 報告列 → 來源 Task／分區（共享）→ 專案列 → 序列與勾選列。
+- **先鎖報告列再讀狀態**：儲存表單、改編號、套用編號組成、改挑選範圍、捨棄草稿，都先鎖報告列（PostgreSQL `FOR UPDATE`；SQLite 以不改內容的 UPDATE 先取得寫鎖）再讀狀態。避免「重新產生」與儲存同時發生時，表單把「產生中」改回草稿、產製紀錄卻停在進行中而永久卡住，以及改範圍與重新產生因順序相反而死結。鎖序統一依[鎖序](#lock-order)。
 - **沒收的內容不算「新增」**：新增的項次、結果、實測值要先看自然鍵（項目＋來源項次＋來源欄位）在勾選儲存當時有沒有出現過，不是看新列的建立時間；複查換了新列，使用者先前沒收的仍不算新增，也不擋重產。真的新增的（先前沒有的項次或欄位）仍要使用者確認。照片沒有自然鍵，仍只提示。
 - **同一項目用在多個任務**：錯誤與變動說明在標題相同時加上「（任務：…）」，單一任務不加。
 - **專案狀態**：報告頁讀共用的專案狀態。結案：可新增、改挑選範圍、填表單、產生與捨棄；封存：唯讀並說明「專案已封存，要修改請先恢復專案」，後端以 `project.archived` 拒絕，查看與下載照舊。
@@ -670,7 +693,7 @@ R2 依既有稽核單一入口只登記產製失敗事件 `report.generation_fai
 | 2 | v0.8.0 | 查驗單取代計畫層；字母與送出次數；列印內容 v2；缺失與改善；選配頁。整版只升一次，格式 2 的清單見下 |
 
 
-**格式 2 的快照鍵**（相對於格式 1；`backend/tests/fixtures/report_snapshot_format.json` 同步更新，整版只在第一支改快照的 PR 把版本號改為 2，其餘 PR 只更新 fixture 內容）
+**格式 2 的快照鍵**（相對於格式 1；`backend/tests/fixtures/report_snapshot_format.json` 同步更新，整版只由報告線的 B4a 把版本號改為 2；其他線的 PR 不改版號、不改快照鍵與雜湊來源，只在查驗域重置時做計畫引用移除與欄位來源替換的最小調整，見 `plan.md`，期間 `plan_id`、`plan_name` 以固定空值保留到 B4a 才移除）
 
 | 位置 | 變動 | 說明 |
 |---|---|---|
@@ -683,16 +706,16 @@ R2 依既有稽核單一入口只登記產製失敗事件 `report.generation_fai
 | `inspection_items[].points[].result.na_kind` | 新增 | `NONE`、`CANNOT_MEASURE` 或 null |
 | `inspection_items[].points[].defects[]` | 新增 | 每處缺失一筆（`result_deficiencies`）：`id`、`seq`、`place_note`、`description`、`severity`、`latest_follow_up`（`deficiency_follow_ups` 最新一筆：`id`、`state`（`IMPROVING`／`IMPROVED`）、`method`、`note`、`created_at`、`created_by_name`、`photo_count`；沒有改善紀錄為 null，印「待處理」）；只含項次與其不符合判定都有收錄者（RPT-R39） |
 
-刻意不進快照也不進雜湊的資料：進貨數量與單位、存放位置、系統、批次標籤、預定完成日、查驗單狀態、預定改善日（這些不印；改它們不使預覽過期）。
+刻意不進快照也不進雜湊的資料：進貨數量與單位、存放位置、系統、批次標籤、預定完成日、預定改善日（這些不印；改它們不使預覽過期）。查驗單狀態（`task_status`）與項目狀態（`item_status`）仍留在雜湊來源：並行作廢漏移出的查驗單會因狀態改變而讓預覽過期、不能核發。
 
 **格式 2 的雜湊來源**（`scoped_revision_hash` 的輸入）
 
 | 變動 | 內容 |
 |---|---|
 | 加 | `sources[].sheet`（與快照同一組印出欄位）、`points[].result.na_kind`、`points[].defects[]`（只計項次與其不符合判定都有收錄者）、頂層 `numbering`（`letter_index`、`send_no`） |
-| 加 | `zone_name` 之外的位置樓層 `zone_floor` |
+| 加 | `zone_name` 之外的位置樓層 `zone_floor`；兩個公司角色（承包廠商、監造單位）的 `company_roles`（`role_key`、`company_id`、`field_overrides`、`source_revision`，RPT-R44） |
 | 減 | `sources[].plan_name`；`sources[].needs_reinspection`（已完成的單不再因檢查表修改而變動，查驗單總規格已撤回該欄；未完成的單仍不可選，RPT-R01） |
-| 不變 | 專案表頭、項次與結果、量測、照片集合、`task_location_text`、`completed_at` |
+| 不變 | 專案表頭、項次與結果、量測、照片集合、`task_location_text`、`completed_at`、`task_status`、`item_status` |
 
 統一由報告線負責：以上全部（含 `report_view_model`、`report_selection` 的雜湊來源、內建樣板新版面與 `mapping_json`、核發檔頁尾）由報告線在同一發版窗口內合併；其他規格的 PR 不得單獨改動快照或雜湊。
 
@@ -778,7 +801,7 @@ R2 依既有稽核單一入口只登記產製失敗事件 `report.generation_fai
 
 - 「範本」子頁籤依序為「檢查表範本｜報告樣板｜建議」，頁外保留「檢查表範本」全稱。既有可讀報告樣板的成員可以唯讀查看；上傳、改名、改說明、啟用、移除只用現有樣板管理權，系統管理員例外沿用現制。管理權不開放專案報告與照片。
 - 清單顯示名稱、說明、使用中的版次、使用這版的報告份數與最後更新日期，可搜尋名稱與說明；詳情每一版列上傳者、日期、「這版改了什麼」與使用份數。份數是全系統資料，只給有樣板管理權的人，其他人的回應為空值、畫面不顯示。「這版改了什麼」在上傳新版本時選填，上限 500 字（協調者判斷，可推翻），附在該版本、不可再改。
-- 新增填自訂名稱與說明、選 Word，先檢查，再保存為未啟用版本。檢查一次列出全部問題，每項附標記、位置、修法，認不得的欄位附相近名稱；只有表格結構讀不下去時才提早停，一次最多列 50 項。相近名稱只是提示，不當別名接受；有任何問題仍一律拒絕。照片欄位必須放在 `照片` 區塊內，項次欄位必須放在 `項次` 區塊內：放在外面時照片會讓每次產製失敗，其他欄位一律印成空白，因此檢查即拒絕（協調者判斷，可推翻）。還沒有資料來源的欄位（公司Logo、表單編號、專業別、種類、自主查驗結果、改善前／中／後照片、複查日期、複查人員）也在檢查時拒絕，並從頁面的欄位清單隱藏；欄位目錄保留，待資料來源完成再開放。
+- 新增填自訂名稱與說明、選 Word，先檢查，再保存為未啟用版本。檢查一次列出全部問題，每項附標記、位置、修法，認不得的欄位附相近名稱；只有表格結構讀不下去時才提早停，一次最多列 50 項。相近名稱只是提示，不當別名接受；有任何問題仍一律拒絕。照片欄位必須放在 `照片` 區塊內，項次欄位必須放在 `項次` 區塊內：放在外面時照片會讓每次產製失敗，其他欄位一律印成空白，因此檢查即拒絕（協調者判斷，可推翻）。目錄內的欄位一律接受：沒有資料來源的欄位（改善前／中／後照片、複查日期、複查人員）產製時給空值，不拒絕樣板，也不從欄位清單隱藏（來源見 RPT-R08 的相容欄位表）。
 - 查核項目層級的欄位（分項、任務名稱、檢查人員、代登資訊、查核位置、查核日期）放在主文件的重複列之外時，該欄位所在的分頁範圍依查核項目各印一份，從新的一頁開始；分頁範圍以作者放的手動分頁、段落前分頁或分節符號切開，不含這類欄位的範圍（例如封面、共用照片頁）整份報告只印一次。這類欄位不得放在頁首頁尾，因為頁首頁尾每頁相同。逐項目列印的頁面，`統計` 只計該項目，照片編號仍以整份報告連續計算（協調者判斷，可推翻）。
 - 分頁範圍的判斷依 Word 的換頁規則：同一段裡分頁符號後面的文字算下一頁的開頭，前後都有文字就從分頁處拆成兩段（LibreOffice 會把分頁和下一頁標題存在同一段）；段落前分頁也看樣式的設定；分節換不換頁由下一節的類型決定；表格裡的分頁符號不換頁。
 - 逐項目列印的分頁範圍中間不支援不換頁的分節（連續分節，繁中版 Word 標示為「接續本頁」）：表頭與項次表會對錯項目，檢查時退回並說明位置與改法；不逐項目列印的頁面可以用（協調者判斷，可推翻）。
@@ -799,7 +822,7 @@ R2 依既有稽核單一入口只登記產製失敗事件 `report.generation_fai
 - 使用中的版本不能移除。移除前伺服器計算未核發報告份數，畫面說明會改用哪個使用中版本、需要重新產生，並提供先下載 Word；確認後不可復原，只留版次與稽核，不留檔案。移除的版次不重用，不能再下載、預覽或啟用。
 - 移除同交易把未核發報告改接啟用版、退回草稿並標示過期，舊預覽保留供核對；表單修訂不變，清單與詳情由後端回傳原因「使用的樣板版本 v1 已移除，改用 v2，需重新產生」，還沒產生過預覽的草稿則為「原本選的樣板版本 v1 已移除，會改用 v2 產生」，不得說成表單內容已修改；原版次記在報告的 `replaced_template_version`，重新產生後清空；已核發／被取代版的正式檔、快照與名稱紀錄不變，詳情及下載不得依賴已移除的 Word。之後出新版採同一樣板當時啟用版。檢查與最終寫入皆須處理並行變更，不用過時影響份數默默改動額外報告（協調者判斷，可推翻）。
 - 產製、核發與移除須共同保護樣板檔案；移除前先回收使用該版、已過租約的產製，程序中斷不得讓版本永遠移除不掉。仍被占用時拒絕移除，回應說明原因與最晚何時可再試（`retry_at`、`Retry-After`），不帶專案或報告內容；不得缺檔、錯版或 500。
-- 啟用、移除、上傳新版、取得讀檔租約與建立報告都先鎖樣板列再讀狀態；SQLite 會忽略 `FOR UPDATE`，以不改內容的 UPDATE 取得寫鎖。鎖序為樣板列 → 報告列 → 樣板版本列 → 專案列。改接報告的更新條件含樣板版本與狀態，筆數不符即拒絕。
+- 啟用、移除、上傳新版、取得讀檔租約與建立報告都先鎖樣板列再讀狀態；SQLite 會忽略 `FOR UPDATE`，以不改內容的 UPDATE 取得寫鎖。鎖序為樣板列 → 報告列 → 樣板版本列（樣板列在報告鎖序之前取得，不與查驗單鎖交叉）。改接報告的更新條件含樣板版本與狀態，筆數不符即拒絕。
 - 移除樣板版本的提交與刪檔須持 DPL-R17 的儲存鎖；備份進行中回可重試的 503，版本與檔案都不動。等鎖前先結束交易。
 - 不持有資料庫寫交易跨檔案 I/O。上傳檢查沿用 10 MiB、巨集、外部連結、損壞與壓縮內容限制；失敗指出位置與修正方式，不放寬受限文字語法。
 - 樣板檔案採允許清單：只收文字、表格、圖片、圖表、流程圖、字型、註解與版面設定所需的內容；巨集、內嵌的其他檔案或物件、控制項、影音，以及清單外的內容一律拒絕，並用白話說明怎麼移除。早期存入的樣板在試印與產製時同樣檢查，不通過就不輸出檔案。一般 Word 與 LibreOffice 存出的檔案，含公司敏感度標籤與增益集面板等常見殘留，不得誤擋；增益集面板不帶進正式檔（#1294，協調者判斷，可推翻）。
