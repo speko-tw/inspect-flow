@@ -11,7 +11,7 @@ InspectFlow 管理規劃、現場查核、證據與正式報告。本目錄整�
 
 1. 草稿查驗單可隨來源檢查表同步或重建，派出後需求快照固定；檢查表修改後，已完成的查驗單不動，未完成的由使用者選擇是否更新 → [PR-04](02-principles.md#pr-04)、[KD-55](03-decisions-and-stack.md#kd-55)
 2. 報告是版本化快照；已核發版次不得覆蓋，需要重新產生時應建立新版本；版次字母只在業主高層退回紙本時進位 → [PR-06](02-principles.md#pr-06)、[KD-86](03-decisions-and-stack.md#kd-86)
-3. 證據照片只保存現場版與內業版兩張，不存原圖；刪除依查驗單完成與報告引用狀態管理，整個專案刪除前須完整匯出（存查責任在使用單位） → [PR-05](02-principles.md#pr-05)、[KD-62](03-decisions-and-stack.md#kd-62)、[KD-88](03-decisions-and-stack.md#kd-88)、[KD-89](03-decisions-and-stack.md#kd-89)
+3. 證據照片只保存現場版與內業版兩張，不存原圖；刪除依查驗單完成與報告引用狀態管理，整個專案刪除前須完整匯出（或另行同意不匯出；存查責任在使用單位） → [PR-05](02-principles.md#pr-05)、[KD-62](03-decisions-and-stack.md#kd-62)、[KD-88](03-decisions-and-stack.md#kd-88)、[KD-89](03-decisions-and-stack.md#kd-89)
 4. 前端一律經後端 API 存取資料，能不能完成永遠由後端覆核一次 → [PR-01](02-principles.md#pr-01)
 5. 照片不進資料庫，只存 metadata；儲存鍵由後端產生，不用原始檔名 → [PR-02](02-principles.md#pr-02)
 6. 資料庫存取與結構演進只能走 SQLAlchemy／Alembic，不能手動改 schema → [PR-03](02-principles.md#pr-03)
