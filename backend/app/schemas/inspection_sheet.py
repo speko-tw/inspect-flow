@@ -22,10 +22,11 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, ClassVar
 from uuid import UUID
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -38,7 +39,7 @@ from pydantic import (
     WithJsonSchema,
 )
 
-from app.api.time_format import UTC_TIMESTAMP_PATTERN
+from app.api.time_format import UTC_TIMESTAMP_PATTERN, format_utc
 
 # --------------------------------------------------------------------
 # 傳輸層基本型別
@@ -89,6 +90,8 @@ WireDate = Annotated[
 WireUtc = Annotated[
     datetime,
     BeforeValidator(_text_matching(UTC_TIMESTAMP_PATTERN, datetime)),
+    # 伺服端組出的時間一律輸出 UTC、秒精度、`Z` 結尾（API-R09、KD-14）。
+    PlainSerializer(format_utc, return_type=str),
     WithJsonSchema({"type": "string", "format": "utc"}),
 ]
 # 請求端的數量：大於 0、整數最多 9 位、小數最多 3 位（SHT-R07）。
@@ -379,14 +382,65 @@ class CaptureSource(StrEnum):
     LIBRARY = "library"
 
 
+class AssigneeNone(StrEnum):
+    """篩選「還沒派人」的特殊值。"""
+
+    NONE = "NONE"
+
+
+class NextStepCode(StrEnum):
+    """概況的下一步代碼，依序即優先序（ADM-R89；`create_plan` 已撤回）。"""
+
+    ADD_MEMBERS = "add_members"
+    ADD_INSPECTION_ITEMS = "add_inspection_items"
+    CREATE_TASKS = "create_tasks"
+    DISPATCH_DRAFT_TASKS = "dispatch_draft_tasks"
+    COMPLETE_REINSPECTION = "complete_reinspection"
+    CREATE_REPORT = "create_report"
+
+
+class LayerCorner(StrEnum):
+    """照片標示圖層的角落。"""
+
+    BOTTOM_LEFT = "bottom_left"
+    BOTTOM_RIGHT = "bottom_right"
+    TOP_LEFT = "top_left"
+    TOP_RIGHT = "top_right"
+
+
+class LayerSize(StrEnum):
+    """照片標示圖層的大小。"""
+
+    SMALL = "small"
+    MEDIUM = "medium"
+    LARGE = "large"
+
+
+class LayerStyle(StrEnum):
+    """照片標示圖層的樣式。"""
+
+    DARK = "dark"
+    OUTLINE = "outline"
+    PAPER = "paper"
+
+
+class RenderState(StrEnum):
+    """照片標示實際合成的狀態。"""
+
+    APPLIED = "applied"
+    FALLBACK_SMALL = "fallback_small"
+    OMITTED_TOO_SMALL = "omitted_too_small"
+    DISABLED = "disabled"
+
+
 class IntakeNote(StrEnum):
     """進貨統計的固定說明代碼。"""
 
     NOT_INVENTORY = "NOT_INVENTORY"
 
 
-# 新增或改用的錯誤碼（`error.code`）；沿用的通用碼（權限、驗證、
-# 找不到）不在此列。只列碼，不放對照表，原因見 API-AC10c。
+# 這個契約會回的錯誤碼（`error.code`）與欄位錯誤碼，含沿用的通用碼。
+# 只列碼，不放對照表，原因見 API-AC10c。
 ERROR_CODES: tuple[str, ...] = (
     "inspection_task.system_code_conflict",
     "inspection_task.batch_too_large",
@@ -426,6 +480,10 @@ ERROR_CODES: tuple[str, ...] = (
     "project_inspection_item.in_use",
     "template_system.code_conflict",
     "request.validation_failed",
+    "field.required",
+    "field.invalid",
+    "field.too_long",
+    "resource.not_found",
     "server.busy",
 )
 
@@ -598,7 +656,7 @@ class SheetPage(Wire):
 class PageQuery(Wire):
     """cursor 分頁參數（API-R08）：limit 預設 50、最大 100。"""
 
-    limit: Annotated[StrictInt, Field(ge=1, le=100)] = 50
+    limit: Annotated[int, Field(ge=1, le=100)] = 50
     cursor: Cursor | None = None
 
 
@@ -610,7 +668,7 @@ class PageQuery(Wire):
 class ZoneListQuery(Wire):
     """位置清單查詢。"""
 
-    include_inactive: StrictBool = False
+    include_inactive: bool = False
 
 
 class ZoneItem(Wire):
@@ -800,14 +858,21 @@ class UndoBatchRequest(Wire):
 # --------------------------------------------------------------------
 
 
-class SheetFilterQuery(PageQuery):
+def _only_true(value: bool | None) -> bool | None:
+    if value is False:
+        raise ValueError("only true is meaningful")
+    return value
+
+
+class SheetFilterQuery(Wire):
     """清單與統計共用的篩選條件（SHT「清單與統計」）。"""
 
     inspection_type: InspectionType | None = None
     system_name: Str64 | None = None
     # 單一 uuid，或 `NONE`＝還沒派人。
-    assignee_id: Annotated[str, Field(max_length=36)] | None = None
-    dispatched_by_me: StrictBool | None = None
+    assignee_id: Uuid | AssigneeNone | None = None
+    # 只有 `true` 有意義；不帶＝不篩選。
+    dispatched_by_me: Annotated[bool, AfterValidator(_only_true)] | None = None
     in_report: InReport | None = None
     batch_id: Uuid | None = None
     zone_id: Uuid | None = None
@@ -815,15 +880,15 @@ class SheetFilterQuery(PageQuery):
     name_exact: Str128 | None = None
 
 
-class SheetListQuery(SheetFilterQuery):
-    """查驗單清單查詢：加上狀態晶片與排序。"""
+class SheetListQuery(SheetFilterQuery, PageQuery):
+    """查驗單清單查詢：加上狀態晶片、排序與分頁。"""
 
     sort: ListSort = ListSort.DEFAULT
     view: ListView = ListView.ALL
 
 
 class SheetStatsQuery(SheetFilterQuery):
-    """統計查詢；伺服器忽略 `view`、`sort`、`limit`、`cursor`。"""
+    """統計查詢：同一組篩選，不帶 `view`、`sort`、`limit`、`cursor`。"""
 
 
 class TypeCounts(Wire):
@@ -879,7 +944,7 @@ class FieldSheetQuery(PageQuery):
     """我的查驗單查詢（跨專案，沿用既有參數並新增 q、floor、view）。"""
 
     project_id: Uuid | None = None
-    assigned_to_me: StrictBool = True
+    assigned_to_me: bool = True
     q: Str128 | None = None
     floor: Str32 | None = None
     view: FieldView | None = None
@@ -1038,6 +1103,8 @@ class ResultOut(Wire):
     revision: StrictInt
     filled_by: Identity
     judged_by: Identity
+    # 填寫者是不是目前使用者（取代舊的 `recorded_by.is_me`）。
+    filled_by_me: StrictBool
     updated_at: WireUtc
     voided_at: WireUtc | None
     void_reason: str | None
@@ -1280,9 +1347,13 @@ class CompletionProblem(Wire):
     kind: ProblemKind
     item_id: Uuid | None
     point_id: Uuid | None
-    field: str | None
-    reason: str | None
-    measurement_field_id: Uuid | None
+    # 以下沿用現行形狀，沒有時整個鍵省略（SHT「完成前預檢」）。
+    field: str | None = None
+    reason: str | None = None
+    measurement_field_id: Uuid | None = None
+    # 照片不足時的下限與已有張數。
+    required: StrictInt | None = None
+    covered: StrictInt | None = None
 
 
 class CompletionSummary(Wire):
@@ -1367,10 +1438,74 @@ class FollowUpPhotoForm(Wire):
     caption: Annotated[str, Field(max_length=500)] | None = None
 
 
+class StoredLayer(Wire):
+    """後端保存的完整標示圖層設定。"""
+
+    enabled: StrictBool
+    corner: LayerCorner
+    offset_x: float
+    offset_y: float
+    size: LayerSize
+    style: LayerStyle
+    border: StrictBool
+    overrides: dict[str, str]
+
+
+class LayerLabels(Wire):
+    """解析後的標示文字。"""
+
+    project_name: str | None
+    item_title: str | None
+    location: str | None
+    uploader_name: str | None
+    uploaded_at: str | None
+    captured_at: str | None
+
+
+class LayerRender(Wire):
+    """標示實際合成的結果摘要；舊資料可能為空。"""
+
+    render_state: RenderState | None
+    effective_size: LayerSize | None
+
+
+class PhotoVariant(Wire):
+    """一個版本（現場版或內業版）的影像摘要。"""
+
+    width: StrictInt
+    height: StrictInt
+    byte_size: StrictInt
+    sha256: str
+
+
+class PhotoVariants(Wire):
+    """現場版與內業版。"""
+
+    field: PhotoVariant
+    office: PhotoVariant
+
+
 class FollowUpPhotoReceipt(Wire):
-    """改善照片上傳收據；登記改善時以 `photo_ids` 綁定。"""
+    """改善照片上傳收據，形狀沿用現有照片上傳的回應（FEV）。
+
+    登記改善時以 `photo_ids`（這裡的 `id`）綁定。
+    """
 
     id: Uuid
+    task_id: Uuid
+    item_id: Uuid
+    is_overview: StrictBool
+    point_ids: list[Uuid]
+    caption: str | None
+    captured_at: str | None
+    uploaded_at: WireUtc
+    image_version: str | None
+    capture_source: CaptureSource | None
+    label_timezone: str
+    layer: StoredLayer
+    labels: LayerLabels
+    layer_render: LayerRender
+    variants: PhotoVariants
 
 
 # --------------------------------------------------------------------
@@ -1530,7 +1665,7 @@ class ChecklistOut(Wire):
 class ChecklistListQuery(PageQuery):
     """檢查表清單查詢。"""
 
-    is_active: StrictBool | None = None
+    is_active: bool | None = None
     inspection_type: InspectionType | None = None
     q: Str128 | None = None
     include: ChecklistInclude | None = None
@@ -1729,6 +1864,14 @@ class SummaryReports(Wire):
     latest: LatestReport | None
 
 
+class NextStep(Wire):
+    """概況的一個下一步；`pending` 與計數規則見 ADM-R89。"""
+
+    code: NextStepCode
+    count: StrictInt
+    pending: StrictBool
+
+
 class Onboarding(Wire):
     """沒有檢查表也沒有單時的「開始使用」三步。"""
 
@@ -1737,8 +1880,19 @@ class Onboarding(Wire):
     has_sheets: StrictBool
 
 
+class TaskCounts(Wire):
+    """各狀態的查驗單數（ADM-R89）；沒有內容讀取授權時回 0。"""
+
+    DRAFT: StrictInt
+    PENDING: StrictInt
+    IN_PROGRESS: StrictInt
+    COMPLETED: StrictInt
+    CANCELLED: StrictInt
+
+
 class WorkflowSummary(Wire):
-    """專案概況（重寫）；撤回 `plan_count` 與 `create_plan` 步驟。"""
+    """專案概況（重寫）；撤回 `plan_count` 與 `create_plan` 步驟，
+    保留 `next_steps` 與 `primary_step`（ADM-R89）。"""
 
     project: SummaryProject
     can_update_companies: StrictBool
@@ -1749,12 +1903,21 @@ class WorkflowSummary(Wire):
     member_count: StrictInt
     inspection_item_count: StrictInt
     zone_count: StrictInt
+    task_counts: TaskCounts
     task_counts_visible: StrictBool
+    # 有待重填檢查項目的未完成（待填、進行中）單數。
+    pending_reinspection_task_count: StrictInt
+    # 缺少建議指派人的草稿數（只計可見的草稿）。
+    draft_tasks_missing_assignee: StrictInt
     cards: SummaryCards
     matrix: SummaryMatrix
     draft_count: StrictInt | None
     reports: SummaryReports
     onboarding: Onboarding
+    # ADM-R89：依序列出六個下一步；`primary_step` 是第一個 pending，
+    # 全部完成時為 null（畫面顯示「等現場填寫」）。
+    next_steps: list[NextStep]
+    primary_step: NextStepCode | None
 
 
 class IntakeQuantityQuery(Wire):
@@ -1794,6 +1957,107 @@ class IntakeQuantities(Wire):
 # --------------------------------------------------------------------
 # 錯誤封包（API-R10～R14）
 # --------------------------------------------------------------------
+
+
+class ZoneInUseDetails(Wire):
+    """位置被單引用而不能刪除。"""
+
+    error_code: ClassVar[str] = "project_zone.in_use"
+    sheet_count: StrictInt
+
+
+class BatchTooLargeDetails(Wire):
+    """開單展開後超過上限。"""
+
+    error_code: ClassVar[str] = "inspection_task.batch_too_large"
+    limit: StrictInt
+    requested: StrictInt
+
+
+class InvalidTransitionDetails(Wire):
+    """批次派出時不是草稿的單；單張動作的同名錯誤不帶 details。"""
+
+    error_code: ClassVar[str] = "inspection_task.invalid_transition"
+    task_ids: list[Uuid]
+
+
+class UndoBlockedItem(Wire):
+    """整批復原被擋下的一張單與原因。"""
+
+    task_id: Uuid
+    reason: UndoBlockReason
+
+
+class UndoBlockedDetails(Wire):
+    """整批復原被擋下：所有單都不動。"""
+
+    error_code: ClassVar[str] = "inspection_task.undo_blocked"
+    blocked: list[UndoBlockedItem]
+
+
+class InIssuedReportDetails(Wire):
+    """單被現行已核發報告收錄而不能作廢。"""
+
+    error_code: ClassVar[str] = "inspection_task.in_issued_report"
+    report_id: Uuid
+    report_number: str
+
+
+class HasRecordDetails(Wire):
+    """單有紀錄而不能刪除；各類紀錄的張數。"""
+
+    error_code: ClassVar[str] = "inspection_task.has_record"
+    results: StrictInt
+    drafts: StrictInt
+    photos: StrictInt
+    deficiencies: StrictInt
+    corrections: StrictInt
+
+
+class ItemsIncompleteDetails(Wire):
+    """完成前預檢未過：與 completion-check 同一份問題清單。"""
+
+    error_code: ClassVar[str] = "inspection_task.items_incomplete"
+    problems: list[CompletionProblem]
+
+
+class BulkConflictDetails(Wire):
+    """一次標不適用時已有結果的項目。"""
+
+    error_code: ClassVar[str] = "inspection_result.bulk_conflict"
+    point_ids: list[Uuid]
+
+
+class ApplyChoiceDetails(Wire):
+    """修改檢查表時必須先選是否套用到未完成的單。"""
+
+    error_code: ClassVar[str] = "project_inspection_item.apply_choice_required"
+    open_sheet_count: StrictInt
+
+
+class ChecklistInUseDetails(Wire):
+    """檢查表已被單使用而不能刪除。"""
+
+    error_code: ClassVar[str] = "project_inspection_item.in_use"
+    sheet_count: StrictInt
+    draft_count: StrictInt
+    with_record_count: StrictInt
+
+
+# 有型別的 `error.details`：`error_code` 對到各自的模型；沒列的錯誤碼
+# 不帶 details，或沿用既有形狀（字串陣列）。
+ERROR_DETAILS: tuple[type[BaseModel], ...] = (
+    ZoneInUseDetails,
+    BatchTooLargeDetails,
+    InvalidTransitionDetails,
+    UndoBlockedDetails,
+    InIssuedReportDetails,
+    HasRecordDetails,
+    ItemsIncompleteDetails,
+    BulkConflictDetails,
+    ApplyChoiceDetails,
+    ChecklistInUseDetails,
+)
 
 
 class FieldError(Wire):
@@ -2383,10 +2647,6 @@ ENDPOINTS: tuple[Endpoint, ...] = (
         response=ChecklistSheetPage,
     ),
 )
-
-# 規格端點總表的列數與操作數；契約測試據此確認沒有漏登。
-SPEC_ENDPOINT_ROWS = 52
-SPEC_OPERATIONS = 53
 
 # 傳輸層的錯誤封包，供契約測試與前端驗證錯誤回應的形狀。
 ERROR_MODELS: tuple[type[BaseModel], ...] = (

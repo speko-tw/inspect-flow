@@ -3,7 +3,7 @@
 // 型別、形狀與端點表由後端 schema 產生（contract.generated.ts），這裡只放
 // 驗證邏輯。形狀用簡短字串描述一個欄位：
 //
-//   原始型別  string／int／bool／uuid／date／utc／decimal／any／record
+//   原始型別  string／int／number／bool／uuid／date／utc／decimal／any／record
 //   引用      其他模型或列舉的名稱（例如 `Sheet`、`InspectionType`）
 //   陣列      在後面加 `[]`（例如 `Sheet[]`）
 //   可空與聯集  用 `|` 串接（例如 `string|null`、`record|string[]|null`）
@@ -12,7 +12,7 @@
 // 驗證是「精確」的：多出來的鍵與缺少的必填鍵都算錯，所以前後端任何一邊
 // 增減欄位而沒同步，共用範例（fixtures）就會驗證失敗。
 
-import { enums, shapes } from './contract.generated'
+import { enums, errorDetails, shapes } from './contract.generated'
 
 /** 一個模型：欄位名稱對應形狀字串，或整個模型是一個別名（如陣列）。 */
 export type ModelShape = string | Readonly<Record<string, string>>
@@ -59,6 +59,10 @@ function matchPrimitive(base: string, value: unknown): string | null {
       return typeof value === 'string' ? null : 'expected string'
     case 'int':
       return Number.isInteger(value) ? null : 'expected integer'
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value)
+        ? null
+        : 'expected number'
     case 'bool':
       return typeof value === 'boolean' ? null : 'expected boolean'
     case 'null':
@@ -95,6 +99,7 @@ function matchPrimitive(base: string, value: unknown): string | null {
 const PRIMITIVES = new Set([
   'string',
   'int',
+  'number',
   'bool',
   'null',
   'any',
@@ -207,4 +212,16 @@ export function assertContract<T>(name: string, value: unknown): T {
   const problems = contractProblems(name, value)
   if (problems.length > 0) throw new ContractError(name, problems)
   return value as T
+}
+
+/**
+ * 有型別的 `error.details`（SHT 各錯誤碼的附帶資料）與模型不符之處；
+ * 該錯誤碼沒有型別化的 details 時回傳空陣列。
+ */
+export function errorDetailsProblems(
+  code: string,
+  details: unknown,
+): string[] {
+  const model = errorDetails[code]
+  return model === undefined ? [] : contractProblems(model, details)
 }

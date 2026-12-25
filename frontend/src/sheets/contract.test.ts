@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import { contractProblems } from './contract'
-import { endpoints, enums, shapes } from './contract.generated'
+import { contractProblems, errorDetailsProblems } from './contract'
+import { endpoints, enums, errorDetails, shapes } from './contract.generated'
+import {
+  collectShapes,
+  fieldListProblems,
+  fieldSheetProblems,
+  listOrderProblems,
+  mainListProblems,
+  sheetProblems,
+  summaryProblems,
+} from './invariants'
 import {
   endpointFixtures,
   errorFixtures,
@@ -192,5 +201,119 @@ describe('代碼列舉', () => {
     expect(enums.FieldType).toEqual(['text', 'number', 'datetime'])
     expect(enums.NaKind).toEqual(['NONE', 'CANNOT_MEASURE'])
     expect(enums.DeficiencyState).toEqual(['OPEN', 'IMPROVING', 'IMPROVED'])
+  })
+})
+
+describe('錯誤附帶資料', () => {
+  it('每個有型別的 details 都有範例，且符合模型', () => {
+    const seen = new Set<string>()
+    for (const fixture of errorFixtures) {
+      const error = (
+        fixture.data as { error: { code: string; details?: unknown } }
+      ).error
+      seen.add(error.code)
+      if (error.code in errorDetails) {
+        expect(errorDetailsProblems(error.code, error.details)).toEqual([])
+      }
+    }
+    expect([...seen]).toEqual(
+      expect.arrayContaining(Object.keys(errorDetails)),
+    )
+  })
+
+  it('details 多一個鍵或型別不對都算錯', () => {
+    expect(
+      errorDetailsProblems('inspection_task.has_record', {
+        results: 1,
+        drafts: 0,
+        photos: 0,
+        deficiencies: 0,
+        corrections: 0,
+        extra: 1,
+      }),
+    ).toEqual(['/extra: unknown key'])
+    expect(
+      errorDetailsProblems('inspection_task.batch_too_large', {
+        limit: '50',
+        requested: 62,
+      }),
+    ).not.toEqual([])
+    expect(errorDetailsProblems('inspection_task.undo_blocked', {})).toEqual([
+      '/blocked: missing',
+    ])
+    expect(errorDetailsProblems('field.required', undefined)).toEqual([])
+  })
+})
+
+describe('共用範例不含規格排除的狀態', () => {
+  const all = endpointFixtures.map((fixture) => collectShapes(fixture.data))
+  const sheets = all.flatMap((found) => found.sheets)
+  const fields = all.flatMap((found) => found.fieldSheets)
+  const summaries = all.flatMap((found) => found.summaries)
+
+  it('找得到單、現場單與概況範例', () => {
+    expect(sheets.length).toBeGreaterThan(15)
+    expect(fields.length).toBeGreaterThan(2)
+    expect(summaries.length).toBeGreaterThan(0)
+  })
+
+  it('每張單都過狀態、紀錄、動作矩陣檢查', () => {
+    expect(sheets.flatMap(sheetProblems)).toEqual([])
+  })
+
+  it('現場清單的每一列都過檢查', () => {
+    expect(fields.flatMap(fieldSheetProblems)).toEqual([])
+    const list = fixtureFor('field.sheets.list', 'response')!.data as {
+      items: Parameters<typeof fieldListProblems>[0]
+    }
+    expect(fieldListProblems(list.items)).toEqual([])
+  })
+
+  it('概況的數字彼此一致', () => {
+    expect(summaries.flatMap(summaryProblems)).toEqual([])
+  })
+
+  it('清單範例依 R81 排序，主清單沒有作廢單', () => {
+    const main = fixtureFor('sheets.list', 'response')!.data as {
+      items: Parameters<typeof listOrderProblems>[0]
+    }
+    expect(listOrderProblems(main.items)).toEqual([])
+    expect(mainListProblems(main.items)).toEqual([])
+  })
+
+  it('檢查本身擋得住壞資料', () => {
+    const good = fixtureFor('sheets.start', 'response')!.data as Record<
+      string,
+      unknown
+    >
+    type Probe = Parameters<typeof sheetProblems>[0]
+    const probe = (patch: Record<string, unknown>) =>
+      sheetProblems({ ...good, ...patch } as unknown as Probe)
+    expect(probe({})).toEqual([])
+    expect(probe({ status: 'DRAFT' })).not.toEqual([])
+    expect(probe({ assignee: null })).not.toEqual([])
+    expect(
+      probe({ status: 'CANCELLED', allowed_actions: ['restore', 'delete'] }),
+    ).not.toEqual([])
+    expect(
+      probe({ has_record: true, allowed_actions: ['fill', 'delete'] }),
+    ).not.toEqual([])
+    expect(
+      probe({ status: 'PENDING', started_at: '2026-12-22T01:00:00Z' }),
+    ).not.toEqual([])
+    const items = (
+      fixtureFor('sheets.list', 'response')!.data as { items: Probe[] }
+    ).items
+    expect(listOrderProblems([...items].reverse())).not.toEqual([])
+    const summary = summaries[0]
+    expect(
+      summaryProblems({ ...summary, primary_step: 'create_report' }),
+    ).not.toEqual([])
+    expect(
+      summaryProblems({
+        ...summary,
+        cards: { ...summary.cards, waiting: 99 },
+      }),
+    ).not.toEqual([])
   })
 })

@@ -6,6 +6,9 @@
 import type { ModelShape } from './contract'
 
 // ---- 代碼列舉 ----
+export const AssigneeNone = ['NONE'] as const
+export type AssigneeNone = (typeof AssigneeNone)[number]
+
 export const CaptureSource = ['camera', 'library'] as const
 export type CaptureSource = (typeof CaptureSource)[number]
 
@@ -48,6 +51,20 @@ export type InspectionType = (typeof InspectionType)[number]
 export const IntakeNote = ['NOT_INVENTORY'] as const
 export type IntakeNote = (typeof IntakeNote)[number]
 
+export const LayerCorner = [
+  'bottom_left',
+  'bottom_right',
+  'top_left',
+  'top_right',
+] as const
+export type LayerCorner = (typeof LayerCorner)[number]
+
+export const LayerSize = ['small', 'medium', 'large'] as const
+export type LayerSize = (typeof LayerSize)[number]
+
+export const LayerStyle = ['dark', 'outline', 'paper'] as const
+export type LayerStyle = (typeof LayerStyle)[number]
+
 export const ListSort = ['DEFAULT', 'BY_SYSTEM'] as const
 export type ListSort = (typeof ListSort)[number]
 
@@ -78,6 +95,16 @@ export type Method = (typeof Method)[number]
 export const NaKind = ['NONE', 'CANNOT_MEASURE'] as const
 export type NaKind = (typeof NaKind)[number]
 
+export const NextStepCode = [
+  'add_members',
+  'add_inspection_items',
+  'create_tasks',
+  'dispatch_draft_tasks',
+  'complete_reinspection',
+  'create_report',
+] as const
+export type NextStepCode = (typeof NextStepCode)[number]
+
 export const OpenMode = ['DRAFT', 'DISPATCH'] as const
 export type OpenMode = (typeof OpenMode)[number]
 
@@ -97,6 +124,14 @@ export const ProblemKind = [
   'end_before_start',
 ] as const
 export type ProblemKind = (typeof ProblemKind)[number]
+
+export const RenderState = [
+  'applied',
+  'fallback_small',
+  'omitted_too_small',
+  'disabled',
+] as const
+export type RenderState = (typeof RenderState)[number]
 
 export const ReportState = [
   'DRAFT',
@@ -139,10 +174,20 @@ export type SystemSource = (typeof SystemSource)[number]
 export const TimeRole = ['START', 'END'] as const
 export type TimeRole = (typeof TimeRole)[number]
 
+export const UndoBlockReason = [
+  'STARTED',
+  'HAS_RECORD',
+  'COMPLETED',
+  'CANCELLED',
+  'MISSING',
+] as const
+export type UndoBlockReason = (typeof UndoBlockReason)[number]
+
 export const ZoneKind = ['ZONE', 'WHOLE'] as const
 export type ZoneKind = (typeof ZoneKind)[number]
 
 export const enums: Record<string, readonly string[]> = {
+  AssigneeNone,
   CaptureSource,
   ChangeKind,
   ChecklistInclude,
@@ -155,20 +200,26 @@ export const enums: Record<string, readonly string[]> = {
   InReport,
   InspectionType,
   IntakeNote,
+  LayerCorner,
+  LayerSize,
+  LayerStyle,
   ListSort,
   ListView,
   Method,
   NaKind,
+  NextStepCode,
   OpenMode,
   Outcome,
   Phase,
   ProblemKind,
+  RenderState,
   ReportState,
   Severity,
   SheetAction,
   SheetStatus,
   SystemSource,
   TimeRole,
+  UndoBlockReason,
   ZoneKind,
 }
 
@@ -212,6 +263,10 @@ export const SHEET_ERROR_CODES = [
   'project_inspection_item.in_use',
   'template_system.code_conflict',
   'request.validation_failed',
+  'field.required',
+  'field.invalid',
+  'field.too_long',
+  'resource.not_found',
   'server.busy',
 ] as const
 export type SheetErrorCode = (typeof SHEET_ERROR_CODES)[number]
@@ -227,6 +282,10 @@ export interface AppliedChecklist {
 }
 
 export type AppliedChecklistList = AppliedChecklist[]
+
+export interface ApplyChoiceDetails {
+  open_sheet_count: number
+}
 
 export interface ApplyTemplateBody {
   template_id?: string | null
@@ -258,8 +317,17 @@ export interface BatchRef {
   name: string
 }
 
+export interface BatchTooLargeDetails {
+  limit: number
+  requested: number
+}
+
 export interface BatchWrite {
   name: string
+}
+
+export interface BulkConflictDetails {
+  point_ids: string[]
 }
 
 export interface BulkNaBody {
@@ -284,6 +352,12 @@ export interface ChecklistCreate {
   inspection_type?: InspectionType | null
   default_system?: SystemInput | null
   inspection_points: PointIn[]
+}
+
+export interface ChecklistInUseDetails {
+  sheet_count: number
+  draft_count: number
+  with_record_count: number
 }
 
 export interface ChecklistListQuery {
@@ -395,9 +469,11 @@ export interface CompletionProblem {
   kind: ProblemKind
   item_id: string | null
   point_id: string | null
-  field: string | null
-  reason: string | null
-  measurement_field_id: string | null
+  field?: string | null
+  reason?: string | null
+  measurement_field_id?: string | null
+  required?: number | null
+  covered?: number | null
 }
 
 export interface CompletionSummary {
@@ -662,6 +738,28 @@ export interface FollowUpPhotoForm {
 
 export interface FollowUpPhotoReceipt {
   id: string
+  task_id: string
+  item_id: string
+  is_overview: boolean
+  point_ids: string[]
+  caption: string | null
+  captured_at: string | null
+  uploaded_at: string
+  image_version: string | null
+  capture_source: CaptureSource | null
+  label_timezone: string
+  layer: StoredLayer
+  labels: LayerLabels
+  layer_render: LayerRender
+  variants: PhotoVariants
+}
+
+export interface HasRecordDetails {
+  results: number
+  drafts: number
+  photos: number
+  deficiencies: number
+  corrections: number
 }
 
 export interface Identity {
@@ -669,6 +767,11 @@ export interface Identity {
   company_name: string | null
   department: string | null
   is_external_collaborator: boolean
+}
+
+export interface InIssuedReportDetails {
+  report_id: string
+  report_number: string
 }
 
 export interface IntakeInfo {
@@ -700,10 +803,32 @@ export interface IntakeQuantityRow {
   return_or_exchange_count: number
 }
 
+export interface InvalidTransitionDetails {
+  task_ids: string[]
+}
+
+export interface ItemsIncompleteDetails {
+  problems: CompletionProblem[]
+}
+
 export interface LatestReport {
   id: string
   number: string
   issued_at: string
+}
+
+export interface LayerLabels {
+  project_name: string | null
+  item_title: string | null
+  location: string | null
+  uploader_name: string | null
+  uploaded_at: string | null
+  captured_at: string | null
+}
+
+export interface LayerRender {
+  render_state: RenderState | null
+  effective_size: LayerSize | null
 }
 
 export interface LocationInput {
@@ -765,6 +890,12 @@ export interface MeasurementValue {
 export interface MissingQtySheet {
   id: string
   name: string
+}
+
+export interface NextStep {
+  code: NextStepCode
+  count: number
+  pending: boolean
 }
 
 export interface NumericStandard {
@@ -877,6 +1008,18 @@ export interface PhotoRef {
   captured_at: string | null
 }
 
+export interface PhotoVariant {
+  width: number
+  height: number
+  byte_size: number
+  sha256: string
+}
+
+export interface PhotoVariants {
+  field: PhotoVariant
+  office: PhotoVariant
+}
+
 export interface PointChange {
   point_id: string
   change: ChangeKind
@@ -956,6 +1099,7 @@ export interface ResultOut {
   revision: number
   filled_by: Identity
   judged_by: Identity
+  filled_by_me: boolean
   updated_at: string
   voided_at: string | null
   void_reason: string | null
@@ -1081,7 +1225,7 @@ export interface SheetListQuery {
   cursor?: string | null
   inspection_type?: InspectionType | null
   system_name?: string | null
-  assignee_id?: string | null
+  assignee_id?: string | AssigneeNone | null
   dispatched_by_me?: boolean | null
   in_report?: InReport | null
   batch_id?: string | null
@@ -1140,17 +1284,26 @@ export interface SheetStats {
 }
 
 export interface SheetStatsQuery {
-  limit?: number
-  cursor?: string | null
   inspection_type?: InspectionType | null
   system_name?: string | null
-  assignee_id?: string | null
+  assignee_id?: string | AssigneeNone | null
   dispatched_by_me?: boolean | null
   in_report?: InReport | null
   batch_id?: string | null
   zone_id?: string | null
   q?: string | null
   name_exact?: string | null
+}
+
+export interface StoredLayer {
+  enabled: boolean
+  corner: LayerCorner
+  offset_x: number
+  offset_y: number
+  size: LayerSize
+  style: LayerStyle
+  border: boolean
+  overrides: Record<string, unknown>
 }
 
 export interface SummaryCards {
@@ -1209,6 +1362,14 @@ export interface SystemRef {
   name: string
 }
 
+export interface TaskCounts {
+  DRAFT: number
+  PENDING: number
+  IN_PROGRESS: number
+  COMPLETED: number
+  CANCELLED: number
+}
+
 export interface TemplateListQuery {
   limit?: number
   cursor?: string | null
@@ -1252,6 +1413,15 @@ export interface UndoBatchRequest {
   creation_group_id: string
 }
 
+export interface UndoBlockedDetails {
+  blocked: UndoBlockedItem[]
+}
+
+export interface UndoBlockedItem {
+  task_id: string
+  reason: UndoBlockReason
+}
+
 export interface ViewCounts {
   DRAFT: number | null
   PENDING: number
@@ -1271,12 +1441,17 @@ export interface WorkflowSummary {
   member_count: number
   inspection_item_count: number
   zone_count: number
+  task_counts: TaskCounts
   task_counts_visible: boolean
+  pending_reinspection_task_count: number
+  draft_tasks_missing_assignee: number
   cards: SummaryCards
   matrix: SummaryMatrix
   draft_count: number | null
   reports: SummaryReports
   onboarding: Onboarding
+  next_steps: NextStep[]
+  primary_step: NextStepCode | null
 }
 
 export interface ZoneBatchCreate {
@@ -1286,6 +1461,10 @@ export interface ZoneBatchCreate {
 export interface ZoneCreate {
   name: string
   floor?: string | null
+}
+
+export interface ZoneInUseDetails {
+  sheet_count: number
 }
 
 export interface ZoneItem {
@@ -1322,17 +1501,21 @@ export interface ZoneRef {
 export interface Models {
   AppliedChecklist: AppliedChecklist
   AppliedChecklistList: AppliedChecklistList
+  ApplyChoiceDetails: ApplyChoiceDetails
   ApplyTemplateBody: ApplyTemplateBody
   AssignBody: AssignBody
   AssigneeCount: AssigneeCount
   BatchItem: BatchItem
   BatchList: BatchList
   BatchRef: BatchRef
+  BatchTooLargeDetails: BatchTooLargeDetails
   BatchWrite: BatchWrite
+  BulkConflictDetails: BulkConflictDetails
   BulkNaBody: BulkNaBody
   CancelBody: CancelBody
   CancelledInfo: CancelledInfo
   ChecklistCreate: ChecklistCreate
+  ChecklistInUseDetails: ChecklistInUseDetails
   ChecklistListQuery: ChecklistListQuery
   ChecklistOut: ChecklistOut
   ChecklistPage: ChecklistPage
@@ -1383,12 +1566,18 @@ export interface Models {
   FollowUpOut: FollowUpOut
   FollowUpPhotoForm: FollowUpPhotoForm
   FollowUpPhotoReceipt: FollowUpPhotoReceipt
+  HasRecordDetails: HasRecordDetails
   Identity: Identity
+  InIssuedReportDetails: InIssuedReportDetails
   IntakeInfo: IntakeInfo
   IntakeQuantities: IntakeQuantities
   IntakeQuantityQuery: IntakeQuantityQuery
   IntakeQuantityRow: IntakeQuantityRow
+  InvalidTransitionDetails: InvalidTransitionDetails
+  ItemsIncompleteDetails: ItemsIncompleteDetails
   LatestReport: LatestReport
+  LayerLabels: LayerLabels
+  LayerRender: LayerRender
   LocationInput: LocationInput
   MatrixCell: MatrixCell
   MatrixCells: MatrixCells
@@ -1399,6 +1588,7 @@ export interface Models {
   MeasurementInput: MeasurementInput
   MeasurementValue: MeasurementValue
   MissingQtySheet: MissingQtySheet
+  NextStep: NextStep
   NumericStandard: NumericStandard
   NumericStandardIn: NumericStandardIn
   Onboarding: Onboarding
@@ -1413,6 +1603,8 @@ export interface Models {
   PageQuery: PageQuery
   PersonRef: PersonRef
   PhotoRef: PhotoRef
+  PhotoVariant: PhotoVariant
+  PhotoVariants: PhotoVariants
   PointChange: PointChange
   PointFieldOut: PointFieldOut
   PointIn: PointIn
@@ -1439,6 +1631,7 @@ export interface Models {
   SheetPoint: SheetPoint
   SheetStats: SheetStats
   SheetStatsQuery: SheetStatsQuery
+  StoredLayer: StoredLayer
   SummaryCards: SummaryCards
   SummaryMatrix: SummaryMatrix
   SummaryProject: SummaryProject
@@ -1448,6 +1641,7 @@ export interface Models {
   SystemList: SystemList
   SystemOption: SystemOption
   SystemRef: SystemRef
+  TaskCounts: TaskCounts
   TemplateListQuery: TemplateListQuery
   TemplateOption: TemplateOption
   TemplateOptionPage: TemplateOptionPage
@@ -1456,10 +1650,13 @@ export interface Models {
   TextStandardIn: TextStandardIn
   TypeCounts: TypeCounts
   UndoBatchRequest: UndoBatchRequest
+  UndoBlockedDetails: UndoBlockedDetails
+  UndoBlockedItem: UndoBlockedItem
   ViewCounts: ViewCounts
   WorkflowSummary: WorkflowSummary
   ZoneBatchCreate: ZoneBatchCreate
   ZoneCreate: ZoneCreate
+  ZoneInUseDetails: ZoneInUseDetails
   ZoneItem: ZoneItem
   ZoneList: ZoneList
   ZoneListQuery: ZoneListQuery
@@ -1478,6 +1675,9 @@ export const shapes: Record<string, ModelShape> = {
     applied_at: 'string',
   },
   AppliedChecklistList: 'AppliedChecklist[]',
+  ApplyChoiceDetails: {
+    open_sheet_count: 'int',
+  },
   ApplyTemplateBody: {
     template_id: 'uuid|null?',
     system_id: 'uuid|null?',
@@ -1502,8 +1702,15 @@ export const shapes: Record<string, ModelShape> = {
     id: 'uuid',
     name: 'string',
   },
+  BatchTooLargeDetails: {
+    limit: 'int',
+    requested: 'int',
+  },
   BatchWrite: {
     name: 'string',
+  },
+  BulkConflictDetails: {
+    point_ids: 'uuid[]',
   },
   BulkNaBody: {
     point_ids: 'uuid[]',
@@ -1524,6 +1731,11 @@ export const shapes: Record<string, ModelShape> = {
     inspection_type: 'InspectionType|null?',
     default_system: 'SystemInput|null?',
     inspection_points: 'PointIn[]',
+  },
+  ChecklistInUseDetails: {
+    sheet_count: 'int',
+    draft_count: 'int',
+    with_record_count: 'int',
   },
   ChecklistListQuery: {
     limit: 'int?',
@@ -1621,9 +1833,11 @@ export const shapes: Record<string, ModelShape> = {
     kind: 'ProblemKind',
     item_id: 'uuid|null',
     point_id: 'uuid|null',
-    field: 'string|null',
-    reason: 'string|null',
-    measurement_field_id: 'uuid|null',
+    field: 'string|null?',
+    reason: 'string|null?',
+    measurement_field_id: 'uuid|null?',
+    required: 'int|null?',
+    covered: 'int|null?',
   },
   CompletionSummary: {
     point_count: 'int',
@@ -1852,12 +2066,37 @@ export const shapes: Record<string, ModelShape> = {
   },
   FollowUpPhotoReceipt: {
     id: 'uuid',
+    task_id: 'uuid',
+    item_id: 'uuid',
+    is_overview: 'bool',
+    point_ids: 'uuid[]',
+    caption: 'string|null',
+    captured_at: 'string|null',
+    uploaded_at: 'utc',
+    image_version: 'string|null',
+    capture_source: 'CaptureSource|null',
+    label_timezone: 'string',
+    layer: 'StoredLayer',
+    labels: 'LayerLabels',
+    layer_render: 'LayerRender',
+    variants: 'PhotoVariants',
+  },
+  HasRecordDetails: {
+    results: 'int',
+    drafts: 'int',
+    photos: 'int',
+    deficiencies: 'int',
+    corrections: 'int',
   },
   Identity: {
     name_zh: 'string|null',
     company_name: 'string|null',
     department: 'string|null',
     is_external_collaborator: 'bool',
+  },
+  InIssuedReportDetails: {
+    report_id: 'uuid',
+    report_number: 'string',
   },
   IntakeInfo: {
     arrival_date: 'date|null',
@@ -1884,10 +2123,28 @@ export const shapes: Record<string, ModelShape> = {
     unfinished_qty: 'decimal',
     return_or_exchange_count: 'int',
   },
+  InvalidTransitionDetails: {
+    task_ids: 'uuid[]',
+  },
+  ItemsIncompleteDetails: {
+    problems: 'CompletionProblem[]',
+  },
   LatestReport: {
     id: 'uuid',
     number: 'string',
     issued_at: 'utc',
+  },
+  LayerLabels: {
+    project_name: 'string|null',
+    item_title: 'string|null',
+    location: 'string|null',
+    uploader_name: 'string|null',
+    uploaded_at: 'string|null',
+    captured_at: 'string|null',
+  },
+  LayerRender: {
+    render_state: 'RenderState|null',
+    effective_size: 'LayerSize|null',
   },
   LocationInput: {
     zone_id: 'uuid|null',
@@ -1939,6 +2196,11 @@ export const shapes: Record<string, ModelShape> = {
   MissingQtySheet: {
     id: 'uuid',
     name: 'string',
+  },
+  NextStep: {
+    code: 'NextStepCode',
+    count: 'int',
+    pending: 'bool',
   },
   NumericStandard: {
     value: 'string|null',
@@ -2036,6 +2298,16 @@ export const shapes: Record<string, ModelShape> = {
     point_ids: 'uuid[]',
     captured_at: 'utc|null',
   },
+  PhotoVariant: {
+    width: 'int',
+    height: 'int',
+    byte_size: 'int',
+    sha256: 'string',
+  },
+  PhotoVariants: {
+    field: 'PhotoVariant',
+    office: 'PhotoVariant',
+  },
   PointChange: {
     point_id: 'string',
     change: 'ChangeKind',
@@ -2105,6 +2377,7 @@ export const shapes: Record<string, ModelShape> = {
     revision: 'int',
     filled_by: 'Identity',
     judged_by: 'Identity',
+    filled_by_me: 'bool',
     updated_at: 'utc',
     voided_at: 'utc|null',
     void_reason: 'string|null',
@@ -2220,7 +2493,7 @@ export const shapes: Record<string, ModelShape> = {
     cursor: 'string|null?',
     inspection_type: 'InspectionType|null?',
     system_name: 'string|null?',
-    assignee_id: 'string|null?',
+    assignee_id: 'uuid|AssigneeNone|null?',
     dispatched_by_me: 'bool|null?',
     in_report: 'InReport|null?',
     batch_id: 'uuid|null?',
@@ -2274,17 +2547,25 @@ export const shapes: Record<string, ModelShape> = {
     voided_count: 'int',
   },
   SheetStatsQuery: {
-    limit: 'int?',
-    cursor: 'string|null?',
     inspection_type: 'InspectionType|null?',
     system_name: 'string|null?',
-    assignee_id: 'string|null?',
+    assignee_id: 'uuid|AssigneeNone|null?',
     dispatched_by_me: 'bool|null?',
     in_report: 'InReport|null?',
     batch_id: 'uuid|null?',
     zone_id: 'uuid|null?',
     q: 'string|null?',
     name_exact: 'string|null?',
+  },
+  StoredLayer: {
+    enabled: 'bool',
+    corner: 'LayerCorner',
+    offset_x: 'number',
+    offset_y: 'number',
+    size: 'LayerSize',
+    style: 'LayerStyle',
+    border: 'bool',
+    overrides: 'record',
   },
   SummaryCards: {
     waiting: 'int',
@@ -2333,6 +2614,13 @@ export const shapes: Record<string, ModelShape> = {
     code: 'string|null',
     name: 'string',
   },
+  TaskCounts: {
+    DRAFT: 'int',
+    PENDING: 'int',
+    IN_PROGRESS: 'int',
+    COMPLETED: 'int',
+    CANCELLED: 'int',
+  },
   TemplateListQuery: {
     limit: 'int?',
     cursor: 'string|null?',
@@ -2368,6 +2656,13 @@ export const shapes: Record<string, ModelShape> = {
   UndoBatchRequest: {
     creation_group_id: 'uuid',
   },
+  UndoBlockedDetails: {
+    blocked: 'UndoBlockedItem[]',
+  },
+  UndoBlockedItem: {
+    task_id: 'uuid',
+    reason: 'UndoBlockReason',
+  },
   ViewCounts: {
     DRAFT: 'int|null',
     PENDING: 'int',
@@ -2386,12 +2681,17 @@ export const shapes: Record<string, ModelShape> = {
     member_count: 'int',
     inspection_item_count: 'int',
     zone_count: 'int',
+    task_counts: 'TaskCounts',
     task_counts_visible: 'bool',
+    pending_reinspection_task_count: 'int',
+    draft_tasks_missing_assignee: 'int',
     cards: 'SummaryCards',
     matrix: 'SummaryMatrix',
     draft_count: 'int|null',
     reports: 'SummaryReports',
     onboarding: 'Onboarding',
+    next_steps: 'NextStep[]',
+    primary_step: 'NextStepCode|null',
   },
   ZoneBatchCreate: {
     rows: 'ZoneCreate[]',
@@ -2399,6 +2699,9 @@ export const shapes: Record<string, ModelShape> = {
   ZoneCreate: {
     name: 'string',
     floor: 'string|null?',
+  },
+  ZoneInUseDetails: {
+    sheet_count: 'int',
   },
   ZoneItem: {
     id: 'uuid',
@@ -3120,3 +3423,17 @@ export const endpoints = {
     multipart: false,
   },
 } as const
+
+// ---- 有型別的 error.details（錯誤碼 → 模型）----
+export const errorDetails: Record<string, string> = {
+  'project_zone.in_use': 'ZoneInUseDetails',
+  'inspection_task.batch_too_large': 'BatchTooLargeDetails',
+  'inspection_task.invalid_transition': 'InvalidTransitionDetails',
+  'inspection_task.undo_blocked': 'UndoBlockedDetails',
+  'inspection_task.in_issued_report': 'InIssuedReportDetails',
+  'inspection_task.has_record': 'HasRecordDetails',
+  'inspection_task.items_incomplete': 'ItemsIncompleteDetails',
+  'inspection_result.bulk_conflict': 'BulkConflictDetails',
+  'project_inspection_item.apply_choice_required': 'ApplyChoiceDetails',
+  'project_inspection_item.in_use': 'ChecklistInUseDetails',
+}

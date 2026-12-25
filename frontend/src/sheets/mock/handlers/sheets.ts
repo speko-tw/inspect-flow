@@ -15,6 +15,7 @@ import type { HttpFieldError } from '../../../http'
 import {
   type ListFilters,
   atLeast,
+  completionProblems,
   liveReports,
   listOrder,
   matchesFilters,
@@ -337,22 +338,9 @@ export const sheets = {
       return invalid('/inspection_date')
     }
     const detail = view(ctx, sheet)
-    const incomplete = detail.points.filter(
-      (point) => !isPointComplete(detail, point.point_id),
-    )
-    if (incomplete.length > 0) {
-      fail(409, 'inspection_task.items_incomplete', {
-        details: {
-          problems: incomplete.map((point) => ({
-            kind: point.draft
-              ? 'draft_pending'
-              : point.result
-                ? 'result_incomplete'
-                : 'result_missing',
-            point_id: point.point_id,
-          })),
-        },
-      })
+    const problems = completionProblems(detail)
+    if (problems.length > 0) {
+      fail(409, 'inspection_task.items_incomplete', { details: { problems } })
     }
     sheet.status = 'COMPLETED'
     sheet.completed_at = ctx.world.clock.now
@@ -524,15 +512,3 @@ export const sheets = {
     }
   },
 } satisfies Record<string, Handler>
-
-function isPointComplete(detail: SheetDetail, pointId: string): boolean {
-  const point = detail.points.find((item) => item.point_id === pointId)
-  if (!point || !point.result || point.draft) return false
-  if (point.result.outcome === 'NA') return true
-  const requiredOk = point.measurement_fields
-    .filter((field) => field.required)
-    .every((field) =>
-      point.result!.measurements.some((m) => m.field_id === field.field_id),
-    )
-  return requiredOk && point.photo_count >= point.min_photos
-}

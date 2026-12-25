@@ -5,9 +5,8 @@
       "kind": "photos_insufficient",
       "item_id": "6c1f0e0a-0000-4000-8000-00000000001f",
       "point_id": "6c1f0e0a-0000-4000-8000-0000000000c9",
-      "field": null,
-      "reason": null,
-      "measurement_field_id": null
+      "required": 2,
+      "covered": 1
     },
     {
       "kind": "result_invalid",
@@ -20,10 +19,7 @@
     {
       "kind": "draft_pending",
       "item_id": "6c1f0e0a-0000-4000-8000-00000000001f",
-      "point_id": "6c1f0e0a-0000-4000-8000-0000000000cb",
-      "field": null,
-      "reason": null,
-      "measurement_field_id": null
+      "point_id": "6c1f0e0a-0000-4000-8000-0000000000cb"
     }
   ],
   "summary": {

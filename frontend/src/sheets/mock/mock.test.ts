@@ -15,7 +15,7 @@ import {
   systemsApi,
   zonesApi,
 } from '../api'
-import { assertContract } from '../contract'
+import { assertContract, errorDetailsProblems } from '../contract'
 import { endpoints } from '../contract.generated'
 import type {
   EndpointId,
@@ -25,6 +25,15 @@ import type {
   SheetStatus,
   Transport,
 } from '../types'
+import {
+  collectShapes,
+  fieldListProblems,
+  fieldSheetProblems,
+  listOrderProblems,
+  mainListProblems,
+  sheetProblems,
+  summaryProblems,
+} from '../invariants'
 import { createMockSheets, type MockControls } from './index'
 
 let restore: (() => void) | null = null
@@ -33,13 +42,34 @@ let restore: (() => void) | null = null
 function start(options: Parameters<typeof createMockSheets>[0] = {}) {
   const mock = createMockSheets(options)
   const seen = new Set<string>()
-  const checked: Transport = async (id, args) => {
-    const result = await mock.transport(id, args)
+  const checked = (async (id, args) => {
+    let result: Awaited<ReturnType<Transport>>
+    try {
+      result = await mock.transport(id, args)
+    } catch (error) {
+      // 錯誤帶的 details 與 current 也要符合契約。
+      if (error instanceof SheetsApiError && error.code) {
+        expect(
+          errorDetailsProblems(error.code, error.details),
+          error.code,
+        ).toEqual([])
+        if (error.current !== undefined) {
+          const model = endpoints[id].conflict
+          if (model) {
+            assertContract(model, {
+              error: { code: error.code },
+              current: error.current,
+            })
+          }
+        }
+      }
+      throw error
+    }
     seen.add(id)
     const model = endpoints[id].response
     if (model && result.data !== undefined) assertContract(model, result.data)
     return result
-  }
+  }) as Transport
   restore?.()
   restore = setSheetsTransport(checked)
   return { ...mock, seen, pid: mock.controls.world().project.id }
@@ -137,6 +167,15 @@ describe('示範資料的涵蓋面', () => {
       has_sheets: false,
     })
     expect(summary.matrix.rows).toEqual([])
+    expect(summary.primary_step).toBe('add_inspection_items')
+    expect(summary.next_steps.map((step) => step.code)).toEqual([
+      'add_members',
+      'add_inspection_items',
+      'create_tasks',
+      'dispatch_draft_tasks',
+      'complete_reinspection',
+      'create_report',
+    ])
     expect((await fieldApi.list()).items).toEqual([])
   })
 
@@ -990,5 +1029,233 @@ describe('53 個端點全部由假資料回答，且回應都符合契約', () =
     expect([...seen].sort()).toEqual(
       (Object.keys(endpoints) as EndpointId[]).sort(),
     )
+  })
+})
+
+describe('不可能的狀態不會出現（所有場景、所有角色）', () => {
+  const roles: SheetRole[] = ['viewer', 'inspector', 'engineer', 'manager']
+  const scenarios = [
+    { scenario: 'demo' as const },
+    { scenario: 'large' as const },
+    { scenario: 'empty' as const },
+    { scenario: 'demo' as const, longNames: true },
+  ]
+
+  for (const options of scenarios) {
+    for (const role of roles) {
+      it(`${options.scenario}${options.longNames ? '（長名稱）' : ''}／${role}`, async () => {
+        const { pid, controls } = start({ ...options, role })
+        const main = await allSheets(pid, 'ALL')
+        const voided = await allSheets(pid, 'VOIDED')
+        expect(mainListProblems(main)).toEqual([])
+        expect(listOrderProblems(main)).toEqual([])
+        expect([...main, ...voided].flatMap(sheetProblems)).toEqual([])
+        const detailed = controls
+          .world()
+          .sheets.filter(
+            (sheet) =>
+              sheet.status !== 'DRAFT' ||
+              role === 'engineer' ||
+              role === 'manager',
+          )
+          .slice(0, 12)
+        for (const stored of detailed) {
+          const detail = await sheetsApi.get(stored.id)
+          expect(sheetProblems(detail)).toEqual([])
+        }
+        const summary = await summaryApi.get(pid)
+        expect(summaryProblems(summary)).toEqual([])
+        if (role !== 'viewer') {
+          const field = await fieldApi.list({
+            assigned_to_me: false,
+            limit: 100,
+          })
+          expect(fieldListProblems(field.items)).toEqual([])
+          expect(field.items.flatMap(fieldSheetProblems)).toEqual([])
+        }
+        const found = collectShapes(main)
+        expect(found.sheets.length).toBe(main.length)
+      })
+    }
+  }
+})
+
+describe('SHT-R58：看不到的東西不進任何數字', () => {
+  it('查閱人員的位置與批次張數不含草稿與作廢', async () => {
+    const { pid, controls } = start({ role: 'engineer' })
+    const engineerZones = await zonesApi.list(pid)
+    const engineerBatches = await batchesApi.list(pid)
+    controls.setRole('viewer')
+    const zones = await zonesApi.list(pid)
+    const batches = await batchesApi.list(pid)
+    const world = controls.world()
+    const sum = (list: Array<{ sheet_count: number }>) =>
+      list.reduce((total, item) => total + item.sheet_count, 0)
+    const viewable = world.sheets.filter(
+      (sheet) => sheet.status !== 'DRAFT' && sheet.status !== 'CANCELLED',
+    )
+    expect(sum(zones.items)).toBe(
+      viewable.filter((sheet) => sheet.zone).length,
+    )
+    expect(sum(batches.items)).toBe(
+      viewable.filter((sheet) => sheet.batch).length,
+    )
+    expect(sum(engineerZones.items)).toBeGreaterThan(sum(zones.items))
+    expect(sum(engineerBatches.items)).toBeGreaterThan(sum(batches.items))
+  })
+
+  it('查閱人員看不到草稿單，檢查表的使用清單也一樣', async () => {
+    const { pid, controls } = start({ role: 'viewer' })
+    const world = controls.world()
+    const draft = world.sheets.find((sheet) => sheet.status === 'DRAFT')!
+    const used = await checklistsApi.sheets(pid, draft.checklist.id)
+    expect(used.items.some((item) => item.id === draft.id)).toBe(false)
+    controls.setRole('engineer')
+    const full = await checklistsApi.sheets(pid, draft.checklist.id)
+    expect(full.items.some((item) => item.id === draft.id)).toBe(true)
+  })
+
+  it('看不見的暫存不影響查閱人員的「填齊」張數', async () => {
+    const { controls } = start({ role: 'engineer' })
+    const world = controls.world()
+    const target = world.sheets.find(
+      (sheet) =>
+        sheet.status === 'IN_PROGRESS' &&
+        (world.drafts.get(sheet.id)?.length ?? 0) > 0,
+    )!
+    const asEngineer = (await sheetsApi.get(target.id)).progress.complete_count
+    controls.setRole('viewer')
+    const asViewer = await sheetsApi.get(target.id)
+    expect(asViewer.progress.draft_count).toBeNull()
+    expect(asViewer.points.every((point) => point.draft === null)).toBe(true)
+    expect(asViewer.progress.complete_count).toBeGreaterThanOrEqual(asEngineer)
+  })
+})
+
+describe('檢查表改動後的舊結果與重填', () => {
+  it('標為歷史的舊結果仍算有紀錄：單不能刪，概況列出待重填', async () => {
+    const { pid, controls } = start({ role: 'manager' })
+    const world = controls.world()
+    const sheet = world.sheets.find(
+      (s) =>
+        s.status === 'IN_PROGRESS' &&
+        (world.results.get(s.id)?.length ?? 0) > 0 &&
+        s.checklist.id === world.checklists[0].id,
+    )!
+    const record = world.checklists.find((c) => c.id === sheet.checklist.id)!
+    // 每項照片下限改成 3 張＝結構變動，所有已填的項目都要重新查核。
+    const points = record.points.map((point) => ({
+      sequence: point.sequence,
+      title: point.title,
+      instruction: point.instruction,
+      text_standard: point.text_standard,
+      numeric_standard: null,
+      measurement_fields: [],
+      evidence_requirements: [{ min_count: 3 }],
+    }))
+    const before = (world.results.get(sheet.id) ?? []).length
+    await checklistsApi.update(pid, record.id, {
+      inspection_points: points,
+      apply_to_open_sheets: true,
+    })
+    const detail = await sheetsApi.get(sheet.id)
+    expect(detail.has_record).toBe(true)
+    expect(detail.allowed_actions).not.toContain('delete')
+    expect((world.voided.get(sheet.id) ?? []).length).toBeGreaterThan(0)
+    expect(
+      (world.voided.get(sheet.id) ?? []).every(
+        (item) => item.void_reason === 'STANDARD_CHANGED',
+      ),
+    ).toBe(true)
+    expect(detail.points.some((point) => point.needs_refill)).toBe(true)
+    expect(detail.progress.judged_count).toBeLessThan(before)
+    const problems = (await resultsApi.completionCheck(sheet.id)).problems
+    expect(problems.some((p) => p.kind === 'needs_refill')).toBe(true)
+    const blocked = (await sheetsApi
+      .complete(sheet.id)
+      .catch((e: unknown) => e)) as SheetsApiError
+    expect(blocked.code).toBe('inspection_task.items_incomplete')
+    const details = blocked.details as { problems: Array<{ kind: string }> }
+    expect(details.problems.map((p) => p.kind)).toEqual(
+      problems.map((p) => p.kind),
+    )
+    const summary = await summaryApi.get(pid)
+    expect(summary.pending_reinspection_task_count).toBeGreaterThan(0)
+    expect(
+      summary.next_steps.find((s) => s.code === 'complete_reinspection')
+        ?.pending,
+    ).toBe(true)
+  })
+
+  it('預檢與完成被擋下時列出同一份問題，照片不足帶下限與張數', async () => {
+    const { controls } = start({ role: 'inspector' })
+    const world = controls.world()
+    const sheet = world.sheets.find(
+      (s) =>
+        s.status === 'PENDING' && s.checklist.id === world.checklists[0].id,
+    )!
+    await sheetsApi.start(sheet.id)
+    const detail = await sheetsApi.get(sheet.id)
+    const point = detail.points.find((p) => p.min_photos >= 2)!
+    await resultsApi.put(sheet.id, point.point_id, {
+      outcome: 'PASS',
+      measurements: point.measurement_fields
+        .filter((f) => f.required)
+        .map((f) => ({ field_id: f.field_id, value: '3' })),
+    })
+    world.sheets
+      .find((s) => s.id === sheet.id)!
+      .points.find((p) => p.point_id === point.point_id)!.photo_count = 1
+    const check = await resultsApi.completionCheck(sheet.id)
+    const photo = check.problems.find((p) => p.kind === 'photos_insufficient')!
+    expect(photo.required).toBe(point.min_photos)
+    expect(photo.covered).toBe(1)
+    const blocked = (await sheetsApi
+      .complete(sheet.id)
+      .catch((e: unknown) => e)) as SheetsApiError
+    expect((blocked.details as { problems: unknown[] }).problems).toEqual(
+      check.problems,
+    )
+  })
+})
+
+describe('其他行為', () => {
+  it('系統選單：範本庫代碼優先，否則取本專案最近一次用的代碼', async () => {
+    const { pid, controls } = start({ role: 'engineer' })
+    const world = controls.world()
+    const plumbing = world.sheets.filter((s) => s.system.name === '給排水系統')
+    expect(plumbing.length).toBeGreaterThan(1)
+    plumbing.sort((a, b) => a.created_at.localeCompare(b.created_at))
+    plumbing[0].system.code = 'OLD'
+    plumbing.at(-1)!.system.code = 'NEW'
+    const { items } = await systemsApi.list(pid)
+    expect(items.find((i) => i.name === '給排水系統')?.code).toBe('NEW')
+    expect(items.find((i) => i.name === '空調系統')?.code).toBe('HVAC')
+  })
+
+  it('「我派的未完成」卡不是 0，且與清單同一個數字', async () => {
+    const { pid } = start({ role: 'engineer' })
+    const summary = await summaryApi.get(pid)
+    expect(summary.cards.dispatched_by_me_open).toBeGreaterThan(0)
+    const listed = await allSheetsWith(pid, { dispatched_by_me: true })
+    expect(listed.length).toBe(summary.cards.dispatched_by_me_open)
+  })
+
+  it('呼叫中止時丟 AbortError，與真實 fetch 一致', async () => {
+    const { pid, controls } = start({ role: 'engineer' })
+    controls.setLatency(50)
+    const early = new AbortController()
+    early.abort()
+    const raw = createMockSheets().transport
+    await expect(
+      raw('zones.list', { path: { pid }, signal: early.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    const later = new AbortController()
+    const pending = createMockSheets({ latencyMs: 200 }).transport(
+      'zones.list',
+      { path: { pid }, signal: later.signal },
+    )
+    later.abort()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
   })
 })

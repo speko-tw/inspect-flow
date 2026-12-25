@@ -4,12 +4,13 @@
 
 import type {
   BulkNaBody,
-  CompletionProblem,
   DeficiencyCreate,
   DeficiencyOut,
   DraftOut,
   DraftPut,
   FollowUpCreate,
+  FollowUpPhotoForm,
+  FollowUpPhotoReceipt,
   FollowUpOut,
   Method,
   ResultOut,
@@ -17,7 +18,7 @@ import type {
   SheetDetail,
 } from '../../types'
 import type { HttpFieldError } from '../../../http'
-import { atLeast, isComplete } from '../rules'
+import { atLeast, completionProblems } from '../rules'
 import {
   emit,
   fail,
@@ -189,6 +190,7 @@ function saveResult(
     revision: (existing?.revision ?? 0) + 1,
     filled_by: me,
     judged_by: me,
+    filled_by_me: true,
     updated_at: ctx.world.clock.now,
     voided_at: null,
     void_reason: null,
@@ -314,22 +316,7 @@ export const fill = {
   'completion_check.get': (ctx, args) => {
     requireRole(ctx, 'inspector')
     const sheet = view(ctx, findSheet(ctx, pathParam(args, 'id')))
-    const problems = sheet.points.flatMap((point): CompletionProblem[] => {
-      const base = {
-        item_id: sheet.checklist.id,
-        point_id: point.point_id,
-        field: null,
-        reason: null,
-        measurement_field_id: null,
-      }
-      if (point.draft) return [{ kind: 'draft_pending' as const, ...base }]
-      if (!point.result) return [{ kind: 'result_missing' as const, ...base }]
-      if (isComplete(point, point.result, undefined)) return []
-      return point.photo_count < point.min_photos &&
-        point.result.outcome !== 'NA'
-        ? [{ kind: 'photos_insufficient' as const, ...base }]
-        : [{ kind: 'result_incomplete' as const, ...base }]
-    })
+    const problems = completionProblems(sheet)
     const results = sheet.points.flatMap((point) =>
       point.result ? [point.result] : [],
     )
@@ -520,10 +507,10 @@ export const fill = {
     requireRole(ctx, 'inspector')
     const sheet = findSheet(ctx, pathParam(args, 'id'))
     const deficiencyId = pathParam(args, 'deficiency_id')
-    const known = (ctx.world.deficiencies.get(sheet.id) ?? []).some(
+    const deficiency = (ctx.world.deficiencies.get(sheet.id) ?? []).find(
       (item) => item.id === deficiencyId,
     )
-    if (!known) return notFound()
+    if (!deficiency) return notFound()
     if (!args.file) return invalid('/file', 'field.required')
     return idempotent(
       ctx,
@@ -535,7 +522,51 @@ export const fill = {
           deficiencyId,
           (ctx.uploads.get(deficiencyId) ?? new Set<string>()).add(id),
         )
-        return { status: 201, data: { id } }
+        const form = args.body as unknown as FollowUpPhotoForm
+        const me = ctx.me()
+        const point = sheet.points.find(
+          (item) => item.point_id === deficiency.point_id,
+        )
+        const variant = (width: number, height: number) => ({
+          width,
+          height,
+          byte_size: args.file?.size ?? 0,
+          sha256: 'f'.repeat(64),
+        })
+        const receipt: FollowUpPhotoReceipt = {
+          id,
+          task_id: sheet.id,
+          item_id: sheet.checklist.id,
+          is_overview: false,
+          point_ids: [],
+          caption: form.caption ?? null,
+          captured_at: form.captured_at ?? null,
+          uploaded_at: ctx.world.clock.now,
+          image_version: null,
+          capture_source: form.capture_source,
+          label_timezone: 'Asia/Taipei',
+          layer: {
+            enabled: true,
+            corner: 'bottom_left',
+            offset_x: 0.02,
+            offset_y: 0.02,
+            size: 'medium',
+            style: 'dark',
+            border: false,
+            overrides: {},
+          },
+          labels: {
+            project_name: ctx.world.project.name,
+            item_title: point?.title ?? null,
+            location: sheet.zone?.name ?? null,
+            uploader_name: me.name_zh,
+            uploaded_at: ctx.world.clock.now,
+            captured_at: form.captured_at ?? null,
+          },
+          layer_render: { render_state: 'applied', effective_size: 'medium' },
+          variants: { field: variant(1280, 960), office: variant(2048, 1536) },
+        }
+        return { status: 201, data: receipt }
       },
       'deficiency.idempotency_conflict',
     )

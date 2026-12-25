@@ -31,10 +31,10 @@
   },
   "progress": {
     "point_count": 5,
-    "judged_count": 3,
-    "complete_count": 2,
-    "draft_count": 1,
-    "fail_count": 1,
+    "judged_count": 0,
+    "complete_count": 0,
+    "draft_count": 0,
+    "fail_count": 0,
     "na_count": 0
   },
   "deficiency": {
@@ -119,7 +119,8 @@
         },
         "updated_at": "2026-12-22T01:30:00Z",
         "voided_at": null,
-        "void_reason": null
+        "void_reason": null,
+        "filled_by_me": true
       },
       "draft": null,
       "needs_refill": false,
@@ -174,7 +175,7 @@
   },
   "actual_inspector": null,
   "proxy_entry": false,
-  "allowed_actions": [],
+  "allowed_actions": ["restore"],
   "row_version": 3,
   "last_photo": {
     "id": "6c1f0e0a-0000-4000-8000-000000000321",

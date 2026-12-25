@@ -1,10 +1,8 @@
 {
-  "limit": 50,
-  "cursor": null,
   "inspection_type": "BUILD",
   "system_name": "空調系統",
   "assignee_id": "6c1f0e0a-0000-4000-8000-00000000000b",
-  "dispatched_by_me": false,
+  "dispatched_by_me": true,
   "in_report": "ANY",
   "batch_id": "6c1f0e0a-0000-4000-8000-000000000029",
   "zone_id": "6c1f0e0a-0000-4000-8000-000000000015",
