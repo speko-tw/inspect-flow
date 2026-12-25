@@ -1,10 +1,41 @@
 # 查核計畫與任務（inspection-planning）
 
-**代碼**：`IP`　**Phase**：P1、P3、P4　**狀態**：部分凍結<br>
+**代碼**：`IP`　**Phase**：P1、P3、P4　**狀態**：已取代<br>
 **前置規格**：`template-system`、`state-machines`、`domain-model`、`authentication`、`audit-log`、`api-conventions`<br>
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-04](../../intents/02-principles.md#pr-04)、[KD-03](../../intents/03-decisions-and-stack.md#kd-03)、[KD-36](../../intents/03-decisions-and-stack.md#kd-36)、[KD-40](../../intents/03-decisions-and-stack.md#kd-40)、[KD-42](../../intents/03-decisions-and-stack.md#kd-42)、[KD-54](../../intents/03-decisions-and-stack.md#kd-54)、[KD-55](../../intents/03-decisions-and-stack.md#kd-55)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-57](../../intents/03-decisions-and-stack.md#kd-57)、[KD-58](../../intents/03-decisions-and-stack.md#kd-58)；恢復時套用目前標準依負責人[裁定](https://github.com/speko-tw/inspect-flow/issues/103#issuecomment-5970733042)，該裁定已同步至 intents（PR #351）。<br>
 **被擋議題**：無；Evidence／Report 不屬本規格範圍，依各自規格處理。<br>
-**凍結範圍**：Plan／Task、`ProjectZone`、Task 地點與需求快照的既有凍結契約；#1071 的任務指派候選資格、規劃操作者及查核執行權分離（IP-R05、IP-R09、IP-R12，IP-AC13）。候選資格含專案工程師依負責人裁定（2026-12-15，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7720731381)；見 [KD-78](../../intents/03-decisions-and-stack.md#kd-78)）。未列入者為草稿。
+
+
+> **已取代**：本規格已由 [`inspection-sheet`](../inspection-sheet/spec.md)（代碼 `SHT`）與 [`template-system`](../template-system/spec.md) 取代（v0.8.0 取消查核計畫層）。內文保留作歷史紀錄，**不再作為實作依據**；編號不重複使用。條文移往處見下表。
+
+## 移往對照
+
+| 條文 | 去向 |
+|---|---|
+| IP-R01、R06、R08、R20 | 撤回（計畫層、計畫狀態、P4 不提供結果端點、`PUT .../items`），見 SHT-R01 |
+| IP-R02、R03、R04 | 移至 `inspection-sheet`：SHT-R02、R20、R32、R48（KD-55 重新查核改為「只對未完成單、由使用者選擇」）；IP-R04 的檢查表修改確認另接 `template-system` |
+| IP-R05、R12 | 移至 SHT-R57、R28（指派只是建議；可指派成員） |
+| IP-R07 | 移至 SHT-R25、R40～R43（刪除、作廢、恢復新矩陣） |
+| IP-R09 | 移至 SHT 的 API 慣例（草稿對現場隱藏）與 SHT-R23 |
+| IP-R10 | 移至 SHT-R27、R100～R104（位置、多選、跨區／整棟、停用） |
+| IP-R11 | 移至 SHT 的〈資料〉（`dispatched_at`、`dispatched_by`）；「不重建 Task 資料表」撤回（0.8.0 重置） |
+| IP-R13、R14、R21～R26、R34、R35 | 移至 `template-system`（檢查表項次識別、同名、停用、直接建立、表格輸入）；SHT-R29、R36 引用 |
+| IP-R15、R30 | 移至 SHT-R74～R75、R84～R85（缺失、概況） |
+| IP-R16、R17 | 移至 SHT-R11、R03（檢查層級、分項名稱） |
+| IP-R18、R19 | 移至 SHT-R80～R83 與「單張動作」（清單、單筆讀取；`plan` 欄位撤回） |
+| IP-R27～R29 | 移至 SHT-R89、R95 與〈前端〉路由表（舊路由全部移除） |
+| IP-R31～R33 | 移至 SHT-R86、R87（預定完成日與逾期改以單計） |
+| IP-AC01、AC02、AC07、AC08、AC20 | 撤回 |
+| IP-AC03 | SHT-AC29 |
+| IP-AC04、AC05、AC09、AC14、AC15、AC21～AC26、AC32～AC36、AC38 | `template-system`；其中重新查核行為為 SHT-AC48，貼上為 SHT-AC33、AC34 |
+| IP-AC06 | SHT-AC55 |
+| IP-AC10、AC17、AC18、AC19 | SHT-AC42、AC52、AC54、AC80～AC82 |
+| IP-AC11 | SHT-AC100～AC103 |
+| IP-AC12 | SHT-AC84 |
+| IP-AC13 | SHT-AC28 |
+| IP-AC16 | SHT-AC93.15 |
+| IP-AC27～AC29、AC30、AC31 | SHT-AC88、AC91、AC85、AC86 |
+| IP-AC37 | SHT-AC09 |
 
 ## 目的
 

@@ -118,7 +118,7 @@ PDP-R39～R42、PDP-AC35～AC38 由 #1209 承接，共用底座先於各信件�
 - **另設長期 Staging 主機**：負責人 2026-12-08 裁定不設；每次升級在同機隔離區用最新正式備份演練，成本低而且用的是真實資料複本。
 - **預設走「還原升級前備份再 migrate」的流程**：已被負責人 2026-12-08 修訂版取代；預設改為功能測試在隔離區、正式機只升級一次，必要時才走流程 A。
 - **用 alembic downgrade 當回滾**：不採用；回滾一律是還原升級前備份加舊 digest 與舊設定，避免 downgrade 本身出錯或遺失資料。
-- **由 app 業務郵件佇列承擔主機告警**：不採用；PDP-R30 的部署端告警由部署監控腳本獨立寄送。app 的帳號安全與查核逾期信依 PDP-R39～R42 實作，測試與演練以 dry-run 及還原柵欄避免外部副作用。
+- **由 app 業務郵件佇列承擔主機告警**：不採用；PDP-R30 的部署端告警由部署監控腳本獨立寄送。app 的帳號安全與逾期查驗單信依 PDP-R39～R42 實作，測試與演練以 dry-run 及還原柵欄避免外部副作用。
 - **在每份備份只存資料庫、照片另外備份**：不採用；只還原其中一邊會讓資料列與檔案對不上（[PR-12](../../intents/02-principles.md#pr-12)）。
 - **停用每日備份排程來避開維護時段**：不採用；改用鎖與維護旗標（含逾時）與清單式刪除，避免忘記重新啟用。
 - **把部署端腳本放進本 repo**：不採用；腳本含主機專屬設定與操作權限政策，本規格只定 app 端介面與驗收契約。
@@ -155,7 +155,7 @@ PDP-R39～R42、PDP-AC35～AC38 由 #1209 承接，共用底座先於各信件�
 - `mail_deliveries` 新表預期零筆；新環境欄位與新增 SMTP 外呼同時納入發版契約。
 
 
-### 逾期彙整信的部署設定（#1213）
+### 逾期彙整信的部署設定（#1213；v0.8.0 起彙整改以查驗單計，設定與冪等鍵不變）
 
 - 新增 `INSPECTFLOW_MAIL_OVERDUE_TIME`（預設 `08:00`）與 `INSPECTFLOW_MAIL_OVERDUE_WEEKDAYS`
   （預設 `1,2,3,4,5`），與其他郵件欄位一起進 Compose、兩份 `.env.example` 與部署檢查；
@@ -190,3 +190,5 @@ PDP-R39～R42、PDP-AC35～AC38 由 #1209 承接，共用底座先於各信件�
 - #1191 mount layout（協調者判斷，可推翻）：還原僅在可rename的host bind共同父目錄操作data/uploads子項。預設named卷保留不動，先還原新隔離bind target再以persistent掛載override切換；root/hostPID/caps只用temporary maintenance override，正常服務硬化不變。CLI preflight以Linux mountinfo拒絕mountroot（含同FSbind）及不可stage的parent。切回原image/config與原named卷是退回方式，不刪卷或混資料。實際mount/UID999/Linuxroot演練沒有證據仍NOT_RUN。
 - #1191 驗收範圍縮小（協調者判斷，可推翻）：不演練 v0.7.4 基準加最新 image 的長鏈升級，改驗「目前發布版的基準備份 → 還原到空的新資料夾 → 啟動 → 核對 → 退回舊資料夾」，並支援 v0.8.0 之後的基準；升級改走資料複本流程（`pilot-install.md` 5.1），升級前須先備份並在複本上演練。
 - #1191 第 1 輪審查修正（協調者判斷，可推翻）：啟動防護先解析路徑，只在還原記錄存在或排他鎖被持有時拒絕，其餘錯誤只警告；migrate、initialize 同樣檢查，更舊的 image 沒有這層防護，手冊要求 `up` 前先確認沒有未完成的還原。維護用 Compose 檔只對一次性容器加 `apparmor=unconfined` 與 `label=disable`，正式服務不變；首次在目標 Linux 主機使用前須演練（Docker Desktop 測不出這兩層）。
+
+- 規格澄清（#1302，v0.8.0）：逾期信字眼改為逾期查驗單信，部署設定與新表預期筆數不變 — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)
