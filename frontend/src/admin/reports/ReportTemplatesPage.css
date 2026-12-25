@@ -157,3 +157,9 @@
   width: 100%;
   max-width: 38rem;
 }
+
+/* 上傳後的檢查結果：訊息與上方的檔案欄之間留出間距。 */
+.report-template-upload-fields > .notice,
+.report-template-upload-fields > [role='status'] {
+  margin-block-start: var(--space-4);
+}

@@ -206,6 +206,7 @@ def test_missing_required_field_and_excessive_nesting_fail():
     with pytest.raises(TemplateSyntaxError) as missing:
         _parse(document)
     assert missing.value.code == "MISSING_REQUIRED_FIELD"
+    assert missing.value.hint == "請加入 {{文件編號}} 標記"
 
     nested = _base_document()
     table = nested.add_table(rows=1, cols=1)
@@ -918,3 +919,34 @@ def test_broken_block_is_not_reported_again_as_misplaced(text, codes):
     document = _base_document()
     document.add_table(rows=1, cols=1).cell(0, 0).text = text
     assert [issue[0] for issue in _placement_issues(document)] == codes
+
+
+def test_location_excerpt_never_cuts_through_a_marker():
+    from app.report_template_syntax import excerpt_text
+
+    # 短文字原樣保留，不加省略號。
+    assert excerpt_text("  {{照片}}  ", 80) == "{{照片}}"
+    # 截點落在標記中間時整個標記往後挪，並以省略號表示。
+    text = "照片" + "甲" * 10 + "{{照片註記}}後面"
+    for limit in range(13, 20):
+        shown = excerpt_text(text, limit)
+        assert shown.endswith("…")
+        body = shown.removesuffix("…")
+        assert body.count("{{") == body.count("}}")
+        assert not body.endswith(("{", "}")) or body.endswith("}}")
+    assert excerpt_text(text, 17) == "照片" + "甲" * 10 + "…"
+    # 截點剛好在標記之後，標記完整保留。
+    assert excerpt_text(text, 20) == "照片" + "甲" * 10 + "{{照片註記}}…"
+    # 尾端是殘缺的 {{ 也不留。
+    assert excerpt_text("甲乙丙{{未收尾的標記名稱", 6) == "甲乙丙…"
+
+
+def test_long_paragraph_location_keeps_whole_markers():
+    document = _base_document()
+    paragraph = "說明" * 33 + "{{工程名稱}}"
+    document.add_paragraph(paragraph + "{{不存在的欄位}}")
+    with pytest.raises(TemplateSyntaxError) as error:
+        _parse(document)
+    shown = str(error.value.location)
+    assert shown.endswith("…")
+    assert shown.count("{{") == shown.count("}}")

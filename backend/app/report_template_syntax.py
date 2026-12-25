@@ -163,6 +163,27 @@ FORBIDDEN_BOUNDARIES = {
 }
 
 
+_WHOLE_MARKER_RE = re.compile(r"\{\{[^{}]*\}\}")
+
+
+def excerpt_text(text: str, limit: int) -> str:
+    """截取位置說明；不切在 {{標記}} 中間，截斷處以「…」表示。"""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    cut = limit
+    for marker in _WHOLE_MARKER_RE.finditer(text):
+        if marker.start() < cut < marker.end():
+            cut = marker.start()
+            break
+    else:
+        # 尾端殘缺的 {{ 或 {{名稱（沒有收尾 }}）一樣不留。
+        opened = text.rfind("{{", 0, cut + 1)
+        if opened != -1 and text.find("}}", opened, cut) == -1:
+            cut = opened
+    return text[:cut].rstrip() + "…"
+
+
 @dataclass(frozen=True)
 class TemplateLocation:
     """指出標記所在文件區段及附近文字，供匯入錯誤與稽核使用。"""
@@ -226,6 +247,11 @@ class TemplateIssue:
     @property
     def hint(self) -> str:
         """這類問題的修法。"""
+        if self.code == "MISSING_REQUIRED_FIELD" and self.marker.startswith(
+            "{{"
+        ):
+            # 只缺一個時只提缺的那個，別把已經放好的也一起叫人加。
+            return f"請加入 {self.marker} 標記"
         return TEMPLATE_ERROR_HINTS[self.code]
 
 
@@ -243,9 +269,13 @@ class TemplateSyntaxError(ValueError):
     ) -> None:
         self.code = code
         self.location = location
-        self.hint = TEMPLATE_ERROR_HINTS[code]
         self.issues = tuple(issues) or (
             TemplateIssue(code, location, location.nearby_text),
+        )
+        self.hint = (
+            self.issues[0].hint
+            if self.issues[0].code == code
+            else TEMPLATE_ERROR_HINTS[code]
         )
         super().__init__(f"{code}: {location}；{self.hint}")
 
@@ -676,7 +706,7 @@ def _collect_document(
             table,
             row,
             paragraph_index,
-            text.strip()[:80] or "（空段落）",
+            excerpt_text(text, 80) or "（空段落）",
         )
         previous_text = text.strip() or previous_text
         if paragraph._p.find(qn("w:pPr") + "/" + qn("w:sectPr")) is not None:
@@ -685,7 +715,7 @@ def _collect_document(
                 table,
                 row,
                 paragraph_index,
-                f"在「{previous_text[:40]}」後面",
+                f"在「{excerpt_text(previous_text, 40)}」後面",
             )
         # 即使位於 Fallback，文字方塊內標記仍須明確提示修法。
         reported_boxes: set[str] = set()
@@ -698,7 +728,7 @@ def _collect_document(
             # Word 會替同一個文字方塊另存一份相容副本，只列一次。
             if "{{" in box_text and box_text not in reported_boxes:
                 reported_boxes.add(box_text)
-                nearby = box_text.strip()[:80]
+                nearby = excerpt_text(box_text, 80)
                 issues.add(
                     "MARKER_IN_TEXT_BOX",
                     TemplateLocation(
