@@ -1,5 +1,6 @@
 """RPT-R10：畫面與產物共用的文件識別文字。"""
 
+import re
 import unicodedata
 
 
@@ -11,6 +12,18 @@ def normalize_number(value: str) -> str:
 def number_key(value: str) -> str:
     """建立跨資料庫一致的視覺重複比較鍵。"""
     return normalize_number(value).casefold()
+
+
+def serial_key(value: str) -> tuple[str, str, int] | None:
+    """取編號結尾的（代碼、類型、流水號）；段數不足或結尾非數字回 None。
+
+    RPT-R10：流水號只分代碼與類型。手填編號沒有存各段，只能由結尾三段
+    判斷，因此只用來提醒「只有前綴或樓層不同」，不當成重複擋下。
+    """
+    segments = number_key(value).split("-")[-3:]
+    if len(segments) < 3 or not re.fullmatch(r"[0-9]+", segments[2]):
+        return None
+    return segments[0], segments[1], int(segments[2])
 
 
 def revision_label(revision: int) -> str:

@@ -11,6 +11,8 @@ import { DataTable, EmptyState, Tag } from '../../components'
 import { formatInspectionStandard } from '../../ui/inspectionStandard'
 import { revealElement } from '../../ui/reveal'
 import { ManagementApiError } from '../api'
+import { planningClient, type InspectionPlan } from '../planning/api'
+import { setTaskDraftHandoff } from '../planning/taskDraftHandoff'
 import {
   deleteProjectItem,
   listProjectItems,
@@ -29,6 +31,73 @@ import {
 } from './templateSaveNotice'
 import './ProjectItemLinks.css'
 import '../projects/ProjectCards.css'
+
+type TaskTarget = {
+  kind: 'task-form' | 'new-plan' | 'list'
+  to: string
+  hint: string
+}
+
+function listTarget(projectId: string): TaskTarget {
+  return {
+    kind: 'list',
+    to: `/projects/${projectId}/planning`,
+    hint: '先選一個計畫，再新增任務。',
+  }
+}
+
+type PlanOverview = {
+  /** 還能新增任務的計畫：後端只擋封存，完成的計畫仍可新增。 */
+  usable: InspectionPlan[]
+  /** 專案裡所有計畫（含封存）的數量。 */
+  total: number
+}
+
+/** 讀完所有頁的計畫，分出還能新增任務的（未封存）。 */
+async function loadPlanOverview(projectId: string): Promise<PlanOverview> {
+  const usable: InspectionPlan[] = []
+  let total = 0
+  let cursor: string | null = null
+  for (let page = 0; page < 10; page++) {
+    const result = await planningClient.listPlans(projectId, cursor)
+    total += result.items.length
+    usable.push(
+      ...result.items.filter(
+        (plan) => plan.archived === false && plan.status !== 'ARCHIVED',
+      ),
+    )
+    if (!result.next_cursor) break
+    cursor = result.next_cursor
+  }
+  return { usable, total }
+}
+
+function resolveTaskTarget(
+  projectId: string,
+  { usable: plans, total }: PlanOverview,
+): TaskTarget {
+  const base = `/projects/${projectId}/planning`
+  if (plans.length === 0)
+    return {
+      kind: 'new-plan',
+      to: `${base}/new`,
+      hint:
+        total === 0
+          ? '這個專案還沒有查核計畫，先建立一份，接著就能建立任務。'
+          : '這個專案沒有可用的查核計畫（都已封存），先建立一份，接著就能建立任務。',
+    }
+  if (plans.length === 1)
+    return {
+      kind: 'task-form',
+      to: `${base}/${encodeURIComponent(plans[0].id)}/tasks/new`,
+      hint: `會在計畫「${plans[0].name}」建立任務。`,
+    }
+  return {
+    kind: 'list',
+    to: base,
+    hint: `目前有 ${plans.length} 個計畫，先選一個，再新增任務。`,
+  }
+}
 
 /**
  * 依 ADM-R17 列出專案查核項目；只有編輯權限者顯示修改入口。
@@ -70,6 +139,33 @@ export default function ProjectItemLinks({
   // 剛新增的項目，但提示與連結不再重播。
   const [createdNotice] = useState(() => readCreatedItemNotice(routeState))
   const highlightSource = readHighlightSource(routeState)
+  const canCreateTask = viewerPermissions.includes('inspection_task.create')
+  const canCreatePlan = viewerPermissions.includes('inspection_plan.create')
+  // #1267：新增成功後，依現有計畫決定「建立任務」要帶去哪裡；
+  // 計畫由使用者選，只有一個進行中計畫時才預選並寫出名稱。
+  const [taskTarget, setTaskTarget] = useState<TaskTarget | null>(null)
+  const wantsTaskLink =
+    Boolean(createdNotice) &&
+    viewerPermissions.includes('project_inspection_item.edit') &&
+    (canCreateTask || canCreatePlan)
+  useEffect(() => {
+    if (!wantsTaskLink) return
+    let cancelled = false
+    void loadPlanOverview(projectId)
+      .then((overview) => {
+        if (!cancelled) setTaskTarget(resolveTaskTarget(projectId, overview))
+      })
+      .catch(() => {
+        // 讀不到計畫時退回計畫清單，讓使用者自己選。
+        if (!cancelled) setTaskTarget(listTarget(projectId))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [wantsTaskLink, projectId])
+  const taskLinkVisible =
+    taskTarget !== null &&
+    (taskTarget.kind === 'new-plan' ? canCreatePlan : canCreateTask)
   const hasOneTimeNotice =
     Boolean(routeState?.savedFromItemId) || Boolean(routeState?.createdItemId)
   useEffect(() => {
@@ -320,6 +416,20 @@ export default function ProjectItemLinks({
       {createdNotice && canEdit && (
         <Notice focusResult>
           已新增「{createdNotice.createdItemTitle}」，現在可以用在新任務。{' '}
+          {taskLinkVisible && taskTarget && (
+            <span className="project-item-next-step">
+              <Link
+                className="btn btn-primary"
+                onClick={() =>
+                  setTaskDraftHandoff(projectId, [createdNotice.createdItemId])
+                }
+                to={taskTarget.to}
+              >
+                用這個項目建立任務
+              </Link>{' '}
+              <span>{taskTarget.hint}</span>
+            </span>
+          )}{' '}
           <Link
             to={`/projects/${projectId}/inspection-items/${createdNotice.createdItemId}`}
           >

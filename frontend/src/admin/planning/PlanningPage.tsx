@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type FormEvent,
@@ -30,6 +31,7 @@ import { getProject } from '../projects/api'
 import { listProjectItems } from '../projectItems/api'
 import { planningClient, planningErrorMessage } from './api'
 import { UnsavedLeaveBox } from '../../ui/navigation'
+import { hasOneTimeState, settledState } from '../projectHome/routeOrigin'
 import { useUnsavedNavigationGuard } from '../../ui/navigation'
 import type { InspectionPlan, InspectionTask } from './api'
 
@@ -43,7 +45,8 @@ import { PlanActions } from './page/PlanActions'
 import { PlanCreateForm } from './page/PlanCreateForm'
 import { PlanList } from './page/PlanList'
 import { PlanRenameForm } from './page/PlanRenameForm'
-import { TaskActions } from './page/TaskActions'
+import { Notice } from '../../ui/Notice'
+import { FieldInspectLink, TaskActions } from './page/TaskActions'
 import { TaskAssigneeForm } from './page/TaskAssigneeForm'
 import { TaskCancelDialog } from './page/TaskCancelDialog'
 import { TaskCreateForm } from './page/TaskCreateForm'
@@ -89,6 +92,10 @@ import { usePlanningData } from './page/usePlanningData'
 import { usePlanningFeedback } from './page/usePlanningFeedback'
 import { usePlanningFocus } from './page/usePlanningFocus'
 import { useTaskCreateDraft } from './page/useTaskCreateDraft'
+import {
+  clearTaskDraftHandoff,
+  peekTaskDraftHandoff,
+} from './taskDraftHandoff'
 
 export type { PlanningPageClient }
 // 照片授權規則已移到 page/planningHelpers；這裡保留原匯出位置，
@@ -346,6 +353,27 @@ function PlanningContent({
     retryingMembers,
     retryAssigneeListFrom,
   } = data
+  // #1267：從「新增項目」帶來的項目，在新增任務表單載入後預先勾選。
+  // 只在進入表單時套用一次（離開再進入會再套用），並保留到任務建立成功
+  // 或使用者關掉提示為止：選錯計畫、離開表單再改選，預選才不會消失。
+  const { setTaskItems } = createDraft
+  const handoffApplied = useRef(false)
+  const [, refreshHandoff] = useReducer((count: number) => count + 1, 0)
+  useEffect(() => {
+    if (view !== 'task-new') {
+      handoffApplied.current = false
+      return
+    }
+    if (loading || items.length === 0 || handoffApplied.current) return
+    handoffApplied.current = true
+    const ids = peekTaskDraftHandoff(initialProjectId)
+    if (ids.length === 0) return
+    const active = new Set(
+      items.filter((item) => item.is_active !== false).map((item) => item.id),
+    )
+    const usable = ids.filter((id) => active.has(id))
+    if (usable.length > 0) setTaskItems(usable)
+  }, [view, loading, items, initialProjectId, setTaskItems])
   const permissions = getPlanningPermissions(
     viewerPermissions,
     writeDenied,
@@ -560,11 +588,12 @@ function PlanningContent({
   const hasUnsavedChanges = resultDirty || hasPlanningChanges
   const leaveGuard = useUnsavedNavigationGuard(hasUnsavedChanges)
   useEffect(() => {
-    if (!location.state) return
+    // 只清自己的一次性欄位，返回來源（全部專案）必須留著。
+    if (!hasOneTimeState(location.state)) return
     leaveGuard.allowNavigation(() =>
       navigate(location.pathname + location.search + location.hash, {
         replace: true,
-        state: null,
+        state: settledState(location.state),
       }),
     )
   }, [
@@ -882,8 +911,11 @@ function PlanningContent({
       setPlanName('')
       setPlanDate('')
       const destination = `${base}/${encodeURIComponent(createdPlan.id)}`
+      // #1267：從新增項目一路帶過來時，直接接回任務表單，不讓使用者自己找路。
+      const continueToTask =
+        canCreateTask && peekTaskDraftHandoff(initialProjectId).length > 0
       leaveGuard.allowNavigation(() =>
-        navigate(destination, {
+        navigate(continueToTask ? `${destination}/tasks/new` : destination, {
           replace: true,
           state: {
             planningNotice: {
@@ -932,6 +964,8 @@ function PlanningContent({
       TASK_CREATE_CODE_FIELDS,
     )
     if (created) {
+      // 任務建立成功，預選的任務才算用掉。
+      clearTaskDraftHandoff()
       resetTaskForm()
       leaveGuard.allowNavigation(() =>
         navigate(taskUrl(pendingTaskHeading.current), {
@@ -1161,6 +1195,7 @@ function PlanningContent({
           canRead={allowed('inspection_result.read')}
           canFollowUp={allowed('inspection_result.follow_up')}
           canCorrect={allowed('inspection_task.correct')}
+          canReadHistory={allowed('inspection_result.read_history')}
           canReadPhotos={allowed('evidence.read')}
         />
       </>
@@ -1189,6 +1224,10 @@ function PlanningContent({
         <OfficeEvidencePage
           canEdit={photoCapabilities.canEdit}
           canDelete={photoCapabilities.canDelete}
+          canReadHistory={
+            viewerPermissions === undefined ||
+            viewerPermissions.includes('evidence.read_history')
+          }
           taskStatus={routeTask.status}
           planArchived={planArchived}
           items={routeTask.items}
@@ -1308,6 +1347,30 @@ function PlanningContent({
             >
               {view === 'list' && <h2 id="plans-heading">查核計畫</h2>}
               {noticeFor('plans')}
+              {view === 'list' &&
+                canCreateTask &&
+                (() => {
+                  const wanted = peekTaskDraftHandoff(initialProjectId)
+                  const titles = items
+                    .filter((item) => wanted.includes(item.id))
+                    .map((item) => item.title)
+                  return titles.length > 0 ? (
+                    <Notice variant="info" autoReveal={false}>
+                      要用「{titles.join('」「')}
+                      」建立任務：請先選一個計畫，進入後按「＋ 新增任務」，
+                      項目會先幫你勾好。{' '}
+                      <button
+                        onClick={() => {
+                          clearTaskDraftHandoff()
+                          refreshHandoff()
+                        }}
+                        type="button"
+                      >
+                        不用了，關閉提示
+                      </button>
+                    </Notice>
+                  ) : null
+                })()}
               {view === 'list' && (
                 <PlanList
                   base={base}
@@ -1502,6 +1565,18 @@ function PlanningContent({
                                 renderDispatchBlockers(task)
                               }
                             />
+                            {view === 'task' && (
+                              <FieldInspectLink
+                                task={task}
+                                planArchived={selectedPlanDetail.archived}
+                                canInspect={
+                                  viewerPermissions === undefined ||
+                                  viewerPermissions.includes(
+                                    'inspection_task.inspect',
+                                  )
+                                }
+                              />
+                            )}
                             {view === 'task' &&
                               canModify &&
                               renderDispatchBlockers(task)}

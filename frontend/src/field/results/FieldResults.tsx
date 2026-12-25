@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router'
 
 import { Button } from '../../components/Button'
 import { BottomBar } from '../../components/BottomBar'
@@ -34,6 +35,7 @@ import {
 } from '../../ui/fieldErrors'
 import { HttpError } from '../../http'
 import { projectLockLabel } from '../../projects/lifecycle'
+import { PhotoReportReferences } from '../evidence/PhotoReportReferences'
 import { Notice } from '../../ui/Notice'
 import { Badge, StatusBadge } from '../../ui/Badge'
 import type { BadgeVariant } from '../../ui/statusBadge'
@@ -321,6 +323,7 @@ export default function FieldResults({
   const [candidates, setCandidates] = useState<FieldInspectorCandidate[]>([])
   const [candidatesFailed, setCandidatesFailed] = useState(false)
   const [canReadCorrections, setCanReadCorrections] = useState(false)
+  const [canGenerateReport, setCanGenerateReport] = useState(false)
   const projectReadonly = Boolean(
     task.project_lifecycle_state && task.project_lifecycle_state !== 'ACTIVE',
   )
@@ -417,6 +420,7 @@ export default function FieldResults({
       .then((summary) => {
         if (active) {
           const codes = summary.viewer_permission_codes ?? []
+          setCanGenerateReport(codes.includes('report.generate'))
           setCanReadCorrections(codes.includes('inspection_result.read'))
           setCanCorrectResults(codes.includes('inspection_task.correct'))
         }
@@ -424,6 +428,7 @@ export default function FieldResults({
       .catch(() => {
         if (active) {
           setCanReadCorrections(false)
+          setCanGenerateReport(false)
           setCanCorrectResults(false)
         }
       })
@@ -548,32 +553,95 @@ export default function FieldResults({
           photoOrigin.pointIds.includes(point.pointId),
       )
     : undefined
-  const photoOriginCoverage = photoOriginPoint
-    ? coverage?.items
-        .find((item) => item.item_id === photoOriginPoint.itemId)
-        ?.points.find((point) => point.id === photoOriginPoint.pointId)
-    : undefined
-  const photoOriginIsNa =
+  // #1267：訊息寫照片實際歸屬的項次，不是使用者當時所在的項次；
+  // 「本項照片還差幾張」仍對應目前頁面（來源項次），歸屬不含來源時
+  // 只有單一項次才改用該項次的張數。
+  const photoTargetPoints = (photoNotice?.target.pointIds ?? []).flatMap(
+    (pointId) =>
+      points.filter(
+        (point) =>
+          point.itemId === photoNotice?.target.itemId &&
+          point.pointId === pointId,
+      ),
+  )
+  const photoStatusPoint =
     photoOriginPoint &&
-    screen === 'answer' &&
-    current?.pointId === photoOriginPoint.pointId &&
-    draft.outcome === 'NA'
-      ? true
-      : photoOriginPoint?.result?.outcome === 'NA'
-  const photoOriginStatus = photoOriginIsNa
-    ? '本項照片選填'
-    : photoOriginCoverage?.missing_count
-      ? `本項照片還差 ${photoOriginCoverage.missing_count} 張`
-      : '本項照片已齊'
+    photoTargetPoints.some(
+      (point) => point.pointId === photoOriginPoint.pointId,
+    )
+      ? photoOriginPoint
+      : photoTargetPoints.length === 1
+        ? photoTargetPoints[0]
+        : undefined
+  // 張數狀態：選填、還差幾張、已齊；「本項」只在照片歸屬就是目前項次時
+  // 才能這樣稱呼，歸到別的項次時要寫出項次號，不能讓兩個張數互相矛盾。
+  const photoStateFor = (point: typeof photoOriginPoint) => {
+    if (!point) return null
+    const coveragePoint = coverage?.items
+      .find((item) => item.item_id === point.itemId)
+      ?.points.find((entry) => entry.id === point.pointId)
+    const notApplicable =
+      screen === 'answer' &&
+      current?.pointId === point.pointId &&
+      draft.outcome === 'NA'
+        ? true
+        : point.result?.outcome === 'NA'
+    if (notApplicable) return { kind: 'optional' as const, missing: 0 }
+    return coveragePoint?.missing_count
+      ? { kind: 'missing' as const, missing: coveragePoint.missing_count }
+      : { kind: 'complete' as const, missing: 0 }
+  }
+  type PhotoState = NonNullable<ReturnType<typeof photoStateFor>>
+  const thisPointPhrase = (state: PhotoState | null) =>
+    !state
+      ? ''
+      : state.kind === 'optional'
+        ? '本項照片選填'
+        : state.kind === 'missing'
+          ? `本項照片還差 ${state.missing} 張`
+          : '本項照片已齊'
+  const otherPointPhrase = (state: PhotoState | null) =>
+    !state
+      ? ''
+      : state.kind === 'optional'
+        ? '照片選填'
+        : state.kind === 'missing'
+          ? `還差 ${state.missing} 張`
+          : '照片已齊'
+  const photoOriginState = photoStateFor(photoOriginPoint)
+  const photoTargetState = photoStateFor(photoStatusPoint)
+  const photoOriginStatus = thisPointPhrase(photoOriginState)
+  const photoTargetStatus = thisPointPhrase(photoTargetState)
+  // 歸屬不含目前項次：兩邊各寫各的，例如「項次 1（照片已齊）；
+  // 目前的項次 2 還差 1 張」。
+  const filedElsewhere =
+    photoOriginPoint !== undefined &&
+    photoTargetPoints.length > 0 &&
+    !photoTargetPoints.some(
+      (point) => point.pointId === photoOriginPoint.pointId,
+    )
+  const filedElsewhereText = filedElsewhere
+    ? `照片已上傳：項次 ${photoTargetPoints
+        .map((point) => point.sequence)
+        .join('、')}${
+        photoTargetState ? `（${otherPointPhrase(photoTargetState)}）` : ''
+      }；目前的項次 ${photoOriginPoint.sequence} ${otherPointPhrase(
+        photoOriginState,
+      )}`
+    : ''
   const photoNoticeText = !photoNotice
     ? ''
     : photoNotice.target.overview && photoOriginPoint
       ? `總覽照片已上傳；${photoOriginStatus}`
-      : photoOriginPoint
-        ? `照片已上傳：項次 ${photoOriginPoint.sequence}，${photoOriginStatus}`
-        : photoNotice.target.overview
-          ? '總覽照片已上傳。'
-          : photoNotice.text
+      : filedElsewhere
+        ? filedElsewhereText
+        : photoTargetPoints.length > 0
+          ? `照片已上傳：項次 ${photoTargetPoints
+              .map((point) => point.sequence)
+              .join('、')}${photoTargetStatus ? `，${photoTargetStatus}` : ''}`
+          : photoNotice.target.overview
+            ? '總覽照片已上傳。'
+            : photoNotice.text
   const shownProblems = visibleCompletionProblems(check?.problems ?? [])
   const changedFields =
     current?.fields.filter(
@@ -1484,6 +1552,11 @@ export default function FieldResults({
         )}
       {screen === 'list' && (
         <>
+          {completed && canGenerateReport && !projectReadonly && (
+            <Link className="btn" to={`/projects/${task.project_id}/reports`}>
+              前往報告
+            </Link>
+          )}
           <div className="field-result-heading">
             <div>
               <h2 ref={screenHeadingRef} tabIndex={-1}>
@@ -2372,20 +2445,22 @@ export default function FieldResults({
                           </small>
                         )}
                       </label>
-                      {!replacementPhoto && (
-                        <Button
-                          disabled={saving}
-                          type="button"
-                          variant="secondary"
-                          onClick={() => {
-                            setReplacementPhoto(photo)
-                            setReplacementDraft(null)
-                            setPendingReplacement(null)
-                          }}
-                        >
-                          替換現場版
-                        </Button>
-                      )}
+                      <PhotoReportReferences photo={photo} />
+                      {!replacementPhoto &&
+                        !photo.report_references?.length && (
+                          <Button
+                            disabled={saving}
+                            type="button"
+                            variant="secondary"
+                            onClick={() => {
+                              setReplacementPhoto(photo)
+                              setReplacementDraft(null)
+                              setPendingReplacement(null)
+                            }}
+                          >
+                            替換現場版
+                          </Button>
+                        )}
                     </article>
                   ))}
                   {replacementPhoto && (

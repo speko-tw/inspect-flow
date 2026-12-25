@@ -305,6 +305,34 @@ def verify_renderer_watermark(output: Path) -> None:
     )
 
 
+def verify_photo_page_count(output: Path) -> None:
+    """照片排滿一頁以上時，預覽與正式檔的頁數必須相同（#1294）。"""
+    for photos in (3, 7):
+        pages = {}
+        for preview in (True, False):
+            name = f"photos-{photos}-{'preview' if preview else 'formal'}"
+            docx = render_sample(preview=preview, photos=photos)
+            pdf = output / f"{name}.pdf"
+            pdf.write_bytes(convert_docx_to_pdf(docx, preview=preview))
+            text = _run("pdftotext", "-layout", str(pdf), "-")
+            pages[preview] = len([p for p in text.split("\f") if p.strip()])
+        assert pages[True] == pages[False], (photos, pages)
+        print(f"PASS {photos} photos: preview and formal {pages[True]} pages")
+
+
+def verify_many_photos_on_one_point(output: Path) -> None:
+    """一個項次很多照片時，簽名欄仍和檢查表在同一頁（#1294）。"""
+    docx = render_sample(preview=False, photos=30, on_one_point=True)
+    pdf = output / "one-point-30-photos.pdf"
+    pdf.write_bytes(convert_docx_to_pdf(docx))
+    text = _run("pdftotext", "-layout", str(pdf), "-")
+    first = text.split("\f")[0]
+    assert "檢查人員簽名" in first, first
+    # 欄位很窄，範圍會在「～」後換行。
+    assert "1～" in first and "2、" not in first, first
+    print("PASS 30 photos on one point: signatures stay on the first page")
+
+
 def main() -> None:
     """在 Docker 內嚴格驗收；工具、字型或轉檔缺失直接失敗。"""
     output = Path(sys.argv[1])
@@ -316,6 +344,8 @@ def main() -> None:
     for case in _CASES:
         verify_case(output, case)
     verify_renderer_watermark(output)
+    verify_photo_page_count(output)
+    verify_many_photos_on_one_point(output)
     try:
         convert_docx_to_pdf(b"not a DOCX")
     except PdfConversionError as error:

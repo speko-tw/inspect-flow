@@ -15,7 +15,14 @@ from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import Session
 
 from app.db.settings import get_database_url
-from app.models import Company, EvidenceVariant
+from app.models import (
+    Company,
+    EvidenceVariant,
+    Report,
+    ReportPhotoBlob,
+    ReportPhotoReference,
+    ReportTemplateVersion,
+)
 from app.storage import LocalStorage, Storage, get_storage_settings
 
 
@@ -28,6 +35,24 @@ def orphan_keys(session: Session, storage: Storage) -> Iterator[UUID]:
         for key in session.scalars(select(Company.logo_key))
         if key is not None
     )
+    # 與 integrity_report 相同範圍：正式雙檔、預覽、樣板、照片副本。
+    for column in (
+        Report.preview_docx_storage_key,
+        Report.preview_pdf_storage_key,
+        Report.issued_docx_storage_key,
+        Report.issued_pdf_storage_key,
+        ReportTemplateVersion.docx_storage_key,
+        ReportPhotoBlob.storage_key,
+        ReportPhotoReference.report_storage_key,
+    ):
+        query = select(column).where(column.is_not(None))
+        if column is ReportTemplateVersion.docx_storage_key:
+            query = query.where(ReportTemplateVersion.removed_at.is_(None))
+        for value in session.scalars(query):
+            try:
+                referenced.add(UUID(str(value)))
+            except ValueError:
+                continue
     yield from (key for key in storage.iter_keys() if key not in referenced)
 
 

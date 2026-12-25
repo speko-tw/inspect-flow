@@ -16,7 +16,7 @@ from app.services.audit import record_audit_event
 from app.services.companies import lock_company_for_mutation
 from app.services.logo_images import LogoImageError, normalize_logo_image
 from app.services.operator import get_current_operator
-from app.services.storage_guard import guarded
+from app.services.storage_guard import deletion_guard
 from app.storage import LocalStorage, Storage, get_storage_settings
 
 LOGO_MAX_BYTES = 2 * 1024 * 1024
@@ -84,8 +84,24 @@ def normalize_logo(content: bytes) -> bytes:
         raise InvalidProfileFieldError("logo", code) from exc
 
 
-@guarded
 def replace_logo(
+    session: Session,
+    company: Company,
+    content: bytes | None,
+    *,
+    storage: Storage | None = None,
+) -> Company:
+    """換 Logo：先結束交易再等儲存鎖，鎖內才做實際替換。
+
+    登入檢查等守門已在請求交易裡寫過資料；SQLite 只有一把寫鎖，帶著
+    寫入交易等備份的鎖，會讓全系統的寫入一起卡住（#1271）。
+    """
+    session.commit()
+    with deletion_guard():
+        return _replace_logo_locked(session, company, content, storage=storage)
+
+
+def _replace_logo_locked(
     session: Session,
     company: Company,
     content: bytes | None,

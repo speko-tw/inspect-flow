@@ -80,7 +80,12 @@ def guard_project_write(
         # 不透過生命週期錯誤洩露其他專案資源是否存在。
         return
     try:
-        require_project_writable(db, project_id, report=report)
+        require_project_writable(
+            db,
+            project_id,
+            report=report,
+            companies=route_path.endswith("/companies"),
+        )
     except LifecycleError as exc:
         raise lifecycle_api_error(exc) from exc
     cancel_pending_removal(db, project_id)

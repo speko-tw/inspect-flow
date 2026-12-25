@@ -9,22 +9,17 @@ import { formatInspectionStandard } from '../../ui/inspectionStandard'
 import { revealElement } from '../../ui/reveal'
 import { listOfficePhotos, type OfficePhoto } from '../evidence/api'
 import type { InspectionTask } from '../planning/api'
-import {
-  getResults,
-  readHistory,
-  type Correction,
-  type Point,
-  type Result,
-  type ResultSheet,
-} from './api'
+import { getResults, type Point, type Result, type ResultSheet } from './api'
 import { ResultBadges } from './ResultBadges'
 import { ResultEditor, type ResultNavigation } from './ResultEditor'
 import {
   CorrectionHistory,
   FollowUpHistory,
+  HistoryLoadStatus,
   ResultPhotos,
   timeText,
 } from './ResultHistory'
+import { useResultHistory } from './useResultHistory'
 import './OfficeResultsPage.css'
 
 type Props = ResultNavigation & {
@@ -34,6 +29,8 @@ type Props = ResultNavigation & {
   canRead: boolean
   canFollowUp: boolean
   canCorrect: boolean
+  /** CMV-R16：作廢結果與更正紀錄，專案查核人員以上才為真。 */
+  canReadHistory: boolean
   canReadPhotos: boolean
 }
 type Filter = 'all' | 'issues' | 'PASS' | 'FAIL' | 'NA' | 'open' | 'recheck'
@@ -117,13 +114,12 @@ function ResultsContent({
   taskPath,
   canFollowUp,
   canCorrect,
+  canReadHistory,
   canReadPhotos,
   navigationGuard,
   onDirtyChange,
 }: Props) {
   const [sheet, setSheet] = useState<ResultSheet | null>(null)
-  const [voided, setVoided] = useState<Result[]>([])
-  const [corrections, setCorrections] = useState<Correction[]>([])
   const [photos, setPhotos] = useState<OfficePhoto[]>([])
   const [error, setError] = useState('')
   const [photoError, setPhotoError] = useState(false)
@@ -136,18 +132,15 @@ function ResultsContent({
   const [notice, setNotice] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
   const savedNoticeReveal = useRef(false)
+  const history = useResultHistory(task.id, canReadHistory, version)
+  const voided = history.entries?.voided ?? []
+  const corrections = history.entries?.corrections ?? []
   useEffect(() => {
     let active = true
-    void Promise.all([
-      getResults(task.id),
-      readHistory<Result>(`/inspection-tasks/${task.id}/voided-results`),
-      readHistory<Correction>(`/inspection-tasks/${task.id}/corrections`),
-    ]).then(
-      ([results, old, history]) => {
+    void getResults(task.id).then(
+      (results) => {
         if (active) {
           setSheet(results)
-          setVoided(old)
-          setCorrections(history)
           setError('')
           setLoadedVersion(version)
         }
@@ -200,10 +193,12 @@ function ResultsContent({
     (point) => point.result?.follow_up?.status === 'IMPROVED',
   ).length
   const awaiting = points.filter((point) => !point.result).length
+  // 作廢紀錄讀取失敗時無法確認是不是舊任務，不下定論。
   const legacy =
     task.status === 'COMPLETED' &&
     !points.some((point) => point.result) &&
-    !voided.length
+    !voided.length &&
+    !history.failure
   const writable = task.status === 'COMPLETED' && !task.plan.archived
 
   function visible(point: Point, recheck: boolean): boolean {
@@ -360,10 +355,13 @@ function ResultsContent({
               </section>
             )
           })}
-          <CorrectionHistory
-            entries={corrections}
-            fields={points.flatMap((point) => point.measurement_fields)}
-          />
+          {canReadHistory && <HistoryLoadStatus history={history} />}
+          {history.entries && (
+            <CorrectionHistory
+              entries={corrections}
+              fields={points.flatMap((point) => point.measurement_fields)}
+            />
+          )}
           {!!voided.length && (
             <details>
               <summary>作廢的舊結果（已作廢）</summary>
@@ -394,7 +392,9 @@ function ResultsContent({
             <p>目前標準：{currentStandard(task, selection)}</p>
             {!selection.point.result && selection.item.needs_reinspection && (
               <Notice variant="info" autoReveal={false}>
-                標準已變更，等待現場補查；舊判定保留在作廢的舊結果。
+                {canReadHistory
+                  ? '標準已變更，等待現場補查；舊判定保留在作廢的舊結果。'
+                  : '標準已變更，等待現場補查。'}
               </Notice>
             )}
             {selection.point.result ? (
@@ -433,11 +433,14 @@ function ResultsContent({
                 version={version}
               />
             )}
-            <CorrectionHistory
-              entries={corrections.filter(
-                (entry) => entry.target_id === selection.point.point_id,
-              )}
-            />
+            {canReadHistory && <HistoryLoadStatus history={history} />}
+            {history.entries && (
+              <CorrectionHistory
+                entries={corrections.filter(
+                  (entry) => entry.target_id === selection.point.point_id,
+                )}
+              />
+            )}
             {voided.some(
               (result) => result.point_id === selection.point.point_id,
             ) && (

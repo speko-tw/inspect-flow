@@ -5,6 +5,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react'
+import { settledState } from '../projectHome/routeOrigin'
 import {
   Link,
   useLocation,
@@ -156,8 +157,11 @@ export default function ProjectZonesPage({
 
   useEffect(() => {
     if (isAddPage || !zoneNotice) return
-    navigate(location.pathname, { replace: true, state: null })
-  }, [isAddPage, location.pathname, navigate, zoneNotice])
+    navigate(location.pathname, {
+      replace: true,
+      state: settledState(location.state),
+    })
+  }, [isAddPage, location.pathname, location.state, navigate, zoneNotice])
 
   useEffect(() => {
     if (!createdNotice) return
@@ -241,7 +245,10 @@ export default function ProjectZonesPage({
     setServerNameError('')
     setCreatedNotice(null)
     if (zoneNotice) {
-      navigate(location.pathname, { replace: true, state: null })
+      navigate(location.pathname, {
+        replace: true,
+        state: settledState(location.state),
+      })
     }
   }
 

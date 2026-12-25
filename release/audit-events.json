@@ -64,12 +64,68 @@
       "conditions": []
     },
     {
+      "event_type": "report.issued",
+      "entity_type": "report",
+      "description": "報告正式雙檔驗證後核發，與照片引用及狀態同交易。",
+      "fields": [
+        "before.status",
+        "after.status"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.superseded",
+      "entity_type": "report",
+      "description": "僅新版核發成功時，同交易將前一核發版標為被取代。",
+      "fields": [
+        "before.status",
+        "after.status"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.revision_created",
+      "entity_type": "report",
+      "description": "由現行核發版建立新版草稿，不提前取代舊版；不記錄修訂說明內容。",
+      "fields": [
+        "after.predecessor_id",
+        "after.revision"
+      ],
+      "conditions": []
+    },
+    {
       "event_type": "report.draft_discarded",
       "entity_type": "report",
       "description": "捨棄未核發草稿；釋放草稿引用，預設配號高水位不回退。",
       "fields": [
         "before.status",
         "after.status"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.template_updated",
+      "entity_type": "report",
+      "description": "全域報告樣板名稱或說明更新；僅記實際異動欄位，不影響既有報告快照。",
+      "fields": [
+        "before.name",
+        "before.description",
+        "after.name",
+        "after.description",
+        "after.changed_fields"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.template_version_removed",
+      "entity_type": "report",
+      "description": "未啟用報告樣板版本移除並建立 tombstone；記錄當時的樣板名稱、版次、重綁版本與未核發報告數。replacement_version_id 可為 JSON null，表示無替代啟用版且零份待重綁。",
+      "fields": [
+        "after.template_id",
+        "after.template_name",
+        "after.version",
+        "after.replacement_version_id",
+        "after.affected_report_count"
       ],
       "conditions": []
     },
@@ -103,6 +159,20 @@
         "before.state",
         "after.state",
         "after.reason"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "project.updated",
+      "entity_type": "project",
+      "description": "專案相關公司真正變更時，同交易記錄角色到公司識別與當時名稱的前後映射及集合修訂；無變更不寫事件。",
+      "fields": [
+        "before.companies",
+        "after.companies",
+        "before.company_revision",
+        "after.company_revision",
+        "before.company_names",
+        "after.company_names"
       ],
       "conditions": []
     }

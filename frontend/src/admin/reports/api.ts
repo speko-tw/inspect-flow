@@ -114,6 +114,12 @@ export interface ReportAttempt {
 /** 已保存的報告；重新整理與跨頁接續以此為準。 */
 export interface ReportRecord {
   id: string
+  series_id?: string
+  current_revision_label?: string | null
+  has_working_revision?: boolean
+  issued_at?: string | null
+  issued_by_name?: string | null
+  revision_note?: string | null
   name: string | null
   status: string
   document_number: string
@@ -124,8 +130,10 @@ export interface ReportRecord {
   /** 列表「內容」欄：已收錄的項目與照片數。 */
   content?: { items: number; photos: number }
   updated_at?: string | null
-  /** 預覽過期時一句話說明是表單或查核資料改過。 */
+  /** 預覽過期時一句話說明是表單、查核資料改過或系統已更新。 */
   change_summary?: string | null
+  /** 預覽由舊版系統產生（#1270）；不得說成有人改過資料。 */
+  system_updated?: boolean
 }
 
 /** 已存勾選與目前查核資料的落差；blocking 的會擋下產生。 */
@@ -136,6 +144,26 @@ export interface SelectionIssue {
   count: number
   blocking: boolean
   message: string
+}
+
+/** 來源內容的識別；一律是目前來源的識別。 */
+export type SelectionSource = Pick<
+  ReportSelectionEntry,
+  'selection_type' | 'source_record_id'
+>
+
+/** RPT-R12：已存勾選對照目前來源後，挑選頁需要知道的差異。 */
+export interface SelectionReview {
+  /** 沒有勾選紀錄、但上次確認時就看得到的內容，視為刻意不收。 */
+  not_collected: SelectionSource[]
+  /** 上次確認後才出現、還沒決定要不要收錄的內容。 */
+  new_sources: SelectionSource[]
+  /** 重新查核後判定不同的項次，不論目前有沒有收錄。 */
+  judgment_changes: {
+    point_id: string
+    before: 'PASS' | 'FAIL' | 'NA'
+    after: 'PASS' | 'FAIL' | 'NA'
+  }[]
 }
 
 /** 表單可編欄位來自樣板；`where` 說明印在哪裡，`choices` 表示單選。 */
@@ -154,13 +182,26 @@ export interface ReportAttemptRow extends ReportAttempt {
 
 /** 表單可編欄位來自樣板；來源查核資料另以 coverage 唯讀呈現。 */
 export interface ReportDetail extends ReportRecord {
+  issued_downloads?: { docx: string | null; pdf: string | null }
+  review_counts?: {
+    items: number
+    points: number
+    photos: number
+    nonconforming: number
+  }
+  can_issue?: boolean
+  can_read_history?: boolean
+  managers?: string[]
   text_fields: Record<string, string>
   default_name?: string
   /** 範圍改變後的新預設名稱；已套用或選過「保留」就是 null。 */
   name_proposal?: string | null
   defaults: Record<string, string>
   form_revision: number
+  /** 已存的勾選，識別已對回目前來源。 */
   selections: ReportSelectionEntry[]
+  /** 已核發版不再對照來源，為 null。 */
+  selection_review?: SelectionReview | null
   downloads: { docx: string | null; pdf: string | null }
   coverage: {
     id: string
@@ -170,6 +211,8 @@ export interface ReportDetail extends ReportRecord {
     location_text: string | null
     completed_at: string | null
     eligible?: boolean
+    /** 任務的檢查層級；二級（spot_check）報告目前沿用一級格式。 */
+    inspection_level?: string
   }[]
   preview_form: {
     name?: string | null
@@ -185,6 +228,10 @@ export interface ReportDetail extends ReportRecord {
   attempts?: ReportAttemptRow[]
   snapshot_id?: string | null
   snapshot_sha256?: string | null
+  /** 這份報告用的樣板；已核發的以當時記錄的名稱與版次為準。 */
+  template_name?: string | null
+  template_version?: number | null
+  template_is_builtin?: boolean
 }
 
 /** 以 cursor 續接報告列表，不在前端全量分頁。 */
@@ -205,10 +252,14 @@ export function getReport(projectId: string, reportId: string) {
 export function createReportDraft(
   projectId: string,
   selections: ReportSelectionEntry[],
+  templateVersionId?: string,
 ) {
   return request<ReportRecord>(`/projects/${projectId}/reports`, {
     method: 'POST',
-    body: JSON.stringify({ selections }),
+    body: JSON.stringify({
+      selections,
+      ...(templateVersionId ? { template_version_id: templateVersionId } : {}),
+    }),
   })
 }
 
@@ -310,14 +361,70 @@ export function applyDefaultNumber(
   )
 }
 
-/** 輸入完成後檢查視覺重複；此查詢不保留編號。 */
+/**
+ * 輸入完成後檢查視覺重複；此查詢不保留編號。
+ * same_serial_number：只有前綴或樓層不同、流水號相同的既有編號，
+ * 只供提醒（RPT-R10）。
+ */
 export function checkDocumentNumber(
   projectId: string,
   reportId: string,
   value: string,
 ) {
-  return request<{ conflict: boolean; document_number: string | null }>(
+  return request<{
+    conflict: boolean
+    document_number: string | null
+    same_serial_number: string | null
+  }>(
     `/projects/${projectId}/reports/${reportId}/document-number:check?` +
       new URLSearchParams({ value }),
+  )
+}
+
+/** 核發只接受畫面核對過的預覽識別。 */
+export function issueReport(
+  projectId: string,
+  reportId: string,
+  expected_snapshot_id: string,
+) {
+  return request(`/projects/${projectId}/reports/${reportId}:issue`, {
+    method: 'POST',
+    body: JSON.stringify({ expected_snapshot_id }),
+  })
+}
+
+/** 從現行版出新版；修訂說明只存在新版上。 */
+export function reviseReport(
+  projectId: string,
+  reportId: string,
+  revision_note: string,
+) {
+  return request<{ report_id: string }>(
+    `/projects/${projectId}/reports/${reportId}:revise`,
+    { method: 'POST', body: JSON.stringify({ revision_note }) },
+  )
+}
+
+/** 同系列歷史列；舊版的核發姓名與說明不可變。 */
+export interface ReportVersion {
+  report_id: string
+  revision: number
+  revision_letter: string
+  status: string
+  issued_by_name: string | null
+  issued_at: string | null
+  revision_note: string | null
+  is_current: boolean
+}
+
+/** 版次歷史有界分頁；查閱人員不呼叫此入口。 */
+export function reportHistory(
+  projectId: string,
+  reportId: string,
+  cursor?: string,
+) {
+  const query = cursor ? `?${new URLSearchParams({ cursor })}` : ''
+  return request<{ items: ReportVersion[]; next_cursor: string | null }>(
+    `/projects/${projectId}/reports/${reportId}/history${query}`,
   )
 }

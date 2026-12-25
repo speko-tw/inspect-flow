@@ -418,7 +418,10 @@ def _key_is_referenced(session: Session, key: UUID) -> bool:
             select(1).where(ReportPhotoReference.report_storage_key == value)
         ),
         exists(
-            select(1).where(ReportTemplateVersion.docx_storage_key == value)
+            select(1).where(
+                ReportTemplateVersion.docx_storage_key == value,
+                ReportTemplateVersion.removed_at.is_(None),
+            )
         ),
         exists(select(1).where(Company.logo_key == key)),
         exists(select(1).where(EvidenceVariant.storage_key == key)),

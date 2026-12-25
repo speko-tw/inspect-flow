@@ -69,6 +69,8 @@ describe('SUP-AC18：手冊首頁', () => {
       'page-people-companies',
       'page-template-library',
       'page-overdue-email',
+      'page-report-templates',
+      'page-incoming-and-install',
     ])
     expect(manual.filter((page) => page.draft)).toEqual([])
     const tabs = screen.getByRole('navigation', { name: '說明分頁' })
@@ -103,7 +105,7 @@ describe('SUP-AC18：手冊首頁', () => {
       within(toc)
         .getAllByRole('heading', { level: 3 })
         .map((h) => h.textContent),
-    ).toEqual(['A 開始使用', 'B 角色入門', 'C 頁面說明'])
+    ).toEqual(['A 開始使用', 'B 角色入門', 'C 頁面說明', 'D 名詞與狀態'])
     const publishedLinks = within(toc)
       .getAllByRole('link')
       .map((link) => link.getAttribute('href'))
@@ -119,10 +121,12 @@ describe('SUP-AC18：手冊首頁', () => {
       '/support/manual/page-people-companies',
       '/support/manual/page-template-library',
       '/support/manual/page-overdue-email',
+      '/support/manual/page-report-templates',
+      '/support/manual/page-incoming-and-install',
     ])
   })
 
-  it('Q&A 清單依分類列出十三則', async () => {
+  it('Q&A 清單依分類列出十六則', async () => {
     await renderAt('/support/faq')
     await screen.findByRole('heading', { level: 1, name: '常見問題 Q&A' })
     expect(
@@ -132,7 +136,7 @@ describe('SUP-AC18：手冊首頁', () => {
       screen
         .getAllByRole('link')
         .filter((a) => a.getAttribute('href')?.startsWith('/support/faq/')),
-    ).toHaveLength(13)
+    ).toHaveLength(16)
   })
 })
 
@@ -257,7 +261,7 @@ describe('試用回饋：目錄狀態與手機表格語意', () => {
       selector: 'summary',
     })
     const details = summary.closest('details')!
-    expect(details.querySelectorAll('nav a')).toHaveLength(10)
+    expect(details.querySelectorAll('nav a')).toHaveLength(12)
     expect(summary).toHaveAttribute('aria-expanded', 'false')
     expect(within(summary).getByText('點選展開')).toBeInTheDocument()
     details.open = true

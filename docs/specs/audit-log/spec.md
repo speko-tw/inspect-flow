@@ -213,7 +213,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | 事件代碼 | 什麼時候寫 | `entity_type` | `before` | `after` |
 |---|---|---|---|---|
 | `project.created` | 新增專案且指定啟用中的專案經理，與該初始成員加入事件在同一交易；任一失敗全回滾 | `project` | 空值 | `project_code`、`name`、`company_role`、`manager_user_id` |
-| `project.updated` | 修改專案基本欄位（DOM-R66）；沒有變動不寫；改本公司角色（DOM-R76）沿用此事件，不另登記 | `project` | 有變動的欄位（含 `company_role`） | 同左；`company_role` 有變動時另含 `company_role_change_reason`（原因） |
+| `project.updated` | 修改專案基本欄位（DOM-R66）；沒有變動不寫；改本公司角色（DOM-R76）沿用此事件，不另登記 | `project` | 有變動的欄位（含 `company_role`）；相關公司變更另含 `companies`（角色到公司識別）、`company_names`（角色到當時公司名稱）及 `company_revision` | 同左；相關公司的名稱快照不隨主檔改名／刪除更新，畫面按角色顯示改前、改後名稱，修訂及識別僅供技術細節；`company_role` 有變動時另含 `company_role_change_reason`（原因） |
 | `project_member.assignment_denied` | 未符合固定角色／經理保護而被拒絕的角色指派或修改，依ALG-R28記錄獨立交易安全事件；不使用外部可用／可指派旗標 | `project_member` | 空值 | `project_id`、`user_id`、企圖指定的固定 `role`、`reason`（`self_role_change`、`manager_protected`、`self_assignment`、`self_created_account`）；移出被拒時 `role` 為空值 |
 
 - project_member.assignment_denied 與 user.management_right_grant_denied 是 ALG-R14「拒絕不留成功紀錄」的安全事件例外，依ALG-R28獨立交易保存；一般狀態／輸入拒絕不變造為成功事件。舊 module_permission.grant_denied 只保留歷史讀取。
@@ -560,3 +560,17 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 #1088 退役工項類別事件產生器與事件目錄登記（`company.work_categories_updated`、`work_category.created`、`work_category.updated`、`work_category.deleted`），不修改或刪除既有 audit rows（AuditLog 仍為 append-only）。歷史 `event_type` 仍由 API 作字串讀取；前端對沒有事件標籤的舊事件沿既有未知事件 fallback 顯示「其他操作」，未登記的 payload 欄位沿既有行為不顯示。承接工項的變更沿用 `company.vendor_profile_updated`，同交易記錄有變動的 `work_scope` 前後值，清空值為 null，無變更不寫。來源：[Issue #1088](https://github.com/speko-tw/inspect-flow/issues/1088)。
 
 - 規格澄清（[#1196](https://github.com/speko-tw/inspect-flow/issues/1196)）：新增 ALG-R38、ALG-AC41，明定稽核查詢頁白話區須列出每種事件的業務欄位並轉成白話值，不認得的代碼與識別碼不外露，「對象」欄只在有名稱快照時補名稱；不新增事件、不改後端欄位。
+
+## 報告核發與新版事件（R4）
+
+依 RPT-R14～R16、ALG-R07～R09／R14 登記，三項均為 `project_scoped=true`、`entity_type=report`，與業務變更同交易；拒絕或回滾不寫成功事件。操作者與 UTC 時間由共用入口保存，不記文件內容或修訂說明全文。
+
+| 事件代碼 | 寫入時機 | before | after |
+|---|---|---|---|
+| `report.issued` | 正式雙檔驗證與來源 CAS 成功後核發 | status=PENDING_ISSUE | status=ISSUED |
+| `report.superseded` | 新版核發成功，同交易取代前版；entity_id 為前版 | status=ISSUED | status=SUPERSEDED |
+| `report.revision_created` | 由現行核發版建立新版草稿；entity_id 為新版 | null | predecessor_id、revision |
+| `report.template_updated` | 全域報告樣板名稱或說明變更；entity_id 為樣板 | name、description | name、description、changed_fields |
+| `report.template_version_removed` | 未啟用樣板版本建立移除 tombstone；entity_id 為版本 | null | template_id、template_name、version、replacement_version_id（可空）、affected_report_count |
+
+契約同步 `release/audit-events.json`，由報告 API 與公開稽核契約測試驗證。

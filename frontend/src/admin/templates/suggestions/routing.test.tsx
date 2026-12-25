@@ -223,7 +223,7 @@ describe('管理外殼註冊', () => {
       return
     }
     expect(
-      await screen.findByRole('heading', { name: '查核範本' }),
+      await screen.findByRole('heading', { name: '查核項目' }),
     ).toBeVisible()
     expect(Boolean(screen.queryByRole('link', { name: '範本' }))).toBe(nav)
     expect(screen.getByRole('navigation', { name: '範本頁籤' })).toBeVisible()

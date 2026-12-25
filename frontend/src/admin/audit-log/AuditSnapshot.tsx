@@ -1,8 +1,11 @@
+import { RELATED_COMPANY_ROLES } from '../projects/projectCompaniesApi'
 import permissionCodeContract from '../../permissionCodeContract'
 
 // T13：只解讀事件目錄的常用欄位；不猜不認得的識別碼或歷史名稱。
 const FIELD_LABELS: Record<string, string> = {
   planned_completion_date: '預定查完日',
+  companies: '專案相關公司',
+  company_revision: '公司設定修訂',
   role_ids: '專案角色（舊制）',
   role: '專案角色',
   from_role: '交棒者的角色',
@@ -91,6 +94,10 @@ const FIELD_LABELS: Record<string, string> = {
   restored_project_ids: '恢復的專案',
   removed_project_ids: '移出的專案',
   cleared_task_ids: '清除指派的任務',
+  description: '說明',
+  template_name: '樣板名稱',
+  version: '版次',
+  affected_report_count: '改用其他版本的未核發報告份數',
 }
 const VALUE_LABELS: Record<string, string> = {
   ACTIVE: '進行中',
@@ -403,20 +410,31 @@ export function AuditChanges({
   }
   const previous = flatten(record(before))
   const current = flatten(record(after))
+  // 稽核保存當時名稱；不查現在的公司主檔，避免改名後覆蓋歷史。
+  if (eventType === 'project.updated') {
+    for (const [role] of RELATED_COMPANY_ROLES) {
+      previous[`company_names.${role}`] = record(previous.company_names)[role]
+      current[`company_names.${role}`] = record(current.company_names)[role]
+    }
+  }
   const keys = [
     ...new Set([...Object.keys(previous), ...Object.keys(current)]),
   ]
   const rows = keys
     .filter(
       (key) =>
-        FIELD_LABELS[leafField(key)] &&
+        (key.startsWith('company_names.') ||
+          (key !== 'company_revision' && FIELD_LABELS[leafField(key)])) &&
         canonical(previous[key]) !== canonical(current[key]),
     )
     .map((key) => ({
       key,
-      label:
-        eventType === 'template_suggestion.returned' &&
-        leafField(key) === 'reason'
+      label: key.startsWith('company_names.')
+        ? (RELATED_COMPANY_ROLES.find(
+            ([role]) => key === `company_names.${role}`,
+          )?.[1] ?? '公司')
+        : eventType === 'template_suggestion.returned' &&
+            leafField(key) === 'reason'
           ? '退回原因'
           : FIELD_LABELS[leafField(key)],
       before: readable(previous[key], leafField(key), lookup, eventType),

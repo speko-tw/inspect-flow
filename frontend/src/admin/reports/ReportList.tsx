@@ -4,7 +4,7 @@ import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
 import type { ReportRecord } from './api'
 import { ARCHIVED_MESSAGE } from './errors'
-import { formatContent, formatTime, STATUS_LABELS } from './format'
+import { formatContent, formatTime, statusLabel } from './format'
 
 const DISCARDABLE = ['DRAFT', 'PENDING_ISSUE', 'EXPIRED']
 
@@ -40,11 +40,6 @@ export function ReportList({
     <>
       {message && <Notice variant="success">{message}</Notice>}
       {archived && <p className="report-readonly">{ARCHIVED_MESSAGE}</p>}
-      {!archived && !canGenerate && records.length > 0 && (
-        <p className="report-readonly">
-          你可以查看報告與下載預覽；新增或修改報告需要專案管理人開通。
-        </p>
-      )}
       <ul className="report-records">
         {records.map((record) => {
           const draft = canGenerate && record.status === 'DRAFT'
@@ -59,7 +54,15 @@ export function ReportList({
                 </p>
               </div>
               <div data-label="狀態">
-                <span>{STATUS_LABELS[record.status] ?? record.status}</span>
+                <span>{statusLabel(record)}</span>
+                {record.current_revision_label &&
+                  record.has_working_revision &&
+                  !['SUPERSEDED', 'CANCELLED'].includes(record.status) && (
+                    <p className="report-row-note">
+                      版次 {record.current_revision_label}{' '}
+                      仍是現行版；新版草稿核發後才會取代。
+                    </p>
+                  )}
                 {record.change_summary && (
                   <p className="report-row-note">{record.change_summary}</p>
                 )}
@@ -98,7 +101,10 @@ export function ReportList({
                   >
                     <p>
                       {record.name ?? record.document_number}
-                      ：預覽將無法下載，編號也不會回收。
+                      ：預覽將無法下載。
+                      {record.revision === 1
+                        ? '初版會釋放文件編號；流水號不會倒退。'
+                        : '原報告繼續保留文件編號；流水號不會倒退。'}
                     </p>
                     {discardError && (
                       <Notice variant="error">{discardError}</Notice>

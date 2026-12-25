@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 from copy import deepcopy
+from datetime import UTC, datetime
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -113,7 +114,12 @@ def world():
                 "id": "item-1",
                 "title": "DEMO 項目",
                 "task_name": "DEMO 任務一",
-                "actual_inspector": "合成檢查員",
+                # #1264：新快照的檢查人員（代登時另有登錄者）。
+                "inspector": {
+                    "name": "合成檢查員",
+                    "proxy": True,
+                    "recorder_name": "合成登錄者",
+                },
                 "location_text": "示範位置",
                 "completed_at": "2026-12-14T01:00:00Z",
                 "points": points,
@@ -316,6 +322,122 @@ def test_preview_watermark_revision_and_page_field(world):
     )
 
 
+def test_many_photos_of_one_point_are_listed_as_ranges(world):
+    """一個項次很多照片時縮寫連號，內建與自訂樣板寫法相同。
+
+    一個一行直排會讓這一列撐滿整頁，把簽名欄擠到後面。
+    """
+    model, images = world
+    item = model["inspection_items"][0]
+    detail = next(p for p in item["photos"] if not p["is_overview"])
+    linked = {1, 3, *range(7, 31)}
+    item["photos"] = [
+        {
+            **detail,
+            "id": f"photo-{number}",
+            "point_ids": ["point-1" if number in linked else "point-2"],
+        }
+        for number in range(1, 31)
+    ]
+    builtin = Document(
+        BytesIO(render_report_docx(model, photo_bytes=images, preview=False))
+    )
+    cells = [
+        row.cells[-1].text
+        for table in builtin.tables
+        for row in table.rows
+        if len(row.cells) == 7 and row.cells[0].text in {"1", "2"}
+    ]
+    assert cells == ["1、3、7～30", "2、4～6"]
+
+    document = Document()
+    document.add_paragraph("{{工程名稱}} {{文件編號}}")
+    cell = document.add_table(rows=1, cols=1).cell(0, 0)
+    cell.text = "{{#項次}}{{項次照片編號}}{{/項次}}"
+    template = _save(document)
+    model["template_version"]["mapping"] = _mapping(template)
+    custom = Document(
+        BytesIO(
+            render_report_docx(
+                model,
+                photo_bytes=images,
+                template_docx=template,
+                preview=False,
+            )
+        )
+    )
+    assert [row.cells[0].text for row in custom.tables[0].rows][:2] == cells
+
+
+def test_builtin_result_choices_share_one_alignment(world):
+    """「符合、不符合、不適用」三行的方框要對齊，不能只有第一行置中。"""
+    model, images = world
+    document = Document(
+        BytesIO(render_report_docx(model, photo_bytes=images, preview=False))
+    )
+    cells = [
+        cell
+        for table in document.tables
+        for row in table.rows
+        for cell in row.cells
+        if [p.text[2:] for p in cell.paragraphs]
+        == ["符合", "不符合", "不適用"]
+    ]
+    assert cells
+    for cell in cells:
+        assert len({p.alignment for p in cell.paragraphs}) == 1
+
+
+def _header_shapes(content: bytes) -> list[list[str]]:
+    """各頁首依序有哪些段落與表格；多一段就會多占一行。"""
+    document = Document(BytesIO(content))
+    section = document.sections[0]
+    return [
+        [child.tag.rpartition("}")[2] for child in header._element]
+        for header in (
+            section.header,
+            section.first_page_header,
+            section.even_page_header,
+        )
+    ]
+
+
+@pytest.mark.parametrize("header_text", [None, "{{工程名稱}}", "table"])
+def test_preview_watermark_takes_no_extra_line_in_the_header(
+    world, header_text
+):
+    """頁首變高會把每頁第三張照片擠到下一頁，預覽頁數就和正式檔不同。"""
+    model, images = world
+    template = None
+    if header_text is not None:
+        document = Document()
+        document.add_paragraph("{{工程名稱}} {{文件編號}}")
+        header = document.sections[0].header
+        if header_text == "table":
+            # 頁首只有表格、沒有獨立段落的樣板也常見。
+            header.add_table(1, 1, Cm(5)).cell(0, 0).text = "{{工程名稱}}"
+            header._element.remove(header.paragraphs[0]._p)
+        else:
+            header.paragraphs[0].text = header_text
+        template = _save(document)
+        model["template_version"]["mapping"] = _mapping(template)
+
+    def render(preview: bool) -> bytes:
+        return render_report_docx(
+            model, photo_bytes=images, template_docx=template, preview=preview
+        )
+
+    preview, formal = render(True), render(False)
+
+    assert _header_shapes(preview) == _header_shapes(formal)
+    headers = [
+        value
+        for name, value in _xml(preview).items()
+        if name.startswith("word/header")
+    ]
+    assert sum("InspectFlowPreviewWatermark" in value for value in headers) > 0
+
+
 @pytest.mark.parametrize(
     ("caption", "expected"),
     [
@@ -419,6 +541,102 @@ def test_two_template_mappings_split_runs_and_blank_signatures(world, reverse):
         assert document.paragraphs[0].text == "工程：DEMO 工程"
     else:
         assert document.tables[0].cell(0, 0).text == "DEMO 工程"
+
+
+def test_custom_template_inspector_fields_keep_their_meaning(world):
+    """#1264：{{檢查人員}} 仍是姓名；代登資訊另用 {{代登資訊}}。"""
+    model, images = world
+    document = Document()
+    document.add_paragraph("{{工程名稱}} {{文件編號}}")
+    row = document.add_table(rows=1, cols=3).rows[0]
+    row.cells[0].text = "{{#項次}}{{檢查人員}}"
+    row.cells[1].text = "{{代登資訊}}"
+    row.cells[2].text = "{{項次名稱}}{{/項次}}"
+    template = _save(document)
+    model["template_version"]["mapping"] = _mapping(template)
+    second = deepcopy(model["inspection_items"][0])
+    second["inspector"] = {
+        "name": "合成本人",
+        "proxy": False,
+        "recorder_name": "合成本人",
+    }
+    third = deepcopy(second)
+    third["inspector"] = {"name": None, "proxy": False, "recorder_name": None}
+    model["inspection_items"].extend([second, third])
+    raw = render_report_docx(
+        model, photo_bytes=images, template_docx=template, preview=False
+    )
+    rows = Document(BytesIO(raw)).tables[0].rows
+    texts = [(r.cells[0].text, r.cells[1].text) for r in rows]
+    # 每個項次一列；代登的人員欄只有姓名，標示在另一欄。
+    assert texts[0] == ("合成檢查員", "代登：合成登錄者")
+    assert texts[3] == ("合成本人", "")
+    assert texts[6] == ("（舊資料，未記錄）", "")
+
+
+def _properties(raw):
+    return Document(BytesIO(raw)).core_properties
+
+
+def test_builtin_properties_use_report_name_and_snapshot_time(world):
+    """#1264：標題用報告名稱；作者、說明清空；時間取快照且可重現。"""
+    model, images = world
+    model["generated_at"] = "2026-12-24T08:30:45.123456+00:00"
+    first = render_report_docx(model, photo_bytes=images, preview=False)
+    second = render_report_docx(model, photo_bytes=images, preview=False)
+    properties = _properties(first)
+    assert properties.title == "DEMO 文件"
+    assert properties.author == "" and properties.last_modified_by == ""
+    assert "python-docx" not in properties.comments
+    assert properties.created == datetime(2026, 12, 24, 8, 30, 45, tzinfo=UTC)
+    assert properties.modified == properties.created
+    # 重試同一快照必須得到相同的檔案（位元組相同）。
+    assert first == second
+    assert "DEMO 自主檢查表" not in _xml(first)["docProps/core.xml"]
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_retry_across_the_zip_clock_gives_identical_bytes(
+    world, monkeypatch, custom
+):
+    """RPT-R29：ZIP 封裝時間精度 2 秒；跨過 2 秒重試仍須位元組相同。"""
+    model, images = world
+    kwargs = {}
+    if custom:
+        template = _custom()
+        model["template_version"]["mapping"] = _mapping(template)
+        kwargs["template_docx"] = template
+    clock = {"now": 1_800_000_000.0}
+    # python-docx 以 zipfile 寫封裝，entry 時間取自 time.time()。
+    monkeypatch.setattr("zipfile.time.time", lambda: clock["now"])
+    first = render_report_docx(
+        model, photo_bytes=images, preview=False, **kwargs
+    )
+    clock["now"] += 10.0
+    second = render_report_docx(
+        model, photo_bytes=images, preview=False, **kwargs
+    )
+    assert first == second
+
+
+def test_builtin_title_falls_back_to_number_and_project(world):
+    model, images = world
+    model["report"]["name"] = None
+    raw = render_report_docx(model, photo_bytes=images, preview=False)
+    assert _properties(raw).title == "RPT-000001 DEMO 工程"
+
+
+def test_builtin_title_strips_control_characters_and_limits_length(world):
+    model, images = world
+    model["report"]["name"] = "甲\x00\x07乙\n丙\u2028丁" + "字" * 400
+    raw = render_report_docx(model, photo_bytes=images, preview=False)
+    title = _properties(raw).title
+    assert title.startswith("甲乙 丙 丁字")
+    assert len(title) == 200
+    assert not any(ord(c) < 32 or 127 <= ord(c) < 160 for c in title)
+    model["report"]["name"] = "\x00\x07  "
+    raw = render_report_docx(model, photo_bytes=images, preview=False)
+    assert _properties(raw).title == "RPT-000001 DEMO 工程"
 
 
 def test_untrusted_mapping_rejected(world):
@@ -555,7 +773,8 @@ def test_nested_row_blocks_stay_with_their_item(world):
     assert len(rows) == 3
     assert len(rows[0].cells[0].tables[0].rows) == 1
     assert rows[0].cells[0].tables[0].cell(0, 0).text == "第一項次的照片"
-    assert len(rows[1].cells[0].tables[0].rows) == 0
+    # 這個項次沒有照片：不留下沒有列的表格，Word 會當成檔案損壞。
+    assert rows[1].cells[0].tables == []
 
 
 @pytest.mark.parametrize(
@@ -806,9 +1025,11 @@ def test_builtin_layout_keeps_item_task_tables_and_photo_groups_separate(
         task_id="task-two",
         task_name="DEMO 任務二",
         title="DEMO 同項目不同任務",
-        actual_inspector="合成檢查員二",
         location_text="第二位置",
     )
+    # 更早產出的快照只有 actual_inspector：維持原樣，核發時不得悄悄改變。
+    del second["inspector"]
+    second["actual_inspector"] = "合成檢查員二"
     second["points"][0].update(
         id="point-two",
         sequence=1,

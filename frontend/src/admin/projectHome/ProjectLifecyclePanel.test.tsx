@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 import { ManagementApiError } from '../api'
 import ProjectLifecyclePanel from './ProjectLifecyclePanel'
+import { waitForFocus } from '../../testing/focus'
 
 const request = vi.hoisted(() => vi.fn())
 vi.mock('../api', async (original) => ({
@@ -35,7 +36,7 @@ it('先列影響、取消不寫入，確認時帶版本，連按只送一次', a
   fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
   await screen.findByText(/啟用成員 5 人/)
   expect(request).toHaveBeenCalledTimes(1)
-  expect(screen.getByRole('button', { name: '取消' })).toHaveFocus()
+  await waitForFocus(() => screen.getByRole('button', { name: '取消' }))
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   expect(request).toHaveBeenCalledTimes(1)
 
@@ -89,9 +90,17 @@ it('封存恢復到結案，空白原因不寫入，衝突時保留輸入與說�
   ).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '恢復專案' }))
   const reason = await screen.findByLabelText('恢復原因（必填）')
+  // #1295：封存要恢復兩次，按下去之前就要知道這次只回到「已結案」。
+  expect(
+    screen.getByText(
+      '恢復後會先回到「已結案」：查核資料仍只能查看，報告可以新增、產製與編修。要繼續查核，請再按一次「恢復專案」回到「進行中」。',
+    ),
+  ).toBeVisible()
+  // 未完成任務在封存時本來就不能填，不是這次恢復造成的。
+  expect(screen.queryByText(/結案後/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '恢復專案' }))
   expect(await screen.findByText('請填寫恢復原因。')).toBeVisible()
-  expect(reason).toHaveFocus()
+  await waitForFocus(reason)
   expect(request).toHaveBeenCalledTimes(1)
   fireEvent.change(reason, { target: { value: '  補辦報告  ' } })
   request.mockRejectedValueOnce(
@@ -213,3 +222,52 @@ it.each([
     expect(screen.getByRole('status')).toHaveTextContent(message)
   },
 )
+
+it('跨專案非成員的確認連結只進最小任務清單', async () => {
+  request.mockResolvedValueOnce({
+    state: 'ACTIVE',
+    revision: 1,
+    unfinished_task_count: 5,
+    member_count: 2,
+  })
+  render(
+    <MemoryRouter>
+      <ProjectLifecyclePanel
+        projectId="demo"
+        taskListPath="/overview/projects/demo/tasks"
+        onChanged={vi.fn()}
+      />
+    </MemoryRouter>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
+  expect(
+    await screen.findByRole('link', { name: '查看任務清單' }),
+  ).toHaveAttribute('href', '/overview/projects/demo/tasks')
+  expect(screen.queryByRole('link', { name: '查看這 5 筆任務' })).toBeNull()
+})
+
+it('R6：他人先改狀態時回傳stale結果，不當作本次寫入成功', async () => {
+  request.mockResolvedValueOnce({
+    state: 'CLOSED',
+    revision: 8,
+    unfinished_task_count: 1,
+    member_count: 2,
+  })
+  const changed = vi.fn()
+  render(
+    <MemoryRouter>
+      <ProjectLifecyclePanel
+        projectId="demo"
+        state="ACTIVE"
+        onChanged={changed}
+      />
+    </MemoryRouter>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
+  await waitFor(() =>
+    expect(changed).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'stale', state: 'CLOSED' }),
+    ),
+  )
+  expect(request).toHaveBeenCalledTimes(1)
+})

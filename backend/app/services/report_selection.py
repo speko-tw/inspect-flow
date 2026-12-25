@@ -29,6 +29,7 @@ from app.models import (
     Report,
     ReportSelection,
     ReportSnapshot,
+    ReportTemplateVersion,
     ResultMeasurement,
     TaskInspectionItem,
     TaskRequirementSnapshot,
@@ -41,7 +42,6 @@ from app.services.report_docx_values import TEXT_PATHS
 from app.services.report_numbering import has_control_text
 from app.services.report_selection_issues import (
     BACK_TO_SELECT,
-    ContentKey,
     SelectionIssue,
     find_selection_issues,
 )
@@ -50,8 +50,14 @@ from app.services.report_selection_resolve import (
     SourceLookup,
     persist_remap,
     resolve_selections,
-    seen_content_keys,
+    seen_content,
 )
+from app.services.report_selection_review import (
+    ContentKey,
+    SelectionReview,
+    review_selection,
+)
+from app.services.report_snapshot_format import is_current_format
 from app.services.report_state import edit_form
 
 ITEM = "inspection_item"
@@ -200,6 +206,7 @@ class SourceTree:
     lookup: SourceLookup | None = None
     resolution: Resolution | None = None
     issues: tuple[SelectionIssue, ...] = ()
+    review: SelectionReview = SelectionReview()
 
 
 def _stable_hash(value: object) -> str:
@@ -356,6 +363,7 @@ def load_source_tree(
             select(Evidence)
             .where(
                 Evidence.project_id == project_id,
+                Evidence.result_id.is_(None),
                 Evidence.task_inspection_item_id.in_(item_ids),
                 Evidence.deleted_at.is_(None),
                 Evidence.voided_at.is_(None),
@@ -662,11 +670,27 @@ def load_source_tree(
                     owner[1],
                     measurement.source_field_id,
                 )
-    seen_keys = (
-        seen_content_keys(db, item_ids, baseline)
-        if report_id is not None
-        else frozenset()
-    )
+    review = SelectionReview()
+    issues: tuple[SelectionIssue, ...] = ()
+    if report_id is not None:
+        review = review_selection(
+            items=serialized_items,
+            resolution=resolution,
+            baseline=baseline,
+            created={
+                **{point.id: point.created_at for point in points},
+                **{result.id: result.created_at for result in results},
+                **{m.id: m.created_at for m in measurements},
+                **{photo.id: photo.created_at for photo in evidence},
+            },
+            keys=content_keys,
+            seen=seen_content(db, item_ids, baseline),
+        )
+        issues = tuple(
+            find_selection_issues(
+                items=serialized_items, resolution=resolution, review=review
+            )
+        )
     return SourceTree(
         serialized_items,
         nodes,
@@ -675,23 +699,8 @@ def load_source_tree(
         revision_sources,
         lookup,
         resolution,
-        tuple(
-            find_selection_issues(
-                items=serialized_items,
-                resolution=resolution,
-                baseline=baseline,
-                keys=content_keys,
-                seen=seen_keys,
-                created={
-                    **{point.id: point.created_at for point in points},
-                    **{result.id: result.created_at for result in results},
-                    **{m.id: m.created_at for m in measurements},
-                    **{photo.id: photo.created_at for photo in evidence},
-                },
-            )
-        )
-        if report_id is not None
-        else (),
+        issues,
+        review,
     )
 
 
@@ -1042,11 +1051,58 @@ def ensure_selection_ready(db: Session, report: Report) -> None:
 
 
 @dataclass(frozen=True)
+class TemplateReplacement:
+    """報告原本用的樣板版本已移除，改接同一份樣板的使用中版本。"""
+
+    old_version: int
+    new_version: int
+    has_preview: bool
+
+
+@dataclass(frozen=True)
 class StaleInfo:
-    """預覽過期的兩種來源：表單改過，或查核資料改過。"""
+    """預覽過期的來源：表單或查核資料改過、樣板版本被移除，或系統更新了
+    快照格式。"""
 
     form_changed: bool
     data_changed: bool
+    template_replaced: TemplateReplacement | None = None
+    # #1270：格式不同時雜湊無法比較，不能推論資料有沒有改過。
+    system_updated: bool = False
+
+
+def _template_replacements(
+    db: Session, reports: Sequence[Report]
+) -> dict[UUID, TemplateReplacement]:
+    """移除版本時記在報告上的舊版次；沒有換版的一般情況不多查資料庫。"""
+    replaced = [
+        (report, old_version)
+        for report in reports
+        if (old_version := report.replaced_template_version) is not None
+        and report.status in {"DRAFT", "PENDING_ISSUE"}
+    ]
+    if not replaced:
+        return {}
+    versions = {
+        row.id: row.version
+        for row in db.execute(
+            select(
+                ReportTemplateVersion.id, ReportTemplateVersion.version
+            ).where(
+                ReportTemplateVersion.id.in_(
+                    {report.template_version_id for report, _ in replaced}
+                )
+            )
+        )
+    }
+    return {
+        report.id: TemplateReplacement(
+            old_version=old_version,
+            new_version=versions[report.template_version_id],
+            has_preview=report.snapshot_id is not None,
+        )
+        for report, old_version in replaced
+    }
 
 
 def detect_stale_previews(
@@ -1055,8 +1111,14 @@ def detect_stale_previews(
     """RPT-AC12：批次判定多份報告的來源與選取是否已過期。
 
     回傳每份有快照的草稿或待核發報告的過期原因，供列表說明
-    「表單改過」或「查核資料改過」；查詢數與報告數無關。
+    「表單改過」、「查核資料改過」或「系統已更新」；查詢數與報告數無關。
+    還沒產生過預覽的草稿只在樣板版本被移除時才有說明。
     """
+    replacements = _template_replacements(db, reports)
+    info = {
+        report_id: StaleInfo(False, False, change)
+        for report_id, change in replacements.items()
+    }
     candidates = [
         report
         for report in reports
@@ -1064,7 +1126,7 @@ def detect_stale_previews(
         and report.snapshot_id is not None
     ]
     if not candidates:
-        return {}
+        return info
     snapshot_ids = [report.snapshot_id for report in candidates]
     snapshots = db.scalars(
         select(ReportSnapshot).where(ReportSnapshot.id.in_(snapshot_ids))
@@ -1075,11 +1137,13 @@ def detect_stale_previews(
     )
     now = utc_now()
     changed = False
-    info: dict[UUID, StaleInfo] = {}
     for report in candidates:
         assert report.snapshot_id is not None
         snapshot = snapshots_by_id.get(report.snapshot_id)
-        data_changed = (
+        system_updated = snapshot is not None and not is_current_format(
+            snapshot.data_snapshot_json
+        )
+        data_changed = not system_updated and (
             snapshot is None
             or snapshot.source_revision_hash != hashes[report.id]
         )
@@ -1087,8 +1151,10 @@ def detect_stale_previews(
             form_changed=snapshot is not None
             and snapshot.form_revision != report.form_revision,
             data_changed=data_changed,
+            template_replaced=replacements.get(report.id),
+            system_updated=system_updated,
         )
-        if data_changed and not report.preview_stale:
+        if (data_changed or system_updated) and not report.preview_stale:
             report.preview_stale = True
             report.updated_at = now
             changed = True

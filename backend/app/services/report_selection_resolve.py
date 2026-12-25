@@ -295,20 +295,32 @@ def resolve_selections(
     return outcomes
 
 
-def seen_content_keys(
+@dataclass(frozen=True)
+class SeenContent:
+    """勾選最後儲存當時，使用者看得到的內容。"""
+
+    # (層級, 查核項目 id, 來源項次 id, 來源欄位 id 或 None)
+    keys: frozenset[tuple[str, UUID, UUID, UUID | None]] = frozenset()
+    # 當時有效的判定；用來說明重新查核後哪些項次改判。
+    judgments: Mapping[PointKey, str] = field(default_factory=dict)
+
+
+def seen_content(
     db: Session, item_ids: Sequence[UUID], baseline: datetime | None
-) -> frozenset[tuple[str, UUID, UUID, UUID | None]]:
+) -> SeenContent:
     """勾選最後儲存時（含）以前就存在的項次、結果與實測值自然鍵。
 
     為什麼：複查會換新的項次、結果與量測列，建立時間必然晚於勾選時間，
     但「項次 N」「某欄位的實測值」是使用者先前就看過、有權不收錄的內容。
     判斷「新增」要看自然鍵（項目＋來源項次＋來源欄位）先前有沒有出現過，
     不能只看新列的建立時間。作廢或被取代的舊列仍留在資料庫，可當歷史。
-    鍵的形狀：``(層級, 查核項目 id, 來源項次 id, 來源欄位 id 或 None)``。
+    當時的判定也一併帶回：完成後的更正不能改判定（CMV-R11），判定改變
+    只會是重新查核換了新列，所以作廢前的舊列就是使用者當時看到的判定。
     """
     if baseline is None or not item_ids:
-        return frozenset()
+        return SeenContent()
     seen: set[tuple[str, UUID, UUID, UUID | None]] = set()
+    judgments: dict[PointKey, str] = {}
     for item_id, point_id in db.execute(
         select(
             TaskRequirementSnapshot.task_inspection_item_id,
@@ -324,16 +336,20 @@ def seen_content_keys(
         )
     ):
         seen.add((POINT, item_id, point_id, None))
-    for item_id, point_id in db.execute(
+    for item_id, point_id, outcome, voided_at in db.execute(
         select(
             InspectionResult.task_inspection_item_id,
             InspectionResult.source_point_id,
+            InspectionResult.outcome,
+            InspectionResult.voided_at,
         ).where(
             InspectionResult.task_inspection_item_id.in_(item_ids),
             InspectionResult.created_at <= baseline,
         )
     ):
         seen.add((RESULT, item_id, point_id, None))
+        if voided_at is None or voided_at > baseline:
+            judgments[(item_id, point_id)] = outcome
     for item_id, point_id, field_id in db.execute(
         select(
             InspectionResult.task_inspection_item_id,
@@ -350,7 +366,7 @@ def seen_content_keys(
         )
     ):
         seen.add((MEASUREMENT, item_id, point_id, field_id))
-    return frozenset(seen)
+    return SeenContent(frozenset(seen), judgments)
 
 
 def persist_remap(db: Session, resolution: Resolution) -> None:

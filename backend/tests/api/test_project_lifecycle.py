@@ -153,11 +153,13 @@ def test_every_project_write_has_guard_and_inventory():
                 if not project_scoped
                 else "lifecycle"
                 if path.endswith("/lifecycle")
+                else "companies"
+                if path.endswith("/companies")
                 else "report"
                 if "reports" in path
                 else "inspection"
             )
-            if policy in {"inspection", "report"}:
+            if policy in {"inspection", "report", "companies"}:
                 assert has_guard(deps), f"{method} {path} missing guard"
             actual.append(dict(method=method, path=path, policy=policy))
     actual.sort(key=lambda row: (row["path"], row["method"]))
@@ -218,7 +220,7 @@ def test_inventory_writes_are_rejected_before_handlers(perm_world, state):
         )
         response = world.client("admin").request(row["method"], path, json={})
         code = response.json().get("error", {}).get("code")
-        if state == "CLOSED" and row["policy"] == "report":
+        if state == "CLOSED" and row["policy"] in {"report", "companies"}:
             assert code not in {
                 ErrorCode.PROJECT_CLOSED,
                 ErrorCode.PROJECT_ARCHIVED,
@@ -228,7 +230,7 @@ def test_inventory_writes_are_rejected_before_handlers(perm_world, state):
             assert code == f"project.{state.lower()}", path
         tested += 1
     assert tested == sum(
-        row["policy"] in {"inspection", "report"} for row in rows
+        row["policy"] in {"inspection", "report", "companies"} for row in rows
     )
 
 
@@ -390,6 +392,7 @@ def test_overdue_and_current_workload_count_closed_exclude_archived(
             query=None,
         )
         engineers = cast(list[dict[str, Any]], page["items"])
+        assert isinstance(engineers, list)
         assigned = sum(int(row["assigned_pending_count"]) for row in engineers)
         assert assigned == counts["pending_count"]
         world.db.rollback()

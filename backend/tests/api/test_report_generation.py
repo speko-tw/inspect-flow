@@ -10,6 +10,7 @@ from typing import Any
 from uuid import UUID, uuid4
 from zipfile import ZipFile
 
+import pytest
 from docx import Document
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -291,6 +292,8 @@ def test_builtin_template_upgrade_preserves_legacy_version_and_existing_report(
         storage,
         name="InspectFlow R2 demonstration",
         content=legacy_content,
+        # 升級後由 migration 標記；名稱可以改，不再用來辨識內建樣板。
+        is_builtin=True,
         actor_id=user.id,
     )
     activate_template_version(
@@ -339,7 +342,11 @@ def test_builtin_template_upgrade_preserves_legacy_version_and_existing_report(
     assert "／PREVIEW" not in preview_header.text
     assert report.template_version_id != legacy_version.id
     assert world["report"].template_version_id == legacy_version.id
-    assert template.active_version_id == legacy_version.id
+    db_session.refresh(template)
+    db_session.refresh(legacy_version)
+    # 新版面加在同一份內建樣板並啟用；舊版本保留、沒有移除。
+    assert template.active_version_id == report.template_version_id
+    assert legacy_version.removed_at is None
     upgraded = db_session.get(
         ReportTemplateVersion, report.template_version_id
     )
@@ -347,6 +354,8 @@ def test_builtin_template_upgrade_preserves_legacy_version_and_existing_report(
     upgraded_template = db_session.get(ReportTemplate, upgraded.template_id)
     assert upgraded_template is not None
     assert upgraded_template.active_version_id == upgraded.id
+    assert upgraded_template.id == template.id
+    assert (legacy_version.version, upgraded.version) == (1, 2)
     assert db_session.get(ReportTemplateVersion, legacy_version.id) is not None
     assert (
         sha256(
@@ -361,18 +370,17 @@ def test_builtin_template_upgrade_preserves_legacy_version_and_existing_report(
     )
     template_count = len(
         db_session.scalars(
-            select(ReportTemplate).where(
-                ReportTemplate.name.like("InspectFlow R2 demonstration%")
-            )
+            select(ReportTemplate).where(ReportTemplate.is_builtin.is_(True))
         ).all()
     )
+    assert template_count == 1
     repeated = generation._demo_template(db_session, storage, user.id)
     assert repeated.id == upgraded.id
     assert (
         len(
             db_session.scalars(
                 select(ReportTemplate).where(
-                    ReportTemplate.name.like("InspectFlow R2 demonstration%")
+                    ReportTemplate.is_builtin.is_(True)
                 )
             ).all()
         )
@@ -381,7 +389,7 @@ def test_builtin_template_upgrade_preserves_legacy_version_and_existing_report(
     assert (
         db_session.scalar(
             select(ReportTemplate.id).where(
-                ReportTemplate.name.like("InspectFlow R2 demonstration%")
+                ReportTemplate.is_builtin.is_(True)
             )
         )
         == template.id
@@ -521,6 +529,7 @@ def test_builtin_template_skips_malformed_active_candidate(
         storage,
         name="InspectFlow R2 demonstration",
         content=custom_docx,
+        is_builtin=True,
         actor_id=user.id,
     )
     activate_template_version(
@@ -549,8 +558,12 @@ def test_builtin_template_skips_malformed_active_candidate(
         ReportTemplateVersion, report.template_version_id
     )
     assert active_version.id != candidate_version.id
-    assert active_version.template_id != candidate.id
-    assert candidate.active_version_id == candidate_version.id
+    # 系統版面讀不出來時，在同一份內建樣板重新登錄一版並改用它。
+    db_session.refresh(candidate)
+    db_session.refresh(candidate_version)
+    assert active_version.template_id == candidate.id
+    assert candidate.active_version_id == active_version.id
+    assert candidate_version.removed_at is None
 
 
 def test_builtin_template_identity_survives_name_collision_and_active_change(
@@ -603,9 +616,26 @@ def test_builtin_template_identity_survives_name_collision_and_active_change(
     )
     first_template = db_session.get(ReportTemplate, first_version.template_id)
     assert first_template.id != collision.id
-    assert "InspectFlow R2 demonstration" in first_template.name
+    assert "通用自主檢查表" in first_template.name
     assert first_template.active_version_id == first_version.id
     assert collision.active_version_id == collision_version.id
+    first_snapshot = db_session.get(ReportSnapshot, first_report.snapshot_id)
+    assert first_snapshot is not None
+    frozen_template = first_snapshot.data_snapshot_json["template_version"]
+    assert frozen_template["template_name"] == first_template.name
+    assert frozen_template["is_builtin"] is True
+    renamed = client.patch(
+        f"/api/v1/reports/templates/{first_template.id}",
+        json={
+            "name": "管理員改名的通用表",
+            "description": "新說明",
+            "expected_revision": 1,
+        },
+    )
+    assert renamed.status_code == 200, renamed.text
+    db_session.refresh(first_template)
+    assert frozen_template["template_name"] == "通用自主檢查表"
+    assert frozen_template["is_builtin"] is True
 
     changed_version = create_template_version(
         db_session,
@@ -638,37 +668,37 @@ def test_builtin_template_identity_survives_name_collision_and_active_change(
     fallback_template = db_session.get(
         ReportTemplate, third_version.template_id
     )
-    assert fallback_template.id != first_template.id
-    assert fallback_template.active_version_id == third_version.id
+    assert fallback_template.id == first_template.id
+    assert fallback_template.active_version_id == changed_version.id
+    assert third_version.id == changed_version.id
     assert third_version.id == fourth_version.id
     assert first_template.active_version_id == changed_version.id
 
-    with storage.open(UUID(third_version.docx_storage_key)) as source:
-        stored_template = source.read()
-    template_document = Document(BytesIO(stored_template))
-    template_text = "\n".join(
-        [paragraph.text for paragraph in template_document.paragraphs]
-        + [
-            cell.text
-            for table in template_document.tables
-            for row in table.rows
-            for cell in row.cells
-        ]
-    )
-    assert template_document.core_properties.title == "DEMO 自主檢查表"
-    for marker in (
-        "自主檢查表",
-        "查驗照片頁",
-        "{{標準}}",
-        "{{結果}}",
-        "{{照片}}",
-    ):
-        assert marker in template_text
-    with ZipFile(BytesIO(stored_template)) as archive:
+    with storage.open(UUID(first_version.docx_storage_key)) as source:
+        generated_builtin = source.read()
+    with ZipFile(BytesIO(generated_builtin)) as archive:
         assert all(
             entry.date_time == generation._DEMO_TEMPLATE_ZIP_TIMESTAMP
             for entry in archive.infolist()
         )
+        assert not any(
+            name.startswith("word/media/") for name in archive.namelist()
+        )
+
+    with storage.open(UUID(third_version.docx_storage_key)) as source:
+        stored_template = source.read()
+    assert sha256(stored_template).digest() == sha256(custom_docx).digest()
+    template_document = Document(BytesIO(stored_template))
+    paragraphs = [paragraph.text for paragraph in template_document.paragraphs]
+    assert paragraphs[0] == "示範公司｜自主檢查表"
+    assert "{{工程名稱}}" in paragraphs[1]
+    assert "{{文件編號}}" in paragraphs[1]
+    assert "{{照片註記}}" in template_document.tables[1].cell(0, 0).text
+    assert "{{#項次}}{{項次}} {{結果}}" in (
+        template_document.tables[0].cell(0, 0).text
+    )
+    assert "{{/項次}}" in template_document.tables[0].cell(0, 1).text
+    with ZipFile(BytesIO(stored_template)) as archive:
         assert not any(
             name.startswith("word/media/") for name in archive.namelist()
         )
@@ -681,9 +711,10 @@ def test_builtin_template_identity_survives_name_collision_and_active_change(
             for name in archive.namelist()
             if name.endswith(".xml")
         )
-    assert "合成查核項目" in xml
+    assert "合成工程" in xml
     assert "符合" in xml
-    assert "12.5" in xml
+    assert "{{工程名稱}}" not in xml
+    assert "{{文件編號}}" not in xml
     assert (
         db_session.scalar(
             select(ReportTemplate.id).where(
@@ -842,8 +873,15 @@ def test_real_renderer_uses_snapshot_photo_and_converter_receives_same_docx(
     assert report.preview_pdf_byte_size == len(pdf_response.content)
 
 
+@pytest.mark.parametrize(
+    ("reason", "code", "advice"),
+    [
+        ("conversion", "PDF_CONVERSION_FAILED", "可以再試一次"),
+        ("timeout", "PDF_CONVERSION_TIMEOUT", "請減少照片"),
+    ],
+)
 def test_pdf_conversion_failure_commits_failed_attempt_and_audit(
-    db_session, make_client, monkeypatch, tmp_path: Path
+    db_session, make_client, monkeypatch, tmp_path: Path, reason, code, advice
 ):
     storage_root = tmp_path / "storage"
     monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
@@ -856,7 +894,7 @@ def test_pdf_conversion_failure_commits_failed_attempt_and_audit(
 
     def fail_conversion(docx: bytes, *, preview: bool) -> bytes:
         assert preview is True
-        raise PdfConversionError("conversion")
+        raise PdfConversionError(reason)
 
     monkeypatch.setattr(
         generation,
@@ -872,7 +910,7 @@ def test_pdf_conversion_failure_commits_failed_attempt_and_audit(
     assert response.status_code == 503
     assert response.json()["error"] == {
         "code": "server.temporarily_unavailable",
-        "details": {"code": "PDF_CONVERSION_FAILED"},
+        "details": {"code": code},
     }
     report = db_session.scalar(
         select(Report).where(
@@ -887,6 +925,11 @@ def test_pdf_conversion_failure_commits_failed_attempt_and_audit(
     )
     assert report.status == "DRAFT"
     assert attempt.status == "FAILED"
+    # 之後回來看報告詳情，仍看得到原因與該怎麼做。
+    detail = client.get(
+        f"/api/v1/projects/{world['project'].id}/reports/{report.id}"
+    ).json()
+    assert advice in detail["last_attempt"]["advice"]
     assert (
         db_session.scalar(
             select(AuditLog.id).where(
@@ -899,6 +942,15 @@ def test_pdf_conversion_failure_commits_failed_attempt_and_audit(
     assert len(list(LocalStorage(storage_root).iter_keys())) == 1
     assert report.preview_docx_storage_key is None
     assert report.preview_pdf_storage_key is None
+
+    from app.services.project_workflow_summary import (
+        count_unreported_completed_tasks,
+    )
+
+    assert report.snapshot_id is None
+    assert (
+        count_unreported_completed_tasks(db_session, world["project"].id) == 1
+    )
 
 
 def test_view_model_failure_commits_failed_attempt_and_audit(
@@ -1338,9 +1390,7 @@ def test_builtin_template_storage_failure_returns_503_before_attempt(
         is None
     )
     assert not db_session.scalars(
-        select(ReportTemplate.id).where(
-            ReportTemplate.name.like("InspectFlow R2 demonstration%")
-        )
+        select(ReportTemplate.id).where(ReportTemplate.is_builtin.is_(True))
     ).all()
     assert list(LocalStorage(storage_root).iter_keys()) == []
 

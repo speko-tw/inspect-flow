@@ -8,11 +8,37 @@ import { FieldError } from '../../ui/Form'
 import { ROUTES } from '../../routes'
 import type { ProjectLifecycleState } from '../../projects/lifecycle'
 
+/** 寫入成功與他人搶先更新必須分開回報，避免管理台假成功。 */
+export interface ProjectLifecycleChange {
+  kind: 'changed' | 'stale'
+  state: ProjectLifecycleState
+  message: string
+}
+
 interface Impact {
   state: ProjectLifecycleState
   revision: number
   unfinished_task_count: number
   member_count: number
+}
+
+/**
+ * 確認框的後果說明。封存要恢復兩次才回到進行中，第一次和結案的目標
+ * 狀態相同，但意思相反，所以要看轉換前的狀態分開寫（DOM-R94）。
+ */
+function consequence(
+  from: ProjectLifecycleState,
+  to: ProjectLifecycleState,
+): string {
+  if (to === 'ARCHIVED') {
+    return '封存後所有專案資料與報告都不能修改，仍可查看、下載既有成果。'
+  }
+  if (to === 'ACTIVE') {
+    return '恢復至進行中後，成員可依原有權限繼續查核與修改資料。'
+  }
+  return from === 'ARCHIVED'
+    ? '恢復後會先回到「已結案」：查核資料仍只能查看，報告可以新增、產製與編修。要繼續查核，請再按一次「恢復專案」回到「進行中」。'
+    : '結案後查核資料不能修改，報告仍可新增、產製與編修。'
 }
 
 /** 成功後的結果說明，依轉換前後的狀態寫成白話。 */
@@ -35,10 +61,13 @@ export default function ProjectLifecyclePanel({
   projectId,
   state = 'ACTIVE',
   onChanged,
+  taskListPath,
 }: {
   projectId: string
   state?: ProjectLifecycleState
-  onChanged: () => void
+  onChanged: (result: ProjectLifecycleChange) => void
+  /** ADM-R06：非成員入口改連最小任務清單，不導向專案內容。 */
+  taskListPath?: string
 }) {
   const [impact, setImpact] = useState<Impact | null>(null)
   const [target, setTarget] = useState<ProjectLifecycleState | null>(null)
@@ -57,6 +86,9 @@ export default function ProjectLifecyclePanel({
       ? '封存專案'
       : '結案專案'
 
+  // 只有結案會讓未完成任務不能再填；恢復封存專案時本來就不能填。
+  const closing = target === 'CLOSED' && !restore
+
   async function prepare(next: ProjectLifecycleState) {
     if (loading) return
     setLoading(true)
@@ -65,7 +97,11 @@ export default function ProjectLifecyclePanel({
     try {
       const current = await request<Impact>(path)
       if (current.state !== state) {
-        onChanged()
+        onChanged({
+          kind: 'stale',
+          state: current.state,
+          message: '專案狀態已由其他人更新，請重新確認。',
+        })
         return
       }
       setImpact(current)
@@ -98,7 +134,11 @@ export default function ProjectLifecyclePanel({
       })
       setDone(resultMessage(state, target))
       setTarget(null)
-      onChanged()
+      onChanged({
+        kind: 'changed',
+        state: target,
+        message: resultMessage(state, target),
+      })
     } catch (caught) {
       setError(managementErrorMessage(caught))
     }
@@ -166,28 +206,24 @@ export default function ProjectLifecyclePanel({
           }}
           onConfirm={change}
         >
-          {target === 'CLOSED' && impact.unfinished_task_count > 0 && (
+          {closing && impact.unfinished_task_count > 0 && (
             <p>
               還有 {impact.unfinished_task_count} 筆任務尚未完成，結案後這{' '}
               {impact.unfinished_task_count} 筆不能再填寫結果。{' '}
               <Link
-                to={ROUTES.projectProgress.path.replace(
-                  ':projectId',
-                  projectId,
-                )}
+                to={
+                  taskListPath ??
+                  ROUTES.projectProgress.path.replace(':projectId', projectId)
+                }
               >
-                查看這 {impact.unfinished_task_count} 筆任務
+                {taskListPath
+                  ? '查看任務清單'
+                  : `查看這 ${impact.unfinished_task_count} 筆任務`}
               </Link>
             </p>
           )}
           <p>啟用成員 {impact.member_count} 人。</p>
-          <p>
-            {target === 'ARCHIVED'
-              ? '封存後所有專案資料與報告都不能修改，仍可查看、下載既有成果。'
-              : target === 'CLOSED'
-                ? '結案後查核資料不能修改，報告仍可新增、產製與編修。'
-                : '恢復至進行中後，成員可依原有權限繼續查核與修改資料。'}
-          </p>
+          <p>{consequence(state, target)}</p>
           {restore && (
             <div>
               <label htmlFor="project-restore-reason">恢復原因（必填）</label>

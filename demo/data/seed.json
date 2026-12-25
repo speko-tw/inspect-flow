@@ -122,7 +122,7 @@
       "tasks": [
         {
           "key": "a_pending",
-          "item": "排水管坡度檢查",
+          "item": "排水管坡度與吊架檢查",
           "zone": "一樓",
           "location": "A 棟機房",
           "assignee": "field_a",
@@ -131,14 +131,15 @@
         },
         {
           "key": "completion_walk",
-          "item": "排水管坡度檢查",
+          "item": "排水管坡度與吊架檢查",
           "zone": "一樓",
           "location": "A 棟機房",
           "assignee": "field_a",
           "status": "IN_PROGRESS",
           "name": "完成驗證走查任務"
         }
-      ]
+      ],
+      "audience": "test"
     },
     {
       "key": "B",
@@ -163,7 +164,7 @@
       "tasks": [
         {
           "key": "walkthrough",
-          "item": "排水管坡度檢查",
+          "item": "排水管坡度與吊架檢查",
           "zone": "一樓",
           "location": "示範廠 A 棟機房",
           "assignee": "field_a",
@@ -227,7 +228,7 @@
         },
         {
           "key": "completed_reinspection",
-          "item": "排水管坡度檢查",
+          "item": "排水管坡度與吊架檢查",
           "zone": "一樓",
           "location": "示範廠 I 棟機房",
           "assignee": "field_a",
@@ -238,7 +239,7 @@
         },
         {
           "key": "cancelled",
-          "item": "排水管坡度檢查",
+          "item": "排水管坡度與吊架檢查",
           "zone": "二樓",
           "location": "示範廠 E 棟管道間",
           "assignee": "field_a",
@@ -254,15 +255,752 @@
           "status": "DRAFT",
           "name": "草稿止水閥標示"
         }
+      ],
+      "audience": "test"
+    },
+    {
+      "key": "D",
+      "code": "DEMO-D",
+      "name": "DEMO 給水管更新（從進料到試壓）",
+      "client": "示範廠機電工程",
+      "location": "示範市工業二路 8 號",
+      "members": [],
+      "template_system": "給水配管（進料到試壓）",
+      "zones": [
+        "進料暫存區",
+        "1F 機房"
+      ],
+      "plans": [
+        {
+          "key": "incoming",
+          "name": "1 進料查驗（材料到貨時）",
+          "planned_completion_date": "2027-03-10",
+          "tasks": [
+            {
+              "key": "in_pipe1",
+              "name": "進料 鋼管第 1 批",
+              "item": "進料查驗：鋼管",
+              "zone": "進料暫存區",
+              "location": "A 架",
+              "assignee": "office",
+              "status": "COMPLETED",
+              "point_results": {
+                "規格與數量": {
+                  "measurements": {
+                    "規格": "鍍鋅鋼管 DN50",
+                    "出貨單號": "SH-01",
+                    "到貨數量": "60"
+                  }
+                },
+                "出廠證明與批號": {
+                  "measurements": {
+                    "批號": "LOT-A1",
+                    "證明編號": "QC-01"
+                  }
+                },
+                "外觀": {
+                  "outcome": "FAIL",
+                  "severity": "MODERATE",
+                  "comment": "4 支管端鏽蝕，已移到不合格品區掛牌。其餘 56 支合格。",
+                  "measurements": {
+                    "檢查數量": "60",
+                    "不合格數量": "4"
+                  },
+                  "follow_ups": [
+                    {
+                      "outcome": "NOT_IMPROVED",
+                      "note": "已通知供應商換貨 4 支。"
+                    },
+                    {
+                      "outcome": "IMPROVED",
+                      "note": "換貨 4 支到場，重看外觀合格，已入庫。",
+                      "scene": "pipe_ok"
+                    }
+                  ]
+                },
+                "管外徑抽驗": {
+                  "measurements": {
+                    "管外徑": "60.2"
+                  }
+                },
+                "管壁厚抽驗": {
+                  "measurements": {
+                    "最薄處壁厚": "3.7"
+                  }
+                }
+              },
+              "photos": [
+                {
+                  "scene": "pipe_stack",
+                  "caption": "到貨全景與出貨單（示意，只畫一部分管數）",
+                  "points": [
+                    "規格與數量"
+                  ]
+                },
+                {
+                  "scene": "certificate",
+                  "caption": "出廠證明與批號",
+                  "points": [
+                    "出廠證明與批號"
+                  ]
+                },
+                {
+                  "scene": "pipe_rust",
+                  "caption": "管端鏽蝕 4 支",
+                  "points": [
+                    "外觀"
+                  ]
+                },
+                {
+                  "scene": "caliper_od",
+                  "caption": "量管外徑",
+                  "points": [
+                    "管外徑抽驗"
+                  ]
+                },
+                {
+                  "scene": "caliper_wall",
+                  "caption": "量管壁厚",
+                  "points": [
+                    "管壁厚抽驗"
+                  ]
+                },
+                {
+                  "scene": "storage",
+                  "caption": "墊高、覆蓋、掛牌",
+                  "points": [
+                    "存放"
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "in_valve",
+              "name": "進料 閥件第 1 批",
+              "item": "進料查驗：閥件",
+              "zone": "進料暫存區",
+              "location": "B 架",
+              "assignee": "office",
+              "status": "COMPLETED",
+              "point_results": {
+                "規格與數量": {
+                  "measurements": {
+                    "規格": "閘閥 DN50",
+                    "出貨單號": "SH-02",
+                    "到貨數量": "8"
+                  }
+                },
+                "出廠證明": {
+                  "measurements": {
+                    "證明編號": "QC-02"
+                  }
+                }
+              },
+              "photos": [
+                {
+                  "scene": "valve_box",
+                  "caption": "到貨數量與規格",
+                  "points": [
+                    "規格與數量"
+                  ]
+                },
+                {
+                  "scene": "valve_certificate",
+                  "caption": "出廠證明",
+                  "points": [
+                    "出廠證明"
+                  ]
+                },
+                {
+                  "scene": "valve",
+                  "caption": "閥體、銘牌與開關動作",
+                  "points": [
+                    "外觀與標示",
+                    "開關動作"
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "in_pipe2",
+              "name": "進料 鋼管第 2 批（練習一）",
+              "item": "進料查驗：鋼管",
+              "zone": "進料暫存區",
+              "location": "A 架",
+              "assignee": "office",
+              "status": "DRAFT"
+            },
+            {
+              "key": "in_pipe3",
+              "name": "進料 鋼管第 3 批（練習二）",
+              "item": "進料查驗：鋼管",
+              "zone": "進料暫存區",
+              "location": "A 架",
+              "assignee": "office",
+              "status": "DRAFT"
+            }
+          ]
+        },
+        {
+          "key": "install",
+          "name": "2 施工中查驗（裝好、還沒封起來）",
+          "planned_completion_date": "2027-03-24",
+          "tasks": [
+            {
+              "key": "co_pipe",
+              "name": "施工中 1F 機房配管",
+              "item": "施工中查驗：配管與吊架",
+              "zone": "1F 機房",
+              "location": "給水主管",
+              "assignee": "office",
+              "status": "COMPLETED",
+              "point_results": {
+                "使用已查驗合格的管材": {
+                  "measurements": {
+                    "使用批號": "LOT-A1"
+                  }
+                },
+                "吊架間距": {
+                  "measurements": {
+                    "最大吊架間距": "2.2"
+                  }
+                }
+              },
+              "photos": [
+                {
+                  "scene": "pipe_mark",
+                  "caption": "管身批號",
+                  "points": [
+                    "使用已查驗合格的管材"
+                  ]
+                },
+                {
+                  "scene": "pipe_run",
+                  "caption": "管路與接頭",
+                  "points": [
+                    "管路位置與高程",
+                    "接頭"
+                  ]
+                },
+                {
+                  "scene": "hanger",
+                  "caption": "吊架間距",
+                  "points": [
+                    "吊架間距"
+                  ]
+                },
+                {
+                  "scene": "pipe_cap",
+                  "caption": "管口封蓋",
+                  "points": [
+                    "管口保護"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "test",
+          "name": "3 施工完成查驗（試壓）",
+          "planned_completion_date": "2027-03-31",
+          "tasks": [
+            {
+              "key": "co_test",
+              "name": "施工完成 1F 機房試壓",
+              "item": "施工完成查驗：管路試壓",
+              "zone": "1F 機房",
+              "location": "給水主管",
+              "assignee": "office",
+              "status": "COMPLETED",
+              "point_results": {
+                "試壓前準備": {
+                  "measurements": {
+                    "壓力表編號": "PG-01"
+                  }
+                },
+                "試驗壓力": {
+                  "measurements": {
+                    "起始壓力": "1.05"
+                  }
+                },
+                "持壓時間": {
+                  "measurements": {
+                    "開始時間": "10:00",
+                    "結束時間": "11:00",
+                    "持壓時間": "60"
+                  }
+                },
+                "壓力降": {
+                  "measurements": {
+                    "結束壓力": "1.05",
+                    "壓力降": "0.00"
+                  }
+                }
+              },
+              "photos": [
+                {
+                  "scene": "gauge_start",
+                  "caption": "開始 10:00 壓力 1.05 MPa",
+                  "points": [
+                    "試壓前準備",
+                    "試驗壓力"
+                  ]
+                },
+                {
+                  "scene": "gauge_end",
+                  "caption": "結束 11:00 壓力 1.05 MPa",
+                  "points": [
+                    "持壓時間",
+                    "壓力降"
+                  ]
+                },
+                {
+                  "scene": "pipe_run",
+                  "caption": "接頭無滲漏",
+                  "points": [
+                    "接頭滲漏"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
       ]
     },
     {
-      "key": "C",
-      "code": "DEMO-C",
-      "name": "DEMO 示範廠 機電空調",
-      "client": "示範公司",
-      "location": "示範市工業區示範路 1 號",
-      "members": [
+      "key": "E",
+      "code": "DEMO-E",
+      "name": "DEMO 各工種查驗練習（隔間、風管、管路）",
+      "client": "示範廠機電工程",
+      "location": "示範市工業三路 6 號",
+      "members": [],
+      "template_systems": [
+        "隔間庫板（進料到安裝）",
+        "空調風管（進料到測試）",
+        "空調水與空壓管路（進料到試壓）"
+      ],
+      "zones": [
+        "進料暫存區",
+        "A 區",
+        "B 區",
+        "管道間"
+      ],
+      "plans": [
+        {
+          "key": "board",
+          "name": "隔間庫板",
+          "planned_completion_date": "2027-03-19",
+          "tasks": [
+            {
+              "key": "board_in1",
+              "name": "進料 庫板第 1 批",
+              "item": "進料查驗：隔間庫板",
+              "zone": "進料暫存區",
+              "location": "B 架",
+              "assignee": "office",
+              "status": "COMPLETED",
+              "point_results": {
+                "規格與數量": {
+                  "measurements": {
+                    "規格": "示範規格 W1",
+                    "出貨單號": "SH-11",
+                    "到貨數量": "40"
+                  }
+                },
+                "芯材與證明文件": {
+                  "measurements": {
+                    "批號": "LOT-W1",
+                    "證明編號": "QC-11"
+                  }
+                },
+                "板厚抽驗": {
+                  "measurements": {
+                    "板厚": "101"
+                  }
+                },
+                "長度抽驗": {
+                  "measurements": {
+                    "圖面長度": "3000",
+                    "實測長度": "3002",
+                    "長度偏差": "2"
+                  }
+                },
+                "面材與榫槽外觀": {
+                  "outcome": "FAIL",
+                  "severity": "MODERATE",
+                  "comment": "2 片板角凹損，已隔離掛牌。其餘 38 片合格。",
+                  "measurements": {
+                    "檢查數量": "40",
+                    "不合格數量": "2"
+                  },
+                  "follow_ups": [
+                    {
+                      "outcome": "NOT_IMPROVED",
+                      "note": "已通知供應商換貨 2 片。"
+                    },
+                    {
+                      "outcome": "IMPROVED",
+                      "note": "換貨 2 片到場，重看外觀合格。",
+                      "scene": "board_ok"
+                    }
+                  ]
+                }
+              },
+              "photos": [
+                {
+                  "scene": "board_stack",
+                  "caption": "到貨全景與出貨單（示意，只畫一部分片數）",
+                  "points": [
+                    "規格與數量"
+                  ]
+                },
+                {
+                  "scene": "board_section",
+                  "caption": "板材斷面與批號",
+                  "points": [
+                    "芯材與證明文件"
+                  ]
+                },
+                {
+                  "scene": "board_thickness",
+                  "caption": "量板厚",
+                  "points": [
+                    "板厚抽驗"
+                  ]
+                },
+                {
+                  "scene": "board_length",
+                  "caption": "量長度",
+                  "points": [
+                    "長度抽驗"
+                  ]
+                },
+                {
+                  "scene": "board_dent",
+                  "caption": "板角凹損",
+                  "points": [
+                    "面材與榫槽外觀"
+                  ]
+                },
+                {
+                  "scene": "board_storage",
+                  "caption": "平放墊高、掛牌",
+                  "points": [
+                    "存放"
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "board_in2",
+              "name": "進料 庫板第 2 批（練習）",
+              "item": "進料查驗：隔間庫板",
+              "zone": "進料暫存區",
+              "location": "B 架",
+              "assignee": "office",
+              "status": "DRAFT"
+            },
+            {
+              "key": "board_co",
+              "name": "施工中 A 區隔間（練習）",
+              "item": "施工中查驗：隔間庫板安裝",
+              "zone": "A 區",
+              "location": "靠走道側牆面",
+              "assignee": "office",
+              "status": "DRAFT"
+            }
+          ]
+        },
+        {
+          "key": "duct",
+          "name": "空調風管",
+          "planned_completion_date": "2027-04-02",
+          "tasks": [
+            {
+              "key": "duct_in",
+              "name": "進料 風管第 1 批（練習）",
+              "item": "進料查驗：風管",
+              "zone": "進料暫存區",
+              "location": "C 架",
+              "assignee": "office",
+              "status": "DRAFT"
+            },
+            {
+              "key": "duct_co",
+              "name": "施工中 B 區風管（練習）",
+              "item": "施工中查驗：風管安裝",
+              "zone": "B 區",
+              "location": "走道上方",
+              "assignee": "office",
+              "status": "DRAFT"
+            }
+          ]
+        },
+        {
+          "key": "pipe",
+          "name": "空調水與空壓管路",
+          "planned_completion_date": "2027-04-16",
+          "tasks": [
+            {
+              "key": "sus_in",
+              "name": "進料 不鏽鋼管第 1 批（練習）",
+              "item": "進料查驗：不鏽鋼管",
+              "zone": "進料暫存區",
+              "location": "D 架",
+              "assignee": "office",
+              "status": "PENDING"
+            },
+            {
+              "key": "riser",
+              "name": "施工中 管道間立管",
+              "item": "施工中查驗：立管與支撐",
+              "zone": "管道間",
+              "location": "空調水供水與回水管",
+              "assignee": "office",
+              "status": "COMPLETED",
+              "point_results": {
+                "使用已查驗合格的管材": {
+                  "measurements": {
+                    "使用批號": "LOT-P1"
+                  }
+                },
+                "支撐間距": {
+                  "outcome": "FAIL",
+                  "severity": "MODERATE",
+                  "comment": "最大 3.6 m，超過 3.0 m。",
+                  "measurements": {
+                    "管徑": "DN50",
+                    "最大支撐間距": "3.6"
+                  },
+                  "follow_ups": [
+                    {
+                      "outcome": "IMPROVED",
+                      "note": "中間加裝一組支撐，重新量測最大 1.8 m。",
+                      "scene": "support_added"
+                    }
+                  ]
+                },
+                "支撐固定螺栓": {
+                  "measurements": {
+                    "檢查數量": "24",
+                    "不合格數量": "0"
+                  }
+                },
+                "焊道外觀": {
+                  "outcome": "FAIL",
+                  "severity": "MODERATE",
+                  "comment": "焊口 W-03 有氣孔，其他焊口正常。",
+                  "measurements": {
+                    "焊口編號": "W-01～W-06"
+                  },
+                  "follow_ups": [
+                    {
+                      "outcome": "NOT_IMPROVED",
+                      "note": "W-03 已磨除重焊，等待複查。"
+                    }
+                  ]
+                },
+                "不鏽鋼焊道清潔": {
+                  "outcome": "NA",
+                  "na_reason": "這段是碳鋼管，沒有不鏽鋼焊道。"
+                }
+              },
+              "photos": [
+                {
+                  "scene": "riser_lot",
+                  "caption": "管身批號",
+                  "points": [
+                    "使用已查驗合格的管材"
+                  ]
+                },
+                {
+                  "scene": "riser_view",
+                  "caption": "管道間全景與系統標示",
+                  "points": [
+                    "管路位置與系統標示"
+                  ]
+                },
+                {
+                  "scene": "support_far",
+                  "caption": "支撐間距 3.6 m",
+                  "points": [
+                    "支撐間距"
+                  ]
+                },
+                {
+                  "scene": "bolt_ok",
+                  "caption": "螺栓與檢查記號",
+                  "points": [
+                    "支撐固定螺栓"
+                  ]
+                },
+                {
+                  "scene": "pad_ok",
+                  "caption": "避震墊與管束",
+                  "points": [
+                    "避震墊與管束"
+                  ]
+                },
+                {
+                  "scene": "weld_pore",
+                  "caption": "焊口 W-03 氣孔",
+                  "points": [
+                    "焊道外觀"
+                  ]
+                },
+                {
+                  "scene": "paint_ok",
+                  "caption": "支撐焊接處補漆",
+                  "points": [
+                    "碳鋼支撐焊接處補漆"
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "air_test",
+              "name": "施工完成 空壓管氣壓試驗",
+              "item": "施工完成查驗：管路氣壓試驗",
+              "zone": "管道間",
+              "location": "空壓主管",
+              "assignee": "office",
+              "status": "COMPLETED",
+              "point_results": {
+                "試驗程序與警戒": {
+                  "measurements": {
+                    "負責人": "林承安",
+                    "試驗介質": "乾燥無油空氣"
+                  }
+                },
+                "範圍、隔離與封口": {
+                  "measurements": {
+                    "管段名稱": "空壓主管",
+                    "盲板額定壓力": "16"
+                  }
+                },
+                "壓力計與洩壓閥": {
+                  "measurements": {
+                    "儀器編號": "PG-11",
+                    "下次校正日": "2027-09-30",
+                    "洩壓閥設定": "7.2",
+                    "最低許用壓力": "10"
+                  }
+                },
+                "分段升壓（初檢壓力 ≤ 1.7）": {
+                  "measurements": {
+                    "初檢壓力": "1.0",
+                    "分段紀錄": "1.0→3.3→5.0→6.7，各停 10 分鐘"
+                  }
+                },
+                "試驗壓力": {
+                  "measurements": {
+                    "設計壓力": "6.0",
+                    "開始時間": "12/22 09:00",
+                    "開始壓力": "6.70"
+                  }
+                },
+                "持壓時間": {
+                  "measurements": {
+                    "結束時間": "12/23 10:00",
+                    "持壓時間": "25"
+                  }
+                },
+                "溫度修正後壓力降": {
+                  "measurements": {
+                    "開始氣溫": "26",
+                    "結束氣溫": "22",
+                    "結束壓力": "6.58",
+                    "修正後壓力降": "0.02"
+                  }
+                }
+              },
+              "photos": [
+                {
+                  "scene": "test_area",
+                  "caption": "警戒範圍與告示",
+                  "points": [
+                    "試驗程序與警戒"
+                  ]
+                },
+                {
+                  "scene": "blind_flange",
+                  "caption": "端部盲板",
+                  "points": [
+                    "範圍、隔離與封口"
+                  ]
+                },
+                {
+                  "scene": "recorder_label",
+                  "caption": "壓力計校正標籤",
+                  "points": [
+                    "壓力計與洩壓閥"
+                  ]
+                },
+                {
+                  "scene": "relief_valve",
+                  "caption": "洩壓閥設定 7.2",
+                  "points": [
+                    "壓力計與洩壓閥"
+                  ]
+                },
+                {
+                  "scene": "recorder_low",
+                  "caption": "低壓初檢 1.0",
+                  "points": [
+                    "分段升壓（初檢壓力 ≤ 1.7）"
+                  ]
+                },
+                {
+                  "scene": "recorder_start",
+                  "caption": "開始 09:00 壓力 6.70",
+                  "points": [
+                    "試驗壓力"
+                  ]
+                },
+                {
+                  "scene": "recorder_mid",
+                  "caption": "中途 21:00 壓力 6.65",
+                  "points": [
+                    "持壓時間"
+                  ]
+                },
+                {
+                  "scene": "recorder_end",
+                  "caption": "結束 10:00 壓力 6.58、22℃",
+                  "points": [
+                    "溫度修正後壓力降"
+                  ]
+                },
+                {
+                  "scene": "soap_test",
+                  "caption": "接頭檢漏",
+                  "points": [
+                    "接頭檢漏"
+                  ]
+                },
+                {
+                  "scene": "recorder_zero",
+                  "caption": "壓力歸零",
+                  "points": [
+                    "洩壓與復原"
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "water_test",
+              "name": "施工完成 空調水管水壓試驗（練習）",
+              "item": "施工完成查驗：空調水管水壓試驗",
+              "zone": "管道間",
+              "location": "空調水主管",
+              "assignee": "office",
+              "status": "DRAFT"
+            }
+          ]
+        }
+      ],
+      "trial_members": [
         [
           "field_a",
           "field"
@@ -270,1157 +1008,17 @@
         [
           "field_b",
           "field"
+        ],
+        [
+          "consultant",
+          "reader"
         ]
-      ],
-      "zones": [
-        "B2F",
-        "B1F",
-        "1F",
-        "2F",
-        "3F",
-        "4F",
-        "5F",
-        "6F",
-        "7F",
-        "RF",
-        "Z1",
-        "Z2",
-        "進料暫存區"
-      ],
-      "inspection_items": [
-        {
-          "code": "IN-01",
-          "title": "IN-01 岩棉庫板／庫板門（進料）",
-          "system": "建築裝修／隔間工程",
-          "stage": "進料",
-          "points": [
-            {
-              "sequence": "1.1",
-              "title": "1.1 規格與數量",
-              "instruction": "與核可資料 DEMO-核可-01 及出貨單相符（共 41 種規格，例如 50mm 岩棉庫板 無抗 H7000／H4600）",
-              "text_standard": "與核可資料 DEMO-核可-01 及出貨單相符（共 41 種規格，例如 50mm 岩棉庫板 無抗 H7000／H4600）",
-              "fields": [
-                {
-                  "name": "規格與數量",
-                  "type": "text"
-                }
-              ],
-              "photos": 1
-            },
-            {
-              "sequence": "1.2",
-              "title": "1.2 尺寸抽驗",
-              "instruction": "每疊抽樣至少2片：長度以7000 mm示範基準±2 mm、厚度±0.5 mm、寬度±1 mm、平整度±1.5 mm/1000 mm。其他尺寸以文字標準說明；正式基準依核准資料。",
-              "text_standard": "每疊抽樣至少2片：長度以7000 mm示範基準±2 mm、厚度±0.5 mm、寬度±1 mm、平整度±1.5 mm/1000 mm。其他尺寸以文字標準說明；正式基準依核准資料。",
-              "fields": [
-                {
-                  "name": "長度",
-                  "type": "number",
-                  "unit": "mm",
-                  "standard": {
-                    "condition": "range",
-                    "range_form": "tolerance",
-                    "value": "7000",
-                    "tolerance": "2"
-                  }
-                },
-                {
-                  "name": "厚度",
-                  "type": "number",
-                  "unit": "mm"
-                },
-                {
-                  "name": "寬度",
-                  "type": "number",
-                  "unit": "mm"
-                },
-                {
-                  "name": "平整度",
-                  "type": "number",
-                  "unit": "mm/1000 mm"
-                }
-              ],
-              "photos": 1
-            },
-            {
-              "sequence": "1.3",
-              "title": "1.3 芯材與面材",
-              "instruction": "板厚、岩棉密度、面材鋼板厚度與塗層、防火時效與核可一致",
-              "text_standard": "板厚、岩棉密度、面材鋼板厚度與塗層、防火時效與核可一致",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "1.4",
-              "title": "1.4 抗靜電／抗菌",
-              "instruction": "與核可一致；抗靜電面以不同顏色 PE 保護膜區分",
-              "text_standard": "與核可一致；抗靜電面以不同顏色 PE 保護膜區分",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "1.5",
-              "title": "1.5 廠牌",
-              "instruction": "示範品牌 A、B、C之一（核可為示範品牌 C）",
-              "text_standard": "示範品牌 A、B、C之一（核可為示範品牌 C）",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "1.6",
-              "title": "1.6 庫板門型與五金",
-              "instruction": "門型（例如手動單開 900×2100、手動雙開 1800×2100、自動單開 1300×2100）、視窗、門弓器、水平鎖與核可一致",
-              "text_standard": "門型（例如手動單開 900×2100、手動雙開 1800×2100、自動單開 1300×2100）、視窗、門弓器、水平鎖與核可一致",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "1.7",
-              "title": "1.7 外觀與包裝",
-              "instruction": "無凹損、刮傷、污損、變形；包裝保護完整",
-              "text_standard": "無凹損、刮傷、污損、變形；包裝保護完整",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "1.8",
-              "title": "1.8 應附文件",
-              "instruction": "出廠證明、防火試驗報告、材質證明、送審核可資料、出貨單",
-              "text_standard": "出廠證明、防火試驗報告、材質證明、送審核可資料、出貨單",
-              "fields": [],
-              "photos": 1
-            }
-          ]
-        },
-        {
-          "code": "CO-01",
-          "title": "CO-01 庫板／隔間安裝（施工中）",
-          "system": "建築裝修／隔間工程",
-          "stage": "施工中",
-          "points": [
-            {
-              "sequence": "2.1",
-              "title": "2.1 放樣",
-              "instruction": "依核可圖",
-              "text_standard": "依核可圖",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "2.2",
-              "title": "2.2 垂直度",
-              "instruction": "依核可圖與 DEMO-規範-02",
-              "text_standard": "依核可圖與 DEMO-規範-02",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "2.3",
-              "title": "2.3 接縫打膠、補強",
-              "instruction": "接縫連續；庫板隔間鋁料斜撐補強",
-              "text_standard": "接縫連續；庫板隔間鋁料斜撐補強",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "2.4",
-              "title": "2.4 開口收邊氣密",
-              "instruction": "收邊完整、氣密",
-              "text_standard": "收邊完整、氣密",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "2.5",
-              "title": "2.5 表面清潔",
-              "instruction": "完工前清除表面污垢、油污",
-              "text_standard": "完工前清除表面污垢、油污",
-              "fields": [],
-              "photos": 1
-            }
-          ]
-        },
-        {
-          "code": "CO-02",
-          "title": "CO-02 門窗五金（施工後）",
-          "system": "建築裝修／隔間工程",
-          "stage": "施工後",
-          "points": [
-            {
-              "sequence": "3.1",
-              "title": "3.1 門窗五金",
-              "instruction": "開關順暢，門弓器、鎖具、氣密依檢查表",
-              "text_standard": "開關順暢，門弓器、鎖具、氣密依檢查表",
-              "fields": [],
-              "photos": 1
-            }
-          ]
-        },
-        {
-          "code": "IN-02",
-          "title": "IN-02 鍍鋅鋼管 SCH40（進料）",
-          "system": "空調／水管系統",
-          "stage": "進料",
-          "points": [
-            {
-              "sequence": "1.1",
-              "title": "1.1 種類、管號、口徑",
-              "instruction": "鍍鋅鋼管 SCH40，口徑與出貨單相符",
-              "text_standard": "鍍鋅鋼管 SCH40，口徑與出貨單相符",
-              "fields": [
-                {
-                  "name": "口徑與數量",
-                  "type": "text"
-                }
-              ],
-              "photos": 1
-            },
-            {
-              "sequence": "1.2",
-              "title": "1.2 製造標準與鍍鋅層",
-              "instruction": "符合 CNS 4626；600A 依核可採 ASTM A53",
-              "text_standard": "符合 CNS 4626；600A 依核可採 ASTM A53",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "1.3",
-              "title": "1.3 管身印字",
-              "instruction": "標示廠商名稱、壓力等級及製造標準",
-              "text_standard": "標示廠商名稱、壓力等級及製造標準",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "1.4",
-              "title": "1.4 外觀",
-              "instruction": "無鏽蝕",
-              "text_standard": "無鏽蝕",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "1.5",
-              "title": "1.5 廠牌",
-              "instruction": "示範品牌 D、E（核可 DEMO-核可-03）",
-              "text_standard": "示範品牌 D、E（核可 DEMO-核可-03）",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "1.6",
-              "title": "1.6 應附文件",
-              "instruction": "材質證明、CNS 檢驗證明、出廠證明、送審核可資料、出貨單",
-              "text_standard": "材質證明、CNS 檢驗證明、出廠證明、送審核可資料、出貨單",
-              "fields": [],
-              "photos": 1
-            }
-          ]
-        },
-        {
-          "code": "IN-03",
-          "title": "IN-03 保溫材（進料）",
-          "system": "空調／水管系統",
-          "stage": "進料",
-          "points": [
-            {
-              "sequence": "2.1",
-              "title": "2.1 保溫材質與認證",
-              "instruction": "PE 發泡，具 FM 認證，符合 CNS 及 ASTM E84、C518、E96",
-              "text_standard": "PE 發泡，具 FM 認證，符合 CNS 及 ASTM E84、C518、E96",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "2.2",
-              "title": "2.2 保溫材與外纏帶",
-              "instruction": "示範品牌 F（DEMO-核可-04／DEMO-核可-05）；外纏帶示範品牌 G（DEMO-核可-06）",
-              "text_standard": "示範品牌 F（DEMO-核可-04／DEMO-核可-05）；外纏帶示範品牌 G（DEMO-核可-06）",
-              "fields": [],
-              "photos": 1
-            }
-          ]
-        },
-        {
-          "code": "IN-04",
-          "title": "IN-04 避震器（進料）",
-          "system": "空調／水管系統",
-          "stage": "進料",
-          "points": [
-            {
-              "sequence": "3.1",
-              "title": "3.1 避震器",
-              "instruction": "示範品牌 H（DEMO-核可-07）",
-              "text_standard": "示範品牌 H（DEMO-核可-07）",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "3.2",
-              "title": "3.2 防震接頭出廠試驗",
-              "instruction": "出廠做 10 或 16 kgf/cm² 水壓或氣壓試驗，持壓 5 分鐘以上",
-              "text_standard": "出廠做 10 或 16 kgf/cm² 水壓或氣壓試驗，持壓 5 分鐘以上",
-              "fields": [
-                {
-                  "name": "試驗壓力",
-                  "type": "number",
-                  "unit": "kgf/cm²"
-                },
-                {
-                  "name": "持壓時間",
-                  "type": "number",
-                  "unit": "分鐘"
-                }
-              ],
-              "photos": 1
-            }
-          ]
-        },
-        {
-          "code": "CO-03",
-          "title": "CO-03 配管施工（施工中）",
-          "system": "空調／水管系統",
-          "stage": "施工中",
-          "points": [
-            {
-              "sequence": "4.1",
-              "title": "4.1 管材規格、走向、高程、坡度",
-              "instruction": "依核可施工圖",
-              "text_standard": "依核可施工圖",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "4.2",
-              "title": "4.2 接合方式",
-              "instruction": "≤50mm 牙接，外露 ≤3 牙；≥65mm 對焊",
-              "text_standard": "≤50mm 牙接，外露 ≤3 牙；≥65mm 對焊",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "4.3",
-              "title": "4.3 焊接品質",
-              "instruction": "管壁 ≥3mm 開 V 形焊口；偏位 ≤ 管壁厚 20%；焊縫連續、首尾重疊 10mm",
-              "text_standard": "管壁 ≥3mm 開 V 形焊口；偏位 ≤ 管壁厚 20%；焊縫連續、首尾重疊 10mm",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "4.4",
-              "title": "4.4 彎頭",
-              "instruction": "不得使用短徑彎頭",
-              "text_standard": "不得使用短徑彎頭",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "4.5",
-              "title": "4.5 管口保護與標示",
-              "instruction": "每日收工封蓋管口；穿越樓板或隔間前兩端標示流體種類",
-              "text_standard": "每日收工封蓋管口；穿越樓板或隔間前兩端標示流體種類",
-              "fields": [],
-              "photos": 1
-            }
-          ]
-        },
-        {
-          "code": "CO-04",
-          "title": "CO-04 吊支架（施工中）",
-          "system": "空調／水管系統",
-          "stage": "施工中",
-          "points": [
-            {
-              "sequence": "5.1",
-              "title": "5.1 間距、型式、固定、耐震支撐",
-              "instruction": "依支撐架間距表",
-              "text_standard": "依支撐架間距表",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "5.2",
-              "title": "5.2 吊支架材質",
-              "instruction": "無塵室及指定區域 SUS304，一般區域鍍鋅",
-              "text_standard": "無塵室及指定區域 SUS304，一般區域鍍鋅",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "5.3",
-              "title": "5.3 管架保護",
-              "instruction": "管架處用硬質 PE 墊圈；角鐵邊磨角加護套",
-              "text_standard": "管架處用硬質 PE 墊圈；角鐵邊磨角加護套",
-              "fields": [],
-              "photos": 1
-            }
-          ]
-        },
-        {
-          "code": "CO-05",
-          "title": "CO-05 閥件儀表安裝（施工中）",
-          "system": "空調／水管系統",
-          "stage": "施工中",
-          "points": [
-            {
-              "sequence": "6.1",
-              "title": "6.1 關斷閥與壓力表",
-              "instruction": "幹管引出處設關斷閥及壓力表",
-              "text_standard": "幹管引出處設關斷閥及壓力表",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "6.2",
-              "title": "6.2 Y型過濾器",
-              "instruction": "進機台或泵浦前設 Y 型過濾器",
-              "text_standard": "進機台或泵浦前設 Y 型過濾器",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "6.3",
-              "title": "6.3 自控閥",
-              "instruction": "前後設關斷閥及旁通",
-              "text_standard": "前後設關斷閥及旁通",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "6.4",
-              "title": "6.4 儀表",
-              "instruction": "指示位於全刻度 1/3～2/3，並標示上下限",
-              "text_standard": "指示位於全刻度 1/3～2/3，並標示上下限",
-              "fields": [],
-              "photos": 1
-            }
-          ]
-        },
-        {
-          "code": "CO-06",
-          "title": "CO-06 試壓（施工後）",
-          "system": "空調／水管系統",
-          "stage": "施工後",
-          "points": [
-            {
-              "sequence": "7.1",
-              "title": "7.1 洩漏測試",
-              "instruction": "氣壓漸增至 4 kg/cm²，持壓 4 小時壓力不降（實測值填起始與結束壓力）",
-              "text_standard": "氣壓漸增至 4 kg/cm²，持壓 4 小時壓力不降（實測值填起始與結束壓力）",
-              "fields": [
-                {
-                  "name": "起始壓力",
-                  "type": "number",
-                  "unit": "kg/cm²"
-                },
-                {
-                  "name": "結束壓力",
-                  "type": "number",
-                  "unit": "kg/cm²"
-                }
-              ],
-              "photos": 1
-            },
-            {
-              "sequence": "7.2",
-              "title": "7.2 保壓測試",
-              "instruction": "1.5 倍使用壓力持壓 24 小時，無滲漏、無壓降，圓盤記錄器全程記錄（實測值填試驗壓力與時間）",
-              "text_standard": "1.5 倍使用壓力持壓 24 小時，無滲漏、無壓降，圓盤記錄器全程記錄（實測值填試驗壓力與時間）",
-              "fields": [
-                {
-                  "name": "試驗壓力",
-                  "type": "number",
-                  "unit": "kg/cm²"
-                },
-                {
-                  "name": "持壓時間",
-                  "type": "number",
-                  "unit": "小時"
-                }
-              ],
-              "photos": 1
-            },
-            {
-              "sequence": "7.3",
-              "title": "7.3 試壓時機與會同",
-              "instruction": "於保溫、封天花、灌漿、回填前完成；測試 5 天前通知業主，試壓前後會同確認",
-              "text_standard": "於保溫、封天花、灌漿、回填前完成；測試 5 天前通知業主，試壓前後會同確認",
-              "fields": [],
-              "photos": 1
-            }
-          ]
-        },
-        {
-          "code": "CO-07",
-          "title": "CO-07 保溫及標示（施工後）",
-          "system": "空調／水管系統",
-          "stage": "施工後",
-          "points": [
-            {
-              "sequence": "8.1",
-              "title": "8.1 保溫厚度與材料",
-              "instruction": "不低於標單，FM 認證材；接縫密合、無冷凝",
-              "text_standard": "不低於標單，FM 認證材；接縫密合、無冷凝",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "8.2",
-              "title": "8.2 外被",
-              "instruction": "白色 PVC 防水膠帶；室外加 28# SUS304 鐵皮",
-              "text_standard": "白色 PVC 防水膠帶；室外加 28# SUS304 鐵皮",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "8.3",
-              "title": "8.3 管架處包紮",
-              "instruction": "試壓後包紮完整",
-              "text_standard": "試壓後包紮完整",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "8.4",
-              "title": "8.4 管路標示",
-              "instruction": "顏色標示與流向依管路標示規範",
-              "text_standard": "顏色標示與流向依管路標示規範",
-              "fields": [],
-              "photos": 1
-            }
-          ]
-        },
-        {
-          "code": "IN-05",
-          "title": "IN-05 風管（進料）",
-          "system": "空調／風管系統",
-          "stage": "進料",
-          "points": [
-            {
-              "sequence": "1.1",
-              "title": "1.1 材質與板厚",
-              "instruction": "鍍鋅鐵皮板厚與規格相符",
-              "text_standard": "鍍鋅鐵皮板厚與規格相符",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "1.2",
-              "title": "1.2 鍍鋅量",
-              "instruction": "符合規範，附鍍鋅量證明",
-              "text_standard": "符合規範，附鍍鋅量證明",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "1.3",
-              "title": "1.3 法蘭與補強",
-              "instruction": "依 SMACNA／DW142",
-              "text_standard": "依 SMACNA／DW142",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "1.4",
-              "title": "1.4 螺旋風管尺寸",
-              "instruction": "100A～500A，與出貨單相符",
-              "text_standard": "100A～500A，與出貨單相符",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "1.5",
-              "title": "1.5 外觀與開口保護",
-              "instruction": "外觀無損傷；進場開口封閉保護（LEED）",
-              "text_standard": "外觀無損傷；進場開口封閉保護（LEED）",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "1.6",
-              "title": "1.6 廠牌",
-              "instruction": "示範品牌 I、J、K（核可 DEMO-核可-08、DEMO-核可-09）",
-              "text_standard": "示範品牌 I、J、K（核可 DEMO-核可-08、DEMO-核可-09）",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "1.7",
-              "title": "1.7 應附文件",
-              "instruction": "鐵皮材質證明、鍍鋅量證明、出廠證明；另需風管洩漏報告",
-              "text_standard": "鐵皮材質證明、鍍鋅量證明、出廠證明；另需風管洩漏報告",
-              "fields": [],
-              "photos": 1
-            }
-          ]
-        },
-        {
-          "code": "IN-06",
-          "title": "IN-06 風口／風門（進料）",
-          "system": "空調／風管系統",
-          "stage": "進料",
-          "points": [
-            {
-              "sequence": "2.1",
-              "title": "2.1 風口／風門",
-              "instruction": "與核可資料 DEMO-核可-10、DEMO-核可-11 一致",
-              "text_standard": "與核可資料 DEMO-核可-10、DEMO-核可-11 一致",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "2.2",
-              "title": "2.2 防火風門",
-              "instruction": "符合 UL555／NFPA 90A",
-              "text_standard": "符合 UL555／NFPA 90A",
-              "fields": [],
-              "photos": 1
-            }
-          ]
-        },
-        {
-          "code": "CO-10",
-          "title": "CO-10 風管製作（施工中）",
-          "system": "空調／風管系統",
-          "stage": "施工中",
-          "points": [
-            {
-              "sequence": "3.1",
-              "title": "3.1 板厚、接縫、法蘭補強",
-              "instruction": "依尺寸規範與 SMACNA／DW142 製作",
-              "text_standard": "依尺寸規範與 SMACNA／DW142 製作",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "3.2",
-              "title": "3.2 內部清潔與開口保護",
-              "instruction": "內部清潔；風管開口封閉保護並每週拍照紀錄（LEED）",
-              "text_standard": "內部清潔；風管開口封閉保護並每週拍照紀錄（LEED）",
-              "fields": [],
-              "photos": 1
-            }
-          ]
-        },
-        {
-          "code": "CO-11",
-          "title": "CO-11 風管安裝（施工中）",
-          "system": "空調／風管系統",
-          "stage": "施工中",
-          "points": [
-            {
-              "sequence": "4.1",
-              "title": "4.1 走向、高程",
-              "instruction": "依核可施工圖",
-              "text_standard": "依核可施工圖",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "4.2",
-              "title": "4.2 吊架間距",
-              "instruction": "依核可施工圖與規範",
-              "text_standard": "依核可施工圖與規範",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "4.3",
-              "title": "4.3 軟接頭",
-              "instruction": "依核可施工圖",
-              "text_standard": "依核可施工圖",
-              "fields": [],
-              "photos": 1
-            },
-            {
-              "sequence": "4.4",
-              "title": "4.4 防火閘門與檢修口",
-              "instruction": "防火風門依核可詳圖安裝；檢修門大小須可進出風門、濾網、控制裝置",
-              "text_standard": "防火風門依核可詳圖安裝；檢修門大小須可進出風門、濾網、控制裝置",
-              "fields": [],
-              "photos": 1
-            }
-          ]
-        },
-        {
-          "code": "CO-12",
-          "title": "CO-12 漏風／氣密測試（施工後）",
-          "system": "空調／風管系統",
-          "stage": "施工後",
-          "points": [
-            {
-              "sequence": "5.1",
-              "title": "5.1 漏風量",
-              "instruction": "提出風管洩漏報告；示範允收值≤0.5 L/s（虛構試跑值，正式允收標準待確認），並記錄實測量。",
-              "text_standard": null,
-              "fields": [
-                {
-                  "name": "實測漏風量",
-                  "type": "number",
-                  "unit": "L/s",
-                  "standard": {
-                    "condition": "<=",
-                    "value": "0.5"
-                  }
-                }
-              ],
-              "photos": 1
-            }
-          ]
-        },
-        {
-          "code": "CO-13",
-          "title": "CO-13 保溫（施工後）",
-          "system": "空調／風管系統",
-          "stage": "施工後",
-          "points": [
-            {
-              "sequence": "6.1",
-              "title": "6.1 保溫",
-              "instruction": "保溫厚度、接縫、防潮層完整；不得過度壓縮，不允許漏風及冷凝",
-              "text_standard": "保溫厚度、接縫、防潮層完整；不得過度壓縮，不允許漏風及冷凝",
-              "fields": [],
-              "photos": 1
-            }
-          ]
-        }
-      ],
-      "plans": [
-        {
-          "key": "panel1",
-          "name": "岩棉庫板 1F 查驗",
-          "planned_completion_date": "2027-04-30",
-          "tasks": [
-            {
-              "key": "p1_in",
-              "name": "【進料後3日內】1F 庫板進料查驗",
-              "item": "IN-01",
-              "zone": "1F",
-              "location": "1F 示範查核位置",
-              "assignee": "field_a",
-              "status": "COMPLETED",
-              "scenario": "severe",
-              "follow_up": true,
-              "measurement_values": {
-                "規格與數量": "H7000 約3000 m²；H4600 約1800 m²；抽驗2片",
-                "長度": "7000",
-                "厚度": "50",
-                "寬度": "1200",
-                "平整度": "0.5"
-              },
-              "photo_caption": "施工前 DEMO 合成佐證"
-            },
-            {
-              "key": "p1_install",
-              "name": "【施工階段】1F 庫板安裝查驗",
-              "item": "CO-01",
-              "zone": "1F",
-              "location": "1F 安裝區域；示範數量依現場核對。",
-              "assignee": "field_b",
-              "status": "COMPLETED",
-              "scenario": "not_applicable",
-              "photo_caption": "施工中 DEMO 合成佐證"
-            },
-            {
-              "key": "p1_door",
-              "name": "【施工後】1F 庫板門五金查驗",
-              "item": "CO-02",
-              "zone": "1F",
-              "location": "1F 門窗五金區域。",
-              "assignee": "field_a",
-              "status": "PENDING"
-            }
-          ]
-        },
-        {
-          "key": "panel24",
-          "name": "岩棉庫板 2F～4F 查驗",
-          "planned_completion_date": "2027-08-31",
-          "tasks": [
-            {
-              "key": "p24_2in",
-              "name": "【進料後3日內】2F 庫板進料查驗",
-              "item": "IN-01",
-              "zone": "2F",
-              "location": "2F 使用區域；H7000 約2800 m²、H4600 約1800 m²、H3100 約40 m²。",
-              "assignee": "field_a",
-              "status": "DRAFT"
-            },
-            {
-              "key": "p24_3in",
-              "name": "【進料後3日內】3F 庫板進料查驗",
-              "item": "IN-01",
-              "zone": "3F",
-              "location": "3F 使用區域；H7000 約4000 m²、H5100 約500 m²。",
-              "assignee": "field_b",
-              "status": "DRAFT"
-            },
-            {
-              "key": "p24_4in",
-              "name": "【進料後3日內】4F 庫板進料查驗",
-              "item": "IN-01",
-              "zone": "4F",
-              "location": "4F 使用區域；H7000 約4600 m²、H5100 約300 m²、H3700 約30 m²。",
-              "assignee": "field_a",
-              "status": "DRAFT"
-            },
-            {
-              "key": "p24_2install",
-              "name": "【施工階段】2F 庫板安裝查驗",
-              "item": "CO-01",
-              "zone": "2F",
-              "location": "2F 示範查核位置",
-              "assignee": "field_a",
-              "status": "DRAFT"
-            },
-            {
-              "key": "p24_3install",
-              "name": "【施工階段】3F 庫板安裝查驗",
-              "item": "CO-01",
-              "zone": "3F",
-              "location": "3F 示範查核位置",
-              "assignee": "field_b",
-              "status": "DRAFT"
-            },
-            {
-              "key": "p24_4install",
-              "name": "【施工階段】4F 庫板安裝查驗",
-              "item": "CO-01",
-              "zone": "4F",
-              "location": "4F 示範查核位置",
-              "assignee": "field_a",
-              "status": "DRAFT"
-            },
-            {
-              "key": "p24_2door",
-              "name": "【施工後】2F 庫板門五金查驗",
-              "item": "CO-02",
-              "zone": "2F",
-              "location": "2F 示範查核位置",
-              "assignee": "field_b",
-              "status": "DRAFT"
-            },
-            {
-              "key": "p24_3door",
-              "name": "【施工後】3F 庫板門五金查驗",
-              "item": "CO-02",
-              "zone": "3F",
-              "location": "3F 示範查核位置",
-              "assignee": "field_a",
-              "status": "DRAFT"
-            },
-            {
-              "key": "p24_4door",
-              "name": "【施工後】4F 庫板門五金查驗",
-              "item": "CO-02",
-              "zone": "4F",
-              "location": "4F 示範查核位置",
-              "assignee": "field_b",
-              "status": "DRAFT"
-            }
-          ]
-        },
-        {
-          "key": "pipein",
-          "name": "空調冰熱水管路 進料查驗",
-          "planned_completion_date": "2027-03-31",
-          "tasks": [
-            {
-              "key": "pi_steel",
-              "name": "【進料後3日內】鋼管進料查驗",
-              "item": "IN-02",
-              "zone": "進料暫存區",
-              "location": "使用樓層 B2F～RF；跨區進料。",
-              "assignee": "field_a",
-              "status": "DRAFT"
-            },
-            {
-              "key": "pi_insul",
-              "name": "【進料後3日內】保溫材進料查驗",
-              "item": "IN-03",
-              "zone": "進料暫存區",
-              "location": "使用樓層 B2F～RF；跨區進料。",
-              "assignee": "field_b",
-              "status": "DRAFT"
-            },
-            {
-              "key": "pi_vib",
-              "name": "【進料後3日內】避震器進料查驗",
-              "item": "IN-04",
-              "zone": "進料暫存區",
-              "location": "使用樓層 B2F～RF；跨區進料。",
-              "assignee": "field_a",
-              "status": "DRAFT"
-            }
-          ]
-        },
-        {
-          "key": "pipez1",
-          "name": "空調冰熱水管路 Z1 查驗",
-          "planned_completion_date": "2027-05-31",
-          "tasks": [
-            {
-              "key": "z1_pipe",
-              "name": "【施工階段】Z1 配管與吊支架查驗",
-              "item": "CO-03",
-              "zone": "Z1",
-              "location": "Z1 示範查核位置",
-              "assignee": "field_a",
-              "status": "DRAFT",
-              "items": [
-                "CO-03",
-                "CO-04"
-              ]
-            },
-            {
-              "key": "z1_valve",
-              "name": "【施工階段】Z1 閥件儀表查驗",
-              "item": "CO-05",
-              "zone": "Z1",
-              "location": "Z1 示範查核位置",
-              "assignee": "field_b",
-              "status": "DRAFT"
-            },
-            {
-              "key": "z1_cold",
-              "name": "【施工後】Z1 冰水管試壓",
-              "item": "CO-06",
-              "zone": "Z1",
-              "location": "Z1 示範查核位置",
-              "assignee": "field_a",
-              "status": "COMPLETED",
-              "scenario": "pass",
-              "measurement_values": {
-                "起始壓力": "4.0",
-                "結束壓力": "4.0",
-                "試驗壓力": "6.0",
-                "持壓時間": "24"
-              },
-              "photo_caption": "施工後 DEMO 合成佐證"
-            },
-            {
-              "key": "z1_hot",
-              "name": "【施工後】Z1 熱水管試壓",
-              "item": "CO-06",
-              "zone": "Z1",
-              "location": "Z1 示範查核位置",
-              "assignee": "field_b",
-              "status": "COMPLETED",
-              "scenario": "pass",
-              "measurement_values": {
-                "起始壓力": "4.0",
-                "結束壓力": "4.0",
-                "試驗壓力": "6.0",
-                "持壓時間": "24"
-              },
-              "proxy_external_name": "DEMO 外部檢查人",
-              "photo_caption": "施工後 DEMO 合成佐證"
-            },
-            {
-              "key": "z1_insul",
-              "name": "【施工後】Z1 保溫及標示查驗",
-              "item": "CO-07",
-              "zone": "Z1",
-              "location": "Z1 示範查核位置",
-              "assignee": "field_b",
-              "status": "PENDING"
-            }
-          ]
-        },
-        {
-          "key": "pipez2",
-          "name": "空調冰熱水管路 Z2 查驗",
-          "planned_completion_date": "2027-07-31",
-          "tasks": [
-            {
-              "key": "z2_pipe",
-              "name": "【施工階段】Z2 配管與吊支架查驗",
-              "item": "CO-03",
-              "zone": "Z2",
-              "location": "Z2 示範查核位置",
-              "assignee": "field_a",
-              "status": "DRAFT",
-              "items": [
-                "CO-03",
-                "CO-04"
-              ]
-            },
-            {
-              "key": "z2_valve",
-              "name": "【施工階段】Z2 閥件儀表查驗",
-              "item": "CO-05",
-              "zone": "Z2",
-              "location": "Z2 示範查核位置",
-              "assignee": "field_b",
-              "status": "DRAFT"
-            },
-            {
-              "key": "z2_cold",
-              "name": "【施工後】Z2 冰水管試壓",
-              "item": "CO-06",
-              "zone": "Z2",
-              "location": "Z2 示範查核位置",
-              "assignee": "field_a",
-              "status": "DRAFT",
-              "measurement_values": {}
-            },
-            {
-              "key": "z2_hot",
-              "name": "【施工後】Z2 熱水管試壓",
-              "item": "CO-06",
-              "zone": "Z2",
-              "location": "Z2 示範查核位置",
-              "assignee": "field_b",
-              "status": "DRAFT",
-              "proxy_member": null,
-              "measurement_values": {}
-            },
-            {
-              "key": "z2_insul",
-              "name": "【施工後】Z2 保溫及標示查驗",
-              "item": "CO-07",
-              "zone": "Z2",
-              "location": "Z2 示範查核位置",
-              "assignee": "field_b",
-              "status": "DRAFT"
-            }
-          ]
-        },
-        {
-          "key": "ductin",
-          "name": "空調風管 進料查驗",
-          "planned_completion_date": "2027-02-28",
-          "tasks": [
-            {
-              "key": "di_rect",
-              "name": "【進料後3日內】VAV方管進料查驗",
-              "item": "IN-05",
-              "zone": "進料暫存區",
-              "location": "使用樓層 B2F～7F；跨區進料。",
-              "assignee": "field_a",
-              "status": "DRAFT"
-            },
-            {
-              "key": "di_round",
-              "name": "【進料後3日內】VAV圓管進料查驗",
-              "item": "IN-05",
-              "zone": "進料暫存區",
-              "location": "使用樓層 B2F～7F；跨區進料。",
-              "assignee": "field_b",
-              "status": "DRAFT"
-            },
-            {
-              "key": "di_manual",
-              "name": "【進料後3日內】手動風門進料查驗",
-              "item": "IN-06",
-              "zone": "進料暫存區",
-              "location": "使用樓層 B2F～7F；跨區進料。",
-              "assignee": "field_a",
-              "status": "DRAFT"
-            },
-            {
-              "key": "di_fire",
-              "name": "【進料後3日內】防火風門進料查驗",
-              "item": "IN-06",
-              "zone": "進料暫存區",
-              "location": "使用樓層 B2F～7F；跨區進料。",
-              "assignee": "field_b",
-              "status": "DRAFT"
-            }
-          ]
-        },
-        {
-          "key": "vav",
-          "name": "VAV 空調風管查驗",
-          "planned_completion_date": "2027-06-30",
-          "tasks": [
-            {
-              "key": "vav_make",
-              "name": "【施工階段】VAV 風管製作查驗",
-              "item": "CO-10",
-              "zone": "Z1",
-              "location": "Z1 示範查核位置",
-              "assignee": "field_a",
-              "status": "DRAFT"
-            },
-            {
-              "key": "vav_install",
-              "name": "【施工階段】VAV 風管安裝查驗",
-              "item": "CO-11",
-              "zone": "Z1",
-              "location": "Z1 示範查核位置",
-              "assignee": "field_b",
-              "status": "DRAFT"
-            },
-            {
-              "key": "vav_leak",
-              "name": "【施工後】VAV 風管漏風測試",
-              "item": "CO-12",
-              "zone": "Z1",
-              "location": "Z1 示範查核位置",
-              "assignee": "field_a",
-              "status": "DRAFT"
-            },
-            {
-              "key": "vav_insul",
-              "name": "【施工後】VAV 風管保溫查驗",
-              "item": "CO-13",
-              "zone": "Z1",
-              "location": "Z1 示範查核位置",
-              "assignee": "field_b",
-              "status": "DRAFT"
-            }
-          ]
-        },
-        {
-          "key": "restroom",
-          "name": "南北側廁所空調風管查驗",
-          "planned_completion_date": "2027-06-30",
-          "tasks": [
-            {
-              "key": "restroom_make",
-              "name": "【施工階段】南北側廁所 風管製作查驗",
-              "item": "CO-10",
-              "zone": "3F",
-              "location": "3F 示範查核位置",
-              "assignee": "field_a",
-              "status": "DRAFT"
-            },
-            {
-              "key": "restroom_install",
-              "name": "【施工階段】南北側廁所 風管安裝查驗",
-              "item": "CO-11",
-              "zone": "3F",
-              "location": "3F 示範查核位置",
-              "assignee": "field_b",
-              "status": "DRAFT"
-            },
-            {
-              "key": "restroom_leak",
-              "name": "【施工後】南北側廁所 風管漏風測試",
-              "item": "CO-12",
-              "zone": "3F",
-              "location": "3F 示範查核位置",
-              "assignee": "field_a",
-              "status": "DRAFT"
-            },
-            {
-              "key": "restroom_insul",
-              "name": "【施工後】南北側廁所 風管保溫查驗",
-              "item": "CO-13",
-              "zone": "3F",
-              "location": "3F 示範查核位置",
-              "assignee": "field_b",
-              "status": "DRAFT"
-            }
-          ]
-        }
       ]
     }
   ],
   "templates": [
     {
-      "title": "排水管坡度檢查",
+      "title": "排水管坡度與吊架檢查",
       "instruction": "確認排水橫管坡度與固定間距符合圖說。",
       "points": [
         {
@@ -1463,7 +1061,8 @@
           ],
           "photos": 2
         }
-      ]
+      ],
+      "audience": "test"
     },
     {
       "title": "給水管試壓檢查",
@@ -1491,7 +1090,8 @@
           "text_standard": "接頭無滲漏、無變形",
           "photos": 1
         }
-      ]
+      ],
+      "audience": "test"
     },
     {
       "title": "止水閥標示檢查",
@@ -1503,7 +1103,8 @@
           "text_standard": "標示清楚、開關方向與標示一致",
           "photos": 1
         }
-      ]
+      ],
+      "audience": "test"
     },
     {
       "system": "電氣設備",
@@ -1522,7 +1123,8 @@
           "text_standard": "盤體完整，銘牌清晰可辨",
           "photos": 1
         }
-      ]
+      ],
+      "audience": "test"
     },
     {
       "system": "電氣設備",
@@ -1547,7 +1149,1873 @@
           ],
           "photos": 1
         }
+      ],
+      "audience": "test"
+    },
+    {
+      "system": "給水配管（進料到試壓）",
+      "title": "進料查驗：鋼管",
+      "instruction": "鋼管到貨時查，一批到貨派一筆任務。合格才能入庫領用；不合格先移到不合格品區掛牌，不能混用。",
+      "points": [
+        {
+          "title": "規格與數量",
+          "instruction": "對照出貨單逐捆點數。",
+          "text_standard": "規格、數量與核可資料及出貨單一致",
+          "fields": [
+            {
+              "name": "規格",
+              "type": "text"
+            },
+            {
+              "name": "出貨單號",
+              "type": "text"
+            },
+            {
+              "name": "到貨數量",
+              "type": "number",
+              "unit": "支"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "出廠證明與批號",
+          "instruction": "證明文件拍清楚批號；原件另存工地文件夾。",
+          "text_standard": "每批附出廠證明，批號與管身標示一致",
+          "fields": [
+            {
+              "name": "批號",
+              "type": "text"
+            },
+            {
+              "name": "證明編號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "外觀",
+          "instruction": "逐支看，管端也要看。",
+          "text_standard": "無鏽蝕、壓扁、裂紋；鍍層完整",
+          "fields": [
+            {
+              "name": "檢查數量",
+              "type": "number",
+              "unit": "支"
+            },
+            {
+              "name": "不合格數量",
+              "type": "number",
+              "unit": "支"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "管外徑抽驗",
+          "instruction": "抽 3 支，用游標卡尺量，填偏差最大的一支。（示範值）",
+          "fields": [
+            {
+              "name": "管外徑",
+              "type": "number",
+              "unit": "mm",
+              "standard": {
+                "condition": "range",
+                "range_form": "tolerance",
+                "value": "60.0",
+                "tolerance": "0.6"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "管壁厚抽驗",
+          "instruction": "同樣 3 支，每支量管端 4 點，填最薄的值。（示範值）",
+          "fields": [
+            {
+              "name": "最薄處壁厚",
+              "type": "number",
+              "unit": "mm",
+              "standard": {
+                "condition": ">=",
+                "value": "3.5"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "存放",
+          "instruction": "確認放置位置與標示牌。",
+          "text_standard": "離地墊高、加蓋防雨、依規格分區掛牌",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "給水配管（進料到試壓）",
+      "title": "進料查驗：閥件",
+      "instruction": "閥件到貨時查，一批到貨派一筆任務。",
+      "points": [
+        {
+          "title": "規格與數量",
+          "instruction": "對照出貨單逐箱點數。",
+          "text_standard": "規格、數量與核可資料及出貨單一致",
+          "fields": [
+            {
+              "name": "規格",
+              "type": "text"
+            },
+            {
+              "name": "出貨單號",
+              "type": "text"
+            },
+            {
+              "name": "到貨數量",
+              "type": "number",
+              "unit": "個"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "出廠證明",
+          "instruction": "證明文件拍清楚批號或序號。",
+          "text_standard": "每批附出廠證明或檢驗合格證明",
+          "fields": [
+            {
+              "name": "證明編號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "外觀與標示",
+          "instruction": "檢視閥體、手輪與銘牌。",
+          "text_standard": "無裂紋、砂孔；壓力等級與流向標示清楚",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "開關動作",
+          "instruction": "抽 2 個，手動全開、全關各 1 次。（示範值）",
+          "text_standard": "開關順暢，無卡住",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "給水配管（進料到試壓）",
+      "title": "施工中查驗：配管與吊架",
+      "instruction": "管路裝好、還沒包覆或封天花之前查。",
+      "points": [
+        {
+          "title": "使用已查驗合格的管材",
+          "instruction": "核對管身批號與進料查驗紀錄。",
+          "text_standard": "只用進料查驗合格的批號",
+          "fields": [
+            {
+              "name": "使用批號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "管路位置與高程",
+          "instruction": "對照核可施工圖量測。",
+          "text_standard": "與核可施工圖一致",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "接頭",
+          "instruction": "逐一檢視。",
+          "text_standard": "接頭牢固、止洩材完整、無歪斜",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "吊架間距",
+          "instruction": "量相鄰兩組吊架，填最大的間距。（示範值）",
+          "fields": [
+            {
+              "name": "最大吊架間距",
+              "type": "number",
+              "unit": "m",
+              "standard": {
+                "condition": "<=",
+                "value": "2.5"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "管口保護",
+          "instruction": "收工前檢視所有開口。",
+          "text_standard": "未接續的管口都已封蓋",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "給水配管（進料到試壓）",
+      "title": "施工完成查驗：管路試壓",
+      "instruction": "管路全部接好、保溫與封天花之前做。",
+      "points": [
+        {
+          "title": "試壓前準備",
+          "instruction": "拍壓力表與校正標籤。",
+          "text_standard": "末端封閉、管內空氣排除；壓力表在校正有效期內",
+          "fields": [
+            {
+              "name": "壓力表編號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "試驗壓力",
+          "instruction": "加壓到位後讀表。（示範值）",
+          "fields": [
+            {
+              "name": "起始壓力",
+              "type": "number",
+              "unit": "MPa",
+              "standard": {
+                "condition": ">=",
+                "value": "1.0"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "持壓時間",
+          "instruction": "記下開始與結束時間，再填分鐘數。（示範值）",
+          "fields": [
+            {
+              "name": "開始時間",
+              "type": "text"
+            },
+            {
+              "name": "結束時間",
+              "type": "text"
+            },
+            {
+              "name": "持壓時間",
+              "type": "number",
+              "unit": "分鐘",
+              "standard": {
+                "condition": ">=",
+                "value": "60"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "壓力降",
+          "instruction": "結束時讀表，起始減結束。（示範值）",
+          "fields": [
+            {
+              "name": "結束壓力",
+              "type": "number",
+              "unit": "MPa"
+            },
+            {
+              "name": "壓力降",
+              "type": "number",
+              "unit": "MPa",
+              "standard": {
+                "condition": "<=",
+                "value": "0.02"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "接頭滲漏",
+          "instruction": "持壓中逐一檢視接頭。",
+          "text_standard": "所有接頭無滴漏、無滲水",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "材料進場（通用）",
+      "title": "進料查驗：通用材料",
+      "instruction": "適合還沒有專用檢查表的材料。加入專案後，把名稱與標準改成你們的材料。",
+      "points": [
+        {
+          "title": "品名、規格與數量",
+          "instruction": "對照出貨單點數。",
+          "text_standard": "與核可資料及出貨單一致",
+          "fields": [
+            {
+              "name": "品名規格",
+              "type": "text"
+            },
+            {
+              "name": "出貨單號",
+              "type": "text"
+            },
+            {
+              "name": "數量與單位",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "證明文件",
+          "instruction": "拍清楚批號或序號。",
+          "text_standard": "應附的證明文件齊全",
+          "fields": [
+            {
+              "name": "批號或序號",
+              "type": "text"
+            },
+            {
+              "name": "證明文件名稱與編號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "外觀與包裝",
+          "instruction": "開箱或拆包抽看。",
+          "text_standard": "無破損、變形、受潮",
+          "fields": [
+            {
+              "name": "抽查數量與不合格數量",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "尺寸抽驗",
+          "instruction": "依核可資料抽量，填偏差最大的一個。",
+          "text_standard": "與核可資料一致",
+          "fields": [
+            {
+              "name": "量測位置與數值",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "存放",
+          "instruction": "確認放置位置與標示牌。",
+          "text_standard": "依材料特性防潮、防撞，並掛牌標示",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "隔間庫板（進料到安裝）",
+      "title": "進料查驗：隔間庫板",
+      "instruction": "板材到貨時查，一批到貨派一筆任務。合格才能搬到施工區；不合格先隔離掛牌。",
+      "points": [
+        {
+          "title": "規格與數量",
+          "instruction": "對照出貨單逐疊點數。照片：整疊板材與出貨單。",
+          "text_standard": "板厚、長度、面材與核可資料及出貨單一致",
+          "fields": [
+            {
+              "name": "規格",
+              "type": "text"
+            },
+            {
+              "name": "出貨單號",
+              "type": "text"
+            },
+            {
+              "name": "到貨數量",
+              "type": "number",
+              "unit": "片"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "芯材與證明文件",
+          "instruction": "看板材斷面，核對證明文件。照片：板材斷面、證明文件上的批號。",
+          "text_standard": "芯材與核可樣品相同；附出廠證明與防火證明",
+          "fields": [
+            {
+              "name": "批號",
+              "type": "text"
+            },
+            {
+              "name": "證明編號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "板厚抽驗",
+          "instruction": "每疊至少抽 1 片、整批不少於 3 片，填差最多的一片。（示範值）照片：量尺刻度。",
+          "fields": [
+            {
+              "name": "板厚",
+              "type": "number",
+              "unit": "mm",
+              "standard": {
+                "condition": "range",
+                "range_form": "tolerance",
+                "value": "100",
+                "tolerance": "2"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "長度抽驗",
+          "instruction": "同一批抽驗的板，實測減圖面尺寸，填差最多的一片（不計正負）。（示範值）照片：捲尺兩端與讀值。",
+          "fields": [
+            {
+              "name": "圖面長度",
+              "type": "number",
+              "unit": "mm"
+            },
+            {
+              "name": "實測長度",
+              "type": "number",
+              "unit": "mm"
+            },
+            {
+              "name": "長度偏差",
+              "type": "number",
+              "unit": "mm",
+              "standard": {
+                "condition": "<=",
+                "value": "4"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "面材與榫槽外觀",
+          "instruction": "逐片看板面、板角與接合的榫槽。照片：全景一張；有缺損時拍近照。",
+          "text_standard": "無凹損、刮傷、變形；榫槽完整，保護膜沒破",
+          "fields": [
+            {
+              "name": "檢查數量",
+              "type": "number",
+              "unit": "片"
+            },
+            {
+              "name": "不合格數量",
+              "type": "number",
+              "unit": "片"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "存放",
+          "instruction": "確認放置方式與標示牌。照片：堆放情形與標示牌。",
+          "text_standard": "平放墊高、加蓋防雨、依規格掛牌",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "隔間庫板（進料到安裝）",
+      "title": "施工中查驗：隔間庫板安裝",
+      "instruction": "板材立好、還沒做天花與踢腳之前查。",
+      "points": [
+        {
+          "title": "使用已查驗合格的板材",
+          "instruction": "核對現場批號與進料查驗紀錄。照片：材料上的批號標示。",
+          "text_standard": "只用進料查驗合格的批號",
+          "fields": [
+            {
+              "name": "使用批號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "放樣位置",
+          "instruction": "用雷射測距儀量牆面到基準線，與圖面比對。（示範值）照片：整面牆一張、測距儀讀值一張。",
+          "fields": [
+            {
+              "name": "圖面尺寸",
+              "type": "number",
+              "unit": "mm"
+            },
+            {
+              "name": "實測尺寸",
+              "type": "number",
+              "unit": "mm"
+            },
+            {
+              "name": "位置偏差",
+              "type": "number",
+              "unit": "mm",
+              "standard": {
+                "condition": "<=",
+                "value": "10"
+              }
+            }
+          ],
+          "photos": 2
+        },
+        {
+          "title": "天地軌固定",
+          "instruction": "沿軌道檢視固定點。照片：軌道與固定點。",
+          "text_standard": "軌道平直、固定點牢固、與地坪密合",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "牆面垂直度",
+          "instruction": "用 2 m 水平尺量，標準指 2 m 高度內的偏差；每面牆至少量兩處，填最大值。（示範值）照片：水平尺靠牆與讀值。",
+          "fields": [
+            {
+              "name": "垂直偏差",
+              "type": "number",
+              "unit": "mm",
+              "standard": {
+                "condition": "<=",
+                "value": "4"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "板縫填縫",
+          "instruction": "量縫寬。填縫要連續、填滿，漏填就選「不符合」。（示範值）照片：板縫近照與量尺。",
+          "fields": [
+            {
+              "name": "板縫寬度",
+              "type": "number",
+              "unit": "mm",
+              "standard": {
+                "condition": "range",
+                "range_form": "interval",
+                "lower_bound": "2",
+                "upper_bound": "6"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "開口與穿越預留",
+          "instruction": "對照圖面核對門、管線預留位置。照片：門框或預留開口。",
+          "text_standard": "位置、尺寸與圖面一致，收邊完整、無空隙",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "板面外觀",
+          "instruction": "整面檢視。照片：整面牆。",
+          "text_standard": "無凹損、刮傷、污損",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "空調風管（進料到測試）",
+      "title": "進料查驗：風管",
+      "instruction": "風管、保溫軟管到貨時查，一批到貨派一筆任務。",
+      "points": [
+        {
+          "title": "規格與數量",
+          "instruction": "對照出貨單逐支點數。照片：到貨全景與出貨單。",
+          "text_standard": "尺寸、數量與核可資料及出貨單一致",
+          "fields": [
+            {
+              "name": "規格",
+              "type": "text"
+            },
+            {
+              "name": "出貨單號",
+              "type": "text"
+            },
+            {
+              "name": "到貨數量",
+              "type": "number",
+              "unit": "支"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "材質與證明文件",
+          "instruction": "核對材質證明。照片：證明文件與管身標示。",
+          "text_standard": "材質與核可資料一致，附出廠或材質證明",
+          "fields": [
+            {
+              "name": "批號",
+              "type": "text"
+            },
+            {
+              "name": "證明編號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "鐵皮厚度抽驗",
+          "instruction": "規定厚度依風管長邊與壓力等級查核可資料。抽 3 支填最薄的值，厚度差＝實測減規定。保溫軟管選「不適用」。（示範值）照片：量具刻度。",
+          "fields": [
+            {
+              "name": "風管長邊",
+              "type": "number",
+              "unit": "mm"
+            },
+            {
+              "name": "規定厚度",
+              "type": "number",
+              "unit": "mm"
+            },
+            {
+              "name": "最薄實測厚度",
+              "type": "number",
+              "unit": "mm"
+            },
+            {
+              "name": "厚度差",
+              "type": "number",
+              "unit": "mm",
+              "standard": {
+                "condition": ">=",
+                "value": "0"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "外觀與接合",
+          "instruction": "檢視法蘭、接縫與補強。照片：全景一張；有變形時拍近照。",
+          "text_standard": "無變形、鏽蝕、破洞；法蘭與接縫完整",
+          "fields": [
+            {
+              "name": "檢查數量",
+              "type": "number",
+              "unit": "支"
+            },
+            {
+              "name": "不合格數量",
+              "type": "number",
+              "unit": "支"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "開口保護",
+          "instruction": "檢視兩端封口。照片：管口封蓋。",
+          "text_standard": "兩端封蓋完整，管內無積塵、積水",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "空調風管（進料到測試）",
+      "title": "進料查驗：風門與風口",
+      "instruction": "風門、防火風門、風口到貨時查。",
+      "points": [
+        {
+          "title": "型式與數量",
+          "instruction": "對照出貨單逐箱點數。照片：到貨全景與出貨單。",
+          "text_standard": "型式、尺寸、數量與核可資料及出貨單一致",
+          "fields": [
+            {
+              "name": "規格",
+              "type": "text"
+            },
+            {
+              "name": "出貨單號",
+              "type": "text"
+            },
+            {
+              "name": "到貨數量",
+              "type": "number",
+              "unit": "個"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "標示與證明文件",
+          "instruction": "防火風門要核對認可證明。照片：銘牌與證明文件。",
+          "text_standard": "標示清楚；防火風門附認可證明",
+          "fields": [
+            {
+              "name": "證明編號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "葉片動作",
+          "instruction": "抽 3 個，手動全開、全關各 1 次。（示範值）照片：全開與全關的位置。",
+          "text_standard": "動作順暢，開度指示與葉片位置一致",
+          "fields": [],
+          "photos": 2
+        },
+        {
+          "title": "外觀",
+          "instruction": "逐個檢視。照片：全景一張；有缺損時拍近照。",
+          "text_standard": "無變形、鏽蝕、掉漆",
+          "fields": [
+            {
+              "name": "檢查數量",
+              "type": "number",
+              "unit": "個"
+            },
+            {
+              "name": "不合格數量",
+              "type": "number",
+              "unit": "個"
+            }
+          ],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "空調風管（進料到測試）",
+      "title": "施工中查驗：風管安裝",
+      "instruction": "風管吊好之後查。漏風測試合格前，不得保溫或封天花。",
+      "points": [
+        {
+          "title": "使用已查驗合格的風管",
+          "instruction": "核對現場批號與進料查驗紀錄。照片：材料上的批號標示。",
+          "text_standard": "只用進料查驗合格的批號",
+          "fields": [
+            {
+              "name": "使用批號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "位置與高程",
+          "instruction": "用雷射測距儀量管底高程，與圖面比對。（示範值）照片：風管全景一張、測距儀讀值一張。",
+          "fields": [
+            {
+              "name": "圖面高程",
+              "type": "number",
+              "unit": "mm"
+            },
+            {
+              "name": "實測高程",
+              "type": "number",
+              "unit": "mm"
+            },
+            {
+              "name": "高程偏差",
+              "type": "number",
+              "unit": "mm",
+              "standard": {
+                "condition": "<=",
+                "value": "20"
+              }
+            }
+          ],
+          "photos": 2
+        },
+        {
+          "title": "吊架間距",
+          "instruction": "量相鄰兩組吊架，填最大的間距。（示範值）照片：捲尺與兩組吊架。",
+          "fields": [
+            {
+              "name": "最大吊架間距",
+              "type": "number",
+              "unit": "m",
+              "standard": {
+                "condition": "<=",
+                "value": "2.4"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "固定與接合",
+          "instruction": "檢視吊架螺帽、法蘭螺栓與墊片。照片：吊架與法蘭近照。",
+          "text_standard": "螺帽鎖緊、墊片完整、管身不晃動",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "接縫密封",
+          "instruction": "沿縱縫、橫縫、法蘭與管件轉角看一圈。照片：密封近照。",
+          "text_standard": "密封材連續、沒有漏塗或剝落",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "軟管連接",
+          "instruction": "量最長的一條。有扭折、壓扁或束帶沒束緊就選「不符合」。沒有軟管時選「不適用」。（示範值）照片：軟管全段與束帶。",
+          "fields": [
+            {
+              "name": "最長軟管長度",
+              "type": "number",
+              "unit": "m",
+              "standard": {
+                "condition": "<=",
+                "value": "1.5"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "風門、檢修口與標示",
+          "instruction": "核對氣流方向，試開檢修口，檢視系統名稱。照片：風門方向、檢修口與系統標示。",
+          "text_standard": "方向正確，檢修口打得開，系統名稱與流向標示清楚",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "穿越防火區劃",
+          "instruction": "核對圖面的防火區劃位置。沒有穿越時選「不適用」。照片：穿牆處。",
+          "text_standard": "已裝防火風門，四周縫隙已填塞",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "空調風管（進料到測試）",
+      "title": "施工完成查驗：風管漏風測試",
+      "instruction": "整段風管接好、保溫之前做。",
+      "points": [
+        {
+          "title": "測試範圍與封口",
+          "instruction": "核對測試管段，確認開口都封好。照片：管段全景與封口。",
+          "text_standard": "範圍與圖面一致，所有開口已封閉",
+          "fields": [
+            {
+              "name": "測試管段",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "測試壓力",
+          "instruction": "測試壓力等於這段風管的壓力等級，不要超過。照片：壓力計讀值。",
+          "text_standard": "測試壓力與管段壓力等級相同",
+          "fields": [
+            {
+              "name": "管段壓力等級",
+              "type": "number",
+              "unit": "Pa"
+            },
+            {
+              "name": "測試壓力",
+              "type": "number",
+              "unit": "Pa"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "漏風率",
+          "instruction": "漏風量除以設計風量。（示範值）照片：流量計讀值。",
+          "fields": [
+            {
+              "name": "設計風量",
+              "type": "number",
+              "unit": "m³/h"
+            },
+            {
+              "name": "漏風量",
+              "type": "number",
+              "unit": "m³/h"
+            },
+            {
+              "name": "漏風率",
+              "type": "number",
+              "unit": "%",
+              "standard": {
+                "condition": "<=",
+                "value": "5"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "接縫檢視",
+          "instruction": "沿接縫與檢修口檢查。照片：檢查情形。",
+          "text_standard": "接縫、檢修口無明顯漏氣",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "空調水與空壓管路（進料到試壓）",
+      "title": "進料查驗：不鏽鋼管",
+      "instruction": "不鏽鋼管到貨時查，一批到貨派一筆任務。",
+      "points": [
+        {
+          "title": "規格與數量",
+          "instruction": "對照出貨單逐支點數。照片：到貨全景與出貨單。",
+          "text_standard": "管徑、厚度、數量與核可資料及出貨單一致",
+          "fields": [
+            {
+              "name": "規格",
+              "type": "text"
+            },
+            {
+              "name": "出貨單號",
+              "type": "text"
+            },
+            {
+              "name": "到貨數量",
+              "type": "number",
+              "unit": "支"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "鋼種與證明文件",
+          "instruction": "核對管身印字與材質證明。照片：管身印字與證明文件。",
+          "text_standard": "鋼種、爐號與材質證明一致",
+          "fields": [
+            {
+              "name": "爐號或批號",
+              "type": "text"
+            },
+            {
+              "name": "證明編號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "管壁厚抽驗",
+          "instruction": "抽 3 支量管端，填最薄的值。壁厚比例＝實測÷公稱×100。（示範值）照片：卡尺讀值。",
+          "fields": [
+            {
+              "name": "公稱壁厚",
+              "type": "number",
+              "unit": "mm"
+            },
+            {
+              "name": "最薄處壁厚",
+              "type": "number",
+              "unit": "mm"
+            },
+            {
+              "name": "壁厚比例",
+              "type": "number",
+              "unit": "%",
+              "standard": {
+                "condition": ">=",
+                "value": "87.5"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "管內清潔與封口",
+          "instruction": "檢視兩端封蓋；空壓管另看管內。照片：管口封蓋與管內。",
+          "text_standard": "兩端封蓋完整，管內無油污、鐵屑",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "外觀",
+          "instruction": "逐支看，管端也要看。照片：全景一張；有缺損時拍近照。",
+          "text_standard": "無壓扁、刮傷、鏽斑",
+          "fields": [
+            {
+              "name": "檢查數量",
+              "type": "number",
+              "unit": "支"
+            },
+            {
+              "name": "不合格數量",
+              "type": "number",
+              "unit": "支"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "分開存放",
+          "instruction": "確認放置位置與標示牌。照片：堆放情形與標示牌。",
+          "text_standard": "與碳鋼管分開，墊高、掛牌",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "空調水與空壓管路（進料到試壓）",
+      "title": "施工中查驗：立管與支撐",
+      "instruction": "管道間立管裝好、試壓與保溫之前查。",
+      "points": [
+        {
+          "title": "使用已查驗合格的管材",
+          "instruction": "核對現場批號與進料查驗紀錄。照片：材料上的批號標示。",
+          "text_standard": "只用進料查驗合格的批號",
+          "fields": [
+            {
+              "name": "使用批號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "管路位置與系統標示",
+          "instruction": "對照圖面核對每一支管。照片：管道間全景與標示。",
+          "text_standard": "位置、供水與回水方向和圖面一致",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "支撐間距",
+          "instruction": "允許間距依管徑查核可圖說。量相鄰兩組支撐，填最大的間距。（示範值）照片：捲尺與兩組支撐。",
+          "fields": [
+            {
+              "name": "管徑",
+              "type": "text"
+            },
+            {
+              "name": "最大支撐間距",
+              "type": "number",
+              "unit": "m",
+              "standard": {
+                "condition": "<=",
+                "value": "3.0"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "支撐固定螺栓",
+          "instruction": "逐顆用扳手確認，鎖好的畫線做記號。照片：螺栓與記號近照。",
+          "text_standard": "螺栓齊全、鎖緊，並有檢查記號",
+          "fields": [
+            {
+              "name": "檢查數量",
+              "type": "number",
+              "unit": "顆"
+            },
+            {
+              "name": "不合格數量",
+              "type": "number",
+              "unit": "顆"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "避震墊與管束",
+          "instruction": "檢視避震墊與管束間隙。照片：避震墊與管束近照。",
+          "text_standard": "避震墊平貼、沒有壓壞；管束之間不互相碰撞",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "焊道外觀",
+          "instruction": "逐道目視，每個焊口都要有編號。照片：焊道近照與焊口編號。",
+          "text_standard": "焊道連續，無裂紋、氣孔、夾渣",
+          "fields": [
+            {
+              "name": "焊口編號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "不鏽鋼焊道清潔",
+          "instruction": "不鏽鋼不可補漆，要把氧化色清掉。碳鋼管選「不適用」。照片：清潔後的焊道。",
+          "text_standard": "氧化色已用酸洗或機械方式清除，表面乾淨",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "碳鋼支撐焊接處補漆",
+          "instruction": "檢視支撐與鋼架焊接、切割過的地方。照片：補漆位置。",
+          "text_standard": "先除鏽再補漆，燒損處都有補到",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "空調水與空壓管路（進料到試壓）",
+      "title": "施工完成查驗：空調水管水壓試驗",
+      "instruction": "管路接好、保溫之前做。示範：設計壓力 6.0、試驗壓力 9.0 kgf/cm²（1.5 倍）。實際依設計與核可的試壓程序。",
+      "points": [
+        {
+          "title": "範圍與隔離",
+          "instruction": "對照圖面核對管段。照片：管段全景與隔離處。",
+          "text_standard": "範圍與圖面一致；承受不了試驗壓力的設備與儀表已隔離或拆下",
+          "fields": [
+            {
+              "name": "管段名稱",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "注水與排氣",
+          "instruction": "從低點慢慢注水，在高點排氣。照片：高點排氣口出水。",
+          "text_standard": "排氣口只出水、不再冒氣",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "壓力計",
+          "instruction": "核對校正標籤，裝在管段最低處。照片：壓力計與校正標籤。",
+          "text_standard": "校正在有效期內，量測範圍足夠",
+          "fields": [
+            {
+              "name": "儀器編號",
+              "type": "text"
+            },
+            {
+              "name": "下次校正日",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "試驗壓力",
+          "instruction": "慢慢加壓。水溫變化會讓讀值漂移，穩定後再記時間與讀值。（示範值）照片：開始時的壓力讀值，看得到時間。",
+          "fields": [
+            {
+              "name": "設計壓力",
+              "type": "number",
+              "unit": "kgf/cm²"
+            },
+            {
+              "name": "開始時間",
+              "type": "text"
+            },
+            {
+              "name": "開始壓力",
+              "type": "number",
+              "unit": "kgf/cm²",
+              "standard": {
+                "condition": "range",
+                "range_form": "interval",
+                "lower_bound": "9.0",
+                "upper_bound": "9.5"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "保壓時間",
+          "instruction": "中途至少看一次。（示範值）照片：中途的壓力讀值。",
+          "fields": [
+            {
+              "name": "結束時間",
+              "type": "text"
+            },
+            {
+              "name": "保壓時間",
+              "type": "number",
+              "unit": "小時",
+              "standard": {
+                "condition": ">=",
+                "value": "2"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "壓力降",
+          "instruction": "開始壓力減結束壓力。（示範值）照片：結束時的壓力讀值，看得到時間。",
+          "fields": [
+            {
+              "name": "結束壓力",
+              "type": "number",
+              "unit": "kgf/cm²"
+            },
+            {
+              "name": "壓力降",
+              "type": "number",
+              "unit": "kgf/cm²",
+              "standard": {
+                "condition": "<=",
+                "value": "0.2"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "接頭檢查",
+          "instruction": "保壓中逐一檢視。發現漏水先洩壓再處理。照片：接頭與閥件。",
+          "text_standard": "接頭、閥件無滴漏或滲水，管架沒有移位",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "排水與沖洗",
+          "instruction": "先洩壓再排水，沖到水清為止。照片：排水口的水。",
+          "text_standard": "排出的水清澈，隔離的設備已復原",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "空調水與空壓管路（進料到試壓）",
+      "title": "施工完成查驗：管路氣壓試驗",
+      "instruction": "空壓管路用。氣體有壓縮能量，危險性比水壓高。示範：設計壓力 6.0、試驗壓力 6.6 kgf/cm²（1.1 倍）。實際依設計與核可的試壓程序。",
+      "points": [
+        {
+          "title": "試驗程序與警戒",
+          "instruction": "開始前核對程序書與作業許可。室內要通風。照片：警戒範圍與告示。",
+          "text_standard": "程序與許可已核准，負責人在場；警戒已圍好，封口正前方不站人；只用乾燥無油空氣或氮氣",
+          "fields": [
+            {
+              "name": "負責人",
+              "type": "text"
+            },
+            {
+              "name": "試驗介質",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "範圍、隔離與封口",
+          "instruction": "對照圖面核對管段與每個端部。照片：盲板與額定標示。",
+          "text_standard": "範圍與圖面一致；端部裝盲板，額定壓力不低於洩壓閥設定；不可用關閥代替盲板",
+          "fields": [
+            {
+              "name": "管段名稱",
+              "type": "text"
+            },
+            {
+              "name": "盲板額定壓力",
+              "type": "number",
+              "unit": "kgf/cm²"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "壓力計與洩壓閥",
+          "instruction": "核對校正標籤與洩壓閥設定。設定值貼近試驗壓力，不要設到許用壓力附近。（示範值）照片：壓力計校正標籤一張、洩壓閥一張。",
+          "text_standard": "校正有效；洩壓閥設定高於開始壓力，不超過試驗壓力加 10%，且低於管段最低許用壓力",
+          "fields": [
+            {
+              "name": "儀器編號",
+              "type": "text"
+            },
+            {
+              "name": "下次校正日",
+              "type": "text"
+            },
+            {
+              "name": "洩壓閥設定",
+              "type": "number",
+              "unit": "kgf/cm²"
+            },
+            {
+              "name": "最低許用壓力",
+              "type": "number",
+              "unit": "kgf/cm²"
+            }
+          ],
+          "photos": 2
+        },
+        {
+          "title": "分段升壓（初檢壓力 ≤ 1.7）",
+          "instruction": "先升到不超過 1.7 檢查接頭，再分段升，每段停下來看。壓力不穩、有異音或變位就停止並選「不符合」。（示範值）照片：低壓初檢時的讀值。",
+          "fields": [
+            {
+              "name": "初檢壓力",
+              "type": "number",
+              "unit": "kgf/cm²",
+              "standard": {
+                "condition": "<=",
+                "value": "1.7"
+              }
+            },
+            {
+              "name": "分段紀錄",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "試驗壓力",
+          "instruction": "穩定後記時間與讀值，不可超過上限。（示範值）照片：開始時的壓力讀值，看得到時間。",
+          "fields": [
+            {
+              "name": "設計壓力",
+              "type": "number",
+              "unit": "kgf/cm²"
+            },
+            {
+              "name": "開始時間",
+              "type": "text"
+            },
+            {
+              "name": "開始壓力",
+              "type": "number",
+              "unit": "kgf/cm²",
+              "standard": {
+                "condition": "range",
+                "range_form": "interval",
+                "lower_bound": "6.6",
+                "upper_bound": "6.8"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "持壓時間",
+          "instruction": "中途至少看一次。（示範值）照片：中途的壓力讀值。",
+          "fields": [
+            {
+              "name": "結束時間",
+              "type": "text"
+            },
+            {
+              "name": "持壓時間",
+              "type": "number",
+              "unit": "小時",
+              "standard": {
+                "condition": ">=",
+                "value": "24"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "溫度修正後壓力降",
+          "instruction": "修正後結束壓力＝（結束壓力＋1.03）×（開始氣溫＋273）÷（結束氣溫＋273）－1.03，再用開始壓力減它。（示範值）照片：結束時的壓力與氣溫。",
+          "fields": [
+            {
+              "name": "開始氣溫",
+              "type": "number",
+              "unit": "℃"
+            },
+            {
+              "name": "結束氣溫",
+              "type": "number",
+              "unit": "℃"
+            },
+            {
+              "name": "結束壓力",
+              "type": "number",
+              "unit": "kgf/cm²"
+            },
+            {
+              "name": "修正後壓力降",
+              "type": "number",
+              "unit": "kgf/cm²",
+              "standard": {
+                "condition": "<=",
+                "value": "0.1"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "接頭檢漏",
+          "instruction": "先降到設計壓力，再塗檢漏液。照片：檢漏情形。",
+          "text_standard": "接頭無氣泡、無漏氣聲",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "洩壓與復原",
+          "instruction": "慢慢洩壓，出口朝沒有人的地方。照片：壓力歸零的讀值。",
+          "text_standard": "壓力歸零後才拆盲板，隔離的設備已復原",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "電氣配線（進料到測試）",
+      "title": "進料查驗：電纜與導線管",
+      "instruction": "電纜、導線管到貨時查。",
+      "points": [
+        {
+          "title": "規格與數量",
+          "instruction": "對照出貨單逐捲、逐捆點數。照片：到貨全景與出貨單。",
+          "text_standard": "線徑、芯數、管徑、數量與核可資料及出貨單一致",
+          "fields": [
+            {
+              "name": "規格",
+              "type": "text"
+            },
+            {
+              "name": "出貨單號",
+              "type": "text"
+            },
+            {
+              "name": "數量與單位",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "標示與證明文件",
+          "instruction": "核對外皮印字與證明文件。照片：外皮印字與證明文件。",
+          "text_standard": "印字清楚，與證明文件一致",
+          "fields": [
+            {
+              "name": "批號",
+              "type": "text"
+            },
+            {
+              "name": "證明編號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "外觀",
+          "instruction": "檢視外皮、端頭與管口。照片：全景一張；有破損時拍近照。",
+          "text_standard": "外皮無破損，端頭封好；導線管無壓扁、毛邊",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "存放",
+          "instruction": "確認放置位置與標示牌。照片：堆放情形與標示牌。",
+          "text_standard": "離地、防潮，依規格掛牌",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "電氣配線（進料到測試）",
+      "title": "施工中查驗：導線管與配線",
+      "instruction": "管線裝好、還沒封起來之前查。",
+      "points": [
+        {
+          "title": "路徑與位置",
+          "instruction": "對照核可施工圖。照片：管路全景。",
+          "text_standard": "與核可施工圖一致，避開熱源與水管",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "支撐間距",
+          "instruction": "量相鄰兩個支撐，填最大的間距。（示範值）照片：捲尺與兩個支撐。",
+          "fields": [
+            {
+              "name": "最大支撐間距",
+              "type": "number",
+              "unit": "m",
+              "standard": {
+                "condition": "<=",
+                "value": "2.0"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "接頭與管口",
+          "instruction": "檢視接頭、護圈與管口。照片：接頭與管口近照。",
+          "text_standard": "接頭鎖緊，管口有護圈、無毛邊",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "線色與標示",
+          "instruction": "核對相線、中性線、接地線。照片：線端與標示。",
+          "text_standard": "線色分明，兩端都有迴路標示",
+          "fields": [
+            {
+              "name": "迴路編號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "電氣配線（進料到測試）",
+      "title": "施工完成查驗：絕緣電阻測試",
+      "instruction": "配線完成、接上設備之前做。先確認已斷電。",
+      "points": [
+        {
+          "title": "迴路與儀器",
+          "instruction": "確認斷電，把電子設備拆離，依迴路電壓選測試電壓。照片：斷電掛牌與儀器標籤。",
+          "text_standard": "已斷電並掛牌，電子設備已拆離，儀器在校正有效期內",
+          "fields": [
+            {
+              "name": "迴路編號",
+              "type": "text"
+            },
+            {
+              "name": "儀器編號",
+              "type": "text"
+            },
+            {
+              "name": "測試電壓",
+              "type": "number",
+              "unit": "V"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "線間絕緣電阻",
+          "instruction": "逐一量測，填最小值。（示範值）照片：儀器讀值。",
+          "fields": [
+            {
+              "name": "最小線間電阻",
+              "type": "number",
+              "unit": "MΩ",
+              "standard": {
+                "condition": ">=",
+                "value": "1.0"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "對地絕緣電阻",
+          "instruction": "逐一量測，填最小值。（示範值）照片：儀器讀值。",
+          "fields": [
+            {
+              "name": "最小對地電阻",
+              "type": "number",
+              "unit": "MΩ",
+              "standard": {
+                "condition": ">=",
+                "value": "1.0"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "恢復與標示",
+          "instruction": "測完放電、復原接線。照片：復原後的盤內。",
+          "text_standard": "接線已復原，迴路標示正確",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "防火填塞",
+      "title": "進料查驗：防火填塞材料",
+      "instruction": "填塞材料到貨時查。",
+      "points": [
+        {
+          "title": "品名與數量",
+          "instruction": "對照出貨單逐箱點數。照片：到貨全景與出貨單。",
+          "text_standard": "品名、數量與核可資料及出貨單一致",
+          "fields": [
+            {
+              "name": "品名",
+              "type": "text"
+            },
+            {
+              "name": "出貨單號",
+              "type": "text"
+            },
+            {
+              "name": "數量與單位",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "認可證明與有效期限",
+          "instruction": "核對證明文件與包裝日期。照片：證明文件與包裝日期。",
+          "text_standard": "認可證明有效，材料未過期",
+          "fields": [
+            {
+              "name": "批號",
+              "type": "text"
+            },
+            {
+              "name": "有效期限",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "包裝與存放",
+          "instruction": "檢視包裝與存放環境。照片：包裝與存放情形。",
+          "text_standard": "包裝未破損，依標示的溫度與濕度存放",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "防火填塞",
+      "title": "施工中查驗：防火填塞",
+      "instruction": "管線試驗合格之後才能填塞，填塞完成後查。每個開口都要對得到編號。",
+      "points": [
+        {
+          "title": "開口位置",
+          "instruction": "對照圖面核對穿越處。照片：開口全景與編號。",
+          "text_standard": "位置與圖面一致，沒有漏做",
+          "fields": [
+            {
+              "name": "開口編號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "清潔與背襯",
+          "instruction": "填塞前先看一次。照片：填塞前的開口。",
+          "text_standard": "開口無粉塵、油污，背襯放好",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "填塞深度",
+          "instruction": "抽量 3 處，填最淺的值。（示範值）照片：量深度的刻度。",
+          "fields": [
+            {
+              "name": "最淺填塞深度",
+              "type": "number",
+              "unit": "mm",
+              "standard": {
+                "condition": ">=",
+                "value": "75"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "填塞外觀",
+          "instruction": "兩面都要看。照片：開口兩面。",
+          "text_standard": "填滿整個開口，無孔隙、裂縫",
+          "fields": [],
+          "photos": 2
+        },
+        {
+          "title": "標示",
+          "instruction": "檢視標籤。照片：標籤。",
+          "text_standard": "標籤寫明開口編號、材料與施工日期",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "管路保溫",
+      "title": "進料查驗：保溫材料",
+      "instruction": "保溫材料到貨時查。",
+      "points": [
+        {
+          "title": "規格與數量",
+          "instruction": "對照出貨單逐箱點數。照片：到貨全景與出貨單。",
+          "text_standard": "材質、管徑、數量與核可資料及出貨單一致",
+          "fields": [
+            {
+              "name": "規格",
+              "type": "text"
+            },
+            {
+              "name": "出貨單號",
+              "type": "text"
+            },
+            {
+              "name": "數量與單位",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "證明文件",
+          "instruction": "核對耐燃與材質證明。照片：證明文件。",
+          "text_standard": "附材質與耐燃證明，與核可資料一致",
+          "fields": [
+            {
+              "name": "批號",
+              "type": "text"
+            },
+            {
+              "name": "證明編號",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "厚度抽驗",
+          "instruction": "規定厚度依管徑查核可資料。抽 3 段填最薄的值，厚度差＝實測減規定。（示範值）照片：量尺刻度。",
+          "fields": [
+            {
+              "name": "管徑",
+              "type": "text"
+            },
+            {
+              "name": "規定厚度",
+              "type": "number",
+              "unit": "mm"
+            },
+            {
+              "name": "最薄實測厚度",
+              "type": "number",
+              "unit": "mm"
+            },
+            {
+              "name": "厚度差",
+              "type": "number",
+              "unit": "mm",
+              "standard": {
+                "condition": ">=",
+                "value": "0"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "外觀與存放",
+          "instruction": "檢視外皮與存放位置。照片：外皮與存放情形。",
+          "text_standard": "無破損、受潮、壓扁，存放在室內",
+          "fields": [],
+          "photos": 1
+        }
+      ]
+    },
+    {
+      "system": "管路保溫",
+      "title": "施工完成查驗：管路保溫",
+      "instruction": "試壓合格之後才能包覆。包好、封天花之前查。",
+      "points": [
+        {
+          "title": "試壓已合格",
+          "instruction": "核對試壓紀錄再包覆。照片：試壓紀錄或現場標示。",
+          "text_standard": "這段管路的試壓查驗已合格",
+          "fields": [
+            {
+              "name": "試壓任務名稱",
+              "type": "text"
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "管面清潔",
+          "instruction": "包覆前先看一次。照片：包覆前的管面。",
+          "text_standard": "管面乾燥，無鏽粉、油污",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "保溫厚度",
+          "instruction": "規定厚度依管徑查核可資料。抽量 3 處填最薄的值，厚度差＝實測減規定。（示範值）照片：量尺刻度。",
+          "fields": [
+            {
+              "name": "管徑",
+              "type": "text"
+            },
+            {
+              "name": "規定厚度",
+              "type": "number",
+              "unit": "mm"
+            },
+            {
+              "name": "最薄實測厚度",
+              "type": "number",
+              "unit": "mm"
+            },
+            {
+              "name": "厚度差",
+              "type": "number",
+              "unit": "mm",
+              "standard": {
+                "condition": ">=",
+                "value": "0"
+              }
+            }
+          ],
+          "photos": 1
+        },
+        {
+          "title": "接縫與外層",
+          "instruction": "檢視接縫、彎頭與閥件。照片：接縫、彎頭或閥件。",
+          "text_standard": "接縫密合、外層連續，彎頭與閥件都有包",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "支撐處",
+          "instruction": "檢視管架位置。照片：管架處。",
+          "text_standard": "保溫不中斷、沒有壓扁",
+          "fields": [],
+          "photos": 1
+        },
+        {
+          "title": "標示與流向",
+          "instruction": "檢視系統名稱與箭頭。照片：標示。",
+          "text_standard": "系統名稱、流向與顏色正確",
+          "fields": [],
+          "photos": 1
+        }
       ]
     }
-  ]
+  ],
+  "related_company": "DEMO 示範業主公司"
 }

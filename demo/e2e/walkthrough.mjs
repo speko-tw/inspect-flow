@@ -114,11 +114,12 @@ try {
   await assertDashboard(page)
   await saveScreenshot('04-dashboard-progress.png')
   const workloadFilter = page
-    .getByRole('group', { name: '全部專案查看範圍' })
-    .getByRole('button', { name: '工程師工作量' })
+    .getByRole('group', { name: '檢視方式' })
+    .getByRole('button', { name: '依人員' })
   await workloadFilter.click()
-  assert.equal(await workloadFilter.getAttribute('aria-pressed'), 'true')
+  // 檢視方式由網址帶狀態，等人員列出現再驗按鈕狀態。
   await page.getByText('吳怡君').waitFor()
+  assert.equal(await workloadFilter.getAttribute('aria-pressed'), 'true')
   await saveScreenshot('05-dashboard-workload.png')
 
   process.stdout.write(
@@ -141,8 +142,8 @@ try {
 async function assertDashboard(currentPage) {
   await currentPage.getByText('已完成').first().waitFor()
   const progressFilter = currentPage
-    .getByRole('group', { name: '全部專案查看範圍' })
-    .getByRole('button', { name: '專案進度' })
+    .getByRole('group', { name: '檢視方式' })
+    .getByRole('button', { name: '依專案', exact: true })
   await progressFilter.waitFor()
   assert.equal(await progressFilter.getAttribute('aria-pressed'), 'true')
   assert.ok(result.tasks.B_completed)

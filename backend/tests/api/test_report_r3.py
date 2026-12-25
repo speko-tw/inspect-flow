@@ -205,6 +205,7 @@ def test_new_draft_saves_selection_and_filters_source_storage(db_session):
         "location_text",
         "completed_at",
         "eligible",
+        "inspection_level",
     }
     body["selections"][0]["selected"] = "false"
     assert client.post(base, json=body).status_code == 422
@@ -278,8 +279,58 @@ def test_number_check_and_apply_use_same_normalization(db_session):
     assert check.json() == {
         "conflict": True,
         "document_number": "DEMO-HV-RPT-001",
+        "same_serial_number": None,
     }
     assert client.post(f"{prefix}:default", json=body).status_code == 409
+
+
+def test_number_check_reports_same_serial_on_another_floor(db_session):
+    """RPT-R10：只有樓層或前綴不同時提醒，不當成重複，也不擋儲存。"""
+    world, client, base = _context(db_session)
+    report = world["report"]
+    created = client.post(
+        base,
+        json={
+            "template_version_id": str(report.template_version_id),
+            "document_number": "DEMO-1F-HV-RPT-005",
+        },
+    )
+    assert created.status_code == 201, created.text
+    prefix = f"{base}/{report.id}/document-number"
+
+    def same_serial(value):
+        response = client.get(f"{prefix}:check", params={"value": value})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["conflict"] is False
+        assert body["document_number"] is None
+        return body["same_serial_number"]
+
+    for value in (
+        "DEMO-2F-HV-RPT-005",
+        "OTHER-1F-HV-RPT-005",
+        " ｄｅｍｏ-2F-hv-rpt-５ ",
+    ):
+        assert same_serial(value) == "DEMO-1F-HV-RPT-005", value
+    for value in (
+        "DEMO-2F-HV-RPT-006",
+        "DEMO-2F-EL-RPT-005",
+        "DEMO-2F-HV-CHK-005",
+        "RPT-005",
+        "CUSTOM",
+        "",
+    ):
+        assert same_serial(value) is None, value
+
+    saved = client.patch(
+        prefix, json={"document_number": "DEMO-2F-HV-RPT-005"}
+    )
+    assert saved.status_code == 200, saved.text
+    # 自己目前的編號不算；別份捨棄後編號已釋放，也不再提醒。
+    assert same_serial("DEMO-3F-HV-RPT-005") == "DEMO-1F-HV-RPT-005"
+    discarded = client.post(f"{base}/{created.json()['id']}:discard")
+    assert discarded.status_code == 200, discarded.text
+    assert same_serial("DEMO-3F-HV-RPT-005") is None
 
 
 def test_default_report_date_is_generation_day_in_taipei(db_session):

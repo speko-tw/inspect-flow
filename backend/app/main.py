@@ -2,7 +2,6 @@
 
 import logging
 import os
-import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -36,6 +35,7 @@ from app.api.v1.mail_notifications import (
 )
 from app.api.v1.mail_notifications import router as mail_preference_router
 from app.api.v1.me import router as me_router
+from app.api.v1.project_companies import router as project_companies_router
 from app.api.v1.project_company_roles import (
     router as project_company_roles_router,
 )
@@ -45,8 +45,15 @@ from app.api.v1.project_inspection_items import (
 from app.api.v1.project_lifecycle import router as project_lifecycle_router
 from app.api.v1.projects import router as projects_router
 from app.api.v1.report_generation import router as report_generation_router
+from app.api.v1.report_issuance import router as report_issuance_router
 from app.api.v1.report_preview import router as report_preview_router
 from app.api.v1.report_records import router as report_records_router
+from app.api.v1.report_template_routes import (
+    initialize_report_template_routes,
+)
+from app.api.v1.report_template_routes import (
+    router as report_template_router,
+)
 from app.api.v1.result_corrections import router as result_corrections_router
 from app.api.v1.result_follow_ups import router as result_follow_ups_router
 from app.api.v1.setup import router as setup_router
@@ -76,23 +83,24 @@ from app.api.v1.version import router as version_router
 from app.auth.dependencies import bind_request_scope
 from app.auth.settings import validate_auth_settings
 from app.deployment_config import load_deployment_config
+from app.logging_config import configure_application_logging
 from app.mail.overdue_scheduler import OverdueDigestScheduler
 from app.mail.service import MailWorker
 from app.mail.settings import get_mail_settings
 from app.services.permission_cutover_state import (
     warn_if_permission_cutover_pending,
 )
+from app.services.report_references import register_report_references
 from app.static_files import mount_frontend
 from app.storage.lock import restore_active_lock, restore_journal_path
 from app.version import release_identity
 
 logger = logging.getLogger(__name__)
-logger.setLevel(logging.INFO)
-if not logger.handlers:
-    handler = logging.StreamHandler(sys.stderr)
-    handler.setFormatter(logging.Formatter("%(message)s"))
-    logger.addHandler(handler)
-    logger.propagate = False
+
+_UNFINISHED_RESTORE_MESSAGE = (
+    "An unfinished restore requires operator recovery before "
+    "the application can start."
+)
 
 
 def create_app() -> FastAPI:
@@ -106,53 +114,43 @@ def create_app() -> FastAPI:
     back to the built-in ``admin`` instead of rejecting an
     unauthenticated write (AUT-R09).
     """
+    configure_application_logging()
     validate_auth_settings()
+    register_report_references()
     mail_settings = get_mail_settings()
+
+    @asynccontextmanager
+    async def _run_services(_app: FastAPI) -> AsyncIterator[None]:
+        initialize_report_template_routes()
+        logger.info("%s", release_identity())
+        warn_if_permission_cutover_pending()
+        worker = MailWorker(
+            mail_settings,
+            unit_name=_app.state.deployment.config.identity.display_name,
+        )
+        worker.start()
+        scheduler = OverdueDigestScheduler(mail_settings)
+        scheduler.start()
+        try:
+            yield
+        finally:
+            scheduler.stop()
+            worker.stop()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         journal = restore_journal_path()
         if journal is None:
-            logger.info("%s", release_identity())
-            warn_if_permission_cutover_pending()
-            worker = MailWorker(
-                mail_settings,
-                unit_name=_app.state.deployment.config.identity.display_name,
-            )
-            worker.start()
-            scheduler = OverdueDigestScheduler(mail_settings)
-            scheduler.start()
-            try:
+            async with _run_services(_app):
                 yield
-            finally:
-                scheduler.stop()
-                worker.stop()
             return
         if journal.exists():
-            raise RuntimeError(
-                "An unfinished restore requires operator recovery before "
-                "the application can start."
-            )
+            raise RuntimeError(_UNFINISHED_RESTORE_MESSAGE)
         with restore_active_lock(exclusive=False):
             if journal.exists():
-                raise RuntimeError(
-                    "An unfinished restore requires operator recovery before "
-                    "the application can start."
-                )
-            logger.info("%s", release_identity())
-            warn_if_permission_cutover_pending()
-            worker = MailWorker(
-                mail_settings,
-                unit_name=_app.state.deployment.config.identity.display_name,
-            )
-            worker.start()
-            scheduler = OverdueDigestScheduler(mail_settings)
-            scheduler.start()
-            try:
+                raise RuntimeError(_UNFINISHED_RESTORE_MESSAGE)
+            async with _run_services(_app):
                 yield
-            finally:
-                scheduler.stop()
-                worker.stop()
 
     enable_api_docs = (
         os.environ.get("INSPECTFLOW_ENABLE_API_DOCS", "").lower() == "true"
@@ -194,6 +192,17 @@ def create_app() -> FastAPI:
     )
     app.include_router(
         report_records_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        report_issuance_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(report_template_router, prefix="/api/v1")
+    app.include_router(
+        project_companies_router,
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
     )

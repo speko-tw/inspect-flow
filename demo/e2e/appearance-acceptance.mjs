@@ -41,16 +41,16 @@ async function signIn(page, username, password, landing) {
   await page.locator('.app-header-personal-trigger').waitFor()
 }
 
-async function settings(page) {
+async function settings(page, hasEmail = true) {
   await page.locator('.app-header-personal-trigger').click()
   await page
     .getByRole('group', { name: '個人選單' })
     .getByRole('link', { name: '設定', exact: true })
     .click()
-  await readySettings(page)
+  await readySettings(page, hasEmail)
 }
 
-async function readySettings(page) {
+async function readySettings(page, hasEmail = true) {
   await page.getByRole('heading', { name: '個人設定' }).waitFor()
   const group = page.getByRole('group', { name: '外觀', exact: true })
   await group.waitFor()
@@ -58,7 +58,23 @@ async function readySettings(page) {
     await group.evaluate((el) => getComputedStyle(el).borderTopLeftRadius),
     '0px',
   )
-  assert.equal(await page.getByLabel('目前密碼', { exact: true }).count(), 1)
+  // 一般帳號的設定頁有兩個「目前密碼」：變更登入信箱與變更密碼各一個；
+  // 系統管理員沒有登入信箱，只有一個。這些區塊在登入者資料載入後才出現，
+  // 所以先逐一等到區塊，再各自驗證只有一個欄位。
+  const blocks = hasEmail ? ['變更登入信箱', '變更密碼'] : ['設定新密碼']
+  for (const name of blocks) {
+    const block = page.getByRole('group', { name, exact: true })
+    await block.waitFor()
+    assert.equal(
+      await block.getByLabel('目前密碼', { exact: true }).count(),
+      1,
+      `「${name}」區塊的「目前密碼」欄位數`,
+    )
+  }
+  assert.equal(
+    await page.getByLabel('目前密碼', { exact: true }).count(),
+    blocks.length,
+  )
 }
 
 async function choose(page, label, value) {
@@ -277,7 +293,7 @@ try {
     const first = await context({ colorScheme: 'light' })
     const page = await first.newPage()
     await signIn(page, username, password, landing)
-    await settings(page)
+    await settings(page, username !== 'admin')
     await choose(page, '深色', 'dark')
     await first.close()
     const second = await context({ colorScheme: 'light' })
@@ -286,7 +302,7 @@ try {
     await device.waitForFunction(
       () => document.documentElement.dataset.theme === 'dark',
     )
-    await settings(device)
+    await settings(device, username !== 'admin')
     assert.equal(
       await device.getByLabel('深色', { exact: true }).isChecked(),
       true,
@@ -311,7 +327,7 @@ try {
   const admin = await context({ colorScheme: 'dark' })
   const page = await admin.newPage()
   await signIn(page, 'admin', 'DemoAdmin2026', '/overview')
-  await settings(page)
+  await settings(page, false)
   for (const [theme, label] of [
     ['light', '淺色'],
     ['dark', '深色'],
@@ -325,7 +341,7 @@ try {
     ]) {
       await page.setViewportSize({ width, height: 1000 })
       await page.goto(`${base}/settings`)
-      await readySettings(page)
+      await readySettings(page, false)
       assert.equal(
         await page
           .getByRole('radio', {
@@ -344,7 +360,7 @@ try {
       await capture(page, `projects-${theme}-${size}`)
     }
     await page.goto(`${base}/settings`)
-    await readySettings(page)
+    await readySettings(page, false)
   }
 
   const field = await context({ colorScheme: 'dark' })

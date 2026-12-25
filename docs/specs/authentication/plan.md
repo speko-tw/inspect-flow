@@ -232,3 +232,13 @@ P1 是相容導覽版本，底層授權仍沿用當前行為；P3 才把 API 授
 改動範圍：`backend/app/api/origin_checks.py`、`backend/app/main.py`、`backend/app/api/errors.py`、`backend/tests/api/test_origin_checks.py`、`frontend/vite.config.ts`、`.env.example`、`deploy/.env.example`、`compose.yaml`、`deploy/nginx/*.example`、`scripts/check-compose-config.py`、authentication spec／plan、api-conventions spec 與 `docs/deployment/pilot-install.md`。依協調者補充，同份部署文件一併補 #934 的固定 volume 名稱與隔離驗收環境說明，不改其 Compose 行為。
 
 驗收：來源優先序／代理／子路徑／允許清單的測試、`make check`、Compose config 檢查；隔離資料庫執行 demo seed，Playwright 分別經 Vite dev 與正式 build 子路徑完成登入→修改資料→登出。來源標頭皆無放行為協調者設計判斷（非負責人裁定），與 issue 原驗收條件的差異須在 PR／issue 說明。
+
+
+## #1245／#1248：日誌與完成後導覽
+
+協調者判斷，可推翻（非負責人裁定）。依兩張 issue 的驗收條件，同一張 PR 修復正式 uvicorn 入口的應用日誌、來源 IP 與專案「下一步」，保持報告 API／表單及權限不變。以實際子程序 stdout、可信／不可信代理、報告來源選取與重查後提示、四角色元件測試及 Chrome 真後端走查驗收。CI check 納入既有 Docker、示範資料、照片修正 jobs；PDF workflow 保持獨立，整合建議與等待時間影響記在 PR。
+
+
+### PR #1253 第 1 輪修正
+
+協調者判斷，可推翻，非負責人裁定。安全例外型別／檔名行號函式由 `backend/app/logging_utils.py` 共用，接入 `logging_config.py` 與 `api/errors.py`；核對七個現有例外日誌呼叫點。`deployment_config/loader.py` 不設 handler／層級；應用入口及 `cli/mail_test.py` 統一初始化，獨立部署檢查保留直接診斷。測試涵蓋 subprocess stdout、uvicorn 真啟動不重複、API 安全堆疊、mail CLI 與部署 CLI。不新增 migration；後端受影響測試序列執行，完整 gate 交 CI。

@@ -13,6 +13,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
 from app.report_template_syntax import (
+    PlacementRules,
     TemplatePackageError,
     TemplateSyntaxError,
     parse_template,
@@ -57,7 +58,12 @@ def test_demo_fixture_has_synthetic_fields_and_valid_mapping():
         "結果",
         "照片註記",
     }
-    assert [block.name for block in parsed.blocks] == ["項次", "項次"]
+    assert [block.name for block in parsed.blocks] == [
+        "項次",
+        "項次",
+        "照片",
+        "照片",
+    ]
 
 
 def test_merges_split_runs_and_normalizes_smart_quotes():
@@ -78,7 +84,6 @@ def test_merges_split_runs_and_normalizes_smart_quotes():
     ("paragraph_text", "code"),
     [
         ("{{未知欄位}}", "UNKNOWN_FIELD"),
-        ("{{工程名稱}} {{工程名稱}}", "DUPLICATE_FIELD"),
         ("{{#項次}}", "UNMATCHED_BLOCK"),
         ("{{#項次}}X{{/項次}}", "BLOCK_MUST_WRAP_ONE_ROW"),
         ("前{{工程名稱", "MALFORMED_MARKER"),
@@ -598,7 +603,12 @@ def test_package_failures_keep_distinct_codes(monkeypatch, case, code):
         "BLOCK_NESTING_TOO_DEEP",
         "UNMATCHED_BLOCK",
         "UNKNOWN_FIELD",
-        "DUPLICATE_FIELD",
+        "ITEM_FIELD_IN_HEADER",
+        "CONTINUOUS_SECTION_ON_ITEM_PAGE",
+        "ITEM_PAGE_MISMATCH",
+        "FIELD_NOT_AVAILABLE",
+        "PHOTO_FIELD_OUTSIDE_BLOCK",
+        "POINT_FIELD_OUTSIDE_BLOCK",
         "MALFORMED_MARKER",
         "MISSING_REQUIRED_FIELD",
         "BLOCK_MUST_WRAP_ONE_ROW",
@@ -719,3 +729,192 @@ def test_traversal_package_failure_is_logged(monkeypatch, caplog):
     with pytest.raises(TemplatePackageError):
         _parse(_base_document())
     assert any(record.exc_info for record in caplog.records)
+
+
+def test_all_problems_are_listed_with_place_and_suggestion():
+    """RPT-R06：一份檔案有四個問題就一次列四個，不必來回上傳四次。"""
+    document = Document()
+    header = document.sections[0].header
+    header.paragraphs[0].text = "案名：{{案名}}"
+    document.add_paragraph("{{工程名稱}}")
+    document.add_paragraph("日期：{{報告日}}")
+    table = document.add_table(rows=1, cols=2)
+    table.cell(0, 0).text = "{{#照片}}{{照片註記}}"
+    table.cell(0, 1).text = "說明"
+    with pytest.raises(TemplateSyntaxError) as error:
+        parse_template(
+            _docx_bytes(document),
+            allowed_fields=_FIELDS | {"報告日期"},
+            required_fields=_REQUIRED,
+        )
+    found = [
+        (issue.code, issue.marker, str(issue.location), issue.suggestion)
+        for issue in error.value.issues
+    ]
+    assert found == [
+        (
+            "UNKNOWN_FIELD",
+            "{{報告日}}",
+            "主文件 段落 2：日期：{{報告日}}",
+            "{{報告日期}}",
+        ),
+        (
+            "UNKNOWN_FIELD",
+            "{{案名}}",
+            "頁首 1 段落 1：案名：{{案名}}",
+            "{{工程名稱}}",
+        ),
+        (
+            "UNMATCHED_BLOCK",
+            "{{#照片}}",
+            "主文件 表 1 第 1 列：{{#照片}}{{照片註記}}",
+            "{{/照片}}",
+        ),
+        (
+            "MISSING_REQUIRED_FIELD",
+            "{{文件編號}}",
+            "主文件：文件編號",
+            "{{文件編號}}",
+        ),
+    ]
+    assert all("請" in issue.hint for issue in error.value.issues)
+    # 第一個問題仍是原本單一錯誤的代碼與位置，既有呼叫端不受影響。
+    assert error.value.code == "UNKNOWN_FIELD"
+    assert str(error.value.location) == found[0][2]
+
+
+def test_one_mistake_does_not_cascade_into_unrelated_problems():
+    """交錯、認不得與殘缺各算一個，不把同一處錯誤重複列出。"""
+    document = _base_document()
+    cell = document.add_table(rows=1, cols=1).cell(0, 0)
+    cell.text = "{{#項次}}{{#照片}}{{/項次}}{{/照片}}"
+    document.add_paragraph("{{認不得}}")
+    document.add_paragraph("前{{結果")
+    with pytest.raises(TemplateSyntaxError) as error:
+        _parse(document)
+    assert [issue.code for issue in error.value.issues] == [
+        "UNMATCHED_BLOCK",
+        "UNKNOWN_FIELD",
+        "MALFORMED_MARKER",
+    ]
+
+
+def test_structure_failure_keeps_problems_found_before_it():
+    """表格結構讀不下去才提早停，之前找到的問題仍一起列出。"""
+    document = _base_document()
+    document.add_paragraph("{{未知欄位}}")
+    row = document.add_table(rows=1, cols=1).rows[0]._tr
+    wrapper = OxmlElement("w:sdt")
+    content = OxmlElement("w:sdtContent")
+    wrapper.append(content)
+    row.addprevious(wrapper)
+    content.append(row)
+    with pytest.raises(TemplateSyntaxError) as error:
+        _parse(document)
+    assert [issue.code for issue in error.value.issues] == [
+        "UNKNOWN_FIELD",
+        "UNSUPPORTED_TABLE_STRUCTURE",
+    ]
+
+
+def test_issue_list_is_bounded():
+    from app.report_template_syntax import MAX_TEMPLATE_ISSUES
+
+    document = _base_document()
+    for index in range(MAX_TEMPLATE_ISSUES + 20):
+        document.add_paragraph(f"{{{{未知{index}}}}}")
+    with pytest.raises(TemplateSyntaxError) as error:
+        _parse(document)
+    assert len(error.value.issues) == MAX_TEMPLATE_ISSUES
+
+
+def test_unknown_field_without_a_close_name_does_not_guess():
+    document = _base_document()
+    document.add_paragraph("{{甲乙丙丁}}")
+    with pytest.raises(TemplateSyntaxError) as error:
+        _parse(document)
+    assert error.value.issues[0].suggestion is None
+
+
+_BLOCK_FIELDS = {"照片": "照片", "照片註記": "照片", "結果": "項次"}
+
+
+def _placement_issues(document: DocumentObject) -> list[tuple]:
+    try:
+        parse_template(
+            _docx_bytes(document),
+            allowed_fields=_FIELDS | {"照片"},
+            required_fields=_REQUIRED,
+            placement=PlacementRules(_BLOCK_FIELDS),
+        )
+    except TemplateSyntaxError as error:
+        return [
+            (issue.code, issue.marker, issue.suggestion)
+            for issue in error.issues
+        ]
+    return []
+
+
+def test_fields_outside_their_block_are_listed():
+    """放在區塊外，照片會讓每次產製都失敗，其他欄位則一律印成空白。"""
+    document = _base_document()
+    document.add_paragraph("照片：{{照片}} {{照片註記}}")
+    document.add_paragraph("結果：{{結果}}")
+    assert _placement_issues(document) == [
+        (
+            "PHOTO_FIELD_OUTSIDE_BLOCK",
+            "{{照片}}",
+            "{{#照片}}{{照片}}{{/照片}}",
+        ),
+        (
+            "PHOTO_FIELD_OUTSIDE_BLOCK",
+            "{{照片註記}}",
+            "{{#照片}}{{照片註記}}{{/照片}}",
+        ),
+        (
+            "POINT_FIELD_OUTSIDE_BLOCK",
+            "{{結果}}",
+            "{{#項次}}{{結果}}{{/項次}}",
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    "cells",
+    [
+        ("{{#照片}}{{照片}}{{照片註記}}{{/照片}}",),
+        ("{{#照片}}{{照片}}", "{{照片註記}}{{/照片}}"),
+        ("{{#項次}}{{#照片}}{{照片}}", "{{結果}}{{/照片}}{{/項次}}"),
+    ],
+)
+def test_fields_inside_their_block_pass(cells):
+    document = _base_document()
+    row = document.add_table(rows=1, cols=len(cells)).rows[0]
+    for cell, text in zip(row.cells, cells, strict=True):
+        cell.text = text
+    assert _placement_issues(document) == []
+
+
+def test_field_beside_a_block_in_the_same_cell_is_outside():
+    """同一格裡區塊已經關閉，後面的照片仍算放在外面。"""
+    document = _base_document()
+    cell = document.add_table(rows=1, cols=1).cell(0, 0)
+    cell.text = "{{#照片}}{{照片註記}}{{/照片}}{{照片}}"
+    assert [issue[:2] for issue in _placement_issues(document)] == [
+        ("BLOCK_MUST_WRAP_ONE_ROW", "{{#照片}}"),
+        ("PHOTO_FIELD_OUTSIDE_BLOCK", "{{照片}}"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "codes"),
+    [
+        ("{{#相片}}{{照片}}{{/相片}}", ["UNKNOWN_BLOCK", "UNKNOWN_BLOCK"]),
+        ("{{照片}}{{/照片}}", ["UNMATCHED_BLOCK"]),
+        ("{{#照片}}{{照片}}", ["UNMATCHED_BLOCK"]),
+    ],
+)
+def test_broken_block_is_not_reported_again_as_misplaced(text, codes):
+    document = _base_document()
+    document.add_table(rows=1, cols=1).cell(0, 0).text = text
+    assert [issue[0] for issue in _placement_issues(document)] == codes

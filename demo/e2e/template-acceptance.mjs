@@ -32,8 +32,8 @@ async function signIn(username, password) {
   await page.goto(base)
   await page.getByLabel('帳號名稱或 Email').fill(username)
   await page.getByLabel('密碼').fill(password)
-  const loginResponse = page.waitForResponse(
-    (response) => response.url().endsWith('/auth/login'),
+  const loginResponse = page.waitForResponse((response) =>
+    response.url().endsWith('/auth/login'),
   )
   await page.getByRole('button', { name: '登入' }).click()
   assert.equal((await loginResponse).status(), 200)
@@ -41,18 +41,91 @@ async function signIn(username, password) {
 }
 
 async function api(pathname, method = 'GET', body) {
-  return page.evaluate(async ({ pathname, method, body }) => {
-    const response = await fetch(`/api/v1${pathname}`, {
-      method,
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
-    return {
-      status: response.status,
-      data: await response.json().catch(() => null),
+  return page.evaluate(
+    async ({ pathname, method, body }) => {
+      const response = await fetch(`/api/v1${pathname}`, {
+        method,
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+      return {
+        status: response.status,
+        data: await response.json().catch(() => null),
+      }
+    },
+    { pathname, method, body },
+  )
+}
+
+// 範本庫各層的寫入入口。名稱必須對到畫面上實際的按鈕名稱：「新增系統」
+// 實際叫「在「類別名」新增系統」，用 exact 比對會永遠是 0 而變成空斷言，
+// 所以改用 regex；並用有權限的帳號確認同一組比對找得到（見 walkLibrary）。
+const WRITE_CONTROLS = {
+  library: [{ name: '新增工程類別', exact: true }],
+  category: [
+    { name: '重新命名', exact: true },
+    { name: '刪除', exact: true },
+    { name: /^在「.+」新增系統$/ },
+  ],
+  system: [
+    { name: '重新命名', exact: true },
+    { name: '刪除', exact: true },
+    { name: '新增查核項目', exact: true },
+  ],
+  item: [
+    { name: '編輯查核項目', exact: true },
+    { name: '刪除查核項目', exact: true },
+  ],
+}
+
+async function checkWriteControls(level, canWrite) {
+  for (const control of WRITE_CONTROLS[level]) {
+    const count = await page.getByRole('button', control).count()
+    if (canWrite) {
+      assert.ok(count > 0, `有權限的帳號在${level}層應看到「${control.name}」`)
+    } else {
+      assert.equal(count, 0, `唯讀在${level}層不得出現「${control.name}」`)
     }
-  }, { pathname, method, body })
+  }
+}
+
+/**
+ * 實際走進範本庫的類別頁、系統頁與項次頁，逐層檢查寫入入口。
+ * canWrite=true 用來證明比對本身有效（找得到），canWrite=false 才有意義。
+ */
+async function walkLibrary(canWrite) {
+  await page.goto(`${base}/templates`)
+  if (canWrite) {
+    await page.getByRole('button', { name: '新增工程類別' }).waitFor()
+  } else {
+    await page.getByText('唯讀查看', { exact: true }).waitFor()
+  }
+  await page
+    .getByRole('button', { name: /建築工程/ })
+    .first()
+    .waitFor()
+  await checkWriteControls('library', canWrite)
+  await page
+    .getByRole('button', { name: /建築工程/ })
+    .first()
+    .click()
+  await page.getByRole('heading', { level: 2, name: '建築工程' }).waitFor()
+  await checkWriteControls('category', canWrite)
+  await page
+    .getByRole('button', { name: /電氣設備/ })
+    .first()
+    .click()
+  await page.getByRole('heading', { level: 2, name: '電氣設備' }).waitFor()
+  await checkWriteControls('system', canWrite)
+  await page
+    .getByRole('button', { name: /配電盤外觀檢查/ })
+    .first()
+    .click()
+  await page
+    .getByRole('heading', { level: 2, name: '配電盤外觀檢查' })
+    .waitFor()
+  await checkWriteControls('item', canWrite)
 }
 
 /**
@@ -76,9 +149,11 @@ async function openApply(projectName) {
 async function selectElectricalSystem() {
   await page.getByRole('button', { name: '建築工程' }).click()
   await page.getByRole('button', { name: '電氣設備' }).click()
-  await page.getByRole('heading', {
-    name: '套用範本：電氣設備',
-  }).waitFor()
+  await page
+    .getByRole('heading', {
+      name: '套用範本：電氣設備',
+    })
+    .waitFor()
 }
 
 try {
@@ -88,8 +163,8 @@ try {
   await selectElectricalSystem()
   await page.getByRole('radio', { name: /整個系統/ }).check()
   await page.getByRole('button', { name: '套用至專案' }).click()
-  const applyResponse = page.waitForResponse(
-    (response) => response.url().includes('apply-template'),
+  const applyResponse = page.waitForResponse((response) =>
+    response.url().includes('apply-template'),
   )
   await page.getByRole('button', { name: '確認套用' }).click()
   const appliedResponse = await applyResponse
@@ -109,9 +184,7 @@ try {
   const category = categories.data.items.find(
     (item) => item.name === '建築工程',
   )
-  const systems = await api(
-    `/template-categories/${category.id}/systems`,
-  )
+  const systems = await api(`/template-categories/${category.id}/systems`)
   const electrical = systems.data.items.find(
     (item) => item.name === '電氣設備',
   )
@@ -123,8 +196,10 @@ try {
   )
   const resistancePoint = resistance.inspection_points[0]
   const resistanceField = resistancePoint.measurement_fields[0]
-  assert.equal(resistancePoint.numeric_standard.measurement_field_id,
-    resistanceField.id)
+  assert.equal(
+    resistancePoint.numeric_standard.measurement_field_id,
+    resistanceField.id,
+  )
   assert.equal(resistanceField.unit, 'Ω')
   assert.equal(resistancePoint.numeric_standard.unit, 'Ω')
   assert.equal(resistancePoint.numeric_standard.range_form, 'interval')
@@ -153,11 +228,13 @@ try {
   await projectA.getByRole('link', { name: '套用範本' }).click()
   await page.getByRole('heading', { name: '套用範本到專案' }).waitFor()
   await selectElectricalSystem()
-  await page.getByRole('radio', {
-    name: '單一項目：接地電阻量測',
-  }).check()
-  const singleApplyResponse = page.waitForResponse(
-    (response) => response.url().includes('apply-template'),
+  await page
+    .getByRole('radio', {
+      name: '單一項目：接地電阻量測',
+    })
+    .check()
+  const singleApplyResponse = page.waitForResponse((response) =>
+    response.url().includes('apply-template'),
   )
   await page.getByRole('button', { name: '套用至專案' }).click()
   assert.equal((await singleApplyResponse).status(), 201)
@@ -177,12 +254,13 @@ try {
   assert.equal(copiedPoint.measurement_fields[0].unit, 'Ω')
 
   await signIn('admin', 'DemoAdmin2026')
-  await openMyProjects()
-  await page.getByRole('link', { name: '專案管理', exact: true }).click()
-  const projectB = page.getByRole('row').filter({
-    hasText: '示範廠擴建機電工程',
-  })
-  await projectB.getByRole('link', { name: '開啟專案' }).click()
+  await page
+    .getByRole('navigation', { name: '管理功能' })
+    .getByRole('link', { name: '全部專案', exact: true })
+    .click()
+  await page
+    .getByRole('link', { name: '示範廠擴建機電工程', exact: true })
+    .click()
   await page.getByRole('link', { name: '查核項目', exact: true }).click()
   await page.getByRole('link', { name: '從範本新增查核項目' }).click()
   await page.getByRole('heading', { name: '套用範本到專案' }).waitFor()
@@ -193,13 +271,18 @@ try {
   await page.getByRole('button', { name: '建築工程' }).click()
   await page.getByRole('button', { name: '電氣設備' }).click()
   await page.getByRole('button', { name: '存入這個系統' }).click()
-  await page.getByRole('alert').getByText(
-    /已有「接地電阻量測」/,
-  ).waitFor()
+  await page
+    .getByRole('alert')
+    .getByText(/已有「接地電阻量測」/)
+    .waitFor()
   await page.screenshot({
     path: path.join(screenshots, '08-template-name-conflict.png'),
     fullPage: true,
   })
+
+  // 先以範本管理者確認上述比對在每一層都找得到寫入入口，唯讀檢查才不是空斷言。
+  await signIn('demo-template-manager', 'DemoTemplate2026')
+  await walkLibrary(true)
 
   await signIn('demo-consultant', 'DemoConsultant2026')
   const externalProjectCards = page.getByRole('row')
@@ -215,17 +298,14 @@ try {
     await page.getByRole('link', { name: '範本', exact: true }).count(),
     0,
   )
-  await page.goto(`${base}/templates`)
-  await page.getByRole('heading', { name: '無權限' }).waitFor()
-  await page.getByText('你沒有使用這個頁面的權限', {
-    exact: true,
-  }).waitFor()
-  await page.getByRole('link', { name: '前往我的首頁' }).waitFor()
-  assert.equal(
-    await page.getByRole('link', { name: '前往我的首頁' }).getAttribute('href'),
-    '/projects',
-  )
-  await page.getByRole('link', { name: '前往我的首頁' }).click()
+  // 專案查閱人員沒有「範本」導覽，但直接開網址可唯讀查看範本庫：
+  // 走進類別、系統與項次頁，看得到內容，且每一層都沒有寫入入口。
+  await walkLibrary(false)
+  assert.equal(await page.getByRole('heading', { name: '無權限' }).count(), 0)
+  await page
+    .getByRole('navigation')
+    .getByRole('link', { name: '我的專案', exact: true })
+    .click()
   await page.waitForURL(`${base}/projects`)
   await page.getByRole('heading', { name: '我的專案' }).waitFor()
   const homeProject = page.getByRole('row').filter({
@@ -388,9 +468,11 @@ try {
     )
     assert.equal(rejectedNew.status, 409)
     if (width === 360) {
-      await page.getByRole('button', {
-        name: /切換專案頁面/,
-      }).click()
+      await page
+        .getByRole('button', {
+          name: /切換專案頁面/,
+        })
+        .click()
     }
     await page.getByRole('link', { name: '查核計畫', exact: true }).click()
     const activationPlanButton = page
@@ -510,14 +592,14 @@ try {
                   ? 'danger-outline'
                   : el.classList.contains('btn-emphasis')
                     ? 'emphasis'
-                  : el.classList.contains('btn-text')
-                    ? 'tertiary'
-              : el.classList.contains('segmented-filter-option') &&
-                  el.getAttribute('aria-pressed') === 'true'
-                ? 'selected-segment'
-                    : el.classList.contains('btn-danger')
-                      ? 'danger'
-                      : 'secondary',
+                    : el.classList.contains('btn-text')
+                      ? 'tertiary'
+                      : el.classList.contains('segmented-filter-option') &&
+                          el.getAttribute('aria-pressed') === 'true'
+                        ? 'selected-segment'
+                        : el.classList.contains('btn-danger')
+                          ? 'danger'
+                          : 'secondary',
           }))
         return {
           primaryCount: controls.filter((el) => el.kind === 'primary').length,
@@ -576,7 +658,9 @@ try {
     await page
       .getByLabel('計畫名稱', { exact: false })
       .fill(`獨立頁計畫 ${width}`)
-    await page.getByRole('button', { name: '新增查核計畫', exact: true }).click()
+    await page
+      .getByRole('button', { name: '新增查核計畫', exact: true })
+      .click()
     await page
       .getByRole('heading', {
         name: `獨立頁計畫 ${width}`,
@@ -586,7 +670,10 @@ try {
     await page.getByText(/已新增查核計畫，接著新增查核任務。/).waitFor()
     await page.waitForFunction(() => history.state?.usr == null)
     await page.reload()
-    assert.equal(await page.getByText(/已新增查核計畫，接著新增查核任務。/).count(), 0)
+    assert.equal(
+      await page.getByText(/已新增查核計畫，接著新增查核任務。/).count(),
+      0,
+    )
     await page.goBack()
     await activationPlanButton.waitFor()
     await activationPlanButton.click()
@@ -748,29 +835,40 @@ try {
     200,
   )
 
-  await writeFile(path.join(work, 'planning-theme-measurements.json'),
-    JSON.stringify(planningMeasurements, null, 2) + '\n')
-  await writeFile(path.join(work, 'planning-button-states.json'),
-    JSON.stringify(planningButtonStates, null, 2) + '\n')
+  await writeFile(
+    path.join(work, 'planning-theme-measurements.json'),
+    JSON.stringify(planningMeasurements, null, 2) + '\n',
+  )
+  await writeFile(
+    path.join(work, 'planning-button-states.json'),
+    JSON.stringify(planningButtonStates, null, 2) + '\n',
+  )
 
-  process.stdout.write(JSON.stringify({
-    result: 'PASS',
-    activation: 'filtering, draft dispatch and restoration verified',
-    browser: 'Google Chrome via Playwright',
-    wholeSystem: 'two items applied from the demo-office project route',
-    singleItem: 'bound numeric field and unit applied from the UI',
-    duplicate: 'real API returned 409 without partial writes',
-    saveConflict: 'real API conflict visible in the Admin UI',
-    external: 'library readable; template write and project apply denied',
-    memberRead: 'any project member can read the library; writes denied',
-  }, null, 2) + '\n')
+  process.stdout.write(
+    JSON.stringify(
+      {
+        result: 'PASS',
+        activation: 'filtering, draft dispatch and restoration verified',
+        browser: 'Google Chrome via Playwright',
+        wholeSystem: 'two items applied from the demo-office project route',
+        singleItem: 'bound numeric field and unit applied from the UI',
+        duplicate: 'real API returned 409 without partial writes',
+        saveConflict: 'real API conflict visible in the Admin UI',
+        external: 'library readable; template write and project apply denied',
+        memberRead: 'any project member can read the library; writes denied',
+      },
+      null,
+      2,
+    ) + '\n',
+  )
 } catch (error) {
   await writeFile(
     path.join(work, '717-browser-failure.txt'),
     await page.locator('body').innerText(),
   )
   await page.screenshot({
-    path: path.join(work, '717-browser-failure.png'), fullPage: true,
+    path: path.join(work, '717-browser-failure.png'),
+    fullPage: true,
   })
   throw error
 } finally {

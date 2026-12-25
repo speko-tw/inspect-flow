@@ -758,3 +758,21 @@ def test_historic_ref_does_not_inherit_the_current_contract() -> None:
     assert produced["audit_events_source"] == "absent"
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
     load_script().validate(produced, schema)
+
+
+def test_template_audit_release_entities_match_runtime_registry() -> None:
+    """released audit entities and runtime event names stay aligned."""
+    import app.services.report_templates  # noqa: F401
+    from app.services.audit import _EVENT_CATALOG
+
+    events = json.loads(
+        (ROOT / "release/audit-events.json").read_text(encoding="utf-8")
+    )["events"]
+    for event_type in (
+        "report.template_updated",
+        "report.template_version_removed",
+    ):
+        release = next(
+            row for row in events if row["event_type"] == event_type
+        )
+        assert release["entity_type"] == _EVENT_CATALOG[event_type].entity_type

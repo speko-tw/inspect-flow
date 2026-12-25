@@ -1,3 +1,4 @@
+import { managerCompanyReminder } from './managerCompanyReminder'
 import { Notice } from '../../ui/Notice'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
@@ -65,7 +66,7 @@ export function ProjectCreationForm({
   isAdmin: boolean
   onDirtyChange?: (dirty: boolean) => void
   onCancel: () => void
-  onCreated: (project: Project) => void
+  onCreated: (project: Project) => void | Promise<void>
 }) {
   const guard = useSubmitGuard()
   const { user: currentUser } = useCurrentUser()
@@ -173,7 +174,7 @@ export function ProjectCreationForm({
     }
     try {
       const project = await createProject(input)
-      onCreated(project)
+      await onCreated(project)
     } catch (caught) {
       // 帶欄位指標的 422 顯示在對應欄位旁；對不上欄位的錯誤才放在
       // 表單一般訊息區，不讓錯誤只剩一句通用說明。
@@ -436,6 +437,11 @@ export function ProjectCreationForm({
                   </option>
                 ))}
               </select>
+              {managerCompanyReminder(currentUser, picked) && (
+                <Notice variant="info" autoReveal={false}>
+                  {managerCompanyReminder(currentUser, picked)}
+                </Notice>
+              )}
             </>
           )}
         </FormField>

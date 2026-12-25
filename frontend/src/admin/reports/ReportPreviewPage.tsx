@@ -1,13 +1,16 @@
 import { Notice } from '../../ui/Notice'
+import { ReportTemplateChoice } from './ReportTemplateChoice'
+import { useReportTemplateChoice } from './useReportTemplateChoice'
 import {
   useEffect,
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
   type FormEvent,
   type RefObject,
 } from 'react'
-import { useParams } from 'react-router'
+import { useParams, useSearchParams } from 'react-router'
 
 import { withBasePath } from '../../basePath'
 import { httpErrorMessage } from '../../http'
@@ -19,71 +22,99 @@ import {
   useUnsavedNavigationGuard,
 } from '../../ui/navigation'
 import {
+  getReport,
   getReportPreviewSources,
   type ReportPreviewFilters,
   type ReportPreviewItem,
   type ReportPreviewPhoto,
+  type ReportSelectionEntry,
 } from './api'
-import { EXCLUDED_PHOTO_REASON, isReportPhoto } from './generation'
+import {
+  buildSelections,
+  chooseContent,
+  chooseItem,
+  contentKey,
+  deriveItem,
+  EMPTY_CHOICES,
+  judgmentKeys,
+  judgmentWhole,
+  mixesLevels,
+  omittedIssues,
+  omittedPoints,
+  savedSelection,
+  summarize,
+  type ItemScope,
+  type JudgmentChange,
+  type PhotoScope,
+  type PointScope,
+  type SavedSelection,
+  type SelectionChoices,
+} from './selectionModel'
+import { OmittedNonconforming } from './OmittedNonconforming'
 import './ReportPreviewPage.css'
 
 const EMPTY_FILTERS: ReportPreviewFilters = {}
 
-type SelectableItem = ReportPreviewItem & { selected: boolean }
+/** 不放進報告的照片，在畫面上要說明的原因。 */
+const EXCLUDED_PHOTO_REASON = '未連結到已選項次，不會放進報告'
 
-/**
- * 依 RPT-R22 計算目前暫存選項摘要，照片以 Evidence ID 去重，
- * 且只計會放進報告的照片（沒連到項次的非總覽照片不會放進去）。
- */
-function summarize(items: SelectableItem[]) {
-  const selected = items.filter((item) => item.selected)
-  const photoIds = new Set(
-    selected.flatMap((item) =>
-      item.photos
-        .filter((photo) => isReportPhoto(item, photo))
-        .map((photo) => photo.id),
-    ),
+const JUDGMENT_LABELS = { PASS: '符合', FAIL: '不符合', NA: '不適用' }
+
+/** 判斷有沒有未存的挑選：直接比對會送出的內容，不另算一套。 */
+function signatureOf(items: ReportPreviewItem[], choices: SelectionChoices) {
+  return JSON.stringify(buildSelections(items, choices))
+}
+
+/** 上次確認後新增的內容，合成一句給收合的列使用。 */
+function newContentText(scope: ItemScope, newSources: ReadonlySet<string>) {
+  const parts = scope.points.flatMap(({ point }) =>
+    newSources.has(contentKey('inspection_point', point.id))
+      ? [`項次 ${point.sequence}`]
+      : judgmentKeys(point).some((key) => newSources.has(key))
+        ? [`項次 ${point.sequence} 的判定或實測值`]
+        : [],
   )
-  return {
-    items: selected.length,
-    points: selected.reduce((sum, item) => sum + item.points.length, 0),
-    judgments: selected.reduce(
-      (sum, item) =>
-        sum + item.points.filter((point) => point.judgment !== null).length,
-      0,
-    ),
-    photos: photoIds.size,
-  }
+  const photos = scope.photos.filter((entry) =>
+    newSources.has(contentKey('evidence', entry.photo.id)),
+  ).length
+  return [...parts, ...(photos ? [`${photos} 張照片`] : [])].join('、')
 }
 
 /**
  * 報告第一步：挑選查核項目。勾選先暫存在畫面上，按「下一步」才存進報告。
  * `canGenerate` 與後端的授權一致（project_inspection_item.edit）。
- * `onContinue` 成功時回傳「要導覽時才執行」的動作，讓離開確認不誤攔；
- * 有未存的挑選時，返回報告會先問（ADM-R15）。
+ * 網址帶報告 ID 時，由報告詳情還原已存的選擇。
+ * `onContinue` 收到要存的逐層勾選，成功時回傳「要導覽時才執行」的動作，
+ * 讓離開確認不誤攔；有未存的挑選時，返回報告會先問（ADM-R15）。
  */
 export function ReportSourcePicker({
   canGenerate = false,
   busy = false,
   onContinue,
   onReturn,
-  initialSelections = [],
-  initialExcludedCaptionIds = [],
+  chooseTemplate = false,
 }: {
   canGenerate?: boolean
+  chooseTemplate?: boolean
   busy?: boolean
   onContinue: (
-    items: ReportPreviewItem[],
-    excluded: Set<string>,
+    selections: ReportSelectionEntry[],
+    templateVersionId?: string,
   ) => Promise<(() => void) | void>
   onReturn: () => void
-  initialSelections?: string[]
-  initialExcludedCaptionIds?: string[]
 }) {
   const { projectId = '' } = useParams()
+  const [searchParams] = useSearchParams()
+  // 已建立的報告不能換樣板，只有新報告需要選。
+  const selectable = chooseTemplate && canGenerate
+  const template = useReportTemplateChoice(projectId, selectable)
   const [draft, setDraft] = useState<ReportPreviewFilters>(EMPTY_FILTERS)
   const [filters, setFilters] = useState<ReportPreviewFilters>(EMPTY_FILTERS)
-  const [items, setItems] = useState<SelectableItem[]>([])
+  const [items, setItems] = useState<ReportPreviewItem[]>([])
+  const [choices, setChoices] = useState<SelectionChoices>(EMPTY_CHOICES)
+  const [saved, setSaved] = useState<SavedSelection>(() =>
+    savedSelection(null, []),
+  )
   const [filterOptions, setFilterOptions] = useState<ReportPreviewItem[]>([])
   const [expanded, setExpanded] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
@@ -95,33 +126,25 @@ export function ReportSourcePicker({
   const [requestVersion, setRequestVersion] = useState(0)
   // 原本收錄、但現在已待重查而被移出的項目（載入時不勾選，並說明原因）。
   const [dropped, setDropped] = useState<string[]>([])
-  const [loaded, setLoaded] = useState(false)
-  const [baseline] = useState(() =>
-    JSON.stringify([
-      [...initialSelections].sort(),
-      [...initialExcludedCaptionIds].sort(),
-    ]),
-  )
+  // 已存進報告的內容；第一次載入後固定，套用篩選清掉勾選才算有改動。
+  const [baseline, setBaseline] = useState<string | null>(null)
   const [selectionNotice, setSelectionNotice] = useState('')
   const [selectionAttempt, setSelectionAttempt] = useState(0)
   const [levelNotice, setLevelNotice] = useState('')
   const [levelAttempt, setAttempt] = useState(0)
-
   // 同文的新操作仍需依 UDS-R18 揭露。
   function showLevelNotice(message: string) {
     setAttempt((value) => value + 1)
     setLevelNotice(message)
   }
   const [photo, setPhoto] = useState<ReportPreviewPhoto | null>(null)
-  const [excludedCaptionIds, setExcludedCaptionIds] = useState<Set<string>>(
-    new Set(),
-  )
   const photoTriggerRef = useRef<HTMLButtonElement>(null)
   const dateErrorRef = useRef<HTMLParagraphElement>(null)
   const sourceErrorRef = useRef<HTMLParagraphElement>(null)
   const focusSourceError = useRef(false)
-  const initialIds = useRef(initialSelections)
-  const initialExcluded = useRef(initialExcludedCaptionIds)
+  // 已存的項目只在第一次載入時勾起；套用篩選後依規則清除勾選。
+  const restoreItems = useRef(true)
+  const reportId = searchParams.get('report')
 
   useEffect(() => {
     if (!dateError) return
@@ -134,27 +157,33 @@ export function ReportSourcePicker({
     focusSourceError.current = false
     const controller = new AbortController()
     let active = true
+    // 先讀來源、再讀報告：報告的識別不會比來源舊，重新查核剛好在中間
+    // 完成時，存檔會被後端擋下，不會把刻意取消的內容當成沒取消。
     getReportPreviewSources(projectId, filters, controller.signal)
-      .then((result) => {
+      .then(async (result) => ({
+        result,
+        report: reportId ? await getReport(projectId, reportId) : null,
+      }))
+      .then(({ result, report }) => {
+        // 兩個請求都回來才檢查：較早的查詢不得蓋掉較新的清單。
         if (!active) return
+        const next = savedSelection(report, result.items)
+        const restored = restoreItems.current
+          ? next.choices
+          : { ...next.choices, items: new Set<string>() }
         setSourceError(null)
-        setLoaded(true)
         setDropped(
           result.items
-            .filter(
-              (item) => !item.eligible && initialIds.current.includes(item.id),
-            )
+            .filter((item) => !item.eligible && restored.items.has(item.id))
             .map((item) => item.title),
         )
-        setItems(
-          result.items.map((item) => ({
-            ...item,
-            selected: item.eligible && initialIds.current.includes(item.id),
-          })),
+        setItems(result.items)
+        setSaved(next)
+        setChoices(restored)
+        setBaseline(
+          (current) => current ?? signatureOf(result.items, next.choices),
         )
-        setExcludedCaptionIds(new Set(initialExcluded.current))
-        initialIds.current = []
-        initialExcluded.current = []
+        restoreItems.current = false
         if (Object.values(filters).every((value) => !value)) {
           setFilterOptions(result.items)
         }
@@ -176,7 +205,7 @@ export function ReportSourcePicker({
       active = false
       controller.abort()
     }
-  }, [filters, projectId, requestVersion])
+  }, [filters, projectId, requestVersion, reportId])
 
   useEffect(() => {
     if (!sourceError?.focus) return
@@ -184,35 +213,29 @@ export function ReportSourcePicker({
     sourceErrorRef.current?.focus({ preventScroll: true })
   }, [sourceError])
 
-  const selectedLevels = useMemo(
-    () =>
-      new Set(
-        items
-          .filter((item) => item.selected)
-          .map((item) => item.inspection_level),
-      ),
-    [items],
+  const scopes = useMemo(
+    () => items.map((item) => deriveItem(item, choices)),
+    [items, choices],
   )
-  const totals = summarize(items)
-  const dirty =
-    loaded &&
-    JSON.stringify([
-      items
-        .filter((item) => item.selected)
-        .map((item) => item.id)
-        .sort(),
-      [...excludedCaptionIds].sort(),
-    ]) !== baseline
+  const totals = summarize(scopes)
+  const signature = useMemo(
+    () => signatureOf(items, choices),
+    [items, choices],
+  )
+  const dirty = baseline !== null && !loading && signature !== baseline
   const leave = useUnsavedNavigationGuard(
-    dirty,
+    dirty || template.changed,
     '挑選的項目還沒有存進報告。確定要離開嗎？',
   )
   const generating = busy
-  const eligibleItems = items.filter((item) => item.eligible)
-  const levels = new Set(eligibleItems.map((item) => item.inspection_level))
+  const eligibleScopes = scopes.filter((scope) => scope.item.eligible)
+  const levels = new Set(
+    eligibleScopes.map((scope) => scope.item.inspection_level),
+  )
   const canSelectAll = levels.size <= 1
   const allSelected =
-    eligibleItems.length > 0 && eligibleItems.every((item) => item.selected)
+    eligibleScopes.length > 0 &&
+    eligibleScopes.every((scope) => scope.included)
 
   function changeFilter(key: keyof ReportPreviewFilters, value: string) {
     setDraft((current) => ({ ...current, [key]: value || undefined }))
@@ -227,19 +250,18 @@ export function ReportSourcePicker({
       return
     }
     setDateError(null)
-    initialIds.current = []
-    initialExcluded.current = []
     if (JSON.stringify(filters) === JSON.stringify(draft)) return
+    restoreItems.current = false
     focusSourceError.current = true
     setSelectionAttempt((attempt) => attempt + 1)
     setSelectionNotice(
-      items.some((item) => item.selected) ? '已清除已勾選項目。' : '',
+      scopes.some((scope) => scope.chosen) ? '已清除已勾選項目。' : '',
     )
     showLevelNotice('')
     setLoading(true)
     setSourceError(null)
     setItems([])
-    setExcludedCaptionIds(new Set())
+    setChoices(EMPTY_CHOICES)
     setExpanded([])
     setFilters({ ...draft })
     setRequestVersion((version) => version + 1)
@@ -252,33 +274,14 @@ export function ReportSourcePicker({
     setRequestVersion((version) => version + 1)
   }
 
-  function toggleItem(id: string, checked: boolean) {
-    const target = items.find((item) => item.id === id)
-    if (
-      checked &&
-      target &&
-      selectedLevels.size > 0 &&
-      !selectedLevels.has(target.inspection_level)
-    ) {
+  /** 所有勾選都由這裡套用：先確認不會混入另一種檢查層級（RPT-R04）。 */
+  function change(next: SelectionChoices) {
+    if (mixesLevels(items, choices, next)) {
       showLevelNotice('不同檢查層級不可混合，請另建報告。')
       return
     }
     showLevelNotice('')
-    setItems((current) =>
-      current.map((item) =>
-        item.id === id ? { ...item, selected: checked } : item,
-      ),
-    )
-  }
-
-  /** 取消時只排除註記，保留照片本身供報告使用。 */
-  function toggleCaption(photoId: string, checked: boolean) {
-    setExcludedCaptionIds((current) => {
-      const next = new Set(current)
-      if (checked) next.delete(photoId)
-      else next.add(photoId)
-      return next
-    })
+    setChoices(next)
   }
 
   function toggleAll() {
@@ -288,11 +291,10 @@ export function ReportSourcePicker({
       )
       return
     }
-    const next = !allSelected
-    showLevelNotice('')
-    setItems((current) =>
-      current.map((item) =>
-        item.eligible ? { ...item, selected: next } : item,
+    change(
+      eligibleScopes.reduce(
+        (next, { item }) => chooseItem(item, next, !allSelected),
+        choices,
       ),
     )
   }
@@ -315,6 +317,8 @@ export function ReportSourcePicker({
           返回報告
         </button>
       </header>
+
+      {selectable && <ReportTemplateChoice choice={template} />}
 
       <form className="report-preview-filters" onSubmit={applyFilters}>
         <label>
@@ -436,7 +440,7 @@ export function ReportSourcePicker({
             <label>
               <input
                 checked={allSelected}
-                disabled={!canSelectAll || eligibleItems.length === 0}
+                disabled={!canSelectAll || eligibleScopes.length === 0}
                 onChange={toggleAll}
                 type="checkbox"
               />
@@ -501,30 +505,34 @@ export function ReportSourcePicker({
             </p>
           )}
           <ul>
-            {[...items]
+            {[...scopes]
               .sort(
                 (left, right) =>
-                  Number(right.eligible) - Number(left.eligible),
+                  Number(right.item.eligible) - Number(left.item.eligible),
               )
-              .map((item) => (
+              .map((scope) => (
                 <ReportItem
-                  expanded={expanded.includes(item.id)}
-                  item={item}
-                  excludedCaptionIds={excludedCaptionIds}
-                  key={item.id}
+                  expanded={expanded.includes(scope.item.id)}
+                  scope={scope}
+                  saved={saved}
+                  key={scope.item.id}
                   onPhoto={(selectedPhoto, trigger) => {
                     photoTriggerRef.current = trigger
                     setPhoto(selectedPhoto)
                   }}
                   onToggle={() =>
                     setExpanded((current) =>
-                      current.includes(item.id)
-                        ? current.filter((id) => id !== item.id)
-                        : [...current, item.id],
+                      current.includes(scope.item.id)
+                        ? current.filter((id) => id !== scope.item.id)
+                        : [...current, scope.item.id],
                     )
                   }
-                  onSelect={(checked) => toggleItem(item.id, checked)}
-                  onCaptionChange={toggleCaption}
+                  onSelect={(checked) =>
+                    change(chooseItem(scope.item, choices, checked))
+                  }
+                  onContentChange={(keys, checked) =>
+                    change(chooseContent(choices, keys, checked))
+                  }
                 />
               ))}
           </ul>
@@ -537,6 +545,15 @@ export function ReportSourcePicker({
             <SummaryValue label="已有判定" value={totals.judgments} />
             <SummaryValue label="照片" value={totals.photos} />
           </dl>
+          {selectable && (
+            <p className="report-preview-template">
+              報告樣板：
+              {template.selected
+                ? `${template.selected.name}・v${template.selected.version}`
+                : '系統內建自主檢查表'}
+            </p>
+          )}
+          <OmittedNonconforming issues={omittedIssues(scopes)} />
         </aside>
       </div>
       <div className="report-preview-generate-row">
@@ -547,10 +564,12 @@ export function ReportSourcePicker({
           disabled={!canGenerate || totals.items === 0 || generating}
           onClick={() =>
             void onContinue(
-              items.filter((item) => item.selected),
-              excludedCaptionIds,
+              buildSelections(items, choices),
+              template.selected?.active_version_id,
             ).then((proceed) => {
               if (proceed) leave.allowNavigation(proceed)
+              // 可能是樣板剛換版：重新讀取，讓摘要顯示目前的版本再確認。
+              else template.reload()
             })
           }
           type="button"
@@ -589,34 +608,73 @@ function SummaryValue({ label, value }: { label: string; value: number }) {
   )
 }
 
+/** 只收了一部分時顯示「部分」狀態；鍵盤與讀屏由原生核取方塊處理。 */
+function ScopeCheckbox({
+  checked,
+  partial = false,
+  ...rest
+}: {
+  checked: boolean
+  partial?: boolean
+  disabled: boolean
+  'aria-label'?: string
+  onChange: (event: ChangeEvent<HTMLInputElement>) => void
+}) {
+  const box = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (box.current) box.current.indeterminate = partial
+  }, [partial])
+  return (
+    <input
+      {...rest}
+      aria-checked={partial ? 'mixed' : checked}
+      checked={checked}
+      ref={box}
+      type="checkbox"
+    />
+  )
+}
+
 function ReportItem({
   expanded,
-  excludedCaptionIds,
-  item,
+  scope,
+  saved,
   onPhoto,
   onSelect,
-  onCaptionChange,
+  onContentChange,
   onToggle,
 }: {
   expanded: boolean
-  excludedCaptionIds: ReadonlySet<string>
-  item: SelectableItem
+  scope: ItemScope
+  saved: SavedSelection
   onPhoto: (photo: ReportPreviewPhoto, trigger: HTMLButtonElement) => void
   onSelect: (checked: boolean) => void
-  onCaptionChange: (photoId: string, checked: boolean) => void
+  onContentChange: (keys: string[], checked: boolean) => void
   onToggle: () => void
 }) {
-  const excludedCount = item.photos.filter(
-    (photo) => !isReportPhoto(item, photo),
+  const { item, counts } = scope
+  const partial = scope.included && counts.selected < counts.total
+  const excludedCount = scope.photos.filter(
+    (entry) => !entry.reportable,
   ).length
+  // 沒勾的項目不提醒「沒有收錄」，但挑選時要看得出裡面有不符合。
+  const nonconforming = item.points.filter(
+    (point) => point.judgment === 'FAIL',
+  ).length
+  const omitted = omittedPoints(scope)
+  const changed = scope.points.flatMap(({ point }) => {
+    const change = saved.judgmentChanges.get(point.id)
+    return change ? [`項次 ${point.sequence}（${changeText(change)}）`] : []
+  })
+  const added = newContentText(scope, saved.newSources)
   return (
     <li className="report-preview-item">
       <label className="report-preview-item-main">
-        <input
-          checked={item.selected}
+        <ScopeCheckbox
+          checked={scope.included}
+          partial={partial}
           disabled={!item.eligible}
           onChange={(event) => onSelect(event.target.checked)}
-          type="checkbox"
         />
         <span>
           <strong>{item.title}</strong>
@@ -624,6 +682,12 @@ function ReportItem({
             {item.task_name}｜{item.plan_name}｜
             {item.zone_name ?? '未設定分區'}
           </small>
+          {partial && (
+            <small aria-live="polite">
+              已選 {counts.selected} / {counts.total}{' '}
+              項次內容、判定量測、照片與註記
+            </small>
+          )}
         </span>
         {!item.eligible && (
           <em>
@@ -640,76 +704,227 @@ function ReportItem({
             : '此項目尚未完成，完成查核後即可選取。'}
         </p>
       )}
+      {scope.emptied && (
+        <p className="report-preview-point-note" role="status">
+          這個項目沒有勾選任何項次，因此不會放進報告。
+        </p>
+      )}
+      {omitted.length > 0 && (
+        <p className="report-preview-point-note is-warning" role="note">
+          有 {omitted.length} 個不符合沒有收錄：{omitted.join('、')}。
+        </p>
+      )}
+      {scope.chosen && changed.length > 0 && (
+        <p className="report-preview-point-note" role="note">
+          上次確認後判定改變：{changed.join('、')}。
+        </p>
+      )}
+      {scope.chosen && added && (
+        <p className="report-preview-point-note" role="note">
+          上次確認後新增：{added}。新增的內容預設勾選，請確認要不要收錄。
+        </p>
+      )}
       <button aria-expanded={expanded} onClick={onToggle} type="button">
         {expanded
           ? '收合項次與照片'
-          : `展開項次與照片（${item.points.length} 項次、${item.photos.length} 張照片${excludedCount ? `，${excludedCount} 張不放進報告` : ''}）`}
+          : `展開項次與照片（${item.points.length} 項次${nonconforming ? `，其中 ${nonconforming} 項不符合` : ''}、${item.photos.length} 張照片${excludedCount ? `，${excludedCount} 張不放進報告` : ''}）`}
       </button>
       {expanded && (
         <div className="report-preview-details">
+          {item.eligible && !scope.chosen && (
+            <p className="report-preview-selection-note">
+              先勾選這個項目，才能挑選下面的內容。
+            </p>
+          )}
           <ol>
-            {item.points.map((point) => (
-              <li key={point.id} value={point.sequence}>
-                <strong>{point.title}</strong>
-                <p>{point.instruction}</p>
-                <span>
-                  判定：
-                  {point.judgment ? (
-                    <StatusBadge status={point.judgment} />
-                  ) : (
-                    '未判定'
-                  )}
-                  {point.severity
-                    ? `｜程度：${STATUS_BADGES[point.severity].label}`
-                    : ''}
-                </span>
-              </li>
+            {scope.points.map((entry) => (
+              <PointChoice
+                entry={entry}
+                key={entry.point.id}
+                onContentChange={onContentChange}
+                saved={saved}
+                scope={scope}
+              />
             ))}
           </ol>
           <div aria-label="查核照片" className="report-preview-photos">
-            {orderedPhotos(item.photos, item.points).map(
-              (entry, photoIndex) => (
-                <figure key={entry.id}>
-                  <button
-                    onClick={(event) => onPhoto(entry, event.currentTarget)}
-                    type="button"
-                  >
-                    <ProtectedThumbnail photo={entry} />
-                    <span>看原比例</span>
-                  </button>
-                  <figcaption>
-                    {entry.overview
-                      ? '總覽照片'
-                      : pointLabels(entry.point_ids, item.points)}
-                    {!isReportPhoto(item, entry) && (
-                      <small className="report-preview-photo-excluded">
-                        {EXCLUDED_PHOTO_REASON}
-                      </small>
-                    )}
-                    {isReportPhoto(item, entry) && entry.caption && (
-                      <>
-                        <p>{entry.caption}</p>
-                        <label>
-                          <input
-                            aria-label={`收錄${item.title}第 ${photoIndex + 1} 張照片註記`}
-                            checked={!excludedCaptionIds.has(entry.id)}
-                            onChange={(event) =>
-                              onCaptionChange(entry.id, event.target.checked)
-                            }
-                            type="checkbox"
-                          />
-                          收錄照片註記
-                        </label>
-                      </>
-                    )}
-                  </figcaption>
-                </figure>
-              ),
-            )}
+            {orderedPhotos(scope).map((entry, index) => (
+              <PhotoChoice
+                entry={entry}
+                key={entry.photo.id}
+                name={`收錄${item.title}第 ${index + 1} 張照片`}
+                onContentChange={onContentChange}
+                onPhoto={onPhoto}
+                saved={saved}
+                scope={scope}
+              />
+            ))}
           </div>
         </div>
       )}
     </li>
+  )
+}
+
+function changeText(change: JudgmentChange) {
+  return `${JUDGMENT_LABELS[change.before]} → ${JUDGMENT_LABELS[change.after]}`
+}
+
+/** 上次確認挑選後才出現的內容；預設勾選，但要讓人看得出來。 */
+function NewMark({ shown }: { shown: boolean }) {
+  return shown ? <span className="report-preview-new">新增</span> : null
+}
+
+/** 一個項次與它的判定、實測值；項次沒收時，判定跟著不收。 */
+function PointChoice({
+  entry,
+  scope,
+  saved,
+  onContentChange,
+}: {
+  entry: PointScope
+  scope: ItemScope
+  saved: SavedSelection
+  onContentChange: (keys: string[], checked: boolean) => void
+}) {
+  const { point } = entry
+  const pointKey = contentKey('inspection_point', point.id)
+  const change = saved.judgmentChanges.get(point.id)
+  return (
+    <li value={point.sequence}>
+      <label className="report-preview-child-choice">
+        <ScopeCheckbox
+          aria-label={`收錄${scope.item.title}第 ${point.sequence} 項次`}
+          checked={entry.included}
+          disabled={!scope.chosen}
+          onChange={(event) =>
+            onContentChange([pointKey], event.target.checked)
+          }
+        />
+        <strong>{point.title}</strong>
+        <NewMark shown={saved.newSources.has(pointKey)} />
+      </label>
+      <p>{point.instruction}</p>
+      {entry.omittedNonconforming && (
+        <p className="report-preview-point-note is-warning" role="note">
+          {entry.omittedNonconforming === 'point'
+            ? '已從本報告排除此不符合項次；查核判定仍保留在原紀錄中。'
+            : '這個項次的不符合判定沒有收錄；查核判定仍保留在原紀錄中。'}
+        </p>
+      )}
+      {point.result_id && (
+        <label className="report-preview-child-choice">
+          <ScopeCheckbox
+            aria-label={`收錄${scope.item.title}第 ${point.sequence} 項次的判定與實測值`}
+            checked={judgmentWhole(entry)}
+            partial={entry.judgmentIncluded && !judgmentWhole(entry)}
+            disabled={!entry.included}
+            onChange={(event) =>
+              onContentChange(judgmentKeys(point), event.target.checked)
+            }
+          />
+          收錄判定與實測值
+          <NewMark
+            shown={
+              !saved.newSources.has(pointKey) &&
+              judgmentKeys(point).some((key) => saved.newSources.has(key))
+            }
+          />
+        </label>
+      )}
+      <span>
+        判定：
+        {point.judgment ? <StatusBadge status={point.judgment} /> : '未判定'}
+        {point.severity
+          ? `｜程度：${STATUS_BADGES[point.severity].label}`
+          : ''}
+        {change ? `｜上次確認後改變：${changeText(change)}` : ''}
+      </span>
+    </li>
+  )
+}
+
+/** 一張照片與它的註記；所屬項次都沒收時，照片與註記一起不收。 */
+function PhotoChoice({
+  entry,
+  scope,
+  saved,
+  name,
+  onPhoto,
+  onContentChange,
+}: {
+  entry: PhotoScope
+  scope: ItemScope
+  saved: SavedSelection
+  name: string
+  onPhoto: (photo: ReportPreviewPhoto, trigger: HTMLButtonElement) => void
+  onContentChange: (keys: string[], checked: boolean) => void
+}) {
+  const { photo } = entry
+  const photoKey = contentKey('evidence', photo.id)
+  const pointsOmitted = scope.included && entry.reportable && !entry.available
+  return (
+    <figure>
+      <button
+        onClick={(event) => onPhoto(photo, event.currentTarget)}
+        type="button"
+      >
+        <ProtectedThumbnail photo={photo} />
+        <span>看原比例</span>
+      </button>
+      <figcaption>
+        {photo.overview
+          ? '總覽照片'
+          : pointLabels(
+              // 報告只標仍收錄的項次；都沒收時列出原本所屬的項次。
+              entry.pointIds.length ? entry.pointIds : photo.point_ids,
+              scope.item.points,
+            )}
+        <NewMark shown={saved.newSources.has(photoKey)} />
+        {!entry.reportable && (
+          <small className="report-preview-photo-excluded">
+            {EXCLUDED_PHOTO_REASON}
+          </small>
+        )}
+        {pointsOmitted && (
+          <small className="report-preview-photo-excluded">
+            所屬項次沒有收錄，不會放進報告
+          </small>
+        )}
+        {entry.reportable && (
+          <label className="report-preview-child-choice">
+            <ScopeCheckbox
+              aria-label={name}
+              checked={entry.included}
+              disabled={!entry.available}
+              onChange={(event) =>
+                onContentChange([photoKey], event.target.checked)
+              }
+            />
+            收錄照片
+          </label>
+        )}
+        {entry.reportable && photo.caption && (
+          <>
+            <p>{photo.caption}</p>
+            <label className="report-preview-child-choice">
+              <ScopeCheckbox
+                aria-label={`${name}註記`}
+                checked={entry.captionIncluded}
+                disabled={!entry.included}
+                onChange={(event) =>
+                  onContentChange(
+                    [contentKey('evidence_caption', photo.id)],
+                    event.target.checked,
+                  )
+                }
+              />
+              收錄照片註記
+            </label>
+          </>
+        )}
+      </figcaption>
+    </figure>
   )
 }
 
@@ -726,31 +941,30 @@ function pointLabels(pointIds: string[], points: ReportPreviewItem['points']) {
     : '未連結項次'
 }
 
-function orderedPhotos(
-  photos: ReportPreviewPhoto[],
-  points: ReportPreviewItem['points'],
-) {
+/** 總覽照片在前，其餘依所屬項次排序；同序維持來源順序。 */
+function orderedPhotos({ item, photos }: ItemScope) {
   const sequenceByPointId = new Map(
-    points.map((point) => [point.id, point.sequence]),
+    item.points.map((point) => [point.id, point.sequence]),
   )
   return photos
-    .map((photo, index) => {
-      const sequences = photo.point_ids
+    .map((entry, index) => {
+      const sequences = entry.photo.point_ids
         .map((pointId) => sequenceByPointId.get(pointId))
         .filter((sequence): sequence is number => sequence !== undefined)
       return {
-        photo,
+        entry,
         index,
         firstSequence: sequences.length ? Math.min(...sequences) : Infinity,
       }
     })
     .sort(
       (left, right) =>
-        Number(right.photo.overview) - Number(left.photo.overview) ||
+        Number(right.entry.photo.overview) -
+          Number(left.entry.photo.overview) ||
         left.firstSequence - right.firstSequence ||
         left.index - right.index,
     )
-    .map(({ photo }) => photo)
+    .map(({ entry }) => entry)
 }
 
 function unique(

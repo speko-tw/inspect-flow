@@ -114,6 +114,7 @@ function show(options: Partial<Parameters<typeof OfficeResultsPage>[0]> = {}) {
         canRead
         canFollowUp
         canCorrect
+        canReadHistory
         canReadPhotos={false}
         {...options}
       />
@@ -240,6 +241,95 @@ describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
     expect(api.getResults).not.toHaveBeenCalled()
     expect(api.readHistory).not.toHaveBeenCalled()
     expect(listOfficePhotos).not.toHaveBeenCalled()
+  })
+
+  it('CMV-R16：讀不到歷史的人仍看得到結果，且不請求也不顯示歷史', async () => {
+    // 後端對查閱人員回 403；畫面若仍發請求，結果會被拖累。
+    vi.mocked(api.readHistory).mockRejectedValue(
+      new HttpError(403, '沒有權限'),
+    )
+    show({ canReadHistory: false, canFollowUp: false, canCorrect: false })
+    await screen.findByRole('button', { name: /項次 2：固定/ })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(api.readHistory).not.toHaveBeenCalled()
+    expect(screen.queryByText('更正紀錄')).toBeNull()
+    expect(screen.queryByText('作廢的舊結果（已作廢）')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /項次 1：位置/ }))
+    expect(screen.getByRole('heading', { name: /項次 1/ })).toBeVisible()
+    expect(screen.queryByText('更正紀錄')).toBeNull()
+    expect(screen.queryByRole('button', { name: '更正結果' })).toBeNull()
+    expect(api.readHistory).not.toHaveBeenCalled()
+  })
+
+  it('讀不到歷史的人開舊任務，仍說明沒有逐項結果', async () => {
+    const legacy = structuredClone(sheet)
+    legacy.has_defects = false
+    for (const item of legacy.items) {
+      for (const point of item.points) point.result = null
+    }
+    vi.mocked(api.getResults).mockResolvedValue(legacy)
+    show({ canReadHistory: false })
+    expect(await screen.findByText(/此任務於逐項結果上線前完成/)).toBeVisible()
+  })
+
+  it('標準變更待補查時，不叫讀不到歷史的人去看舊結果', async () => {
+    const current = structuredClone(sheet)
+    current.items[0].needs_reinspection = true
+    current.items[0].points[1].result = null
+    vi.mocked(api.getResults).mockResolvedValue(current)
+    show({
+      canReadHistory: false,
+      task: { ...task, status: 'IN_PROGRESS' },
+    })
+    await openFail()
+    expect(screen.getByText(/標準已變更，等待現場補查/)).toBeVisible()
+    expect(screen.queryByText(/作廢的舊結果/)).toBeNull()
+  })
+
+  it.each(['/voided-results', '/corrections'])(
+    '%s 載入失敗只影響歷史區塊，重新載入後恢復',
+    async (failing) => {
+      let broken = true
+      vi.mocked(api.readHistory).mockImplementation(async (path) => {
+        if (broken && path.endsWith(failing)) throw new Error('offline')
+        return []
+      })
+      show()
+      expect(
+        await screen.findByText(/作廢與更正紀錄載入失敗/),
+      ).toBeInTheDocument()
+      // 結果與操作不受歷史影響。
+      expect(screen.queryByText(/結果載入失敗/)).toBeNull()
+      expect(screen.getByRole('button', { name: /項次 1/ })).toBeVisible()
+      // 讀不到時不能說「尚無更正紀錄」。
+      expect(screen.queryByText('尚無更正紀錄。')).toBeNull()
+      // 背景載入失敗不搶焦點（UDS-R18）。
+      expect(screen.getByRole('alert')).not.toHaveFocus()
+
+      await openFail()
+      expect(screen.getByText(/作廢與更正紀錄載入失敗/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '更正結果' })).toBeVisible()
+
+      fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+      // 主動重試又失敗，要讓人知道剛才那次有結果。
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+
+      broken = false
+      fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+      expect(await screen.findByText('更正紀錄')).toBeInTheDocument()
+      expect(screen.queryByText(/作廢與更正紀錄載入失敗/)).toBeNull()
+      // 只重讀歷史，不重讀結果。
+      expect(api.getResults).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('歷史還在載入時先顯示結果，不說沒有更正紀錄', async () => {
+    vi.mocked(api.readHistory).mockReturnValue(new Promise(() => {}))
+    show()
+    await screen.findByRole('button', { name: /項次 2：固定/ })
+    expect(screen.getByText('載入作廢與更正紀錄中…')).toBeVisible()
+    expect(screen.queryByText('尚無更正紀錄。')).toBeNull()
   })
 
   it('舊任務顯示說明，不顯示空篩選表', async () => {
@@ -562,6 +652,7 @@ describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
           canRead
           canFollowUp={false}
           canCorrect={false}
+          canReadHistory
           canReadPhotos={false}
         />
       </DataMemoryRouter>,

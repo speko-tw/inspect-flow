@@ -1,4 +1,4 @@
-/* 兩個頁籤在 360px 仍完整呈現；報告樣板待 R5 再加入。 */
+/* 三個頁籤在 360px 仍可換行，實際點擊區至少 44px。 */
 .template-tabs {
   display: flex;
   flex-wrap: wrap;

@@ -1,5 +1,6 @@
 """RPT-AC16：不依賴本機 Office 的程序生命週期與失敗隔離驗收。"""
 
+import logging
 import os
 import struct
 import subprocess
@@ -354,6 +355,34 @@ def test_missing_executable_and_workspace_have_distinct_reasons(
 def test_invalid_timeout_is_rejected(timeout: float):
     with pytest.raises(ValueError):
         convert_docx_to_pdf(b"docx", timeout_seconds=timeout)
+
+
+def test_timeout_is_recorded_for_the_administrator(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    """逾時要在日誌看得出來，且不帶文件內容、檔名或路徑。"""
+    tool = _tool(tmp_path, "time.sleep(60)\n")
+    with (
+        caplog.at_level(logging.WARNING, logger="app.services.report_pdf"),
+        pytest.raises(PdfConversionError) as error,
+    ):
+        convert_docx_to_pdf(
+            b"docx",
+            executable=tool,
+            temporary_root=tmp_path,
+            timeout_seconds=0.2,
+        )
+    assert error.value.reason == "timeout"
+    (record,) = caplog.records
+    message = record.getMessage()
+    assert "逾時" in message and "limit_seconds=0.2" in message
+    assert "docx_bytes=4" in message
+    assert str(tmp_path) not in message
+
+    caplog.clear()
+    with pytest.raises(PdfConversionError):
+        _convert(tmp_path, _tool(tmp_path, "sys.exit(1)\n"))
+    assert not caplog.records
 
 
 @pytest.mark.parametrize("timeout", [True, False])

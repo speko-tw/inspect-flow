@@ -15,6 +15,7 @@ import { ManagementApiError } from '../api'
 import { CurrentUserProvider } from '../../auth/useCurrentUser'
 import { currentUserFixture } from '../../testing/contractFixtures'
 import { createMockPlanningClient } from './api.mock'
+import { waitForFocus } from '../../testing/focus'
 
 const projectId = 'project-demo-1'
 const base = `/projects/${projectId}/planning`
@@ -800,7 +801,7 @@ describe('動作與表單一致性', () => {
       within(dialog).getByRole('button', { name: '確認封存' }),
     ).toHaveClass('btn-primary')
     await click(within(dialog).getByRole('button', { name: '取消' }))
-    expect(trigger).toHaveFocus()
+    await waitForFocus(trigger)
 
     trigger.focus()
     await click(trigger)
@@ -836,5 +837,43 @@ describe('動作與表單一致性', () => {
     ])
     expect(await screen.findByText('請洽有指派權限的專案管理者')).toBeVisible()
     expect(screen.queryByRole('button', { name: '指定建議指派人' })).toBeNull()
+  })
+})
+
+describe('必修 7：一次性路由狀態清除時保留來源', () => {
+  const origin = { returnTo: '/overview', consoleSearch: '?anomaly=stalled' }
+
+  it('consumes planningNotice but keeps the console origin', async () => {
+    const { client, plan } = await seeded()
+    render(
+      <DataMemoryRouter
+        initialEntries={[
+          {
+            pathname: `${base}/${plan.id}`,
+            state: {
+              ...origin,
+              planningNotice: { message: '已新增。', focusResult: false },
+            },
+          },
+        ]}
+      >
+        <CurrentUserProvider
+          value={{ user: currentUserFixture(), clear: () => {} }}
+        >
+          <PlanningPage client={client} initialProjectId={projectId} />
+        </CurrentUserProvider>
+        <LocationProbe />
+      </DataMemoryRouter>,
+    )
+    await screen.findByRole('heading', { name: /橋梁計畫/, level: 2 })
+    // 先等一次性欄位被清掉、狀態穩定，才檢查來源仍在。
+    await waitFor(() =>
+      expect(screen.getByLabelText('路由狀態').textContent).not.toContain(
+        'planningNotice',
+      ),
+    )
+    expect(JSON.parse(screen.getByLabelText('路由狀態').textContent!)).toEqual(
+      origin,
+    )
   })
 })

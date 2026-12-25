@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -96,20 +96,23 @@ def point_contexts(context: RenderContext) -> list[RenderContext]:
 
 
 def photo_contexts(context: RenderContext) -> list[RenderContext]:
-    """RPT-R03：每項目的總覽照先列，項次內僅展開關聯照片。"""
+    """RPT-R03：每項目的總覽照先列，項次內僅展開關聯照片。
+
+    編號以整份報告連續計算；只展開單一項目時也一樣，才對得上項次欄的
+    照片編號。
+    """
     if context.photo is not None:
         return [context]
     result = []
-    items = (
-        [context.item] if context.item else context.model["inspection_items"]
-    )
     number = 0
-    for item in items:
+    for item in context.model["inspection_items"]:
         photos = sorted(
             item.get("photos", []), key=lambda p: not p["is_overview"]
         )
         for photo in photos:
             number += 1
+            if context.item is not None and item is not context.item:
+                continue
             if context.point and context.point["id"] not in photo["point_ids"]:
                 continue
             result.append(
@@ -137,6 +140,31 @@ def _text(value: Any) -> str:
         return "；".join(f"{k}：{_text(v)}" for k, v in value.items())
     # 來源紀錄不可改，這裡只在輸出時移除 XML 不合法字元，不回寫資料。
     return _XML_ILLEGAL.sub("", str(value))
+
+
+# 舊任務沒有完成當時的身分快照時，如實標示，不猜測也不印目前帳號。
+UNRECORDED_INSPECTOR = "（舊資料，未記錄）"
+UNRECORDED_RECORDER = "登錄者未記錄"
+
+
+def _inspector(item: Mapping[str, Any]) -> tuple[str, str, str]:
+    """回傳（檢查人員姓名、代登資訊、內建表單的檢查人員欄文字）。
+
+    新快照帶 ``inspector``（#1264，KD-51）；更早產出的快照只有
+    ``actual_inspector``，維持當時的樣子，已預覽的內容才不會在核發時
+    悄悄改變。
+    """
+    inspector = item.get("inspector")
+    if not isinstance(inspector, Mapping):
+        legacy = _text(item.get("actual_inspector"))
+        return legacy, "", legacy
+    name = _text(inspector.get("name")) or UNRECORDED_INSPECTOR
+    if not inspector.get("proxy"):
+        return name, "", name
+    recorder = _text(inspector.get("recorder_name")) or UNRECORDED_RECORDER
+    note = f"代登：{recorder}"
+    # 換行放第二行：長姓名換行時，「代登」不會被攔腰切開。
+    return name, note, f"{name}\n（{note}）"
 
 
 def _outcome(result: Mapping[str, Any]) -> str:
@@ -226,22 +254,30 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
         if path == "company.client" and value in (None, ""):
             value = read_path(model, "project.client_name")
         return _text(value)
+    inspector = _inspector(item)
     projections = {
         "project.business_number": read_path(model, "project.project_code"),
         "project.location": read_path(model, "project.site_location"),
         "inspection_item.section": item.get("title"),
         "inspection_item.task_name": item.get("task_name"),
-        "inspection_item.inspector": item.get("actual_inspector"),
+        "inspection_item.inspector": inspector[0],
+        "inspection_item.proxy_note": inspector[1],
+        # 內建樣板的檢查人員欄：代登時「實際檢查人（代登：登錄者）」。
+        "inspection_item.inspector_label": inspector[2],
         "inspection_item.location": _join_nonempty(
             item.get("zone_name"), item.get("location_text")
         ),
-        "inspection_item.date": item.get("completed_at"),
+        "inspection_item.date": format_date(item.get("completed_at")),
         "inspection_result.item_number": point.get("sequence"),
         "inspection_result.title": point.get("title"),
         "inspection_result.instruction": point.get("instruction"),
         "inspection_result.standard": _standard(point),
         "inspection_result.actual_condition": _measurements(point, result),
-        "inspection_result.result": _outcome(result),
+        "inspection_result.result": (
+            _photo_result(item, photo)
+            if photo and context.point is None
+            else _outcome(result)
+        ),
         "inspection_result.note": result.get("comment"),
         "inspection_result.photo_numbers": _photo_numbers(
             context, point.get("id")
@@ -270,7 +306,8 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
     if path == "report.result_summary":
         outcomes = [
             read_path(p, "result.outcome")
-            for i in model["inspection_items"]
+            # 逐項目列印的頁面只統計該項目，否則會與同頁表格對不上。
+            for i in ([item] if item else model["inspection_items"])
             for p in i.get("points", [])
         ]
         value = "、".join(
@@ -297,18 +334,51 @@ def _photo_number_map(model: Mapping[str, Any]) -> dict[str, int]:
     }
 
 
+def number_ranges(numbers: Iterable[int]) -> str:
+    """照片編號依序列出，三個以上的連號縮寫，例如「1、3、7～30」。
+
+    照片編號欄很窄，一個項次有很多照片時逐一列出會撐滿整頁。
+    """
+    runs: list[list[int]] = []
+    for number in sorted(set(numbers)):
+        if runs and number == runs[-1][-1] + 1:
+            runs[-1].append(number)
+        else:
+            runs.append([number])
+    return "、".join(
+        f"{run[0]}～{run[-1]}"
+        if len(run) > 2
+        else "、".join(str(number) for number in run)
+        for run in runs
+    )
+
+
 def _photo_numbers(context: RenderContext, point_id: Any) -> str:
     if point_id is None:
         return ""
     numbers = _photo_number_map(context.model)
     item = context.item or {}
-    result = []
-    for photo in item.get("photos", []):
-        if str(point_id) in photo.get("point_ids", []):
-            number = numbers.get(str(photo["id"]))
-            if number is not None:
-                result.append(str(number))
-    return "、".join(result)
+    return number_ranges(
+        numbers[str(photo["id"])]
+        for photo in item.get("photos", [])
+        if str(point_id) in photo.get("point_ids", [])
+        and str(photo["id"]) in numbers
+    )
+
+
+def _photo_result(item: Mapping[str, Any], photo: Mapping[str, Any]) -> str:
+    """照片本身沒有判定，印它所連項次的結果；與內建版面同一套標示。
+
+    沒有收錄判定的項次寫「—」，才不會讓「符合」看起來像是全部項次的結果。
+    """
+    point_ids = set(photo.get("point_ids", []))
+    if not point_ids:
+        return "總覽"
+    return "、".join(
+        _outcome(point.get("result") or {}) or "—"
+        for point in item.get("points", [])
+        if point.get("id") in point_ids
+    )
 
 
 def _photo_points(item: Mapping[str, Any], photo: Mapping[str, Any]) -> str:

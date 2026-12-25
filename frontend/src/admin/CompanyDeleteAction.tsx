@@ -162,6 +162,7 @@ export function CompanyDeleteAction({
                           位旗下人員，請先移轉後再刪除公司。
                         </p>
                       )}
+                      <p>相關公司設定專案：{impact.project_company_count}</p>
                       <p>報告映射專案：{impact.report_project_count}</p>
                       <p>未完成指派：{impact.unfinished_assignments}</p>
                       <p>

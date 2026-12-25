@@ -19,6 +19,7 @@ from app.services.project_lifecycle import (
     LifecycleError,
     require_project_writable,
 )
+from app.services.report_references import register_report_references
 
 
 def regenerate_office_versions(session: Session) -> tuple[int, int]:
@@ -71,6 +72,7 @@ def regenerate_office_versions(session: Session) -> tuple[int, int]:
 
 def main() -> int:
     """維運入口回報真實處理數；失敗保留 traceback 與非零退出碼。"""
+    register_report_references()
     engine = create_engine_from_settings()
     try:
         with Session(engine) as session:

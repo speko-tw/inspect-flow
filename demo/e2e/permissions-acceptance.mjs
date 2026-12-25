@@ -212,7 +212,7 @@ try {
   await signIn('demo-manager', 'DemoManager2026', '/overview')
   await page.getByRole('heading', { name: '全部專案', exact: true }).waitFor()
   await page
-    .getByRole('button', {
+    .getByRole('link', {
       name: '示範廠擴建機電工程',
     })
     .click()
@@ -256,7 +256,7 @@ try {
   await page.getByRole('heading', { name: '我的任務' }).waitFor()
   await page.getByText('大樓機房排水檢查').waitFor()
   await page.goto(`${base}/templates`)
-  await page.getByRole('heading', { name: '查核範本' }).waitFor()
+  await page.getByRole('heading', { name: '查核項目', level: 1 }).waitFor()
   await page.getByText('唯讀查看', { exact: true }).waitFor()
   assert.equal(
     await page.getByRole('link', { name: '範本', exact: true }).count(),
@@ -281,7 +281,7 @@ try {
   assert.equal((await api('/users')).status, 403)
 
   await signIn('demo-template-manager', 'DemoTemplate2026', '/templates')
-  await page.getByRole('heading', { name: '查核範本' }).waitFor()
+  await page.getByRole('heading', { name: '查核項目', level: 1 }).waitFor()
   await page.getByRole('link', { name: '範本', exact: true }).waitFor()
   // ADM-R50：範本管理權限不包含專案入口；由無權限頁提供返回落點。
   await assertDenied('/projects')
@@ -437,7 +437,7 @@ try {
   await consultantProject.getByRole('link', { name: '套用範本' }).waitFor({
     state: 'detached',
   })
-  for (const name of ['示範大樓機電工程', 'DEMO 示範廠 機電空調']) {
+  for (const name of ['示範大樓機電工程', 'DEMO 給水管更新（從進料到試壓）']) {
     assert.equal(
       await page
         .getByRole('table', { name: '我的專案' })

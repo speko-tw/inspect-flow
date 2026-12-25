@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.engine import get_session_factory
 from app.deployment_config import load_deployment_config
+from app.logging_config import configure_application_logging
 from app.mail.service import MailDisabledError, MailWorker, queue_test
 from app.mail.settings import InvalidMailSettingError, get_mail_settings
 from app.models import MailDelivery
@@ -21,6 +22,8 @@ def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--to", required=True)
     args = parser.parse_args(arguments)
+    # 此 CLI 也會載入部署設定；入口統一日誌，loader 不自行掛 handler。
+    configure_application_logging()
     try:
         settings = get_mail_settings()
         if settings.mode == "off":

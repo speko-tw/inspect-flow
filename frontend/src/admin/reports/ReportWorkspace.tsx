@@ -3,11 +3,14 @@ import { useParams, useSearchParams } from 'react-router'
 
 import { HttpError, httpErrorMessage, isForbidden } from '../../http'
 import { Notice } from '../../ui/Notice'
-import { useProjectLifecycleState } from '../projectHome/ProjectSectionShell'
+import {
+  useProjectLifecycleState,
+  useProjectLifecycleChange,
+} from '../projectHome/ProjectSectionShell'
 import { useSubmitGuard } from '../../ui/submitGuard'
 import * as api from './api'
-import { ARCHIVED_MESSAGE, describeReportError } from './errors'
-import { buildSelections, describeGenerationError } from './generation'
+import { describeReportError } from './errors'
+import { describeGenerationError } from './generation'
 import type { GenerationFailure } from './generation'
 import { ReportDetailView } from './ReportDetailView'
 import ReportForm from './ReportForm'
@@ -23,8 +26,12 @@ export default function ReportWorkspace({
   canGenerate?: boolean
 }) {
   // 專案封存時所有內容唯讀（DOM-R94）；結案仍可編修與產生。
-  const archived = useProjectLifecycleState() === 'ARCHIVED'
-  const canGenerate = allowed && !archived
+  const lifecycle = useProjectLifecycleState()
+  const changeLifecycle = useProjectLifecycleChange()
+  const [archivedHere, setArchivedHere] = useState(false)
+  const [uncertain, setUncertain] = useState(false)
+  const archived = lifecycle === 'ARCHIVED' || archivedHere
+  const canGenerate = allowed && !archived && !uncertain
   const { projectId = '' } = useParams()
   const [params, setParams] = useSearchParams()
   const reportId = params.get('report')
@@ -35,7 +42,10 @@ export default function ReportWorkspace({
   const [reload, setReload] = useState(0)
   const [loadedKey, setLoadedKey] = useState('')
   const [forbidden, setForbidden] = useState(false)
+  const [currentId, setCurrentId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // 只有「重新產生」才顯示產生中；核發與出新版也會讓 busy 為 true。
+  const [generating, setGenerating] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [savedNote, setSavedNote] = useState('')
@@ -73,6 +83,8 @@ export default function ReportWorkspace({
         if (!active) return
         setError('')
         setForbidden(false)
+        setUncertain(false)
+        setCurrentId(null)
         if ('items' in result) {
           setRecords(result.items)
           setCursor(result.next_cursor)
@@ -81,8 +93,18 @@ export default function ReportWorkspace({
       .catch((caught: unknown) => {
         if (!active) return
         // 唯讀成員沒有報告讀取權限：用白話說明，不丟權限錯誤。
-        if (isForbidden(caught)) setForbidden(true)
-        else setError(httpErrorMessage(caught))
+        if (isForbidden(caught)) {
+          setForbidden(true)
+          const details = caught instanceof HttpError ? caught.details : null
+          setCurrentId(
+            details &&
+              typeof details === 'object' &&
+              'current_report_id' in details &&
+              typeof details.current_report_id === 'string'
+              ? details.current_report_id
+              : null,
+          )
+        } else setError(httpErrorMessage(caught))
       })
       .finally(() => {
         if (active) setLoadedKey(loadKey)
@@ -102,6 +124,8 @@ export default function ReportWorkspace({
 
   function go(id?: string, nextMode?: string) {
     setError('')
+    setForbidden(false)
+    setUncertain(false)
     setMessage('')
     setSavedNote('')
     setFailure(null)
@@ -129,13 +153,12 @@ export default function ReportWorkspace({
 
   /** 存挑選範圍；成功回傳「要導覽時才執行」的動作，讓離開確認不誤攔。 */
   async function continueSelection(
-    items: api.ReportPreviewItem[],
-    excluded: Set<string>,
+    selections: api.ReportSelectionEntry[],
+    templateVersionId?: string,
   ): Promise<(() => void) | void> {
     let proceed: (() => void) | undefined
     await operation(async () => {
       setSelectionConflict(false)
-      const selections = buildSelections(items, excluded)
       if (selections.length > 10000) {
         throw new Error('選取內容太多，請縮小範圍後再試。')
       }
@@ -165,7 +188,9 @@ export default function ReportWorkspace({
         // 範圍存檔已經讓表單版次往前，表單必須拿最新的，否則存檔會 409。
         setDetail(next)
       } else {
-        id = (await api.createReportDraft(projectId, selections)).id
+        id = (
+          await api.createReportDraft(projectId, selections, templateVersionId)
+        ).id
       }
       const target = id
       proceed = () => go(target, 'form')
@@ -178,7 +203,9 @@ export default function ReportWorkspace({
     const id = detail.id
     await operation(async () => {
       setMessage('')
+      setSavedNote('')
       setFailure(null)
+      setGenerating(true)
       try {
         await api.regenerateReport(projectId, id)
         if (alive.current && currentReport.current === id) {
@@ -191,6 +218,8 @@ export default function ReportWorkspace({
           setDetail(await api.getReport(projectId, id))
           setFailure(describeGenerationError(caught))
         }
+      } finally {
+        if (alive.current) setGenerating(false)
       }
     })
   }
@@ -213,6 +242,23 @@ export default function ReportWorkspace({
     })
   }
 
+  if (forbidden && reportId)
+    return (
+      <section className="report-panel">
+        <p>你只能看現行版。</p>
+        <div className="report-actions">
+          {currentId && (
+            <button type="button" onClick={() => go(currentId)}>
+              看現行版
+            </button>
+          )}
+          <button type="button" onClick={() => go()}>
+            返回報告清單
+          </button>
+        </div>
+      </section>
+    )
+
   if (reportId && !ready && !error && !forbidden)
     return (
       <Notice variant="info" autoReveal={false}>
@@ -227,26 +273,8 @@ export default function ReportWorkspace({
         <ReportSourcePicker
           key={`${pickerKey}-${detail?.form_revision ?? 0}`}
           canGenerate={canGenerate}
+          chooseTemplate={!reportId}
           busy={busy}
-          initialExcludedCaptionIds={detail?.selections
-            .filter(
-              (entry) =>
-                entry.selection_type === 'evidence' &&
-                entry.selected &&
-                !detail.selections.some(
-                  (caption) =>
-                    caption.selection_type === 'evidence_caption' &&
-                    caption.selected &&
-                    caption.source_record_id === entry.source_record_id,
-                ),
-            )
-            .map((entry) => entry.source_record_id)}
-          initialSelections={detail?.selections
-            .filter(
-              (entry) =>
-                entry.selection_type === 'inspection_item' && entry.selected,
-            )
-            .map((entry) => entry.source_record_id)}
           onContinue={continueSelection}
           onReturn={() =>
             go(reportId ?? undefined, reportId ? 'form' : undefined)
@@ -300,25 +328,43 @@ export default function ReportWorkspace({
   if (reportId && ready)
     return (
       <>
-        {archived && (
-          <Notice variant="info" autoReveal={false}>
-            {ARCHIVED_MESSAGE}
-          </Notice>
-        )}
-        {savedNote && <Notice variant="success">{savedNote}</Notice>}
         <ReportDetailView
           detail={detail}
           projectId={projectId}
           canGenerate={canGenerate}
           busy={busy}
+          generating={generating}
           failure={failure}
           error={error}
           message={message}
           generatedTick={generatedTick}
+          revisionMessage={savedNote}
           onGenerate={() => void generate()}
           onEditForm={() => go(detail.id, 'form')}
           onReselect={() => go(detail.id, 'select')}
           onBack={() => go()}
+          archived={archived}
+          onArchived={() => {
+            setArchivedHere(true)
+            changeLifecycle('ARCHIVED')
+          }}
+          onUncertainChange={setUncertain}
+          onChanged={(latest) => {
+            if (latest && currentReport.current === latest.id)
+              setDetail(latest)
+            else if (!latest) setReload((v) => v + 1)
+          }}
+          onOpen={(id, notice) => {
+            go(id)
+            if (notice) setSavedNote(notice)
+          }}
+          onBusyChange={(active) => {
+            setBusy(active)
+            if (active) {
+              setMessage('')
+              setSavedNote('')
+            }
+          }}
         />
       </>
     )
@@ -328,7 +374,7 @@ export default function ReportWorkspace({
       <header className="report-titlebar">
         <div>
           <h2>報告</h2>
-          <p>從列表接續草稿，或下載已產生的報告。</p>
+          {allowed && <p>從列表接續草稿，或下載已產生的報告。</p>}
         </div>
         {canGenerate && (
           <button
@@ -347,7 +393,7 @@ export default function ReportWorkspace({
       )}
       {forbidden && (
         <p className="report-panel">
-          目前還沒有可看的正式報告。報告核發後，會顯示在這裡。
+          你目前無法查看這個專案的報告，請向專案管理者確認權限。
         </p>
       )}
       {error && (
@@ -360,7 +406,9 @@ export default function ReportWorkspace({
       )}
       {!loading && !error && !forbidden && records.length === 0 && (
         <p className="report-panel">
-          還沒有報告。先勾選要放進報告的查核項目。
+          {canGenerate
+            ? '還沒有報告。先勾選要放進報告的查核項目。'
+            : '目前沒有可看的報告。核發後，現行正式版會列在這裡。'}
         </p>
       )}
       <ReportList

@@ -9,6 +9,18 @@ export const STATUS_LABELS: Record<string, string> = {
   CANCELLED: '已捨棄',
 }
 
+/**
+ * 報告目前的狀態名稱。系統更新造成的過期不能叫「資料已變動」，
+ * 否則使用者會以為有人改過查核資料（#1270）。
+ */
+export function statusLabel(report: {
+  status: string
+  system_updated?: boolean
+}): string {
+  if (report.status === 'EXPIRED' && report.system_updated) return '需重新產生'
+  return STATUS_LABELS[report.status] ?? report.status
+}
+
 /** 以台北時間顯示到分鐘；沒有時間就回傳破折號。 */
 export function formatTime(value: string | null | undefined): string {
   if (!value) return '—'
@@ -28,4 +40,34 @@ export function formatContent(
   content: { items: number; photos: number } | null | undefined,
 ): string {
   return content ? `${content.items} 個項目／${content.photos} 張照片` : '—'
+}
+
+/** 「名稱・v版次」；內建樣板可以改名，是否內建一律看後端的旗標。 */
+export function templateLabel(row: {
+  template_name?: string | null
+  template_version?: number | null
+  template_is_builtin?: boolean
+}): string {
+  if (!row.template_name) return '報告樣板'
+  return (
+    row.template_name +
+    (row.template_version ? `・v${row.template_version}` : '') +
+    (row.template_is_builtin ? '（系統內建）' : '')
+  )
+}
+
+/**
+ * 二級（抽查驗）專案的報告目前沿用承攬方自主檢查表格式（RPT-R30）。
+ * 表單與核發確認共用同一句，避免兩處說法分歧。
+ */
+export const SPOT_CHECK_LAYOUT_NOTE =
+  '這份報告會用承攬方的自主檢查表格式；監造用的抽查紀錄表尚未提供。'
+
+/** 報告涵蓋的項目是否含二級（抽查驗）；舊資料沒有 coverage 視為否。 */
+export function hasSpotCheckItems(
+  coverage: readonly { inspection_level?: string }[] | undefined,
+): boolean {
+  return Boolean(
+    coverage?.some((item) => item.inspection_level === 'spot_check'),
+  )
 }

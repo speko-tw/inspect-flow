@@ -1,4 +1,5 @@
 import { useProjectLifecycleState } from './projectHome/ProjectSectionShell'
+import { useProjectOriginTracking } from './projectHome/projectOrigin'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -52,6 +53,7 @@ import { TemplateTabs } from './templates/TemplateTabs'
 const PlanningPage = lazy(() => import('./planning/PlanningPage'))
 const AuditLogPage = lazy(() => import('./audit-log/AuditLogPage'))
 const TemplatesPage = lazy(() => import('./templates/TemplatesPage'))
+const ReportTemplatesPage = lazy(() => import('./reports/ReportTemplatesPage'))
 const SuggestionRoutes = lazy(
   () => import('./templates/suggestions/SuggestionRoutes'),
 )
@@ -349,6 +351,8 @@ const DASHBOARD_NAV_ITEM = {
 
 export default function AdminPage() {
   const { user } = useCurrentUser()
+  // 先於所有子頁記錄專案進入來源，專案頁外框才讀得到最新的值。
+  useProjectOriginTracking()
   return (
     <WorkflowSummaryProvider key={user.id}>
       <AccountCreationProvider>
@@ -560,10 +564,6 @@ function AdminPageContent() {
                 <MyProjectsPage
                   canCreateProject={user.can_create_project}
                   isSystemAdmin
-                  canManageProjectList={canAccessRoute(
-                    user,
-                    ROUTES.projectListManage,
-                  )}
                 />
               }
             />
@@ -591,6 +591,25 @@ function AdminPageContent() {
               element={<ProjectsPage />}
             />
             {PROJECT_ROUTES}
+            <Route
+              path={nestedRoutePath(ROUTES.reportTemplates, ROUTES.adminShell)}
+              element={
+                <AdminRouteSuspense>
+                  <ReportTemplatesPage canManage />
+                </AdminRouteSuspense>
+              }
+            />
+            <Route
+              path={nestedRoutePath(
+                ROUTES.reportTemplateDetail,
+                ROUTES.adminShell,
+              )}
+              element={
+                <AdminRouteSuspense>
+                  <ReportTemplatesPage canManage />
+                </AdminRouteSuspense>
+              }
+            />
             <Route
               path={nestedRoutePath(ROUTES.adminTemplates, ROUTES.adminShell)}
               element={
@@ -671,13 +690,7 @@ function MemberAdminShell({
             element={
               // 專案查閱權限可進入唯讀清單，不改變現場帳號的首頁落點。
               canAccessRoute(user, ROUTES.adminProjects) ? (
-                <MyProjectsPage
-                  canCreateProject={user.can_create_project}
-                  canManageProjectList={canAccessRoute(
-                    user,
-                    ROUTES.projectListManage,
-                  )}
-                />
+                <MyProjectsPage canCreateProject={user.can_create_project} />
               ) : (
                 <AccessDeniedPage />
               )
@@ -739,6 +752,33 @@ function MemberAdminShell({
             }
           />
           {PROJECT_ROUTES}
+          {canAccessRoute(user, ROUTES.reportTemplates) && (
+            <Route
+              path={nestedRoutePath(ROUTES.reportTemplates, ROUTES.adminShell)}
+              element={
+                <AdminRouteSuspense>
+                  <ReportTemplatesPage
+                    canManage={canManageTemplateLibrary(user)}
+                  />
+                </AdminRouteSuspense>
+              }
+            />
+          )}
+          {canAccessRoute(user, ROUTES.reportTemplateDetail) && (
+            <Route
+              path={nestedRoutePath(
+                ROUTES.reportTemplateDetail,
+                ROUTES.adminShell,
+              )}
+              element={
+                <AdminRouteSuspense>
+                  <ReportTemplatesPage
+                    canManage={canManageTemplateLibrary(user)}
+                  />
+                </AdminRouteSuspense>
+              }
+            />
+          )}
           {canAccessRoute(user, ROUTES.adminTemplates) && (
             <Route
               path={nestedRoutePath(ROUTES.adminTemplates, ROUTES.adminShell)}

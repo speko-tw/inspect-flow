@@ -12,7 +12,7 @@ import { useLocation, useNavigate } from 'react-router'
 import { HttpError, isForbidden } from '../../http'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
 import { BackButton } from '../../layout/BackLink'
-import { PAGE_TITLES } from '../../layout/navigationLabels'
+import { TEMPLATE_TAB_LABELS } from '../../terms'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { UnsavedLeaveBox } from '../../ui/navigation'
 import * as navigationGuard from '../../ui/navigation'
@@ -961,6 +961,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
   function renderItemEditor(): ReactNode {
     return (
       <TemplateItemEditor
+        replacePoints={(points) => updateDraft({ inspection_points: points })}
         addPoint={addPoint}
         confirmField={confirmField}
         dirty={dirty}
@@ -1314,7 +1315,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     <section aria-labelledby="templates-heading" className="tpl-page">
       <UnsavedLeaveBox guard={leaveGuard} />
       <header className="tpl-page-heading">
-        <h1 id="templates-heading">{PAGE_TITLES.templates}</h1>
+        <h1 id="templates-heading">{TEMPLATE_TAB_LABELS.items}</h1>
         {readOnly && <span className="tpl-readonly">唯讀查看</span>}
       </header>
       {loading ? (

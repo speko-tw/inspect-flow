@@ -26,7 +26,13 @@ from app.models import (
 )
 from app.services.audit import record_audit_event
 from app.services.permissions import calculate_effective_access
-from app.services.report_changes import describe_changes, failure_reason
+from app.services.report_changes import (
+    describe_changes,
+    failure_reason,
+    replacement_text,
+)
+from app.services.report_delivery import review_metadata, series_working_states
+from app.services.report_issuance import require_report_write_project
 from app.services.report_numbering import has_control_text
 from app.services.report_selection import (
     StaleInfo,
@@ -37,6 +43,7 @@ from app.services.report_selection import (
     save_report_text_overrides,
     validate_report_text_overrides,
 )
+from app.services.report_snapshot_format import SYSTEM_UPDATED_MESSAGE
 from app.services.report_state import (
     ReportStateError,
     _lock_project,
@@ -44,15 +51,14 @@ from app.services.report_state import (
     lock_report_row,
     rename_document,
 )
+from app.services.storage_guard import deletion_guard
 
 router = APIRouter(tags=["report-records"])
 _DB = Depends(get_db, scope="function")
 _USER = Depends(
     require_project_permission("report.generate"), scope="function"
 )
-_HISTORY_USER = Depends(
-    require_project_permission("report.read_history"), scope="function"
-)
+_READER = Depends(require_project_permission("report.read"), scope="function")
 
 
 class NumberingBody(BaseModel):
@@ -135,8 +141,16 @@ class ReportSummary(BaseModel):
     last_attempt: AttemptSummary | None
     content: ContentCounts
     updated_at: str | None
-    # 預覽過期時，一句話說明是表單或查核資料改過。
+    # 預覽過期時，一句話說明是表單、查核資料改過或系統已更新。
     change_summary: str | None = None
+    # #1270：預覽由舊格式產生；畫面不得說成有人改過資料。
+    system_updated: bool = False
+    series_id: str
+    issued_at: str | None = None
+    issued_by_name: str | None = None
+    revision_note: str | None = None
+    current_revision_label: str | None = None
+    has_working_revision: bool = False
 
 
 class ReportListResponse(BaseModel):
@@ -157,6 +171,8 @@ class ReportDetailResponse(ReportSummary):
     defaults: dict[str, str]
     form_revision: int
     selections: list[dict[str, str | bool]]
+    # 刻意不收、新增與判定改變；已核發版不再對照來源，為 None。
+    selection_review: dict | None = None
     downloads: dict[str, str | None]
     coverage: list[dict]
     preview_form: dict | None
@@ -172,6 +188,15 @@ class ReportDetailResponse(ReportSummary):
     # 舊預覽之後改了什麼；算不出具體內容時為通則說明。
     changes: list[str]
     attempts: list[dict]
+    issued_downloads: dict[str, str | None] = {}
+    review_counts: dict[str, int] = {}
+    can_issue: bool = False
+    can_read_history: bool = False
+    managers: list[str] = []
+    # 這份報告用哪份樣板的哪一版；已核發者以快照記錄的為準。
+    template_name: str | None = None
+    template_version: int | None = None
+    template_is_builtin: bool = False
 
 
 class ReportFormResponse(BaseModel):
@@ -432,6 +457,15 @@ def _content_counts(
 def _change_summary(info: StaleInfo | None) -> str | None:
     if info is None:
         return None
+    if info.template_replaced is not None:
+        text = replacement_text(info.template_replaced)
+        if info.form_changed or info.data_changed:
+            text += "；表單或查核資料也有修改"
+        return text
+    if info.system_updated:
+        # 舊格式的雜湊無法比較，這裡不提查核資料；詳情另列實際的異動。
+        prefix = "表單內容已修改；" if info.form_changed else ""
+        return prefix + SYSTEM_UPDATED_MESSAGE
     if info.form_changed and info.data_changed:
         return "表單內容已修改，查核資料也有修改"
     if info.form_changed:
@@ -449,6 +483,12 @@ def _summary(
 ) -> dict:
     return {
         "id": str(report.id),
+        "series_id": str(report.series_id),
+        "issued_at": report.issued_at.isoformat()
+        if report.issued_at
+        else None,
+        "issued_by_name": report.issued_by_name,
+        "revision_note": report.revision_note,
         "status": _status(report),
         "document_number": report.series.document_number,
         "revision": report.revision,
@@ -461,6 +501,7 @@ def _summary(
         if report.updated_at
         else None,
         "change_summary": _change_summary(stale),
+        "system_updated": bool(stale and stale.system_updated),
     }
 
 
@@ -472,10 +513,16 @@ def list_project_reports(
     limit: int = 100,
     cursor: str | None = None,
     db: Session = _DB,
-    user: User = _HISTORY_USER,
+    user: User = _READER,
 ) -> dict:
     """R3 清單：回傳同專案報告與最後 attempt 狀態。"""
-    _authorize(db, project_id, user, "report.read_history")
+    _authorize(db, project_id, user, "report.read")
+    access = calculate_effective_access(
+        db, user_id=user.id, project_id=project_id
+    )
+    history = access.is_admin or (
+        "report.read_history" in access.project_permissions
+    )
     if limit < 1 or limit > 200:
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
@@ -483,6 +530,7 @@ def list_project_reports(
             details=["limit 須為 1～200。"],
         )
     key = page_cursor_key(cursor)
+    visible = [] if history else [Report.status == "ISSUED"]
     cursor_filter = (
         []
         if key is None
@@ -497,7 +545,7 @@ def list_project_reports(
         select(Report)
         .options(joinedload(Report.series))
         .join(ReportSeries, ReportSeries.id == Report.series_id)
-        .where(Report.project_id == project_id, *cursor_filter)
+        .where(Report.project_id == project_id, *visible, *cursor_filter)
         .order_by(Report.created_at.desc(), Report.id.desc())
         .limit(limit + 1)
     ).all()
@@ -506,14 +554,22 @@ def list_project_reports(
     ids = [report.id for report in reports]
     attempts = _last_attempts(db, ids)
     counts = _content_counts(db, ids)
+    states = (
+        series_working_states(db, [report.series_id for report in reports])
+        if history
+        else {}
+    )
     return {
         "items": [
-            _summary(
-                report,
-                attempts.get(report.id),
-                counts[report.id],
-                stale.get(report.id),
-            )
+            {
+                **_summary(
+                    report,
+                    attempts.get(report.id),
+                    counts[report.id],
+                    stale.get(report.id),
+                ),
+                **states.get(str(report.series_id), {}),
+            }
             for report in reports
         ],
         "next_cursor": encode_page_cursor(
@@ -524,6 +580,22 @@ def list_project_reports(
     }
 
 
+def _current_only_error(db: Session, report: Report) -> APIError:
+    """只指向本已授權專案的現行版，不洩漏草稿內容或狀態。"""
+    current_id = db.scalar(
+        select(Report.id).where(
+            Report.project_id == report.project_id,
+            Report.series_id == report.series_id,
+            Report.status == "ISSUED",
+        )
+    )
+    return APIError(
+        ErrorCode.PERMISSION_DENIED,
+        403,
+        details={"current_report_id": str(current_id)} if current_id else None,
+    )
+
+
 @router.get(
     "/projects/{project_id}/reports/{report_id}",
     response_model=ReportDetailResponse,
@@ -532,18 +604,29 @@ def get_project_report(
     project_id: UUID,
     report_id: UUID,
     db: Session = _DB,
-    user: User = _HISTORY_USER,
+    user: User = _READER,
 ) -> dict:
     """R3 詳情：回傳本報告表單、勾選與可用預覽下載 URL。"""
-    _authorize(db, project_id, user, "report.read_history")
+    _authorize(db, project_id, user, "report.read")
+    access = calculate_effective_access(
+        db, user_id=user.id, project_id=project_id
+    )
+    history = access.is_admin or (
+        "report.read_history" in access.project_permissions
+    )
     from app.services.report_generation import recover_expired_attempts
 
     # 回收會提交交易；須先確認專案歸屬，避免錯專案的 404 仍有副作用。
-    _record(db, project_id, report_id)
+    scoped = _record(db, project_id, report_id)
+    if not history and scoped.status != "ISSUED":
+        raise _current_only_error(db, scoped)
     recover_expired_attempts(
         db, actor_id=user.id, project_id=project_id, report_id=report_id
     )
     report = _record(db, project_id, report_id)
+    # 回收可能提交交易；核發版剛被取代時仍須重新檢查查閱門檻。
+    if not history and report.status != "ISSUED":
+        raise _current_only_error(db, report)
     project = db.get(Project, project_id)
     assert project is not None
     stale = (
@@ -581,6 +664,25 @@ def get_project_report(
                 "report.date",
             )
         }
+    # RPT-R24：草稿存在與否是草稿資訊，與清單同條件，只給可讀歷史者。
+    working_state = (
+        series_working_states(db, [report.series_id]).get(
+            str(report.series_id), {}
+        )
+        if history
+        else {}
+    )
+    if report.status in {"ISSUED", "SUPERSEDED"}:
+        from app.services.report_delivery import issued_detail
+
+        return issued_detail(
+            db,
+            report,
+            snapshot,
+            snapshot_report,
+            {**_summary(report, None), **working_state},
+            access,
+        )
     selected_ids = {
         row.source_record_id
         for row in selections
@@ -603,11 +705,18 @@ def get_project_report(
             report=report,
             document_number=report.series.document_number,
             form_changed=bool(stale and stale.form_changed),
+            template_replaced=stale.template_replaced if stale else None,
+            new_sources=tree.review.new_sources,
         )
-        if not changes and not (
-            last_attempt is not None and last_attempt.status != "SUCCEEDED"
+        if (
+            not changes
+            and not (stale and stale.system_updated)
+            and not (
+                last_attempt is not None and last_attempt.status != "SUCCEEDED"
+            )
         ):
-            # 比對不出具體差異時不猜測，只如實說明。
+            # 比對不出具體差異時不猜測，只如實說明；舊格式的過期原因是
+            # 系統更新，沒有比對到異動就不提查核資料。
             changes = ["查核資料有修改。"]
     succeeded = next(
         (a for a in attempts if a.status == "SUCCEEDED" and a.finished_at),
@@ -615,6 +724,8 @@ def get_project_report(
     )
     return {
         **_summary(report, last_attempt, counts, stale),
+        **working_state,
+        **review_metadata(db, report, snapshot, access),
         "name": report.name_override,
         "text_fields": keep_valid_text_overrides(report.text_overrides_json),
         # 鍵必須是可編輯欄位目錄的路徑（EDITABLE_TEXT_KEYS），畫面才能把
@@ -633,6 +744,8 @@ def get_project_report(
                     "location_text",
                     "completed_at",
                     "eligible",
+                    # 畫面據此對二級報告提示目前沿用一級格式（#1264）。
+                    "inspection_level",
                 )
             }
             for item in tree.items
@@ -668,14 +781,19 @@ def get_project_report(
         "preview_form": snapshot_report,
         "editable_fields": editable_fields(db, report),
         "form_revision": report.form_revision,
+        # RPT-R12：複查與更正會換掉來源的識別。回傳對回目前來源後的
+        # 勾選，重開挑選與出新版才會認得哪些是刻意取消的。
         "selections": [
             {
-                "selection_type": row.selection_type,
-                "source_record_id": str(row.source_record_id),
-                "selected": row.selected,
+                "selection_type": kind,
+                "source_record_id": str(identifier),
+                "selected": selected,
             }
-            for row in selections
+            for (kind, identifier), selected in sorted(
+                tree.resolution.selected.items() if tree.resolution else ()
+            )
         ],
+        "selection_review": tree.review.as_dict(),
         "downloads": {
             extension: f"{base}/preview.{extension}"
             if readable_preview and storage_key
@@ -704,19 +822,42 @@ def create_project_report(
 
     _authorize(db, project_id, user)
     from app.services.report_form import form_defaults
-    from app.services.report_generation import _demo_template
+    from app.services.report_generation import (
+        _demo_template,
+        ship_builtin_before_use,
+    )
+    from app.services.report_templates import ReportTemplateError
     from app.storage import LocalStorage, get_storage_settings
 
     try:
         if body.template_version_id is None and not body.selections:
             raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+        storage = LocalStorage(get_storage_settings().root)
         version_id = body.template_version_id
         if version_id is None:
-            version_id = _demo_template(
-                db, LocalStorage(get_storage_settings().root), user.id
-            ).id
+            try:
+                version_id = _demo_template(db, storage, user.id).id
+            except (OSError, ReportTemplateError) as exc:
+                # 內建樣板補建失敗與產製失敗用同一個可重試的回應。
+                raise APIError(
+                    ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
+                    503,
+                    details={
+                        "code": "STORAGE_UNAVAILABLE"
+                        if isinstance(exc, OSError)
+                        else "INVALID_TEMPLATE"
+                    },
+                ) from exc
+        else:
+            ship_builtin_before_use(
+                db, storage, version_id=version_id, actor_id=user.id
+            )
         numbering = body.numbering.model_dump() if body.numbering else None
-        if numbering is None and body.template_version_id is None:
+        # 從挑選範圍建立的報告一律用專案的預設編號格式，不因選了哪份
+        # 樣板而改變。
+        if numbering is None and (
+            body.template_version_id is None or body.selections
+        ):
             project = db.get(Project, project_id)
             assert project is not None
             numbering = {
@@ -778,6 +919,13 @@ def create_project_report(
             raise APIError(
                 ErrorCode.REQUEST_VALIDATION_FAILED,
                 status_code,
+                # 選樣板到按下一步之間可能有人換了使用中的版本。
+                details=[
+                    "選的樣板剛換了使用中的版本，報告還沒建立。"
+                    "請確認畫面上的樣板後再按一次。"
+                ]
+                if code in {"TEMPLATE_NOT_ACTIVE", "TEMPLATE_VERSION_REMOVED"}
+                else None,
                 fields=[{"path": f"/{path}", "code": code}],
             ) from exc
         raise APIError(
@@ -980,32 +1128,41 @@ def discard_project_report(
     from app.storage import LocalStorage, get_storage_settings
 
     _authorize(db, project_id, user)
-    report = _lock_record(db, project_id, report_id)
-    _lock_project(db, project_id)
-    _reject_generating(report, "捨棄草稿")
-    before = report.status
-    try:
-        keys = cancel_draft(db, report, actor_id=user.id)
-    except ReportStateError as exc:
-        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 409) from exc
-    record_audit_event(
-        db,
-        "report.draft_discarded",
-        entity_id=report.id,
-        before={"status": before},
-        after={"status": "CANCELLED"},
-        project_id=project_id,
-    )
+    actor_id = user.id
+    # #1271：提交與刪預覽檔須與線上備份互斥；備份進行中回可重試的 503，
+    # 不動任何檔案。進鎖之前先結束交易：登入檢查與專案守門已經寫過
+    # 資料，SQLite 只有一把寫鎖，帶著寫入交易等鎖會讓全系統的寫入
+    # 卡住。提交會放掉專案守門的鎖，所以進鎖後要重新檢查專案可寫；
+    # 草稿狀態在下面鎖報告列時重讀。
     db.commit()
-    storage = LocalStorage(get_storage_settings().root)
-    for key in keys:
+    with deletion_guard():
+        require_report_write_project(db, project_id)
+        report = _lock_record(db, project_id, report_id)
+        _lock_project(db, project_id)
+        _reject_generating(report, "捨棄草稿")
+        before = report.status
         try:
-            storage.delete(UUID(key))
-        except (OSError, ValueError):
-            # 已取消的產物立即不可下載；殘檔留給完整性盤點處理。
-            import logging
+            keys = cancel_draft(db, report, actor_id=actor_id)
+        except ReportStateError as exc:
+            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 409) from exc
+        record_audit_event(
+            db,
+            "report.draft_discarded",
+            entity_id=report.id,
+            before={"status": before},
+            after={"status": "CANCELLED"},
+            project_id=project_id,
+        )
+        db.commit()
+        storage = LocalStorage(get_storage_settings().root)
+        for key in keys:
+            try:
+                storage.delete(UUID(key))
+            except (OSError, ValueError):
+                # 已取消的產物立即不可下載；殘檔留給完整性盤點處理。
+                import logging
 
-            logging.getLogger(__name__).warning("取消報告的預覽清理失敗")
+                logging.getLogger(__name__).warning("取消報告的預覽清理失敗")
     return {"status": "CANCELLED"}
 
 
@@ -1072,12 +1229,18 @@ def check_document_number(
     db: Session = _DB,
     user: User = _USER,
 ) -> dict:
-    """提供即時重複提示；儲存時仍須持專案鎖重驗，不能當保留號碼。"""
-    from app.services.report_numbering import number_key
+    """提供即時重複提示；儲存時仍須持專案鎖重驗，不能當保留號碼。
+
+    ``same_serial_number`` 是代碼、類型、流水號都相同，只有前綴或樓層
+    不同的既有編號（RPT-R10）；只供提醒，不影響能否儲存。
+    """
+    from app.services.report_numbering import number_key, serial_key
 
     _authorize(db, project_id, user)
     report = _record(db, project_id, report_id)
     number = None
+    same_serial = None
+    serial = serial_key(value)
     # 與正式儲存共用 Unicode 比較鍵，不讓資料庫 collation 決定全半形。
     for candidate in db.scalars(
         select(ReportSeries.document_number).where(
@@ -1089,7 +1252,14 @@ def check_document_number(
         if number_key(candidate) == number_key(value):
             number = candidate
             break
-    return {"conflict": number is not None, "document_number": number}
+        if serial is not None and serial_key(candidate) == serial:
+            same_serial = candidate
+    return {
+        "conflict": number is not None,
+        "document_number": number,
+        # 完全重複時已有明確錯誤，不再疊加提醒。
+        "same_serial_number": None if number is not None else same_serial,
+    }
 
 
 class ReportSelectionsBody(BaseModel):

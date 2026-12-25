@@ -1,4 +1,5 @@
 import { useProjectLifecycleState } from '../projectHome/ProjectSectionShell'
+import { settledState } from '../projectHome/routeOrigin'
 import type * as SaveNotice from '../projectItems/templateSaveNotice'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
@@ -351,7 +352,10 @@ export default function ProjectTemplatesPage({
     if (!projectItems.some((item) => item.id === requestedId)) return
     handledSaveItemId.current = requestedId
     // replace 清掉一次性路由指令，避免返回此頁時再次進入存檔模式。
-    navigate(location.pathname, { replace: true, state: null })
+    navigate(location.pathname, {
+      replace: true,
+      state: settledState(location.state),
+    })
   }, [
     itemsLoading,
     location.pathname,

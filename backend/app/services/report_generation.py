@@ -9,10 +9,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import lru_cache
 from io import BytesIO
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
-from sqlalchemy import event, select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import event, func, select, text, update
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, defer
 
 from app.api.errors import APIError, ErrorCode
@@ -65,21 +65,29 @@ from app.services.report_state import (
     create_draft,
     expire_preview,
     fail_preview,
+    lock_report_row,
+    lock_report_template_then_report,
     start_preview,
 )
 from app.services.report_templates import (
     ReportTemplateError,
-    activate_template_version,
+    acquire_template_lease,
+    chosen_builtin_version,
     create_template_version,
+    follow_system_version,
     read_global_template_docx,
     read_project_template_docx,
+    release_template_lease,
 )
 from app.services.report_view_model import build_report_view_model
 from app.storage import Storage
+from app.storage.lock import StorageLockTimeoutError, shared_deletion_lock
 
 logger = logging.getLogger(__name__)
 
-_DEMO_TEMPLATE_NAME = "InspectFlow R2 demonstration"
+_DEMO_TEMPLATE_NAME = "通用自主檢查表"
+# 同一份內建版面只登錄一次；兩個程序同時啟動時由識別碼去重。
+_BUILTIN_UPLOAD_NAMESPACE = UUID("5d6f0f0c-2c4e-5b7c-9b43-908908908908")
 _DEMO_TEMPLATE_ZIP_TIMESTAMP = BUILTIN_TEMPLATE_ZIP_TIMESTAMP
 _CLEANUP_KEY = "report_generation_storage_cleanup"
 _SAFE_ERROR_CODES = frozenset(
@@ -88,13 +96,18 @@ _SAFE_ERROR_CODES = frozenset(
         "REQUIRED_FIELD_EMPTY",
         "INVALID_TEMPLATE",
         "TEMPLATE_MAPPING_MISMATCH",
+        "PHOTO_FIELD_OUTSIDE_BLOCK",
+        "CONTINUOUS_SECTION_ON_ITEM_PAGE",
+        "ITEM_PAGE_MISMATCH",
         "PDF_CONVERSION_UNAVAILABLE",
+        "PDF_CONVERSION_TIMEOUT",
         "PDF_CONVERSION_FAILED",
         "STORAGE_UNAVAILABLE",
         "GENERATION_FAILED",
         # 完成預覽時來源已變，或 attempt 已被 lease 回收（晚到的 worker）。
         "SOURCE_CHANGED",
         "ATTEMPT_SUPERSEDED",
+        "TEMPLATE_VERSION_REMOVED",
     }
 )
 
@@ -184,77 +197,243 @@ def _delete_artifacts(db: Session, storage: Storage, keys: list[UUID]) -> None:
             _forget_key(db, storage, key)
 
 
+def _shipped_builtin_version(
+    db: Session, storage: Storage, content_sha256: str
+) -> ReportTemplateVersion | None:
+    """找出與目前程式內建版面內容相同、檔案仍讀得到的系統版本。
+
+    v0.7.6 以前沒有保存內容摘要，因此逐版讀檔比對；讀不到或損壞的版本
+    視同沒有，讓呼叫端重新登錄一版。
+    """
+    for version in db.scalars(
+        select(ReportTemplateVersion)
+        .join(
+            ReportTemplate,
+            ReportTemplate.id == ReportTemplateVersion.template_id,
+        )
+        .where(
+            ReportTemplate.project_id.is_(None),
+            ReportTemplate.is_builtin.is_(True),
+            ReportTemplateVersion.is_system.is_(True),
+            ReportTemplateVersion.removed_at.is_(None),
+        )
+        .order_by(
+            ReportTemplateVersion.created_at.desc(),
+            ReportTemplateVersion.id.desc(),
+        )
+    ).all():
+        if version.content_sha256 not in {None, content_sha256}:
+            continue
+        try:
+            stored = read_global_template_docx(
+                db,
+                storage,
+                template_id=version.template_id,
+                version_id=version.id,
+            )
+            identity = hashlib.sha256(
+                _canonicalize_demo_template(stored)
+            ).hexdigest()
+        except (ReportTemplateError, *DOCX_PACKAGE_ERRORS) as exc:
+            if isinstance(exc, OSError):
+                # 儲存空間暫時讀不到不等於版本損壞，不可因此重複登錄。
+                raise
+            continue
+        if version.content_sha256 is None:
+            # 補上舊版留下的摘要；之後即使移除，也認得出曾經登錄過。
+            db.execute(
+                update(ReportTemplateVersion)
+                .where(ReportTemplateVersion.id == version.id)
+                .values(content_sha256=identity)
+            )
+        if identity == content_sha256:
+            return version
+    return None
+
+
+def _builtin_home(db: Session):
+    """最近一次登錄系統版面的內建樣板，與它目前的最大版次。"""
+    return db.execute(
+        select(
+            ReportTemplate.id,
+            ReportTemplate.name,
+            func.max(ReportTemplateVersion.version),
+        )
+        .join(
+            ReportTemplateVersion,
+            ReportTemplateVersion.template_id == ReportTemplate.id,
+        )
+        .where(
+            ReportTemplate.project_id.is_(None),
+            ReportTemplate.is_builtin.is_(True),
+        )
+        .group_by(ReportTemplate.id, ReportTemplate.name)
+        .order_by(
+            func.max(ReportTemplateVersion.created_at).desc(),
+            ReportTemplate.id,
+        )
+        .limit(1)
+    ).one_or_none()
+
+
+def _ship_builtin_version(
+    db: Session,
+    storage: Storage,
+    home,
+    content: bytes,
+    content_sha256: str,
+    actor_id: UUID,
+) -> ReportTemplateVersion:
+    """登錄目前程式的內建版面：已有內建樣板就加一版，否則新建一份。"""
+    if home is not None:
+        template_id, name, latest = home
+        return create_template_version(
+            db,
+            storage,
+            name=name,
+            content=content,
+            template_id=template_id,
+            is_system=True,
+            change_note="系統更新內建版面",
+            # 帶上尋找前看到的最大版次：同時啟動的程序算出同一個識別碼而
+            # 只留一版；舊檔損壞要重新登錄時版次已不同，仍會產生新的一版。
+            upload_request_id=uuid5(
+                _BUILTIN_UPLOAD_NAMESPACE, f"{content_sha256}:{latest}"
+            ),
+            actor_id=actor_id,
+        )[1]
+    names = set(
+        db.scalars(
+            select(ReportTemplate.name).where(
+                ReportTemplate.project_id.is_(None)
+            )
+        )
+    )
+    name = _DEMO_TEMPLATE_NAME
+    suffix = 1
+    while name in names:
+        suffix += 1
+        name = f"{_DEMO_TEMPLATE_NAME}（系統內建 {suffix}）"
+    return create_template_version(
+        db,
+        storage,
+        name=name,
+        content=content,
+        is_builtin=True,
+        change_note="系統內建版面",
+        actor_id=actor_id,
+    )[1]
+
+
+def _registered_builtin_version(
+    db: Session, storage: Storage, actor_id: UUID
+) -> ReportTemplateVersion:
+    """取得目前程式內建版面的版本，還沒登錄就登錄；不改變使用中版本。"""
+    content = _demo_template_content()
+    content_sha256 = hashlib.sha256(content).hexdigest()
+    for _ in range(8):
+        # 版次要在尋找之前讀：尋找期間別的程序可能剛登錄完，之後才讀會
+        # 算出不同的識別碼而重複加一版。
+        home = _builtin_home(db)
+        shipped = _shipped_builtin_version(db, storage, content_sha256)
+        if shipped is not None:
+            return shipped
+        try:
+            return _ship_builtin_version(
+                db, storage, home, content, content_sha256, actor_id
+            )
+        except ReportTemplateError as exc:
+            # 另一個程序同時登錄：重讀它的結果，不重複建立。
+            if exc.code not in {
+                "TEMPLATE_NAME_CONFLICT",
+                "TEMPLATE_VERSION_CONFLICT",
+            }:
+                raise
+    raise ReportTemplateError("TEMPLATE_NAME_CONFLICT")
+
+
 def _demo_template(
     db: Session, storage: Storage, actor_id: UUID
 ) -> ReportTemplateVersion:
-    """只重用 active bytes 與生成樣板內容身份相同的版本。"""
-    content = _demo_template_content()
-    content_sha256 = hashlib.sha256(content).hexdigest()
+    """回傳沒有指定樣板時要用的內建版本，必要時登錄目前程式的版面。
 
+    系統出貨的版面與管理者的選擇分開：管理者選過就用他選的那一版；
+    沒選過則一律跟著目前程式的內建版面，升級帶來新版面時加一版並啟用，
+    舊版本與已引用它的報告都保留。
+    """
     for _ in range(8):
-        templates = db.scalars(
-            select(ReportTemplate)
-            .where(
-                ReportTemplate.project_id.is_(None),
-                ReportTemplate.name.like(f"{_DEMO_TEMPLATE_NAME}%"),
-            )
-            .order_by(ReportTemplate.name, ReportTemplate.id)
-        ).all()
-        for template in templates:
-            if template.active_version_id is None:
-                continue
-            version = db.get(ReportTemplateVersion, template.active_version_id)
-            if version is None or version.template_id != template.id:
-                continue
-            try:
-                active_content = read_global_template_docx(
-                    db,
-                    storage,
-                    template_id=template.id,
-                    version_id=version.id,
-                )
-            except ReportTemplateError:
-                continue
-            try:
-                active_identity = hashlib.sha256(
-                    _canonicalize_demo_template(active_content)
-                ).hexdigest()
-            except DOCX_PACKAGE_ERRORS:
-                continue
-            if active_identity == content_sha256:
-                return version
+        chosen = chosen_builtin_version(db)
+        if chosen is not None:
+            return chosen
+        shipped = _registered_builtin_version(db, storage, actor_id)
+        template = db.get(ReportTemplate, shipped.template_id)
+        if (
+            template is not None
+            and template.active_version_id == shipped.id
+            and template.version_chosen_at is None
+        ):
+            # 平常已經在用：不必取得樣板寫鎖，讓報告可以同時建立。
+            return shipped
+        if follow_system_version(db, shipped, actor_id=actor_id):
+            return shipped
+        # 取得鎖之後才發現管理者剛選了版本：重讀一次，改用他選的。
+    raise ReportTemplateError("TEMPLATE_VERSION_CONFLICT")
 
-        names = {template.name for template in templates}
-        suffix = 0
-        while True:
-            suffix += 1
-            name = (
-                _DEMO_TEMPLATE_NAME
-                if suffix == 1
-                else f"{_DEMO_TEMPLATE_NAME} (built-in {suffix})"
+
+def initialize_builtin_template(
+    db: Session, storage: Storage, actor_id: UUID
+) -> None:
+    """啟動時登錄內建版面，讓選單在有人建立報告之前就看得到最新版。
+
+    管理者自選時也會登錄系統的新版面，但不啟用，留給他自己決定。
+    """
+    _demo_template(db, storage, actor_id)
+    content = _demo_template_content()
+    if chosen_builtin_version(db) is not None and not _was_shipped(
+        db, hashlib.sha256(content).hexdigest()
+    ):
+        _registered_builtin_version(db, storage, actor_id)
+
+
+def _was_shipped(db: Session, content_sha256: str) -> bool:
+    """自選期間管理者移除過這份系統版面，就不在每次啟動時又加回來。"""
+    return (
+        db.scalar(
+            select(ReportTemplateVersion.id)
+            .where(
+                ReportTemplateVersion.is_system.is_(True),
+                ReportTemplateVersion.content_sha256 == content_sha256,
+                ReportTemplateVersion.removed_at.is_not(None),
             )
-            if name not in names:
-                break
-        try:
-            template, version = create_template_version(
-                db,
-                storage,
-                name=name,
-                content=content,
-                actor_id=actor_id,
-            )
-        except ReportTemplateError as exc:
-            if exc.code == "TEMPLATE_NAME_CONFLICT":
-                continue
-            raise
-        activate_template_version(
-            db,
-            template_id=template.id,
-            version_id=version.id,
-            actor_id=actor_id,
+            .limit(1)
         )
-        return version
-    raise ReportTemplateError("TEMPLATE_NAME_CONFLICT")
+        is not None
+    )
+
+
+def ship_builtin_before_use(
+    db: Session, storage: Storage, *, version_id: UUID, actor_id: UUID
+) -> None:
+    """指定內建版本建立報告前，補上啟動時沒登錄成功的最新內建版面。
+
+    補建後原本指定的版本若不再是使用中，建立報告會被拒絕並請使用者
+    重新確認樣板，不會默默用到舊版面。補建失敗不影響原本的選擇。
+    """
+    if not db.scalar(
+        select(ReportTemplate.is_builtin)
+        .join(
+            ReportTemplateVersion,
+            ReportTemplateVersion.template_id == ReportTemplate.id,
+        )
+        .where(ReportTemplateVersion.id == version_id)
+    ):
+        return
+    try:
+        _demo_template(db, storage, actor_id)
+        db.commit()
+    except (OSError, ReportTemplateError, SQLAlchemyError) as exc:
+        db.rollback()
+        logger.warning("內建樣板補建失敗 error_type=%s", type(exc).__name__)
 
 
 def _read_photos(storage: Storage, view_model: dict) -> dict[str, bytes]:
@@ -397,8 +576,8 @@ def _lock_source_for_completion(db: Session, project_id: UUID) -> None:
     路徑在持有 Plan 鎖之後才以 FOR SHARE 讀專案列（見
     `_current_inspection_level`），若本交易先鎖專案再等 Plan 會與之死結。
     ProjectInspectionItem 的欄位不在雜湊內（只用 id；標題等來自快照），
-    項目編輯改快照時需要 Plan 的列鎖，所以不必另鎖。SQLite 的寫鎖由
-    `_lock_project` 取得並涵蓋整個交易，故此處不需額外動作。
+    項目編輯改快照時需要 Plan 的列鎖，所以不必另鎖。SQLite 的全域
+    寫鎖由呼叫端先取得的報告列鎖涵蓋，故此處不需額外動作。
     """
     if db.get_bind().dialect.name != "postgresql":
         return
@@ -443,15 +622,19 @@ def _classify_failure(exc: Exception) -> tuple[str, tuple[str, ...]]:
     if isinstance(exc, (ReportGenerationError, ReportRendererError)):
         return exc.code, exc.photo_ids
     if isinstance(exc, PdfConversionError):
-        code = (
-            "PDF_CONVERSION_UNAVAILABLE"
-            if exc.reason in {"unavailable", "workspace"}
-            else "PDF_CONVERSION_FAILED"
-        )
+        code = {
+            "unavailable": "PDF_CONVERSION_UNAVAILABLE",
+            "workspace": "PDF_CONVERSION_UNAVAILABLE",
+            # 重試多半一樣會逾時，要讓使用者知道可以減少照片。
+            "timeout": "PDF_CONVERSION_TIMEOUT",
+        }.get(exc.reason, "PDF_CONVERSION_FAILED")
         return code, ()
     if isinstance(exc, ReportTemplateError):
+        if exc.code == "TEMPLATE_VERSION_REMOVED":
+            return "SOURCE_CHANGED", ()
         return "INVALID_TEMPLATE", ()
-    if isinstance(exc, OSError):
+    # 備份持有儲存鎖：暫時忙碌，與其他儲存暫時失敗同樣請使用者稍後重試。
+    if isinstance(exc, (OSError, StorageLockTimeoutError)):
         return "STORAGE_UNAVAILABLE", ()
     # RPT-R23：renderer 或狀態機的任何非預期例外（例如 lxml 拒絕 XML
     # 不合法字元）也必須落成失敗 attempt，不能讓整個交易靜默回滾。
@@ -495,6 +678,7 @@ def _fail_generation(
     db.rollback()
     # 與回收程序同一個條件式搶占：attempt 若已被回收成終態，晚到的
     # worker 不得再覆寫，只回錯誤給呼叫端。
+    lock_report_row(db, report_id)
     if not _claim_running_attempt(db, attempt_id):
         db.rollback()
         logger.warning("報告 attempt 已非 RUNNING，略過失敗紀錄")
@@ -532,21 +716,23 @@ def recover_expired_attempts(
     actor_id: UUID,
     project_id: UUID | None = None,
     report_id: UUID | None = None,
+    template_version_id: UUID | None = None,
     commit: bool = True,
 ) -> int:
     """RPT-R11／R12：回收已過 lease 的 RUNNING attempt，回傳回收筆數。
 
     attempt 在檔案 I/O 前就已提交，程序中斷或失敗紀錄寫入失敗都會留下
-    RUNNING；沒有背景排程，改在同專案產製與讀取預覽時順手回收。以
-    條件式 UPDATE 先搶占（SQLite 取寫鎖、PostgreSQL 取列鎖，沿用
-    `_lock_series` 的作法），輸的一方看到 0 筆就略過，因此並行與重複
+    RUNNING；沒有背景排程，改在同專案產製與讀取預覽時順手回收。
+    先鎖報告列，再以條件式 UPDATE 搶占 attempt（SQLite 取寫鎖、
+    PostgreSQL 取列鎖）；輸的一方看到 0 筆就略過，因此並行與重複
     呼叫都只會回收一次、只寫一筆稽核。返回狀態與保留舊預覽的規則
     完全交給 `expire_preview`，不在此重寫。`commit=False` 供專案封存
     在持有生命週期鎖的同一交易內回收，由呼叫端一併提交。
+    ``template_version_id`` 供移除樣板版本前，只回收使用該版的報告。
     """
     now = utc_now()
     query = (
-        select(ReportGenerationAttempt.id)
+        select(ReportGenerationAttempt.id, Report.id)
         .join(Report, Report.id == ReportGenerationAttempt.report_id)
         .where(
             ReportGenerationAttempt.status == "RUNNING",
@@ -558,9 +744,14 @@ def recover_expired_attempts(
         query = query.where(Report.project_id == project_id)
     if report_id is not None:
         query = query.where(Report.id == report_id)
+    if template_version_id is not None:
+        query = query.where(Report.template_version_id == template_version_id)
     recovered = 0
     claimed_any = False
-    for attempt_id in db.scalars(query).all():
+    for attempt_id, target_id in db.execute(
+        query.order_by(Report.id, ReportGenerationAttempt.id)
+    ).all():
+        lock_report_row(db, target_id)
         if not _claim_running_attempt(db, attempt_id, expired_before=now):
             continue
         claimed_any = True
@@ -679,16 +870,16 @@ def _generate_in_slot(
         save_report_selections(db, report.id, actor_id, selections)
         origin_status = "DRAFT"
     else:
-        report = db.scalar(
-            select(Report)
-            .where(Report.id == report_id, Report.project_id == project_id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
+        report, _template = lock_report_template_then_report(
+            db, report_id, project_id
         )
         if report is None or report.status not in {"DRAFT", "PENDING_ISSUE"}:
             raise ReportStateError("INVALID_STATE")
         template_version = _check_template(
-            db, report.template_version_id, project_id
+            db,
+            report.template_version_id,
+            project_id,
+            require_active=False,
         )
         template = db.get(ReportTemplate, template_version.template_id)
         assert template is not None
@@ -789,14 +980,21 @@ def _generate_in_slot(
     db.commit()
 
     generated_keys: list[UUID] = []
+    template_lease_id: UUID | None = None
     try:
         if template_project_id is None:
-            template_docx = read_global_template_docx(
-                db,
-                storage,
-                template_id=template_id,
-                version_id=template_version_id,
-            )
+            template_lease_id = acquire_template_lease(db, template_version_id)
+            try:
+                template_docx = read_global_template_docx(
+                    db,
+                    storage,
+                    template_id=template_id,
+                    version_id=template_version_id,
+                )
+            finally:
+                if template_lease_id is not None:
+                    release_template_lease(db, template_lease_id)
+                    template_lease_id = None
         else:
             template_docx = read_project_template_docx(
                 db,
@@ -829,60 +1027,67 @@ def _generate_in_slot(
             docx_byte_size=len(docx),
             pdf_byte_size=len(pdf),
         )
-        # 新的短交易：先鎖來源列（Plan→Task→分區），再鎖專案（沿用
-        # create_draft 的共同鎖）、搶占 attempt，之後才重新載入列；鎖持有
-        # 到 commit，檢查到提交之間沒有空窗。
-        _lock_source_for_completion(db, project_id)
-        _lock_project(db, project_id)
-        if not _claim_running_attempt(db, attempt_id):
-            # 已被 lease 回收：RPT-AC23 晚到的 worker 不能再成功提交。
-            raise ReportGenerationError("ATTEMPT_SUPERSEDED")
-        report = db.get(Report, report_id, populate_existing=True)
-        attempt = db.get(
-            ReportGenerationAttempt, attempt_id, populate_existing=True
-        )
-        # 只需快照的識別欄位，略過體積大的 JSON。
-        snapshot = db.get(
-            ReportSnapshot,
-            snapshot_id,
-            options=[defer(ReportSnapshot.data_snapshot_json)],
-            populate_existing=True,
-        )
-        if report is None or attempt is None or snapshot is None:
-            raise ReportStateError("INVALID_ATTEMPT")
-        # RPT-R12：產製期間來源可能已被修改；提交時必須重算目前來源修訂，
-        # 不能只拿快照跟自己比。
-        current = load_source_tree(
-            db, project_id, report_id=report_id
-        ).revision_hash
-        if current != source_revision_hash:
-            raise ReportGenerationError("SOURCE_CHANGED")
-        replaced_keys = complete_preview(
-            report,
-            attempt,
-            snapshot,
-            files,
-            source_revision_hash=source_revision_hash,
-            now=utc_now(),
-        )
-        report.updated_by = actor_id
-        attempt.updated_by = actor_id
-        db.flush()
-        for old_key in replaced_keys:
-            schedule_unreferenced_storage_cleanup(db, storage, old_key)
-        result: dict[str, object] = {
-            "report_id": report_id,
-            "attempt_id": attempt_id,
-            "status": report.status,
-            "snapshot_sha256": snapshot.snapshot_sha256,
-            "source_revision_hash": snapshot.source_revision_hash,
-            "downloads": {
-                "docx": "preview.docx",
-                "pdf": "preview.pdf",
-            },
-        }
-        # 提交成功才由 after_commit 放掉清理佇列，保留已發布的兩個檔案。
-        db.commit()
+        # RPT-R23：與核發／表單編修一致，先鎖報告列，再鎖來源與
+        # 專案；否則重產持專案等報告、核發持報告等專案會死鎖。
+        # #1271：提交與提交後刪舊預覽必須與線上備份互斥，否則備份在
+        # 快照後、複製前被刪檔會缺檔。只包住最後這一段（取鎖後才取
+        # 報告列鎖與寫入），不含轉檔等耗時的產製過程；等不到鎖時整個
+        # 回可重試的失敗，由 `_classify_failure` 對應成 STORAGE_UNAVAILABLE。
+        with shared_deletion_lock():
+            report = lock_report_row(db, report_id)
+            if report is None or report.status != "GENERATING":
+                raise ReportGenerationError("ATTEMPT_SUPERSEDED")
+            _lock_source_for_completion(db, project_id)
+            _lock_project(db, project_id)
+            if not _claim_running_attempt(db, attempt_id):
+                # 已被 lease 回收：RPT-AC23 晚到的 worker 不能再成功提交。
+                raise ReportGenerationError("ATTEMPT_SUPERSEDED")
+            report = db.get(Report, report_id, populate_existing=True)
+            attempt = db.get(
+                ReportGenerationAttempt, attempt_id, populate_existing=True
+            )
+            # 只需快照的識別欄位，略過體積大的 JSON。
+            snapshot = db.get(
+                ReportSnapshot,
+                snapshot_id,
+                options=[defer(ReportSnapshot.data_snapshot_json)],
+                populate_existing=True,
+            )
+            if report is None or attempt is None or snapshot is None:
+                raise ReportStateError("INVALID_ATTEMPT")
+            # RPT-R12：產製期間來源可能已被修改；提交時必須重算目前來源修訂，
+            # 不能只拿快照跟自己比。
+            current = load_source_tree(
+                db, project_id, report_id=report_id
+            ).revision_hash
+            if current != source_revision_hash:
+                raise ReportGenerationError("SOURCE_CHANGED")
+            replaced_keys = complete_preview(
+                report,
+                attempt,
+                snapshot,
+                files,
+                source_revision_hash=source_revision_hash,
+                now=utc_now(),
+            )
+            report.updated_by = actor_id
+            attempt.updated_by = actor_id
+            db.flush()
+            for old_key in replaced_keys:
+                schedule_unreferenced_storage_cleanup(db, storage, old_key)
+            result: dict[str, object] = {
+                "report_id": report_id,
+                "attempt_id": attempt_id,
+                "status": report.status,
+                "snapshot_sha256": snapshot.snapshot_sha256,
+                "source_revision_hash": snapshot.source_revision_hash,
+                "downloads": {
+                    "docx": "preview.docx",
+                    "pdf": "preview.pdf",
+                },
+            }
+            # 提交成功才由 after_commit 放掉清理佇列，保留已發布的兩個檔案。
+            db.commit()
     except Exception as exc:
         error_code, photo_ids = _classify_failure(exc)
         return _fail_generation(
