@@ -166,7 +166,7 @@
 | `support.contacts[].hours` | ≤ 80 字 | 否 | 是 | 服務時間 |
 | `support.contacts[].note` | ≤ 200 字 | 否 | 是 | 備註 |
 
-**手冊 front matter**：頁面說明有 `slug`、`title`、`route`、`roles`、`updated_for`、`draft`；Q&A 有 `id`、`title`、`category`、`roles`、`aliases`、`draft`；`slug` 與 `id` 限 `[a-z0-9-]`。實作的細節（規格澄清，T6）：頁面說明的 `route`、`draft` 可省略（`draft` 預設 `false`；沒有對應產品頁的篇章不寫 `route`），其餘欄位必填，未知欄位視為拼錯而擋下；`roles` 的值是 `all`、`field`、`office`、`manager`、`admin`；`updated_for` 寫「主.次」版本（例如 `0.7`）；Q&A 的 `category` 限 `登入與密碼`、`看不到功能`、`現場任務`、`手機與回報`，`aliases` 必填但可為空陣列。章節不寫在 front matter，由檔案位置決定：`frontend/src/support/content/manual/<章節資料夾>/NN-名稱.md`，資料夾 `a-start`、`b-roles`、`c-pages`、`d-terms` 依序對應 A～D 章，`NN` 決定章內順序；Q&A 放在 `content/faq/NN-名稱.md`。頁面說明的「一句話」是第一個二級標題之前的第一段，其後固定七個二級標題；內容檔不經 prettier（`.prettierignore`），由 `npm run check:manual` 把關。
+**手冊 front matter**：頁面說明有 `slug`、`title`、`route`、`roles`、`updated_for`、`draft`；Q&A 有 `id`、`title`、`category`、`roles`、`aliases`、`draft`；`slug` 與 `id` 限 `[a-z0-9-]`。實作的細節（規格澄清，T6）：頁面說明的 `route`、`draft` 可省略（`draft` 預設 `false`；沒有對應產品頁的篇章不寫 `route`），其餘欄位必填，未知欄位視為拼錯而擋下；`roles` 的值是 `all`、`field`、`office`、`manager`、`admin`；`updated_for` 寫「主.次」版本（例如 `0.7`）；Q&A 的 `category` 限 `登入與密碼`、`看不到功能`、`現場查驗單`、`手機與回報`，`aliases` 必填但可為空陣列。章節不寫在 front matter，由檔案位置決定：`frontend/src/support/content/manual/<章節資料夾>/NN-名稱.md`，資料夾 `a-start`、`b-roles`、`c-pages`、`d-terms` 依序對應 A～D 章，`NN` 決定章內順序；Q&A 放在 `content/faq/NN-名稱.md`。頁面說明的「一句話」是第一個二級標題之前的第一段，其後固定七個二級標題；內容檔不經 prettier（`.prettierignore`），由 `npm run check:manual` 把關。
 
 **範例檔**（`deploy/inspectflow.toml.example`，示範資料）：
 
@@ -198,7 +198,7 @@ hours = "週一至週五 08:30–17:30（國定假日休息）"
 
 [[support.contacts]]
 title = "示範廠擴建工程 專案窗口"
-scope = "任務派工、現場操作與查核流程"
+scope = "開查驗單、現場操作與查核流程"
 phone = "(02) 0000-0000 分機 205"
 tel = "+886200000000,205"
 email = "site-office@example.test"
@@ -263,7 +263,7 @@ dry-run／on 即使沒有 TOML 仍由執行期模式回 true；沒有 environmen
 | SUP-AC15 | 完整設定（名稱、淺深色 Logo、`logo_alt`）、只有名稱、只有 Logo、無設定、Logo 檔載入失敗、profile 失敗 | 開啟登入頁、首次設定頁、支援頁；切換淺色與深色 | 完整設定顯示 Logo 加名稱（Logo 的 `alt=""`）；只有 Logo 時 `alt` 依序取 `logo_alt`、`display_name`、「使用單位標誌」；深色主題用深色版或白底板；兩張 `<img>` 由 CSS 切換；Logo 區域依寬高預留；Logo 載入失敗改顯示名稱；無設定與 profile 失敗時為通用版且無錯誤 | SUP-R17 |
 | SUP-AC16 | 設定 `display_name` 與 `environment_label`；另一份只設名稱 | 開啟登入頁、支援頁並讀頁面標題 | 頁面標題仍是「InspectFlow 工程查核系統」；有 `environment_label` 時登入卡片與支援頁顯示純文字徽章，沒有就不顯示；程式沒有以 `display_name` 做驗證、授權或分支判斷（靜態搜尋與審查） | SUP-R18、SUP-R19 |
 | SUP-AC17 | 空、最小、完整三份固定設定，用同一個映像檔載入；另有一份寫了假想的 SPEKO 相關欄位 | 開啟登入頁、首次設定頁、支援頁與登入後外殼 | 三種設定得到三種不同的外觀；每種情況 SPEKO 頁尾都在且符合 UDS-R22；頁尾沒有使用單位 Logo、不接受設定輸入；使用單位 Logo 沒有 fixed／absolute 定位、不與 SPEKO Logo 同列；假想欄位只得到「未知欄位」警告、無任何效果 | SUP-R20、SUP-R42 |
-| SUP-AC18 | 第一批手冊與 Q&A；建置結果 | 檢視手冊首頁與目錄 | 有章節目錄與依身分開始；含「認識系統與常用詞」「登入與第一次改密碼」「現場人員入門」「任務清單」四篇與約 6 題 Q&A；未上線的功能與 `draft` 頁面不在正式建置；不含 `docs/user-guide/` 的內容搬運 | SUP-R21 |
+| SUP-AC18 | 第一批手冊與 Q&A；建置結果 | 檢視手冊首頁與目錄 | 有章節目錄與依身分開始；含「認識系統與常用詞」「登入與第一次改密碼」「現場人員入門」「查驗單清單」四篇與約 6 題 Q&A；未上線的功能與 `draft` 頁面不在正式建置；不含 `docs/user-guide/` 的內容搬運 | SUP-R21 |
 | SUP-AC19 | 手冊所有頁面 | 抽查角色入門、頁面說明與 Q&A 各頁 | 版型段落與 front matter 欄位符合 SUP-R22；沒有截圖，線框不含真實資料 | SUP-R22 |
 | SUP-AC20 | 手冊與 Q&A 頁；搜尋索引 | 搜尋已知標題、別名、內文、無結果的詞；點入結果；按 `/` 與 `Esc`；360 寬 | 結果標示類型、Q&A 優先、命中片段反白；無結果顯示指定提示；點入後退出搜尋、焦點在文章標題、有「回到搜尋結果」且點了恢復關鍵字；三個分頁與文末求助存在；手機目錄為摺疊區；`/` 提示只在有實體鍵盤時顯示 | SUP-R23 |
 | SUP-AC21 | 手冊原始碼與建置 | 檢視載入方式與渲染程式；以測試加入含原始 HTML 與非白名單 scheme 的 Markdown | 內容隨前端建置、不存資料庫；沒有 `dangerouslySetInnerHTML`；不支援的語法與連結不被渲染成 HTML；若新增解析器相依則為開發相依且鎖版本；內容沒有真實專案、公司、使用者資料 | SUP-R24 |
@@ -320,3 +320,6 @@ dry-run／on 即使沒有 TOML 仍由執行期模式回 true；沒有 environmen
 - 範圍變更（依負責人指示，[#1046 內文〈負責人指示（2026-12-13）〉](https://github.com/speko-tw/inspect-flow/issues/1046)）：SUP-R43、SUP-AC36 僅允許手冊桌機兩側目錄 sticky；新增 SUP-R45 的目前段落標示、錨點焦點與減少動態效果要求。
 - 範圍變更（負責人指示，[#994](https://github.com/speko-tw/inspect-flow/issues/994)）：新增 SUP-R44、SUP-AC37，支援頁底部列出前端與後端第三方開源授權；SUP-R06 加註未編號區塊。
 - 新增規格（草稿，#968）：依[負責人 2026-12-08 的裁定與確認](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516314705)撰寫；同一個 PR 同步 `authentication`、`ui-design-system`、`api-conventions`、`pilot-install` 與意圖 KD-77。
+
+
+- 規格澄清（#1302，v0.8.0）：手冊與 Q&A 隨新詞庫改稱（任務→查驗單）；Q&A `category` 的「現場任務」改為「現場查驗單」，第一批手冊「任務清單」改為「查驗單清單」；front matter 與內容檔的實際改名、教學頁與 DEMO 資料隨程式 PR 同步（SHT 計畫 T40，SUP-R26） — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)

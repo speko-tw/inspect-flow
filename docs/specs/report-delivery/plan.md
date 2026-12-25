@@ -37,6 +37,47 @@ T1 補列 RPT-R02／RPT-R08 已定義的本報告名稱與表頭／說明文字�
 T3 透過 `report.name` 與 `report.text_fields` 將本報告文字提供給 Report View Model；覆寫鍵限定於區段前綴（表頭、表單、封面、申請單）加樣板欄位目錄的文字路徑（與 DOCX 取值共用 `TEXT_PATHS`），僅收字串，最多 100 個鍵、每值 2000 字，超過回 422；內容未變時回目前版次、不寫操作紀錄。樣板欄位映射 schema 仍待 OQ-07 團隊確認，本任務不裁定該 schema。
 
 
+## v0.8.0 報告線（#1302）
+
+依 RPT-R01、R03～R04、R07～R08、R10、R22、R24 的改寫與 RPT-R31～R45 拆分。報告線（丁線）獨占 `report_*` 檔案與快照格式；格式版本只升一次，整版由報告線統一負責，其他線的 PR 不得改快照鍵、雜湊來源或版號。
+
+### 前置與波次
+
+- **波 0（本 PR）**：報告規格；須在意圖 PR（KD-82～KD-87）合併後、v0.7.7 發布後才可合併；查驗單總規格（`docs/specs/inspection-sheet/spec.md`）合併前，本規格只引用該路徑。
+- **波 1（可與第 2 批同時進行）**：不依賴開單畫面與查驗單新資料，只依賴報告自己的表：B2、B5、F1、F3、F4 可先用契約範例檔與測試資料庫開工；B1（M3）須排在資料線 M2 之後合併，其餘後端 PR 隨 B1 合併。
+- **波 2（等甲線的查驗單結構 PR 合併後）**：需要查驗單新欄位（類型、系統、時機、實際檢查日、位置樓層、進料與測試欄、缺失一處一筆）：B3、B4a～B4c、F2；B7 最後。
+- **波 3（整合）**：把報告章節接上一條故事 e2e、五種身分直接打 API、手機尺寸；人工試用。
+
+### PR 切分
+
+| PR | 內容 | 大小 | 相依 | 對應 AC |
+|---|---|---|---|---|
+| B1 | 報告線 M3：`reports` 六欄、`report_events`、`projects` 兩欄，只加欄與新表，不 drop 報告表；報告域八張表的資料列由資料線 T6（M2）先刪除，M2 並先把所有系列編號併入 `report_sequences`（RPT-R43）；保護閘門與「有資料的 v0.7.7 資料庫」升級測試由資料線 T0／T5／T6 提供，B1 補報告面的逐表核對 | M | 資料線 T6（M2，先合併）；同一升級窗口 | AC52 |
+| B2 | 版次與送出：先加快照鍵 `report.letter`、`letter_index`、`send_no` 與雜湊 `numbering` 並更新 fixture（版號仍為 1，由 B4a 升）；字母與送出次數推導與重驗（以快照值比對）、預覽序號、登記事件與作廢登記 API、更正流程（`previous_sent`）、事件表讀取 API、清單改每系列一列、歷史 API、稽核事件。`revision_label`、`revision_letter`、`is_current` 先保留為 `letter`／`lifecycle` 的過渡別名（舊報告頁還在讀），`report_references.py` 改讀 `letter`；別名到 B7 才刪 | M-L | B1 | AC38～AC43、AC54 |
+| B3 | 收錄來源：來源 API 篩選與回應改為查驗單、整張展開、批次建立（依系統與類型各做一份，header `Idempotency-Key`）、重複與混類型提醒、移除計畫層欄位與篩選；來源與雜湊只收有效照片連結（`evidence_point_links.voided_at` 為空）；作廢接點三個函式 `report_refs_for_tasks`、`lock_open_reports_for_task`、`detach_task_from_open_reports`（查驗單的作廢與清單任務只呼叫，不重寫）；雜湊來源的來源面調整 | M-L | B1；甲線查驗單結構 | AC01、AC04、AC25、AC50、AC51、AC56 |
+| B4a | 快照格式 2：B2 以外的 view model 鍵、`scoped_revision_hash` 輸入、fixture、版號 1→2（**唯一改版號的 PR**） | M | B1；B2；B3 | AC49 |
+| B4b | 列印內容 v2：抬頭（含承包廠商與監造單位：預填、表單欄位、`company_roles` 進快照與雜湊，RPT-R44）、依類型表頭、六欄項次表、缺失與改善（含位置說明）、簽名欄、照片頁、頁尾、檔名；核發時間（`issued_at`）接線；自訂樣板相容欄位表的空值支援 | L | B4a | AC30、AC39、AC46～AC48、AC55 |
+| B4c | 選配頁：送審面單、查驗申請單、空白業主查驗表；表單 `optional_pages`；整份輸出順序；預設沿用上一份 | M | B4a | AC45 |
+| B5 | 專案預設樣板與編號起始號：`report-defaults` API、建立時帶入、編號下限、稽核 | S | B1 | AC44 |
+| B7 | 清理：移除 `revision_label`、`revision_letter`、`is_current` 過渡別名與其測試斷言；須在 F1、F3 都合併、`report_references.py` 已讀 `letter` 之後 | S | B2、F1、F3 | AC38、AC42 |
+| F1 | 報告清單（每系列一列）與版次與更正紀錄頁；與 F3 同一波合併，之前先讓 `ReportList`、`ReportVersionPanel`、`ReportDetailView`、`api.ts` 改讀 `letter`／`lifecycle` | M | B2（先用範例檔） | AC42、AC43 |
+| F2 | 新報告流程：挑選查驗單、確認資料（選配頁、預設樣板、承包廠商與監造單位的更換與逐欄覆寫，RPT-R44）、依系統與類型各做一份；取代舊挑選器（`ReportPreviewPage.tsx` 與其測試） | L | B3、B4b、B5；範例檔 | AC01、AC25、AC45、AC50、AC55 |
+| F3 | 詳情頁與五步驟、核發／更正對話框（問前版是否已送出）、「正在更正」橫幅；與 F1 同一波合併 | M-L | B2（先用範例檔） | AC41 |
+| F4 | 登記 UI：送出、業主接受或不接受、紙本退回 | S-M | B2 | AC40 |
+| F5 | 專案報告設定（預設樣板、編號起始號）畫面 | S | B5 | AC44 |
+
+- **同一發版窗口**：B3 的雜湊來源調整、B4a、B4b、B4c 必須在 v0.8.0 發版前全部合併；格式版號只在 B4a 改（資料線與其他線都不升版號），其餘 PR 只更新 `backend/tests/fixtures/report_snapshot_format.json` 的內容。之後任何改列印或快照的 PR，都會讓所有待核發預覽再失效一次，所以要在業主開始實際使用前併完。
+- **檔案責任**：B2 擁有 `report_state.py`、`report_issuance.py`、`report_numbering.py`、新增的 `report_events.py` 與其 API；B3 擁有 `report_selection.py`、`api/v1/report_preview.py` 與新增的 expand／batch 模組；`api/v1/report_records.py` 的清單與詳情函式屬 B2、建立草稿函式屬 B3，後合併者 rebase。B4a～B4c 獨占 `report_view_model.py`、`report_docx*.py`、`report_form.py` 與快照 fixture，三者依序合併；B2 例外，可改 `report_view_model.py`（只加編號鍵）、雜湊函式與 fixture。migration 同一時間只有一支在審。
+- **資料線任務編號（查驗單計畫）**：T5a 零行為拆檔先於 T5（M1）、T6（M2）；作廢由 T9 呼叫 B3 的函式；T14 只把清單的 `report_refs` 改呼叫 `report_refs_for_tasks`，不重寫函式。批次建立的冪等表是 T6 建立的共用 `idempotency_requests`（`purpose = 'REPORT_BATCH_CREATE'`），B3 只使用。
+- **資料線 T6 的最小調整（CI 逐張綠的前提）**：T6 拿掉計畫層時，報告端只允許改這些檔：`backend/app/api/v1/report_preview.py`（移除 `plan_id` 查詢參數）、`backend/app/api/v1/report_selection.py`、`backend/app/services/report_generation.py`、`backend/app/services/report_view_model.py`、`backend/app/services/report_selection.py`，以及它們的測試與 `report_snapshot_format.json` 的值。內容限於：停止讀取計畫表、用查驗單欄位替換 `plan_name` 等來源；快照的 `plan_id`、`plan_name` 鍵與雜湊的 `plan_name` 以固定空值保留，不增刪鍵、不改雜湊輸入結構、不升版號，鍵的移除與格式 2 由 B4a 一次完成。其餘報告檔（`report_docx*`、`report_issuance`、`report_state`、`report_form`、`report_numbering`）T6 不碰。
+- **作廢接點分工**：三個報告端函式由 B3 提供；查驗單的作廢任務（T9）只呼叫它們（T9 依賴 B3，B3 依賴 T6）；`lock_open_reports_for_task` 若查驗單規格的作廢流程自己用 `lock_rows` 鎖報告列則可不呼叫，但兩者須遵守同一鎖序。
+- **鎖序**：全系統依 spec 的[鎖序](spec.md#lock-order)；作廢先鎖報告再鎖單。
+- **契約範例檔**：新增 `frontend/src/admin/reports/fixtures/report-v2-contract.json`，內容取自 spec 的 v0.8.0 API 契約範例；後端測試逐字比對實際回應，前端測試的資料取自它，兩邊對不上立刻失敗（沿用 `report-errors-contract.json` 的做法）。
+- **刪測試要記帳**：F2 取代舊挑選器與其測試，PR 說明逐檔列出由誰承接或規則已取消。保留的：不符合未收錄提醒元件（RPT-R03 仍允許取消項次）、報告樣板管理畫面與其測試。取消的：計畫篩選與其測試、`plan_id`／`plan_name` 相關斷言、`revision_label` 相關斷言。
+- **示範畫面對照（F1～F5 每張的驗收）**：每張前端 PR 都要逐頁對照示範流程的畫面（基準畫面由協調者提供，PR 只貼成品圖），在 PR 說明逐頁寫「更好／相同／較差」，不得有「較差」；依 spec 的「畫面區塊」節走查按鈕字、狀態句、對話框、空白與失敗狀態、手機版，並以真後端量測 RPT-AC57 與 RPT-AC61 的操作次數、RPT-AC59 的主按鈕數與危險區位置。F2 負責選單與確認資料，F3 負責詳情與核發／更正對話框，F4 負責登記對話框，F1 負責清單與紀錄頁。
+- **前端用詞**：報告畫面一律「報告樣板」、「檢查表範本」，由各 PR 的文案檢查承接（RPT-AC53）。
+- **留給 v0.8.1 之後**：簽回掃描檔、業主線上查驗與可見範圍、附圖（#1162）、獨立缺失報告（#1170）、自訂樣板新欄位、獨立的抽查（驗）紀錄表版面。
+
 ## 並行分組
 
 每波任務先滿足依賴；同波任務不得共用來源、migration、manifest、build 目錄或測試資料。
@@ -118,7 +159,11 @@ snapshot 及 attempt 的歷史資料保留；取消時 snapshot 中的 Storage �
 | RPT-AC14、AC21 | 呼叫既有 `register_report_reference_checker`；驗證草稿不鎖、核發引用阻止刪除／現場版替換、內業整理可行且照片 hash 副本不變。 |
 | RPT-AC15～AC16、AC30 | T4 以兩種不同欄位映射的合成 DOCX 驗證欄位目錄、映射解析與版本保存；T6 以 DB-backed View Model 及多任務、多結果、多照片 DEMO 驗證內建文件內容與一致編號；LibreOffice 產 PDF 並逐頁檢查 180dpi PNG，頁數須與 PNG 數一致。另驗內建版本升級不改舊版本、不取代自訂 active version。 |
 | RPT-AC20～AC21 | Company 角色候選、報告照片引用與既有守門對照 spec 驗收條件。 |
-| RPT-AC22 | 逐角色驗收 RPT-R24 的列表／版本讀取、草稿編修與取消、產製／重試、樣板管理、核發、作廢及建立新版門檻；確認範本管理權不授予報告內容讀取、拒絕操作無副作用，並保留 P3 前既有授權且不新增舊模組權限碼。 |
+| RPT-AC38～AC44 | B2、B5 的 API 測試：字母與送出次數在更正、取消、登記事件與核發時的推導與重驗；登記事件的角色與狀態限制；每系列一列的清單與分頁；歷程頁權限與只增不改；預設樣板與起始號；契約範例檔逐字比對。 |
+| RPT-AC45～AC48 | B4b、B4c 以合成資料產製 DOCX 並轉 PDF，逐頁核對順序、表頭、六欄項次表、缺失與改善、照片頁、頁尾與檔名；預覽與正式檔頁數相同。 |
+| RPT-AC57～AC61 | F1～F5 的前端測試與真後端走查：操作次數（清單 3、概況 4、核發 2 等）、帶入與返回、主按鈕數與危險區、逐頁區塊與用詞、桌機 1440 與手機 375／360 版面量測；PR 附示範畫面對照。 |
+| RPT-AC49～AC55 | B4a 的快照 fixture 比對與雜湊測試；B3 的展開、分組（含 `idempotency_requests` 冪等）與作廢接點（含並行不死結測試）；B4b 的公司角色；B1 的有資料 v0.7.7 升級測試（SQLite 與 PostgreSQL）；文案檢查。 |
+| RPT-AC22 | 逐角色驗收 RPT-R24 的列表／版本讀取、草稿編修與取消、產製／重試、樣板管理、核發、作廢及建立新版門檻；確認樣板管理權不授予報告內容讀取、拒絕操作無副作用，並保留 P3 前既有授權且不新增舊模組權限碼。 |
 | RPT-AC23 | 重複與並行產製注入、lease 過期回收測試；確認有效狀態轉移及失敗產物不可下載。 |
 | RPT-AC24 | 初版取消後以原編號建立新 series_id 的 REV.1，舊系列 tombstone 保留且不可恢復；並行保留同編號被拒；新版取消仍於原系列從 REV.2 遞增至 REV.3，確認編號保留及照片引用分別釋放。 |
 | RPT-AC25 | 後端 `tests/api/test_report_preview.py` 驗證 Admin／真實 `inspection_result.read` 成員／缺權限者、跨專案拒絕、DRAFT guard、UTC日期範圍與逆區間拒絕、唯讀 DTO 不含 storage key、Evidence URL 繼續受 `evidence.read` 守門、照片 metadata 去重；前端 `ReportPreviewPage.test.tsx`、`api.test.ts`、`ProjectSectionShell.test.tsx` 與 `ProjectHomePage.test.tsx` 驗證頁籤可見性與直接路由拒絕、空報告新增／返回、篩選競態、暫存勾選、不可選原因、RPT-R04 禁止混層級與混層全選、摘要、照片唯讀檢視、精確空狀態／停用產生按鈕；另以真實 app 375px 與 1280／1440px 淺／深色走查。 |
@@ -142,7 +187,7 @@ snapshot 及 attempt 的歷史資料保留；取消時 snapshot 中的 Storage �
 
 ## R3 實作切片（#907）
 
-接續既有 report_records／selection／state，新增 ReportWorkspace／ReportForm 接線：報告列表、挑選後建草稿、報告文字表單、接續、同份重產及捨棄；依已核可 r3-report-form-prototype.html。同步 cursor、expected_form_revision、字母版次、樣板報告日期及 UTF-8 下載檔名。新增 report_sequences.scope_key 與 reports.name_default_ack（可空）的 additive migration，接 b1108a1e0001（專案結案／封存之後），既有序號保留空 scope、既有報告的 name_default_ack 為空；無新表。R2 attempt、lease、快照、雙檔產製沿用，不承接 #905 核發／新版；專案結案／封存狀態只讀取共用狀態，不另建生命週期。
+接續既有 report_records／selection／state，新增 ReportWorkspace／ReportForm 接線：報告列表、挑選後建草稿、報告文字表單、接續、同份重產及捨棄；依當時核可的原型（原型檔已隨 v0.8.0 改版移除，內容見 Git 歷史）。同步 cursor、expected_form_revision、字母版次、樣板報告日期及 UTF-8 下載檔名。新增 report_sequences.scope_key 與 reports.name_default_ack（可空）的 additive migration，接 b1108a1e0001（專案結案／封存之後），既有序號保留空 scope、既有報告的 name_default_ack 為空；無新表。R2 attempt、lease、快照、雙檔產製沿用，不承接 #905 核發／新版；專案結案／封存狀態只讀取共用狀態，不另建生命週期。
 
 驗收包括 API 衝突／欄位／權限／cursor、來源唯讀、舊預覽固定文字、前端接續／還原／確認與錯誤、375／1280 深淺色真後端流程，另跑既有報告及全專案 gate。實際結果以工作單回報為準，不將本計畫當通過證據。
 
