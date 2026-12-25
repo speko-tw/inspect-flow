@@ -526,11 +526,11 @@ maintenance run --rm --no-deps -T app python -m app.cli.restore \
 sudo test ! -e "$INSPECTFLOW_RESTORE_TARGET/data/.restore-in-progress.json"   # 有檔案就不能 up；必須用 sudo
 normal up -d --wait --wait-timeout 120
 normal logs --tail 100 initialize
-normal exec -T app python -m app.cli.integrity_report --strict --json \
+normal exec -T app python -m app.cli.integrity_report --json \
   > "$INSPECTFLOW_RESTORE_TEMP/baseline-integrity.json"
 ```
 
-若基準報告本身有孤兒檔警告，`--strict` 會失敗；改去掉 `--strict`，確認警告內容與備份前相同即可。以DEMO帳號登入、開照片、下載已核發報告，確認資料與備份一致。先核對baseline時的admin密碼；若未設定密碼或設定碼已失效，依第3節在這個layout的initialize日誌／`reset_admin_password`流程處理，不印出或傳送密碼。所有後續 `logs`、`exec`、`up`、`down` 都經 `normal` 或等價persistent layout；唯護時才額外加 maintenance。
+這些完整性檢查刻意不加 `--strict`：警告（例如孤兒檔）要看、但不擋；`--strict` 遇警告會回 1，在 `set -eu` 的維護 shell 會直接結束。逐項看輸出的 `[警告]`，與備份前的基準報告相同即可，錯誤（結束碼 1）才停下。以DEMO帳號登入、開照片、下載已核發報告，確認資料與備份一致。先核對baseline時的admin密碼；若未設定密碼或設定碼已失效，依第3節在這個layout的initialize日誌／`reset_admin_password`流程處理，不印出或傳送密碼。所有後續 `logs`、`exec`、`up`、`down` 都經 `normal` 或等價persistent layout；唯護時才額外加 maintenance。
 
 驗收後才持久切換：將這兩個**非機密設定**記入部署 `.env`（有同名欄位先人工更新，不重複新增；其他原有Compose檔案順序保留），使重新登入shell後也不會默默切回named卷：
 
@@ -555,7 +555,7 @@ normal down    # 不加-v，保留新bind target與原named卷
 ORIGINAL_IMAGE_REF="$(cat "$INSPECTFLOW_RESTORE_TEMP/original-image-ref.txt")"
 export INSPECTFLOW_IMAGE_TAG="pilot-test@${ORIGINAL_IMAGE_REF##*@}"
 original up -d --wait --wait-timeout 120
-original exec -T app python -m app.cli.integrity_report --strict --json \
+original exec -T app python -m app.cli.integrity_report --json \
   > "$INSPECTFLOW_RESTORE_TEMP/original-integrity.json"
 ```
 
@@ -565,7 +565,7 @@ original exec -T app python -m app.cli.integrity_report --strict --json \
 
 **較舊版本的備份**（v0.8.0 之前的 image 沒有還原指令）：用較新、含本指令的 image 當工具，兩段指令都加 `--allow-upgrade`（`RESTORE_ALLOW=--allow-upgrade`）。這只代表資料能放回去；還原後仍是舊版資料，要升到新版請另走第 5 節，並依各版 `release.json` 確認 migration 鏈接得起來。同版備份不可加 `--allow-upgrade`。
 
-**驗收狀態（2026-12-25）：** 已在本機 Docker（Docker Desktop，Linux 容器）用 repo 的 Dockerfile 建出的 image 演練一次：目前版本的線上備份 → 還原到全空的新 bind 資料夾 → 以 persistent layout 啟動 → `integrity_report --strict` 通過且各表筆數、照片數、revision 與備份前一致 → 用 DEMO 帳號登入並讀到照片（位元組與雜湊與備份前相同）→ 停掉新站、用原 named volume 啟動舊站，資料完整。另外實測：服務仍在執行時還原被拒絕；備份內照片被改一個位元組或缺檔時，還原被拒絕且目標資料不變。這是 Docker Desktop 環境，不是目標 Linux 主機；正式主機的 UID／SELinux／檔案系統行為仍須在隔離區再演練一次才算部署驗收。
+**驗收狀態（2026-12-25）：** 已在本機 Docker（Docker Desktop，Linux 容器）用 repo 的 Dockerfile 建出的 image 演練一次：目前版本的線上備份 → 還原到全空的新 bind 資料夾 → 以 persistent layout 啟動 → 完整性檢查通過且各表筆數、照片數、revision 與備份前一致 → 用 DEMO 帳號登入並讀到照片（位元組與雜湊與備份前相同）→ 停掉新站、用原 named volume 啟動舊站，資料完整。另外實測：服務仍在執行時還原被拒絕；備份內照片被改一個位元組或缺檔時，還原被拒絕且目標資料不變。這是 Docker Desktop 環境，不是目標 Linux 主機；正式主機的 UID／SELinux／檔案系統行為仍須在隔離區再演練一次才算部署驗收。
 
 ## 5. 更新與失敗還原
 
@@ -648,11 +648,11 @@ done
   docker compose up -d --wait --wait-timeout 120
   docker compose ps -a
   docker compose exec -T app \
-    python -m app.cli.integrity_report --strict
+    python -m app.cli.integrity_report
 )
 ```
 
-第二步是部署前檢查，放在 `down` 之前：設定有錯時指令會在這裡中止，服務還在跑，不會因為設定檔問題而停機。檢查用的是剛 `pull` 下來的新 image，所以也能抓到新版對舊設定的不相容。結束碼依 `.env` 而定：`INSPECTFLOW_DEPLOYMENT_CONFIG` 留空時印出「通用模式」並以 0 結束；有值（`.env.example` 預設是 `/config/inspectflow.toml`）但檔案不存在時，會印出「找不到設定檔」並以 1 結束。**不打算使用設定檔的既有安裝**，請把 `.env` 的 `INSPECTFLOW_DEPLOYMENT_CONFIG` 留空，或先建立 `config/inspectflow.toml`，否則這一步會失敗。啟動後必須先執行 `integrity_report --strict`；再用隔離環境的 DEMO 帳號登入，開啟代表性照片並下載一份已核發報告，確認實體檔案可讀。這些登入與資料寫入驗收只在隔離區執行，正式機依 PDP-R35 只做免登入檢查。
+第二步是部署前檢查，放在 `down` 之前：設定有錯時指令會在這裡中止，服務還在跑，不會因為設定檔問題而停機。檢查用的是剛 `pull` 下來的新 image，所以也能抓到新版對舊設定的不相容。結束碼依 `.env` 而定：`INSPECTFLOW_DEPLOYMENT_CONFIG` 留空時印出「通用模式」並以 0 結束；有值（`.env.example` 預設是 `/config/inspectflow.toml`）但檔案不存在時，會印出「找不到設定檔」並以 1 結束。**不打算使用設定檔的既有安裝**，請把 `.env` 的 `INSPECTFLOW_DEPLOYMENT_CONFIG` 留空，或先建立 `config/inspectflow.toml`，否則這一步會失敗。啟動後必須先執行 `integrity_report`（有 `[警告]` 要逐項看，與升級前相同即可；錯誤才停下）；再用隔離環境的 DEMO 帳號登入，開啟代表性照片並下載一份已核發報告，確認實體檔案可讀。這些登入與資料寫入驗收只在隔離區執行，正式機依 PDP-R35 只做免登入檢查。
 
 migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整備份，將 `.env` image tag 改回舊版後才 `up -d`。不得讓舊版直接連到已升級的資料庫。
 
@@ -735,10 +735,10 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
    ```
 
    `migrate` 只會動到複本。`up` 前務必先看上面列出的來源路徑，若出現舊的 named volume 名稱就停下，不要繼續。
-6. **核對筆數。** 與第 1 步的基準比對：
+6. **核對筆數。** 與第 2 步的基準比對（警告如孤兒檔要看、但不擋，所以不加 `--strict`）：
 
    ```sh
-   normal exec -T app python -m app.cli.integrity_report --strict --json > after.json
+   normal exec -T app python -m app.cli.integrity_report --json > after.json
    KEEP='{alembic: .alembic.revisions, tables, photos, files: .uploads.file_count, bytes: .uploads.total_bytes}'
    diff <(jq -S "$KEEP" baseline.json) <(jq -S "$KEEP" after.json) || true   # 有差異是預期的；不加 || true 維護 shell 會結束
    ```
