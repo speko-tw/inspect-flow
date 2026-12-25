@@ -83,7 +83,7 @@
 
 ### 凍結範圍與阻擋議題
 
-查驗單狀態行為依標頭所列需求與 AC 凍結。STM-AC07、Evidence／Report 的 STM-R07、STM-R08、STM-AC06，以及 Evidence／Report 表格、需求與議題段落均維持草稿；Report 狀態與快照已移交 `report-delivery`，本規格不承接其 AC。Evidence 的照片流程與刪除／保留政策已由 KD-61～KD-64 決定，但其需求與 AC 是否可凍結不在 #404 判定範圍。KD-36 規定未來選用的 interval 功能（歸屬與快照另行裁定）不在 MVP 範圍，不阻擋 MVP 狀態行為凍結。`inspection-planning` 負責 Plan／Task 建立、組成、派出操作與現場可見性及操作契約；本規格負責派出後的狀態效果、狀態轉換及 Plan 狀態彙總。資料模型仍由 `domain-model` 負責；查驗單、Task 項目關聯與 Snapshot 已由 DOM-R56～DOM-R57 凍結，本規格本次只凍結狀態行為。
+查驗單狀態行為依標頭所列需求與 AC 凍結。STM-AC07、Evidence／Report 的 STM-R07、STM-R08、STM-AC06，以及 Evidence／Report 表格、需求與議題段落均維持草稿；Report 狀態與快照已移交 `report-delivery`，本規格不承接其 AC。Evidence 的照片流程與刪除／保留政策已由 KD-61～KD-64 決定，但其需求與 AC 是否可凍結不在 #404 判定範圍。KD-36 規定未來選用的 interval 功能（歸屬與快照另行裁定）不在 MVP 範圍，不阻擋 MVP 狀態行為凍結。`inspection-sheet` 負責查驗單建立、開單、派出、作廢、刪除與現場可見性及操作契約；本規格負責狀態與轉換的邊界。資料模型仍由 `domain-model` 負責；查驗單、Task 項目關聯與 Snapshot 已由 DOM-R56～DOM-R57 凍結，本規格本次只凍結狀態行為。
 
 ## 狀態與轉換
 

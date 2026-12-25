@@ -449,7 +449,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 | ID | 前提 | 操作 | 預期 | 對應需求 |
 |---|---|---|---|---|
-| ALG-AC38 | 可直接建立專案項目的內業；可注入稽核失敗 | 直接建立一次，再於另一請求注入稽核失敗 | 成功恰一筆 `project_inspection_item.created`，`entity_type`、項目 UUID、專案 UUID、操作者正確，`before=null`，`after` 僅含 `project_id`、`title`；失敗請求不留下項目、子結構或建立事件；事件目錄標為 `project_scoped` | ALG-R06、ALG-R07～ALG-R09、ALG-R24；IP-R34 |
+| ALG-AC38 | 可直接建立專案項目的內業；可注入稽核失敗 | 直接建立一次，再於另一請求注入稽核失敗 | 成功恰一筆 `project_inspection_item.created`，`entity_type`、項目 UUID、專案 UUID、操作者正確，`before=null`，`after` 僅含 `project_id`、`title`；失敗請求不留下項目、子結構或建立事件；事件目錄標為 `project_scoped` | ALG-R06、ALG-R07～ALG-R09、ALG-R24；TPL-R46 |
 
 ### 固定角色與生命週期追加驗收
 
