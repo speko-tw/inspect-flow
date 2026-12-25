@@ -107,6 +107,19 @@ _FIELD_TABLES = {
         "ck_project_measurement_fields_project_datetime_shape",
     ),
 }
+# 類型與位置種類的列舉 CHECK（SHT-R04、R100）。SQLite 事後補 CHECK 要重建
+# 保留表，所以和欄位一起加。
+_TYPE_CHECK = (
+    "inspection_type IS NULL OR inspection_type IN ('INTAKE', 'BUILD', 'TEST')"
+)
+_KIND_CHECK = "kind IN ('ZONE', 'WHOLE')"
+_ZONE_KIND_NAME = "ck_project_zones_kind_valid"
+_TYPE_NAMES = {
+    "template_items": "ck_template_items_inspection_type_valid",
+    "project_inspection_items": (
+        "ck_project_inspection_items_inspection_type_valid"
+    ),
+}
 _FORMAT_CHECK = "value_format IN ('PLAIN', 'DATETIME')"
 _ROLE_CHECK = (
     "time_role IS NULL OR "
@@ -293,6 +306,7 @@ def _add_columns() -> None:
     _add_column(
         "project_zones",
         sa.Column("kind", sa.String(8), nullable=False, server_default="ZONE"),
+        [(_ZONE_KIND_NAME, _KIND_CHECK)],
     )
     _add_column(
         "project_zones",
@@ -312,10 +326,12 @@ def _add_columns() -> None:
     _add_column(
         "template_items",
         sa.Column("inspection_type", sa.String(8), server_default=_NULL),
+        [(_TYPE_NAMES["template_items"], _TYPE_CHECK)],
     )
     _add_column(
         "project_inspection_items",
         sa.Column("inspection_type", sa.String(8), server_default=_NULL),
+        [(_TYPE_NAMES["project_inspection_items"], _TYPE_CHECK)],
     )
     _add_column(
         "project_inspection_items",

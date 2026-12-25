@@ -29,6 +29,13 @@ from tests.db.upgrade.upgrade_audit import (
 M1_REVISION = "b0801c4a7e11"
 WHOLE_ZONE_NAME = "跨區／整棟"
 RENAMED_ZONE_NAME = "跨區／整棟（原有）"
+_KIND_NAME = "ck_project_zones_kind_valid"
+_TYPE_NAMES = {
+    "template_items": "ck_template_items_inspection_type_valid",
+    "project_inspection_items": (
+        "ck_project_inspection_items_inspection_type_valid"
+    ),
+}
 _MEASUREMENT_TABLES = {
     "template_measurement_fields": "measurement",
     "project_measurement_fields": "project",
@@ -46,6 +53,11 @@ def _m1_structure(dialect: str) -> dict[str, dict[str, str]]:
     def _both(sqlite: str, postgresql: str) -> str:
         return sqlite if dialect == "sqlite" else postgresql
 
+    _type_check = (
+        "inspection_type IS NULL OR "
+        "inspection_type IN ('INTAKE', 'BUILD', 'TEST')"
+    )
+
     structure: dict[str, dict[str, str]] = {
         "audit_logs": {
             "column:task_id": _both("task_id CHAR(32) DEFAULT NULL", "uuid"),
@@ -58,7 +70,9 @@ def _m1_structure(dialect: str) -> dict[str, dict[str, str]]:
         },
         "project_inspection_items": {
             "column:inspection_type": _both(
-                "inspection_type VARCHAR(8) DEFAULT NULL",
+                "inspection_type VARCHAR(8) DEFAULT NULL "
+                f"CONSTRAINT {_TYPE_NAMES['project_inspection_items']} "
+                f"CHECK ({_type_check})",
                 "character varying(8) DEFAULT NULL::character varying",
             ),
             "column:default_system_name": _both(
@@ -72,7 +86,9 @@ def _m1_structure(dialect: str) -> dict[str, dict[str, str]]:
         },
         "template_items": {
             "column:inspection_type": _both(
-                "inspection_type VARCHAR(8) DEFAULT NULL",
+                "inspection_type VARCHAR(8) DEFAULT NULL "
+                f"CONSTRAINT {_TYPE_NAMES['template_items']} "
+                f"CHECK ({_type_check})",
                 "character varying(8) DEFAULT NULL::character varying",
             ),
         },
@@ -96,7 +112,8 @@ def _m1_structure(dialect: str) -> dict[str, dict[str, str]]:
                 "character varying(32) DEFAULT NULL::character varying",
             ),
             "column:kind": _both(
-                "kind VARCHAR(8) DEFAULT 'ZONE' NOT NULL",
+                "kind VARCHAR(8) DEFAULT 'ZONE' NOT NULL "
+                f"CONSTRAINT {_KIND_NAME} CHECK (kind IN ('ZONE', 'WHOLE'))",
                 "character varying(8) NOT NULL DEFAULT "
                 "'ZONE'::character varying",
             ),
@@ -171,6 +188,21 @@ def _m1_structure(dialect: str) -> dict[str, dict[str, str]]:
                     "(unit IS NULL))))"
                 ),
             }
+    if dialect == "postgresql":
+        enum = (
+            "ANY ((ARRAY['INTAKE'::character varying, "
+            "'BUILD'::character varying, "
+            "'TEST'::character varying])::text[])"
+        )
+        for table, name in _TYPE_NAMES.items():
+            structure[table][f"constraint:{name}"] = (
+                f"CHECK (((inspection_type IS NULL) OR "
+                f"((inspection_type)::text = {enum})))"
+            )
+        structure["project_zones"][f"constraint:{_KIND_NAME}"] = (
+            "CHECK (((kind)::text = ANY ((ARRAY['ZONE'::character varying, "
+            "'WHOLE'::character varying])::text[])))"
+        )
     return structure
 
 

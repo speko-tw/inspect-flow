@@ -570,6 +570,53 @@ def test_measurement_checks_are_enforced_on_both_databases(
     assert bool(row["required"]) is True and row["time_role"] is None
 
 
+@pytest.mark.parametrize(
+    ("table", "column", "legal"),
+    [
+        ("template_items", "inspection_type", ("INTAKE", "BUILD", "TEST")),
+        (
+            "project_inspection_items",
+            "inspection_type",
+            ("INTAKE", "BUILD", "TEST"),
+        ),
+        ("project_zones", "kind", ("ZONE",)),
+    ],
+)
+def test_enum_checks_reject_illegal_values_and_allow_legal_ones(
+    database_factory: DatabaseFactory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    table: str,
+    column: str,
+    legal: tuple[str, ...],
+):
+    """類型與位置種類的 CHECK：非法值（含小寫、空字串）被擋，合法值
+    與（類型可空）空值可寫。兩種資料庫都要擋得住。"""
+    target = database_factory.target("populated")
+    _upgrade(target, monkeypatch)
+    pick = f"WHERE id = (SELECT id FROM {table} ORDER BY id LIMIT 1)"
+    for bad in ("OTHER", "intake", "whole", ""):
+        _expect_rejected(
+            target, f"UPDATE {table} SET {column} = :v {pick}", v=bad
+        )
+    for good in legal:
+        with target.connection() as connection:
+            connection.execute(
+                sa.text(f"UPDATE {table} SET {column} = :v {pick}"),
+                {"v": good},
+            )
+            connection.commit()
+    if column == "inspection_type":
+        with target.connection() as connection:
+            connection.execute(
+                sa.text(f"UPDATE {table} SET {column} = NULL {pick}")
+            )
+            connection.commit()
+        _expect_rejected(target, f"UPDATE {table} SET {column} = 'x' {pick}")
+    else:
+        # kind 不可空。
+        _expect_rejected(target, f"UPDATE {table} SET {column} = NULL {pick}")
+
+
 def test_unique_indexes_are_enforced_on_both_databases(
     database_factory: DatabaseFactory,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
@@ -666,37 +713,42 @@ def test_model_and_migration_agree_on_new_objects(
                 == from_migration.tables[table].structure[key]
             ), key
     # 兩個庫都用同一組約束名稱。
+    named_checks: list[tuple[str, str]] = [
+        ("project_zones", "ck_project_zones_kind_valid"),
+        ("template_items", "ck_template_items_inspection_type_valid"),
+        (
+            "project_inspection_items",
+            "ck_project_inspection_items_inspection_type_valid",
+        ),
+    ]
     for table in _MEASUREMENT_TABLES:
         prefix = "measurement" if table.startswith("template") else "project"
-        for suffix in (
-            "value_format_valid",
-            "time_role_valid",
-            "datetime_shape",
-        ):
-            name = f"ck_{table}_{prefix}_{suffix}"
-            if from_migration.dialect == "postgresql":
-                for snapshot in (from_models, from_migration):
-                    assert (
-                        f"constraint:{name}"
-                        in snapshot.tables[table].structure
-                    )
-            else:
-                for snapshot in (from_models, from_migration):
-                    assert any(
-                        name in definition
-                        for definition in snapshot.tables[
-                            table
-                        ].structure.values()
-                    ), name
-    # 新增欄位的型別、可空與預設值一致（SQLite 內嵌 CHECK 的
-    # value_format、time_role 兩欄由上面的約束名稱檢查涵蓋）。
+        named_checks += [
+            (table, f"ck_{table}_{prefix}_{suffix}")
+            for suffix in (
+                "value_format_valid",
+                "time_role_valid",
+                "datetime_shape",
+            )
+        ]
+    for table, name in named_checks:
+        if from_migration.dialect == "postgresql":
+            for snapshot in (from_models, from_migration):
+                assert f"constraint:{name}" in snapshot.tables[table].structure
+        else:
+            for snapshot in (from_models, from_migration):
+                assert any(
+                    name in definition
+                    for definition in snapshot.tables[table].structure.values()
+                ), name
+    # 新增欄位的型別、可空與預設值一致（SQLite 內嵌 CHECK 的欄位——
+    # kind、inspection_type、value_format、time_role——由上面的約束名稱
+    # 檢查涵蓋）。
     for table, names in {
-        "project_zones": ["floor", "kind", "is_active"],
+        "project_zones": ["floor", "is_active"],
         "template_systems": ["code"],
-        "template_items": ["inspection_type"],
         "audit_logs": ["task_id"],
         "project_inspection_items": [
-            "inspection_type",
             "default_system_name",
             "default_system_code",
         ],

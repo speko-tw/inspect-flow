@@ -244,19 +244,19 @@
 | 欄位 | 型別 | 可空 | 限制 |
 |---|---|---|---|
 | `floor` | str(32) | 空 | 樓層，使用者填寫，不從名稱推測 |
-| `kind` | str(8) | 否 | `ZONE`／`WHOLE`，預設 `ZONE` |
+| `kind` | str(8) | 否 | `ZONE`／`WHOLE`，預設 `ZONE`；CHECK 只允許這兩個值 |
 | `is_active` | bool | 否 | 預設 true |
 
-另加：部分唯一索引「每專案至多一個 `kind='WHOLE'`」、索引 `(project_id, is_active)`。升級時為每個既有專案補一筆內建 `WHOLE`（名稱「跨區／整棟」）；專案已有同名位置時，把該位置改名為「跨區／整棟（原有）」再補，改名寫 `project_zone.updated`。
+另加：部分唯一索引「每專案至多一個 `kind='WHOLE'`」、索引 `(project_id, is_active)`。升級時為每個既有專案補一筆內建 `WHOLE`（名稱「跨區／整棟」）；專案已有同名位置時，把該位置改名為「跨區／整棟（原有）」再補，改名寫 `project_zone.updated`；「（原有）」名稱也被該專案占用時，依序改成「跨區／整棟（原有 2）」「（原有 3）」…，直到不撞名。補列與改名事件的操作者是內建系統帳號；找不到唯一的系統帳號時（不完整的資料庫）改用該專案的建立者，不中止升級。
 
 ### 檢查表與範本庫（保留表加欄）
 
 | 表 | 新欄位 |
 |---|---|
-| `project_inspection_items` | `inspection_type` str(8) 空（列舉同上）、`default_system_name` str(64) 空、`default_system_code` str(16) 空；`default_system_name` 由 `source_system_name` 回填（超過 64 字截斷） |
-| `template_items` | `inspection_type` str(8) 空 |
+| `project_inspection_items` | `inspection_type` str(8) 空（列舉同上；CHECK 只允許空或 `INTAKE`／`BUILD`／`TEST`）、`default_system_name` str(64) 空、`default_system_code` str(16) 空；`default_system_name` 由 `source_system_name` 回填（超過 64 字截斷） |
+| `template_items` | `inspection_type` str(8) 空（CHECK 同上） |
 | `template_systems` | `code` str(16) 空：`[A-Za-z0-9_-]{1,16}`，trim 後存放；唯一索引 `(lower(trim(code)))`（只對非空值），全庫不重複。範本庫維護的 API 與畫面接受與回傳 `code`，重複回 409 `template_system.code_conflict`（由 `template-system` 的下一批修訂接收條文） |
-| `template_measurement_fields`、`project_measurement_fields`、`task_snapshot_measurement_fields` | `required` bool 否預設 true；`value_format` str(8) 否預設 `PLAIN`，CHECK `PLAIN`／`DATETIME`；`time_role` str(8) 空；`field_type` 的 CHECK **不改**（維持 `text`／`number`）；CHECK：`time_role` 非空時 `value_format='DATETIME'` 且值為 `START`／`END`；`DATETIME` 時 `field_type='text'` 且 `unit` 為空 |
+| `template_measurement_fields`、`project_measurement_fields`、`task_snapshot_measurement_fields`（**M1 只加前兩張**；`task_snapshot_measurement_fields` 屬任務域，M2 重建時直接帶入同樣三欄與約束） | `required` bool 否預設 true；`value_format` str(8) 否預設 `PLAIN`，CHECK `PLAIN`／`DATETIME`；`time_role` str(8) 空；`field_type` 的 CHECK **不改**（維持 `text`／`number`）；CHECK：`time_role` 非空時 `value_format='DATETIME'` 且值為 `START`／`END`；`DATETIME` 時 `field_type='text'` 且 `unit` 為空 |
 
 - 既有檢查表的 `inspection_type` 回填為空：它們在各類型的挑選清單都出現，並標「請補類型」，補上後才只在該類型出現。
 - 日期時間不放寬 `field_type`，改以 `value_format='DATETIME'`（搭配 `field_type='text'`）表示，所以 M1 只用 ADD COLUMN，不重建任何保留表。**API 的 `field_type` 仍是 `text`／`number`／`datetime`**：讀出時 `DATETIME` 輸出為 `datetime`，寫入時 `datetime` 存為 `text`＋`DATETIME`。
@@ -363,8 +363,8 @@
 | 代號 | 內容 | SQLite 重建 |
 |---|---|---|
 | M0 | 不是 migration：先合併「有資料的 v0.7.7 資料庫」升級測試（R15） | — |
-| M1 | 先過保護閘門（R13）；保留表加欄：`project_zones`（`floor`、`kind`、`is_active`、`WHOLE` 部分唯一索引與補列）、`template_systems.code` 與其唯一索引、檢查表與範本庫項目（類型、預設系統）、三張 measurement field 表（`required`、`value_format`、`time_role`）、`audit_logs.task_id` 與其索引 | 無（只 ADD COLUMN 與建索引） |
-| M2 | 任務域重置，動作順序固定：①（SQLite）第一個動作就 `PRAGMA foreign_keys=OFF`，必須在任何資料變更之前；②再查一次保護閘門（R13）；③依 RPT-R43 把所有報告系列編號併入 `report_sequences`；④刪報告域 8 張表的資料列——**先拆除** `reports.snapshot_id` 與 `reports` 自我外鍵（PostgreSQL 為 drop constraint，SQLite 因關了外鍵直接刪），**不用**清空 `snapshot_id` 的做法（會撞已核發 CHECK），刪完原樣建回，前後結構相同；⑤依外鍵反序 drop 任務域 16 張，建新結構與 `idempotency_requests`；有外鍵指向被重建表的報告表先移除再原樣建回，`alembic check` 無差異；⑥SQLite 在提交前先跑 `PRAGMA foreign_key_check`（有違規就中止回滾），提交後才 `PRAGMA foreign_keys=ON`（同一交易內開回外鍵無效） | 無（只 drop／create） |
+| M1 | 先過保護閘門（R13）；保留表加欄：`project_zones`（`floor`、`kind`、`is_active`、`WHOLE` 部分唯一索引與補列）、`template_systems.code` 與其唯一索引、檢查表與範本庫項目（類型、預設系統）、兩張保留的 measurement field 表（範本、專案；`required`、`value_format`、`time_role`；快照表的同樣三欄由 M2 重建時帶入）、各列舉欄位的 CHECK（以 ADD COLUMN 內嵌，SQLite 不重建表）、`audit_logs.task_id` 與其索引 | 無（只 ADD COLUMN 與建索引） |
+| M2 | 任務域重置，動作順序固定：①（SQLite）第一個動作就 `PRAGMA foreign_keys=OFF`，必須在任何資料變更之前；②再查一次保護閘門（R13）；③依 RPT-R43 把所有報告系列編號併入 `report_sequences`；④刪報告域 8 張表的資料列——**先拆除** `reports.snapshot_id` 與 `reports` 自我外鍵（PostgreSQL 為 drop constraint，SQLite 因關了外鍵直接刪），**不用**清空 `snapshot_id` 的做法（會撞已核發 CHECK），刪完原樣建回，前後結構相同；⑤依外鍵反序 drop 任務域 16 張，建新結構（含 `task_snapshot_measurement_fields` 的 `required`、`value_format`、`time_role` 三欄與約束，M1 沒有加）與 `idempotency_requests`；有外鍵指向被重建表的報告表先移除再原樣建回，`alembic check` 無差異；⑥SQLite 在提交前先跑 `PRAGMA foreign_key_check`（有違規就中止回滾），提交後才 `PRAGMA foreign_keys=ON`（同一交易內開回外鍵無效） | 無（只 drop／create） |
 | M3 | 報告域只加欄與建新表（`report-delivery` 負責，如 `report_events`）；依賴 M2，兩者同屬 0.8.0，不單獨部署 | 無（只 ADD COLUMN 與 create） |
 
 **保護閘門**（R13）：M1 開頭與 M2 開頭各查一次——將被清空的 24 張表（任務域 16 張，含計畫與所有從屬表；報告域 8 張）逐張檢查，任一張有資料列，且沒設 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 就丟錯，訊息寫明「會刪除所有查驗單與報告」「請先備份」。閘門失敗時 `alembic_version` 與全部資料不變、舊版仍可啟動（只靠閘門在第一支 migration 做到）。環境變數只在升級當次設定，不進 compose 預設值。

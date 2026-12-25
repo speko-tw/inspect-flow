@@ -136,6 +136,11 @@ class TemplateItem(AuditMixin, TimestampedBase):
             func.lower(_TrimForIndex(title)),
             unique=True,
         ),
+        CheckConstraint(
+            "inspection_type IS NULL OR "
+            "inspection_type IN ('INTAKE', 'BUILD', 'TEST')",
+            name="inspection_type_valid",
+        ),
     )
 
     @validates("title")
@@ -374,6 +379,11 @@ class ProjectInspectionItem(AuditMixin, TimestampedBase):
             "project_id",
             "created_at",
             "id",
+        ),
+        CheckConstraint(
+            "inspection_type IS NULL OR "
+            "inspection_type IN ('INTAKE', 'BUILD', 'TEST')",
+            name="inspection_type_valid",
         ),
     )
 

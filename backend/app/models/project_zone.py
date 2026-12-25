@@ -48,6 +48,7 @@ class ProjectZone(AuditMixin, TimestampedBase):
             "project_id", "name_key", name="uq_project_zones_project_name"
         ),
         CheckConstraint("name <> ''", name="project_zone_name_nonempty"),
+        CheckConstraint("kind IN ('ZONE', 'WHOLE')", name="kind_valid"),
         # SHT-R101：每個專案至多一個內建 WHOLE；由資料庫保證，不靠
         # 服務層先查再寫（併發時查了也會被穿透）。
         Index(
