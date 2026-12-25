@@ -356,7 +356,7 @@
 |---|---|---|
 | M0 | 不是 migration：先合併「有資料的 v0.7.7 資料庫」升級測試（R15） | — |
 | M1 | 先過保護閘門（R13）；保留表加欄：`project_zones`（`floor`、`kind`、`is_active`、`WHOLE` 部分唯一索引與補列）、`template_systems.code` 與其唯一索引、檢查表與範本庫項目（類型、預設系統）、三張 measurement field 表（`required`、`value_format`、`time_role`）、`audit_logs.task_id` 與其索引 | 無（只 ADD COLUMN 與建索引） |
-| M2 | 任務域重置，動作順序固定：①（SQLite）第一個動作就 `PRAGMA foreign_keys=OFF`，必須在任何資料變更之前；②再查一次保護閘門（R13）；③依 RPT-R43 把所有報告系列編號併入 `report_sequences`；④刪報告域 8 張表的資料列——**先拆除** `reports.snapshot_id` 與 `reports` 自我外鍵（PostgreSQL 為 drop constraint，SQLite 因關了外鍵直接刪），**不用**清空 `snapshot_id` 的做法（會撞已核發 CHECK），刪完原樣建回，前後結構相同；⑤依外鍵反序 drop 任務域 16 張，建新結構與 `idempotency_requests`；有外鍵指向被重建表的報告表先移除再原樣建回，`alembic check` 無差異；⑥SQLite 最後 `PRAGMA foreign_keys=ON` 並跑外鍵檢查 | 無（只 drop／create） |
+| M2 | 任務域重置，動作順序固定：①（SQLite）第一個動作就 `PRAGMA foreign_keys=OFF`，必須在任何資料變更之前；②再查一次保護閘門（R13）；③依 RPT-R43 把所有報告系列編號併入 `report_sequences`；④刪報告域 8 張表的資料列——**先拆除** `reports.snapshot_id` 與 `reports` 自我外鍵（PostgreSQL 為 drop constraint，SQLite 因關了外鍵直接刪），**不用**清空 `snapshot_id` 的做法（會撞已核發 CHECK），刪完原樣建回，前後結構相同；⑤依外鍵反序 drop 任務域 16 張，建新結構與 `idempotency_requests`；有外鍵指向被重建表的報告表先移除再原樣建回，`alembic check` 無差異；⑥SQLite 在提交前先跑 `PRAGMA foreign_key_check`（有違規就中止回滾），提交後才 `PRAGMA foreign_keys=ON`（同一交易內開回外鍵無效） | 無（只 drop／create） |
 | M3 | 報告域只加欄與建新表（`report-delivery` 負責，如 `report_events`）；依賴 M2，兩者同屬 0.8.0，不單獨部署 | 無（只 ADD COLUMN 與 create） |
 
 **保護閘門**（R13）：M1 開頭與 M2 開頭各查一次——`inspection_tasks` 與報告域 8 張表的資料列數合計大於 0，且沒設 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 就丟錯，訊息寫明「會刪除所有查驗單與報告」「請先備份」。閘門失敗時 `alembic_version` 與全部資料不變、舊版仍可啟動（只靠閘門在第一支 migration 做到）。環境變數只在升級當次設定，不進 compose 預設值。
