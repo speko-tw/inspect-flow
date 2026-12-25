@@ -152,6 +152,8 @@ def test_restore_preview_preserves_then_confirm_restores_data(
     assert record.is_file()
     assert json.loads(record.read_text())["status"] == "restored"
     assert not _required_journal_path(database).exists()
+    # 暫存資料夾已搬空，不應在資料目錄留下殘骸。
+    assert not list(database.parent.glob(".inspectflow-restore-db-*"))
 
 
 def test_restore_rejects_missing_backup_file_without_changing_targets(

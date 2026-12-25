@@ -140,7 +140,9 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         journal = restore_journal_path()
-        if journal is None:
+        # 資料夾不存在或不是資料夾時沒有可還原的資料，沿用 SUP-R31
+        # 的降級原則照常啟動，不因還原防護擋住服務。
+        if journal is None or not journal.parent.is_dir():
             async with _run_services(_app):
                 yield
             return

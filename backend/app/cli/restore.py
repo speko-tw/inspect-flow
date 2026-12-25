@@ -5,7 +5,6 @@ import json
 import os
 import re
 import shutil
-import sqlite3
 import stat
 import sys
 import tempfile
@@ -21,7 +20,7 @@ from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
 from packaging.version import InvalidVersion, Version
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import ArgumentError
+from sqlalchemy.exc import ArgumentError, SQLAlchemyError
 
 from app.cli.integrity_report import build_report, exit_code
 from app.cli.ops_common import (
@@ -46,6 +45,7 @@ from app.version import get_version
 SUMS_NAME = "SHA256SUMS"
 _DIGEST_LENGTH = 64
 _CHUNK = 1024 * 1024
+_STAGE_DATABASE_PREFIX = ".inspectflow-restore-db-"
 
 
 def _runtime_identity(requested: str | None) -> tuple[int, int]:
@@ -459,9 +459,7 @@ def _copy_stage(
     database.parent.mkdir(parents=True, exist_ok=True)
     uploads.parent.mkdir(parents=True, exist_ok=True)
     stage_db_dir = Path(
-        tempfile.mkdtemp(
-            prefix=".inspectflow-restore-db-", dir=database.parent
-        )
+        tempfile.mkdtemp(prefix=_STAGE_DATABASE_PREFIX, dir=database.parent)
     )
     stage_uploads_dir = Path(
         tempfile.mkdtemp(
@@ -485,6 +483,22 @@ def _copy_stage(
     _fsync_directory(stage_db.parent)
     _fsync_directory(stage_uploads_dir.parent)
     return stage_db, stage_uploads_dir
+
+
+def _remove_empty_stage_directory(stage: Path) -> None:
+    """成功後清掉已搬空的暫存資料夾，避免在資料目錄留下殘骸。
+
+    只刪本次命名規則建立且已空的資料夾；非空或刪不掉就保留，
+    不影響已完成的還原結果。
+    """
+    directory = stage.parent
+    if not directory.name.startswith(_STAGE_DATABASE_PREFIX):
+        return
+    try:
+        directory.rmdir()
+        _fsync_directory(directory.parent)
+    except OSError:
+        return
 
 
 def _remove_path(path: Path) -> None:
@@ -715,7 +729,7 @@ def _validate_journal(
             valid_file_stage = (
                 target == database
                 and stage.parent.parent == database.parent
-                and stage.parent.name.startswith(".inspectflow-restore-db-")
+                and stage.parent.name.startswith(_STAGE_DATABASE_PREFIX)
                 and stage.name == database.name
             )
             valid_upload_stage = (
@@ -917,6 +931,9 @@ def run_restore(
                     )
                     journal_path.unlink()
                     _fsync_directory(journal_path.parent)
+                    _remove_empty_stage_directory(
+                        Path(journal["items"][0]["stage"])
+                    )
                     return {"status": "RECOVERED", "record": journal["record"]}
                 _rollback(journal)
                 _write_json(
@@ -1069,6 +1086,7 @@ def run_restore(
                 journal_path.unlink()
                 _fsync_directory(database.parent)
                 _fsync_directory(uploads.parent)
+                _remove_empty_stage_directory(stage_database)
                 return {"status": "RESTORED", "record": str(record)}
             except BaseException:
                 _rollback(journal, _hook)
@@ -1172,7 +1190,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except OpsError as error:
         print(f"restore: {error}", file=sys.stderr)
         return 2
-    except (OSError, sqlite3.Error, ValueError, KeyError) as error:
+    except (OSError, SQLAlchemyError, ValueError, KeyError) as error:
         print(
             f"restore: 還原失敗，請維持停機並檢查外部還原紀錄：{error}",
             file=sys.stderr,
@@ -1187,7 +1205,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("將取代：" + "、".join(result["replace"]))
         if result.get("record"):
             print(f"還原紀錄：{result['record']}")
-        print("下一步：依部署手冊逐版升級並執行 integrity_report --strict。")
+        print(
+            "下一步：依部署手冊啟動，並執行 integrity_report --strict 核對。"
+        )
     return 0
 
 
