@@ -27,6 +27,13 @@ export type ChecklistInclude = (typeof ChecklistInclude)[number]
 export const ChecklistSort = ['DEFAULT', 'RECENT'] as const
 export type ChecklistSort = (typeof ChecklistSort)[number]
 
+export const DeficiencyAction = [
+  'register_improving',
+  'register_improved',
+  'add_place',
+] as const
+export type DeficiencyAction = (typeof DeficiencyAction)[number]
+
 export const DeficiencyOrigin = ['AUTO', 'MANUAL'] as const
 export type DeficiencyOrigin = (typeof DeficiencyOrigin)[number]
 
@@ -192,6 +199,7 @@ export const enums: Record<string, readonly string[]> = {
   ChangeKind,
   ChecklistInclude,
   ChecklistSort,
+  DeficiencyAction,
   DeficiencyOrigin,
   DeficiencyState,
   FieldType,
@@ -521,6 +529,7 @@ export interface DeficiencyOut {
   origin: DeficiencyOrigin
   state: DeficiencyState
   follow_ups: FollowUpOut[]
+  allowed_actions: DeficiencyAction[]
 }
 
 export interface DeficiencySummary {
@@ -1879,6 +1888,7 @@ export const shapes: Record<string, ModelShape> = {
     origin: 'DeficiencyOrigin',
     state: 'DeficiencyState',
     follow_ups: 'FollowUpOut[]',
+    allowed_actions: 'DeficiencyAction[]',
   },
   DeficiencySummary: {
     total: 'int',

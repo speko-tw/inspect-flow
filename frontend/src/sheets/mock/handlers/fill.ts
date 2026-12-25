@@ -18,7 +18,7 @@ import type {
   SheetDetail,
 } from '../../types'
 import type { HttpFieldError } from '../../../http'
-import { atLeast, completionProblems } from '../rules'
+import { atLeast, completionProblems, deficiencyActions } from '../rules'
 import {
   emit,
   fail,
@@ -40,6 +40,22 @@ const METHODS: Record<string, Method[]> = {
   INTAKE: ['RETURN', 'EXCHANGE', 'RECHECK', 'OTHER'],
   BUILD: ['REPAIR', 'REWORK', 'OTHER'],
   TEST: ['RETEST', 'OTHER'],
+}
+
+/** 缺失加上這個角色此刻可做的動作（只供顯示）。 */
+function shown(
+  ctx: Ctx,
+  sheet: SheetDetail,
+  item: DeficiencyOut,
+): DeficiencyOut {
+  return {
+    ...item,
+    allowed_actions: deficiencyActions(
+      ctx.role(),
+      ctx.world.project.lifecycle,
+      sheet.status,
+    ),
+  }
 }
 
 function pointOf(sheet: SheetDetail, id: string) {
@@ -407,7 +423,10 @@ export const fill = {
   'deficiencies.list': (ctx, args) => {
     requireRole(ctx, 'viewer')
     const sheet = findSheet(ctx, pathParam(args, 'id'))
-    return { data: { items: ctx.world.deficiencies.get(sheet.id) ?? [] } }
+    const items = ctx.world.deficiencies.get(sheet.id) ?? []
+    return {
+      data: { items: items.map((item) => shown(ctx, sheet, item)) },
+    }
   },
 
   'deficiencies.create': (ctx, args) => {
@@ -433,12 +452,13 @@ export const fill = {
       origin: 'MANUAL',
       state: 'OPEN',
       follow_ups: [],
+      allowed_actions: [],
     }
     ctx.world.deficiencies.set(sheet.id, [...list, deficiency])
     emit(ctx, sheet.id, 'inspection_result.deficiency_registered', {
       place_note: deficiency.place_note,
     })
-    return { data: deficiency }
+    return { data: shown(ctx, sheet, deficiency) }
   },
 
   'follow_ups.create': (ctx, args) => {

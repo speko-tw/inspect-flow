@@ -8,5 +8,6 @@
   "severity": "MODERATE",
   "origin": "MANUAL",
   "state": "OPEN",
-  "follow_ups": []
+  "follow_ups": [],
+  "allowed_actions": ["register_improving", "register_improved", "add_place"]
 }

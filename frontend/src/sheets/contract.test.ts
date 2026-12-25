@@ -277,6 +277,26 @@ describe('錯誤附帶資料', () => {
   })
 })
 
+describe('缺失範例', () => {
+  it('改善紀錄新的在前，且每筆缺失都帶 allowed_actions', () => {
+    const lists = ['deficiencies.list', 'deficiencies.create'] as const
+    for (const id of lists) {
+      const data = fixtureFor(id, 'response')!.data as {
+        items?: Array<{ follow_ups: Array<{ created_at: string }> }>
+      }
+      const items = data.items ?? [data as never]
+      for (const item of items as Array<{
+        follow_ups: Array<{ created_at: string }>
+        allowed_actions: string[]
+      }>) {
+        const stamps = item.follow_ups.map((f) => f.created_at)
+        expect(stamps).toEqual([...stamps].sort().reverse())
+        expect(Array.isArray(item.allowed_actions)).toBe(true)
+      }
+    }
+  })
+})
+
 describe('共用範例不含規格排除的狀態', () => {
   const all = endpointFixtures.map((fixture) => collectShapes(fixture.data))
   const sheets = all.flatMap((found) => found.sheets)

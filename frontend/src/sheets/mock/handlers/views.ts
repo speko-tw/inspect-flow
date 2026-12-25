@@ -75,12 +75,16 @@ function total(list: SheetDetail[]) {
   }
 }
 
-function fieldRow(sheet: SheetDetail, projectName: string): FieldSheet {
+function fieldRow(
+  sheet: SheetDetail,
+  projectName: string,
+  lifecycle: string,
+): FieldSheet {
   return {
     id: sheet.id,
     project_id: sheet.project_id,
     project_name: projectName,
-    project_lifecycle_state: 'ACTIVE',
+    project_lifecycle_state: lifecycle,
     name: sheet.name,
     status: sheet.status,
     inspection_type: sheet.inspection_type,
@@ -172,7 +176,7 @@ export const views = {
       data: {
         project: {
           id: world.project.id,
-          lifecycle_state: 'ACTIVE',
+          lifecycle_state: world.project.lifecycle,
           project_code: world.project.code,
           name: world.project.name,
           company_role: 'GENERAL_CONTRACTOR',
@@ -399,7 +403,9 @@ export const views = {
             (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999') ||
             a.id.localeCompare(b.id),
         )
-        .map((sheet) => fieldRow(sheet, ctx.world.project.name)),
+        .map((sheet) =>
+          fieldRow(sheet, ctx.world.project.name, ctx.world.project.lifecycle),
+        ),
       args.query,
     )
     // 範圍＝「我的／全部」加專案與搜尋，不受狀態晶片與樓層影響（規格沒定，
@@ -433,7 +439,7 @@ export const views = {
     requireRole(ctx, 'inspector')
     const sheet = view(ctx, findSheet(ctx, pathParam(args, 'id')))
     const detail: FieldSheetDetail = {
-      ...fieldRow(sheet, ctx.world.project.name),
+      ...fieldRow(sheet, ctx.world.project.name, ctx.world.project.lifecycle),
       points: sheet.points,
       started_at: sheet.started_at,
       inspection_date: sheet.inspection_date,

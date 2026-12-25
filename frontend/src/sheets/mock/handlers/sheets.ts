@@ -198,6 +198,13 @@ export const sheets = {
     }
     transition(sheet, ['DRAFT', 'PENDING', 'IN_PROGRESS'])
     const fields: HttpFieldError[] = []
+    // 省略＝不動；null＝清空，只適用可空欄位（SHT「單張動作」）。
+    if (body.name === null) {
+      fields.push({ path: '/name', code: 'field.required' })
+    }
+    if (body.system === null) {
+      fields.push({ path: '/system', code: 'field.required' })
+    }
     const intakeKeys = [
       'arrival_date',
       'delivery_no',
@@ -366,6 +373,7 @@ export const sheets = {
           origin: 'AUTO' as const,
           state: 'OPEN' as const,
           follow_ups: [],
+          allowed_actions: [],
         })),
     )
     bump(sheet)

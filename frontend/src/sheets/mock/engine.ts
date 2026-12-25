@@ -54,6 +54,8 @@ export interface MockControls {
   role: SheetRole
   setRole(role: SheetRole): void
   setLatency(ms: number): void
+  /** 專案結案或封存：查驗資料唯讀，`allowed_actions` 跟著變（SHT-R55）。 */
+  setLifecycle(state: 'ACTIVE' | 'CLOSED' | 'ARCHIVED'): void
   /**
    * 讓下一次（或指定端點的下一次）呼叫失敗，用來測錯誤與 409。
    * `'*'` 對任何端點生效；失敗一次就用掉。
@@ -118,6 +120,9 @@ export function createMockSheets(options: MockOptions = {}): {
     },
     setLatency(ms) {
       state.latency = ms
+    },
+    setLifecycle(next) {
+      state.world.project.lifecycle = next
     },
     failNext(id, info) {
       state.queue.set(id, [...(state.queue.get(id) ?? []), info])

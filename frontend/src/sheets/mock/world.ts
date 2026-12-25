@@ -48,7 +48,12 @@ export interface IdempotentRecord {
 
 export interface World {
   clock: { now: string; today: string }
-  project: { id: string; code: string; name: string }
+  project: {
+    id: string
+    code: string
+    name: string
+    lifecycle: 'ACTIVE' | 'CLOSED' | 'ARCHIVED'
+  }
   people: Person[]
   zones: ZoneRecord[]
   batches: BatchRecord[]
@@ -611,6 +616,7 @@ export function registerDeficiencies(
       origin: 'AUTO',
       state,
       follow_ups: followUps,
+      allowed_actions: [],
     })
   })
   world.deficiencies.set(sheet.id, list)
@@ -663,6 +669,7 @@ export function buildWorld(options: WorldOptions = {}): World {
       id: PROJECT_ID,
       code: MOCK_PROJECT_CODE,
       name: '示範廠機電工程',
+      lifecycle: 'ACTIVE',
     },
     people: PEOPLE.map((person) => ({ ...person })),
     zones: [],

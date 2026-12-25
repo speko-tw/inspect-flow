@@ -5,6 +5,7 @@
 
 import type {
   CompletionProblem,
+  DeficiencyAction,
   DeficiencyOut,
   DraftOut,
   ReportRef,
@@ -78,7 +79,15 @@ export function allowedActions(
   hasRecord: boolean,
   cancelledFrom: SheetStatus | null,
   inReport: boolean,
+  lifecycle: 'ACTIVE' | 'CLOSED' | 'ARCHIVED' = 'ACTIVE',
 ): SheetAction[] {
+  // 封存：全部凍結；結案：查驗資料唯讀，只剩報告操作（R55）。
+  if (lifecycle === 'ARCHIVED') return []
+  if (lifecycle === 'CLOSED') {
+    return status === 'COMPLETED' && atLeast(role, 'engineer') && !inReport
+      ? ['make_report']
+      : []
+  }
   const actions: SheetAction[] = []
   const engineer = atLeast(role, 'engineer')
   const manager = atLeast(role, 'manager')
@@ -191,6 +200,7 @@ export function presentSheet(
       hasRecord,
       stored.cancelled?.from_status ?? null,
       liveReports(refs).length > 0,
+      world.project.lifecycle,
     ),
     last_photo: canSeeUnissued ? stored.last_photo : null,
   }
@@ -391,4 +401,17 @@ export function recordCounts(world: World, sheet: SheetDetail) {
 /** 角色看得到的單（含已作廢；草稿只有工程師以上看得到，SHT-R58）。 */
 export function visibleSheets(world: World, role: SheetRole): SheetDetail[] {
   return world.sheets.filter((sheet) => visibleTo(role, sheet))
+}
+
+/** 缺失上可做的動作：只在已完成的單、專案進行中；查核人員登記改善中，工程師以上其餘。 */
+export function deficiencyActions(
+  role: SheetRole,
+  lifecycle: 'ACTIVE' | 'CLOSED' | 'ARCHIVED',
+  status: SheetStatus,
+): DeficiencyAction[] {
+  if (lifecycle !== 'ACTIVE' || status !== 'COMPLETED') return []
+  const actions: DeficiencyAction[] = []
+  if (atLeast(role, 'inspector')) actions.push('register_improving')
+  if (atLeast(role, 'engineer')) actions.push('register_improved', 'add_place')
+  return actions
 }
