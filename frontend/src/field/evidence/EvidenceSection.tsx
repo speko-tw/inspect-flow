@@ -177,6 +177,8 @@ export default function EvidenceSection({
   ) => void
 }) {
   const { user } = useCurrentUser()
+  // 清單頁辨認「哪張單的照片傳不上去」用，不含識別碼。
+  const taskLabel = `${projectName}・${locationText(location)}`
   const visible = status !== 'PENDING'
   const sectionRef = useRef<HTMLElement | null>(null)
   const photosHeading = useRef<HTMLHeadingElement | null>(null)
@@ -504,6 +506,7 @@ export default function EvidenceSection({
     const uploadId = newIdempotencyKey()
     // 同一個請求物件（同鍵、同檔）會被送出所有嘗試與手動重送。
     queue.enqueue({
+      taskLabel,
       itemTitle: item.title,
       targetText,
       previewUrl: processed.previewUrl,
@@ -803,7 +806,11 @@ export default function EvidenceSection({
                 pointIds: view.target.pointIds,
               }}
               onReady={(draft) => {
-                queue.enqueue({ ...draft, origin: view.target })
+                queue.enqueue({
+                  ...draft,
+                  taskLabel,
+                  origin: view.target,
+                })
               }}
               onDone={(queued) =>
                 goHome(

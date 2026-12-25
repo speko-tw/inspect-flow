@@ -5,6 +5,7 @@ import { act, render, waitFor } from '@testing-library/react'
 import { useEffect, useState } from 'react'
 import {
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -18,8 +19,11 @@ import { currentUserFixture } from '../../testing/contractFixtures'
 import { EvidenceApiError, uploadPhoto } from '../evidence/evidenceApi'
 import { uploadedPhoto, uploadRequest } from '../evidence/testFixtures'
 import { useUploadQueue } from '../evidence/useUploadQueue'
+import { markSignedOut, resetSessionMemory } from '../../auth/sessionMemory'
 import {
-  FieldUploadQueueProvider,
+  UploadQueueRoot,
+  UploadQueueUser,
+  useFailedUploads,
   useUploadCounts,
 } from './UploadQueueProvider'
 import type { UploadEntry } from './types'
@@ -81,7 +85,44 @@ function Field({ initial = 'task-a' }: { initial?: string }) {
   )
 }
 
-function Tree({ userId = 'user-1' }: { userId?: string }) {
+/** 清單頁的「傳不上去」入口（T31 的畫面會用同一個 hook）。 */
+function Failed() {
+  const failed = useFailedUploads()
+  return (
+    <div>
+      <p data-testid="failed-total">{failed.total}</p>
+      {failed.groups.map((group) => (
+        <section aria-label={group.taskLabel} key={group.taskId}>
+          {group.entries.map((entry) => (
+            <span key={entry.localId}>
+              <button
+                onClick={() => failed.abandon(entry.localId)}
+                type="button"
+              >
+                {`捨棄 ${entry.localId}`}
+              </button>
+              <button
+                onClick={() => failed.resend(entry.localId)}
+                type="button"
+              >
+                {`重送 ${entry.localId}`}
+              </button>
+            </span>
+          ))}
+        </section>
+      ))}
+    </div>
+  )
+}
+
+/** 登入後的外殼：每個外殼各自有 `RequireAuth`，換外殼就整個重掛。 */
+function Shell({
+  userId,
+  children,
+}: {
+  userId: string
+  children: React.ReactNode
+}) {
   return (
     <CurrentUserProvider
       value={{
@@ -89,10 +130,34 @@ function Tree({ userId = 'user-1' }: { userId?: string }) {
         clear: vi.fn(),
       }}
     >
-      <FieldUploadQueueProvider>
-        <Field />
-      </FieldUploadQueueProvider>
+      <UploadQueueUser>{children}</UploadQueueUser>
     </CurrentUserProvider>
+  )
+}
+
+/** 根部的佇列在外殼之上；「管理端」按鈕模擬從現場切到管理端。 */
+function Tree({ userId = 'user-1' }: { userId?: string }) {
+  const [shell, setShell] = useState<'field' | 'admin'>('field')
+  return (
+    <UploadQueueRoot>
+      <Failed />
+      <button onClick={() => setShell('admin')} type="button">
+        to-admin
+      </button>
+      <button onClick={() => setShell('field')} type="button">
+        to-field
+      </button>
+      {shell === 'field' ? (
+        <Shell key="field" userId={userId}>
+          <Field />
+        </Shell>
+      ) : (
+        <Shell key="admin" userId={userId}>
+          <Totals />
+          <p>管理端</p>
+        </Shell>
+      )}
+    </UploadQueueRoot>
   )
 }
 
@@ -136,6 +201,11 @@ const leave = () => {
 }
 
 let revoke: Mock
+// 佇列第一次上傳才動態載入上傳模組；先載好，測試不必等模組轉譯。
+beforeAll(async () => {
+  await import('../evidence/messages')
+})
+
 beforeEach(() => {
   upload.mockReset()
   uploaded.length = 0
@@ -144,6 +214,7 @@ beforeEach(() => {
   vi.stubGlobal('URL', { revokeObjectURL: revoke })
 })
 afterEach(() => {
+  resetSessionMemory()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -238,6 +309,102 @@ describe('離開填寫頁後繼續上傳（SHT-R72、SHT-AC71）', () => {
       'task-b',
     ])
     expect(probe.totals).toEqual({ pending: 0, uploading: 0, failed: 0 })
+  })
+})
+
+describe('現場與管理端共用同一個佇列', () => {
+  it('上傳中從現場切到管理端再回來：照片送到原單，沒有重複', async () => {
+    const calls = deferred()
+    const page = render(<Tree />)
+    act(() => views['task-a'].enqueue(draft('a-1')))
+    await waitFor(() => expect(calls).toHaveLength(1))
+
+    act(() => page.getByText('to-admin').click())
+    expect(page.getByText('管理端')).toBeInTheDocument()
+    // 外殼卸載，請求沒被中止，張數仍在，關閉分頁仍會提醒。
+    expect(calls[0].signal?.aborted).toBe(false)
+    expect(probe.totals).toEqual({ pending: 0, uploading: 1, failed: 0 })
+    expect(leave().defaultPrevented).toBe(true)
+
+    act(() => page.getByText('to-field').click())
+    expect(calls).toHaveLength(1)
+    await act(async () => calls[0].resolve())
+    expect(upload).toHaveBeenCalledTimes(1)
+    expect(calls[0].taskId).toBe('task-a')
+    expect(calls[0].key).toBe('a-1')
+    expect(probe.totals).toEqual({ pending: 0, uploading: 0, failed: 0 })
+    expect(leave().defaultPrevented).toBe(false)
+  })
+
+  it('在管理端傳完時，回到現場那張單的清單已清空，不重送', async () => {
+    const calls = deferred()
+    const page = render(<Tree />)
+    act(() => views['task-a'].enqueue(draft('a-1')))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    act(() => page.getByText('to-admin').click())
+    await act(async () => calls[0].resolve())
+    act(() => page.getByText('to-field').click())
+    expect(views['task-a'].uploads).toHaveLength(0)
+    expect(upload).toHaveBeenCalledTimes(1)
+  })
+
+  it('在管理端主動登出：中止並清空', async () => {
+    const calls = deferred()
+    const page = render(<Tree />)
+    act(() => views['task-a'].enqueue(draft('a-1')))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    act(() => page.getByText('to-admin').click())
+    act(() => markSignedOut())
+    expect(calls[0].signal?.aborted).toBe(true)
+    expect(probe.totals).toEqual({ pending: 0, uploading: 0, failed: 0 })
+    expect(revoke).toHaveBeenCalledWith('blob:a-1')
+  })
+
+  it('換成另一位使用者進管理端：舊使用者的照片中止並清空', async () => {
+    const calls = deferred()
+    const page = render(<Tree userId="user-1" />)
+    act(() => views['task-a'].enqueue(draft('a-1')))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    act(() => page.getByText('to-admin').click())
+    page.rerender(<Tree userId="user-2" />)
+    expect(calls[0].signal?.aborted).toBe(true)
+    expect(probe.totals).toEqual({ pending: 0, uploading: 0, failed: 0 })
+  })
+})
+
+describe('進不去那張單時仍看得到傳不上去的照片', () => {
+  it('依單分組、帶單名，單的畫面不在也能從清單頁重送或捨棄', async () => {
+    upload.mockRejectedValue(new EvidenceApiError(409, 'project.closed'))
+    const page = render(<Tree />)
+    act(() =>
+      views['task-a'].enqueue({
+        ...draft('a-1'),
+        taskLabel: '示範工程甲・一樓',
+      }),
+    )
+    act(() =>
+      views['task-a'].enqueue({
+        ...draft('a-2'),
+        taskLabel: '示範工程甲・一樓',
+      }),
+    )
+    await waitFor(() => expect(probe.totals.failed).toBe(2))
+    // 清單頁：沒有任何單的畫面。
+    act(() => page.getByText('list').click())
+    expect(page.getByTestId('failed-total')).toHaveTextContent('2')
+    const group = page.getByRole('region', { name: '示範工程甲・一樓' })
+    expect(group).toHaveTextContent('捨棄 a-1')
+    act(() => page.getByText('捨棄 a-1').click())
+    expect(page.getByTestId('failed-total')).toHaveTextContent('1')
+    expect(revoke).toHaveBeenCalledWith('blob:a-1')
+    // 重送也走同一個入口，仍送到原來那張單。
+    upload.mockResolvedValue(uploadedPhoto())
+    act(() => page.getByText('重送 a-2').click())
+    await waitFor(() =>
+      expect(page.getByTestId('failed-total')).toHaveTextContent('0'),
+    )
+    expect(upload.mock.calls.at(-1)?.[0]).toBe('task-a')
+    expect(upload.mock.calls.at(-1)?.[1].key).toBe('a-2')
   })
 })
 

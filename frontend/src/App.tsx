@@ -19,7 +19,10 @@ import ResetPasswordPage from './auth/ResetPasswordPage'
 import VerifyEmailPage from './auth/VerifyEmailPage'
 import CapturedMailTokenRoute from './auth/CapturedMailTokenRoute'
 import MailReferrerPolicy from './auth/MailReferrerPolicy'
-import { FieldUploadQueueProvider } from './field/uploadQueue/UploadQueueProvider'
+import {
+  UploadQueueRoot,
+  UploadQueueUser,
+} from './field/uploadQueue/UploadQueueProvider'
 import NotFoundPage from './NotFoundPage'
 import RouteLoadErrorBoundary, {
   PageLoadError,
@@ -50,8 +53,7 @@ function SupportRoute() {
   )
 }
 
-/** 管理登入、路由錯誤邊界與逾時提示，並呈現應用程式路由。 */
-export default function App() {
+function AppShell() {
   const [preloadFailed, setPreloadFailed] = useState(false)
   const [sessionExpiredKey, setSessionExpiredKey] = useState<string | null>(
     null,
@@ -216,9 +218,11 @@ export default function App() {
               path={`${ROUTES.settings.path}/*`}
               element={
                 <RequireAuth key="settings" route={ROUTES.settings}>
-                  <RouteLoadErrorBoundary>
-                    <AdminPage />
-                  </RouteLoadErrorBoundary>
+                  <UploadQueueUser>
+                    <RouteLoadErrorBoundary>
+                      <AdminPage />
+                    </RouteLoadErrorBoundary>
+                  </UploadQueueUser>
                 </RequireAuth>
               }
             />
@@ -226,9 +230,11 @@ export default function App() {
               path={ROUTES.adminShell.path}
               element={
                 <RequireAuth key="product-pages" route={ROUTES.adminShell}>
-                  <RouteLoadErrorBoundary>
-                    <AdminPage />
-                  </RouteLoadErrorBoundary>
+                  <UploadQueueUser>
+                    <RouteLoadErrorBoundary>
+                      <AdminPage />
+                    </RouteLoadErrorBoundary>
+                  </UploadQueueUser>
                 </RequireAuth>
               }
             />
@@ -236,12 +242,11 @@ export default function App() {
               path={ROUTES.fieldShell.path}
               element={
                 <RequireAuth key="field" route={ROUTES.fieldShell}>
-                  {/* 照片上傳佇列屬現場層級：換頁不中斷（SHT-R72）。 */}
-                  <FieldUploadQueueProvider>
+                  <UploadQueueUser>
                     <RouteLoadErrorBoundary>
                       <FieldPage />
                     </RouteLoadErrorBoundary>
-                  </FieldUploadQueueProvider>
+                  </UploadQueueUser>
                 </RequireAuth>
               }
             />
@@ -251,5 +256,18 @@ export default function App() {
       </div>
       <VersionFooter />
     </div>
+  )
+}
+
+/**
+ * 管理登入、路由錯誤邊界與逾時提示，並呈現應用程式路由。照片上傳佇列
+ * 在整個應用程式之上：現場與管理端之間換頁不中斷（SHT-R72），只有
+ * 登出或換使用者才清空。
+ */
+export default function App() {
+  return (
+    <UploadQueueRoot>
+      <AppShell />
+    </UploadQueueRoot>
   )
 }

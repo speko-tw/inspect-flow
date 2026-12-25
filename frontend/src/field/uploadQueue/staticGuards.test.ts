@@ -24,10 +24,16 @@ describe('現場上傳佇列的靜態守衛（SHT-R72、FEV-R08、FEV-AC11）', 
     }
   })
 
-  it('現場路由外層掛了 provider，換頁時佇列不會跟著卸載', () => {
-    const app = code(readFileSync('src/App.tsx', 'utf8'))
+  it('佇列在整個應用程式之上，現場與管理端換頁時不會卸載；各外殼都告知使用者', () => {
+    // 路徑裡的 `/*` 會被誤當成註解開頭，所以這裡讀原文。
+    const app = readFileSync('src/App.tsx', 'utf8')
     expect(app).toMatch(
-      /<FieldUploadQueueProvider>[\s\S]*<FieldPage\s*\/>[\s\S]*<\/FieldUploadQueueProvider>/,
+      /<UploadQueueRoot>[\s\S]*<AppShell\s*\/>[\s\S]*<\/UploadQueueRoot>/,
     )
+    for (const key of ['settings', 'product-pages', 'field']) {
+      expect(app, key).toMatch(
+        new RegExp(`<RequireAuth key="${key}"[^>]*>\\s*<UploadQueueUser>`),
+      )
+    }
   })
 })

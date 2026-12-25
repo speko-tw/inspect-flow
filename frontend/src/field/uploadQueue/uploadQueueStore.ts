@@ -22,11 +22,9 @@ import {
   sleepUnlessMaintenance,
   waitForRecovery,
 } from '../../maintenance/maintenanceState'
-import { uploadPhoto } from '../evidence/evidenceApi'
-import { newIdempotencyKey } from '../evidence/imageEdit'
-import { canResend, uploadFailureMessage } from '../evidence/messages'
 import type { UploadRequest } from '../evidence/types'
 import { MAX_AUTO_RETRIES, sendWithRetry } from '../evidence/uploadRetry'
+import { newIdempotencyKey } from './idempotencyKey'
 import type {
   UploadEntry,
   RetargetChange,
@@ -35,6 +33,41 @@ import type {
   UploadItem,
   UploadQueueStore,
 } from './types'
+
+/**
+ * 上傳用的 API 與說明文字（連同影像處理相關的模組）只有真的要送出照片
+ * 時才載入：佇列在整個應用程式之上，管理端與登入頁不該為此多載現場的
+ * 程式碼。
+ */
+function loadUploadDeps() {
+  return Promise.all([
+    import('../evidence/evidenceApi'),
+    import('../evidence/messages'),
+  ]).then(([api, messages]) => ({
+    uploadPhoto: api.uploadPhoto,
+    canResend: messages.canResend,
+    uploadFailureMessage: messages.uploadFailureMessage,
+  }))
+}
+/** 上傳模組載入失敗（多半是斷線）時的說明；照片仍留著可重送。 */
+const LOAD_FAILED_MESSAGE =
+  '目前連不上網路，照片仍留在這個畫面。網路恢復後請按「手動重送」。'
+type UploadDeps = Awaited<ReturnType<typeof loadUploadDeps>>
+let uploadDeps: UploadDeps | null = null
+let uploadDepsLoading: Promise<UploadDeps> | null = null
+
+/** 載好後同步取得（送出不再多等一個微任務）；第一次才真的載入。 */
+function getUploadDeps(): UploadDeps | Promise<UploadDeps> {
+  if (uploadDeps) return uploadDeps
+  uploadDepsLoading ??= loadUploadDeps().then(
+    (deps) => (uploadDeps = deps),
+    (error: unknown) => {
+      uploadDepsLoading = null
+      throw error
+    },
+  )
+  return uploadDepsLoading
+}
 
 /** 同時送出的單張請求上限（全現場合計），避免手機與弱網路被塞滿。 */
 export const MAX_CONCURRENT_UPLOADS = 2
@@ -108,6 +141,10 @@ export function createUploadQueueStore(): UploadQueueStore {
     const { request, entry } = record
     patch(localId, { status: 'sending', retry: 0, message: '' })
     try {
+      const pendingDeps = getUploadDeps()
+      const { uploadPhoto, canResend, uploadFailureMessage } =
+        pendingDeps instanceof Promise ? await pendingDeps : pendingDeps
+      if (controller.signal.aborted) return
       const result = await sendWithRetry(
         () => uploadPhoto(entry.taskId, request, controller.signal),
         {
@@ -153,10 +190,13 @@ export function createUploadQueueStore(): UploadQueueStore {
       // 放棄時的中止不是失敗；其他例外（例如回應格式不符）當成可重送。
       if (controller.signal.aborted) return
       console.error('Photo upload failed unexpectedly:', error)
-      patch(localId, {
-        status: 'failed',
-        message: uploadFailureMessage(error),
-      })
+      let message = LOAD_FAILED_MESSAGE
+      try {
+        message = (await getUploadDeps()).uploadFailureMessage(error)
+      } catch {
+        // 連說明文字的模組都載不到：用固定說明，照片仍可手動重送。
+      }
+      patch(localId, { status: 'failed', message })
     } finally {
       if (record.controller === controller) record.controller = null
       pump()
@@ -219,6 +259,7 @@ export function createUploadQueueStore(): UploadQueueStore {
         entry: {
           localId,
           taskId: item.taskId,
+          taskLabel: item.taskLabel ?? '',
           itemTitle: item.itemTitle,
           targetText: item.targetText,
           caption: item.request.caption,
@@ -235,7 +276,11 @@ export function createUploadQueueStore(): UploadQueueStore {
       publish()
       schedule(localId)
     },
-    resend: schedule,
+    resend(localId) {
+      // 後端明確拒絕的照片重送也不會被收，只能捨棄（或改選項目）。
+      if (records.get(localId)?.entry.status === 'rejected') return
+      schedule(localId)
+    },
     abandon(localId) {
       records.get(localId)?.controller?.abort()
       drop(localId)

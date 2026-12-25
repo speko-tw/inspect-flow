@@ -38,6 +38,8 @@ export interface QueuedUpload {
 export interface UploadEntry extends QueuedUpload {
   /** 這張照片所屬的查驗單（Field Task）。 */
   taskId: string
+  /** 清單上辨認是哪張單用的白話名稱；不含識別碼。 */
+  taskLabel: string
   /** 目前的歸屬（項目、項次、總覽）；上傳成功後回報給呼叫端。 */
   target: CaptureTarget
   /** 拍照時最初的歸屬；沿用上一張照片等流程要知道起點。 */
@@ -47,6 +49,8 @@ export interface UploadEntry extends QueuedUpload {
 /** 加入佇列所需的內容；請求本身（含冪等鍵）在整個生命週期不變。 */
 export interface UploadItem {
   taskId: string
+  /** 沒給就是空字串；顯示時由呼叫端自行退回預設說明。 */
+  taskLabel?: string
   request: UploadRequest
   itemTitle: string
   targetText: string
