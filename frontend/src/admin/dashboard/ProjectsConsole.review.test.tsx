@@ -103,6 +103,16 @@ it('R3/R4：缺經理列顯示啟用成員、完成數與分母及長條', async
   )
   expect(screen.getByText('已篩選 1 個專案')).toBeVisible()
 })
+it('概況說明用白話講清楚：異常按鈕只篩清單、各按鈕算的單位', async () => {
+  setup()
+  await screen.findByRole('link', { name: project.name })
+  expect(
+    screen.getByText(
+      '按上面的異常按鈕，只會篩選下面的清單，概況數字不變。「沒有專案經理」算的是進行中的專案，其他算的是件數。',
+    ),
+  ).toBeVisible()
+  expect(screen.queryByText(/異常晶片/)).toBeNull()
+})
 it('R5：晶片讀取期間保持掛載與焦點', async () => {
   setup()
   const chip = await screen.findByRole('button', { name: /逾期計畫 2/ })

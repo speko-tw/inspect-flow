@@ -152,6 +152,19 @@ it('#1295：查閱人員看核發版，說明寫怎麼看，不叫他請業主�
   show(issued)
   expect(screen.getByText(/列印 → 請業主簽名/)).toBeVisible()
 })
+it('現行核發版的說明是兩個段落，ⓘ 只出現在第一段', () => {
+  show({
+    ...detail,
+    status: 'ISSUED',
+    can_issue: false,
+    issued_downloads: { docx: '/a.docx', pdf: '/a.pdf' },
+  } as api.ReportDetail)
+  const notice = screen.getByText(/這是現行核發版/).closest('[role="status"]')!
+  // 文字與段落混排時 ⓘ 會被掛到第二段；整個說明都要包在段落裡。
+  expect(notice.firstElementChild?.tagName).toBe('P')
+  expect(notice.firstChild).toBe(notice.firstElementChild)
+  expect(notice.querySelectorAll(':scope > p')).toHaveLength(2)
+})
 it('正式版下載與下一步，出新版保留中文修訂說明', async () => {
   vi.mocked(api.reviseReport).mockResolvedValue({ report_id: 'r2' })
   show({
