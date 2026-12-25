@@ -972,31 +972,31 @@
     "excerpt": "<p role=\"status\">正在載入查核結果…</p>"
   },
   {
-    "file": "field/results/FieldResults.tsx",
+    "file": "field/results/ResultNotices.tsx",
     "signature": "50db4af3",
     "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
     "excerpt": "<div className=\"field-result-error\" role=\"alert\" tabIndex={-1} ref={errorRef} > {error} </div>"
   },
   {
-    "file": "field/results/FieldResults.tsx",
-    "signature": "32685a66",
+    "file": "field/results/ProxyInspector.tsx",
+    "signature": "8033b71c",
     "reason": "背景成員選單載入失敗的欄位補救說明，保留輸入焦點",
-    "excerpt": "<small role=\"status\"> 無法取得成員名單，可改選「外部人員」。 </small>"
+    "excerpt": "<small role=\"status\">無法取得成員名單，可改選「外部人員」。</small>"
   },
   {
-    "file": "field/results/FieldResults.tsx",
+    "file": "field/results/ProxyInspector.tsx",
     "signature": "531ca835",
     "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
     "excerpt": "<small id=\"/actual_inspector_project_member_id-error\" role=\"alert\"> {fieldError('/actual_inspector_project_member_id')} </small>"
   },
   {
-    "file": "field/results/FieldResults.tsx",
+    "file": "field/results/ProxyInspector.tsx",
     "signature": "6811cc21",
     "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
     "excerpt": "<small id=\"/actual_inspector-error\" role=\"alert\"> {fieldError('/actual_inspector')} </small>"
   },
   {
-    "file": "field/results/FieldResults.tsx",
+    "file": "field/results/CorrectionEditor.tsx",
     "signature": "1596b911",
     "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
     "excerpt": "<p className=\"field-correction-unchanged\" id=\"field-correction-unchanged\" role=\"status\" hidden={correctionBarHidden} > 內容沒有變動，不需要儲存。 </p>"
