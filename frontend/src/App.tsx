@@ -19,6 +19,7 @@ import ResetPasswordPage from './auth/ResetPasswordPage'
 import VerifyEmailPage from './auth/VerifyEmailPage'
 import CapturedMailTokenRoute from './auth/CapturedMailTokenRoute'
 import MailReferrerPolicy from './auth/MailReferrerPolicy'
+import { FieldUploadQueueProvider } from './field/uploadQueue/UploadQueueProvider'
 import NotFoundPage from './NotFoundPage'
 import RouteLoadErrorBoundary, {
   PageLoadError,
@@ -235,9 +236,12 @@ export default function App() {
               path={ROUTES.fieldShell.path}
               element={
                 <RequireAuth key="field" route={ROUTES.fieldShell}>
-                  <RouteLoadErrorBoundary>
-                    <FieldPage />
-                  </RouteLoadErrorBoundary>
+                  {/* 照片上傳佇列屬現場層級：換頁不中斷（SHT-R72）。 */}
+                  <FieldUploadQueueProvider>
+                    <RouteLoadErrorBoundary>
+                      <FieldPage />
+                    </RouteLoadErrorBoundary>
+                  </FieldUploadQueueProvider>
                 </RequireAuth>
               }
             />

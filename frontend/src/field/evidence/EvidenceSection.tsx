@@ -59,6 +59,7 @@ import type {
 } from './types'
 import { UploadList } from './UploadList'
 import { useUploadQueue } from './useUploadQueue'
+import type { UploadEntry } from '../uploadQueue/types'
 import './evidence.css'
 
 /** 任務詳情已知的狀態；照片寫入只在進行中開放（FEV-R09）。 */
@@ -124,8 +125,10 @@ function locationText(location: {
  *
  * 流程：每個項次旁拍照（或從相簿選）→ 編修（旋轉、亮度、圖層）→
  * 選項次與註記 → 上傳；失敗時照片留在畫面、自動重試三次後手動重送。
- * 待上傳照片只在記憶體，不寫任何持久儲存，也沒有離線佇列（FEV-R08），
- * 所以有未完成的照片時離開頁面會先提示。
+ * 待上傳照片只在記憶體，不寫任何持久儲存，也沒有離線佇列（FEV-R08）。
+ * 照片進入現場層級的上傳佇列後與這個畫面脫鉤：站內離頁不問、上傳繼續，
+ * 只有關閉分頁或重新整理才由佇列的 provider 提醒（SHT-R72）；拍完、
+ * 還沒進佇列的流程（相簿、編修、選項次）離頁仍會先提示。
  *
  * 任務未開始時不顯示拍照，計畫封存、完成或取消後唯讀（FEV-R09）；後端仍會覆核。
  */
@@ -183,10 +186,6 @@ export default function EvidenceSection({
   const cameraInput = useRef<HTMLInputElement | null>(null)
   const libraryInput = useRef<HTMLInputElement | null>(null)
   const pendingTarget = useRef<CaptureTarget | null>(null)
-  // 每張上傳各自保存來源；重試與逆序成功不會借用另一張的歸屬。
-  const uploadedTarget = useRef(
-    new Map<string, { target: CaptureTarget; originTarget: CaptureTarget }>(),
-  )
   const [coverage, setCoverage] = useState<Coverage | null>(null)
   const [photos, setPhotos] = useState<FieldPhoto[]>([])
   useEffect(() => {
@@ -208,13 +207,11 @@ export default function EvidenceSection({
   const photoReadSeq = useRef(0)
   const currentTask = useRef<string | null>(null)
   useLayoutEffect(() => {
-    const targets = uploadedTarget.current
     currentTask.current = taskId
     return () => {
       // FEV-R04：舊任務的異動完成後，不得啟動過時重讀或污染新回饋。
       currentTask.current = null
       photoReadSeq.current += 1
-      targets.clear()
     }
   }, [taskId])
   const [view, setView] = useState<View>({ kind: 'home' })
@@ -277,22 +274,21 @@ export default function EvidenceSection({
   const queue = useUploadQueue(
     taskId,
     useCallback(
-      (localId: string) => {
+      (_localId: string, entry: UploadEntry) => {
         if (currentTask.current !== taskId) return
         setMessage({ variant: 'success', text: '照片已上傳。' })
-        const uploaded = uploadedTarget.current.get(localId)
-        if (uploaded) {
-          onUploadSuccess?.(uploaded.target, uploaded.originTarget)
-          uploadedTarget.current.delete(localId)
-        }
+        // 歸屬跟著佇列裡的那一筆，離開再回來也不會遺失或借用別張的。
+        onUploadSuccess?.(entry.target, entry.origin)
         void refresh()
       },
       [onUploadSuccess, refresh, taskId],
     ),
   )
 
+  // 已進佇列的照片不算：佇列屬現場層級，站內離頁不問、上傳繼續，只有
+  // 關閉分頁或重新整理才由佇列的 provider 提醒（SHT-R72、FEV-R08）。
+  // 這裡只管還沒進佇列的拍照流程與未儲存的修改。
   const dirtyKind =
-    queue.uploads.length > 0 ||
     view.kind === 'album' ||
     view.kind === 'opening' ||
     view.kind === 'editor' ||
@@ -506,19 +502,12 @@ export default function EvidenceSection({
     }
     const origin = pendingTarget.current ?? target
     const uploadId = newIdempotencyKey()
-    uploadedTarget.current.set(uploadId, {
-      target,
-      originTarget: {
-        itemId: origin.itemId,
-        pointIds: [...origin.pointIds],
-        overview: origin.overview,
-      },
-    })
     // 同一個請求物件（同鍵、同檔）會被送出所有嘗試與手動重送。
     queue.enqueue({
       itemTitle: item.title,
       targetText,
       previewUrl: processed.previewUrl,
+      origin,
       request: {
         key: uploadId,
         file: processed.blob,
@@ -681,7 +670,6 @@ export default function EvidenceSection({
             <UploadList
               canResend={canCapture}
               onAbandon={(localId) => {
-                uploadedTarget.current.delete(localId)
                 queue.abandon(localId)
                 setFocusHome((value) => value + 1)
               }}
@@ -734,7 +722,6 @@ export default function EvidenceSection({
             <UploadList
               canResend={canCapture}
               onAbandon={(localId) => {
-                uploadedTarget.current.delete(localId)
                 queue.abandon(localId)
                 setFocusHome((value) => value + 1)
               }}
@@ -815,12 +802,8 @@ export default function EvidenceSection({
                 overview: view.target.overview,
                 pointIds: view.target.pointIds,
               }}
-              onReady={(draft, target) => {
-                uploadedTarget.current.set(draft.request.key, {
-                  target,
-                  originTarget: view.target,
-                })
-                queue.enqueue(draft)
+              onReady={(draft) => {
+                queue.enqueue({ ...draft, origin: view.target })
               }}
               onDone={(queued) =>
                 goHome(
@@ -1037,7 +1020,6 @@ export default function EvidenceSection({
             <UploadList
               canResend={canCapture}
               onAbandon={(localId) => {
-                uploadedTarget.current.delete(localId)
                 queue.abandon(localId)
                 setFocusHome((value) => value + 1)
               }}
@@ -1093,12 +1075,8 @@ export default function EvidenceSection({
       {/* 守衛與檔案選擇器放在最外層，各步驟切換時不會被重建。 */}
       {!onUnsavedChange && (
         <LeaveGuard
-          active={view.kind !== 'home' || queue.uploads.length > 0}
-          kind={
-            queue.uploads.length > 0 || view.kind !== 'modify'
-              ? 'upload'
-              : 'edit'
-          }
+          active={view.kind !== 'home'}
+          kind={view.kind !== 'modify' ? 'upload' : 'edit'}
         />
       )}
       <input
