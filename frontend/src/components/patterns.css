@@ -1,5 +1,8 @@
 /* B1 以同一份 DOM 保留資料與控制語意，不複製桌機／手機的互動狀態。 */
 .data-table-container {
+  /* 放在 grid／flex 裡時，不讓表格的最小內容寬度撐開外層（整頁橫捲）。 */
+  min-width: 0;
+  max-width: 100%;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-bg-surface);
@@ -87,7 +90,8 @@
   grid-auto-columns: max-content;
   justify-content: end;
   gap: var(--space-2);
-  align-items: center;
+  /* 同列控制項上下緣一致（UDS-R42 第 5 條）：主要 48、其餘跟著拉到同高。 */
+  align-items: stretch;
   background: var(--color-bg-surface);
 }
 .bottom-bar[hidden] {
@@ -245,4 +249,161 @@
 
 .segmented-filter .button-content {
   gap: var(--space-1);
+}
+
+/* ---- v0.8.0（T2）：底部列的說明行、三個操作與側欄版 ---- */
+
+/* 輸入欄被鍵盤或底部列蓋住時，捲動與焦點都留出列高（UDS-R42 第 1 條）。
+   --field-action-bar-height 只在 BottomBar 掛載時存在，沒有列就是 0。 */
+:root {
+  scroll-padding-block-end: calc(
+    var(--field-action-bar-height, 0px) + var(--space-4)
+  );
+}
+
+.bottom-bar-note {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  line-height: 1.4;
+}
+
+@media (min-width: 40.0625rem) {
+  .bottom-bar[data-has-note] {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .bottom-bar[data-has-note] > .bottom-bar-note {
+    flex: 1 0 100%;
+    text-align: end;
+  }
+  /* 側欄版：動作垂直排列、每顆全寬，主要鈕在最後（UDS-R24 的順序）。 */
+  .bottom-bar[data-stacked] {
+    display: grid;
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
+    padding: var(--space-4);
+  }
+  .bottom-bar[data-stacked] > .bottom-bar-note {
+    text-align: start;
+  }
+  .bottom-bar[data-stacked] > .btn {
+    width: 100%;
+  }
+  /* 側欄由上往下：主要鈕在最上面、說明行在最下面（與示範頁相同）；
+     DOM 與 Tab 順序仍是退出類在前、主要鈕最後（UDS-R24），只調視覺順序。 */
+  .bottom-bar[data-stacked] > :nth-last-child(1) {
+    order: 1;
+  }
+  .bottom-bar[data-stacked] > :nth-last-child(2) {
+    order: 2;
+  }
+  .bottom-bar[data-stacked] > :nth-last-child(3) {
+    order: 3;
+  }
+  .bottom-bar[data-stacked] > :nth-last-child(4) {
+    order: 4;
+  }
+}
+
+@media (max-width: 40rem) {
+  .bottom-bar > .bottom-bar-note {
+    grid-column: 1 / -1;
+  }
+  /* 三個操作：退出類兩顆並排，主要鈕自成一行、仍是最後一顆。 */
+  .bottom-bar[data-actions='3'] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .bottom-bar[data-actions='3'] > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---- v0.8.0（T2）：成對清單——電腦表格、手機列卡 ---- */
+
+.data-table .data-table-value {
+  min-width: 0;
+}
+
+.data-table-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+}
+.data-table-actions > * {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 40rem) {
+  /* 列卡：名稱、副行、一排標籤與狀態、下一步、動作。用 flex 換行加 order，
+     同一區可以有多個欄位（類型、系統、負責人三枚標籤並排）。 */
+  .data-table[data-card-layout] tr:not(.data-table-detail) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+    padding: var(--space-3) var(--space-4);
+  }
+  .data-table[data-card-layout] td[data-card-area] {
+    display: block;
+    flex: 0 0 auto;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+  }
+  .data-table[data-card-layout] td[data-card-area]::before {
+    content: none;
+  }
+  .data-table[data-card-layout] td[data-card-area='title'] {
+    flex: 1 0 100%;
+    order: 1;
+    font-weight: 700;
+  }
+  .data-table[data-card-layout] td[data-card-area='meta'] {
+    flex: 1 0 100%;
+    order: 2;
+    margin-top: calc(-1 * var(--space-1));
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-small);
+  }
+  .data-table[data-card-layout] td[data-card-area='tags'] {
+    order: 3;
+  }
+  .data-table[data-card-layout] td[data-card-area='status'] {
+    order: 4;
+  }
+  .data-table[data-card-layout] td[data-card-area='note'] {
+    flex: 1 0 100%;
+    order: 5;
+    font-size: var(--font-size-small);
+  }
+  .data-table[data-card-layout] td[data-card-area='action'] {
+    flex: 1 0 100%;
+    order: 6;
+  }
+  .data-table[data-card-layout] td[data-card-area='action'] .data-table-value {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .data-table[data-card-layout]
+    td[data-card-area='action']
+    .data-table-value
+    > * {
+    flex: 1 1 0;
+  }
+  .data-table[data-card-layout] td[data-card-area='tags'] .data-table-value,
+  .data-table[data-card-layout] td[data-card-area='status'] .data-table-value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .data-table[data-card-layout] td[data-card-area='hidden'],
+  .data-table[data-card-layout] td[data-card-area][data-empty] {
+    display: none;
+  }
 }

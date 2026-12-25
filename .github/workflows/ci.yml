@@ -398,6 +398,15 @@ jobs:
       - run: make setup
       - run: npm --prefix demo ci
       - run: cd demo && npx playwright install --with-deps chrome
+      # UDS-R42／UDS-AC41：共用元件的版面自動量測。先自我測試（反例必須被抓到），
+      # 再對元件展示頁跑 1440／375／360 × 淺深色 × 四種資料集；違規就讓整個 job 失敗。
+      - name: Layout audit of shared components
+        run: |
+          cd frontend
+          node scripts/layout-audit/selftest.mjs
+          node scripts/layout-audit/run.mjs
+        env:
+          LAYOUT_AUDIT_OUT: ${{ runner.temp }}/layout-audit
       - name: Real-backend photo corrections and field feedback
         run: demo/scripts/run-photo-corrections-e2e.sh
         env:

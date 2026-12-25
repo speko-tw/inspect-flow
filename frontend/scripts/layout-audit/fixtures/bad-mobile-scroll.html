@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <style>
+      body {
+        margin: 16px;
+        font: 16px/1.5 sans-serif;
+      }
+      /* 反例：手機寬度下仍用 900px 寬的表格，靠橫向捲動 */
+      .wrap {
+        overflow-x: auto;
+      }
+      table {
+        width: 900px;
+        border-collapse: collapse;
+      }
+      td,
+      th {
+        padding: 8px;
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>分項名稱</th>
+            <th>類型</th>
+            <th>系統</th>
+            <th>負責人</th>
+            <th>狀態</th>
+            <th>下一步</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>防振吊架安裝</td>
+            <td>施工</td>
+            <td>空調系統</td>
+            <td>阿偉</td>
+            <td>進行中</td>
+            <td>現場還有兩項沒填齊</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </body>
+</html>

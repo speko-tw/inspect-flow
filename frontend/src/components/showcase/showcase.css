@@ -1,0 +1,88 @@
+/* 展示頁自己的外框：模擬正式頁的內容寬與左右內距，不屬於任何元件。 */
+.showcase-page {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: var(--space-4);
+}
+
+@media (min-width: 40.0625rem) {
+  .showcase-page {
+    padding: var(--space-6) var(--space-8);
+  }
+}
+
+.showcase-page > h1 {
+  margin: 0 0 var(--space-2);
+}
+
+.showcase-group {
+  display: grid;
+  gap: var(--space-4);
+  margin-block: var(--space-8);
+  padding-top: var(--space-4);
+  border-top: 2px solid var(--color-border);
+}
+
+.showcase-group > h2 {
+  margin: 0;
+}
+
+.showcase-state {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.showcase-state > h3 {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.showcase-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* 展示頁把所有元件放在同一頁，底部列改為一般文流；真正的 sticky 行為
+   在 ?c=sticky 的獨立頁驗證。 */
+[data-showcase-static] .bottom-bar[data-bottom-bar] {
+  position: static;
+}
+
+.showcase-sub {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.showcase-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.showcase-fieldset legend {
+  margin-bottom: var(--space-label);
+  padding: 0;
+  font-weight: 700;
+}
+
+.showcase-required {
+  color: var(--color-status-danger);
+}
+
+.showcase-sub {
+  font-weight: 400;
+}
+
+@media (min-width: 40.0625rem) {
+  .showcase-col-name {
+    width: 34%;
+  }
+}

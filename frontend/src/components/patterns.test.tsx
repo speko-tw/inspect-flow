@@ -292,7 +292,7 @@ describe('BottomBar', () => {
     )
     root.style.removeProperty('--field-action-bar-height')
   })
-  it.each([true, false])('第三顆操作只在 DEV=%s 提示，不中斷畫面', (dev) => {
+  it.each([true, false])('第四顆操作只在 DEV=%s 提示，不中斷畫面', (dev) => {
     vi.stubEnv('DEV', dev)
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     render(
@@ -300,12 +300,44 @@ describe('BottomBar', () => {
         <button>一</button>
         <button>二</button>
         <button>三</button>
+        <button>四</button>
       </BottomBar>,
     )
-    expect(screen.getAllByRole('button')).toHaveLength(3)
+    expect(screen.getAllByRole('button')).toHaveLength(4)
     expect(error).toHaveBeenCalledTimes(dev ? 1 : 0)
-    if (dev) expect(error).toHaveBeenCalledWith('BottomBar 至多提供兩個操作')
+    if (dev) expect(error).toHaveBeenCalledWith('BottomBar 至多提供三個操作')
     vi.unstubAllEnvs()
+  })
+
+  it('三個操作是合法配置，不提示也標出操作數', () => {
+    vi.stubEnv('DEV', true)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(
+      <BottomBar aria-label="開單操作">
+        <button>取消</button>
+        <button>先存草稿</button>
+        <button>建立並派出</button>
+      </BottomBar>,
+    )
+    expect(error).not.toHaveBeenCalled()
+    expect(screen.getByRole('group', { name: '開單操作' })).toHaveAttribute(
+      'data-actions',
+      '3',
+    )
+    vi.unstubAllEnvs()
+  })
+
+  it('說明行以 aria-describedby 關聯整組操作，且不算進操作數', () => {
+    render(
+      <BottomBar aria-label="開單操作" note="將建立 3 張查驗單" stacked>
+        <button>先存草稿</button>
+        <button>建立並派出</button>
+      </BottomBar>,
+    )
+    const bar = screen.getByRole('group', { name: '開單操作' })
+    expect(bar).toHaveAttribute('data-actions', '2')
+    expect(bar).toHaveAttribute('data-stacked', 'true')
+    expect(bar).toHaveAccessibleDescription('將建立 3 張查驗單')
   })
 })
 
