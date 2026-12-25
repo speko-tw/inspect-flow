@@ -180,3 +180,10 @@ UDS-R40／AC39 不屬 #1003 的批次，由 #1007 單獨一個 PR 落地：新�
 | 5：窄寬度導覽方向鈕 | `frontend/src/layout/AppHeader.tsx`、`frontend/src/styles/g7-shell.css` | `frontend/src/layout/AppHeader.test.tsx` 驗點擊捲動、兩端停用、原生捲動／resize 同步、無溢出隱藏與鎖定不新增操作；瀏覽器驗 44px 命中、鍵盤 Enter／空白、目前頁籤可見與不溢出（UDS-AC18、UDS-R39）。Safari 依鍵盤設定使用 Option+Tab 移焦，與原生按鈕對照校準。 |
 
 表中檔名未重列目錄者與同列來源檔同目錄。此表是本單改動與驗證的對照，不表示尚未執行的驗收已通過；實跑命令、退出碼、截圖及 NOT_RUN 另記工作單回報。
+
+
+## v0.8.0 對照（#1302）
+
+歷史任務不改寫。v0.8.0 的詞庫與導覽改名、UDS-R20 的表單頁、UDS-R41 的判定鈕與設計元件補件（可點計數卡、系統×類型矩陣、精靈區段、狀態句列、危險區、`Notice` warning、`BottomBar` 三操作）由 [`inspection-sheet` 計畫](../inspection-sheet/plan.md)的 T2（設計元件補件）與 T4（殼層與詞庫）承接。
+
+- 範圍變更（#1302，v0.8.0）：新增本節 — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)
