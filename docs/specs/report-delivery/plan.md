@@ -44,7 +44,7 @@ T3 透過 `report.name` 與 `report.text_fields` 將本報告文字提供給 Rep
 ### 前置與波次
 
 - **波 0（本 PR）**：報告規格；須在意圖 PR（KD-82～KD-87）合併後、v0.7.7 發布後才可合併；查驗單總規格（`docs/specs/inspection-sheet/spec.md`）合併前，本規格只引用該路徑。
-- **波 1（可與第 2 批同時進行）**：不依賴開單畫面與查驗單新資料，只依賴報告自己的表：B0 可立即開工且須先於資料線 T6 合併；B2、B5、F1、F3、F4 可先用契約範例檔與測試資料庫開工；B1（M3）須排在資料線 M2 之後合併，其餘後端 PR 隨 B1 合併。
+- **波 1（可與第 2 批同時進行）**：不依賴開單畫面與查驗單新資料，只依賴報告自己的表：B2、B5、F1、F3、F4 可先用契約範例檔與測試資料庫開工；B1（M3）須排在資料線 M2 之後合併，其餘後端 PR 隨 B1 合併。
 - **波 2（等甲線的查驗單結構 PR 合併後）**：需要查驗單新欄位（類型、系統、時機、實際檢查日、位置樓層、進料與測試欄、缺失一處一筆）：B3、B4a～B4c、F2；B7 最後。
 - **波 3（整合）**：把報告章節接上一條故事 e2e、五種身分直接打 API、手機尺寸；人工試用。
 
@@ -52,8 +52,7 @@ T3 透過 `report.name` 與 `report.text_fields` 將本報告文字提供給 Rep
 
 | PR | 內容 | 大小 | 相依 | 對應 AC |
 |---|---|---|---|---|
-| B0 | 升級前置：`fold_document_numbers_into_sequences`（純 SQL／Python，不依賴應用程式模型）與其測試（手改編號後清空系列不再被配出相同號碼）；資料線 T6（M2）呼叫它，所以須先合併 | S | 無 | AC52 |
-| B1 | 報告線 M3：`reports` 六欄、`report_events`、`report_batch_requests`、`projects` 兩欄，只加欄與新表，不 drop 報告表；報告域八張表的資料列由資料線 M2 先刪除（RPT-R43），保護閘門與「有資料的 v0.7.7 資料庫」升級測試也由資料線的 M0／M2 提供，B1 補報告面的逐表核對 | M | B0；資料線 M2（先合併）；同一升級窗口 | AC52 |
+| B1 | 報告線 M3：`reports` 六欄、`report_events`、`projects` 兩欄，只加欄與新表，不 drop 報告表；報告域八張表的資料列由資料線 T6（M2）先刪除，M2 並先把所有系列編號併入 `report_sequences`（RPT-R43）；保護閘門與「有資料的 v0.7.7 資料庫」升級測試由資料線 T0／T5／T6 提供，B1 補報告面的逐表核對 | M | 資料線 T6（M2，先合併）；同一升級窗口 | AC52 |
 | B2 | 版次與送出：字母與送出次數推導與重驗（以快照值比對）、登記事件與作廢登記 API、更正流程（`previous_sent`）、事件表讀取 API、清單改每系列一列、歷史 API、稽核事件。`revision_label`、`revision_letter`、`is_current` 先保留為 `letter`／`lifecycle` 的過渡別名（舊報告頁還在讀），`report_references.py` 改讀 `letter`；別名到 B7 才刪 | M-L | B1 | AC38～AC43、AC54 |
 | B3 | 收錄來源：來源 API 篩選與回應改為查驗單、整張展開、批次建立（依系統與類型各做一份，header `Idempotency-Key`）、重複與混類型提醒、移除計畫層欄位與篩選；作廢接點三個函式 `report_refs_for_tasks`、`lock_open_reports_for_task`、`detach_task_from_open_reports`（查驗單的作廢與清單任務只呼叫，不重寫）；雜湊來源的來源面調整 | M-L | B1；甲線查驗單結構 | AC01、AC04、AC25、AC50、AC51 |
 | B4a | 快照格式 2：view model 鍵、`scoped_revision_hash` 輸入、fixture、版號 1→2（**唯一改版號的 PR**） | M | B1；B3 | AC49 |
@@ -69,8 +68,9 @@ T3 透過 `report.name` 與 `report.text_fields` 將本報告文字提供給 Rep
 
 - **同一發版窗口**：B3 的雜湊來源調整、B4a、B4b、B4c 必須在 v0.8.0 發版前全部合併；格式版號只在 B4a 改（資料線與其他線都不升版號），其餘 PR 只更新 `backend/tests/fixtures/report_snapshot_format.json` 的內容。之後任何改列印或快照的 PR，都會讓所有待核發預覽再失效一次，所以要在業主開始實際使用前併完。
 - **檔案責任**：B2 擁有 `report_state.py`、`report_issuance.py`、`report_numbering.py`、新增的 `report_events.py` 與其 API；B3 擁有 `report_selection.py`、`api/v1/report_preview.py` 與新增的 expand／batch 模組；`api/v1/report_records.py` 的清單與詳情函式屬 B2、建立草稿函式屬 B3，後合併者 rebase。B4a～B4c 獨占 `report_view_model.py`、`report_docx*.py`、`report_form.py` 與快照 fixture，三者依序合併。migration 同一時間只有一支在審。
+- **資料線任務編號（查驗單計畫）**：T5a 零行為拆檔先於 T5（M1）、T6（M2）；作廢由 T9 呼叫 B3 的函式；T15 只把清單的 `report_refs` 改呼叫 `report_refs_for_tasks`，不重寫函式。批次建立的冪等表是 T6 建立的共用 `idempotency_requests`（`purpose = 'REPORT_BATCH_CREATE'`），B3 只使用。
 - **資料線 T6 的最小調整（CI 逐張綠的前提）**：T6 拿掉計畫層時，報告端只允許改這些檔：`backend/app/api/v1/report_preview.py`（移除 `plan_id` 查詢參數）、`backend/app/api/v1/report_selection.py`、`backend/app/services/report_generation.py`、`backend/app/services/report_view_model.py`、`backend/app/services/report_selection.py`，以及它們的測試與 `report_snapshot_format.json` 的值。內容限於：停止讀取計畫表、用查驗單欄位替換 `plan_name` 等來源；快照的 `plan_id`、`plan_name` 鍵與雜湊的 `plan_name` 以固定空值保留，不增刪鍵、不改雜湊輸入結構、不升版號，鍵的移除與格式 2 由 B4a 一次完成。其餘報告檔（`report_docx*`、`report_issuance`、`report_state`、`report_form`、`report_numbering`）T6 不碰。
-- **作廢接點分工**：三個報告端函式由 B3 提供；查驗單的作廢任務（T9）只呼叫它們，查驗單計畫的 T15 與本計畫 B3 重複的部分刪除，由 B3 承接。
+- **作廢接點分工**：三個報告端函式由 B3 提供；查驗單的作廢任務（T9）只呼叫它們（T9 依賴 B3，B3 依賴 T6）；`lock_open_reports_for_task` 若查驗單規格的作廢流程自己用 `lock_rows` 鎖報告列則可不呼叫，但兩者須遵守同一鎖序。
 - **鎖序**：全系統依 spec 的[鎖序](spec.md#lock-order)；作廢先鎖報告再鎖單。
 - **契約範例檔**：新增 `frontend/src/admin/reports/fixtures/report-v2-contract.json`，內容取自 spec 的 v0.8.0 API 契約範例；後端測試逐字比對實際回應，前端測試的資料取自它，兩邊對不上立刻失敗（沿用 `report-errors-contract.json` 的做法）。
 - **刪測試要記帳**：F2 取代舊挑選器與其測試，PR 說明逐檔列出由誰承接或規則已取消。保留的：不符合未收錄提醒元件（RPT-R03 仍允許取消項次）、報告樣板管理畫面與其測試。取消的：計畫篩選與其測試、`plan_id`／`plan_name` 相關斷言、`revision_label` 相關斷言。
@@ -160,7 +160,7 @@ snapshot 及 attempt 的歷史資料保留；取消時 snapshot 中的 Storage �
 | RPT-AC20～AC21 | Company 角色候選、報告照片引用與既有守門對照 spec 驗收條件。 |
 | RPT-AC38～AC44 | B2、B5 的 API 測試：字母與送出次數在更正、取消、登記事件與核發時的推導與重驗；登記事件的角色與狀態限制；每系列一列的清單與分頁；歷程頁權限與只增不改；預設樣板與起始號；契約範例檔逐字比對。 |
 | RPT-AC45～AC48 | B4b、B4c 以合成資料產製 DOCX 並轉 PDF，逐頁核對順序、表頭、六欄項次表、缺失與改善、照片頁、頁尾與檔名；預覽與正式檔頁數相同。 |
-| RPT-AC49～AC55 | B4a 的快照 fixture 比對與雜湊測試；B3 的展開、分組與作廢接點（含並行不死結測試）；B4b 的公司角色；B1 的有資料 v0.7.7 升級測試（SQLite 與 PostgreSQL）；文案檢查。 |
+| RPT-AC49～AC55 | B4a 的快照 fixture 比對與雜湊測試；B3 的展開、分組（含 `idempotency_requests` 冪等）與作廢接點（含並行不死結測試）；B4b 的公司角色；B1 的有資料 v0.7.7 升級測試（SQLite 與 PostgreSQL）；文案檢查。 |
 | RPT-AC22 | 逐角色驗收 RPT-R24 的列表／版本讀取、草稿編修與取消、產製／重試、樣板管理、核發、作廢及建立新版門檻；確認樣板管理權不授予報告內容讀取、拒絕操作無副作用，並保留 P3 前既有授權且不新增舊模組權限碼。 |
 | RPT-AC23 | 重複與並行產製注入、lease 過期回收測試；確認有效狀態轉移及失敗產物不可下載。 |
 | RPT-AC24 | 初版取消後以原編號建立新 series_id 的 REV.1，舊系列 tombstone 保留且不可恢復；並行保留同編號被拒；新版取消仍於原系列從 REV.2 遞增至 REV.3，確認編號保留及照片引用分別釋放。 |
