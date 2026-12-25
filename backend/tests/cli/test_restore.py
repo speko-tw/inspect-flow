@@ -1341,22 +1341,24 @@ def test_restore_verified_phase_recovery_is_reentrant(
     database, uploads, _ = target
     journal = _required_journal_path(database)
     real_unlink = Path.unlink
-    real_rollback = restore._rollback
+    real_write_json = restore._write_json
 
     def fail_to_remove_journal(self: Path, *args, **kwargs) -> None:
         if self == journal:
             raise OSError("process stopped after verified")
         real_unlink(self, *args, **kwargs)
 
-    def killed_before_rollback(*_args, **_kwargs) -> None:
-        raise KeyboardInterrupt("process killed before rollback")
+    def killed_before_phase_update(path: Path, value: dict) -> None:
+        if value.get("phase") == "rolling_back":
+            raise KeyboardInterrupt("process killed before rollback")
+        real_write_json(path, value)
 
     monkeypatch.setattr(Path, "unlink", fail_to_remove_journal)
-    monkeypatch.setattr(restore, "_rollback", killed_before_rollback)
+    monkeypatch.setattr(restore, "_write_json", killed_before_phase_update)
     with pytest.raises(KeyboardInterrupt):
         _run(backup_dir, target, confirm=True)
     monkeypatch.setattr(Path, "unlink", real_unlink)
-    monkeypatch.setattr(restore, "_rollback", real_rollback)
+    monkeypatch.setattr(restore, "_write_json", real_write_json)
     assert json.loads(journal.read_text())["phase"] == "verified"
 
     real_write = restore._write_json
@@ -1600,3 +1602,80 @@ def test_proc_locks_waiter_lines_are_not_misread(
     fake.content = f"{other}\n{holder}\n"
     with pytest.raises(OpsError, match="核心檔案鎖"):
         restore._open_file_probe({data})
+
+
+def test_restore_rollback_after_verified_phase_is_reentrant(
+    backup_dir: Path,
+    target: tuple[Path, Path, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """已驗證後外部紀錄寫入失敗（磁碟滿）而開始復原，復原又在中途被
+    中止：journal 已改成 rolling_back，再 --confirm 必須能完成復原。"""
+    database, uploads, prior_database = target
+    journal = _required_journal_path(database)
+    real_write = restore._write_json
+    failed = False
+
+    def record_write_fails_after_verified(path: Path, value: dict) -> None:
+        nonlocal failed
+        if (
+            not failed
+            and value.get("phase") == "verified"
+            and str(path) == value.get("record")
+        ):
+            failed = True
+            raise OSError(28, "No space left on device")
+        real_write(path, value)
+
+    def stop_after_first_restore(phase: str) -> None:
+        if phase == "rollback_after_restore_0":
+            raise KeyboardInterrupt("process stopped during rollback")
+
+    monkeypatch.setattr(
+        restore, "_write_json", record_write_fails_after_verified
+    )
+    with pytest.raises(KeyboardInterrupt):
+        _run(backup_dir, target, confirm=True, hook=stop_after_first_restore)
+    monkeypatch.setattr(restore, "_write_json", real_write)
+    assert failed
+    assert json.loads(journal.read_text())["phase"] == "rolling_back"
+
+    recovered = _run(backup_dir, target, confirm=True)
+    assert recovered["status"] == "ROLLED_BACK"
+    assert database.read_bytes() == prior_database
+    assert (uploads / "prior.bin").read_bytes() == b"old upload"
+    assert not journal.exists()
+
+    assert _run(backup_dir, target, confirm=True)["status"] == "RESTORED"
+
+
+def test_restore_keeps_verified_result_when_phase_update_fails(
+    backup_dir: Path,
+    target: tuple[Path, Path, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """標示 rolling_back 失敗時不開始復原：資料維持完整的還原結果，
+    journal 仍是 verified，下次 --confirm 驗證後完成。"""
+    database, uploads, prior_database = target
+    journal = _required_journal_path(database)
+    real_write = restore._write_json
+
+    def fail_record_then_phase(path: Path, value: dict) -> None:
+        if value.get("phase") == "verified" and str(path) == value.get(
+            "record"
+        ):
+            raise OSError(28, "No space left on device")
+        if value.get("phase") == "rolling_back":
+            raise OSError(28, "No space left on device")
+        real_write(path, value)
+
+    monkeypatch.setattr(restore, "_write_json", fail_record_then_phase)
+    with pytest.raises(OSError):
+        _run(backup_dir, target, confirm=True)
+    monkeypatch.setattr(restore, "_write_json", real_write)
+    assert json.loads(journal.read_text())["phase"] == "verified"
+    assert database.read_bytes() != prior_database
+    assert not (uploads / "prior.bin").exists()
+
+    assert _run(backup_dir, target, confirm=True)["status"] == "RECOVERED"
+    assert not journal.exists()

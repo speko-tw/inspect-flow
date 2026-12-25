@@ -1117,6 +1117,13 @@ def run_restore(
                     "warnings": warnings,
                 }
             except BaseException:
+                if journal["phase"] == "verified":
+                    # 復原一旦開始，journal 就不能再標示為已驗證：否則
+                    # 復原中途被中止，下次 --confirm 會把半復原的資料
+                    # 當成已驗證的還原去檢查而永遠失敗。寫不進去就維持
+                    # 已驗證狀態並結束，資料仍是完整的還原結果。
+                    journal["phase"] = "rolling_back"
+                    _write_json(journal_path, journal)
                 _rollback(journal, _hook)
                 journal["status"] = "rolled_back"
                 journal["finished_at"] = datetime.now(UTC).isoformat()
