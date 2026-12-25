@@ -137,6 +137,15 @@ describe('示範資料的涵蓋面', () => {
       has_sheets: false,
     })
     expect(summary.matrix.rows).toEqual([])
+    expect(summary.primary_step).toBe('add_inspection_items')
+    expect(summary.next_steps.map((step) => step.code)).toEqual([
+      'add_members',
+      'add_inspection_items',
+      'create_tasks',
+      'dispatch_draft_tasks',
+      'complete_reinspection',
+      'create_report',
+    ])
     expect((await fieldApi.list()).items).toEqual([])
   })
 

@@ -379,6 +379,51 @@ class CaptureSource(StrEnum):
     LIBRARY = "library"
 
 
+class NextStepCode(StrEnum):
+    """概況的下一步代碼，依序即優先序（ADM-R89；`create_plan` 已撤回）。"""
+
+    ADD_MEMBERS = "add_members"
+    ADD_INSPECTION_ITEMS = "add_inspection_items"
+    CREATE_TASKS = "create_tasks"
+    DISPATCH_DRAFT_TASKS = "dispatch_draft_tasks"
+    COMPLETE_REINSPECTION = "complete_reinspection"
+    CREATE_REPORT = "create_report"
+
+
+class LayerCorner(StrEnum):
+    """照片標示圖層的角落。"""
+
+    BOTTOM_LEFT = "bottom_left"
+    BOTTOM_RIGHT = "bottom_right"
+    TOP_LEFT = "top_left"
+    TOP_RIGHT = "top_right"
+
+
+class LayerSize(StrEnum):
+    """照片標示圖層的大小。"""
+
+    SMALL = "small"
+    MEDIUM = "medium"
+    LARGE = "large"
+
+
+class LayerStyle(StrEnum):
+    """照片標示圖層的樣式。"""
+
+    DARK = "dark"
+    OUTLINE = "outline"
+    PAPER = "paper"
+
+
+class RenderState(StrEnum):
+    """照片標示實際合成的狀態。"""
+
+    APPLIED = "applied"
+    FALLBACK_SMALL = "fallback_small"
+    OMITTED_TOO_SMALL = "omitted_too_small"
+    DISABLED = "disabled"
+
+
 class IntakeNote(StrEnum):
     """進貨統計的固定說明代碼。"""
 
@@ -1038,6 +1083,8 @@ class ResultOut(Wire):
     revision: StrictInt
     filled_by: Identity
     judged_by: Identity
+    # 填寫者是不是目前使用者（取代舊的 `recorded_by.is_me`）。
+    filled_by_me: StrictBool
     updated_at: WireUtc
     voided_at: WireUtc | None
     void_reason: str | None
@@ -1367,10 +1414,74 @@ class FollowUpPhotoForm(Wire):
     caption: Annotated[str, Field(max_length=500)] | None = None
 
 
+class StoredLayer(Wire):
+    """後端保存的完整標示圖層設定。"""
+
+    enabled: StrictBool
+    corner: LayerCorner
+    offset_x: float
+    offset_y: float
+    size: LayerSize
+    style: LayerStyle
+    border: StrictBool
+    overrides: dict[str, str]
+
+
+class LayerLabels(Wire):
+    """解析後的標示文字。"""
+
+    project_name: str | None
+    item_title: str | None
+    location: str | None
+    uploader_name: str | None
+    uploaded_at: str | None
+    captured_at: str | None
+
+
+class LayerRender(Wire):
+    """標示實際合成的結果摘要；舊資料可能為空。"""
+
+    render_state: RenderState | None
+    effective_size: LayerSize | None
+
+
+class PhotoVariant(Wire):
+    """一個版本（現場版或內業版）的影像摘要。"""
+
+    width: StrictInt
+    height: StrictInt
+    byte_size: StrictInt
+    sha256: str
+
+
+class PhotoVariants(Wire):
+    """現場版與內業版。"""
+
+    field: PhotoVariant
+    office: PhotoVariant
+
+
 class FollowUpPhotoReceipt(Wire):
-    """改善照片上傳收據；登記改善時以 `photo_ids` 綁定。"""
+    """改善照片上傳收據，形狀沿用現有照片上傳的回應（FEV）。
+
+    登記改善時以 `photo_ids`（這裡的 `id`）綁定。
+    """
 
     id: Uuid
+    task_id: Uuid
+    item_id: Uuid
+    is_overview: StrictBool
+    point_ids: list[Uuid]
+    caption: str | None
+    captured_at: str | None
+    uploaded_at: WireUtc
+    image_version: str | None
+    capture_source: CaptureSource | None
+    label_timezone: str
+    layer: StoredLayer
+    labels: LayerLabels
+    layer_render: LayerRender
+    variants: PhotoVariants
 
 
 # --------------------------------------------------------------------
@@ -1729,6 +1840,14 @@ class SummaryReports(Wire):
     latest: LatestReport | None
 
 
+class NextStep(Wire):
+    """概況的一個下一步；`pending` 與計數規則見 ADM-R89。"""
+
+    code: NextStepCode
+    count: StrictInt
+    pending: StrictBool
+
+
 class Onboarding(Wire):
     """沒有檢查表也沒有單時的「開始使用」三步。"""
 
@@ -1738,7 +1857,8 @@ class Onboarding(Wire):
 
 
 class WorkflowSummary(Wire):
-    """專案概況（重寫）；撤回 `plan_count` 與 `create_plan` 步驟。"""
+    """專案概況（重寫）；撤回 `plan_count` 與 `create_plan` 步驟，
+    保留 `next_steps` 與 `primary_step`（ADM-R89）。"""
 
     project: SummaryProject
     can_update_companies: StrictBool
@@ -1755,6 +1875,10 @@ class WorkflowSummary(Wire):
     draft_count: StrictInt | None
     reports: SummaryReports
     onboarding: Onboarding
+    # ADM-R89：依序列出六個下一步；`primary_step` 是第一個 pending，
+    # 全部完成時為 null（畫面顯示「等現場填寫」）。
+    next_steps: list[NextStep]
+    primary_step: NextStepCode | None
 
 
 class IntakeQuantityQuery(Wire):

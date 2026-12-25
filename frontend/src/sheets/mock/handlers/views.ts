@@ -5,6 +5,7 @@ import type {
   FieldSheet,
   FieldView,
   InspectionType,
+  NextStep,
   SheetDetail,
 } from '../../types'
 import {
@@ -122,6 +123,42 @@ export const views = {
     const codes = Object.entries(PERMISSIONS)
       .filter(([name]) => atLeast(role, name as typeof role))
       .flatMap(([, list]) => list)
+    const activeChecklists = world.checklists.filter((item) => item.is_active)
+    const drafts = live.filter((sheet) => sheet.status === 'DRAFT').length
+    const reportable = live.filter(
+      (sheet) =>
+        sheet.status === 'COMPLETED' &&
+        liveReports(world.reports.get(sheet.id)).length === 0,
+    ).length
+    // ADM-R89：六個下一步依序列出；create_tasks 只在專案還沒有任何單時。
+    const allSheets = world.sheets.filter(
+      (sheet) => sheet.status !== 'CANCELLED',
+    )
+    const nextSteps: NextStep[] = [
+      {
+        code: 'add_members',
+        count: world.people.length,
+        pending: world.people.length === 0,
+      },
+      {
+        code: 'add_inspection_items',
+        count: activeChecklists.length,
+        pending: activeChecklists.length === 0,
+      },
+      {
+        code: 'create_tasks',
+        count: engineer ? allSheets.length : 0,
+        pending:
+          engineer && activeChecklists.length > 0 && allSheets.length === 0,
+      },
+      {
+        code: 'dispatch_draft_tasks',
+        count: drafts,
+        pending: drafts > 0,
+      },
+      { code: 'complete_reinspection', count: 0, pending: false },
+      { code: 'create_report', count: reportable, pending: reportable > 0 },
+    ]
     return {
       data: {
         project: {
@@ -204,6 +241,8 @@ export const views = {
               }
             : null,
         },
+        next_steps: nextSteps,
+        primary_step: nextSteps.find((step) => step.pending)?.code ?? null,
         onboarding: {
           has_members: world.people.length > 1,
           has_checklists: world.checklists.length > 0,

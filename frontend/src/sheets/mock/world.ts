@@ -536,6 +536,7 @@ export function fillSheet(
         revision: 1,
         filled_by: who,
         judged_by: who,
+        filled_by_me: (plan.by ?? filledBy).id === world.people[0].id,
         updated_at: isoOffset(world, -8),
         voided_at: null,
         void_reason: null,

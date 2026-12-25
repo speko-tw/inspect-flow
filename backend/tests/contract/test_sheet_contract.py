@@ -100,6 +100,8 @@ def _type_string(schema: dict[str, Any], defs: dict[str, Any]) -> str:
         }.get(schema.get("format", ""), "string")
     if kind == "integer":
         return "int"
+    if kind == "number":
+        return "number"
     if kind == "boolean":
         return "bool"
     if kind == "array":
@@ -154,6 +156,7 @@ def _ts_type(type_string: str) -> str:
         "utc": "string",
         "decimal": "string",
         "int": "number",
+        "number": "number",
         "bool": "boolean",
         "any": "unknown",
         "record": "Record<string, unknown>",

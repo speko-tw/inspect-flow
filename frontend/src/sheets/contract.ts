@@ -3,7 +3,7 @@
 // 型別、形狀與端點表由後端 schema 產生（contract.generated.ts），這裡只放
 // 驗證邏輯。形狀用簡短字串描述一個欄位：
 //
-//   原始型別  string／int／bool／uuid／date／utc／decimal／any／record
+//   原始型別  string／int／number／bool／uuid／date／utc／decimal／any／record
 //   引用      其他模型或列舉的名稱（例如 `Sheet`、`InspectionType`）
 //   陣列      在後面加 `[]`（例如 `Sheet[]`）
 //   可空與聯集  用 `|` 串接（例如 `string|null`、`record|string[]|null`）
@@ -59,6 +59,10 @@ function matchPrimitive(base: string, value: unknown): string | null {
       return typeof value === 'string' ? null : 'expected string'
     case 'int':
       return Number.isInteger(value) ? null : 'expected integer'
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value)
+        ? null
+        : 'expected number'
     case 'bool':
       return typeof value === 'boolean' ? null : 'expected boolean'
     case 'null':
@@ -95,6 +99,7 @@ function matchPrimitive(base: string, value: unknown): string | null {
 const PRIMITIVES = new Set([
   'string',
   'int',
+  'number',
   'bool',
   'null',
   'any',

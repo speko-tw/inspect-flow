@@ -48,6 +48,20 @@ export type InspectionType = (typeof InspectionType)[number]
 export const IntakeNote = ['NOT_INVENTORY'] as const
 export type IntakeNote = (typeof IntakeNote)[number]
 
+export const LayerCorner = [
+  'bottom_left',
+  'bottom_right',
+  'top_left',
+  'top_right',
+] as const
+export type LayerCorner = (typeof LayerCorner)[number]
+
+export const LayerSize = ['small', 'medium', 'large'] as const
+export type LayerSize = (typeof LayerSize)[number]
+
+export const LayerStyle = ['dark', 'outline', 'paper'] as const
+export type LayerStyle = (typeof LayerStyle)[number]
+
 export const ListSort = ['DEFAULT', 'BY_SYSTEM'] as const
 export type ListSort = (typeof ListSort)[number]
 
@@ -78,6 +92,16 @@ export type Method = (typeof Method)[number]
 export const NaKind = ['NONE', 'CANNOT_MEASURE'] as const
 export type NaKind = (typeof NaKind)[number]
 
+export const NextStepCode = [
+  'add_members',
+  'add_inspection_items',
+  'create_tasks',
+  'dispatch_draft_tasks',
+  'complete_reinspection',
+  'create_report',
+] as const
+export type NextStepCode = (typeof NextStepCode)[number]
+
 export const OpenMode = ['DRAFT', 'DISPATCH'] as const
 export type OpenMode = (typeof OpenMode)[number]
 
@@ -97,6 +121,14 @@ export const ProblemKind = [
   'end_before_start',
 ] as const
 export type ProblemKind = (typeof ProblemKind)[number]
+
+export const RenderState = [
+  'applied',
+  'fallback_small',
+  'omitted_too_small',
+  'disabled',
+] as const
+export type RenderState = (typeof RenderState)[number]
 
 export const ReportState = [
   'DRAFT',
@@ -155,14 +187,19 @@ export const enums: Record<string, readonly string[]> = {
   InReport,
   InspectionType,
   IntakeNote,
+  LayerCorner,
+  LayerSize,
+  LayerStyle,
   ListSort,
   ListView,
   Method,
   NaKind,
+  NextStepCode,
   OpenMode,
   Outcome,
   Phase,
   ProblemKind,
+  RenderState,
   ReportState,
   Severity,
   SheetAction,
@@ -662,6 +699,20 @@ export interface FollowUpPhotoForm {
 
 export interface FollowUpPhotoReceipt {
   id: string
+  task_id: string
+  item_id: string
+  is_overview: boolean
+  point_ids: string[]
+  caption: string | null
+  captured_at: string | null
+  uploaded_at: string
+  image_version: string | null
+  capture_source: CaptureSource | null
+  label_timezone: string
+  layer: StoredLayer
+  labels: LayerLabels
+  layer_render: LayerRender
+  variants: PhotoVariants
 }
 
 export interface Identity {
@@ -704,6 +755,20 @@ export interface LatestReport {
   id: string
   number: string
   issued_at: string
+}
+
+export interface LayerLabels {
+  project_name: string | null
+  item_title: string | null
+  location: string | null
+  uploader_name: string | null
+  uploaded_at: string | null
+  captured_at: string | null
+}
+
+export interface LayerRender {
+  render_state: RenderState | null
+  effective_size: LayerSize | null
 }
 
 export interface LocationInput {
@@ -765,6 +830,12 @@ export interface MeasurementValue {
 export interface MissingQtySheet {
   id: string
   name: string
+}
+
+export interface NextStep {
+  code: NextStepCode
+  count: number
+  pending: boolean
 }
 
 export interface NumericStandard {
@@ -877,6 +948,18 @@ export interface PhotoRef {
   captured_at: string | null
 }
 
+export interface PhotoVariant {
+  width: number
+  height: number
+  byte_size: number
+  sha256: string
+}
+
+export interface PhotoVariants {
+  field: PhotoVariant
+  office: PhotoVariant
+}
+
 export interface PointChange {
   point_id: string
   change: ChangeKind
@@ -956,6 +1039,7 @@ export interface ResultOut {
   revision: number
   filled_by: Identity
   judged_by: Identity
+  filled_by_me: boolean
   updated_at: string
   voided_at: string | null
   void_reason: string | null
@@ -1153,6 +1237,17 @@ export interface SheetStatsQuery {
   name_exact?: string | null
 }
 
+export interface StoredLayer {
+  enabled: boolean
+  corner: LayerCorner
+  offset_x: number
+  offset_y: number
+  size: LayerSize
+  style: LayerStyle
+  border: boolean
+  overrides: Record<string, unknown>
+}
+
 export interface SummaryCards {
   waiting: number
   deficiency_open: number
@@ -1277,6 +1372,8 @@ export interface WorkflowSummary {
   draft_count: number | null
   reports: SummaryReports
   onboarding: Onboarding
+  next_steps: NextStep[]
+  primary_step: NextStepCode | null
 }
 
 export interface ZoneBatchCreate {
@@ -1389,6 +1486,8 @@ export interface Models {
   IntakeQuantityQuery: IntakeQuantityQuery
   IntakeQuantityRow: IntakeQuantityRow
   LatestReport: LatestReport
+  LayerLabels: LayerLabels
+  LayerRender: LayerRender
   LocationInput: LocationInput
   MatrixCell: MatrixCell
   MatrixCells: MatrixCells
@@ -1399,6 +1498,7 @@ export interface Models {
   MeasurementInput: MeasurementInput
   MeasurementValue: MeasurementValue
   MissingQtySheet: MissingQtySheet
+  NextStep: NextStep
   NumericStandard: NumericStandard
   NumericStandardIn: NumericStandardIn
   Onboarding: Onboarding
@@ -1413,6 +1513,8 @@ export interface Models {
   PageQuery: PageQuery
   PersonRef: PersonRef
   PhotoRef: PhotoRef
+  PhotoVariant: PhotoVariant
+  PhotoVariants: PhotoVariants
   PointChange: PointChange
   PointFieldOut: PointFieldOut
   PointIn: PointIn
@@ -1439,6 +1541,7 @@ export interface Models {
   SheetPoint: SheetPoint
   SheetStats: SheetStats
   SheetStatsQuery: SheetStatsQuery
+  StoredLayer: StoredLayer
   SummaryCards: SummaryCards
   SummaryMatrix: SummaryMatrix
   SummaryProject: SummaryProject
@@ -1852,6 +1955,20 @@ export const shapes: Record<string, ModelShape> = {
   },
   FollowUpPhotoReceipt: {
     id: 'uuid',
+    task_id: 'uuid',
+    item_id: 'uuid',
+    is_overview: 'bool',
+    point_ids: 'uuid[]',
+    caption: 'string|null',
+    captured_at: 'string|null',
+    uploaded_at: 'utc',
+    image_version: 'string|null',
+    capture_source: 'CaptureSource|null',
+    label_timezone: 'string',
+    layer: 'StoredLayer',
+    labels: 'LayerLabels',
+    layer_render: 'LayerRender',
+    variants: 'PhotoVariants',
   },
   Identity: {
     name_zh: 'string|null',
@@ -1888,6 +2005,18 @@ export const shapes: Record<string, ModelShape> = {
     id: 'uuid',
     number: 'string',
     issued_at: 'utc',
+  },
+  LayerLabels: {
+    project_name: 'string|null',
+    item_title: 'string|null',
+    location: 'string|null',
+    uploader_name: 'string|null',
+    uploaded_at: 'string|null',
+    captured_at: 'string|null',
+  },
+  LayerRender: {
+    render_state: 'RenderState|null',
+    effective_size: 'LayerSize|null',
   },
   LocationInput: {
     zone_id: 'uuid|null',
@@ -1939,6 +2068,11 @@ export const shapes: Record<string, ModelShape> = {
   MissingQtySheet: {
     id: 'uuid',
     name: 'string',
+  },
+  NextStep: {
+    code: 'NextStepCode',
+    count: 'int',
+    pending: 'bool',
   },
   NumericStandard: {
     value: 'string|null',
@@ -2036,6 +2170,16 @@ export const shapes: Record<string, ModelShape> = {
     point_ids: 'uuid[]',
     captured_at: 'utc|null',
   },
+  PhotoVariant: {
+    width: 'int',
+    height: 'int',
+    byte_size: 'int',
+    sha256: 'string',
+  },
+  PhotoVariants: {
+    field: 'PhotoVariant',
+    office: 'PhotoVariant',
+  },
   PointChange: {
     point_id: 'string',
     change: 'ChangeKind',
@@ -2105,6 +2249,7 @@ export const shapes: Record<string, ModelShape> = {
     revision: 'int',
     filled_by: 'Identity',
     judged_by: 'Identity',
+    filled_by_me: 'bool',
     updated_at: 'utc',
     voided_at: 'utc|null',
     void_reason: 'string|null',
@@ -2286,6 +2431,16 @@ export const shapes: Record<string, ModelShape> = {
     q: 'string|null?',
     name_exact: 'string|null?',
   },
+  StoredLayer: {
+    enabled: 'bool',
+    corner: 'LayerCorner',
+    offset_x: 'number',
+    offset_y: 'number',
+    size: 'LayerSize',
+    style: 'LayerStyle',
+    border: 'bool',
+    overrides: 'record',
+  },
   SummaryCards: {
     waiting: 'int',
     deficiency_open: 'int',
@@ -2392,6 +2547,8 @@ export const shapes: Record<string, ModelShape> = {
     draft_count: 'int|null',
     reports: 'SummaryReports',
     onboarding: 'Onboarding',
+    next_steps: 'NextStep[]',
+    primary_step: 'NextStepCode|null',
   },
   ZoneBatchCreate: {
     rows: 'ZoneCreate[]',

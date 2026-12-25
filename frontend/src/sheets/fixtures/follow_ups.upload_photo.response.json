@@ -1,3 +1,49 @@
 {
-  "id": "6c1f0e0a-0000-4000-8000-000000000259"
+  "id": "6c1f0e0a-0000-4000-8000-000000000259",
+  "task_id": "6c1f0e0a-0000-4000-8000-000000000065",
+  "item_id": "6c1f0e0a-0000-4000-8000-00000000001f",
+  "is_overview": false,
+  "point_ids": [],
+  "caption": "鎖固後",
+  "captured_at": "2026-12-24T02:58:00Z",
+  "uploaded_at": "2026-12-24T03:00:00Z",
+  "image_version": "v1",
+  "capture_source": "camera",
+  "label_timezone": "Asia/Taipei",
+  "layer": {
+    "enabled": true,
+    "corner": "bottom_left",
+    "offset_x": 0.02,
+    "offset_y": 0.02,
+    "size": "medium",
+    "style": "dark",
+    "border": false,
+    "overrides": {}
+  },
+  "labels": {
+    "project_name": "示範廠機電工程",
+    "item_title": "吊架間距",
+    "location": "3F 東區",
+    "uploader_name": "王小明",
+    "uploaded_at": "2026-12-24T03:00:00Z",
+    "captured_at": "2026-12-24T02:58:00Z"
+  },
+  "layer_render": {
+    "render_state": "applied",
+    "effective_size": "medium"
+  },
+  "variants": {
+    "field": {
+      "width": 1280,
+      "height": 960,
+      "byte_size": 210000,
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "office": {
+      "width": 2048,
+      "height": 1536,
+      "byte_size": 640000,
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  }
 }

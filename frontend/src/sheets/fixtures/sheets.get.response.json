@@ -143,7 +143,8 @@
         },
         "updated_at": "2026-12-22T01:30:00Z",
         "voided_at": null,
-        "void_reason": null
+        "void_reason": null,
+        "filled_by_me": true
       },
       "draft": null,
       "needs_refill": false,

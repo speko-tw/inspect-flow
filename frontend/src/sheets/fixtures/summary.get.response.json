@@ -77,5 +77,38 @@
     "has_members": true,
     "has_checklists": false,
     "has_sheets": false
-  }
+  },
+  "next_steps": [
+    {
+      "code": "add_members",
+      "count": 5,
+      "pending": false
+    },
+    {
+      "code": "add_inspection_items",
+      "count": 0,
+      "pending": true
+    },
+    {
+      "code": "create_tasks",
+      "count": 0,
+      "pending": false
+    },
+    {
+      "code": "dispatch_draft_tasks",
+      "count": 3,
+      "pending": true
+    },
+    {
+      "code": "complete_reinspection",
+      "count": 0,
+      "pending": false
+    },
+    {
+      "code": "create_report",
+      "count": 5,
+      "pending": true
+    }
+  ],
+  "primary_step": "add_inspection_items"
 }
