@@ -1963,6 +1963,7 @@ class ZoneInUseDetails(Wire):
     """位置被單引用而不能刪除。"""
 
     error_code: ClassVar[str] = "project_zone.in_use"
+    error_endpoint: ClassVar[str] = "zones.delete"
     sheet_count: StrictInt
 
 
@@ -1970,6 +1971,7 @@ class BatchTooLargeDetails(Wire):
     """開單展開後超過上限。"""
 
     error_code: ClassVar[str] = "inspection_task.batch_too_large"
+    error_endpoint: ClassVar[str] = "sheets.create_batch"
     limit: StrictInt
     requested: StrictInt
 
@@ -1978,6 +1980,7 @@ class InvalidTransitionDetails(Wire):
     """批次派出時不是草稿的單；單張動作的同名錯誤不帶 details。"""
 
     error_code: ClassVar[str] = "inspection_task.invalid_transition"
+    error_endpoint: ClassVar[str] = "sheets.dispatch_batch"
     task_ids: list[Uuid]
 
 
@@ -1992,6 +1995,7 @@ class UndoBlockedDetails(Wire):
     """整批復原被擋下：所有單都不動。"""
 
     error_code: ClassVar[str] = "inspection_task.undo_blocked"
+    error_endpoint: ClassVar[str] = "sheets.undo_batch"
     blocked: list[UndoBlockedItem]
 
 
@@ -1999,6 +2003,7 @@ class InIssuedReportDetails(Wire):
     """單被現行已核發報告收錄而不能作廢。"""
 
     error_code: ClassVar[str] = "inspection_task.in_issued_report"
+    error_endpoint: ClassVar[str] = "sheets.cancel"
     report_id: Uuid
     report_number: str
 
@@ -2007,6 +2012,7 @@ class HasRecordDetails(Wire):
     """單有紀錄而不能刪除；各類紀錄的張數。"""
 
     error_code: ClassVar[str] = "inspection_task.has_record"
+    error_endpoint: ClassVar[str] = "sheets.delete"
     results: StrictInt
     drafts: StrictInt
     photos: StrictInt
@@ -2018,6 +2024,7 @@ class ItemsIncompleteDetails(Wire):
     """完成前預檢未過：與 completion-check 同一份問題清單。"""
 
     error_code: ClassVar[str] = "inspection_task.items_incomplete"
+    error_endpoint: ClassVar[str] = "sheets.complete"
     problems: list[CompletionProblem]
 
 
@@ -2025,6 +2032,7 @@ class BulkConflictDetails(Wire):
     """一次標不適用時已有結果的項目。"""
 
     error_code: ClassVar[str] = "inspection_result.bulk_conflict"
+    error_endpoint: ClassVar[str] = "results.bulk_na"
     point_ids: list[Uuid]
 
 
@@ -2032,6 +2040,7 @@ class ApplyChoiceDetails(Wire):
     """修改檢查表時必須先選是否套用到未完成的單。"""
 
     error_code: ClassVar[str] = "project_inspection_item.apply_choice_required"
+    error_endpoint: ClassVar[str] = "checklists.update"
     open_sheet_count: StrictInt
 
 
@@ -2039,12 +2048,14 @@ class ChecklistInUseDetails(Wire):
     """檢查表已被單使用而不能刪除。"""
 
     error_code: ClassVar[str] = "project_inspection_item.in_use"
+    error_endpoint: ClassVar[str] = "checklists.delete"
     sheet_count: StrictInt
     draft_count: StrictInt
     with_record_count: StrictInt
 
 
-# 有型別的 `error.details`：`error_code` 對到各自的模型；沒列的錯誤碼
+# 有型別的 `error.details`：依「端點＋錯誤碼」（`error_endpoint`、
+# `error_code`）對到各自的模型；其他端點的同名錯誤碼與沒列的錯誤碼
 # 不帶 details，或沿用既有形狀（字串陣列）。
 ERROR_DETAILS: tuple[type[BaseModel], ...] = (
     ZoneInUseDetails,

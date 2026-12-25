@@ -269,7 +269,8 @@ def generate() -> str:  # noqa: C901 - 單純的串接
     out.append("// ---- 有型別的 error.details（錯誤碼 → 模型）----\n")
     out.append("export const errorDetails: Record<string, string> = {\n")
     for model in ERROR_DETAILS:
-        out.append(_prop("  ", model.error_code, _quote(model.__name__)))  # type: ignore[attr-defined]
+        key = f"{model.error_endpoint}|{model.error_code}"  # type: ignore[attr-defined]
+        out.append(_prop("  ", key, _quote(model.__name__)))
     out.append("}\n")
     return "".join(out)
 
@@ -348,9 +349,24 @@ def _spec() -> str:
 
 
 def _section(text: str, start: str, end: str) -> str:
+    assert start in text, f"規格缺少段落「{start}」"
     first = text.index(start)
+    assert end in text[first:], f"規格缺少段落「{end}」"
     return text[first : text.index(end, first + len(start))]
 
+
+# 規格端點總表現有 52 列；低於這個數字代表解析壞了或規格被刪減。
+MIN_SPEC_ROWS = 50
+MIN_SPEC_ERROR_CODES = 30
+REQUIRED_SPEC_ERROR_CODES = frozenset(
+    {
+        "inspection_task.version_conflict",
+        "inspection_task.undo_blocked",
+        "inspection_task.batch_too_large",
+        "project_zone.in_use",
+        "request.validation_failed",
+    }
+)
 
 _SPEC_ROW = re.compile(
     r"^\| (\d+) \| (GET|POST|PATCH|PUT|DELETE) \| (.+?) \| (.+?) \| (.+?) \|$",
@@ -358,15 +374,22 @@ _SPEC_ROW = re.compile(
 )
 
 
-def _spec_rows() -> dict[int, tuple[str, list[str], str]]:
+def _parse_rows(text: str) -> dict[int, tuple[str, list[str], str]]:
+    """解析端點總表；解析不出足夠的列就失敗，不當成「沒有要求」。"""
     rows: dict[int, tuple[str, list[str], str]] = {}
-    for number, method, path, _, permission in _SPEC_ROW.findall(_spec()):
+    for number, method, path, _, permission in _SPEC_ROW.findall(text):
         rows[int(number)] = (
             method,
             re.findall(r"`([^`]+)`", path),
             permission,
         )
+    assert len(rows) >= MIN_SPEC_ROWS, f"只解析到 {len(rows)} 列端點"
+    assert set(rows) == set(range(1, max(rows) + 1)), "端點列號不連續"
     return rows
+
+
+def _spec_rows() -> dict[int, tuple[str, list[str], str]]:
+    return _parse_rows(_spec())
 
 
 def test_registry_matches_the_spec_endpoint_table() -> None:
@@ -434,7 +457,20 @@ def test_error_fixture_matches_schema(
 
 
 def _details_models() -> dict[str, type[BaseModel]]:
+    """錯誤碼 → details 模型；每個錯誤碼只綁定一個端點。"""
     return {model.error_code: model for model in ERROR_DETAILS}  # type: ignore[attr-defined]
+
+
+def test_details_models_are_bound_to_one_endpoint_each() -> None:
+    """details 依「端點＋錯誤碼」綁定：端點存在，且碼不重複。"""
+    endpoint_ids = {endpoint.id for endpoint in ENDPOINTS}
+    codes = [model.error_code for model in ERROR_DETAILS]  # type: ignore[attr-defined]
+    assert len(set(codes)) == len(codes)
+    for model in ERROR_DETAILS:
+        assert model.error_endpoint in endpoint_ids, model  # type: ignore[attr-defined]
+    # 單張動作的 invalid_transition 沒有 details，只有批次派出有。
+    bound = _details_models()["inspection_task.invalid_transition"]
+    assert getattr(bound, "error_endpoint") == "sheets.dispatch_batch"  # noqa: B009
 
 
 def _check_details(raw: dict[str, Any]) -> None:
@@ -527,15 +563,25 @@ _SPEC_ENUMS: dict[str, type] = {
 }
 
 
-def test_enum_values_match_the_spec_code_table() -> None:
-    """代碼列舉由規格「代碼列舉」表解析，不在測試內寫第二份。"""
-    table = _section(_spec(), "### 代碼列舉", "### 升級與保護")
+def _parse_enums(text: str) -> dict[str, list[str]]:
+    """解析「代碼列舉」表；缺任何一個要比對的列舉或值是空的都失敗。"""
+    table = _section(text, "### 代碼列舉", "### 升級與保護")
     parsed: dict[str, list[str]] = {}
     for _, name, cell in re.findall(
         r"^\| (.+?) `(\w+)` \| (.+?) \|", table, re.M
     ):
         parsed[name] = re.findall(r"`([^`]+)`", cell.split("（")[0])
-    assert set(_SPEC_ENUMS) <= set(parsed), set(_SPEC_ENUMS) - set(parsed)
+    assert len(parsed) >= len(_SPEC_ENUMS), f"只解析到 {sorted(parsed)}"
+    missing = set(_SPEC_ENUMS) - set(parsed)
+    assert not missing, f"規格列舉表缺少 {sorted(missing)}"
+    empty = [name for name in _SPEC_ENUMS if not parsed[name]]
+    assert not empty, f"列舉值解析為空：{empty}"
+    return parsed
+
+
+def test_enum_values_match_the_spec_code_table() -> None:
+    """代碼列舉由規格「代碼列舉」表解析，不在測試內寫第二份。"""
+    parsed = _parse_enums(_spec())
     for name, enum in _SPEC_ENUMS.items():
         assert [e.value for e in enum] == parsed[name], name  # type: ignore[attr-defined]
     # 缺失狀態另有「無紀錄＝OPEN」。
@@ -559,7 +605,13 @@ def _spec_error_codes(text: str) -> set[str]:
         if "常見欄位錯誤碼" in line:
             codes |= set(re.findall(r"`([a-z_]+\.[a-z_]+)`", line))
         codes |= set(re.findall(r"`/[^`]+`＝`([a-z_]+\.[a-z_]+)`", line))
-    return {code for code in codes if not code.startswith("error.")}
+    codes = {code for code in codes if not code.startswith("error.")}
+    assert len(codes) >= MIN_SPEC_ERROR_CODES, (
+        f"只解析到 {len(codes)} 個錯誤碼"
+    )
+    absent = REQUIRED_SPEC_ERROR_CODES - codes
+    assert not absent, f"解析不到必含的錯誤碼 {sorted(absent)}"
+    return codes
 
 
 def test_error_codes_are_dot_namespaced_and_match_the_spec() -> None:
@@ -578,6 +630,33 @@ def test_error_codes_are_dot_namespaced_and_match_the_spec() -> None:
         if code not in text and code.split(".", 1)[1] not in text
     }
     assert not unmentioned, unmentioned
+
+
+@pytest.mark.parametrize(
+    "parse",
+    [_parse_rows, _parse_enums, _spec_error_codes],
+    ids=["端點表", "列舉表", "錯誤碼"],
+)
+def test_spec_parsers_fail_instead_of_returning_nothing(parse: Any) -> None:
+    """反例：空字串、無關文字與被截斷的規格都必須讓解析失敗。"""
+    text = _spec()
+    for broken in ("", "沒有任何表格的文字", text[: len(text) // 4]):
+        with pytest.raises(AssertionError):
+            parse(broken)
+
+
+def test_spec_parsers_notice_a_table_that_lost_rows() -> None:
+    """反例：把規格的表格列刪掉，對應的解析要失敗。"""
+    text = _spec()
+    no_rows = re.sub(_SPEC_ROW, "", text)
+    with pytest.raises(AssertionError):
+        _parse_rows(no_rows)
+    no_state = re.sub(r"^\| 改善狀態 `state`.*$", "", text, flags=re.M)
+    with pytest.raises(AssertionError):
+        _parse_enums(no_state)
+    no_codes = text.replace("inspection_task.undo_blocked", "removed.code")
+    with pytest.raises(AssertionError):
+        _spec_error_codes(no_codes)
 
 
 # ---- 傳輸格式 ----

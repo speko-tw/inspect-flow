@@ -158,16 +158,7 @@ export function presentSheet(
         : undefined,
     ),
   ).length
-  const photos = stored.points.reduce(
-    (sum, point) => sum + point.photo_count,
-    0,
-  )
-  const hasRecord =
-    voided.length > 0 ||
-    results.length > 0 ||
-    drafts.length > 0 ||
-    photos > 0 ||
-    deficiencies.length > 0
+  const hasRecord = recordCounts(world, stored).any
   const overdueDays =
     stored.due_date &&
     (stored.status === 'PENDING' || stored.status === 'IN_PROGRESS')
@@ -371,9 +362,33 @@ export function completionProblems(detail: SheetDetail): CompletionProblem[] {
   })
 }
 
-/** 角色看得到、且不算作廢的單（位置、批次與統計的張數用，SHT-R58）。 */
-export function countableSheets(world: World, role: SheetRole): SheetDetail[] {
-  return world.sheets.filter(
-    (sheet) => visibleTo(role, sheet) && sheet.status !== 'CANCELLED',
-  )
+/**
+ * 一張單的紀錄張數（SHT-R41）：有效與歷史的結果、暫存、照片，加缺失。
+ * `has_record`、刪除被擋下的 `details` 與檢查表的使用統計都用它，
+ * 才不會出現「有紀錄卻顯示 0」。
+ */
+export function recordCounts(world: World, sheet: SheetDetail) {
+  const results =
+    (world.results.get(sheet.id)?.length ?? 0) +
+    (world.voided.get(sheet.id)?.length ?? 0)
+  const drafts =
+    (world.drafts.get(sheet.id)?.length ?? 0) +
+    (world.voidedDrafts.get(sheet.id)?.length ?? 0)
+  const photos =
+    sheet.points.reduce((sum, point) => sum + point.photo_count, 0) +
+    (world.voidedPhotos.get(sheet.id) ?? 0)
+  const deficiencies = world.deficiencies.get(sheet.id)?.length ?? 0
+  return {
+    results,
+    drafts,
+    photos,
+    deficiencies,
+    corrections: 0,
+    any: results + drafts + photos + deficiencies > 0,
+  }
+}
+
+/** 角色看得到的單（含已作廢；草稿只有工程師以上看得到，SHT-R58）。 */
+export function visibleSheets(world: World, role: SheetRole): SheetDetail[] {
+  return world.sheets.filter((sheet) => visibleTo(role, sheet))
 }

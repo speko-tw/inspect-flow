@@ -8,7 +8,7 @@ import type {
   ZoneItem,
   ZonePatch,
 } from '../../types'
-import { countableSheets } from '../rules'
+import { visibleSheets } from '../rules'
 import {
   type Ctx,
   fail,
@@ -28,9 +28,12 @@ function zoneUsage(world: World, zoneId: string): number {
   return world.sheets.filter((sheet) => sheet.zone?.id === zoneId).length
 }
 
-/** 畫面上的張數只算呼叫者看得到、且沒作廢的單（SHT-R58）。 */
+/**
+ * 畫面上的張數算呼叫者看得到的單（SHT-R58）。已作廢的單看得到，所以計入，
+ * 與刪除守門一致：不會出現「0 張卻刪不掉」。
+ */
 export function zoneItem(ctx: Ctx, zone: ZoneRecord): ZoneItem {
-  const shown = countableSheets(ctx.world, ctx.role()).filter(
+  const shown = visibleSheets(ctx.world, ctx.role()).filter(
     (sheet) => sheet.zone?.id === zone.id,
   )
   return { ...zone, sheet_count: shown.length }
@@ -148,7 +151,7 @@ function batchUsage(world: World, batchId: string): number {
 }
 
 function batchShown(ctx: Ctx, batchId: string): number {
-  return countableSheets(ctx.world, ctx.role()).filter(
+  return visibleSheets(ctx.world, ctx.role()).filter(
     (sheet) => sheet.batch?.id === batchId,
   ).length
 }

@@ -19,6 +19,7 @@ import {
   liveReports,
   listOrder,
   matchesFilters,
+  recordCounts,
   summarize,
   visibleTo,
 } from '../rules'
@@ -422,17 +423,15 @@ export const sheets = {
     const sheet = findSheet(ctx, pathParam(args, 'id'))
     const detail = view(ctx, sheet)
     if (!detail.allowed_actions.includes('delete')) {
-      const results = ctx.world.results.get(sheet.id)?.length ?? 0
-      const drafts = ctx.world.drafts.get(sheet.id)?.length ?? 0
-      const photos = sheet.points.reduce((sum, p) => sum + p.photo_count, 0)
       if (detail.has_record) {
+        const counts = recordCounts(ctx.world, sheet)
         fail(409, 'inspection_task.has_record', {
           details: {
-            results,
-            drafts,
-            photos,
-            deficiencies: ctx.world.deficiencies.get(sheet.id)?.length ?? 0,
-            corrections: 0,
+            results: counts.results,
+            drafts: counts.drafts,
+            photos: counts.photos,
+            deficiencies: counts.deficiencies,
+            corrections: counts.corrections,
           },
         })
       }

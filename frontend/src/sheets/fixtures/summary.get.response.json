@@ -31,13 +31,13 @@
           "INTAKE": {
             "done": 6,
             "total": 8,
-            "draft": 0,
+            "draft": 1,
             "deficiency_open": 1
           },
           "BUILD": {
             "done": 4,
             "total": 10,
-            "draft": null,
+            "draft": 0,
             "deficiency_open": 0
           },
           "TEST": {

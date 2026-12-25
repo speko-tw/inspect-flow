@@ -217,6 +217,25 @@ export function summaryProblems(summary: WorkflowSummary): string[] {
   if (summary.onboarding.has_sheets !== sheetsExist) {
     bad('onboarding.has_sheets 與張數不同')
   }
+  // 同一個呼叫者：草稿數不能一半有、一半 null（SHT-R58）。
+  const cellDrafts = matrix.rows.flatMap((row) =>
+    (['INTAKE', 'BUILD', 'TEST'] as const).flatMap((type) => {
+      const cell = row.cells[type]
+      return cell ? [cell.draft] : []
+    }),
+  )
+  if (summary.draft_count === null) {
+    if (cellDrafts.some((draft) => draft !== null)) {
+      bad('看不到草稿的角色，格子的 draft 也要是 null')
+    }
+  } else {
+    if (cellDrafts.some((draft) => draft === null)) {
+      bad('看得到草稿的角色，格子的 draft 不能是 null')
+    }
+    const sum = cellDrafts.reduce<number>((n, draft) => n + (draft ?? 0), 0)
+    if (sum !== summary.draft_count)
+      bad('格子的 draft 加總與 draft_count 不同')
+  }
   const step = (code: string) => steps.find((item) => item.code === code)
   if (
     steps.map((item) => item.code).join() !==
