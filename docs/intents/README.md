@@ -9,9 +9,9 @@ InspectFlow 管理規劃、現場查核、證據與正式報告。本目錄整�
 
 以下規則一旦做錯，日後很難補救：
 
-1. 草稿任務可隨來源項目同步或重建，派出後需求快照固定，之後範本或專案怎麼改都不影響已派出任務 → [PR-04](02-principles.md#pr-04)
-2. 報告是版本化快照；已核發版次不得覆蓋，需要重新產生時應建立新版次 → [PR-06](02-principles.md#pr-06)
-3. 證據照片只保存現場版與內業版兩張，不存原圖；刪除依任務完成與報告引用狀態管理 → [PR-05](02-principles.md#pr-05)、[KD-62](03-decisions-and-stack.md#kd-62)
+1. 草稿查驗單可隨來源檢查表同步或重建，派出後需求快照固定；檢查表修改後，已完成的查驗單不動，未完成的由使用者選擇是否更新 → [PR-04](02-principles.md#pr-04)、[KD-55](03-decisions-and-stack.md#kd-55)
+2. 報告是版本化快照；已核發版次不得覆蓋，需要重新產生時應建立新版本；版次字母只在業主高層退回紙本時進位 → [PR-06](02-principles.md#pr-06)、[KD-86](03-decisions-and-stack.md#kd-86)
+3. 證據照片只保存現場版與內業版兩張，不存原圖；刪除依查驗單完成與報告引用狀態管理，整個專案刪除前須完整匯出（存查責任在使用單位） → [PR-05](02-principles.md#pr-05)、[KD-62](03-decisions-and-stack.md#kd-62)、[KD-88](03-decisions-and-stack.md#kd-88)、[KD-89](03-decisions-and-stack.md#kd-89)
 4. 前端一律經後端 API 存取資料，能不能完成永遠由後端覆核一次 → [PR-01](02-principles.md#pr-01)
 5. 照片不進資料庫，只存 metadata；儲存鍵由後端產生，不用原始檔名 → [PR-02](02-principles.md#pr-02)
 6. 資料庫存取與結構演進只能走 SQLAlchemy／Alembic，不能手動改 schema → [PR-03](02-principles.md#pr-03)
@@ -38,13 +38,17 @@ InspectFlow 管理規劃、現場查核、證據與正式報告。本目錄整�
 | 開始寫規格或計畫、拆 task、規格要改 | [docs/specs/README.md](../specs/README.md) |
 | 寫程式前檢查有沒有違反設計原則 | [02-principles.md](02-principles.md) |
 | 設計重大新畫面或改版 | [PR-19](02-principles.md#pr-19)、[KD-70](03-decisions-and-stack.md#kd-70)、[原型與試用流程](../specs/README.md#ui-prototype-gate) |
-| 報告範圍、內容選取、樣板或版面 | [PR-06](02-principles.md#pr-06)、[PR-15](02-principles.md#pr-15)、[KD-05](03-decisions-and-stack.md#kd-05)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-57](03-decisions-and-stack.md#kd-57)、[KD-72](03-decisions-and-stack.md#kd-72)、[OQ-07](05-open-questions.md#oq-07)、[KD-75](03-decisions-and-stack.md#kd-75)、[KD-76](03-decisions-and-stack.md#kd-76) |
+| 報告範圍、內容選取、樣板或版面 | [PR-06](02-principles.md#pr-06)、[PR-15](02-principles.md#pr-15)、[KD-05](03-decisions-and-stack.md#kd-05)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-57](03-decisions-and-stack.md#kd-57)、[KD-72](03-decisions-and-stack.md#kd-72)、[OQ-07](05-open-questions.md#oq-07)、[KD-75](03-decisions-and-stack.md#kd-75)、[KD-76](03-decisions-and-stack.md#kd-76)、[KD-86](03-decisions-and-stack.md#kd-86) |
 | 新增證據類型（NUMBER／SIGNATURE 等） | [KD-53](03-decisions-and-stack.md#kd-53)、[PR-09](02-principles.md#pr-09) |
 | 選或換技術棧套件 | [03-decisions-and-stack.md](03-decisions-and-stack.md) |
 | 命名或名詞問題 | [04-glossary.md](04-glossary.md)、[KD-71](03-decisions-and-stack.md#kd-71) |
 | 設計或凍結資料模型、API 契約 | [05-open-questions.md 開工門檻](05-open-questions.md#gate)、[KD-75](03-decisions-and-stack.md#kd-75) |
-| 部署／上線流程 | [PR-13](02-principles.md#pr-13)、[PR-14](02-principles.md#pr-14)、[KD-09](03-decisions-and-stack.md#kd-09)、[KD-77](03-decisions-and-stack.md#kd-77)、[OQ-18](05-open-questions.md#oq-18) |
-| 計畫預定查完日、查核逾期及改期軌跡 | [KD-74](03-decisions-and-stack.md#kd-74) |
+| 部署／上線流程 | [PR-13](02-principles.md#pr-13)、[PR-14](02-principles.md#pr-14)、[KD-09](03-decisions-and-stack.md#kd-09)、[KD-77](03-decisions-and-stack.md#kd-77)、[KD-90](03-decisions-and-stack.md#kd-90)、[OQ-18](05-open-questions.md#oq-18) |
+| 查驗單預定完成日、逾期與逾期郵件 | [KD-74](03-decisions-and-stack.md#kd-74)、[KD-80](03-decisions-and-stack.md#kd-80) |
+| 開查驗單、類型／系統／時機、位置、批次 | [KD-82](03-decisions-and-stack.md#kd-82)、[KD-83](03-decisions-and-stack.md#kd-83)、[KD-58](03-decisions-and-stack.md#kd-58) |
+| 進貨數量、暫存、作廢與刪除查驗單 | [KD-84](03-decisions-and-stack.md#kd-84)、[KD-85](03-decisions-and-stack.md#kd-85)、[KD-87](03-decisions-and-stack.md#kd-87)、[權限模型](07-permission-model.md#sheet-actions) |
+| 產品定位、專案刪除與存查責任 | [KD-88](03-decisions-and-stack.md#kd-88)、[KD-89](03-decisions-and-stack.md#kd-89) |
+| 版本路線圖、系列提前結束與重新歸屬 | [06-versioning-and-milestone-governance.md](06-versioning-and-milestone-governance.md#roadmap)、[VG-14](06-versioning-and-milestone-governance.md#vg-14) |
 | 公司資料與通用性、使用單位部署設定（名稱、Logo、支援窗口） | [KD-73](03-decisions-and-stack.md#kd-73)、[KD-77](03-decisions-and-stack.md#kd-77) |
 | 人員、角色與權限相關功能 | [07-permission-model.md](07-permission-model.md)、[PR-18](02-principles.md#pr-18)、[KD-17](03-decisions-and-stack.md#kd-17)、[KD-19](03-decisions-and-stack.md#kd-19)～[KD-29](03-decisions-and-stack.md#kd-29)、[KD-43](03-decisions-and-stack.md#kd-43)～[KD-46](03-decisions-and-stack.md#kd-46)、[KD-78](03-decisions-and-stack.md#kd-78)、[KD-71](03-decisions-and-stack.md#kd-71) |
 | 登入、登入狀態與密碼 | [KD-21](03-decisions-and-stack.md#kd-21)、[KD-30](03-decisions-and-stack.md#kd-30)、[KD-31](03-decisions-and-stack.md#kd-31)、[KD-43](03-decisions-and-stack.md#kd-43)、[KD-45](03-decisions-and-stack.md#kd-45)、[認證與授權](03-decisions-and-stack.md#stack-auth) |
