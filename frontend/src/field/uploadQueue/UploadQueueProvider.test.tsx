@@ -19,7 +19,11 @@ import { currentUserFixture } from '../../testing/contractFixtures'
 import { EvidenceApiError, uploadPhoto } from '../evidence/evidenceApi'
 import { uploadedPhoto, uploadRequest } from '../evidence/testFixtures'
 import { useUploadQueue } from '../evidence/useUploadQueue'
-import { markSignedOut, resetSessionMemory } from '../../auth/sessionMemory'
+import {
+  markSignedOut,
+  rememberUser,
+  resetSessionMemory,
+} from '../../auth/sessionMemory'
 import {
   UploadQueueRoot,
   UploadQueueUser,
@@ -38,6 +42,8 @@ const upload = uploadPhoto as Mock
 type Queue = ReturnType<typeof useUploadQueue>
 const views: Record<string, Queue> = {}
 const uploaded: Array<{ taskId: string; localId: string }> = []
+/** 送出前查到的「目前登入的人」；多分頁換人時由測試改掉。 */
+const session = { id: 'user-1' as string | null }
 const probe = { totals: { pending: 0, uploading: 0, failed: 0 } }
 
 /** 某一張單的畫面：只讀自己的清單，成功時記下來。 */
@@ -139,7 +145,7 @@ function Shell({
 function Tree({ userId = 'user-1' }: { userId?: string }) {
   const [shell, setShell] = useState<'field' | 'admin'>('field')
   return (
-    <UploadQueueRoot>
+    <UploadQueueRoot currentUserId={async () => session.id}>
       <Failed />
       <button onClick={() => setShell('admin')} type="button">
         to-admin
@@ -182,6 +188,11 @@ function deferred() {
   upload.mockImplementation(
     (taskId: string, request: { key: string }, signal?: AbortSignal) =>
       new Promise((resolve, reject) => {
+        // 像真的 fetch：被中止就以 AbortError 結束，讓「中止→收尾→接下
+        // 一張」走真實路徑。
+        signal?.addEventListener('abort', () =>
+          reject(new DOMException('Aborted', 'AbortError')),
+        )
         calls.push({
           taskId,
           key: request.key,
@@ -207,6 +218,7 @@ beforeAll(async () => {
 })
 
 beforeEach(() => {
+  session.id = 'user-1'
   upload.mockReset()
   uploaded.length = 0
   for (const key of Object.keys(views)) delete views[key]
@@ -366,6 +378,7 @@ describe('現場與管理端共用同一個佇列', () => {
     act(() => views['task-a'].enqueue(draft('a-1')))
     await waitFor(() => expect(calls).toHaveLength(1))
     act(() => page.getByText('to-admin').click())
+    session.id = 'user-2'
     page.rerender(<Tree userId="user-2" />)
     expect(calls[0].signal?.aborted).toBe(true)
     expect(probe.totals).toEqual({ pending: 0, uploading: 0, failed: 0 })
@@ -511,6 +524,25 @@ describe('失敗後仍看得到並可重送（FEV-R08）', () => {
     expect(uploaded).toEqual([{ taskId: 'task-a', localId: 'a-1' }])
   })
 
+  it('failed 的照片不能改選項目（可能已在伺服器建立，換鍵會重複）', async () => {
+    upload.mockRejectedValueOnce(new EvidenceApiError(409, 'project.closed'))
+    render(<Tree />)
+    act(() => views['task-a'].enqueue(draft('a-1')))
+    await waitFor(() => expect(probe.totals.failed).toBe(1))
+    let accepted = true
+    act(() => {
+      accepted = views['task-a'].retarget('a-1', {
+        itemId: 'x',
+        isOverview: true,
+        pointIds: [],
+        itemTitle: 'x',
+        targetText: 'x',
+      })
+    })
+    expect(accepted).toBe(false)
+    expect(views['task-a'].uploads[0].status).toBe('failed')
+  })
+
   it('還在上傳或排隊的照片不能改選項目', async () => {
     deferred()
     render(<Tree />)
@@ -526,6 +558,116 @@ describe('失敗後仍看得到並可重送（FEV-R08）', () => {
       })
     })
     expect(accepted).toBe(false)
+  })
+})
+
+describe('登入逾時與換人（401、多分頁）', () => {
+  it('401：整個佇列暫停；同一人重新登入後沿用原冪等鍵續傳', async () => {
+    const calls = deferred()
+    const page = render(<Tree />)
+    act(() => {
+      views['task-a'].enqueue(draft('a-1'))
+      views['task-a'].enqueue(draft('a-2'))
+      views['task-a'].enqueue(draft('a-3'))
+    })
+    await waitFor(() => expect(calls).toHaveLength(2))
+    await act(async () => calls[0].reject(new EvidenceApiError(401)))
+    // 沒有補位：後面的照片不會一張張去撞 401。
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(calls).toHaveLength(2)
+    const [first] = views['task-a'].uploads
+    expect(first.status).toBe('failed')
+    expect(first.message).toContain('重新登入')
+
+    // 同一人重新登入（外殼重新掛載並回報同一個 id）：續傳。
+    act(() => page.getByText('to-admin').click())
+    await waitFor(() => expect(calls).toHaveLength(3))
+    expect(calls[2].key).toBe('a-1')
+    await act(async () => {
+      calls[1].resolve()
+      calls[2].resolve()
+    })
+    await waitFor(() => expect(calls).toHaveLength(4))
+    expect(calls[3].key).toBe('a-3')
+    await act(async () => calls[3].resolve())
+    expect(probe.totals).toEqual({ pending: 0, uploading: 0, failed: 0 })
+  })
+
+  it('401 之後使用者手動重送：解除暫停再試一次', async () => {
+    const calls = deferred()
+    render(<Tree />)
+    act(() => views['task-a'].enqueue(draft('a-1')))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    await act(async () => calls[0].reject(new EvidenceApiError(401)))
+    act(() => views['task-a'].resend('a-1'))
+    await waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls[1].key).toBe('a-1')
+  })
+
+  it('401 之後換另一個人登入：舊照片清空，不續傳', async () => {
+    const calls = deferred()
+    const page = render(<Tree userId="user-1" />)
+    act(() => {
+      views['task-a'].enqueue(draft('a-1'))
+      views['task-a'].enqueue(draft('a-2'))
+      views['task-a'].enqueue(draft('a-3'))
+    })
+    await waitFor(() => expect(calls).toHaveLength(2))
+    await act(async () => calls[0].reject(new EvidenceApiError(401)))
+    session.id = 'user-2'
+    act(() => rememberUser('user-2'))
+    expect(probe.totals).toEqual({ pending: 0, uploading: 0, failed: 0 })
+    expect(calls[1].signal?.aborted).toBe(true)
+    page.rerender(<Tree userId="user-2" />)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(calls).toHaveLength(2)
+  })
+
+  it('驗證到不同使用者的當下就同步清空，不等畫面重繪', async () => {
+    const calls = deferred()
+    render(<Tree />)
+    act(() => views['task-a'].enqueue(draft('a-1')))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    rememberUser('user-2')
+    expect(calls[0].signal?.aborted).toBe(true)
+    expect(revoke).toHaveBeenCalledWith('blob:a-1')
+  })
+
+  it('多分頁換人：送出前發現登入者不同，不送出並說明，改回原人後可重送', async () => {
+    const calls = deferred()
+    render(<Tree />)
+    session.id = 'user-2'
+    act(() => {
+      views['task-a'].enqueue(draft('a-1'))
+      views['task-a'].enqueue(draft('a-2'))
+    })
+    await waitFor(() => expect(probe.totals.failed).toBe(2))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(calls).toHaveLength(0)
+    expect(upload).not.toHaveBeenCalled()
+    expect(views['task-a'].uploads[0].message).toContain('帳號')
+    expect(leave().defaultPrevented).toBe(true)
+
+    session.id = 'user-1'
+    act(() => views['task-a'].resend('a-1'))
+    await waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls.map((call) => call.key).sort()).toEqual(['a-1', 'a-2'])
+  })
+
+  it('送出前查到已登出：同 401，暫停且照片可重送', async () => {
+    const calls = deferred()
+    render(<Tree />)
+    session.id = null
+    act(() => views['task-a'].enqueue(draft('a-1')))
+    await waitFor(() => expect(probe.totals.failed).toBe(1))
+    expect(calls).toHaveLength(0)
+    expect(views['task-a'].uploads[0].message).toContain('重新登入')
   })
 })
 
@@ -566,6 +708,7 @@ describe('登出、換使用者與卸載', () => {
     })
     await waitFor(() => expect(calls).toHaveLength(2))
 
+    session.id = 'user-2'
     page.rerender(<Tree userId="user-2" />)
     expect(calls[0].signal?.aborted).toBe(true)
     expect(calls[1].signal?.aborted).toBe(true)
@@ -581,7 +724,19 @@ describe('登出、換使用者與卸載', () => {
     expect(leave().defaultPrevented).toBe(false)
   })
 
-  it('登出（provider 卸載）清空並釋放預覽', async () => {
+  it('主動登出：中止、清空並釋放預覽', async () => {
+    const calls = deferred()
+    render(<Tree />)
+    act(() => views['task-a'].enqueue(draft('a-1')))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    act(() => markSignedOut())
+    expect(calls[0].signal?.aborted).toBe(true)
+    expect(revoke).toHaveBeenCalledWith('blob:a-1')
+    expect(probe.totals).toEqual({ pending: 0, uploading: 0, failed: 0 })
+    expect(leave().defaultPrevented).toBe(false)
+  })
+
+  it('應用程式卸載：中止並釋放預覽', async () => {
     const calls = deferred()
     const page = render(<Tree />)
     act(() => views['task-a'].enqueue(draft('a-1')))

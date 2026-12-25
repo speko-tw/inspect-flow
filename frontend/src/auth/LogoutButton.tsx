@@ -8,11 +8,13 @@ import { Notice } from '../ui/Notice'
 
 import { useState } from 'react'
 
+import { useUploadCounts } from '../field/uploadQueue/UploadQueueProvider'
 import { outageErrorMessage } from '../http'
 import { clearProjectItemDrafts } from '../shared/projectItemDraftStorage'
 import { logout } from './api'
 import { useCurrentUser } from './useCurrentUser'
 import { NAV_LABELS } from '../layout/navigationLabels'
+import { ConfirmBox } from '../ui/ConfirmBox'
 
 const ERROR_MESSAGE = '登出失敗，請再試一次。'
 
@@ -28,8 +30,21 @@ export default function LogoutButton({
   const { clear } = useCurrentUser()
   const [loggingOut, setLoggingOut] = useState(false)
   const [error, setError] = useState('')
+  // 還有照片沒傳完（含失敗待重送）時，登出會讓它們消失，先說明再問。
+  const counts = useUploadCounts()
+  const unsent = counts.pending + counts.uploading + counts.failed
+  const [confirming, setConfirming] = useState(false)
 
-  async function handleClick() {
+  function handleClick() {
+    if (unsent > 0) {
+      setConfirming(true)
+      return
+    }
+    void signOut()
+  }
+
+  async function signOut() {
+    setConfirming(false)
     setLoggingOut(true)
     setError('')
     onErrorChange?.(null)
@@ -55,6 +70,19 @@ export default function LogoutButton({
       <button type="button" onClick={handleClick} disabled={loggingOut}>
         {NAV_LABELS.logout}
       </button>
+      {confirming && (
+        <ConfirmBox
+          cancelLabel="留下繼續傳"
+          confirmLabel="仍要登出"
+          headingLevel={3}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => void signOut()}
+          title={`還有 ${unsent} 張照片沒傳完`}
+          variant="danger"
+        >
+          <p>登出後，這些照片會消失，無法找回。</p>
+        </ConfirmBox>
+      )}
       {error && !onErrorChange && <Notice variant="error">{error}</Notice>}
     </>
   )

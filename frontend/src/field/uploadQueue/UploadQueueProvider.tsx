@@ -14,13 +14,13 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
 
-import { onSignedOut } from '../../auth/sessionMemory'
+import { fetchCurrentUser } from '../../auth/api'
+import { onSignedOut, onUserRemembered } from '../../auth/sessionMemory'
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import type {
   UploadEntry,
@@ -30,6 +30,7 @@ import type {
   UploadItem,
   UploadQueueStore,
 } from './types'
+import type { UploadQueueOptions } from './uploadQueueStore'
 import { countUploads, createUploadQueueStore } from './uploadQueueStore'
 
 const UploadQueueContext = createContext<UploadQueueStore | null>(null)
@@ -57,8 +58,8 @@ function noopSubscribe() {
 }
 
 /** 建立並管理一個佇列的生命週期：掛載時開啟，卸載時中止並清空。 */
-function useQueueLifecycle(): UploadQueueStore {
-  const [store] = useState(createUploadQueueStore)
+function useQueueLifecycle(options?: UploadQueueOptions): UploadQueueStore {
+  const [store] = useState(() => createUploadQueueStore(options))
   useEffect(() => {
     store.open()
     return () => store.close()
@@ -66,41 +67,37 @@ function useQueueLifecycle(): UploadQueueStore {
   return store
 }
 
-/** 把「目前是哪位使用者」交給根部的佇列。 */
-const BindUserContext = createContext<((userId: string) => void) | null>(null)
+/** 預設的登入者查詢：沿用登入守衛用的 `GET /auth/me`。 */
+async function fetchCurrentUserId(): Promise<string | null> {
+  return (await fetchCurrentUser())?.id ?? null
+}
 
 /**
- * 應用程式最外層的上傳佇列。主動登出時中止並清空；換使用者的判斷在
- * `UploadQueueUser`。
+ * 應用程式最外層的上傳佇列。主動登出、或驗證到不同的使用者時立刻
+ * 中止並清空（同步，早於畫面重繪），不留「換人到外殼回報之間」的窗口。
+ *
+ * @param currentUserId 送出每張前確認登入者的查詢，測試可替換。
  */
-export function UploadQueueRoot({ children }: { children: ReactNode }) {
-  const store = useQueueLifecycle()
+export function UploadQueueRoot({
+  children,
+  currentUserId = fetchCurrentUserId,
+}: {
+  children: ReactNode
+  currentUserId?: () => Promise<string | null>
+}) {
+  const store = useQueueLifecycle({ currentUserId })
   useUnloadWarning(store)
-  const boundUser = useRef<string | null>(null)
-  const reset = useCallback(() => {
-    store.close()
-    store.open()
+  useEffect(() => {
+    const stopSignedOut = onSignedOut(store.reset)
+    const stopRemembered = onUserRemembered(store.bindUser)
+    return () => {
+      stopSignedOut()
+      stopRemembered()
+    }
   }, [store])
-  const bind = useCallback(
-    (userId: string) => {
-      if (boundUser.current !== null && boundUser.current !== userId) reset()
-      boundUser.current = userId
-    },
-    [reset],
-  )
-  useEffect(
-    () =>
-      onSignedOut(() => {
-        boundUser.current = null
-        reset()
-      }),
-    [reset],
-  )
   return (
     <UploadQueueContext.Provider value={store}>
-      <BindUserContext.Provider value={bind}>
-        {children}
-      </BindUserContext.Provider>
+      {children}
     </UploadQueueContext.Provider>
   )
 }
@@ -111,11 +108,11 @@ export function UploadQueueRoot({ children }: { children: ReactNode }) {
  */
 export function UploadQueueUser({ children }: { children: ReactNode }) {
   const { user } = useCurrentUser()
-  const bind = useContext(BindUserContext)
+  const store = useContext(UploadQueueContext)
   const userId = user.id
   useLayoutEffect(() => {
-    bind?.(userId)
-  }, [bind, userId])
+    store?.bindUser(userId)
+  }, [store, userId])
   return children
 }
 

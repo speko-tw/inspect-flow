@@ -6,8 +6,13 @@
 // （FEV-R08、FEV-AC11）；重新整理後的保留不在本版（#811）。
 //
 // 處理原則（沒有規格條文的情境，由本檔統一決定）：
-// - 登出、換使用者、離開現場區：`close()` 中止所有請求、釋放預覽並清空，
-//   之後不會再送出任何一筆，舊使用者的照片不會以新使用者的身分上傳。
+// - 主動登出、換使用者：`reset()` 中止所有請求、釋放預覽並清空，之後
+//   不會再送出任何一筆，舊使用者的照片不會以新使用者的身分上傳。
+// - 登入逾時（401）：整個佇列暫停，不讓後面的照片一張張去撞 401；
+//   失敗的那張可手動重送，同一位使用者重新登入後自動沿用原冪等鍵續傳。
+// - 送出每一張前先確認目前登入的人還是佇列的主人（多分頁可能已換人）；
+//   不是就暫停並說明，絕不以新使用者的身分送出。確認與送出之間仍有極短
+//   空窗，後端目前沒有「預期使用者」的機制可帶，見 PR 說明。
 // - 失去權限（403）、任務被作廢或刪除（404）、其他不會變好的 4xx：照片
 //   留在清單、標為「rejected」且不重送，由使用者看過說明後捨棄；
 //   不自動丟棄使用者的照片。
@@ -77,6 +82,8 @@ interface Slot {
   entry: UploadEntry
   request: UploadRequest
   controller: AbortController | null
+  /** 因暫停而失敗：重新登入（同一人）時自動續傳。 */
+  resumeOnLogin: boolean
 }
 
 /**
@@ -101,14 +108,48 @@ export function countUploads(
   return counts
 }
 
+/** 目前登入者不是佇列的主人時，掛在照片上的說明。 */
+const USER_CHANGED_MESSAGE =
+  '目前登入的帳號和拍這些照片時不同，照片先不送出，仍留在這個畫面。請改回原本的帳號後按「手動重送」。'
+
+export interface UploadQueueOptions {
+  /**
+   * 查目前登入的使用者 id；沒登入回 null，查不到（斷線等）就丟錯。
+   * 沒給就不做送出前的帳號確認（單元測試、獨立嵌入）。
+   */
+  currentUserId?: () => Promise<string | null>
+}
+
 /** 建立一個空的佇列；呼叫 `open()` 後才接受與送出。 */
-export function createUploadQueueStore(): UploadQueueStore {
+export function createUploadQueueStore(
+  options: UploadQueueOptions = {},
+): UploadQueueStore {
   const records = new Map<string, Slot>()
   const waiting: string[] = []
   const listeners = new Set<() => void>()
   const uploadedListeners = new Set<UploadedListener>()
   let snapshot: readonly UploadEntry[] = []
   let closed = false
+  // 登入逾時或帳號不符：暫停，不再啟動新的上傳，直到重新登入或手動重送。
+  let held = false
+  let owner: string | null = null
+  let identityCheck: Promise<'ok' | 'session' | 'mismatch'> | null = null
+
+  /** 送出前確認登入者；同一時間的多張共用一次查詢。 */
+  function checkIdentity() {
+    const expected = owner
+    const lookup = options.currentUserId
+    if (!lookup || expected === null) return null
+    identityCheck ??= lookup()
+      .then((id) =>
+        id === null ? 'session' : id === expected ? 'ok' : 'mismatch',
+      )
+      .catch(() => 'ok' as const)
+      .finally(() => {
+        identityCheck = null
+      })
+    return identityCheck
+  }
 
   function publish() {
     snapshot = Array.from(records.values(), (record) => record.entry)
@@ -145,6 +186,18 @@ export function createUploadQueueStore(): UploadQueueStore {
       const { uploadPhoto, canResend, uploadFailureMessage } =
         pendingDeps instanceof Promise ? await pendingDeps : pendingDeps
       if (controller.signal.aborted) return
+      const identity = checkIdentity()
+      const who = identity ? await identity : 'ok'
+      if (controller.signal.aborted) return
+      if (who !== 'ok') {
+        hold(
+          localId,
+          who === 'session'
+            ? uploadFailureMessage(new HttpError(401))
+            : USER_CHANGED_MESSAGE,
+        )
+        return
+      }
       const result = await sendWithRetry(
         () => uploadPhoto(entry.taskId, request, controller.signal),
         {
@@ -180,6 +233,11 @@ export function createUploadQueueStore(): UploadQueueStore {
           errorDetailStrings(result.error.details),
         )
       }
+      if (result.error instanceof HttpError && result.error.status === 401) {
+        // 登入逾時：整個佇列暫停；這一張可重送，重新登入後自動續傳。
+        hold(localId, uploadFailureMessage(result.error))
+        return
+      }
       const resendable = canResend(result.error, result.retryable)
       patch(localId, {
         status: resendable ? 'failed' : 'rejected',
@@ -203,6 +261,49 @@ export function createUploadQueueStore(): UploadQueueStore {
     }
   }
 
+  /** 中止、清空並忘掉主人；之後仍接受新的照片。 */
+  function reset() {
+    close()
+    open()
+    owner = null
+  }
+
+  function open() {
+    closed = false
+  }
+
+  function close() {
+    closed = true
+    held = false
+    waiting.length = 0
+    for (const record of records.values()) {
+      record.controller?.abort()
+      URL.revokeObjectURL(record.entry.previewUrl)
+    }
+    records.clear()
+    if (snapshot.length > 0) publish()
+  }
+
+  /** 暫停整個佇列，並把這一張標成可重送、等重新登入後續傳。 */
+  function hold(localId: string, message: string) {
+    held = true
+    const record = records.get(localId)
+    if (record) record.resumeOnLogin = true
+    patch(localId, { status: 'failed', retry: MAX_AUTO_RETRIES, message })
+  }
+
+  /** 解除暫停並讓因暫停而失敗的照片重新排隊（同冪等鍵）。 */
+  function resume() {
+    held = false
+    for (const [localId, record] of records) {
+      if (!record.resumeOnLogin) continue
+      record.resumeOnLogin = false
+      // 先前就該送的，排在還沒開始的照片前面。
+      schedule(localId, true)
+    }
+    pump()
+  }
+
   function activeCount() {
     let count = 0
     for (const record of records.values()) if (record.controller) count += 1
@@ -212,6 +313,7 @@ export function createUploadQueueStore(): UploadQueueStore {
   function pump() {
     while (
       !closed &&
+      !held &&
       waiting.length &&
       activeCount() < MAX_CONCURRENT_UPLOADS
     ) {
@@ -222,11 +324,12 @@ export function createUploadQueueStore(): UploadQueueStore {
     }
   }
 
-  function schedule(localId: string) {
+  function schedule(localId: string, front = false) {
     const record = records.get(localId)
     if (closed || !record || record.controller || waiting.includes(localId))
       return
-    waiting.push(localId)
+    if (front) waiting.unshift(localId)
+    else waiting.push(localId)
     patch(localId, { status: 'waiting', message: '' })
     pump()
   }
@@ -256,6 +359,7 @@ export function createUploadQueueStore(): UploadQueueStore {
       records.set(localId, {
         request: item.request,
         controller: null,
+        resumeOnLogin: false,
         entry: {
           localId,
           taskId: item.taskId,
@@ -279,7 +383,12 @@ export function createUploadQueueStore(): UploadQueueStore {
     resend(localId) {
       // 後端明確拒絕的照片重送也不會被收，只能捨棄（或改選項目）。
       if (records.get(localId)?.entry.status === 'rejected') return
+      // 使用者主動重送就是要再試一次：解除暫停（仍不通會再暫停）。
+      held = false
+      const record = records.get(localId)
+      if (record) record.resumeOnLogin = false
       schedule(localId)
+      resume()
     },
     abandon(localId) {
       records.get(localId)?.controller?.abort()
@@ -290,8 +399,9 @@ export function createUploadQueueStore(): UploadQueueStore {
       if (
         closed ||
         !record ||
-        (record.entry.status !== 'failed' &&
-          record.entry.status !== 'rejected')
+        // 只有後端明確拒絕（沒建立任何紀錄）的才能換鍵；failed 可能
+        // 已在伺服器建立，換鍵會重複。
+        record.entry.status !== 'rejected'
       ) {
         return false
       }
@@ -316,18 +426,14 @@ export function createUploadQueueStore(): UploadQueueStore {
       schedule(localId)
       return true
     },
-    open() {
-      closed = false
+    bindUser(userId) {
+      if (owner !== null && owner !== userId) reset()
+      const wasHeld = held
+      owner = userId
+      if (wasHeld) resume()
     },
-    close() {
-      closed = true
-      waiting.length = 0
-      for (const record of records.values()) {
-        record.controller?.abort()
-        URL.revokeObjectURL(record.entry.previewUrl)
-      }
-      records.clear()
-      if (snapshot.length > 0) publish()
-    },
+    reset,
+    open,
+    close,
   }
 }

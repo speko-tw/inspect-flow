@@ -19,10 +19,23 @@ export type PreviousSession =
 
 let previous: PreviousSession = { kind: 'none' }
 const signedOutListeners = new Set<() => void>()
+const rememberedListeners = new Set<(userId: string) => void>()
 
 /** 驗證成功時記下目前使用者；會蓋掉「已登出」狀態。 */
 export function rememberUser(userId: string): void {
   previous = { kind: 'user', userId }
+  for (const listener of rememberedListeners) listener(userId)
+}
+
+/**
+ * 註冊「驗證到某位使用者」的同步通知（照片上傳佇列用：換人時要在畫面
+ * 重繪之前就先清掉上一位的照片）；回傳取消訂閱函式。
+ */
+export function onUserRemembered(
+  listener: (userId: string) => void,
+): () => void {
+  rememberedListeners.add(listener)
+  return () => rememberedListeners.delete(listener)
 }
 
 /** 主動登出：之後的登入一律去落點。 */

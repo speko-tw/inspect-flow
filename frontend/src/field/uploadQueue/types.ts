@@ -97,6 +97,13 @@ export interface UploadQueueStore {
    * 只有 `failed`／`rejected` 的照片可以改；成功排入回傳 true。
    */
   retarget(localId: string, change: RetargetChange): boolean
+  /**
+   * 告知目前登入的是誰。和上一位不同：上一位的照片全部中止並清空；
+   * 同一位：因登入逾時或帳號不符而暫停的佇列接著送（沿用原冪等鍵）。
+   */
+  bindUser(userId: string): void
+  /** 主動登出：中止並清空，也忘掉是誰的。 */
+  reset(): void
   /** 開始接受與送出（掛載時）。 */
   open(): void
   /** 登出、換使用者或離開現場區時：中止全部、釋放預覽、清空。 */
