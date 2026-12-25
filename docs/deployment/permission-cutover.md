@@ -195,7 +195,8 @@ apply 的行為：
 
 ```sh
 docker image inspect "$(docker compose images -q app)" \
-  --format '{{json .RepoDigests}}'
+  --format '{{index .RepoDigests 0}}' > image-ref.txt
+chmod 600 image-ref.txt
 ```
 
 **B. 預檢新版（服務仍在跑，不改 `.env`）：** 新版 `compose.yaml` 先存成另一個檔名，目標 tag 用 shell 環境變數覆蓋，**不要現在改 `.env`**（C 的完整性報告要用舊版 image 對舊資料）。image tag 不含 `v`：
@@ -215,41 +216,26 @@ docker image inspect "$(docker compose images -q app)" \
 
 預檢失敗時服務還在跑，什麼都沒改；修正設定後重跑 B。比對 `.env.example` 的新增設定項並合入你的 `.env`，**不得覆蓋自己的 `.env`**。
 
-**C. 停機備份並驗證**（取自 pilot-install 第 5 節；有排程線上備份時，整段包在 `sudo flock -x online-backups/.maintenance.lock sh -c '…'` 內，見該節）。此時仍是舊 `.env`、舊 `compose.yaml`：
+**C. 停機備份並驗證**（取自 pilot-install 第 5 節；有排程線上備份時，整段包在 `sudo flock -x online-backups/.maintenance.lock sh -c '…'` 內，見該節）。此時仍是舊 `.env`、舊 `compose.yaml`。備份用線上備份指令（舊版沒有還原指令，所以還原驗證改用新 image 當工具，見下）：
 
 ```sh
 ( set -eu
+  REF="$(cat image-ref.txt)"   # A 記下的 digest；down 之後查不到
+  docker compose exec -T app python -m app.cli.integrity_report --json > baseline.json
   docker compose down
-  mkdir -p backups
-  BACKUP="backups/inspectflow-$(date +%Y%m%d-%H%M%S).tar.gz"
   docker compose run --rm --no-deps -T app \
-    python -m app.cli.integrity_report --json > "$BACKUP.report.json"
-  docker compose run --rm --no-deps -T --entrypoint tar app \
-    -czf - /data /uploads > "$BACKUP.part"
-  gzip -t "$BACKUP.part"
-  mv "$BACKUP.part" "$BACKUP"
+    python -m app.cli.backup --output /backups --keep-forever \
+    --image "${REF%@*}" --image-digest "${REF#*@}"
 )
 ```
 
-接著在隔離區還原並與基準報告比對。**還原前必須先讓隔離區回到正式機目前的版本**（演練時它已被升到新版）：把隔離區 `.env` 的 `INSPECTFLOW_IMAGE_TAG` 改回正式機目前的 tag，並 `cp /絕對路徑/正式機/compose.yaml /絕對路徑/inspectflow-trial/compose.yaml`（正式機的 `compose.yaml` 此時仍是舊版）；否則完整性報告會因 revision 不符而必然失敗。`integrity_report` 非 0 或 `diff` 有輸出，這份備份不可用，不得往下：
+接著在隔離區依 [pilot-install 4.5](pilot-install.md#45-從線上備份還原) 還原：工具 image 用新版 image（含還原指令），並設 `RESTORE_ALLOW=--allow-upgrade`；還原後在隔離區用**備份當時的舊 image** 啟動，再與基準報告比對。`integrity_report` 非 0 或 `diff` 有輸出，這份備份不可用，不得往下：
 
 ```sh
-( set -eu
-  BACKUP=/絕對路徑/backups/inspectflow-YYYYmmdd-HHMMSS.tar.gz
-  cd /絕對路徑/inspectflow-trial
-  gzip -t "$BACKUP"
-  docker compose -p inspectflow-trial run --rm --no-deps -T \
-    --entrypoint /bin/sh app \
-    -ec 'find /data /uploads -mindepth 1 -maxdepth 1 -exec rm -rf {} +'
-  docker compose -p inspectflow-trial run --rm --no-deps -T \
-    --entrypoint tar app -xzf - -C / < "$BACKUP"
-  docker compose -p inspectflow-trial run --rm --no-deps -T app \
-    python -m app.cli.integrity_report --json > "$BACKUP.restored.json"
-  KEEP='{alembic: .alembic.revisions, tables, photos,
-         files: .uploads.file_count, bytes: .uploads.total_bytes}'
-  diff <(jq -S "$KEEP" "$BACKUP.report.json") \
-       <(jq -S "$KEEP" "$BACKUP.restored.json")
-)
+normal exec -T app python -m app.cli.integrity_report --json > restored.json
+KEEP='{alembic: .alembic.revisions, tables, photos,
+       files: .uploads.file_count, bytes: .uploads.total_bytes}'
+diff <(jq -S "$KEEP" baseline.json) <(jq -S "$KEEP" restored.json)
 ```
 
 **D. 換 image、只跑 migrate（不要 `up`）：** 備份驗證通過後，才把 B 存下的新 `compose.yaml` 換上，並把 `.env` 的 `INSPECTFLOW_IMAGE_TAG` 改成目標版本（不含 `v`）：

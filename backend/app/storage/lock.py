@@ -16,10 +16,11 @@ import os
 import stat
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 from app.db.settings import get_database_url
 from app.storage.settings import get_storage_settings
@@ -166,6 +167,77 @@ def restore_active_lock(
         if descriptor is not None:
             os.close(descriptor)
         os.close(parent)
+
+
+def _guard_database_path() -> Path | None:
+    """回傳啟動防護要看的 SQLite 檔（已解析符號連結與 ``..``）。
+
+    不是檔案型 SQLite、或設定無法解析時回傳 ``None``：這些情況沒有
+    可還原的資料，防護不介入。
+    """
+    try:
+        url = make_url(get_database_url())
+    except (ArgumentError, ValueError):
+        return None
+    if url.get_backend_name() != "sqlite" or url.database in (
+        None,
+        "",
+        ":memory:",
+    ):
+        return None
+    try:
+        return Path(url.database).resolve()
+    except (OSError, RuntimeError):
+        return None
+
+
+@contextmanager
+def restore_start_guard(service: str) -> Iterator[None]:
+    """app、migrate、initialize 啟動前檢查還原狀態（PDP-R25）。
+
+    只有兩種情況拒絕：還原交易記錄存在（上次還原未完成），或還原
+    指令持有排他鎖（還原正在進行）。其他任何無法檢查的情況（資料夾
+    不存在或唯讀、鎖檔擁有者不符、硬連結快照等）只記警告，照常啟動：
+    這道防護不得擋住原本能正常啟動的站台。共用鎖在整個服務執行期間
+    持有，還原指令因此無法在服務執行中開始。
+    """
+    database = _guard_database_path()
+    if database is None or not database.parent.is_dir():
+        yield
+        return
+    journal = database.parent / RESTORE_JOURNAL_NAME
+
+    def unfinished() -> bool:
+        try:
+            return os.path.lexists(journal)
+        except OSError:
+            return False
+
+    refusal = (
+        f"{service}: an unfinished restore requires operator recovery "
+        "before this service can start; run the restore command again "
+        "with --confirm"
+    )
+    if unfinished():
+        raise RuntimeError(refusal)
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(
+                restore_active_lock(exclusive=False, database=database)
+            )
+        except StorageLockTimeoutError:
+            raise RuntimeError(
+                f"{service}: a restore is running; wait for it to finish"
+            ) from None
+        except (OSError, ValueError) as error:
+            logger.warning(
+                "%s: restore guard lock unavailable, starting without it (%s)",
+                service,
+                type(error).__name__,
+            )
+        if unfinished():
+            raise RuntimeError(refusal)
+        yield
 
 
 def lock_timeout_seconds() -> float:

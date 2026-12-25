@@ -92,15 +92,10 @@ from app.services.permission_cutover_state import (
 )
 from app.services.report_references import register_report_references
 from app.static_files import mount_frontend
-from app.storage.lock import restore_active_lock, restore_journal_path
+from app.storage.lock import restore_start_guard
 from app.version import release_identity
 
 logger = logging.getLogger(__name__)
-
-_UNFINISHED_RESTORE_MESSAGE = (
-    "An unfinished restore requires operator recovery before "
-    "the application can start."
-)
 
 
 def create_app() -> FastAPI:
@@ -139,18 +134,7 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        journal = restore_journal_path()
-        # 資料夾不存在或不是資料夾時沒有可還原的資料，沿用 SUP-R31
-        # 的降級原則照常啟動，不因還原防護擋住服務。
-        if journal is None or not journal.parent.is_dir():
-            async with _run_services(_app):
-                yield
-            return
-        if journal.exists():
-            raise RuntimeError(_UNFINISHED_RESTORE_MESSAGE)
-        with restore_active_lock(exclusive=False):
-            if journal.exists():
-                raise RuntimeError(_UNFINISHED_RESTORE_MESSAGE)
+        with restore_start_guard("app"):
             async with _run_services(_app):
                 yield
 

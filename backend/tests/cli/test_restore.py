@@ -153,7 +153,7 @@ def test_restore_preview_preserves_then_confirm_restores_data(
     assert json.loads(record.read_text())["status"] == "restored"
     assert not _required_journal_path(database).exists()
     # 暫存資料夾已搬空，不應在資料目錄留下殘骸。
-    assert not list(database.parent.glob(".inspectflow-restore-db-*"))
+    assert not list(database.parent.glob(".inspectflow-restore-stage-db-*"))
 
 
 def test_restore_rejects_missing_backup_file_without_changing_targets(
@@ -830,7 +830,7 @@ def test_restore_recovery_rejects_stage_parent_symlink_before_any_change(
     external.mkdir(parents=True)
     victim = external / database.name
     victim.write_bytes(b"unrelated external data")
-    parent_link = database.parent / ".inspectflow-restore-db-link"
+    parent_link = database.parent / ".inspectflow-restore-stage-db-link"
     if link_kind == "broken":
         parent_link.symlink_to(external / "missing", target_is_directory=True)
     elif link_kind == "chain":
@@ -958,9 +958,13 @@ def test_restore_recovery_uses_only_canonical_journal_paths(
     working.mkdir()
     monkeypatch.chdir(working)
     if alias_kind == "stage":
-        raw_path = Path("~/.inspectflow-restore-db-alias") / database.name
+        raw_path = (
+            Path("~/.inspectflow-restore-stage-db-alias") / database.name
+        )
         expanded = (
-            database.parent / ".inspectflow-restore-db-alias" / database.name
+            database.parent
+            / ".inspectflow-restore-stage-db-alias"
+            / database.name
         )
         journal["items"][0]["stage"] = str(raw_path)
     else:
@@ -1326,3 +1330,273 @@ def test_main_existing_target_check_and_repeat_restore_control(
     assert sha256_file(database) == sha256_file(
         backup_dir / "database/inspectflow.db"
     )
+
+
+def test_restore_verified_phase_recovery_is_reentrant(
+    backup_dir: Path,
+    target: tuple[Path, Path, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """已驗證階段被中止後，復原本身再被中止，仍可重入完成。"""
+    database, uploads, _ = target
+    journal = _required_journal_path(database)
+    real_unlink = Path.unlink
+    real_rollback = restore._rollback
+
+    def fail_to_remove_journal(self: Path, *args, **kwargs) -> None:
+        if self == journal:
+            raise OSError("process stopped after verified")
+        real_unlink(self, *args, **kwargs)
+
+    def killed_before_rollback(*_args, **_kwargs) -> None:
+        raise KeyboardInterrupt("process killed before rollback")
+
+    monkeypatch.setattr(Path, "unlink", fail_to_remove_journal)
+    monkeypatch.setattr(restore, "_rollback", killed_before_rollback)
+    with pytest.raises(KeyboardInterrupt):
+        _run(backup_dir, target, confirm=True)
+    monkeypatch.setattr(Path, "unlink", real_unlink)
+    monkeypatch.setattr(restore, "_rollback", real_rollback)
+    assert json.loads(journal.read_text())["phase"] == "verified"
+
+    real_write = restore._write_json
+    interrupted = False
+
+    def interrupt_recovery(path: Path, value: dict) -> None:
+        nonlocal interrupted
+        if not interrupted:
+            interrupted = True
+            raise KeyboardInterrupt("process killed during recovery")
+        real_write(path, value)
+
+    monkeypatch.setattr(restore, "_write_json", interrupt_recovery)
+    with pytest.raises(KeyboardInterrupt):
+        _run(backup_dir, target, confirm=True)
+    monkeypatch.setattr(restore, "_write_json", real_write)
+    assert journal.is_file()
+
+    result = _run(backup_dir, target, confirm=True)
+    assert result["status"] == "RECOVERED"
+    assert not journal.exists()
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT 1 FROM projects").fetchone()
+    assert not (uploads / "prior.bin").exists()
+
+
+@pytest.fixture
+def orphan_backup_dir(world: World, backup_dir: Path, tmp_path: Path) -> Path:
+    """來源上傳區多一個孤兒檔時做的備份（備份指令視為警告）。"""
+    orphan = world.uploads / "00000000-0000-4000-8000-000000000001"
+    orphan.write_bytes(b"left behind by a rolled back upload")
+    output = tmp_path / "orphan-backups"
+    assert (
+        backup.main(
+            [
+                "--output",
+                str(output),
+                "--image",
+                IMAGE,
+                "--image-digest",
+                DIGEST,
+                "--keep-forever",
+            ]
+        )
+        == 0
+    )
+    return next(output.glob("inspectflow-backup-*-keep"))
+
+
+def test_restore_lists_backup_warnings_but_does_not_block(
+    orphan_backup_dir: Path,
+    target: tuple[Path, Path, bytes],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """備份手冊視孤兒檔為正常；還原只擋錯誤，警告列出後繼續。"""
+    database, uploads, _ = target
+    arguments = [
+        "--backup",
+        str(orphan_backup_dir),
+        "--current-image-ref",
+        IMAGE_REF,
+        "--database",
+        str(database),
+        "--uploads",
+        str(uploads),
+    ]
+    assert restore.main(arguments) == 0
+    assert "警告（不影響還原）" in capsys.readouterr().out
+    assert restore.main([*arguments, "--confirm"]) == 0
+    assert "警告（不影響還原）" in capsys.readouterr().out
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT 1 FROM projects").fetchone()
+
+
+_KILLED_RESTORE_SCRIPT = """
+import os
+import sys
+from pathlib import Path
+
+from app.cli import restore
+
+restore._open_file_probe = lambda paths: None
+restore._mount_points = lambda: set()
+
+
+def hook(phase):
+    if phase == "database_swapped":
+        os._exit(137)
+
+
+backup, database, uploads, image_ref = sys.argv[1:5]
+restore.run_restore(
+    Path(backup),
+    Path(database),
+    Path(uploads),
+    image_ref,
+    allow_upgrade=False,
+    confirm=True,
+    _hook=hook,
+)
+"""
+
+
+def test_killed_restore_blocks_services_until_confirm_finishes_it(
+    backup_dir: Path,
+    target: tuple[Path, Path, bytes],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """真的中止行程後：服務與 migrate 不得動資料；第一次 --confirm
+    只復原到還原前並回非 0，第二次才完成還原。"""
+    import subprocess
+    import sys
+
+    from alembic.config import Config
+
+    from alembic import command
+    from app.cli import ensure_initial_setup
+    from app.storage.lock import restore_start_guard
+
+    database, uploads, prior_database = target
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            _KILLED_RESTORE_SCRIPT,
+            str(backup_dir),
+            str(database),
+            str(uploads),
+            IMAGE_REF,
+        ],
+        cwd=Path(__file__).resolve().parents[2],
+        check=False,
+        capture_output=True,
+    )
+    assert completed.returncode == 137, completed.stderr.decode()
+    journal = _required_journal_path(database)
+    assert journal.is_file()
+    swapped_database = database.read_bytes()
+    assert swapped_database != prior_database
+
+    with pytest.raises(RuntimeError, match="unfinished restore"):
+        with restore_start_guard("app"):
+            raise AssertionError("app must not start")
+    with pytest.raises(RuntimeError, match="unfinished restore"):
+        command.upgrade(
+            Config(str(Path(__file__).resolve().parents[2] / "alembic.ini")),
+            "head",
+        )
+    with pytest.raises(RuntimeError, match="unfinished restore"):
+        ensure_initial_setup.guarded_main()
+    assert database.read_bytes() == swapped_database
+
+    arguments = [
+        "--backup",
+        str(backup_dir),
+        "--current-image-ref",
+        IMAGE_REF,
+        "--database",
+        str(database),
+        "--uploads",
+        str(uploads),
+        "--confirm",
+    ]
+    capsys.readouterr()
+    assert restore.main(arguments) == 1
+    assert "尚未還原" in capsys.readouterr().err
+    assert database.read_bytes() == prior_database
+    assert (uploads / "prior.bin").read_bytes() == b"old upload"
+    assert not journal.exists()
+
+    assert restore.main(arguments) == 0
+    assert database.read_bytes() != prior_database
+    assert not (uploads / "prior.bin").exists()
+
+
+def test_restore_same_version_other_digest_needs_allow_upgrade(
+    backup_dir: Path, target: tuple[Path, Path, bytes]
+) -> None:
+    """同版本重建的 image（digest 不同）加 --allow-upgrade 可還原；
+    digest 相同時多加反而拒絕。"""
+    database, uploads, prior_database = target
+    other_ref = f"{IMAGE}@sha256:" + "cd" * 32
+    with pytest.raises(restore.OpsError, match="--allow-upgrade"):
+        restore.run_restore(
+            backup_dir,
+            database,
+            uploads,
+            other_ref,
+            allow_upgrade=False,
+            confirm=True,
+        )
+    assert database.read_bytes() == prior_database
+    with pytest.raises(restore.OpsError, match="不需要"):
+        restore.run_restore(
+            backup_dir,
+            database,
+            uploads,
+            IMAGE_REF,
+            allow_upgrade=True,
+            confirm=True,
+        )
+    assert database.read_bytes() == prior_database
+    result = restore.run_restore(
+        backup_dir,
+        database,
+        uploads,
+        other_ref,
+        allow_upgrade=True,
+        confirm=True,
+    )
+    assert result["status"] == "RESTORED"
+
+
+@pytest.mark.usefixtures("real_restore_environment")
+def test_proc_locks_waiter_lines_are_not_misread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """/proc/locks 的等待者行（-> 開頭）欄位位移，不可誤判為持有鎖。"""
+    from app.cli.restore import OpsError
+
+    data = tmp_path / "x.db"
+    data.write_bytes(b"x")
+    info = data.stat()
+    device = f"{os.major(info.st_dev):02x}:{os.minor(info.st_dev):02x}"
+    holder = f"1: FLOCK  ADVISORY  WRITE 99 {device}:{info.st_ino} 0 EOF"
+    waiter = f"1: -> FLOCK  ADVISORY  WRITE 98 {device}:{info.st_ino} 0 EOF"
+    other = "2: FLOCK  ADVISORY  WRITE 5 00:00:1 0 EOF"
+    real_read = Path.read_text
+
+    def fake(self: Path, *args, **kwargs):
+        if str(self) == "/proc/locks":
+            return fake.content
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", fake)
+    monkeypatch.setattr(Path, "is_dir", lambda self: True)
+    monkeypatch.setattr(Path, "is_file", lambda self: True)
+    monkeypatch.setattr(Path, "iterdir", lambda self: iter(()))
+    fake.content = f"{other}\n{waiter}\n"
+    restore._open_file_probe({data})
+    fake.content = f"{other}\n{holder}\n"
+    with pytest.raises(OpsError, match="核心檔案鎖"):
+        restore._open_file_probe({data})

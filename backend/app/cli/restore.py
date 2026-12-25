@@ -45,7 +45,10 @@ from app.version import get_version
 SUMS_NAME = "SHA256SUMS"
 _DIGEST_LENGTH = 64
 _CHUNK = 1024 * 1024
-_STAGE_DATABASE_PREFIX = ".inspectflow-restore-db-"
+# 暫存複本名稱含 stage，與原件封存（.inspectflow-restore-<id>-*）分明，
+# 人工清理時不會誤刪原件。
+_STAGE_DATABASE_PREFIX = ".inspectflow-restore-stage-db-"
+_STAGE_UPLOADS_PREFIX = ".inspectflow-restore-stage-uploads-"
 
 
 def _runtime_identity(requested: str | None) -> tuple[int, int]:
@@ -357,7 +360,8 @@ def _open_file_probe(paths: set[Path]) -> None:
         ) from error
     for line in lock_lines:
         fields = line.split()
-        if len(fields) < 6:
+        # 「->」開頭是等待者；持有者另有一行，不重複判斷也不誤讀欄位。
+        if len(fields) < 6 or fields[1] == "->":
             continue
         try:
             major_text, minor_text, inode_text = fields[5].split(":")
@@ -396,14 +400,16 @@ def _check_revision(
         raise OpsError("備份版本較舊；先明確加 --allow-upgrade 演練升級")
     if source > current:
         raise OpsError("備份版本比目前程式新；請先取得相符或更新的 image")
-    if source == current and allow_upgrade:
-        raise OpsError("同版本備份不需要 --allow-upgrade")
 
 
 def _verify_report(
     database: Path, uploads: Path, manifest: dict[str, Any]
-) -> None:
-    """對備份或還原目標執行無警告的完整資料完整性檢查。"""
+) -> list[str]:
+    """對備份或還原目標執行完整資料完整性檢查。
+
+    只有錯誤會擋下還原；警告（例如備份時多出的孤兒檔，備份手冊視為
+    正常）不阻擋，回傳訊息供呼叫端列出。
+    """
     revision = manifest["alembic"]["revision"]
     # PDP-R25：mode=ro 仍會建立 WAL/SHM；僅讓驗證器開啟私有副本，
     # 讓來源備份、待交換資料與 rollback 指紋都維持原樣。
@@ -421,8 +427,13 @@ def _verify_report(
             manifest=manifest,
             verify_database_file=True,
         )
-    if exit_code(report, strict=True) != 0:
+    if exit_code(report, strict=False) != 0:
         raise OpsError("完整性檢查未通過；尚未替換現有資料")
+    return [
+        str(item["message"])
+        for item in report["findings"]
+        if item["level"] == "warning"
+    ]
 
 
 def _fsync_directory(path: Path) -> None:
@@ -462,9 +473,7 @@ def _copy_stage(
         tempfile.mkdtemp(prefix=_STAGE_DATABASE_PREFIX, dir=database.parent)
     )
     stage_uploads_dir = Path(
-        tempfile.mkdtemp(
-            prefix=".inspectflow-restore-uploads-", dir=uploads.parent
-        )
+        tempfile.mkdtemp(prefix=_STAGE_UPLOADS_PREFIX, dir=uploads.parent)
     )
     stage_db = stage_db_dir / database.name
     shutil.copyfile(root / BACKUP_DATABASE, stage_db)
@@ -735,7 +744,7 @@ def _validate_journal(
             valid_upload_stage = (
                 target == uploads
                 and stage.parent == uploads.parent
-                and stage.name.startswith(".inspectflow-restore-uploads-")
+                and stage.name.startswith(_STAGE_UPLOADS_PREFIX)
             )
             if not (valid_file_stage or valid_upload_stage):
                 raise OpsError("journal stage path 不符；保留 journal")
@@ -801,8 +810,12 @@ def _preflight(
     uploads: Path,
     current_image_ref: str,
     allow_upgrade: bool,
+    warnings: list[str] | None = None,
 ) -> dict[str, Any]:
-    """驗證所有來源、目標與容量；不改動目前資料。"""
+    """驗證所有來源、目標與容量；不改動目前資料。
+
+    備份檢查的警告附加到 ``warnings``（只列出，不阻擋）。
+    """
     if not current_image_ref or "@sha256:" not in current_image_ref:
         raise OpsError("請提供目前 image 的完整名稱與 sha256 digest")
     current_digest = current_image_ref.rsplit("@sha256:", 1)[-1]
@@ -837,6 +850,8 @@ def _preflight(
         raise OpsError(
             "image digest 與備份不同；要升級需明確加 --allow-upgrade"
         )
+    if source_digest == current_digest and allow_upgrade:
+        raise OpsError("備份與目前 image 相同，不需要 --allow-upgrade")
     temporary_parent = Path(tempfile.gettempdir()).resolve(strict=True)
     for protected in (backup, uploads):
         if (
@@ -846,7 +861,9 @@ def _preflight(
             raise OpsError("驗證暫存目錄不可位於備份或上傳資料內")
     source_db = backup / BACKUP_DATABASE
     source_uploads = backup / BACKUP_UPLOADS
-    _verify_report(source_db, source_uploads, manifest)
+    found = _verify_report(source_db, source_uploads, manifest)
+    if warnings is not None:
+        warnings.extend(found)
     needed_db = source_db.stat().st_size
     needed_uploads = sum(
         _safe_member(backup, item["path"]).stat().st_size
@@ -943,8 +960,14 @@ def run_restore(
                 journal_path.unlink()
                 _fsync_directory(journal_path.parent)
                 return {"status": "ROLLED_BACK", "record": journal["record"]}
+            warnings: list[str] = []
             manifest = _preflight(
-                backup, database, uploads, current_image_ref, allow_upgrade
+                backup,
+                database,
+                uploads,
+                current_image_ref,
+                allow_upgrade,
+                warnings,
             )
             if not confirm:
                 return {
@@ -959,6 +982,7 @@ def run_restore(
                         str(database) + "-wal",
                         str(database) + "-shm",
                     ],
+                    "warnings": warnings,
                 }
             record_dir = _record_directory(
                 record_dir or backup.parent / ".inspectflow-restore-records",
@@ -1087,7 +1111,11 @@ def run_restore(
                 _fsync_directory(database.parent)
                 _fsync_directory(uploads.parent)
                 _remove_empty_stage_directory(stage_database)
-                return {"status": "RESTORED", "record": str(record)}
+                return {
+                    "status": "RESTORED",
+                    "record": str(record),
+                    "warnings": warnings,
+                }
             except BaseException:
                 _rollback(journal, _hook)
                 journal["status"] = "rolled_back"
@@ -1196,11 +1224,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
+    if result["status"] == "ROLLED_BACK":
+        # 中斷的還原被復原到還原前狀態：資料沒有被還原，不能當成成功，
+        # 否則照手冊啟動會建出空站。
+        print(
+            "restore: ROLLED_BACK 尚未還原：中斷的還原已復原到還原前狀態，"
+            "請再執行一次相同的 --confirm 指令完成還原。",
+            file=sys.stderr,
+        )
+        if args.json:
+            json.dump(result, sys.stdout, ensure_ascii=False, indent=2)
+            print()
+        return 1
     if args.json:
         json.dump(result, sys.stdout, ensure_ascii=False, indent=2)
         print()
     else:
         print(f"restore: {result['status']}")
+        for warning in result.get("warnings", []):
+            print(f"警告（不影響還原）：{warning}")
         if result.get("replace"):
             print("將取代：" + "、".join(result["replace"]))
         if result.get("record"):
