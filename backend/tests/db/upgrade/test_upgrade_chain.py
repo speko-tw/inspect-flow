@@ -2,8 +2,11 @@
 
 四種資料變體（完整、只有報告列、只有查驗單列、全空）都跑完整條真實
 升級鏈。宣告了重置旗標的 migration 會自動多跑一次「不設旗標必須中止」；
-M1、M2 的作者另請在自己的測試呼叫 ``harness.target_with_only`` 逐表驗證
-閘門（見 ``test_gate_simulation.py`` 的 24 張重置表參數化範例）。
+升級鏈會自動對這些 migration 逐表驗證閘門（``test_real_gate_sees_every_
+reset_table``，24 張各一次）；第一支 migration 與任何宣告 ``cleared`` 的
+migration 若沒宣告旗標，``test_reset_flag_is_declared_where_required``
+直接失敗。這些自動檢查目前沒有可執行的對象，由
+``test_gate_enforcement.py`` 用測試內的假登記證明三種錯誤都會被抓到。
 
 目前 v0.7.7 就是 head，所以逐步清單是空的，等於證明 head→head 不變；
 之後每多一支 migration，這裡自動多一步，並以 ``upgrade_expectations`` 的
@@ -16,12 +19,14 @@ from alembic.script import ScriptDirectory
 from alembic import command
 from tests.db.test_migrations import _alembic_config
 from tests.db.upgrade.harness import (
+    RESET_FLAG,
     DatabaseFactory,
-    assert_gate_aborts,
-    has_gated_rows,
-    run_upgrade,
+    chain_problems,
+    declaration_problems,
+    gate_problems,
 )
 from tests.db.upgrade.upgrade_audit import (
+    RESETTABLE_TABLES,
     UpgradeExpectation,
     compare_snapshots,
     format_problems,
@@ -46,13 +51,47 @@ def _steps_after_fixture() -> tuple[list[str], str]:
     return steps, heads[0]
 
 
+def test_reset_flag_is_declared_where_required():
+    """第一支 migration 與任何宣告 cleared 的 migration 必須宣告重置旗標。
+
+    沒宣告就不會觸發閘門檢查，真閘門不存在時升級鏈也會全綠。
+    """
+    steps, _ = _steps_after_fixture()
+    problems = declaration_problems(steps, EXPECTATIONS)
+    assert not problems, format_problems(problems)
+
+
+@pytest.mark.parametrize("table", sorted(RESETTABLE_TABLES))
+def test_real_gate_sees_every_reset_table(
+    database_factory: DatabaseFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    table: str,
+):
+    """打在真實升級鏈上：宣告旗標的每支 migration，只要 24 張重置表
+    任一張有一列，不設旗標就必須中止（逐表一次，漏一張就失敗）。"""
+    steps, _ = _steps_after_fixture()
+    flagged = [
+        revision
+        for revision in steps
+        if RESET_FLAG in EXPECTATIONS.get(revision, UpgradeExpectation()).env
+    ]
+    if not flagged:
+        pytest.skip("升級鏈目前沒有宣告重置旗標的 migration")
+    problems = gate_problems(
+        database_factory,
+        monkeypatch,
+        _alembic_config(),
+        steps,
+        EXPECTATIONS,
+        [table],
+    )
+    assert not problems, format_problems(problems)
+
+
 def test_every_expectation_belongs_to_a_real_migration():
     steps, _ = _steps_after_fixture()
     unknown = set(EXPECTATIONS) - set(steps)
     assert not unknown, f"登記了不存在於升級路徑的 migration：{unknown}"
-
-
-_RESET_FLAG = "INSPECTFLOW_ALLOW_DOMAIN_RESET"
 
 
 @pytest.mark.parametrize(
@@ -67,16 +106,8 @@ def test_upgrade_chain_matches_expectations(
     target = database_factory.target(variant)
     config = _alembic_config()
     steps, head = _steps_after_fixture()
-    for revision in steps:
-        expectation = EXPECTATIONS.get(revision, UpgradeExpectation())
-        if _RESET_FLAG in expectation.env and has_gated_rows(target):
-            # 宣告要靠重置旗標的 migration，不設旗標時必須中止，而且
-            # 版本、資料、結構都不變（SHT-R13）；空庫沒有資料可保護。
-            assert_gate_aborts(target, monkeypatch, config, revision)
-        problems = run_upgrade(
-            target, monkeypatch, config, revision, expectation
-        )
-        assert not problems, f"{revision}: " + format_problems(problems)
+    problems = chain_problems(target, monkeypatch, config, steps, EXPECTATIONS)
+    assert not problems, format_problems(problems)
 
     # head -> head：再升一次什麼都不能變（含結構）。
     target.activate(monkeypatch)

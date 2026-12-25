@@ -17,9 +17,10 @@
 import itertools
 import os
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -311,6 +312,7 @@ def assert_gate_aborts(
     """
     target.activate(monkeypatch)
     before, _ = target.snapshot() if full else (None, [])
+    head_before = _head(target)
     counts = count_reset_rows(target)
     with monkeypatch.context() as scoped:
         scoped.delenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", raising=False)
@@ -322,15 +324,16 @@ def assert_gate_aborts(
     assert count_reset_rows(target) == counts
     if before is not None:
         after, orphans = target.snapshot()
-        assert after.head == before.head == FIXTURE_REVISION
         problems = compare_snapshots(before, after, UpgradeExpectation())
         assert not problems and not orphans, problems + orphans
-    else:
-        with target.connection() as connection:
-            head = connection.execute(
-                text("SELECT version_num FROM alembic_version")
-            ).scalar_one()
-        assert head == FIXTURE_REVISION
+    assert _head(target) == head_before, "中止後版本改變了"
+
+
+def _head(target: Target) -> str:
+    with target.connection() as connection:
+        return connection.execute(
+            text("SELECT version_num FROM alembic_version")
+        ).scalar_one()
 
 
 def has_gated_rows(target: Target) -> bool:
@@ -372,3 +375,202 @@ def run_upgrade(
     if after.head != revision:
         problems.append(f"升級後版本是 {after.head}，預期 {revision}")
     return problems + orphans
+
+
+# --------------------------------------------------------- 閘門強制規則
+RESET_FLAG = "INSPECTFLOW_ALLOW_DOMAIN_RESET"
+
+
+def collect(check: Callable[[], None]) -> list[str]:
+    """執行一段斷言，把失敗轉成問題文字（用來證明「這個錯誤會被抓到」）。"""
+    try:
+        check()
+    except (AssertionError, pytest.fail.Exception) as error:
+        return [str(error).strip().splitlines()[0] if str(error) else "失敗"]
+    return []
+
+
+def declaration_problems(
+    steps: list[str], expectations: Mapping[str, UpgradeExpectation]
+) -> list[str]:
+    """v0.7.7 之後的第一支 migration，以及任何宣告 ``cleared`` 的
+    migration，都必須在 ``env`` 宣告重置旗標（SHT-R13）。
+
+    沒宣告旗標就不會觸發自動的「不設旗標必須中止」檢查，真閘門不存在
+    時升級鏈也會全綠，所以直接失敗。
+    """
+    problems = []
+    for index, revision in enumerate(steps):
+        expectation = expectations.get(revision, UpgradeExpectation())
+        reasons = []
+        if index == 0:
+            reasons.append("v0.7.7 之後的第一支 migration")
+        if expectation.cleared:
+            reasons.append("宣告了 cleared")
+        if reasons and expectation.env.get(RESET_FLAG) != "1":
+            problems.append(
+                f"{revision}: {'、'.join(reasons)}，必須在 "
+                f"UpgradeExpectation.env 宣告 {RESET_FLAG}=1，"
+                "否則不會檢查保護閘門（SHT-R13）"
+            )
+    return problems
+
+
+def chain_problems(
+    target: Target,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Config,
+    steps: list[str],
+    expectations: Mapping[str, UpgradeExpectation],
+) -> list[str]:
+    """逐支升級並核對；宣告旗標且有資料時先驗證「不設旗標必須中止」。"""
+    for revision in steps:
+        expectation = expectations.get(revision, UpgradeExpectation())
+        if RESET_FLAG in expectation.env and has_gated_rows(target):
+            problems = collect(
+                partial(
+                    assert_gate_aborts, target, monkeypatch, config, revision
+                )
+            )
+            if problems:
+                return [f"{revision}: 閘門檢查失敗：{p}" for p in problems]
+        problems = run_upgrade(
+            target, monkeypatch, config, revision, expectation
+        )
+        if problems:
+            return [f"{revision}: {p}" for p in problems]
+    return []
+
+
+def gate_problems(
+    factory: DatabaseFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Config,
+    steps: list[str],
+    expectations: Mapping[str, UpgradeExpectation],
+    tables: list[str],
+) -> list[str]:
+    """對每個宣告旗標的 revision，逐表驗證「不設旗標必須中止」。
+
+    每張表各建一個「只有這張有一列」的目標（停在 v0.7.7），先以旗標
+    升到該 revision 的前一支，再不設旗標升該 revision，必須中止且資料
+    不變。閘門漏數任何一張表，那張表的測試就失敗。
+    """
+    problems = []
+    for revision in steps:
+        if (
+            RESET_FLAG
+            not in expectations.get(revision, UpgradeExpectation()).env
+        ):
+            continue
+        previous = steps[: steps.index(revision)]
+        for table in tables:
+            target = factory.target_with_only(table)
+            target.activate(monkeypatch)
+            with monkeypatch.context() as scoped:
+                scoped.setenv(RESET_FLAG, "1")
+                for earlier in previous:
+                    command.upgrade(config, earlier)
+            dispose_engine()
+            failed = collect(
+                partial(
+                    assert_gate_aborts,
+                    target,
+                    monkeypatch,
+                    config,
+                    revision,
+                    full=False,
+                )
+            )
+            problems += [
+                f"{revision}: 只有 {table} 有資料時閘門沒有擋下：{p}"
+                for p in failed
+            ]
+    return problems
+
+
+# ------------------------------------------------------ 測試內模擬 migration
+_PROBE_COLUMN = (
+    'op.add_column("project_zones", sa.Column("probe_floor", sa.String(16)))'
+)
+_PROBE = '''"""測試內的模擬 migration（保護閘門）。"""
+
+import os
+
+import sqlalchemy as sa
+
+from alembic import op
+
+revision = "{revision}"
+down_revision = "{base}"
+branch_labels = None
+depends_on = None
+
+_GATED = {gated!r}
+
+
+def _gate():
+    bind = op.get_bind()
+    rows = sum(
+        bind.execute(sa.text('SELECT count(*) FROM "%s"' % table)).scalar_one()
+        for table in _GATED
+    )
+    if rows > 0 and os.environ.get("INSPECTFLOW_ALLOW_DOMAIN_RESET") != "1":
+        raise RuntimeError(
+            "會刪除所有查驗單與報告，請先備份後設定 "
+            "INSPECTFLOW_ALLOW_DOMAIN_RESET=1"
+        )
+
+
+def upgrade():
+{body}
+'''
+_STUB = '''"""測試內的 v0.7.7 佔位，讓模擬 migration 有可接的父版本。"""
+
+revision = "{revision}"
+down_revision = None
+branch_labels = None
+depends_on = None
+
+
+def upgrade():
+    pass
+'''
+_PROBE_REVISIONS = {
+    "first": "ee0303a1e001",
+    "late": "ee0303a1e002",
+    "none": "ee0303a1e003",
+}
+
+
+def probe_config(
+    tmp_path: Path,
+    *,
+    gate: str,
+    gated: list[str] | None = None,
+) -> tuple[Config, str]:
+    """只含「v0.7.7 佔位 + 一支模擬 migration」的 alembic 設定。
+
+    ``gate``：``first`` 閘門在第一個 DDL 之前；``late`` 在之後；``none``
+    沒有閘門。``gated`` 是閘門數列數的表（預設 24 張重置表全數）。
+    """
+    revision = _PROBE_REVISIONS[gate]
+    versions = tmp_path / "versions"
+    versions.mkdir()
+    (versions / "stub.py").write_text(_STUB.format(revision=FIXTURE_REVISION))
+    bodies = {
+        "first": f"    _gate()\n    {_PROBE_COLUMN}",
+        "late": f"    {_PROBE_COLUMN}\n    _gate()",
+        "none": f"    {_PROBE_COLUMN}",
+    }
+    (versions / "probe.py").write_text(
+        _PROBE.format(
+            revision=revision,
+            base=FIXTURE_REVISION,
+            gated=sorted(RESETTABLE_TABLES if gated is None else gated),
+            body=bodies[gate],
+        )
+    )
+    config = _alembic_config()
+    config.set_main_option("version_locations", str(versions))
+    return config, revision
