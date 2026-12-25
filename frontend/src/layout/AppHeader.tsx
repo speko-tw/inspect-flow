@@ -514,6 +514,10 @@ export default function AppHeader({
                     ref={personalMenuRef}
                     role="group"
                   >
+                    {/* 手機與平板的頁首放不下角色，改放在選單頂端（AC88）。 */}
+                    {roleLabel && (
+                      <p className="app-header-menu-role">{roleLabel}</p>
+                    )}
                     <Link
                       onClick={() => setPersonalMenuOpen(false)}
                       state={{

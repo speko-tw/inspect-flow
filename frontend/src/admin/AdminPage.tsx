@@ -31,6 +31,7 @@ import {
   canAccessRoute,
   nestedRoutePath,
   routeForPath,
+  PLANNED_ROUTES,
   ROUTES,
 } from '../routes'
 import RequireValidRouteIds from '../RequireValidRouteIds'
@@ -311,6 +312,12 @@ const PROJECT_ROUTES = (
     <Route
       element={<ProjectSectionPage section="reports" />}
       path={nestedRoutePath(ROUTES.projectReports, ROUTES.adminShell)}
+    />
+    {/* 開單頁（T24）掛上前，`/sheets/new` 不能落到 `/sheets/:sheetId` 的單頁詳情
+        去向後端要一張叫 new 的單；先顯示找不到頁面。T24 掛頁時換掉這一條。 */}
+    <Route
+      element={<RouteNotFound />}
+      path={nestedRoutePath(PLANNED_ROUTES.projectSheetNew, ROUTES.adminShell)}
     />
     <Route
       element={<ProjectSectionPage section="sheets" />}

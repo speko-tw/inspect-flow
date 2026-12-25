@@ -155,15 +155,18 @@ describe('project section navigation state', () => {
     expect(screen.queryByRole('link', { name: '報告' })).toBeNull()
   })
 
-  it('hides the zones section from a member who can only manage zones', () => {
-    // 該 API 只讓 project_zone.read 讀列表，只有 manage 的人看到入口
-    // 會得到 403，所以導覽不顯示（ADM-R17）。
-    renderShell('/projects/:projectId/zones', ['project_zone.manage'])
+  it.each([['project_zone.manage'], ['project_zone.read']])(
+    'never lists 位置管理 as a tab, whatever the zone permission (%s)',
+    (code) => {
+      // 位置管理放在概況內「管理」，不是頁籤（SHT 路由表）。
+      renderShell('/projects/:projectId/zones', [code], 'zones')
 
-    expect(
-      screen.queryByRole('link', { name: '分區' }),
-    ).not.toBeInTheDocument()
-  })
+      const nav = screen.getByRole('navigation', { name: '專案區段' })
+      for (const link of within(nav).getAllByRole('link')) {
+        expect(link.getAttribute('href')).not.toMatch(/\/zones/)
+      }
+    },
+  )
 
   it('routes the zones section under the overview tab', () => {
     renderShell('/projects/:projectId/zones', ['project_zone.read'], 'zones')

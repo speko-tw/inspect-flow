@@ -156,7 +156,7 @@ try {
   await snap('answer-errors')
   const definitions = await page.evaluate(async (pointTitle) => {
     const response = await fetch(
-      location.pathname.replace('/tasks/', '/api/v1/field/inspection-tasks/') +
+      location.pathname.replace('/sheets/', '/api/v1/field/inspection-tasks/') +
         '/results',
     )
     if (!response.ok) throw new Error('result definitions unavailable')

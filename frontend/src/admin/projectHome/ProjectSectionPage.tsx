@@ -16,7 +16,7 @@ import ProjectSectionShell, {
   type ProjectSection,
 } from './ProjectSectionShell'
 import { useWorkflowSummary } from './WorkflowSummaryProvider'
-import { canViewIndoorSections } from './permissions'
+import { canOpenSheet, canViewIndoorSections } from './permissions'
 import ProjectDeniedPage from './ProjectDeniedPage'
 import ProgressPage from '../progress/ProgressPage'
 import ReportPreviewPage from '../reports/ReportPreviewPage'
@@ -187,12 +187,26 @@ export default function ProjectSectionPage({
             'inspection_plan.read',
           ) && (
             <p className="project-section-actions">
-              <Link
-                className="btn btn-primary"
-                to={routePath(ROUTES.projectPlanning, { projectId })}
-              >
-                ＋ {TERMS.open}
-              </Link>
+              {/* 主按鈕只給能開單、專案又進行中的人；其他人仍要能走到計畫頁
+                  看結果與照片，所以改成次要連結，文字照實寫。 */}
+              {canOpenSheet(
+                currentResult.viewerPermissions,
+                currentResult.project.lifecycle_state,
+              ) ? (
+                <Link
+                  className="btn btn-primary"
+                  to={routePath(ROUTES.projectPlanning, { projectId })}
+                >
+                  ＋ {TERMS.open}
+                </Link>
+              ) : (
+                <Link
+                  className="btn"
+                  to={routePath(ROUTES.projectPlanning, { projectId })}
+                >
+                  查看查核計畫
+                </Link>
+              )}
             </p>
           )}
           <ProgressPage viewerPermissions={currentResult.viewerPermissions} />

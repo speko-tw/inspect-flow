@@ -1,6 +1,6 @@
 // SHT-R90：頁首角色在專案內是「這個專案」的角色，專案外才是最高角色。
 
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -36,6 +36,16 @@ function renderAt(path: string, user = USER) {
 const role = () => document.querySelector('.app-header-role')
 
 describe('頁首角色名稱依所在位置而定', () => {
+  it('個人選單頂端也有角色名稱（手機與平板頁首放不下）', async () => {
+    mocks.listMyProjects.mockResolvedValue(PROJECTS)
+    renderAt('/projects/project-v')
+    await waitFor(() => expect(role()).toHaveTextContent('專案查閱人員'))
+    fireEvent.click(document.querySelector('.app-header-personal-trigger')!)
+    const menu = screen.getByRole('group', { name: '個人選單' })
+    expect(menu.firstElementChild).toHaveTextContent('專案查閱人員')
+    expect(menu.firstElementChild?.tagName).toBe('P')
+  })
+
   beforeEach(() => {
     mocks.listMyProjects.mockReset()
     mocks.listMyProjects.mockResolvedValue(PROJECTS)

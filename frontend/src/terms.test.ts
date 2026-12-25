@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   highestRoleLabel,
   NAV_LABELS,
+  PAGE_TITLES,
   PROJECT_TAB_LABELS,
   ROLE_LABELS,
   TERMS,
@@ -13,6 +14,7 @@ describe('SHT-R91 名詞常數表', () => {
     const all = [
       ...Object.values(TERMS),
       ...Object.values(NAV_LABELS),
+      ...Object.values(PAGE_TITLES),
       ...Object.values(PROJECT_TAB_LABELS),
       ...Object.values(ROLE_LABELS),
     ].join('｜')
