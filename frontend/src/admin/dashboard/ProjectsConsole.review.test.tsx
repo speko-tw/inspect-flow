@@ -103,12 +103,12 @@ it('R3/R4：缺經理列顯示啟用成員、完成數與分母及長條', async
   )
   expect(screen.getByText('已篩選 1 個專案')).toBeVisible()
 })
-it('概況說明用白話講清楚：篩選不改概況、各晶片算的單位', async () => {
+it('概況說明用白話講清楚：異常按鈕只篩清單、各按鈕算的單位', async () => {
   setup()
   await screen.findByRole('link', { name: project.name })
   expect(
     screen.getByText(
-      '上面的概況數字不會因為按了下面的篩選而改變。「沒有專案經理」算的是進行中的專案，其他算的是件數。',
+      '按上面的異常按鈕，只會篩選下面的清單，概況數字不變。「沒有專案經理」算的是進行中的專案，其他算的是件數。',
     ),
   ).toBeVisible()
   expect(screen.queryByText(/異常晶片/)).toBeNull()

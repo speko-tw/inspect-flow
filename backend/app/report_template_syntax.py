@@ -166,6 +166,14 @@ FORBIDDEN_BOUNDARIES = {
 _WHOLE_MARKER_RE = re.compile(r"\{\{[^{}]*\}\}")
 
 
+_PARTIAL_MARKER_RE = re.compile(r"[^{}]{0,20}")
+
+
+def _trim_to(text: str, start: int, cut: int) -> int:
+    """往前截到 start；前面沒有任何文字時，保留原截點。"""
+    return start if text[:start].strip() else cut
+
+
 def excerpt_text(text: str, limit: int) -> str:
     """截取位置說明；不切在 {{標記}} 中間，截斷處以「…」表示。"""
     text = text.strip()
@@ -174,13 +182,18 @@ def excerpt_text(text: str, limit: int) -> str:
     cut = limit
     for marker in _WHOLE_MARKER_RE.finditer(text):
         if marker.start() < cut < marker.end():
-            cut = marker.start()
+            cut = _trim_to(text, marker.start(), cut)
             break
     else:
-        # 尾端殘缺的 {{ 或 {{名稱（沒有收尾 }}）一樣不留。
+        # 只有緊鄰截點、看起來像被截斷的 {{名稱（中間沒有大括號、名稱不長）
+        # 才往前截；漏打大括號的一般段落維持原截點，不能截成空白。
         opened = text.rfind("{{", 0, cut + 1)
-        if opened != -1 and text.find("}}", opened, cut) == -1:
-            cut = opened
+        if (
+            opened != -1
+            and _PARTIAL_MARKER_RE.fullmatch(text[opened + 2 : cut])
+            and text.find("}}", opened, cut) == -1
+        ):
+            cut = _trim_to(text, opened, cut)
     return text[:cut].rstrip() + "…"
 
 

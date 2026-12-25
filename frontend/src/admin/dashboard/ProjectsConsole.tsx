@@ -341,7 +341,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
               ))}
             </div>
             <p>
-              上面的概況數字不會因為按了下面的篩選而改變。「沒有專案經理」算的是進行中的專案，其他算的是件數。
+              按上面的異常按鈕，只會篩選下面的清單，概況數字不變。「沒有專案經理」算的是進行中的專案，其他算的是件數。
             </p>
             {options.lifecycle === 'all' && <p>概況不含已封存</p>}
           </>

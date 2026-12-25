@@ -950,3 +950,36 @@ def test_long_paragraph_location_keeps_whole_markers():
     shown = str(error.value.location)
     assert shown.endswith("…")
     assert shown.count("{{") == shown.count("}}")
+
+
+def test_location_excerpt_keeps_text_when_a_brace_is_missing():
+    from app.report_template_syntax import excerpt_text
+
+    # 漏打一個大括號的長段落：不能因為開頭的 {{ 沒收尾就截成空白。
+    text = "{{業主} 本工程" + "說明" * 40
+    shown = excerpt_text(text, 80)
+    assert shown.startswith("{{業主} 本工程")
+    assert len(shown) == 81 and shown.endswith("…")
+    # 開頭就是長標記：同樣保留原截點，不留空白。
+    assert excerpt_text("{{" + "甲" * 100 + "}}", 10) == "{{" + "甲" * 8 + "…"
+
+
+def test_malformed_paragraph_location_is_not_blank():
+    document = _base_document()
+    document.add_paragraph("{{業主} 本工程" + "說明" * 40)
+    with pytest.raises(TemplateSyntaxError) as error:
+        _parse(document)
+    shown = str(error.value.location)
+    assert "本工程" in shown and shown.endswith("…")
+
+
+def test_malformed_textbox_location_is_not_blank():
+    document = _base_document()
+    paragraph = document.add_paragraph("宿主文字")
+    text = "{{業主} 本工程" + "說明" * 40 + "{{結果}}"
+    _add_textbox(paragraph, text, "一般文字")
+    with pytest.raises(TemplateSyntaxError) as error:
+        _parse(document)
+    assert error.value.code == "MARKER_IN_TEXT_BOX"
+    shown = str(error.value.location)
+    assert "本工程" in shown and shown.endswith("…")
