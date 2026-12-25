@@ -54,7 +54,7 @@ T3 透過 `report.name` 與 `report.text_fields` 將本報告文字提供給 Rep
 |---|---|---|---|---|
 | B1 | 報告線 M3：`reports` 六欄、`report_events`、`projects` 兩欄，只加欄與新表，不 drop 報告表；報告域八張表的資料列由資料線 T6（M2）先刪除，M2 並先把所有系列編號併入 `report_sequences`（RPT-R43）；保護閘門與「有資料的 v0.7.7 資料庫」升級測試由資料線 T0／T5／T6 提供，B1 補報告面的逐表核對 | M | 資料線 T6（M2，先合併）；同一升級窗口 | AC52 |
 | B2 | 版次與送出：先加快照鍵 `report.letter`、`letter_index`、`send_no` 與雜湊 `numbering` 並更新 fixture（版號仍為 1，由 B4a 升）；字母與送出次數推導與重驗（以快照值比對）、預覽序號、登記事件與作廢登記 API、更正流程（`previous_sent`）、事件表讀取 API、清單改每系列一列、歷史 API、稽核事件。`revision_label`、`revision_letter`、`is_current` 先保留為 `letter`／`lifecycle` 的過渡別名（舊報告頁還在讀），`report_references.py` 改讀 `letter`；別名到 B7 才刪 | M-L | B1 | AC38～AC43、AC54 |
-| B3 | 收錄來源：來源 API 篩選與回應改為查驗單、整張展開、批次建立（依系統與類型各做一份，header `Idempotency-Key`）、重複與混類型提醒、移除計畫層欄位與篩選；作廢接點三個函式 `report_refs_for_tasks`、`lock_open_reports_for_task`、`detach_task_from_open_reports`（查驗單的作廢與清單任務只呼叫，不重寫）；雜湊來源的來源面調整 | M-L | B1；甲線查驗單結構 | AC01、AC04、AC25、AC50、AC51 |
+| B3 | 收錄來源：來源 API 篩選與回應改為查驗單、整張展開、批次建立（依系統與類型各做一份，header `Idempotency-Key`）、重複與混類型提醒、移除計畫層欄位與篩選；來源與雜湊只收有效照片連結（`evidence_point_links.voided_at` 為空）；作廢接點三個函式 `report_refs_for_tasks`、`lock_open_reports_for_task`、`detach_task_from_open_reports`（查驗單的作廢與清單任務只呼叫，不重寫）；雜湊來源的來源面調整 | M-L | B1；甲線查驗單結構 | AC01、AC04、AC25、AC50、AC51、AC56 |
 | B4a | 快照格式 2：B2 以外的 view model 鍵、`scoped_revision_hash` 輸入、fixture、版號 1→2（**唯一改版號的 PR**） | M | B1；B2；B3 | AC49 |
 | B4b | 列印內容 v2：抬頭（含承包廠商與監造單位：預填、表單欄位、`company_roles` 進快照與雜湊，RPT-R44）、依類型表頭、六欄項次表、缺失與改善（含位置說明）、簽名欄、照片頁、頁尾、檔名；核發時間（`issued_at`）接線；自訂樣板相容欄位表的空值支援 | L | B4a | AC30、AC39、AC46～AC48、AC55 |
 | B4c | 選配頁：送審面單、查驗申請單、空白業主查驗表；表單 `optional_pages`；整份輸出順序；預設沿用上一份 | M | B4a | AC45 |
@@ -68,7 +68,7 @@ T3 透過 `report.name` 與 `report.text_fields` 將本報告文字提供給 Rep
 
 - **同一發版窗口**：B3 的雜湊來源調整、B4a、B4b、B4c 必須在 v0.8.0 發版前全部合併；格式版號只在 B4a 改（資料線與其他線都不升版號），其餘 PR 只更新 `backend/tests/fixtures/report_snapshot_format.json` 的內容。之後任何改列印或快照的 PR，都會讓所有待核發預覽再失效一次，所以要在業主開始實際使用前併完。
 - **檔案責任**：B2 擁有 `report_state.py`、`report_issuance.py`、`report_numbering.py`、新增的 `report_events.py` 與其 API；B3 擁有 `report_selection.py`、`api/v1/report_preview.py` 與新增的 expand／batch 模組；`api/v1/report_records.py` 的清單與詳情函式屬 B2、建立草稿函式屬 B3，後合併者 rebase。B4a～B4c 獨占 `report_view_model.py`、`report_docx*.py`、`report_form.py` 與快照 fixture，三者依序合併；B2 例外，可改 `report_view_model.py`（只加編號鍵）、雜湊函式與 fixture。migration 同一時間只有一支在審。
-- **資料線任務編號（查驗單計畫）**：T5a 零行為拆檔先於 T5（M1）、T6（M2）；作廢由 T9 呼叫 B3 的函式；T15 只把清單的 `report_refs` 改呼叫 `report_refs_for_tasks`，不重寫函式。批次建立的冪等表是 T6 建立的共用 `idempotency_requests`（`purpose = 'REPORT_BATCH_CREATE'`），B3 只使用。
+- **資料線任務編號（查驗單計畫）**：T5a 零行為拆檔先於 T5（M1）、T6（M2）；作廢由 T9 呼叫 B3 的函式；T14 只把清單的 `report_refs` 改呼叫 `report_refs_for_tasks`，不重寫函式。批次建立的冪等表是 T6 建立的共用 `idempotency_requests`（`purpose = 'REPORT_BATCH_CREATE'`），B3 只使用。
 - **資料線 T6 的最小調整（CI 逐張綠的前提）**：T6 拿掉計畫層時，報告端只允許改這些檔：`backend/app/api/v1/report_preview.py`（移除 `plan_id` 查詢參數）、`backend/app/api/v1/report_selection.py`、`backend/app/services/report_generation.py`、`backend/app/services/report_view_model.py`、`backend/app/services/report_selection.py`，以及它們的測試與 `report_snapshot_format.json` 的值。內容限於：停止讀取計畫表、用查驗單欄位替換 `plan_name` 等來源；快照的 `plan_id`、`plan_name` 鍵與雜湊的 `plan_name` 以固定空值保留，不增刪鍵、不改雜湊輸入結構、不升版號，鍵的移除與格式 2 由 B4a 一次完成。其餘報告檔（`report_docx*`、`report_issuance`、`report_state`、`report_form`、`report_numbering`）T6 不碰。
 - **作廢接點分工**：三個報告端函式由 B3 提供；查驗單的作廢任務（T9）只呼叫它們（T9 依賴 B3，B3 依賴 T6）；`lock_open_reports_for_task` 若查驗單規格的作廢流程自己用 `lock_rows` 鎖報告列則可不呼叫，但兩者須遵守同一鎖序。
 - **鎖序**：全系統依 spec 的[鎖序](spec.md#lock-order)；作廢先鎖報告再鎖單。
