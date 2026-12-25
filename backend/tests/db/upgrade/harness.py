@@ -34,6 +34,7 @@ from app.db.settings import DATABASE_URL_ENV_VAR
 from tests.db.test_migrations import _alembic_config
 from tests.db.upgrade.upgrade_audit import (
     REPORT_DOMAIN_TABLES,
+    RESETTABLE_TABLES,
     TASK_DOMAIN_TABLES,
     DatabaseSnapshot,
     UpgradeExpectation,
@@ -153,6 +154,24 @@ class DatabaseFactory:
         assert head == FIXTURE_REVISION, head
         return target
 
+    def target_with_only(self, table: str) -> Target:
+        """24 張重置表中只有 ``table`` 一列、其餘皆空的目標。
+
+        用來證明保護閘門逐表都看得到：漏數任何一張，那張表的資料就會
+        在沒有備份提示下被刪。這一列取自示範資料，外鍵指向已不存在的
+        父列（以關閉外鍵的方式寫入），因為只有單表有列本來就不可能是
+        一致的資料；閘門只該看列數。
+        """
+        assert table in RESETTABLE_TABLES, table
+        target = self._clone("populated", "only")
+        with target.connection() as connection:
+            _keep_one_row(connection, table)
+            head = connection.execute(
+                text("SELECT version_num FROM alembic_version")
+            ).scalar_one()
+        assert head == FIXTURE_REVISION, head
+        return target
+
     # ------------------------------------------------------------ 內部
     @contextmanager
     def _admin(self) -> Iterator[Connection]:
@@ -236,6 +255,87 @@ def _clear_tables(connection: Connection, tables: frozenset[str]) -> None:
         quoted = ", ".join(f'"{name}"' for name in names)
         connection.exec_driver_sql(f"TRUNCATE {quoted}")
         connection.commit()
+
+
+def _keep_one_row(connection: Connection, table: str) -> None:
+    """清空 24 張重置表，只在 ``table`` 留回一列（外鍵不檢查）。"""
+    names = sorted(RESETTABLE_TABLES)
+    connection.exec_driver_sql(
+        f'CREATE TEMP TABLE _kept AS SELECT * FROM "{table}" LIMIT 1'
+    )
+    if connection.dialect.name == "sqlite":
+        connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        for name in names:
+            connection.exec_driver_sql(f'DELETE FROM "{name}"')
+        connection.exec_driver_sql(
+            f'INSERT INTO "{table}" SELECT * FROM _kept'
+        )
+        connection.commit()
+        connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+        return
+    quoted = ", ".join(f'"{name}"' for name in names)
+    connection.exec_driver_sql(f"TRUNCATE {quoted}")
+    try:
+        # 關閉外鍵觸發器需要超級使用者（CI 與本機測試容器都是）。
+        connection.exec_driver_sql("SET session_replication_role = replica")
+    except ProgrammingError as error:
+        pytest.fail(f"單表有列的目標需要超級使用者：{error.orig}")
+    connection.exec_driver_sql(f'INSERT INTO "{table}" SELECT * FROM _kept')
+    connection.exec_driver_sql("RESET session_replication_role")
+    connection.commit()
+
+
+def count_reset_rows(target: Target) -> dict[str, int]:
+    """24 張重置表各自的列數。"""
+    with target.connection() as connection:
+        return {
+            name: connection.execute(
+                text(f'SELECT count(*) FROM "{name}"')
+            ).scalar_one()
+            for name in sorted(RESETTABLE_TABLES)
+        }
+
+
+def assert_gate_aborts(
+    target: Target,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Config,
+    revision: str,
+    *,
+    full: bool = True,
+) -> None:
+    """不設重置旗標時升級必須中止，版本、資料與結構都不變（SHT-R13）。
+
+    ``full=False`` 只核對版本與 24 張重置表的列數（逐表參數化時用，省去
+    完整快照）。
+    """
+    target.activate(monkeypatch)
+    before, _ = target.snapshot() if full else (None, [])
+    counts = count_reset_rows(target)
+    with monkeypatch.context() as scoped:
+        scoped.delenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", raising=False)
+        with pytest.raises(Exception) as error:  # noqa: B017
+            command.upgrade(config, revision)
+    dispose_engine()
+    message = str(error.value)
+    assert "備份" in message or "backup" in message.lower(), message
+    assert count_reset_rows(target) == counts
+    if before is not None:
+        after, orphans = target.snapshot()
+        assert after.head == before.head == FIXTURE_REVISION
+        problems = compare_snapshots(before, after, UpgradeExpectation())
+        assert not problems and not orphans, problems + orphans
+    else:
+        with target.connection() as connection:
+            head = connection.execute(
+                text("SELECT version_num FROM alembic_version")
+            ).scalar_one()
+        assert head == FIXTURE_REVISION
+
+
+def has_gated_rows(target: Target) -> bool:
+    """目標的 24 張重置表是否有任何資料列（有就該被閘門擋下）。"""
+    return any(count_reset_rows(target).values())
 
 
 def adapt_to_variant(

@@ -22,6 +22,7 @@ from alembic import command
 from tests.db.test_migrations import _alembic_config
 from tests.db.upgrade.harness import DatabaseFactory, Target
 from tests.db.upgrade.upgrade_audit import (
+    Definition,
     UpgradeExpectation,
     compare_snapshots,
     find_orphans,
@@ -216,13 +217,14 @@ def test_postgresql_drop_cascade_loses_foreign_keys_and_is_caught(
 
 
 # ------------------------------------------------------------ 結構事故
-# 每列：(代號, 表, 預期結構鍵, SQLite 動作, PostgreSQL 語句)。
+# 每列：(代號, 表, 預期結構鍵, 升級後的新定義, SQLite 動作, PostgreSQL 語句)。
 # SQLite 動作是 CREATE 項目的轉換函式（重建表），或要直接執行的語句。
 _STRUCTURE_CASES = [
     (
         "check",
         "reports",
         "constraint:ck_reports_status_valid",
+        None,
         _drop_item("CONSTRAINT ck_reports_status_valid"),
         ["ALTER TABLE reports DROP CONSTRAINT ck_reports_status_valid"],
     ),
@@ -230,6 +232,7 @@ _STRUCTURE_CASES = [
         "unique",
         "reports",
         "constraint:uq_reports_series_id",
+        None,
         _drop_item("CONSTRAINT uq_reports_series_id"),
         ["ALTER TABLE reports DROP CONSTRAINT uq_reports_series_id"],
     ),
@@ -237,6 +240,7 @@ _STRUCTURE_CASES = [
         "partial-unique-index",
         "reports",
         "index:uq_reports_current_issued",
+        None,
         ["DROP INDEX uq_reports_current_issued"],
         ["DROP INDEX uq_reports_current_issued"],
     ),
@@ -244,6 +248,7 @@ _STRUCTURE_CASES = [
         "trigger",
         "template_suggestions",
         "trigger:suggestion_identity_immutable",
+        None,
         ["DROP TRIGGER suggestion_identity_immutable"],
         ["DROP TRIGGER suggestion_identity_immutable ON template_suggestions"],
     ),
@@ -251,6 +256,10 @@ _STRUCTURE_CASES = [
         "column-type",
         "report_template_versions",
         "column:docx_storage_key",
+        {
+            "sqlite": "docx_storage_key VARCHAR(100) NOT NULL",
+            "postgresql": "character varying(100) NOT NULL",
+        },
         _edit_item(
             "docx_storage_key VARCHAR(500)", "VARCHAR(500)", "VARCHAR(100)"
         ),
@@ -263,6 +272,10 @@ _STRUCTURE_CASES = [
         "not-null",
         "companies",
         "column:name",
+        {
+            "sqlite": "name VARCHAR(128)",
+            "postgresql": "character varying(128)",
+        },
         _edit_item("name VARCHAR(128)", " NOT NULL", ""),
         ["ALTER TABLE companies ALTER COLUMN name DROP NOT NULL"],
     ),
@@ -270,6 +283,10 @@ _STRUCTURE_CASES = [
         "default",
         "projects",
         "column:company_role",
+        {
+            "sqlite": "company_role VARCHAR(32) NOT NULL",
+            "postgresql": "character varying(32) NOT NULL",
+        },
         _edit_item("company_role", "DEFAULT 'contractor' ", ""),
         ["ALTER TABLE projects ALTER COLUMN company_role DROP DEFAULT"],
     ),
@@ -277,6 +294,13 @@ _STRUCTURE_CASES = [
         "fk-deferrable",
         "users",
         "constraint:fk_users_company_id_companies",
+        {
+            "sqlite": (
+                "CONSTRAINT fk_users_company_id_companies "
+                "FOREIGN KEY(company_id) REFERENCES companies (id)"
+            ),
+            "postgresql": "FOREIGN KEY (company_id) REFERENCES companies(id)",
+        },
         _edit_item(
             "fk_users_company_id_companies",
             " DEFERRABLE INITIALLY DEFERRED",
@@ -291,6 +315,13 @@ _STRUCTURE_CASES = [
         "fk-on-delete",
         "project_zones",
         "constraint:fk_project_zones_project_id_projects",
+        {
+            "sqlite": (
+                "CONSTRAINT fk_project_zones_project_id_projects "
+                "FOREIGN KEY(project_id) REFERENCES projects (id)"
+            ),
+            "postgresql": "FOREIGN KEY (project_id) REFERENCES projects(id)",
+        },
         _edit_item(
             "fk_project_zones_project_id_projects", " ON DELETE CASCADE", ""
         ),
@@ -332,7 +363,7 @@ def _apply_structure_case(
 
 
 @pytest.mark.parametrize(
-    ("case", "table", "key", "sqlite", "postgresql"),
+    ("case", "table", "key", "definition", "sqlite", "postgresql"),
     _STRUCTURE_CASES,
     ids=[case[0] for case in _STRUCTURE_CASES],
 )
@@ -341,6 +372,7 @@ def test_structure_loss_is_caught(
     case: str,
     table: str,
     key: str,
+    definition: Definition,
     sqlite: _Transform | list[str],
     postgresql: list[str],
 ):
@@ -354,15 +386,22 @@ def test_structure_loss_is_caught(
     assert all(p.startswith(f"{table}: ") for p in problems), problems
     assert any(f"結構差異 {key} 未宣告" in p for p in problems), problems
     # 宣告後通過；宣告了卻沒發生則失敗。
-    declared = UpgradeExpectation(structure_changes={table: frozenset({key})})
+    declared = UpgradeExpectation(structure_changes={table: {key: definition}})
     assert compare_snapshots(before, after, declared) == []
+    # 宣告了卻沒發生：失敗。
     stale = UpgradeExpectation(
-        structure_changes={table: frozenset({key, "index:ghost"})}
+        structure_changes={table: {key: definition, "index:ghost": None}}
     )
     assert any(
         "宣告的結構變更沒有發生" in p
         for p in compare_snapshots(before, after, stale)
     )
+    # 新定義寫錯：失敗，且訊息印出實際值。
+    wrong = UpgradeExpectation(
+        structure_changes={table: {key: "WRONG DEFINITION"}}
+    )
+    wrong_problems = compare_snapshots(before, after, wrong)
+    assert any("與宣告不符" in p for p in wrong_problems), wrong_problems
 
 
 def test_alembic_check_catches_schema_drift(
@@ -395,7 +434,14 @@ def test_added_column_needs_declared_content_and_values_are_checked(
         )
         connection.commit()
         after = take_snapshot(connection)
-    structure = {"project_zones": frozenset({"column:floor"})}
+    structure = {
+        "project_zones": {
+            "column:floor": {
+                "sqlite": "floor VARCHAR(16)",
+                "postgresql": "character varying(16)",
+            }
+        }
+    }
     # 沒宣告：結構與內容都報。
     undeclared = compare_snapshots(before, after, UpgradeExpectation())
     assert any("新增欄位 floor 沒有宣告預期內容" in p for p in undeclared)

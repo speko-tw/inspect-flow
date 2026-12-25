@@ -119,8 +119,11 @@ def test_cleared_requires_empty_and_nonempty_before(connection):
 def test_protected_tables_cannot_be_cleared_or_dropped():
     with pytest.raises(ValueError, match="保留表"):
         UpgradeExpectation(cleared=frozenset({"projects"}))
-    with pytest.raises(ValueError, match="保留表"):
-        UpgradeExpectation(dropped_tables=frozenset({"audit_logs"}))
+    # 報告域 8 張與其他保留表都不得 drop；只有任務域 16 張可以。
+    for name in ("audit_logs", "reports", "report_series"):
+        with pytest.raises(ValueError, match="任務域 16 張"):
+            UpgradeExpectation(dropped_tables=frozenset({name}))
+    UpgradeExpectation(dropped_tables=frozenset({"inspection_tasks"}))
     with pytest.raises(ValueError, match="row_delta"):
         UpgradeExpectation(row_delta={"projects": -1})
     with pytest.raises(ValueError, match="重複"):
@@ -156,7 +159,13 @@ def test_structure_changes_must_match_exactly(connection):
     problems = _run(connection, stmt)
     assert any("結構差異 index:ix_evidence_note 未宣告" in p for p in problems)
     declared = UpgradeExpectation(
-        structure_changes={"evidence": frozenset({"index:ix_evidence_note"})}
+        structure_changes={
+            "evidence": {
+                "index:ix_evidence_note": (
+                    "CREATE INDEX ix_evidence_note ON evidence (note)"
+                )
+            }
+        }
     )
     assert (
         _run(
@@ -173,7 +182,7 @@ def test_structure_changes_must_match_exactly(connection):
 
 
 def test_added_column_needs_declared_values(connection):
-    structure = {"projects": frozenset({"column:floor"})}
+    structure = {"projects": {"column:floor": "floor TEXT DEFAULT 'x'"}}
     stmt = "ALTER TABLE projects ADD COLUMN floor TEXT DEFAULT 'x'"
     problems = _run(connection, stmt)
     assert any("新增欄位 floor 沒有宣告預期內容" in p for p in problems)
@@ -271,3 +280,75 @@ def test_orphans_and_summary(connection):
     assert any("foreign_key_check" in p for p in problems)
     summary = summarize(take_snapshot(connection))
     assert summary["projects"][0] == 1 and len(summary["projects"][1]) == 12
+
+
+def test_structure_declaration_does_not_hide_content_changes(connection):
+    """欄位定義改了仍逐列比對內容；內容真的會變要另外宣告。"""
+    expect = UpgradeExpectation(
+        structure_changes={"projects": {"column:name": "name TEXT NOT NULL"}}
+    )
+    before = take_snapshot(connection)
+    connection.exec_driver_sql("UPDATE projects SET name = 'changed'")
+    connection.commit()
+    after = take_snapshot(connection)
+    problems = compare_snapshots(before, after, expect)
+    assert any("projects: 2 列在未宣告的欄位上" in p for p in problems)
+    assert any("宣告的結構變更沒有發生" in p for p in problems)
+
+
+def test_definition_must_match_and_dialect_specific_form_is_supported(
+    connection,
+):
+    before = take_snapshot(connection)
+    connection.exec_driver_sql("DROP INDEX ix_evidence_note")
+    connection.commit()
+    after = take_snapshot(connection)
+    ok = UpgradeExpectation(
+        structure_changes={"evidence": {"index:ix_evidence_note": None}}
+    )
+    assert compare_snapshots(before, after, ok) == []
+    wrong = UpgradeExpectation(
+        structure_changes={"evidence": {"index:ix_evidence_note": "CREATE X"}}
+    )
+    assert any(
+        "與宣告不符" in p for p in compare_snapshots(before, after, wrong)
+    )
+    per_dialect = UpgradeExpectation(
+        structure_changes={
+            "evidence": {"index:ix_evidence_note": {"sqlite": None}}
+        }
+    )
+    assert compare_snapshots(before, after, per_dialect) == []
+    missing = UpgradeExpectation(
+        structure_changes={
+            "evidence": {"index:ix_evidence_note": {"postgresql": None}}
+        }
+    )
+    assert any(
+        "沒有宣告 sqlite 的版本" in p
+        for p in compare_snapshots(before, after, missing)
+    )
+
+
+def test_partial_reset_is_caught_without_relying_on_declarations(connection):
+    """只要這一步清了任何重置表，24 張就必須全空；半套重置即使宣告
+    一致也失敗。"""
+    connection.exec_driver_sql("CREATE TABLE reports (id INTEGER PRIMARY KEY)")
+    connection.exec_driver_sql("INSERT INTO reports VALUES (1)")
+    connection.commit()
+    expect = UpgradeExpectation(cleared=frozenset({"evidence"}))
+    problems = _run(connection, "DELETE FROM evidence", expect=expect)
+    assert any("reports: 這一步已重置查驗域" in p for p in problems), problems
+    # 一起清掉就通過。
+    connection.exec_driver_sql("INSERT INTO evidence VALUES (20, 1, 'z')")
+    connection.commit()
+    both = UpgradeExpectation(cleared=frozenset({"evidence", "reports"}))
+    assert (
+        _run(
+            connection,
+            "DELETE FROM evidence",
+            "DELETE FROM reports",
+            expect=both,
+        )
+        == []
+    )

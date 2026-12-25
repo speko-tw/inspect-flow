@@ -81,6 +81,10 @@ REPORT_DOMAIN_TABLES = frozenset(
 RESETTABLE_TABLES = TASK_DOMAIN_TABLES | REPORT_DOMAIN_TABLES
 
 
+# 結構項目升級後的定義：文字、``None``（移除）或依資料庫分開的文字。
+Definition = str | None | Mapping[str, str | None]
+
+
 @dataclass(frozen=True)
 class ChangedRows:
     """一張保留表中「恰好這幾列、只有這幾欄」會被改動。
@@ -105,11 +109,15 @@ class UpgradeExpectation:
     - ``row_delta``：既有表的筆數差額（升級後減升級前，不得為負）；
       原有的列仍須原封不動存在，只允許多出。
     - ``created_tables``：新增的表與它升級後的精確筆數。
-    - ``dropped_tables``：移除的表；只能是 ``RESETTABLE_TABLES``。
+    - ``dropped_tables``：移除的表；只能是任務域 16 張（報告域 8 張的
+      結構必須原樣保留，不得 drop）。
     - ``changed_rows``：保留表中被改動的列（精確列數與欄位）。
-    - ``structure_changes``：表 -> 結構項目鍵（``column:x``、
-      ``constraint:x``、``index:x``、``trigger:x``）；實際有差異的鍵必須
-      與宣告完全相同，多、少都失敗。
+    - ``structure_changes``：表 -> {結構項目鍵 -> 新定義}。鍵是
+      ``column:x``、``constraint:x``、``index:x``、``trigger:x``；新定義是
+      升級後該項目的定義文字（空白與引號不計），移除寫 ``None``，兩種資料庫
+      文字不同時寫 ``{"sqlite": ..., "postgresql": ...}``。實際有差異的鍵必須
+      與宣告完全相同，且升級後的定義必須吻合，多、少、不符都失敗。失敗訊息
+      會印出實際的新定義，可直接抄。
     - ``added_column_values``：表 -> {新增欄位 -> 預期值或 ``f(列)``}；
       每個新增欄位都必須宣告，並對升級後每一列核對內容。
     - ``env``：升級當次要設定的環境變數（如保護閘門的旗標）。
@@ -121,7 +129,7 @@ class UpgradeExpectation:
     created_tables: Mapping[str, int] = field(default_factory=dict)
     dropped_tables: frozenset[str] = frozenset()
     changed_rows: Mapping[str, ChangedRows] = field(default_factory=dict)
-    structure_changes: Mapping[str, frozenset[str]] = field(
+    structure_changes: Mapping[str, Mapping[str, Definition]] = field(
         default_factory=dict
     )
     added_column_values: Mapping[str, Mapping[str, Any]] = field(
@@ -136,10 +144,14 @@ class UpgradeExpectation:
             raise ValueError(
                 f"row_delta 不得為負（刪列請用 cleared）：{negative}"
             )
-        protected = (self.cleared | self.dropped_tables) - RESETTABLE_TABLES
+        protected = self.cleared - RESETTABLE_TABLES
         if protected:
+            raise ValueError(f"保留表不得清空（SHT-R16）：{sorted(protected)}")
+        undroppable = self.dropped_tables - TASK_DOMAIN_TABLES
+        if undroppable:
             raise ValueError(
-                f"保留表不得清空或移除（SHT-R16）：{sorted(protected)}"
+                "只有任務域 16 張表可以 drop；其餘表（含報告域 8 張）"
+                f"結構必須保留（SHT-R12）：{sorted(undroppable)}"
             )
         overlap = set(self.cleared) & set(self.row_delta)
         if overlap:
@@ -179,6 +191,7 @@ class DatabaseSnapshot:
 
     head: str | None
     tables: Mapping[str, TableSnapshot]
+    dialect: str = "sqlite"
 
 
 # ------------------------------------------------------------ 值的正規化
@@ -333,12 +346,16 @@ def _postgresql_structures(
         )
     ):
         table, name, kind, not_null, default, identity, generated = row
-        put(
-            table,
-            f"column:{name}",
-            f"{kind} notnull={not_null} default={default} "
-            f"identity={identity!r} generated={generated!r}",
-        )
+        parts = [kind]
+        if not_null:
+            parts.append("NOT NULL")
+        if default is not None:
+            parts.append(f"DEFAULT {default}")
+        if identity:
+            parts.append(f"IDENTITY({identity})")
+        if generated:
+            parts.append(f"GENERATED({generated})")
+        put(table, f"column:{name}", normalize_sql(" ".join(parts)))
     for table, name, definition in connection.execute(
         text(
             "SELECT c.relname, con.conname, pg_get_constraintdef(con.oid) "
@@ -347,7 +364,7 @@ def _postgresql_structures(
             + " AND con.contype <> 'n'"
         )
     ):
-        put(table, f"constraint:{name}", definition)
+        put(table, f"constraint:{name}", normalize_sql(definition))
     # 約束（主鍵、唯一）自帶的索引已由 constraint 項目表達；SQLite 沒有
     # 對應的獨立索引，排除後兩邊的宣告鍵才一致。
     for table, name, definition in connection.execute(
@@ -360,7 +377,7 @@ def _postgresql_structures(
             "WHERE k.conindid = i.indexrelid)"
         )
     ):
-        put(table, f"index:{name}", definition)
+        put(table, f"index:{name}", normalize_sql(definition))
     for table, name, definition in connection.execute(
         text(
             "SELECT c.relname, t.tgname, pg_get_triggerdef(t.oid) "
@@ -369,7 +386,7 @@ def _postgresql_structures(
             + " AND NOT t.tgisinternal"
         )
     ):
-        put(table, f"trigger:{name}", definition)
+        put(table, f"trigger:{name}", normalize_sql(definition))
     return structures
 
 
@@ -426,7 +443,9 @@ def take_snapshot(connection: Connection) -> DatabaseSnapshot:
                 else pg_structures.get(name, {})
             ),
         )
-    return DatabaseSnapshot(head=head, tables=tables)
+    return DatabaseSnapshot(
+        head=head, tables=tables, dialect=connection.dialect.name
+    )
 
 
 # ----------------------------------------------------------------- 比對
@@ -436,11 +455,23 @@ def _listed(items: list[Any]) -> str:
     return shown + (f" …（共 {len(items)}）" if more > 0 else "")
 
 
+def _declared_definition(
+    declared: Definition, dialect: str
+) -> tuple[bool, str | None]:
+    """取出宣告在目前資料庫的新定義；回傳（有宣告, 定義或 None）。"""
+    if isinstance(declared, Mapping):
+        if dialect not in declared:
+            return False, None
+        declared = declared[dialect]
+    return True, None if declared is None else normalize_sql(declared)
+
+
 def _structure_diff(
     name: str,
     before: TableSnapshot,
     after: TableSnapshot,
     expect: UpgradeExpectation,
+    dialect: str,
 ) -> list[str]:
     keys = set(before.structure) | set(after.structure)
     differing = {
@@ -448,15 +479,26 @@ def _structure_diff(
         for key in keys
         if before.structure.get(key) != after.structure.get(key)
     }
-    declared = set(expect.structure_changes.get(name, ()))
+    declared = expect.structure_changes.get(name, {})
     problems: list[str] = []
-    for key in sorted(differing - declared):
+    for key in sorted(differing - set(declared)):
         old = before.structure.get(key, "（不存在）")
         new = after.structure.get(key, "（不存在）")
         problems.append(f"{name}: 結構差異 {key} 未宣告：{old} -> {new}")
-    stale = sorted(declared - differing)
+    stale = sorted(set(declared) - differing)
     if stale:
         problems.append(f"{name}: 宣告的結構變更沒有發生：{stale}")
+    for key in sorted(set(declared) & differing):
+        present, want = _declared_definition(declared[key], dialect)
+        if not present:
+            problems.append(f"{name}: {key} 的新定義沒有宣告 {dialect} 的版本")
+            continue
+        actual = after.structure.get(key)
+        if actual != want:
+            problems.append(
+                f"{name}: {key} 升級後的定義與宣告不符：實際 "
+                f"{actual!r}，宣告 {want!r}"
+            )
     return problems
 
 
@@ -465,9 +507,9 @@ def _compare_table(
     before: TableSnapshot,
     after: TableSnapshot,
     expect: UpgradeExpectation,
+    dialect: str,
 ) -> list[str]:
-    problems = _structure_diff(name, before, after, expect)
-    declared_structure = set(expect.structure_changes.get(name, ()))
+    problems = _structure_diff(name, before, after, expect, dialect)
     added = set(after.columns) - set(before.columns)
 
     value_checks = expect.added_column_values.get(name, {})
@@ -512,11 +554,9 @@ def _compare_table(
             f"{name}: 原有 {len(lost_keys)} 列在升級後不見了"
             f"（主鍵 {_listed(lost_keys)}）"
         )
-    common = [
-        c
-        for c in before.columns
-        if c in after.columns and f"column:{c}" not in declared_structure
-    ]
+    # 結構宣告不豁免內容：欄位定義改了，每一列的值仍要逐列比對；
+    # 值真的會變時另用 changed_rows 宣告。
+    common = [c for c in before.columns if c in after.columns]
     spec = expect.changed_rows.get(name)
     allowed = set(spec.columns) if spec else set()
     changed: list[tuple[Any, ...]] = []
@@ -576,7 +616,11 @@ def compare_snapshots(
         )
     for name in sorted(before_names & after_names):
         problems += _compare_table(
-            name, before.tables[name], after.tables[name], expect
+            name,
+            before.tables[name],
+            after.tables[name],
+            expect,
+            after.dialect,
         )
     for name in sorted(created & set(expect.created_tables)):
         count = after.tables[name].row_count
@@ -596,7 +640,32 @@ def compare_snapshots(
     unknown = declared - known
     if unknown:
         problems.append(f"宣告提到不存在的表：{sorted(unknown)}")
+    problems += reset_domain_problems(before, after)
     return problems
+
+
+def reset_domain_problems(
+    before: DatabaseSnapshot, after: DatabaseSnapshot
+) -> list[str]:
+    """重置不能只做一半（SHT-R12），且不靠作者宣告。
+
+    只要這一步讓任何一張重置表從有資料變成空（或消失），升級後 24 張
+    重置表就必須全部為空或不存在；漏清任何一張都失敗。
+    """
+    reset_happened = any(
+        name in before.tables
+        and before.tables[name].row_count
+        and (name not in after.tables or not after.tables[name].row_count)
+        for name in RESETTABLE_TABLES
+    )
+    if not reset_happened:
+        return []
+    return [
+        f"{name}: 這一步已重置查驗域，但它升級後仍有"
+        f" {after.tables[name].row_count} 列"
+        for name in sorted(RESETTABLE_TABLES)
+        if name in after.tables and after.tables[name].row_count
+    ]
 
 
 def find_orphans(connection: Connection) -> list[str]:

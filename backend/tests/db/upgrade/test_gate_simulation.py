@@ -22,16 +22,24 @@ from alembic.config import Config
 from alembic import command
 from app.db.engine import dispose_engine
 from tests.db.test_migrations import _alembic_config
-from tests.db.upgrade.harness import DatabaseFactory, run_upgrade
+from tests.db.upgrade.harness import (
+    DatabaseFactory,
+    assert_gate_aborts,
+    count_reset_rows,
+    run_upgrade,
+)
 from tests.db.upgrade.upgrade_audit import (
-    REPORT_DOMAIN_TABLES,
+    RESETTABLE_TABLES,
     UpgradeExpectation,
     compare_snapshots,
     format_problems,
 )
 from tests.fixtures.upgrade.populated_v077 import FIXTURE_REVISION
 
-_GATED = sorted(REPORT_DOMAIN_TABLES | {"inspection_tasks"})
+# 閘門要數所有會被重置清掉的表，不只 ``inspection_tasks`` 與報告域：
+# 只有計畫（或任一從屬表）有資料的資料庫，若閘門漏數，重置會在沒有
+# 備份提示下刪掉它們。
+_GATED = sorted(RESETTABLE_TABLES)
 _ADD_COLUMN = (
     'op.add_column("project_zones", sa.Column("probe_floor", sa.String(16)))'
 )
@@ -80,7 +88,14 @@ def upgrade():
 '''
 _FLAG = {"INSPECTFLOW_ALLOW_DOMAIN_RESET": "1"}
 _ADDED = UpgradeExpectation(
-    structure_changes={"project_zones": frozenset({"column:probe_floor"})},
+    structure_changes={
+        "project_zones": {
+            "column:probe_floor": {
+                "sqlite": "probe_floor VARCHAR(16)",
+                "postgresql": "character varying(16)",
+            }
+        }
+    },
     added_column_values={"project_zones": {"probe_floor": None}},
 )
 
@@ -120,16 +135,23 @@ def test_gate_aborts_without_flag_and_leaves_everything_unchanged(
 ):
     target = database_factory.target(variant)
     config, revision = _probe_config(tmp_path, gate_first=True)
-    target.activate(monkeypatch)
-    before, _ = target.snapshot()
-    with pytest.raises(RuntimeError, match="請先備份"):
-        command.upgrade(config, revision)
-    dispose_engine()
-    after, orphans = target.snapshot()
-    assert after.head == FIXTURE_REVISION
-    assert orphans == []
-    problems = compare_snapshots(before, after, UpgradeExpectation())
-    assert problems == [], format_problems(problems)
+    assert_gate_aborts(target, monkeypatch, config, revision)
+
+
+@pytest.mark.parametrize("table", sorted(RESETTABLE_TABLES))
+def test_gate_sees_every_reset_table_one_at_a_time(
+    database_factory: DatabaseFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    table: str,
+):
+    """24 張重置表逐表各測一次：只有這一張有一列、其餘皆空，閘門也必須
+    擋下。閘門漏數任何一張，那張表的資料就會在沒有備份提示下被刪。"""
+    target = database_factory.target_with_only(table)
+    counts = count_reset_rows(target)
+    assert counts[table] == 1 and sum(counts.values()) == 1, counts
+    config, revision = _probe_config(tmp_path, gate_first=True)
+    assert_gate_aborts(target, monkeypatch, config, revision, full=False)
 
 
 def test_gate_does_not_block_an_empty_database(

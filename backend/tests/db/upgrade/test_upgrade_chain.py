@@ -1,5 +1,10 @@
 """從 v0.7.7 逐支 migration 升到 head（SHT-R15、AC09、AC11）。
 
+四種資料變體（完整、只有報告列、只有查驗單列、全空）都跑完整條真實
+升級鏈。宣告了重置旗標的 migration 會自動多跑一次「不設旗標必須中止」；
+M1、M2 的作者另請在自己的測試呼叫 ``harness.target_with_only`` 逐表驗證
+閘門（見 ``test_gate_simulation.py`` 的 24 張重置表參數化範例）。
+
 目前 v0.7.7 就是 head，所以逐步清單是空的，等於證明 head→head 不變；
 之後每多一支 migration，這裡自動多一步，並以 ``upgrade_expectations`` 的
 宣告核對資料與結構。終點另跑 ``alembic check``（模型與資料庫無差異）。
@@ -10,7 +15,12 @@ from alembic.script import ScriptDirectory
 
 from alembic import command
 from tests.db.test_migrations import _alembic_config
-from tests.db.upgrade.harness import DatabaseFactory, run_upgrade
+from tests.db.upgrade.harness import (
+    DatabaseFactory,
+    assert_gate_aborts,
+    has_gated_rows,
+    run_upgrade,
+)
 from tests.db.upgrade.upgrade_audit import (
     UpgradeExpectation,
     compare_snapshots,
@@ -42,7 +52,12 @@ def test_every_expectation_belongs_to_a_real_migration():
     assert not unknown, f"登記了不存在於升級路徑的 migration：{unknown}"
 
 
-@pytest.mark.parametrize("variant", ["populated", "empty"])
+_RESET_FLAG = "INSPECTFLOW_ALLOW_DOMAIN_RESET"
+
+
+@pytest.mark.parametrize(
+    "variant", ["populated", "reports_only", "tasks_only", "empty"]
+)
 def test_upgrade_chain_matches_expectations(
     database_factory: DatabaseFactory,
     monkeypatch: pytest.MonkeyPatch,
@@ -54,6 +69,10 @@ def test_upgrade_chain_matches_expectations(
     steps, head = _steps_after_fixture()
     for revision in steps:
         expectation = EXPECTATIONS.get(revision, UpgradeExpectation())
+        if _RESET_FLAG in expectation.env and has_gated_rows(target):
+            # 宣告要靠重置旗標的 migration，不設旗標時必須中止，而且
+            # 版本、資料、結構都不變（SHT-R13）；空庫沒有資料可保護。
+            assert_gate_aborts(target, monkeypatch, config, revision)
         problems = run_upgrade(
             target, monkeypatch, config, revision, expectation
         )
