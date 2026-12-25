@@ -1035,3 +1035,15 @@ describe('#1022 BottomBar 與舊 fixed 列的樣式邊界', () => {
     }
   })
 })
+
+describe('全部專案表格窄寬度', () => {
+  it('日期與操作鈕不換行，名稱欄讓位並可在容器內捲動', () => {
+    const nowrap = declarationsOf(
+      '.console-nowrap,\n.console-nowrap button',
+      consoleCss,
+    )
+    expect(nowrap['white-space']).toBe('nowrap')
+    expect(consoleCss).toContain('overflow-x: auto')
+    expect(consoleCss).toContain('min-width: 9rem')
+  })
+})
