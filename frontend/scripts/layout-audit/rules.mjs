@@ -589,8 +589,10 @@ export function auditInPage(config) {
   }
 
   // ---------- 規則 5（前置）：短句欄被擠成多行 ----------
-  // 表格儲存格裡的短句（≤ 12 字）折成 2 行以上，代表這一欄被別欄搶走寬度；
-  // 任何 ≤ 24 字的文字折成 3 行以上也算。名稱、位置這類長文字不在此限。
+  // 1. 元件標了 data-audit-single 的欄位與標籤（DataTable 的 fit 欄、Tag、
+  //    Badge）不論字數，折成 2 行以上就違規；
+  // 2. 沒標記的文字：表格儲存格內 ≤ 16 字折 2 行以上、任何 ≤ 40 字折 3 行
+  //    以上也違規。名稱、位置這類長文字超過 40 字不在此限。
   {
     const reported = new Set()
     for (const run of textRuns(document.body)) {
@@ -598,7 +600,9 @@ export function auditInPage(config) {
         .map((n) => n.data)
         .join('')
         .replace(/\s+/g, '')
-      if (text.length === 0 || text.length > 24) continue
+      if (text.length === 0) continue
+      const single = run.host.closest('[data-audit-single]')
+      if (!single && text.length > 40) continue
       const cell = run.host.closest('td, th')
       const inTableCell =
         cell && getComputedStyle(cell).display === 'table-cell'
@@ -607,12 +611,16 @@ export function auditInPage(config) {
       range.setEndAfter(run.nodes[run.nodes.length - 1])
       const lines = lineCount(range.getClientRects())
       const squeezed =
-        (inTableCell && text.length <= 12 && lines >= 2) || lines >= 3
+        (single && lines >= 2) ||
+        (inTableCell && text.length <= 16 && lines >= 2) ||
+        lines >= 3
       if (squeezed && !reported.has(run.host)) {
         reported.add(run.host)
         add(
           'R42-5',
-          `短句「${text.slice(0, 12)}」被擠成 ${lines} 行（${text.length} 字）`,
+          single
+            ? `標記為單行的「${text.slice(0, 12)}」被折成 ${lines} 行`
+            : `短句「${text.slice(0, 12)}」被擠成 ${lines} 行（${text.length} 字）`,
           [run.host],
         )
       }

@@ -24,6 +24,13 @@ const BAD = [
   },
   { file: 'bad-date-wrap.html', width: 375, rule: 'R42-3', note: '日期斷行' },
   {
+    file: 'bad-single.html',
+    width: 1440,
+    rule: 'R42-5',
+    note: '標成單行的欄位被折行（不論字數）',
+    match: /標記為單行/,
+  },
+  {
     file: 'bad-id-wrap.html',
     width: 375,
     rule: 'R42-3',
@@ -141,5 +148,5 @@ if (failed > 0) {
   process.exit(1)
 }
 console.log(
-  '\n自我測試通過：十三個反例（六條規則加六個補查）都被抓到，對照組零違規',
+  '\n自我測試通過：十四個反例（六條規則加七個補查）都被抓到，對照組零違規',
 )

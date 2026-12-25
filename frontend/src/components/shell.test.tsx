@@ -654,6 +654,9 @@ describe('成對清單（DataTable 擴充）', () => {
     // 標題列跨全部欄、在該組第一列之前。
     expect(headings[0]).toHaveAttribute('colspan', '2')
     expect(headings[0]).toHaveAttribute('scope', 'row')
+    // fit 欄的表頭與儲存格標成「必須單行」，版面量測不論字數都會檢查。
+    const fitCells = table.querySelectorAll('[data-audit-single]')
+    expect(fitCells).toHaveLength(1 + data.length)
     const order = [...table.querySelectorAll('tbody tr')].map(
       (tr) => tr.textContent,
     )
@@ -742,6 +745,17 @@ describe('Tag 與 Badge 被截斷時才補 title', () => {
     )
     scroll.mockRestore()
     client.mockRestore()
+  })
+
+  it('Tag 與 Badge 標成必須單行，供版面量測使用', () => {
+    render(
+      <>
+        <Tag>阿偉</Tag>
+        <Badge>待填</Badge>
+      </>,
+    )
+    expect(screen.getByText('阿偉')).toHaveAttribute('data-audit-single')
+    expect(screen.getByText('待填')).toHaveAttribute('data-audit-single')
   })
 
   it('沒被截斷就不加 title', () => {

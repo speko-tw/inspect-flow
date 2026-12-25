@@ -20,6 +20,7 @@ export function Badge({
   return (
     <span
       ref={ref}
+      data-audit-single
       className={[styles.badge, styles[variant], className]
         .filter(Boolean)
         .join(' ')}

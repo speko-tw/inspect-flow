@@ -204,8 +204,7 @@ export function sheetRows(data: ShowcaseData): SheetRow[] {
           : `空調設備防振安裝檢查表｜4F 屋頂`,
       type,
       system: SYSTEMS[index % 3]!,
-      // 負責人是人名（最長 6 字），長資料壓力放在名稱、位置與系統。
-      owner: data === 'long' ? '歐陽小明明' : '阿偉',
+      owner: data === 'long' ? '陳小明（專案工程師）' : '阿偉',
       status,
       progress: status === 'IN_PROGRESS' ? '2/4' : undefined,
       overdue: index % 5 === 2 ? 1 + (index % 9) : undefined,

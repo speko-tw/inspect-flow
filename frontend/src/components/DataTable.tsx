@@ -120,6 +120,7 @@ export function DataTable<T>({
                 scope="col"
                 className={cellClass(column)}
                 data-card-area={column.card}
+                data-audit-single={column.fit || undefined}
               >
                 {column.label}
               </th>
@@ -153,6 +154,7 @@ export function DataTable<T>({
                         role="cell"
                         data-label={column.label}
                         data-card-area={column.card}
+                        data-audit-single={column.fit || undefined}
                         data-empty={
                           content === null ||
                           content === undefined ||

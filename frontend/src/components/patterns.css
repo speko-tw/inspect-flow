@@ -309,7 +309,7 @@
   }
   /* 依文字寬度分欄：第一顆依內容、第二顆吃剩下的。 */
   .bottom-bar[data-split='content'][data-actions='2'] {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(6.5rem, auto) minmax(0, 1fr);
   }
   /* 只在電腦側欄出現的操作，手機不放（手機最多兩個，UDS-R24）。 */
   .bottom-bar-desktop-only {
@@ -400,6 +400,68 @@
     background: transparent;
   }
   .data-table tr.data-table-group + tr > td {
+    border-top: 0;
+  }
+}
+
+/*
+ * 有 `card` 欄位的清單在 1000px 以下就改列卡（UDS-R33 是 40rem 以下；
+ * 這類清單欄位多，平板寬度硬塞表格會把名稱欄擠到只剩兩三個字）。
+ * 沒有 `card` 欄位的一般表格仍維持 40rem 的分界。
+ */
+@media (max-width: 62.5rem) {
+  .data-table-container:has(> .data-table[data-card-layout]) {
+    border: 0;
+    background: transparent;
+  }
+  .data-table[data-card-layout] {
+    display: block;
+  }
+  .data-table[data-card-layout] tbody {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .data-table[data-card-layout] thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .data-table[data-card-layout] tr {
+    display: block;
+    min-height: 72px;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg-surface);
+    border-radius: var(--radius-lg);
+  }
+  .data-table[data-card-layout] td {
+    display: grid;
+    border: 0;
+    font-size: var(--font-size-body);
+  }
+  /* 短欄的電腦樣式（依內容寬、左右內距 12）在列卡裡不適用。 */
+  .data-table[data-card-layout] th.data-table-fit,
+  .data-table[data-card-layout] td.data-table-fit {
+    width: auto;
+    padding-inline: 0;
+  }
+  .data-table[data-card-layout] tr.data-table-group {
+    display: block;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .data-table[data-card-layout] tr.data-table-group > th {
+    display: block;
+    padding: var(--space-2) var(--space-1) 0;
+    border: 0;
+    background: transparent;
+  }
+  .data-table[data-card-layout] tr.data-table-group + tr > td {
     border-top: 0;
   }
   /* 列卡：名稱、副行、一排標籤與狀態、下一步、動作。用 flex 換行加 order，

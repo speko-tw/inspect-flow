@@ -509,7 +509,7 @@ function FormStates() {
       <State title="欄位錯誤：頁頂錯誤摘要加欄位紅框、欄位正下方的錯誤文字">
         <Notice variant="error" autoReveal={false}>
           <strong>還有 3 處要補</strong>
-          ：請選一張檢查表、請填分項名稱、請選一位現場人員。
+          ：請選檢查表、填分項名稱、選現場人員。
         </Notice>
         <Field
           id="state-name"

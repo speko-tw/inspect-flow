@@ -15,6 +15,7 @@ export function Tag({
   return (
     <span
       ref={ref}
+      data-audit-single
       className={[styles.tag, styles.neutral, className]
         .filter(Boolean)
         .join(' ')}
