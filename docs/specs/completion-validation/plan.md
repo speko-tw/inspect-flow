@@ -4,7 +4,7 @@
 
 計畫記錄「為什麼這樣拆」。實作中發現更好的拆法就直接更新本檔（屬於「計畫調整」）；進度看 issue，不在這裡打勾。
 
-規格由「撰寫規格」的 PR 合併後才算已凍結；本計畫隨同一個 PR 提交，供負責人審查拆法。task issue 在規格合併後依本表逐一開立，「Issue」欄先填 `#?`。原待裁定項目已全部裁定並寫入規格；`inspection-planning` 的規格修改（IP-R04、IP-R07、IP-R13～R15）已隨本 PR 依負責人直接指示完成。其中點位與實測欄位保留 `id`、選「不要」不得增減項次、零項次擋下的實作放在 `field-evidence` 計畫 T5，本計畫只負責 Task 回應新增三個欄位與 `has_result` 納入結果。本規格依賴 `field-evidence` 的覆蓋計算、照片管線與 `has_result` 定義；下表的「FEV T<n>」指該計畫的任務。
+規格由「撰寫規格」的 PR 合併後才算已凍結；本計畫隨同一個 PR 提交，供負責人審查拆法。task issue 在規格合併後依本表逐一開立，「Issue」欄先填 `#?`。原待裁定項目已全部裁定並寫入規格；`inspection-planning` 的規格修改（IP-R04、IP-R07、IP-R13～R15）已隨本 PR 依負責人直接指示完成；v0.8.0 起這些條文已移至 `inspection-sheet` 與 `template-system`（見文末對照）。其中點位與實測欄位保留 `id`、零項次擋下的實作放在 `field-evidence` 計畫 T5，本計畫只負責 Task 回應新增三個欄位與 `has_result` 納入結果。本規格依賴 `field-evidence` 的覆蓋計算、照片管線與 `has_result` 定義；下表的「FEV T<n>」指該計畫的任務。
 
 目前現場結果頁位於 `/tasks/:taskId` 任務詳情，UI 路徑依規格 ADM-R50；本計畫與規格中的 `/api/v1/...` 端點不變。
 
@@ -21,7 +21,7 @@
 | T4 | 標準變更連動：KD-55 選「要」時同一交易作廢被修改項目的有效結果（含其改善登記）、`has_result` 納入結果、待重查標記改依 `has_result`、作廢結果不計入覆蓋與 `has_defects`；已取消任務恢復時才作廢、只有照片的項目也作廢並標待重查（與 FEV T5 共用同一套作廢函式，結果部分由本任務補）；專案查核項目修改與結果寫入並行時固定鎖序（Plan、Task）並與 T2 的標準已變更檢查配合 | `backend/app/services/inspection_planning.py`（只動作廢連動、恢復與待重查標記相關函式）、`backend/app/services/inspection_results.py`（只加作廢函式）、`backend/app/api/v1/inspection_planning.py`（`has_result` 與項目影響列表）、`backend/tests/api/test_results_voiding.py`（新增）、`backend/tests/api/test_inspection_planning_api.py`（補作廢與 `has_result`） | T3（同改 `inspection_planning.py`，須在其後）；T0；FEV T5（同改作廢連動與 `has_result`，須在其後） | CMV-AC12（作廢不計）、AC21、AC22、AC34、AC35 | #885 |
 | T5 | 完成後更正：`task_corrections` 與 migration、更正結果文字與實測值（`expected_revision`）、更正照片註記（`expected_caption`）、取代現場版（`expected_sha256`，沿用 FEV 上傳驗證，並呼叫 FEV 登記的已核發報告引用檢查；更正數字實測值與取代現場版必填 `reason`）、更正者身分快照與「更正者是否為原檢查人」標示、更正無變動回拒絕、更正紀錄清單、`inspection_task.corrected` 稽核事件；更正不離開完成狀態 | `backend/app/models/task_corrections.py`（新增）、`backend/app/models/__init__.py`、新增 Alembic migration、`backend/app/api/v1/result_corrections.py`（新增）、`backend/app/services/result_corrections.py`（新增）、`backend/app/services/audit.py`（登記事件）、`backend/app/api/errors.py`（登記更正錯誤碼）、`backend/app/services/evidence_labels.py`（共用目前現場版上傳時間）、`backend/app/services/evidence.py`、`backend/app/services/evidence_queries.py`、`backend/app/services/evidence_office.py`（更正換圖後的時間與拍攝旗標讀回）、`backend/app/main.py`（只加一行路由註冊）、`backend/tests/api/test_result_corrections.py`（新增）、`backend/tests/db/test_task_corrections.py`（新增；沿用 T2 的隔離 schema 入口讓 PostgreSQL gate 重跑 HTTP 案例）、`backend/tests/services/test_audit.py`（補專案稽核事件精確集合）、`backend/tests/contract/test_route_access.py`、`backend/tests/contract/test_multipart_conventions.py`（補現場版取代端點） | T3；FEV T2、T5（上傳驗證函式、照片狀態規則與已核發報告引用檢查註冊點）；T0 已登記事件 | CMV-AC13～AC16、AC26（更正事件） | #879 |
 | T6 | 簡易改善追蹤：`result_follow_ups` 與 migration（並在 `evidence` 新增可空的 `result_id`、`follow_up_id`）、改善照片兩步上傳、登記複查、歷史清單、改善狀態（已改善必附照片、說明必填、只限已完成任務）與 Task 回應新增 `improved_count`（IP-R15，範圍變更已隨本規格的 PR 落地）、照片清單預設排除改善照片、`inspection_result.follow_up_registered` 稽核事件 | `backend/app/models/result_follow_ups.py`（新增）、`backend/app/models/evidence.py`（只加兩個欄位）、`backend/app/models/__init__.py`、新增 Alembic migration、`backend/app/api/errors.py`（只新增規格要求的 `inspection_result.follow_up_invalid` 與 `inspection_result.follow_up_target_invalid` 兩個錯誤碼）、`backend/app/api/v1/result_follow_ups.py`（新增）、`backend/app/services/result_follow_ups.py`（新增）、`backend/app/services/evidence.py`（只加改善照片上傳所需的目標、冪等與已完成任務檢查，沿用既有圖片儲存管線；一般照片行為不變）、`backend/app/services/evidence_queries.py`（只加預設排除改善照片的條件）、`backend/app/services/inspection_results.py`（批次載入改善歷史供內業結果回應）、`backend/app/services/audit.py`（登記事件）、`backend/app/api/v1/inspection_planning.py`（Task 摘要新增 `improved_count`）、`backend/app/main.py`（只加一行路由註冊）、`backend/tests/api/test_result_follow_ups.py`（新增）、`backend/tests/db/test_result_follow_ups.py`（新增）、`backend/tests/api/test_planning_query_counts.py`、`backend/tests/contract/test_route_access.py`、`backend/tests/contract/test_error_envelope.py`（plan 的錯誤碼註記沿用 frozen spec 契約）、`backend/tests/db/test_evidence.py`（歷史 schema 外框 migration 保留驗證）、`backend/tests/db/test_migrations.py`（歷史 schema evidence fixture）、`backend/tests/db/test_planning_api_postgresql.py`（Task 摘要契約新增欄位）、`backend/tests/services/test_audit.py`（改善事件專案稽核分類） | T4（同改 `inspection_planning.py` API 檔）、T5（migration 鏈與 `audit.py`，須在其後）；T0；FEV T2、T3、T5 | CMV-AC17～AC20、AC19、AC21（改善登記隨作廢保留）、AC26（改善事件） | #880 |
-| T7 | 【人工關卡】現場作答與內業結果檢視的可點互動原型與試用腳本，先與顧問討論並以「好用、業界常見、不易犯錯」評選方案；依本輪已同意的 46 項修改更新後，由負責人親手操作核可；腳本涵蓋一次一個項次填寫、結果依賴欄位、缺項提示、完成確認、完成後更正、內業登記複查、手機與鍵盤操作 | `docs/specs/completion-validation/ui-field-prototype.html`、`docs/specs/completion-validation/ui-office-prototype.html`（新增）；試用腳本寫入本檔「UI 原型與試用腳本」段 | 本規格合併 | 無（取得核可後 CMV-AC27～AC30 的畫面細節才定案） | #881 |
+| T7 | 【人工關卡，已被取代】現場逐項作答與內業結果檢視的原型。v0.8.0 起畫面改以 `inspection-sheet` 的新介面與其示範原型為準（見該規格計畫 T31～T34），舊的兩份原型已刪除 | — | — | — | #881 |
 | T8 | 現場作答 UI：結果區與進度、一次一個項次的填寫畫面、依結果出現的欄位、欄位錯誤對應與聚焦、儲存並到下一項、離開提示、完成確認與缺項提示、完成後唯讀與更正入口（與填寫分開）、舊任務的「逐項結果上線前完成」說明、「有缺失」標示；接真實 API；更正畫面依完成回應顯示原檢查人判定 | `frontend/src/field/results/`（新增）、`frontend/src/field/TaskDetail.tsx`（加入結果區）、`frontend/src/field/api.ts`、`frontend/src/ui/statusBadge.ts`（新增「有缺失」標示）、`frontend/src/ui/ConfirmBox.tsx`（只沿用，不改）、`frontend/src/styles.css`（只加本畫面樣式）、前端測試 | T7 核可；T2、T3、T5、T11（真 API）；FEV T7（`TaskDetail.tsx` 與 `styles.css` 由其先合併）；[field-ui](../field-ui/plan.md) T3、T4 | CMV-AC24（現場畫面）、AC27～AC29、AC31（現場）、AC33、AC36 | #882 |
 | T9 | 內業結果頁籤：依查核項目分組的結果與改善狀態、篩選、作廢結果、更正紀錄、登記複查（含改善照片上傳，與更正分開入口）、舊任務的「逐項結果上線前完成」說明、清單與 Plan 頁的「有缺失」與改善計數；接真實 API；更正紀錄顯示依完成身分鍵保存的原檢查人判定 | `frontend/src/admin/results/`（新增）、`frontend/src/admin/planning/PlanningPage.tsx`（只加「有缺失」標示與結果頁籤入口，依 #363 的內業任務頁檔案責任安排）、`frontend/src/App.tsx`（只加一行路由）、`frontend/src/styles.css`（只加本畫面樣式）、`frontend/src/field/FieldPage.tsx`、`frontend/src/field/TaskDetail.tsx`、`frontend/src/field/api.ts`、`frontend/src/field/field-redesign.css`（只加現場清單卡與詳情頁頭的「有缺失」標示，理由是 CMV-AC33 要求跨畫面一致，沿用 T8 的共用標示）、前端測試與對應的現場測試檔（`FieldPage.test.tsx`、`TaskDetail.test.tsx`） | T7 核可；T3、T5、T6、T11（真 API）；FEV T8（內業照片頁籤）；#363（內業任務頁）；T8 先合併 `styles.css` 與 `statusBadge.ts` 後 rebase | CMV-AC24（內業畫面）、AC30、AC31（內業）、AC33、AC36 | #883 |
 | T10 | 真後端走查與示範資料：SQLite 真後端、Vite、無頭瀏覽器從登入開始只靠點擊走完「現場逐項次填寫 → 缺項被擋 → 補齊完成 → 內業登記複查 → 完成後更正 → 內業改標準選『要』重查 → 補查再完成（以代登完成並由原檢查人本人更正）」，保存桌面與 360px 淺色模式截圖；為 #381 的 demo 補結果與改善示範資料；重跑 AC01～AC36 彙整證據 | 走查腳本與截圖放置位置依 #381 實際責任區（`demo/`）；後端 seed；不改產品程式碼。截圖與 `walkthrough.json`（含走查的 commit SHA 與日期）提交進 `demo/screenshots/completion/`，是 [RG-S09](../../review-guidelines.md) 的例外：依 #381 負責人方向，demo 資料夾是給負責人展示與教學的起點；已知偏差修好後重跑更新 | T1～T9 | CMV-AC01～AC36（彙整）；重點 AC27～AC36 | #884 |
@@ -87,8 +87,6 @@
 10 kgf/cm²、持壓 30 分鐘與壓降 ≤ 0.2 kgf/cm² 僅為示範計畫值。嚴重度
 由檢查者依本案要求判定，不從量測值推導通用分類。
 
-- [現場逐項作答原型](ui-field-prototype.html)
-- [內業結果檢視原型](ui-office-prototype.html)
 
 以下 23 步供負責人試用（手機另以 375×667 淺深色檢查）：
 
@@ -242,3 +240,10 @@ loopback HTTP 以移除 subtle 重現 API 缺失，不宣稱已做真實區網 H
 375px 重送按鈕與固定列的實際幾何、同文錯誤焦點由同腳本驗證。
 照片編修另保存 768px 截圖與幾何；瀏海機型橫向安全區、768px 目視
 仍由負責人實測，不以 jsdom 或 CI 截圖替代。
+
+
+## v0.8.0 對照（#1302）
+
+T0～T11 為已完成的歷史拆分，不改寫。v0.8.0 新增與改寫的結果驗證、暫存、不適用兩種、實際檢查日、缺失模型與舊結果規則，統一由 [`inspection-sheet` 計畫](../inspection-sheet/plan.md)的 T10（暫存與填寫）、T11（缺失與改善）、T12（檢查表套用）、T32、T34 實作；對應規則為 CMV-R01～R05、R07、R09、R11～R16，驗收為 CMV-AC04、AC11、AC12、AC15～AC17、AC19～AC22、AC34。CMV-R21、CMV-AC24、AC35 隨升級重置撤回。
+
+- 範圍變更（#1302，v0.8.0）：T7 原型關卡改由 SHT 新介面承接，刪除兩份舊原型 — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)
