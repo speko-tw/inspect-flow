@@ -59,26 +59,27 @@ def _m1_structure(dialect: str) -> dict[str, dict[str, str]]:
         "project_inspection_items": {
             "column:inspection_type": _both(
                 "inspection_type VARCHAR(8) DEFAULT NULL",
-                "character varying(8)",
+                "character varying(8) DEFAULT NULL::character varying",
             ),
             "column:default_system_name": _both(
                 "default_system_name VARCHAR(64) DEFAULT NULL",
-                "character varying(64)",
+                "character varying(64) DEFAULT NULL::character varying",
             ),
             "column:default_system_code": _both(
                 "default_system_code VARCHAR(16) DEFAULT NULL",
-                "character varying(16)",
+                "character varying(16) DEFAULT NULL::character varying",
             ),
         },
         "template_items": {
             "column:inspection_type": _both(
                 "inspection_type VARCHAR(8) DEFAULT NULL",
-                "character varying(8)",
+                "character varying(8) DEFAULT NULL::character varying",
             ),
         },
         "template_systems": {
             "column:code": _both(
-                "code VARCHAR(16) DEFAULT NULL", "character varying(16)"
+                "code VARCHAR(16) DEFAULT NULL",
+                "character varying(16) DEFAULT NULL::character varying",
             ),
             "index:ix_template_systems_code_lower": _both(
                 "CREATE UNIQUE INDEX ix_template_systems_code_lower "
@@ -91,7 +92,8 @@ def _m1_structure(dialect: str) -> dict[str, dict[str, str]]:
         },
         "project_zones": {
             "column:floor": _both(
-                "floor VARCHAR(32) DEFAULT NULL", "character varying(32)"
+                "floor VARCHAR(32) DEFAULT NULL",
+                "character varying(32) DEFAULT NULL::character varying",
             ),
             "column:kind": _both(
                 "kind VARCHAR(8) DEFAULT 'ZONE' NOT NULL",
@@ -147,7 +149,7 @@ def _m1_structure(dialect: str) -> dict[str, dict[str, str]]:
             "column:time_role": _both(
                 "time_role VARCHAR(8) DEFAULT NULL "
                 f"CONSTRAINT {names['role']} CHECK ({role_check})",
-                "character varying(8)",
+                "character varying(8) DEFAULT NULL::character varying",
             ),
         }
         if dialect == "postgresql":
