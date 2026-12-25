@@ -193,12 +193,12 @@ def test_date_and_audit_rollback_together(
 ):
     world = _planning_world(db_session, make_client)
     plan = _plan(db_session, world, "原名", date(2026, 11, 28))
-    from app.services import inspection_planning
+    from app.services import inspection_planning_plans
 
     def fail(*args, **kwargs):
         raise RuntimeError("audit unavailable")
 
-    monkeypatch.setattr(inspection_planning, "record_audit_event", fail)
+    monkeypatch.setattr(inspection_planning_plans, "record_audit_event", fail)
     with pytest.raises(RuntimeError, match="audit unavailable"):
         world["admin"].patch(
             f"/api/v1/inspection-plans/{plan.id}",

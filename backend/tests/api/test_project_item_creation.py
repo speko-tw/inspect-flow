@@ -388,7 +388,7 @@ def test_creation_validation_has_fields_and_no_partial_write(
 def test_audit_failure_rolls_back_item_all_children_and_event(
     world, engine, monkeypatch
 ):
-    from app.services import inspection_planning as service
+    from app.services import project_inspection_items as service
 
     original = service.record_audit_event
 

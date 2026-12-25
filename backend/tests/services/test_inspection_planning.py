@@ -24,7 +24,7 @@ from app.models import (
     TaskSnapshotTextStandard,
 )
 from app.project_roles import ROLE_RANK
-from app.services import inspection_planning as planning_service
+from app.services import inspection_planning_item_usage
 from app.services.inspection_planning import (
     PlanningError,
     archive_inspection_plan,
@@ -54,6 +54,35 @@ from app.services.inspection_planning import (
 from app.services.permissions import EffectiveAccess
 from tests.db.conftest import create_root_user_with_company
 from tests.fixed_roles import create_project, min_role_for
+
+# 拆檔前這兩個名稱都掛在 ``app.services.inspection_planning`` 上；拆檔後
+# 各模組各自匯入，替身要打到實際呼叫它們的每個模組才與原本等效。
+_OPERATOR_MODULES = (
+    "planning_common",
+    "inspection_planning_plans",
+    "inspection_planning_tasks",
+    "inspection_planning_task_queries",
+    "project_inspection_items_edit",
+)
+_ACCESS_MODULES = (
+    "planning_common",
+    "inspection_planning_tasks",
+    "inspection_planning_task_queries",
+)
+
+
+def _patch_operator(patcher, replacement):
+    for module in _OPERATOR_MODULES:
+        patcher.setattr(
+            f"app.services.{module}.get_current_operator", replacement
+        )
+
+
+def _patch_access(patcher, replacement):
+    for module in _ACCESS_MODULES:
+        patcher.setattr(
+            f"app.services.{module}.calculate_effective_access", replacement
+        )
 
 
 def _project(session, operator, suffix="A"):
@@ -279,10 +308,7 @@ def test_draft_task_item_updates_reject_invalid_state_archive_and_permissions(
 
     reader = create_root_user_with_company(session, "ITEMSLOCK-READER")
     with monkeypatch.context() as scoped:
-        scoped.setattr(
-            "app.services.inspection_planning.get_current_operator",
-            lambda _: reader,
-        )
+        _patch_operator(scoped, lambda _: reader)
         with pytest.raises(PlanningError) as forbidden:
             update_draft_task_items(session, task, item_ids=[source.id])
         assert forbidden.value.code == "authorization.forbidden"
@@ -338,10 +364,7 @@ def test_unchanged_task_name_by_another_operator_changes_nothing(
         )
 
     with monkeypatch.context() as scoped:
-        scoped.setattr(
-            "app.services.inspection_planning.get_current_operator",
-            lambda _: other,
-        )
+        _patch_operator(scoped, lambda _: other)
         same = rename_inspection_task(session, task, name="  原任務名稱  ")
         assert same.name == "原任務名稱"
         assert same.updated_by == before_by
@@ -467,10 +490,7 @@ def test_get_task_hides_drafts_from_inspectors(session, operator, monkeypatch):
     reader = create_root_user_with_company(session, "READ001")
     reader.is_system = False
     with monkeypatch.context() as scoped:
-        scoped.setattr(
-            "app.services.inspection_planning.get_current_operator",
-            lambda _: reader,
-        )
+        _patch_operator(scoped, lambda _: reader)
         _grant(
             session,
             operator,
@@ -487,15 +507,9 @@ def test_get_task_hides_drafts_from_inspectors(session, operator, monkeypatch):
         with pytest.raises(PlanningError) as hidden:
             get_inspection_task(session, task_id=draft.id)
         assert hidden.value.code == "inspection_task.not_found"
-        scoped.setattr(
-            "app.services.inspection_planning.get_current_operator",
-            lambda _: operator,
-        )
+        _patch_operator(scoped, lambda _: operator)
         dispatch_inspection_task(session, draft)
-        scoped.setattr(
-            "app.services.inspection_planning.get_current_operator",
-            lambda _: reader,
-        )
+        _patch_operator(scoped, lambda _: reader)
         visible_tasks = session.scalars(
             select(InspectionTask).where(
                 *inspection_task_list_filters(session, project_id=project.id)
@@ -559,10 +573,7 @@ def test_field_task_filters_use_central_permission_calculation(
         calls.append((user_id, project_id))
         return access
 
-    monkeypatch.setattr(
-        "app.services.inspection_planning.calculate_effective_access",
-        calculate_effective_access,
-    )
+    _patch_access(monkeypatch, calculate_effective_access)
 
     filters = field_inspection_task_filters(
         session, user_id=user_id, is_admin=False, assigned_to_me=False
@@ -580,10 +591,7 @@ def test_field_task_filters_use_central_permission_calculation(
             allowed_project_id: frozenset({"inspection_task.read"}),
         },
     )
-    monkeypatch.setattr(
-        "app.services.inspection_planning.calculate_effective_access",
-        lambda session, **kwargs: denied_access,
-    )
+    _patch_access(monkeypatch, lambda session, **kwargs: denied_access)
     with pytest.raises(PlanningError, match="authorization.forbidden"):
         field_inspection_task_filters(
             session,
@@ -627,10 +635,7 @@ def test_non_assignee_with_inspection_permission_can_start_task(
     assign_inspection_task(session, task, assignee_id=assignee.id)
     dispatch_inspection_task(session, task)
 
-    monkeypatch.setattr(
-        "app.services.inspection_planning.get_current_operator",
-        lambda _: inspector,
-    )
+    _patch_operator(monkeypatch, lambda _: inspector)
     start_inspection_task(session, task)
 
     assert task.status == "IN_PROGRESS"
@@ -1509,14 +1514,16 @@ def test_item_change_refreshes_every_plan_using_item_only(
     shared.instruction = "跨計畫更新後的標準"
     shared.standard_revision = 2
     refreshed_plan_ids = []
-    refresh_plan_status = planning_service._refresh_plan_status
+    refresh_plan_status = inspection_planning_item_usage._refresh_plan_status
 
     def count_plan_refreshes(session, plan):
         refreshed_plan_ids.append(plan.id)
         return refresh_plan_status(session, plan)
 
     monkeypatch.setattr(
-        planning_service, "_refresh_plan_status", count_plan_refreshes
+        inspection_planning_item_usage,
+        "_refresh_plan_status",
+        count_plan_refreshes,
     )
     update_project_item_usage(
         session,
