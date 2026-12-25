@@ -7,7 +7,7 @@
 ## 拆法的原則
 
 1. **先契約、後實作。** T1 把端點的型別、範例與前端 mock 一次放進 repo；前端用 mock 開發，後端合併後才切真後端並跑真後端 E2E（field-ui、completion-validation 規格要求）。
-2. **熱點檔案一次處理。** 路由、詞庫、外殼、權限碼與事件目錄、元件索引這些大家都會碰的檔案，各由一個任務先改完，其餘任務只換內容、不碰它們（見[並行分組](#並行分組)的共用檔案責任表）。
+2. **熱點檔案一次處理。** 路由、詞庫、外殼、權限碼、元件索引這些大家都會碰的檔案，各由一個任務先改完，其餘任務只換內容、不碰它們（見[並行分組](#並行分組)的共用檔案責任表）。
 3. **刪舊與換新同 PR。** 前端每換一頁，同 PR 刪舊頁與其測試，並附「測試去向表」（行為已消失→刪；規則仍有效→移植）。不並存、不轉址。
 4. **migration 一個 PR 一支**，依序接 head；M0（升級測試）不是 migration，但必須先於 M1 合併（SHT-R15）。
 
@@ -81,7 +81,7 @@
 - **第 1 波**（互不相依）：T0、T1、T2、T3、T5a、T30。
 - **第 2 波**：T4（單獨最先合併前端）、T5。
 - **第 3 波**：T6（L，後端單獨，自成可綠的一包）；前端同時可做 T20、T21、T27（只依賴 T4）。
-- **第 4 波**：T7（目錄與權限碼一次定義）、T16（範本庫系統代碼，只依賴 T5）；前端 T23、T24、T26 以 mock 進行。
+- **第 4 波**：T7（權限碼一次定義）、T16（範本庫系統代碼，只依賴 T5）；前端 T23、T24、T26 以 mock 進行。
 - **第 5 波**：T8、T10、T11、T12、T13 全部以新檔案為主、彼此檔案不重疊，可同時；**T9 要等報告線 B3**（順序 T6 → 報告線 B1 → B3），B3 尚未合併時 T9 不開工或只做不含作廢的部分；前端 T22、T25、T31、T32 以 mock 進行。
 - **第 6 波**：T14（依賴多個後端任務與報告線 B3）；前端 T33、T34、T28 與切真後端。
 - **第 7 波**：T40，加上整體走查與逐角色試用。
@@ -94,10 +94,10 @@
 | `components/index.ts`、`components.module.css`、`ui/Notice` | T2 |
 | `styles.css` | 各任務禁動，T40 只刪孤兒 |
 | `ui/feedbackPolicies.json` | 各任務只增不刪（衝突時後合併者 rebase），T40 清過期條目 |
-| `permission_codes.json`、事件目錄四處、權限矩陣測試 | T7 |
+| `permission_codes.json`、權限矩陣測試 | T7 |
 | 共用冪等表 `idempotency_requests` | T6 建立；報告批次建立由 `report-delivery` 使用（`purpose` 不同） |
 | Alembic migration 鏈 | T5（M1）、T6（M2）、`report-delivery`（M3，只加欄與新表）；每個 PR 至多一支，依序接 head |
-| 開放登記檔：`api/main.py` 的 router 註冊、`api/errors.py`、`tests/api/project_write_routes.json`、`tests/contract/test_route_access.py`（要求路由集合完全相等）、`ui/feedbackPolicies.json` | 各任務只加自己的列；後合併者 **merge main**（不用 rebase）再解衝突，不得改別人的列。T6 先把既有路由登記搬到新模組 |
+| 開放登記檔：事件目錄四處（`services/audit.py`、`release/audit-events.json`、`auditLabels.ts`、契約 fixture；由實際寫事件的任務各自加）、`api/main.py` 的 router 註冊、`api/errors.py`、`tests/api/project_write_routes.json`、`tests/contract/test_route_access.py`（要求路由集合完全相等）、`ui/feedbackPolicies.json` | 各任務只加自己的列；後合併者 **merge main**（不用 rebase）再解衝突，不得改別人的列。T6 先把既有路由登記搬到新模組 |
 | `frontend/src/sheets/`（型別、client、mock） | T1；契約變更走獨立小 PR 並同步後端契約測試 |
 | `backend/tests/contract/test_error_envelope.py` 等讀前端 fixture 的測試 | 刪對應前端 fixture 的任務同 PR 一起改 |
 
