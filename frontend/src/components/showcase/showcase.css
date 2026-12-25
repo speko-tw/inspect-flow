@@ -81,8 +81,8 @@
   font-weight: 400;
 }
 
-@media (min-width: 40.0625rem) {
-  .showcase-col-name {
-    width: 34%;
-  }
+.showcase-group-meta {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  font-weight: 400;
 }

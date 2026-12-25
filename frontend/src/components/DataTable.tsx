@@ -24,11 +24,20 @@ export interface DataColumn<T> {
   className?: string
   /** 手機列卡的位置；見 `CardArea`。 */
   card?: CardArea
+  /**
+   * 短欄：依內容寬、不換行、不搶寬（徽章、標籤、一行的「下一步」這類）。
+   * 剩下的寬度全給沒有 `fit` 的欄（通常是名稱欄，它可以換行與縮小）。
+   */
+  fit?: boolean
 }
 
 function cellClass<T>(column: DataColumn<T>): string | undefined {
   return (
-    [column.numeric ? 'data-table-number' : '', column.className ?? '']
+    [
+      column.numeric ? 'data-table-number' : '',
+      column.fit ? 'data-table-fit' : '',
+      column.className ?? '',
+    ]
       .filter(Boolean)
       .join(' ') || undefined
   )
@@ -58,6 +67,7 @@ export function DataTable<T>({
   className,
   loading = false,
   emptyState,
+  groupHeader,
 }: {
   label: string
   /** 表格進入時一併播報口徑說明，手機與桌機沿用同一描述。 */
@@ -78,6 +88,12 @@ export function DataTable<T>({
   loading?: boolean
   /** 沒有資料時取代表格的空狀態（通常是 `EmptyState`）。 */
   emptyState?: ReactNode
+  /**
+   * 分組標題列：每列呼叫一次，回傳非空內容時就在這一列之前插入一列標題
+   * （例：系統名稱加「15/25 完成」）。電腦是跨全部欄的標題列，手機是卡片
+   * 之間的小標題。呼叫端依相鄰兩列比較決定何時換組。
+   */
+  groupHeader?: (row: T, index: number) => ReactNode
 }) {
   if (rows.length === 0 && loading) {
     return <EmptyState kind="loading" subject={label} />
@@ -111,10 +127,18 @@ export function DataTable<T>({
           </tr>
         </thead>
         <tbody role="rowgroup">
-          {rows.map((row) => {
+          {rows.map((row, index) => {
             const detail = renderDetail?.(row)
+            const heading = groupHeader?.(row, index)
             return (
               <Fragment key={rowKey(row)}>
+                {heading ? (
+                  <tr role="row" className="data-table-group">
+                    <th scope="colgroup" colSpan={columns.length}>
+                      {heading}
+                    </th>
+                  </tr>
+                ) : null}
                 <tr
                   role="row"
                   className={rowClassName?.(row)}
@@ -158,4 +182,12 @@ export function DataTable<T>({
       </table>
     </div>
   )
+}
+
+/**
+ * 並排的徽章或標籤：間距 8、放不下就換行，不黏在一起（UDS-R42 第 2 條）。
+ * 表格儲存格與列卡裡有兩個以上徽章時用它包起來。
+ */
+export function BadgeRow({ children }: { children: ReactNode }) {
+  return <span className="badge-row">{children}</span>
 }

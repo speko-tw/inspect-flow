@@ -12,12 +12,12 @@ import { Button } from '../Button'
 import { ChipFilter, FloorFilter } from '../ChipFilter'
 import { CountCards } from '../CountCards'
 import { DangerAction, DangerZone } from '../DangerZone'
-import { DataTable, RowActions, type DataColumn } from '../DataTable'
+import { BadgeRow, DataTable, RowActions, type DataColumn } from '../DataTable'
 import { EmptyState } from '../EmptyState'
 import { Field } from '../Field'
 import { Input } from '../Input'
 import { JudgeButtons, type Judgement } from '../JudgeButtons'
-import { NoBreak } from '../NoBreak'
+import { NoBreak, keepTogether } from '../NoBreak'
 import { ProgressMatrix } from '../ProgressMatrix'
 import { StatusLine, StatusSentences } from '../StatusLine'
 import { Tag } from '../Tag'
@@ -26,6 +26,7 @@ import {
   MATRIX_COLUMNS,
   countItems,
   floorItems,
+  groupSummary,
   matrixRows,
   sheetRows,
   type ShowcaseData,
@@ -69,11 +70,10 @@ function sheetColumns(): DataColumn<SheetRow>[] {
       key: 'name',
       label: '分項名稱',
       card: 'title',
-      className: 'showcase-col-name',
       render: (row) => (
         <>
           <strong>{row.name}</strong>
-          <div className="showcase-sub">{row.sub}</div>
+          <div className="showcase-sub">{keepTogether(row.sub)}</div>
         </>
       ),
     },
@@ -81,40 +81,33 @@ function sheetColumns(): DataColumn<SheetRow>[] {
       key: 'type',
       label: '類型',
       card: 'tags',
+      fit: true,
       render: (row) => <Tag>{row.type}</Tag>,
-    },
-    {
-      key: 'system',
-      label: '系統',
-      card: 'tags',
-      render: (row) => <Tag>{row.system}</Tag>,
     },
     {
       key: 'owner',
       label: '負責人',
       card: 'tags',
+      fit: true,
       render: (row) => <Tag>{row.owner}</Tag>,
     },
     {
       key: 'status',
       label: '狀態',
       card: 'status',
+      fit: true,
       render: (row) => {
         const entry = SHEET_STATUS_BADGES[row.status as SheetBadgeStatus]
         return (
-          <>
+          <BadgeRow>
             <Badge variant={entry.variant}>
-              <NoBreak>
-                {entry.label}
-                {row.progress ? ` ${row.progress}` : ''}
-              </NoBreak>
+              {entry.label}
+              {row.progress ? ` ${row.progress}` : ''}
             </Badge>
             {row.overdue ? (
-              <Badge variant="danger">
-                <NoBreak>{overdueLabel(row.overdue)}</NoBreak>
-              </Badge>
+              <Badge variant="danger">{overdueLabel(row.overdue)}</Badge>
             ) : null}
-          </>
+          </BadgeRow>
         )
       },
     },
@@ -122,26 +115,19 @@ function sheetColumns(): DataColumn<SheetRow>[] {
       key: 'next',
       label: '下一步',
       card: 'note',
-      render: (row) => row.next,
-    },
-    {
-      key: 'due',
-      label: '預定完成日',
-      card: 'hidden',
-      numeric: true,
-      render: (row) => <NoBreak>{row.due}</NoBreak>,
-    },
-    {
-      key: 'actions',
-      label: '操作',
-      card: 'action',
+      fit: true,
       render: (row) =>
         row.status === 'DRAFT' ? (
-          <RowActions>
-            <Button variant="secondary">派出</Button>
-            <Button variant="danger">刪除草稿</Button>
-          </RowActions>
-        ) : null,
+          <>
+            <div>{row.next}</div>
+            <RowActions>
+              <Button variant="secondary">派出</Button>
+              <Button variant="danger">刪除草稿</Button>
+            </RowActions>
+          </>
+        ) : (
+          row.next
+        ),
     },
   ]
 }
@@ -270,6 +256,29 @@ function Lists({ data }: { data: ShowcaseData }) {
             rows={rows}
             rowKey={(row) => row.id}
             columns={sheetColumns()}
+            groupHeader={(row, index) => {
+              if (index > 0 && rows[index - 1]!.system === row.system)
+                return null
+              const { done, total, drafts } = groupSummary(rows, row.system)
+              return (
+                <>
+                  {row.system}
+                  <span className="showcase-group-meta">
+                    {' '}
+                    ·{' '}
+                    <NoBreak>
+                      {done}/{total}
+                    </NoBreak>{' '}
+                    完成
+                    {drafts > 0 ? (
+                      <>
+                        （另有 <NoBreak>{drafts} 張</NoBreak>草稿，還沒派出）
+                      </>
+                    ) : null}
+                  </span>
+                </>
+              )
+            }}
             emptyState={
               <EmptyState
                 kind="empty"
@@ -438,9 +447,9 @@ function Wizard({ data }: { data: ShowcaseData }) {
             <p className="showcase-sub">派出後，阿偉的手機會看到這張單。</p>
           </WizardPreview>
         }
+        asideAction={<Button variant="secondary">取消</Button>}
         actions={
           <>
-            <Button variant="secondary">取消</Button>
             <Button variant="secondary">先存草稿</Button>
             <Button variant="primary" disabled={many === 0}>
               建立並派出
@@ -513,9 +522,13 @@ function Bars() {
           </Button>
         </BottomBar>
       </State>
-      <State title="三個操作">
-        <BottomBar aria-label="三個操作" note="將建立 3 張查驗單">
-          <Button variant="secondary">取消</Button>
+      <State title="電腦側欄版：多一個只在電腦出現的取消（手機只有兩個）">
+        <BottomBar
+          aria-label="側欄操作"
+          note="將建立 3 張查驗單"
+          stacked
+          desktopOnly={<Button variant="secondary">取消</Button>}
+        >
           <Button variant="secondary">先存草稿</Button>
           <Button variant="primary">建立並派出</Button>
         </BottomBar>

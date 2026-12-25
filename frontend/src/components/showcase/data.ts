@@ -108,9 +108,71 @@ export const MATRIX_COLUMNS = [
   { key: 'test', label: '測試' },
 ] as const
 
+/** 示範頁「查驗單」清單的那幾列（normal 資料集照示範的內容，方便並排比對）。 */
+const DEMO_ROWS: SheetRow[] = [
+  {
+    id: 'd1',
+    name: '防振吊架',
+    sub: '空調設備防振安裝檢查表｜4F 屋頂',
+    type: '施工',
+    system: '空調系統',
+    owner: '阿偉',
+    status: 'IN_PROGRESS',
+    progress: '2/4',
+    next: '現場還有 2 項沒填齊',
+    due: '2026/12/24',
+  },
+  {
+    id: 'd2',
+    name: '風管保溫材',
+    sub: '材料進場檢查表｜3F 西區｜進場 12/19',
+    type: '進料',
+    system: '空調系統',
+    owner: '小玲',
+    status: 'DEFICIENCY_OPEN',
+    next: '有不符合，待處理',
+    due: '2026/12/24',
+  },
+  {
+    id: 'd3',
+    name: '消音箱',
+    sub: '材料進場檢查表｜5F 機房｜進場 12/22',
+    type: '進料',
+    system: '空調系統',
+    owner: '阿偉',
+    status: 'PENDING',
+    overdue: 1,
+    next: '等現場開始',
+    due: '2026/12/23',
+  },
+  {
+    id: 'd4',
+    name: '防振吊架',
+    sub: '空調設備防振安裝檢查表｜5F 機房',
+    type: '施工',
+    system: '空調系統',
+    owner: '阿偉',
+    status: 'PENDING',
+    next: '等現場開始',
+    due: '2026/12/24',
+  },
+  {
+    id: 'd5',
+    name: '冷卻水塔試運轉',
+    sub: '空調設備試運轉測試表｜5F 屋頂',
+    type: '測試',
+    system: '空調系統',
+    owner: '阿偉',
+    status: 'DRAFT',
+    next: '還沒派出',
+    due: '2026/12/24',
+  },
+]
+
 export function sheetRows(data: ShowcaseData): SheetRow[] {
   if (data === 'zero') return []
-  const total = data === 'many' ? 240 : 6
+  if (data === 'normal') return DEMO_ROWS
+  const total = data === 'many' ? 240 : 8
   const statuses: SheetRow['status'][] = [
     'IN_PROGRESS',
     'DEFICIENCY_OPEN',
@@ -119,7 +181,7 @@ export function sheetRows(data: ShowcaseData): SheetRow[] {
     'COMPLETED',
     'PENDING',
   ]
-  return Array.from({ length: total }, (_, index) => {
+  const rows = Array.from({ length: total }, (_, index) => {
     const type = TYPES[index % 3]!
     const status = statuses[index % statuses.length]!
     const name =
@@ -159,6 +221,18 @@ export function sheetRows(data: ShowcaseData): SheetRow[] {
       due: '2026/12/24',
     }
   })
+  // 依系統分組（同系統排在一起），組標題列才連續。
+  return rows.toSorted(
+    (a, b) => SYSTEMS.indexOf(a.system) - SYSTEMS.indexOf(b.system),
+  )
+}
+
+/** 組標題：系統名稱、完成進度、有草稿時另註（SHT〈查驗單清單〉）。 */
+export function groupSummary(rows: readonly SheetRow[], system: string) {
+  const inGroup = rows.filter((row) => row.system === system)
+  const done = inGroup.filter((row) => row.status === 'COMPLETED').length
+  const drafts = inGroup.filter((row) => row.status === 'DRAFT').length
+  return { done, total: inGroup.length, drafts }
 }
 
 export function floorItems(data: ShowcaseData) {

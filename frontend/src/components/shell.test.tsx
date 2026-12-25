@@ -12,6 +12,7 @@ import {
   STATUS_BADGES,
 } from '../ui/statusBadge'
 import {
+  BadgeRow,
   BottomBar,
   Button,
   ChipFilter,
@@ -267,9 +268,9 @@ describe('精靈', () => {
         preview={<WizardPreview title="將建立 3 張查驗單" />}
         actionsLabel="開單操作"
         actionsNote="還差一個欄位"
+        asideAction={<Button>取消</Button>}
         actions={
           <>
-            <Button>取消</Button>
             <Button>先存草稿</Button>
             <Button variant="primary">建立並派出</Button>
           </>
@@ -281,7 +282,10 @@ describe('精靈', () => {
       </WizardLayout>,
     )
     const bar = screen.getByRole('group', { name: '開單操作' })
-    expect(bar).toHaveAttribute('data-actions', '3')
+    expect(bar).toHaveAttribute('data-actions', '2')
+    expect(
+      screen.getAllByRole('button').map((button) => button.textContent),
+    ).toEqual(['取消', '先存草稿', '建立並派出'])
     expect(bar).toHaveAttribute('data-stacked', 'true')
     expect(bar).toHaveAccessibleDescription('還差一個欄位')
     expect(
@@ -453,7 +457,6 @@ describe('BottomBar（v0.8.0）', () => {
     render(
       <BottomBar aria-label="開單操作">
         <>
-          <button>取消</button>
           <button>先存草稿</button>
         </>
         <button>建立並派出</button>
@@ -461,7 +464,7 @@ describe('BottomBar（v0.8.0）', () => {
     )
     expect(screen.getByRole('group', { name: '開單操作' })).toHaveAttribute(
       'data-actions',
-      '3',
+      '2',
     )
   })
 
@@ -573,6 +576,57 @@ describe('成對清單（DataTable 擴充）', () => {
       />,
     )
     expect(screen.getByRole('status')).toHaveTextContent('載入中…')
+  })
+
+  it('fit 欄標在表頭與儲存格上，分組標題列插在換組的那一列之前', () => {
+    const data = [
+      { id: '1', system: '空調系統', name: '防振吊架' },
+      { id: '2', system: '空調系統', name: '風管' },
+      { id: '3', system: '電氣系統', name: '電纜線' },
+    ]
+    render(
+      <DataTable
+        label="查驗單"
+        rows={data}
+        rowKey={(r) => r.id}
+        columns={[
+          { key: 'name', label: '名稱', render: (r) => r.name },
+          { key: 'sys', label: '系統', fit: true, render: (r) => r.system },
+        ]}
+        groupHeader={(row, index) =>
+          index > 0 && data[index - 1]!.system === row.system
+            ? null
+            : `${row.system} · 組標題`
+        }
+      />,
+    )
+    const table = screen.getByRole('table', { name: '查驗單' })
+    expect(
+      within(table).getByRole('columnheader', { name: '系統' }),
+    ).toHaveClass('data-table-fit')
+    const headings = table.querySelectorAll('tr.data-table-group > th')
+    expect([...headings].map((th) => th.textContent)).toEqual([
+      '空調系統 · 組標題',
+      '電氣系統 · 組標題',
+    ])
+    // 標題列跨全部欄、在該組第一列之前。
+    expect(headings[0]).toHaveAttribute('colspan', '2')
+    const order = [...table.querySelectorAll('tbody tr')].map(
+      (tr) => tr.textContent,
+    )
+    expect(order[0]).toContain('空調系統 · 組標題')
+    expect(order[1]).toContain('防振吊架')
+    expect(order[3]).toContain('電氣系統 · 組標題')
+  })
+
+  it('BadgeRow 把並排的徽章包成有間距的一組', () => {
+    render(
+      <BadgeRow>
+        <span>待填</span>
+        <span>逾期 3 天</span>
+      </BadgeRow>,
+    )
+    expect(screen.getByText('待填').parentElement).toHaveClass('badge-row')
   })
 
   it('RowActions 讓列內小鈕並排', () => {

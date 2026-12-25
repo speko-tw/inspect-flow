@@ -18,6 +18,7 @@ export {
 export { PageTabs } from './PageTabs'
 
 export {
+  BadgeRow,
   DataTable,
   RowActions,
   type CardArea,

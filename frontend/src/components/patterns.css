@@ -251,7 +251,7 @@
   gap: var(--space-1);
 }
 
-/* ---- v0.8.0（T2）：底部列的說明行、三個操作與側欄版 ---- */
+/* ---- v0.8.0（T2）：底部列的說明行、電腦側欄版 ---- */
 
 /* 輸入欄被鍵盤或底部列蓋住時，捲動與焦點都留出列高（UDS-R42 第 1 條）。
    --field-action-bar-height 只在 BottomBar 掛載時存在，沒有列就是 0。 */
@@ -278,7 +278,7 @@
     flex: 1 0 100%;
     text-align: end;
   }
-  /* 側欄版：動作垂直排列、每顆全寬，主要鈕在最後（UDS-R24 的順序）。 */
+  /* 側欄版：動作垂直排列、每顆全寬；DOM 順序就是視覺順序，主要鈕在最後（UDS-R24）。 */
   .bottom-bar[data-stacked] {
     display: grid;
     grid-auto-flow: row;
@@ -290,22 +290,11 @@
   .bottom-bar[data-stacked] > .bottom-bar-note {
     text-align: start;
   }
-  .bottom-bar[data-stacked] > .btn {
+  .bottom-bar[data-stacked] .btn {
     width: 100%;
   }
-  /* 側欄由上往下：主要鈕在最上面、說明行在最下面（與示範頁相同）；
-     DOM 與 Tab 順序仍是退出類在前、主要鈕最後（UDS-R24），只調視覺順序。 */
-  .bottom-bar[data-stacked] > :nth-last-child(1) {
-    order: 1;
-  }
-  .bottom-bar[data-stacked] > :nth-last-child(2) {
-    order: 2;
-  }
-  .bottom-bar[data-stacked] > :nth-last-child(3) {
-    order: 3;
-  }
-  .bottom-bar[data-stacked] > :nth-last-child(4) {
-    order: 4;
+  .bottom-bar-desktop-only {
+    display: contents;
   }
 }
 
@@ -318,12 +307,9 @@
   .bottom-bar > .btn {
     padding-inline: var(--space-3);
   }
-  /* 三個操作：退出類兩顆並排，主要鈕自成一行、仍是最後一顆。 */
-  .bottom-bar[data-actions='3'] {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-  .bottom-bar[data-actions='3'] > :last-child {
-    grid-column: 1 / -1;
+  /* 只在電腦側欄出現的操作，手機不放（手機最多兩個，UDS-R24）。 */
+  .bottom-bar-desktop-only {
+    display: none;
   }
 }
 
@@ -333,6 +319,45 @@
   min-width: 0;
 }
 
+.badge-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  vertical-align: middle;
+}
+
+/* 短欄：依內容寬、不換行；剩下的寬度留給名稱欄（它可以換行）。只在電腦的
+   表格生效；手機是列卡，各格自己決定寬度。 */
+@media (min-width: 40.0625rem) {
+  .data-table th.data-table-fit,
+  .data-table td.data-table-fit {
+    width: 1%;
+    white-space: nowrap;
+    /* 全表的 anywhere 會讓最小寬度只算一個字，短欄反而被擠扁。 */
+    overflow-wrap: normal;
+  }
+  .data-table td.data-table-fit .data-table-value {
+    white-space: nowrap;
+  }
+}
+
+/* 分組標題列：系統名稱加進度，電腦是跨全部欄的標題列。 */
+.data-table tr.data-table-group > th {
+  padding: var(--space-3) var(--space-4) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-muted);
+  font-size: var(--font-size-body);
+  font-weight: 700;
+  text-align: start;
+}
+.data-table tr.data-table-group + tr > td {
+  border-top: 0;
+}
+.data-table tr:not(.data-table-group) + tr.data-table-group > th {
+  border-top: 1px solid var(--color-border);
+}
+
 .data-table-actions {
   display: flex;
   flex-wrap: nowrap;
@@ -340,12 +365,37 @@
 }
 .data-table-actions > * {
   flex: 0 0 auto;
+  /* 按鈕文字不換行。全站按鈕預設 overflow-wrap: anywhere，會讓最小寬度只算
+     一個字，欄寬被算小，按鈕就被擠出儲存格。 */
+  white-space: nowrap;
+  overflow-wrap: normal;
+  /* 共用按鈕內容的 min-width 是 0，最小寬度會只剩內距；這裡明講「至少放得下文字」，
+     儲存格才會算出夠寬。 */
+  min-width: max-content;
 }
 
 @media (max-width: 40rem) {
+  /* 分組標題列在手機是卡片之間的小標題，不是卡片。 */
+  .data-table tr.data-table-group {
+    display: block;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .data-table tr.data-table-group > th {
+    display: block;
+    padding: var(--space-2) var(--space-1) 0;
+    border: 0;
+    background: transparent;
+  }
+  .data-table tr.data-table-group + tr > td {
+    border-top: 0;
+  }
   /* 列卡：名稱、副行、一排標籤與狀態、下一步、動作。用 flex 換行加 order，
      同一區可以有多個欄位（類型、系統、負責人三枚標籤並排）。 */
-  .data-table[data-card-layout] tr:not(.data-table-detail) {
+  .data-table[data-card-layout]
+    tr:not(.data-table-detail):not(.data-table-group) {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);

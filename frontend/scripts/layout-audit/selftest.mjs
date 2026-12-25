@@ -42,6 +42,34 @@ const BAD = [
     note: '手機橫捲',
   },
   {
+    file: 'bad-clipped.html',
+    width: 1440,
+    rule: 'R42-1',
+    note: '內容被容器裁切',
+    match: /裁切/,
+  },
+  {
+    file: 'bad-overflow-container.html',
+    width: 1440,
+    rule: 'R42-1',
+    note: '內容伸出有框的容器',
+    match: /超出容器/,
+  },
+  {
+    file: 'bad-badge-glue.html',
+    width: 1440,
+    rule: 'R42-2',
+    note: '相鄰標籤黏在一起',
+    match: /標籤/,
+  },
+  {
+    file: 'bad-squeezed.html',
+    width: 1440,
+    rule: 'R42-5',
+    note: '短句欄被擠成多行',
+    match: /被擠成/,
+  },
+  {
     file: 'bad-bar-cover.html',
     width: 375,
     rule: 'R42-1',
@@ -67,7 +95,10 @@ try {
   }
   for (const item of BAD) {
     const { violations } = await run(item.file, item.width)
-    const hit = violations.filter((v) => v.rule === item.rule)
+    const hit = violations.filter(
+      (v) =>
+        v.rule === item.rule && (!item.match || item.match.test(v.message)),
+    )
     const ok = hit.length > 0
     if (!ok) failed += 1
     console.log(
@@ -94,5 +125,5 @@ if (failed > 0) {
   process.exit(1)
 }
 console.log(
-  '\n自我測試通過：七個反例（六條規則，第 1 條多一個）都被抓到，對照組零違規',
+  '\n自我測試通過：十一個反例（六條規則加四個補查）都被抓到，對照組零違規',
 )

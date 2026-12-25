@@ -10,11 +10,14 @@
 
 /** 規則清單：id 與中文名稱，報告與自我測試都用它。 */
 export const RULES = {
-  'R42-1': '文字或控制項相交，或底部列蓋住輸入中的欄位',
-  'R42-2': '小鈕直排、間距不足 8px，或 10 字內的按鈕文字折行',
+  'R42-1':
+    '文字或控制項相交、被容器裁切或超出容器邊界，或底部列蓋住輸入中的欄位',
+  'R42-2':
+    '小鈕直排、間距不足 8px、相鄰標籤黏在一起，或 10 字內的按鈕文字折行',
   'R42-3': '日期、編號、版次、n/m、數量加單位斷行',
   'R42-4': '標籤不在欄位正上方，或同列左側的間距不在 4～12px',
-  'R42-5': '同列控制項上下緣不齊，或表格欄位未對齊、數字未靠右',
+  'R42-5':
+    '同列控制項上下緣不齊、表格欄位未對齊或數字未靠右，或短句欄被擠成多行',
   'R42-6': '40rem 以下橫向捲動（表格或整頁），或手機第一筆資料起點過低',
 }
 
@@ -97,6 +100,60 @@ export function auditInPage(config) {
     return right - left > 0 && bottom - top > 0
       ? { left, top, right, bottom, width: right - left, height: bottom - top }
       : null
+  }
+
+  /**
+   * 內容被「overflow: hidden／clip」的祖先裁掉多少（捲動容器不算，
+   * 那是刻意的；用刪節號收尾的文字也不算）。回傳被裁掉的最大像素與容器。
+   */
+  function cutBy(el, rect) {
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (p === document.documentElement || p === document.body) break
+      const style = getComputedStyle(p)
+      const hides = (v) => v === 'hidden' || v === 'clip'
+      if (!hides(style.overflowX) && !hides(style.overflowY)) continue
+      if (style.textOverflow === 'ellipsis') continue
+      if (p.hasAttribute('data-audit-ignore')) continue
+      const box = p.getBoundingClientRect()
+      if (box.width <= 2 || box.height <= 2) continue
+      const cuts = []
+      if (hides(style.overflowX)) {
+        cuts.push(rect.right - box.right, box.left - rect.left)
+      }
+      if (hides(style.overflowY)) {
+        cuts.push(rect.bottom - box.bottom, box.top - rect.top)
+      }
+      const cut = Math.max(...cuts)
+      if (cut > 2) return { cut, container: p }
+    }
+    return null
+  }
+
+  /**
+   * 內容跑出「有框的容器」（卡片、表格外框）的左右邊界。這種溢出不會被
+   * overflow 裁掉，但畫面上就是按鈕或文字伸到框外面，同樣算違規。
+   */
+  function escapeBy(el, rect) {
+    if (getComputedStyle(el).position === 'absolute') return null
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (p === document.documentElement || p === document.body) break
+      const style = getComputedStyle(p)
+      if (style.display === 'contents') continue
+      const scrolls = (v) => v === 'auto' || v === 'scroll'
+      if (scrolls(style.overflowX)) return null
+      const bordered = [
+        style.borderLeftWidth,
+        style.borderRightWidth,
+        style.borderTopWidth,
+        style.borderBottomWidth,
+      ].some((w) => parseFloat(w) >= 0.5)
+      if (!bordered) continue
+      const box = p.getBoundingClientRect()
+      if (box.width <= 2) return null
+      const over = Math.max(rect.right - box.right, box.left - rect.left)
+      return over > 2 ? { over, container: p } : null
+    }
+    return null
   }
 
   function describe(el) {
@@ -224,9 +281,10 @@ export function auditInPage(config) {
     .filter((item) => item.rect && item.rect.width > 2 && item.rect.height > 2)
   stats.controls = visibleControls.length
 
-  // ---------- 規則 1：相交 ----------
+  // ---------- 規則 1：相交與裁切 ----------
   {
     const items = []
+    const cutSeen = new Set()
     const walker = document.createTreeWalker(
       document.body,
       NodeFilter.SHOW_TEXT,
@@ -244,6 +302,28 @@ export function auditInPage(config) {
       const range = document.createRange()
       range.selectNodeContents(node)
       for (const r of range.getClientRects()) {
+        if (r.width > 2 && r.height > 2) {
+          const hit = cutBy(el, r)
+          if (hit && !cutSeen.has(el)) {
+            cutSeen.add(el)
+            add(
+              'R42-1',
+              `內容被容器裁切 ${Math.round(hit.cut)}px（容器 overflow: hidden）`,
+              [el, hit.container],
+            )
+          }
+        }
+        if (r.width > 2 && r.height > 2 && !cutSeen.has(el)) {
+          const out = escapeBy(el, r)
+          if (out) {
+            cutSeen.add(el)
+            add(
+              'R42-1',
+              `內容超出容器邊界 ${Math.round(out.over)}px（容器有框，文字或按鈕伸到框外）`,
+              [el, out.container],
+            )
+          }
+        }
         const rect = clipped(el, r)
         if (rect && rect.width > 2 && rect.height > 2) {
           items.push({ kind: 'text', el, rect, overlay: isOverlay(el) })
@@ -252,6 +332,27 @@ export function auditInPage(config) {
     }
     for (const item of visibleControls) {
       if (item.el.closest('[data-audit-ignore]')) continue
+      const own = item.el.getBoundingClientRect()
+      const hit = cutBy(item.el, own)
+      if (hit && !cutSeen.has(item.el)) {
+        cutSeen.add(item.el)
+        add(
+          'R42-1',
+          `控制項被容器裁切 ${Math.round(hit.cut)}px（容器 overflow: hidden）`,
+          [item.el, hit.container],
+        )
+      }
+      if (!cutSeen.has(item.el)) {
+        const out = escapeBy(item.el, own)
+        if (out) {
+          cutSeen.add(item.el)
+          add(
+            'R42-1',
+            `控制項超出容器邊界 ${Math.round(out.over)}px（容器有框，按鈕伸到框外）`,
+            [item.el, out.container],
+          )
+        }
+      }
       items.push({
         kind: 'control',
         el: item.el,
@@ -408,6 +509,41 @@ export function auditInPage(config) {
     }
   }
 
+  // ---------- 規則 2（續）：相鄰標籤（徽章、標籤、膠囊）不能黏在一起 ----------
+  {
+    const PILL = /(^|_)(badge|tag|pill)(_|$)/i
+    const pills = [...document.querySelectorAll('*')]
+      .filter(
+        (el) =>
+          [...el.classList].some((name) => PILL.test(name)) &&
+          isVisible(el) &&
+          !srOnly(el),
+      )
+      .map((el) => ({ el, rect: el.getBoundingClientRect() }))
+      .filter((item) => item.rect.height <= 40 && item.rect.width > 2)
+      .sort((a, b) => a.rect.top - b.rect.top)
+    for (let i = 0; i < pills.length; i += 1) {
+      for (let j = i + 1; j < pills.length; j += 1) {
+        const a = pills[i]
+        const b = pills[j]
+        if (b.rect.top > a.rect.bottom) break
+        const o = overlap(a.rect, b.rect)
+        if (o.h < Math.min(a.rect.height, b.rect.height) * 0.5) continue
+        const gap = Math.max(
+          a.rect.left - b.rect.right,
+          b.rect.left - a.rect.right,
+        )
+        if (gap > -2 && gap < 3.5) {
+          add(
+            'R42-2',
+            `相鄰標籤間距 ${Math.round(gap * 10) / 10}px，需 ≥ 4px`,
+            [a.el, b.el],
+          )
+        }
+      }
+    }
+  }
+
   // ---------- 規則 3：日期、編號、n/m、數量加單位不斷行 ----------
   {
     const PATTERNS = [
@@ -437,6 +573,38 @@ export function auditInPage(config) {
             add('R42-3', `「${match[0]}」被斷成多行`, [run.host])
           }
         }
+      }
+    }
+  }
+
+  // ---------- 規則 5（前置）：短句欄被擠成多行 ----------
+  // 表格儲存格裡的短句（≤ 16 字）折成 2 行以上，代表這一欄被別欄搶走寬度；
+  // 任何 ≤ 40 字的文字折成 3 行以上也算。名稱這類長文字不在此限。
+  {
+    const reported = new Set()
+    for (const run of textRuns(document.body)) {
+      const text = run.nodes
+        .map((n) => n.data)
+        .join('')
+        .replace(/\s+/g, '')
+      if (text.length === 0 || text.length > 40) continue
+      const cell = run.host.closest('td, th')
+      const inTableCell =
+        cell && getComputedStyle(cell).display === 'table-cell'
+      if (!inTableCell && text.length > 40) continue
+      const range = document.createRange()
+      range.setStartBefore(run.nodes[0])
+      range.setEndAfter(run.nodes[run.nodes.length - 1])
+      const lines = lineCount(range.getClientRects())
+      const squeezed =
+        (inTableCell && text.length <= 16 && lines >= 2) || lines >= 3
+      if (squeezed && !reported.has(run.host)) {
+        reported.add(run.host)
+        add(
+          'R42-5',
+          `短句「${text.slice(0, 12)}」被擠成 ${lines} 行（${text.length} 字）`,
+          [run.host],
+        )
       }
     }
   }

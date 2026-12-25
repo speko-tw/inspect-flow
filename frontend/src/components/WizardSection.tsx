@@ -70,21 +70,25 @@ export function WizardPreview({
 /**
  * 精靈版面：左邊各段、右邊預覽與動作。
  *
- * - 電腦：預覽加動作是一張吸頂的側欄，動作垂直排列（主要鈕在最後）。
- * - 手機：預覽接在各段之後，動作變成底部固定列（`BottomBar`），
- *   不蓋住輸入中的欄位（UDS-R24、UDS-R42 第 1 條）。
+ * - 電腦：預覽加動作是一張吸頂的側欄，動作垂直排列（主要鈕在最後）；
+ *   可多一個只在電腦出現的［取消］（`asideAction`）。
+ * - 手機：預覽接在各段之後，動作變成底部固定列（`BottomBar`，最多兩個），
+ *   不蓋住輸入中的欄位；取消由頁首的返回承擔（UDS-R24、UDS-R42 第 1 條）。
  */
 export function WizardLayout({
   children,
   preview,
   actions,
+  asideAction,
   actionsLabel = '送出操作',
   actionsNote,
 }: {
   children: ReactNode
   preview: ReactNode
-  /** 動作按鈕（至多三個，最後一個是主要）。 */
+  /** 動作按鈕（手機也會出現，至多兩個，最後一個是主要）。 */
   actions: ReactNode
+  /** 只在電腦側欄出現的退出類操作（例：［取消］）；手機改用頁首返回。 */
+  asideAction?: ReactNode
   actionsLabel?: string
   /** 底部列上方的一行說明；停用原因也放這裡（UDS-R27）。 */
   actionsNote?: ReactNode
@@ -94,7 +98,12 @@ export function WizardLayout({
       <div className={styles.wizardMain}>{children}</div>
       <div className={styles.wizardAside}>
         {preview}
-        <BottomBar aria-label={actionsLabel} stacked note={actionsNote}>
+        <BottomBar
+          aria-label={actionsLabel}
+          stacked
+          note={actionsNote}
+          desktopOnly={asideAction}
+        >
           {actions}
         </BottomBar>
       </div>

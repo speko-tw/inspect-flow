@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { Link } from 'react-router'
 
 import { EmptyState } from './EmptyState'
@@ -41,13 +42,30 @@ function describe(cell: MatrixCell): string {
   return `${cell.total} 張裡完成 ${cell.done} 張${defects}`
 }
 
-function Fraction({ cell }: { cell: MatrixCell }) {
+/**
+ * 一格的內容：「n/m」與有缺失時的紅字。`typeLabel` 只在手機顯示（手機沒有
+ * 欄標題，類型名稱直接寫在格子上，整張卡才不必再多一列標題）。
+ */
+function Fraction({
+  cell,
+  typeLabel,
+}: {
+  cell: MatrixCell
+  typeLabel?: string
+}) {
   return (
     <>
-      <span className={styles.matrixFraction}>
-        <NoBreak>
-          {cell.done}/{cell.total}
-        </NoBreak>
+      <span className={styles.matrixLine}>
+        {typeLabel ? (
+          <span className={styles.matrixType} aria-hidden="true">
+            {typeLabel}
+          </span>
+        ) : null}
+        <span className={styles.matrixFraction}>
+          <NoBreak>
+            {cell.done}/{cell.total}
+          </NoBreak>
+        </span>
       </span>
       {cell.defects ? (
         <span className={styles.matrixDefects}>
@@ -107,7 +125,13 @@ export function ProgressMatrix({
 
   return (
     <div className={styles.matrixWrap}>
-      <table className={styles.matrix} aria-label={label}>
+      <table
+        className={styles.matrix}
+        aria-label={label}
+        style={
+          { '--matrix-cols': Math.max(columns.length, 2) } as CSSProperties
+        }
+      >
         <thead>
           <tr>
             <th scope="col" className={styles.matrixSystemHead}>
@@ -151,6 +175,12 @@ export function ProgressMatrix({
                           role="img"
                           aria-label={`${row.label}沒有${column.label}查驗單`}
                         >
+                          <span
+                            className={styles.matrixType}
+                            aria-hidden="true"
+                          >
+                            {column.label}
+                          </span>
                           —
                         </span>
                       ) : to ? (
@@ -159,11 +189,11 @@ export function ProgressMatrix({
                           className={className}
                           aria-label={`${row.label} ${column.label}：${describe(cell)}`}
                         >
-                          <Fraction cell={cell} />
+                          <Fraction cell={cell} typeLabel={column.label} />
                         </Link>
                       ) : (
                         <span className={className}>
-                          <Fraction cell={cell} />
+                          <Fraction cell={cell} typeLabel={column.label} />
                         </span>
                       )}
                     </td>
@@ -184,11 +214,14 @@ export function ProgressMatrix({
             {columns.map((column, index) => (
               <td
                 key={column.key}
-                className={styles.matrixTotal}
+                className={styles.matrixSub}
                 data-label={column.label}
               >
                 {columnTotals[index] ? (
-                  <Fraction cell={columnTotals[index]} />
+                  <Fraction
+                    cell={columnTotals[index]}
+                    typeLabel={column.label}
+                  />
                 ) : (
                   '—'
                 )}

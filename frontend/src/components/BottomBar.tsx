@@ -27,12 +27,11 @@ function countActions(children: ReactNode): number {
 /** UDS-R24：只有操作列 sticky；回饋與確認留在呼叫端的文流內。
  * @remarks 實量高度供舊頁尾與捲動留白共用；鍵盤縮小視窗時回到文流。
  *
- * v0.8.0 起至多三個操作（開查驗單的［取消］［先存草稿］［建立並派出］）：
- * 手機三個時，退出類兩顆並排在上、主要鈕自成一行在下（仍是最後一顆）；
- * 手機的流程表單仍以兩個為常態，第三顆只給需要「取消」的精靈類頁面。
- * `stacked` 是電腦的側欄版：垂直排列、不 sticky，手機照常是底部列。
- * `note` 是列上方的一行說明（張數、停用原因），以 `aria-describedby`
- * 關聯整組（UDS-R27）；列內的停用鈕可另用 `noteId` 指向同一段文字。
+ * 手機最多兩個操作（UDS-R23、R24），退出由頁首的返回承擔；`stacked` 是電腦的
+ * 側欄版（垂直排列、不 sticky），這時才可以多一個只在電腦出現的操作
+ * （`desktopOnly`，例：［取消］），總共三個。DOM 順序就是視覺順序：退出類在前、
+ * 主要鈕最後。`note` 是列上方的一行說明（張數、停用原因），以
+ * `aria-describedby` 關聯整組（UDS-R27）；列內的停用鈕可另用 `noteId` 指向同一段文字。
  */
 export function BottomBar({
   children,
@@ -41,19 +40,24 @@ export function BottomBar({
   stacked = false,
   note,
   noteId,
+  desktopOnly,
   ...props
 }: HTMLAttributes<HTMLDivElement> & {
   stacked?: boolean
   note?: ReactNode
   noteId?: string
+  /** 只在電腦側欄出現的退出類操作；手機不顯示（退出走頁首返回）。 */
+  desktopOnly?: ReactNode
 }) {
   const bar = useRef<HTMLDivElement>(null)
   const generatedNoteId = useId()
   const resolvedNoteId = noteId ?? generatedNoteId
   const count = countActions(children)
   // 呼叫端的配置錯誤應在開發期提示，不讓正式作答流程整頁中斷。
-  if (import.meta.env.DEV && count > 3)
-    console.error('BottomBar 至多提供三個操作')
+  if (import.meta.env.DEV && count > 2)
+    console.error('BottomBar 手機至多提供兩個操作（取消請用頁首返回）')
+  if (import.meta.env.DEV && desktopOnly && !stacked)
+    console.error('BottomBar 的 desktopOnly 只能搭配 stacked 使用')
   useLayoutEffect(() => {
     const element = bar.current
     if (!element || hidden) return
@@ -113,6 +117,9 @@ export function BottomBar({
         <p id={resolvedNoteId} className="bottom-bar-note">
           {keepTogether(note)}
         </p>
+      ) : null}
+      {desktopOnly ? (
+        <div className="bottom-bar-desktop-only">{desktopOnly}</div>
       ) : null}
       {children}
     </div>
