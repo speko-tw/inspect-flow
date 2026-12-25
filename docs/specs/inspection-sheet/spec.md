@@ -146,7 +146,7 @@
 | SHT-R72 | 照片尚未傳完時，畫面不得顯示「已暫存」，要顯示尚有幾張未上傳；照片上傳佇列屬現場層級，離開填寫頁後仍繼續；重新整理後的保留不在本版（#811）。 | 不得／必須 | 負責人定案 |
 | SHT-R73 | 現場得從相簿一次選多張；拍照與相簿兩個入口都要保留（`capture_source` 必填）。 | 必須 | FEV-R26 |
 | SHT-R74 | 缺失一處一筆（`result_deficiencies`），一個檢查項目可多筆；完成單時，伺服器為每個有效的 `FAIL` 結果自動建立第一筆。只在 `COMPLETED` 的單登記。「新增另一處」的 API 於 0.8.0 提供，畫面可後續版本補。 | 必須 | #1140 |
-| SHT-R75 | 改善紀錄 `deficiency_follow_ups` 只增不改；狀態為 `IMPROVING` 改善中、`IMPROVED` 已改善；`IMPROVED` 須有說明與至少一張改善後照片；未通過＝再登記一筆 `IMPROVING`。缺失狀態由最新一筆推導（無紀錄＝待處理）。 | 必須 | #1140 |
+| SHT-R75 | 改善紀錄 `deficiency_follow_ups` 只增不改；狀態為 `IMPROVING` 改善中、`IMPROVED` 已改善；說明不論「改善中」或「已改善」都必填（沿用 CMV-R13，不弱化），`IMPROVED` 另須至少一張改善後照片；未通過＝再登記一筆 `IMPROVING`。缺失狀態由最新一筆推導（無紀錄＝待處理）。 | 必須 | #1140 |
 | SHT-R76 | 查核人員以上得登記 `IMPROVING` 與補照片；`IMPROVED` 限工程師以上；新增另一處缺失限工程師以上。 | 必須 | CMV-R16 |
 | SHT-R77 | 處置方式 `method` 選填單選：`INTAKE`＝`RETURN` 退貨、`EXCHANGE` 換貨、`RECHECK` 複驗；`BUILD`＝`REPAIR` 修復、`REWORK` 拆除重做；`TEST`＝`RETEST` 修復後重測；各類型另可選 `OTHER`。 | 必須 | 負責人定案 |
 
@@ -732,7 +732,7 @@
 }
 ```
 
-  `IMPROVED` 需 `note` 非空與至少一個 `photo_ids`（須是本缺失、`evidence.deficiency_id` 相符且尚未綁定的改善照片），缺少 422 `deficiency.photo_required`／`field.required`；`method` 不符類型 422 `deficiency.method_not_allowed`；單不是 `COMPLETED` 409 `inspection_result.task_locked`；呼叫者只有查核人員權限卻送 `IMPROVED` 403。成功 201 回新增的紀錄；**必須**帶 `Idempotency-Key`：同鍵同內容回 200 與原回應（不重複登記），同鍵不同內容 409 `deficiency.idempotency_conflict`；`(deficiency_id, upload_key)` 唯一鍵的衝突在鎖內轉為上述回放，不得 500。
+  兩種 `state` 都需 `note` 非空（缺少 422 `/note`＝`field.required`）；`IMPROVED` 另需至少一個 `photo_ids`（須是本缺失、`evidence.deficiency_id` 相符且尚未綁定的改善照片），缺少 422 `deficiency.photo_required`；`method` 不符類型 422 `deficiency.method_not_allowed`；單不是 `COMPLETED` 409 `inspection_result.task_locked`；呼叫者只有查核人員權限卻送 `IMPROVED` 403。成功 201 回新增的紀錄；**必須**帶 `Idempotency-Key`：同鍵同內容回 200 與原回應（不重複登記），同鍵不同內容 409 `deficiency.idempotency_conflict`；`(deficiency_id, upload_key)` 唯一鍵的衝突在鎖內轉為上述回放，不得 500。
 - `POST …/follow-up-photos`：沿用現有 multipart 照片上傳契約與冪等（`capture_source`、`Idempotency-Key`）；照片存入時寫 `evidence.deficiency_id`（`follow_up_id` 尚空），登記改善時以 `photo_ids` 綁到新的 `follow_up_id`；`photo_ids` 必須是本缺失的、尚未綁定的照片。
 
 ### 檢查表套用
@@ -1132,7 +1132,7 @@
 | SHT-AC71 | 逐項頁已輸入且有 2 張照片還在上傳 | 按「暫存，下一項」；離開頁面；照片傳完 | 顯示「還有 2 張照片未上傳」，不顯示「已暫存」；離開後佇列繼續上傳；傳完才顯示已暫存；重新整理後的保留不在本版 | R72 |
 | SHT-AC72 | 現場逐項頁 | 從相簿一次選 5 張；拍照 1 張 | 5 張一次進佇列並逐張上傳，`capture_source` 正確；兩個入口都在 | R73 |
 | SHT-AC73 | 進行中單與已完成單；2 項不符合 | 對進行中單登記缺失；完成；對已完成單新增另一處缺失 | 進行中 409 `task_locked`；完成後自動各建一筆 `origin=AUTO`（說明與嚴重度取自結果）；新增另一處後該項有 2 筆 | R74 |
-| SHT-AC74 | 缺失 D1、D2（同一檢查項目）各有改善照片 | 登記 `IMPROVING`；`IMPROVED` 不帶說明或照片；帶齊；把 D2 的照片綁到 D1 的改善；嘗試修改或刪除既有紀錄；同鍵重送、同鍵改內容重送 | 改善中成功；缺說明或照片 422；帶齊成功並使缺失狀態為已改善；他筆缺失的照片被拒；紀錄表拒絕 UPDATE／DELETE；未通過＝再登記 `IMPROVING`；同鍵同內容回放 200、不重複登記，改內容 409 `deficiency.idempotency_conflict`；照片指紋含 `deficiency_id` | R75 |
+| SHT-AC74 | 缺失 D1、D2（同一檢查項目）各有改善照片 | 登記 `IMPROVING` 不帶說明；登記 `IMPROVING` 帶說明（可不帶照片）；`IMPROVED` 不帶說明或照片；帶齊；把 D2 的照片綁到 D1 的改善；嘗試修改或刪除既有紀錄；同鍵重送、同鍵改內容重送 | 改善中缺說明 422、帶說明成功（照片可無）；已改善缺說明或照片 422；帶齊成功並使缺失狀態為已改善；他筆缺失的照片被拒；紀錄表拒絕 UPDATE／DELETE；未通過＝再登記 `IMPROVING`；同鍵同內容回放 200、不重複登記，改內容 409 `deficiency.idempotency_conflict`；照片指紋含 `deficiency_id` | R75 |
 | SHT-AC75 | 查核人員與工程師 | 登記改善中、補照片、已改善、新增缺失處 | 查核人員前兩者成功，後兩者 403；工程師全部成功 | R76 |
 | SHT-AC76 | 進料、施工、測試缺失 | 各選合法與不合法的 `method`；`OTHER`；不選 | 依類型限制（進料不可 `REPAIR`、測試只可 `RETEST`、施工不可 `RETURN`）；`OTHER` 任何類型可；不選允許 | R77 |
 
