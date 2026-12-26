@@ -144,7 +144,9 @@ export default function StartAction({
       {confirming ? (
         <ConfirmBox
           title={`這張派給 ${task.assignee?.name_zh}，要由你來填嗎？`}
-          confirmLabel="由我來填"
+          cancelLabel="取消"
+          confirmLabel="確認開始"
+          initialFocus="cancel"
           busy={submitting}
           onCancel={() => {
             setConfirming(false)

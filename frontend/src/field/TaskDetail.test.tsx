@@ -31,10 +31,25 @@ describe('SHT 現場單頁', () => {
     expect(screen.getByText('現在').nextElementSibling).toHaveTextContent(
       '已填 2/5 項',
     )
+    expect(screen.getByText('現在').nextElementSibling).toHaveTextContent(
+      '1 項不符合',
+    )
     expect(screen.getByText('派給')).toBeInTheDocument()
+    expect(screen.getByText('檢查表')).toBeInTheDocument()
+    expect(screen.getByText('進貨數量').nextElementSibling).toHaveTextContent(
+      '24 組',
+    )
+    expect(screen.getByText('預定完成日')).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: '檢查項目' })).toHaveTextContent(
+      '標準：≤ 3 m',
+    )
+    expect(screen.getByText(/備註：吊架間距超過規定/)).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: '弄錯了？' }),
+    ).toBeInTheDocument()
     expect(
       screen.getByRole('navigation', { name: '查驗單分頁' }),
-    ).toHaveTextContent('項目照片缺失與處置')
+    ).toHaveTextContent('項目（5）照片缺失與處置（0）')
     const items = screen.getByRole('list', { name: '檢查項目' })
     expect(items.querySelectorAll('a')[0].textContent).toContain('吊架間距')
     fireEvent.click(screen.getByRole('link', { name: '返回我的查驗單' }))
@@ -43,6 +58,18 @@ describe('SHT 現場單頁', () => {
       '?floor=3F&view=INCOMPLETE&q=DEMO',
     )
   })
+
+  it.each(['condition', 'range_form'] as const)(
+    '未知數值標準 %s 顯示可讀提示',
+    async (key) => {
+      const task = detail()
+      const numeric = task.points[0].numeric_standard!
+      numeric[key] = 'unknown'
+      vi.mocked(fieldApi.get).mockResolvedValue(task)
+      mountField(<TaskDetail taskId={task.id} />)
+      await screen.findByText('標準：標準資料格式無法顯示')
+    },
+  )
 
   it('作廢單說明原因，不提供填寫', async () => {
     vi.mocked(fieldApi.get).mockResolvedValue(

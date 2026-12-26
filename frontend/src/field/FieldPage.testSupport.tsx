@@ -6,6 +6,7 @@ import type { CurrentUser } from '../auth/api'
 import { CurrentUserProvider } from '../auth/useCurrentUser'
 import { fieldApi, resultsApi, sheetsApi } from '../sheets'
 import type { FieldSheetDetail, FieldSheetPage } from '../sheets'
+import metadataFixture from '../sheets/fixtures/sheets.get.response.json'
 import startFixture from '../sheets/fixtures/sheets.start.response.json'
 import fixture from '../sheets/fixtures/field.sheets.get.response.json'
 
@@ -87,6 +88,9 @@ export function mountField(
 /** 每案用具名資料層設定成功基線；錯誤案例僅覆寫正在驗證的端點。 */
 export function mockApis() {
   const sheet = detail()
+  vi.spyOn(sheetsApi, 'get').mockResolvedValue(
+    metadataFixture as Awaited<ReturnType<typeof sheetsApi.get>>,
+  )
   const list = vi.spyOn(fieldApi, 'list').mockResolvedValue(listing())
   const get = vi.spyOn(fieldApi, 'get').mockResolvedValue(sheet)
   const start = vi.spyOn(sheetsApi, 'start').mockResolvedValue({

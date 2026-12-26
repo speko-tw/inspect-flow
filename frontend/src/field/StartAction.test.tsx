@@ -22,7 +22,7 @@ describe('SHT-AC97 直接進入第一個沒填齊的項目', () => {
         `/fill/${detail().points[0].point_id}`,
       ),
     )
-    expect(screen.queryByText('由我來填')).not.toBeInTheDocument()
+    expect(screen.queryByText('確認開始')).not.toBeInTheDocument()
     expect(sheetsApi.start).toHaveBeenCalledOnce()
     expect(
       vi.mocked(sheetsApi.start).mock.invocationCallOrder[0],
@@ -49,6 +49,7 @@ describe('SHT-AC97 直接進入第一個沒填齊的項目', () => {
         name: '這張派給 DEMO 同事，要由你來填嗎？',
       }),
     ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '取消' })).toHaveFocus()
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     expect(fieldApi.get).not.toHaveBeenCalled()
     await waitFor(() =>
@@ -59,7 +60,7 @@ describe('SHT-AC97 直接進入第一個沒填齊的項目', () => {
       ).toHaveFocus(),
     )
     fireEvent.click(screen.getByRole('button', { name: '繼續填寫' }))
-    fireEvent.click(screen.getByRole('button', { name: '由我來填' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認開始' }))
     await waitFor(() =>
       expect(router.state.location.pathname).toContain('/fill/'),
     )
@@ -195,7 +196,7 @@ describe('SHT-AC97 直接進入第一個沒填齊的項目', () => {
       />,
     )
     fireEvent.click(screen.getByRole('button', { name: '繼續填寫' }))
-    fireEvent.click(screen.getByRole('button', { name: '由我來填' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認開始' }))
     await screen.findByText('無法開啟填寫，請再試一次。')
     fireEvent.click(screen.getByRole('button', { name: '繼續填寫' }))
     await waitFor(() =>

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Link,
   matchPath,
   useLocation,
   useNavigate,
+  useNavigationType,
   useSearchParams,
 } from 'react-router'
 
@@ -94,6 +95,9 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
   const location = useLocation()
   const navigate = useNavigate()
   const key = location.search
+  const navigationType = useNavigationType()
+  const searchHost = useRef<HTMLLabelElement>(null)
+  const urlSearch = params.get('q') ?? ''
   const query = fieldQuery(params)
   const restore = positions.get(key)
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
@@ -110,6 +114,15 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
   const error = loadedKey === key ? loadError : null
   const loading = pending || loadedKey !== key
   const notice = (location.state as { notice?: unknown } | null)?.notice
+
+  // 網址導覽可能晚於下一個按鍵；保留原生輸入，避免回寫舊字串。
+  // 外部導覽及瀏覽器返回仍以網址還原，自己的搜尋則是 REPLACE。
+  useLayoutEffect(() => {
+    const input = searchHost.current?.querySelector('input')
+    if (input && navigationType !== 'REPLACE') {
+      input.value = urlSearch
+    }
+  }, [urlSearch, navigationType])
 
   useEffect(() => {
     const id = ++request.current
@@ -163,6 +176,11 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
 
   function update(name: string, value: string) {
     const next = new URLSearchParams(params)
+    if (name !== 'q') {
+      const text = searchHost.current?.querySelector('input')?.value ?? ''
+      if (text) next.set('q', text)
+      else next.delete('q')
+    }
     if (value) next.set(name, value)
     else next.delete(name)
     positions.delete(`?${next.toString()}`)
@@ -213,18 +231,25 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
   const total = floors.reduce((sum, floor) => sum + floor.count, 0)
   return (
     <>
-      <h1>我的查驗單</h1>
+      <div className={styles.titleRow}>
+        <h1>我的查驗單</h1>
+        {Boolean(page?.header.needs_after_photos) && (
+          <p className={styles.photoHint} role="status">
+            補改善後照片 {page!.header.needs_after_photos} 件
+          </p>
+        )}
+      </div>
       {counts && (
         <p className={styles.intro}>
           有 {counts.WAITING} 張待填。點第一張開始填寫；沒待辦就休息
+          {!query.assigned_to_me && (
+            <span className={styles.scopeHelp}>
+              全部含其他人的單；填別人的會先問一次。
+            </span>
+          )}
         </p>
       )}
       {typeof notice === 'string' && <Notice>{notice}</Notice>}
-      {Boolean(page?.header.needs_after_photos) && (
-        <p className={styles.photoHint} role="status">
-          有 {page!.header.needs_after_photos} 件缺失要補改善後照片
-        </p>
-      )}
       <FailedUploads />
       <div className={styles.filters}>
         <SegmentedFilter
@@ -253,11 +278,11 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
           }
         />
       </div>
-      <label className={styles.search}>
+      <label className={styles.search} ref={searchHost}>
         <span className="visually-hidden">搜尋查驗單</span>
         <Input
           type="search"
-          value={params.get('q') ?? ''}
+          defaultValue={urlSearch}
           placeholder="搜尋分項名稱或位置"
           onChange={(event) => update('q', event.target.value)}
         />
@@ -405,11 +430,6 @@ function GroupedSheets({
                       </strong>
                       {sheet.due_date && <span>預定 {sheet.due_date}</span>}
                     </div>
-                    <progress
-                      max={Math.max(1, sheet.progress.point_count)}
-                      value={sheet.progress.complete_count}
-                      aria-label={`${sheet.name}填寫進度`}
-                    />
                     {sheet.assignee && <p>派給 {sheet.assignee.name_zh}</p>}
                   </Link>
                   <div className={styles.cardAction}>

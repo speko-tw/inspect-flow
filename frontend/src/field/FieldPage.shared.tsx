@@ -7,7 +7,7 @@ import { ROUTES, routePath } from '../routes'
 export const SHEET_TYPES = {
   INTAKE: '進料',
   BUILD: '施工',
-  TEST: '試驗',
+  TEST: '測試',
 } as const
 
 /** 查詢只採用契約定義的條件，網址另外保留展開與返回位置。 */

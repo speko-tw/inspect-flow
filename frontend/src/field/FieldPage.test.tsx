@@ -48,6 +48,19 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     await waitFor(() => expect(router.state.location.search).toBe('?q=DEMO'))
   })
 
+  it('搜尋中的輸入框在外部導覽與返回時依網址還原', async () => {
+    const user = userEvent.setup()
+    const { router } = mountField(<FieldPage />, '/sheets?q=DEMO')
+    const input = await screen.findByRole('searchbox')
+    await user.click(input)
+    await act(async () => router.navigate('/sheets?q=另一筆'))
+    expect(input).toHaveValue('另一筆')
+    expect(input).toHaveFocus()
+    await act(async () => router.navigate(-1))
+    expect(input).toHaveValue('DEMO')
+    expect(input).toHaveFocus()
+  })
+
   it('預設派給我，顯示表頭計數、完整進度、補改善照片件數', async () => {
     mountField(<FieldPage />)
     await screen.findByRole('heading', { name: '我的查驗單', level: 1 })
@@ -65,7 +78,7 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     expect(
       screen.getByRole('button', { name: '已完成，12 張' }),
     ).toBeInTheDocument()
-    expect(screen.getByText('有 2 件缺失要補改善後照片')).toBeInTheDocument()
+    expect(screen.getByText('補改善後照片 2 件')).toBeInTheDocument()
     const card = screen.getByRole('link', {
       name: /DEMO 查驗單/,
     }).parentElement!

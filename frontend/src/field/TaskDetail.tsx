@@ -1,15 +1,26 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 
-import { EmptyState, InfoRow, StatusSentences } from '../components'
+import {
+  DangerZone,
+  EmptyState,
+  NoBreak,
+  StatusSentences,
+} from '../components'
 import AccessDeniedPage from '../components/layout/AccessDeniedPage'
 import { HttpError } from '../http'
+import { BackLink } from '../layout/BackLink'
 import { PLANNED_ROUTES, ROUTES, routePath } from '../routes'
-import { fieldApi, type FieldSheetDetail } from '../sheets'
-import { Badge } from '../ui/Badge'
+import {
+  fieldApi,
+  sheetsApi,
+  type FieldSheetDetail,
+  type SheetDetail,
+} from '../sheets'
 import { Notice } from '../ui/Notice'
 import { SHEET_TYPES, SheetBadges } from './FieldPage.shared'
 import StartAction from './StartAction'
+import { SheetContext, SheetPoints } from './TaskDetail.context'
 import styles from './FieldPage.module.css'
 
 /**
@@ -20,16 +31,27 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
   const location = useLocation()
   const navigate = useNavigate()
   const [task, setTask] = useState<FieldSheetDetail | null>(null)
+  const [details, setDetails] = useState<SheetDetail | null>(null)
   const [failure, setFailure] = useState<number | 'network' | null>(null)
   const [retry, setRetry] = useState(0)
   const back = ROUTES.fieldTasks.path + location.search
   const sheetType = task ? SHEET_TYPES[task.inspection_type] : ''
   const progress = task?.progress
+  const filledLabel = progress
+    ? `已填 ${progress.complete_count}/${progress.point_count} 項`
+    : ''
+  const failNote = progress?.fail_count
+    ? `，${progress.fail_count} 項不符合`
+    : ''
   useEffect(() => {
     let active = true
-    fieldApi.get(taskId).then(
-      (detail) => {
-        if (active) setTask(detail)
+    // SHT-R96：沿用既有單頁讀取契約補足現場摘要未帶的基本資料。
+    Promise.all([fieldApi.get(taskId), sheetsApi.get(taskId)]).then(
+      ([detail, metadata]) => {
+        if (active) {
+          setTask(detail)
+          setDetails(metadata)
+        }
       },
       (cause: unknown) => {
         if (!active) return
@@ -49,7 +71,7 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
 
   return (
     <div className={styles.detail}>
-      <Link to={back}>返回我的查驗單</Link>
+      <BackLink to={back}>返回我的查驗單</BackLink>
       {failure === 403 ? (
         <AccessDeniedPage />
       ) : failure ? (
@@ -90,7 +112,7 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
           ) : (
             <StatusSentences
               is={`${task.project_name}的${sheetType}查驗單`}
-              now={`已填 ${progress!.complete_count}/${progress!.point_count} 項`}
+              now={filledLabel + failNote}
               next={
                 task.allowed_actions.some(
                   (action) => action === 'start' || action === 'fill',
@@ -100,20 +122,19 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
               }
             />
           )}
-          <div>
-            <InfoRow
-              label="位置"
-              value={
-                [task.zone?.name, task.location_text]
-                  .filter(Boolean)
-                  .join('｜') || '未指定位置'
-              }
-            />
-            <InfoRow label="系統" value={task.system.name} />
-            {task.assignee && (
-              <InfoRow label="派給" value={task.assignee.name_zh} />
+          {task.status === 'COMPLETED' && (
+            <Notice variant="success">查驗已完成，可以在這裡查看結果。</Notice>
+          )}
+          {task.status === 'IN_PROGRESS' &&
+            Boolean(task.progress.draft_count) && (
+              <Notice>
+                已暫存，還要補{' '}
+                <NoBreak>
+                  {task.progress.point_count - task.progress.complete_count} 項
+                </NoBreak>
+              </Notice>
             )}
-          </div>
+          {details && <SheetContext task={task} details={details} />}
           {task.allowed_actions.some(
             (action) => action === 'start' || action === 'fill',
           ) && (
@@ -122,7 +143,9 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
             </div>
           )}
           <nav aria-label="查驗單分頁" className={styles.uploadActions}>
-            <span aria-current="page">項目</span>
+            <span aria-current="page">
+              <NoBreak>項目（{task.progress.point_count}）</NoBreak>
+            </span>
             <Link
               to={
                 routePath(PLANNED_ROUTES.fieldSheetPhotos, {
@@ -139,52 +162,18 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
                 }) + location.search
               }
             >
-              缺失與處置
+              <NoBreak>缺失與處置（{task.deficiency.total}）</NoBreak>
             </Link>
           </nav>
-          <ul className={styles.points} aria-label="檢查項目">
-            {task.points
-              .toSorted((a, b) => a.sequence - b.sequence)
-              .map((point) => (
-                <li key={point.point_id}>
-                  <Link
-                    to={
-                      routePath(PLANNED_ROUTES.fieldSheetFill, {
-                        id: task.id,
-                        pointId: point.point_id,
-                      }) + location.search
-                    }
-                  >
-                    <span>
-                      {point.sequence}. {point.title}
-                    </span>
-                    <Badge
-                      variant={
-                        point.result && !point.draft && !point.needs_refill
-                          ? (
-                              {
-                                PASS: 'success',
-                                FAIL: 'danger',
-                                NA: 'neutral',
-                              } as const
-                            )[point.result.outcome]
-                          : 'neutral'
-                      }
-                    >
-                      {point.needs_refill
-                        ? '待重填'
-                        : point.draft
-                          ? '未完整'
-                          : point.result
-                            ? { PASS: '符合', FAIL: '不符合', NA: '不適用' }[
-                                point.result.outcome
-                              ]
-                            : '未填'}
-                    </Badge>
-                  </Link>
-                </li>
-              ))}
-          </ul>
+          <SheetPoints task={task} search={location.search} />
+          {task.status !== 'CANCELLED' && (
+            <DangerZone
+              description={
+                '備註或照片說明有誤時，請工程師協助更正；' +
+                '判定或整張單需要調整，請從專案查驗單處理。'
+              }
+            />
+          )}
         </>
       )}
     </div>

@@ -15,9 +15,17 @@
   font-size: 0.875rem;
 }
 
+.titleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .photoHint {
-  margin: 0 0 8px;
-  padding: 6px 12px;
+  margin: 0;
+  padding: 4px 8px;
+  white-space: nowrap;
   border-inline-start: 3px solid var(--color-status-warning);
   background: var(--color-bg-surface);
   font-size: 0.875rem;
@@ -126,18 +134,12 @@
   font-size: 0.875rem;
 }
 
-.cardBody progress {
-  width: 100%;
-  height: 5px;
-  accent-color: var(--color-action-primary);
-}
-
 .cardAction {
   padding: 0 16px 16px;
 }
 
 .cardAction > button {
-  width: 100%;
+  width: auto;
   min-height: 44px;
 }
 
@@ -276,7 +278,15 @@
 
 @media (max-width: 40rem) {
   .cardBody {
-    padding: 12px;
+    padding: 12px 8px;
+  }
+
+  .cardAction {
+    padding: 0 8px 12px;
+  }
+
+  .cardAction > button {
+    width: 100%;
   }
 
   .cardBody h3 {
@@ -304,4 +314,64 @@
   .shell :global(.app-header-personal-trigger) {
     font-size: var(--font-size-small);
   }
+}
+
+/* 單頁的分頁入口沿用 44px 觸控高度，避免只有文字能點。 */
+.detail nav > * {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+
+.detail nav [aria-current='page'] {
+  border-bottom: 2px solid var(--color-action-primary);
+  font-weight: 600;
+}
+
+.points a {
+  display: block;
+}
+
+.pointHeading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pointHeading > :last-child {
+  flex-shrink: 0;
+}
+
+.pointMeta {
+  margin: 8px 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  overflow-wrap: anywhere;
+}
+
+.context > dl {
+  margin: 0;
+}
+
+.context > dl > div {
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: 12px;
+  padding-block: 4px;
+  border: 0;
+}
+
+@media (max-width: 40rem) {
+  .detailAction {
+    height: 0;
+    padding: 0;
+    background: transparent;
+  }
+}
+
+.scopeHelp {
+  display: block;
+  line-height: 1.4;
 }
