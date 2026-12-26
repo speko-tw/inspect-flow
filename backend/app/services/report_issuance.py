@@ -610,6 +610,8 @@ def _issue_in_slot(
             else exc
         )
         code, photo_ids = _classify_failure(classified)
+        # 收尾可能因專案封存被拒，先保留原始產製失敗原因。
+        logger.error("核發失敗 error_type=%s", type(exc).__name__)
         _record_failed_issuance(
             db,
             project_id=project_id,
@@ -620,7 +622,6 @@ def _issue_in_slot(
             error_code=code,
             photo_ids=photo_ids,
         )
-        logger.error("核發失敗 error_type=%s", type(exc).__name__)
         # RPT-R27：核發與產製共用逐張位置說明，讓畫面能指出問題照片。
         failure = _failure_response(
             code, photo_ids, _photo_details(db, project_id, photo_ids)

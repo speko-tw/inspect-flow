@@ -46,7 +46,7 @@ __all__ = [
 @pytest.mark.parametrize("archive", [False, True])
 @pytest.mark.parametrize("failure", ["pdf", "unexpected"])
 def test_failed_issuance_respects_latest_lifecycle(
-    pending, db_session, engine, monkeypatch, archive, failure
+    pending, db_session, engine, monkeypatch, caplog, archive, failure
 ):
     """獨立 HTTP 交易先封存再讓轉檔失敗；結案則仍須留下失敗紀錄。"""
     world, admin, client, base, report_id = pending
@@ -78,6 +78,8 @@ def test_failed_issuance_respects_latest_lifecycle(
     monkeypatch.setattr(issuance, "convert_docx_to_pdf", fail)
     response = _issue(client, base)
     assert converted == [True]
+    error_type = "PdfConversionError" if failure == "pdf" else "RuntimeError"
+    assert f"核發失敗 error_type={error_type}" in caplog.text
     assert response.status_code == (409 if archive else 503), response.text
     if archive:
         assert response.json()["error"]["code"] == "project.archived"
@@ -156,20 +158,23 @@ def test_failure_record_holds_lifecycle_lock_until_commit(
 
 
 @pytest.mark.parametrize("operation", ["remove", "role"])
-def test_parallel_member_removal_returns_not_found(
-    db_session, engine, make_client, monkeypatch, operation
+@pytest.mark.parametrize("first_change", ["remove", "promote"])
+def test_parallel_member_change_rechecks_latest_role(
+    db_session, engine, make_client, monkeypatch, operation, first_change
 ):
-    """不同操作者／登入交易競爭同一成員，等待者應回既有的 404 契約。"""
+    """鎖後重讀：並行移出回 404，升為經理後移出／降級須受保護。"""
     world = build_permission_world(db_session, make_client)
     target_id = world.user("viewer").id
-    first_actor_id = world.user("manager").id
+    first_actor = "admin" if first_change == "promote" else "manager"
+    first_actor_id = world.user(first_actor).id
     path = f"/api/v1/projects/{world.project.id}/members/{target_id}"
-    first_client = world.client("manager")
+    first_client = world.client(first_actor)
     second_client = world.client("manager2")
     # 清掉 fixture 的唯讀交易，避免 SQLite 持有不相干的快照。
     db_session.rollback()
     held, waiting, release = Event(), Event(), Event()
     pids = {}
+    loaded_roles = []
     real_lock = members._lock_project
 
     def gated_lock(db, project_id):
@@ -182,6 +187,14 @@ def test_parallel_member_removal_returns_not_found(
             assert release.wait(timeout=10)
         else:
             if engine.dialect.name == "postgresql":
+                preloaded = [
+                    row
+                    for row in db.identity_map.values()
+                    if isinstance(row, ProjectMember)
+                    and row.user_id == target_id
+                ]
+                assert len(preloaded) == 1
+                loaded_roles.append(preloaded[0].role)
                 pids["waiter"] = db.scalar(text("SELECT pg_backend_pid()"))
                 waiting.set()
             real_lock(db, project_id)
@@ -215,7 +228,15 @@ def test_parallel_member_removal_returns_not_found(
     event.listen(get_engine(), "before_cursor_execute", observe_sqlite_wait)
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
-            first = pool.submit(first_client.delete, path)
+            first = (
+                pool.submit(first_client.delete, path)
+                if first_change == "remove"
+                else pool.submit(
+                    first_client.put,
+                    path + "/roles",
+                    json={"role_id": "manager"},
+                )
+            )
             try:
                 assert held.wait(timeout=10)
                 second = pool.submit(second_request)
@@ -226,27 +247,38 @@ def test_parallel_member_removal_returns_not_found(
                 release.set()
             first_response = first.result(timeout=10)
             second_response = second.result(timeout=10)
-        assert first_response.status_code == 204, first_response.text
-        assert second_response.status_code == 404, second_response.text
-        assert second_response.json()["error"]["code"] == "resource.not_found"
+        if engine.dialect.name == "postgresql":
+            # 證明等待者真的預載舊角色，不能靠鎖前重新查詢碰巧通過。
+            assert loaded_roles == ["viewer"]
+        assert first_response.status_code == (
+            204 if first_change == "remove" else 200
+        ), first_response.text
+        assert second_response.status_code == (
+            404 if first_change == "remove" else 422
+        ), second_response.text
+        assert second_response.json()["error"]["code"] == (
+            "resource.not_found"
+            if first_change == "remove"
+            else "project.manager_protected"
+        )
     finally:
         event.remove(
             get_engine(), "before_cursor_execute", observe_sqlite_wait
         )
     with Session(engine) as probe:
         assert probe.get(User, target_id) is not None
-        assert (
-            probe.scalar(
-                select(ProjectMember.id).where(
-                    ProjectMember.user_id == target_id
-                )
-            )
-            is None
+        member = probe.scalar(
+            select(ProjectMember).where(ProjectMember.user_id == target_id)
         )
+        if first_change == "promote":
+            assert member is not None and member.role == "manager"
+        else:
+            assert member is None
         removed = probe.scalars(
             select(AuditLog).where(
                 AuditLog.event_type == "project_member.removed"
             )
         ).all()
-        assert len(removed) == 1
-        assert removed[0].created_by == first_actor_id
+        assert len(removed) == (first_change == "remove")
+        if removed:
+            assert removed[0].created_by == first_actor_id
