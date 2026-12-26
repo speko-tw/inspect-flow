@@ -1,0 +1,307 @@
+.page {
+  width: min(100%, 72rem);
+  min-width: 0;
+  padding-block: var(--space-4) var(--space-8);
+}
+
+.page h1 {
+  margin: 0;
+  font-size: var(--font-size-heading);
+}
+
+.intro {
+  margin: 4px 0 8px;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+.photoHint {
+  margin: 0 0 8px;
+  padding: 6px 12px;
+  border-inline-start: 3px solid var(--color-status-warning);
+  background: var(--color-bg-surface);
+  font-size: 0.875rem;
+}
+
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  margin-block-end: 8px;
+}
+
+.filters > :first-child {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.filters > :last-child {
+  min-width: 0;
+  flex: 1;
+}
+
+.search {
+  display: block;
+  margin-block: 0 8px;
+}
+
+.search input {
+  width: 100%;
+  min-height: 44px;
+}
+
+.groups {
+  margin-block: 12px 20px;
+}
+
+.group {
+  margin-block-end: 20px;
+  min-width: 0;
+}
+
+.group h2 {
+  margin: 8px 0;
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+.cardBody {
+  display: block;
+  flex: 1;
+  padding: 16px;
+  color: var(--color-text-primary);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.cardBody h3 {
+  margin: 0 0 8px;
+  font-size: 1.125rem;
+}
+
+.cardBody p {
+  margin: 8px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block: 8px;
+}
+
+.progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block: 12px 4px;
+}
+
+.progress > * {
+  white-space: nowrap;
+}
+
+.progress span {
+  font-size: 0.875rem;
+}
+
+.cardBody progress {
+  width: 100%;
+  height: 5px;
+  accent-color: var(--color-action-primary);
+}
+
+.cardAction {
+  padding: 0 16px 16px;
+}
+
+.cardAction > button {
+  width: 100%;
+  min-height: 44px;
+}
+
+.completed,
+.failed {
+  margin-block: 12px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.completed summary,
+.failed summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.upload {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 12px;
+  padding-block: 12px;
+}
+
+.upload img {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+}
+
+.upload p {
+  overflow-wrap: anywhere;
+}
+
+.uploadActions {
+  display: flex;
+  gap: 8px;
+}
+
+.detail {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.detail h1 {
+  overflow-wrap: anywhere;
+}
+
+.points {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.points a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.points a > :last-child {
+  flex-shrink: 0;
+}
+
+.detailAction {
+  padding: 12px 0 max(12px, env(safe-area-inset-bottom));
+  background: var(--color-bg-surface);
+}
+
+.detailAction > button {
+  width: 100%;
+  min-height: 48px;
+}
+
+@media (max-width: 40rem) {
+  .page {
+    padding-block-start: 12px;
+  }
+
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .filters {
+    gap: 8px;
+  }
+
+  .filters button {
+    padding-inline: 10px;
+  }
+}
+
+/* 範圍只有兩個短選項，不讓等寬分配把勾選符號擠到下一行。 */
+.filters > :first-child {
+  gap: 8px;
+}
+
+.filters > :first-child button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.filters :global(.button-content) {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.group h2 {
+  display: flex;
+}
+
+.group h2 > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group h2 > :last-child {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+@media (max-width: 40rem) {
+  .cardBody {
+    padding: 12px;
+  }
+
+  .cardBody h3 {
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+
+  .detail {
+    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+
+  .detailAction :global(.bottom-bar) {
+    position: fixed;
+    inset: auto 0 0;
+    margin: 0;
+  }
+
+  .detailAction :global(.bottom-bar[data-keyboard-open='true']) {
+    position: static;
+  }
+}
+
+/* 手機帳號區採用既有的小字級，姓名和展開符號可同列完整顯示。 */
+@media (max-width: 40rem) {
+  .shell :global(.app-header-personal-trigger) {
+    font-size: var(--font-size-small);
+  }
+}
