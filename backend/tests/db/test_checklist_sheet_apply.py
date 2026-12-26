@@ -381,32 +381,37 @@ def test_preview_token_stale_after_new_result_is_atomic(world, db_session):
     )
     add_records(db_session, world, task_id, [point_id])
     before_audits = db_session.scalar(select(func.count(AuditLog.id)))
-    response = world.office.patch(
-        f"{path(world)}/{item['id']}", json=body
-    )
+    response = world.office.patch(f"{path(world)}/{item['id']}", json=body)
     assert response.status_code == 409, response.text
     assert response.json()["error"]["code"] == (
         "project_inspection_item.preview_stale"
     )
     assert response.json()["error"]["details"]["open_sheets"]
     db_session.expire_all()
-    assert db_session.get(ProjectInspectionItem, UUID(item["id"])).title == (
-        item["title"]
+    assert (
+        db_session.get(ProjectInspectionItem, UUID(item["id"])).title
+        == (item["title"])
     )
     assert current(db_session, task_id).id == old_snapshot
     assert db_session.scalar(select(func.count(AuditLog.id))) == before_audits
-    assert db_session.scalar(
-        select(InspectionResult.id).where(
-            InspectionResult.task_id == task_id,
-            InspectionResult.voided_at.is_(None),
+    assert (
+        db_session.scalar(
+            select(InspectionResult.id).where(
+                InspectionResult.task_id == task_id,
+                InspectionResult.voided_at.is_(None),
+            )
         )
-    ) is not None
-    assert db_session.scalar(
-        select(ResultDraft.id).where(
-            ResultDraft.task_id == task_id,
-            ResultDraft.voided_at.is_(None),
+        is not None
+    )
+    assert (
+        db_session.scalar(
+            select(ResultDraft.id).where(
+                ResultDraft.task_id == task_id,
+                ResultDraft.voided_at.is_(None),
+            )
         )
-    ) is not None
+        is not None
+    )
 
 
 def test_reorder_keeps_identity_results_and_photo(world, db_session):
@@ -1171,9 +1176,7 @@ def test_standard_change_action_uses_locked_task_status(
         return original(db, model, ids, **kwargs)
 
     monkeypatch.setattr(applying, "lock_rows", complete_before_lock)
-    response = world.office.patch(
-        path(world) + f"/{item['id']}", json=body
-    )
+    response = world.office.patch(path(world) + f"/{item['id']}", json=body)
     assert response.status_code == 409, response.text
     assert seen
     assert response.json()["error"]["code"] == (
@@ -1220,9 +1223,7 @@ def test_standard_change_omits_draft_deleted_before_lock(
         return original(db, model, ids, **kwargs)
 
     monkeypatch.setattr(applying, "lock_rows", delete_before_lock)
-    response = world.office.patch(
-        path(world) + f"/{item['id']}", json=body
-    )
+    response = world.office.patch(path(world) + f"/{item['id']}", json=body)
     assert response.status_code == 409, response.text
     assert response.json()["error"]["code"] == (
         "project_inspection_item.preview_stale"
@@ -1232,10 +1233,13 @@ def test_standard_change_omits_draft_deleted_before_lock(
     db_session.expire_all()
     assert db_session.get(InspectionTask, deleted_id) is not None
     assert current(db_session, surviving_id).instruction == item["instruction"]
-    assert list(
-        db_session.scalars(
-            select(AuditLog.task_id).where(
-                AuditLog.event_type == "inspection_task.checklist_applied"
+    assert (
+        list(
+            db_session.scalars(
+                select(AuditLog.task_id).where(
+                    AuditLog.event_type == "inspection_task.checklist_applied"
+                )
             )
         )
-    ) == []
+        == []
+    )

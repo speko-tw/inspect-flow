@@ -5,6 +5,7 @@ import json
 from typing import Any
 from uuid import UUID
 
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -213,7 +214,7 @@ def edit_project_inspection_item(
         raise APIError(
             ErrorCode.PROJECT_ITEM_PREVIEW_STALE,
             409,
-            details=preview,
+            details=jsonable_encoder(preview),
         )
     if affected and body.apply_to_open_sheets is None:
         raise APIError(

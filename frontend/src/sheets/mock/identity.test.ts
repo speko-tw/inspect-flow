@@ -291,3 +291,40 @@ it('缺少或過期 token 回錯誤且不改 mock world', async () => {
   })
   expect(world).toEqual(staleBefore)
 })
+
+it('多張查驗單搭配長內容仍可預覽並套用 token', async () => {
+  const { transport, controls } = createMockSheets({
+    role: 'manager',
+    scenario: 'large',
+  })
+  const world = controls.world()
+  const sheet = world.sheets.find((row) => row.status === 'IN_PROGRESS')!
+  const checklist = world.checklists.find(
+    (row) => row.id === sheet.checklist.id,
+  )!
+  const affectedCount = world.sheets.filter(
+    (row) => row.checklist.id === checklist.id && row.status !== 'COMPLETED',
+  ).length
+  const inspection_points = checklist.points.map((point) => ({
+    ...input(point),
+    instruction: `${point.instruction}${' DEMO'.repeat(250)}`,
+  }))
+  const path = { pid: world.project.id, item_id: checklist.id }
+  const preview = await transport('checklists.preview_change', {
+    path,
+    body: { inspection_points },
+  })
+  expect(affectedCount).toBeGreaterThan(1)
+  expect(preview.data.preview_token).toMatch(/^[0-9a-f]{64}$/)
+
+  await expect(
+    transport('checklists.update', {
+      path,
+      body: {
+        inspection_points,
+        apply_to_open_sheets: true,
+        preview_token: preview.data.preview_token,
+      },
+    }),
+  ).resolves.toMatchObject({ status: 200 })
+})
