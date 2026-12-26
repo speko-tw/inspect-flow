@@ -1754,6 +1754,16 @@ for _lifecycle_event in (
         project_scoped=True,
     )
 
+# SHT-R52：已停用的計畫事件保留歷史定義，供舊紀錄與篩選契約使用。
+register_audit_event(
+    "inspection_plan.completion_date_changed",
+    entity_type="inspection_plan",
+    kind=AuditEventKind.UPDATED,
+    fields=("planned_completion_date",),
+    nullable_fields=("planned_completion_date",),
+    project_scoped=True,
+)
+
 # SHT-R33：建立、派出與指派各自有事件，全部與新單同交易。
 register_audit_event(
     "inspection_task.created",

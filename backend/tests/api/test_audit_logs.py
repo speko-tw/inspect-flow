@@ -541,3 +541,60 @@ def test_event_catalog_matches_frontend_label_contract():
     from app.services import audit
 
     assert sorted(audit._EVENT_CATALOG) == _contract()["event_types"]
+
+
+def test_retired_plan_date_event_keeps_its_historical_payload(
+    db_session, make_client
+):
+    """SHT-AC50：已停用事件仍可篩選，保留原始日期前後值與定義。"""
+    from app.models import Project
+    from app.services import audit
+
+    event_type = "inspection_plan.completion_date_changed"
+    definition = audit._EVENT_CATALOG[event_type]
+    assert definition.entity_type == "inspection_plan"
+    assert (
+        definition.fields
+        == definition.nullable_fields
+        == {"planned_completion_date"}
+    )
+    assert definition.project_scoped
+    admin = create_root_user_with_company(db_session, "DEMO-AUD-HISTORY")
+    admin.is_admin = True
+    db_session.flush()
+    _, token = create_session(db_session, admin)
+    project = Project(
+        project_code="DEMO-AUD-HISTORY",
+        name="DEMO 歷史專案",
+        client_name="示範公司",
+        site_location="DEMO",
+        created_by=admin.id,
+        updated_by=admin.id,
+    )
+    db_session.add(project)
+    db_session.flush()
+    row = AuditLog(
+        created_at=datetime(2026, 10, 10, 8, 30, tzinfo=UTC),
+        created_by=admin.id,
+        actor_snapshot="DEMO 歷史操作者",
+        project_id=project.id,
+        event_type=event_type,
+        entity_type="inspection_plan",
+        entity_id=UUID(int=1303),
+        before={"planned_completion_date": None},
+        after={"planned_completion_date": "2026-10-12"},
+    )
+    db_session.add(row)
+    db_session.commit()
+    client = make_client()
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+    response = client.get(
+        "/api/v1/audit-logs", params={"event_type": event_type}
+    )
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    assert len(items) == 1
+    assert items[0]["event_type"] == event_type
+    assert items[0]["project_id"] == str(project.id)
+    assert items[0]["before"] == row.before
+    assert items[0]["after"] == row.after
