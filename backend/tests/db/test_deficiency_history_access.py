@@ -491,3 +491,60 @@ def test_follow_up_concurrency_serializes_replay_and_photo_binding(
         )
         == 4
     )
+
+
+def test_concurrent_manual_deficiencies_keep_unique_sequence(
+    session, engine, operator, setup_open
+):
+    """SHT-R74：同項同時新增兩處，序號各異且保留各自嚴重度。"""
+    from app.models import AuditLog
+    from app.services.result_deficiencies import create_deficiency
+
+    _, task_id, deficiency = _deficiency(session, operator, setup_open)
+    point_id, operator_id = deficiency.source_point_id, operator.id
+    session.commit()
+    barrier = Barrier(2)
+
+    def register(severity):
+        with Session(engine) as worker:
+            actor = worker.get(User, operator_id)
+            assert actor is not None
+            with acting_as(actor):
+                barrier.wait(timeout=10)
+                response = create_deficiency(
+                    worker,
+                    task_id,
+                    point_id,
+                    actor,
+                    {"description": "DEMO 另一處", "severity": severity},
+                )
+                worker.commit()
+                return response
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(register, ["MINOR", "SEVERE"]))
+    assert sorted(row["seq"] for row in responses) == [2, 3]
+    assert {row["severity"] for row in responses} == {"MINOR", "SEVERE"}
+    assert len({row["id"] for row in responses}) == 2
+    assert (
+        len(
+            session.scalars(
+                select(ResultDeficiency).where(
+                    ResultDeficiency.task_id == task_id
+                )
+            ).all()
+        )
+        == 3
+    )
+    assert (
+        len(
+            session.scalars(
+                select(AuditLog).where(
+                    AuditLog.task_id == task_id,
+                    AuditLog.event_type
+                    == "inspection_result.deficiency_registered",
+                )
+            ).all()
+        )
+        == 2
+    )

@@ -45,8 +45,19 @@ def create_deficiency(
     task = lock_rows(db, InspectionTask, [task_id])[0]
     if task.status != "COMPLETED":
         raise APIError(ErrorCode.INSPECTION_RESULT_TASK_LOCKED, 409)
-    if set(raw) - {"place_note", "description"}:
+    if set(raw) - {"place_note", "description", "severity"}:
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+    severity = raw.get("severity")
+    if not isinstance(severity, str) or severity not in {
+        "MINOR",
+        "MODERATE",
+        "SEVERE",
+    }:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            fields=[{"path": "/severity", "code": "field.invalid"}],
+        )
     description = raw.get("description")
     place_note = raw.get("place_note")
     if not isinstance(description, str) or not description.strip():
@@ -97,7 +108,7 @@ def create_deficiency(
         seq=next_seq,
         place_note=place_note,
         description=description,
-        severity=result.severity,
+        severity=severity,
         origin="MANUAL",
         created_by_snapshot=identity,
         created_by=user.id,
@@ -119,6 +130,7 @@ def create_deficiency(
             "deficiency_id": str(deficiency.id),
             "place_note": place_note,
             "description": description,
+            "severity": severity,
         },
     )
     db.flush()

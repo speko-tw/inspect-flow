@@ -322,5 +322,11 @@
     "path": "/api/v1/projects/{project_id}/inspection-tasks:undo-batch",
     "permission_code": "inspection_task.delete",
     "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}/deficiencies",
+    "permission_code": "inspection_result.follow_up",
+    "management": null
   }
 ]

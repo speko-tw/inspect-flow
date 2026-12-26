@@ -518,6 +518,7 @@ export interface CorrectionChanges {
 export interface DeficiencyCreate {
   place_note?: string | null
   description: string
+  severity: Severity
 }
 
 export interface DeficiencyList {
@@ -1918,6 +1919,7 @@ export const shapes: Record<string, ModelShape> = {
   DeficiencyCreate: {
     place_note: 'string|null?',
     description: 'string',
+    severity: 'Severity',
   },
   DeficiencyList: {
     items: 'DeficiencyOut[]',

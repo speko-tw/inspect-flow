@@ -145,7 +145,7 @@
 | SHT-R71 | 完成前修改判定、不適用種類／原因、不符合說明、嚴重度或實測值，**必須**在操作紀錄留前一版（`inspection_result.overwritten`）；首次填寫、內容相同的重送、符合項只改說明不記。 | 必須 | #1277 B |
 | SHT-R72 | 照片尚未傳完時，畫面不得顯示「已暫存」，要顯示尚有幾張未上傳；照片上傳佇列屬現場層級，離開填寫頁後仍繼續；重新整理後的保留不在本版（#811）。 | 不得／必須 | 負責人定案 |
 | SHT-R73 | 現場得從相簿一次選多張；拍照與相簿兩個入口都要保留（`capture_source` 必填）。 | 必須 | FEV-R26 |
-| SHT-R74 | 缺失一處一筆（`result_deficiencies`），一個檢查項目可多筆；完成單時，伺服器為每個有效的 `FAIL` 結果自動建立第一筆。只在 `COMPLETED` 的單登記。「新增另一處」的 API 於 0.8.0 提供，畫面可後續版本補。 | 必須 | #1140 |
+| SHT-R74 | 缺失一處一筆（`result_deficiencies`），一個檢查項目可多筆；完成單時，伺服器為每個有效的 `FAIL` 結果自動建立第一筆。只在 `COMPLETED` 的單登記。每筆缺失都必須有嚴重度，含代業主登記；自動建立取自結果，「新增另一處」由登記人必選，不沿用預設。「新增另一處」的 API 於 0.8.0 提供，畫面可後續版本補。 | 必須 | #1140 |
 | SHT-R75 | 改善紀錄 `deficiency_follow_ups` 只增不改；狀態為 `IMPROVING` 改善中、`IMPROVED` 已改善；說明不論「改善中」或「已改善」都必填（沿用 CMV-R13，不弱化），`IMPROVED` 另須至少一張改善後照片；未通過＝再登記一筆 `IMPROVING`。缺失狀態由最新一筆推導（無紀錄＝待處理）。 | 必須 | #1140 |
 | SHT-R76 | 查核人員以上得登記 `IMPROVING` 與補照片；`IMPROVED` 限工程師以上；新增另一處缺失限工程師以上。 | 必須 | CMV-R16 |
 | SHT-R77 | 處置方式 `method` 選填單選：`INTAKE`＝`RETURN` 退貨、`EXCHANGE` 換貨、`RECHECK` 複驗；`BUILD`＝`REPAIR` 修復、`REWORK` 拆除重做；`TEST`＝`RETEST` 修復後重測；各類型另可選 `OTHER`。 | 必須 | 負責人定案 |
@@ -305,7 +305,7 @@
 | `seq` | int | 否 | 同一結果內從 1 起；`(result_id, seq)` 唯一 |
 | `place_note` | str(200) | 空 | 這一處在哪裡 |
 | `description` | str(1000) | 否 | trim 非空；自動建立者取結果的說明 |
-| `severity` | str(8) | 否 | 取自結果當時嚴重度（快照） |
+| `severity` | str(8) | 否 | 每筆必填；自動缺失取自結果當時嚴重度，手動缺失由登記人選擇 |
 | `origin` | str(8) | 否 | `AUTO`（完成時建立）／`MANUAL` |
 | `created_by_snapshot` | json | 否 | `AUTO` 為完成者 |
 
@@ -740,7 +740,7 @@
 **缺失**
 
 - `GET …/deficiencies` → `{"items": [{"id", "result_id", "point_id", "seq", "place_note", "description", "severity", "origin", "state": "OPEN"｜"IMPROVING"｜"IMPROVED", "follow_ups": [{"id", "state", "method", "note", "photos": [photo_id…], "created_by", "created_at"}]}]}`；`state` 由最新改善紀錄推導；`follow_ups` 新的在前；每筆缺失另帶 `allowed_actions`（值：`register_improving`、`register_improved`、`add_place`），僅供顯示（R56），結案或封存的專案為空。
-- `POST …/results/{point_id}/deficiencies` body `{"place_note": "東側第 2 跨", "description": "吊架鬆脫"}` → 201；僅 `COMPLETED`、該結果為有效 `FAIL`。
+- `POST …/results/{point_id}/deficiencies` body `{"place_note": "東側第 2 跨", "description": "吊架鬆脫", "severity": "MODERATE"}` → 201；僅 `COMPLETED`、該結果為有效 `FAIL`。`severity` 必填且為 `MINOR`／`MODERATE`／`SEVERE`，含代業主登記，缺漏或非法值回 422。
 - `POST …/follow-ups`：
 
 ```json
@@ -940,7 +940,7 @@
 | `inspection_task.deleted` | 補欄位 | 狀態、類型、系統、位置、指派人、`started_by`、批次、`creation_group_id`、`via`（`delete`／`undo_batch`） |
 | `inspection_task.corrected` | 沿用 | 結果層級更正（備註、實測值、不適用原因、照片說明） |
 | `inspection_result.overwritten` | 新 | 檢查項目、前一版的判定、嚴重度、實測值、說明、前一版填寫者與時間；只列有變動者 |
-| `inspection_result.deficiency_registered` | 新 | 缺失、檢查項目、`place_note`、說明 |
+| `inspection_result.deficiency_registered` | 新 | 缺失、檢查項目、`place_note`、說明、嚴重度 |
 | `inspection_result.follow_up_registered` | 改 | 加缺失識別、`state`、`method`、照片數 |
 | `inspection_batch.created`、`.updated`、`.deleted` | 新 | 批次名稱（改名帶前後） |
 | `project_zone.active_changed` | 新 | 位置、`is_active` 前後 |

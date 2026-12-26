@@ -298,14 +298,15 @@
     {
       "event_type": "inspection_result.deficiency_registered",
       "entity_type": "inspection_result",
-      "description": "新增一處缺失並記錄位置與說明。",
+      "description": "新增一處缺失並記錄位置、說明與必選嚴重度。",
       "fields": [
         "after.project_id",
         "after.task_id",
         "after.point_id",
         "after.deficiency_id",
         "after.place_note",
-        "after.description"
+        "after.description",
+        "after.severity"
       ],
       "conditions": []
     }

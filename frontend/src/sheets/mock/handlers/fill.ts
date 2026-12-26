@@ -478,7 +478,7 @@ export const fill = {
       seq: list.filter((item) => item.point_id === pointId).length + 1,
       place_note: body.place_note?.trim() || null,
       description: body.description.trim(),
-      severity: result.severity ?? 'MODERATE',
+      severity: body.severity,
       origin: 'MANUAL',
       state: 'OPEN',
       follow_ups: [],

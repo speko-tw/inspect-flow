@@ -1460,6 +1460,7 @@ class DeficiencyCreate(Wire):
 
     place_note: Str200 | None = None
     description: Req1000
+    severity: Severity
 
 
 class FollowUpCreate(Wire):

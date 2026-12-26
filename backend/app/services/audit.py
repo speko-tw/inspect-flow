@@ -1648,6 +1648,7 @@ register_audit_event(
         "deficiency_id",
         "place_note",
         "description",
+        "severity",
     ),
     nullable_fields=("place_note",),
     project_scoped=True,

@@ -841,6 +841,7 @@ def test_only_complete_route_can_transition_task_to_completed():
         ("DELETE", prefix),
         ("PUT", prefix + "/results/{point_id}"),
         ("POST", prefix + "/results:bulk-na"),
+        ("POST", prefix + "/results/{point_id}/deficiencies"),
         ("PUT", prefix + "/result-drafts/{point_id}"),
         ("DELETE", prefix + "/result-drafts/{point_id}"),
         ("PATCH", prefix + "/results/{point_id}"),

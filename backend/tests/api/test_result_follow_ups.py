@@ -26,44 +26,16 @@ from app.models import (
     User,
 )
 from tests.api.query_count import select_count
-from tests.api.test_completion_validation import _complete, _ready
+from tests.api.test_completion_validation import _complete
 from tests.api.test_evidence_upload import _jpeg, _upload
-from tests.api import test_inspection_planning_api
+from tests.api.test_inspection_planning_api import _dispatched_field_task
 from tests.api.test_results_voiding import _change
 from tests.api.test_results_write import _put, _result_world
-from tests.fixed_roles import create_role, set_member_role
-
-
-@pytest.fixture(autouse=True)
-def _use_current_planning_permissions(monkeypatch):
-    """Adapt the shared planning fixture to the current fixed-role catalog."""
-    current_codes = {
-        "inspection_plan.read": "project_inspection_item.read",
-        "inspection_plan.create": "project_inspection_item.edit",
-        "inspection_plan.manage": "project_inspection_item.edit",
-        "inspection_plan.archive": "project_inspection_item.edit",
-        "inspection_plan.unarchive": "project_inspection_item.edit",
-        "inspection_task.delete_draft": "inspection_task.delete",
-    }
-
-    def create_current_role(session, *, name, permission_codes=(), **kwargs):
-        translated = [
-            current_codes.get(code, code) for code in permission_codes
-        ]
-        return create_role(
-            session,
-            name=name,
-            permission_codes=translated,
-            **kwargs,
-        )
-
-    monkeypatch.setattr(
-        test_inspection_planning_api, "create_role", create_current_role
-    )
+from tests.fixed_roles import set_member_role
 
 
 def _completed_defects(
-    world, db_session, monkeypatch, tmp_path, outcomes=None
+    world, db_session, monkeypatch, tmp_path, outcomes=None, proxy=False
 ):
     monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path))
     outcomes = outcomes or ["FAIL"] * len(world["points"])
@@ -72,7 +44,7 @@ def _completed_defects(
             {"outcome": "FAIL", "severity": "MINOR", "comment": "待改善"}
             if outcome == "FAIL"
             else (
-                {"outcome": "NA", "na_reason": "未施作"}
+                {"outcome": "NA", "na_kind": "NONE", "na_reason": "未施作"}
                 if outcome == "NA"
                 else {"outcome": "PASS", "comment": "符合"}
             )
@@ -88,7 +60,16 @@ def _completed_defects(
         uuid4(),
     )
     assert uploaded.status_code == 201, uploaded.text
-    completed = _complete(world)
+    completed = _complete(
+        world,
+        {
+            "proxy_entry": True,
+            "actual_inspector_identity_type": "EXTERNAL",
+            "actual_inspector": "DEMO 檢查人",
+        }
+        if proxy
+        else None,
+    )
     assert completed.status_code == 200, completed.text
     world["deficiency_ids"] = {
         row.source_point_id: row.id
@@ -249,8 +230,12 @@ def test_follow_up_history_and_latest_state_are_append_only(
                 for point in item["points"]
                 if point["point_id"] == str(point_id)
             ]
-            assert points[0]["result"]["follow_up"]["status"] == "IMPROVED"
-            assert points[0]["result"]["follow_up"]["count"] == 2
+            assert points[0]["result"]["outcome"] == "FAIL"
+            current = world["admin"].get(_deficiencies_url(world))
+            assert current.status_code == 200, current.text
+            records = _history_items(current, point_id)
+            assert records[0]["state"] == "IMPROVED"
+            assert len(records) == 2
 
     history = world["admin"].get(_deficiencies_url(world))
     assert history.status_code == 200, history.text
@@ -356,8 +341,10 @@ def test_office_user_can_register_and_read_follow_up(
         for point in item["points"]
         if point["point_id"] == str(point_id)
     ]
-    assert points[0]["result"]["follow_up"]["status"] == "IMPROVING"
-    assert points[0]["result"]["follow_up"]["count"] == 1
+    assert points[0]["result"]["outcome"] == "FAIL"
+    records = _history_items(history_after_profile_change, point_id)
+    assert records[0]["state"] == "IMPROVING"
+    assert len(records) == 1
 
 
 def test_follow_up_invalid_targets_required_photo_and_authorization(
@@ -753,9 +740,13 @@ def test_standard_change_preserves_follow_up_and_its_photo(
 ):
     world = _result_world(db_session, make_client)
     monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path))
-    _ready(world, monkeypatch, tmp_path, defect=True)
-    completed = _complete(world)
-    assert completed.status_code == 200, completed.text
+    _completed_defects(
+        world,
+        db_session,
+        monkeypatch,
+        tmp_path,
+        outcomes=["PASS", "FAIL", "NA"],
+    )
     point_id = world["points"][1].source_point_id
     image = _jpeg()
     photo = world["admin"].post(
@@ -939,6 +930,7 @@ def test_follow_up_upload_reuses_existing_evidence_pipeline(
     )
     assert photo is not None
     assert photo.result_id is not None
+    assert photo.deficiency_id == world["deficiency_ids"][point_id]
     assert photo.follow_up_id is None
     replay = world["admin"].post(
         _url(world, point_id, "follow-up-photos"),
@@ -1107,8 +1099,9 @@ def test_deficiency_history_http_respects_actual_role(
         assert records[0]["note"] == "DEMO 歷史"
 
 
+@pytest.mark.parametrize("proxy", [False, True])
 def test_manual_deficiency_requires_completed_fail_and_engineer(
-    db_session, make_client, monkeypatch, tmp_path
+    db_session, make_client, monkeypatch, tmp_path, proxy
 ):
     world = _result_world(db_session, make_client)
     task_id, _ = _completed_defects(
@@ -1117,10 +1110,21 @@ def test_manual_deficiency_requires_completed_fail_and_engineer(
         monkeypatch,
         tmp_path,
         outcomes=["FAIL", "PASS", "PASS"],
+        proxy=proxy,
     )
     point_id = world["points"][0].source_point_id
     url = f"/api/v1/inspection-tasks/{task_id}/results/{point_id}/deficiencies"
-    body = {"place_note": " 東側第 2 跨 ", "description": " 吊架鬆脫 "}
+    for severity in ("OMITTED", None, "INVALID"):
+        invalid_body: dict[str, object] = {"description": "DEMO 缺失"}
+        if severity != "OMITTED":
+            invalid_body["severity"] = severity
+        invalid = world["admin"].post(url, json=invalid_body)
+        assert invalid.status_code == 422, invalid.text
+    body = {
+        "place_note": " 東側第 2 跨 ",
+        "description": " 吊架鬆脫 ",
+        "severity": "MODERATE",
+    }
 
     denied = world["field"].post(url, json=body)
     assert denied.status_code == 403, denied.text
@@ -1136,18 +1140,20 @@ def test_manual_deficiency_requires_completed_fail_and_engineer(
     assert created.json()["origin"] == "MANUAL"
     assert created.json()["place_note"] == "東側第 2 跨"
     assert created.json()["description"] == "吊架鬆脫"
-    assert created.json()["severity"] == "MINOR"
+    assert created.json()["severity"] == "MODERATE"
 
     pass_result = world["admin"].post(
         f"/api/v1/inspection-tasks/{task_id}/results/"
         f"{world['points'][1].source_point_id}/deficiencies",
-        json={"description": "不應新增"},
+        json={"description": "不應新增", "severity": "SEVERE"},
     )
     assert pass_result.status_code == 404
-    invalid = world["reader"].post(
+    another = world["reader"].post(
         url, json={"description": "合法", "severity": "SEVERE"}
     )
-    assert invalid.status_code == 422
+    assert another.status_code == 201, another.text
+    assert another.json()["seq"] == 3
+    assert another.json()["severity"] == "SEVERE"
 
 
 @pytest.mark.parametrize(
@@ -1174,6 +1180,13 @@ def test_follow_up_method_is_limited_by_task_type(
     world = _result_world(db_session, make_client)
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
     assert task is not None
+    if inspection_type == "BUILD":
+        zone = world["admin"].post(
+            f"/api/v1/projects/{world['project'].id}/zones",
+            json={"name": "DEMO 施工區"},
+        )
+        assert zone.status_code == 201, zone.text
+        task.zone_id = UUID(zone.json()["id"])
     task.inspection_type = inspection_type
     db_session.commit()
     _completed_defects(world, db_session, monkeypatch, tmp_path)
@@ -1299,6 +1312,35 @@ def test_follow_up_photo_upload_checks_bytes_before_replay(
         files={"file": ("follow-up.jpg", first_image, "image/jpeg")},
     )
     assert same.status_code == 200, same.text
+    for source in (None, "invalid"):
+        data = {"sha256": request["data"]["sha256"]}
+        if source is not None:
+            data["capture_source"] = source
+        invalid = world["admin"].post(
+            path,
+            headers={"Idempotency-Key": str(uuid4())},
+            data=data,
+            files={"file": ("follow-up.jpg", first_image, "image/jpeg")},
+        )
+        assert invalid.status_code == 422, invalid.text
+    missing = world["admin"].post(
+        path,
+        headers={"Idempotency-Key": str(uuid4())},
+        data=request["data"],
+    )
+    assert missing.status_code == 422, missing.text
+    invalid_image = b"DEMO not JPEG"
+    invalid = world["admin"].post(
+        path,
+        headers={"Idempotency-Key": str(uuid4())},
+        data={
+            **request["data"],
+            "sha256": hashlib.sha256(invalid_image).hexdigest(),
+        },
+        files={"file": ("follow-up.jpg", invalid_image, "image/jpeg")},
+    )
+    assert invalid.status_code == 422, invalid.text
+    assert invalid.json()["error"]["code"] == "evidence.invalid_image"
     changed_image = _jpeg() + b"changed"
     changed = world["admin"].post(
         path,
@@ -1307,3 +1349,93 @@ def test_follow_up_photo_upload_checks_bytes_before_replay(
     )
     assert changed.status_code == 422, changed.text
     assert changed.json()["error"]["code"] == "evidence.sha256_mismatch"
+    for data, payload in (
+        (
+            {
+                **request["data"],
+                "sha256": hashlib.sha256(changed_image).hexdigest(),
+            },
+            changed_image,
+        ),
+        ({**request["data"], "caption": "DEMO changed"}, first_image),
+    ):
+        conflict = world["admin"].post(
+            path,
+            headers=request["headers"],
+            data=data,
+            files={"file": ("follow-up.jpg", payload, "image/jpeg")},
+        )
+        assert conflict.status_code == 409, conflict.text
+        assert conflict.json()["error"]["code"] == (
+            "evidence.idempotency_conflict"
+        )
+    other = _url(world, world["points"][1].source_point_id, "follow-up-photos")
+    conflict = world["admin"].post(
+        other,
+        **request,
+        files={"file": ("follow-up.jpg", first_image, "image/jpeg")},
+    )
+    assert conflict.status_code == 409, conflict.text
+    assert conflict.json()["error"]["code"] == "evidence.idempotency_conflict"
+    assert (
+        len(
+            db_session.scalars(
+                select(Evidence).where(Evidence.upload_key == UUID(key))
+            ).all()
+        )
+        == 1
+    )
+
+
+def test_manual_deficiency_validates_task_result_and_text(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    """SHT-AC73：只收已完成單的有效 FAIL，並保留說明與位置邊界。"""
+    world = _result_world(db_session, make_client)
+    point_id = world["points"][0].source_point_id
+    prefix = f"/api/v1/inspection-tasks/{world['task_id']}/results"
+    url = f"{prefix}/{point_id}/deficiencies"
+    body = {"description": "DEMO 另一處", "severity": "MINOR"}
+    locked = world["admin"].post(url, json=body)
+    assert locked.status_code == 409, locked.text
+    assert locked.json()["error"]["code"] == "inspection_result.task_locked"
+    _completed_defects(
+        world,
+        db_session,
+        monkeypatch,
+        tmp_path,
+        outcomes=["FAIL", "PASS", "NA"],
+    )
+    for changes in (
+        {"description": " "},
+        {"description": "x" * 1001},
+        {"place_note": "x" * 201},
+    ):
+        invalid = world["admin"].post(url, json={**body, **changes})
+        assert invalid.status_code == 422, invalid.text
+    for point in world["points"][1:]:
+        denied = world["admin"].post(
+            f"{prefix}/{point.source_point_id}/deficiencies", json=body
+        )
+        assert denied.status_code == 404, denied.text
+    result = db_session.scalar(
+        select(InspectionResult).where(
+            InspectionResult.task_id == UUID(world["task_id"]),
+            InspectionResult.source_point_id == point_id,
+        )
+    )
+    assert result is not None
+    result.voided_at = utc_now()
+    result.void_reason = "STANDARD_CHANGED"
+    db_session.commit()
+    denied = world["admin"].post(url, json=body)
+    assert denied.status_code == 404, denied.text
+    assert (
+        db_session.scalars(
+            select(AuditLog).where(
+                AuditLog.event_type
+                == "inspection_result.deficiency_registered"
+            )
+        ).all()
+        == []
+    )
