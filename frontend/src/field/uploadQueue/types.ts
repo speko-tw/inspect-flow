@@ -44,6 +44,8 @@ export interface UploadEntry extends QueuedUpload {
   target: CaptureTarget
   /** 拍照時最初的歸屬；沿用上一張照片等流程要知道起點。 */
   origin: CaptureTarget
+  /** 改善照片與一般查核照片分開顯示，不提供改選項目。 */
+  deficiencyId?: string
 }
 
 /** 加入佇列所需的內容；請求本身（含冪等鍵）在整個生命週期不變。 */
@@ -57,6 +59,26 @@ export interface UploadItem {
   previewUrl: string
   /** 沒給就以請求內的歸屬為起點。 */
   origin?: CaptureTarget
+}
+
+/** 改善照片沿用同一現場佇列、重試與登入者守衛（SHT-R72、R75）。 */
+export interface FollowUpUploadItem {
+  taskId: string
+  taskLabel?: string
+  deficiencyId: string
+  pointId: string
+  key: string
+  file: File
+  captureSource: 'camera' | 'library'
+  capturedAt: string
+  itemTitle: string
+  previewUrl: string
+  /** 送出使用同一份檔案與鍵；成功通知不依賴分頁是否仍掛載。 */
+  send: (
+    signal: AbortSignal,
+    beforeSend: () => Promise<void>,
+  ) => Promise<{ id: string }>
+  onUploaded: (id: string) => void
 }
 
 /** 需求變更（409）後改選項目的內容。 */
@@ -88,6 +110,7 @@ export interface UploadQueueStore {
   subscribe(listener: () => void): () => void
   subscribeUploaded(listener: UploadedListener): () => void
   enqueue(item: UploadItem): void
+  enqueueFollowUp(item: FollowUpUploadItem): void
   /** 手動重送：沿用同一份請求（同冪等鍵、同檔）。 */
   resend(localId: string): void
   /** 捨棄：中止進行中的請求並釋放預覽。 */

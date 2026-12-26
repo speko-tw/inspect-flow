@@ -80,7 +80,8 @@ export const MAX_CONCURRENT_UPLOADS = 2
 /** 一筆照片的內部紀錄；檔案只在這裡，公開檢視（`entry`）不含檔案。 */
 interface Slot {
   entry: UploadEntry
-  request: UploadRequest
+  request: UploadRequest | null
+  followUp?: import('./types').FollowUpUploadItem
   controller: AbortController | null
   /** 因暫停而失敗：重新登入（同一人）時自動續傳。 */
   resumeOnLogin: boolean
@@ -214,6 +215,18 @@ export function createUploadQueueStore(
             throw new DOMException('Aborted', 'AbortError')
           if (who === 'session') throw new HeldError(SESSION_MESSAGE)
           if (who === 'mismatch') throw new HeldError(USER_CHANGED_MESSAGE)
+          if (record.followUp) {
+            return record.followUp.send(controller.signal, async () => {
+              // JPEG 處理可能耗時；傳送前再確認，避免這段期間換了帳號。
+              if (held) throw new HeldError(heldMessage)
+              const identity = checkIdentity()
+              const who = identity ? await identity : 'ok'
+              controller.signal.throwIfAborted()
+              if (who === 'session') throw new HeldError(SESSION_MESSAGE)
+              if (who === 'mismatch') throw new HeldError(USER_CHANGED_MESSAGE)
+            })
+          }
+          if (!request) throw new Error('upload request is missing')
           return uploadPhoto(entry.taskId, request, controller.signal)
         },
         {
@@ -233,6 +246,7 @@ export function createUploadQueueStore(
       if (controller.signal.aborted) return
       if (result.ok) {
         const done = records.get(localId)?.entry
+        record.followUp?.onUploaded(result.value.id)
         drop(localId)
         if (done) {
           for (const listener of Array.from(uploadedListeners)) listener(done)
@@ -421,6 +435,39 @@ export function createUploadQueueStore(
       publish()
       schedule(localId)
     },
+    enqueueFollowUp(item) {
+      const localId = item.key
+      if (closed || records.has(localId)) return
+      // 改善照片不屬於一般照片的改選項目流程；空 itemId 不冒充檢查表。
+      const target = {
+        itemId: '',
+        pointIds: [item.pointId],
+        overview: false,
+      }
+      records.set(localId, {
+        request: null,
+        followUp: item,
+        controller: null,
+        resumeOnLogin: false,
+        entry: {
+          localId,
+          taskId: item.taskId,
+          taskLabel: item.taskLabel ?? '',
+          itemTitle: item.itemTitle,
+          targetText: '改善後照片',
+          caption: '',
+          previewUrl: item.previewUrl,
+          status: 'waiting',
+          retry: 0,
+          message: '',
+          target,
+          origin: target,
+          deficiencyId: item.deficiencyId,
+        },
+      })
+      publish()
+      schedule(localId)
+    },
     resend(localId) {
       // 後端明確拒絕的照片重送也不會被收，只能捨棄（或改選項目）。
       if (records.get(localId)?.entry.status === 'rejected') return
@@ -442,7 +489,8 @@ export function createUploadQueueStore(
         !record ||
         // 只有後端明確拒絕（沒建立任何紀錄）的才能換鍵；failed 可能
         // 已在伺服器建立，換鍵會重複。
-        record.entry.status !== 'rejected'
+        record.entry.status !== 'rejected' ||
+        !record.request
       ) {
         return false
       }

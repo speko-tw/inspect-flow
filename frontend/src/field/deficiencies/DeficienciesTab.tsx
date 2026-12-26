@@ -1,0 +1,222 @@
+import {
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react'
+import { Button, EmptyState } from '../../components'
+import { deficienciesApi, type DeficiencyOut } from '../../sheets'
+import { Notice } from '../../ui/Notice'
+import { DeficiencyCard } from './DeficiencyCard'
+import { FollowUpDialog } from './FollowUpDialog'
+import { STATE_LABELS, sortDeficiencies } from './copy'
+import { bindDraftOwner, draftKey } from './drafts'
+import type {
+  DeficiencyPhoto,
+  DeficiencyPhotoQueue,
+  DeficiencySheet,
+  InitialPhoto,
+} from './types'
+import { useDeficiencyPhotoQueue } from './usePhotoQueue'
+import './deficiencies.css'
+
+/** 現場 T33、內業 T23 使用同一元件；照片與上傳生命週期由單頁共用層負責。 */
+export interface DeficienciesTabProps {
+  sheet: DeficiencySheet
+  userId: string
+  initialPhotos?: readonly InitialPhoto[]
+  photoQueue?: DeficiencyPhotoQueue
+  /** 登記成功後通知單頁更新缺失統計。 */
+  onChanged?: () => void
+  /** 新增另一處畫面可依 R74 後續補，由單頁提供入口。 */
+  onAddPlace?: () => void
+}
+
+const NO_PHOTOS: readonly DeficiencyPhoto[] = []
+const emptySnapshot = () => NO_PHOTOS
+const noopSubscribe = () => () => {}
+
+/** 以登入者與查驗單切開畫面狀態，載入競態不會露出上一張單的缺失。 */
+export function DeficienciesTab(props: DeficienciesTabProps) {
+  const queue = useDeficiencyPhotoQueue(props.userId, props.sheet.name)
+  return (
+    <TabContent
+      key={`${props.userId}:${props.sheet.id}`}
+      {...props}
+      photoQueue={props.photoQueue ?? queue}
+    />
+  )
+}
+
+function TabContent({
+  sheet,
+  userId,
+  initialPhotos,
+  photoQueue,
+  onChanged,
+  onAddPlace,
+}: DeficienciesTabProps) {
+  const [items, setItems] = useState<DeficiencyOut[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [notice, setNotice] = useState('')
+  const photos = useSyncExternalStore(
+    photoQueue?.subscribe ?? noopSubscribe,
+    photoQueue?.getSnapshot ?? emptySnapshot,
+  )
+  useLayoutEffect(() => bindDraftOwner(userId), [userId])
+  useEffect(() => {
+    let active = true
+    deficienciesApi.list(sheet.id).then(
+      (response) => {
+        if (!active) return
+        setItems(response.items)
+        setLoading(false)
+        setError(false)
+      },
+      () => {
+        if (!active) return
+        setLoading(false)
+        setError(true)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [sheet.id, sheet.status, sheet.project_lifecycle_state, retry])
+
+  const writable =
+    !loading &&
+    !error &&
+    sheet.status === 'COMPLETED' &&
+    sheet.project_lifecycle_state === 'ACTIVE'
+  const orderedPoints = [...sheet.points].sort(
+    (a, b) => a.sequence - b.sequence,
+  )
+  const sorted = sortDeficiencies(
+    items,
+    orderedPoints.map((point) => point.point_id),
+  )
+  const current = items.find((item) => item.id === selected)
+  function title(item: DeficiencyOut) {
+    const point = sheet.points.find(
+      (point) => point.point_id === item.point_id,
+    )
+    const multiple =
+      items.filter((other) => other.point_id === item.point_id).length > 1
+    const place = multiple ? `（第 ${item.seq} 處）` : ''
+    return `#${point?.sequence ?? '—'} ${point?.title || '檢查項目'}${place}`
+  }
+  // 不以結果數量推斷角色；新增入口同樣由 API 的 allowed_actions 控制。
+  const canAdd =
+    writable &&
+    items.some((item) => item.allowed_actions.includes('add_place'))
+
+  return (
+    <section className="deficiencies-tab" aria-label="缺失與處置">
+      <header className="deficiencies-heading">
+        <h2>缺失與處置</h2>
+        {canAdd && onAddPlace && (
+          <Button type="button" onClick={onAddPlace}>
+            新增另一處缺失
+          </Button>
+        )}
+      </header>
+      {notice && (
+        <Notice focusResult requestKey={notice}>
+          {notice}
+        </Notice>
+      )}
+      {sheet.project_lifecycle_state !== 'ACTIVE' && (
+        <Notice variant="info" autoReveal={false}>
+          {sheet.project_lifecycle_state === 'CLOSED'
+            ? '專案已結案，缺失與處置僅供查看，無法登記處置。'
+            : '專案已封存，缺失與處置僅供查看，無法登記處置。'}
+        </Notice>
+      )}
+      {loading ? (
+        <EmptyState kind="loading" subject="缺失與處置" />
+      ) : error ? (
+        <EmptyState
+          kind="error"
+          subject="缺失與處置"
+          description="請稍後重試；尚未送出的處置內容仍保留。"
+          action={{
+            label: '重新載入',
+            onClick: () => {
+              setLoading(true)
+              setRetry((value) => value + 1)
+            },
+          }}
+        />
+      ) : sheet.status !== 'COMPLETED' ? (
+        <EmptyState
+          kind="empty"
+          subject="缺失"
+          title="完成查驗後，不符合的項目會在這裡登記處置。"
+        />
+      ) : !sorted.length ? (
+        <EmptyState kind="empty" subject="缺失" title="沒有缺失。" />
+      ) : (
+        <div className="deficiency-cards">
+          {sorted.map((item) => (
+            <DeficiencyCard
+              key={item.id}
+              sheetId={sheet.id}
+              deficiency={item}
+              title={title(item)}
+              writable={writable}
+              photos={initialPhotos?.filter((photo) =>
+                photo.pointIds.includes(item.point_id),
+              )}
+              onRegister={() => {
+                setNotice('')
+                setSelected(item.id)
+              }}
+            />
+          ))}
+        </div>
+      )}
+      {current && writable && (
+        <FollowUpDialog
+          key={current.id}
+          sheetId={sheet.id}
+          deficiency={current}
+          title={title(current)}
+          inspectionType={sheet.inspection_type}
+          storageKey={draftKey(userId, sheet.id, current.id)}
+          photos={photos.filter(
+            (photo) =>
+              photo.sheetId === sheet.id && photo.deficiencyId === current.id,
+          )}
+          queue={photoQueue}
+          writable={writable}
+          onClose={() => setSelected(null)}
+          onSaved={(record) => {
+            setItems((before) =>
+              before.map((item) =>
+                item.id === current.id
+                  ? {
+                      ...item,
+                      state: record.state,
+                      follow_ups: [
+                        record,
+                        ...item.follow_ups.filter(
+                          (existing) => existing.id !== record.id,
+                        ),
+                      ],
+                    }
+                  : item,
+              ),
+            )
+            setSelected(null)
+            setNotice(`已登記：${STATE_LABELS[record.state]}`)
+            onChanged?.()
+          }}
+        />
+      )}
+    </section>
+  )
+}
