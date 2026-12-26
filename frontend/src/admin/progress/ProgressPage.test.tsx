@@ -134,18 +134,18 @@ function page(
             <>
               <p>其他頁面</p>
               <BrowserBack />
-              <Link to={`/projects/${projectId}/progress?status=PENDING`}>
+              <Link to={`/projects/${projectId}/sheets?status=PENDING`}>
                 返回進度
               </Link>
             </>
           }
         />
         <Route
-          path="/projects/:projectId/progress"
+          path="/projects/:projectId/sheets"
           element={<ProgressPage viewerPermissions={viewerPermissions} />}
         />
         <Route
-          path="/projects/:projectId/progress/tasks/:taskId"
+          path="/projects/:projectId/sheets/:sheetId"
           element={<ProgressPage viewerPermissions={viewerPermissions} />}
         />
       </Routes>
@@ -177,7 +177,7 @@ beforeEach(() => {
 })
 
 it('keeps filter focus and reloads when returning to the list directly', async () => {
-  page(`/projects/${projectId}/progress`)
+  page(`/projects/${projectId}/sheets`)
   const pending = await screen.findByRole('button', { name: '待開始 1' })
   pending.focus()
   fireEvent.click(pending)
@@ -196,7 +196,7 @@ it('keeps filter focus and reloads when returning to the list directly', async (
 })
 
 it('refetches when browser Back revisits a consumed detail return entry', async () => {
-  page(`/projects/${projectId}/progress`)
+  page(`/projects/${projectId}/sheets`)
   fireEvent.click(await screen.findByRole('link', { name: /表面檢查等 2 項/ }))
   await screen.findByRole('heading', { name: '任務詳情' })
   fireEvent.click(screen.getByRole('link', { name: '返回進度' }))
@@ -212,7 +212,7 @@ it('refetches when browser Back revisits a consumed detail return entry', async 
 })
 
 it('refetches after leaving detail through the header', async () => {
-  page(`/projects/${projectId}/progress?status=PENDING`)
+  page(`/projects/${projectId}/sheets?status=PENDING`)
   fireEvent.click(
     await screen.findByRole('link', {
       name: /表面檢查等 2 項/,
@@ -225,7 +225,7 @@ it('refetches after leaving detail through the header', async () => {
 })
 
 it('does not mark a modified card click as a detail return', async () => {
-  page(`/projects/${projectId}/progress?status=PENDING`)
+  page(`/projects/${projectId}/sheets?status=PENDING`)
   const card = await screen.findByRole('link', {
     name: /表面檢查等 2 項/,
   })
@@ -240,7 +240,7 @@ it('uses the saved task name before the item summary', async () => {
   const renamed = { ...task(), name: '自訂巡檢任務' }
   mocks.list.mockResolvedValueOnce({ items: [renamed], next_cursor: null })
   mocks.detail.mockResolvedValueOnce(renamed)
-  page(`/projects/${projectId}/progress`)
+  page(`/projects/${projectId}/sheets`)
   const card = await screen.findByRole('link', { name: /自訂巡檢任務/ })
   expect(card).not.toHaveTextContent('表面檢查等 2 項')
   fireEvent.click(card)
@@ -252,7 +252,7 @@ it('uses the saved task name before the item summary', async () => {
 })
 
 it('shows six available status filters and a single keyboard reachable card', async () => {
-  page(`/projects/${projectId}/progress?status=reinspection`)
+  page(`/projects/${projectId}/sheets?status=reinspection`)
   const current = await screen.findByRole('button', { name: '待重查 1' })
   expect(current).toHaveAttribute('aria-pressed', 'true')
   // IP-R35／UDS-R34：與「我的任務」同一套切換按鈕，不再是帶底線的連結。
@@ -271,7 +271,7 @@ it('shows six available status filters and a single keyboard reachable card', as
   expect(card.querySelector('.badge')?.parentElement).toBe(card)
   expect(card).toHaveAttribute(
     'href',
-    `/projects/${projectId}/progress/tasks/${taskId}` + '?status=reinspection',
+    `/projects/${projectId}/sheets/${taskId}` + '?status=reinspection',
   )
   expect(card).toHaveTextContent('未填地點')
   expect(card).toHaveTextContent('未指派')
@@ -282,7 +282,7 @@ it.each([
   ['project engineer', ['inspection_task.read', 'inspection_task.dispatch']],
   ['Admin effective permissions', ['inspection_task.dispatch']],
 ])('shows the draft filter to %s', async (_role, viewerPermissions) => {
-  page(`/projects/${projectId}/progress?status=DRAFT`, viewerPermissions)
+  page(`/projects/${projectId}/sheets?status=DRAFT`, viewerPermissions)
   const group = await screen.findByRole('group', { name: '任務狀態' })
   expect(
     within(group).getByRole('button', { name: '草稿 0' }),
@@ -296,7 +296,7 @@ it.each([
 ])(
   'hides draft filter and normalizes a draft URL for a %s',
   async (_role, viewerPermissions) => {
-    page(`/projects/${projectId}/progress?status=DRAFT`, viewerPermissions)
+    page(`/projects/${projectId}/sheets?status=DRAFT`, viewerPermissions)
     const group = await screen.findByRole('group', { name: '任務狀態' })
     expect(within(group).queryByRole('button', { name: /草稿/ })).toBeNull()
     expect(
@@ -307,7 +307,7 @@ it.each([
 )
 
 it('treats an unknown URL filter as all without hiding the list', async () => {
-  page(`/projects/${projectId}/progress?status=BOGUS`)
+  page(`/projects/${projectId}/sheets?status=BOGUS`)
   expect(
     await screen.findByRole('button', { name: '全部 1' }),
   ).toHaveAttribute('aria-pressed', 'true')
@@ -321,7 +321,7 @@ it('treats an unknown URL filter as all without hiding the list', async () => {
 
 it('keeps cards visible when summary counts fail', async () => {
   mocks.summary.mockRejectedValueOnce(new Error('network'))
-  page(`/projects/${projectId}/progress?status=CANCELLED`)
+  page(`/projects/${projectId}/sheets?status=CANCELLED`)
   expect(
     await screen.findByRole('link', {
       name: /表面檢查等 2 項/,
@@ -337,7 +337,7 @@ it('沒有計畫欄位的查驗單仍可顯示進度與詳情', async () => {
   delete sheet.plan_id
   mocks.list.mockResolvedValueOnce({ items: [sheet], next_cursor: null })
   mocks.detail.mockResolvedValueOnce(sheet)
-  page(`/projects/${projectId}/progress?status=PENDING`)
+  page(`/projects/${projectId}/sheets?status=PENDING`)
   const card = await screen.findByRole('link', { name: /表面檢查等 2 項/ })
   expect(card).not.toHaveTextContent('計畫')
   fireEvent.click(card)
@@ -352,7 +352,7 @@ it('does not render a task from a different project', async () => {
     ...task(),
     project_id: 'another-project',
   })
-  page(`/projects/${projectId}/progress/tasks/${taskId}`)
+  page(`/projects/${projectId}/sheets/${taskId}`)
   expect(
     await screen.findByRole('heading', {
       name: '找不到這筆任務',
@@ -367,7 +367,7 @@ it.each([404, 422])(
     mocks.detail.mockRejectedValueOnce(
       new ManagementApiError(status, 'resource.not_found'),
     )
-    page(`/projects/${projectId}/progress/tasks/${taskId}`)
+    page(`/projects/${projectId}/sheets/${taskId}`)
     expect(
       await screen.findByRole('heading', { name: '找不到這筆任務' }),
     ).toHaveProperty('tagName', 'H2')
@@ -379,7 +379,7 @@ it('renders a forbidden task with a section heading', async () => {
   mocks.detail.mockRejectedValueOnce(
     new ManagementApiError(403, 'permission.denied'),
   )
-  page(`/projects/${projectId}/progress/tasks/${taskId}`)
+  page(`/projects/${projectId}/sheets/${taskId}`)
   expect(
     await screen.findByRole('heading', { name: '無權限' }),
   ).toHaveProperty('tagName', 'H2')
@@ -388,7 +388,7 @@ it('renders a forbidden task with a section heading', async () => {
 
 it('shows an empty-state message when the selected filter has no tasks', async () => {
   mocks.list.mockResolvedValueOnce({ items: [], next_cursor: null })
-  page(`/projects/${projectId}/progress?status=CANCELLED`)
+  page(`/projects/${projectId}/sheets?status=CANCELLED`)
   expect(await screen.findByText('這個狀態目前沒有任務。')).toBeVisible()
 })
 
@@ -402,7 +402,7 @@ it('restores multiple loaded pages and the scroll position after task detail', a
   mocks.list
     .mockResolvedValueOnce({ items: [task()], next_cursor: 'next-page' })
     .mockResolvedValueOnce({ items: [second], next_cursor: null })
-  page(`/projects/${projectId}/progress?status=PENDING`)
+  page(`/projects/${projectId}/sheets?status=PENDING`)
   fireEvent.click(await screen.findByRole('button', { name: '載入更多' }))
   expect(await screen.findByRole('link', { name: /鋼筋檢查/ })).toBeVisible()
 
@@ -430,7 +430,7 @@ it.each([false, true])(
         cardsAtScroll.push(document.querySelectorAll('.progress-card').length)
       }),
     )
-    page(`/projects/${projectId}/progress`, ['inspection_task.read'], strict)
+    page(`/projects/${projectId}/sheets`, ['inspection_task.read'], strict)
     const card = await screen.findByRole('link', { name: /表面檢查等 2 項/ })
     const reads = mocks.list.mock.calls.length
     Object.defineProperty(window, 'scrollY', {
@@ -452,7 +452,7 @@ it.each([false, true])(
 )
 
 it('clears saved progress pages when the user signs out', async () => {
-  page(`/projects/${projectId}/progress`)
+  page(`/projects/${projectId}/sheets`)
   fireEvent.click(await screen.findByRole('link', { name: /表面檢查等 2 項/ }))
   await screen.findByRole('heading', { name: '任務詳情' })
   markSignedOut()
@@ -470,7 +470,7 @@ it('preserves loaded cards after a load more error and retries the cursor', asyn
     })
     .mockRejectedValueOnce(new Error('network'))
     .mockResolvedValueOnce({ items: [], next_cursor: null })
-  page(`/projects/${projectId}/progress?status=COMPLETED`)
+  page(`/projects/${projectId}/sheets?status=COMPLETED`)
   fireEvent.click(
     await screen.findByRole('button', {
       name: '載入更多',
@@ -492,7 +492,7 @@ it('preserves loaded cards after a load more error and retries the cursor', asyn
 })
 
 it('returns to the saved filter and cards after opening read only detail', async () => {
-  page(`/projects/${projectId}/progress?status=PENDING`)
+  page(`/projects/${projectId}/sheets?status=PENDING`)
   fireEvent.click(
     await screen.findByRole('link', {
       name: /表面檢查等 2 項/,
@@ -533,7 +533,7 @@ it.each([
   mocks.list.mockResolvedValue({ items: [value], next_cursor: null })
   mocks.detail.mockResolvedValue(value)
   mocks.summary.mockResolvedValue(summary())
-  page(`/projects/${projectId}/progress?status=PENDING`)
+  page(`/projects/${projectId}/sheets?status=PENDING`)
   fireEvent.click(await screen.findByRole('link', { name: /表面檢查等 2 項/ }))
   const detail = await screen.findByRole('heading', { name: '任務詳情' })
   expect(detail).toBeVisible()
@@ -564,7 +564,7 @@ it.each([
   mocks.list.mockResolvedValue({ items: [value], next_cursor: null })
   mocks.detail.mockResolvedValue(value)
   mocks.summary.mockResolvedValue(summary())
-  page(`/projects/${projectId}/progress?status=COMPLETED`)
+  page(`/projects/${projectId}/sheets?status=COMPLETED`)
   fireEvent.click(await screen.findByRole('link', { name: /表面檢查等 2 項/ }))
   await screen.findByRole('heading', { name: '任務詳情' })
   expect(screen.getByText(name, { exact: true })).toBeInTheDocument()
@@ -586,7 +586,7 @@ it('有開始者識別但姓名缺漏時不冒稱尚未開始', async () => {
   mocks.list.mockResolvedValue({ items: [value], next_cursor: null })
   mocks.detail.mockResolvedValue(value)
   mocks.summary.mockResolvedValue(summary())
-  page(`/projects/${projectId}/progress?status=PENDING`)
+  page(`/projects/${projectId}/sheets?status=PENDING`)
   fireEvent.click(await screen.findByRole('link', { name: /表面檢查等 2 項/ }))
   await screen.findByRole('heading', { name: '任務詳情' })
   expect(screen.getAllByText('姓名未留存')).toHaveLength(2)
@@ -607,7 +607,7 @@ it.each(['COMPLETED', 'CANCELLED', 'PENDING'] as const)(
     }
     mocks.list.mockResolvedValue({ items: [value], next_cursor: null })
     mocks.detail.mockResolvedValue(value)
-    page(`/projects/${projectId}/progress/tasks/${taskId}?status=${status}`)
+    page(`/projects/${projectId}/sheets/${taskId}?status=${status}`)
     const warning = status === 'PENDING'
     expect(
       (
@@ -622,7 +622,7 @@ it.each(['COMPLETED', 'CANCELLED', 'PENDING'] as const)(
 
 it('數字初載失敗不搶焦點，主動重試同文失敗每次都聚焦', async () => {
   mocks.summary.mockRejectedValue(new Error('network'))
-  page(`/projects/${projectId}/progress`)
+  page(`/projects/${projectId}/sheets`)
   const initial = await screen.findByRole('alert')
   expect(initial).not.toHaveFocus()
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -640,7 +640,7 @@ it('手動失敗後 A→B→A 的自動載入不沿用手動身分或搶走篩�
       ? new Promise(() => undefined)
       : Promise.reject(new Error('DEMO offline')),
   )
-  page(`/projects/${projectId}/progress`)
+  page(`/projects/${projectId}/sheets`)
   expect(await screen.findByRole('alert')).not.toHaveFocus()
   fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
   await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
@@ -677,7 +677,7 @@ it.each(['CLOSED', 'ARCHIVED'] as const)(
     mocks.list.mockResolvedValueOnce({ items: [sheet], next_cursor: null })
     mocks.detail.mockResolvedValueOnce(sheet)
     page(
-      `/projects/${projectId}/progress/tasks/${taskId}`,
+      `/projects/${projectId}/sheets/${taskId}`,
       undefined,
       false,
       lifecycle,

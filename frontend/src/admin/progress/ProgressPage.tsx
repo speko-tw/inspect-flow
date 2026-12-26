@@ -112,7 +112,7 @@ export default function ProgressPage({
 }: {
   viewerPermissions: string[]
 }) {
-  const { projectId = '', taskId } = useParams()
+  const { projectId = '', sheetId: taskId } = useParams()
   const location = useLocation()
   // IP-R09：DRAFT 只對同專案工程師以上與 Admin 可見。
   const canViewDrafts = viewerPermissions.includes('inspection_task.dispatch')
@@ -301,7 +301,7 @@ function ProgressList({
           count: filterCount(summary, id) ?? undefined,
         }))}
         onChange={(id) =>
-          navigate(`${base}/progress${id === 'all' ? '' : `?status=${id}`}`, {
+          navigate(`${base}/sheets${id === 'all' ? '' : `?status=${id}`}`, {
             replace: true,
           })
         }
@@ -332,7 +332,7 @@ function ProgressList({
             ? '還沒有查核任務，請到查核計畫新增。'
             : '這個狀態目前沒有任務。'}{' '}
           {filter === 'all' && canViewPlanning && (
-            <Link to={`${base}/planning`}>前往查核計畫</Link>
+            <Link to={`${base}/sheets/planning`}>前往查核計畫</Link>
           )}
         </p>
       )}
@@ -341,7 +341,7 @@ function ProgressList({
           {state.items.map((task) => (
             <li key={task.id}>
               <Link
-                to={`${base}/progress/tasks/${task.id}${
+                to={`${base}/sheets/${task.id}${
                   filter === 'all' ? '' : `?status=${filter}`
                 }`}
                 className="progress-card"
@@ -451,7 +451,7 @@ function ProgressDetail({
   const [detailRetryKey, setDetailRetryKey] = useState('')
   const detailManualPending = useRef('')
   const base = `/projects/${projectId}`
-  const back = `${base}/progress${filter === 'all' ? '' : `?status=${filter}`}`
+  const back = `${base}/sheets${filter === 'all' ? '' : `?status=${filter}`}`
   const lifecycleState = useProjectLifecycleState()
   const { user } = useCurrentUser()
   const key = `${user.id}:${projectId}:${filter}`
@@ -608,7 +608,7 @@ function ProgressDetail({
             ))}
           </ul>
           {canViewPlanning && (
-            <Link to={`${base}/planning`}>前往查核計畫</Link>
+            <Link to={`${base}/sheets/planning`}>前往查核計畫</Link>
           )}
         </>
       )}
