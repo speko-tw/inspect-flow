@@ -10,11 +10,32 @@ import { exampleDefaults, exampleReport, exampleTemplates } from './examples'
 const today = '2026-12-26'
 
 describe('F4 登記確認', () => {
+  it('被取代的舊版不能事後補登送出', () => {
+    render(
+      <ReportDeliveryPanel
+        report={{ ...exampleReport, lifecycle: 'SUPERSEDED_UNSENT' }}
+        canManage
+        onRegister={vi.fn()}
+        historyHref="#history"
+      />,
+    )
+    expect(
+      screen.queryByRole('button', { name: '登記送出' }),
+    ).not.toBeInTheDocument()
+  })
+
   it('送出用預設台北日期，取消不寫入', async () => {
     const save = vi.fn().mockResolvedValue(undefined)
     const cancel = vi.fn()
-    render(<ReportEventDialog action="sent" report={exampleReport}
-      today={today} onSave={save} onCancel={cancel} />)
+    render(
+      <ReportEventDialog
+        action="sent"
+        report={exampleReport}
+        today={today}
+        onSave={save}
+        onCancel={cancel}
+      />,
+    )
     await userEvent.click(screen.getByText('取消'))
     expect(cancel).toHaveBeenCalledOnce()
     expect(save).not.toHaveBeenCalled()
@@ -22,45 +43,72 @@ describe('F4 登記確認', () => {
     expect(save).toHaveBeenCalledWith({ kind: 'SENT', occurred_on: today })
   })
 
-  it.each(['2026-12-21', '2026-12-27', ''])
-  ('日期 %s 不在核發日至今天之間，不寫入', async date => {
-    const save = vi.fn()
-    render(<ReportEventDialog action="sent" report={exampleReport}
-      today={today} onSave={save} onCancel={vi.fn()} />)
-    fireEvent.change(screen.getByLabelText(/送出日期/),
-      { target: { value: date } })
-    await userEvent.click(screen.getByText('確認登記'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('之間的日期')
-    expect(save).not.toHaveBeenCalled()
-  })
+  it.each(['2026-12-21', '2026-12-27', ''])(
+    '日期 %s 不在核發日至今天之間，不寫入',
+    async (date) => {
+      const save = vi.fn()
+      render(
+        <ReportEventDialog
+          action="sent"
+          report={exampleReport}
+          today={today}
+          onSave={save}
+          onCancel={vi.fn()}
+        />,
+      )
+      fireEvent.change(screen.getByLabelText(/送出日期/), {
+        target: { value: date },
+      })
+      await userEvent.click(screen.getByText('確認登記'))
+      expect(await screen.findByRole('alert')).toHaveTextContent('之間的日期')
+      expect(save).not.toHaveBeenCalled()
+    },
+  )
 
   it('不接受必填原因；回覆不得早於送出日', async () => {
     const save = vi.fn().mockResolvedValue(undefined)
-    render(<ReportEventDialog action="response"
-      report={{ ...exampleReport, sent_on: '2026-12-25' }}
-      today={today} onSave={save} onCancel={vi.fn()} />)
+    render(
+      <ReportEventDialog
+        action="response"
+        report={{ ...exampleReport, sent_on: '2026-12-25' }}
+        today={today}
+        onSave={save}
+        onCancel={vi.fn()}
+      />,
+    )
     await userEvent.click(screen.getByLabelText('業主不接受查驗'))
     await userEvent.click(screen.getByText('確認登記'))
     expect(save).not.toHaveBeenCalled()
     expect(await screen.findByRole('alert')).toHaveTextContent('請填寫原因')
-    fireEvent.change(screen.getByLabelText('原因（必填）'),
-      { target: { value: '少了位置圖' } })
-    fireEvent.change(screen.getByLabelText(/回覆日期/),
-      { target: { value: '2026-12-24' } })
+    fireEvent.change(screen.getByLabelText('原因（必填）'), {
+      target: { value: '少了位置圖' },
+    })
+    fireEvent.change(screen.getByLabelText(/回覆日期/), {
+      target: { value: '2026-12-24' },
+    })
     await userEvent.click(screen.getByText('確認登記'))
     expect(save).not.toHaveBeenCalled()
-    fireEvent.change(screen.getByLabelText(/回覆日期/),
-      { target: { value: today } })
+    fireEvent.change(screen.getByLabelText(/回覆日期/), {
+      target: { value: today },
+    })
     await userEvent.click(screen.getByText('確認登記'))
-    expect(save).toHaveBeenCalledWith({ kind: 'OWNER_REJECTED',
-      occurred_on: today, note: '少了位置圖' })
+    expect(save).toHaveBeenCalledWith({
+      kind: 'OWNER_REJECTED',
+      occurred_on: today,
+      note: '少了位置圖',
+    })
   })
 
   it('接受只需選項及確認；錯誤留在原框並提供最新送出連結', async () => {
-    render(<ReportEventDialog action="response"
-      report={{ ...exampleReport, sent_on: '2026-12-25' }}
-      today={today} onSave={vi.fn().mockRejectedValue(
-        new Error('NOT_LATEST_SENT'))} onCancel={vi.fn()} />)
+    render(
+      <ReportEventDialog
+        action="response"
+        report={{ ...exampleReport, sent_on: '2026-12-25' }}
+        today={today}
+        onSave={vi.fn().mockRejectedValue(new Error('NOT_LATEST_SENT'))}
+        onCancel={vi.fn()}
+      />,
+    )
     await userEvent.click(screen.getByLabelText('業主接受查驗'))
     await userEvent.click(screen.getByText('確認登記'))
     expect(await screen.findByRole('alert')).toHaveTextContent('最新那份')
@@ -70,79 +118,163 @@ describe('F4 登記確認', () => {
 
   it('紙本退回先說明版次後果；意見選填且防止重複送出', async () => {
     let finish!: () => void
-    const save = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
-    render(<ReportEventDialog action="paper"
-      report={{ ...exampleReport, sent_on: '2026-12-25' }}
-      today={today} onSave={save} onCancel={vi.fn()} />)
+    const save = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        }),
+    )
+    render(
+      <ReportEventDialog
+        action="paper"
+        report={{ ...exampleReport, sent_on: '2026-12-25' }}
+        today={today}
+        onSave={save}
+        onCancel={vi.fn()}
+      />,
+    )
     expect(screen.getByText(/新版會變成版次 B/)).toBeVisible()
     await userEvent.dblClick(screen.getByText('確認登記'))
     expect(save).toHaveBeenCalledOnce()
-    expect(save).toHaveBeenCalledWith({ kind: 'PAPER_RETURNED',
-      occurred_on: today })
+    expect(save).toHaveBeenCalledWith({
+      kind: 'PAPER_RETURNED',
+      occurred_on: today,
+    })
     finish()
     await waitFor(() => expect(screen.getByText('確認登記')).toBeEnabled())
   })
 
   it('非經理沒有寫入入口；不是最近已送出版本只提供連結', () => {
-    const { rerender } = render(<ReportDeliveryPanel report={exampleReport}
-      canManage={false} onRegister={vi.fn()} historyHref="#history" />)
+    const { rerender } = render(
+      <ReportDeliveryPanel
+        report={exampleReport}
+        canManage={false}
+        onRegister={vi.fn()}
+        historyHref="#history"
+      />,
+    )
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
-    rerender(<ReportDeliveryPanel
-      report={{ ...exampleReport, sent_on: '2026-12-25' }}
-      canManage onRegister={vi.fn()} historyHref="#history" />)
+    rerender(
+      <ReportDeliveryPanel
+        report={{ ...exampleReport, sent_on: '2026-12-25' }}
+        canManage
+        onRegister={vi.fn()}
+        historyHref="#history"
+      />,
+    )
     expect(screen.queryByText('登記業主回覆')).not.toBeInTheDocument()
     expect(screen.getByText('請到最新送出的那份登記')).toBeVisible()
   })
 
   it('作廢必填原因，伺服器依附守門錯誤清楚呈現', async () => {
-    const save = vi.fn().mockRejectedValue(
-      new Error('report.void_blocked_by_dependents'))
-    render(<ReportEventVoid event={{ id: 'demo-event', kind: 'SENT',
-      occurred_on: today, note: null, actor_name: '示範經理', voided: false }}
-      canManage onVoid={save} />)
+    const save = vi
+      .fn()
+      .mockRejectedValue(new Error('report.void_blocked_by_dependents'))
+    render(
+      <ReportEventVoid
+        event={{
+          id: 'demo-event',
+          kind: 'SENT',
+          occurred_on: today,
+          note: null,
+          actor_name: '示範經理',
+          voided: false,
+        }}
+        canManage
+        onVoid={save}
+      />,
+    )
     await userEvent.click(screen.getByText('作廢這筆登記'))
     await userEvent.click(screen.getByText('確認作廢'))
     expect(save).not.toHaveBeenCalled()
-    fireEvent.change(screen.getByLabelText('原因（必填）'),
-      { target: { value: '誤登記' } })
+    fireEvent.change(screen.getByLabelText('原因（必填）'), {
+      target: { value: '誤登記' },
+    })
     await userEvent.click(screen.getByText('確認作廢'))
     expect(await screen.findByRole('alert')).toHaveTextContent('請先作廢依附')
   })
 })
 
 describe('F5 專案設定', () => {
+  it('無法定位的一般失敗不錯標成編號錯誤，保留輸入', async () => {
+    render(
+      <ReportDefaultsPanel
+        value={exampleDefaults}
+        templates={exampleTemplates}
+        highestAssigned={0}
+        canManage
+        onSave={vi.fn().mockRejectedValue(new Error('network'))}
+      />,
+    )
+    await userEvent.click(screen.getByText('儲存設定'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('未完成')
+    expect(screen.getByLabelText('編號起始號（選填）')).not.toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+    expect(screen.getByLabelText('編號起始號（選填）')).toHaveValue(100)
+  })
+
   it('可以清除預設樣板，改用系統最新內建版面', async () => {
     const save = vi.fn().mockResolvedValue(undefined)
-    render(<ReportDefaultsPanel value={exampleDefaults}
-      templates={exampleTemplates} highestAssigned={0} canManage
-      onSave={save} />)
-    await userEvent.selectOptions(screen.getByLabelText('預設報告樣板（選填）'), '')
+    render(
+      <ReportDefaultsPanel
+        value={exampleDefaults}
+        templates={exampleTemplates}
+        highestAssigned={0}
+        canManage
+        onSave={save}
+      />,
+    )
+    await userEvent.selectOptions(
+      screen.getByLabelText('預設報告樣板（選填）'),
+      '',
+    )
     await userEvent.click(screen.getByText('儲存設定'))
-    expect(save).toHaveBeenCalledWith({ default_template_id: null,
-      report_number_start: 100 })
+    expect(save).toHaveBeenCalledWith({
+      default_template_id: null,
+      report_number_start: 100,
+    })
   })
 
   it('拒絕低於現值或最高已配發號，合法設定才寫入', async () => {
     const save = vi.fn().mockResolvedValue(undefined)
-    render(<ReportDefaultsPanel value={exampleDefaults}
-      templates={exampleTemplates} highestAssigned={120} canManage
-      onSave={save} />)
-    fireEvent.change(screen.getByLabelText('編號起始號（選填）'),
-      { target: { value: '110' } })
+    render(
+      <ReportDefaultsPanel
+        value={exampleDefaults}
+        templates={exampleTemplates}
+        highestAssigned={120}
+        canManage
+        onSave={save}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('編號起始號（選填）'), {
+      target: { value: '110' },
+    })
     await userEvent.click(screen.getByText('儲存設定'))
     expect(save).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toHaveTextContent('至少為 120')
-    fireEvent.change(screen.getByLabelText('編號起始號（選填）'),
-      { target: { value: '121' } })
+    fireEvent.change(screen.getByLabelText('編號起始號（選填）'), {
+      target: { value: '121' },
+    })
     await userEvent.click(screen.getByText('儲存設定'))
-    expect(save).toHaveBeenCalledWith({ default_template_id: 'demo-template',
-      report_number_start: 121 })
+    expect(save).toHaveBeenCalledWith({
+      default_template_id: 'demo-template',
+      report_number_start: 121,
+    })
     expect(await screen.findByRole('status')).toHaveTextContent('已儲存')
   })
 
   it('不可用預設樣板有退回提示，唯讀者不能提交', () => {
-    render(<ReportDefaultsPanel value={exampleDefaults} templates={[]}
-      highestAssigned={0} canManage={false} onSave={vi.fn()} />)
+    render(
+      <ReportDefaultsPanel
+        value={exampleDefaults}
+        templates={[]}
+        highestAssigned={0}
+        canManage={false}
+        onSave={vi.fn()}
+      />,
+    )
     expect(screen.getByRole('status')).toHaveTextContent('系統最新內建版面')
     expect(screen.getByText('儲存設定').closest('button')).toBeDisabled()
   })

@@ -1,9 +1,6 @@
 /** RPT-R33：登記是事件，不是報告狀態。 */
 export type EventKind =
-  | 'SENT'
-  | 'OWNER_ACCEPTED'
-  | 'OWNER_REJECTED'
-  | 'PAPER_RETURNED'
+  'SENT' | 'OWNER_ACCEPTED' | 'OWNER_REJECTED' | 'PAPER_RETURNED'
 
 /** 登記請求，B2 接線時保持與規格相同的欄位。 */
 export type EventInput = {
@@ -23,7 +20,13 @@ export type DeliveryReport = {
   issued_on: string
   sent_on: string | null
   status: 'ISSUED' | 'SUPERSEDED' | 'DRAFT' | 'PENDING_ISSUE'
-  is_current: boolean
+  lifecycle:
+    | 'CURRENT'
+    | 'SUPERSEDED_SENT'
+    | 'SUPERSEDED_UNSENT'
+    | 'WORKING'
+    | 'GENERATING'
+    | 'CANCELLED'
   is_latest_sent: boolean
   latest_sent_href: string
   owner_response: {
@@ -76,9 +79,10 @@ export function deliveryError(error: unknown): string {
   if (code.includes('already_')) return '這份已經登記過了'
   if (code.includes('event_date_invalid')) return '日期不在可登記範圍內'
   if (code.includes('NOT_CURRENT')) return '只有現行已核發版可以登記送出'
-  if (code.includes('NOT_SENT')) return '請先登記送出，再登記業主回覆或紙本退回'
+  if (code.includes('NOT_SENT'))
+    return '請先登記送出，再登記業主回覆或紙本退回'
   if (code.includes('template_unavailable'))
     return '這份報告樣板已無法使用，請重新選擇'
   if (code.includes('field.invalid')) return '起始號只能往上調，請重新確認'
-  return '登記未完成，請重新載入確認紀錄後再試'
+  return '操作未完成，請重新載入確認資料後再試'
 }

@@ -1,11 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
-import { BottomBar, Button, Card, Field, Input } from '../../../components'
-import { deliveryError, type DefaultTemplate, type ReportDefaults } from './types'
+import {
+  BottomBar,
+  Button,
+  Card,
+  Field,
+  Input,
+  NoBreak,
+} from '../../../components'
+import {
+  deliveryError,
+  type DefaultTemplate,
+  type ReportDefaults,
+} from './types'
 import './delivery.css'
 
 /** F5：專案經理可設定新報告的預設值，不回收已配發號碼。 */
 export function ReportDefaultsPanel({
-  value, templates, highestAssigned, canManage, onSave, onDirtyChange,
+  value,
+  templates,
+  highestAssigned,
+  canManage,
+  onSave,
+  onDirtyChange,
 }: {
   value: ReportDefaults
   templates: DefaultTemplate[]
@@ -20,8 +36,11 @@ export function ReportDefaultsPanel({
   const guard = useRef(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [numberError, setNumberError] = useState('')
+  const [templateError, setTemplateError] = useState('')
   const floor = Math.max(1, highestAssigned, value.report_number_start ?? 1)
-  const dirty = template !== (value.default_template_id ?? '') ||
+  const dirty =
+    template !== (value.default_template_id ?? '') ||
     start !== String(value.report_number_start ?? '')
   useEffect(() => {
     onDirtyChange?.(dirty)
@@ -33,70 +52,158 @@ export function ReportDefaultsPanel({
     window.addEventListener('beforeunload', beforeUnload)
     return () => window.removeEventListener('beforeunload', beforeUnload)
   }, [dirty, onDirtyChange])
-  const unavailable = template &&
-    !templates.some(t => t.id === template && t.available)
-  return <form className="report-delivery" noValidate
-    onSubmit={async e => {
-      e.preventDefault()
-      if (!canManage || guard.current) return
-      setMessage('')
-      setError('')
-      const number = start === '' ? null : Number(start)
-      if ((number === null && floor > 1) || (number !== null &&
-        (!Number.isSafeInteger(number) || number < floor))) {
-        setError(`編號起始號至少為 ${floor}，只能往上調`)
-        document.getElementById('report-start')?.focus()
-        return
-      }
-      if (unavailable) {
-        setError('請重新選擇可用的報告樣板，或選擇系統最新內建版面')
-        return
-      }
-      guard.current = true
-      setBusy(true)
-      try {
-        await onSave({ default_template_id: template || null,
-          report_number_start: number })
-        setMessage('報告設定已儲存')
-      } catch (failure) { setError(deliveryError(failure)) }
-      finally { guard.current = false; setBusy(false) }
-    }}>
-    <Card>
-      <h2>新報告的預設值</h2>
-      <p>新建報告時自動帶入，個別報告仍可更換樣板。</p>
-      <fieldset disabled={!canManage || busy}>
-        <label htmlFor="report-template">預設報告樣板（選填）</label>
-        <select id="report-template" value={template}
-          onChange={e => setTemplate(e.target.value)}>
-          <option value="">系統最新內建版面</option>
-          {unavailable && !templates.some(t => t.id === template) &&
-            <option value={template}>原預設樣板已無法使用</option>}
-          {templates.map(t => <option key={t.id} value={t.id}
-            disabled={!t.available}>
-            {t.name}{!t.available ? '（無使用中版本）' : ''}
-          </option>)}
-        </select>
-        {unavailable && <p role="status">
-          預設樣板已無法使用；新報告會退回系統最新內建版面，建立時會提醒。
-        </p>}
-        <Field id="report-start" label="編號起始號（選填）"
-          hint={`已配發最高序號為 ${highestAssigned}；起始號至少為 ${floor}。
-          只能往上調，不會回收已配發的號碼。`} error={error}>
-          <Input type="number" min={floor} step="1" value={start}
-            onChange={e => setStart(e.target.value)} />
-        </Field>
-      </fieldset>
-      {!canManage && <p>只有專案經理可以修改報告設定。</p>}
-    </Card>
-    <BottomBar>
-      <Button type="button" disabled={busy} onClick={() => {
-        setTemplate(value.default_template_id ?? '')
-        setStart(String(value.report_number_start ?? ''))
-        setError(''); setMessage('')
-      }}>還原</Button>
-      <Button variant="primary" type="submit" loading={busy}
-        disabled={!canManage}>儲存設定</Button>
-    </BottomBar>
-    {message && <p role="status">{message}</p>}
-  </form>
+  const unavailable =
+    template && !templates.some((t) => t.id === template && t.available)
+  return (
+    <form
+      className="report-delivery"
+      noValidate
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (!canManage || guard.current) return
+        setMessage('')
+        setError('')
+        setNumberError('')
+        setTemplateError('')
+        const number = start === '' ? null : Number(start)
+        if (
+          (number === null && floor > 1) ||
+          (number !== null &&
+            (!Number.isSafeInteger(number) || number < floor))
+        ) {
+          setNumberError(`編號起始號至少為 ${floor}，只能往上調`)
+          document.getElementById('report-start')?.focus()
+          return
+        }
+        if (unavailable) {
+          setTemplateError('請重新選擇可用的報告樣板，或選擇系統最新內建版面')
+          document.getElementById('report-template')?.focus()
+          return
+        }
+        guard.current = true
+        setBusy(true)
+        try {
+          await onSave({
+            default_template_id: template || null,
+            report_number_start: number,
+          })
+          setMessage('報告設定已儲存')
+        } catch (failure) {
+          const text = deliveryError(failure)
+          if (
+            failure instanceof Error &&
+            failure.message.includes('template_unavailable')
+          ) {
+            setTemplateError(text)
+            document.getElementById('report-template')?.focus()
+          } else if (
+            failure instanceof Error &&
+            failure.message.includes('field.invalid')
+          ) {
+            setNumberError(text)
+            document.getElementById('report-start')?.focus()
+          } else {
+            setError(text)
+          }
+        } finally {
+          guard.current = false
+          setBusy(false)
+        }
+      }}
+    >
+      <Card>
+        <h2>新報告的預設值</h2>
+        <p>新建報告時自動帶入，個別報告仍可更換樣板。</p>
+        <fieldset disabled={!canManage || busy}>
+          <label htmlFor="report-template">預設報告樣板（選填）</label>
+          <select
+            id="report-template"
+            value={template}
+            aria-invalid={!!templateError}
+            aria-describedby={
+              templateError ? 'report-template-error' : undefined
+            }
+            onChange={(e) => setTemplate(e.target.value)}
+          >
+            <option value="">系統最新內建版面</option>
+            {unavailable && !templates.some((t) => t.id === template) && (
+              <option value={template}>原預設樣板已無法使用</option>
+            )}
+            {templates.map((t) => (
+              <option key={t.id} value={t.id} disabled={!t.available}>
+                {t.name}
+                {!t.available ? '（無使用中版本）' : ''}
+              </option>
+            ))}
+          </select>
+          {templateError && (
+            <p id="report-template-error" role="alert">
+              {templateError}
+            </p>
+          )}
+          {unavailable && (
+            <p role="status">
+              原預設樣板無法使用。
+              <span className="delivery-hint-line">
+                新報告改用系統最新內建版面，建立時會提醒。
+              </span>
+            </p>
+          )}
+          <Field
+            id="report-start"
+            label="編號起始號（選填）"
+            hint={
+              <>
+                <span className="delivery-hint-line">
+                  已配發最高序號：<NoBreak>{highestAssigned}</NoBreak>
+                </span>
+                <span className="delivery-hint-line">
+                  起始號至少 <NoBreak>{floor}</NoBreak>，只能往上調。
+                </span>
+                <span className="delivery-hint-line">
+                  不回收已配發的號碼。
+                </span>
+              </>
+            }
+            error={numberError}
+          >
+            <Input
+              type="number"
+              min={floor}
+              step="1"
+              value={start}
+              onChange={(e) => setStart(e.target.value)}
+            />
+          </Field>
+        </fieldset>
+        {!canManage && <p>只有專案經理可以修改報告設定。</p>}
+      </Card>
+      {error && <p role="alert">{error}</p>}
+      <BottomBar>
+        <Button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setTemplate(value.default_template_id ?? '')
+            setStart(String(value.report_number_start ?? ''))
+            setError('')
+            setNumberError('')
+            setTemplateError('')
+            setMessage('')
+          }}
+        >
+          還原
+        </Button>
+        <Button
+          variant="primary"
+          type="submit"
+          loading={busy}
+          disabled={!canManage}
+        >
+          儲存設定
+        </Button>
+      </BottomBar>
+      {message && <p role="status">{message}</p>}
+    </form>
+  )
 }
