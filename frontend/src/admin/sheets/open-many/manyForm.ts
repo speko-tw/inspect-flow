@@ -1,0 +1,127 @@
+import type { OpenRow } from '../../../sheets'
+import { openRow, validate, type OpenForm } from '../open/openForm'
+
+/** 一次最多開的張數（SHT-R21、AC20）。 */
+export const MAX_SHEETS = 50
+
+/** 表格的一列。派給與檢查表為 null 時「沿用」共用設定。 */
+export type ManyRow = {
+  /** 只給畫面當 key，不送出。 */
+  id: string
+  name: string
+  zone_ids: string[]
+  /** 進料：送貨單號；施工、測試：批次（空字串＝不指定）。 */
+  tag: string
+  assignee_id: string | null
+  checklist_id: string | null
+  received_qty: string
+  received_qty_unit: string
+  /** 位置選單是否在該列下方展開。 */
+  open: boolean
+}
+
+let counter = 0
+export function blankRow(): ManyRow {
+  counter += 1
+  return {
+    id: `row-${Date.now().toString(36)}-${counter}`,
+    name: '',
+    zone_ids: [],
+    tag: '',
+    assignee_id: null,
+    checklist_id: null,
+    received_qty: '',
+    received_qty_unit: '',
+    open: false,
+  }
+}
+
+/** 有填任何東西的列才算數；最下面永遠留一列空白。 */
+export function isFilled(row: ManyRow): boolean {
+  return Boolean(
+    row.name.trim() ||
+    row.zone_ids.length ||
+    row.tag.trim() ||
+    row.assignee_id ||
+    row.checklist_id ||
+    row.received_qty.trim() ||
+    row.received_qty_unit.trim(),
+  )
+}
+
+/** 確保最後一列是空白列。 */
+export function withTrailingBlank(rows: ManyRow[]): ManyRow[] {
+  const last = rows.at(-1)
+  return last && !isFilled(last) ? rows : [...rows, blankRow()]
+}
+
+/** 每列張數：沒選位置算 1 張（施工另行驗證必選）。 */
+export function sheetsOf(row: ManyRow): number {
+  return Math.max(1, row.zone_ids.length)
+}
+
+/** 把共用設定與一列合成單張表單，沿用單張開單的轉換與驗證。 */
+export function rowForm(shared: OpenForm, row: ManyRow): OpenForm {
+  const intake = shared.inspection_type === 'INTAKE'
+  return {
+    ...shared,
+    name: row.name,
+    checklist_id: row.checklist_id ?? shared.checklist_id,
+    assignee_id: row.assignee_id ?? shared.assignee_id,
+    batch_id: !intake && row.tag ? row.tag : null,
+    delivery_no: intake ? row.tag.trim() || null : null,
+    received_qty_unit: intake ? row.received_qty_unit : null,
+    locations: row.zone_ids.map((zone_id, index) => ({
+      zone_id,
+      // 一列只有一個位置時，數量跟著那個位置。
+      received_qty: intake && index === 0 ? row.received_qty : undefined,
+    })),
+  }
+}
+
+export function toOpenRows(shared: OpenForm, rows: ManyRow[]): OpenRow[] {
+  return rows.filter(isFilled).map((row) => openRow(rowForm(shared, row)))
+}
+
+export type RowErrors = Record<string, string>
+
+/** 逐列驗證；回傳 { 列 id: { 欄名: 訊息 } }，共用欄位的錯誤在 shared。 */
+export function validateMany(
+  shared: OpenForm,
+  rows: ManyRow[],
+  dispatch: boolean,
+): { shared: RowErrors; rows: Record<string, RowErrors>; total: number } {
+  const result: { shared: RowErrors; rows: Record<string, RowErrors> } = {
+    shared: {},
+    rows: {},
+  }
+  const filled = rows.filter(isFilled)
+  if (!shared.checklist_id) result.shared.checklist_id = '請選檢查表。'
+  if (!shared.system.name.trim()) result.shared.system = '請填系統。'
+  for (const row of filled) {
+    const form = rowForm(shared, row)
+    const problems = validate(form, dispatch)
+    // 共用欄位由上面統一處理，這裡只留該列自己的欄位。
+    delete problems.system
+    if (!row.checklist_id) delete problems.checklist_id
+    if (!row.assignee_id && shared.assignee_id) delete problems.assignee_id
+    if (row.zone_ids.length > 1 && row.received_qty.trim()) {
+      problems['qty-0'] = '一列有多個位置時不能填數量，請拆成多列。'
+    }
+    if (Object.keys(problems).length) result.rows[row.id] = problems
+  }
+  const sheets = filled.reduce((sum, row) => sum + sheetsOf(row), 0)
+  if (sheets > MAX_SHEETS) {
+    result.shared.rows = `一次最多 ${MAX_SHEETS} 張，目前 ${sheets} 張，請減少。`
+  }
+  if (!filled.length) result.shared.rows = '請至少填一列。'
+  return {
+    ...result,
+    total:
+      Object.keys(result.shared).length +
+      Object.values(result.rows).reduce(
+        (sum, item) => sum + Object.keys(item).length,
+        0,
+      ),
+  }
+}

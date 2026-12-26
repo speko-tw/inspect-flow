@@ -1,0 +1,442 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useParams } from 'react-router'
+import {
+  BottomBar,
+  Button,
+  Card,
+  Field,
+  Input,
+  SegmentedFilter,
+} from '../../../components'
+import { BackLink } from '../../../layout/BackLink'
+import { BUTTON_COPY } from '../../../terms'
+import { Notice } from '../../../ui/Notice'
+import {
+  UnsavedLeaveBox,
+  useUnsavedNavigationGuard,
+} from '../../../ui/navigation'
+import { useProjectLifecycleState } from '../../projectHome/ProjectSectionShell'
+import { canOpenSheet } from '../../projectHome/permissions'
+import { SelectField } from '../open/OpenFields'
+import { OpenResult } from '../open/OpenResult'
+import {
+  DiscardConfirm,
+  UnknownActions,
+  UnknownResultNotice,
+} from '../open/OpenSubmissionParts'
+import { SystemField, TypeField } from '../open/OpenSharedFields'
+import {
+  emptyForm,
+  selectChecklist,
+  selectType,
+  type OpenForm,
+} from '../open/openForm'
+import { useOpenSheet } from '../open/useOpenSheet'
+import { useOpenSubmission } from '../open/useOpenSubmission'
+import { ManyRows } from './ManyRows'
+import {
+  blankRow,
+  isFilled,
+  sheetsOf,
+  toOpenRows,
+  validateMany,
+  withTrailingBlank,
+  type ManyRow,
+  type RowErrors,
+} from './manyForm'
+import styles from './openMany.module.css'
+
+/** 暫存用的快照：共用設定加所有列。 */
+type Snapshot = { shared: OpenForm; rows: ManyRow[] }
+
+/** SHT-R34～R36、AC20、AC21：一次開多張。 */
+export default function OpenManyPage({
+  viewerPermissions,
+  userId = '',
+}: {
+  viewerPermissions: string[]
+  userId?: string
+}) {
+  const { projectId = '' } = useParams()
+  const lifecycle = useProjectLifecycleState()
+  if (!canOpenSheet(viewerPermissions, lifecycle)) {
+    return (
+      <Notice variant="info">
+        目前無法開單：需要開單權限，且專案須進行中。
+      </Notice>
+    )
+  }
+  return <OpenManyForm key={projectId} projectId={projectId} userId={userId} />
+}
+
+function initialRows(): ManyRow[] {
+  const phone =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(max-width: 40rem)').matches
+  return Array.from({ length: phone ? 1 : 3 }, blankRow)
+}
+
+function OpenManyForm({
+  projectId,
+  userId,
+}: {
+  projectId: string
+  userId: string
+}) {
+  const navigate = useNavigate()
+  const data = useOpenSheet(projectId, null)
+  const { form: shared, setForm: setShared } = data
+  const [rows, setRows] = useState<ManyRow[]>(initialRows)
+  const submission = useOpenSubmission<Snapshot>({ projectId, userId })
+  const { saved, unknown, busy, result, failure, discarding } = submission
+  const [local, setLocal] = useState<{
+    shared: RowErrors
+    rows: Record<string, RowErrors>
+  }>({ shared: {}, rows: {} })
+  const [localMessage, setLocalMessage] = useState('')
+  const [enterOtherSystem, setEnterOtherSystem] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const restored = useRef(false)
+  const [undone, setUndone] = useState(false)
+
+  const back = `/projects/${projectId}/sheets`
+  const filled = useMemo(() => rows.filter(isFilled), [rows])
+  const total = filled.reduce((sum, row) => sum + sheetsOf(row), 0)
+  const kinds = new Set(
+    filled.map((row) => row.checklist_id ?? shared.checklist_id),
+  ).size
+  const dirty = data.dirty || filled.length > 0
+  const guard = useUnsavedNavigationGuard(dirty && !result && !data.loading)
+
+  // 重新整理後接續未確認的送出：把當時的共用設定與各列放回（唯讀）。
+  useEffect(() => {
+    if (!saved || restored.current || data.loading) return
+    restored.current = true
+    setShared(saved.form.shared)
+    setRows(withTrailingBlank(saved.form.rows))
+  }, [saved, data.loading, setShared])
+
+  // 伺服器回的錯誤依「第幾列」對回表格列（只算有填的列，與送出順序一致）。
+  const serverRows: Record<string, RowErrors> = {}
+  if (failure) {
+    filled.forEach((row, index) => {
+      if (failure.rowFields[index])
+        serverRows[row.id] = failure.rowFields[index]
+    })
+  }
+  const rowErrors = failure ? serverRows : local.rows
+  const sharedErrors: RowErrors = failure
+    ? {
+        ...(Object.values(serverRows).some((item) => item.system)
+          ? { system: '請檢查系統後再試一次。' }
+          : {}),
+      }
+    : local.shared
+  const badRows = Object.keys(rowErrors).length
+  const unplaced = failure?.unplaced ?? []
+
+  useEffect(() => {
+    if (!submission.focusRequest) return
+    root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  }, [submission.focusRequest])
+
+  function changeShared(next: Partial<OpenForm>) {
+    const match = next.system
+      ? data.systems.find((system) => system.name === next.system?.name)
+      : undefined
+    setShared((previous) => ({
+      ...previous,
+      ...next,
+      ...(match && next.system
+        ? { system: { name: match.name, code: match.code } }
+        : {}),
+    }))
+  }
+
+  function changeRows(update: (previous: ManyRow[]) => ManyRow[]) {
+    setRows((previous) => withTrailingBlank(update(previous)))
+  }
+
+  async function submit(mode: 'DRAFT' | 'DISPATCH') {
+    const problems = validateMany(shared, rows, mode === 'DISPATCH')
+    setLocal(problems)
+    submission.setFailure(null)
+    if (problems.total) {
+      setLocalMessage(
+        Object.keys(problems.rows).length
+          ? `有 ${Object.keys(problems.rows).length} 列要補。`
+          : '請補齊標示的欄位。',
+      )
+      // 把第一個有問題的列展開（位置錯誤時要看得到）。
+      const bad = Object.keys(problems.rows)
+      if (bad.length)
+        setRows((previous) =>
+          previous.map((row) =>
+            bad.includes(row.id) && problems.rows[row.id].locations
+              ? { ...row, open: true }
+              : row,
+          ),
+        )
+      submission.requestFocus()
+      return
+    }
+    setLocalMessage('')
+    await submission.submit(
+      { mode, rows: toOpenRows(shared, rows) },
+      { shared, rows },
+    )
+  }
+
+  const message =
+    localMessage ||
+    (failure
+      ? badRows
+        ? `有 ${badRows} 列要補。`
+        : '請依下方說明處理後再試一次。'
+      : '')
+
+  if (data.loading)
+    return (
+      <Notice variant="info" autoReveal={false}>
+        載入開單資料中…
+      </Notice>
+    )
+  if (data.loadError)
+    return (
+      <Notice variant="error">
+        {data.loadError}
+        <Button onClick={data.reload}>重新載入</Button>
+      </Notice>
+    )
+  if (result)
+    return (
+      <OpenResult
+        result={result}
+        projectId={projectId}
+        onRepeat={(id) =>
+          navigate(`/projects/${projectId}/sheets/new?from=${id}`)
+        }
+        onUndone={() => {
+          submission.resetKey()
+          submission.setResult(null)
+          setShared(emptyForm())
+          data.resetBaseline(JSON.stringify(emptyForm()))
+          setRows(initialRows())
+          setUndone(true)
+        }}
+      />
+    )
+
+  const lockable = (title: string) => (unknown ? `${title}（已鎖住）` : title)
+  return (
+    <div className={styles.page} ref={root}>
+      <div className={styles.header}>
+        <BackLink to={back}>{BUTTON_COPY.backTo('查驗單清單')}</BackLink>
+        <h2 className={styles.title}>一次開多張</h2>
+        <SegmentedFilter
+          label="開單方式"
+          value="many"
+          options={[
+            { value: 'one', label: '一張' },
+            { value: 'many', label: '一次多張' },
+          ]}
+          onChange={(value) => {
+            if (value === 'one') navigate(`/projects/${projectId}/sheets/new`)
+          }}
+        />
+      </div>
+      <div className={styles.intro}>
+        <p className="meta-data">
+          {unknown
+            ? '已送出，下一步：按「再確認一次」'
+            : `將建立 ${total} 張（${kinds} 種）。填列或貼上；沒問題按「全部建立並派出」`}
+        </p>
+        <p className="field-hint">誰可以開單：專案工程師、專案經理</p>
+      </div>
+      {undone && <Notice>已復原這批，沒有留下查驗單。</Notice>}
+      {unknown && (
+        <UnknownResultNotice
+          busy={busy}
+          onDiscard={() => submission.setDiscarding(true)}
+        />
+      )}
+      {message && (
+        <Notice variant="error" autoReveal={false}>
+          {`沒有建立任何一張單：${message}你填的內容還在`}
+        </Notice>
+      )}
+      <fieldset disabled={busy} className={styles.form}>
+        <legend className="visually-hidden">開單資料</legend>
+        <fieldset className={styles.contents} disabled={unknown}>
+          <Card className={styles.card}>
+            <h2 className="section-title">
+              {lockable('共用設定（每列都可另選）')}
+            </h2>
+            <TypeField
+              value={shared.inspection_type}
+              onChange={(type) => {
+                setEnterOtherSystem(false)
+                setShared(selectType(shared, type, data.checklists))
+                // 換類型：各列另選的檢查表與批次可能不屬於新類型，回到沿用。
+                setRows((previous) =>
+                  previous.map((row) => ({
+                    ...row,
+                    checklist_id: null,
+                    tag: '',
+                  })),
+                )
+              }}
+            />
+            <div className={styles.settings}>
+              <SystemField
+                form={shared}
+                systems={data.systems}
+                error={sharedErrors.system}
+                enterOther={enterOtherSystem}
+                onEnterOther={setEnterOtherSystem}
+                change={changeShared}
+              />
+              <SelectField
+                name="checklist_id"
+                label="檢查表"
+                required
+                value={shared.checklist_id}
+                error={sharedErrors.checklist_id}
+                onChange={(id) => {
+                  setEnterOtherSystem(false)
+                  setShared(
+                    selectChecklist(
+                      shared,
+                      data.checklists.find((item) => item.id === id),
+                    ),
+                  )
+                }}
+              >
+                <option value="">選檢查表</option>
+                {data.checklists
+                  .filter(
+                    (item) =>
+                      item.inspection_type === shared.inspection_type ||
+                      item.inspection_type === null,
+                  )
+                  .map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.title}
+                    </option>
+                  ))}
+              </SelectField>
+              {shared.inspection_type === 'INTAKE' && (
+                <Field id="many-arrival_date" label="進場日（選填）">
+                  <Input
+                    type="date"
+                    value={shared.arrival_date ?? ''}
+                    onChange={(event) =>
+                      changeShared({
+                        arrival_date: event.target.value || null,
+                      })
+                    }
+                  />
+                </Field>
+              )}
+              <Field id="many-due_date" label="預定完成日（選填）">
+                <Input
+                  type="date"
+                  value={shared.due_date ?? ''}
+                  onChange={(event) =>
+                    changeShared({ due_date: event.target.value || null })
+                  }
+                />
+              </Field>
+              <SelectField
+                name="assignee_id"
+                label="派給"
+                value={shared.assignee_id ?? ''}
+                disabled={shared.later}
+                error={sharedErrors.assignee_id}
+                onChange={(assignee_id) => changeShared({ assignee_id })}
+              >
+                <option value="">選誰去查</option>
+                {data.assignees.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.name_zh ?? person.username}
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+            <label className={styles.compactCheck}>
+              <input
+                type="checkbox"
+                checked={shared.later}
+                onChange={(e) => changeShared({ later: e.target.checked })}
+              />
+              <span>稍後再指派（存成草稿）</span>
+            </label>
+          </Card>
+          <Card className={styles.card}>
+            <h2 className="section-title">{lockable('要開的單')}</h2>
+            <ManyRows
+              rows={rows}
+              shared={shared}
+              data={data}
+              errors={rowErrors}
+              listError={sharedErrors.rows}
+              onChange={changeRows}
+            />
+          </Card>
+        </fieldset>
+      </fieldset>
+      <BottomBar
+        aria-label="送出操作"
+        note={
+          unplaced.length
+            ? unplaced.join(' ')
+            : `將建立 ${total} 張查驗單（${kinds} 種）`
+        }
+      >
+        {unknown ? (
+          <UnknownActions
+            back={back}
+            busy={busy}
+            onRecheck={() => void submission.recheck()}
+          />
+        ) : (
+          <>
+            <Button
+              type="button"
+              loading={busy}
+              onClick={() => void submit('DRAFT')}
+            >
+              先存草稿
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              loading={busy}
+              disabled={shared.later}
+              onClick={() => void submit('DISPATCH')}
+            >
+              全部建立並派出
+            </Button>
+          </>
+        )}
+      </BottomBar>
+      {discarding && (
+        <DiscardConfirm
+          onCancel={() => submission.setDiscarding(false)}
+          onConfirm={() => {
+            submission.discard()
+            const fresh = selectType(
+              emptyForm(),
+              shared.inspection_type,
+              data.checklists,
+            )
+            setShared(fresh)
+            data.resetBaseline(JSON.stringify(fresh))
+            setRows(initialRows())
+          }}
+        />
+      )}
+      <UnsavedLeaveBox guard={guard} />
+    </div>
+  )
+}
