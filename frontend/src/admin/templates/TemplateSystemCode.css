@@ -8,8 +8,11 @@
 }
 
 @media (max-width: 40rem) {
-  .tpl-system-form {
-    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+  /* 固定列的空間留在頁尾，避免版本文字被截半或表單多出空洞。 */
+  :root:has(.tpl-system-form) .site-footer {
+    padding-block-end: calc(
+      5rem + env(safe-area-inset-bottom) + var(--space-3)
+    );
   }
 
   .tpl-system-form .tpl-actions {
