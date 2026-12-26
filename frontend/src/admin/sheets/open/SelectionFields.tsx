@@ -13,6 +13,7 @@ export function ChecklistLocationFields({
   errors,
   change,
   onSystemChange = () => {},
+  canApplyTemplates,
   onDialog,
 }: {
   part: 'checklist' | 'locations' | 'quantity'
@@ -20,6 +21,8 @@ export function ChecklistLocationFields({
   errors: Record<string, string>
   change: (next: Partial<OpenForm>) => void
   onSystemChange?: () => void
+  /** 沒有套用範本權限就不給入口，避免一定失敗的操作。 */
+  canApplyTemplates: boolean
   onDialog: (dialog: 'zone' | 'template') => void
 }) {
   const { form } = data
@@ -82,13 +85,15 @@ export function ChecklistLocationFields({
           )}
         </fieldset>
         <div className={styles.choiceActions}>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => onDialog('template')}
-          >
-            從檢查表範本挑一份
-          </Button>
+          {canApplyTemplates && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => onDialog('template')}
+            >
+              從檢查表範本挑一份
+            </Button>
+          )}
           <Link
             className="btn btn-secondary"
             to={`/projects/${data.projectId}/checklists/new`}
@@ -126,7 +131,6 @@ export function ChecklistLocationFields({
     <div className={styles.stack}>
       {part === 'locations' && (
         <>
-          <p className={styles.hint}>可多選，每個位置各開一張查驗單。</p>
           <fieldset
             className={styles.group}
             id="open-locations"
@@ -137,6 +141,7 @@ export function ChecklistLocationFields({
             <legend>
               位置{form.inspection_type === 'BUILD' ? '（必填）' : '（選填）'}
             </legend>
+            <p className={styles.hint}>可多選，每個位置各開一張查驗單。</p>
             {data.zones.length > 24 && (
               <div className={styles.locationTools}>
                 <Input

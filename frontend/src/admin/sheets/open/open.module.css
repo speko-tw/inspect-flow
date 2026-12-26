@@ -380,3 +380,9 @@
     padding-inline: 10px;
   }
 }
+
+.intro {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0 16px;
+}

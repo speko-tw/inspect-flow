@@ -42,7 +42,12 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function open(from?: string, permission = true, closed = false) {
+async function open(
+  from?: string,
+  permission = true,
+  closed = false,
+  canApplyTemplates = true,
+) {
   const router = createMemoryRouter(
     [
       {
@@ -53,6 +58,7 @@ async function open(from?: string, permission = true, closed = false) {
           >
             <OpenSheetPage
               viewerPermissions={permission ? ['inspection_task.create'] : []}
+              canApplyTemplates={canApplyTemplates}
             />
           </ProjectLifecycleContext.Provider>
         ),
@@ -570,5 +576,86 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     expect(screen.getByLabelText('分項名稱', { exact: false })).toHaveValue(
       'DEMO 開單',
     )
+  })
+
+  describe('就地新增位置的未儲存輸入', () => {
+    async function openZoneDialog() {
+      const result = await open()
+      await result.user.click(screen.getByRole('button', { name: '新增位置' }))
+      const dialog = screen.getByRole('dialog', { name: '新增位置' })
+      return { ...result, dialog }
+    }
+
+    it('主表單沒改、只填位置名稱時離開先提示', async () => {
+      const { user, router, dialog } = await openZoneDialog()
+      await user.type(within(dialog).getByLabelText(/位置名稱/), 'DEMO 新位置')
+      await act(() => router.navigate(`/projects/${pid}/sheets`))
+      expect(await screen.findByText('有尚未儲存的變更')).toBeVisible()
+      expect(screen.queryByText('離開開單頁')).toBeNull()
+    })
+
+    it('主表單沒改、只填樓層時離開先提示', async () => {
+      const { user, router, dialog } = await openZoneDialog()
+      await user.type(within(dialog).getByLabelText(/樓層/), '3F')
+      await act(() => router.navigate(`/projects/${pid}/sheets`))
+      expect(await screen.findByText('有尚未儲存的變更')).toBeVisible()
+    })
+
+    it('什麼都沒填就離開不提示；取消後輸入清除也不提示', async () => {
+      const { user, router, dialog } = await openZoneDialog()
+      await user.type(within(dialog).getByLabelText(/位置名稱/), 'DEMO 新位置')
+      await user.click(within(dialog).getByRole('button', { name: '取消' }))
+      await act(() => router.navigate(`/projects/${pid}/sheets`))
+      expect(await screen.findByText('離開開單頁')).toBeVisible()
+    })
+
+    it('成功新增後輸入已清除，離開不提示', async () => {
+      const { user, router, dialog } = await openZoneDialog()
+      await user.type(within(dialog).getByLabelText(/位置名稱/), 'DEMO 新位置')
+      await user.click(
+        within(dialog).getByRole('button', { name: '新增位置' }),
+      )
+      await waitFor(() =>
+        expect(screen.getByLabelText('DEMO 新位置')).toBeChecked(),
+      )
+      // 新勾的位置讓主表單有改動，先還原再驗證只有位置輸入不再擋。
+      await user.click(screen.getByLabelText('DEMO 新位置'))
+      await act(() => router.navigate(`/projects/${pid}/sheets`))
+      expect(await screen.findByText('離開開單頁')).toBeVisible()
+    })
+  })
+
+  it('沒有套用範本權限時不顯示挑範本入口', async () => {
+    await open(undefined, true, false, false)
+    expect(
+      screen.queryByRole('button', { name: '從檢查表範本挑一份' }),
+    ).toBeNull()
+    expect(
+      screen.getByRole('link', { name: '自己建立新的檢查表' }),
+    ).toBeVisible()
+  })
+
+  it('連線中斷時不說沒有建立，並沿用同一把冪等鍵重試', async () => {
+    controls.failNext('sheets.create_batch', { status: 503 })
+    const { user } = await open()
+    await fill(user)
+    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    expect(
+      await screen.findByText(/請先不要改內容，直接再按一次，不會重複建立/),
+    ).toBeVisible()
+    expect(screen.queryByText(/沒有建立任何一張單/)).toBeNull()
+    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    await screen.findByRole('region', { name: '開單結果' })
+    expect(calls()[1].args.idempotencyKey).toBe(calls()[0].args.idempotencyKey)
+  })
+
+  it('位置說明在標題下面', async () => {
+    await open()
+    const legend = screen.getByText(/^位置（選填）$/)
+    const hint = screen.getByText('可多選，每個位置各開一張查驗單。')
+    expect(legend.closest('fieldset')).toBe(hint.closest('fieldset'))
+    expect(
+      legend.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
   })
 })

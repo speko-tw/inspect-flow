@@ -19,15 +19,24 @@ export function NewZone({
   projectId,
   onAdded,
   onCancel,
+  onDirtyChange,
 }: {
   projectId: string
   onAdded: (zone: ZoneItem) => void
   onCancel: () => void
+  /** 回報「已填名稱或樓層但還沒送出」，讓離頁保護涵蓋就地輸入。 */
+  onDirtyChange: (dirty: boolean) => void
 }) {
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [floor, setFloor] = useState('')
   const [error, setError] = useState('')
+  const dirty = Boolean(name.trim() || floor.trim())
+  useEffect(() => {
+    onDirtyChange(dirty)
+  }, [dirty, onDirtyChange])
+  // 成功新增、取消或離開時對話框卸載，輸入隨之消失，旗標必須清掉。
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange])
   useEffect(() => {
     if (error && !busy) document.getElementById('new-zone-name')?.focus()
   }, [error, busy])

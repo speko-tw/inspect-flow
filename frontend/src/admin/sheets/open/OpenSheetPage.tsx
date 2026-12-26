@@ -46,8 +46,10 @@ const TYPES = [
 /** SHT-AC94：路由參數變更重建表單，避免跨專案或來源沿用輸入。 */
 export default function OpenSheetPage({
   viewerPermissions,
+  canApplyTemplates = false,
 }: {
   viewerPermissions: string[]
+  canApplyTemplates?: boolean
 }) {
   const { projectId = '' } = useParams()
   const [search] = useSearchParams()
@@ -65,6 +67,7 @@ export default function OpenSheetPage({
       key={`${projectId}:${from ?? ''}`}
       projectId={projectId}
       from={from}
+      canApplyTemplates={canApplyTemplates}
     />
   )
 }
@@ -72,18 +75,24 @@ export default function OpenSheetPage({
 function OpenSheetForm({
   projectId,
   from,
+  canApplyTemplates,
 }: {
   projectId: string
   from: string | null
+  canApplyTemplates: boolean
 }) {
   const data = useOpenSheet(projectId, from)
   const { form, setForm } = data
   const [, setSearch] = useSearchParams()
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [message, setMessage] = useState('')
+  // 連線中斷或伺服器錯誤時，不確定單有沒有建立。
+  const [uncertain, setUncertain] = useState(false)
   const [result, setResult] = useState<OpenBatchResponse | null>(null)
+  // 就地新增位置的輸入不在主表單裡，併入同一個離頁保護。
+  const [zoneDirty, setZoneDirty] = useState(false)
   const guard = useUnsavedNavigationGuard(
-    data.dirty && !result && !data.loading,
+    (data.dirty || zoneDirty) && !result && !data.loading,
   )
   const [dialog, setDialog] = useState<'zone' | 'template' | null>(null)
   const [enterOtherSystem, setEnterOtherSystem] = useState(false)
@@ -163,6 +172,7 @@ function OpenSheetForm({
     const problems = validate(form, mode === 'DISPATCH')
     setErrors(problems)
     setMessage('')
+    setUncertain(false)
     if (Object.keys(problems).length) {
       setMessage('請補齊標示的欄位。')
       setFocusRequest((value) => value + 1)
@@ -199,7 +209,17 @@ function OpenSheetForm({
         }
       }
       setErrors(fields)
-      setMessage('請檢查標示欄位，或稍後再試一次。')
+      // 4xx 是伺服器明確拒絕；其餘（斷線、5xx）可能已建立，重送會查回。
+      const rejected =
+        caught instanceof SheetsApiError &&
+        caught.status >= 400 &&
+        caught.status < 500
+      setUncertain(!rejected)
+      setMessage(
+        rejected
+          ? '請檢查標示欄位，或稍後再試一次。'
+          : '連線不穩，請再按一次。',
+      )
       setFocusRequest((value) => value + 1)
     } finally {
       pending.current = false
@@ -262,21 +282,25 @@ function OpenSheetForm({
           onChange={() => {}}
         />
       </div>
-      <p className={styles.metaLine}>
-        共三段，你在第 {step} 段；下一步：
-        {step === 1
-          ? '選檢查表'
-          : step === 2
-            ? '填分項名稱與位置'
-            : '選誰去查'}
-      </p>
-      <p className={styles.metaLine}>
-        誰可以開單：專案工程師、專案經理。查驗單是這次要查的一張單；檢查表是事先印好的表。
-      </p>
+      <div className={styles.intro}>
+        <p className={styles.metaLine}>
+          共三段，你在第 {step} 段；下一步：
+          {step === 1
+            ? '選檢查表'
+            : step === 2
+              ? '填分項名稱與位置'
+              : '選誰去查'}
+        </p>
+        <p className={styles.metaLine}>
+          誰可以開單：專案工程師、專案經理。查驗單是這次要查的一張單；檢查表是事先印好的表。
+        </p>
+      </div>
       {undone && <Notice>已復原這批，沒有留下查驗單。</Notice>}
       {message && (
         <Notice variant="error" autoReveal={false}>
-          沒有建立任何一張單：{message}你填的內容還在
+          {uncertain
+            ? '還不確定有沒有建立。請先不要改內容，直接再按一次，不會重複建立。你填的內容還在'
+            : `沒有建立任何一張單：${message}你填的內容還在`}
         </Notice>
       )}
       {duplicates > 0 && (
@@ -418,6 +442,7 @@ function OpenSheetForm({
               errors={errors}
               change={change}
               onSystemChange={() => setEnterOtherSystem(false)}
+              canApplyTemplates={canApplyTemplates}
               onDialog={setDialog}
             />
           </WizardSection>
@@ -479,6 +504,7 @@ function OpenSheetForm({
               data={data}
               errors={errors}
               change={change}
+              canApplyTemplates={canApplyTemplates}
               onDialog={setDialog}
             />
             <ChecklistLocationFields
@@ -486,6 +512,7 @@ function OpenSheetForm({
               data={data}
               errors={errors}
               change={change}
+              canApplyTemplates={canApplyTemplates}
               onDialog={setDialog}
             />
             <BasicFields
@@ -553,6 +580,7 @@ function OpenSheetForm({
         <NewZone
           projectId={projectId}
           onCancel={() => setDialog(null)}
+          onDirtyChange={setZoneDirty}
           onAdded={(zone) => {
             data.setZones((items) => [...items, zone])
             setForm((previous) => {

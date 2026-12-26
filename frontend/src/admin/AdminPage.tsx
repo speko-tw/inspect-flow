@@ -319,9 +319,12 @@ const PROJECT_ROUTES = (
     <Route
       element={
         <ProjectSectionPage section="sheets">
-          {(permissions) => (
+          {(permissions, canApplyTemplates) => (
             <AdminRouteSuspense>
-              <OpenSheetPage viewerPermissions={permissions} />
+              <OpenSheetPage
+                viewerPermissions={permissions}
+                canApplyTemplates={canApplyTemplates}
+              />
             </AdminRouteSuspense>
           )}
         </ProjectSectionPage>
