@@ -444,7 +444,7 @@ export default function ProjectZonesPage({
             {nameError ? '請輸入分區名稱。' : serverNameError}
           </p>
         )}
-        <BottomBar aria-label="分區表單操作">
+        <BottomBar aria-label="分區表單操作" desktopSticky>
           {isEditing ? (
             <button
               className="btn"

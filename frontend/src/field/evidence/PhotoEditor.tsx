@@ -377,7 +377,7 @@ export function PhotoEditor({
           請先回答上方的確認
         </p>
       )}
-      <BottomBar aria-label="照片操作" className="evidence-bar">
+      <BottomBar aria-label="照片操作" className="evidence-bar" desktopSticky>
         <Button
           disabled={busy || Boolean(confirmation)}
           onClick={onCancel}
