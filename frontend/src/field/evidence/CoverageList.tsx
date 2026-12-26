@@ -4,16 +4,16 @@ import { Notice } from '../../ui/Notice'
 import { photoCountText } from '../fieldTime'
 import type { Coverage, CoverageItem, CoveragePoint } from './types'
 
-/** 按下拍照或相簿時要拍哪個目標；`pointIds` 是預先勾選的項次。 */
+/** 按下拍照或相簿時要拍哪個目標；`pointIds` 是預先勾選的檢查項目。 */
 export interface CaptureTarget {
   itemId: string
   pointIds: string[]
   overview: boolean
 }
 
-/** 項次一行字，例如「項次 1：鋼筋間距」（T26-1）。 */
+/** 檢查項目一行字，例如「檢查項目 1：鋼筋間距」（T26-1）。 */
 export function pointLabel(point: CoveragePoint): string {
-  return `項次 ${point.sequence}：${point.title}`
+  return `檢查項目 ${point.sequence}：${point.title}`
 }
 
 function PointRow({
@@ -73,9 +73,9 @@ function PointRow({
 }
 
 /**
- * 每個查核項目的照片覆蓋狀態與拍照入口（FEV-R04）：項次顯示
+ * 每個查核項目的照片覆蓋狀態與拍照入口（FEV-R04）：檢查項目顯示
  * 「已有 x／需要 y 張」，總覽照選拍、不計入需求。畫面只用項目標題與
- * 項次序號，不顯示任何識別碼（FEV-R15）。
+ * 檢查項目序號，不顯示任何識別碼（FEV-R15）。
  */
 export function CoverageList({
   coverage,
@@ -89,7 +89,7 @@ export function CoverageList({
   return (
     <>
       {coverage.all_points_satisfied && coverage.items.length > 0 && (
-        <Notice autoReveal={false}>每個項次都已有足夠的照片。</Notice>
+        <Notice autoReveal={false}>每個檢查項目都已有足夠的照片。</Notice>
       )}
       {coverage.items.map((item) => {
         const overview: CaptureTarget = {
@@ -110,7 +110,7 @@ export function CoverageList({
               />
             ))}
             <p className="evidence-hint">
-              總覽照片選拍，已有 {item.overview_count} 張，不計入項次需求。
+              總覽照片選拍，已有 {item.overview_count} 張，不計入檢查項目需求。
             </p>
             {canCapture && (
               <div className="evidence-actions">

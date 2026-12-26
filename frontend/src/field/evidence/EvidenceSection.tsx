@@ -103,7 +103,7 @@ function discard(view: View) {
   }
 }
 
-/** 目前流程（編修、選項次、修改）對應的查核項目識別。 */
+/** 目前流程（編修、選檢查項目、修改）對應的查核項目識別。 */
 function itemIdOf(view: Exclude<View, { kind: 'home' | 'opening' }>) {
   if (view.kind === 'album') return view.target.itemId
   return view.kind === 'modify' ? view.photo.item_id : view.draft.itemId
@@ -123,12 +123,12 @@ function locationText(location: {
 /**
  * 現場任務詳情的照片區（T7、FEV-R02、R05、R08、R15、R23）。
  *
- * 流程：每個項次旁拍照（或從相簿選）→ 編修（旋轉、亮度、圖層）→
- * 選項次與註記 → 上傳；失敗時照片留在畫面、自動重試三次後手動重送。
+ * 流程：每個檢查項目旁拍照（或從相簿選）→ 編修（旋轉、亮度、圖層）→
+ * 選檢查項目與註記 → 上傳；失敗時照片留在畫面、自動重試三次後手動重送。
  * 待上傳照片只在記憶體，不寫任何持久儲存，也沒有離線佇列（FEV-R08）。
  * 照片進入現場層級的上傳佇列後與這個畫面脫鉤：站內離頁不問、上傳繼續，
  * 只有關閉分頁或重新整理才由佇列的 provider 提醒（SHT-R72）；拍完、
- * 還沒進佇列的流程（相簿、編修、選項次）離頁仍會先提示。
+ * 還沒進佇列的流程（相簿、編修、選檢查項目）離頁仍會先提示。
  *
  * 任務未開始時不顯示拍照，計畫封存、完成或取消後唯讀（FEV-R09）；後端仍會覆核。
  */
@@ -581,7 +581,7 @@ export default function EvidenceSection({
         text: updated
           ? uncertainResponse
             ? '已重新整理照片，請確認更新結果。'
-            : '已儲存照片說明與項次。'
+            : '已儲存照片說明與檢查項目。'
           : uncertainResponse
             ? '已送出，但畫面可能不是最新，請重新整理。'
             : '已儲存，但畫面可能不是最新，請重新整理。',
@@ -763,7 +763,7 @@ export default function EvidenceSection({
     if (!visible) {
       return (
         <Card>
-          <p>開始查核後，才能依項次拍照上傳。</p>
+          <p>開始查核後，才能依檢查項目拍照上傳。</p>
         </Card>
       )
     }
@@ -782,7 +782,7 @@ export default function EvidenceSection({
       view.kind !== 'opening' &&
       !itemOf(itemIdOf(view))
     ) {
-      // 查核項目在流程中被更新（例如標準變更）時，舊項次已不存在。
+      // 查核項目在流程中被更新（例如標準變更）時，舊檢查項目已不存在。
       return (
         <Notice variant="error">
           <p>這個查核項目剛更新，請返回重新操作。</p>
@@ -973,7 +973,7 @@ export default function EvidenceSection({
       <>
         <SectionHeader
           className="field-section-head"
-          description="依項次拍照；同一張照片可以佐證多個項次，總覽照不計入需求。"
+          description="依檢查項目拍照；同一張照片可以佐證多個檢查項目，總覽照不計入需求。"
           title={<span id="evidence-heading">照片佐證</span>}
         />
         {failedUpload ? (

@@ -337,6 +337,16 @@ export const ROUTES = {
     title: PAGE_TITLES.tasks,
     permission: 'field-task-access',
   },
+  fieldSheetFill: {
+    path: '/sheets/:id/fill/:pointId',
+    title: PAGE_TITLES.tasks,
+    permission: 'field-task-access',
+  },
+  fieldSheetReview: {
+    path: '/sheets/:id/review',
+    title: PAGE_TITLES.tasks,
+    permission: 'field-task-access',
+  },
 } as const satisfies Record<string, ProductRoute>
 
 /**
@@ -409,16 +419,6 @@ export const PLANNED_ROUTES = {
   },
   fieldSheetDeficiencies: {
     path: '/sheets/:id/deficiencies',
-    title: PAGE_TITLES.tasks,
-    permission: 'field-task-access',
-  },
-  fieldSheetFill: {
-    path: '/sheets/:id/fill/:pointId',
-    title: PAGE_TITLES.tasks,
-    permission: 'field-task-access',
-  },
-  fieldSheetReview: {
-    path: '/sheets/:id/review',
     title: PAGE_TITLES.tasks,
     permission: 'field-task-access',
   },
@@ -564,6 +564,8 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.reportTemplates, end: true },
   { route: ROUTES.reportTemplateDetail, end: false },
   { route: ROUTES.adminTemplates, end: true },
+  { route: ROUTES.fieldSheetFill, end: true },
+  { route: ROUTES.fieldSheetReview, end: true },
   { route: ROUTES.fieldTask, end: true },
   { route: ROUTES.fieldTasks, end: true },
   { route: ROUTES.fieldShell, end: false },

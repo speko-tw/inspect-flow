@@ -8,7 +8,7 @@ import type { PhotoNotice, Point } from './resultTypes'
 import type { ResultsState } from './useResultsState'
 
 /**
- * 由狀態與外部資料算出畫面要用的衍生值（展平項次、目前項次、
+ * 由狀態與外部資料算出畫面要用的衍生值（展平檢查項目、目前檢查項目、
  * 更正是否有變動、照片提示文字等）。全是純計算，沒有副作用。
  */
 export function useResultsDerived({

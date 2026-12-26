@@ -33,6 +33,7 @@ import { useResultsState } from './useResultsState'
  */
 export default function FieldResults({
   task,
+  tableSource = fetchFieldResults,
   onCompleted,
   onUnsavedChange,
   coverage,
@@ -50,6 +51,7 @@ export default function FieldResults({
   const dirty = useResultsLifecycle(task, s, {
     onScreenChange,
     onUnsavedChange,
+    tableSource,
   })
   const d = useResultsDerived({ task, s, photos, coverage, photoNotice })
   const loadCorrections = useResultsScreenEffects({
@@ -144,7 +146,7 @@ export default function FieldResults({
   async function refresh() {
     setLoading(true)
     try {
-      const result = await fetchFieldResults(task.id)
+      const result = await tableSource(task.id)
       setTable(result)
       setLoadError('')
     } catch {
@@ -158,7 +160,7 @@ export default function FieldResults({
     }
   }
 
-  const failure = createFailureActions(s, d, { taskId: task.id })
+  const failure = createFailureActions(s, d, { taskId: task.id, tableSource })
   const completion = createCompletionActions(s, {
     taskId: task.id,
     onCompleted,
@@ -195,7 +197,7 @@ export default function FieldResults({
   if (completed && !points.some((point) => point.result)) {
     return <p>{resultCopy.oldTask}</p>
   }
-  if (!table || !points.length) return <p>目前沒有查核項次。</p>
+  if (!table || !points.length) return <p>目前沒有檢查項目。</p>
 
   const fieldError = (key: string) => fieldErrorText(fieldErrors, key)
   const fieldAttributes = (path: string) =>

@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from 'react'
 import {
   Link,
@@ -45,6 +46,7 @@ import {
   sheetPath,
 } from './FieldPage.shared'
 import StartAction from './StartAction'
+import { SheetSaveNotice } from './results/sheet/SheetSaveNotice'
 import TaskDetail from './TaskDetail'
 import {
   useFailedUploads,
@@ -57,7 +59,7 @@ const ready = installSheetsMockFromEnv()
 type Position = { pages: number; scrollY: number; completedOpen: boolean }
 
 /** SHT-AC87、AC97：跨專案現場清單與單頁的共同外殼。 */
-export default function FieldPage() {
+export default function FieldPage({ children }: { children?: ReactNode }) {
   const { user } = useCurrentUser()
   const location = useLocation()
   const [initialized, setInitialized] = useState(false)
@@ -83,6 +85,7 @@ export default function FieldPage() {
         user={user}
       />
       <main className={styles.page}>
+        <SheetSaveNotice />
         {!canAccessRoute(user, ROUTES.fieldTasks) ? (
           <AccessDeniedPage />
         ) : initializationError ? (
@@ -91,6 +94,8 @@ export default function FieldPage() {
           <Notice variant="info" autoReveal={false}>
             正在載入查驗單…
           </Notice>
+        ) : children ? (
+          children
         ) : detail ? (
           <TaskDetail key={detail.params.id} taskId={detail.params.id!} />
         ) : list ? (

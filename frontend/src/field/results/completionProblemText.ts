@@ -3,10 +3,10 @@ import type { CheckProblem, Point } from './resultTypes'
 /**
  * CMV-R09：整理完成前檢查要顯示的缺項。
  *
- * 後端會替「待重查」的查核項目另列一筆沒有項次的缺項
- * （`needs_reinspection`）。該旗標在項目內每個項次都有新結果時
- * 才由伺服器清除，所以只要同一項目還有項次缺項，這一筆就與下方
- * 各項次的缺項重複，且沒有對應動作，合併掉不顯示。
+ * 後端會替「待重查」的查核項目另列一筆沒有檢查項目的缺項
+ * （`needs_reinspection`）。該旗標在項目內每個檢查項目都有新結果時
+ * 才由伺服器清除，所以只要同一項目還有檢查項目缺項，這一筆就與下方
+ * 各檢查項目的缺項重複，且沒有對應動作，合併掉不顯示。
  */
 export function visibleCompletionProblems(
   problems: CheckProblem[],
@@ -22,7 +22,7 @@ export function visibleCompletionProblems(
   )
 }
 
-/** 沒有項次的項目層級缺項，改用白話說明，不再借用項次欄位。 */
+/** 沒有檢查項目的項目層級缺項，改用白話說明，不再借用檢查項目欄位。 */
 export function itemProblemText(
   problem: CheckProblem,
   itemTitle: string,

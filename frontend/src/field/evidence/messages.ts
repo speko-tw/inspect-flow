@@ -11,9 +11,9 @@ const CODE_MESSAGES: Record<string, string> = {
   'evidence.invalid_image': '照片格式無法辨識。請捨棄後重新拍攝。',
   'evidence.sha256_mismatch': '照片在傳輸中不完整。請按「手動重送」再試一次。',
   'evidence.invalid_target':
-    '選的項次與這個查核項目不符。請捨棄後重新選擇項次。',
+    '選的檢查項目與這個查核項目不符。請捨棄後重新選擇檢查項目。',
   'evidence.requirement_changed':
-    '這個查核項目的標準剛更新，舊項次已失效。請重新整理頁面後再拍。',
+    '這個查核項目的標準剛更新，舊檢查項目已失效。請重新整理頁面後再拍。',
   'evidence.task_locked':
     '這個任務目前只能查看照片，可能已完成或取消。請返回任務清單確認狀態。',
   'inspection_plan.archived':
@@ -78,7 +78,7 @@ export function mutationFailureMessage(error: unknown): string {
     return '這張照片已被刪除。'
   }
   if (error.code === 'evidence.invalid_target') {
-    return '選的項次與這個查核項目不符。請按「返回修改」重新選擇項次。'
+    return '選的檢查項目與這個查核項目不符。請按「返回修改」重新選擇檢查項目。'
   }
   const locked = projectLockLabel(error.code)
   if (locked) {

@@ -116,96 +116,111 @@ try {
   await page.reload()
   await page.getByRole('heading', { name: '我的查驗單' }).waitFor()
 
-  await page.goto(`${base}/sheets/${seed.tasks.A_completion_walk}`)
+  const sheetResponse = await context.request.get(
+    `${base}/api/v1/field/inspection-tasks/${seed.tasks.A_completion_walk}`,
+  )
+  assert.equal(sheetResponse.status(), 200)
+  const initialSheet = await sheetResponse.json()
+  assert.ok(initialSheet.points.length > 0)
+  await page.goto(
+    `${base}/sheets/${seed.tasks.A_completion_walk}/fill/` +
+      initialSheet.points[0].point_id,
+  )
   const answerPointTitle = '排水橫管坡度'
   await page
-    .getByRole('button', {
-      name: /^開始作答，項次 1：排水橫管坡度$/,
-    })
-    .click()
-  await page
-    .locator('.field-result-heading h2')
-    .filter({ hasText: answerPointTitle })
+    .getByRole('heading', { name: answerPointTitle, exact: true })
     .waitFor()
-  const fail = page.getByRole('button', { name: '不符合', exact: true })
-  await fail.click()
-  assert.equal(await fail.getAttribute('aria-pressed'), 'true')
-  // ✓ 畫在按鈕內容的 ::before，才會與文字同一行。
-  const mark = await fail.evaluate(
-    (button) =>
-      getComputedStyle(button.querySelector('.button-content'), '::before')
-        .content,
-  )
-  assert.ok(mark.includes('✓'))
+  const fail = page.getByRole('radio', { name: '不符合', exact: true })
+  await fail.check()
+  assert.equal(await fail.isChecked(), true)
+  const face = fail.locator('..').locator('span').last()
+  assert.equal(await face.textContent(), '✓')
   await snap('answer-selected')
-  const saveAnswer = page.getByRole('button', {
-    name: /^儲存並(?:到下一項|檢查完成|回完成前檢查)$/,
-  })
-  await saveAnswer.click()
-  await page.getByText('請填寫實測值。').first().waitFor()
-  await page.getByText('請檢查標示的欄位。').waitFor()
-  await page.waitForFunction(() => {
-    const button = Array.from(document.querySelectorAll('button')).find(
-      (candidate) =>
-        /^儲存並(?:到下一項|檢查完成|回完成前檢查)$/.test(
-          candidate.textContent.trim(),
-        ),
-    )
-    return button !== undefined && !button.disabled
-  })
-  await snap('answer-errors')
-  const definitions = await page.evaluate(async (pointTitle) => {
-    const response = await fetch(
-      location.pathname.replace('/sheets/', '/api/v1/field/inspection-tasks/') +
-        '/results',
-    )
-    if (!response.ok) throw new Error('result definitions unavailable')
-    const points = (await response.json()).items.flatMap((item) => item.points)
-    const matches = points.filter((point) => point.title === pointTitle)
-    if (matches.length !== 1) {
-      throw new Error(`expected one result definition for ${pointTitle}`)
-    }
-    return matches[0].measurement_fields
-  }, answerPointTitle)
-  const measurements = page.locator('.field-result-fieldset input')
-  const inputs = await measurements.all()
-  assert.equal(inputs.length, definitions.length)
+  // SHT-R60：尚未填實測與嚴重度也可暫存，草稿不得冒充有效結果。
+  const draftResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' &&
+      response.url().includes('/result-drafts/'),
+  )
+  await page.getByRole('button', { name: '暫存，下一項' }).click()
+  const saved = await draftResponse
+  assert.ok([200, 201].includes(saved.status()))
+  const draft = await saved.json()
+  assert.equal(draft.outcome, 'FAIL')
+  assert.equal(draft.severity, null)
+  await page
+    .getByRole('heading', { name: '支撐吊架間距', exact: true })
+    .waitFor()
+  await snap('answer-draft')
+  await page.getByRole('button', { name: '上一項', exact: true }).click()
+  await page
+    .getByRole('heading', { name: answerPointTitle, exact: true })
+    .waitFor()
+  assert.equal(
+    await page.getByRole('radio', { name: '不符合', exact: true }).isChecked(),
+    true,
+  )
+  const detailResponse = await context.request.get(
+    `${base}/api/v1/field/inspection-tasks/${seed.tasks.A_completion_walk}`,
+  )
+  assert.equal(detailResponse.status(), 200)
+  const detail = await detailResponse.json()
+  const definition = detail.points.find(
+    (point) => point.title === answerPointTitle,
+  )
+  assert.ok(definition, 'new sheet detail includes the edited point')
+  assert.equal(definition.draft.outcome, 'FAIL')
+  const inputs = await page
+    .locator('.sheet-answer-form input[data-error-path]')
+    .all()
+  assert.equal(inputs.length, definition.measurement_fields.length)
   for (const [index, input] of inputs.entries()) {
-    const pointer = await input.getAttribute('data-error-path')
-    const field = definitions[index]
-    assert.equal(pointer, `/measurements/${index}/value`)
-    assert.ok(field)
-    if (field.field_type === 'number') {
-      await input.fill('1.')
-      assert.equal(await input.getAttribute('aria-invalid'), 'true')
-      assert.equal(
-        await input.evaluate((element) => element === document.activeElement),
-        true,
-      )
-    }
-    await input.fill(field.field_type === 'number' ? '12.5' : '示範管線')
-    assert.equal(await input.getAttribute('aria-invalid'), 'false')
+    const field = definition.measurement_fields[index]
+    assert.equal(
+      await input.getAttribute('data-error-path'),
+      `/measurements/${index}/value`,
+    )
+    const value =
+      field.field_type === 'number'
+        ? '12.5'
+        : field.field_type === 'datetime'
+          ? '2026-12-25T09:00'
+          : 'DEMO 管線'
+    await input.fill(value)
     assert.equal(
       await input.evaluate((element) => element === document.activeElement),
       true,
     )
   }
-  await page.getByRole('button', { name: '一般', exact: true }).click()
-  await page.getByLabel(/^註解/).fill('示範現場檢查，待調整固定件。')
+  await page.getByRole('radio', { name: '一般', exact: true }).check()
+  await page.getByLabel(/^不符合說明/).fill('示範現場檢查，待調整固定件。')
   assert.equal(await page.locator('[aria-invalid="true"]').count(), 0)
-  assert.equal(await page.getByText('請檢查標示的欄位。').count(), 0)
   await snap('answer-corrected')
-  await saveAnswer.click()
+  const resultResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' &&
+      response.url().includes('/results/'),
+  )
+  await page.getByRole('button', { name: '暫存，下一項' }).click()
+  assert.ok([200, 201].includes((await resultResponse).status()))
   await page
-    .locator('.field-result-heading h2')
-    .filter({ hasText: '支撐吊架間距' })
+    .getByRole('heading', { name: '支撐吊架間距', exact: true })
     .waitFor()
-  await page.getByRole('button', { name: '返回項次清單' }).click()
+  await page.getByRole('button', { name: '項目清單', exact: true }).click()
 
-  await page.goto(`${base}/sheets/${seed.tasks.B_completed_severe}`)
+  const completedResponse = await context.request.get(
+    `${base}/api/v1/field/inspection-tasks/${seed.tasks.B_completed_severe}`,
+  )
+  assert.equal(completedResponse.status(), 200)
+  const completedSheet = await completedResponse.json()
+  assert.ok(completedSheet.points.length > 0)
+  await page.goto(
+    `${base}/sheets/${seed.tasks.B_completed_severe}/fill/` +
+      completedSheet.points[0].point_id,
+  )
   await page
     .getByRole('button', {
-      name: /^查看結果，項次 1：試壓保壓壓力$/,
+      name: /^查看結果，檢查項目 1：試壓保壓壓力$/,
     })
     .click()
   await page.getByRole('button', { name: '更正這一項' }).click()
@@ -237,7 +252,9 @@ try {
   assert.equal(await page.getByRole('region', { name: '任務操作' }).count(), 0)
   await snap('correction-unchanged')
 
-  await page.locator('button[aria-controls="app-header-personal-menu"]').click()
+  await page
+    .locator('button[aria-controls="app-header-personal-menu"]')
+    .click()
   await page.getByRole('button', { name: '登出', exact: true }).click()
   await page.getByLabel('帳號名稱或 Email').waitFor()
   assert.equal(

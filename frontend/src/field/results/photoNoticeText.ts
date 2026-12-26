@@ -2,9 +2,9 @@ import type { Coverage } from '../evidence/types'
 import type { Draft, PhotoNotice, Point, ResultScreen } from './resultTypes'
 
 /**
- * 照片上傳後在結果區顯示的提示文字，以及照片的來源項次。
+ * 照片上傳後在結果區顯示的提示文字，以及照片的來源檢查項目。
  *
- * 文字要寫照片實際歸屬的項次，不是使用者當時所在的項次，
+ * 文字要寫照片實際歸屬的檢查項目，不是使用者當時所在的檢查項目，
  * 兩個張數敘述不能互相矛盾。
  */
 export function buildPhotoNotice({
@@ -30,9 +30,9 @@ export function buildPhotoNotice({
           photoOrigin.pointIds.includes(point.pointId),
       )
     : undefined
-  // #1267：訊息寫照片實際歸屬的項次，不是使用者當時所在的項次；
-  // 「本項照片還差幾張」仍對應目前頁面（來源項次），歸屬不含來源時
-  // 只有單一項次才改用該項次的張數。
+  // #1267：訊息寫照片實際歸屬的檢查項目，不是使用者當時所在的檢查項目；
+  // 「本項照片還差幾張」仍對應目前頁面（來源檢查項目），歸屬不含來源時
+  // 只有單一檢查項目才改用該檢查項目的張數。
   const photoTargetPoints = (photoNotice?.target.pointIds ?? []).flatMap(
     (pointId) =>
       points.filter(
@@ -50,8 +50,8 @@ export function buildPhotoNotice({
       : photoTargetPoints.length === 1
         ? photoTargetPoints[0]
         : undefined
-  // 張數狀態：選填、還差幾張、已齊；「本項」只在照片歸屬就是目前項次時
-  // 才能這樣稱呼，歸到別的項次時要寫出項次號，不能讓兩個張數互相矛盾。
+  // 張數狀態：選填、還差幾張、已齊；「本項」只在照片歸屬就是目前檢查項目時
+  // 才能這樣稱呼，歸到別的檢查項目時要寫出檢查項目號，不能讓兩個張數互相矛盾。
   const photoStateFor = (point: typeof photoOriginPoint) => {
     if (!point) return null
     const coveragePoint = coverage?.items
@@ -89,8 +89,8 @@ export function buildPhotoNotice({
   const photoTargetState = photoStateFor(photoStatusPoint)
   const photoOriginStatus = thisPointPhrase(photoOriginState)
   const photoTargetStatus = thisPointPhrase(photoTargetState)
-  // 歸屬不含目前項次：兩邊各寫各的，例如「項次 1（照片已齊）；
-  // 目前的項次 2 還差 1 張」。
+  // 歸屬不含目前檢查項目：兩邊各寫各的，例如「檢查項目 1（照片已齊）；
+  // 目前的檢查項目 2 還差 1 張」。
   const filedElsewhere =
     photoOriginPoint !== undefined &&
     photoTargetPoints.length > 0 &&
@@ -98,11 +98,11 @@ export function buildPhotoNotice({
       (point) => point.pointId === photoOriginPoint.pointId,
     )
   const filedElsewhereText = filedElsewhere
-    ? `照片已上傳：項次 ${photoTargetPoints
+    ? `照片已上傳：檢查項目 ${photoTargetPoints
         .map((point) => point.sequence)
         .join('、')}${
         photoTargetState ? `（${otherPointPhrase(photoTargetState)}）` : ''
-      }；目前的項次 ${photoOriginPoint.sequence} ${otherPointPhrase(
+      }；目前的檢查項目 ${photoOriginPoint.sequence} ${otherPointPhrase(
         photoOriginState,
       )}`
     : ''
@@ -113,7 +113,7 @@ export function buildPhotoNotice({
       : filedElsewhere
         ? filedElsewhereText
         : photoTargetPoints.length > 0
-          ? `照片已上傳：項次 ${photoTargetPoints
+          ? `照片已上傳：檢查項目 ${photoTargetPoints
               .map((point) => point.sequence)
               .join('、')}${photoTargetStatus ? `，${photoTargetStatus}` : ''}`
           : photoNotice.target.overview

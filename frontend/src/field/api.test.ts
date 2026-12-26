@@ -41,3 +41,22 @@ describe('#1004 現場詳情完成紀錄驗證', () => {
     )
   })
 })
+
+it('SHT 更正回應的新身分快照仍可供既有結果畫面顯示', async () => {
+  const { correctFieldResult } = await import('./api')
+  const { resultFor } = await import('./results/sheet/testFixtures')
+  const result = resultFor('20')
+  const fetcher = vi.fn(async () => Response.json(result))
+  vi.stubGlobal('fetch', fetcher)
+  await expect(
+    correctFieldResult('sheet-1', 'point-1', {
+      expected_revision: 1,
+      comment: 'DEMO 更正',
+      reason: 'DEMO 核對',
+    }),
+  ).resolves.toMatchObject({
+    revision: 1,
+    recorded_by: { name_zh: 'DEMO', is_me: true },
+  })
+  expect(fetcher).toHaveBeenCalledTimes(1)
+})

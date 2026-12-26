@@ -43,7 +43,7 @@ describe('multipart 上傳欄位（FEV-R06、R07、R22）', () => {
     expect((form.get('file') as File).type).toBe('image/jpeg')
   })
 
-  it('沒有註記與拍攝時間就不送這兩個欄位；總覽不帶項次', () => {
+  it('沒有註記與拍攝時間就不送這兩個欄位；總覽不帶檢查項目', () => {
     const form = buildUploadForm(
       uploadRequest({
         caption: '',

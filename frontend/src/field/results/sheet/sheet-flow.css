@@ -1,0 +1,387 @@
+/* 現場先拍後填：沿用共用色票與字級，把空間留給單手觸控。 */
+.sheet-flow {
+  min-width: 0;
+  padding-bottom: 1rem;
+  overflow-wrap: anywhere;
+}
+.sheet-flow-heading {
+  margin-block: 1rem 1.5rem;
+}
+.sheet-flow-heading h1 {
+  margin-block: 0.25rem 0.75rem;
+}
+.sheet-flow-heading > p {
+  margin-block: 0.5rem;
+}
+.sheet-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+}
+.sheet-answer-card {
+  padding: clamp(1rem, 3vw, 1.75rem);
+}
+.sheet-answer-card h2 {
+  margin-block: 0.25rem 0.75rem;
+}
+.sheet-standard {
+  font-weight: 600;
+}
+.sheet-photo-first {
+  margin-block: 1.5rem;
+}
+.sheet-photo-first h3 {
+  margin-block: 0 0.5rem;
+}
+.sheet-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.sheet-choice-row label,
+.sheet-radio {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 48px;
+  padding: 0.5rem;
+}
+.sheet-inputs {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  min-width: 0;
+}
+.sheet-answer-form {
+  display: grid;
+  gap: 1.25rem;
+}
+.sheet-answer-form .field-result-input {
+  margin: 0;
+}
+.sheet-flow input:not([type='checkbox'], [type='radio']),
+.sheet-flow textarea,
+.sheet-flow select {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  min-height: 48px;
+}
+.sheet-flow input[type='date'],
+.sheet-flow input[type='datetime-local'] {
+  white-space: nowrap;
+}
+.sheet-fill-navigation {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 1.25rem;
+}
+.sheet-point-list {
+  list-style: none;
+  margin: 1rem 0;
+  padding: 0;
+}
+.sheet-point-list > li + li {
+  margin-top: 0;
+}
+.sheet-point-row {
+  padding-block: 1rem;
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.sheet-point-description {
+  display: flex;
+  flex: 1;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.sheet-point-description h3,
+.sheet-point-description p {
+  margin-block: 0.25rem;
+}
+.sheet-pick {
+  display: grid;
+  align-items: center;
+  min-width: 44px;
+}
+.sheet-review-list {
+  list-style: none;
+  padding: 0;
+}
+.sheet-review-list > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 1rem;
+  border-bottom: 1px solid var(--color-border);
+}
+.sheet-review-list > li > div {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-review-list p {
+  margin-block: 0.25rem;
+}
+.sheet-completion-fields {
+  min-width: 0;
+  margin-block: 1.5rem;
+}
+.sheet-flow .bottom-bar {
+  margin-top: 1rem;
+}
+@media (min-width: 900px) {
+  .sheet-flow {
+    max-width: 56rem;
+    margin-inline: auto;
+  }
+  .sheet-answer-card {
+    max-width: none;
+    margin-inline: auto;
+  }
+  .sheet-fill-navigation {
+    max-width: none;
+    margin-inline: auto;
+  }
+}
+@media (max-width: 400px) {
+  .sheet-point-row {
+    padding-block: 1rem;
+    border-bottom: 1px solid var(--color-border);
+    gap: 0.5rem;
+    padding: 0.75rem;
+  }
+  .sheet-point-description {
+    gap: 0.25rem;
+  }
+}
+
+.sheet-review-list h3 {
+  margin-block: 0 0.5rem;
+}
+.sheet-point-summary p {
+  margin-block: 0.25rem;
+}
+
+.sheet-photo-first > .sheet-choice-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sheet-photo-first > .sheet-choice-row > button:nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+
+/* 外殼已提供內距；填寫頁不再套第二層 field-redesign 的手機內縮。 */
+.field-shell.field-redesign:has(.sheet-flow) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 0;
+}
+.field-shell:has(.sheet-flow) > main {
+  display: flex;
+  flex: 1;
+  width: 100%;
+}
+.sheet-flow {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+.sheet-work-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.sheet-work-content[hidden] {
+  display: none;
+}
+.sheet-work-content > .back-link {
+  align-self: flex-start;
+}
+.sheet-flow-heading {
+  margin-block: 0.5rem 1rem;
+}
+.sheet-flow-heading > p {
+  margin-block: 0.25rem;
+}
+.sheet-flow-heading > p:first-child {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+.sheet-flow-heading h1 {
+  width: fit-content;
+  margin-block: 0.125rem 0.25rem;
+}
+.sheet-answer-card > p {
+  margin-block: 0.5rem;
+}
+.sheet-photo-first {
+  margin-block: 1rem;
+}
+.sheet-photo-first > p {
+  margin-block: 0.5rem;
+}
+.sheet-work-content > .bottom-bar {
+  margin-top: auto;
+}
+.sheet-list-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.sheet-list-title h2 {
+  margin: 0;
+}
+.sheet-point-description {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  gap: 0.5rem;
+}
+.sheet-point-row {
+  padding-inline: 0;
+}
+.sheet-pick {
+  min-width: 0;
+}
+.sheet-point-summary > p:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+}
+.sheet-photo-count {
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+.sheet-outcome[data-outcome='PASS'] {
+  color: var(--color-status-success);
+  font-weight: 600;
+}
+.sheet-outcome[data-outcome='FAIL'],
+.sheet-point-problems {
+  color: var(--color-status-danger);
+  font-weight: 600;
+}
+.sheet-draft-state {
+  color: var(--color-status-warning);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+.sheet-review-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  font-weight: 600;
+}
+.sheet-review-copy,
+.sheet-completion-fields > p,
+.sheet-point-problems {
+  font-size: var(--font-size-small);
+}
+.sheet-review-list > li {
+  padding-block: 0.75rem;
+}
+.sheet-overview h2 {
+  margin-bottom: 0.5rem;
+}
+.sheet-photo-first > p,
+.sheet-photo-first .evidence-photos-title {
+  font-size: var(--font-size-small);
+}
+.sheet-photo-first .evidence-photos-title {
+  margin-block: 0.5rem 0.25rem;
+}
+.sheet-point-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+}
+.sheet-point-topline p {
+  margin: 0;
+}
+.sheet-flow-heading {
+  margin-bottom: 0.5rem;
+}
+.sheet-flow-heading .sheet-context,
+.sheet-list-title + p {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+.sheet-list-title + p {
+  margin-block: 0.5rem;
+}
+.sheet-review > h2 {
+  margin-block: 0 0.5rem;
+}
+.sheet-review-counts {
+  margin-block: 0 0.5rem;
+}
+.sheet-review-copy {
+  margin-block: 0 0.5rem;
+}
+.sheet-review-list {
+  margin-block: 0.5rem 1rem;
+}
+.sheet-completion-fields {
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+}
+.sheet-completion-fields > h3 {
+  margin-block: 0 0.5rem;
+}
+.sheet-completion-inputs {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .field-shell:has(.sheet-flow) > main {
+    padding-inline: 0.75rem;
+  }
+  .sheet-flow-heading h1 {
+    font-size: 1.125rem;
+    letter-spacing: -0.02em;
+  }
+  .sheet-flow h2 {
+    font-size: 1rem;
+  }
+  .sheet-flow .bottom-bar {
+    margin-inline: -0.75rem;
+    padding-inline: 0.75rem;
+  }
+}
+@media (min-width: 900px) {
+  .sheet-answer-card,
+  .sheet-fill-navigation {
+    width: 100%;
+  }
+}
+.sheet-review-copy {
+  font-size: var(--font-size-body, 1rem);
+}
+@media (max-width: 640px) {
+  .sheet-flow-heading h1 {
+    letter-spacing: -0.04em;
+  }
+  .sheet-flow h2 {
+    font-size: 1.125rem;
+  }
+}
+/* 縮圖旁保留辨識與時間的欄寬，避免桌機三欄把身分擠成孤行。 */
+.sheet-flow .evidence-photo-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+}
