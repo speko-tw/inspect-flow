@@ -249,6 +249,23 @@ def add_field(db, world, index, *, kind="number", required=True, role=None):
         updated_by=world["admin_user"].id,
     )
     db.add(field)
+    db.flush()
+    if kind == "number":
+        from app.models import TaskSnapshotNumericStandard
+
+        db.add(
+            TaskSnapshotNumericStandard(
+                point_id=point.id,
+                source_measurement_field_id=field.source_field_id,
+                value="200",
+                condition="<=",
+                unit="DEMO",
+                measurement_field_type="number",
+                measurement_field_unit="DEMO",
+                created_by=world["admin_user"].id,
+                updated_by=world["admin_user"].id,
+            )
+        )
     db.commit()
     return str(field.source_field_id)
 
@@ -407,14 +424,29 @@ def test_required_optional_and_na_values(db_session, make_client):
         measurements=[{"field_id": required, "value": "99999"}],
     )
     assert saved.status_code == 201, saved.text
+    assert "warnings" not in saved.json()
+    changed = put(
+        world,
+        outcome="PASS",
+        expected_revision=1,
+        measurements=[{"field_id": required, "value": "88888"}],
+    )
+    assert changed.status_code == 200, changed.text
+    event = db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.event_type == "inspection_result.overwritten"
+        )
+    )
+    assert event.before["result"]["measurements"][0]["value"] == "99999"
+    assert event.after["result"]["measurements"][0]["value"] == "88888"
     conflict = put(world, outcome="NA", na_kind="NONE")
     assert (
         conflict.status_code == 409
-        and conflict.json()["current"] == saved.json()
+        and conflict.json()["current"] == changed.json()
     )
     assert (
         put(
-            world, outcome="NA", na_kind="NONE", expected_revision=1
+            world, outcome="NA", na_kind="NONE", expected_revision=2
         ).status_code
         == 200
     )
@@ -793,6 +825,41 @@ def test_photo_reuse_real_upload_and_coverage(
         == 404
     )
     assert world["field"].get(world["base"]).json()["last_photo"] is None
+
+    # 真照片補回後完成 FAIL，同交易建立一筆 AUTO，重送不得重複。
+    from app.models import ResultDeficiency
+
+    restored = world["field"].post(
+        world["base"] + "/photos",
+        headers={"Idempotency-Key": str(uuid4())},
+        data={
+            "sha256": hashlib.sha256(image).hexdigest(),
+            "item_id": str(item.id),
+            "is_overview": "false",
+            "point_ids": world["points"][:3],
+            "capture_source": "camera",
+        },
+        files={"file": ("DEMO.jpg", image, "image/jpeg")},
+    )
+    assert restored.status_code == 201, restored.text
+    assert (
+        put(
+            world,
+            2,
+            outcome="FAIL",
+            severity="MODERATE",
+            comment="DEMO",
+            expected_revision=1,
+        ).status_code
+        == 200
+    )
+    completed = world["field"].post(world["base"] + ":complete")
+    assert completed.status_code == 200, completed.text
+    rows = db_session.scalars(select(ResultDeficiency)).all()
+    assert len(rows) == 1 and rows[0].origin == "AUTO"
+    assert rows[0].severity == "MODERATE" and rows[0].description == "DEMO"
+    assert world["field"].post(world["base"] + ":complete").status_code == 409
+    assert len(db_session.scalars(select(ResultDeficiency)).all()) == 1
 
 
 @pytest.mark.parametrize(
