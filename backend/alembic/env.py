@@ -49,12 +49,13 @@ not, let a migration ``UPDATE``/``DELETE``/``TRUNCATE`` this table.
 """
 
 import importlib.util
+from collections.abc import Collection, Mapping
 from importlib import import_module
 from logging.config import fileConfig
 from typing import Literal
 
 from alembic.autogenerate.api import AutogenContext
-from alembic.runtime.migration import MigrationContext
+from alembic.runtime.migration import MigrationContext, MigrationInfo
 from sqlalchemy import Connection
 
 from alembic import context
@@ -98,7 +99,10 @@ def _restore_sqlite_foreign_keys(connection: Connection) -> None:
 
 
 def _finalize_sqlite_reset(
-    *, ctx: MigrationContext, **_kwargs: object
+    ctx: MigrationContext,
+    step: MigrationInfo,
+    heads: Collection[object],
+    run_args: Mapping[str, object],
 ) -> None:
     """SHT-R12：先原子提交重建與版本標記，再於同連線恢復外鍵。"""
     connection = ctx.bind
