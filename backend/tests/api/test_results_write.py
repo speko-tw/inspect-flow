@@ -426,14 +426,18 @@ def test_measurement_matrix_precision_limits_and_ownership(
     "status", ["DRAFT", "PENDING", "COMPLETED", "CANCELLED"]
 )
 def test_status_matrix_and_draft_hiding(db_session, make_client, status):
+    from app.db.clock import utc_now
     from app.models import InspectionTask
 
     world = _result_world(db_session, make_client)
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
-    task.status = status
-    if status == "CANCELLED":
-        task.cancelled_from_status = "IN_PROGRESS"
-        task.cancellation_reason = "測試取消"
+    with db_session.no_autoflush:
+        task.status = status
+        if status == "CANCELLED":
+            task.cancelled_from_status = "IN_PROGRESS"
+            task.cancellation_reason = "測試取消"
+            task.cancelled_at = utc_now()
+            task.cancelled_by = task.updated_by
     db_session.commit()
     response = _put(world, {"outcome": "PASS"})
     assert response.status_code == (404 if status == "DRAFT" else 409)

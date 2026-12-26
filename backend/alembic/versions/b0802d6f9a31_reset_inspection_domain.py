@@ -122,7 +122,8 @@ MAY_CHANGE_ROWS = [
 
 RESET_FLAG = "INSPECTFLOW_ALLOW_DOMAIN_RESET"
 
-_RESET_TABLES = (
+# 升級判定器以 literal 宣告核對實際重置，不把 MAY_CHANGE_ROWS 當作清空許可。
+RESET_TABLES = (
     "inspection_plans",
     "inspection_tasks",
     "task_inspection_items",
@@ -149,11 +150,14 @@ _RESET_TABLES = (
     "report_photo_references",
 )
 
+# RPT-R43 可能新增範圍列；各範圍仍由升級判定器逐一檢查不可倒退。
+MAY_ADD_ROWS = {"report_sequences": "nondecreasing"}
+
 
 def _guard_domain_reset(bind: sa.Connection) -> None:
     """24 張表有資料且沒有明確同意時，在任何變更之前中止（SHT-R13）。"""
     filled: dict[str, int] = {}
-    for table in _RESET_TABLES:
+    for table in RESET_TABLES:
         count = bind.execute(
             sa.text(f'SELECT count(*) FROM "{table}"')
         ).scalar_one()
