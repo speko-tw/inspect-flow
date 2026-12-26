@@ -14,6 +14,7 @@ import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import { CurrentUserProvider } from '../../auth/useCurrentUser'
 import { currentUserFixture } from '../../testing/contractFixtures'
 import { expectImeEnterIgnored, holdRequests } from '../../testing/submitGuard'
+import { waitForFocus } from '../../testing/focus'
 import TemplatesPage from './TemplatesPage'
 import wireFixture from './fixtures/template-item-payload.json'
 import type { TemplateItem } from './api'
@@ -178,6 +179,7 @@ function templateFetch(
     systems?: Array<{
       id: string
       category_id: string
+      code?: string | null
       name: string
       item_count?: number
     }>
@@ -272,7 +274,7 @@ function templateFetch(
           )
         }
         return Response.json({
-          id: system.id,
+          id: path.split('/').at(-1),
           category_id: category.id,
           ...body,
         })
@@ -2444,5 +2446,269 @@ describe('TPL-AC40 待審建議入口', () => {
         String(url).includes('template-suggestions'),
       ),
     ).toBe(false)
+  })
+})
+
+describe('系統代碼維護（TPL-AC62）', () => {
+  it('新增、顯示、清空代碼並維持代碼草稿的離開保護', async () => {
+    const fetchMock = templateFetch()
+    render(<TemplatesPage canManage={true} />)
+    await screen.findByRole('button', { name: category.name })
+    fireEvent.click(screen.getByRole('button', { name: category.name }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: /在「.+」新增系統/ }),
+    )
+    fireEvent.change(screen.getByLabelText(/名稱/), {
+      target: { value: '示範系統' },
+    })
+    fireEvent.change(screen.getByLabelText(/代碼（選填）/), {
+      target: { value: ' PIPE ' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存' }))
+    await screen.findByRole('heading', { name: 'PIPE 示範系統' })
+    expect(screen.getByRole('button', { name: 'PIPE 示範系統' })).toBeVisible()
+    expect(
+      fetchMock.mock.calls.some(
+        ([, init]) =>
+          init?.method === 'POST' &&
+          JSON.parse(String(init.body)).code === 'PIPE',
+      ),
+    ).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '重新命名' }))
+    expect(screen.getByLabelText(/代碼（選填）/)).toHaveValue('PIPE')
+    fireEvent.change(screen.getByLabelText(/代碼（選填）/), {
+      target: { value: '' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: category.name }))
+    const dialogs = await screen.findAllByRole('alertdialog', {
+      name: '尚未儲存的變更',
+    })
+    expect(dialogs[0]).toBeVisible()
+    fireEvent.click(
+      within(dialogs[0]).getByRole('button', { name: '繼續編輯' }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '儲存' }))
+    await screen.findByRole('heading', { name: '示範系統' })
+    expect(
+      fetchMock.mock.calls.some(
+        ([, init]) =>
+          init?.method === 'PATCH' &&
+          JSON.parse(String(init.body)).code === null,
+      ),
+    ).toBe(true)
+  })
+
+  it.each([null, 'HVAC'])(
+    '純改名省略未變動的代碼（原值 %s），保留伺服器新值',
+    async (initialCode) => {
+      const fetchMock = templateFetch({
+        systems: [{ ...system, code: initialCode }],
+      })
+      const original = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation(async (input, init) => {
+        if (init?.method === 'PATCH') {
+          const body = JSON.parse(String(init.body))
+          return Response.json({ ...system, code: 'NEW', ...body })
+        }
+        return original(input, init)
+      })
+      render(<TemplatesPage canManage={true} />)
+      fireEvent.click(
+        await screen.findByRole('button', { name: category.name }),
+      )
+      fireEvent.click(
+        await within(
+          screen.getByRole('region', { name: '範本詳情' }),
+        ).findByRole('button', {
+          name: initialCode ? `${initialCode} ${system.name}` : system.name,
+        }),
+      )
+      fireEvent.click(screen.getByRole('button', { name: '重新命名' }))
+      fireEvent.change(screen.getByLabelText(/名稱/), {
+        target: { value: '示範改名' },
+      })
+      // 前後空白會正規化，不應讓未變動的代碼覆蓋伺服器資料。
+      fireEvent.change(screen.getByLabelText(/代碼（選填）/), {
+        target: { value: ` ${initialCode ?? ''} ` },
+      })
+      fireEvent.click(screen.getByRole('button', { name: '儲存' }))
+      await screen.findByRole('heading', { name: 'NEW 示範改名' })
+      const patch = fetchMock.mock.calls.find(
+        ([, init]) => init?.method === 'PATCH',
+      )!
+      expect(JSON.parse(String(patch[1]?.body))).toEqual({ name: '示範改名' })
+    },
+  )
+
+  it.each(['create', 'rename'])(
+    '%s 的伺服器 422 /code 錯誤會定位代碼並保留草稿',
+    async (mode) => {
+      const fetchMock = templateFetch({
+        systems: [{ ...system, code: 'OLD' }],
+      })
+      const original = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation(async (input, init) => {
+        if (init?.method === 'POST' || init?.method === 'PATCH') {
+          return Response.json(
+            {
+              error: {
+                code: 'request.validation_failed',
+                fields: [{ path: '/code', code: 'field.invalid' }],
+              },
+            },
+            { status: 422 },
+          )
+        }
+        return original(input, init)
+      })
+      render(<TemplatesPage canManage={true} />)
+      fireEvent.click(
+        await screen.findByRole('button', { name: category.name }),
+      )
+      if (mode === 'rename') {
+        fireEvent.click(
+          await within(
+            screen.getByRole('region', { name: '範本詳情' }),
+          ).findByRole('button', {
+            name: `OLD ${system.name}`,
+          }),
+        )
+        fireEvent.click(screen.getByRole('button', { name: '重新命名' }))
+      } else {
+        fireEvent.click(
+          await screen.findByRole('button', {
+            name: /在「.+」新增系統/,
+          }),
+        )
+      }
+      fireEvent.change(screen.getByLabelText(/名稱/), {
+        target: { value: '示範改名' },
+      })
+      const code = screen.getByLabelText(/代碼（選填）/)
+      fireEvent.change(code, { target: { value: 'VALID' } })
+      fireEvent.click(screen.getByRole('button', { name: '儲存' }))
+      expect(
+        await screen.findByText('請填 1～16 個英文字母、數字、底線或連字號'),
+      ).toBeVisible()
+      await waitForFocus(code)
+      expect(code).toHaveValue('VALID')
+      expect(code).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByLabelText(/名稱/)).toHaveValue('示範改名')
+    },
+  )
+
+  it('改名的代碼衝突依 409 錯誤碼定位，不需要 fields', async () => {
+    const fetchMock = templateFetch({ systems: [{ ...system, code: 'OLD' }] })
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      if (init?.method === 'PATCH') {
+        return Response.json(
+          {
+            error: {
+              code: 'template_system.code_conflict',
+            },
+          },
+          { status: 409 },
+        )
+      }
+      return original(input, init)
+    })
+    render(<TemplatesPage canManage={true} />)
+    fireEvent.click(await screen.findByRole('button', { name: category.name }))
+    fireEvent.click(
+      await within(
+        screen.getByRole('region', { name: '範本詳情' }),
+      ).findByRole('button', {
+        name: `OLD ${system.name}`,
+      }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '重新命名' }))
+    const code = screen.getByLabelText(/代碼（選填）/)
+    fireEvent.change(code, { target: { value: 'TAKEN' } })
+    fireEvent.click(screen.getByRole('button', { name: '儲存' }))
+    expect(await screen.findByText('此代碼已被其他系統使用')).toBeVisible()
+    await waitForFocus(code)
+    expect(code).toHaveValue('TAKEN')
+    expect(screen.getByLabelText(/名稱/)).toHaveValue(system.name)
+    const patch = fetchMock.mock.calls.find(
+      ([, init]) => init?.method === 'PATCH',
+    )!
+    expect(JSON.parse(String(patch[1]?.body))).toEqual({
+      name: system.name,
+      code: 'TAKEN',
+    })
+  })
+
+  it('分類與系統表單共用操作列，鍵盤縮小視窗時回到文流', async () => {
+    const viewport = new EventTarget()
+    Object.assign(viewport, { height: window.innerHeight })
+    vi.stubGlobal('visualViewport', viewport)
+    templateFetch()
+    render(<TemplatesPage canManage={true} />)
+    fireEvent.click(
+      await screen.findByRole('button', { name: '新增工程類別' }),
+    )
+    const categoryBar = screen.getByRole('group', { name: '表單操作' })
+    expect(categoryBar).toHaveAttribute('data-bottom-bar')
+    expect(categoryBar).toHaveAttribute('data-actions', '2')
+    expect(
+      within(categoryBar)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['取消', '儲存'])
+    fireEvent.click(within(categoryBar).getByRole('button', { name: '取消' }))
+    fireEvent.click(screen.getByRole('button', { name: category.name }))
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: /在「.+」新增系統/,
+      }),
+    )
+    const systemBar = screen.getByRole('group', { name: '表單操作' })
+    expect(systemBar).toHaveAttribute('data-bottom-bar')
+    expect(systemBar).toHaveAttribute('data-keyboard-open', 'false')
+    act(() => {
+      Object.assign(viewport, { height: window.innerHeight * 0.5 })
+      viewport.dispatchEvent(new Event('resize'))
+    })
+    expect(systemBar).toHaveAttribute('data-keyboard-open', 'true')
+    act(() => {
+      Object.assign(viewport, { height: window.innerHeight })
+      viewport.dispatchEvent(new Event('resize'))
+    })
+    expect(systemBar).toHaveAttribute('data-keyboard-open', 'false')
+  })
+
+  it('格式與跨分類代碼衝突顯示在欄位旁且保留輸入', async () => {
+    const fetchMock = templateFetch()
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      if (init?.method === 'POST' && String(input).endsWith('/systems')) {
+        return Response.json(
+          { error: { code: 'template_system.code_conflict' } },
+          { status: 409 },
+        )
+      }
+      return original(input, init)
+    })
+    render(<TemplatesPage canManage={true} />)
+    fireEvent.click(await screen.findByRole('button', { name: category.name }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: /在「.+」新增系統/ }),
+    )
+    fireEvent.change(screen.getByLabelText(/名稱/), {
+      target: { value: '示範系統' },
+    })
+    const code = screen.getByLabelText(/代碼（選填）/)
+    fireEvent.change(code, { target: { value: 'bad code' } })
+    fireEvent.click(screen.getByRole('button', { name: '儲存' }))
+    expect(
+      await screen.findByText('請填 1～16 個英文字母、數字、底線或連字號'),
+    ).toBeVisible()
+    await waitForFocus(code)
+    fireEvent.change(code, { target: { value: 'HVAC' } })
+    fireEvent.click(screen.getByRole('button', { name: '儲存' }))
+    expect(await screen.findByText('此代碼已被其他系統使用')).toBeVisible()
+    expect(code).toHaveValue('HVAC')
+    expect(code).toHaveAttribute('aria-invalid', 'true')
   })
 })

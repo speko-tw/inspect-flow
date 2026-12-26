@@ -556,6 +556,10 @@ class ErrorCode(DescribedStrEnum):
         "project_inspection_item.points_required",
         "An inspection item used by a task must have inspection points.",
     )
+    TEMPLATE_SYSTEM_CODE_CONFLICT = (
+        "template_system.code_conflict",
+        "A template system code is already in use.",
+    )
     TEMPLATE_NAME_CONFLICT = (
         "template.name_conflict",
         "A template library name is already in use at this level.",
