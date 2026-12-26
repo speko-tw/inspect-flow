@@ -327,6 +327,7 @@ class Runner:
         timeout: int = 180,
         check: bool = True,
         private: bool = False,
+        env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess:
         """使用 argv 與有界 timeout；敏感初始化輸出不寫入 log。"""
         remaining = max(1, int(self.deadline - time.monotonic()))
@@ -338,6 +339,7 @@ class Runner:
                 cwd=ROOT,
                 text=True,
                 capture_output=True,
+                env=env,
                 timeout=min(timeout, remaining),
                 check=False,
             )
@@ -404,7 +406,7 @@ class Runner:
                 "INSPECTFLOW_PUBLIC_BASE_URL": "https://demo.example.test",
             }
         )
-        raw = subprocess.run(
+        raw = self.run(
             [
                 "docker",
                 "compose",
@@ -417,10 +419,7 @@ class Runner:
                 "json",
             ],
             env=env,
-            text=True,
-            capture_output=True,
             timeout=30,
-            check=True,
         )
         config = json.loads(raw.stdout)
         config["name"] = self.project
@@ -852,8 +851,12 @@ class Runner:
 
     def verify_version(self, expected: str) -> None:
         """確認實際接收請求的 API 版號，避免只驗到容器啟動。"""
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("升級測試超過 720 秒")
         with urllib.request.urlopen(
-            "http://127.0.0.1:6150/api/v1/version", timeout=10
+            "http://127.0.0.1:6150/api/v1/version",
+            timeout=min(10, remaining),
         ) as response:
             if json.load(response)["version"] != expected:
                 raise RuntimeError("API 版號不符")

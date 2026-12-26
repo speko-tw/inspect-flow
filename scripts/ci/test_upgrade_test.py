@@ -286,6 +286,37 @@ class UpgradeTests(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()):
                     runner.finish("PASS")
 
+    def test_config_and_http_use_remaining_total_budget(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory))
+            try:
+                with (
+                    patch(
+                        "upgrade_test.time.monotonic",
+                        return_value=(runner.deadline - 2),
+                    ),
+                    patch("upgrade_test.subprocess.run") as execute,
+                ):
+                    execute.return_value = subprocess.CompletedProcess(
+                        [], 0, '{"volumes":{},"services":{}}', ""
+                    )
+                    runner.config(Path(directory), "DEMO", "DEMO")
+                    self.assertEqual(execute.call_args.kwargs["timeout"], 2)
+                    response = contextlib.nullcontext(
+                        io.StringIO('{"version":"DEMO"}')
+                    )
+                    with patch(
+                        "upgrade_test.urllib.request.urlopen",
+                        return_value=response,
+                    ) as request:
+                        runner.verify_version("DEMO")
+                        self.assertEqual(
+                            request.call_args.kwargs["timeout"], 2
+                        )
+            finally:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    runner.finish("PASS")
+
     def test_failed_migrate_keeps_before_and_logs(self):
         with tempfile.TemporaryDirectory() as directory:
             runner = Runner(Path(directory))
