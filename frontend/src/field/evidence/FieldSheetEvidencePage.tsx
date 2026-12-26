@@ -12,6 +12,7 @@ import {
   Button,
   Card,
   DataTable,
+  EmptyState,
   PageTabs,
   StatusSentences,
   BottomBar,
@@ -452,7 +453,13 @@ function SheetEvidenceContent({ id }: { id: string }) {
         {tab === 'log' && (
           <>
             {logError && <Notice variant="error">{logError}</Notice>}
-            {logLoading && <p role="status">正在讀取紀錄…</p>}
+            {logLoading && (
+              <EmptyState
+                kind="loading"
+                subject="操作紀錄"
+                title="正在讀取紀錄…"
+              />
+            )}
             {!logLoading && !events.length && !logError && (
               <p>還沒有操作紀錄。</p>
             )}
