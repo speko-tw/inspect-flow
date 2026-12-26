@@ -249,7 +249,13 @@ function TaskList({
       .then((page) => {
         if (!active) return
         // T16：先以真實指派查詢決定預設，不從管理者身分猜有沒有任務。
-        if (allowAutoScope && scope === 'mine' && page.items.length === 0) {
+        // SHT-R98：恢復清單不能讓晚回來的預設查詢洗掉樓層與篩選。
+        if (
+          allowAutoScope &&
+          !restore &&
+          scope === 'mine' &&
+          page.items.length === 0
+        ) {
           setParamsRef.current(
             { scope: 'all' },
             {

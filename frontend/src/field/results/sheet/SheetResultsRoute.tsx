@@ -736,15 +736,17 @@ function SheetWork({
             </p>
           </ConfirmBox>
         )}
-        {review && (confirming || !check?.ready || pending > 0) && (
-          <p id="sheet-finish-reason">
-            {confirming
-              ? '請先回答上方的確認。'
-              : pending > 0
-                ? '還有照片未上傳，請傳完後再確認完成。'
-                : '還有項目要補，請先處理完成前檢視列出的缺漏。'}
-          </p>
-        )}
+        {review &&
+          sheet.points.length > 0 &&
+          (confirming || !check?.ready || pending > 0) && (
+            <p id="sheet-finish-reason">
+              {confirming
+                ? '請先回答上方的確認。'
+                : pending > 0
+                  ? '還有照片未上傳，請傳完後再確認完成。'
+                  : '還有項目要補，請先處理完成前檢視列出的缺漏。'}
+            </p>
+          )}
         {editable && (
           <BottomBar aria-label="查驗單操作" split="content">
             <Button

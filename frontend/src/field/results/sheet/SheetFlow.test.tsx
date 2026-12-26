@@ -334,6 +334,7 @@ describe('T32 現場逐項流程', () => {
     expect(screen.queryByLabelText(/實際檢查日/)).toBeNull()
     expect(screen.queryByRole('checkbox', { name: /我替別人登錄/ })).toBeNull()
     expect(screen.queryByRole('button', { name: '加整體照片' })).toBeNull()
+    expect(screen.queryByText(/還有項目要補/)).toBeNull()
   })
   it('具體草稿缺項已顯示時，不重複泛稱草稿提示', async () => {
     snapshot.points[0]!.draft = draft()

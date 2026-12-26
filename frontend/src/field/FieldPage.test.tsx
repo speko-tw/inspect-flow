@@ -74,6 +74,7 @@ function renderPage(
     historyBack?: boolean
     user?: Partial<CurrentUser>
     state?: unknown
+    search?: string
   } = {},
 ) {
   nextUser += 1
@@ -127,7 +128,15 @@ function renderPage(
         ],
       },
     ],
-    { initialEntries: [{ pathname: '/sheets/', state: options.state }] },
+    {
+      initialEntries: [
+        {
+          pathname: '/sheets/',
+          search: options.search,
+          state: options.state,
+        },
+      ],
+    },
   )
   const view = render(<RouterProvider router={router} />)
   return { ...view, clear }
@@ -1600,4 +1609,18 @@ describe('完成任務後返回清單', () => {
     expect(within(done).getByText('已完成')).toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: /查看任務/ })).toHaveLength(1)
   })
+})
+
+it('SHT-R98：暫存返回後空清單回應不得洗掉原有查詢條件', async () => {
+  const fetcher = vi.fn(async () =>
+    Response.json({ items: [], next_cursor: null, total_count: 0 }),
+  )
+  vi.stubGlobal('fetch', fetcher)
+  const search = '?floor=3F&view=INCOMPLETE&q=DEMO'
+  renderPage({ search, state: { restoreTaskList: true } })
+  expect(await screen.findByText('目前沒有指派給你的任務')).toBeVisible()
+  expect(screen.getByTestId('location')).toHaveTextContent(
+    `"search":"${search}"`,
+  )
+  expect(fieldTaskCalls(fetcher)).toHaveLength(1)
 })
