@@ -63,7 +63,7 @@ function taskLocation(task: DashboardTask): string {
  * 呈現專案任務的唯讀清單與明細。
  */
 export default function DashboardTaskPage() {
-  const { projectId = '', taskId } = useParams()
+  const { projectId = '', sheetId: taskId } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
   const routeState = location.state as {

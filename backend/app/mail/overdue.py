@@ -305,7 +305,7 @@ def _clean(text: str) -> str:
 
 def _link(settings: MailSettings, item: DigestItem) -> str:
     base = settings.public_base_url
-    return f"{base}/projects/{item.project_id}/planning/{item.plan_id}"
+    return f"{base}/projects/{item.project_id}/sheets/planning/{item.plan_id}"
 
 
 def build_message(

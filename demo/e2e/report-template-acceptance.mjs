@@ -169,14 +169,14 @@ try {
         (value) => document.documentElement.dataset.theme === value,
         theme,
       )
-      await page.getByRole('link', { name: '範本', exact: true }).click()
+      await page.getByRole('link', { name: '檢查表範本', exact: true }).click()
       const tabs = page.getByRole('navigation', { name: '範本頁籤' })
-      await tabs.getByRole('link', { name: '查核項目', exact: true }).waitFor()
+      await tabs.getByRole('link', { name: '檢查表範本', exact: true }).waitFor()
       assert.deepEqual(
         (await tabs.getByRole('link').allTextContents()).map((text) =>
           text.replace(/（待審.*$/, '').trim(),
         ),
-        ['查核項目', '報告樣板', '建議'],
+        ['檢查表範本', '報告樣板', '範本建議'],
       )
       await tabs.getByRole('link', { name: '報告樣板', exact: true }).click()
       await page

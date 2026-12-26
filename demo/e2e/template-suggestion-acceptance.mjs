@@ -162,7 +162,7 @@ async function suggestionFor(title, statuses = ['PENDING', 'RETURNED']) {
 
 const minePath = (id) => `${base}/settings/template-suggestions/${id}`
 const reviewPath = (id) => `${base}/templates/suggestions/${id}`
-const projectItems = `${base}/projects/${world.project}/inspection-items`
+const projectItems = `${base}/projects/${world.project}/checklists`
 
 async function openSourceItem(page, title) {
   await page.goto(`${projectItems}/${world.items[title]}`)
@@ -286,7 +286,7 @@ async function flowDesktop() {
   await snap(linPage, 'desktop-01-empty-list')
   await linPage.getByRole('link', { name: /返回/ }).first().click()
   await linPage.getByRole('heading', { level: 1 }).first().waitFor()
-  assert(linPage.url().includes('/inspection-items'), 'back to project')
+  assert(linPage.url().includes('/checklists'), 'back to project')
   const settingsRead = linPage.waitForResponse((r) =>
     r.url().includes('/me/template-suggestions'),
   )

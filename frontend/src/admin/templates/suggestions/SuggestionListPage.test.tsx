@@ -51,10 +51,7 @@ function renderList(mode: SuggestionMode, entry: string, state?: unknown) {
       >
         <Routes>
           <Route element={<SuggestionListPage mode={mode} />} path={base} />
-          <Route
-            element={<p>專案頁</p>}
-            path="/projects/:id/inspection-items"
-          />
+          <Route element={<p>專案頁</p>} path="/projects/:id/checklists" />
           <Route element={<p>設定頁</p>} path="/settings" />
           <Route element={<p>範本庫</p>} path="/templates" />
         </Routes>

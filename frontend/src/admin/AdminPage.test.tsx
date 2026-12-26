@@ -776,9 +776,9 @@ describe('admin user and company pages', () => {
         .map((link) => link.textContent),
     ).toEqual([
       '全部專案',
-      '我的任務',
+      '我的查驗單',
       '我的專案',
-      '範本',
+      '檢查表範本',
       '人員與公司',
       '操作紀錄',
     ])
@@ -2062,7 +2062,7 @@ describe('admin user and company pages', () => {
       }
       return original(input, init)
     })
-    renderAdmin('/projects/project-demo-1/planning')
+    renderAdmin('/projects/project-demo-1/sheets/planning')
 
     await screen.findByRole('heading', { name: '查核計畫' })
     fireEvent.click(
@@ -2075,7 +2075,7 @@ describe('admin user and company pages', () => {
 
     const sections = screen.getByRole('navigation', { name: '專案區段' })
     const planningLink = within(sections).getByRole('link', {
-      name: '查核計畫',
+      name: '查驗單',
     })
     fireEvent.click(planningLink)
     const selfLinkPrompt = await screen.findByRole('group', {
@@ -2110,7 +2110,7 @@ describe('admin user and company pages', () => {
 
   it('allows non-admin users to open project planning routes', async () => {
     managementFetch()
-    renderAdmin('/projects/project-demo-1/planning', false)
+    renderAdmin('/projects/project-demo-1/sheets/planning', false)
 
     expect(
       await screen.findByRole('heading', { name: '查核計畫' }),
@@ -2119,7 +2119,7 @@ describe('admin user and company pages', () => {
       screen.getByRole('heading', { name: 'DEMO-001｜示範工程' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('link', { name: '查核計畫', current: 'page' }),
+      screen.getByRole('link', { name: '查驗單', current: 'page' }),
     ).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '無權限' })).toBeNull()
     expect(screen.queryByRole('link', { name: '人員' })).toBeNull()
@@ -2139,7 +2139,7 @@ describe('admin user and company pages', () => {
 
   it('範本與跨專案管理者以非成員身分瀏覽時不讀 workflow summary', async () => {
     const fetchMock = managementFetch()
-    renderAdmin('/projects/project-demo-1/inspection-items/templates', false, {
+    renderAdmin('/projects/project-demo-1/checklists/library', false, {
       can_manage_template_library: true,
       management_rights: {
         people: false,
@@ -2191,7 +2191,7 @@ describe('admin user and company pages', () => {
 
   it('純範本管理者開非成員專案套用頁時導回範本管理（TPL-R23）', async () => {
     const fetchMock = managementFetch()
-    renderAdmin('/projects/project-demo-1/inspection-items/templates', false, {
+    renderAdmin('/projects/project-demo-1/checklists/library', false, {
       has_office_access: false,
       has_field_access: false,
       can_inspect_tasks: false,
@@ -2228,7 +2228,7 @@ describe('admin user and company pages', () => {
 
   it('Admin 非成員開套用頁時進專案頁框，不停在權限確認（TPL-R23）', async () => {
     const fetchMock = managementFetch()
-    renderAdmin('/projects/project-demo-1/inspection-items/templates', true)
+    renderAdmin('/projects/project-demo-1/checklists/library', true)
 
     expect(
       await screen.findByRole('region', { name: '範本操作' }),
@@ -2247,7 +2247,7 @@ describe('admin user and company pages', () => {
 
   it('純跨專案管理權（可讀範本）的非成員開套用頁時導回落點（TPL-R23）', async () => {
     const fetchMock = managementFetch()
-    renderAdmin('/projects/project-demo-1/inspection-items/templates', false, {
+    renderAdmin('/projects/project-demo-1/checklists/library', false, {
       has_office_access: false,
       has_field_access: false,
       can_inspect_tasks: false,
@@ -2294,9 +2294,7 @@ describe('admin user and company pages', () => {
     }
     render(
       <DataMemoryRouter
-        initialEntries={[
-          '/projects/project-demo-1/inspection-items/templates',
-        ]}
+        initialEntries={['/projects/project-demo-1/checklists/library']}
       >
         <CurrentUserProvider value={{ user: signedInUser, clear: vi.fn() }}>
           <Routes>
@@ -2308,7 +2306,7 @@ describe('admin user and company pages', () => {
     )
 
     await waitFor(() =>
-      expect(screen.getByTestId('pathname')).toHaveTextContent('/tasks'),
+      expect(screen.getByTestId('pathname')).toHaveTextContent('/sheets'),
     )
     expect(
       screen.queryByRole('region', { name: '範本操作' }),
@@ -2322,7 +2320,7 @@ describe('admin user and company pages', () => {
 
   it('範本與跨專案管理者可開啟非成員範本頁', async () => {
     managementFetch()
-    renderAdmin('/projects/project-demo-1/inspection-items/templates', false, {
+    renderAdmin('/projects/project-demo-1/checklists/library', false, {
       has_office_access: false,
       has_field_access: false,
       can_inspect_tasks: false,
@@ -2361,9 +2359,7 @@ describe('admin user and company pages', () => {
     }
     render(
       <DataMemoryRouter
-        initialEntries={[
-          '/projects/project-demo-1/inspection-items/templates',
-        ]}
+        initialEntries={['/projects/project-demo-1/checklists/library']}
       >
         <CurrentUserProvider value={{ user: signedInUser, clear: vi.fn() }}>
           <Routes>
@@ -2375,7 +2371,7 @@ describe('admin user and company pages', () => {
     )
 
     await waitFor(() =>
-      expect(screen.getByTestId('pathname')).toHaveTextContent('/tasks'),
+      expect(screen.getByTestId('pathname')).toHaveTextContent('/sheets'),
     )
     expect(
       screen.queryByRole('region', { name: '範本操作' }),
@@ -2391,7 +2387,7 @@ describe('admin user and company pages', () => {
     const fetchMock = managementFetch({
       memberProjectIds: ['project-demo-1'],
     })
-    renderAdmin('/projects/project-demo-1/inspection-items/templates', false, {
+    renderAdmin('/projects/project-demo-1/checklists/library', false, {
       has_office_access: true,
       has_project_access: true,
       has_field_access: false,
@@ -2431,9 +2427,15 @@ describe('admin user and company pages', () => {
       can_manage_template_library: false,
     })
     expect(
-      await screen.findByRole('heading', { name: '查核項目' }),
+      await screen.findByRole('heading', { name: '檢查表範本' }),
     ).toBeVisible()
-    expect(screen.queryByRole('link', { name: '範本' })).toBeNull()
+    // 子頁籤也叫「檢查表範本」，所以只在全站導覽內找，不能有這個入口。
+    expect(
+      within(screen.getByRole('navigation', { name: '全站導覽' })).queryByRole(
+        'link',
+        { name: '檢查表範本' },
+      ),
+    ).toBeNull()
     expect(screen.queryByRole('button', { name: '新增工程類別' })).toBeNull()
     expect(
       fetchMock.mock.calls.some(([input]) =>
@@ -2455,7 +2457,7 @@ describe('admin user and company pages', () => {
         '現場工程師',
         '/projects',
         { has_field_access: true, can_inspect_tasks: true },
-        ['我的任務'],
+        ['我的查驗單'],
       ],
       [
         '範本管理者',
@@ -2464,7 +2466,7 @@ describe('admin user and company pages', () => {
           can_browse_templates: true,
           can_manage_template_library: true,
         },
-        ['範本'],
+        ['檢查表範本'],
       ],
       [
         '外部協作',
@@ -2518,7 +2520,7 @@ describe('admin user and company pages', () => {
       await screen.findByRole('link', { name: '全部專案' })
       expect(labels()).toEqual(['全部專案', '我的專案'])
       expect(within(nav()).queryByRole('button', { name: /管理/ })).toBeNull()
-      for (const label of ['我的任務', '範本', '操作紀錄']) {
+      for (const label of ['我的查驗單', '檢查表範本', '操作紀錄']) {
         expect(within(nav()).queryByRole('link', { name: label })).toBeNull()
       }
     })
@@ -2729,7 +2731,7 @@ describe('admin user and company pages', () => {
         can_browse_templates: true,
         can_manage_template_library: false,
       })
-      expect(labels()).not.toContain('範本')
+      expect(labels()).not.toContain('檢查表範本')
     })
 
     it('shows task and project links only with their granted access', () => {
@@ -2742,10 +2744,10 @@ describe('admin user and company pages', () => {
         has_template_access: false,
       })
 
-      expect(labels()).toEqual(['我的任務', '我的專案'])
-      expect(screen.getByRole('link', { name: '我的任務' })).toHaveAttribute(
+      expect(labels()).toEqual(['我的查驗單', '我的專案'])
+      expect(screen.getByRole('link', { name: '我的查驗單' })).toHaveAttribute(
         'href',
-        '/tasks',
+        '/sheets',
       )
     })
 
@@ -2840,7 +2842,7 @@ describe('admin user and company pages', () => {
       })
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderAdmin('/projects/project-1/inspection-items', false)
+    renderAdmin('/projects/project-1/checklists', false)
     fireEvent.click(
       await screen.findByRole('link', {
         name: '查看「混凝土表面」',

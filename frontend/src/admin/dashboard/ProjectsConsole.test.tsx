@@ -95,7 +95,7 @@ it('固定頁名、三種檢視、後端摘要及純管理者唯讀入口', asyn
   setup()
   expect(
     await screen.findByRole('link', { name: 'DEMO 示範工程' }),
-  ).toHaveAttribute('href', '/overview/projects/demo-1/tasks')
+  ).toHaveAttribute('href', '/overview/projects/demo-1/sheets')
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
     '全部專案',
   )

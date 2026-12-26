@@ -13,7 +13,7 @@ assert.notEqual(path.resolve(screenshots), path.resolve(handoffScreenshots))
 const roles = [
   ['admin', 'DemoAdmin2026', '/overview'],
   ['demo-office', 'DemoOffice2026', '/projects'],
-  ['demo-field-a', 'DemoFieldA2026', '/tasks'],
+  ['demo-field-a', 'DemoFieldA2026', '/sheets'],
 ]
 const browser = await chromium.launch({
   channel: 'chrome',
@@ -365,7 +365,7 @@ try {
 
   const field = await context({ colorScheme: 'dark' })
   const fieldPage = await field.newPage()
-  await signIn(fieldPage, 'demo-field-a', 'DemoFieldA2026', '/tasks')
+  await signIn(fieldPage, 'demo-field-a', 'DemoFieldA2026', '/sheets')
   await settings(fieldPage)
   await choose(fieldPage, '深色', 'dark')
   for (const [size, width] of [
@@ -373,8 +373,8 @@ try {
     ['360', 360],
   ]) {
     await fieldPage.setViewportSize({ width, height: 1000 })
-    await fieldPage.goto(`${base}/tasks`)
-    await fieldPage.getByRole('heading', { name: '我的任務' }).waitFor()
+    await fieldPage.goto(`${base}/sheets`)
+    await fieldPage.getByRole('heading', { name: '我的查驗單' }).waitFor()
     await fieldPage.locator('.field-task-card').first().waitFor()
     await capture(fieldPage, `tasks-dark-${size}`)
   }
