@@ -353,7 +353,6 @@ def create_sheets(
             checklist is None
             or checklist.project_id != project_id
             or not checklist.is_active
-            or checklist.inspection_type not in {None, kind}
         ):
             raise PlanningError("inspection_task.invalid_project_item")
         if (
