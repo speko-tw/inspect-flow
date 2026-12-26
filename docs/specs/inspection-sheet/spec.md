@@ -73,7 +73,7 @@
 | 編號 | 需求 | 強度 | 依據 |
 |---|---|---|---|
 | SHT-R12 | 0.8.0 的 migration**必須**以「查驗域重置」處理：任務域 16 張表丟棄並重建；報告域 8 張表只刪除資料列、結構原樣保留（有外鍵指向被重建表者，先移除再原樣建回，前後結構相同，`alembic check` 無差異；清單見[升級與保護](#升級與保護)）；帳號、公司、專案、位置、檢查表、範本庫、報告樣板、操作紀錄、報告編號高水位**必須**保留。M2 刪報告資料列之前，**必須**先把所有報告系列的編號（含已釋放、被手改過者）併入 `report_sequences`，使之後的自動配號不會撞到已發出的編號。 | 必須 | `KD-82` |
-| SHT-R13 | 保護閘門**必須**在第一支 0.8.0 migration（M1）的開頭先檢查，M2 再查一次：將被清空的 24 張表（任務域 16 張與報告域 8 張，見〈升級與保護〉）任一張的資料列數大於 0，又沒有明確設定 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 時中止並說明原因與備份提醒；設了才繼續。因為 SQLite 逐支提交，閘門若只在 M2，M2 中止時 M1 已生效，舊版再也無法啟動；所以中止時資料庫版本與資料必須維持升級前，舊版仍可啟動。 | 必須 | PR-03 精神：查驗紀錄不可默默消失 |
+| SHT-R13 | 保護閘門**必須**在第一支 0.8.0 migration（M1）的開頭先檢查，M2 再查一次：將被清空的 24 張表（任務域 16 張與報告域 8 張，見〈升級與保護〉）任一張的資料列數大於 0，又沒有明確設定 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 時中止並說明原因與備份提醒；設了才繼續。因為 SQLite 逐支提交，閘門若只在 M2，M2 中止時 M1 已生效，舊版再也無法啟動；所以中止時 0.8.0 的升級**必須**沒有做任何變更：資料庫停在 v0.7.7 的版本與資料，v0.7.7 程式仍可啟動；若是從更早版本直接升級，更早版本的升級已先生效，原本的舊版可能已無法啟動，回舊版須還原升級前的備份。 | 必須 | PR-03 精神：查驗紀錄不可默默消失 |
 | SHT-R14 | SQLite 的重建與放寬 CHECK 不得觸發連鎖刪除：凡對保留表（`project_zones`、檢查表與範本庫各表）做表重建者，必須先關外鍵、重建、再開並驗證；每支 migration 的測試**必須**逐表核對保留表的筆數與子表筆數升級前後相同。 | 必須／不得 | 既有前例（`ProjectZone` 註解） |
 | SHT-R15 | 第一支 0.8.0 migration 合併**之前**，**必須**先有「有資料的 v0.7.7 資料庫」升級測試（SQLite 與 PostgreSQL 各一），逐表核對保留表筆數、被重置表為空、`audit_logs` 與 `report_sequences` 不變。 | 必須 | 升級要求 |
 | SHT-R16 | 0.8.0 之後的任何升級**必須**保留資料；不得再使用重置。 | 必須 | 升級要求 |
@@ -244,19 +244,19 @@
 | 欄位 | 型別 | 可空 | 限制 |
 |---|---|---|---|
 | `floor` | str(32) | 空 | 樓層，使用者填寫，不從名稱推測 |
-| `kind` | str(8) | 否 | `ZONE`／`WHOLE`，預設 `ZONE` |
+| `kind` | str(8) | 否 | `ZONE`／`WHOLE`，預設 `ZONE`；CHECK 只允許這兩個值 |
 | `is_active` | bool | 否 | 預設 true |
 
-另加：部分唯一索引「每專案至多一個 `kind='WHOLE'`」、索引 `(project_id, is_active)`。升級時為每個既有專案補一筆內建 `WHOLE`（名稱「跨區／整棟」）；專案已有同名位置時，把該位置改名為「跨區／整棟（原有）」再補，改名寫 `project_zone.updated`。
+另加：部分唯一索引「每專案至多一個 `kind='WHOLE'`」、索引 `(project_id, is_active)`。升級時為每個既有專案補一筆內建 `WHOLE`（名稱「跨區／整棟」）；專案已有同名位置時，把該位置改名為「跨區／整棟（原有）」再補，改名寫 `project_zone.updated`；「（原有）」名稱也被該專案占用時，依序改成「跨區／整棟（原有 2）」「（原有 3）」…，直到不撞名。補列與改名事件的操作者是內建系統帳號；找不到唯一的系統帳號時（不完整的資料庫）改用該專案的建立者，不中止升級。
 
 ### 檢查表與範本庫（保留表加欄）
 
 | 表 | 新欄位 |
 |---|---|
-| `project_inspection_items` | `inspection_type` str(8) 空（列舉同上）、`default_system_name` str(64) 空、`default_system_code` str(16) 空；`default_system_name` 由 `source_system_name` 回填（超過 64 字截斷） |
-| `template_items` | `inspection_type` str(8) 空 |
+| `project_inspection_items` | `inspection_type` str(8) 空（列舉同上；CHECK 只允許空或 `INTAKE`／`BUILD`／`TEST`）、`default_system_name` str(64) 空、`default_system_code` str(16) 空；`default_system_name` 由 `source_system_name` 回填（超過 64 字截斷） |
+| `template_items` | `inspection_type` str(8) 空（CHECK 同上） |
 | `template_systems` | `code` str(16) 空：`[A-Za-z0-9_-]{1,16}`，trim 後存放；唯一索引 `(lower(trim(code)))`（只對非空值），全庫不重複。範本庫維護的 API 與畫面接受與回傳 `code`，重複回 409 `template_system.code_conflict`（由 `template-system` 的下一批修訂接收條文） |
-| `template_measurement_fields`、`project_measurement_fields`、`task_snapshot_measurement_fields` | `required` bool 否預設 true；`value_format` str(8) 否預設 `PLAIN`，CHECK `PLAIN`／`DATETIME`；`time_role` str(8) 空；`field_type` 的 CHECK **不改**（維持 `text`／`number`）；CHECK：`time_role` 非空時 `value_format='DATETIME'` 且值為 `START`／`END`；`DATETIME` 時 `field_type='text'` 且 `unit` 為空 |
+| `template_measurement_fields`、`project_measurement_fields`、`task_snapshot_measurement_fields`（**M1 只加前兩張**；`task_snapshot_measurement_fields` 屬任務域，M2 重建時直接帶入同樣三欄與約束） | `required` bool 否預設 true；`value_format` str(8) 否預設 `PLAIN`，CHECK `PLAIN`／`DATETIME`；`time_role` str(8) 空；`field_type` 的 CHECK **不改**（維持 `text`／`number`）；CHECK：`time_role` 非空時 `value_format='DATETIME'` 且值為 `START`／`END`；`DATETIME` 時 `field_type='text'` 且 `unit` 為空 |
 
 - 既有檢查表的 `inspection_type` 回填為空：它們在各類型的挑選清單都出現，並標「請補類型」，補上後才只在該類型出現。
 - 日期時間不放寬 `field_type`，改以 `value_format='DATETIME'`（搭配 `field_type='text'`）表示，所以 M1 只用 ADD COLUMN，不重建任何保留表。**API 的 `field_type` 仍是 `text`／`number`／`datetime`**：讀出時 `DATETIME` 輸出為 `datetime`，寫入時 `datetime` 存為 `text`＋`DATETIME`。
@@ -363,11 +363,11 @@
 | 代號 | 內容 | SQLite 重建 |
 |---|---|---|
 | M0 | 不是 migration：先合併「有資料的 v0.7.7 資料庫」升級測試（R15） | — |
-| M1 | 先過保護閘門（R13）；保留表加欄：`project_zones`（`floor`、`kind`、`is_active`、`WHOLE` 部分唯一索引與補列）、`template_systems.code` 與其唯一索引、檢查表與範本庫項目（類型、預設系統）、三張 measurement field 表（`required`、`value_format`、`time_role`）、`audit_logs.task_id` 與其索引 | 無（只 ADD COLUMN 與建索引） |
-| M2 | 任務域重置，動作順序固定：①（SQLite）第一個動作就 `PRAGMA foreign_keys=OFF`，必須在任何資料變更之前；②再查一次保護閘門（R13）；③依 RPT-R43 把所有報告系列編號併入 `report_sequences`；④刪報告域 8 張表的資料列——**先拆除** `reports.snapshot_id` 與 `reports` 自我外鍵（PostgreSQL 為 drop constraint，SQLite 因關了外鍵直接刪），**不用**清空 `snapshot_id` 的做法（會撞已核發 CHECK），刪完原樣建回，前後結構相同；⑤依外鍵反序 drop 任務域 16 張，建新結構與 `idempotency_requests`；有外鍵指向被重建表的報告表先移除再原樣建回，`alembic check` 無差異；⑥SQLite 在提交前先跑 `PRAGMA foreign_key_check`（有違規就中止回滾），提交後才 `PRAGMA foreign_keys=ON`（同一交易內開回外鍵無效） | 無（只 drop／create） |
+| M1 | 先過保護閘門（R13）；保留表加欄：`project_zones`（`floor`、`kind`、`is_active`、`WHOLE` 部分唯一索引與補列）、`template_systems.code` 與其唯一索引、檢查表與範本庫項目（類型、預設系統）、兩張保留的 measurement field 表（範本、專案；`required`、`value_format`、`time_role`；快照表的同樣三欄由 M2 重建時帶入）、各列舉欄位的 CHECK（以 ADD COLUMN 內嵌，SQLite 不重建表）、`audit_logs.task_id` 與其索引 | 無（只 ADD COLUMN 與建索引） |
+| M2 | 任務域重置，動作順序固定：①（SQLite）第一個動作就 `PRAGMA foreign_keys=OFF`，必須在任何資料變更之前；②再查一次保護閘門（R13）；③依 RPT-R43 把所有報告系列編號併入 `report_sequences`；④刪報告域 8 張表的資料列——**先拆除** `reports.snapshot_id` 與 `reports` 自我外鍵（PostgreSQL 為 drop constraint，SQLite 因關了外鍵直接刪），**不用**清空 `snapshot_id` 的做法（會撞已核發 CHECK），刪完原樣建回，前後結構相同；⑤依外鍵反序 drop 任務域 16 張，建新結構（含 `task_snapshot_measurement_fields` 的 `required`、`value_format`、`time_role` 三欄與約束，M1 沒有加）與 `idempotency_requests`；有外鍵指向被重建表的報告表先移除再原樣建回，`alembic check` 無差異；⑥SQLite 在提交前先跑 `PRAGMA foreign_key_check`（有違規就中止回滾），提交後才 `PRAGMA foreign_keys=ON`（同一交易內開回外鍵無效） | 無（只 drop／create） |
 | M3 | 報告域只加欄與建新表（`report-delivery` 負責，如 `report_events`）；依賴 M2，兩者同屬 0.8.0，不單獨部署 | 無（只 ADD COLUMN 與 create） |
 
-**保護閘門**（R13）：M1 開頭與 M2 開頭各查一次——將被清空的 24 張表（任務域 16 張，含計畫與所有從屬表；報告域 8 張）逐張檢查，任一張有資料列，且沒設 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 就丟錯，訊息寫明「會刪除所有查驗單與報告」「請先備份」。閘門失敗時 `alembic_version` 與全部資料不變、舊版仍可啟動（只靠閘門在第一支 migration 做到）。環境變數只在升級當次設定，不進 compose 預設值。
+**保護閘門**（R13）：M1 開頭與 M2 開頭各查一次——將被清空的 24 張表（任務域 16 張，含計畫與所有從屬表；報告域 8 張）逐張檢查，任一張有資料列，且沒設 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 就丟錯，訊息寫明「會刪除所有查驗單與報告」「請先備份」。閘門失敗時 0.8.0 的升級沒有做任何變更：`alembic_version` 停在 v0.7.7 的版本、全部資料不變，v0.7.7 程式仍可啟動（只靠閘門在第一支 migration 做到）；從更早版本直接升級時，更早版本的升級已先生效，原本的舊版可能已無法啟動，要回舊版須還原升級前的備份，訊息要這樣說，不得宣稱「舊版可照常啟動」。訊息同時給出明確同意的做法：容器部署 `docker compose run --rm --no-deps -e INSPECTFLOW_ALLOW_DOMAIN_RESET=1 migrate`（旗標必須以 `-e` 傳進容器，放在 compose 指令前面傳不進去），直接執行 alembic 則 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1 alembic upgrade head`。環境變數只在升級當次設定，不進 compose 預設值。M1 的 downgrade 同樣先檢查：已有資料引用內建 `WHOLE` 位置時，在任何變更之前中止並請還原備份。
 
 ## 狀態與動作
 
@@ -1164,7 +1164,7 @@
 | SHT-AC06 | 進料單與測試單 | 寫入數量 0、負數、4 位小數、有數量缺單位、施工單帶進場日、進料單帶介質 | 皆被拒（欄位錯誤或 `inspection_task.field_not_allowed`／`qty_invalid`）；資料庫 CHECK 同樣擋；合法值以十進位字串往返不失真 | R07 |
 | SHT-AC07 | 專案檢查表 | 設預設類型與系統；加三種型別實測欄（含 `required=false`、`time_role`）；選填欄留空後完成 | 預設值只在開單時帶入；`datetime` 欄寫入與讀回；選填欄空白不擋完成；`time_role` 只允許用在 `datetime` | R08、R09 |
 | SHT-AC08 | 一筆結果 | 查詢結果與資料列 | 同時有 `filled_by` 與 `judged_by`，目前相同；畫面不分開顯示 | R10 |
-| SHT-AC09 | 「有資料的 v0.7.7 資料庫」（SQLite、PostgreSQL 各一）含 P 個專案（其中 K 個已有名為「跨區／整棟」的位置）、帳號、公司、位置、檢查表、範本、報告樣板、操作紀錄、報告系列編號（含已釋放與手改過者）與若干查驗單與報告 | 分別：不設旗標升級（24 張將被清空的表，逐張測「只有這張有資料」的庫，都要中止）；設 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 升級 | 前者中止：訊息提及備份，`alembic_version` 仍是升級前的版本、所有資料不變、舊版程式仍可啟動；後者成功，預期差額明確：`project_zones` ＝ 升級前加 P（每專案一個 `WHOLE`）、`audit_logs` ＝ 升級前加 K（撞名改名各一筆）、`report_sequences` 各系列高水位 ≥ 升級前已用的最大序號（含已釋放與手改者）、其他保留表逐表筆數相同；任務域各表為空，報告域 8 張表資料列為空但結構與升級前相同（`alembic check` 無差異）；既有專案各有一個 `WHOLE` 位置；之後自動配號不與已發出編號相同 | R12、R13、R15 |
+| SHT-AC09 | 「有資料的 v0.7.7 資料庫」（SQLite、PostgreSQL 各一）含 P 個專案（其中 K 個已有名為「跨區／整棟」的位置）、帳號、公司、位置、檢查表、範本、報告樣板、操作紀錄、報告系列編號（含已釋放與手改過者）與若干查驗單與報告 | 分別：不設旗標升級（24 張將被清空的表，逐張測「只有這張有資料」的庫，都要中止）；設 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 升級 | 前者中止：訊息提及備份與明確同意的做法，`alembic_version` 仍是 v0.7.7 的版本、所有資料不變、v0.7.7 程式仍可啟動；後者成功，預期差額明確：`project_zones` ＝ 升級前加 P（每專案一個 `WHOLE`）、`audit_logs` ＝ 升級前加 K（撞名改名各一筆）、`report_sequences` 各系列高水位 ≥ 升級前已用的最大序號（含已釋放與手改者）、其他保留表逐表筆數相同；任務域各表為空，報告域 8 張表資料列為空但結構與升級前相同（`alembic check` 無差異）；既有專案各有一個 `WHOLE` 位置；之後自動配號不與已發出編號相同 | R12、R13、R15 |
 | SHT-AC10 | 同上資料庫另含檢查表與位置 | 升級；核對保留表的子表筆數 | M1 沒有重建任何保留表（只 ADD COLUMN 與建索引）；所有保留表與其子表（數值標準、照片需求等）筆數升級前後相同；外鍵檢查通過 | R14 |
 | SHT-AC11 | repo 的 CI | 檢視第一支 0.8.0 migration 的合併順序 | 升級測試先於它合併，且在 CI 兩種資料庫都執行 | R15 |
 | SHT-AC12 | 0.8.0 之後新增 migration 的 PR | 靜態檢查 | 無 drop 資料表／清空資料的語句；只用內建型別；重置 migration 的 `MAY_CHANGE_ROWS` 逐表宣告 | R16、R17 |

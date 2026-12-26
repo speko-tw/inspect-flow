@@ -18,7 +18,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from alembic import command
 from app.db import clock
@@ -288,7 +288,15 @@ def test_populated_upgrade_downgrade_reupgrade(engine: Engine, records: dict):
     command.downgrade(Config(str(_CONFIG)), _PREVIOUS)
     assert set(_TABLES).isdisjoint(inspect(engine).get_table_names())
     with Session(engine) as session:
-        assert session.get(ProjectInspectionItem, records["item"]) is not None
+        # 停在舊 revision：只載入主鍵，模型的新欄位在那個結構上還不存在。
+        assert (
+            session.get(
+                ProjectInspectionItem,
+                records["item"],
+                options=[load_only(ProjectInspectionItem.id)],
+            )
+            is not None
+        )
     command.upgrade(Config(str(_CONFIG)), _HEAD)
     assert set(_TABLES) <= set(inspect(engine).get_table_names())
 

@@ -197,8 +197,12 @@ def test_upgrade_downgrade_preserves_existing_rows(db_url):
     engine.dispose()
 
 
-def test_label_layer_upgrade_keeps_unrecorded_capture_source_null(world):
+def test_label_layer_upgrade_keeps_unrecorded_capture_source_null(
+    world, monkeypatch: pytest.MonkeyPatch
+):
     """FEV-R07：舊 row 沒有來源欄位時不得推測為 camera。"""
+    # 0.8.0 M1 的保護閘門：這個測試刻意在有查驗資料的資料庫上升到 head。
+    monkeypatch.setenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", "1")
     session, *_ = world
     photo = _photo(world, capture_source=None)
     session.commit()
@@ -485,8 +489,12 @@ def test_orphan_cli_does_not_create_missing_database(tmp_path, monkeypatch):
     assert not (tmp_path / "photos").exists()
 
 
-def test_border_migration_keeps_existing_layer_choices(world):
+def test_border_migration_keeps_existing_layer_choices(
+    world, monkeypatch: pytest.MonkeyPatch
+):
     """#837：只補外框預設，保留既有角落、樣式、開關與文字覆寫。"""
+    # 0.8.0 M1 的保護閘門：這個測試刻意在有查驗資料的資料庫上升到 head。
+    monkeypatch.setenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", "1")
     session, *_ = world
     photo = _photo(world)
     photo.label_layer = {

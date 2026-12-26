@@ -207,7 +207,7 @@ def test_activation_audit_noop_and_atomic_rollback(
     world, db_session, monkeypatch
 ):
     """真正轉換各一筆事件；重送無副作用；稽核失敗連同旗標回滾。"""
-    from app.services import inspection_planning
+    from app.services import project_inspection_items
 
     admin = world["admin"]
     path = _path(world)
@@ -253,7 +253,7 @@ def test_activation_audit_noop_and_atomic_rollback(
     def fail(*args, **kwargs):
         raise RuntimeError("audit unavailable")
 
-    monkeypatch.setattr(inspection_planning, "record_audit_event", fail)
+    monkeypatch.setattr(project_inspection_items, "record_audit_event", fail)
     before_count = count()
     with pytest.raises(RuntimeError, match="audit unavailable"):
         admin.post(f"{path}:deactivate")

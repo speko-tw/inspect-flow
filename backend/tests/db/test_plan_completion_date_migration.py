@@ -21,7 +21,11 @@ from tests.db.test_migrations import _alembic_config
 pytestmark = pytest.mark.usefixtures("historical_user_schema")
 
 
-def test_plan_date_round_trip_preserves_children(db_url):
+def test_plan_date_round_trip_preserves_children(
+    db_url, monkeypatch: pytest.MonkeyPatch
+):
+    # 0.8.0 M1 的保護閘門：這個測試刻意在有查驗資料的資料庫上升到 head。
+    monkeypatch.setenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", "1")
     config = _alembic_config()
     command.upgrade(config, "c873a1b2c3d4")
     engine = create_engine(db_url)

@@ -158,9 +158,14 @@ def test_upgrade_adds_strict_conditions_and_downgrade_removes_them(
 
 
 def test_downgrade_refuses_to_rewrite_existing_strict_standards(
-    session, actor, db_url
+    session,
+    actor,
+    db_url,
+    monkeypatch: pytest.MonkeyPatch,
 ):
     """降版不得把 `>` 默默改成 `>=`，那會改變判定意思。"""
+    # 0.8.0 M1 的保護閘門：這個測試刻意在有查驗資料的資料庫上升到 head。
+    monkeypatch.setenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", "1")
     _snapshot_standard(session, actor, ">")
     engine = session.get_bind()
     session.close()

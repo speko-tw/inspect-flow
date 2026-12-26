@@ -165,7 +165,7 @@ def test_rename_item_rejects_normalized_duplicate_without_mutation(
 def test_delete_item_audit_failure_rolls_back_all_changes(
     db_session, make_client, monkeypatch
 ):
-    from app.services import inspection_planning
+    from app.services import project_inspection_items
 
     world = _planning_world(db_session, make_client)
     item_id = world["item"].id
@@ -178,7 +178,9 @@ def test_delete_item_audit_failure_rolls_back_all_changes(
     def fail_audit(*args, **kwargs):
         raise RuntimeError("audit storage unavailable")
 
-    monkeypatch.setattr(inspection_planning, "record_audit_event", fail_audit)
+    monkeypatch.setattr(
+        project_inspection_items, "record_audit_event", fail_audit
+    )
     with pytest.raises(RuntimeError, match="audit storage unavailable"):
         world["admin"].delete(path)
     db_session.expire_all()

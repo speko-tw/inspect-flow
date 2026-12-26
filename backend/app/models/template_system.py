@@ -12,6 +12,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    text,
     true,
 )
 from sqlalchemy.ext.compiler import compiles
@@ -69,6 +70,9 @@ class TemplateSystem(AuditMixin, TimestampedBase):
     """Second-level category containing template items."""
 
     __tablename__ = "template_systems"
+    # 新欄位有 server_default：不要在 INSERT 後用 RETURNING 取回，否則
+    # 舊結構資料庫（歷史 migration 測試）會因欄位不存在而失敗。
+    __mapper_args__ = {"eager_defaults": False}
 
     category_id: Mapped[uuid.UUID] = mapped_column(
         Uuid,
@@ -76,12 +80,24 @@ class TemplateSystem(AuditMixin, TimestampedBase):
         nullable=False,
     )
     name: Mapped[str] = mapped_column(String, nullable=False)
+    # SHT-R05：選填的系統代碼，全庫不重複（忽略大小寫與前後空白）；
+    # 格式與重複的錯誤由服務層回報，索引是併發時的最後防線。
+    code: Mapped[str | None] = mapped_column(
+        String(16), server_default=text("NULL")
+    )
     __table_args__ = (
         Index(
             "ix_template_systems_category_name",
             category_id,
             func.lower(_TrimForIndex(name)),
             unique=True,
+        ),
+        Index(
+            "ix_template_systems_code_lower",
+            func.lower(_TrimForIndex(code)),
+            unique=True,
+            sqlite_where=code.is_not(None),
+            postgresql_where=code.is_not(None),
         ),
     )
 
@@ -97,6 +113,9 @@ class TemplateItem(AuditMixin, TimestampedBase):
     """One inspection item template; no separate template/version row."""
 
     __tablename__ = "template_items"
+    # 新欄位有 server_default：不要在 INSERT 後用 RETURNING 取回，否則
+    # 舊結構資料庫（歷史 migration 測試）會因欄位不存在而失敗。
+    __mapper_args__ = {"eager_defaults": False}
 
     system_id: Mapped[uuid.UUID] = mapped_column(
         Uuid,
@@ -106,12 +125,21 @@ class TemplateItem(AuditMixin, TimestampedBase):
     sequence: Mapped[int] = mapped_column(nullable=False)
     title: Mapped[str] = mapped_column(String, nullable=False)
     instruction: Mapped[str] = mapped_column(String, nullable=False)
+    # SHT-R08：預設類型（INTAKE／BUILD／TEST），空代表尚未設定。
+    inspection_type: Mapped[str | None] = mapped_column(
+        String(8), server_default=text("NULL")
+    )
     __table_args__ = (
         Index(
             "ix_template_items_system_title",
             system_id,
             func.lower(_TrimForIndex(title)),
             unique=True,
+        ),
+        CheckConstraint(
+            "inspection_type IS NULL OR "
+            "inspection_type IN ('INTAKE', 'BUILD', 'TEST')",
+            name="inspection_type_valid",
         ),
     )
 
@@ -211,6 +239,9 @@ class TemplateMeasurementField(AuditMixin, TimestampedBase):
     """定義範本預設的實測欄位，不保存填寫值。"""
 
     __tablename__ = "template_measurement_fields"
+    # 新欄位有 server_default：不要在 INSERT 後用 RETURNING 取回，否則
+    # 舊結構資料庫（歷史 migration 測試）會因欄位不存在而失敗。
+    __mapper_args__ = {"eager_defaults": False}
     inspection_point_id: Mapped[uuid.UUID] = mapped_column(
         Uuid,
         ForeignKey("template_inspection_points.id", ondelete="CASCADE"),
@@ -220,6 +251,17 @@ class TemplateMeasurementField(AuditMixin, TimestampedBase):
     field_type: Mapped[str] = mapped_column(String(16), nullable=False)
     unit: Mapped[str | None] = mapped_column(String)
     sort_order: Mapped[int] = mapped_column(nullable=False, default=0)
+    # SHT-R09：選填、日期時間格式與起訖角色。日期時間不放寬
+    # field_type，改以 value_format 表示，所以 M1 只需 ADD COLUMN。
+    required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=true()
+    )
+    value_format: Mapped[str] = mapped_column(
+        String(8), nullable=False, server_default="PLAIN"
+    )
+    time_role: Mapped[str | None] = mapped_column(
+        String(8), server_default=text("NULL")
+    )
     __table_args__ = (
         UniqueConstraint(
             "inspection_point_id",
@@ -240,6 +282,20 @@ class TemplateMeasurementField(AuditMixin, TimestampedBase):
         CheckConstraint(
             "field_type != 'number' OR unit IS NOT NULL",
             name="numeric_measurement_field_requires_unit",
+        ),
+        CheckConstraint(
+            "value_format IN ('PLAIN', 'DATETIME')",
+            name="measurement_value_format_valid",
+        ),
+        CheckConstraint(
+            "time_role IS NULL OR "
+            "(value_format = 'DATETIME' AND time_role IN ('START', 'END'))",
+            name="measurement_time_role_valid",
+        ),
+        CheckConstraint(
+            "value_format <> 'DATETIME' OR "
+            "(field_type = 'text' AND unit IS NULL)",
+            name="measurement_datetime_shape",
         ),
     )
 
@@ -280,6 +336,9 @@ class ProjectInspectionItem(AuditMixin, TimestampedBase):
     """專案自有項目；得由範本複製或依 IP-R34 直接建立。"""
 
     __tablename__ = "project_inspection_items"
+    # 新欄位有 server_default：不要在 INSERT 後用 RETURNING 取回，否則
+    # 舊結構資料庫（歷史 migration 測試）會因欄位不存在而失敗。
+    __mapper_args__ = {"eager_defaults": False}
     project_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
     )
@@ -298,6 +357,16 @@ class ProjectInspectionItem(AuditMixin, TimestampedBase):
     standard_revision: Mapped[int] = mapped_column(
         nullable=False, default=1, server_default="1"
     )
+    # SHT-R08：預設類型與預設系統只在開單時帶入；既有檢查表的類型為空。
+    inspection_type: Mapped[str | None] = mapped_column(
+        String(8), server_default=text("NULL")
+    )
+    default_system_name: Mapped[str | None] = mapped_column(
+        String(64), server_default=text("NULL")
+    )
+    default_system_code: Mapped[str | None] = mapped_column(
+        String(16), server_default=text("NULL")
+    )
     __table_args__ = (
         Index(
             "uq_project_inspection_items_id_project_id",
@@ -310,6 +379,11 @@ class ProjectInspectionItem(AuditMixin, TimestampedBase):
             "project_id",
             "created_at",
             "id",
+        ),
+        CheckConstraint(
+            "inspection_type IS NULL OR "
+            "inspection_type IN ('INTAKE', 'BUILD', 'TEST')",
+            name="inspection_type_valid",
         ),
     )
 
@@ -430,6 +504,9 @@ class ProjectMeasurementField(AuditMixin, TimestampedBase):
     """保存專案項次可填寫欄位的定義。"""
 
     __tablename__ = "project_measurement_fields"
+    # 新欄位有 server_default：不要在 INSERT 後用 RETURNING 取回，否則
+    # 舊結構資料庫（歷史 migration 測試）會因欄位不存在而失敗。
+    __mapper_args__ = {"eager_defaults": False}
     inspection_point_id: Mapped[uuid.UUID] = mapped_column(
         Uuid,
         nullable=False,
@@ -443,6 +520,17 @@ class ProjectMeasurementField(AuditMixin, TimestampedBase):
     field_type: Mapped[str] = mapped_column(String(16), nullable=False)
     unit: Mapped[str | None] = mapped_column(String)
     sort_order: Mapped[int] = mapped_column(nullable=False, default=0)
+    # SHT-R09：選填、日期時間格式與起訖角色。日期時間不放寬
+    # field_type，改以 value_format 表示，所以 M1 只需 ADD COLUMN。
+    required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=true()
+    )
+    value_format: Mapped[str] = mapped_column(
+        String(8), nullable=False, server_default="PLAIN"
+    )
+    time_role: Mapped[str | None] = mapped_column(
+        String(8), server_default=text("NULL")
+    )
     __table_args__ = (
         UniqueConstraint(
             "inspection_point_id",
@@ -471,6 +559,20 @@ class ProjectMeasurementField(AuditMixin, TimestampedBase):
         CheckConstraint(
             "field_type != 'number' OR unit IS NOT NULL",
             name="project_numeric_field_requires_unit",
+        ),
+        CheckConstraint(
+            "value_format IN ('PLAIN', 'DATETIME')",
+            name="project_value_format_valid",
+        ),
+        CheckConstraint(
+            "time_role IS NULL OR "
+            "(value_format = 'DATETIME' AND time_role IN ('START', 'END'))",
+            name="project_time_role_valid",
+        ),
+        CheckConstraint(
+            "value_format <> 'DATETIME' OR "
+            "(field_type = 'text' AND unit IS NULL)",
+            name="project_datetime_shape",
         ),
     )
 

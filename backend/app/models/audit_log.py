@@ -295,6 +295,7 @@ from sqlalchemy import (
     String,
     Text,
     event,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import visitors
@@ -736,6 +737,9 @@ class AuditLog(Base):
     """
 
     __tablename__ = "audit_logs"
+    # 新欄位有 server_default：不要在 INSERT 後用 RETURNING 取回，否則
+    # 舊結構資料庫（歷史 migration 測試）會因欄位不存在而失敗。
+    __mapper_args__ = {"eager_defaults": False}
     __table_args__ = (
         Index("ix_audit_logs_created_at_id", "created_at", "id"),
         # 查詢依操作者或事件類型篩選，再按時間與 ID 穩定分頁。
@@ -751,6 +755,8 @@ class AuditLog(Base):
             "created_at",
             "id",
         ),
+        # SHT：依查驗單查詢事件（GET …/events）。
+        Index("ix_audit_logs_task_id_created_at", "task_id", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -767,6 +773,11 @@ class AuditLog(Base):
     # 填，讓專案範圍的稽核查詢能走索引。
     project_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, nullable=True, index=True
+    )
+    # 可空：主體屬於某張查驗單的事件才填，舊事件不回填。刻意不設外鍵，
+    # 單被刪除後紀錄仍須保留（ALG-R03 同理）。
+    task_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, nullable=True, server_default=text("NULL")
     )
     event_type: Mapped[str] = mapped_column(String, nullable=False)
     entity_type: Mapped[str] = mapped_column(String, nullable=False)
