@@ -31,7 +31,9 @@ export function assignable(
   id: string | null | undefined,
 ): Person | null {
   const person = world.people.find((item) => item.id === id)
-  return person && person.role !== 'viewer' ? person : null
+  return person && person.role !== 'viewer' && person.is_active !== false
+    ? person
+    : null
 }
 
 function checkQty(
@@ -58,7 +60,9 @@ function validateRows(ctx: Ctx, body: OpenBatchRequest): HttpFieldError[] {
     const checklist = world.checklists.find(
       (item) => item.id === row.checklist_id,
     )
-    if (!checklist || !checklist.is_active || checklist.points.length === 0) {
+    if (checklist && !checklist.is_active)
+      fail(409, 'project_inspection_item.inactive')
+    if (!checklist || checklist.points.length === 0) {
       fields.push({
         path: `/rows/${r}/checklist_id`,
         code: 'inspection_task.invalid_project_item',
