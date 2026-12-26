@@ -173,7 +173,12 @@ def check_completion(db: Session, task: InspectionTask) -> dict:
                         for row in stored_measurements
                         if row["value"].strip()
                     }
-                    identifiers = sorted(known - filled)
+                    required = {
+                        str(field.source_field_id)
+                        for field in fields[point.id]
+                        if field.required
+                    }
+                    identifiers = sorted(required - filled)
                 # 預檢索引來自已存列；另帶穩定 id，不讓前端猜 sort_order。
                 for identifier in identifiers or [None]:
                     key = (identifier, error["code"])
@@ -182,7 +187,11 @@ def check_completion(db: Session, task: InspectionTask) -> dict:
                     seen.add(key)
                     problem = dict(
                         base,
-                        kind="result_invalid",
+                        kind=(
+                            "result_incomplete"
+                            if error["code"] == FieldErrorCode.REQUIRED.value
+                            else "result_invalid"
+                        ),
                         field=error["path"],
                         reason=error["code"],
                     )

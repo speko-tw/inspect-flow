@@ -158,3 +158,49 @@ def test_half_na_reason_is_valid_but_non_na_reason_rejected(
     with pytest.raises(IntegrityError):
         db_session.commit()
     db_session.rollback()
+
+
+def test_overwrite_audit_failure_rolls_back_result_and_draft(
+    db_session, make_client, monkeypatch
+):
+    from app.models import AuditLog
+    from app.services import audit
+
+    world = result_world(db_session, make_client, count=1)
+    result_path = world["base"] + f"/results/{world['points'][0]}"
+    draft_path = world["base"] + f"/result-drafts/{world['points'][0]}"
+    assert (
+        world["field"].put(result_path, json={"outcome": "PASS"}).status_code
+        == 201
+    )
+    assert (
+        world["field"]
+        .put(draft_path, json={"expected_version": None, "outcome": "FAIL"})
+        .status_code
+        == 201
+    )
+    original = audit.record_audit_event
+
+    def reject(db, event_type, **kwargs):
+        if event_type == "inspection_result.overwritten":
+            raise RuntimeError("DEMO rollback")
+        return original(db, event_type, **kwargs)
+
+    monkeypatch.setattr(audit, "record_audit_event", reject)
+    with pytest.raises(RuntimeError, match="DEMO rollback"):
+        world["field"].put(
+            result_path,
+            json={"outcome": "NA", "na_kind": "NONE", "expected_revision": 1},
+        )
+    db_session.expire_all()
+    row = db_session.scalar(select(InspectionResult))
+    assert row.revision == 1 and row.outcome == "PASS"
+    assert db_session.scalar(select(ResultDraft)) is not None
+    assert (
+        db_session.scalar(
+            select(AuditLog).where(
+                AuditLog.event_type == "inspection_result.overwritten"
+            )
+        )
+        is None
+    )

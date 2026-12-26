@@ -639,3 +639,71 @@ def test_photo_reuse_real_upload_and_coverage(
         == 404
     )
     assert world["field"].get(world["base"]).json()["last_photo"] is None
+
+
+@pytest.mark.parametrize(
+    "value", ["2026-12-25", "2026-12-26", "2026-12-26T00:00", "2026-02-30"]
+)
+def test_inspection_date_wire_and_past_day(
+    db_session, make_client, monkeypatch, value
+):
+    from app.services import completion_validation
+
+    world = result_world(db_session, make_client, count=1)
+    assert put(world, outcome="NA", na_kind="NONE").status_code == 201
+    instant = datetime(2026, 12, 26, 1, tzinfo=UTC)
+    monkeypatch.setattr(completion_validation, "utc_now", lambda: instant)
+    response = world["field"].post(
+        world["base"] + ":complete", json={"inspection_date": value}
+    )
+    valid = value in {"2026-12-25", "2026-12-26"}
+    assert response.status_code == (200 if valid else 422), response.text
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, world["task_id"])
+    if valid:
+        assert task.inspection_date.isoformat() == value
+        assert task.completed_at == instant
+    else:
+        assert task.status == "IN_PROGRESS" and task.completed_at is None
+
+
+@pytest.mark.parametrize("status", ["PENDING", "COMPLETED", "CANCELLED"])
+def test_fill_locked_statuses(db_session, make_client, status):
+    world = result_world(db_session, make_client, count=1)
+    task = db_session.get(InspectionTask, world["task_id"])
+    task.status = status
+    if status == "CANCELLED":
+        task.cancelled_from_status = "IN_PROGRESS"
+        task.cancellation_reason = "DEMO"
+        task.cancelled_at = datetime.now(UTC)
+        task.cancelled_by = world["admin_user"].id
+    db_session.commit()
+    for response in [
+        put(world, outcome="PASS"),
+        draft(world, expected_version=None, outcome="FAIL"),
+        world["field"].delete(
+            world["base"] + f"/result-drafts/{world['points'][0]}"
+        ),
+        world["field"].post(
+            world["base"] + "/results:bulk-na",
+            json={"point_ids": world["points"]},
+        ),
+    ]:
+        assert response.status_code == 409, response.text
+        assert (
+            response.json()["error"]["code"] == "inspection_result.task_locked"
+        )
+    assert db_session.scalar(select(ResultDraft)) is None
+    assert db_session.scalar(select(InspectionResult)) is None
+
+
+def test_bulk_na_accepts_200_points(db_session, make_client):
+    world = result_world(db_session, make_client, count=200)
+    response = world["field"].post(
+        world["base"] + "/results:bulk-na", json={"point_ids": world["points"]}
+    )
+    assert response.status_code == 200, response.text
+    assert len(response.json()["items"]) == 200
+    assert {row["point_id"] for row in response.json()["items"]} == set(
+        world["points"]
+    )
