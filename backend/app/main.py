@@ -104,6 +104,7 @@ logger = logging.getLogger(__name__)
 # 共用 router 的註冊順序沿用拆檔前順序；避免路由被漏掛。
 # isort: off
 import app.api.v1.project_zones  # noqa: F401, E402
+import app.api.v1.inspection_batches  # noqa: F401, E402
 import app.api.v1.inspection_planning_tasks  # noqa: F401, E402
 import app.api.v1.project_inspection_items_write  # noqa: F401, E402
 # isort: on

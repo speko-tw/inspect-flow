@@ -32,6 +32,10 @@
   ],
   "operator_page_keys": ["items", "next_cursor"],
   "event_types": [
+    "project_zone.active_changed",
+    "inspection_batch.created",
+    "inspection_batch.updated",
+    "inspection_batch.deleted",
     "inspection_task.created",
     "inspection_task.dispatched",
     "inspection_task.assigned",

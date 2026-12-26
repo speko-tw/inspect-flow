@@ -24,8 +24,13 @@ COMMON = "inspection_planning_common"
 EXPECTED_ROUTES = [
     ("GET", "/projects/{project_id}/zones"),
     ("POST", "/projects/{project_id}/zones"),
+    ("POST", "/projects/{project_id}/zones:batch-create"),
     ("PATCH", "/projects/{project_id}/zones/{zone_id}"),
     ("DELETE", "/projects/{project_id}/zones/{zone_id}"),
+    ("GET", "/projects/{project_id}/inspection-batches"),
+    ("POST", "/projects/{project_id}/inspection-batches"),
+    ("PATCH", "/projects/{project_id}/inspection-batches/{batch_id}"),
+    ("DELETE", "/projects/{project_id}/inspection-batches/{batch_id}"),
     ("GET", "/projects/{project_id}/inspection-tasks"),
     (
         "GET",
@@ -153,7 +158,7 @@ def test_unmounted_module_is_detected(tmp_path):
 
     facade.write_text(
         facade.read_text().replace(
-            "import app.api.v1.project_zones  # noqa: F401\n", ""
+            "import app.api.v1.project_zones  # noqa: F401, E402\n", ""
         )
     )
     assert unmounted_modules(tmp_path, facade) == [
