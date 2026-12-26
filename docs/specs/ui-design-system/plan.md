@@ -122,7 +122,7 @@ modal 預設不 reveal；背景 Notice 可關閉自動捲動與聚焦，主動�
 | 批 | 內容 | 主要改動的檔案 | 估檔數 | 主要對應 AC | 依賴與備註 | 狀態 |
 |---|---|---|---|---|---|---|
 | **盤點** | 盤點修正（路由、狀態清單）、規則消歧（數量矩陣、危險矩陣、例外詞）、同步規格文字；**不改程式** | `docs/specs/` | — | — | 先於所有實作；負責人 2026-12-10 指示套用後才開 B0 | #1003（PR #1010 已合併） |
-| **B3** | 殼層與導覽：頁首品牌列 56（含專用焦點環；手機導覽列另計）、頁尾、專案工作區頂部分頁籤加麵包屑（ADM-R17／AC17）、手機抽屜、路由權限回歸 | `layout/AppHeader.tsx`、`admin/projectHome/*`、`styles/g7-shell.css`、`VersionFooter.tsx` | 10～14 | UDS-AC18、AC20、AC37、AC38；ADM-AC17 | 依賴 T16（B1）；iOS 實機 NOT_RUN，關卡未解除；先於頁面大批遷移；回歸涵蓋 Admin 與現場、手機與電腦 | 待開 task |
+| **B3** | 殼層與導覽：頁首品牌列 56（含專用焦點環；手機導覽列另計）、頁尾、專案工作區頂部分頁籤加麵包屑（ADM-R17／AC17）、手機頁籤直接顯示、可橫捲、路由權限回歸 | `layout/AppHeader.tsx`、`admin/projectHome/*`、`styles/g7-shell.css`、`VersionFooter.tsx` | 10～14 | UDS-AC18、AC20、AC37、AC38；ADM-AC17 | 依賴 T16（B1）；iOS 實機 NOT_RUN，關卡未解除；先於頁面大批遷移；回歸涵蓋 Admin 與現場、手機與電腦 | 待開 task |
 | **B4a** | 總覽、專案清單、專案首頁、成員、查核項目、分區 | `admin/dashboard/*`、`admin/projects/*`、`admin/projectItems/*`、`admin/planning/ProjectZonesPage.tsx` | 18～24 | UDS-AC22、AC25、AC26、AC32、AC36 | 依賴 B3；一頁一次 | 待開 task |
 | **B4b** | 帳號清單與帳號詳情（標題列動作加危險操作區） | `admin/UsersPage.tsx`、`CursorListSearch.tsx`、`TemporaryPassword.tsx` | 6～10 | UDS-AC22、AC25、AC26、AC32；ADM-AC49 | 依賴 B3；**只動 UsersPage**，與 B9b 不交叉 | 待開 task |
 | **B4c** | 公司、操作紀錄 | `admin/CompaniesPage.tsx`、`CompanyReportProfile.tsx`、`admin/audit-log/*` | 10～14 | UDS-AC22、AC25、AC26、AC32；ADM-AC36、AC37、AC55 | 依賴 B3 | 待開 task |

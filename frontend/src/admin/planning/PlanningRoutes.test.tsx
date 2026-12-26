@@ -18,7 +18,7 @@ import { createMockPlanningClient } from './api.mock'
 import { waitForFocus } from '../../testing/focus'
 
 const projectId = 'project-demo-1'
-const base = `/projects/${projectId}/planning`
+const base = `/projects/${projectId}/sheets/planning`
 
 function LocationProbe() {
   const location = useLocation()

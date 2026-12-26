@@ -41,7 +41,7 @@ type TaskTarget = {
 function listTarget(projectId: string): TaskTarget {
   return {
     kind: 'list',
-    to: `/projects/${projectId}/planning`,
+    to: `/projects/${projectId}/sheets/planning`,
     hint: '先選一個計畫，再新增任務。',
   }
 }
@@ -76,7 +76,7 @@ function resolveTaskTarget(
   projectId: string,
   { usable: plans, total }: PlanOverview,
 ): TaskTarget {
-  const base = `/projects/${projectId}/planning`
+  const base = `/projects/${projectId}/sheets/planning`
   if (plans.length === 0)
     return {
       kind: 'new-plan',
@@ -394,7 +394,7 @@ export default function ProjectItemLinks({
           {canEdit && (
             <Link
               className="btn"
-              to={`/projects/${projectId}/inspection-items/templates`}
+              to={`/projects/${projectId}/checklists/library`}
             >
               從範本新增查核項目
             </Link>
@@ -431,7 +431,7 @@ export default function ProjectItemLinks({
             </span>
           )}{' '}
           <Link
-            to={`/projects/${projectId}/inspection-items/${createdNotice.createdItemId}`}
+            to={`/projects/${projectId}/checklists/${createdNotice.createdItemId}`}
           >
             修改這個項目
           </Link>{' '}
@@ -540,7 +540,7 @@ export default function ProjectItemLinks({
                     <Link
                       aria-label={`${canEdit ? '修改' : '查看'}「${item.title}」`}
                       className="btn btn-sm"
-                      to={`/projects/${projectId}/inspection-items/${item.id}`}
+                      to={`/projects/${projectId}/checklists/${item.id}`}
                     >
                       {canEdit ? '修改' : '查看查核項目'}
                     </Link>
@@ -606,7 +606,7 @@ export default function ProjectItemLinks({
                         <Link
                           className="btn btn-sm"
                           onClick={() => setDeleting(null)}
-                          to={`/projects/${projectId}/inspection-items/${item.id}`}
+                          to={`/projects/${projectId}/checklists/${item.id}`}
                         >
                           前往修改
                         </Link>

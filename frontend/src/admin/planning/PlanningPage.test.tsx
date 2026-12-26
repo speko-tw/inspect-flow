@@ -65,7 +65,7 @@ function PlanningRouteSync({ projectId }: { projectId: string }) {
   const location = useLocation()
   const navigate = useNavigate()
   useEffect(() => {
-    const path = `/projects/${projectId}/planning`
+    const path = `/projects/${projectId}/sheets/planning`
     if (!location.pathname.startsWith(path)) {
       void navigate(path, { replace: true })
     }
@@ -77,7 +77,7 @@ function render(ui: ReactElement, user = currentUserFixture()) {
   const projectId =
     (ui.props as { initialProjectId?: string }).initialProjectId ??
     'project-demo-1'
-  const initialPath = `/projects/${projectId}/planning`
+  const initialPath = `/projects/${projectId}/sheets/planning`
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <DataMemoryRouter initialEntries={[initialPath]}>
@@ -1556,7 +1556,7 @@ describe('planning management page', () => {
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
       renderWithoutRouter(
         <DataMemoryRouter
-          initialEntries={['/projects/project-demo-1/planning']}
+          initialEntries={['/projects/project-demo-1/sheets/planning']}
         >
           <Routes>
             <Route
@@ -1569,7 +1569,7 @@ describe('planning management page', () => {
                   <Link to="/outside">切換頁面</Link>
                 </>
               }
-              path="/projects/:projectId/planning/*"
+              path="/projects/:projectId/sheets/planning/*"
             />
             <Route element={<p>已離開計畫頁</p>} path="/outside" />
           </Routes>
@@ -3051,7 +3051,7 @@ describe('planning forms guard (#507)', () => {
           value={{ user: currentUserFixture(), clear: vi.fn() }}
         >
           <DataMemoryRouter
-            initialEntries={['/projects/project-demo-1/planning']}
+            initialEntries={['/projects/project-demo-1/sheets/planning']}
           >
             <Routes>
               <Route
@@ -3061,7 +3061,7 @@ describe('planning forms guard (#507)', () => {
                     initialProjectId="project-demo-1"
                   />
                 }
-                path="/projects/:projectId/planning/*"
+                path="/projects/:projectId/sheets/planning/*"
               />
               <Route element={<p>歡迎使用</p>} path="/welcome" />
             </Routes>
@@ -3705,7 +3705,7 @@ describe('planning trial fixes (#634)', () => {
     })
     const updateLocation = vi.spyOn(client, 'updateLocation')
     const updatePlan = vi.spyOn(client, 'updatePlan')
-    const planningPath = `/projects/project-demo-1/planning/${plan.id}`
+    const planningPath = `/projects/project-demo-1/sheets/planning/${plan.id}`
     renderWithoutRouter(
       <DataMemoryRouter initialEntries={[planningPath]}>
         <Routes>
@@ -3719,7 +3719,7 @@ describe('planning trial fixes (#634)', () => {
                 <Link to="/outside">切換頁面</Link>
               </>
             }
-            path="/projects/:projectId/planning/*"
+            path="/projects/:projectId/sheets/planning/*"
           />
           <Route
             element={

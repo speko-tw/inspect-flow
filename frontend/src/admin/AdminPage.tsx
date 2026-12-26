@@ -31,6 +31,7 @@ import {
   canAccessRoute,
   nestedRoutePath,
   routeForPath,
+  PLANNED_ROUTES,
   ROUTES,
 } from '../routes'
 import RequireValidRouteIds from '../RequireValidRouteIds'
@@ -186,7 +187,7 @@ function ProjectTemplatesRoute() {
   }
 
   return (
-    <ProjectSectionPage section="inspection-items">
+    <ProjectSectionPage section="checklists">
       {(viewerPermissions, canApplyTemplates) => (
         <AdminRouteSuspense>
           <ProjectTemplatesPage
@@ -226,7 +227,7 @@ const PROJECT_ROUTES = (
       path={nestedRoutePath(ROUTES.projectMemberEdit, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="inspection-items" />}
+      element={<ProjectSectionPage section="checklists" />}
       path={nestedRoutePath(ROUTES.projectItems, ROUTES.adminShell)}
     />
     <Route
@@ -305,20 +306,26 @@ const PROJECT_ROUTES = (
       path={nestedRoutePath(ROUTES.projectTaskEdit, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="progress" />}
+      element={<ProjectSectionPage section="sheets" />}
       path={nestedRoutePath(ROUTES.projectProgress, ROUTES.adminShell)}
     />
     <Route
       element={<ProjectSectionPage section="reports" />}
       path={nestedRoutePath(ROUTES.projectReports, ROUTES.adminShell)}
     />
+    {/* 開單頁（T24）掛上前，`/sheets/new` 不能落到 `/sheets/:sheetId` 的單頁詳情
+        去向後端要一張叫 new 的單；先顯示找不到頁面。T24 掛頁時換掉這一條。 */}
     <Route
-      element={<ProjectSectionPage section="progress" />}
+      element={<RouteNotFound />}
+      path={nestedRoutePath(PLANNED_ROUTES.projectSheetNew, ROUTES.adminShell)}
+    />
+    <Route
+      element={<ProjectSectionPage section="sheets" />}
       path={nestedRoutePath(ROUTES.projectProgressTask, ROUTES.adminShell)}
     />
     <Route
       element={
-        <ProjectSectionPage section="inspection-items">
+        <ProjectSectionPage section="checklists">
           {(viewerPermissions) => (
             <AdminRouteSuspense>
               <ProjectItemCreatePage
@@ -333,7 +340,7 @@ const PROJECT_ROUTES = (
     />
     <Route
       element={
-        <ProjectSectionPage section="inspection-items">
+        <ProjectSectionPage section="checklists">
           <AdminRouteSuspense>
             <ProjectItemChangePage api={projectItemApi} />
           </AdminRouteSuspense>

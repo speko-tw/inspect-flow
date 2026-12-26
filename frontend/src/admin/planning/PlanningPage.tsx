@@ -121,7 +121,7 @@ type PlanningPageProps = {
 export default function PlanningPage(props: PlanningPageProps) {
   const location = useLocation()
   const projectPart = encodeURIComponent(props.initialProjectId ?? '')
-  const base = `/projects/${projectPart}/planning`
+  const base = `/projects/${projectPart}/sheets/planning`
   const relative = location.pathname.replace(/\/$/, '').slice(base.length)
   const suffix = relative.split('/').filter(Boolean)
   const valid =

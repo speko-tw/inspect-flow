@@ -21,7 +21,7 @@ import {
 } from './taskDraftHandoff'
 
 const projectId = 'project-demo-1'
-const base = `/projects/${projectId}/planning`
+const base = `/projects/${projectId}/sheets/planning`
 
 function Probe() {
   const location = useLocation()
@@ -216,7 +216,7 @@ describe('#1267 任務頁的「去現場查核」', () => {
     open(client, `${base}/${plan.id}/tasks/${task.id}`, allowed)
     expect(
       await screen.findByRole('link', { name: '去現場查核' }),
-    ).toHaveAttribute('href', `/tasks/${task.id}`)
+    ).toHaveAttribute('href', `/sheets/${task.id}`)
   })
 
   it('管理者（不限制權限）也看得到', async () => {

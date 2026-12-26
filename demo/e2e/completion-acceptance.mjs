@@ -162,7 +162,7 @@ async function login(role) {
   )
   await page.getByRole('button', { name: '登入', exact: true }).click()
   await page.waitForURL(
-    (url) => url.pathname === (role === 'office' ? '/projects' : '/tasks'),
+    (url) => url.pathname === (role === 'office' ? '/projects' : '/sheets'),
   )
   // 信箱尚未驗證的提示會壓住小螢幕底部的欄位錯誤文字，先關掉。
   const later = page.getByRole('button', { name: '稍後再說', exact: true })
@@ -185,15 +185,15 @@ async function apiGet(pathname) {
 }
 
 async function fieldOpenTask() {
-  await page.getByRole('link', { name: '我的任務', exact: true }).click()
-  await page.getByRole('heading', { name: '我的任務' }).waitFor()
+  await page.getByRole('link', { name: '我的查驗單', exact: true }).click()
+  await page.getByRole('heading', { name: '我的查驗單' }).waitFor()
   await page.getByText(TASK, { exact: true }).click()
   await page.getByRole('heading', { name: '查核結果' }).waitFor()
 }
 
 /** 非被指派的專案成員：切到「全部」範圍，從近期已完成清單開任務。 */
 async function fieldOpenCompletedTaskAsMember() {
-  await page.getByRole('link', { name: '我的任務', exact: true }).click()
+  await page.getByRole('link', { name: '我的查驗單', exact: true }).click()
   await page
     .getByRole('group', { name: '任務範圍' })
     .getByRole('button', { name: '全部', exact: true })
@@ -712,7 +712,7 @@ try {
   // 任務清單的「有缺失」標示（CMV-AC33）。
   await page.getByRole('button', { name: '返回查核結果' }).click()
   await page.getByRole('link', { name: '返回任務' }).click()
-  await page.getByRole('heading', { name: '我的任務' }).waitFor()
+  await page.getByRole('heading', { name: '我的查驗單' }).waitFor()
   // 完成後回到清單：記錄是否仍把已完成任務留在「進行中」清單（舊快取）。
   const staleActive = await page
     .locator('a.field-task-card')
@@ -727,7 +727,7 @@ try {
     })
   }
   await page.reload()
-  await page.getByRole('heading', { name: '我的任務' }).waitFor()
+  await page.getByRole('heading', { name: '我的查驗單' }).waitFor()
   // 正向對照：重新載入後清單仍有任務卡片（其他進行中任務），下面的
   // 「0」才不會是清單還沒載入或整頁空白造成的空過。
   await page.locator('a.field-task-card').first().waitFor()
@@ -880,7 +880,7 @@ try {
   await openMyProjects()
   const card = page.getByRole('row').filter({ hasText: PROJECT })
   await card.getByRole('link', { name: '開啟專案' }).click()
-  await page.getByRole('link', { name: '查核項目', exact: true }).click()
+  await page.getByRole('link', { name: '檢查表', exact: true }).click()
   await page
     .getByRole('link', { name: `修改「${ITEM}」`, exact: true })
     .click()

@@ -15,57 +15,69 @@ import {
 import { Link, useLocation } from 'react-router'
 
 import { ROUTES } from '../../routes'
-import { PAGE_TITLES } from '../../terms'
+import { PAGE_TITLES, PROJECT_TAB_LABELS, TERMS } from '../../terms'
 
 import './ProjectSectionShell.css'
 
+// SHT-R89：頁籤依序為概況、查驗單、檢查表、報告、成員。
 const SECTIONS = [
-  { id: 'home', label: PAGE_TITLES.projectHome, route: ROUTES.projectHome },
+  { id: 'home', label: PROJECT_TAB_LABELS.home, route: ROUTES.projectHome },
   {
-    id: 'progress',
-    label: PAGE_TITLES.projectProgress,
+    id: 'sheets',
+    label: PROJECT_TAB_LABELS.sheets,
     route: ROUTES.projectProgress,
   },
   {
-    id: 'reports',
-    label: PAGE_TITLES.projectReports,
-    route: ROUTES.projectReports,
-  },
-  {
-    id: 'planning',
-    label: PAGE_TITLES.projectPlanning,
-    route: ROUTES.projectPlanning,
-  },
-  {
-    id: 'inspection-items',
-    label: PAGE_TITLES.projectItems,
+    id: 'checklists',
+    label: PROJECT_TAB_LABELS.checklists,
     route: ROUTES.projectItems,
   },
   {
+    id: 'reports',
+    label: PROJECT_TAB_LABELS.reports,
+    route: ROUTES.projectReports,
+  },
+  {
     id: 'members',
-    label: PAGE_TITLES.projectMembers,
+    label: PROJECT_TAB_LABELS.members,
     route: ROUTES.projectMembers,
   },
-]
+] as const
 
-const SECTION_PERMISSIONS: Record<ProjectSection, string[]> = {
+type TabId = (typeof SECTIONS)[number]['id']
+
+const SECTION_PERMISSIONS: Record<TabId, string[]> = {
   home: [],
   // ADM-R17：所有專案成員都能讀取名冊，管理操作由頁面另行控管。
   members: [],
   // 列表允許專案成員讀取；修改與套用範本仍由各自權限把關。
-  'inspection-items': [],
-  // 導覽只認 project_zone.read，是 GET /projects/{id}/zones 讀取權限的子集，
-  // 所以導覽可見的人一定讀得到列表。inspection_plan.read 只為了顯示計畫用
-  // 的分區名稱，不單獨開出分區區段；只有 manage 沒有 read 者不顯示入口
-  // （ADM-R17；維持既有 API 契約）。
-  zones: ['project_zone.read'],
-  planning: ['inspection_plan.read'],
-  progress: ['inspection_task.read'],
+  checklists: [],
+  sheets: ['inspection_task.read', 'inspection_plan.read'],
   reports: ['inspection_result.read'],
 }
 
+/**
+ * 不是頁籤的區段歸到哪個頁籤底下，並可多一層麵包屑：
+ * 位置管理放在概況內「管理」；`planning` 是【暫存程式】，現有「計畫與任務」頁
+ * 在新頁取代前的過渡位置，屬查驗單頁籤，由 T6 與 T24 移除。
+ */
+const SECTION_PARENT: Record<
+  Exclude<ProjectSection, TabId>,
+  { tab: TabId; crumb: string }
+> = {
+  zones: { tab: 'home', crumb: PAGE_TITLES.projectZones + '管理' },
+  planning: { tab: 'sheets', crumb: TERMS.open },
+}
+
+/** 區段所屬的頁籤 id。 */
+export function tabOfSection(section: ProjectSection): TabId {
+  return section in SECTION_PARENT
+    ? SECTION_PARENT[section as keyof typeof SECTION_PARENT].tab
+    : (section as TabId)
+}
+
 /** 依 ADM-R17 限定專案首頁與正式區段的路由識別字。 */
-export type ProjectSection = (typeof SECTIONS)[number]['id'] | 'zones'
+export type ProjectSection = TabId | 'zones' | 'planning'
 
 const LifecycleChangeContext = createContext<
   (state: ProjectLifecycleState) => void
@@ -121,7 +133,6 @@ export default function ProjectSectionShell({
   readonlyAction?: ReactNode
   children: ReactNode
 }) {
-  const [menuOpen, setMenuOpen] = useState(false)
   const [observedLifecycle, setObservedLifecycle] = useState<{
     projectId: string
     state: ProjectLifecycleState
@@ -131,19 +142,7 @@ export default function ProjectSectionShell({
       ? observedLifecycle.state
       : (project?.lifecycle_state ?? 'ACTIVE')
   const location = useLocation()
-  const [menuRoute, setMenuRoute] = useState(location.key)
-  if (menuRoute !== location.key) {
-    // 在新區段提交前收合，避免先畫出舊抽屜再由 effect 觸發第二次渲染。
-    setMenuRoute(location.key)
-    setMenuOpen(false)
-  }
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  const navigationRef = useRef<HTMLDivElement>(null)
-  const [mobile, setMobile] = useState(
-    () =>
-      window.matchMedia?.('(max-width: 40rem)').matches ??
-      window.innerWidth <= 640,
-  )
+  const navigationRef = useRef<HTMLElement>(null)
   const routeState = location.state as {
     highlightedItemIds?: unknown
     highlightSource?: unknown
@@ -171,49 +170,36 @@ export default function ProjectSectionShell({
         (id): id is string => typeof id === 'string',
       )
     : []
+  const activeTab = tabOfSection(activeSection)
   const currentSection =
-    SECTIONS.find(
-      (section) =>
-        section.id === activeSection ||
-        (activeSection === 'zones' && section.id === 'inspection-items'),
-    ) ?? SECTIONS[0]
+    SECTIONS.find((section) => section.id === activeTab) ?? SECTIONS[0]
+  const subCrumb =
+    activeSection in SECTION_PARENT
+      ? SECTION_PARENT[activeSection as keyof typeof SECTION_PARENT].crumb
+      : null
 
+  // 窄螢幕頁籤可橫向滑動：換頁後把目前頁籤捲進可見範圍，只動頁籤列
+  // 自己的 scrollLeft，不讓整個頁面跟著捲。
   useEffect(() => {
-    const media = window.matchMedia?.('(max-width: 40rem)')
-    function updateViewport() {
-      const narrow = media?.matches ?? window.innerWidth <= 640
-      setMobile(narrow)
-      if (!narrow) setMenuOpen(false)
-      else if (navigationRef.current?.contains(document.activeElement))
-        // 轉回手機會收起導覽，焦點不能留在即將 hidden 的連結。
-        triggerRef.current?.focus({ preventScroll: true })
-    }
-    media?.addEventListener('change', updateViewport)
-    window.addEventListener('resize', updateViewport)
-    return () => {
-      media?.removeEventListener('change', updateViewport)
-      window.removeEventListener('resize', updateViewport)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!menuOpen) return
-    // 抽屜是文流內的 disclosure；開啟後直接到目前頁，不困住 Tab。
     const nav = navigationRef.current
-    const selected = nav?.querySelector<HTMLElement>('[aria-current="page"]')
-    ;(selected ?? nav?.querySelector<HTMLElement>('a'))?.focus()
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.isComposing) return
-      event.preventDefault()
-      setMenuOpen(false)
-      triggerRef.current?.focus()
+    const tab = nav?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!nav || !tab) return
+    const margin = 8
+    const left = tab.offsetLeft
+    const right = left + tab.offsetWidth
+    if (left < nav.scrollLeft + margin) {
+      nav.scrollLeft = Math.max(0, left - margin)
+    } else if (right > nav.scrollLeft + nav.clientWidth - margin) {
+      nav.scrollLeft = right - nav.clientWidth + margin
     }
-    window.addEventListener('keydown', closeOnEscape)
-    return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [menuOpen])
+  }, [activeTab, location.key])
 
   const navigation = (
-    <nav aria-label="專案區段" className="project-section-nav">
+    <nav
+      aria-label="專案區段"
+      className="project-section-nav"
+      ref={navigationRef}
+    >
       {SECTIONS.filter(
         (section) =>
           SECTION_PERMISSIONS[section.id].length === 0 ||
@@ -222,16 +208,10 @@ export default function ProjectSectionShell({
           ),
       ).map((section) => (
         <Link
-          aria-current={
-            activeSection === section.id ||
-            (activeSection === 'zones' && section.id === 'inspection-items')
-              ? 'page'
-              : undefined
-          }
+          aria-current={activeTab === section.id ? 'page' : undefined}
           key={section.id}
-          onClick={() => setMenuOpen(false)}
           state={
-            section.id === 'inspection-items' && highlightedItemIds.length > 0
+            section.id === 'checklists' && highlightedItemIds.length > 0
               ? {
                   highlightedItemIds,
                   // 標亮文字依來源（剛新增／剛套用），切分頁後不能掉。
@@ -241,7 +221,12 @@ export default function ProjectSectionShell({
                 }
               : undefined
           }
-          to={section.route.path.replace(':projectId', projectId)}
+          to={(section.id === 'sheets' &&
+          !viewerPermissions.includes('inspection_task.read') &&
+          viewerPermissions.includes('inspection_plan.read')
+            ? ROUTES.projectPlanning
+            : section.route
+          ).path.replace(':projectId', projectId)}
         >
           {section.label}
         </Link>
@@ -265,22 +250,32 @@ export default function ProjectSectionShell({
                   </Link>
                 </li>
                 <li>
-                  {activeSection === 'home' ? (
-                    <span aria-current="page">
-                      {project?.project_code ?? '專案'}
-                    </span>
-                  ) : (
-                    <Link
-                      to={ROUTES.projectHome.path.replace(
-                        ':projectId',
-                        projectId,
-                      )}
-                    >
-                      {project?.project_code ?? '專案'}
-                    </Link>
-                  )}
+                  <Link
+                    to={ROUTES.projectHome.path.replace(
+                      ':projectId',
+                      projectId,
+                    )}
+                  >
+                    {project?.project_code ?? '專案'}
+                  </Link>
                 </li>
-                {activeSection !== 'home' && (
+                {subCrumb ? (
+                  <>
+                    <li>
+                      <Link
+                        to={currentSection.route.path.replace(
+                          ':projectId',
+                          projectId,
+                        )}
+                      >
+                        {currentSection.label}
+                      </Link>
+                    </li>
+                    <li>
+                      <span aria-current="page">{subCrumb}</span>
+                    </li>
+                  </>
+                ) : (
                   <li>
                     <span aria-current="page">{currentSection.label}</span>
                   </li>
@@ -309,25 +304,7 @@ export default function ProjectSectionShell({
               state={lifecycle}
             />
           </header>
-          <button
-            aria-expanded={menuOpen}
-            aria-controls="project-mobile-sections"
-            aria-label={`切換專案頁面，目前在${currentSection.label}`}
-            className="project-section-menu-button"
-            ref={triggerRef}
-            onClick={() => setMenuOpen((open) => !open)}
-            type="button"
-          >
-            {currentSection.label} {menuOpen ? '▴' : '▾'}
-          </button>
-          <div
-            className="project-section-tabs"
-            hidden={mobile && !menuOpen}
-            id="project-mobile-sections"
-            ref={navigationRef}
-          >
-            {navigation}
-          </div>
+          <div className="project-section-tabs">{navigation}</div>
           <div className="project-home-body">
             <div className="project-section-content">
               <LifecycleChangeContext.Provider
