@@ -79,3 +79,25 @@
   justify-content: flex-end;
   margin: 0 0 var(--space-3);
 }
+
+/* 手機先讓出清單空間；縮短留白與標題行高，不隱藏專案資訊或導覽。
+   麵包屑、頁籤仍維持原本的 44px 點擊區。 */
+@media (max-width: 40rem) {
+  .project-home-layout .project-breadcrumbs ol {
+    margin-bottom: 0;
+    gap: 0 var(--space-2);
+  }
+  .project-home-layout .project-home-header {
+    padding-bottom: var(--space-2);
+  }
+  .project-home-layout .project-home-title-row {
+    gap: var(--space-1) var(--space-2);
+  }
+  .project-home-layout .project-home-title-row h1 {
+    font-size: var(--font-size-h1-mobile);
+    line-height: 1.3;
+  }
+  .project-home-layout .project-home-body {
+    padding-block: var(--space-2);
+  }
+}
