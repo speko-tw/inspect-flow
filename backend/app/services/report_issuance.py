@@ -185,6 +185,8 @@ def _record_failed_issuance(
     photo_ids=(),
 ):
     """失敗僅標過期及留 attempt，不退回草稿、不動前一核發版。"""
+    # 檔案階段已放鎖；RPT-R25 的封存凍結也涵蓋失敗 metadata。
+    require_report_write_project(db, project_id)
     # 失敗收尾也要 CAS，避免晚到的失敗把勝出的核發／新預覽標成過期。
     claimed = db.scalar(
         update(Report)
