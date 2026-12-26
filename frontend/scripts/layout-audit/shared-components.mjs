@@ -293,6 +293,173 @@ try {
     }
     await context.close()
   }
+  // 4. 真頁面：進行中的現場填寫清單（20 項）。電腦 1440×900 停在頁首時
+  //    「檢查並完成」要在首屏內；捲到底底列不得蓋住最後一項與照片總覽。
+  //    對照組：拿掉 desktopSticky 後底列會落到長清單最後、首屏看不到。
+  {
+    const count = 20
+    const rights = { people: true, all_projects: true, templates: true }
+    const user = {
+      id: 'demo-admin',
+      username: 'admin',
+      email: 'admin@example.com',
+      name_en: null,
+      name_zh: '示範管理員',
+      is_admin: true,
+      is_system: false,
+      must_change_password: false,
+      email_verified: true,
+      management_rights: rights,
+      management_grants: rights,
+      has_office_access: true,
+      has_field_access: true,
+      can_inspect_tasks: true,
+      has_template_access: true,
+      can_browse_templates: true,
+      can_manage_template_library: true,
+      project_roles: ['manager'],
+      can_create_project: true,
+      has_project_access: true,
+      company: null,
+      mobile: null,
+    }
+    const point = (i) => ({
+      sequence: 1,
+      title: `檢查點 ${i + 1}`,
+      instruction: '依圖說檢查',
+      text_standard: null,
+      numeric_standard: null,
+      measurement_fields: [],
+      evidence_requirements: [],
+    })
+    const task = {
+      id: 'task-1',
+      name: '示範查核任務',
+      project_id: 'project-1',
+      project_name: '示範工程',
+      status: 'IN_PROGRESS',
+      dispatched_at: '2026-12-01T00:00:00Z',
+      location: { zone_name: null, location_text: null },
+      suggested_assignee: null,
+      started_by: null,
+      cancellation_reason: null,
+      items: Array.from({ length: count }, (_, i) => ({
+        title: `示範查核項目 ${i + 1}`,
+        instruction: null,
+        inspection_points: [point(i)],
+      })),
+    }
+    const table = {
+      has_defects: false,
+      items: Array.from({ length: count }, (_, i) => ({
+        item_id: `item-${i}`,
+        title: `示範查核項目 ${i + 1}`,
+        item_status: 'TODO',
+        needs_reinspection: false,
+        points: [
+          {
+            point_id: `point-${i}`,
+            sequence: 1,
+            title: `檢查點 ${i + 1}`,
+            measurement_fields: [],
+            result: null,
+          },
+        ],
+      })),
+    }
+    const coverage = {
+      all_points_satisfied: false,
+      items: Array.from({ length: count }, (_, i) => ({
+        item_id: `item-${i}`,
+        title: `示範查核項目 ${i + 1}`,
+        overview_count: 0,
+        points: [
+          {
+            id: `point-${i}`,
+            sequence: 1,
+            title: `檢查點 ${i + 1}`,
+            min_count: 1,
+            photo_count: 0,
+            missing_count: 1,
+            satisfied: false,
+          },
+        ],
+      })),
+    }
+    const { context, page } = await newAuditPage(browser, {
+      width: 1440,
+      theme: 'light',
+    })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.route('**/api/v1/**', async (route) => {
+      const pathname = new URL(route.request().url()).pathname
+      const json = (body) => route.fulfill({ status: 200, json: body })
+      if (pathname.endsWith('/auth/me')) return json(user)
+      if (pathname.endsWith('/setup/status'))
+        return json({ setup_required: false })
+      if (pathname.endsWith('/version'))
+        return json({ version: '0.0.0', commit: 'audit' })
+      if (pathname.endsWith('/field/inspection-tasks/task-1/results'))
+        return json(table)
+      if (pathname.endsWith('/field/inspection-tasks/task-1/evidence'))
+        return json(coverage)
+      if (pathname.endsWith('/field/inspection-tasks/task-1'))
+        return json(task)
+      return json({ items: [], next_cursor: null })
+    })
+    await page.goto(`${base}/sheets/task-1`)
+    await page.waitForSelector('[data-bottom-bar]')
+    await page.waitForSelector('section[aria-label="照片總覽"]')
+    const measure = () =>
+      page.evaluate(() => {
+        const bar = document.querySelector('[data-bottom-bar]')
+        const r = bar.getBoundingClientRect()
+        const before = bar.previousElementSibling.getBoundingClientRect()
+        const cards = document.querySelectorAll('.field-result-card')
+        const last = cards[cards.length - 1]?.getBoundingClientRect()
+        return {
+          position: getComputedStyle(bar).position,
+          top: r.top,
+          bottom: r.bottom,
+          viewport: window.innerHeight,
+          previousBottom: before.bottom,
+          lastCardBottom: last ? last.bottom : 0,
+          documentHeight: document.documentElement.scrollHeight,
+        }
+      })
+    await page.evaluate(() => window.scrollTo(0, 0))
+    const top = await measure()
+    check(
+      top.position === 'sticky' &&
+        top.top >= 0 &&
+        top.bottom <= top.viewport + 0.5 &&
+        top.documentHeight > top.viewport * 2,
+      `現場填寫清單（${count} 項）1440×900 停在頁首：「檢查並完成」在首屏內（底列 ${Math.round(top.top)}–${Math.round(top.bottom)}px／視窗 ${top.viewport}px，頁高 ${top.documentHeight}px）`,
+    )
+    await page.evaluate(() =>
+      window.scrollTo(0, document.documentElement.scrollHeight),
+    )
+    await page.waitForTimeout(200)
+    const end = await measure()
+    check(
+      end.previousBottom <= end.top + 0.5 &&
+        end.lastCardBottom <= end.top + 0.5,
+      `現場填寫清單捲到底：底列沒有蓋住最後一項與照片總覽（照片總覽下緣 ${Math.round(end.previousBottom)}px、底列上緣 ${Math.round(end.top)}px）`,
+    )
+    // 對照組：沒有 desktopSticky 時底列落在長清單最後，首屏看不到。
+    await page.evaluate(() => {
+      document
+        .querySelector('[data-bottom-bar]')
+        .removeAttribute('data-desktop-sticky')
+      window.scrollTo(0, 0)
+    })
+    const control = await measure()
+    check(
+      control.position !== 'sticky' && control.top > control.viewport,
+      `對照組：拿掉 desktopSticky 後底列在 ${Math.round(control.top)}px、不在首屏（視窗 ${control.viewport}px）`,
+    )
+    await context.close()
+  }
 } finally {
   await browser.close()
   stop()
