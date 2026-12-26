@@ -179,7 +179,7 @@
     {
       "event_type": "inspection_task.created",
       "entity_type": "inspection_task",
-      "description": "開立查驗單，與單及快照同交易。",
+      "description": "開立查驗單，與單及快照同交易；僅來源單存在時記錄來源單 ID。",
       "fields": [
         "after.creation_group_id",
         "after.batch_id",
@@ -189,9 +189,7 @@
         "after.status",
         "after.from_task_id"
       ],
-      "conditions": [
-        "from_task_id 僅在來源單存在時記錄。"
-      ]
+      "conditions": []
     },
     {
       "event_type": "inspection_task.dispatched",
