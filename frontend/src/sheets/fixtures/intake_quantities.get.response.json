@@ -1,0 +1,19 @@
+{
+  "rows": [
+    {
+      "name": "避震器",
+      "unit": "組",
+      "total_qty": "48",
+      "sheet_count": 3,
+      "unfinished_qty": "12.5",
+      "return_or_exchange_count": 1
+    }
+  ],
+  "missing_qty_sheets": [
+    {
+      "id": "6c1f0e0a-0000-4000-8000-000000000067",
+      "name": "水管 200A"
+    }
+  ],
+  "note": "NOT_INVENTORY"
+}

@@ -81,12 +81,14 @@ def test_delete_used_item_rejects_every_task_status(
             from app.models import InspectionTask
 
             stored = db_session.get(InspectionTask, UUID(task["id"]))
+            cancelled_by_id = world["admin_user"].id
+            cancelled_at = datetime.now(UTC)
             stored.status = status
             if status == "CANCELLED":
                 stored.cancelled_from_status = "PENDING"
                 stored.cancellation_reason = "停止施工"
-                stored.cancelled_at = datetime.now(UTC)
-                stored.cancelled_by = world["admin_user"].id
+                stored.cancelled_at = cancelled_at
+                stored.cancelled_by = cancelled_by_id
             db_session.commit()
     before_count = db_session.scalar(
         select(func.count()).select_from(AuditLog)

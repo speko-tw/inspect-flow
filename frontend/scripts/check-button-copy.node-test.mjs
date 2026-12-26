@@ -207,3 +207,16 @@ test('卡片與表格列內的操作列沿用資料範圍矩陣，不降成一�
   )
   assert.equal(nested.candidates.length, 0)
 })
+
+test('詞庫列管的例外詞「建立並派出」「確認完成」不算違規', () => {
+  const result = scanSource(
+    'src/demo.tsx',
+    `
+    <><Button>建立並派出</Button><Button>確認完成</Button>
+    <Button>建立專案</Button></>`,
+  )
+  assert.deepEqual(
+    result.findings.map((item) => item.label),
+    ['建立專案'],
+  )
+})

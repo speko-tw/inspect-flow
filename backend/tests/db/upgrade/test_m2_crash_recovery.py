@@ -38,7 +38,7 @@ def normalized(statement):
     return " ".join(statement.lower().replace('"', '').split())
 def is_stamp(statement, parameters):
     return ("update alembic_version" in normalized(statement)
-            and revision in str(parameters))
+            and (revision in statement or revision in str(parameters)))
 def before(conn, cursor, statement, parameters, context, many):
     if stage == "before_stamp" and is_stamp(statement, parameters):
         crash()

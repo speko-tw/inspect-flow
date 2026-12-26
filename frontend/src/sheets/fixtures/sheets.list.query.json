@@ -1,0 +1,15 @@
+{
+  "limit": 50,
+  "cursor": "eyJrIjoxfQ",
+  "inspection_type": "INTAKE",
+  "system_name": "空調系統",
+  "assignee_id": "NONE",
+  "dispatched_by_me": true,
+  "in_report": "NONE",
+  "batch_id": "6c1f0e0a-0000-4000-8000-000000000029",
+  "zone_id": "6c1f0e0a-0000-4000-8000-000000000015",
+  "q": "避震",
+  "name_exact": "避震器",
+  "sort": "BY_SYSTEM",
+  "view": "PENDING"
+}

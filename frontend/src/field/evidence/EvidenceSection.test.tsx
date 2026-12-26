@@ -904,7 +904,9 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
       await vi.advanceTimersByTimeAsync(9000)
     })
     expect(screen.getByRole('button', { name: '手動重送' })).toBeVisible()
-    expect(onUnsavedChange).toHaveBeenLastCalledWith('upload')
+    // 已進佇列的失敗照片不再讓頁面回報「有未儲存內容」：站內離頁不問
+    // （SHT-R72、FEV-R08）；只有關閉分頁或重新整理才由佇列提醒。
+    expect(onUnsavedChange).toHaveBeenLastCalledWith(null)
 
     view.rerenderSection({ presentation: 'feedback' })
 
@@ -1229,7 +1231,7 @@ describe('離開提示（FEV-R15、FEV-AC22）', () => {
     expect(leave().defaultPrevented).toBe(false)
   })
 
-  it('站內導覽被攔下時顯示頁內確認，可留下或離開', async () => {
+  it('上傳中站內換頁不詢問（FEV-AC11、FEV-AC22）', async () => {
     stubCanvas()
     stubApi(defaultServer({ post: () => new Promise<Response>(() => {}) }))
     const router = createMemoryRouter([
@@ -1256,6 +1258,42 @@ describe('離開提示（FEV-R15、FEV-AC22）', () => {
     ])
     render(<RouterProvider router={router} />)
     await startUpload()
+    fireEvent.click(screen.getByRole('link', { name: '離開此頁' }))
+    // 站內離頁不出現任何詢問（FEV-AC11、FEV-AC22）。
+    expect(await screen.findByText('其他頁')).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '照片尚未上傳' })).toBeNull()
+    // 離頁後上傳繼續、換到別張單仍傳到原來那張，見
+    // `field/uploadQueue/UploadQueueProvider.test.tsx`。
+  })
+
+  it('已進佇列、拍照流程尚未完成的照片離頁仍會先確認', async () => {
+    stubCanvas()
+    stubApi(defaultServer())
+    const router = createMemoryRouter([
+      {
+        path: '/',
+        element: (
+          <CurrentUserProvider
+            value={{
+              user: currentUserFixture({ has_field_access: true }),
+              clear: vi.fn(),
+            }}
+          >
+            <Link to="/other">離開此頁</Link>
+            <EvidenceSection
+              location={{ zone_name: null, location_text: null }}
+              projectName="示範工程甲"
+              status="IN_PROGRESS"
+              taskId="task-1"
+            />
+          </CurrentUserProvider>
+        ),
+      },
+      { path: '/other', element: <p>其他頁</p> },
+    ])
+    render(<RouterProvider router={router} />)
+    await choose('拍照，項次 1：鋼筋間距')
+    await confirmEdit()
     fireEvent.click(screen.getByRole('link', { name: '離開此頁' }))
     const box = await screen.findByRole('group', { name: '照片尚未上傳' })
     expect(box).toHaveTextContent(LEAVE_MESSAGE)

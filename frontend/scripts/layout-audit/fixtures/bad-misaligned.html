@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <style>
+      body {
+        margin: 16px;
+        font: 16px/1.5 sans-serif;
+      }
+      /* 反例：同列的搜尋欄與按鈕高低不齊；表格的數字欄靠左且左緣不一致 */
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        margin-bottom: 24px;
+      }
+      .row input {
+        box-sizing: border-box;
+        height: 44px;
+      }
+      .row button {
+        box-sizing: border-box;
+        height: 52px;
+        margin-top: 6px;
+      }
+      table {
+        border-collapse: collapse;
+      }
+      td,
+      th {
+        padding: 8px;
+        text-align: left;
+      }
+      td:nth-child(2) {
+        text-align: left;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="row">
+      <input aria-label="搜尋" value="風管" /><button>搜尋</button>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>名稱</th>
+          <th>數量</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>風管</td>
+          <td>12</td>
+        </tr>
+        <tr>
+          <td>消音箱</td>
+          <td>1,205</td>
+        </tr>
+        <tr>
+          <td>避震器</td>
+          <td>7</td>
+        </tr>
+      </tbody>
+    </table>
+  </body>
+</html>

@@ -1,0 +1,326 @@
+[
+  {
+    "method": "DELETE",
+    "path": "/api/v1/inspection-tasks/{task_id}",
+    "permission_code": "inspection_task.delete",
+    "management": null
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/inspection-tasks/{task_id}",
+    "permission_code": "inspection_task.manage",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}/deficiencies/{deficiency_id}/follow-up-photos",
+    "permission_code": "inspection_task.inspect",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}/deficiencies/{deficiency_id}/follow-ups",
+    "permission_code": "inspection_task.inspect",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}/photos",
+    "permission_code": "inspection_task.inspect",
+    "management": null
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/inspection-tasks/{task_id}/photos/{photo_id}",
+    "permission_code": "evidence.manage",
+    "management": null
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/inspection-tasks/{task_id}/photos/{photo_id}",
+    "permission_code": "evidence.manage",
+    "management": null
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/caption",
+    "permission_code": "inspection_task.correct",
+    "management": null
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/field-version",
+    "permission_code": "inspection_task.correct",
+    "management": null
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/office-version",
+    "permission_code": "evidence.manage",
+    "management": null
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}",
+    "permission_code": "inspection_task.correct",
+    "management": null
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}",
+    "permission_code": "inspection_task.inspect",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}:assign",
+    "permission_code": "inspection_task.assign",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}:cancel",
+    "permission_code": "inspection_task.cancel",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}:complete",
+    "permission_code": "inspection_task.inspect",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}:dispatch",
+    "permission_code": "inspection_task.dispatch",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}:restore",
+    "permission_code": "inspection_task.cancel",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}:start",
+    "permission_code": "inspection_task.inspect",
+    "management": null
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/projects/{project_id}",
+    "permission_code": "project.update",
+    "management": null
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/projects/{project_id}/companies",
+    "permission_code": "project.update",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-items",
+    "permission_code": "project_inspection_item.edit",
+    "management": null
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}",
+    "permission_code": "project_inspection_item.edit",
+    "management": null
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}",
+    "permission_code": "project_inspection_item.edit",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}:activate",
+    "permission_code": "project_inspection_item.edit",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}:deactivate",
+    "permission_code": "project_inspection_item.edit",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-items:apply-template",
+    "permission_code": "template.apply",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-tasks:create-batch",
+    "permission_code": "inspection_task.create",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/manager-assignment",
+    "permission_code": null,
+    "management": "all_projects"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/manager-transfer",
+    "permission_code": "project_member.manage",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/members",
+    "permission_code": "project_member.manage",
+    "management": null
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/projects/{project_id}/members/{user_id}",
+    "permission_code": "project_member.manage",
+    "management": null
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/projects/{project_id}/members/{user_id}/roles",
+    "permission_code": "project_member.manage",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/members:batch-roles",
+    "permission_code": "project_member.manage",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports",
+    "permission_code": "report.generate",
+    "management": null
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}/document-number",
+    "permission_code": "report.generate",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}/document-number:default",
+    "permission_code": "report.generate",
+    "management": null
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}/form",
+    "permission_code": "report.generate",
+    "management": null
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}/selections",
+    "permission_code": "report.generate",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}:discard",
+    "permission_code": "report.generate",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}:generate",
+    "permission_code": "report.generate",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}:issue",
+    "permission_code": "report.issue",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}:revise",
+    "permission_code": "report.issue",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports:generate",
+    "permission_code": "report.generate",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/template-suggestions",
+    "permission_code": "template.apply",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/templates",
+    "permission_code": "project_inspection_item.read",
+    "management": "templates"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/zones",
+    "permission_code": "project_zone.manage",
+    "management": null
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/projects/{project_id}/zones/{zone_id}",
+    "permission_code": "project_zone.manage",
+    "management": null
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/projects/{project_id}/zones/{zone_id}",
+    "permission_code": "project_zone.manage",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-batches",
+    "permission_code": "inspection_task.manage",
+    "management": null
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+    "permission_code": "inspection_task.manage",
+    "management": null
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+    "permission_code": "inspection_task.manage",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-tasks:check-duplicates",
+    "permission_code": "inspection_task.create",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-tasks:dispatch-batch",
+    "permission_code": "inspection_task.dispatch",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-tasks:undo-batch",
+    "permission_code": "inspection_task.delete",
+    "management": null
+  }
+]

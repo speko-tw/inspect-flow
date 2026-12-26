@@ -78,7 +78,7 @@ export default function ProjectCreatePage() {
     let destination = `/projects/${project.id}`
     if (!user.is_admin && user.management_rights.all_projects) {
       // 管理權不等於成員；建案時指定他人為經理就回到安全摘要。
-      destination = `/overview/projects/${project.id}/tasks`
+      destination = `/overview/projects/${project.id}/sheets`
       try {
         const summary = await getConsoleProject(project.id)
         if (summary?.can_open_project) destination = `/projects/${project.id}`

@@ -33,7 +33,34 @@ from app.services.task_inspector import resolve_task_inspector
 
 
 def _task_summary(db: Session, task: InspectionTask) -> dict[str, Any]:
-    return _task_summaries(db, [task])[0]
+    from app.services.inspection_results_drafts import (
+        fill_progress,
+        last_photo,
+    )
+    from app.services.operator import get_current_operator
+    from app.services.permissions import calculate_effective_access
+
+    result = _task_summaries(db, [task])[0]
+    access = calculate_effective_access(
+        db, user_id=get_current_operator(db).id, project_id=task.project_id
+    )
+    can_fill = (
+        access.is_admin
+        or "inspection_task.inspect" in access.project_permissions
+    )
+    result["row_version"] = task.row_version
+    result["progress"] = fill_progress(db, task)
+    if not can_fill:
+        result["progress"]["draft_count"] = None
+    result["last_photo"] = (
+        last_photo(db, task.id, get_current_operator(db).id)
+        if can_fill
+        else None
+    )
+    result["inspection_date"] = (
+        task.inspection_date.isoformat() if task.inspection_date else None
+    )
+    return result
 
 
 def _task_summaries(
@@ -192,8 +219,19 @@ def _field_task_summary(
             else None
         ),
     }
+    from app.services.inspection_results_drafts import (
+        fill_progress,
+        last_photo,
+    )
+
+    result["row_version"] = task.row_version
+    result["progress"] = fill_progress(db, task)
+    result["inspection_date"] = (
+        task.inspection_date.isoformat() if task.inspection_date else None
+    )
     if not detail:
         return result
+    result["last_photo"] = last_photo(db, task.id, viewer_id)
     # IP-R12：現場保留 is_active 與封存狀態，才能區分待改派與歷史紀錄。
     # 顯示名稱足以辨認建議人；省略帳號與 id，避免推測他人身分。
     # is_me 讓使用者辨認自己，而不必用可能重複的名稱比較。

@@ -11,7 +11,10 @@ import app.services.reference_tracking  # noqa: F401
 from app.api.errors import register_error_handlers
 from app.api.no_store import NoStoreMiddleware
 from app.api.origin_checks import OriginChecksMiddleware
-from app.api.project_lifecycle import guard_project_write
+from app.api.project_lifecycle import (
+    guard_project_write,
+    guard_task_visibility,
+)
 from app.api.v1.account_mail import router as account_mail_router
 from app.api.v1.admin_dashboard import router as admin_dashboard_router
 from app.api.v1.audit_logs import router as audit_logs_router
@@ -27,11 +30,13 @@ from app.api.v1.evidence_follow_up import router as evidence_follow_up_router
 from app.api.v1.evidence_office import router as evidence_office_router
 from app.api.v1.evidence_read import router as evidence_read_router
 from app.api.v1.health import router as health_router
+from app.api.v1.inspection_batches import router as inspection_batches_router
 from app.api.v1.inspection_planning_common import (
     router as inspection_planning_router,
 )
 from app.api.v1.inspection_planning_open import router as sheets_open_router
 from app.api.v1.inspection_results import router as inspection_results_router
+from app.api.v1.inspection_sheets_open import router as sheets_extra_router
 from app.api.v1.invitations import router as invitations_router
 from app.api.v1.mail import router as mail_router
 from app.api.v1.mail_notifications import (
@@ -97,6 +102,7 @@ from app.services.permission_cutover_state import (
 )
 from app.services.report_references import register_report_references
 from app.static_files import mount_frontend
+from app.storage.lock import restore_start_guard
 from app.version import release_identity
 
 logger = logging.getLogger(__name__)
@@ -127,7 +133,7 @@ def create_app() -> FastAPI:
     mail_settings = get_mail_settings()
 
     @asynccontextmanager
-    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    async def _run_services(_app: FastAPI) -> AsyncIterator[None]:
         initialize_report_template_routes()
         logger.info("%s", release_identity())
         warn_if_permission_cutover_pending()
@@ -143,6 +149,12 @@ def create_app() -> FastAPI:
         finally:
             scheduler.stop()
             worker.stop()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        with restore_start_guard("app"):
+            async with _run_services(_app):
+                yield
 
     enable_api_docs = (
         os.environ.get("INSPECTFLOW_ENABLE_API_DOCS", "").lower() == "true"
@@ -205,6 +217,16 @@ def create_app() -> FastAPI:
         dependencies=[Depends(guard_project_write, scope="function")],
     )
     app.include_router(
+        sheets_extra_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        inspection_batches_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
         sheets_open_router,
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
@@ -255,7 +277,11 @@ def create_app() -> FastAPI:
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
     )
-    app.include_router(evidence_read_router, prefix="/api/v1")
+    app.include_router(
+        evidence_read_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_task_visibility, scope="function")],
+    )
     app.include_router(setup_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")
     app.include_router(admin_user_lifecycle_router, prefix="/api/v1")

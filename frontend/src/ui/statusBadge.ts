@@ -35,3 +35,26 @@ export type BadgeStatus = keyof typeof STATUS_BADGES
 export function activeStatus(isActive: boolean): BadgeStatus {
   return isActive ? 'ACTIVE' : 'INACTIVE'
 }
+
+// v0.8.0 查驗單（SHT-R40、R81）的畫面用語。
+//
+// 為什麼另立一張表而不是改 STATUS_BADGES：舊的任務頁在 T23～T26 換頁前
+// 仍讀「待開始」「已取消」，並有測試釘住；兩張表放在同一個檔案、
+// 顏色語意與上表一致（待填＝輪到人處理、有缺失＝danger、作廢＝灰），
+// 舊頁刪除後由 T40 併回單一張表。
+export const SHEET_STATUS_BADGES = {
+  DRAFT: { label: '草稿', variant: 'neutral' },
+  PENDING: { label: '待填', variant: 'warning' },
+  IN_PROGRESS: { label: '進行中', variant: 'info' },
+  COMPLETED: { label: '已完成', variant: 'success' },
+  DEFICIENCY_OPEN: { label: '已查完，缺失待處理', variant: 'danger' },
+  OVERDUE: { label: '逾期', variant: 'danger' },
+  VOIDED: { label: '已作廢', variant: 'neutral' },
+} as const satisfies Record<string, { label: string; variant: BadgeVariant }>
+
+export type SheetBadgeStatus = keyof typeof SHEET_STATUS_BADGES
+
+/** 逾期標籤「逾期 N 天」；天數取整數並至少 1 天（SHT-R84）。 */
+export function overdueLabel(days: number): string {
+  return `逾期 ${Math.max(1, Math.floor(days))} 天`
+}

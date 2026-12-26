@@ -56,8 +56,9 @@ export function PersonalContactsSettings({
 }: {
   onDirtyChange: (dirty: boolean) => void
 }) {
-  const { user, clear } = useCurrentUser()
-  const clearRef = useRef(clear)
+  const { user, clear, expire } = useCurrentUser()
+  // `/auth/me` 回 401 是登入逾時，不是主動登出：不得清掉待上傳的照片。
+  const clearRef = useRef(expire ?? clear)
   const [values, setValues] = useState<PersonalContactInput>(() =>
     contactValues(user),
   )
@@ -76,8 +77,8 @@ export function PersonalContactsSettings({
     onDirtyChange(dirty)
   }, [dirty, onDirtyChange])
   useEffect(() => {
-    clearRef.current = clear
-  }, [clear])
+    clearRef.current = expire ?? clear
+  }, [clear, expire])
 
   useEffect(() => {
     let active = true

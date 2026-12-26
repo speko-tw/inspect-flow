@@ -98,7 +98,17 @@ def test_kd55_photo_only_item_voids_and_marks_reinspection(read_world):
     assert row.void_reason == "STANDARD_CHANGED"
     item = w["db"].get(TaskInspectionItem, w["item_id"])
     w["db"].refresh(item)
-    assert item.needs_reinspection is True
+    # SHT：舊旗標恆 false，待填由目前快照缺少有效結果推導。
+    assert item.needs_reinspection is False
+    check = w["field"].get(
+        f"/api/v1/field/inspection-tasks/{w['task']}/completion-check"
+    )
+    assert check.status_code == 200, check.text
+    assert check.json()["ready"] is False
+    assert any(
+        p["kind"] == "result_missing" and p["item_id"] == str(w["item_id"])
+        for p in check.json()["problems"]
+    )
     base, field, url = _paths(w, photo)
     assert w["field"].get(f"{field}/photos").json()["items"] == []
     assert (
@@ -243,13 +253,18 @@ def test_mutation_status_matrix_and_priority(read_world):
     task = db.get(InspectionTask, UUID(w["task"]))
     project = w["project"]
     for status in ("DRAFT", "PENDING", "COMPLETED", "CANCELLED"):
-        task.status = status
-        task.cancelled_from_status = (
-            "IN_PROGRESS" if status == "CANCELLED" else None
-        )
-        task.cancellation_reason = "暫停" if status == "CANCELLED" else None
-        task.cancelled_at = utc_now() if status == "CANCELLED" else None
-        task.cancelled_by = task.updated_by if status == "CANCELLED" else None
+        with db.no_autoflush:
+            task.status = status
+            task.cancelled_from_status = (
+                "IN_PROGRESS" if status == "CANCELLED" else None
+            )
+            task.cancellation_reason = (
+                "暫停" if status == "CANCELLED" else None
+            )
+            task.cancelled_at = utc_now() if status == "CANCELLED" else None
+            task.cancelled_by = (
+                task.updated_by if status == "CANCELLED" else None
+            )
         db.commit()
         before = _state(w)
         for method in ("patch", "delete"):
@@ -384,8 +399,8 @@ def test_closed_project_checks_permission_before_lifecycle(read_world, state):
             .status_code
             == 200
         )
-    # 沒有專案讀取權者（非成員、無角色成員）由端點先判權限；
-    # 有讀取權的成員由共用守門先回狀態，兩者都不洩露他人資料。
+    # T7FIX／SHT-R56：有讀取權仍不代表可寫，缺寫入碼先回403；
+    # 非成員與無角色成員維持原回應，不以生命週期錯誤取代授權。
     for key in ("plain", "outsider"):
         for response in (
             w[key].delete(url),
@@ -394,8 +409,8 @@ def test_closed_project_checks_permission_before_lifecycle(read_world, state):
             assert response.status_code == 403, (key, response.text)
             assert response.json()["error"]["code"] == "permission.denied"
     response = w["field"].delete(url)
-    assert response.status_code == 409, response.text
-    assert response.json()["error"]["code"] == f"project.{state.lower()}"
+    assert response.status_code == 403, response.text
+    assert response.json()["error"]["code"] == "permission.denied"
 
 
 def test_partial_patch_targets_and_validation(read_world):
@@ -467,7 +482,16 @@ def test_cancel_restore_defers_invalidation_and_is_atomic(read_world):
     assert row.void_reason == "STANDARD_CHANGED"
     item = w["db"].get(TaskInspectionItem, w["item_id"])
     w["db"].refresh(item)
-    assert item.needs_reinspection
+    assert item.needs_reinspection is False
+    check = w["field"].get(
+        f"/api/v1/field/inspection-tasks/{w['task']}/completion-check"
+    )
+    assert check.status_code == 200, check.text
+    assert check.json()["ready"] is False
+    assert any(
+        p["kind"] == "result_missing" and p["item_id"] == str(w["item_id"])
+        for p in check.json()["problems"]
+    )
 
 
 def _assert_rollback(w, action, before, *, fault="audit"):

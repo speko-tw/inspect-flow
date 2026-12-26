@@ -338,7 +338,7 @@ export function ReportDetailView({
         )}
       </section>
       {canGenerate && editable && (
-        <Link to={`/projects/${projectId}/inspection-items`}>
+        <Link to={`/projects/${projectId}/checklists`}>
           前往查核項目修正來源
         </Link>
       )}

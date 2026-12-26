@@ -417,8 +417,8 @@ function projectFetch({
           viewer_permission_codes:
             viewerPermissions ??
             (office
-              ? ['project_member.manage', 'inspection_plan.read']
-              : ['inspection_plan.read']),
+              ? ['project_member.manage', 'inspection_task.read']
+              : ['project.read', 'inspection_task.read']),
         })
       }
       if (parsed.pathname === '/api/v1/projects' && method === 'GET') {
@@ -926,7 +926,7 @@ describe('admin projects page', () => {
       viewerPermissions: [
         'project.read',
         'project_member.manage',
-        'inspection_plan.read',
+        'inspection_task.read',
       ],
     })
     renderAt('/projects/manage')
@@ -1157,15 +1157,14 @@ describe('admin projects page', () => {
     projectFetch()
     renderAt('/projects/project-1')
 
-    expect(
-      await screen.findByRole('heading', { name: '概況' }),
-    ).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
+    expect(screen.getByRole('heading', { name: '概況' })).toBeInTheDocument()
     expect(
       screen.getByRole('heading', { name: 'DEMO-001｜示範工程' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '查核計畫' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '查驗單' })).toHaveAttribute(
       'href',
-      '/projects/project-1/planning',
+      '/projects/project-1/sheets',
     )
   })
 
@@ -4524,9 +4523,9 @@ describe('B4a 專案清單與流程表單驗收', () => {
       'href',
       '/projects/project-1/members',
     )
-    expect(screen.getByRole('link', { name: '查核項目' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '檢查表' })).toHaveAttribute(
       'href',
-      '/projects/project-1/inspection-items',
+      '/projects/project-1/checklists',
     )
   })
 

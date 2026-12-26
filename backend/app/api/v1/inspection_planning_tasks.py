@@ -23,6 +23,7 @@ from app.api.limits import (
     PLANNING_NAME_MAX,
 )
 from app.api.pagination import encode_page_cursor, page, page_cursor_key
+from app.api.sheet_transactions import retry_sheet_write
 from app.api.time_format import format_utc
 from app.api.v1.completion_validation import CompleteBody
 from app.api.v1.inspection_planning_common import (
@@ -570,12 +571,16 @@ def complete(
     body: CompleteBody | None = None,
     db: Session = _db_dependency,
 ):
-    """完成 Task；依 IP-R06 拒絕仍待重新查核者。"""
-    task = _one_task(db, task_id)
+    """SHT-R50：完成與缺失建立同交易，鎖衝突重試時重新授權與取鎖。"""
     values = body.model_dump() if body is not None else {}
-    return _task_summary(
-        db, _call(complete_inspection_task, db, task, **values)
-    )
+
+    def finish():
+        task = _one_task(db, task_id)
+        return _task_summary(
+            db, _call(complete_inspection_task, db, task, **values)
+        )
+
+    return retry_sheet_write(db, finish)
 
 
 @router.get(

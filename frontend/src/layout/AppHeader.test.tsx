@@ -92,16 +92,16 @@ afterEach(() => {
 describe('範本瀏覽導覽（TPL-R09）', () => {
   it('template.use-only 使用者不會看到範本管理導覽', () => {
     renderHeader(TEMPLATE_USE_ONLY)
-    expect(screen.queryByRole('link', { name: '範本' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '檢查表範本' })).toBeNull()
   })
 
   it('我的範本建議在 /settings 之下，頂部「範本」仍保持選取', () => {
     renderHeader(TEMPLATE_MANAGER, {}, '/settings/template-suggestions')
-    expect(screen.getByRole('link', { name: '範本' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '檢查表範本' })).toHaveAttribute(
       'aria-current',
       'page',
     )
-    expect(screen.getByRole('link', { name: '範本' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '檢查表範本' })).toHaveAttribute(
       'href',
       '/templates',
     )
@@ -109,9 +109,9 @@ describe('範本瀏覽導覽（TPL-R09）', () => {
 
   it('其他設定頁不會誤選「範本」', () => {
     renderHeader(TEMPLATE_MANAGER, {}, '/settings')
-    expect(screen.getByRole('link', { name: '範本' })).not.toHaveAttribute(
-      'aria-current',
-    )
+    expect(
+      screen.getByRole('link', { name: '檢查表範本' }),
+    ).not.toHaveAttribute('aria-current')
   })
 })
 
@@ -156,6 +156,24 @@ describe('AppHeader 窄螢幕導覽（#500）', () => {
       clientWidth.mockRestore()
     }
   })
+})
+
+it('方向鈕顯示後以縮小的導覽寬度捲入目前項目，不搶焦點', () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockReturnValue(200)
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100)
+  vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(700)
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(
+    function (this: HTMLElement) {
+      const arrow = this.parentElement?.querySelector<HTMLButtonElement>(
+        '[data-nav-scroll="end"]',
+      )
+      return arrow?.hidden === false ? 240 : 328
+    },
+  )
+  renderHeader(ADMIN, {}, '/projects')
+  const nav = screen.getByRole('navigation', { name: '管理功能' })
+  expect(nav.scrollLeft).toBe(300 - 240 + 8)
+  expect(document.body).toHaveFocus()
 })
 
 describe('AppHeader 導覽的「還有更多」提示（#500）', () => {
@@ -355,17 +373,50 @@ describe('AppHeader 導覽的「還有更多」提示（#500）', () => {
   })
 })
 
+describe('SHT-R90 頁首角色名稱', () => {
+  it.each([
+    [['viewer'], '專案查閱人員'],
+    [['inspector', 'viewer'], '專案查核人員'],
+    [['engineer'], '專案工程師'],
+    [['inspector', 'manager'], '專案經理（工地經理）'],
+  ])('專案角色 %j 顯示 %s', (roles, label) => {
+    const user = currentUserFixture({
+      has_project_access: true,
+      project_roles: roles,
+    })
+    const { container } = renderHeader(user)
+    expect(container.querySelector('.app-header-role')).toHaveTextContent(
+      label,
+    )
+  })
+
+  it('Admin 與沒有專案角色的人不顯示角色', () => {
+    const { container, unmount } = renderHeader(ADMIN)
+    expect(container.querySelector('.app-header-role')).toBeNull()
+    unmount()
+    const none = renderHeader(TEMPLATE_MANAGER)
+    expect(none.container.querySelector('.app-header-role')).toBeNull()
+  })
+})
+
 describe('AppHeader', () => {
   it.each([
     [
       'Admin',
       ADMIN,
-      ['全部專案', '我的任務', '我的專案', '範本', '人員與公司', '操作紀錄'],
+      [
+        '全部專案',
+        '我的查驗單',
+        '我的專案',
+        '檢查表範本',
+        '人員與公司',
+        '操作紀錄',
+      ],
     ],
     ['全專案進度主管', SUPERVISOR, ['全部專案', '我的專案']],
     ['內業工程師', OFFICE, ['我的專案']],
-    ['現場工程師', FIELD, ['我的任務']],
-    ['範本管理者', TEMPLATE_MANAGER, ['範本']],
+    ['現場工程師', FIELD, ['我的查驗單']],
+    ['範本管理者', TEMPLATE_MANAGER, ['檢查表範本']],
     ['舊帳號委派者', DELEGATE, []],
     ['人員管理者', PEOPLE_MANAGER, ['人員與公司']],
     ['外部協作', EXTERNAL, ['我的專案']],
@@ -379,7 +430,7 @@ describe('AppHeader', () => {
       OFFICE,
       {
         navItems: [
-          { to: '/tasks', label: NAV_LABELS.tasks },
+          { to: '/sheets', label: NAV_LABELS.tasks },
           { to: '/projects', label: NAV_LABELS.projects },
           { to: '/overview', label: NAV_LABELS.overview },
           { to: '/templates', label: NAV_LABELS.templates },
@@ -490,9 +541,9 @@ describe('AppHeader', () => {
         .map((link) => link.textContent),
     ).toEqual([
       '全部專案',
-      '我的任務',
+      '我的查驗單',
       '我的專案',
-      '範本',
+      '檢查表範本',
       '人員與公司',
       '操作紀錄',
     ])
@@ -503,7 +554,7 @@ describe('AppHeader', () => {
       navItems: [
         { to: '/templates', label: NAV_LABELS.templates },
         { to: '/overview', label: NAV_LABELS.overview },
-        { to: '/tasks', label: NAV_LABELS.tasks },
+        { to: '/sheets', label: NAV_LABELS.tasks },
         { to: '/projects', label: NAV_LABELS.projects },
       ],
       managementItems: [],
@@ -513,13 +564,13 @@ describe('AppHeader', () => {
       within(screen.getByRole('navigation'))
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['全部專案', '我的任務', '我的專案', '範本'])
+    ).toEqual(['全部專案', '我的查驗單', '我的專案', '檢查表範本'])
   })
 
   it.each([
     ['系統管理者', ADMIN, '/overview'],
     ['內業', OFFICE, '/projects'],
-    ['現場', FIELD, '/tasks'],
+    ['現場', FIELD, '/sheets'],
     ['有專案管理與現場權限', MIXED, '/projects'],
   ])('%s：點系統名稱回到自己的落點', (_label, user, target) => {
     renderHeader(user)
@@ -592,13 +643,13 @@ describe('AppHeader', () => {
         .getAllByRole('link')
         .map((link) => link.textContent)
     expect(names(screen.getByRole('navigation'))).toEqual([
-      '我的任務',
+      '我的查驗單',
       '我的專案',
-      '範本',
+      '檢查表範本',
     ])
     view.unmount()
     renderHeader(FIELD)
-    expect(names(screen.getByRole('navigation'))).toEqual(['我的任務'])
+    expect(names(screen.getByRole('navigation'))).toEqual(['我的查驗單'])
   })
 
   it('選單依序是「設定」「支援」「登出」，支援帶進入前的 pathname', () => {
@@ -648,7 +699,7 @@ describe('AppHeader', () => {
     render(
       <MemoryRouter
         initialEntries={[
-          { pathname: '/support/manual', state: { from: '/tasks' } },
+          { pathname: '/support/manual', state: { from: '/sheets' } },
         ]}
       >
         <CurrentUserProvider value={{ user: OFFICE, clear: vi.fn() }}>
@@ -664,7 +715,7 @@ describe('AppHeader', () => {
     fireEvent.click(screen.getByRole('button', { name: '示範使用者 ▾' }))
     fireEvent.click(screen.getByRole('link', { name: '支援' }))
     expect(screen.getByTestId('probe')).toHaveTextContent(
-      '/support|{"from":"/tasks"}',
+      '/support|{"from":"/sheets"}',
     )
   })
 
@@ -691,7 +742,7 @@ describe('AppHeader', () => {
     expect(
       within(nav).getByRole('link', { name: '我的專案' }),
     ).toHaveAttribute('href', '/projects')
-    expect(within(nav).getByRole('link', { name: '我的任務' })).toBeVisible()
+    expect(within(nav).getByRole('link', { name: '我的查驗單' })).toBeVisible()
   })
 
   it('目前所在的頁面用 aria-current 標示，其他不標', () => {
@@ -700,9 +751,9 @@ describe('AppHeader', () => {
       'aria-current',
       'page',
     )
-    expect(screen.getByRole('link', { name: '我的任務' })).not.toHaveAttribute(
-      'aria-current',
-    )
+    expect(
+      screen.getByRole('link', { name: '我的查驗單' }),
+    ).not.toHaveAttribute('aria-current')
   })
 
   it.each(['/accounts/user-1', '/accounts/new', '/companies/1'])(

@@ -153,7 +153,7 @@ try {
 
   await row.getByRole('button', { name: '查看報告', exact: true }).click()
   await page.getByRole('link', { name: '前往查核項目修正來源' }).click()
-  await page.waitForURL((url) => url.pathname.endsWith('/inspection-items'))
+  await page.waitForURL((url) => url.pathname.endsWith('/checklists'))
   await page.getByRole('heading', { name: '專案查核項目', exact: true }).first().waitFor()
   assert.deepEqual(errors, [])
   await writeFile(path.join(output, 'evidence.json'), JSON.stringify({

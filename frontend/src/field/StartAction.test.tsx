@@ -112,16 +112,16 @@ function setup(routes: StartRoutes) {
         router={createMemoryRouter(
           [
             {
-              path: '/tasks/:id',
+              path: '/sheets/:id',
               element: (
                 <TaskDetail taskId="task-1" onListChange={onListChange} />
               ),
             },
-            { path: '/tasks/', element: <p>任務清單</p> },
+            { path: '/sheets/', element: <p>任務清單</p> },
             { path: '/login', element: <p>登入頁</p> },
           ],
           {
-            initialEntries: ['/tasks/task-1?scope=all'],
+            initialEntries: ['/sheets/task-1?scope=all'],
           },
         )}
       />

@@ -1,39 +1,106 @@
 {
   "events": [
     {
-      "event_type": "user.active_changed",
-      "entity_type": "user",
-      "description": "帳號啟用狀態改變（停用、重新啟用）；重新啟用時另記恢復與移除的專案、因專案已有其他經理而降為工程師的專案、被清空建議指派的任務。",
+      "event_type": "inspection_batch.created",
+      "entity_type": "inspection_batch",
+      "description": "新增批次",
       "fields": [
-        "after.is_active",
-        "after.reason",
-        "after.restored_project_ids",
-        "after.removed_project_ids",
-        "after.demoted_project_ids",
-        "after.cleared_task_ids"
+        "after.name"
       ],
       "conditions": []
     },
     {
-      "event_type": "project_member.roles_changed",
-      "entity_type": "project_member",
-      "description": "專案成員加入或修改單一固定角色；加入時 before.role 為空值；Admin 降級經理時 after.reason 為必填原因；帳號重新啟用時系統自動由經理改為工程師的這筆沒有 reason。",
+      "event_type": "inspection_batch.deleted",
+      "entity_type": "inspection_batch",
+      "description": "刪除批次",
       "fields": [
-        "before.role",
-        "after.role",
+        "before.name"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "inspection_batch.updated",
+      "entity_type": "inspection_batch",
+      "description": "批次改名",
+      "fields": [
+        "before.name",
+        "after.name"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "inspection_result.follow_up_registered",
+      "entity_type": "inspection_result",
+      "description": "登記缺失改善，保留狀態、處置方式與照片數。",
+      "fields": [
+        "after.project_id",
+        "after.task_id",
+        "after.point_id",
+        "after.deficiency_id",
+        "after.state",
+        "after.method",
+        "after.note",
+        "after.photo_count"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "inspection_task.assigned",
+      "entity_type": "inspection_task",
+      "description": "指派查驗單，前後指派人得為空。",
+      "fields": [
+        "before.assignee_id",
+        "after.assignee_id",
+        "after.creation_group_id"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "inspection_task.created",
+      "entity_type": "inspection_task",
+      "description": "開立查驗單，與單及快照同交易；僅來源單存在時記錄來源單 ID。",
+      "fields": [
+        "after.creation_group_id",
+        "after.batch_id",
+        "after.inspection_type",
+        "after.system",
+        "after.zone_id",
+        "after.status",
+        "after.from_task_id"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "inspection_task.dispatched",
+      "entity_type": "inspection_task",
+      "description": "派出查驗單。",
+      "fields": [
+        "before.status",
+        "after.status",
+        "after.dispatched_by",
+        "after.assignee_id",
+        "after.creation_group_id"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "project.archived",
+      "entity_type": "project",
+      "description": "專案封存，全部專案內容唯讀。",
+      "fields": [
+        "before.state",
+        "after.state",
         "after.reason"
       ],
       "conditions": []
     },
     {
-      "event_type": "project.manager_transferred",
+      "event_type": "project.closed",
       "entity_type": "project",
-      "description": "專案經理責任轉移，記錄交棒者與接任者轉移前後的固定角色；交棒者退出專案時 after.from_role 為空值；Admin 代為轉移時 after.reason 為必填原因。",
+      "description": "專案結案，查核資料唯讀；報告仍可操作。",
       "fields": [
-        "after.from_user_id",
-        "after.to_user_id",
-        "after.from_role",
-        "after.to_role",
+        "before.state",
+        "after.state",
         "after.reason"
       ],
       "conditions": []
@@ -51,22 +118,58 @@
       "conditions": []
     },
     {
-      "event_type": "user.permission_migrated",
-      "entity_type": "user",
-      "description": "P3 權限切換（permission-apply）對每位實際被轉換的人員寫一筆，操作者為內建 admin；同一次轉換共用 after.conversion_id，after.plan_digest 為轉換計畫的 sha256，after.confirmed_by 為負責人確認者。只記有變動的 management_rights（已授權管理權 key）與 project_roles（{專案識別: 固定角色}，before 為空值）；沒有變動的人不寫。",
+      "event_type": "project.manager_transferred",
+      "entity_type": "project",
+      "description": "專案經理責任轉移，記錄交棒者與接任者轉移前後的固定角色；交棒者退出專案時 after.from_role 為空值；Admin 代為轉移時 after.reason 為必填原因。",
       "fields": [
-        "after.conversion_id",
-        "after.plan_digest",
-        "after.confirmed_by",
-        "after.management_rights",
-        "after.project_roles"
+        "after.from_user_id",
+        "after.to_user_id",
+        "after.from_role",
+        "after.to_role",
+        "after.reason"
       ],
       "conditions": []
     },
     {
-      "event_type": "report.issued",
+      "event_type": "project.restored",
+      "entity_type": "project",
+      "description": "專案恢復至結案或進行中，必填原因。",
+      "fields": [
+        "before.state",
+        "after.state",
+        "after.reason"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "project.updated",
+      "entity_type": "project",
+      "description": "專案相關公司真正變更時，同交易記錄角色到公司識別與當時名稱的前後映射及集合修訂；無變更不寫事件。",
+      "fields": [
+        "before.companies",
+        "after.companies",
+        "before.company_revision",
+        "after.company_revision",
+        "before.company_names",
+        "after.company_names"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "project_member.roles_changed",
+      "entity_type": "project_member",
+      "description": "專案成員加入或修改單一固定角色；加入時 before.role 為空值；Admin 降級經理時 after.reason 為必填原因；帳號重新啟用時系統自動由經理改為工程師的這筆沒有 reason。",
+      "fields": [
+        "before.role",
+        "after.role",
+        "after.reason"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.draft_discarded",
       "entity_type": "report",
-      "description": "報告正式雙檔驗證後核發，與照片引用及狀態同交易。",
+      "description": "捨棄未核發草稿；釋放草稿引用，預設配號高水位不回退。",
       "fields": [
         "before.status",
         "after.status"
@@ -74,9 +177,9 @@
       "conditions": []
     },
     {
-      "event_type": "report.superseded",
+      "event_type": "report.issued",
       "entity_type": "report",
-      "description": "僅新版核發成功時，同交易將前一核發版標為被取代。",
+      "description": "報告正式雙檔驗證後核發，與照片引用及狀態同交易。",
       "fields": [
         "before.status",
         "after.status"
@@ -94,9 +197,9 @@
       "conditions": []
     },
     {
-      "event_type": "report.draft_discarded",
+      "event_type": "report.superseded",
       "entity_type": "report",
-      "description": "捨棄未核發草稿；釋放草稿引用，預設配號高水位不回退。",
+      "description": "僅新版核發成功時，同交易將前一核發版標為被取代。",
       "fields": [
         "before.status",
         "after.status"
@@ -130,90 +233,65 @@
       "conditions": []
     },
     {
-      "event_type": "project.closed",
-      "entity_type": "project",
-      "description": "專案結案，查核資料唯讀；報告仍可操作。",
+      "event_type": "template_system.updated",
+      "entity_type": "template_system",
+      "description": "範本庫系統名稱或選填代碼變更；空值代表未設代碼。",
       "fields": [
-        "before.state",
-        "after.state",
-        "after.reason"
+        "before.name",
+        "before.code",
+        "after.name",
+        "after.code"
       ],
       "conditions": []
     },
     {
-      "event_type": "project.archived",
-      "entity_type": "project",
-      "description": "專案封存，全部專案內容唯讀。",
+      "event_type": "user.active_changed",
+      "entity_type": "user",
+      "description": "帳號啟用狀態改變（停用、重新啟用）；重新啟用時另記恢復與移除的專案、因專案已有其他經理而降為工程師的專案、被清空建議指派的任務。",
       "fields": [
-        "before.state",
-        "after.state",
-        "after.reason"
+        "after.is_active",
+        "after.reason",
+        "after.restored_project_ids",
+        "after.removed_project_ids",
+        "after.demoted_project_ids",
+        "after.cleared_task_ids"
       ],
       "conditions": []
     },
     {
-      "event_type": "project.restored",
-      "entity_type": "project",
-      "description": "專案恢復至結案或進行中，必填原因。",
+      "event_type": "user.permission_migrated",
+      "entity_type": "user",
+      "description": "P3 權限切換（permission-apply）對每位實際被轉換的人員寫一筆，操作者為內建 admin；同一次轉換共用 after.conversion_id，after.plan_digest 為轉換計畫的 sha256，after.confirmed_by 為負責人確認者。只記有變動的 management_rights（已授權管理權 key）與 project_roles（{專案識別: 固定角色}，before 為空值）；沒有變動的人不寫。",
       "fields": [
-        "before.state",
-        "after.state",
-        "after.reason"
+        "after.conversion_id",
+        "after.plan_digest",
+        "after.confirmed_by",
+        "after.management_rights",
+        "after.project_roles"
       ],
       "conditions": []
     },
     {
-      "event_type": "project.updated",
-      "entity_type": "project",
-      "description": "專案相關公司真正變更時，同交易記錄角色到公司識別與當時名稱的前後映射及集合修訂；無變更不寫事件。",
+      "event_type": "inspection_result.overwritten",
+      "entity_type": "inspection_result",
+      "description": "完成前變更判定、嚴重度或實測值時，保留前一版結果。",
       "fields": [
-        "before.companies",
-        "after.companies",
-        "before.company_revision",
-        "after.company_revision",
-        "before.company_names",
-        "after.company_names"
+        "before.point_id",
+        "after.point_id",
+        "before.result",
+        "after.result"
       ],
       "conditions": []
     },
     {
-      "event_type": "inspection_task.created",
+      "event_type": "inspection_task.bulk_na",
       "entity_type": "inspection_task",
-      "description": "開立查驗單，與單及快照同交易。",
+      "description": "批次標記不適用，記錄受影響項目與清除的草稿件數。",
       "fields": [
-        "after.creation_group_id",
-        "after.batch_id",
-        "after.inspection_type",
-        "after.system",
-        "after.zone_id",
-        "after.status",
-        "after.from_task_id"
-      ],
-      "conditions": [
-        "from_task_id 僅在來源單存在時記錄。"
-      ]
-    },
-    {
-      "event_type": "inspection_task.dispatched",
-      "entity_type": "inspection_task",
-      "description": "派出查驗單。",
-      "fields": [
-        "before.status",
-        "after.status",
-        "after.dispatched_by",
-        "after.assignee_id",
-        "after.creation_group_id"
-      ],
-      "conditions": []
-    },
-    {
-      "event_type": "inspection_task.assigned",
-      "entity_type": "inspection_task",
-      "description": "指派查驗單，前後指派人得為空。",
-      "fields": [
-        "before.assignee_id",
-        "after.assignee_id",
-        "after.creation_group_id"
+        "before.point_ids",
+        "after.point_ids",
+        "before.discarded_draft_count",
+        "after.discarded_draft_count"
       ],
       "conditions": []
     },
@@ -228,22 +306,6 @@
         "after.deficiency_id",
         "after.place_note",
         "after.description"
-      ],
-      "conditions": []
-    },
-    {
-      "event_type": "inspection_result.follow_up_registered",
-      "entity_type": "inspection_result",
-      "description": "登記缺失改善，保留狀態、處置方式與照片數。",
-      "fields": [
-        "after.project_id",
-        "after.task_id",
-        "after.point_id",
-        "after.deficiency_id",
-        "after.state",
-        "after.method",
-        "after.note",
-        "after.photo_count"
       ],
       "conditions": []
     }

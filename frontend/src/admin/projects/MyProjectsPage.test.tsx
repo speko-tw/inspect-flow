@@ -111,7 +111,7 @@ describe('我的專案頁', () => {
     ).toBeVisible()
     expect(screen.getByRole('link', { name: '套用範本' })).toHaveAttribute(
       'href',
-      '/projects/project-1/inspection-items/templates',
+      '/projects/project-1/checklists/library',
     )
     // #1195：套用範本與開啟專案並排，同為次要（外框）按鈕，不是文字連結。
     for (const name of ['套用範本', '開啟專案']) {

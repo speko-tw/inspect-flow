@@ -441,9 +441,25 @@ class ErrorCode(DescribedStrEnum):
         "evidence.photo_deleted",
         "A deleted photo cannot be replayed with the same idempotency key.",
     )
+    INSPECTION_BATCH_NAME_CONFLICT = (
+        "inspection_batch.name_conflict",
+        "已有相同名稱的批次。",
+    )
+    INSPECTION_BATCH_IN_USE = (
+        "inspection_batch.in_use",
+        "批次仍有查驗單使用，無法刪除。",
+    )
+    INSPECTION_TASK_UNDO_BLOCKED = (
+        "inspection_task.undo_blocked",
+        "部分查驗單無法復原，整批保留。",
+    )
     INSPECTION_TASK_NOT_FOUND = (
         "inspection_task.not_found",
         "The inspection task was not found.",
+    )
+    INSPECTION_TASK_SYSTEM_CODE_CONFLICT = (
+        "inspection_task.system_code_conflict",
+        "The system code belongs to a different system.",
     )
     INSPECTION_TASK_BATCH_TOO_LARGE = (
         "inspection_task.batch_too_large",
@@ -592,6 +608,10 @@ class ErrorCode(DescribedStrEnum):
         "project_inspection_item.points_required",
         "An inspection item used by a task must have inspection points.",
     )
+    TEMPLATE_SYSTEM_CODE_CONFLICT = (
+        "template_system.code_conflict",
+        "A template system code is already in use.",
+    )
     TEMPLATE_NAME_CONFLICT = (
         "template.name_conflict",
         "A template library name is already in use at this level.",
@@ -625,6 +645,22 @@ class ErrorCode(DescribedStrEnum):
     INSPECTION_RESULT_CORRECTION_UNCHANGED = (
         "inspection_result.correction_unchanged",
         "The correction does not change any value.",
+    )
+    RESULT_DRAFT_VERSION_CONFLICT = (
+        "result_draft.version_conflict",
+        "The draft version has changed.",
+    )
+    RESULT_DRAFT_EMPTY = (
+        "result_draft.empty",
+        "The draft must contain input.",
+    )
+    INSPECTION_RESULT_BULK_CONFLICT = (
+        "inspection_result.bulk_conflict",
+        "Some points already have results.",
+    )
+    INSPECTION_RESULT_END_BEFORE_START = (
+        "inspection_result.end_before_start",
+        "End must not precede start.",
     )
     INSPECTION_RESULT_INVALID = (
         "inspection_result.invalid",

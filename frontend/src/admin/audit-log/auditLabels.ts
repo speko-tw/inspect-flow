@@ -7,6 +7,9 @@ import type { AuditLogEntry } from './api'
  * 不會露出英文事件碼。
  */
 const EVENT_LABELS: Record<string, string> = {
+  'inspection_batch.created': '新增批次',
+  'inspection_batch.updated': '修改批次',
+  'inspection_batch.deleted': '刪除批次',
   'inspection_task.created': '開立查驗單',
   'inspection_task.dispatched': '派出查驗單',
   'inspection_task.assigned': '指派查驗單',
@@ -23,6 +26,8 @@ const EVENT_LABELS: Record<string, string> = {
   'creator_role.changed': '變更專案建立者的預設角色',
   'inspection_result.deficiency_registered': '新增缺失',
   'inspection_result.follow_up_registered': '登記改善複查',
+  'inspection_task.bulk_na': '批次標記不適用',
+  'inspection_result.overwritten': '更新查驗結果',
   'inspection_task.cancelled': '取消任務',
   'inspection_task.corrected': '更正已完成任務',
   'inspection_task.deleted': '刪除任務',
@@ -108,6 +113,7 @@ const ENTITY_LABELS: Record<string, string> = {
   company: '公司',
   creator_role: '角色',
   evidence: '照片',
+  inspection_batch: '批次',
   inspection_plan: '計畫',
   inspection_result: '查核結果',
   inspection_task: '任務',
@@ -151,6 +157,12 @@ export const EVENT_TYPE_GROUPS: ReadonlyArray<{
   {
     label: '任務與計畫',
     codes: [
+      'inspection_batch.created',
+      'inspection_batch.updated',
+      'inspection_batch.deleted',
+      'inspection_task.created',
+      'inspection_task.dispatched',
+      'inspection_task.assigned',
       'inspection_task.corrected',
       'inspection_task.renamed',
       'inspection_task.location_updated',
@@ -160,6 +172,8 @@ export const EVENT_TYPE_GROUPS: ReadonlyArray<{
       'inspection_task.deleted',
       'inspection_plan.completion_date_changed',
       'inspection_result.deficiency_registered',
+      'inspection_task.bulk_na',
+      'inspection_result.overwritten',
       'inspection_result.follow_up_registered',
     ],
   },
