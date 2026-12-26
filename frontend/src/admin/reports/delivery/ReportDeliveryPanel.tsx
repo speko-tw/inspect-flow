@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BottomBar, Button, Card, Tag } from '../../../components'
+import { BottomBar, Button, Card, Tag, NoBreak } from '../../../components'
 import { ReportEventDialog } from './ReportEventDialog'
 import type { DeliveryReport, EventInput } from './types'
 import './delivery.css'
@@ -59,6 +59,21 @@ export function ReportDeliveryPanel({
             更正出來的新版會是版次 {report.next_letter}。
           </p>
         )}
+        {report.sent_on &&
+          report.is_latest_sent &&
+          canManage &&
+          (!report.paper_returned_on || !report.owner_response) && (
+            <div>
+              <p>
+                只登記業主不接受查驗：更正仍是
+                <NoBreak>版次 {report.letter}</NoBreak>。
+              </p>
+              <p>
+                只有業主高層紙本退回，更正後才換成
+                <NoBreak>版次 {report.next_letter}</NoBreak>。
+              </p>
+            </div>
+          )}
         {canManage && (
           <BottomBar hidden={action !== null}>
             {!report.sent_on &&

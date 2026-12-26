@@ -1,4 +1,5 @@
 import './delivery.css'
+import { DeliveryModal } from './DeliveryModal'
 import { useState } from 'react'
 import { Button } from '../../../components'
 import { ConfirmBox } from '../../../ui/ConfirmBox'
@@ -26,61 +27,64 @@ export function ReportEventVoid({
     PAPER_RETURNED: '紙本退回',
   }
   return (
-    <div className="report-delivery">
+    <div className="report-delivery" data-void-open={open || undefined}>
       <Button variant="text" onClick={() => setOpen(true)}>
         作廢這筆登記
       </Button>
       {open && (
-        <ConfirmBox
-          title="作廢這筆登記？"
-          role="dialog"
-          asForm
-          noValidate
-          busy={busy}
-          confirmLabel={busy ? '作廢中…' : '確認作廢'}
-          onCancel={() => {
-            setOpen(false)
-            setError('')
-            setNote('')
-          }}
-          onConfirm={async () => {
-            if (!note.trim() || note.trim().length > 2000) {
-              setError('請填寫作廢原因，最多 2000 字')
-              document.getElementById(`void-note-${event.id}`)?.focus()
-              return
-            }
-            setBusy(true)
-            setError('')
-            try {
-              await onVoid(event.id, { note: note.trim() })
+        <DeliveryModal>
+          <ConfirmBox
+            title="作廢這筆登記？"
+            role="dialog"
+            modal
+            asForm
+            noValidate
+            busy={busy}
+            confirmLabel={busy ? '作廢中…' : '確認作廢'}
+            onCancel={() => {
               setOpen(false)
+              setError('')
               setNote('')
-            } catch (failure) {
-              setError(deliveryError(failure))
-            } finally {
-              setBusy(false)
-            }
-          }}
-        >
-          <p>
-            {labels[event.kind]} · {event.occurred_on}
-          </p>
-          <p>
-            原事件會保留並標「已作廢」；送出次數與版次字母會重新計算，
-            進行中的新版預覽需要重新產生。
-          </p>
-          <label htmlFor={`void-note-${event.id}`}>原因（必填）</label>
-          <textarea
-            id={`void-note-${event.id}`}
-            value={note}
-            rows={3}
-            disabled={busy}
-            maxLength={2000}
-            onChange={(e) => setNote(e.target.value)}
-          />
-          <p>{note.length}／2000 字</p>
-          {error && <p role="alert">{error}</p>}
-        </ConfirmBox>
+            }}
+            onConfirm={async () => {
+              if (!note.trim() || note.trim().length > 2000) {
+                setError('請填寫作廢原因，最多 2000 字')
+                document.getElementById(`void-note-${event.id}`)?.focus()
+                return
+              }
+              setBusy(true)
+              setError('')
+              try {
+                await onVoid(event.id, { note: note.trim() })
+                setOpen(false)
+                setNote('')
+              } catch (failure) {
+                setError(deliveryError(failure))
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            <p>
+              {labels[event.kind]} · {event.occurred_on}
+            </p>
+            <p>
+              原事件會保留並標「已作廢」；送出次數與版次字母會重新計算，
+              進行中的新版預覽需要重新產生。
+            </p>
+            <label htmlFor={`void-note-${event.id}`}>原因（必填）</label>
+            <textarea
+              id={`void-note-${event.id}`}
+              value={note}
+              rows={3}
+              disabled={busy}
+              maxLength={2000}
+              onChange={(e) => setNote(e.target.value)}
+            />
+            <p>{note.length}／2000 字</p>
+            {error && <p role="alert">{error}</p>}
+          </ConfirmBox>
+        </DeliveryModal>
       )}
     </div>
   )

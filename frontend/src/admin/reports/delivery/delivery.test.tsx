@@ -10,6 +10,41 @@ import { exampleDefaults, exampleReport, exampleTemplates } from './examples'
 const today = '2026-12-26'
 
 describe('F4 登記確認', () => {
+  it('登記使用 modal，背景不可互動；取消後還原背景與焦點', async () => {
+    const { container } = render(
+      <ReportDeliveryPanel
+        report={exampleReport}
+        canManage
+        onRegister={vi.fn()}
+        historyHref="#history"
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '登記送出' }))
+    expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true')
+    expect(container).toHaveAttribute('inert')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(container).not.toHaveAttribute('inert')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '登記送出' })).toHaveFocus(),
+    )
+  })
+
+  it('回覆與紙本退回的版次差別就在操作旁', () => {
+    render(
+      <ReportDeliveryPanel
+        report={{ ...exampleReport, sent_on: today, is_latest_sent: true }}
+        canManage
+        onRegister={vi.fn()}
+        historyHref="#history"
+      />,
+    )
+    expect(screen.getByText(/更正仍是/)).toHaveTextContent('版次 A')
+    expect(screen.getByText(/只有業主高層紙本退回/)).toHaveTextContent(
+      '版次 B',
+    )
+  })
+
   it('被取代的舊版不能事後補登送出', () => {
     render(
       <ReportDeliveryPanel
@@ -133,7 +168,7 @@ describe('F4 登記確認', () => {
         onCancel={vi.fn()}
       />,
     )
-    expect(screen.getByText(/新版會變成版次 B/)).toBeVisible()
+    expect(screen.getByRole('dialog')).toHaveTextContent('新版會變成版次 B')
     await userEvent.dblClick(screen.getByText('確認登記'))
     expect(save).toHaveBeenCalledOnce()
     expect(save).toHaveBeenCalledWith({
@@ -196,6 +231,74 @@ describe('F4 登記確認', () => {
 })
 
 describe('F5 專案設定', () => {
+  it.each([
+    [0, 100, 100],
+    [100, 100, 101],
+    [120, 100, 121],
+    [120, 200, 200],
+  ])(
+    '高水位 %s、起始號 %s，下一份從 %s 開始',
+    (highestAssigned, start, next) => {
+      render(
+        <ReportDefaultsPanel
+          value={{ ...exampleDefaults, report_number_start: start }}
+          templates={exampleTemplates}
+          highestAssigned={highestAssigned}
+          canManage
+          onSave={vi.fn()}
+        />,
+      )
+      expect(screen.getByRole('note')).toHaveTextContent(
+        `下一份會從第 ${next} 號開始`,
+      )
+    },
+  )
+
+  it('序號用盡不顯示不存在的下一號，超出起始號上限不送出', async () => {
+    const save = vi.fn()
+    render(
+      <ReportDefaultsPanel
+        value={{ ...exampleDefaults, report_number_start: 2147483647 }}
+        templates={exampleTemplates}
+        highestAssigned={2147483647}
+        canManage
+        onSave={save}
+      />,
+    )
+    expect(screen.getByRole('note')).toHaveTextContent('無法再自動配號')
+    expect(screen.queryByText(/下一份會從第/)).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('編號起始號（選填）'), {
+      target: { value: '2147483648' },
+    })
+    await userEvent.click(screen.getByText('儲存設定'))
+    expect(screen.getByRole('alert')).toHaveTextContent('不可超過 2147483647')
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('編輯即更新下一號，取消還原設定與配號預覽', async () => {
+    const save = vi.fn()
+    const dirty = vi.fn()
+    render(
+      <ReportDefaultsPanel
+        value={exampleDefaults}
+        templates={exampleTemplates}
+        highestAssigned={100}
+        canManage
+        onSave={save}
+        onDirtyChange={dirty}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('編號起始號（選填）'), {
+      target: { value: '200' },
+    })
+    expect(screen.getByRole('note')).toHaveTextContent('第 200 號')
+    expect(dirty).toHaveBeenLastCalledWith(true)
+    await userEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.getByRole('note')).toHaveTextContent('第 101 號')
+    expect(dirty).toHaveBeenLastCalledWith(false)
+    expect(save).not.toHaveBeenCalled()
+  })
+
   it('無法定位的一般失敗不錯標成編號錯誤，保留輸入', async () => {
     render(
       <ReportDefaultsPanel

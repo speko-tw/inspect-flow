@@ -39,6 +39,14 @@ export function ReportDefaultsPanel({
   const [numberError, setNumberError] = useState('')
   const [templateError, setTemplateError] = useState('')
   const floor = Math.max(1, highestAssigned, value.report_number_start ?? 1)
+  const enteredStart = start === '' ? 1 : Number(start)
+  const nextNumber = Math.max(highestAssigned + 1, enteredStart)
+  const exhausted = highestAssigned >= 2_147_483_647
+  const validNext =
+    Number.isSafeInteger(enteredStart) &&
+    enteredStart > 0 &&
+    Number.isSafeInteger(nextNumber) &&
+    nextNumber <= 2_147_483_647
   const dirty =
     template !== (value.default_template_id ?? '') ||
     start !== String(value.report_number_start ?? '')
@@ -66,6 +74,11 @@ export function ReportDefaultsPanel({
         setNumberError('')
         setTemplateError('')
         const number = start === '' ? null : Number(start)
+        if (number !== null && number > 2_147_483_647) {
+          setNumberError('編號起始號不可超過 2147483647')
+          document.getElementById('report-start')?.focus()
+          return
+        }
         if (
           (number === null && floor > 1) ||
           (number !== null &&
@@ -171,10 +184,19 @@ export function ReportDefaultsPanel({
               type="number"
               min={floor}
               step="1"
+              max={2_147_483_647}
               value={start}
               onChange={(e) => setStart(e.target.value)}
             />
           </Field>
+          {exhausted && (
+            <p role="note">已配發的序號已達上限，無法再自動配號。</p>
+          )}
+          {validNext && (
+            <p role="note">
+              下一份會從第 <NoBreak>{nextNumber}</NoBreak> 號開始
+            </p>
+          )}
         </fieldset>
         {!canManage && <p>只有專案經理可以修改報告設定。</p>}
       </Card>
@@ -192,7 +214,7 @@ export function ReportDefaultsPanel({
             setMessage('')
           }}
         >
-          還原
+          取消
         </Button>
         <Button
           variant="primary"

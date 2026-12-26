@@ -1,4 +1,5 @@
 import './delivery.css'
+import { DeliveryModal } from './DeliveryModal'
 import { useRef, useState } from 'react'
 import { Button, Field, Input, NoBreak } from '../../../components'
 import { ConfirmBox } from '../../../ui/ConfirmBox'
@@ -93,10 +94,11 @@ export function ReportEventDialog({
     }
   }
   return (
-    <section className="report-delivery">
+    <DeliveryModal>
       <ConfirmBox
         title={title}
         role="dialog"
+        modal
         asForm
         noValidate
         busy={busy}
@@ -111,17 +113,20 @@ export function ReportEventDialog({
         </p>
         {action === 'sent' && (
           <p className="notice">
-            這是版次 {report.letter} 第 {report.send_no}{' '}
-            次送出，頁尾和檔名都已印上。
+            這是<NoBreak>版次 {report.letter}</NoBreak>{' '}
+            <NoBreak>第 {report.send_no} 次送出</NoBreak>，頁尾和檔名都已印上。
             系統只記錄，不會寄出。登記後不能修改，誤登記請到
             「版次與更正紀錄」作廢這筆登記。
           </p>
         )}
         {action === 'paper' && (
-          <p className="notice">
-            只有業主高層退回紙本、要重新進件時才登記。
-            登記後，更正出來的新版會變成版次 {report.next_letter}。
-          </p>
+          <div className="notice delivery-paper-hint">
+            <p>只有業主高層退回紙本、要重新進件時才登記。</p>
+            <p>
+              登記後，更正出來的新版會變成
+              <NoBreak>版次 {report.next_letter}</NoBreak>。
+            </p>
+          </div>
         )}
         <fieldset disabled={busy}>
           {action === 'response' && (
@@ -150,8 +155,8 @@ export function ReportEventDialog({
             <div>
               {response === 'OWNER_REJECTED' && (
                 <p>
-                  還沒到場查，只是資料要補時用。補好重送還是版次{' '}
-                  {report.letter}。
+                  還沒到場查，只是資料要補時用。補好重送還是
+                  <NoBreak>版次 {report.letter}</NoBreak>。
                 </p>
               )}
               <p>常用的（點一下帶入，可以再改）</p>
@@ -207,6 +212,6 @@ export function ReportEventDialog({
           <a href={report.latest_sent_href}>請到最新送出的那份登記</a>
         )}
       </ConfirmBox>
-    </section>
+    </DeliveryModal>
   )
 }

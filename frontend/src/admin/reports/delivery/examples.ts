@@ -29,3 +29,6 @@ export const exampleTemplates: DefaultTemplate[] = [
   { id: 'demo-template', name: '通用自主檢查表', available: true },
   { id: 'demo-owner', name: 'DEMO 業主查驗表', available: true },
 ]
+
+/** B5 編號高水位的合成範例，正式整合時以後端讀值取代。 */
+export const exampleHighestAssigned = 100
