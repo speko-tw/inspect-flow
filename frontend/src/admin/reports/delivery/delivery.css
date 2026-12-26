@@ -1,0 +1,46 @@
+.report-delivery {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.report-delivery fieldset {
+  border: 0;
+  padding: 0;
+  margin: 1rem 0;
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.report-delivery textarea,
+.report-delivery select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  background: var(--surface, Canvas);
+  border: 1px solid var(--border, GrayText);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+}
+.delivery-actions {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-block: 1rem;
+}
+.report-delivery .confirm-box-actions {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  background: var(--surface, Canvas);
+  padding-block: 0.75rem;
+}
+.report-delivery label:has(input[type='radio']) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+}
