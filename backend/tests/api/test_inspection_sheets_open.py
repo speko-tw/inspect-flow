@@ -267,7 +267,7 @@ def test_invalid_assignee_never_dispatches(world, db_session, kind):
 
 
 def test_undo_deletes_complete_group_and_replay_is_gone(world, db_session):
-    """AC25：混合草稿與待填全刪，原開單鍵與復原重送均409。"""
+    """AC25：混合草稿與待填全刪，復原重送204，原開單鍵仍409。"""
     opened, body, key = _open(world, 2)
     path = _base(world) + "/inspection-tasks"
     dispatched = world["admin"].post(
@@ -292,18 +292,18 @@ def test_undo_deletes_complete_group_and_replay_is_gone(world, db_session):
             )
         )
         assert event.before["via"] == "undo_batch"
-    for result in [
-        world["admin"].post(
-            path + ":undo-batch",
-            json={"creation_group_id": opened["creation_group_id"]},
-        ),
-        world["admin"].post(path + ":create-batch", json=body, headers=key),
-    ]:
-        assert result.status_code == 409, result.text
-        assert (
-            result.json()["error"]["code"]
-            == "inspection_task.open_request_undone"
-        )
+    repeated = world["admin"].post(
+        path + ":undo-batch",
+        json={"creation_group_id": opened["creation_group_id"]},
+    )
+    assert repeated.status_code == 204, repeated.text
+    replay = world["admin"].post(
+        path + ":create-batch", json=body, headers=key
+    )
+    assert replay.status_code == 409, replay.text
+    assert replay.json()["error"]["code"] == (
+        "inspection_task.open_request_undone"
+    )
 
 
 @pytest.mark.parametrize(

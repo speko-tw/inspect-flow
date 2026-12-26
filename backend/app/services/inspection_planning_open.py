@@ -91,13 +91,13 @@ def _text(
     return value
 
 
-def _date(value: object) -> date | None:
+def _date(value: object, path: str) -> date | None:
     if value is None:
         return None
     try:
         return TypeAdapter(WireDate).validate_python(value)
     except ValidationError as error:
-        raise PlanningError("field.invalid") from error
+        raise _field_error("field.invalid", path) from error
 
 
 def _uuid(value: object, path: str | None = None) -> uuid.UUID | None:
@@ -110,10 +110,14 @@ def _uuid(value: object, path: str | None = None) -> uuid.UUID | None:
 
 
 def _system(
-    session: Session, project_id, name: str, code: str | None, *, path: str
+    options: list[dict],
+    library: list[TemplateSystem],
+    name: str,
+    code: str | None,
+    *,
+    path: str,
 ):
     """SHT-R05：同名沿用清單寫法，範本庫代碼優先。"""
-    library = list(session.scalars(select(TemplateSystem)))
     if code is not None and any(
         row.code is not None
         and row.code.strip().casefold() == code.casefold()
@@ -124,7 +128,7 @@ def _system(
             "inspection_task.system_code_conflict",
             fields=[{"path": path, "code": "field.invalid"}],
         )
-    for option in system_options(session, project_id, include_drafts=True):
+    for option in options:
         if option["name"].casefold() == name.casefold():
             return option["name"], option["code"] or code
     return name, code
@@ -143,14 +147,14 @@ def create_sheets(
     回傳第二值為重放旗標，不在重送時重新讀取已被修改的查驗單。
     """
     if set(request) - {"mode", "rows"}:
-        raise PlanningError("field.invalid")
+        raise _field_error("field.invalid", "/rows")
     require_project_writable(session, project_id)
     operator_id = _require_permission(
         session, project_id, "inspection_task.create"
     )
     mode = request.get("mode")
     if mode not in {"DRAFT", "DISPATCH"}:
-        raise PlanningError("field.invalid")
+        raise _field_error("field.invalid", "/rows")
     if mode == "DISPATCH":
         for permission in (
             "inspection_task.dispatch",
@@ -181,17 +185,17 @@ def create_sheets(
         return existing.response, True
     rows = request.get("rows")
     if not isinstance(rows, list) or not rows:
-        raise PlanningError("field.required")
+        raise _field_error("field.required", "/rows")
     if any(not isinstance(row, dict) for row in rows):
-        raise PlanningError("field.invalid")
+        raise _field_error("field.invalid", "/rows")
     locations = [row.get("locations") for row in rows]
     if any(
         not isinstance(value, list) or not 1 <= len(value) <= 50
         for value in locations
     ):
-        raise PlanningError("field.invalid")
+        raise _field_error("field.invalid", "/rows")
     if sum(len(value) for value in locations) > 50:
-        raise PlanningError("inspection_task.batch_too_large")
+        raise _field_error("inspection_task.batch_too_large", "/rows")
     allowed = {
         "name",
         "inspection_type",
@@ -213,16 +217,16 @@ def create_sheets(
     }
     for row in rows:
         if set(row) - allowed:
-            raise PlanningError("field.invalid")
+            raise _field_error("field.invalid", "/rows")
         for location in row["locations"]:
             if not isinstance(location, dict) or set(location) - {
                 "zone_id",
                 "received_qty",
             }:
-                raise PlanningError("field.invalid")
+                raise _field_error("field.invalid", "/rows")
         system = row.get("system")
         if isinstance(system, dict) and set(system) - {"name", "code"}:
-            raise PlanningError("field.invalid")
+            raise _field_error("field.invalid", "/rows")
     group_id = uuid.uuid4()
     replay = IdempotencyRequest(
         project_id=project_id,
@@ -312,6 +316,8 @@ def create_sheets(
         raise PlanningError("field.invalid", fields=errors)
     level = company_role_inspection_level(project.company_role)
     items = []
+    options = system_options(session, project_id, include_drafts=True)
+    library = list(session.scalars(select(TemplateSystem)))
     for row_index, row in enumerate(rows):
         prefix = f"/rows/{row_index}"
         checklist = checklists.get(checklist_ids[row_index])
@@ -323,7 +329,7 @@ def create_sheets(
             raise PlanningError("project_inspection_item.inactive")
         kind = row.get("inspection_type")
         if kind not in {"INTAKE", "BUILD", "TEST"}:
-            raise PlanningError("field.invalid")
+            raise _field_error("field.invalid", f"{prefix}/inspection_type")
         if (
             checklist is None
             or checklist.project_id != project_id
@@ -351,17 +357,22 @@ def create_sheets(
         assignee = _uuid(row.get("assignee_id"), f"{prefix}/assignee_id")
         if mode == "DISPATCH" and assignee is None:
             raise _field_error("field.required", f"{prefix}/assignee_id")
-        _validate_assignee(
-            session, project_id=project_id, assignee_id=assignee
-        )
+        try:
+            _validate_assignee(
+                session, project_id=project_id, assignee_id=assignee
+            )
+        except PlanningError as error:
+            raise _field_error(error.code, f"{prefix}/assignee_id") from error
         batch_id = _uuid(row.get("batch_id"), f"{prefix}/batch_id")
         if batch_id is not None:
             batch = session.get(InspectionBatch, batch_id)
             if batch is None or batch.project_id != project_id:
-                raise PlanningError("inspection_task.invalid_batch")
+                raise _field_error(
+                    "inspection_task.invalid_batch", f"{prefix}/batch_id"
+                )
         system = row.get("system")
         if not isinstance(system, dict):
-            raise PlanningError("field.required")
+            raise _field_error("field.required", f"{prefix}/system")
         name = _text(
             row.get("name"), 128, required=True, path=f"{prefix}/name"
         )
@@ -377,12 +388,25 @@ def create_sheets(
             if re.fullmatch(r"[A-Za-z0-9_-]{1,16}", system_code) is None:
                 raise _field_error("field.invalid", f"{prefix}/system/code")
         system_name, system_code = _system(
-            session,
-            project_id,
+            options,
+            library,
             system_name,
             system_code,
             path=f"{prefix}/system/code",
         )
+        # 同請求後續列也沿用先前列的名稱與代碼，不必重掃專案。
+        selected = next(
+            (
+                option
+                for option in options
+                if option["name"].casefold() == system_name.casefold()
+            ),
+            None,
+        )
+        if selected is None:
+            options.append({"name": system_name, "code": system_code})
+        elif selected["code"] is None:
+            selected["code"] = system_code
         from_task_id = _uuid(row.get("from_task_id"), f"{prefix}/from_task_id")
         if from_task_id is not None:
             original = session.get(InspectionTask, from_task_id)
@@ -390,17 +414,31 @@ def create_sheets(
                 raise _field_error("field.invalid", f"{prefix}/from_task_id")
         phase = row.get("phase", "DURING" if kind == "BUILD" else None)
         if phase not in {None, "BEFORE", "DURING", "AFTER"}:
-            raise PlanningError("field.invalid")
+            raise _field_error("field.invalid", f"{prefix}/phase")
         if kind == "INTAKE" and phase is not None:
-            raise PlanningError("inspection_task.field_not_allowed")
+            raise _field_error(
+                "inspection_task.field_not_allowed", f"{prefix}/phase"
+            )
         row_locations = row["locations"]
         zone_ids = [_uuid(value.get("zone_id")) for value in row_locations]
         if len(set(zone_ids)) != len(zone_ids) or (
             None in zone_ids and len(zone_ids) != 1
         ):
-            raise PlanningError("inspection_task.invalid_zone")
+            invalid_index = next(
+                i
+                for i, zone in enumerate(zone_ids)
+                if zone_ids.index(zone) != i
+                or (len(set(zone_ids)) == len(zone_ids) and zone is None)
+            )
+            raise _field_error(
+                "inspection_task.invalid_zone",
+                f"{prefix}/locations/{invalid_index}/zone_id",
+            )
         if kind == "BUILD" and None in zone_ids:
-            raise PlanningError("inspection_task.zone_required")
+            raise _field_error(
+                "inspection_task.zone_required",
+                f"{prefix}/locations/{zone_ids.index(None)}/zone_id",
+            )
         for location_index, (location, zone_id) in enumerate(
             zip(row_locations, zone_ids, strict=True)
         ):
@@ -411,7 +449,10 @@ def create_sheets(
                     or zone.project_id != project_id
                     or not zone.is_active
                 ):
-                    raise PlanningError("inspection_task.invalid_zone")
+                    raise _field_error(
+                        "inspection_task.invalid_zone",
+                        f"{prefix}/locations/{location_index}/zone_id",
+                    )
             values = {}
             for key, limit in (
                 ("delivery_no", 64),
@@ -423,7 +464,9 @@ def create_sheets(
                 values[key] = _text(
                     row.get(key), limit, path=f"{prefix}/{key}"
                 )
-            values["arrival_date"] = _date(row.get("arrival_date"))
+            values["arrival_date"] = _date(
+                row.get("arrival_date"), f"{prefix}/arrival_date"
+            )
             qty = location.get("received_qty")
             if qty is not None:
                 try:
@@ -437,11 +480,15 @@ def create_sheets(
                     ):
                         raise ValueError("quantity")
                 except (InvalidOperation, ValueError) as error:
-                    raise PlanningError(
-                        "inspection_task.qty_invalid"
+                    raise _field_error(
+                        "inspection_task.qty_invalid",
+                        f"{prefix}/locations/{location_index}/received_qty",
                     ) from error
             if (qty is None) != (values["received_qty_unit"] is None):
-                raise PlanningError("inspection_task.qty_invalid")
+                raise _field_error(
+                    "inspection_task.qty_invalid",
+                    f"{prefix}/locations/{location_index}/received_qty",
+                )
             intake = (
                 "arrival_date",
                 "delivery_no",
@@ -461,7 +508,29 @@ def create_sheets(
                     for key in ("medium", "test_pressure")
                 )
             ):
-                raise PlanningError("inspection_task.field_not_allowed")
+                forbidden = next(
+                    (
+                        key
+                        for key in intake
+                        if kind != "INTAKE" and values[key] is not None
+                    ),
+                    None,
+                )
+                if forbidden is None and kind != "TEST":
+                    forbidden = next(
+                        (
+                            key
+                            for key in ("medium", "test_pressure")
+                            if values[key] is not None
+                        ),
+                        None,
+                    )
+                path = (
+                    f"{prefix}/{forbidden}"
+                    if forbidden
+                    else f"{prefix}/locations/{location_index}/received_qty"
+                )
+                raise _field_error("inspection_task.field_not_allowed", path)
             task = InspectionTask(
                 project_id=project_id,
                 name=name,
@@ -472,7 +541,7 @@ def create_sheets(
                 zone_id=zone_id,
                 received_qty=qty,
                 batch_id=batch_id,
-                due_date=_date(row.get("due_date")),
+                due_date=_date(row.get("due_date"), f"{prefix}/due_date"),
                 location_text=_text(
                     row.get("location_text"),
                     256,

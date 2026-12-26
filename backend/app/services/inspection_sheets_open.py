@@ -91,7 +91,10 @@ def save_batch(
         session, project_id, "inspection_task.manage"
     )
     normalized = _text(name, 64, required=True, path="/name")
-    batch = session.get(InspectionBatch, batch_id) if batch_id else None
+    batches = (
+        lock_rows(session, InspectionBatch, [batch_id]) if batch_id else []
+    )
+    batch = batches[0] if batches else None
     if batch_id and (batch is None or batch.project_id != project_id):
         raise SheetOpenError("inspection_batch.not_found")
     conflict = session.scalar(
@@ -138,7 +141,8 @@ def delete_batch(session: Session, project_id: UUID, batch_id: UUID) -> None:
     """無論單的狀態為何，有引用即保留標籤；FK RESTRICT 防競爭。"""
     require_project_writable(session, project_id)
     _require_permission(session, project_id, "inspection_task.manage")
-    batch = session.get(InspectionBatch, batch_id)
+    batches = lock_rows(session, InspectionBatch, [batch_id])
+    batch = batches[0] if batches else None
     if batch is None or batch.project_id != project_id:
         raise SheetOpenError("inspection_batch.not_found")
     if session.scalar(
@@ -348,7 +352,7 @@ def undo_creation_group(
         locked = lock_rows(session, IdempotencyRequest, [request.id])
         request = locked[0] if locked else None
         if request is not None and request.undone_at is not None:
-            raise SheetOpenError("inspection_task.open_request_undone")
+            return
     # 冪等列逾30天得清除，復原不設期限；永久created事件保留原始成員，
     # 不可只查仍存在的單，否則會漏掉先單獨刪除的成員（R25）。
     created = list(
@@ -388,7 +392,7 @@ def undo_creation_group(
         )
         is not None
     ):
-        raise SheetOpenError("inspection_task.open_request_undone")
+        return
     recorded: set[UUID] = set()
     # 不限有效紀錄；已失效或軟刪除也算有紀錄，改善必有缺失父列。
     for model in (
