@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api.errors import ErrorCode
 from app.db.clock import utc_now
 from app.models import (
     AuditLog,
@@ -203,7 +204,9 @@ def check_duplicates(
         if row["zone_id"] is not None and row["zone_id"] not in zones
     ]
     if invalid:
-        raise PlanningError("inspection_task.invalid_zone", fields=invalid)
+        raise PlanningError(
+            ErrorCode.INSPECTION_TASK_INVALID_ZONE.value, fields=invalid
+        )
     tasks = list(
         session.scalars(
             select(InspectionTask)
@@ -281,7 +284,8 @@ def dispatch_tasks(
     ]
     if invalid:
         raise SheetOpenError(
-            "inspection_task.invalid_transition", details={"task_ids": invalid}
+            ErrorCode.INSPECTION_TASK_INVALID_TRANSITION.value,
+            details={"task_ids": invalid},
         )
     try:
         _validate_assignee(
@@ -425,7 +429,8 @@ def undo_creation_group(
             blocked.append({"task_id": str(identity), "reason": reason})
     if blocked:
         raise SheetOpenError(
-            "inspection_task.undo_blocked", details={"blocked": blocked}
+            ErrorCode.INSPECTION_TASK_UNDO_BLOCKED.value,
+            details={"blocked": blocked},
         )
     for task in tasks.values():
         count = session.scalar(

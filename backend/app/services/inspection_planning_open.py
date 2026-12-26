@@ -12,6 +12,7 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api.errors import ErrorCode
 from app.company_roles import company_role_inspection_level
 from app.db.clock import utc_now
 from app.models import (
@@ -195,7 +196,9 @@ def create_sheets(
     ):
         raise _field_error("field.invalid", "/rows")
     if sum(len(value) for value in locations) > 50:
-        raise _field_error("inspection_task.batch_too_large", "/rows")
+        raise _field_error(
+            ErrorCode.INSPECTION_TASK_BATCH_TOO_LARGE.value, "/rows"
+        )
     allowed = {
         "name",
         "inspection_type",
@@ -368,7 +371,8 @@ def create_sheets(
             batch = session.get(InspectionBatch, batch_id)
             if batch is None or batch.project_id != project_id:
                 raise _field_error(
-                    "inspection_task.invalid_batch", f"{prefix}/batch_id"
+                    ErrorCode.INSPECTION_TASK_INVALID_BATCH.value,
+                    f"{prefix}/batch_id",
                 )
         system = row.get("system")
         if not isinstance(system, dict):
@@ -417,7 +421,8 @@ def create_sheets(
             raise _field_error("field.invalid", f"{prefix}/phase")
         if kind == "INTAKE" and phase is not None:
             raise _field_error(
-                "inspection_task.field_not_allowed", f"{prefix}/phase"
+                ErrorCode.INSPECTION_TASK_FIELD_NOT_ALLOWED.value,
+                f"{prefix}/phase",
             )
         row_locations = row["locations"]
         zone_ids = [_uuid(value.get("zone_id")) for value in row_locations]
@@ -530,7 +535,9 @@ def create_sheets(
                     if forbidden
                     else f"{prefix}/locations/{location_index}/received_qty"
                 )
-                raise _field_error("inspection_task.field_not_allowed", path)
+                raise _field_error(
+                    ErrorCode.INSPECTION_TASK_FIELD_NOT_ALLOWED.value, path
+                )
             task = InspectionTask(
                 project_id=project_id,
                 name=name,

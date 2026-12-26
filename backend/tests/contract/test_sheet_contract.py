@@ -27,6 +27,7 @@ from fastapi import FastAPI, Query
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, RootModel, ValidationError
 
+from app.api.errors import ErrorCode
 from app.schemas import inspection_sheet as sheets
 from app.schemas.inspection_sheet import (
     ENDPOINTS,
@@ -826,7 +827,9 @@ def test_spec_parsers_notice_a_table_that_lost_rows() -> None:
     no_state = re.sub(r"^\| 改善狀態 `state`.*$", "", text, flags=re.M)
     with pytest.raises(AssertionError):
         _parse_enums(no_state)
-    no_codes = text.replace("inspection_task.undo_blocked", "removed.code")
+    no_codes = text.replace(
+        ErrorCode.INSPECTION_TASK_UNDO_BLOCKED.value, "removed.code"
+    )
     with pytest.raises(AssertionError):
         _spec_error_codes(no_codes)
 
