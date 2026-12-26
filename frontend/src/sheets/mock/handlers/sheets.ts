@@ -11,7 +11,6 @@ import type {
   SheetListQuery,
   SheetPatch,
 } from '../../types'
-import type { HttpFieldError } from '../../../http'
 import {
   type ListFilters,
   atLeast,
@@ -37,6 +36,7 @@ import {
   type Handler,
 } from '../support'
 import { nextId, personRef } from '../world'
+import { validateBasics } from './basics'
 import { assignable } from './open'
 
 const FILTER_KEYS: Array<keyof ListFilters> = [
@@ -197,14 +197,7 @@ export const sheets = {
       })
     }
     transition(sheet, ['DRAFT', 'PENDING', 'IN_PROGRESS'])
-    const fields: HttpFieldError[] = []
-    // 省略＝不動；null＝清空，只適用可空欄位（SHT「單張動作」）。
-    if (body.name === null) {
-      fields.push({ path: '/name', code: 'field.required' })
-    }
-    if (body.system === null) {
-      fields.push({ path: '/system', code: 'field.required' })
-    }
+    validateBasics(ctx, sheet, body)
     const intakeKeys = [
       'arrival_date',
       'delivery_no',
@@ -213,34 +206,6 @@ export const sheets = {
       'received_qty_unit',
     ] as const
     const testKeys = ['medium', 'test_pressure'] as const
-    for (const key of intakeKeys) {
-      if (body[key] != null && sheet.inspection_type !== 'INTAKE') {
-        fields.push({
-          path: `/${key}`,
-          code: 'inspection_task.field_not_allowed',
-        })
-      }
-    }
-    for (const key of testKeys) {
-      if (body[key] != null && sheet.inspection_type !== 'TEST') {
-        fields.push({
-          path: `/${key}`,
-          code: 'inspection_task.field_not_allowed',
-        })
-      }
-    }
-    if (body.zone_id !== undefined) {
-      const zone = ctx.world.zones.find((item) => item.id === body.zone_id)
-      if (body.zone_id === null && sheet.inspection_type === 'BUILD') {
-        fields.push({
-          path: '/zone_id',
-          code: 'inspection_task.zone_required',
-        })
-      } else if (body.zone_id !== null && (!zone || !zone.is_active)) {
-        fields.push({ path: '/zone_id', code: 'inspection_task.invalid_zone' })
-      }
-    }
-    if (fields.length > 0) fail(422, 'request.validation_failed', { fields })
     if (body.name != null) sheet.name = body.name.trim()
     if (body.system) {
       sheet.system = { name: body.system.name, code: body.system.code ?? null }
@@ -462,6 +427,9 @@ export const sheets = {
     }
     transition(sheet, ['COMPLETED'])
     const changes = body.changes
+    validateBasics(ctx, sheet, changes, '/changes')
+    if (changes.inspection_date === null)
+      return invalid('/changes/inspection_date', 'field.required')
     if (
       changes.inspection_date &&
       changes.inspection_date > ctx.world.clock.today

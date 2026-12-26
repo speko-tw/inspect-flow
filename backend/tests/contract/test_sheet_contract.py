@@ -20,7 +20,7 @@ from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, get_args
 
 import pytest
 from fastapi import FastAPI, Query
@@ -74,8 +74,8 @@ def _root_models() -> list[type[BaseModel]]:
 def _collect_schemas() -> dict[str, dict[str, Any]]:
     """名稱 → JSON schema（含列舉）；每個模型都只用 validation 模式。
 
-    契約模型的回應欄位一律必填，因此兩種模式的差別（預設值）不影響
-    線上形狀，單一模式即可。
+    保留新增選填欄位的相容語意；範例另以 exclude_unset 往返，明確區分
+    省略與 null，不讓回應的預設值掩蓋欄位缺漏。
     """
     collected: dict[str, dict[str, Any]] = {}
     for model in _root_models():
@@ -181,11 +181,69 @@ def _ts_type(type_string: str) -> str:
     return " | ".join(parts)
 
 
+def _input_constraints() -> dict[str, dict[str, dict[str, Any]]]:
+    """把請求限制一併產生，避免 mock 手抄長度與數量限制後漂移。"""
+    found: dict[str, dict[str, dict[str, Any]]] = {}
+    keys = {
+        "minLength",
+        "maxLength",
+        "minItems",
+        "maxItems",
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "pattern",
+    }
+
+    def metadata_parts(annotation: Any) -> Iterator[Any]:
+        yield annotation
+        for part in get_args(annotation):
+            yield from metadata_parts(part)
+
+    def visit(annotation: Any) -> None:
+        if not isinstance(annotation, type) or not issubclass(
+            annotation, BaseModel
+        ):
+            for part in get_args(annotation):
+                visit(part)
+            return
+        name = annotation.__name__
+        if name in found:
+            return
+        found[name] = {}
+        properties = annotation.model_json_schema().get("properties", {})
+        for field_name, field in annotation.model_fields.items():
+            schema = properties.get(field_name, {})
+            variants = schema.get("anyOf", [schema])
+            constraints = {
+                key: value
+                for variant in variants
+                for key, value in variant.items()
+                if key in keys
+            }
+            metadata = [*field.metadata, *metadata_parts(field.annotation)]
+            if any(getattr(m, "strip_whitespace", False) for m in metadata):
+                constraints["trim"] = True
+            if constraints:
+                found[name][field_name] = constraints
+            visit(field.annotation)
+
+    for endpoint in ENDPOINTS:
+        for model in (endpoint.query, endpoint.request):
+            if model is not None:
+                visit(model)
+    return {name: fields for name, fields in found.items() if fields}
+
+
 def generate() -> str:  # noqa: C901 - 單純的串接
     schemas = _collect_schemas()
     enums = {n: s for n, s in schemas.items() if "enum" in s}
     models = {n: s for n, s in schemas.items() if "enum" not in s}
-    out = [BANNER, "\nimport type { ModelShape } from './contract'\n"]
+    out = [
+        BANNER,
+        "\nimport type { InputConstraint, ModelShape } from './contract'\n",
+    ]
 
     out.append("\n// ---- 代碼列舉 ----\n")
     for name, schema in sorted(enums.items()):
@@ -244,6 +302,24 @@ def generate() -> str:  # noqa: C901 - 單純的串接
         out.append(f"  {_key(name)}: {{\n")
         for field, type_string in shape[0].items():
             out.append(_prop("    ", field, _quote(type_string)))
+        out.append("  },\n")
+    out.append("}\n\n")
+
+    out.append("// ---- 請求限制（與後端 schema 同源）----\n")
+    out.append("export const inputConstraints: Record<\n")
+    out.append("  string,\n  Record<string, InputConstraint>\n> = {\n")
+    for name, model_constraints in sorted(_input_constraints().items()):
+        out.append(f"  {name}: {{\n")
+        for field, constraints in model_constraints.items():
+            out.append(f"    {field}: {{\n")
+            for key, value in sorted(constraints.items()):
+                literal = (
+                    _quote(value)
+                    if isinstance(value, str)
+                    else json.dumps(value)
+                )
+                out.append(_prop("      ", key, literal))
+            out.append("    },\n")
         out.append("  },\n")
     out.append("}\n\n")
 
@@ -345,6 +421,71 @@ def test_generated_typescript_is_current() -> None:
     )
 
 
+def test_template_preview_contract() -> None:
+    """加入前能讀完整內容；未要求內容時仍可只回摘要。"""
+    query = sheets.TemplateListQuery.model_validate({"include": "points"})
+    assert query.model_dump(mode="json")["include"] == "points"
+    with pytest.raises(ValidationError):
+        sheets.TemplateListQuery.model_validate({"include": "unknown"})
+    point = _load(FIXTURES / "checklists.create.response.json")[
+        "inspection_points"
+    ][0]
+    raw = _load(FIXTURES / "templates.list.response.json")
+    raw["items"][0].update(
+        instruction="DEMO", inspection_points=[point], point_count=1
+    )
+    parsed = sheets.TemplateOptionPage.model_validate(raw)
+    preview = parsed.items[0].inspection_points
+    assert preview is not None
+    assert preview[0].title == point["title"]
+    assert parsed.items[0].instruction == "DEMO"
+
+
+def test_input_constraints_include_nested_and_nullable_limits() -> None:
+    """mock 的限制含子模型與可空分支，且保留 trim 後再驗證語意。"""
+    constraints = _input_constraints()
+    assert constraints["ZoneCreate"]["name"] == {
+        "minLength": 1,
+        "maxLength": 128,
+        "trim": True,
+    }
+    assert constraints["SheetPatch"]["name"]["trim"] is True
+    assert constraints["OpenBatchRequest"]["rows"]["maxItems"] == 200
+    assert constraints["OpenRow"]["locations"]["minItems"] == 1
+    assert constraints["DraftMeasurement"]["value"]["maxLength"] == 500
+
+
+def test_point_and_field_identity_is_optional_but_typed() -> None:
+    """建立省略 id；編輯可帶回穩定識別，非法 UUID 不可送入。"""
+    raw = _load(FIXTURES / "checklists.update.request.identity.json")
+    parsed = sheets.ChecklistPatch.model_validate(raw)
+    assert parsed.inspection_points is not None
+    assert parsed.inspection_points[0].id is not None
+    for field in parsed.inspection_points[0].measurement_fields:
+        assert field.id is not None
+    raw["inspection_points"][0]["id"] = "invalid"
+    with pytest.raises(ValidationError):
+        sheets.ChecklistPatch.model_validate(raw)
+
+
+def test_field_people_contract_preserves_activity_and_actual_starter() -> None:
+    """FUI-R02／R04：現場顯示物件不含 ID，動作回應可讀開始者快照。"""
+    raw = _load(FIXTURES / "field.sheets.get.response.json")
+    detail = sheets.FieldSheetDetail.model_validate(raw)
+    assert detail.suggested_assignee is not None
+    assert detail.suggested_assignee.is_active is False
+    assert detail.started_by is not None
+    assert detail.started_by.name_zh == "DEMO 開始者"
+    raw["started_by"]["id"] = raw["id"]
+    with pytest.raises(ValidationError):
+        sheets.FieldSheetDetail.model_validate(raw)
+    started = sheets.Sheet.model_validate(
+        _load(FIXTURES / "sheets.start.response.json")
+    )
+    assert started.started_by_user is not None
+    assert started.started_by_user.name_zh == "DEMO 開始者"
+
+
 def _spec() -> str:
     """規格全文。規格是錨點：檔案不存在時測試失敗，不跳過。"""
     assert SPEC.exists(), f"找不到規格 {SPEC.relative_to(REPO)}"
@@ -358,7 +499,7 @@ def _section(text: str, start: str, end: str) -> str:
     return text[first : text.index(end, first + len(start))]
 
 
-# 規格端點總表現有 52 列；低於這個數字代表解析壞了或規格被刪減。
+# 規格端點總表現有 53 列；低於這個數字代表解析壞了或規格被刪減。
 MIN_SPEC_ROWS = 50
 MIN_SPEC_ERROR_CODES = 30
 REQUIRED_SPEC_ERROR_CODES = frozenset(
