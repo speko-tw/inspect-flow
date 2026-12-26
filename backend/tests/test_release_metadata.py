@@ -822,3 +822,46 @@ def test_m2_row_changes_match_every_reset_table_and_release_declaration() -> (
         (ROOT / "release/overrides.json").read_text(encoding="utf-8")
     )
     assert overrides["0.8.0"]["may_change_rows"] == declarations
+
+
+def test_row_changes_allow_known_removed_tables_and_reject_typos() -> None:
+    module = load_script()
+    removed_change = {"table": "dropped", "reason": "M2 reset"}
+    result = module.compare_tables(
+        ["kept", "dropped"], ["kept"], {}, [removed_change]
+    )
+    assert result["removed"] == ["dropped"]
+    assert result["may_change_rows"] == [removed_change]
+    with pytest.raises(module.ReleaseMetadataError, match="do not exist"):
+        module.compare_tables(
+            ["kept", "dropped"],
+            ["kept"],
+            {},
+            [{"table": "misspelled", "reason": "M2 reset"}],
+        )
+
+
+def test_m1_m2_row_changes_match_0_8_override_and_removed_tables() -> None:
+    module = load_script()
+    revisions = {"b0801c4a7e11", "b0802d6f9a31"}
+    changes = module.collect_migration_row_changes(ROOT, revisions)
+    assert len(changes) == 28
+
+    overrides = json.loads(
+        (ROOT / "release/overrides.json").read_text(encoding="utf-8")
+    )["0.8.0"]
+    current = module.table_names(ROOT)
+    previous = sorted(set(current) | {row["table"] for row in changes})
+    tables = module.compare_tables(previous, current, overrides, changes)
+
+    assert set(tables["removed"]) == {
+        "inspection_plans",
+        "result_follow_ups",
+    }
+    assert len(tables["may_change_rows"]) == 28
+    changed = {
+        row["table"]: row["reason"] for row in tables["may_change_rows"]
+    }
+    assert "SHT-R101" in changed["project_zones"]
+    assert "SHT-R12" in changed["inspection_plans"]
+    assert "RPT-R43" in changed["report_sequences"]
