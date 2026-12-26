@@ -1460,6 +1460,7 @@ class DeficiencyCreate(Wire):
 
     place_note: Str200 | None = None
     description: Req1000
+    severity: Severity
 
 
 class FollowUpCreate(Wire):
@@ -2551,9 +2552,10 @@ ENDPOINTS: tuple[Endpoint, ...] = (
         "POST",
         f"{_T}/results/{{point_id}}/deficiencies",
         "inspection_result.follow_up",
-        (201,),
+        (201, 200),
         request=DeficiencyCreate,
         response=DeficiencyOut,
+        idempotent=True,
     ),
     _e(
         "follow_ups.create",

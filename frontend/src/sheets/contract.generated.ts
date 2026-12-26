@@ -519,6 +519,7 @@ export interface CorrectionChanges {
 export interface DeficiencyCreate {
   place_note?: string | null
   description: string
+  severity: Severity
 }
 
 export interface DeficiencyList {
@@ -1921,6 +1922,7 @@ export const shapes: Record<string, ModelShape> = {
   DeficiencyCreate: {
     place_note: 'string|null?',
     description: 'string',
+    severity: 'Severity',
   },
   DeficiencyList: {
     items: 'DeficiencyOut[]',
@@ -3757,12 +3759,12 @@ export const endpoints = {
     method: 'POST',
     path: '/inspection-tasks/{id}/results/{point_id}/deficiencies',
     permission: 'inspection_result.follow_up',
-    statuses: [201],
+    statuses: [201, 200],
     query: null,
     request: 'DeficiencyCreate',
     response: 'DeficiencyOut',
     conflict: null,
-    idempotent: false,
+    idempotent: true,
     multipart: false,
   },
   'follow_ups.create': {

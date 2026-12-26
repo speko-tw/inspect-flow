@@ -221,6 +221,11 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}/deficiencies",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/inspection-tasks/{task_id}/results:bulk-na",
     "policy": "inspection"
   },

@@ -1,5 +1,6 @@
 """CMV-R13、R16：改善照片上傳、複查登記與歷史端點。"""
 
+import hashlib
 import json
 from typing import Any
 from uuid import UUID
@@ -159,6 +160,12 @@ def _upload(
         key = UUID(upload_key)
     except ValueError as exc:
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422) from exc
+    settings = get_storage_settings()
+    content = values["file"].file.read(settings.max_file_bytes + 1)
+    if len(content) > settings.max_file_bytes:
+        raise APIError(ErrorCode.EVIDENCE_FILE_TOO_LARGE, 413)
+    if hashlib.sha256(content).hexdigest() != values["sha256"]:
+        raise APIError(ErrorCode.EVIDENCE_SHA256_MISMATCH, 422)
     existing = db.scalar(
         select(Evidence).where(
             Evidence.task_id == task_id,
@@ -191,10 +198,6 @@ def _upload(
         raise APIError(
             ErrorCode.INSPECTION_RESULT_FOLLOW_UP_TARGET_INVALID, 422
         )
-    settings = get_storage_settings()
-    content = values["file"].file.read(settings.max_file_bytes + 1)
-    if len(content) > settings.max_file_bytes:
-        raise APIError(ErrorCode.EVIDENCE_FILE_TOO_LARGE, 413)
     response, replayed = upload_evidence(
         db,
         task_id=task.id,

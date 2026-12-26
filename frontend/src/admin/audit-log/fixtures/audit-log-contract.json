@@ -46,6 +46,7 @@
     "inspection_batch.deleted",
     "inspection_batch.updated",
     "inspection_plan.completion_date_changed",
+    "inspection_result.deficiency_registered",
     "inspection_result.follow_up_registered",
     "inspection_result.overwritten",
     "inspection_task.assigned",
