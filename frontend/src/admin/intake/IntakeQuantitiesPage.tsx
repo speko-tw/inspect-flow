@@ -8,6 +8,7 @@ import {
   Field,
   Input,
   NoBreak,
+  RowActions,
   StatusLine,
 } from '../../components'
 import { isForbidden, isNotFound } from '../../http'
@@ -113,40 +114,48 @@ function IntakePage() {
         </Link>
         <h2 id="intake-heading">進貨數量統計</h2>
         <StatusLine
-          now="把進料查驗單上照進貨單填的數量，依名稱與單位加總。"
+          now="把進料查驗單上「照進貨單填的數量」照材料加總。"
           next="查看材料合計，或開啟查驗單核對。"
         />
+        <p className="intake-role-hint">
+          目前只有專案經理（工地經理）、專案查閱人員與系統管理員看得到。
+        </p>
         <p className="intake-note">
           這是進貨數量統計，不是庫存。名稱和單位都一樣的才加在一起。
-          草稿、作廢的不算；退貨、換貨只標示，不會自動扣除。
+          草稿、作廢的不算；有退貨、換貨的會標出來，不會自動扣除。
+          領用量、還剩多少，也不在這一頁。
         </p>
-        <form className="intake-filters" onSubmit={applyFilters}>
-          <Field id="intake-search" label="材料名稱">
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
-          </Field>
-          <Field id="intake-from" label="進場日從">
-            <Input
-              type="date"
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-            />
-          </Field>
-          <Field id="intake-to" label="進場日到" error={dateError}>
-            <Input
-              type="date"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-            />
-          </Field>
-          <div className="intake-filter-actions">
-            <Button type="submit">篩選</Button>
-            {filtered && (
-              <Link className="btn" to={location.pathname}>
-                清除條件
-              </Link>
-            )}
-          </div>
-        </form>
+        <details className="intake-filter-panel" open={filtered}>
+          <summary>篩選材料與進場日</summary>
+          <p className="muted-text">不填條件就列出全部進貨，日期預設不限。</p>
+          <form className="intake-filters" onSubmit={applyFilters}>
+            <Field id="intake-search" label="材料名稱">
+              <Input value={name} onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <Field id="intake-from" label="進場日從">
+              <Input
+                type="date"
+                value={from}
+                onChange={(e) => setFrom(e.target.value)}
+              />
+            </Field>
+            <Field id="intake-to" label="進場日到" error={dateError}>
+              <Input
+                type="date"
+                value={to}
+                onChange={(e) => setTo(e.target.value)}
+              />
+            </Field>
+            <div className="intake-filter-actions">
+              <Button type="submit">篩選</Button>
+              {filtered && (
+                <Link className="btn" to={location.pathname}>
+                  清除條件
+                </Link>
+              )}
+            </div>
+          </form>
+        </details>
         {!result && <EmptyState kind="loading" subject="進貨數量統計" />}
         {result?.error && (
           <EmptyState
@@ -214,7 +223,10 @@ function IntakePage() {
                   numeric: true,
                   render: (row) => (
                     <NoBreak>
-                      {row.total_qty} {row.unit}
+                      <strong className="intake-total-amount">
+                        {row.total_qty}
+                      </strong>{' '}
+                      {row.unit}
                     </NoBreak>
                   ),
                 },
@@ -238,20 +250,24 @@ function IntakePage() {
                 {
                   key: 'details',
                   label: '明細',
+                  fit: true,
                   card: 'action',
                   render: (row) => {
                     const key = JSON.stringify([row.name, row.unit])
                     const open = expanded === key
                     return (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        aria-expanded={open}
-                        aria-label={`${open ? '收起' : '看明細'}：${row.name}`}
-                        onClick={() => setExpanded(open ? null : key)}
-                      >
-                        {open ? '收起' : '看明細'}
-                      </Button>
+                      <RowActions>
+                        <Button
+                          className="intake-details-toggle"
+                          type="button"
+                          variant="secondary"
+                          aria-expanded={open}
+                          aria-label={`${open ? '收起' : '看明細'}：${row.name}`}
+                          onClick={() => setExpanded(open ? null : key)}
+                        >
+                          {open ? '收起' : '看明細'}
+                        </Button>
+                      </RowActions>
                     )
                   },
                 },
@@ -260,6 +276,7 @@ function IntakePage() {
                 <EmptyState
                   kind={filtered ? 'filtered' : 'empty'}
                   subject="已填進貨數量的進料單"
+                  title={filtered ? undefined : '還沒有填過進貨數量的單'}
                   description={
                     filtered
                       ? '目前條件沒有已填數量的進料單，請調整或清除條件。'

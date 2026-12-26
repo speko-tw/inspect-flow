@@ -455,6 +455,9 @@ describe('project home', () => {
         name: '系統與類型進度',
       })
       const state = screen.getByRole('heading', { name: '專案狀態' })
+      expect(screen.getByText(
+        '工程做完後可以結案。結案前會先列出還沒做完的事。',
+      )).toBeVisible()
       const cards = screen.getByRole('list', { name: '專案進度摘要' })
       expect(
         matrix.compareDocumentPosition(state) &

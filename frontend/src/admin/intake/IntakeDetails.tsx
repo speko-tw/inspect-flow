@@ -91,22 +91,33 @@ export default function IntakeDetails({
       {result.rows.map((sheet) => (
         <li key={sheet.id}>
           <div>
-            <strong>{sheet.name}</strong>
-            <p>{sheet.zone?.name ?? sheet.location_text ?? '未指定位置'}</p>
-            <p>
-              <NoBreak>{sheet.intake?.arrival_date ?? '未填進場日'}</NoBreak>
+            <Link to={`/projects/${projectId}/sheets/${sheet.id}`}>
+              {sheet.zone?.name ?? sheet.location_text ?? '（未指定位置）'}
+            </Link>
+            <p className="intake-detail-meta">
+              <span>
+                <NoBreak>
+                  {sheet.intake?.arrival_date
+                    ? `進場 ${sheet.intake.arrival_date}`
+                    : '未填進場日'}
+                </NoBreak>
+              </span>
+              {sheet.intake?.delivery_no && (
+                <span>
+                  <NoBreak>送貨單 {sheet.intake.delivery_no}</NoBreak>
+                </span>
+              )}
+              <span>
+                {sheet.status === 'COMPLETED' ? '已查完' : '還沒查完'}
+              </span>
             </p>
+            {sheet.deficiency.open > 0 && <p>有缺失待處理</p>}
+          </div>
+          <strong>
             <NoBreak>
               {sheet.intake?.received_qty} {unit}
             </NoBreak>
-            {sheet.deficiency.open > 0 && <p>有缺失待處理</p>}
-          </div>
-          <Link
-            className="btn"
-            to={`/projects/${projectId}/sheets/${sheet.id}`}
-          >
-            打開
-          </Link>
+          </strong>
         </li>
       ))}
     </ul>

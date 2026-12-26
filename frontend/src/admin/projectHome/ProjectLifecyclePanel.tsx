@@ -154,6 +154,15 @@ export default function ProjectLifecyclePanel({
         專案狀態
       </h3>
       {!target && (
+        <p className="muted-text">
+          {state === 'ACTIVE'
+            ? '工程做完後可以結案。結案前會先列出還沒做完的事。'
+            : state === 'CLOSED'
+              ? '已結案：查驗資料唯讀，報告仍可產生與核發。'
+              : '已封存：專案資料與報告只能查看，恢復後才能繼續處理。'}
+        </p>
+      )}
+      {!target && (
         <div className="card-actions">
           {state === 'ACTIVE' && (
             <button

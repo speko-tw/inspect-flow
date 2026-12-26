@@ -53,19 +53,22 @@ describe('SHT 概況', () => {
     }
     show({ matrix })
     const table = screen.getByRole('table', { name: '系統與類型進度' })
-    const intake = within(table).getByRole('link', { name: '空調系統 進料' })
+    const intake = within(table).getByRole('link', { name: /^空調系統 進料/ })
+    expect(intake).toHaveAccessibleName(
+      '空調系統 進料：8 張裡完成 6 張，缺失 1 張，草稿 1 張',
+    )
     expect(intake).toHaveTextContent('6/8')
-    expect(intake).toHaveTextContent('缺失 1')
+    expect(intake).toHaveTextContent('缺失待處理 1')
     expect(intake).toHaveAttribute(
       'href',
       '/projects/demo/sheets?inspection_type=INTAKE&system_name=' +
         encodeURIComponent('空調系統'),
     )
     expect(
-      within(table).queryByRole('link', { name: '空調系統 施工' }),
+      within(table).queryByRole('link', { name: /^空調系統 施工/ }),
     ).toBeNull()
     expect(
-      within(table).getByRole('link', { name: '空調系統 測試' }),
+      within(table).getByRole('link', { name: /^空調系統 測試/ }),
     ).toHaveTextContent('草稿 2')
     expect(table).not.toHaveTextContent('0/0')
   })
@@ -79,8 +82,17 @@ describe('SHT 概況', () => {
       },
     })
     expect(screen.getByRole('heading', { name: '開始使用' })).toBeVisible()
-    expect(screen.getByText('✓ 已加入成員')).toBeVisible()
+    expect(screen.getByText('已加入成員')).toBeVisible()
+    expect(screen.getByText('先把現場與內業的人加進專案。')).toBeVisible()
+    expect(screen.getByText('從範本庫挑，或自己建。')).toBeVisible()
+    expect(
+      screen.getByText('選檢查表、填分項名稱與位置，派給現場。'),
+    ).toBeVisible()
     expect(screen.getAllByRole('listitem')).toHaveLength(3)
+    const steps = screen.getAllByRole('listitem')
+    expect(steps[0]).toHaveAttribute('data-complete', 'true')
+    expect(steps[1]).toHaveAttribute('aria-current', 'step')
+    expect(within(steps[1]).getByText('目前這一步')).toBeVisible()
     expect(screen.queryByRole('list', { name: '專案進度摘要' })).toBeNull()
     expect(screen.queryByRole('table')).toBeNull()
     expect(
@@ -120,7 +132,7 @@ describe('SHT 概況', () => {
       reports: { pending_issue: null, issued: 2, latest: null },
     })
     expect(screen.queryByText(/待核發/)).toBeNull()
-    expect(screen.getByText(/已核發/)).toHaveTextContent('2 份')
+    expect(screen.getByText(/已核發/)).toHaveTextContent('2 份，可查看')
     expect(screen.getByText(/最近核發/)).toHaveTextContent('尚未核發報告')
   })
 

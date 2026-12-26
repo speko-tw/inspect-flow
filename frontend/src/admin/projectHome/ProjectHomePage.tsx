@@ -204,19 +204,19 @@ export default function ProjectHomePage() {
         {summary && (
           <>
             <ProjectOverview summary={summary} projectId={projectId} />
-            <details className="project-home-details" open>
+            <p className="project-company-role">
+              本公司角色：
+              <strong>
+                {companyRolesStatus === 'loading'
+                  ? ''
+                  : (companyRoles.find(
+                      (role) => role.value === summary.project.company_role,
+                    )?.label ?? summary.project.company_role)}
+              </strong>
+            </p>
+            <p>這是專案設定的本公司角色，與成員所屬公司無關。</p>
+            <details className="project-home-details">
               <summary>專案資料與相關公司</summary>
-              <p className="project-company-role">
-                本公司角色：
-                <strong>
-                  {companyRolesStatus === 'loading'
-                    ? ''
-                    : (companyRoles.find(
-                        (role) => role.value === summary.project.company_role,
-                      )?.label ?? summary.project.company_role)}
-                </strong>
-              </p>
-              <p>這是專案設定的本公司角色，與成員所屬公司無關。</p>
               <dl className="project-home-facts">
                 <div>
                   <dt>啟用成員</dt>

@@ -102,7 +102,7 @@ describe('SHT 進貨數量統計', () => {
     await waitFor(() => expect(mocks.quantities).toHaveBeenCalled())
     await waitFor(() => expect(screen.queryByText('載入中…')).toBeNull())
     expect(screen.queryByRole('table')).toBeNull()
-    expect(screen.queryByText(/還沒有已填/)).toBeNull()
+    expect(screen.queryByText(/還沒有填過進貨數量的單/)).toBeNull()
     expect(
       screen.getByRole('heading', {
         name: status === 403 ? '無權限' : /找不到/,
@@ -127,6 +127,7 @@ describe('SHT 進貨數量統計', () => {
   it('篩選同步網址、送出 q 與進場日期，清除後重新查詢', async () => {
     show()
     await screen.findByRole('table')
+    fireEvent.click(screen.getByText('篩選材料與進場日'))
     fireEvent.change(screen.getByLabelText('材料名稱'), {
       target: { value: ' 水管 ' },
     })
@@ -157,6 +158,7 @@ describe('SHT 進貨數量統計', () => {
   it('反向日期就近回饋，不送出錯誤條件', async () => {
     show()
     await screen.findByRole('table')
+    fireEvent.click(screen.getByText('篩選材料與進場日'))
     fireEvent.change(screen.getByLabelText('進場日從'), {
       target: { value: '2026-12-25' },
     })
@@ -183,7 +185,7 @@ describe('SHT 進貨數量統計', () => {
         await screen.findByRole('heading', {
           name: search
             ? '找不到符合的已填進貨數量的進料單'
-            : '還沒有已填進貨數量的進料單',
+            : '還沒有填過進貨數量的單',
         }),
       ).toBeVisible()
     },
@@ -217,6 +219,7 @@ describe('SHT 進貨數量統計', () => {
         received_qty: '24',
         received_qty_unit: '組',
         arrival_date: '2026-12-20',
+        delivery_no: 'DEMO-DEL-01',
       },
     }
     mocks.list
@@ -249,6 +252,8 @@ describe('SHT 進貨數量統計', () => {
     )
     const list = await screen.findByRole('list', { name: '避震器進貨明細' })
     expect(list.querySelectorAll('li')).toHaveLength(2)
+    expect(list).toHaveTextContent('送貨單 DEMO-DEL-01')
+    expect(list).toHaveTextContent('還沒查完')
     expect(mocks.list).toHaveBeenLastCalledWith('demo', {
       inspection_type: 'INTAKE',
       name_exact: '避震器',

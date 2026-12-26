@@ -2,6 +2,7 @@ import { Link } from 'react-router'
 
 import {
   BottomBar,
+  Card,
   CountCards,
   DataTable,
   EmptyState,
@@ -32,27 +33,49 @@ export function sheetListPath(
 }
 
 /** R84：草稿另列，只有草稿的格子不能顯示成 0/0。 */
-function ProgressValue({ cell }: { cell: ProgressCell }) {
+function ProgressValue({
+  cell,
+  showPending = false,
+}: {
+  cell: ProgressCell
+  showPending?: boolean
+}) {
   if (!cell || (cell.total === 0 && !(cell.draft ?? 0))) return <>—</>
   return (
-    <>
+    <span className="overview-progress-value">
       {cell.total > 0 && (
-        <NoBreak>
-          {cell.done}/{cell.total}
-        </NoBreak>
-      )}
-      {cell.deficiency_open > 0 && (
-        <span className="overview-defects">
-          <NoBreak>缺失 {cell.deficiency_open}</NoBreak>
+        <span className="overview-progress-main">
+          <NoBreak>
+            {cell.done}/{cell.total}
+          </NoBreak>
         </span>
       )}
-      {'draft' in cell && (cell.draft ?? 0) > 0 && (
-        <small>
-          <NoBreak>草稿 {cell.draft}</NoBreak>
-        </small>
-      )}
-    </>
+      <span className="overview-progress-meta">
+        {cell.deficiency_open > 0 && (
+          <span className="overview-defects">
+            <NoBreak>
+              {showPending ? '缺失待處理' : '缺失'} {cell.deficiency_open}
+            </NoBreak>
+          </span>
+        )}
+        {(cell.draft ?? 0) > 0 && (
+          <small>
+            <NoBreak>草稿 {cell.draft}</NoBreak>
+          </small>
+        )}
+      </span>
+    </span>
   )
+}
+
+/** 讓輔助閱讀器在格子入口也能讀到張數與草稿，不只聽到系統名稱。 */
+function progressLabel(cell: ProgressCell): string {
+  if (!cell) return '沒有查驗單'
+  const parts =
+    cell.total > 0 ? [`${cell.total} 張裡完成 ${cell.done} 張`] : []
+  if (cell.deficiency_open > 0) parts.push(`缺失 ${cell.deficiency_open} 張`)
+  if ((cell.draft ?? 0) > 0) parts.push(`草稿 ${cell.draft} 張`)
+  return parts.join('，')
 }
 
 /** 使用既有 DataTable 組合草稿格與手機三格，不更動共用元件。 */
@@ -75,9 +98,9 @@ function OverviewMatrix({
               inspection_type: key,
               system_name: row.system,
             })}
-            aria-label={`${row.system} ${label}`}
+            aria-label={`${row.system} ${label}：${progressLabel(row.cells[key])}`}
           >
-            <ProgressValue cell={row.cells[key]} />
+            <ProgressValue cell={row.cells[key]} showPending />
           </Link>
         ) : (
           <>—</>
@@ -109,7 +132,8 @@ function OverviewMatrix({
     <section aria-labelledby="overview-matrix-heading">
       <h3 id="overview-matrix-heading">系統與類型進度</h3>
       <p id="overview-matrix-hint" className="muted-text">
-        格子寫法：6/8＝8 張裡完成 6 張；紅字是有缺失的張數；點格子看那一類
+        格子寫法：「6/8」＝8 張裡完成 6 張（完成張數／全部張數）；
+        紅字是有缺失的張數；點格子看那一類。
       </p>
       <DataTable
         className="overview-matrix"
@@ -155,6 +179,13 @@ export default function ProjectOverview({
   const { cards, matrix, onboarding, reports } = summary
   const empty =
     onboarding && !onboarding.has_checklists && !onboarding.has_sheets
+  const firstIncomplete = !onboarding
+    ? null
+    : !onboarding.has_members
+      ? 0
+      : !onboarding.has_checklists
+        ? 1
+        : 2
   const newSheet = (
     <Link className="btn btn-primary" to={`${base}/sheets/new`}>
       ＋ 開查驗單
@@ -171,15 +202,15 @@ export default function ProjectOverview({
       {summary.task_counts_visible && matrix && cards && !empty && (
         <StatusLine
           now={
-            `共 ${matrix.totals.all.total} 張，` +
+            `共 ${matrix.totals.all.total} 張查驗單，` +
             `${matrix.totals.all.done} 張完成；` +
             `${cards.deficiency_open} 張有缺失，等處置。`
           }
           next={
             cards.deficiency_open > 0
-              ? '按缺失待處理'
+              ? '按「缺失待處理」處理不符合'
               : cards.reportable > 0
-                ? '按可出報告'
+                ? '按「可出報告」做成報告'
                 : '等現場填寫'
           }
         />
@@ -215,23 +246,44 @@ export default function ProjectOverview({
       {empty ? (
         <section aria-labelledby="overview-start-heading">
           <h3 id="overview-start-heading">開始使用</h3>
+          <p>
+            這個專案還沒有檢查表，也還沒有查驗單。
+            先加入成員，再準備檢查表，最後開第一張查驗單。
+          </p>
           <ol className="overview-onboarding">
-            <li>
-              <span>
-                {onboarding.has_members ? '✓ 已加入成員' : '加入成員'}
-              </span>
+            <li
+              data-complete={onboarding.has_members || undefined}
+              aria-current={firstIncomplete === 0 ? 'step' : undefined}
+            >
+              <span>{onboarding.has_members ? '已加入成員' : '加入成員'}</span>
+              {firstIncomplete === 0 && (
+                <small className="overview-current-label">目前這一步</small>
+              )}
+              <p className="overview-step-hint">
+                先把現場與內業的人加進專案。
+              </p>
               <Link className="btn" to={`${base}/members`}>
-                前往成員
+                到成員頁
               </Link>
             </li>
-            <li>
+            <li aria-current={firstIncomplete === 1 ? 'step' : undefined}>
               <span>準備檢查表</span>
+              {firstIncomplete === 1 && (
+                <small className="overview-current-label">目前這一步</small>
+              )}
+              <p className="overview-step-hint">從範本庫挑，或自己建。</p>
               <Link className="btn" to={`${base}/checklists`}>
-                前往檢查表
+                準備檢查表
               </Link>
             </li>
-            <li>
+            <li aria-current={firstIncomplete === 2 ? 'step' : undefined}>
               <span>開第一張查驗單</span>
+              {firstIncomplete === 2 && (
+                <small className="overview-current-label">目前這一步</small>
+              )}
+              <p className="overview-step-hint">
+                選檢查表、填分項名稱與位置，派給現場。
+              </p>
               {canCreate ? (
                 <Link
                   className="btn btn-primary overview-first-sheet"
@@ -292,42 +344,43 @@ export default function ProjectOverview({
       ) : (
         <p>目前無法查看查驗單進度，請向專案經理確認權限。</p>
       )}
-      {reports && codes.includes('inspection_result.read') && (
-        <section
-          className="overview-reports"
-          aria-labelledby="overview-reports"
-        >
-          <div>
-            <h3 id="overview-reports">報告</h3>
-            {reports.pending_issue !== null && (
-              <p>
-                待核發 <NoBreak>{reports.pending_issue} 份</NoBreak>
-              </p>
-            )}
-            <p>
-              已核發 <NoBreak>{reports.issued} 份</NoBreak>
-            </p>
-            <p>
-              最近核發：
-              {reports.latest ? (
-                <>
-                  {reports.latest.number}（
-                  <NoBreak>
-                    {new Date(reports.latest.issued_at).toLocaleDateString(
-                      'sv-SE',
-                      { timeZone: 'Asia/Taipei' },
-                    )}
-                  </NoBreak>
-                  ）
-                </>
-              ) : (
-                '尚未核發報告'
+      {!empty && reports && codes.includes('inspection_result.read') && (
+        <section aria-labelledby="overview-reports">
+          <Card className="overview-reports">
+            <div className="overview-report-heading">
+              <h3 id="overview-reports">報告</h3>
+              <Link className="btn" to={`${base}/reports`}>
+                前往報告
+              </Link>
+            </div>
+            <div>
+              {reports.pending_issue !== null && (
+                <p>
+                  待核發 <NoBreak>{reports.pending_issue} 份</NoBreak>
+                </p>
               )}
-            </p>
-          </div>
-          <Link className="btn" to={`${base}/reports`}>
-            前往報告
-          </Link>
+              <p>
+                已核發 <NoBreak>{reports.issued} 份</NoBreak>，可查看
+              </p>
+              <p>
+                最近核發：
+                {reports.latest ? (
+                  <>
+                    <NoBreak>{reports.latest.number}</NoBreak>（
+                    <NoBreak>
+                      {new Date(reports.latest.issued_at).toLocaleDateString(
+                        'sv-SE',
+                        { timeZone: 'Asia/Taipei' },
+                      )}
+                    </NoBreak>
+                    ）
+                  </>
+                ) : (
+                  '尚未核發報告'
+                )}
+              </p>
+            </div>
+          </Card>
         </section>
       )}
       {canCreate && (

@@ -20,7 +20,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  padding-top: 1.9rem;
+  padding-top: calc(1em * var(--line-height-body) + var(--space-1));
 }
 .intake-missing {
   margin-block: var(--space-4);
@@ -72,4 +72,80 @@
 }
 .intake-detail-list p {
   margin-block: var(--space-1);
+}
+
+.intake-detail-list h4 {
+  margin: 0;
+  font-size: inherit;
+}
+
+.intake-page .intake-details-toggle {
+  min-width: 5.25rem;
+}
+
+@media (max-width: 62.5rem) {
+  /* 數量欄排在材料名稱之後，保留欄名；不讓未指定區域搶到標題之前。 */
+  .intake-page .data-table[data-card-layout] td:not([data-card-area]) {
+    order: 3;
+    flex: 1 0 100%;
+    grid-template-columns: minmax(8rem, 1fr) minmax(0, 1fr);
+    gap: var(--space-2);
+    padding: 0;
+  }
+  .intake-page .data-table td:not([data-card-area])::before {
+    content: attr(data-label);
+    text-align: start;
+    color: var(--color-text-secondary);
+  }
+  /* 展開內容跨滿列卡，不沿用一般儲存格的標籤／值雙欄。 */
+  .intake-page .data-table .data-table-detail > td {
+    display: block;
+    width: auto;
+    padding: 0 var(--space-4) var(--space-3);
+  }
+  .intake-page .data-table .data-table-detail > td::before {
+    content: none;
+  }
+}
+@media (max-width: 62.5rem) {
+  .intake-detail-list li > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .intake-detail-list li > a {
+    flex: 0 0 auto;
+    min-width: 4rem;
+    white-space: nowrap;
+  }
+}
+
+.intake-filter-panel {
+  margin-block: var(--space-4);
+}
+.intake-filter-panel > summary {
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 700;
+}
+.intake-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+.intake-detail-meta > span {
+  display: block;
+}
+.intake-total-amount {
+  font-size: var(--font-size-h3);
+  font-variant-numeric: tabular-nums;
+}
+.intake-page .data-table td[data-card-area='title'] .data-table-value {
+  font-size: var(--font-size-body);
+}
+.intake-missing li > a {
+  flex: 0 0 auto;
+  min-width: 4rem;
+  white-space: nowrap;
 }
