@@ -139,7 +139,8 @@ def edit_project_inspection_item(
         body.apply_to_open_sheets
         and body.reinspect is None
         and any(
-            change["change"] == "STANDARD" and change["has_result"]
+            change["change"] == "STANDARD"
+            and (change["has_result"] or change["draft_count"])
             for _, _, _, changes in affected
             for change in changes
         )

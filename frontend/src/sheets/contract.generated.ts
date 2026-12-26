@@ -431,6 +431,7 @@ export interface ChecklistPointOut {
 export interface ChecklistPreview {
   completed_sheet_count: number
   open_sheets: OpenSheetImpact[]
+  draft_count?: number
 }
 
 export interface ChecklistPreviewBody {
@@ -1069,6 +1070,7 @@ export interface PointChange {
   point_id: string
   change: ChangeKind
   has_result: boolean
+  draft_count?: number
 }
 
 export interface PointFieldOut {
@@ -1843,6 +1845,7 @@ export const shapes: Record<string, ModelShape> = {
   ChecklistPreview: {
     completed_sheet_count: 'int',
     open_sheets: 'OpenSheetImpact[]',
+    draft_count: 'int?',
   },
   ChecklistPreviewBody: {
     title: 'string|null?',
@@ -2393,6 +2396,7 @@ export const shapes: Record<string, ModelShape> = {
     point_id: 'string',
     change: 'ChangeKind',
     has_result: 'bool',
+    draft_count: 'int?',
   },
   PointFieldOut: {
     id: 'uuid',

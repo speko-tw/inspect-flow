@@ -1737,6 +1737,8 @@ class PointChange(Wire):
     point_id: str
     change: ChangeKind
     has_result: StrictBool
+    # 舊預覽沒有草稿統計；預設零以相容既有讀取端。
+    draft_count: Annotated[StrictInt, Field(ge=0)] = 0
 
 
 class OpenSheetImpact(Wire):
@@ -1753,6 +1755,7 @@ class ChecklistPreview(Wire):
 
     completed_sheet_count: StrictInt
     open_sheets: list[OpenSheetImpact]
+    draft_count: Annotated[StrictInt, Field(ge=0)] = 0
 
 
 class ChecklistSheet(Wire):

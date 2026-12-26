@@ -247,6 +247,7 @@ def sheet_changes(
     preview: dict[str, Any] = {
         "completed_sheet_count": sum(t.status == "COMPLETED" for t in tasks),
         "open_sheets": [],
+        "draft_count": 0,
     }
     affected = []
     for task in tasks:
@@ -268,9 +269,21 @@ def sheet_changes(
                 )
             )
         )
+        draft_ids = set(
+            db.scalars(
+                select(ResultDraft.source_point_id).where(
+                    ResultDraft.task_id == task.id,
+                    ResultDraft.voided_at.is_(None),
+                )
+            )
+        )
         changes = point_changes(
             snapshot_points(db, current.id), new, result_ids
         )
+        # 草稿也是現場已填內容，標準變更時必須要求明確的重查選擇。
+        for change in changes:
+            change["draft_count"] = int(change["point_id"] in draft_ids)
+        preview["draft_count"] += sum(c["draft_count"] for c in changes)
         if not changes and (current.title, current.instruction) == (
             proposed["title"],
             proposed["instruction"],

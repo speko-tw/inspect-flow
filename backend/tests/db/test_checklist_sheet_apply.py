@@ -865,3 +865,51 @@ def test_delete_counts_historical_records_and_cancelled_sheets(
         "draft_count": 0,
         "with_record_count": 1,
     }
+
+
+@pytest.mark.parametrize("reinspect", [True, False])
+def test_draft_only_standard_change_requires_choice_and_retains_content(
+    world, db_session, reinspect
+):
+    """SHT-R48：只有草稿仍提示件數，重查留歷史，保留時不丟失草稿。"""
+    item = create_checklist(world)
+    task_id = UUID(sheet(world, item)["id"])
+    point_id = UUID(item["inspection_points"][0]["id"])
+    draft = ResultDraft(
+        project_id=world.project_id,
+        task_id=task_id,
+        source_point_id=point_id,
+        comment="DEMO unsent content",
+        saved_by=world.office_id,
+        saved_by_snapshot={},
+        created_by=world.office_id,
+        updated_by=world.office_id,
+    )
+    db_session.add(draft)
+    db_session.commit()
+    draft_id = draft.id
+    body = patch_body(item)
+    body["inspection_points"][0]["numeric_standard"]["value"] = "20"
+    url = f"{path(world)}/{item['id']}"
+    preview = world.office.post(url + ":preview-change", json=body)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["draft_count"] == 1
+    change = preview.json()["open_sheets"][0]["points"][0]
+    assert change["has_result"] is False
+    assert change["draft_count"] == 1
+    body["apply_to_open_sheets"] = True
+    refused = world.office.patch(url, json=body)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["error"]["code"].endswith(
+        "reinspection_choice_required"
+    )
+    db_session.expire_all()
+    assert db_session.get(ResultDraft, draft_id).voided_at is None
+    body["reinspect"] = reinspect
+    applied = world.office.patch(url, json=body)
+    assert applied.status_code == 200, applied.text
+    db_session.expire_all()
+    saved = db_session.get(ResultDraft, draft_id)
+    assert saved.comment == "DEMO unsent content"
+    assert (saved.voided_at is not None) is reinspect
+    assert saved.void_reason == ("STANDARD_CHANGED" if reinspect else None)
