@@ -88,6 +88,7 @@ const requiredTokens = [
   '--color-focus',
   '--color-selected-bg',
   '--color-selected-fill',
+  '--color-selected-text',
   '--color-divider',
   '--color-group-line',
   '--color-selection',
@@ -128,6 +129,7 @@ const requiredTokens = [
   '--font-size-h1',
   '--font-size-h2',
   '--font-size-h3',
+  '--font-size-name',
   '--font-size-micro',
   '--font-size-kpi',
   '--color-action-primary-pressed',
@@ -411,12 +413,13 @@ describe('#1305 clarity contrast', () => {
   it.each(themes)(
     '%s selected fill is readable and visibly different from the surface',
     (_name, map) => {
+      // 原則 2：名稱對比 ≥ 12；選中底色上用專用的選中文字色。
       expect(
         contrastRatio(
-          map['--color-text-primary']!,
+          map['--color-selected-text']!,
           map['--color-selected-fill']!,
         ),
-      ).toBeGreaterThanOrEqual(4.5)
+      ).toBeGreaterThanOrEqual(12)
       expect(
         contrastRatio(
           map['--color-selection']!,

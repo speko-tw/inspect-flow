@@ -35,6 +35,8 @@
   --color-selected-bg: #ffffff;
   /* 選中狀態的整顆填色（晶片、分段、單選卡）：淺色比白底明顯、深色沿用 selected-bg。 */
   --color-selected-fill: #c3d6f2;
+  /* 選中底色上的文字：淺 12.0:1、深 12.1:1（原深色用主文字色只有 8.8:1，#1305）。 */
+  --color-selected-text: #101828;
   --color-link: #174f9b;
   --color-action-primary: #002060;
   --color-action-primary-hover: #123b79;
@@ -84,6 +86,8 @@
   --font-size-h2: 1.25rem;
   --font-size-h2-mobile: 1.125rem;
   --font-size-h3: 1rem;
+  /* 名稱 18（卡片主要名稱）；表格內的名稱用 h3／內文的 16。 */
+  --font-size-name: 1.125rem;
   --font-size-micro: 0.78125rem;
   --font-size-kpi: 1.75rem;
   --control-input-height: 44px;
@@ -128,7 +132,8 @@
   --color-focus: #82c9f2;
   --color-selection: #8cc4ff;
   --color-selected-bg: #2a4666;
-  --color-selected-fill: #2a4666;
+  --color-selected-fill: #1e3756;
+  --color-selected-text: #ffffff;
   --color-link: #aad0ff;
   --color-action-primary: #8cc4ff;
   --color-action-primary-hover: #a8d2ff;
@@ -179,7 +184,8 @@
     --color-focus: #82c9f2;
     --color-selection: #8cc4ff;
     --color-selected-bg: #2a4666;
-    --color-selected-fill: #2a4666;
+    --color-selected-fill: #1e3756;
+    --color-selected-text: #ffffff;
     --color-link: #aad0ff;
     --color-action-primary: #8cc4ff;
     --color-action-primary-hover: #a8d2ff;

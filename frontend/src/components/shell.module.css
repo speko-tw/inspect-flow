@@ -409,7 +409,9 @@ a.matrixChip:focus-visible {
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-4);
   margin: 0;
-  color: var(--color-text-secondary);
+  /* 現在／下一步是必看資料：主文字色 500，不用灰字（原則 2）。 */
+  color: var(--color-text-primary);
+  font-weight: 500;
   line-height: var(--line-height-body);
 }
 
@@ -443,13 +445,15 @@ a.matrixChip:focus-visible {
 
 .statusSentences dt {
   margin: 0 0 var(--space-1);
+  /* 標籤 14 說明色；內容 16／500 主文字色，同一組字重一致。 */
   color: var(--color-text-secondary);
-  font-size: var(--font-size-micro);
-  font-weight: 600;
+  font-size: var(--font-size-small);
+  font-weight: 500;
 }
 
 .statusSentences dd {
   margin: 0;
+  color: var(--color-text-primary);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
@@ -677,6 +681,14 @@ a.matrixChip:focus-visible {
   scrollbar-width: thin;
 }
 
+/* 可換行的多選晶片（位置多選等）：不橫向捲動，放不下就換行，晶片本身同一個樣式。 */
+.chipScroll.chipWrap {
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+
 .chipScroll .chip {
   display: inline-flex;
   flex: none;
@@ -707,7 +719,7 @@ a.matrixChip:focus-visible {
   /* 1px 框加內縮 1px，視覺是 2px 主色框，又不會推動旁邊的晶片。 */
   box-shadow: inset 0 0 0 1px var(--color-selection);
   background: var(--color-selected-fill);
-  color: var(--color-text-primary);
+  color: var(--color-selected-text);
   font-weight: 700;
 }
 

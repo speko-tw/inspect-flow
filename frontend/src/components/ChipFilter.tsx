@@ -16,6 +16,11 @@ type ChipFilterProps = {
   options: readonly ChipOption[]
   /** 張數的單位，只用在螢幕閱讀器的名稱。 */
   unit?: string
+  /**
+   * 放不下就換行、不橫向捲動（位置多選這類選項多、要一眼看完的晶片）。
+   * 晶片本身與單列版相同：高 44、999 圓角、選中填色＋粗體＋✓。
+   */
+  wrap?: boolean
 } & (
   | { mode?: 'single'; value: string; onChange: (value: string) => void }
   | {
@@ -26,7 +31,7 @@ type ChipFilterProps = {
 )
 
 /**
- * 篩選晶片列（UDS-R34）：單選或多選、附張數、可橫向捲動。
+ * 篩選晶片列（UDS-R34）：單選或多選、附張數、可橫向捲動（`wrap` 則換行）。
  *
  * 一排晶片只占一行，放不下就在這一行內橫向捲動（整頁不捲）；
  * 選中的那顆會捲進視野。樓層鈕與狀態晶片是兩組各自獨立的 `ChipFilter`，
@@ -34,7 +39,7 @@ type ChipFilterProps = {
  * 方向鍵在晶片間移動焦點，Space／Enter 切換。
  */
 export function ChipFilter(props: ChipFilterProps) {
-  const { label, options, unit = '張' } = props
+  const { label, options, unit = '張', wrap = false } = props
   const row = useRef<HTMLDivElement>(null)
   const selected = (value: string) =>
     props.mode === 'multi'
@@ -101,7 +106,12 @@ export function ChipFilter(props: ChipFilterProps) {
 
   return (
     <div role="group" aria-label={label} className={styles.chipFilter}>
-      <div className={styles.chipScroll} ref={row}>
+      <div
+        className={[styles.chipScroll, wrap ? styles.chipWrap : '']
+          .filter(Boolean)
+          .join(' ')}
+        ref={row}
+      >
         {options.map((option) => {
           const on = selected(option.value)
           return (

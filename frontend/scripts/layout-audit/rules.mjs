@@ -592,7 +592,8 @@ export function auditInPage(config) {
   // 1. 元件標了 data-audit-single 的欄位與標籤（DataTable 的 fit 欄、Tag、
   //    Badge）不論字數，折成 2 行以上就違規；
   // 2. 沒標記的文字：表格儲存格內 ≤ 16 字折 2 行以上、任何 ≤ 40 字折 3 行
-  //    以上也違規。名稱、位置這類長文字超過 40 字不在此限。
+  //    以上也違規。名稱、位置這類長文字超過 40 字不在此限；標了 `.card-name`、
+  //    `.item-name` 或 `data-audit-name` 的名稱不論字數都不在此限。
   {
     const reported = new Set()
     for (const run of textRuns(document.body)) {
@@ -602,6 +603,41 @@ export function auditInPage(config) {
         .replace(/\s+/g, '')
       if (text.length === 0) continue
       const single = run.host.closest('[data-audit-single]')
+      // 名稱（`.card-name`、`.item-name`、`data-audit-name`，表格儲存格內的除外，
+      // 那裡沿用下面的欄位規則）不看字數，改看「是不是被擠壓」：
+      // 自然行數＝單行寬度 ÷ 名稱框所在容器的內寬（進位）；實際行數超過自然
+      // 行數，或名稱框窄到不到容器內寬的一半卻折成 2 行以上，就是被旁邊的
+      // 東西擠窄了。真的長到需要換行的名稱（例如 40 字在 375 寬自然 3 行）放行。
+      const nameHost = run.host.closest(
+        '.card-name, .item-name, [data-audit-name]',
+      )
+      if (!single && nameHost && !run.host.closest('td, th')) {
+        const parent = nameHost.parentElement
+        const style = getComputedStyle(parent)
+        const available =
+          parent.clientWidth -
+          parseFloat(style.paddingLeft) -
+          parseFloat(style.paddingRight)
+        const hostWidth = nameHost.getBoundingClientRect().width
+        const before = nameHost.style.whiteSpace
+        nameHost.style.whiteSpace = 'nowrap'
+        const oneLine = nameHost.scrollWidth
+        nameHost.style.whiteSpace = before
+        const natural = Math.max(1, Math.ceil(oneLine / available - 0.01))
+        const nameRange = document.createRange()
+        nameRange.selectNodeContents(nameHost)
+        const actual = lineCount(nameRange.getClientRects())
+        const narrow = hostWidth < available * 0.5 && actual >= 2
+        if ((actual > natural || narrow) && !reported.has(nameHost)) {
+          reported.add(nameHost)
+          add(
+            'R42-5',
+            `名稱「${text.slice(0, 12)}」被擠成 ${actual} 行（自然 ${natural} 行，名稱框 ${Math.round(hostWidth)}px／容器 ${Math.round(available)}px）`,
+            [nameHost],
+          )
+        }
+        continue
+      }
       if (!single && text.length > 40) continue
       const cell = run.host.closest('td, th')
       const inTableCell =

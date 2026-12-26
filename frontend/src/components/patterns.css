@@ -80,6 +80,13 @@ a.item-name,
 .card-lines > * {
   margin: 0;
 }
+/* 卡內各行預設是必看資料（負責人、位置、日期…）：主文字色 14／500；
+   只有明確標 .text-note 的說明才是灰字。 */
+.card-lines > p:not(.text-note, .card-name) {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-small);
+  font-weight: 500;
+}
 .filter-bar {
   margin-bottom: var(--space-4);
 }
@@ -94,9 +101,15 @@ a.item-name,
 .card-name {
   margin: 0;
   color: var(--color-text-primary);
-  font-size: 1.125rem;
+  font-size: var(--font-size-name);
   font-weight: 700;
   line-height: 1.3;
+}
+/* 說明：灰字只留給說明（14／400），必看資料不用它。 */
+.text-note {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  font-weight: 400;
 }
 
 /* 區段標題的共用寫法：電腦 20、手機 18，700。 */
@@ -136,7 +149,7 @@ a.item-name,
   padding: 0 0 var(--space-2);
   border-bottom: 2px solid var(--color-group-line);
   color: var(--color-text-primary);
-  font-size: 1.125rem;
+  font-size: var(--font-size-name);
   font-weight: 700;
   line-height: 1.3;
 }
@@ -171,7 +184,8 @@ a.item-name,
 }
 .segmented-filter {
   display: flex;
-  gap: var(--space-1);
+  /* 相鄰按鈕 ≥ 8（UDS-R28、原則 11）。 */
+  gap: var(--space-2);
   padding: var(--space-segment-inset);
   margin-bottom: var(--space-3);
   border-radius: var(--radius-md);
@@ -334,6 +348,8 @@ a.item-name,
     box-sizing: border-box;
     max-width: 100vw;
     margin-inline: calc(50% - 50vw);
+    /* 捲到底座標不跳：被父層空白收住的距離用負外距補回（BottomBar 量測）。 */
+    margin-bottom: calc(-1 * var(--bottom-bar-bleed, 0px));
     padding: var(--space-3) var(--space-4);
     padding-bottom: calc(var(--space-3) + var(--bottom-bar-safe-area));
     border-top: 1px solid var(--color-border);
@@ -422,6 +438,7 @@ a.item-name,
     inset-block-end: 0;
     z-index: 20;
     margin-top: var(--space-4);
+    margin-bottom: calc(-1 * var(--bottom-bar-bleed, 0px));
     padding: var(--space-3) var(--space-4);
     border-top: 1px solid var(--color-border);
     background: var(--color-bg-surface);
@@ -438,14 +455,18 @@ a.item-name,
     flex: 1 0 100%;
     text-align: end;
   }
-  /* 側欄版：動作垂直排列、每顆全寬；DOM 順序就是視覺順序，主要鈕在最後（UDS-R24）。 */
+  /* 側欄版：動作垂直排列、每顆全寬；直向排列時**主要在最上面**、退出類在最下面
+     （UDS-R24）。DOM 仍是［退出類］［主要］，用 column-reverse 反轉視覺順序，
+     頁面不必自己寫 order；說明行固定在最上面。 */
   .bottom-bar[data-stacked] {
-    display: grid;
-    grid-auto-flow: row;
-    grid-auto-columns: auto;
-    grid-template-columns: minmax(0, 1fr);
-    justify-content: stretch;
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: flex-end;
+    gap: var(--space-2);
     padding: var(--space-4);
+  }
+  .bottom-bar[data-stacked] > .bottom-bar-note {
+    order: 9;
   }
   .bottom-bar[data-stacked] > .bottom-bar-note {
     text-align: start;
@@ -513,7 +534,7 @@ a.item-name,
   padding: var(--space-6) var(--space-4) var(--space-2);
   border-bottom: 2px solid var(--color-group-line);
   background: var(--color-bg-muted);
-  font-size: 1.125rem;
+  font-size: var(--font-size-name);
   font-weight: 700;
   text-align: start;
 }
