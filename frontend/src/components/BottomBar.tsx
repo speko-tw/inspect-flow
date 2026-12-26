@@ -24,13 +24,36 @@ function countActions(children: ReactNode): number {
   )
 }
 
+/**
+ * 底列下方「只有空白」的距離：從底列往上走，只要它是父層的最後一個子元素，
+ * 就把父層的下內距、下框線與下外距加起來。sticky 會被父層的內容框收住，
+ * 捲到底時底列會比視窗底緣高出這段距離（座標跳動）；用相同大小的負下外距
+ * 讓底列可以貼到視窗底（文件高度不變，底列蓋在空白處）。底列後面還有別的
+ * 內容（例如頁尾）就不補，維持自然位置，不蓋住內容。
+ */
+export function emptySpaceBelow(element: HTMLElement): number {
+  let bleed = 0
+  let node: HTMLElement = element
+  while (node.parentElement && node.parentElement !== document.body) {
+    const parent: HTMLElement = node.parentElement
+    if (parent.lastElementChild !== node) break
+    const style = getComputedStyle(parent)
+    bleed +=
+      (Number.parseFloat(style.paddingBottom) || 0) +
+      (Number.parseFloat(style.borderBottomWidth) || 0) +
+      (Number.parseFloat(style.marginBottom) || 0)
+    node = parent
+  }
+  return Math.max(0, bleed)
+}
+
 /** UDS-R24：只有操作列 sticky；回饋與確認留在呼叫端的文流內。
  * @remarks 實量高度供舊頁尾與捲動留白共用；鍵盤縮小視窗時回到文流。
  *
  * 手機最多兩個操作（UDS-R23、R24），退出由頁首的返回承擔；`stacked` 是電腦的
  * 側欄版（垂直排列、不 sticky），這時才可以多一個只在電腦出現的操作
- * （`desktopOnly`，例：［取消］），總共三個。DOM 順序就是視覺順序：退出類在前、
- * 主要鈕最後。`note` 是列上方的一行說明（張數、停用原因），以
+ * （`desktopOnly`，例：［取消］），總共三個。DOM 順序是［退出類］［主要鈕］，橫排時就是視覺順序；
+ * 直向排列時共用樣式把順序反轉，主要鈕在最上面。`note` 是列上方的一行說明（張數、停用原因），以
  * `aria-describedby` 關聯整組（UDS-R27）；列內的停用鈕可另用 `noteId` 指向同一段文字。
  */
 export function BottomBar({
@@ -75,6 +98,10 @@ export function BottomBar({
       // 此比例是保守退回文流的條件，iOS 真機門檻仍需協調者驗證。
       element.dataset.keyboardOpen = String(
         Boolean(viewport && viewport.height < window.innerHeight * 0.75),
+      )
+      element.style.setProperty(
+        '--bottom-bar-bleed',
+        `${emptySpaceBelow(element)}px`,
       )
       const height = element.getBoundingClientRect().height
       const safeArea =

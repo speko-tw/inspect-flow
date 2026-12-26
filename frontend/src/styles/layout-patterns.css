@@ -119,8 +119,19 @@
 .layout-confirmation-actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--space-2);
   margin-block-start: var(--space-4);
+}
+
+.layout-confirmation-danger .layout-confirmation-actions {
+  gap: var(--space-6);
+}
+@media (max-width: 40rem) {
+  .layout-confirmation-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .layout-form-error-summary ul {

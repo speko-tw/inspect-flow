@@ -579,6 +579,33 @@ h3 {
   font-size: var(--font-size-h3);
 }
 
+/* 不讓元素靠瀏覽器預設字級（h4 16、h5 13.28、h6 10.72、small 13.33、code／kbd／pre
+   13、sub／sup 小一號）：一律歸入五級字級（#1305，原則 4）。 */
+h4,
+h5,
+h6 {
+  font-size: var(--font-size-body);
+  font-weight: 700;
+}
+small,
+sub,
+sup,
+code,
+kbd,
+samp,
+pre {
+  font-size: var(--font-size-small);
+}
+legend {
+  font-size: var(--font-size-body);
+}
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
 p {
   margin: 0 0 var(--space-3);
 }
@@ -910,7 +937,7 @@ table {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  font-size: 0.95rem;
+  font-size: var(--font-size-body);
 }
 
 .users-table-scroll {
@@ -1783,7 +1810,23 @@ a.app-header-tab[aria-current='page'] {
 .confirm-box-actions {
   display: flex;
   flex-wrap: wrap;
+  /* 電腦靠右、［退出類］在左［前進類］在右（UDS-R24）；危險確認的兩顆
+     相鄰間距 ≥ 24，避免誤按（UDS-R24、R28）。 */
+  justify-content: flex-end;
   gap: var(--space-2);
+}
+.confirm-box-danger .confirm-box-actions {
+  gap: var(--space-6);
+}
+/* 手機：兩顆並排各佔一半寬，間距照樣 ≥ 24（危險）或 8（一般）。 */
+@media (max-width: 40rem) {
+  .confirm-box-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .confirm-box-actions > :only-child {
+    grid-column: 1 / -1;
+  }
 }
 
 /* 只有計畫頁要蓋住整頁（背景 inert），其餘確認框都是原地展開。 */
@@ -2944,6 +2987,7 @@ textarea[aria-invalid='true'] {
 .tpl-option-buttons .tpl-radio-option:has(input:checked) {
   border-color: var(--color-action-primary);
   background: var(--color-selected-fill);
+  color: var(--color-selected-text);
   font-weight: 700;
 }
 .tpl-option-buttons .tpl-radio-option:has(input:focus-visible) {
