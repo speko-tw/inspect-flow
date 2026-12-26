@@ -98,7 +98,7 @@ export default function FieldPage() {
     `^${ROUTES.fieldTask.path.replace(':id', '([^/]+)')}/?$`,
   )
   const detailId = location.pathname.match(detailPattern)?.[1]
-  // `/tasks` 以外、也不是任務詳情的網址會顯示找不到頁面。
+  // `/sheets` 以外、也不是任務詳情的網址會顯示找不到頁面。
   const unknownPath =
     !detailId &&
     !matchPath({ path: ROUTES.fieldTasks.path, end: true }, location.pathname)

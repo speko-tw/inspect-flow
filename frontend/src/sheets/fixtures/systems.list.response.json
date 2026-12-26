@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "code": "HVAC",
+      "name": "空調系統",
+      "source": "BOTH"
+    },
+    {
+      "code": "FP",
+      "name": "消防系統",
+      "source": "LIBRARY"
+    },
+    {
+      "code": null,
+      "name": "自訂系統",
+      "source": "PROJECT"
+    }
+  ]
+}

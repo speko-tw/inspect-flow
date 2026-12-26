@@ -1,0 +1,71 @@
+{
+  "id": "6c1f0e0a-0000-4000-8000-00000000001f",
+  "title": "材料進場檢查表",
+  "instruction": "進場時逐項檢查",
+  "last_used_at": "2026-12-22T01:00:00Z",
+  "last_system": {
+    "code": "HVAC",
+    "name": "空調系統"
+  },
+  "inspection_type": "INTAKE",
+  "default_system": {
+    "code": "HVAC",
+    "name": "空調系統"
+  },
+  "is_active": true,
+  "standard_revision": 3,
+  "point_count": 1,
+  "used_sheet_count": 12,
+  "open_sheet_count": 4,
+  "source": {
+    "template_name": "材料進場",
+    "category_name": "機電",
+    "system_name": "空調系統"
+  },
+  "inspection_points": [
+    {
+      "id": "6c1f0e0a-0000-4000-8000-0000000000c9",
+      "sequence": 1,
+      "title": "吊架間距",
+      "instruction": "以捲尺量",
+      "text_standard": null,
+      "numeric_standard": {
+        "value": "3",
+        "condition": "<=",
+        "unit": "m",
+        "tolerance": null,
+        "range_form": null,
+        "lower_bound": null,
+        "upper_bound": null,
+        "measurement_field_id": "6c1f0e0a-0000-4000-8000-00000000012d"
+      },
+      "measurement_fields": [
+        {
+          "id": "6c1f0e0a-0000-4000-8000-00000000012d",
+          "name": "間距",
+          "field_type": "number",
+          "unit": "m",
+          "required": true,
+          "time_role": null
+        },
+        {
+          "id": "6c1f0e0a-0000-4000-8000-00000000012e",
+          "name": "量測時間",
+          "field_type": "datetime",
+          "unit": null,
+          "required": false,
+          "time_role": "START"
+        }
+      ],
+      "evidence_requirements": [
+        {
+          "id": "6c1f0e0a-0000-4000-8000-000000000137",
+          "evidence_type": "PHOTO",
+          "required": true,
+          "min_count": 1,
+          "max_count": null
+        }
+      ]
+    }
+  ]
+}

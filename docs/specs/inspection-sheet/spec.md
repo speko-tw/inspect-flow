@@ -547,7 +547,7 @@
 - `intake` 只在 `INTAKE`、`test`（`{"medium", "test_pressure"}`）只在 `TEST` 時非空。`cancelled` 非空時為 `{"reason", "from_status", "at", "by": {"id","name_zh"}}`。
 - `progress` 為生效結果計：`judged_count`（已判定項數，不含草稿）、`complete_count`（有效結果、必填實測值、照片覆蓋都齊，且沒有暫存草稿的項數，與完成預檢一致：`point_count - complete_count` 等於預檢列出問題的項數）、`draft_count`（暫存項數）。畫面的 n/m、「還剩 N 項」一律用 `complete_count`，不用 `judged_count`。
 - `report_refs` 為 `[{"id", "number", "state"}]`，由 `report-delivery` 提供，只含未被取代的報告。
-- `allowed_actions` 為本次請求者在目前狀態下可做的動作集合（值：`edit`、`dispatch`、`assign`、`start`、`fill`、`complete`、`cancel`、`restore`、`delete`、`correct_basics`、`make_report`）；僅供顯示（R56）。
+- `allowed_actions` 為本次請求者在目前狀態下可做的動作集合（值：`edit`、`dispatch`、`assign`、`start`、`fill`、`complete`、`cancel`、`restore`、`delete`、`correct_basics`、`make_report`）；僅供顯示（R56）；專案結案時只剩 `make_report`（報告仍可操作，R55），封存時為空。
 
 ### 位置、批次、系統
 
@@ -662,12 +662,12 @@
 }
 ```
 
-`GET /field/inspection-tasks` 沿用既有參數（`project_id`、`assigned_to_me`、cursor），新增 `q`、`floor`（樓層字串，`NONE`＝位置沒有樓層；可與 `view`、`q` 並用）、`view`（`WAITING`＝待填 `PENDING`、`INCOMPLETE`＝所有進行中 `IN_PROGRESS`（不論是否已全部判定，全部判定但未按完成者也在此，列上以 `progress` 呈現）、`DONE`＝已完成）；回應每列為 `Sheet` 的現場子集（含 `progress`、`inspection_type`、`system`、`zone`、`due_date`、`overdue`、`deficiency`），已完成不再限制 14 天；額外 `header`：`counts`（`{WAITING, INCOMPLETE, DONE}`，供晶片張數，依「我的／全部」範圍、`q`、`floor`、`project_id` 計算）、`floors`（`[{floor, count}]`，供樓層鈕與各樓層張數，套用 `view`、`q`、範圍與專案、不套用自己的 `floor`；位置沒有樓層者合併為 `floor: null`，排最後（畫面「其他」）；排序固定為由下往上：地下層（`B3`、`B2`、`B1`，數字大者在前）→ 地上層（`1F`、`2F`…`10F`，依數字）→ 屋頂（`RF`、`R`、`屋頂`、`PH`）→ 其他字串（自然序）→ 無樓層；「全部」鈕由前端加在最前）、`needs_after_photos`（需補改善後照片的缺失數，供頂端提示）。
+`GET /field/inspection-tasks` 沿用既有參數（`project_id`、`assigned_to_me`、cursor），新增 `q`、`floor`（樓層字串，`NONE`＝位置沒有樓層；可與 `view`、`q` 並用）、`view`（`WAITING`＝待填 `PENDING`、`INCOMPLETE`＝所有進行中 `IN_PROGRESS`（不論是否已全部判定，全部判定但未按完成者也在此，列上以 `progress` 呈現）、`DONE`＝已完成）；回應每列為 `Sheet` 的現場子集（含 `progress`、`inspection_type`、`system`、`zone`、`due_date`、`overdue`、`deficiency`），已完成不再限制 14 天；額外 `header`：`counts`（`{WAITING, INCOMPLETE, DONE}`，供晶片張數，依「我的／全部」範圍、`q`、`floor`、`project_id` 計算）、`floors`（`[{floor, count}]`，供樓層鈕與各樓層張數，套用 `view`、`q`、範圍與專案、不套用自己的 `floor`；位置沒有樓層者合併為 `floor: null`，排最後（畫面「其他」）；排序固定為由下往上：地下層（`B3`、`B2`、`B1`，數字大者在前）→ 地上層（`1F`、`2F`…`10F`，依數字）→ 屋頂（`RF`、`R`、`屋頂`、`PH`）→ 其他字串（自然序）→ 無樓層；「全部」鈕由前端加在最前）、`needs_after_photos`（需補改善後照片的缺失數，供頂端提示；範圍是「我的／全部」、`project_id`、`q` 篩出的單，不受 `view` 與 `floor` 影響）。
 
 ### 單張動作
 
 - `GET /inspection-tasks/{id}`：回 `Sheet` 加 `points[]` 與現行單頁欄位。每個 `points[]` 為 `{point_id, sequence, title, instruction, standard（numeric_standard／text_standard）, measurement_fields: [{field_id, name, field_type（text／number／datetime）, unit, required, time_role}], min_photos, result|null, draft|null, needs_refill, photo_count}`；另有 `actual_inspector`、`proxy_entry`、`started_by_user`、`completed_by_user`。草稿單對工程師以下 404；`points[].draft` 與 `progress.draft_count` 對查閱人員不回。
-- `PATCH`：body 為[可修改欄位](#可修改欄位)的任意子集加 `expected_row_version`；成功回 `Sheet`；版本不符 409 `inspection_task.version_conflict`（帶 `current`）；欄位或狀態不允許 409 `inspection_task.invalid_transition` 或 422 欄位錯誤。
+- `PATCH`：body 為[可修改欄位](#可修改欄位)的任意子集加 `expected_row_version`；成功回 `Sheet`；版本不符 409 `inspection_task.version_conflict`（帶 `current`）；欄位或狀態不允許 409 `inspection_task.invalid_transition` 或 422 欄位錯誤；省略的鍵不動，傳 `null` 代表清空，只適用可空欄位（數量與單位須一起清空），`name`、`system` 與 `BUILD` 的 `zone_id` 傳 `null` 回 422 欄位錯誤。
 - `:dispatch`：body 空或 `{"assignee_id"}`；無指派人 422 `/assignee_id`；非 `DRAFT` 409 `inspection_task.invalid_transition`。
 - `:assign`：body `{"assignee_id": uuid 或 null}`；`COMPLETED`、`CANCELLED` 409；清空只限 `DRAFT`。
 - `:start`：冪等於 `IN_PROGRESS`（重送回目前單，不報錯）。
@@ -736,7 +736,7 @@
 
 **缺失**
 
-- `GET …/deficiencies` → `{"items": [{"id", "result_id", "point_id", "seq", "place_note", "description", "severity", "origin", "state": "OPEN"｜"IMPROVING"｜"IMPROVED", "follow_ups": [{"id", "state", "method", "note", "photos": [photo_id…], "created_by", "created_at"}]}]}`；`state` 由最新改善紀錄推導。
+- `GET …/deficiencies` → `{"items": [{"id", "result_id", "point_id", "seq", "place_note", "description", "severity", "origin", "state": "OPEN"｜"IMPROVING"｜"IMPROVED", "follow_ups": [{"id", "state", "method", "note", "photos": [photo_id…], "created_by", "created_at"}]}]}`；`state` 由最新改善紀錄推導；`follow_ups` 新的在前；每筆缺失另帶 `allowed_actions`（值：`register_improving`、`register_improved`、`add_place`），僅供顯示（R56），結案或封存的專案為空。
 - `POST …/results/{point_id}/deficiencies` body `{"place_note": "東側第 2 跨", "description": "吊架鬆脫"}` → 201；僅 `COMPLETED`、該結果為有效 `FAIL`。
 - `POST …/follow-ups`：
 
@@ -1312,3 +1312,4 @@
 ## 變更紀錄
 
 - 新增本規格，取代 `inspection-planning`（#1302）。
+- 契約 PR（#1303）的澄清：`needs_after_photos` 的範圍、缺失 `follow_ups` 的排序與 `allowed_actions`、PATCH 的 `null` 語意、結案與封存時的 `allowed_actions`。

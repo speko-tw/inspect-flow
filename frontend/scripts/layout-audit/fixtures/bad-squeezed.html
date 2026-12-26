@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <style>
+      body {
+        margin: 16px;
+        font: 16px/1.5 sans-serif;
+      }
+      /* 反例：固定欄寬讓「下一步」這種短句被擠成 3 行，名稱欄卻很寬 */
+      table {
+        table-layout: fixed;
+        width: 900px;
+        border-collapse: collapse;
+      }
+      td,
+      th {
+        padding: 12px 16px;
+        text-align: left;
+        border-bottom: 1px solid #ddd;
+        overflow-wrap: anywhere;
+      }
+      col.name {
+        width: 600px;
+      }
+      col.next {
+        width: 76px;
+      }
+      col.state {
+        width: 140px;
+      }
+    </style>
+  </head>
+  <body>
+    <table>
+      <colgroup>
+        <col class="name" />
+        <col class="state" />
+        <col class="next" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th>分項名稱</th>
+          <th>狀態</th>
+          <th>下一步</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>防振吊架</td>
+          <td>進行中</td>
+          <td>現場還有兩項沒填齊</td>
+        </tr>
+      </tbody>
+    </table>
+  </body>
+</html>

@@ -38,27 +38,27 @@ const STEP_CONTENT: Record<
   add_inspection_items: {
     label: '新增查核項目',
     action: '前往新增查核項目',
-    suffix: '/inspection-items',
+    suffix: '/checklists',
   },
   create_plan: {
     label: '新增第一份查核計畫',
     action: '前往新增查核計畫',
-    suffix: '/planning',
+    suffix: '/sheets/planning',
   },
   create_tasks: {
     label: '建立查核任務',
     action: '前往建立查核任務',
-    suffix: '/planning',
+    suffix: '/sheets/planning',
   },
   dispatch_draft_tasks: {
     label: '完成草稿任務並派出',
     action: '前往完成草稿任務並派出',
-    suffix: '/planning',
+    suffix: '/sheets/planning',
   },
   complete_reinspection: {
     label: '追蹤任務進度',
     action: '前往追蹤任務進度',
-    suffix: '/progress?status=reinspection',
+    suffix: '/sheets?status=reinspection',
   },
   create_report: {
     label: '可以出報告了',
@@ -218,7 +218,7 @@ export default function ProjectHomePage() {
     primary !== 'create_report' &&
     reportStep?.pending === true &&
     summary?.viewer_permission_codes.includes('report.generate') === true
-  const progressFallback = canViewProgress ? '/progress' : '/planning'
+  const progressFallback = canViewProgress ? '/sheets' : '/sheets/planning'
   const currentFeedback = feedback?.projectId === projectId ? feedback : null
   const projectNotice = currentFeedback?.notice ?? ''
   const duplicateProjectCode = currentFeedback?.duplicateProjectCode ?? ''
@@ -349,7 +349,7 @@ export default function ProjectHomePage() {
                         to={`${base}${
                           primary === 'complete_reinspection' &&
                           !canViewProgress
-                            ? '/planning'
+                            ? '/sheets/planning'
                             : STEP_CONTENT[primary].suffix
                         }`}
                       >
@@ -399,7 +399,7 @@ export default function ProjectHomePage() {
                     <div>
                       <dt className="muted-text">草稿任務</dt>
                       <dd>
-                        <Link to={`${base}/progress?status=DRAFT`}>
+                        <Link to={`${base}/sheets?status=DRAFT`}>
                           {summary.task_counts.DRAFT} 件
                         </Link>
                         <span className="project-key-number-detail muted-text">
@@ -417,10 +417,10 @@ export default function ProjectHomePage() {
                       <span className="project-key-number-detail muted-text">
                         {canViewProgress ? (
                           <>
-                            <Link to={`${base}/progress?status=PENDING`}>
+                            <Link to={`${base}/sheets?status=PENDING`}>
                               待開始 {summary.task_counts.PENDING}
                             </Link>{' '}
-                            <Link to={`${base}/progress?status=IN_PROGRESS`}>
+                            <Link to={`${base}/sheets?status=IN_PROGRESS`}>
                               進行中 {summary.task_counts.IN_PROGRESS}
                             </Link>
                           </>
@@ -437,7 +437,7 @@ export default function ProjectHomePage() {
                     <dt className="muted-text">待重查</dt>
                     <dd>
                       {canViewProgress ? (
-                        <Link to={`${base}/progress?status=reinspection`}>
+                        <Link to={`${base}/sheets?status=reinspection`}>
                           {summary.pending_reinspection_task_count} 件
                         </Link>
                       ) : (

@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "project_zone.in_use",
+    "details": {
+      "sheet_count": 10
+    }
+  }
+}

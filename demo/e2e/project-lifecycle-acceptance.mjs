@@ -276,7 +276,7 @@ try {
         await screenshot(`${prefix}-closed-${section}`)
       }
       for (const key of ['B_pending_b', 'B_in_progress']) {
-        await page.goto(`${base}/tasks/${seed.tasks[key]}`)
+        await page.goto(`${base}/sheets/${seed.tasks[key]}`)
         await page.getByText(/專案已結案，查核資料只能查看/).waitFor()
         await page.getByRole('heading', { level: 1 }).waitFor()
         if (key === 'B_in_progress') {
@@ -367,7 +367,7 @@ try {
           }),
         ),
       }
-      if (current.pathname.startsWith('/tasks/')) {
+      if (current.pathname.startsWith('/sheets/')) {
         const taskId = current.pathname.split('/').at(-1)
         const endpoint = `${base}/api/v1/field/inspection-tasks/${taskId}`
         const response = await page.request.get(endpoint)

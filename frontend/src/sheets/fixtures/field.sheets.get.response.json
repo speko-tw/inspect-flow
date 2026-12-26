@@ -1,0 +1,173 @@
+{
+  "id": "6c1f0e0a-0000-4000-8000-000000000065",
+  "project_id": "6c1f0e0a-0000-4000-8000-000000000001",
+  "project_name": "示範廠機電工程",
+  "project_lifecycle_state": "ACTIVE",
+  "name": "避震器",
+  "status": "IN_PROGRESS",
+  "inspection_type": "INTAKE",
+  "system": {
+    "code": "HVAC",
+    "name": "空調系統"
+  },
+  "zone": {
+    "id": "6c1f0e0a-0000-4000-8000-000000000015",
+    "name": "3F 東區",
+    "kind": "ZONE",
+    "floor": "3F",
+    "is_active": true
+  },
+  "location_text": "機房北側",
+  "assignee": {
+    "id": "6c1f0e0a-0000-4000-8000-00000000000b",
+    "name_zh": "王小明"
+  },
+  "dispatched_at": "2026-12-21T02:10:00Z",
+  "completed_at": null,
+  "due_date": "2026-12-31",
+  "overdue": {
+    "is_overdue": false,
+    "days": 0
+  },
+  "progress": {
+    "point_count": 5,
+    "judged_count": 3,
+    "complete_count": 2,
+    "draft_count": 1,
+    "fail_count": 1,
+    "na_count": 0
+  },
+  "deficiency": {
+    "total": 0,
+    "open": 0
+  },
+  "points": [
+    {
+      "point_id": "6c1f0e0a-0000-4000-8000-0000000000c9",
+      "sequence": 1,
+      "title": "吊架間距",
+      "instruction": "以捲尺量",
+      "text_standard": null,
+      "numeric_standard": {
+        "value": "3",
+        "condition": "<=",
+        "unit": "m",
+        "tolerance": null,
+        "range_form": null,
+        "lower_bound": null,
+        "upper_bound": null,
+        "measurement_field_id": "6c1f0e0a-0000-4000-8000-00000000012d"
+      },
+      "measurement_fields": [
+        {
+          "field_id": "6c1f0e0a-0000-4000-8000-00000000012d",
+          "name": "間距",
+          "field_type": "number",
+          "unit": "m",
+          "required": true,
+          "time_role": null
+        },
+        {
+          "field_id": "6c1f0e0a-0000-4000-8000-00000000012e",
+          "name": "量測時間",
+          "field_type": "datetime",
+          "unit": null,
+          "required": false,
+          "time_role": "START"
+        },
+        {
+          "field_id": "6c1f0e0a-0000-4000-8000-00000000012f",
+          "name": "批號",
+          "field_type": "text",
+          "unit": null,
+          "required": true,
+          "time_role": null
+        }
+      ],
+      "min_photos": 1,
+      "result": {
+        "point_id": "6c1f0e0a-0000-4000-8000-0000000000c9",
+        "outcome": "FAIL",
+        "severity": "MODERATE",
+        "comment": "吊架間距超過規定",
+        "na_kind": null,
+        "na_reason": null,
+        "measurements": [
+          {
+            "field_id": "6c1f0e0a-0000-4000-8000-00000000012d",
+            "value": "3.4",
+            "unit": "m"
+          },
+          {
+            "field_id": "6c1f0e0a-0000-4000-8000-00000000012e",
+            "value": "2026-12-22T09:30",
+            "unit": null
+          }
+        ],
+        "revision": 2,
+        "filled_by": {
+          "name_zh": "王小明",
+          "company_name": "示範機電工程有限公司",
+          "department": "工務部",
+          "is_external_collaborator": false
+        },
+        "judged_by": {
+          "name_zh": "王小明",
+          "company_name": "示範機電工程有限公司",
+          "department": "工務部",
+          "is_external_collaborator": false
+        },
+        "updated_at": "2026-12-22T01:30:00Z",
+        "voided_at": null,
+        "void_reason": null,
+        "filled_by_me": true
+      },
+      "draft": null,
+      "needs_refill": false,
+      "photo_count": 2
+    },
+    {
+      "point_id": "6c1f0e0a-0000-4000-8000-0000000000ca",
+      "sequence": 2,
+      "title": "外觀無變形",
+      "instruction": null,
+      "text_standard": {
+        "text": "與送貨單相符"
+      },
+      "numeric_standard": null,
+      "measurement_fields": [],
+      "min_photos": 2,
+      "result": null,
+      "draft": {
+        "point_id": "6c1f0e0a-0000-4000-8000-0000000000cb",
+        "version": 3,
+        "comment": "待廠商補證明文件",
+        "outcome": "FAIL",
+        "severity": null,
+        "na_kind": null,
+        "na_reason": null,
+        "measurements": [
+          {
+            "field_id": "6c1f0e0a-0000-4000-8000-00000000012d",
+            "value": "24"
+          }
+        ],
+        "saved_by": {
+          "id": "6c1f0e0a-0000-4000-8000-00000000000b",
+          "name_zh": "王小明"
+        },
+        "updated_at": "2026-12-22T01:45:00Z"
+      },
+      "needs_refill": true,
+      "photo_count": 0
+    }
+  ],
+  "started_at": "2026-12-22T01:00:00Z",
+  "inspection_date": null,
+  "cancelled": null,
+  "actual_inspector": null,
+  "proxy_entry": false,
+  "allowed_actions": ["fill", "complete"],
+  "row_version": 4,
+  "last_photo": null
+}
