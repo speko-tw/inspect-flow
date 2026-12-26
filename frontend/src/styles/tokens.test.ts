@@ -441,6 +441,30 @@ describe('#1305 clarity contrast', () => {
   )
 
   it.each(themes)(
+    '%s outline badge (待填) differs from the grey-filled ones',
+    (_name, map) => {
+      // 外框標籤：白底（surface）、主文字色、較深的框；灰底的草稿與作廢
+      // 底色不同，黑白下也分得出來。
+      expect(
+        contrastRatio(
+          map['--color-text-primary']!,
+          map['--color-bg-surface']!,
+        ),
+      ).toBeGreaterThanOrEqual(4.5)
+      expect(
+        contrastRatio(
+          map['--color-border-strong']!,
+          map['--color-bg-surface']!,
+        ),
+        'outline border on surface',
+      ).toBeGreaterThanOrEqual(3)
+      expect(map['--color-status-neutral-bg']).not.toBe(
+        map['--color-bg-surface'],
+      )
+    },
+  )
+
+  it.each(themes)(
     '%s judge colors (pass, fail, na) read as text and as frame',
     (_name, map) => {
       for (const status of ['success', 'danger', 'neutral']) {

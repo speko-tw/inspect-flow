@@ -197,6 +197,54 @@ function renderResults(
 afterEach(() => vi.unstubAllGlobals())
 
 describe('現場逐項結果', () => {
+  it('進行中的填寫清單是表單：電腦版底列固定在視窗底部，已完成時沒有底列', async () => {
+    renderResults(task)
+    const bar = await screen.findByRole('group', { name: '作答操作' })
+    // 長清單的「檢查並完成」要在首屏內，不能落到清單最後（#1305）。
+    expect(bar).toHaveAttribute('data-desktop-sticky', 'true')
+    expect(
+      within(bar).getByRole('button', { name: /檢查並完成/ }),
+    ).toBeInTheDocument()
+  })
+
+  it('已完成的結果清單是檢視頁，沒有固定底列', async () => {
+    renderResults(
+      { ...task, status: 'COMPLETED' } as FieldTaskDetail,
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).endsWith('/workflow-summary')
+          ? Response.json({ viewer_permission_codes: [] })
+          : Response.json({
+              ...table,
+              items: [
+                {
+                  ...table.items[0],
+                  points: [
+                    {
+                      ...table.items[0].points[0],
+                      result: {
+                        point_id: 'point-1',
+                        outcome: 'PASS',
+                        severity: null,
+                        comment: null,
+                        na_reason: null,
+                        measurements: [],
+                        revision: 1,
+                        recorded_by: { name_zh: '示範人員', is_me: true },
+                        updated_at: '2026-12-01T00:00:00Z',
+                      },
+                    },
+                  ],
+                },
+              ],
+            }),
+      ),
+    )
+    await screen.findByRole('button', { name: /^查看結果，項次 \d+：/ })
+    expect(
+      screen.queryByRole('group', { name: '作答操作' }),
+    ).not.toBeInTheDocument()
+  })
+
   it('作答與總覽管理畫面只回報目前照片範圍', async () => {
     const onPhotoScopeChange = vi.fn()
     const onPhotoHostChange = vi.fn()
