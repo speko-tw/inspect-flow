@@ -66,7 +66,7 @@ export function SheetAnswerForm({
                 }
               />
               {field.field_type === 'number' && (
-                <small>
+                <small className="sheet-measurement-help">
                   填現場實測值{field.unit ? `，單位為 ${field.unit}` : ''}
                   ；判定由你自己選。
                 </small>

@@ -652,7 +652,7 @@ function FailedUploads() {
                 <div className={styles.uploadActions}>
                   {entry.status === 'failed' && (
                     <Button onClick={() => failed.resend(entry.localId)}>
-                      重試
+                      再試一次
                     </Button>
                   )}
                   <Button onClick={() => setConfirming(entry.localId)}>

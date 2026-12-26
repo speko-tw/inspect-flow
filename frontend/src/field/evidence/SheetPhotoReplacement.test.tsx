@@ -72,7 +72,7 @@ describe('完成後換照片', () => {
       target: { value: '更清楚的近照' },
     })
     fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
-    await screen.findByText('換照片失敗，請重試；這次更正不會重複建立。')
+    await screen.findByText('換照片失敗，請再試一次；不會重複建立這次更正。')
     fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
     await waitFor(() => expect(saved).toHaveBeenCalledOnce())
     const calls = vi.mocked(replaceFieldPhoto).mock.calls

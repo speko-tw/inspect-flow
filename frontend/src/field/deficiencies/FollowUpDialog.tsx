@@ -161,7 +161,7 @@ export function FollowUpDialog({
         <p className="deficiency-description">{deficiency.description}</p>
         {draft.error && <Notice variant="error">{draft.error}</Notice>}
         {draft.attempt && !draft.pending && (
-          <p>請先重試確認登記結果，再登記新的處置。</p>
+          <p>請先再按「確認登記」，再登記新的處置。</p>
         )}
         <fieldset
           disabled={locked}

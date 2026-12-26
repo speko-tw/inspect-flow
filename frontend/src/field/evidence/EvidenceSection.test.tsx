@@ -946,7 +946,7 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10)
     })
-    expect(screen.getByText(/自動重試中 1／3/)).toBeInTheDocument()
+    expect(screen.getByText(/正在重新上傳 1／3/)).toBeInTheDocument()
     await act(async () => {
       await vi.advanceTimersByTimeAsync(9000)
     })
@@ -1018,7 +1018,7 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
     expect(scroll.mock.contexts).toContain(notice)
     expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
     expect(screen.queryByText(/照片已加入上傳/)).toBeNull()
-    fireEvent.click(within(notice).getByRole('button', { name: '前往重試' }))
+    fireEvent.click(within(notice).getByRole('button', { name: '重新上傳' }))
     const retry = screen.getByRole('button', { name: '手動重送' })
     expect(retry).toHaveFocus()
     expect(scroll.mock.contexts).toContain(retry.closest('li'))
@@ -1047,7 +1047,7 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
       photoHost,
     })
     const notice = within(photoHost).getByRole('alert')
-    fireEvent.click(within(notice).getByRole('button', { name: '前往重試' }))
+    fireEvent.click(within(notice).getByRole('button', { name: '重新上傳' }))
     expect(
       within(photoHost).getByRole('button', { name: '手動重送' }),
     ).toHaveFocus()
@@ -1130,7 +1130,7 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
       }),
     )
     expect(screen.getByRole('button', { name: '捨棄這張照片' })).toHaveFocus()
-    expect(screen.queryByRole('button', { name: '前往重試' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '重新上傳' })).toBeNull()
   })
 
   it.each([
@@ -2500,7 +2500,7 @@ describe('#1006 上傳歸屬與重試範圍', () => {
       const alert = screen.getByRole('alert')
       fireEvent.click(
         within(alert).getByRole('button', {
-          name: '前往重試',
+          name: '重新上傳',
         }),
       )
       expect(

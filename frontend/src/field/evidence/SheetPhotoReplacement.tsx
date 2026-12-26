@@ -43,7 +43,7 @@ export function SheetPhotoReplacement({
       await replaceFieldPhoto(sheetId, photo.id, pending.current)
       onSaved()
     } catch {
-      setError('換照片失敗，請重試；這次更正不會重複建立。')
+      setError('換照片失敗，請再試一次；不會重複建立這次更正。')
     } finally {
       setBusy(false)
     }

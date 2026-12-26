@@ -219,7 +219,7 @@ export function useSheetFlow(id: string, ownerId: string) {
         }
         if (cause.code?.includes('conflict')) {
           setConflict(true)
-          setError('內容已被其他人修改。你的輸入仍保留，請先核對最新版本。')
+          setError('內容剛被其他人改過。你填的內容還在，請先看過目前內容。')
         } else {
           setError('查驗單或專案目前無法修改。輸入仍保留，請聯絡專案經理。')
         }
@@ -305,7 +305,7 @@ export function useSheetFlow(id: string, ownerId: string) {
     }
     if (edit && versionMismatch) {
       setConflict(true)
-      setError('內容已被其他人修改。你的輸入仍保留，請先核對最新版本。')
+      setError('內容剛被其他人改過。你填的內容還在，請先看過目前內容。')
       return false
     }
     const promoteDraft =
@@ -504,7 +504,7 @@ export function useSheetFlow(id: string, ownerId: string) {
       if (cause instanceof HttpError && cause.status === 409) {
         await reload()
         setDraftConflictPointId(pointId)
-        setError('內容又有變動，請比對最新版本後再選一次。')
+        setError('內容又變了，請再看一次並重新選擇。')
         return
       }
       throw cause
@@ -567,7 +567,7 @@ export function useSheetFlow(id: string, ownerId: string) {
       replaceEdits(next)
       setConflict(false)
       setError('')
-      setNotice('已載入最新版本。你的輸入仍保留，請核對後再儲存。')
+      setNotice('已讀取目前內容。你填的內容還在，請看過後再送出。')
     }
   }
 

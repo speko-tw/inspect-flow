@@ -52,7 +52,7 @@ it('409 重讀最新版本後保留輸入，以新版本重送', async () => {
     points: [{ ...point, result: { ...resultFor('15'), revision: 4 } }],
   })
   fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
-  await screen.findByText(/內容已變動，已載入最新版本/)
+  await screen.findByText(/內容已變動，已讀取目前內容/)
   expect(input).toHaveValue('20')
   expect(screen.getByLabelText(/更正原因/)).toHaveValue('DEMO 修正')
   fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
@@ -89,7 +89,7 @@ it('關閉後重開會重讀版本，日期時間使用 datetime-local', async (
     },
   ])
   render(<RouterProvider router={router} />)
-  await screen.findByText(/內容已變動，已載入最新版本/)
+  await screen.findByText(/內容已變動，已讀取目前內容/)
   const input = screen.getByLabelText(/長度/)
   expect(input).toHaveAttribute('type', 'datetime-local')
   fireEvent.change(input, { target: { value: '2026-12-27T10:00' } })

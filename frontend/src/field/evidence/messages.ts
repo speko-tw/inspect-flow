@@ -19,7 +19,7 @@ const CODE_MESSAGES: Record<string, string> = {
   'inspection_plan.archived':
     '所屬計畫已封存，照片只能查看，無法新增、修改或刪除。',
   'evidence.idempotency_conflict':
-    '這張照片的上傳內容有衝突。請捨棄後重新拍攝。',
+    '這張照片和先前送出的內容不一樣。請刪除後重新拍攝。',
   'evidence.photo_deleted': '這張照片已被刪除。',
   'evidence.photo_locked': '這張照片已被鎖定，不能修改或刪除。',
   'permission.denied':

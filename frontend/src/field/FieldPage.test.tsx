@@ -777,9 +777,9 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
       within(panel).getAllByRole('button', { name: '捨棄' }),
     ).toHaveLength(2)
     expect(
-      within(panel).getAllByRole('button', { name: '重試' }),
+      within(panel).getAllByRole('button', { name: '再試一次' }),
     ).toHaveLength(1)
-    fireEvent.click(within(panel).getByRole('button', { name: '重試' }))
+    fireEvent.click(within(panel).getByRole('button', { name: '再試一次' }))
     expect(uploads.resend).toHaveBeenCalledWith('network')
     fireEvent.click(within(panel).getAllByRole('button', { name: '捨棄' })[0])
     expect(uploads.abandon).not.toHaveBeenCalled()

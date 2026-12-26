@@ -13,7 +13,7 @@ function statusText(entry: QueuedUpload): string {
     return '系統維護中，照片已暫存在這個畫面，恢復後會自動繼續上傳。'
   }
   if (entry.status === 'retrying') {
-    return `網路不穩，自動重試中 ${entry.retry}／${MAX_AUTO_RETRIES}…`
+    return `網路不穩，正在重新上傳 ${entry.retry}／${MAX_AUTO_RETRIES}…`
   }
   return entry.message
 }

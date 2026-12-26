@@ -666,7 +666,7 @@ export default function EvidenceSection({
               </p>
               <Button onClick={goToFailedUpload} type="button">
                 {failedUpload.status === 'failed'
-                  ? '前往重試'
+                  ? '重新上傳'
                   : '查看失敗照片'}
               </Button>
             </Notice>
@@ -713,7 +713,7 @@ export default function EvidenceSection({
               </p>
               <Button onClick={goToFailedUpload} type="button">
                 {failedUpload.status === 'failed'
-                  ? '前往重試'
+                  ? '重新上傳'
                   : '查看失敗照片'}
               </Button>
             </Notice>
@@ -998,7 +998,7 @@ export default function EvidenceSection({
                 : '請到下方查看原因，捨棄後重新拍攝或改選照片。'}
             </p>
             <Button onClick={goToFailedUpload} type="button">
-              {failedUpload.status === 'failed' ? '前往重試' : '查看失敗照片'}
+              {failedUpload.status === 'failed' ? '重新上傳' : '查看失敗照片'}
             </Button>
           </Notice>
         ) : (

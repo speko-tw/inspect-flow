@@ -150,7 +150,7 @@ function TabContent({
         <EmptyState
           kind="error"
           subject="缺失與處置"
-          description="請稍後重試；尚未送出的處置內容仍保留。"
+          description="請稍後再試一次；尚未送出的處置內容仍保留。"
           action={{
             label: '重新載入',
             onClick: () => {

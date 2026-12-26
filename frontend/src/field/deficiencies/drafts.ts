@@ -159,7 +159,7 @@ export async function registerDraft(
         ? '登入已過期，輸入已保留。重新登入後按「確認登記」。'
         : rejected
           ? '未能登記，輸入已保留。請確認權限與欄位後再試。'
-          : '尚未確認登記結果，輸入已保留。請按「確認登記」重試。'
+          : '尚未確認登記結果，輸入已保留。請再按「確認登記」。'
     drafts.set(key, {
       ...before,
       attempt: rejected ? undefined : attempt,

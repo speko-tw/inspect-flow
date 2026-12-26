@@ -425,14 +425,22 @@ describe('T32 現場逐項流程', () => {
     await act(() => router.navigate('/elsewhere'))
     await act(() => router.navigate('/sheets/sheet-1/fill/point-1'))
     fireEvent.click(await screen.findByRole('button', { name: '下一項' }))
-    expect(await screen.findByText(/DEMO 同事 剛才改過這一項/)).toBeVisible()
-    const comparison = screen.getByRole('group', { name: '內容比對' })
+    expect(await screen.findByText(/DEMO 同事剛才改過這一項/)).toBeVisible()
+    const comparison = screen.getByRole('group', { name: '兩份填寫內容' })
     expect(comparison).toHaveTextContent('20')
     expect(comparison).toHaveTextContent('12')
+    expect(comparison).toHaveTextContent('其他都一樣：符合')
+    expect(
+      [...comparison.querySelectorAll('strong')].map(
+        (node) => node.textContent,
+      ),
+    ).toEqual(['長度 20 mm', '長度 12 mm'])
+    expect(comparison).toHaveTextContent('DEMO 同事填的（已送出）')
+    expect(comparison).toHaveTextContent('你剛才填的（還沒送出）')
     expect(snapshot.points[0]!.result).toEqual(otherResult)
     expect(writeResult).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByRole('button', { name: '採用目前已存結果' }))
+    fireEvent.click(screen.getByRole('button', { name: '用DEMO 同事的' }))
     await waitFor(() =>
       expect(removeDraft).toHaveBeenCalledWith('sheet-1', 'point-1'),
     )
@@ -493,14 +501,16 @@ describe('T32 現場逐項流程', () => {
       expect(input).toHaveValue('12')
       fireEvent.change(input, { target: { value: '13' } })
       fireEvent.click(screen.getByRole('button', { name: '下一項' }))
-      const comparison = await screen.findByRole('group', { name: '內容比對' })
+      const comparison = await screen.findByRole('group', {
+        name: '兩份填寫內容',
+      })
       expect(comparison).toHaveTextContent('20')
       expect(comparison).toHaveTextContent('13')
       expect(put).not.toHaveBeenCalled()
 
       fireEvent.click(
         screen.getByRole('button', {
-          name: choice === 'result' ? '採用目前已存結果' : '採用草稿',
+          name: choice === 'result' ? '用DEMO 同事的' : '用我填的',
         }),
       )
       if (choice === 'result') {
@@ -847,14 +857,14 @@ describe('T32 現場逐項流程', () => {
     await waitFor(() => expect(fieldApi.get).toHaveBeenCalledTimes(2))
     expect(input).toHaveValue('20')
     fireEvent.click(screen.getByRole('button', { name: '下一項' }))
-    await screen.findByText(/內容已被其他人修改/)
+    await screen.findByText(/內容剛被其他人改過/)
     expect(put).not.toHaveBeenCalled()
     fireEvent.click(
-      screen.getByRole('button', { name: '載入最新版本，保留我的輸入' }),
+      screen.getByRole('button', { name: '重新讀取內容，保留我的輸入' }),
     )
-    await screen.findByText(/已載入最新版本/)
+    await screen.findByText(/已讀取目前內容/)
     fireEvent.click(screen.getByRole('button', { name: '下一項' }))
-    await screen.findByText(/內容已被其他人修改/)
+    await screen.findByText(/內容剛被其他人改過/)
     expect(put).not.toHaveBeenCalled()
   })
   it('版本衝突重讀後保留原始版本基準與新輸入', async () => {
@@ -868,18 +878,18 @@ describe('T32 現場逐項流程', () => {
     fireEvent.change(input, { target: { value: '20' } })
     fireEvent.click(screen.getByRole('radio', { name: '符合' }))
     fireEvent.click(screen.getByRole('button', { name: '下一項' }))
-    await screen.findByText(/內容已被其他人修改/)
+    await screen.findByText(/內容剛被其他人改過/)
     snapshot.points[0]!.result = { ...resultFor('15'), revision: 4 }
     fireEvent.click(
-      screen.getByRole('button', { name: '載入最新版本，保留我的輸入' }),
+      screen.getByRole('button', { name: '重新讀取內容，保留我的輸入' }),
     )
-    await screen.findByText(/已載入最新版本/)
+    await screen.findByText(/已讀取目前內容/)
     expect(input).toHaveValue('20')
     put.mockRejectedValueOnce(
       new SheetsApiError(409, 'inspection_result.revision_conflict'),
     )
     fireEvent.click(screen.getByRole('button', { name: '下一項' }))
-    await screen.findByText(/內容已被其他人修改/)
+    await screen.findByText(/內容剛被其他人改過/)
     expect(put.mock.calls.at(-1)?.[2].expected_revision).toBeNull()
     expect(input).toHaveValue('20')
     expect(screen.queryByRole('heading', { name: '第二項' })).toBeNull()
@@ -1413,11 +1423,11 @@ it('結果逾時後重讀確認成功，下一次編輯改用新版本', async (
     new SheetsApiError(409, 'inspection_result.revision_conflict'),
   )
   fireEvent.click(screen.getByRole('button', { name: '下一項' }))
-  await screen.findByText(/內容已被其他人修改/)
+  await screen.findByText(/內容剛被其他人改過/)
   fireEvent.click(
-    screen.getByRole('button', { name: '載入最新版本，保留我的輸入' }),
+    screen.getByRole('button', { name: '重新讀取內容，保留我的輸入' }),
   )
-  await screen.findByText(/已載入最新版本/)
+  await screen.findByText(/已讀取目前內容/)
   fireEvent.click(screen.getByRole('button', { name: '下一項' }))
   await screen.findByRole('heading', { name: '第二項' })
   expect(put).toHaveBeenCalledTimes(2)
@@ -1508,7 +1518,7 @@ it('重建帶回的舊版本不能蓋掉其他人剛存的內容', async () => {
     '20',
   )
   fireEvent.click(screen.getByRole('button', { name: '下一項' }))
-  expect(await screen.findByText(/內容已被其他人修改/)).toBeVisible()
+  expect(await screen.findByText(/內容剛被其他人改過/)).toBeVisible()
   expect(put).not.toHaveBeenCalled()
 })
 

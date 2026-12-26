@@ -78,14 +78,16 @@ export function SheetPointCorrection({
           setRevision(current.result.revision)
           if (current.result.revision !== result.revision) {
             setComparison(current.result)
-            setError('內容已變動，已載入最新版本。請核對後再確認更正。')
+            setError('內容已變動，已讀取目前內容。請看過後再確認更正。')
           }
         }
       })
       .catch(() => {
         if (active) {
           setRefreshRequired(true)
-          setError('最新版本讀取失敗，請再按確認更正以重讀；輸入仍保留。')
+          setError(
+            '讀取目前內容失敗。請再按確認更正重新讀取；你填的內容還在。',
+          )
         }
       })
       .finally(() => {
@@ -124,7 +126,7 @@ export function SheetPointCorrection({
           onSaved()
           return
         }
-        setError('已載入最新版本，你的輸入仍保留。請核對後再確認更正。')
+        setError('已讀取目前內容，你填的內容還在。請看過後再確認更正。')
         return
       }
       await withFieldDeadline(
@@ -148,11 +150,11 @@ export function SheetPointCorrection({
         try {
           await refreshRevision()
           setError(
-            '內容已變動，已載入最新版本。你的輸入仍保留，請核對後再確認更正。',
+            '內容已變動，已讀取目前內容。你填的內容還在，請看過後再確認更正。',
           )
         } catch {
           setError(
-            '內容已變動，但最新版本讀取失敗。輸入仍保留，請再按確認更正以重讀。',
+            '內容已變動，但目前內容讀取失敗。你填的內容還在，請再按確認更正重新讀取。',
           )
         }
       } else {
@@ -212,7 +214,7 @@ export function SheetPointCorrection({
             {error && <Notice variant="error">{error}</Notice>}
             {comparison && (
               <Notice autoReveal={false}>
-                最新版本：
+                目前內容：
                 {comparison.measurements
                   .map((m) => {
                     const name =
