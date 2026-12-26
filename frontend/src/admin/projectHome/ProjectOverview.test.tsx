@@ -7,7 +7,15 @@ import type { WorkflowSummary } from './api'
 import ProjectOverview from './ProjectOverview'
 
 function show(change: Partial<WorkflowSummary> = {}) {
-  const summary = { ...structuredClone(fixture), ...change } as WorkflowSummary
+  const summary = {
+    ...structuredClone(fixture),
+    viewer_permission_codes: [
+      'project.read',
+      'inspection_result.read',
+      'inspection_task.create',
+    ],
+    ...change,
+  } as WorkflowSummary
   render(
     <DataMemoryRouter>
       <ProjectOverview summary={summary} projectId="demo" />
@@ -17,6 +25,76 @@ function show(change: Partial<WorkflowSummary> = {}) {
 }
 
 describe('SHT 概況', () => {
+  it('只有作廢單的零值格顯示破折號且不能點', () => {
+    const matrix = structuredClone(fixture.matrix) as NonNullable<
+      WorkflowSummary['matrix']
+    >
+    matrix.rows[0].cells.INTAKE = {
+      done: 0,
+      total: 0,
+      deficiency_open: 0,
+      draft: null,
+    }
+    show({ matrix })
+    const table = screen.getByRole('table', { name: '系統與類型進度' })
+    expect(
+      within(table).queryByRole('link', { name: /^空調系統 進料/ }),
+    ).toBeNull()
+    expect(
+      within(table).getByRole('img', { name: '空調系統沒有進料查驗單' }),
+    ).toBeVisible()
+  })
+
+  it('路由參數的特殊字元經共用路由編碼', () => {
+    render(
+      <DataMemoryRouter>
+        <ProjectOverview
+          summary={structuredClone(fixture) as WorkflowSummary}
+          projectId="demo/a b"
+        />
+      </DataMemoryRouter>,
+    )
+    expect(screen.getByRole('link', { name: '進貨數量統計' })).toHaveAttribute(
+      'href',
+      '/projects/demo%2Fa%20b/intake-quantities',
+    )
+  })
+
+  it('缺少報告讀取權限時不顯示報告卡', () => {
+    show({ viewer_permission_codes: ['inspection_task.read'] })
+    expect(screen.queryByRole('heading', { name: '報告' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '前往報告' })).toBeNull()
+  })
+
+  it('非空低角色沒有寫入入口，矩陣不透露草稿', () => {
+    const matrix = structuredClone(fixture.matrix)
+    for (const row of matrix.rows)
+      for (const cell of Object.values(row.cells)) if (cell) cell.draft = 0
+    show({
+      matrix: matrix as WorkflowSummary['matrix'],
+      can_update_companies: false,
+      can_view_intake_quantities: false,
+      viewer_permission_codes: [
+        'inspection_task.read',
+        'inspection_result.read',
+      ],
+    })
+    expect(screen.queryByText(/草稿/)).toBeNull()
+    for (const name of ['＋ 開查驗單', '修改專案', '位置管理', '批次管理'])
+      expect(screen.queryByRole('link', { name })).toBeNull()
+  })
+
+  it.each(['CLOSED', 'ARCHIVED'] as const)('%s 仍可閱讀報告卡', (state) => {
+    show({
+      project: { ...fixture.project, lifecycle_state: state },
+      viewer_permission_codes: ['inspection_result.read'],
+    })
+    expect(screen.getByRole('link', { name: '前往報告' })).toBeVisible()
+    expect(screen.getByText(/最近核發/)).toHaveTextContent(
+      'DEMO-RPT-001（2026-12-23）',
+    )
+  })
+
   it('R83 五卡的數字與清單條件直接來自摘要', () => {
     const summary = show()
     const panel = screen.getByRole('list', { name: '專案進度摘要' })
@@ -75,6 +153,7 @@ describe('SHT 概況', () => {
 
   it('AC84 空專案只呈現三步，完成步驟打勾且低角色沒有開單鈕', () => {
     show({
+      viewer_permission_codes: ['inspection_task.read'],
       onboarding: {
         has_members: true,
         has_checklists: false,

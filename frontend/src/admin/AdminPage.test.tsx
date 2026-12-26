@@ -26,6 +26,27 @@ import {
 
 beforeAll(preloadLazyRoutes)
 
+it('Admin 進貨統計只有專案的一個 h1', async () => {
+  const summary = (
+    await import('../sheets/fixtures/summary.get.response.json')
+  ).default
+  const quantities = (
+    await import('../sheets/fixtures/intake_quantities.get.response.json')
+  ).default
+  const fetchMock = managementFetch()
+  const original = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation(async (input, init) => {
+    if (String(input).endsWith('/workflow-summary'))
+      return Response.json(summary)
+    if (String(input).endsWith('/intake-quantities'))
+      return Response.json(quantities)
+    return original(input, init)
+  })
+  renderAdmin('/projects/demo/intake-quantities')
+  await screen.findByRole('table', { name: '材料進貨數量' })
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+})
+
 const company: Company = {
   id: 'company-1',
   name: '示範公司',

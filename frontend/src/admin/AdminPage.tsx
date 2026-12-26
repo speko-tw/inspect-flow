@@ -72,6 +72,7 @@ const DashboardPage = lazy(() => import('./dashboard/DashboardPage'))
 const DashboardTaskPage = lazy(() => import('./dashboard/DashboardTaskPage'))
 
 const PROJECT_PAGE_ROUTES = [
+  ROUTES.projectIntakeQuantities,
   ROUTES.projectHome,
   ROUTES.projectEdit,
   ROUTES.projectMembers,

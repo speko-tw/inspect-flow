@@ -21,7 +21,7 @@ import { canViewIndoorSections } from './permissions'
 import { useCompanyRoles } from '../projects/useCompanyRoles'
 
 /**
- * 依 ADM-R16、IP-R30（流程摘要）呈現下一步與可見的關鍵數字。
+ * 依 SHT-R83～R85 呈現五卡、進度矩陣、報告與開始使用步驟。
  * 純現場權限者導向自身落點，拒絕或不存在的專案不顯示空首頁。
  */
 export default function ProjectHomePage() {

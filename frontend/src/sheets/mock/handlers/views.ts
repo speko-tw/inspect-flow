@@ -339,7 +339,7 @@ export const views = {
         onboarding: {
           has_members: activeMembers.length > 1,
           has_checklists: world.checklists.length > 0,
-          has_sheets: world.sheets.length > 0,
+          has_sheets: all.length > 0,
         },
       },
     }

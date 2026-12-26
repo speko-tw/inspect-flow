@@ -1,5 +1,7 @@
 import { Link } from 'react-router'
 
+import { PLANNED_ROUTES, ROUTES, routePath } from '../../routes'
+
 import {
   BottomBar,
   Card,
@@ -24,7 +26,10 @@ export function sheetListPath(
   projectId: string,
   filters: Record<string, string>,
 ): string {
-  return `/projects/${projectId}/sheets?${new URLSearchParams(filters)}`
+  return (
+    `${routePath(ROUTES.projectProgress, { projectId })}?` +
+    new URLSearchParams(filters)
+  )
 }
 
 /** SHT-R84：共用矩陣保留草稿並沿用摘要提供的完成數。 */
@@ -53,7 +58,10 @@ function OverviewMatrix({
               const cell = row.cells[key]
               return [
                 key,
-                cell
+                cell &&
+                (cell.total > 0 ||
+                  (cell.draft ?? 0) > 0 ||
+                  cell.deficiency_open > 0)
                   ? {
                       done: cell.done,
                       total: cell.total,
@@ -84,7 +92,9 @@ export default function ProjectOverview({
   summary: WorkflowSummary
   projectId: string
 }) {
-  const base = `/projects/${projectId}`
+  const params = { projectId }
+  const base = routePath(ROUTES.projectHome, params)
+  const newSheetPath = routePath(PLANNED_ROUTES.projectSheetNew, params)
   const codes = summary.viewer_permission_codes
   const active = (summary.project.lifecycle_state ?? 'ACTIVE') === 'ACTIVE'
   const canCreate = canOpenSheet(codes, summary.project.lifecycle_state)
@@ -99,7 +109,7 @@ export default function ProjectOverview({
         ? 1
         : 2
   const newSheet = (
-    <Link className="btn btn-primary" to={`${base}/sheets/new`}>
+    <Link className="btn btn-primary" to={newSheetPath}>
       ＋ 開查驗單
     </Link>
   )
@@ -134,23 +144,29 @@ export default function ProjectOverview({
             <Link
               className="btn"
               state={{ returnTo: base }}
-              to={`${base}/edit`}
+              to={routePath(ROUTES.projectEdit, params)}
             >
               {active ? '修改專案' : '修改相關公司'}
             </Link>
           )}
         {active && codes.includes('project_zone.manage') && (
-          <Link className="btn" to={`${base}/zones`}>
+          <Link className="btn" to={routePath(ROUTES.projectZones, params)}>
             位置管理
           </Link>
         )}
         {active && codes.includes('inspection_task.create') && (
-          <Link className="btn" to={`${base}/batches`}>
+          <Link
+            className="btn"
+            to={routePath(PLANNED_ROUTES.projectBatches, params)}
+          >
             批次管理
           </Link>
         )}
         {summary.can_view_intake_quantities && (
-          <Link className="btn" to={`${base}/intake-quantities`}>
+          <Link
+            className="btn"
+            to={routePath(ROUTES.projectIntakeQuantities, params)}
+          >
             進貨數量統計
           </Link>
         )}
@@ -174,7 +190,10 @@ export default function ProjectOverview({
               <p className="overview-step-hint">
                 先把現場與內業的人加進專案。
               </p>
-              <Link className="btn" to={`${base}/members`}>
+              <Link
+                className="btn"
+                to={routePath(ROUTES.projectMembers, params)}
+              >
                 到成員頁
               </Link>
             </li>
@@ -184,7 +203,10 @@ export default function ProjectOverview({
                 <small className="overview-current-label">目前這一步</small>
               )}
               <p className="overview-step-hint">從範本庫挑，或自己建。</p>
-              <Link className="btn" to={`${base}/checklists`}>
+              <Link
+                className="btn"
+                to={routePath(ROUTES.projectItems, params)}
+              >
                 準備檢查表
               </Link>
             </li>
@@ -199,7 +221,7 @@ export default function ProjectOverview({
               {canCreate ? (
                 <Link
                   className="btn btn-primary overview-first-sheet"
-                  to={`${base}/sheets/new`}
+                  to={newSheetPath}
                 >
                   ＋ 開第一張查驗單
                 </Link>
@@ -261,7 +283,10 @@ export default function ProjectOverview({
           <Card className="overview-reports">
             <div className="overview-report-heading">
               <h3 id="overview-reports">報告</h3>
-              <Link className="btn" to={`${base}/reports`}>
+              <Link
+                className="btn"
+                to={routePath(ROUTES.projectReports, params)}
+              >
                 前往報告
               </Link>
             </div>
@@ -297,7 +322,7 @@ export default function ProjectOverview({
       )}
       {canCreate && (
         <BottomBar className="overview-mobile-action" aria-label="開查驗單">
-          <Link className="btn btn-primary" to={`${base}/sheets/new`}>
+          <Link className="btn btn-primary" to={newSheetPath}>
             {empty ? '＋ 開第一張查驗單' : '＋ 開查驗單'}
           </Link>
         </BottomBar>

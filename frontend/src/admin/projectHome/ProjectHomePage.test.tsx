@@ -65,7 +65,7 @@ function summary(overrides: Partial<WorkflowSummary> = {}): WorkflowSummary {
     member_count: 2,
     inspection_item_count: 3,
     zone_count: 1,
-    plan_count: 1,
+
     task_counts: {
       DRAFT: 4,
       PENDING: 2,
@@ -74,17 +74,10 @@ function summary(overrides: Partial<WorkflowSummary> = {}): WorkflowSummary {
       CANCELLED: 0,
     },
     pending_reinspection_task_count: 1,
-    next_steps: [
-      { code: 'add_members', count: 2, pending: false },
-      { code: 'add_inspection_items', count: 3, pending: false },
-      { code: 'create_plan', count: 1, pending: false },
-      { code: 'dispatch_draft_tasks', count: 4, pending: true },
-      { code: 'complete_reinspection', count: 1, pending: true },
-    ],
-    primary_step: 'dispatch_draft_tasks',
+
     task_counts_visible: true,
     can_apply_templates: false,
-    draft_tasks_missing_assignee: 2,
+
     viewer_permission_codes: [
       'project_member.manage',
       'project_inspection_item.edit',

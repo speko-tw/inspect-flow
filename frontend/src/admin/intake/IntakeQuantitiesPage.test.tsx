@@ -66,6 +66,27 @@ beforeEach(() => {
 })
 
 describe('SHT 進貨數量統計', () => {
+  it('摘要尚未確認時只顯示權限確認，不閃現專案框架', async () => {
+    let resolve!: (value: typeof summary) => void
+    mocks.summary.mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      }),
+    )
+    show('', 'inspector')
+    expect(screen.getByRole('status')).toHaveTextContent('正在確認專案權限')
+    expect(screen.queryByRole('heading')).toBeNull()
+    expect(screen.queryByText('篩選材料與進場日')).toBeNull()
+    expect(screen.queryByRole('navigation', { name: '專案區段' })).toBeNull()
+    await act(async () =>
+      resolve({ ...summary, can_view_intake_quantities: false }),
+    )
+    expect(
+      await screen.findByRole('heading', { name: '無權限' }),
+    ).toBeVisible()
+    expect(mocks.quantities).not.toHaveBeenCalled()
+  })
+
   it.each(['manager', 'viewer', 'admin'])(
     'AC105 %s 的能力 true 可以讀取，保留十進位字串',
     async (role) => {
@@ -133,6 +154,7 @@ describe('SHT 進貨數量統計', () => {
   it('篩選同步網址、送出 q 與進場日期，清除後重新查詢', async () => {
     show()
     await screen.findByRole('table')
+    const heading = screen.getByRole('heading', { name: '進貨數量統計' })
     fireEvent.click(screen.getByText('篩選材料與進場日'))
     fireEvent.change(screen.getByLabelText('材料名稱'), {
       target: { value: ' 水管 ' },
@@ -151,6 +173,9 @@ describe('SHT 進貨數量統計', () => {
         arrival_to: '2026-12-25',
       }),
     )
+    expect(mocks.summary).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('heading', { name: '進貨數量統計' })).toBe(heading)
+    expect(screen.getByLabelText('材料名稱')).toHaveValue('水管')
     fireEvent.click(screen.getByRole('link', { name: '清除條件' }))
     await waitFor(() =>
       expect(mocks.quantities).toHaveBeenLastCalledWith('demo', {
@@ -159,6 +184,9 @@ describe('SHT 進貨數量統計', () => {
         arrival_to: undefined,
       }),
     )
+    expect(screen.getByLabelText('材料名稱')).toHaveValue('')
+    expect(screen.getByLabelText('進場日從')).toHaveValue('')
+    expect(mocks.summary).toHaveBeenCalledTimes(1)
   })
 
   it('反向日期就近回饋，不送出錯誤條件', async () => {
@@ -205,8 +233,9 @@ describe('SHT 進貨數量統計', () => {
       }),
     )
     show()
-    expect(screen.getByRole('status')).toHaveTextContent('載入中')
+    expect(screen.getByRole('status')).toHaveTextContent('正在確認專案權限')
     await waitFor(() => expect(mocks.quantities).toHaveBeenCalled())
+    expect(screen.getByRole('status')).toHaveTextContent('載入中')
     await act(async () => {
       reject(new Error('network'))
     })

@@ -25,8 +25,7 @@ import IntakeDetails from './IntakeDetails'
 /** SHT-R105：入口與直接網址都依同一個伺服器能力，不套用角色的向上包含。 */
 export default function IntakeQuantitiesPage() {
   const { projectId = '' } = useParams()
-  const location = useLocation()
-  return <IntakePage key={`${projectId}:${location.search}`} />
+  return <IntakePage key={projectId} />
 }
 
 function IntakePage() {
@@ -38,40 +37,53 @@ function IntakePage() {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [result, setResult] = useState<{
     summary?: WorkflowSummary
+    error?: string
+    denied?: boolean
+    notFound?: boolean
+  } | null>(null)
+  const [dataResult, setDataResult] = useState<{
+    search: string
     data?: IntakeQuantities
     error?: string
     denied?: boolean
     notFound?: boolean
   } | null>(null)
   const query = new URLSearchParams(location.search)
-  const [name, setName] = useState(query.get('q') ?? '')
-  const [from, setFrom] = useState(query.get('arrival_from') ?? '')
-  const [to, setTo] = useState(query.get('arrival_to') ?? '')
+  const [draftFilters, setDraftFilters] = useState({
+    search: location.search,
+    name: query.get('q') ?? '',
+    from: query.get('arrival_from') ?? '',
+    to: query.get('arrival_to') ?? '',
+  })
   const [dateError, setDateError] = useState('')
+  // 網址改變時重設表單狀態，清除條件或上一頁都不會取回舊輸入。
+  if (draftFilters.search !== location.search) {
+    setDraftFilters({
+      search: location.search,
+      name: query.get('q') ?? '',
+      from: query.get('arrival_from') ?? '',
+      to: query.get('arrival_to') ?? '',
+    })
+    setDateError('')
+  }
+  const filters = draftFilters
+  const { name, from, to } = filters
+  const summary = result?.summary
 
   useEffect(() => {
     let active = true
-    const filters = new URLSearchParams(location.search)
-    let summary: WorkflowSummary | undefined
     loadSectionSummary(projectId)
-      .then(async (value) => {
-        // 摘要型別含舊欄位供其他區段遷移；此頁只接受新版能力。
-        if (!value.can_view_intake_quantities) {
-          if (active) setResult({ denied: true })
-          return
-        }
-        summary = value
-        const data = await summaryApi.intakeQuantities(projectId, {
-          q: filters.get('q') || undefined,
-          arrival_from: filters.get('arrival_from') || undefined,
-          arrival_to: filters.get('arrival_to') || undefined,
-        })
-        if (active) setResult({ summary, data })
+      .then((value) => {
+        if (active)
+          setResult(
+            value.can_view_intake_quantities
+              ? { summary: value }
+              : { denied: true },
+          )
       })
       .catch((caught: unknown) => {
         if (active)
           setResult({
-            summary,
             denied: isForbidden(caught),
             notFound: isNotFound(caught),
             error: managementErrorMessage(caught),
@@ -80,7 +92,35 @@ function IntakePage() {
     return () => {
       active = false
     }
-  }, [loadSectionSummary, projectId, location.search, retry])
+  }, [loadSectionSummary, projectId, retry])
+
+  useEffect(() => {
+    if (!summary) return
+    let active = true
+    const search = location.search
+    const query = new URLSearchParams(search)
+    summaryApi
+      .intakeQuantities(projectId, {
+        q: query.get('q') || undefined,
+        arrival_from: query.get('arrival_from') || undefined,
+        arrival_to: query.get('arrival_to') || undefined,
+      })
+      .then((data) => {
+        if (active) setDataResult({ search, data })
+      })
+      .catch((caught: unknown) => {
+        if (active)
+          setDataResult({
+            search,
+            denied: isForbidden(caught),
+            notFound: isNotFound(caught),
+            error: managementErrorMessage(caught),
+          })
+      })
+    return () => {
+      active = false
+    }
+  }, [summary, projectId, location.search])
 
   function applyFilters(event: FormEvent) {
     event.preventDefault()
@@ -96,9 +136,28 @@ function IntakePage() {
     navigate({ pathname: location.pathname, search: next.toString() })
   }
 
-  if (result?.denied) return <ProjectDeniedPage />
-  if (result?.notFound) return <ProjectNotFound />
-  const data = result?.data
+  const currentData =
+    dataResult?.search === location.search ? dataResult : null
+  if (result?.denied || currentData?.denied) return <ProjectDeniedPage />
+  if (result?.notFound || currentData?.notFound) return <ProjectNotFound />
+  const error = result?.error ?? currentData?.error
+  const errorState = error ? (
+    <EmptyState
+      kind="error"
+      subject="進貨數量統計"
+      description={error}
+      action={{
+        label: '重新載入',
+        onClick: () => {
+          setResult(null)
+          setDataResult(null)
+          setRetry((n) => n + 1)
+        },
+      }}
+    />
+  ) : null
+  if (!summary) return errorState ?? <p role="status">正在確認專案權限…</p>
+  const data = currentData?.data
   const base = `/projects/${projectId}`
   const filtered = Boolean(location.search)
   return (
@@ -106,8 +165,8 @@ function IntakePage() {
       projectId={projectId}
       activeSection="home"
       pageCrumb="進貨數量統計"
-      project={result?.summary?.project ?? null}
-      viewerPermissions={result?.summary?.viewer_permission_codes ?? []}
+      project={summary.project}
+      viewerPermissions={summary.viewer_permission_codes}
     >
       <section className="intake-page" aria-labelledby="intake-heading">
         <Link className="btn btn-text" to={base}>
@@ -126,20 +185,29 @@ function IntakePage() {
           <p className="muted-text">不填條件就列出全部進貨，日期預設不限。</p>
           <form className="intake-filters" onSubmit={applyFilters}>
             <Field id="intake-search" label="材料名稱">
-              <Input value={name} onChange={(e) => setName(e.target.value)} />
+              <Input
+                value={name}
+                onChange={(e) =>
+                  setDraftFilters({ ...filters, name: e.target.value })
+                }
+              />
             </Field>
             <Field id="intake-from" label="進場日從">
               <Input
                 type="date"
                 value={from}
-                onChange={(e) => setFrom(e.target.value)}
+                onChange={(e) =>
+                  setDraftFilters({ ...filters, from: e.target.value })
+                }
               />
             </Field>
             <Field id="intake-to" label="進場日到" error={dateError}>
               <Input
                 type="date"
                 value={to}
-                onChange={(e) => setTo(e.target.value)}
+                onChange={(e) =>
+                  setDraftFilters({ ...filters, to: e.target.value })
+                }
               />
             </Field>
             <div className="intake-filter-actions">
@@ -152,21 +220,10 @@ function IntakePage() {
             </div>
           </form>
         </details>
-        {!result && <EmptyState kind="loading" subject="進貨數量統計" />}
-        {result?.error && (
-          <EmptyState
-            kind="error"
-            subject="進貨數量統計"
-            description={result.error}
-            action={{
-              label: '重新載入',
-              onClick: () => {
-                setResult(null)
-                setRetry((n) => n + 1)
-              },
-            }}
-          />
+        {!data && !error && (
+          <EmptyState kind="loading" subject="進貨數量統計" />
         )}
+        {errorState}
         {data && (
           <>
             {data.missing_qty_sheets.length > 0 && (

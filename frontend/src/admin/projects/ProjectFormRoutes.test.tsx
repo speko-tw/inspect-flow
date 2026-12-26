@@ -54,7 +54,7 @@ const workflowSummary: WorkflowSummary = {
   member_count: 0,
   inspection_item_count: 0,
   zone_count: 0,
-  plan_count: 0,
+
   task_counts: {
     DRAFT: 0,
     PENDING: 0,
@@ -63,10 +63,9 @@ const workflowSummary: WorkflowSummary = {
     CANCELLED: 0,
   },
   pending_reinspection_task_count: 0,
-  next_steps: [],
-  primary_step: null,
+
   task_counts_visible: true,
-  draft_tasks_missing_assignee: 0,
+
   viewer_permission_codes: ['project.read', 'project.update'],
   can_apply_templates: false,
 }

@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { createElement } from 'react'
 
 import { disableSheetsMock, enableSheetsMock, sheetsApi } from '../../sheets'
 import type { Sheet, SheetListQuery } from '../../sheets'
 import { getWorkflowSummary } from './api'
 import { sheetListPath } from './ProjectOverview'
+import ProjectOverview from './ProjectOverview'
+import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 
 import { PROJECT_ID as PID } from '../../sheets/mock'
 
@@ -21,6 +25,30 @@ async function allRows(query: SheetListQuery): Promise<Sheet[]> {
 }
 
 describe('SHT-R83 概況與清單契約', () => {
+  it.each(['viewer', 'inspector'] as const)(
+    'R58 %s 的實際摘要畫面不顯示草稿與寫入入口',
+    async (role) => {
+      const controls = await enableSheetsMock({ role })
+      expect(controls!.world().sheets.some((s) => s.status === 'DRAFT')).toBe(
+        true,
+      )
+      const summary = await getWorkflowSummary(PID)
+      render(
+        createElement(
+          DataMemoryRouter,
+          null,
+          createElement(ProjectOverview, { summary, projectId: PID }),
+        ),
+      )
+      expect(
+        screen.getByRole('table', { name: '系統與類型進度' }),
+      ).toBeVisible()
+      expect(screen.queryByText(/草稿/)).toBeNull()
+      for (const name of ['＋ 開查驗單', '修改專案', '位置管理', '批次管理'])
+        expect(screen.queryByRole('link', { name })).toBeNull()
+    },
+  )
+
   it.each(['viewer', 'inspector', 'engineer', 'manager'] as const)(
     '%s 的五卡與帶相同條件的完整分頁清單張數一致',
     async (role) => {

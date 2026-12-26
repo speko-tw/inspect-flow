@@ -96,7 +96,7 @@ function summary(): WorkflowSummary {
     member_count: 1,
     inspection_item_count: 2,
     zone_count: 0,
-    plan_count: 1,
+
     task_counts: {
       DRAFT: 0,
       PENDING: 1,
@@ -105,11 +105,10 @@ function summary(): WorkflowSummary {
       CANCELLED: 0,
     },
     pending_reinspection_task_count: 1,
-    next_steps: [],
-    primary_step: null,
+
     task_counts_visible: true,
     can_apply_templates: false,
-    draft_tasks_missing_assignee: 0,
+
     viewer_permission_codes: ['inspection_task.read'],
   }
 }

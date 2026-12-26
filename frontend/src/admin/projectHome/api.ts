@@ -10,26 +10,6 @@ import type { WorkflowSummary as SheetsSummary } from '../../sheets'
 let mockReady: Promise<void> | null = null
 
 /**
- * 尚未切換的區段沿用既有下一步代碼；新版概況改用摘要的 cards、
- * matrix 與 onboarding，不在前端推導業務狀態（SHT-R83～R85）。
- */
-export interface WorkflowStep {
-  code:
-    | 'add_members'
-    | 'add_inspection_items'
-    | 'create_plan'
-    | 'create_tasks'
-    | 'dispatch_draft_tasks'
-    | 'complete_reinspection'
-    | 'create_report'
-  count: number
-  pending: boolean
-}
-
-/** 首頁可導向的下一步代碼。 */
-export type WorkflowStepCode = WorkflowStep['code']
-
-/**
  * IP-R30（流程摘要）的摘要與有效權限；task_counts_visible 為
  * false 時任務數字固定回 0，畫面不得當成真的 0 顯示（ADM-R16）。
  */
@@ -38,7 +18,6 @@ export interface WorkflowSummary {
   matrix?: SheetsSummary['matrix']
   reports?: SheetsSummary['reports']
   onboarding?: SheetsSummary['onboarding']
-  draft_count?: SheetsSummary['draft_count']
   can_view_intake_quantities?: boolean
   /** 相關公司結案仍可修改；不以其他專案寫入入口反推。 */
   can_update_companies?: boolean
@@ -54,7 +33,6 @@ export interface WorkflowSummary {
   member_count: number
   inspection_item_count: number
   zone_count: number
-  plan_count?: number
   task_counts: {
     DRAFT: number
     PENDING: number
@@ -63,10 +41,7 @@ export interface WorkflowSummary {
     CANCELLED: number
   }
   pending_reinspection_task_count: number
-  next_steps: WorkflowStep[]
-  primary_step: WorkflowStepCode | null
   task_counts_visible: boolean
-  draft_tasks_missing_assignee: number
   viewer_permission_codes: string[]
   can_apply_templates: boolean
 }

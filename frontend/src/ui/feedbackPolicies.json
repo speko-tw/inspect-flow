@@ -1066,5 +1066,11 @@
     "signature": "dc115d28",
     "reason": "背景載入與讀取摘要，不因查詢進度捲動或聚焦；操作結果仍沿用 Notice。",
     "excerpt": "<p role=\"status\">正在載入相關公司…</p>"
+  },
+  {
+    "file": "admin/intake/IntakeQuantitiesPage.tsx",
+    "signature": "ca85e0ab",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">正在確認專案權限…</p>"
   }
 ]
