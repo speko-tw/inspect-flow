@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db.clock import utc_now
-from app.models import AuditLog, InspectionTask, ResultDraft
+from app.models import AuditLog, InspectionTask, ProjectZone, ResultDraft
 from tests.api.test_inspection_planning_api import _planning_world
 from tests.api.test_sheets_open_core import _request
 
@@ -85,10 +85,14 @@ def test_batch_crud_casefold_and_usage(world, db_session):
         InspectionTask, UUID(opened["items"][0]["sheet"]["id"])
     )
     db_session.refresh(task)
-    task.status = "CANCELLED"
-    task.cancelled_from_status = "PENDING"
-    task.cancelled_at, task.cancelled_by = utc_now(), world["admin_user"].id
-    task.cancellation_reason = "DEMO"
+    with db_session.no_autoflush:
+        task.status = "CANCELLED"
+        task.cancelled_from_status = "PENDING"
+        task.cancelled_at, task.cancelled_by = (
+            utc_now(),
+            world["admin_user"].id,
+        )
+        task.cancellation_reason = "DEMO"
     db_session.commit()
     assert client.delete(path + "/" + batch["id"]).status_code == 409
     assert client.delete(path + "/" + other["id"]).status_code == 204
@@ -143,13 +147,22 @@ def test_duplicates_casefold_null_zone_remain_advisory(world, db_session):
     task = db_session.get(InspectionTask, ids[1])
     task.status = "COMPLETED"
     db_session.commit()
+    actor = world["admin_user"].id
+    different_zone = ProjectZone(
+        project_id=world["project"].id,
+        name="DEMO different",
+        created_by=actor,
+        updated_by=actor,
+    )
+    db_session.add(different_zone)
+    db_session.commit()
     path = _base(world) + "/inspection-tasks:check-duplicates"
     response = world["admin"].post(
         path,
         json={
             "items": [
                 {"name": " STRASSE ", "zone_id": None},
-                {"name": "strasse", "zone_id": str(uuid4())},
+                {"name": "strasse", "zone_id": str(different_zone.id)},
             ]
         },
     )
@@ -317,13 +330,14 @@ def test_undo_blocked_preserves_whole_group(world, db_session, kind):
     elif kind == "COMPLETED":
         task.status = "COMPLETED"
     else:
-        task.status = "CANCELLED"
-        task.cancelled_from_status = "PENDING"
-        task.cancelled_at, task.cancelled_by = (
-            utc_now(),
-            world["admin_user"].id,
-        )
-        task.cancellation_reason = "DEMO"
+        with db_session.no_autoflush:
+            task.status = "CANCELLED"
+            task.cancelled_from_status = "PENDING"
+            task.cancelled_at, task.cancelled_by = (
+                utc_now(),
+                world["admin_user"].id,
+            )
+            task.cancellation_reason = "DEMO"
     db_session.commit()
     response = world["admin"].post(
         _base(world) + "/inspection-tasks:undo-batch",

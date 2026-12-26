@@ -8,12 +8,14 @@ from sqlalchemy.orm import Session
 
 from app.db.clock import utc_now
 from app.models import (
+    AuditLog,
     Evidence,
     IdempotencyRequest,
     InspectionBatch,
     InspectionResult,
     InspectionTask,
     ProjectInspectionItem,
+    ProjectZone,
     ResultDeficiency,
     ResultDraft,
     TaskCorrection,
@@ -188,10 +190,16 @@ def list_systems(session: Session, project_id: UUID) -> list[dict]:
                 "code": code,
                 "source": "PROJECT",
             }
+    libraries: dict[str, TemplateSystem] = {}
     for library in session.scalars(
         select(TemplateSystem).order_by(TemplateSystem.id)
     ):
         key = library.name.strip().casefold()
+        current = libraries.get(key)
+        # 跨分類可同名；有代碼的範本優先，不能把第二個範本當專案使用。
+        if current is None or (current.code is None and library.code):
+            libraries[key] = library
+    for key, library in libraries.items():
         previous = choices.get(key)
         choices[key] = {
             "name": library.name.strip(),
@@ -210,6 +218,30 @@ def check_duplicates(
 ) -> list[dict]:
     """R26：相同名稱與位置的未完成單僅提醒，不參與開單守門。"""
     _require_permission(session, project_id, "inspection_task.create")
+    zones = set(
+        session.scalars(
+            select(ProjectZone.id).where(
+                ProjectZone.project_id == project_id,
+                ProjectZone.id.in_(
+                    [
+                        row["zone_id"]
+                        for row in items
+                        if row["zone_id"] is not None
+                    ]
+                ),
+            )
+        )
+    )
+    invalid = [
+        {
+            "path": f"/items/{index}/zone_id",
+            "code": "inspection_task.invalid_zone",
+        }
+        for index, row in enumerate(items)
+        if row["zone_id"] is not None and row["zone_id"] not in zones
+    ]
+    if invalid:
+        raise PlanningError("inspection_task.invalid_zone", fields=invalid)
     tasks = list(
         session.scalars(
             select(InspectionTask)
@@ -352,18 +384,51 @@ def undo_creation_group(
             IdempotencyRequest.resource_group_id == group_id,
         )
     )
-    if request is None:
+    if request is not None:
+        locked = lock_rows(session, IdempotencyRequest, [request.id])
+        request = locked[0] if locked else None
+        if request is not None and request.undone_at is not None:
+            raise SheetOpenError("inspection_task.open_request_undone")
+    # 冪等列逾30天得清除，復原不設期限；永久created事件保留原始成員，
+    # 不可只查仍存在的單，否則會漏掉先單獨刪除的成員（R25）。
+    created = list(
+        session.scalars(
+            select(AuditLog).where(
+                AuditLog.project_id == project_id,
+                AuditLog.event_type == "inspection_task.created",
+                AuditLog.after["creation_group_id"].as_string()
+                == str(group_id),
+            )
+        )
+    )
+    expected = {row.entity_id for row in created}
+    if request is not None:
+        expected.update(
+            UUID(row["sheet"]["id"]) for row in request.response["items"]
+        )
+    if not expected:
         raise SheetOpenError("inspection_task.not_found")
-    # 先鎖冪等列序列化同批復原；再按固定順序鎖單。
-    request = lock_rows(session, IdempotencyRequest, [request.id])[0]
-    if request.undone_at is not None:
-        raise SheetOpenError("inspection_task.open_request_undone")
-    expected = {UUID(row["sheet"]["id"]) for row in request.response["items"]}
     tasks = {
         row.id: row
         for row in lock_rows(session, InspectionTask, expected)
         if row.project_id == project_id and row.creation_group_id == group_id
     }
+    # 同批並行復原可能已刪光單；在單鎖等待後重讀永久deleted事件。
+    if (
+        session.scalar(
+            select(AuditLog.id)
+            .where(
+                AuditLog.project_id == project_id,
+                AuditLog.event_type == "inspection_task.deleted",
+                AuditLog.before["creation_group_id"].as_string()
+                == str(group_id),
+                AuditLog.before["via"].as_string() == "undo_batch",
+            )
+            .limit(1)
+        )
+        is not None
+    ):
+        raise SheetOpenError("inspection_task.open_request_undone")
     recorded: set[UUID] = set()
     # 不限有效紀錄；已失效或軟刪除也算有紀錄，改善必有缺失父列。
     for model in (
@@ -431,5 +496,6 @@ def undo_creation_group(
             after=None,
         )
         session.delete(task)
-    request.undone_at = utc_now()
+    if request is not None:
+        request.undone_at = utc_now()
     session.flush()

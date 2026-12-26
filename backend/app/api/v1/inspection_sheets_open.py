@@ -4,7 +4,6 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -12,6 +11,13 @@ from app.api.errors import APIError, ErrorCode
 from app.auth.access import require_project_permission
 from app.auth.dependencies import get_db, require_login
 from app.models import Project, User
+from app.schemas.inspection_sheet import (
+    DispatchBatchRequest,
+    DuplicateCheckRequest,
+    DuplicateCheckResponse,
+    SheetList,
+    UndoBatchRequest,
+)
 from app.services import inspection_sheets_open as service
 from app.services.permissions import calculate_effective_access
 from app.services.planning_common import PlanningError
@@ -39,44 +45,6 @@ router = APIRouter(
     tags=["inspection-sheets"],
     dependencies=[Depends(project_scope, scope="function")],
 )
-
-
-class StrictBody(BaseModel):
-    """拒絕未知欄位，避免默默忽略錯誤操作。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class DuplicateItem(StrictBody):
-    """一個待比對的名稱與位置。"""
-
-    name: str = Field(min_length=1, max_length=128)
-    zone_id: UUID | None = None
-
-    @field_validator("name", mode="before")
-    @classmethod
-    def trim_name(cls, value):
-        """長度限制套在 trim 後的名稱（R26）。"""
-        return value.strip() if isinstance(value, str) else value
-
-
-class DuplicateBody(StrictBody):
-    """一次比對一至五十個分項。"""
-
-    items: list[DuplicateItem] = Field(min_length=1, max_length=50)
-
-
-class DispatchBody(StrictBody):
-    """同一位指派人與完整草稿集合。"""
-
-    task_ids: list[UUID] = Field(min_length=1, max_length=50)
-    assignee_id: UUID
-
-
-class UndoBody(StrictBody):
-    """建立群組識別，與批次標籤識別不同。"""
-
-    creation_group_id: UUID
 
 
 def call_operation(db: Session, operation, *args, **kwargs):
@@ -154,6 +122,7 @@ def call_operation(db: Session, operation, *args, **kwargs):
 
 @router.post(
     "/projects/{project_id}/inspection-tasks:check-duplicates",
+    response_model=DuplicateCheckResponse,
     dependencies=[
         Depends(
             require_project_permission("inspection_task.create"),
@@ -161,7 +130,7 @@ def call_operation(db: Session, operation, *args, **kwargs):
         )
     ],
 )
-def duplicates(project_id: UUID, body: DuplicateBody, db: Db):
+def duplicates(project_id: UUID, body: DuplicateCheckRequest, db: Db):
     """回傳未完成的同名同位置單，提醒不擋後續建立。"""
     return {
         "items": call_operation(
@@ -175,6 +144,7 @@ def duplicates(project_id: UUID, body: DuplicateBody, db: Db):
 
 @router.post(
     "/projects/{project_id}/inspection-tasks:dispatch-batch",
+    response_model=SheetList,
     dependencies=[
         Depends(
             require_project_permission("inspection_task.dispatch"),
@@ -182,7 +152,7 @@ def duplicates(project_id: UUID, body: DuplicateBody, db: Db):
         )
     ],
 )
-def dispatch(project_id: UUID, body: DispatchBody, db: Db):
+def dispatch(project_id: UUID, body: DispatchBatchRequest, db: Db):
     """所有單都是本專案草稿且指派有效時才一起派出。"""
     return {
         "items": call_operation(
@@ -205,7 +175,7 @@ def dispatch(project_id: UUID, body: DispatchBody, db: Db):
         )
     ],
 )
-def undo(project_id: UUID, body: UndoBody, db: Db):
+def undo(project_id: UUID, body: UndoBatchRequest, db: Db):
     """在鎖內核對完整建立群組，全部刪除或全部保留。"""
     call_operation(
         db, service.undo_creation_group, project_id, body.creation_group_id

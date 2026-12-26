@@ -92,9 +92,7 @@ def dispatched_sheet(session: Session, task: InspectionTask) -> dict:
             "arrival_date": task.arrival_date,
             "delivery_no": task.delivery_no,
             "storage_location": task.storage_location,
-            "received_qty": format(task.received_qty, "f")
-            if task.received_qty is not None
-            else None,
+            "received_qty": task.received_qty,
             "received_qty_unit": task.received_qty_unit,
         }
         if task.inspection_type == "INTAKE"
