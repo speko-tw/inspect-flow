@@ -789,3 +789,43 @@ describe('AppHeader', () => {
     )
   })
 })
+
+it('三項導覽放得下整列時，不因方向鈕占位而持續裁切', () => {
+  renderHeader(MIXED)
+  const nav = screen.getByRole('navigation', { name: '管理功能' })
+  const wrap = nav.closest('.app-header-nav-wrap')!
+  Object.defineProperties(nav, {
+    scrollWidth: { configurable: true, value: 312 },
+    clientWidth: {
+      configurable: true,
+      get: () =>
+        [...wrap.querySelectorAll('button')].every((b) => b.hidden)
+          ? 328
+          : 240,
+    },
+  })
+  Object.defineProperty(wrap, 'clientWidth', {
+    configurable: true,
+    value: 328,
+  })
+  for (const button of wrap.querySelectorAll('button')) button.hidden = false
+  fireEvent.resize(window)
+  expect(screen.getByLabelText('向左捲動導覽列')).toHaveAttribute('hidden')
+  expect(screen.getByLabelText('向右捲動導覽列')).toHaveAttribute('hidden')
+})
+
+it('桌機保留方向鈕空間時，溢出的導覽仍顯示方向鈕', () => {
+  renderHeader(MIXED)
+  const nav = screen.getByRole('navigation', { name: '管理功能' })
+  const wrap = nav.closest('.app-header-nav-wrap')!
+  Object.defineProperties(nav, {
+    scrollWidth: { configurable: true, value: 312 },
+    clientWidth: { configurable: true, value: 240 },
+  })
+  Object.defineProperty(wrap, 'clientWidth', {
+    configurable: true,
+    value: 328,
+  })
+  fireEvent.resize(window)
+  expect(screen.getByLabelText('向右捲動導覽列')).not.toHaveAttribute('hidden')
+})
