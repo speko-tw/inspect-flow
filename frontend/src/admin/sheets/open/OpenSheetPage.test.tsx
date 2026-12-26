@@ -690,4 +690,154 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     await user.click(chip(zone.name))
     expect(chip(zone.name)).toHaveAttribute('aria-pressed', 'true')
   })
+
+  describe('照這張再開：來源單已刪除', () => {
+    function removeSource(id: string) {
+      const world = controls.world()
+      world.sheets = world.sheets.filter((sheet) => sheet.id !== id)
+    }
+
+    it.each([
+      ['先存草稿', false],
+      ['建立並派出', true],
+    ])(
+      '%s：就近說明，按「保留內容，另外開一張」後可重送',
+      async (label, dispatch) => {
+        const source = controls
+          .world()
+          .sheets.find((s) => s.status === 'COMPLETED')!
+        const { user } = await open(source.id)
+        if (dispatch) {
+          const person = controls
+            .world()
+            .people.find((p) => p.role !== 'viewer')!
+          await user.selectOptions(screen.getByLabelText('派給'), person.id)
+        }
+        removeSource(source.id)
+        await user.click(screen.getByRole('button', { name: label }))
+        expect(await screen.findByText(/原本那張單已經刪除/)).toBeVisible()
+        expect(screen.queryByText(/沒有建立任何一張單/)).toBeNull()
+        expect(
+          screen.getByLabelText('分項名稱', { exact: false }),
+        ).toHaveValue(source.name)
+        await user.click(
+          screen.getByRole('button', { name: '保留內容，另外開一張' }),
+        )
+        expect(screen.queryByText(/原本那張單已經刪除/)).toBeNull()
+        await user.click(screen.getByRole('button', { name: label }))
+        await screen.findByRole('region', { name: '開單結果' })
+        expect(calls()).toHaveLength(2)
+        expect(calls()[1].args.body).toMatchObject({
+          rows: [{ from_task_id: null }],
+        })
+        expect(calls()[1].args.idempotencyKey).not.toBe(
+          calls()[0].args.idempotencyKey,
+        )
+      },
+    )
+
+    it('模擬後端的欄位錯誤路徑 /rows/0/from_task_id 也走同一條', async () => {
+      const source = controls
+        .world()
+        .sheets.find((s) => s.status === 'COMPLETED')!
+      const { user } = await open(source.id)
+      controls.failNext('sheets.create_batch', {
+        status: 422,
+        code: 'request.validation_failed',
+        fields: [{ path: '/rows/0/from_task_id', code: 'field.invalid' }],
+      })
+      await user.click(screen.getByRole('button', { name: '先存草稿' }))
+      expect(await screen.findByText(/原本那張單已經刪除/)).toBeVisible()
+    })
+  })
+
+  describe('錯誤路徑掃描：每一種都有出口', () => {
+    it('對不到欄位的錯誤列在送出鈕上方', async () => {
+      const { user } = await open()
+      await fill(user)
+      controls.failNext('sheets.create_batch', {
+        status: 422,
+        code: 'request.validation_failed',
+        fields: [{ path: '/rows/0/inspection_type', code: 'field.invalid' }],
+      })
+      await user.click(screen.getByRole('button', { name: '建立並派出' }))
+      expect(await screen.findByText(/送出的內容有誤/)).toBeVisible()
+      expect(screen.getByText(/依下方說明處理/)).toBeVisible()
+    })
+
+    it.each([
+      ['project_inspection_item.inactive', 409, /已停用/],
+      ['inspection_task.idempotency_conflict', 409, /請再送一次/],
+      ['inspection_task.open_request_undone', 409, /已經復原/],
+      ['inspection_task.batch_too_large', 422, /請減少位置/],
+      ['auth.forbidden', 403, /沒有開單的權限/],
+    ])('%s 顯示原因，保留輸入', async (code, status, text) => {
+      const { user } = await open()
+      await fill(user)
+      controls.failNext('sheets.create_batch', { status, code })
+      await user.click(screen.getByRole('button', { name: '建立並派出' }))
+      expect(await screen.findByText(text)).toBeVisible()
+      expect(screen.getByLabelText('分項名稱', { exact: false })).toHaveValue(
+        'DEMO 開單',
+      )
+    })
+
+    it('冪等鍵被佔用時換新鍵再送一次，不叫人重新整理', async () => {
+      const { user } = await open()
+      await fill(user)
+      controls.failNext('sheets.create_batch', {
+        status: 409,
+        code: 'inspection_task.idempotency_conflict',
+      })
+      await user.click(screen.getByRole('button', { name: '建立並派出' }))
+      expect(await screen.findByText(/請再送一次/)).toBeVisible()
+      expect(screen.queryByText(/重新整理/)).toBeNull()
+      await user.click(screen.getByRole('button', { name: '建立並派出' }))
+      await screen.findByRole('region', { name: '開單結果' })
+      expect(calls()).toHaveLength(2)
+      expect(calls()[1].args.idempotencyKey).not.toBe(
+        calls()[0].args.idempotencyKey,
+      )
+    })
+
+    it('401 交給全站的登入逾時處理，本頁不再說，輸入保留', async () => {
+      const { user } = await open()
+      await fill(user)
+      controls.failNext('sheets.create_batch', {
+        status: 401,
+        code: 'auth.unauthenticated',
+      })
+      await user.click(screen.getByRole('button', { name: '建立並派出' }))
+      await waitFor(() => expect(calls()).toHaveLength(1))
+      expect(screen.queryByText(/沒有建立任何一張單/)).toBeNull()
+      expect(screen.queryByText(/沒有開單的權限/)).toBeNull()
+      expect(screen.getByLabelText('分項名稱', { exact: false })).toHaveValue(
+        'DEMO 開單',
+      )
+    })
+
+    it('逾時（SheetsTimeoutError）說還不確定，重送沿用同一把冪等鍵', async () => {
+      const mock = createMockSheets({ role: 'engineer' })
+      controls = mock.controls
+      let timedOut = false
+      restore()
+      restore = setSheetsTransport((async (id, args) => {
+        if (id === 'sheets.create_batch' && !timedOut) {
+          timedOut = true
+          throw Object.assign(new Error('Sheets request timed out'), {
+            name: 'SheetsTimeoutError',
+          })
+        }
+        return mock.transport(id, args)
+      }) as Transport)
+      const { user } = await open()
+      await fill(user)
+      await user.click(screen.getByRole('button', { name: '建立並派出' }))
+      expect(await screen.findByText(/還不確定有沒有建立/)).toBeVisible()
+      expect(screen.queryByText(/沒有建立任何一張單/)).toBeNull()
+      await user.click(screen.getByRole('button', { name: '建立並派出' }))
+      await screen.findByRole('region', { name: '開單結果' })
+      expect(calls()).toHaveLength(1)
+    })
+  })
 })

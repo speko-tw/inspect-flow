@@ -13,7 +13,6 @@ import {
 } from '../../../components'
 import {
   sheetsApi,
-  SheetsApiError,
   type OpenBatchResponse,
   type OpenMode,
 } from '../../../sheets'
@@ -35,6 +34,7 @@ import {
   validate,
   type OpenForm,
 } from './openForm'
+import { classifyOpenFailure } from './openErrors'
 import { useOpenSheet } from './useOpenSheet'
 import { ChecklistLocationFields } from './SelectionFields'
 import styles from './open.module.css'
@@ -90,6 +90,9 @@ function OpenSheetForm({
   const [message, setMessage] = useState('')
   // 連線中斷或伺服器錯誤時，不確定單有沒有建立。
   const [uncertain, setUncertain] = useState(false)
+  // 對不到欄位的錯誤，列在送出鈕上方；來源單已刪除另外處理。
+  const [unplaced, setUnplaced] = useState<string[]>([])
+  const [sourceGone, setSourceGone] = useState<number | null>(null)
   const [result, setResult] = useState<OpenBatchResponse | null>(null)
   // 就地新增位置的輸入不在主表單裡，併入同一個離頁保護。
   const [zoneDirty, setZoneDirty] = useState(false)
@@ -175,6 +178,8 @@ function OpenSheetForm({
     setErrors(problems)
     setMessage('')
     setUncertain(false)
+    setUnplaced([])
+    setSourceGone(null)
     if (Object.keys(problems).length) {
       setMessage('請補齊標示的欄位。')
       setFocusRequest((value) => value + 1)
@@ -196,31 +201,25 @@ function OpenSheetForm({
       )
       setResult(response.data)
     } catch (caught) {
-      const fields: Record<string, string> = {}
-      if (caught instanceof SheetsApiError) {
-        for (const field of caught.fields ?? []) {
-          const name = field.path.split('/')[3]
-          if (name) {
-            const segments = field.path.split('/')
-            const key =
-              name === 'locations' && segments[5] === 'received_qty'
-                ? `qty-${segments[4]}`
-                : name
-            fields[key] = '請檢查這個欄位後再試一次。'
-          }
-        }
-      }
-      setErrors(fields)
-      // 4xx 是伺服器明確拒絕；其餘（斷線、5xx）可能已建立，重送會查回。
-      const rejected =
-        caught instanceof SheetsApiError &&
-        caught.status >= 400 &&
-        caught.status < 500
-      setUncertain(!rejected)
+      const failure = classifyOpenFailure(caught)
+      setErrors(failure.fields)
+      setUncertain(failure.uncertain)
+      setUnplaced(failure.unplaced)
+      setSourceGone(failure.sourceGone)
+      // 舊的冪等鍵被別的內容或已復原的那批佔用：換新鍵再送，不會重複建立。
+      if (failure.newKey) request.current = { fingerprint: '', key: '' }
+      const onlySourceGone =
+        failure.sourceGone !== null &&
+        !failure.unplaced.length &&
+        !Object.keys(failure.fields).length
       setMessage(
-        rejected
-          ? '請檢查標示欄位，或稍後再試一次。'
-          : '連線不穩，請再按一次。',
+        onlySourceGone || failure.handledElsewhere
+          ? ''
+          : failure.uncertain
+            ? '連線不穩，請再按一次。'
+            : Object.keys(failure.fields).length
+              ? '請檢查標示欄位，或稍後再試一次。'
+              : '請依下方說明處理後再試一次。',
       )
       setFocusRequest((value) => value + 1)
     } finally {
@@ -302,6 +301,22 @@ function OpenSheetForm({
         </p>
       </div>
       {undone && <Notice>已復原這批，沒有留下查驗單。</Notice>}
+      {sourceGone !== null && (
+        <Notice variant="error">
+          {sourceGone > 0 ? `第 ${sourceGone + 1} 張：` : ''}
+          原本那張單已經刪除，沒辦法照它再開。
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setForm((previous) => ({ ...previous, from_task_id: null }))
+              setSourceGone(null)
+            }}
+          >
+            保留內容，另外開一張
+          </Button>
+        </Notice>
+      )}
       {message && (
         <Notice variant="error" autoReveal={false}>
           {uncertain
@@ -348,6 +363,7 @@ function OpenSheetForm({
               <p className="field-hint">存成草稿後不會通知任何人</p>
             </WizardPreview>
           }
+          actionsNote={unplaced.length ? unplaced.join(' ') : undefined}
           asideAction={
             <Link className="btn btn-secondary" to={back}>
               {BUTTON_COPY.cancel}

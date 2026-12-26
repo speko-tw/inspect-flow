@@ -1,3 +1,4 @@
+import { SHEET_STATUS_BADGES } from '../../../ui/statusBadge'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { BottomBar, Button } from '../../../components'
@@ -123,8 +124,8 @@ export function OpenResult({
                 const labels: Record<string, string> = {
                   HAS_RECORD: '已有填寫紀錄',
                   STARTED: '已開始填寫',
-                  COMPLETED: '已完成',
-                  CANCELLED: '已作廢',
+                  COMPLETED: SHEET_STATUS_BADGES.COMPLETED.label,
+                  CANCELLED: SHEET_STATUS_BADGES.VOIDED.label,
                 }
                 setReasons(
                   (details?.blocked ?? []).map((item) => {
