@@ -542,6 +542,9 @@ def test_failure_while_backfilling_is_rerunnable(
     with target.connection() as connection:
         assert find_orphans(connection) == []
     target.activate(monkeypatch)
+    # 上面保留 M1 原有斷言；完整 metadata 比對須先走到目前的 M2 head。
+    monkeypatch.setenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", "1")
+    command.upgrade(_alembic_config(), "head")
     command.check(_alembic_config())
 
 

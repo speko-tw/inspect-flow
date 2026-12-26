@@ -131,6 +131,25 @@ def test_new_reinspection_point_requires_confirmation(
     )
     changed = _change(world, inspection_points=points)
     assert changed.status_code == 200, changed.text
+    # SHT-R48：正式修改已完成單的來源，不能自動重開或改寫其快照。
+    from app.models import InspectionTask
+
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, UUID(world["task_id"]))
+    assert task.status == "COMPLETED"
+    assert len(_points(world, db_session)) == 3
+    # RPT-R12 仍須防禦來源重新進行後新增內容；fixture 明示來源狀態，
+    # 不把已撤回的自動重開當作標準修改 API 的行為。
+    with db_session.no_autoflush:
+        task.status = "IN_PROGRESS"
+        task.completed_at = None
+        task.completed_by = None
+        task.completed_by_snapshot = None
+        task.inspection_date = None
+    db_session.commit()
+    points = _source_points(world)
+    changed = _change(world, title="DEMO 重填來源", inspection_points=points)
+    assert changed.status_code == 200, changed.text
     db_session.expire_all()
     fresh = _points(world, db_session)
     assert len(fresh) == 4

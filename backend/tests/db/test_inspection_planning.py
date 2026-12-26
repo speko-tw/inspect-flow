@@ -2,28 +2,25 @@
 
 import uuid
 from collections.abc import Generator
-from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
-from threading import Barrier, BrokenBarrierError
 from typing import cast
 
 import pytest
 from alembic.config import Config
-from sqlalchemy import Engine, func, insert, inspect, select, text
+from sqlalchemy import Engine, Table, insert, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from alembic import command
 from app.db.engine import create_engine_from_settings, dispose_engine
 from app.models import (
-    InspectionPlan,
+    InspectionBatch,
     InspectionTask,
     Project,
     ProjectInspectionItem,
     ProjectInspectionItemChange,
     ProjectInspectionPoint,
-    ProjectMember,
     ProjectZone,
     TaskInspectionItem,
     TaskRequirementSnapshot,
@@ -34,7 +31,7 @@ from app.models import (
     TaskSnapshotTextStandard,
 )
 from tests.db.conftest import create_root_user_with_company, make_system_admin
-from tests.fixed_roles import create_role, highest_role
+from tests.sheet_fixtures import make_sheet_task
 
 _ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
@@ -90,19 +87,9 @@ def _item(session: Session, actor, project: Project, title: str):
     return result
 
 
-def _plan(session: Session, actor, project: Project):
-    result = InspectionPlan(
-        project_id=project.id, name="週查核", **_audit(actor)
-    )
-    session.add(result)
-    session.flush()
-    return result
-
-
-def _task(session: Session, actor, plan, zone=None):
-    result = InspectionTask(
-        plan_id=plan.id,
-        project_id=plan.project_id,
+def _task(session: Session, actor, project, zone=None):
+    result = make_sheet_task(
+        project_id=project.id,
         zone_id=zone.id if zone else None,
         location_text="北側",
         **_audit(actor),
@@ -117,8 +104,7 @@ def test_ip_ac02_dom_ac51_task_accepts_multiple_project_items(
     session: Session, actor
 ) -> None:
     project = _project(session, actor, "IP-ONE")
-    plan = _plan(session, actor, project)
-    task = _task(session, actor, plan)
+    task = _task(session, actor, project)
     first = _item(session, actor, project, "管線")
     second = _item(session, actor, project, "閥件")
     for item in (first, second):
@@ -133,7 +119,6 @@ def test_ip_ac02_dom_ac51_task_accepts_multiple_project_items(
     session.commit()
 
     assert task.status == "DRAFT"
-    assert plan.status == "DRAFT"
     links = session.scalars(
         select(TaskInspectionItem).where(TaskInspectionItem.task_id == task.id)
     ).all()
@@ -143,45 +128,35 @@ def test_ip_ac02_dom_ac51_task_accepts_multiple_project_items(
     }
 
 
-def test_dom_ac51_plan_fk_rejects_missing_and_cross_project_plan(
+def test_task_fk_rejects_missing_project_and_cross_project_batch(
     session: Session, actor
 ) -> None:
-    first_project = _project(session, actor, "IP-PL1")
-    second_project = _project(session, actor, "IP-PL2")
-    first_plan = _plan(session, actor, first_project)
-    second_plan = _plan(session, actor, second_project)
-    first_task = _task(session, actor, first_plan)
-    second_task = _task(session, actor, second_plan)
+    """Plan複合FK撤回，專案與批次歸屬仍須在資料庫拒絕拼接。"""
+    first = _project(session, actor, "DEMO-A")
+    second = _project(session, actor, "DEMO-B")
+    batch = InspectionBatch(project_id=first.id, name="DEMO", **_audit(actor))
+    session.add(batch)
+    first_task = _task(session, actor, first)
+    second_task = _task(session, actor, second)
     session.commit()
-    loaded_first = session.get(InspectionTask, first_task.id)
-    loaded_second = session.get(InspectionTask, second_task.id)
-    assert loaded_first is not None and loaded_second is not None
-    assert loaded_first.plan_id == first_plan.id
-    assert loaded_second.plan_id == second_plan.id
-
-    for plan_id, project_id in (
-        (uuid.uuid4(), first_project.id),
-        (first_plan.id, second_project.id),
+    assert first_task.project_id == first.id
+    assert second_task.project_id == second.id
+    for fields in (
+        {"project_id": uuid.uuid4()},
+        {"project_id": second.id, "batch_id": batch.id},
     ):
-        session.add(
-            InspectionTask(
-                plan_id=plan_id,
-                project_id=project_id,
-                **_audit(actor),
-                name="示範任務",
+        with pytest.raises(IntegrityError), session.begin_nested():
+            session.add(
+                make_sheet_task(name="DEMO", **fields, **_audit(actor))
             )
-        )
-        with pytest.raises(IntegrityError):
             session.flush()
-        session.rollback()
 
 
 def test_ip_ac03_ac04_ac05_snapshots_preserve_versions_and_structure(
     session: Session, actor
 ) -> None:
     project = _project(session, actor, "IP-SNAP")
-    plan = _plan(session, actor, project)
-    task = _task(session, actor, plan)
+    task = _task(session, actor, project)
     source = _item(session, actor, project, "初版")
     link = TaskInspectionItem(
         task_id=task.id,
@@ -356,10 +331,8 @@ def test_ip_ac11_dom_ac53_zone_name_and_project_fk(
     assert zone.name == "新分區"
     assert zone.name_key == "新分區"
 
-    plan = _plan(session, actor, project)
     session.add(
-        InspectionTask(
-            plan_id=plan.id,
+        make_sheet_task(
             project_id=project.id,
             zone_id=other_zone.id,
             **_audit(actor),
@@ -369,8 +342,7 @@ def test_ip_ac11_dom_ac53_zone_name_and_project_fk(
     with pytest.raises(IntegrityError):
         session.flush()
     session.rollback()
-    plan = _plan(session, actor, project)
-    _task(session, actor, plan, zone)
+    _task(session, actor, project, zone)
     session.commit()
     session.delete(zone)
     with pytest.raises(IntegrityError):
@@ -382,8 +354,7 @@ def test_ip_ac02_ac04_project_and_snapshot_constraints(
 ) -> None:
     project = _project(session, actor, "IP-LINK")
     other = _project(session, actor, "IP-FOREIGN")
-    plan = _plan(session, actor, project)
-    task = _task(session, actor, plan)
+    task = _task(session, actor, project)
     own_item = _item(session, actor, project, "本專案")
     foreign_item = _item(session, actor, other, "其他專案")
     link = TaskInspectionItem(
@@ -419,7 +390,7 @@ def test_ip_ac02_ac04_project_and_snapshot_constraints(
         session.flush()
     session.rollback()
 
-    plan.status = "INVALID"
+    task.status = "INVALID"
     with pytest.raises(IntegrityError):
         session.flush()
     session.rollback()
@@ -440,24 +411,25 @@ def test_ip_ac02_ac04_project_and_snapshot_constraints(
     session.rollback()
 
 
-def test_plan_name_and_task_item_status_checks(
-    session: Session, actor
-) -> None:
+def test_task_name_and_item_status_checks(session: Session, actor) -> None:
     project = _project(session, actor, "IP-CHECK")
-    plan = _plan(session, actor, project)
-    task = _task(session, actor, plan)
+    task = _task(session, actor, project)
     item = _item(session, actor, project, "約束項目")
     session.commit()
 
     with pytest.raises(ValueError):
-        InspectionPlan(project_id=project.id, name=" ", **_audit(actor))
+        make_sheet_task(project_id=project.id, name=" ", **_audit(actor))
     with pytest.raises(ValueError):
-        InspectionPlan(project_id=project.id, name="x" * 129, **_audit(actor))
+        make_sheet_task(project_id=project.id, name="x" * 129, **_audit(actor))
     with pytest.raises(IntegrityError):
         session.execute(
-            insert(InspectionPlan).values(
+            insert(InspectionTask).values(
                 project_id=project.id,
                 name="   ",
+                name_key="",
+                inspection_type="TEST",
+                system_name="DEMO",
+                creation_group_id=uuid.uuid4(),
                 **_audit(actor),
             )
         )
@@ -479,7 +451,6 @@ def test_plan_name_and_task_item_status_checks(
 
 def test_task_status_and_cancellation_checks(session: Session, actor) -> None:
     project = _project(session, actor, "IP-CANCEL")
-    plan = _plan(session, actor, project)
     session.commit()
     invalid = (
         {"status": "INVALID"},
@@ -500,8 +471,7 @@ def test_task_status_and_cancellation_checks(session: Session, actor) -> None:
     )
     for overrides in invalid:
         session.add(
-            InspectionTask(
-                plan_id=plan.id,
+            make_sheet_task(
                 project_id=project.id,
                 **overrides,
                 **_audit(actor),
@@ -517,8 +487,7 @@ def test_snapshot_current_and_superseded_checks(
     session: Session, actor
 ) -> None:
     project = _project(session, actor, "IP-HISTORY")
-    plan = _plan(session, actor, project)
-    task = _task(session, actor, plan)
+    task = _task(session, actor, project)
     item = _item(session, actor, project, "歷史項目")
     link = TaskInspectionItem(
         task_id=task.id,
@@ -563,8 +532,7 @@ def test_snapshot_numeric_field_and_evidence_checks(
     session: Session, actor
 ) -> None:
     project = _project(session, actor, "IP-NUMERIC")
-    plan = _plan(session, actor, project)
-    task = _task(session, actor, plan)
+    task = _task(session, actor, project)
     item = _item(session, actor, project, "數值項目")
     link = TaskInspectionItem(
         task_id=task.id,
@@ -696,22 +664,54 @@ def test_project_item_change_revision_unique_and_optional_choice(
     session.rollback()
 
 
-def test_ip_ac02_ac04_ac11_schema_constraints_and_round_trip(
+def _assert_historical_schema_round_trip(
     session: Session, actor, db_url: str
 ) -> None:
-    project = _project(session, actor, "IP-MIGRATE")
-    item = _item(session, actor, project, "既有項目")
-    point = ProjectInspectionPoint(
-        project_inspection_item_id=item.id,
-        sequence=1,
-        title="既有項次",
-        instruction="既有需求",
-        **_audit(actor),
+    # 歷史資料只走當時反射表的 Core INSERT；現行 ORM hook 保持註冊。
+    project_id, item_uuid, point_uuid = (uuid.uuid4() for _ in range(3))
+    connection = session.connection()
+    audit = _audit(actor)
+    connection.execute(
+        cast(Table, Project.__table__)
+        .insert()
+        .values(
+            id=project_id,
+            project_code="IP-MIGRATE",
+            name="示範工程",
+            client_name="示範業主",
+            site_location="示範工地",
+            **audit,
+        )
     )
-    session.add(point)
+    connection.execute(
+        cast(Table, ProjectInspectionItem.__table__)
+        .insert()
+        .values(
+            id=item_uuid,
+            project_id=project_id,
+            sequence=1,
+            title="既有項目",
+            instruction="檢查安裝",
+            source_template_name="示範範本",
+            standard_revision=1,
+            applied_at=actor.created_at,
+            **audit,
+        )
+    )
+    connection.execute(
+        cast(Table, ProjectInspectionPoint.__table__)
+        .insert()
+        .values(
+            id=point_uuid,
+            project_inspection_item_id=item_uuid,
+            sequence=1,
+            title="既有項次",
+            instruction="既有需求",
+            **audit,
+        )
+    )
     session.commit()
-    item_id = item.id.hex
-    point_id = point.id.hex
+    item_id, point_id = item_uuid.hex, point_uuid.hex
     engine = cast(Engine, session.get_bind())
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
@@ -766,7 +766,7 @@ def test_ip_ac02_ac04_ac11_schema_constraints_and_round_trip(
         make_system_admin(system)
         repair_session.commit()
     command.upgrade(Config(str(_ALEMBIC_INI)), "head")
-    assert "inspection_plans" in inspect(engine).get_table_names()
+    assert "inspection_plans" not in inspect(engine).get_table_names()
     with engine.connect() as connection:
         assert (
             connection.execute(
@@ -780,125 +780,23 @@ def test_ip_ac02_ac04_ac11_schema_constraints_and_round_trip(
         )
 
 
-def test_postgres_concurrent_completion_derives_completed_plan(
-    session: Session, request: pytest.FixtureRequest, monkeypatch
-) -> None:
-    """Two live PostgreSQL transactions complete the final Tasks together."""
-    if request.config.getoption("--db-backend") != "postgresql":
-        pytest.skip("requires the PostgreSQL backend and independent sessions")
-
-    from types import SimpleNamespace
-
-    from app.services.inspection_planning import complete_inspection_task
-    from tests.db.conftest import make_system_admin
-
-    actor = create_root_user_with_company(session, "IP406RACE")
-    make_system_admin(actor)
-    project = _project(session, actor, "IP406RACE")
-    role = create_role(
-        None,
-        name="planning-406-concurrent-inspect",
-        permission_codes=["inspection_task.inspect"],
+def test_historical_schema_round_trip_preserves_permanent_items(db_url):
+    """只跨歷史建表revision升降；M2永久資料保留另以末端head核對。"""
+    from tests.db.historical_models import (
+        bind_historical_models,
+        restore_model_names,
     )
-    pass
-    session.flush()
-    member = ProjectMember(
-        project_id=project.id,
-        user_id=actor.id,
-        created_by=actor.id,
-        updated_by=actor.id,
-        role=highest_role([role.id]),
-    )
-    session.add(member)
-    plan = InspectionPlan(
-        project_id=project.id,
-        name="並發完成",
-        status="IN_PROGRESS",
-        **_audit(actor),
-    )
-    session.add(plan)
-    session.flush()
-    tasks = [
-        InspectionTask(
-            project_id=project.id,
-            plan_id=plan.id,
-            status="IN_PROGRESS",
-            started_by=actor.id,
-            **_audit(actor),
-            name="示範任務",
-        )
-        for _ in range(2)
-    ]
-    session.add_all(tasks)
-    session.commit()
 
-    # 完成任務會檢查操作者是否為 Admin（IP-AC10），替身需帶相同欄位。
-    actor_stub = SimpleNamespace(id=actor.id, is_admin=actor.is_admin)
-    # 拆檔後完成任務與重算 Plan 狀態各自匯入 get_current_operator。
-    for module in ("inspection_planning_tasks", "inspection_planning_plans"):
-        monkeypatch.setattr(
-            f"app.services.{module}.get_current_operator",
-            lambda _: actor_stub,
-        )
-    engine = session.get_bind()
-    plan_id = plan.id
-    task_ids = [task.id for task in tasks]
-    ready = Barrier(3)
-    backend_pids: list[int] = []
-
-    def complete(task_id):
-        with Session(engine) as worker_session:
-            with worker_session.begin():
-                worker_session.execute(text("SET LOCAL lock_timeout = '5s'"))
-                worker_session.execute(
-                    text("SET LOCAL statement_timeout = '10s'")
+    command.upgrade(Config(str(_ALEMBIC_INI)), "6d2e4f8a91b0")
+    engine = create_engine_from_settings(db_url)
+    try:
+        with restore_model_names(globals()):
+            bind_historical_models(globals(), engine)
+            with Session(engine) as old_session:
+                actor = create_root_user_with_company(old_session, "DEMO-OLD")
+                _assert_historical_schema_round_trip(
+                    old_session, actor, db_url
                 )
-                backend_pid = worker_session.scalar(
-                    select(func.pg_backend_pid())
-                )
-                assert backend_pid is not None
-                backend_pids.append(backend_pid)
-                task = worker_session.get(InspectionTask, task_id)
-                assert task is not None
-                ready.wait(timeout=5)
-                complete_inspection_task(worker_session, task)
-
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        futures = [executor.submit(complete, task_id) for task_id in task_ids]
-        barrier_error: BrokenBarrierError | None = None
-        try:
-            ready.wait(timeout=5)
-        except BrokenBarrierError as exc:
-            barrier_error = exc
-        worker_errors: list[Exception] = []
-        for future in futures:
-            try:
-                future.result(timeout=15)
-            except Exception as exc:
-                worker_errors.append(exc)
-
-        if worker_errors:
-            worker_error = next(
-                (
-                    error
-                    for error in worker_errors
-                    if not isinstance(error, BrokenBarrierError)
-                ),
-                worker_errors[0],
-            )
-            raise worker_error
-        if barrier_error is not None:
-            raise barrier_error
-
-    assert len(set(backend_pids)) == 2
-    session.expire_all()
-    persisted_plan = session.get(InspectionPlan, plan_id)
-    assert persisted_plan is not None
-    assert persisted_plan.status == "COMPLETED"
-    assert set(
-        session.scalars(
-            select(InspectionTask.status).where(
-                InspectionTask.plan_id == plan_id
-            )
-        ).all()
-    ) == {"COMPLETED"}
+    finally:
+        engine.dispose()
+        dispose_engine()

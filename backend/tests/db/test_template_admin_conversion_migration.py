@@ -22,6 +22,7 @@ from app.models import (
     UserModulePermission,
 )
 from tests.db.conftest import create_root_user_with_company
+from tests.db.historical_models import ROUND_TRIP_HEAD
 
 pytestmark = pytest.mark.usefixtures("historical_user_schema")
 
@@ -175,7 +176,7 @@ def _assert_downgrade_rejected_without_changes(
 
 def test_empty_template_permissions_allow_empty_legacy_table(db_url):
     command.upgrade(_cfg(), _PARENT_REVISION)
-    command.upgrade(_cfg(), "head")
+    command.upgrade(_cfg(), ROUND_TRIP_HEAD)
     command.downgrade(_cfg(), _CONVERSION_PARENT)
 
     engine = create_engine_from_settings(db_url)

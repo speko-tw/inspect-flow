@@ -29,9 +29,25 @@ from sqlalchemy.orm import Session
 from alembic import command
 from app.db.base import uuid7
 from app.db.engine import create_engine_from_settings
-from app.models import InspectionPlan, InspectionTask, Project
-from app.services.inspection_planning import _current_inspection_level
+from app.models import InspectionTask, Project
+from app.services.inspection_planning_tasks import (
+    _current_inspection_level,
+)
 from tests.db.conftest import create_root_user_with_company
+from tests.db.historical_models import (
+    bind_historical_models,
+    restore_model_names,
+)
+from tests.sheet_fixtures import make_sheet_task
+
+pytestmark = pytest.mark.usefixtures("historical_user_schema")
+
+
+@pytest.fixture(autouse=True)
+def _restore_historical_names():
+    with restore_model_names(globals()):
+        yield
+
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _PARENT = "a7c3e9d15b42"
@@ -110,16 +126,8 @@ def test_column_is_not_null_and_defaults_to_self_inspection(session):
     )
     session.add(project)
     session.flush()
-    plan = InspectionPlan(
-        project_id=project.id,
-        name="計畫",
-        created_by=owner.id,
-        updated_by=owner.id,
-    )
-    session.add(plan)
-    session.flush()
-    task = InspectionTask(
-        plan_id=plan.id,
+    task = make_sheet_task(
+        name="DEMO task",
         project_id=project.id,
         created_by=owner.id,
         updated_by=owner.id,
@@ -135,7 +143,6 @@ def test_orm_rejects_unregistered_or_null_level(session, bad):
     owner = create_root_user_with_company(session, "T10B")
     with pytest.raises(ValueError):
         InspectionTask(
-            plan_id=uuid7(),
             project_id=uuid7(),
             inspection_level=bad,
             created_by=owner.id,
@@ -188,11 +195,11 @@ def _seed_old_schema(engine: Engine) -> dict[str, object]:
 def test_migration_backfills_by_project_role_and_downgrades(
     db_url, monkeypatch: pytest.MonkeyPatch
 ):
-    # 0.8.0 M1 的保護閘門：這個測試刻意在有查驗資料的資料庫上升到 head。
-    monkeypatch.setenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", "1")
+    # 只跨本支歷史修訂，不進入會重置任務域的 M1／M2。
     cfg = _config()
     command.upgrade(cfg, _PARENT)
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     try:
         assert "inspection_level" not in {
             column["name"]
@@ -202,8 +209,9 @@ def test_migration_backfills_by_project_role_and_downgrades(
     finally:
         engine.dispose()
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "b4e8a2c71f93")
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     try:
         columns = {
             column["name"]: column
@@ -227,6 +235,7 @@ def test_migration_backfills_by_project_role_and_downgrades(
 
     command.downgrade(cfg, _PARENT)
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     try:
         assert "inspection_level" not in {
             column["name"]

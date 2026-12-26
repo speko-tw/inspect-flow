@@ -19,6 +19,7 @@ from app.db.engine import create_engine_from_settings
 from app.main import create_app
 from app.models import AuditLog, Project, ProjectMember, User, UserPassword
 from tests.db.conftest import create_root_user_with_company
+from tests.db.historical_models import ROUND_TRIP_HEAD
 
 _CFG = str(Path(__file__).resolve().parents[2] / "alembic.ini")
 
@@ -265,7 +266,7 @@ def test_appearance_migration_backfill_and_roundtrip(db_url):
         foreign_keys = canonical_foreign_keys(
             inspect(eng).get_foreign_keys("users")
         )
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, ROUND_TRIP_HEAD)
         with Session(eng) as db:
             user = db.get(User, user_id)
             assert user is not None and user.appearance == "system"
@@ -303,7 +304,7 @@ def test_appearance_migration_backfill_and_roundtrip(db_url):
         assert "appearance" not in {
             c["name"] for c in inspect(eng).get_columns("users")
         }
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, ROUND_TRIP_HEAD)
         with Session(eng) as db:
             user = db.get(User, user_id)
             assert user is not None and user.username == "admin"

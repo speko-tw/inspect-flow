@@ -10,19 +10,16 @@ from app.api.errors import APIError, ErrorCode
 from app.api.pagination import ilike_contains, page, page_by_text_key
 from app.db.clock import utc_now
 from app.models import (
-    AuditLog,
-    InspectionPlan,
     InspectionTask,
     Project,
     ProjectZone,
     User,
 )
 from app.services.access_summary import has_project_office_access
-from app.services.overdue_plans import (
-    UNFINISHED_TASK_STATUSES,
+from app.services.overdue_sheets import (
     overdue_deadline_filter,
     taipei_today,
-    unfinished_plan_filters,
+    unfinished_sheet_filters,
 )
 from app.services.permissions import calculate_effective_access
 
@@ -81,16 +78,14 @@ def _task_counts(
     project_ids: set[UUID] | None,
 ) -> dict[str, int | float]:
     """依 ADM-R02～04 計算目前工作量與歷史完成率。"""
-    # ADM-R02：待開始／進行中只計非封存 Plan，且不依日期篩選；
+    # ADM-R02：待開始／進行中不依日期篩選；
     # ADM-R62：只排除封存 Project，結案 Project 仍計入。
     today_active = (
-        InspectionPlan.is_archived.is_(False)
-        & InspectionTask.project_id.in_(
+        InspectionTask.project_id.in_(
             select(Project.id).where(Project.lifecycle_state != "ARCHIVED")
         )
     ) & InspectionTask.status.in_(("PENDING", "IN_PROGRESS"))
-    # ADM-R03：完成率分母是非取消且已派出的任務；完成數與分母都不
-    # 排除封存 Plan（ADM-R04 的歷史口徑），與上面的目前工作量不同。
+    # ADM-R03：完成率分母是非取消且已派出的單。
     denominator = InspectionTask.status.in_(
         ("PENDING", "IN_PROGRESS", "COMPLETED")
     )
@@ -108,9 +103,6 @@ def _task_counts(
         ),
         func.count(case((InspectionTask.status == "COMPLETED", 1))),
         func.count(case((denominator, 1))),
-    ).join(
-        InspectionPlan,
-        InspectionPlan.id == InspectionTask.plan_id,
     )
     statement = statement.where(
         InspectionTask.project_id.in_(
@@ -217,8 +209,7 @@ def list_dashboard_projects(
             func.count(
                 case(
                     (
-                        InspectionPlan.is_archived.is_(False)
-                        & (InspectionTask.status == "PENDING"),
+                        (InspectionTask.status == "PENDING"),
                         1,
                     )
                 )
@@ -226,8 +217,7 @@ def list_dashboard_projects(
             func.count(
                 case(
                     (
-                        InspectionPlan.is_archived.is_(False)
-                        & (InspectionTask.status == "IN_PROGRESS"),
+                        (InspectionTask.status == "IN_PROGRESS"),
                         1,
                     )
                 )
@@ -243,10 +233,6 @@ def list_dashboard_projects(
                     )
                 )
             ),
-        )
-        .join(
-            InspectionPlan,
-            InspectionPlan.id == InspectionTask.plan_id,
         )
         .where(InspectionTask.project_id.in_(ids))
         .group_by(InspectionTask.project_id)
@@ -297,25 +283,15 @@ def list_dashboard_engineers(
     ]
     if scope_ids is not None:
         project_filter.append(InspectionTask.project_id.in_(scope_ids))
-    user_ids = (
-        select(InspectionTask.assignee_id.label("user_id"))
-        .join(InspectionPlan, InspectionPlan.id == InspectionTask.plan_id)
-        .where(
-            InspectionTask.status.in_(("PENDING", "IN_PROGRESS")),
-            InspectionPlan.is_archived.is_(False),
-            InspectionTask.assignee_id.is_not(None),
-            *project_filter,
-        )
+    user_ids = select(InspectionTask.assignee_id.label("user_id")).where(
+        InspectionTask.status.in_(("PENDING", "IN_PROGRESS")),
+        InspectionTask.assignee_id.is_not(None),
+        *project_filter,
     )
-    started_ids = (
-        select(InspectionTask.started_by.label("user_id"))
-        .join(InspectionPlan, InspectionPlan.id == InspectionTask.plan_id)
-        .where(
-            InspectionTask.status == "IN_PROGRESS",
-            InspectionPlan.is_archived.is_(False),
-            InspectionTask.started_by.is_not(None),
-            *project_filter,
-        )
+    started_ids = select(InspectionTask.started_by.label("user_id")).where(
+        InspectionTask.status == "IN_PROGRESS",
+        InspectionTask.started_by.is_not(None),
+        *project_filter,
     )
     completed_ids = select(InspectionTask.completed_by.label("user_id")).where(
         InspectionTask.status == "COMPLETED",
@@ -367,14 +343,9 @@ def list_dashboard_engineers(
             literal(0).label("completed_by_count"),
             literal(0).label("started_in_progress_count"),
         )
-        .join(
-            InspectionPlan,
-            InspectionPlan.id == InspectionTask.plan_id,
-        )
         .where(
             InspectionTask.assignee_id.in_(ids),
             InspectionTask.status.in_(("PENDING", "IN_PROGRESS")),
-            InspectionPlan.is_archived.is_(False),
             *project_filter,
         )
         .group_by(InspectionTask.assignee_id)
@@ -387,14 +358,9 @@ def list_dashboard_engineers(
             literal(0).label("completed_by_count"),
             func.count().label("started_in_progress_count"),
         )
-        .join(
-            InspectionPlan,
-            InspectionPlan.id == InspectionTask.plan_id,
-        )
         .where(
             InspectionTask.started_by.in_(ids),
             InspectionTask.status == "IN_PROGRESS",
-            InspectionPlan.is_archived.is_(False),
             *project_filter,
         )
         .group_by(InspectionTask.started_by)
@@ -407,10 +373,6 @@ def list_dashboard_engineers(
             func.count().label("completed_by_count"),
             literal(0).label("started_in_progress_count"),
         )
-        .join(
-            InspectionPlan,
-            InspectionPlan.id == InspectionTask.plan_id,
-        )
         .where(
             InspectionTask.completed_by.in_(ids),
             InspectionTask.status == "COMPLETED",
@@ -418,8 +380,7 @@ def list_dashboard_engineers(
         )
         .group_by(InspectionTask.completed_by)
     )
-    # 三種計數各自一條查詢，因為各歸屬的篩選不同：派給與開始排除
-    # 封存 Plan，完成不排除（ADM-R03、R04 的歷史口徑）。缺的欄位補
+    # 三種歸屬各自查詢，避免同一人兼任時互相倍增。缺的欄位補
     # 0 後 union，最後依人加總，三個數字不會混成單一數字（ADM-R05）。
     workload_rows = union_all(
         assigned_counts, started_counts, completed_counts
@@ -481,7 +442,6 @@ def _dashboard_task_item(
     *,
     zone: ProjectZone | None,
     assignee: User | None,
-    plan_archived: bool,
 ) -> dict[str, object]:
     """序列化 ADM-AC05 的任務白名單欄位。
 
@@ -495,7 +455,6 @@ def _dashboard_task_item(
         "task_id": task.id,
         "name": task.name,
         "status": task.status,
-        "plan_archived": plan_archived,
         "location": {
             "zone_name": zone.name if zone is not None else None,
             "location_text": task.location_text,
@@ -566,25 +525,11 @@ def list_dashboard_tasks(
         if assignee_ids
         else {}
     )
-    # IP-R12：批次讀取封存狀態，提醒判斷不得引入逐任務查詢。
-    plans = (
-        {
-            plan.id: plan
-            for plan in session.scalars(
-                select(InspectionPlan).where(
-                    InspectionPlan.id.in_({task.plan_id for task in task_rows})
-                )
-            ).all()
-        }
-        if task_rows
-        else {}
-    )
     result["items"] = [
         _dashboard_task_item(
             task,
             zone=zones.get(task.zone_id),
             assignee=assignees.get(task.assignee_id),
-            plan_archived=plans[task.plan_id].is_archived,
         )
         for task in task_rows
     ]
@@ -622,16 +567,14 @@ def get_dashboard_task(
         if task.assignee_id is not None
         else None
     )
-    plan = session.get(InspectionPlan, task.plan_id)
     return _dashboard_task_item(
         task,
         zone=zone,
         assignee=assignee,
-        plan_archived=bool(plan and plan.is_archived),
     )
 
 
-def list_overdue_plans(
+def list_overdue_sheets(
     session: Session,
     *,
     user_id: UUID,
@@ -639,86 +582,65 @@ def list_overdue_plans(
     cursor: str | None,
     limit: int,
 ) -> dict[str, object]:
-    """依 ADM-R57 提供同範圍的逾期、未設日期數與安全計畫投影。"""
+    """SHT：共用逾期判定，整頁批次讀取專案與指派姓名。"""
     all_projects, _ = _visible_project_ids(
         session, user_id=user_id, project_id=project_id
     )
     if project_id is None and not all_projects:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     if not all_projects and project_id is not None:
-        # ADM-R59：草稿件數另限同專案內業，與 IP-R09 共用判定。
         if not has_project_office_access(
             session, user_id=user_id, project_id=project_id
         ):
             raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     today = taipei_today(utc_now())
-    filters = unfinished_plan_filters()
+    filters = unfinished_sheet_filters()
     if project_id is not None:
-        filters.append(InspectionPlan.project_id == project_id)
-    deadline = InspectionPlan.planned_completion_date
-    overdue, undated = session.execute(
-        select(
-            func.count(case((overdue_deadline_filter(today), 1))),
-            func.count(case((deadline.is_(None), 1))),
-        )
-        .select_from(InspectionPlan)
-        .where(*filters)
-    ).one()
+        filters.append(InspectionTask.project_id == project_id)
     result = page(
         session,
-        InspectionPlan,
+        InspectionTask,
         cursor=cursor,
         limit=limit,
         filters=(*filters, overdue_deadline_filter(today)),
-        serialize=lambda plan: plan,
+        serialize=lambda sheet: sheet,
     )
-    plans = result["items"]
-    ids = {plan.id for plan in plans}
-    # 每頁固定兩條聚合查詢；不逐計畫讀取 Task 或稽核。
-    unfinished_counts = (
-        dict(
-            session.execute(
-                select(InspectionTask.plan_id, func.count())
-                .where(
-                    InspectionTask.plan_id.in_(ids),
-                    InspectionTask.status.in_(UNFINISHED_TASK_STATUSES),
+    sheets = result["items"]
+    projects = (
+        {
+            project.id: project.name
+            for project in session.scalars(
+                select(Project).where(
+                    Project.id.in_({sheet.project_id for sheet in sheets})
                 )
-                .group_by(InspectionTask.plan_id)
-            ).all()
-        )
-        if ids
+            )
+        }
+        if sheets
         else {}
     )
-    changes = (
-        dict(
-            session.execute(
-                select(AuditLog.entity_id, func.count())
-                .where(
-                    AuditLog.entity_id.in_(ids),
-                    AuditLog.entity_type == "inspection_plan",
-                    AuditLog.event_type
-                    == "inspection_plan.completion_date_changed",
+    assignees = (
+        {
+            user.id: user.name_zh
+            for user in session.scalars(
+                select(User).where(
+                    User.id.in_({sheet.assignee_id for sheet in sheets})
                 )
-                .group_by(AuditLog.entity_id)
-            ).all()
-        )
-        if ids
+            )
+        }
+        if sheets
         else {}
     )
     result["items"] = [
         {
-            "plan_id": plan.id,
-            "name": plan.name,
-            "planned_completion_date": plan.planned_completion_date,
-            "overdue_days": (today - plan.planned_completion_date).days,
-            "unfinished_task_count": unfinished_counts.get(plan.id, 0),
-            "reschedule_count": changes.get(plan.id, 0),
+            "project_id": sheet.project_id,
+            "project_name": projects[sheet.project_id],
+            "sheet_id": sheet.id,
+            "name": sheet.name,
+            "due_date": sheet.due_date,
+            "overdue_days": (today - sheet.due_date).days,
+            "status": sheet.status,
+            "assignee_name": assignees.get(sheet.assignee_id),
         }
-        for plan in plans
+        for sheet in sheets
     ]
-    return {
-        **result,
-        "as_of_date": today,
-        "overdue_count": overdue,
-        "undated_count": undated,
-    }
+    return result

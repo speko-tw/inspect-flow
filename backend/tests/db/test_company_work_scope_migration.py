@@ -24,6 +24,7 @@ from tests.db.conftest import (
     build_root_user,
     create_root_user_with_company,
 )
+from tests.db.historical_models import ROUND_TRIP_HEAD
 from tests.db.test_migrations import _alembic_config
 
 BASELINE = "b1034c0a1d2e"
@@ -143,7 +144,7 @@ def test_upgrade_converts_only_linked_names_and_downgrade_restores_schema(
                 email="contact@example.com",
                 actor=actor_id,
             )
-        command.upgrade(config, "head")
+        command.upgrade(config, ROUND_TRIP_HEAD)
         inspector = inspect(engine)
         tables = set(inspector.get_table_names())
         assert "company_work_categories" not in tables
@@ -236,7 +237,7 @@ def test_upgrade_converts_only_linked_names_and_downgrade_restores_schema(
                 ).scalar_one()
                 == "既有窗口"
             )
-        command.upgrade(config, "head")
+        command.upgrade(config, ROUND_TRIP_HEAD)
     finally:
         engine.dispose()
 

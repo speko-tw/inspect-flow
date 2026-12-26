@@ -179,6 +179,13 @@ class TaskSnapshotMeasurementField(AuditMixin, TimestampedBase):
     field_type: Mapped[str] = mapped_column(String(16), nullable=False)
     unit: Mapped[str | None] = mapped_column(String)
     sort_order: Mapped[int] = mapped_column(nullable=False, default=0)
+    required: Mapped[bool] = mapped_column(
+        nullable=False, default=True, server_default="true"
+    )
+    value_format: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="PLAIN", server_default="PLAIN"
+    )
+    time_role: Mapped[str | None] = mapped_column(String(8))
     __table_args__ = (
         UniqueConstraint("point_id", "source_field_id"),
         UniqueConstraint(
@@ -195,6 +202,20 @@ class TaskSnapshotMeasurementField(AuditMixin, TimestampedBase):
         CheckConstraint(
             "field_type != 'number' OR unit IS NOT NULL",
             name="task_snapshot_number_field_requires_unit",
+        ),
+        CheckConstraint(
+            "value_format IN ('PLAIN', 'DATETIME')",
+            name="task_snapshot_field_value_format_valid",
+        ),
+        CheckConstraint(
+            "time_role IS NULL OR (value_format = 'DATETIME' "
+            "AND time_role IN ('START', 'END'))",
+            name="task_snapshot_field_time_role_valid",
+        ),
+        CheckConstraint(
+            "value_format != 'DATETIME' OR "
+            "(field_type = 'text' AND unit IS NULL)",
+            name="task_snapshot_datetime_field_shape_valid",
         ),
     )
 

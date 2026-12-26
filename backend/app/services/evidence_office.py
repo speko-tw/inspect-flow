@@ -21,7 +21,6 @@ from app.db.clock import utc_now
 from app.models import (
     Evidence,
     EvidenceVariant,
-    InspectionPlan,
     InspectionTask,
 )
 from app.services.evidence import _response
@@ -243,22 +242,10 @@ def lock_photo(
     reference = session.get(InspectionTask, task_id)
     if reference is None:
         raise _error(ErrorCode.RESOURCE_NOT_FOUND, 404)
-    plan = session.scalar(
-        select(InspectionPlan)
-        .where(
-            InspectionPlan.id == reference.plan_id,
-        )
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    task = session.scalar(
-        select(InspectionTask)
-        .where(
-            InspectionTask.id == task_id,
-        )
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
+    from app.services.lock_rows import lock_rows
+
+    tasks = lock_rows(session, InspectionTask, [task_id])
+    task = tasks[0] if tasks else None
     photo = session.scalar(
         select(Evidence)
         .where(
@@ -268,10 +255,8 @@ def lock_photo(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if task is None or photo is None or plan is None:
+    if task is None or photo is None:
         raise _error(ErrorCode.RESOURCE_NOT_FOUND, 404)
-    if plan.is_archived:
-        raise _error(ErrorCode.INSPECTION_PLAN_ARCHIVED, 409)
     if task.status not in task_statuses:
         raise _error(ErrorCode.EVIDENCE_TASK_LOCKED, 409)
     reason = (
@@ -552,25 +537,22 @@ def edit_office(
         # SQLite 寫入鎖後重讀純量，避免沿用讀取期間的舊任務／照片狀態。
         fresh = session.execute(
             select(
-                InspectionPlan.is_archived,
                 InspectionTask.status,
                 Evidence.voided_at,
                 Evidence.deleted_at,
             )
-            .join(InspectionTask, InspectionTask.plan_id == InspectionPlan.id)
+            .select_from(InspectionTask)
             .join(Evidence, Evidence.task_id == InspectionTask.id)
             .where(Evidence.id == photo_id)
         ).one()
-        if fresh[0]:
-            raise _error(ErrorCode.INSPECTION_PLAN_ARCHIVED, 409)
-        if fresh[1] not in {"IN_PROGRESS", "COMPLETED"}:
+        if fresh[0] not in {"IN_PROGRESS", "COMPLETED"}:
             raise _error(ErrorCode.EVIDENCE_TASK_LOCKED, 409)
         # FEV-D21／AC31：引用只保護已核發快照，不阻擋維運整理內業版。
-        if fresh[2] or fresh[3]:
+        if fresh[1] or fresh[2]:
             reason = (
                 "voided"
-                if fresh[2]
-                else ("deleted" if fresh[3] else "referenced_by_report")
+                if fresh[1]
+                else ("deleted" if fresh[2] else "referenced_by_report")
             )
             raise _error(ErrorCode.EVIDENCE_PHOTO_LOCKED, 409, reason)
         record_office_edit(

@@ -1,14 +1,13 @@
 """Inspection planning HTTP contracts (IP-AC01 through IP-AC11)."""
 
-import json
 import re
 import time
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy import event, func, select
 
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
@@ -34,6 +33,7 @@ from app.models import (
 )
 from tests.db.conftest import create_root_user_with_company
 from tests.fixed_roles import create_role, highest_role, set_member_role
+from tests.sheet_fixtures import make_sheet_task
 
 _API_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
@@ -398,39 +398,14 @@ def test_plan_task_authorization_cursor_and_draft_visibility(
     project = world["project"]
     admin = world["admin"]
     field = world["field"]
-    base = f"/api/v1/projects/{project.id}/inspection-plans"
-
-    first = admin.post(base, json={"name": "計畫一"})
-    second = admin.post(base, json={"name": "計畫二"})
-    assert first.status_code == 201, first.text
-    assert second.status_code == 201, second.text
-    assert first.json()["status"] == "DRAFT"
-    assert "tasks" not in first.json()
-
-    page = admin.get(base, params={"limit": 1})
-    assert page.status_code == 200, page.text
-    assert len(page.json()["items"]) == 1
-    assert page.json()["next_cursor"]
-    next_page = admin.get(
-        base,
-        params={"limit": 1, "cursor": page.json()["next_cursor"]},
-    )
-    assert next_page.status_code == 200, next_page.text
-    assert len(next_page.json()["items"]) == 1
-    assert next_page.json()["next_cursor"] is None
-    invalid_cursor = admin.get(base, params={"cursor": "not-a-cursor"})
-    assert invalid_cursor.status_code == 422
-    assert invalid_cursor.json() == {
-        "error": {"code": "request.validation_failed"}
-    }
     assert (
-        admin.post(
-            base, json={"name": "非法狀態", "status": "COMPLETED"}
-        ).json()["error"]["code"]
-        == "request.validation_failed"
-    )
-    assert (
-        world["outsider"].post(base, json={"name": "無權限"}).status_code
+        world["outsider"]
+        .post(
+            f"/api/v1/projects/{project.id}/inspection-tasks:create-batch",
+            json={},
+            headers={"Idempotency-Key": str(uuid4())},
+        )
+        .status_code
         == 403
     )
     denied_assignees = world["plain"].get(
@@ -459,41 +434,30 @@ def test_plan_task_authorization_cursor_and_draft_visibility(
         f"/api/v1/projects/{project.id}/zones", json={"name": "   "}
     )
     assert blank_zone.status_code == 422
-    plan_id = first.json()["id"]
-    task_response = admin.post(
-        f"/api/v1/inspection-plans/{plan_id}/tasks",
-        json={
-            "name": "示範任務",
-            "item_ids": [
-                str(world["item"].id),
-                str(world["item_two"].id),
-            ],
-            "suggested_assignee_id": str(world["field_user"].id),
-            "zone_id": zone["id"],
-            "location_text": "地下室",
-        },
+    task = _create_sheet(
+        world,
+        "示範任務",
+        assignee_id=world["field_user"].id,
+        zone_id=zone["id"],
     )
-    assert task_response.status_code == 201, task_response.text
-    task = task_response.json()
     task_id = task["id"]
     assert task["status"] == "DRAFT"
-    assert task["zone"] == {"id": zone["id"], "name": "北區"}
-    assert task["items"][0]["current_snapshot"]["title"] == "表面檢查"
-    assert len(task["items"]) == 2
+    assert task["zone"] == {
+        "id": zone["id"],
+        "name": "北區",
+        "floor": None,
+        "is_active": True,
+        "kind": "ZONE",
+    }
+    detail = admin.get(f"/api/v1/inspection-tasks/{task_id}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["items"][0]["current_snapshot"]["title"] == "表面檢查"
+    assert len(detail.json()["items"]) == 1
 
     detail_url = f"/api/v1/inspection-tasks/{task_id}"
     hidden = field.get(detail_url)
     assert hidden.status_code == 404
     assert hidden.json() == {"error": {"code": "resource.not_found"}}
-    field_reader = world["field_reader"]
-    plan_detail = field_reader.get(f"/api/v1/inspection-plans/{plan_id}")
-    assert plan_detail.status_code == 200, plan_detail.text
-    assert plan_detail.json()["tasks"] == []
-    plan_task_list = field_reader.get(
-        f"/api/v1/inspection-plans/{plan_id}/tasks"
-    )
-    assert plan_task_list.status_code == 200, plan_task_list.text
-    assert plan_task_list.json()["items"] == []
     listing = field.get(f"/api/v1/projects/{project.id}/inspection-tasks")
     assert listing.status_code == 200, listing.text
     assert listing.json()["items"] == []
@@ -530,8 +494,6 @@ def test_plan_task_authorization_cursor_and_draft_visibility(
         f"{world['item'].id}/tasks"
     )
     assert impact.status_code == 200, impact.text
-    assert impact.json()["items"][0]["plan_name"] == "計畫一"
-    assert impact.json()["items"][0]["plan_archived"] is False
     assert impact.json()["items"][0]["has_result"] is False
     missing_item_tasks = admin.get(
         f"/api/v1/projects/{project.id}/inspection-items/"
@@ -593,12 +555,7 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
     assert admin_empty.status_code == 200, admin_empty.text
     assert admin_empty.json() == {"items": [], "next_cursor": None}
 
-    plan = admin.post(
-        f"/api/v1/projects/{project.id}/inspection-plans",
-        json={"name": "Field task contract"},
-    )
-    assert plan.status_code == 201, plan.text
-    plan_id = plan.json()["id"]
+    _create_sheet(world, "Field task contract")
     second_item = ProjectInspectionItem(
         id=uuid7(),
         project_id=project.id,
@@ -655,17 +612,12 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
     )
     db_session.add_all([foreign_item, foreign_item_point])
     db_session.commit()
-    foreign_plan = admin.post(
-        f"/api/v1/projects/{foreign_project.id}/inspection-plans",
-        json={"name": "未授權計畫"},
-    )
-    assert foreign_plan.status_code == 201, foreign_plan.text
-    foreign_task = admin.post(
-        f"/api/v1/inspection-plans/{foreign_plan.json()['id']}/tasks",
-        json={"name": "示範任務", "item_ids": [str(foreign_item.id)]},
-    )
-    assert foreign_task.status_code == 201, foreign_task.text
-    foreign_task_id = foreign_task.json()["id"]
+    foreign_world = {
+        "admin": admin,
+        "project": foreign_project,
+        "item": foreign_item,
+    }
+    foreign_task_id = _create_sheet(foreign_world, "示範任務")["id"]
     assert (
         admin.post(
             f"/api/v1/inspection-tasks/{foreign_task_id}:dispatch"
@@ -679,16 +631,9 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
         == 403
     )
     assert field.get(f"{prefix}/{foreign_task_id}").status_code == 404
-    draft = admin.post(
-        f"/api/v1/inspection-plans/{plan_id}/tasks",
-        json={
-            "name": "示範任務",
-            "item_ids": [str(world["item"].id)],
-            "suggested_assignee_id": str(world["field_user"].id),
-        },
-    )
-    assert draft.status_code == 201, draft.text
-    draft_id = draft.json()["id"]
+    draft_id = _create_sheet(
+        world, "示範任務", assignee_id=world["field_user"].id
+    )["id"]
     assert field.get(f"{prefix}/{draft_id}").status_code == 404
 
     timestamp = datetime.now(UTC).replace(microsecond=0)
@@ -696,16 +641,9 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
     set_clock(lambda: timestamp)
     dispatched_ids = []
     try:
-        older = admin.post(
-            f"/api/v1/inspection-plans/{plan_id}/tasks",
-            json={
-                "name": "示範任務",
-                "item_ids": [str(world["item"].id)],
-                "suggested_assignee_id": str(world["field_user_two"].id),
-            },
-        )
-        assert older.status_code == 201, older.text
-        older_id = older.json()["id"]
+        older_id = _create_sheet(
+            world, "示範任務", assignee_id=world["field_user_two"].id
+        )["id"]
         old_dispatch = admin.post(
             f"/api/v1/inspection-tasks/{older_id}:dispatch"
         )
@@ -719,16 +657,12 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
             world["field_user_two"].id,
             world["field_user"].id,
         ):
-            created = admin.post(
-                f"/api/v1/inspection-plans/{plan_id}/tasks",
-                json={
-                    "name": "示範任務",
-                    "item_ids": [str(world["item"].id), str(second_item.id)],
-                    "suggested_assignee_id": str(assignee_id),
-                },
-            )
-            assert created.status_code == 201, created.text
-            task_id = created.json()["id"]
+            task_id = _create_sheet(
+                world,
+                "示範任務",
+                assignee_id=assignee_id,
+                checklist_id=second_item.id,
+            )["id"]
             dispatched = admin.post(
                 f"/api/v1/inspection-tasks/{task_id}:dispatch"
             )
@@ -745,8 +679,8 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
             dispatched_ids[2],
         }
         assert own.json()["items"][0]["item_summary"] == {
-            "first_title": "表面檢查",
-            "item_count": 2,
+            "first_title": "第二查核項目",
+            "item_count": 1,
         }
         all_tasks = field.get(prefix, params={"assigned_to_me": "false"})
         assert all_tasks.status_code == 200, all_tasks.text
@@ -831,7 +765,7 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
         detail = field.get(f"{prefix}/{dispatched_ids[0]}")
         assert detail.status_code == 200, detail.text
         assert detail.json()["project_name"] == project.name
-        assert detail.json()["items"][0]["title"] == "表面檢查"
+        assert detail.json()["items"][0]["title"] == "第二查核項目"
         assert "plan_id" not in detail.json()
         assert "assignee_id" not in detail.json()
         assert detail.json()["started_by"] is None
@@ -864,9 +798,8 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
         ]
         db_session.add_all(
             [
-                InspectionTask(
+                make_sheet_task(
                     id=task_id,
-                    plan_id=UUID(plan_id),
                     project_id=project.id,
                     status="COMPLETED",
                     dispatched_at=timestamp,
@@ -991,9 +924,8 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
 
         db_session.add_all(
             [
-                InspectionTask(
+                make_sheet_task(
                     id=uuid7(),
-                    plan_id=UUID(plan_id),
                     project_id=project.id,
                     status="PENDING",
                     dispatched_at=timestamp,
@@ -1025,11 +957,6 @@ def test_field_task_items_keep_request_order_within_one_millisecond(
     admin = world["admin"]
     field = world["field"]
     item, item_two = world["item"], world["item_two"]
-    plan = admin.post(
-        f"/api/v1/projects/{world['project'].id}/inspection-plans",
-        json={"name": "Item order"},
-    )
-    assert plan.status_code == 201, plan.text
     now_ns = time.time_ns()
     monkeypatch.setattr(
         db_base, "time", SimpleNamespace(time_ns=lambda: now_ns)
@@ -1039,16 +966,28 @@ def test_field_task_items_keep_request_order_within_one_millisecond(
     try:
         expected = {}
         for order in [(item, item_two), (item_two, item)] * 3:
-            created = admin.post(
-                f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-                json={
-                    "name": "示範任務",
-                    "item_ids": [str(row.id) for row in order],
-                    "suggested_assignee_id": str(world["field_user"].id),
-                },
+            sheet = _create_sheet(
+                world,
+                "示範任務",
+                assignee_id=world["field_user"].id,
+                checklist_id=order[0].id,
             )
-            assert created.status_code == 201, created.text
-            task_id = created.json()["id"]
+            task_id = sheet["id"]
+            # SHT-R01 正式開單是一單一表；這個資料層防禦探針
+            # 額外複製第二表快照，驗同毫秒的 created_at/id 排序。
+            from app.services.inspection_planning_snapshots import (
+                create_task_items,
+            )
+
+            task = db_session.get(InspectionTask, UUID(task_id))
+            assert task is not None
+            create_task_items(
+                db_session,
+                task=task,
+                project_inspection_item_ids=[order[1].id],
+                operator_id=world["admin_user"].id,
+            )
+            db_session.commit()
             dispatched = admin.post(
                 f"/api/v1/inspection-tasks/{task_id}:dispatch"
             )
@@ -1180,17 +1119,8 @@ def test_field_task_detail_keeps_numeric_measurement_mapping_and_order(
     assert roundtrip_result["measurement_fields"][1]["unit"] == "mm"
     assert roundtrip_result["numeric_standard"]["unit"] == "mm"
 
-    plan = admin.post(
-        f"/api/v1/projects/{project.id}/inspection-plans",
-        json={"name": "量測欄位排序"},
-    )
-    assert plan.status_code == 201, plan.text
-    created = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "示範任務", "item_ids": [str(world["item"].id)]},
-    )
-    assert created.status_code == 201, created.text
-    task_id = created.json()["id"]
+    sheet = _create_sheet(world, "量測欄位排序", checklist_id=world["item"].id)
+    task_id = sheet["id"]
     task_item = db_session.scalar(
         select(TaskInspectionItem).where(
             TaskInspectionItem.task_id == UUID(task_id)
@@ -1536,19 +1466,8 @@ def test_project_item_patch_locks_task_structure_without_reinspection(
         0
     ]
 
-    plan = admin.post(
-        f"/api/v1/projects/{project.id}/inspection-plans",
-        json={"name": "結構鎖定"},
-    )
-    assert plan.status_code == 201, plan.text
-    task = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "示範任務", "item_ids": [str(item.id)]},
-    )
-    assert task.status_code == 201, task.text
-    dispatched = admin.post(
-        f"/api/v1/inspection-tasks/{task.json()['id']}:dispatch"
-    )
+    task = _create_sheet(world, "結構鎖定", checklist_id=item.id)
+    dispatched = admin.post(f"/api/v1/inspection-tasks/{task['id']}:dispatch")
     assert dispatched.status_code == 200, dispatched.text
 
     def point_payload(point, *, title=None, field_type="text", fields=None):
@@ -1598,7 +1517,7 @@ def test_project_item_patch_locks_task_structure_without_reinspection(
         for field_ids in allowed_ids.values()
         for field_id in field_ids
     } == original_field_ids
-    task_id = task.json()["id"]
+    task_id = task["id"]
     snapshot_before_rejections = admin.get(
         f"/api/v1/inspection-tasks/{task_id}"
     ).json()["items"][0]["current_snapshot"]
@@ -2010,46 +1929,24 @@ def test_reinspect_point_deletion_refreshes_only_the_changed_task_snapshot(
     assert created.status_code == 200, created.text
     source_points = created.json()["inspection_points"]
     kept_point_id = UUID(source_points[0]["id"])
-    deleted_point_id = UUID(source_points[1]["id"])
-    second_item_created = patch_item(
-        world["item_two"], [point(1, "未變更項目點")]
+    sheet = _create_sheet(world, "刪除點位重查")
+    unchanged_sheet = _create_sheet(
+        world, "未變更檢查表", checklist_id=world["item_two"].id
     )
-    assert second_item_created.status_code == 200, second_item_created.text
-
-    plan = admin.post(
-        f"/api/v1/projects/{project.id}/inspection-plans",
-        json={"name": "刪除點位重查"},
-    )
-    assert plan.status_code == 201, plan.text
-    for field in ("created_at", "updated_at"):
-        _assert_api_timestamp(plan.json()[field])
-    created_task = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={
-            "name": "示範任務",
-            "item_ids": [str(world["item"].id), str(world["item_two"].id)],
-        },
-    )
-    assert created_task.status_code == 201, created_task.text
-    for field in ("created_at", "updated_at"):
-        _assert_api_timestamp(created_task.json()[field])
-    task_id = UUID(created_task.json()["id"])
+    task_id = UUID(sheet["id"])
     dispatched = admin.post(f"/api/v1/inspection-tasks/{task_id}:dispatch")
     assert dispatched.status_code == 200, dispatched.text
 
-    task_items = db_session.scalars(
+    changed_task_item = db_session.scalar(
         select(TaskInspectionItem).where(TaskInspectionItem.task_id == task_id)
-    ).all()
-    changed_task_item = next(
-        row
-        for row in task_items
-        if row.project_inspection_item_id == world["item"].id
     )
-    unchanged_task_item = next(
-        row
-        for row in task_items
-        if row.project_inspection_item_id == world["item_two"].id
+    assert changed_task_item is not None
+    unchanged_task_item = db_session.scalar(
+        select(TaskInspectionItem).where(
+            TaskInspectionItem.task_id == UUID(unchanged_sheet["id"])
+        )
     )
+    assert unchanged_task_item is not None
     unchanged_snapshot_before = db_session.scalar(
         select(TaskRequirementSnapshot).where(
             TaskRequirementSnapshot.task_inspection_item_id
@@ -2075,7 +1972,7 @@ def test_reinspect_point_deletion_refreshes_only_the_changed_task_snapshot(
         reinspect=True,
     )
     assert patched.status_code == 200, patched.text
-    assert patched.json()["affected_tasks"][0]["action"] == "updated"
+    assert patched.json()["affected_tasks"][0]["needs_reinspection"] is False
 
     task_readback = admin.get(f"/api/v1/inspection-tasks/{task_id}")
     assert task_readback.status_code == 200, task_readback.text
@@ -2111,7 +2008,7 @@ def test_reinspect_point_deletion_refreshes_only_the_changed_task_snapshot(
     ).all()
     assert {row.source_point_id for row in old_snapshot_points} == {
         kept_point_id,
-        deleted_point_id,
+        UUID(source_points[1]["id"]),
     }
     current_snapshot_points = db_session.scalars(
         select(TaskSnapshotPoint).where(
@@ -2141,16 +2038,7 @@ def test_project_item_change_requires_choice_and_returns_task_actions(
     world = _planning_world(db_session, make_client)
     project = world["project"]
     admin = world["admin"]
-    plan = admin.post(
-        f"/api/v1/projects/{project.id}/inspection-plans",
-        json={"name": "標準修改計畫"},
-    )
-    assert plan.status_code == 201, plan.text
-    task = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "示範任務", "item_ids": [str(world["item"].id)]},
-    )
-    assert task.status_code == 201, task.text
+    task = _create_sheet(world, "示範任務")
 
     item_url = (
         f"/api/v1/projects/{project.id}/inspection-items/{world['item'].id}"
@@ -2170,7 +2058,7 @@ def test_project_item_change_requires_choice_and_returns_task_actions(
     assert updated.json()["reinspection_selected"] is True
     assert updated.json()["affected_tasks"] == [
         {
-            "task_id": task.json()["id"],
+            "task_id": task["id"],
             "prior_status": "DRAFT",
             "status": "DRAFT",
             "action": "draft_updated",
@@ -2178,7 +2066,7 @@ def test_project_item_change_requires_choice_and_returns_task_actions(
         }
     ]
     db_session.expire_all()
-    task_model = db_session.get(InspectionTask, UUID(task.json()["id"]))
+    task_model = db_session.get(InspectionTask, UUID(task["id"]))
     assert task_model is not None
     assert task_model.status == "DRAFT"
 
@@ -2231,17 +2119,8 @@ def test_draft_task_allows_project_item_structure_update_in_place(
     original_points = initial.json()["inspection_points"]
     retained = original_points[0]
     retained_field = retained["measurement_fields"][0]
-    plan = admin.post(
-        f"/api/v1/projects/{project.id}/inspection-plans",
-        json={"name": "草稿同步結構"},
-    )
-    assert plan.status_code == 201, plan.text
-    task = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "草稿結構更新", "item_ids": [str(item.id)]},
-    )
-    assert task.status_code == 201, task.text
-    task_id = task.json()["id"]
+    task = _create_sheet(world, "草稿結構更新", checklist_id=item.id)
+    task_id = task["id"]
 
     updated = admin.patch(
         item_url,
@@ -2364,19 +2243,8 @@ def test_dispatched_project_item_rejects_standard_structure_changes(
     assert created.status_code == 200, created.text
     point = created.json()["inspection_points"][0]
     fields = point["measurement_fields"]
-    plan = admin.post(
-        f"/api/v1/projects/{project.id}/inspection-plans",
-        json={"name": "標準結構鎖定"},
-    )
-    assert plan.status_code == 201, plan.text
-    task = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "已派出結構鎖定", "item_ids": [str(item.id)]},
-    )
-    assert task.status_code == 201, task.text
-    dispatched = admin.post(
-        f"/api/v1/inspection-tasks/{task.json()['id']}:dispatch"
-    )
+    task = _create_sheet(world, "已派出結構鎖定", checklist_id=item.id)
+    dispatched = admin.post(f"/api/v1/inspection-tasks/{task['id']}:dispatch")
     assert dispatched.status_code == 200, dispatched.text
 
     def payload(*, kind="numeric", binding=None, unit="mm"):
@@ -2456,16 +2324,7 @@ def test_project_item_invalid_structure_precedes_missing_reinspect_choice(
 ):
     world = _planning_world(db_session, make_client)
     admin = world["admin"]
-    plan = admin.post(
-        f"/api/v1/projects/{world['project'].id}/inspection-plans",
-        json={"name": "結構錯誤優先序"},
-    )
-    assert plan.status_code == 201, plan.text
-    task = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "示範任務", "item_ids": [str(world["item"].id)]},
-    )
-    assert task.status_code == 201, task.text
+    _create_sheet(world, "結構錯誤優先序")
 
     item_url = (
         f"/api/v1/projects/{world['project'].id}"
@@ -2488,29 +2347,57 @@ def test_project_item_invalid_structure_precedes_missing_reinspect_choice(
     ]
 
 
-def _dispatched_field_task(world, plan_name, assignee_id=None):
-    admin = world["admin"]
-    plan = admin.post(
-        f"/api/v1/projects/{world['project'].id}/inspection-plans",
-        json={"name": plan_name},
-    )
-    assert plan.status_code == 201, plan.text
+def _create_sheet(
+    world,
+    name,
+    *,
+    mode="DRAFT",
+    assignee_id=None,
+    zone_id=None,
+    checklist_id=None,
+):
+    """透過正式批次入口建立一張查驗單，供任務 API 測試重用。"""
     body: dict[str, Any] = {
-        "name": "示範任務",
-        "item_ids": [str(world["item"].id)],
+        "name": name,
+        "inspection_type": "TEST",
+        "system": {"name": "DEMO"},
+        "checklist_id": str(checklist_id or world["item"].id),
+        "locations": [{"zone_id": str(zone_id) if zone_id else None}],
     }
     if assignee_id is not None:
-        body["suggested_assignee_id"] = str(assignee_id)
+        body["assignee_id"] = str(assignee_id)
+    response = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}/inspection-tasks:create-batch",
+        json={"mode": mode, "rows": [body]},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["items"][0]["sheet"]
+
+
+def _dispatched_field_task(world, plan_name, assignee_id=None):
+    admin = world["admin"]
+    body: dict[str, Any] = {
+        "name": "示範任務",
+        "inspection_type": "TEST",
+        "system": {"name": "DEMO"},
+        "checklist_id": str(world["item"].id),
+        "locations": [{"zone_id": None}],
+    }
+    if assignee_id is not None:
+        body["assignee_id"] = str(assignee_id)
     created = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks", json=body
+        f"/api/v1/projects/{world['project'].id}/inspection-tasks:create-batch",
+        json={"mode": "DRAFT", "rows": [body]},
+        headers={"Idempotency-Key": str(uuid4())},
     )
     assert created.status_code == 201, created.text
-    task_id = created.json()["id"]
+    task_id = created.json()["items"][0]["sheet"]["id"]
     assert (
         admin.post(f"/api/v1/inspection-tasks/{task_id}:dispatch").status_code
         == 200
     )
-    return plan.json()["id"], task_id
+    return None, task_id
 
 
 def test_field_task_detail_shows_starter_name_and_cancel_reason_only(
@@ -2578,15 +2465,8 @@ def test_field_task_detail_hides_starter_and_reason_for_drafts_and_readers(
 ):
     world = _planning_world(db_session, make_client)
     admin = world["admin"]
-    plan = admin.post(
-        f"/api/v1/projects/{world['project'].id}/inspection-plans",
-        json={"name": "草稿不洩漏"},
-    )
-    draft = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "示範任務", "item_ids": [str(world["item"].id)]},
-    )
-    draft_url = f"/api/v1/field/inspection-tasks/{draft.json()['id']}"
+    draft = _create_sheet(world, "草稿不洩漏")
+    draft_url = f"/api/v1/field/inspection-tasks/{draft['id']}"
     assert world["field"].get(draft_url).status_code == 404
     _, task_id = _dispatched_field_task(world, "唯讀不可見")
     cancelled = admin.post(
@@ -2608,17 +2488,11 @@ def test_task_name_is_returned_by_every_task_read_surface(
     """IP-R17：Task 詳情、Plan 詳情、Plan 任務清單與 Field 讀取都帶名稱。"""
     world = _planning_world(db_session, make_client)
     admin = world["admin"]
-    plan_id, task_id = _dispatched_field_task(world, "名稱讀取面")
+    _, task_id = _dispatched_field_task(world, "名稱讀取面")
 
     detail = admin.get(f"/api/v1/inspection-tasks/{task_id}")
     assert detail.status_code == 200, detail.text
     assert detail.json()["name"] == "示範任務"
-    plan = admin.get(f"/api/v1/inspection-plans/{plan_id}")
-    assert plan.status_code == 200, plan.text
-    assert [row["name"] for row in plan.json()["tasks"]] == ["示範任務"]
-    listed = admin.get(f"/api/v1/inspection-plans/{plan_id}/tasks")
-    assert listed.status_code == 200, listed.text
-    assert [row["name"] for row in listed.json()["items"]] == ["示範任務"]
     field_detail = world["field"].get(
         f"/api/v1/field/inspection-tasks/{task_id}"
     )
@@ -2715,19 +2589,21 @@ def test_field_start_rejections_map_to_distinct_error_codes(
         "inspection_task.invalid_transition"
     )
 
-    plan_id, archived_id = _dispatched_field_task(world, "封存後開始")
-    assert (
-        admin.post(f"/api/v1/inspection-plans/{plan_id}:archive").status_code
-        == 200
-    )
-    archived = start(field, archived_id)
-    assert archived.status_code == 409
-    assert archived.json()["error"]["code"] == "inspection_plan.archived"
-
     _, readable_id = _dispatched_field_task(world, "權限不足")
     forbidden = start(world["reader"], readable_id)
     assert forbidden.status_code == 403
     assert forbidden.json()["error"]["code"] == "permission.denied"
+
+    archived_id = _create_sheet(
+        world, "封存後開始", assignee_id=world["field_user"].id
+    )["id"]
+    dispatched = admin.post(f"/api/v1/inspection-tasks/{archived_id}:dispatch")
+    assert dispatched.status_code == 200, dispatched.text
+    world["project"].lifecycle_state = "ARCHIVED"
+    db_session.commit()
+    archived = start(field, archived_id)
+    assert archived.status_code == 409
+    assert archived.json()["error"]["code"] == "project.archived"
     assert start(field, uuid4()).status_code == 404
     assert start(make_client(), readable_id).status_code == 401
 
@@ -2739,24 +2615,11 @@ def test_task_lifecycle_completion_archiving_and_assignment_are_api_gated(
     world = _planning_world(db_session, make_client)
     project = world["project"]
     admin = world["admin"]
-    plan_url = f"/api/v1/projects/{project.id}/inspection-plans"
-    plan = admin.post(plan_url, json={"name": "狀態計畫"})
-    assert plan.status_code == 201, plan.text
-    plan_id = plan.json()["id"]
     item_url = (
         f"/api/v1/projects/{project.id}/inspection-items/{world['item'].id}"
     )
-    task_url = f"/api/v1/inspection-plans/{plan_id}/tasks"
-    create = admin.post(
-        task_url,
-        json={
-            "name": "示範任務",
-            "item_ids": [str(world["item"].id)],
-            "suggested_assignee_id": str(world["field_user"].id),
-        },
-    )
-    assert create.status_code == 201, create.text
-    task_id = create.json()["id"]
+    task = _create_sheet(world, "示範任務", assignee_id=world["field_user"].id)
+    task_id = task["id"]
     assert (
         admin.post(f"/api/v1/inspection-tasks/{task_id}:dispatch").status_code
         == 200
@@ -2774,11 +2637,24 @@ def test_task_lifecycle_completion_archiving_and_assignment_are_api_gated(
     assert completed.json()["status"] == "COMPLETED"
     assert completed.json()["has_defects"] is False
     assert completed.json()["defect_count"] == 0
-    plan_detail = admin.get(f"/api/v1/inspection-plans/{plan_id}")
-    assert plan_detail.json()["status"] == "COMPLETED"
-    assert len(plan_detail.json()["tasks"]) == 1
-    assert plan_detail.json()["tasks"][0]["has_defects"] is False
-    assert plan_detail.json()["tasks"][0]["defect_count"] == 0
+    completed_item = db_session.scalar(
+        select(TaskInspectionItem).where(
+            TaskInspectionItem.task_id == UUID(task_id)
+        )
+    )
+    assert completed_item is not None
+    completed_snapshot = db_session.scalar(
+        select(TaskRequirementSnapshot).where(
+            TaskRequirementSnapshot.task_inspection_item_id
+            == completed_item.id,
+            TaskRequirementSnapshot.is_current.is_(True),
+        )
+    )
+    assert completed_snapshot is not None
+    completed_snapshot_identity = (
+        completed_snapshot.id,
+        completed_snapshot.revision,
+    )
     completed_cancel = admin.post(
         f"/api/v1/inspection-tasks/{task_id}:cancel",
         json={"reason": "不應允許"},
@@ -2793,61 +2669,81 @@ def test_task_lifecycle_completion_archiving_and_assignment_are_api_gated(
         item_url, json={"title": "標準變更", "reinspect": True}
     )
     assert reopened.status_code == 200, reopened.text
-    assert reopened.json()["affected_tasks"][0]["action"] == (
-        "returned_to_in_progress"
-    )
-    assert (
-        admin.get(f"/api/v1/inspection-plans/{plan_id}").json()["status"]
-        == "IN_PROGRESS"
-    )
+    assert reopened.json()["affected_tasks"][0]["action"] == "updated"
+    assert reopened.json()["affected_tasks"][0]["status"] == "COMPLETED"
     corrected = admin.patch(
         item_url, json={"instruction": "只修正文案", "reinspect": False}
     )
     assert corrected.status_code == 200, corrected.text
-    assert corrected.json()["affected_tasks"][0]["status"] == "IN_PROGRESS"
+    assert corrected.json()["affected_tasks"][0]["status"] == "COMPLETED"
+    db_session.expire_all()
+    db_session.refresh(completed_item)
+    db_session.refresh(completed_snapshot)
+    assert completed_item.needs_reinspection is False
+    assert (completed_snapshot.id, completed_snapshot.revision) == (
+        completed_snapshot_identity
+    )
 
+    cancel_task = _create_sheet(
+        world,
+        "取消流程",
+        checklist_id=world["item_two"].id,
+        assignee_id=world["field_user"].id,
+    )
+    cancel_task_id = cancel_task["id"]
+    assert (
+        admin.post(
+            f"/api/v1/inspection-tasks/{cancel_task_id}:dispatch"
+        ).status_code
+        == 200
+    )
+    assert (
+        field_two.post(
+            f"/api/v1/inspection-tasks/{cancel_task_id}:start"
+        ).status_code
+        == 200
+    )
     cancelled = admin.post(
-        f"/api/v1/inspection-tasks/{task_id}:cancel",
+        f"/api/v1/inspection-tasks/{cancel_task_id}:cancel",
         json={"reason": "工作區調整"},
     )
     assert cancelled.status_code == 200, cancelled.text
     assert cancelled.json()["cancelled_from"] == "IN_PROGRESS"
     locked_location = admin.patch(
-        f"/api/v1/inspection-tasks/{task_id}",
+        f"/api/v1/inspection-tasks/{cancel_task_id}",
         json={"zone_id": None, "location_text": "取消後不可改"},
     )
     assert locked_location.status_code == 409
     assert locked_location.json()["error"]["code"] == (
         "inspection_task.location_locked"
     )
-    restored = admin.post(f"/api/v1/inspection-tasks/{task_id}:restore")
+    restored = admin.post(f"/api/v1/inspection-tasks/{cancel_task_id}:restore")
     assert restored.status_code == 200, restored.text
     assert restored.json()["status"] == "IN_PROGRESS"
 
-    draft = admin.post(
-        task_url,
-        json={"name": "示範任務", "item_ids": [str(world["item_two"].id)]},
-    )
-    assert draft.status_code == 201, draft.text
-    assert (
-        admin.get(f"/api/v1/inspection-plans/{plan_id}").json()["status"]
-        == "IN_PROGRESS"
-    )
-    delete_draft = admin.delete(
-        f"/api/v1/inspection-tasks/{draft.json()['id']}"
-    )
+    draft = _create_sheet(world, "示範任務", checklist_id=world["item_two"].id)
+    delete_draft = admin.delete(f"/api/v1/inspection-tasks/{draft['id']}")
     assert delete_draft.status_code == 204
-    assert (
-        admin.get(f"/api/v1/inspection-plans/{plan_id}").json()["status"]
-        == "IN_PROGRESS"
+    guarded = _create_sheet(world, "封存專案下不可派送")
+    project.lifecycle_state = "ARCHIVED"
+    db_session.commit()
+    blocked_dispatch = admin.post(
+        f"/api/v1/inspection-tasks/{guarded['id']}:dispatch"
     )
-    archived = admin.post(f"/api/v1/inspection-plans/{plan_id}:archive")
-    assert archived.status_code == 200
-    assert archived.json()["status"] == "ARCHIVED"
-    restored_plan = admin.post(f"/api/v1/inspection-plans/{plan_id}:unarchive")
-    assert restored_plan.status_code == 200
-    assert restored_plan.json()["status"] == "IN_PROGRESS"
-    missing_reason = admin.post(f"/api/v1/inspection-tasks/{task_id}:cancel")
+    assert blocked_dispatch.status_code == 409, blocked_dispatch.text
+    assert blocked_dispatch.json()["error"]["code"] == "project.archived"
+    guarded_task = db_session.get(InspectionTask, UUID(guarded["id"]))
+    assert guarded_task is not None and guarded_task.status == "DRAFT"
+    project.lifecycle_state = "ACTIVE"
+    db_session.commit()
+    restored_dispatch = admin.post(
+        f"/api/v1/inspection-tasks/{guarded['id']}:dispatch"
+    )
+    assert restored_dispatch.status_code == 200, restored_dispatch.text
+    assert restored_dispatch.json()["status"] == "PENDING"
+    missing_reason = admin.post(
+        f"/api/v1/inspection-tasks/{cancel_task_id}:cancel"
+    )
     assert missing_reason.status_code == 422
     assert (
         missing_reason.json()["error"]["code"]
@@ -2855,169 +2751,67 @@ def test_task_lifecycle_completion_archiving_and_assignment_are_api_gated(
     )
 
 
-def test_frontend_boundary_fixture_is_accepted_and_read_back_by_api(
-    db_session, make_client
-):
-    """驗證 RG-M22 fixture 的計畫、Task 與地點 API 情境。
-
-    涵蓋 IP-AC02、IP-AC04、IP-AC05、IP-AC07 與 IP-AC11 的部分流程。
-    """
-    repository_root = Path(__file__).resolve().parents[3]
-    fixture_path = (
-        repository_root
-        / "frontend/src/admin/planning/fixtures/"
-        / "inspection-planning-boundary.json"
-    )
-    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
-    requests = fixture["requests"]
+def test_sheet_task_and_zone_api_boundary(db_session, make_client):
+    """T6 移除計畫後，以正式 API 保留位置、單與狀態流程斷言。"""
     world = _planning_world(db_session, make_client)
-    project = world["project"]
     admin = world["admin"]
-    # 分區 CRUD 使用獨立專案，
-    # 讓端點契約和 Task 地點情境分開。
-    zone_project = Project(
-        project_code="PLAN-CONTRACT-ZONE",
-        name="分區契約專案",
-        client_name="示範業主",
-        site_location="示範工地",
-        created_by=world["admin_user"].id,
-        updated_by=world["admin_user"].id,
+    project_path = f"/api/v1/projects/{world['project'].id}"
+    zone = admin.post(f"{project_path}/zones", json={"name": "DEMO zone"})
+    assert zone.status_code == 201, zone.text
+    zone_id = zone.json()["id"]
+    renamed = admin.patch(
+        f"{project_path}/zones/{zone_id}", json={"name": "DEMO renamed"}
     )
-    db_session.add(zone_project)
-    db_session.commit()
-    point = db_session.scalar(
-        select(ProjectInspectionPoint).where(
-            ProjectInspectionPoint.project_inspection_item_id
-            == world["item"].id
-        )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["name"] == "DEMO renamed"
+    opened = admin.post(
+        f"{project_path}/inspection-tasks:create-batch",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={
+            "mode": "DRAFT",
+            "rows": [
+                {
+                    "name": "DEMO sheet",
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO"},
+                    "checklist_id": str(world["item"].id),
+                    "locations": [{"zone_id": zone_id}],
+                }
+            ],
+        },
     )
-    assert point is not None
-    ids = {
-        "$PROJECT_ID": str(project.id),
-        "$ZONE_PROJECT_ID": str(zone_project.id),
-        "$TASK_ID": "$TASK_ID",
-        "$ITEM_ID": str(world["item"].id),
-        "$POINT_ID": str(point.id),
-        "$ASSIGNEE_ID": str(world["field_user"].id),
-    }
-
-    used = set()
-
-    def send(name: str):
-        used.add(name)
-        request = _bind_boundary_fixture(requests[name], ids)
-        kwargs = {}
-        if "body" in request:
-            kwargs["json"] = request["body"]
-        return admin.request(
-            request["method"], f"/api/v1{request['path']}", **kwargs
-        )
-
-    created_zone = send("zone_create")
-    assert created_zone.status_code == 201, created_zone.text
-    created_zone_id = created_zone.json()["id"]
-    zones_readback = admin.get(f"/api/v1/projects/{zone_project.id}/zones")
-    assert zones_readback.status_code == 200, zones_readback.text
-    zone_names = {}
-    for zone in zones_readback.json()["items"]:
-        zone_names[zone["id"]] = zone["name"]
-    assert zone_names[created_zone_id] == "第二階段驗收區"
-
-    created_plan = send("plan_create")
-    assert created_plan.status_code == 201, created_plan.text
-    plan_id = created_plan.json()["id"]
-    ids["$PLAN_ID"] = plan_id
-    plan_readback = admin.get(f"/api/v1/inspection-plans/{plan_id}")
-    assert plan_readback.status_code == 200, plan_readback.text
-    assert plan_readback.json()["name"] == "前後端共用契約"
-
-    created_task = send("task_create")
-    assert created_task.status_code == 201, created_task.text
-    task_id = created_task.json()["id"]
-    ids["$TASK_ID"] = task_id
-    assert created_task.json()["status"] == "DRAFT"
-    assert created_task.json()["name"] == "表面檢查－東側機房"
-    assert created_task.json()["zone_id"] is None
-    assert created_task.json()["location_text"] == "東側機房"
-    task_readback = admin.get(f"/api/v1/inspection-tasks/{task_id}")
-    assert task_readback.status_code == 200, task_readback.text
-    assert task_readback.json()["zone_id"] is None
-    assert task_readback.json()["name"] == "表面檢查－東側機房"
-    assert task_readback.json()["location_text"] == "東側機房"
-
-    task_zone = send("task_zone_create")
-    assert task_zone.status_code == 201, task_zone.text
-    task_zone_id = task_zone.json()["id"]
-    ids["$ZONE_ID"] = task_zone_id
-    zoned_task = send("task_create_with_zone")
-    assert zoned_task.status_code == 201, zoned_task.text
-    zoned_task_id = zoned_task.json()["id"]
-    zoned_task_readback = admin.get(
-        f"/api/v1/inspection-tasks/{zoned_task_id}"
-    )
-    assert zoned_task_readback.status_code == 200, zoned_task_readback.text
-    assert zoned_task_readback.json()["zone_id"] == task_zone_id
-    assert zoned_task_readback.json()["location_text"] == "地下室管線區"
-
-    assigned = send("task_assign")
-    assert assigned.status_code == 200, assigned.text
-    assert assigned.json()["assignee_id"] == str(world["field_user"].id)
-
-    archived_for_blocker = send("plan_archive_blocker")
-    assert archived_for_blocker.status_code == 200, archived_for_blocker.text
-    blocked_dispatch = send("task_dispatch_blocked")
-    assert blocked_dispatch.status_code == 409
-    assert (
-        blocked_dispatch.json()["error"]["code"]
-        == requests["task_dispatch_blocked"]["error_code"]
-    )
-    unchanged_task = admin.get(f"/api/v1/inspection-tasks/{task_id}")
-    assert unchanged_task.status_code == 200, unchanged_task.text
-    assert unchanged_task.json()["status"] == "DRAFT"
-    assert unchanged_task.json()["dispatched_at"] is None
-    restored_plan = send("plan_unarchive_recovery")
-    assert restored_plan.status_code == 200, restored_plan.text
-    assert restored_plan.json()["status"] == "DRAFT"
-
-    dispatched = send("task_dispatch")
+    assert opened.status_code == 201, opened.text
+    task_id = opened.json()["items"][0]["sheet"]["id"]
+    task_path = f"/api/v1/inspection-tasks/{task_id}"
+    dispatched = admin.post(f"{task_path}:dispatch")
     assert dispatched.status_code == 200, dispatched.text
     assert dispatched.json()["status"] == "PENDING"
-    started = send("task_start")
+    started = world["field"].post(f"{task_path}:start")
     assert started.status_code == 200, started.text
     assert started.json()["status"] == "IN_PROGRESS"
-
-    reinspect = send("item_reinspect_yes")
-    assert reinspect.status_code == 200, reinspect.text
-    assert reinspect.json()["reinspection_selected"] is True
-    assert reinspect.json()["title"] == "表面檢查（新標準）"
-    reinspect_no = send("item_reinspect_no")
-    assert reinspect_no.status_code == 200, reinspect_no.text
-    assert reinspect_no.json()["reinspection_selected"] is False
-    assert reinspect_no.json()["title"] == "表面檢查（文字更正）"
-
-    task_readback = admin.get(f"/api/v1/inspection-tasks/{task_id}")
-    assert task_readback.status_code == 200, task_readback.text
-    task_data = task_readback.json()
-    assert task_data["status"] == "IN_PROGRESS"
-    assert task_data["items"][0]["current_snapshot"]["title"] == (
-        "表面檢查（文字更正）"
+    detail = admin.get(task_path)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["items"][0]["id"] == str(world["item"].id)
+    assert detail.json()["items"][0]["needs_reinspection"] is False
+    assert "plan" not in detail.json() and "plan_id" not in detail.json()
+    cancelled = admin.post(
+        f"{task_path}:cancel", json={"reason": "DEMO cancellation"}
     )
-    assert task_data["items"][0]["needs_reinspection"] is False
-
-    cancelled = send("task_cancel")
     assert cancelled.status_code == 200, cancelled.text
     assert cancelled.json()["status"] == "CANCELLED"
-    restored = send("task_restore")
+    restored = admin.post(f"{task_path}:restore")
     assert restored.status_code == 200, restored.text
     assert restored.json()["status"] == "IN_PROGRESS"
+    used_zone = admin.delete(f"{project_path}/zones/{zone_id}")
+    assert used_zone.status_code == 409, used_zone.text
+    assert admin.get(f"{project_path}/inspection-plans").status_code == 404
+    assert (
+        admin.put(f"{task_path}/items", json={"item_ids": []}).status_code
+        == 404
+    )
 
-    archived = send("plan_archive")
-    assert archived.status_code == 200, archived.text
-    assert archived.json()["status"] == "ARCHIVED"
-    assert used == set(requests)
 
-
-def test_project_item_api_refreshes_task_snapshot_and_respects_archived_plan(
+def test_project_item_api_refreshes_snapshot_and_respects_archived_project(
     db_session, make_client
 ):
     world = _planning_world(db_session, make_client)
@@ -3043,15 +2837,8 @@ def test_project_item_api_refreshes_task_snapshot_and_respects_archived_plan(
     )
     assert initial.status_code == 200, initial.text
     point_id = initial.json()["inspection_points"][0]["id"]
-    plan = admin.post(
-        f"/api/v1/projects/{project.id}/inspection-plans",
-        json={"name": "快照計畫"},
-    )
-    task = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "示範任務", "item_ids": [str(world["item"].id)]},
-    )
-    task_id = task.json()["id"]
+    task = _create_sheet(world, "快照查驗單")
+    task_id = task["id"]
     world["item"].title = "來源資料更新"
     db_session.commit()
     unchanged_snapshot = admin.get(f"/api/v1/inspection-tasks/{task_id}")
@@ -3086,15 +2873,19 @@ def test_project_item_api_refreshes_task_snapshot_and_respects_archived_plan(
         "text_standard"
     ] == {"text": "無裂縫"}
 
-    archived = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}:archive"
-    )
-    assert archived.status_code == 200
+    project.lifecycle_state = "ARCHIVED"
+    db_session.commit()
     rejected = admin.patch(
         item_url, json={"title": "封存中修改", "reinspect": False}
     )
     assert rejected.status_code == 409
-    assert rejected.json()["error"]["code"] == "inspection_plan.archived"
+    assert rejected.json()["error"]["code"] == "project.archived"
+    project.lifecycle_state = "ACTIVE"
+    db_session.commit()
+    resumed = admin.patch(
+        item_url, json={"title": "解除封存後修改", "reinspect": False}
+    )
+    assert resumed.status_code == 200, resumed.text
 
 
 def test_planning_denies_each_endpoint_before_body_validation(
@@ -3104,38 +2895,18 @@ def test_planning_denies_each_endpoint_before_body_validation(
     admin = world["admin"]
     plain = world["plain"]
     project_id = world["project"].id
-    plan = admin.post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "權限測試"},
-    )
-    plan_id = plan.json()["id"]
     zone = admin.post(
         f"/api/v1/projects/{project_id}/zones", json={"name": "權限區"}
     ).json()
-    task = admin.post(
-        f"/api/v1/inspection-plans/{plan_id}/tasks",
-        json={
-            "name": "示範任務",
-            "item_ids": [str(world["item"].id)],
-            "zone_id": str(zone["id"]),
-        },
-    )
-    assert task.status_code == 201, task.text
-    task_id = task.json()["id"]
+    task = _create_sheet(world, "示範任務", zone_id=zone["id"])
+    task_id = task["id"]
     base = f"/api/v1/projects/{project_id}"
     task_path = f"/api/v1/inspection-tasks/{task_id}"
-    plan_path = f"/api/v1/inspection-plans/{plan_id}"
     cases = [
-        ("GET", f"{base}/inspection-plans", None),
-        ("POST", f"{base}/inspection-plans", {}),
         ("GET", f"{base}/zones", None),
         ("POST", f"{base}/zones", {}),
         ("PATCH", f"{base}/zones/{zone['id']}", {}),
         ("DELETE", f"{base}/zones/{zone['id']}", None),
-        ("GET", plan_path, None),
-        ("PATCH", plan_path, {}),
-        ("POST", f"{plan_path}/tasks", {}),
-        ("GET", f"{plan_path}/tasks", None),
         ("GET", f"{base}/inspection-tasks", None),
         (
             "GET",
@@ -3152,8 +2923,6 @@ def test_planning_denies_each_endpoint_before_body_validation(
         ("POST", f"{task_path}:restore", None),
         ("PATCH", task_path, {}),
         ("GET", task_path, None),
-        ("POST", f"{plan_path}:archive", None),
-        ("POST", f"{plan_path}:unarchive", None),
         (
             "PATCH",
             f"{base}/inspection-items/{world['item'].id}",
@@ -3169,6 +2938,19 @@ def test_planning_denies_each_endpoint_before_body_validation(
             response.text,
         )
         assert response.json() == {"error": {"code": "permission.denied"}}
+    denied_batch = plain.post(
+        f"{base}/inspection-tasks:create-batch",
+        json={},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert denied_batch.status_code == 403
+    assert denied_batch.json() == {"error": {"code": "permission.denied"}}
+    for path in (
+        f"{base}/inspection-plans",
+        f"/api/v1/inspection-plans/{uuid4()}",
+        f"/api/v1/inspection-plans/{uuid4()}/tasks",
+    ):
+        assert plain.get(path).status_code == 404
 
 
 def test_every_planning_list_uses_cursor_pages(db_session, make_client):
@@ -3176,43 +2958,21 @@ def test_every_planning_list_uses_cursor_pages(db_session, make_client):
     admin = world["admin"]
     project_id = world["project"].id
     base = f"/api/v1/projects/{project_id}"
-    plans = [
-        admin.post(f"{base}/inspection-plans", json={"name": f"計畫{i}"})
-        for i in range(2)
-    ]
-    assert all(response.status_code == 201 for response in plans)
     zones = [
         admin.post(f"{base}/zones", json={"name": f"區域{i}"})
         for i in range(2)
     ]
     assert all(response.status_code == 201 for response in zones)
-    tasks = []
-    for plan in plans:
-        response = admin.post(
-            f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-            json={
-                "name": "示範任務",
-                "item_ids": [str(world["item"].id)],
-                "zone_id": zones[0].json()["id"],
-            },
+    for index in range(2):
+        _create_sheet(
+            world,
+            f"示範任務 {index}",
+            zone_id=zones[0].json()["id"],
         )
-        assert response.status_code == 201, response.text
-        tasks.append(response)
-    extra_task = admin.post(
-        f"/api/v1/inspection-plans/{plans[0].json()['id']}/tasks",
-        json={
-            "name": "示範任務",
-            "item_ids": [str(world["item"].id)],
-            "zone_id": zones[0].json()["id"],
-        },
-    )
-    assert extra_task.status_code == 201, extra_task.text
 
     endpoints = [
-        f"{base}/inspection-plans",
         f"{base}/zones",
         f"{base}/inspection-tasks",
-        f"/api/v1/inspection-plans/{plans[0].json()['id']}/tasks",
         f"{base}/inspection-items/{world['item'].id}/tasks",
         f"{base}/inspection-task-assignees",
     ]
@@ -3307,85 +3067,49 @@ def test_project_scoped_resources_hide_cross_project_rows_and_candidates(
         assert response.status_code == 404, response.text
         assert response.json() == {"error": {"code": "resource.not_found"}}
 
-    foreign_plan = admin.post(
-        f"/api/v1/projects/{foreign.id}/inspection-plans",
-        json={"name": "外部計畫"},
+    foreign_task = _create_sheet(
+        {"admin": admin, "project": foreign, "item": foreign_item},
+        "示範任務",
+        zone_id=foreign_zone.id,
     )
-    assert foreign_plan.status_code == 201, foreign_plan.text
-    foreign_task = admin.post(
-        f"/api/v1/inspection-plans/{foreign_plan.json()['id']}/tasks",
-        json={
-            "name": "示範任務",
-            "item_ids": [str(foreign_item.id)],
-            "zone_id": str(foreign_zone.id),
-        },
-    )
-    assert foreign_task.status_code == 201, foreign_task.text
     plain = world["plain"]
     outsider = world["outsider"]
-    plan_path = f"/api/v1/inspection-plans/{foreign_plan.json()['id']}"
-    task_path = f"/api/v1/inspection-tasks/{foreign_task.json()['id']}"
-    for path in (
-        plan_path,
-        f"{plan_path}/tasks",
-        task_path,
-    ):
-        denied = plain.get(path)
-        assert denied.status_code == 403, denied.text
-        assert denied.json() == {"error": {"code": "permission.denied"}}
-        hidden = outsider.get(path)
-        assert hidden.status_code == 404, hidden.text
-        assert hidden.json() == {"error": {"code": "resource.not_found"}}
+    task_path = f"/api/v1/inspection-tasks/{foreign_task['id']}"
+    denied = plain.get(task_path)
+    assert denied.status_code == 403, denied.text
+    assert denied.json() == {"error": {"code": "permission.denied"}}
+    hidden = outsider.get(task_path)
+    assert hidden.status_code == 404, hidden.text
+    assert hidden.json() == {"error": {"code": "resource.not_found"}}
 
-    member_plan = admin.post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "成員可讀計畫"},
-    )
-    assert member_plan.status_code == 201, member_plan.text
-    member_task = admin.post(
-        f"/api/v1/inspection-plans/{member_plan.json()['id']}/tasks",
-        json={"name": "示範任務", "item_ids": [str(world["item"].id)]},
-    )
-    assert member_task.status_code == 201, member_task.text
+    member_task = _create_sheet(world, "示範任務")
     dispatched_member_task = admin.post(
-        f"/api/v1/inspection-tasks/{member_task.json()['id']}:dispatch"
+        f"/api/v1/inspection-tasks/{member_task['id']}:dispatch"
     )
     assert dispatched_member_task.status_code == 200
-    member_plan_path = f"/api/v1/inspection-plans/{member_plan.json()['id']}"
-    member_task_path = f"/api/v1/inspection-tasks/{member_task.json()['id']}"
-    assert world["reader"].get(member_plan_path).status_code == 200
-    assert world["reader"].get(f"{member_plan_path}/tasks").status_code == 200
-    for path in (member_plan_path, f"{member_plan_path}/tasks"):
-        assert world["plain"].get(path).status_code == 403
+    member_task_path = f"/api/v1/inspection-tasks/{member_task['id']}"
     # 查閱人員以上都能讀任務（固定角色，AUT-R19）。
     assert world["reader"].get(member_task_path).status_code == 200
     assert world["field"].get(member_task_path).status_code == 200
     assert (
         world["field"]
-        .get(f"/api/v1/field/inspection-tasks/{member_task.json()['id']}")
+        .get(f"/api/v1/field/inspection-tasks/{member_task['id']}")
         .status_code
         == 200
     )
 
-    assert admin.get(plan_path).status_code == 200
-    assert admin.get(f"{plan_path}/tasks").status_code == 200
     assert admin.get(task_path).status_code == 200
-    missing_plan = (
-        "/api/v1/inspection-plans/00000000-0000-7000-8000-000000000000"
-    )
     missing_task = (
         "/api/v1/inspection-tasks/00000000-0000-7000-8000-000000000000"
     )
     for client in (admin, outsider):
-        for path in (missing_plan, f"{missing_plan}/tasks", missing_task):
+        for path in (missing_task,):
             missing = client.get(path)
             assert missing.status_code == 404, missing.text
             assert missing.json() == {"error": {"code": "resource.not_found"}}
 
-    # Project-scoped lists authorize against the project before looking up
-    # individual plans/items, so no per-resource existence is exposed.
+    # Project-scoped lists authorize before exposing project resources.
     scoped_paths = (
-        f"/api/v1/projects/{foreign.id}/inspection-plans",
         f"/api/v1/projects/{foreign.id}/inspection-tasks",
         (
             f"/api/v1/projects/{foreign.id}/inspection-items/"
@@ -3400,9 +3124,15 @@ def test_project_scoped_resources_hide_cross_project_rows_and_candidates(
         denied = outsider.get(path)
         assert denied.status_code == 403, denied.text
         assert denied.json() == {"error": {"code": "permission.denied"}}
+    assert (
+        outsider.get(
+            f"/api/v1/projects/{foreign.id}/inspection-plans"
+        ).status_code
+        == 404
+    )
 
     reader = world["reader"]
-    for path in (plan_path, f"{plan_path}/tasks", task_path):
+    for path in (task_path,):
         hidden = reader.get(path)
         assert hidden.status_code == 404, hidden.text
         assert hidden.json() == {"error": {"code": "resource.not_found"}}
@@ -3420,41 +3150,15 @@ def test_project_scoped_resources_hide_cross_project_rows_and_candidates(
     assert str(world["admin_user"].id) not in candidate_ids
 
 
-def test_global_plan_task_writes_hide_nonmember_resources(
-    db_session, make_client
-):
+def test_global_task_writes_hide_nonmember_resources(db_session, make_client):
     world = _planning_world(db_session, make_client)
-    admin = world["admin"]
     outsider = world["outsider"]
-    project_id = world["project"].id
-    plan_response = admin.post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "非成員隱藏測試"},
-    )
-    assert plan_response.status_code == 201, plan_response.text
-    plan_id = plan_response.json()["id"]
-    plan_path = f"/api/v1/inspection-plans/{plan_id}"
-    task_response = admin.post(
-        f"{plan_path}/tasks",
-        json={"name": "示範任務", "item_ids": [str(world["item"].id)]},
-    )
-    assert task_response.status_code == 201, task_response.text
-    task_id = task_response.json()["id"]
+    task = _create_sheet(world, "非成員隱藏測試")
+    task_id = task["id"]
     task_path = f"/api/v1/inspection-tasks/{task_id}"
     missing_id = "00000000-0000-7000-8000-000000000000"
-    missing_plan = f"/api/v1/inspection-plans/{missing_id}"
     missing_task = f"/api/v1/inspection-tasks/{missing_id}"
 
-    plan_operations = (
-        ("PATCH", plan_path, {"name": "不應修改"}),
-        (
-            "POST",
-            f"{plan_path}/tasks",
-            {"name": "示範任務", "item_ids": [str(world["item"].id)]},
-        ),
-        ("POST", f"{plan_path}:archive", None),
-        ("POST", f"{plan_path}:unarchive", None),
-    )
     task_operations = (
         ("POST", f"{task_path}:dispatch", None),
         ("POST", f"{task_path}:assign", {"assignee_id": None}),
@@ -3469,20 +3173,12 @@ def test_global_plan_task_writes_hide_nonmember_resources(
             {"zone_id": None, "location_text": "不應修改"},
         ),
     )
-    for method, path, body in plan_operations + task_operations:
+    for method, path, body in task_operations:
         response = outsider.request(method, path, json=body)
         assert response.status_code == 404, (method, path, response.text)
         assert response.json() == {"error": {"code": "resource.not_found"}}
 
     missing_operations = (
-        ("PATCH", missing_plan, {"name": "不存在"}),
-        (
-            "POST",
-            f"{missing_plan}/tasks",
-            {"name": "示範任務", "item_ids": [str(world["item"].id)]},
-        ),
-        ("POST", f"{missing_plan}:archive", None),
-        ("POST", f"{missing_plan}:unarchive", None),
         ("POST", f"{missing_task}:dispatch", None),
         ("POST", f"{missing_task}:assign", {"assignee_id": None}),
         ("POST", f"{missing_task}:start", None),
@@ -3501,42 +3197,6 @@ def test_global_plan_task_writes_hide_nonmember_resources(
         assert response.status_code == 404, (method, path, response.text)
         assert response.json() == {"error": {"code": "resource.not_found"}}
 
-    role = create_role(
-        None,
-        name="API archive member",
-        permission_codes=[
-            "inspection_plan.archive",
-            "inspection_plan.unarchive",
-        ],
-    )
-    pass
-    db_session.flush()
-    manager_user = create_root_user_with_company(
-        db_session, "PLAN-API-MANAGER"
-    )
-    db_session.add(
-        ProjectMember(
-            project_id=project_id,
-            user_id=manager_user.id,
-            created_by=world["admin_user"].id,
-            updated_by=world["admin_user"].id,
-            role=highest_role([role.id]),
-        )
-    )
-    pass
-    db_session.commit()
-    manager_token = create_session(db_session, manager_user)[1]
-    db_session.commit()
-    manager = _client(make_client, manager_token)
-    archived = manager.post(f"{plan_path}:archive")
-    assert archived.status_code == 200, archived.text
-    unarchived = manager.post(f"{plan_path}:unarchive")
-    assert unarchived.status_code == 200, unarchived.text
-    for path in (f"{missing_plan}:archive", f"{missing_plan}:unarchive"):
-        missing = manager.post(path)
-        assert missing.status_code == 404, missing.text
-        assert missing.json() == {"error": {"code": "resource.not_found"}}
-
 
 def test_inspection_planning_malformed_ids_use_validation_error(
     db_session, make_client
@@ -3546,11 +3206,7 @@ def test_inspection_planning_malformed_ids_use_validation_error(
     outsider = world["outsider"]
     project_id = world["project"].id
     cases = (
-        ("GET", "/api/v1/projects/not-a-uuid/inspection-plans", None),
         ("GET", "/api/v1/projects/not-a-uuid/zones", None),
-        ("GET", "/api/v1/inspection-plans/not-a-uuid", None),
-        ("GET", "/api/v1/inspection-plans/not-a-uuid/tasks", None),
-        ("POST", "/api/v1/inspection-plans/not-a-uuid:archive", None),
         ("POST", "/api/v1/inspection-tasks/not-a-uuid:start", None),
         ("GET", "/api/v1/inspection-tasks/not-a-uuid", None),
         ("GET", "/api/v1/field/inspection-tasks/not-a-uuid", None),
@@ -3579,25 +3235,28 @@ def test_inspection_planning_malformed_ids_use_validation_error(
             assert response.json() == {
                 "error": {"code": "request.validation_failed"}
             }
+    for path in (
+        "/api/v1/projects/not-a-uuid/inspection-plans",
+        "/api/v1/inspection-plans/not-a-uuid",
+        "/api/v1/inspection-plans/not-a-uuid/tasks",
+    ):
+        assert admin.get(path).status_code == 404
+    malformed_key = admin.post(
+        f"/api/v1/projects/{project_id}/inspection-tasks:create-batch",
+        json={},
+        headers={"Idempotency-Key": "not-a-uuid"},
+    )
+    assert malformed_key.status_code == 422
+    assert malformed_key.json()["error"]["code"] == "request.validation_failed"
 
 
-def test_planning_error_codes_archive_immutability_and_plan_states(
+def test_inspection_task_error_codes_and_project_archive_guard(
     db_session, make_client
 ):
     world = _planning_world(db_session, make_client)
     admin = world["admin"]
     project_id = world["project"].id
     base = f"/api/v1/projects/{project_id}"
-    plan_response = admin.post(
-        f"{base}/inspection-plans", json={"name": "邊界測試"}
-    )
-    plan_id = plan_response.json()["id"]
-    plan_path = f"/api/v1/inspection-plans/{plan_id}"
-    long_name = admin.post(
-        f"{base}/inspection-plans", json={"name": "x" * 129}
-    )
-    assert long_name.status_code == 422
-    assert long_name.json()["error"]["code"] == "inspection_plan.invalid_name"
     long_zone = admin.post(f"{base}/zones", json={"name": "x" * 129})
     assert long_zone.status_code == 422
     assert long_zone.json()["error"]["code"] == "project_zone.invalid_name"
@@ -3616,80 +3275,36 @@ def test_planning_error_codes_archive_immutability_and_plan_states(
     deleted = admin.delete(f"{base}/zones/{unused.json()['id']}")
     assert deleted.status_code == 204
 
-    create_url = f"{plan_path}/tasks"
-    missing_name = admin.post(
-        create_url, json={"item_ids": [str(world["item"].id)]}
-    )
-    assert missing_name.status_code == 422
-    assert missing_name.json()["error"]["code"] == (
-        "request.validation_failed"
-    )
-    empty_items = admin.post(
-        create_url, json={"name": "示範任務", "item_ids": []}
-    )
-    assert empty_items.status_code == 422
-    assert (
-        empty_items.json()["error"]["code"] == "inspection_task.items_required"
-    )
-    invalid_item = admin.post(
+    create_url = f"{base}/inspection-tasks:create-batch"
+    headers = {"Idempotency-Key": str(uuid4())}
+    invalid_checklist = admin.post(
         create_url,
+        headers=headers,
         json={
-            "name": "示範任務",
-            "item_ids": ["00000000-0000-7000-8000-000000000000"],
+            "mode": "DRAFT",
+            "rows": [
+                {
+                    "name": "DEMO",
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO"},
+                    "checklist_id": str(uuid4()),
+                    "locations": [{"zone_id": None}],
+                }
+            ],
         },
     )
-    assert invalid_item.status_code == 422
-    assert invalid_item.json()["error"]["code"] == (
+    assert invalid_checklist.status_code == 422
+    assert invalid_checklist.json()["error"]["code"] == (
         "inspection_task.invalid_project_item"
     )
-    invalid_zone = admin.post(
-        create_url,
-        json={
-            "name": "示範任務",
-            "item_ids": [str(world["item"].id)],
-            "zone_id": "00000000-0000-7000-8000-000000000000",
-        },
-    )
-    assert invalid_zone.status_code == 422
-    assert (
-        invalid_zone.json()["error"]["code"] == "inspection_task.invalid_zone"
-    )
-    invalid_assignee = admin.post(
-        create_url,
-        json={
-            "name": "示範任務",
-            "item_ids": [str(world["item"].id)],
-            "suggested_assignee_id": str(world["plain_user"].id),
-        },
-    )
-    assert invalid_assignee.status_code == 422
-    assert invalid_assignee.json()["error"]["code"] == (
-        "inspection_task.invalid_assignee"
-    )
-    invalid_location = admin.post(
-        create_url,
-        json={
-            "name": "示範任務",
-            "item_ids": [str(world["item"].id)],
-            "location_text": "x" * 257,
-        },
-    )
-    assert invalid_location.status_code == 422
-    assert invalid_location.json()["error"]["code"] == (
-        "inspection_task.invalid_location"
-    )
 
-    task = admin.post(
-        create_url,
-        json={
-            "name": "示範任務",
-            "item_ids": [str(world["item"].id)],
-            "zone_id": zone["id"],
-            "suggested_assignee_id": str(world["field_user"].id),
-        },
+    task = _create_sheet(
+        world,
+        "示範任務",
+        zone_id=zone["id"],
+        assignee_id=world["field_user"].id,
     )
-    assert task.status_code == 201, task.text
-    task_id = task.json()["id"]
+    task_id = task["id"]
     task_path = f"/api/v1/inspection-tasks/{task_id}"
     assert admin.post(f"{task_path}:dispatch").status_code == 200
     duplicate_dispatch = admin.post(f"{task_path}:dispatch")
@@ -3715,31 +3330,21 @@ def test_planning_error_codes_archive_immutability_and_plan_states(
     )
     assert changed.status_code == 200, changed.text
     incomplete = admin.post(f"{task_path}:complete")
-    assert incomplete.status_code == 422
+    assert incomplete.status_code == 409
     assert (
         incomplete.json()["error"]["code"]
         == "inspection_task.items_incomplete"
     )
 
-    zero_plan_body = {"name": "零任務"}
-    zero_plan = admin.post(f"{base}/inspection-plans", json=zero_plan_body)
-    assert zero_plan.json()["status"] == "DRAFT"
-    cancelled_plan = admin.post(
-        f"{base}/inspection-plans", json={"name": "全取消"}
-    )
-    cancelled_plan_id = cancelled_plan.json()["id"]
     cancelled_task_ids = []
     for _ in range(2):
-        response = admin.post(
-            f"/api/v1/inspection-plans/{cancelled_plan_id}/tasks",
-            json={
-                "name": "示範任務",
-                "item_ids": [str(world["item_two"].id)],
-                "zone_id": zone["id"],
-            },
+        response = _create_sheet(
+            world,
+            "示範任務",
+            checklist_id=world["item_two"].id,
+            zone_id=zone["id"],
         )
-        assert response.status_code == 201, response.text
-        cancelled_task_ids.append(response.json()["id"])
+        cancelled_task_ids.append(response["id"])
     for task_id in cancelled_task_ids:
         assert (
             admin.post(
@@ -3752,58 +3357,95 @@ def test_planning_error_codes_archive_immutability_and_plan_states(
             json={"reason": "測試取消"},
         )
         assert cancelled.status_code == 200, cancelled.text
-    all_cancelled = admin.get(f"/api/v1/inspection-plans/{cancelled_plan_id}")
-    assert all_cancelled.json()["status"] == "CANCELLED"
-
-    archived_plan = admin.post(
-        f"{base}/inspection-plans", json={"name": "封存不可變"}
+    draft_task = _create_sheet(
+        world,
+        "封存不可變",
+        checklist_id=world["item_two"].id,
+        zone_id=zone["id"],
     )
-    archived_id = archived_plan.json()["id"]
-    draft_task = admin.post(
-        f"/api/v1/inspection-plans/{archived_id}/tasks",
-        json={
-            "name": "示範任務",
-            "item_ids": [str(world["item_two"].id)],
-            "zone_id": zone["id"],
-        },
-    )
-    assert draft_task.status_code == 201
-    archived = admin.post(f"/api/v1/inspection-plans/{archived_id}:archive")
-    assert archived.status_code == 200
-    archived_task_path = f"/api/v1/inspection-tasks/{draft_task.json()['id']}"
-    archived_operations = (
-        admin.post(f"{archived_task_path}:start"),
-        admin.post(f"{archived_task_path}:complete"),
-        admin.post(f"{archived_task_path}:cancel", json={"reason": "封存中"}),
-        admin.post(f"{archived_task_path}:restore"),
-        admin.delete(archived_task_path),
-        admin.post(f"{archived_task_path}:dispatch"),
-        admin.post(
-            f"{archived_task_path}:assign",
-            json={"assignee_id": str(world["field_user"].id)},
-        ),
-        admin.patch(
-            archived_task_path,
-            json={"zone_id": None, "location_text": "封存地點"},
-        ),
-    )
-    for response in archived_operations:
-        assert response.status_code == 409, response.text
-        assert response.json()["error"]["code"] == "inspection_plan.archived"
+    archived_task_path = f"/api/v1/inspection-tasks/{draft_task['id']}"
+    world["project"].lifecycle_state = "ARCHIVED"
+    db_session.commit()
+    blocked = admin.post(f"{archived_task_path}:dispatch")
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["error"]["code"] == "project.archived"
+    stored_task = db_session.get(InspectionTask, UUID(draft_task["id"]))
+    assert stored_task is not None and stored_task.status == "DRAFT"
     before_title = world["item_two"].title
     before_revision = world["item_two"].standard_revision
+    before_snapshots = tuple(
+        (
+            snapshot.id,
+            snapshot.revision,
+            snapshot.title,
+            snapshot.instruction,
+            snapshot.source_template_name,
+            snapshot.is_current,
+        )
+        for snapshot in db_session.scalars(
+            select(TaskRequirementSnapshot)
+            .join(
+                TaskInspectionItem,
+                TaskInspectionItem.id
+                == TaskRequirementSnapshot.task_inspection_item_id,
+            )
+            .where(
+                TaskInspectionItem.project_inspection_item_id
+                == world["item_two"].id
+            )
+            .order_by(TaskRequirementSnapshot.id)
+        )
+    )
+    before_project_audits = db_session.scalar(
+        select(func.count())
+        .select_from(AuditLog)
+        .where(AuditLog.project_id == world["project"].id)
+    )
     rejected = admin.patch(
         f"{base}/inspection-items/{world['item_two'].id}",
         json={"title": "封存拒絕後不得變更", "reinspect": False},
     )
     assert rejected.status_code == 409
-    assert rejected.json()["error"]["code"] == "inspection_plan.archived"
+    assert rejected.json()["error"]["code"] == "project.archived"
     db_session.refresh(world["item_two"])
     db_session.refresh(world["project"])
     assert world["item_two"].title == before_title
     assert world["item_two"].standard_revision == before_revision
-    stored_task = db_session.get(InspectionTask, UUID(draft_task.json()["id"]))
-    assert stored_task is not None and stored_task.status == "DRAFT"
+    after_snapshots = tuple(
+        (
+            snapshot.id,
+            snapshot.revision,
+            snapshot.title,
+            snapshot.instruction,
+            snapshot.source_template_name,
+            snapshot.is_current,
+        )
+        for snapshot in db_session.scalars(
+            select(TaskRequirementSnapshot)
+            .join(
+                TaskInspectionItem,
+                TaskInspectionItem.id
+                == TaskRequirementSnapshot.task_inspection_item_id,
+            )
+            .where(
+                TaskInspectionItem.project_inspection_item_id
+                == world["item_two"].id
+            )
+            .order_by(TaskRequirementSnapshot.id)
+        )
+    )
+    after_project_audits = db_session.scalar(
+        select(func.count())
+        .select_from(AuditLog)
+        .where(AuditLog.project_id == world["project"].id)
+    )
+    assert after_snapshots == before_snapshots
+    assert after_project_audits == before_project_audits
+    world["project"].lifecycle_state = "ACTIVE"
+    db_session.commit()
+    resumed = admin.post(f"{archived_task_path}:dispatch")
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["status"] == "PENDING"
 
 
 def test_task_rename_validates_permissions_state_and_audit(
@@ -3812,19 +3454,8 @@ def test_task_rename_validates_permissions_state_and_audit(
     world = _planning_world(db_session, make_client)
     admin = world["admin"]
     project = world["project"]
-    plan = admin.post(
-        f"/api/v1/projects/{project.id}/inspection-plans",
-        json={"name": "任務命名"},
-    ).json()
-    created = admin.post(
-        f"/api/v1/inspection-plans/{plan['id']}/tasks",
-        json={
-            "name": "初始任務",
-            "item_ids": [str(world["item"].id)],
-        },
-    )
-    assert created.status_code == 201, created.text
-    task_id = UUID(created.json()["id"])
+    created = _create_sheet(world, "初始任務")
+    task_id = UUID(created["id"])
     task_path = f"/api/v1/inspection-tasks/{task_id}"
 
     for client in (world["plain"], world["reader"], world["field_reader"]):
@@ -3847,6 +3478,7 @@ def test_task_rename_validates_permissions_state_and_audit(
         assert invalid.json()["error"]["code"] == (
             "inspection_task.invalid_name"
         )
+    original_detail = admin.get(task_path).json()
 
     rejected_combined = admin.patch(
         task_path,
@@ -3865,22 +3497,14 @@ def test_task_rename_validates_permissions_state_and_audit(
     assert no_op.json()["name"] == "更新任務"
     # IP-R17：改名不動項目與地點；反過來改地點也不動名稱與項目。
     for field in ("items", "zone_id", "location_text"):
-        assert renamed.json()[field] == created.json()[field], field
+        assert renamed.json()[field] == original_detail[field], field
     relocated = manager.patch(
         task_path, json={"zone_id": None, "location_text": "新地點"}
     )
     assert relocated.status_code == 200, relocated.text
     assert relocated.json()["location_text"] == "新地點"
     assert relocated.json()["name"] == "更新任務"
-    assert relocated.json()["items"] == created.json()["items"]
-    duplicate = admin.post(
-        f"/api/v1/inspection-plans/{plan['id']}/tasks",
-        json={
-            "name": "更新任務",
-            "item_ids": [str(world["item"].id)],
-        },
-    )
-    assert duplicate.status_code == 201, duplicate.text
+    assert relocated.json()["items"] == original_detail["items"]
     events = list(
         db_session.scalars(
             select(AuditLog).where(
@@ -3927,15 +3551,10 @@ def test_task_rename_validates_permissions_state_and_audit(
     )
     assert renamed_count == 3
 
-    cancelled_task = admin.post(
-        f"/api/v1/inspection-plans/{plan['id']}/tasks",
-        json={
-            "name": "取消狀態任務",
-            "item_ids": [str(world["item_two"].id)],
-        },
+    cancelled_task = _create_sheet(
+        world, "取消狀態任務", checklist_id=world["item_two"].id
     )
-    assert cancelled_task.status_code == 201, cancelled_task.text
-    cancelled_id = cancelled_task.json()["id"]
+    cancelled_id = cancelled_task["id"]
     cancelled_path = f"/api/v1/inspection-tasks/{cancelled_id}"
     assert admin.post(f"{cancelled_path}:dispatch").status_code == 200
     assert (
@@ -3944,7 +3563,7 @@ def test_task_rename_validates_permissions_state_and_audit(
         ).status_code
         == 200
     )
-    before_cancelled_name = cancelled_task.json()["name"]
+    before_cancelled_name = cancelled_task["name"]
     before_cancelled_audits = db_session.scalar(
         select(func.count())
         .select_from(AuditLog)
@@ -3968,29 +3587,17 @@ def test_task_rename_validates_permissions_state_and_audit(
     )
     assert after_cancelled_audits == before_cancelled_audits
 
-    archived_plan = admin.post(
-        f"/api/v1/projects/{project.id}/inspection-plans",
-        json={"name": "封存任務命名"},
-    ).json()
-    archived_task = admin.post(
-        f"/api/v1/inspection-plans/{archived_plan['id']}/tasks",
-        json={
-            "name": "封存前名稱",
-            "item_ids": [str(world["item_two"].id)],
-        },
-    ).json()
-    archived_result = admin.post(
-        f"/api/v1/inspection-plans/{archived_plan['id']}:archive"
+    archived_task = _create_sheet(
+        world, "封存前名稱", checklist_id=world["item_two"].id
     )
-    assert archived_result.status_code == 200
+    project.lifecycle_state = "ARCHIVED"
+    db_session.commit()
     archived_rename = admin.patch(
         f"/api/v1/inspection-tasks/{archived_task['id']}",
         json={"name": "封存後不可改"},
     )
     assert archived_rename.status_code == 409
-    assert archived_rename.json()["error"]["code"] == (
-        "inspection_plan.archived"
-    )
+    assert archived_rename.json()["error"]["code"] == ("project.archived")
 
 
 def test_task_creation_rejects_items_without_points_atomically(
@@ -4007,12 +3614,7 @@ def test_task_creation_rejects_items_without_points_atomically(
     emptied = admin.patch(empty_item_url, json={"inspection_points": []})
     assert emptied.status_code == 200, emptied.text
     assert emptied.json()["inspection_points"] == []
-    plan = admin.post(
-        f"/api/v1/projects/{project.id}/inspection-plans",
-        json={"name": "零點位拒絕"},
-    )
-    assert plan.status_code == 201, plan.text
-    create_url = f"/api/v1/inspection-plans/{plan.json()['id']}/tasks"
+    create_url = f"/api/v1/projects/{project.id}/inspection-tasks:create-batch"
     audit_count = db_session.scalar(
         select(func.count())
         .select_from(AuditLog)
@@ -4020,7 +3622,20 @@ def test_task_creation_rejects_items_without_points_atomically(
     )
 
     single_item = admin.post(
-        create_url, json={"name": "示範任務", "item_ids": [str(empty_item.id)]}
+        create_url,
+        json={
+            "mode": "DRAFT",
+            "rows": [
+                {
+                    "name": "DEMO",
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO"},
+                    "checklist_id": str(empty_item.id),
+                    "locations": [{"zone_id": None}],
+                }
+            ],
+        },
+        headers={"Idempotency-Key": str(uuid4())},
     )
     assert single_item.status_code == 422, single_item.text
     assert single_item.json()["error"]["code"] == (
@@ -4030,9 +3645,25 @@ def test_task_creation_rejects_items_without_points_atomically(
     mixed_items = admin.post(
         create_url,
         json={
-            "name": "示範任務",
-            "item_ids": [str(world["item"].id), str(empty_item.id)],
+            "mode": "DRAFT",
+            "rows": [
+                {
+                    "name": "DEMO valid",
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO"},
+                    "checklist_id": str(world["item"].id),
+                    "locations": [{"zone_id": None}],
+                },
+                {
+                    "name": "DEMO invalid",
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO"},
+                    "checklist_id": str(empty_item.id),
+                    "locations": [{"zone_id": None}],
+                },
+            ],
         },
+        headers={"Idempotency-Key": str(uuid4())},
     )
     assert mixed_items.status_code == 422, mixed_items.text
     assert mixed_items.json()["error"]["code"] == (
@@ -4071,10 +3702,7 @@ def test_task_creation_rejects_items_without_points_atomically(
             if item["id"] == str(used_item.id)
         )
 
-    used_task = admin.post(
-        create_url, json={"name": "示範任務", "item_ids": [str(used_item.id)]}
-    )
-    assert used_task.status_code == 201, used_task.text
+    _create_sheet(world, "DEMO used")
     before = read_points()
     assert before
     emptied_used = admin.patch(used_item_url, json={"inspection_points": []})
@@ -4091,15 +3719,8 @@ def test_cancelled_task_restore_uses_current_item_standard(
     world = _planning_world(db_session, make_client)
     admin = world["admin"]
     project_id = world["project"].id
-    plan = admin.post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "還原標準"},
-    )
-    task = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "示範任務", "item_ids": [str(world["item"].id)]},
-    )
-    task_id = task.json()["id"]
+    task = _create_sheet(world, "還原標準")
+    task_id = task["id"]
     task_path = f"/api/v1/inspection-tasks/{task_id}"
     assert admin.post(f"{task_path}:dispatch").status_code == 200
     assert admin.post(f"{task_path}:start").status_code == 200
@@ -4131,20 +3752,11 @@ def test_nonmember_admin_can_start_and_complete_tasks(db_session, make_client):
     admin = world["admin"]
     field = world["field"]
     project_id = world["project"].id
-    plan = admin.post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "非成員 Admin 現場操作"},
-    )
-    assert plan.status_code == 201
 
     task_paths = []
     for _ in range(2):
-        task = admin.post(
-            f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-            json={"name": "示範任務", "item_ids": [str(world["item"].id)]},
-        )
-        assert task.status_code == 201
-        task_path = f"/api/v1/inspection-tasks/{task.json()['id']}"
+        task = _create_sheet(world, "示範任務")
+        task_path = f"/api/v1/inspection-tasks/{task['id']}"
         assert admin.post(f"{task_path}:dispatch").status_code == 200
         task_paths.append(task_path)
 
@@ -4364,16 +3976,7 @@ def test_one_photo_requirement_keeps_task_flows_working(
     )
     assert patched.status_code == 200, patched.text
     point_id = patched.json()["inspection_points"][0]["id"]
-    plan = admin.post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "單一照片需求"},
-    )
-    assert plan.status_code == 201, plan.text
-    task = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "示範任務", "item_ids": [str(world["item"].id)]},
-    )
-    assert task.status_code == 201, task.text
+    task = _create_sheet(world, "單一照片需求")
 
     used_by_draft = admin.patch(
         item_url,
@@ -4392,7 +3995,7 @@ def test_one_photo_requirement_keeps_task_flows_working(
         "draft_updated"
     )
 
-    task_path = f"/api/v1/inspection-tasks/{task.json()['id']}"
+    task_path = f"/api/v1/inspection-tasks/{task['id']}"
     assert admin.post(f"{task_path}:dispatch").status_code == 200
     assert admin.post(f"{task_path}:start").status_code == 200
     cancelled = admin.post(f"{task_path}:cancel", json={"reason": "暫停"})
@@ -4417,17 +4020,8 @@ def test_cancelled_task_locks_structure_when_reinspection_is_false(
     )
     assert created.status_code == 200, created.text
     current_point["id"] = created.json()["inspection_points"][0]["id"]
-    plan = admin.post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "取消任務結構鎖"},
-    )
-    assert plan.status_code == 201, plan.text
-    task = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "取消狀態結構鎖定", "item_ids": [str(item_id)]},
-    )
-    assert task.status_code == 201, task.text
-    task_url = f"/api/v1/inspection-tasks/{task.json()['id']}"
+    task = _create_sheet(world, "取消狀態結構鎖定", checklist_id=item_id)
+    task_url = f"/api/v1/inspection-tasks/{task['id']}"
     assert admin.post(f"{task_url}:dispatch").status_code == 200
     cancelled = admin.post(f"{task_url}:cancel", json={"reason": "計畫調整"})
     assert cancelled.status_code == 200, cancelled.text
@@ -4455,25 +4049,11 @@ def test_cancelled_task_locks_structure_when_reinspection_is_false(
 
 
 def _items_world(db_session, make_client, name):
-    """建立含一個草稿任務的情境，供 PUT /items 測試共用。"""
+    """建立單一草稿查驗單，供查驗單退場路由測試使用。"""
     world = _planning_world(db_session, make_client)
-    admin = world["admin"]
-    plan = admin.post(
-        f"/api/v1/projects/{world['project'].id}/inspection-plans",
-        json={"name": name},
-    )
-    assert plan.status_code == 201, plan.text
-    task = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={
-            "name": "項目更新時保留名稱",
-            "item_ids": [str(world["item"].id)],
-        },
-    )
-    assert task.status_code == 201, task.text
-    world["plan_id"] = plan.json()["id"]
-    world["task_id"] = task.json()["id"]
-    world["items_url"] = f"/api/v1/inspection-tasks/{task.json()['id']}/items"
+    task = _create_sheet(world, name)
+    world["task_id"] = task["id"]
+    world["items_url"] = f"/api/v1/inspection-tasks/{task['id']}/items"
     return world
 
 
@@ -4493,216 +4073,58 @@ def _task_state(db_session, task_id):
     return list(associations), audits
 
 
-def test_draft_task_items_api_rebuilds_snapshots_and_audits(
-    db_session, make_client
+@pytest.mark.parametrize(
+    "status",
+    ["DRAFT", "PENDING", "IN_PROGRESS", "COMPLETED", "CANCELLED"],
+)
+def test_retired_task_items_route_is_not_found_for_every_state(
+    db_session, make_client, status
 ):
-    world = _items_world(db_session, make_client, "草稿查核項目修改")
+    """四個 PUT /items 案例由404退場驗收承接；不可換表見 core API tests。"""
+    world = _items_world(db_session, make_client, "retired items route")
     admin = world["admin"]
     task_id = world["task_id"]
-    url = world["items_url"]
-    old_association = db_session.scalar(
-        select(TaskInspectionItem).where(
-            TaskInspectionItem.task_id == UUID(task_id)
-        )
-    )
-    assert old_association is not None
-    old_association_id = old_association.id
-    task_before = db_session.get(InspectionTask, UUID(task_id))
-    assert task_before is not None
-    name_before = task_before.name
-    # 倒退 updated_at，確認 PUT 會顯式更新它，而不是靠時鐘剛好不同。
-    updated_at_before = task_before.updated_at - timedelta(days=1)
-    task_before.updated_at = updated_at_before
+    task = db_session.get(InspectionTask, UUID(task_id))
+    assert task is not None
+    cancelled_by_id = world["admin_user"].id
+    cancelled_at = datetime.now(UTC)
+    task.status = status
+    if status == "CANCELLED":
+        task.cancelled_from_status = "PENDING"
+        task.cancellation_reason = "DEMO fixture"
+        task.cancelled_at = cancelled_at
+        task.cancelled_by = cancelled_by_id
+        assert task.cancelled_by is not None
+    if status == "COMPLETED":
+        task.completed_at = datetime.now(UTC)
+        task.completed_by = world["admin_user"].id
     db_session.commit()
-    updated = admin.put(
-        url,
-        json={"item_ids": [str(world["item_two"].id), str(world["item"].id)]},
-    )
-    assert updated.status_code == 200, updated.text
-    assert updated.json()["id"] == task_id
-    assert updated.json()["name"] == name_before
-    assert updated.json()["status"] == "DRAFT"
-    assert {item["id"] for item in updated.json()["items"]} == {
-        str(world["item_two"].id),
-        str(world["item"].id),
-    }
-    assert {
-        item["current_snapshot"]["title"] for item in updated.json()["items"]
-    } == {"鋼筋檢查", "表面檢查"}
-
-    db_session.expire_all()
-    persisted_task = db_session.get(InspectionTask, UUID(task_id))
-    assert persisted_task is not None
-    assert persisted_task.name == name_before
-    # 舊關聯與其 Snapshot 一併清除，不留下過期需求。
-    assert db_session.get(TaskInspectionItem, old_association_id) is None
-    assert (
-        db_session.scalar(
-            select(func.count())
-            .select_from(TaskRequirementSnapshot)
-            .where(
-                TaskRequirementSnapshot.task_inspection_item_id
-                == old_association_id
-            )
-        )
-        == 0
-    )
-    task_after = db_session.get(InspectionTask, UUID(task_id))
-    assert task_after is not None
-    assert task_after.updated_at > updated_at_before
-
-    audit = db_session.scalar(
-        select(AuditLog).where(
-            AuditLog.event_type == "inspection_task.items_updated",
-            AuditLog.entity_id == UUID(task_id),
+    before = _task_state(db_session, task_id)
+    audit_before = list(
+        db_session.execute(
+            select(
+                AuditLog.id,
+                AuditLog.event_type,
+                AuditLog.before,
+                AuditLog.after,
+            ).where(AuditLog.project_id == world["project"].id)
         )
     )
-    assert audit is not None
-    assert audit.before["items"] == {str(world["item"].id): "表面檢查"}
-    assert audit.after["items"] == {
-        str(world["item_two"].id): "鋼筋檢查",
-        str(world["item"].id): "表面檢查",
-    }
-
-
-def test_draft_task_items_api_same_set_is_noop(db_session, make_client):
-    world = _items_world(db_session, make_client, "同集合不重建")
-    admin = world["admin"]
-    before = _task_state(db_session, world["task_id"])
-
-    same = admin.put(
-        world["items_url"], json={"item_ids": [str(world["item"].id)]}
-    )
-
-    assert same.status_code == 200, same.text
-    assert _task_state(db_session, world["task_id"]) == before
-    assert before[1] == 0
-
-
-def test_draft_task_items_api_rejects_invalid_items_without_changes(
-    db_session, make_client
-):
-    world = _items_world(db_session, make_client, "壞項目拒絕")
-    admin = world["admin"]
-    project = world["project"]
-    url = world["items_url"]
-    no_points = ProjectInspectionItem(
-        id=uuid7(),
-        project_id=project.id,
-        sequence=3,
-        title="無點位項目",
-        instruction="示範",
-        source_template_name="示範範本",
-        applied_at=world["admin_user"].created_at,
-        created_by=world["admin_user"].id,
-        updated_by=world["admin_user"].id,
-    )
-    foreign_project = Project(
-        project_code="PLAN-API-ITEMS-FOREIGN",
-        name="另一專案",
-        client_name="示範業主",
-        site_location="示範地點",
-        created_by=world["admin_user"].id,
-        updated_by=world["admin_user"].id,
-    )
-    db_session.add_all([no_points, foreign_project])
-    db_session.flush()
-    foreign_item = ProjectInspectionItem(
-        id=uuid7(),
-        project_id=foreign_project.id,
-        sequence=1,
-        title="跨專案項目",
-        instruction="示範",
-        source_template_name="示範範本",
-        applied_at=world["admin_user"].created_at,
-        created_by=world["admin_user"].id,
-        updated_by=world["admin_user"].id,
-    )
-    db_session.add(foreign_item)
-    db_session.add(
-        ProjectInspectionPoint(
-            project_inspection_item_id=foreign_item.id,
-            sequence=1,
-            title="檢查點",
-            instruction="示範",
-            created_by=world["admin_user"].id,
-            updated_by=world["admin_user"].id,
+    response = admin.put(world["items_url"], json={"item_ids": []})
+    assert response.status_code == 404, response.text
+    assert response.json() == {"error": {"code": "resource.not_found"}}
+    assert _task_state(db_session, task_id) == before
+    audit_after = list(
+        db_session.execute(
+            select(
+                AuditLog.id,
+                AuditLog.event_type,
+                AuditLog.before,
+                AuditLog.after,
+            ).where(AuditLog.project_id == world["project"].id)
         )
     )
-    db_session.commit()
-    before = _task_state(db_session, world["task_id"])
-
-    required = "inspection_task.items_required"
-    invalid_format = "request.validation_failed"
-    invalid_item = "inspection_task.invalid_project_item"
-    no_points_code = "inspection_task.item_without_points"
-    cases = [
-        ([], required),
-        ([str(world["item_two"].id)] * 2, invalid_format),
-        ([str(uuid4()) for _ in range(201)], invalid_format),
-        ([str(uuid4())], invalid_item),
-        ([str(foreign_item.id)], invalid_item),
-        ([str(world["item_two"].id), str(no_points.id)], no_points_code),
-    ]
-    for item_ids, code in cases:
-        response = admin.put(url, json={"item_ids": item_ids})
-        assert response.status_code == 422, response.text
-        assert response.json()["error"]["code"] == code, item_ids
-        assert _task_state(db_session, world["task_id"]) == before
-
-    no_manage = world["reader"].put(
-        url, json={"item_ids": [str(world["item_two"].id)]}
-    )
-    assert no_manage.status_code == 403
-    assert _task_state(db_session, world["task_id"]) == before
-
-
-def test_draft_task_items_api_checks_state_before_validating_items(
-    db_session, make_client
-):
-    world = _items_world(db_session, make_client, "狀態優先")
-    admin = world["admin"]
-    url = world["items_url"]
-    bad_bodies = (
-        {"item_ids": []},
-        {"item_ids": [str(uuid4())]},
-        {"item_ids": [str(world["item_two"].id)] * 2},
-    )
-
-    dispatched = admin.post(
-        f"/api/v1/inspection-tasks/{world['task_id']}:dispatch"
-    )
-    assert dispatched.status_code == 200, dispatched.text
-    before = _task_state(db_session, world["task_id"])
-    for body in bad_bodies:
-        response = admin.put(url, json=body)
-        assert response.status_code == 409, response.text
-        assert response.json()["error"]["code"] == (
-            "inspection_task.invalid_transition"
-        )
-    good = admin.put(url, json={"item_ids": [str(world["item_two"].id)]})
-    assert good.status_code == 409, good.text
-    assert _task_state(db_session, world["task_id"]) == before
-
-    draft = admin.post(
-        f"/api/v1/inspection-plans/{world['plan_id']}/tasks",
-        json={
-            "name": "封存時保留任務名稱",
-            "item_ids": [str(world["item"].id)],
-        },
-    )
-    assert draft.status_code == 201, draft.text
-    draft_url = f"/api/v1/inspection-tasks/{draft.json()['id']}/items"
-    archived = admin.post(
-        f"/api/v1/inspection-plans/{world['plan_id']}:archive"
-    )
-    assert archived.status_code == 200, archived.text
-    draft_before = _task_state(db_session, draft.json()["id"])
-    for body in (*bad_bodies, {"item_ids": [str(world["item_two"].id)]}):
-        response = admin.put(draft_url, json=body)
-        assert response.status_code == 409, response.text
-        assert response.json()["error"]["code"] == "inspection_plan.archived"
-    assert _task_state(db_session, draft.json()["id"]) == draft_before
+    assert audit_after == audit_before
 
 
 def test_assignee_summary_keeps_inactive_status(db_session, make_client):
@@ -4737,20 +4159,16 @@ def test_assignee_summary_keeps_inactive_status(db_session, make_client):
 def test_field_assignee_summary_exposes_archive_context(
     db_session, make_client
 ):
-    """現場唯讀歷史任務需區分封存計畫，避免錯誤要求改派（#734）。"""
-    from app.models import InspectionPlan
-
+    """現場唯讀歷史任務回傳專案封存狀態，不再依賴計畫。"""
     world = _planning_world(db_session, make_client)
-    plan_id, task_id = _dispatched_field_task(
+    _, task_id = _dispatched_field_task(
         world, "封存提醒", world["field_user_two"].id
     )
-    plan = db_session.get(InspectionPlan, UUID(plan_id))
-    assert plan is not None
-    plan.is_archived = True
+    world["project"].lifecycle_state = "ARCHIVED"
     db_session.commit()
     response = world["field"].get(f"/api/v1/field/inspection-tasks/{task_id}")
     assert response.status_code == 200
-    assert response.json()["plan_archived"] is True
+    assert response.json()["project_lifecycle_state"] == "ARCHIVED"
 
 
 def test_fev_item_scoped_photo_impact_and_invalidation(
@@ -4763,40 +4181,39 @@ def test_fev_item_scoped_photo_impact_and_invalidation(
     monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path))
     w = _planning_world(db_session, make_client)
     admin, project = w["admin"], w["project"].id
-    plan = admin.post(
-        f"/api/v1/projects/{project}/inspection-plans",
-        json={"name": "照片範圍"},
-    ).json()
-    task = admin.post(
-        f"/api/v1/inspection-plans/{plan['id']}/tasks",
-        json={
-            "name": "兩項目照片",
-            "item_ids": [str(w[k].id) for k in ("item", "item_two")],
-            "suggested_assignee_id": str(w["field_user"].id),
-        },
-    ).json()
-    task_id = task["id"]
-    assert (
-        admin.post(f"/api/v1/inspection-tasks/{task_id}:dispatch").status_code
-        == 200
-    )
-    assert (
-        w["field"]
-        .post(f"/api/v1/inspection-tasks/{task_id}:start")
-        .status_code
-        == 200
-    )
-    items = {
-        item.project_inspection_item_id: item
-        for item in db_session.scalars(
+    task_ids = {
+        key: _create_sheet(
+            w,
+            f"照片範圍 {key}",
+            checklist_id=w[key].id,
+            assignee_id=w["field_user"].id,
+        )["id"]
+        for key in ("item", "item_two")
+    }
+    for task_id in task_ids.values():
+        assert (
+            admin.post(
+                f"/api/v1/inspection-tasks/{task_id}:dispatch"
+            ).status_code
+            == 200
+        )
+        assert (
+            w["field"]
+            .post(f"/api/v1/inspection-tasks/{task_id}:start")
+            .status_code
+            == 200
+        )
+    items = {}
+    for key, task_id in task_ids.items():
+        items[w[key].id] = db_session.scalar(
             select(TaskInspectionItem).where(
                 TaskInspectionItem.task_id == UUID(task_id)
             )
         )
-    }
 
     def upload(key, overview=False):
         item = items[w[key].id]
+        task_id = task_ids[key]
         point = db_session.scalar(
             select(TaskSnapshotPoint.source_point_id)
             .join(TaskRequirementSnapshot)
@@ -4840,14 +4257,14 @@ def test_fev_item_scoped_photo_impact_and_invalidation(
     assert db_session.get(Evidence, other).voided_at is None
     assert impact("item") is False
     assert impact("item_two") is True
-    # 選不要只能更正文案，不能把尚待補查的旗標清掉。
+    # T6 內部相容旗標固定為 false；照片與結果歷史另行驗證。
     corrected = admin.patch(
         f"/api/v1/projects/{project}/inspection-items/{w['item'].id}",
         json={"title": "新標準文字更正", "reinspect": False},
     )
     assert corrected.status_code == 200, corrected.text
     db_session.refresh(items[w["item"].id])
-    assert items[w["item"].id].needs_reinspection
+    assert items[w["item"].id].needs_reinspection is False
 
 
 def _answer_task_na(db, task_id, client):

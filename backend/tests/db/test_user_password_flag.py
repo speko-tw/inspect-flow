@@ -22,6 +22,7 @@ from alembic import command
 from app.db.engine import create_engine_from_settings, dispose_engine
 from app.models import User, UserPassword
 from tests.db.conftest import create_root_user_with_company
+from tests.db.historical_models import ROUND_TRIP_HEAD
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _ALEMBIC_INI = _BACKEND_DIR / "alembic.ini"
@@ -145,9 +146,9 @@ class TestMigrationRoundTrip:
 
     def test_flag_still_enforced_after_round_trip(self, db_url):
         cfg = _alembic_config()
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, ROUND_TRIP_HEAD)
         command.downgrade(cfg, "600b0736442e")
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, ROUND_TRIP_HEAD)
 
         engine = create_engine_from_settings(db_url)
         try:

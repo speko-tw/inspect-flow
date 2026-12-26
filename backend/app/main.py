@@ -23,10 +23,14 @@ from app.api.v1.completion_validation import (
 )
 from app.api.v1.deployment import router as deployment_router
 from app.api.v1.evidence import router as evidence_router
+from app.api.v1.evidence_follow_up import router as evidence_follow_up_router
 from app.api.v1.evidence_office import router as evidence_office_router
 from app.api.v1.evidence_read import router as evidence_read_router
 from app.api.v1.health import router as health_router
-from app.api.v1.inspection_planning import router as inspection_planning_router
+from app.api.v1.inspection_planning_common import (
+    router as inspection_planning_router,
+)
+from app.api.v1.inspection_planning_open import router as sheets_open_router
 from app.api.v1.inspection_results import router as inspection_results_router
 from app.api.v1.invitations import router as invitations_router
 from app.api.v1.mail import router as mail_router
@@ -55,7 +59,7 @@ from app.api.v1.report_template_routes import (
     router as report_template_router,
 )
 from app.api.v1.result_corrections import router as result_corrections_router
-from app.api.v1.result_follow_ups import router as result_follow_ups_router
+from app.api.v1.result_deficiency_core import router as deficiencies_router
 from app.api.v1.setup import router as setup_router
 from app.api.v1.template_library import (
     category_router,
@@ -96,6 +100,14 @@ from app.storage.lock import restore_start_guard
 from app.version import release_identity
 
 logger = logging.getLogger(__name__)
+
+
+# 共用 router 的註冊順序沿用拆檔前順序；避免路由被漏掛。
+# isort: off
+import app.api.v1.project_zones  # noqa: F401, E402
+import app.api.v1.inspection_planning_tasks  # noqa: F401, E402
+import app.api.v1.project_inspection_items_write  # noqa: F401, E402
+# isort: on
 
 
 def create_app() -> FastAPI:
@@ -199,6 +211,11 @@ def create_app() -> FastAPI:
         dependencies=[Depends(guard_project_write, scope="function")],
     )
     app.include_router(
+        sheets_open_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
         inspection_planning_router,
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
@@ -214,7 +231,12 @@ def create_app() -> FastAPI:
         dependencies=[Depends(guard_project_write, scope="function")],
     )
     app.include_router(
-        result_follow_ups_router,
+        evidence_follow_up_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        deficiencies_router,
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
     )

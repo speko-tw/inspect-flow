@@ -1,441 +1,235 @@
-"""#778：日期邊界、總覽白名單、稽核、權限及固定查詢數。"""
+"""SHT：逾期單的日期邊界、投影、隔離、分頁與固定查詢數。"""
 
-import json
 from datetime import UTC, date, datetime
-from pathlib import Path
-from uuid import uuid4
+from typing import Any, cast
 
-import pytest
-from sqlalchemy import event, select
+from sqlalchemy import event
 
-from app.models import (
-    AuditLog,
-    InspectionPlan,
-    InspectionTask,
-    Project,
-    ProjectMember,
-)
-from app.services import admin_dashboard, overdue_plans
-from app.services.inspection_planning import derive_plan_status
-from tests.api.test_admin_dashboard import _grant_task_read
-from tests.api.test_inspection_planning_api import _planning_world
-from tests.fixed_roles import create_role, highest_role, set_member_role
+from app.services import admin_dashboard, overdue_sheets
+from tests.api.test_overdue_digest import World, _login
 
-_PATH = "/api/v1/admin/dashboard/overdue-plans"
+_PATH = "/api/v1/admin/dashboard/overdue-sheets"
 
 
-def _plan(db, world, name, deadline, states=(), archived=False):
-    admin = world["admin_user"]
-    plan = InspectionPlan(
-        project_id=world["project"].id,
-        name=name,
-        planned_completion_date=deadline,
-        status=derive_plan_status(states),
-        is_archived=archived,
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    db.add(plan)
-    db.flush()
-    for state in states:
-        db.add(
-            InspectionTask(
-                project_id=plan.project_id,
-                plan_id=plan.id,
-                name="任務",
-                status=state,
-                created_by=admin.id,
-                updated_by=admin.id,
-                cancelled_from_status="PENDING"
-                if state == "CANCELLED"
-                else None,
-                cancellation_reason="取消" if state == "CANCELLED" else None,
-            )
-        )
-    db.commit()
-    return plan
+def _items(payload: dict[str, object]) -> list[dict[str, Any]]:
+    """先驗證投影集合形狀，再讓測試讀取明確的列欄位。"""
+    rows = payload["items"]
+    assert isinstance(rows, list)
+    assert all(isinstance(row, dict) for row in rows)
+    return cast(list[dict[str, Any]], rows)
 
 
-def _taiwan_time(monkeypatch, value):
-    monkeypatch.setattr(admin_dashboard, "utc_now", lambda: value)
-
-
-def test_overdue_boundaries_states_and_projection(
-    db_session, make_client, monkeypatch
-):
-    world = _planning_world(db_session, make_client)
-    yesterday = date(2026, 11, 29)
-    _taiwan_time(monkeypatch, datetime(2026, 11, 30, 15, 59, tzinfo=UTC))
-    yesterday_plan = _plan(
-        db_session,
-        world,
-        "昨天",
-        yesterday,
-        ("DRAFT", "PENDING", "COMPLETED", "CANCELLED"),
-    )
-    _plan(db_session, world, "今天", date(2026, 11, 30), ("PENDING",))
-    _plan(db_session, world, "未來", date(2026, 12, 1), ("DRAFT",))
-    empty_plan = _plan(db_session, world, "空計畫", yesterday)
-    _plan(db_session, world, "未設日期", None, ("DRAFT",))
-    _plan(db_session, world, "已完成", yesterday, ("COMPLETED", "CANCELLED"))
-    _plan(db_session, world, "全取消", yesterday, ("CANCELLED",))
-    _plan(db_session, world, "封存", yesterday, ("PENDING",), archived=True)
-    _plan(db_session, world, "完成且未設日期", None, ("COMPLETED",))
-    _plan(db_session, world, "取消且未設日期", None, ("CANCELLED",))
-    _plan(db_session, world, "封存且未設日期", None, archived=True)
-    response = world["admin"].get(_PATH)
-    assert response.status_code == 200, response.text
-    payload = response.json()
-    contract_path = Path(__file__).resolve().parents[3] / (
-        "frontend/src/admin/dashboard/fixtures/overdue-plans-contract.json"
-    )
-    expected = json.loads(contract_path.read_text())
-    expected["items"][0]["plan_id"] = str(yesterday_plan.id)
-    expected["items"][1]["plan_id"] = str(empty_plan.id)
-    assert payload == expected
-    assert payload["as_of_date"] == "2026-11-30"
-    assert payload["overdue_count"] == 2
-    assert payload["undated_count"] == 1
-    assert {x["name"] for x in payload["items"]} == {"昨天", "空計畫"}
-    row = next(x for x in payload["items"] if x["name"] == "昨天")
-    assert set(row) == {
-        "plan_id",
-        "name",
-        "planned_completion_date",
-        "overdue_days",
-        "unfinished_task_count",
-        "reschedule_count",
-    }
-    assert row["overdue_days"] == 1
-    assert row["unfinished_task_count"] == 2
-    assert row["reschedule_count"] == 0
-    _taiwan_time(monkeypatch, datetime(2026, 11, 30, 16, tzinfo=UTC))
-    payload = world["admin"].get(_PATH).json()
-    assert payload["as_of_date"] == "2026-12-01"
-    assert payload["overdue_count"] == 3
-    assert (
-        next(x for x in payload["items"] if x["name"] == "今天")[
-            "overdue_days"
-        ]
-        == 1
-    )
-
-
-def test_date_api_audit_noop_clear_and_archived(db_session, make_client):
-    world = _planning_world(db_session, make_client)
-    client = world["admin"]
-    created = client.post(
-        f"/api/v1/projects/{world['project'].id}/inspection-plans",
-        json={"name": "日期", "planned_completion_date": "2026-11-28"},
-    )
-    assert created.status_code == 201, created.text
-    plan_id = created.json()["id"]
-    path = f"/api/v1/inspection-plans/{plan_id}"
-    for value in ("2026-11-29", "2026-11-29", None, "2026-11-29"):
-        response = client.patch(path, json={"planned_completion_date": value})
-        assert response.status_code == 200, response.text
-        assert response.json()["planned_completion_date"] == value
-    events = db_session.scalars(
-        select(AuditLog)
-        .where(
-            AuditLog.event_type == "inspection_plan.completion_date_changed"
-        )
-        .order_by(AuditLog.created_at, AuditLog.id)
-    ).all()
-    assert len(events) == 3
-    assert events[0].before == {"planned_completion_date": "2026-11-28"}
-    assert events[0].after == {"planned_completion_date": "2026-11-29"}
-    assert events[1].after == {"planned_completion_date": None}
-    assert events[2].before == {"planned_completion_date": None}
-    assert all(x.created_by == world["admin_user"].id for x in events)
-    assert all(x.project_id == world["project"].id for x in events)
-    assert all(x.created_at.tzinfo is not None for x in events)
-    assert client.patch(path, json={"name": "改名"}).status_code == 200
-    assert client.get(path).json()["planned_completion_date"] == "2026-11-29"
-    for body in (
-        {},
-        {"name": None},
-        {"planned_completion_date": "bad"},
-        {"planned_completion_date": 1795996800},
-        {"planned_completion_date": "2026-11-30T00:00:00Z"},
+def test_overdue_boundaries_states_and_projection(db_session, monkeypatch):
+    """有日期仍須為待填或進行中；臺灣午夜才換日。"""
+    world = World(db_session)
+    due = date(2026, 11, 30)
+    for name, state, deadline in (
+        ("待填", "PENDING", due),
+        ("進行", "IN_PROGRESS", due),
+        ("草稿", "DRAFT", due),
+        ("完成", "COMPLETED", due),
+        ("取消", "CANCELLED", due),
+        ("明天", "PENDING", date(2026, 12, 2)),
+        ("無日期", "PENDING", None),
     ):
-        assert client.patch(path, json=body).status_code == 422
-    assert (
-        world["reader"]
-        .patch(path, json={"planned_completion_date": None})
-        .status_code
-        == 403
-    )
-    assert client.get(_PATH).json()["items"][0]["reschedule_count"] == 3
-    assert client.post(path + ":archive").status_code == 200
-    assert (
-        client.patch(
-            path, json={"name": "禁止", "planned_completion_date": None}
-        ).status_code
-        == 409
-    )
-    assert client.get(path).json()["name"] == "改名"
-    assert (
-        len(
-            db_session.scalars(
-                select(AuditLog).where(
-                    AuditLog.event_type
-                    == "inspection_plan.completion_date_changed"
-                )
-            ).all()
+        world.sheet(name, deadline, tasks=[(state, None)])
+    world.sheet("封存專案", due, tasks=[("PENDING", None)], archived=True)
+    for stamp, expected in (
+        (datetime(2026, 11, 30, 15, 59, tzinfo=UTC), set()),
+        (datetime(2026, 11, 30, 16, 0, tzinfo=UTC), {"待填", "進行"}),
+    ):
+        monkeypatch.setattr(admin_dashboard, "utc_now", lambda s=stamp: s)
+        payload = admin_dashboard.list_overdue_sheets(
+            db_session,
+            user_id=world.admin.id,
+            project_id=None,
+            cursor=None,
+            limit=50,
         )
-        == 3
-    )
-
-
-def test_date_and_audit_rollback_together(
-    db_session, make_client, monkeypatch
-):
-    world = _planning_world(db_session, make_client)
-    plan = _plan(db_session, world, "原名", date(2026, 11, 28))
-    from app.services import inspection_planning_plans
-
-    def fail(*args, **kwargs):
-        raise RuntimeError("audit unavailable")
-
-    monkeypatch.setattr(inspection_planning_plans, "record_audit_event", fail)
-    with pytest.raises(RuntimeError, match="audit unavailable"):
-        world["admin"].patch(
-            f"/api/v1/inspection-plans/{plan.id}",
-            json={
-                "name": "不應保留",
-                "planned_completion_date": "2026-11-29",
-            },
-        )
-    db_session.expire_all()
-    assert db_session.get(InspectionPlan, plan.id).name == "原名"
-    assert db_session.get(InspectionPlan, plan.id).planned_completion_date == (
-        date(2026, 11, 28)
-    )
+        assert {row["name"] for row in _items(payload)} == expected
+        for row in _items(payload):
+            assert set(row) == {
+                "project_id",
+                "project_name",
+                "sheet_id",
+                "name",
+                "due_date",
+                "overdue_days",
+                "status",
+                "assignee_name",
+            }
+            assert row["overdue_days"] == 1
+            assert row["project_id"] == world.project.id
+            assert row["assignee_name"] is None
 
 
 def test_overdue_scopes_pagination_and_query_count(
     db_session, make_client, monkeypatch
 ):
-    world = _planning_world(db_session, make_client)
-    _taiwan_time(monkeypatch, datetime(2026, 11, 30, tzinfo=UTC))
+    """同一路徑正向校準查詢探針，整頁不隨單數增加查詢。"""
+    import pytest
+
+    from app.api.errors import APIError
+
+    world = World(db_session)
+    outsider = world.user()
+    assignee = world.user()
+    assignee.name_zh = "示範負責人"
     for index in range(12):
-        _plan(
-            db_session, world, f"計畫 {index}", date(2026, 11, 29), ("DRAFT",)
-        )
+        world.sheet(f"示範{index}", tasks=[("PENDING", assignee)])
+    monkeypatch.setattr(
+        admin_dashboard,
+        "utc_now",
+        lambda: datetime(2026, 12, 1, tzinfo=UTC),
+    )
     assert make_client().get(_PATH).status_code == 401
-    assert world["reader"].get(_PATH).status_code == 403
-    assert (
-        world["admin"]
-        .get(_PATH, params={"project_id": str(uuid4())})
-        .status_code
-        == 403
-    )
-    assert world["admin"].get(_PATH, params={"limit": 101}).status_code == 422
-    assert (
-        world["admin"].get(_PATH, params={"cursor": "bad"}).status_code == 422
-    )
-    _grant_task_read(db_session, world, world["plain_user"])
-    assert world["plain"].get(_PATH).status_code == 403
-    assert (
-        world["plain"]
-        .get(_PATH, params={"project_id": str(world["project"].id)})
-        .status_code
-        == 403
-    )
-    _grant_office(db_session, world, world["plain_user"])
-    assert (
-        world["plain"]
-        .get(_PATH, params={"project_id": str(world["project"].id)})
-        .status_code
-        == 200
-    )
-    admin_id = world["admin_user"].id
+    client = _login(db_session, make_client, world.admin)
+    response = client.get(_PATH)
+    assert response.status_code == 200, response.text
+    assert len(response.json()["items"]) == 12
+    assert client.get(_PATH, params={"limit": 101}).status_code == 422
+    denied = _login(db_session, make_client, outsider)
+    assert denied.get(_PATH).status_code == 403
+    with pytest.raises(APIError) as failure:
+        admin_dashboard.list_overdue_sheets(
+            db_session,
+            user_id=outsider.id,
+            project_id=None,
+            cursor=None,
+            limit=50,
+        )
+    assert failure.value.status_code == 403
     counts = []
-    for size in (1, 12):
-        statements = []
+    statements = []
 
-        def collect(
-            conn, cursor, statement, params, context, many, output=statements
-        ):
-            if statement.lstrip().upper().startswith("SELECT"):
-                output.append(statement)
+    def collect(connection, cursor, statement, params, context, many):
+        if statement.lstrip().upper().startswith("SELECT"):
+            statements.append(statement)
 
-        engine = db_session.get_bind()
-        event.listen(engine, "before_cursor_execute", collect)
-        try:
-            payload = admin_dashboard.list_overdue_plans(
+    actor_id = world.admin.id
+    bind = db_session.get_bind()
+    event.listen(bind, "before_cursor_execute", collect)
+    try:
+        for size in (1, 12):
+            statements.clear()
+            payload = admin_dashboard.list_overdue_sheets(
                 db_session,
-                user_id=admin_id,
+                user_id=actor_id,
                 project_id=None,
                 cursor=None,
                 limit=size,
             )
-        finally:
-            event.remove(engine, "before_cursor_execute", collect)
-        assert isinstance(payload["items"], list)
-        assert len(payload["items"]) == size
-        assert statements
-        counts.append(len(statements))
-    assert counts[0] == counts[1]
-    seen = set()
-    cursor = None
-    while True:
-        payload = (
-            world["admin"]
-            .get(
-                _PATH,
-                params={
-                    "limit": 5,
-                    **({"cursor": cursor} if cursor else {}),
-                },
+            assert len(_items(payload)) == size
+            assert statements
+            assert all(
+                item["assignee_name"] == "示範負責人"
+                for item in _items(payload)
             )
-            .json()
+            counts.append(len(statements))
+        assert counts[0] == counts[1]
+    finally:
+        event.remove(bind, "before_cursor_execute", collect)
+    cursor = None
+    seen = set()
+    while True:
+        payload = admin_dashboard.list_overdue_sheets(
+            db_session,
+            user_id=world.admin.id,
+            project_id=None,
+            cursor=cursor,
+            limit=5,
         )
-        assert payload["overdue_count"] == 12
-        ids = {row["plan_id"] for row in payload["items"]}
+        ids = {row["sheet_id"] for row in _items(payload)}
         assert not seen & ids
         seen |= ids
         cursor = payload["next_cursor"]
+        assert cursor is None or isinstance(cursor, str)
         if cursor is None:
             break
     assert len(seen) == 12
-    # 跨專案管理權者（不是成員也可）看全部專案的逾期計畫（ADM-R06）。
-    world["plain_user"].can_manage_all_projects = True
-    db_session.commit()
-    assert world["plain"].get(_PATH).status_code == 200
-    world["plain_user"].can_manage_all_projects = False
-    db_session.commit()
-    assert world["plain"].get(_PATH).status_code == 403
 
 
-def _grant_office(db, world, user):
-    """提供同專案內業操作，不變更任務草稿的既有讀取規則。"""
-    set_member_role(
-        db, project_id=world["project"].id, user_id=user.id, role="engineer"
+def test_overdue_cross_project_isolation(db_session, monkeypatch):
+    """指定專案不得包含另一專案的逾期單。"""
+    world = World(db_session)
+    first = world.sheet("第一專案", tasks=[("PENDING", None)])
+    other = world.new_project("示範另一專案")
+    world.sheet("第二專案", project=other, tasks=[("PENDING", None)])
+    monkeypatch.setattr(
+        admin_dashboard,
+        "utc_now",
+        lambda: datetime(2026, 12, 1, tzinfo=UTC),
     )
-
-
-def test_overdue_cross_project_isolation(db_session, make_client, monkeypatch):
-    world = _planning_world(db_session, make_client)
-    _taiwan_time(monkeypatch, datetime(2026, 11, 30, tzinfo=UTC))
-    admin_id = world["admin_user"].id
-    second = Project(
-        project_code="OVERDUE-SECOND",
-        name="第二專案",
-        client_name="業主",
-        site_location="工地",
-        created_by=admin_id,
-        updated_by=admin_id,
-    )
-    db_session.add(second)
-    db_session.commit()
-    other = {**world, "project": second}
-    first_plan = _plan(
-        db_session, world, "第一", date(2026, 11, 29), ("DRAFT", "PENDING")
-    )
-    second_plan = _plan(
-        db_session, other, "第二", date(2026, 11, 28), ("DRAFT",)
-    )
-    _plan(db_session, world, "第一無日期", None)
-    _plan(db_session, other, "第二無日期", None)
-    _plan(db_session, other, "第二無日期二", None)
-    global_page = world["admin"].get(_PATH).json()
-    assert global_page["overdue_count"] == 2
-    assert global_page["undated_count"] == 3
-    assert {x["plan_id"] for x in global_page["items"]} == {
-        str(first_plan.id),
-        str(second_plan.id),
-    }
-    _grant_task_read(db_session, world, world["plain_user"])
-    _grant_office(db_session, world, world["plain_user"])
-    for client in (world["admin"], world["plain"]):
-        response = client.get(
-            _PATH, params={"project_id": str(world["project"].id)}
-        )
-        assert response.status_code == 200, response.text
-        page = response.json()
-        assert page["overdue_count"] == 1
-        assert page["undated_count"] == 1
-        assert [x["plan_id"] for x in page["items"]] == [str(first_plan.id)]
-        assert page["items"][0]["unfinished_task_count"] == 2
-    assert (
-        world["plain"]
-        .get(_PATH, params={"project_id": str(second.id)})
-        .status_code
-        == 403
-    )
-    # 現場即使另有 read，沒有同專案內業操作仍不得讀草稿件數。
-    _grant_task_read(db_session, world, world["field_user"])
-    assert (
-        world["field"]
-        .get(_PATH, params={"project_id": str(world["project"].id)})
-        .status_code
-        == 403
-    )
-    assert world["plain"].get(_PATH).status_code == 403
-    # 把內業操作移到另一專案，不能借用跨專案的內業資格。
-    set_member_role(
+    payload = admin_dashboard.list_overdue_sheets(
         db_session,
-        project_id=world["project"].id,
-        user_id=world["plain_user"].id,
-        role="viewer",
+        user_id=world.admin.id,
+        project_id=world.project.id,
+        cursor=None,
+        limit=50,
     )
-    office_role = create_role(
-        None,
-        name="Other project office",
-        permission_codes=["inspection_plan.manage"],
-    )
-    pass
-    db_session.flush()
-    db_session.add(
-        ProjectMember(
-            project_id=second.id,
-            user_id=world["plain_user"].id,
-            created_by=admin_id,
-            updated_by=admin_id,
-            role=highest_role([office_role.id]),
-        )
-    )
-    db_session.commit()
-    assert (
-        world["plain"]
-        .get(_PATH, params={"project_id": str(world["project"].id)})
-        .status_code
-        == 403
-    )
+    assert [row["sheet_id"] for row in _items(payload)] == [first.id]
 
 
-def test_archived_plan_rejects_date_only_patch(db_session, make_client):
-    world = _planning_world(db_session, make_client)
-    plan = _plan(
-        db_session, world, "封存日期", date(2026, 11, 29), archived=True
-    )
-    response = world["admin"].patch(
-        f"/api/v1/inspection-plans/{plan.id}",
-        json={"planned_completion_date": None},
-    )
-    assert response.status_code == 409, response.text
-    db_session.refresh(plan)
-    assert plan.planned_completion_date == date(2026, 11, 29)
-    assert not db_session.scalars(
-        select(AuditLog).where(
-            AuditLog.event_type == "inspection_plan.completion_date_changed"
-        )
-    ).all()
-
-
-def test_overdue_timezone_data_fallback(db_session, make_client, monkeypatch):
-    world = _planning_world(db_session, make_client)
-    _plan(db_session, world, "跨日", date(2026, 11, 30))
-    _taiwan_time(monkeypatch, datetime(2026, 11, 30, 16, tzinfo=UTC))
+def test_overdue_timezone_data_fallback(monkeypatch):
+    """精簡映像缺時區資料，仍以臺灣 UTC+8 判日。"""
 
     def missing_zone(name):
-        raise overdue_plans.ZoneInfoNotFoundError(name)
+        raise overdue_sheets.ZoneInfoNotFoundError(name)
 
-    # 共用判定入口（ADM-R86）持有時區資料，總覽與寄信同一處退回。
-    monkeypatch.setattr(overdue_plans, "ZoneInfo", missing_zone)
-    response = world["admin"].get(_PATH)
-    assert response.status_code == 200, response.text
-    assert response.json()["as_of_date"] == "2026-12-01"
-    assert response.json()["overdue_count"] == 1
+    monkeypatch.setattr(overdue_sheets, "ZoneInfo", missing_zone)
+    assert overdue_sheets.taipei_today(
+        datetime(2026, 11, 30, 16, tzinfo=UTC)
+    ) == date(2026, 12, 1)
+
+
+def test_permanent_summaries_use_sheets_without_plan(db_session):
+    """保留統計與下一步讀新單，結案仍計、封存不計工作量。"""
+    from sqlalchemy import select
+
+    from app.models import User
+    from app.services.project_workflow_summary import (
+        get_project_workflow_summary,
+    )
+    from app.services.projects_console import _project_totals
+    from tests.db.conftest import make_system_admin
+
+    world = World(db_session)
+    for user in db_session.scalars(select(User)):
+        user.is_system = False
+    make_system_admin(world.admin)
+    world.sheet("待填", tasks=[("PENDING", None)])
+    world.sheet("進行", tasks=[("IN_PROGRESS", None)])
+    world.sheet("完成", tasks=[("COMPLETED", None)])
+    world.sheet("草稿", tasks=[("DRAFT", None)])
+    world.project.lifecycle_state = "CLOSED"
+    db_session.commit()
+    counts = admin_dashboard._task_counts(
+        db_session, project_ids={world.project.id}
+    )
+    assert counts["pending_count"] == counts["in_progress_count"] == 1
+    assert counts["completed_count"] == 1
+    assert counts["completion_denominator_count"] == 3
+    totals = _project_totals()
+    row = (
+        db_session.execute(
+            select(totals).where(totals.c.project_id == world.project.id)
+        )
+        .mappings()
+        .one()
+    )
+    assert row["pending_count"] == row["in_progress_count"] == 1
+    assert row["undispatched_count"] == 1
+    summary = get_project_workflow_summary(
+        db_session, project_id=world.project.id
+    )
+    assert "plan_count" not in summary
+    assert "create_plan" not in {
+        step["code"] for step in summary["next_steps"]
+    }
+    assert summary["task_counts"]["PENDING"] == 1
+    world.project.lifecycle_state = "ARCHIVED"
+    db_session.commit()
+    counts = admin_dashboard._task_counts(
+        db_session, project_ids={world.project.id}
+    )
+    assert counts["pending_count"] == counts["in_progress_count"] == 0

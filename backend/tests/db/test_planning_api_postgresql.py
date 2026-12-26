@@ -40,7 +40,10 @@ from app.models import (
     User,
 )
 from tests.api.query_count import select_count
-from tests.api.test_inspection_planning_api import _planning_world
+from tests.api.test_inspection_planning_api import (
+    _create_sheet,
+    _planning_world,
+)
 from tests.api.test_planning_query_counts import (
     _create_permission_test_project,
 )
@@ -100,28 +103,19 @@ def test_field_task_list_permissions_cursor_and_response_on_database(
     world = _planning_world(db_session, make_client)
     admin = world["admin"]
     field = world["field"]
-    project_id = world["project"].id
     prefix = "/api/v1/field/inspection-tasks"
 
     denied = world["reader"].get(prefix)
     assert denied.status_code == 403, denied.text
 
-    plan = admin.post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "PostgreSQL Field list"},
-    )
-    assert plan.status_code == 201, plan.text
     task_ids = []
-    for _ in range(5):
-        created = admin.post(
-            f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-            json={
-                "name": "資料庫任務清單",
-                "item_ids": [str(world["item"].id)],
-            },
+    for index in range(5):
+        task = _create_sheet(
+            world,
+            f"資料庫任務清單 {index + 1}",
+            checklist_id=world["item"].id,
         )
-        assert created.status_code == 201, created.text
-        task_id = created.json()["id"]
+        task_id = task["id"]
         dispatched = admin.post(f"/api/v1/inspection-tasks/{task_id}:dispatch")
         assert dispatched.status_code == 200, dispatched.text
         task_ids.append(UUID(task_id))
@@ -191,7 +185,6 @@ def test_field_task_list_permissions_cursor_and_response_on_database(
                 "project_lifecycle_state",
                 "name",
                 "status",
-                "plan_archived",
                 "dispatched_at",
                 "location",
                 "suggested_assignee",
@@ -200,7 +193,6 @@ def test_field_task_list_permissions_cursor_and_response_on_database(
                 "defect_count",
                 "improved_count",
             }
-            assert row["plan_archived"] is False
             assert row["project_lifecycle_state"] == "ACTIVE"
             assert row["improved_count"] == 0
         seen.extend(row["id"] for row in page["items"])
@@ -219,12 +211,6 @@ def test_project_progress_sort_filters_and_cursors_on_postgresql(
     world = _planning_world(db_session, make_client)
     project_id = world["project"].id
     prefix = f"/api/v1/projects/{project_id}/inspection-tasks"
-    plan = world["admin"].post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "PostgreSQL progress"},
-    )
-    assert plan.status_code == 201, plan.text
-
     statuses = (
         "DRAFT",
         "PENDING",
@@ -235,16 +221,14 @@ def test_project_progress_sort_filters_and_cursors_on_postgresql(
         "PENDING",
     )
     task_ids: list[UUID] = []
-    for _ in statuses:
-        created = world["admin"].post(
-            f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-            json={
-                "name": "PostgreSQL 進度任務",
-                "item_ids": [str(world["item"].id)],
-            },
+    cancelled_by = world["admin_user"].id
+    for index, _ in enumerate(statuses):
+        task = _create_sheet(
+            world,
+            f"PostgreSQL 進度任務 {index + 1}",
+            checklist_id=world["item"].id,
         )
-        assert created.status_code == 201, created.text
-        task_ids.append(UUID(created.json()["id"]))
+        task_ids.append(UUID(task["id"]))
 
     base = datetime(2026, 10, 1, tzinfo=UTC)
     created_minutes = (40, 1, 180, 240, 300, 400, 120)
@@ -263,14 +247,17 @@ def test_project_progress_sort_filters_and_cursors_on_postgresql(
         if index == 4:
             task.cancelled_from_status = "PENDING"
             task.cancellation_reason = "PostgreSQL 測試取消"
+            task.cancelled_at = datetime.now(UTC)
+            task.cancelled_by = cancelled_by
         if index in (1, 2, 6):
+            # 開單來源不允許 Task 標記需要重新查核；保留當前值作正向
+            # PostgreSQL 持久化檢查，filter 對 true 必須回空集合。
             item = db_session.scalar(
                 select(TaskInspectionItem).where(
                     TaskInspectionItem.task_id == task_id
                 )
             )
-            assert item is not None
-            item.needs_reinspection = True
+            assert item is not None and item.needs_reinspection is False
     db_session.commit()
 
     expected = [
@@ -317,11 +304,11 @@ def test_project_progress_sort_filters_and_cursors_on_postgresql(
         ({"status": "PENDING"}, [task_ids[1], task_ids[6], task_ids[5]]),
         (
             {"needs_reinspection": "true"},
-            [task_ids[1], task_ids[2], task_ids[6]],
+            [],
         ),
         (
             {"status": "PENDING", "needs_reinspection": "true"},
-            [task_ids[1], task_ids[6]],
+            [],
         ),
     ):
         actual: list[UUID] = []
@@ -522,16 +509,7 @@ def test_patch_bound_field_unit_update_preserves_fk_and_snapshot(
     assert field["unit"] == "mm"
 
     # 先建立 Task，驗證 reinspect 更新會重拍且保留欄位來源 ID。
-    plan = admin.post(
-        f"/api/v1/projects/{world['project'].id}/inspection-plans",
-        json={"name": "既有任務單位快照"},
-    )
-    assert plan.status_code == 201, plan.text
-    task = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "資料庫任務快照", "item_ids": [str(item.id)]},
-    )
-    assert task.status_code == 201, task.text
+    task = _create_sheet(world, "資料庫任務快照", checklist_id=item.id)
 
     updated = admin.patch(
         url,
@@ -583,7 +561,7 @@ def test_patch_bound_field_unit_update_preserves_fk_and_snapshot(
     assert persisted_standard.measurement_field_id == field_id
     assert persisted_standard.measurement_field_unit == "cm"
 
-    task_detail = admin.get(f"/api/v1/inspection-tasks/{task.json()['id']}")
+    task_detail = admin.get(f"/api/v1/inspection-tasks/{task['id']}")
     assert task_detail.status_code == 200, task_detail.text
     snapshot_point = task_detail.json()["items"][0]["current_snapshot"][
         "inspection_points"
@@ -603,7 +581,7 @@ def test_patch_bound_field_unit_update_preserves_fk_and_snapshot(
             == TaskRequirementSnapshot.task_inspection_item_id,
         )
         .where(
-            TaskInspectionItem.task_id == UUID(task.json()["id"]),
+            TaskInspectionItem.task_id == UUID(task["id"]),
             TaskSnapshotPoint.source_point_id == point_id,
         )
     )

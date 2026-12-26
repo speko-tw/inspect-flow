@@ -15,12 +15,15 @@
   自動從 ``cleared`` 剔除。
 """
 
+import json
 from collections.abc import Mapping
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from tests.db.upgrade.harness import RESET_FLAG
 from tests.db.upgrade.upgrade_audit import (
+    RESETTABLE_TABLES,
     ChangedRows,
     DatabaseSnapshot,
     UpgradeExpectation,
@@ -247,8 +250,87 @@ def _system_name(row: Mapping[str, Any]) -> str | None:
     return None if name is None else name[:64]
 
 
+def _m2_adapt(before, expectation):
+    """重置列與配號差異依原資料計算，結構仍比對獨立凍結檔。"""
+    from tests.fixtures.upgrade.report_number_floor import required_high_water
+
+    frozen = Path(__file__).parents[2] / "fixtures" / "upgrade"
+    structure = json.loads(
+        (frozen / f"m2-structure-{before.dialect}.json").read_text()
+    )
+    numbers = {}
+    for row in before.tables["report_series"].rows.values():
+        project = str(row["project_id"]).replace("-", "")
+        numbers.setdefault(project, []).append(row["document_number"])
+    floors = required_high_water(numbers)
+    existing = {
+        (str(row["project_id"]).replace("-", ""), row["scope_key"]): row
+        for row in before.tables["report_sequences"].rows.values()
+    }
+    raised = {
+        key: value
+        for key, value in floors.items()
+        if key in existing and existing[key]["last_sequence"] < value
+    }
+    created = len(set(floors) - set(existing))
+    added_values = {
+        name: {
+            key.removeprefix("column:"): None
+            for key, definition in changes.items()
+            if key.startswith("column:")
+            and definition is not None
+            and key.removeprefix("column:") not in before.tables[name].columns
+        }
+        for name, changes in structure.items()
+    }
+    return replace(
+        expectation,
+        cleared=frozenset(
+            name
+            for name in RESETTABLE_TABLES
+            if name not in expectation.dropped_tables
+            and before.tables[name].row_count
+        ),
+        row_delta={"report_sequences": created} if created else {},
+        changed_rows={
+            "report_sequences": ChangedRows(
+                columns=frozenset({"last_sequence"}),
+                count=len(raised),
+                check=lambda old, new: (
+                    new["last_sequence"]
+                    == raised[
+                        (
+                            str(old["project_id"]).replace("-", ""),
+                            old["scope_key"],
+                        )
+                    ]
+                ),
+            )
+        }
+        if raised
+        else {},
+        structure_changes=structure,
+        added_column_values={
+            name: columns for name, columns in added_values.items() if columns
+        },
+    )
+
+
 # revision id -> 該支 migration 的預期差異。
 EXPECTATIONS: dict[str, UpgradeExpectation] = {
+    "b0802d6f9a31": UpgradeExpectation(
+        env={RESET_FLAG: "1"},
+        dropped_tables=frozenset({"inspection_plans", "result_follow_ups"}),
+        created_tables={
+            "inspection_batches": 0,
+            "result_drafts": 0,
+            "result_deficiencies": 0,
+            "deficiency_follow_ups": 0,
+            "idempotency_requests": 0,
+        },
+        adapt=_m2_adapt,
+        reason="SHT-R12～R15、RPT-R43：M2 重置查驗域並保留配號高水位",
+    ),
     M1_REVISION: UpgradeExpectation(
         env={RESET_FLAG: "1"},
         added_column_values={
@@ -278,5 +360,5 @@ EXPECTATIONS: dict[str, UpgradeExpectation] = {
         },
         adapt=_m1_adapt,
         reason="SHT-R12～R15：M1 只加欄與補列，先過保護閘門",
-    )
+    ),
 }

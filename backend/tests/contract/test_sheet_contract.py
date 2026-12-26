@@ -410,6 +410,30 @@ def _case_id(case: tuple[Any, ...]) -> str:
 # --------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("level", ["row", "location", "system"])
+@pytest.mark.parametrize(
+    "field", ["status", "plan_id", "row_version", "completed_by"]
+)
+def test_open_contract_rejects_unknown_nested_fields(level, field) -> None:
+    """開單三層模型皆為封閉白名單，不能自報狀態與完成資訊。"""
+    body = json.loads(
+        (FIXTURES / "sheets.create_batch.request.json").read_text()
+    )
+    row = body["rows"][0]
+    target = {
+        "row": row,
+        "location": row["locations"][0],
+        "system": row["system"],
+    }[level]
+    target[field] = "COMPLETED"
+    with pytest.raises(ValidationError) as caught:
+        sheets.OpenBatchRequest.model_validate(body)
+    errors = caught.value.errors()
+    assert len(errors) == 1
+    assert errors[0]["type"] == "extra_forbidden"
+    assert errors[0]["loc"][-1] == field
+
+
 def test_generated_typescript_is_current() -> None:
     """前端的型別、形狀與端點表必須與 schema 一致。"""
     assert GENERATED.exists(), "先執行 --write 產生 contract.generated.ts"

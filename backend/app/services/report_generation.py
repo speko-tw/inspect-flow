@@ -18,9 +18,9 @@ from sqlalchemy.orm import Session, defer
 from app.api.errors import APIError, ErrorCode
 from app.db.clock import utc_now
 from app.models import (
-    InspectionPlan,
     InspectionTask,
     Project,
+    ProjectInspectionItem,
     ProjectZone,
     Report,
     ReportGenerationAttempt,
@@ -572,23 +572,21 @@ def _lock_source_for_completion(db: Session, project_id: UUID) -> None:
     呼叫端緊接著的 `_lock_project` 以 UPDATE 鎖住，專案基本資料的寫入者
     會與它互斥。
 
-    取鎖順序必須是「來源項目 → Plan → Task → …→ 專案」：建立任務等既有
-    路徑在持有 Plan 鎖之後才以 FOR SHARE 讀專案列（見
-    `_current_inspection_level`），若本交易先鎖專案再等 Plan 會與之死結。
-    ProjectInspectionItem 的欄位不在雜湊內（只用 id；標題等來自快照），
-    項目編輯改快照時需要 Plan 的列鎖，所以不必另鎖。SQLite 的全域
-    寫鎖由呼叫端先取得的報告列鎖涵蓋，故此處不需額外動作。
+    查驗單移除計畫層後，仍依「檢查表 → 單 → 位置」取得共享鎖。
+    專案列由報告收尾流程最後取得，避免與開單的固定順序相反。
     """
     if db.get_bind().dialect.name != "postgresql":
         return
     db.execute(text(f"SET LOCAL lock_timeout = '{_SOURCE_LOCK_TIMEOUT}'"))
-    for model in (InspectionPlan, InspectionTask, ProjectZone):
-        db.execute(
+    from app.services.lock_rows import lock_rows
+
+    for model in (ProjectInspectionItem, InspectionTask, ProjectZone):
+        ids = db.scalars(
             select(model.id)
             .where(model.project_id == project_id)
             .order_by(model.id)
-            .with_for_update(read=True)
         ).all()
+        lock_rows(db, model, ids, shared=True)
 
 
 def _claim_running_attempt(

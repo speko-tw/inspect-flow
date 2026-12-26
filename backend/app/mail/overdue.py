@@ -1,13 +1,13 @@
-"""查核計畫逾期彙整信（ADM-R86、ADM-R87、PDP-R40、PDP-R41）。
+"""查驗單逾期彙整信（ADM-R86、ADM-R87、PDP-R40、PDP-R41）。
 
-流程分三段，都不另寫逾期判定，統一走 ``app.services.overdue_plans``：
+流程分三段，都不另寫逾期判定，統一走 ``app.services.overdue_sheets``：
 
 1. ``enqueue_digests``：每個臺灣日期為每位收件者排一筆寄送紀錄，
    ``throttle_key`` 以「用途＋user＋日期」唯一，重跑、並發 worker 與
    重啟都只會留下一筆。
 2. ``prepare``：寄前由 worker 在獨立交易重新驗證帳號、偏好與逾期項目，
    信件內容只在記憶體組成，不寫入資料庫。
-3. ``build_message``：繁中純文字與簡單 HTML，只列專案／計畫名稱、
+3. ``build_message``：繁中純文字與簡單 HTML，只列專案／查驗單名稱、
    逾期天數與需登入的系統連結。
 """
 
@@ -27,21 +27,21 @@ from app.db import clock
 from app.mail.settings import InvalidMailSettingError, MailSettings, address
 from app.mail.transport import FOOTER, new_message
 from app.models import (
-    InspectionPlan,
     InspectionTask,
     MailDelivery,
     MailGenerationFence,
     MailNotificationSettings,
     Project,
     ProjectMember,
+    ProjectZone,
     User,
     UserMailPreference,
 )
 from app.project_roles import ProjectRole
-from app.services.overdue_plans import (
+from app.services.overdue_sheets import (
     overdue_deadline_filter,
     taipei_today,
-    unfinished_plan_filters,
+    unfinished_sheet_filters,
 )
 
 logger = logging.getLogger(__name__)
@@ -59,13 +59,15 @@ _INSPECTION_ROLES = (
 
 @dataclass(frozen=True)
 class DigestItem:
-    """彙整信的一列：只含專案與計畫名稱、逾期天數與連結所需 ID。"""
+    """彙整信的一列：只含專案與查驗單名稱、逾期天數與連結所需 ID。"""
 
     project_id: UUID
     project_name: str
-    plan_id: UUID
-    plan_name: str
+    sheet_id: UUID
+    sheet_name: str
     overdue_days: int
+    due_date: date
+    location: str
 
 
 @dataclass(frozen=True)
@@ -140,35 +142,38 @@ def _live_user_clauses():
 def collect_items(
     db: Session, today: date, *, only_user: UUID | None = None
 ) -> dict[UUID, list[DigestItem]]:
-    """每位收件者的逾期項目；經理看自己專案全部逾期計畫，被指派者
-    只看自己仍有未完成已派出任務的計畫（ADM-R86）。
+    """每位收件者的逾期項目；經理看自己專案全部逾期查驗單，被指派者
+    只看自己仍有未完成已派出任務的單（ADM-R86）。
     """
-    plans = db.execute(
-        select(InspectionPlan, Project.name)
-        .join(Project, Project.id == InspectionPlan.project_id)
-        .where(*unfinished_plan_filters(), overdue_deadline_filter(today))
+    sheets = db.execute(
+        select(InspectionTask, Project.name, ProjectZone.name)
+        .join(Project, Project.id == InspectionTask.project_id)
+        .outerjoin(ProjectZone, ProjectZone.id == InspectionTask.zone_id)
+        .where(*unfinished_sheet_filters(), overdue_deadline_filter(today))
         .order_by(
             Project.name,
-            InspectionPlan.planned_completion_date,
-            InspectionPlan.name,
-            InspectionPlan.id,
+            InspectionTask.due_date,
+            InspectionTask.name,
+            InspectionTask.id,
         )
     ).all()
-    if not plans:
+    if not sheets:
         return {}
     items: dict[UUID, DigestItem] = {}
-    for plan, project_name in plans:
-        deadline = plan.planned_completion_date
+    for sheet, project_name, zone_name in sheets:
+        deadline = sheet.due_date
         # 逾期條件已排除無日期；這裡只是讓型別檢查知道。
         assert deadline is not None
-        items[plan.id] = DigestItem(
-            project_id=plan.project_id,
+        items[sheet.id] = DigestItem(
+            project_id=sheet.project_id,
             project_name=project_name,
-            plan_id=plan.id,
-            plan_name=plan.name,
+            sheet_id=sheet.id,
+            sheet_name=sheet.name,
             overdue_days=(today - deadline).days,
+            due_date=deadline,
+            location="／".join(filter(None, (zone_name, sheet.location_text))),
         )
-    plan_ids = list(items)
+    sheet_ids = list(items)
     project_ids = {item.project_id for item in items.values()}
     managers = (
         select(ProjectMember.project_id, ProjectMember.user_id)
@@ -181,7 +186,7 @@ def collect_items(
         .order_by(ProjectMember.user_id)
     )
     assignees = (
-        select(InspectionTask.plan_id, InspectionTask.assignee_id)
+        select(InspectionTask.id, InspectionTask.assignee_id)
         .join(
             ProjectMember,
             (ProjectMember.project_id == InspectionTask.project_id)
@@ -189,7 +194,7 @@ def collect_items(
         )
         .join(User, User.id == InspectionTask.assignee_id)
         .where(
-            InspectionTask.plan_id.in_(plan_ids),
+            InspectionTask.id.in_(sheet_ids),
             InspectionTask.status.in_(_DISPATCHED_UNFINISHED),
             ProjectMember.role.in_(_INSPECTION_ROLES),
             *_live_user_clauses(),
@@ -201,18 +206,18 @@ def collect_items(
         managers = managers.where(ProjectMember.user_id == only_user)
         assignees = assignees.where(InspectionTask.assignee_id == only_user)
     by_user: dict[UUID, dict[UUID, DigestItem]] = {}
-    project_plans: dict[UUID, list[UUID]] = {}
-    for plan_id, item in items.items():
-        project_plans.setdefault(item.project_id, []).append(plan_id)
+    project_sheets: dict[UUID, list[UUID]] = {}
+    for sheet_id, item in items.items():
+        project_sheets.setdefault(item.project_id, []).append(sheet_id)
     for project_id, user_id in db.execute(managers).all():
-        for plan_id in project_plans.get(project_id, ()):
-            by_user.setdefault(user_id, {})[plan_id] = items[plan_id]
-    for plan_id, user_id in db.execute(assignees).all():
+        for sheet_id in project_sheets.get(project_id, ()):
+            by_user.setdefault(user_id, {})[sheet_id] = items[sheet_id]
+    for sheet_id, user_id in db.execute(assignees).all():
         if user_id is not None:
-            by_user.setdefault(user_id, {})[plan_id] = items[plan_id]
-    order = {plan_id: index for index, plan_id in enumerate(items)}
+            by_user.setdefault(user_id, {})[sheet_id] = items[sheet_id]
+    order = {sheet_id: index for index, sheet_id in enumerate(items)}
     return {
-        user_id: sorted(found.values(), key=lambda i: order[i.plan_id])
+        user_id: sorted(found.values(), key=lambda i: order[i.sheet_id])
         for user_id, found in by_user.items()
     }
 
@@ -305,7 +310,7 @@ def _clean(text: str) -> str:
 
 def _link(settings: MailSettings, item: DigestItem) -> str:
     base = settings.public_base_url
-    return f"{base}/projects/{item.project_id}/sheets/planning/{item.plan_id}"
+    return f"{base}/projects/{item.project_id}/sheets/{item.sheet_id}"
 
 
 def build_message(
@@ -317,7 +322,7 @@ def build_message(
 ) -> EmailMessage:
     """繁中純文字加簡單 HTML；不含照片、查核結果或密碼（PDP-R42）。"""
     greeting = f"{_clean(person)} 您好：" if person else "您好："
-    intro = "以下查核計畫已超過預定查完日，請登入系統查看並處理："
+    intro = "以下查驗單已超過預定查完日，請登入系統查看並處理："
     note = (
         "連結需登入後才能開啟。逾期通知每人每天最多一封；"
         "不想收到時，可在系統「設定」關閉逾期通知。"
@@ -333,20 +338,24 @@ def build_message(
         for item in group:
             url = _link(settings, item)
             text += [
-                f"- {_clean(item.plan_name)}：逾期 {item.overdue_days} 天",
+                f"- {_clean(item.sheet_name)}：逾期 {item.overdue_days} 天",
+                f"  位置：{_clean(item.location)}；"
+                f"預定完成日：{item.due_date}",
                 f"  {url}",
             ]
             html.append(
                 f'<li><a href="{escape(url)}">'
-                f"{escape(_clean(item.plan_name))}</a>"
-                f"：逾期 {item.overdue_days} 天</li>"
+                f"{escape(_clean(item.sheet_name))}</a>"
+                f"：逾期 {item.overdue_days} 天；"
+                f"位置：{escape(_clean(item.location))}；"
+                f"預定完成日：{item.due_date}</li>"
             )
         html.append("</ul>")
     text += ["", note, "", FOOTER, ""]
     html += [f"<p>{escape(note)}</p>", f"<footer>{FOOTER}</footer>"]
     message = new_message(
         recipient,
-        f"InspectFlow 查核計畫逾期彙整（{today.isoformat()}）",
+        f"InspectFlow 查驗單逾期彙整（{today.isoformat()}）",
         settings,
     )
     message.set_content("\n".join(text), cte="quoted-printable")

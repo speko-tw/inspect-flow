@@ -22,6 +22,7 @@ from app.db.base import uuid7
 from app.db.engine import create_engine_from_settings, dispose_engine
 from app.models import Company, User
 from tests.db.conftest import create_root_user_with_company
+from tests.db.historical_models import ROUND_TRIP_HEAD
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _ALEMBIC_INI = _BACKEND_DIR / "alembic.ini"
@@ -47,8 +48,8 @@ def _reset_clock_after_test() -> Generator[None, None, None]:
 
 
 @pytest.fixture
-def migrated_url(db_url) -> str:
-    command.upgrade(_alembic_config(), "head")
+def migrated_url(db_url, request) -> str:
+    command.upgrade(_alembic_config(), getattr(request, "param", "head"))
     return db_url
 
 
@@ -431,6 +432,7 @@ class TestIsActiveDefault:
         assert columns["is_active"]["nullable"] is False
 
 
+@pytest.mark.parametrize("migrated_url", [ROUND_TRIP_HEAD], indirect=True)
 def test_dom_ac79_report_columns_and_migration_roundtrip(engine, creator):
     """SQLite 與 PostgreSQL 共用入口：選填欄位與降升版保留舊資料。"""
     with Session(engine) as session:
@@ -460,7 +462,7 @@ def test_dom_ac79_report_columns_and_migration_roundtrip(engine, creator):
             )
             == "示範公司"
         )
-    command.upgrade(config, "head")
+    command.upgrade(config, ROUND_TRIP_HEAD)
     with Session(engine) as session:
         restored = session.get(Company, company_id)
         assert restored is not None

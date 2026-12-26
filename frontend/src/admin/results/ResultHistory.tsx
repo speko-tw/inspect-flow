@@ -1,15 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 
 import { photoImageUrl } from '../../field/evidence/evidenceApi'
-import { Badge } from '../../ui/Badge'
 import { Notice } from '../../ui/Notice'
-import {
-  readHistory,
-  type Correction,
-  type FollowUp,
-  type Identity,
-  type MeasurementField,
-} from './api'
+import { type Correction, type Identity, type MeasurementField } from './api'
 import type { ResultHistoryState } from './useResultHistory'
 
 /** CMV-R22：直接呈現寫入快照；不從姓名判定原檢查人。 */
@@ -91,80 +84,20 @@ export function ResultPhotos({
   )
 }
 
-/** CMV-R13：預設展開、最新在上，每筆小卡包含本次照片與登記人。 */
-export function FollowUpHistory({
-  taskId,
-  pointId,
-  canReadPhotos,
-  version,
-}: {
+/** T23／T34 換上缺失歷程前，避免呼叫已撤回的逐點改善端點。 */
+export function FollowUpHistory(props: {
   taskId: string
   pointId: string
   canReadPhotos: boolean
   version: number
 }) {
-  const [entries, setEntries] = useState<FollowUp[] | null>(null)
-  const [error, setError] = useState(false)
-  const [retry, setRetry] = useState(0)
-  useEffect(() => {
-    let active = true
-    void readHistory<FollowUp>(
-      `/inspection-tasks/${taskId}/results/${pointId}/follow-ups`,
-    ).then(
-      (items) => {
-        if (active) {
-          setEntries(
-            items.sort((a, b) => b.created_at.localeCompare(a.created_at)),
-          )
-          setError(false)
-        }
-      },
-      () => {
-        if (active) setError(true)
-      },
-    )
-    return () => {
-      active = false
-    }
-  }, [taskId, pointId, version, retry])
   return (
-    <details open className="admin-results-history">
-      <summary>改善複查歷程</summary>
-      {error && (
-        <Notice variant="error" autoReveal={false}>
-          改善複查歷程載入失敗。
-          <button onClick={() => setRetry((old) => old + 1)} type="button">
-            重新載入
-          </button>
-        </Notice>
-      )}
-      {!entries && !error && <p>載入中…</p>}
-      {entries?.length === 0 && <p>尚無複查登記。</p>}
-      {entries?.map((entry) => (
-        <article className="admin-results-history-card" key={entry.id}>
-          <p>
-            {timeText(entry.created_at)}{' '}
-            <Badge
-              variant={entry.outcome === 'IMPROVED' ? 'success' : 'warning'}
-            >
-              {entry.outcome === 'IMPROVED' ? '已改善 ✓' : '改善中'}
-            </Badge>
-          </p>
-          <p>{entry.note}</p>
-          <p>
-            登記人：{identityText(entry.created_by)}｜照片{' '}
-            {entry.photos.length} 張
-          </p>
-          {canReadPhotos && (
-            <ResultPhotos
-              taskId={taskId}
-              photos={entry.photos}
-              title="改善照片"
-            />
-          )}
-        </article>
-      ))}
-    </details>
+    <section
+      key={`${props.taskId}:${props.pointId}:${props.version}`}
+      aria-label="改善紀錄"
+    >
+      <Notice variant="info">改善紀錄與改善照片製作中。</Notice>
+    </section>
   )
 }
 

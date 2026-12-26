@@ -1,3 +1,4 @@
+import { useProjectLifecycleState } from '../projectHome/ProjectSectionShell'
 import { Notice } from '../../ui/Notice'
 import { SuggestedAssignee } from '../../ui/SuggestedAssignee'
 // IP-R18 定義清單篩選、排序與游標；
@@ -74,7 +75,6 @@ function needsReinspection(task: InspectionTask): boolean {
   // IP-R18 與 IP-R30 的待重查口徑相同；
   // 排除封存與已完成任務。
   return (
-    !task.plan.archived &&
     (task.status === 'PENDING' || task.status === 'IN_PROGRESS') &&
     task.items.some((item) => item.needs_reinspection)
   )
@@ -149,6 +149,7 @@ function ProgressList({
   canViewDrafts: boolean
   canViewPlanning: boolean
 }) {
+  const lifecycleState = useProjectLifecycleState()
   const { user } = useCurrentUser()
   const navigate = useNavigate()
   const key = `${user.id}:${projectId}:${filter}`
@@ -372,15 +373,13 @@ function ProgressList({
                   <SuggestedAssignee
                     person={task.assignee}
                     status={task.status}
-                    archived={task.plan.archived}
+                    archived={lifecycleState !== 'ACTIVE'}
                     unassignedLabel="未指派"
                   />
                 </span>
-                <span>計畫：{task.plan.name}</span>
                 {needsReinspection(task) && (
                   <span className="badge">待重查</span>
                 )}
-                {task.plan.archived && <span>計畫已封存</span>}
               </Link>
             </li>
           ))}
@@ -453,6 +452,7 @@ function ProgressDetail({
   const detailManualPending = useRef('')
   const base = `/projects/${projectId}`
   const back = `${base}/sheets${filter === 'all' ? '' : `?status=${filter}`}`
+  const lifecycleState = useProjectLifecycleState()
   const { user } = useCurrentUser()
   const key = `${user.id}:${projectId}:${filter}`
   const leaving = useRef(false)
@@ -542,11 +542,6 @@ function ProgressDetail({
             <dd>
               <StatusBadge status={task.status} />
             </dd>
-            <dt>計畫</dt>
-            <dd>
-              {task.plan.name}
-              {task.plan.archived && '（計畫已封存）'}
-            </dd>
             <dt>地點</dt>
             <dd>{taskLocation(task)}</dd>
             <dt>建議指派</dt>
@@ -554,7 +549,7 @@ function ProgressDetail({
               <SuggestedAssignee
                 person={task.assignee}
                 status={task.status}
-                archived={task.plan.archived}
+                archived={lifecycleState !== 'ACTIVE'}
                 unassignedLabel="未指派"
               />
             </dd>

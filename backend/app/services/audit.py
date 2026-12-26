@@ -615,6 +615,7 @@ def record_audit_event(
     after: Mapping[str, Any] | None,
     system_event: bool = False,
     project_id: uuid.UUID | None = None,
+    task_id: uuid.UUID | None = None,
 ) -> AuditLog:
     """Write one audit event in the caller's transaction (ALG-R05).
 
@@ -633,6 +634,7 @@ def record_audit_event(
         after=after,
         system_event=system_event,
         project_id=project_id,
+        task_id=task_id,
         audit_log_id=None,
     )
 
@@ -646,6 +648,7 @@ def _record_audit_event(
     after: Mapping[str, Any] | None,
     system_event: bool = False,
     project_id: uuid.UUID | None = None,
+    task_id: uuid.UUID | None = None,
     audit_log_id: uuid.UUID | None = None,
     operator_id: uuid.UUID | None = None,
     actor_snapshot: str | None = None,
@@ -729,6 +732,7 @@ def _record_audit_event(
         created_by=operator.id,
         actor_snapshot=actor_snapshot,
         project_id=project_id,
+        task_id=task_id,
         event_type=event_type,
         entity_type=definition.entity_type,
         entity_id=entity_id,
@@ -1641,10 +1645,13 @@ register_audit_event(
         "project_id",
         "task_id",
         "point_id",
-        "outcome",
+        "deficiency_id",
+        "state",
+        "method",
         "note",
         "photo_count",
     ),
+    nullable_fields=("method",),
     project_scoped=True,
 )
 
@@ -1750,3 +1757,49 @@ for _lifecycle_event in (
         optional_fields=("reason",),
         project_scoped=True,
     )
+
+# SHT-R52：已停用的計畫事件保留歷史定義，供舊紀錄與篩選契約使用。
+register_audit_event(
+    "inspection_plan.completion_date_changed",
+    entity_type="inspection_plan",
+    kind=AuditEventKind.UPDATED,
+    fields=("planned_completion_date",),
+    nullable_fields=("planned_completion_date",),
+    project_scoped=True,
+)
+
+# SHT-R33：建立、派出與指派各自有事件，全部與新單同交易。
+register_audit_event(
+    "inspection_task.created",
+    entity_type="inspection_task",
+    kind=AuditEventKind.CREATED,
+    fields=(
+        "creation_group_id",
+        "batch_id",
+        "inspection_type",
+        "system",
+        "zone_id",
+        "status",
+        "from_task_id",
+    ),
+    optional_fields=("from_task_id",),
+    nullable_fields=("batch_id", "zone_id"),
+    project_scoped=True,
+)
+register_audit_event(
+    "inspection_task.dispatched",
+    entity_type="inspection_task",
+    kind=AuditEventKind.UPDATED,
+    fields=("status", "dispatched_by", "assignee_id", "creation_group_id"),
+    always_recorded=("creation_group_id",),
+    project_scoped=True,
+)
+register_audit_event(
+    "inspection_task.assigned",
+    entity_type="inspection_task",
+    kind=AuditEventKind.UPDATED,
+    fields=("assignee_id", "creation_group_id"),
+    always_recorded=("creation_group_id",),
+    nullable_fields=("assignee_id",),
+    project_scoped=True,
+)

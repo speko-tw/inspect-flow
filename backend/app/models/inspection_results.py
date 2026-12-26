@@ -41,9 +41,11 @@ class InspectionResult(AuditMixin, TimestampedBase):
     )
     # KD-51、CMV-R22：沿用照片的四欄快照結構，不能依賴日後的 User 資料。
     # 顯示四欄另加內部 user_id，讓更正者不取代填寫者；舊資料不猜身分。
-    recorded_by_snapshot: Mapped[dict] = mapped_column(
+    filled_by_snapshot: Mapped[dict] = mapped_column(
         JSON(none_as_null=True), nullable=False
     )
+    judged_by_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
+    na_kind: Mapped[str | None] = mapped_column(String(16))
     voided_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     void_reason: Mapped[str | None] = mapped_column(String(32))
 
@@ -96,9 +98,11 @@ class InspectionResult(AuditMixin, TimestampedBase):
             name="failure_comment_required",
         ),
         CheckConstraint(
-            "(outcome = 'NA' AND na_reason IS NOT NULL AND "
-            "length(na_reason) <= 500 AND length(trim(na_reason)) > 0) OR "
-            "(outcome <> 'NA' AND na_reason IS NULL)",
+            "(outcome = 'NA' AND na_kind IS NOT NULL AND "
+            "na_kind IN ('NONE','CANNOT_MEASURE') AND "
+            "(na_kind <> 'CANNOT_MEASURE' OR (na_reason IS NOT NULL AND "
+            "length(trim(na_reason)) > 0))) OR "
+            "(outcome <> 'NA' AND na_reason IS NULL AND na_kind IS NULL)",
             name="na_reason_valid",
         ),
         CheckConstraint("revision >= 1", name="revision_positive"),

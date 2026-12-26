@@ -3,7 +3,10 @@
 import json
 from pathlib import Path
 
-from tests.api.test_inspection_planning_api import _planning_world
+from tests.api.test_inspection_planning_api import (
+    _create_sheet,
+    _planning_world,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _FIXTURE = (
@@ -54,16 +57,7 @@ def test_project_patch_structure_fixture_updates_draft_and_reads_back(
     project_id = world["project"].id
     item_id = world["item"].id
     item_url = f"/api/v1/projects/{project_id}/inspection-items/{item_id}"
-    plan = world["admin"].post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "結構契約"},
-    )
-    assert plan.status_code == 201, plan.text
-    task = world["admin"].post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "草稿結構契約", "item_ids": [str(item_id)]},
-    )
-    assert task.status_code == 201, task.text
+    task = _create_sheet(world, "草稿結構契約", checklist_id=item_id)
 
     locked = world["admin"].patch(
         item_url,
@@ -94,9 +88,7 @@ def test_project_patch_structure_fixture_updates_draft_and_reads_back(
         if entry["id"] == str(item_id)
     )
     assert item["inspection_points"][0] == point
-    task_detail = world["admin"].get(
-        f"/api/v1/inspection-tasks/{task.json()['id']}"
-    )
+    task_detail = world["admin"].get(f"/api/v1/inspection-tasks/{task['id']}")
     assert task_detail.status_code == 200, task_detail.text
     snapshot = task_detail.json()["items"][0]["current_snapshot"]
     assert (
@@ -119,18 +111,9 @@ def test_project_patch_locked_structure_allows_numeric_corrections(
     assert created.status_code == 200, created.text
     point = created.json()["inspection_points"][0]
     field = point["measurement_fields"][0]
-    plan = world["admin"].post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "鎖定下修正數值"},
-    )
-    assert plan.status_code == 201, plan.text
-    task = world["admin"].post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "數值修正結構契約", "item_ids": [str(item_id)]},
-    )
-    assert task.status_code == 201, task.text
+    task = _create_sheet(world, "數值修正結構契約", checklist_id=item_id)
     dispatched = world["admin"].post(
-        f"/api/v1/inspection-tasks/{task.json()['id']}:dispatch"
+        f"/api/v1/inspection-tasks/{task['id']}:dispatch"
     )
     assert dispatched.status_code == 200, dispatched.text
 

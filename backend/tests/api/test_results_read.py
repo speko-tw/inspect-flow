@@ -53,11 +53,16 @@ def test_office_permission_safe_projection_and_snapshot_trace(
         "severity",
         "comment",
         "na_reason",
+        "na_kind",
+        "filled_by",
+        "judged_by",
         "measurements",
         "revision",
         "recorded_by",
         "updated_at",
     }
+    assert answer["filled_by"]["name_zh"] == name
+    assert answer["judged_by"]["name_zh"] == name
     extra = office.json()["items"][0]["points"][0]["result"]
     assert extra["follow_up"] == {"status": "OPEN", "count": 0, "latest": None}
     assert extra["voided_at"] is None
@@ -67,9 +72,8 @@ def test_office_permission_safe_projection_and_snapshot_trace(
     assert row.snapshot_revision == world["snapshot"].revision
     assert world["task_item"].task_id == row.task_id
     task = db_session.get(InspectionTask, row.task_id)
-    assert task.plan_id == UUID(world["plan_id"])
     assert task.project_id == row.project_id == world["project"].id
-    assert row.recorded_by_snapshot["name_zh"] == name
+    assert row.filled_by_snapshot["name_zh"] == name
 
 
 def test_voided_results_are_separate_and_cursor_has_no_gaps(

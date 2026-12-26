@@ -1,5 +1,6 @@
 """#435：未使用項目刪除與專案內改名衝突的 API 驗收。"""
 
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -11,7 +12,10 @@ from app.models import (
     ProjectInspectionItemChange,
     ProjectInspectionPoint,
 )
-from tests.api.test_inspection_planning_api import _planning_world
+from tests.api.test_inspection_planning_api import (
+    _create_sheet,
+    _planning_world,
+)
 
 
 def test_delete_unused_item_clears_changes_and_records_audit(
@@ -65,27 +69,26 @@ def test_delete_used_item_rejects_every_task_status(
     world = _planning_world(db_session, make_client)
     admin = world["admin"]
     item = world["item"]
-    plan = admin.post(
-        f"/api/v1/projects/{world['project'].id}/inspection-plans",
-        json={"name": "刪除限制"},
-    )
-    assert plan.status_code == 201, plan.text
     task_ids = []
     for number in (1, 2):
-        task = admin.post(
-            f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-            json={"name": f"引用任務 {number}", "item_ids": [str(item.id)]},
+        task = _create_sheet(
+            world,
+            f"引用任務 {number}",
+            checklist_id=item.id,
         )
-        assert task.status_code == 201, task.text
-        task_ids.append(task.json()["id"])
+        task_ids.append(task["id"])
         if status != "DRAFT":
             from app.models import InspectionTask
 
-            stored = db_session.get(InspectionTask, UUID(task.json()["id"]))
+            stored = db_session.get(InspectionTask, UUID(task["id"]))
+            cancelled_by_id = world["admin_user"].id
+            cancelled_at = datetime.now(UTC)
             stored.status = status
             if status == "CANCELLED":
                 stored.cancelled_from_status = "PENDING"
                 stored.cancellation_reason = "停止施工"
+                stored.cancelled_at = cancelled_at
+                stored.cancelled_by = cancelled_by_id
             db_session.commit()
     before_count = db_session.scalar(
         select(func.count()).select_from(AuditLog)

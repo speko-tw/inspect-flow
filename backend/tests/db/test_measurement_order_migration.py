@@ -3,6 +3,7 @@
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic.config import Config
@@ -12,7 +13,6 @@ from sqlalchemy.orm import Session
 from alembic import command
 from app.db.engine import create_engine_from_settings, dispose_engine
 from app.models import (
-    InspectionPlan,
     InspectionTask,
     Project,
     ProjectInspectionItem,
@@ -33,6 +33,21 @@ from app.models import (
     User,
 )
 from tests.db.conftest import create_root_user_with_company
+from tests.db.historical_models import (
+    bind_historical_models,
+    restore_model_names,
+)
+
+pytestmark = pytest.mark.usefixtures("historical_user_schema")
+
+InspectionPlan: Any = None
+
+
+@pytest.fixture(autouse=True)
+def _restore_historical_names():
+    with restore_model_names(globals()):
+        yield
+
 
 _ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 _REVISION = "4f7a1c93d2e6"
@@ -40,8 +55,9 @@ _REVISION = "4f7a1c93d2e6"
 
 @pytest.fixture
 def session(db_url: str) -> Generator[Session, None, None]:
-    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    command.upgrade(Config(str(_ALEMBIC_INI)), _REVISION)
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     try:
         with Session(engine) as result:
             yield result
@@ -135,7 +151,6 @@ def test_tpl_ac17_migration_preserves_related_data_and_backfills_order(
         project_id=project.id,
         location_text="北側",
         **_audit(actor),
-        name="示範任務",
     )
     session.add(task)
     session.flush()
@@ -148,6 +163,7 @@ def test_tpl_ac17_migration_preserves_related_data_and_backfills_order(
     session.add(task_item)
     session.flush()
     snapshot = TaskRequirementSnapshot(
+        is_current=True,
         task_inspection_item_id=task_item.id,
         revision=1,
         source_standard_revision=1,
@@ -343,6 +359,8 @@ def test_tpl_ac17_migration_preserves_related_data_and_backfills_order(
             assert [row.sort_order for row in rows] == [0, 1]
 
     engine = create_engine_from_settings(db_url)
+
+    bind_historical_models(globals(), engine)
     try:
         with Session(engine) as migrated:
             assert_preserved(migrated)
@@ -353,6 +371,7 @@ def test_tpl_ac17_migration_preserves_related_data_and_backfills_order(
     command.downgrade(cfg, "6d2e4f8a91b0")
     command.upgrade(cfg, _REVISION)
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     try:
         with Session(engine) as migrated:
             assert_preserved(migrated)

@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier, Event, Lock
 from time import monotonic
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from alembic.config import Config
@@ -23,7 +23,6 @@ from app.db.engine import (
 from app.main import create_app
 from app.models import (
     AuditLog,
-    InspectionTask,
     ProjectEvidenceRequirement,
     ProjectInspectionItem,
     ProjectInspectionItemChange,
@@ -34,7 +33,10 @@ from app.models import (
     TemplateItem,
     TemplateSystem,
 )
-from tests.api.test_inspection_planning_api import _planning_world
+from tests.api.test_inspection_planning_api import (
+    _create_sheet,
+    _planning_world,
+)
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 
@@ -142,6 +144,25 @@ def make_client() -> Callable[[], TestClient]:
     return create_client
 
 
+def _open_sheet(client, project_id, item_id, name):
+    return client.post(
+        f"/api/v1/projects/{project_id}/inspection-tasks:create-batch",
+        json={
+            "mode": "DRAFT",
+            "rows": [
+                {
+                    "name": name,
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO"},
+                    "checklist_id": str(item_id),
+                    "locations": [{"zone_id": None}],
+                }
+            ],
+        },
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+
+
 def test_concurrent_project_item_patches_preserve_revision_history(
     engine: Engine,
     db_session: Session,
@@ -153,17 +174,11 @@ def test_concurrent_project_item_patches_preserve_revision_history(
     world = _planning_world(db_session, make_client)
     item = world["item"]
     project = world["project"]
-    admin = world["admin"]
-    plan_response = admin.post(
-        f"/api/v1/projects/{project.id}/inspection-plans",
-        json={"name": "並行修改測試"},
+    _create_sheet(
+        world,
+        "並行修改任務",
+        checklist_id=item.id,
     )
-    assert plan_response.status_code == 201, plan_response.text
-    task_response = admin.post(
-        f"/api/v1/inspection-plans/{plan_response.json()['id']}/tasks",
-        json={"name": "並行修改任務", "item_ids": [str(item.id)]},
-    )
-    assert task_response.status_code == 201, task_response.text
 
     _, first_token = create_session(db_session, world["admin_user"])
     _, second_token = create_session(db_session, world["admin_user"])
@@ -323,13 +338,6 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
     world = _planning_world(db_session, make_client)
     item = world["item"]
     project = world["project"]
-    admin = world["admin"]
-    plan_response = admin.post(
-        f"/api/v1/projects/{project.id}/inspection-plans",
-        json={"name": "建立與修改並行"},
-    )
-    assert plan_response.status_code == 201, plan_response.text
-    plan_id = plan_response.json()["id"]
 
     _, patch_token = create_session(db_session, world["admin_user"])
     _, create_token = create_session(db_session, world["admin_user"])
@@ -338,8 +346,6 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
     patch_client.cookies.set(SESSION_COOKIE_NAME, patch_token)
     create_client.cookies.set(SESSION_COOKIE_NAME, create_token)
     item_url = f"/api/v1/projects/{project.id}/inspection-items/{item.id}"
-    task_url = f"/api/v1/inspection-plans/{plan_id}/tasks"
-
     create_lock_acquired = Event()
     create_lock_attempted = Event()
     patch_lock_attempted = Event()
@@ -353,10 +359,11 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
     app_engine = get_engine()
 
     def is_create_source_lock(statement: str) -> bool:
-        normalized = statement.lower()
+        normalized = " ".join(statement.lower().split())
         return (
             "project_inspection_items" in normalized
-            and " for share" in normalized
+            and "from project_inspection_items" in normalized
+            and " for update" in normalized
         )
 
     def is_patch_item_lock(statement: str) -> bool:
@@ -453,13 +460,7 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
                 observed.append(f"{request}_commit")
 
     def create_task():
-        return create_client.post(
-            task_url,
-            json={
-                "name": "並行建立任務",
-                "item_ids": [str(item.id)],
-            },
-        )
+        return _open_sheet(create_client, project.id, item.id, "並行建立任務")
 
     def patch_item():
         return patch_client.patch(
@@ -518,7 +519,7 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
     commits = [event for event in observed if event.endswith("_commit")]
     assert commits == expected_commits
 
-    task_id = create_response.json()["id"]
+    task_id = create_response.json()["items"][0]["sheet"]["id"]
     task_item = db_session.scalar(
         select(TaskInspectionItem).where(TaskInspectionItem.task_id == task_id)
     )
@@ -591,16 +592,25 @@ class _LockGate:
     另一條連線只要也送出鎖定語句就會被 PostgreSQL 擋住。
     """
 
-    def __init__(self, engine: Engine, matches: Callable[[str], bool]):
+    def __init__(
+        self,
+        engine: Engine,
+        matches: Callable[[str], bool],
+        *,
+        pause_waiter: bool = False,
+    ):
         self._engine = engine
         self._matches = matches
         self._mutex = Lock()
         self._backend_pids: dict[int, int] = {}
         self._holder: int | None = None
         self.acquired = Event()
+        self.waiter_acquired = Event()
         self.waiter_attempted = Event()
         self.release = Event()
+        self.release_waiter = Event()
         self.commits: list[str] = []
+        self._pause_waiter = pause_waiter
 
     def _before(
         self, connection, cursor, statement, parameters, context, executemany
@@ -626,6 +636,9 @@ class _LockGate:
         if is_holder:
             self.acquired.set()
             assert self.release.wait(timeout=30)
+        elif self._pause_waiter:
+            self.waiter_acquired.set()
+            assert self.release_waiter.wait(timeout=30)
 
     def _commit(self, connection) -> None:
         with self._mutex:
@@ -641,6 +654,7 @@ class _LockGate:
 
     def __exit__(self, *exc_info) -> None:
         self.release.set()
+        self.release_waiter.set()
         event.remove(self._engine, "before_cursor_execute", self._before)
         event.remove(self._engine, "after_cursor_execute", self._after)
         event.remove(self._engine, "commit", self._commit)
@@ -692,171 +706,12 @@ def _two_admin_clients(
 
 def _world_with_draft_task(db_session, make_client, name):
     world = _planning_world(db_session, make_client)
-    plan_response = world["admin"].post(
-        f"/api/v1/projects/{world['project'].id}/inspection-plans",
-        json={"name": name},
+    task = _create_sheet(
+        world,
+        f"{name}任務",
+        checklist_id=world["item"].id,
     )
-    assert plan_response.status_code == 201, plan_response.text
-    task_response = world["admin"].post(
-        f"/api/v1/inspection-plans/{plan_response.json()['id']}/tasks",
-        json={"name": "示範任務", "item_ids": [str(world["item"].id)]},
-    )
-    assert task_response.status_code == 201, task_response.text
-    return world, task_response.json()["id"]
-
-
-def test_concurrent_task_item_replacements_reread_old_items_after_lock(
-    engine: Engine,
-    db_session: Session,
-    make_client: Callable[[], TestClient],
-) -> None:
-    if engine.dialect.name != "postgresql":
-        pytest.skip("requires PostgreSQL row-level locks")
-
-    world, task_id = _world_with_draft_task(
-        db_session, make_client, "草稿項目並行取代"
-    )
-    first, second = _two_admin_clients(db_session, world, make_client)
-    url = f"/api/v1/inspection-tasks/{task_id}/items"
-    item_id, item_two_id = world["item"].id, world["item_two"].id
-
-    def lock_statement(statement: str) -> bool:
-        return "inspection_plans" in statement and "for update" in statement
-
-    with _LockGate(get_engine(), lock_statement) as gate:
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            try:
-                first_future = executor.submit(
-                    first.put, url, json={"item_ids": [str(item_two_id)]}
-                )
-                assert gate.acquired.wait(timeout=10)
-                second_future = executor.submit(
-                    second.put,
-                    url,
-                    json={"item_ids": [str(item_id), str(item_two_id)]},
-                )
-                gate.wait_until_waiter_blocked()
-            finally:
-                gate.release.set()
-            first_response = first_future.result(timeout=20)
-            second_response = second_future.result(timeout=20)
-
-    assert first_response.status_code == 200, first_response.text
-    assert second_response.status_code == 200, second_response.text
-    assert gate.commits == ["holder", "waiter"]
-    assert {item["id"] for item in second_response.json()["items"]} == {
-        str(item_id),
-        str(item_two_id),
-    }
-
-    db_session.expire_all()
-    task_items = db_session.scalars(
-        select(TaskInspectionItem).where(TaskInspectionItem.task_id == task_id)
-    ).all()
-    assert {row.project_inspection_item_id for row in task_items} == {
-        item_id,
-        item_two_id,
-    }
-    audits = db_session.scalars(
-        select(AuditLog)
-        .where(
-            AuditLog.event_type == "inspection_task.items_updated",
-            AuditLog.entity_id == UUID(task_id),
-        )
-        .order_by(AuditLog.created_at, AuditLog.id)
-    ).all()
-    # 後到者必須以持鎖後重讀的項目集合為 before；若沿用鎖前舊值，
-    # 第二筆稽核的 before 會誤記成最初的項目。
-    recorded = []
-    for audit in audits:
-        assert isinstance(audit.before, dict)
-        assert isinstance(audit.after, dict)
-        recorded.append(
-            (set(audit.before["items"]), set(audit.after["items"]))
-        )
-    assert recorded == [
-        ({str(item_id)}, {str(item_two_id)}),
-        ({str(item_two_id)}, {str(item_id), str(item_two_id)}),
-    ]
-
-
-@pytest.mark.parametrize("first_writer", ["task_items", "item_patch"])
-def test_task_item_replacement_and_item_patch_serialize_snapshot_sources(
-    engine: Engine,
-    db_session: Session,
-    make_client: Callable[[], TestClient],
-    first_writer: str,
-) -> None:
-    if engine.dialect.name != "postgresql":
-        pytest.skip("requires PostgreSQL row-level locks")
-
-    world, task_id = _world_with_draft_task(
-        db_session, make_client, "草稿項目與來源並行"
-    )
-    items_client, patch_client = _two_admin_clients(
-        db_session, world, make_client
-    )
-    items_url = f"/api/v1/inspection-tasks/{task_id}/items"
-    item_url = (
-        f"/api/v1/projects/{world['project'].id}"
-        f"/inspection-items/{world['item_two'].id}"
-    )
-
-    def source_lock(statement: str) -> bool:
-        return "project_inspection_items" in statement and (
-            " for share" in statement or "for no key update" in statement
-        )
-
-    def replace_items():
-        return items_client.put(
-            items_url, json={"item_ids": [str(world["item_two"].id)]}
-        )
-
-    def patch_item():
-        return patch_client.patch(
-            item_url, json={"title": "並行後標準", "reinspect": False}
-        )
-
-    first_call, second_call = (
-        (replace_items, patch_item)
-        if first_writer == "task_items"
-        else (patch_item, replace_items)
-    )
-    with _LockGate(get_engine(), source_lock) as gate:
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            try:
-                first_future = executor.submit(first_call)
-                assert gate.acquired.wait(timeout=10)
-                second_future = executor.submit(second_call)
-                gate.wait_until_waiter_blocked()
-            finally:
-                gate.release.set()
-            first_response = first_future.result(timeout=20)
-            second_response = second_future.result(timeout=20)
-
-    assert first_response.status_code == 200, first_response.text
-    assert second_response.status_code == 200, second_response.text
-    assert gate.commits == ["holder", "waiter"]
-
-    db_session.expire_all()
-    stored_item = db_session.get(ProjectInspectionItem, world["item_two"].id)
-    assert stored_item is not None
-    assert stored_item.standard_revision == 2
-    task_item = db_session.scalar(
-        select(TaskInspectionItem).where(TaskInspectionItem.task_id == task_id)
-    )
-    assert task_item is not None
-    assert task_item.project_inspection_item_id == stored_item.id
-    snapshot = db_session.scalar(
-        select(TaskRequirementSnapshot).where(
-            TaskRequirementSnapshot.task_inspection_item_id == task_item.id,
-            TaskRequirementSnapshot.is_current.is_(True),
-        )
-    )
-    assert snapshot is not None
-    # 不論誰先取得來源鎖，新快照都不得停在舊標準。
-    assert snapshot.source_standard_revision == stored_item.standard_revision
-    assert snapshot.title == stored_item.title == "並行後標準"
+    return world, task["id"]
 
 
 @pytest.mark.parametrize("first_action", ["delete", "create"])
@@ -869,11 +724,6 @@ def test_delete_and_task_creation_serialize_item_reference(
     world = _planning_world(db_session, make_client)
     project_id = world["project"].id
     item_id = world["item"].id
-    plan = world["admin"].post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "刪除並行"},
-    )
-    assert plan.status_code == 201, plan.text
     clients = _two_admin_clients(db_session, world, make_client)
 
     def call(action, client):
@@ -881,10 +731,7 @@ def test_delete_and_task_creation_serialize_item_reference(
             return client.delete(
                 f"/api/v1/projects/{project_id}/inspection-items/{item_id}"
             )
-        return client.post(
-            f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-            json={"name": "並行任務", "item_ids": [str(item_id)]},
-        )
+        return _open_sheet(client, project_id, item_id, "並行任務")
 
     def matches(statement):
         return "project_inspection_items" in statement and (
@@ -1096,10 +943,9 @@ def test_save_template_and_item_deletion_serialize_source(
         assert responses[1].json()["error"]["code"] == "resource.not_found"
 
 
-@pytest.mark.parametrize("operation", ["create", "draft"])
 @pytest.mark.parametrize("first_action", ["deactivate", "task"])
 def test_deactivation_serializes_new_task_selections(
-    engine, db_session, make_client, operation, first_action
+    engine, db_session, make_client, first_action
 ):
     """IP-R24：獨立連線確定等鎖後，禁止新選已先停用的來源。"""
     if engine.dialect.name != "postgresql":
@@ -1112,13 +958,36 @@ def test_deactivation_serializes_new_task_selections(
     task_url = f"/api/v1/inspection-tasks/{task_id}"
     before = world["admin"].get(task_url)
     assert before.status_code == 200, before.text
-    plan_id = db_session.scalar(
-        select(InspectionTask.plan_id).where(
-            InspectionTask.id == UUID(task_id)
-        )
-    )
-    assert plan_id is not None
     clients = _two_admin_clients(db_session, world, make_client)
+
+    def snapshot_state(identity: str) -> tuple[object, ...]:
+        task_item = db_session.scalar(
+            select(TaskInspectionItem).where(
+                TaskInspectionItem.task_id == UUID(identity),
+                TaskInspectionItem.project_inspection_item_id == source_id,
+            )
+        )
+        assert task_item is not None
+        snapshots = db_session.scalars(
+            select(TaskRequirementSnapshot).where(
+                TaskRequirementSnapshot.task_inspection_item_id == task_item.id
+            )
+        ).all()
+        return (
+            task_item.project_inspection_item_id,
+            task_item.needs_reinspection,
+            tuple(
+                (
+                    snapshot.id,
+                    snapshot.revision,
+                    snapshot.source_standard_revision,
+                    snapshot.is_current,
+                    snapshot.title,
+                    snapshot.instruction,
+                )
+                for snapshot in snapshots
+            ),
+        )
 
     def call(action, client):
         if action == "deactivate":
@@ -1126,21 +995,21 @@ def test_deactivation_serializes_new_task_selections(
                 f"/api/v1/projects/{project_id}/inspection-items/"
                 f"{source_id}:deactivate"
             )
-        body = {"item_ids": [str(source_id)]}
-        if operation == "draft":
-            return client.put(f"{task_url}/items", json=body)
-        return client.post(
-            f"/api/v1/inspection-plans/{plan_id}/tasks",
-            json={"name": "併發新增", **body},
-        )
+        return _open_sheet(client, project_id, source_id, "併發新增")
 
     def matches(statement):
-        return "from project_inspection_items" in statement and (
-            "for update" in statement or "for share" in statement
+        normalized = " ".join(statement.lower().split())
+        return (
+            "from project_inspection_items" in normalized
+            and "for update" in normalized
         )
 
     other = "task" if first_action == "deactivate" else "deactivate"
-    with _LockGate(get_engine(), matches) as gate:
+    baseline: dict[str, object] | None = None
+    baseline_snapshot: tuple[object, ...] | None = None
+    with _LockGate(
+        get_engine(), matches, pause_waiter=first_action == "task"
+    ) as gate:
         with ThreadPoolExecutor(max_workers=2) as executor:
             first = executor.submit(call, first_action, clients[0])
             try:
@@ -1149,11 +1018,37 @@ def test_deactivation_serializes_new_task_selections(
                 # 查 pg_stat_activity 與 pg_blocking_pids 確認兩個 PID
                 # 有真實等待關係，不能用 sleep 推定序列化。
                 gate.wait_until_waiter_blocked()
+                if first_action == "task":
+                    gate.release.set()
+                    created = first.result(timeout=15)
+                    assert created.status_code == 201, created.text
+                    created_sheet = created.json()["items"][0]["sheet"]
+                    created_url = (
+                        f"/api/v1/inspection-tasks/{created_sheet['id']}"
+                    )
+                    created_before = world["admin"].get(created_url)
+                    assert created_before.status_code == 200, (
+                        created_before.text
+                    )
+                    baseline = created_before.json()
+                    db_session.expire_all()
+                    baseline_snapshot = snapshot_state(created_sheet["id"])
+                    assert gate.waiter_acquired.wait(timeout=10)
+                    gate.release_waiter.set()
+                    deactivated = second.result(timeout=15)
+                    responses = [created, deactivated]
+                else:
+                    baseline = None
+                    baseline_snapshot = None
+                    gate.release.set()
+                    responses = [
+                        first.result(timeout=15),
+                        second.result(timeout=15),
+                    ]
             finally:
                 gate.release.set()
-            responses = [first.result(timeout=15), second.result(timeout=15)]
-    success = 201 if operation == "create" else 200
-    expected = [200, 409] if first_action == "deactivate" else [success, 200]
+                gate.release_waiter.set()
+    expected = [200, 409] if first_action == "deactivate" else [201, 200]
     assert [r.status_code for r in responses] == expected, [
         r.text for r in responses
     ]
@@ -1174,14 +1069,14 @@ def test_deactivation_serializes_new_task_selections(
     else:
         # 先建成的任務變成既有引用，後續停用不得改動它的快照。
         assert len(linked) == 1
-        result = responses[0].json()
+        result = responses[0].json()["items"][0]["sheet"]
         stored = world["admin"].get(f"/api/v1/inspection-tasks/{result['id']}")
         assert stored.status_code == 200, stored.text
-        assert stored.json() == {
-            **result,
-            "started_by_user": None,
-            "completed_by_user": None,
-        }
+        assert baseline is not None
+        assert baseline_snapshot is not None
+        assert stored.json() == baseline
+        db_session.expire_all()
+        assert snapshot_state(result["id"]) == baseline_snapshot
     assert gate.commits[0] == "holder"
 
 

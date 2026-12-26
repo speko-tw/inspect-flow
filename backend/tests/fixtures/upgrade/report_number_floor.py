@@ -18,9 +18,14 @@ _DIGITS = re.compile(r"[0-9]+")
 
 
 def scope_key(system: str, document_type: str) -> str:
-    """與 ``report_state`` 相同的範圍鍵：casefold 後的 [系統, 類型]。"""
+    """RPT-R43：每一段各自正規化，保留代碼與類型可為空的解讀。"""
     return json.dumps(
-        [system, document_type], ensure_ascii=False, separators=(",", ":")
+        [
+            unicodedata.normalize("NFKC", part).strip().casefold()
+            for part in (system, document_type)
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
     )
 
 
@@ -45,6 +50,9 @@ def required_high_water(
                 raise_to(project, scope_key(parts[-3], parts[-2]), serial)
             if len(parts) >= 2:
                 raise_to(project, scope_key("", parts[-2]), serial)
+            if len(parts) >= 2:
+                raise_to(project, scope_key(parts[-2], ""), serial)
+            raise_to(project, scope_key("", ""), serial)
             if _LEGACY.fullmatch(text):
                 raise_to(project, "", serial)
     return floor

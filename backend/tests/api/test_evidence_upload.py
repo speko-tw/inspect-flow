@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session
 from app.models import (
     Evidence,
     EvidenceVariant,
-    InspectionPlan,
     InspectionTask,
     TaskInspectionItem,
     TaskSnapshotPoint,
@@ -61,36 +60,30 @@ def _upload(
     )
 
 
+def _task_with_extra_item(db, world):
+    """開單一表後注入額外項目，保留照片目標防禦性驗證。"""
+    from app.services.inspection_planning_snapshots import create_task_items
+
+    _, task_id = _dispatched_field_task(
+        world, "DEMO photo", world["field_user"].id
+    )
+    create_task_items(
+        db,
+        task=db.get(InspectionTask, UUID(task_id)),
+        project_inspection_item_ids=[world["item_two"].id],
+        operator_id=world["admin_user"].id,
+    )
+    db.commit()
+    return task_id
+
+
 def test_upload_writes_two_variants_and_replays_by_full_fingerprint(
     db_session, make_client, monkeypatch, tmp_path
 ):
     storage_root = tmp_path / "photos"
     monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
     world = _planning_world(db_session, make_client)
-    plan = world["admin"].post(
-        f"/api/v1/projects/{world['project'].id}/inspection-plans",
-        json={"name": "照片上傳"},
-    )
-    assert plan.status_code == 201, plan.text
-    task = world["admin"].post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={
-            "name": "示範任務",
-            "item_ids": [
-                str(world["item"].id),
-                str(world["item_two"].id),
-            ],
-            "suggested_assignee_id": str(world["field_user"].id),
-        },
-    )
-    assert task.status_code == 201, task.text
-    plan_id, task_id = plan.json()["id"], task.json()["id"]
-    assert (
-        world["admin"]
-        .post(f"/api/v1/inspection-tasks/{task_id}:dispatch")
-        .status_code
-        == 200
-    )
+    task_id = _task_with_extra_item(db_session, world)
     started = world["field"].post(f"/api/v1/inspection-tasks/{task_id}:start")
     assert started.status_code == 200, started.text
     item = db_session.scalar(
@@ -345,8 +338,7 @@ def test_upload_writes_two_variants_and_replays_by_full_fingerprint(
     assert changed_points.status_code == 409
 
     task = db_session.get(InspectionTask, UUID(task_id))
-    plan = db_session.get(InspectionPlan, UUID(plan_id))
-    assert task is not None and plan is not None
+    assert task is not None
     task.status = "COMPLETED"
     db_session.commit()
     completed_replay = _upload(
@@ -376,7 +368,8 @@ def test_upload_writes_two_variants_and_replays_by_full_fingerprint(
     assert deleted_replay.status_code == 409
     assert deleted_replay.json()["error"]["code"] == "evidence.photo_deleted"
 
-    plan.is_archived = True
+    world["project"].lifecycle_state = "ARCHIVED"
+    world["project"].archived_at = datetime.now(UTC)
     db_session.commit()
     archived = _upload(
         world,
@@ -388,7 +381,7 @@ def test_upload_writes_two_variants_and_replays_by_full_fingerprint(
         capture_source="library",
     )
     assert archived.status_code == 409
-    assert archived.json()["error"]["code"] == "inspection_plan.archived"
+    assert archived.json()["error"]["code"] == "project.archived"
 
 
 def test_other_uploader_cannot_replay_existing_idempotency_key(
@@ -1245,27 +1238,7 @@ def test_ac05_invalid_upload_targets_leave_no_rows_or_files(
     storage_root = tmp_path / "photos"
     monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
     world = _planning_world(db_session, make_client)
-    plan = world["admin"].post(
-        f"/api/v1/projects/{world['project'].id}/inspection-plans",
-        json={"name": "AC05 目標矩陣"},
-    )
-    assert plan.status_code == 201, plan.text
-    created = world["admin"].post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={
-            "name": "AC05 多項目任務",
-            "item_ids": [str(world["item"].id), str(world["item_two"].id)],
-            "suggested_assignee_id": str(world["field_user"].id),
-        },
-    )
-    assert created.status_code == 201, created.text
-    task_id = created.json()["id"]
-    assert (
-        world["admin"]
-        .post(f"/api/v1/inspection-tasks/{task_id}:dispatch")
-        .status_code
-        == 200
-    )
+    task_id = _task_with_extra_item(db_session, world)
     assert (
         world["field"]
         .post(f"/api/v1/inspection-tasks/{task_id}:start")
@@ -1280,21 +1253,12 @@ def test_ac05_invalid_upload_targets_leave_no_rows_or_files(
         )
     )
     assert len(items) == 2
-    other_plan = world["admin"].post(
-        f"/api/v1/projects/{world['project'].id}/inspection-plans",
-        json={"name": "AC05 另一任務"},
+    _, other_task_text = _dispatched_field_task(
+        {**world, "item": world["item_two"]},
+        "DEMO other sheet",
+        world["field_user"].id,
     )
-    assert other_plan.status_code == 201, other_plan.text
-    other_task = world["admin"].post(
-        f"/api/v1/inspection-plans/{other_plan.json()['id']}/tasks",
-        json={
-            "name": "AC05 外部目標任務",
-            "item_ids": [str(world["item_two"].id)],
-            "suggested_assignee_id": str(world["field_user"].id),
-        },
-    )
-    assert other_task.status_code == 201, other_task.text
-    other_task_id = UUID(other_task.json()["id"])
+    other_task_id = UUID(other_task_text)
     other_task_item = db_session.scalar(
         select(TaskInspectionItem).where(
             TaskInspectionItem.task_id == other_task_id
