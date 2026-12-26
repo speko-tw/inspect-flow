@@ -13,6 +13,7 @@ from app.models import (
     TaskRequirementSnapshot,
     TaskSnapshotPoint,
 )
+from tests.api.result_payloads import not_applicable_result
 from tests.api.test_completion_validation import (
     _check,
     _complete,
@@ -108,7 +109,7 @@ def test_completed_source_change_preserves_results_photos_and_identity(
     for point in other_points:
         saved = _put(
             w,
-            {"outcome": "NA", "na_reason": "未施作"},
+            not_applicable_result("無法量測"),
             point_id=point.source_point_id,
         )
         assert saved.status_code == 201, saved.text
@@ -188,7 +189,7 @@ def test_changed_item_must_be_refilled_before_completion(
     for point in other_points:
         saved = _put(
             w,
-            {"outcome": "NA", "na_reason": "未施作"},
+            not_applicable_result("無法量測"),
             point_id=point.source_point_id,
         )
         assert saved.status_code == 201, saved.text
@@ -236,7 +237,7 @@ def test_changed_item_must_be_refilled_before_completion(
     for identity in changed_ids:
         saved = _put(
             w,
-            {"outcome": "NA", "na_reason": "重新查核不適用"},
+            not_applicable_result("重新查核無法量測"),
             point_id=identity,
         )
         assert saved.status_code == 201, saved.text
@@ -398,7 +399,7 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
         for point in w["points"][1:]:
             response = _put(
                 w,
-                {"outcome": "NA", "na_reason": "未施作"},
+                not_applicable_result("無法量測"),
                 point_id=point.source_point_id,
             )
             assert response.status_code == 201, response.text

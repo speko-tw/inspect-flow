@@ -14,7 +14,10 @@ from app.models import (
     InspectionTask,
     ProjectMember,
     ResultDeficiency,
+    TaskRequirementSnapshot,
+    TaskSnapshotPoint,
 )
+from tests.api.result_payloads import not_applicable_result
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_results_write import _put, _result_world
 from tests.fixed_roles import set_member_role
@@ -86,7 +89,7 @@ def _ready(world, monkeypatch, tmp_path, *, defect=False):
     for index, point in enumerate(world["points"]):
         body = {"outcome": "PASS"}
         if index == 2:
-            body = {"outcome": "NA", "na_reason": "未施作"}
+            body = not_applicable_result("無法量測")
         elif defect and index == 1:
             body = {
                 "outcome": "FAIL",
@@ -592,8 +595,9 @@ def test_all_photo_and_reinspection_problems_are_returned(
     world["task_item"].needs_reinspection = True
     db_session.commit()
     problems = _check(world).json()["problems"]
-    assert len(problems) == 4
-    assert [p["kind"] for p in problems].count("needs_reinspection") == 1
+    assert len(problems) == 3
+    assert "needs_reinspection" not in {p["kind"] for p in problems}
+    assert "needs_refill" not in {p["kind"] for p in problems}
     assert [p["kind"] for p in problems].count("photos_insufficient") == 3
     assert all(
         p["required"] == 1 and p["covered"] == 0
@@ -617,7 +621,7 @@ def test_defensive_matrix_revalidates_current_snapshot(
         assert {
             "item_id": str(world["task_item"].id),
             "point_id": str(world["points"][0].source_point_id),
-            "kind": "result_invalid",
+            "kind": "result_incomplete",
             "field": "/measurements",
             "reason": "field.required",
             "measurement_field_id": str(field.source_field_id),
@@ -1090,7 +1094,7 @@ def test_all_severities_complete_and_only_current_active_defects_count(
 def test_all_four_problem_kinds_are_atomic(
     db_session, make_client, monkeypatch, tmp_path
 ):
-    """CMV-AC08：缺結果、非法結果、缺照片、待重查一次回傳。"""
+    """SHT 完成預檢：聚合新缺項種類並保持失敗原子性。"""
     from tests.api.test_results_write import _measurement_fields
 
     world = _result_world(db_session, make_client, multiple_items=True)
@@ -1112,7 +1116,32 @@ def test_all_four_problem_kinds_are_atomic(
         for item, _snapshot in world["task_items"]
         if item.id != world["task_item"].id
     )
-    other.needs_reinspection = True
+    other_point = db_session.scalar(
+        select(TaskSnapshotPoint)
+        .join(
+            TaskRequirementSnapshot,
+            TaskRequirementSnapshot.id == TaskSnapshotPoint.snapshot_id,
+        )
+        .where(TaskRequirementSnapshot.task_inspection_item_id == other.id)
+        .order_by(TaskSnapshotPoint.sequence)
+    )
+    assert other_point is not None
+    old_result = _put(
+        world,
+        {"outcome": "PASS"},
+        point_id=other_point.source_point_id,
+    )
+    assert old_result.status_code == 201, old_result.text
+    from app.db.clock import utc_now
+
+    history = db_session.scalar(
+        select(InspectionResult).where(
+            InspectionResult.source_point_id == other_point.source_point_id
+        )
+    )
+    assert history is not None
+    history.voided_at = utc_now()
+    history.void_reason = "STANDARD_CHANGED"
     db_session.commit()
     task_before = db_session.get(InspectionTask, UUID(world["task_id"]))
     before = task_before.status
@@ -1121,9 +1150,9 @@ def test_all_four_problem_kinds_are_atomic(
     problems = checked.json()["problems"]
     assert {p["kind"] for p in problems} == {
         "result_missing",
-        "result_invalid",
+        "result_incomplete",
         "photos_insufficient",
-        "needs_reinspection",
+        "needs_refill",
     }
     assert {
         "item_id": str(world["task_item"].id),
@@ -1132,8 +1161,8 @@ def test_all_four_problem_kinds_are_atomic(
     } in problems
     assert {
         "item_id": str(other.id),
-        "point_id": None,
-        "kind": "needs_reinspection",
+        "point_id": str(other_point.source_point_id),
+        "kind": "needs_refill",
     } in problems
     failed = _complete(world)
     assert failed.status_code == 409, failed.text
