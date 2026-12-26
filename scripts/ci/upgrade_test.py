@@ -171,6 +171,8 @@ def declarations(directory: Path, old_head: str, new_head: str) -> dict:
         raise ValueError("MAY_ADD_ROWS 缺少 MAY_CHANGE_ROWS 理由")
     if not set(policy["reset_tables"]) <= set(policy["changes"]):
         raise ValueError("RESET_TABLES 缺少 MAY_CHANGE_ROWS 理由")
+    if not set(policy["reset_tables"]) <= set(policy["domain_tables"]):
+        raise ValueError("RESET_TABLES 超出 migration 宣告的查驗域")
     return policy
 
 

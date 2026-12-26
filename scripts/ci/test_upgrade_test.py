@@ -232,6 +232,21 @@ class UpgradeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 declarations(root, "old", "new")
 
+    def test_retained_table_cannot_be_declared_as_reset_domain(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "old.py").write_text(
+                "revision='old'\ndown_revision='base'\n"
+                "_RESET_TABLES=['inspection_tasks']\n"
+            )
+            (root / "new.py").write_text(
+                "revision='new'\ndown_revision='old'\n"
+                "RESET_TABLES=['users']\n"
+                "MAY_CHANGE_ROWS=[{'table':'users','reason':'DEMO'}]\n"
+            )
+            with self.assertRaisesRegex(ValueError, "超出"):
+                declarations(root, "old", "new")
+
     def test_missing_file_key_in_summary(self):
         report = {
             "summary": {"errors": 1},
