@@ -7,6 +7,10 @@ from uuid import uuid4
 
 import pytest
 
+from app.api.project_lifecycle import (
+    guard_project_write,
+    guard_task_visibility,
+)
 from app.auth.access import _iter_business_routes, _route_declaration
 from app.db.clock import utc_now
 from app.main import create_app
@@ -224,3 +228,22 @@ def test_every_write_permission_matches_the_pinned_contract():
             ), key
             actual[key] = True
     assert set(actual) == set(expected)
+
+
+def test_every_task_route_carries_a_visibility_guard():
+    """全部task_id路由必須掛共同可見性，不只檢查列在工作單的CRUD。"""
+
+    def protected(deps):
+        return any(
+            dep.call in {guard_project_write, guard_task_visibility}
+            or protected(dep.dependencies)
+            for dep in deps
+        )
+
+    routes = [
+        (path, deps)
+        for _, path, deps in _iter_business_routes(create_app())
+        if "{task_id}" in path
+    ]
+    assert routes
+    assert [path for path, deps in routes if not protected(deps)] == []
