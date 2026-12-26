@@ -41,7 +41,9 @@ function open(batch = false) {
 }
 it('內建位置沒有修改操作；新增樓層、停用恢復留在同頁', async () => {
   open()
+  expect(screen.getByRole('status')).toHaveTextContent('正在載入位置…')
   await screen.findByText('跨區／整棟')
+  expect(screen.queryByText('正在載入位置…')).toBeNull()
   expect(screen.getByText(/供跨區或整棟查驗使用/)).toBeInTheDocument()
   fireEvent.change(screen.getByLabelText('位置名稱', { exact: false }), {
     target: { value: 'DEMO新位置' },

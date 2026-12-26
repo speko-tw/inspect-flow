@@ -263,7 +263,11 @@ export default function ManagementPage({
             : '專案共用位置；停用不影響既有單。'}
         </p>
         <UnsavedLeaveBox guard={guard} />
-        {!loaded && <p role="status">正在載入{title}…</p>}
+        {!loaded && (
+          <Notice variant="info" autoReveal={false}>
+            正在載入{title}…
+          </Notice>
+        )}
         {loaded && !summary && (
           <Button onClick={() => setReload(reload + 1)}>重新載入</Button>
         )}
