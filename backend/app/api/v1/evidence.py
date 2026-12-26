@@ -20,7 +20,10 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 
 from app.api import limits
 from app.api.errors import APIError, ErrorCode
-from app.api.v1.inspection_planning_common import _resource_permission
+from app.api.v1.inspection_planning_common import (
+    _resource_permission,
+    _resource_permission_hint,
+)
 from app.auth.access import permission_gaps, require_login_access
 from app.auth.dependencies import (
     get_db,
@@ -485,9 +488,7 @@ def _prepare_mutation(
     "/inspection-tasks/{task_id}/photos/{photo_id}",
     dependencies=[
         Depends(
-            _resource_permission(
-                "task", "evidence.manage", hide_nonmember=False
-            ),
+            _resource_permission_hint("evidence.manage"),
             scope="function",
         )
     ],
@@ -526,9 +527,7 @@ async def patch_photo(
     status_code=204,
     dependencies=[
         Depends(
-            _resource_permission(
-                "task", "evidence.manage", hide_nonmember=False
-            ),
+            _resource_permission_hint("evidence.manage"),
             scope="function",
         )
     ],

@@ -114,6 +114,16 @@ def _is_project_member(
     return project_id in access.project_memberships
 
 
+def _resource_permission_hint(permission: str):
+    """只宣告逐筆服務授權的門檻，保留照片作者等既有條件判斷。"""
+
+    def declared() -> None:
+        """真正授權在端點的既有服務執行，此處不提供任何放行權。"""
+
+    declared.__project_permission_code__ = permission  # type: ignore[attr-defined]
+    return declared
+
+
 def _resource_permission(
     resource_type: str, permission: str, *, hide_nonmember: bool = True
 ):
@@ -153,7 +163,7 @@ def _resource_permission(
         return user
 
     # 只供生命週期守門判斷先後順序，實際授權仍由同一個check執行。
-    check.__project_permission_code__ = permission
+    check.__project_permission_code__ = permission  # type: ignore[attr-defined]
     return check
 
 
