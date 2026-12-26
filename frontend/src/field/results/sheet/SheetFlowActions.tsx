@@ -47,6 +47,7 @@ export function SheetFlowActions({
   return (
     <BottomBar
       aria-label="查驗單操作"
+      desktopSticky
       note={
         notice || (pending > 0 ? `還有 ${pending} 張照片未上傳。` : undefined)
       }

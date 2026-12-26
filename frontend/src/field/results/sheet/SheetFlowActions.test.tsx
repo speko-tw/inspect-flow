@@ -17,6 +17,10 @@ describe('現場操作列固定位置', () => {
     const { rerender } = render(<SheetFlowActions {...props} left={2} />)
     const save = screen.getByRole('button', { name: '暫存離開' })
     const complete = screen.getByRole('button', { name: /完成查驗/ })
+    expect(screen.getByRole('group', { name: '查驗單操作' })).toHaveAttribute(
+      'data-desktop-sticky',
+      'true',
+    )
     expect(screen.getAllByRole('button')).toEqual([save, complete])
     expect(save).toHaveClass('btn-primary')
     expect(complete).toHaveClass('btn-secondary')

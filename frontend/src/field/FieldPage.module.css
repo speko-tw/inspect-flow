@@ -183,6 +183,16 @@
   margin-top: auto;
 }
 
+/* 檢視頁電腦操作在分頁前；手機保留底列在 DOM 尾端供留白量測。 */
+@media (min-width: 40.0625rem) {
+  .detail:has(> :global([data-bottom-bar])) > :global(.sheet-detail-tabs) {
+    order: 1;
+  }
+  .detail > :global([data-bottom-bar]) {
+    margin-top: 0;
+  }
+}
+
 .detail h1 {
   overflow-wrap: anywhere;
 }
@@ -215,8 +225,18 @@
   .page {
     padding-block-start: 4px;
   }
-  .page:has(.listLead) {
+  .page:has(.listLead, .detail) {
     padding-block-start: var(--space-4);
+  }
+  /* 短分頁也撐到視窗底，切到紀錄時操作列不會往上跳。 */
+  .shell:has(.detail) {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+  }
+  .page:has(.detail) {
+    display: flex;
+    flex: 1;
   }
   .page h1 {
     line-height: 1.25;
