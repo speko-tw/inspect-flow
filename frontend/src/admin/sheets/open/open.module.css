@@ -194,3 +194,8 @@
     align-items: stretch;
   }
 }
+
+/* 說明放在標題的第二行：標題到晶片的距離維持在 4～12px。 */
+.legendHint {
+  display: block;
+}

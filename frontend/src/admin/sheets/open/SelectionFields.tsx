@@ -145,8 +145,10 @@ export function ChecklistLocationFields({
           >
             <legend>
               位置{form.inspection_type === 'BUILD' ? '（必填）' : '（選填）'}
+              <span className={`field-hint ${styles.legendHint}`}>
+                可多選，每個位置各開一張查驗單。
+              </span>
             </legend>
-            <p className="field-hint">可多選，每個位置各開一張查驗單。</p>
             {data.zones.length > 24 && (
               <div className={styles.locationTools}>
                 <Input
