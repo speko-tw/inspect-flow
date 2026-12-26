@@ -156,11 +156,13 @@ class MailWorker:
     def once(self, delivery_id: UUID | None = None) -> bool:
         """領取一筆已提交紀錄，回寫只接受自己的 lease。"""
         if time.monotonic() >= self.next_cleanup:
+            # 啟動後的第一輪也在這裡：回報暫存是附屬功能，清理失敗只記 log
+            # （由 _run 記錄），下一輪 60 秒後重試，不影響啟動與寄送。
+            self.next_cleanup = time.monotonic() + 60
             if self.settings.mode == "off":
                 self.cleanup_support_on_start()
             else:
                 self.cleanup()
-            self.next_cleanup = time.monotonic() + 60
         if self.settings.mode == "off":
             return False
         now = clock.utc_now()
@@ -392,7 +394,11 @@ class MailWorker:
         return True
 
     def start(self) -> None:
-        """lifespan 啟動背景執行緒；off 僅做定期內容清理。"""
+        """lifespan 啟動背景執行緒；off 僅做定期內容清理。
+
+        回報暫存的啟動清理由此執行緒的第一輪完成，不在 lifespan 內碰
+        資料目錄或資料庫，所以資料庫異常不會擋住系統啟動。
+        """
         if self.thread is not None and self.thread.is_alive():
             return
         self.stop_event.clear()

@@ -391,6 +391,11 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/support/reports",
+    "policy": "global"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/template-categories",
     "policy": "global"
   },

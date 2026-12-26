@@ -138,7 +138,6 @@ def create_app() -> FastAPI:
             mail_settings,
             unit_name=_app.state.deployment.config.identity.display_name,
         )
-        worker.cleanup_support_on_start()
         worker.start()
         scheduler = OverdueDigestScheduler(mail_settings)
         scheduler.start()
