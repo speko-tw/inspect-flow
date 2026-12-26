@@ -244,6 +244,7 @@ loopback HTTP 以移除 subtle 重現 API 缺失，不宣稱已做真實區網 H
 
 ## v0.8.0 對照（#1302）
 
-T0～T11 為已完成的歷史拆分，不改寫。v0.8.0 新增與改寫的結果驗證、暫存、不適用兩種、實際檢查日、缺失模型與舊結果規則，統一由 [`inspection-sheet` 計畫](../inspection-sheet/plan.md)的 T10（暫存與填寫）、T11（缺失與改善）、T12（檢查表套用）、T32、T34 實作；對應規則為 CMV-R01～R05、R07、R09、R11～R16，驗收為 CMV-AC04、AC11、AC12、AC15～AC17、AC19～AC22、AC34。CMV-R21、CMV-AC24、AC35 隨升級重置撤回。
+T0～T11 為已完成的歷史拆分，不改寫。v0.8.0 新增與改寫的結果驗證、暫存、不適用兩種、實際檢查日、缺失模型與舊結果規則，統一由 [`inspection-sheet` 計畫](../inspection-sheet/plan.md)的 T10（暫存與填寫）、T11（缺失與改善）、T12（檢查表套用）、T32、T33、T34 實作；對應規則為 CMV-R01～R05、R07、R09、R11～R16，驗收為 CMV-AC02、AC04、AC05、AC11、AC13、AC12、AC15～AC17、AC19～AC22、AC34。CMV-R21、CMV-AC24、AC35 隨升級重置撤回。
 
 - 範圍變更（#1302，v0.8.0）：T7 原型關卡改由 SHT 新介面承接，刪除兩份舊原型 — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)
+- 規格澄清（#1302）：v0.8.0 對照補列不適用、角色與更正原因驗收；結果更正後端由 SHT T10 承接，畫面由 T33 承接。
