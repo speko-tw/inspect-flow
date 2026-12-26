@@ -305,27 +305,57 @@ export function report(options = {}) {
     writeFileSync(baselineFile, JSON.stringify(legacyCounts, null, 2) + '\n')
     console.log(`已更新舊詞基準：${Object.keys(legacyCounts).length} 檔。`)
   }
-  const exceeded = compareLegacy(legacyCounts)
+  /** @type {string[]} */
+  let exceeded = []
+  try {
+    exceeded = compareLegacy(legacyCounts)
+  } catch (error) {
+    console.error(/** @type {Error} */ (error).message)
+    process.exitCode = 1
+    return { total, labels, dynamic, quantity, manual, exceeded }
+  }
   for (const line of exceeded) console.log(`新增舊詞：${line}`)
   if (exceeded.length > 0) process.exitCode = 1
   return { total, labels, dynamic, quantity, manual, exceeded }
 }
 
-/** 與基準檔比對：回傳超出基準的檔案說明（空陣列代表沒有新增舊詞）。
- * @param {Record<string, number>} counts @returns {string[]} */
-export function compareLegacy(counts) {
-  /** @type {Record<string, number>} */
-  let baseline = {}
+/** 讀舊詞基準檔：讀不到、不是合法 JSON 或內容不是「檔名 → 數字」都直接報錯，
+ * 不能退成空基準默默放行（工具錯誤要看得見）。
+ * @param {string} [file] @returns {Record<string, number>} */
+export function loadBaseline(file = baselineFile) {
+  /** @type {unknown} */
+  let parsed
   try {
-    baseline = JSON.parse(readFileSync(baselineFile, 'utf8'))
-  } catch {
-    baseline = {}
+    parsed = JSON.parse(readFileSync(file, 'utf8'))
+  } catch (error) {
+    throw new Error(
+      `舊詞基準檔讀不到或不是合法 JSON：${file}（${/** @type {Error} */ (error).message}）`,
+      { cause: error },
+    )
   }
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    Array.isArray(parsed) ||
+    Object.values(parsed).some(
+      (value) => typeof value !== 'number' || !Number.isInteger(value),
+    )
+  ) {
+    throw new Error(`舊詞基準檔格式不對（須為 檔名 → 整數）：${file}`)
+  }
+  return /** @type {Record<string, number>} */ (parsed)
+}
+
+/** 與基準檔比對：回傳超出基準的檔案說明（空陣列代表沒有新增舊詞）。
+ * @param {Record<string, number>} counts @param {string} [file]
+ * @returns {string[]} */
+export function compareLegacy(counts, file = baselineFile) {
+  const baseline = loadBaseline(file)
   return Object.entries(counts)
-    .filter(([file, count]) => count > (baseline[file] ?? 0))
+    .filter(([name, count]) => count > (baseline[name] ?? 0))
     .map(
-      ([file, count]) =>
-        `${file} 有 ${count} 處舊詞，基準為 ${baseline[file] ?? 0}；` +
+      ([name, count]) =>
+        `${name} 有 ${count} 處舊詞，基準為 ${baseline[name] ?? 0}；` +
         '請改用共用詞庫（src/terms.ts 的 BUTTON_COPY）。',
     )
 }

@@ -190,6 +190,8 @@ export interface ReportDetail extends ReportRecord {
     nonconforming: number
   }
   can_issue?: boolean
+  can_revise?: boolean
+  issue_requires_named_account?: boolean
   can_read_history?: boolean
   managers?: string[]
   text_fields: Record<string, string>

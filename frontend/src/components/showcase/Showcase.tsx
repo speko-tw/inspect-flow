@@ -581,7 +581,10 @@ function Bars() {
  */
 function Principles() {
   const [scope, setScope] = useState('mine')
-  const [zones, setZones] = useState<string[]>(['2F 東區', '4F 機房'])
+  const [zones, setZones] = useState<string[]>([
+    '2F 東區',
+    '示範位置'.repeat(10),
+  ])
   const [confirming, setConfirming] = useState(true)
   return (
     <Group
@@ -612,6 +615,7 @@ function Principles() {
             '4F 屋頂',
             '5F 機房',
             '跨區／整棟',
+            '示範位置'.repeat(10),
           ].map((name) => ({ value: name, label: name }))}
         />
       </State>

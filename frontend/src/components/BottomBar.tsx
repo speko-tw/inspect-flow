@@ -5,11 +5,37 @@ import {
   useId,
   useLayoutEffect,
   useRef,
+  useSyncExternalStore,
   type HTMLAttributes,
   type ReactNode,
 } from 'react'
 import { keepTogether } from './NoBreak'
 import './patterns.css'
+
+const DESKTOP = '(min-width: 40.0625rem)'
+
+function subscribeDesktop(callback: () => void) {
+  if (typeof window.matchMedia !== 'function') return () => {}
+  const query = window.matchMedia(DESKTOP)
+  query.addEventListener('change', callback)
+  return () => query.removeEventListener('change', callback)
+}
+
+function isDesktop() {
+  return (
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia(DESKTOP).matches
+  )
+}
+
+/** 把 Fragment 攤平成一串元素（供直排時反轉順序）。 */
+function flatten(children: ReactNode): ReactNode[] {
+  return Children.toArray(children).flatMap((child) =>
+    isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment
+      ? flatten(child.props.children)
+      : [child],
+  )
+}
 
 /** 把 Fragment 攤平再數：呼叫端常把兩三顆按鈕包在 `<>` 裡傳進來。 */
 function countActions(children: ReactNode): number {
@@ -53,7 +79,8 @@ export function emptySpaceBelow(element: HTMLElement): number {
  * 手機最多兩個操作（UDS-R23、R24），退出由頁首的返回承擔；`stacked` 是電腦的
  * 側欄版（垂直排列、不 sticky），這時才可以多一個只在電腦出現的操作
  * （`desktopOnly`，例：［取消］），總共三個。DOM 順序是［退出類］［主要鈕］，橫排時就是視覺順序；
- * 直向排列時共用樣式把順序反轉，主要鈕在最上面。`note` 是列上方的一行說明（張數、停用原因），以
+ * 直向排列（電腦側欄版）時元件依視窗寬度反轉 DOM 順序，主要鈕在最上面、Tab 先到，
+ * 視覺與鍵盤順序一致；不用 CSS 反轉、不用正 tabindex。`note` 是列上方的一行說明（張數、停用原因），以
  * `aria-describedby` 關聯整組（UDS-R27）；列內的停用鈕可另用 `noteId` 指向同一段文字。
  */
 export function BottomBar({
@@ -82,6 +109,14 @@ export function BottomBar({
   const generatedNoteId = useId()
   const resolvedNoteId = noteId ?? generatedNoteId
   const count = countActions(children)
+  // 電腦側欄版是直排、主要鈕在最上面：DOM 順序要跟視覺順序一致（Tab 才會先到
+  // 最上面的主要鈕），所以直排時反轉順序；手機是橫排，維持［退出］［主要］。
+  const desktop = useSyncExternalStore(
+    subscribeDesktop,
+    isDesktop,
+    () => false,
+  )
+  const verticalOrder = stacked && desktop
   // 呼叫端的配置錯誤應在開發期提示，不讓正式作答流程整頁中斷。
   if (import.meta.env.DEV && count > 2)
     console.error('BottomBar 手機至多提供兩個操作（取消請用頁首返回）')
@@ -152,10 +187,21 @@ export function BottomBar({
           {keepTogether(note)}
         </p>
       ) : null}
-      {desktopOnly ? (
-        <div className="bottom-bar-desktop-only">{desktopOnly}</div>
-      ) : null}
-      {children}
+      {verticalOrder ? (
+        <>
+          {flatten(children).toReversed()}
+          {desktopOnly ? (
+            <div className="bottom-bar-desktop-only">{desktopOnly}</div>
+          ) : null}
+        </>
+      ) : (
+        <>
+          {desktopOnly ? (
+            <div className="bottom-bar-desktop-only">{desktopOnly}</div>
+          ) : null}
+          {children}
+        </>
+      )}
     </div>
   )
 }
