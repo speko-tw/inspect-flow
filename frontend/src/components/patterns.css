@@ -456,17 +456,14 @@ a.item-name,
     text-align: end;
   }
   /* 側欄版：動作垂直排列、每顆全寬；直向排列時**主要在最上面**、退出類在最下面
-     （UDS-R24）。DOM 仍是［退出類］［主要］，用 column-reverse 反轉視覺順序，
-     頁面不必自己寫 order；說明行固定在最上面。 */
+     （UDS-R24）。順序由 BottomBar 的 DOM 決定（電腦直排時元件反轉 DOM），視覺與
+     Tab 順序一致，頁面不必寫 order；說明行在最上面。 */
   .bottom-bar[data-stacked] {
     display: flex;
-    flex-direction: column-reverse;
+    flex-direction: column;
     justify-content: flex-end;
     gap: var(--space-2);
     padding: var(--space-4);
-  }
-  .bottom-bar[data-stacked] > .bottom-bar-note {
-    order: 9;
   }
   .bottom-bar[data-stacked] > .bottom-bar-note {
     text-align: start;

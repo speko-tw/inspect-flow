@@ -1233,7 +1233,7 @@ describe('#1305 shared clarity rules', () => {
 
   it('stacked bottom bar puts the primary action on top', () => {
     expect(patterns).toMatch(
-      /\.bottom-bar\[data-stacked\] \{[^}]*flex-direction: column-reverse/s,
+      /\.bottom-bar\[data-stacked\] \{[^}]*flex-direction: column\b/s,
     )
   })
 })

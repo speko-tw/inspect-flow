@@ -723,6 +723,18 @@ a.matrixChip:focus-visible {
   font-weight: 700;
 }
 
+.chipScroll.chipWrap .chip {
+  /* 長名稱（40 字）不撐破整頁：單顆最寬是容器寬，標籤自然換行、完整保留；
+     高度隨行數長高，最低仍是 44。 */
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  padding-block: var(--space-2);
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
 .chipScroll .chip:focus-visible {
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;
