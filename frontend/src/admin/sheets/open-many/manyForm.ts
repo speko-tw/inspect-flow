@@ -19,6 +19,12 @@ export type ManyRow = {
   received_qty_unit: string
   /** 位置選單是否在該列下方展開。 */
   open: boolean
+  /** 預定完成日（貼上的第 4 欄）；空字串沿用共用設定。 */
+  due_date: string
+  /** 位置補充（貼上的第 7 欄）。 */
+  location_text: string
+  /** 貼上的批次名稱在專案內找不到：送出前先建立，再換成 id 放進 tag。 */
+  new_batch: string
   /** 手機：填好並離開後收成一行；點一下展開。電腦不收合。 */
   collapsed: boolean
   /** 手機：「其他設定」（派給、檢查表、批次）是否展開。 */
@@ -38,6 +44,9 @@ export function blankRow(): ManyRow {
     qty: {},
     received_qty_unit: '',
     open: false,
+    due_date: '',
+    location_text: '',
+    new_batch: '',
     collapsed: false,
     more: false,
   }
@@ -49,6 +58,9 @@ export function isFilled(row: ManyRow): boolean {
     row.name.trim() ||
     row.zone_ids.length ||
     row.tag.trim() ||
+    row.new_batch.trim() ||
+    row.due_date ||
+    row.location_text.trim() ||
     row.assignee_id ||
     row.checklist_id ||
     Object.values(row.qty).some((value) => value.trim()) ||
@@ -96,6 +108,8 @@ export function rowForm(shared: OpenForm, row: ManyRow): OpenForm {
     name: row.name,
     checklist_id: row.checklist_id ?? shared.checklist_id,
     assignee_id: row.assignee_id ?? shared.assignee_id,
+    due_date: row.due_date || shared.due_date,
+    location_text: row.location_text.trim() || undefined,
     batch_id: !intake && row.tag ? row.tag : null,
     delivery_no: intake ? row.tag.trim() || null : null,
     received_qty_unit: intake ? row.received_qty_unit : null,
@@ -109,6 +123,12 @@ export function rowForm(shared: OpenForm, row: ManyRow): OpenForm {
 
 export function toOpenRows(shared: OpenForm, rows: ManyRow[]): OpenRow[] {
   return rows.filter(isFilled).map((row) => openRow(rowForm(shared, row)))
+}
+
+/** 位置摘要：最多列兩個名稱，其餘寫「等 N 處」，不被截掉（張數一定看得到）。 */
+export function zoneSummary(names: string[]): string {
+  if (names.length <= 2) return names.join('、')
+  return `${names.slice(0, 2).join('、')} 等 ${names.length} 處`
 }
 
 export type RowErrors = Record<string, string>

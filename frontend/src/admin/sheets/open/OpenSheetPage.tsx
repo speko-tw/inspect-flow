@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router'
 import { BackLink } from '../../../layout/BackLink'
 import { BUTTON_COPY } from '../../../terms'
 import {
@@ -127,9 +133,13 @@ function OpenSheetForm({
   const formRestored = useRef(false)
   // 就地新增位置的輸入不在主表單裡，併入同一個離頁保護。
   const [zoneDirty, setZoneDirty] = useState(false)
+  // 切到「一次多張」時內容跟著帶過去，不跳離頁提醒。
+  const [switching, setSwitching] = useState(false)
   const guard = useUnsavedNavigationGuard(
-    (data.dirty || zoneDirty) && !result && !data.loading,
+    (data.dirty || zoneDirty) && !result && !data.loading && !switching,
   )
+  const location = useLocation()
+  const carried = useRef(false)
   const [dialog, setDialog] = useState<'zone' | 'template' | null>(null)
   const [enterOtherSystem, setEnterOtherSystem] = useState(false)
   const [undone, setUndone] = useState(false)
@@ -165,6 +175,22 @@ function OpenSheetForm({
     formRestored.current = true
     setForm(saved.form)
   }, [saved, data.loading, setForm])
+
+  // 從一次多張切過來：把第 1 張的內容放回表單。
+  useEffect(() => {
+    const carry = (location.state as { carry?: OpenForm } | null)?.carry
+    if (!carry || carried.current || data.loading || saved) return
+    carried.current = true
+    setForm({ ...carry, from_task_id: undefined })
+  }, [location.state, data.loading, saved, setForm])
+  useEffect(() => {
+    if (!switching) return
+    navigate(`/projects/${projectId}/sheets/new/many`, {
+      state: { carry: form },
+    })
+    // 只在按下切換的那一刻執行。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [switching])
 
   useEffect(() => {
     if (!focusRequest) return
@@ -279,8 +305,7 @@ function OpenSheetForm({
             { value: 'many', label: '一次多張' },
           ]}
           onChange={(value) => {
-            if (value === 'many')
-              navigate(`/projects/${projectId}/sheets/new/many`)
+            if (value === 'many') setSwitching(true)
           }}
         />
       </div>

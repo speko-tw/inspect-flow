@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import {
   BottomBar,
   Button,
@@ -35,10 +35,17 @@ import {
 } from '../open/openForm'
 import { useOpenSheet } from '../open/useOpenSheet'
 import { useOpenSubmission } from '../open/useOpenSubmission'
+import { sheetsApi, batchesApi, type DuplicateMatch } from '../../../sheets'
+import { ConfirmBox } from '../../../ui/ConfirmBox'
+import { ManyPaste } from './ManyPaste'
 import { ManyRows } from './ManyRows'
 import {
   blankRow,
+  effectiveZones,
+  zoneList as zoneListOf,
   isFilled,
+  NO_ZONE,
+  rowForm,
   sheetsOf,
   toOpenRows,
   sharedZoneIds,
@@ -114,6 +121,21 @@ function OpenManyForm({
   const [undone, setUndone] = useState(false)
   const [dialog, setDialog] = useState<'template' | null>(null)
   const [sharedZonesOpen, setSharedZonesOpen] = useState(false)
+  const location = useLocation()
+  const [pasteUndo, setPasteUndo] = useState<{
+    rows: ManyRow[]
+    count: number
+  } | null>(null)
+  const [duplicates, setDuplicates] = useState<{
+    key: string
+    byRow: Record<string, DuplicateMatch[]>
+    error: boolean
+  }>({ key: '', byRow: {}, error: false })
+  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set())
+  const [creatingBatches, setCreatingBatches] = useState(false)
+  const [switching, setSwitching] = useState(false)
+  const [confirmSwitch, setConfirmSwitch] = useState(false)
+  const carried = useRef(false)
 
   const back = `/projects/${projectId}/sheets`
   const filled = useMemo(() => rows.filter(isFilled), [rows])
@@ -123,7 +145,9 @@ function OpenManyForm({
     filled.map((row) => row.name.trim().toLowerCase().replace(/\s+/g, '')),
   ).size
   const dirty = data.dirty || filled.length > 0
-  const guard = useUnsavedNavigationGuard(dirty && !result && !data.loading)
+  const guard = useUnsavedNavigationGuard(
+    dirty && !result && !data.loading && !switching,
+  )
 
   // 重新整理後接續未確認的送出：把當時的共用設定與各列放回（唯讀）。
   useEffect(() => {
@@ -170,9 +194,132 @@ function OpenManyForm({
     }))
   }
 
-  function changeRows(update: (previous: ManyRow[]) => ManyRow[]) {
-    setRows((previous) => withTrailingBlank(update(previous)))
+  const changeRows = useCallback(
+    (update: (previous: ManyRow[]) => ManyRow[]) =>
+      setRows((previous) => withTrailingBlank(update(previous))),
+    [],
+  )
+  const lists = useMemo(
+    () => ({
+      zones: data.zones,
+      batches: data.batches,
+      assignees: data.assignees,
+      checklists: data.checklists,
+    }),
+    [data.zones, data.batches, data.assignees, data.checklists],
+  )
+  const pasteCtx = useMemo(
+    () => ({
+      type: shared.inspection_type,
+      zones: data.zones,
+      batches: data.batches,
+      sharedZoneCount: sharedZoneIds(shared).length,
+      existingSheets: total,
+    }),
+    [shared, data.zones, data.batches, total],
+  )
+
+  // 從單張頁切過來：把單張填的內容放進共用設定與第 1 列。
+  useEffect(() => {
+    const carry = (location.state as { carry?: OpenForm } | null)?.carry
+    if (!carry || carried.current || data.loading || saved) return
+    carried.current = true
+    const intake = carry.inspection_type === 'INTAKE'
+    const row = blankRow()
+    row.name = carry.name
+    row.zone_ids = carry.locations
+      .map((item) => item.zone_id)
+      .filter((id): id is string => Boolean(id))
+    row.tag = intake ? (carry.delivery_no ?? '') : (carry.batch_id ?? '')
+    row.received_qty_unit = carry.received_qty_unit ?? ''
+    row.location_text = carry.location_text ?? ''
+    carry.locations.forEach((item) => {
+      if (item.received_qty)
+        row.qty[item.zone_id ?? NO_ZONE] = item.received_qty
+    })
+    setShared({
+      ...carry,
+      name: '',
+      locations: [],
+      delivery_no: null,
+      batch_id: null,
+      received_qty_unit: null,
+      location_text: undefined,
+      from_task_id: undefined,
+    })
+    setRows(withTrailingBlank([row]))
+  }, [location.state, data.loading, saved, setShared])
+
+  // 逐列重複提醒（只提醒，不擋送出）：名稱加有效位置，停手 0.6 秒後問伺服器。
+  const probeKey = JSON.stringify(
+    filled.map((row) => [
+      row.id,
+      row.name.trim(),
+      effectiveZones(shared, row),
+    ]),
+  )
+  useEffect(() => {
+    let active = true
+    const probes: { rowId: string; name: string; zone_id: string | null }[] =
+      []
+    for (const row of filled) {
+      if (!row.name.trim()) continue
+      for (const zoneId of zoneListOf(shared, row))
+        probes.push({ rowId: row.id, name: row.name.trim(), zone_id: zoneId })
+    }
+    if (!probes.length || probes.length > 50 || result) return
+    const timer = setTimeout(() => {
+      sheetsApi
+        .checkDuplicates(projectId, {
+          items: probes.map(({ name, zone_id }) => ({ name, zone_id })),
+        })
+        .then((response) => {
+          if (!active) return
+          const byRow: Record<string, DuplicateMatch[]> = {}
+          response.items.forEach((item) => {
+            const rowId = probes[item.index]?.rowId
+            if (!rowId) return
+            const seen = byRow[rowId] ?? []
+            for (const match of item.matches)
+              if (!seen.some((other) => other.id === match.id))
+                seen.push(match)
+            if (seen.length) byRow[rowId] = seen
+          })
+          setDuplicates({ key: probeKey, byRow, error: false })
+        })
+        .catch(() => {
+          if (active) setDuplicates({ key: probeKey, byRow: {}, error: true })
+        })
+    }, 600)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [probeKey, projectId, result])
+  const visibleDuplicates = useMemo(() => {
+    if (duplicates.key !== probeKey) return {}
+    return Object.fromEntries(
+      Object.entries(duplicates.byRow).filter(([id]) => !dismissed.has(id)),
+    )
+  }, [duplicates, probeKey, dismissed])
+  const dismissDuplicate = useCallback(
+    (id: string) => setDismissed((previous) => new Set(previous).add(id)),
+    [],
+  )
+
+  function switchToOne() {
+    setSwitching(true)
   }
+  useEffect(() => {
+    if (!switching) return
+    const first = rows.find(isFilled)
+    navigate(`/projects/${projectId}/sheets/new`, {
+      state: { carry: first ? rowForm(shared, first) : shared },
+    })
+    // 只在按下切換的那一刻執行。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [switching])
 
   async function submit(mode: 'DRAFT' | 'DISPATCH') {
     const problems = validateMany(shared, rows, mode === 'DISPATCH')
@@ -198,9 +345,42 @@ function OpenManyForm({
       return
     }
     setLocalMessage('')
+    // 貼上帶來的新批次名稱：先建立，再用 id 開單；開單失敗時批次保留（只是標籤）。
+    let sendRows = rows
+    const names = [
+      ...new Set(
+        rows
+          .filter(isFilled)
+          .map((row) => row.new_batch.trim())
+          .filter(Boolean),
+      ),
+    ]
+    if (names.length) {
+      setCreatingBatches(true)
+      try {
+        const created: Record<string, string> = {}
+        for (const name of names) {
+          const batch = await batchesApi.create(projectId, { name })
+          created[name] = batch.id
+          data.setBatches((previous) => [...previous, batch])
+        }
+        sendRows = rows.map((row) =>
+          row.new_batch && created[row.new_batch.trim()]
+            ? { ...row, tag: created[row.new_batch.trim()], new_batch: '' }
+            : row,
+        )
+        setRows(sendRows)
+      } catch {
+        setLocalMessage('新增批次失敗，請再試一次。')
+        submission.requestFocus()
+        return
+      } finally {
+        setCreatingBatches(false)
+      }
+    }
     await submission.submit(
-      { mode, rows: toOpenRows(shared, rows) },
-      { shared, rows },
+      { mode, rows: toOpenRows(shared, sendRows) },
+      { shared, rows: sendRows },
     )
   }
 
@@ -258,7 +438,10 @@ function OpenManyForm({
             { value: 'many', label: '一次多張' },
           ]}
           onChange={(value) => {
-            if (value === 'one') navigate(`/projects/${projectId}/sheets/new`)
+            if (value !== 'one') return
+            // 一張只能帶一張：填了多列要先說明，不默默丟掉。
+            if (filled.length > 1) setConfirmSwitch(true)
+            else switchToOne()
           }}
         />
       </div>
@@ -282,7 +465,7 @@ function OpenManyForm({
           {`沒有建立任何一張單：${message}你填的內容還在`}
         </Notice>
       )}
-      <fieldset disabled={busy} className={styles.form}>
+      <fieldset disabled={busy || creatingBatches} className={styles.form}>
         <legend className="visually-hidden">開單資料</legend>
         <fieldset className={styles.contents} disabled={unknown}>
           <Card className={styles.card}>
@@ -362,8 +545,9 @@ function OpenManyForm({
                       (id) => data.zones.find((zone) => zone.id === id)?.name,
                     )
                     .filter(Boolean)
-                    .join('、') || '選位置（列內可另選）'}
+                    .join('、') || '選位置'}
                 </Button>
+                <span className="field-hint">列內可另選</span>
               </div>
               {shared.inspection_type === 'INTAKE' && (
                 <Field id="many-arrival_date" label="進場日（選填）">
@@ -461,11 +645,44 @@ function OpenManyForm({
           </Card>
           <Card className={styles.card}>
             <h2 className="section-title">{lockable('要開的單')}</h2>
+            <ManyPaste
+              ctx={pasteCtx}
+              onApply={(pasted) => {
+                setPasteUndo({ rows, count: pasted.length })
+                changeRows((previous) => [
+                  ...previous.filter(isFilled),
+                  ...pasted,
+                ])
+              }}
+            />
+            {pasteUndo && (
+              <Notice variant="info" autoReveal={false}>
+                已帶入 {pasteUndo.count} 列。貼錯了可以整批復原。
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    setRows(withTrailingBlank(pasteUndo.rows))
+                    setPasteUndo(null)
+                  }}
+                >
+                  復原貼上
+                </Button>
+              </Notice>
+            )}
+            {duplicates.key === probeKey && duplicates.error && (
+              <Notice variant="warning" autoReveal={false}>
+                沒辦法確認有沒有重複，請先到清單看看有沒有同名的單。仍可繼續建立。
+              </Notice>
+            )}
             <ManyRows
               rows={rows}
               shared={shared}
-              data={data}
+              lists={lists}
+              projectId={projectId}
               errors={rowErrors}
+              duplicates={visibleDuplicates}
+              onDismissDuplicate={dismissDuplicate}
               listError={sharedErrors.rows}
               onChange={changeRows}
             />
@@ -474,6 +691,7 @@ function OpenManyForm({
       </fieldset>
       <BottomBar
         aria-label="送出操作"
+        desktopSticky
         note={
           unplaced.length
             ? unplaced.join(' ')
@@ -522,6 +740,24 @@ function OpenManyForm({
             setRows(initialRows())
           }}
         />
+      )}
+      {confirmSwitch && (
+        <ConfirmBox
+          title="一張只能帶第 1 張"
+          role="dialog"
+          confirmLabel="只帶第 1 張過去"
+          onCancel={() => setConfirmSwitch(false)}
+          onConfirm={() => {
+            setConfirmSwitch(false)
+            switchToOne()
+          }}
+        >
+          <p>
+            你填了 {filled.length} 列，切到「一張」只會帶第 1
+            張過去，其餘不會保留。
+          </p>
+          <p>要全部留著，請按取消，繼續在這頁開。</p>
+        </ConfirmBox>
       )}
       <UnsavedLeaveBox guard={guard} />
       {dialog === 'template' && (
