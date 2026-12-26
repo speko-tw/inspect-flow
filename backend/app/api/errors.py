@@ -441,6 +441,18 @@ class ErrorCode(DescribedStrEnum):
         "evidence.photo_deleted",
         "A deleted photo cannot be replayed with the same idempotency key.",
     )
+    INSPECTION_BATCH_NAME_CONFLICT = (
+        "inspection_batch.name_conflict",
+        "已有相同名稱的批次。",
+    )
+    INSPECTION_BATCH_IN_USE = (
+        "inspection_batch.in_use",
+        "批次仍有查驗單使用，無法刪除。",
+    )
+    INSPECTION_TASK_UNDO_BLOCKED = (
+        "inspection_task.undo_blocked",
+        "部分查驗單無法復原，整批保留。",
+    )
     INSPECTION_TASK_NOT_FOUND = (
         "inspection_task.not_found",
         "The inspection task was not found.",

@@ -232,6 +232,34 @@
         "after.photo_count"
       ],
       "conditions": []
+    },
+    {
+      "event_type": "inspection_batch.created",
+      "entity_type": "inspection_batch",
+      "description": "新增批次",
+      "fields": [
+        "after.name"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "inspection_batch.updated",
+      "entity_type": "inspection_batch",
+      "description": "批次改名",
+      "fields": [
+        "before.name",
+        "after.name"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "inspection_batch.deleted",
+      "entity_type": "inspection_batch",
+      "description": "刪除批次",
+      "fields": [
+        "before.name"
+      ],
+      "conditions": []
     }
   ]
 }

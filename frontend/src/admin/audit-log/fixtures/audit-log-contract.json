@@ -21,7 +21,10 @@
     "id",
     "project_id"
   ],
-  "audit_page_keys": ["items", "next_cursor"],
+  "audit_page_keys": [
+    "items",
+    "next_cursor"
+  ],
   "operator_item_keys": [
     "actor_id",
     "actor_snapshot",
@@ -30,8 +33,14 @@
     "last_at",
     "username"
   ],
-  "operator_page_keys": ["items", "next_cursor"],
+  "operator_page_keys": [
+    "items",
+    "next_cursor"
+  ],
   "event_types": [
+    "inspection_batch.created",
+    "inspection_batch.updated",
+    "inspection_batch.deleted",
     "inspection_task.created",
     "inspection_task.dispatched",
     "inspection_task.assigned",

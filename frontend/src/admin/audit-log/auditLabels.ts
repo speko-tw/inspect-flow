@@ -7,6 +7,9 @@ import type { AuditLogEntry } from './api'
  * 不會露出英文事件碼。
  */
 const EVENT_LABELS: Record<string, string> = {
+  'inspection_batch.created': '新增批次',
+  'inspection_batch.updated': '修改批次',
+  'inspection_batch.deleted': '刪除批次',
   'inspection_task.created': '開立查驗單',
   'inspection_task.dispatched': '派出查驗單',
   'inspection_task.assigned': '指派查驗單',
