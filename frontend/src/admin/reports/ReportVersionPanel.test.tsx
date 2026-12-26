@@ -141,7 +141,7 @@ it('正式版有新版編輯中時保留正式下載並可開啟更正草稿', (
     ...detail,
     status: 'ISSUED',
     working,
-    issued_downloads: { pdf: '/issued.pdf' },
+    issued_downloads: { docx: null, pdf: '/issued.pdf' },
   })
   expect(screen.getByText('正在更正')).toBeVisible()
   expect(screen.getByText(/新版編輯中：版次 A，待核發/)).toBeVisible()
@@ -170,7 +170,7 @@ it.each([
     { sent_on: '2026-12-20', paper_returned_on: '2026-12-23' },
     /業主退回紙本（2026-12-23）.*新版會進到下一個版次字母/,
   ],
-  [{}, /現行核發版，可下載正式檔交付業主/],
+  [{}, /這是現行核發版.*PDF 查看或列印/],
 ] as const)('已核發唯讀狀態句符合新舊契約', (fields, expected) => {
   show({ ...detail, status: 'ISSUED', ...fields } as api.ReportDetail)
   expect(screen.getByText(expected)).toBeVisible()
@@ -287,6 +287,17 @@ it('#1295：查閱人員看核發版，說明寫怎麼看，不叫他請業主�
   // 查核人員以上負責送出，下一步說明不變。
   show(issued)
   expect(screen.getByText(/列印 → 請業主簽名/)).toBeVisible()
+})
+it('新契約查閱人員保留已送出的正式狀態', () => {
+  show({
+    ...detail,
+    status: 'ISSUED',
+    can_issue: false,
+    can_read_history: false,
+    sent_on: '2026-12-20T01:00:00Z',
+  } as api.ReportDetail)
+  expect(screen.getByText(/已送出（2026-12-20T01:00:00Z）/)).toBeVisible()
+  expect(screen.queryByText(/現行核發版，可以下載 PDF/)).toBeNull()
 })
 it('現行核發版的說明是兩個段落，ⓘ 只出現在第一段', () => {
   show({

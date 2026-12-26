@@ -143,7 +143,9 @@ export function ReportDetailView({
           <span className="report-identity-token">
             {detail.document_number}
           </span>{' '}
-          <span className="report-identity-token">版次 {detail.letter}</span>
+          <span className="report-identity-token">
+            版次 {api.reportLetter(detail)}
+          </span>
         </p>
         {detail.template_name && <p>使用樣板：{templateLabel(detail)}</p>}
         {(archived || (!canGenerate && !formal)) && (

@@ -146,7 +146,9 @@ export interface ReportRecord {
   status: string
   document_number: string
   revision: number
-  letter: string
+  letter?: string
+  /** 舊版 API 使用 revision_label；讀取時由 adapter 正規化為 letter。 */
+  revision_label?: string | null
   lifecycle?: ReportLifecycle
   preview_stale: boolean
   last_attempt: ReportAttempt | null
@@ -189,6 +191,13 @@ function normalizeReportRecord(record: LegacyReportRecord): ReportRecord {
     has_working_revision: record.working ? true : record.has_working_revision,
     lifecycle: lifecycleFromLegacy(record),
   }
+}
+
+/** 讀取新舊 API 版次字母；正規化 GET 通常已提供 letter。 */
+export function reportLetter(
+  record: Pick<ReportRecord, 'letter' | 'revision_label'>,
+): string {
+  return record.letter ?? record.revision_label ?? ''
 }
 
 /** 已存勾選與目前查核資料的落差；blocking 的會擋下產生。 */
@@ -476,6 +485,7 @@ export interface ReportVersion {
   status: string
   issued_by_name: string | null
   issued_at: string | null
+  sent_on?: string | null
   revision_note: string | null
   file_names?: { docx: string | null; pdf: string | null } | null
 }

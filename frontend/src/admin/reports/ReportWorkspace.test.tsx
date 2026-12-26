@@ -155,7 +155,7 @@ async function openForm() {
 it('從列表繼續草稿，修改只影響報告並以期望版次儲存', async () => {
   render(page())
   fireEvent.click(await screen.findByRole('link', { name: detail.name! }))
-  fireEvent.click(await screen.findByRole('button', { name: '修改報告表單' }))
+  fireEvent.click(await screen.findByRole('button', { name: '繼續填寫' }))
   const field = await screen.findByRole('textbox', { name: '工程名稱' })
   fireEvent.change(field, { target: { value: '契約上的工程名稱' } })
   expect(screen.getByText(/每份報告都要這樣印/)).toBeInTheDocument()

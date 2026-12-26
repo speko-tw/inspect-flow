@@ -9,6 +9,7 @@ import { reportStatusPresentation } from './format'
 import {
   fetchReportEvents,
   getReport,
+  reportLetter,
   reportHistory,
   voidReportEvent,
   previewDownloadUrl,
@@ -384,7 +385,7 @@ export default function ReportHistoryPage() {
   const currentLetter =
     report?.current_revision_label ??
     report?.numbering?.letter ??
-    report?.letter
+    (report ? reportLetter(report) : undefined)
   const summaryTime = report?.sent_on || report?.issued_at
   const statusPresentation = report ? reportStatusPresentation(report) : null
 
@@ -418,8 +419,8 @@ export default function ReportHistoryPage() {
             <div>
               <dt>送出次數</dt>
               <dd>
-                {(report.numbering?.send_no ?? report.send_no)
-                  ? `第 ${report.numbering?.send_no ?? report.send_no} 次送出`
+                {(report?.numbering?.send_no ?? report?.send_no)
+                  ? `第 ${report?.numbering?.send_no ?? report?.send_no} 次送出`
                   : '還沒送出'}
               </dd>
             </div>
@@ -441,9 +442,10 @@ export default function ReportHistoryPage() {
               </dd>
             </div>
           </dl>
-          {report.has_working_revision && (
+          {report?.has_working_revision && (
             <p className="report-history-working">
-              新版編輯中：版次 {report.working?.letter ?? report.letter}
+              新版編輯中：版次{' '}
+              {report?.working?.letter ?? (report && reportLetter(report))}
               ，待核發
             </p>
           )}

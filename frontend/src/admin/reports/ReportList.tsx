@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 
 import { Badge } from '../../ui/Badge'
 import { Notice } from '../../ui/Notice'
-import type { ReportRecord } from './api'
+import { reportLetter, type ReportRecord } from './api'
 import { ARCHIVED_MESSAGE } from './errors'
 import { formatContent, formatTime, reportStatusPresentation } from './format'
 
@@ -93,7 +93,7 @@ export function ReportList({
                       {record.name ?? record.document_number}
                     </Link>
                     <p>
-                      {record.document_number}｜版次 {record.letter}
+                      {record.document_number}｜版次 {reportLetter(record)}
                       {record.send_no ? `｜第 ${record.send_no} 次送出` : ''}
                     </p>
                     {record.sent_on && (

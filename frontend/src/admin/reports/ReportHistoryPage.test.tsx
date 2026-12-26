@@ -9,6 +9,7 @@ import {
   getReport,
   reportHistory,
   voidReportEvent,
+  type ReportEvent,
 } from './api'
 import ReportHistoryPage from './ReportHistoryPage'
 import contract from './fixtures/report-v2-contract.json'
@@ -101,7 +102,11 @@ describe('ReportHistoryPage', () => {
       expect(screen.getByText('第 2 次送出')).toBeInTheDocument()
       expect(screen.getByText('時間皆為台北時間')).toBeInTheDocument()
       expect(screen.getAllByText('時間皆為台北時間')).toHaveLength(1)
-      expect(screen.getByText('2026/12/01 08:00')).toBeInTheDocument()
+      const eventTime = document.querySelector('time[datetime^="2026-12-01"]')
+      expect(eventTime).toBeVisible()
+      expect(eventTime).toHaveTextContent('12/01 08:00')
+      expect(eventTime?.getAttribute('title')).toContain('2026/12/01')
+      expect(eventTime?.getAttribute('title')).toContain('08:00')
       expect(fetchReportEvents).toHaveBeenNthCalledWith(1, 'p1', 'r1', {
         audience: 'EXTERNAL',
       })
@@ -189,7 +194,11 @@ describe('ReportHistoryPage', () => {
     expect(screen.getByText('現行版次')).toBeInTheDocument()
     expect(screen.getByText('業主不接受，待補件')).toHaveClass('badge-warning')
     expect(screen.getByText('第 2 次送出')).toBeInTheDocument()
-    expect(screen.getByText('2026/12/22 09:30')).toBeInTheDocument()
+    const summaryTime = document.querySelector('time[datetime^="2026-12-22"]')
+    expect(summaryTime).toBeVisible()
+    expect(summaryTime).toHaveTextContent('12/22 09:30')
+    expect(summaryTime?.getAttribute('title')).toContain('2026/12/22')
+    expect(summaryTime?.getAttribute('title')).toContain('09:30')
     expect(screen.getByText('新版編輯中：版次 B，待核發')).toBeInTheDocument()
   })
 
@@ -210,13 +219,13 @@ describe('ReportHistoryPage', () => {
               note: '誤登記，尚未送出',
               file: { downloadable: false, name: null },
             },
-          ],
+          ] as ReportEvent[],
           next_cursor: null,
         })
         .mockResolvedValueOnce({
           items: contract.events.items.slice(1),
           next_cursor: null,
-        })
+        } as { items: ReportEvent[]; next_cursor: string | null })
       mount()
       const voidLabel = await screen.findByText('作廢登記')
       expect(

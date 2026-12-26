@@ -27,10 +27,14 @@ import { OmittedNonconforming } from './OmittedNonconforming'
 import './ReportVersionPanel.css'
 
 function formalStatusSentence(detail: api.ReportDetail): string {
-  const letter = detail.numbering?.letter ?? detail.letter
+  const letter = detail.numbering?.letter ?? api.reportLetter(detail)
   if (detail.status === 'SUPERSEDED')
     return '這是已被新版取代的舊版，請查看現行版。'
-  if (!('sent_on' in detail)) return '現行核發版，可下載正式檔交付業主。'
+  if (!('sent_on' in detail)) {
+    if (detail.can_read_history === false)
+      return '這是現行核發版，可以下載 PDF 查看或列印。內容需要更正時，請聯絡專案經理。'
+    return '這是現行核發版。系統不會幫你寄出。下一步：下載 PDF 查看、列印或交付業主。'
+  }
   if (detail.paper_returned_on)
     return `業主退回紙本（${detail.paper_returned_on}）。照業主意見更正，重新進件；新版會進到下一個版次字母。`
   if (detail.owner_response?.kind === 'OWNER_ACCEPTED')
@@ -41,7 +45,11 @@ function formalStatusSentence(detail: api.ReportDetail): string {
       `補件後更正；更正後還是版次 ${letter}。`
     )
   if (detail.sent_on)
-    return `已送出（${detail.sent_on}），等業主回覆接不接受查驗。`
+    return detail.can_read_history === false
+      ? `已送出（${detail.sent_on}），等業主回覆接不接受查驗。需要處理時請聯絡專案經理。`
+      : `已送出（${detail.sent_on}），等業主回覆接不接受查驗。`
+  if (detail.can_read_history === false)
+    return '已核發，還沒送出。需要送出時，請聯絡專案經理。'
   return `已核發，還沒送出。把檔案交給業主後，請登記送出；一般更正後還是版次 ${letter}。`
 }
 
@@ -207,7 +215,7 @@ export function ReportVersionPanel({
           leave.allowNavigation(() =>
             onOpen(
               draft.report_id,
-              `已開啟新版 ${draft.letter}，請確認修訂說明與內容。`,
+              `已開啟新版 ${api.reportLetter(draft)}，請確認修訂說明與內容。`,
             ),
           )
         } else
@@ -492,7 +500,9 @@ export function ReportVersionPanel({
             <strong>正在更正</strong>
             <p>
               新版編輯中：版次{' '}
-              {workingDetail?.letter ?? working?.letter ?? '—'}
+              {(workingDetail && api.reportLetter(workingDetail)) ||
+                working?.letter ||
+                '—'}
               ，待核發。重送之前，業主看到的還是這一份。
             </p>
             {(workingDetail || working) && (
@@ -614,7 +624,9 @@ export function ReportVersionPanel({
               {detail.document_number}
             </span>
             ，
-            <span className="report-identity-token">版次 {detail.letter}</span>
+            <span className="report-identity-token">
+              版次 {api.reportLetter(detail)}
+            </span>
             {detail.send_no && (
               <>
                 {' '}
@@ -695,7 +707,9 @@ export function ReportVersionPanel({
               {detail.document_number}
             </span>
             ，
-            <span className="report-identity-token">版次 {detail.letter}</span>
+            <span className="report-identity-token">
+              版次 {api.reportLetter(detail)}
+            </span>
             {detail.name ? '）。' : '。'}
             新版核發前，原版仍是現行版。
           </p>

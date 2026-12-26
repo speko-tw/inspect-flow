@@ -9,12 +9,12 @@ export function ReportSteps({
   const labels = ['選查驗單', '確認資料', '產生、預覽', '核發', '登記送出']
   const numerals = ['①', '②', '③', '④', '⑤']
   const index = Math.max(0, Math.min(4, step - 1))
+  const mobileLabel =
+    `步驟 ${step}／5\u3000${numerals[index]} ${labels[index]}` +
+    (!manager && index >= 3 ? '（專案經理做）' : '')
   return (
     <nav className="report-progress" aria-label="報告流程">
-      <p className="report-progress__mobile">
-        步驟 {step}／5　{numerals[index]} {labels[index]}
-        {!manager && index >= 3 && '（專案經理做）'}
-      </p>
+      <p className="report-progress__mobile">{mobileLabel}</p>
       <ol className="report-progress__list" aria-label="報告的五個步驟">
         {labels.map((label, itemIndex) => {
           const done = itemIndex + 1 < step
