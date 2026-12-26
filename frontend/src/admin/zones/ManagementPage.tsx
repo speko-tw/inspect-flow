@@ -62,6 +62,7 @@ export default function ManagementPage({
   const lock = useRef(false)
   const [editing, setEditing] = useState<Item | 'new' | null>('new')
   const [name, setName] = useState('')
+  const [filter, setFilter] = useState('all')
   const [floor, setFloor] = useState('')
   const [paste, setPaste] = useState<string | null>(null)
   const [preview, setPreview] = useState(false)
@@ -107,11 +108,7 @@ export default function ManagementPage({
     summary?.project.lifecycle_state === 'ACTIVE' &&
     (batch
       ? permissions.includes('inspection_task.manage')
-      : permissions.includes('project_zone.manage') ||
-        // T1 補齊 summary 的位置權限後移除此 mock 限定適配。
-        (import.meta.env.DEV &&
-          sheetsMockControls() !== null &&
-          permissions.includes('inspection_task.manage')))
+      : permissions.includes('project_zone.manage'))
   const rows =
     paste === null
       ? []
@@ -185,7 +182,9 @@ export default function ManagementPage({
   const controls = (item: Item) => {
     if ('kind' in item && item.kind === 'WHOLE')
       return (
-        <span>內建位置，供跨區或整棟查驗使用，不能改名、停用或刪除。</span>
+        <span className="t20-built-in">
+          內建位置，供跨區或整棟查驗使用，不能改名、停用或刪除。
+        </span>
       )
     if (!canManage) return <span>只能查看</span>
     return (
@@ -261,13 +260,8 @@ export default function ManagementPage({
         <p>
           {batch
             ? '管理開單時使用的批次標籤。'
-            : '管理開單時使用的位置；停用後既有查驗單不受影響。'}
+            : '專案共用位置；停用不影響既有單。'}
         </p>
-        <nav aria-label="管理頁面">
-          <Link to={`/projects/${projectId}/${batch ? 'zones' : 'batches'}`}>
-            {batch ? '位置管理' : '批次管理'}
-          </Link>
-        </nav>
         <UnsavedLeaveBox guard={guard} />
         {!loaded && <p role="status">正在載入{title}…</p>}
         {loaded && !summary && (
@@ -278,6 +272,42 @@ export default function ManagementPage({
             目前只能查看，修改需專案工程師以上權限且專案須為進行中。
           </Notice>
         )}
+        {loaded && (
+          <div className="t20-toolbar">
+            <label className="visually-hidden" htmlFor="t20-filter">
+              顯示位置
+            </label>
+            {!batch && (
+              <select
+                id="t20-filter"
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+              >
+                <option value="all">全部位置</option>
+                <option value="active">使用中</option>
+                <option value="inactive">已停用</option>
+              </select>
+            )}
+            <nav aria-label="管理頁面">
+              <Link
+                to={`/projects/${projectId}/${batch ? 'zones' : 'batches'}`}
+              >
+                {batch ? '位置管理' : '批次管理'}
+              </Link>
+            </nav>
+            {canManage && (
+              <Button
+                disabled={rowLocked}
+                onClick={() => {
+                  start('new')
+                  document.getElementById('t20-name')?.focus()
+                }}
+              >
+                新增{title}
+              </Button>
+            )}
+          </div>
+        )}
         {editing !== null && canManage && (
           <form
             id="t20-edit"
@@ -286,10 +316,7 @@ export default function ManagementPage({
               save()
             }}
           >
-            <h3>
-              {editing === 'new' ? '新增' : '修改'}
-              {title}
-            </h3>
+            {editing !== 'new' && <h3>修改{title}</h3>}
             <fieldset disabled={busy}>
               <FormField id="t20-name" label={`${title}名稱`} required>
                 {(control) => (
@@ -324,7 +351,11 @@ export default function ManagementPage({
         {loaded && summary && (
           <DataTable
             label={`${title}清單`}
-            rows={items}
+            rows={items.filter((item) =>
+              batch || filter === 'all' || !('is_active' in item)
+                ? true
+                : item.is_active === (filter === 'active'),
+            )}
             rowKey={(item) => item.id}
             columns={[
               {
@@ -338,7 +369,6 @@ export default function ManagementPage({
                     {
                       key: 'floor',
                       label: '樓層',
-                      fit: true,
                       className: 't20-floor',
                       card: 'meta' as const,
                       render: (item: Item) =>
@@ -373,7 +403,13 @@ export default function ManagementPage({
               },
             ]}
             emptyState={
-              <p>{batch ? '還沒有批次' : '還沒有位置，新增後開單就選得到'}</p>
+              <p>
+                {batch
+                  ? '還沒有批次'
+                  : filter !== 'all' && items.length > 0
+                    ? '沒有符合篩選的位置，請切換顯示條件。'
+                    : '還沒有位置，新增後開單就選得到'}
+              </p>
             }
           />
         )}

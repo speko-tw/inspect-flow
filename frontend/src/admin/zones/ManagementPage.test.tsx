@@ -17,17 +17,7 @@ let restore: () => void
 beforeEach(() => {
   mock = createMockSheets({ scenario: 'empty' })
   restore = setSheetsTransport(mock.transport)
-  vi.spyOn(summaryApi, 'get').mockImplementation(async (pid) => {
-    const value = await originalSummary(pid)
-    return {
-      ...value,
-      viewer_permission_codes: value.viewer_permission_codes.includes(
-        'inspection_task.manage',
-      )
-        ? [...value.viewer_permission_codes, 'project_zone.manage']
-        : value.viewer_permission_codes,
-    }
-  })
+  vi.spyOn(summaryApi, 'get').mockImplementation(originalSummary)
 })
 afterEach(() => {
   cleanup()
@@ -185,7 +175,10 @@ it('使用中批次不能刪且有可見原因', async () => {
 })
 
 it('正式環境僅task.manage不可管理位置，zone.manage不放行批次', async () => {
-  vi.mocked(summaryApi.get).mockImplementation(originalSummary)
+  vi.mocked(summaryApi.get).mockImplementation(async (pid) => ({
+    ...(await originalSummary(pid)),
+    viewer_permission_codes: ['inspection_task.manage'],
+  }))
   open()
   await screen.findByText(/目前只能查看/)
   expect(screen.queryByRole('button', { name: '儲存位置' })).toBeNull()
@@ -215,4 +208,25 @@ it('刪除未使用批次先確認，取消不寫入，確認後移除', async (
   fireEvent.click(screen.getByRole('button', { name: /^刪除批次$/ }))
   await screen.findByText('批次已刪除。')
   expect(mock.controls.world().batches).toHaveLength(0)
+})
+
+it('篩選位置只改顯示，不寫入資料；新增入口保留同頁輸入', async () => {
+  const zone = await zonesApi.create(PROJECT_ID, { name: 'DEMO停用位置' })
+  await zonesApi.update(PROJECT_ID, zone.id, { is_active: false })
+  open()
+  await screen.findByText('DEMO停用位置')
+  const writes = mock.controls.calls.length
+  fireEvent.change(screen.getByLabelText('顯示位置'), {
+    target: { value: 'active' },
+  })
+  expect(screen.queryByText('DEMO停用位置')).toBeNull()
+  expect(screen.getByText('跨區／整棟')).toBeVisible()
+  fireEvent.change(screen.getByLabelText('顯示位置'), {
+    target: { value: 'inactive' },
+  })
+  expect(screen.getByText('DEMO停用位置')).toBeVisible()
+  expect(screen.queryByText('跨區／整棟')).toBeNull()
+  expect(mock.controls.calls).toHaveLength(writes)
+  fireEvent.click(screen.getByRole('button', { name: '新增位置' }))
+  expect(screen.getByLabelText(/位置名稱/)).toHaveFocus()
 })

@@ -1,0 +1,21 @@
+.project-close-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: start;
+}
+.project-close-summary dt {
+  font-weight: 400;
+}
+.project-close-summary dd {
+  margin: 0;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.project-restore-reason {
+  display: block;
+  width: 100%;
+  min-height: 6rem;
+  box-sizing: border-box;
+}

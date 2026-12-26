@@ -12,6 +12,13 @@ vi.mock('../api', async (original) => ({
   request,
 }))
 
+vi.mock('../../sheets', async (original) => ({
+  ...(await original<typeof import('../../sheets')>()),
+  lifecycleApi: {
+    get: (pid: string) => request(`/projects/${pid}/lifecycle`),
+  },
+}))
+
 beforeEach(() => {
   request.mockReset()
 })
@@ -22,6 +29,8 @@ it('先列影響、取消不寫入，確認時帶版本，連按只送一次', a
     revision: 7,
     unfinished_task_count: 3,
     member_count: 5,
+    completed_unreported_task_count: 2,
+    pending_issue_report_count: 4,
   })
   const changed = vi.fn()
   render(
@@ -34,8 +43,16 @@ it('先列影響、取消不寫入，確認時帶版本，連按只送一次', a
     </MemoryRouter>,
   )
   fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
-  await screen.findByText(/啟用成員 5 人/)
+  await screen.findByText('5 人')
   expect(request).toHaveBeenCalledTimes(1)
+  const dialog = screen.getByRole('dialog', { name: '結案專案？' })
+  expect(dialog).toHaveAttribute('aria-modal', 'true')
+  expect(dialog).toHaveClass('confirm-box-modal')
+  expect(screen.getByText('2 張')).toBeVisible()
+  expect(screen.getByText('4 份')).toBeVisible()
+  expect(screen.getByRole('button', { name: '確認結案' })).toHaveClass(
+    'btn-primary',
+  )
   await waitForFocus(() => screen.getByRole('button', { name: '取消' }))
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   expect(request).toHaveBeenCalledTimes(1)
@@ -45,6 +62,8 @@ it('先列影響、取消不寫入，確認時帶版本，連按只送一次', a
     revision: 7,
     unfinished_task_count: 3,
     member_count: 5,
+    completed_unreported_task_count: 2,
+    pending_issue_report_count: 4,
   })
   fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
   await screen.findByRole('button', { name: '取消' })
@@ -55,7 +74,7 @@ it('先列影響、取消不寫入，確認時帶版本，連按只送一次', a
         resolve = done
       }),
   )
-  const confirm = screen.getByRole('button', { name: '結案專案' })
+  const confirm = screen.getByRole('button', { name: '確認結案' })
   fireEvent.click(confirm)
   fireEvent.click(confirm)
   expect(request).toHaveBeenCalledTimes(3)
@@ -74,6 +93,8 @@ it('封存恢復到結案，空白原因不寫入，衝突時保留輸入與說�
     revision: 2,
     unfinished_task_count: 1,
     member_count: 2,
+    completed_unreported_task_count: 0,
+    pending_issue_report_count: 0,
   })
   const changed = vi.fn()
   render(
@@ -123,6 +144,8 @@ it('區塊叫「專案狀態」，結案確認明講未完成任務不能再填�
     revision: 1,
     unfinished_task_count: 5,
     member_count: 2,
+    completed_unreported_task_count: 0,
+    pending_issue_report_count: 0,
   })
   render(
     <MemoryRouter>
@@ -152,6 +175,8 @@ it('沒有未完成任務時不顯示不能填寫的說明', async () => {
     revision: 1,
     unfinished_task_count: 0,
     member_count: 2,
+    completed_unreported_task_count: 0,
+    pending_issue_report_count: 0,
   })
   render(
     <MemoryRouter>
@@ -164,6 +189,8 @@ it('沒有未完成任務時不顯示不能填寫的說明', async () => {
   )
   fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
   await screen.findByRole('button', { name: '取消' })
+  expect(screen.getAllByText('0 張')).toHaveLength(2)
+  expect(screen.getByText('0 份')).toBeVisible()
   expect(screen.queryByText(/不能再填寫結果/)).toBeNull()
   expect(screen.queryByRole('link', { name: /查看這/ })).toBeNull()
 })
@@ -181,6 +208,8 @@ it.each([
       revision: 3,
       unfinished_task_count: 0,
       member_count: 2,
+      completed_unreported_task_count: 0,
+      pending_issue_report_count: 0,
     })
     const view = render(
       <MemoryRouter>
@@ -205,7 +234,11 @@ it.each([
       })
     }
     request.mockResolvedValueOnce({})
-    fireEvent.click(screen.getByRole('button', { name: trigger }))
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: from === 'ACTIVE' ? '確認結案' : trigger,
+      }),
+    )
     const status = await screen.findByRole('status')
     expect(status).toHaveTextContent(message)
     await waitFor(() => expect(status).toHaveFocus())
@@ -229,6 +262,8 @@ it('跨專案非成員的確認連結只進最小查驗單清單', async () => {
     revision: 1,
     unfinished_task_count: 5,
     member_count: 2,
+    completed_unreported_task_count: 0,
+    pending_issue_report_count: 0,
   })
   render(
     <MemoryRouter>
@@ -252,6 +287,8 @@ it('R6：他人先改狀態時回傳stale結果，不當作本次寫入成功', 
     revision: 8,
     unfinished_task_count: 1,
     member_count: 2,
+    completed_unreported_task_count: 0,
+    pending_issue_report_count: 0,
   })
   const changed = vi.fn()
   render(

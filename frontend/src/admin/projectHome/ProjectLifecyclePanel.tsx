@@ -1,12 +1,20 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router'
+import { createPortal } from 'react-dom'
 
 import { request, managementErrorMessage } from '../api'
+import {
+  lifecycleApi,
+  installSheetsMockFromEnv,
+  sheetsMockControls,
+} from '../../sheets'
+import { useModalInert } from '../../ui/useModalInert'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
 import { FieldError } from '../../ui/Form'
 import { ROUTES } from '../../routes'
 import type { ProjectLifecycleState } from '../../projects/lifecycle'
+import './ProjectLifecyclePanel.css'
 
 /** 寫入成功與他人搶先更新必須分開回報，避免管理台假成功。 */
 export interface ProjectLifecycleChange {
@@ -20,6 +28,8 @@ interface Impact {
   revision: number
   unfinished_task_count: number
   member_count: number
+  completed_unreported_task_count: number
+  pending_issue_report_count: number
 }
 
 /**
@@ -38,7 +48,9 @@ function consequence(
   }
   return from === 'ARCHIVED'
     ? '恢復後會先回到「已結案」：查驗資料仍只能查看，報告可以新增、產製與編修。要繼續查驗，請再按一次「恢復專案」回到「進行中」。'
-    : '結案後查驗資料不能修改，報告仍可新增、產製與編修。'
+    : '結案後：查驗資料唯讀，不能再開單、填寫或修改；' +
+        '報告仍可產生、核發與更正。需要時，' +
+        '專案經理可以重新開啟。'
 }
 
 /** 成功後的結果說明，依轉換前後的狀態寫成白話。 */
@@ -77,6 +89,8 @@ export default function ProjectLifecyclePanel({
   const [loading, setLoading] = useState(false)
   const [done, setDone] = useState('')
   const reasonRef = useRef<HTMLTextAreaElement>(null)
+  const [dialog, setDialog] = useState<HTMLDivElement | null>(null)
+  useModalInert(target !== null, dialog)
   const path = `/projects/${projectId}/lifecycle`
   const restore =
     target === 'ACTIVE' || (state === 'ARCHIVED' && target === 'CLOSED')
@@ -95,7 +109,8 @@ export default function ProjectLifecyclePanel({
     setError('')
     setDone('')
     try {
-      const current = await request<Impact>(path)
+      if (!sheetsMockControls()) await installSheetsMockFromEnv()
+      const current = await lifecycleApi.get(projectId)
       if (current.state !== state) {
         onChanged({
           kind: 'stale',
@@ -123,6 +138,7 @@ export default function ProjectLifecyclePanel({
       return
     }
     setError('')
+    setLoading(true)
     try {
       await request(path, {
         method: 'POST',
@@ -141,6 +157,8 @@ export default function ProjectLifecyclePanel({
       })
     } catch (caught) {
       setError(managementErrorMessage(caught))
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -157,7 +175,7 @@ export default function ProjectLifecyclePanel({
         <div className="card-actions">
           {state === 'ACTIVE' && (
             <button
-              className="btn-danger-outline"
+              className="btn-primary"
               type="button"
               disabled={loading}
               onClick={() => void prepare('CLOSED')}
@@ -188,69 +206,98 @@ export default function ProjectLifecyclePanel({
           )}
         </div>
       )}
-      {loading && <Notice variant="info">正在讀取影響範圍…</Notice>}
+      {loading && !target && <Notice variant="info">正在讀取影響範圍…</Notice>}
       {done && !target && (
         // 狀態重新載入後上方會增減「下一步」等內容，要再揭露一次結果。
         <Notice focusResult requestKey={state} variant="success">
           {done}
         </Notice>
       )}
-      {target && impact && (
-        <ConfirmBox
-          title={`${label}？`}
-          confirmLabel={label}
-          variant={restore || target === 'ARCHIVED' ? 'neutral' : 'danger'}
-          onCancel={() => {
-            setTarget(null)
-            setError('')
-          }}
-          onConfirm={change}
-        >
-          {closing && impact.unfinished_task_count > 0 && (
-            <p>
-              還有 {impact.unfinished_task_count} 張查驗單尚未完成，結案後這{' '}
-              {impact.unfinished_task_count} 筆不能再填寫結果。{' '}
-              <Link
-                to={
-                  taskListPath ??
-                  ROUTES.projectProgress.path.replace(':projectId', projectId)
-                }
-              >
-                {taskListPath
-                  ? '查看查驗單清單'
-                  : `查看這 ${impact.unfinished_task_count} 張查驗單`}
-              </Link>
-            </p>
-          )}
-          <p>啟用成員 {impact.member_count} 人。</p>
-          <p>{consequence(state, target)}</p>
-          {restore && (
-            <div>
-              <label htmlFor="project-restore-reason">恢復原因（必填）</label>
-              <textarea
-                id="project-restore-reason"
-                ref={reasonRef}
-                value={reason}
-                maxLength={1000}
-                aria-invalid={Boolean(reasonError)}
-                aria-describedby={
-                  reasonError ? 'restore-reason-error' : undefined
-                }
-                onChange={(event) => {
-                  setReason(event.target.value)
-                  if (event.target.value.trim()) setReasonError('')
-                }}
-              />
-              {reasonError && (
-                <FieldError id="restore-reason-error">
-                  {reasonError}
-                </FieldError>
-              )}
-            </div>
-          )}
-        </ConfirmBox>
-      )}
-      {error && <Notice variant="error">{error}</Notice>}
+      {target &&
+        impact &&
+        createPortal(
+          <ConfirmBox
+            busy={loading}
+            modal
+            role="dialog"
+            rootRef={setDialog}
+            title={`${label}？`}
+            confirmLabel={closing ? '確認結案' : label}
+            variant="neutral"
+            onCancel={() => {
+              setTarget(null)
+              setError('')
+            }}
+            onConfirm={change}
+          >
+            {closing && (
+              <>
+                <p>先看這些：</p>
+                <dl className="project-close-summary">
+                  <dt>還沒做完的單（草稿、待填、進行中）</dt>
+                  <dd>{impact.unfinished_task_count} 張</dd>
+                  <dt>已完成、還沒收進報告的單</dt>
+                  <dd>{impact.completed_unreported_task_count} 張</dd>
+                  <dt>待核發的報告</dt>
+                  <dd>{impact.pending_issue_report_count} 份</dd>
+                  <dt>專案成員</dt>
+                  <dd>{impact.member_count} 人</dd>
+                </dl>
+              </>
+            )}
+            {closing && impact.unfinished_task_count > 0 && (
+              <p>
+                還有 {impact.unfinished_task_count} 張查驗單尚未完成，結案後這{' '}
+                {impact.unfinished_task_count} 筆不能再填寫結果。{' '}
+                <Link
+                  to={
+                    taskListPath ??
+                    ROUTES.projectProgress.path.replace(
+                      ':projectId',
+                      projectId,
+                    )
+                  }
+                >
+                  {taskListPath
+                    ? '查看查驗單清單'
+                    : `查看這 ${impact.unfinished_task_count} 張查驗單`}
+                </Link>
+              </p>
+            )}
+            {!closing && <p>啟用成員 {impact.member_count} 人。</p>}
+            <p>{consequence(state, target)}</p>
+            {restore && (
+              <div>
+                <label htmlFor="project-restore-reason">
+                  恢復原因（必填）
+                </label>
+                <textarea
+                  className="project-restore-reason"
+                  id="project-restore-reason"
+                  ref={reasonRef}
+                  value={reason}
+                  maxLength={1000}
+                  aria-invalid={Boolean(reasonError)}
+                  aria-describedby={
+                    reasonError ? 'restore-reason-error' : undefined
+                  }
+                  onChange={(event) => {
+                    setReason(event.target.value)
+                    if (event.target.value.trim()) setReasonError('')
+                  }}
+                />
+                {reasonError && (
+                  <FieldError id="restore-reason-error">
+                    {reasonError}
+                  </FieldError>
+                )}
+              </div>
+            )}
+            {error && <Notice variant="error">{error}</Notice>}
+          </ConfirmBox>,
+          document.body,
+        )}
+      {error && !target && <Notice variant="error">{error}</Notice>}
     </section>
   )
 }
