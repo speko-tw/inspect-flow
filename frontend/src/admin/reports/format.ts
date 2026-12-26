@@ -41,16 +41,17 @@ export function reportStatusPresentation(report: {
   if (report.sent_on) {
     return { label: '已送出，等業主回覆', variant: 'info' }
   }
+  if (report.status === 'ISSUED') {
+    return { label: '已核發，還沒送出', variant: 'success' }
+  }
   return {
     label: statusLabel(report),
     variant:
-      report.status === 'ISSUED'
-        ? 'success'
-        : report.status === 'PENDING_ISSUE'
-          ? 'info'
-          : report.status === 'EXPIRED'
-            ? 'warning'
-            : 'neutral',
+      report.status === 'PENDING_ISSUE'
+        ? 'info'
+        : report.status === 'EXPIRED'
+          ? 'warning'
+          : 'neutral',
   }
 }
 

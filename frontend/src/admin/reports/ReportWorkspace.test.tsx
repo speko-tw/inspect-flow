@@ -186,6 +186,11 @@ it('列表有「內容」與「最後更新」，唯讀成員看得到說明', a
         content: { items: 2, photos: 5 },
         updated_at: '2026-12-18T03:00:00Z',
       },
+      {
+        ...detail,
+        id: 'r2',
+        status: 'ISSUED',
+      },
     ],
     next_cursor: null,
   })
@@ -193,6 +198,7 @@ it('列表有「內容」與「最後更新」，唯讀成員看得到說明', a
   expect(await screen.findByText('2 個項目／5 張照片')).toBeInTheDocument()
   expect(screen.getByText('2026/12/18 11:00')).toBeInTheDocument()
   expect(screen.getByText('業主不接受，待補件')).toHaveClass('badge-warning')
+  expect(screen.getByText('已核發，還沒送出')).toHaveClass('badge-success')
   expect(screen.queryByText(/新增或修改需要專案工程師以上角色/)).toBeNull()
   expect(screen.queryByRole('button', { name: '＋ 新報告' })).toBeNull()
 })
