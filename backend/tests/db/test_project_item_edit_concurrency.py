@@ -54,6 +54,10 @@ def test_project_item_patch_can_swap_point_sequences_on_postgresql(
     project = world["project"]
     admin = world["admin"]
     item_url = f"/api/v1/projects/{project.id}/inspection-items/{item.id}"
+    preview = world["admin"].post(
+        item_url + ":preview-change", json={"title": "並行修改甲"}
+    )
+    preview_token = preview.json()["preview_token"]
     initial = admin.patch(
         item_url,
         json={
@@ -198,6 +202,10 @@ def test_concurrent_project_item_patches_preserve_revision_history(
     first_connection_id: int | None = None
     second_connection_id: int | None = None
     item_url = f"/api/v1/projects/{project.id}/inspection-items/{item.id}"
+    preview = world["admin"].post(
+        item_url + ":preview-change", json={"title": "並行修改甲"}
+    )
+    preview_token = preview.json()["preview_token"]
 
     def is_item_lock(statement: str) -> bool:
         # #435 名稱檢查鎖先於來源項目鎖，仍驗證後到交易等待先到者提交。
@@ -247,7 +255,12 @@ def test_concurrent_project_item_patches_preserve_revision_history(
         barrier.wait(timeout=10)
         return client.patch(
             item_url,
-            json={"title": title, "reinspect": False},
+            json={
+                "title": title,
+                "reinspect": False,
+                "apply_to_open_sheets": True,
+                "preview_token": preview_token,
+            },
         )
 
     event.listen(app_engine, "before_cursor_execute", before_cursor_execute)
@@ -268,7 +281,7 @@ def test_concurrent_project_item_patches_preserve_revision_history(
         event.remove(app_engine, "after_cursor_execute", after_cursor_execute)
         event.remove(app_engine, "commit", on_commit)
 
-    assert [response.status_code for response in responses] == [200, 200], [
+    assert sorted(response.status_code for response in responses) == [200, 409], [
         response.text for response in responses
     ]
     assert len(item_lock_connection_ids) == 2
@@ -281,7 +294,7 @@ def test_concurrent_project_item_patches_preserve_revision_history(
     db_session.expire_all()
     stored_item = db_session.get(ProjectInspectionItem, item.id)
     assert stored_item is not None
-    assert stored_item.standard_revision == 3
+    assert stored_item.standard_revision == 2
     assert stored_item.title in {"並行修改甲", "並行修改乙"}
 
     changes = db_session.scalars(
@@ -293,7 +306,7 @@ def test_concurrent_project_item_patches_preserve_revision_history(
     ).all()
     assert [
         (change.before_revision, change.after_revision) for change in changes
-    ] == [(1, 2), (2, 3)]
+    ] == [(1, 2)]
 
     task_item = db_session.scalar(
         select(TaskInspectionItem).where(
@@ -309,7 +322,7 @@ def test_concurrent_project_item_patches_preserve_revision_history(
     )
     assert snapshot is not None
     assert snapshot.title == stored_item.title
-    assert snapshot.source_standard_revision == 3
+    assert snapshot.source_standard_revision == 2
 
     events = db_session.scalars(
         select(AuditLog).where(
@@ -317,12 +330,12 @@ def test_concurrent_project_item_patches_preserve_revision_history(
             AuditLog.entity_id == item.id,
         )
     ).all()
-    assert len(events) == 2
+    assert len(events) == 1
     event_titles = set()
     for audit_event in events:
         assert isinstance(audit_event.after, dict)
         event_titles.add(audit_event.after["title"])
-    assert event_titles == {"並行修改甲", "並行修改乙"}
+    assert event_titles in ({"並行修改甲"}, {"並行修改乙"})
 
 
 @pytest.mark.parametrize("first_writer", ["task_create", "item_patch"])
@@ -338,6 +351,11 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
     world = _planning_world(db_session, make_client)
     item = world["item"]
     project = world["project"]
+    item_url = f"/api/v1/projects/{project.id}/inspection-items/{item.id}"
+    preview = world["admin"].post(
+        item_url + ":preview-change", json={"title": "並行後標準"}
+    )
+    preview_token = preview.json()["preview_token"]
 
     _, patch_token = create_session(db_session, world["admin_user"])
     _, create_token = create_session(db_session, world["admin_user"])
@@ -465,7 +483,12 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
     def patch_item():
         return patch_client.patch(
             item_url,
-            json={"title": "並行後標準", "reinspect": False},
+            json={
+                "title": "並行後標準",
+                "reinspect": False,
+                "apply_to_open_sheets": True,
+                "preview_token": preview_token,
+            },
         )
 
     event.listen(app_engine, "before_cursor_execute", before_cursor_execute)
@@ -499,7 +522,12 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
         event.remove(app_engine, "commit", on_commit)
 
     assert create_response.status_code == 201, create_response.text
-    assert patch_response.status_code == 200, patch_response.text
+    expected_patch_status = 409 if first_writer == "task_create" else 200
+    assert patch_response.status_code == expected_patch_status, patch_response.text
+    if first_writer == "task_create":
+        assert patch_response.json()["error"]["code"] == (
+            "project_inspection_item.preview_stale"
+        )
     assert create_lock_acquired.is_set()
     assert patch_lock_acquired.is_set()
     assert lock_wait_confirmed.is_set()
@@ -511,11 +539,10 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
         assert observed.index("patch_lock_acquired") < observed.index(
             "create_lock_attempted"
         )
-    expected_commits = (
-        ["task_create_commit", "item_patch_commit"]
-        if first_writer == "task_create"
-        else ["item_patch_commit", "task_create_commit"]
-    )
+    expected_commits = ["task_create_commit"] if first_writer == "task_create" else [
+        "item_patch_commit",
+        "task_create_commit",
+    ]
     commits = [event for event in observed if event.endswith("_commit")]
     assert commits == expected_commits
 
@@ -534,8 +561,10 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
     stored_item = db_session.get(ProjectInspectionItem, item.id)
     assert snapshot is not None
     assert stored_item is not None
-    assert stored_item.standard_revision == 2
-    assert stored_item.title == "並行後標準"
+    expected_revision = 1 if first_writer == "task_create" else 2
+    expected_title = item.title if first_writer == "task_create" else "並行後標準"
+    assert stored_item.standard_revision == expected_revision
+    assert stored_item.title == expected_title
     assert snapshot.source_standard_revision == stored_item.standard_revision
     assert snapshot.title == stored_item.title
 
@@ -564,7 +593,11 @@ def test_concurrent_project_item_patches_serialize_on_sqlite_session_touch(
         barrier.wait(timeout=10)
         return client.patch(
             item_url,
-            json={"title": title, "reinspect": False},
+            json={
+                "title": title,
+                "reinspect": False,
+                "preview_token": preview_token,
+            },
         )
 
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -575,13 +608,13 @@ def test_concurrent_project_item_patches_serialize_on_sqlite_session_touch(
             )
         )
 
-    assert [response.status_code for response in responses] == [200, 200], [
+    assert sorted(response.status_code for response in responses) == [200, 409], [
         response.text for response in responses
     ]
     db_session.expire_all()
     stored_item = db_session.get(ProjectInspectionItem, item.id)
     assert stored_item is not None
-    assert stored_item.standard_revision == 3
+    assert stored_item.standard_revision == 2
 
 
 class _LockGate:

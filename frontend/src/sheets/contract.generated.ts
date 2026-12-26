@@ -269,6 +269,7 @@ export const SHEET_ERROR_CODES = [
   'project_inspection_item.time_role_duplicate',
   'project_inspection_item.apply_choice_required',
   'project_inspection_item.reinspection_choice_required',
+  'project_inspection_item.preview_stale',
   'project_inspection_item.in_use',
   'template_system.code_conflict',
   'request.validation_failed',
@@ -413,6 +414,7 @@ export interface ChecklistPatch {
   inspection_type?: InspectionType | null
   default_system?: SystemInput | null
   inspection_points?: PointIn[] | null
+  preview_token?: string | null
   apply_to_open_sheets?: boolean | null
   reinspect?: boolean | null
 }
@@ -429,6 +431,7 @@ export interface ChecklistPointOut {
 }
 
 export interface ChecklistPreview {
+  preview_token: string
   completed_sheet_count: number
   open_sheets: OpenSheetImpact[]
   draft_count?: number
@@ -440,6 +443,13 @@ export interface ChecklistPreviewBody {
   inspection_type?: InspectionType | null
   default_system?: SystemInput | null
   inspection_points?: PointIn[] | null
+}
+
+export interface ChecklistPreviewStaleDetails {
+  preview_token: string
+  completed_sheet_count: number
+  open_sheets: OpenSheetImpact[]
+  draft_count?: number
 }
 
 export interface ChecklistRef {
@@ -1573,6 +1583,7 @@ export interface Models {
   ChecklistPointOut: ChecklistPointOut
   ChecklistPreview: ChecklistPreview
   ChecklistPreviewBody: ChecklistPreviewBody
+  ChecklistPreviewStaleDetails: ChecklistPreviewStaleDetails
   ChecklistRef: ChecklistRef
   ChecklistSheet: ChecklistSheet
   ChecklistSheetPage: ChecklistSheetPage
@@ -1830,6 +1841,7 @@ export const shapes: Record<string, ModelShape> = {
     inspection_type: 'InspectionType|null?',
     default_system: 'SystemInput|null?',
     inspection_points: 'PointIn[]|null?',
+    preview_token: 'string|null?',
     apply_to_open_sheets: 'bool|null?',
     reinspect: 'bool|null?',
   },
@@ -1844,6 +1856,7 @@ export const shapes: Record<string, ModelShape> = {
     evidence_requirements: 'EvidenceRequirementOut[]',
   },
   ChecklistPreview: {
+    preview_token: 'string',
     completed_sheet_count: 'int',
     open_sheets: 'OpenSheetImpact[]',
     draft_count: 'int?',
@@ -1854,6 +1867,12 @@ export const shapes: Record<string, ModelShape> = {
     inspection_type: 'InspectionType|null?',
     default_system: 'SystemInput|null?',
     inspection_points: 'PointIn[]|null?',
+  },
+  ChecklistPreviewStaleDetails: {
+    preview_token: 'string',
+    completed_sheet_count: 'int',
+    open_sheets: 'OpenSheetImpact[]',
+    draft_count: 'int?',
   },
   ChecklistRef: {
     id: 'uuid',
@@ -4017,5 +4036,7 @@ export const errorDetails: Record<string, string> = {
   'results.bulk_na|inspection_result.bulk_conflict': 'BulkConflictDetails',
   'checklists.update|project_inspection_item.apply_choice_required':
     'ApplyChoiceDetails',
+  'checklists.update|project_inspection_item.preview_stale':
+    'ChecklistPreviewStaleDetails',
   'checklists.delete|project_inspection_item.in_use': 'ChecklistInUseDetails',
 }

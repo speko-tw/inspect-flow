@@ -486,6 +486,7 @@ ERROR_CODES: tuple[str, ...] = (
     "project_inspection_item.time_role_duplicate",
     "project_inspection_item.apply_choice_required",
     "project_inspection_item.reinspection_choice_required",
+    "project_inspection_item.preview_stale",
     "project_inspection_item.in_use",
     "template_system.code_conflict",
     "request.validation_failed",
@@ -1642,6 +1643,7 @@ class ChecklistPreviewBody(ChecklistContent):
 class ChecklistPatch(ChecklistContent):
     """修改檢查表，另帶套用到未完成單的選擇（SHT-R48）。"""
 
+    preview_token: str | None = None
     apply_to_open_sheets: StrictBool | None = None
     reinspect: StrictBool | None = None
 
@@ -1754,6 +1756,7 @@ class OpenSheetImpact(Wire):
 class ChecklistPreview(Wire):
     """檢查表改動的影響預覽（已完成的單一律不動）。"""
 
+    preview_token: str
     completed_sheet_count: StrictInt
     open_sheets: list[OpenSheetImpact]
     draft_count: Annotated[StrictInt, Field(ge=0)] = 0
@@ -2109,6 +2112,17 @@ class ApplyChoiceDetails(Wire):
     open_sheet_count: StrictInt
 
 
+class ChecklistPreviewStaleDetails(Wire):
+    """預覽失效時回傳重新計算的完整影響摘要。"""
+
+    error_code: ClassVar[str] = "project_inspection_item.preview_stale"
+    error_endpoint: ClassVar[str] = "checklists.update"
+    preview_token: str
+    completed_sheet_count: StrictInt
+    open_sheets: list[OpenSheetImpact]
+    draft_count: Annotated[StrictInt, Field(ge=0)] = 0
+
+
 class ChecklistInUseDetails(Wire):
     """檢查表已被單使用而不能刪除。"""
 
@@ -2132,6 +2146,7 @@ ERROR_DETAILS: tuple[type[BaseModel], ...] = (
     ItemsIncompleteDetails,
     BulkConflictDetails,
     ApplyChoiceDetails,
+    ChecklistPreviewStaleDetails,
     ChecklistInUseDetails,
 )
 

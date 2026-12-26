@@ -6,6 +6,9 @@ from uuid import uuid4
 from tests.api.test_evidence_upload import _jpeg
 from tests.api.test_project_item_creation import path
 from tests.db.test_checklist_sheet_apply import (
+    add_preview_token,
+)
+from tests.db.test_checklist_sheet_apply import (
     db_session as db_session,
 )
 from tests.db.test_checklist_sheet_apply import (
@@ -189,6 +192,7 @@ def test_new_required_field_cannot_reuse_old_result_for_completion(
         }
     )
     changes.update(apply_to_open_sheets=True, reinspect=False)
+    add_preview_token(world, checklist, changes)
     applied = world.office.patch(
         path(world) + f"/{checklist['id']}", json=changes
     )
