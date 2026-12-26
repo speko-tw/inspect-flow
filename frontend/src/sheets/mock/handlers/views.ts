@@ -39,9 +39,13 @@ const PERMISSIONS: Record<string, string[]> = {
   engineer: [
     'inspection_task.create',
     'inspection_task.manage',
+    'inspection_task.delete',
     'project_zone.manage',
   ],
-  manager: ['inspection_task.void_completed'],
+  manager: [
+    'inspection_task.delete_started',
+    'inspection_task.void_completed',
+  ],
 }
 
 function visible(ctx: Ctx): SheetDetail[] {

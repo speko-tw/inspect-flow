@@ -611,6 +611,14 @@ def authorize_photo_mutation(
         raise _api_error(ErrorCode.RESOURCE_NOT_FOUND, 404)
     if no_manage and photo.created_by != user.id:
         raise _api_error(ErrorCode.PERMISSION_DENIED, 403)
+    if no_manage:
+        from app.services.project_lifecycle import lock_lifecycle
+
+        # T7FIX：本人現場編修只在進行中專案有效；先持生命週期鎖再判，
+        # 避免結案競爭時把欠內業寫入權的403改成409。
+        project = lock_lifecycle(session, task.project_id, exclusive=False)
+        if project.lifecycle_state != "ACTIVE":
+            raise _api_error(ErrorCode.PERMISSION_DENIED, 403)
     # 通過權限後才取生命週期鎖並檢查結案／封存，持鎖到提交。
     require_task_writable(session, task_id)
     # 共用生命週期→單→照片鎖與引用註冊點，避免兩套優先順序漂移。

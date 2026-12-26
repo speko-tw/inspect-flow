@@ -68,7 +68,7 @@ const SUMMARY = {
   viewer_permission_codes: [
     'project_member.manage',
     'project_inspection_item.edit',
-    'inspection_plan.read',
+    'inspection_task.read',
   ],
   member_count: 1,
   inspection_item_count: 0,

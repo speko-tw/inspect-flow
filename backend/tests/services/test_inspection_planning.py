@@ -221,7 +221,7 @@ def _planning_codes():
         "inspection_task.read",
         "inspection_task.assign",
         "inspection_task.dispatch",
-        "inspection_task.delete_draft",
+        "inspection_task.delete",
         "inspection_task.cancel",
         "inspection_task.inspect",
         "project_inspection_item.edit",
