@@ -1900,6 +1900,7 @@ def test_system_code_lifecycle_and_global_conflict(clients, db_session):
     conflict = manager.patch(url, json={"name": "Changed", "code": " hvac "})
     assert conflict.status_code == 409, conflict.text
     assert conflict.json()["error"]["code"] == "template_system.code_conflict"
+    assert "fields" not in conflict.json()["error"]
     duplicate = manager.post(
         f"/api/v1/template-categories/{category_id}/systems",
         json={"name": "Another", "code": "hvac"},

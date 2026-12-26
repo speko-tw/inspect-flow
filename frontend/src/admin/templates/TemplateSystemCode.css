@@ -1,40 +1,16 @@
-/* TPL-R48：長代碼與名稱保持可讀，手機儲存入口固定於底部。 */
-.tpl-system-form {
+/* TPL-R48：長代碼與名稱保持可讀；分類與系統共用操作列。 */
+.tpl-name-form {
   overflow-wrap: anywhere;
 }
 
-.tpl-system-form .tpl-actions button {
-  min-height: 48px;
-}
-
 @media (max-width: 40rem) {
-  /* 固定列的空間留在頁尾，避免版本文字被截半或表單多出空洞。 */
-  :root:has(.tpl-system-form) .site-footer {
-    padding-block-end: calc(
-      5rem + env(safe-area-inset-bottom) + var(--space-3)
-    );
+  /* 此頁卡片內距為 12px，操作列抵銷同值才不會伸出卡片。 */
+  .tpl-name-actions {
+    margin-inline: calc(-1 * var(--space-3));
+    padding-inline: var(--space-3);
   }
 
-  .tpl-system-form .tpl-actions {
-    position: fixed;
-    inset: auto 0 0;
-    z-index: 20;
-    display: flex;
-    gap: var(--space-3);
-    margin: 0;
-    padding: var(--space-3);
-    padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--border);
-    background: var(--surface);
-  }
-
-  .tpl-system-form .tpl-actions button {
-    flex: 1;
-    min-height: 44px;
-    white-space: nowrap;
-  }
-
-  .tpl-system-form .tpl-actions .btn-primary {
-    flex: 2;
+  .tpl-name-shortcuts {
+    display: none;
   }
 }

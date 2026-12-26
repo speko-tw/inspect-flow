@@ -207,9 +207,6 @@ def template_library_error(exc: Exception) -> APIError | None:
             return APIError(
                 ErrorCode.TEMPLATE_SYSTEM_CODE_CONFLICT,
                 409,
-                fields=[
-                    {"path": "/code", "code": "template_system.code_conflict"}
-                ],
             )
         if _name_conflict(exc):
             return APIError(ErrorCode.TEMPLATE_NAME_CONFLICT, 409)

@@ -11,12 +11,14 @@ import { useLocation, useNavigate } from 'react-router'
 
 import { HttpError, isForbidden } from '../../http'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
+import { BottomBar } from '../../components/BottomBar'
+import { Button } from '../../components/Button'
 import { BackButton } from '../../layout/BackLink'
 import { TEMPLATE_TAB_LABELS } from '../../terms'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { UnsavedLeaveBox } from '../../ui/navigation'
 import * as navigationGuard from '../../ui/navigation'
-import { RequiredMark } from '../../ui/Form'
+import { FieldError, RequiredMark } from '../../ui/Form'
 import { Notice } from '../../ui/Notice'
 import { mapFieldErrors } from '../../ui/fieldErrors'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
@@ -556,7 +558,8 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         const updated = await renameTemplateSystem(
           selectedSystem.id,
           name,
-          code || null,
+          // TPL-R48：未修改代碼時省略，保留其他管理者剛更新的值。
+          code === (selectedSystem.code ?? '') ? undefined : code || null,
         )
         setSystems((current) =>
           current.map((row) => (row.id === updated.id ? updated : row)),
@@ -568,11 +571,12 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
       if (
         caught instanceof HttpError &&
         (caught.code === 'template_system.code_conflict' ||
-          caught.fields?.some((field) => field.path === '/code'))
+          (caught.status === 422 &&
+            caught.fields?.some((field) => field.path === '/code')))
       ) {
         setErrors({
           code:
-            caught.status === 409
+            caught.code === 'template_system.code_conflict'
               ? '此代碼已被其他系統使用'
               : '請填 1～16 個英文字母、數字、底線或連字號',
         })
@@ -950,12 +954,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
       )
     return (
       <form
-        className={[
-          'tpl-name-form',
-          mode.includes('system') && 'tpl-system-form',
-        ]
-          .filter(Boolean)
-          .join(' ')}
+        className="tpl-name-form"
         onKeyDown={blockImeEnter}
         onSubmit={(event) => void saveName(event)}
       >
@@ -998,7 +997,9 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
               id="tpl-code"
               value={codeDraft}
               aria-invalid={Boolean(errors.code)}
-              aria-describedby="tpl-code-hint tpl-code-error"
+              aria-describedby={
+                errors.code ? 'tpl-code-hint tpl-code-error' : 'tpl-code-hint'
+              }
               onChange={(event) => {
                 setCodeDraft(event.target.value)
                 setErrors((current) => ({ ...current, code: '' }))
@@ -1007,28 +1008,24 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
             <p id="tpl-code-hint" className="tpl-hint muted-text">
               1～16 個英文字母、數字、底線或連字號；全庫不可重複。
             </p>
-            <p
-              id="tpl-code-error"
-              className="field-error"
-              role={errors.code ? 'alert' : undefined}
-            >
-              {errors.code}
-            </p>
+            <FieldError id="tpl-code-error">{errors.code}</FieldError>
           </>
         )}
-        <div className="tpl-actions">
-          <button onClick={resetMode} type="button">
+        <BottomBar className="tpl-name-actions" aria-label="表單操作">
+          <Button onClick={resetMode} type="button">
             取消
-          </button>
-          <button
-            className="btn-primary"
+          </Button>
+          <Button
+            variant="primary"
             disabled={Boolean(duplicate)}
             type="submit"
           >
             儲存
-          </button>
-          <span className="tpl-hint muted-text">Enter 儲存，Esc 取消</span>
-        </div>
+          </Button>
+        </BottomBar>
+        <p className="tpl-name-shortcuts tpl-hint muted-text">
+          Enter 儲存，Esc 取消
+        </p>
       </form>
     )
   }
