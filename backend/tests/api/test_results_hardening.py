@@ -2,7 +2,7 @@
 
 import hashlib
 import sqlite3
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
@@ -12,6 +12,7 @@ from app.models import (
     AuditLog,
     InspectionTask,
     ResultDraft,
+    ResultMeasurement,
     TaskInspectionItem,
 )
 from tests.api.test_evidence_upload import _jpeg
@@ -236,3 +237,63 @@ def test_fill_permission_precedes_readonly_project_state(
     assert denied.status_code == expected, denied.text
     allowed = world["field"].request(method, suffix, json=body)
     assert allowed.status_code == 409, allowed.text
+
+
+def test_legacy_inverted_times_locate_measurement_group(
+    db_session, make_client
+):
+    """舊起訖已顛倒時，只改其他實測也必須回傳可定位的欄位錯誤。"""
+    world = result_world(db_session, make_client, count=2)
+    start = add_field(db_session, world, 0, kind="datetime", role="START")
+    end = add_field(db_session, world, 1, kind="datetime", role="END")
+    other = add_field(db_session, world, 0, kind="text", required=False)
+    for index, measurements in (
+        (
+            0,
+            [
+                {"field_id": start, "value": "2026-12-26T10:00"},
+                {"field_id": other, "value": "DEMO old"},
+            ],
+        ),
+        (1, [{"field_id": end, "value": "2026-12-26T11:00"}]),
+    ):
+        saved = put(world, index, outcome="PASS", measurements=measurements)
+        assert saved.status_code == 201, saved.text
+    legacy = db_session.scalar(
+        select(ResultMeasurement).where(
+            ResultMeasurement.source_field_id == UUID(end)
+        )
+    )
+    assert legacy is not None
+    legacy.value = "2026-12-26T09:00"
+    task = db_session.get(InspectionTask, world["task_id"])
+    assert task is not None
+    task.status = "COMPLETED"
+    db_session.commit()
+    path = world["base"] + f"/results/{world['points'][0]}"
+    body = {
+        "expected_revision": 1,
+        "reason": "DEMO 更正",
+        "measurements": [{"field_id": other, "value": "DEMO new"}],
+    }
+    denied = world["admin"].patch(path, json=body)
+    assert denied.status_code == 422, denied.text
+    assert denied.json()["error"]["code"] == (
+        "inspection_result.end_before_start"
+    )
+    assert denied.json()["error"]["fields"] == [
+        {"path": "/measurements", "code": "field.invalid"}
+    ]
+    db_session.expire_all()
+    unchanged = db_session.scalar(
+        select(ResultMeasurement).where(
+            ResultMeasurement.source_field_id == UUID(other)
+        )
+    )
+    assert unchanged is not None and unchanged.value == "DEMO old"
+    body["measurements"].append(
+        {"field_id": start, "value": "2026-12-26T08:00"}
+    )
+    accepted = world["admin"].patch(path, json=body)
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["revision"] == 2

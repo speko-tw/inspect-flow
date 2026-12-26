@@ -554,7 +554,7 @@ export interface DispatchBody {
 
 export interface DraftConflict {
   error: ErrorBody
-  current: DraftOut
+  current: DraftOut | null
 }
 
 export interface DraftDelete {
@@ -1948,7 +1948,7 @@ export const shapes: Record<string, ModelShape> = {
   },
   DraftConflict: {
     error: 'ErrorBody',
-    current: 'DraftOut',
+    current: 'DraftOut|null',
   },
   DraftDelete: {
     expected_version: 'int|null',

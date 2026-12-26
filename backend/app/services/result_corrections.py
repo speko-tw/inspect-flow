@@ -284,11 +284,14 @@ def correct_result(db, task_id, point_id, user, raw):
         raise APIError(
             ErrorCode.INSPECTION_RESULT_END_BEFORE_START,
             422,
+            # 舊起訖欄位可能不在這次送出的 entries，不能回空 fields，
+            # 也不能把舊欄位索引誤指成這次無關的實測值。
             fields=[
                 {"path": f"/measurements/{i}/value", "code": "field.invalid"}
                 for i, entry in enumerate(entries)
                 if str(entry["field_id"]) in bad
-            ],
+            ]
+            or [{"path": "/measurements", "code": "field.invalid"}],
         )
     before = {k: getattr(result, k) for k in ("comment", "na_reason")}
     after = {k: values[k] for k in before}

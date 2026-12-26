@@ -1117,3 +1117,16 @@ if __name__ == "__main__":
         print(f"wrote {GENERATED}")
     else:
         sys.stdout.write(generate())
+
+
+def test_draft_conflict_current_accepts_null_but_remains_required():
+    """草稿已消失的衝突必須明確帶 null，不能假裝仍有伺服器草稿。"""
+    payload = {
+        "error": {"code": "result_draft.version_conflict"},
+        "current": None,
+    }
+    assert sheets.DraftConflict.model_validate(payload).current is None
+    with pytest.raises(ValidationError, match="current"):
+        sheets.DraftConflict.model_validate({"error": payload["error"]})
+    with pytest.raises(ValidationError):
+        sheets.DraftConflict.model_validate({**payload, "current": {}})

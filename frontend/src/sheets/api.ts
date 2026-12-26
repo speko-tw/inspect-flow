@@ -91,7 +91,10 @@ import type {
  * 409 版本衝突另帶 `current`（目前伺服器上的內容，SHT「慣例」）。
  */
 export class SheetsApiError extends HttpError {
-  /** 409 衝突時伺服器回的目前內容；其他錯誤為 undefined。 */
+  /**
+   * 409 衝突時的伺服器內容；草稿已消失時為 null，須保留本機輸入。
+   * 其他錯誤為 undefined。
+   */
   declare current?: unknown
 
   constructor(status: number, code?: string, details?: unknown) {
