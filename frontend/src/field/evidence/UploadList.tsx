@@ -41,7 +41,7 @@ export function UploadList({
     <section className="evidence-uploads" aria-labelledby="evidence-uploads">
       <h3 id="evidence-uploads">上傳狀態</h3>
       <p className="evidence-hint">
-        照片只暫留在這個頁面，請先完成上傳再離開。
+        離開填寫頁後照片會繼續上傳；請勿重新整理或關閉分頁。
       </p>
       {uploads.some((entry) => entry.status === 'failed') && (
         <Button

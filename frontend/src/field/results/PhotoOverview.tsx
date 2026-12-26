@@ -7,7 +7,7 @@ import type { CaptureTarget } from '../evidence/CoverageList'
 import type { CaptureSource, Coverage } from '../evidence/types'
 import type { PhotoNotice, ResultScreen } from './resultTypes'
 
-/** 單一查核項目的整體照片（選拍）：只負責拍照入口與上傳提示。 */
+/** 單一檢查表的整體照片（選拍）：只負責拍照入口與上傳提示。 */
 export function PhotoOverview({
   task,
   overviewItemId,
@@ -46,7 +46,7 @@ export function PhotoOverview({
       >
         <h2 ref={screenHeadingRef} tabIndex={-1}>
           {coverage?.items.find((item) => item.item_id === overviewItemId)
-            ?.title ?? '查核項目'}
+            ?.title ?? '檢查表'}
           整體照片
         </h2>
         {photoNotice?.originTarget?.overview && (

@@ -11,8 +11,7 @@ function fieldsFor(
     id: field.field_id,
     name: field.name,
     unit: field.unit,
-    field_type:
-      field.field_type === 'number' ? ('number' as const) : ('text' as const),
+    field_type: field.field_type,
   }))
 }
 

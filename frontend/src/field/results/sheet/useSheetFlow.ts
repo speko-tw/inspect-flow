@@ -5,6 +5,7 @@ import {
   fieldApi,
   resultsApi,
   sheetsApi,
+  SheetsTimeoutError,
   type CompletionCheck,
   type FieldSheetDetail,
   type ResultGroup,
@@ -12,28 +13,25 @@ import {
 import { revalidateFieldErrors } from '../../../ui/fieldErrors'
 import { fetchCurrentUser } from '../../../auth/api'
 import { HttpError } from '../../../http'
+import { withFieldDeadline } from '../../requestDeadline'
 import { answerBody, answerErrors, answerFrom, resultBody } from './answer'
 import type { SheetAnswer } from './answer'
 
-type Edit = {
-  value: SheetAnswer
-  baseline: SheetAnswer
-  generation: number
-  resultRevision: number | null
-  draftVersion: number | null
-}
-type Edits = Record<string, Edit>
+import { recoverEdits, rememberEdits, type SheetEdits } from './recovery'
 
 /** SHT-R60～R72：輸入獨立於快照；慢回應只確認它提交的那個輸入版本。 */
 export function useSheetFlow(id: string, ownerId: string) {
   const [sheet, setSheet] = useState<FieldSheetDetail | null>(null)
   const [groups, setGroups] = useState<ResultGroup[]>([])
-  const [edits, setEdits] = useState<Edits>({})
-  const editsRef = useRef<Edits>({})
+  const [edits, setEdits] = useState<SheetEdits>(() =>
+    recoverEdits(id, ownerId),
+  )
+  const editsRef = useRef<SheetEdits>(edits)
   const sheetRef = useRef<FieldSheetDetail | null>(null)
   const request = useRef(0)
   const alive = useRef(true)
   const busy = useRef(false)
+  const backgroundPending = useRef(false)
   const photoReloadPending = useRef(false)
   const photoReloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [saving, setSaving] = useState(false)
@@ -100,6 +98,13 @@ export function useSheetFlow(id: string, ownerId: string) {
     }
   }, [reload])
 
+  function replaceEdits(next: SheetEdits) {
+    editsRef.current = next
+    const stored = rememberEdits(id, ownerId, next)
+    setEdits(next)
+    return stored
+  }
+
   function update(pointId: string, value: SheetAnswer) {
     const point = sheet?.points.find((p) => p.point_id === pointId)
     if (!point) return
@@ -118,8 +123,7 @@ export function useSheetFlow(id: string, ownerId: string) {
           : (point.draft?.version ?? null),
       },
     }
-    editsRef.current = next
-    setEdits(next)
+    const stored = replaceEdits(next)
     // 只清除已通過重驗的已知欄位；其他欄位與未知伺服器規則繼續保留。
     const local = answerErrors(point, value, sheetRef.current!)
     const nextErrors = revalidateFieldErrors(errors, (path, code) => {
@@ -143,12 +147,26 @@ export function useSheetFlow(id: string, ownerId: string) {
     })
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length === 0) setError('')
-    setNotice('')
+    setNotice(
+      stored ? '' : '裝置無法保留未存輸入，請確認暫存成功後再關閉分頁。',
+    )
   }
 
   function failure(cause: unknown) {
     if (!alive.current) return
+    if (cause instanceof SheetsTimeoutError) {
+      setError('還不確定有沒有存成功，請重新載入確認')
+      return
+    }
     if (cause instanceof HttpError) {
+      if (cause.status === 403 || cause.status === 404) {
+        setError(
+          cause.status === 403
+            ? '你目前沒有權限修改這筆資料，輸入仍保留。'
+            : '找不到這筆資料，可能已刪除或無法查看；輸入仍保留。',
+        )
+        return
+      }
       if (cause.status === 401) {
         setError(
           '登入已過期。輸入仍保留，請用原帳號重新登入（以新分頁開啟），再回這頁儲存。',
@@ -206,6 +224,10 @@ export function useSheetFlow(id: string, ownerId: string) {
       failure(cause)
     } finally {
       busy.current = false
+      if (backgroundPending.current && alive.current) {
+        backgroundPending.current = false
+        queueMicrotask(saveBeforeCapture)
+      }
       if (alive.current) {
         setSaving(false)
         if (photoReloadPending.current) {
@@ -217,7 +239,10 @@ export function useSheetFlow(id: string, ownerId: string) {
   }
 
   /** 完整答案寫結果，半填寫草稿；照片不足不強迫使用者留在這項。 */
-  async function persist(pointId: string): Promise<boolean> {
+  async function persist(
+    pointId: string,
+    draftOnly = false,
+  ): Promise<boolean> {
     const current = sheetRef.current
     const point = current?.points.find((p) => p.point_id === pointId)
     if (!point || !current || conflict) return false
@@ -231,25 +256,31 @@ export function useSheetFlow(id: string, ownerId: string) {
       setError('內容已被其他人修改。你的輸入仍保留，請先核對最新版本。')
       return false
     }
-    if (!edit) return true
-    const value = edit.value
+    const promoteDraft =
+      !edit &&
+      !draftOnly &&
+      point.draft &&
+      Object.keys(answerErrors(point, answerFrom(point), current)).length === 0
+    if (!edit && !promoteDraft) return true
+    const value = edit?.value ?? answerFrom(point)
     const body = answerBody(value)
     const touched = Boolean(
       body.outcome || body.comment || body.measurements?.length,
     )
     // 刪光未判定輸入或回到原值時，只丟棄本機編輯，不改伺服器版本。
     if (
-      !touched ||
-      JSON.stringify(body) === JSON.stringify(answerBody(edit.baseline))
+      !promoteDraft &&
+      (!touched ||
+        JSON.stringify(body) === JSON.stringify(answerBody(edit!.baseline)))
     ) {
       const next = { ...editsRef.current }
       delete next[pointId]
-      editsRef.current = next
-      setEdits(next)
+      replaceEdits(next)
       return true
     }
     await verifyOwner()
     const complete =
+      !draftOnly &&
       Object.keys(answerErrors(point, value, current)).length === 0
     const generation = edit?.generation ?? 0
     const updated = complete
@@ -302,8 +333,7 @@ export function useSheetFlow(id: string, ownerId: string) {
         resultRevision: updated.result?.revision ?? null,
         draftVersion: updated.draft?.version ?? null,
       }
-    editsRef.current = next
-    setEdits(next)
+    replaceEdits(next)
     try {
       await reload()
     } catch {
@@ -318,11 +348,37 @@ export function useSheetFlow(id: string, ownerId: string) {
   }
 
   /** 暫存離開前逐項保存；途中產生的新輸入會留在原頁，不能誤稱已暫存。 */
-  async function persistAll(): Promise<boolean> {
-    for (const pointId of Object.keys(editsRef.current)) {
-      if (!(await persist(pointId))) return false
+  async function persistAll(draftOnly = false): Promise<boolean> {
+    const ids = new Set([
+      ...Object.keys(editsRef.current),
+      ...(!draftOnly
+        ? (sheetRef.current?.points ?? [])
+            .filter((point) => point.draft)
+            .map((point) => point.point_id)
+        : []),
+    ])
+    for (const pointId of ids) {
+      if (!(await persist(pointId, draftOnly))) return false
     }
     return Object.keys(editsRef.current).length === 0
+  }
+
+  /** 相機必須由點擊同步開啟；保存獨立執行，失敗也不能擋拍照。 */
+  function saveBeforeCapture() {
+    if (Object.keys(editsRef.current).length === 0) return
+    if (busy.current) {
+      backgroundPending.current = true
+      return
+    }
+    void run(async () => {
+      try {
+        if (!(await persistAll(true)))
+          setNotice('這一項還沒存。請回來後再次暫存。')
+      } catch (cause) {
+        setNotice('這一項還沒存。請回來後再次暫存。')
+        throw cause
+      }
+    })
   }
 
   const precheck = useCallback(async () => {
@@ -333,7 +389,7 @@ export function useSheetFlow(id: string, ownerId: string) {
 
   /** SHT-R72：每次寫入前核對原登入者，別的分頁換帳號不能送出舊輸入。 */
   async function verifyOwner() {
-    const currentUser = await fetchCurrentUser()
+    const currentUser = await withFieldDeadline(fetchCurrentUser())
     if (!currentUser) throw new HttpError(401)
     if (currentUser.id !== ownerId) throw new Error('sheet.owner_changed')
   }
@@ -361,8 +417,7 @@ export function useSheetFlow(id: string, ownerId: string) {
           ]
         }),
       )
-      editsRef.current = next
-      setEdits(next)
+      replaceEdits(next)
       setConflict(false)
       setError('')
       setNotice('已載入最新版本。你的輸入仍保留，請核對後再儲存。')
@@ -388,6 +443,8 @@ export function useSheetFlow(id: string, ownerId: string) {
     run,
     persist,
     persistAll,
+    saveBeforeCapture,
+    discardEdits: () => replaceEdits({}),
     reload,
     reloadConflict,
     hasEdits: () => Object.keys(editsRef.current).length > 0,

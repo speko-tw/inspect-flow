@@ -149,7 +149,7 @@ describe('現場查驗單照片路由', () => {
         name: /繼續填寫（還剩 \d+ 項）/,
       }),
     ).toBeVisible()
-    const next = screen.getByText('下一步').nextElementSibling
+    const next = screen.getByText('從第一個沒填齊的項目接著填')
     expect(next).toBeVisible()
     expect(next).toHaveTextContent('從第一個沒填齊的項目接著填')
   })
@@ -271,6 +271,7 @@ describe('現場查驗單照片路由', () => {
         expect(screen.queryByText('測試壓力')).toBeNull()
       } else {
         await screen.findByRole('heading', { name: record.name })
+        fireEvent.click(screen.getByText('更多資料'))
         expect(await screen.findByText('測試壓力')).toBeVisible()
         expect(screen.getByText('介質')).toBeVisible()
         expect(screen.queryByText('進貨數量')).toBeNull()
@@ -298,6 +299,7 @@ describe('現場查驗單照片路由', () => {
       </MemoryRouter>,
     )
     await screen.findByRole('heading', { name: record.name })
+    fireEvent.click(screen.getByText('更多資料'))
     expect(await screen.findByText('代填資訊')).toBeVisible()
     expect(screen.getByText('DEMO 實際查驗人')).toBeVisible()
     expect(screen.getByText('檢查日期')).toBeVisible()

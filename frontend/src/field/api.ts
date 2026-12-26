@@ -83,7 +83,7 @@ export interface FieldTaskDetail extends Omit<
       measurement_fields: Array<{
         id: string
         name: string
-        field_type: 'text' | 'number'
+        field_type: 'text' | 'number' | 'datetime'
         unit: string | null
       }>
       evidence_requirements: Array<{
@@ -96,7 +96,7 @@ export interface FieldTaskDetail extends Omit<
   }>
 }
 
-/** 任務快照中查核項目的型別。 */
+/** 任務快照中檢查表的型別。 */
 type FieldTaskItem = FieldTaskDetail['items'][number]
 
 /** 任務快照中的單一項次定義。 */
@@ -206,7 +206,8 @@ function isFieldResultTable(value: unknown): value is FieldResultTable {
                 typeof field.id === 'string' &&
                 typeof field.name === 'string' &&
                 (field.field_type === 'text' ||
-                  field.field_type === 'number') &&
+                  field.field_type === 'number' ||
+                  field.field_type === 'datetime') &&
                 optionalText(field.unit),
             ) &&
             (point.result === null || isFieldInspectionResult(point.result)),
@@ -472,7 +473,9 @@ function isPoint(value: unknown): boolean {
         isRecord(field) &&
         typeof field.id === 'string' &&
         typeof field.name === 'string' &&
-        (field.field_type === 'text' || field.field_type === 'number') &&
+        (field.field_type === 'text' ||
+          field.field_type === 'number' ||
+          field.field_type === 'datetime') &&
         optionalText(field.unit),
     ) &&
     Array.isArray(value.evidence_requirements) &&

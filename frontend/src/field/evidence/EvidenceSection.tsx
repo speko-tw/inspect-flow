@@ -103,7 +103,7 @@ function discard(view: View) {
   }
 }
 
-/** 目前流程（編修、選檢查項目、修改）對應的查核項目識別。 */
+/** 目前流程（編修、選檢查項目、修改）對應的檢查表識別。 */
 function itemIdOf(view: Exclude<View, { kind: 'home' | 'opening' }>) {
   if (view.kind === 'album') return view.target.itemId
   return view.kind === 'modify' ? view.photo.item_id : view.draft.itemId
@@ -793,10 +793,10 @@ export default function EvidenceSection({
       view.kind !== 'opening' &&
       !itemOf(itemIdOf(view))
     ) {
-      // 查核項目在流程中被更新（例如標準變更）時，舊檢查項目已不存在。
+      // 檢查表在流程中被更新（例如標準變更）時，舊檢查項目已不存在。
       return (
         <Notice variant="error">
-          <p>這個查核項目剛更新，請返回重新操作。</p>
+          <p>這個檢查表剛更新，請返回重新操作。</p>
           <Button onClick={() => goHome(null)} type="button">
             返回任務
           </Button>

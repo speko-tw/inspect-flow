@@ -1,5 +1,7 @@
-import { useState } from 'react'
-import type { SheetPoint } from '../../sheets'
+import { useEffect, useState } from 'react'
+import { fieldApi, SheetsTimeoutError, type SheetPoint } from '../../sheets'
+import { HttpError } from '../../http'
+import { withFieldDeadline } from '../requestDeadline'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { SheetEditBoundary } from './SheetEditBoundary'
 import { SheetCorrectionHelp } from './SheetCorrectionHelp'
@@ -24,6 +26,18 @@ export function SheetPointCorrection({
 }) {
   const result = point.result!
   const isNa = result.outcome === 'NA'
+  const [loadingRevision, setLoadingRevision] = useState(true)
+  const [comparison, setComparison] = useState<SheetPoint['result']>(null)
+  const [revision, setRevision] = useState(result.revision)
+  const [refreshRequired, setRefreshRequired] = useState(false)
+  async function refreshRevision() {
+    const latest = await fieldApi.get(sheetId)
+    const current = latest.points.find((p) => p.point_id === point.point_id)
+    if (!current?.result) throw new HttpError(404)
+    setComparison(current.result)
+    setRevision(current.result.revision)
+    setRefreshRequired(false)
+  }
   const [text, setText] = useState(
     (isNa ? result.na_reason : result.comment) ?? '',
   )
@@ -35,13 +49,47 @@ export function SheetPointCorrection({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [discarding, setDiscarding] = useState(false)
+  useEffect(() => {
+    let active = true
+    void fieldApi
+      .get(sheetId)
+      .then((latest) => {
+        if (!active) return
+        const current = latest.points.find(
+          (p) => p.point_id === point.point_id,
+        )
+        if (!current?.result) {
+          setRefreshRequired(true)
+          setError('找不到這一項，請返回這張單確認；輸入仍保留。')
+        } else {
+          setRevision(current.result.revision)
+          if (current.result.revision !== result.revision) {
+            setComparison(current.result)
+            setError('內容已變動，已載入最新版本。請核對後再確認更正。')
+          }
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setRefreshRequired(true)
+          setError('最新版本讀取失敗，請再按確認更正以重讀；輸入仍保留。')
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingRevision(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [sheetId, point.point_id, result.revision])
+
   const dirty =
     text !== ((isNa ? result.na_reason : result.comment) ?? '') ||
     reason !== '' ||
     (isNa && naComment !== (result.comment ?? '')) ||
     result.measurements.some((m) => values[m.field_id] !== m.value)
   async function save() {
-    if (busy) return
+    if (busy || loadingRevision) return
     if (!reason.trim()) {
       setError('請填寫更正原因。')
       return
@@ -57,20 +105,53 @@ export function SheetPointCorrection({
     setBusy(true)
     setError('')
     try {
-      await correctFieldResult(sheetId, point.point_id, {
-        expected_revision: result.revision,
-        ...(isNa
-          ? { na_reason: text || null, comment: naComment || null }
-          : { comment: text || null }),
-        measurements: result.measurements.map((m) => ({
-          field_id: m.field_id,
-          value: values[m.field_id],
-        })),
-        reason: reason.trim(),
-      })
+      if (refreshRequired) {
+        await refreshRevision()
+        setError('已載入最新版本，你的輸入仍保留。請核對後再確認更正。')
+        return
+      }
+      await withFieldDeadline(
+        correctFieldResult(sheetId, point.point_id, {
+          expected_revision: revision,
+          ...(isNa
+            ? { na_reason: text || null, comment: naComment || null }
+            : { comment: text || null }),
+          measurements: result.measurements.map((m) => ({
+            field_id: m.field_id,
+            value: values[m.field_id],
+          })),
+          reason: reason.trim(),
+        }),
+        'PATCH',
+      )
       onSaved()
-    } catch {
-      setError('無法儲存更正，請檢查內容或重新載入後再試。')
+    } catch (cause) {
+      if (cause instanceof HttpError && cause.status === 409) {
+        setRefreshRequired(true)
+        try {
+          await refreshRevision()
+          setError(
+            '內容已變動，已載入最新版本。你的輸入仍保留，請核對後再確認更正。',
+          )
+        } catch {
+          setError(
+            '內容已變動，但最新版本讀取失敗。輸入仍保留，請再按確認更正以重讀。',
+          )
+        }
+      } else
+        setError(
+          cause instanceof SheetsTimeoutError
+            ? '還不確定有沒有存成功，請重新載入確認'
+            : cause instanceof HttpError && cause.status === 403
+              ? '你目前沒有權限更正這一項，輸入仍保留。'
+              : cause instanceof HttpError && cause.status === 404
+                ? '找不到這一項，可能已刪除或無法查看。輸入仍保留。'
+                : cause instanceof HttpError && cause.status === 401
+                  ? '登入已過期，輸入仍保留；請用新分頁登入原帳號。'
+                  : cause instanceof HttpError && cause.status === 422
+                    ? '更正內容不符合規則，請檢查實測值、日期時間與原因；輸入仍保留。'
+                    : '無法儲存更正，輸入仍保留；請確認連線後再試。',
+        )
     } finally {
       setBusy(false)
     }
@@ -85,7 +166,7 @@ export function SheetPointCorrection({
             asForm
             title="更正這一項"
             confirmLabel="確認更正"
-            busy={busy}
+            busy={busy || loadingRevision}
             onCancel={() => {
               if (dirty) setDiscarding(true)
               else onCancel()
@@ -110,6 +191,22 @@ export function SheetPointCorrection({
               </Notice>
             )}
             {error && <Notice variant="error">{error}</Notice>}
+            {comparison && (
+              <Notice autoReveal={false}>
+                最新版本：
+                {comparison.measurements
+                  .map((m) => {
+                    const name =
+                      point.measurement_fields.find(
+                        (field) => field.field_id === m.field_id,
+                      )?.name ?? '實測值'
+                    return `${name} ${m.value.replace('T', ' ')}${m.unit ?? ''}`
+                  })
+                  .join('、') || '沒有實測值'}
+                ； 備註：{comparison.comment || '未填'}。
+                你的輸入保留在下方，核對後再確認更正。
+              </Notice>
+            )}
             {result.measurements.map((m) => (
               <label key={m.field_id}>
                 {point.measurement_fields.find(
@@ -118,6 +215,14 @@ export function SheetPointCorrection({
                 {m.unit ? `（${m.unit}）` : ''}
                 <input
                   disabled={busy}
+                  type={
+                    point.measurement_fields.find(
+                      (f) => f.field_id === m.field_id,
+                    )?.field_type === 'datetime'
+                      ? 'datetime-local'
+                      : 'text'
+                  }
+                  inputMode="text"
                   value={values[m.field_id]}
                   onChange={(e) =>
                     setValues({ ...values, [m.field_id]: e.target.value })

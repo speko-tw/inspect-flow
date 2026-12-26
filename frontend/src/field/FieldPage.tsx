@@ -1,3 +1,4 @@
+import { SHEET_STATUS_BADGES } from '../ui/statusBadge'
 import {
   useCallback,
   useEffect,
@@ -48,6 +49,8 @@ import {
   useUploadCounts,
 } from './uploadQueue/UploadQueueProvider'
 import styles from './FieldPage.module.css'
+
+const pendingLabel = SHEET_STATUS_BADGES.PENDING.label
 
 type Position = { pages: number; scrollY: number; completedOpen: boolean }
 
@@ -327,7 +330,10 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
                 {'｜'}
               </>
             )}
-            <span>有 {counts.WAITING} 張待填，點第一張開始填寫</span>
+            <span>
+              有 {counts.WAITING} 張{SHEET_STATUS_BADGES.PENDING.label}
+              ，點第一張開始填寫
+            </span>
           </p>
         )}
         {Boolean(header?.needs_after_photos) && (
@@ -368,7 +374,11 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
           label="查驗單狀態"
           value={query.view ?? ''}
           options={[
-            { value: 'WAITING', label: '待填', count: counts?.WAITING },
+            {
+              value: 'WAITING',
+              label: pendingLabel,
+              count: counts?.WAITING,
+            },
             {
               value: 'INCOMPLETE',
               label: '未完整',

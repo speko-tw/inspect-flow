@@ -19,6 +19,7 @@ export function detail(
     name: 'DEMO 查驗單',
     project_name: 'DEMO 工程',
     assignee: { id: 'demo-user', name_zh: 'DEMO 查核員' },
+    ...(changes.status === 'PENDING' ? { allowed_actions: ['start'] } : {}),
     ...changes,
   }
 }

@@ -27,7 +27,7 @@ it.each(['failed', 'rejected'] as const)(
   (status) => {
     const entry: QueuedUpload = {
       localId: 'DEMO-upload',
-      itemTitle: 'DEMO查核項目',
+      itemTitle: 'DEMO檢查表',
       targetText: '檢查項目1',
       caption: '',
       previewUrl: '/DEMO.jpg',

@@ -223,7 +223,9 @@ export function SheetReview({
       )}
       <section className="sheet-completion-fields card">
         <h3 className="section-title">完成資訊</h3>
-        <p>完成時保存，暫存後需重填。</p>
+        <p>
+          實際檢查日與代登資訊在完成查驗時保存；暫存離開後，下次需重新確認。
+        </p>
         <fieldset disabled={disabled} className="sheet-completion-inputs">
           <legend className="visually-hidden">實際檢查日與代登</legend>
           <label className="field-result-input">

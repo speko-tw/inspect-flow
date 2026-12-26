@@ -205,7 +205,7 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     mountField(<FieldPage />, '/sheets?view=DONE')
     const card = await screen.findByRole('link', { name: /DEMO 查驗單/ })
     const listBadge = within(card).getByText('已完成')
-    expect(listBadge).toHaveClass('badge-success')
+    expect(listBadge.className).toMatch(/success/)
     fireEvent.click(card)
     const detailBadge = await screen.findByText('已完成')
     expect(detailBadge).toHaveClass(listBadge.className)
@@ -816,4 +816,18 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
       screen.getByRole('link', { name: /查看缺失與處置/ }),
     ).toHaveAttribute('href', '/sheets/demo-task/deficiencies')
   })
+})
+
+it('查閱人員在全部清單看不到開始或繼續填寫', async () => {
+  vi.mocked(fieldApi.list).mockResolvedValue(
+    listing([
+      detail({ id: 'pending', status: 'PENDING', allowed_actions: [] }),
+      detail({ id: 'active', status: 'IN_PROGRESS', allowed_actions: [] }),
+    ]),
+  )
+  mountField(<FieldPage />, '/sheets?scope=all')
+  await screen.findAllByRole('link', { name: /DEMO 查驗單/ })
+  expect(
+    screen.queryByRole('button', { name: /開始填寫|繼續填寫/ }),
+  ).not.toBeInTheDocument()
 })

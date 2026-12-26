@@ -41,3 +41,24 @@ describe('T32 完成後的更正接點', () => {
     ).toBe('length')
   })
 })
+
+it('日期時間欄位在結果與更正快照都保留 datetime 型別', async () => {
+  const timed = {
+    ...point,
+    measurement_fields: [
+      { ...point.measurement_fields[0]!, field_type: 'datetime' as const },
+    ],
+  }
+  vi.spyOn(resultsApi, 'list').mockResolvedValue({
+    has_defects: false,
+    items: [{ item_id: 'item-1', title: 'DEMO', points: [timed] }],
+  })
+  const table = await completedResults('sheet-1')
+  expect(table.items[0]!.points[0]!.measurement_fields[0]!.field_type).toBe(
+    'datetime',
+  )
+  expect(
+    completedTask({ ...sheet, points: [timed] }).items[0]!
+      .inspection_points[0]!.measurement_fields[0]!.field_type,
+  ).toBe('datetime')
+})

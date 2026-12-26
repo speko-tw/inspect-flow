@@ -43,7 +43,7 @@ export function CompletionProblems({
           return (
             <li key={key}>
               <span>
-                檢查項目 {point?.sequence ?? '—'}：{point?.title ?? '查核項目'}
+                檢查項目 {point?.sequence ?? '—'}：{point?.title ?? '檢查表'}
                 {problem.kind === 'photos_insufficient'
                   ? `，還差 ${Math.max(
                       0,

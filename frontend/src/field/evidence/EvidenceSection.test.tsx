@@ -1425,7 +1425,7 @@ describe('修改與刪除（T5 真端點對齊）', () => {
     const box = screen.getByRole('group', { name: '儲存照片說明與檢查項目？' })
     const alert = await within(box).findByRole('alert')
     expect(alert.textContent).toBe(
-      '這個任務目前只能查看照片，可能已完成或取消。請返回任務清單確認狀態。',
+      '這張查驗單目前只能查看照片，可能已完成或取消。請返回我的查驗單確認狀態。',
     )
     expect(screen.getByLabelText(/照片註記/)).toHaveValue('保留我')
   })
@@ -1507,7 +1507,7 @@ describe('T5 操作附近的拒絕說明', () => {
       const alert = await within(container).findByRole('alert')
       expect(alert.textContent).toBe(
         status === 403
-          ? '你目前沒有權限在這個任務新增、修改或刪除照片。請返回任務清單確認。'
+          ? '你目前沒有權限在這張查驗單新增、修改或刪除照片。請返回我的查驗單確認。'
           : '這張照片已被鎖定，不能修改或刪除。',
       )
       expect(alert).not.toHaveTextContent(code)
@@ -1837,7 +1837,7 @@ describe('修改刪除的同步與操作安全', () => {
     fireEvent.click(within(box).getByRole('button', { name: '確認儲存' }))
     const alert = await within(box).findByRole('alert')
     expect(alert.textContent).toBe(
-      '選的檢查項目與這個查核項目不符。請按「返回修改」重新選擇檢查項目。',
+      '選的檢查項目與這個檢查表不符。請按「返回修改」重新選擇檢查項目。',
     )
     await waitFor(() => expect(alert).toHaveFocus())
     expect(alert).toHaveAttribute('tabindex', '-1')
@@ -2169,7 +2169,7 @@ describe('照片身分與拍攝資訊', () => {
     expect(overview).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(overview)
     expect(screen.queryByRole('group', { name: /佐證檢查項目/ })).toBeNull()
-    expect(screen.getByText(/整體照片屬於整個查核項目/)).toBeVisible()
+    expect(screen.getByText(/整體照片屬於整個檢查表/)).toBeVisible()
   })
 
   it('修改標題下有同源縮圖及alt，確認框也指認原照片', async () => {
@@ -2671,7 +2671,7 @@ describe('B8 照片卡與修改頁（UDS-R23、R26、R34、R36）', () => {
       photoScope: { itemId: 'item-a', pointId: 'point-2' },
     })
     await screen.findByText('接頭近照')
-    // 單一檢查項目頁不顯示查核項目小標題，也沒有第二組拍照入口。
+    // 單一檢查項目頁不顯示檢查表小標題，也沒有第二組拍照入口。
     expect(screen.queryByRole('heading', { name: '鋼筋工程' })).toBeNull()
     expect(
       screen.queryByRole('button', { name: /^拍照|^從相簿選擇/ }),

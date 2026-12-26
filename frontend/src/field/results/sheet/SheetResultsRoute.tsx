@@ -28,6 +28,8 @@ import {
   standardText,
   taiwanToday,
 } from './answer'
+import { fetchFieldWorkflowPermissions } from '../../api'
+import { withFieldDeadline } from '../../requestDeadline'
 import { SheetAnswerForm } from './SheetAnswerForm'
 import { SheetPointList } from './SheetPointList'
 import { SheetReview } from './SheetReview'
@@ -42,7 +44,24 @@ type Capture = (target: CaptureTarget, source: CaptureSource) => void
 /** T32：用查驗單契約提供項目清單、逐項填寫與完成前檢視。 */
 export default function SheetResultsRoute({ taskId }: { taskId: string }) {
   const { user } = useCurrentUser()
-  const flow = useSheetFlow(taskId, user.id)
+  return (
+    <OwnedSheetResults
+      key={`${user.id}:${taskId}`}
+      taskId={taskId}
+      ownerId={user.id}
+    />
+  )
+}
+
+/** 切換登入帳號時重建輸入生命週期，不能把舊帳號備份帶給新帳號。 */
+function OwnedSheetResults({
+  taskId,
+  ownerId,
+}: {
+  taskId: string
+  ownerId: string
+}) {
+  const flow = useSheetFlow(taskId, ownerId)
   if (!flow.sheet)
     return (
       <section className="sheet-flow">
@@ -118,6 +137,35 @@ function SheetWork({
   )?.item_id
   const overviewGroupId =
     list && sheet.points.length > 0 ? groups[0]?.item_id : undefined
+  const [canManagePhotos, setCanManagePhotos] = useState(false)
+  useEffect(() => {
+    let active = true
+    void withFieldDeadline(fetchFieldWorkflowPermissions(sheet.project_id))
+      .then((value) => {
+        if (active)
+          setCanManagePhotos(
+            value.viewer_permission_codes?.includes('evidence.manage') ??
+              false,
+          )
+      })
+      .catch(() => {
+        /* 權限不明時只開放自己的照片。 */
+      })
+    return () => {
+      active = false
+    }
+  }, [sheet.project_id])
+  const saveBackground = useRef(flow.saveBeforeCapture)
+  useEffect(() => {
+    saveBackground.current = flow.saveBeforeCapture
+  })
+  useEffect(() => {
+    const hidden = () => {
+      if (document.visibilityState === 'hidden') saveBackground.current()
+    }
+    document.addEventListener('visibilitychange', hidden)
+    return () => document.removeEventListener('visibilitychange', hidden)
+  }, [])
   const [photos, setPhotos] = useState<FieldPhoto[]>([])
   const [photoHost, setPhotoHost] = useState<HTMLElement | null>(null)
   const [photoFlow, setPhotoFlow] = useState(false)
@@ -128,12 +176,39 @@ function SheetWork({
     photoId: string
     pointId: string
   } | null>(null)
-  const [completionBaseline] = useState<CompleteBody>(() => ({
-    inspection_date: taiwanToday(),
-    proxy_entry: new URLSearchParams(location.search).get('proxy') === '1',
-  }))
+  const dateTouched = useRef(false)
+  const [completionBaseline, setCompletionBaseline] = useState<CompleteBody>(
+    () => ({
+      inspection_date: taiwanToday(),
+      proxy_entry: new URLSearchParams(location.search).get('proxy') === '1',
+    }),
+  )
   const [completion, setCompletion] =
     useState<CompleteBody>(completionBaseline)
+  useEffect(() => {
+    const updateDate = () => {
+      if (dateTouched.current) return
+      const today = taiwanToday()
+      setCompletion((value) =>
+        value.inspection_date === today
+          ? value
+          : { ...value, inspection_date: today },
+      )
+      setCompletionBaseline((value) =>
+        value.inspection_date === today
+          ? value
+          : { ...value, inspection_date: today },
+      )
+    }
+    const timer = setInterval(updateDate, 1000)
+    window.addEventListener('focus', updateDate)
+    document.addEventListener('visibilitychange', updateDate)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', updateDate)
+      document.removeEventListener('visibilitychange', updateDate)
+    }
+  }, [])
   const completionDirty =
     JSON.stringify(completion) !== JSON.stringify(completionBaseline)
 
@@ -255,6 +330,7 @@ function SheetWork({
     (photo) =>
       photo.id === sheet.last_photo?.id &&
       !photo.is_overview &&
+      (canManagePhotos || photo.uploaded_by.is_me) &&
       photo.item_id === groupId &&
       photo.point_ids.length > 0,
   )
@@ -313,7 +389,7 @@ function SheetWork({
         flow.setNotice(
           first
             ? `還有 ${Math.max(1, remaining(latest))} 項要補，已帶你到第一項`
-            : '整張單仍有缺漏，請依完成前檢視核對。',
+            : '整張單仍有缺漏：請核對日期時間、實測值與照片；可從項目清單逐項檢查。',
         )
         if (first) guard.allowNavigation(() => goPoint(first))
       } else
@@ -373,12 +449,24 @@ function SheetWork({
             (problem) => problem.point_id === point.point_id,
           ),
         )
-        flow.setNotice('還有項目要補，已帶你到第一個缺項。')
+        flow.setNotice(
+          first
+            ? '還有項目要補，已帶你到第一個缺項。'
+            : '整張單仍有缺漏：請核對日期時間、實測值與照片；可從項目清單逐項檢查。',
+        )
         if (first) guard.allowNavigation(() => goPoint(first.point_id))
         return
       }
       try {
-        await flow.complete(taskId, completionBody(completion))
+        await flow.complete(
+          taskId,
+          completionBody({
+            ...completion,
+            inspection_date: dateTouched.current
+              ? completion.inspection_date
+              : taiwanToday(),
+          }),
+        )
       } catch (cause) {
         setConfirming(false)
         throw cause
@@ -403,7 +491,20 @@ function SheetWork({
 
   return (
     <section className="sheet-flow">
-      <UnsavedLeaveBox guard={guard} />
+      <UnsavedLeaveBox
+        guard={{
+          ...guard,
+          leave: () => {
+            flow.discardEdits()
+            guard.leave()
+          },
+        }}
+      />
+      {photoFlow && notice.startsWith('這一項還沒存') && (
+        <Notice variant="warning" autoReveal={false}>
+          {notice}
+        </Notice>
+      )}
       <div hidden={photoFlow} className="sheet-work-content">
         <BackLink
           to={`/sheets/${encodeURIComponent(taskId)}${location.search}`}
@@ -501,7 +602,6 @@ function SheetWork({
                 flow={flow}
                 taskId={taskId}
                 refreshPhotos={refreshPhotos}
-                photos={photos}
                 sessionPaused={sessionPaused}
                 setPhotoHost={setPhotoHost}
               />
@@ -543,7 +643,7 @@ function SheetWork({
                             })
                           }
                         >
-                          下一項
+                          暫存，下一項
                         </Button>
                       )}
                     </nav>
@@ -603,6 +703,8 @@ function SheetWork({
             disabled={saving || confirming || !editable}
             value={completion}
             onChange={(next) => {
+              if (next.inspection_date !== completion.inspection_date)
+                dateTouched.current = true
               setCompletion(next)
             }}
             open={safelyGoPoint}

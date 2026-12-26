@@ -116,6 +116,7 @@ describe('SHT-AC97 直接進入第一個沒填齊的項目', () => {
     fireEvent.click(confirm)
     fireEvent.click(confirm)
     await waitFor(() => expect(sheetsApi.start).toHaveBeenCalledOnce())
+    vi.mocked(fieldApi.get).mockResolvedValue(detail())
     resolve(startFixture as Awaited<ReturnType<typeof sheetsApi.start>>)
     await waitFor(() =>
       expect(router.state.location.pathname).toContain('/fill/'),
@@ -523,3 +524,13 @@ describe('SHT-AC97 直接進入第一個沒填齊的項目', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 })
+
+it.each(['PENDING', 'IN_PROGRESS'] as const)(
+  '沒有 allowed_actions 的 %s 不顯示填寫入口',
+  (status) => {
+    mountField(<StartAction task={detail({ status, allowed_actions: [] })} />)
+    expect(
+      screen.queryByRole('button', { name: /開始填寫|繼續填寫/ }),
+    ).not.toBeInTheDocument()
+  },
+)

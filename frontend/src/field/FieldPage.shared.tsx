@@ -1,6 +1,6 @@
 import { Badge } from '../ui/Badge'
 import { compareFloors } from '../components/ChipFilter'
-import { SHEET_STATUS_BADGES, overdueLabel } from '../ui/statusBadge'
+import { SheetStatusBadge, OverdueBadge } from '../components/Badge'
 import type { FieldSheet, FieldSheetQuery } from '../sheets'
 import { ROUTES, routePath } from '../routes'
 
@@ -40,13 +40,10 @@ export function SheetBadges({ sheet }: { sheet: FieldSheet }) {
       : sheet.status === 'COMPLETED' && sheet.deficiency.open > 0
         ? 'DEFICIENCY_OPEN'
         : sheet.status
-  const status = SHEET_STATUS_BADGES[key]
   return (
     <>
-      <Badge variant={status.variant}>{status.label}</Badge>
-      {sheet.overdue.is_overdue && (
-        <Badge variant="danger">{overdueLabel(sheet.overdue.days)}</Badge>
-      )}
+      <SheetStatusBadge status={key} />
+      {sheet.overdue.is_overdue && <OverdueBadge days={sheet.overdue.days} />}
       {sheet.project_lifecycle_state !== 'ACTIVE' && (
         <Badge>
           {sheet.project_lifecycle_state === 'ARCHIVED'

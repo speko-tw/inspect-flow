@@ -65,6 +65,10 @@ export function CorrectionEditor({
             <input
               {...fieldAttributes(path)}
               disabled={saving}
+              type={
+                field.field_type === 'datetime' ? 'datetime-local' : 'text'
+              }
+              inputMode="text"
               value={draft.measurements[field.id] ?? ''}
               onChange={(event) =>
                 updateDraft((value) => ({

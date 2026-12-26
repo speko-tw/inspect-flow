@@ -58,7 +58,7 @@ const task = {
   cancellation_reason: null,
   items: [
     {
-      title: '示範查核項目',
+      title: '示範檢查表',
       instruction: null,
       inspection_points: [
         {
@@ -86,7 +86,7 @@ const table: FieldResultTable = {
   items: [
     {
       item_id: 'item-1',
-      title: '示範查核項目',
+      title: '示範檢查表',
       item_status: 'TODO',
       needs_reinspection: false,
       points: [
@@ -239,7 +239,7 @@ describe('現場逐項結果', () => {
             }),
       ),
     )
-    await screen.findByRole('button', { name: /^查看結果，項次 \d+：/ })
+    await screen.findByRole('button', { name: /^查看結果，檢查項目 \d+：/ })
     expect(
       screen.queryByRole('group', { name: '作答操作' }),
     ).not.toBeInTheDocument()
@@ -1131,7 +1131,7 @@ describe('現場逐項結果', () => {
     const region = heading.closest('.field-result-area') as HTMLElement
     expect(
       within(region).getByText(
-        '查核項目「示範查核項目」因標準變更需要重新查核，請聯絡內業人員。',
+        '檢查表「示範檢查表」因標準變更需要重新查核，請聯絡內業人員。',
       ),
     ).toBeVisible()
     expect(within(region).queryByText(/檢查項目 —/)).toBeNull()
@@ -3302,7 +3302,7 @@ describe('B8 現場視覺改版（UDS-R23～R39）', () => {
     items: [
       {
         item_id: 'item-1',
-        title: '示範查核項目',
+        title: '示範檢查表',
         overview_count: 0,
         points: [
           {
@@ -3373,7 +3373,7 @@ describe('B8 現場視覺改版（UDS-R23～R39）', () => {
     // 清單列只留「查看」，拍照入口收到總覽頁，不在清單重複出現。
     expect(screen.queryByRole('button', { name: '拍照' })).toBeNull()
     fireEvent.click(
-      screen.getByRole('button', { name: '查看整體照片，示範查核項目' }),
+      screen.getByRole('button', { name: '查看整體照片，示範檢查表' }),
     )
     await screen.findByRole('heading', { name: /整體照片/ })
     expect(screen.getAllByRole('button', { name: '拍照' })).toHaveLength(1)

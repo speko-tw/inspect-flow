@@ -32,7 +32,7 @@ export interface TargetValues {
  *
  * 新增與修改共用欄位，但入口分開：新增是「上傳現場照片」，修改是
  * 「儲存修改」且總覽屬性鎖定（要改就刪除重拍）。檢查項目是有依賴的輸入，
- * 先列出該查核項目可選的檢查項目再讓使用者勾選；非總覽沒選檢查項目時錯誤顯示
+ * 先列出該檢查表可選的檢查項目再讓使用者勾選；非總覽沒選檢查項目時錯誤顯示
  * 在欄位旁並聚焦第一個選項，不靠色彩單獨表達。
  */
 export function TargetForm({
@@ -180,7 +180,7 @@ export function TargetForm({
       >
         照片歸屬：<strong>{summaryText}</strong>
       </p>
-      <p className="evidence-target-item">屬於查核項目：{item.title}</p>
+      <p className="evidence-target-item">屬於檢查表：{item.title}</p>
       {preview && (
         <figure className="thumb">
           <div className="thumb-image">
@@ -235,7 +235,7 @@ export function TargetForm({
         )}
         {overview ? (
           <p className="evidence-overview-explanation">
-            整體照片屬於整個查核項目，不計入檢查項目需求。
+            整體照片屬於整個檢查表，不計入檢查項目需求。
           </p>
         ) : (
           <fieldset

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 import { BottomBar, Button } from '../components'
+import { withFieldDeadline } from './requestDeadline'
 import { HttpError } from '../http'
 import { ROUTES, routePath } from '../routes'
 import { fieldApi, resultsApi, sheetsApi, type FieldSheet } from '../sheets'
@@ -15,7 +16,7 @@ export default function StartAction({
   onLeave,
   fixed = false,
 }: {
-  task: FieldSheet
+  task: FieldSheet & { allowed_actions?: string[] }
   onLeave?: () => void
   fixed?: boolean
 }) {
@@ -39,9 +40,31 @@ export default function StartAction({
     }
   }, [])
 
+  // 清單摘要尚未帶 allowed_actions；以詳情確認後才顯示入口。
+  const [loaded, setLoaded] = useState<{
+    id: string
+    actions: string[]
+  } | null>(null)
+  useEffect(() => {
+    if (task.allowed_actions) return
+    let active = true
+    void withFieldDeadline(fieldApi.get(task.id))
+      .then((latest) => {
+        if (active) setLoaded({ id: task.id, actions: latest.allowed_actions })
+      })
+      .catch(() => {
+        /* 卡片仍可開啟詳情並重讀，權限不明時不顯示填寫。 */
+      })
+    return () => {
+      active = false
+    }
+  }, [task.id, task.allowed_actions])
   const canFill =
     (task.status === 'PENDING' || task.status === 'IN_PROGRESS') &&
-    task.project_lifecycle_state === 'ACTIVE'
+    task.project_lifecycle_state === 'ACTIVE' &&
+    (
+      task.allowed_actions ?? (loaded?.id === task.id ? loaded.actions : [])
+    ).some((action) => action === 'start' || action === 'fill')
 
   function stop(message: string, canRetry = false) {
     setFailure(message)
@@ -93,6 +116,14 @@ export default function StartAction({
       ) {
         setConfirmAssignee(latest.assignee)
         setConfirming(true)
+        return
+      }
+      if (
+        !latest.allowed_actions.includes(
+          latest.status === 'PENDING' ? 'start' : 'fill',
+        )
+      ) {
+        stop('這張單目前只能查看，請返回清單重新整理。')
         return
       }
       if (latest.status === 'PENDING') {

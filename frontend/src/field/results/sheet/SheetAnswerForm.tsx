@@ -53,9 +53,7 @@ export function SheetAnswerForm({
                 type={
                   field.field_type === 'datetime' ? 'datetime-local' : 'text'
                 }
-                inputMode={
-                  field.field_type === 'number' ? 'decimal' : undefined
-                }
+                inputMode={field.field_type === 'number' ? 'text' : undefined}
                 value={value.measurements[field.field_id] ?? ''}
                 onChange={(event) =>
                   onChange({

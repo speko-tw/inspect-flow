@@ -3,7 +3,7 @@ import type { CheckProblem, Point } from './resultTypes'
 /**
  * CMV-R09：整理完成前檢查要顯示的缺項。
  *
- * 後端會替「待重查」的查核項目另列一筆沒有檢查項目的缺項
+ * 後端會替「待重查」的檢查表另列一筆沒有檢查項目的缺項
  * （`needs_reinspection`）。該旗標在項目內每個檢查項目都有新結果時
  * 才由伺服器清除，所以只要同一項目還有檢查項目缺項，這一筆就與下方
  * 各檢查項目的缺項重複，且沒有對應動作，合併掉不顯示。
@@ -28,8 +28,8 @@ export function itemProblemText(
   itemTitle: string,
 ): string {
   return problem.kind === 'needs_reinspection'
-    ? `查核項目「${itemTitle}」因標準變更需要重新查核，請聯絡內業人員。`
-    : `查核項目「${itemTitle}」的資料有誤，請聯絡內業人員處理。`
+    ? `檢查表「${itemTitle}」因標準變更需要重新查核，請聯絡內業人員。`
+    : `檢查表「${itemTitle}」的資料有誤，請聯絡內業人員處理。`
 }
 
 /** CMV-R18：完成前檢查不把後端 JSON Pointer 當畫面文案。 */

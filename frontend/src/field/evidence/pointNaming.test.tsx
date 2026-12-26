@@ -28,7 +28,7 @@ it('歸屬頁先寫目前選的檢查項目名稱，項目名稱改為輔助說�
   const summary = screen.getByTestId('evidence-target-summary')
   expect(summary).toHaveTextContent('檢查項目 1：鋼筋間距')
   expect(summary).not.toHaveTextContent('鋼筋工程')
-  const item = screen.getByText(/屬於查核項目：鋼筋工程/)
+  const item = screen.getByText(/屬於檢查表：鋼筋工程/)
   expect(item).toBeVisible()
   // 檢查項目名稱排在項目名稱之前。
   expect(
@@ -50,7 +50,7 @@ it('整體照片寫「整體照片」並說明屬於哪個項目', () => {
   expect(screen.getByTestId('evidence-target-summary')).toHaveTextContent(
     '整體照片',
   )
-  expect(screen.getByText(/屬於查核項目：鋼筋工程/)).toBeVisible()
+  expect(screen.getByText(/屬於檢查表：鋼筋工程/)).toBeVisible()
 })
 
 it('尚未選檢查項目時提示尚未選擇', () => {
@@ -106,5 +106,5 @@ it('相簿確認頁每張照片先寫檢查項目名稱，項目名稱為輔', a
   const row = screen.getByText(/^對應：/).closest('p')!
   expect(row).toHaveTextContent('檢查項目 1：鋼筋間距、檢查項目 2：續接器鎖固')
   expect(row).toHaveClass('evidence-album-target')
-  expect(screen.getByText(/屬於查核項目：鋼筋工程/)).toBeVisible()
+  expect(screen.getByText(/屬於檢查表：鋼筋工程/)).toBeVisible()
 })

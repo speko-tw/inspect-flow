@@ -5,7 +5,9 @@ import { Notice } from '../../../ui/Notice'
 import type { SheetPoint } from '../../../sheets'
 import type { CaptureTarget } from '../../evidence/CoverageList'
 import type { CaptureSource, FieldPhoto } from '../../evidence/types'
-import { updatePhoto } from '../../evidence/evidenceApi'
+import { HttpError } from '../../../http'
+import { withFieldDeadline } from '../../requestDeadline'
+import { fetchFieldPhotos, updatePhoto } from '../../evidence/evidenceApi'
 import type { SheetAnswer } from './answer'
 import type { SheetFlow } from './useSheetFlow'
 
@@ -24,7 +26,6 @@ export function SheetPhotoSection({
   flow,
   taskId,
   refreshPhotos,
-  photos,
   sessionPaused,
   setPhotoHost,
 }: {
@@ -40,10 +41,16 @@ export function SheetPhotoSection({
   flow: SheetFlow
   taskId: string
   refreshPhotos: () => Promise<void>
-  photos: FieldPhoto[]
   sessionPaused: boolean
   setPhotoHost: Dispatch<SetStateAction<HTMLElement | null>>
 }) {
+  function startCapture(source: CaptureSource) {
+    flow.saveBeforeCapture()
+    capture?.(
+      { itemId: groupId!, pointIds: [point.point_id], overview: false },
+      source,
+    )
+  }
   return (
     <section className="sheet-photo-first" aria-label="項目照片">
       <p className="sheet-photo-prompt">
@@ -56,31 +63,13 @@ export function SheetPhotoSection({
       <div className="sheet-choice-row">
         <Button
           disabled={!capture || !groupId || !editable || saving}
-          onClick={() =>
-            capture?.(
-              {
-                itemId: groupId!,
-                pointIds: [point.point_id],
-                overview: false,
-              },
-              'camera',
-            )
-          }
+          onClick={() => startCapture('camera')}
         >
           拍照
         </Button>
         <Button
           disabled={!capture || !groupId || !editable || saving}
-          onClick={() =>
-            capture?.(
-              {
-                itemId: groupId!,
-                pointIds: [point.point_id],
-                overview: false,
-              },
-              'library',
-            )
-          }
+          onClick={() => startCapture('library')}
         >
           從相簿選擇
         </Button>
@@ -89,12 +78,19 @@ export function SheetPhotoSection({
             disabled={saving}
             onClick={() =>
               void flow.run(async () => {
-                await updatePhoto(taskId, lastPhoto.id, {
-                  caption: lastPhoto.caption,
-                  point_ids: [
-                    ...new Set([...lastPhoto.point_ids, point.point_id]),
-                  ],
-                })
+                const latest = (
+                  await withFieldDeadline(fetchFieldPhotos(taskId))
+                ).find((photo) => photo.id === lastPhoto.id)
+                if (!latest) throw new HttpError(404)
+                await withFieldDeadline(
+                  updatePhoto(taskId, lastPhoto.id, {
+                    caption: latest.caption,
+                    point_ids: [
+                      ...new Set([...latest.point_ids, point.point_id]),
+                    ],
+                  }),
+                  'PATCH',
+                )
                 setUndoPhoto({
                   photoId: lastPhoto.id,
                   pointId: point.point_id,
@@ -111,14 +107,19 @@ export function SheetPhotoSection({
             disabled={saving}
             onClick={() =>
               void flow.run(async () => {
-                const photo = photos.find((p) => p.id === undoPhoto?.photoId)
-                if (!photo) throw new Error('photo missing')
-                await updatePhoto(taskId, photo.id, {
-                  caption: photo.caption,
-                  point_ids: photo.point_ids.filter(
-                    (id) => id !== undoPhoto.pointId,
-                  ),
-                })
+                const photo = (
+                  await withFieldDeadline(fetchFieldPhotos(taskId))
+                ).find((p) => p.id === undoPhoto?.photoId)
+                if (!photo) throw new HttpError(404)
+                await withFieldDeadline(
+                  updatePhoto(taskId, photo.id, {
+                    caption: photo.caption,
+                    point_ids: photo.point_ids.filter(
+                      (id) => id !== undoPhoto.pointId,
+                    ),
+                  }),
+                  'PATCH',
+                )
                 setUndoPhoto(null)
                 await refreshPhotos()
               })

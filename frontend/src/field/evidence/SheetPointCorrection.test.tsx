@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SheetPointCorrection } from './SheetPointCorrection'
 import { correctFieldResult } from '../api'
-import type { SheetPoint } from '../../sheets'
+import { fieldApi, type SheetPoint } from '../../sheets'
+import { sheet } from '../results/sheet/testFixtures'
 
 vi.mock('../api', () => ({ correctFieldResult: vi.fn() }))
 const point: SheetPoint = {
@@ -46,7 +47,10 @@ const point: SheetPoint = {
 }
 
 describe('完成後單項更正', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.spyOn(fieldApi, 'get').mockResolvedValue({ ...sheet, points: [point] })
+  })
   it('帶版本與原因，只送可更正欄位', async () => {
     const saved = vi.fn()
     render(
@@ -63,6 +67,9 @@ describe('完成後單項更正', () => {
     fireEvent.change(screen.getByLabelText('更正原因（必填）'), {
       target: { value: '現場補充' },
     })
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '確認更正' })).toBeEnabled(),
+    )
     fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
     await waitFor(() => expect(saved).toHaveBeenCalledOnce())
     expect(correctFieldResult).toHaveBeenCalledWith(
@@ -90,14 +97,20 @@ describe('完成後單項更正', () => {
     fireEvent.change(screen.getByLabelText('更正原因（必填）'), {
       target: { value: '補充' },
     })
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '確認更正' })).toBeEnabled(),
+    )
     fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
     expect(await screen.findByText('內容沒有變動，不需要儲存。')).toBeVisible()
     expect(correctFieldResult).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText('備註（選填）'), {
       target: { value: '保留這段草稿' },
     })
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '確認更正' })).toBeEnabled(),
+    )
     fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
-    await screen.findByText('無法儲存更正，請檢查內容或重新載入後再試。')
+    await screen.findByText('無法儲存更正，輸入仍保留；請確認連線後再試。')
     expect(screen.getByLabelText('備註（選填）')).toHaveValue('保留這段草稿')
   })
   it('取消更正先問是否捨棄，繼續編輯保留內容', async () => {
@@ -113,6 +126,9 @@ describe('完成後單項更正', () => {
     fireEvent.change(screen.getByLabelText('備註（選填）'), {
       target: { value: '尚未儲存的備註' },
     })
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '取消' })).toBeEnabled(),
+    )
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     expect(
       await screen.findByRole('button', { name: '捨棄變更' }),
@@ -120,6 +136,9 @@ describe('完成後單項更正', () => {
     expect(cancel).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText('備註（選填）')).toHaveValue('尚未儲存的備註')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '取消' })).toBeEnabled(),
+    )
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
     await waitFor(() => expect(cancel).toHaveBeenCalledOnce())
@@ -152,6 +171,9 @@ describe('完成後單項更正', () => {
     fireEvent.change(screen.getByLabelText('更正原因（必填）'), {
       target: { value: '現場補充' },
     })
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '確認更正' })).toBeEnabled(),
+    )
     fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
     await waitFor(() => expect(correctFieldResult).toHaveBeenCalledOnce())
     expect(correctFieldResult).toHaveBeenCalledWith(
