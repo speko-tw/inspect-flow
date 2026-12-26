@@ -231,7 +231,7 @@ function OpenSheetForm({
     )
   return (
     <div className={styles.page} ref={root}>
-      <div className={styles.actions}>
+      <div className={styles.header}>
         <Link to={back}>返回查驗單清單</Link>
         <h2>開查驗單</h2>
         <SegmentedFilter
@@ -244,6 +244,7 @@ function OpenSheetForm({
           onChange={() => {}}
         />
       </div>
+      <p className={styles.previewText}>誰可以開單：專案工程師、專案經理。</p>
       <p>
         共三段，你在第 {step} 段。下一步：
         {step === 1
@@ -251,6 +252,9 @@ function OpenSheetForm({
           : step === 2
             ? '填分項名稱與位置'
             : '選誰去查'}
+      </p>
+      <p className={styles.previewText}>
+        查驗單＝這一次要查的一張單；檢查表＝事先印好的表。
       </p>
       {undone && <Notice>已復原這批，沒有留下查驗單。</Notice>}
       {message && (
@@ -274,6 +278,30 @@ function OpenSheetForm({
               <p className={styles.previewText}>
                 {form.name || '分項名稱尚未填寫'}
               </p>
+              <dl className={styles.previewText}>
+                <dt>檢查表</dt>
+                <dd>
+                  {data.checklists.find(
+                    (item) => item.id === form.checklist_id,
+                  )?.title ?? '尚未選擇'}
+                </dd>
+                <dt>類型</dt>
+                <dd>
+                  {
+                    TYPES.find((item) => item.value === form.inspection_type)
+                      ?.label
+                  }
+                </dd>
+                <dt>系統</dt>
+                <dd>{form.system.name || '尚未填寫'}</dd>
+                <dt>項目數</dt>
+                <dd>
+                  {data.checklists.find(
+                    (item) => item.id === form.checklist_id,
+                  )?.point_count ?? 0}{' '}
+                  項
+                </dd>
+              </dl>
               <ul>
                 {form.locations.length ? (
                   form.locations.map((location, i) => (
@@ -291,10 +319,12 @@ function OpenSheetForm({
                   ? `派出後，${assignee.name_zh ?? assignee.username} 的手機會看到這張單`
                   : '存成草稿後不會通知任何人'}
               </p>
+              <p className={styles.previewText}>
+                查驗單一併顯示：分項名稱｜檢查表名｜位置。
+              </p>
             </WizardPreview>
           }
           asideAction={<Link to={back}>取消</Link>}
-          actionsNote={`將建立 ${count} 張查驗單`}
           actions={
             <>
               <Button
@@ -325,9 +355,38 @@ function OpenSheetForm({
                 setForm(selectType(form, type, data.checklists))
               }
             />
+            <ul>
+              <li>進料：材料、設備進場時查。</li>
+              <li>施工：施作中或完成後查位置。</li>
+              <li>測試：試水壓、試運轉、漏風測試。</li>
+            </ul>
+            <SelectField
+              name="system-choice"
+              label="選擇系統"
+              value={
+                data.systems.some((item) => item.name === form.system.name)
+                  ? form.system.name
+                  : ''
+              }
+              onChange={(name) => {
+                if (!name) return
+                const selected = data.systems.find(
+                  (item) => item.name === name,
+                )
+                change({ system: { name, code: selected?.code } })
+              }}
+            >
+              <option value="">選擇既有系統，或在下方輸入</option>
+              {data.systems.map((item) => (
+                <option key={`${item.code}:${item.name}`} value={item.name}>
+                  {item.name}
+                </option>
+              ))}
+            </SelectField>
             <Field
               id="open-system"
               label="系統"
+              hint="預設跟著檢查表，可以選擇或自行輸入。"
               required
               error={errors.system}
             >
@@ -359,7 +418,13 @@ function OpenSheetForm({
           </WizardSection>
           <WizardSection
             step={2}
-            title="這次查的是"
+            title={
+              {
+                INTAKE: '來了什麼材料、設備？',
+                BUILD: '這次查哪個分項工程？',
+                TEST: '這次測試哪個分項工程？',
+              }[form.inspection_type]
+            }
             done={!!form.name.trim() && count > 0}
           >
             <BasicFields
@@ -383,7 +448,7 @@ function OpenSheetForm({
             />
             <SelectField
               name="batch_id"
-              label="批次"
+              label="批次（選填）"
               value={form.batch_id ?? ''}
               error={errors.batch_id}
               onChange={(batch_id) => change({ batch_id: batch_id || null })}

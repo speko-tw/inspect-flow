@@ -113,6 +113,31 @@ function pauseEndpoint(target: EndpointId) {
 }
 
 describe('單張開單（AC20～AC31、AC94）', () => {
+  it('依類型顯示問題、進場日預設與數量單位的選填說明', async () => {
+    const { user } = await open()
+    expect(
+      screen.getByRole('heading', {
+        name: /來了什麼材料、設備？/,
+      }),
+    ).toBeVisible()
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Taipei',
+    }).format(new Date())
+    expect(screen.getByLabelText('進場日（選填）')).toHaveValue(today)
+    expect(screen.getByLabelText('進貨數量（選填）')).toBeVisible()
+    expect(screen.getByLabelText('單位（選填）')).toBeVisible()
+    expect(screen.getByText(/不印在報告上/)).toBeVisible()
+    expect(screen.getByText(/每個位置各開一張/)).toBeVisible()
+    expect(screen.getByLabelText('選擇系統')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '測試' }))
+    expect(
+      screen.getByRole('heading', {
+        name: /這次測試哪個分項工程？/,
+      }),
+    ).toBeVisible()
+    expect(screen.queryByLabelText('進場日（選填）')).toBeNull()
+  })
+
   it('依最近使用自動選檢查表與預設系統，直接派出且同頁顯示結果', async () => {
     const { user, router } = await open()
     const recent = controls.calls.find((c) => c.id === 'checklists.list')!
@@ -123,7 +148,7 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     expect(
       document.querySelector('input[name="checklist"]:checked'),
     ).not.toBeNull()
-    expect(screen.getByLabelText('系統', { exact: false })).not.toHaveValue('')
+    expect(screen.getByLabelText(/^系統/)).not.toHaveValue('')
     await fill(user)
     await user.click(screen.getByRole('button', { name: '建立並派出' }))
     expect(
@@ -171,8 +196,8 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     const { user } = await open()
     await user.click(screen.getByRole('button', { name: '測試' }))
     await fill(user, false)
-    await user.type(screen.getByLabelText('介質'), 'DEMO 介質')
-    await user.type(screen.getByLabelText('測試壓力'), '10 bar')
+    await user.type(screen.getByLabelText('介質（選填）'), 'DEMO 介質')
+    await user.type(screen.getByLabelText('測試壓力（選填）'), '10 bar')
     await user.click(screen.getByRole('button', { name: '先存草稿' }))
     await screen.findByRole('region', { name: '開單結果' })
     expect(calls()[0].args.body).toMatchObject({
@@ -473,7 +498,7 @@ describe('單張開單（AC20～AC31、AC94）', () => {
       received_qty_unit: '組',
     }
     const { user } = await open(source.id)
-    expect(screen.getByLabelText('數量（無位置）')).toHaveValue('12')
+    expect(screen.getByLabelText('進貨數量（選填）')).toHaveValue('12')
     await user.click(screen.getByRole('button', { name: '新增位置' }))
     const dialog = screen.getByRole('dialog')
     await user.type(within(dialog).getByLabelText(/位置名稱/), 'DEMO 接續位置')

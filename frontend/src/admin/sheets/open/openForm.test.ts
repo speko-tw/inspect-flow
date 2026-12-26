@@ -5,12 +5,23 @@ import {
   fromSheet,
   openRow,
   selectChecklist,
+  selectType,
   validate,
 } from './openForm'
 import { checklistsApi, setSheetsTransport } from '../../../sheets'
 
 /** R07、R27、R31：畫面契約的邊界與可逆切換。 */
 describe('開單資料整理', () => {
+  it('施工預設施工中，保留明確留空或已選時機', () => {
+    expect(selectType(emptyForm(), 'BUILD', []).phase).toBe('DURING')
+    expect(
+      selectType({ ...emptyForm(), phase: null }, 'BUILD', []).phase,
+    ).toBeNull()
+    expect(
+      selectType({ ...emptyForm(), phase: 'AFTER' }, 'BUILD', []).phase,
+    ).toBe('AFTER')
+  })
+
   it('切成施工時不送進貨專用欄位或數量，原輸入仍在', () => {
     const form = {
       ...emptyForm(),

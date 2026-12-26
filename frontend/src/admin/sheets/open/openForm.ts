@@ -15,6 +15,9 @@ export function emptyForm(): OpenForm {
     inspection_type: 'INTAKE',
     checklist_id: '',
     system: { name: '' },
+    arrival_date: new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Taipei',
+    }).format(new Date()),
     locations: [],
     later: false,
   }
@@ -55,7 +58,14 @@ export function selectType(
 ): OpenForm {
   const checklist = checklists.find((item) => item.inspection_type === type)
   return selectChecklist(
-    { ...form, inspection_type: type, checklist_id: '' },
+    {
+      ...form,
+      inspection_type: type,
+      checklist_id: '',
+      // R04：只補尚未輸入的施工預設，不覆蓋明確留空或選擇。
+      phase:
+        type === 'BUILD' && form.phase === undefined ? 'DURING' : form.phase,
+    },
     checklist,
   )
 }

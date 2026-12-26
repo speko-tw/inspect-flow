@@ -14,6 +14,7 @@ export function SelectField({
   error,
   required,
   disabled,
+  hint,
 }: {
   name: string
   label: string
@@ -23,9 +24,16 @@ export function SelectField({
   error?: string
   required?: boolean
   disabled?: boolean
+  hint?: string
 }) {
   return (
-    <Field id={`open-${name}`} label={label} error={error} required={required}>
+    <Field
+      id={`open-${name}`}
+      label={label}
+      error={error}
+      required={required}
+      hint={hint}
+    >
       <select
         value={value}
         disabled={disabled}
@@ -59,7 +67,7 @@ export function BasicFields({
       <Field
         key={name}
         id={`open-${name}`}
-        label={label}
+        label={name === 'name' ? label : `${label}（選填）`}
         error={errors[name]}
         hint={hint}
         required={name === 'name'}
@@ -73,14 +81,28 @@ export function BasicFields({
     )
   }
   if (part === 'name')
-    return text('name', '分項名稱', 'text', '例：避震器、水管 200A')
+    return text(
+      'name',
+      form.inspection_type === 'INTAKE'
+        ? '分項名稱（材料或設備）'
+        : form.inspection_type === 'BUILD'
+          ? '分項名稱（查什麼）'
+          : '分項名稱（管段、系統或設備及代號）',
+      'text',
+      {
+        INTAKE: '例：避震器、水管 200A、冰水管保溫材',
+        BUILD: '例：防振吊架、送風管',
+        TEST: '例：B1 給水管試水壓、3F 送風管漏風',
+      }[form.inspection_type],
+    )
   const details = (
     <>
       <div className={styles.grid}>
         {form.inspection_type !== 'INTAKE' && (
           <SelectField
             name="phase"
-            label="時機"
+            label="時機（選填）"
+            hint="施工前、施工中或施工後，會印在報告上。"
             value={form.phase ?? ''}
             onChange={(phase) =>
               change({
@@ -94,9 +116,14 @@ export function BasicFields({
             <option value="AFTER">施工後</option>
           </SelectField>
         )}
-        {text('due_date', '預定完成日', 'date')}
+        {text(
+          'due_date',
+          '預定完成日',
+          'date',
+          '過了這天仍待填或進行中的單，清單會標「逾期 N 天」。',
+        )}
       </div>
-      {text('location_text', '位置補充')}
+      {text('location_text', '位置補充', 'text', '例：機房北側，第 3 跨')}
     </>
   )
   if (part === 'details') return details
@@ -107,20 +134,24 @@ export function BasicFields({
           {text('arrival_date', '進場日', 'date')}
           {text('delivery_no', '送貨單號')}
           {text('storage_location', '存放位置')}
-          {text('received_qty_unit', '數量單位')}
         </div>
       )}
       {form.inspection_type === 'TEST' && (
         <div className={styles.grid}>
           {text('medium', '介質')}
-          {text('test_pressure', '測試壓力')}
+          {text(
+            'test_pressure',
+            '測試壓力',
+            'text',
+            '例：10 kgf/cm²；會印在報告上。',
+          )}
         </div>
       )}
     </>
   )
 }
 
-/** 長名稱沿用元件的刪節提示；滑鼠停留或長按可讀完整名稱。 */
+/** 檢查表名稱完整換行；極窄容器仍沿用元件的量測提示。 */
 export function ChoiceName({ children }: { children: string }) {
   const ref = useTruncationTitle<HTMLSpanElement>(children)
   return (
