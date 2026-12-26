@@ -300,10 +300,12 @@ def test_domain_limit_errors_keep_their_codes_below_the_transport_cap(
         },
         {
             "outcome": "NA",
+            "na_kind": "CANNOT_MEASURE",
             "na_reason": "x" * (limits.RESULT_NA_REASON_MAX * 4 + 1),
         },
         {
             "outcome": "NA",
+            "na_kind": "CANNOT_MEASURE",
             "na_reason": "原因",
             "measurements": [
                 {
@@ -314,6 +316,7 @@ def test_domain_limit_errors_keep_their_codes_below_the_transport_cap(
         },
         {
             "outcome": "NA",
+            "na_kind": "CANNOT_MEASURE",
             "na_reason": "原因",
             "measurements": [
                 {"field_id": str(uuid4()), "value": "1"},

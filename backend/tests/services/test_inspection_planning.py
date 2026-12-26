@@ -264,7 +264,11 @@ def _answer_task_not_applicable(session, task, operator):
         task.id,
         point.source_point_id,
         operator,
-        {"outcome": "NA", "na_reason": "測試資料不適用"},
+        {
+            "outcome": "NA",
+            "na_kind": "CANNOT_MEASURE",
+            "na_reason": "測試資料不適用",
+        },
     )
 
 

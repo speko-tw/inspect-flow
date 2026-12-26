@@ -267,35 +267,9 @@ def time_order_problems(db, task, *, candidate=None):
             )
         ).all()
     )
-    if candidate:
-        point_id, entries = candidate
-        for field, point, _ in rows:
-            if point.source_point_id == point_id:
-                values.pop(field.source_field_id, None)
-        values.update(
-            {entry["source_field_id"]: entry["value"] for entry in entries}
-        )
-    roles = {
-        field.time_role: values[field.source_field_id]
-        for field, _, _ in rows
-        if field.source_field_id in values
-    }
-    if not (
-        roles.get("START")
-        and roles.get("END")
-        and roles["END"] < roles["START"]
-    ):
-        return []
-    return [
-        {
-            "kind": "end_before_start",
-            "item_id": str(item_id),
-            "point_id": str(point.source_point_id),
-            "measurement_field_id": str(field.source_field_id),
-        }
-        for field, point, item_id in rows
-        if not candidate or point.source_point_id == candidate[0]
-    ]
+    from app.services.completion_validation import evaluate_time_order
+
+    return evaluate_time_order(rows, values, candidate=candidate)
 
 
 def fill_progress(db, task):
@@ -311,6 +285,11 @@ def fill_progress(db, task):
             )
         ).all()
     )
+    return progress_from_completion(checked, draft_count)
+
+
+def progress_from_completion(checked: dict, draft_count: int) -> dict:
+    """把共用完成檢查結果轉成 SHT-R98 進度。"""
     incomplete = {
         row["point_id"] for row in checked["problems"] if row.get("point_id")
     }
@@ -322,6 +301,21 @@ def fill_progress(db, task):
         "draft_count": draft_count,
         "fail_count": summary["fail_count"],
         "na_count": summary["na_count"],
+    }
+
+
+def fill_progress_batch(db, tasks):
+    """一次載入整頁完成資料，再共用單張完成 evaluator。"""
+    from app.services.completion_batch import load_completion_data
+    from app.services.completion_validation import evaluate_completion
+
+    loaded = load_completion_data(db, tasks)
+    return {
+        task.id: progress_from_completion(
+            evaluate_completion(task, loaded[task.id]),
+            len(loaded[task.id]["drafts"]),
+        )
+        for task in tasks
     }
 
 

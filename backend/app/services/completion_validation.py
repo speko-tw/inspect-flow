@@ -18,91 +18,40 @@ from app.models import (
     InspectionTask,
     ProjectMember,
     ResultDeficiency,
-    ResultDraft,
-    ResultMeasurement,
     TaskInspectionItem,
     TaskRequirementSnapshot,
-    TaskSnapshotMeasurementField,
     TaskSnapshotPoint,
     User,
 )
 from app.services.account_status import effectively_active_user_clause
-from app.services.evidence_queries import calculate_photo_coverage
 from app.services.inspection_results import authorize_results, validate_result
 from app.services.operator import get_current_operator
 
 
 def check_completion(db: Session, task: InspectionTask) -> dict:
     """CMV-R07：只讀任務目前快照，批次收集全部缺項，不預設符合。"""
-    items = db.scalars(
-        select(TaskInspectionItem)
-        .where(TaskInspectionItem.task_id == task.id)
-        .order_by(TaskInspectionItem.id)
-    ).all()
-    snapshots = db.scalars(
-        select(TaskRequirementSnapshot).where(
-            TaskRequirementSnapshot.task_inspection_item_id.in_(
-                [item.id for item in items]
-            ),
-            TaskRequirementSnapshot.is_current.is_(True),
-        )
-    ).all()
+    from app.services.completion_batch import load_completion_data
+
+    return evaluate_completion(task, load_completion_data(db, [task])[task.id])
+
+
+def evaluate_completion(task: InspectionTask, data: dict) -> dict:
+    """以單張或批次已載入資料套用相同完成規則。"""
+    items = data["items"]
+    snapshots = data["snapshots"]
+    points = data["points"]
+    fields = data["fields"]
+    results = data["results"]
+    measurements = data["measurements"]
     by_item = {
         snapshot.task_inspection_item_id: snapshot for snapshot in snapshots
     }
-    points = db.scalars(
-        select(TaskSnapshotPoint)
-        .where(TaskSnapshotPoint.snapshot_id.in_([s.id for s in snapshots]))
-        .order_by(TaskSnapshotPoint.sequence, TaskSnapshotPoint.id)
-    ).all()
-    fields = defaultdict(list)
-    for field in db.scalars(
-        select(TaskSnapshotMeasurementField)
-        .where(
-            TaskSnapshotMeasurementField.point_id.in_([p.id for p in points])
-        )
-        .order_by(TaskSnapshotMeasurementField.id)
-    ):
-        fields[field.point_id].append(field)
-    results = db.scalars(
-        select(InspectionResult).where(
-            InspectionResult.task_id == task.id,
-            InspectionResult.voided_at.is_(None),
-        )
-    ).all()
     answers = {
         (r.task_inspection_item_id, r.source_point_id): r for r in results
     }
-    measurements = defaultdict(list)
-    for value in db.scalars(
-        select(ResultMeasurement)
-        .where(ResultMeasurement.result_id.in_([r.id for r in results]))
-        .order_by(ResultMeasurement.source_field_id)
-    ):
-        measurements[value.result_id].append(
-            {"field_id": value.source_field_id, "value": value.value}
-        )
-    coverage = calculate_photo_coverage(db, task.id)
-    photos = {
-        (item["item_id"], point["id"]): point
-        for item in coverage["items"]
-        for point in item["points"]
-    }
-    drafts = set(
-        db.scalars(
-            select(ResultDraft.source_point_id).where(
-                ResultDraft.task_id == task.id, ResultDraft.voided_at.is_(None)
-            )
-        )
-    )
-    historical = set(
-        db.scalars(
-            select(InspectionResult.source_point_id).where(
-                InspectionResult.task_id == task.id,
-                InspectionResult.voided_at.is_not(None),
-            )
-        )
-    )
+    photos = data["photos"]
+    drafts = data["drafts"]
+    historical = data["historical"]
     problems = []
     summary = dict(
         point_count=len(points),
@@ -211,10 +160,77 @@ def check_completion(db: Session, task: InspectionTask) -> dict:
                         covered=covered,
                     )
                 )
-    from app.services.inspection_results_drafts import time_order_problems
-
-    problems.extend(time_order_problems(db, task))
+    problems.extend(_loaded_time_order_problems(task, data))
     return dict(ready=not problems, problems=problems, summary=summary)
+
+
+def _loaded_time_order_problems(
+    task: InspectionTask, data: dict
+) -> list[dict]:
+    """SHT-R69：用批次已載入的 START／END 值產生相同預檢問題。"""
+    if task.inspection_type != "TEST":
+        return []
+    rows = []
+    values = {}
+    snapshots = {row.task_inspection_item_id: row for row in data["snapshots"]}
+    points_by_snapshot = defaultdict(list)
+    for point in data["points"]:
+        points_by_snapshot[point.snapshot_id].append(point)
+    results_by_point = {
+        (result.task_inspection_item_id, result.source_point_id): result
+        for result in data["results"]
+    }
+    for item in data["items"]:
+        snapshot = snapshots.get(item.id)
+        if snapshot is None:
+            continue
+        for point in points_by_snapshot[snapshot.id]:
+            for field in data["fields"][point.id]:
+                if field.time_role is None:
+                    continue
+                rows.append((field, point, item.id))
+                result = results_by_point.get((item.id, point.source_point_id))
+                if result is None or result.outcome == "NA":
+                    continue
+                for value in data["measurements"][result.id]:
+                    if value["field_id"] == field.source_field_id:
+                        values[field.source_field_id] = value["value"]
+    return evaluate_time_order(rows, values)
+
+
+def evaluate_time_order(
+    rows: list, values: dict, candidate=None
+) -> list[dict]:
+    """SHT-R69：共用 TEST 起訖比較與問題輸出形狀。"""
+    if candidate:
+        point_id, entries = candidate
+        for field, point, _ in rows:
+            if point.source_point_id == point_id:
+                values.pop(field.source_field_id, None)
+        values.update(
+            {entry["source_field_id"]: entry["value"] for entry in entries}
+        )
+    roles = {
+        field.time_role: values[field.source_field_id]
+        for field, _, _ in rows
+        if field.source_field_id in values
+    }
+    if not (
+        roles.get("START")
+        and roles.get("END")
+        and roles["END"] < roles["START"]
+    ):
+        return []
+    return [
+        {
+            "kind": "end_before_start",
+            "item_id": str(item_id),
+            "point_id": str(point.source_point_id),
+            "measurement_field_id": str(field.source_field_id),
+        }
+        for field, point, item_id in rows
+        if not candidate or point.source_point_id == candidate[0]
+    ]
 
 
 def _proxy_identity(

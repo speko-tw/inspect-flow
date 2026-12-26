@@ -129,7 +129,7 @@ def test_batch_reference_and_delete_have_no_orphans(
     create_first,
     capsys,
 ):
-    """不鎖batch，由FK RESTRICT競爭：先引用409、先刪除422且無局部單。"""
+    """刪除先鎖batch、FK RESTRICT兜底：先引用409、先刪除422且無局部單。"""
     project, source, _ = setup_open
     batch = service.save_batch(session, project, "DEMO race")
     batch_id = batch["id"]
@@ -145,11 +145,15 @@ def test_batch_reference_and_delete_have_no_orphans(
     def delete_sql(sql):
         return sql.lstrip().startswith("DELETE FROM inspection_batches ")
 
+    def delete_lock_sql(sql):
+        # 刪除端先以 FOR UPDATE 鎖住批次，引用端持有外鍵共享鎖時在此等待。
+        return "FROM inspection_batches" in sql and "FOR UPDATE" in sql
+
     with LockRace(
         engine,
         first,
         create_sql if create_first else delete_sql,
-        delete_sql if create_first else create_sql,
+        delete_lock_sql if create_first else create_sql,
     ) as race:
 
         def run(name):
