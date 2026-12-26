@@ -821,7 +821,7 @@
                                      "deficiency_open": 1}}
   },
   "draft_count": 3,
-  "reports": {"pending_issue": 1, "issued": 2, "latest": null},
+  "reports": {"pending_issue": 1, "issued": 2, "print_ready": 1, "latest": null},
   "onboarding": {"has_members": true, "has_checklists": false,
                  "has_sheets": false}
 }
@@ -829,6 +829,7 @@
 
 - 卡片與矩陣的定義見 R84～R85；`done`＝已完成且沒有未改善缺失；`total`＝非草稿非作廢；`draft`＝草稿張數（僅工程師以上計入，見 R58）；`cell` 只有在該格完全沒有單（含草稿）時才是 `null`，畫面顯示「—」；只有草稿時 `total=0`、`draft=n`，畫面顯示「草稿 n」。
 - 卡片「可出報告」＝已完成且 `in_report=NONE`。
+- `reports.print_ready`＝現行已核發版目前可列印的報告份數（判定見 `report-delivery` RPT-R46）；只計已核發的現行版，不含草稿、待核發與工作版，所以查閱人員看到的數字與草稿有無無關（SHT-R58）；欄位與份數定義由報告規格負責，本規格只帶出。
 - `cards`、`matrix` 在 `task_counts_visible` 為 false 時不顯示 0（沿用 ADM-R16）。
 
 `GET …/intake-quantities`（查詢 `q`、`arrival_from`、`arrival_to`）：
@@ -933,7 +934,7 @@
 | `inspection_batch.created`、`.updated`、`.deleted` | 新 | 批次名稱（改名帶前後） |
 | `project_zone.active_changed` | 新 | 位置、`is_active` 前後 |
 | `project_zone.created`、`.updated`、`.deleted` | 沿用 | `updated` 另含樓層 |
-| `report.sent`、`report.owner_responded`、`report.paper_returned` | 新（`report-delivery` 定義） | 本規格只要求同交易與四處同步 |
+| `report.sent`、`report.owner_responded`、`report.paper_returned`、`report.print_ready_marked` | 新（`report-delivery` 定義） | 本規格只要求同交易與四處同步 |
 | `inspection_plan.completion_date_changed`、`inspection_task.items_updated`、`inspection_task.renamed`、`inspection_task.location_updated` | **停用** | 保留在目錄標「停用」，不再產生；歷史資料仍可顯示 |
 
 不記：開始與完成（人與時間已在單上）、首次填寫、內容相同的結果重送、符合項只改說明。
@@ -1311,6 +1312,7 @@
 
 ## 變更紀錄
 
+- 範圍變更（負責人指示，#1172）：概況摘要 `reports` 新增 `print_ready`，新稽核事件表補 `report.print_ready_marked`；定義在 `report-delivery` RPT-R46。依據：[負責人指示記錄](https://github.com/speko-tw/inspect-flow/issues/1172#issuecomment-8086530027)。
 - 規格澄清（#1302，協調者判斷，非負責人裁定）：同步完成缺項 409／格式 422、確認詞庫、停用檢查表具名 409、報告短交易例外、開單位置與專案共享鎖及 T12 保留有效重查選擇中與本規格相關的條文與驗收。
 
 - 規格澄清（#1302）：升級保護的合法增量依 AC09／AC10，範本庫與封存驗收依 TPL-R44／RPT-R25 同步，不新增狀態或放寬寫入。

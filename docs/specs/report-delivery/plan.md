@@ -53,7 +53,7 @@ T3 透過 `report.name` 與 `report.text_fields` 將本報告文字提供給 Rep
 | PR | 內容 | 大小 | 相依 | 對應 AC |
 |---|---|---|---|---|
 | B1 | 報告線 M3：`reports` 六欄、`report_events`（`kind`、`audience`、`slot` 的 CHECK 含 `PRINT_READY`、`PRINT`，RPT-R46）、`projects` 兩欄，只加欄與新表，不 drop 報告表；報告域八張表的資料列由資料線 T6（M2）先刪除，M2 並先把所有系列編號併入 `report_sequences`（RPT-R43）；保護閘門與「有資料的 v0.7.7 資料庫」升級測試由資料線 T0／T5／T6 提供，B1 補報告面的逐表核對 | M | 資料線 T6（M2，先合併）；同一升級窗口 | AC52、AC72 |
-| B2 | 版次與送出：先加快照鍵 `report.letter`、`letter_index`、`send_no` 與雜湊 `numbering` 並更新 fixture（版號仍為 1，由 B4a 升）；字母與送出次數推導與重驗（以快照值比對）、預覽序號、登記事件（含 `PRINT_READY` 與回覆的選填欄）與作廢登記（含收回）API、可列印推導與 `print_action`、更正流程（`previous_sent`）、事件表讀取 API、清單改每系列一列（加 `print_ready`、`print_ready_on` 與篩選，專案概況摘要加 `reports.print_ready`）、歷史 API、稽核事件（含 `report.print_ready_marked`）。`revision_label`、`revision_letter`、`is_current` 先保留為 `letter`／`lifecycle` 的過渡別名（舊報告頁還在讀），`report_references.py` 改讀 `letter`；別名到 B7 才刪 | M-L | B1 | AC38～AC43、AC54、AC62～AC72 |
+| B2 | 版次與送出：先加快照鍵 `report.letter`、`letter_index`、`send_no` 與雜湊 `numbering` 並更新 fixture（版號仍為 1，由 B4a 升）；字母與送出次數推導與重驗（以快照值比對）、預覽序號、登記事件（含 `PRINT_READY` 與回覆的選填欄）與作廢登記（含收回）API、可列印推導與 `print_action`（含過期後同交易作廢舊標示再標示）、更正流程（`previous_sent`）、事件表讀取 API、清單改每系列一列（加 `print_ready`、`print_ready_on` 與篩選，專案概況摘要加 `reports.print_ready`）、歷史 API、稽核事件（含 `report.print_ready_marked`）。`revision_label`、`revision_letter`、`is_current` 先保留為 `letter`／`lifecycle` 的過渡別名（舊報告頁還在讀），`report_references.py` 改讀 `letter`；別名到 B7 才刪 | M-L | B1 | AC38～AC43、AC54、AC62～AC72 |
 | B3 | 收錄來源：來源 API 篩選與回應改為查驗單、整張展開、批次建立（依系統與類型各做一份，header `Idempotency-Key`）、重複與混類型提醒、移除計畫層欄位與篩選；來源與雜湊只收有效照片連結（`evidence_point_links.voided_at` 為空）；作廢接點三個函式 `report_refs_for_tasks`、`lock_open_reports_for_task`、`detach_task_from_open_reports`（查驗單的作廢與清單任務只呼叫，不重寫）；雜湊來源的來源面調整 | M-L | B1；甲線查驗單結構 | AC01、AC04、AC25、AC50、AC51、AC56 |
 | B4a | 快照格式 2：B2 以外的 view model 鍵、`scoped_revision_hash` 輸入、fixture、版號 1→2（**唯一改版號的 PR**） | M | B1；B2；B3 | AC49 |
 | B4b | 列印內容 v2：抬頭（含承包廠商與監造單位：預填、表單欄位、`company_roles` 進快照與雜湊，RPT-R44）、依類型表頭、六欄項次表、缺失與改善（含位置說明）、簽名欄、照片頁、頁尾、檔名；核發時間（`issued_at`）接線；自訂樣板相容欄位表的空值支援 | L | B4a | AC30、AC39、AC46～AC48、AC55 |
@@ -161,7 +161,7 @@ snapshot 及 attempt 的歷史資料保留；取消時 snapshot 中的 Storage �
 | RPT-AC15～AC16、AC30 | T4 以兩種不同欄位映射的合成 DOCX 驗證欄位目錄、映射解析與版本保存；T6 以 DB-backed View Model 及多任務、多結果、多照片 DEMO 驗證內建文件內容與一致編號；LibreOffice 產 PDF 並逐頁檢查 180dpi PNG，頁數須與 PNG 數一致。另驗內建版本升級不改舊版本、不取代自訂 active version。 |
 | RPT-AC20～AC21 | Company 角色候選、報告照片引用與既有守門對照 spec 驗收條件。 |
 | RPT-AC38～AC44 | B2、B5 的 API 測試：字母與送出次數在更正、取消、登記事件與核發時的推導與重驗；登記事件的角色與狀態限制；每系列一列的清單與分頁；歷程頁權限與只增不改；預設樣板與起始號；契約範例檔逐字比對。 |
-| RPT-AC62～AC72 | B1、B2 的 API 與 migration 測試（SQLite 與 PostgreSQL）：標示的角色與狀態限制、同字母接受判定（含更正版、較新的不接受、紙本退回後進位）、重複與並行（含與作廢接受、登記紙本退回並行）、14 天邊界（注入可控時鐘，含台北與 UTC 日界線）、更正核發與紙本退回後自動消失與恢復、收回與作廢接受的先後、查閱人員份數不含草稿（兩組資料逐位比對）、不改狀態與編號、不寄信、稽核同交易與回滾、回覆選填欄、歷程分段與 CHECK；契約範例檔逐字比對。 |
+| RPT-AC62～AC72 | B1、B2 的 API 與 migration 測試（SQLite 與 PostgreSQL）：標示的角色與狀態限制、同字母接受判定（含更正版、較新的不接受、紙本退回後進位）、重複與並行（含與作廢接受、登記紙本退回並行）、14 天邊界與過期後重新標示（注入可控時鐘，含台北與 UTC 日界線）、更正核發與紙本退回後自動消失與恢復、收回與作廢接受的先後、查閱人員份數不含草稿（兩組資料逐位比對）、不改狀態與編號、不寄信、稽核同交易與回滾、回覆選填欄、歷程分段與 CHECK；契約範例檔逐字比對。 |
 | RPT-AC45～AC48 | B4b、B4c 以合成資料產製 DOCX 並轉 PDF，逐頁核對順序、表頭、六欄項次表、缺失與改善、照片頁、頁尾與檔名；預覽與正式檔頁數相同。 |
 | RPT-AC57～AC61、AC73 | F1～F5 的前端測試與真後端走查：操作次數（清單 3、概況 4、核發 2 等）、帶入與返回、主按鈕數與危險區、逐頁區塊與用詞、桌機 1440 與手機 375／360 版面量測；PR 附示範畫面對照。 |
 | RPT-AC49～AC55 | B4a 的快照 fixture 比對與雜湊測試；B3 的展開、分組（含 `idempotency_requests` 冪等）與作廢接點（含並行不死結測試）；B4b 的公司角色；B1 的有資料 v0.7.7 升級測試（SQLite 與 PostgreSQL）；文案檢查。 |
