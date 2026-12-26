@@ -1,4 +1,5 @@
 import { Badge } from '../ui/Badge'
+import { compareFloors } from '../components/ChipFilter'
 import { SHEET_STATUS_BADGES, overdueLabel } from '../ui/statusBadge'
 import type { FieldSheet, FieldSheetQuery } from '../sheets'
 import { ROUTES, routePath } from '../routes'
@@ -59,21 +60,7 @@ export function SheetBadges({ sheet }: { sheet: FieldSheet }) {
 
 /** 地下、地上、屋頂（含 PH）、自然序字串、無樓層的共同排序。 */
 export function orderFloors(a: string | null, b: string | null): number {
-  function key(value: string | null): [number, number] {
-    if (value === null) return [4, 0]
-    const text = value.trim().toUpperCase()
-    const basement = /^B(\d+)F?$/.exec(text)
-    if (basement) return [0, -Number(basement[1])]
-    const level = /^(\d+)F?$/.exec(text)
-    if (level) return [1, Number(level[1])]
-    if (/^(RF|R|屋頂|PH)$/.test(text)) return [2, 0]
-    return [3, 0]
-  }
-  const [groupA, levelA] = key(a)
-  const [groupB, levelB] = key(b)
-  return (
-    groupA - groupB ||
-    levelA - levelB ||
-    (a ?? '').localeCompare(b ?? '', 'zh-Hant', { numeric: true })
-  )
+  if (a === null) return b === null ? 0 : 1
+  if (b === null) return -1
+  return compareFloors(a, b)
 }

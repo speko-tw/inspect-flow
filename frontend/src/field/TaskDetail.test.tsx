@@ -1,11 +1,28 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fieldApi, SheetsApiError } from '../sheets'
 import TaskDetail from './TaskDetail'
 import { detail, mockApis, mountField } from './FieldPage.testSupport'
 
-beforeEach(() => mockApis())
+const uploadCounts = vi.hoisted(() => ({
+  pending: 0,
+  uploading: 0,
+  failed: 0,
+}))
+vi.mock('./uploadQueue/UploadQueueProvider', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('./uploadQueue/UploadQueueProvider')
+  >()),
+  useUploadCounts: () => uploadCounts,
+}))
+
+beforeEach(() => {
+  mockApis()
+  uploadCounts.pending = 0
+  uploadCounts.uploading = 0
+  uploadCounts.failed = 0
+})
 afterEach(() => vi.restoreAllMocks())
 
 describe('SHT 現場單頁', () => {
@@ -57,6 +74,90 @@ describe('SHT 現場單頁', () => {
     )
   })
 
+  it('無位置補充不顯示空列並保留可讀位置', async () => {
+    const task = detail({
+      zone: null,
+      location_text: null,
+      status: 'IN_PROGRESS',
+    })
+    vi.mocked(fieldApi.get).mockResolvedValue(task)
+    mountField(<TaskDetail taskId={task.id} />)
+    await screen.findByRole('heading', { name: task.name })
+    expect(screen.getByText('未指定位置')).toBeInTheDocument()
+    expect(screen.queryByText('位置補充')).not.toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(/null|undefined/)
+  })
+
+  it('詳情錯誤可原地重抓並清除錯誤', async () => {
+    const task = detail()
+    vi.mocked(fieldApi.get)
+      .mockRejectedValueOnce(new SheetsApiError(500))
+      .mockResolvedValue(task)
+    mountField(<TaskDetail taskId={task.id} />)
+    fireEvent.click(await screen.findByRole('button', { name: '重新載入' }))
+    await screen.findByRole('heading', { name: task.name })
+    expect(fieldApi.get).toHaveBeenCalledTimes(2)
+    expect(
+      screen.queryByText('無法載入查驗單，請再試一次。'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('無標準快照顯示明確標籤', async () => {
+    const task = detail()
+    task.points[0].numeric_standard = null
+    task.points[0].text_standard = null
+    vi.mocked(fieldApi.get).mockResolvedValue(task)
+    mountField(<TaskDetail taskId={task.id} />)
+    await screen.findByText('標準：標準未設定')
+  })
+
+  it.each([
+    ['COMPLETED', 1, '已查完，缺失待處理'],
+    ['COMPLETED', 0, '已完成'],
+    ['IN_PROGRESS', 1, '進行中'],
+  ] as const)(
+    '狀態徽章 %s/open=%s 顯示 %s 並位於標題後',
+    async (status, open, label) => {
+      const task = detail({
+        status,
+        deficiency: { ...detail().deficiency, open },
+      })
+      vi.mocked(fieldApi.get).mockResolvedValue(task)
+      mountField(<TaskDetail taskId={task.id} />)
+      const heading = await screen.findByRole('heading', { name: task.name })
+      const header = heading.parentElement!
+      const badge = within(header).getByText(label)
+      expect(
+        heading.compareDocumentPosition(badge) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      if (status === 'IN_PROGRESS') {
+        expect(within(header).queryByText('有缺失')).not.toBeInTheDocument()
+      }
+    },
+  )
+
+  it('完成紀錄只採用本單查核人，單側標準不輸出 null', async () => {
+    const task = detail({
+      status: 'COMPLETED',
+      actual_inspector: 'DEMO 本單查核員',
+    })
+    vi.mocked(fieldApi.get).mockResolvedValue(task)
+    const metadata = (
+      await import('../sheets/fixtures/sheets.get.response.json')
+    ).default
+    const { sheetsApi } = await import('../sheets')
+    vi.mocked(sheetsApi.get).mockResolvedValue({
+      ...metadata,
+      completed_by_user: { id: 'other', name_zh: 'DEMO 其他來源' },
+    } as Awaited<ReturnType<typeof sheetsApi.get>>)
+    mountField(<TaskDetail taskId={task.id} />)
+    await screen.findByRole('heading', { name: task.name })
+    expect(screen.getByText('DEMO 本單查核員')).toBeInTheDocument()
+    expect(screen.queryByText('DEMO 其他來源')).not.toBeInTheDocument()
+    expect(screen.getByText('標準：≤ 3 m')).not.toHaveTextContent('null')
+  })
+
   it.each(['condition', 'range_form'] as const)(
     '未知數值標準 %s 顯示可讀提示',
     async (key) => {
@@ -90,27 +191,78 @@ describe('SHT 現場單頁', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('完成與封存頁保留內容、沒有寫入操作', async () => {
+  it.each(['pending', 'uploading', 'failed'] as const)(
+    '照片佇列 %s 非零時不顯示已暫存',
+    async (state) => {
+      uploadCounts[state] = 1
+      vi.mocked(fieldApi.get).mockResolvedValue(
+        detail({
+          status: 'IN_PROGRESS',
+          progress: { ...detail().progress, draft_count: 1 },
+        }),
+      )
+      mountField(<TaskDetail taskId={detail().id} />)
+      expect(
+        await screen.findByText(/還有 1 張照片未上傳/),
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/已暫存/)).not.toBeInTheDocument()
+      expect(screen.getByText(/草稿還沒填齊，照片尚未傳完/)).toHaveTextContent(
+        '待廠商補證明文件',
+      )
+    },
+  )
+
+  it('佇列清空後仍保留草稿與已暫存說明', async () => {
     vi.mocked(fieldApi.get).mockResolvedValue(
       detail({
-        status: 'COMPLETED',
-        allowed_actions: [],
-        project_lifecycle_state: 'ARCHIVED',
+        progress: { ...detail().progress, draft_count: 1 },
       }),
     )
     mountField(<TaskDetail taskId={detail().id} />)
-    await screen.findByText('專案已封存')
-    expect(screen.getByRole('list', { name: '檢查項目' })).toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: /填寫/ }),
-    ).not.toBeInTheDocument()
+    await screen.findByText(/已暫存，還要補/)
+    expect(screen.getByText(/已暫存，還沒填齊/)).toHaveTextContent(
+      '待廠商補證明文件',
+    )
+    expect(screen.queryByText(/照片未上傳/)).not.toBeInTheDocument()
   })
 
-  it.each([403, 404, 500])(
+  it.each(['CLOSED', 'ARCHIVED'] as const)(
+    '完成與%s頁保留內容、沒有寫入操作',
+    async (lifecycle) => {
+      vi.mocked(fieldApi.get).mockResolvedValue(
+        detail({
+          status: 'COMPLETED',
+          allowed_actions: [],
+          project_lifecycle_state: lifecycle,
+        }),
+      )
+      mountField(<TaskDetail taskId={detail().id} />)
+      await screen.findByText(
+        lifecycle === 'CLOSED' ? '專案已結案' : '專案已封存',
+      )
+      expect(
+        screen.getByText(/專案經理、跨專案管理者或系統管理員可在專案概況恢復/),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('list', { name: '檢查項目' }),
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: /填寫/ }),
+      ).not.toBeInTheDocument()
+    },
+  )
+
+  it.each([401, 403, 404, 500])(
     '詳情失敗 %s 有返回出路且不顯示舊內容',
     async (status) => {
       vi.mocked(fieldApi.get).mockRejectedValue(new SheetsApiError(status))
-      mountField(<TaskDetail taskId={detail().id} />)
+      const { router } = mountField(<TaskDetail taskId={detail().id} />)
+      if (status === 401) {
+        await waitFor(() =>
+          expect(router.state.location.pathname).toBe('/login'),
+        )
+        return
+      }
       await waitFor(() => expect(fieldApi.get).toHaveBeenCalled())
       expect(
         screen.getByRole('link', { name: '返回我的查驗單' }),

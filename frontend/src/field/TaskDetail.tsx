@@ -18,9 +18,11 @@ import {
   type SheetDetail,
 } from '../sheets'
 import { Notice } from '../ui/Notice'
+import { ProjectReadonlyNotice } from '../projects/lifecycle'
 import { SHEET_TYPES, SheetBadges } from './FieldPage.shared'
 import StartAction from './StartAction'
 import { SheetContext, SheetPoints } from './TaskDetail.context'
+import { useUploadCounts } from './uploadQueue/UploadQueueProvider'
 import styles from './FieldPage.module.css'
 
 /**
@@ -34,6 +36,8 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
   const [details, setDetails] = useState<SheetDetail | null>(null)
   const [failure, setFailure] = useState<number | 'network' | null>(null)
   const [retry, setRetry] = useState(0)
+  const uploads = useUploadCounts(taskId)
+  const unuploaded = uploads.pending + uploads.uploading + uploads.failed
   const back = ROUTES.fieldTasks.path + location.search
   const sheetType = task ? SHEET_TYPES[task.inspection_type] : ''
   const progress = task?.progress
@@ -71,7 +75,9 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
 
   return (
     <div className={styles.detail}>
-      <BackLink to={back}>返回我的查驗單</BackLink>
+      <BackLink to={back} state={{ restoreList: true }}>
+        返回我的查驗單
+      </BackLink>
       {failure === 403 ? (
         <AccessDeniedPage />
       ) : failure ? (
@@ -95,7 +101,9 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
           }
         />
       ) : !task ? (
-        <p role="status">正在載入查驗單…</p>
+        <Notice variant="info" autoReveal={false}>
+          正在載入查驗單…
+        </Notice>
       ) : (
         <>
           <header>
@@ -128,7 +136,10 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
           {task.status === 'IN_PROGRESS' &&
             Boolean(task.progress.draft_count) && (
               <Notice>
-                已暫存，還要補{' '}
+                {unuploaded > 0
+                  ? `還有 ${unuploaded} 張照片未上傳；`
+                  : '已暫存，'}
+                還要補{' '}
                 <NoBreak>
                   {task.progress.point_count - task.progress.complete_count} 項
                 </NoBreak>
@@ -142,6 +153,14 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
               <StartAction task={task} fixed />
             </div>
           )}
+          <ProjectReadonlyNotice
+            state={
+              task.project_lifecycle_state === 'CLOSED' ||
+              task.project_lifecycle_state === 'ARCHIVED'
+                ? task.project_lifecycle_state
+                : 'ACTIVE'
+            }
+          />
           <nav aria-label="查驗單分頁" className={styles.uploadActions}>
             <span aria-current="page">
               <NoBreak>項目（{task.progress.point_count}）</NoBreak>
@@ -165,12 +184,17 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
               <NoBreak>缺失與處置（{task.deficiency.total}）</NoBreak>
             </Link>
           </nav>
-          <SheetPoints task={task} search={location.search} />
+          <SheetPoints
+            task={task}
+            search={location.search}
+            hasUnuploadedPhotos={unuploaded > 0}
+          />
           {task.status !== 'CANCELLED' && (
             <DangerZone
               description={
-                '備註或照片說明有誤時，請工程師協助更正；' +
-                '判定或整張單需要調整，請從專案查驗單處理。'
+                '備註或照片說明有誤時，請具更正權限的工程師' +
+                '在項目旁按「更正這一項」；判定錯了，' +
+                '請專案經理作廢後重開。'
               }
             />
           )}

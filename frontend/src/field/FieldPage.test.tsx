@@ -20,17 +20,20 @@ const uploads = vi.hoisted(() => ({
     taskLabel: string
     entries: UploadEntry[]
   }[],
+  counts: { pending: 0, uploading: 0, failed: 0 },
   resend: vi.fn(),
   abandon: vi.fn(),
 }))
 vi.mock('./uploadQueue/UploadQueueProvider', () => ({
   useFailedUploads: () => uploads,
+  useUploadCounts: () => uploads.counts,
 }))
 
 beforeEach(() => {
   mockApis()
   uploads.total = 0
   uploads.groups = []
+  uploads.counts = { pending: 0, uploading: 0, failed: 0 }
   uploads.resend.mockReset()
   uploads.abandon.mockReset()
 })
@@ -43,6 +46,7 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     const input = await screen.findByRole('searchbox')
     await user.type(input, 'DEMO')
     expect(input).toHaveValue('DEMO')
+    // focus-sync: 輸入後焦點應留在同一個搜尋框。
     expect(input).toHaveFocus()
     expect(screen.getByRole('searchbox')).toBe(input)
     await waitFor(() => expect(router.state.location.search).toBe('?q=DEMO'))
@@ -83,6 +87,163 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
       name: /DEMO 查驗單/,
     }).parentElement!
     expect(within(card).getAllByRole('button')).toHaveLength(1)
+  })
+
+  it('卡片標題在狀態 badge 前方且兩者位於同一張卡片', async () => {
+    vi.mocked(fieldApi.list).mockResolvedValue(
+      listing([detail({ status: 'IN_PROGRESS' })]),
+    )
+    mountField(<FieldPage />)
+    const card = await screen.findByRole('link', { name: /DEMO 查驗單/ })
+    const title = within(card).getByRole('heading', { name: 'DEMO 查驗單' })
+    const badge = within(card).getByText('進行中')
+    expect(
+      title.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(card).toContainElement(badge)
+  })
+
+  it('清單與詳情以共用 badge 元件呈現相同狀態 class', async () => {
+    const sheet = detail({ status: 'COMPLETED' })
+    vi.mocked(fieldApi.list).mockResolvedValue(listing([sheet]))
+    vi.mocked(fieldApi.get).mockResolvedValue(sheet)
+    mountField(<FieldPage />, '/sheets?view=DONE')
+    const card = await screen.findByRole('link', { name: /DEMO 查驗單/ })
+    const listBadge = within(card).getByText('已完成')
+    expect(listBadge).toHaveClass('badge-success')
+    fireEvent.click(card)
+    const detailBadge = await screen.findByText('已完成')
+    expect(detailBadge).toHaveClass(listBadge.className)
+  })
+
+  it('空分區與地點不輸出 null 或 undefined', async () => {
+    vi.mocked(fieldApi.list).mockResolvedValue(
+      listing([detail({ zone: null, location_text: null })]),
+    )
+    mountField(<FieldPage />)
+    const card = await screen.findByRole('link', { name: /DEMO 查驗單/ })
+    expect(card).not.toHaveTextContent(/\b(?:null|undefined)\b/)
+  })
+
+  it('空標題使用可讀的未命名查驗單 fallback', async () => {
+    vi.mocked(fieldApi.list).mockResolvedValue(listing([detail({ name: '' })]))
+    mountField(<FieldPage />)
+    expect(
+      await screen.findByRole('heading', { name: '未命名查驗單' }),
+    ).toBeInTheDocument()
+  })
+
+  it('管理者無指派任務時預設全部並保留管理入口', async () => {
+    vi.mocked(fieldApi.list).mockResolvedValue({
+      ...listing([]),
+      header: {
+        ...listing().header,
+        counts: { WAITING: 0, INCOMPLETE: 0, DONE: 0 },
+      },
+    })
+    mountField(<FieldPage />, '/sheets', {
+      is_admin: true,
+      management_rights: { people: true, all_projects: true, templates: true },
+      management_grants: { people: true, all_projects: true, templates: true },
+    })
+    await screen.findByText('目前沒有要填的單。')
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('group', { name: '查驗單範圍' })).getByRole(
+          'button',
+          { name: '全部' },
+        ),
+      ).toHaveAttribute('aria-pressed', 'true'),
+    )
+    expect(
+      within(screen.getByRole('group', { name: '查驗單範圍' })).getByRole(
+        'button',
+        { name: '全部' },
+      ),
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      screen.getByRole('link', { name: '人員與公司' }),
+    ).toBeInTheDocument()
+  })
+
+  it('我的卡片不重複派給誰，全部才顯示', async () => {
+    mountField(<FieldPage />)
+    await screen.findByText('已填 2/5 項')
+    expect(screen.queryByText('派給 DEMO 查核員')).not.toBeInTheDocument()
+    fireEvent.click(
+      within(screen.getByRole('group', { name: '查驗單範圍' })).getByRole(
+        'button',
+        { name: '全部' },
+      ),
+    )
+    await screen.findByText('派給 DEMO 查核員')
+  })
+
+  it('選字期間不搜尋，完成後短延遲查詢並保留表頭', async () => {
+    mountField(<FieldPage />)
+    const input = await screen.findByRole('searchbox')
+    await screen.findByText('已填 2/5 項')
+    fireEvent.compositionStart(input)
+    fireEvent.change(input, { target: { value: 'DEMO' } })
+    await new Promise((resolve) => setTimeout(resolve, 350))
+    expect(fieldApi.list).toHaveBeenCalledOnce()
+    fireEvent.compositionEnd(input)
+    await waitFor(() =>
+      expect(fieldApi.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: 'DEMO' }),
+      ),
+    )
+    expect(
+      screen.getByRole('button', { name: '待填，4 張' }),
+    ).toBeInTheDocument()
+  })
+
+  it('搜尋輸入後立即選樓層，250ms 後保留搜尋與樓層條件', async () => {
+    const user = userEvent.setup()
+    const { router } = mountField(<FieldPage />)
+    const input = await screen.findByRole('searchbox')
+    await user.type(input, 'DEMO')
+    fireEvent.click(
+      within(screen.getByRole('group', { name: '樓層' })).getByRole('button', {
+        name: /2F/,
+      }),
+    )
+    await waitFor(() =>
+      expect(router.state.location.search).toBe('?q=DEMO&floor=2F'),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(router.state.location.search).toBe('?q=DEMO&floor=2F')
+    expect(fieldApi.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ q: 'DEMO', floor: '2F' }),
+    )
+  })
+
+  it.each(['pending', 'uploading', 'failed'] as const)(
+    '全佇列有 %s 照片時改寫已暫存提示',
+    async (status) => {
+      uploads.counts[status] = 2
+      const { router } = mountField(<FieldPage />)
+      await screen.findByText('已填 2/5 項')
+      await act(async () =>
+        router.navigate('/sheets', { state: { notice: '照片已暫存' } }),
+      )
+      expect(await screen.findByText('還有2張照片未上傳')).toBeInTheDocument()
+      expect(screen.queryByText('照片已暫存')).not.toBeInTheDocument()
+    },
+  )
+
+  it('零張未上傳保留已暫存提示，其他提示不受佇列影響', async () => {
+    const { router } = mountField(<FieldPage />)
+    await screen.findByText('已填 2/5 項')
+    await act(async () =>
+      router.navigate('/sheets', { state: { notice: '照片已暫存' } }),
+    )
+    expect(await screen.findByText('照片已暫存')).toBeInTheDocument()
+    uploads.counts.failed = 1
+    await act(async () =>
+      router.navigate('/sheets', { state: { notice: '操作完成' } }),
+    )
+    expect(await screen.findByText('操作完成')).toBeInTheDocument()
   })
 
   it('樓層全部在前、自然數序且其他在最後', async () => {
@@ -177,11 +338,88 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     expect(fieldApi.list).toHaveBeenCalledOnce()
   })
 
+  it('已完成展開為空仍說明並保留載入更多出口', async () => {
+    vi.mocked(fieldApi.list).mockResolvedValue({
+      ...listing([]),
+      next_cursor: 'done-next',
+      header: {
+        ...listing().header,
+        counts: { WAITING: 1, INCOMPLETE: 0, DONE: 2 },
+      },
+    })
+    mountField(<FieldPage />, '/sheets?view=DONE')
+    await screen.findByText('這頁尚無已完成的單。')
+    expect(
+      screen.getByRole('button', { name: '載入更多' }),
+    ).toBeInTheDocument()
+  })
+
+  it('載入更多收到 401 導向登入並保留清單來源', async () => {
+    vi.mocked(fieldApi.list)
+      .mockResolvedValueOnce({ ...listing([detail()]), next_cursor: 'next' })
+      .mockRejectedValueOnce(new SheetsApiError(401))
+    const { router } = mountField(<FieldPage />, '/sheets?floor=3F')
+    await screen.findByRole('button', { name: '載入更多' })
+    fireEvent.click(screen.getByRole('button', { name: '載入更多' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+    expect(router.state.location.state).toEqual({ from: '/sheets?floor=3F' })
+  })
+
+  it('篩選競爭時忽略較慢的載入更多回應', async () => {
+    let resolveMore!: (value: ReturnType<typeof listing>) => void
+    vi.mocked(fieldApi.list)
+      .mockResolvedValueOnce({ ...listing([detail()]), next_cursor: 'next' })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveMore = resolve
+          }),
+      )
+      .mockResolvedValueOnce(
+        listing([detail({ id: 'filtered', name: 'DEMO 篩選結果' })]),
+      )
+    mountField(<FieldPage />)
+    await screen.findByRole('button', { name: '載入更多' })
+    fireEvent.click(screen.getByRole('button', { name: '載入更多' }))
+    fireEvent.click(screen.getByRole('button', { name: '未完整，3 張' }))
+    await screen.findByText('DEMO 篩選結果')
+    await act(async () =>
+      resolveMore(listing([detail({ id: 'stale', name: 'DEMO 過期資料' })])),
+    )
+    expect(screen.queryByText('DEMO 過期資料')).not.toBeInTheDocument()
+  })
+
+  it('新查詢載入時保留最近成功的表頭計數與樓層按鈕', async () => {
+    let resolve!: (value: ReturnType<typeof listing>) => void
+    vi.mocked(fieldApi.list)
+      .mockResolvedValueOnce(listing())
+      .mockImplementationOnce(
+        () =>
+          new Promise((done) => {
+            resolve = done
+          }),
+      )
+    mountField(<FieldPage />)
+    await screen.findByText('已填 2/5 項')
+    fireEvent.click(screen.getByRole('button', { name: '未完整，3 張' }))
+    expect(
+      screen.getByRole('button', { name: '待填，4 張' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: '全部，6 張' }),
+    ).toBeInTheDocument()
+    await act(async () => resolve(listing()))
+  })
+
   it('空樓層有看全部樓層出口，不偷偷切全部人的單', async () => {
     vi.mocked(fieldApi.list).mockResolvedValue(listing([]))
     const { router } = mountField(<FieldPage />, '/sheets?floor=B1&q=DEMO')
     await screen.findByText('這個樓層沒有符合的單')
-    fireEvent.click(screen.getByRole('button', { name: '看全部樓層' }))
+    fireEvent.click(
+      within(screen.getByRole('group', { name: '樓層' })).getByRole('button', {
+        name: /全部/,
+      }),
+    )
     await waitFor(() => expect(router.state.location.search).toBe('?q=DEMO'))
     expect(fieldApi.list).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -192,15 +430,21 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     )
   })
 
-  it('零筆維持我的範圍，不自動擴大成全部', async () => {
-    vi.mocked(fieldApi.list).mockResolvedValue(listing([]))
+  it('無指派且無明確條件時預設全部', async () => {
+    vi.mocked(fieldApi.list).mockResolvedValue({
+      ...listing([]),
+      header: {
+        ...listing().header,
+        counts: { WAITING: 0, INCOMPLETE: 0, DONE: 0 },
+      },
+    })
     mountField(<FieldPage />)
     await screen.findByText('目前沒有要填的單。')
-    expect(fieldApi.list).toHaveBeenCalledOnce()
+    await waitFor(() => expect(fieldApi.list).toHaveBeenCalledTimes(2))
     expect(
       within(screen.getByRole('group', { name: '查驗單範圍' })).getByRole(
         'button',
-        { name: '我的' },
+        { name: '全部' },
       ),
     ).toHaveAttribute('aria-pressed', 'true')
   })
@@ -231,6 +475,103 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
         q: 'DEMO',
       }),
     )
+  })
+
+  it('POP 一次還原已完成展開、已載入頁與捲動，第二次入口不重放', async () => {
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    vi.mocked(fieldApi.list).mockImplementation(async (query) => ({
+      ...listing([
+        detail({
+          id: query?.cursor ? 'second' : 'first',
+          name: query?.cursor ? 'DEMO 第二張' : 'DEMO 第一張',
+        }),
+        ...(!query?.cursor
+          ? [detail({ id: 'done', name: 'DEMO 已完成', status: 'COMPLETED' })]
+          : []),
+      ]),
+      next_cursor: query?.cursor ? null : 'next',
+    }))
+    const { router } = mountField(<FieldPage />, '/sheets')
+    await screen.findByRole('button', { name: '載入更多' })
+    fireEvent.click(screen.getByRole('button', { name: '載入更多' }))
+    await screen.findByRole('link', { name: /DEMO 第二張/ })
+    fireEvent.click(screen.getByText(/已完成（/))
+    expect(
+      await screen.findByRole('link', { name: /DEMO 已完成/ }),
+    ).toBeInTheDocument()
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      value: 420,
+    })
+    fireEvent.click(screen.getByRole('link', { name: /DEMO 第二張/ }))
+    await screen.findByRole('link', { name: '返回我的查驗單' })
+    await act(async () => router.navigate(-1))
+    await screen.findByRole('link', { name: /DEMO 第二張/ })
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith(0, 420))
+    expect(fieldApi.list).toHaveBeenCalledWith(
+      expect.objectContaining({ cursor: 'next' }),
+    )
+    expect(
+      await screen.findByRole('link', { name: /DEMO 已完成/ }),
+    ).toBeInTheDocument()
+    const calls = vi.mocked(fieldApi.list).mock.calls.length
+    scroll.mockClear()
+    await act(async () => router.navigate('/sheets'))
+    await screen.findByRole('link', { name: /DEMO 第一張/ })
+    await waitFor(() =>
+      expect(vi.mocked(fieldApi.list).mock.calls.length).toBeGreaterThan(
+        calls,
+      ),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('link', { name: /DEMO 已完成/ }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(scroll).not.toHaveBeenCalledWith(0, 420)
+  })
+
+  it('清空條件後首次回清單不重放舊頁數或捲動位置', async () => {
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    vi.mocked(fieldApi.list).mockImplementation(async (query) => ({
+      ...listing([
+        detail({
+          id: query?.cursor ? 'second' : 'first',
+          name: query?.cursor ? 'DEMO 第二張' : 'DEMO 第一張',
+        }),
+      ]),
+      next_cursor: query?.cursor ? null : 'next',
+    }))
+    const { router } = mountField(<FieldPage />)
+    await screen.findByRole('button', { name: '載入更多' })
+    fireEvent.click(screen.getByRole('button', { name: '載入更多' }))
+    await screen.findByRole('link', { name: /DEMO 第二張/ })
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      value: 600,
+    })
+    fireEvent.click(screen.getByRole('link', { name: /DEMO 第二張/ }))
+    await screen.findByRole('link', { name: '返回我的查驗單' })
+    await act(async () => router.navigate(-1))
+    await screen.findByRole('link', { name: /DEMO 第二張/ })
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith(0, 600))
+    scroll.mockClear()
+    const floors = within(screen.getByRole('group', { name: '樓層' }))
+    fireEvent.click(floors.getByRole('button', { name: /2F/ }))
+    await waitFor(() => expect(router.state.location.search).toBe('?floor=2F'))
+    fireEvent.click(
+      within(screen.getByRole('group', { name: '樓層' })).getByRole('button', {
+        name: /^全部/,
+      }),
+    )
+    await waitFor(() => expect(router.state.location.search).toBe(''))
+    const clearCallCount = vi.mocked(fieldApi.list).mock.calls.length
+    await screen.findByRole('link', { name: /DEMO 第一張/ })
+    expect(vi.mocked(fieldApi.list).mock.calls.length).toBe(clearCallCount)
+    expect(vi.mocked(fieldApi.list).mock.calls.at(-1)?.[0]).not.toHaveProperty(
+      'cursor',
+    )
+    expect(scroll).not.toHaveBeenCalledWith(0, 600)
   })
 
   it('分頁失敗保留已載入列，重試同一個 cursor', async () => {
@@ -266,6 +607,19 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     expect(fieldApi.list).toHaveBeenCalledTimes(2)
   })
 
+  it('外部返回清單帶 refresh 時重新抓取最新資料', async () => {
+    vi.mocked(fieldApi.list).mockResolvedValue(listing())
+    const { router } = mountField(<FieldPage />)
+    await screen.findByText('已填 2/5 項')
+    const before = vi.mocked(fieldApi.list).mock.calls.length
+    await act(async () =>
+      router.navigate('/sheets', { state: { refresh: 123 } }),
+    )
+    await waitFor(() =>
+      expect(fieldApi.list).toHaveBeenCalledTimes(before + 1),
+    )
+  })
+
   it.each([401, 403])('清單錯誤 %s 有正確出口', async (status) => {
     vi.mocked(fieldApi.list).mockRejectedValueOnce(new SheetsApiError(status))
     const { router } = mountField(<FieldPage />)
@@ -291,6 +645,9 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     )
     mountField(<FieldPage />)
     await screen.findByRole('searchbox')
+    expect(
+      screen.getByRole('heading', { name: '查驗單', level: 1 }),
+    ).toBeInTheDocument()
     fireEvent.change(screen.getByRole('searchbox'), {
       target: { value: 'new' },
     })
@@ -330,6 +687,38 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     fireEvent.click(within(panel).getByRole('button', { name: '重試' }))
     expect(uploads.resend).toHaveBeenCalledWith('network')
     fireEvent.click(within(panel).getAllByRole('button', { name: '捨棄' })[0])
+    expect(uploads.abandon).not.toHaveBeenCalled()
+    expect(screen.getByText(/捨棄後無法找回/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(uploads.abandon).not.toHaveBeenCalled()
+    fireEvent.click(within(panel).getAllByRole('button', { name: '捨棄' })[0])
+    fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
     expect(uploads.abandon).toHaveBeenCalledWith('forbidden')
+  })
+
+  it('缺失改善照片沒有項目識別時仍安全顯示所屬單與說明', async () => {
+    const entry = {
+      localId: 'deficiency-photo',
+      taskId: 'demo-task',
+      taskLabel: 'DEMO 缺失單',
+      itemTitle: '改善照片',
+      status: 'failed',
+      message: '網路中斷',
+      previewUrl: 'blob:demo',
+      targetText: '缺失改善照片',
+      target: { itemId: null, pointIds: [], overview: false },
+    } as unknown as UploadEntry
+    uploads.total = 1
+    uploads.groups = [
+      { taskId: entry.taskId, taskLabel: entry.taskLabel, entries: [entry] },
+    ]
+    mountField(<FieldPage />)
+    fireEvent.click(await screen.findByText('有 1 張照片傳不上去'))
+    expect(screen.getByText('DEMO 缺失單')).toBeInTheDocument()
+    expect(screen.getByText('缺失改善照片')).toBeInTheDocument()
+    expect(screen.getByText('網路中斷')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /查看缺失與處置/ }),
+    ).toHaveAttribute('href', '/sheets/demo-task/deficiencies')
   })
 })

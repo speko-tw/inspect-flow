@@ -110,7 +110,10 @@ describe('#1026 全域訊息前綴', () => {
   })
 
   it('移除舊篩選死碼與重複宣告，E2E 改查具名分段控制', () => {
-    const field = readFileSync('src/field/field-redesign.css', 'utf8')
+    const field = readFileSync(
+      'src/field/__fixtures__/legacy-field.css',
+      'utf8',
+    )
     expect(css + field).not.toMatch(/\.field-(scope|filter)/)
     expect(css.match(/\n\.button-content \{/g)).toHaveLength(1)
     expect(css.match(/\n\.notice-warning \{/g)).toHaveLength(1)

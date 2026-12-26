@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import {
   Link,
   matchPath,
@@ -20,7 +27,7 @@ import {
 import AccessDeniedPage from '../components/layout/AccessDeniedPage'
 import { HttpError } from '../http'
 import AppHeader, { memberNavItems } from '../layout/AppHeader'
-import { canAccessRoute, ROUTES } from '../routes'
+import { canAccessRoute, PLANNED_ROUTES, ROUTES, routePath } from '../routes'
 import RouteNotFound from '../RouteNotFound'
 import {
   fieldApi,
@@ -28,6 +35,7 @@ import {
   type FieldSheet,
   type FieldSheetPage,
 } from '../sheets'
+import { ConfirmBox } from '../ui/ConfirmBox'
 import { Notice } from '../ui/Notice'
 import {
   fieldQuery,
@@ -38,7 +46,10 @@ import {
 } from './FieldPage.shared'
 import StartAction from './StartAction'
 import TaskDetail from './TaskDetail'
-import { useFailedUploads } from './uploadQueue/UploadQueueProvider'
+import {
+  useFailedUploads,
+  useUploadCounts,
+} from './uploadQueue/UploadQueueProvider'
 import styles from './FieldPage.module.css'
 
 // 只初始化一次，換頁不重設假資料；正式環境不載入 mock。
@@ -77,7 +88,9 @@ export default function FieldPage() {
         ) : initializationError ? (
           <Notice variant="error">無法載入查驗單，請重新整理。</Notice>
         ) : !initialized ? (
-          <p role="status">正在載入查驗單…</p>
+          <Notice variant="info" autoReveal={false}>
+            正在載入查驗單…
+          </Notice>
         ) : detail ? (
           <TaskDetail key={detail.params.id} taskId={detail.params.id!} />
         ) : list ? (
@@ -99,21 +112,56 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
   const searchHost = useRef<HTMLLabelElement>(null)
   const urlSearch = params.get('q') ?? ''
   const query = fieldQuery(params)
-  const restore = positions.get(key)
+  const restoreCandidate = useMemo(() => {
+    const entryKey = location.key
+    return { entryKey, position: positions.get(key) }
+  }, [key, location.key, positions])
+  const locationState = location.state as { restoreList?: boolean } | null
+  const refreshToken = (location.state as { refresh?: number } | null)?.refresh
+  const restore =
+    navigationType === 'POP' || locationState?.restoreList
+      ? restoreCandidate.entryKey === location.key
+        ? restoreCandidate.position
+        : undefined
+      : undefined
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
   const [loadedPage, setPage] = useState<FieldSheetPage | null>(null)
+  const [lastHeader, setLastHeader] = useState<
+    FieldSheetPage['header'] | null
+  >(null)
   const [pending, setLoading] = useState(true)
   const [loadError, setError] = useState<number | 'network' | null>(null)
+  const [loadMoreState, setLoadMoreState] = useState<{
+    entryKey: string
+    error: number | 'network'
+  } | null>(null)
   const [retry, setRetry] = useState(0)
   const pages = useRef(1)
   const request = useRef(0)
-  const [completedOpen, setCompletedOpen] = useState(
-    query.view === 'DONE' || restore?.completedOpen === true,
+  const composing = useRef(false)
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [completedState, setCompletedState] = useState(() => ({
+    entryKey: location.key,
+    open: query.view === 'DONE' || restore?.completedOpen === true,
+  }))
+  const completedOpen =
+    completedState.entryKey === location.key
+      ? completedState.open
+      : query.view === 'DONE' || restore?.completedOpen === true
+  const setCompletedOpen = useCallback(
+    (open: boolean) => setCompletedState({ entryKey: location.key, open }),
+    [location.key],
   )
+  const loadMoreError =
+    loadMoreState?.entryKey === location.key ? loadMoreState.error : null
+  const uploadCounts = useUploadCounts()
+  const unuploadedCount =
+    uploadCounts.pending + uploadCounts.uploading + uploadCounts.failed
   const page = loadedKey === key ? loadedPage : null
   const error = loadedKey === key ? loadError : null
   const loading = pending || loadedKey !== key
   const notice = (location.state as { notice?: unknown } | null)?.notice
+  const defaultScopeChecked = useRef(false)
 
   // 網址導覽可能晚於下一個按鍵；保留原生輸入，避免回寫舊字串。
   // 外部導覽及瀏覽器返回仍以網址還原，自己的搜尋則是 REPLACE。
@@ -125,12 +173,14 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
   }, [urlSearch, navigationType])
 
   useEffect(() => {
+    if (restore) positions.delete(key)
     const id = ++request.current
     let active = true
     async function load() {
       const currentQuery = fieldQuery(new URLSearchParams(key))
       try {
         let result = await fieldApi.list(currentQuery)
+        if (!active) return
         let count = 1
         while (count < (restore?.pages ?? 1) && result.next_cursor) {
           const next = await fieldApi.list({
@@ -144,6 +194,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
         if (!active) return
         pages.current = count
         setPage(result)
+        setLastHeader(result.header)
         setError(null)
         if (restore) {
           requestAnimationFrame(() => {
@@ -172,20 +223,28 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
       active = false
       request.current += 1
     }
-  }, [key, navigate, restore, retry])
+  }, [key, location.key, navigate, positions, restore, retry, refreshToken])
 
-  function update(name: string, value: string) {
-    const next = new URLSearchParams(params)
-    if (name !== 'q') {
-      const text = searchHost.current?.querySelector('input')?.value ?? ''
-      if (text) next.set('q', text)
-      else next.delete('q')
-    }
-    if (value) next.set(name, value)
-    else next.delete(name)
-    positions.delete(`?${next.toString()}`)
-    setParams(next, { replace: name === 'q' })
-  }
+  const update = useCallback(
+    (name: string, value: string) => {
+      if (name !== 'q' && searchTimer.current) {
+        clearTimeout(searchTimer.current)
+        searchTimer.current = null
+      }
+      const next = new URLSearchParams(params)
+      if (name !== 'q') {
+        const text = searchHost.current?.querySelector('input')?.value ?? ''
+        if (text) next.set('q', text)
+        else next.delete('q')
+      }
+      if (value) next.set(name, value)
+      else next.delete(name)
+      const nextSearch = next.toString()
+      positions.delete(nextSearch ? `?${nextSearch}` : '')
+      setParams(next, { replace: name === 'q' })
+    },
+    [params, positions, setParams],
+  )
 
   function remember() {
     positions.set(key, {
@@ -199,7 +258,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
     if (loading || !page?.next_cursor) return
     const id = request.current
     setLoading(true)
-    setError(null)
+    setLoadMoreState(null)
     try {
       const next = await fieldApi.list({
         ...query,
@@ -215,7 +274,10 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
             state: { from: ROUTES.fieldTasks.path + key },
           })
         } else {
-          setError(cause instanceof HttpError ? cause.status : 'network')
+          setLoadMoreState({
+            entryKey: location.key,
+            error: cause instanceof HttpError ? cause.status : 'network',
+          })
         }
       }
     } finally {
@@ -223,25 +285,64 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
     }
   }
 
-  const counts = page?.header.counts
+  useLayoutEffect(() => {
+    return () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current)
+      searchTimer.current = null
+    }
+  }, [key])
+
+  useEffect(() => {
+    if (!page || defaultScopeChecked.current) return
+    if (
+      params.has('scope') ||
+      params.has('view') ||
+      params.has('floor') ||
+      urlSearch
+    ) {
+      defaultScopeChecked.current = true
+      return
+    }
+    if (
+      query.assigned_to_me &&
+      page.header.counts.WAITING === 0 &&
+      page.header.counts.INCOMPLETE === 0
+    ) {
+      defaultScopeChecked.current = true
+      update('scope', 'all')
+    }
+  }, [page, params, query.assigned_to_me, update, urlSearch])
+
+  const header = page?.header ?? lastHeader
+  const counts = header?.counts
   const active =
     page?.items.filter((item) => item.status !== 'COMPLETED') ?? []
   const done = page?.items.filter((item) => item.status === 'COMPLETED') ?? []
-  const floors = page?.header.floors ?? []
+  const floors = header?.floors ?? []
   const total = floors.reduce((sum, floor) => sum + floor.count, 0)
   return (
     <>
       <div className={styles.titleRow}>
-        <h1>我的查驗單</h1>
-        {Boolean(page?.header.needs_after_photos) && (
-          <p className={styles.photoHint} role="status">
-            補改善後照片 {page!.header.needs_after_photos} 件
-          </p>
+        <h1>
+          {page
+            ? query.assigned_to_me
+              ? '我的查驗單'
+              : '全部查驗單'
+            : '查驗單'}
+        </h1>
+        {Boolean(header?.needs_after_photos) && (
+          <Notice
+            variant="info"
+            autoReveal={false}
+            className={styles.photoHint}
+          >
+            補改善後照片 {header!.needs_after_photos} 件
+          </Notice>
         )}
       </div>
       {counts && (
         <p className={styles.intro}>
-          有 {counts.WAITING} 張待填。點第一張開始填寫；沒待辦就休息
+          有 {counts.WAITING} 張待填。點第一張開始填寫。
           {!query.assigned_to_me && (
             <span className={styles.scopeHelp}>
               全部含其他人的單；填別人的會先問一次。
@@ -249,7 +350,13 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
           )}
         </p>
       )}
-      {typeof notice === 'string' && <Notice>{notice}</Notice>}
+      {typeof notice === 'string' && (
+        <Notice>
+          {notice.includes('已暫存') && unuploadedCount > 0
+            ? `還有${unuploadedCount}張照片未上傳`
+            : notice}
+        </Notice>
+      )}
       <FailedUploads />
       <div className={styles.filters}>
         <SegmentedFilter
@@ -284,7 +391,22 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
           type="search"
           defaultValue={urlSearch}
           placeholder="搜尋分項名稱或位置"
-          onChange={(event) => update('q', event.target.value)}
+          onCompositionStart={() => {
+            composing.current = true
+            if (searchTimer.current) clearTimeout(searchTimer.current)
+          }}
+          onCompositionEnd={(event) => {
+            composing.current = false
+            const value = event.currentTarget.value
+            if (searchTimer.current) clearTimeout(searchTimer.current)
+            searchTimer.current = setTimeout(() => update('q', value), 250)
+          }}
+          onChange={(event) => {
+            if (composing.current) return
+            if (searchTimer.current) clearTimeout(searchTimer.current)
+            const value = event.target.value
+            searchTimer.current = setTimeout(() => update('q', value), 250)
+          }}
         />
       </label>
       <ChipFilter
@@ -302,7 +424,11 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
         ]}
         onChange={(value) => update('floor', value)}
       />
-      {loading && !page && <p role="status">正在載入查驗單…</p>}
+      {loading && !page && (
+        <Notice variant="info" autoReveal={false}>
+          正在載入查驗單…
+        </Notice>
+      )}
       {error === 403 ? (
         <AccessDeniedPage />
       ) : error ? (
@@ -326,7 +452,11 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
       {page && error !== 403 && (
         <>
           {active.length > 0 && (
-            <GroupedSheets items={active} onLeave={remember} />
+            <GroupedSheets
+              items={active}
+              onLeave={remember}
+              showAssignee={!query.assigned_to_me}
+            />
           )}
           {!page.items.length && (
             <EmptyState
@@ -353,18 +483,40 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
               onToggle={(event) => setCompletedOpen(event.currentTarget.open)}
             >
               <summary>已完成（{counts?.DONE} 張）</summary>
-              {completedOpen && (
-                <GroupedSheets items={done} onLeave={remember} />
-              )}
+              {completedOpen &&
+                (done.length ? (
+                  <GroupedSheets
+                    items={done}
+                    onLeave={remember}
+                    showAssignee={!query.assigned_to_me}
+                  />
+                ) : (
+                  <p>這頁尚無已完成的單。</p>
+                ))}
             </details>
           )}
-          {query.view === 'DONE' && (
-            <GroupedSheets items={done} onLeave={remember} />
-          )}
+          {query.view === 'DONE' &&
+            (done.length ? (
+              <GroupedSheets
+                items={done}
+                onLeave={remember}
+                showAssignee={!query.assigned_to_me}
+              />
+            ) : (
+              <p>這頁尚無已完成的單。</p>
+            ))}
           {page.next_cursor && (
-            <Button loading={loading} onClick={() => void loadMore()}>
-              載入更多
-            </Button>
+            <div>
+              <Button loading={loading} onClick={() => void loadMore()}>
+                載入更多
+              </Button>
+              {loadMoreError && (
+                <Notice variant="error">
+                  載入更多失敗，請再試一次。{' '}
+                  <Button onClick={() => void loadMore()}>重新載入</Button>
+                </Notice>
+              )}
+            </div>
           )}
         </>
       )}
@@ -375,7 +527,9 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
 function GroupedSheets({
   items,
   onLeave,
+  showAssignee,
 }: {
+  showAssignee: boolean
   items: FieldSheet[]
   onLeave: () => void
 }) {
@@ -409,7 +563,7 @@ function GroupedSheets({
                     className={styles.cardBody}
                     onClick={onLeave}
                   >
-                    <h3>{sheet.name}</h3>
+                    <h3>{sheet.name || '未命名查驗單'}</h3>
                     <div className={styles.badges}>
                       <SheetBadges sheet={sheet} />
                     </div>
@@ -430,7 +584,10 @@ function GroupedSheets({
                       </strong>
                       {sheet.due_date && <span>預定 {sheet.due_date}</span>}
                     </div>
-                    {sheet.assignee && <p>派給 {sheet.assignee.name_zh}</p>}
+                    {showAssignee && sheet.assignee && (
+                      // ADM-R90：資料層加入 is_active 後，在此人員列顯示停用提醒。
+                      <p>派給 {sheet.assignee.name_zh}</p>
+                    )}
                   </Link>
                   <div className={styles.cardAction}>
                     <StartAction task={sheet} onLeave={onLeave} />
@@ -446,6 +603,7 @@ function GroupedSheets({
 
 function FailedUploads() {
   const failed = useFailedUploads()
+  const [confirming, setConfirming] = useState<string | null>(null)
   if (!failed.total) return null
   return (
     <details className={styles.failed}>
@@ -460,7 +618,20 @@ function FailedUploads() {
                 alt={entry.targetText || '待處理照片'}
               />
               <div>
-                <strong>{entry.itemTitle}</strong>
+                <strong>
+                  {!entry.target?.itemId ? (
+                    <Link
+                      to={routePath(PLANNED_ROUTES.fieldSheetDeficiencies, {
+                        id: entry.taskId,
+                      })}
+                    >
+                      {entry.itemTitle}（查看缺失與處置）
+                    </Link>
+                  ) : (
+                    entry.itemTitle
+                  )}
+                </strong>
+                {entry.targetText && <p>{entry.targetText}</p>}
                 <p>{entry.message}</p>
                 <div className={styles.uploadActions}>
                   {entry.status === 'failed' && (
@@ -468,9 +639,26 @@ function FailedUploads() {
                       重試
                     </Button>
                   )}
-                  <Button onClick={() => failed.abandon(entry.localId)}>
+                  <Button onClick={() => setConfirming(entry.localId)}>
                     捨棄
                   </Button>
+                  {confirming === entry.localId && (
+                    <ConfirmBox
+                      title="捨棄這張照片？"
+                      cancelLabel="取消"
+                      confirmLabel="捨棄變更"
+                      variant="danger"
+                      onCancel={() => setConfirming(null)}
+                      onConfirm={() => {
+                        failed.abandon(entry.localId)
+                        setConfirming(null)
+                      }}
+                    >
+                      <p>
+                        這張照片還沒有上傳。捨棄後無法找回，需要時請重新拍攝。
+                      </p>
+                    </ConfirmBox>
+                  )}
                 </div>
               </div>
             </div>

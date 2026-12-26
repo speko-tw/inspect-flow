@@ -33,7 +33,8 @@
 
 .filters {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 12px;
   min-width: 0;
   margin-block-end: 8px;
@@ -45,6 +46,7 @@
 }
 
 .filters > :last-child {
+  width: 100%;
   min-width: 0;
   flex: 1;
 }
@@ -229,17 +231,31 @@
 
 @media (max-width: 40rem) {
   .page {
-    padding-block-start: 12px;
+    padding-block-start: 4px;
   }
-
+  .page h1 {
+    line-height: 1.25;
+  }
+  .intro {
+    margin: 0 0 4px;
+    line-height: 1.4;
+  }
+  .groups {
+    margin-block-start: 0;
+  }
+  .group h2 {
+    margin: 0;
+  }
   .cards {
     grid-template-columns: minmax(0, 1fr);
   }
-
   .filters {
     gap: 8px;
+    margin-block-end: 4px;
   }
-
+  .search {
+    margin-block-end: 4px;
+  }
   .filters button {
     padding-inline: 10px;
   }
@@ -280,30 +296,24 @@
   .cardBody {
     padding: 12px 8px;
   }
-
   .cardAction {
     padding: 0 8px 12px;
   }
-
   .cardAction > button {
     width: 100%;
   }
-
   .cardBody h3 {
     font-size: 0.9375rem;
     line-height: 1.5;
   }
-
   .detail {
     padding-bottom: calc(88px + env(safe-area-inset-bottom));
   }
-
   .detailAction :global(.bottom-bar) {
     position: fixed;
     inset: auto 0 0;
     margin: 0;
   }
-
   .detailAction :global(.bottom-bar[data-keyboard-open='true']) {
     position: static;
   }

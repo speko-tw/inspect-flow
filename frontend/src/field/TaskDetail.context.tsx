@@ -76,9 +76,11 @@ export function SheetContext({
 export function SheetPoints({
   task,
   search,
+  hasUnuploadedPhotos = false,
 }: {
   task: FieldSheetDetail
   search: string
+  hasUnuploadedPhotos?: boolean
 }) {
   if (!task.points.length)
     return (
@@ -147,7 +149,10 @@ export function SheetPoints({
               )}
               {point.draft && (
                 <p className={styles.pointMeta}>
-                  已暫存，還沒填齊
+                  {/* R72：草稿存在不代表照片已傳完。 */}
+                  {hasUnuploadedPhotos
+                    ? '草稿還沒填齊，照片尚未傳完'
+                    : '已暫存，還沒填齊'}
                   {point.draft.comment ? `：${point.draft.comment}` : ''}
                 </p>
               )}
