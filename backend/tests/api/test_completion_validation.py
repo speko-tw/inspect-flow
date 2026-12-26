@@ -664,6 +664,7 @@ def test_complete_and_result_write_serialize_in_both_orders(
     held, competing, release = Event(), Event(), Event()
     holder = []
     backend_pids = {}
+    waiting_sql = {}
 
     def before(conn, _cursor, statement, _params, _context, _many):
         if (
@@ -683,6 +684,7 @@ def test_complete_and_result_write_serialize_in_both_orders(
         ):
             if conn.dialect.name == "postgresql":
                 backend_pids["waiter"] = _cursor.connection.info.backend_pid
+                waiting_sql["task"] = statement
             competing.set()
 
     def after(conn, _cursor, statement, _params, _context, _many):
@@ -738,8 +740,12 @@ def test_complete_and_result_write_serialize_in_both_orders(
                     observed is not None
                     and observed.wait_event_type == "Lock"
                     and backend_pids["holder"] in observed.blockers
-                    and "FROM inspection_tasks" in observed.query
-                    and "FOR UPDATE" in observed.query
+                    # pg_stat_activity 可能只保留 SELECT 前 1024 bytes。
+                    # 完整鎖 SQL 取自同一 cursor，並以 PID、前綴驗真。
+                    and observed.query.startswith("SELECT inspection_tasks.")
+                    and waiting_sql["task"].startswith(observed.query)
+                    and "FROM inspection_tasks" in waiting_sql["task"]
+                    and "FOR UPDATE" in waiting_sql["task"]
                 ):
                     with capsys.disabled():
                         print(

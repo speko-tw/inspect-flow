@@ -217,6 +217,7 @@ def test_changed_item_must_be_refilled_before_completion(
     } == before
     checked = _check(w)
     assert checked.status_code == 200, checked.text
+    assert checked.json()["summary"]["answered_count"] == len(other_points)
     problems = checked.json()["problems"]
     assert {row["point_id"] for row in problems} == {
         str(identity) for identity in changed_ids

@@ -262,6 +262,9 @@ def test_planning_bodies_reject_oversized_fields(planning):
             },
         ),
     }
+    assert requests["task location"].json()["error"]["fields"] == [
+        {"path": "/rows/0/location_text", "code": "field.too_long"}
+    ]
     for name, response in requests.items():
         assert response.status_code == 422, (name, response.text)
         _assert_validation(response)

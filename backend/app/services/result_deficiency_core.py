@@ -97,7 +97,10 @@ def register_follow_up(
     """鎖單後回放冪等紀錄；新改善、照片綁定與稽核同交易。"""
     require_task_writable(db, task_id)
     task = authorize_results(db, task_id, user, write=True)
-    task = lock_rows(db, InspectionTask, [task_id])[0]
+    tasks = lock_rows(db, InspectionTask, [task_id])
+    if not tasks:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    task = tasks[0]
     deficiency = db.scalar(
         select(ResultDeficiency).where(
             ResultDeficiency.id == deficiency_id,

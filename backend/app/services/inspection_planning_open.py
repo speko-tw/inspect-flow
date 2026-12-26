@@ -108,7 +108,9 @@ def _uuid(value: object, path: str | None = None) -> uuid.UUID | None:
         raise _field_error("field.invalid", path) from error
 
 
-def _system(session: Session, project_id, name: str, code: str | None):
+def _system(
+    session: Session, project_id, name: str, code: str | None, *, path: str
+):
     """SHT-R05：同名沿用清單寫法，範本庫代碼優先。"""
     library = list(session.scalars(select(TemplateSystem)))
     known = next(
@@ -125,7 +127,10 @@ def _system(session: Session, project_id, name: str, code: str | None):
         and row.name.strip().casefold() != name.casefold()
         for row in library
     ):
-        raise PlanningError("inspection_task.system_code_conflict")
+        raise PlanningError(
+            "inspection_task.system_code_conflict",
+            fields=[{"path": path, "code": "field.invalid"}],
+        )
     if known is not None:
         return known.name.strip(), known.code or code
     previous = session.scalars(
@@ -396,7 +401,11 @@ def create_sheets(
             if re.fullmatch(r"[A-Za-z0-9_-]{1,16}", system_code) is None:
                 raise _field_error("field.invalid", f"{prefix}/system/code")
         system_name, system_code = _system(
-            session, project_id, system_name, system_code
+            session,
+            project_id,
+            system_name,
+            system_code,
+            path=f"{prefix}/system/code",
         )
         from_task_id = _uuid(row.get("from_task_id"), f"{prefix}/from_task_id")
         if from_task_id is not None:

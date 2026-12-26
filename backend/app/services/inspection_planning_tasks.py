@@ -414,7 +414,10 @@ def start_inspection_task(
     from app.services.project_lifecycle import require_task_writable
 
     require_task_writable(session, task.id)
-    task = lock_rows(session, InspectionTask, [task.id])[0]
+    tasks = lock_rows(session, InspectionTask, [task.id])
+    if not tasks:
+        raise PlanningError("inspection_task.not_found")
+    task = tasks[0]
     if task.status != "PENDING":
         raise PlanningError("inspection_task.invalid_transition")
     task.status = "IN_PROGRESS"

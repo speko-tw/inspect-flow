@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Response
 from sqlalchemy.orm import Session
 
+from app.api.sheet_transactions import retry_sheet_write
 from app.auth.access import require_login_access
 from app.auth.dependencies import get_db
 from app.models import User
@@ -39,8 +40,11 @@ def follow_up(
     user: User = _login,
 ):
     """單鎖內驗證冪等鍵並登記改善；重送原樣回放。"""
-    result, replay = register_follow_up(
-        db, task_id, deficiency_id, user, body, idempotency_key
+    result, replay = retry_sheet_write(
+        db,
+        lambda: register_follow_up(
+            db, task_id, deficiency_id, user, body, idempotency_key
+        ),
     )
     if replay:
         response.status_code = 200

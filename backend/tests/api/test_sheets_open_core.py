@@ -58,6 +58,61 @@ def test_open_rejects_unknown_nested_fields_without_creating_sheets(
     assert db_session.scalar(select(func.count(IdempotencyRequest.id))) == 0
 
 
+@pytest.mark.parametrize("row_index", [0, 1])
+def test_system_code_conflict_is_a_field_error_without_creation(
+    db_session, make_client, row_index
+):
+    """範本庫代碼不可被另一系統名稱使用，且錯誤不能變成 500。"""
+    from copy import deepcopy
+
+    from sqlalchemy import func, select
+
+    from app.models import (
+        IdempotencyRequest,
+        InspectionTask,
+        TemplateCategory,
+        TemplateSystem,
+    )
+
+    world = _planning_world(db_session, make_client)
+    audit = {
+        "created_by": world["admin_user"].id,
+        "updated_by": world["admin_user"].id,
+    }
+    category = TemplateCategory(name="DEMO 類別", **audit)
+    db_session.add(category)
+    db_session.flush()
+    db_session.add(
+        TemplateSystem(
+            category_id=category.id, name="DEMO 原系統", code="DEMO", **audit
+        )
+    )
+    db_session.commit()
+    body = _request(world)
+    if row_index:
+        body["rows"].append(deepcopy(body["rows"][0]))
+    body["rows"][row_index]["system"] = {
+        "name": "DEMO 另一系統",
+        "code": "demo",
+    }
+    response = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        json=body,
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"] == {
+        "code": "inspection_task.system_code_conflict",
+        "fields": [
+            {"path": f"/rows/{row_index}/system/code", "code": "field.invalid"}
+        ],
+    }
+    assert db_session.scalar(select(func.count(InspectionTask.id))) == 0
+
+    assert db_session.scalar(select(func.count(IdempotencyRequest.id))) == 0
+
+
 def test_http_open_replays_original_response(db_session, make_client):
     """成功201、同內容200及不同內容409都走真實路由。"""
     world = _planning_world(db_session, make_client)

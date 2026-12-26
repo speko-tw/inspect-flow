@@ -445,6 +445,10 @@ class ErrorCode(DescribedStrEnum):
         "inspection_task.not_found",
         "The inspection task was not found.",
     )
+    INSPECTION_TASK_SYSTEM_CODE_CONFLICT = (
+        "inspection_task.system_code_conflict",
+        "The system code belongs to a different system.",
+    )
     INSPECTION_TASK_BATCH_TOO_LARGE = (
         "inspection_task.batch_too_large",
         "The sheet request violates the opening rules.",

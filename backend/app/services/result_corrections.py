@@ -1,4 +1,4 @@
-"""CMV-R11：完成後更正，以 Plan→Task 鎖序維護歷史與兩版照片。"""
+"""CMV-R11：完成後更正，以固定單鎖序維護歷史與兩版照片。"""
 
 import hashlib
 import json
@@ -81,7 +81,10 @@ def _lock_task(db: Session, task_id: UUID, user: User) -> InspectionTask:
 
     require_task_writable(db, task_id)
     authorize_correction(db, task_id, user)
-    return lock_rows(db, InspectionTask, [task_id])[0]
+    tasks = lock_rows(db, InspectionTask, [task_id])
+    if not tasks:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    return tasks[0]
 
 
 def _check_editable(task: InspectionTask):
