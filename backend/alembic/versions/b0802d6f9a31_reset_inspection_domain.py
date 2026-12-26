@@ -230,6 +230,7 @@ def _upgrade_domain(bind: sa.Connection) -> None:
     ):
         op.drop_table(table)
     _create_domain()
+    _protect_follow_ups(bind)
     if postgres:
         op.create_foreign_key(
             "fk_report_photo_references_evidence_id_evidence",
@@ -238,6 +239,28 @@ def _upgrade_domain(bind: sa.Connection) -> None:
             ["evidence_id"],
             ["id"],
             ondelete="RESTRICT",
+        )
+
+
+def _protect_follow_ups(bind: sa.Connection) -> None:
+    """改善紀錄只增不改，原始 SQL 也不能覆寫歷史（SHT 資料章）。"""
+    if bind.dialect.name == "sqlite":
+        for operation in ("UPDATE", "DELETE"):
+            bind.exec_driver_sql(
+                f"CREATE TRIGGER deficiency_follow_ups_no_{operation.lower()} "
+                f"BEFORE {operation} ON deficiency_follow_ups "
+                "BEGIN SELECT RAISE(ABORT, 'follow-ups are append-only'); END"
+            )
+    else:
+        bind.exec_driver_sql(
+            "CREATE FUNCTION protect_deficiency_follow_ups() "
+            "RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+            "RAISE EXCEPTION 'follow-ups are append-only'; END; $$"
+        )
+        bind.exec_driver_sql(
+            "CREATE TRIGGER deficiency_follow_ups_append_only "
+            "BEFORE UPDATE OR DELETE ON deficiency_follow_ups "
+            "FOR EACH ROW EXECUTE FUNCTION protect_deficiency_follow_ups()"
         )
 
 

@@ -163,7 +163,6 @@ def report_preview_sources(
     completed_to: str | None = None,
     zone_id: UUID | None = None,
     work_item_id: UUID | None = None,
-    plan_id: UUID | None = None,
     db: Session = _db,
     user: User = _login,
 ) -> dict:
@@ -184,7 +183,6 @@ def report_preview_sources(
         completed_to=completed_to_utc,
         zone_id=zone_id,
         work_item_id=work_item_id,
-        plan_id=plan_id,
     )
     sources = _visible_sources(db, project_id, user, tree.items)
     return {"items": [_serialize_item(item) for item in sources]}

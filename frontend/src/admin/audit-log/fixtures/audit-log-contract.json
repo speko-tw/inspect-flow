@@ -32,6 +32,9 @@
   ],
   "operator_page_keys": ["items", "next_cursor"],
   "event_types": [
+    "inspection_task.created",
+    "inspection_task.dispatched",
+    "inspection_task.assigned",
     "company.active_changed",
     "company.contacts_updated",
     "company.deleted",

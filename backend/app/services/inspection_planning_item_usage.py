@@ -6,7 +6,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    InspectionPlan,
     InspectionTask,
     ProjectInspectionItemChange,
     TaskInspectionItem,
@@ -14,7 +13,6 @@ from app.models import (
 from app.services.audit import (
     record_audit_event,
 )
-from app.services.inspection_planning_plans import _refresh_plan_status
 from app.services.planning_common import PlanningError, _require_permission
 
 
@@ -60,43 +58,10 @@ def update_project_item_usage(
             .order_by(TaskInspectionItem.task_id, TaskInspectionItem.id)
         ).all()
         task_ids = sorted({task_item.task_id for task_item in task_items})
-        tasks = (
-            session.scalars(
-                select(InspectionTask)
-                .where(InspectionTask.id.in_(task_ids))
-                .order_by(InspectionTask.plan_id, InspectionTask.id)
-            ).all()
-            if task_ids
-            else []
-        )
-        # 來源項目已先鎖定；再依 Plan、Task、項目明細的固定順序
-        # 取得寫鎖，避免與建立 Task 的快照交易死鎖（IP-R03、#555）。
-        plan_ids = sorted({task.plan_id for task in tasks})
-        plans = (
-            session.scalars(
-                select(InspectionPlan)
-                .where(InspectionPlan.id.in_(plan_ids))
-                .order_by(InspectionPlan.id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            ).all()
-            if plan_ids
-            else []
-        )
-        plan_by_id = {plan.id: plan for plan in plans}
-        if any(plan.is_archived for plan in plans):
-            raise PlanningError("inspection_plan.archived")
-        locked_tasks = (
-            session.scalars(
-                select(InspectionTask)
-                .where(InspectionTask.id.in_(task_ids))
-                .order_by(InspectionTask.plan_id, InspectionTask.id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            ).all()
-            if task_ids
-            else []
-        )
+        # SHT-R50：來源檢查表已鎖定，再依 UUID 升冪取得單鎖。
+        from app.services.lock_rows import lock_rows
+
+        locked_tasks = lock_rows(session, InspectionTask, task_ids)
         task_by_id = {task.id: task for task in locked_tasks}
         task_item_ids = [task_item.id for task_item in task_items]
         if task_item_ids:
@@ -131,8 +96,7 @@ def update_project_item_usage(
         for task_item in task_items
         if (
             (task := task_by_id.get(task_item.task_id)) is not None
-            and task.plan_id in plan_by_id
-            and task.status != "CANCELLED"
+            and task.status in {"DRAFT", "PENDING", "IN_PROGRESS"}
         )
     ]
     # 同一來源的標準與目前快照只讀一次，避免關聯 Task 數推高 SELECT。
@@ -155,14 +119,12 @@ def update_project_item_usage(
         if reinspection_required
         else set()
     )
-    plans_to_refresh: dict[uuid.UUID, InspectionPlan] = {}
     for task_item in task_items:
         task = task_by_id.get(task_item.task_id)
-        plan = plan_by_id.get(task.plan_id) if task else None
-        if task is None or plan is None:
+        if task is None:
             continue
         # 依 IP-R07，取消中的 Task 到恢復時才套用目前標準。
-        if task.status == "CANCELLED":
+        if task.status not in {"DRAFT", "PENDING", "IN_PROGRESS"}:
             continue
         refresh_task_item(
             session,
@@ -187,7 +149,7 @@ def update_project_item_usage(
                 task_item.id in with_results
                 or old_status[task.id] == "COMPLETED"
             ):
-                task_item.needs_reinspection = True
+                task_item.needs_reinspection = False
             task_item.item_status = "PENDING"
             if task.status == "COMPLETED":
                 task.status = "IN_PROGRESS"
@@ -202,10 +164,6 @@ def update_project_item_usage(
         # FEV-AC17／IP-R04：文字更正不清除先前仍待補查的狀態。
         task_item.updated_by = operator_id
         task.updated_by = operator_id
-        plans_to_refresh[plan.id] = plan
-    # 同一 Plan 的多個受影響 Task 共用一次狀態重算，避免重複載入整份計畫。
-    for plan_id in sorted(plans_to_refresh):
-        _refresh_plan_status(session, plans_to_refresh[plan_id])
     before: dict[str, str | bool | None] = {
         "reinspection_required": None,
     }
