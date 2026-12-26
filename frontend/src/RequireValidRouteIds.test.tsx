@@ -115,9 +115,11 @@ describe('特製網址的路由參數', () => {
         '/members',
         '/members/new',
         '/members/user-1/edit',
-        '/inspection-items',
-        '/inspection-items/templates',
-        '/planning',
+        '/checklists',
+        '/checklists/library',
+        '/sheets',
+        '/sheets/planning',
+        '/reports',
         '/zones',
         '/zones/new',
       ]) {
@@ -153,12 +155,12 @@ describe('特製網址的路由參數', () => {
     expect(dataRequests()).toEqual([])
   })
 
-  it('查核項目 id 格式不符：顯示找不到，不發出 API 請求', async () => {
+  it('檢查表 id 格式不符：顯示找不到，不發出 API 請求', async () => {
     stubBackend(ADMIN)
-    await renderApp(`/projects/project-a/inspection-items/${EVIL}`)
+    await renderApp(`/projects/project-a/checklists/${EVIL}`)
 
     expect(
-      await screen.findByRole('heading', { name: '找不到這個查核項目' }),
+      await screen.findByRole('heading', { name: '找不到這個檢查表' }),
     ).toBeVisible()
     expect(dataRequests()).toEqual([])
   })
@@ -190,7 +192,7 @@ describe('RequireValidRouteIds 的參數驗證', () => {
   }
 
   it('其他具名參數無效：顯示通用找不到', () => {
-    renderGuard(`/tasks/${EVIL}`, '/tasks/:taskId')
+    renderGuard(`/sheets/${EVIL}`, '/sheets/:sheetId')
 
     expect(
       screen.getByRole('heading', { name: '找不到這個頁面' }),

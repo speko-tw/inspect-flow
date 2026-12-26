@@ -53,7 +53,7 @@ async function show(permissions: string[], tab = '', completed = false) {
     render(
       <DataMemoryRouter
         initialEntries={[
-          `/projects/${project}/planning/${plan.id}/tasks/${task.id}${tab}`,
+          `/projects/${project}/sheets/planning/${plan.id}/tasks/${task.id}${tab}`,
         ]}
       >
         <CurrentUserProvider

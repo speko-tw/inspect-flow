@@ -12,13 +12,14 @@ const permissions = [
   'inspection_task.read',
   'inspection_result.read',
 ]
+// [區段, 網址尾段, 選中的頁籤]：位置管理歸概況、過渡的計畫頁歸查驗單。
 const sections = [
   ['home', '', '概況'],
   ['members', '/members', '成員'],
-  ['inspection-items', '/inspection-items', '查核項目'],
-  ['zones', '/zones', '查核項目'],
-  ['planning', '/planning', '查核計畫'],
-  ['progress', '/progress', '進度'],
+  ['checklists', '/checklists', '檢查表'],
+  ['zones', '/zones', '概況'],
+  ['planning', '/sheets/planning', '查驗單'],
+  ['sheets', '/sheets', '查驗單'],
   ['reports', '/reports', '報告'],
 ] as const
 
@@ -86,99 +87,81 @@ function renderWithPath(path: string) {
 }
 
 it.each([
-  [[], ['概況', '查核項目', '成員']],
-  [['project_member.manage'], ['概況', '查核項目', '成員']],
-  [['project_zone.manage'], ['概況', '查核項目', '成員']],
-  [['project_zone.read'], ['概況', '查核項目', '成員']],
-  [['inspection_plan.read'], ['概況', '查核計畫', '查核項目', '成員']],
-  [['inspection_task.inspect'], ['概況', '查核項目', '成員']],
-  [['inspection_task.read'], ['概況', '進度', '查核項目', '成員']],
-  [['inspection_result.read'], ['概況', '報告', '查核項目', '成員']],
+  [[], ['概況', '檢查表', '成員']],
+  [['project_member.manage'], ['概況', '檢查表', '成員']],
+  [['project_zone.manage'], ['概況', '檢查表', '成員']],
+  [['project_zone.read'], ['概況', '檢查表', '成員']],
+  [['inspection_plan.read'], ['概況', '查驗單', '檢查表', '成員']],
+  [['inspection_task.inspect'], ['概況', '檢查表', '成員']],
+  [['inspection_task.read'], ['概況', '查驗單', '檢查表', '成員']],
+  [['inspection_result.read'], ['概況', '檢查表', '報告', '成員']],
   [
     ['inspection_task.read', 'inspection_result.read'],
-    ['概況', '進度', '報告', '查核項目', '成員'],
+    ['概況', '查驗單', '檢查表', '報告', '成員'],
   ],
-])('只顯示讀取摘要允許的區段：%j', (access, labels) => {
-  open('/projects/project-1', access)
-  const nav = screen.getByRole('navigation', { name: '專案區段' })
+])(
+  'SHT-R89：頁籤依序為概況、查驗單、檢查表、報告、成員：%j',
+  (access, labels) => {
+    open('/projects/project-1', access)
+    const nav = screen.getByRole('navigation', { name: '專案區段' })
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(labels)
+  },
+)
+
+it('位置管理的麵包屑是 概況／位置管理，頁籤停在概況', () => {
+  open('/projects/project-1/zones')
+  const crumbs = screen.getByRole('navigation', { name: '麵包屑' })
   expect(
-    within(nav)
-      .getAllByRole('link')
-      .map((link) => link.textContent),
-  ).toEqual(labels)
+    within(crumbs)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual(['我的專案', 'P-001', '概況', '位置管理'])
 })
 
-it('T19-1 深層任務切頁再點計畫分頁，一律回首頁且不帶舊查詢', async () => {
+it('深層查驗單切頁再點查驗單頁籤，一律回清單且不帶舊查詢', async () => {
   const router = open(
-    '/projects/project-1/planning/plan-1/tasks/task-1?tab=photos#photo-1',
+    '/projects/project-1/sheets/planning/plan-1/tasks/task-1?tab=photos#photo-1',
   )
   const nav = screen.getByRole('navigation', { name: '專案區段' })
   fireEvent.click(within(nav).getByRole('link', { name: '成員' }))
   await screen.findByText('/projects/project-1/members')
-  fireEvent.click(within(nav).getByRole('link', { name: '查核計畫' }))
-  await screen.findByText('/projects/project-1/planning')
+  fireEvent.click(within(nav).getByRole('link', { name: '查驗單' }))
+  await screen.findByText('/projects/project-1/sheets')
   expect(router.state.location.search).toBe('')
   expect(router.state.location.hash).toBe('')
   await act(() => router.navigate(-1))
   expect(router.state.location.pathname).toBe('/projects/project-1/members')
   await act(() => router.navigate(1))
-  expect(router.state.location.pathname).toBe('/projects/project-1/planning')
-  // 已在分頁首頁再點同一分頁，也不恢復上次的任務畫面。
-  fireEvent.click(within(nav).getByRole('link', { name: '查核計畫' }))
-  expect(router.state.location.pathname).toBe('/projects/project-1/planning')
+  expect(router.state.location.pathname).toBe('/projects/project-1/sheets')
+  // 已在分頁首頁再點同一分頁，也不恢復上次的單。
+  fireEvent.click(within(nav).getByRole('link', { name: '查驗單' }))
+  expect(router.state.location.pathname).toBe('/projects/project-1/sheets')
 })
 
-it('手機抽屜開啟後聚焦目前頁，Esc 關閉並還焦點；轉桌機不重複導覽', () => {
-  const media = Object.assign(new EventTarget(), { matches: true })
-  vi.stubGlobal(
-    'matchMedia',
-    vi.fn(() => media),
-  )
-  open('/projects/project-1/planning/plan-1')
-  const button = screen.getByRole('button', {
-    name: '切換專案頁面，目前在查核計畫',
-  })
-  expect(screen.queryByRole('navigation', { name: '專案區段' })).toBeNull()
-  fireEvent.click(button)
-  const nav = screen.getByRole('navigation', { name: '專案區段' })
-  expect(within(nav).getByRole('link', { name: '查核計畫' })).toHaveFocus()
-  fireEvent.keyDown(window, { key: 'Escape', isComposing: true })
-  expect(button).toHaveAttribute('aria-expanded', 'true')
-  fireEvent.keyDown(window, { key: 'Escape' })
-  expect(button).toHaveFocus()
-  expect(button).toHaveAttribute('aria-expanded', 'false')
-  expect(nav.parentElement).toHaveAttribute('hidden')
-  fireEvent.click(button)
-  act(() => {
-    media.matches = false
-    media.dispatchEvent(new Event('change'))
-  })
-  expect(button).toHaveAttribute('aria-expanded', 'false')
-  expect(screen.getAllByRole('navigation', { name: '專案區段' })).toHaveLength(
-    1,
-  )
-  expect(nav.parentElement).not.toHaveAttribute('hidden')
-  act(() => {
-    media.matches = true
-    media.dispatchEvent(new Event('change'))
-  })
-  expect(nav.parentElement).toHaveAttribute('hidden')
-  expect(button).toHaveFocus()
-})
-
-it('手機點選區段後關閉抽屜，重新開啟時聚焦新區段', async () => {
+it('手機也直接顯示頁籤，不收進抽屜；目前頁籤用 aria-current', () => {
   vi.stubGlobal(
     'matchMedia',
     vi.fn(() => Object.assign(new EventTarget(), { matches: true })),
   )
-  const router = open()
-  fireEvent.click(screen.getByRole('button', { name: /切換專案頁面/ }))
-  fireEvent.click(screen.getByRole('link', { name: '成員' }))
-  await screen.findByText('/projects/project-1/members')
-  expect(screen.queryByRole('navigation', { name: '專案區段' })).toBeNull()
-  await act(() => router.navigate(-1))
-  expect(screen.queryByRole('navigation', { name: '專案區段' })).toBeNull()
-  await act(() => router.navigate(1))
-  fireEvent.click(screen.getByRole('button', { name: /目前在成員/ }))
-  expect(screen.getByRole('link', { name: '成員' })).toHaveFocus()
+  open('/projects/project-1/checklists')
+  expect(screen.queryByRole('button', { name: /切換專案頁面/ })).toBeNull()
+  const nav = screen.getByRole('navigation', { name: '專案區段' })
+  expect(nav).toBeVisible()
+  expect(within(nav).getByRole('link', { name: '檢查表' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+})
+
+it('只有 inspection_plan.read 時，查驗單頁籤連到過渡的計畫頁', () => {
+  open('/projects/project-1', ['inspection_plan.read'])
+  const nav = screen.getByRole('navigation', { name: '專案區段' })
+  expect(within(nav).getByRole('link', { name: '查驗單' })).toHaveAttribute(
+    'href',
+    '/projects/project-1/sheets/planning',
+  )
 })

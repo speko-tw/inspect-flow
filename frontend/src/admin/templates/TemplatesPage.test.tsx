@@ -562,7 +562,7 @@ describe('TemplatesPage', () => {
     render(<TemplatesPage canManage />)
 
     expect(
-      await screen.findByRole('heading', { name: '查核項目' }),
+      await screen.findByRole('heading', { name: '檢查表範本' }),
     ).toBeVisible()
   })
 
@@ -2439,7 +2439,7 @@ describe('TPL-AC40 待審建議入口', () => {
   it('唯讀瀏覽者看不到入口，也不讀待審數量', async () => {
     const fetchMock = templateFetch()
     render(<TemplatesPage canManage={false} />)
-    await screen.findByRole('heading', { name: '查核項目' })
+    await screen.findByRole('heading', { name: '檢查表範本' })
     expect(screen.queryByRole('link', { name: /待審建議/ })).toBeNull()
     expect(
       fetchMock.mock.calls.some(([url]) =>

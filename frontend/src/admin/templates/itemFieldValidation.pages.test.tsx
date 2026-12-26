@@ -125,7 +125,7 @@ async function openEditor(
     element = (
       <Routes>
         <Route
-          path="/projects/:projectId/items/:itemId"
+          path="/projects/:projectId/items/:checklistId"
           element={<ProjectItemChangePage api={projectApi} />}
         />
       </Routes>
