@@ -32,7 +32,7 @@ import { fetchFieldWorkflowPermissions } from '../../api'
 import { withFieldDeadline } from '../../requestDeadline'
 import { SheetAnswerForm } from './SheetAnswerForm'
 import { SheetPointList } from './SheetPointList'
-import { SheetReview } from './SheetReview'
+import { SheetReview, sheetPrecheckGuidance } from './SheetReview'
 import { useSheetFlow, type SheetFlow } from './useSheetFlow'
 import { SheetFlowActions } from './SheetFlowActions'
 import { SheetConflict } from './SheetConflict'
@@ -389,7 +389,7 @@ function SheetWork({
         flow.setNotice(
           first
             ? `還有 ${Math.max(1, remaining(latest))} 項要補，已帶你到第一項`
-            : '整張單仍有缺漏：請核對日期時間、實測值與照片；可從項目清單逐項檢查。',
+            : sheetPrecheckGuidance(checked),
         )
         if (first) guard.allowNavigation(() => goPoint(first))
       } else
@@ -452,7 +452,7 @@ function SheetWork({
         flow.setNotice(
           first
             ? '還有項目要補，已帶你到第一個缺項。'
-            : '整張單仍有缺漏：請核對日期時間、實測值與照片；可從項目清單逐項檢查。',
+            : sheetPrecheckGuidance(latest),
         )
         if (first) guard.allowNavigation(() => goPoint(first.point_id))
         return

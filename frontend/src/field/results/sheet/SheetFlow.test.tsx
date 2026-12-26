@@ -1188,7 +1188,7 @@ describe('FIELDFIX5 現場資料保全', () => {
       await screen.findByRole('button', { name: '完成查驗（還剩 0 項）' }),
     )
     expect(
-      await screen.findByText(/請核對日期時間、實測值與照片/),
+      await screen.findByText(/結束早於開始，請核對日期與時間/),
     ).toBeVisible()
     expect(screen.getByRole('button', { name: '項目清單' })).toBeEnabled()
   })
