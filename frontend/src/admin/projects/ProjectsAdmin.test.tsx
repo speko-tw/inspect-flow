@@ -1157,15 +1157,14 @@ describe('admin projects page', () => {
     projectFetch()
     renderAt('/projects/project-1')
 
-    expect(
-      await screen.findByRole('heading', { name: '概況' }),
-    ).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
+    expect(screen.getByRole('heading', { name: '概況' })).toBeInTheDocument()
     expect(
       screen.getByRole('heading', { name: 'DEMO-001｜示範工程' }),
     ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '查驗單' })).toHaveAttribute(
       'href',
-      '/projects/project-1/sheets/planning',
+      '/projects/project-1/sheets',
     )
   })
 

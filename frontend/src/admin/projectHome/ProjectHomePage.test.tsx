@@ -851,7 +851,7 @@ describe('project home', () => {
       await screen.findByRole('link', {
         name: '前往追蹤任務進度',
       }),
-    ).toHaveAttribute('href', '/projects/project-1/sheets')
+    ).toHaveAttribute('href', '/projects/project-1/sheets?status=reinspection')
   })
 
   it('sends all-complete projects to progress', async () => {
