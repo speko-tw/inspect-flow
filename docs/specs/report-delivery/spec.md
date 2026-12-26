@@ -817,7 +817,7 @@ PATCH 兩欄皆選填，`null` 代表清除預設樣板；樣板不存在、已�
 
 核發、成功取代舊版及產製失敗須依 [`audit-log`](../audit-log/spec.md) 規則提出事件登記，事件欄位與觸發時點為本規格設計，於 T2/T8 對應驗收；不得記錄文件內容或敏感錯誤細節。v0.8.0 新增 `report.sent`、`report.event_voided`、`report.owner_responded`（`after` 含接受或不接受，不含原因全文）、`report.paper_returned`、`report.default_template_changed`、`report.number_start_changed`，皆為專案範圍、與來源動作同交易提交；`report.revision_created` 的 `after` 帶新版字母與送出次數。事件欄位形狀為規格設計。
 
-R2 依既有稽核單一入口只登記產製失敗事件 `report.generation_failed`：專案範圍為 `report` entity，`entity_id` 是新草稿 Report ID，`project_id` 與目前操作者由共用入口取得，`before` 為空；`after` 僅含 attempt ID、安全 error code，及 B2 發生時的問題 photo IDs。每個失敗 attempt 恰一筆；事件與失敗 attempt 同交易提交，稽核寫入失敗則整筆產製回滾。此事件用 `CREATED` kind 表示新增一筆失敗紀錄，不代表 Report 產製成功。此欄位形狀為規格設計（非負責人裁定），依 ALG-R07～R09、R14；不新增核發、取代或成功事件。
+R2 依既有稽核單一入口只登記產製失敗事件 `report.generation_failed`：專案範圍為 `report` entity，`entity_id` 是新草稿 Report ID，`project_id` 與目前操作者由共用入口取得，`before` 為空；`after` 僅含 attempt ID、安全 error code，及 B2 發生時的問題 photo IDs。每個失敗 attempt 恰一筆；事件與失敗 attempt 同交易提交，稽核寫入失敗只回滾本次失敗紀錄與事件；已提交的 Report 與 RUNNING attempt 維持原狀，之後由 lease 回收。此事件用 `CREATED` kind 表示新增一筆失敗紀錄，不代表 Report 產製成功。此欄位形狀為規格設計（非負責人裁定），依 ALG-R07～R09、R14；不新增核發、取代或成功事件。
 
 ## 變更紀錄
 

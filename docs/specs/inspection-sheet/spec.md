@@ -74,7 +74,7 @@
 |---|---|---|---|
 | SHT-R12 | 0.8.0 的 migration**必須**以「查驗域重置」處理：任務域 16 張表丟棄並重建；報告域 8 張表只刪除資料列、結構原樣保留（有外鍵指向被重建表者，先移除再原樣建回，前後結構相同，`alembic check` 無差異；清單見[升級與保護](#升級與保護)）；帳號、公司、專案、位置、檢查表、範本庫、報告樣板、操作紀錄、報告編號高水位**必須**保留。M2 刪報告資料列之前，**必須**先把所有報告系列的編號（含已釋放、被手改過者）併入 `report_sequences`，使之後的自動配號不會撞到已發出的編號。 | 必須 | `KD-82` |
 | SHT-R13 | 保護閘門**必須**在第一支 0.8.0 migration（M1）的開頭先檢查，M2 再查一次：將被清空的 24 張表（任務域 16 張與報告域 8 張，見〈升級與保護〉）任一張的資料列數大於 0，又沒有明確設定 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 時中止並說明原因與備份提醒；設了才繼續。因為 SQLite 逐支提交，閘門若只在 M2，M2 中止時 M1 已生效，舊版再也無法啟動；所以中止時 0.8.0 的升級**必須**沒有做任何變更：資料庫停在 v0.7.7 的版本與資料，v0.7.7 程式仍可啟動；若是從更早版本直接升級，更早版本的升級已先生效，原本的舊版可能已無法啟動，回舊版須還原升級前的備份。 | 必須 | PR-03 精神：查驗紀錄不可默默消失 |
-| SHT-R14 | SQLite 的重建與放寬 CHECK 不得觸發連鎖刪除：凡對保留表（`project_zones`、檢查表與範本庫各表）做表重建者，必須先關外鍵、重建、再開並驗證；每支 migration 的測試**必須**逐表核對保留表的筆數與子表筆數升級前後相同。 | 必須／不得 | 既有前例（`ProjectZone` 註解） |
+| SHT-R14 | SQLite 的重建與放寬 CHECK 不得觸發連鎖刪除：凡對保留表（`project_zones`、檢查表與範本庫各表）做表重建者，必須先關外鍵、重建、再開並驗證；每支 migration 的測試**必須**逐表核對保留表的筆數與子表筆數升級前後相同；合法增量除外，見 SHT-AC09。 | 必須／不得 | 既有前例（`ProjectZone` 註解） |
 | SHT-R15 | 第一支 0.8.0 migration 合併**之前**，**必須**先有「有資料的 v0.7.7 資料庫」升級測試（SQLite 與 PostgreSQL 各一），逐表依 SHT-AC09／AC10 核對保留表筆數及合法差額、被重置表為空；既有 `audit_logs` 不改不刪，允許撞名改名新增 K 筆；既有 `report_sequences` 不刪且高水位不倒退，併入舊系列編號後涵蓋已用最大值。 | 必須 | 升級要求 |
 | SHT-R16 | 0.8.0 之後的任何升級**必須**保留資料；不得再使用重置。 | 必須 | 升級要求 |
 | SHT-R17 | 每支 migration 型別只用 SQLAlchemy 內建型別，PostgreSQL 與 SQLite 都能跑；重置 migration 逐表宣告「0.8.0 查驗域重置」的 `MAY_CHANGE_ROWS` 寫在該 migration 檔內，並同步 `release/` 的對應宣告。 | 必須 | [README 共用檔案規則](../README.md#parallel) |
@@ -617,7 +617,7 @@
 ```
 
 （`sheet` 為完整 `Sheet`；此處省略。）
-- 失敗一律全部不建立，回 422 與 `error.fields`；常見欄位錯誤碼：`field.required`、`field.invalid`、`field.too_long`、`inspection_task.invalid_zone`（位置不屬本專案或已停用）、`inspection_task.zone_required`（`BUILD` 缺位置）、`inspection_task.invalid_assignee`、`inspection_task.invalid_project_item`（檢查表停用、跨專案或沒有檢查項目）、`inspection_task.invalid_batch`、`inspection_task.qty_invalid`（數量非正數、或數量與單位未同有）、`inspection_task.field_not_allowed`（類型不允許的專用欄位）。
+- 失敗一律全部不建立，回 422 與 `error.fields`；常見欄位錯誤碼：`field.required`、`field.invalid`、`field.too_long`、`inspection_task.invalid_zone`（位置不屬本專案或已停用）、`inspection_task.zone_required`（`BUILD` 缺位置）、`inspection_task.invalid_assignee`、`inspection_task.invalid_project_item`（跨專案或沒有檢查項目）；停用檢查表回 409 `project_inspection_item.inactive`、`inspection_task.invalid_batch`、`inspection_task.qty_invalid`（數量非正數、或數量與單位未同有）、`inspection_task.field_not_allowed`（類型不允許的專用欄位）。
 - 同鍵不同內容 409 `inspection_task.idempotency_conflict`；同鍵但該批已復原 409 `inspection_task.open_request_undone`；缺 header 422 `request.validation_failed`。
 
 `POST …:check-duplicates` body `{"items": [{"name": "避震器", "zone_id": "77aa…12"}]}`（≤50）→ 200 `{"items": [{"index": 0, "matches": [{"id", "status", "assignee_name", "created_at"}]}]}`。比對：trim、casefold 的名稱相同、`zone_id` 相同（兩者皆空也算相同）、狀態為 `DRAFT`／`PENDING`／`IN_PROGRESS`。只提醒。
@@ -1165,7 +1165,7 @@
 | SHT-AC07 | 專案檢查表 | 設預設類型與系統；加三種型別實測欄（含 `required=false`、`time_role`）；選填欄留空後完成 | 預設值只在開單時帶入；`datetime` 欄寫入與讀回；選填欄空白不擋完成；`time_role` 只允許用在 `datetime` | R08、R09 |
 | SHT-AC08 | 一筆結果 | 查詢結果與資料列 | 同時有 `filled_by` 與 `judged_by`，目前相同；畫面不分開顯示 | R10 |
 | SHT-AC09 | 「有資料的 v0.7.7 資料庫」（SQLite、PostgreSQL 各一）含 P 個專案（其中 K 個已有名為「跨區／整棟」的位置）、帳號、公司、位置、檢查表、範本、報告樣板、操作紀錄、報告系列編號（含已釋放與手改過者）與若干查驗單與報告 | 分別：不設旗標升級（24 張將被清空的表，逐張測「只有這張有資料」的庫，都要中止）；設 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 升級 | 前者中止：訊息提及備份與明確同意的做法，`alembic_version` 仍是 v0.7.7 的版本、所有資料不變、v0.7.7 程式仍可啟動；後者成功，預期差額明確：`project_zones` ＝ 升級前加 P（每專案一個 `WHOLE`）、`audit_logs` ＝ 升級前加 K（撞名改名各一筆）、`report_sequences` 各系列高水位 ≥ 升級前已用的最大序號（含已釋放與手改者）、其他保留表逐表筆數相同；任務域各表為空，報告域 8 張表資料列為空但結構與升級前相同（`alembic check` 無差異）；既有專案各有一個 `WHOLE` 位置；之後自動配號不與已發出編號相同 | R12、R13、R15 |
-| SHT-AC10 | 同上資料庫另含檢查表與位置 | 升級；核對保留表的子表筆數 | M1 沒有重建任何保留表（只 ADD COLUMN 與建索引）；所有保留表與其子表（數值標準、照片需求等）筆數升級前後相同；外鍵檢查通過 | R14 |
+| SHT-AC10 | 同上資料庫另含檢查表與位置 | 升級；核對保留表的子表筆數 | M1 沒有重建任何保留表（只 ADD COLUMN 與建索引）；所有保留表與其子表（數值標準、照片需求等）筆數升級前後相同；合法增量除外，見 SHT-AC09；外鍵檢查通過 | R14 |
 | SHT-AC11 | repo 的 CI | 檢視第一支 0.8.0 migration 的合併順序 | 升級測試先於它合併，且在 CI 兩種資料庫都執行 | R15 |
 | SHT-AC12 | 0.8.0 之後新增 migration 的 PR | 靜態檢查 | 無 drop 資料表／清空資料的語句；只用內建型別；重置 migration 的 `MAY_CHANGE_ROWS` 逐表宣告 | R16、R17 |
 | SHT-AC13 | 重置後的儲存目錄 | 執行 `check_evidence_storage` | 列出孤兒照片檔；migration 本身未刪檔 | R18 |

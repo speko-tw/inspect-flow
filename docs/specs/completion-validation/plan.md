@@ -136,7 +136,7 @@
 | CMV-AC10 | `test_completion_validation.py`：帶自報欄位的完成請求無效、預檢與完成缺項一致且預檢不改資料 |
 | CMV-AC11 | `test_completion_validation.py` 與 `test_inspection_planning_api.py`：含三種嚴重度仍可完成、Plan 自動完成、`has_defects` 與 `defect_count` |
 | CMV-AC12 | `test_completion_validation.py`：無缺失的任務；`test_results_voiding.py`：作廢結果不計入；資料表沒有 `has_defects` 儲存欄位 |
-| CMV-AC13 | `backend/tests/api/test_result_corrections.py`：更正註解、原因、文字與數字實測值（數字必填原因），任務維持完成，紀錄可查並含更正者身分快照、更正時間與依完成紀錄判定的原檢查人（代登者為實際檢查人）；無變動、舊版本號、不屬該結果的欄位 |
+| CMV-AC13 | `backend/tests/api/test_result_corrections.py`：更正註解、原因、文字與數字實測值（所有更正均必填原因），任務維持完成，紀錄可查並含更正者身分快照、更正時間與依完成紀錄判定的原檢查人（代登者為實際檢查人）；無變動、舊版本號、不屬該結果的欄位 |
 | CMV-AC14 | `test_result_corrections.py`：註記更正、取代現場版（必填原因、儲存只有兩個檔案、內業版重設、非法與雜湊不符不留檔案、`expected_sha256` 過期）、被（測試替身註冊的）已核發報告引用的照片拒絕取代 |
 | CMV-AC15 | `test_result_corrections.py`：帶結果或嚴重度被拒、無結果項次、新增刪除照片被鎖、取消被拒；`test_route_access.py` 與路由清單檢查除 KD-55 觸發外沒有重開端點；`IN_PROGRESS` 使用更正端點被拒 |
 | CMV-AC16 | `test_result_corrections.py`：U1～U4 與 Admin 矩陣、已取消與封存 Plan、更正紀錄讀取 |
@@ -167,7 +167,7 @@
 - **把半成品直接存成結果**：不採用。每次儲存即驗證讓資料庫的結果永遠合法；v0.8.0 起未判定的輸入改存伺服器暫存草稿（SHT-R60），草稿不算結果，與結果分開。
 - **把結果存成 Task 上的一個 JSON**：不採用，結果需要作廢、聚合（有缺失、改善計數）、追溯與唯一約束，用資料表才能查詢與驗證。
 - **改善追蹤做成流程（指派、期限、逾期、通知、自動判定）**：不採用，[KD-65](../../intents/03-decisions-and-stack.md#kd-65) 明定只做簡易登記。
-- **完成後允許更正結果與嚴重度、或重開任務**：不採用，更正結果等於推翻查核，重查一律走 KD-55；見 CMV-Q1。
+- **完成後允許更正結果與嚴重度、或重開任務**：不採用，更正結果等於推翻查核，重查一律走 KD-55；見 CMV-Q1
 - **把「有缺失」存成 Task 狀態或欄位**：不採用，[STM-R10](../state-machines/spec.md#需求) 定為旗標，由有效結果即時推導才不會不同步。
 - **改善照片另建獨立資料表、只存一版**：不採用，重用 `Evidence` 的兩版模型與上傳管線才符合 [PR-05](../../intents/02-principles.md#pr-05)，也少維護一套驗證。
 - **不適用項次也要求照片覆蓋**：不採用，[KD-54](../../intents/03-decisions-and-stack.md#kd-54) 明定不適用時照片選填。

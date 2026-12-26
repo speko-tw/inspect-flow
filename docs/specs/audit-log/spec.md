@@ -307,7 +307,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 ## Report 產製事件（#899 R2）
 
-依 report-delivery RPT-R23 登記一筆產製失敗事件。該事件用 `CREATED` kind 表示新增失敗紀錄；不表示 Report 產製成功。attempt 與事件同交易，事件寫入失敗則 Report、attempt 及產物一併回滾。
+依 report-delivery RPT-R23 登記一筆產製失敗事件。該事件用 `CREATED` kind 表示新增失敗紀錄；不表示 Report 產製成功。attempt 與事件同交易，事件寫入失敗只回滾本次失敗紀錄與事件；已提交的 Report 與 RUNNING attempt 維持原狀，之後由 lease 回收。
 
 | 事件代碼 | 什麼時候寫 | `entity_type` | `entity_id` | `project_scoped` | `before` | `after` |
 |---|---|---|---|---|---|---|
@@ -425,7 +425,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | 編號 | 條件與操作 | 預期結果 | 需求 |
 |---|---|---|---|
 | ALG-AC32 | 建立日期、空轉日期、改期、相同值重送、清空、無權限／封存失敗、注入稽核失敗或 rollback | 僅三次成功變更各一筆 `inspection_task.updated`，保留前後日期／操作者／時間／專案；回滾不留主資料或稽核；單頁的紀錄分頁白話呈現日期前後值 | ALG-R33 |
-| ALG-AC34 | 產製 attempt 分別因 View Model、快照序列化／保存、缺／壞照片、PDF 轉換或 Storage 失敗；另注入 AuditLog 寫入失敗 | 每個產製失敗且 AuditLog 可寫時恰有一筆 project-scoped `report.generation_failed`，Report entity ID、操作者、project ID、空 `before` 及安全 `after` 欄位正確，無文件內容或路徑；失敗 attempt 同時持久存在，且沒有可下載或被預覽欄位引用的半成品。若 Storage 清理失敗，須記錄可診斷 UUID，並由 `integrity_report` 辨識孤兒檔。AuditLog 寫入失敗時，本次失敗 attempt 更新與事件回滾，未發布產物清除；先前已提交的 Report／快照／RUNNING attempt 保留，lease 未到期不動、到期後按 RPT-R23 僅回收一次；初始化提交前失敗則不留 Report／attempt／事件 | ALG-R34、RPT-R23、RPT-AC26 |
+| ALG-AC34 | 產製 attempt 分別因 View Model、快照序列化／保存、缺／壞照片、PDF 轉換或 Storage 失敗；另注入 AuditLog 寫入失敗 | 每個產製失敗且 AuditLog 可寫時恰有一筆 project-scoped `report.generation_failed`，Report entity ID、操作者、project ID、空 `before` 及安全 `after` 欄位正確，無文件內容或路徑；失敗 attempt 同時持久存在，且沒有可下載或被預覽欄位引用的半成品。若 Storage 清理失敗，須記錄可診斷 UUID，並由 `integrity_report` 辨識孤兒檔。AuditLog 寫入失敗時，本次失敗紀錄 更新與事件回滾，未發布產物清除；先前已提交的 Report／快照／RUNNING attempt 保留，lease 未到期不動、到期後按 RPT-R23 僅回收一次；初始化提交前失敗則不留 Report／attempt／事件 | ALG-R34、RPT-R23、RPT-AC26 |
 
 ### 專案直接建立稽核驗收（#1065）
 
