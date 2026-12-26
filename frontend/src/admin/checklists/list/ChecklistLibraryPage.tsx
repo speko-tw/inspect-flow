@@ -9,6 +9,7 @@ import {
   EmptyState,
   Input,
   RowActions,
+  SectionHeader,
 } from '../../../components'
 import type { DataColumn } from '../../../components'
 import { PageHeader } from '../../../components/PageHeader'
@@ -20,6 +21,7 @@ import {
 } from '../../../sheets'
 import { isForbidden } from '../../../http'
 import { BackLink } from '../../../layout/BackLink'
+import { listAllProjects } from '../../projects/projectTemplatesApi'
 import { Notice } from '../../../ui/Notice'
 import { formatInspectionStandard } from '../../../ui/inspectionStandard'
 import * as projectShell from '../../projectHome/ProjectSectionShell'
@@ -95,6 +97,8 @@ function ChecklistLibraryContent({
   const [failedNames, setFailedNames] = useState<string[]>([])
   // 逾時的寫入不知道有沒有成功：不算成功也不算失敗，要重新載入核對。
   const [uncertainNames, setUncertainNames] = useState<string[]>([])
+  // 非成員的範本管理者沒有專案頁框，頁首要自己說這是哪個專案（TPL-R23）。
+  const [projectLabel, setProjectLabel] = useState<string | null>(null)
   const [applying, setApplying] = useState(false)
   const [applyAttempt, setApplyAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -137,6 +141,25 @@ function ChecklistLibraryContent({
     setSelected([...failed, ...uncertain].map((row) => row.id))
     setApplying(false)
   }
+
+  useEffect(() => {
+    if (!standalone) return
+    let active = true
+    listAllProjects()
+      .then((projects) => {
+        const found = projects.find((project) => project.id === projectId)
+        if (active)
+          setProjectLabel(
+            found ? `${found.project_code}｜${found.name}` : '專案',
+          )
+      })
+      .catch(() => {
+        if (active) setProjectLabel('專案')
+      })
+    return () => {
+      active = false
+    }
+  }, [standalone, projectId])
 
   useEffect(() => {
     let active = true
@@ -268,11 +291,33 @@ function ChecklistLibraryContent({
 
   return (
     <section className="checklists-page" aria-label="從檢查表範本挑選加入">
-      <BackLink to={base}>返回檢查表</BackLink>
-      <PageHeader
-        title="從檢查表範本挑選加入"
-        description="先看內容，再勾選要加入的檢查表。加入後可在專案調整，不影響範本。"
-      />
+      <BackLink to={standalone ? '/templates' : base}>
+        {standalone ? '返回範本管理' : '返回檢查表'}
+      </BackLink>
+      {standalone ? (
+        <>
+          <p className="text-note">{projectLabel ?? '載入專案…'}</p>
+          {/* 沒有專案頁框時，這裡就是整頁唯一的 h1（F-O08）。 */}
+          <PageHeader
+            title="從檢查表範本挑選加入"
+            description="先看內容，再勾選要加入的檢查表。加入後可在專案調整，不影響範本。"
+          />
+        </>
+      ) : (
+        <SectionHeader
+          title="從檢查表範本挑選加入"
+          description="先看內容，再勾選要加入的檢查表。加入後可在專案調整，不影響範本。"
+        />
+      )}
+      {!canApply && (
+        <Notice variant="info" autoReveal={false}>
+          {!standalone &&
+          lifecycle !== 'ACTIVE' &&
+          viewerPermissions.includes('project_inspection_item.edit')
+            ? '專案目前不是進行中，不能加入檢查表。'
+            : '你沒有修改此專案查核項目的權限。'}
+        </Notice>
+      )}
       {loading ? (
         <EmptyState kind="loading" subject="檢查表範本" />
       ) : error ? (

@@ -9,8 +9,8 @@ import {
   Input,
   NoBreak,
   RowActions,
+  SectionHeader,
 } from '../../../components'
-import { PageHeader } from '../../../components/PageHeader'
 import type { DataColumn } from '../../../components'
 import { checklistsApi, type ChecklistOut } from '../../../sheets'
 import { isForbidden } from '../../../http'
@@ -183,7 +183,7 @@ function ChecklistsContent({
           {canEdit && (
             <Button
               disabled={busy}
-              variant={row.is_active ? 'danger' : 'secondary'}
+              variant="secondary"
               aria-label={`${row.is_active ? '停用' : '恢復'}：${row.title}`}
               onClick={() => {
                 setActionError('')
@@ -223,10 +223,10 @@ function ChecklistsContent({
 
   return (
     <section className="checklists-page" aria-label="檢查表清單">
-      <PageHeader
+      <SectionHeader
         title="檢查表"
         description="檢查表可以重複使用。預設類型與系統只在開單時帶入，仍可修改。"
-        action={
+        actions={
           canEdit && (
             <RowActions>
               <Button onClick={() => navigate(`${base}/new`)}>自己建立</Button>
@@ -251,7 +251,7 @@ function ChecklistsContent({
           title={`停用「${target.title}」？`}
           confirmLabel="停用檢查表"
           busy={busy}
-          variant="danger"
+          variant="neutral"
           onCancel={() => {
             setTarget(null)
             setActionError('')

@@ -292,21 +292,34 @@ describe('SHT-AC93.11 範本挑選的可用範圍', () => {
   })
 
   it('頁標題列有標題與新增鈕，不再用底部列', async () => {
-    const { container } = show()
+    show()
     await screen.findByRole('table', { name: '使用中的檢查表' })
+    // 專案頁框已有 h1，這裡是區段標題（h2），整頁只有一個 h1（F-O08）。
+    const heading = screen.getByRole('heading', { level: 2, name: '檢查表' })
+    const header = heading.closest('header') as HTMLElement
     expect(
-      screen.getByRole('heading', { level: 1, name: '檢查表' }),
+      within(header).getByRole('button', { name: '從範本挑' }),
     ).toBeInTheDocument()
-    const action = container.querySelector('.page-header-action')!
     expect(
-      within(action as HTMLElement).getByRole('button', { name: '從範本挑' }),
-    ).toBeInTheDocument()
-    expect(
-      within(action as HTMLElement).getByRole('button', { name: '自己建立' }),
+      within(header).getByRole('button', { name: '自己建立' }),
     ).toBeInTheDocument()
     expect(
       screen.queryByRole('group', { name: '新增檢查表' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('停用是可恢復的動作：用次要樣式，確認鈕不是紅色', async () => {
+    const user = userEvent.setup()
+    show()
+    await screen.findByRole('table', { name: '使用中的檢查表' })
+    const row = mock.controls.world().checklists[0]
+    const stop = screen.getByRole('button', { name: `停用：${row.title}` })
+    expect(stop).toHaveClass('btn-secondary')
+    expect(stop).not.toHaveClass('btn-danger')
+    await user.click(stop)
+    expect(screen.getByRole('button', { name: '停用檢查表' })).not.toHaveClass(
+      'btn-danger',
+    )
   })
 
   it('停用逾時：不說成功也不說失敗，重新讀取清單核對', async () => {
