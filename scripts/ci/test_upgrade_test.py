@@ -230,6 +230,19 @@ class UpgradeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 declarations(root, "missing", "new")
 
+    def test_m2_declares_exact_reset_and_sequence_growth(self):
+        """M2 的實際宣告須涵蓋24表重置與只增不減的編號高水位。"""
+        directory = (
+            Path(__file__).resolve().parents[2] / "backend/alembic/versions"
+        )
+        policy = declarations(directory, "b0801c4a7e11", "b0802d6f9a31")
+        self.assertEqual(len(policy["reset_tables"]), 24)
+        self.assertEqual(policy["reset_tables"], policy["domain_tables"])
+        self.assertEqual(
+            policy["row_deltas"],
+            {"report_sequences": ["nondecreasing"]},
+        )
+
     def test_empty_comparison_fails(self):
         self.before["tables"] = {}
         self.after["tables"] = {}
