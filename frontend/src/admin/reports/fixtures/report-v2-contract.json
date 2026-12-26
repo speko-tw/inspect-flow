@@ -11,7 +11,10 @@
         "letter": "A",
         "send_no": 2,
         "sent_on": "2026-12-22",
-        "content": { "items": 18, "photos": 42 },
+        "content": {
+          "items": 18,
+          "photos": 42
+        },
         "updated_at": "2026-12-23T03:10:00Z",
         "owner_response": {
           "kind": "OWNER_REJECTED",
@@ -63,7 +66,11 @@
     "send_no": 2,
     "sent_on": "2026-12-22",
     "sent_by_name": "示範經理",
-    "numbering": { "letter": "A", "send_no": 2, "provisional": false },
+    "numbering": {
+      "letter": "A",
+      "send_no": 2,
+      "provisional": false
+    },
     "owner_response": {
       "kind": "OWNER_REJECTED",
       "occurred_on": "2026-12-23"
@@ -79,7 +86,10 @@
     "can_read_history": true,
     "issued_at": "2026-12-22T01:30:00Z",
     "issued_by_name": "示範經理",
-    "content": { "items": 18, "photos": 42 },
+    "content": {
+      "items": 18,
+      "photos": 42
+    },
     "optional_pages": [],
     "company_roles": [],
     "warnings": [],
@@ -89,7 +99,10 @@
     "selections": [],
     "preview_stale": false,
     "last_attempt": null,
-    "downloads": { "docx": null, "pdf": null },
+    "downloads": {
+      "docx": null,
+      "pdf": null
+    },
     "issued_downloads": {
       "docx": "/api/v1/projects/6c1f0e0a-0000-4000-8000-000000000001/reports/6c1f0e0a-0000-4000-8000-000000000d01/issued.docx",
       "pdf": "/api/v1/projects/6c1f0e0a-0000-4000-8000-000000000001/reports/6c1f0e0a-0000-4000-8000-000000000d01/issued.pdf"
@@ -167,5 +180,25 @@
       }
     ],
     "next_cursor": null
+  },
+  "delivery": {
+    "next_letter": "B",
+    "defaults": {
+      "default_template_id": "demo-template",
+      "report_number_start": 100
+    },
+    "templates": [
+      {
+        "id": "demo-template",
+        "name": "通用自主檢查表",
+        "available": true
+      },
+      {
+        "id": "demo-owner",
+        "name": "DEMO 業主查驗表",
+        "available": true
+      }
+    ],
+    "highest_assigned": 100
   }
 }

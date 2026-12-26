@@ -1,14 +1,15 @@
-import type { DefaultTemplate, DeliveryReport, ReportDefaults } from './types'
+import contract from '../fixtures/report-v2-contract.json'
+import type { DeliveryReport } from './types'
 
-/** 合成契約範例；B2/B5 真實接線後移除此檔及 showcase。 */
+/** 集中合成範例的轉接；正式接線後由 B2/B5 整合任務移除。 */
 export const exampleReport: DeliveryReport = {
-  id: 'demo-report',
-  name: 'DEMO 自主檢查報告',
-  document_number: 'DEMO-RPT-001',
-  letter: 'A',
-  next_letter: 'B',
-  send_no: 1,
-  issued_on: '2026-12-22',
+  id: contract.detail.id,
+  name: contract.detail.name,
+  document_number: contract.detail.document_number,
+  letter: contract.detail.letter,
+  next_letter: contract.delivery.next_letter,
+  send_no: contract.detail.send_no,
+  issued_on: contract.detail.issued_at.slice(0, 10),
   sent_on: null,
   status: 'ISSUED',
   lifecycle: 'CURRENT',
@@ -18,17 +19,9 @@ export const exampleReport: DeliveryReport = {
   paper_returned_on: null,
 }
 
-/** 合成專案設定，對應 RPT-AC44 的起始號 100。 */
-export const exampleDefaults: ReportDefaults = {
-  default_template_id: 'demo-template',
-  report_number_start: 100,
-}
-
-/** 合成可選樣板，實際候選名單由 B5 容器取得。 */
-export const exampleTemplates: DefaultTemplate[] = [
-  { id: 'demo-template', name: '通用自主檢查表', available: true },
-  { id: 'demo-owner', name: 'DEMO 業主查驗表', available: true },
-]
-
-/** B5 編號高水位的合成範例，正式整合時以後端讀值取代。 */
-export const exampleHighestAssigned = 100
+/** B5 範例與報告範例共用同一份合成資料。 */
+export const exampleDefaults = contract.delivery.defaults
+/** 示範候選樣板；正式清單由 B5 提供。 */
+export const exampleTemplates = contract.delivery.templates
+/** 配號高水位不得由前端清單推算。 */
+export const exampleHighestAssigned = contract.delivery.highest_assigned

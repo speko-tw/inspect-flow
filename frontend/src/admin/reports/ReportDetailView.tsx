@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
+import { ReportDeliverySection } from './delivery/ReportDeliverySection'
 import { Notice } from '../../ui/Notice'
 import * as api from './api'
 import {
@@ -60,6 +62,7 @@ function AttemptHistory({ attempts }: { attempts: api.ReportAttemptRow[] }) {
  */
 export function ReportDetailView({
   detail,
+  printPanel,
   projectId,
   canGenerate,
   busy,
@@ -81,6 +84,7 @@ export function ReportDetailView({
   onUncertainChange,
 }: {
   detail: api.ReportDetail
+  printPanel?: ReactNode
   projectId: string
   canGenerate: boolean
   busy: boolean
@@ -122,14 +126,14 @@ export function ReportDetailView({
 
   return (
     <section className="report-workspace">
+      <button type="button" onClick={onBack}>
+        返回報告清單
+      </button>
       <header className="report-titlebar">
         <div>
           <h2>{heading}</h2>
           <p>{detail.name ?? detail.document_number}</p>
         </div>
-        <button type="button" onClick={onBack}>
-          回到報告列表
-        </button>
       </header>
       {detail.can_read_history && (
         <ReportSteps
@@ -154,6 +158,15 @@ export function ReportDetailView({
               ? ARCHIVED_MESSAGE
               : '你可以查看報告與下載預覽；修改或重新產生需要專案工程師以上角色。'}
           </p>
+        )}
+        {formal && detail.can_read_history && 'sent_on' in detail && (
+          <ReportDeliverySection
+              printPanel={printPanel}
+            detail={detail}
+            projectId={projectId}
+            archived={archived}
+            onChanged={onChanged}
+          />
         )}
         <ReportVersionPanel
           key={detail.id}
@@ -329,7 +342,7 @@ export function ReportDetailView({
             </ul>
           </Notice>
         )}
-        {hasPreview && (
+        {hasPreview && !formal && (
           <section className="report-preview-grid" aria-label="預覽">
             <div className="report-paper" aria-label="產製當時的報告文字">
               <strong>

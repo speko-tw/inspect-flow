@@ -28,6 +28,9 @@ export function ReportEventDialog({
   const [date, setDate] = useState(today)
   const [response, setResponse] = useState<EventKind | ''>('')
   const [note, setNote] = useState('')
+  const [responder, setResponder] = useState('')
+  const [channel, setChannel] = useState('')
+  const [blocked, setBlocked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [dateError, setDateError] = useState('')
@@ -77,9 +80,21 @@ export function ReportEventDialog({
               ? 'PAPER_RETURNED'
               : (response as EventKind),
         occurred_on: date,
+        ...(action === 'response' && responder.trim()
+          ? { responder_name: responder.trim() }
+          : {}),
+        ...(action === 'response' && channel
+          ? { reply_channel: channel as EventInput['reply_channel'] }
+          : {}),
         ...(note.trim() ? { note: note.trim() } : {}),
       })
     } catch (failure) {
+      if (
+        failure instanceof Error &&
+        /saved_read_failed|result_unknown/.test(failure.message)
+      ) {
+        setBlocked(true)
+      }
       if (
         failure instanceof Error &&
         failure.message.includes('event_date_invalid')
@@ -102,6 +117,7 @@ export function ReportEventDialog({
         asForm
         noValidate
         busy={busy}
+        confirmDisabled={blocked}
         confirmLabel={busy ? '登記中…' : '確認登記'}
         onCancel={onCancel}
         onConfirm={save}
@@ -124,7 +140,12 @@ export function ReportEventDialog({
             <p>只有業主高層退回紙本、要重新進件時才登記。</p>
             <p>
               登記後，更正出來的新版會變成
-              <NoBreak>版次 {report.next_letter}</NoBreak>。
+              <NoBreak>
+                {report.next_letter
+                  ? `版次 ${report.next_letter}`
+                  : '下一個版次'}
+              </NoBreak>
+              。
             </p>
           </div>
         )}
@@ -151,6 +172,38 @@ export function ReportEventDialog({
               ))}
             </fieldset>
           )}
+          <Field id="event-date" label={dateLabel} required error={dateError}>
+            <Input
+              type="date"
+              value={date}
+              min={minimum ?? undefined}
+              max={today}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </Field>
+          {action === 'response' && (
+            <>
+              <Field id="event-responder" label="誰回覆（選填）">
+                <Input
+                  value={responder}
+                  maxLength={80}
+                  onChange={(event) => setResponder(event.target.value)}
+                />
+              </Field>
+              <Field id="event-channel" label="怎麼回覆（選填）">
+                <select
+                  value={channel}
+                  onChange={(event) => setChannel(event.target.value)}
+                >
+                  <option value="">不填</option>
+                  <option value="EMAIL">信件</option>
+                  <option value="MESSAGE">訊息</option>
+                  <option value="PHONE">電話</option>
+                  <option value="IN_PERSON">當面</option>
+                </select>
+              </Field>
+            </>
+          )}
           {(action === 'paper' || response === 'OWNER_REJECTED') && (
             <div>
               {response === 'OWNER_REJECTED' && (
@@ -173,14 +226,16 @@ export function ReportEventDialog({
                     key={text}
                     type="button"
                     aria-pressed={note === text}
+                    variant={note === text ? 'primary' : 'secondary'}
                     onClick={() => setNote(text)}
                   >
+                    {note === text ? '✓ ' : ''}
                     {text}
                   </Button>
                 ))}
               </div>
               <label htmlFor="event-note">
-                {action === 'paper' ? '意見（選填）' : '原因（必填）'}
+                {action === 'paper' ? '業主的意見（選填）' : '原因（必填）'}
               </label>
               <textarea
                 id="event-note"
@@ -197,15 +252,6 @@ export function ReportEventDialog({
               {noteError && <p role="alert">{noteError}</p>}
             </div>
           )}
-          <Field id="event-date" label={dateLabel} required error={dateError}>
-            <Input
-              type="date"
-              value={date}
-              min={minimum ?? undefined}
-              max={today}
-              onChange={(e) => setDate(e.target.value)}
-            />
-          </Field>
         </fieldset>
         {error && <p role="alert">{error}</p>}
         {error.includes('最新那份') && (

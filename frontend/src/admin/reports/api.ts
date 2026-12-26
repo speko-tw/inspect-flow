@@ -126,7 +126,14 @@ export interface ReportRecord {
   owner_response?: {
     kind: 'OWNER_ACCEPTED' | 'OWNER_REJECTED'
     occurred_on: string
+    note?: string | null
+    actor_name?: string | null
+    responder_name?: string | null
+    reply_channel?: 'EMAIL' | 'MESSAGE' | 'PHONE' | 'IN_PERSON' | null
   } | null
+  next_letter?: string
+  print_ready?: boolean
+  print_ready_on?: string | null
   paper_returned_on?: string | null
   numbering?: {
     letter: string
@@ -567,6 +574,8 @@ export interface ReportEvent {
   actor_name: string | null
   note: string | null
   audience: 'EXTERNAL' | 'INTERNAL'
+  responder_name?: string | null
+  reply_channel?: 'EMAIL' | 'MESSAGE' | 'PHONE' | 'IN_PERSON' | null
   voided?: boolean
   void_of_event_id?: string | null
   report_id?: string | null
@@ -574,4 +583,16 @@ export interface ReportEvent {
   send_no?: number | null
   preview_no?: number | null
   file: { downloadable: boolean; name: string | null }
+}
+
+/** RPT-R33：沿用既有登記事件端點，不改寫報告狀態。 */
+export function registerReportEvent(
+  projectId: string,
+  reportId: string,
+  input: import('./delivery/types').EventInput,
+) {
+  return request(`/projects/${projectId}/reports/${reportId}/events`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
 }

@@ -7,6 +7,8 @@ export type EventInput = {
   kind: EventKind
   occurred_on: string
   note?: string
+  responder_name?: string
+  reply_channel?: 'EMAIL' | 'MESSAGE' | 'PHONE' | 'IN_PERSON'
 }
 
 /** F4 只需要報告身分與登記資格；資格由容器依後端結果提供。 */
@@ -33,6 +35,9 @@ export type DeliveryReport = {
     kind: 'OWNER_ACCEPTED' | 'OWNER_REJECTED'
     occurred_on: string
     note?: string | null
+    actor_name?: string | null
+    responder_name?: string | null
+    reply_channel?: 'EMAIL' | 'MESSAGE' | 'PHONE' | 'IN_PERSON' | null
   } | null
   paper_returned_on: string | null
 }
@@ -70,6 +75,10 @@ export function taipeiToday() {
 /** 後端 adapter 丟出代碼；畫面不直接顯示內部代碼或例外文字。 */
 export function deliveryError(error: unknown): string {
   const code = error instanceof Error ? error.message : ''
+  if (code.includes('saved_read_failed'))
+    return '已登記，但最新內容讀不到。請重新載入確認，暫時不要再次登記'
+  if (code.includes('result_unknown'))
+    return '連線逾時，登記結果尚未確認。請重新載入確認，暫時不要再次登記'
   if (code.includes('NOT_LATEST_SENT'))
     return '這份不是最近一份已送出的版本，請到最新那份登記'
   if (code.includes('void_blocked_by_later_issue'))

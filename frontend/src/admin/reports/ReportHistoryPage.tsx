@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 
+import { Card, DataTable, Button, NoBreak, PageHeader } from '../../components'
 import { Badge } from '../../ui/Badge'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { HttpError } from '../../http'
@@ -16,7 +17,7 @@ import {
   type ReportEvent,
   type ReportVersion,
 } from './api'
-import './ReportHistoryPage.css'
+import { deliveryDeadline } from './delivery/ReportDeliverySection'
 
 type Audience = ReportEvent['audience']
 type EventPage = { items: ReportEvent[]; next_cursor: string | null }
@@ -31,6 +32,7 @@ const EVENT_NAMES: Record<string, string> = {
   REVISION_STARTED: '開始更正',
   REVISION_CANCELLED: '取消草稿',
   ISSUED: '核發報告',
+  PRINT_READY: '標示可列印',
 }
 
 function taipeiTime(value: string): string {
@@ -114,6 +116,9 @@ export default function ReportHistoryPage() {
   const [voidTarget, setVoidTarget] = useState<ReportEvent | null>(null)
   const [voidNote, setVoidNote] = useState('')
   const [voidError, setVoidError] = useState('')
+  const [voidBlocked, setVoidBlocked] = useState(false)
+  const [voidBusy, setVoidBusy] = useState(false)
+  const voidLock = useRef(false)
 
   useEffect(() => {
     const requestEpoch = ++epoch.current
@@ -215,13 +220,18 @@ export default function ReportHistoryPage() {
       setVoidError('請填寫作廢原因。')
       return
     }
+    if (voidLock.current || voidBlocked) return
+    voidLock.current = true
+    setVoidBusy(true)
     setVoidError('')
     try {
-      await voidReportEvent(
-        projectId,
-        voidTarget.report_id ?? reportId,
-        voidTarget.id,
-        voidNote.trim(),
+      await deliveryDeadline(
+        voidReportEvent(
+          projectId,
+          voidTarget.report_id ?? reportId,
+          voidTarget.id,
+          voidNote.trim(),
+        ),
       )
       setVoidTarget(null)
       setVoidNote('')
@@ -238,8 +248,12 @@ export default function ReportHistoryPage() {
       ) {
         setVoidError('請先作廢依附的回覆或退回。')
       } else {
-        setVoidError('作廢登記失敗，請重新載入後再試。')
+        setVoidError('作廢結果尚未確認，請重新載入確認，暫時不要再次作廢。')
+        setVoidBlocked(true)
       }
+    } finally {
+      voidLock.current = false
+      setVoidBusy(false)
     }
   }
 
@@ -251,7 +265,7 @@ export default function ReportHistoryPage() {
   ) {
     const page = pages[audience]
     return (
-      <section className="report-history-card">
+      <Card>
         <h2>{title}</h2>
         <p>{subtitle}</p>
         {errors[audience] && (
@@ -264,103 +278,133 @@ export default function ReportHistoryPage() {
             <p>{empty}</p>
           )
         ) : (
-          <div
-            className="report-history-events"
-            role="table"
-            aria-label={`${title}紀錄`}
-          >
-            <div className="report-history-table-head" role="row">
-              <span role="columnheader">時間</span>
-              <span role="columnheader">事件</span>
-              <span role="columnheader">誰</span>
-              <span role="columnheader">原因或業主意見</span>
-              <span role="columnheader">檔案／操作</span>
-            </div>
-            <ol role="rowgroup">
-              {orderedEvents(page.items).map((event) => (
-                <li key={event.id} role="row">
-                  <time data-label="時間" role="cell">
-                    {taipeiTime(event.created_at)}
+          <DataTable
+            label={`${title}紀錄`}
+            rows={orderedEvents(page.items)}
+            rowKey={(event) => event.id}
+            columns={[
+              {
+                key: 'time',
+                label: '時間',
+                card: 'meta',
+                fit: true,
+                render: (event) => (
+                  <time>
+                    <NoBreak>{taipeiTime(event.created_at)}</NoBreak>
                   </time>
-                  <div data-label="事件" role="cell">
-                    <strong
-                      className={event.voided ? 'report-history-voided' : ''}
-                    >
-                      {EVENT_NAMES[event.kind] ?? event.kind}
+                ),
+              },
+              {
+                key: 'event',
+                label: '事件',
+                card: 'title',
+                render: (event) => (
+                  <div className="card-lines">
+                    <strong>
+                      {event.voided ? (
+                        <s>{EVENT_NAMES[event.kind] ?? event.kind}</s>
+                      ) : (
+                        (EVENT_NAMES[event.kind] ?? event.kind)
+                      )}
                     </strong>
-                    {event.letter && <span>版次 {event.letter}</span>}
+                    {event.voided && <span>已作廢</span>}
+                    {event.letter && <NoBreak>版次 {event.letter}</NoBreak>}
                     {event.send_no != null && (
-                      <span>第 {event.send_no} 次送出</span>
+                      <NoBreak>第 {event.send_no} 次送出</NoBreak>
                     )}
                     {audience === 'INTERNAL' && event.preview_no != null && (
-                      <span>預覽 {event.preview_no}</span>
+                      <NoBreak>預覽 {event.preview_no}</NoBreak>
                     )}
                   </div>
-                  <span data-label="誰" role="cell">
-                    {event.actor_name ?? '—'}
-                  </span>
-                  <div
-                    data-label="原因或業主意見"
-                    role="cell"
-                    className="report-history-note"
-                  >
-                    {event.voided && <span>已作廢</span>}
-                    {event.kind === 'EVENT_VOIDED' &&
-                      event.void_of_event_id && (
-                        <p>作廢登記原因：{event.note ?? '未提供原因'}</p>
+                ),
+              },
+              {
+                key: 'actor',
+                label: '誰',
+                card: 'meta',
+                render: (event) => event.actor_name,
+              },
+              {
+                key: 'note',
+                label: '原因或業主意見',
+                card: 'note',
+                render: (event) => (
+                  <div className="card-lines">
+                    {event.note && (
+                      <p>
+                        {event.kind === 'EVENT_VOIDED'
+                          ? `作廢登記原因：${event.note}`
+                          : event.note}
+                      </p>
+                    )}
+                    {event.responder_name && (
+                      <p>誰回覆：{event.responder_name}</p>
+                    )}
+                    {event.reply_channel && (
+                      <p>
+                        怎麼回覆：
+                        {
+                          {
+                            EMAIL: '信件',
+                            MESSAGE: '訊息',
+                            PHONE: '電話',
+                            IN_PERSON: '當面',
+                          }[event.reply_channel]
+                        }
+                      </p>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                key: 'file',
+                label: '檔案',
+                card: 'action',
+                render: (event) =>
+                  event.file?.downloadable && event.file.name ? (
+                    <a
+                      className="btn-secondary"
+                      title={event.file.name}
+                      aria-label={`看檔案：${event.file.name}`}
+                      href={previewDownloadUrl(
+                        `/api/v1/projects/${projectId}/reports/` +
+                          `${event.report_id ?? reportId}/issued.` +
+                          (event.file.name.endsWith('.docx') ? 'docx' : 'pdf'),
                       )}
-                    {event.kind !== 'EVENT_VOIDED' && event.note && (
-                      <p>{event.note}</p>
-                    )}
-                  </div>
-                  <div
-                    data-label="檔案／操作"
-                    role="cell"
-                    className="report-history-actions"
-                  >
-                    {event.file?.downloadable && event.file.name && (
-                      <a
-                        className="report-history-file"
-                        href={previewDownloadUrl(
-                          `/api/v1/projects/${projectId}/reports/` +
-                            `${event.report_id ?? reportId}/issued.` +
-                            (event.file.name.endsWith('.docx')
-                              ? 'docx'
-                              : 'pdf'),
-                        )}
-                        title={event.file.name}
-                        aria-label={`看檔案：${event.file.name}`}
-                      >
-                        <span aria-hidden="true">↓</span>
-                      </a>
-                    )}
-                    {report?.can_issue &&
-                      audience === 'EXTERNAL' &&
-                      [
-                        'SENT',
-                        'OWNER_ACCEPTED',
-                        'OWNER_REJECTED',
-                        'PAPER_RETURNED',
-                      ].includes(event.kind) &&
-                      !event.voided && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setVoidTarget(event)
-                            setVoidNote('')
-                            setVoidError('')
-                          }}
-                          aria-label="作廢這筆登記"
-                          title="作廢這筆登記"
-                        >
-                          ⊘
-                        </button>
-                      )}
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </div>
+                    >
+                      看檔案
+                    </a>
+                  ) : null,
+              },
+              {
+                key: 'action',
+                label: '操作',
+                card: 'action',
+                render: (event) =>
+                  (report?.can_revise ?? report?.can_issue) &&
+                  [
+                    'SENT',
+                    'OWNER_ACCEPTED',
+                    'OWNER_REJECTED',
+                    'PAPER_RETURNED',
+                    'PRINT_READY',
+                  ].includes(event.kind) &&
+                  !event.voided ? (
+                    <Button
+                      variant="text"
+                      onClick={() => {
+                        setVoidTarget(event)
+                        setVoidNote('')
+                        setVoidError('')
+                        setVoidBlocked(false)
+                      }}
+                    >
+                      作廢這筆登記
+                    </Button>
+                  ) : null,
+              },
+            ]}
+          />
         )}
         {page.next_cursor && (
           <button
@@ -371,13 +415,13 @@ export default function ReportHistoryPage() {
             載入更多
           </button>
         )}
-      </section>
+      </Card>
     )
   }
 
   if (denied)
     return (
-      <main className="report-history-page">
+      <main className="card-list">
         <Notice variant="error">你沒有查看這一頁的權限</Notice>
       </main>
     )
@@ -390,28 +434,22 @@ export default function ReportHistoryPage() {
   const statusPresentation = report ? reportStatusPresentation(report) : null
 
   return (
-    <main className="report-history-page">
+    <main className="card-list">
       <Link to={`/projects/${projectId}/reports/${reportId}`}>← 返回報告</Link>
-      <div className="report-history-heading">
-        <div>
-          <h2>版次與更正紀錄</h2>
-          <p>
-            <span>{report?.name ?? '報告'}</span>（
-            <bdi className="report-history-document-number">
-              {report?.document_number ?? ''}
-            </bdi>
-            ）
-          </p>
-        </div>
-        {statusPresentation && (
-          <Badge variant={statusPresentation.variant}>
-            {statusPresentation.label}
-          </Badge>
-        )}
-      </div>
+      <PageHeader
+        title="版次與更正紀錄"
+        description={`${report?.name ?? '報告'}（${report?.document_number ?? ''}）`}
+        action={
+          statusPresentation && (
+            <Badge variant={statusPresentation.variant}>
+              {statusPresentation.label}
+            </Badge>
+          )
+        }
+      />
       {currentLetter && (
-        <section className="report-history-card" aria-label="報告概要">
-          <dl className="report-history-summary">
+        <Card aria-label="報告概要">
+          <dl className="card-lines report-history-summary">
             <div>
               <dt>現行版次</dt>
               <dd>{currentLetter}</dd>
@@ -429,12 +467,7 @@ export default function ReportHistoryPage() {
               <dd>
                 {summaryTime ? (
                   <time dateTime={summaryTime} title={taipeiTime(summaryTime)}>
-                    <span className="report-history-time-full">
-                      {taipeiTime(summaryTime)}
-                    </span>
-                    <span className="report-history-time-compact">
-                      {compactTaipeiTime(summaryTime)}
-                    </span>
+                    {compactTaipeiTime(summaryTime)}
                   </time>
                 ) : (
                   '尚未核發'
@@ -449,7 +482,7 @@ export default function ReportHistoryPage() {
               ，待核發
             </p>
           )}
-        </section>
+        </Card>
       )}
       {section(
         'EXTERNAL',
@@ -517,7 +550,8 @@ export default function ReportHistoryPage() {
           onConfirm={confirmVoid}
           asForm
           noValidate
-          confirmDisabled={!voidNote.trim()}
+          busy={voidBusy}
+          confirmDisabled={voidBlocked || !voidNote.trim()}
         >
           <p>
             {EVENT_NAMES[voidTarget.kind] ?? voidTarget.kind}・

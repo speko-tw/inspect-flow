@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { ChipFilter, DataTable, NoBreak } from '../../components'
 import { Link } from 'react-router'
 
 import { Badge } from '../../ui/Badge'
@@ -71,102 +73,132 @@ export function ReportList({
   archived?: boolean
   message: string
 }) {
+  const [filter, setFilter] = useState('all')
+  const representatives = representativeReports(
+    records,
+    canReadHistory,
+    canReadWorking,
+  )
+  const printable = representatives.filter(
+    (record) => record.print_ready && record.status === 'ISSUED',
+  )
+  const visible = filter === 'print' ? printable : representatives
   return (
     <>
+      <ChipFilter
+        label="報告篩選"
+        unit="份"
+        value={filter}
+        onChange={setFilter}
+        options={[
+          { value: 'all', label: '全部', count: representatives.length },
+          { value: 'print', label: '可列印', count: printable.length },
+        ]}
+      />
       {message && <Notice variant="success">{message}</Notice>}
       {archived && <p className="report-readonly">{ARCHIVED_MESSAGE}</p>}
-      <div className="report-list-table" role="table" aria-label="報告列表">
-        <div className="report-records-header" role="row">
-          <span role="columnheader">報告</span>
-          <span role="columnheader">狀態</span>
-          <span role="columnheader">日期</span>
-          <span role="columnheader">收錄</span>
-        </div>
-        <ul className="report-records" role="rowgroup">
-          {representativeReports(records, canReadHistory, canReadWorking).map(
-            (record) => {
-              const presentation = reportStatusPresentation(record)
-              return (
-                <li key={record.id} role="row">
-                  <div data-label="報告" role="cell">
-                    <Link to={`/projects/${projectId}/reports/${record.id}`}>
-                      {record.name ?? record.document_number}
-                    </Link>
+      <DataTable
+        label="報告列表"
+        rows={visible}
+        rowKey={(record) => record.id}
+        emptyState={
+          <p>
+            {filter === 'print'
+              ? '目前沒有可列印的報告。'
+              : '目前還沒有可看的正式報告。'}
+          </p>
+        }
+        columns={[
+          {
+            key: 'name',
+            label: '報告',
+            card: 'title',
+            render: (record) => (
+              <div className="card-lines">
+                <Link to={`/projects/${projectId}/reports/${record.id}`}>
+                  {record.name ?? record.document_number}
+                </Link>
+                <p>
+                  <NoBreak>{record.document_number}</NoBreak>｜
+                  <NoBreak>版次 {reportLetter(record)}</NoBreak>
+                  {record.send_no ? (
+                    <NoBreak>｜第 {record.send_no} 次送出</NoBreak>
+                  ) : null}
+                </p>
+                {record.sent_on && <p>送出日期：{record.sent_on}</p>}
+                {record.owner_response && (
+                  <p>
+                    最近回覆：
+                    {record.owner_response.kind === 'OWNER_ACCEPTED'
+                      ? '業主接受查驗'
+                      : '業主不接受查驗'}
+                    （{record.owner_response.occurred_on}）
+                  </p>
+                )}
+                {record.paper_returned_on && (
+                  <p>
+                    紙本退回：
+                    {record.paper_returned_on}
+                  </p>
+                )}
+                {(canReadHistory || canReadWorking) &&
+                  record.has_working_revision && (
                     <p>
-                      {record.document_number}｜版次 {reportLetter(record)}
-                      {record.send_no ? `｜第 ${record.send_no} 次送出` : ''}
+                      新版編輯中：版次{' '}
+                      {record.working?.letter ?? record.current_revision_label}
+                      ，待核發
                     </p>
-                    {record.sent_on && (
-                      <p className="report-row-note">
-                        送出日期：{record.sent_on}
-                      </p>
-                    )}
-                    {record.owner_response && (
-                      <p className="report-row-note">
-                        最近回覆：
-                        {record.owner_response.kind === 'OWNER_ACCEPTED'
-                          ? '業主接受'
-                          : '業主不接受'}
-                        （{record.owner_response.occurred_on}）
-                      </p>
-                    )}
-                    {record.paper_returned_on && (
-                      <p className="report-row-note">
-                        紙本退回：{record.paper_returned_on}
-                      </p>
-                    )}
-                    {(canReadHistory || canReadWorking) &&
-                      record.has_working_revision && (
-                        <p className="report-row-note">
-                          新版編輯中：版次{' '}
-                          {record.working?.letter ??
-                            record.current_revision_label}
-                          ，待核發
-                        </p>
-                      )}
-                    {canReadHistory && (
-                      <Link
-                        to={
-                          `/projects/${projectId}/reports/${record.id}/` +
-                          'history'
-                        }
-                      >
-                        紀錄 {record.event_count ?? 0} 筆
-                      </Link>
-                    )}
-                  </div>
-                  <div data-label="狀態" role="cell">
-                    <Badge variant={presentation.variant}>
-                      {presentation.label}
-                    </Badge>
-                    {(canReadHistory || canReadWorking) &&
-                      record.change_summary && (
-                        <p className="report-row-note">
-                          {record.change_summary}
-                        </p>
-                      )}
-                    {(canReadHistory || canReadWorking) &&
-                      record.last_attempt?.status === 'FAILED' && (
-                        <p className="report-row-note">
-                          上次產生失敗
-                          {record.last_attempt.reason
-                            ? `：${record.last_attempt.reason}`
-                            : '，可重試'}
-                        </p>
-                      )}
-                  </div>
-                  <div data-label="日期" role="cell">
-                    {formatTime(record.updated_at)}
-                  </div>
-                  <div data-label="收錄" role="cell">
-                    {formatContent(record.content)}
-                  </div>
-                </li>
-              )
-            },
-          )}
-        </ul>
-      </div>
+                  )}
+                {canReadHistory && (
+                  <Link
+                    to={`/projects/${projectId}/reports/${record.id}/history`}
+                  >
+                    紀錄 {record.event_count ?? 0} 筆
+                  </Link>
+                )}
+              </div>
+            ),
+          },
+          {
+            key: 'status',
+            label: '狀態',
+            card: 'status',
+            render: (record) => (
+              <div className="card-lines">
+                <Badge variant={reportStatusPresentation(record).variant}>
+                  {reportStatusPresentation(record).label}
+                </Badge>
+                {record.print_ready && record.status === 'ISSUED' && (
+                  <Badge variant="success">可列印</Badge>
+                )}
+                {(canReadHistory || canReadWorking) &&
+                  record.change_summary && <p>{record.change_summary}</p>}
+                {(canReadHistory || canReadWorking) &&
+                  record.last_attempt?.status === 'FAILED' && (
+                    <p>
+                      上次產生失敗
+                      {record.last_attempt.reason
+                        ? `：${record.last_attempt.reason}`
+                        : '，可重試'}
+                    </p>
+                  )}
+              </div>
+            ),
+          },
+          {
+            key: 'date',
+            label: '日期',
+            card: 'meta',
+            render: (record) => formatTime(record.updated_at),
+          },
+          {
+            key: 'content',
+            label: '收錄',
+            card: 'meta',
+            render: (record) => formatContent(record.content),
+          },
+        ]}
+      />
     </>
   )
 }

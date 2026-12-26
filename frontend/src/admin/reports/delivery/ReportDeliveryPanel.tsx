@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { BottomBar, Button, Card, Tag, NoBreak } from '../../../components'
 import { ReportEventDialog } from './ReportEventDialog'
 import type { DeliveryReport, EventInput } from './types'
@@ -11,7 +11,9 @@ export function ReportDeliveryPanel({
   onRegister,
   historyHref,
   canReadHistory = false,
+  printPanel,
 }: {
+  printPanel?: ReactNode
   report: DeliveryReport
   canManage: boolean
   onRegister: (input: EventInput) => Promise<void>
@@ -22,6 +24,11 @@ export function ReportDeliveryPanel({
     null,
   )
   const [message, setMessage] = useState('')
+  useEffect(() => {
+    if (!message) return
+    const timer = setTimeout(() => setMessage(''), 5000)
+    return () => clearTimeout(timer)
+  }, [message])
   return (
     <section className="report-delivery">
       <Card>
@@ -41,6 +48,7 @@ export function ReportDeliveryPanel({
         )}
         {report.owner_response && (
           <Tag>
+            已登記：
             {report.owner_response.kind === 'OWNER_ACCEPTED'
               ? '業主接受查驗'
               : '業主不接受查驗'}
@@ -48,7 +56,8 @@ export function ReportDeliveryPanel({
         )}
         {report.owner_response && (
           <p>
-            回覆日期：{report.owner_response.occurred_on}
+            （{report.owner_response.occurred_on}，
+            {report.owner_response.actor_name ?? '專案經理'}登記）
             {report.owner_response.note &&
               `；原因：${report.owner_response.note}`}
           </p>
@@ -56,7 +65,9 @@ export function ReportDeliveryPanel({
         {report.paper_returned_on && (
           <p>
             業主高層已於 {report.paper_returned_on} 退回紙本，
-            更正出來的新版會是版次 {report.next_letter}。
+            更正出來的新版會是
+            {report.next_letter ? `版次 ${report.next_letter}` : '下一個版次'}
+            。
           </p>
         )}
         {report.sent_on &&
@@ -70,10 +81,16 @@ export function ReportDeliveryPanel({
               </p>
               <p>
                 只有業主高層紙本退回，更正後才換成
-                <NoBreak>版次 {report.next_letter}</NoBreak>。
+                <NoBreak>
+                  {report.next_letter
+                    ? `版次 ${report.next_letter}`
+                    : '下一個版次'}
+                </NoBreak>
+                。
               </p>
             </div>
           )}
+        {printPanel}
         {canManage && (
           <BottomBar hidden={action !== null}>
             {!report.sent_on &&

@@ -116,6 +116,7 @@ export default function ProjectSectionShell({
   backLabel,
   backState,
   readonlyAction,
+  printReadyCount,
   children,
 }: {
   project: {
@@ -131,6 +132,8 @@ export default function ProjectSectionShell({
   backState?: unknown
   /** 結案／封存說明條內的恢復捷徑，只有首頁且有管理權者提供。 */
   readonlyAction?: ReactNode
+  /** RPT-R46：由摘要契約提供，未提供時不猜測份數。 */
+  printReadyCount?: number
   children: ReactNode
 }) {
   const [observedLifecycle, setObservedLifecycle] = useState<{
@@ -229,6 +232,8 @@ export default function ProjectSectionShell({
           ).path.replace(':projectId', projectId)}
         >
           {section.label}
+          {section.id === 'reports' && printReadyCount !== undefined &&
+            <span>（{printReadyCount} 份可列印）</span>}
         </Link>
       ))}
     </nav>
