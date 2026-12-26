@@ -136,7 +136,7 @@
 | CMV-AC10 | `test_completion_validation.py`：帶自報欄位的完成請求無效、預檢與完成缺項一致且預檢不改資料 |
 | CMV-AC11 | `test_completion_validation.py` 與 `test_inspection_planning_api.py`：含三種嚴重度仍可完成、Plan 自動完成、`has_defects` 與 `defect_count` |
 | CMV-AC12 | `test_completion_validation.py`：無缺失的任務；`test_results_voiding.py`：作廢結果不計入；資料表沒有 `has_defects` 儲存欄位 |
-| CMV-AC13 | `backend/tests/api/test_result_corrections.py`：更正註解、原因、文字與數字實測值（數字必填原因），任務維持完成，紀錄可查並含更正者身分快照、更正時間與依完成紀錄判定的原檢查人（代登者為實際檢查人）；無變動、舊版本號、不屬該結果的欄位 |
+| CMV-AC13 | `backend/tests/api/test_result_corrections.py`：更正註解、原因、文字與數字實測值（所有更正均必填原因），任務維持完成，紀錄可查並含更正者身分快照、更正時間與依完成紀錄判定的原檢查人（代登者為實際檢查人）；無變動、舊版本號、不屬該結果的欄位 |
 | CMV-AC14 | `test_result_corrections.py`：註記更正、取代現場版（必填原因、儲存只有兩個檔案、內業版重設、非法與雜湊不符不留檔案、`expected_sha256` 過期）、被（測試替身註冊的）已核發報告引用的照片拒絕取代 |
 | CMV-AC15 | `test_result_corrections.py`：帶結果或嚴重度被拒、無結果項次、新增刪除照片被鎖、取消被拒；`test_route_access.py` 與路由清單檢查除 KD-55 觸發外沒有重開端點；`IN_PROGRESS` 使用更正端點被拒 |
 | CMV-AC16 | `test_result_corrections.py`：U1～U4 與 Admin 矩陣、已取消與封存 Plan、更正紀錄讀取 |
@@ -151,7 +151,7 @@
 | CMV-AC25 | `test_completion_validation.py` 與 `backend/tests/contract/test_route_access.py`：只有 `:complete` 能令 Task 成為已完成；通用更新端點拒絕寫狀態；儀表板切換由 `admin-dashboard` T8 驗收 |
 | CMV-AC26 | `test_result_corrections.py`、`test_result_follow_ups.py`：兩個事件的內容與交易回滾；事件目錄測試確認已登記 |
 | CMV-AC27 | 前端元件與瀏覽器驗證 360/390/768/1280px：直排清單、作答順序、條件欄位、即時錯誤、離開提示、衝突比較、代登、缺項彙總、完成狀態與手機按鈕並排；保存指定畫面淺深色截圖 |
-| CMV-AC28 | 瀏覽器驗證缺項依項次去重、每項一行合併、缺項計數、全部完成成功提示與完成缺失數；真後端 422 problems 契約沿用 API 驗證 |
+| CMV-AC28 | 瀏覽器驗證缺項依項次去重、每項一行合併、缺項計數、全部完成成功提示與完成缺失數；真後端完成缺項 409 problems 契約沿用 API 驗證（協調者判斷，非負責人裁定；格式錯誤仍 422） |
 | CMV-AC29 | 瀏覽器驗證完成後唯讀清單、缺失排序、項次詳情、更正頁、只記錄變更欄位、照片與原檢查人情境 |
 | CMV-AC30 | 瀏覽器驗證內業下拉篩選、項次詳情、改善登記頁、即時欄位錯誤、複查歷程與照片對照、作廢結果待補查留在同一項次；保存桌面與手機淺深色截圖 |
 | CMV-AC31 | 以真實後端的前端契約測試：填寫、讀回、預檢、完成、更正、登記複查被後端接受並能讀回，缺項與欄位錯誤正確對應；不使用 mock 回應 |
@@ -167,7 +167,7 @@
 - **把半成品直接存成結果**：不採用。每次儲存即驗證讓資料庫的結果永遠合法；v0.8.0 起未判定的輸入改存伺服器暫存草稿（SHT-R60），草稿不算結果，與結果分開。
 - **把結果存成 Task 上的一個 JSON**：不採用，結果需要作廢、聚合（有缺失、改善計數）、追溯與唯一約束，用資料表才能查詢與驗證。
 - **改善追蹤做成流程（指派、期限、逾期、通知、自動判定）**：不採用，[KD-65](../../intents/03-decisions-and-stack.md#kd-65) 明定只做簡易登記。
-- **完成後允許更正結果與嚴重度、或重開任務**：不採用，更正結果等於推翻查核，重查一律走 KD-55；見 CMV-Q1。
+- **完成後允許更正結果與嚴重度、或重開任務**：不採用，更正結果等於推翻查核，重查一律走 KD-55；見 CMV-Q1
 - **把「有缺失」存成 Task 狀態或欄位**：不採用，[STM-R10](../state-machines/spec.md#需求) 定為旗標，由有效結果即時推導才不會不同步。
 - **改善照片另建獨立資料表、只存一版**：不採用，重用 `Evidence` 的兩版模型與上傳管線才符合 [PR-05](../../intents/02-principles.md#pr-05)，也少維護一套驗證。
 - **不適用項次也要求照片覆蓋**：不採用，[KD-54](../../intents/03-decisions-and-stack.md#kd-54) 明定不適用時照片選填。
@@ -244,6 +244,7 @@ loopback HTTP 以移除 subtle 重現 API 缺失，不宣稱已做真實區網 H
 
 ## v0.8.0 對照（#1302）
 
-T0～T11 為已完成的歷史拆分，不改寫。v0.8.0 新增與改寫的結果驗證、暫存、不適用兩種、實際檢查日、缺失模型與舊結果規則，統一由 [`inspection-sheet` 計畫](../inspection-sheet/plan.md)的 T10（暫存與填寫）、T11（缺失與改善）、T12（檢查表套用）、T32、T34 實作；對應規則為 CMV-R01～R05、R07、R09、R11～R16，驗收為 CMV-AC04、AC11、AC12、AC15～AC17、AC19～AC22、AC34。CMV-R21、CMV-AC24、AC35 隨升級重置撤回。
+T0～T11 為已完成的歷史拆分，不改寫。v0.8.0 新增與改寫的結果驗證、暫存、不適用兩種、實際檢查日、缺失模型與舊結果規則，統一由 [`inspection-sheet` 計畫](../inspection-sheet/plan.md)的 T10（暫存與填寫）、T11（缺失與改善）、T12（檢查表套用）、T32、T33、T34 實作；對應規則為 CMV-R01～R05、R07、R09、R11～R16，驗收為 CMV-AC02、AC04、AC05、AC11、AC13、AC12、AC15～AC17、AC19～AC22、AC34。CMV-R21、CMV-AC24、AC35 隨升級重置撤回。
 
 - 範圍變更（#1302，v0.8.0）：T7 原型關卡改由 SHT 新介面承接，刪除兩份舊原型 — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)
+- 規格澄清（#1302）：v0.8.0 對照補列不適用、角色與更正原因驗收；結果更正後端由 SHT T10 承接，畫面由 T33 承接。
