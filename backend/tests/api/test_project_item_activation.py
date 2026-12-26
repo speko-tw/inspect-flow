@@ -11,7 +11,7 @@ from app.models import (
     InspectionTask,
     ProjectInspectionItem,
 )
-from tests.api.test_inspection_planning_api import _planning_world
+from tests.api.checklist_world import checklist_world as _planning_world
 from tests.api.test_project_template_application import _create_templates
 from tests.fixed_roles import set_member_role
 

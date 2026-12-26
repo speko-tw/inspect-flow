@@ -12,10 +12,8 @@ from app.models import (
     ProjectInspectionItemChange,
     ProjectInspectionPoint,
 )
-from tests.api.test_inspection_planning_api import (
-    _create_sheet,
-    _planning_world,
-)
+from tests.api.checklist_world import checklist_world as _planning_world
+from tests.api.test_inspection_planning_api import _create_sheet
 
 
 def test_delete_unused_item_clears_changes_and_records_audit(
