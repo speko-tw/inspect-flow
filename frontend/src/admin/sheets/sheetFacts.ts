@@ -1,4 +1,8 @@
 import type { InspectionType, Sheet } from '../../sheets'
+import {
+  SHEET_STATUS_BADGES,
+  type SheetBadgeStatus,
+} from '../../ui/statusBadge'
 
 /** 查驗單類型的介面名稱。 */
 export const TYPE_LABELS: Record<InspectionType, string> = {
@@ -7,14 +11,18 @@ export const TYPE_LABELS: Record<InspectionType, string> = {
   TEST: '測試',
 }
 
-/** 查驗單狀態的介面名稱。 */
+/** 查驗單狀態的文字只有一份：共用的 `SHEET_STATUS_BADGES`。 */
 export const STATUS_LABELS = {
-  DRAFT: '草稿',
-  PENDING: '待填',
-  IN_PROGRESS: '進行中',
-  COMPLETED: '已完成',
-  CANCELLED: '已作廢',
+  DRAFT: SHEET_STATUS_BADGES.DRAFT.label,
+  PENDING: SHEET_STATUS_BADGES.PENDING.label,
+  IN_PROGRESS: SHEET_STATUS_BADGES.IN_PROGRESS.label,
+  COMPLETED: SHEET_STATUS_BADGES.COMPLETED.label,
+  CANCELLED: SHEET_STATUS_BADGES.VOIDED.label,
 } as const
+
+/** 句子裡提到「待填」「已作廢」時用的字，同樣取自共用定義。 */
+export const PENDING_LABEL = SHEET_STATUS_BADGES.PENDING.label
+export const VOIDED_LABEL = SHEET_STATUS_BADGES.VOIDED.label
 
 /** 依清單規格產生每張查驗單的下一步提示。 */
 export function nextStep(sheet: Sheet): string {
@@ -60,20 +68,10 @@ export function locationLabel(sheet: Sheet): string {
   return parts.length > 0 ? parts.join('／') : '未填位置'
 }
 
-/** 完成查驗與缺失處理分開呈現，避免把待處理的單當成全部結束。 */
-export function sheetStatusLabel(sheet: Sheet): string {
-  return sheet.status === 'COMPLETED' && sheet.deficiency.open > 0
-    ? '已完成・缺失待處理'
-    : STATUS_LABELS[sheet.status]
-}
-
-/** 狀態同時使用文字與顏色，深淺色都沿用既有元件的語意色。 */
-export function sheetStatusVariant(
-  sheet: Sheet,
-): 'neutral' | 'info' | 'warning' | 'success' {
-  if (sheet.status === 'COMPLETED')
-    return sheet.deficiency.open > 0 ? 'warning' : 'success'
-  if (sheet.status === 'PENDING') return 'info'
-  if (sheet.status === 'IN_PROGRESS') return 'warning'
-  return 'neutral'
+/** 這張單要顯示哪一個共用狀態標籤；完成與缺失待處理分開，不把待處理的單當成全部結束。 */
+export function sheetBadgeStatus(sheet: Sheet): SheetBadgeStatus {
+  if (sheet.status === 'CANCELLED') return 'VOIDED'
+  if (sheet.status === 'COMPLETED' && sheet.deficiency.open > 0)
+    return 'DEFICIENCY_OPEN'
+  return sheet.status
 }

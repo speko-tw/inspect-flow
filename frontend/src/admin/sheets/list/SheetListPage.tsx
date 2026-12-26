@@ -8,8 +8,9 @@ import {
 } from 'react-router'
 
 import {
-  Badge,
   BadgeRow,
+  OverdueBadge,
+  SheetStatusBadge,
   BottomBar,
   Button,
   DataTable,
@@ -45,8 +46,9 @@ import {
   nextStep,
   selectableKind,
   TYPE_LABELS,
-  sheetStatusLabel,
-  sheetStatusVariant,
+  sheetBadgeStatus,
+  PENDING_LABEL,
+  VOIDED_LABEL,
 } from '../sheetFacts'
 import { isUncertainWrite, sheetError, sheetsReady } from '../resources'
 import '../sheets.css'
@@ -577,10 +579,8 @@ export default function SheetListPage({
       fit: true,
       render: (s) => (
         <BadgeRow>
-          <Badge variant={sheetStatusVariant(s)}>{sheetStatusLabel(s)}</Badge>
-          {s.overdue.is_overdue && (
-            <Badge variant="danger">逾期 {s.overdue.days} 天</Badge>
-          )}
+          <SheetStatusBadge status={sheetBadgeStatus(s)} />
+          {s.overdue.is_overdue && <OverdueBadge days={s.overdue.days} />}
         </BadgeRow>
       ),
     },
@@ -652,7 +652,10 @@ export default function SheetListPage({
         }
       />
       <StatusLine
-        now={stats && `共 ${stats.total} 張，${stats.by_view.PENDING} 張待填`}
+        now={
+          stats &&
+          `共 ${stats.total} 張，${stats.by_view.PENDING} 張${PENDING_LABEL}`
+        }
         next={nextInstruction}
       />
       {notice && <Notice variant="success">{notice}</Notice>}
@@ -811,14 +814,20 @@ export default function SheetListPage({
             setVoidOpen(e.currentTarget.open)
         }}
       >
-        <summary>已作廢（{stats?.voided_count ?? 0}）</summary>
+        <summary>
+          {VOIDED_LABEL}（{stats?.voided_count ?? 0}）
+        </summary>
         {voidOpen && (
           <>
-            {moreBusy && <EmptyState kind="loading" subject="已作廢查驗單" />}
-            {voidLoaded && !voided.length && <p>沒有已作廢的查驗單。</p>}
+            {moreBusy && (
+              <EmptyState kind="loading" subject={`${VOIDED_LABEL}查驗單`} />
+            )}
+            {voidLoaded && !voided.length && (
+              <p>沒有{VOIDED_LABEL}的查驗單。</p>
+            )}
             {voidLoaded && voided.length > 0 && (
               <DataTable
-                label="已作廢查驗單"
+                label={`${VOIDED_LABEL}查驗單`}
                 rows={voided}
                 columns={columns}
                 rowKey={(s) => s.id}
@@ -826,7 +835,7 @@ export default function SheetListPage({
             )}
             {voidLoaded && voidCursor && (
               <Button loading={moreBusy} onClick={() => void loadMore(true)}>
-                載入更多已作廢單
+                載入更多{VOIDED_LABEL}單
               </Button>
             )}
           </>

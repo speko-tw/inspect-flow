@@ -4,6 +4,8 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import {
   Badge,
   BadgeRow,
+  OverdueBadge,
+  SheetStatusBadge,
   BottomBar,
   Button,
   DangerAction,
@@ -42,8 +44,8 @@ import {
   nextStep,
   STATUS_LABELS,
   TYPE_LABELS,
-  sheetStatusLabel,
-  sheetStatusVariant,
+  sheetBadgeStatus,
+  VOIDED_LABEL,
 } from '../sheetFacts'
 import { isUncertainWrite, sheetError, sheetsReady } from '../resources'
 import '../sheets.css'
@@ -408,7 +410,7 @@ export default function SheetDetailPage({
       : sheet.status === 'PENDING'
         ? '這張單已派出，但現場還沒有人開始填。'
         : sheet.status === 'CANCELLED'
-          ? `這張單已作廢（${
+          ? `這張單${VOIDED_LABEL}（${
               STATUS_LABELS[sheet.cancelled?.from_status ?? 'PENDING']
             }；原因：${
               sheet.cancelled?.reason ?? '未記錄'
@@ -510,11 +512,9 @@ export default function SheetDetailPage({
         title={sheet.name}
         action={
           <BadgeRow>
-            <Badge variant={sheetStatusVariant(sheet)}>
-              {sheetStatusLabel(sheet)}
-            </Badge>
+            <SheetStatusBadge status={sheetBadgeStatus(sheet)} />
             {sheet.overdue.is_overdue && (
-              <Badge variant="danger">逾期 {sheet.overdue.days} 天</Badge>
+              <OverdueBadge days={sheet.overdue.days} />
             )}
             <Badge>{TYPE_LABELS[sheet.inspection_type]}</Badge>
             <Badge>{sheet.system.name}</Badge>

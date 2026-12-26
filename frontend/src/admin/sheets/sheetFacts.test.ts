@@ -6,8 +6,7 @@ import {
   locationLabel,
   nextStep,
   selectableKind,
-  sheetStatusLabel,
-  sheetStatusVariant,
+  sheetBadgeStatus,
 } from './sheetFacts'
 
 const baseSheet = sheetFixture as Sheet
@@ -86,14 +85,18 @@ describe('locationLabel', () => {
 
 describe('完成狀態與缺失提示', () => {
   it.each([
-    [0, '已完成', 'success'],
-    [1, '已完成・缺失待處理', 'warning'],
-  ] as const)('未改善缺失 %s', (open, label, variant) => {
+    [0, 'COMPLETED'],
+    [1, 'DEFICIENCY_OPEN'],
+  ] as const)('未改善缺失 %s', (open, status) => {
     const sheet = withSheet({
       status: 'COMPLETED',
       deficiency: { total: open, open },
     })
-    expect(sheetStatusLabel(sheet)).toBe(label)
-    expect(sheetStatusVariant(sheet)).toBe(variant)
+    expect(sheetBadgeStatus(sheet)).toBe(status)
+  })
+
+  it('其他狀態直接對應，已取消對應作廢', () => {
+    expect(sheetBadgeStatus(withSheet({ status: 'DRAFT' }))).toBe('DRAFT')
+    expect(sheetBadgeStatus(withSheet({ status: 'CANCELLED' }))).toBe('VOIDED')
   })
 })
