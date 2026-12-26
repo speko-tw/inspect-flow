@@ -6,13 +6,14 @@ import {
   within,
 } from '@testing-library/react'
 import { StrictMode } from 'react'
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
+import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { setSheetsTransport, sheetsApi } from '../../../sheets/api'
 import { createMockSheets } from '../../../sheets/mock'
 import { PROJECT_ID } from '../../../sheets/mock'
-import SheetListPage, { clearSheetListMemory } from './SheetListPage'
+import SheetListPage from './SheetListPage'
+import { clearSheetListMemory } from '../listMemory'
 import SheetDetailPage from '../detail/SheetDetailPage'
 import { markSignedOut } from '../../../auth/sessionMemory'
 import { listProjectMembers } from '../../projects/api'
@@ -21,6 +22,7 @@ vi.mock('../../projects/api', () => ({
   listProjectMembers: vi.fn(async () => []),
 }))
 
+const initialWidth = window.innerWidth
 let testEpoch = 0
 let releaseTransportForTest: (() => void) | undefined
 let releaseScrollForTest: (() => void) | undefined
@@ -74,13 +76,342 @@ afterEach(() => {
   releaseTransportForTest = undefined
   releaseScrollForTest?.()
   releaseScrollForTest = undefined
+  Object.defineProperty(window, 'innerWidth', {
+    configurable: true,
+    value: initialWidth,
+  })
   testEpoch += 1
+  vi.restoreAllMocks()
   vi.clearAllMocks()
   clearSheetListMemory()
   Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
 })
 
 describe('SheetListPage', () => {
+  it('審查回歸：查閱者看不到草稿列、晶片、張數與選取說明', async () => {
+    const app = setup(undefined, 'viewer')
+    await screen.findAllByRole('table')
+    const drafts = app.controls
+      .world()
+      .sheets.filter((s) => s.status === 'DRAFT')
+    for (const draft of drafts)
+      expect(
+        document.querySelector(
+          `a[href="/projects/${PROJECT_ID}/sheets/${draft.id}"]`,
+        ),
+      ).toBeNull()
+    const filters = document.querySelector('.sheet-filters')!
+    expect(
+      within(filters as HTMLElement).queryByRole('button', { name: /^草稿/ }),
+    ).toBeNull()
+    expect(document.querySelector('.sheet-results')).not.toHaveTextContent(
+      '張草稿',
+    )
+    expect(document.querySelector('.sheet-results')).not.toHaveTextContent(
+      '草稿一起派出',
+    )
+    app.restore()
+  })
+
+  it('審查回歸：刪除草稿後刷新清單', async () => {
+    const app = setup()
+    await screen.findAllByRole('table')
+    const draft = app.controls
+      .world()
+      .sheets.find((s) => s.status === 'DRAFT')!
+    const draftRow = document
+      .querySelector(`a[href="/projects/${PROJECT_ID}/sheets/${draft.id}"]`)!
+      .closest('tr')!
+    fireEvent.click(within(draftRow).getByRole('button', { name: '刪除草稿' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認刪除' }))
+    await screen.findByText('已刪除查驗單。')
+    expect(app.controls.world().sheets.some((s) => s.id === draft.id)).toBe(
+      false,
+    )
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          `a[href="/projects/${PROJECT_ID}/sheets/${draft.id}"]`,
+        ),
+      ).toBeNull(),
+    )
+    app.restore()
+  })
+
+  it('審查回歸：恢復作廢單後刷新清單', async () => {
+    const app = setup()
+    await screen.findAllByRole('table')
+    fireEvent.click(screen.getByText(/已作廢（/))
+    const table = await screen.findByRole('table', { name: '已作廢查驗單' })
+    fireEvent.click(within(table).getAllByRole('button', { name: '恢復' })[0])
+    fireEvent.click(screen.getByRole('button', { name: '確認恢復' }))
+    await screen.findByText('已恢復查驗單。')
+    expect(app.controls.calls.some((c) => c.id === 'sheets.restore')).toBe(
+      true,
+    )
+    app.restore()
+  })
+
+  it('審查回歸：載入更多重複的單只顯示一次', async () => {
+    const app = setup()
+    await screen.findAllByRole('table')
+    const id = document
+      .querySelector<HTMLAnchorElement>('.sheet-system tbody a')!
+      .href.split('/')
+      .at(-1)!
+    const row = await sheetsApi.get(id)
+    const before = document.querySelectorAll('.sheet-system tbody tr').length
+    vi.spyOn(sheetsApi, 'list').mockResolvedValueOnce({
+      items: [row, row],
+      next_cursor: null,
+    })
+    fireEvent.click(screen.getByRole('button', { name: '載入更多' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: '載入更多' })).toBeNull(),
+    )
+    expect(document.querySelectorAll('.sheet-system tbody tr')).toHaveLength(
+      before,
+    )
+    app.restore()
+  })
+
+  it('審查回歸：篩選隨版面寬度即時展開或收合', async () => {
+    const width = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 375,
+    })
+    const app = setup()
+    await screen.findAllByRole('table')
+    const details = document.querySelector('.sheet-filters')!
+    expect(details).not.toHaveAttribute('open')
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 1440,
+    })
+    fireEvent(window, new Event('resize'))
+    await waitFor(() => expect(details).toHaveAttribute('open'))
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 375,
+    })
+    fireEvent(window, new Event('resize'))
+    await waitFor(() => expect(details).not.toHaveAttribute('open'))
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: width,
+    })
+    app.restore()
+  })
+
+  it('審查回歸：未知列舉視為全部，不將未知值送出', async () => {
+    const app = setup(
+      `/projects/${PROJECT_ID}/sheets?view=ALIEN&inspection_type=ALIEN&in_report=ALIEN&dispatched_by_me=false`,
+    )
+    await screen.findAllByRole('table')
+    const query = app.controls.calls.find((c) => c.id === 'sheets.list')!.args
+      .query
+    expect(query?.view).toBeUndefined()
+    expect(query?.inspection_type).toBeUndefined()
+    expect(query?.in_report).toBeUndefined()
+    expect(query?.dispatched_by_me).toBeUndefined()
+    app.restore()
+  })
+
+  it('審查回歸：組字不搜尋，結束後短延遲合併請求並替換歷史', async () => {
+    const mock = createMockSheets()
+    const undo = installTransport(mock.transport)
+    const base = `/projects/${PROJECT_ID}/sheets`
+    render(
+      <MemoryRouter initialEntries={['/before', base]} initialIndex={1}>
+        <BrowserBack />
+        <Routes>
+          <Route path="/before" element={<p>搜尋前的頁面</p>} />
+          <Route
+            path="/projects/:projectId/sheets"
+            element={<SheetListPage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await screen.findAllByRole('table')
+    const input =
+      screen.getByPlaceholderText('分項名稱、檢查表、位置、送貨單號')
+    const before = mock.controls.calls.filter(
+      (c) => c.id === 'sheets.list',
+    ).length
+    fireEvent.compositionStart(input)
+    fireEvent.change(input, { target: { value: 'ㄉ' } })
+    await new Promise((resolve) => setTimeout(resolve, 350))
+    expect(
+      mock.controls.calls.filter((c) => c.id === 'sheets.list'),
+    ).toHaveLength(before)
+    fireEvent.compositionEnd(input, { data: '測', target: { value: '測' } })
+    fireEvent.change(input, { target: { value: '測試' } })
+    expect(
+      mock.controls.calls.filter((c) => c.id === 'sheets.list'),
+    ).toHaveLength(before)
+    await waitFor(() =>
+      expect(
+        mock.controls.calls.filter((c) => c.id === 'sheets.list').at(-1)?.args
+          .query?.q,
+      ).toBe('測試'),
+    )
+    expect(
+      mock.controls.calls.filter((c) => c.id === 'sheets.list'),
+    ).toHaveLength(before + 1)
+    fireEvent.click(screen.getByRole('button', { name: '瀏覽器返回' }))
+    expect(await screen.findByText('搜尋前的頁面')).toBeVisible()
+    undo()
+  })
+
+  it('審查回歸：離開單頁後再從別處開單，不還原舊清單', async () => {
+    const mock = createMockSheets()
+    const undo = installTransport(mock.transport)
+    const base = `/projects/${PROJECT_ID}/sheets`
+    const other = mock.controls
+      .world()
+      .sheets.find((s) => s.status === 'PENDING')!
+    render(
+      <MemoryRouter initialEntries={[base]}>
+        <Link to="/away">離開專案</Link>
+        <Link to={`${base}/${other.id}`}>另一張單</Link>
+        <Routes>
+          <Route path="/away" element={<p>其他頁</p>} />
+          <Route
+            path="/projects/:projectId/sheets"
+            element={<SheetListPage />}
+          />
+          <Route
+            path="/projects/:projectId/sheets/:sheetId"
+            element={<SheetDetailPage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await screen.findAllByRole('table')
+    const reads = mock.controls.calls.filter(
+      (c) => c.id === 'sheets.list',
+    ).length
+    fireEvent.click(
+      document.querySelector<HTMLAnchorElement>('.sheet-system tbody a')!,
+    )
+    await waitFor(() =>
+      expect(document.querySelector('.sheet-detail')).toBeInTheDocument(),
+    )
+    fireEvent.click(screen.getByRole('link', { name: '離開專案' }))
+    fireEvent.click(screen.getByRole('link', { name: '另一張單' }))
+    await screen.findByRole('heading', { name: other.name })
+    fireEvent.click(screen.getByRole('link', { name: '返回查驗單清單' }))
+    await screen.findAllByRole('table')
+    expect(
+      mock.controls.calls.filter((c) => c.id === 'sheets.list'),
+    ).toHaveLength(reads + 1)
+    undo()
+  })
+
+  it('審查回歸：批次超過50張停用並說明，可取消全選', async () => {
+    const app = setup(undefined, 'manager', (mock) => {
+      const world = mock.controls.world()
+      const draft = world.sheets.find((s) => s.status === 'DRAFT')!
+      world.sheets = Array.from({ length: 60 }, (_, i) => ({
+        ...structuredClone(draft),
+        id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      }))
+    })
+    await screen.findAllByRole('table')
+    fireEvent.click(
+      within(document.querySelector('.sheet-selection-row')!).getByRole(
+        'button',
+        { name: /^全選這/ },
+      ),
+    )
+    fireEvent.click(screen.getByText('載入更多', { selector: 'button' }))
+    await waitFor(() =>
+      expect(document.querySelectorAll('.sheet-system tbody tr')).toHaveLength(
+        60,
+      ),
+    )
+    fireEvent.click(
+      within(document.querySelector('.sheet-selection-row')!).getByRole(
+        'button',
+        { name: /^全選這/ },
+      ),
+    )
+    expect(
+      within(document.querySelector('[data-bottom-bar]')!).getByRole(
+        'button',
+        { name: '一起派出' },
+      ),
+    ).toBeDisabled()
+    expect(screen.getByText(/一次最多派出 50 張/)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '取消全選' }))
+    expect(screen.queryByRole('button', { name: '一起派出' })).toBeNull()
+    app.restore()
+  })
+
+  it('審查回歸：批次409剔除已變更的列並重載，保留其餘勾選', async () => {
+    const app = setup()
+    await screen.findAllByRole('table')
+    const drafts = app.controls
+      .world()
+      .sheets.filter((s) => s.status === 'DRAFT')
+      .slice(0, 2)
+    for (const draft of drafts)
+      fireEvent.click(
+        document
+          .querySelector(
+            `a[href="/projects/${PROJECT_ID}/sheets/${draft.id}"]`,
+          )!
+          .closest('tr')!
+          .querySelector('input')!,
+      )
+    const person = app.controls
+      .world()
+      .people.find((p) => p.role === 'inspector')!
+    vi.mocked(listProjectMembers).mockResolvedValueOnce([
+      {
+        id: 'demo-member',
+        user_id: person.id,
+        username: 'demo',
+        role_id: 'inspector',
+        role_name: '查核人員',
+        name_zh: person.name_zh,
+        company_id: null,
+        company_name: null,
+        is_active: true,
+        is_effectively_active: true,
+        is_deleted: false,
+      },
+    ])
+    fireEvent.click(
+      within(document.querySelector('[data-bottom-bar]')!).getByRole(
+        'button',
+        { name: '一起派出' },
+      ),
+    )
+    const dialog = screen.getByRole('dialog')
+    await within(dialog).findByRole('option', { name: person.name_zh })
+    const select = within(dialog).getByLabelText('派給（必填）')
+    app.controls.failNext('sheets.dispatch_batch', {
+      status: 409,
+      code: 'inspection_task.invalid_transition',
+      details: { task_ids: [drafts[0].id] },
+    })
+    drafts[0].status = 'PENDING'
+    fireEvent.change(select, { target: { value: person.id } })
+    fireEvent.click(screen.getByRole('button', { name: '確認派出' }))
+    await screen.findByRole('alert')
+    await waitFor(() =>
+      expect(document.querySelector('[data-bottom-bar]')).toHaveTextContent(
+        '草稿 1 張',
+      ),
+    )
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(/已移除 1 張/)
+    app.restore()
+  })
+
   it('狀態先於類型，更多篩選可收合且可逐一移除條件', async () => {
     const app = setup(`/projects/${PROJECT_ID}/sheets?in_report=NONE`)
     await screen.findAllByRole('table')
@@ -123,6 +454,40 @@ describe('SheetListPage', () => {
     const status = screen.getByText('下一步：').closest('p')
     expect(status).toHaveTextContent('清除篩選')
     expect(status).not.toHaveTextContent('點名稱')
+    app.restore()
+  })
+
+  it('全選與說明同區且先於分組，類型及負責人為一般文字', async () => {
+    const app = setup()
+    await screen.findAllByRole('table')
+    const select = screen.getByRole('button', { name: /^全選這/ })
+    const row = select.closest('.sheet-selection-row')!
+    expect(row).toHaveTextContent('可以勾選多張一起處理')
+    expect(
+      row.compareDocumentPosition(document.querySelector('.sheet-system')!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    const table = screen.getAllByRole('table')[0]
+    const cells = within(table).getAllByRole('row')[1].querySelectorAll('td')
+    for (const index of [1, 3]) {
+      expect(cells[index].querySelector('[data-audit-single]')).toBeNull()
+      expect(cells[index]).not.toHaveTextContent(/^$/)
+    }
+    const draft = [
+      ...document.querySelectorAll('.sheet-system tbody tr'),
+    ].find((tr) => tr.textContent?.includes('刪除草稿'))!
+    const next = draft.querySelector('.sheet-row-next')!
+    expect(next).toHaveTextContent('還沒派出')
+    expect(
+      within(next as HTMLElement).getByRole('button', {
+        name: '派出',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      within(next as HTMLElement).getByRole('button', {
+        name: '刪除草稿',
+      }),
+    ).toBeInTheDocument()
     app.restore()
   })
 

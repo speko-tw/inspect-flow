@@ -12,7 +12,6 @@ import {
   BadgeRow,
   BottomBar,
   Button,
-  ChipFilter,
   DataTable,
   EmptyState,
   RowActions,
@@ -25,16 +24,20 @@ import {
   batchesApi,
   sheetsApi,
   systemsApi,
+  SheetsApiError,
   zonesApi,
   type BatchItem,
   type Sheet,
   type SheetListQuery,
-  type SheetStats,
   type SystemOption,
   type ZoneItem,
 } from '../../../sheets'
+import SheetListFilters from './SheetListFilters'
+import SheetListDialog from './SheetListDialog'
+import SheetSelection from './SheetSelection'
+import { FILTERS, listQuery } from './listFilters'
+import { useWideSheetLayout } from '../useWideSheetLayout'
 import { PageHeader } from '../../../components/PageHeader'
-import { ConfirmBox } from '../../../ui/ConfirmBox'
 import { Notice } from '../../../ui/Notice'
 import { listProjectMembers, type ProjectMember } from '../../projects/api'
 import {
@@ -48,52 +51,21 @@ import {
 import { sheetError, sheetsReady } from '../resources'
 import '../sheets.css'
 import { listMemory, clearSheetListMemory, type ListData } from '../listMemory'
-export { clearSheetListMemory } from '../listMemory'
 
-const VIEWS = [
-  ['ALL', '全部'],
-  ['DRAFT', '草稿'],
-  ['PENDING', '待填'],
-  ['IN_PROGRESS', '進行中'],
-  ['DEFICIENCY_OPEN', '已查完缺失待處理'],
-  ['OVERDUE', '逾期'],
-  ['COMPLETED_CLEAN', '已完成'],
-] as const
-const FILTERS = [
-  ['inspection_type', '類型'],
-  ['system_name', '系統'],
-  ['assignee_id', '負責人'],
-  ['view', '狀態'],
-  ['q', '搜尋'],
-  ['dispatched_by_me', '只看我派的'],
-  ['in_report', '報告'],
-  ['batch_id', '批次'],
-  ['zone_id', '位置'],
-  ['name_exact', '分項名稱'],
-] as const
+/** cursor 的重疊列只保留一份，並以較新的回應更新該列。 */
+function uniqueSheets(rows: Sheet[]): Sheet[] {
+  return [...new Map(rows.map((row) => [row.id, row])).values()]
+}
 
-/** 網址只轉成查詢參數，篩選與排序均交給資料層（SHT-R80）。 */
-export function listQuery(params: URLSearchParams): SheetListQuery {
-  const query: Record<string, string | boolean | number> = {
-    sort: 'BY_SYSTEM',
-    limit: 50,
+/** 已載入的最新事實取代勾選時快照；不同篩選的隱藏列繼續保留。 */
+function reconcileSelection(old: Map<string, Sheet>, rows: Sheet[]) {
+  const next = new Map(old)
+  for (const row of rows) {
+    if (!next.has(row.id)) continue
+    if (selectableKind(row)) next.set(row.id, row)
+    else next.delete(row.id)
   }
-  const aliases: Record<string, string> = {
-    type: 'inspection_type',
-    system: 'system_name',
-    assignee: 'assignee_id',
-    batch: 'batch_id',
-    zone: 'zone_id',
-  }
-  for (const [key, value] of params) {
-    const name = aliases[key] ?? key
-    if (FILTERS.some(([field]) => field === name) && value) {
-      query[name] = name === 'dispatched_by_me' ? value === 'true' : value
-    }
-  }
-  // 已作廢一律在按需讀取的收合區，不混入主要清單。
-  if (query.view === 'VOIDED') query.view = 'ALL'
-  return query as SheetListQuery
+  return next
 }
 
 /** 內業清單：伺服器統計晶片、系統分組及跨篩選保留的批次選取。 */
@@ -104,6 +76,7 @@ export default function SheetListPage({
   canCreate?: boolean
   cacheOwner?: string
 }) {
+  const wide = useWideSheetLayout()
   const { projectId = '' } = useParams()
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
@@ -135,6 +108,7 @@ export default function SheetListPage({
   const [reload, setReload] = useState(0)
   const [data, setData] = useState<ListData | null>(restored?.data ?? null)
   const [error, setError] = useState('')
+  const [dialogError, setDialogError] = useState('')
   const [errorRequest, setErrorRequest] = useState(0)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -209,6 +183,7 @@ export default function SheetListPage({
             setError(sheetError(page.reason))
             return
           }
+          setSelected((old) => reconcileSelection(old, page.value.items))
           setData({
             key: queryKey,
             rows: page.value.items,
@@ -272,7 +247,7 @@ export default function SheetListPage({
     if (value && value !== 'ALL') next.set(key, value)
     else next.delete(key)
     next.delete('cursor')
-    setParams(next)
+    setParams(next, { replace: key === 'q' })
   }
 
   function clearFilters() {
@@ -280,29 +255,6 @@ export default function SheetListPage({
     setReload(0)
     setErrorRequest(0)
     setParams({})
-  }
-
-  function conditionLabel(key: string): string {
-    const value = String(listQuery(params)[key as keyof SheetListQuery] ?? '')
-    if (key === 'inspection_type')
-      return TYPE_LABELS[value as keyof typeof TYPE_LABELS] ?? '指定類型'
-    if (key === 'view' && value === 'COMPLETED')
-      return '已完成（含缺失待處理）'
-    if (key === 'view')
-      return VIEWS.find(([id]) => id === value)?.[1] ?? '全部'
-    if (key === 'in_report')
-      return value === 'NONE' ? '尚未收錄' : '已收進報告'
-    if (key === 'dispatched_by_me') return '已套用'
-    if (key === 'assignee_id')
-      return value === 'NONE'
-        ? '未指派'
-        : (stats?.by_assignee.find((p) => p.id === value)?.name_zh ??
-            '指定負責人')
-    if (key === 'batch_id')
-      return options.batches.find((b) => b.id === value)?.name ?? '指定批次'
-    if (key === 'zone_id')
-      return options.zones.find((z) => z.id === value)?.name ?? '指定位置'
-    return value
   }
 
   async function loadMore(isVoided = false) {
@@ -316,14 +268,14 @@ export default function SheetListPage({
       })
       if (currentQuery.current !== queryKey) return
       if (isVoided) {
-        setVoided((old) => [...old, ...page.items])
+        setVoided((old) => uniqueSheets([...old, ...page.items]))
         setVoidCursor(page.next_cursor)
       } else
         setData((old) =>
           old?.key === queryKey
             ? {
                 ...old,
-                rows: [...old.rows, ...page.items],
+                rows: uniqueSheets([...old.rows, ...page.items]),
                 cursor: page.next_cursor,
               }
             : old,
@@ -361,7 +313,8 @@ export default function SheetListPage({
   }, [voidOpen, projectId, queryKey, reload])
 
   async function askDispatch(sheet?: Sheet) {
-    setError('')
+    if (!sheet && dispatchable.length > 50) return
+    setDialogError('')
     setErrorRequest((n) => n + 1)
     setTarget(sheet ?? null)
     setAssignee(sheet?.assignee?.id ?? '')
@@ -369,7 +322,7 @@ export default function SheetListPage({
     try {
       setMembers(await listProjectMembers(projectId))
     } catch (e) {
-      setError(sheetError(e))
+      setDialogError(sheetError(e))
     }
   }
 
@@ -383,8 +336,14 @@ export default function SheetListPage({
   }
 
   async function confirm() {
+    if (
+      dialog === 'dispatch' &&
+      !target &&
+      (!dispatchable.length || dispatchable.length > 50)
+    )
+      return
     setBusy(true)
-    setError('')
+    setDialogError('')
     try {
       if (dialog === 'delete' && target) {
         await sheetsApi.remove(target.id)
@@ -413,7 +372,29 @@ export default function SheetListPage({
       setDialog(null)
       setReload((n) => n + 1)
     } catch (e) {
-      setError(sheetError(e))
+      let removed = 0
+      if (
+        dialog === 'dispatch' &&
+        e instanceof SheetsApiError &&
+        e.status === 409
+      ) {
+        const ids = (e.details as { task_ids?: unknown } | undefined)?.task_ids
+        if (Array.isArray(ids)) {
+          removed = chosen.filter((sheet) => ids.includes(sheet.id)).length
+          setSelected(
+            (old) => new Map([...old].filter(([id]) => !ids.includes(id))),
+          )
+          if (target && ids.includes(target.id)) setTarget(null)
+        }
+        clearSheetListMemory()
+        setRestored(undefined)
+        setReload((n) => n + 1)
+      }
+      setDialogError(
+        removed
+          ? `已移除 ${removed} 張狀態已變更的查驗單。請確認剩餘勾選後再派出。`
+          : sheetError(e),
+      )
     } finally {
       setBusy(false)
     }
@@ -486,21 +467,21 @@ export default function SheetListPage({
       label: '類型',
       card: 'tags',
       fit: true,
-      render: (s) => <Badge>{TYPE_LABELS[s.inspection_type]}</Badge>,
+      render: (s) => <span>{TYPE_LABELS[s.inspection_type]}</span>,
     },
     {
       key: 'system',
       label: '系統',
       card: 'tags',
       className: 'sheet-mobile-tag',
-      render: (s) => <Badge>{s.system.name}</Badge>,
+      render: (s) => <span>{s.system.name}</span>,
     },
     {
       key: 'assignee',
       label: '負責人',
       card: 'tags',
       fit: true,
-      render: (s) => <Badge>{s.assignee?.name_zh ?? '未指派'}</Badge>,
+      render: (s) => <span>{s.assignee?.name_zh ?? '未指派'}</span>,
     },
     {
       key: 'status',
@@ -521,7 +502,7 @@ export default function SheetListPage({
       label: '下一步',
       card: 'action',
       render: (s) => (
-        <>
+        <div className="sheet-row-next">
           <span>{keepTogether(nextStep(s))}</span>
           {s.allowed_actions.includes('restore') && (
             <RowActions>
@@ -553,7 +534,7 @@ export default function SheetListPage({
               )}
             </RowActions>
           )}
-        </>
+        </div>
       ),
     },
   ]
@@ -603,158 +584,15 @@ export default function SheetListPage({
           </Button>
         </Notice>
       )}
-      <details
-        className="sheet-filters"
-        open={window.innerWidth >= 640 || undefined}
-      >
-        <summary>篩選（{activeFilters.length}）</summary>
-        <div className="sheet-filter-layout">
-          <ChipFilter
-            label="狀態"
-            value={params.get('view') ?? 'ALL'}
-            onChange={(v) => filter('view', v)}
-            options={VIEWS.filter(
-              ([v]) => v !== 'DRAFT' || stats?.by_view.DRAFT != null,
-            ).map(([value, label]) => ({
-              value,
-              label,
-              count:
-                value === 'ALL'
-                  ? stats?.total
-                  : (stats?.by_view[value] ?? undefined),
-            }))}
-          />
-          <ChipFilter
-            label="類型"
-            value={String(listQuery(params).inspection_type ?? '')}
-            onChange={(v) => filter('inspection_type', v)}
-            options={[
-              { value: '', label: '全部類型' },
-              ...Object.entries(TYPE_LABELS).map(([value, label]) => ({
-                value,
-                label,
-                count: stats?.by_type[value as keyof SheetStats['by_type']],
-              })),
-            ]}
-          />
-          <div className="sheet-filter-fields">
-            <label>
-              系統
-              <select
-                value={String(listQuery(params).system_name ?? '')}
-                onChange={(e) => filter('system_name', e.target.value)}
-              >
-                <option value="">全部系統</option>
-                {options.systems.map((s) => (
-                  <option key={s.name}>{s.name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              負責人
-              <select
-                value={String(listQuery(params).assignee_id ?? '')}
-                onChange={(e) => filter('assignee_id', e.target.value)}
-              >
-                <option value="">全部負責人</option>
-                <option value="NONE">未指派</option>
-                {stats?.by_assignee
-                  .filter((p) => p.id)
-                  .map((p) => (
-                    <option key={p.id} value={p.id ?? ''}>
-                      {p.name_zh}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label className="sheet-search">
-              搜尋
-              <input
-                type="search"
-                value={params.get('q') ?? ''}
-                placeholder="分項名稱、檢查表、位置、送貨單號"
-                onChange={(e) => filter('q', e.target.value)}
-              />
-            </label>
-            <label className="sheet-check">
-              <input
-                type="checkbox"
-                checked={params.get('dispatched_by_me') === 'true'}
-                onChange={(e) =>
-                  filter('dispatched_by_me', e.target.checked ? 'true' : '')
-                }
-              />
-              只看我派的
-            </label>
-          </div>
-          <details className="sheet-more-filters">
-            <summary>
-              更多篩選
-              {activeFilters.some(([key]) =>
-                ['batch_id', 'zone_id', 'in_report'].includes(key),
-              ) &&
-                `（${
-                  activeFilters.filter(([key]) =>
-                    ['batch_id', 'zone_id', 'in_report'].includes(key),
-                  ).length
-                }）`}
-            </summary>
-            <div className="sheet-extra-fields">
-              <label>
-                批次
-                <select
-                  value={String(listQuery(params).batch_id ?? '')}
-                  onChange={(e) => filter('batch_id', e.target.value)}
-                >
-                  <option value="">全部批次</option>
-                  {options.batches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                位置
-                <select
-                  value={String(listQuery(params).zone_id ?? '')}
-                  onChange={(e) => filter('zone_id', e.target.value)}
-                >
-                  <option value="">全部位置</option>
-                  {options.zones.map((z) => (
-                    <option key={z.id} value={z.id}>
-                      {z.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                報告
-                <select
-                  value={params.get('in_report') ?? ''}
-                  onChange={(e) => filter('in_report', e.target.value)}
-                >
-                  <option value="">不限</option>
-                  <option value="NONE">尚未收錄</option>
-                  <option value="ANY">已收進報告</option>
-                </select>
-              </label>
-            </div>
-          </details>
-        </div>
-      </details>
-      {activeFilters.length > 0 && (
-        <div className="sheet-condition-row" aria-label="已套用條件">
-          {activeFilters.map(([key, label]) => (
-            <Button key={key} onClick={() => filter(key, '')}>
-              移除{label}：{conditionLabel(key)} ×
-            </Button>
-          ))}
-          <Button variant="text" onClick={clearFilters}>
-            清除篩選
-          </Button>
-        </div>
-      )}
+      <SheetListFilters
+        params={params}
+        stats={stats}
+        options={options}
+        activeFilters={activeFilters}
+        wide={wide}
+        filter={filter}
+        clearFilters={clearFilters}
+      />
       {!data && !error && <EmptyState kind="loading" subject="查驗單" />}
       {data?.key === queryKey && rows.length === 0 && (
         <EmptyState
@@ -776,15 +614,12 @@ export default function SheetListPage({
         />
       )}
       <div className="sheet-results">
-        {rows.some((s) => selectableKind(s)) && (
-          <p className="sheet-selection-help">
-            可以勾選多張一起處理：草稿一起派出（
-            {rows.filter((s) => selectableKind(s) === 'dispatch').length}
-            張可勾）；已完成、還沒收進報告的一起做成報告（
-            {rows.filter((s) => selectableKind(s) === 'report').length}
-            張可勾）。
-          </p>
-        )}
+        <SheetSelection
+          rows={rows}
+          stats={stats}
+          selected={selected}
+          setSelected={setSelected}
+        />
         {[...new Set(rows.map((s) => s.system.name))].map((system) => {
           const count = stats?.by_system.find((s) => s.name === system)
           return (
@@ -815,28 +650,6 @@ export default function SheetListPage({
           載入更多
         </Button>
       )}
-      {rows.some((s) => selectableKind(s)) && (
-        <RowActions>
-          <Button
-            onClick={() =>
-              setSelected(
-                (old) =>
-                  new Map([
-                    ...old,
-                    ...rows
-                      .filter((s) => selectableKind(s))
-                      .map((s) => [s.id, s] as const),
-                  ]),
-              )
-            }
-          >
-            全選這 {rows.filter((s) => selectableKind(s)).length} 張
-          </Button>
-          {selected.size > 0 && (
-            <Button onClick={() => setSelected(new Map())}>取消全選</Button>
-          )}
-        </RowActions>
-      )}
       {selected.size === 0 && canCreate && (
         <div className="sheet-mobile-create">
           <BottomBar>
@@ -850,6 +663,9 @@ export default function SheetListPage({
         <BottomBar
           note={
             <>
+              {dispatchable.length > 50 && (
+                <span>一次最多派出 50 張，請取消部分勾選後再派出。</span>
+              )}
               <span>
                 已選 {selected.size} 張
                 {hidden > 0 && `（其中 ${hidden} 張被篩選隱藏）`}
@@ -877,7 +693,11 @@ export default function SheetListPage({
             </Button>
           )}
           {dispatchable.length > 0 && (
-            <Button variant="primary" onClick={() => void askDispatch()}>
+            <Button
+              variant="primary"
+              disabled={dispatchable.length > 50}
+              onClick={() => void askDispatch()}
+            >
               一起派出
             </Button>
           )}
@@ -913,56 +733,21 @@ export default function SheetListPage({
         )}
       </details>
       {dialog && (
-        <ConfirmBox
-          role="dialog"
-          modal
-          asForm
-          title={
-            dialog === 'dispatch'
-              ? '派給誰？'
-              : dialog === 'restore'
-                ? '恢復這張查驗單？'
-                : '刪除這張查驗單？'
-          }
-          variant={dialog === 'delete' ? 'danger' : 'neutral'}
-          confirmLabel={
-            dialog === 'dispatch'
-              ? '確認派出'
-              : dialog === 'restore'
-                ? '確認恢復'
-                : '確認刪除'
-          }
+        <SheetListDialog
+          dialog={dialog}
           busy={busy}
-          onCancel={() => setDialog(null)}
+          target={target}
+          dispatchable={dispatchable}
+          assignee={assignee}
+          setAssignee={setAssignee}
+          members={members}
+          error={dialogError}
+          onCancel={() => {
+            setDialogError('')
+            setDialog(null)
+          }}
           onConfirm={confirm}
-        >
-          {dialog === 'dispatch' ? (
-            <label>
-              派給（必填）
-              <select
-                required
-                value={assignee}
-                onChange={(e) => setAssignee(e.target.value)}
-              >
-                <option value="">請選擇</option>
-                {members
-                  .filter(
-                    (m) => m.is_effectively_active && m.role_id !== 'viewer',
-                  )
-                  .map((m) => (
-                    <option key={m.user_id} value={m.user_id}>
-                      {m.name_zh ?? m.username}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          ) : dialog === 'restore' ? (
-            <p>恢復後回到作廢前的狀態，重新計入進度。</p>
-          ) : (
-            <p>紀錄：這張單沒有任何紀錄。刪除後無法復原，操作紀錄會保留。</p>
-          )}
-          {error && <Notice variant="error">{error}</Notice>}
-        </ConfirmBox>
+        />
       )}
     </section>
   )

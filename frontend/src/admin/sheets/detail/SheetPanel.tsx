@@ -1,20 +1,10 @@
 import { useEffect, useState } from 'react'
 
-import {
-  Badge,
-  BadgeRow,
-  Button,
-  EmptyState,
-  InfoRow,
-  keepTogether,
-} from '../../../components'
+import { Badge, BadgeRow, Button, EmptyState } from '../../../components'
 import { deficienciesApi, sheetsApi } from '../../../sheets'
 import type { DeficiencyOut, SheetDetail, SheetEvent } from '../../../sheets'
-import {
-  formatInspectionStandard,
-  NUMERIC_CONDITIONS,
-  type NumericCondition,
-} from '../../../ui/inspectionStandard'
+import SheetItems from './SheetItems'
+import { formatSheetDate } from './sheetDate'
 import { sheetError } from '../resources'
 import { STATUS_LABELS, TYPE_LABELS } from '../sheetFacts'
 
@@ -32,6 +22,9 @@ const EVENT_LABELS: Record<string, string> = {
 
 /** 事件摘要只轉譯已知顯示值，不把內部狀態碼直接顯示給現場。 */
 function summaryValue(value: string): string {
+  if (/^\d{4}-\d{2}-\d{2}(T|$)/.test(value)) {
+    return formatSheetDate(value)
+  }
   return (
     STATUS_LABELS[value as keyof typeof STATUS_LABELS] ??
     TYPE_LABELS[value as keyof typeof TYPE_LABELS] ??
@@ -113,7 +106,7 @@ export default function SheetPanel({
             {events.map((e) => (
               <li key={e.id}>
                 <time dateTime={e.occurred_at}>
-                  {new Date(e.occurred_at).toLocaleString('zh-TW')}
+                  {formatSheetDate(e.occurred_at)}
                 </time>{' '}
                 {e.actor.name_zh || '未記錄操作者'}：
                 {EVENT_LABELS[e.event_type] ?? '更新查驗單'}。
@@ -204,7 +197,7 @@ export default function SheetPanel({
               <p>{d.description}</p>
               {d.follow_ups.map((f) => (
                 <p key={f.id}>
-                  {f.created_at.slice(0, 10)} {f.note}（{f.photos.length}{' '}
+                  {formatSheetDate(f.created_at)} {f.note}（{f.photos.length}{' '}
                   張改善照片）
                 </p>
               ))}
@@ -214,88 +207,5 @@ export default function SheetPanel({
     ) : (
       <EmptyState kind="loading" subject="缺失" />
     )
-  return (
-    <>
-      <h2>檢查項目</h2>
-      {sheet.points.map((p) => (
-        <section key={p.point_id} className="sheet-point">
-          <h3>
-            {p.sequence}. {p.title}
-          </h3>
-          {p.instruction && <p>{p.instruction}</p>}
-          <p>
-            標準：
-            {formatInspectionStandard({
-              text_standard: p.text_standard,
-              numeric_standard:
-                p.numeric_standard &&
-                NUMERIC_CONDITIONS.includes(p.numeric_standard.condition)
-                  ? {
-                      ...p.numeric_standard,
-                      condition: p.numeric_standard
-                        .condition as NumericCondition,
-                      range_form:
-                        p.numeric_standard.range_form === 'interval'
-                          ? 'interval'
-                          : 'tolerance',
-                    }
-                  : null,
-              measurement_fields: p.measurement_fields.map((f) => ({
-                id: f.field_id,
-                unit: f.unit,
-              })),
-            })}
-          </p>
-          {p.result?.measurements.map((measurement) => {
-            const field = p.measurement_fields.find(
-              (candidate) => candidate.field_id === measurement.field_id,
-            )
-            const unit = measurement.unit ?? field?.unit
-            return (
-              <InfoRow
-                key={measurement.field_id}
-                label={`實測・${field?.name ?? '實測值'}`}
-                value={keepTogether(
-                  `${measurement.value}${unit ? ' ' + unit : ''}`,
-                )}
-              />
-            )
-          })}
-          <BadgeRow>
-            <Badge>
-              {p.needs_refill
-                ? '待重填'
-                : p.result?.outcome === 'PASS'
-                  ? '符合'
-                  : p.result?.outcome === 'FAIL'
-                    ? '不符合'
-                    : p.result?.outcome === 'NA'
-                      ? '不適用'
-                      : '未填'}
-            </Badge>
-            {p.result?.outcome === 'FAIL' && p.result.severity && (
-              <Badge>
-                {p.result.severity === 'SEVERE'
-                  ? '嚴重'
-                  : p.result.severity === 'MINOR'
-                    ? '輕微'
-                    : '一般'}
-              </Badge>
-            )}
-          </BadgeRow>
-          {p.result?.outcome === 'NA' && (
-            <p>
-              {p.result.na_kind === 'NONE' ? '無此項目' : '應查但無法量測'}
-              {p.result.na_reason && `：${p.result.na_reason}`}
-            </p>
-          )}
-          {p.draft && <p>有暫存內容，還沒填齊。</p>}
-          <p>
-            照片 {p.photo_count} 張；至少 {p.min_photos} 張
-          </p>
-          {p.result?.comment && <p>{p.result.comment}</p>}
-        </section>
-      ))}
-    </>
-  )
+  return <SheetItems points={sheet.points} />
 }

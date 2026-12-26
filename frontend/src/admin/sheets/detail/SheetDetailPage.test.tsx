@@ -8,7 +8,7 @@ import {
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { setSheetsTransport, type SheetRole } from '../../../sheets'
+import { setSheetsTransport, sheetsApi, type SheetRole } from '../../../sheets'
 import { createMockSheets, PROJECT_ID } from '../../../sheets/mock'
 import SheetDetailPage from './SheetDetailPage'
 import { ProjectLifecycleContext } from '../../projectHome/ProjectSectionShell'
@@ -29,6 +29,7 @@ async function show(
   setup?: (mock: ReturnType<typeof createMockSheets>, id: string) => void,
   lifecycle: ProjectLifecycleState = 'ACTIVE',
   expectLoaded = true,
+  suffix = '',
 ) {
   const mock = createMockSheets({ role })
   const sheet = mock.controls.world().sheets.find((s) => s.status === status)!
@@ -37,13 +38,16 @@ async function show(
   restore = setSheetsTransport(mock.transport)
   const path = `/projects/${PROJECT_ID}/sheets`
   render(
-    <MemoryRouter initialEntries={[`${path}/${sheet.id}`]}>
+    <MemoryRouter initialEntries={[`${path}/${sheet.id}${suffix}`]}>
       <Routes>
         <Route
           path="/projects/:projectId/sheets/:sheetId/*"
           element={
             <ProjectLifecycleContext.Provider value={lifecycle}>
-              <SheetDetailPage />
+              <SheetDetailPage
+                canCreate={role === 'manager'}
+                canReadHistory={role !== 'viewer'}
+              />
             </ProjectLifecycleContext.Provider>
           }
         />
@@ -88,6 +92,30 @@ describe('內業單頁的動作契約', () => {
     expect(detail.querySelector('.page-header-action')).toHaveTextContent(
       sheet.system.name,
     )
+  })
+
+  it('人員欄位清楚命名，日期用斜線，空檢查人員不列未填', async () => {
+    await show('COMPLETED', 'manager', (mock, id) => {
+      const sheet = mock.controls.world().sheets.find((s) => s.id === id)!
+      sheet.actual_inspector = null
+      sheet.started_by_user = { id: 'demo-starter', name_zh: '示範填寫人' }
+      sheet.completed_by_user = { id: 'demo-finisher', name_zh: '示範完成人' }
+      sheet.inspection_date = '2026-12-24'
+      mock.controls
+        .world()
+        .reports.set(id, [
+          { id: 'demo-report', number: 'DEMO-001', state: 'ISSUED' },
+        ])
+    })
+    const info = document.querySelector('.sheet-info')!
+    expect(info).toHaveTextContent('開始填寫的人示範填寫人')
+    expect(info).toHaveTextContent('完成的人示範完成人')
+    expect(info).toHaveTextContent('2026/12/24')
+    expect(info.querySelector('.sheet-missing')).not.toHaveTextContent(
+      '檢查人員',
+    )
+    const wrong = screen.getByRole('region', { name: '弄錯了？' })
+    expect(wrong).toHaveTextContent('更正基本資料不會改到已核發的報告')
   })
 
   it('唯讀動作集合不顯示任何寫入按鈕，提供找人指引', async () => {
@@ -205,6 +233,84 @@ describe('內業單頁的動作契約', () => {
         name: '檢查項目',
       }),
     ).toBeNull()
+  })
+
+  it.each(['COMPLETED', 'PENDING'])(
+    '審查回歸：%s 版本衝突更新版本且保留欄位與原因後可重送',
+    async (status) => {
+      const app = await show(status)
+      const action = status === 'COMPLETED' ? '更正基本資料' : '修改內容'
+      const confirm = status === 'COMPLETED' ? '確認更正' : '儲存修改'
+      const endpoint =
+        status === 'COMPLETED' ? 'sheets.correct_basics' : 'sheets.update'
+      fireEvent.click(screen.getByRole('button', { name: action }))
+      fireEvent.change(screen.getByLabelText('分項名稱（必填）'), {
+        target: { value: 'DEMO 衝突後保留' },
+      })
+      if (status === 'COMPLETED')
+        fireEvent.change(screen.getByLabelText('原因（必填）'), {
+          target: { value: '示範更正原因' },
+        })
+      const latest = app.controls
+        .world()
+        .sheets.find((sheet) => sheet.id === app.sheet.id)!
+      latest.row_version += 1
+      const version = latest.row_version
+      const current = await sheetsApi.get(latest.id)
+      Reflect.deleteProperty(current, 'points')
+      app.controls.failNext(endpoint, {
+        status: 409,
+        code: 'inspection_task.version_conflict',
+        current,
+      })
+      fireEvent.click(screen.getByRole('button', { name: confirm }))
+      await screen.findByRole('alert')
+      expect(screen.getByLabelText('分項名稱（必填）')).toHaveValue(
+        'DEMO 衝突後保留',
+      )
+      if (status === 'COMPLETED')
+        expect(screen.getByLabelText('原因（必填）')).toHaveValue(
+          '示範更正原因',
+        )
+      fireEvent.click(screen.getByRole('button', { name: confirm }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(
+        app.controls.calls.filter((c) => c.id === endpoint).at(-1)?.args.body
+          ?.expected_row_version,
+      ).toBe(version)
+    },
+  )
+
+  it('審查回歸：開單者保留代填與照這張再開入口', async () => {
+    const app = await show('PENDING')
+    expect(screen.getByRole('link', { name: '代填' })).toHaveAttribute(
+      'href',
+      `/sheets/${app.sheet.id}?proxy=1`,
+    )
+    expect(screen.getByRole('link', { name: '照這張再開' })).toHaveAttribute(
+      'href',
+      `/projects/${PROJECT_ID}/sheets/new?from=${app.sheet.id}`,
+    )
+  })
+
+  it('審查回歸：查閱者沒有紀錄分頁，直接開紀錄也不發請求', async () => {
+    const app = await show(
+      'COMPLETED',
+      'viewer',
+      undefined,
+      'ACTIVE',
+      true,
+      '/log',
+    )
+    expect(screen.queryByRole('tab', { name: '紀錄' })).toBeNull()
+    expect(
+      app.controls.calls.some((call) => call.id === 'sheets.events'),
+    ).toBe(false)
+    expect(
+      within(screen.getByRole('tabpanel')).getByRole('heading', {
+        name: '檢查項目',
+      }),
+    ).toBeVisible()
   })
 
   it('409 保留更正輸入，讓使用者重新處理', async () => {

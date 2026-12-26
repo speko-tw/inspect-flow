@@ -100,12 +100,19 @@ const PROJECT_PAGE_ROUTES = [
 type DashboardAccessState = { kind: 'allowed' } | { kind: 'denied' }
 
 /** 切單時重建頁面，避免前一張單的狀態或確認框殘留。 */
-function SheetDetailRoute({ canCreate }: { canCreate: boolean }) {
+function SheetDetailRoute({
+  canCreate,
+  canReadHistory,
+}: {
+  canCreate: boolean
+  canReadHistory: boolean
+}) {
   const { sheetId } = useParams()
   const lifecycle = useProjectLifecycleState()
   return (
     <SheetDetailPage
       key={sheetId}
+      canReadHistory={canReadHistory}
       canCreate={
         canCreate && lifecycle !== 'CLOSED' && lifecycle !== 'ARCHIVED'
       }
@@ -120,6 +127,9 @@ function SheetDetailSection() {
       {(permissions) => (
         <SheetDetailRoute
           canCreate={permissions.includes('inspection_task.create')}
+          canReadHistory={permissions.includes(
+            'inspection_result.read_history',
+          )}
         />
       )}
     </ProjectSectionPage>

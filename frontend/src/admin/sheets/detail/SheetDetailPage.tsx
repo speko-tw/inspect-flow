@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import {
@@ -14,7 +14,6 @@ import {
   RowActions,
   StatusSentences,
   keepTogether,
-  FormField,
 } from '../../../components'
 import {
   sheetsApi,
@@ -31,7 +30,6 @@ import {
   type ZoneItem,
 } from '../../../sheets'
 import { PageHeader } from '../../../components/PageHeader'
-import { ConfirmBox } from '../../../ui/ConfirmBox'
 import { Notice } from '../../../ui/Notice'
 import { listProjectMembers, type ProjectMember } from '../../projects/api'
 import {
@@ -43,36 +41,14 @@ import {
 } from '../sheetFacts'
 import { sheetError, sheetsReady } from '../resources'
 import '../sheets.css'
+import { useWideSheetLayout } from '../useWideSheetLayout'
+import SheetActionDialog from './SheetActionDialog'
+import { CONFIRM, type Action } from './sheetActions'
 import SheetPanel from './SheetPanel'
-import { clearSheetListMemory } from '../listMemory'
+import { formatSheetDate } from './sheetDate'
+import { clearSheetListMemory, listMemory } from '../listMemory'
 import * as projectState from '../../projectHome/ProjectSectionShell'
 
-type Action =
-  | 'dispatch'
-  | 'assign'
-  | 'cancel'
-  | 'delete'
-  | 'restore'
-  | 'correct_basics'
-  | 'edit'
-const TITLES: Record<Action, string> = {
-  dispatch: '派給誰？',
-  assign: '改派',
-  cancel: '作廢這張查驗單？',
-  delete: '刪除這張查驗單？',
-  restore: '恢復這張查驗單？',
-  correct_basics: '更正基本資料',
-  edit: '修改內容',
-}
-const CONFIRM: Record<Action, string> = {
-  dispatch: '確認派出',
-  assign: '確認改派',
-  cancel: '確認作廢',
-  delete: '確認刪除',
-  restore: '確認恢復',
-  correct_basics: '確認更正',
-  edit: '儲存修改',
-}
 const TABS = [
   { id: '', label: '檢查項目', panelId: 'sheet-panel' },
   { id: 'photos', label: '照片', panelId: 'sheet-panel' },
@@ -111,9 +87,27 @@ function editableBasics(sheet: SheetDetail): Record<string, string> {
 /** 內業單頁：網址分頁、伺服器動作提示與有原因的更正流程。 */
 export default function SheetDetailPage({
   canCreate = false,
+  canReadHistory = false,
 }: {
   canCreate?: boolean
+  canReadHistory?: boolean
 }) {
+  const wide = useWideSheetLayout()
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      const entries = [...listMemory]
+      // 直接返回時清單先消耗快取；開發期 effect 重播不算真的離開。
+      queueMicrotask(() => {
+        if (mounted.current) return
+        for (const [key, entry] of entries) {
+          if (listMemory.get(key) === entry) listMemory.delete(key)
+        }
+      })
+    }
+  }, [])
   const { projectId = '', sheetId = '' } = useParams()
   const navigate = useNavigate()
   const lifecycle = projectState.useProjectLifecycleState()
@@ -122,7 +116,15 @@ export default function SheetDetailPage({
   const base = `/projects/${projectId}/sheets`
   const detailPath = `${base}/${sheetId}`
   const suffix = location.pathname.slice(detailPath.length).replace(/^\//, '')
-  const tab = TABS.some((t) => t.id === suffix) ? suffix : ''
+  const tabs = TABS.filter((t) => t.id !== 'log' || canReadHistory)
+  const tab = tabs.some((t) => t.id === suffix) ? suffix : ''
+  useEffect(() => {
+    const validReturn =
+      (location.state as { returnTo?: string } | null)?.returnTo?.split(
+        '?',
+      )[0] === base
+    if (!validReturn) listMemory.clear()
+  }, [base, location.state])
   const [sheet, setSheet] = useState<SheetDetail | null>(null)
   const [reload, setReload] = useState(0)
   const [error, setError] = useState('')
@@ -265,6 +267,25 @@ export default function SheetDetailPage({
       }
       setReload((n) => n + 1)
     } catch (e) {
+      if (e instanceof SheetsApiError && e.status === 409) {
+        const current = e.current as SheetDetail | undefined
+        if (current?.id === sheet.id && current.project_id === projectId) {
+          const latest = { ...sheet, ...current }
+          const previous =
+            action === 'edit' ? editableBasics(sheet) : basics(sheet)
+          const updated =
+            action === 'edit' ? editableBasics(latest) : basics(latest)
+          setForm((old) =>
+            Object.fromEntries(
+              Object.entries(old).map(([key, value]) => [
+                key,
+                value === previous[key] ? updated[key] : value,
+              ]),
+            ),
+          )
+          setSheet(latest)
+        }
+      }
       setError(sheetError(e))
       if (e instanceof SheetsApiError && e.fields?.length) {
         setFieldErrors(
@@ -377,15 +398,15 @@ export default function SheetDetailPage({
             : null,
     ],
     ['批次', sheet.batch?.name],
-    ['預定完成日', sheet.due_date],
+    ['預定完成日', formatSheetDate(sheet.due_date)],
     ['派給', sheet.assignee?.name_zh],
-    ['開始填寫', sheet.started_by_user?.name_zh],
-    ['完成查驗', sheet.completed_by_user?.name_zh],
-    ['檢查人員', sheet.actual_inspector],
-    ['檢查日期', sheet.inspection_date],
+    ['開始填寫的人', sheet.started_by_user?.name_zh],
+    ['完成的人', sheet.completed_by_user?.name_zh],
+    ...(sheet.actual_inspector ? [['檢查人員', sheet.actual_inspector]] : []),
+    ['檢查日期', formatSheetDate(sheet.inspection_date)],
     ...(sheet.intake
       ? [
-          ['進場日', sheet.intake.arrival_date],
+          ['進場日', formatSheetDate(sheet.intake.arrival_date)],
           ['送貨單號', sheet.intake.delivery_no],
           ['存放位置', sheet.intake.storage_location],
           [
@@ -412,7 +433,11 @@ export default function SheetDetailPage({
           : 'sheets-page sheet-detail'
       }
     >
-      <Link to={back} state={{ restoreSheetList: true }} className="back-link">
+      <Link
+        to={back}
+        state={{ restoreSheetList: Boolean(returnTo?.split('?')[0] === base) }}
+        className="back-link"
+      >
         返回查驗單清單
       </Link>
       <PageHeader
@@ -430,10 +455,7 @@ export default function SheetDetailPage({
           </BadgeRow>
         }
       />
-      <details
-        className="sheet-info"
-        open={window.innerWidth >= 640 || undefined}
-      >
+      <details className="sheet-info" open={wide || undefined}>
         <summary>詳細資料</summary>
         <div className="sheet-info-grid">
           {infoFields
@@ -497,7 +519,7 @@ export default function SheetDetailPage({
         ))}
       </RowActions>
       <PageTabs
-        tabs={TABS.map((item) => ({
+        tabs={tabs.map((item) => ({
           ...item,
           label:
             item.id === ''
@@ -517,7 +539,7 @@ export default function SheetDetailPage({
       <section
         role="tabpanel"
         id="sheet-panel"
-        aria-label={TABS.find((t) => t.id === tab)?.label}
+        aria-label={tabs.find((t) => t.id === tab)?.label}
       >
         <SheetPanel
           key={`${sheet.id}:${tab}:${reload}`}
@@ -528,21 +550,25 @@ export default function SheetDetailPage({
       {readOnly && (
         <p>專案已{lifecycle === 'CLOSED' ? '結案' : '封存'}，查驗資料唯讀。</p>
       )}
-      {sheet.report_refs.length > 0 && (
-        <p>
-          已收進報告的單，更正基本資料不會改到已核發的報告；
-          要改報告，請專案經理按「更正這份報告」。
-        </p>
-      )}
       <DangerZone
-        description={wrong
-          .split('。')
-          .filter(Boolean)
-          .map((text) => (
-            <span className="sheet-sentence" key={text}>
-              {text}。
-            </span>
-          ))}
+        description={
+          <>
+            {wrong
+              .split('。')
+              .filter(Boolean)
+              .map((text) => (
+                <span className="sheet-sentence" key={text}>
+                  {text}。
+                </span>
+              ))}
+            {sheet.report_refs.length > 0 && (
+              <span className="sheet-sentence">
+                已收進報告的單，更正基本資料不會改到已核發的報告；
+                要改報告，請專案經理按「更正這份報告」。
+              </span>
+            )}
+          </>
+        }
       >
         {can('edit') && (
           <DangerAction
@@ -619,321 +645,29 @@ export default function SheetDetailPage({
         </div>
       )}
       {action && (
-        <ConfirmBox
-          role="dialog"
-          modal
-          asForm
-          initialFocus="heading"
-          title={TITLES[action]}
-          variant={
-            action === 'delete' || action === 'cancel' ? 'danger' : 'neutral'
-          }
-          confirmLabel={CONFIRM[action]}
+        <SheetActionDialog
+          action={action}
+          sheet={sheet}
           busy={busy}
+          error={error}
+          projectId={projectId}
+          assignee={assignee}
+          setAssignee={setAssignee}
+          reason={reason}
+          setReason={setReason}
+          reopen={reopen}
+          setReopen={setReopen}
+          form={form}
+          setForm={setForm}
+          fieldErrors={fieldErrors}
+          members={members}
+          zones={zones}
+          systems={systems}
+          batches={batches}
+          blockedReport={blockedReport}
           onCancel={() => setAction(null)}
           onConfirm={confirm}
-        >
-          {action === 'cancel' && (
-            <p>紀錄保留。不算進度、不進報告，可以恢復。</p>
-          )}
-          {action === 'delete' && (
-            <p>紀錄：這張單沒有任何紀錄。刪除後無法復原，操作紀錄會保留。</p>
-          )}
-          {action === 'restore' && (
-            <p>恢復後回到作廢前的狀態，重新計入進度。</p>
-          )}
-          {(action === 'assign' || action === 'dispatch') && (
-            <label>
-              派給
-              <select
-                value={assignee}
-                required={sheet.status !== 'DRAFT' || action === 'dispatch'}
-                onChange={(e) => setAssignee(e.target.value)}
-              >
-                <option value="">
-                  {action === 'assign' && sheet.status === 'DRAFT'
-                    ? '稍後再指派'
-                    : '請選擇'}
-                </option>
-                {members
-                  .filter(
-                    (m) => m.is_effectively_active && m.role_id !== 'viewer',
-                  )
-                  .map((m) => (
-                    <option key={m.user_id} value={m.user_id}>
-                      {m.name_zh ?? m.username}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          )}
-          {(action === 'correct_basics' || action === 'edit') && (
-            <>
-              <p>舊的值會保留在紀錄裡。</p>
-              <div className="sheet-form-grid">
-                <label>
-                  分項名稱（必填）
-                  <input
-                    id="sheet-field-name"
-                    aria-invalid={Boolean(fieldErrors.name)}
-                    aria-describedby={
-                      fieldErrors.name ? 'sheet-error-name' : undefined
-                    }
-                    required
-                    value={form.name ?? ''}
-                    onChange={(e) =>
-                      setForm({ ...form, name: e.target.value })
-                    }
-                  />
-                  {fieldErrors.name && (
-                    <span className="field-error" id="sheet-error-name">
-                      {fieldErrors.name}
-                    </span>
-                  )}
-                </label>
-                <label>
-                  位置（選填）
-                  <select
-                    id="sheet-field-zone_id"
-                    aria-invalid={Boolean(fieldErrors.zone_id)}
-                    aria-describedby={
-                      fieldErrors.zone_id ? 'sheet-error-zone_id' : undefined
-                    }
-                    value={form.zone_id ?? ''}
-                    onChange={(e) =>
-                      setForm({ ...form, zone_id: e.target.value })
-                    }
-                  >
-                    <option value="">未選擇</option>
-                    {zones.map((z) => (
-                      <option key={z.id} value={z.id}>
-                        {z.name}
-                      </option>
-                    ))}
-                  </select>
-                  {fieldErrors.zone_id && (
-                    <span className="field-error" id="sheet-error-zone_id">
-                      {fieldErrors.zone_id}
-                    </span>
-                  )}
-                </label>
-                {action === 'edit' && (
-                  <>
-                    <FormField
-                      label="系統（必填）"
-                      id="sheet-field-system"
-                      error={fieldErrors.system}
-                    >
-                      {(control) => (
-                        <>
-                          <input
-                            {...control}
-                            required
-                            list="sheet-system-options"
-                            value={form.system ?? ''}
-                            onChange={(e) =>
-                              setForm({ ...form, system: e.target.value })
-                            }
-                          />
-                          <datalist id="sheet-system-options">
-                            {systems.map((s) => (
-                              <option key={s.name} value={s.name} />
-                            ))}
-                          </datalist>
-                        </>
-                      )}
-                    </FormField>
-                    {sheet.inspection_type === 'BUILD' && (
-                      <FormField
-                        label="時機（選填）"
-                        id="sheet-field-phase"
-                        error={fieldErrors.phase}
-                      >
-                        {(control) => (
-                          <select
-                            {...control}
-                            value={form.phase ?? ''}
-                            onChange={(e) =>
-                              setForm({ ...form, phase: e.target.value })
-                            }
-                          >
-                            <option value="">未選擇</option>
-                            <option value="BEFORE">施工前</option>
-                            <option value="DURING">施工中</option>
-                            <option value="AFTER">施工後</option>
-                          </select>
-                        )}
-                      </FormField>
-                    )}
-                    <FormField
-                      label="預定完成日（選填）"
-                      id="sheet-field-due_date"
-                      error={fieldErrors.due_date}
-                    >
-                      {(control) => (
-                        <input
-                          {...control}
-                          type="date"
-                          value={form.due_date ?? ''}
-                          onChange={(e) =>
-                            setForm({ ...form, due_date: e.target.value })
-                          }
-                        />
-                      )}
-                    </FormField>
-                    <FormField
-                      label="批次（選填）"
-                      id="sheet-field-batch_id"
-                      error={fieldErrors.batch_id}
-                    >
-                      {(control) => (
-                        <select
-                          {...control}
-                          value={form.batch_id ?? ''}
-                          onChange={(e) =>
-                            setForm({ ...form, batch_id: e.target.value })
-                          }
-                        >
-                          <option value="">未選擇</option>
-                          {batches.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.name}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </FormField>
-                  </>
-                )}
-                {[
-                  ['location_text', '位置補充（選填）', 'text'],
-                  ...(sheet.intake
-                    ? [
-                        ['arrival_date', '進場日（選填）', 'date'],
-                        ['delivery_no', '送貨單號（選填）', 'text'],
-                        ...(action === 'edit'
-                          ? [['storage_location', '存放位置（選填）', 'text']]
-                          : []),
-                      ]
-                    : []),
-                  ...(action === 'edit' && sheet.test
-                    ? [
-                        ['medium', '介質（選填）', 'text'],
-                        ['test_pressure', '測試壓力（選填）', 'text'],
-                      ]
-                    : []),
-                ].map(([key, label, type]) => (
-                  <label key={key}>
-                    {label}
-                    <input
-                      type={type}
-                      id={`sheet-field-${key}`}
-                      aria-invalid={Boolean(fieldErrors[key])}
-                      aria-describedby={
-                        fieldErrors[key] ? `sheet-error-${key}` : undefined
-                      }
-                      value={form[key] ?? ''}
-                      onChange={(e) =>
-                        setForm({ ...form, [key]: e.target.value })
-                      }
-                    />
-                    {fieldErrors[key] && (
-                      <span className="field-error" id={`sheet-error-${key}`}>
-                        {fieldErrors[key]}
-                      </span>
-                    )}
-                  </label>
-                ))}
-                {sheet.intake && (
-                  <div className="sheet-quantity-row">
-                    {[
-                      ['received_qty', '進貨數量（選填）'],
-                      ['received_qty_unit', '單位（選填）'],
-                    ].map(([key, label]) => (
-                      <FormField
-                        key={key}
-                        label={label}
-                        id={`sheet-field-${key}`}
-                        error={fieldErrors[key]}
-                      >
-                        {(control) => (
-                          <input
-                            {...control}
-                            value={form[key] ?? ''}
-                            onChange={(e) =>
-                              setForm({ ...form, [key]: e.target.value })
-                            }
-                          />
-                        )}
-                      </FormField>
-                    ))}
-                  </div>
-                )}
-                {action === 'correct_basics' && (
-                  <FormField
-                    label="實際檢查日（選填）"
-                    id="sheet-field-inspection_date"
-                    error={fieldErrors.inspection_date}
-                  >
-                    {(control) => (
-                      <input
-                        {...control}
-                        type="date"
-                        value={form.inspection_date ?? ''}
-                        onChange={(e) =>
-                          setForm({ ...form, inspection_date: e.target.value })
-                        }
-                      />
-                    )}
-                  </FormField>
-                )}
-              </div>
-            </>
-          )}
-          {(action === 'cancel' || action === 'correct_basics') && (
-            <label>
-              原因（必填）
-              <textarea
-                id="sheet-field-reason"
-                aria-invalid={Boolean(fieldErrors.reason)}
-                aria-describedby={
-                  fieldErrors.reason ? 'sheet-error-reason' : undefined
-                }
-                required
-                maxLength={200}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-              {fieldErrors.reason && (
-                <span className="field-error" id="sheet-error-reason">
-                  {fieldErrors.reason}
-                </span>
-              )}
-            </label>
-          )}
-          {action === 'cancel' && (
-            <label className="sheet-check">
-              <input
-                type="checkbox"
-                checked={reopen}
-                onChange={(e) => setReopen(e.target.checked)}
-              />
-              作廢後照這張再開
-            </label>
-          )}
-          {error && <Notice variant="error">{error}</Notice>}
-          {blockedReport && (
-            <>
-              <p>
-                不能作廢：這張單已收進已核發的報告 {blockedReport.number}。
-                請專案經理到報告頁按「更正這份報告」。
-              </p>
-              <Link to={`/projects/${projectId}/reports/${blockedReport.id}`}>
-                前往報告 {blockedReport.number}
-              </Link>
-            </>
-          )}
-        </ConfirmBox>
+        />
       )}
     </article>
   )

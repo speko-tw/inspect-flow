@@ -1,0 +1,85 @@
+import { ConfirmBox } from '../../../ui/ConfirmBox'
+import { Notice } from '../../../ui/Notice'
+import type { ProjectMember } from '../../projects/api'
+import type { Sheet } from '../../../sheets'
+
+/** 批次派出、刪除與恢復的確認；失敗時仍保留名冊選擇。 */
+export default function SheetListDialog({
+  dialog,
+  busy,
+  target,
+  dispatchable,
+  assignee,
+  setAssignee,
+  members,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  dialog: 'dispatch' | 'delete' | 'restore'
+  busy: boolean
+  target: Sheet | null
+  dispatchable: Sheet[]
+  assignee: string
+  setAssignee: (value: string) => void
+  members: ProjectMember[]
+  error: string
+  onCancel: () => void
+  onConfirm: () => Promise<void>
+}) {
+  return (
+    <ConfirmBox
+      role="dialog"
+      modal
+      asForm
+      title={
+        dialog === 'dispatch'
+          ? '派給誰？'
+          : dialog === 'restore'
+            ? '恢復這張查驗單？'
+            : '刪除這張查驗單？'
+      }
+      variant={dialog === 'delete' ? 'danger' : 'neutral'}
+      confirmLabel={
+        dialog === 'dispatch'
+          ? '確認派出'
+          : dialog === 'restore'
+            ? '確認恢復'
+            : '確認刪除'
+      }
+      busy={busy}
+      confirmDisabled={
+        dialog === 'dispatch' &&
+        !target &&
+        (!dispatchable.length || dispatchable.length > 50)
+      }
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    >
+      {dialog === 'dispatch' ? (
+        <label>
+          派給（必填）
+          <select
+            required
+            value={assignee}
+            onChange={(e) => setAssignee(e.target.value)}
+          >
+            <option value="">請選擇</option>
+            {members
+              .filter((m) => m.is_effectively_active && m.role_id !== 'viewer')
+              .map((m) => (
+                <option key={m.user_id} value={m.user_id}>
+                  {m.name_zh ?? m.username}
+                </option>
+              ))}
+          </select>
+        </label>
+      ) : dialog === 'restore' ? (
+        <p>恢復後回到作廢前的狀態，重新計入進度。</p>
+      ) : (
+        <p>紀錄：這張單沒有任何紀錄。刪除後無法復原，操作紀錄會保留。</p>
+      )}
+      {error && <Notice variant="error">{error}</Notice>}
+    </ConfirmBox>
+  )
+}
