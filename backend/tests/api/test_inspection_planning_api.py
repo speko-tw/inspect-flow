@@ -75,29 +75,25 @@ def _planning_world(db_session, make_client):
         name="API field inspector",
         permission_codes=["inspection_task.inspect"],
     )
+    # SHT-R44：以現行讀取碼描述角色，保留原本的查閱與查核層級。
     field_reader_role = create_role(
         None,
         name="API field planning reader",
-        permission_codes=["inspection_plan.read", "inspection_task.inspect"],
+        permission_codes=["inspection_task.read", "inspection_task.inspect"],
     )
     reader_role = create_role(
         None,
         name="API planning reader",
-        permission_codes=["inspection_plan.read"],
+        permission_codes=["inspection_task.read"],
     )
     manager_role = create_role(
         None,
         name="API planning manager",
         permission_codes=[
-            "inspection_plan.archive",
-            "inspection_plan.create",
-            "inspection_plan.manage",
-            "inspection_plan.read",
-            "inspection_plan.unarchive",
             "inspection_task.assign",
             "inspection_task.cancel",
             "inspection_task.create",
-            "inspection_task.delete_draft",
+            "inspection_task.delete",
             "inspection_task.dispatch",
             "inspection_task.inspect",
             "inspection_task.manage",
