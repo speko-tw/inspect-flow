@@ -21,10 +21,7 @@
     "id",
     "project_id"
   ],
-  "audit_page_keys": [
-    "items",
-    "next_cursor"
-  ],
+  "audit_page_keys": ["items", "next_cursor"],
   "operator_item_keys": [
     "actor_id",
     "actor_snapshot",
@@ -33,10 +30,7 @@
     "last_at",
     "username"
   ],
-  "operator_page_keys": [
-    "items",
-    "next_cursor"
-  ],
+  "operator_page_keys": ["items", "next_cursor"],
   "event_types": [
     "company.active_changed",
     "company.contacts_updated",

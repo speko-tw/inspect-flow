@@ -309,7 +309,7 @@ def test_zone_busy_retries_without_partial_write(
     if failures == 3:
         assert response.json()["error"]["code"] == "server.busy"
     assert db_session.scalar(
-        select(func.count()).select_from(ProjectZone).where(
-            ProjectZone.name == "DEMO retry"
-        )
+        select(func.count())
+        .select_from(ProjectZone)
+        .where(ProjectZone.name == "DEMO retry")
     ) == (1 if failures == 2 else 0)

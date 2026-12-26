@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.inspection_planning_task_views import _task_summaries
 from app.models import AuditLog, InspectionTask, ProjectZone
-from app.services.inspection_sheets_open import delete_batch, save_batch
 from app.services.inspection_planning_open import create_sheets
+from app.services.inspection_sheets_open import delete_batch, save_batch
 from app.services.planning_common import PlanningError
 from app.services.project_zones import (
     ZoneError,
@@ -248,9 +248,10 @@ def test_batches_reference_rules_and_events(session, operator, setup_open):
     identity = UUID(response["items"][0]["sheet"]["id"])
     save_batch(session, project, "DEMO next", batch_id=batch["id"])
     assert session.get(InspectionTask, identity).batch_id == batch["id"]
-    assert save_batch(
-        session, project, "DEMO next", batch_id=batch["id"]
-    )["name"] == "DEMO next"
+    assert (
+        save_batch(session, project, "DEMO next", batch_id=batch["id"])["name"]
+        == "DEMO next"
+    )
     with pytest.raises(PlanningError, match="inspection_batch.in_use"):
         delete_batch(session, project, batch["id"])
     unused = save_batch(session, project, "UNUSED")
