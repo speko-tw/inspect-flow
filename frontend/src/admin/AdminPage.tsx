@@ -59,8 +59,9 @@ const SuggestionRoutes = lazy(
   () => import('./templates/suggestions/SuggestionRoutes'),
 )
 const ProjectTemplatesPage = lazy(
-  () => import('./projects/ProjectTemplatesPage'),
+  () => import('./checklists/list/ChecklistLibraryPage'),
 )
+const ChecklistsPage = lazy(() => import('./checklists/list/ChecklistsPage'))
 const ProjectItemCreatePage = lazy(
   () => import('./projectItems/ProjectItemCreatePage'),
 )
@@ -227,7 +228,18 @@ const PROJECT_ROUTES = (
       path={nestedRoutePath(ROUTES.projectMemberEdit, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="checklists" />}
+      element={
+        <ProjectSectionPage section="checklists">
+          {(viewerPermissions, canApplyTemplates) => (
+            <AdminRouteSuspense>
+              <ChecklistsPage
+                viewerPermissions={viewerPermissions}
+                canApplyTemplates={canApplyTemplates}
+              />
+            </AdminRouteSuspense>
+          )}
+        </ProjectSectionPage>
+      }
       path={nestedRoutePath(ROUTES.projectItems, ROUTES.adminShell)}
     />
     <Route

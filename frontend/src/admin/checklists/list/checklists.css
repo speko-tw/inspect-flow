@@ -1,0 +1,62 @@
+.checklists-page {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.checklists-page h3,
+.checklists-help {
+  margin: 0;
+}
+
+.checklists-help {
+  color: var(--color-text-secondary);
+}
+
+.checklists-search {
+  display: grid;
+  gap: 8px;
+  max-width: 32rem;
+}
+
+.checklists-page summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.checklists-template-select {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+
+.checklists-template-select input {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+}
+
+.checklists-mobile-text {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  .checklists-desktop-text {
+    display: none;
+  }
+
+  .checklists-mobile-text {
+    display: inline;
+    color: var(--color-text-secondary);
+  }
+
+  .checklists-page td[data-card-area='note'],
+  .checklists-page td[data-card-area='meta'] {
+    text-align: start;
+  }
+}

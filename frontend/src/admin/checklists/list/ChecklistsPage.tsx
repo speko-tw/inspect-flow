@@ -1,0 +1,314 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+
+import {
+  BottomBar,
+  Button,
+  ChipFilter,
+  DataTable,
+  EmptyState,
+  Input,
+  NoBreak,
+  RowActions,
+} from '../../../components'
+import type { DataColumn } from '../../../components'
+import { checklistsApi, type ChecklistOut } from '../../../sheets'
+import { isForbidden } from '../../../http'
+import { ConfirmBox } from '../../../ui/ConfirmBox'
+import { Notice } from '../../../ui/Notice'
+import * as projectShell from '../../projectHome/ProjectSectionShell'
+import { loadChecklists, TYPE_LABELS, TYPE_OPTIONS } from './data'
+import './checklists.css'
+
+/** SHT-AC07：依預設系統整理檢查表，停用保留既有查驗紀錄。 */
+function ChecklistsContent({
+  viewerPermissions = [],
+  canApplyTemplates = false,
+}: {
+  viewerPermissions?: string[]
+  canApplyTemplates?: boolean
+}) {
+  const { projectId = '' } = useParams()
+  const navigate = useNavigate()
+  const lifecycle = projectShell.useProjectLifecycleState()
+  const canEdit =
+    lifecycle === 'ACTIVE' &&
+    viewerPermissions.includes('project_inspection_item.edit')
+  const [rows, setRows] = useState<ChecklistOut[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [denied, setDenied] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const [type, setType] = useState('all')
+  const [query, setQuery] = useState('')
+  const [target, setTarget] = useState<ChecklistOut | null>(null)
+  const [busy, setBusy] = useState(false)
+  const guard = useRef(false)
+  const [notice, setNotice] = useState('')
+  const [actionError, setActionError] = useState('')
+  const base = `/projects/${encodeURIComponent(projectId)}/checklists`
+
+  useEffect(() => {
+    let active = true
+    loadChecklists(projectId)
+      .then((items) => {
+        if (active) setRows(items)
+      })
+      .catch((caught: unknown) => {
+        if (!active) return
+        setDenied(isForbidden(caught))
+        setError('無法載入檢查表，請重新載入。')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [projectId, retry])
+
+  async function changeActive(row: ChecklistOut) {
+    if (!canEdit || guard.current) return
+    guard.current = true
+    setBusy(true)
+    setActionError('')
+    setNotice('')
+    try {
+      const updated = row.is_active
+        ? await checklistsApi.deactivate(projectId, row.id)
+        : await checklistsApi.activate(projectId, row.id)
+      setRows((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item)),
+      )
+      setTarget(null)
+      setNotice(`已${updated.is_active ? '恢復' : '停用'}「${row.title}」。`)
+    } catch {
+      setActionError('操作未成功，請重試。')
+    } finally {
+      guard.current = false
+      setBusy(false)
+    }
+  }
+
+  const matches = (row: ChecklistOut) =>
+    (type === 'all' || row.inspection_type === type) &&
+    row.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+  const activeRows = rows
+    .filter((row) => row.is_active && matches(row))
+    .sort((a, b) =>
+      (a.default_system?.name ?? '\uffff').localeCompare(
+        b.default_system?.name ?? '\uffff',
+        'zh-TW',
+      ),
+    )
+  const inactiveRows = rows.filter((row) => !row.is_active && matches(row))
+  const columns: DataColumn<ChecklistOut>[] = [
+    {
+      key: 'title',
+      label: '檢查表',
+      card: 'title',
+      render: (row) => (
+        <Link to={`${base}/${encodeURIComponent(row.id)}`}>{row.title}</Link>
+      ),
+    },
+    {
+      key: 'type',
+      label: '預設類型',
+      card: 'tags',
+      fit: true,
+      render: (row) =>
+        row.inspection_type ? TYPE_LABELS[row.inspection_type] : '請補類型',
+    },
+    {
+      key: 'system',
+      label: '預設系統',
+      card: 'hidden',
+      render: (row) =>
+        row.default_system?.name ?? <NoBreak>不限系統（通用）</NoBreak>,
+    },
+    {
+      key: 'points',
+      label: '檢查項目',
+      card: 'note',
+      numeric: true,
+      fit: true,
+      render: (row) => (
+        <>
+          <span className="checklists-desktop-text">{row.point_count} 項</span>
+          <span className="checklists-mobile-text">
+            {row.source ? '來自範本庫' : '本專案自建'}｜{row.point_count}{' '}
+            個檢查項目｜
+            {row.used_sheet_count === null
+              ? '使用張數未提供'
+              : `使用 ${row.used_sheet_count} 張`}
+          </span>
+        </>
+      ),
+    },
+    {
+      key: 'used',
+      label: '使用張數',
+      card: 'hidden',
+      numeric: true,
+      fit: true,
+      render: (row) =>
+        row.used_sheet_count === null
+          ? '未提供'
+          : `${row.used_sheet_count} 張`,
+    },
+    {
+      key: 'action',
+      label: '操作',
+      card: 'action',
+      fit: true,
+      render: (row) => (
+        <RowActions>
+          <Button
+            onClick={() => navigate(`${base}/${encodeURIComponent(row.id)}`)}
+          >
+            {canEdit ? '修改' : '查看'}
+          </Button>
+          {canEdit && (
+            <Button
+              disabled={busy}
+              variant={row.is_active ? 'danger' : 'secondary'}
+              aria-label={`${row.is_active ? '停用' : '恢復'}：${row.title}`}
+              onClick={() => {
+                setActionError('')
+                if (row.is_active) setTarget(row)
+                else void changeActive(row)
+              }}
+            >
+              {row.is_active ? '停用' : '恢復'}
+            </Button>
+          )}
+        </RowActions>
+      ),
+    },
+  ]
+
+  if (loading) return <EmptyState kind="loading" subject="檢查表" />
+  if (error)
+    return (
+      <EmptyState
+        kind={denied ? 'forbidden' : 'error'}
+        subject="檢查表"
+        description={error}
+        action={
+          denied
+            ? undefined
+            : {
+                label: '重新載入',
+                onClick: () => {
+                  setLoading(true)
+                  setError('')
+                  setRetry((value) => value + 1)
+                },
+              }
+        }
+      />
+    )
+
+  return (
+    <section className="checklists-page" aria-label="檢查表清單">
+      <p className="checklists-help">
+        檢查表可以重複使用。預設類型與系統只在開單時帶入，仍可修改。
+      </p>
+      {notice && <Notice>{notice}</Notice>}
+      {!target && actionError && (
+        <Notice variant="error">{actionError}</Notice>
+      )}
+      {target && (
+        <ConfirmBox
+          title={`停用「${target.title}」？`}
+          confirmLabel="停用檢查表"
+          busy={busy}
+          variant="danger"
+          onCancel={() => {
+            setTarget(null)
+            setActionError('')
+          }}
+          onConfirm={() => changeActive(target)}
+        >
+          <p>
+            目前使用張數：{target.used_sheet_count ?? '未提供'}。
+            停用後新的查驗單選不到它，既有紀錄不受影響，之後可以恢復。
+          </p>
+          {actionError && <Notice variant="error">{actionError}</Notice>}
+        </ConfirmBox>
+      )}
+      {rows.length === 0 ? (
+        <EmptyState
+          kind="empty"
+          subject="檢查表"
+          description="先從檢查表範本挑一份，或自己建立。"
+        />
+      ) : (
+        <>
+          <ChipFilter
+            label="類型"
+            options={TYPE_OPTIONS}
+            value={type}
+            onChange={setType}
+          />
+          <label className="checklists-search">
+            搜尋檢查表
+            <Input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+          <DataTable
+            label="使用中的檢查表"
+            rows={activeRows}
+            columns={columns}
+            rowKey={(row) => row.id}
+            groupHeader={(row, index) =>
+              index === 0 ||
+              row.default_system?.name !==
+                activeRows[index - 1].default_system?.name ? (
+                <h3>{row.default_system?.name ?? '不限系統（通用）'}</h3>
+              ) : null
+            }
+            emptyState={
+              <EmptyState kind="filtered" subject="使用中的檢查表" />
+            }
+          />
+          {inactiveRows.length > 0 && (
+            <details>
+              <summary>已停用（{inactiveRows.length} 份）</summary>
+              <DataTable
+                label="已停用的檢查表"
+                rows={inactiveRows}
+                columns={columns}
+                rowKey={(row) => row.id}
+              />
+            </details>
+          )}
+        </>
+      )}
+      {canEdit && (
+        <BottomBar aria-label="新增檢查表">
+          <Button onClick={() => navigate(`${base}/new`)}>自己建立</Button>
+          {canApplyTemplates && (
+            <Button
+              variant="primary"
+              onClick={() => navigate(`${base}/library`)}
+            >
+              從範本挑
+            </Button>
+          )}
+        </BottomBar>
+      )}
+    </section>
+  )
+}
+
+/** 專案切換時重建頁面狀態，避免上個專案的資料與確認框殘留。 */
+export default function ChecklistsPage(
+  props: Parameters<typeof ChecklistsContent>[0],
+) {
+  const { projectId } = useParams()
+  return <ChecklistsContent key={projectId} {...props} />
+}
