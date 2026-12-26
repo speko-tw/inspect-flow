@@ -290,14 +290,14 @@ describe('project home', () => {
 
     await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
     fireEvent.click(screen.getByRole('link', { name: '查驗單' }))
-    await screen.findByRole('heading', { name: '進度' })
+    await screen.findByRole('heading', { name: '查驗單' })
     fireEvent.click(screen.getByRole('link', { name: '成員' }))
 
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: '成員' })).toBeVisible(),
     )
-    // 首頁 1 次、查驗單頁自己再取 1 次（進度頁用摘要判斷草稿權限）、成員頁 1 次。
-    expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(3)
+    // 首頁 1 次、成員頁 1 次；新的查驗單清單由區段殼帶權限，不再自己取摘要。
+    expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(2)
   })
 
   it('clears the summary after leaving and returning to a project route', async () => {
@@ -394,12 +394,11 @@ describe('project home', () => {
     vi.setSystemTime(new Date(30_001))
     fireEvent.click(screen.getByRole('link', { name: '查驗單' }))
 
-    expect(await screen.findByRole('heading', { name: '進度' })).toBeVisible()
-    // 過期後區段殼重取 1 次；查驗單頁（進度頁）另用摘要判斷草稿權限。
-    // 進度頁的讀取在標題顯示後的 effect 才送出，必須等它發生再計次。
-    await waitFor(() =>
-      expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(3),
-    )
+    expect(
+      await screen.findByRole('heading', { name: '查驗單' }),
+    ).toBeVisible()
+    // 過期後區段殼重取 1 次；查驗單清單沿用區段殼的權限，不另取摘要。
+    expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(2)
   })
 
   it('retries after a failed home summary instead of reusing the failure', async () => {
