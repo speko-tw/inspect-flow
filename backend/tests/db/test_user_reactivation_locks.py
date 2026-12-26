@@ -163,6 +163,8 @@ def test_reactivation_and_report_completion_use_one_lock_order(
         event.remove(engine, "before_cursor_execute", before)
         event.remove(engine, "after_cursor_execute", after)
     with Session(engine) as verify:
-        assert verify.get(User, target_id).is_active
-        assert verify.get(InspectionTask, task_id).assignee_id is None
-        assert verify.get(InspectionTask, task_id).status == "PENDING"
+        restored = verify.get(User, target_id)
+        saved = verify.get(InspectionTask, task_id)
+        assert restored is not None and restored.is_active
+        assert saved is not None and saved.assignee_id is None
+        assert saved.status == "PENDING"
