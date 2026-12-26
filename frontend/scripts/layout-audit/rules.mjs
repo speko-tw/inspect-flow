@@ -592,7 +592,8 @@ export function auditInPage(config) {
   // 1. 元件標了 data-audit-single 的欄位與標籤（DataTable 的 fit 欄、Tag、
   //    Badge）不論字數，折成 2 行以上就違規；
   // 2. 沒標記的文字：表格儲存格內 ≤ 16 字折 2 行以上、任何 ≤ 40 字折 3 行
-  //    以上也違規。名稱、位置這類長文字超過 40 字不在此限。
+  //    以上也違規。名稱、位置這類長文字超過 40 字不在此限；標了 `.card-name`、
+  //    `.item-name` 或 `data-audit-name` 的名稱不論字數都不在此限。
   {
     const reported = new Set()
     for (const run of textRuns(document.body)) {
@@ -603,6 +604,13 @@ export function auditInPage(config) {
       if (text.length === 0) continue
       const single = run.host.closest('[data-audit-single]')
       if (!single && text.length > 40) continue
+      // 名稱（卡片名稱、列表主要名稱）是使用者自己取的長字串，18／16px 粗體
+      // 在 375 寬折成 3 行是自然換行，不是被擠壓的短句（#1305）。
+      if (
+        !single &&
+        run.host.closest('.card-name, .item-name, [data-audit-name]')
+      )
+        continue
       const cell = run.host.closest('td, th')
       const inTableCell =
         cell && getComputedStyle(cell).display === 'table-cell'

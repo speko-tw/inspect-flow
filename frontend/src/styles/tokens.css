@@ -84,6 +84,8 @@
   --font-size-h2: 1.25rem;
   --font-size-h2-mobile: 1.125rem;
   --font-size-h3: 1rem;
+  /* 名稱 18（卡片主要名稱）；表格內的名稱用 h3／內文的 16。 */
+  --font-size-name: 1.125rem;
   --font-size-micro: 0.78125rem;
   --font-size-kpi: 1.75rem;
   --control-input-height: 44px;
