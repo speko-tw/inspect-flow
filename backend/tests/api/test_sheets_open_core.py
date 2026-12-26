@@ -22,6 +22,42 @@ def _request(world):
     }
 
 
+@pytest.mark.parametrize("level", ["row", "location", "system"])
+@pytest.mark.parametrize(
+    "field", ["status", "plan_id", "row_version", "completed_by"]
+)
+def test_open_rejects_unknown_nested_fields_without_creating_sheets(
+    db_session, make_client, level, field
+):
+    """SHT-R20：各層白名單都拒絕額外欄位，失敗不得留單或冪等列。"""
+    from sqlalchemy import func, select
+
+    from app.models import IdempotencyRequest, InspectionTask
+
+    world = _planning_world(db_session, make_client)
+    body = _request(world)
+    row = body["rows"][0]
+    target = {
+        "row": row,
+        "location": row["locations"][0],
+        "system": row["system"],
+    }[level]
+    target[field] = "COMPLETED"
+    response = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        json=body,
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "request.validation_failed"
+    assert response.json()["error"]["fields"] == [
+        {"path": "/rows", "code": "field.invalid"}
+    ]
+    assert db_session.scalar(select(func.count(InspectionTask.id))) == 0
+    assert db_session.scalar(select(func.count(IdempotencyRequest.id))) == 0
+
+
 def test_http_open_replays_original_response(db_session, make_client):
     """成功201、同內容200及不同內容409都走真實路由。"""
     world = _planning_world(db_session, make_client)

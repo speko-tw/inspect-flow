@@ -651,7 +651,7 @@ def test_complete_and_result_write_serialize_in_both_orders(
     first,
     capsys,
 ):
-    """CMV-AC32：持有實際 Plan 鎖後才啟動競爭 HTTP 請求。"""
+    """CMV-AC32：持有實際 Task 鎖後才啟動競爭 HTTP 請求。"""
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
@@ -676,7 +676,7 @@ def test_complete_and_result_write_serialize_in_both_orders(
                 )
                 or (
                     conn.dialect.name == "postgresql"
-                    and statement.startswith("SELECT inspection_plans.")
+                    and statement.startswith("SELECT inspection_tasks.")
                     and "FOR UPDATE" in statement
                 )
             )
@@ -687,9 +687,9 @@ def test_complete_and_result_write_serialize_in_both_orders(
 
     def after(conn, _cursor, statement, _params, _context, _many):
         locked = (
-            statement.startswith("UPDATE inspection_plans SET id=")
+            statement.startswith("UPDATE inspection_tasks SET updated_at=")
             if conn.dialect.name == "sqlite"
-            else statement.startswith("SELECT inspection_plans.")
+            else statement.startswith("SELECT inspection_tasks.")
             and "FOR UPDATE" in statement
         )
         if not holder and locked:
@@ -713,8 +713,8 @@ def test_complete_and_result_write_serialize_in_both_orders(
             client=world["field_two"],
         )
 
-    def confirm_plan_lock_wait(engine):
-        """CMV-AC32：確認 PG 等待者卡在持有者的 Plan 列鎖。"""
+    def confirm_task_lock_wait(engine):
+        """CMV-AC32：確認 PG 等待者卡在持有者的 Task 列鎖。"""
         from time import monotonic
 
         from sqlalchemy import text
@@ -738,17 +738,17 @@ def test_complete_and_result_write_serialize_in_both_orders(
                     observed is not None
                     and observed.wait_event_type == "Lock"
                     and backend_pids["holder"] in observed.blockers
-                    and "FROM inspection_plans" in observed.query
+                    and "FROM inspection_tasks" in observed.query
                     and "FOR UPDATE" in observed.query
                 ):
                     with capsys.disabled():
                         print(
-                            f"CMV-AC32 {first}: PostgreSQL Plan lock verified",
+                            f"CMV-AC32 {first}: PostgreSQL Task lock verified",
                             flush=True,
                         )
                     return
                 release.wait(0.01)
-        raise AssertionError(f"no PostgreSQL Plan lock wait: {observed}")
+        raise AssertionError(f"no PostgreSQL Task lock wait: {observed}")
 
     engine = get_engine()
     event.listen(engine, "before_cursor_execute", before)
@@ -769,7 +769,7 @@ def test_complete_and_result_write_serialize_in_both_orders(
             try:
                 assert competing.wait(timeout=10), "未觀察到競爭 SQL"
                 if engine.dialect.name == "postgresql":
-                    confirm_plan_lock_wait(engine)
+                    confirm_task_lock_wait(engine)
             finally:
                 release.set()
             leading = lead.result(timeout=15)

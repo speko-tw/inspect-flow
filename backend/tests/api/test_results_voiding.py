@@ -14,6 +14,7 @@ from app.models import (
     TaskSnapshotPoint,
 )
 from tests.api.test_completion_validation import (
+    _check,
     _complete,
     _member_id,
     _ready,
@@ -163,6 +164,91 @@ def test_completed_source_change_preserves_results_photos_and_identity(
     )
     assert history.status_code == 200, history.text
     assert history.json()["items"] == []
+
+
+def test_changed_item_must_be_refilled_before_completion(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    """SHT-R48：X 作廢、Y 保留，缺項擋完成，補填後才能完成。"""
+    w = _result_world(db_session, make_client, multiple_items=True)
+    _ready(w, monkeypatch, tmp_path)
+    _, other_snapshot = next(
+        (item, snapshot)
+        for item, snapshot in w["task_items"]
+        if item.id != w["task_item"].id
+    )
+    other_points = list(
+        db_session.scalars(
+            select(TaskSnapshotPoint).where(
+                TaskSnapshotPoint.snapshot_id == other_snapshot.id
+            )
+        )
+    )
+    assert other_points
+    for point in other_points:
+        saved = _put(
+            w,
+            {"outcome": "NA", "na_reason": "未施作"},
+            point_id=point.source_point_id,
+        )
+        assert saved.status_code == 201, saved.text
+    assert _check(w).json()["ready"] is True
+    unchanged_ids = {point.source_point_id for point in other_points}
+    before = {
+        result.id: (result.revision, result.updated_at, result.voided_at)
+        for result in db_session.scalars(select(InspectionResult))
+        if result.source_point_id in unchanged_ids
+    }
+    changed = _change(w)
+    assert changed.status_code == 200, changed.text
+    db_session.expire_all()
+    results = list(db_session.scalars(select(InspectionResult)))
+    changed_ids = {point.source_point_id for point in w["points"]}
+    assert all(
+        result.voided_at is not None
+        and result.void_reason == "STANDARD_CHANGED"
+        for result in results
+        if result.source_point_id in changed_ids
+    )
+    assert {
+        result.id: (result.revision, result.updated_at, result.voided_at)
+        for result in results
+        if result.source_point_id in unchanged_ids
+    } == before
+    checked = _check(w)
+    assert checked.status_code == 200, checked.text
+    problems = checked.json()["problems"]
+    assert {row["point_id"] for row in problems} == {
+        str(identity) for identity in changed_ids
+    }
+    assert {row["kind"] for row in problems} == {"result_missing"}
+    # SHT 完成契約：缺項回 409；422 僅用於請求格式或欄位驗證。
+    blocked = _complete(w)
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["error"] == {
+        "code": "inspection_task.items_incomplete",
+        "details": {"problems": problems},
+    }
+    for identity in changed_ids:
+        saved = _put(
+            w,
+            {"outcome": "NA", "na_reason": "重新查核不適用"},
+            point_id=identity,
+        )
+        assert saved.status_code == 201, saved.text
+    assert _check(w).json()["ready"] is True
+    completed = _complete(w)
+    assert completed.status_code == 200, completed.text
+    db_session.expire_all()
+    assert (
+        db_session.get(InspectionTask, UUID(w["task_id"])).status
+        == "COMPLETED"
+    )
+    assert {
+        result.id: (result.revision, result.updated_at, result.voided_at)
+        for result in db_session.scalars(select(InspectionResult))
+        if result.source_point_id in unchanged_ids
+    } == before
 
 
 @pytest.mark.parametrize("kind", ["none", "result", "photo"])
