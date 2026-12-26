@@ -183,7 +183,7 @@ export function SheetDetailTabs({
           },
           {
             id: 'deficiencies',
-            label: '缺失與處置',
+            label: `缺失與處置（${sheet.deficiency.total}）`,
             panelId: 'sheet-deficiencies',
           },
           { id: 'log', label: '紀錄', panelId: 'sheet-log' },
@@ -224,9 +224,12 @@ export function SheetDetailTabs({
         )}
         {tab === 'photos' && (
           <>
+            <p className="sheet-photo-tab-help">
+              同一張照片可涵蓋多項，整體照片不計入需求。
+            </p>
             {!replacement && !captionPhoto && (
               <EvidenceSection
-                compact
+                compact={photoCount !== 0}
                 taskId={id}
                 status={sheet.status === 'DRAFT' ? 'PENDING' : sheet.status}
                 projectName={sheet.project_name}

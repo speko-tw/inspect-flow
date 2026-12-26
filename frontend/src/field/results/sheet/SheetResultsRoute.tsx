@@ -21,6 +21,7 @@ import type { CaptureSource, FieldPhoto } from '../../evidence/types'
 import { useUploadCounts } from '../../uploadQueue/UploadQueueProvider'
 import { findFirstErrorField } from '../errorFocus'
 import {
+  answerErrors,
   answerFrom,
   completionBody,
   remaining,
@@ -108,6 +109,10 @@ function SheetWork({
   const value = point
     ? (edits[point.point_id]?.value ?? answerFrom(point))
     : null
+  // R60 允許半填草稿；回到該項時提示必填，不改變暫存條件。
+  const localDraftErrors =
+    point?.draft && value ? answerErrors(point, value, sheet) : {}
+  const pointErrors = { ...localDraftErrors, ...errors }
   const groupId = groups.find((g) =>
     g.points.some((p) => p.point_id === pointId),
   )?.item_id
@@ -538,7 +543,7 @@ function SheetWork({
                     </nav>
                   }
                   value={value}
-                  errors={errors}
+                  errors={pointErrors}
                   onChange={(next) => {
                     skipErrorFocus.current = true
                     flow.update(point.point_id, next)
@@ -627,7 +632,6 @@ function SheetWork({
             conflict={conflict}
             confirming={confirming}
             pending={pending}
-            ready={Boolean(check?.ready)}
             notice={notice}
             saveLeave={saveLeave}
             finish={review ? requestFinish : finishPath}

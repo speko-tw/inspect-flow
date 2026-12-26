@@ -188,7 +188,12 @@ export default function StartAction({
     }
   }
 
-  const actionLabel = task.status === 'PENDING' ? '開始填寫' : '繼續填寫'
+  const remaining = Math.max(
+    0,
+    task.progress.point_count - task.progress.complete_count,
+  )
+  const actionLabel =
+    task.status === 'PENDING' ? '開始填寫' : `繼續填寫（還剩 ${remaining} 項）`
   const action = (
     <Button
       ref={trigger}

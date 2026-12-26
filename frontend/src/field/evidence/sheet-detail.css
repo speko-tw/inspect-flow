@@ -97,6 +97,14 @@
 .sheet-detail-tabs {
   min-width: 0;
 }
+.sheet-detail-tabs .field-section-head > div > div > p {
+  display: none;
+}
+.sheet-photo-tab-help {
+  margin-block: 0.5rem;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
 .sheet-detail-tabs section {
   min-width: 0;
 }

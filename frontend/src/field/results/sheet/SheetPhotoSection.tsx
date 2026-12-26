@@ -46,18 +46,19 @@ export function SheetPhotoSection({
 }) {
   return (
     <section className="sheet-photo-first" aria-label="項目照片">
-      <h3>先拍照</h3>
-      <p>
-        {keepTogether(
-          value.outcome === 'NA'
-            ? '不適用的項目不用拍照'
-            : `至少 ${Math.max(1, point.min_photos)} 張，本項還差 ${Math.max(
-                0,
-                Math.max(1, point.min_photos) - point.photo_count,
-              )} 張。`,
+      <p className="sheet-photo-prompt">
+        <strong>先拍照：</strong>
+        {value.outcome === 'NA' ? (
+          '不適用的項目不用拍照。'
+        ) : (
+          <>
+            {keepTogether(`至少 ${Math.max(1, point.min_photos)} 張`)}
+            ，可共用， 其他稍後補。
+            {point.photo_count < Math.max(1, point.min_photos) &&
+              `本項還差 ${Math.max(1, point.min_photos) - point.photo_count} 張。`}
+          </>
         )}
       </p>
-      <p>同一張照片可涵蓋多項，其他資料可晚點補。</p>
       <div className="sheet-choice-row">
         <Button
           disabled={!capture || !groupId || !editable || saving}

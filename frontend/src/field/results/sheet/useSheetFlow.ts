@@ -35,6 +35,7 @@ export function useSheetFlow(id: string, ownerId: string) {
   const alive = useRef(true)
   const busy = useRef(false)
   const photoReloadPending = useRef(false)
+  const photoReloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -64,9 +65,17 @@ export function useSheetFlow(id: string, ownerId: string) {
       photoReloadPending.current = true
       return
     }
-    void reload().catch(() => {
-      // 照片已送達，保留目前快照；下一次操作仍會重讀伺服器。
-    })
+    if (photoReloadTimer.current) clearTimeout(photoReloadTimer.current)
+    photoReloadTimer.current = setTimeout(() => {
+      photoReloadTimer.current = null
+      if (busy.current) {
+        photoReloadPending.current = true
+        return
+      }
+      void reload().catch(() => {
+        // 照片已送達，保留快照；下一次操作仍會重讀伺服器。
+      })
+    }, 100)
   }, [reload])
 
   useEffect(() => {
@@ -86,6 +95,8 @@ export function useSheetFlow(id: string, ownerId: string) {
     return () => {
       alive.current = false
       request.current++
+      if (photoReloadTimer.current) clearTimeout(photoReloadTimer.current)
+      photoReloadTimer.current = null
     }
   }, [reload])
 

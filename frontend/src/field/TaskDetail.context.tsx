@@ -26,7 +26,6 @@ export function SheetContext({
       {task.location_text && (
         <InfoRow label="位置補充" value={task.location_text} />
       )}
-      <InfoRow label="系統" value={task.system.name} />
       {details.intake?.storage_location && (
         <InfoRow label="存放位置" value={details.intake.storage_location} />
       )}
@@ -113,10 +112,11 @@ export function SheetPoints({
                 </strong>
                 <PointStatus point={point} />
               </div>
-              <p className={styles.pointMeta}>
-                標準：
-                {keepTogether(pointStandard(point))}
-              </p>
+              {(point.numeric_standard || point.text_standard?.text) && (
+                <p className={styles.pointMeta}>
+                  標準：{keepTogether(pointStandard(point))}
+                </p>
+              )}
               {point.instruction && (
                 <p className={styles.pointMeta}>說明：{point.instruction}</p>
               )}

@@ -15,6 +15,7 @@ import {
   SheetsApiError,
   type FieldSheetDetail,
   type DraftOut,
+  type SheetPoint,
 } from '../../../sheets'
 import * as authApi from '../../../auth/api'
 import { currentUserFixture } from '../../../testing/contractFixtures'
@@ -217,6 +218,16 @@ describe('T32 現場逐項流程', () => {
       expect(input).toHaveValue('20')
     },
   )
+  it('連續照片通知合併成一次背景重讀', async () => {
+    mount()
+    await screen.findByRole('heading', { name: '示範長度' })
+    const get = vi.mocked(fieldApi.get)
+
+    fireEvent.click(screen.getByRole('button', { name: '模擬照片傳完' }))
+    fireEvent.click(screen.getByRole('button', { name: '模擬照片傳完' }))
+
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+  })
   it('離開前最後一次重讀期間再輸入，也不會離開或遺失', async () => {
     const gate = deferred()
     const get = vi.mocked(fieldApi.get)
@@ -287,6 +298,7 @@ describe('T32 現場逐項流程', () => {
     expect(screen.getByRole('textbox', { name: /不符合說明/ })).toHaveValue(
       '稍後補嚴重度',
     )
+    expect(await screen.findByText('請選擇嚴重度。')).toBeVisible()
   })
   it('SHT-AC71：有照片未傳完時不顯示已暫存，傳完才更新', async () => {
     state.counts.uploading = 2
@@ -372,6 +384,197 @@ describe('T32 現場逐項流程', () => {
     expect(
       await screen.findByText('答案已儲存，還要補：嚴重度'),
     ).toBeInTheDocument()
+  })
+  it('半填草稿顯示本地欄位錯誤，修正後自動清除', async () => {
+    snapshot.points[0]!.draft = draft()
+    mount('/sheets/sheet-1/fill/point-1')
+
+    expect(await screen.findByText('請選擇嚴重度。')).toBeVisible()
+    const severity = screen.getByRole('radio', { name: '一般' })
+    fireEvent.click(severity)
+
+    expect(screen.queryByText('請選擇嚴重度。')).toBeNull()
+    expect(severity).toBeChecked()
+    expect(snapshot.points[0]!.draft?.severity).toBeNull()
+  })
+  it('伺服器欄位錯誤優先於本地草稿提示', async () => {
+    snapshot.points[0]!.draft = draft()
+    const serverError = new SheetsApiError(422)
+    serverError.fields = [
+      { path: '/severity', code: 'inspection_result.severity_invalid' },
+    ]
+    vi.spyOn(draftsApi, 'put').mockRejectedValue(serverError)
+    mount('/sheets/sheet-1/fill/point-1')
+
+    expect(await screen.findByText('請選擇嚴重度。')).toBeVisible()
+    fireEvent.change(screen.getByRole('textbox', { name: /不符合說明/ }), {
+      target: { value: '補充說明' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '暫存離開' }))
+
+    expect(
+      await screen.findByText('欄位內容不符合規則，請檢查後再試。'),
+    ).toBeVisible()
+    expect(screen.queryByText('請選擇嚴重度。')).toBeNull()
+  })
+  it('起訖倒置草稿在開始時間欄顯示本地錯誤', async () => {
+    const start: SheetPoint = {
+      ...point,
+      point_id: 'start-point',
+      title: '開始時間',
+      measurement_fields: [
+        {
+          field_id: 'start',
+          name: '開始時間',
+          field_type: 'datetime',
+          unit: null,
+          required: true,
+          time_role: 'START',
+        },
+      ],
+      draft: {
+        ...draft('PASS'),
+        point_id: 'start-point',
+        outcome: 'PASS',
+        comment: null,
+        measurements: [{ field_id: 'start', value: '2026-12-26T10:00' }],
+      },
+    }
+    const end: SheetPoint = {
+      ...point,
+      point_id: 'end-point',
+      sequence: 2,
+      title: '結束時間',
+      measurement_fields: [
+        {
+          field_id: 'end',
+          name: '結束時間',
+          field_type: 'datetime',
+          unit: null,
+          required: true,
+          time_role: 'END',
+        },
+      ],
+      result: {
+        ...resultFor(''),
+        point_id: 'end-point',
+        measurements: [{ field_id: 'end', value: '2026-12-25T10:00' }],
+      } as SheetPoint['result'],
+    }
+    snapshot.points = [start, end]
+    snapshot.progress = {
+      ...snapshot.progress,
+      point_count: 2,
+      complete_count: 1,
+      judged_count: 2,
+      draft_count: 1,
+    }
+    mount('/sheets/sheet-1/fill/start-point')
+
+    expect(
+      await screen.findByText('結束不得早於開始，請核對整張單的日期與時間。'),
+    ).toBeVisible()
+  })
+  it('逐項切換控制在備註之後', async () => {
+    mount()
+
+    const comment = await screen.findByRole('textbox', {
+      name: '備註（選填）',
+    })
+    const navigation = screen.getByRole('navigation', { name: '逐項切換' })
+    expect(
+      comment.compareDocumentPosition(navigation) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+  it('照片需求夠時不提示還差零張', async () => {
+    snapshot.points[0]!.photo_count = 1
+    mount()
+
+    expect(await screen.findByText(/先拍照：/)).toBeInTheDocument()
+    expect(screen.queryByText(/還差 0 張/)).not.toBeInTheDocument()
+  })
+  it('已填齊的檢視項目使用文字操作', async () => {
+    snapshot.points = [{ ...point, photo_count: 1, result: resultFor('10') }]
+    snapshot.progress = {
+      ...snapshot.progress,
+      point_count: 1,
+      complete_count: 1,
+    }
+    vi.mocked(resultsApi.completionCheck).mockResolvedValue({
+      ready: true,
+      problems: [],
+      summary: {
+        point_count: 1,
+        answered_count: 1,
+        pass_count: 1,
+        fail_count: 0,
+        na_count: 0,
+      },
+    })
+    mount('/sheets/sheet-1/review')
+
+    const view = await screen.findByRole('button', {
+      name: '檢視：示範長度',
+    })
+    expect(view).toHaveClass(/text/)
+  })
+  it('完成前檢視統計已選不符合並另標未填齊項目', async () => {
+    snapshot.points[0]!.draft = draft()
+    snapshot.progress = { ...snapshot.progress, point_count: 2 }
+    vi.mocked(resultsApi.completionCheck).mockResolvedValue({
+      ready: false,
+      problems: [
+        { kind: 'draft_pending', item_id: 'item-1', point_id: 'point-1' },
+      ],
+      summary: {
+        point_count: 2,
+        answered_count: 0,
+        pass_count: 0,
+        fail_count: 0,
+        na_count: 0,
+      },
+    })
+    mount('/sheets/sheet-1/review')
+
+    expect(await screen.findByText('不符合 1')).toBeInTheDocument()
+    expect(screen.getByText('還沒填齊 2')).toBeInTheDocument()
+    expect(screen.getByText('答案已儲存，還要補：嚴重度')).toBeInTheDocument()
+  })
+  it('空答案草稿覆蓋舊 FAIL 結果，摘要不沿用舊判定', async () => {
+    snapshot.points = [
+      {
+        ...snapshot.points[0]!,
+        result: {
+          ...resultFor('10'),
+          outcome: 'FAIL',
+          severity: 'MODERATE',
+        },
+        draft: { ...draft(null), outcome: null },
+      },
+    ]
+    snapshot.progress = {
+      ...snapshot.progress,
+      point_count: 1,
+      complete_count: 0,
+    }
+    vi.mocked(resultsApi.completionCheck).mockResolvedValue({
+      ready: false,
+      problems: [
+        { kind: 'draft_pending', item_id: 'item-1', point_id: 'point-1' },
+      ],
+      summary: {
+        point_count: 1,
+        answered_count: 0,
+        pass_count: 0,
+        fail_count: 0,
+        na_count: 0,
+      },
+    })
+    mount('/sheets/sheet-1/review')
+
+    expect(await screen.findByText('不符合 0')).toBeInTheDocument()
+    expect(screen.getByText('還沒填齊 1')).toBeInTheDocument()
   })
   it('清單可只看不符合，整體照片使用既有拍照流程與正確歸屬', async () => {
     snapshot.points[0]!.result = {
@@ -613,9 +816,15 @@ describe('T32 現場逐項流程', () => {
     mount('/sheets/sheet-1/review')
     await screen.findByRole('heading', { name: '完成前，先看一眼' })
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '確認完成' })).toBeEnabled(),
+      expect(
+        screen.getByRole('button', {
+          name: '完成查驗（還剩 0 項）',
+        }),
+      ).toBeEnabled(),
     )
-    fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
+    fireEvent.click(
+      screen.getByRole('button', { name: '完成查驗（還剩 0 項）' }),
+    )
     expect(screen.getByRole('button', { name: '取消' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '確認完成查驗' }))
     await screen.findByText('還有項目沒有填齊，請依完成前檢視補齊。')
@@ -642,6 +851,11 @@ describe('T32 現場逐項流程', () => {
     )
   })
   it('SHT-AC67/69：實際檢查日與外部代登送到完成端點', async () => {
+    snapshot.points[0]!.result = resultFor('10')
+    snapshot.points[1]!.result = {
+      ...resultFor('10'),
+      point_id: 'point-2',
+    }
     snapshot.progress.complete_count = 2
     vi.mocked(resultsApi.completionCheck).mockResolvedValue({
       ready: true,
@@ -671,7 +885,9 @@ describe('T32 現場逐項流程', () => {
       target: { value: 'DEMO 檢查人' },
     })
     await screen.findByText('符合 2')
-    fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
+    fireEvent.click(
+      screen.getByRole('button', { name: '完成查驗（還剩 0 項）' }),
+    )
     fireEvent.click(
       await screen.findByRole('button', { name: '確認完成查驗' }),
     )
@@ -739,6 +955,11 @@ describe('整合審查回歸', () => {
 })
 
 it('完成回應遺失時重讀已完成狀態，不重送完成', async () => {
+  snapshot.points[0]!.result = resultFor('10')
+  snapshot.points[1]!.result = {
+    ...resultFor('10'),
+    point_id: 'point-2',
+  }
   snapshot.progress.complete_count = 2
   vi.mocked(resultsApi.completionCheck).mockResolvedValue({
     ready: true,
@@ -759,7 +980,11 @@ it('完成回應遺失時重讀已完成狀態，不重送完成', async () => {
     })
   const router = mount('/sheets/sheet-1/review')
   await screen.findByText('符合 2')
-  fireEvent.click(await screen.findByRole('button', { name: '確認完成' }))
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: '完成查驗（還剩 0 項）',
+    }),
+  )
   fireEvent.click(await screen.findByRole('button', { name: '確認完成查驗' }))
   await waitFor(() => expect(router.state.location.pathname).toBe('/sheets'))
   expect(complete).toHaveBeenCalledTimes(1)

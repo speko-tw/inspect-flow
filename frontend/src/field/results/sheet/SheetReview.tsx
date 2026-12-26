@@ -74,6 +74,14 @@ export function SheetReview({
   const outside = sheet.points.filter((point) =>
     outsideStandard(point, answerFrom(point)),
   )
+  const selected = sheet.points.reduce(
+    (counts, point) => {
+      const outcome = (point.draft ?? point.result)?.outcome
+      if (outcome) counts[outcome] += 1
+      return counts
+    },
+    { PASS: 0, FAIL: 0, NA: 0 },
+  )
   const choice =
     value.actual_inspector_identity_type === 'EXTERNAL'
       ? EXTERNAL_CHOICE
@@ -99,11 +107,11 @@ export function SheetReview({
     <section aria-label="完成前檢視" className="sheet-review">
       <h2>完成前，先看一眼</h2>
       {check && (
-        <p className="sheet-review-counts" aria-live="polite">
-          <span>符合 {check.summary.pass_count}</span>
-          <span>不符合 {check.summary.fail_count}</span>
-          <span>不適用 {check.summary.na_count}</span>
-          <span>未填 {remaining(sheet)}</span>
+        <p className="sheet-review-counts">
+          <span>符合 {selected.PASS}</span>
+          <span>不符合 {selected.FAIL}</span>
+          <span>不適用 {selected.NA}</span>
+          <span>還沒填齊 {remaining(sheet)}</span>
         </p>
       )}
       <p className="sheet-review-copy">
@@ -152,24 +160,35 @@ export function SheetReview({
                       </p>
                     )}
                   </div>
-                  <Button
-                    disabled={disabled}
-                    onClick={() => {
-                      const problem = problems[0]
-                      const index = point.measurement_fields.findIndex(
-                        (f) => f.field_id === problem?.measurement_field_id,
-                      )
-                      open(
-                        point.point_id,
-                        index >= 0
-                          ? `/measurements/${index}/value`
-                          : undefined,
-                      )
-                    }}
-                    aria-label={`檢視：${point.title}`}
-                  >
-                    {point.result || point.draft ? '看這項' : '去填'}
-                  </Button>
+                  {problems.length > 0 || point.draft ? (
+                    <Button
+                      disabled={disabled}
+                      onClick={() => {
+                        const problem = problems[0]
+                        const index = point.measurement_fields.findIndex(
+                          (f) => f.field_id === problem?.measurement_field_id,
+                        )
+                        open(
+                          point.point_id,
+                          index >= 0
+                            ? `/measurements/${index}/value`
+                            : undefined,
+                        )
+                      }}
+                      aria-label={`前往填寫：${point.title}`}
+                    >
+                      去填
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="text"
+                      disabled={disabled}
+                      onClick={() => open(point.point_id)}
+                      aria-label={`檢視：${point.title}`}
+                    >
+                      看這項
+                    </Button>
+                  )}
                 </li>
               )
             })}

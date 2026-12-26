@@ -77,7 +77,9 @@ describe('SHT-AC97 直接進入第一個沒填齊的項目', () => {
   it('空白分項名稱仍有可讀的主按鈕名稱', () => {
     mountField(<StartAction task={detail({ name: '' })} />)
     expect(
-      screen.getByRole('button', { name: '未命名查驗單：繼續填寫' }),
+      screen.getByRole('button', {
+        name: '未命名查驗單：繼續填寫（還剩 3 項）',
+      }),
     ).toBeInTheDocument()
   })
 

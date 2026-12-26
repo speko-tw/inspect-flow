@@ -86,6 +86,17 @@ describe('T32 輸入與規則', () => {
       { field_id: 'length', value: '200' },
     ])
   })
+  it('本地先標出格式錯誤的數字實測值', () => {
+    const value = {
+      ...answerFrom(point),
+      outcome: 'PASS' as const,
+      measurements: { length: '12 mm' },
+    }
+
+    expect(answerErrors(point, value, sheet)).toEqual({
+      '/measurements/0/value': 'field.invalid',
+    })
+  })
   it.each([
     ['<=', '200', false],
     ['<=', '250', true],

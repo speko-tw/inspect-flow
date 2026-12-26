@@ -9,7 +9,6 @@ export function SheetFlowActions({
   conflict,
   confirming,
   pending,
-  ready,
   notice,
   saveLeave,
   finish,
@@ -20,55 +19,35 @@ export function SheetFlowActions({
   conflict: boolean
   confirming: boolean
   pending: number
-  ready: boolean
   notice: string
   saveLeave: () => void
   finish: () => void
 }) {
-  const incomplete = left > 0 || (review && !ready)
   const disabled = saving || conflict || confirming
   const save = (
-    <Button
-      disabled={disabled}
-      variant={incomplete ? 'primary' : 'secondary'}
-      onClick={saveLeave}
-    >
+    <Button disabled={disabled} variant="secondary" onClick={saveLeave}>
       暫存離開
     </Button>
   )
   const complete = (
     <Button
       disabled={disabled || (review && pending > 0)}
-      variant={incomplete ? 'secondary' : 'primary'}
-      aria-label={review ? '確認完成' : `完成查驗（還剩 ${left} 項）`}
+      variant="primary"
+      aria-label={`完成查驗（還剩 ${left} 項）`}
       onClick={finish}
     >
-      {review ? '確認完成' : '完成查驗'}
+      {`完成查驗（還剩 ${left} 項）`}
     </Button>
   )
   return (
     <BottomBar
       aria-label="查驗單操作"
       note={
-        notice ||
-        (pending > 0
-          ? `還有 ${pending} 張照片未上傳。`
-          : incomplete
-            ? `還剩 ${left} 項，按完成查驗可到第一個缺項。`
-            : undefined)
+        notice || (pending > 0 ? `還有 ${pending} 張照片未上傳。` : undefined)
       }
     >
-      {incomplete ? (
-        <>
-          {complete}
-          {save}
-        </>
-      ) : (
-        <>
-          {save}
-          {complete}
-        </>
-      )}
+      {save}
+      {complete}
     </BottomBar>
   )
 }

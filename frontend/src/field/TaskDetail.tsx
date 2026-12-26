@@ -1,12 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
-import {
-  DangerZone,
-  EmptyState,
-  NoBreak,
-  StatusSentences,
-} from '../components'
+import { DangerZone, EmptyState, StatusSentences } from '../components'
 import AccessDeniedPage from '../components/layout/AccessDeniedPage'
 import { HttpError } from '../http'
 import { BackLink } from '../layout/BackLink'
@@ -17,6 +12,7 @@ import {
   type FieldSheetDetail,
   type SheetDetail,
 } from '../sheets'
+import { Badge } from '../ui/Badge'
 import { Notice } from '../ui/Notice'
 import { ProjectReadonlyNotice } from '../projects/lifecycle'
 import { SHEET_TYPES, SheetBadges } from './FieldPage.shared'
@@ -42,12 +38,17 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
   const back = ROUTES.fieldTasks.path + location.search
   const sheetType = task ? SHEET_TYPES[task.inspection_type] : ''
   const progress = task?.progress
+  const failCount = task
+    ? task.points.reduce(
+        (count, point) =>
+          count + ((point.draft ?? point.result)?.outcome === 'FAIL' ? 1 : 0),
+        0,
+      )
+    : (progress?.fail_count ?? 0)
   const filledLabel = progress
     ? `已填 ${progress.complete_count}/${progress.point_count} 項`
     : ''
-  const failNote = progress?.fail_count
-    ? `，${progress.fail_count} 項不符合`
-    : ''
+  const failNote = failCount ? `，${failCount} 項不符合` : ''
   useEffect(() => {
     let active = true
     // SHT-R96：沿用既有單頁讀取契約補足現場摘要未帶的基本資料。
@@ -117,54 +118,11 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
             </h1>
             <div className={styles.badges}>
               <SheetBadges sheet={task} />
+              <Badge>{sheetType}</Badge>
+              <Badge>{task.system.name}</Badge>
             </div>
+            {details && <SheetContext task={task} details={details} />}
           </header>
-          {task.status === 'CANCELLED' ? (
-            <Notice>
-              這張單已作廢，不用填了（原因：
-              {task.cancelled?.reason ?? '未提供'}）。
-            </Notice>
-          ) : (
-            <StatusSentences
-              is={`${task.project_name}的${sheetType}查驗單`}
-              now={filledLabel + failNote}
-              next={
-                task.allowed_actions.some(
-                  (action) => action === 'start' || action === 'fill',
-                )
-                  ? '按下方按鈕，從第一個沒填齊的項目接著填'
-                  : '查看項目、照片或缺失與處置'
-              }
-            />
-          )}
-          {task.status === 'COMPLETED' && (
-            <Notice variant="success">查驗已完成，可以在這裡查看結果。</Notice>
-          )}
-          {task.status === 'IN_PROGRESS' &&
-            Boolean(task.progress.draft_count) && (
-              <Notice>
-                {unuploaded > 0
-                  ? `還有 ${unuploaded} 張照片未上傳；`
-                  : '已暫存，'}
-                還要補{' '}
-                <NoBreak>
-                  {task.progress.point_count - task.progress.complete_count} 項
-                </NoBreak>
-              </Notice>
-            )}
-          {task.allowed_actions.some(
-            (action) => action === 'start' || action === 'fill',
-          ) && (
-            <div className={styles.detailAction}>
-              <StartAction task={task} fixed />
-            </div>
-          )}
-          {details && (
-            <details className={styles.metadata}>
-              <summary>詳細資料</summary>
-              <SheetContext task={task} details={details} />
-            </details>
-          )}
           <ProjectReadonlyNotice
             state={
               task.project_lifecycle_state === 'CLOSED' ||
@@ -173,18 +131,52 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
                 : 'ACTIVE'
             }
           />
+          {task.status === 'CANCELLED' ? (
+            <Notice>
+              這張單已作廢，不用填了（原因：
+              {task.cancelled?.reason ?? '未提供'}）。
+            </Notice>
+          ) : (
+            <>
+              {task.status === 'IN_PROGRESS' && unuploaded > 0 && (
+                <Notice>
+                  {`還有 ${unuploaded} 張照片未上傳；請等照片傳完再完成查驗。`}
+                </Notice>
+              )}
+              {task.status === 'COMPLETED' && (
+                <Notice variant="success">
+                  查驗已完成，可以在這裡查看結果。
+                </Notice>
+              )}
+              <StatusSentences
+                is={`${task.project_name}的${sheetType}查驗單`}
+                now={filledLabel + failNote}
+                next={
+                  task.allowed_actions.some(
+                    (action) => action === 'start' || action === 'fill',
+                  )
+                    ? '從第一個沒填齊的項目接著填'
+                    : '查看項目、照片或缺失與處置'
+                }
+              />
+            </>
+          )}
           <SheetDetailTabs
             sheet={task}
             metadata={details}
             onChanged={() => setRetry((value) => value + 1)}
           />
+          {task.allowed_actions.some(
+            (action) => action === 'start' || action === 'fill',
+          ) && (
+            <div className={styles.detailAction}>
+              <StartAction task={task} fixed />
+            </div>
+          )}
           {task.status !== 'CANCELLED' && (
             <DangerZone
               description={
-                '有疑問請聯絡專案工程師。已完成的單，' +
-                '備註、不適用原因、實測值或照片說明有誤時，請具更正權限的工程師' +
-                '在項目旁按「更正這一項」，原因必填，舊值與更正人員會留在紀錄裡；判定與嚴重度錯了，' +
-                '請專案經理作廢後重開。'
+                '填寫有誤時，請在對應項目更正；判定錯誤請聯絡專案經理。'
               }
             />
           )}

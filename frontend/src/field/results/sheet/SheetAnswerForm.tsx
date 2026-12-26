@@ -179,7 +179,6 @@ export function SheetAnswerForm({
           </label>
         </fieldset>
       )}
-      {navigation}
       <label className="field-result-input">
         <span>
           {value.outcome === 'FAIL' ? '不符合說明' : '備註（選填）'}
@@ -194,6 +193,7 @@ export function SheetAnswerForm({
         />
         {message('/comment')}
       </label>
+      {navigation}
     </div>
   )
 }

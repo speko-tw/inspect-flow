@@ -77,6 +77,34 @@ describe('現場查驗單照片路由', () => {
       mock.controls.calls.some((call) => call.id === 'sheets.events'),
     ).toBe(true)
   })
+  it('缺失分頁顯示該查驗單的缺失總數', async () => {
+    const mock = createMockSheets()
+    restore = setSheetsTransport(mock.transport)
+    const world = mock.controls.world()
+    const sheet = world.sheets.find(
+      (row) => (world.deficiencies.get(row.id)?.length ?? 0) > 0,
+    )!
+    const [first] = world.deficiencies.get(sheet.id)!
+    world.deficiencies.set(sheet.id, [
+      first,
+      { ...first, id: `${first.id}-2` },
+      { ...first, id: `${first.id}-3` },
+    ])
+    render(
+      <MemoryRouter initialEntries={[`/sheets/${sheet.id}/photos`]}>
+        <Routes>
+          <Route
+            path="/sheets/:id/photos"
+            element={<FieldSheetEvidencePage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+    const deficiencies = await screen.findByRole('tab', {
+      name: /缺失與處置/,
+    })
+    expect(deficiencies).toHaveTextContent('缺失與處置（3）')
+  })
   it('讀取錯誤提供就地回饋', async () => {
     const mock = createMockSheets()
     restore = setSheetsTransport(mock.transport)
@@ -118,12 +146,12 @@ describe('現場查驗單照片路由', () => {
     )
     expect(
       await screen.findByRole('button', {
-        name: '繼續填寫',
+        name: /繼續填寫（還剩 \d+ 項）/,
       }),
     ).toBeVisible()
     const next = screen.getByText('下一步').nextElementSibling
     expect(next).toBeVisible()
-    expect(next).toHaveTextContent('按下方按鈕，從第一個沒填齊的項目接著填')
+    expect(next).toHaveTextContent('從第一個沒填齊的項目接著填')
   })
   it('同一份表格保留不適用原因與備註，暫存不誤標成已完成', async () => {
     const mock = createMockSheets()
@@ -238,13 +266,11 @@ describe('現場查驗單照片路由', () => {
       )
       if (type === 'INTAKE') {
         await screen.findByRole('heading', { name: record.name })
-        fireEvent.click(screen.getByText('詳細資料'))
         expect(screen.queryByText('進貨數量')).not.toBeInTheDocument()
         expect(screen.queryByText('12.5 公尺')).not.toBeInTheDocument()
         expect(screen.queryByText('測試壓力')).toBeNull()
       } else {
         await screen.findByRole('heading', { name: record.name })
-        fireEvent.click(screen.getByText('詳細資料'))
         expect(await screen.findByText('測試壓力')).toBeVisible()
         expect(screen.getByText('介質')).toBeVisible()
         expect(screen.queryByText('進貨數量')).toBeNull()
@@ -272,7 +298,6 @@ describe('現場查驗單照片路由', () => {
       </MemoryRouter>,
     )
     await screen.findByRole('heading', { name: record.name })
-    fireEvent.click(screen.getByText('詳細資料'))
     expect(await screen.findByText('代填資訊')).toBeVisible()
     expect(screen.getByText('DEMO 實際查驗人')).toBeVisible()
     expect(screen.getByText('檢查日期')).toBeVisible()
