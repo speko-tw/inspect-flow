@@ -1,3 +1,5 @@
+import ProjectZonesPage from './zones/ProjectZonesPage'
+import ProjectBatchesPage from './batches/ProjectBatchesPage'
 import { useProjectLifecycleState } from './projectHome/ProjectSectionShell'
 import { useProjectOriginTracking } from './projectHome/projectOrigin'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
@@ -77,6 +79,7 @@ const PROJECT_PAGE_ROUTES = [
   ROUTES.projectMemberNew,
   ROUTES.projectMemberEdit,
   ROUTES.projectItems,
+  ROUTES.projectBatches,
   ROUTES.projectZones,
   ROUTES.projectZoneNew,
   ROUTES.projectInspectionTemplates,
@@ -231,11 +234,15 @@ const PROJECT_ROUTES = (
       path={nestedRoutePath(ROUTES.projectItems, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="zones" />}
+      element={<ProjectBatchesPage />}
+      path={nestedRoutePath(ROUTES.projectBatches, ROUTES.adminShell)}
+    />
+    <Route
+      element={<ProjectZonesPage />}
       path={nestedRoutePath(ROUTES.projectZones, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="zones" />}
+      element={<ProjectZonesPage />}
       path={nestedRoutePath(ROUTES.projectZoneNew, ROUTES.adminShell)}
     />
     <Route

@@ -261,6 +261,11 @@ export const ROUTES = {
     permission: 'project-access',
   },
   // 位置與批次：放在概況內「管理」，不是頁籤。
+  projectBatches: {
+    path: '/projects/:projectId/batches',
+    title: '批次管理',
+    permission: 'project-access',
+  },
   projectZones: {
     path: '/projects/:projectId/zones',
     title: PAGE_TITLES.projectZones,
@@ -375,11 +380,6 @@ export const PLANNED_ROUTES = {
   projectSheetLog: {
     path: '/projects/:projectId/sheets/:sheetId/log',
     title: PAGE_TITLES.projectTask,
-    permission: 'project-access',
-  },
-  projectBatches: {
-    path: '/projects/:projectId/batches',
-    title: '批次管理',
     permission: 'project-access',
   },
   projectIntakeQuantities: {
@@ -553,6 +553,7 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.projectMemberEdit, end: true },
   { route: ROUTES.projectEdit, end: true },
   { route: ROUTES.projectMemberNew, end: true },
+  { route: ROUTES.projectBatches, end: true },
   { route: ROUTES.projectZones, end: true },
   { route: ROUTES.projectZoneNew, end: true },
   { route: ROUTES.projectMembers, end: true },

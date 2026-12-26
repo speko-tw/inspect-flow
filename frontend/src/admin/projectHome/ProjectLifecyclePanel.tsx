@@ -34,11 +34,11 @@ function consequence(
     return '封存後所有專案資料與報告都不能修改，仍可查看、下載既有成果。'
   }
   if (to === 'ACTIVE') {
-    return '恢復至進行中後，成員可依原有權限繼續查核與修改資料。'
+    return '恢復至進行中後，成員可依原有權限繼續查驗與修改資料。'
   }
   return from === 'ARCHIVED'
-    ? '恢復後會先回到「已結案」：查核資料仍只能查看，報告可以新增、產製與編修。要繼續查核，請再按一次「恢復專案」回到「進行中」。'
-    : '結案後查核資料不能修改，報告仍可新增、產製與編修。'
+    ? '恢復後會先回到「已結案」：查驗資料仍只能查看，報告可以新增、產製與編修。要繼續查驗，請再按一次「恢復專案」回到「進行中」。'
+    : '結案後查驗資料不能修改，報告仍可新增、產製與編修。'
 }
 
 /** 成功後的結果說明，依轉換前後的狀態寫成白話。 */
@@ -66,7 +66,7 @@ export default function ProjectLifecyclePanel({
   projectId: string
   state?: ProjectLifecycleState
   onChanged: (result: ProjectLifecycleChange) => void
-  /** ADM-R06：非成員入口改連最小任務清單，不導向專案內容。 */
+  /** ADM-R06：非成員入口改連最小查驗單清單，不導向專案內容。 */
   taskListPath?: string
 }) {
   const [impact, setImpact] = useState<Impact | null>(null)
@@ -208,7 +208,7 @@ export default function ProjectLifecyclePanel({
         >
           {closing && impact.unfinished_task_count > 0 && (
             <p>
-              還有 {impact.unfinished_task_count} 筆任務尚未完成，結案後這{' '}
+              還有 {impact.unfinished_task_count} 張查驗單尚未完成，結案後這{' '}
               {impact.unfinished_task_count} 筆不能再填寫結果。{' '}
               <Link
                 to={
@@ -217,8 +217,8 @@ export default function ProjectLifecyclePanel({
                 }
               >
                 {taskListPath
-                  ? '查看任務清單'
-                  : `查看這 ${impact.unfinished_task_count} 筆任務`}
+                  ? '查看查驗單清單'
+                  : `查看這 ${impact.unfinished_task_count} 張查驗單`}
               </Link>
             </p>
           )}

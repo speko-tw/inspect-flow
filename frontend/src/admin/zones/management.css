@@ -1,0 +1,57 @@
+.t20-management {
+  min-width: 0;
+  padding-bottom: 1rem;
+}
+.t20-management h2 {
+  margin-bottom: 0.5rem;
+}
+.t20-management nav {
+  margin-block: 1rem;
+}
+.t20-management form,
+.t20-management section[aria-label] {
+  margin-block: 1.5rem;
+  max-width: 60rem;
+}
+.t20-management fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.t20-management textarea {
+  display: block;
+  width: 100%;
+  min-height: 10rem;
+}
+.t20-management td {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .t20-management {
+    padding-bottom: 5rem;
+  }
+}
+
+.t20-management .t20-row-controls {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.t20-management .t20-row-controls p {
+  margin: 0;
+}
+.t20-management fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8rem;
+  align-items: start;
+  gap: var(--space-4);
+}
+.t20-management fieldset > :only-child {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 641px) {
+  .t20-management .t20-floor {
+    white-space: nowrap;
+  }
+}

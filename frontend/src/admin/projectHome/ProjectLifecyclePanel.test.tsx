@@ -93,7 +93,7 @@ it('封存恢復到結案，空白原因不寫入，衝突時保留輸入與說�
   // #1295：封存要恢復兩次，按下去之前就要知道這次只回到「已結案」。
   expect(
     screen.getByText(
-      '恢復後會先回到「已結案」：查核資料仍只能查看，報告可以新增、產製與編修。要繼續查核，請再按一次「恢復專案」回到「進行中」。',
+      '恢復後會先回到「已結案」：查驗資料仍只能查看，報告可以新增、產製與編修。要繼續查驗，請再按一次「恢復專案」回到「進行中」。',
     ),
   ).toBeVisible()
   // 未完成任務在封存時本來就不能填，不是這次恢復造成的。
@@ -138,11 +138,11 @@ it('區塊叫「專案狀態」，結案確認明講未完成任務不能再填�
   fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
   expect(
     await screen.findByText(
-      '還有 5 筆任務尚未完成，結案後這 5 筆不能再填寫結果。',
+      '還有 5 張查驗單尚未完成，結案後這 5 筆不能再填寫結果。',
     ),
   ).toBeVisible()
   expect(
-    screen.getByRole('link', { name: '查看這 5 筆任務' }),
+    screen.getByRole('link', { name: '查看這 5 張查驗單' }),
   ).toHaveAttribute('href', '/projects/demo/sheets')
 })
 
@@ -223,7 +223,7 @@ it.each([
   },
 )
 
-it('跨專案非成員的確認連結只進最小任務清單', async () => {
+it('跨專案非成員的確認連結只進最小查驗單清單', async () => {
   request.mockResolvedValueOnce({
     state: 'ACTIVE',
     revision: 1,
@@ -241,9 +241,9 @@ it('跨專案非成員的確認連結只進最小任務清單', async () => {
   )
   fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
   expect(
-    await screen.findByRole('link', { name: '查看任務清單' }),
+    await screen.findByRole('link', { name: '查看查驗單清單' }),
   ).toHaveAttribute('href', '/overview/projects/demo/sheets')
-  expect(screen.queryByRole('link', { name: '查看這 5 筆任務' })).toBeNull()
+  expect(screen.queryByRole('link', { name: '查看這 5 張查驗單' })).toBeNull()
 })
 
 it('R6：他人先改狀態時回傳stale結果，不當作本次寫入成功', async () => {
