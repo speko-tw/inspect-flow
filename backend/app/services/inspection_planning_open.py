@@ -329,7 +329,10 @@ def create_sheets(
             or checklist.project_id != project_id
             or not checklist.is_active
         ):
-            raise PlanningError("inspection_task.invalid_project_item")
+            raise _field_error(
+                "inspection_task.invalid_project_item",
+                f"{prefix}/checklist_id",
+            )
         if (
             session.scalar(
                 select(ProjectInspectionPoint.id)
@@ -341,7 +344,10 @@ def create_sheets(
             )
             is None
         ):
-            raise PlanningError("inspection_task.item_without_points")
+            raise _field_error(
+                "inspection_task.item_without_points",
+                f"{prefix}/checklist_id",
+            )
         assignee = _uuid(row.get("assignee_id"), f"{prefix}/assignee_id")
         if mode == "DISPATCH" and assignee is None:
             raise _field_error("field.required", f"{prefix}/assignee_id")
