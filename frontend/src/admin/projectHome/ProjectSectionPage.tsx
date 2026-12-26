@@ -2,7 +2,7 @@ import type { ProjectLifecycleState } from '../../projects/lifecycle'
 import { Notice } from '../../ui/Notice'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link, Navigate, useParams } from 'react-router'
+import { Navigate, useParams } from 'react-router'
 
 import { landingPath } from '../../auth/landing'
 import { useCurrentUser } from '../../auth/useCurrentUser'
@@ -18,10 +18,9 @@ import ProjectSectionShell, {
 import { useWorkflowSummary } from './WorkflowSummaryProvider'
 import { canOpenSheet, canViewIndoorSections } from './permissions'
 import ProjectDeniedPage from './ProjectDeniedPage'
-import ProgressPage from '../progress/ProgressPage'
+import SheetListPage from '../sheets/list/SheetListPage'
 import ReportPreviewPage from '../reports/ReportPreviewPage'
-import { ROUTES, routePath } from '../../routes'
-import { PAGE_TITLES, TERMS } from '../../terms'
+import { PAGE_TITLES } from '../../terms'
 
 const SECTION_TITLES: Record<Exclude<ProjectSection, 'home'>, string> = {
   members: PAGE_TITLES.projectMembers,
@@ -180,37 +179,14 @@ export default function ProjectSectionPage({
       )
     } else if (section === 'sheets') {
       content = (
-        <>
-          {/* 【暫存程式】T24 的「開查驗單」頁取代前，開單仍走現有的計畫與任務頁；
-              由 T6（改占位頁）與 T24 移除這個連結。 */}
-          {currentResult.viewerPermissions.includes(
-            'inspection_plan.read',
-          ) && (
-            <p className="project-section-actions">
-              {/* 主按鈕只給能開單、專案又進行中的人；其他人仍要能走到計畫頁
-                  看結果與照片，所以改成次要連結，文字照實寫。 */}
-              {canOpenSheet(
-                currentResult.viewerPermissions,
-                currentResult.project.lifecycle_state,
-              ) ? (
-                <Link
-                  className="btn btn-primary"
-                  to={routePath(ROUTES.projectPlanning, { projectId })}
-                >
-                  ＋ {TERMS.open}
-                </Link>
-              ) : (
-                <Link
-                  className="btn"
-                  to={routePath(ROUTES.projectPlanning, { projectId })}
-                >
-                  查看查核計畫
-                </Link>
-              )}
-            </p>
+        <SheetListPage
+          key={`${user.id}:${projectId}`}
+          cacheOwner={user.id}
+          canCreate={canOpenSheet(
+            currentResult.viewerPermissions,
+            currentResult.project.lifecycle_state,
           )}
-          <ProgressPage viewerPermissions={currentResult.viewerPermissions} />
-        </>
+        />
       )
     } else if (section === 'reports') {
       content = (

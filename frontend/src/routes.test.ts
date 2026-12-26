@@ -470,14 +470,27 @@ describe('planned v0.8.0 routes', () => {
     expect(routeForPath('/projects/p1/batches')).toBe(ROUTES.projectBatches)
   })
 
+  it('T23 的三個詳情分頁已掛載並沿用專案存取守衛', () => {
+    for (const route of [
+      ROUTES.projectSheetPhotos,
+      ROUTES.projectSheetDeficiencies,
+      ROUTES.projectSheetLog,
+    ]) {
+      const path = route.path
+        .replace(':projectId', 'demo-project')
+        .replace(':sheetId', 'demo-sheet')
+      expect(routeForPath(path)).toBe(route)
+      expect(
+        canAccessRoute({ is_admin: false, has_project_access: true }, route),
+      ).toBe(true)
+    }
+  })
+
   it('cover the remaining unmounted paths of the SHT route table', () => {
     expect(Object.values(PLANNED_ROUTES).map((route) => route.path)).toEqual([
       '/projects/:projectId/sheets/new',
       '/projects/:projectId/sheets/new/many',
       '/projects/:projectId/sheets/:sheetId/edit',
-      '/projects/:projectId/sheets/:sheetId/photos',
-      '/projects/:projectId/sheets/:sheetId/deficiencies',
-      '/projects/:projectId/sheets/:sheetId/log',
       '/projects/:projectId/intake-quantities',
       '/projects/:projectId/reports/new',
       '/projects/:projectId/reports/:reportId',

@@ -128,14 +128,19 @@ export const sheets = {
       list.filter((sheet) => sheet.status !== 'CANCELLED')
     const counted = (list: SheetDetail[], type: string) =>
       live(list).filter((sheet) => sheet.inspection_type === type).length
-    const base = matching(['inspection_type'])
+    // view（狀態）也是一個維度：類型、系統、負責人的張數套用目前狀態，
+    // 狀態自己的張數（by_view）排除它。
+    const view = ((args.query ?? {}) as { view?: ListView }).view ?? 'ALL'
+    const inView = (list: SheetDetail[]) =>
+      list.filter((sheet) => viewMatches(sheet, view))
+    const base = inView(matching(['inspection_type']))
     const systems = new Map<string, SheetDetail[]>()
     for (const sheet of live(matching(['system_name']))) {
       const key = sheet.system.name
       systems.set(key, [...(systems.get(key) ?? []), sheet])
     }
     const assignees = new Map<string | null, SheetDetail[]>()
-    for (const sheet of live(matching(['assignee_id']))) {
+    for (const sheet of live(inView(matching(['assignee_id'])))) {
       const key = sheet.assignee?.id ?? null
       assignees.set(key, [...(assignees.get(key) ?? []), sheet])
     }
@@ -154,7 +159,9 @@ export const sheets = {
           .sort(([a], [b]) => a.localeCompare(b, 'zh-Hant'))
           .map(([name, list]) => ({
             name,
-            count: list.length,
+            // count 套用目前狀態；done、total、draft 是該系統整體進度，
+            // 不隨狀態晶片變動（清單組頭用）。
+            count: inView(list).length,
             done: list.filter(
               (sheet) =>
                 sheet.status === 'COMPLETED' && sheet.deficiency.open === 0,
