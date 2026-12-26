@@ -3,3 +3,21 @@
   white-space: nowrap;
   font-weight: 700;
 }
+
+/* TPL-R48：代碼是完整識別值；數量另起一列，讓長代碼不被擠斷。 */
+.tpl-system-code {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  font-family: ui-monospace, monospace;
+}
+
+.tpl-tree-row.tpl-system-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.tpl-system-row > .tpl-tree-count,
+.tpl-system-row > .tpl-selected-marker {
+  grid-column: 2;
+  margin-left: 0;
+}
