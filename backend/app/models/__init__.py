@@ -48,6 +48,7 @@ from app.models.project_zone import (
 from app.models.reports import (
     Report,
     ReportCompanyRoleMapping,
+    ReportEvent,
     ReportGenerationAttempt,
     ReportPhotoBlob,
     ReportPhotoReference,

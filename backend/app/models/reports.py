@@ -1,12 +1,13 @@
 """RPT-R20：報告資料定義集中於此；歷史系列與取消版次永久保留。"""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     JSON,
     BigInteger,
     CheckConstraint,
+    Date,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -19,7 +20,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
-from app.db.base import TimestampedBase, UTCDateTime
+from app.db.base import Base, TimestampedBase, UTCDateTime
 from app.models._audit import AuditMixin
 
 
@@ -133,6 +134,21 @@ class Report(AuditMixin, TimestampedBase):
     # 樣板版本被移除、改接使用中版本時記下原版次；重新產生後清空。
     replaced_template_version: Mapped[int | None]
     supersedes_report_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    # RPT-R31/R32：版次與送出次數在工作版重算，核發後固定。
+    letter_index: Mapped[int] = mapped_column(
+        nullable=False, server_default="1"
+    )
+    send_no: Mapped[int] = mapped_column(nullable=False, server_default="1")
+    sent_on: Mapped[date | None] = mapped_column(Date, server_default=text("NULL"))
+    sent_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), server_default=text("NULL")
+    )
+    sent_by_name: Mapped[str | None] = mapped_column(
+        String(200), server_default=text("NULL")
+    )
+    optional_pages: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, server_default=text("'[]'")
+    )
     series: Mapped[ReportSeries] = relationship()
 
     @property
@@ -168,6 +184,14 @@ class Report(AuditMixin, TimestampedBase):
             use_alter=True,
         ),
         CheckConstraint("revision >= 1", name="revision_positive"),
+        CheckConstraint("letter_index >= 1", name="letter_index_positive"),
+        CheckConstraint("send_no >= 1", name="send_no_positive"),
+        CheckConstraint(
+            "(sent_on IS NULL) = (sent_by IS NULL) "
+            "AND (sent_on IS NULL) = (sent_by_name IS NULL) "
+            "AND (sent_on IS NULL OR status IN ('ISSUED', 'SUPERSEDED'))",
+            name="sent_consistent",
+        ),
         CheckConstraint("form_revision >= 1", name="form_revision_positive"),
         CheckConstraint(
             "(preview_docx_byte_size IS NULL OR preview_docx_byte_size >= 0) "
@@ -203,7 +227,108 @@ class Report(AuditMixin, TimestampedBase):
             sqlite_where=text("status = 'ISSUED'"),
             postgresql_where=text("status = 'ISSUED'"),
         ),
+        Index("ix_reports_series_letter", "series_id", "letter_index"),
         Index("ix_reports_project_id", "project_id"),
+    )
+
+
+class ReportEvent(Base):
+    """RPT-R33/R46：只追加報告歷程，不允許修改或刪除事件。"""
+
+    __tablename__ = "report_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False
+    )
+    series_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    report_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    audience: Mapped[str] = mapped_column(String(8), nullable=False)
+    occurred_on: Mapped[date] = mapped_column(Date, nullable=False)
+    note: Mapped[str | None] = mapped_column(String(2000))
+    slot: Mapped[str | None] = mapped_column(String(16))
+    slot_no: Mapped[int | None] = mapped_column()
+    void_of_event_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("report_events.id", ondelete="RESTRICT")
+    )
+    actor_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    actor_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    payload_json: Mapped[dict[str, object]] = mapped_column(
+        JSON, nullable=False, server_default=text("'{}'")
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("id", "series_id"),
+        ForeignKeyConstraint(
+            ["series_id", "project_id"],
+            ["report_series.id", "report_series.project_id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["report_id", "series_id"],
+            ["reports.id", "reports.series_id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "kind IN ('CREATED', 'REVISION_STARTED', 'REVISION_CANCELLED', "
+            "'ISSUED', 'SENT', 'OWNER_ACCEPTED', 'OWNER_REJECTED', "
+            "'PAPER_RETURNED', 'PRINT_READY', 'EVENT_VOIDED')",
+            name="kind_valid",
+        ),
+        CheckConstraint(
+            "audience IN ('EXTERNAL', 'INTERNAL') AND ("
+            "(kind IN ('SENT', 'OWNER_ACCEPTED', 'OWNER_REJECTED', "
+            "'PAPER_RETURNED') AND audience = 'EXTERNAL') OR "
+            "(kind IN ('CREATED', 'REVISION_STARTED', 'REVISION_CANCELLED', "
+            "'ISSUED', 'PRINT_READY') AND audience = 'INTERNAL') OR "
+            "kind = 'EVENT_VOIDED')",
+            name="audience_valid",
+        ),
+        CheckConstraint(
+            "kind NOT IN ('OWNER_REJECTED', 'EVENT_VOIDED') OR note IS NOT NULL",
+            name="note_required",
+        ),
+        CheckConstraint(
+            "(kind IN ('SENT', 'OWNER_ACCEPTED', 'OWNER_REJECTED', "
+            "'PAPER_RETURNED', 'PRINT_READY') AND slot IS NOT NULL AND ("
+            "(kind = 'SENT' AND slot = 'SENT') OR "
+            "(kind IN ('OWNER_ACCEPTED', 'OWNER_REJECTED') AND slot = 'RESPONSE') OR "
+            "(kind = 'PAPER_RETURNED' AND slot = 'PAPER_RETURN') OR "
+            "(kind = 'PRINT_READY' AND slot = 'PRINT')) OR "
+            "(kind NOT IN ('SENT', 'OWNER_ACCEPTED', 'OWNER_REJECTED', "
+            "'PAPER_RETURNED', 'PRINT_READY') AND slot IS NULL)",
+            name="slot_matches_kind",
+        ),
+        CheckConstraint(
+            "(slot IS NULL AND slot_no IS NULL) OR "
+            "(slot IS NOT NULL AND slot_no >= 1)",
+            name="slot_number_consistent",
+        ),
+        CheckConstraint(
+            "(kind = 'EVENT_VOIDED') = (void_of_event_id IS NOT NULL)",
+            name="void_target_consistent",
+        ),
+        Index(
+            "uq_report_events_slot",
+            "report_id",
+            "slot",
+            "slot_no",
+            unique=True,
+            sqlite_where=text("slot IS NOT NULL"),
+            postgresql_where=text("slot IS NOT NULL"),
+        ),
+        Index(
+            "uq_report_events_void",
+            "void_of_event_id",
+            unique=True,
+            sqlite_where=text("void_of_event_id IS NOT NULL"),
+            postgresql_where=text("void_of_event_id IS NOT NULL"),
+        ),
+        Index("ix_report_events_series", "series_id", "created_at", "id"),
     )
 
 
@@ -495,3 +620,19 @@ def _reject_immutable_delete(mapper, connection, target) -> None:
 for _immutable_model in (ReportSnapshot, ReportTemplateVersion):
     event.listen(_immutable_model, "before_update", _reject_immutable_change)
     event.listen(_immutable_model, "before_delete", _reject_immutable_delete)
+
+
+def _reject_report_event_change(mapper, connection, target) -> None:
+    """RPT-R33：事件只能追加；誤登記以另一筆事件作廢。"""
+    state = inspect(target)
+    if any(attr.history.has_changes() for attr in state.attrs.values()):
+        raise ValueError("IMMUTABLE_REPORT_EVENT")
+
+
+def _reject_report_event_delete(mapper, connection, target) -> None:
+    """RPT-R33：誤登記以另一筆事件作廢，不能刪除。"""
+    raise ValueError("IMMUTABLE_REPORT_EVENT")
+
+
+event.listen(ReportEvent, "before_update", _reject_report_event_change)
+event.listen(ReportEvent, "before_delete", _reject_report_event_delete)

@@ -31,6 +31,7 @@ from tests.db.upgrade.upgrade_audit import (
 
 M1_REVISION = "b0801c4a7e11"
 SUPPORT_REVISION = "b1226a964001"
+REPORT_M3_REVISION = "c1172a1b2c3d"
 WHOLE_ZONE_NAME = "跨區／整棟"
 RENAMED_ZONE_NAME = "跨區／整棟（原有）"
 _KIND_NAME = "ck_project_zones_kind_valid"
@@ -370,5 +371,23 @@ EXPECTATIONS: dict[str, UpgradeExpectation] = {
             "support_contents": 0,
         },
         reason="SUP-R49：公開回報專用暫存與收據，新表初始為空",
+    ),
+    REPORT_M3_REVISION: UpgradeExpectation(
+        created_tables={"report_events": 0},
+        added_column_values={
+            "reports": {
+                "letter_index": 1,
+                "send_no": 1,
+                "sent_on": None,
+                "sent_by": None,
+                "sent_by_name": None,
+                "optional_pages": [],
+            },
+            "projects": {
+                "default_report_template_id": None,
+                "report_number_start": None,
+            },
+        },
+        reason="RPT-R37/R43/R46：M3 只增欄與新增空的 append-only 事件表",
     ),
 }

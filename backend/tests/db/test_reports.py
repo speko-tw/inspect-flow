@@ -1,7 +1,7 @@
 """RPT-AC09、AC19、AC24：合成資料，經正式 migration 寫入雙資料庫。"""
 
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -38,6 +38,7 @@ from app.models import (
     ProjectInspectionItem,
     Report,
     ReportCompanyRoleMapping,
+    ReportEvent,
     ReportGenerationAttempt,
     ReportPhotoBlob,
     ReportPhotoReference,
@@ -96,6 +97,7 @@ _MODELS = (
     ReportCompanyRoleMapping,
     ReportPhotoBlob,
     ReportPhotoReference,
+    ReportEvent,
 )
 
 
@@ -948,7 +950,67 @@ def test_schema_fields_and_circular_foreign_keys(world):
     ):
         assert fk in {f["name"] for f in inspector.get_foreign_keys(table)}
     assert "document_number" not in Report.__table__.columns
-    assert len(_MODELS) == 11
+    assert len(_MODELS) == 12
+
+
+def test_print_ready_event_database_constraints(world):
+    """RPT-AC72：PRINT_READY/PRINT 可寫入，錯誤觀眾或槽位會被拒絕。"""
+    session, actor, project, *_ = world
+    report = _draft(world)
+    session.flush()
+    valid = ReportEvent(
+        project_id=project.id,
+        series_id=report.series_id,
+        report_id=report.id,
+        kind="PRINT_READY",
+        audience="INTERNAL",
+        occurred_on=date(2026, 1, 1),
+        slot="PRINT",
+        slot_no=1,
+        actor_id=actor.id,
+        actor_name="示範使用者",
+        created_at=_NOW,
+    )
+    session.add(valid)
+    session.flush()
+
+    with pytest.raises(IntegrityError):
+        with session.begin_nested():
+            session.add(
+                ReportEvent(
+                    project_id=project.id,
+                    series_id=report.series_id,
+                    report_id=report.id,
+                    kind="PRINT_READY",
+                    audience="EXTERNAL",
+                    occurred_on=date(2026, 1, 1),
+                    slot="PRINT",
+                    slot_no=2,
+                    actor_id=actor.id,
+                    actor_name="示範使用者",
+                    created_at=_NOW,
+                )
+            )
+            session.flush()
+
+    with pytest.raises(IntegrityError):
+        with session.begin_nested():
+            session.add(
+                ReportEvent(
+                    project_id=project.id,
+                    series_id=report.series_id,
+                    report_id=report.id,
+                    kind="PRINT_READY",
+                    audience="INTERNAL",
+                    occurred_on=date(2026, 1, 1),
+                    slot="PAPER_RETURN",
+                    slot_no=3,
+                    actor_id=actor.id,
+                    actor_name="示範使用者",
+                    created_at=_NOW,
+                )
+            )
+            session.flush()
 
 
 def test_initial_cancel_reuses_number_with_new_series_and_tombstone(world):
