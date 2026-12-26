@@ -22,7 +22,13 @@ from sqlalchemy.pool import StaticPool
 from app.api.errors import register_error_handlers
 from app.api.v1.report_templates import create_report_template_router
 from app.db.base import Base
-from app.models import Company, User
+from app.models import (
+    Company,
+    EvidenceVariant,
+    ReportPhotoBlob,
+    ReportPhotoReference,
+    User,
+)
 from app.models.audit_log import AuditLog
 from app.models.reports import (
     Report,
@@ -95,6 +101,10 @@ def _create_template_schema(engine: Engine) -> None:
                 Report.__table__,
                 ReportGenerationAttempt.__table__,
                 AuditLog.__table__,
+                # 共用清理確認引用時會查這些表。
+                ReportPhotoBlob.__table__,
+                ReportPhotoReference.__table__,
+                EvidenceVariant.__table__,
             ],
         ),
     )
@@ -1286,12 +1296,12 @@ def test_cleanup_failure_preserves_original_and_continues(db, caplog):
     key1, key2 = broken.save(BytesIO(b"one")), healthy.save(BytesIO(b"two"))
     broken.delete = Mock(side_effect=OSError("delete failed"))
     db.info["report_template_storage_cleanup"] = [
-        (broken, key1),
-        (healthy, key2),
+        (broken, key1, (ReportTemplate, uuid4())),
+        (healthy, key2, (ReportTemplate, uuid4())),
     ]
     _cleanup_storage(db)
     assert key2 not in healthy.files
-    assert "樣板檔案清理失敗" in caplog.text
+    assert "儲存檔案清理未完成" in caplog.text
 
 
 def test_cleanup_failure_does_not_replace_import_error(db, monkeypatch):

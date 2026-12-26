@@ -1,7 +1,6 @@
 """DOM-R80～R82：公司報告資料與 Logo 的驗證、稽核及儲存。"""
 
 import hashlib
-import logging
 from io import BytesIO
 
 from sqlalchemy.orm import Session
@@ -16,12 +15,12 @@ from app.services.audit import record_audit_event
 from app.services.companies import lock_company_for_mutation
 from app.services.logo_images import LogoImageError, normalize_logo_image
 from app.services.operator import get_current_operator
+from app.services.storage_cleanup import cleanup_unreferenced_files
 from app.services.storage_guard import deletion_guard
 from app.storage import LocalStorage, Storage, get_storage_settings
 
 LOGO_MAX_BYTES = 2 * 1024 * 1024
 LOGO_MAX_PIXELS = 4_000_000
-logger = logging.getLogger(__name__)
 
 
 def company_storage() -> Storage:
@@ -109,6 +108,7 @@ def _replace_logo_locked(
     storage: Storage | None = None,
 ) -> Company:
     """新檔與 DB 成功後才清除舊檔；失敗則回滾並清掉未提交新檔。"""
+    company_id = company.id
     lock_company_for_mutation(session, company)
     normalized = normalize_logo(content) if content is not None else None
     storage = storage or company_storage()
@@ -146,12 +146,18 @@ def _replace_logo_locked(
     except Exception:
         session.rollback()
         if new_key is not None:
-            storage.delete(new_key)
+            cleanup_unreferenced_files(
+                session,
+                storage,
+                [new_key],
+                lock_rows=[(Company, company_id)],
+            )
         raise
     if old_key is not None:
-        try:
-            storage.delete(old_key)
-        except OSError:
-            # DB 已指向完整新檔；清理失敗留給共用唯讀孤兒盤點處理。
-            logger.warning("Company logo cleanup failed: %s", company.id)
+        cleanup_unreferenced_files(
+            session,
+            storage,
+            [old_key],
+            lock_rows=[(Company, company_id)],
+        )
     return company

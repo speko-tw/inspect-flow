@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import logging
 import math
 import unicodedata
 from collections.abc import Sequence
@@ -34,10 +33,9 @@ from app.report_template_syntax import (
 from app.services.audit import record_audit_event
 from app.services.report_numbering import has_control_text
 from app.services.report_state import lock_template_row
+from app.services.storage_cleanup import cleanup_unreferenced_files
 from app.services.storage_guard import deletion_guard
 from app.storage.base import Storage
-
-logger = logging.getLogger(__name__)
 
 FIELD_CATALOG = {
     # RPT-R08：key 是唯一錨點名；不接受別名，避免兩個範本解析成不同來源。
@@ -549,14 +547,10 @@ def _check_change_note(note: str) -> None:
 
 
 def _cleanup_storage(session: Session) -> None:
-    """資料庫 rollback 時清除尚未提交的樣板 blob。"""
+    """回滾後鎖住可能仍在提交的列，再重新確認檔案引用。"""
     pending = session.info.pop("report_template_storage_cleanup", [])
-    for storage, key in pending:
-        try:
-            storage.delete(key)
-        except Exception:
-            # 清理須盡力完成全部項目，不能遮蔽觸發 rollback 的原始錯誤。
-            logger.exception("樣板檔案清理失敗：%s", key)
+    for storage, key, owner in pending:
+        cleanup_unreferenced_files(session, storage, [key], lock_rows=[owner])
 
 
 @event.listens_for(Session, "after_soft_rollback")
@@ -570,18 +564,20 @@ def _cleanup_after_rollback(session: Session, transaction) -> None:
 def _forget_cleanup_after_commit(session: Session) -> None:
     if not session.in_nested_transaction():
         session.info.pop("report_template_storage_cleanup", None)
-        for storage, key in session.info.pop(
+        for storage, key, owner in session.info.pop(
             "report_template_deleted_after_commit", []
         ):
-            try:
-                storage.delete(key)
-            except Exception:
-                logger.exception("已移除樣板檔案清理失敗：%s", key)
+            cleanup_unreferenced_files(
+                session, storage, [key], lock_rows=[owner]
+            )
 
 
-def _queue_storage_cleanup(db: Session, storage: Storage, key: UUID) -> None:
+def _queue_storage_cleanup(
+    db: Session, storage: Storage, key: UUID, owner: tuple[type, UUID]
+) -> None:
+    """登記待清理檔；owner 是提交中的寫入者會鎖住的列。"""
     pending = db.info.setdefault("report_template_storage_cleanup", [])
-    pending.append((storage, key))
+    pending.append((storage, key, owner))
 
 
 def field_catalog() -> list[dict[str, object]]:
@@ -702,8 +698,14 @@ def create_template_version(
             if template is None:
                 raise ReportTemplateError("TEMPLATE_NOT_FOUND")
             return template, existing
+    # 新樣板的列在提交前看不到；改鎖新列所參照的建立者，才能等到提交結果。
+    lock_owner = (
+        (ReportTemplate, template_id)
+        if template_id is not None
+        else (User, actor_id)
+    )
     key = storage.save(BytesIO(raw))
-    _queue_storage_cleanup(db, storage, key)
+    _queue_storage_cleanup(db, storage, key, lock_owner)
     version: int | None = None
     try:
         if template_id is None:
@@ -730,14 +732,9 @@ def create_template_version(
                 if existing is not None:
                     if existing.content_sha256 != digest:
                         raise ReportTemplateError("IDEMPOTENCY_KEY_REUSED")
-                    storage.delete(UUID(str(key)))
-                    db.info["report_template_storage_cleanup"] = [
-                        entry
-                        for entry in db.info.get(
-                            "report_template_storage_cleanup", []
-                        )
-                        if entry != (storage, key)
-                    ]
+                    db.info.setdefault(
+                        "report_template_deleted_after_commit", []
+                    ).append((storage, key, (ReportTemplate, template.id)))
                     return template, existing
             version = (
                 db.scalar(
@@ -1426,7 +1423,7 @@ def _remove_template_version_locked(
     )
     db.flush()
     db.info.setdefault("report_template_deleted_after_commit", []).append(
-        (storage, key)
+        (storage, key, (ReportTemplate, template.id))
     )
     return {
         "template_id": template.id,
