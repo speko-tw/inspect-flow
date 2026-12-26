@@ -24,9 +24,12 @@ const TYPE_HINT: Record<InspectionType, string> = {
 export function TypeField({
   value,
   onChange,
+  showHint = true,
 }: {
   value: InspectionType
   onChange: (type: InspectionType) => void
+  /** 一次多張頁要把共用設定壓矮，不再多寫一行類型說明。 */
+  showHint?: boolean
 }) {
   return (
     <div className={styles.stack}>
@@ -36,7 +39,7 @@ export function TypeField({
         options={OPEN_TYPES}
         onChange={onChange}
       />
-      <p className="field-hint">{TYPE_HINT[value]}</p>
+      {showHint && <p className="field-hint">{TYPE_HINT[value]}</p>}
     </div>
   )
 }
@@ -49,6 +52,7 @@ export function SystemField({
   enterOther,
   onEnterOther,
   change,
+  hint = '預設跟著檢查表，可改選或自己輸入',
 }: {
   form: OpenForm
   systems: SystemOption[]
@@ -56,16 +60,11 @@ export function SystemField({
   enterOther: boolean
   onEnterOther: (value: boolean) => void
   change: (next: Partial<OpenForm>) => void
+  hint?: string
 }) {
   return (
     <>
-      <Field
-        id="open-system"
-        label="系統"
-        hint="預設跟著檢查表，可改選或自己輸入"
-        required
-        error={error}
-      >
+      <Field id="open-system" label="系統" hint={hint} required error={error}>
         <select
           value={enterOther ? '__other' : form.system.name || ''}
           onChange={(e) => {

@@ -451,7 +451,6 @@ function OpenManyForm({
             ? '已送出，下一步：按「再確認一次」'
             : `將建立 ${total} 張（${kinds} 種）。填列或貼上；沒問題按「全部建立並派出」`}
         </p>
-        <p className="field-hint">誰可以開單：專案工程師、專案經理</p>
       </div>
       {undone && <Notice>已復原這批，沒有留下查驗單。</Notice>}
       {unknown && (
@@ -469,10 +468,38 @@ function OpenManyForm({
         <legend className="visually-hidden">開單資料</legend>
         <fieldset className={styles.contents} disabled={unknown}>
           <Card className={styles.card}>
-            <h2 className="section-title">
-              {lockable('共用設定（每列都可另選）')}
-            </h2>
+            <div className={styles.cardHeader}>
+              <h2 className="section-title">
+                {lockable('共用設定（每列都可另選）')}
+              </h2>
+              <div className={styles.headerActions}>
+                {canApplyTemplates && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setDialog('template')}
+                  >
+                    從檢查表範本挑一份
+                  </Button>
+                )}
+                <Link
+                  className="btn btn-secondary"
+                  to={`/projects/${projectId}/checklists/new`}
+                >
+                  自己建立新的檢查表
+                </Link>
+                <label className={styles.compactCheck}>
+                  <input
+                    type="checkbox"
+                    checked={shared.later}
+                    onChange={(e) => changeShared({ later: e.target.checked })}
+                  />
+                  <span>稍後再指派（存成草稿）</span>
+                </label>
+              </div>
+            </div>
             <TypeField
+              showHint={false}
               value={shared.inspection_type}
               onChange={(type) => {
                 setEnterOtherSystem(false)
@@ -495,6 +522,7 @@ function OpenManyForm({
                 enterOther={enterOtherSystem}
                 onEnterOther={setEnterOtherSystem}
                 change={changeShared}
+                hint="預設跟著檢查表"
               />
               <SelectField
                 name="checklist_id"
@@ -526,11 +554,11 @@ function OpenManyForm({
                   ))}
               </SelectField>
               <div className={styles.cell}>
-                <span className={styles.cellLabel}>
+                <span className={styles.settingLabel}>
                   位置
                   {shared.inspection_type === 'BUILD'
                     ? '（必填）'
-                    : '（共用）'}
+                    : '（共用，選填）'}
                 </span>
                 <Button
                   type="button"
@@ -617,44 +645,21 @@ function OpenManyForm({
                 </p>
               </div>
             )}
-            <div className={styles.checklistActions}>
-              {canApplyTemplates && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => setDialog('template')}
-                >
-                  從檢查表範本挑一份
-                </Button>
-              )}
-              <Link
-                className="btn btn-secondary"
-                to={`/projects/${projectId}/checklists/new`}
-              >
-                自己建立新的檢查表
-              </Link>
-            </div>
-            <label className={styles.compactCheck}>
-              <input
-                type="checkbox"
-                checked={shared.later}
-                onChange={(e) => changeShared({ later: e.target.checked })}
-              />
-              <span>稍後再指派（存成草稿）</span>
-            </label>
           </Card>
           <Card className={styles.card}>
-            <h2 className="section-title">{lockable('要開的單')}</h2>
-            <ManyPaste
-              ctx={pasteCtx}
-              onApply={(pasted) => {
-                setPasteUndo({ rows, count: pasted.length })
-                changeRows((previous) => [
-                  ...previous.filter(isFilled),
-                  ...pasted,
-                ])
-              }}
-            />
+            <div className={styles.cardHeader}>
+              <h2 className="section-title">{lockable('要開的單')}</h2>
+              <ManyPaste
+                ctx={pasteCtx}
+                onApply={(pasted) => {
+                  setPasteUndo({ rows, count: pasted.length })
+                  changeRows((previous) => [
+                    ...previous.filter(isFilled),
+                    ...pasted,
+                  ])
+                }}
+              />
+            </div>
             {pasteUndo && (
               <Notice variant="info" autoReveal={false}>
                 已帶入 {pasteUndo.count} 列。貼錯了可以整批復原。

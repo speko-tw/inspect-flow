@@ -443,12 +443,37 @@
   .row[data-collapsed] > .summary {
     align-self: stretch;
   }
+}
+
+.cardHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+.cardHeader > h2 {
+  margin: 0;
+}
+.headerActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.paste {
+  flex: 1 0 100%;
+}
+@media (max-width: 40rem) {
+  /* 收合的卡不放刪除鈕（高度會跟著摘要拉長）；展開後在標題右側固定 44px。 */
   .row[data-collapsed] > .deleteCell {
-    align-self: stretch;
-    align-content: stretch;
-    grid-template-rows: 1fr;
+    display: none;
   }
-  .row[data-collapsed] > .deleteCell > button {
-    height: 100%;
+  .row:not([data-collapsed]) > .deleteCell button {
+    height: 44px;
+    min-height: 44px;
+  }
+  .deleteCell {
+    align-self: start;
   }
 }
