@@ -90,6 +90,11 @@ class UpgradeTests(unittest.TestCase):
         self.allowed["reset_tables"] = ["inspection_tasks"]
         self.assertTrue(self.problems())
 
+    def test_reset_cannot_be_hidden_by_addition_declaration(self):
+        self.allowed["reset_tables"] = ["inspection_tasks"]
+        self.allowed["row_deltas"]["inspection_tasks"] = [0]
+        self.assertTrue(self.problems())
+
     def test_whole_and_audit_are_exact(self):
         self.after["tables"]["audit_logs"] += 1
         self.new["whole"] = ["a", "a"]

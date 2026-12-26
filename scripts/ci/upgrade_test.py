@@ -251,12 +251,12 @@ def compare(
             continue
         if actual is None:
             errors.append(f"{table}: 資料表消失")
+        elif table in resets:
+            errors.append(f"{table}: 重置後仍有 {actual} 筆，預期 0")
         elif table in expected_delta:
             expected = count + expected_delta[table]
             if actual != expected:
                 errors.append(f"{table}: {count} → {actual}，預期 {expected}")
-        elif table in resets:
-            errors.append(f"{table}: 重置後仍有 {actual} 筆，預期 0")
         elif table in nondecreasing:
             if actual < count:
                 errors.append(f"{table}: {count} → {actual}，高水位列減少")
