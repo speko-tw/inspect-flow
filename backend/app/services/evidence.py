@@ -194,13 +194,17 @@ def validate_upload_state(
     *,
     allow_completed: bool = False,
 ) -> None:
-    """FEV-R03/R21：重放後依序鎖定並檢查單與快照。"""
+    """FEV-R03/R21：渲染前確認單與快照，SQLite 寫鎖留到落檔階段。"""
     from app.services.lock_rows import lock_rows
 
-    rows = lock_rows(session, InspectionTask, [task_id])
-    if not rows:
+    if session.get_bind().dialect.name == "sqlite":
+        # 渲染可能交錯完成、改標準或封存；寫入前仍會持鎖重驗純量值。
+        task = session.get(InspectionTask, task_id, populate_existing=True)
+    else:
+        rows = lock_rows(session, InspectionTask, [task_id])
+        task = rows[0] if rows else None
+    if task is None:
         raise _api_error(ErrorCode.INSPECTION_TASK_NOT_FOUND, 404)
-    task = rows[0]
     allowed_status = "COMPLETED" if allow_completed else "IN_PROGRESS"
     if task.status != allowed_status:
         raise _api_error(ErrorCode.EVIDENCE_TASK_LOCKED, 409)
