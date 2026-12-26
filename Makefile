@@ -197,13 +197,13 @@ check-backend-lint:
 	cd backend && uv run --locked ruff format --check \
 		--config pyproject.toml ../scripts/check-compose-config.py \
 		../scripts/generate-release-metadata.py \
-		../scripts/licenses.py
+		../scripts/licenses.py ../scripts/ci/
 	cd backend && uv run --locked ruff format --check \
 		--config pyproject.toml ../scripts/check-doc-links.py
 	cd backend && uv run --locked ruff check \
 		--config pyproject.toml ../scripts/check-compose-config.py \
 		../scripts/generate-release-metadata.py \
-		../scripts/licenses.py
+		../scripts/licenses.py ../scripts/ci/
 	cd backend && uv run --locked ruff check \
 		--config pyproject.toml ../scripts/check-doc-links.py
 	cd backend && uv run --locked ruff format --check .

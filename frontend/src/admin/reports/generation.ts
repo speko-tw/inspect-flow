@@ -91,6 +91,13 @@ export function describeGenerationError(error: unknown): GenerationFailure {
   if (outage) return { message: outage, lines: [] }
   const code = detailsCode(error.details)
 
+  if (error.code === 'report.builtin_admin_not_allowed') {
+    const details = errorDetailStrings(error.details)
+    return {
+      message: details.join('；') || '請用你本人的帳號核發',
+      lines: [],
+    }
+  }
   if (error.code === 'project.archived') {
     return { message: ARCHIVED_MESSAGE, lines: [] }
   }

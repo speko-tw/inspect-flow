@@ -44,6 +44,7 @@ from app.services.project_members import (
     ManagerChangeReasonTooLongError,
     ManagerProtectedError,
     ManagerTransferInvalidError,
+    MemberNotFoundError,
     ProjectMemberError,
     SelfCreatedAccountAssignmentError,
     SelfManagerAssignmentError,
@@ -515,6 +516,8 @@ def _candidate_keyword(q: str | None) -> str:
 
 def _member_error(exc: ProjectMemberError) -> APIError:
     """把成員規則違反轉成對應的 HTTP 錯誤（DOM-R70、ADM-R26）。"""
+    if isinstance(exc, MemberNotFoundError):
+        return APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     if isinstance(exc, SelfRoleChangeError):
         return APIError(ErrorCode.PROJECT_MEMBER_SELF_ROLE_CHANGE, 422)
     if isinstance(exc, ManagerProtectedError):

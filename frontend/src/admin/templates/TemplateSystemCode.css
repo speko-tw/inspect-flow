@@ -1,0 +1,16 @@
+/* TPL-R48：長代碼與名稱保持可讀；分類與系統共用操作列。 */
+.tpl-name-form {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 40rem) {
+  /* 此頁卡片內距為 12px，操作列抵銷同值才不會伸出卡片。 */
+  .tpl-name-actions {
+    margin-inline: calc(-1 * var(--space-3));
+    padding-inline: var(--space-3);
+  }
+
+  .tpl-name-shortcuts {
+    display: none;
+  }
+}

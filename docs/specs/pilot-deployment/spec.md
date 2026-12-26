@@ -297,7 +297,7 @@
 | PDP-AC35 | off／dry-run／on；非法模式及 on 缺值；免帳密 port 25；三種 TLS 模式各測伺服器支援／不支援及憑證／握手錯誤；HTTPS 子路徑基底與偽造 Host | 啟動、部署檢查、寄測試信並讀既有 profile | off 無流程且不連網；dry-run 走流程但不連 SMTP、只記模擬；on 正常，缺必要值／非法值拒絕；required 缺 STARTTLS 失敗，opportunistic 僅無支援時可明文、升級失敗不降級，none 不升級；固定名稱與頁面標題不同；既有 profile 只增 SUP-R33 白名單衍生欄位，不新增公開端點，不含實際 SMTP 值 | PDP-R39 |
 | PDP-AC36 | SQLite 與 PostgreSQL；交易回滾、SMTP 斷線、worker 並發／重啟、寄後未記成功的故障、token 過期／撤銷及 email 更正 | 寄送、重試至上限、重啟後重試 | 提交後才寄、失敗分類可查、退避遞增且有上限；資料不存 token／全文；重試重新發 token、舊 token 失效；失資格者取消；不確定寄送不盲重寄當日彙整，並發至多一封 | PDP-R40 |
 | PDP-AC37 | 演練／示範複製正式 email、SMTP、待寄／重試及當日彙整資料 | 啟動、還原、重啟、觸發安全信／測試信／彙整，再顯式準備正式恢復 | 預設 dry-run 且 SMTP 替身呼叫為零，有安全化紀錄無 token／真實完整收件位址；舊信與 token 取消、舊佇列不重播；正式恢復需新世代與當日防重柵欄，無可靠已寄紀錄則略過當日 | PDP-R36、PDP-R41 |
-| PDP-AC39 | 有資料的 v0.7.7 資料庫（含查驗單與報告）與已備份的隔離區 | 不設旗標升級；設 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 升級；再做一次 0.8.0 之後的升級 | 前者中止並提示備份、資料庫版本與資料不變、舊版可啟動；後者成功，保留表筆數與升級前相同、查驗單與報告各表為空、`audit_logs` 與報告編號高水位不變；之後的升級不清資料（行為驗收見 SHT-AC09） | PDP-R43 |
+| PDP-AC39 | 有資料的 v0.7.7 資料庫（含查驗單與報告）與已備份的隔離區 | 不設旗標升級；設 `INSPECTFLOW_ALLOW_DOMAIN_RESET=1` 升級；再做一次 0.8.0 之後的升級 | 前者中止並提示備份、資料庫版本與資料不變、舊版可啟動；後者成功，保留表筆數與升級前相同（合法增量除外，見 SHT-AC09）、查驗單與報告各表為空、既有 `audit_logs` 保留且允許 SHT-AC09 所列合法增量，報告編號高水位不得倒退；之後的升級不清資料（行為驗收見 SHT-AC09） | PDP-R43 |
 | PDP-AC38 | Admin／非 Admin、CLI、測試信限流邊界與一次郵件功能發版 | 寄成功／失敗、dry-run，檢查範本與 release 產物 | 非 Admin 拒絕，超限不寄；有無機密的成功／失敗紀錄，文字／HTML 繁中、固定名稱及既有頁尾；Release Notes、release.json 與 release.md 宣告外呼、新表與筆數、環境變數且不含實際值 | PDP-R32、PDP-R36、PDP-R42 |
 
 ## 待釐清

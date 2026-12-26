@@ -22,6 +22,7 @@
 .people-company-tabs a[aria-current='page'] {
   border-bottom-color: var(--color-selection);
   background: var(--color-selected-bg);
+  color: var(--color-selection);
   font-weight: 700;
 }
 @media (hover: hover) {
