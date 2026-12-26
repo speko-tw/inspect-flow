@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.api.errors import ErrorCode
 from tests.api.test_inspection_planning_api import _planning_world
 
 
@@ -374,16 +375,48 @@ def test_checklist_and_type_cannot_be_replaced_by_patch(
 @pytest.mark.parametrize(
     "case,code,path",
     [
-        ("assignee", "inspection_task.invalid_assignee", "assignee_id"),
-        ("batch", "inspection_task.invalid_batch", "batch_id"),
+        (
+            "assignee",
+            ErrorCode.INSPECTION_TASK_INVALID_ASSIGNEE.value,
+            "assignee_id",
+        ),
+        ("batch", ErrorCode.INSPECTION_TASK_INVALID_BATCH.value, "batch_id"),
         ("phase", "field.invalid", "phase"),
-        ("intake_phase", "inspection_task.field_not_allowed", "phase"),
-        ("zone", "inspection_task.zone_required", "locations/0/zone_id"),
-        ("duplicate", "inspection_task.invalid_zone", "locations/1/zone_id"),
-        ("qty", "inspection_task.qty_invalid", "locations/0/received_qty"),
-        ("unit", "inspection_task.qty_invalid", "locations/0/received_qty"),
-        ("medium", "inspection_task.field_not_allowed", "medium"),
-        ("delivery", "inspection_task.field_not_allowed", "delivery_no"),
+        (
+            "intake_phase",
+            ErrorCode.INSPECTION_TASK_FIELD_NOT_ALLOWED.value,
+            "phase",
+        ),
+        (
+            "zone",
+            ErrorCode.INSPECTION_TASK_ZONE_REQUIRED.value,
+            "locations/0/zone_id",
+        ),
+        (
+            "duplicate",
+            ErrorCode.INSPECTION_TASK_INVALID_ZONE.value,
+            "locations/1/zone_id",
+        ),
+        (
+            "qty",
+            ErrorCode.INSPECTION_TASK_QTY_INVALID.value,
+            "locations/0/received_qty",
+        ),
+        (
+            "unit",
+            ErrorCode.INSPECTION_TASK_QTY_INVALID.value,
+            "locations/0/received_qty",
+        ),
+        (
+            "medium",
+            ErrorCode.INSPECTION_TASK_FIELD_NOT_ALLOWED.value,
+            "medium",
+        ),
+        (
+            "delivery",
+            ErrorCode.INSPECTION_TASK_FIELD_NOT_ALLOWED.value,
+            "delivery_no",
+        ),
         ("date", "field.invalid", "due_date"),
     ],
 )
