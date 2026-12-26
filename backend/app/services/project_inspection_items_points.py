@@ -24,10 +24,38 @@ from app.services.template_library import (
 
 def _validate_project_structure(points: list[Any]) -> None:
     """TPL-R24：結構違規沿用完整欄位錯誤，不洩漏請求原始值。"""
+    data = [point.model_dump() for point in points]
+    roles: set[str] = set()
+    for index, point in enumerate(data):
+        numeric = point["numeric_standard"]
+        for field_index, field in enumerate(point["measurement_fields"]):
+            if (
+                numeric is not None
+                and field["client_id"]
+                == numeric["measurement_field_client_id"]
+                and field["unit"] == numeric["unit"]
+            ):
+                # 新編輯器以實測欄為單位來源；驗證時轉成共用範本格式。
+                field["unit"] = None
+            if field["field_type"] == "datetime":
+                field["field_type"] = "text"
+            role = field.get("time_role")
+            if role is not None and role in roles:
+                raise APIError(
+                    ErrorCode.REQUEST_VALIDATION_FAILED,
+                    422,
+                    fields=[
+                        {
+                            "path": f"/inspection_points/{index}/"
+                            f"measurement_fields/{field_index}/time_role",
+                            "code": "time_role_duplicate",
+                        }
+                    ],
+                )
+            if role is not None:
+                roles.add(role)
     try:
-        validate_template_structure(
-            {"inspection_points": [point.model_dump() for point in points]}
-        )
+        validate_template_structure({"inspection_points": data})
     except InvalidTemplateError as exc:
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
@@ -43,22 +71,9 @@ def _validate_project_points(
     db: Session,
     item: ProjectInspectionItem,
     points: list[Any],
-    *,
-    has_tasks: bool,
-    reinspect: bool | None,
-    creating: bool = False,
 ) -> None:
-    """依 IP-R13、IP-R14 先驗證完整結構，再動任何資料列。
-
-    有 Task 使用此項目且選擇不重查（`reinspect=false`）時，一律視為結構
-    變更而拒絕（422）：增減項次或實測欄位、改欄位類型、照片需求張數、
-    判定標準種類（數值／文字／無）、數值標準綁定的欄位與單位。草稿專用
-    的修改前端送 `reinspect=true`，依 IP-R04 在同一 Task 更新 Snapshot。
-    有任何 Task 使用時不得把項次清空（422）。
-    """
-    # 建立時先收集完整欄位錯誤；既有 PATCH 保留身分與重查 guard 順序。
-    if creating:
-        _validate_project_structure(points)
+    """SHT-R48：先驗證來源身分；結構變動由逐單比較決定重填。"""
+    _validate_project_structure(points)
     existing_points = db.scalars(
         select(ProjectInspectionPoint).where(
             ProjectInspectionPoint.project_inspection_item_id == item.id
@@ -75,54 +90,15 @@ def _validate_project_points(
         fields_by_point.setdefault(field.inspection_point_id, {})[field.id] = (
             field
         )
-    numeric_by_point = {
-        row.inspection_point_id: row
-        for row in db.scalars(
-            select(ProjectNumericStandard).where(
-                ProjectNumericStandard.project_inspection_item_id == item.id
-            )
-        ).all()
-    }
-    text_point_ids = set(
-        db.scalars(
-            select(ProjectTextStandard.inspection_point_id).where(
-                ProjectTextStandard.project_inspection_item_id == item.id
-            )
-        ).all()
-    )
-
-    # 鎖結構路徑要逐點比對照片張數；整批先查，避免每點各打一次 DB
-    # （N+1，#643）。只有該路徑會用到，其餘情況不多花一次查詢。
-    min_count_by_point: dict[UUID, int] = {}
-    if has_tasks and reinspect is False:
-        min_count_by_point = {
-            row.inspection_point_id: row.min_count
-            for row in db.execute(
-                select(
-                    ProjectEvidenceRequirement.inspection_point_id,
-                    ProjectEvidenceRequirement.min_count,
-                ).where(
-                    ProjectEvidenceRequirement.project_inspection_item_id
-                    == item.id
-                )
-            )
-        }
-
-    point_identities: list[UUID | None] = []
     seen_point_ids: set[UUID] = set()
     for point in points:
         point_id = point.id
-        if has_tasks and reinspect is False and point_id is None:
-            raise APIError(
-                ErrorCode.PROJECT_INSPECTION_ITEM_STRUCTURE_LOCKED, 422
-            )
         if point.id is not None and point.id not in existing_point_ids:
             raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
         if point_id is not None and point_id in seen_point_ids:
             raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
         if point_id is not None:
             seen_point_ids.add(point_id)
-        point_identities.append(point_id)
         existing_fields_for_point = (
             fields_by_point.get(point_id, {}) if point_id is not None else {}
         )
@@ -149,94 +125,6 @@ def _validate_project_points(
                 owner = identity_owner.setdefault(token, index)
                 if owner != index:
                     raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
-
-    if not creating:
-        _validate_project_structure(points)
-
-    if has_tasks and not points:
-        raise APIError(ErrorCode.PROJECT_INSPECTION_ITEM_POINTS_REQUIRED, 422)
-    if has_tasks and reinspect is False:
-        if set(point_identities) != existing_point_ids:
-            raise APIError(
-                ErrorCode.PROJECT_INSPECTION_ITEM_STRUCTURE_LOCKED, 422
-            )
-        for point, point_id in zip(points, point_identities, strict=True):
-            assert point_id is not None
-            old_fields = fields_by_point.get(point_id, {})
-            old_numeric = numeric_by_point.get(point_id)
-            if (point.numeric_standard is not None) != (
-                old_numeric is not None
-            ):
-                raise APIError(
-                    ErrorCode.PROJECT_INSPECTION_ITEM_STRUCTURE_LOCKED, 422
-                )
-            if (point.text_standard is not None) != (
-                point_id in text_point_ids
-            ):
-                raise APIError(
-                    ErrorCode.PROJECT_INSPECTION_ITEM_STRUCTURE_LOCKED, 422
-                )
-            old_photo_count = min_count_by_point.get(point_id)
-            if (
-                len(point.evidence_requirements) != 1
-                or point.evidence_requirements[0].min_count != old_photo_count
-            ):
-                raise APIError(
-                    ErrorCode.PROJECT_INSPECTION_ITEM_STRUCTURE_LOCKED, 422
-                )
-            provided_field_ids = [
-                field.id for field in point.measurement_fields
-            ]
-            if any(field_id is None for field_id in provided_field_ids):
-                raise APIError(
-                    ErrorCode.PROJECT_INSPECTION_ITEM_STRUCTURE_LOCKED, 422
-                )
-            if set(provided_field_ids) != set(old_fields):
-                raise APIError(
-                    ErrorCode.PROJECT_INSPECTION_ITEM_STRUCTURE_LOCKED, 422
-                )
-            for field, field_id in zip(
-                point.measurement_fields, provided_field_ids, strict=True
-            ):
-                assert field_id is not None
-                existing = old_fields[field_id]
-                if field.field_type != existing.field_type:
-                    raise APIError(
-                        ErrorCode.PROJECT_INSPECTION_ITEM_STRUCTURE_LOCKED,
-                        422,
-                    )
-                expected_unit = (
-                    None
-                    if old_numeric is not None
-                    and old_numeric.measurement_field_id == field_id
-                    else existing.unit
-                )
-                if field.unit != expected_unit:
-                    raise APIError(
-                        ErrorCode.PROJECT_INSPECTION_ITEM_STRUCTURE_LOCKED,
-                        422,
-                    )
-            if point.numeric_standard is not None:
-                assert old_numeric is not None
-                standard = point.numeric_standard
-                bound_field_id = next(
-                    (
-                        field.id
-                        for field in point.measurement_fields
-                        if field.id == standard.measurement_field_client_id
-                        or field.client_id
-                        == standard.measurement_field_client_id
-                    ),
-                    None,
-                )
-                if (
-                    standard.unit != old_numeric.unit
-                    or bound_field_id != old_numeric.measurement_field_id
-                ):
-                    raise APIError(
-                        ErrorCode.PROJECT_INSPECTION_ITEM_STRUCTURE_LOCKED,
-                        422,
-                    )
 
 
 def _replace_project_points(
@@ -337,7 +225,14 @@ def _replace_project_points(
                     inspection_point_id=point.id,
                     project_inspection_item_id=item.id,
                     name=source_field.name,
-                    field_type=source_field.field_type,
+                    field_type=(
+                        "text"
+                        if source_field.field_type == "datetime"
+                        else source_field.field_type
+                    ),
+                    required=source_field.required,
+                    value_format=source_field.value_format,
+                    time_role=source_field.time_role,
                     unit=unit,
                     sort_order=index,
                     created_by=item.updated_by,
@@ -346,7 +241,14 @@ def _replace_project_points(
                 db.add(field)
             else:
                 field.name = source_field.name
-                field.field_type = source_field.field_type
+                field.field_type = (
+                    "text"
+                    if source_field.field_type == "datetime"
+                    else source_field.field_type
+                )
+                field.required = source_field.required
+                field.value_format = source_field.value_format
+                field.time_role = source_field.time_role
                 field.unit = unit
                 field.sort_order = index
                 field.updated_by = item.updated_by

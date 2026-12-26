@@ -580,6 +580,10 @@ class ErrorCode(DescribedStrEnum):
         "project_inspection_item.in_use",
         "The inspection item is referenced by a task.",
     )
+    PROJECT_ITEM_APPLY_CHOICE_REQUIRED = (
+        "project_inspection_item.apply_choice_required",
+        "Choose whether to apply the changes to open sheets.",
+    )
     PROJECT_ITEM_REINSPECTION_CHOICE_REQUIRED = (
         "project_inspection_item.reinspection_choice_required",
         "Choose whether affected tasks must be reinspected.",

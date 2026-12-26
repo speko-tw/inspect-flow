@@ -7,6 +7,7 @@ import type { AuditLogEntry } from './api'
  * 不會露出英文事件碼。
  */
 const EVENT_LABELS: Record<string, string> = {
+  'inspection_task.checklist_applied': '套用檢查表變更',
   'inspection_task.created': '開立查驗單',
   'inspection_task.dispatched': '派出查驗單',
   'inspection_task.assigned': '指派查驗單',
@@ -150,6 +151,7 @@ export const EVENT_TYPE_GROUPS: ReadonlyArray<{
   {
     label: '任務與計畫',
     codes: [
+      'inspection_task.checklist_applied',
       'inspection_task.corrected',
       'inspection_task.renamed',
       'inspection_task.location_updated',

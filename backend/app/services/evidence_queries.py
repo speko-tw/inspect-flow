@@ -87,7 +87,12 @@ def calculate_photo_coverage(db: Session, task_id: UUID) -> dict:
             .join(
                 EvidencePointLink, EvidencePointLink.evidence_id == Evidence.id
             )
-            .where(*active, Evidence.is_overview.is_(False))
+            .where(
+                *active,
+                Evidence.is_overview.is_(False),
+                # SHT-R48：共用照片仍有效時，也不得計入已歷史化的連結。
+                EvidencePointLink.voided_at.is_(None),
+            )
             .group_by(
                 Evidence.task_inspection_item_id,
                 EvidencePointLink.source_point_id,

@@ -248,6 +248,12 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         ),
     }
     planning_routes = {
+        ("GET", "/api/v1/projects/{project_id}/templates"),
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-items/"
+            "{project_inspection_item_id}:preview-change",
+        ),
         ("POST", "/api/v1/projects/{project_id}/inspection-items"),
         (
             "POST",
@@ -432,10 +438,13 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         elif route[0] in {"POST", "PATCH", "DELETE"} and "/zones" in route[1]:
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert declaration.permission_code == "project_zone.manage"
+        elif route == ("GET", "/api/v1/projects/{project_id}/templates"):
+            assert declaration.level is AccessLevel.PROJECT_PERMISSION
+            assert declaration.permission_code == "template.apply"
         elif route[0] == "GET" and "/inspection-items/" in route[1]:
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert (
-                declaration.permission_code == "project_inspection_item.edit"
+                declaration.permission_code == "project_inspection_item.read"
             )
         elif route[0] in {"POST", "PATCH", "DELETE"} and (
             "/inspection-items/" in route[1]

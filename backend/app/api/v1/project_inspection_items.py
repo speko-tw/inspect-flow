@@ -1,5 +1,6 @@
 """Project inspection item operations (TPL T4 and T6 API support)."""
 
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -8,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
 from app.api.limits import TITLE_MAX
-from app.api.pagination import page
 from app.api.time_format import format_utc
 from app.api.v1.template_library import (
     template_item_detail,
@@ -22,13 +22,14 @@ from app.auth.access import (
 from app.auth.dependencies import get_db
 from app.models import (
     Project,
-    ProjectInspectionItem,
     User,
 )
-from app.services.inspection_details import (
-    project_inspection_item_list_details,
-)
 from app.services.permissions import calculate_effective_access
+from app.services.project_inspection_items_read import (
+    checklist_list,
+    checklist_tasks,
+    checklist_templates,
+)
 from app.services.project_templates import (
     DuplicateProjectItemError,
     apply_template,
@@ -188,6 +189,11 @@ def list_project_inspection_items(
     cursor: str | None = None,
     limit: int = Query(default=50, ge=1, le=100),
     active_only: bool = False,
+    is_active: bool | None = None,
+    inspection_type: Literal["INTAKE", "BUILD", "TEST"] | None = None,
+    q: str | None = Query(default=None, max_length=128),
+    include: Literal["points"] | None = None,
+    sort: Literal["DEFAULT", "RECENT"] = "DEFAULT",
     db: Session = Depends(get_db, scope="function"),  # noqa
     user: User = Depends(require_login_access, scope="function"),  # noqa
 ) -> dict:
@@ -209,16 +215,75 @@ def list_project_inspection_items(
         or "project_inspection_item.edit" in access.project_permissions
     )
 
-    return page(
+    return checklist_list(
         db,
-        ProjectInspectionItem,
+        project_id=project_id,
+        can_edit=can_edit_items,
+        is_active=True if active_only else is_active,
+        inspection_type=inspection_type,
+        q=q,
+        include=include,
+        sort=sort,
         cursor=cursor,
         limit=limit,
-        filters=(ProjectInspectionItem.project_id == project_id,)
-        + (
-            (ProjectInspectionItem.is_active.is_(True),) if active_only else ()
-        ),
-        serialize_batch=lambda items: project_inspection_item_list_details(
-            db, items, include_task_count=can_edit_items
-        ),
+    )
+
+
+@router.get(
+    "/{project_id}/inspection-items/{project_inspection_item_id}/tasks",
+    dependencies=[
+        Depends(
+            require_project_permission(
+                "project_inspection_item.read",
+                uuid_path_params=("project_inspection_item_id",),
+            ),
+            scope="function",
+        )
+    ],
+)
+def list_checklist_tasks(
+    project_id: UUID,
+    project_inspection_item_id: UUID,
+    cursor: str | None = None,
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db, scope="function"),  # noqa
+    user: User = Depends(require_login_access, scope="function"),  # noqa
+) -> dict:
+    """SHT-R58：列出使用檢查表的可見查驗單，含作廢與紀錄說明。"""
+    access = calculate_effective_access(
+        db, user_id=user.id, project_id=project_id
+    )
+    return checklist_tasks(
+        db,
+        item_id=project_inspection_item_id,
+        project_id=project_id,
+        can_edit=access.is_admin
+        or "project_inspection_item.edit" in access.project_permissions,
+        cursor=cursor,
+        limit=limit,
+    )
+
+
+@router.get(
+    "/{project_id}/templates",
+    dependencies=[
+        Depends(require_project_permission("template.apply"), scope="function")
+    ],
+)
+def list_checklist_templates(
+    project_id: UUID,
+    inspection_type: Literal["INTAKE", "BUILD", "TEST"] | None = None,
+    include: Literal["points"] | None = None,
+    cursor: str | None = None,
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db, scope="function"),  # noqa
+) -> dict:
+    """供開單與檢查表清單挑選範本，沿用 template.apply 授權。"""
+    return checklist_templates(
+        db,
+        project_id=project_id,
+        inspection_type=inspection_type,
+        include=include,
+        cursor=cursor,
+        limit=limit,
     )

@@ -232,6 +232,20 @@
         "after.photo_count"
       ],
       "conditions": []
+    },
+    {
+      "event_type": "inspection_task.checklist_applied",
+      "entity_type": "inspection_task",
+      "fields": [
+        "after.standard_revision",
+        "after.changes",
+        "after.apply_to_open_sheets",
+        "after.reinspect"
+      ],
+      "conditions": [],
+      "notes": [
+        "每張實際更新的未完成單記錄變更摘要與套用選擇。"
+      ]
     }
   ]
 }
