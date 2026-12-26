@@ -130,6 +130,24 @@ function ProjectPlanningRoute({
   )
 }
 
+/** 開單頁需要目前登入者，才能把「結果未確認」的暫存綁給同一個人。 */
+function OpenSheetRoute({
+  permissions,
+  canApplyTemplates,
+}: {
+  permissions: string[]
+  canApplyTemplates: boolean
+}) {
+  const { user } = useCurrentUser()
+  return (
+    <OpenSheetPage
+      viewerPermissions={permissions}
+      canApplyTemplates={canApplyTemplates}
+      userId={user.id}
+    />
+  )
+}
+
 function ProjectTemplatesRoute() {
   const { projectId = '' } = useParams()
   const { user } = useCurrentUser()
@@ -321,8 +339,8 @@ const PROJECT_ROUTES = (
         <ProjectSectionPage section="sheets">
           {(permissions, canApplyTemplates) => (
             <AdminRouteSuspense>
-              <OpenSheetPage
-                viewerPermissions={permissions}
+              <OpenSheetRoute
+                permissions={permissions}
                 canApplyTemplates={canApplyTemplates}
               />
             </AdminRouteSuspense>

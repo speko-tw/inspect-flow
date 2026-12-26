@@ -75,10 +75,19 @@ describe('開單失敗分類', () => {
     }
   })
 
-  it('401 由全站處理，這裡不再說；換鍵情況標出 newKey', () => {
-    const expired = classifyOpenFailure(failure(401, 'auth.unauthenticated'))
-    expect(expired.handledElsewhere).toBe(true)
-    expect(expired.unplaced).toEqual([])
+  it('401、408、429 結果未知；對這次送出有結論的 4xx 才算被拒絕', () => {
+    for (const status of [401, 408, 429]) {
+      expect(
+        classifyOpenFailure(failure(status, 'x')).uncertain,
+        String(status),
+      ).toBe(true)
+    }
+    for (const status of [400, 403, 404, 409, 422]) {
+      expect(
+        classifyOpenFailure(failure(status, 'x')).uncertain,
+        String(status),
+      ).toBe(false)
+    }
     expect(
       classifyOpenFailure(failure(409, 'inspection_task.idempotency_conflict'))
         .newKey,

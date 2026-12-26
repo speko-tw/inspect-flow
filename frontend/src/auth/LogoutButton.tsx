@@ -10,6 +10,7 @@ import { useState } from 'react'
 
 import { useUploadCounts } from '../field/uploadQueue/UploadQueueProvider'
 import { outageErrorMessage } from '../http'
+import { clearAllPendingOpen } from '../shared/pendingOpenStorage'
 import { clearProjectItemDrafts } from '../shared/projectItemDraftStorage'
 import { logout } from './api'
 import { useCurrentUser } from './useCurrentUser'
@@ -52,6 +53,7 @@ export default function LogoutButton({
     try {
       await logout()
       try {
+        clearAllPendingOpen()
         clearProjectItemDrafts()
       } catch {
         // AUT-R30：本機清理受瀏覽器限制時，不得推翻已成功的登出。

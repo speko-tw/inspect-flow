@@ -199,3 +199,8 @@
 .legendHint {
   display: block;
 }
+
+/* 結果未知時整個表單唯讀（inert）；用 contents 不改變各段之間的間距。 */
+.contents {
+  display: contents;
+}

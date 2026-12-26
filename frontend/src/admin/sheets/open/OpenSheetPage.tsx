@@ -34,6 +34,12 @@ import {
   validate,
   type OpenForm,
 } from './openForm'
+import {
+  clearPendingOpen,
+  readPendingOpen,
+  savePendingOpen,
+} from '../../../shared/pendingOpenStorage'
+import { ConfirmBox } from '../../../ui/ConfirmBox'
 import { classifyOpenFailure } from './openErrors'
 import { useOpenSheet } from './useOpenSheet'
 import { ChecklistLocationFields } from './SelectionFields'
@@ -49,9 +55,12 @@ const TYPES = [
 export default function OpenSheetPage({
   viewerPermissions,
   canApplyTemplates = false,
+  userId = '',
 }: {
   viewerPermissions: string[]
   canApplyTemplates?: boolean
+  /** 目前登入者；結果未確認的暫存只給同一個人看（換人登入不得看到）。 */
+  userId?: string
 }) {
   const { projectId = '' } = useParams()
   const [search] = useSearchParams()
@@ -70,6 +79,7 @@ export default function OpenSheetPage({
       projectId={projectId}
       from={from}
       canApplyTemplates={canApplyTemplates}
+      userId={userId}
     />
   )
 }
@@ -78,21 +88,36 @@ function OpenSheetForm({
   projectId,
   from,
   canApplyTemplates,
+  userId,
 }: {
   projectId: string
   from: string | null
   canApplyTemplates: boolean
+  userId: string
 }) {
   const data = useOpenSheet(projectId, from)
   const { form, setForm } = data
   const [, setSearch] = useSearchParams()
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [message, setMessage] = useState('')
-  // 連線中斷或伺服器錯誤時，不確定單有沒有建立。
-  const [uncertain, setUncertain] = useState(false)
   // 對不到欄位的錯誤，列在送出鈕上方；來源單已刪除另外處理。
   const [unplaced, setUnplaced] = useState<string[]>([])
   const [sourceGone, setSourceGone] = useState<number | null>(null)
+  // 結果未知（逾時、斷線、伺服器錯誤、成功回應讀不出來）：保留原內容與原
+  // 冪等鍵，表單唯讀，只能「再確認一次」，伺服器會回放同一批，不會重複開單。
+  // 重新整理後這個狀態與鍵都會消失（草稿沒有暫存），所以離頁提醒照舊，並請
+  // 使用者先到清單看看有沒有這張單。
+  type OpenBody = Parameters<typeof sheetsApi.createBatch>[1]
+  // 重新整理或回來時，若有「已送出、結果未確認」的暫存，直接進未知狀態。
+  const [saved] = useState(() =>
+    readPendingOpen<OpenBody, OpenForm>(projectId, userId),
+  )
+  const [unknown, setUnknown] = useState(Boolean(saved))
+  const [discarding, setDiscarding] = useState(false)
+  const unknownRequest = useRef<{ body: OpenBody; key: string } | null>(
+    saved ? { body: saved.body, key: saved.key } : null,
+  )
+  const formRestored = useRef(false)
   const [result, setResult] = useState<OpenBatchResponse | null>(null)
   // 就地新增位置的輸入不在主表單裡，併入同一個離頁保護。
   const [zoneDirty, setZoneDirty] = useState(false)
@@ -113,7 +138,11 @@ function OpenSheetForm({
     duplicateResult.key === duplicateKey ? duplicateResult.count : 0
   const duplicateError =
     duplicateResult.key === duplicateKey && duplicateResult.error
-  const request = useRef({ fingerprint: '', key: '' })
+  const request = useRef(
+    saved
+      ? { fingerprint: JSON.stringify(saved.body), key: saved.key }
+      : { fingerprint: '', key: '' },
+  )
   const pending = useRef(false)
   const root = useRef<HTMLDivElement>(null)
   const [focusRequest, setFocusRequest] = useState(0)
@@ -130,6 +159,13 @@ function OpenSheetForm({
     }
     setForm((previous) => ({ ...previous, ...next }))
   }
+
+  // 載入完成後把當時的內容放回表單（唯讀），讓人看得到是哪一張。
+  useEffect(() => {
+    if (!saved || formRestored.current || data.loading) return
+    formRestored.current = true
+    setForm(saved.form)
+  }, [saved, data.loading, setForm])
 
   useEffect(() => {
     if (!focusRequest) return
@@ -177,7 +213,6 @@ function OpenSheetForm({
     const problems = validate(form, mode === 'DISPATCH')
     setErrors(problems)
     setMessage('')
-    setUncertain(false)
     setUnplaced([])
     setSourceGone(null)
     if (Object.keys(problems).length) {
@@ -185,25 +220,63 @@ function OpenSheetForm({
       setFocusRequest((value) => value + 1)
       return
     }
-    pending.current = true
-    setBusy(true)
     const body = { mode, rows: [openRow(form)] }
     const fingerprint = JSON.stringify(body)
-    // R22：不確定伺服器是否已建立時，同內容重送沿用原鍵。
+    // R22：同內容沿用原鍵；內容變了（只會發生在上一次被明確拒絕之後）才換鍵。
     if (request.current.fingerprint !== fingerprint) {
       request.current = { fingerprint, key: crypto.randomUUID() }
     }
-    try {
-      const response = await sheetsApi.createBatch(
+    await send(body, request.current.key, true)
+  }
+
+  /** 結果未知時，用原內容、原鍵再問一次；不得換內容或換模式。 */
+  async function recheck() {
+    const sent = unknownRequest.current
+    if (pending.current || !sent) return
+    await send(sent.body, sent.key, false)
+  }
+
+  async function send(
+    body: Parameters<typeof sheetsApi.createBatch>[1],
+    key: string,
+    firstSend: boolean,
+  ) {
+    pending.current = true
+    setBusy(true)
+    // 送出前先存：網路卡住時重新整理，也能用原內容、原鍵核對。
+    if (firstSend)
+      savePendingOpen({
         projectId,
+        userId,
+        mode: body.mode,
         body,
-        request.current.key,
-      )
+        form,
+        key,
+        savedAt: Date.now(),
+      })
+    try {
+      const response = await sheetsApi.createBatch(projectId, body, key)
+      clearPendingOpen(projectId)
+      unknownRequest.current = null
+      setUnknown(false)
       setResult(response.data)
     } catch (caught) {
       const failure = classifyOpenFailure(caught)
+      if (failure.uncertain) {
+        // 不知道有沒有建立：鎖住表單，只能原鍵核對。
+        unknownRequest.current = { body, key }
+        setUnknown(true)
+        setErrors({})
+        setUnplaced([])
+        setSourceGone(null)
+        setMessage('')
+        return
+      }
+      // 明確被拒絕（4xx）：解鎖，照一般錯誤處理。
+      clearPendingOpen(projectId)
+      unknownRequest.current = null
+      setUnknown(false)
       setErrors(failure.fields)
-      setUncertain(failure.uncertain)
       setUnplaced(failure.unplaced)
       setSourceGone(failure.sourceGone)
       // 舊的冪等鍵被別的內容或已復原的那批佔用：換新鍵再送，不會重複建立。
@@ -213,13 +286,11 @@ function OpenSheetForm({
         !failure.unplaced.length &&
         !Object.keys(failure.fields).length
       setMessage(
-        onlySourceGone || failure.handledElsewhere
+        onlySourceGone
           ? ''
-          : failure.uncertain
-            ? '連線不穩，請再按一次。'
-            : Object.keys(failure.fields).length
-              ? '請檢查標示欄位，或稍後再試一次。'
-              : '請依下方說明處理後再試一次。',
+          : Object.keys(failure.fields).length
+            ? '請檢查標示欄位，或稍後再試一次。'
+            : '請依下方說明處理後再試一次。',
       )
       setFocusRequest((value) => value + 1)
     } finally {
@@ -317,11 +388,23 @@ function OpenSheetForm({
           </Button>
         </Notice>
       )}
+      {unknown && (
+        <Notice variant="error">
+          網路不穩或登入逾時，還不確定有沒有建立。請按「再確認一次」，不會重複開單。
+          內容先鎖住，避免開出第二張；要離開的話，請先到清單看看有沒有這張單。
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => setDiscarding(true)}
+          >
+            我確定沒有要這批，重新填
+          </Button>
+        </Notice>
+      )}
       {message && (
         <Notice variant="error" autoReveal={false}>
-          {uncertain
-            ? '還不確定有沒有建立。請先不要改內容，直接再按一次，不會重複建立。你填的內容還在'
-            : `沒有建立任何一張單：${message}你填的內容還在`}
+          {`沒有建立任何一張單：${message}你填的內容還在`}
         </Notice>
       )}
       {duplicates > 0 && (
@@ -365,243 +448,294 @@ function OpenSheetForm({
           }
           actionsNote={unplaced.length ? unplaced.join(' ') : undefined}
           asideAction={
-            <Link className="btn btn-secondary" to={back}>
-              {BUTTON_COPY.cancel}
-            </Link>
+            unknown ? undefined : (
+              <Link className="btn btn-secondary" to={back}>
+                {BUTTON_COPY.cancel}
+              </Link>
+            )
           }
           actions={
-            <>
-              <Button
-                type="button"
-                loading={busy}
-                onClick={() => void submit('DRAFT')}
-              >
-                先存草稿
-              </Button>
-              <Button
-                type="button"
-                variant="primary"
-                loading={busy}
-                disabled={form.later}
-                onClick={() => void submit('DISPATCH')}
-              >
-                建立並派出
-              </Button>
-            </>
+            unknown ? (
+              <>
+                <Link className="btn btn-secondary" to={back}>
+                  先回清單看看
+                </Link>
+                <Button
+                  type="button"
+                  variant="primary"
+                  loading={busy}
+                  onClick={() => void recheck()}
+                >
+                  再確認一次
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  loading={busy}
+                  onClick={() => void submit('DRAFT')}
+                >
+                  先存草稿
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  loading={busy}
+                  disabled={form.later}
+                  onClick={() => void submit('DISPATCH')}
+                >
+                  建立並派出
+                </Button>
+              </>
+            )
           }
         >
-          <WizardSection step={1} title="查什麼" done={!!form.checklist_id}>
-            <div className={styles.stack}>
-              <SegmentedFilter
-                label="類型"
-                value={form.inspection_type}
-                options={TYPES}
-                onChange={(type) => {
-                  setEnterOtherSystem(false)
-                  setForm(selectType(form, type, data.checklists))
-                }}
-              />
-              <p className="field-hint">
-                {
+          <div className={styles.contents} inert={unknown || undefined}>
+            <WizardSection step={1} title="查什麼" done={!!form.checklist_id}>
+              <div className={styles.stack}>
+                <SegmentedFilter
+                  label="類型"
+                  value={form.inspection_type}
+                  options={TYPES}
+                  onChange={(type) => {
+                    setEnterOtherSystem(false)
+                    setForm(selectType(form, type, data.checklists))
+                  }}
+                />
+                <p className="field-hint">
                   {
-                    INTAKE: '進料：材料或設備進場時查',
-                    BUILD: '施工：施作中或完成後查位置',
-                    TEST: '測試：試水壓、試運轉、漏風測試',
-                  }[form.inspection_type]
-                }
-              </p>
-            </div>
-            <Field
-              id="open-system"
-              label="系統"
-              hint="預設跟著檢查表，可改選或自己輸入"
-              required
-              error={errors.system}
-            >
-              <select
-                value={enterOtherSystem ? '__other' : form.system.name || ''}
-                onChange={(e) => {
-                  const match = data.systems.find(
-                    (s) => s.name === e.target.value,
-                  )
-                  setEnterOtherSystem(e.target.value === '__other')
-                  change({
-                    system:
-                      e.target.value === '__other'
-                        ? { name: '', code: undefined }
-                        : { name: e.target.value, code: match?.code },
-                  })
-                }}
-              >
-                <option value="">選擇系統</option>
-                {form.system.name &&
-                  !data.systems.some(
-                    (item) => item.name === form.system.name,
-                  ) && (
-                    <option value={form.system.name}>
-                      {form.system.name}
-                    </option>
-                  )}
-                {data.systems.map((item) => (
-                  <option key={`${item.code}:${item.name}`} value={item.name}>
-                    {item.name}
-                  </option>
-                ))}
-                <option value="__other">其他，自己輸入</option>
-              </select>
-            </Field>
-            {enterOtherSystem && (
+                    {
+                      INTAKE: '進料：材料或設備進場時查',
+                      BUILD: '施工：施作中或完成後查位置',
+                      TEST: '測試：試水壓、試運轉、漏風測試',
+                    }[form.inspection_type]
+                  }
+                </p>
+              </div>
               <Field
-                id="open-system-other"
-                label="輸入系統名稱"
+                id="open-system"
+                label="系統"
+                hint="預設跟著檢查表，可改選或自己輸入"
                 required
                 error={errors.system}
               >
-                <Input
-                  value={form.system.name}
-                  onChange={(event) =>
-                    change({ system: { name: event.target.value } })
-                  }
-                />
-              </Field>
-            )}
-            <ChecklistLocationFields
-              part="checklist"
-              data={data}
-              errors={errors}
-              change={change}
-              onSystemChange={() => setEnterOtherSystem(false)}
-              canApplyTemplates={canApplyTemplates}
-              onDialog={setDialog}
-            />
-          </WizardSection>
-          <WizardSection
-            step={2}
-            title="這次查的是"
-            done={!!form.name.trim() && count > 0}
-          >
-            <BasicFields
-              part="name"
-              form={form}
-              change={change}
-              errors={errors}
-            />
-            <BasicFields
-              part="special"
-              form={form}
-              change={change}
-              errors={errors}
-            />
-            {form.inspection_type === 'INTAKE' && (
-              <div className={styles.pair}>
-                <Field
-                  id="open-arrival_date"
-                  label="進場日（選填）"
-                  error={errors.arrival_date}
+                <select
+                  value={enterOtherSystem ? '__other' : form.system.name || ''}
+                  onChange={(e) => {
+                    const match = data.systems.find(
+                      (s) => s.name === e.target.value,
+                    )
+                    setEnterOtherSystem(e.target.value === '__other')
+                    change({
+                      system:
+                        e.target.value === '__other'
+                          ? { name: '', code: undefined }
+                          : { name: e.target.value, code: match?.code },
+                    })
+                  }}
                 >
-                  <Input
-                    type="date"
-                    value={form.arrival_date ?? ''}
-                    onChange={(event) =>
-                      change({ arrival_date: event.target.value || null })
-                    }
-                  />
-                </Field>
-                <Field
-                  id="open-delivery_no"
-                  label="送貨單號（選填）"
-                  error={errors.delivery_no}
-                >
-                  <Input
-                    value={form.delivery_no ?? ''}
-                    onChange={(event) =>
-                      change({ delivery_no: event.target.value || null })
-                    }
-                  />
-                </Field>
-              </div>
-            )}
-            <ChecklistLocationFields
-              part="locations"
-              data={data}
-              errors={errors}
-              change={change}
-              canApplyTemplates={canApplyTemplates}
-              onDialog={setDialog}
-            />
-            <ChecklistLocationFields
-              part="quantity"
-              data={data}
-              errors={errors}
-              change={change}
-              canApplyTemplates={canApplyTemplates}
-              onDialog={setDialog}
-            />
-            <BasicFields
-              part="details"
-              form={form}
-              change={change}
-              errors={errors}
-            />
-            <div className={styles.stack}>
-              <div className={styles.pair}>
-                <BasicFields
-                  part="due"
-                  form={form}
-                  change={change}
-                  errors={errors}
-                />
-                <SelectField
-                  name="batch_id"
-                  label="批次（選填）"
-                  value={form.batch_id ?? ''}
-                  error={errors.batch_id}
-                  onChange={(batch_id) =>
-                    change({ batch_id: batch_id || null })
-                  }
-                >
-                  <option value="">不指定</option>
-                  {data.batches.map((batch) => (
-                    <option key={batch.id} value={batch.id}>
-                      {batch.name}
+                  <option value="">選擇系統</option>
+                  {form.system.name &&
+                    !data.systems.some(
+                      (item) => item.name === form.system.name,
+                    ) && (
+                      <option value={form.system.name}>
+                        {form.system.name}
+                      </option>
+                    )}
+                  {data.systems.map((item) => (
+                    <option
+                      key={`${item.code}:${item.name}`}
+                      value={item.name}
+                    >
+                      {item.name}
                     </option>
                   ))}
-                </SelectField>
-              </div>
-              <p className="field-hint">超過預定完成日會標「逾期 N 天」</p>
-            </div>
-          </WizardSection>
-          <WizardSection
-            step={3}
-            title="誰去查"
-            done={!!assignee || form.later}
-          >
-            <SelectField
-              name="assignee_id"
-              label="派給"
-              value={form.assignee_id ?? ''}
-              disabled={form.later}
-              error={errors.assignee_id}
-              onChange={(assignee_id) => change({ assignee_id })}
-            >
-              <option value="">選誰去查</option>
-              {data.assignees.map((person) => (
-                <option key={person.id} value={person.id}>
-                  {person.name_zh ?? person.username}
-                </option>
-              ))}
-            </SelectField>
-            <label className={styles.compactCheck}>
-              <input
-                type="checkbox"
-                checked={form.later}
-                onChange={(e) => change({ later: e.target.checked })}
+                  <option value="__other">其他，自己輸入</option>
+                </select>
+              </Field>
+              {enterOtherSystem && (
+                <Field
+                  id="open-system-other"
+                  label="輸入系統名稱"
+                  required
+                  error={errors.system}
+                >
+                  <Input
+                    value={form.system.name}
+                    onChange={(event) =>
+                      change({ system: { name: event.target.value } })
+                    }
+                  />
+                </Field>
+              )}
+              <ChecklistLocationFields
+                part="checklist"
+                data={data}
+                errors={errors}
+                change={change}
+                onSystemChange={() => setEnterOtherSystem(false)}
+                canApplyTemplates={canApplyTemplates}
+                onDialog={setDialog}
               />
-              <span>稍後再指派（存成草稿）</span>
-            </label>
-          </WizardSection>
+            </WizardSection>
+            <WizardSection
+              step={2}
+              title="這次查的是"
+              done={!!form.name.trim() && count > 0}
+            >
+              <BasicFields
+                part="name"
+                form={form}
+                change={change}
+                errors={errors}
+              />
+              <BasicFields
+                part="special"
+                form={form}
+                change={change}
+                errors={errors}
+              />
+              {form.inspection_type === 'INTAKE' && (
+                <div className={styles.pair}>
+                  <Field
+                    id="open-arrival_date"
+                    label="進場日（選填）"
+                    error={errors.arrival_date}
+                  >
+                    <Input
+                      type="date"
+                      value={form.arrival_date ?? ''}
+                      onChange={(event) =>
+                        change({ arrival_date: event.target.value || null })
+                      }
+                    />
+                  </Field>
+                  <Field
+                    id="open-delivery_no"
+                    label="送貨單號（選填）"
+                    error={errors.delivery_no}
+                  >
+                    <Input
+                      value={form.delivery_no ?? ''}
+                      onChange={(event) =>
+                        change({ delivery_no: event.target.value || null })
+                      }
+                    />
+                  </Field>
+                </div>
+              )}
+              <ChecklistLocationFields
+                part="locations"
+                data={data}
+                errors={errors}
+                change={change}
+                canApplyTemplates={canApplyTemplates}
+                onDialog={setDialog}
+              />
+              <ChecklistLocationFields
+                part="quantity"
+                data={data}
+                errors={errors}
+                change={change}
+                canApplyTemplates={canApplyTemplates}
+                onDialog={setDialog}
+              />
+              <BasicFields
+                part="details"
+                form={form}
+                change={change}
+                errors={errors}
+              />
+              <div className={styles.stack}>
+                <div className={styles.pair}>
+                  <BasicFields
+                    part="due"
+                    form={form}
+                    change={change}
+                    errors={errors}
+                  />
+                  <SelectField
+                    name="batch_id"
+                    label="批次（選填）"
+                    value={form.batch_id ?? ''}
+                    error={errors.batch_id}
+                    onChange={(batch_id) =>
+                      change({ batch_id: batch_id || null })
+                    }
+                  >
+                    <option value="">不指定</option>
+                    {data.batches.map((batch) => (
+                      <option key={batch.id} value={batch.id}>
+                        {batch.name}
+                      </option>
+                    ))}
+                  </SelectField>
+                </div>
+                <p className="field-hint">超過預定完成日會標「逾期 N 天」</p>
+              </div>
+            </WizardSection>
+            <WizardSection
+              step={3}
+              title="誰去查"
+              done={!!assignee || form.later}
+            >
+              <SelectField
+                name="assignee_id"
+                label="派給"
+                value={form.assignee_id ?? ''}
+                disabled={form.later}
+                error={errors.assignee_id}
+                onChange={(assignee_id) => change({ assignee_id })}
+              >
+                <option value="">選誰去查</option>
+                {data.assignees.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.name_zh ?? person.username}
+                  </option>
+                ))}
+              </SelectField>
+              <label className={styles.compactCheck}>
+                <input
+                  type="checkbox"
+                  checked={form.later}
+                  onChange={(e) => change({ later: e.target.checked })}
+                />
+                <span>稍後再指派（存成草稿）</span>
+              </label>
+            </WizardSection>
+          </div>
         </WizardLayout>
       </fieldset>
+      {discarding && (
+        <ConfirmBox
+          title="這批可能已經建立了"
+          variant="danger"
+          role="dialog"
+          confirmLabel="丟掉這批，重新填"
+          onCancel={() => setDiscarding(false)}
+          onConfirm={() => {
+            // 先說明可能已建立，使用者確認後才清掉暫存與鎖定。
+            clearPendingOpen(projectId)
+            unknownRequest.current = null
+            request.current = { fingerprint: '', key: '' }
+            const fresh = selectType(
+              emptyForm(),
+              form.inspection_type,
+              data.checklists,
+            )
+            setForm(fresh)
+            data.resetBaseline(JSON.stringify(fresh))
+            setUnknown(false)
+            setDiscarding(false)
+          }}
+        >
+          <p>
+            請先到查驗單清單看看有沒有這張單。確定不要這批，才按「丟掉這批，重新填」。
+          </p>
+        </ConfirmBox>
+      )}
       <UnsavedLeaveBox guard={guard} />
       {dialog === 'zone' && (
         <NewZone

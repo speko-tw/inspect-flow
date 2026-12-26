@@ -15,8 +15,6 @@ export type OpenFailure = {
   sourceGone: number | null
   /** 沒有明確被拒絕（斷線、逾時、伺服器錯誤）：單可能已建立。 */
   uncertain: boolean
-  /** 全站已處理（401 登入逾時）：頁面不要再說一次。 */
-  handledElsewhere: boolean
   /**
    * 換新的冪等鍵再送才行（舊鍵已被別的內容或已復原的那批佔用）。
    * 這種情況舊鍵底下沒有這次內容建立的單，換鍵不會重複建立。
@@ -89,7 +87,6 @@ export function classifyOpenFailure(caught: unknown): OpenFailure {
     unplaced: [],
     sourceGone: null,
     uncertain: false,
-    handledElsewhere: false,
     newKey: false,
   }
   if (!(caught instanceof SheetsApiError)) {
@@ -97,13 +94,15 @@ export function classifyOpenFailure(caught: unknown): OpenFailure {
     result.uncertain = true
     return result
   }
-  if (caught.status >= 500 || caught.status === 0) {
+  // 只有對「這次送出」有結論的 4xx（400、403、404、409、422…）算明確被拒絕。
+  // 401（登入逾時，請求可能沒處理也可能已處理）、408、429 與 5xx、201 但
+  // 本文讀不出來，一律當結果未知：保留暫存與冪等鍵，重新登入後仍可核對。
+  if (
+    caught.status < 400 ||
+    caught.status >= 500 ||
+    [401, 408, 429].includes(caught.status)
+  ) {
     result.uncertain = true
-    return result
-  }
-  if (caught.status === 401) {
-    // 登入逾時由全站處理，這裡不再說一次。
-    result.handledElsewhere = true
     return result
   }
   result.newKey =

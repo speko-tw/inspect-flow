@@ -9,6 +9,11 @@ import {
 } from '../../../sheets'
 import type { Transport, EndpointId } from '../../../sheets'
 import { createMockSheets } from '../../../sheets/mock'
+import {
+  clearPendingOpen,
+  readPendingOpen,
+  savePendingOpen,
+} from '../../../shared/pendingOpenStorage'
 import type { MockControls } from '../../../sheets/mock'
 import { waitForFocus } from '../../../testing/focus'
 import { ProjectLifecycleContext } from '../../projectHome/ProjectSectionShell'
@@ -19,6 +24,7 @@ let restore: () => void
 let pid: string
 
 beforeEach(() => {
+  window.sessionStorage.clear()
   const mock = createMockSheets({ role: 'engineer' })
   controls = mock.controls
   pid = controls.world().project.id
@@ -47,6 +53,7 @@ async function open(
   permission = true,
   closed = false,
   canApplyTemplates = true,
+  userId = 'user-1',
 ) {
   const router = createMemoryRouter(
     [
@@ -59,6 +66,7 @@ async function open(
             <OpenSheetPage
               viewerPermissions={permission ? ['inspection_task.create'] : []}
               canApplyTemplates={canApplyTemplates}
+              userId={userId}
             />
           </ProjectLifecycleContext.Provider>
         ),
@@ -74,10 +82,10 @@ async function open(
       ],
     },
   )
-  render(<RouterProvider router={router} />)
+  const { unmount } = render(<RouterProvider router={router} />)
   if (permission && !closed)
     await screen.findByLabelText('分項名稱', { exact: false })
-  return { user: userEvent.setup(), router }
+  return { user: userEvent.setup(), router, unmount }
 }
 
 async function fill(
@@ -297,17 +305,21 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     await fill(user)
     const before = controls.world().sheets.length
     await user.click(screen.getByRole('button', { name: '建立並派出' }))
-    await screen.findByText(/你填的內容還在/)
+    await screen.findByText(/還不確定有沒有建立/)
     expect(controls.world().sheets.length).toBe(before + 1)
-    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    await user.click(screen.getByRole('button', { name: '再確認一次' }))
     await screen.findByRole('region', { name: '開單結果' })
     expect(controls.world().sheets.length).toBe(before + 1)
   })
 
-  it('修改失敗內容後改用新鍵', async () => {
+  it('明確被拒絕後修改內容，改用新鍵', async () => {
     const { user } = await open()
     await fill(user)
-    controls.failNext('sheets.create_batch', { status: 503 })
+    controls.failNext('sheets.create_batch', {
+      status: 422,
+      code: 'request.validation_failed',
+      fields: [{ path: '/rows/0/name', code: 'field.invalid' }],
+    })
     await user.click(screen.getByRole('button', { name: '建立並派出' }))
     await screen.findByText(/你填的內容還在/)
     await user.type(
@@ -640,10 +652,10 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     await fill(user)
     await user.click(screen.getByRole('button', { name: '建立並派出' }))
     expect(
-      await screen.findByText(/請先不要改內容，直接再按一次，不會重複建立/),
+      await screen.findByText(/請按「再確認一次」，不會重複開單/),
     ).toBeVisible()
     expect(screen.queryByText(/沒有建立任何一張單/)).toBeNull()
-    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    await user.click(screen.getByRole('button', { name: '再確認一次' }))
     await screen.findByRole('region', { name: '開單結果' })
     expect(calls()[1].args.idempotencyKey).toBe(calls()[0].args.idempotencyKey)
   })
@@ -800,20 +812,55 @@ describe('單張開單（AC20～AC31、AC94）', () => {
       )
     })
 
-    it('401 交給全站的登入逾時處理，本頁不再說，輸入保留', async () => {
-      const { user } = await open()
-      await fill(user)
+    it('401（登入逾時）不算明確被拒絕：保留暫存，重新登入後再確認只有一批', async () => {
+      const first = await open()
+      await fill(first.user)
+      const before = controls.world().sheets.length
       controls.failNext('sheets.create_batch', {
         status: 401,
         code: 'auth.unauthenticated',
       })
-      await user.click(screen.getByRole('button', { name: '建立並派出' }))
-      await waitFor(() => expect(calls()).toHaveLength(1))
-      expect(screen.queryByText(/沒有建立任何一張單/)).toBeNull()
-      expect(screen.queryByText(/沒有開單的權限/)).toBeNull()
-      expect(screen.getByLabelText('分項名稱', { exact: false })).toHaveValue(
-        'DEMO 開單',
+      await first.user.click(
+        screen.getByRole('button', { name: '建立並派出' }),
       )
+      expect(await screen.findByText(/還不確定有沒有建立/)).toBeVisible()
+      expect(screen.queryByText(/沒有建立任何一張單/)).toBeNull()
+      expect(readPendingOpen(pid, 'user-1')).not.toBeNull()
+      // 重新登入（同一個人）後回到這頁：仍是未知狀態。
+      first.unmount()
+      const second = await open()
+      await second.user.click(
+        await screen.findByRole('button', { name: '再確認一次' }),
+      )
+      await screen.findByRole('region', { name: '開單結果' })
+      expect(controls.world().sheets.length).toBe(before + 1)
+    })
+
+    it.each([408, 429])('%i 也是結果未知，保留暫存', async (status) => {
+      const { user } = await open()
+      await fill(user)
+      controls.failNext('sheets.create_batch', { status, code: 'x' })
+      await user.click(screen.getByRole('button', { name: '建立並派出' }))
+      expect(await screen.findByText(/還不確定有沒有建立/)).toBeVisible()
+      expect(readPendingOpen(pid, 'user-1')).not.toBeNull()
+    })
+
+    it('換人登入看不到上一個人的未確認內容，並清掉它', async () => {
+      const first = await open()
+      await fill(first.user)
+      controls.failNext('sheets.create_batch', { status: 503 })
+      await first.user.click(
+        screen.getByRole('button', { name: '建立並派出' }),
+      )
+      await screen.findByText(/還不確定有沒有建立/)
+      first.unmount()
+      await open(undefined, true, false, true, 'user-2')
+      expect(screen.queryByText(/還不確定有沒有建立/)).toBeNull()
+      expect(screen.getByLabelText('分項名稱', { exact: false })).toHaveValue(
+        '',
+      )
+      expect(screen.getByRole('button', { name: '建立並派出' })).toBeVisible()
+      expect(readPendingOpen(pid, 'user-1')).toBeNull()
     })
 
     it('逾時（SheetsTimeoutError）說還不確定，重送沿用同一把冪等鍵', async () => {
@@ -835,9 +882,220 @@ describe('單張開單（AC20～AC31、AC94）', () => {
       await user.click(screen.getByRole('button', { name: '建立並派出' }))
       expect(await screen.findByText(/還不確定有沒有建立/)).toBeVisible()
       expect(screen.queryByText(/沒有建立任何一張單/)).toBeNull()
-      await user.click(screen.getByRole('button', { name: '建立並派出' }))
+      await user.click(screen.getByRole('button', { name: '再確認一次' }))
       await screen.findByRole('region', { name: '開單結果' })
       expect(calls()).toHaveLength(1)
+    })
+  })
+
+  describe('結果未知：先核對，不得換內容再送', () => {
+    type Step = 'commit-then-timeout' | 'timeout' | 'commit-then-corrupt'
+    /** 依序決定每次 create_batch 的遭遇；用完就正常放行。 */
+    function flaky(plan: Step[]) {
+      const mock = createMockSheets({ role: 'engineer' })
+      controls = mock.controls
+      pid = controls.world().project.id
+      const queue = [...plan]
+      const seen: string[] = []
+      restore()
+      restore = setSheetsTransport((async (id, args) => {
+        if (id !== 'sheets.create_batch') return mock.transport(id, args)
+        seen.push(String(args.idempotencyKey))
+        const step = queue.shift()
+        if (step === 'timeout')
+          throw Object.assign(new Error('Sheets request timed out'), {
+            name: 'SheetsTimeoutError',
+          })
+        const result = await mock.transport(id, args)
+        if (step === 'commit-then-timeout')
+          throw Object.assign(new Error('Sheets request timed out'), {
+            name: 'SheetsTimeoutError',
+          })
+        if (step === 'commit-then-corrupt') throw new SheetsApiError(201)
+        return result
+      }) as Transport)
+      return seen
+    }
+    const created = () => controls.world().sheets.length
+
+    it('已提交但回應逾時：表單鎖住，不能改名稱或切模式，核對後只有一批', async () => {
+      flaky(['commit-then-timeout'])
+      const { user } = await open()
+      await fill(user)
+      const before = created()
+      await user.click(screen.getByRole('button', { name: '建立並派出' }))
+      expect(await screen.findByText(/還不確定有沒有建立/)).toBeVisible()
+      // 內容、模式都不能換：表單 inert，只剩核對與回清單。
+      expect(document.querySelector('[inert] #open-name')).not.toBeNull()
+      expect(screen.queryByRole('button', { name: '先存草稿' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '建立並派出' })).toBeNull()
+      expect(screen.getByRole('link', { name: '先回清單看看' })).toBeVisible()
+      expect(created()).toBe(before + 1)
+      await user.click(screen.getByRole('button', { name: '再確認一次' }))
+      await screen.findByRole('region', { name: '開單結果' })
+      expect(created()).toBe(before + 1)
+      expect(calls()).toHaveLength(2)
+      expect(calls()[1].args.idempotencyKey).toBe(
+        calls()[0].args.idempotencyKey,
+      )
+      expect(calls()[1].args.body).toEqual(calls()[0].args.body)
+    })
+
+    it('成功回應（201）本文損毀：不說沒有建立，核對後只有一批', async () => {
+      flaky(['commit-then-corrupt'])
+      const { user } = await open()
+      await fill(user)
+      const before = created()
+      await user.click(screen.getByRole('button', { name: '先存草稿' }))
+      expect(await screen.findByText(/還不確定有沒有建立/)).toBeVisible()
+      expect(screen.queryByText(/沒有建立任何一張單/)).toBeNull()
+      await user.click(screen.getByRole('button', { name: '再確認一次' }))
+      await screen.findByRole('region', { name: '開單結果' })
+      expect(created()).toBe(before + 1)
+    })
+
+    it('核對時被明確拒絕（4xx）：解鎖表單，照一般錯誤處理', async () => {
+      flaky(['timeout'])
+      const { user } = await open()
+      await fill(user)
+      await user.click(screen.getByRole('button', { name: '建立並派出' }))
+      await screen.findByText(/還不確定有沒有建立/)
+      controls.failNext('sheets.create_batch', {
+        status: 422,
+        code: 'request.validation_failed',
+        fields: [{ path: '/rows/0/name', code: 'field.invalid' }],
+      })
+      await user.click(screen.getByRole('button', { name: '再確認一次' }))
+      expect(await screen.findByText(/你填的內容還在/)).toBeVisible()
+      expect(document.querySelector('[inert]')).toBeNull()
+      expect(screen.getByRole('button', { name: '建立並派出' })).toBeVisible()
+      expect(screen.queryByRole('button', { name: '再確認一次' })).toBeNull()
+    })
+
+    it('已提交但逾時 → 重新整理 → 再確認：伺服器端只有一批', async () => {
+      flaky(['commit-then-timeout'])
+      const first = await open()
+      await fill(first.user)
+      const before = created()
+      await first.user.click(
+        screen.getByRole('button', { name: '建立並派出' }),
+      )
+      await screen.findByText(/還不確定有沒有建立/)
+      expect(readPendingOpen(pid, 'user-1')).not.toBeNull()
+      // 重新整理：整個畫面重來，只剩 sessionStorage。
+      first.unmount()
+      const second = await open()
+      expect(await screen.findByText(/還不確定有沒有建立/)).toBeVisible()
+      expect(screen.queryByRole('button', { name: '建立並派出' })).toBeNull()
+      expect(screen.getByLabelText('分項名稱', { exact: false })).toHaveValue(
+        'DEMO 開單',
+      )
+      await second.user.click(
+        screen.getByRole('button', { name: '再確認一次' }),
+      )
+      await screen.findByRole('region', { name: '開單結果' })
+      expect(created()).toBe(before + 1)
+      expect(calls()[1].args.idempotencyKey).toBe(
+        calls()[0].args.idempotencyKey,
+      )
+      expect(readPendingOpen(pid, 'user-1')).toBeNull()
+    })
+
+    it('被明確拒絕（4xx）後重新整理，不會再出現未知狀態', async () => {
+      const first = await open()
+      await fill(first.user)
+      controls.failNext('sheets.create_batch', {
+        status: 422,
+        code: 'request.validation_failed',
+        fields: [{ path: '/rows/0/name', code: 'field.invalid' }],
+      })
+      await first.user.click(
+        screen.getByRole('button', { name: '建立並派出' }),
+      )
+      await screen.findByText(/你填的內容還在/)
+      expect(readPendingOpen(pid, 'user-1')).toBeNull()
+      first.unmount()
+      await open()
+      expect(screen.queryByText(/還不確定有沒有建立/)).toBeNull()
+      expect(screen.getByRole('button', { name: '建立並派出' })).toBeVisible()
+    })
+
+    it('別的專案的暫存不影響這個專案，過期的也不用', () => {
+      savePendingOpen({
+        projectId: 'other-project',
+        userId: 'user-1',
+        mode: 'DRAFT',
+        body: { mode: 'DRAFT', rows: [] },
+        form: {},
+        key: 'k1',
+        savedAt: Date.now(),
+      })
+      expect(readPendingOpen('this-project', 'user-1')).toBeNull()
+      expect(readPendingOpen('other-project', 'user-1')).not.toBeNull()
+      expect(
+        readPendingOpen(
+          'other-project',
+          'user-1',
+          Date.now() + 25 * 3600 * 1000,
+        ),
+      ).toBeNull()
+      clearPendingOpen('other-project')
+      expect(readPendingOpen('other-project', 'user-1')).toBeNull()
+    })
+
+    it('sessionStorage 不能用時不壞，退回現行行為', async () => {
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('quota')
+      })
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+        throw new Error('denied')
+      })
+      const { user } = await open()
+      await fill(user)
+      await user.click(screen.getByRole('button', { name: '建立並派出' }))
+      await screen.findByRole('region', { name: '開單結果' })
+    })
+
+    it('「我確定沒有要這批，重新填」先說明可能已建立，確認後才清除', async () => {
+      flaky(['commit-then-timeout'])
+      const first = await open()
+      await fill(first.user)
+      await first.user.click(
+        screen.getByRole('button', { name: '建立並派出' }),
+      )
+      await screen.findByText(/還不確定有沒有建立/)
+      await first.user.click(
+        screen.getByRole('button', { name: '我確定沒有要這批，重新填' }),
+      )
+      expect(await screen.findByText(/請先到查驗單清單看看/)).toBeVisible()
+      expect(readPendingOpen(pid, 'user-1')).not.toBeNull()
+      await first.user.click(
+        screen.getByRole('button', { name: '丟掉這批，重新填' }),
+      )
+      expect(readPendingOpen(pid, 'user-1')).toBeNull()
+      expect(screen.getByLabelText('分項名稱', { exact: false })).toHaveValue(
+        '',
+      )
+      expect(screen.getByRole('button', { name: '建立並派出' })).toBeVisible()
+    })
+
+    it('核對仍沒有回應：維持鎖住，可再按，也能先回清單', async () => {
+      const seen = flaky(['timeout', 'timeout', 'commit-then-timeout'])
+      const { user } = await open()
+      await fill(user)
+      const before = created()
+      await user.click(screen.getByRole('button', { name: '建立並派出' }))
+      await screen.findByText(/還不確定有沒有建立/)
+      await user.click(screen.getByRole('button', { name: '再確認一次' }))
+      await waitFor(() => expect(seen).toHaveLength(2))
+      expect(screen.getByRole('button', { name: '再確認一次' })).toBeVisible()
+      expect(document.querySelector('[inert] #open-name')).not.toBeNull()
+      await user.click(screen.getByRole('button', { name: '再確認一次' }))
+      await waitFor(() => expect(seen).toHaveLength(3))
+      await user.click(screen.getByRole('button', { name: '再確認一次' }))
+      await screen.findByRole('region', { name: '開單結果' })
+      expect(created()).toBe(before + 1)
+      expect(new Set(seen).size).toBe(1)
     })
   })
 })
