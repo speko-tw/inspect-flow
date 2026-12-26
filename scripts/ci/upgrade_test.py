@@ -632,8 +632,8 @@ class Runner:
                 seed,
                 "--base",
                 "http://127.0.0.1:6150",
-                "--code",
-                code[1],
+                # 碼是亂數，可能以「-」開頭；分開傳會被當成選項。
+                f"--code={code[1]}",
                 "--out",
                 str(self.temp / "seed-result.json"),
             ],
