@@ -171,13 +171,15 @@ def test_project_item_list_includes_batched_distinct_task_counts(
         "PENDING",
         "COMPLETED",
     ]
+    cancelled_by_id = world["admin_user"].id
+    cancelled_at = datetime.now(UTC)
     for index, task in enumerate(tasks):
         task.status = statuses[index % len(statuses)]
         if task.status == "CANCELLED":
             task.cancelled_from_status = "PENDING"
             task.cancellation_reason = "測試取消"
-            task.cancelled_by = world["admin_user"].id
-            task.cancelled_at = datetime.now(UTC)
+            task.cancelled_by = cancelled_by_id
+            task.cancelled_at = cancelled_at
     db_session.commit()
 
     admin = world["admin"]

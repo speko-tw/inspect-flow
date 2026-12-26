@@ -3,13 +3,17 @@
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
+from sqlalchemy.orm import Session
 
 from app.api.errors import ErrorCode
 from app.models import (
+    AuditLog,
+    Evidence,
     InspectionResult,
     InspectionTask,
     ProjectMember,
+    ResultDeficiency,
 )
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_results_write import _put, _result_world
@@ -647,7 +651,7 @@ def test_complete_and_result_write_serialize_in_both_orders(
     first,
     capsys,
 ):
-    """CMV-AC32：持有實際 Plan 鎖後才啟動競爭 HTTP 請求。"""
+    """CMV-AC32：持有實際 Task 鎖後才啟動競爭 HTTP 請求。"""
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
@@ -660,6 +664,7 @@ def test_complete_and_result_write_serialize_in_both_orders(
     held, competing, release = Event(), Event(), Event()
     holder = []
     backend_pids = {}
+    waiting_sql = {}
 
     def before(conn, _cursor, statement, _params, _context, _many):
         if (
@@ -672,20 +677,21 @@ def test_complete_and_result_write_serialize_in_both_orders(
                 )
                 or (
                     conn.dialect.name == "postgresql"
-                    and statement.startswith("SELECT inspection_plans.")
+                    and statement.startswith("SELECT inspection_tasks.")
                     and "FOR UPDATE" in statement
                 )
             )
         ):
             if conn.dialect.name == "postgresql":
                 backend_pids["waiter"] = _cursor.connection.info.backend_pid
+                waiting_sql["task"] = statement
             competing.set()
 
     def after(conn, _cursor, statement, _params, _context, _many):
         locked = (
-            statement.startswith("UPDATE inspection_plans SET id=")
+            statement.startswith("UPDATE inspection_tasks SET updated_at=")
             if conn.dialect.name == "sqlite"
-            else statement.startswith("SELECT inspection_plans.")
+            else statement.startswith("SELECT inspection_tasks.")
             and "FOR UPDATE" in statement
         )
         if not holder and locked:
@@ -709,8 +715,8 @@ def test_complete_and_result_write_serialize_in_both_orders(
             client=world["field_two"],
         )
 
-    def confirm_plan_lock_wait(engine):
-        """CMV-AC32：確認 PG 等待者卡在持有者的 Plan 列鎖。"""
+    def confirm_task_lock_wait(engine):
+        """CMV-AC32：確認 PG 等待者卡在持有者的 Task 列鎖。"""
         from time import monotonic
 
         from sqlalchemy import text
@@ -734,17 +740,21 @@ def test_complete_and_result_write_serialize_in_both_orders(
                     observed is not None
                     and observed.wait_event_type == "Lock"
                     and backend_pids["holder"] in observed.blockers
-                    and "FROM inspection_plans" in observed.query
-                    and "FOR UPDATE" in observed.query
+                    # pg_stat_activity 可能只保留 SELECT 前 1024 bytes。
+                    # 完整鎖 SQL 取自同一 cursor，並以 PID、前綴驗真。
+                    and observed.query.startswith("SELECT inspection_tasks.")
+                    and waiting_sql["task"].startswith(observed.query)
+                    and "FROM inspection_tasks" in waiting_sql["task"]
+                    and "FOR UPDATE" in waiting_sql["task"]
                 ):
                     with capsys.disabled():
                         print(
-                            f"CMV-AC32 {first}: PostgreSQL Plan lock verified",
+                            f"CMV-AC32 {first}: PostgreSQL Task lock verified",
                             flush=True,
                         )
                     return
                 release.wait(0.01)
-        raise AssertionError(f"no PostgreSQL Plan lock wait: {observed}")
+        raise AssertionError(f"no PostgreSQL Task lock wait: {observed}")
 
     engine = get_engine()
     event.listen(engine, "before_cursor_execute", before)
@@ -765,7 +775,7 @@ def test_complete_and_result_write_serialize_in_both_orders(
             try:
                 assert competing.wait(timeout=10), "未觀察到競爭 SQL"
                 if engine.dialect.name == "postgresql":
-                    confirm_plan_lock_wait(engine)
+                    confirm_task_lock_wait(engine)
             finally:
                 release.set()
             leading = lead.result(timeout=15)
@@ -795,23 +805,63 @@ def test_failure_during_completion_rolls_back_all_metadata(
     monkeypatch,
     tmp_path,
 ):
-    from app.services import inspection_planning
-
     world = _result_world(db_session, make_client)
-    _ready(world, monkeypatch, tmp_path)
+    _ready(world, monkeypatch, tmp_path, defect=True)
 
-    def fail(_db, _plan):
-        raise RuntimeError("completion rollback probe")
+    task_id = UUID(world["task_id"])
+    before_results = [
+        (
+            row.id,
+            row.outcome,
+            row.revision,
+            row.voided_at,
+            row.filled_by_snapshot,
+            row.judged_by_snapshot,
+        )
+        for row in db_session.scalars(
+            select(InspectionResult).where(InspectionResult.task_id == task_id)
+        )
+    ]
+    before_photos = [
+        (row.id, row.voided_at)
+        for row in db_session.scalars(
+            select(Evidence).where(Evidence.task_id == task_id)
+        )
+    ]
+    before_deficiencies = [
+        (row.id, row.result_id, row.origin)
+        for row in db_session.scalars(
+            select(ResultDeficiency).where(ResultDeficiency.task_id == task_id)
+        )
+    ]
+    before_audit = [
+        (row.id, row.event_type, row.before, row.after)
+        for row in db_session.scalars(
+            select(AuditLog).where(AuditLog.task_id == task_id)
+        )
+    ]
 
-    monkeypatch.setattr(inspection_planning, "_refresh_plan_status", fail)
-    with pytest.raises(RuntimeError, match="completion rollback probe"):
-        _complete(
-            world,
-            {
-                "proxy_entry": True,
-                "actual_inspector": "王工",
-                "actual_inspector_identity_type": "EXTERNAL",
-            },
+    def fail_before_auto_deficiency_flush(session, _flush_context, _instances):
+        if any(
+            isinstance(row, ResultDeficiency) and row.origin == "AUTO"
+            for row in session.new
+        ):
+            raise RuntimeError("completion rollback probe")
+
+    event.listen(Session, "before_flush", fail_before_auto_deficiency_flush)
+    try:
+        with pytest.raises(RuntimeError, match="completion rollback probe"):
+            _complete(
+                world,
+                {
+                    "proxy_entry": True,
+                    "actual_inspector": "王工",
+                    "actual_inspector_identity_type": "EXTERNAL",
+                },
+            )
+    finally:
+        event.remove(
+            Session, "before_flush", fail_before_auto_deficiency_flush
         )
     db_session.expire_all()
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
@@ -822,6 +872,41 @@ def test_failure_during_completion_rolls_back_all_metadata(
     assert task.actual_inspector_identity_type is None
     assert task.actual_inspector_project_member_id is None
     assert task.actual_inspector_user_id is None
+    assert [
+        (
+            row.id,
+            row.outcome,
+            row.revision,
+            row.voided_at,
+            row.filled_by_snapshot,
+            row.judged_by_snapshot,
+        )
+        for row in db_session.scalars(
+            select(InspectionResult).where(
+                InspectionResult.task_id == UUID(world["task_id"])
+            )
+        )
+    ] == before_results
+    assert [
+        (row.id, row.voided_at)
+        for row in db_session.scalars(
+            select(Evidence).where(Evidence.task_id == UUID(world["task_id"]))
+        )
+    ] == before_photos
+    assert [
+        (row.id, row.result_id, row.origin)
+        for row in db_session.scalars(
+            select(ResultDeficiency).where(
+                ResultDeficiency.task_id == UUID(world["task_id"])
+            )
+        )
+    ] == before_deficiencies
+    assert [
+        (row.id, row.event_type, row.before, row.after)
+        for row in db_session.scalars(
+            select(AuditLog).where(AuditLog.task_id == UUID(world["task_id"]))
+        )
+    ] == before_audit
 
 
 @pytest.mark.parametrize("excluded", ["overview", "deleted", "voided"])

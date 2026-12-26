@@ -247,6 +247,45 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
             "/api/v1/projects/{project_id}/reports/{report_id}/preview.pdf",
         ),
     }
+    sheet_open_routes = {
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/inspection-batches",
+        ): "inspection_task.read",
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-batches",
+        ): "inspection_task.manage",
+        (
+            "PATCH",
+            "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+        ): "inspection_task.manage",
+        (
+            "DELETE",
+            "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+        ): "inspection_task.manage",
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/inspection-systems",
+        ): "project_inspection_item.read",
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-tasks:check-duplicates",
+        ): "inspection_task.create",
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-tasks:dispatch-batch",
+        ): "inspection_task.dispatch",
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-tasks:undo-batch",
+        ): "inspection_task.delete",
+    }
+    for route, permission in sheet_open_routes.items():
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is AccessLevel.PROJECT_PERMISSION
+        assert declaration.permission_code == permission
     planning_routes = {
         ("GET", "/api/v1/projects/{project_id}/templates"),
         (
@@ -302,31 +341,25 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         ("GET", issuance_prefix + "/history"): "report.read_history",
         ("GET", issuance_prefix + "/issued.{extension}"): "report.read",
     }
-    assert (
-        set(routes)
-        == member_routes
-        | set(company_routes)
-        | lifecycle_routes
-        | roster_routes
-        | report_routes
-        | set(issuance_routes)
-        | {
-            manager_assignment,
-            manager_candidates,
-            project_update,
-            create_project,
-            cross_project_list,
-            planning_project_get,
-            workflow_summary,
-            report_preview_sources,
-            batch_member_roles,
-            apply_template,
-            save_template,
-            list_inspection_items,
-            ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
-        }
-        | planning_routes
-    )
+    assert set(routes) == member_routes | set(
+        company_routes
+    ) | lifecycle_routes | roster_routes | report_routes | set(
+        issuance_routes
+    ) | {
+        manager_assignment,
+        manager_candidates,
+        project_update,
+        create_project,
+        cross_project_list,
+        planning_project_get,
+        workflow_summary,
+        report_preview_sources,
+        batch_member_roles,
+        apply_template,
+        save_template,
+        list_inspection_items,
+        ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
+    } | planning_routes | set(sheet_open_routes)
     for route, code in company_routes.items():
         declaration = routes[route]
         assert declaration is not None
@@ -454,6 +487,12 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
             assert (
                 declaration.permission_code == "project_inspection_item.edit"
             )
+        elif route == (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-tasks:create-batch",
+        ):
+            assert declaration.level is AccessLevel.PROJECT_PERMISSION
+            assert declaration.permission_code == "inspection_task.create"
         else:
             assert declaration.level is AccessLevel.LOGIN_REQUIRED
 
@@ -506,6 +545,7 @@ def test_task_routes_only_expose_declared_results_and_no_manual_reopen() -> (
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/results"),
         ("GET", result_prefix + "/results"),
         ("PUT", result_prefix + "/results/{point_id}"),
+        ("POST", result_prefix + "/results:bulk-na"),
         ("PATCH", result_prefix + "/results/{point_id}"),
         ("GET", result_prefix + "/corrections"),
         ("GET", result_prefix + "/voided-results"),
@@ -745,6 +785,13 @@ def test_t16_suggestion_routes_have_exact_access_declarations() -> None:
 def test_results_routes_declare_login_and_service_checks_project_access():
     """CMV-R16：登入宣告與 service 的 Task 專案檢查共同保護新端點。"""
     expected = {
+        ("GET", "/api/v1/inspection-tasks/{task_id}/result-drafts"),
+        ("PUT", "/api/v1/inspection-tasks/{task_id}/result-drafts/{point_id}"),
+        (
+            "DELETE",
+            "/api/v1/inspection-tasks/{task_id}/result-drafts/{point_id}",
+        ),
+        ("POST", "/api/v1/inspection-tasks/{task_id}/results:bulk-na"),
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/completion-check"),
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/results"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/results"),
@@ -794,6 +841,9 @@ def test_only_complete_route_can_transition_task_to_completed():
         ("PATCH", prefix),
         ("DELETE", prefix),
         ("PUT", prefix + "/results/{point_id}"),
+        ("POST", prefix + "/results:bulk-na"),
+        ("PUT", prefix + "/result-drafts/{point_id}"),
+        ("DELETE", prefix + "/result-drafts/{point_id}"),
         ("PATCH", prefix + "/results/{point_id}"),
         ("POST", prefix + "/photos"),
         ("PATCH", prefix + "/photos/{photo_id}"),
@@ -828,6 +878,16 @@ def test_only_complete_route_can_transition_task_to_completed():
     assert "status" not in body["properties"]
     # SHT-R01：舊建立模型已撤回；開單的狀態由 mode 決定，另驗真實 API。
     assert "TaskCreateBody" not in schema["components"]["schemas"]
+    create_path = "/api/v1/projects/{project_id}/inspection-tasks:create-batch"
+    request_schema = schema["paths"][create_path]["post"]["requestBody"]
+    create_body = request_schema["content"]["application/json"]["schema"]
+    # open_sheets currently accepts dict[str, Any], so OpenAPI exposes only
+    # this object shape; runtime validation is covered by the API contract.
+    assert create_body == {
+        "type": "object",
+        "additionalProperties": True,
+        "title": "Body",
+    }
     assert ("POST", prefix + ":complete") in routes
 
 

@@ -168,15 +168,15 @@ function renderPage(api: ProjectItemApi) {
           clear: vi.fn(),
         }}
       >
-        <Link to="/projects/p/inspection-items">外殼導覽</Link>
+        <Link to="/projects/p/checklists">外殼導覽</Link>
         <Routes>
           <Route
             element={<ProjectItemChangePage api={api} />}
-            path="/projects/:projectId/items/:itemId"
+            path="/projects/:projectId/items/:checklistId"
           />
           <Route
             element={<div>專案查核項目列表</div>}
-            path="/projects/:projectId/inspection-items"
+            path="/projects/:projectId/checklists"
           />
         </Routes>
       </CurrentUserProvider>

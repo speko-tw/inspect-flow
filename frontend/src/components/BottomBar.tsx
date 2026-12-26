@@ -1,20 +1,69 @@
-import { Children, useLayoutEffect, useRef, type HTMLAttributes } from 'react'
+import {
+  Children,
+  Fragment,
+  isValidElement,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type HTMLAttributes,
+  type ReactNode,
+} from 'react'
+import { keepTogether } from './NoBreak'
 import './patterns.css'
+
+/** 把 Fragment 攤平再數：呼叫端常把兩三顆按鈕包在 `<>` 裡傳進來。 */
+function countActions(children: ReactNode): number {
+  return Children.toArray(children).reduce<number>(
+    (total, child) =>
+      total +
+      (isValidElement<{ children?: ReactNode }>(child) &&
+      child.type === Fragment
+        ? countActions(child.props.children)
+        : 1),
+    0,
+  )
+}
 
 /** UDS-R24：只有操作列 sticky；回饋與確認留在呼叫端的文流內。
  * @remarks 實量高度供舊頁尾與捲動留白共用；鍵盤縮小視窗時回到文流。
+ *
+ * 手機最多兩個操作（UDS-R23、R24），退出由頁首的返回承擔；`stacked` 是電腦的
+ * 側欄版（垂直排列、不 sticky），這時才可以多一個只在電腦出現的操作
+ * （`desktopOnly`，例：［取消］），總共三個。DOM 順序就是視覺順序：退出類在前、
+ * 主要鈕最後。`note` 是列上方的一行說明（張數、停用原因），以
+ * `aria-describedby` 關聯整組（UDS-R27）；列內的停用鈕可另用 `noteId` 指向同一段文字。
  */
 export function BottomBar({
   children,
   className,
   hidden,
+  stacked = false,
+  note,
+  noteId,
+  desktopOnly,
+  split = 'weighted',
   ...props
-}: HTMLAttributes<HTMLDivElement>) {
+}: HTMLAttributes<HTMLDivElement> & {
+  /**
+   * 手機兩個操作的欄寬：預設 1:2（左邊退出、右邊主要）；`content` 依文字寬度分，
+   * 給「［暫存離開］［完成查驗（還剩 N 項）］」這種其中一顆字比較長的列。
+   */
+  split?: 'weighted' | 'content'
+  stacked?: boolean
+  note?: ReactNode
+  noteId?: string
+  /** 只在電腦側欄出現的退出類操作；手機不顯示（退出走頁首返回）。 */
+  desktopOnly?: ReactNode
+}) {
   const bar = useRef<HTMLDivElement>(null)
-  const count = Children.toArray(children).length
+  const generatedNoteId = useId()
+  const resolvedNoteId = noteId ?? generatedNoteId
+  const count = countActions(children)
   // 呼叫端的配置錯誤應在開發期提示，不讓正式作答流程整頁中斷。
   if (import.meta.env.DEV && count > 2)
-    console.error('BottomBar 至多提供兩個操作')
+    console.error('BottomBar 手機至多提供兩個操作（取消請用頁首返回）')
+  if (import.meta.env.DEV && desktopOnly && !stacked)
+    console.error('BottomBar 的 desktopOnly 只能搭配 stacked 使用')
   useLayoutEffect(() => {
     const element = bar.current
     if (!element || hidden) return
@@ -65,8 +114,20 @@ export function BottomBar({
       hidden={hidden}
       data-bottom-bar
       data-actions={count}
+      data-stacked={stacked || undefined}
+      data-split={split === 'content' ? 'content' : undefined}
+      data-has-note={note ? true : undefined}
+      aria-describedby={note ? resolvedNoteId : props['aria-describedby']}
       className={['bottom-bar', className].filter(Boolean).join(' ')}
     >
+      {note ? (
+        <p id={resolvedNoteId} className="bottom-bar-note">
+          {keepTogether(note)}
+        </p>
+      ) : null}
+      {desktopOnly ? (
+        <div className="bottom-bar-desktop-only">{desktopOnly}</div>
+      ) : null}
       {children}
     </div>
   )

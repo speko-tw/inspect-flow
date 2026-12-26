@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "project_inspection_item.apply_choice_required",
+    "details": {
+      "open_sheet_count": 4
+    }
+  }
+}

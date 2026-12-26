@@ -6,9 +6,12 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
+from app.auth.dependencies import acting_as
 from app.db.clock import utc_now
 from app.models import (
     DeficiencyFollowUp,
+    Evidence,
+    EvidencePointLink,
     InspectionResult,
     InspectionTask,
     ProjectMember,
@@ -16,6 +19,7 @@ from app.models import (
     TaskInspectionItem,
     TaskRequirementSnapshot,
     TaskSnapshotPoint,
+    User,
 )
 from app.services.inspection_planning_open import create_sheets
 from app.services.result_deficiency_core import read_deficiencies
@@ -265,16 +269,52 @@ def test_follow_up_validation_replay_and_photo_binding(
         )
 
 
-def test_completion_creates_failure_deficiency(session, operator, setup_open):
-    """完成時每個有效 FAIL 自動建立一筆嚴重度與說明快照。"""
-    from app.services.completion_validation import complete_task
+def _completion_ready(session, operator, setup_open):
+    """補齊 SHT-R67 照片覆蓋，讓完成測試真正走到自動建立缺失。"""
+    from app.services.completion_validation import check_completion
 
-    _, task_id, deficiency = _deficiency(session, operator, setup_open)
+    project, task_id, deficiency = _deficiency(session, operator, setup_open)
     result = session.get(InspectionResult, deficiency.result_id)
     session.delete(deficiency)
     task = session.get(InspectionTask, task_id)
     task.status = "IN_PROGRESS"
+    photo = Evidence(
+        project_id=project,
+        task_id=task_id,
+        task_inspection_item_id=result.task_inspection_item_id,
+        snapshot_revision=result.snapshot_revision,
+        upload_key=uuid.uuid4(),
+        request_fingerprint="3" * 64,
+        is_overview=False,
+        capture_source="camera",
+        uploader_snapshot={},
+        label_source={},
+        label_layer={},
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    session.add(photo)
     session.flush()
+    session.add(
+        EvidencePointLink(
+            evidence_id=photo.id,
+            source_point_id=result.source_point_id,
+            created_by=operator.id,
+            updated_by=operator.id,
+        )
+    )
+    session.flush()
+    checked = check_completion(session, task)
+    assert checked["ready"], checked["problems"]
+    return task, result
+
+
+def test_completion_creates_failure_deficiency(session, operator, setup_open):
+    """完成時每個有效 FAIL 自動建立一筆嚴重度與說明快照。"""
+    from app.services.completion_validation import complete_task
+
+    task, result = _completion_ready(session, operator, setup_open)
+    task_id = task.id
     completed = complete_task(session, task)
     created = session.scalars(
         select(ResultDeficiency).where(ResultDeficiency.task_id == task_id)
@@ -300,24 +340,28 @@ def test_concurrent_completion_creates_deficiency_once(
     from app.services.completion_validation import complete_task
     from app.services.planning_common import PlanningError
 
-    _, task_id, deficiency = _deficiency(session, operator, setup_open)
-    session.delete(deficiency)
-    task = session.get(InspectionTask, task_id)
-    task.status = "IN_PROGRESS"
+    task, _ = _completion_ready(session, operator, setup_open)
+    task_id = task.id
+    operator_id = operator.id
     session.commit()
     start = Barrier(2)
 
     def complete():
         with Session(engine) as worker:
-            start.wait(timeout=10)
-            row = worker.get(InspectionTask, task_id)
-            try:
-                complete_task(worker, row)
-                worker.commit()
-                return "COMPLETED"
-            except PlanningError as error:
-                worker.rollback()
-                return error.code
+            actor = worker.get(User, operator_id)
+            assert actor is not None
+            # ContextVar 不會傳到執行緒，須以該連線載入的本人綁定。
+            with acting_as(actor):
+                start.wait(timeout=10)
+                row = worker.get(InspectionTask, task_id)
+                assert row is not None
+                try:
+                    complete_task(worker, row)
+                    worker.commit()
+                    return "COMPLETED"
+                except PlanningError as error:
+                    worker.rollback()
+                    return error.code
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         states = list(pool.map(lambda _: complete(), range(2)))

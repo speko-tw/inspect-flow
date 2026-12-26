@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "inspection_result.bulk_conflict",
+    "details": {
+      "point_ids": ["6c1f0e0a-0000-4000-8000-0000000000ca"]
+    }
+  }
+}

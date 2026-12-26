@@ -106,3 +106,50 @@ def test_m2_guard_checks_every_reset_table(
     assert_gate_aborts(
         target, monkeypatch, _alembic_config(), "b0802d6f9a31", full=False
     )
+
+
+def test_m2_downgrade_is_rejected_without_changing_schema(
+    database_factory: DatabaseFactory, monkeypatch: pytest.MonkeyPatch
+):
+    """不可逆重建在降版前拒絕，不改版本、結構與已保留資料。"""
+    target = database_factory.target("populated")
+    target.activate(monkeypatch)
+    monkeypatch.setenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", "1")
+    command.upgrade(_alembic_config(), "b0802d6f9a31")
+    before, _ = target.snapshot()
+    with pytest.raises(RuntimeError, match="不可逆|不支援|備份"):
+        command.downgrade(_alembic_config(), "b0801c4a7e11")
+    after, _ = target.snapshot()
+    assert after == before
+
+
+@pytest.mark.sqlite_only
+def test_m2_foreign_key_failure_lists_rows_and_rolls_back(
+    database_factory: DatabaseFactory, monkeypatch: pytest.MonkeyPatch
+):
+    """舊庫保留表已有孤兒時，回報具體位置並回滾整個 M2。"""
+    import sqlite3
+
+    target = database_factory.target("populated")
+    target.activate(monkeypatch)
+    monkeypatch.setenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", "1")
+    command.upgrade(_alembic_config(), "b0801c4a7e11")
+    assert target.path is not None
+    with sqlite3.connect(target.path) as raw:
+        raw.execute("PRAGMA foreign_keys=OFF")
+        identity = raw.execute(
+            "SELECT id FROM project_members LIMIT 1"
+        ).fetchone()
+        assert identity is not None
+        raw.execute(
+            "UPDATE project_members SET project_id = ? WHERE id = ?",
+            ("f" * 32, identity[0]),
+        )
+        assert raw.execute("PRAGMA foreign_key_check").fetchall()
+    before, _ = target.snapshot()
+    with pytest.raises(RuntimeError, match="project_members") as caught:
+        command.upgrade(_alembic_config(), "b0802d6f9a31")
+    assert "rowid" in str(caught.value)
+    assert "projects" in str(caught.value)
+    after, _ = target.snapshot()
+    assert after == before

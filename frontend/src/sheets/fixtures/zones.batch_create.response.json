@@ -1,0 +1,20 @@
+{
+  "items": [
+    {
+      "id": "6c1f0e0a-0000-4000-8000-000000000018",
+      "name": "1F 大廳",
+      "floor": "1F",
+      "kind": "ZONE",
+      "is_active": true,
+      "sheet_count": 10
+    },
+    {
+      "id": "6c1f0e0a-0000-4000-8000-000000000019",
+      "name": "屋頂水塔",
+      "floor": null,
+      "kind": "ZONE",
+      "is_active": true,
+      "sheet_count": 0
+    }
+  ]
+}

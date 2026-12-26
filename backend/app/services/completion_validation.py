@@ -2,7 +2,9 @@
 
 import re
 from collections import defaultdict
+from datetime import date
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -16,6 +18,7 @@ from app.models import (
     InspectionTask,
     ProjectMember,
     ResultDeficiency,
+    ResultDraft,
     ResultMeasurement,
     TaskInspectionItem,
     TaskRequirementSnapshot,
@@ -85,6 +88,21 @@ def check_completion(db: Session, task: InspectionTask) -> dict:
         for item in coverage["items"]
         for point in item["points"]
     }
+    drafts = set(
+        db.scalars(
+            select(ResultDraft.source_point_id).where(
+                ResultDraft.task_id == task.id, ResultDraft.voided_at.is_(None)
+            )
+        )
+    )
+    historical = set(
+        db.scalars(
+            select(InspectionResult.source_point_id).where(
+                InspectionResult.task_id == task.id,
+                InspectionResult.voided_at.is_not(None),
+            )
+        )
+    )
     problems = []
     summary = dict(
         point_count=len(points),
@@ -94,14 +112,6 @@ def check_completion(db: Session, task: InspectionTask) -> dict:
         na_count=0,
     )
     for item in items:
-        if item.needs_reinspection:
-            problems.append(
-                dict(
-                    item_id=str(item.id),
-                    point_id=None,
-                    kind="needs_reinspection",
-                )
-            )
         if item.id not in by_item:
             # 缺少快照不等於零項次舊任務，不能默默放行。
             problems.append(
@@ -118,17 +128,27 @@ def check_completion(db: Session, task: InspectionTask) -> dict:
         item_id = item_for_snapshot[point.snapshot_id]
         base = dict(item_id=str(item_id), point_id=str(point.source_point_id))
         result = answers.get((item_id, point.source_point_id))
-        if result is None:
-            problems.append(dict(base, kind="result_missing"))
+        if result is not None:
+            summary["answered_count"] += 1
+            summary[result.outcome.lower() + "_count"] += 1
+        if point.source_point_id in drafts:
+            problems.append(dict(base, kind="draft_pending"))
             continue
-        summary["answered_count"] += 1
-        summary[result.outcome.lower() + "_count"] += 1
+        if result is None:
+            kind = (
+                "needs_refill"
+                if point.source_point_id in historical
+                else "result_missing"
+            )
+            problems.append(dict(base, kind=kind))
+            continue
         stored_measurements = measurements[result.id]
         raw = dict(
             outcome=result.outcome,
             severity=result.severity,
             comment=result.comment,
             na_reason=result.na_reason,
+            na_kind=result.na_kind,
             measurements=stored_measurements,
         )
         try:
@@ -153,7 +173,12 @@ def check_completion(db: Session, task: InspectionTask) -> dict:
                         for row in stored_measurements
                         if row["value"].strip()
                     }
-                    identifiers = sorted(known - filled)
+                    required = {
+                        str(field.source_field_id)
+                        for field in fields[point.id]
+                        if field.required
+                    }
+                    identifiers = sorted(required - filled)
                 # 預檢索引來自已存列；另帶穩定 id，不讓前端猜 sort_order。
                 for identifier in identifiers or [None]:
                     key = (identifier, error["code"])
@@ -162,7 +187,11 @@ def check_completion(db: Session, task: InspectionTask) -> dict:
                     seen.add(key)
                     problem = dict(
                         base,
-                        kind="result_invalid",
+                        kind=(
+                            "result_incomplete"
+                            if error["code"] == FieldErrorCode.REQUIRED.value
+                            else "result_invalid"
+                        ),
                         field=error["path"],
                         reason=error["code"],
                     )
@@ -182,6 +211,9 @@ def check_completion(db: Session, task: InspectionTask) -> dict:
                         covered=covered,
                     )
                 )
+    from app.services.inspection_results_drafts import time_order_problems
+
+    problems.extend(time_order_problems(db, task))
     return dict(ready=not problems, problems=problems, summary=summary)
 
 
@@ -314,6 +346,7 @@ def complete_task(
     actual_inspector: str | None = None,
     actual_inspector_identity_type: str | None = None,
     actual_inspector_project_member_id: str | None = None,
+    inspection_date: str | date | None = None,
 ) -> InspectionTask:
     """CMV-R09、R22：生命週期與單鎖內驗證寫入，失敗不留完成痕跡。"""
     from app.services.lock_rows import lock_rows
@@ -323,7 +356,10 @@ def complete_task(
     require_task_writable(db, task.id)
     operator = get_current_operator(db)
     authorize_results(db, task.id, operator, write=True)
-    task = lock_rows(db, InspectionTask, [task.id])[0]
+    tasks = lock_rows(db, InspectionTask, [task.id])
+    if not tasks:
+        raise PlanningError("inspection_task.not_found")
+    task = tasks[0]
     if task.status != "IN_PROGRESS":
         raise PlanningError("inspection_task.invalid_transition")
     identity, errors = _proxy_identity(
@@ -336,6 +372,24 @@ def complete_task(
     )
     if errors:
         raise APIError(ErrorCode.INSPECTION_RESULT_INVALID, 422, fields=errors)
+    today = utc_now().astimezone(ZoneInfo("Asia/Taipei")).date()
+    try:
+        if inspection_date is None:
+            chosen_date = today
+        elif isinstance(inspection_date, date):
+            chosen_date = inspection_date
+        elif re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", inspection_date):
+            chosen_date = date.fromisoformat(inspection_date)
+        else:
+            raise ValueError
+        if chosen_date > today:
+            raise ValueError
+    except (TypeError, ValueError) as exc:
+        raise APIError(
+            ErrorCode.INSPECTION_RESULT_INVALID,
+            422,
+            fields=[{"path": "/inspection_date", "code": "field.invalid"}],
+        ) from exc
     checked = check_completion(db, task)
     if not checked["ready"]:
         raise APIError(
@@ -359,13 +413,12 @@ def complete_task(
     task.actual_inspector_project_member_id = identity["member_id"]
     task.actual_inspector_user_id = identity["user_id"]
     task.status = "COMPLETED"
+    task.row_version += 1
     task.completed_by = operator.id
     task.completed_at = utc_now()
     task.updated_by = operator.id
     db.flush()
-    from zoneinfo import ZoneInfo
-
-    task.inspection_date = utc_now().astimezone(ZoneInfo("Asia/Taipei")).date()
+    task.inspection_date = chosen_date
     failures = db.scalars(
         select(InspectionResult)
         .where(

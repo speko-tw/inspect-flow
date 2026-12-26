@@ -1,3 +1,4 @@
+import type { ProjectLifecycleState } from '../../projects/lifecycle'
 import type { WorkflowSummary } from './api'
 
 const FIELD_ONLY_CODES = new Set([
@@ -14,5 +15,16 @@ const FIELD_ONLY_CODES = new Set([
 export function canViewIndoorSections(summary: WorkflowSummary): boolean {
   return summary.viewer_permission_codes.some(
     (code) => !FIELD_ONLY_CODES.has(code),
+  )
+}
+
+/** 只有能建立查驗單、且專案進行中的人才看到「＋ 開查驗單」主按鈕。 */
+export function canOpenSheet(
+  viewerPermissions: string[],
+  lifecycle: ProjectLifecycleState | undefined,
+): boolean {
+  return (
+    viewerPermissions.includes('inspection_task.create') &&
+    (lifecycle ?? 'ACTIVE') === 'ACTIVE'
   )
 }

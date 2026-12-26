@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <style>
+      body {
+        margin: 16px;
+        font: 16px/1.5 sans-serif;
+      }
+      /* 反例：兩顆小按鈕直排，且貼在一起（間距 0） */
+      .row {
+        display: block;
+        width: 100px;
+      }
+      .row button {
+        display: block;
+        width: 100px;
+        min-height: 44px;
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="row"><button>派出</button><button>刪除草稿</button></div>
+  </body>
+</html>

@@ -75,29 +75,25 @@ def _planning_world(db_session, make_client):
         name="API field inspector",
         permission_codes=["inspection_task.inspect"],
     )
+    # SHT-R44：以現行讀取碼描述角色，保留原本的查閱與查核層級。
     field_reader_role = create_role(
         None,
         name="API field planning reader",
-        permission_codes=["inspection_plan.read", "inspection_task.inspect"],
+        permission_codes=["inspection_task.read", "inspection_task.inspect"],
     )
     reader_role = create_role(
         None,
         name="API planning reader",
-        permission_codes=["inspection_plan.read"],
+        permission_codes=["inspection_task.read"],
     )
     manager_role = create_role(
         None,
         name="API planning manager",
         permission_codes=[
-            "inspection_plan.archive",
-            "inspection_plan.create",
-            "inspection_plan.manage",
-            "inspection_plan.read",
-            "inspection_plan.unarchive",
             "inspection_task.assign",
             "inspection_task.cancel",
             "inspection_task.create",
-            "inspection_task.delete_draft",
+            "inspection_task.delete",
             "inspection_task.dispatch",
             "inspection_task.inspect",
             "inspection_task.manage",
@@ -765,7 +761,7 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
         detail = field.get(f"{prefix}/{dispatched_ids[0]}")
         assert detail.status_code == 200, detail.text
         assert detail.json()["project_name"] == project.name
-        assert detail.json()["items"][0]["title"] == "表面檢查"
+        assert detail.json()["items"][0]["title"] == "第二查核項目"
         assert "plan_id" not in detail.json()
         assert "assignee_id" not in detail.json()
         assert detail.json()["started_by"] is None
@@ -973,16 +969,19 @@ def test_field_task_items_keep_request_order_within_one_millisecond(
                 checklist_id=order[0].id,
             )
             task_id = sheet["id"]
-            # SHT-R01 的正式開單是一單一表；這個資料層探針額外連結第二
-            # 張表，只驗證同毫秒時穩定的 created_at/id 排序。
-            db_session.add(
-                TaskInspectionItem(
-                    task_id=UUID(task_id),
-                    project_id=world["project"].id,
-                    project_inspection_item_id=order[1].id,
-                    created_by=world["admin_user"].id,
-                    updated_by=world["admin_user"].id,
-                )
+            # SHT-R01 正式開單是一單一表；這個資料層防禦探針
+            # 額外複製第二表快照，驗同毫秒的 created_at/id 排序。
+            from app.services.inspection_planning_snapshots import (
+                create_task_items,
+            )
+
+            task = db_session.get(InspectionTask, UUID(task_id))
+            assert task is not None
+            create_task_items(
+                db_session,
+                task=task,
+                project_inspection_item_ids=[order[1].id],
+                operator_id=world["admin_user"].id,
             )
             db_session.commit()
             dispatched = admin.post(
@@ -2587,16 +2586,20 @@ def test_field_start_rejections_map_to_distinct_error_codes(
     )
 
     _, readable_id = _dispatched_field_task(world, "權限不足")
-    _, archived_id = _dispatched_field_task(world, "封存後開始")
+    forbidden = start(world["reader"], readable_id)
+    assert forbidden.status_code == 403
+    assert forbidden.json()["error"]["code"] == "permission.denied"
+
+    archived_id = _create_sheet(
+        world, "封存後開始", assignee_id=world["field_user"].id
+    )["id"]
+    dispatched = admin.post(f"/api/v1/inspection-tasks/{archived_id}:dispatch")
+    assert dispatched.status_code == 200, dispatched.text
     world["project"].lifecycle_state = "ARCHIVED"
     db_session.commit()
     archived = start(field, archived_id)
     assert archived.status_code == 409
     assert archived.json()["error"]["code"] == "project.archived"
-
-    forbidden = start(world["reader"], readable_id)
-    assert forbidden.status_code == 403
-    assert forbidden.json()["error"]["code"] == "permission.denied"
     assert start(field, uuid4()).status_code == 404
     assert start(make_client(), readable_id).status_code == 401
 
@@ -2924,13 +2927,28 @@ def test_planning_denies_each_endpoint_before_body_validation(
     ]
     for method, url, body in cases:
         response = plain.request(method, url, json=body)
-        assert response.status_code == 403, (
-            method,
-            url,
-            response.status_code,
-            response.text,
-        )
-        assert response.json() == {"error": {"code": "permission.denied"}}
+        if url.startswith(task_path):
+            missing = plain.request(
+                method, url.replace(task_id, str(uuid4())), json=body
+            )
+            assert response.status_code == missing.status_code == 404
+            assert response.content == missing.content
+            assert (
+                response.headers["content-type"]
+                == (missing.headers["content-type"])
+            )
+        else:
+            assert response.status_code == 403, (method, url, response.text)
+            assert response.json() == {"error": {"code": "permission.denied"}}
+    dispatched = admin.post(f"{task_path}:dispatch")
+    assert dispatched.status_code == 200, dispatched.text
+    # SHT-R58 只隱藏草稿；已派出資源仍須先拒絕缺少權限的成員。
+    for method, url, body in cases:
+        if not url.startswith(task_path):
+            continue
+        denied = plain.request(method, url, json=body)
+        assert denied.status_code == 403, (method, url, denied.text)
+        assert denied.json() == {"error": {"code": "permission.denied"}}
     denied_batch = plain.post(
         f"{base}/inspection-tasks:create-batch",
         json={},
@@ -3068,6 +3086,13 @@ def test_project_scoped_resources_hide_cross_project_rows_and_candidates(
     plain = world["plain"]
     outsider = world["outsider"]
     task_path = f"/api/v1/inspection-tasks/{foreign_task['id']}"
+    denied = plain.get(task_path)
+    missing = plain.get(task_path.replace(foreign_task["id"], str(uuid4())))
+    assert denied.status_code == missing.status_code == 404
+    assert denied.content == missing.content
+    assert denied.headers["content-type"] == missing.headers["content-type"]
+    dispatched = admin.post(f"{task_path}:dispatch")
+    assert dispatched.status_code == 200, dispatched.text
     denied = plain.get(task_path)
     assert denied.status_code == 403, denied.text
     assert denied.json() == {"error": {"code": "permission.denied"}}
@@ -3366,6 +3391,34 @@ def test_inspection_task_error_codes_and_project_archive_guard(
     assert stored_task is not None and stored_task.status == "DRAFT"
     before_title = world["item_two"].title
     before_revision = world["item_two"].standard_revision
+    before_snapshots = tuple(
+        (
+            snapshot.id,
+            snapshot.revision,
+            snapshot.title,
+            snapshot.instruction,
+            snapshot.source_template_name,
+            snapshot.is_current,
+        )
+        for snapshot in db_session.scalars(
+            select(TaskRequirementSnapshot)
+            .join(
+                TaskInspectionItem,
+                TaskInspectionItem.id
+                == TaskRequirementSnapshot.task_inspection_item_id,
+            )
+            .where(
+                TaskInspectionItem.project_inspection_item_id
+                == world["item_two"].id
+            )
+            .order_by(TaskRequirementSnapshot.id)
+        )
+    )
+    before_project_audits = db_session.scalar(
+        select(func.count())
+        .select_from(AuditLog)
+        .where(AuditLog.project_id == world["project"].id)
+    )
     rejected = admin.patch(
         f"{base}/inspection-items/{world['item_two'].id}",
         json={"title": "封存拒絕後不得變更", "reinspect": False},
@@ -3376,6 +3429,36 @@ def test_inspection_task_error_codes_and_project_archive_guard(
     db_session.refresh(world["project"])
     assert world["item_two"].title == before_title
     assert world["item_two"].standard_revision == before_revision
+    after_snapshots = tuple(
+        (
+            snapshot.id,
+            snapshot.revision,
+            snapshot.title,
+            snapshot.instruction,
+            snapshot.source_template_name,
+            snapshot.is_current,
+        )
+        for snapshot in db_session.scalars(
+            select(TaskRequirementSnapshot)
+            .join(
+                TaskInspectionItem,
+                TaskInspectionItem.id
+                == TaskRequirementSnapshot.task_inspection_item_id,
+            )
+            .where(
+                TaskInspectionItem.project_inspection_item_id
+                == world["item_two"].id
+            )
+            .order_by(TaskRequirementSnapshot.id)
+        )
+    )
+    after_project_audits = db_session.scalar(
+        select(func.count())
+        .select_from(AuditLog)
+        .where(AuditLog.project_id == world["project"].id)
+    )
+    assert after_snapshots == before_snapshots
+    assert after_project_audits == before_project_audits
     world["project"].lifecycle_state = "ACTIVE"
     db_session.commit()
     resumed = admin.post(f"{archived_task_path}:dispatch")
@@ -3395,7 +3478,15 @@ def test_task_rename_validates_permissions_state_and_audit(
 
     for client in (world["plain"], world["reader"], world["field_reader"]):
         denied = client.patch(task_path, json={"name": "無權改名"})
-        assert denied.status_code == 403
+        missing = client.patch(
+            task_path.replace(str(task_id), str(uuid4())),
+            json={"name": "無權改名"},
+        )
+        assert denied.status_code == missing.status_code == 404
+        assert denied.content == missing.content
+        assert (
+            denied.headers["content-type"] == missing.headers["content-type"]
+        )
 
     task = db_session.get(InspectionTask, task_id)
     assert task is not None
@@ -3454,6 +3545,10 @@ def test_task_rename_validates_permissions_state_and_audit(
 
     dispatched = admin.post(f"{task_path}:dispatch")
     assert dispatched.status_code == 200, dispatched.text
+    for client in (world["plain"], world["reader"], world["field_reader"]):
+        denied = client.patch(task_path, json={"name": "無權改名"})
+        assert denied.status_code == 403, denied.text
+        assert denied.json() == {"error": {"code": "permission.denied"}}
     pending_rename = manager.patch(task_path, json={"name": "待開始已改名"})
     assert pending_rename.status_code == 200, pending_rename.text
     assert pending_rename.json()["status"] == "PENDING"
@@ -4021,12 +4116,14 @@ def test_retired_task_items_route_is_not_found_for_every_state(
     task_id = world["task_id"]
     task = db_session.get(InspectionTask, UUID(task_id))
     assert task is not None
+    cancelled_by_id = world["admin_user"].id
+    cancelled_at = datetime.now(UTC)
     task.status = status
     if status == "CANCELLED":
         task.cancelled_from_status = "PENDING"
         task.cancellation_reason = "DEMO fixture"
-        task.cancelled_at = datetime.now(UTC)
-        task.cancelled_by = world["admin_user"].id
+        task.cancelled_at = cancelled_at
+        task.cancelled_by = cancelled_by_id
         assert task.cancelled_by is not None
     if status == "COMPLETED":
         task.completed_at = datetime.now(UTC)
@@ -4089,19 +4186,38 @@ def test_assignee_summary_keeps_inactive_status(db_session, make_client):
     assert audit.after["task_name"] == response.json()["name"]
 
 
-def test_field_assignee_summary_exposes_archive_context(
+def test_field_assignee_summary_exposes_project_archive_context(
     db_session, make_client
 ):
-    """現場唯讀歷史任務回傳專案封存狀態，不再依賴計畫。"""
+    """SHT-R01：由專案封存情境承接退役計畫的現場歷史狀態契約。"""
+    from tests.api.test_sheets_open_core import _request
+
     world = _planning_world(db_session, make_client)
-    _, task_id = _dispatched_field_task(
-        world, "封存提醒", world["field_user_two"].id
+    body = _request(world)
+    body["mode"] = "DISPATCH"
+    body["rows"][0]["assignee_id"] = str(world["field_user_two"].id)
+    opened = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        json=body,
+        headers={"Idempotency-Key": str(uuid4())},
     )
-    world["project"].lifecycle_state = "ARCHIVED"
-    db_session.commit()
-    response = world["field"].get(f"/api/v1/field/inspection-tasks/{task_id}")
-    assert response.status_code == 200
+    assert opened.status_code == 201, opened.text
+    task_id = opened.json()["items"][0]["sheet"]["id"]
+    path = f"/api/v1/field/inspection-tasks/{task_id}"
+    active = world["field"].get(path)
+    assert active.status_code == 200, active.text
+    assert active.json()["project_lifecycle_state"] == "ACTIVE"
+    for revision, state in enumerate(("CLOSED", "ARCHIVED")):
+        changed = world["admin"].post(
+            f"/api/v1/projects/{world['project'].id}/lifecycle",
+            json={"state": state, "expected_revision": revision},
+        )
+        assert changed.status_code == 200, changed.text
+    response = world["field"].get(path)
+    assert response.status_code == 200, response.text
     assert response.json()["project_lifecycle_state"] == "ARCHIVED"
+    assert "plan_archived" not in response.json()
 
 
 def test_fev_item_scoped_photo_impact_and_invalidation(

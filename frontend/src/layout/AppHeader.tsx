@@ -11,17 +11,86 @@ import { Notice } from '../ui/Notice'
 // 不連結、導覽弱化且不可操作、沒有個人選單；不代表已接上鎖定流程。
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, NavLink, useLocation } from 'react-router'
+import { Link, matchPath, NavLink, useLocation } from 'react-router'
 
 import type { CurrentUser } from '../auth/api'
 import { landingPath } from '../auth/landing'
 import LogoutButton from '../auth/LogoutButton'
 import '../styles/g7-shell.css'
+import './AppHeader.css'
 import EmailVerificationBanner from './EmailVerificationBanner'
 import { canAccessRoute, ROUTES, showTemplatesNavigation } from '../routes'
-import { NAV_LABELS } from '../terms'
+import { onProjectMembershipChanged } from '../projects/membershipEvents'
+import { listMyProjects } from '../projects/myProjects'
+import { isResourceId } from '../resourceId'
+import { highestRoleLabel, NAV_LABELS, ROLE_LABELS } from '../terms'
 
 export const SYSTEM_NAME = 'InspectFlow 工程查核系統'
+
+/** 專案網址中的專案 id；`new`、`manage` 是專案清單的子頁，不是專案。 */
+function projectIdOf(pathname: string): string | null {
+  const id = matchPath({ path: '/projects/:projectId', end: false }, pathname)
+    ?.params.projectId
+  return id && id !== 'new' && id !== 'manage' ? id : null
+}
+
+/**
+ * SHT-R90：在專案內顯示「這個專案」的角色，專案外才顯示所有專案中最高的角色，
+ * 避免在只當查閱人員的專案裡看到「專案經理」。專案內的角色由 `GET /me/projects`
+ * 取得，以專案 id 為鍵：每次進入專案頁都重讀（換專案、上次沒讀到、清單裡沒有
+ * 這個專案都因此重試），成員頁改角色或轉移經理成功後也會重讀。讀取中、讀取失敗
+ * 或不是成員時角色留空，不退回最高角色，也不沿用舊的值（失敗時清掉）。
+ */
+function useHeaderRoleLabel(
+  user: HeaderUser,
+  pathname: string,
+  enabled: boolean,
+): string | null {
+  const projectId = projectIdOf(pathname)
+  // 特製網址的專案 id 不拿去發請求，也不顯示角色（ADM-R25）。
+  const needProjects =
+    enabled && !user.is_admin && projectId !== null && isResourceId(projectId)
+  // 最近一次讀到的角色，帶著它屬於哪個專案；換專案時對不上就不顯示，
+  // 讀取失敗或不是成員時 role 為 null。
+  const [loaded, setLoaded] = useState<{
+    projectId: string
+    role: string | null
+  } | null>(null)
+  const [refresh, setRefresh] = useState(0)
+  useEffect(() => {
+    if (!needProjects || projectId === null) return
+    let active = true
+    listMyProjects()
+      .then((items) => {
+        const found = Array.isArray(items)
+          ? items.find((project) => project.id === projectId)
+          : undefined
+        if (active) setLoaded({ projectId, role: found?.role_id ?? null })
+      })
+      .catch(() => {
+        if (active) setLoaded({ projectId, role: null })
+      })
+    return () => {
+      active = false
+    }
+  }, [needProjects, projectId, refresh])
+  useEffect(
+    () =>
+      onProjectMembershipChanged((changed) => {
+        // 先清掉舊值，重讀完成前不顯示可能已經不對的角色。
+        setLoaded((prev) => (prev?.projectId === changed ? null : prev))
+        setRefresh((value) => value + 1)
+      }),
+    [],
+  )
+  if (!enabled || user.is_admin) return null
+  if (projectId === null) return highestRoleLabel(user.project_roles)
+  if (!isResourceId(projectId)) return null
+  const role = loaded?.projectId === projectId ? loaded.role : null
+  return role && role in ROLE_LABELS
+    ? ROLE_LABELS[role as keyof typeof ROLE_LABELS]
+    : null
+}
 
 export type HeaderNavItem = {
   to: string
@@ -168,35 +237,54 @@ export default function AppHeader({
   const supportLinkState = onSupportPage
     ? location.state
     : { from: location.pathname }
-  // 窄螢幕導覽列可橫向滑動：換頁後把目前的分頁捲進可見範圍。只動導覽列
-  // 自己的 scrollLeft，不會讓整個頁面跟著捲。
+  // 方向鈕顯示後會縮小導覽寬度，必須先更新方向鈕再量目前頁籤。
+  // 只改導覽列自己的 scrollLeft，不移動焦點、不加入動畫（含減少動態）。
   useEffect(() => {
     const nav = scrollerRef.current
-    const tab = nav?.querySelector<HTMLElement>('[aria-current="page"]')
-    if (!nav || !tab) return
-    const margin = 8
-    const left = tab.offsetLeft
-    const right = left + tab.offsetWidth
-    if (left < nav.scrollLeft + margin) {
-      nav.scrollLeft = Math.max(0, left - margin)
-    } else if (right > nav.scrollLeft + nav.clientWidth - margin) {
-      nav.scrollLeft = right - nav.clientWidth + margin
+    if (!nav) return
+    let measuredWidth = nav.clientWidth
+    const revealCurrent = () => {
+      updateScrollHints(nav)
+      const tab = nav.querySelector<HTMLElement>('[aria-current="page"]')
+      if (!tab) return
+      const margin = 8
+      const left = tab.offsetLeft
+      const right = left + tab.offsetWidth
+      if (left < nav.scrollLeft + margin) {
+        nav.scrollLeft = Math.max(0, left - margin)
+      } else if (right > nav.scrollLeft + nav.clientWidth - margin) {
+        nav.scrollLeft = right - nav.clientWidth + margin
+      }
+      updateScrollHints(nav)
+      measuredWidth = nav.clientWidth
     }
-    updateScrollHints(nav)
-  }, [pathname])
-  // 「還有更多」的漸層提示：只在可捲動、且還沒捲到那一端時顯示。
+    const resize = () => {
+      if (nav.clientWidth !== measuredWidth) revealCurrent()
+      else updateScrollHints(nav)
+    }
+    revealCurrent()
+    window.addEventListener('resize', resize)
+    // 字型載入、方向鈕或帳號內容也可能改變寬度，不只有視窗 resize。
+    const observer =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(revealCurrent)
+    observer?.observe(nav)
+    for (const tab of nav.children) observer?.observe(tab)
+    return () => {
+      window.removeEventListener('resize', resize)
+      observer?.disconnect()
+    }
+  }, [pathname, locked, navItems.length, user.must_change_password])
+  // 手動滑動只更新方向提示，讓使用者能自由瀏覽其他導覽項目。
   useEffect(() => {
     const scroller = scrollerRef.current
     if (!scroller) return
     const update = () => updateScrollHints(scroller)
     update()
     scroller.addEventListener('scroll', update, { passive: true })
-    window.addEventListener('resize', update)
-    return () => {
-      scroller.removeEventListener('scroll', update)
-      window.removeEventListener('resize', update)
-    }
-  }, [locked, navItems.length])
+    return () => scroller.removeEventListener('scroll', update)
+  }, [locked, navItems.length, user.must_change_password])
   useEffect(() => {
     if (!personalMenuOpen) return
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -386,6 +474,8 @@ export default function AppHeader({
     updateScrollHints(nav)
   }
   const name = user.name_zh ?? user.username
+  // Admin 沒有專案角色，只有 Admin 標記；其餘人見 useHeaderRoleLabel。
+  const roleLabel = useHeaderRoleLabel(user, pathname, !locked)
   return (
     <>
       <header className="app-header">
@@ -430,7 +520,13 @@ export default function AppHeader({
               </>
             )}
           </div>
-          <div className="app-header-account">
+          <div
+            className="app-header-account"
+            data-has-role={roleLabel ? '' : undefined}
+          >
+            {!locked && roleLabel && (
+              <span className="app-header-role">{roleLabel}</span>
+            )}
             {locked ? (
               <span className="topbar-user">登入者：{name}</span>
             ) : (
@@ -450,7 +546,16 @@ export default function AppHeader({
                   ref={personalMenuButtonRef}
                   type="button"
                 >
-                  <span className="app-header-user-name">{name}</span> ▾
+                  {/* 姓名刻意以省略號呈現；量測略過不可見的完整文字框，
+                      帳號按鈕本身仍納入重疊檢查。 */}
+                  <span
+                    className="app-header-user-name"
+                    data-audit-ignore
+                    title={name}
+                  >
+                    {name}
+                  </span>{' '}
+                  ▾
                 </button>
                 {personalMenuOpen && (
                   <div
@@ -460,6 +565,10 @@ export default function AppHeader({
                     ref={personalMenuRef}
                     role="group"
                   >
+                    {/* 手機與平板的頁首放不下角色，改放在選單頂端（AC88）。 */}
+                    {roleLabel && (
+                      <p className="app-header-menu-role">{roleLabel}</p>
+                    )}
                     <Link
                       onClick={() => setPersonalMenuOpen(false)}
                       state={{

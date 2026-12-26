@@ -318,13 +318,14 @@ def test_task_plan_and_photo_lock_precedence(
     task = db_session.get(InspectionTask, world["task_id"])
     project = world["project"]
     assert task is not None
-    task.status = status
-    task.cancelled_from_status = (
-        "IN_PROGRESS" if status == "CANCELLED" else None
-    )
-    task.cancellation_reason = "暫停" if status == "CANCELLED" else None
-    task.cancelled_at = task.created_at if status == "CANCELLED" else None
-    task.cancelled_by = task.updated_by if status == "CANCELLED" else None
+    with db_session.no_autoflush:
+        task.status = status
+        task.cancelled_from_status = (
+            "IN_PROGRESS" if status == "CANCELLED" else None
+        )
+        task.cancellation_reason = "暫停" if status == "CANCELLED" else None
+        task.cancelled_at = task.created_at if status == "CANCELLED" else None
+        task.cancelled_by = task.updated_by if status == "CANCELLED" else None
     db_session.commit()
     response = world["admin"].put(world["url"], json={})
     assert response.status_code == (200 if status == "COMPLETED" else 409)
@@ -336,13 +337,14 @@ def test_task_plan_and_photo_lock_precedence(
     response = world["admin"].put(world["url"], content="not json")
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "project.archived"
-    task.status = "IN_PROGRESS"
-    task.cancelled_from_status = None
-    task.cancellation_reason = None
-    task.cancelled_at = None
-    task.cancelled_by = None
-    project.lifecycle_state = "ACTIVE"
-    project.archived_at = None
+    with db_session.no_autoflush:
+        task.status = "IN_PROGRESS"
+        task.cancelled_from_status = None
+        task.cancellation_reason = None
+        task.cancelled_at = None
+        task.cancelled_by = None
+        project.lifecycle_state = "ACTIVE"
+        project.archived_at = None
     db_session.commit()
     photo = db_session.get(Evidence, world["photo_id"])
     assert photo is not None
@@ -502,21 +504,38 @@ def test_maintenance_preserves_inputs_skips_locks_and_is_repeatable(
     project = world["project"]
     assert photo is not None and task is not None
     for locked in ("voided", "deleted", "report", "cancelled", "archived"):
-        photo.voided_at = photo.created_at if locked == "voided" else None
-        photo.void_reason = "STANDARD_CHANGED" if locked == "voided" else None
-        photo.deleted_at = photo.created_at if locked == "deleted" else None
-        photo.deleted_by = photo.created_by if locked == "deleted" else None
-        task.status = "CANCELLED" if locked == "cancelled" else "IN_PROGRESS"
-        task.cancelled_from_status = (
-            "IN_PROGRESS" if locked == "cancelled" else None
-        )
-        task.cancellation_reason = "暫停" if locked == "cancelled" else None
-        task.cancelled_at = task.created_at if locked == "cancelled" else None
-        task.cancelled_by = task.updated_by if locked == "cancelled" else None
-        project.lifecycle_state = (
-            "ARCHIVED" if locked == "archived" else "ACTIVE"
-        )
-        project.archived_at = task.created_at if locked == "archived" else None
+        with db_session.no_autoflush:
+            photo.voided_at = photo.created_at if locked == "voided" else None
+            photo.void_reason = (
+                "STANDARD_CHANGED" if locked == "voided" else None
+            )
+            photo.deleted_at = (
+                photo.created_at if locked == "deleted" else None
+            )
+            photo.deleted_by = (
+                photo.created_by if locked == "deleted" else None
+            )
+            task.status = (
+                "CANCELLED" if locked == "cancelled" else "IN_PROGRESS"
+            )
+            task.cancelled_from_status = (
+                "IN_PROGRESS" if locked == "cancelled" else None
+            )
+            task.cancellation_reason = (
+                "暫停" if locked == "cancelled" else None
+            )
+            task.cancelled_at = (
+                task.created_at if locked == "cancelled" else None
+            )
+            task.cancelled_by = (
+                task.updated_by if locked == "cancelled" else None
+            )
+            project.lifecycle_state = (
+                "ARCHIVED" if locked == "archived" else "ACTIVE"
+            )
+            project.archived_at = (
+                task.created_at if locked == "archived" else None
+            )
         db_session.commit()
         monkeypatch.setattr(
             office_service,

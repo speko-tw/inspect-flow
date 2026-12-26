@@ -194,13 +194,17 @@ def validate_upload_state(
     *,
     allow_completed: bool = False,
 ) -> None:
-    """FEV-R03/R21：重放後依序鎖定並檢查單與快照。"""
+    """FEV-R03/R21：渲染前確認單與快照，SQLite 寫鎖留到落檔階段。"""
     from app.services.lock_rows import lock_rows
 
-    rows = lock_rows(session, InspectionTask, [task_id])
-    if not rows:
+    if session.get_bind().dialect.name == "sqlite":
+        # 渲染可能交錯完成、改標準或封存；寫入前仍會持鎖重驗純量值。
+        task = session.get(InspectionTask, task_id, populate_existing=True)
+    else:
+        rows = lock_rows(session, InspectionTask, [task_id])
+        task = rows[0] if rows else None
+    if task is None:
         raise _api_error(ErrorCode.INSPECTION_TASK_NOT_FOUND, 404)
-    task = rows[0]
     allowed_status = "COMPLETED" if allow_completed else "IN_PROGRESS"
     if task.status != allowed_status:
         raise _api_error(ErrorCode.EVIDENCE_TASK_LOCKED, 409)
@@ -607,6 +611,14 @@ def authorize_photo_mutation(
         raise _api_error(ErrorCode.RESOURCE_NOT_FOUND, 404)
     if no_manage and photo.created_by != user.id:
         raise _api_error(ErrorCode.PERMISSION_DENIED, 403)
+    if no_manage:
+        from app.services.project_lifecycle import lock_lifecycle
+
+        # T7FIX：本人現場編修只在進行中專案有效；先持生命週期鎖再判，
+        # 避免結案競爭時把欠內業寫入權的403改成409。
+        project = lock_lifecycle(session, task.project_id, exclusive=False)
+        if project.lifecycle_state != "ACTIVE":
+            raise _api_error(ErrorCode.PERMISSION_DENIED, 403)
     # 通過權限後才取生命週期鎖並檢查結案／封存，持鎖到提交。
     require_task_writable(session, task_id)
     # 共用生命週期→單→照片鎖與引用註冊點，避免兩套優先順序漂移。
@@ -618,6 +630,19 @@ def authorize_photo_mutation(
     )
     no_read = permission_gaps(access, project_codes=("evidence.read",))
     return photo, not no_read
+
+
+def photo_mutation_error(exc: APIError, raw: object) -> APIError:
+    """SHT-R98：只為照片對應操作轉換鎖定錯誤，保留其他照片功能契約。"""
+    if isinstance(raw, dict) and "point_ids" in raw:
+        if exc.code == ErrorCode.EVIDENCE_TASK_LOCKED:
+            return _api_error(ErrorCode.INSPECTION_RESULT_TASK_LOCKED, 409)
+        if exc.code == ErrorCode.EVIDENCE_PHOTO_LOCKED and (
+            isinstance(exc.details, dict)
+            and exc.details.get("reason") in {"deleted", "voided"}
+        ):
+            return _api_error(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    return exc
 
 
 def mutate_photo(
@@ -643,9 +668,15 @@ def mutate_photo(
             and not session.in_transaction()
         ):
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        photo, can_read = authorize_photo_mutation(
-            session, task_id, photo_id, user
-        )
+        try:
+            photo, can_read = authorize_photo_mutation(
+                session, task_id, photo_id, user
+            )
+        except APIError as exc:
+            mapped = photo_mutation_error(exc, raw)
+            if mapped is exc:
+                raise
+            raise mapped from exc
         points = sorted(
             str(value)
             for value in session.scalars(

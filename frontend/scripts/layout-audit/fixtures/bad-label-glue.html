@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <style>
+      body {
+        margin: 16px;
+        font: 16px/1.5 sans-serif;
+      }
+      /* 反例：標籤貼著欄位（間距 0），另一組離欄位太遠（24px） */
+      .field {
+        display: block;
+        margin-bottom: 24px;
+      }
+      label {
+        display: block;
+      }
+      input {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 44px;
+        margin: 0;
+      }
+      .far label {
+        margin-bottom: 24px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="field"><label for="a">分項名稱</label><input id="a" /></div>
+    <div class="field far"><label for="b">派給</label><input id="b" /></div>
+  </body>
+</html>

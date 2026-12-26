@@ -1,4 +1,4 @@
-"""CMV-R11：完成後更正，以 Plan→Task 鎖序維護歷史與兩版照片。"""
+"""CMV-R11：完成後更正，以固定單鎖序維護歷史與兩版照片。"""
 
 import hashlib
 import json
@@ -81,7 +81,10 @@ def _lock_task(db: Session, task_id: UUID, user: User) -> InspectionTask:
 
     require_task_writable(db, task_id)
     authorize_correction(db, task_id, user)
-    return lock_rows(db, InspectionTask, [task_id])[0]
+    tasks = lock_rows(db, InspectionTask, [task_id])
+    if not tasks:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    return tasks[0]
 
 
 def _check_editable(task: InspectionTask):
@@ -262,12 +265,34 @@ def correct_result(db, task_id, point_id, user, raw):
         "severity": result.severity,
         "comment": result.comment,
         "na_reason": result.na_reason,
+        "na_kind": result.na_kind,
         "measurements": [
             {"field_id": key, "value": value} for key, value in merged.items()
         ],
     }
     full.update({k: raw[k] for k in ("comment", "na_reason") if k in raw})
     values, measurements = validate_result(full, definitions)
+    from app.services.inspection_results_drafts import time_order_problems
+
+    problems = (
+        time_order_problems(db, task, candidate=(point_id, measurements))
+        if entries
+        else []
+    )
+    if problems:
+        bad = {problem["measurement_field_id"] for problem in problems}
+        raise APIError(
+            ErrorCode.INSPECTION_RESULT_END_BEFORE_START,
+            422,
+            # 舊起訖欄位可能不在這次送出的 entries，不能回空 fields，
+            # 也不能把舊欄位索引誤指成這次無關的實測值。
+            fields=[
+                {"path": f"/measurements/{i}/value", "code": "field.invalid"}
+                for i, entry in enumerate(entries)
+                if str(entry["field_id"]) in bad
+            ]
+            or [{"path": "/measurements", "code": "field.invalid"}],
+        )
     before = {k: getattr(result, k) for k in ("comment", "na_reason")}
     after = {k: values[k] for k in before}
     # 各實測欄位分別比對；不把未變動的其他實測值混進歷史。

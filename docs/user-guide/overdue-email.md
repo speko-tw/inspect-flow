@@ -12,7 +12,7 @@
 ```text
 【示範廠機電工程】
 - 1F 庫板查驗：逾期 3 天
-  https://…/projects/…/planning/…
+  https://…/projects/…/sheets/planning/…
 【示範辦公室裝修】
 - 管線查驗：逾期 1 天
 ```

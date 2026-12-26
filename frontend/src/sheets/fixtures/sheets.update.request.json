@@ -1,0 +1,20 @@
+{
+  "expected_row_version": 4,
+  "name": "避震器（更新）",
+  "system": {
+    "name": "空調系統",
+    "code": "HVAC"
+  },
+  "phase": null,
+  "due_date": "2026-12-30",
+  "batch_id": "6c1f0e0a-0000-4000-8000-000000000029",
+  "location_text": "機房南側",
+  "zone_id": "6c1f0e0a-0000-4000-8000-000000000016",
+  "arrival_date": "2026-12-19",
+  "delivery_no": "D-2310",
+  "storage_location": "B1 倉庫",
+  "received_qty": "24.5",
+  "received_qty_unit": "組",
+  "medium": null,
+  "test_pressure": null
+}

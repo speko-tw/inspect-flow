@@ -40,7 +40,7 @@ afterAll(() => {
 describe('scripts/check-manual.mjs', () => {
   it('合法內容結束碼 0，並提示路由對應只是警告', () => {
     const { status, out } = runCheck({
-      'manual/a-start/01-a.md': GOOD('a', 'route: /tasks\n'),
+      'manual/a-start/01-a.md': GOOD('a', 'route: /sheets\n'),
     })
     expect(status).toBe(0)
     expect(out).toContain('手冊檢查通過：1 頁手冊、0 則 Q&A')

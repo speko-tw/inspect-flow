@@ -122,7 +122,8 @@ MAY_CHANGE_ROWS = [
 
 RESET_FLAG = "INSPECTFLOW_ALLOW_DOMAIN_RESET"
 
-_RESET_TABLES = (
+# 升級判定器以 literal 宣告核對實際重置，不把 MAY_CHANGE_ROWS 當作清空許可。
+RESET_TABLES = (
     "inspection_plans",
     "inspection_tasks",
     "task_inspection_items",
@@ -149,11 +150,14 @@ _RESET_TABLES = (
     "report_photo_references",
 )
 
+# RPT-R43 可能新增範圍列；各範圍仍由升級判定器逐一檢查不可倒退。
+MAY_ADD_ROWS = {"report_sequences": "nondecreasing"}
+
 
 def _guard_domain_reset(bind: sa.Connection) -> None:
     """24 張表有資料且沒有明確同意時，在任何變更之前中止（SHT-R13）。"""
     filled: dict[str, int] = {}
-    for table in _RESET_TABLES:
+    for table in RESET_TABLES:
         count = bind.execute(
             sa.text(f'SELECT count(*) FROM "{table}"')
         ).scalar_one()
@@ -262,8 +266,14 @@ def upgrade() -> None:
     # SQLite 舊交易模式不會為 DDL 自動 BEGIN；不能只依賴邏輯交易。
     bind.exec_driver_sql("BEGIN")
     _upgrade_domain(bind)
-    if bind.exec_driver_sql("PRAGMA foreign_key_check").all():
-        raise RuntimeError("M2 外鍵核對失敗；回滾查驗域重建")
+    violations = bind.exec_driver_sql("PRAGMA foreign_key_check").all()
+    if violations:
+        sample = [tuple(row) for row in violations[:5]]
+        raise RuntimeError(
+            f"M2 外鍵核對失敗；回滾查驗域重建。"
+            f"共 {len(violations)} 筆，前 5 筆"
+            f"（資料表、rowid、父表、外鍵序號）：{sample!r}"
+        )
 
 
 def _upgrade_domain(bind: sa.Connection) -> None:
@@ -781,7 +791,7 @@ def _create_domain() -> None:
             name=op.f("ck_result_drafts_severity_valid"),
         ),
         sa.CheckConstraint(
-            "na_kind IS NOT NULL OR na_reason IS NULL",
+            "na_reason IS NULL OR (outcome IS NOT NULL AND outcome = 'NA')",
             name=op.f("ck_result_drafts_na_reason_valid"),
         ),
         sa.CheckConstraint(
