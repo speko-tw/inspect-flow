@@ -272,3 +272,18 @@ describe('describeGenerationError for drifted sources', () => {
     ])
   })
 })
+
+it('具名核發拒絕沿用後端說明，缺少說明則提示本人帳號', () => {
+  expect(
+    describeGenerationError(
+      new HttpError(403, 'report.builtin_admin_not_allowed', [
+        '請用你本人的帳號操作',
+      ]),
+    ).message,
+  ).toBe('請用你本人的帳號操作')
+  expect(
+    describeGenerationError(
+      new HttpError(403, 'report.builtin_admin_not_allowed'),
+    ).message,
+  ).toBe('請用你本人的帳號核發')
+})

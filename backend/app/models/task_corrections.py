@@ -46,11 +46,12 @@ class TaskCorrection(AuditMixin, TimestampedBase):
         Index("ix_task_corrections_task_created", "task_id", "created_at"),
         CheckConstraint(
             "target_type IN ('RESULT', 'PHOTO_CAPTION', "
-            "'PHOTO_FIELD_VERSION')",
+            "'PHOTO_FIELD_VERSION', 'TASK_META')",
             name="target_type_valid",
         ),
         CheckConstraint(
-            "target_type <> 'PHOTO_FIELD_VERSION' OR reason IS NOT NULL",
+            "target_type NOT IN ('PHOTO_FIELD_VERSION','TASK_META') OR "
+            "reason IS NOT NULL",
             name="replacement_reason_required",
         ),
         CheckConstraint(

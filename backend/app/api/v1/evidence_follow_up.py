@@ -1,13 +1,12 @@
 """CMV-R13、R16：改善照片上傳、複查登記與歷史端點。"""
 
 import json
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID
 
 from anyio import to_thread
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.datastructures import FormData, UploadFile
@@ -25,8 +24,8 @@ from app.auth.dependencies import (
 )
 from app.models import (
     Evidence,
-    InspectionPlan,
     InspectionResult,
+    ResultDeficiency,
     TaskInspectionItem,
     User,
 )
@@ -36,45 +35,32 @@ from app.services.evidence import (
     upload_evidence,
 )
 from app.services.evidence_images import normalize_field_layer
-from app.services.result_follow_ups import (
-    authorize_follow_up,
-    read_follow_ups,
-    register_follow_up,
-)
+from app.services.inspection_results import authorize_results
+from app.services.project_lifecycle import require_task_writable
 from app.storage import get_storage_settings
 
 router = APIRouter(tags=["result-follow-ups"])
 _db: Any = Depends(get_db, scope="function")
 _login: Any = Depends(require_login_access, scope="function")
-_limit: Any = Query(default=50, ge=1, le=100)
 
 
-class FollowUpBody(BaseModel):
-    """CMV-R13：一筆複查不可改寫，照片以已上傳識別掛接。"""
-
-    model_config = ConfigDict(extra="forbid")
-    outcome: Literal["IMPROVED", "NOT_IMPROVED"]
-    note: StrictStr = Field(max_length=4000)
-    photo_ids: list[UUID] = Field(default_factory=list, max_length=100)
-
-
-def _target(db: Session, task_id: UUID, point_id: UUID, user: User):
+def _target(db: Session, task_id: UUID, deficiency_id: UUID, user: User):
     """先確認狀態與目標，再讀 multipart 本文或影像。"""
-    task = authorize_follow_up(db, task_id, user, write=True)
-    plan = db.get(InspectionPlan, task.plan_id)
-    if plan is None or plan.is_archived:
-        raise APIError(ErrorCode.INSPECTION_PLAN_ARCHIVED, 409)
+    task = authorize_results(db, task_id, user, write=True)
     if task.status != "COMPLETED":
         raise APIError(ErrorCode.INSPECTION_RESULT_TASK_LOCKED, 409)
-    result = db.scalar(
-        select(InspectionResult).where(
-            InspectionResult.task_id == task_id,
-            InspectionResult.source_point_id == point_id,
-            InspectionResult.outcome == "FAIL",
-            InspectionResult.voided_at.is_(None),
+    deficiency = db.scalar(
+        select(ResultDeficiency).where(
+            ResultDeficiency.id == deficiency_id,
+            ResultDeficiency.task_id == task_id,
         )
     )
-    if result is None:
+    result = (
+        db.get(InspectionResult, deficiency.result_id)
+        if deficiency is not None
+        else None
+    )
+    if result is None or result.voided_at is not None:
         raise APIError(
             ErrorCode.INSPECTION_RESULT_FOLLOW_UP_TARGET_INVALID, 422
         )
@@ -154,7 +140,7 @@ def _form_values(form: FormData) -> dict:
 def _upload(
     db: Session,
     task_id: UUID,
-    point_id: UUID,
+    deficiency_id: UUID,
     user_id: UUID,
     upload_key: str,
     values: dict,
@@ -166,7 +152,8 @@ def _upload(
     user = db.get(User, user_id)
     if user is None:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
-    authorize_follow_up(db, task_id, user, write=True)
+    authorize_results(db, task_id, user, write=True)
+    require_task_writable(db, task_id)
     try:
         key = UUID(upload_key)
     except ValueError as exc:
@@ -179,7 +166,7 @@ def _upload(
     )
     if existing is not None:
         old_result = db.get(InspectionResult, existing.result_id)
-        if old_result is None or old_result.source_point_id != point_id:
+        if old_result is None or existing.deficiency_id != deficiency_id:
             raise APIError(ErrorCode.EVIDENCE_IDEMPOTENCY_CONFLICT, 409)
         fingerprint = _request_fingerprint(
             sha256=values["sha256"],
@@ -192,11 +179,12 @@ def _upload(
             layer=values["layer"],
             capture_source=values["capture_source"],
             follow_up_result_id=old_result.id,
+            deficiency_id=deficiency_id,
         )
         replay = replay_upload(db, task_id, key, fingerprint, user_id)
         if replay is not None:
             return JSONResponse(replay, status_code=200)
-    task, result = _target(db, task_id, point_id, user)
+    task, result = _target(db, task_id, deficiency_id, user)
     item = db.get(TaskInspectionItem, result.task_inspection_item_id)
     if item is None:
         raise APIError(
@@ -222,20 +210,23 @@ def _upload(
         content=content,
         uploader=user,
         follow_up_result_id=result.id,
+        deficiency_id=deficiency_id,
     )
     return JSONResponse(response, status_code=200 if replayed else 201)
 
 
-@router.post("/inspection-tasks/{task_id}/results/{point_id}/follow-up-photos")
+@router.post(
+    "/inspection-tasks/{task_id}/deficiencies/{deficiency_id}/follow-up-photos"
+)
 async def upload_follow_up_photo(
     task_id: UUID,
-    point_id: UUID,
+    deficiency_id: UUID,
     request: Request,
     db: Session = _db,
     user: User = _login,
 ) -> JSONResponse:
     """CMV-R13：先授權再解析有界 multipart，照片先上傳後掛接。"""
-    authorize_follow_up(db, task_id, user, write=True)
+    authorize_results(db, task_id, user, write=True)
     user_id = user.id
     db.commit()
     settings = get_storage_settings()
@@ -246,7 +237,7 @@ async def upload_follow_up_photo(
             _upload,
             db,
             task_id,
-            point_id,
+            deficiency_id,
             user_id,
             request.headers.get("Idempotency-Key", ""),
             values,
@@ -254,46 +245,3 @@ async def upload_follow_up_photo(
         )
     finally:
         await form.close()
-
-
-@router.post(
-    "/inspection-tasks/{task_id}/results/{point_id}/follow-ups",
-    status_code=201,
-)
-def post_follow_up(
-    task_id: UUID,
-    point_id: UUID,
-    body: FollowUpBody,
-    db: Session = _db,
-    user: User = _login,
-) -> dict:
-    """CMV-AC17：一筆新增複查及照片關聯，同交易寫稽核事件。"""
-    return register_follow_up(
-        db,
-        task_id,
-        point_id,
-        user,
-        **body.model_dump(),
-    )
-
-
-@router.get("/inspection-tasks/{task_id}/results/{point_id}/follow-ups")
-def get_follow_ups(
-    task_id: UUID,
-    point_id: UUID,
-    cursor: str | None = None,
-    limit: int = _limit,
-    result_id: UUID | None = None,
-    db: Session = _db,
-    user: User = _login,
-) -> dict:
-    """CMV-AC17：以 cursor 讀取只增不改的複查歷史。"""
-    return read_follow_ups(
-        db,
-        task_id,
-        point_id,
-        user,
-        result_id=result_id,
-        cursor=cursor,
-        limit=limit,
-    )

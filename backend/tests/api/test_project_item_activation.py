@@ -1,5 +1,6 @@
 """IP-AC23～26：停用保留任務、權限、名稱與稽核的真 API 驗收。"""
 
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -30,20 +31,25 @@ def _path(world, key="item"):
 
 def _task(world, item_ids=None):
     admin = world["admin"]
-    plan = admin.post(
-        f"/api/v1/projects/{world['project'].id}/inspection-plans",
-        json={"name": "停用保留"},
-    )
-    assert plan.status_code == 201, plan.text
+    item_id = UUID(item_ids[0]) if item_ids else world["item"].id
     task = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
+        f"/api/v1/projects/{world['project'].id}/inspection-tasks:create-batch",
         json={
-            "name": "原有草稿",
-            "item_ids": item_ids or [str(world["item"].id)],
+            "mode": "DRAFT",
+            "rows": [
+                {
+                    "name": "原有草稿",
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO"},
+                    "checklist_id": str(item_id),
+                    "locations": [{"zone_id": None}],
+                }
+            ],
         },
+        headers={"Idempotency-Key": str(uuid4())},
     )
     assert task.status_code == 201, task.text
-    return plan.json()["id"], task.json()
+    return task.json()["items"][0]["sheet"]
 
 
 @pytest.mark.parametrize(
@@ -53,12 +59,16 @@ def test_activation_preserves_existing_tasks_and_snapshots(
     world, db_session, status
 ):
     """停用／恢復不走 KD-55，不改 Task 或快照的任何內容。"""
-    _, task = _task(world)
+    task = _task(world)
     stored = db_session.get(InspectionTask, UUID(task["id"]))
+    cancelled_by_id = world["admin_user"].id
+    cancelled_at = datetime.now(UTC)
     stored.status = status
     if status == "CANCELLED":
         stored.cancelled_from_status = "PENDING"
         stored.cancellation_reason = "暫停施工"
+        stored.cancelled_at = cancelled_at
+        stored.cancelled_by = cancelled_by_id
     db_session.commit()
     admin = world["admin"]
     task_path = f"/api/v1/inspection-tasks/{task['id']}"
@@ -78,13 +88,24 @@ def test_new_selection_rejected_but_retained_inactive_draft_can_dispatch(
 ):
     """可保留舊項目，不能在另一草稿或新增時偷偷選入停用項目。"""
     admin = world["admin"]
-    plan_id, task = _task(world)
-    _, other = _task(world, [str(world["item_two"].id)])
+    task = _task(world)
+    other = _task(world, [str(world["item_two"].id)])
     assert admin.post(f"{_path(world)}:deactivate").status_code == 200
-    url = f"/api/v1/inspection-plans/{plan_id}/tasks"
     rejected = admin.post(
-        url,
-        json={"name": "不可新選", "item_ids": [str(world["item"].id)]},
+        f"/api/v1/projects/{world['project'].id}/inspection-tasks:create-batch",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={
+            "mode": "DRAFT",
+            "rows": [
+                {
+                    "name": "不可新選",
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO"},
+                    "checklist_id": str(world["item"].id),
+                    "locations": [{"zone_id": None}],
+                }
+            ],
+        },
     )
     assert rejected.status_code == 409, rejected.text
     assert (
@@ -92,22 +113,15 @@ def test_new_selection_rejected_but_retained_inactive_draft_can_dispatch(
     )
     task_path = f"/api/v1/inspection-tasks/{task['id']}"
     before = admin.get(task_path).json()
-    retained = admin.put(
-        f"{task_path}/items", json={"item_ids": [str(world["item"].id)]}
-    )
-    assert retained.status_code == 200, retained.text
+    retired = admin.put(f"{task_path}/items", json={"item_ids": []})
+    assert retired.status_code == 404, retired.text
     assert admin.get(task_path).json() == before
-    rejected = admin.put(
-        f"/api/v1/inspection-tasks/{other['id']}/items",
-        json={"item_ids": [str(world["item"].id)]},
+    other_path = f"/api/v1/inspection-tasks/{other['id']}"
+    assert (
+        admin.put(other_path + "/items", json={"item_ids": []}).status_code
+        == 404
     )
-    assert rejected.status_code == 409, rejected.text
-    kept = admin.put(
-        f"{task_path}/items",
-        json={"item_ids": [str(world[k].id) for k in ("item", "item_two")]},
-    )
-    assert kept.status_code == 200, kept.text
-    assert len(kept.json()["items"]) == 2
+    assert admin.get(other_path).json()["status"] == "DRAFT"
     dispatched = admin.post(f"{task_path}:dispatch")
     assert dispatched.status_code == 200, dispatched.text
     assert dispatched.json()["status"] == "PENDING"
@@ -293,15 +307,16 @@ def test_mixed_name_conflicts_prefer_active(
     )
 
 
-@pytest.mark.parametrize("operation", ["create", "draft"])
 @pytest.mark.parametrize("invalid_id", [False, True])
-def test_item_validation_precedence(world, db_session, operation, invalid_id):
+def test_item_validation_precedence(world, db_session, invalid_id):
     """跨專案／不存在優先，其次停用，最後才驗證項次。"""
     from sqlalchemy import delete
 
     from app.models import ProjectInspectionPoint
 
-    plan_id, task = _task(world)
+    task = _task(world)
+    task_path = f"/api/v1/inspection-tasks/{task['id']}"
+    before = world["admin"].get(task_path).json()
     item = world["item_two"]
     item.is_active = False
     db_session.execute(
@@ -310,17 +325,22 @@ def test_item_validation_precedence(world, db_session, operation, invalid_id):
         )
     )
     db_session.commit()
-    ids = [str(item.id)] + ([str(uuid4())] if invalid_id else [])
-    response = (
-        world["admin"].post(
-            f"/api/v1/inspection-plans/{plan_id}/tasks",
-            json={"name": "檢查順序", "item_ids": ids},
-        )
-        if operation == "create"
-        else world["admin"].put(
-            f"/api/v1/inspection-tasks/{task['id']}/items",
-            json={"item_ids": ids},
-        )
+    checklist_id = str(uuid4()) if invalid_id else str(item.id)
+    response = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}/inspection-tasks:create-batch",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={
+            "mode": "DRAFT",
+            "rows": [
+                {
+                    "name": "檢查順序",
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO"},
+                    "checklist_id": checklist_id,
+                    "locations": [{"zone_id": None}],
+                }
+            ],
+        },
     )
     expected = (
         "inspection_task.invalid_project_item"
@@ -329,20 +349,30 @@ def test_item_validation_precedence(world, db_session, operation, invalid_id):
     )
     assert response.status_code == (422 if invalid_id else 409), response.text
     assert response.json()["error"]["code"] == expected
+    retired = world["admin"].put(
+        f"{task_path}/items", json={"item_ids": [str(item.id)]}
+    )
+    assert retired.status_code == 404
+    assert world["admin"].get(task_path).json() == before
     # 啟用後同一個空項目才回項次錯誤，證明第三階段仍有效。
     item.is_active = True
     db_session.commit()
     if not invalid_id:
-        response = (
-            world["admin"].post(
-                f"/api/v1/inspection-plans/{plan_id}/tasks",
-                json={"name": "空項次", "item_ids": ids},
-            )
-            if operation == "create"
-            else world["admin"].put(
-                f"/api/v1/inspection-tasks/{task['id']}/items",
-                json={"item_ids": ids},
-            )
+        response = world["admin"].post(
+            f"/api/v1/projects/{world['project'].id}/inspection-tasks:create-batch",
+            headers={"Idempotency-Key": str(uuid4())},
+            json={
+                "mode": "DRAFT",
+                "rows": [
+                    {
+                        "name": "空項次",
+                        "inspection_type": "TEST",
+                        "system": {"name": "DEMO"},
+                        "checklist_id": str(item.id),
+                        "locations": [{"zone_id": None}],
+                    }
+                ],
+            },
         )
         assert response.status_code == 422, response.text
         assert response.json()["error"]["code"] == (

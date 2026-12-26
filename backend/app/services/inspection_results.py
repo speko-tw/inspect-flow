@@ -14,7 +14,6 @@ from app.api.time_format import format_utc
 from app.db.clock import utc_now
 from app.models import (
     Company,
-    InspectionPlan,
     InspectionResult,
     InspectionTask,
     ResultMeasurement,
@@ -125,11 +124,30 @@ def serialize_results(
             "severity": result.severity,
             "comment": result.comment,
             "na_reason": result.na_reason,
+            "na_kind": result.na_kind,
+            "filled_by": {
+                key: result.filled_by_snapshot.get(key)
+                for key in (
+                    "name_zh",
+                    "company_name",
+                    "department",
+                    "is_external_collaborator",
+                )
+            },
+            "judged_by": {
+                key: result.judged_by_snapshot.get(key)
+                for key in (
+                    "name_zh",
+                    "company_name",
+                    "department",
+                    "is_external_collaborator",
+                )
+            },
             "measurements": measurements[result.id],
             "revision": result.revision,
             "recorded_by": {
-                "name_zh": result.recorded_by_snapshot["name_zh"],
-                "is_me": result.recorded_by_snapshot.get(
+                "name_zh": result.filled_by_snapshot["name_zh"],
+                "is_me": result.filled_by_snapshot.get(
                     "user_id", str(result.updated_by)
                 )
                 == str(user_id),
@@ -149,7 +167,9 @@ def serialize_results(
             )
         rendered.append(data)
     if office:
-        from app.services.result_follow_ups import latest_follow_up_summaries
+        from app.services.result_deficiency_core import (
+            latest_follow_up_summaries,
+        )
 
         summaries = latest_follow_up_summaries(
             db, [result.id for result in results if result.outcome == "FAIL"]
@@ -362,30 +382,16 @@ def write_result(
     user: User,
     raw: dict,
 ) -> tuple[dict, bool]:
-    """CMV-R04：Plan→Task 固定鎖序，驗證及完成度維護在同一交易。"""
+    """CMV-R04：生命週期守門後鎖單，驗證及完成度維護在同一交易。"""
     task = authorize_results(db, task_id, user, write=True)
-    # SQLite 沒有 FOR UPDATE，先取得寫鎖；正常登入 touch 也使用同一交易。
-    # no-op 不改 Plan 時間或狀態，與其他寫交易在讀取目前快照前序列化。
-    if db.get_bind().dialect.name == "sqlite":
-        db.execute(
-            update(InspectionPlan)
-            .where(InspectionPlan.id == task.plan_id)
-            .values(id=InspectionPlan.id, updated_at=InspectionPlan.updated_at)
-        )
-    plan = db.scalar(
-        select(InspectionPlan)
-        .where(InspectionPlan.id == task.plan_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    task = db.scalars(
-        select(InspectionTask)
-        .where(InspectionTask.id == task_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).one()
-    if plan is None or plan.is_archived:
-        raise APIError(ErrorCode.INSPECTION_PLAN_ARCHIVED, 409)
+    from app.services.lock_rows import lock_rows
+    from app.services.project_lifecycle import require_task_writable
+
+    require_task_writable(db, task_id)
+    tasks = lock_rows(db, InspectionTask, [task_id])
+    if not tasks:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    task = tasks[0]
     if task.status != "IN_PROGRESS":
         raise APIError(ErrorCode.INSPECTION_RESULT_TASK_LOCKED, 409)
     # T1 兩組 FK 不足以證明 item 屬於 task，必須明確以 task_id 篩選。
@@ -468,6 +474,12 @@ def write_result(
         "department": user.department,
         "is_external_collaborator": user.is_external_collaborator,
     }
+    # 結果重建後不再以 recorded_by 欄承載兩種責任身分。
+    values["na_kind"] = (
+        raw.get("na_kind", "CANNOT_MEASURE")
+        if values["outcome"] == "NA"
+        else None
+    )
     created = current is None
     if current is None:
         current = InspectionResult(
@@ -476,7 +488,8 @@ def write_result(
             task_inspection_item_id=item.id,
             source_point_id=point_id,
             snapshot_revision=snapshot.revision,
-            recorded_by_snapshot=identity,
+            filled_by_snapshot=identity,
+            judged_by_snapshot=identity,
             created_by=user.id,
             updated_by=user.id,
             **values,
@@ -487,7 +500,8 @@ def write_result(
         for name, value in values.items():
             setattr(current, name, value)
         current.snapshot_revision = snapshot.revision
-        current.recorded_by_snapshot = identity
+        current.filled_by_snapshot = identity
+        current.judged_by_snapshot = identity
         current.updated_by = user.id
         current.updated_at = utc_now()
         current.revision += 1
