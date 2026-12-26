@@ -617,7 +617,7 @@
 ```
 
 （`sheet` 為完整 `Sheet`；此處省略。）
-- 失敗一律全部不建立，回 422 與 `error.fields`；常見欄位錯誤碼：`field.required`、`field.invalid`、`field.too_long`、`inspection_task.invalid_zone`（位置不屬本專案或已停用）、`inspection_task.zone_required`（`BUILD` 缺位置）、`inspection_task.invalid_assignee`、`inspection_task.invalid_project_item`（跨專案或沒有檢查項目）；停用檢查表回 409 `project_inspection_item.inactive`、`inspection_task.invalid_batch`、`inspection_task.qty_invalid`（數量非正數、或數量與單位未同有）、`inspection_task.field_not_allowed`（類型不允許的專用欄位）。
+- 失敗一律全部不建立。用到已停用的檢查表回 409 `project_inspection_item.inactive`；其餘回 422 與 `error.fields`，常見欄位錯誤碼：`field.required`、`field.invalid`、`field.too_long`、`inspection_task.invalid_zone`（位置不屬本專案或已停用）、`inspection_task.zone_required`（`BUILD` 缺位置）、`inspection_task.invalid_assignee`、`inspection_task.invalid_project_item`（跨專案或沒有檢查項目）、`inspection_task.invalid_batch`、`inspection_task.qty_invalid`（數量非正數、或數量與單位未同有）、`inspection_task.field_not_allowed`（類型不允許的專用欄位）。
 - 同鍵不同內容 409 `inspection_task.idempotency_conflict`；同鍵但該批已復原 409 `inspection_task.open_request_undone`；缺 header 422 `request.validation_failed`。
 
 `POST …:check-duplicates` body `{"items": [{"name": "避震器", "zone_id": "77aa…12"}]}`（≤50）→ 200 `{"items": [{"index": 0, "matches": [{"id", "status", "assignee_name", "created_at"}]}]}`。比對：trim、casefold 的名稱相同、`zone_id` 相同（兩者皆空也算相同）、狀態為 `DRAFT`／`PENDING`／`IN_PROGRESS`。只提醒。
