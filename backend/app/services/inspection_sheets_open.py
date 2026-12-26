@@ -230,7 +230,9 @@ def check_duplicates(
                 {
                     "id": task.id,
                     "status": task.status,
-                    "assignee_name": people.get(task.assignee_id),
+                    "assignee_name": people.get(task.assignee_id)
+                    if task.assignee_id is not None
+                    else None,
                     "created_at": task.created_at.astimezone(UTC).strftime(
                         "%Y-%m-%dT%H:%M:%SZ"
                     ),

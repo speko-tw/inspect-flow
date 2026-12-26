@@ -120,7 +120,9 @@ def test_duplicate_query_includes_only_unfinished_states(world, db_session):
             elif status == "IN_PROGRESS":
                 task.started_at, task.started_by = utc_now(), actor
             elif status == "CANCELLED":
-                task.cancelled_from_status = "DRAFT"
+                task.cancelled_from_status = "PENDING"
+                task.assignee_id = assignee
+                task.dispatched_at, task.dispatched_by = utc_now(), actor
                 task.cancelled_at, task.cancelled_by = utc_now(), actor
                 task.cancellation_reason = "DEMO"
     db_session.commit()

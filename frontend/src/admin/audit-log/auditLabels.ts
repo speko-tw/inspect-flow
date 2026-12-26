@@ -110,6 +110,7 @@ const ENTITY_LABELS: Record<string, string> = {
   company: '公司',
   creator_role: '角色',
   evidence: '照片',
+  inspection_batch: '批次',
   inspection_plan: '計畫',
   inspection_result: '查核結果',
   inspection_task: '任務',
@@ -153,6 +154,9 @@ export const EVENT_TYPE_GROUPS: ReadonlyArray<{
   {
     label: '任務與計畫',
     codes: [
+      'inspection_batch.created',
+      'inspection_batch.updated',
+      'inspection_batch.deleted',
       'inspection_task.created',
       'inspection_task.dispatched',
       'inspection_task.assigned',

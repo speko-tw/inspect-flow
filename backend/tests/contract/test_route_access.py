@@ -282,8 +282,10 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         ): "inspection_task.delete",
     }
     for route, permission in sheet_open_routes.items():
-        assert routes[route].level is AccessLevel.PROJECT_PERMISSION
-        assert routes[route].permission_code == permission
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is AccessLevel.PROJECT_PERMISSION
+        assert declaration.permission_code == permission
     planning_routes = {
         ("POST", "/api/v1/projects/{project_id}/inspection-items"),
         (
