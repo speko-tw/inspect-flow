@@ -39,9 +39,11 @@ from app.models import (
 )
 from app.services.audit import record_audit_event
 from app.services.batch_load import load_grouped
-from app.services.inspection_planning import project_permissions_for
 from app.services.operator import get_current_operator
 from app.services.permissions import calculate_effective_access
+from app.services.planning_common import (
+    project_permissions_for,
+)
 from app.services.template_library import (
     InvalidTemplateError,
     create_template,

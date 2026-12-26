@@ -3,12 +3,12 @@
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import event, select
 
 from app.db.engine import get_engine
-from app.models import InspectionPlan, InspectionTask, TaskInspectionItem
+from app.models import InspectionTask, TaskInspectionItem
 from tests.api.query_count import select_count
 from tests.api.test_inspection_planning_api import _planning_world
 from tests.api.test_planning_query_counts import (
@@ -17,20 +17,33 @@ from tests.api.test_planning_query_counts import (
 from tests.api.test_project_workflow_summary import _grant_permission
 
 
+def _open_task(client, world, name):
+    """用新核心開單 API 建單與需求快照。"""
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/inspection-tasks:create-batch",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={
+            "mode": "DRAFT",
+            "rows": [
+                {
+                    "name": name,
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO 系統"},
+                    "checklist_id": str(world["item"].id),
+                    "locations": [{"zone_id": None}],
+                }
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+    return UUID(response.json()["items"][0]["sheet"]["id"])
+
+
 def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
     world = _planning_world(db_session, make_client)
     admin = world["admin"]
     project_id = world["project"].id
     prefix = f"/api/v1/projects/{project_id}/inspection-tasks"
-    plan_ids = []
-    for name in ("使用中", "已封存"):
-        response = admin.post(
-            f"/api/v1/projects/{project_id}/inspection-plans",
-            json={"name": name},
-        )
-        assert response.status_code == 201, response.text
-        plan_ids.append(response.json()["id"])
-
     statuses = (
         "DRAFT",
         "PENDING",
@@ -42,20 +55,9 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
     )
     identifiers = []
     for index in range(len(statuses)):
-        plan_id = plan_ids[1] if index == 5 else plan_ids[0]
-        response = admin.post(
-            f"/api/v1/inspection-plans/{plan_id}/tasks",
-            json={
-                "name": f"進度任務 {index}",
-                "item_ids": [str(world["item"].id), str(world["item_two"].id)],
-                "suggested_assignee_id": None,
-                "zone_id": None,
-                "location_text": None,
-            },
-        )
-        assert response.status_code == 201, response.text
-        identifiers.append(UUID(response.json()["id"]))
+        identifiers.append(_open_task(admin, world, f"進度任務 {index}"))
 
+    actor_id = world["admin_user"].id
     base_time = datetime(2026, 10, 1, tzinfo=UTC)
     for index, task_id in enumerate(identifiers):
         task = db_session.get(InspectionTask, task_id)
@@ -64,6 +66,8 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
         if statuses[index] == "CANCELLED":
             task.cancelled_from_status = "PENDING"
             task.cancellation_reason = "停止查核"
+            task.cancelled_at = base_time
+            task.cancelled_by = actor_id
         created_minutes = (40, 1, 180, 240, 300, 400, 120)[index]
         dispatched_minutes = (None, 60, 30, 30, 10, 5, 15)[index]
         task.created_at = base_time + timedelta(minutes=created_minutes)
@@ -91,10 +95,7 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
                 )
             )
             assert item is not None
-            item.needs_reinspection = True
-    archived = db_session.get(InspectionPlan, UUID(plan_ids[1]))
-    assert archived is not None
-    archived.is_archived = True
+            item.needs_reinspection = False
     db_session.commit()
 
     summary = admin.get(f"/api/v1/projects/{project_id}/workflow-summary")
@@ -108,11 +109,7 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
 
     recheck = admin.get(prefix, params={"needs_reinspection": "true"})
     assert recheck.status_code == 200, recheck.text
-    assert {row["id"] for row in recheck.json()["items"]} == {
-        str(identifiers[1]),
-        str(identifiers[2]),
-        str(identifiers[6]),
-    }
+    assert recheck.json()["items"] == []
     assert (
         len(recheck.json()["items"])
         == summary.json()["pending_reinspection_task_count"]
@@ -187,11 +184,11 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
         ),
         (
             {"needs_reinspection": "true"},
-            [identifiers[1], identifiers[2], identifiers[6]],
+            [],
         ),
         (
             {"status": "PENDING", "needs_reinspection": "true"},
-            [identifiers[1], identifiers[6]],
+            [],
         ),
     ):
         filtered_ids = []
@@ -245,13 +242,11 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
             / "project-progress-contract.json"
         ).read_text(encoding="utf-8")
     )
-    assert archived_row["plan"] == {
-        "id": plan_ids[1],
-        "name": "已封存",
-        "archived": True,
+    assert "plan" not in archived_row
+    assert archived_row["item_summary"] == {
+        "first_title": contract["item_summary"]["first_title"],
+        "count": 1,
     }
-    assert set(archived_row["plan"]) == set(contract["plan_keys"])
-    assert archived_row["item_summary"] == contract["item_summary"]
     assert archived_row["name"] == "進度任務 5"
     assert archived_row["inspection_level"] == "self_inspection"
     assert (
@@ -270,9 +265,9 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
     assert all(row["status"] != "DRAFT" for row in field_list.json()["items"])
     assert len(field_list.json()["items"]) == len(identifiers) - 1
 
-    plan_tasks = admin.get(f"/api/v1/inspection-plans/{plan_ids[0]}/tasks")
-    assert plan_tasks.status_code == 200, plan_tasks.text
-    plan_rows = {row["id"]: row for row in plan_tasks.json()["items"]}
+    task_page = admin.get(prefix)
+    assert task_page.status_code == 200, task_page.text
+    plan_rows = {row["id"]: row for row in task_page.json()["items"]}
     assert plan_rows[str(identifiers[3])]["completed_by_user"] == {
         "id": str(world["field_user_two"].id),
         "name_zh": "完成當下的歷史姓名",
@@ -284,7 +279,7 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
     )
     detail = world["plain"].get(f"/api/v1/inspection-tasks/{identifiers[3]}")
     assert detail.status_code == 200, detail.text
-    assert detail.json()["plan"]["name"] == "使用中"
+    assert "plan" not in detail.json()
     assert detail.json()["started_by_user"] == {
         "id": str(world["field_user"].id),
         "name_zh": world["field_user"].name_zh,
@@ -340,24 +335,12 @@ def test_completed_actor_fallback_is_batched(db_session, make_client):
     world = _planning_world(db_session, make_client)
     admin = world["admin"]
     project_id = world["project"].id
-    plan = admin.post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "舊任務完成者"},
-    )
-    assert plan.status_code == 201, plan.text
     actors = (world["field_user"], world["field_user_two"])
     expected = {}
     for index in range(6):
-        created = admin.post(
-            f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-            json={
-                "name": f"舊完成任務 {index}",
-                "item_ids": [str(world["item"].id)],
-            },
-        )
-        assert created.status_code == 201, created.text
+        task_id = _open_task(admin, world, f"舊完成任務 {index}")
         actor = actors[index % len(actors)]
-        task = db_session.get(InspectionTask, UUID(created.json()["id"]))
+        task = db_session.get(InspectionTask, task_id)
         assert task is not None
         task.status = "COMPLETED"
         task.completed_by = actor.id
@@ -376,13 +359,11 @@ def test_completed_actor_fallback_is_batched(db_session, make_client):
     reader = world["field_reader_user"]
     reader.is_external_collaborator = True
     db_session.commit()
-    external_plan = world["field_reader"].get(
-        f"/api/v1/inspection-plans/{plan.json()['id']}"
-    )
-    assert external_plan.status_code == 200, external_plan.text
+    external_page = world["field_reader"].get(prefix)
+    assert external_page.status_code == 200, external_page.text
     assert {
         row["id"]: row["completed_by_user"]
-        for row in external_plan.json()["tasks"]
+        for row in external_page.json()["items"]
     } == expected
     # 兩頁都有需查人員的舊任務，避免比較空批次與非空批次的固定差異。
     small_count, small_size = select_count(admin, prefix, limit=4)

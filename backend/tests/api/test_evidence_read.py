@@ -25,7 +25,6 @@ from app.models import (
     Evidence,
     EvidencePointLink,
     EvidenceVariant,
-    InspectionPlan,
     InspectionTask,
     ProjectEvidenceRequirement,
     TaskRequirementSnapshot,
@@ -33,7 +32,11 @@ from app.models import (
     TaskSnapshotPoint,
 )
 from app.storage import LocalStorage
-from tests.api.test_evidence_upload import _jpeg, _upload
+from tests.api.test_evidence_upload import (
+    _jpeg,
+    _task_with_extra_item,
+    _upload,
+)
 from tests.api.test_evidence_upload_review import _ready
 
 
@@ -575,8 +578,8 @@ def test_ac12_ac18_read_is_allowed_in_all_dispatched_states(
         db.refresh(task)
     else:
         task.status = status
-    plan = db.get(InspectionPlan, task.plan_id)
-    plan.is_archived = True
+    w["project"].lifecycle_state = "ARCHIVED"
+    w["project"].archived_at = task.created_at
     db.commit()
     base, field, detail = _paths(w, photo)
     for client, path in (
@@ -682,30 +685,7 @@ def test_ac20_ac29_item_group_order_precedes_overview_and_tied_uploads(
     read_world,
 ):
     w = read_world
-    project_id = w["project"].id
-    plan = w["admin"].post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "跨項目排序"},
-    )
-    assert plan.status_code == 201, plan.text
-    response = w["admin"].post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={
-            "name": "跨項目排序",
-            "item_ids": [
-                str(w["item"].id),
-                str(w["item_two"].id),
-            ],
-        },
-    )
-    assert response.status_code == 201, response.text
-    task = response.json()["id"]
-    assert (
-        w["admin"]
-        .post(f"/api/v1/inspection-tasks/{task}:dispatch")
-        .status_code
-        == 200
-    )
+    task = _task_with_extra_item(w["db"], w)
     assert (
         w["field"].post(f"/api/v1/inspection-tasks/{task}:start").status_code
         == 200

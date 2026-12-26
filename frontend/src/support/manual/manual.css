@@ -6,30 +6,47 @@
  * 目錄；桌機兩側目錄可 sticky（#1046），手機仍為摺疊區。不用 fixed。
  */
 
-/* 頁頂三個分頁 */
+/* UDS-R05：頁頂路由分頁沿用專案頁籤的選取線與語意底色。 */
 .manual-tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-1);
   margin: 0 0 var(--space-4);
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .manual-tabs a {
   display: inline-flex;
+  flex: none;
   align-items: center;
   min-height: var(--touch-target);
-  padding: 0 var(--space-4);
-  border: 1px solid var(--color-border-control);
-  border-radius: 999px;
-  background: var(--color-bg-surface);
-  font-weight: 600;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-weight: 400;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .manual-tabs a[aria-current='page'] {
-  border-color: var(--color-action-primary);
-  background: var(--color-action-primary);
-  color: var(--color-text-on-primary);
+  border-bottom-color: var(--color-selection);
+  background: var(--color-selected-bg);
+  color: var(--color-selection);
+  font-weight: 700;
+}
+
+.manual-tabs a:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: -3px;
+}
+
+@media (hover: hover) {
+  .manual-tabs a:not([aria-current='page']):hover {
+    background: var(--color-bg-muted);
+  }
 }
 
 /* 搜尋命中的反白 */
@@ -129,6 +146,7 @@
 .manual-toc li a[aria-current='page'],
 .manual-pagetoc li a[aria-current='location'] {
   background: var(--color-selected-bg);
+  color: var(--color-selection);
   box-shadow: inset 3px 0 0 var(--color-action-primary);
   font-weight: 700;
 }

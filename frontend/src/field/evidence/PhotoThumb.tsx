@@ -44,7 +44,12 @@ export function PhotoThumb({
   const frameStyle =
     size === 'preview' ? { aspectRatio: `${width} / ${height}` } : undefined
   const canvas = useRef<HTMLCanvasElement | null>(null)
-  const [mode, setMode] = useState<'canvas' | 'plain' | 'error'>('canvas')
+  const [loaded, setLoaded] = useState<{
+    src: string
+    mode: 'canvas' | 'plain' | 'error'
+  } | null>(null)
+  // 換來源即離開舊的錯誤狀態；畫布始終掛載，下一次 effect 才有載入目標。
+  const mode = loaded?.src === src ? loaded.mode : 'canvas'
 
   useEffect(() => {
     const target = canvas.current
@@ -55,9 +60,10 @@ export function PhotoThumb({
       if (!active) return
       const ctx = target.getContext('2d')
       if (!ctx) {
-        setMode('plain')
+        setLoaded({ src, mode: 'plain' })
         return
       }
+      setLoaded({ src, mode: 'canvas' })
       target.width = image.naturalWidth
       target.height = image.naturalHeight
       ctx.drawImage(image, 0, 0)
@@ -76,7 +82,7 @@ export function PhotoThumb({
       }
     }
     image.onerror = () => {
-      if (active) setMode('error')
+      if (active) setLoaded({ src, mode: 'error' })
     }
     image.src = src
     return () => {
@@ -86,29 +92,34 @@ export function PhotoThumb({
     }
   }, [labels, layer, src, render, timezone, width, height])
 
-  let content
-  if (mode === 'plain') {
-    content = <img alt={alt} className="evidence-thumb" src={src} />
-  } else if (mode === 'error') {
-    content = (
-      <p
-        className="evidence-thumb evidence-thumb-missing"
-        role="img"
-        aria-label={alt}
-      >
-        照片預覽無法載入
-      </p>
-    )
-  } else {
-    content = (
+  const content = (
+    <>
       <canvas
         aria-label={alt}
         className="evidence-thumb"
         ref={canvas}
         role="img"
+        style={mode === 'canvas' ? undefined : { display: 'none' }}
       />
-    )
-  }
+      {mode === 'plain' && (
+        <img
+          alt={alt}
+          className="evidence-thumb"
+          onError={() => setLoaded({ src, mode: 'error' })}
+          src={src}
+        />
+      )}
+      {mode === 'error' && (
+        <p
+          className="evidence-thumb evidence-thumb-missing"
+          role="img"
+          aria-label={alt}
+        >
+          照片預覽無法載入
+        </p>
+      )}
+    </>
+  )
   const frameClass = [
     'thumb-image',
     size === 'preview' ? 'thumb-image-preview' : '',

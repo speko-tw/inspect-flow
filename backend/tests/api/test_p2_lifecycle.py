@@ -18,7 +18,6 @@ from app.models import (
     Company,
     CompanyContact,
     CompanyIdentifierReservation,
-    InspectionPlan,
     InspectionTask,
     LoginCounter,
     LoginFailure,
@@ -47,6 +46,7 @@ from tests.fixed_roles import (
     create_role,
     highest_role,
 )
+from tests.sheet_fixtures import make_sheet_task
 
 
 def test_reference_tracker_retains_targets_until_outer_transaction_ends(
@@ -781,17 +781,9 @@ def test_deleted_member_is_permanently_retired_and_history_keeps_membership(
         user_id=target.id,
         role_ids=[],
     )
-    plan = InspectionPlan(
-        project_id=project.id,
-        name="歷史查核",
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    db_session.add(plan)
     db_session.flush()
-    task = InspectionTask(
+    task = make_sheet_task(
         project_id=project.id,
-        plan_id=plan.id,
         name="歷史任務",
         status="COMPLETED",
         started_by=target.id,
@@ -955,17 +947,9 @@ def test_user_delete_audit_failure_rolls_back_snapshot_and_credentials(
         client_name="業主",
         site_location="地點",
     )
-    plan = InspectionPlan(
-        project_id=project.id,
-        name="待回填快照",
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    db_session.add(plan)
     db_session.flush()
-    task = InspectionTask(
+    task = make_sheet_task(
         project_id=project.id,
-        plan_id=plan.id,
         name="舊任務",
         status="COMPLETED",
         started_by=person.id,

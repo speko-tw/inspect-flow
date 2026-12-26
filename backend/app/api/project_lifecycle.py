@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
 from app.auth.dependencies import get_db, require_login
-from app.models import InspectionPlan, InspectionTask, Report, User
+from app.models import InspectionTask, Report, User
 from app.services.permissions import calculate_effective_access
 from app.services.project_lifecycle import (
     LifecycleError,
@@ -55,7 +55,6 @@ def guard_project_write(
         else:
             for key, model in (
                 ("task_id", InspectionTask),
-                ("plan_id", InspectionPlan),
                 ("report_id", Report),
             ):
                 if key in params:
