@@ -12,7 +12,12 @@ import net from 'node:net'
 import path from 'node:path'
 import process from 'node:process'
 
-import { frontendRoot, launchBrowser, newAuditPage } from './lib.mjs'
+import {
+  auditPage,
+  frontendRoot,
+  launchBrowser,
+  newAuditPage,
+} from './lib.mjs'
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -214,8 +219,79 @@ try {
         ring.width >= 3 && ring.style !== 'none',
         `鍵盤焦點環 ≥ 3px ${where}：${ring.width}px ${ring.style}`,
       )
+      // 版面量測：長名稱晶片自然換行不得被 R42-5 當成擠壓。
+      const audit = await auditPage(page, { width, settleMs: 120 })
+      const squeezed = audit.violations.filter(
+        (violation) =>
+          violation.rule === 'R42-5' && violation.message.includes('示範位置'),
+      )
+      check(
+        squeezed.length === 0,
+        `長名稱晶片不被 R42-5 當成擠壓 ${where}（違規 ${squeezed.length}）`,
+      )
       await context.close()
     }
+  }
+  // 3. 電腦版固定底列只給表單與精靈；檢視頁電腦不固定、手機固定；
+  //    內容短時底列不得蓋到後面的兄弟元素。
+  for (const width of [1440, 375]) {
+    const { context, page } = await newAuditPage(browser, {
+      width,
+      theme: 'light',
+    })
+    await page.goto(`${base}/src/components/showcase/index.html?c=sticky-view`)
+    await page.waitForSelector('[data-bottom-bar]')
+    const view = await page
+      .locator('[data-bottom-bar]')
+      .evaluate((element) => getComputedStyle(element).position)
+    check(
+      width >= 641 ? view === 'static' : view === 'sticky',
+      `檢視頁底列 ${width}px：電腦不固定、手機固定（position=${view}）`,
+    )
+    for (const [mode, label] of [
+      ['sticky-short', '內容短的表單'],
+      ['sticky-view', '檢視頁'],
+    ]) {
+      await page.goto(`${base}/src/components/showcase/index.html?c=${mode}`)
+      await page.waitForSelector('[data-after]')
+      for (const scroll of [0, 1]) {
+        await page.evaluate(
+          (end) =>
+            window.scrollTo(
+              0,
+              end ? document.documentElement.scrollHeight : 0,
+            ),
+          scroll,
+        )
+        await page.waitForTimeout(200)
+        const gap = await page.evaluate(() => {
+          const bar = document
+            .querySelector('[data-bottom-bar]')
+            .getBoundingClientRect()
+          const after = document
+            .querySelector('[data-after]')
+            .getBoundingClientRect()
+          return {
+            barBottom: bar.bottom,
+            afterTop: after.top,
+            barTop: bar.top,
+            afterBottom: after.bottom,
+          }
+        })
+        // 底列與兄弟元素不得上下重疊（底列在上方，或完全在兄弟下方的固定位置不算蓋到內容時須分開）。
+        const overlap =
+          Math.min(gap.barBottom, gap.afterBottom) -
+          Math.max(gap.barTop, gap.afterTop)
+        // 捲到底時底列一定不得蓋到後面的兄弟元素；捲到頂時手機底列固定在視窗底、
+        // 內容在它下面捲動是預期，所以只在電腦檢查。
+        const mustNotOverlap = scroll === 1 || width >= 641
+        check(
+          !mustNotOverlap || overlap <= 0.5,
+          `${label} ${width}px 捲動${scroll ? '到底' : '到頂'}：底列未蓋到後面的兄弟元素（重疊 ${Math.max(0, Math.round(overlap))}px）`,
+        )
+      }
+    }
+    await context.close()
   }
 } finally {
   await browser.close()

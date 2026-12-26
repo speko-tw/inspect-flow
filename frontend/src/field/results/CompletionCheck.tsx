@@ -162,6 +162,7 @@ export function CompletionCheck({
         aria-label="完成操作"
         className="field-result-actions"
         hidden={photoFlowActive}
+        desktopSticky
       >
         <Button
           variant="secondary"

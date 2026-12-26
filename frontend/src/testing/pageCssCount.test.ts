@@ -32,6 +32,13 @@ describe('#1305 頁面 CSS 自訂值計數（解析宣告，不靠文字比對�
       'font-size: larger',
       'font: 19px sans-serif',
       'font: italic 700 1.1rem/1.4 "Noto Sans TC"',
+      'font-size: 117%',
+      'font-size: 1.1em',
+      'font-size: x-large',
+      'font: large serif',
+      'font: 120% sans-serif',
+      'font: bold small sans-serif',
+      'font-size: calc(1rem + 2%)',
     ]) {
       expect(one(value).fontSize, value).toBe(1)
     }
@@ -45,6 +52,9 @@ describe('#1305 頁面 CSS 自訂值計數（解析宣告，不靠文字比對�
       'border-start-start-radius: 6px',
       'border-end-end-radius: 12px',
       'border-radius: 4px 8px',
+      'border-radius: 50%',
+      'border-top-left-radius: 50% 20%',
+      'border-radius: 10% / 20%',
     ]) {
       expect(one(value).radius, value).toBe(1)
     }
@@ -56,6 +66,8 @@ describe('#1305 頁面 CSS 自訂值計數（解析宣告，不靠文字比對�
         'color: var(--color-text-primary); background: var(--color-bg-muted);' +
           'font-size: var(--font-size-small); font: inherit; border-radius: 0;' +
           'border-radius: var(--radius-md); border-top-left-radius: 0;' +
+          'font: small-caps inherit; font-variant: small-caps;' +
+          'border-radius: 0%; font-size: 0;' +
           'color: currentColor; background: transparent; font-family: red;' +
           "content: 'red #fff 19px'; --x: #fff",
       ),
