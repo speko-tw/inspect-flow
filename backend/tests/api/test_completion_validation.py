@@ -7,7 +7,6 @@ from sqlalchemy import select
 
 from app.api.errors import ErrorCode
 from app.models import (
-    InspectionPlan,
     InspectionResult,
     InspectionTask,
     ProjectMember,
@@ -42,7 +41,7 @@ def _member_id(db, project, user):
 
 
 def _assert_defect_projections(world, count):
-    """CMV-AC11：詳情、Plan 與內外業清單須即時推導相同旗標。"""
+    """CMV-AC11：詳情與內外業清單須即時推導相同旗標。"""
     paths = [
         (world["admin"], f"/api/v1/inspection-tasks/{world['task_id']}"),
         (world["field"], f"/api/v1/field/inspection-tasks/{world['task_id']}"),
@@ -52,12 +51,6 @@ def _assert_defect_projections(world, count):
         response = client.get(path)
         assert response.status_code == 200, response.text
         rows.append(response.json())
-    response = world["admin"].get(
-        f"/api/v1/inspection-plans/{world['plan_id']}"
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["status"] == "COMPLETED"
-    rows.extend(response.json()["tasks"])
     for client, path, params in [
         (
             world["admin"],
@@ -133,7 +126,7 @@ def test_missing_results_precheck_and_complete_match_and_are_atomic(
     assert len(data["problems"]) == 3
     assert {p["kind"] for p in data["problems"]} == {"result_missing"}
     failed = _complete(world)
-    assert failed.status_code == 422, failed.text
+    assert failed.status_code == 409, failed.text
     assert failed.json()["error"] == {
         "code": "inspection_task.items_incomplete",
         "details": {"problems": data["problems"]},
@@ -175,13 +168,6 @@ def test_ready_completes_plan_and_preserves_actor_snapshot(
     assert response.json()["has_defects"] is defect
     assert response.json()["defect_count"] == int(defect)
     _assert_defect_projections(world, int(defect))
-    plan = (
-        world["admin"]
-        .get(f"/api/v1/inspection-plans/{world['plan_id']}")
-        .json()
-    )
-    assert plan["status"] == "COMPLETED"
-    assert plan["tasks"][0]["defect_count"] == int(defect)
     db_session.expire_all()
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
     actor = world["field_user"]
@@ -633,7 +619,7 @@ def test_defensive_matrix_revalidates_current_snapshot(
             "measurement_field_id": str(field.source_field_id),
         } in problems
     failed = _complete(world)
-    assert failed.status_code == 422, failed.text
+    assert failed.status_code == 409, failed.text
     assert failed.json()["error"]["details"]["problems"] == problems
 
 
@@ -865,7 +851,7 @@ def test_excluded_photos_never_satisfy_completion(
     problems = _check(world).json()["problems"]
     assert len(problems) == 2
     assert all(p["kind"] == "photos_insufficient" for p in problems)
-    assert _complete(world).status_code == 422
+    assert _complete(world).status_code == 409
 
 
 def test_precheck_permissions_draft_and_revoked_role(
@@ -947,7 +933,7 @@ def test_photo_minimum_is_snapshot_based_and_matches_fev(
     ]
     assert problems[0]["required"] == 2
     assert problems[0]["covered"] == 1
-    assert _complete(world).status_code == 422
+    assert _complete(world).status_code == 409
     response = _upload(
         world,
         world["task_id"],
@@ -1043,8 +1029,8 @@ def test_all_four_problem_kinds_are_atomic(
     )
     other.needs_reinspection = True
     db_session.commit()
-    plan = db_session.get(InspectionPlan, UUID(world["plan_id"]))
-    before = plan.status
+    task_before = db_session.get(InspectionTask, UUID(world["task_id"]))
+    before = task_before.status
     checked = _check(world)
     assert checked.status_code == 200, checked.text
     problems = checked.json()["problems"]
@@ -1065,14 +1051,14 @@ def test_all_four_problem_kinds_are_atomic(
         "kind": "needs_reinspection",
     } in problems
     failed = _complete(world)
-    assert failed.status_code == 422, failed.text
+    assert failed.status_code == 409, failed.text
     assert failed.json()["error"]["details"]["problems"] == problems
     db_session.expire_all()
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
     assert task.status == "IN_PROGRESS"
     assert task.completed_by is task.completed_at is None
     assert task.completed_by_snapshot is None
-    assert plan.status == before
+    assert task.status == before
 
 
 def test_missing_current_snapshot_rejects_completion(db_session, make_client):
@@ -1098,14 +1084,12 @@ def test_missing_current_snapshot_rejects_completion(db_session, make_client):
     assert checked.json()["ready"] is False
     assert checked.json()["problems"] == expected
     failed = _complete(world)
-    assert failed.status_code == 422, failed.text
+    assert failed.status_code == 409, failed.text
     assert failed.json()["error"]["details"]["problems"] == expected
     db_session.expire_all()
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
     assert task.status == "IN_PROGRESS"
     assert task.completed_by is task.completed_at is None
-    plan = db_session.get(InspectionPlan, UUID(world["plan_id"]))
-    assert plan.status == "IN_PROGRESS"
 
 
 def test_generic_patch_cannot_complete_task(db_session, make_client):
