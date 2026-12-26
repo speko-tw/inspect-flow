@@ -625,6 +625,7 @@ function SheetWork({
                 <Notice autoReveal={false}>已暫存</Notice>
               ) : null}
               <SheetPhotoSection
+                photos={photos}
                 point={point}
                 value={value}
                 capture={capture}

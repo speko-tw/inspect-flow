@@ -16,6 +16,7 @@ type Undo = { photoId: string; pointId: string } | null
 /** 項目照片操作區；上傳佇列與輸入保存由外層維持跨項目生命週期。 */
 export function SheetPhotoSection({
   point,
+  photos,
   value,
   capture,
   groupId,
@@ -31,6 +32,7 @@ export function SheetPhotoSection({
   setPhotoHost,
 }: {
   point: SheetPoint
+  photos: FieldPhoto[]
   value: SheetAnswer
   capture: ((target: CaptureTarget, source: CaptureSource) => void) | null
   groupId?: string
@@ -45,6 +47,10 @@ export function SheetPhotoSection({
   sessionPaused: boolean
   setPhotoHost: Dispatch<SetStateAction<HTMLElement | null>>
 }) {
+  // 與縮圖使用同一份照片及涵蓋關聯，避免快照計數落後於照片清單。
+  const photoCount = photos.filter(
+    (photo) => !photo.is_overview && photo.point_ids.includes(point.point_id),
+  ).length
   function startCapture(source: CaptureSource) {
     flow.saveBeforeCapture()
     if (source === 'camera') markCameraIntent(taskId)
@@ -59,7 +65,7 @@ export function SheetPhotoSection({
         {keepTogether(
           value.outcome === 'NA'
             ? '不適用的項目不用拍照'
-            : `至少 ${Math.max(1, point.min_photos)} 張，已有 ${point.photo_count} 張`,
+            : `至少 ${Math.max(1, point.min_photos)} 張，已有 ${photoCount} 張`,
         )}
       </p>
       <div className="sheet-choice-row">
@@ -75,7 +81,7 @@ export function SheetPhotoSection({
         >
           從相簿選擇
         </Button>
-        {point.photo_count === 0 && lastPhoto && editable && (
+        {photoCount === 0 && lastPhoto && editable && (
           <Button
             disabled={saving}
             onClick={() =>

@@ -690,6 +690,7 @@ describe('T32 現場逐項流程', () => {
   })
   it('照片需求夠時不提示還差零張', async () => {
     snapshot.points[0]!.photo_count = 1
+    state.photos = [photo({ point_ids: ['point-1'] })]
     mount()
 
     expect(

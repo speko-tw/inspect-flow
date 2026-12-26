@@ -692,9 +692,9 @@ export default function EvidenceSection({
     }
     if (presentation === 'scoped' && view.kind === 'home') {
       const scopedPhotos = photos.filter((photo) => {
-        if (!photoScope || photo.item_id !== photoScope.itemId) return false
+        if (!photoScope) return false
         return photoScope.pointId === null
-          ? photo.is_overview
+          ? photo.item_id === photoScope.itemId && photo.is_overview
           : !photo.is_overview && photo.point_ids.includes(photoScope.pointId)
       })
       const scopedContent = (
@@ -748,6 +748,7 @@ export default function EvidenceSection({
               onDetail={onPhotoDetail}
               headingRef={photosHeading}
               heading="本項照片"
+              scopePointId={photoScope.pointId ?? undefined}
               compact={compact}
               hideGroupHeadings
               canChange={canCapture}

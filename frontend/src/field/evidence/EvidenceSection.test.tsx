@@ -314,6 +314,8 @@ describe('照片區顯示', () => {
     expect(
       screen.getByText('檢查項目 1：鋼筋間距、檢查項目 2：續接器鎖固'),
     ).toBeVisible()
+    expect(screen.getByText('和第 2 項共用')).toBeVisible()
+    expect(screen.queryByText('還沒有上傳照片。')).toBeNull()
     expect(screen.queryByText('另一項照片')).toBeNull()
     expect(screen.queryByText('整體照片（選拍）')).toBeNull()
     await openDeleteTrigger()

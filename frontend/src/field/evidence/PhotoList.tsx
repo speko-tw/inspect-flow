@@ -54,6 +54,7 @@ export function PhotoList({
   heading = '已上傳照片',
   hideGroupHeadings = false,
   compact = false,
+  scopePointId,
   coverage,
   photos,
   canChange,
@@ -67,6 +68,8 @@ export function PhotoList({
   hideGroupHeadings?: boolean
   /** 先看縮圖與涵蓋序號，展開後呈現完整辨識資料；修改維持一步。 */
   compact?: boolean
+  /** 單項檢視標出其他共用項目，照片仍保留原本的歸屬。 */
+  scopePointId?: string
   coverage: Coverage
   photos: FieldPhoto[]
   canChange: boolean
@@ -100,6 +103,16 @@ export function PhotoList({
             {!hideGroupHeadings && <h4>{item.title}</h4>}
             <ul className="evidence-photo-grid">
               {own.map((photo) => {
+                const shared = scopePointId
+                  ? coverage.items
+                      .flatMap((group) => group.points)
+                      .filter(
+                        (point) =>
+                          point.id !== scopePointId &&
+                          photo.point_ids.includes(point.id),
+                      )
+                      .map((point) => point.sequence)
+                  : []
                 const mine = canChange && photo.uploaded_by.is_me
                 const fullTarget = targetOf(photo, item)
                 const label = photo.caption || '現場照片'
@@ -140,6 +153,9 @@ export function PhotoList({
                     <div className="evidence-photo-text">
                       <h5>{photo.caption || '未填註記'}</h5>
                       <p>{keepTogether(target)}</p>
+                      {shared.length > 0 && (
+                        <p>和第 {shared.join('、')} 項共用</p>
+                      )}
                       {photo.layer_render.render_state ===
                         'omitted_too_small' && (
                         <p className="evidence-hint">照片太小，標示未合成</p>
