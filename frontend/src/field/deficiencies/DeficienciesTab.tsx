@@ -99,6 +99,14 @@ function TabContent({
     items,
     orderedPoints.map((point) => point.point_id),
   )
+  // 第一筆可處理的未改善缺失是本頁主要動作。
+  const primaryId = sorted.find(
+    (item) =>
+      item.state !== 'IMPROVED' &&
+      item.allowed_actions.some((action) =>
+        ['register_improving', 'register_improved'].includes(action),
+      ),
+  )?.id
   const current = items.find((item) => item.id === selected)
   function title(item: DeficiencyOut) {
     const point = sheet.points.find(
@@ -168,6 +176,7 @@ function TabContent({
               deficiency={item}
               title={title(item)}
               writable={writable}
+              primary={item.id === primaryId}
               photos={initialPhotos?.filter((photo) =>
                 photo.pointIds.includes(item.point_id),
               )}

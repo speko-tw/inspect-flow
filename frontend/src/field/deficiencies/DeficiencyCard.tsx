@@ -11,6 +11,7 @@ export function DeficiencyCard({
   title,
   photos,
   writable,
+  primary,
   onRegister,
 }: {
   sheetId: string
@@ -18,6 +19,7 @@ export function DeficiencyCard({
   title: string
   photos: readonly InitialPhoto[] | undefined
   writable: boolean
+  primary: boolean
   onRegister: () => void
 }) {
   const improved = deficiency.allowed_actions.includes('register_improved')
@@ -46,7 +48,11 @@ export function DeficiencyCard({
       </header>
       {canRegister && (
         <div className="deficiency-card-action">
-          <Button type="button" onClick={onRegister}>
+          <Button
+            type="button"
+            variant={primary ? 'primary' : 'secondary'}
+            onClick={onRegister}
+          >
             {improved ? '處理缺失' : '登記改善中／補拍照片'}
           </Button>
         </div>

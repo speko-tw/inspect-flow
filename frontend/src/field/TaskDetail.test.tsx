@@ -409,6 +409,28 @@ describe('SHT 現場單頁', () => {
     },
   )
 
+  it.each([
+    ['PENDING', ['start'], 0, '從第一個沒填齊的項目接著填'],
+    ['IN_PROGRESS', ['fill'], 0, '從第一個沒填齊的項目接著填'],
+    ['COMPLETED', [], 2, '有 2 項缺失，先登記處理'],
+    ['COMPLETED', [], 0, '查看檢查項目'],
+    ['PENDING', [], 0, '查看檢查項目'],
+    ['DRAFT', [], 0, '在專案中派出這張單'],
+  ] as const)(
+    '下一步依 %s 狀態與未改善數給出動作',
+    async (status, actions, open, next) => {
+      const task = detail({
+        status,
+        allowed_actions: [...actions],
+        deficiency: { total: open, open },
+      })
+      vi.mocked(fieldApi.get).mockResolvedValue(task)
+      mountField(<TaskDetail taskId={task.id} />)
+      const label = await screen.findByText('下一步：')
+      expect(label.parentElement).toHaveTextContent(next)
+    },
+  )
+
   it('作廢單說明原因，不提供填寫', async () => {
     vi.mocked(fieldApi.get).mockResolvedValue(
       detail({

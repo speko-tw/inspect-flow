@@ -47,6 +47,66 @@ describe('缺失與處置共用分頁', () => {
     expect(screen.queryByRole('button', { name: /修改|刪除/ })).toBeNull()
   })
 
+  it.each(['engineer', 'inspector'] as const)(
+    '%s 多筆缺失只有第一筆可處理的未改善缺失是主要動作',
+    async (role) => {
+      const { sheet, items } = await setupDeficiencies(role)
+      const first = { ...items[0], state: 'OPEN' as const, seq: 1 }
+      vi.spyOn(deficienciesApi, 'list').mockResolvedValue({
+        items: [
+          { ...first, id: 'demo-second', seq: 2 },
+          first,
+          { ...first, id: 'demo-done', state: 'IMPROVED', seq: 3 },
+        ],
+      })
+      const view = render(<DeficienciesTab sheet={sheet} userId="demo" />)
+      const buttons = await screen.findAllByRole('button', {
+        name: role === 'engineer' ? '處理缺失' : '登記改善中／補拍照片',
+      })
+      expect(buttons[0]).toHaveClass('btn-primary')
+      expect(
+        buttons
+          .slice(1)
+          .every((button) => button.classList.contains('btn-secondary')),
+      ).toBe(true)
+      expect(view.container.querySelectorAll('.btn-primary')).toHaveLength(1)
+    },
+  )
+
+  it.each([false, true])(
+    '跳過無處理權限的首筆，全部已改善時沒有主要動作：%s',
+    async (allImproved) => {
+      const { sheet, items } = await setupDeficiencies()
+      const first = items[0]
+      vi.spyOn(deficienciesApi, 'list').mockResolvedValue({
+        items: [
+          ...(allImproved
+            ? []
+            : [
+                {
+                  ...first,
+                  state: 'OPEN' as const,
+                  allowed_actions: [],
+                  seq: 1,
+                },
+              ]),
+          {
+            ...first,
+            id: 'demo-next',
+            seq: 2,
+            state: allImproved ? 'IMPROVED' : 'IMPROVING',
+          },
+        ],
+      })
+      const view = render(<DeficienciesTab sheet={sheet} userId="demo" />)
+      const button = await screen.findByRole('button', { name: '處理缺失' })
+      expect(button).toHaveClass(allImproved ? 'btn-secondary' : 'btn-primary')
+      expect(view.container.querySelectorAll('.btn-primary')).toHaveLength(
+        allImproved ? 0 : 1,
+      )
+    },
+  )
+
   it('開啟不預選結果，先選結果才驗證說明，照片常駐且只有已改善必填', async () => {
     const { sheet, controls } = await setupDeficiencies()
     render(<DeficienciesTab sheet={sheet} userId="demo" />)

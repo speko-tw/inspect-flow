@@ -185,18 +185,7 @@ export function remaining(sheet: FieldSheetDetail): number {
   )
 }
 
-/** 將時間轉成臺灣日期，避免 UTC 跨日時把今天算錯。 */
-export function taiwanToday(): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Taipei',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date())
-  return ['year', 'month', 'day']
-    .map((key) => parts.find((part) => part.type === key)?.value)
-    .join('-')
-}
+export { taiwanToday } from '../../fieldTime'
 
 /** 契約的標準沿用共用格式，範圍與容差不可印成空白或內部代碼。 */
 export function standardText(point: SheetPoint): string {

@@ -147,7 +147,13 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
                     (action) => action === 'start' || action === 'fill',
                   )
                     ? '從第一個沒填齊的項目接著填'
-                    : '查看項目、照片或缺失與處置'
+                    : task.status === 'COMPLETED' &&
+                        task.project_lifecycle_state === 'ACTIVE' &&
+                        task.deficiency.open > 0
+                      ? `有 ${task.deficiency.open} 項缺失，先登記處理`
+                      : task.status === 'DRAFT'
+                        ? '在專案中派出這張單'
+                        : '查看檢查項目'
                 }
               />
             </>

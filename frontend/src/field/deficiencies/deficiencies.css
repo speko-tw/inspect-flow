@@ -1,4 +1,5 @@
 .deficiencies-tab {
+  padding-block-start: var(--space-4);
   min-width: 0;
   color: var(--color-text-primary);
 }

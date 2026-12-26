@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatFieldTime, photoCountText } from './fieldTime'
+import { formatFieldTime, photoCountText, taiwanToday } from './fieldTime'
 
 describe('現場時間與照片張數說法（T26-1、T27-1）', () => {
   it('時間統一為 YYYY/M/D HH:mm，月日不補零、時分補零', () => {
@@ -24,4 +24,12 @@ describe('現場時間與照片張數說法（T26-1、T27-1）', () => {
     expect(photoCountText(3, 2, 1)).toBe('已拍 3 張，需至少 2 張，還差 1 張')
     expect(photoCountText(0, 0, 0)).toBe('已拍 0 張，需至少 0 張 ✓')
   })
+})
+
+it.each([
+  ['2026-12-26T15:59:59Z', '2026-12-26'],
+  ['2026-12-26T16:30:00Z', '2026-12-27'],
+  ['2026-12-31T16:30:00Z', '2027-01-01'],
+])('臺灣日期不依賴執行裝置時區：%s', (instant, expected) => {
+  expect(taiwanToday(new Date(instant))).toBe(expected)
 })
