@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
+import { readFileSync } from 'node:fs'
+
 import {
+  BUTTON_COPY,
   highestRoleLabel,
   NAV_LABELS,
   PAGE_TITLES,
@@ -53,5 +56,25 @@ describe('SHT-R91 名詞常數表', () => {
     )
     expect(highestRoleLabel([])).toBeNull()
     expect(highestRoleLabel(undefined)).toBeNull()
+  })
+})
+
+describe('#1305 共用按鈕詞庫', () => {
+  it('固定寫法：處理缺失、暫存離開、下一項、返回＋上一頁名稱', () => {
+    expect(BUTTON_COPY.handleDeficiency).toBe('處理缺失')
+    expect(BUTTON_COPY.saveAndLeave).toBe('暫存離開')
+    expect(BUTTON_COPY.nextItem).toBe('下一項')
+    expect(BUTTON_COPY.backTo('我的查驗單')).toBe('返回我的查驗單')
+  })
+
+  it('檢查腳本的舊詞表都指向詞庫裡的新詞', () => {
+    const script = readFileSync('scripts/check-button-copy.mjs', 'utf8')
+    for (const phrase of [
+      BUTTON_COPY.handleDeficiency,
+      BUTTON_COPY.saveAndLeave,
+      BUTTON_COPY.nextItem,
+    ]) {
+      expect(script).toContain(phrase)
+    }
   })
 })

@@ -170,3 +170,18 @@ export function highestRoleLabel(
   }
   return null
 }
+
+/**
+ * #1305 共用詞庫（UDS-R25）：同一件事一個說法。按鈕與連結文字引用這裡，
+ * 不在各頁散寫；`scripts/check-button-copy.mjs` 的 LEGACY_COPY 列出舊詞，
+ * 既有頁面依基準檔逐步遷移，新增的不得再用舊詞。
+ */
+export const BUTTON_COPY = {
+  handleDeficiency: '處理缺失',
+  saveAndLeave: '暫存離開',
+  nextItem: '下一項',
+  previousItem: '上一項',
+  cancel: '取消',
+  /** 返回＋上一頁名稱，例如 `backTo('我的查驗單')`。 */
+  backTo: (parentName: string) => `返回${parentName}`,
+} as const

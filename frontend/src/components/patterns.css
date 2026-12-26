@@ -132,7 +132,8 @@ a.item-name,
   align-items: baseline;
   gap: 2px 8px;
   margin: 28px 0 var(--space-3);
-  padding: 0 var(--space-1) var(--space-2);
+  /* 左右不內縮：標題左緣與卡片、其他文字齊平。 */
+  padding: 0 0 var(--space-2);
   border-bottom: 2px solid var(--color-group-line);
   color: var(--color-text-primary);
   font-size: 1.125rem;
