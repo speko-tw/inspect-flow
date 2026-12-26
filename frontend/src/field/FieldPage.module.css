@@ -350,6 +350,14 @@
   cursor: pointer;
   font-weight: 600;
 }
+.metadata summary::after {
+  content: '⌄';
+  margin-inline-start: auto;
+  color: var(--color-text-secondary);
+}
+.metadata[open] summary::after {
+  content: '⌃';
+}
 
 @media (min-width: 641px) {
   .detailAction {

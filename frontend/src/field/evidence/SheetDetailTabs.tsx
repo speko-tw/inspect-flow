@@ -286,7 +286,7 @@ export function SheetDetailTabs({
           </>
         )}
       </section>
-      {codes.includes('inspection_task.manage') && (
+      {!readonly && codes.includes('inspection_task.manage') && (
         <Link
           className="btn"
           to={routePath(ROUTES.projectProgressTask, {

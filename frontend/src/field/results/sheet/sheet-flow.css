@@ -485,14 +485,13 @@
 .sheet-review-open {
   width: 100%;
   min-width: 0;
-  justify-content: flex-start;
+  justify-content: stretch;
   padding: 0;
   border: 0;
   background: transparent;
   padding-inline: 0;
 }
-.sheet-review-open .button-content,
-.sheet-review-open .button-content > div {
+.sheet-review-open .button-content {
   display: block;
   width: 100%;
   text-align: start;

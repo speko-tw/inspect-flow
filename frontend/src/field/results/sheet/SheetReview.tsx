@@ -159,7 +159,7 @@ export function SheetReview({
                   <li key={point.point_id}>
                     {!incomplete ? (
                       <Button
-                        variant="tertiary"
+                        variant="secondary"
                         className="sheet-review-open"
                         disabled={disabled}
                         onClick={() => open(point.point_id)}

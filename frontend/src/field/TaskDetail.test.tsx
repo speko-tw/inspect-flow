@@ -66,6 +66,44 @@ describe('SHT 現場單頁', () => {
     }
   })
 
+  it.each(['ACTIVE', 'CLOSED', 'ARCHIVED'] as const)(
+    '%s 專案的內業入口符合生命週期',
+    async (lifecycle) => {
+      vi.spyOn(
+        fieldWorkflowApi,
+        'fetchFieldWorkflowPermissions',
+      ).mockResolvedValue({
+        viewer_permission_codes: ['inspection_task.manage'],
+      })
+      const task = detail({ project_lifecycle_state: lifecycle })
+      vi.mocked(fieldApi.get).mockResolvedValue(task)
+      mountField(<TaskDetail taskId={task.id} />, '/sheets', {
+        project_roles: ['engineer'],
+      })
+      await screen.findByRole('heading', { name: task.name })
+      await waitFor(() =>
+        expect(
+          fieldWorkflowApi.fetchFieldWorkflowPermissions,
+        ).toHaveBeenCalled(),
+      )
+      if (lifecycle === 'ACTIVE') {
+        expect(
+          await screen.findByRole('link', {
+            name: '在專案中開啟這張單',
+          }),
+        ).toBeInTheDocument()
+      } else {
+        await waitFor(() =>
+          expect(
+            screen.queryByRole('link', {
+              name: '在專案中開啟這張單',
+            }),
+          ).not.toBeInTheDocument(),
+        )
+      }
+    },
+  )
+
   it('完成單重訪不再顯示剛完成通知，保留一次更正說明', async () => {
     vi.mocked(fieldApi.get).mockResolvedValue(
       detail({
