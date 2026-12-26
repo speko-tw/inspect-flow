@@ -1,4 +1,4 @@
-import { checklistsApi } from '../../../sheets'
+import { checklistsApi, SheetsTimeoutError } from '../../../sheets'
 import type { ChecklistOut, TemplateOption } from '../../../sheets'
 
 /** SHT 類型在清單與挑選頁使用一致的現場用語。 */
@@ -40,4 +40,23 @@ export async function loadTemplates(pid: string): Promise<TemplateOption[]> {
     cursor = page.next_cursor
   } while (cursor)
   return items
+}
+
+/**
+ * 寫入失敗要誠實說：逾時表示不知道有沒有成功（不能說失敗也不能說成功），
+ * 要重讀核對；其他錯誤才是「沒有成功，可以再試」。
+ */
+export function writeFailure(error: unknown): {
+  message: string
+  uncertain: boolean
+} {
+  if (error instanceof SheetsTimeoutError) {
+    return error.uncertain
+      ? {
+          message: '還不確定有沒有成功，已重新讀取清單，請核對後再決定。',
+          uncertain: true,
+        }
+      : { message: '這次等太久，請稍後再試。', uncertain: false }
+  }
+  return { message: '操作未成功，請重試。', uncertain: false }
 }

@@ -11,6 +11,7 @@ import {
   RowActions,
 } from '../../../components'
 import type { DataColumn } from '../../../components'
+import { PageHeader } from '../../../components/PageHeader'
 import {
   checklistsApi,
   type AppliedChecklist,
@@ -22,7 +23,7 @@ import { BackLink } from '../../../layout/BackLink'
 import { Notice } from '../../../ui/Notice'
 import { formatInspectionStandard } from '../../../ui/inspectionStandard'
 import * as projectShell from '../../projectHome/ProjectSectionShell'
-import { loadTemplates, TYPE_LABELS, TYPE_OPTIONS } from './data'
+import { loadTemplates, TYPE_LABELS, TYPE_OPTIONS, writeFailure } from './data'
 import './checklists.css'
 
 function isNumericCondition(
@@ -92,6 +93,8 @@ function ChecklistLibraryContent({
   const [preview, setPreview] = useState<string | null>(null)
   const [applied, setApplied] = useState<AppliedChecklist[]>([])
   const [failedNames, setFailedNames] = useState<string[]>([])
+  // 逾時的寫入不知道有沒有成功：不算成功也不算失敗，要重新載入核對。
+  const [uncertainNames, setUncertainNames] = useState<string[]>([])
   const [applying, setApplying] = useState(false)
   const [applyAttempt, setApplyAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -112,8 +115,10 @@ function ChecklistLibraryContent({
     setApplyAttempt((attempt) => attempt + 1)
     setApplied([])
     setFailedNames([])
+    setUncertainNames([])
     const created: AppliedChecklist[] = []
     const failed: TemplateOption[] = []
+    const uncertain: TemplateOption[] = []
     for (const row of chosen) {
       try {
         created.push(
@@ -121,13 +126,15 @@ function ChecklistLibraryContent({
             template_id: row.id,
           })),
         )
-      } catch {
-        failed.push(row)
+      } catch (caught) {
+        if (writeFailure(caught).uncertain) uncertain.push(row)
+        else failed.push(row)
       }
     }
     setApplied(created)
     setFailedNames(failed.map((row) => row.name))
-    setSelected(failed.map((row) => row.id))
+    setUncertainNames(uncertain.map((row) => row.name))
+    setSelected([...failed, ...uncertain].map((row) => row.id))
     setApplying(false)
   }
 
@@ -159,7 +166,47 @@ function ChecklistLibraryContent({
         value?.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
       ),
   )
+  // 與檢查表清單一樣依預設系統分組（示範頁「檢查表範本」也是），通用的排最後。
+  const grouped = [...filtered].sort((a, b) =>
+    (a.system?.name ?? '\uffff').localeCompare(
+      b.system?.name ?? '\uffff',
+      'zh-TW',
+    ),
+  )
   const columns: DataColumn<TemplateOption>[] = [
+    ...(canApply
+      ? [
+          {
+            key: 'select',
+            label: '選取',
+            card: 'action' as const,
+            fit: true,
+            // 整格都是勾選區：點格子任何位置都會切換（CSS 把 label 撐滿儲存格）。
+            render: (row: TemplateOption) => (
+              <label className="checklists-template-select">
+                <input
+                  type="checkbox"
+                  aria-label={row.name}
+                  disabled={
+                    applying ||
+                    row.inspection_points === null ||
+                    row.inspection_points === undefined
+                  }
+                  checked={selected.includes(row.id)}
+                  onChange={() =>
+                    setSelected((current) =>
+                      current.includes(row.id)
+                        ? current.filter((id) => id !== row.id)
+                        : [...current, row.id],
+                    )
+                  }
+                />
+                <span>選取</span>
+              </label>
+            ),
+          },
+        ]
+      : []),
     {
       key: 'name',
       label: '檢查表範本',
@@ -197,29 +244,6 @@ function ChecklistLibraryContent({
       fit: true,
       render: (row) => (
         <RowActions>
-          {/* 勾選放操作區，讓手機上的長名稱保有整列寬度。 */}
-          {canApply && (
-            <label className="checklists-template-select">
-              <input
-                type="checkbox"
-                aria-label={row.name}
-                disabled={
-                  applying ||
-                  row.inspection_points === null ||
-                  row.inspection_points === undefined
-                }
-                checked={selected.includes(row.id)}
-                onChange={() =>
-                  setSelected((current) =>
-                    current.includes(row.id)
-                      ? current.filter((id) => id !== row.id)
-                      : [...current, row.id],
-                  )
-                }
-              />
-              <span>選取</span>
-            </label>
-          )}
           {(row.inspection_points === null ||
             row.inspection_points === undefined) && (
             <Notice
@@ -245,10 +269,10 @@ function ChecklistLibraryContent({
   return (
     <section className="checklists-page" aria-label="從檢查表範本挑選加入">
       <BackLink to={base}>返回檢查表</BackLink>
-      <h2>從檢查表範本挑選加入</h2>
-      <p className="checklists-help">
-        先看內容，再勾選要加入的檢查表。加入後可在專案調整，不影響範本。
-      </p>
+      <PageHeader
+        title="從檢查表範本挑選加入"
+        description="先看內容，再勾選要加入的檢查表。加入後可在專案調整，不影響範本。"
+      />
       {loading ? (
         <EmptyState kind="loading" subject="檢查表範本" />
       ) : error ? (
@@ -285,20 +309,34 @@ function ChecklistLibraryContent({
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
-          {applied.length > 0 || failedNames.length > 0 ? (
+          {applied.length > 0 ||
+          failedNames.length > 0 ||
+          uncertainNames.length > 0 ? (
             <Notice
               variant={
-                applied.length === 0
+                applied.length === 0 && uncertainNames.length === 0
                   ? 'error'
-                  : failedNames.length > 0
+                  : failedNames.length > 0 || uncertainNames.length > 0
                     ? 'warning'
                     : 'success'
               }
-              requestKey={`${applyAttempt}:${applied.length}:${failedNames.length}`}
+              requestKey={`${applyAttempt}:${applied.length}:${failedNames.length}:${uncertainNames.length}`}
             >
-              成功加入 {applied.length} 份，失敗 {failedNames.length} 份。
+              成功加入 {applied.length} 份，失敗 {failedNames.length} 份
+              {uncertainNames.length > 0 &&
+                `，還不確定 ${uncertainNames.length} 份`}
+              。
               {failedNames.length > 0 && (
                 <>失敗項目保留勾選，可修正後再試：{failedNames.join('、')}。</>
+              )}
+              {uncertainNames.length > 0 && (
+                <>
+                  這幾份等太久、不知道有沒有加入，已保留勾選；請先重新載入核對再決定：
+                  {uncertainNames.join('、')}。
+                  <Button onClick={() => navigate(base)}>
+                    前往檢查表核對
+                  </Button>
+                </>
               )}
               {applied.length > 0 && ' 可直接編輯加入的檢查表。'}
             </Notice>
@@ -321,7 +359,7 @@ function ChecklistLibraryContent({
                 autoReveal={false}
                 className="checklists-selection-count"
               >
-                已選 {selected.length} 份（包含其他篩選條件下勾選的範本）。
+                已選 {selected.length} 份。
               </Notice>
               <Button variant="text" onClick={() => setSelected([])}>
                 清除選取
@@ -330,9 +368,18 @@ function ChecklistLibraryContent({
           )}
           <DataTable
             label="檢查表範本"
-            rows={filtered}
+            rows={grouped}
             columns={columns}
             rowKey={(row) => row.id}
+            rowClassName={(row) =>
+              selected.includes(row.id) ? 'checklists-row-selected' : ''
+            }
+            groupHeader={(row, index) =>
+              index === 0 ||
+              row.system?.name !== grouped[index - 1].system?.name ? (
+                <h3>{row.system?.name ?? '不限系統（通用）'}</h3>
+              ) : null
+            }
             emptyState={
               <EmptyState
                 kind={rows.length ? 'filtered' : 'empty'}
@@ -398,8 +445,8 @@ function ChecklistLibraryContent({
           {canApply && selected.length > 0 && (
             <BottomBar
               aria-label="加入檢查表範本"
-              note={`已選 ${selected.length} 份；失敗項目會保留勾選。`}
               aria-busy={applying || undefined}
+              desktopSticky
             >
               <Button onClick={() => navigate(base)}>返回檢查表</Button>
               <Button

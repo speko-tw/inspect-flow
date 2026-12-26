@@ -5,18 +5,8 @@
   overflow-wrap: anywhere;
 }
 
-.checklists-page > h2 {
+.checklists-page h3 {
   margin: 0;
-  font-size: var(--font-size-h1-mobile);
-}
-
-.checklists-page h3,
-.checklists-help {
-  margin: 0;
-}
-
-.checklists-help {
-  color: var(--color-text-secondary);
 }
 
 .checklists-search {
@@ -33,11 +23,34 @@
   font-weight: 600;
 }
 
+/* 選中的列：填色（共用的選中填色與文字色）加勾選框的 ✓；名稱本來就是粗體。 */
+.checklists-page tr.checklists-row-selected {
+  background: var(--color-selected-fill);
+}
+
+.checklists-page tr.checklists-row-selected td {
+  color: var(--color-selected-text);
+}
+
+/* 整格可點：儲存格不留內距，label 自己帶內距撐滿格子，點格子任何位置都切換
+   勾選；勾選框仍是 label 的子元素，鍵盤與點擊的行為不變。 */
+.checklists-page td:has(.checklists-template-select) {
+  padding: 0;
+}
+
+.checklists-page td:has(.checklists-template-select) .data-table-value {
+  height: 100%;
+}
+
 .checklists-template-select {
   display: flex;
   align-items: center;
   gap: 12px;
+  box-sizing: border-box;
+  height: 100%;
   min-height: 44px;
+  padding: var(--space-3) var(--space-4);
+  cursor: pointer;
 }
 
 .checklists-template-select input {
@@ -99,7 +112,8 @@
 }
 
 .template-preview-meta {
-  color: var(--color-text-secondary);
+  /* 標準、實測欄、照片要求都是要看的資料，用主文字色（原則 2）。 */
+  color: var(--color-text-primary);
   font-size: var(--font-size-small);
 }
 
@@ -108,25 +122,10 @@
   margin-inline: var(--space-1);
 }
 
-/* 底部操作列桌機也是完整的一列，不是只有一半的白底。 */
+/* 同一列的文字、勾選與按鈕垂直置中。 */
 @media (min-width: 40.0625rem) {
-  /* 同一列的文字、勾選與按鈕垂直置中。 */
   .checklists-page .data-table td {
     vertical-align: middle;
-  }
-
-  .checklists-page .bottom-bar {
-    flex-wrap: nowrap;
-    align-items: center;
-    justify-content: flex-end;
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-  }
-
-  .checklists-page .bottom-bar[data-has-note] > .bottom-bar-note {
-    flex: 1 1 auto;
-    text-align: start;
   }
 }
 
@@ -142,6 +141,20 @@
 }
 
 @media (max-width: 40rem) {
+  /* 列卡裡「選取」與「查看內容」同一排：選取依內容寬，查看內容吃剩下的。 */
+  .checklists-page
+    .data-table[data-card-layout]
+    td:has(.checklists-template-select) {
+    flex: 0 0 auto;
+  }
+
+  .checklists-page
+    .data-table[data-card-layout]
+    td[data-card-area='action']:not(:has(.checklists-template-select)) {
+    /* 放不下就換到下一排，不把按鈕擠出卡片。 */
+    flex: 1 0 auto;
+  }
+
   .checklists-page {
     gap: 12px;
   }
@@ -152,7 +165,6 @@
 
   .checklists-mobile-text {
     display: inline;
-    color: var(--color-text-secondary);
   }
 
   .checklists-page td[data-card-area='note'],

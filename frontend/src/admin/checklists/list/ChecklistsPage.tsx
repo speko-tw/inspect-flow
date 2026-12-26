@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import {
-  BottomBar,
   Button,
   ChipFilter,
   DataTable,
@@ -11,13 +10,19 @@ import {
   NoBreak,
   RowActions,
 } from '../../../components'
+import { PageHeader } from '../../../components/PageHeader'
 import type { DataColumn } from '../../../components'
 import { checklistsApi, type ChecklistOut } from '../../../sheets'
 import { isForbidden } from '../../../http'
 import { ConfirmBox } from '../../../ui/ConfirmBox'
 import { Notice } from '../../../ui/Notice'
 import * as projectShell from '../../projectHome/ProjectSectionShell'
-import { loadChecklists, TYPE_LABELS, TYPE_OPTIONS } from './data'
+import {
+  loadChecklists,
+  TYPE_LABELS,
+  TYPE_OPTIONS,
+  writeFailure,
+} from './data'
 import './checklists.css'
 
 /** SHT-AC07：依預設系統整理檢查表，停用保留既有查驗紀錄。 */
@@ -82,8 +87,11 @@ function ChecklistsContent({
       )
       setTarget(null)
       setNotice(`已${updated.is_active ? '恢復' : '停用'}「${row.title}」。`)
-    } catch {
-      setActionError('操作未成功，請重試。')
+    } catch (caught) {
+      const failure = writeFailure(caught)
+      setActionError(failure.message)
+      // 逾時：不知道有沒有成功，先重讀清單核對，不讓畫面停在舊資料。
+      if (failure.uncertain) setRetry((value) => value + 1)
     } finally {
       guard.current = false
       setBusy(false)
@@ -215,9 +223,25 @@ function ChecklistsContent({
 
   return (
     <section className="checklists-page" aria-label="檢查表清單">
-      <p className="checklists-help">
-        檢查表可以重複使用。預設類型與系統只在開單時帶入，仍可修改。
-      </p>
+      <PageHeader
+        title="檢查表"
+        description="檢查表可以重複使用。預設類型與系統只在開單時帶入，仍可修改。"
+        action={
+          canEdit && (
+            <RowActions>
+              <Button onClick={() => navigate(`${base}/new`)}>自己建立</Button>
+              {canApplyTemplates && (
+                <Button
+                  variant="primary"
+                  onClick={() => navigate(`${base}/library`)}
+                >
+                  從範本挑
+                </Button>
+              )}
+            </RowActions>
+          )
+        }
+      />
       {notice && <Notice>{notice}</Notice>}
       {!target && actionError && (
         <Notice variant="error">{actionError}</Notice>
@@ -291,19 +315,6 @@ function ChecklistsContent({
             </details>
           )}
         </>
-      )}
-      {canEdit && (
-        <BottomBar aria-label="新增檢查表">
-          <Button onClick={() => navigate(`${base}/new`)}>自己建立</Button>
-          {canApplyTemplates && (
-            <Button
-              variant="primary"
-              onClick={() => navigate(`${base}/library`)}
-            >
-              從範本挑
-            </Button>
-          )}
-        </BottomBar>
       )}
     </section>
   )

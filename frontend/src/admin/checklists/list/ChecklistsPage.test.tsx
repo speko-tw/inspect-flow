@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 
-import { setSheetsTransport } from '../../../sheets'
+import { setSheetsTransport, SheetsTimeoutError } from '../../../sheets'
 import { createMockSheets, PROJECT_ID } from '../../../sheets/mock'
 import { ProjectLifecycleContext } from '../../projectHome/ProjectSectionShell'
 import ChecklistsPage from './ChecklistsPage'
@@ -289,5 +289,123 @@ describe('SHT-AC93.11 範本挑選的可用範圍', () => {
     ).not.toBeInTheDocument()
     await user.click(screen.getByRole('link', { name: '返回檢查表' }))
     expect(await screen.findByText('還沒有檢查表')).toBeInTheDocument()
+  })
+
+  it('頁標題列有標題與新增鈕，不再用底部列', async () => {
+    const { container } = show()
+    await screen.findByRole('table', { name: '使用中的檢查表' })
+    expect(
+      screen.getByRole('heading', { level: 1, name: '檢查表' }),
+    ).toBeInTheDocument()
+    const action = container.querySelector('.page-header-action')!
+    expect(
+      within(action as HTMLElement).getByRole('button', { name: '從範本挑' }),
+    ).toBeInTheDocument()
+    expect(
+      within(action as HTMLElement).getByRole('button', { name: '自己建立' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('group', { name: '新增檢查表' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('停用逾時：不說成功也不說失敗，重新讀取清單核對', async () => {
+    const user = userEvent.setup()
+    show()
+    await screen.findByRole('table', { name: '使用中的檢查表' })
+    const row = mock.controls.world().checklists[0]
+    const real = mock.transport
+    restore()
+    restore = setSheetsTransport(((id: string, args: unknown) =>
+      id === 'checklists.deactivate'
+        ? Promise.reject(new SheetsTimeoutError('POST'))
+        : (real as (i: string, a: unknown) => unknown)(id, args)) as never)
+    const before = mock.controls.calls.filter(
+      (call) => call.id === 'checklists.list',
+    ).length
+    await user.click(
+      screen.getByRole('button', { name: `停用：${row.title}` }),
+    )
+    await user.click(screen.getByRole('button', { name: '停用檢查表' }))
+    expect(await screen.findByText(/還不確定有沒有成功/)).toBeInTheDocument()
+    expect(screen.queryByText(/已停用「/)).not.toBeInTheDocument()
+    expect(
+      mock.controls.calls.filter((call) => call.id === 'checklists.list')
+        .length,
+    ).toBeGreaterThan(before)
+  })
+})
+
+describe('SHT-AC93.11 範本挑選的版面與誠實回報', () => {
+  it('選取是整格：勾選框在 label 裡，label 獨占儲存格；沒有「其他篩選條件」說明', async () => {
+    const user = userEvent.setup()
+    show({ library: true })
+    await screen.findByRole('table', { name: '檢查表範本' })
+    const rows = mock.controls.world().templates
+    const box = screen.getByRole('checkbox', { name: rows[0].name })
+    const cell = box.closest('td')!
+    expect(
+      cell.querySelectorAll('label.checklists-template-select'),
+    ).toHaveLength(1)
+    expect(cell.textContent?.trim()).toBe('選取')
+    await user.click(cell.querySelector('label')!)
+    expect(box).toBeChecked()
+    expect(screen.getByText('已選 1 份。')).toBeInTheDocument()
+    expect(screen.queryByText(/其他篩選條件/)).not.toBeInTheDocument()
+    // 選取後的操作列固定在視窗底（電腦也是），不會落到長清單最後。
+    expect(
+      screen.getByRole('group', { name: '加入檢查表範本' }),
+    ).toHaveAttribute('data-desktop-sticky', 'true')
+  })
+
+  it('加入逾時：不確定的那份保留勾選，不算失敗也不算成功', async () => {
+    const user = userEvent.setup()
+    show({ library: true })
+    await screen.findByRole('table', { name: '檢查表範本' })
+    const rows = mock.controls.world().templates
+    const real = mock.transport
+    restore()
+    restore = setSheetsTransport(((id: string, args: unknown) =>
+      id === 'checklists.apply_template'
+        ? Promise.reject(new SheetsTimeoutError('POST'))
+        : (real as (i: string, a: unknown) => unknown)(id, args)) as never)
+    await user.click(screen.getByRole('checkbox', { name: rows[0].name }))
+    await user.click(screen.getByRole('button', { name: '加入 1 份檢查表' }))
+    expect(
+      await screen.findByText(/成功加入 0 份，失敗 0 份，還不確定 1 份/),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: rows[0].name })).toBeChecked()
+  })
+})
+
+describe('重複按與寫入次數', () => {
+  it('停用確認連按兩次只送出一次', async () => {
+    const user = userEvent.setup()
+    show()
+    await screen.findByRole('table', { name: '使用中的檢查表' })
+    const row = mock.controls.world().checklists[0]
+    await user.click(
+      screen.getByRole('button', { name: `停用：${row.title}` }),
+    )
+    const confirm = screen.getByRole('button', { name: '停用檢查表' })
+    await Promise.all([user.click(confirm), user.click(confirm)])
+    await screen.findByText(`已停用「${row.title}」。`)
+    expect(
+      mock.controls.calls.filter((c) => c.id === 'checklists.deactivate'),
+    ).toHaveLength(1)
+  })
+
+  it('加入範本連按兩次，每份只加入一次', async () => {
+    const user = userEvent.setup()
+    show({ library: true })
+    await screen.findByRole('table', { name: '檢查表範本' })
+    const rows = mock.controls.world().templates
+    await user.click(screen.getByRole('checkbox', { name: rows[0].name }))
+    const add = screen.getByRole('button', { name: '加入 1 份檢查表' })
+    await Promise.all([user.click(add), user.click(add)])
+    await screen.findByText(/成功加入 1 份/)
+    expect(
+      mock.controls.calls.filter((c) => c.id === 'checklists.apply_template'),
+    ).toHaveLength(1)
   })
 })
