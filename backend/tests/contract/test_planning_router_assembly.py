@@ -151,11 +151,14 @@ def test_unmounted_module_is_detected(tmp_path):
     )
     assert unmounted_modules(tmp_path, facade) == ["forgotten_routes"]
 
-    facade.write_text(
-        facade.read_text().replace(
-            "import app.api.v1.project_zones  # noqa: F401\n", ""
-        )
+    source = facade.read_text()
+    # 只移除目標 import，註解格式變化不得讓反例注入失效。
+    import_line = next(
+        line
+        for line in source.splitlines(keepends=True)
+        if line.startswith("import app.api.v1.project_zones ")
     )
+    facade.write_text(source.replace(import_line, "", 1))
     assert unmounted_modules(tmp_path, facade) == [
         "forgotten_routes",
         "project_zones",
