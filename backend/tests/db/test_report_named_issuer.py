@@ -1,4 +1,7 @@
-"""RPT-R24 與具名帳號規則：核發須具名，出新版沿用管理員例外。"""
+"""RPT-R24：具名核發與新版的一般管理員例外。
+
+具名規則依 07-permission-model，協調者判斷。
+"""
 
 import pytest
 from sqlalchemy import select
@@ -59,6 +62,13 @@ def test_report_issuance_requires_named_authority(
         before_attempts = set(
             probe.scalars(select(ReportGenerationAttempt.id))
         )
+    detail = client.get(base)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["can_issue"] is (identity != "builtin")
+    assert detail.json()["can_revise"] is True
+    assert detail.json()["issue_requires_named_account"] is (
+        identity == "builtin"
+    )
     response = _issue(client, base)
     if identity != "builtin":
         assert response.status_code == 200, response.text
@@ -93,7 +103,7 @@ def test_report_issuance_requires_named_authority(
 
 
 def test_builtin_admin_can_create_revision(pending, db_session, make_client):
-    """具名限制只涵蓋核發／作廢；RPT-R24 的出新版仍有 Admin 例外。"""
+    """RPT-R24 協調者判斷：出新版沿用一般權限與 Admin 例外。"""
     _world, _admin, client, base, _report_id = pending
     assert _issue(client, base).status_code == 200
     builtin = make_system_admin(
