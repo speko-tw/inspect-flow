@@ -921,3 +921,69 @@ def test_sht_r01_retired_plan_routes_are_unavailable(
         project_id=perm_world.project.id, plan_id=uuid4()
     )
     assert getattr(client, method)(path).status_code == 404
+
+
+@pytest.mark.parametrize("name", EVERYONE)
+def test_sht_ac44_delete_draft_uses_renamed_permission(perm_world, name):
+    """SHT-AC44：真實刪除端點與服務都須採新碼，工程師以上可刪草稿。"""
+    db = perm_world.db
+    actor_id = perm_world.user("admin").id
+    task = InspectionTask(
+        project_id=perm_world.project.id,
+        name="DEMO delete permission",
+        inspection_type="TEST",
+        system_name="DEMO",
+        creation_group_id=uuid4(),
+        status="DRAFT",
+        created_by=actor_id,
+        updated_by=actor_id,
+    )
+    db.add(task)
+    db.commit()
+    task_id = task.id
+    response = perm_world.client(name).delete(
+        f"/api/v1/inspection-tasks/{task_id}"
+    )
+    if name in ENGINEER_UP:
+        assert response.status_code == 204, response.text
+        db.expire_all()
+        assert db.get(InspectionTask, task_id) is None
+    else:
+        non_members = {
+            "stranger",
+            "people_mgr",
+            "all_projects_mgr",
+            "template_mgr",
+        }
+        assert response.status_code == (404 if name in non_members else 403)
+        db.expire_all()
+        assert db.get(InspectionTask, task_id) is not None
+
+
+def test_open_sheet_cannot_set_completed_status(db_session, make_client):
+    """CMV-AC25：新開單 API 承接撤回建立模型的狀態防偽契約。"""
+    from tests.api.test_inspection_planning_api import _planning_world
+    from tests.api.test_sheets_open_core import _request
+
+    world = _planning_world(db_session, make_client)
+    path = (
+        f"/api/v1/projects/{world['project'].id}/inspection-tasks:create-batch"
+    )
+    request = _request(world)
+    opened = world["admin"].post(
+        path, json=request, headers={"Idempotency-Key": str(uuid4())}
+    )
+    assert opened.status_code == 201, opened.text
+    assert opened.json()["items"][0]["sheet"]["status"] == "DRAFT"
+    before = set(db_session.scalars(select(InspectionTask.id)))
+    rejected = world["admin"].post(
+        path,
+        json={**request, "status": "COMPLETED"},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert rejected.status_code == 422, rejected.text
+    db_session.expire_all()
+    assert set(db_session.scalars(select(InspectionTask.id))) == before
+    assert not db_session.scalar(
+        select(InspectionTask.id).where(InspectionTask.status == "COMPLETED")
+    )

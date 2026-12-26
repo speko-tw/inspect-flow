@@ -1,0 +1,138 @@
+"""SHT-AC20、AC59：正式 HTTP 開單與冪等錯誤契約。"""
+
+from uuid import uuid4
+
+import pytest
+
+from tests.api.test_inspection_planning_api import _planning_world
+
+
+def _request(world):
+    return {
+        "mode": "DRAFT",
+        "rows": [
+            {
+                "name": "DEMO sheet",
+                "inspection_type": "TEST",
+                "system": {"name": "DEMO"},
+                "checklist_id": str(world["item"].id),
+                "locations": [{"zone_id": None}],
+            }
+        ],
+    }
+
+
+def test_http_open_replays_original_response(db_session, make_client):
+    """成功201、同內容200及不同內容409都走真實路由。"""
+    world = _planning_world(db_session, make_client)
+    path = (
+        f"/api/v1/projects/{world['project'].id}/inspection-tasks:create-batch"
+    )
+    headers = {"Idempotency-Key": str(uuid4())}
+    body = _request(world)
+    first = world["admin"].post(path, json=body, headers=headers)
+    assert first.status_code == 201, first.text
+    second = world["admin"].post(path, json=body, headers=headers)
+    assert second.status_code == 200, second.text
+    assert second.headers["Idempotent-Replay"] == "true"
+    assert second.json() == first.json()
+    body["rows"][0]["name"] = "DEMO changed"
+    changed = world["admin"].post(path, json=body, headers=headers)
+    assert changed.status_code == 409, changed.text
+    assert (
+        changed.json()["error"]["code"]
+        == "inspection_task.idempotency_conflict"
+    )
+
+
+def test_http_deleted_references_return_validation(db_session, make_client):
+    """不存在的檢查表、位置與批次均回422，不把FK例外洩漏為500。"""
+    world = _planning_world(db_session, make_client)
+    path = (
+        f"/api/v1/projects/{world['project'].id}/inspection-tasks:create-batch"
+    )
+    for field in ("checklist_id", "batch_id", "zone_id"):
+        body = _request(world)
+        if field == "zone_id":
+            body["rows"][0]["locations"][0][field] = str(uuid4())
+        else:
+            body["rows"][0][field] = str(uuid4())
+        response = world["admin"].post(
+            path, json=body, headers={"Idempotency-Key": str(uuid4())}
+        )
+        assert response.status_code == 422, response.text
+
+
+def test_http_collects_row_field_errors(db_session, make_client):
+    """SHT-AC21：不同列的必填與失效位置一併定位，全批拒絕。"""
+    from sqlalchemy import func, select
+
+    from app.models import InspectionTask
+
+    world = _planning_world(db_session, make_client)
+    body = _request(world)
+    body["rows"].extend(
+        [
+            {**body["rows"][0], "name": ""},
+            {**body["rows"][0], "locations": [{"zone_id": str(uuid4())}]},
+        ]
+    )
+    response = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        json=body,
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 422, response.text
+    assert {row["path"] for row in response.json()["error"]["fields"]} == {
+        "/rows/1/name",
+        "/rows/2/locations/0/zone_id",
+    }
+    assert (
+        db_session.scalar(select(func.count()).select_from(InspectionTask))
+        == 0
+    )
+
+
+def test_http_inactive_checklist_is_conflict(db_session, make_client):
+    """停用來源回409；已成功的同鍵回放由核心測試另驗。"""
+    world = _planning_world(db_session, make_client)
+    world["item"].is_active = False
+    db_session.commit()
+    response = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        json=_request(world),
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 409, response.text
+    assert (
+        response.json()["error"]["code"] == "project_inspection_item.inactive"
+    )
+
+
+@pytest.mark.parametrize(
+    "field", ["inspection_type", "checklist_id", "item_ids"]
+)
+def test_checklist_and_type_cannot_be_replaced_by_patch(
+    db_session, make_client, field
+):
+    """SHT-AC02：原草稿替換項目動作撤回，單的表與類型不可修改。"""
+    world = _planning_world(db_session, make_client)
+    opened = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        json=_request(world),
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert opened.status_code == 201, opened.text
+    task_id = opened.json()["items"][0]["sheet"]["id"]
+    path = f"/api/v1/inspection-tasks/{task_id}"
+    before = world["admin"].get(path)
+    assert before.status_code == 200, before.text
+    changed = world["admin"].patch(path, json={field: "DEMO replacement"})
+    assert changed.status_code == 422, changed.text
+    assert {error["path"] for error in changed.json()["error"]["fields"]} == {
+        f"/{field}"
+    }
+    assert world["admin"].get(path).json() == before.json()

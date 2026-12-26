@@ -422,7 +422,7 @@
 1. **取鎖順序（全域固定，由上到下，與報告線與現有程式一致）**：⓪專案生命週期（沿用 `guard_project_write`／`require_project_writable`，持有到提交）→ 報告樣板列 → ①所涉的報告列（依 `id` 升冪）→ ②所涉的 `project_inspection_items` 列（依 `id` 升冪）→ ③所涉的 `inspection_tasks` 列（依 `id` 升冪）→ ④該單底下的子列（`result_drafts`、`inspection_results`、`result_deficiencies`，依 `(task_id, source_point_id)` 升冪）→ 位置列（共享鎖）→ 專案列（共享鎖）→ 報告系列與編號序列。不得反向取鎖；持有後面一層時不得再取前面一層。專案列與位置**放在最後**，這是現有程式的順序；報告收尾持檢查表與單之後才等專案列，若把專案列提前會與之死結。
 2. **作廢與報告**：只呼叫報告線的三個函式（簽章以 RPT-R42 為準）：`lock_open_reports_for_task(db, task_id)` 在鎖單之前呼叫，查出收錄該單的草稿、產出中與待核發報告並依 `id` 升冪鎖住（①）；再鎖單（③）；然後 `detach_task_from_open_reports(db, task_id, report_ids, actor)` 在鎖後重查收錄集合，與先前不同就丟可重試例外，整筆回滾重來（最多重試 2 次，仍失敗回 503 `server.busy`）。作廢守門與清單用 `report_refs_for_tasks(db, task_ids, *, include_unissued)`（`include_unissued` 必填：查閱人員的清單 `False`，查核人員以上與作廢守門 `True`）。不得先鎖單再鎖報告。
 3. **位置與專案列的共享鎖**：開單驗證位置時對所選位置列取共享鎖、為帶入 `inspection_level`（依專案本公司角色）而對專案列取的共享鎖維持不變；兩者都排在檢查表、單與子列之後（位置 → 專案列）。
-4. **不鎖的對象**：`inspection_batches`、`project_zones`（靠唯一索引與外鍵 `RESTRICT` 序列化）。
+4. **不額外取排他鎖的對象**：`inspection_batches`（靠唯一索引與外鍵 `RESTRICT` 序列化）。開單仍須依第 3、7 點對所選 `project_zones` 列取共享鎖，與位置停用及刪除序列化。
 5. **取鎖方式**：PostgreSQL 用 `SELECT … FOR UPDATE`；SQLite 沒有列鎖，在讀取判斷前先對同一列做 no-op `UPDATE`（`SET updated_at = updated_at`）取得寫鎖。SQLite 的 `BEGIN IMMEDIATE` 只能在**尚未開始交易**時執行，所以必須在守門（⓪）與授權之前；已在交易中就不再發 `BEGIN IMMEDIATE`。統一以一個輔助函式（`lock_rows`）實作，服務層不得自行寫 `with_for_update`。
 6. **哪些寫入要先鎖單（③）**：開始、完成、作廢、恢復、刪除、修改、改派、更正基本資料、結果寫入、草稿存取、照片上傳／修改／刪除、更正、缺失與改善登記、檢查表套用。
 7. **開單**依序鎖 ② 所選檢查表（防止同時停用或刪除）→ 位置（共享）→ 專案列（共享）；新單尚不存在，不需 ③。冪等靠 `idempotency_requests` 唯一鍵序列化：同鍵併發時後到者等前者提交後讀回原回應。

@@ -249,8 +249,10 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     }
     planning_routes = {
         ("POST", "/api/v1/projects/{project_id}/inspection-items"),
-        ("GET", "/api/v1/projects/{project_id}/inspection-plans"),
-        ("POST", "/api/v1/projects/{project_id}/inspection-plans"),
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-tasks:create-batch",
+        ),
         ("GET", "/api/v1/projects/{project_id}/zones"),
         ("POST", "/api/v1/projects/{project_id}/zones"),
         ("PATCH", "/api/v1/projects/{project_id}/zones/{zone_id}"),
@@ -424,13 +426,9 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     for route in planning_routes:
         declaration = routes[route]
         assert declaration is not None
-        if route[1].endswith("/inspection-plans"):
+        if route[1].endswith("/inspection-tasks:create-batch"):
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
-            assert declaration.permission_code == (
-                "inspection_plan.read"
-                if route[0] == "GET"
-                else "inspection_plan.create"
-            )
+            assert declaration.permission_code == "inspection_task.create"
         elif route[0] in {"POST", "PATCH", "DELETE"} and "/zones" in route[1]:
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert declaration.permission_code == "project_zone.manage"
@@ -451,13 +449,12 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
             assert declaration.level is AccessLevel.LOGIN_REQUIRED
 
 
-def test_issue_361_plan_and_task_routes_declare_login_access() -> None:
+def test_issue_361_task_routes_declare_login_access() -> None:
     app = create_app()
     routes = {
         (info.method, info.path): info.declaration
         for info in iter_route_access(app)
-        if "/inspection-plans/" in info.path
-        or "/inspection-tasks/" in info.path
+        if "/inspection-tasks/" in info.path
     }
     assert routes
     for declaration in routes.values():
@@ -490,6 +487,10 @@ def test_task_routes_only_expose_declared_results_and_no_manual_reopen() -> (
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/photos"),
     }
     assert ("POST", prefix) in routes
+    assert (
+        "POST",
+        "/api/v1/projects/{project_id}/inspection-tasks:create-batch",
+    ) in routes
     # CMV T5/T6 新增更正與改善端點；仍無手動重開入口。
     result_prefix = "/api/v1/inspection-tasks/{task_id}"
     allowed_results = {
@@ -497,10 +498,17 @@ def test_task_routes_only_expose_declared_results_and_no_manual_reopen() -> (
         ("GET", result_prefix + "/results"),
         ("PUT", result_prefix + "/results/{point_id}"),
         ("PATCH", result_prefix + "/results/{point_id}"),
+        ("GET", result_prefix + "/corrections"),
         ("GET", result_prefix + "/voided-results"),
-        ("GET", result_prefix + "/results/{point_id}/follow-ups"),
-        ("POST", result_prefix + "/results/{point_id}/follow-ups"),
-        ("POST", result_prefix + "/results/{point_id}/follow-up-photos"),
+        ("GET", result_prefix + "/deficiencies"),
+        (
+            "POST",
+            result_prefix + "/deficiencies/{deficiency_id}/follow-ups",
+        ),
+        (
+            "POST",
+            result_prefix + "/deficiencies/{deficiency_id}/follow-up-photos",
+        ),
     }
     assert allowed_results <= routes
     assert not any(
@@ -732,20 +740,19 @@ def test_results_routes_declare_login_and_service_checks_project_access():
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/results"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/results"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/voided-results"),
+        ("GET", "/api/v1/inspection-tasks/{task_id}/deficiencies"),
         ("PUT", "/api/v1/inspection-tasks/{task_id}/results/{point_id}"),
         ("PATCH", "/api/v1/inspection-tasks/{task_id}/results/{point_id}"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/corrections"),
         (
-            "GET",
-            "/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-ups",
+            "POST",
+            "/api/v1/inspection-tasks/{task_id}/deficiencies/"
+            "{deficiency_id}/follow-ups",
         ),
         (
             "POST",
-            "/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-ups",
-        ),
-        (
-            "POST",
-            "/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-up-photos",
+            "/api/v1/inspection-tasks/{task_id}/deficiencies/"
+            "{deficiency_id}/follow-up-photos",
         ),
         (
             "PUT",
@@ -777,7 +784,6 @@ def test_only_complete_route_can_transition_task_to_completed():
     assert routes == {
         ("PATCH", prefix),
         ("DELETE", prefix),
-        ("PUT", prefix + "/items"),
         ("PUT", prefix + "/results/{point_id}"),
         ("PATCH", prefix + "/results/{point_id}"),
         ("POST", prefix + "/photos"),
@@ -786,8 +792,14 @@ def test_only_complete_route_can_transition_task_to_completed():
         ("PUT", prefix + "/photos/{photo_id}/office-version"),
         ("PUT", prefix + "/photos/{photo_id}/caption"),
         ("PUT", prefix + "/photos/{photo_id}/field-version"),
-        ("POST", prefix + "/results/{point_id}/follow-ups"),
-        ("POST", prefix + "/results/{point_id}/follow-up-photos"),
+        (
+            "POST",
+            prefix + "/deficiencies/{deficiency_id}/follow-ups",
+        ),
+        (
+            "POST",
+            prefix + "/deficiencies/{deficiency_id}/follow-up-photos",
+        ),
         *(
             ("POST", prefix + ":" + action)
             for action in (
@@ -802,10 +814,11 @@ def test_only_complete_route_can_transition_task_to_completed():
     }
     schema = create_app().openapi()
     # 通用建立與修改無 status 欄位，不能把 COMPLETED 當成輸入。
-    for name in ("TaskPatchBody", "TaskCreateBody"):
-        body = schema["components"]["schemas"][name]
-        assert body["additionalProperties"] is False
-        assert "status" not in body["properties"]
+    body = schema["components"]["schemas"]["TaskPatchBody"]
+    assert body["additionalProperties"] is False
+    assert "status" not in body["properties"]
+    # SHT-R01：舊建立模型已撤回；開單的狀態由 mode 決定，另驗真實 API。
+    assert "TaskCreateBody" not in schema["components"]["schemas"]
     assert ("POST", prefix + ":complete") in routes
 
 

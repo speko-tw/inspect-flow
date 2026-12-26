@@ -16,27 +16,20 @@ import pytest
 
 BACKEND = Path(__file__).parents[2]
 API_DIR = BACKEND / "app" / "api" / "v1"
-FACADE = "inspection_planning"
+FACADE = "main"
 COMMON = "inspection_planning_common"
 
 # (method, path) in registration order. The order is what OpenAPI and
 # ``app.auth.access`` see, and what matching uses for overlapping paths.
 EXPECTED_ROUTES = [
-    ("GET", "/projects/{project_id}/inspection-plans"),
-    ("POST", "/projects/{project_id}/inspection-plans"),
     ("GET", "/projects/{project_id}/zones"),
     ("POST", "/projects/{project_id}/zones"),
     ("PATCH", "/projects/{project_id}/zones/{zone_id}"),
     ("DELETE", "/projects/{project_id}/zones/{zone_id}"),
-    ("GET", "/inspection-plans/{plan_id}"),
-    ("PATCH", "/inspection-plans/{plan_id}"),
-    ("POST", "/inspection-plans/{plan_id}/tasks"),
-    ("GET", "/inspection-plans/{plan_id}/tasks"),
     ("GET", "/projects/{project_id}/inspection-tasks"),
     (
         "GET",
-        "/projects/{project_id}/inspection-items/"
-        "{project_inspection_item_id}/tasks",
+        "/projects/{project_id}/inspection-items/{project_inspection_item_id}/tasks",
     ),
     ("GET", "/projects/{project_id}/inspection-task-assignees"),
     ("POST", "/inspection-tasks/{task_id}:dispatch"),
@@ -50,10 +43,7 @@ EXPECTED_ROUTES = [
     ("POST", "/inspection-tasks/{task_id}:cancel"),
     ("POST", "/inspection-tasks/{task_id}:restore"),
     ("PATCH", "/inspection-tasks/{task_id}"),
-    ("PUT", "/inspection-tasks/{task_id}/items"),
     ("GET", "/inspection-tasks/{task_id}"),
-    ("POST", "/inspection-plans/{plan_id}:archive"),
-    ("POST", "/inspection-plans/{plan_id}:unarchive"),
     ("POST", "/projects/{project_id}/inspection-items"),
     (
         "PATCH",
@@ -65,13 +55,11 @@ EXPECTED_ROUTES = [
     ),
     (
         "POST",
-        "/projects/{project_id}/inspection-items/"
-        "{project_inspection_item_id}:deactivate",
+        "/projects/{project_id}/inspection-items/{project_inspection_item_id}:deactivate",
     ),
     (
         "POST",
-        "/projects/{project_id}/inspection-items/"
-        "{project_inspection_item_id}:activate",
+        "/projects/{project_id}/inspection-items/{project_inspection_item_id}:activate",
     ),
 ]
 
@@ -113,9 +101,9 @@ def _facade_imports(facade: Path) -> set[str]:
     return imported
 
 
-def unmounted_modules(api_dir: Path) -> list[str]:
+def unmounted_modules(api_dir: Path, entrypoint: Path) -> list[str]:
     """Router-using modules that the facade never imports."""
-    mounted = _facade_imports(api_dir / f"{FACADE}.py")
+    mounted = _facade_imports(entrypoint)
     return sorted(_router_users(api_dir) - mounted)
 
 
@@ -131,7 +119,8 @@ def route_order_diff(actual, expected) -> list[str]:
 
 
 def _routes_of_router() -> list[tuple[str, str]]:
-    from app.api.v1.inspection_planning import router
+    import app.main  # noqa: F401
+    from app.api.v1.inspection_planning_common import router
 
     return [
         (method, getattr(route, "path", ""))
@@ -143,7 +132,7 @@ def _routes_of_router() -> list[tuple[str, str]]:
 def test_every_router_user_is_mounted_by_the_facade():
     users = _router_users(API_DIR)
     assert users, "no module uses the shared planning router?"
-    missing = unmounted_modules(API_DIR)
+    missing = unmounted_modules(API_DIR, BACKEND / "app" / "main.py")
     assert missing == [], (
         f"not imported by {FACADE}.py (routes never mounted): {missing}"
     )
@@ -153,20 +142,24 @@ def test_unmounted_module_is_detected(tmp_path):
     """Negative control: a module left out of the facade must fail."""
     for source in API_DIR.glob("*.py"):
         (tmp_path / source.name).write_text(source.read_text())
-    assert unmounted_modules(tmp_path) == []
+    facade = tmp_path / "main.py"
+    facade.write_text((BACKEND / "app" / "main.py").read_text())
+    assert unmounted_modules(tmp_path, facade) == []
 
     (tmp_path / "forgotten_routes.py").write_text(
         "from app.api.v1.inspection_planning_common import router\n"
     )
-    assert unmounted_modules(tmp_path) == ["forgotten_routes"]
+    assert unmounted_modules(tmp_path, facade) == ["forgotten_routes"]
 
-    facade = tmp_path / f"{FACADE}.py"
     facade.write_text(
         facade.read_text().replace(
-            "from app.api.v1 import project_zones  # noqa: F401\n", ""
+            "import app.api.v1.project_zones  # noqa: F401\n", ""
         )
     )
-    assert unmounted_modules(tmp_path) == ["forgotten_routes", "project_zones"]
+    assert unmounted_modules(tmp_path, facade) == [
+        "forgotten_routes",
+        "project_zones",
+    ]
 
 
 def test_route_order_is_pinned():
@@ -189,16 +182,13 @@ def test_order_sensitive_paths_keep_their_relative_order():
     assert actual.index(("GET", "/field/inspection-tasks")) < actual.index(
         ("GET", "/field/inspection-tasks/{task_id}")
     )
-    assert actual.index(("GET", "/inspection-plans/{plan_id}")) < actual.index(
-        ("POST", "/inspection-plans/{plan_id}:archive")
-    )
     assert actual.index(("DELETE", "/inspection-tasks/{task_id}")) < (
         actual.index(("POST", "/inspection-tasks/{task_id}:cancel"))
     )
 
 
 def _modules_to_import() -> list[str]:
-    names = _router_users(API_DIR) | {COMMON, FACADE}
+    names = _router_users(API_DIR) | {COMMON}
     return [f"app.api.v1.{name}" for name in sorted(names)]
 
 
