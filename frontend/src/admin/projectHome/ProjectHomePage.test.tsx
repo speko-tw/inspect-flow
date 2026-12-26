@@ -544,7 +544,10 @@ describe('project home', () => {
 
     expect(await screen.findByRole('heading', { name: '進度' })).toBeVisible()
     // 過期後區段殼重取 1 次；查驗單頁（進度頁）另用摘要判斷草稿權限。
-    expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(3)
+    // 進度頁的讀取在標題顯示後的 effect 才送出，必須等它發生再計次。
+    await waitFor(() =>
+      expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(3),
+    )
   })
 
   it('retries after a failed home summary instead of reusing the failure', async () => {

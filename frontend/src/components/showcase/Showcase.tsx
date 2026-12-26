@@ -585,6 +585,11 @@ function Sticky({ data }: { data: ShowcaseData }) {
             <Input />
           </Field>
         ))}
+        {/* 表單頁的操作列：手機與電腦都黏在視窗底部（#1305）。 */}
+        <BottomBar aria-label="表單操作">
+          <Button variant="secondary">先存草稿</Button>
+          <Button variant="primary">送出</Button>
+        </BottomBar>
       </Group>
       <Wizard data={data} />
     </>

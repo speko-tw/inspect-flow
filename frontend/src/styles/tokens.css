@@ -18,7 +18,13 @@
   --color-text-inverse: #ffffff;
   --color-text-disabled: #536174;
   --color-text-on-accent: #202b3b;
-  --color-border: #d4dce7;
+  /* 淺色容器邊框：#d4dce7 對白卡只有 1.38:1，卡片與頁底分不開；
+     #b4c0d2 對白 1.84:1、對頁底 1.70:1，與深色主題（1.79:1）相當。 */
+  --color-border: #b4c0d2;
+  /* 分隔線（表格列、卡內線）比容器邊框淺一階：框與線不一樣重。 */
+  --color-divider: #d4dce7;
+  /* 群組標題線：深一階的主色系，對頁底與白卡都 ≥3:1，線屬於標題而不是卡片。 */
+  --color-group-line: #4a6aa0;
   /* UDS-AC09：核可原型 #8492a6 對 #f3f6fa 為 2.92:1，低於
      控制邊界 3:1；改用 #7d8a9a，對比為 3.24:1。 */
   --color-border-control: #7d8a9a;
@@ -27,6 +33,8 @@
   --color-selection: #002060;
   /* 選取中的分段／晶片底色：深淺主題都比軌道（--color-bg-muted）更亮。 */
   --color-selected-bg: #ffffff;
+  /* 選中狀態的整顆填色（晶片、分段、單選卡）：淺色比白底明顯、深色沿用 selected-bg。 */
+  --color-selected-fill: #c3d6f2;
   --color-link: #174f9b;
   --color-action-primary: #002060;
   --color-action-primary-hover: #123b79;
@@ -71,8 +79,10 @@
   --space-label: 6px;
   --space-segment-inset: 3px;
   --font-size-h1-mobile: 1.375rem;
-  --font-size-h1: 1.5rem;
-  --font-size-h2: 1.125rem;
+  /* 與示範頁一致：頁標題 28、區段標題 20；手機 22／18。 */
+  --font-size-h1: 1.75rem;
+  --font-size-h2: 1.25rem;
+  --font-size-h2-mobile: 1.125rem;
   --font-size-h3: 1rem;
   --font-size-micro: 0.78125rem;
   --font-size-kpi: 1.75rem;
@@ -111,11 +121,14 @@
   --color-text-disabled: #8298b2;
   --color-text-on-accent: #202b3b;
   --color-border: #344960;
+  --color-divider: #263a51;
+  --color-group-line: #5f8fc4;
   --color-border-control: #8298b2;
   --color-border-strong: #8298b2;
   --color-focus: #82c9f2;
   --color-selection: #8cc4ff;
   --color-selected-bg: #2a4666;
+  --color-selected-fill: #2a4666;
   --color-link: #aad0ff;
   --color-action-primary: #8cc4ff;
   --color-action-primary-hover: #a8d2ff;
@@ -159,11 +172,14 @@
     --color-text-disabled: #8298b2;
     --color-text-on-accent: #202b3b;
     --color-border: #344960;
+    --color-divider: #263a51;
+    --color-group-line: #5f8fc4;
     --color-border-control: #8298b2;
     --color-border-strong: #8298b2;
     --color-focus: #82c9f2;
     --color-selection: #8cc4ff;
     --color-selected-bg: #2a4666;
+    --color-selected-fill: #2a4666;
     --color-link: #aad0ff;
     --color-action-primary: #8cc4ff;
     --color-action-primary-hover: #a8d2ff;
@@ -190,6 +206,16 @@
     --color-status-neutral-border: #c2cfdd;
     --shadow-header: 0 1px 0 rgb(255 255 255 / 7%);
     --shadow-panel: none;
+  }
+}
+
+/* 頁標題別名在手機改用手機字級（22px），否則直接引用別名的頁面標題
+   會在窄螢幕變成 28px，擠到旁邊的提示與說明（#1305）。 */
+@media (max-width: 40rem) {
+  /* 與淺色區塊同特異性、排在它後面，明講 data-theme 時才不會被蓋回 28px。 */
+  :root,
+  :root[data-theme='light'] {
+    --font-size-heading: var(--font-size-h1-mobile);
   }
 }
 

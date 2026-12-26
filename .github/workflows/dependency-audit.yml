@@ -1,0 +1,57 @@
+name: Dependency audit
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  pull_request:
+    paths:
+      - backend/uv.lock
+      - backend/pyproject.toml
+      - frontend/package-lock.json
+      - frontend/package.json
+      # 例外與掃描本身變更也要驗證，避免只有鎖定檔更新時才發現錯誤。
+      - security/**
+      - scripts/*vulnerability*
+      - scripts/dependency-audit.py
+      - scripts/tests/test_dependency_audit.py
+      - .github/workflows/dependency-audit.yml
+      - .github/dependabot.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: backend/.python-version
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.nvmrc
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+          enable-cache: false
+      # 掃描器獨立安裝，不更動專案的開發依賴或授權清單。
+      - name: Install isolated audit tools
+        run: |
+          uv venv "$RUNNER_TEMP/dependency-audit"
+          uv pip install --python "$RUNNER_TEMP/dependency-audit/bin/python" \
+            pip-audit==2.10.1 PyYAML==6.0.3 pytest==9.1.1
+          echo "$RUNNER_TEMP/dependency-audit/bin" >> "$GITHUB_PATH"
+      - name: Validate exceptions and scan runtime dependencies
+        run: python scripts/dependency-audit.py
+      - name: Test audit policy
+        if: ${{ !cancelled() }}
+        run: python -m pytest -q scripts/tests/test_dependency_audit.py

@@ -76,7 +76,8 @@
 
 .layout-list-status-loading {
   padding: var(--space-3) var(--space-4);
-  border-inline-start: 4px solid var(--color-status-info);
+  border: 1px solid var(--color-status-info-border);
+  border-radius: var(--radius-md);
   background: var(--color-status-info-bg);
   color: var(--color-status-info);
   text-align: start;
@@ -85,22 +86,28 @@
 .layout-confirmation,
 .layout-form-error-summary {
   padding: var(--space-5);
-  border: 1px solid var(--color-border);
-  border-inline-start: 4px solid var(--color-selection);
+  /* 全框語意邊（不用左側粗邊條）；框裡不再套第二層框（#1305、UDS-R29）。 */
+  border: 2px solid var(--color-selection);
   border-radius: var(--radius-md);
-  background: var(--color-bg-muted);
+  background: var(--color-bg-surface);
+}
+
+/* 確認框裡的說明訊息直接躺在框內，不另畫底色與邊框。 */
+.layout-confirmation :where([role='status'], [role='alert'], .notice) {
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .layout-confirmation-danger,
 .layout-form-error-summary {
-  border-color: color-mix(
-    in srgb,
-    var(--color-status-danger) 45%,
-    var(--color-border)
-  );
-  border-inline-start-color: var(--color-status-danger);
+  border-color: var(--color-status-danger);
   background: var(--color-status-danger-bg);
-  color: var(--color-status-danger);
+  color: var(--color-text-primary);
+}
+
+.layout-confirmation h2 {
+  color: var(--color-text-primary);
 }
 
 .layout-confirmation h2,
@@ -123,6 +130,7 @@
 
 .layout-form-error-summary a {
   color: inherit;
+  text-decoration: underline;
 }
 
 .layout-resource-state h2,
@@ -142,15 +150,14 @@
 
 .layout-loading {
   border-style: solid;
-  border-inline-start: 4px solid var(--color-status-info);
+  border-color: var(--color-status-info-border);
 }
 
 .layout-error {
   border-style: solid;
   border-color: var(--color-status-danger-border);
-  border-inline-start: 4px solid var(--color-status-danger);
   background: var(--color-status-danger-bg);
-  color: var(--color-status-danger);
+  color: var(--color-text-primary);
 }
 
 .layout-error p {

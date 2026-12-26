@@ -20,7 +20,15 @@ export function SegmentedFilter<T extends string>({
   onChange: (value: T) => void
 }) {
   function move(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    if (event.nativeEvent.isComposing) return
+    // 保留瀏覽器與輔助科技的組合鍵（與 PageTabs 相同）。
+    if (
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return
     const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End']
     if (!keys.includes(event.key)) return
     event.preventDefault()
