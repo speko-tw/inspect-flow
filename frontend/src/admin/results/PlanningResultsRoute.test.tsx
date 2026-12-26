@@ -50,7 +50,7 @@ function ResultsHarness() {
 }
 
 describe('T9 與查驗單路由整合', () => {
-  it('複查草稿的站內離開只使用一個 blocker，保留及放棄都有效', async () => {
+  it('更正草稿的站內離開只使用一個 blocker，保留及放棄都有效', async () => {
     vi.mocked(getResults).mockResolvedValue({
       has_defects: true,
       items: [
@@ -109,21 +109,20 @@ describe('T9 與查驗單路由整合', () => {
       fireEvent.click(
         await screen.findByRole('button', { name: /項次 1：固定點/ }),
       )
-      fireEvent.click(screen.getByRole('button', { name: '登記改善複查' }))
-      fireEvent.change(screen.getByLabelText('說明（必填）'), {
-        target: { value: '尚未完成的複查草稿' },
+      fireEvent.click(screen.getByRole('button', { name: '更正結果' }))
+      fireEvent.change(screen.getByLabelText('註解'), {
+        target: { value: '尚未完成的更正草稿' },
       })
       fireEvent.click(screen.getByRole('link', { name: '離開結果頁' }))
       expect(await screen.findByText('有尚未儲存的變更')).toBeVisible()
-      fireEvent.click(screen.getByRole('button', { name: '留在登記頁' }))
-      expect(screen.getByLabelText('說明（必填）')).toHaveValue(
-        '尚未完成的複查草稿',
-      )
+      fireEvent.click(screen.getByRole('button', { name: '留在更正頁' }))
+      expect(screen.getByLabelText('註解')).toHaveValue('尚未完成的更正草稿')
       fireEvent.click(screen.getByRole('link', { name: '離開結果頁' }))
       fireEvent.click(await screen.findByRole('button', { name: '放棄修改' }))
-      await waitFor(() =>
-        expect(screen.queryByLabelText('說明（必填）')).toBeNull(),
-      )
+      await waitFor(() => expect(screen.queryByLabelText('註解')).toBeNull())
+      expect(
+        await screen.findByRole('heading', { name: '其他頁面' }),
+      ).toBeVisible()
       expect(
         warn.mock.calls
           .flat()

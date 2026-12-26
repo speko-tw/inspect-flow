@@ -6,14 +6,12 @@ import { Notice } from '../../ui/Notice'
 import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
 import type { UnsavedNavigationGuard } from '../../ui/navigation'
 import { revealElement } from '../../ui/reveal'
-import { identityText, timeText } from './ResultHistory'
+import { timeText } from './ResultHistory'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
 import {
   correctResult,
   FollowUpPhotoError,
   registerFollowUp,
-  readHistory,
-  type FollowUp,
   uploadFollowUpPhoto,
   type Point,
 } from './api'
@@ -33,8 +31,22 @@ type Props = ResultNavigation & {
   onSaved: () => void
 }
 
-/** CMV-R11、R13：更正與複查採分開表單，保護草稿並就近顯示欄位錯誤。 */
-export function ResultEditor({
+/** CMV-R11：保留更正表單；改善由 T23／T34 的新缺失介面接手。 */
+export function ResultEditor(props: Props) {
+  if (props.mode === 'follow-up') {
+    return (
+      <section aria-label="登記改善複查">
+        <Notice variant="info">改善登記與改善照片製作中。</Notice>
+        <button type="button" onClick={props.onCancel}>
+          返回結果
+        </button>
+      </section>
+    )
+  }
+  return <CorrectionEditor {...props} />
+}
+
+function CorrectionEditor({
   taskId,
   point,
   mode,
@@ -66,31 +78,6 @@ export function ResultEditor({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [discard, setDiscard] = useState(false)
-  const [lastFollowUp, setLastFollowUp] = useState<FollowUp | null>(null)
-  useEffect(() => {
-    if (correction || !result.follow_up?.count) return
-    let active = true
-    void readHistory<FollowUp>(
-      `/inspection-tasks/${taskId}/results/${point.point_id}/follow-ups`,
-    ).then(
-      (entries) => {
-        if (active)
-          setLastFollowUp(
-            entries.sort(
-              (a, b) =>
-                b.created_at.localeCompare(a.created_at) ||
-                b.id.localeCompare(a.id),
-            )[0] ?? null,
-          )
-      },
-      () => {
-        /* 詳情仍保留歷程載入錯誤與重試入口。 */
-      },
-    )
-    return () => {
-      active = false
-    }
-  }, [correction, taskId, point.point_id, result.follow_up?.count])
   const form = useRef<HTMLFormElement>(null)
   const guard = useSubmitGuard()
   const pendingErrorFocus = useRef(false)
@@ -277,10 +264,8 @@ export function ResultEditor({
       {!correction && latest && (
         <p>
           上次複查：{timeText(latest.created_at)}，
-          {result.follow_up?.status === 'IMPROVED' ? '已改善' : '改善中'}
-          {lastFollowUp &&
-            `，登記人：${identityText(lastFollowUp.created_by)}`}
-          ，{latest.note}
+          {result.follow_up?.status === 'IMPROVED' ? '已改善' : '改善中'}，
+          {latest.note}
         </p>
       )}
       {correction && <p>更正會留下紀錄，判定與嚴重度不能修改。</p>}
