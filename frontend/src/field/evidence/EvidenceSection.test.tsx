@@ -253,6 +253,7 @@ describe('照片區顯示', () => {
       }),
     )
     const { container } = renderSection({
+      compact: true,
       presentation: 'scoped',
       photoScope: { itemId: 'item-a', pointId: 'point-1' },
       photoHost: host,
@@ -262,6 +263,14 @@ describe('照片區顯示', () => {
       name: '本項照片（1 張）',
     })
     expect(host).toContainElement(heading)
+    expect(heading.closest('.evidence-section')).toHaveAttribute(
+      'data-presentation',
+      'scoped',
+    )
+    expect(heading.closest('.evidence-section')).toHaveAttribute(
+      'data-compact',
+      'true',
+    )
     expect(container.querySelector('.evidence-section')).toHaveAttribute(
       'data-portaled',
       'true',

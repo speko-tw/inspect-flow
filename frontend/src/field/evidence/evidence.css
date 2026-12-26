@@ -537,7 +537,7 @@ button.thumb-image {
   min-height: 48px;
 }
 .evidence-section[data-presentation='scoped'] .evidence-photo-grid {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
 }
 
 .evidence-photo[data-compact='true'] {
@@ -571,4 +571,16 @@ button.thumb-image {
   grid-column: 2;
   grid-row: 2;
   margin: 0;
+}
+
+/* Portal 移出原 section 後仍須保留照片樣式範圍，避免回到大卡預設。 */
+.evidence-section.evidence-scoped {
+  margin-block-start: 0.5rem;
+  gap: 0.5rem;
+}
+
+.evidence-section[data-presentation='scoped']
+  .evidence-actions[data-compact='true']
+  button {
+  height: 48px;
 }

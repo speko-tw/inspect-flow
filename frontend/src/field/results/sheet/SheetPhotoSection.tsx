@@ -51,15 +51,13 @@ export function SheetPhotoSection({
         {keepTogether(
           value.outcome === 'NA'
             ? '不適用的項目不用拍照'
-            : `每一項至少要有 ${Math.max(1, point.min_photos)}` +
-                ' 張照片涵蓋。' +
-                `本項還差 ${Math.max(
-                  0,
-                  Math.max(1, point.min_photos) - point.photo_count,
-                )} 張。`,
+            : `至少 ${Math.max(1, point.min_photos)} 張，本項還差 ${Math.max(
+                0,
+                Math.max(1, point.min_photos) - point.photo_count,
+              )} 張。`,
         )}
       </p>
-      <p>同一張照片可以涵蓋多個項目；先拍照，其他可以晚點補。</p>
+      <p>同一張照片可涵蓋多項，其他資料可晚點補。</p>
       <div className="sheet-choice-row">
         <Button
           disabled={!capture || !groupId || !editable || saving}

@@ -696,7 +696,11 @@ export default function EvidenceSection({
           : !photo.is_overview && photo.point_ids.includes(photoScope.pointId)
       })
       const scopedContent = (
-        <>
+        <div
+          className={compact ? 'evidence-section evidence-scoped' : undefined}
+          data-presentation="scoped"
+          data-compact={compact || undefined}
+        >
           {failedUpload && (
             <Notice autoReveal variant="error">
               <p>
@@ -763,7 +767,7 @@ export default function EvidenceSection({
               taskId={taskId}
             />
           )}
-        </>
+        </div>
       )
       return photoHost ? createPortal(scopedContent, photoHost) : scopedContent
     }
