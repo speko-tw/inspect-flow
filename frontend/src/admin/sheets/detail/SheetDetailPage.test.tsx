@@ -345,6 +345,55 @@ describe('內業單頁的動作契約', () => {
     expect(screen.getByText('載入更多紀錄')).toBeInTheDocument()
   })
 
+  it.each(['success', 'failure'] as const)(
+    '審查回歸：紀錄分頁 A→B→A 往返後，舊的載入更多延遲%s不污染新內容',
+    async (outcome) => {
+      const app = await show('COMPLETED', 'manager', (mock, id) => {
+        const world = mock.controls.world()
+        world.events.set(
+          id,
+          Array.from({ length: 60 }, (_, i) => ({
+            id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+            event_type: 'inspection_task.assigned',
+            occurred_at: world.clock.now,
+            actor: { id: 'demo-actor', name_zh: '示範人員' },
+            summary: {},
+          })),
+        )
+      })
+      const holds: Array<() => void> = []
+      restore?.()
+      restore = setSheetsTransport((async (id, args) => {
+        if (
+          id === 'sheets.events' &&
+          (args.query as { cursor?: string } | undefined)?.cursor
+        )
+          await new Promise<void>((resolve) => holds.push(resolve))
+        return app.transport(id, args)
+      }) as typeof app.transport)
+      const items = () => document.querySelectorAll('.sheet-events li').length
+      fireEvent.click(screen.getByRole('tab', { name: '紀錄' }))
+      await waitFor(() => expect(items()).toBe(50))
+      fireEvent.click(screen.getByText('載入更多紀錄'))
+      await waitFor(() => expect(holds).toHaveLength(1))
+      fireEvent.click(screen.getByRole('tab', { name: '照片' }))
+      fireEvent.click(screen.getByRole('tab', { name: '紀錄' }))
+      await waitFor(() => expect(items()).toBe(50))
+      if (outcome === 'failure')
+        app.controls.failNext('sheets.events', {
+          status: 503,
+          code: 'server.busy',
+        })
+      holds[0]()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(items()).not.toBeGreaterThan(50)
+      expect(
+        screen.getByText('載入更多紀錄').closest('button'),
+      ).not.toHaveAttribute('aria-busy')
+    },
+  )
+
   it('審查回歸：查閱者沒有紀錄分頁，直接開紀錄也不發請求', async () => {
     const app = await show(
       'COMPLETED',

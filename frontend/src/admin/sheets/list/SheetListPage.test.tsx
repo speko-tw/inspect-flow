@@ -1022,6 +1022,75 @@ describe('SheetListPage', () => {
     restore()
   })
 
+  it.each(['success', 'failure'] as const)(
+    '審查回歸：條件 A→B→A 往返後，舊 A 的載入更多延遲%s不污染新 A',
+    async (outcome) => {
+      const mock = createMockSheets()
+      mock.controls.setRole('manager')
+      const world = mock.controls.world()
+      const draft = world.sheets.find((s) => s.status === 'DRAFT')!
+      world.sheets = Array.from({ length: 60 }, (_, i) => ({
+        ...structuredClone(draft),
+        id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      }))
+      const holds: Array<() => void> = []
+      const restore = installTransport((async (id, args) => {
+        if (
+          id === 'sheets.list' &&
+          (args.query as { cursor?: string } | undefined)?.cursor
+        )
+          await new Promise<void>((resolve) => holds.push(resolve))
+        return mock.transport(id, args)
+      }) as typeof mock.transport)
+      render(
+        <MemoryRouter initialEntries={[`/projects/${PROJECT_ID}/sheets`]}>
+          <Routes>
+            <Route
+              path="/projects/:projectId/sheets"
+              element={<SheetListPage />}
+            />
+          </Routes>
+        </MemoryRouter>,
+      )
+      const rows = () =>
+        document.querySelectorAll('.sheet-system tbody tr').length
+      const firstPages = () =>
+        mock.controls.calls.filter(
+          (c) =>
+            c.id === 'sheets.list' &&
+            !(c.args.query as { cursor?: string } | undefined)?.cursor,
+        ).length
+      const chip = (label: string) =>
+        document.querySelector<HTMLButtonElement>(
+          `button[aria-pressed][aria-label^="${label}，"]`,
+        )!
+      await waitFor(() => expect(rows()).toBe(50))
+      fireEvent.click(screen.getByText('載入更多'))
+      await waitFor(() => expect(holds).toHaveLength(1))
+      fireEvent.click(chip('草稿'))
+      await waitFor(() => expect(firstPages()).toBe(2))
+      fireEvent.click(chip('全部'))
+      await waitFor(() => expect(firstPages()).toBe(3))
+      await waitFor(() =>
+        expect(chip('全部')).toHaveAttribute('aria-pressed', 'true'),
+      )
+      await waitFor(() => expect(rows()).toBe(50))
+      if (outcome === 'failure')
+        mock.controls.failNext('sheets.list', {
+          status: 503,
+          code: 'server.busy',
+        })
+      holds[0]()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(rows()).not.toBeGreaterThan(50)
+      expect(
+        screen.getByText('載入更多').closest('button'),
+      ).not.toHaveAttribute('aria-busy')
+      restore()
+    },
+  )
+
   it('載入更多失敗保留原列，重試沿用同一游標', async () => {
     const app = setup()
     await screen.findAllByRole('table')

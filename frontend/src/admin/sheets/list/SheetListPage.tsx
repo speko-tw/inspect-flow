@@ -118,6 +118,17 @@ export default function SheetListPage({
   const [moreFor, setMoreFor] = useState<string | null>(null)
   const moreBusy = moreFor === queryKey
   const moreRequest = useRef(0)
+  // 世代：專案、條件或重新載入任一改變，舊的追加請求就全部失效；
+  // 只比對條件字串會讓 A→B→A 往返後的舊 A 回應被當成現在的 A。
+  const generation = `${projectId}\n${reload}\n${queryKey}`
+  const [seenGeneration, setSeenGeneration] = useState(generation)
+  if (seenGeneration !== generation) {
+    setSeenGeneration(generation)
+    setMoreFor(null)
+  }
+  useEffect(() => {
+    moreRequest.current += 1
+  }, [generation])
   // 單列動作遇到 409 時，在該列附近說明，不轉成批次動作。
   const [rowNoteState, setRowNote] = useState<{
     id: string
