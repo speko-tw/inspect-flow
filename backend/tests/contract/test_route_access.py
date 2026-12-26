@@ -436,6 +436,12 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
             assert (
                 declaration.permission_code == "project_inspection_item.edit"
             )
+        elif route == (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-tasks:create-batch",
+        ):
+            assert declaration.level is AccessLevel.PROJECT_PERMISSION
+            assert declaration.permission_code == "inspection_task.create"
         else:
             assert declaration.level is AccessLevel.LOGIN_REQUIRED
 
@@ -804,9 +810,18 @@ def test_only_complete_route_can_transition_task_to_completed():
         ),
     }
     schema = create_app().openapi()
-    # 通用建立與修改無 status 欄位，不能把 COMPLETED 當成輸入。
-    for name in ("TaskPatchBody", "TaskCreateBody"):
-        body = schema["components"]["schemas"][name]
-        assert body["additionalProperties"] is False
-        assert "status" not in body["properties"]
+    # 通用修改不能寫狀態。
+    patch_body = schema["components"]["schemas"]["TaskPatchBody"]
+    assert patch_body["additionalProperties"] is False
+    assert "status" not in patch_body["properties"]
+    create_path = "/api/v1/projects/{project_id}/inspection-tasks:create-batch"
+    request_schema = schema["paths"][create_path]["post"]["requestBody"]
+    create_body = request_schema["content"]["application/json"]["schema"]
+    # open_sheets currently accepts dict[str, Any], so OpenAPI exposes only
+    # this object shape; runtime validation is covered by the API contract.
+    assert create_body == {
+        "type": "object",
+        "additionalProperties": True,
+        "title": "Body",
+    }
     assert ("POST", prefix + ":complete") in routes

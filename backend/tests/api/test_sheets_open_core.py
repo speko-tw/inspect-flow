@@ -63,6 +63,33 @@ def test_http_deleted_references_return_validation(db_session, make_client):
         assert response.status_code == 422, response.text
 
 
+def test_http_open_rejects_unknown_mode_without_creating_a_sheet(
+    db_session, make_client
+):
+    """OpenAPI uses an untyped object, so validate the mode at runtime."""
+    from sqlalchemy import func, select
+
+    from app.models import InspectionTask
+
+    world = _planning_world(db_session, make_client)
+    body = _request(world)
+    body["mode"] = "REOPEN"
+    response = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        json=body,
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["fields"] == [
+        {"path": "/rows", "code": "field.invalid"}
+    ]
+    assert (
+        db_session.scalar(select(func.count()).select_from(InspectionTask))
+        == 0
+    )
+
+
 def test_http_collects_row_field_errors(db_session, make_client):
     """SHT-AC21：不同列的必填與失效位置一併定位，全批拒絕。"""
     from sqlalchemy import func, select

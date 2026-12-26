@@ -765,7 +765,7 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
         detail = field.get(f"{prefix}/{dispatched_ids[0]}")
         assert detail.status_code == 200, detail.text
         assert detail.json()["project_name"] == project.name
-        assert detail.json()["items"][0]["title"] == "表面檢查"
+        assert detail.json()["items"][0]["title"] == "第二查核項目"
         assert "plan_id" not in detail.json()
         assert "assignee_id" not in detail.json()
         assert detail.json()["started_by"] is None
@@ -973,16 +973,19 @@ def test_field_task_items_keep_request_order_within_one_millisecond(
                 checklist_id=order[0].id,
             )
             task_id = sheet["id"]
-            # SHT-R01 的正式開單是一單一表；這個資料層探針額外連結第二
-            # 張表，只驗證同毫秒時穩定的 created_at/id 排序。
-            db_session.add(
-                TaskInspectionItem(
-                    task_id=UUID(task_id),
-                    project_id=world["project"].id,
-                    project_inspection_item_id=order[1].id,
-                    created_by=world["admin_user"].id,
-                    updated_by=world["admin_user"].id,
-                )
+            # SHT-R01 正式開單是一單一表；這個資料層防禦探針
+            # 額外複製第二表快照，驗同毫秒的 created_at/id 排序。
+            from app.services.inspection_planning_snapshots import (
+                create_task_items,
+            )
+
+            task = db_session.get(InspectionTask, UUID(task_id))
+            assert task is not None
+            create_task_items(
+                db_session,
+                task=task,
+                project_inspection_item_ids=[order[1].id],
+                operator_id=world["admin_user"].id,
             )
             db_session.commit()
             dispatched = admin.post(
@@ -2587,16 +2590,20 @@ def test_field_start_rejections_map_to_distinct_error_codes(
     )
 
     _, readable_id = _dispatched_field_task(world, "權限不足")
-    _, archived_id = _dispatched_field_task(world, "封存後開始")
+    forbidden = start(world["reader"], readable_id)
+    assert forbidden.status_code == 403
+    assert forbidden.json()["error"]["code"] == "permission.denied"
+
+    archived_id = _create_sheet(
+        world, "封存後開始", assignee_id=world["field_user"].id
+    )["id"]
+    dispatched = admin.post(f"/api/v1/inspection-tasks/{archived_id}:dispatch")
+    assert dispatched.status_code == 200, dispatched.text
     world["project"].lifecycle_state = "ARCHIVED"
     db_session.commit()
     archived = start(field, archived_id)
     assert archived.status_code == 409
     assert archived.json()["error"]["code"] == "project.archived"
-
-    forbidden = start(world["reader"], readable_id)
-    assert forbidden.status_code == 403
-    assert forbidden.json()["error"]["code"] == "permission.denied"
     assert start(field, uuid4()).status_code == 404
     assert start(make_client(), readable_id).status_code == 401
 
@@ -4021,12 +4028,14 @@ def test_retired_task_items_route_is_not_found_for_every_state(
     task_id = world["task_id"]
     task = db_session.get(InspectionTask, UUID(task_id))
     assert task is not None
+    cancelled_by_id = world["admin_user"].id
+    cancelled_at = datetime.now(UTC)
     task.status = status
     if status == "CANCELLED":
         task.cancelled_from_status = "PENDING"
         task.cancellation_reason = "DEMO fixture"
-        task.cancelled_at = datetime.now(UTC)
-        task.cancelled_by = world["admin_user"].id
+        task.cancelled_at = cancelled_at
+        task.cancelled_by = cancelled_by_id
         assert task.cancelled_by is not None
     if status == "COMPLETED":
         task.completed_at = datetime.now(UTC)

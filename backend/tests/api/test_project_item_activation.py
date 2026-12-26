@@ -61,12 +61,14 @@ def test_activation_preserves_existing_tasks_and_snapshots(
     """停用／恢復不走 KD-55，不改 Task 或快照的任何內容。"""
     task = _task(world)
     stored = db_session.get(InspectionTask, UUID(task["id"]))
+    cancelled_by_id = world["admin_user"].id
+    cancelled_at = datetime.now(UTC)
     stored.status = status
     if status == "CANCELLED":
         stored.cancelled_from_status = "PENDING"
         stored.cancellation_reason = "暫停施工"
-        stored.cancelled_at = datetime.now(UTC)
-        stored.cancelled_by = world["admin_user"].id
+        stored.cancelled_at = cancelled_at
+        stored.cancelled_by = cancelled_by_id
     db_session.commit()
     admin = world["admin"]
     task_path = f"/api/v1/inspection-tasks/{task['id']}"
