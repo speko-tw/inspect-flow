@@ -2,7 +2,9 @@
 
 import importlib.util
 from pathlib import Path
+from typing import Any
 
+import pytest
 from alembic.config import Config
 from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session, load_only
@@ -10,7 +12,6 @@ from sqlalchemy.orm import Session, load_only
 from alembic import command
 from app.db.engine import create_engine_from_settings
 from app.models import (
-    InspectionPlan,
     InspectionTask,
     Project,
     ProjectInspectionItem,
@@ -18,6 +19,21 @@ from app.models import (
     TaskInspectionItem,
 )
 from tests.db.conftest import create_root_user_with_company
+from tests.db.historical_models import (
+    bind_historical_models,
+    restore_model_names,
+)
+
+pytestmark = pytest.mark.usefixtures("historical_user_schema")
+
+InspectionPlan: Any = None
+
+
+@pytest.fixture(autouse=True)
+def _restore_historical_names():
+    with restore_model_names(globals()):
+        yield
+
 
 _BACKEND = Path(__file__).resolve().parents[2]
 _PARENT_REVISION = "b4e8a2c71f93"
@@ -51,8 +67,9 @@ def test_bounded_name_always_satisfies_name_check() -> None:
 
 def test_task_name_migration_backfills_and_downgrades(db_url: str) -> None:
     config = _config()
-    command.upgrade(config, "head")
+    command.upgrade(config, _REVISION)
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     try:
         with Session(engine) as session:
             actor = create_root_user_with_company(session, "TASKNAME")
@@ -258,6 +275,7 @@ def test_task_name_migration_backfills_and_downgrades(db_url: str) -> None:
     command.downgrade(config, _PARENT_REVISION)
     command.upgrade(config, _REVISION)
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     try:
         with Session(engine) as session:
             # 只讀該歷史修訂已有的欄位，避免未來 Task 欄位滲入舊 schema。
@@ -300,6 +318,7 @@ def test_task_name_migration_backfills_and_downgrades(db_url: str) -> None:
 
     command.downgrade(config, _PARENT_REVISION)
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     try:
         assert "name" not in {
             row["name"]
