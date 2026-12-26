@@ -22,18 +22,17 @@ from app.auth.access import (
 )
 from app.auth.dependencies import get_db, require_login
 from app.models import (
-    InspectionPlan,
     InspectionTask,
     Project,
     ProjectZone,
     User,
 )
 from app.services.access_summary import has_project_office_access
-from app.services.inspection_planning import (
-    PlanningError,
-)
 from app.services.permissions import (
     calculate_effective_access,
+)
+from app.services.planning_common import (
+    PlanningError,
 )
 
 router = APIRouter(
@@ -54,7 +53,7 @@ class StrictBody(BaseModel):
 
 
 class NameBody(StrictBody):
-    """承載 Plan 或分區名稱，由服務層驗證領域限制。"""
+    """承載分區名稱，由服務層驗證領域限制。"""
 
     # 與 ``app.template_structure.NameBody`` 同名，OpenAPI 的 schema 名稱
     # 由模組路徑區分；沿用拆檔前的路徑，名稱才不會變（零行為變更）。
@@ -121,8 +120,8 @@ def _resource_permission(resource_type: str, permission: str):
         db: Session = Depends(get_db, scope="function"),  # noqa
         user: User = Depends(require_login, scope="function"),  # noqa
     ) -> User:
-        model = InspectionPlan if resource_type == "plan" else InspectionTask
-        parameter = "plan_id" if resource_type == "plan" else "task_id"
+        model = InspectionTask
+        parameter = "task_id"
         resource_id = request.path_params.get(parameter)
         try:
             parsed_id = UUID(str(resource_id))

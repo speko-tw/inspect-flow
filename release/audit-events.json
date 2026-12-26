@@ -175,6 +175,63 @@
         "after.company_names"
       ],
       "conditions": []
+    },
+    {
+      "event_type": "inspection_task.created",
+      "entity_type": "inspection_task",
+      "description": "開立查驗單，與單及快照同交易。",
+      "fields": [
+        "after.creation_group_id",
+        "after.batch_id",
+        "after.inspection_type",
+        "after.system",
+        "after.zone_id",
+        "after.status",
+        "after.from_task_id"
+      ],
+      "conditions": [
+        "from_task_id 僅在來源單存在時記錄。"
+      ]
+    },
+    {
+      "event_type": "inspection_task.dispatched",
+      "entity_type": "inspection_task",
+      "description": "派出查驗單。",
+      "fields": [
+        "before.status",
+        "after.status",
+        "after.dispatched_by",
+        "after.assignee_id",
+        "after.creation_group_id"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "inspection_task.assigned",
+      "entity_type": "inspection_task",
+      "description": "指派查驗單，前後指派人得為空。",
+      "fields": [
+        "before.assignee_id",
+        "after.assignee_id",
+        "after.creation_group_id"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "inspection_result.follow_up_registered",
+      "entity_type": "inspection_result",
+      "description": "登記缺失改善，保留狀態、處置方式與照片數。",
+      "fields": [
+        "after.project_id",
+        "after.task_id",
+        "after.point_id",
+        "after.deficiency_id",
+        "after.state",
+        "after.method",
+        "after.note",
+        "after.photo_count"
+      ],
+      "conditions": []
     }
   ]
 }

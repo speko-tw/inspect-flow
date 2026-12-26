@@ -4,7 +4,7 @@ import re
 from collections import defaultdict
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode, FieldErrorCode
@@ -12,10 +12,10 @@ from app.api.limits import ACTUAL_INSPECTOR_MAX
 from app.db.clock import utc_now
 from app.models import (
     Company,
-    InspectionPlan,
     InspectionResult,
     InspectionTask,
     ProjectMember,
+    ResultDeficiency,
     ResultMeasurement,
     TaskInspectionItem,
     TaskRequirementSnapshot,
@@ -315,25 +315,16 @@ def complete_task(
     actual_inspector_identity_type: str | None = None,
     actual_inspector_project_member_id: str | None = None,
 ) -> InspectionTask:
-    """CMV-R09、R22：Plan→Task 鎖內驗證與寫入，失敗不留完成痕跡。"""
-    from app.services.inspection_planning import (
-        PlanningError,
-        _lock_plan_and_task,
-        _refresh_plan_status,
-    )
+    """CMV-R09、R22：生命週期與單鎖內驗證寫入，失敗不留完成痕跡。"""
+    from app.services.lock_rows import lock_rows
+    from app.services.planning_common import PlanningError
+    from app.services.project_lifecycle import require_task_writable
 
+    require_task_writable(db, task.id)
     operator = get_current_operator(db)
     authorize_results(db, task.id, operator, write=True)
-    if db.get_bind().dialect.name == "sqlite":
-        db.execute(
-            update(InspectionPlan)
-            .where(InspectionPlan.id == task.plan_id)
-            .values(id=InspectionPlan.id, updated_at=InspectionPlan.updated_at)
-        )
-    plan, task = _lock_plan_and_task(db, task.id)
-    if plan is not None and plan.is_archived:
-        raise PlanningError("inspection_plan.archived")
-    if plan is None or task.status != "IN_PROGRESS":
+    task = lock_rows(db, InspectionTask, [task.id])[0]
+    if task.status != "IN_PROGRESS":
         raise PlanningError("inspection_task.invalid_transition")
     identity, errors = _proxy_identity(
         db,
@@ -349,7 +340,7 @@ def complete_task(
     if not checked["ready"]:
         raise APIError(
             ErrorCode.INSPECTION_TASK_ITEMS_INCOMPLETE,
-            422,
+            409,
             details={"problems": checked["problems"]},
         )
     company = (
@@ -372,7 +363,35 @@ def complete_task(
     task.completed_at = utc_now()
     task.updated_by = operator.id
     db.flush()
-    _refresh_plan_status(db, plan)
+    from zoneinfo import ZoneInfo
+
+    task.inspection_date = utc_now().astimezone(ZoneInfo("Asia/Taipei")).date()
+    failures = db.scalars(
+        select(InspectionResult)
+        .where(
+            InspectionResult.task_id == task.id,
+            InspectionResult.voided_at.is_(None),
+            InspectionResult.outcome == "FAIL",
+        )
+        .order_by(InspectionResult.source_point_id)
+    ).all()
+    for result in failures:
+        db.add(
+            ResultDeficiency(
+                project_id=task.project_id,
+                task_id=task.id,
+                result_id=result.id,
+                source_point_id=result.source_point_id,
+                seq=1,
+                description=result.comment,
+                severity=result.severity,
+                origin="AUTO",
+                created_by_snapshot=task.completed_by_snapshot,
+                created_by=operator.id,
+                updated_by=operator.id,
+            )
+        )
+    db.flush()
     return task
 
 

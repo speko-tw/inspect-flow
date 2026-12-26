@@ -271,7 +271,7 @@ def create_task_items(
     operator_id: uuid.UUID,
 ) -> list[TaskInspectionItem]:
     """依 IP-R02 建立 Task 項目並固定需求；來源為空或跨專案時拒絕。"""
-    from app.services.inspection_planning import PlanningError
+    from app.services.planning_common import PlanningError
 
     items: list[TaskInspectionItem] = []
     unique_ids = list(dict.fromkeys(project_inspection_item_ids))
@@ -344,7 +344,7 @@ def refresh_task_item(
             is not None
         )
         if has_photos:
-            task_item.needs_reinspection = True
+            task_item.needs_reinspection = False
         session.execute(
             update(Evidence)
             .where(

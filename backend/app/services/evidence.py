@@ -22,11 +22,11 @@ from app.models import (
     Evidence,
     EvidencePointLink,
     EvidenceVariant,
-    InspectionPlan,
     InspectionResult,
     InspectionTask,
     Project,
     ProjectZone,
+    ResultDeficiency,
     TaskInspectionItem,
     TaskRequirementSnapshot,
     TaskSnapshotPoint,
@@ -75,6 +75,7 @@ def _request_fingerprint(
     layer: dict,
     capture_source: str,
     follow_up_result_id: UUID | None = None,
+    deficiency_id: UUID | None = None,
 ) -> str:
     # FEV-R07：預設值不進請求指紋，避免新增 border=true 後，
     # 升級前已保存但回應遺失的同一請求無法重送。
@@ -94,6 +95,8 @@ def _request_fingerprint(
     }
     if follow_up_result_id is not None:
         payload["follow_up_result_id"] = str(follow_up_result_id)
+    if deficiency_id is not None:
+        payload["deficiency_id"] = str(deficiency_id)
     encoded = json.dumps(
         payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode("utf-8")
@@ -191,24 +194,13 @@ def validate_upload_state(
     *,
     allow_completed: bool = False,
 ) -> None:
-    """FEV-R03/R21：重放後依序鎖定並檢查計畫、任務與快照。"""
-    task = session.scalar(
-        select(InspectionTask)
-        .where(InspectionTask.id == task_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if task is None:
+    """FEV-R03/R21：重放後依序鎖定並檢查單與快照。"""
+    from app.services.lock_rows import lock_rows
+
+    rows = lock_rows(session, InspectionTask, [task_id])
+    if not rows:
         raise _api_error(ErrorCode.INSPECTION_TASK_NOT_FOUND, 404)
-    plan = session.scalar(
-        select(InspectionPlan)
-        .where(InspectionPlan.id == task.plan_id)
-        .execution_options(populate_existing=True)
-    )
-    if plan is None:
-        raise _api_error(ErrorCode.INSPECTION_PLAN_NOT_FOUND, 404)
-    if plan.is_archived:
-        raise _api_error(ErrorCode.INSPECTION_PLAN_ARCHIVED, 409)
+    task = rows[0]
     allowed_status = "COMPLETED" if allow_completed else "IN_PROGRESS"
     if task.status != allowed_status:
         raise _api_error(ErrorCode.EVIDENCE_TASK_LOCKED, 409)
@@ -307,6 +299,7 @@ def upload_evidence(
     content: bytes,
     uploader: User,
     follow_up_result_id: UUID | None = None,
+    deficiency_id: UUID | None = None,
 ) -> tuple[dict, bool]:
     """FEV-R03：驗證快照後寫兩版影像，任一失敗就清理所有檔案。"""
     fingerprint = _request_fingerprint(
@@ -320,6 +313,7 @@ def upload_evidence(
         layer=layer,
         capture_source=capture_source,
         follow_up_result_id=follow_up_result_id,
+        deficiency_id=deficiency_id,
     )
     replay = replay_upload(
         session, task_id, upload_key, fingerprint, uploader.id
@@ -355,6 +349,19 @@ def upload_evidence(
             raise _api_error(
                 ErrorCode.INSPECTION_RESULT_FOLLOW_UP_TARGET_INVALID, 422
             )
+    if deficiency_id is not None:
+        deficiency = session.get(ResultDeficiency, deficiency_id)
+        if (
+            result is None
+            or deficiency is None
+            or deficiency.task_id != task_id
+            or deficiency.result_id != result.id
+        ):
+            raise _api_error(
+                ErrorCode.INSPECTION_RESULT_FOLLOW_UP_TARGET_INVALID, 422
+            )
+    elif follow_up_result_id is not None:
+        raise _api_error(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
     if (is_overview and point_ids) or (
         not is_overview and not point_ids and follow_up_result_id is None
     ):
@@ -451,6 +458,7 @@ def upload_evidence(
             task_id=task.id,
             task_inspection_item_id=item.id,
             result_id=result.id if result is not None else None,
+            deficiency_id=deficiency_id,
             snapshot_revision=snapshot.revision,
             upload_key=upload_key,
             request_fingerprint=fingerprint,
@@ -513,15 +521,13 @@ def upload_evidence(
         session.flush()
         # SQLite 的 SELECT FOR UPDATE 不加鎖；先取得寫鎖，再讀純量值，
         # 避免 identity map 留著渲染前的 is_current，提交舊快照照片。
-        status, archived, current_id, current_revision = session.execute(
+        status, current_id, current_revision = session.execute(
             select(
                 InspectionTask.status,
-                InspectionPlan.is_archived,
                 TaskRequirementSnapshot.id,
                 TaskRequirementSnapshot.revision,
             )
             .select_from(InspectionTask)
-            .join(InspectionPlan, InspectionPlan.id == InspectionTask.plan_id)
             .outerjoin(
                 TaskRequirementSnapshot,
                 and_(
@@ -532,8 +538,6 @@ def upload_evidence(
             .where(InspectionTask.id == task_id)
         ).one()
         # 與入口相同的優先序：封存、任務狀態，最後才是需求修訂。
-        if archived:
-            raise _api_error(ErrorCode.INSPECTION_PLAN_ARCHIVED, 409)
         expected_status = (
             "COMPLETED" if follow_up_result_id is not None else "IN_PROGRESS"
         )
@@ -605,7 +609,7 @@ def authorize_photo_mutation(
         raise _api_error(ErrorCode.PERMISSION_DENIED, 403)
     # 通過權限後才取生命週期鎖並檢查結案／封存，持鎖到提交。
     require_task_writable(session, task_id)
-    # 共用 T4 的 Plan→Task→照片鎖與引用註冊點，避免兩套優先順序漂移。
+    # 共用生命週期→單→照片鎖與引用註冊點，避免兩套優先順序漂移。
     photo, _, _ = lock_photo(
         session,
         task_id,

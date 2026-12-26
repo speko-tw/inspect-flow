@@ -15,20 +15,11 @@ from app.models.company import (
 from app.models.company_contact import CompanyContact
 from app.models.evidence import Evidence, EvidencePointLink, EvidenceVariant
 from app.models.inspection_batch import InspectionBatch
-from app.models.inspection_planning import (
-    InspectionPlan,
-    InspectionTask,
-    ProjectInspectionItemChange,
-    ProjectZone,
-    TaskInspectionItem,
-    TaskRequirementSnapshot,
-    TaskSnapshotEvidenceRequirement,
-    TaskSnapshotMeasurementField,
-    TaskSnapshotNumericStandard,
-    TaskSnapshotPoint,
-    TaskSnapshotTextStandard,
-)
 from app.models.inspection_results import InspectionResult, ResultMeasurement
+from app.models.inspection_task import (
+    InspectionTask,
+    TaskInspectionItem,
+)
 from app.models.login_counter import LoginCounter
 from app.models.login_failure import LoginFailure
 from app.models.mail_delivery import MailDelivery
@@ -47,7 +38,13 @@ from app.models.module_permissions import (
 )
 from app.models.project import Project
 from app.models.project_companies import ProjectCompany, ProjectCompanySet
+from app.models.project_inspection_item_change import (
+    ProjectInspectionItemChange,
+)
 from app.models.project_member import ProjectMember, ProjectMemberRole
+from app.models.project_zone import (
+    ProjectZone,
+)
 from app.models.reports import (
     Report,
     ReportCompanyRoleMapping,
@@ -61,7 +58,6 @@ from app.models.reports import (
     ReportTemplate,
     ReportTemplateVersion,
 )
-from app.models.result_follow_ups import ResultFollowUp
 from app.models.role import Role, RolePermission
 from app.models.setup_code import SetupCode
 from app.models.sheet_records import (
@@ -71,6 +67,14 @@ from app.models.sheet_records import (
     ResultDraft,
 )
 from app.models.task_corrections import TaskCorrection
+from app.models.task_requirement_snapshot import (
+    TaskRequirementSnapshot,
+    TaskSnapshotEvidenceRequirement,
+    TaskSnapshotMeasurementField,
+    TaskSnapshotNumericStandard,
+    TaskSnapshotPoint,
+    TaskSnapshotTextStandard,
+)
 from app.models.template_suggestions import (
     TemplateSuggestion,
     TemplateSuggestionReview,
@@ -116,7 +120,6 @@ __all__ = [
     "ReportTemplate",
     "ReportTemplateVersion",
     "TaskCorrection",
-    "ResultFollowUp",
     "AuditLog",
     "AuthSession",
     "Company",
@@ -125,7 +128,6 @@ __all__ = [
     "Evidence",
     "EvidencePointLink",
     "EvidenceVariant",
-    "InspectionPlan",
     "InspectionTask",
     "InspectionBatch",
     "DeficiencyFollowUp",
