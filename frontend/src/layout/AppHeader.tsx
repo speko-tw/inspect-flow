@@ -237,35 +237,54 @@ export default function AppHeader({
   const supportLinkState = onSupportPage
     ? location.state
     : { from: location.pathname }
-  // 窄螢幕導覽列可橫向滑動：換頁後把目前的分頁捲進可見範圍。只動導覽列
-  // 自己的 scrollLeft，不會讓整個頁面跟著捲。
+  // 方向鈕顯示後會縮小導覽寬度，必須先更新方向鈕再量目前頁籤。
+  // 只改導覽列自己的 scrollLeft，不移動焦點、不加入動畫（含減少動態）。
   useEffect(() => {
     const nav = scrollerRef.current
-    const tab = nav?.querySelector<HTMLElement>('[aria-current="page"]')
-    if (!nav || !tab) return
-    const margin = 8
-    const left = tab.offsetLeft
-    const right = left + tab.offsetWidth
-    if (left < nav.scrollLeft + margin) {
-      nav.scrollLeft = Math.max(0, left - margin)
-    } else if (right > nav.scrollLeft + nav.clientWidth - margin) {
-      nav.scrollLeft = right - nav.clientWidth + margin
+    if (!nav) return
+    let measuredWidth = nav.clientWidth
+    const revealCurrent = () => {
+      updateScrollHints(nav)
+      const tab = nav.querySelector<HTMLElement>('[aria-current="page"]')
+      if (!tab) return
+      const margin = 8
+      const left = tab.offsetLeft
+      const right = left + tab.offsetWidth
+      if (left < nav.scrollLeft + margin) {
+        nav.scrollLeft = Math.max(0, left - margin)
+      } else if (right > nav.scrollLeft + nav.clientWidth - margin) {
+        nav.scrollLeft = right - nav.clientWidth + margin
+      }
+      updateScrollHints(nav)
+      measuredWidth = nav.clientWidth
     }
-    updateScrollHints(nav)
-  }, [pathname])
-  // 「還有更多」的漸層提示：只在可捲動、且還沒捲到那一端時顯示。
+    const resize = () => {
+      if (nav.clientWidth !== measuredWidth) revealCurrent()
+      else updateScrollHints(nav)
+    }
+    revealCurrent()
+    window.addEventListener('resize', resize)
+    // 字型載入、方向鈕或帳號內容也可能改變寬度，不只有視窗 resize。
+    const observer =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(revealCurrent)
+    observer?.observe(nav)
+    for (const tab of nav.children) observer?.observe(tab)
+    return () => {
+      window.removeEventListener('resize', resize)
+      observer?.disconnect()
+    }
+  }, [pathname, locked, navItems.length, user.must_change_password])
+  // 手動滑動只更新方向提示，讓使用者能自由瀏覽其他導覽項目。
   useEffect(() => {
     const scroller = scrollerRef.current
     if (!scroller) return
     const update = () => updateScrollHints(scroller)
     update()
     scroller.addEventListener('scroll', update, { passive: true })
-    window.addEventListener('resize', update)
-    return () => {
-      scroller.removeEventListener('scroll', update)
-      window.removeEventListener('resize', update)
-    }
-  }, [locked, navItems.length])
+    return () => scroller.removeEventListener('scroll', update)
+  }, [locked, navItems.length, user.must_change_password])
   useEffect(() => {
     if (!personalMenuOpen) return
     const closeOnEscape = (event: KeyboardEvent) => {

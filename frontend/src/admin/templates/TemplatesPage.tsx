@@ -11,12 +11,14 @@ import { useLocation, useNavigate } from 'react-router'
 
 import { HttpError, isForbidden } from '../../http'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
+import { BottomBar } from '../../components/BottomBar'
+import { Button } from '../../components/Button'
 import { BackButton } from '../../layout/BackLink'
 import { TEMPLATE_TAB_LABELS } from '../../terms'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { UnsavedLeaveBox } from '../../ui/navigation'
 import * as navigationGuard from '../../ui/navigation'
-import { RequiredMark } from '../../ui/Form'
+import { FieldError, RequiredMark } from '../../ui/Form'
 import { Notice } from '../../ui/Notice'
 import { mapFieldErrors } from '../../ui/fieldErrors'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
@@ -25,6 +27,7 @@ import { InspectionPointCard } from './InspectionPointCard'
 import { TemplateItemEditor } from './TemplateItemEditor'
 import { validateItemFields } from './itemFieldValidation'
 import { TemplateLibraryNav } from './TemplateLibraryNav'
+import './TemplateSystemCode.css'
 import {
   blankPoint,
   boundField,
@@ -120,6 +123,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [mode, setMode] = useState<Mode>('view')
   const [nameDraft, setNameDraft] = useState('')
+  const [codeDraft, setCodeDraft] = useState('')
   const [itemDraft, setItemDraft] = useState<TemplateItem | null>(null)
   const [baseline, setBaseline] = useState('')
   const [photoDraft, setPhotoDraft] = useState<Record<string, string>>({})
@@ -257,7 +261,12 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
           ? (selectedCategory?.name ?? '')
           : (selectedSystem?.name ?? '')
         : ''
-      return nameDraft !== original
+      return (
+        nameDraft !== original ||
+        (mode.includes('system') &&
+          codeDraft !==
+            (mode === 'rename-system' ? (selectedSystem?.code ?? '') : ''))
+      )
     }
     if (mode === 'create-item' || mode === 'edit-item') {
       return JSON.stringify({ itemDraft, photoDraft }) !== baseline
@@ -265,6 +274,8 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     return false
   }, [
     baseline,
+    codeDraft,
+    selectedSystem?.code,
     itemDraft,
     mode,
     nameDraft,
@@ -446,6 +457,10 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     showActionError('')
     setMode(nextMode)
     setNameDraft(initial)
+    setCodeDraft(
+      nextMode === 'rename-system' ? (selectedSystem?.code ?? '') : '',
+    )
+    setErrors({})
     setMobilePane('detail')
   }
 
@@ -505,6 +520,16 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
       document.getElementById('tpl-name')?.focus()
       return
     }
+    const code = codeDraft.trim()
+    if (
+      mode.includes('system') &&
+      code &&
+      !/^[A-Za-z0-9_-]{1,16}$/.test(code)
+    ) {
+      setErrors({ code: '請填 1～16 個英文字母、數字、底線或連字號' })
+      document.getElementById('tpl-code')?.focus()
+      return
+    }
     if (!submitGuard.enter()) return
     try {
       if (mode === 'create-category') {
@@ -520,13 +545,22 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         )
         showNotice(`已重新命名為「${updated.name}」`)
       } else if (mode === 'create-system' && selectedCategory) {
-        const created = await createTemplateSystem(selectedCategory.id, name)
+        const created = await createTemplateSystem(
+          selectedCategory.id,
+          name,
+          code || null,
+        )
         setSystems((current) => [...current, created])
         setSelected({ type: 'system', id: created.id })
         setExpanded((current) => new Set([...current, created.id]))
         showNotice(`已新增系統「${created.name}」`)
       } else if (mode === 'rename-system' && selectedSystem) {
-        const updated = await renameTemplateSystem(selectedSystem.id, name)
+        const updated = await renameTemplateSystem(
+          selectedSystem.id,
+          name,
+          // TPL-R48：未修改代碼時省略，保留其他管理者剛更新的值。
+          code === (selectedSystem.code ?? '') ? undefined : code || null,
+        )
         setSystems((current) =>
           current.map((row) => (row.id === updated.id ? updated : row)),
         )
@@ -534,6 +568,21 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
       }
       resetMode()
     } catch (caught) {
+      if (
+        caught instanceof HttpError &&
+        (caught.code === 'template_system.code_conflict' ||
+          (caught.status === 422 &&
+            caught.fields?.some((field) => field.path === '/code')))
+      ) {
+        setErrors({
+          code:
+            caught.code === 'template_system.code_conflict'
+              ? '此代碼已被其他系統使用'
+              : '請填 1～16 個英文字母、數字、底線或連字號',
+        })
+        document.getElementById('tpl-code')?.focus()
+        return
+      }
       fail(caught)
       if (isForbidden(caught)) setNameDraft(nameDraft)
     } finally {
@@ -941,19 +990,42 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
           </p>
         )}
         <p className="tpl-hint muted-text">同一層名稱不可重複。</p>
-        <div className="tpl-actions">
-          <button onClick={resetMode} type="button">
+        {mode.includes('system') && (
+          <>
+            <label htmlFor="tpl-code">代碼（選填）</label>
+            <input
+              id="tpl-code"
+              value={codeDraft}
+              aria-invalid={Boolean(errors.code)}
+              aria-describedby={
+                errors.code ? 'tpl-code-hint tpl-code-error' : 'tpl-code-hint'
+              }
+              onChange={(event) => {
+                setCodeDraft(event.target.value)
+                setErrors((current) => ({ ...current, code: '' }))
+              }}
+            />
+            <p id="tpl-code-hint" className="tpl-hint muted-text">
+              1～16 個英文字母、數字、底線或連字號；全庫不可重複。
+            </p>
+            <FieldError id="tpl-code-error">{errors.code}</FieldError>
+          </>
+        )}
+        <BottomBar className="tpl-name-actions" aria-label="表單操作">
+          <Button onClick={resetMode} type="button">
             取消
-          </button>
-          <button
-            className="btn-primary"
+          </Button>
+          <Button
+            variant="primary"
             disabled={Boolean(duplicate)}
             type="submit"
           >
             儲存
-          </button>
-          <span className="tpl-hint muted-text">Enter 儲存，Esc 取消</span>
-        </div>
+          </Button>
+        </BottomBar>
+        <p className="tpl-name-shortcuts tpl-hint muted-text">
+          Enter 儲存，Esc 取消
+        </p>
       </form>
     )
   }
@@ -1139,6 +1211,13 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
                       }
                       type="button"
                     >
+                      {system.code && (
+                        <>
+                          <span className="tpl-system-code">
+                            {system.code}
+                          </span>{' '}
+                        </>
+                      )}
                       {system.name}
                     </button>
                   </li>
@@ -1154,7 +1233,16 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
           <p className="tpl-crumb muted-text">
             範本庫 / {selectedCategory?.name} / {selectedSystem.name}
           </p>
-          <h2 tabIndex={-1}>{selectedSystem.name}</h2>
+          <h2 tabIndex={-1}>
+            {selectedSystem.code && (
+              <>
+                <span className="tpl-system-code">
+                  {selectedSystem.code}
+                </span>{' '}
+              </>
+            )}
+            {selectedSystem.name}
+          </h2>
           <div className="tpl-actions">
             {editable && (
               <>

@@ -733,3 +733,19 @@ it('R1-6 公司變更顯示當時名稱與角色，不露修訂或識別', () =>
   expect(screen.queryByText('公司設定修訂')).toBeNull()
   expect(document.body).not.toHaveTextContent('old-id')
 })
+
+it('範本系統代碼變更顯示中文欄位與未設定狀態', () => {
+  render(
+    <AuditChanges
+      lookup={lookup}
+      eventType="template_system.updated"
+      before={{ code: 'PIPE' }}
+      after={{ code: null }}
+    />,
+  )
+  expect(
+    within(screen.getByRole('row', { name: /系統代碼/ }))
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent),
+  ).toEqual(['PIPE', '未設定'])
+})
