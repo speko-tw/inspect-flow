@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from upgrade_test import (
+    GATED_REVISION,
     Runner,
     compare,
     declarations,
@@ -210,6 +211,27 @@ class UpgradeTests(unittest.TestCase):
             self.assertFalse(
                 needs_gate(declarations(root, "old", "old"), self.before)
             )
+
+    def test_gated_revision_cannot_drop_its_declaration(self):
+        tables = tuple(f"demo_{'x' * n}" for n in range(1, 25))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for declared, valid in ((tables, True), (tables[1:], False)):
+                (root / "one.py").write_text(
+                    f"revision={GATED_REVISION!r}\ndown_revision='old'\n"
+                    f"_RESET_TABLES={declared!r}\n"
+                )
+                with self.subTest(valid=valid):
+                    if valid:
+                        declarations(root, "old", GATED_REVISION)
+                    else:
+                        with self.assertRaises(ValueError):
+                            declarations(root, "old", GATED_REVISION)
+            (root / "one.py").write_text(
+                f"revision={GATED_REVISION!r}\ndown_revision='old'\n"
+            )
+            with self.assertRaises(ValueError):
+                declarations(root, "old", GATED_REVISION)
 
     def test_undeclared_reset_fails(self):
         self.after["tables"]["inspection_tasks"] = 0

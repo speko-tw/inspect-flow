@@ -88,6 +88,12 @@ def previous_tag(
     return nearest
 
 
+# SHT-R12／R13：0.8.0 的第一支 migration 必須保護這麼多張表。固定寫在
+# 這裡，閘門和它的宣告一起被刪掉時，升級測試才不會跟著略過。
+GATED_REVISION = "b0801c4a7e11"
+GATED_TABLE_COUNT = 24
+
+
 def declarations(directory: Path, old_head: str, new_head: str) -> dict:
     """只讀升級鏈的 literal 宣告；閘門義務不依賴閘門實作是否存在。
 
@@ -173,6 +179,11 @@ def declarations(directory: Path, old_head: str, new_head: str) -> dict:
         raise ValueError("RESET_TABLES 缺少 MAY_CHANGE_ROWS 理由")
     if not set(policy["reset_tables"]) <= set(policy["domain_tables"]):
         raise ValueError("RESET_TABLES 超出 migration 宣告的查驗域")
+    if (
+        GATED_REVISION in seen
+        and len(policy["gate_tables"]) < GATED_TABLE_COUNT
+    ):
+        raise ValueError("0.8.0 第一支 migration 的保護表宣告不完整")
     return policy
 
 
