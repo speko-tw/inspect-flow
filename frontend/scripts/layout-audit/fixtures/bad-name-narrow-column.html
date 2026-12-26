@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <style>
+      body {
+        margin: 16px;
+        font: 16px/1.5 sans-serif;
+      }
+      /* 反例：表格名稱欄只剩 60px，12 字名稱被擠成多行 */
+      table {
+        table-layout: fixed;
+        width: 600px;
+        border-collapse: collapse;
+      }
+      td {
+        padding: 8px 0;
+        border-bottom: 1px solid #ddd;
+        overflow-wrap: anywhere;
+      }
+      col.name {
+        width: 60px;
+      }
+    </style>
+  </head>
+  <body>
+    <table>
+      <colgroup>
+        <col class="name" />
+        <col />
+      </colgroup>
+      <tbody>
+        <tr>
+          <td><span class="item-name">防振吊架安裝檢查表</span></td>
+          <td>施工｜空調系統｜1F 東區</td>
+        </tr>
+        <tr>
+          <td><span class="item-name">消防泵浦測試表</span></td>
+          <td>測試｜消防系統｜B1 機房</td>
+        </tr>
+      </tbody>
+    </table>
+  </body>
+</html>
