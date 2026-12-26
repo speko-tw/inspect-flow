@@ -31,6 +31,7 @@ from app.db.base import uuid7
 from app.db.engine import create_engine_from_settings
 from app.models import Project
 from tests.db.conftest import create_root_user_with_company
+from tests.db.historical_models import ROUND_TRIP_HEAD
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _PARENT = "c13b5e7a9d20"
@@ -197,7 +198,7 @@ def test_migration_backfills_existing_projects_with_contractor(db_url):
     finally:
         engine.dispose()
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, ROUND_TRIP_HEAD)
     engine = create_engine_from_settings(db_url)
     try:
         columns = {

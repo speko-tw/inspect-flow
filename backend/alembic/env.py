@@ -49,11 +49,14 @@ not, let a migration ``UPDATE``/``DELETE``/``TRUNCATE`` this table.
 """
 
 import importlib.util
+from collections.abc import Collection, Mapping
 from importlib import import_module
 from logging.config import fileConfig
 from typing import Literal
 
 from alembic.autogenerate.api import AutogenContext
+from alembic.runtime.migration import MigrationContext, MigrationInfo
+from sqlalchemy import Connection
 
 from alembic import context
 from app.db.base import Base, UTCDateTime
@@ -84,6 +87,33 @@ if importlib.util.find_spec("app.models") is not None:
     import_module("app.models")
 
 target_metadata = Base.metadata
+
+
+def _restore_sqlite_foreign_keys(connection: Connection) -> None:
+    """M2 提交或回滾後才恢復外鍵；交易內的 PRAGMA 不會生效。"""
+    if not connection.info.get("m2_restore_foreign_keys"):
+        return
+    connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+    if connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() != 1:
+        raise RuntimeError("M2 無法恢復 SQLite 外鍵")
+    connection.info.pop("m2_restore_foreign_keys")
+
+
+def _finalize_sqlite_reset(
+    ctx: MigrationContext,
+    step: MigrationInfo,
+    heads: Collection[object],
+    run_args: Mapping[str, object],
+) -> None:
+    """SHT-R12：先原子提交重建與版本標記，再於同連線恢復外鍵。"""
+    connection = ctx.bind
+    if connection is None or not connection.info.get(
+        "m2_restore_foreign_keys"
+    ):
+        return
+    # on_version_apply 已寫完版本標記；此時提交才不會留下半套升級。
+    with ctx.autocommit_block():
+        _restore_sqlite_foreign_keys(connection)
 
 
 def render_item(
@@ -163,10 +193,15 @@ def run_migrations_online() -> None:
                 render_as_batch=is_sqlite,
                 compare_type=True,
                 render_item=render_item,
+                on_version_apply=_finalize_sqlite_reset,
             )
 
-            with context.begin_transaction():
-                context.run_migrations()
+            try:
+                with context.begin_transaction():
+                    context.run_migrations()
+            finally:
+                # 例外時 Alembic 的單支交易已回滾，才能恢復連線狀態。
+                _restore_sqlite_foreign_keys(connection)
     finally:
         connectable.dispose()
 

@@ -4,7 +4,6 @@ from sqlalchemy import event, select
 
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
 from app.models import (
-    InspectionPlan,
     InspectionTask,
     Project,
     ProjectZone,
@@ -18,30 +17,16 @@ from app.services.admin_dashboard import (
 from tests.api.test_inspection_planning_api import _planning_world
 from tests.db.conftest import create_root_user_with_company
 from tests.fixed_roles import grant_role
+from tests.sheet_fixtures import make_sheet_task
 
 
 def _dashboard_fixture(db_session, make_client):
     world = _planning_world(db_session, make_client)
     admin = world["admin_user"]
     project = world["project"]
-    active_plan = InspectionPlan(
-        project_id=project.id,
-        name="使用中",
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    archived_plan = InspectionPlan(
-        project_id=project.id,
-        name="已封存",
-        is_archived=True,
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    db_session.add_all([active_plan, archived_plan])
     db_session.flush()
     tasks = [
-        InspectionTask(
-            plan_id=active_plan.id,
+        make_sheet_task(
             project_id=project.id,
             name="待開始",
             status="PENDING",
@@ -49,8 +34,7 @@ def _dashboard_fixture(db_session, make_client):
             created_by=admin.id,
             updated_by=admin.id,
         ),
-        InspectionTask(
-            plan_id=active_plan.id,
+        make_sheet_task(
             project_id=project.id,
             name="進行中",
             status="IN_PROGRESS",
@@ -59,8 +43,7 @@ def _dashboard_fixture(db_session, make_client):
             created_by=admin.id,
             updated_by=admin.id,
         ),
-        InspectionTask(
-            plan_id=active_plan.id,
+        make_sheet_task(
             project_id=project.id,
             name="已完成",
             status="COMPLETED",
@@ -68,8 +51,7 @@ def _dashboard_fixture(db_session, make_client):
             created_by=admin.id,
             updated_by=admin.id,
         ),
-        InspectionTask(
-            plan_id=archived_plan.id,
+        make_sheet_task(
             project_id=project.id,
             name="封存完成",
             status="COMPLETED",
@@ -77,8 +59,7 @@ def _dashboard_fixture(db_session, make_client):
             created_by=admin.id,
             updated_by=admin.id,
         ),
-        InspectionTask(
-            plan_id=active_plan.id,
+        make_sheet_task(
             project_id=project.id,
             name="已取消",
             status="CANCELLED",
@@ -161,16 +142,12 @@ def test_engineer_workload_aggregates_task_rows_in_the_database(
     db_session, make_client, monkeypatch
 ):
     world = _dashboard_fixture(db_session, make_client)
-    plan = db_session.scalar(
-        select(InspectionPlan).where(InspectionPlan.name == "使用中")
-    )
     admin = world["admin_user"]
     tasks = []
     for index in range(24):
         tasks.extend(
             [
-                InspectionTask(
-                    plan_id=plan.id,
+                make_sheet_task(
                     project_id=world["project"].id,
                     name=f"待開始 {index}",
                     status="PENDING",
@@ -178,8 +155,7 @@ def test_engineer_workload_aggregates_task_rows_in_the_database(
                     created_by=admin.id,
                     updated_by=admin.id,
                 ),
-                InspectionTask(
-                    plan_id=plan.id,
+                make_sheet_task(
                     project_id=world["project"].id,
                     name=f"進行中 {index}",
                     status="IN_PROGRESS",
@@ -188,8 +164,7 @@ def test_engineer_workload_aggregates_task_rows_in_the_database(
                     created_by=admin.id,
                     updated_by=admin.id,
                 ),
-                InspectionTask(
-                    plan_id=plan.id,
+                make_sheet_task(
                     project_id=world["project"].id,
                     name=f"已完成 {index}",
                     status="COMPLETED",
@@ -257,13 +232,6 @@ def test_dashboard_task_list_query_count_does_not_grow_with_page_size(
     world = _planning_world(db_session, make_client)
     admin = world["admin_user"]
     project = world["project"]
-    plan = InspectionPlan(
-        project_id=project.id,
-        name="任務批次測試",
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    db_session.add(plan)
     db_session.flush()
 
     def add_tasks(start: int, stop: int) -> None:
@@ -277,8 +245,7 @@ def test_dashboard_task_list_query_count_does_not_grow_with_page_size(
             db_session.add(zone)
             db_session.flush()
             db_session.add(
-                InspectionTask(
-                    plan_id=plan.id,
+                make_sheet_task(
                     project_id=project.id,
                     zone_id=zone.id,
                     name=f"任務 {index}",
@@ -506,12 +473,10 @@ def test_dashboard_tasks_require_global_permission_and_revoke_immediately(
         "task_id",
         "name",
         "status",
-        "plan_archived",
         "location",
         "suggested_assignee",
     }
     assert row["name"] == task.name
-    assert row["plan_archived"] is False
     assert row["location"] == {
         "zone_name": "A 棟 2 樓",
         "location_text": "機房",
@@ -650,11 +615,7 @@ def test_dashboard_tasks_exclude_draft(db_session, make_client):
     """ADM-R51：總覽任務清單與單筆都不含 DRAFT；CANCELLED 照舊。"""
     world = _dashboard_fixture(db_session, make_client)
     admin = world["admin_user"]
-    plan = db_session.scalar(
-        select(InspectionPlan).where(InspectionPlan.name == "使用中")
-    )
-    draft = InspectionTask(
-        plan_id=plan.id,
+    draft = make_sheet_task(
         project_id=world["project"].id,
         name="草稿",
         status="DRAFT",
@@ -727,7 +688,6 @@ def test_dashboard_task_inactive_assignee_and_archive_context(
     db_session, make_client
 ):
     """主管總覽取得停用與封存狀態，歷史任務只顯示中性提醒（#734）。"""
-    from app.models import InspectionPlan
 
     world = _dashboard_fixture(db_session, make_client)
     task = db_session.scalar(
@@ -739,12 +699,9 @@ def test_dashboard_task_inactive_assignee_and_archive_context(
     assert task is not None
     person = world["field_user"]
     person.is_active = False
-    plan = db_session.get(InspectionPlan, task.plan_id)
-    assert plan is not None
-    plan.is_archived = True
     db_session.commit()
     base = f"/api/v1/admin/dashboard/projects/{task.project_id}/tasks"
     detail = world["admin"].get(f"{base}/{task.id}")
     assert detail.status_code == 200
-    assert detail.json()["plan_archived"] is True
+    assert "plan_archived" not in detail.json()
     assert detail.json()["suggested_assignee"]["is_active"] is False

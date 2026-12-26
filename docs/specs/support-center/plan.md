@@ -152,5 +152,5 @@ SUP-R13／R16、SUP-AC14 與 AUT-R58／R64 由 #966 承接；登入頁依郵件�
 - 同分支交付核可原型、SUP-R02／03／06／10／11／43／46、AC03／08／09／36 與 PDP-R40／41／AC37。
 - 獨占 support 表單、API、專用模型與一支 migration、郵件 worker 用途、mail-reset、相關測試與手冊。
 - 共用檔只加自己的 router、PUBLIC_ROUTES、模型註冊與 outbound 宣告；不改 sheets、元件與 styles.css。
-- migration 接 b0801c4a7e11；合併前要重接。
+- migration 接 b0802d6f9a31（M2 查驗域重建），是目前唯一的 head。
 - 驗證：輸入／圖片／限流併發、三模式、替身 worker／Reply-To／清理、SQLite／PostgreSQL、前端互動、真瀏覽器與版面量測；禁止真的外寄。

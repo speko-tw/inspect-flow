@@ -67,9 +67,7 @@ def upload_image(
         "layer": json.dumps({"enabled": True, "corner": "bottom_right"}),
     }
     parts = []
-    values = list(fields.items()) + [
-        ("point_ids", point_id) for point_id in point_ids
-    ]
+    values = list(fields.items()) + [("point_ids", point_id) for point_id in point_ids]
     for name, value in values:
         parts.append(
             f"--{boundary}\r\nContent-Disposition: form-data; "
@@ -93,12 +91,12 @@ def upload_image(
     )
 
 
-def upload_follow_up_photo(api, task_id: str, point_id: str) -> dict:
+def upload_follow_up_photo(api, task_id: str, deficiency_id: str) -> dict:
     """透過改善複查 API 上傳無真實人物或公司資訊的照片。"""
-    return upload_follow_up_image(api, task_id, point_id, synthetic_photo(8))
+    return upload_follow_up_image(api, task_id, deficiency_id, synthetic_photo(8))
 
 
-def upload_follow_up_image(api, task_id, point_id, image: bytes) -> dict:
+def upload_follow_up_image(api, task_id, deficiency_id, image: bytes) -> dict:
     """上傳指定的改善照片。"""
     boundary = f"demo-{uuid.uuid4()}"
     values = {
@@ -120,7 +118,7 @@ def upload_follow_up_image(api, task_id, point_id, image: bytes) -> dict:
     )
     return api.send(
         "POST",
-        f"/inspection-tasks/{task_id}/results/{point_id}/follow-up-photos",
+        f"/inspection-tasks/{task_id}/deficiencies/{deficiency_id}/follow-up-photos",
         b"".join(parts),
         {
             "Content-Type": f"multipart/form-data; boundary={boundary}",

@@ -320,16 +320,45 @@ try {
       )
       const before = await json(page, 'GET', `${projectReports}/${reportId}`)
       assert.match(before.snapshot_sha256, /^[a-f0-9]{64}$/)
-      await page.getByRole('button', { name: '核發報告' }).click()
-      const confirmation = page.getByRole('group', { name: /核發/ })
-      await confirmation.getByText(`使用樣板：${name}・v1`).waitFor()
-      await capture(page, `${label}-03b-issue-confirm`)
-      await clickAndWait(
-        page,
-        /^(確認核發|仍要核發)$/,
-        `${projectReports}/${reportId}:issue`,
-      )
-      await page.getByText('已核發', { exact: true }).first().waitFor()
+      // RPT-R24：樣板管理沿用內建 admin，核發另用具名專案經理。
+      const issuerContext = await browser.newContext({
+        viewport: { width, height: 1000 },
+        colorScheme: theme,
+      })
+      try {
+        const issuerPage = await issuerContext.newPage()
+        issuerPage.setDefaultTimeout(15000)
+        issuerPage.on('pageerror', (error) => faults.push(error.message))
+        issuerPage.on('response', (response) => {
+          if (response.status() >= 500)
+            faults.push(`${response.status()} ${response.url()}`)
+        })
+        await login(issuerPage, 'demo-office', 'DemoOffice2026')
+        const issuer = await json(issuerPage, 'GET', '/api/v1/auth/me')
+        assert.equal(issuer.is_system, false)
+        await json(issuerPage, 'PATCH', '/api/v1/auth/me', {
+          appearance: theme,
+        })
+        await issuerPage.goto(
+          `${base}/projects/${projectId}/reports?report=${reportId}`,
+        )
+        await issuerPage.waitForFunction(
+          (value) => document.documentElement.dataset.theme === value,
+          theme,
+        )
+        await issuerPage.getByRole('button', { name: '核發報告' }).click()
+        const confirmation = issuerPage.getByRole('group', { name: /核發/ })
+        await confirmation.getByText(`使用樣板：${name}・v1`).waitFor()
+        await capture(issuerPage, `${label}-03b-issue-confirm`)
+        await clickAndWait(
+          issuerPage,
+          /^(確認核發|仍要核發)$/,
+          `${projectReports}/${reportId}:issue`,
+        )
+        await issuerPage.getByText('已核發', { exact: true }).first().waitFor()
+      } finally {
+        await issuerContext.close()
+      }
       const issued = await page.request.get(
         `${base}${projectReports}/${reportId}/issued.docx`,
       )

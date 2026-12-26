@@ -62,6 +62,7 @@
 .project-home-layout .project-section-nav a[aria-current='page'] {
   border-bottom-color: var(--color-selection);
   background: var(--color-selected-bg);
+  color: var(--color-selection);
   font-weight: 700;
 }
 .project-home-layout .project-section-nav a:focus-visible {

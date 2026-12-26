@@ -1,4 +1,4 @@
-"""CMV-R11：完成後更正，以 Plan→Task 鎖序維護歷史與兩版照片。"""
+"""CMV-R11：完成後更正，以固定單鎖序維護歷史與兩版照片。"""
 
 import hashlib
 import json
@@ -7,7 +7,7 @@ from copy import deepcopy
 from io import BytesIO
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api import limits
@@ -20,7 +20,6 @@ from app.models import (
     Evidence,
     EvidencePointLink,
     EvidenceVariant,
-    InspectionPlan,
     InspectionResult,
     InspectionTask,
     Project,
@@ -76,37 +75,20 @@ def authorize_correction(db: Session, task_id: UUID, user: User):
     return task
 
 
-def _lock_task(
-    db: Session, task_id: UUID, user: User
-) -> tuple[InspectionTask, InspectionPlan | None]:
+def _lock_task(db: Session, task_id: UUID, user: User) -> InspectionTask:
+    """先守門與授權，再鎖單重讀狀態，沒有隱藏計畫鎖。"""
+    from app.services.lock_rows import lock_rows
+
     require_task_writable(db, task_id)
-    task = authorize_correction(db, task_id, user)
-    # SQLite 無列鎖；在重讀狀態之前先取得寫鎖，與 T2／T3 相同。
-    if db.get_bind().dialect.name == "sqlite":
-        db.execute(
-            update(InspectionPlan)
-            .where(InspectionPlan.id == task.plan_id)
-            .values(id=InspectionPlan.id, updated_at=InspectionPlan.updated_at)
-        )
-    plan = db.scalar(
-        select(InspectionPlan)
-        .where(InspectionPlan.id == task.plan_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    task = db.scalars(
-        select(InspectionTask)
-        .where(InspectionTask.id == task_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).one()
-    return task, plan
+    authorize_correction(db, task_id, user)
+    tasks = lock_rows(db, InspectionTask, [task_id])
+    if not tasks:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    return tasks[0]
 
 
-def _check_editable(task: InspectionTask, plan: InspectionPlan | None):
-    # FEV-R07：成功重放不重驗可變狀態；新更正才需要這道守門。
-    if plan is None or plan.is_archived:
-        raise APIError(ErrorCode.INSPECTION_PLAN_ARCHIVED, 409)
+def _check_editable(task: InspectionTask):
+    # 成功重放不重驗可變狀態；新更正才需要這道守門。
     if task.status != "COMPLETED":
         raise APIError(ErrorCode.INSPECTION_RESULT_TASK_LOCKED, 409)
 
@@ -207,8 +189,8 @@ def _record(db, task, user, kind, target_id, before, after, reason):
 
 def correct_result(db, task_id, point_id, user, raw):
     """CMV-AC13：只套用請求欄位，再以作答驗證函式檢查完整內容。"""
-    task, plan = _lock_task(db, task_id, user)
-    _check_editable(task, plan)
+    task = _lock_task(db, task_id, user)
+    _check_editable(task)
     if {"outcome", "severity"} & raw.keys():
         raise APIError(ErrorCode.INSPECTION_RESULT_CORRECTION_NOT_ALLOWED, 422)
     result = db.scalar(
@@ -324,9 +306,9 @@ def correct_result(db, task_id, point_id, user, raw):
             db.delete(row)
     result.revision += 1
     # 舊快照尚無身分鍵時，在第一次更正前保存原作答人的鍵；不改姓名。
-    if "user_id" not in result.recorded_by_snapshot:
-        result.recorded_by_snapshot = {
-            **result.recorded_by_snapshot,
+    if "user_id" not in result.filled_by_snapshot:
+        result.filled_by_snapshot = {
+            **result.filled_by_snapshot,
             "user_id": str(result.updated_by),
         }
     result.updated_by = user.id
@@ -355,8 +337,8 @@ def _photo(db, task, photo_id):
 
 def correct_caption(db, task_id, photo_id, user, raw):
     """CMV-AC14：註記不改照片位元組，報告引用也不阻擋文字更正。"""
-    task, plan = _lock_task(db, task_id, user)
-    _check_editable(task, plan)
+    task = _lock_task(db, task_id, user)
+    _check_editable(task)
     photo = _photo(db, task, photo_id)
     if raw["expected_caption"] != photo.caption:
         raise RevisionConflictError({"caption": photo.caption})
@@ -408,7 +390,7 @@ def read_corrections(db, task_id, user, *, cursor, limit):
 @guarded
 def replace_field(db, task_id, photo_id, user, key, raw, content):
     """CMV-AC14：共用 FEV 驗證與 renderer，兩檔與 DB 失敗時一起復原。"""
-    task, plan = _lock_task(db, task_id, user)
+    task = _lock_task(db, task_id, user)
     # FEV-R07、D18：先授權並鎖住任務，成功重放不再比較照片現值。
     fingerprint = hashlib.sha256(
         json.dumps(
@@ -429,7 +411,7 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         ):
             raise APIError(ErrorCode.EVIDENCE_IDEMPOTENCY_CONFLICT, 409)
         return prior.response
-    _check_editable(task, plan)
+    _check_editable(task)
     photo = _photo(db, task, photo_id)
     # 更正換圖不得偷改對應、註記或顯示設定；這些欄位省略時保留。
     expected_target = {

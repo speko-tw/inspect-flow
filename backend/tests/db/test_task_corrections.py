@@ -24,6 +24,7 @@ from tests.api.test_result_corrections import (
     test_replacement_replay_before_mutable_checks_after_authorization,
     test_result_audit_failure_rolls_back_values_version_and_history,
 )
+from tests.db.historical_models import ROUND_TRIP_HEAD
 from tests.db.test_evidence_office_postgresql import migrated_url
 from tests.db.test_evidence_upload_postgresql import (
     _dispose_shared_engine,
@@ -105,6 +106,7 @@ def test_correction_schema_constraints(
     db_session.rollback()
 
 
+@pytest.mark.parametrize("migrated_url", [ROUND_TRIP_HEAD], indirect=True)
 def test_correction_migration_round_trip_preserves_tasks(migrated_url, engine):
     """CMV-R11：同一 migration 可退回 main 前版再升級，任務表不重建。"""
     from pathlib import Path
@@ -138,7 +140,7 @@ def test_correction_migration_round_trip_preserves_tasks(migrated_url, engine):
     assert [
         c["name"] for c in inspect(engine).get_columns("inspection_tasks")
     ] == task_columns
-    command.upgrade(config, "head")
+    command.upgrade(config, ROUND_TRIP_HEAD)
     assert "task_corrections" in inspect(engine).get_table_names()
     assert "started_by_snapshot" in {
         c["name"] for c in inspect(engine).get_columns("inspection_tasks")

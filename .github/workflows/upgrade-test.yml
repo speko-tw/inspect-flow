@@ -1,0 +1,76 @@
+name: Upgrade from release
+
+on:
+  pull_request:
+    paths:
+      - backend/alembic/**
+      - backend/app/models/**
+      - compose.yaml
+      - Dockerfile
+      - VERSION
+      - scripts/ci/**
+      - .github/workflows/upgrade-test.yml
+  push:
+    branches: [main]
+    paths:
+      - backend/alembic/**
+      - backend/app/models/**
+      - compose.yaml
+      - Dockerfile
+      - VERSION
+      - scripts/ci/**
+      - .github/workflows/upgrade-test.yml
+  workflow_dispatch:
+  schedule:
+    - cron: "23 3 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-test-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version-file: backend/.python-version
+
+      # v10.4.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install locked tools and verify the upgrade comparator
+        run: |
+          cd backend
+          uv sync --locked
+          uv run --locked python -m unittest discover \
+            -s ../scripts/ci -p 'test_*.py'
+
+      - name: Upgrade the previous release with populated data
+        env:
+          PYTHON: backend/.venv/bin/python
+        run: scripts/ci/upgrade-test.sh --output "$RUNNER_TEMP/upgrade-test"
+
+      - name: Preserve upgrade reports and compose logs
+        if: always()
+        # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: upgrade-test-evidence
+          path: ${{ runner.temp }}/upgrade-test
+          retention-days: 7
+          if-no-files-found: warn

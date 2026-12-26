@@ -130,26 +130,6 @@
     "policy": "global"
   },
   {
-    "method": "PATCH",
-    "path": "/api/v1/inspection-plans/{plan_id}",
-    "policy": "inspection"
-  },
-  {
-    "method": "POST",
-    "path": "/api/v1/inspection-plans/{plan_id}/tasks",
-    "policy": "inspection"
-  },
-  {
-    "method": "POST",
-    "path": "/api/v1/inspection-plans/{plan_id}:archive",
-    "policy": "inspection"
-  },
-  {
-    "method": "POST",
-    "path": "/api/v1/inspection-plans/{plan_id}:unarchive",
-    "policy": "inspection"
-  },
-  {
     "method": "DELETE",
     "path": "/api/v1/inspection-tasks/{task_id}",
     "policy": "inspection"
@@ -160,8 +140,13 @@
     "policy": "inspection"
   },
   {
-    "method": "PUT",
-    "path": "/api/v1/inspection-tasks/{task_id}/items",
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}/deficiencies/{deficiency_id}/follow-up-photos",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}/deficiencies/{deficiency_id}/follow-ups",
     "policy": "inspection"
   },
   {
@@ -202,16 +187,6 @@
   {
     "method": "PUT",
     "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}",
-    "policy": "inspection"
-  },
-  {
-    "method": "POST",
-    "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-up-photos",
-    "policy": "inspection"
-  },
-  {
-    "method": "POST",
-    "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-ups",
     "policy": "inspection"
   },
   {
@@ -296,7 +271,7 @@
   },
   {
     "method": "POST",
-    "path": "/api/v1/projects/{project_id}/inspection-plans",
+    "path": "/api/v1/projects/{project_id}/inspection-tasks:create-batch",
     "policy": "inspection"
   },
   {
