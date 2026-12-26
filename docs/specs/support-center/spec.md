@@ -3,7 +3,7 @@
 **代碼**：`SUP`　**Phase**：P7（第一批；手冊各批不限 0.7.x，見[計畫](plan.md)）　**狀態**：草稿
 **前置規格**：`authentication`、`api-conventions`、`ui-design-system`、`pilot-install`
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-14](../../intents/02-principles.md#pr-14)、[PR-17](../../intents/02-principles.md#pr-17)、[PR-19](../../intents/02-principles.md#pr-19)、[KD-09](../../intents/03-decisions-and-stack.md#kd-09)、[KD-70](../../intents/03-decisions-and-stack.md#kd-70)、[KD-71](../../intents/03-decisions-and-stack.md#kd-71)、[KD-73](../../intents/03-decisions-and-stack.md#kd-73)、[KD-77](../../intents/03-decisions-and-stack.md#kd-77)
-**被擋議題**：無；忘記密碼的自助方案屬 [#966](https://github.com/speko-tw/inspect-flow/issues/966)、系統內回報頁與現場代號進回報信屬 [#964](https://github.com/speko-tw/inspect-flow/issues/964)，都不擋本規格。
+**被擋議題**：無；忘記密碼的自助方案屬 [#966](https://github.com/speko-tw/inspect-flow/issues/966)；[#964](https://github.com/speko-tw/inspect-flow/issues/964) 的系統內回報與現場代號已納入本規格，依負責人指示同一 PR 落地規格與實作。
 
 本規格的設計來源是支援頁設計說明與[負責人核可的可點原型](https://claude.ai/artifact/Gxdp3VnhhfjVhdUC6tDctw)（#965、#968）。負責人的裁定與確認標「負責人」；協調者暫定的項目標 SUP-D1～D5（[待釐清](#待釐清)），**不是負責人裁定**，負責人可推翻。「使用單位」指付費部署這套系統的公司，不用「業主」，原因見 [04-glossary.md](../../intents/04-glossary.md)。
 
@@ -27,7 +27,7 @@
 - 登入後頁首的使用單位 Logo 與名稱、頁面標題、PWA `short_name`／`theme_color`：後續 issue（見[計畫](plan.md#延後)）。
 - `support.links[]`、`login.welcome_text`、預設時區單一來源、SVG Logo、主色預設色盤、啟動時把設定注入 `index.html`、時效公告：後續 issue（見計畫）。
 - 登入頁色線與密碼顯示鈕、找不到頁面的「需要協助？」、問題分流晶片與雙欄對照表、bigram 搜尋、詞彙代換、`specs` 反向 CI、nginx `limit_req`／`X-Robots-Tag`：後續批次。
-- 系統內回報頁與現場代號進回報信：#964；忘記密碼後端與 token 流程：由 authentication AUT-R57～R58／R64（#966）負責，本規格負責支援入口與說明。
+- 忘記密碼後端與 token 流程：由 authentication AUT-R57～R58／R64（#966）負責，本規格負責支援入口與說明。
 - 報告用公司資料與公司 Logo：維持資料庫，見 `domain-model` DOM-R80～DOM-R82 與 [KD-73](../../intents/03-decisions-and-stack.md#kd-73)。
 - 報告、信件與 PDF 使用的 Logo：只用資料庫的公司 Logo，不用部署 Logo（SUP-R37）。
 - `compose.yaml`、`.env.example`、`check-compose-config.py` 與安裝說明的細節：屬 `pilot-install`（DPL-R10～DPL-R12）。
@@ -38,7 +38,7 @@
 
 - 現場人員忘記密碼，在登入頁按「需要協助？」，不登入就看到使用單位的窗口電話，一點就撥出去。
 - 內業人員不知道某頁怎麼用，從帳號選單進支援頁，在搜尋框輸入關鍵字，讀到對應的手冊頁。
-- 使用者遇到畫面錯誤，在支援頁用郵件 App 寫信給開發商；沒有郵件 App 時，改複製信箱與系統資訊，貼進網頁信箱。
+- 使用者遇到畫面錯誤，在支援頁填寫回報並附圖；無法代寄時複製內容自行寄信。
 - 部署人員為新的使用單位複製範例設定檔、填入名稱、Logo 與窗口，先執行部署前檢查，再重啟；登入頁立刻換成該使用單位的樣貌，頁尾仍是 InspectFlow 與 SPEKO。
 - 必須改密碼的新帳號在 `/settings` 被鎖住時，仍能開啟支援頁問人。
 
@@ -51,8 +51,8 @@
 | 編號 | 需求 | 強度 | 依據 |
 |---|---|---|---|
 | SUP-R01 | 下列路由**必須**不需登入即可開啟，且支援以 `INSPECTFLOW_BASE_PATH` 子路徑部署：`/support`（錨點 `#contact`、`#help`、`#report`）、`/support/manual`、`/support/manual/:slug`、`/support/faq`、`/support/faq/:id`。前端連結**必須**用 Router 的 `Link`（basename 已處理子路徑）；前端 `ROUTES` 登記為公開，並納入路由掃描清單與前後端存取清單。後端沿用既有 SPA fallback，不新增頁面路由。 | 必須 | 負責人裁定（[#965：支援頁不需登入](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516088134)）、負責人追加（[#965：支援頁三區塊](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516259948)）；DPL-R09 |
-| SUP-R02 | 支援路由**必須**用「可選登入」外殼（`OptionalSession`），不得用 `RequireAuth`：未登入不導向 `/login`，`setup_required` 為 `true` 時不導向 `/setup`，目前使用者的 `must_change_password` 為 `true` 時不導向 `/settings`；外殼辨識身分只沿用既有的 `GET /api/v1/auth/me`（需登入端點，不在 `PUBLIC_ROUTES`；訪客回 401 是預期結果）；這是支援頁**唯一**允許的非公開端點呼叫，回應只用來推導能力旗標與外框，**不得**顯示在支援頁內容、**不得**寫入回報信、**不得**傳給公開內容元件。查目前使用者時任何失敗（401、網路錯誤、5xx）一律當訪客，不導頁、不顯示錯誤。已登入與未登入的差異只有外框與預設值（頁首、返回目標、手冊預選身分、系統管理員多一行連結），只由 `/auth/me` 的能力旗標推導，除 `/auth/me` 外**不得**新增 API 呼叫；內容、公開端點與回報區完全相同。 | 必須 | 負責人裁定（[#965：支援頁不需登入](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516088134)）；AUT-R29、AUT-R33、AUT-R38 |
-| SUP-R03 | 支援頁、手冊、Q&A 與它們呼叫的公開端點**不得**含或回傳任何專案、公司（資料庫）或使用者資料；外殼為辨識身分而呼叫的 `/auth/me` 是唯一例外（SUP-R02），其回應只供外殼使用，不進入頁面內容與回報信；回報信的系統資訊只帶版本、頁面（路由樣板）、網站、UTC 時間四項。 | 必須 | 負責人裁定（[#965：支援頁不需登入](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516088134)）（支援頁不得含任何專案或公司資料）；[PR-14](../../intents/02-principles.md#pr-14) |
+| SUP-R02 | 支援路由必須用可選登入外殼；開頁僅沿用 `/auth/me` 推導外框與能力，不得新增非公開 API。唯一可傳入回報表單的帳號值是信箱預填，可修改，不帶姓名或公司。開頁不新增 API 的限制不含使用者按下送出；公開回報端點不讀登入狀態。 | 必須 | 負責人指示，[#964](https://github.com/speko-tw/inspect-flow/issues/964) |
+| SUP-R03 | 公開支援資訊不得含資料庫專案、公司與使用者資料。回報只接受使用者自填描述、回信信箱、代收姓名及自選圖片；系統資訊為頁面路由樣板、可信網站、伺服器版本與 commit、收到當下 UTC、裝置及瀏覽器主要版本、非公開現場代號、回報編號。 | 必須 | 負責人指示，[#964](https://github.com/speko-tw/inspect-flow/issues/964) |
 | SUP-R04 | 入口**必須**有：（1）帳號選單依序為「設定」「支援」「登出」，必須改密碼的鎖定狀態下選單仍在、也要有「支援」；（2）登入頁與首次設定頁的「需要協助？」（SUP-R13、SUP-R15）；（3）頁尾**不得**有回報或支援連結（UDS-R21、#963）。找不到頁面的入口是後續批次。 | 必須 | 負責人裁定（[#965：支援頁不需登入](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516088134)）；負責人追加（[#965：支援頁三區塊](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516259948)）；[負責人指示（#963：頁尾移除回報、入口改到支援頁）](https://github.com/speko-tw/inspect-flow/issues/963#issuecomment-7516006080) |
 | SUP-R05 | 從各入口進支援頁時，以 `location.state.from` 傳來源頁，**只存 pathname**（不含 query、hash）。回報信的「頁面」把它轉為路由樣板（例如 `/tasks`、`/projects/:projectId`，不含實際 ID）：從登入頁、首次設定頁來是 `/login`、`/setup`，直接開啟沒有來源時寫 `/support`，對不到路由寫「未對應頁面」。支援頁左上返回：已登入回來源頁，未登入回登入頁。 | 必須 | UDS-R21（路由樣板規則）；[PR-14](../../intents/02-principles.md#pr-14)（不外洩 ID 與個資）；來源頁規則為專案設計所定，核可原型已呈現 |
 
@@ -60,12 +60,12 @@
 
 | 編號 | 需求 | 強度 | 依據 |
 |---|---|---|---|
-| SUP-R06 | 支援頁由上到下**必須**是三個區塊：① 先找你們公司的窗口、② 自己找答案、③ 回報問題給開發商。③ 最前面放一句分流：「帳號、密碼、權限、不知道怎麼操作，請先找上面 ① 的窗口；畫面錯誤、系統壞了，才回報給開發商。」寄信工具不因分流而隱藏。頁面底部另有未編號的「開源授權」區（SUP-R44），不算這三個區塊。 | 必須 | 負責人追加（[#965：支援頁三區塊](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516259948)）；核可原型 |
+| SUP-R06 | 支援頁依序保留 `#contact`、`#help`、`#report` 三區塊及開源授權。頁首用「登不進去、忘記密碼、看不到功能」「不知道怎麼操作」「畫面出錯、系統壞了、傳不上去」三個分流按鈕，捲到對應區並聚焦。區塊①②內容不變。 | 必須 | 負責人指示，[#964](https://github.com/speko-tw/inspect-flow/issues/964) |
 | SUP-R07 | 區塊 ① 每位窗口一張卡，**必須**呈現職稱（或名稱）、`scope`（可以問什麼）、電話（有 `tel` 時為 `tel:` 撥號按鈕，沒有時只顯示 `phone`）、Email（`mailto:` 連結加「複製」按鈕）、服務時間與備註。桌機 2 欄、手機 1 欄，格線最小欄寬 `min(100%, 240px)`，長字串可換行。結尾小字：聯絡資料有誤或不通時，請用下方 ③ 通知開發商；一般窗口區**不得**放技術指令。已登入的系統管理員多一行連到〈維護支援窗口資料〉的連結，**只在該手冊頁存在時顯示**。 | 必須；應（欄寬、換行） | 負責人追加（[#965：支援頁三區塊](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516259948)）；負責人裁定（[#965：部署時從設定檔讀取](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516299096)）；核可原型 |
 | SUP-R08 | 沒有窗口資料（通用模式或 `contacts` 為空）時，區塊 ① **必須**顯示虛線框「你們公司尚未提供支援窗口資料。請先問你的主管或系統管理員。如果是系統本身的錯誤，可以直接回報給開發商。」並就地附「回報系統問題」按鈕（跳到 ③）；系統管理員另附連到〈維護支援窗口資料〉的連結（頁面存在時）。畫面**不得**出現設定檔、環境變數等字眼。端點逾時、5xx 或回應格式不符時，區塊內顯示「暫時無法載入聯絡窗口資料」與緊鄰的「重試」按鈕；② ③ **不得**依賴這支 API。 | 必須 | 負責人追加（[#965：支援頁三區塊](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516259948)）；負責人裁定（[#965：部署時從設定檔讀取](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516299096)）；核可原型 |
 | SUP-R09 | 區塊 ② **必須**有搜尋框與兩張入口卡「操作手冊」「常見問題 Q&A」。已知來源頁時**應**顯示「看這一頁的說明」，對應表來自手冊 front matter 的 `route`；未登入從登入頁來時顯示「看『登入與第一次改密碼』」。 | 必須；應（提示） | 負責人裁定（[#965：支援頁不需登入](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516088134)）（手冊連結放在支援頁）；核可原型 |
-| SUP-R10 | 區塊 ③ 寄信工具**必須**有：方法一「用郵件 App 寫信」（主要按鈕 48px，按鈕下常駐「沒有郵件 App？直接跳到手動寄信」，跳轉時焦點移到方法二）；按下後就地顯示「正在嘗試開啟郵件 App，信件尚未寄出」，約 1.2 秒後頁面仍在前景則升級為「沒有跳出郵件 App 嗎？…改用方法二」，文案**不得**說「失敗了」（偵測不可靠）。簡版信件預覽完整顯示收件者、主旨、【問題描述】提示與系統資訊，「時間」每秒更新並說明按下按鈕那一刻才寫入。方法二（手動寄信）永遠可見：複製信箱、複製主旨、複製系統資訊、複製整封範本，各列就地顯示「已複製」；列下方提醒「寄出前請記得：把主旨裡的括號提示改成一句話，並寫下你在做什麼、預期如何、實際發生什麼」。複製失敗時自動反白並提示「無法自動複製，請長按上方文字手動選取」，**不**做 `execCommand` 備援。「複製系統資訊」與信件內文的系統資訊**必須**逐字相同（同一個函式產生）。 | 必須；應（1.2 秒升級提示） | 負責人追加（[#965：支援頁三區塊](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516259948)）（問題回報目前用寄信、沿用既有樣板）；核可原型；SUP-D5 |
-| SUP-R11 | 回報信格式（自 UDS-R21 接手；兩處不一致時以本條為準）：收件者 `support@speko.tw` 為單一常數，**不得**放進部署設定檔；連結是真的 `mailto:`（不加 `target`）。主旨 `[InspectFlow] （請輸入問題主旨）`（全形括號）；內文先是「【問題描述】發生了什麼事？當時在做什麼操作？」與「（可另外附上畫面截圖）」兩行提示，接兩個空行，再接分隔線 `----------` 與「系統資訊（自動帶入，請保留，方便我們查問題）」：版本（含 commit）、頁面（SUP-R05）、網站、時間（UTC）。「網站」是網域加部署子路徑（`INSPECTFLOW_BASE_PATH`，例如 `example.test/inspect-flow`，不加結尾斜線；未設子路徑時只有網域）。時間是 ISO 8601 UTC、精確到秒，在使用者點擊、聚焦或指標按下當下才組入。內容一律 `encodeURIComponent`（不得出現 `+`），換行為 `%0D%0A`，整條連結**必須**不超過 1500 字元，超長時沿用 `reportProblem.ts` 的降級規則。**不得**含實際 ID、query、hash、帳號、姓名、email、照片或 token。 | 必須 | [負責人裁定（#948）](https://github.com/speko-tw/inspect-flow/issues/948#issuecomment-7489377854)；[負責人指示（#952：預填提示）](https://github.com/speko-tw/inspect-flow/issues/952)；[負責人指示（#963：網站欄帶子路徑）](https://github.com/speko-tw/inspect-flow/issues/963#issuecomment-7515731411)；UDS-R21；[PR-14](../../intents/02-principles.md#pr-14) |
+| SUP-R10 | 回報只問三件事：固定問題類型、描述（2000 字）及必填回信信箱（254 字）。選帳號／操作類問題先引導窗口，仍可繼續。可選窗口代收並必填姓名（100 字）；窗口讀不到仍可填信箱。就地提供常見網域拼字建議。送出前可展開查看系統資訊，版本與時間標示送出時記錄，現場代號只顯示「由系統附上」。送出使用共用 Form，擋重複與輸入法 Enter，等圖片處理完成。告知預設「信箱只用來回覆這次回報，由開發商支援人員查看」，待負責人確認。 | 必須 | 負責人指示，[#964](https://github.com/speko-tw/inspect-flow/issues/964) |
+| SUP-R11 | 公開 `POST /api/v1/support/reports` 用 multipart，固定收件者 `support@speko.tw`，請求與部署都不能改。多餘欄位回 422。使用者信箱為單一 Reply-To，取代部署值，不寄確認或副本。主旨 `[InspectFlow][<現場代號>] <問題類型>｜<回報編號>`，未設代號時省略。內文描述在先，其次自填未驗證的回信資訊及系統資訊；HTML 跳脫且保留換行。頁面樣板上限 200 字，各段英數、底線、連字號或冒號參數，拒絕 UUID、純數字、query 與 hash，不合法改為「未對應頁面」。網站只取 PUBLIC_BASE_URL 去 scheme／尾斜線，不信 Host。允許使用者自行選擇 PNG／JPEG 圖片，不自動截圖。 | 必須 | 負責人指示，[#964](https://github.com/speko-tw/inspect-flow/issues/964) |
 | SUP-R12 | 前端**必須**把部署設定檔與手冊內容當不可信輸入：`tel:`、`mailto:` 的 href 只由通過驗證的值組成並用 `encodeURIComponent`；其餘欄位一律純文字渲染，**不得**用 `dangerouslySetInnerHTML`；任何連結的 href scheme 只允許 `http`、`https`、`mailto`、`tel` 與站內路由。 | 必須 | [PR-14](../../intents/02-principles.md#pr-14)；專家設計（非負責人裁定） |
 
 ### 登入頁、首次設定頁與使用單位識別
@@ -115,7 +115,7 @@
 | SUP-R40 | 設定檔與 Logo 以同一個目錄唯讀掛載，只掛給提供 HTTP 的服務；compose、`.env.example`、`check-compose-config.py` 與安裝說明的需求寫在 `pilot-install` 的 DPL-R10～DPL-R12，本規格不重複。 | 必須 | 負責人裁定（[#965：部署時從設定檔讀取](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516299096)）；DPL-R10～DPL-R12 |
 | SUP-R41 | 設定檔修改後**必須**重啟才生效，**不做**熱載入。流程為：改檔、部署前檢查、重啟、看日誌摘要、開登入頁與支援頁核對（淺色與深色主題各一次）。日誌記載入摘要，**不得**記錄聯絡內容。設定檔變更由部署單位的變更管理負責（建議放維運 repo 並以 PR 審查），應用層沒有稽核。回滾映像時**應**連設定檔一起換回對應版本。部署文件**應**提醒窗口欄位填職稱與共用信箱或總機，不要填個人手機與私人信箱。 | 必須；應（回滾、提醒） | 專家設計；[PR-14](../../intents/02-principles.md#pr-14) |
 | SUP-R42 | 以三份固定的測試設定（空、最小、完整）載入同一份程式，**必須**得到三種不同的登入頁、首次設定頁與支援頁外觀，且三種情況下 SPEKO 頁尾都存在、符合 UDS-R22。 | 必須 | [KD-77](../../intents/03-decisions-and-stack.md#kd-77)（同一映像檔多使用單位）；專家設計 |
-| SUP-R43 | 支援頁、手冊與登入頁新增元素在 360px **必須**單欄；獨立操作元件（按鈕、晶片、複製、撥打、摺疊標題、麵包屑與目錄連結）**應**至少 44×44px（行內文字連結不在此限）；放大 200%（等效 180 CSS px）**必須**不橫向溢出；淺色與深色只用既有語意 token，不新增色彩語言。複製與寄信結果**必須**用 `role=status`、搜尋結果 `aria-live=polite`，**不得**用 alert、confirm、toast，也不用 sticky 或 fixed；唯一例外是手冊桌機（≥60rem）左右目錄可用 sticky，頂端留白使用既有間距 token（頁首若固定須加其高度），高度不超過視窗扣除頂端留白，超高內容在目錄內捲動。手機仍為摺疊目錄，不使用 sticky。 | 必須；應（44px） | [PR-19](../../intents/02-principles.md#pr-19)；UDS-R11、UDS-R12；專家設計；[#1046 內文〈負責人指示（2026-12-13）〉](https://github.com/speko-tw/inspect-flow/issues/1046) |
+| SUP-R43 | 支援頁採既有語意 token；360px 單欄、觸控至少 44px、200% 無整頁橫向溢出。結果用常駐 role=status，成功收據及送出失敗聚焦結果，欄位錯誤依 UDS-R18。手機主要操作沿用共用 BottomBar；手冊桌機 sticky 目錄維持 SUP-R45。不得用 alert、confirm 或 toast 代替就地結果。 | 必須 | 負責人指示，[#964](https://github.com/speko-tw/inspect-flow/issues/964) |
 | SUP-R44 | 支援頁最底部（回報區之後）**必須**有未編號的「開源授權」區，不算 SUP-R06 的三個區塊。清單涵蓋前端 npm 與後端 Python 的**執行期**套件（不含開發工具），每筆有套件名、版本、授權類型、專案網址（有且為 https 才顯示）與授權全文。清單**必須**由 `scripts/licenses.py` 從 `package-lock.json`、`uv.lock` 與已安裝套件的資料產生並提交，**不得**手寫；產生不出授權類型或授權全文的套件**必須**讓產生失敗。套件 metadata 沒有的聲明（LGPL 要求隨附的 GPL 全文與使用聲明、wheel 內打包的原生函式庫授權）放在手維護的 `scripts/licenses-extra.json`，產生時疊到對應套件，`make check` 一併驗證。`make check` **必須**在鎖定檔與清單的套件集合不一致時失敗，並提示執行 `make licenses`。畫面**應**預設收合、展開才載入清單（獨立 chunk），可依來源與關鍵字篩選，每個套件的授權全文再各自預設收合；全文與所有欄位一律純文字（SUP-R12）；載入中、失敗（附「重新載入」）、沒有資料與沒有符合的套件，用共用 `EmptyState` 分開說明。映像內的系統套件（Debian 基底、LibreOffice、Noto CJK 字型）不在本條範圍，另案處理。 | 必須；應（畫面行為） | 負責人指示（[#994](https://github.com/speko-tw/inspect-flow/issues/994)，2026-12-09）；MIT 等授權要求保留授權聲明；SUP-R12、SUP-R43 |
 | SUP-R45 | 手冊與 Q&A 文章右側本頁目錄**必須**以 IntersectionObserver 追蹤目前閱讀的段落，以 `aria-current="location"` 與既有選中樣式標示，任一時間至多一項；段落標題離開視窗後仍保留標示。捲到底時，**必須**標示最後一個標題在視窗內的段落。點擊目錄連結後焦點移至對應標題，保留預設錨點捲動，`prefers-reduced-motion` 時不得平滑捲動。 | 必須 | [#1046 內文〈負責人指示（2026-12-13）〉](https://github.com/speko-tw/inspect-flow/issues/1046) |
 
@@ -153,7 +153,7 @@
 | `schema_version` | 整數，目前 1 | 是 | 否 | 版本管理 |
 | `identity.display_name` | ≤ 40 字 | 否 | 是 | 使用單位顯示名稱，僅顯示用（SUP-R18） |
 | `identity.environment_label` | ≤ 20 字 | 否 | 是 | 非正式環境的文字徽章（SUP-R19）；正式環境不填 |
-| `identity.site_code` | `[A-Za-z0-9._-]`、≤ 32 | 否 | **否** | 第一批只解析驗證；#964 要用時再加進白名單 |
+| `identity.site_code` | `[A-Za-z0-9._-]`、≤ 32 | 否 | **否** | 由伺服器組回報信時讀取，維持不公開 |
 | `branding.logo` | 檔名（SUP-R34） | 否 | 是（`light`：`version`、寬、高；另回 `alt`） | 淺色主題 Logo |
 | `branding.logo_dark` | 檔名 | 否 | 是（`dark`：`version`、寬、高，沒有時為 `null`） | 深色主題 Logo |
 | `branding.logo_alt` | ≤ 80 字 | 否 | 是（`alt`） | Logo 替代文字，沒填用 `display_name` |
@@ -180,7 +180,7 @@ schema_version = 1
 [identity]
 display_name = "示範公司"            # 顯示在登入頁與支援頁，最多 40 字
 # environment_label = "試用環境"     # 選填；非正式環境才填，正式環境請不要填
-site_code = "DEMO-01"               # 選填；現場代號，之後回報信會用到
+site_code = "DEMO-01"               # 選填；現場代號，由伺服器加入回報信
 
 [branding]
 logo = "logo.png"                   # 選填；PNG／WebP／JPEG，放在這個資料夾
@@ -247,14 +247,14 @@ dry-run／on 即使沒有 TOML 仍由執行期模式回 true；沒有 environmen
 | 編號 | Given | When | Then | 對應需求 |
 |---|---|---|---|---|
 | SUP-AC01 | 已設定與未設定 `INSPECTFLOW_BASE_PATH` 兩種部署；未登入 | 開啟 `/support`、`/support/manual`、`/support/manual/<slug>`、`/support/faq`、`/support/faq/<id>`，並在各頁重新整理 | 都顯示頁面，不導向 `/login`；`routes.test` 的掃描清單含這些路由；SPA fallback 在子路徑下可用 | SUP-R01 |
-| SUP-AC02 | 三個情境：`setup_required` 為 `true` 的未登入訪客；`must_change_password` 為 `true` 的帳號；目前使用者 API 依序回 401、網路錯誤、5xx | 各開啟 `/support` | 都能顯示支援頁，不被導向 `/setup`、`/settings`、`/login`，沒有錯誤訊息；已登入時請求清單除 `/auth/me` 外沒有新增的 API 呼叫，頁首、返回目標與系統管理員連結依能力旗標變化，其餘內容與未登入相同 | SUP-R02 |
-| SUP-AC03 | 資料庫有專案、公司與使用者；未登入 | 開啟支援頁與手冊並檢視所有網路請求與畫面 | 請求只有公開端點、靜態資源與外殼的 `GET /api/v1/auth/me`（未登入回 401、頁面不顯示錯誤）；公開端點的回應與支援頁內容沒有專案、公司、使用者資料，`/auth/me` 的回應內容沒有出現在畫面與回報信；信件系統資訊只有版本、頁面、網站、UTC 時間 | SUP-R03 |
+| SUP-AC02 | 三個情境：`setup_required` 為 `true` 的未登入訪客；`must_change_password` 為 `true` 的帳號；目前使用者 API 依序回 401、網路錯誤、5xx | 各開啟 `/support` | 都能顯示支援頁，不被導向 `/setup`、`/settings`、`/login`，沒有錯誤訊息；開頁時除 `/auth/me` 外沒有新增的非公開 API 呼叫（不含使用者送出回報），頁首、返回目標與系統管理員連結依能力旗標變化，其餘內容與未登入相同 | SUP-R02 |
+| SUP-AC03 | 公開回報及三種郵件模式 | 表單與真瀏覽器操作 | 三顆分流按鈕保留來源，捲動並移焦，三區錨點與登入頁入口可用。 | SUP-R10、SUP-R11、SUP-R43、SUP-R49 |
 | SUP-AC04 | 一般、必須改密碼的鎖定狀態、系統管理員三種已登入帳號，另有未登入的登入頁與首次設定頁 | 開啟帳號選單；從 `/tasks?x=1#h` 與 `/projects/<實際 ID>` 進支援頁；讀取頁尾 | 選單依序為「設定」「支援」「登出」，鎖定狀態也有「支援」；`from` 只含 pathname，信件「頁面」為路由樣板（`/tasks`、`/projects/:projectId`）、登入頁來是 `/login`、直接開啟是 `/support`、對不到路由是「未對應頁面」；頁尾沒有回報或支援連結；返回目標已登入回來源頁、未登入回登入頁 | SUP-R04、SUP-R05 |
 | SUP-AC05 | 設定兩位窗口（一位有 `tel`、一位沒有）；1280 與 360 寬 | 開啟支援頁，並放大 200% | 三區塊依序為 ①②③；窗口卡呈現各欄位，有 `tel` 才有撥號按鈕、`mailto:` 與「複製」可用；桌機 2 欄、手機 1 欄；無橫向溢出；結尾小字存在、沒有技術指令；系統管理員連結只在對應手冊頁存在時顯示；③ 最前面有分流句 | SUP-R06、SUP-R07 |
 | SUP-AC06 | 通用模式（無設定檔）、profile 端點回 500、逾時、格式不符各一次 | 開啟支援頁；按「重試」 | 通用模式顯示指定空狀態文案與「回報系統問題」（點了跳到 ③），畫面無「設定檔」「環境變數」字眼；失敗時區塊內顯示「暫時無法載入聯絡窗口資料」與「重試」，重試成功後顯示窗口；② ③ 在 API 失敗時仍可用 | SUP-R08 |
 | SUP-AC07 | 手冊有 `route` 對應的頁面；來源頁為該路由，另有從登入頁來的未登入情境 | 開啟支援頁區塊 ② | 有搜尋框與兩張入口卡；已知來源頁時顯示「看這一頁的說明」並連到對應頁，從登入頁來顯示「看『登入與第一次改密碼』」 | SUP-R09 |
-| SUP-AC08 | 郵件 App 可用與不可用（頁面始終在前景）兩種情境 | 按方法一；按方法二各複製鈕；模擬剪貼簿失敗 | 按下後就地顯示「信件尚未寄出」，約 1.2 秒仍在前景升級為方法二提示且不寫「失敗了」；常駐跳轉連結把焦點移到方法二；預覽完整顯示收件者、主旨、提示與系統資訊，「時間」每秒更新；四個複製鈕各就地顯示「已複製」（`role=status`）；剪貼簿失敗時自動反白並顯示手動選取提示；「複製系統資訊」與信件內文系統資訊逐字相同 | SUP-R10 |
-| SUP-AC09 | 有、無部署子路徑兩種部署；來源頁帶 query、hash 與實際 ID | 取得 `mailto:` 連結與預覽內容；超長內容 | 收件者、主旨、兩行提示、分隔線、系統資訊標題、欄位名稱（含「時間（UTC）」）與 SUP-R11 的規定逐字相符；「網站」有子路徑時為網域加子路徑、無則只有網域；「頁面」為來源頁路由樣板；時間為點擊當下的 UTC 秒；編碼無 `+`、換行為 `%0D%0A`、長度 ≤ 1500、超長降級；不含實際 ID、query、hash 與個資；收件者不來自設定檔 | SUP-R11 |
+| SUP-AC08 | 公開回報及三種郵件模式 | 表單與真瀏覽器操作 | 公開回報成功顯示已收到、可複製編號、回信地址、窗口電話入口；改信箱重送沿用同編號；另一件建立新編號。不得宣稱已寄達。 | SUP-R10、SUP-R11、SUP-R43、SUP-R49 |
+| SUP-AC09 | 公開回報及三種郵件模式 | 表單與真瀏覽器操作 | off、dry-run、429、網路／逾時／5xx 保留全部文字與圖片，提供複製固定信箱及整份回報，提醒自行附圖；不顯示已送出。無 mailto 啟動與信件預覽。 | SUP-R10、SUP-R11、SUP-R43、SUP-R49 |
 | SUP-AC10 | 設定檔窗口欄位與手冊內容含 `javascript:`、`<script>`、帶特殊字元的 `tel` 與 `email` | 渲染支援頁與手冊 | 不產生非白名單 scheme 的連結；HTML 字串以純文字顯示；`tel:`、`mailto:` 的 href 經 `encodeURIComponent`；原始碼靜態掃描沒有 `dangerouslySetInnerHTML` | SUP-R12 |
 | SUP-AC11 | off／dry-run／on 及 profile 缺漏／失敗；登入替身回 401／503／網路錯誤／空白欄位 | 檢查求助列、旗標及各種送出結果 | 登入頁僅有「忘記密碼？」與「需要協助？」；true 連 `/forgot-password`，false、缺漏或失敗連 `/support#contact`；需要協助連 `/support` 並帶 from=/login；登入頁不顯示 dry-run 郵件提示；401 只顯示 AUT-R06 通用訊息，503／網路錯誤各顯示簡短狀態訊息，錯誤框無求助文字或連結；空白欄位錯誤不加連結。重設要求頁依模式顯示固定正式／模擬回應，不洩漏帳號資格或限流 | SUP-R13、SUP-R14、SUP-R16、SUP-R33；AUT-R06、AUT-R29 |
 | SUP-AC12 | profile 端點失敗、逾時；登入與首次設定流程；建置後的拆包檢查 | 載入登入頁與首次設定頁並登入 | 兩頁維持通用版、無載入錯誤訊息，忘記密碼旗標失敗預設 false，登入與首次設定照常；`LoginPage`、`SetupPage` 沒有 import 支援頁本體；`check:split` 通過，支援與手冊是獨立 lazy chunk | SUP-R14 |
@@ -281,7 +281,7 @@ dry-run／on 即使沒有 TOML 仍由執行期模式回 true；沒有 environmen
 | SUP-AC33 | `deploy/inspectflow.toml.example`；CI | 在 CI 載入並驗證範例檔；掃描範例檔內容 | 範例檔全數通過驗證且沒有警告；只含示範資料（示範公司、`example.test`、`0000` 電話），沒有真實公司名或網域；頂端警語四項俱全 | SUP-R39 |
 | SUP-AC34 | `compose.yaml`、`.env.example`、安裝說明 | 執行 `scripts/check-compose-config.py` 並檢視安裝說明 | 符合 DPL-AC11～DPL-AC13 | SUP-R40 |
 | SUP-AC35 | 已啟動的服務；修改設定檔；日誌擷取 | 不重啟讀 profile；重啟後再讀；檢視日誌與部署文件 | 重啟前 profile 不變、重啟後生效；日誌有載入摘要、沒有聯絡內容；文件列出改檔、檢查、重啟、核對流程、回滾連同設定檔、隱私提醒 | SUP-R41 |
-| SUP-AC36 | 支援頁、手冊與登入頁；1280 與 360 寬 × 淺色與深色；放大 200% | 逐頁檢視；以輔助科技與鍵盤操作；複製與寄信 | 360 單欄；獨立操作元件 ≥ 44×44px；無橫向溢出；複製與寄信結果為 `role=status`、搜尋結果 `aria-live=polite`；沒有 alert、confirm、toast、fixed；sticky 僅允許手冊桌機（≥60rem）兩側目錄（依 #1046 內文〈負責人指示（2026-12-13）〉），手機與放大後單欄不使用 sticky；只用既有語意 token；保存真瀏覽器截圖 | SUP-R43 |
+| SUP-AC36 | 公開回報及三種郵件模式 | 表單與真瀏覽器操作 | 1280／1440、375／360、淺深、長資料、零筆／大量窗口、200% 無整頁橫向溢出；鍵盤送出、IME、防重複、role=status 焦點與圖片處理中狀態可用。 | SUP-R10、SUP-R11、SUP-R43、SUP-R49 |
 
 | SUP-AC37 | 建置後的清單與鎖定檔；一份故意與鎖定檔不一致的清單（多一筆、少一筆、版本不符）；清單被竄改成含 `javascript:` 網址與 `<script>` 字串；1280 與 360 寬 × 淺色與深色 | 開啟支援頁、展開「開源授權」、搜尋與篩選、展開一個套件的全文（含 psycopg）；執行 `make check-licenses` | 區塊在回報區之後、未編號，預設收合且展開前沒有載入清單；展開後顯示套件數、授權類型統計與每筆的名稱、版本、授權類型；搜尋與來源篩選有效，沒有結果顯示指定提示，載入失敗有「重新載入」；全文預設收合、純文字顯示；psycopg 與 psycopg-binary 的全文含 GPL-3.0 與補充聲明；非 https 網址不成為連結；不一致的清單讓檢查失敗並指出套件；360 單欄、操作元件 ≥ 44×44px、無橫向溢出；保存真瀏覽器截圖 | SUP-R44 |
 | SUP-AC38 | 設定兩位窗口（一位有 `tel`、一位沒有）、有 Logo 與名稱；已登入但沒有任何可用頁面的帳號 | 開啟 `/welcome`；點「聯絡公司窗口」 | 顯示識別區（Logo 的 `alt=""`；名稱在上、「InspectFlow 工程查核系統」小字在下，垂直堆疊）、標題、狀態、兩步（第 2 步指向公司窗口、沒有「窗口尚未設定」）與資源連結；窗口卡呈現兩位窗口的各欄位，有 `tel` 才有撥號連結，信箱為 `mailto:`；焦點移到窗口卡（已在畫面內時不捲動）；請求只有公開 profile 端點，不讀專案或公司資料 | SUP-R46、SUP-R47 |
@@ -323,3 +323,13 @@ dry-run／on 即使沒有 TOML 仍由執行期模式回 true；沒有 environmen
 
 
 - 規格澄清（#1302，v0.8.0）：手冊與 Q&A 隨新詞庫改稱（任務→查驗單）；Q&A `category` 的「現場任務」改為「現場查驗單」，第一批手冊「任務清單」改為「查驗單清單」；front matter 與內容檔的實際改名、教學頁與 DEMO 資料隨程式 PR 同步（SHT 計畫 T40，SUP-R26） — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)
+
+### 系統內回報與防濫用（#964）
+
+| 編號 | 需求 | 強度 | 依據 |
+|---|---|---|---|
+| SUP-R49 | 回報內容只在 on 暫存於專用表；圖片重編碼後以 ZIP 存在專用 Storage，資料庫只存 UUID 與大小，文字在專用表，不放 mail_deliveries。全域 gate 交易鎖序列化配額、去重與容量。成功／取消同交易刪內容與圖片引用，提交後刪除實體檔；持 gate 的啟動／請求／worker 清理補刪孤兒；失敗 24 小時內遞增重試、最長保留 72 小時，啟動（含 off）及每次新請求也清理。mail-reset 清空內容與收據。每 IP 每小時 10、全站每日 50，dry-run 計額、不存內容；IPv6 /64，無 IP 共用桶，Retry-After 為實際時窗剩餘秒。相同內容（含信箱與附圖）10 分鐘去重；改信箱重送憑短期不透明憑證沿用編號。文字合計 16 KiB，串流累積前即檢查，整請求限制為圖片上限加 256 KiB；型別與長度白名單，拒絕控制及雙向字元。圖片無張數限制，預設總計 15 MiB、像素上限 2000 萬、長邊縮至 1600，驗實際格式並移除中繼資料；待寄圖片全站預設 150 MiB。專用目錄由 INSPECTFLOW_SUPPORT_STORAGE_ROOT 設定，預設 SQLite 資料庫同層的 support-reports；PostgreSQL 部署預設 /data/support-reports（無 /data 時為 backend/data），應明確掛載持久卷。限制由 SUPPORT_IMAGE_BYTES、SUPPORT_PENDING_BYTES、SUPPORT_IP_PER_HOUR、SUPPORT_GLOBAL_PER_DAY 部署環境設定。組信錯誤轉失敗不重試；不可留下 sending。日誌與 422 不得含內容或 SQL parameters。 | 必須 | [#964 負責人指示](https://github.com/speko-tw/inspect-flow/issues/964)；PDP-R40～R42 |
+
+- 佈署待確認：告知文字；寄件主機單封至少 25 MB（15 MiB 圖片含 MIME 增量）；代理預設 32 MB，調整時必須大於應用上限。正式環境收信與垃圾信驗證另由部署端進行。
+- API 受理回 202：`{number, status: queued|simulated, retry}`；off 回 503 mail.disabled；限額回 429；非法輸入回安全化 422；不透露 SMTP 主機或原因。retry 為短期憑證，不進日誌、信件、localStorage 或公開 profile。
+- 範圍變更（負責人指示，[#964](https://github.com/speko-tw/inspect-flow/issues/964)，2026-12-22）：「就照現在規劃就好」，同意同一 PR 落地規格與實作；採核可原型 `report-prototype.html`。告知與 SMTP 容量採預設並待部署確認。

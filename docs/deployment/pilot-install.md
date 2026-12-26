@@ -921,7 +921,7 @@ docker compose -f compose.yaml -f deploy/compose.mail-dry-run.yaml config
 1. 停 app／worker，再還原備份；保持 `MAIL_MODE=dry-run`、
    `MAIL_ENVIRONMENT=rehearsal`，不得讓正式模式先啟動。
 2. 用相同 `.env` 及 volume 執行取消指令：
-   `docker compose run --rm --no-deps app python -m app mail-reset`。
+   `docker compose run --rm --no-deps app python -m app mail-reset`。此步會清空問題回報的文字、圖片及重送收據，請確認專用暫存表為空，不能重播還原前回報。
    所有 queued／sending 舊紀錄均取消。
 3. 更換 `MAIL_GENERATION`（1～64 英數、底線或連字號；不得重用舊世代），
    例如 `restore_002`。啟動後不同世代或過舊待寄不重播。
@@ -960,3 +960,9 @@ INSPECTFLOW_MAIL_OVERDUE_WEEKDAYS=1,2,3,4,5
   仍保證每人每日最多一封。不要沿用舊世代名稱，否則不會建立柵欄。
 - 示範與演練環境強制 dry-run：只寫寄送紀錄（`status=dry-run`）與遮罩日誌，
   不連 SMTP。
+
+### 問題回報郵件（#964）
+
+新用途 `mail.support_report` 只寄固定支援信箱；部署前確認寄件主機單封至少 25 MB、告知文字經負責人確認。預設圖片合計 15 MiB、待寄圖片 150 MiB、每 IP 每小時 10 次、全站每天 50 次；可設 `INSPECTFLOW_SUPPORT_IMAGE_BYTES`、`INSPECTFLOW_SUPPORT_PENDING_BYTES`、`INSPECTFLOW_SUPPORT_IP_PER_HOUR`、`INSPECTFLOW_SUPPORT_GLOBAL_PER_DAY`，更改圖片上限需同步前端建置設定 `VITE_SUPPORT_IMAGE_BYTES` 與代理容量。代理 32 MB 必須大於請求限制。正式啟用須獨立實寄驗證收件及垃圾信，測試與演練只用替身。
+
+回報附圖存於專用 Storage 目錄：`INSPECTFLOW_SUPPORT_STORAGE_ROOT`，預設 SQLite 資料庫同層的 `support-reports`；PostgreSQL 部署預設 `/data/support-reports`（無 `/data` 時為 `backend/data`），應明確掛載持久卷。請納入持久卷；成功／取消提交後刪檔，回滾刪新檔，啟動、worker 與新回報持全域 gate 補刪孤兒。還原清理也包含此目錄。

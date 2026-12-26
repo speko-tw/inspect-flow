@@ -23,7 +23,7 @@ SUP-R13／R16、SUP-AC14 與 AUT-R58／R64 由 #966 承接；登入頁依郵件�
 | T2 | 部署 Logo：抽出共用影像解碼函式（DOM-R81 行為與測試不變）、啟動時載入重編、`GET /api/v1/deployment/logo/{variant}`、profile 的 `branding.logo` 區塊；證明公司 Logo 與部署 Logo 互不影響 | `backend/app/services/company_profile.py`（只抽函式）、`backend/app/services/logo_images.py`（新增，暫定）、`backend/app/deployment_config/`、`backend/app/api/v1/deployment.py`、`backend/tests/` | T1（同改 `deployment_config/`，所以排在後面；可並行開發，後合併者 rebase） | SUP-AC29～SUP-AC31 | #969（969b：Logo） |
 | T3 | 部署前檢查指令（含 Logo 檢查、拼字與大小寫提示、預覽、`--strict`）、範例檔與 CI 載入驗證、compose 唯讀目錄掛載、`.env.example`、`check-compose-config.py`、安裝說明與升級流程；實機驗證 `docker compose run --rm --no-deps` | `backend/app/cli/validate_deployment_config.py`（新增）、`deploy/inspectflow.toml.example`（新增）、`compose.yaml`、`deploy/.env.example`、`scripts/check-compose-config.py`、`.github/workflows/ci.yml`（只在範例檔驗證不由 pytest 涵蓋時才改）、`docs/deployment/pilot-install.md`、`docs/specs/pilot-install/` | T1、T2 | SUP-AC32～SUP-AC35、DPL-AC11～DPL-AC13 | #969（第三個 PR：部署與檢查） |
 | T4 | 前端殼層：公開路由、`OptionalSession`、帳號選單「支援」、登入頁求助列與 401／503／網路錯誤分流、首次設定頁「需要協助？」、登入頁／首次設定頁／支援頁的使用單位識別與環境標籤徽章（失敗退回通用版）、`routes.test` 與存取清單 | `frontend/src/routes.ts`、`frontend/src/App.tsx`、`frontend/src/auth/`（`OptionalSession`、`LoginPage`、`AuthLayout`）、`frontend/src/setup/`、`frontend/src/layout/AppHeader.tsx`、`frontend/src/deployment/`（profile 取用，新增，暫定）、對應測試 | 本規格；T1 的契約（可先 mock，合併前接真 API 驗證） | SUP-AC01、SUP-AC02、SUP-AC04、SUP-AC11～SUP-AC13、SUP-AC15～SUP-AC17、AUT-AC29、AUT-AC41 | #970（970a） |
-| T5 | 支援頁三區塊：窗口卡（含空狀態與失敗重試）、區塊 ② 入口與搜尋框、③ 寄信工具（方法一、方法二、簡版信件預覽、複製、一句話分流）、`buildReportMailto` 網站欄與來源頁 | `frontend/src/support/`（新增頁面與元件，暫定）、`frontend/src/reportProblem.ts`、`frontend/src/support.ts`、對應測試 | T4；T6 的手冊首頁（區塊 ② 的入口要有目的地） | SUP-AC03、SUP-AC05～SUP-AC10、SUP-AC36 | #970（970b） |
+| T5 | 支援頁三區塊：窗口卡（含空狀態與失敗重試）、區塊 ② 入口與搜尋框、③ 舊寄信工具（已由 T19 #964 的頁內表單取代）；網站欄與來源頁轉由 T19 保留安全樣板 | `frontend/src/support/`（新增頁面與元件，暫定）、`frontend/src/reportProblem.ts`、`frontend/src/support.ts`、對應測試 | T4；T6 的手冊首頁（區塊 ② 的入口要有目的地） | SUP-AC03、SUP-AC05～SUP-AC10、SUP-AC36 | #970（970b） |
 | T6 | 手冊載入機制（Markdown 加 front matter、不用 `innerHTML`、href 白名單）、建置檢查（front matter、連結、slug 唯一、draft 排除、路由對應警告）、手冊首頁、搜尋、版型元件；第一批篇章（認識系統與六個常用詞、登入與第一次改密碼、現場人員入門、任務清單）與約 6 題 Q&A（含忘記密碼） | `frontend/src/support/content/`（新增）、`frontend/src/support/manual/`（新增，暫定）、`frontend/scripts/check-manual.mjs`（新增，暫定）、`frontend/package.json`（只加 script）、`frontend/vite.config.ts`（只加正式建置排除草稿的外掛）、`Makefile`（`check-frontend` 加一行 `npm run check:manual`）、`frontend/.prettierignore`、`frontend/scripts/check-split.mjs`（手冊整包在 `SupportPage` 的既有 chunk 內，拆包檢查不需調整） | 本規格；可與 T1 並行 | SUP-AC14、SUP-AC18～SUP-AC22、SUP-AC36 | #971 |
 | T7 | 手冊批 2：A 開始使用（導覽列、個人設定與外觀、手機）；Q&A 登入與看不到功能補全 | `frontend/src/support/content/` | T6；authentication、權限模型穩定 | SUP-AC18、SUP-AC19、SUP-AC22 | #972 |
 | T8 | 手冊批 3：現場人員（B 的現場人員補全、C 任務詳情）；Q&A「現場任務」 | `frontend/src/support/content/` | T6；`field-ui` 穩定 | SUP-AC18、SUP-AC19、SUP-AC22 | #973 |
@@ -31,7 +31,7 @@ SUP-R13／R16、SUP-AC14 與 AUT-R58／R64 由 #966 承接；登入頁依郵件�
 | T10 | 手冊批 5：內業人員（B 的內業、C 的專案清單、專案詳情、範本庫）；Q&A 內業類 | `frontend/src/support/content/` | T6；`inspection-planning`、`template-system` 穩定 | SUP-AC18、SUP-AC19、SUP-AC22 | #975 |
 | T11 | 手冊批 6：現場證據與完成驗證（拍照上傳、完成驗證）；**同批補**故事式 Q&A「工地拍完照片，上傳一直失敗」（可安全確認的步驟、應提供的錯誤訊息、求助入口） | `frontend/src/support/content/` | T6；`field-evidence`、`completion-validation` **已上線** | SUP-AC18、SUP-AC19、SUP-AC22 | #976 |
 | T12 | 手冊批 7：報告與交付及 Q&A，依 #977／#1089 的 R1～R5 逐版切片；R1 選取預覽、R2 示範樣板產檔下載先交付草稿，R3 表單與重產、R4 核發生命週期、R5 樣板匯入與公司角色隨各版補齊 | `frontend/src/support/content/`、`frontend/src/support/manual/content.test.ts`、`frontend/src/support/manual/ManualPages.test.tsx`、`docs/specs/support-center/plan.md`（本項計畫調整） | T6；草稿可先合併，正式發布依賴 `report-delivery` 對應 R1～R5 切片已上線，不等待全數上線 | SUP-AC18、SUP-AC19、SUP-AC22 | #977 |
-| T13 | 手冊批 8：收尾（D 名詞與狀態；強化）；接 #964 系統內回報；現場代號是否進系統資訊（綁 #964）；忘記密碼由 #966 依 SUP-R16 實作寄信自助及未設郵件後備，手冊與畫面同步，不預告未交付功能 | `frontend/src/support/content/`、`frontend/src/support/` | T6；#964、#966 | SUP-AC18、SUP-AC19、SUP-AC22 | #978 |
+| T13 | 手冊批 8：收尾（D 名詞與狀態；強化）；系統內回報與現場代號改由 T19 #964 負責；忘記密碼由 #966 依 SUP-R16 實作寄信自助及未設郵件後備，手冊與畫面同步，不預告未交付功能 | `frontend/src/support/content/`、`frontend/src/support/` | T6；#964、#966 | SUP-AC18、SUP-AC19、SUP-AC22 | #978 |
 | T14 | 維護規則文件：發版前檢查加「手冊走查」、PR 範本加手冊勾選項、審查準則新條 | `docs/release.md`、`.github/pull_request_template.md`、`docs/review-guidelines.md` | T6 | SUP-AC23 | 待開 task |
 | T15 | 第三方開源授權：`scripts/licenses.py` 產生清單、`make licenses`／`check-licenses`（併入 `make check`）、支援頁底部的「開源授權」區（收合、展開才載入、搜尋、全文收合）；LGPL 套件的額外聲明；系統套件另案 | `scripts/licenses.py`、`scripts/licenses-extra.json`、`backend/tests/test_licenses_script.py`、`Makefile`、`frontend/.prettierignore`、`frontend/src/support/licenses/`、`frontend/src/support/SupportPage.tsx`、`frontend/src/support/SupportPage.test.tsx`、`frontend/src/support/support.css` | T5 | SUP-AC37 | #994 |
 | SUP-AC38 | `WelcomePage.test.tsx`（有窗口、tel 有無、焦點移動、只請求 profile 端點） |
@@ -89,8 +89,8 @@ SUP-R13／R16、SUP-AC14 與 AUT-R58／R64 由 #966 承接；登入頁依郵件�
 | SUP-AC05 | 支援頁元件測試；1280／360 與 200% 的真瀏覽器截圖與溢出量測 |
 | SUP-AC06 | 窗口區元件測試（空資料、500、逾時、格式不符、重試）；斷言 ② ③ 不發 profile 請求以外的依賴 |
 | SUP-AC07 | 支援頁區塊 ② 測試；手冊 `route` 對應表測試 |
-| SUP-AC08 | 寄信工具元件測試（假計時器、`document.hasFocus` 與剪貼簿替身、`role=status`）；預覽與複製內容比對 |
-| SUP-AC09 | `reportProblem.test.ts`：快照（有、無子路徑；來源頁帶 query、hash、ID；超長降級；編碼）；與 SUP-R11 的規定逐字比對 |
+| SUP-AC08 | `ReportSection.test.tsx`：三題驗證、收據焦點、代收、改信箱重送、IME、防重複、附圖與複製備援；`reportApi.test.ts`：匿名請求及逾時 |
+| SUP-AC09 | `reportProblem.test.ts`：路由樣板及子路徑；回報表單三模式與網路備援；`test_support_reports.py`：公開端點、圖片、配額、去重、worker、保留期限與還原清理 |
 | SUP-AC10 | 元件測試餵入惡意字串；靜態掃描 `dangerouslySetInnerHTML`（lint 規則或測試） |
 | SUP-AC11 | `LoginPage.test.tsx`：401／503／網路錯誤替身、空白欄位；文案掃描測試；與 AUT-AC29 並行驗證 |
 | SUP-AC12 | `LoginPage`／`SetupPage` 測試（profile 失敗）；import 圖靜態檢查；`npm run check:split` |
@@ -146,3 +146,11 @@ SUP-R13／R16、SUP-AC14 與 AUT-R58／R64 由 #966 承接；登入頁依郵件�
 - **用 `/support/info` 與 `[deployment]` 命名**：內容已超出支援窗口，且「deployment」範圍模糊；改 `deployment/profile` 與 `[identity]`、`[branding]`、`[support]`。正式發布前不做相容，成本只是改一個路由字串。
 - **手冊放資料庫或外部 wiki**：版本不一致、不走 PR 審查、離線不可看，還要新增後端與資料表；改為 repo 內 Markdown 隨版本發行。
 - **登入頁依賴支援頁元件**：登入首屏變重、被支援頁錯誤拖累；改純連結加整包 lazy-load。
+
+## T19 系統內回報（#964）
+
+- 同分支交付核可原型、SUP-R02／03／06／10／11／43／46、AC03／08／09／36 與 PDP-R40／41／AC37。
+- 獨占 support 表單、API、專用模型與一支 migration、郵件 worker 用途、mail-reset、相關測試與手冊。
+- 共用檔只加自己的 router、PUBLIC_ROUTES、模型註冊與 outbound 宣告；不改 sheets、元件與 styles.css。
+- migration 接 b0801c4a7e11；合併前要重接。
+- 驗證：輸入／圖片／限流併發、三模式、替身 worker／Reply-To／清理、SQLite／PostgreSQL、前端互動、真瀏覽器與版面量測；禁止真的外寄。

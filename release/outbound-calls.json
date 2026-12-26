@@ -64,5 +64,11 @@
     "purpose": "管理者建立帳號或重寄的本人設密碼邀請信",
     "transport": "smtp",
     "protection": "預設 off；demo/rehearsal/test 強制 dry-run；受帳號與跨用途收件信箱每日上限限制（dry-run 亦計額）；重寄受理即撤銷舊連結，寄前重驗待接受與有效邀請；token 7 天、單次使用、只存雜湊與 fragment 連結；dry-run 不簽 token；撤銷、停用、更正信箱及改用後備後失效"
+  },
+  {
+    "name": "mail.support_report",
+    "purpose": "公開系統問題回報，固定寄支援信箱",
+    "transport": "smtp",
+    "protection": "off 不排程；dry-run 計額不存內容；專用 IP 與全站配額；固定收件者；Reply-To 單一未驗證回覆地址；圖片重編碼；成功取消即刪，24 小時重試、72 小時清理；還原清空暫存"
   }
 ]
