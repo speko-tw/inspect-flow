@@ -1,0 +1,28 @@
+/* TPL-R48：長代碼與名稱保持可讀，手機儲存入口固定於底部。 */
+.tpl-system-form {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 40rem) {
+  .tpl-system-form {
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
+
+  .tpl-system-form .tpl-actions {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 20;
+    display: flex;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .tpl-system-form .tpl-actions button {
+    flex: 1;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+}

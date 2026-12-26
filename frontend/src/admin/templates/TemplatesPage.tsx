@@ -25,6 +25,7 @@ import { InspectionPointCard } from './InspectionPointCard'
 import { TemplateItemEditor } from './TemplateItemEditor'
 import { validateItemFields } from './itemFieldValidation'
 import { TemplateLibraryNav } from './TemplateLibraryNav'
+import './TemplateSystemCode.css'
 import {
   blankPoint,
   boundField,
@@ -120,6 +121,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [mode, setMode] = useState<Mode>('view')
   const [nameDraft, setNameDraft] = useState('')
+  const [codeDraft, setCodeDraft] = useState('')
   const [itemDraft, setItemDraft] = useState<TemplateItem | null>(null)
   const [baseline, setBaseline] = useState('')
   const [photoDraft, setPhotoDraft] = useState<Record<string, string>>({})
@@ -257,7 +259,12 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
           ? (selectedCategory?.name ?? '')
           : (selectedSystem?.name ?? '')
         : ''
-      return nameDraft !== original
+      return (
+        nameDraft !== original ||
+        (mode.includes('system') &&
+          codeDraft !==
+            (mode === 'rename-system' ? (selectedSystem?.code ?? '') : ''))
+      )
     }
     if (mode === 'create-item' || mode === 'edit-item') {
       return JSON.stringify({ itemDraft, photoDraft }) !== baseline
@@ -265,6 +272,8 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     return false
   }, [
     baseline,
+    codeDraft,
+    selectedSystem?.code,
     itemDraft,
     mode,
     nameDraft,
@@ -446,6 +455,10 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     showActionError('')
     setMode(nextMode)
     setNameDraft(initial)
+    setCodeDraft(
+      nextMode === 'rename-system' ? (selectedSystem?.code ?? '') : '',
+    )
+    setErrors({})
     setMobilePane('detail')
   }
 
@@ -505,6 +518,16 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
       document.getElementById('tpl-name')?.focus()
       return
     }
+    const code = codeDraft.trim()
+    if (
+      mode.includes('system') &&
+      code &&
+      !/^[A-Za-z0-9_-]{1,16}$/.test(code)
+    ) {
+      setErrors({ code: '請填 1～16 個英文字母、數字、底線或連字號' })
+      document.getElementById('tpl-code')?.focus()
+      return
+    }
     if (!submitGuard.enter()) return
     try {
       if (mode === 'create-category') {
@@ -520,13 +543,21 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         )
         showNotice(`已重新命名為「${updated.name}」`)
       } else if (mode === 'create-system' && selectedCategory) {
-        const created = await createTemplateSystem(selectedCategory.id, name)
+        const created = await createTemplateSystem(
+          selectedCategory.id,
+          name,
+          code || null,
+        )
         setSystems((current) => [...current, created])
         setSelected({ type: 'system', id: created.id })
         setExpanded((current) => new Set([...current, created.id]))
         showNotice(`已新增系統「${created.name}」`)
       } else if (mode === 'rename-system' && selectedSystem) {
-        const updated = await renameTemplateSystem(selectedSystem.id, name)
+        const updated = await renameTemplateSystem(
+          selectedSystem.id,
+          name,
+          code || null,
+        )
         setSystems((current) =>
           current.map((row) => (row.id === updated.id ? updated : row)),
         )
@@ -534,6 +565,20 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
       }
       resetMode()
     } catch (caught) {
+      if (
+        caught instanceof HttpError &&
+        (caught.code === 'template_system.code_conflict' ||
+          caught.fields?.some((field) => field.path === '/code'))
+      ) {
+        setErrors({
+          code:
+            caught.status === 409
+              ? '此代碼已被其他系統使用'
+              : '請填 1～16 個英文字母、數字、底線或連字號',
+        })
+        document.getElementById('tpl-code')?.focus()
+        return
+      }
       fail(caught)
       if (isForbidden(caught)) setNameDraft(nameDraft)
     } finally {
@@ -905,7 +950,12 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
       )
     return (
       <form
-        className="tpl-name-form"
+        className={[
+          'tpl-name-form',
+          mode.includes('system') && 'tpl-system-form',
+        ]
+          .filter(Boolean)
+          .join(' ')}
         onKeyDown={blockImeEnter}
         onSubmit={(event) => void saveName(event)}
       >
@@ -941,6 +991,31 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
           </p>
         )}
         <p className="tpl-hint muted-text">同一層名稱不可重複。</p>
+        {mode.includes('system') && (
+          <>
+            <label htmlFor="tpl-code">代碼（選填）</label>
+            <input
+              id="tpl-code"
+              value={codeDraft}
+              aria-invalid={Boolean(errors.code)}
+              aria-describedby="tpl-code-hint tpl-code-error"
+              onChange={(event) => {
+                setCodeDraft(event.target.value)
+                setErrors((current) => ({ ...current, code: '' }))
+              }}
+            />
+            <p id="tpl-code-hint" className="tpl-hint muted-text">
+              1～16 個英文字母、數字、底線或連字號；全庫不可重複。
+            </p>
+            <p
+              id="tpl-code-error"
+              className="field-error"
+              role={errors.code ? 'alert' : undefined}
+            >
+              {errors.code}
+            </p>
+          </>
+        )}
         <div className="tpl-actions">
           <button onClick={resetMode} type="button">
             取消
@@ -1139,7 +1214,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
                       }
                       type="button"
                     >
-                      {system.name}
+                      {[system.code, system.name].filter(Boolean).join(' ')}
                     </button>
                   </li>
                 ))}
@@ -1154,7 +1229,11 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
           <p className="tpl-crumb muted-text">
             範本庫 / {selectedCategory?.name} / {selectedSystem.name}
           </p>
-          <h2 tabIndex={-1}>{selectedSystem.name}</h2>
+          <h2 tabIndex={-1}>
+            {[selectedSystem.code, selectedSystem.name]
+              .filter(Boolean)
+              .join(' ')}
+          </h2>
           <div className="tpl-actions">
             {editable && (
               <>

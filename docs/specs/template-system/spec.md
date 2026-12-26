@@ -47,7 +47,7 @@
 |---|---|---|---|
 | TPL-R01 | 系統**必須**提供獨立於專案的查核範本庫；專案**得**套用範本，也**得**從零建立自己的查核項目。 | 必須／得 | [KD-47](../../intents/03-decisions-and-stack.md#kd-47) |
 | TPL-R02 | `Inspection Template` 修改時**必須**直接覆蓋，只保留最新內容；不得建立或使用 `Template Version`。 | 必須／不得 | [KD-03](../../intents/03-decisions-and-stack.md#kd-03)、[PR-04](../../intents/02-principles.md#pr-04) |
-| TPL-R03 | 範本管理**必須**支援兩層分類「工程類別 → 系統」，其下為查核項目；工程類別、系統及同一系統下查核項目的名稱欄位（項目為 `Template Item.title`），去除前後空白並忽略大小寫後，在各自父層內**必須**唯一。衝突回 HTTP 409、`template.name_conflict`。不同父層可有同名項目；目前使用名稱，不設代號。 | 必須 | [KD-48](../../intents/03-decisions-and-stack.md#kd-48)；欄位、正規化、唯一性與錯誤碼為本規格設計（見[設計決定](#design-decisions)）。 |
+| TPL-R03 | 範本管理**必須**支援兩層分類「工程類別 → 系統」，其下為查核項目；工程類別、系統及同一系統下查核項目的名稱欄位（項目為 `Template Item.title`），去除前後空白並忽略大小寫後，在各自父層內**必須**唯一。衝突回 HTTP 409、`template.name_conflict`。不同父層可有同名項目；分類與項目使用名稱，系統另依 TPL-R48 提供選填代碼。 | 必須 | [KD-48](../../intents/03-decisions-and-stack.md#kd-48)；欄位、正規化、唯一性與錯誤碼為本規格設計（見[設計決定](#design-decisions)）。 |
 | TPL-R04 | 查核範本**必須**只保存結構資料：分類、查核項目、查核項次、檢查標準、實測欄位定義與照片需求；**不得**保存現場結果、實測值或照片。API 的 `templates` 資源與一筆 `Template Item` 一對一，代表一個查核項目，建立時帶所屬 `system_id`；整個系統是以 `system_id` 為範圍的一組操作，不是獨立範本實體。 | 必須 | [KD-47](../../intents/03-decisions-and-stack.md#kd-47)、[KD-48](../../intents/03-decisions-and-stack.md#kd-48)；資源單位為本規格設計。 |
 | TPL-R05 | `Template Item` **必須**有 `sequence`、`title`、`instruction`；其下**得**有多個查核項次，每個查核項次由內業預先設定。MVP 不要求 interval，也不依 interval 自動產生查核點。 | 必須／得 | 架構基準 §12.5；[KD-36](../../intents/03-decisions-and-stack.md#kd-36)、[KD-37](../../intents/03-decisions-and-stack.md#kd-37) |
 | TPL-R06 | 每個查核項次**得**選擇文字標準或數值標準。文字標準按計畫書原文記錄，不解析條件；數值標準包含標準值、條件（`≤`、`≥`、`<`、`>`、`＝` 或範圍）、單位與容許誤差；`<`、`>` 是不含標準值本身的嚴格比較（資料值 `<`、`>`，與 `<=`、`>=` 並列），只作為標準的記錄、顯示與報告文字，不用來自動判定。範本只定義標準與實測欄位，不記錄實測值或自動判定結果。 | 得 | [KD-37](../../intents/03-decisions-and-stack.md#kd-37)、[KD-52](../../intents/03-decisions-and-stack.md#kd-52) |
@@ -78,9 +78,9 @@
 | POST | `/api/v1/template-categories` | 建立工程類別 | Admin 或範本管理員 |
 | PATCH | `/api/v1/template-categories/{category_id}` | 改名工程類別 | Admin 或範本管理員 |
 | DELETE | `/api/v1/template-categories/{category_id}` | 刪除工程類別；其下仍有系統時回 409 `template.category_not_empty` | Admin 或範本管理員 |
-| GET | `/api/v1/template-categories/{category_id}/systems` | 列出類別下系統；每筆含 `item_count`（該系統下的查核項目總數），建立與改名的回應同樣帶此欄位 | 任一專案成員、範本管理權者或Admin；導航隱藏不撤回讀取權，僅封存專案成員細節依TPL-R09待決 |
-| POST | `/api/v1/template-categories/{category_id}/systems` | 建立系統 | Admin 或範本管理員 |
-| PATCH | `/api/v1/template-systems/{system_id}` | 改名系統 | Admin 或範本管理員 |
+| GET | `/api/v1/template-categories/{category_id}/systems` | 列出類別下系統；每筆含可空的 `code` 及 `item_count`（該系統下的查核項目總數），建立與改名的回應同樣帶此欄位 | 任一專案成員、範本管理權者或Admin；導航隱藏不撤回讀取權，僅封存專案成員細節依TPL-R09待決 |
+| POST | `/api/v1/template-categories/{category_id}/systems` | 建立系統；接受必填 `name` 與選填 `code`，回應帶 `code` | Admin 或範本管理員 |
+| PATCH | `/api/v1/template-systems/{system_id}` | 修改系統；必填 `name`，`code` 省略保留、null／空白清空；回應帶 `code` | Admin 或範本管理員 |
 | DELETE | `/api/v1/template-systems/{system_id}` | 刪除系統；其下仍有查核項目時回 409 `template.system_not_empty` | Admin 或範本管理員 |
 | GET | `/api/v1/template-systems/{system_id}/templates` | 依 cursor 分頁讀取系統下的範本，每筆含完整項次、標準、實測欄位及照片需求 | 任一專案成員、範本管理權者或Admin；導航隱藏不撤回讀取權，僅封存專案成員細節依TPL-R09待決 |
 | PUT | `/api/v1/template-systems/{system_id}/templates` | 在單一交易中覆蓋系統下的範本集合；保留 body 中有既有 `id` 的項目，刪除未列出的項目並建立沒有 `id` 的項目 | Admin 或範本管理員 |
@@ -117,7 +117,7 @@
 | 編號 | Given | When | Then | 對應需求 |
 |---|---|---|---|---|
 | TPL-AC01 | 範本管理員與一般專案編輯者各一人 | 一般編輯者建立範本、範本管理員建立範本 | 一般編輯者被拒絕；範本管理員可建立範本 | TPL-R01、TPL-R09 |
-| TPL-AC02 | 已有含前後空白或大小寫差異的工程類別、系統及查核項目名稱 | 建立正規化後同名的分類、系統或同系統項目，再於不同父層建立同名 | 去除前後空白並忽略大小寫後，同一父層名稱衝突回 409 `template.name_conflict`；不同父層同名可建立；資料沒有分類代號欄位 | TPL-R03 |
+| TPL-AC02 | 已有含前後空白或大小寫差異的工程類別、系統及查核項目名稱 | 建立正規化後同名的分類、系統或同系統項目，再於不同父層建立同名 | 去除前後空白並忽略大小寫後，同一父層名稱衝突回 409 `template.name_conflict`；不同父層同名可建立；工程類別沒有代號欄位，系統代碼另依 TPL-AC62 驗收 | TPL-R03 |
 | TPL-AC03 | 範本含具 `sequence`、`title`、`instruction` 的查核項目、項次、文字及數值標準、照片需求 | 儲存後讀回範本 | 所有結構一致；沒有現場結果、照片檔或 interval 欄位 | TPL-R04、TPL-R05、TPL-R06、TPL-R07 |
 | TPL-AC04 | 範本管理員儲存一份範本 | 更新同一範本，再讀取 | 回傳更新後唯一現行內容；沒有版本記錄或 `Template Version` | TPL-R02 |
 | TPL-AC05 | 一個 `system_id` 下有多個查核項目，另有單一項目範本；另有一個沒有查核項目的有效系統 | 分別以 `system_id` 與 `template_id` 套用到專案；套用後改名或刪除來源系統及類別 | 可套用單項與整個系統；每筆 `ProjectInspectionItem` 複製項目結構並保存 `project_id`、套用時間、來源範本名稱（單項用 `title`、系統用系統名稱）及當下來源類別／系統名稱；來源改名或刪除不改寫來源路徑快照及副本內容；既有無路徑資料回傳空值、不推測類別／系統；套用沒有查核項目的有效系統回 `200` 與空清單 | TPL-R04、TPL-R08 |
@@ -433,3 +433,5 @@ v0.8.0 取消查核計畫層後，`inspection-planning`（已取代）中屬檢�
 - 範圍變更（意圖 #1302，v0.8.0）：接收 `inspection-planning` 移來的檢查表條文為 TPL-R37～R47、TPL-AC47～AC61（IP-R04、R13、R14、R21～R26、R34、R35 與對應 AC；IP-R04 改寫為「已完成不動、未完成由使用者選擇」）；新增範本庫系統代碼 TPL-R48、TPL-AC62，檢查表預設類型與預設系統、實測欄新屬性 TPL-R49、TPL-AC63；TPL-R23、R27、R28、R29、AC30、AC44 改指新編號與新路徑；舊 `/projects/{id}/inspection-items/templates` 改為 `/projects/{id}/checklists/library` 且不轉址 — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)
 - 範圍變更（#1302，v0.8.0 示範畫面對照）：TPL-R47、AC61 補上移與下移（橫排）、帶入常用項目，畫面一律稱「檢查項目」 — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)
 - 範圍變更（#1302，第 2 次示範畫面對照）：TPL-R47「再填一個項次」改「再填一個檢查項目」 — [#1302](https://github.com/speko-tw/inspect-flow/issues/1302)
+
+- 規格澄清（#1303，T16）：系統新增請求接受選填 `code`（省略為 null）；修改請求省略 `code` 時保留原值，明填 null、空字串或純空白時清空。格式在 trim 後依 TPL-R48 驗證，422 錯誤定位 `/code`；全庫代碼唯一索引亦攔截併發重複，回 409 `template_system.code_conflict`，名稱與代碼一併回滾。新增、修改與清單回應均帶 `code`；維護頁在名稱下提供選填「代碼」，錯誤顯示於欄位旁。`template_system.created` 的 `after` 及 `template_system.updated` 的 `before`／`after` 在代碼變更時記錄 `code`（僅列變更欄位）；同值修改不新增操作紀錄。專案開單系統選單與單上快照驗收由 SHT 的 T8 接續，不在 T16 重建。

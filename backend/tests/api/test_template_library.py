@@ -1664,10 +1664,11 @@ def test_template_library_writes_are_audited(db_session, clients):
     assert by_type["template_system.created"][0].after == {
         "category_id": category_id,
         "name": "Walls",
+        "code": None,
     }
     assert by_type["template_system.updated"][0].before == {"name": "Walls"}
     assert by_type["template_system.updated"][0].after == {
-        "name": "Exterior Walls"
+        "name": "Exterior Walls",
     }
     assert by_type["template_system.deleted"][0].before == {
         "category_id": category_id,
@@ -1859,3 +1860,91 @@ def test_category_cursor_ignores_rows_removed_before_the_cursor(
     assert second.status_code == 200
     assert [UUID(item["id"]) for item in second.json()["items"]] == [ids[2]]
     assert second.json()["next_cursor"] is None
+
+
+@pytest.mark.parametrize("code", ["bad code", "中文字", "x" * 17, 123, True])
+def test_system_code_rejects_invalid_format(clients, code):
+    """TPL-R48：格式錯誤定位在 code 且不新增資料。"""
+    manager = clients["manager"]
+    category_id, _ = _tree(manager)
+    response = manager.post(
+        f"/api/v1/template-categories/{category_id}/systems",
+        json={"name": "DEMO system", "code": code},
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["fields"][0]["path"] == "/code"
+    assert (
+        len(
+            manager.get(
+                f"/api/v1/template-categories/{category_id}/systems"
+            ).json()["items"]
+        )
+        == 1
+    )
+
+
+def test_system_code_lifecycle_and_global_conflict(clients, db_session):
+    """TPL-AC62：跨分類重複拒絕、原子回滾、清空、權限及稽核。"""
+    manager = clients["manager"]
+    category_id, system_id = _tree(manager)
+    other_category = manager.post(
+        "/api/v1/template-categories", json={"name": "DEMO category"}
+    ).json()["id"]
+    created = manager.post(
+        f"/api/v1/template-categories/{other_category}/systems",
+        json={"name": "DEMO HVAC", "code": " HVAC "},
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["code"] == "HVAC"
+    url = f"/api/v1/template-systems/{system_id}"
+    conflict = manager.patch(url, json={"name": "Changed", "code": " hvac "})
+    assert conflict.status_code == 409, conflict.text
+    assert conflict.json()["error"]["code"] == "template_system.code_conflict"
+    duplicate = manager.post(
+        f"/api/v1/template-categories/{category_id}/systems",
+        json={"name": "Another", "code": "hvac"},
+    )
+    assert duplicate.status_code == 409
+    rows = manager.get(
+        f"/api/v1/template-categories/{category_id}/systems"
+    ).json()["items"]
+    assert [(row["name"], row["code"]) for row in rows] == [("Walls", None)]
+    for role in ("editor", "outsider"):
+        assert (
+            clients[role]
+            .patch(url, json={"name": "Walls", "code": "PIPE"})
+            .status_code
+            == 403
+        )
+    assert (
+        clients["anonymous"]
+        .patch(url, json={"name": "Walls", "code": "PIPE"})
+        .status_code
+        == 401
+    )
+    changed = manager.patch(url, json={"name": "Walls", "code": " PIPE "})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["code"] == "PIPE"
+    renamed = manager.patch(url, json={"name": "DEMO renamed"})
+    assert renamed.json()["code"] == "PIPE"
+    for value in ("   ", None):
+        response = manager.patch(
+            url, json={"name": "DEMO renamed", "code": value}
+        )
+        assert response.status_code == 200
+        assert response.json()["code"] is None
+    reused = manager.patch(url, json={"name": "DEMO renamed", "code": "PIPE"})
+    assert reused.status_code == 200
+    events = db_session.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.event_type == "template_system.updated",
+            AuditLog.entity_id == UUID(system_id),
+        )
+        .order_by(AuditLog.created_at, AuditLog.id)
+    ).all()
+    assert len(events) == 4
+    assert events[0].before == {"code": None}
+    assert events[0].after == {"code": "PIPE"}
+    assert events[2].before["code"] == "PIPE"
+    assert events[2].after["code"] is None

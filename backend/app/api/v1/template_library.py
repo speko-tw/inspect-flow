@@ -1,12 +1,13 @@
 """Category, system and inspection template endpoints (TPL T3)."""
 
+import re
 from collections.abc import Sequence
 from functools import partial
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import Field
+from pydantic import Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -89,6 +90,23 @@ _PAGE_SIZE = 50
 _MAX_PAGE_SIZE = 100
 
 
+class SystemBody(NameBody):
+    """TPL-R48：系統代碼選填，空白清空，格式在 trim 後驗證。"""
+
+    code: str | None = None
+
+    @field_validator("code")
+    @classmethod
+    def valid_code(cls, value: str | None) -> str | None:
+        """保留代碼大小寫，唯一性由資料庫索引防止競爭寫入。"""
+        code = value.strip() if value is not None else None
+        if not code:
+            return None
+        if re.fullmatch(r"[A-Za-z0-9_-]{1,16}", code) is None:
+            raise ValueError("invalid system code")
+        return code
+
+
 class SystemTemplateBody(TemplateBody):
     """整系統覆蓋時可選擇既有範本識別碼的項目結構。"""
 
@@ -136,6 +154,15 @@ def _name_conflict(exc: IntegrityError) -> bool:
     return constraint in indexes or any(name in detail for name in indexes)
 
 
+def _system_code_conflict(exc: IntegrityError) -> bool:
+    """辨識兩種資料庫的代碼唯一索引衝突，不攔截其他約束。"""
+    index = "ix_template_systems_code_lower"
+    constraint = getattr(
+        getattr(exc.orig, "diag", None), "constraint_name", None
+    )
+    return constraint == index or index in str(exc.orig).lower()
+
+
 def _invalid_structure_constraint(exc: IntegrityError) -> bool:
     constraint = getattr(
         getattr(exc.orig, "diag", None), "constraint_name", None
@@ -176,6 +203,14 @@ def template_library_error(exc: Exception) -> APIError | None:
             ],
         )
     if isinstance(exc, IntegrityError):
+        if _system_code_conflict(exc):
+            return APIError(
+                ErrorCode.TEMPLATE_SYSTEM_CODE_CONFLICT,
+                409,
+                fields=[
+                    {"path": "/code", "code": "template_system.code_conflict"}
+                ],
+            )
         if _name_conflict(exc):
             return APIError(ErrorCode.TEMPLATE_NAME_CONFLICT, 409)
         if _invalid_structure_constraint(exc):
@@ -191,6 +226,7 @@ def _summary(row) -> dict:
     for field in (
         "name",
         "category_id",
+        "code",
         "system_id",
         "sequence",
         "title",
@@ -343,23 +379,38 @@ def list_systems(
     "/{category_id}/systems", status_code=201, dependencies=[_write]
 )
 def add_system(
-    category_id: UUID, body: NameBody, db: Session = _db_dependency
+    category_id: UUID, body: SystemBody, db: Session = _db_dependency
 ) -> dict:
     """在指定類別建立系統。"""
     category = _category(db, category_id)
     return _system_summaries(
-        db, [template_write_call(create_system, db, category, body.name)]
+        db,
+        [
+            template_write_call(
+                create_system, db, category, body.name, body.code
+            )
+        ],
     )[0]
 
 
 @system_router.patch("/{system_id}", dependencies=[_write])
 def patch_system(
-    system_id: UUID, body: NameBody, db: Session = _db_dependency
+    system_id: UUID, body: SystemBody, db: Session = _db_dependency
 ) -> dict:
     """更新系統名稱並回傳含項目數量的摘要。"""
     system = _system(db, system_id)
     return _system_summaries(
-        db, [template_write_call(rename_system, db, system, body.name)]
+        db,
+        [
+            template_write_call(
+                rename_system,
+                db,
+                system,
+                body.name,
+                body.code,
+                "code" in body.model_fields_set,
+            )
+        ],
     )[0]
 
 

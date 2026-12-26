@@ -128,7 +128,9 @@ export function TemplateLibraryNav({
                       return (
                         <li key={system.id}>
                           <button
-                            aria-label={system.name}
+                            aria-label={[system.code, system.name]
+                              .filter(Boolean)
+                              .join(' ')}
                             aria-current={
                               selected?.type === 'system' &&
                               selected.id === system.id
@@ -148,7 +150,11 @@ export function TemplateLibraryNav({
                             <span aria-hidden="true">
                               {selectSystemOnly ? '•' : systemOpen ? '▾' : '▸'}
                             </span>
-                            <span>{system.name}</span>
+                            <span>
+                              {[system.code, system.name]
+                                .filter(Boolean)
+                                .join(' ')}
+                            </span>
                             {showSelectedMarker &&
                               mode === 'select' &&
                               selected?.type === 'system' &&
