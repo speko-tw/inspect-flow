@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { Badge, BadgeRow, Button, EmptyState } from '../../../components'
 import { deficienciesApi, sheetsApi } from '../../../sheets'
@@ -47,8 +47,14 @@ export default function SheetPanel({
   )
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
+  // 載入更多紀錄的請求序號：重新載入或換分頁後，舊回應的成功與失敗都不採用。
+  const moreRequest = useRef(0)
+  const scope = `${sheet.id}:${tab}:${retry}`
+  const [moreFor, setMoreFor] = useState<string | null>(null)
+  const moreBusy = moreFor === scope
   useEffect(() => {
     let active = true
+    moreRequest.current += 1
     if (tab === 'log')
       void sheetsApi
         .events(sheet.id)
@@ -75,12 +81,17 @@ export default function SheetPanel({
     }
   }, [tab, sheet.id, retry])
   async function more() {
+    const request = ++moreRequest.current
+    setMoreFor(scope)
     try {
       const page = await sheetsApi.events(sheet.id, { cursor })
+      if (request !== moreRequest.current) return
       setEvents((old) => [...(old ?? []), ...page.items])
       setCursor(page.next_cursor)
     } catch (e) {
-      setError(sheetError(e))
+      if (request === moreRequest.current) setError(sheetError(e))
+    } finally {
+      if (request === moreRequest.current) setMoreFor(null)
     }
   }
   if (error)
@@ -117,7 +128,11 @@ export default function SheetPanel({
               </li>
             ))}
           </ol>
-          {cursor && <Button onClick={() => void more()}>載入更多紀錄</Button>}
+          {cursor && (
+            <Button loading={moreBusy} onClick={() => void more()}>
+              載入更多紀錄
+            </Button>
+          )}
         </>
       ) : (
         <p>還沒有紀錄。</p>

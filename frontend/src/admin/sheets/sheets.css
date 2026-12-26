@@ -590,3 +590,9 @@
   color: var(--text-muted);
   font-size: 0.8125rem;
 }
+/* 單列動作衝突的說明放在該列「下一步」欄，不撐寬整欄。 */
+.sheet-row-note {
+  flex: 1 0 100%;
+  max-width: 16em;
+  white-space: normal;
+}

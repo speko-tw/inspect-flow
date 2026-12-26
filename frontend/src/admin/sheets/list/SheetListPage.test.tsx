@@ -871,6 +871,157 @@ describe('SheetListPage', () => {
     ).toEqual({ task_ids: [draft.id], assignee_id: person.id })
     app.restore()
   })
+  it('審查回歸：已選 B、單列派 A 且 A 衝突後，再按確認不會派 B', async () => {
+    const app = setup()
+    await screen.findAllByRole('table')
+    const [b, a] = app.controls
+      .world()
+      .sheets.filter((s) => s.status === 'DRAFT')
+    const rowOf = (id: string) =>
+      document
+        .querySelector(`a[href="/projects/${PROJECT_ID}/sheets/${id}"]`)!
+        .closest('tr')!
+    fireEvent.click(rowOf(b.id).querySelector('input')!)
+    const person = app.controls
+      .world()
+      .people.find((p) => p.role === 'inspector')!
+    vi.mocked(listProjectMembers).mockResolvedValue([
+      {
+        id: 'demo-member',
+        user_id: person.id,
+        username: 'demo',
+        role_id: 'inspector',
+        role_name: '查核人員',
+        name_zh: person.name_zh,
+        company_id: null,
+        company_name: null,
+        is_active: true,
+        is_effectively_active: true,
+        is_deleted: false,
+      },
+    ])
+    fireEvent.click(within(rowOf(a.id)).getByRole('button', { name: '派出' }))
+    const dialog = screen.getByRole('dialog')
+    await within(dialog).findByRole('option', { name: person.name_zh })
+    fireEvent.change(within(dialog).getByLabelText('派給（必填）'), {
+      target: { value: person.id },
+    })
+    a.status = 'PENDING'
+    fireEvent.click(within(dialog).getByRole('button', { name: '確認派出' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(within(rowOf(a.id)).getByText(/這張剛被別人派出/)).toBeVisible()
+    const dispatches = () =>
+      app.controls.calls.filter((c) => c.id === 'sheets.dispatch_batch')
+    expect(dispatches()).toHaveLength(1)
+    expect(dispatches()[0].args.body).toMatchObject({ task_ids: [a.id] })
+    // B 仍勾選，但必須由使用者重新按「一起派出」才會處理。
+    expect(document.querySelector('[data-bottom-bar]')).toHaveTextContent(
+      '草稿 1 張',
+    )
+    expect(dispatches()).toHaveLength(1)
+    vi.mocked(listProjectMembers).mockReset()
+    vi.mocked(listProjectMembers).mockResolvedValue([])
+    app.restore()
+  })
+
+  it('審查回歸：已選 B、單列刪除 A 衝突後，關框說明且不派出 B', async () => {
+    const app = setup()
+    await screen.findAllByRole('table')
+    const [b, a] = app.controls
+      .world()
+      .sheets.filter((s) => s.status === 'DRAFT')
+    const rowOf = (id: string) =>
+      document
+        .querySelector(`a[href="/projects/${PROJECT_ID}/sheets/${id}"]`)!
+        .closest('tr')!
+    fireEvent.click(rowOf(b.id).querySelector('input')!)
+    fireEvent.click(
+      within(rowOf(a.id)).getByRole('button', { name: '刪除草稿' }),
+    )
+    app.controls.failNext('sheets.delete', {
+      status: 409,
+      code: 'inspection_task.invalid_transition',
+    })
+    fireEvent.click(screen.getByRole('button', { name: '確認刪除' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(within(rowOf(a.id)).getByText(/剛被別人改過/)).toBeVisible()
+    expect(
+      app.controls.calls.some((c) => c.id === 'sheets.dispatch_batch'),
+    ).toBe(false)
+    app.restore()
+  })
+
+  it('審查回歸：換條件後，舊的載入更多延遲失敗不污染新條件', async () => {
+    const mock = createMockSheets()
+    mock.controls.setRole('manager')
+    const world = mock.controls.world()
+    const draft = world.sheets.find((s) => s.status === 'DRAFT')!
+    world.sheets = Array.from({ length: 60 }, (_, i) => ({
+      ...structuredClone(draft),
+      id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+    }))
+    const holds: Array<() => void> = []
+    const restore = installTransport((async (id, args) => {
+      if (
+        id === 'sheets.list' &&
+        (args.query as { cursor?: string } | undefined)?.cursor
+      )
+        await new Promise<void>((resolve) => holds.push(resolve))
+      return mock.transport(id, args)
+    }) as typeof mock.transport)
+    render(
+      <MemoryRouter initialEntries={[`/projects/${PROJECT_ID}/sheets`]}>
+        <Routes>
+          <Route
+            path="/projects/:projectId/sheets"
+            element={<SheetListPage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await waitFor(() =>
+      expect(document.querySelector('.sheet-system tbody tr')).not.toBeNull(),
+    )
+    fireEvent.click(screen.getByText('載入更多'))
+    await waitFor(() => expect(holds).toHaveLength(1))
+    // 全頁 getByRole 在 50 列上很慢，直接用 aria-label 找晶片。
+    fireEvent.click(
+      document.querySelector<HTMLButtonElement>(
+        'button[aria-pressed][aria-label^="草稿，"]',
+      )!,
+    )
+    await waitFor(() =>
+      expect(
+        mock.controls.calls.some(
+          (c) => c.id === 'sheets.list' && c.args.query?.view === 'DRAFT',
+        ),
+      ).toBe(true),
+    )
+    await waitFor(() =>
+      expect(screen.getByText('載入更多')).toBeInTheDocument(),
+    )
+    fireEvent.click(screen.getByText('載入更多'))
+    await waitFor(() => expect(holds).toHaveLength(2))
+    mock.controls.failNext('sheets.list', {
+      status: 503,
+      code: 'server.busy',
+    })
+    holds[0]()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText('載入更多').closest('button')).toHaveAttribute(
+      'aria-busy',
+      'true',
+    )
+    holds[1]()
+    await waitFor(() =>
+      expect(document.querySelectorAll('.sheet-system tbody tr')).toHaveLength(
+        60,
+      ),
+    )
+    restore()
+  })
+
   it('載入更多失敗保留原列，重試沿用同一游標', async () => {
     const app = setup()
     await screen.findAllByRole('table')

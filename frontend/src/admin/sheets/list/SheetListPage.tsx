@@ -112,6 +112,19 @@ export default function SheetListPage({
   const [errorRequest, setErrorRequest] = useState(0)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  // 追加載入自己的忙碌狀態與請求序號：換條件後舊回應的成功、失敗與結束
+  // 都不得影響新條件，也不與確認框的送出狀態互相覆蓋。
+  // 以「屬於哪個查詢」記錄，換條件時自然視為不忙，不必在 effect 裡重設。
+  const [moreFor, setMoreFor] = useState<string | null>(null)
+  const moreBusy = moreFor === queryKey
+  const moreRequest = useRef(0)
+  // 單列動作遇到 409 時，在該列附近說明，不轉成批次動作。
+  const [rowNoteState, setRowNote] = useState<{
+    id: string
+    text: string
+    key: string
+  } | null>(null)
+  const rowNote = rowNoteState?.key === queryKey ? rowNoteState : null
   const [selected, setSelected] = useState(new Map<string, Sheet>())
   const [voided, setVoided] = useState<Sheet[]>([])
   const [voidCursor, setVoidCursor] = useState<string | null>(null)
@@ -258,15 +271,18 @@ export default function SheetListPage({
   }
 
   async function loadMore(isVoided = false) {
+    const request = ++moreRequest.current
+    const stale = () =>
+      request !== moreRequest.current || currentQuery.current !== queryKey
     setErrorRequest((n) => n + 1)
-    setBusy(true)
+    setMoreFor(queryKey)
     try {
       const page = await sheetsApi.list(projectId, {
         ...listQuery(params),
         ...(isVoided ? { view: 'VOIDED' } : {}),
         cursor: isVoided ? voidCursor : data?.cursor,
       })
-      if (currentQuery.current !== queryKey) return
+      if (stale()) return
       if (isVoided) {
         setVoided((old) => uniqueSheets([...old, ...page.items]))
         setVoidCursor(page.next_cursor)
@@ -281,9 +297,9 @@ export default function SheetListPage({
             : old,
         )
     } catch (e) {
-      setError(sheetError(e))
+      if (!stale()) setError(sheetError(e))
     } finally {
-      setBusy(false)
+      if (request === moreRequest.current) setMoreFor(null)
     }
   }
 
@@ -315,6 +331,7 @@ export default function SheetListPage({
   async function askDispatch(sheet?: Sheet) {
     if (!sheet && dispatchable.length > 50) return
     setDialogError('')
+    setRowNote(null)
     setErrorRequest((n) => n + 1)
     setTarget(sheet ?? null)
     setAssignee(sheet?.assignee?.id ?? '')
@@ -342,6 +359,8 @@ export default function SheetListPage({
       (!dispatchable.length || dispatchable.length > 50)
     )
       return
+    // 刪除與恢復一定要有單列目標，不可落入批次派出。
+    if (dialog !== 'dispatch' && !target) return
     setBusy(true)
     setDialogError('')
     try {
@@ -372,6 +391,31 @@ export default function SheetListPage({
       setDialog(null)
       setReload((n) => n + 1)
     } catch (e) {
+      if (target && e instanceof SheetsApiError && e.status === 409) {
+        // 單列動作的目標已失效：關閉確認框、在該列說明，由使用者重新選，
+        // 不得把原框轉成批次去處理其他已勾選的單。
+        const failed = target
+        const action = dialog
+        setSelected((old) => {
+          const next = new Map(old)
+          if (action === 'dispatch') next.delete(failed.id)
+          return next
+        })
+        setRowNote({
+          key: queryKey,
+          id: failed.id,
+          text:
+            action === 'dispatch'
+              ? '這張剛被別人派出，已重新載入，請重新選擇。'
+              : '這張的狀態剛被別人改過，已重新載入，請確認後再操作。',
+        })
+        setDialog(null)
+        setTarget(null)
+        clearSheetListMemory()
+        setRestored(undefined)
+        setReload((n) => n + 1)
+        return
+      }
       let removed = 0
       if (
         dialog === 'dispatch' &&
@@ -384,7 +428,6 @@ export default function SheetListPage({
           setSelected(
             (old) => new Map([...old].filter(([id]) => !ids.includes(id))),
           )
-          if (target && ids.includes(target.id)) setTarget(null)
         }
         clearSheetListMemory()
         setRestored(undefined)
@@ -504,6 +547,11 @@ export default function SheetListPage({
       render: (s) => (
         <div className="sheet-row-next">
           <span>{keepTogether(nextStep(s))}</span>
+          {rowNote?.id === s.id && (
+            <Notice variant="warning" className="sheet-row-note">
+              {rowNote.text}
+            </Notice>
+          )}
           {s.allowed_actions.includes('restore') && (
             <RowActions>
               <Button
@@ -646,7 +694,7 @@ export default function SheetListPage({
         })}
       </div>
       {data?.cursor && (
-        <Button loading={busy} onClick={() => void loadMore()}>
+        <Button loading={moreBusy} onClick={() => void loadMore()}>
           載入更多
         </Button>
       )}
@@ -714,7 +762,7 @@ export default function SheetListPage({
         <summary>已作廢（{stats?.voided_count ?? 0}）</summary>
         {voidOpen && (
           <>
-            {busy && <EmptyState kind="loading" subject="已作廢查驗單" />}
+            {moreBusy && <EmptyState kind="loading" subject="已作廢查驗單" />}
             {voidLoaded && !voided.length && <p>沒有已作廢的查驗單。</p>}
             {voidLoaded && voided.length > 0 && (
               <DataTable
@@ -725,7 +773,7 @@ export default function SheetListPage({
               />
             )}
             {voidLoaded && voidCursor && (
-              <Button loading={busy} onClick={() => void loadMore(true)}>
+              <Button loading={moreBusy} onClick={() => void loadMore(true)}>
                 載入更多已作廢單
               </Button>
             )}

@@ -302,6 +302,49 @@ describe('內業單頁的動作契約', () => {
     )
   })
 
+  it('審查回歸：載入更多紀錄不重複送出，換分頁後舊回應失敗不污染新內容', async () => {
+    const app = await show('COMPLETED', 'manager', (mock, id) => {
+      const world = mock.controls.world()
+      world.events.set(
+        id,
+        Array.from({ length: 60 }, (_, i) => ({
+          id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+          event_type: 'inspection_task.assigned',
+          occurred_at: world.clock.now,
+          actor: { id: 'demo-actor', name_zh: '示範人員' },
+          summary: {},
+        })),
+      )
+    })
+    const holds: Array<() => void> = []
+    restore?.()
+    restore = setSheetsTransport((async (id, args) => {
+      if (
+        id === 'sheets.events' &&
+        (args.query as { cursor?: string } | undefined)?.cursor
+      )
+        await new Promise<void>((resolve) => holds.push(resolve))
+      return app.transport(id, args)
+    }) as typeof app.transport)
+    fireEvent.click(screen.getByRole('tab', { name: '紀錄' }))
+    const more = await screen.findByText('載入更多紀錄')
+    fireEvent.click(more)
+    fireEvent.click(more)
+    await waitFor(() => expect(holds).toHaveLength(1))
+    expect(holds).toHaveLength(1)
+    fireEvent.click(screen.getByRole('tab', { name: '照片' }))
+    fireEvent.click(screen.getByRole('tab', { name: '紀錄' }))
+    await screen.findByText('載入更多紀錄')
+    app.controls.failNext('sheets.events', {
+      status: 503,
+      code: 'server.busy',
+    })
+    holds[0]()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText('載入更多紀錄')).toBeInTheDocument()
+  })
+
   it('審查回歸：查閱者沒有紀錄分頁，直接開紀錄也不發請求', async () => {
     const app = await show(
       'COMPLETED',
