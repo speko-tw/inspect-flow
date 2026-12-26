@@ -12,6 +12,7 @@ import { BottomBar } from '../BottomBar'
 import { Button } from '../Button'
 import { ChipFilter, FloorFilter } from '../ChipFilter'
 import { CountCards } from '../CountCards'
+import { InfoRow } from '../InfoRow'
 import { DangerAction, DangerZone } from '../DangerZone'
 import { BadgeRow, DataTable, RowActions, type DataColumn } from '../DataTable'
 import { EmptyState } from '../EmptyState'
@@ -306,6 +307,24 @@ function Lists({ data }: { data: ShowcaseData }) {
 function Statuses() {
   return (
     <>
+      <Group id="info-row" title="資訊列（InfoRow：一般與數字靠右）">
+        <State title="數字靠右：說明在左、數字在右，一行一筆">
+          <InfoRow
+            label="還沒做完的單（草稿、待填、進行中）"
+            value="32 張"
+            align="end"
+          />
+          <InfoRow
+            label="已完成、還沒收進報告的單"
+            value="20 張"
+            align="end"
+          />
+          <InfoRow label="待核發的報告" value="2 份" align="end" />
+        </State>
+        <State title="一般：標籤在左、值在右（手機上下堆疊）">
+          <InfoRow label="地點" value="臺北" />
+        </State>
+      </Group>
       <Group id="status-line" title="狀態句（StatusLine、StatusSentences）">
         <State title="一行：現在加下一步">
           <StatusLine

@@ -315,6 +315,19 @@
   }
 }
 
+/* 數字靠右變體：文字在左、數字在右，一行一筆，手機也不堆疊。 */
+.infoRow.infoRowEnd {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+.infoRow.infoRowEnd dd {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: end;
+  white-space: nowrap;
+}
+
 /* Tag 不承載狀態語意，避免沿用 neutral 變體的狀態邊框。 */
 .tag {
   border: 0;
