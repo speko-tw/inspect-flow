@@ -124,13 +124,35 @@ a.item-name,
 }
 /* 群組標題（樓層、系統、公司…）：16／700 加 2px 底線，一眼看出分組起點。 */
 .group-heading {
-  /* 群組標題：上 24、下 8，小標題不貼著上一塊。 */
-  margin: var(--space-6) 0 var(--space-2);
-  padding: var(--space-1) var(--space-1) var(--space-2);
-  border-bottom: 2px solid var(--color-border);
+  /* 群組標題：樓層或位置最前面（18／700），後面接「· N 張」（一般字重）；
+     線 2px 用主色系（對頁底 ≥3:1）。群組之間 28、線到第一張卡 12，
+     線屬於標題、不貼著卡片上緣。 */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 28px 0 var(--space-3);
+  padding: 0 var(--space-1) var(--space-2);
+  border-bottom: 2px solid var(--color-group-line);
+  color: var(--color-text-primary);
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.group-heading-count {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-small);
+  font-weight: 400;
+}
+/* 多個專案時的上層標題：每個專案只出現一次，不在每個樓層重複。 */
+.group-project {
+  margin: 28px 0 0;
   color: var(--color-text-primary);
   font-size: var(--font-size-body);
-  font-weight: 700;
+  font-weight: 600;
+}
+.group-project + .group-heading {
+  margin-top: var(--space-2);
 }
 .data-table .data-table-number {
   text-align: end;
@@ -487,10 +509,10 @@ a.item-name,
 
 /* 分組標題列：系統名稱加進度，電腦是跨全部欄的標題列。 */
 .data-table tr.data-table-group > th {
-  padding: var(--space-3) var(--space-4) var(--space-2);
-  border-bottom: 2px solid var(--color-border);
+  padding: var(--space-6) var(--space-4) var(--space-2);
+  border-bottom: 2px solid var(--color-group-line);
   background: var(--color-bg-muted);
-  font-size: var(--font-size-body);
+  font-size: 1.125rem;
   font-weight: 700;
   text-align: start;
 }
@@ -532,10 +554,11 @@ a.item-name,
   }
   .data-table tr.data-table-group > th {
     display: block;
-    padding: var(--space-2) var(--space-1) 0;
+    /* 卡片間距 8＋上 20＝群組之間 28；線到第一張卡 8＋4＝12。 */
+    padding: var(--space-5) var(--space-1) var(--space-2);
+    margin-bottom: var(--space-1);
     border: 0;
-    border-bottom: 2px solid var(--color-border);
-    padding-bottom: var(--space-1);
+    border-bottom: 2px solid var(--color-group-line);
     background: transparent;
   }
   .data-table tr.data-table-group + tr > td {
@@ -596,10 +619,11 @@ a.item-name,
   }
   .data-table[data-card-layout] tr.data-table-group > th {
     display: block;
-    padding: var(--space-2) var(--space-1) 0;
+    /* 卡片間距 8＋上 20＝群組之間 28；線到第一張卡 8＋4＝12。 */
+    padding: var(--space-5) var(--space-1) var(--space-2);
+    margin-bottom: var(--space-1);
     border: 0;
-    border-bottom: 2px solid var(--color-border);
-    padding-bottom: var(--space-1);
+    border-bottom: 2px solid var(--color-group-line);
     background: transparent;
   }
   .data-table[data-card-layout] tr.data-table-group + tr > td {

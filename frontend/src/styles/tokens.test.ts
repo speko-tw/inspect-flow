@@ -89,6 +89,7 @@ const requiredTokens = [
   '--color-selected-bg',
   '--color-selected-fill',
   '--color-divider',
+  '--color-group-line',
   '--color-selection',
   '--color-link',
   '--color-action-primary',
@@ -485,6 +486,18 @@ describe('#1305 clarity contrast', () => {
           divider,
           `divider lighter than border on ${surface}`,
         ).toBeLessThan(border)
+      }
+    },
+  )
+
+  it.each(themes)(
+    '%s group heading line is visible against the page and the card',
+    (_name, map) => {
+      for (const surface of ['--color-bg-page', '--color-bg-surface']) {
+        expect(
+          contrastRatio(map['--color-group-line']!, map[surface]!),
+          `group line on ${surface}`,
+        ).toBeGreaterThanOrEqual(3)
       }
     },
   )

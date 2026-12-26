@@ -23,6 +23,8 @@
   --color-border: #b4c0d2;
   /* 分隔線（表格列、卡內線）比容器邊框淺一階：框與線不一樣重。 */
   --color-divider: #d4dce7;
+  /* 群組標題線：深一階的主色系，對頁底與白卡都 ≥3:1，線屬於標題而不是卡片。 */
+  --color-group-line: #4a6aa0;
   /* UDS-AC09：核可原型 #8492a6 對 #f3f6fa 為 2.92:1，低於
      控制邊界 3:1；改用 #7d8a9a，對比為 3.24:1。 */
   --color-border-control: #7d8a9a;
@@ -120,6 +122,7 @@
   --color-text-on-accent: #202b3b;
   --color-border: #344960;
   --color-divider: #263a51;
+  --color-group-line: #5f8fc4;
   --color-border-control: #8298b2;
   --color-border-strong: #8298b2;
   --color-focus: #82c9f2;
@@ -170,6 +173,7 @@
     --color-text-on-accent: #202b3b;
     --color-border: #344960;
     --color-divider: #263a51;
+    --color-group-line: #5f8fc4;
     --color-border-control: #8298b2;
     --color-border-strong: #8298b2;
     --color-focus: #82c9f2;

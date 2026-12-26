@@ -1159,7 +1159,14 @@ describe('#1305 shared clarity rules', () => {
     expect(patterns).toMatch(/\.card-box \{[^}]*padding: var\(--space-4\)/s)
     expect(patterns).toMatch(/\.card-lines \{[^}]*gap: var\(--space-2\)/s)
     expect(patterns).toMatch(
-      /\.group-heading \{[^}]*margin: var\(--space-6\) 0 var\(--space-2\)/s,
+      /\.group-heading \{[^}]*margin: 28px 0 var\(--space-3\)/s,
+    )
+    expect(patterns).toMatch(
+      /\.group-heading \{[^}]*border-bottom: 2px solid var\(--color-group-line\)/s,
+    )
+    expect(patterns).toMatch(/\.group-heading-count \{[^}]*font-weight: 400/s)
+    expect(patterns).toMatch(
+      /\.data-table tr\.data-table-group > th \{[^}]*border-bottom: 2px solid var\(--color-group-line\)/s,
     )
     expect(patterns).toMatch(
       /\.card-name \{[^}]*font-size: 1\.125rem[^}]*font-weight: 700/s,
