@@ -1498,7 +1498,9 @@ def test_lifecycle_migration_backfills_non_fk_history_references(db_url):
     engine.dispose()
 
 
-def test_lifecycle_downgrade_rejects_retired_company_data(db_url):
+def test_lifecycle_downgrade_rejects_retired_company_data(
+    db_url, historical_user_schema
+):
     from app.db.engine import create_engine_from_settings
     from tests.db.conftest import create_root_user_with_company
 

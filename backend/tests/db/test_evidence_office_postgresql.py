@@ -64,7 +64,10 @@ def migrated_url(request, tmp_path, monkeypatch):
     if backend == "sqlite":
         url = f"sqlite:///{tmp_path / 'office.db'}"
         monkeypatch.setenv("INSPECTFLOW_DATABASE_URL", url)
-        command.upgrade(Config(str(_BACKEND / "alembic.ini")), "head")
+        command.upgrade(
+            Config(str(_BACKEND / "alembic.ini")),
+            getattr(request, "param", "head"),
+        )
         yield url
         return
     original = os.environ["INSPECTFLOW_TEST_POSTGRES_URL"]
@@ -86,7 +89,10 @@ def migrated_url(request, tmp_path, monkeypatch):
     )
     monkeypatch.setenv("INSPECTFLOW_DATABASE_URL", url)
     try:
-        command.upgrade(Config(str(_BACKEND / "alembic.ini")), "head")
+        command.upgrade(
+            Config(str(_BACKEND / "alembic.ini")),
+            getattr(request, "param", "head"),
+        )
         yield url
     finally:
         dispose_engine()

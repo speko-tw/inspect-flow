@@ -9,6 +9,9 @@ from sqlalchemy.orm import registry
 from app.db.base import UTCDateTime, uuid7
 from app.db.clock import utc_now
 
+# M1 仍保留舊任務域；歷史 migration 往返不得跨越不可降版的 M2。
+ROUND_TRIP_HEAD = "b0801c4a7e11"
+
 
 @contextmanager
 def restore_model_names(namespace: dict) -> Iterator[None]:

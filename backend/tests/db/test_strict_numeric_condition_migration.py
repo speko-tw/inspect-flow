@@ -285,6 +285,7 @@ def test_upgrade_adds_strict_conditions_and_downgrade_removes_them(db_url):
 def test_downgrade_refuses_to_rewrite_existing_strict_standards(
     db_url,
     monkeypatch: pytest.MonkeyPatch,
+    historical_user_schema,
 ):
     """降版不得把 `>` 默默改成 `>=`，那會改變判定意思。"""
     config = Config(str(_CONFIG))
