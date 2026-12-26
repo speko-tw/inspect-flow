@@ -53,8 +53,8 @@ function submit() {
 it('三題必填就地提示並聚焦第一個欄位，沒有回報 mailto 或信件預覽', async () => {
   const { container } = render(<ReportSection from={null} />)
   submit()
-  await screen.findByText('請選擇一種問題。')
   expect(screen.getAllByRole('radio')[0]).toHaveFocus()
+  await screen.findByText('請選擇一種問題。')
   expect(sendReport).not.toHaveBeenCalled()
   expect(container.querySelector('a[href^="mailto:"]')).toBeNull()
   expect(screen.queryByText('信件預覽')).toBeNull()
@@ -76,9 +76,11 @@ it('預填只有信箱，成功收據移焦、複製編號，改信箱沿用憑�
   fill()
   submit()
   await screen.findByText('已收到你的回報')
-  expect(
-    screen.getByText('已收到你的回報').closest('[role="status"]'),
-  ).toHaveFocus()
+  await waitFor(() =>
+    expect(
+      screen.getByText('已收到你的回報').closest('[role="status"]'),
+    ).toHaveFocus(),
+  )
   fireEvent.click(screen.getByRole('button', { name: '複製編號' }))
   await waitFor(() => expect(copyText).toHaveBeenCalledWith('R1226-DEMO'))
   fireEvent.click(
@@ -222,4 +224,33 @@ it('送出中阻擋第二次送出，IME Enter 不觸發', async () => {
   await act(async () =>
     finish({ number: 'R-DEMO', status: 'queued', retry: '' }),
   )
+})
+
+it('尚未附圖不顯示用量，限流時可直接找公司窗口與支援信箱', async () => {
+  vi.mocked(sendReport).mockRejectedValue(new ReportFailure(429, 50))
+  render(<ReportSection from={null} />)
+  expect(screen.queryByText(/已用 0.00/)).toBeNull()
+  fill()
+  submit()
+  await screen.findByText(/你寫的內容與圖片都還在/)
+  expect(screen.getByRole('button', { name: '找公司窗口' })).toBeVisible()
+  expect(screen.getByText('也可直接寄信到：support@speko.tw')).toBeVisible()
+})
+
+it('合法組合表情與輸入法文字會清除描述欄的既有錯誤', async () => {
+  vi.mocked(sendReport).mockRejectedValue(
+    new ReportFailure(422, undefined, ['/description']),
+  )
+  render(<ReportSection from={null} />)
+  fill()
+  submit()
+  const error = '請刪除不支援的控制字元，描述最多 2000 字。'
+  await screen.findByText(error)
+  const description = screen.getByLabelText(/發生了什麼事/)
+  expect(description).toHaveAttribute('aria-invalid', 'true')
+  fireEvent.change(description, {
+    target: { value: 'DEMO 👩🏽‍💻 中文\u200b輸入\u200c法' },
+  })
+  expect(description).toHaveAttribute('aria-invalid', 'false')
+  expect(screen.queryByText(error)).toBeNull()
 })

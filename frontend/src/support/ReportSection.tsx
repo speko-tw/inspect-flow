@@ -10,6 +10,7 @@ import { copyText } from './clipboard'
 import { mailtoHref } from './contactLinks'
 import {
   IMAGE_LIMIT,
+  IMAGE_COUNT_LIMIT,
   REPORT_CATEGORIES,
   ReportFailure,
   sendReport,
@@ -103,8 +104,11 @@ export default function ReportSection({
   function clearValidError(key: string, value: string) {
     const controlled = [...value].some(
       (char) =>
-        /\p{C}/u.test(char) &&
-        !(key === 'description' && '\n\r\t'.includes(char)),
+        (/\p{C}/u.test(char) &&
+          !(
+            key === 'description' && '\n\r\t\u200b\u200c\u200d'.includes(char)
+          )) ||
+        (key !== 'description' && /[\u2028\u2029]/u.test(char)),
     )
     const valid =
       !controlled &&
@@ -138,6 +142,12 @@ export default function ReportSection({
     imageWork.current = imageWork.current
       .then(async () => {
         for (const file of files) {
+          if (pictureList.current.length >= IMAGE_COUNT_LIMIT) {
+            setImageError(
+              `最多加入 ${IMAGE_COUNT_LIMIT} 張圖片，已加入的會保留。`,
+            )
+            break
+          }
           try {
             const blob = await shrinkScreenshot(file)
             const size = pictureList.current.reduce(
@@ -480,13 +490,15 @@ export default function ReportSection({
               </Button>
               <p className="support-muted">
                 有圖通常查得比較快。手機可從相簿選，電腦可直接貼上。
-                PNG、JPEG，張數不限，
+                PNG、JPEG，最多 {IMAGE_COUNT_LIMIT} 張，
                 系統會縮小圖片；請先遮住圖裡別人的個人資料。
               </p>
-              <p role="status" className="support-muted">
+              <p role="status" className="support-muted report-image-usage">
                 {processing
                   ? '圖片處理中…'
-                  : `已用 ${usedMB} / ${IMAGE_LIMIT / 1048576} MB`}
+                  : pictures.length
+                    ? `已用 ${usedMB} / ${IMAGE_LIMIT / 1048576} MB`
+                    : ''}
               </p>
               <p role="status" className="field-error">
                 {imageError}
@@ -623,7 +635,11 @@ export default function ReportSection({
               <p>
                 你寫的內容與圖片都還在。圖片無法一起複製，寄信時請自己附上。
               </p>
+              <p>也可直接寄信到：{SUPPORT_EMAIL}</p>
               <div className="support-links">
+                <Button type="button" onClick={goContact}>
+                  找公司窗口
+                </Button>
                 <Button type="button" onClick={() => copy(SUPPORT_EMAIL)}>
                   複製開發商信箱
                 </Button>

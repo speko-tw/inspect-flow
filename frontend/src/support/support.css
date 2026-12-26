@@ -118,6 +118,7 @@
 }
 
 .support-tag {
+  align-self: flex-start;
   display: inline-block;
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
@@ -620,5 +621,24 @@
 @media (max-width: 41.99rem) {
   .support-sentence {
     display: block;
+  }
+}
+
+/* 支援首頁保留示範頁的可見標籤，不改其他手冊頁的搜尋配置。 */
+#help .support-search {
+  margin-top: calc(var(--space-3) + 2rem);
+}
+#help .support-search > .support-sr-only {
+  inset: auto auto calc(100% + var(--space-2)) 0;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+  font-weight: 700;
+}
+@media (max-width: 41.99rem) {
+  #contact .support-contact__email .btn {
+    width: auto;
   }
 }
