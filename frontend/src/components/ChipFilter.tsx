@@ -134,7 +134,9 @@ export function ChipFilter(props: ChipFilterProps) {
                   ✓
                 </span>
               ) : null}
-              <span className={styles.chipLabel}>{option.label}</span>
+              <span className={styles.chipLabel} data-audit-name>
+                {option.label}
+              </span>
               {option.count === undefined ? null : (
                 <span className={styles.chipCount} aria-hidden="true">
                   {option.count}

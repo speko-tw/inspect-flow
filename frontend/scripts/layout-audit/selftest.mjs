@@ -97,6 +97,13 @@ const BAD = [
     note: '12 字名稱在 60px 欄被擠成多行',
   },
   {
+    file: 'bad-chip-squeezed.html',
+    width: 375,
+    rule: 'R42-5',
+    note: '晶片裡的短名稱被固定窄寬擠成多行',
+    match: /名稱「/,
+  },
+  {
     // 要求有 sticky 底部列、頁面卻沒有：量測不能默默空轉。
     file: 'good.html',
     width: 375,
@@ -143,6 +150,30 @@ try {
     )
   }
   for (const width of [375, 360]) {
+    // 手機列卡（儲存格是滿寬區塊）裡的 40 字名稱自然換行是對照組。
+    const { violations } = await run('good-name-card-row.html', width)
+    const ok = violations.length === 0
+    if (!ok) failed += 1
+    console.log(
+      `${ok ? 'PASS' : 'FAIL'} 列卡內 40 字名稱自然換行 ${width}px 應零違規` +
+        (ok
+          ? ''
+          : `，卻有：${violations.map((v) => `${v.rule} ${v.message}`).join('；')}`),
+    )
+  }
+  for (const width of [375, 360]) {
+    // 晶片裡的 38 字位置名自然換行（扣掉 ✓ 與張數後的寬度）是對照組，不得誤報。
+    const { violations } = await run('good-chip-long-name.html', width)
+    const ok = violations.length === 0
+    if (!ok) failed += 1
+    console.log(
+      `${ok ? 'PASS' : 'FAIL'} 晶片 38 字名稱自然換行 ${width}px 應零違規` +
+        (ok
+          ? ''
+          : `，卻有：${violations.map((v) => `${v.rule} ${v.message}`).join('；')}`),
+    )
+  }
+  for (const width of [375, 360]) {
     // 長名稱自然換成 3 行是對照組，不得誤報。
     const { violations } = await run('good-name-long.html', width)
     const ok = violations.length === 0
@@ -173,5 +204,5 @@ if (failed > 0) {
   process.exit(1)
 }
 console.log(
-  '\n自我測試通過：十六個反例（六條規則加九個補查）都被抓到，對照組零違規',
+  '\n自我測試通過：十七個反例（六條規則加十個補查）都被抓到，對照組零違規',
 )

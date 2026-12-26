@@ -48,9 +48,12 @@ const NAMED_COLORS = new Set(
 const COLOR_FUNCTION =
   /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(/gi
 const HEX = /#[0-9a-f]{3,8}\b/gi
+// 關鍵字前後不得接 `-` 或字母，免得 `small-caps` 被當成 `small`。
 const SIZE_WORDS =
-  /\b(?:xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|larger|smaller)\b/i
-const LENGTH = /(?<![\w-])\d*\.?\d+(?:px|rem|em|pt|%|vw|vh|ch|ex)\b/i
+  /(?<![\w-])(?:xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|larger|smaller)(?![\w-])/i
+// 百分比的 `%` 後面沒有字元，不能用 `\b` 收尾，所以單獨處理。
+const LENGTH =
+  /(?<![\w-])\d*\.?\d+(?:(?:px|rem|em|pt|vw|vh|vmin|vmax|ch|ex|cm|mm|in|pc)(?![\w-])|%)/i
 const COLOR_PROPERTIES =
   /^(?:color|background(?:-color|-image)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?(?:-color)?|outline(?:-color)?|box-shadow|text-shadow|text-decoration(?:-color)?|fill|stroke|caret-color|accent-color|column-rule(?:-color)?)$/
 const RADIUS_PROPERTY =
@@ -73,7 +76,8 @@ export function countCustomValues(source: string): CustomValueCounts {
     if (property === 'font-size') {
       if (LENGTH.test(value) || SIZE_WORDS.test(value)) counts.fontSize += 1
     } else if (property === 'font') {
-      if (LENGTH.test(value)) counts.fontSize += 1
+      // 簡寫裡的字級可以是長度、百分比或關鍵字（`font: large serif`）。
+      if (LENGTH.test(value) || SIZE_WORDS.test(value)) counts.fontSize += 1
     }
     if (RADIUS_PROPERTY.test(property)) {
       const parts = value.split(/[\s/]+/).filter(Boolean)

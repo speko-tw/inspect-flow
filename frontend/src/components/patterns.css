@@ -437,9 +437,10 @@ a.item-name,
 }
 
 @media (min-width: 40.0625rem) {
-  /* 電腦版表單與檢視頁的操作列也黏在視窗底部；內容短時就貼在內容下方（sticky 的本性）。
-     清單頁的新增鈕不放這裡，放在標題列右側（PageHeader 的 action）。 */
-  .bottom-bar:not([data-stacked]) {
+  /* 電腦版**只有表單與精靈**（BottomBar 的 desktopSticky）黏在視窗底部；內容短時
+     貼在內容下方（sticky 的本性）。檢視頁的主要動作放在標題或動作列、電腦版底列
+     不固定（手機才固定底部）；清單頁的新增鈕在標題列右側（PageHeader 的 action）。 */
+  .bottom-bar[data-desktop-sticky]:not([data-stacked]) {
     position: sticky;
     inset-block-end: 0;
     z-index: 20;
@@ -449,7 +450,9 @@ a.item-name,
     border-top: 1px solid var(--color-border);
     background: var(--color-bg-surface);
   }
-  .bottom-bar:not([data-stacked])[data-keyboard-open='true'] {
+  .bottom-bar[data-desktop-sticky]:not(
+      [data-stacked]
+    )[data-keyboard-open='true'] {
     position: static;
   }
   .bottom-bar[data-has-note] {

@@ -701,18 +701,31 @@ function Principles() {
   )
 }
 
-/** 真正的 sticky：一頁長表單加精靈，用來驗證底部列不蓋住輸入中的欄位。 */
+/**
+ * 真正的 sticky：一頁長表單加精靈，用來驗證底部列不蓋住輸入中的欄位。
+ * `form`＝只有長表單；`short`＝內容很短的表單，後面還有兄弟元素（驗證底列不蓋到它）；
+ * `view`＝檢視頁（電腦版底列不固定、手機才固定）。
+ */
 function Sticky({
   data,
-  formOnly = false,
+  mode,
 }: {
   data: ShowcaseData
-  formOnly?: boolean
+  mode: 'all' | 'form' | 'short' | 'view'
 }) {
+  const fields = mode === 'short' ? 2 : 14
+  const desktopSticky = mode !== 'view'
   return (
     <>
-      <Group id="sticky-form" title="底部列不蓋住輸入中的欄位">
-        {Array.from({ length: 14 }, (_, index) => (
+      <Group
+        id="sticky-form"
+        title={
+          mode === 'view'
+            ? '檢視頁：電腦版底列不固定，手機才固定底部'
+            : '底部列不蓋住輸入中的欄位'
+        }
+      >
+        {Array.from({ length: fields }, (_, index) => (
           <Field
             key={index}
             id={`sticky-field-${index}`}
@@ -722,13 +735,19 @@ function Sticky({
             <Input />
           </Field>
         ))}
-        {/* 表單頁的操作列：手機與電腦都黏在視窗底部（#1305）。 */}
-        <BottomBar aria-label="表單操作">
+        {/* 電腦版固定底列只給表單與精靈（desktopSticky）；手機一律固定在底部。 */}
+        <BottomBar aria-label="表單操作" desktopSticky={desktopSticky}>
           <Button variant="secondary">先存草稿</Button>
           <Button variant="primary">送出</Button>
         </BottomBar>
       </Group>
-      {formOnly ? null : <Wizard data={data} />}
+      {mode === 'short' || mode === 'view' ? (
+        <section data-after className="showcase-group">
+          <h2>底列後面的兄弟元素</h2>
+          <p>底列不得蓋到這一段內容。</p>
+        </section>
+      ) : null}
+      {mode === 'all' ? <Wizard data={data} /> : null}
     </>
   )
 }
@@ -740,7 +759,7 @@ export function Showcase({
   data: ShowcaseData
   only?: string
 }) {
-  const sticky = only === 'sticky' || only === 'sticky-form'
+  const sticky = only?.startsWith('sticky') ?? false
   const principles = only === 'principles'
   return (
     <main
@@ -752,7 +771,18 @@ export function Showcase({
         資料集：{data}。每個元件的所有狀態都在這一頁，供截圖比對與版面量測。
       </p>
       {sticky ? (
-        <Sticky data={data} formOnly={only === 'sticky-form'} />
+        <Sticky
+          data={data}
+          mode={
+            only === 'sticky-form'
+              ? 'form'
+              : only === 'sticky-short'
+                ? 'short'
+                : only === 'sticky-view'
+                  ? 'view'
+                  : 'all'
+          }
+        />
       ) : principles ? (
         <Principles />
       ) : (
