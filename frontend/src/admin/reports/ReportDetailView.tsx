@@ -23,7 +23,9 @@ function reportHeading(detail: api.ReportDetail): string {
   if (!('sent_on' in detail) || !detail.numbering || names.length === 0) {
     return '報告詳情'
   }
-  if (names.every((name) => name === names[0])) return names[0]
+  const firstName = names[0]
+  if (!firstName) return '報告詳情'
+  if (names.every((name) => name === firstName)) return firstName
   return `查驗報告（${names.length} 張檢查表）`
 }
 
