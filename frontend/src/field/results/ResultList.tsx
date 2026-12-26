@@ -225,6 +225,7 @@ export function ResultList({
           aria-label="作答操作"
           className="field-result-actions"
           hidden={photoFlowActive}
+          desktopSticky
         >
           <Button variant="primary" onClick={() => void openCompletionCheck()}>
             {missingAnswers || missingPhotos

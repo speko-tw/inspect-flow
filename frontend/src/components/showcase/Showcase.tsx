@@ -5,10 +5,9 @@ import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
 import {
   SHEET_STATUS_BADGES,
-  overdueLabel,
   type SheetBadgeStatus,
 } from '../../ui/statusBadge'
-import { Badge } from '../Badge'
+import { OverdueBadge, SheetStatusBadge } from '../Badge'
 import { BottomBar } from '../BottomBar'
 import { Button } from '../Button'
 import { ChipFilter, FloorFilter } from '../ChipFilter'
@@ -102,16 +101,12 @@ function sheetColumns(): DataColumn<SheetRow>[] {
       card: 'status',
       fit: true,
       render: (row) => {
-        const entry = SHEET_STATUS_BADGES[row.status as SheetBadgeStatus]
         return (
           <BadgeRow>
-            <Badge variant={entry.variant}>
-              {entry.label}
+            <SheetStatusBadge status={row.status as SheetBadgeStatus}>
               {row.progress ? ` ${row.progress}` : ''}
-            </Badge>
-            {row.overdue ? (
-              <Badge variant="danger">{overdueLabel(row.overdue)}</Badge>
-            ) : null}
+            </SheetStatusBadge>
+            {row.overdue ? <OverdueBadge days={row.overdue} /> : null}
           </BadgeRow>
         )
       },
@@ -359,12 +354,12 @@ function Statuses() {
       </Group>
       <Group id="badges" title="狀態徽章（含 v0.8.0 的查驗單用語）">
         <div className="showcase-row">
-          {Object.entries(SHEET_STATUS_BADGES).map(([key, entry]) => (
-            <Badge key={key} variant={entry.variant}>
-              {entry.label}
-            </Badge>
-          ))}
-          <Badge variant="danger">{overdueLabel(3)}</Badge>
+          {(Object.keys(SHEET_STATUS_BADGES) as SheetBadgeStatus[]).map(
+            (key) => (
+              <SheetStatusBadge key={key} status={key} />
+            ),
+          )}
+          <OverdueBadge days={3} />
         </div>
       </Group>
     </>
@@ -670,6 +665,13 @@ function Principles() {
               <div className="card-lines">
                 <p className="card-name">冷卻水塔試運轉</p>
                 <p className="meta-data">測試｜空調系統｜2F 機房</p>
+                <p>派給 王小明</p>
+              </div>
+            </Card>
+            <Card selected onClick={() => {}}>
+              <div className="card-lines">
+                <p className="card-name">選中的卡片：排水管試水</p>
+                <p className="meta-data">測試｜給排水系統｜2F 廁所</p>
                 <p>派給 王小明</p>
               </div>
             </Card>

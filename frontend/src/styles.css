@@ -1904,6 +1904,12 @@ a.app-header-tab[aria-current='page'] {
   color: var(--error-text);
 }
 
+.badge-outline {
+  border-color: var(--color-border-strong);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+}
+
 .badge-info {
   border-color: var(--info-border);
   background: var(--info-bg);
