@@ -6,13 +6,10 @@
 
 .page h1 {
   margin: 0;
-  font-size: var(--font-size-heading);
 }
 
 .intro {
   margin: 4px 0 8px;
-  color: var(--color-text-secondary);
-  font-size: 0.875rem;
 }
 
 .titleRow {
@@ -24,11 +21,7 @@
 
 .photoHint {
   margin: 0;
-  padding: 4px 8px;
-  white-space: nowrap;
-  border-inline-start: 3px solid var(--color-status-warning);
-  background: var(--color-bg-surface);
-  font-size: 0.875rem;
+  align-self: flex-start;
 }
 
 .filters {
@@ -70,13 +63,6 @@
   min-width: 0;
 }
 
-.group h2 {
-  margin: 8px 0;
-  font-size: 0.875rem;
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
-}
-
 .cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -95,20 +81,16 @@
   display: block;
   flex: 1;
   padding: 16px;
-  color: var(--color-text-primary);
   text-decoration: none;
   overflow-wrap: anywhere;
 }
 
 .cardBody h3 {
   margin: 0 0 8px;
-  font-size: 1.125rem;
 }
 
 .cardBody p {
   margin: 8px 0 0;
-  color: var(--color-text-secondary);
-  font-size: 0.875rem;
 }
 
 .badges {
@@ -133,7 +115,6 @@
 }
 
 .progress span {
-  font-size: 0.875rem;
 }
 
 .cardAction {
@@ -150,7 +131,6 @@
   margin-block: 12px;
   padding: 12px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
 }
 
 .completed summary,
@@ -209,8 +189,6 @@
   min-height: 56px;
   padding: 12px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  color: var(--color-text-primary);
   text-decoration: none;
   overflow-wrap: anywhere;
 }
@@ -243,9 +221,6 @@
   .groups {
     margin-block-start: 0;
   }
-  .group h2 {
-    margin: 0;
-  }
   .cards {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -276,22 +251,6 @@
   white-space: nowrap;
 }
 
-.group h2 {
-  display: flex;
-}
-
-.group h2 > :first-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.group h2 > :last-child {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
 @media (max-width: 40rem) {
   .cardBody {
     padding: 12px 8px;
@@ -303,7 +262,6 @@
     width: 100%;
   }
   .cardBody h3 {
-    font-size: 0.9375rem;
     line-height: 1.5;
   }
   .detail {
@@ -322,22 +280,7 @@
 /* 手機帳號區採用既有的小字級，姓名和展開符號可同列完整顯示。 */
 @media (max-width: 40rem) {
   .shell :global(.app-header-personal-trigger) {
-    font-size: var(--font-size-small);
   }
-}
-
-/* 單頁的分頁入口沿用 44px 觸控高度，避免只有文字能點。 */
-.detail nav > * {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 8px 12px;
-  white-space: nowrap;
-}
-
-.detail nav [aria-current='page'] {
-  border-bottom: 2px solid var(--color-action-primary);
-  font-weight: 600;
 }
 
 .points a {
@@ -357,8 +300,6 @@
 
 .pointMeta {
   margin: 8px 0 0;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-small);
   overflow-wrap: anywhere;
 }
 
@@ -445,8 +386,43 @@
 
 @media (max-width: 640px) {
   .page h1[data-long-title='true'] {
-    font-size: 1.0625rem;
     line-height: 1.45;
-    letter-spacing: -0.05em;
   }
+}
+
+/* 卡片間距與名稱交給共用語彙；現場只安排資料順序。 */
+.titleRow {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.cards {
+  gap: var(--space-3);
+}
+.cardBody {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-4) var(--space-2);
+}
+.cardBody > * {
+  margin: 0;
+}
+.cardAction {
+  padding: var(--space-2) var(--space-4) var(--space-4);
+}
+.cardAction > button,
+.cardAction > a {
+  width: 100%;
+}
+
+/* 填寫外框填滿視窗，讓共用 sticky 列在短表單也停在同一高度。 */
+.shell:has(:global(.sheet-flow)) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+.page:has(:global(.sheet-flow)) {
+  display: flex;
+  flex: 1;
+  padding-block-end: 0;
 }

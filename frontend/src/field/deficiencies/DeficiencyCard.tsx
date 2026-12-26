@@ -118,7 +118,7 @@ export function DeficiencyCard({
       {canRegister && (
         <footer className="deficiency-card-action">
           <Button type="button" onClick={onRegister}>
-            {improved ? '登記處置' : '登記改善中／補拍照片'}
+            {improved ? '處理缺失' : '登記改善中／補拍照片'}
           </Button>
         </footer>
       )}

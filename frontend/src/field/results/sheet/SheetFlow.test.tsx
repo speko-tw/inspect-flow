@@ -189,11 +189,9 @@ describe('T32 現場逐項流程', () => {
           await gate.promise
           return structuredClone(snapshot)
         })
-      fireEvent.click(screen.getByRole('button', { name: '暫存，下一項' }))
+      fireEvent.click(screen.getByRole('button', { name: '下一項' }))
       await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
-      expect(
-        screen.getByRole('button', { name: '暫存，下一項' }),
-      ).toBeDisabled()
+      expect(screen.getByRole('button', { name: '下一項' })).toBeDisabled()
       expect(input).toBeEnabled()
       if (stage === 'photo') {
         fireEvent.click(screen.getByRole('button', { name: '模擬照片傳完' }))
@@ -475,7 +473,7 @@ describe('T32 現場逐項流程', () => {
       await screen.findByText('結束不得早於開始，請核對整張單的日期與時間。'),
     ).toBeVisible()
   })
-  it('逐項切換控制在備註之後', async () => {
+  it('逐項切換控制在備註之前且位於判定之後', async () => {
     mount()
 
     const comment = await screen.findByRole('textbox', {
@@ -483,7 +481,7 @@ describe('T32 現場逐項流程', () => {
     })
     const navigation = screen.getByRole('navigation', { name: '逐項切換' })
     expect(
-      comment.compareDocumentPosition(navigation) &
+      navigation.compareDocumentPosition(comment) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
   })
@@ -491,10 +489,12 @@ describe('T32 現場逐項流程', () => {
     snapshot.points[0]!.photo_count = 1
     mount()
 
-    expect(await screen.findByText(/先拍照：/)).toBeInTheDocument()
+    expect(
+      await screen.findByRole('region', { name: '項目照片' }),
+    ).toHaveTextContent('至少 1 張，已有 1 張')
     expect(screen.queryByText(/還差 0 張/)).not.toBeInTheDocument()
   })
-  it('已填齊的檢視項目使用文字操作', async () => {
+  it('已填齊的檢視項目以整列操作', async () => {
     snapshot.points = [{ ...point, photo_count: 1, result: resultFor('10') }]
     snapshot.progress = {
       ...snapshot.progress,
@@ -517,7 +517,8 @@ describe('T32 現場逐項流程', () => {
     const view = await screen.findByRole('button', {
       name: '檢視：示範長度',
     })
-    expect(view).toHaveClass(/text/)
+    expect(view).toHaveTextContent('長度：10 mm')
+    expect(screen.queryByText('看這項')).not.toBeInTheDocument()
   })
   it('完成前檢視統計已選不符合並另標未填齊項目', async () => {
     snapshot.points[0]!.draft = draft()
@@ -595,13 +596,13 @@ describe('T32 現場逐項流程', () => {
       'camera',
     )
   })
-  it('完成前檢視不重複未判定文案，且保留完整的更正說明', async () => {
+  it('完成前檢視不重複未判定文案，並用短句提供更正出路', async () => {
     mount('/sheets/sheet-1/review')
     await waitFor(() =>
       expect(screen.getAllByText('尚未判定')).toHaveLength(2),
     )
     expect(
-      screen.getByText(/判定判錯時，請專案經理作廢這張單後重開/),
+      screen.getByText(/核對後完成；判定錯誤請聯絡經理/),
     ).toBeInTheDocument()
   })
   it('完成前檢視列出選符合但實測超標的項目，只提醒不代判', async () => {
@@ -652,14 +653,14 @@ describe('T32 現場逐項流程', () => {
     fireEvent.click(screen.getByRole('button', { name: '模擬照片傳完' }))
     await waitFor(() => expect(fieldApi.get).toHaveBeenCalledTimes(2))
     expect(input).toHaveValue('20')
-    fireEvent.click(screen.getByRole('button', { name: '暫存，下一項' }))
+    fireEvent.click(screen.getByRole('button', { name: '下一項' }))
     await screen.findByText(/內容已被其他人修改/)
     expect(put).not.toHaveBeenCalled()
     fireEvent.click(
       screen.getByRole('button', { name: '載入最新版本，保留我的輸入' }),
     )
     await screen.findByText(/已載入最新版本/)
-    fireEvent.click(screen.getByRole('button', { name: '暫存，下一項' }))
+    fireEvent.click(screen.getByRole('button', { name: '下一項' }))
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
     expect(put.mock.calls[0]![2].expected_revision).toBe(2)
     expect(put.mock.calls[0]![2].measurements![0]!.value).toBe('20')
@@ -674,7 +675,7 @@ describe('T32 現場逐項流程', () => {
     const input = await screen.findByRole('textbox', { name: /長度/ })
     fireEvent.change(input, { target: { value: '20' } })
     fireEvent.click(screen.getByRole('radio', { name: '符合' }))
-    fireEvent.click(screen.getByRole('button', { name: '暫存，下一項' }))
+    fireEvent.click(screen.getByRole('button', { name: '下一項' }))
     await screen.findByText(/內容已被其他人修改/)
     snapshot.points[0]!.result = { ...resultFor('15'), revision: 4 }
     fireEvent.click(
@@ -686,7 +687,7 @@ describe('T32 現場逐項流程', () => {
       expect(body.expected_revision).toBe(4)
       return { data: { ...resultFor('20'), revision: 5 }, created: false }
     })
-    fireEvent.click(screen.getByRole('button', { name: '暫存，下一項' }))
+    fireEvent.click(screen.getByRole('button', { name: '下一項' }))
     await screen.findByRole('heading', { name: '第二項' })
   })
   it('422 對焦到欄位，401 保留輸入並說明原帳號重新登入', async () => {
@@ -698,11 +699,11 @@ describe('T32 現場逐項流程', () => {
     const input = await screen.findByRole('textbox', { name: /長度/ })
     fireEvent.change(input, { target: { value: '20' } })
     fireEvent.click(screen.getByRole('radio', { name: '符合' }))
-    fireEvent.click(screen.getByRole('button', { name: '暫存，下一項' }))
+    fireEvent.click(screen.getByRole('button', { name: '下一項' }))
     await waitForFocus(input)
     expect(input).toHaveValue('20')
     put.mockRejectedValueOnce(new SheetsApiError(401))
-    fireEvent.click(screen.getByRole('button', { name: '暫存，下一項' }))
+    fireEvent.click(screen.getByRole('button', { name: '下一項' }))
     await screen.findByText(/登入已過期/)
     expect(screen.getByText(/以新分頁開啟/)).toBeVisible()
     expect(input).toHaveValue('20')
@@ -947,7 +948,7 @@ describe('整合審查回歸', () => {
     const input = await screen.findByRole('textbox', { name: /長度/ })
     fireEvent.change(input, { target: { value: '10' } })
     fireEvent.click(screen.getByRole('radio', { name: '符合' }))
-    fireEvent.click(screen.getByRole('button', { name: '暫存，下一項' }))
+    fireEvent.click(screen.getByRole('button', { name: '下一項' }))
     expect(await screen.findByText(/登入帳號已變更/)).toBeVisible()
     expect(input).toHaveValue('10')
     expect(put).not.toHaveBeenCalled()

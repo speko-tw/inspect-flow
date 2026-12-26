@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
+import { ROUTES, routePath } from '../../routes'
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import { Button, Card, EmptyState, PageTabs } from '../../components'
 import {
@@ -194,6 +195,17 @@ export function SheetDetailTabs({
           setQuery(next)
         }}
       />
+      {codes.includes('inspection_task.manage') && (
+        <Link
+          className="btn"
+          to={routePath(ROUTES.projectProgressTask, {
+            projectId: sheet.project_id,
+            sheetId: id,
+          })}
+        >
+          在專案中開啟這張單
+        </Link>
+      )}
       <section
         id={`sheet-${tab}`}
         aria-label={

@@ -57,7 +57,7 @@ async function start(role: 'engineer' | 'inspector' = 'engineer') {
   await user.click(
     (
       await screen.findAllByRole('button', {
-        name: role === 'engineer' ? '登記處置' : '登記改善中／補拍照片',
+        name: role === 'engineer' ? '處理缺失' : '登記改善中／補拍照片',
       })
     )[0],
   )
@@ -183,7 +183,7 @@ describe('改善照片使用原現場佇列', () => {
       </Root>,
     )
     await user.click(
-      (await screen.findAllByRole('button', { name: '登記處置' }))[0],
+      (await screen.findAllByRole('button', { name: '處理缺失' }))[0],
     )
     await screen.findByText('已上傳')
     expect(screen.getByRole('textbox', { name: /說明/ })).toHaveValue(

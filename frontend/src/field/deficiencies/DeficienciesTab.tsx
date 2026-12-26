@@ -132,8 +132,8 @@ function TabContent({
       {sheet.project_lifecycle_state !== 'ACTIVE' && (
         <Notice variant="info" autoReveal={false}>
           {sheet.project_lifecycle_state === 'CLOSED'
-            ? '專案已結案，缺失與處置僅供查看，無法登記處置。'
-            : '專案已封存，缺失與處置僅供查看，無法登記處置。'}
+            ? '專案已結案，缺失與處置僅供查看，無法處理缺失。'
+            : '專案已封存，缺失與處置僅供查看，無法處理缺失。'}
         </Notice>
       )}
       {loading ? (
@@ -155,7 +155,7 @@ function TabContent({
         <EmptyState
           kind="empty"
           subject="缺失"
-          title="完成查驗後，不符合的項目會在這裡登記處置。"
+          title="完成查驗後，不符合的項目會在這裡處理缺失。"
         />
       ) : !sorted.length ? (
         <EmptyState kind="empty" subject="缺失" title="沒有缺失。" />

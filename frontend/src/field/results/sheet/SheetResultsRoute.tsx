@@ -420,7 +420,7 @@ function SheetWork({
           >
             {sheet.name}
           </h1>
-          <p className="sheet-context">
+          <p className="sheet-context meta-data">
             {sheet.project_name}
             {' · '}
             {groups.find((group) => group.item_id === groupId)?.title ??
@@ -429,10 +429,12 @@ function SheetWork({
             {sheet.zone?.name ?? '未指定位置'}
             {sheet.location_text ? ` · ${sheet.location_text}` : ''}
           </p>
-          <p className="sheet-progress">
-            已填齊 {sheet.progress.complete_count}／
-            {sheet.progress.point_count} 項<span>還要補 {left} 項</span>
-          </p>
+          {!point && (
+            <p className="sheet-progress">
+              已填齊 {sheet.progress.complete_count}／
+              {sheet.progress.point_count} 項，還要補 {left} 項
+            </p>
+          )}
         </header>
         {pending > 0 && (
           <Notice autoReveal={false} variant="warning">
@@ -471,15 +473,18 @@ function SheetWork({
             <Card className="sheet-answer-card">
               <div className="sheet-point-topline">
                 <p>
-                  第 {point.sequence}／{sheet.progress.point_count} 項
+                  第 {point.sequence}／{sheet.progress.point_count} 項 · 已填齊{' '}
+                  {sheet.progress.complete_count} 項
                 </p>
                 <Button disabled={saving} onClick={openPointList}>
                   項目清單
                 </Button>
               </div>
-              <h2>{point.title}</h2>
+              <h2 className="card-name">{point.title}</h2>
               {(point.numeric_standard || point.text_standard?.text) && (
-                <p className="sheet-standard">標準：{standardText(point)}</p>
+                <p className="sheet-standard meta-data">
+                  標準：{standardText(point)}
+                </p>
               )}
               {point.instruction && <p>{point.instruction}</p>}
               <SheetPhotoSection
@@ -537,7 +542,7 @@ function SheetWork({
                             })
                           }
                         >
-                          {flow.dirty || saving ? '暫存，下一項' : '下一項'}
+                          下一項
                         </Button>
                       )}
                     </nav>

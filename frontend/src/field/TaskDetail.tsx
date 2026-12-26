@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
-import { DangerZone, EmptyState, StatusSentences } from '../components'
+import { EmptyState, StatusLine } from '../components'
 import AccessDeniedPage from '../components/layout/AccessDeniedPage'
 import { HttpError } from '../http'
 import { BackLink } from '../layout/BackLink'
@@ -12,10 +12,9 @@ import {
   type FieldSheetDetail,
   type SheetDetail,
 } from '../sheets'
-import { Badge } from '../ui/Badge'
 import { Notice } from '../ui/Notice'
 import { ProjectReadonlyNotice } from '../projects/lifecycle'
-import { SHEET_TYPES, SheetBadges } from './FieldPage.shared'
+import { SheetBadges } from './FieldPage.shared'
 import StartAction from './StartAction'
 import { SheetContext } from './TaskDetail.context'
 import { SheetDetailTabs } from './evidence/SheetDetailTabs'
@@ -36,7 +35,6 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
   const uploads = useUploadCounts(taskId)
   const unuploaded = uploads.pending + uploads.uploading + uploads.failed
   const back = ROUTES.fieldTasks.path + location.search
-  const sheetType = task ? SHEET_TYPES[task.inspection_type] : ''
   const progress = task?.progress
   const failCount = task
     ? task.points.reduce(
@@ -118,8 +116,6 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
             </h1>
             <div className={styles.badges}>
               <SheetBadges sheet={task} />
-              <Badge>{sheetType}</Badge>
-              <Badge>{task.system.name}</Badge>
             </div>
             {details && <SheetContext task={task} details={details} />}
           </header>
@@ -143,13 +139,7 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
                   {`還有 ${unuploaded} 張照片未上傳；請等照片傳完再完成查驗。`}
                 </Notice>
               )}
-              {task.status === 'COMPLETED' && (
-                <Notice variant="success">
-                  查驗已完成，可以在這裡查看結果。
-                </Notice>
-              )}
-              <StatusSentences
-                is={`${task.project_name}的${sheetType}查驗單`}
+              <StatusLine
                 now={filledLabel + failNote}
                 next={
                   task.allowed_actions.some(
@@ -173,13 +163,16 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
               <StartAction task={task} fixed />
             </div>
           )}
-          {task.status !== 'CANCELLED' && (
-            <DangerZone
-              description={
-                '填寫有誤時，請在對應項目更正；判定錯誤請聯絡專案經理。'
-              }
-            />
-          )}
+          {task.status === 'COMPLETED' &&
+            (!new URLSearchParams(location.search).get('tab') ||
+              new URLSearchParams(location.search).get('tab') === 'items') && (
+              <Notice variant="info" autoReveal={false}>
+                <details className={styles.metadata}>
+                  <summary>弄錯了？</summary>
+                  填寫有誤可更正；判定錯誤請聯絡專案經理。
+                </details>
+              </Notice>
+            )}
         </>
       )}
     </div>

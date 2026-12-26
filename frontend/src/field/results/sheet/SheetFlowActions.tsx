@@ -1,7 +1,7 @@
 import { BottomBar } from '../../../components/BottomBar'
 import { Button } from '../../../components/Button'
 
-/** SHT-AC92：未填齊時優先暫存；缺項入口仍可按，主操作固定在右。 */
+/** SHT-AC92：未填齊時優先暫存；兩鈕位置固定，只切換強調。 */
 export function SheetFlowActions({
   left,
   review,
@@ -23,16 +23,21 @@ export function SheetFlowActions({
   saveLeave: () => void
   finish: () => void
 }) {
+  const incomplete = left > 0
   const disabled = saving || conflict || confirming
   const save = (
-    <Button disabled={disabled} variant="secondary" onClick={saveLeave}>
+    <Button
+      disabled={disabled}
+      variant={incomplete ? 'primary' : 'secondary'}
+      onClick={saveLeave}
+    >
       暫存離開
     </Button>
   )
   const complete = (
     <Button
       disabled={disabled || (review && pending > 0)}
-      variant="primary"
+      variant={incomplete ? 'secondary' : 'primary'}
       aria-label={`完成查驗（還剩 ${left} 項）`}
       onClick={finish}
     >

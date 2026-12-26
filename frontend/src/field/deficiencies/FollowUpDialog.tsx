@@ -70,7 +70,7 @@ export function FollowUpDialog({
   const disabled = !writable || !canRegister || missing.length > 0
   const disabledReason =
     !writable || !canRegister
-      ? '目前無法登記處置，請確認查驗單狀態與權限。'
+      ? '目前無法處理缺失，請確認查驗單狀態與權限。'
       : missing.length
         ? `還有 ${missing.length} 張照片上傳中` +
           (missing.some((photo) => photo.status === 'failed')
@@ -149,7 +149,7 @@ export function FollowUpDialog({
         asForm
         noValidate
         role="dialog"
-        title={`登記處置：${title}`}
+        title={`處理缺失：${title}`}
         initialFocus="heading"
         confirmLabel="確認登記"
         busy={draft.pending}

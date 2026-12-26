@@ -532,21 +532,24 @@ function GroupedSheets({
         )
         .map(([key, sheets]) => (
           <section key={key} className={styles.group}>
-            <h2 title={sheets[0].project_name}>
-              <span>
-                <span>{sheets[0].project_name}</span>
+            <h2 className="group-heading">
+              <span>{sheets[0].zone?.floor ?? '其他'}</span>
+              <span className="group-heading-count">· {sheets.length} 張</span>
+              <span className="group-heading-count">
+                {sheets[0].project_name}
               </span>
-              <span>／{sheets[0].zone?.floor ?? '其他'}</span>
             </h2>
             <div className={styles.cards}>
               {sheets.map((sheet) => (
                 <Card key={sheet.id} className={styles.card}>
                   <Link
                     to={sheetPath(sheet.id, location.search)}
-                    className={styles.cardBody}
+                    className={`${styles.cardBody} meta-data`}
                     onClick={onLeave}
                   >
-                    <h3>{sheet.name || '未命名查驗單'}</h3>
+                    <h3 className="card-name">
+                      {sheet.name || '未命名查驗單'}
+                    </h3>
                     <div className={styles.badges}>
                       <SheetBadges sheet={sheet} />
                     </div>

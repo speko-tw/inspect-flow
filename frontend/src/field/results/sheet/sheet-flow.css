@@ -25,7 +25,6 @@
   margin-block: 0.25rem 0.75rem;
 }
 .sheet-standard {
-  font-weight: 600;
 }
 .sheet-photo-first {
   margin-block: 1.5rem;
@@ -214,8 +213,6 @@
   margin-block: 0.25rem;
 }
 .sheet-flow-heading > p:first-child {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-small);
 }
 .sheet-flow-heading h1 {
   width: fit-content;
@@ -260,33 +257,22 @@
 }
 .sheet-photo-count {
   white-space: nowrap;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-small);
 }
 .sheet-outcome[data-outcome='PASS'] {
-  color: var(--color-status-success);
-  font-weight: 600;
 }
 .sheet-outcome[data-outcome='FAIL'],
 .sheet-point-problems {
-  color: var(--color-status-danger);
-  font-weight: 600;
 }
 .sheet-draft-state {
-  color: var(--color-status-warning);
-  font-size: var(--font-size-small);
-  font-weight: 600;
 }
 .sheet-review-counts {
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem 0.75rem;
-  font-weight: 600;
 }
 .sheet-review-copy,
 .sheet-completion-fields > p,
 .sheet-point-problems {
-  font-size: var(--font-size-small);
 }
 .sheet-review-list > li {
   padding-block: 0.75rem;
@@ -296,7 +282,6 @@
 }
 .sheet-photo-first > p,
 .sheet-photo-first .evidence-photos-title {
-  font-size: var(--font-size-small);
 }
 .sheet-photo-first > .sheet-photo-prompt {
   margin-block: 0 0.5rem;
@@ -320,8 +305,6 @@
 }
 .sheet-flow-heading .sheet-context,
 .sheet-list-title + p {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-small);
 }
 .sheet-list-title + p {
   margin-block: 0.5rem;
@@ -341,7 +324,6 @@
 .sheet-completion-fields {
   padding: 1rem;
   border: 1px solid var(--color-border);
-  border-radius: 0.75rem;
 }
 .sheet-completion-fields > h3 {
   margin-block: 0 0.5rem;
@@ -357,14 +339,11 @@
     padding-inline: 0.75rem;
   }
   .sheet-flow-heading h1 {
-    font-size: 1.125rem;
-    letter-spacing: -0.02em;
   }
   .sheet-flow-heading {
     margin-block: 0.5rem;
   }
   .sheet-flow h2 {
-    font-size: 1rem;
   }
   .sheet-photo-first {
     margin-block: 0.5rem;
@@ -373,11 +352,6 @@
     gap: 0.75rem;
   }
   .sheet-fill-navigation {
-    position: sticky;
-    bottom: calc(var(--field-action-bar-height, 0px) + 0.5rem);
-    z-index: 10;
-    padding-block: 0.5rem;
-    background: var(--color-bg-surface);
   }
   .sheet-flow .bottom-bar {
     margin-inline: -0.75rem;
@@ -391,17 +365,117 @@
   }
 }
 .sheet-review-copy {
-  font-size: var(--font-size-body, 1rem);
 }
 @media (max-width: 640px) {
   .sheet-flow-heading h1 {
-    letter-spacing: -0.04em;
   }
   .sheet-flow h2 {
-    font-size: 1.125rem;
   }
 }
 /* 縮圖旁保留辨識與時間的欄寬，避免桌機三欄把身分擠成孤行。 */
 .sheet-flow .evidence-photo-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+}
+
+/* 逐項切換留在文流，不會浮到備註或鍵盤上方。 */
+.sheet-fill-navigation {
+  position: static;
+  margin-block: 0;
+  padding: 0;
+}
+.sheet-flow-heading {
+  margin-block: var(--space-1) var(--space-2);
+}
+.sheet-answer-card {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+.sheet-answer-card > *,
+.sheet-answer-card > h2,
+.sheet-answer-card > p {
+  margin: 0;
+}
+.sheet-point-topline {
+  gap: var(--space-2);
+  margin: 0;
+}
+.sheet-photo-first {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+.sheet-photo-first > .sheet-photo-prompt {
+  flex: 1 0 100%;
+  margin: 0;
+}
+.sheet-photo-first > .sheet-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.sheet-photo-first > .sheet-choice-row > button {
+  padding-inline: var(--space-2);
+}
+.sheet-photo-first > :last-child {
+  min-width: 0;
+  max-width: 100%;
+}
+.sheet-photo-first .evidence-photo-group,
+.sheet-photo-first .evidence-photo-grid {
+  margin: 0;
+}
+.sheet-photo-first .evidence-photo-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.sheet-photo-first .evidence-photos-title:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* 縮圖展開後保留完整說明與修改入口；收起時讓拍照與縮圖同列。 */
+.sheet-photo-first .evidence-photo:not([data-expanded='true']) {
+  display: grid;
+  grid-template-columns: 64px 44px;
+  width: 116px;
+}
+.sheet-photo-first
+  .evidence-photo:not([data-expanded='true'])
+  > :not(.thumb, .notice, .evidence-actions) {
+  display: none;
+}
+.sheet-photo-first:has([data-expanded='true']) > :last-child {
+  flex-basis: 100%;
+}
+.sheet-photo-first .evidence-photo[data-expanded='true'] {
+  width: 100%;
+}
+.sheet-answer-form {
+  gap: var(--space-2);
+}
+.sheet-review-open {
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  padding-inline: 0;
+}
+.sheet-review-open .button-content,
+.sheet-review-open .button-content > div {
+  display: block;
+  width: 100%;
+  text-align: start;
+}
+
+.sheet-photo-first
+  .evidence-photo:not([data-expanded='true'])
+  .evidence-actions[data-compact='true'] {
+  grid-column: 2;
+  grid-row: 1;
 }

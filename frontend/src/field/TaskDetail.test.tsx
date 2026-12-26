@@ -29,6 +29,59 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('SHT 現場單頁', () => {
+  it.each([
+    [['inspection_task.manage'], true],
+    [['inspection_task.correct'], false],
+    [[], false],
+  ] as const)('內業入口只採用目前專案權限 %j', async (codes, visible) => {
+    vi.spyOn(
+      fieldWorkflowApi,
+      'fetchFieldWorkflowPermissions',
+    ).mockResolvedValue({ viewer_permission_codes: [...codes] })
+    const task = detail()
+    mountField(<TaskDetail taskId={task.id} />, '/sheets', {
+      project_roles: ['engineer'],
+    })
+    await screen.findByRole('heading', { name: task.name })
+    await waitFor(() =>
+      expect(
+        fieldWorkflowApi.fetchFieldWorkflowPermissions,
+      ).toHaveBeenCalledWith(task.project_id),
+    )
+    if (visible) {
+      expect(
+        await screen.findByRole('link', {
+          name: '在專案中開啟這張單',
+        }),
+      ).toHaveAttribute(
+        'href',
+        `/projects/${task.project_id}/sheets/${task.id}`,
+      )
+    } else {
+      expect(
+        screen.queryByRole('link', {
+          name: '在專案中開啟這張單',
+        }),
+      ).not.toBeInTheDocument()
+    }
+  })
+
+  it('完成單重訪不再顯示剛完成通知，保留一次更正說明', async () => {
+    vi.mocked(fieldApi.get).mockResolvedValue(
+      detail({
+        status: 'COMPLETED',
+        allowed_actions: [],
+      }),
+    )
+    mountField(<TaskDetail taskId={detail().id} />)
+    await screen.findByText('弄錯了？')
+    expect(
+      screen.queryByText('查驗已完成，可以在這裡查看結果。'),
+    ).not.toBeInTheDocument()
+    expect(screen.getAllByText('弄錯了？')).toHaveLength(1)
+    expect(screen.queryByText('這是')).not.toBeInTheDocument()
+  })
+
   it('待填單只有 start 動作時也有開始入口', async () => {
     vi.mocked(fieldApi.get).mockResolvedValue(
       detail({
@@ -89,10 +142,10 @@ describe('SHT 現場單頁', () => {
       `/sheets/${detail().id}?floor=3F&view=INCOMPLETE&q=DEMO`,
     )
     await screen.findByRole('heading', { name: 'DEMO 查驗單', level: 1 })
-    expect(screen.getByText('現在').nextElementSibling).toHaveTextContent(
+    expect(screen.getByText('現在：').parentElement).toHaveTextContent(
       '已填 2/5 項',
     )
-    expect(screen.getByText('現在').nextElementSibling).toHaveTextContent(
+    expect(screen.getByText('現在：').parentElement).toHaveTextContent(
       '1 項不符合',
     )
     expect(screen.getByText('派給')).toBeInTheDocument()
@@ -107,15 +160,9 @@ describe('SHT 現場單頁', () => {
       '標準：≤ 3 m',
     )
     expect(screen.getByText(/備註：吊架間距超過規定/)).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: '弄錯了？' }),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        '填寫有誤時，請在對應項目更正；判定錯誤請聯絡專案經理。',
-      ),
-    ).toBeInTheDocument()
-    const status = screen.getByText('現在').parentElement!.parentElement!
+    expect(screen.queryByText('這是')).not.toBeInTheDocument()
+    expect(screen.queryByText('弄錯了？')).not.toBeInTheDocument()
+    const status = screen.getByText('現在：').closest('p')!
     const tabs = screen.getByRole('tablist', { name: '查驗單分頁' })
     expect(
       status.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -181,9 +228,9 @@ describe('SHT 現場單頁', () => {
     vi.mocked(fieldApi.get).mockResolvedValue(task)
     mountField(<TaskDetail taskId={task.id} />)
 
-    const now = await screen.findByText('現在')
-    expect(now.nextElementSibling).toHaveTextContent('已填 0/1 項')
-    expect(now.nextElementSibling).not.toHaveTextContent('不符合')
+    const now = await screen.findByText('現在：')
+    expect(now.parentElement).toHaveTextContent('已填 0/1 項')
+    expect(now.parentElement).not.toHaveTextContent('不符合')
   })
 
   it('詳情錯誤可原地重抓並清除錯誤', async () => {
@@ -347,8 +394,8 @@ describe('SHT 現場單頁', () => {
       }),
     )
     mountField(<TaskDetail taskId={detail().id} />)
-    await screen.findByText('現在')
-    expect(screen.getByText('現在').nextElementSibling).toHaveTextContent(
+    await screen.findByText('現在：')
+    expect(screen.getByText('現在：').parentElement).toHaveTextContent(
       '已填 2/5 項，2 項不符合',
     )
     expect(screen.queryByText(/已暫存，還要補/)).not.toBeInTheDocument()

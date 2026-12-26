@@ -15,7 +15,7 @@ afterEach(() => {
 
 async function openDialog() {
   const user = userEvent.setup()
-  const buttons = await screen.findAllByRole('button', { name: '登記處置' })
+  const buttons = await screen.findAllByRole('button', { name: '處理缺失' })
   await user.click(buttons[0])
   return { user, dialog: screen.getByRole('dialog') }
 }
@@ -39,7 +39,7 @@ describe('缺失與處置共用分頁', () => {
     const { container } = render(
       <DeficienciesTab sheet={sheet} userId="demo" />,
     )
-    await screen.findAllByRole('button', { name: '登記處置' })
+    await screen.findAllByRole('button', { name: '處理缺失' })
     expect(container.querySelectorAll('[data-deficiency-card]')).toHaveLength(
       items.length,
     )
@@ -176,7 +176,7 @@ describe('缺失與處置共用分頁', () => {
       )
       await screen.findAllByRole('heading', { name: '歷次改善紀錄' })
       expect(screen.queryByRole('button', { name: /登記|新增/ })).toBeNull()
-      expect(screen.getByText(/僅供查看，無法登記處置/)).toBeVisible()
+      expect(screen.getByText(/僅供查看，無法處理缺失/)).toBeVisible()
     },
   )
 
@@ -188,7 +188,7 @@ describe('缺失與處置共用分頁', () => {
         userId="demo"
       />,
     )
-    await screen.findByText('完成查驗後，不符合的項目會在這裡登記處置。')
+    await screen.findByText('完成查驗後，不符合的項目會在這裡處理缺失。')
     const empty = controls
       .world()
       .sheets.find(
@@ -253,7 +253,7 @@ describe('缺失與處置共用分頁', () => {
     render(<DeficienciesTab sheet={sheet} userId="demo" />)
     const retry = await screen.findByRole('button', { name: '重新載入' })
     await userEvent.click(retry)
-    await screen.findAllByRole('button', { name: '登記處置' })
+    await screen.findAllByRole('button', { name: '處理缺失' })
   })
 
   it('取消與卸載再進入仍保留輸入，切帳號與主動登出清空', async () => {

@@ -114,10 +114,7 @@ export function SheetReview({
           <span>還沒填齊 {remaining(sheet)}</span>
         </p>
       )}
-      <p className="sheet-review-copy">
-        確認沒問題再送出。送出後可更正備註、實測值與照片說明；
-        判定判錯時，請專案經理作廢這張單後重開。
-      </p>
+      <p className="sheet-review-copy">核對後完成；判定錯誤請聯絡經理。</p>
       {outside.length > 0 && (
         <Notice variant="warning" autoReveal={false}>
           <p>以下項目實測超出標準，但選了符合；請再確認，仍可完成。</p>
@@ -147,19 +144,39 @@ export function SheetReview({
                     (problem.kind !== 'draft_pending' || !point.draft),
                 )
                 .map((problem) => PROBLEMS[problem.kind] ?? '請核對這個項目')
+              const incomplete = problems.length > 0 || Boolean(point.draft)
+              const summary = (
+                <>
+                  <h3 className="card-name">
+                    {point.sequence}. {point.title}
+                  </h3>
+                  <SheetPointSummary point={point} />
+                </>
+              )
               return (
                 <li key={point.point_id}>
-                  <div>
-                    <h3>
-                      {point.sequence}. {point.title}
-                    </h3>
-                    <SheetPointSummary point={point} />
-                    {messages.length > 0 && (
-                      <p className="sheet-point-problems">
-                        {messages.join('、')}
-                      </p>
-                    )}
-                  </div>
+                  {!incomplete ? (
+                    <Button
+                      className="sheet-review-open"
+                      disabled={disabled}
+                      onClick={() => open(point.point_id)}
+                      aria-label={`檢視：${point.title}`}
+                    >
+                      <div>{summary}</div>
+                    </Button>
+                  ) : (
+                    <div>
+                      <h3 className="card-name">
+                        {point.sequence}. {point.title}
+                      </h3>
+                      <SheetPointSummary point={point} />
+                      {messages.length > 0 && (
+                        <p className="sheet-point-problems">
+                          {messages.join('、')}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   {problems.length > 0 || point.draft ? (
                     <Button
                       disabled={disabled}
@@ -179,16 +196,7 @@ export function SheetReview({
                     >
                       去填
                     </Button>
-                  ) : (
-                    <Button
-                      variant="text"
-                      disabled={disabled}
-                      onClick={() => open(point.point_id)}
-                      aria-label={`檢視：${point.title}`}
-                    >
-                      看這項
-                    </Button>
-                  )}
+                  ) : null}
                 </li>
               )
             })}
@@ -200,11 +208,9 @@ export function SheetReview({
           )}
         </>
       )}
-      <section className="sheet-completion-fields">
-        <h3>完成資訊</h3>
-        <p>
-          實際檢查日與代登資訊會在確認完成時保存；先暫存離開時，下次需要重新確認。
-        </p>
+      <section className="sheet-completion-fields card">
+        <h3 className="section-title">完成資訊</h3>
+        <p>完成時保存，暫存後需重填。</p>
         <fieldset disabled={disabled} className="sheet-completion-inputs">
           <legend className="visually-hidden">實際檢查日與代登</legend>
           <label className="field-result-input">

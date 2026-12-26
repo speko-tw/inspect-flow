@@ -4,9 +4,11 @@ import { Link } from 'react-router'
 import { EmptyState, InfoRow, NoBreak, keepTogether } from '../components'
 import { ROUTES, routePath } from '../routes'
 import type { FieldSheetDetail, SheetDetail, SheetPoint } from '../sheets'
+import { Notice } from '../ui/Notice'
 import { Badge, StatusBadge } from '../ui/Badge'
 import { formatInspectionStandard } from '../ui/inspectionStandard'
 import styles from './FieldPage.module.css'
+import { SHEET_TYPES } from './FieldPage.shared'
 
 const PHASES = { BEFORE: '施工前', DURING: '施工中', AFTER: '施工完成' }
 
@@ -21,6 +23,9 @@ export function SheetContext({
   const inspector = task.actual_inspector || details.completed_by_user?.name_zh
   return (
     <div className={styles.context}>
+      <InfoRow label="專案" value={task.project_name} />
+      <InfoRow label="類型" value={SHEET_TYPES[task.inspection_type]} />
+      <InfoRow label="系統" value={task.system.name} />
       <InfoRow label="檢查表" value={details.checklist.title} />
       <InfoRow label="位置" value={task.zone?.name || '未指定位置'} />
       {task.location_text && (
@@ -107,18 +112,20 @@ export function SheetPoints({
               }
             >
               <div className={styles.pointHeading}>
-                <strong>
+                <strong className="card-name">
                   {point.sequence}. {point.title}
                 </strong>
                 <PointStatus point={point} />
               </div>
               {(point.numeric_standard || point.text_standard?.text) && (
-                <p className={styles.pointMeta}>
+                <p className={`${styles.pointMeta} meta-data`}>
                   標準：{keepTogether(pointStandard(point))}
                 </p>
               )}
               {point.instruction && (
-                <p className={styles.pointMeta}>說明：{point.instruction}</p>
+                <p className={`${styles.pointMeta} meta-data`}>
+                  說明：{point.instruction}
+                </p>
               )}
               {(point.draft ?? point.result)?.measurements.map((measure) => {
                 const field = point.measurement_fields.find(
@@ -133,13 +140,16 @@ export function SheetPoints({
                   field?.unit ||
                   ''
                 return (
-                  <p className={styles.pointMeta} key={measure.field_id}>
+                  <p
+                    className={`${styles.pointMeta} meta-data`}
+                    key={measure.field_id}
+                  >
                     {field?.name || '實測值'}：
                     {keepTogether(`${value} ${unit}`.trim())}
                   </p>
                 )
               })}
-              <p className={styles.pointMeta}>
+              <p className={`${styles.pointMeta} meta-data`}>
                 照片 <NoBreak>{point.photo_count} 張</NoBreak>
               </p>
               {point.result?.severity && (
@@ -149,12 +159,12 @@ export function SheetPoints({
                 </div>
               )}
               {(point.draft ?? point.result)?.na_reason && (
-                <p className={styles.pointMeta}>
+                <p className={`${styles.pointMeta} meta-data`}>
                   不適用原因：{(point.draft ?? point.result)?.na_reason}
                 </p>
               )}
               {point.draft?.outcome && (
-                <p className={styles.pointMeta}>
+                <p className={`${styles.pointMeta} meta-data`}>
                   已選判定：
                   {
                     { PASS: '符合', FAIL: '不符合', NA: '不適用' }[
@@ -165,14 +175,18 @@ export function SheetPoints({
               )}
               {point.draft &&
                 !point.draft.severity &&
-                point.draft.outcome === 'FAIL' && <p>還要補嚴重度</p>}
+                point.draft.outcome === 'FAIL' && (
+                  <Notice variant="warning" autoReveal={false}>
+                    還要補嚴重度
+                  </Notice>
+                )}
               {!point.draft && point.result?.comment && (
-                <p className={styles.pointMeta}>
+                <p className={`${styles.pointMeta} meta-data`}>
                   備註：{point.result.comment}
                 </p>
               )}
               {point.draft && (
-                <p className={styles.pointMeta}>
+                <p className={`${styles.pointMeta} meta-data`}>
                   {/* R72：草稿存在不代表照片已傳完。 */}
                   {hasUnuploadedPhotos
                     ? '草稿還沒填齊，照片尚未傳完'
@@ -182,7 +196,7 @@ export function SheetPoints({
               )}
             </Link>
             {onCorrect && point.result && (
-              <Button variant="text" onClick={() => onCorrect(point.point_id)}>
+              <Button onClick={() => onCorrect(point.point_id)}>
                 更正這一項
               </Button>
             )}

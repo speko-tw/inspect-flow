@@ -1,3 +1,4 @@
+import { Badge } from '../../../components/Badge'
 import type { SheetPoint } from '../../../sheets'
 import { keepTogether } from '../../../components/NoBreak'
 import { resultBadgeText, severityLabel } from '../resultCopy'
@@ -24,10 +25,20 @@ export function SheetPointSummary({ point }: { point: SheetPoint }) {
     })
     .join('、')
   return (
-    <div className="sheet-point-summary">
+    <div className="sheet-point-summary meta-data">
       <p>
         <span className="sheet-outcome" data-outcome={value?.outcome}>
-          {outcome}
+          <Badge
+            variant={
+              value?.outcome === 'PASS'
+                ? 'success'
+                : value?.outcome === 'FAIL'
+                  ? 'danger'
+                  : 'neutral'
+            }
+          >
+            {outcome}
+          </Badge>
           {value?.severity ? ` · ${severityLabel(value.severity)}` : ''}
           {value?.outcome === 'NA' && value.na_kind
             ? `（${value.na_kind === 'NONE' ? '無此項目' : '應查但無法量測'}）`

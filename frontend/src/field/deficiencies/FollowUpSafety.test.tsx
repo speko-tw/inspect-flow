@@ -25,7 +25,7 @@ async function start() {
   )
   const user = userEvent.setup()
   await user.click(
-    (await screen.findAllByRole('button', { name: '登記處置' }))[0],
+    (await screen.findAllByRole('button', { name: '處理缺失' }))[0],
   )
   const dialog = screen.getByRole('dialog')
   const title = dialog.getAttribute('aria-labelledby')!
@@ -119,7 +119,7 @@ describe('處置資料安全與改善照片接點', () => {
     view.unmount()
     render(<DeficienciesTab sheet={sheet} userId="demo" photoQueue={queue} />)
     await user.click(
-      (await screen.findAllByRole('button', { name: '登記處置' }))[0],
+      (await screen.findAllByRole('button', { name: '處理缺失' }))[0],
     )
     expect(screen.getByRole('textbox', { name: /說明/ })).toHaveValue('待續')
     await user.click(screen.getByRole('button', { name: '確認登記' }))
