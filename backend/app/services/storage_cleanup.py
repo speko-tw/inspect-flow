@@ -14,11 +14,13 @@
 
 寫入流程自己記錄「是否已嘗試提交」：在呼叫 ``commit()`` 之前設為
 ``True``。由呼叫端的 ``commit()`` 觸發的佇列式清理（報告產製、樣板）
-用 ``commit_attempted(session)``，它在每次 ``before_commit`` 時記錄。
+用 ``PendingFile``：每個新檔各自記狀態，``before_commit`` 只標記當時
+已登記的項目，不使用 Session 級共用旗標。
 """
 
 import logging
 from collections.abc import Iterable
+from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import event, select, text
@@ -71,22 +73,58 @@ def cleanup_unreferenced_files(
             logger.warning("儲存檔案清理未完成 key=%s", key, exc_info=True)
 
 
-_ATTEMPTED_KEY = "storage_cleanup_commit_attempted"
+@dataclass
+class PendingFile:
+    """待清理的新檔，各自記住自己是否已嘗試提交。
+
+    不用 Session 級的共用旗標：Session 在提交回覆遺失後被重用時，
+    新檔的登記不得改變舊檔的狀態，否則已提交的舊檔會被當成從未提交而
+    直接刪除。
+    """
+
+    storage: Storage
+    key: UUID
+    owner: tuple[type, UUID]
+    commit_attempted: bool = False
+
+
+_PENDING_INFO_KEYS: set[str] = set()
+
+
+def queue_pending_file(
+    session: Session,
+    info_key: str,
+    storage: Storage,
+    key: UUID,
+    owner: tuple[type, UUID],
+) -> PendingFile:
+    """登記到 ``session.info[info_key]``；之後每次 commit 都會標記它。"""
+    _PENDING_INFO_KEYS.add(info_key)
+    entry = PendingFile(storage, key, owner)
+    session.info.setdefault(info_key, []).append(entry)
+    return entry
 
 
 @event.listens_for(Session, "before_commit")
 def _note_commit_attempt(session: Session) -> None:
-    session.info[_ATTEMPTED_KEY] = True
+    """commit 一開始就標記此刻已登記的每個新檔；之後才登記的不受影響。"""
+    for info_key in _PENDING_INFO_KEYS:
+        for entry in session.info.get(info_key, ()):
+            entry.commit_attempted = True
 
 
-def commit_attempted(session: Session) -> bool:
-    """自上次 ``reset_commit_attempt`` 起，是否曾呼叫過 ``commit()``。"""
-    return bool(session.info.get(_ATTEMPTED_KEY, False))
-
-
-def reset_commit_attempt(session: Session) -> None:
-    """新檔落盤後、提交前呼叫，讓之後的判斷只看這次寫入的提交。"""
-    session.info.pop(_ATTEMPTED_KEY, None)
+def cleanup_pending_files(
+    session: Session, entries: Iterable[PendingFile]
+) -> None:
+    """逐項依各自的提交狀態清理已登記的新檔。"""
+    for entry in entries:
+        cleanup_new_files(
+            session,
+            entry.storage,
+            [entry.key],
+            commit_attempted=entry.commit_attempted,
+            lock_rows=[entry.owner],
+        )
 
 
 def cleanup_new_files(

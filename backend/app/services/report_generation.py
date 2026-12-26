@@ -82,11 +82,9 @@ from app.services.report_templates import (
 )
 from app.services.report_view_model import build_report_view_model
 from app.services.storage_cleanup import (
-    cleanup_new_files,
-    reset_commit_attempt,
-)
-from app.services.storage_cleanup import (
-    commit_attempted as session_commit_attempted,
+    cleanup_pending_files,
+    cleanup_unreferenced_files,
+    queue_pending_file,
 )
 from app.storage import Storage
 from app.storage.lock import StorageLockTimeoutError, shared_deletion_lock
@@ -167,15 +165,7 @@ def _cleanup_after_rollback(session: Session, transaction) -> None:
     if transaction.parent is not None:
         return
     pending = session.info.pop(_CLEANUP_KEY, [])
-    attempted = session_commit_attempted(session)
-    for storage, key, report_id in pending:
-        cleanup_new_files(
-            session,
-            storage,
-            [key],
-            commit_attempted=attempted,
-            lock_rows=[(Report, report_id)],
-        )
+    cleanup_pending_files(session, pending)
 
 
 def _forget_cleanup_after_commit(session: Session) -> None:
@@ -190,35 +180,7 @@ event.listen(Session, "after_commit", _forget_cleanup_after_commit)
 def _queue_cleanup(
     db: Session, storage: Storage, key: UUID, report_id: UUID
 ) -> None:
-    # 新檔落盤後才開始計算「是否嘗試過提交」。
-    reset_commit_attempt(db)
-    db.info.setdefault(_CLEANUP_KEY, []).append((storage, key, report_id))
-
-
-def _forget_key(db: Session, storage: Storage, key: UUID) -> None:
-    pending = db.info.get(_CLEANUP_KEY, [])
-    db.info[_CLEANUP_KEY] = [
-        entry for entry in pending if entry[:2] != (storage, key)
-    ]
-
-
-def _delete_artifacts(
-    db: Session,
-    storage: Storage,
-    keys: list[UUID],
-    report_id: UUID,
-    *,
-    commit_attempted: bool,
-) -> None:
-    cleanup_new_files(
-        db,
-        storage,
-        keys,
-        commit_attempted=commit_attempted,
-        lock_rows=[(Report, report_id)],
-    )
-    for key in keys:
-        _forget_key(db, storage, key)
+    queue_pending_file(db, _CLEANUP_KEY, storage, key, (Report, report_id))
 
 
 def _shipped_builtin_version(
@@ -698,22 +660,17 @@ def _fail_generation(
     """
     # 先接管佇列，避免 rollback listener 在結果未知時提早刪檔。
     pending = db.info.pop(_CLEANUP_KEY, [])
-    # 新檔落盤後只有發布用的那次 commit 會設這個旗標：沒設代表還沒發出
-    # COMMIT，新檔不可能被引用，可直接刪（備份持鎖時也清得掉）。
-    attempted = session_commit_attempted(db)
     db.rollback()
-    for queued_storage, key, queued_report_id in pending:
-        if queued_storage is not storage or key not in generated_keys:
-            cleanup_new_files(
-                db,
-                queued_storage,
-                [key],
-                commit_attempted=attempted,
-                lock_rows=[(Report, queued_report_id)],
-            )
-    _delete_artifacts(
-        db, storage, generated_keys, report_id, commit_attempted=attempted
-    )
+    # 每個新檔各自記著是否已隨 commit 送出：沒送出的直接刪（備份持鎖時
+    # 也清得掉），已送出的才保守重查。
+    cleanup_pending_files(db, pending)
+    queued = {entry.key for entry in pending}
+    leftover = [key for key in generated_keys if key not in queued]
+    if leftover:
+        # 沒有登記紀錄就判斷不出提交狀態，一律走保守清理。
+        cleanup_unreferenced_files(
+            db, storage, leftover, lock_rows=[(Report, report_id)]
+        )
     # 與回收程序同一個條件式搶占：attempt 若已被回收成終態，晚到的
     # worker 不得再覆寫，只回錯誤給呼叫端。
     lock_report_row(db, report_id)

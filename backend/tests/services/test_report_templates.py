@@ -51,6 +51,7 @@ from app.services.report_templates import (
     remove_template_version,
     update_global_template,
 )
+from app.services.storage_cleanup import PendingFile
 from app.storage.base import Storage
 
 _FIXTURE = (
@@ -1296,8 +1297,8 @@ def test_cleanup_failure_preserves_original_and_continues(db, caplog):
     key1, key2 = broken.save(BytesIO(b"one")), healthy.save(BytesIO(b"two"))
     broken.delete = Mock(side_effect=OSError("delete failed"))
     db.info["report_template_storage_cleanup"] = [
-        (broken, key1, (ReportTemplate, uuid4())),
-        (healthy, key2, (ReportTemplate, uuid4())),
+        PendingFile(broken, key1, (ReportTemplate, uuid4())),
+        PendingFile(healthy, key2, (ReportTemplate, uuid4())),
     ]
     _cleanup_storage(db)
     assert key2 not in healthy.files

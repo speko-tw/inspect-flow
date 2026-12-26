@@ -396,3 +396,77 @@ def test_new_files_are_deleted_directly_only_before_a_commit_attempt(
         db_session, storage, [after_attempt], commit_attempted=True
     )
     assert set(storage.iter_keys()) == {after_attempt}
+
+
+def test_reusing_a_session_after_lost_reply_keeps_the_committed_file(
+    db_session, engine, tmp_path
+):
+    """提交已落地、回覆遺失，Session 未回滾就重用：後來的失敗不得刪前一檔。
+
+    每個待清理檔各自記住自己是否已隨 commit 送出；新檔的登記不能把舊檔
+    當成從未提交而直接刪除。
+    """
+    actor = create_root_user_with_company(db_session, "DEMO1296REUSE")
+    db_session.commit()
+    storage = LocalStorage(tmp_path / "templates")
+    _, lost = create_template_version(
+        db_session,
+        storage,
+        name="DEMO 回覆遺失",
+        content=_FIXTURE,
+        actor_id=actor.id,
+    )
+    lost_key = UUID(lost.docx_storage_key)
+
+    def lose_reply(connection):
+        connection.connection.driver_connection.commit()
+        raise OSError("injected commit reply lost")
+
+    event.listen(engine, "commit", lose_reply)
+    try:
+        with pytest.raises(OSError, match="reply lost"):
+            db_session.commit()
+    finally:
+        event.remove(engine, "commit", lose_reply)
+    with Session(engine) as fresh:
+        assert fresh.scalar(
+            select(ReportTemplateVersion).where(
+                ReportTemplateVersion.docx_storage_key == str(lost_key)
+            )
+        )
+    # 沒有 rollback 就重用同一個 Session 再建一個樣板，且這次會失敗。
+    with pytest.raises(Exception):  # noqa: B017
+        create_template_version(
+            db_session,
+            storage,
+            name="DEMO 回覆遺失",
+            content=_FIXTURE,
+            actor_id=actor.id,
+        )
+    db_session.rollback()
+    with Session(engine) as fresh:
+        assert fresh.scalar(
+            select(ReportTemplateVersion).where(
+                ReportTemplateVersion.docx_storage_key == str(lost_key)
+            )
+        )
+    assert lost_key in set(storage.iter_keys())
+
+
+def test_pending_files_keep_their_own_commit_state(db_session, tmp_path):
+    """後登記的新檔不改變先登記的檔案狀態；commit 只標記當時已登記的。"""
+    from app.services.storage_cleanup import queue_pending_file
+
+    storage = LocalStorage(tmp_path / "pending")
+    owner = (Company, uuid4())
+    first = queue_pending_file(
+        db_session, "test_pending", storage, uuid4(), owner
+    )
+    db_session.commit()
+    second = queue_pending_file(
+        db_session, "test_pending", storage, uuid4(), owner
+    )
+    assert first.commit_attempted is True
+    assert second.commit_attempted is False
+    db_session.commit()
+    assert second.commit_attempted is True
