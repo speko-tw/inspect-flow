@@ -511,13 +511,15 @@ def test_concurrent_manual_deficiencies_keep_unique_sequence(
             assert actor is not None
             with acting_as(actor):
                 barrier.wait(timeout=10)
-                response = create_deficiency(
+                response, replay = create_deficiency(
                     worker,
                     task_id,
                     point_id,
                     actor,
                     {"description": "DEMO 另一處", "severity": severity},
+                    uuid.uuid4(),
                 )
+                assert replay is False
                 worker.commit()
                 return response
 

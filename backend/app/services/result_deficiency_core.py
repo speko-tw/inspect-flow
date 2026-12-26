@@ -20,6 +20,8 @@ from app.models import (
     InspectionTask,
     Project,
     ResultDeficiency,
+    TaskRequirementSnapshot,
+    TaskSnapshotPoint,
     User,
 )
 from app.services.audit import record_audit_event
@@ -59,10 +61,28 @@ def read_deficiencies(db: Session, task_id: UUID, user: User) -> dict:
         "inspection_result.read_history" not in access.project_permissions
     ):
         statement = statement.where(InspectionResult.voided_at.is_(None))
+    statement = statement.join(
+        TaskRequirementSnapshot,
+        (
+            TaskRequirementSnapshot.task_inspection_item_id
+            == InspectionResult.task_inspection_item_id
+        )
+        & (
+            TaskRequirementSnapshot.revision
+            == InspectionResult.snapshot_revision
+        ),
+    ).join(
+        TaskSnapshotPoint,
+        (TaskSnapshotPoint.snapshot_id == TaskRequirementSnapshot.id)
+        & (
+            TaskSnapshotPoint.source_point_id
+            == ResultDeficiency.source_point_id
+        ),
+    )
     project = db.get(Project, task.project_id)
     rows = db.execute(
         statement.add_columns(InspectionResult.voided_at).order_by(
-            ResultDeficiency.source_point_id,
+            TaskSnapshotPoint.sequence,
             ResultDeficiency.seq,
             ResultDeficiency.id,
         )
@@ -161,9 +181,17 @@ def register_follow_up(
     }
     method = raw.get("method")
     if method is not None and not isinstance(method, str):
-        raise APIError(ErrorCode.DEFICIENCY_METHOD_NOT_ALLOWED, 422)
+        raise APIError(
+            ErrorCode.DEFICIENCY_METHOD_NOT_ALLOWED,
+            422,
+            fields=[{"path": "/method", "code": "field.invalid"}],
+        )
     if method not in methods[task.inspection_type]:
-        raise APIError(ErrorCode.DEFICIENCY_METHOD_NOT_ALLOWED, 422)
+        raise APIError(
+            ErrorCode.DEFICIENCY_METHOD_NOT_ALLOWED,
+            422,
+            fields=[{"path": "/method", "code": "field.invalid"}],
+        )
     photo_ids = raw.get("photo_ids", [])
     try:
         if not isinstance(photo_ids, list):
@@ -175,7 +203,11 @@ def register_follow_up(
     except (AttributeError, TypeError, ValueError) as error:
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422) from error
     if state == "IMPROVED" and not photo_ids:
-        raise APIError(ErrorCode.DEFICIENCY_PHOTO_REQUIRED, 422)
+        raise APIError(
+            ErrorCode.DEFICIENCY_PHOTO_REQUIRED,
+            422,
+            fields=[{"path": "/photo_ids", "code": "field.required"}],
+        )
     fingerprint = hashlib.sha256(
         json.dumps(
             raw,

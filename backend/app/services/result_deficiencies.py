@@ -1,14 +1,18 @@
 """缺失與改善登記服務（SHT-R74～R77）。"""
 
+import hashlib
+import json
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
 from app.db.base import uuid7
 from app.models import (
     Company,
+    IdempotencyRequest,
     InspectionResult,
     InspectionTask,
     ResultDeficiency,
@@ -30,7 +34,8 @@ def create_deficiency(
     point_id: UUID,
     user: User,
     raw: dict,
-) -> dict:
+    key: UUID,
+) -> tuple[dict, bool]:
     """在已完成單的有效 FAIL 結果下，原子新增另一處缺失。"""
     task = authorize_results(db, task_id, user, write=True)
     require_task_writable(db, task_id)
@@ -86,6 +91,49 @@ def create_deficiency(
     if result.severity not in {"MINOR", "MODERATE", "SEVERE"}:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
 
+    fingerprint = hashlib.sha256(
+        json.dumps(
+            {"task_id": str(task_id), "point_id": str(point_id), "body": raw},
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
+    predicate = (
+        IdempotencyRequest.project_id == task.project_id,
+        IdempotencyRequest.created_by == user.id,
+        IdempotencyRequest.purpose == "DEFICIENCY_CREATE",
+        IdempotencyRequest.idempotency_key == key,
+    )
+    previous = db.scalar(select(IdempotencyRequest).where(*predicate))
+    if previous is not None:
+        if previous.request_fingerprint != fingerprint:
+            raise APIError(ErrorCode.DEFICIENCY_IDEMPOTENCY_CONFLICT, 409)
+        return previous.response, True
+    replay = IdempotencyRequest(
+        project_id=task.project_id,
+        purpose="DEFICIENCY_CREATE",
+        idempotency_key=key,
+        request_fingerprint=fingerprint,
+        response={},
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    try:
+        # 同單由單鎖序列化；跨單同鍵由共用唯一鍵在新增缺失前守住。
+        with db.begin_nested():
+            db.add(replay)
+            db.flush()
+    except IntegrityError as error:
+        previous = db.scalar(select(IdempotencyRequest).where(*predicate))
+        if previous is None:
+            raise
+        if previous.request_fingerprint != fingerprint:
+            raise APIError(
+                ErrorCode.DEFICIENCY_IDEMPOTENCY_CONFLICT, 409
+            ) from error
+        return previous.response, True
+
     next_seq = db.scalar(
         select(func.coalesce(func.max(ResultDeficiency.seq), 0) + 1).where(
             ResultDeficiency.result_id == result.id
@@ -134,7 +182,7 @@ def create_deficiency(
         },
     )
     db.flush()
-    return {
+    response = {
         "id": str(deficiency.id),
         "result_id": str(result.id),
         "point_id": str(point_id),
@@ -153,6 +201,11 @@ def create_deficiency(
             result_valid=True,
         ),
     }
+
+    replay.response = response
+    replay.resource_group_id = deficiency.id
+    db.flush()
+    return response, False
 
 
 def deficiency_actions(

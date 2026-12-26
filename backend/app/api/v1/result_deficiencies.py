@@ -1,9 +1,9 @@
 """缺失資料讀寫 API（SHT-R74～R77）。"""
 
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header, Response
 from sqlalchemy.orm import Session
 
 from app.api.sheet_transactions import retry_sheet_write
@@ -35,13 +35,19 @@ def add_deficiency(
     task_id: UUID,
     point_id: UUID,
     body: DeficiencyCreate,
+    response: Response,
+    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
     db: Session = _db,
     user: User = _login,
 ):
     """只允許工程師以上在有效 FAIL 結果新增一處缺失。"""
-    return retry_sheet_write(
+    result, replay = retry_sheet_write(
         db,
         lambda: create_deficiency(
-            db, task_id, point_id, user, body.model_dump()
+            db, task_id, point_id, user, body.model_dump(), idempotency_key
         ),
     )
+    if replay:
+        response.status_code = 200
+        response.headers["Idempotent-Replay"] = "true"
+    return result

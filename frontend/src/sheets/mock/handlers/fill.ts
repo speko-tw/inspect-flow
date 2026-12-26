@@ -470,25 +470,33 @@ export const fill = {
       ?.find((item) => item.point_id === pointId && item.outcome === 'FAIL')
     if (!result) return notFound()
     const body = args.body as unknown as DeficiencyCreate
-    const list = ctx.world.deficiencies.get(sheet.id) ?? []
-    const deficiency: DeficiencyOut = {
-      id: nextId(ctx.world, 'deficiency'),
-      result_id: nextId(ctx.world, 'result'),
-      point_id: pointId,
-      seq: list.filter((item) => item.point_id === pointId).length + 1,
-      place_note: body.place_note?.trim() || null,
-      description: body.description.trim(),
-      severity: body.severity,
-      origin: 'MANUAL',
-      state: 'OPEN',
-      follow_ups: [],
-      allowed_actions: [],
-    }
-    ctx.world.deficiencies.set(sheet.id, [...list, deficiency])
-    emit(ctx, sheet.id, 'inspection_result.deficiency_registered', {
-      place_note: deficiency.place_note,
-    })
-    return { data: shown(ctx, sheet, deficiency) }
+    return idempotent(
+      ctx,
+      'DEFICIENCY_CREATE',
+      args,
+      () => {
+        const list = ctx.world.deficiencies.get(sheet.id) ?? []
+        const deficiency: DeficiencyOut = {
+          id: nextId(ctx.world, 'deficiency'),
+          result_id: nextId(ctx.world, 'result'),
+          point_id: pointId,
+          seq: list.filter((item) => item.point_id === pointId).length + 1,
+          place_note: body.place_note?.trim() || null,
+          description: body.description.trim(),
+          severity: body.severity,
+          origin: 'MANUAL',
+          state: 'OPEN',
+          follow_ups: [],
+          allowed_actions: [],
+        }
+        ctx.world.deficiencies.set(sheet.id, [...list, deficiency])
+        emit(ctx, sheet.id, 'inspection_result.deficiency_registered', {
+          place_note: deficiency.place_note,
+        })
+        return { data: shown(ctx, sheet, deficiency) }
+      },
+      'deficiency.idempotency_conflict',
+    )
   },
 
   'follow_ups.create': (ctx, args) => {
@@ -513,9 +521,7 @@ export const fill = {
         const photos = body.photo_ids ?? []
         if (body.state === 'IMPROVED' && photos.length === 0) {
           fail(422, 'deficiency.photo_required', {
-            fields: [
-              { path: '/photo_ids', code: 'deficiency.photo_required' },
-            ],
+            fields: [{ path: '/photo_ids', code: 'field.required' }],
           })
         }
         const uploaded = ctx.uploads.get(deficiencyId) ?? new Set<string>()
@@ -528,9 +534,7 @@ export const fill = {
           !METHODS[sheet.inspection_type].includes(body.method)
         ) {
           fail(422, 'deficiency.method_not_allowed', {
-            fields: [
-              { path: '/method', code: 'deficiency.method_not_allowed' },
-            ],
+            fields: [{ path: '/method', code: 'field.invalid' }],
           })
         }
         const followUp: FollowUpOut = {

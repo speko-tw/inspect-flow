@@ -579,6 +579,9 @@ describe('現場一輪：開始、暫存、填寫、完成、缺失與改善', (
       )
       .catch((e: unknown) => e)) as SheetsApiError
     expect(missingPhoto.code).toBe('deficiency.photo_required')
+    expect(missingPhoto.fields).toEqual([
+      { path: '/photo_ids', code: 'field.required' },
+    ])
     const afterPhoto = await deficienciesApi.uploadPhoto(
       id,
       deficiency.id,
@@ -1000,11 +1003,45 @@ describe('54 個端點全部由假資料回答，且回應都符合契約', () =
       })
     await sheetsApi.complete(draftId)
     const [deficiency] = (await deficienciesApi.list(draftId)).items
-    const added = await deficienciesApi.create(draftId, point.point_id, {
-      description: '另一處',
-      severity: 'SEVERE',
-    })
+    const added = await deficienciesApi.create(
+      draftId,
+      point.point_id,
+      {
+        description: '另一處',
+        severity: 'SEVERE',
+      },
+      key('deficiency'),
+    )
     expect(added.severity).toBe('SEVERE')
+    const retried = await Promise.all(
+      [0, 1].map(() =>
+        deficienciesApi.create(
+          draftId,
+          point.point_id,
+          {
+            description: '另一處',
+            severity: 'SEVERE',
+          },
+          key('deficiency'),
+        ),
+      ),
+    )
+    expect(retried.map((item) => item.id)).toEqual([added.id, added.id])
+    await expect(
+      deficienciesApi.create(
+        draftId,
+        point.point_id,
+        {
+          description: 'DEMO different',
+          severity: 'SEVERE',
+        },
+        key('deficiency'),
+      ),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'deficiency.idempotency_conflict',
+    })
+
     const photo = await deficienciesApi.uploadPhoto(
       draftId,
       deficiency.id,
