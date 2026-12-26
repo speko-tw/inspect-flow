@@ -3,13 +3,17 @@
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
+from sqlalchemy.orm import Session
 
 from app.api.errors import ErrorCode
 from app.models import (
+    AuditLog,
+    Evidence,
     InspectionResult,
     InspectionTask,
     ProjectMember,
+    ResultDeficiency,
 )
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_results_write import _put, _result_world
@@ -795,23 +799,63 @@ def test_failure_during_completion_rolls_back_all_metadata(
     monkeypatch,
     tmp_path,
 ):
-    from app.services import inspection_planning
-
     world = _result_world(db_session, make_client)
-    _ready(world, monkeypatch, tmp_path)
+    _ready(world, monkeypatch, tmp_path, defect=True)
 
-    def fail(_db, _plan):
-        raise RuntimeError("completion rollback probe")
+    task_id = UUID(world["task_id"])
+    before_results = [
+        (
+            row.id,
+            row.outcome,
+            row.revision,
+            row.voided_at,
+            row.filled_by_snapshot,
+            row.judged_by_snapshot,
+        )
+        for row in db_session.scalars(
+            select(InspectionResult).where(InspectionResult.task_id == task_id)
+        )
+    ]
+    before_photos = [
+        (row.id, row.voided_at)
+        for row in db_session.scalars(
+            select(Evidence).where(Evidence.task_id == task_id)
+        )
+    ]
+    before_deficiencies = [
+        (row.id, row.result_id, row.origin)
+        for row in db_session.scalars(
+            select(ResultDeficiency).where(ResultDeficiency.task_id == task_id)
+        )
+    ]
+    before_audit = [
+        (row.id, row.event_type, row.before, row.after)
+        for row in db_session.scalars(
+            select(AuditLog).where(AuditLog.task_id == task_id)
+        )
+    ]
 
-    monkeypatch.setattr(inspection_planning, "_refresh_plan_status", fail)
-    with pytest.raises(RuntimeError, match="completion rollback probe"):
-        _complete(
-            world,
-            {
-                "proxy_entry": True,
-                "actual_inspector": "王工",
-                "actual_inspector_identity_type": "EXTERNAL",
-            },
+    def fail_before_auto_deficiency_flush(session, _flush_context, _instances):
+        if any(
+            isinstance(row, ResultDeficiency) and row.origin == "AUTO"
+            for row in session.new
+        ):
+            raise RuntimeError("completion rollback probe")
+
+    event.listen(Session, "before_flush", fail_before_auto_deficiency_flush)
+    try:
+        with pytest.raises(RuntimeError, match="completion rollback probe"):
+            _complete(
+                world,
+                {
+                    "proxy_entry": True,
+                    "actual_inspector": "王工",
+                    "actual_inspector_identity_type": "EXTERNAL",
+                },
+            )
+    finally:
+        event.remove(
+            Session, "before_flush", fail_before_auto_deficiency_flush
         )
     db_session.expire_all()
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
@@ -822,6 +866,41 @@ def test_failure_during_completion_rolls_back_all_metadata(
     assert task.actual_inspector_identity_type is None
     assert task.actual_inspector_project_member_id is None
     assert task.actual_inspector_user_id is None
+    assert [
+        (
+            row.id,
+            row.outcome,
+            row.revision,
+            row.voided_at,
+            row.filled_by_snapshot,
+            row.judged_by_snapshot,
+        )
+        for row in db_session.scalars(
+            select(InspectionResult).where(
+                InspectionResult.task_id == UUID(world["task_id"])
+            )
+        )
+    ] == before_results
+    assert [
+        (row.id, row.voided_at)
+        for row in db_session.scalars(
+            select(Evidence).where(Evidence.task_id == UUID(world["task_id"]))
+        )
+    ] == before_photos
+    assert [
+        (row.id, row.result_id, row.origin)
+        for row in db_session.scalars(
+            select(ResultDeficiency).where(
+                ResultDeficiency.task_id == UUID(world["task_id"])
+            )
+        )
+    ] == before_deficiencies
+    assert [
+        (row.id, row.event_type, row.before, row.after)
+        for row in db_session.scalars(
+            select(AuditLog).where(AuditLog.task_id == UUID(world["task_id"]))
+        )
+    ] == before_audit
 
 
 @pytest.mark.parametrize("excluded", ["overview", "deleted", "voided"])

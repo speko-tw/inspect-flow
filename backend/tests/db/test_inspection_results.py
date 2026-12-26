@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 from alembic import command
 from app.db.engine import create_engine_from_settings
 from app.models import (
-    InspectionPlan,
     InspectionResult,
     InspectionTask,
     Project,
@@ -45,7 +44,6 @@ def world(db_url):
         )
         session.add(project)
         session.flush()
-        plan = InspectionPlan(project_id=project.id, name="計畫", **audit)
         item = ProjectInspectionItem(
             project_id=project.id,
             sequence=1,
@@ -55,10 +53,15 @@ def world(db_url):
             applied_at=project.created_at,
             **audit,
         )
-        session.add_all([plan, item])
+        session.add(item)
         session.flush()
         task = InspectionTask(
-            project_id=project.id, plan_id=plan.id, name="任務", **audit
+            project_id=project.id,
+            name="任務",
+            inspection_type="TEST",
+            system_name="DEMO",
+            creation_group_id=uuid4(),
+            **audit,
         )
         session.add(task)
         session.flush()
@@ -91,12 +94,18 @@ def world(db_url):
         )
         session.add(point)
         session.commit()
-        yield session, actor, project, plan, task, detail, snapshot, point
+        yield session, actor, project, task, detail, snapshot, point
     engine.dispose()
 
 
 def _result(world, **overrides):
-    session, actor, project, _, task, detail, _, point = world
+    session, actor, project, task, detail, _, point = world
+    filled_snapshot = {
+        "name_zh": actor.name_zh,
+        "company_name": "作答當下單位",
+        "department": actor.department,
+        "is_external_collaborator": False,
+    }
     values = dict(
         project_id=project.id,
         task_id=task.id,
@@ -104,16 +113,14 @@ def _result(world, **overrides):
         source_point_id=point.source_point_id,
         snapshot_revision=1,
         outcome="PASS",
-        recorded_by_snapshot=dict(
-            name_zh=actor.name_zh,
-            company_name="作答當下單位",
-            department=actor.department,
-            is_external_collaborator=False,
-        ),
+        filled_by_snapshot=filled_snapshot,
         created_by=actor.id,
         updated_by=actor.id,
     )
+    values["judged_by_snapshot"] = filled_snapshot.copy()
     values.update(overrides)
+    if values["outcome"] == "NA":
+        values["na_kind"] = "CANNOT_MEASURE"
     result = InspectionResult(**values)
     session.add(result)
     session.flush()
@@ -171,7 +178,7 @@ def test_valid_outcomes_are_saved_without_default_judgment(world, fields):
         {"task_inspection_item_id": uuid4()},
         {"created_by": uuid4()},
         {"updated_by": uuid4()},
-        {"recorded_by_snapshot": None},
+        {"filled_by_snapshot": None},
         {"void_reason": "STANDARD_CHANGED"},
         {"voided_at": datetime(2026, 11, 29, tzinfo=UTC)},
         {
@@ -218,7 +225,7 @@ def test_one_active_result_and_multiple_voided_rows_per_task_point(world):
 
 
 def test_measurement_precision_identity_and_snapshot_survive_user_edits(world):
-    session, actor, project, plan, task, detail, snapshot, point = world
+    session, actor, project, task, detail, snapshot, point = world
     result = _result(world)
     field_id = uuid4()
     audit = dict(created_by=actor.id, updated_by=actor.id)
@@ -231,17 +238,18 @@ def test_measurement_precision_identity_and_snapshot_survive_user_edits(world):
     )
     session.add(measurement)
     session.commit()
-    original_snapshot = dict(result.recorded_by_snapshot)
+    original_snapshot = dict(result.filled_by_snapshot)
     actor.name_zh = "改名後"
     actor.department = "新部門"
     session.commit()
     session.expire_all()
-    assert result.recorded_by_snapshot == original_snapshot
+    assert result.filled_by_snapshot == original_snapshot
+    assert result.judged_by_snapshot == original_snapshot
     assert measurement.value == "001.2300"
     assert measurement.unit == "mm"
     # CMV-AC23：從結果可追到作答時的需求修訂、明細、Task、Plan、Project。
     chain = session.execute(
-        select(InspectionResult, TaskRequirementSnapshot, InspectionPlan)
+        select(InspectionResult, TaskRequirementSnapshot, InspectionTask)
         .join(
             TaskRequirementSnapshot,
             (
@@ -254,11 +262,10 @@ def test_measurement_precision_identity_and_snapshot_survive_user_edits(world):
             ),
         )
         .join(InspectionTask, InspectionTask.id == InspectionResult.task_id)
-        .join(InspectionPlan, InspectionPlan.id == InspectionTask.plan_id)
         .where(InspectionResult.id == result.id)
     ).one()
     assert chain[1].id == snapshot.id
-    assert chain[2].id == plan.id
+    assert chain[2].id == task.id
     assert chain[2].project_id == project.id
     assert result.task_id == task.id
     assert result.task_inspection_item_id == detail.id
@@ -307,12 +314,14 @@ def test_measurement_value_constraints(world, value):
 
 
 def test_same_source_point_can_be_answered_in_another_task(world):
-    session, actor, project, plan, _, detail, snapshot, point = world
+    session, actor, project, _, detail, snapshot, point = world
     _result(world)
     audit = dict(created_by=actor.id, updated_by=actor.id)
     other_task = InspectionTask(
         project_id=project.id,
-        plan_id=plan.id,
+        inspection_type="TEST",
+        system_name="DEMO",
+        creation_group_id=uuid4(),
         name="另一任務",
         **audit,
     )
@@ -369,6 +378,6 @@ def test_result_writer_snapshot_keys_match_uploader_snapshot(world):
     result = _result(world)
     session.commit()
     session.expire_all()
-    assert set(result.recorded_by_snapshot) == set(
+    assert set(result.filled_by_snapshot) == set(
         UploaderSnapshot.__annotations__
     )
