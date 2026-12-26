@@ -56,6 +56,17 @@ function DeliveryShowcase() {
         }))
       : [],
   )
+  const templates = Array.from(
+    { length: params.get('data') === 'many' ? 60 : exampleTemplates.length },
+    (_, i) => ({
+      ...exampleTemplates[i % exampleTemplates.length],
+      id: i === 0 ? 'demo-template' : `demo-template-${i}`,
+      name:
+        params.get('data') === 'long'
+          ? 'DEMO 地下層與地上各樓層管線安裝自主檢查報告樣板'.repeat(4)
+          : exampleTemplates[i % exampleTemplates.length].name,
+    }),
+  )
   return (
     <div className="app-shell">
       <AppHeader
@@ -92,7 +103,7 @@ function DeliveryShowcase() {
           {params.has('settings') ? (
             <ReportDefaultsPanel
               value={defaults}
-              templates={params.get('data') === 'zero' ? [] : exampleTemplates}
+              templates={params.get('data') === 'zero' ? [] : templates}
               highestAssigned={exampleHighestAssigned}
               canManage
               onSave={async (input) => {

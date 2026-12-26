@@ -102,16 +102,25 @@
 .delivery-modal .confirm-box-modal {
   display: flex;
   flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
   overflow: hidden;
 }
 .delivery-modal .confirm-box-body {
+  /* 全站 form > div 的 flex-basis: 100% 不適用直向對話框。 */
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 .delivery-modal .confirm-box-actions {
   position: static;
-  flex-shrink: 0;
+  flex: 0 0 auto;
+  width: 100%;
+  box-sizing: border-box;
+}
+.delivery-modal .confirm-box-title {
+  flex: 0 0 auto;
 }
 .delivery-modal fieldset {
   margin: 0;
