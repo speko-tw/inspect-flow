@@ -4,19 +4,14 @@ import {
   BottomBar,
   Card,
   CountCards,
-  DataTable,
-  EmptyState,
+  Badge,
+  ProgressMatrix,
   NoBreak,
   StatusLine,
 } from '../../components'
-import type { DataColumn } from '../../components/DataTable'
 import type { WorkflowSummary as SheetsSummary } from '../../sheets'
 import { canOpenSheet } from './permissions'
 import type { WorkflowSummary } from './api'
-
-type ProgressRow = SheetsSummary['matrix']['rows'][number]
-type ProgressCell =
-  (SheetsSummary['matrix']['totals']['all'] & { draft?: number | null }) | null
 
 const TYPES = [
   { key: 'INTAKE', label: '進料' },
@@ -32,53 +27,7 @@ export function sheetListPath(
   return `/projects/${projectId}/sheets?${new URLSearchParams(filters)}`
 }
 
-/** R84：草稿另列，只有草稿的格子不能顯示成 0/0。 */
-function ProgressValue({
-  cell,
-  showPending = false,
-}: {
-  cell: ProgressCell
-  showPending?: boolean
-}) {
-  if (!cell || (cell.total === 0 && !(cell.draft ?? 0))) return <>—</>
-  return (
-    <span className="overview-progress-value">
-      {cell.total > 0 && (
-        <span className="overview-progress-main">
-          <NoBreak>
-            {cell.done}/{cell.total}
-          </NoBreak>
-        </span>
-      )}
-      <span className="overview-progress-meta">
-        {cell.deficiency_open > 0 && (
-          <span className="overview-defects">
-            <NoBreak>
-              {showPending ? '缺失待處理' : '缺失'} {cell.deficiency_open}
-            </NoBreak>
-          </span>
-        )}
-        {(cell.draft ?? 0) > 0 && (
-          <small>
-            <NoBreak>草稿 {cell.draft}</NoBreak>
-          </small>
-        )}
-      </span>
-    </span>
-  )
-}
-
-/** 讓輔助閱讀器在格子入口也能讀到張數與草稿，不只聽到系統名稱。 */
-function progressLabel(cell: ProgressCell): string {
-  if (!cell) return '沒有查驗單'
-  const parts =
-    cell.total > 0 ? [`${cell.total} 張裡完成 ${cell.done} 張`] : []
-  if (cell.deficiency_open > 0) parts.push(`缺失 ${cell.deficiency_open} 張`)
-  if ((cell.draft ?? 0) > 0) parts.push(`草稿 ${cell.draft} 張`)
-  return parts.join('，')
-}
-
-/** 使用既有 DataTable 組合草稿格與手機三格，不更動共用元件。 */
+/** SHT-R84：共用矩陣保留草稿並沿用摘要提供的完成數。 */
 function OverviewMatrix({
   matrix,
   projectId,
@@ -86,80 +35,43 @@ function OverviewMatrix({
   matrix: SheetsSummary['matrix']
   projectId: string
 }) {
-  const columns: DataColumn<ProgressRow>[] = [
-    { key: 'system', label: '系統', render: (row) => row.system },
-    ...TYPES.map(({ key, label }) => ({
-      key,
-      label,
-      render: (row: ProgressRow) =>
-        row.cells[key] ? (
-          <Link
-            to={sheetListPath(projectId, {
-              inspection_type: key,
-              system_name: row.system,
-            })}
-            aria-label={`${row.system} ${label}：${progressLabel(row.cells[key])}`}
-          >
-            <ProgressValue cell={row.cells[key]} showPending />
-          </Link>
-        ) : (
-          <>—</>
-        ),
-    })),
-    {
-      key: 'total',
-      label: '合計',
-      render: (row) => {
-        const cells = Object.values(row.cells).filter((cell) => cell !== null)
-        if (!cells.length) return <>—</>
-        return (
-          <ProgressValue
-            cell={cells.reduce(
-              (sum, cell) => ({
-                done: sum.done + cell.done,
-                total: sum.total + cell.total,
-                deficiency_open: sum.deficiency_open + cell.deficiency_open,
-                draft: (sum.draft ?? 0) + (cell.draft ?? 0),
-              }),
-              { done: 0, total: 0, deficiency_open: 0, draft: 0 },
-            )}
-          />
-        )
-      },
-    },
-  ]
   return (
     <section aria-labelledby="overview-matrix-heading">
-      <h3 id="overview-matrix-heading">系統與類型進度</h3>
-      <p id="overview-matrix-hint" className="muted-text">
+      <h3 id="overview-matrix-heading">進度</h3>
+      <p className="muted-text">
         格子寫法：「6/8」＝8 張裡完成 6 張（完成張數／全部張數）；
         紅字是有缺失的張數；點格子看那一類。
       </p>
-      <DataTable
-        className="overview-matrix"
+      <ProgressMatrix
         label="系統與類型進度"
-        describedBy="overview-matrix-hint"
-        rows={matrix.rows}
-        columns={columns}
-        rowKey={(row) => row.system}
-        emptyState={<EmptyState kind="empty" subject="查驗單" />}
+        columns={TYPES}
+        rows={matrix.rows.map((row) => ({
+          key: row.system,
+          label: row.system,
+          cells: Object.fromEntries(
+            TYPES.map(({ key }) => {
+              const cell = row.cells[key]
+              return [
+                key,
+                cell
+                  ? {
+                      done: cell.done,
+                      total: cell.total,
+                      defects: cell.deficiency_open,
+                      draft: cell.draft,
+                    }
+                  : undefined,
+              ]
+            }),
+          ),
+        }))}
+        cellTo={(row, column) =>
+          sheetListPath(projectId, {
+            inspection_type: column.key,
+            system_name: row.key,
+          })
+        }
       />
-      <dl className="overview-totals" aria-label="各類型合計">
-        {TYPES.map(({ key, label }) => (
-          <div key={key}>
-            <dt>{label}合計</dt>
-            <dd>
-              <ProgressValue cell={matrix.totals[key]} />
-            </dd>
-          </div>
-        ))}
-        <div>
-          <dt>全部合計</dt>
-          <dd>
-            <ProgressValue cell={matrix.totals.all} />
-          </dd>
-        </div>
-      </dl>
     </section>
   )
 }
@@ -353,15 +265,15 @@ export default function ProjectOverview({
                 前往報告
               </Link>
             </div>
-            <div>
+            <div className="overview-report-status">
               {reports.pending_issue !== null && (
-                <p>
+                <Badge variant="warning">
                   待核發 <NoBreak>{reports.pending_issue} 份</NoBreak>
-                </p>
+                </Badge>
               )}
-              <p>
+              <Badge variant="success">
                 已核發 <NoBreak>{reports.issued} 份</NoBreak>，可查看
-              </p>
+              </Badge>
               <p>
                 最近核發：
                 {reports.latest ? (

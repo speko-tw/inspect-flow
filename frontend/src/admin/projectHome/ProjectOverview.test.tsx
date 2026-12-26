@@ -58,7 +58,7 @@ describe('SHT 概況', () => {
       '空調系統 進料：8 張裡完成 6 張，缺失 1 張，草稿 1 張',
     )
     expect(intake).toHaveTextContent('6/8')
-    expect(intake).toHaveTextContent('缺失待處理 1')
+    expect(intake).toHaveTextContent('缺失 1')
     expect(intake).toHaveAttribute(
       'href',
       '/projects/demo/sheets?inspection_type=INTAKE&system_name=' +

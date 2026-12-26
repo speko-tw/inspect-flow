@@ -149,3 +149,55 @@
   min-width: 4rem;
   white-space: nowrap;
 }
+
+.intake-material {
+  display: grid;
+  gap: var(--space-1);
+}
+.intake-material small {
+  color: var(--color-text-secondary);
+}
+.intake-filter-actions {
+  column-gap: var(--space-3);
+}
+
+.intake-material-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+@media (max-width: 62.5rem) {
+  /* 數量與明細同列，保留長材料名稱的完整寬度，減少手機逐列掃讀距離。 */
+  .intake-page
+    .data-table[data-card-layout]
+    tbody
+    > tr:not(.data-table-detail) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    align-items: center;
+  }
+  .intake-page .data-table[data-card-layout] td[data-card-area='title'] {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .intake-page .data-table[data-card-layout] td:not([data-card-area]) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    grid-row: 2;
+    min-width: 0;
+    text-align: start;
+  }
+  .intake-page .data-table[data-card-layout] td:not([data-card-area])::before {
+    font-size: var(--font-size-small);
+  }
+  .intake-page .data-table[data-card-layout] td[data-card-area='action'] {
+    grid-column: 3;
+    grid-row: 2;
+  }
+}

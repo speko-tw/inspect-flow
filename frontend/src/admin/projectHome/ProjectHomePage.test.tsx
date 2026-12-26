@@ -227,6 +227,7 @@ describe('project home', () => {
 
     renderAt()
 
+    fireEvent.click(await screen.findByText('專案資料與相關公司'))
     expect(await screen.findByText(label)).toBeVisible()
     expect(screen.getByText(/本公司角色：/)).toBeVisible()
     expect(
@@ -246,6 +247,7 @@ describe('project home', () => {
 
     renderAt()
 
+    fireEvent.click(await screen.findByText('專案資料與相關公司'))
     expect(await screen.findByText(/本公司角色：/)).toBeVisible()
     // 登記表還沒回來：不顯示英文值，也沒有中文標籤。
     expect(screen.queryByText('contractor')).toBeNull()
@@ -268,6 +270,7 @@ describe('project home', () => {
 
     renderAt()
 
+    fireEvent.click(await screen.findByText('專案資料與相關公司'))
     expect(await screen.findByText('contractor')).toBeVisible()
   })
 
@@ -452,7 +455,7 @@ describe('project home', () => {
       mocks.getWorkflowSummary.mockResolvedValue(managed('ACTIVE'))
       renderAt()
       const matrix = await screen.findByRole('heading', {
-        name: '系統與類型進度',
+        name: '進度',
       })
       const state = screen.getByRole('heading', { name: '專案狀態' })
       expect(

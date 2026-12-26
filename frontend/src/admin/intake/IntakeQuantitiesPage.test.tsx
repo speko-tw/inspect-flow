@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -70,6 +71,11 @@ describe('SHT 進貨數量統計', () => {
     async (role) => {
       show('', role)
       expect(await screen.findByRole('table')).toHaveTextContent('48 組')
+      expect(
+        within(screen.getByRole('navigation', { name: '麵包屑' })).getByText(
+          '進貨數量統計',
+        ),
+      ).toHaveAttribute('aria-current', 'page')
       expect(screen.getByRole('table')).toHaveTextContent('12.5 組')
       expect(screen.getByRole('table')).toHaveTextContent('1 張')
       expect(screen.getByText(/這是進貨數量統計，不是庫存/)).toBeVisible()
@@ -207,6 +213,11 @@ describe('SHT 進貨數量統計', () => {
     expect(await screen.findByRole('alert')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
     expect(await screen.findByRole('table')).toHaveTextContent('48 組')
+    expect(
+      within(screen.getByRole('navigation', { name: '麵包屑' })).getByText(
+        '進貨數量統計',
+      ),
+    ).toHaveAttribute('aria-current', 'page')
   })
 
   it('看明細讀完分頁，只顯示同單位、同日期、非草稿非作廢的單', async () => {

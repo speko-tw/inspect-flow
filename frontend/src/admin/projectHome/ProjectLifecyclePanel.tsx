@@ -166,7 +166,7 @@ export default function ProjectLifecyclePanel({
         <div className="card-actions">
           {state === 'ACTIVE' && (
             <button
-              className="btn-danger-outline"
+              className="btn"
               type="button"
               disabled={loading}
               onClick={() => void prepare('CLOSED')}
@@ -208,7 +208,7 @@ export default function ProjectLifecyclePanel({
         <ConfirmBox
           title={`${label}？`}
           confirmLabel={label}
-          variant={restore || target === 'ARCHIVED' ? 'neutral' : 'danger'}
+          variant="neutral"
           onCancel={() => {
             setTarget(null)
             setError('')

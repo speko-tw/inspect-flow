@@ -116,6 +116,7 @@ export default function ProjectSectionShell({
   backLabel,
   backState,
   readonlyAction,
+  pageCrumb,
   children,
 }: {
   project: {
@@ -131,6 +132,8 @@ export default function ProjectSectionShell({
   backState?: unknown
   /** 結案／封存說明條內的恢復捷徑，只有首頁且有管理權者提供。 */
   readonlyAction?: ReactNode
+  /** 概況內子頁的當前頁名，保留所屬頁籤的返回入口。 */
+  pageCrumb?: string
   children: ReactNode
 }) {
   const [observedLifecycle, setObservedLifecycle] = useState<{
@@ -174,9 +177,10 @@ export default function ProjectSectionShell({
   const currentSection =
     SECTIONS.find((section) => section.id === activeTab) ?? SECTIONS[0]
   const subCrumb =
-    activeSection in SECTION_PARENT
+    pageCrumb ??
+    (activeSection in SECTION_PARENT
       ? SECTION_PARENT[activeSection as keyof typeof SECTION_PARENT].crumb
-      : null
+      : null)
 
   // 窄螢幕頁籤可橫向滑動：換頁後把目前頁籤捲進可見範圍，只動頁籤列
   // 自己的 scrollLeft，不讓整個頁面跟著捲。

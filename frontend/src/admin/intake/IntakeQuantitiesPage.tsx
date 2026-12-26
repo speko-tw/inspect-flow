@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import {
+  Badge,
   Button,
   DataTable,
   EmptyState,
@@ -9,7 +10,6 @@ import {
   Input,
   NoBreak,
   RowActions,
-  StatusLine,
 } from '../../components'
 import { isForbidden, isNotFound } from '../../http'
 import { ProjectNotFound } from '../../RouteNotFound'
@@ -105,6 +105,7 @@ function IntakePage() {
     <ProjectSectionShell
       projectId={projectId}
       activeSection="home"
+      pageCrumb="進貨數量統計"
       project={result?.summary?.project ?? null}
       viewerPermissions={result?.summary?.viewer_permission_codes ?? []}
     >
@@ -113,17 +114,12 @@ function IntakePage() {
           ← 返回概況
         </Link>
         <h2 id="intake-heading">進貨數量統計</h2>
-        <StatusLine
-          now="把進料查驗單上「照進貨單填的數量」照材料加總。"
-          next="查看材料合計，或開啟查驗單核對。"
-        />
-        <p className="intake-role-hint">
-          目前只有專案經理（工地經理）、專案查閱人員與系統管理員看得到。
-        </p>
         <p className="intake-note">
+          把進料查驗單上「照進貨單填的數量」照材料加總。
           這是進貨數量統計，不是庫存。名稱和單位都一樣的才加在一起。
           草稿、作廢的不算；有退貨、換貨的會標出來，不會自動扣除。
           領用量、還剩多少，也不在這一頁。
+          目前只有專案經理（工地經理）、專案查閱人員與系統管理員看得到。
         </p>
         <details className="intake-filter-panel" open={filtered}>
           <summary>篩選材料與進場日</summary>
@@ -209,13 +205,19 @@ function IntakePage() {
                   key: 'name',
                   label: '材料',
                   card: 'title',
-                  render: (row) => <strong>{row.name}</strong>,
-                },
-                {
-                  key: 'sheets',
-                  label: '查驗單',
-                  card: 'meta',
-                  render: (row) => <NoBreak>{row.sheet_count} 張單</NoBreak>,
+                  render: (row) => (
+                    <div className="intake-material">
+                      <strong>{row.name}</strong>
+                      <div className="intake-material-meta">
+                        <small>{row.sheet_count} 張單</small>
+                        {row.return_or_exchange_count > 0 && (
+                          <Badge variant="warning">
+                            有退換貨 {row.return_or_exchange_count} 張
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                  ),
                 },
                 {
                   key: 'total',
@@ -238,13 +240,6 @@ function IntakePage() {
                     <NoBreak>
                       {row.unfinished_qty} {row.unit}
                     </NoBreak>
-                  ),
-                },
-                {
-                  key: 'returns',
-                  label: '有退換貨',
-                  render: (row) => (
-                    <NoBreak>{row.return_or_exchange_count} 張</NoBreak>
                   ),
                 },
                 {
