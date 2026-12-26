@@ -10,13 +10,29 @@ export default function SheetSelection({
   stats,
   selected,
   setSelected,
+  compact = false,
 }: {
   rows: Sheet[]
   stats: SheetStats | null
   selected: Map<string, Sheet>
   setSelected: Dispatch<SetStateAction<Map<string, Sheet>>>
+  /** 手機：只放全選按鈕（併進篩選那一列），說明只留給輔助科技。 */
+  compact?: boolean
 }) {
   const wide = useWideSheetLayout()
+  if (compact) {
+    if (!rows.some((s) => selectableKind(s))) return null
+    return (
+      <div className="sheet-toolbar-actions">
+        <p className="visually-hidden">{helpText(rows, stats)}</p>
+        <SelectionButtons
+          rows={rows}
+          selected={selected}
+          setSelected={setSelected}
+        />
+      </div>
+    )
+  }
   return (
     <div className="sheet-selection-row">
       {rows.some((s) => selectableKind(s)) && (
@@ -26,42 +42,58 @@ export default function SheetSelection({
         >
           <summary>可以勾選多張一起處理</summary>
           <p className="sheet-selection-help text-note">
-            可以勾選多張一起處理：
-            {stats?.by_view.DRAFT != null && (
-              <>
-                草稿一起派出（
-                {rows.filter((s) => selectableKind(s) === 'dispatch').length}
-                張可勾）；
-              </>
-            )}
-            已完成、還沒收進報告的一起做成報告（
-            {rows.filter((s) => selectableKind(s) === 'report').length}
-            張可勾）。
+            {helpText(rows, stats)}
           </p>
         </details>
       )}
       {rows.some((s) => selectableKind(s)) && (
-        <RowActions>
-          <Button
-            onClick={() =>
-              setSelected(
-                (old) =>
-                  new Map([
-                    ...old,
-                    ...rows
-                      .filter((s) => selectableKind(s))
-                      .map((s) => [s.id, s] as const),
-                  ]),
-              )
-            }
-          >
-            全選這 {rows.filter((s) => selectableKind(s)).length} 張
-          </Button>
-          {selected.size > 0 && (
-            <Button onClick={() => setSelected(new Map())}>取消全選</Button>
-          )}
-        </RowActions>
+        <SelectionButtons
+          rows={rows}
+          selected={selected}
+          setSelected={setSelected}
+        />
       )}
     </div>
+  )
+}
+
+function helpText(rows: Sheet[], stats: SheetStats | null): string {
+  const count = (kind: string) =>
+    rows.filter((s) => selectableKind(s) === kind).length
+  return (
+    '可以勾選多張一起處理：' +
+    (stats?.by_view.DRAFT != null
+      ? `草稿一起派出（${count('dispatch')}張可勾）；`
+      : '') +
+    `已完成、還沒收進報告的一起做成報告（${count('report')}張可勾）。`
+  )
+}
+
+function SelectionButtons({
+  rows,
+  selected,
+  setSelected,
+}: {
+  rows: Sheet[]
+  selected: Map<string, Sheet>
+  setSelected: Dispatch<SetStateAction<Map<string, Sheet>>>
+}) {
+  const selectable = rows.filter((s) => selectableKind(s))
+  return (
+    <RowActions>
+      <Button
+        onClick={() =>
+          setSelected(
+            (old) =>
+              new Map([...old, ...selectable.map((s) => [s.id, s] as const)]),
+          )
+        }
+      >
+        全選這 {selectable.length} 張
+      </Button>
+      {selected.size > 0 && (
+        <Button onClick={() => setSelected(new Map())}>取消全選</Button>
+      )}
+    </RowActions>
   )
 }

@@ -1,4 +1,5 @@
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -64,14 +65,13 @@ async function show(
 }
 
 describe('內業單頁的動作契約', () => {
-  it('基本資料先於狀態句，空值合併列出且分頁帶正確數量', async () => {
+  it('基本資料先於狀態句，沒資料的欄位不顯示也不列未填，分頁帶正確數量', async () => {
     const app = await show('PENDING')
     const detail = document.querySelector('.sheet-detail')!
     const info = detail.querySelector('.sheet-info')!
-    expect(info.querySelector('.sheet-info-grid')).not.toHaveTextContent(
-      '未填',
-    )
-    expect(info.querySelector('.sheet-missing')).toHaveTextContent('未填：')
+    // 原則 10：沒資料的欄位不顯示，也不另外列「未填」。
+    expect(info).not.toHaveTextContent('未填')
+    expect(info.querySelector('.sheet-missing')).toBeNull()
     expect(
       info.compareDocumentPosition(screen.getByText('這是').closest('dl')!) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -95,7 +95,7 @@ describe('內業單頁的動作契約', () => {
     )
   })
 
-  it('人員欄位清楚命名，日期用斜線，空檢查人員不列未填', async () => {
+  it('人員欄位清楚命名，日期用斜線，沒有檢查人員就不顯示', async () => {
     await show('COMPLETED', 'manager', (mock, id) => {
       const sheet = mock.controls.world().sheets.find((s) => s.id === id)!
       sheet.actual_inspector = null
@@ -112,9 +112,8 @@ describe('內業單頁的動作契約', () => {
     expect(info).toHaveTextContent('開始填寫的人示範填寫人')
     expect(info).toHaveTextContent('完成的人示範完成人')
     expect(info).toHaveTextContent('2026/12/24')
-    expect(info.querySelector('.sheet-missing')).not.toHaveTextContent(
-      '檢查人員',
-    )
+    expect(info).not.toHaveTextContent('檢查人員')
+    expect(info).not.toHaveTextContent('未填')
     const wrong = screen.getByRole('region', { name: '弄錯了？' })
     expect(wrong).toHaveTextContent('更正不會改到已核發的報告')
   })
@@ -424,6 +423,64 @@ describe('內業單頁的動作契約', () => {
     fireEvent.click(screen.getByRole('link', { name: '返回查驗單清單' }))
     fireEvent.click(await screen.findByRole('button', { name: '捨棄變更' }))
     expect(await screen.findByText('清單返回點')).toBeVisible()
+  })
+
+  it('主要動作：電腦放在動作列最前面，手機放在固定底列', async () => {
+    const initial = window.innerWidth
+    await show('DRAFT')
+    const actions = screen.getByRole('button', { name: '派出' }).parentElement!
+    expect(actions).toHaveClass('data-table-actions')
+    const labels = [...actions.children].map((e) => e.textContent)
+    expect(labels[0]).toBe('派出')
+    expect(labels).toContain('照這張再開')
+    expect(document.querySelector('[data-bottom-bar]')).toBeNull()
+    cleanup()
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 375,
+    })
+    try {
+      await show('DRAFT')
+      const bar = document.querySelector<HTMLElement>('[data-bottom-bar]')!
+      expect(within(bar).getByRole('button', { name: '派出' })).toBeVisible()
+      expect(
+        document.querySelector('.data-table-actions')?.textContent,
+      ).not.toContain('派出')
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        value: initial,
+      })
+    }
+  })
+
+  it('手機基本資料一行一筆，必看欄位直接顯示，其餘收進「更多資料」', async () => {
+    const initial = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 375,
+    })
+    try {
+      await show('COMPLETED', 'manager', (mock, id) => {
+        const sheet = mock.controls.world().sheets.find((s) => s.id === id)!
+        sheet.actual_inspector = '示範檢查人員'
+        const zone = mock.controls.world().zones[0]
+        sheet.zone = { ...zone }
+      })
+      const info = document.querySelector('.sheet-info')!
+      const visible = info.querySelector(':scope > .sheet-info-grid')!
+      for (const label of ['檢查表', '位置', '派給', '檢查人員', '檢查日期'])
+        expect(visible).toHaveTextContent(label)
+      const more = info.querySelector('details')!
+      expect(more.querySelector('summary')).toHaveTextContent('更多資料')
+      expect(more).toHaveTextContent('系統')
+      expect(info).not.toHaveTextContent('未填')
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        value: initial,
+      })
+    }
   })
 
   it('審查回歸：查閱者沒有紀錄分頁，直接開紀錄也不發請求', async () => {

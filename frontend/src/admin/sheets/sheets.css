@@ -150,10 +150,11 @@
 .sheet-events time {
   white-space: nowrap;
 }
-/* 「弄錯了？」的說明接成一段文字，不一句一行。 */
 .sheet-sentence {
-  display: inline;
-  margin-right: var(--space-1);
+  display: block;
+}
+.sheet-sentence + .sheet-sentence {
+  margin-top: var(--space-1);
 }
 .sheet-guidance {
   margin-block: var(--space-2);
@@ -232,6 +233,9 @@
 .sheet-item-seq {
   display: none;
 }
+.sheet-toolbar {
+  display: contents;
+}
 .sheet-dialog-context {
   margin: 0;
 }
@@ -294,6 +298,12 @@
   .sheet-extra-fields > label {
     grid-template-columns: 4em minmax(0, 1fr);
   }
+  /* 基本資料：一行一筆，左標籤右值（同示範頁），不是標籤疊在值上面。 */
+  .sheet-info-grid dl > div {
+    grid-template-columns: 6rem minmax(0, 1fr);
+    gap: var(--space-2);
+    padding-block: var(--space-1);
+  }
   .sheet-list {
     position: relative;
   }
@@ -347,22 +357,33 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  .sheet-selection-row {
-    gap: 0 var(--space-2);
+  /* 手機：「篩選」與「全選這 N 張」同一列，已選條件在下一列。 */
+  .sheet-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    margin: var(--space-2) 0;
+  }
+  .sheet-toolbar > .sheet-filters {
+    flex: 0 0 auto;
+    order: 1;
     margin: 0;
-    flex-wrap: nowrap;
   }
-  .sheet-selection-row > .data-table-actions {
-    flex: none;
-  }
-  .sheet-selection-row > details[open] {
+  .sheet-toolbar > .sheet-filters[open] {
     flex-basis: 100%;
   }
-  .sheet-selection-row:has(> details[open]) {
-    flex-wrap: wrap;
+  .sheet-toolbar > .sheet-toolbar-actions {
+    order: 2;
+    margin-left: auto;
   }
-  .sheet-selection-row .sheet-selection-help {
-    margin: 0 0 var(--space-2);
+  .sheet-toolbar-actions > .data-table-actions {
+    margin-top: 0;
+  }
+  .sheet-toolbar > .sheet-condition-row {
+    flex: 1 0 100%;
+    order: 3;
+    margin: 0;
   }
 }
 

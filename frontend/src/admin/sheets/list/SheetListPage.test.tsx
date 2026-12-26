@@ -1,4 +1,5 @@
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -1165,6 +1166,92 @@ describe('SheetListPage', () => {
     )
     expect(screen.getByText(`已作廢（${voided}）`)).toBeInTheDocument()
     app.restore()
+  })
+
+  it('數字對得起來：選了狀態晶片後，類型張數與清單一致', async () => {
+    const app = setup(undefined, 'manager')
+    await waitFor(() =>
+      expect(document.querySelector('.sheet-system tbody tr')).not.toBeNull(),
+    )
+    const chip = (label: string) =>
+      document.querySelector<HTMLButtonElement>(
+        `button[aria-pressed][aria-label^="${label}，"]`,
+      )!
+    fireEvent.click(chip('已完成'))
+    await waitFor(() =>
+      expect(chip('已完成')).toHaveAttribute('aria-pressed', 'true'),
+    )
+    const total = Number(
+      chip('已完成')
+        .getAttribute('aria-label')!
+        .match(/(\d+) 張/)![1],
+    )
+    await waitFor(() =>
+      expect(document.querySelectorAll('.sheet-system tbody tr').length).toBe(
+        total,
+      ),
+    )
+    // 等統計跟著狀態重算，再逐項核對。
+    await waitFor(() => {
+      const sum = ['進料', '施工', '測試']
+        .map((t) =>
+          Number(
+            chip(t)
+              .getAttribute('aria-label')!
+              .match(/(\d+) 張/)![1],
+          ),
+        )
+        .reduce((a, b) => a + b, 0)
+      expect(sum).toBe(total)
+    })
+    for (const type of ['進料', '施工', '測試'])
+      expect(
+        Number(
+          chip(type)
+            .getAttribute('aria-label')!
+            .match(/(\d+) 張/)![1],
+        ),
+      ).toBe(
+        [...document.querySelectorAll('.sheet-system tbody tr')].filter(
+          (r) =>
+            r.querySelector('td[data-label="類型"]')!.textContent === type,
+        ).length,
+      )
+    app.restore()
+  })
+
+  it('手機：篩選與全選同一列，電腦：全選在說明那一列', async () => {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 375,
+    })
+    const app = setup(undefined, 'manager')
+    await waitFor(() =>
+      expect(document.querySelector('.sheet-system tbody tr')).not.toBeNull(),
+    )
+    const toolbar = document.querySelector('.sheet-toolbar')!
+    expect(toolbar.querySelector(':scope > .sheet-filters')).not.toBeNull()
+    expect(
+      within(toolbar as HTMLElement).getByRole('button', { name: /^全選這/ }),
+    ).toBeInTheDocument()
+    expect(document.querySelector('.sheet-selection-row')).toBeNull()
+    app.restore()
+    cleanup()
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 1024,
+    })
+    const wide = setup(undefined, 'manager')
+    await waitFor(() =>
+      expect(document.querySelector('.sheet-system tbody tr')).not.toBeNull(),
+    )
+    const row = document.querySelector<HTMLElement>('.sheet-selection-row')!
+    expect(row).toHaveTextContent('可以勾選多張一起處理')
+    expect(within(row).getByRole('button', { name: /^全選這/ })).toBeVisible()
+    expect(
+      document.querySelector('.sheet-toolbar .sheet-toolbar-actions'),
+    ).toBeNull()
+    wide.restore()
   })
 
   it('載入更多失敗保留原列，重試沿用同一游標', async () => {

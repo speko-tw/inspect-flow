@@ -190,8 +190,9 @@ export default function SheetListPage({
     if (restorationActive && reload === 0 && restored) return
     let active = true
     const query = JSON.parse(queryKey) as SheetListQuery
+    // 統計的類型、系統、負責人張數要套用目前的狀態（view 也是一個維度），
+    // 所以 view 一併帶上；清單的排序與分頁不用。
     const filters = { ...query }
-    delete filters.view
     delete filters.sort
     delete filters.limit
     void sheetsReady
@@ -642,15 +643,26 @@ export default function SheetListPage({
           </Button>
         </Notice>
       )}
-      <SheetListFilters
-        params={params}
-        stats={stats}
-        options={options}
-        activeFilters={activeFilters}
-        wide={wide}
-        filter={filter}
-        clearFilters={clearFilters}
-      />
+      <div className="sheet-toolbar">
+        <SheetListFilters
+          params={params}
+          stats={stats}
+          options={options}
+          activeFilters={activeFilters}
+          wide={wide}
+          filter={filter}
+          clearFilters={clearFilters}
+        />
+        {!wide && (
+          <SheetSelection
+            compact
+            rows={rows}
+            stats={stats}
+            selected={selected}
+            setSelected={setSelected}
+          />
+        )}
+      </div>
       {!data && !error && <EmptyState kind="loading" subject="查驗單" />}
       {data?.key === queryKey && rows.length === 0 && (
         <EmptyState
@@ -672,12 +684,14 @@ export default function SheetListPage({
         />
       )}
       <div className="sheet-results">
-        <SheetSelection
-          rows={rows}
-          stats={stats}
-          selected={selected}
-          setSelected={setSelected}
-        />
+        {wide && (
+          <SheetSelection
+            rows={rows}
+            stats={stats}
+            selected={selected}
+            setSelected={setSelected}
+          />
+        )}
         {[...new Set(rows.map((s) => s.system.name))].map((system) => {
           const count = stats?.by_system.find((s) => s.name === system)
           return (

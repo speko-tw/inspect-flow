@@ -89,6 +89,10 @@ function editableBasics(sheet: SheetDetail): Record<string, string> {
   }
 }
 
+/** 已收進報告的單：更正基本資料不會動到已核發的報告。 */
+const REPORT_NOTE =
+  '已收進報告的單，更正不會改到已核發的報告；要改報告，請專案經理按「更正這份報告」。'
+
 /** 內業單頁：網址分頁、伺服器動作提示與有原因的更正流程。 */
 export default function SheetDetailPage({
   canCreate = false,
@@ -378,7 +382,7 @@ export default function SheetDetailPage({
               sheet.cancelled?.reason ?? '未記錄'
             }）。不算進度、不進報告，紀錄還在。`
           : sheet.status === 'COMPLETED'
-            ? '這張單已完成，不能刪除。整張弄錯可以作廢；資料寫錯可以更正基本資料（舊值會保留）。'
+            ? '這張單已完成，不能刪除。整張弄錯，可以作廢（紀錄保留，不算進度、不進報告）；資料寫錯，可以更正基本資料（舊值會保留）。'
             : sheet.has_record
               ? `這張單已有紀錄，現在已判定 ${sheet.progress.judged_count} 項，不能刪除。` +
                 '進行中填錯某一項，直接改那一項；整張弄錯，可以作廢。'
@@ -408,12 +412,16 @@ export default function SheetDetailPage({
     </Link>
   ) : null
 
-  // 檢查表、位置、派給誰是現場與內業必看的，手機也直接顯示；
-  // 其餘細節收進「詳細資料」。
+  // 現場與內業必看的資料手機也直接顯示（一行一筆，左標籤右值）；
+  // 其餘細節收進「更多資料」。沒資料的欄位不顯示，也不列「未填」。
   const keyFields: Array<[string, string | null | undefined]> = [
     ['檢查表', sheet.checklist.title],
     ['位置', sheet.zone?.name],
     ['派給', sheet.assignee?.name_zh],
+    ['進場日', formatSheetDate(sheet.intake?.arrival_date)],
+    ['送貨單號', sheet.intake?.delivery_no],
+    ['檢查人員', sheet.actual_inspector],
+    ['檢查日期', formatSheetDate(sheet.inspection_date)],
   ]
   const detailFields: Array<[string, string | null | undefined]> = [
     ['位置補充', sheet.location_text],
@@ -432,29 +440,17 @@ export default function SheetDetailPage({
     ['預定完成日', formatSheetDate(sheet.due_date)],
     ['開始填寫的人', sheet.started_by_user?.name_zh],
     ['完成的人', sheet.completed_by_user?.name_zh],
-    ...(sheet.actual_inspector
-      ? ([['檢查人員', sheet.actual_inspector]] as Array<[string, string]>)
-      : []),
-    ['檢查日期', formatSheetDate(sheet.inspection_date)],
-    ...(sheet.intake
-      ? ([
-          ['進場日', formatSheetDate(sheet.intake.arrival_date)],
-          ['送貨單號', sheet.intake.delivery_no],
-          ['存放位置', sheet.intake.storage_location],
-          [
-            '進貨數量',
-            [sheet.intake.received_qty, sheet.intake.received_qty_unit]
-              .filter(Boolean)
-              .join(' '),
-          ],
-        ] as Array<[string, string | null | undefined]>)
-      : []),
-    ...(sheet.test
-      ? ([
-          ['介質', sheet.test.medium],
-          ['測試壓力', sheet.test.test_pressure],
-        ] as Array<[string, string | null | undefined]>)
-      : []),
+    ['存放位置', sheet.intake?.storage_location],
+    [
+      '進貨數量',
+      sheet.intake
+        ? [sheet.intake.received_qty, sheet.intake.received_qty_unit]
+            .filter(Boolean)
+            .join(' ')
+        : null,
+    ],
+    ['介質', sheet.test?.medium],
+    ['測試壓力', sheet.test?.test_pressure],
   ]
   const infoFields = [...keyFields, ...detailFields]
   const infoRows = (fields: typeof infoFields) =>
@@ -499,20 +495,13 @@ export default function SheetDetailPage({
         ) : (
           <>
             <div className="sheet-info-grid">{infoRows(keyFields)}</div>
-            <details>
-              <summary>詳細資料</summary>
-              <div className="sheet-info-grid">{infoRows(detailFields)}</div>
-            </details>
+            {detailFields.some(([, value]) => value) && (
+              <details>
+                <summary>更多資料</summary>
+                <div className="sheet-info-grid">{infoRows(detailFields)}</div>
+              </details>
+            )}
           </>
-        )}
-        {infoFields.some(([, value]) => !value) && (
-          <p className="sheet-missing text-note">
-            未填：
-            {infoFields
-              .filter(([, value]) => !value)
-              .map(([label]) => label)
-              .join('、')}
-          </p>
         )}
       </div>
       <StatusSentences
@@ -530,6 +519,7 @@ export default function SheetDetailPage({
         </Notice>
       )}
       <RowActions>
+        {wide && primary}
         {can('assign') && (
           <Button onClick={() => void openAction('assign')}>改派</Button>
         )}
@@ -589,19 +579,9 @@ export default function SheetDetailPage({
       <DangerZone
         description={
           <>
-            {wrong
-              .split('。')
-              .filter(Boolean)
-              .map((text) => (
-                <span className="sheet-sentence" key={text}>
-                  {text}。
-                </span>
-              ))}
+            <span className="sheet-sentence">{wrong}</span>
             {sheet.report_refs.length > 0 && (
-              <span className="sheet-sentence">
-                已收進報告的單，更正不會改到已核發的報告；
-                要改報告，請專案經理按「更正這份報告」。
-              </span>
+              <span className="sheet-sentence">{REPORT_NOTE}</span>
             )}
           </>
         }
@@ -675,7 +655,7 @@ export default function SheetDetailPage({
           </li>
         )}
       </DangerZone>
-      {primary && !action && <BottomBar>{primary}</BottomBar>}
+      {!wide && primary && !action && <BottomBar>{primary}</BottomBar>}
       <UnsavedLeaveBox guard={leaveGuard} />
       {action && (
         <SheetActionDialog
