@@ -203,4 +203,29 @@
 /* 結果未知時整個表單唯讀（inert）；用 contents 不改變各段之間的間距。 */
 .contents {
   display: contents;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.noticeLine {
+  display: block;
+}
+/* 唯讀樣式：底色改變、虛線框、游標不可按；字仍用主文字色（對比 ≥ 4.5）。 */
+.contents:disabled input,
+.contents:disabled select {
+  border-style: dashed;
+  background: var(--color-bg-muted);
+  color: var(--color-text-primary);
+  -webkit-text-fill-color: var(--color-text-primary);
+  opacity: 1;
+  cursor: not-allowed;
+}
+.contents:disabled :global(.chip),
+.contents:disabled :global(.tpl-radio-option),
+.contents:disabled label {
+  cursor: not-allowed;
+}
+.contents:disabled :global(.tpl-radio-option:not(:has(input:checked))) {
+  background: var(--color-bg-muted);
 }

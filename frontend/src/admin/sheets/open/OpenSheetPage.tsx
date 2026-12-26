@@ -13,10 +13,12 @@ import {
 } from '../../../components'
 import {
   sheetsApi,
+  type DuplicateMatch,
   type OpenBatchResponse,
   type OpenMode,
 } from '../../../sheets'
 import { Notice } from '../../../ui/Notice'
+import { SheetStatusBadge } from '../../../components'
 import {
   UnsavedLeaveBox,
   useUnsavedNavigationGuard,
@@ -44,6 +46,21 @@ import { classifyOpenFailure } from './openErrors'
 import { useOpenSheet } from './useOpenSheet'
 import { ChecklistLocationFields } from './SelectionFields'
 import styles from './open.module.css'
+
+/** 開單時間：到分鐘，台灣慣用的年月日時分。 */
+function formatCreatedAt(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Intl.DateTimeFormat('zh-TW', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date)
+}
 
 const TYPES = [
   { value: 'INTAKE', label: '進料' },
@@ -128,14 +145,14 @@ function OpenSheetForm({
   const [enterOtherSystem, setEnterOtherSystem] = useState(false)
   const [busy, setBusy] = useState(false)
   const [undone, setUndone] = useState(false)
-  const [duplicateResult, setDuplicateResult] = useState({
-    key: '',
-    count: 0,
-    error: false,
-  })
+  const [duplicateResult, setDuplicateResult] = useState<{
+    key: string
+    matches: DuplicateMatch[]
+    error: boolean
+  }>({ key: '', matches: [], error: false })
   const duplicateKey = JSON.stringify([form.name, form.locations])
-  const duplicates =
-    duplicateResult.key === duplicateKey ? duplicateResult.count : 0
+  const duplicateMatches =
+    duplicateResult.key === duplicateKey ? duplicateResult.matches : []
   const duplicateError =
     duplicateResult.key === duplicateKey && duplicateResult.error
   const request = useRef(
@@ -190,16 +207,18 @@ function OpenSheetForm({
           if (active)
             setDuplicateResult({
               key: duplicateKey,
-              count: response.items.reduce(
-                (total, item) => total + item.matches.length,
-                0,
-              ),
+              matches: response.items
+                .flatMap((item) => item.matches)
+                .filter(
+                  (match, index, all) =>
+                    all.findIndex((other) => other.id === match.id) === index,
+                ),
               error: false,
             })
         })
         .catch(() => {
           if (active)
-            setDuplicateResult({ key: duplicateKey, count: 0, error: true })
+            setDuplicateResult({ key: duplicateKey, matches: [], error: true })
         })
     }, 300)
     return () => {
@@ -299,6 +318,7 @@ function OpenSheetForm({
     }
   }
 
+  const lockable = (title: string) => (unknown ? `${title}（已鎖住）` : title)
   const count =
     form.locations.length || (form.inspection_type === 'BUILD' ? 0 : 1)
   const previewLocations = form.locations.length
@@ -359,12 +379,15 @@ function OpenSheetForm({
       </div>
       <div className={styles.intro}>
         <p className="meta-data">
-          共三段，你在第 {step} 段；下一步：
-          {step === 1
-            ? '選檢查表'
-            : step === 2
-              ? '填分項名稱與位置'
-              : '選誰去查'}
+          {unknown
+            ? '已送出，下一步：按「再確認一次」'
+            : `共三段，你在第 ${step} 段；下一步：${
+                step === 1
+                  ? '選檢查表'
+                  : step === 2
+                    ? '填分項名稱與位置'
+                    : '選誰去查'
+              }`}
         </p>
         <p className="field-hint">誰可以開單：專案工程師、專案經理</p>
         <p className="field-hint">
@@ -390,8 +413,13 @@ function OpenSheetForm({
       )}
       {unknown && (
         <Notice variant="error">
-          網路不穩或登入逾時，還不確定有沒有建立。請按「再確認一次」，不會重複開單。
-          內容先鎖住，避免開出第二張；要離開的話，請先到清單看看有沒有這張單。
+          <span className={styles.noticeLine}>還不確定有沒有建立。</span>
+          <span className={styles.noticeLine}>
+            按「再確認一次」，不會重複開單。
+          </span>
+          <span className={styles.noticeLine}>
+            內容先鎖住；要離開請先到清單看有沒有這張單。
+          </span>
           <Button
             type="button"
             variant="secondary"
@@ -407,13 +435,36 @@ function OpenSheetForm({
           {`沒有建立任何一張單：${message}你填的內容還在`}
         </Notice>
       )}
-      {duplicates > 0 && (
+      {duplicateMatches.length > 0 && (
         <Notice variant="warning">
-          已有 {duplicates} 張同名同位置的單還沒做完，仍可繼續建立。
+          <span className={styles.noticeLine}>
+            已有同名同位置、還沒做完的單，請先看是不是同一張：
+          </span>
+          {duplicateMatches.slice(0, 3).map((match) => (
+            <span className={styles.noticeLine} key={match.id}>
+              {form.name.trim()}｜
+              <SheetStatusBadge
+                status={match.status === 'CANCELLED' ? 'VOIDED' : match.status}
+              />
+              ｜{formatCreatedAt(match.created_at)}
+              {match.assignee_name ? `｜派給 ${match.assignee_name}` : ''}｜
+              <Link to={`/projects/${projectId}/sheets/${match.id}`}>
+                看那張單
+              </Link>
+            </span>
+          ))}
+          {duplicateMatches.length > 3 && (
+            <span className={styles.noticeLine}>
+              另有 {duplicateMatches.length - 3} 張，請到清單查看。
+            </span>
+          )}
+          <span className={styles.noticeLine}>確定不同才繼續建立。</span>
         </Notice>
       )}
       {duplicateError && (
-        <Notice variant="warning">暫時無法檢查同名的單，仍可繼續建立。</Notice>
+        <Notice variant="warning">
+          沒辦法確認有沒有重複，請先到清單看看有沒有同名的單。仍可繼續建立。
+        </Notice>
       )}
       <fieldset disabled={busy} className={styles.form}>
         <legend className="visually-hidden">開單資料</legend>
@@ -458,7 +509,7 @@ function OpenSheetForm({
             unknown ? (
               <>
                 <Link className="btn btn-secondary" to={back}>
-                  先回清單看看
+                  回清單看看
                 </Link>
                 <Button
                   type="button"
@@ -491,8 +542,12 @@ function OpenSheetForm({
             )
           }
         >
-          <div className={styles.contents} inert={unknown || undefined}>
-            <WizardSection step={1} title="查什麼" done={!!form.checklist_id}>
+          <fieldset className={styles.contents} disabled={unknown}>
+            <WizardSection
+              step={1}
+              title={lockable('查什麼')}
+              done={!!form.checklist_id}
+            >
               <div className={styles.stack}>
                 <SegmentedFilter
                   label="類型"
@@ -582,7 +637,7 @@ function OpenSheetForm({
             </WizardSection>
             <WizardSection
               step={2}
-              title="這次查的是"
+              title={lockable('這次查的是')}
               done={!!form.name.trim() && count > 0}
             >
               <BasicFields
@@ -678,7 +733,7 @@ function OpenSheetForm({
             </WizardSection>
             <WizardSection
               step={3}
-              title="誰去查"
+              title={lockable('誰去查')}
               done={!!assignee || form.later}
             >
               <SelectField
@@ -705,7 +760,7 @@ function OpenSheetForm({
                 <span>稍後再指派（存成草稿）</span>
               </label>
             </WizardSection>
-          </div>
+          </fieldset>
         </WizardLayout>
       </fieldset>
       {discarding && (
@@ -733,6 +788,9 @@ function OpenSheetForm({
         >
           <p>
             請先到查驗單清單看看有沒有這張單。確定不要這批，才按「丟掉這批，重新填」。
+          </p>
+          <p>
+            如果剛才其實有建立，清單會多一張，可以在那張單按復原或刪除草稿。
           </p>
         </ConfirmBox>
       )}

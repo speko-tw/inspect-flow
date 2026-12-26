@@ -346,7 +346,13 @@ describe('單張開單（AC20～AC31、AC94）', () => {
       source.name,
     )
     if (source.zone) await user.click(chip(source.zone.name))
-    expect(await screen.findByText(/同名同位置的單還沒做完/)).toBeVisible()
+    expect(
+      await screen.findByText(/已有同名同位置、還沒做完的單/),
+    ).toBeVisible()
+    expect(screen.getByRole('link', { name: '看那張單' })).toHaveAttribute(
+      'href',
+      `/projects/${pid}/sheets/${source.id}`,
+    )
     await user.selectOptions(
       screen.getByLabelText('派給'),
       source.assignee!.id,
@@ -652,7 +658,7 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     await fill(user)
     await user.click(screen.getByRole('button', { name: '建立並派出' }))
     expect(
-      await screen.findByText(/請按「再確認一次」，不會重複開單/),
+      await screen.findByText(/按「再確認一次」，不會重複開單/),
     ).toBeVisible()
     expect(screen.queryByText(/沒有建立任何一張單/)).toBeNull()
     await user.click(screen.getByRole('button', { name: '再確認一次' }))
@@ -926,10 +932,12 @@ describe('單張開單（AC20～AC31、AC94）', () => {
       await user.click(screen.getByRole('button', { name: '建立並派出' }))
       expect(await screen.findByText(/還不確定有沒有建立/)).toBeVisible()
       // 內容、模式都不能換：表單 inert，只剩核對與回清單。
-      expect(document.querySelector('[inert] #open-name')).not.toBeNull()
+      expect(
+        document.querySelector('fieldset:disabled #open-name'),
+      ).not.toBeNull()
       expect(screen.queryByRole('button', { name: '先存草稿' })).toBeNull()
       expect(screen.queryByRole('button', { name: '建立並派出' })).toBeNull()
-      expect(screen.getByRole('link', { name: '先回清單看看' })).toBeVisible()
+      expect(screen.getByRole('link', { name: '回清單看看' })).toBeVisible()
       expect(created()).toBe(before + 1)
       await user.click(screen.getByRole('button', { name: '再確認一次' }))
       await screen.findByRole('region', { name: '開單結果' })
@@ -967,7 +975,7 @@ describe('單張開單（AC20～AC31、AC94）', () => {
       })
       await user.click(screen.getByRole('button', { name: '再確認一次' }))
       expect(await screen.findByText(/你填的內容還在/)).toBeVisible()
-      expect(document.querySelector('[inert]')).toBeNull()
+      expect(document.querySelector('fieldset:disabled #open-name')).toBeNull()
       expect(screen.getByRole('button', { name: '建立並派出' })).toBeVisible()
       expect(screen.queryByRole('button', { name: '再確認一次' })).toBeNull()
     })
@@ -1079,6 +1087,73 @@ describe('單張開單（AC20～AC31、AC94）', () => {
       expect(screen.getByRole('button', { name: '建立並派出' })).toBeVisible()
     })
 
+    it('未知狀態：表單看得出已鎖住，上方說明改成下一步按再確認', async () => {
+      flaky(['timeout'])
+      const { user } = await open()
+      await fill(user)
+      await user.click(screen.getByRole('button', { name: '建立並派出' }))
+      await screen.findByText(/還不確定有沒有建立/)
+      expect(
+        screen.getByText('已送出，下一步：按「再確認一次」'),
+      ).toBeVisible()
+      expect(screen.queryByText(/共三段/)).toBeNull()
+      expect(
+        screen.getByRole('heading', { name: /查什麼.*已鎖住/ }),
+      ).toBeVisible()
+      expect(
+        document.querySelector('fieldset:disabled #open-name'),
+      ).not.toBeNull()
+      // 三短句分行，句間沒有多餘空格。
+      expect(
+        screen.getByText('內容先鎖住；要離開請先到清單看有沒有這張單。'),
+      ).toBeVisible()
+    })
+
+    it('最後防線：丟棄後重填同名稱同位置，一定看到既有那張單與連結', async () => {
+      flaky(['commit-then-timeout'])
+      const first = await open()
+      await fill(first.user)
+      const zone = controls.world().zones[0]
+      await first.user.click(chip(zone.name))
+      await first.user.click(
+        screen.getByRole('button', { name: '建立並派出' }),
+      )
+      await screen.findByText(/還不確定有沒有建立/)
+      await first.user.click(
+        screen.getByRole('button', { name: '我確定沒有要這批，重新填' }),
+      )
+      expect(
+        await screen.findByText(/可以在那張單按復原或刪除草稿/),
+      ).toBeVisible()
+      await first.user.click(
+        screen.getByRole('button', { name: '丟掉這批，重新填' }),
+      )
+      await first.user.type(
+        screen.getByLabelText('分項名稱', { exact: false }),
+        'DEMO 開單',
+      )
+      await first.user.click(chip(zone.name))
+      const created = controls.world().sheets.at(-1)!
+      expect(
+        await screen.findByText(/已有同名同位置、還沒做完的單/),
+      ).toBeVisible()
+      expect(screen.getByRole('link', { name: '看那張單' })).toHaveAttribute(
+        'href',
+        `/projects/${pid}/sheets/${created.id}`,
+      )
+      expect(screen.getByText(/\d{4}\/\d{2}\/\d{2}/)).toBeVisible()
+    })
+
+    it('最後防線：重複檢查失敗要說「沒辦法確認有沒有重複」，不得靜默', async () => {
+      const { user } = await open()
+      controls.failNext('sheets.check_duplicates', { status: 500 })
+      await user.type(
+        screen.getByLabelText('分項名稱', { exact: false }),
+        'DEMO 檢查失敗',
+      )
+      expect(await screen.findByText(/沒辦法確認有沒有重複/)).toBeVisible()
+    })
+
     it('核對仍沒有回應：維持鎖住，可再按，也能先回清單', async () => {
       const seen = flaky(['timeout', 'timeout', 'commit-then-timeout'])
       const { user } = await open()
@@ -1089,7 +1164,9 @@ describe('單張開單（AC20～AC31、AC94）', () => {
       await user.click(screen.getByRole('button', { name: '再確認一次' }))
       await waitFor(() => expect(seen).toHaveLength(2))
       expect(screen.getByRole('button', { name: '再確認一次' })).toBeVisible()
-      expect(document.querySelector('[inert] #open-name')).not.toBeNull()
+      expect(
+        document.querySelector('fieldset:disabled #open-name'),
+      ).not.toBeNull()
       await user.click(screen.getByRole('button', { name: '再確認一次' }))
       await waitFor(() => expect(seen).toHaveLength(3))
       await user.click(screen.getByRole('button', { name: '再確認一次' }))

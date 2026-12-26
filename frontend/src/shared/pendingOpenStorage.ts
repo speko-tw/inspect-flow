@@ -4,7 +4,8 @@
  * 為什麼要存：網路卡住時使用者的第一個動作常是重新整理；若沒有留下原內容
  * 與冪等鍵，重新填再送就會重複開單。這裡存下送出前的專案、模式、原內容、
  * 冪等鍵與時間，載入頁面時先用原內容、原鍵核對。
- * 成功、明確被拒絕（4xx）、使用者確認不要這批、登出，或超過 24 小時，都清除。
+ * 成功、明確被拒絕、使用者確認不要這批，或超過 24 小時，都清除；登出不清除
+ * （已綁使用者，換人看不到，同一人重新登入仍可核對）。
  * sessionStorage 不可用（隱私模式、容量滿）時一律退回「沒有暫存」，不拋錯。
  */
 const PREFIX = 'inspect-flow:open-pending:'
@@ -81,19 +82,5 @@ export function clearPendingOpen(projectId: string): void {
     window.sessionStorage.removeItem(keyOf(projectId))
   } catch {
     // 不可用就沒有東西可清。
-  }
-}
-
-/** 登出時清掉所有專案的暫存。 */
-export function clearAllPendingOpen(): void {
-  try {
-    const keys: string[] = []
-    for (let i = 0; i < window.sessionStorage.length; i += 1) {
-      const key = window.sessionStorage.key(i)
-      if (key?.startsWith(PREFIX)) keys.push(key)
-    }
-    keys.forEach((key) => window.sessionStorage.removeItem(key))
-  } catch {
-    // 本機清理受限時，不得推翻已成功的登出。
   }
 }
