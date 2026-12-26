@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Button, Input } from '../../../components'
 import { Notice } from '../../../ui/Notice'
 import {
@@ -16,17 +16,56 @@ import styles from './openMany.module.css'
  * 貼上 Excel：先預覽對照、逐格修改，沒問題才帶入表格（SHT-R35、AC33）。
  * 有錯誤的格子標紅並說明；有錯誤時不能帶入；帶入前的表格可整批復原。
  */
+export type PasteState = {
+  open: boolean
+  text: string
+  rows: PastedRow[] | null
+  message: string
+}
+
+export const EMPTY_PASTE: PasteState = {
+  open: false,
+  text: '',
+  rows: null,
+  message: '',
+}
+
+/** 預覽有內容（貼了字或有預覽列）：離頁要提醒、切換要保留。 */
+export function pasteIsDirty(state: PasteState): boolean {
+  return (
+    state.open && (state.text.trim() !== '' || (state.rows?.length ?? 0) > 0)
+  )
+}
+
 export function ManyPaste({
   ctx,
+  state,
+  onState,
   onApply,
 }: {
   ctx: PasteContext
+  /** 預覽狀態放在頁面層：離頁提醒與一張／多張切換才能保留。 */
+  state: PasteState
+  onState: (next: PasteState | ((previous: PasteState) => PasteState)) => void
   onApply: (rows: ManyRow[]) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [text, setText] = useState('')
-  const [rows, setRows] = useState<PastedRow[] | null>(null)
-  const [message, setMessage] = useState('')
+  const { open, text, rows, message } = state
+  const setOpen = (value: boolean) =>
+    onState((previous) => ({ ...previous, open: value }))
+  const setText = (value: string) =>
+    onState((previous) => ({ ...previous, text: value }))
+  const setRows = (
+    update:
+      | PastedRow[]
+      | null
+      | ((previous: PastedRow[] | null) => PastedRow[] | null),
+  ) =>
+    onState((previous) => ({
+      ...previous,
+      rows: typeof update === 'function' ? update(previous.rows) : update,
+    }))
+  const setMessage = (value: string) =>
+    onState((previous) => ({ ...previous, message: value }))
   const checked = useMemo(
     () => (rows ? checkPaste(rows, ctx) : null),
     [rows, ctx],
@@ -57,10 +96,7 @@ export function ManyPaste({
         : previous,
     )
   function close() {
-    setOpen(false)
-    setText('')
-    setRows(null)
-    setMessage('')
+    onState(EMPTY_PASTE)
   }
 
   if (!open)

@@ -462,13 +462,30 @@ describe('舊網址（SHT-AC91）', () => {
     expect(dataRequestsOf()).toEqual([])
   })
 
-  it('開單頁還沒掛上前，/sheets/new 不當成單頁詳情、不問後端', async () => {
+  // 開單頁已掛上：/sheets/new 與 /sheets/new/many 進到開單頁（有權限才能開單，
+  // 沒有就說明原因），不被當成單頁詳情、不拿 "new" 當查驗單編號去問後端。
+  it.each([
+    '/projects/project-a/sheets/new',
+    '/projects/project-a/sheets/new/many',
+  ])('%s 進到開單頁，不當成單頁詳情、不拿 new 問後端', async (path) => {
     stubBackend(OFFICE)
-    await renderApp('/projects/project-a/sheets/new')
+    await renderApp(path)
 
+    // 頁面是延遲載入的，等久一點；有權限看到開單頁，沒權限看到說明或無權限頁（都代表路由已掛上，不是找不到）。
+    await waitFor(
+      () =>
+        expect(document.body.textContent).toMatch(
+          /開查驗單|目前無法開單|載入開單資料|你沒有使用這個頁面的權限/,
+        ),
+      { timeout: 3000 },
+    )
     expect(
-      await screen.findByRole('heading', { name: '找不到這個頁面' }),
-    ).toBeVisible()
-    expect(dataRequestsOf()).toEqual([])
+      screen.queryByRole('heading', { name: '找不到這個頁面' }),
+    ).toBeNull()
+    expect(
+      dataRequestsOf().filter((request) =>
+        /\/(sheets|inspection-tasks)\/new(\/|$)/.test(request),
+      ),
+    ).toEqual([])
   })
 })

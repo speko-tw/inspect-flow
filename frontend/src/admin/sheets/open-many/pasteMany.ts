@@ -39,8 +39,8 @@ export type PasteContext = {
   type: 'INTAKE' | 'BUILD' | 'TEST'
   zones: { id: string; name: string; is_active?: boolean }[]
   batches: { id: string; name: string }[]
-  /** 共用位置：施工的列沒寫位置時由這裡補。 */
-  sharedZoneCount: number
+  /** 共用位置：施工的列沒寫位置時由這裡補；數量也要對到有效位置。 */
+  sharedZoneIds: string[]
   /** 目前表格已有的張數（算 50 張上限用）。 */
   existingSheets: number
 }
@@ -160,7 +160,11 @@ export function checkPaste(
     const picked = row.zoneIds.filter(Boolean)
     if (new Set(picked).size < picked.length)
       add('zones', '同一列的位置重複了。')
-    if (ctx.type === 'BUILD' && !row.zoneIds.length && !ctx.sharedZoneCount)
+    if (
+      ctx.type === 'BUILD' &&
+      !row.zoneIds.length &&
+      !ctx.sharedZoneIds.length
+    )
       add('zones', '施工要選位置。')
     if (row.tag.length > 64)
       add(
@@ -189,10 +193,12 @@ export function checkPaste(
       if (unit.length > 16) add('received_qty_unit', '單位最多 16 字。')
       if (qty && row.zoneIds.length > 1)
         add('received_qty', '一列有多個位置時不能填數量，請拆成多列。')
+      else if (qty && !row.zoneIds.length && ctx.sharedZoneIds.length > 1)
+        add('received_qty', '共用位置有多個，數量要在這一列選一個位置。')
     }
     if (row.location_text.length > 256)
       add('location_text', '位置補充最多 256 字。')
-    sheets += Math.max(1, row.zoneIds.length || ctx.sharedZoneCount)
+    sheets += Math.max(1, row.zoneIds.length || ctx.sharedZoneIds.length)
   })
   if (!rows.length)
     issues.push({ row: 0, cell: 'name', message: '沒有讀到任何一列資料。' })
@@ -224,7 +230,10 @@ export function toManyRows(rows: PastedRow[], ctx: PasteContext): ManyRow[] {
       next.received_qty_unit = row.received_qty_unit.trim()
       if (row.received_qty.trim()) {
         next.qty = {
-          [next.zone_ids[0] ?? NO_ZONE]: row.received_qty.trim(),
+          // 數量對到有效位置：列內另選的第一個，否則唯一的共用位置。
+          [next.zone_ids[0] ??
+          (ctx.sharedZoneIds.length === 1 ? ctx.sharedZoneIds[0] : NO_ZONE)]:
+            row.received_qty.trim(),
         }
       }
     }

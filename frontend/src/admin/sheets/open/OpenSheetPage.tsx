@@ -113,8 +113,13 @@ function OpenSheetForm({
   const navigate = useNavigate()
   const [, setSearch] = useSearchParams()
   // 送出流程（冪等鍵、結果未知、暫存、錯誤分類）與一次多張頁共用同一份。
-  const submission = useOpenSubmission<OpenForm>({ projectId, userId })
+  const submission = useOpenSubmission<OpenForm>({
+    projectId,
+    userId,
+    kind: 'single',
+  })
   const { saved, unknown, busy, result, failure, discarding } = submission
+  const foreign = submission.foreign
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({})
   const [localMessage, setLocalMessage] = useState('')
   const errors = failure ? failure.fields : localErrors
@@ -140,6 +145,8 @@ function OpenSheetForm({
   )
   const location = useLocation()
   const carried = useRef(false)
+  // 從一次多張帶來的完整多列草稿：切回去時原封不動還給它（第 2 列起的內容保留）。
+  const draft = (location.state as { draft?: unknown } | null)?.draft
   const [dialog, setDialog] = useState<'zone' | 'template' | null>(null)
   const [enterOtherSystem, setEnterOtherSystem] = useState(false)
   const [undone, setUndone] = useState(false)
@@ -176,6 +183,12 @@ function OpenSheetForm({
     setForm(saved.form)
   }, [saved, data.loading, setForm])
 
+  // 暫存是「一次多張」送出的：導回那一頁用原鍵核對，不在這頁處理。
+  useEffect(() => {
+    if (foreign === 'many')
+      navigate(`/projects/${projectId}/sheets/new/many`, { replace: true })
+  }, [foreign, navigate, projectId])
+
   // 從一次多張切過來：把第 1 張的內容放回表單。
   useEffect(() => {
     const carry = (location.state as { carry?: OpenForm } | null)?.carry
@@ -186,7 +199,7 @@ function OpenSheetForm({
   useEffect(() => {
     if (!switching) return
     navigate(`/projects/${projectId}/sheets/new/many`, {
-      state: { carry: form },
+      state: { carry: form, draft },
     })
     // 只在按下切換的那一刻執行。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -262,6 +275,7 @@ function OpenSheetForm({
       ?.point_count ?? 0
   const step = !form.checklist_id ? 1 : !form.name.trim() || !count ? 2 : 3
   const back = `/projects/${projectId}/sheets`
+  if (foreign) return null
   if (data.loading)
     return (
       <Notice variant="info" autoReveal={false}>
@@ -301,8 +315,8 @@ function OpenSheetForm({
           label="開單方式"
           value="one"
           options={[
-            { value: 'one', label: '一張' },
-            { value: 'many', label: '一次多張' },
+            { value: 'one', label: '一張', disabled: busy || unknown },
+            { value: 'many', label: '一次多張', disabled: busy || unknown },
           ]}
           onChange={(value) => {
             if (value === 'many') setSwitching(true)

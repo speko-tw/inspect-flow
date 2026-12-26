@@ -24,6 +24,24 @@ export type PendingOpen<Body, Form> = {
   savedAt: number
 }
 
+/** 暫存屬於哪一種開單表單：多張的內容有 rows 陣列，單張沒有。 */
+export type PendingKind = 'single' | 'many'
+
+/** 依內容形狀判斷種類並檢查必要欄位；形狀不對回 null（視為壞掉的暫存）。 */
+export function pendingKind(form: unknown): PendingKind | null {
+  if (typeof form !== 'object' || form === null) return null
+  const value = form as Record<string, unknown>
+  if (
+    Array.isArray(value.rows) &&
+    typeof value.shared === 'object' &&
+    value.shared
+  )
+    return 'many'
+  if (typeof value.name === 'string' && Array.isArray(value.locations))
+    return 'single'
+  return null
+}
+
 const keyOf = (projectId: string) =>
   `${PREFIX}${encodeURIComponent(projectId)}`
 

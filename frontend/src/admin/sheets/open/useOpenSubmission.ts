@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react'
 import {
   clearPendingOpen,
+  pendingKind,
   readPendingOpen,
   savePendingOpen,
+  type PendingKind,
 } from '../../../shared/pendingOpenStorage'
 import { sheetsApi, type OpenBatchResponse } from '../../../sheets'
 import { classifyOpenFailure, type OpenFailure } from './openErrors'
@@ -23,13 +25,28 @@ export type OpenBody = Parameters<typeof sheetsApi.createBatch>[1]
 export function useOpenSubmission<Form>({
   projectId,
   userId,
+  kind,
 }: {
   projectId: string
   userId: string
+  /** 這一頁是單張還是一次多張；暫存是另一種時不當成自己的。 */
+  kind: PendingKind
 }) {
-  const [saved] = useState(() =>
-    readPendingOpen<OpenBody, Form>(projectId, userId),
-  )
+  const [found] = useState(() => {
+    const entry = readPendingOpen<OpenBody, Form>(projectId, userId)
+    if (!entry) return { saved: null, foreign: null as PendingKind | null }
+    const actual = pendingKind(entry.form)
+    if (actual === null) {
+      // 形狀不對（舊版或壞掉）：清掉，不當掉。
+      clearPendingOpen(projectId)
+      return { saved: null, foreign: null as PendingKind | null }
+    }
+    return actual === kind
+      ? { saved: entry, foreign: null as PendingKind | null }
+      : { saved: null, foreign: actual }
+  })
+  const saved = found.saved
+  const foreign = found.foreign
   const [unknown, setUnknown] = useState(Boolean(saved))
   const [discarding, setDiscarding] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -93,6 +110,8 @@ export function useOpenSubmission<Form>({
   return {
     /** 重新整理前未確認的送出（含當時的表單內容）；沒有就是 null。 */
     saved,
+    /** 暫存是另一種表單的：要導回那個流程用原鍵核對，不在這頁處理。 */
+    foreign,
     unknown,
     busy,
     result,

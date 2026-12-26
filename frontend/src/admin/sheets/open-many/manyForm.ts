@@ -170,3 +170,45 @@ export function validateMany(
       ),
   }
 }
+
+/**
+ * 把單張表單合回表格的一列（切回「一次多張」時用）：
+ * 單張改過的內容以單張為準，沒動的欄位維持原本的「沿用」。
+ */
+export function rowFromForm(
+  form: OpenForm,
+  shared: OpenForm,
+  base?: ManyRow,
+): ManyRow {
+  const intake = form.inspection_type === 'INTAKE'
+  const row: ManyRow = { ...(base ?? blankRow()) }
+  const zones = form.locations
+    .map((item) => item.zone_id)
+    .filter((id): id is string => Boolean(id))
+  const sharedZones = sharedZoneIds(shared)
+  row.name = form.name
+  // 位置和共用位置一樣就維持「沿用」，不一樣才算列內另選。
+  row.zone_ids =
+    zones.length === sharedZones.length &&
+    zones.every((id) => sharedZones.includes(id))
+      ? []
+      : zones
+  row.tag = intake ? (form.delivery_no ?? '') : (form.batch_id ?? '')
+  row.new_batch = ''
+  row.received_qty_unit = form.received_qty_unit ?? ''
+  row.location_text = form.location_text ?? ''
+  row.qty = {}
+  for (const item of form.locations)
+    if (item.received_qty) row.qty[item.zone_id ?? NO_ZONE] = item.received_qty
+  row.assignee_id =
+    form.assignee_id && form.assignee_id !== shared.assignee_id
+      ? form.assignee_id
+      : null
+  row.checklist_id =
+    form.checklist_id && form.checklist_id !== shared.checklist_id
+      ? form.checklist_id
+      : null
+  row.due_date =
+    form.due_date && form.due_date !== shared.due_date ? form.due_date : ''
+  return row
+}

@@ -19,7 +19,7 @@ const ctx = (patch: Partial<PasteContext> = {}): PasteContext => ({
   type: 'INTAKE',
   zones,
   batches: [{ id: 'b1', name: '第一批' }],
-  sharedZoneCount: 0,
+  sharedZoneIds: [],
   existingSheets: 0,
   ...patch,
 })
@@ -64,7 +64,7 @@ describe('一次開多張的貼上解析（SHT-R35、AC33）', () => {
   })
 
   it('批次：找得到用 id，找不到標「將新增批次」，確認後才建立', () => {
-    const context = ctx({ type: 'BUILD', sharedZoneCount: 1 })
+    const context = ctx({ type: 'BUILD', sharedZoneIds: ['z1'] })
     const parsed = parseManyPaste(
       '防振吊架\t\t第一批\n送風管\t\t新批次',
       context,
@@ -107,7 +107,7 @@ describe('一次開多張的貼上解析（SHT-R35、AC33）', () => {
     expect(
       checkPaste(parseManyPaste('防振吊架', context).rows, context).issues[0],
     ).toMatchObject({ cell: 'zones' })
-    const shared = ctx({ type: 'BUILD', sharedZoneCount: 2 })
+    const shared = ctx({ type: 'BUILD', sharedZoneIds: ['z1', 'z2'] })
     expect(
       checkPaste(parseManyPaste('防振吊架', shared).rows, shared),
     ).toMatchObject({ issues: [], sheets: 2 })
