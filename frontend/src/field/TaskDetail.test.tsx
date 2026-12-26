@@ -65,11 +65,13 @@ describe('SHT 現場單頁', () => {
     const dangerZoneDescription =
       screen.getByText(/有疑問請聯絡專案工程師。已完成的單，/)
     expect(dangerZoneDescription).toHaveTextContent(
-      '有疑問請聯絡專案工程師。已完成的單，備註或照片說明有誤時，請具更正權限的工程師在項目旁按「更正這一項」；判定錯了，請專案經理作廢後重開。',
+      '有疑問請聯絡專案工程師。已完成的單，備註、不適用原因、實測值或照片說明有誤時，' +
+        '請具更正權限的工程師在項目旁按「更正這一項」，原因必填，舊值與更正人員會留在紀錄裡；' +
+        '判定與嚴重度錯了，請專案經理作廢後重開。',
     )
     expect(
-      screen.getByRole('navigation', { name: '查驗單分頁' }),
-    ).toHaveTextContent('項目（5）照片缺失與處置（0）')
+      screen.getByRole('tablist', { name: '查驗單分頁' }),
+    ).toHaveTextContent('項目（5）照片缺失與處置紀錄')
     const items = screen.getByRole('list', { name: '檢查項目' })
     expect(items.querySelectorAll('a')[0].textContent).toContain('吊架間距')
     fireEvent.click(screen.getByRole('link', { name: '返回我的查驗單' }))

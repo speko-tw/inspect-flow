@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router'
 
 import { BottomBar, Button } from '../components'
 import { HttpError } from '../http'
-import { PLANNED_ROUTES, ROUTES, routePath } from '../routes'
+import { ROUTES, routePath } from '../routes'
 import { fieldApi, resultsApi, sheetsApi, type FieldSheet } from '../sheets'
 import { ConfirmBox } from '../ui/ConfirmBox'
 import { Notice } from '../ui/Notice'
@@ -82,7 +82,7 @@ export default function StartAction({
         stop(
           metadata.started_by_user
             ? '這張單已由其他人開始，請返回清單重新整理。'
-            : '目前無法確認開始者，請重新整理這張單。',
+            : '目前無法由我來填者，請重新整理這張單。',
         )
         return
       }
@@ -127,7 +127,7 @@ export default function StartAction({
           ) {
             stop(
               latest.status === 'IN_PROGRESS' && !metadata.started_by_user
-                ? '目前無法確認開始者，請重新整理這張單。'
+                ? '目前無法由我來填者，請重新整理這張單。'
                 : latest.status === 'IN_PROGRESS'
                   ? '這張單已由其他人開始，請返回清單重新整理。'
                   : '這張單狀態已變動，請返回清單重新整理。',
@@ -153,11 +153,11 @@ export default function StartAction({
         return
       }
       const path = first
-        ? routePath(PLANNED_ROUTES.fieldSheetFill, {
+        ? routePath(ROUTES.fieldSheetFill, {
             id: task.id,
             pointId: first.point_id,
           })
-        : routePath(PLANNED_ROUTES.fieldSheetReview, { id: task.id })
+        : routePath(ROUTES.fieldSheetReview, { id: task.id })
       onLeave?.()
       navigate(path + location.search, {
         state: { back: ROUTES.fieldTasks.path + location.search },
@@ -188,6 +188,7 @@ export default function StartAction({
     }
   }
 
+  const actionLabel = task.status === 'PENDING' ? '開始填寫' : '繼續填寫'
   const action = (
     <Button
       ref={trigger}
@@ -196,13 +197,11 @@ export default function StartAction({
       loadingText="開啟中…"
       disabled={blocked}
       aria-label={
-        fixed
-          ? undefined
-          : `${task.name || '未命名查驗單'}：${task.status === 'PENDING' ? '開始填寫' : '繼續填寫'}`
+        fixed ? undefined : `${task.name || '未命名查驗單'}：${actionLabel}`
       }
       onClick={() => void enter()}
     >
-      {task.status === 'PENDING' ? '開始填寫' : '繼續填寫'}
+      {actionLabel}
     </Button>
   )
 
@@ -231,7 +230,7 @@ export default function StartAction({
         <ConfirmBox
           title={`這張派給 ${confirmAssignee?.name_zh}，要由你來填嗎？`}
           cancelLabel="取消"
-          confirmLabel="確認開始"
+          confirmLabel="由我來填"
           initialFocus="cancel"
           busy={submitting}
           onCancel={() => {

@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, expect, it, vi } from 'vitest'
+import FieldPage from '../../FieldPage'
 import SheetResultsPage from './SheetResultsPage'
 
 const state = vi.hoisted(() => ({
@@ -13,17 +14,25 @@ vi.mock('../../../layout/AppHeader', () => ({
   default: () => <header>DEMO 頁首</header>,
   memberNavItems: () => [],
 }))
+vi.mock('../../uploadQueue/UploadQueueProvider', () => ({
+  useUploadCounts: () => ({ pending: 0, uploading: 0, failed: 0 }),
+  useFailedUploads: () => ({ total: 0, groups: [] }),
+}))
 vi.mock('./SheetResultsRoute', () => ({
   default: () => <div>DEMO 填寫內容</div>,
 }))
-function open(embedded = false) {
+function open() {
   render(
     <RouterProvider
       router={createMemoryRouter(
         [
           {
             path: '/sheets/:id/fill/:pointId',
-            element: <SheetResultsPage embedded={embedded} />,
+            element: (
+              <FieldPage>
+                <SheetResultsPage />
+              </FieldPage>
+            ),
           },
         ],
         { initialEntries: ['/sheets/sheet-1/fill/point-1'] },
@@ -51,9 +60,8 @@ it('沒有現場權限時先顯示有出路的拒絕頁，不掛載資料表單'
   ).toBeInTheDocument()
   expect(screen.queryByText('DEMO 填寫內容')).not.toBeInTheDocument()
 })
-
-it('嵌入現場外殼時不重複建立頁首', async () => {
-  open(true)
+it('嵌入現場外殼時只有一個頁首', async () => {
+  open()
   expect(await screen.findByText('DEMO 填寫內容')).toBeInTheDocument()
-  expect(screen.queryByText('DEMO 頁首')).not.toBeInTheDocument()
+  expect(screen.getAllByRole('banner')).toHaveLength(1)
 })

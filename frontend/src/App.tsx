@@ -39,8 +39,8 @@ const FieldPage = lazy(() => import('./field/FieldPage'))
 const SheetResultsPage = lazy(
   () => import('./field/results/sheet/SheetResultsPage'),
 )
-const FieldSheetEvidencePage = lazy(
-  () => import('./field/evidence/FieldSheetEvidencePage'),
+const FieldSheetOfficePage = lazy(
+  () => import('./field/evidence/FieldSheetOfficePage'),
 )
 const SetupPage = lazy(() => import('./setup/SetupPage'))
 const SupportPage = lazy(() => import('./support/SupportPage'))
@@ -141,12 +141,14 @@ function AppShell() {
         {sessionExpiredKey === location.key &&
         location.pathname !== '/login' ? (
           <Notice variant="error">
-            登入狀態已失效。
+            登入狀態已失效。請用新分頁登入原帳號，保留這一頁的輸入。
             <Link
               state={{
                 from: `${location.pathname}${location.search}${location.hash}`,
               }}
               to="/login"
+              target="_blank"
+              rel="noopener"
             >
               重新登入
             </Link>
@@ -258,10 +260,21 @@ function AppShell() {
               }
             />
             <Route
+              path={ROUTES.fieldSheetPhotos.path}
+              element={
+                <FieldRoute>
+                  {new URLSearchParams(location.search).get('office') ===
+                  '1' ? (
+                    <FieldSheetOfficePage />
+                  ) : undefined}
+                </FieldRoute>
+              }
+            />
+            <Route
               path={ROUTES.fieldSheetFill.path}
               element={
                 <FieldRoute>
-                  <SheetResultsPage embedded />
+                  <SheetResultsPage />
                 </FieldRoute>
               }
             />
@@ -269,7 +282,7 @@ function AppShell() {
               path={ROUTES.fieldSheetReview.path}
               element={
                 <FieldRoute>
-                  <SheetResultsPage embedded />
+                  <SheetResultsPage />
                 </FieldRoute>
               }
             />

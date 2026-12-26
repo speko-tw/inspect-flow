@@ -45,10 +45,10 @@ it('一張照片選多個檢查項目時列出每個名稱，並隨勾選更新'
   expect(summary).toHaveAttribute('data-wrap', 'anywhere')
 })
 
-it('總覽照片寫「總覽照片」並說明屬於哪個項目', () => {
+it('整體照片寫「整體照片」並說明屬於哪個項目', () => {
   form([], true)
   expect(screen.getByTestId('evidence-target-summary')).toHaveTextContent(
-    '總覽照片',
+    '整體照片',
   )
   expect(screen.getByText(/屬於查核項目：鋼筋工程/)).toBeVisible()
 })

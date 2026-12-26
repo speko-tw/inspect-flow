@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 
 import {
   DangerZone,
@@ -10,7 +10,7 @@ import {
 import AccessDeniedPage from '../components/layout/AccessDeniedPage'
 import { HttpError } from '../http'
 import { BackLink } from '../layout/BackLink'
-import { PLANNED_ROUTES, ROUTES, routePath } from '../routes'
+import { ROUTES } from '../routes'
 import {
   fieldApi,
   sheetsApi,
@@ -21,13 +21,14 @@ import { Notice } from '../ui/Notice'
 import { ProjectReadonlyNotice } from '../projects/lifecycle'
 import { SHEET_TYPES, SheetBadges } from './FieldPage.shared'
 import StartAction from './StartAction'
-import { SheetContext, SheetPoints } from './TaskDetail.context'
+import { SheetContext } from './TaskDetail.context'
+import { SheetDetailTabs } from './evidence/SheetDetailTabs'
 import { useUploadCounts } from './uploadQueue/UploadQueueProvider'
 import styles from './FieldPage.module.css'
 
 /**
- * SHT 現場單頁：查看單的內容與項目，寫入從獨立的逐項填寫入口進入。
- * 照片與缺失分頁的內容分別由 T33、T34 負責，這裡只保留契約入口。
+ * SHT 現場單頁：集中標頭、狀態與主操作，四種內容使用共用分頁。
+ * 寫入從逐項填寫入口進入，避免重複外框與狀態判斷。
  */
 export default function TaskDetail({ taskId }: { taskId: string }) {
   const location = useLocation()
@@ -107,7 +108,13 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
       ) : (
         <>
           <header>
-            <h1>{task.name}</h1>
+            <h1
+              data-long-title={
+                task.name.replace(/\s/g, '').length > 24 || undefined
+              }
+            >
+              {task.name}
+            </h1>
             <div className={styles.badges}>
               <SheetBadges sheet={task} />
             </div>
@@ -145,13 +152,18 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
                 </NoBreak>
               </Notice>
             )}
-          {details && <SheetContext task={task} details={details} />}
           {task.allowed_actions.some(
             (action) => action === 'start' || action === 'fill',
           ) && (
             <div className={styles.detailAction}>
               <StartAction task={task} fixed />
             </div>
+          )}
+          {details && (
+            <details className={styles.metadata}>
+              <summary>詳細資料</summary>
+              <SheetContext task={task} details={details} />
+            </details>
           )}
           <ProjectReadonlyNotice
             state={
@@ -161,40 +173,17 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
                 : 'ACTIVE'
             }
           />
-          <nav aria-label="查驗單分頁" className={styles.uploadActions}>
-            <span aria-current="page">
-              <NoBreak>項目（{task.progress.point_count}）</NoBreak>
-            </span>
-            <Link
-              to={
-                routePath(PLANNED_ROUTES.fieldSheetPhotos, {
-                  id: task.id,
-                }) + location.search
-              }
-            >
-              照片
-            </Link>
-            <Link
-              to={
-                routePath(PLANNED_ROUTES.fieldSheetDeficiencies, {
-                  id: task.id,
-                }) + location.search
-              }
-            >
-              <NoBreak>缺失與處置（{task.deficiency.total}）</NoBreak>
-            </Link>
-          </nav>
-          <SheetPoints
-            task={task}
-            search={location.search}
-            hasUnuploadedPhotos={unuploaded > 0}
+          <SheetDetailTabs
+            sheet={task}
+            metadata={details}
+            onChanged={() => setRetry((value) => value + 1)}
           />
           {task.status !== 'CANCELLED' && (
             <DangerZone
               description={
                 '有疑問請聯絡專案工程師。已完成的單，' +
-                '備註或照片說明有誤時，請具更正權限的工程師' +
-                '在項目旁按「更正這一項」；判定錯了，' +
+                '備註、不適用原因、實測值或照片說明有誤時，請具更正權限的工程師' +
+                '在項目旁按「更正這一項」，原因必填，舊值與更正人員會留在紀錄裡；判定與嚴重度錯了，' +
                 '請專案經理作廢後重開。'
               }
             />

@@ -204,7 +204,7 @@ export function ResultList({
                 <div className="field-result-overview" key={item.item_id}>
                   <span>{item.title}</span>
                   <Button
-                    aria-label={`查看總覽照片，${item.title}`}
+                    aria-label={`查看整體照片，${item.title}`}
                     onClick={() => {
                       setOverviewItemId(item.item_id)
                       setScreen('overview')
@@ -212,7 +212,7 @@ export function ResultList({
                     type="button"
                     variant="secondary"
                   >
-                    查看總覽照片
+                    查看整體照片
                   </Button>
                 </div>
               ))}

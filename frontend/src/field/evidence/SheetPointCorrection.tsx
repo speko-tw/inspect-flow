@@ -109,7 +109,6 @@ export function SheetPointCorrection({
                 已核發的報告不會自動改，要改請專案經理按「更正這份報告」。
               </Notice>
             )}
-            <p>更正照片說明時，請到「照片」分頁打開照片詳情。</p>
             {error && <Notice variant="error">{error}</Notice>}
             {result.measurements.map((m) => (
               <label key={m.field_id}>

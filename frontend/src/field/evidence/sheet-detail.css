@@ -84,3 +84,35 @@
     font-size: 1.375rem;
   }
 }
+
+/* 更正沿用全站確認框；手機兩鈕同列，確認鈕保留較寬的操作區。 */
+.sheet-detail-tabs .confirm-box-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+.sheet-detail-tabs .confirm-box-actions > button {
+  min-height: 44px;
+  white-space: nowrap;
+}
+.sheet-detail-tabs {
+  min-width: 0;
+}
+.sheet-detail-tabs section {
+  min-width: 0;
+}
+.sheet-detail-tabs .evidence-home {
+  margin-top: 0;
+}
+
+@media (max-width: 640px) {
+  .sheet-detail-tabs [role='tab'] {
+    padding-inline: 8px;
+  }
+}
+
+.sheet-detail-tabs [role='tablist'] {
+  gap: 8px;
+}
+.sheet-detail-tabs .evidence-photo-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}

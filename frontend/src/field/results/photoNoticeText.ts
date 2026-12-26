@@ -109,7 +109,7 @@ export function buildPhotoNotice({
   const photoNoticeText = !photoNotice
     ? ''
     : photoNotice.target.overview && photoOriginPoint
-      ? `總覽照片已上傳；${photoOriginStatus}`
+      ? `整體照片已上傳；${photoOriginStatus}`
       : filedElsewhere
         ? filedElsewhereText
         : photoTargetPoints.length > 0
@@ -117,7 +117,7 @@ export function buildPhotoNotice({
               .map((point) => point.sequence)
               .join('、')}${photoTargetStatus ? `，${photoTargetStatus}` : ''}`
           : photoNotice.target.overview
-            ? '總覽照片已上傳。'
+            ? '整體照片已上傳。'
             : photoNotice.text
   return { photoOrigin, photoNoticeText }
 }

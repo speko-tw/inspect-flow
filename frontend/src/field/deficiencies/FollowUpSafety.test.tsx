@@ -211,7 +211,7 @@ describe('處置資料安全與改善照片接點', () => {
       deficiency.id,
       { capture_source: 'library' },
       new Blob(['DEMO'], { type: 'image/jpeg' }),
-      'demo-upload-key',
+      '71c79b66-3867-4cb6-9a60-53f85ef915c6',
     )
     act(() =>
       update([

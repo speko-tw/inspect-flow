@@ -74,7 +74,7 @@ function PointRow({
 
 /**
  * 每個查核項目的照片覆蓋狀態與拍照入口（FEV-R04）：檢查項目顯示
- * 「已有 x／需要 y 張」，總覽照選拍、不計入需求。畫面只用項目標題與
+ * 「已有 x／需要 y 張」，整體照片選拍、不計入需求。畫面只用項目標題與
  * 檢查項目序號，不顯示任何識別碼（FEV-R15）。
  */
 export function CoverageList({
@@ -110,19 +110,19 @@ export function CoverageList({
               />
             ))}
             <p className="evidence-hint">
-              總覽照片選拍，已有 {item.overview_count} 張，不計入檢查項目需求。
+              整體照片選拍，已有 {item.overview_count} 張，不計入檢查項目需求。
             </p>
             {canCapture && (
               <div className="evidence-actions">
                 <Button
-                  aria-label={`拍總覽照（選拍），${item.title}`}
+                  aria-label={`拍整體照片（選拍），${item.title}`}
                   onClick={() => onCapture(overview, 'camera')}
                   type="button"
                 >
                   拍照
                 </Button>
                 <Button
-                  aria-label={`從相簿選擇總覽照（選拍），${item.title}`}
+                  aria-label={`從相簿選擇整體照片（選拍），${item.title}`}
                   onClick={() => onCapture(overview, 'library')}
                   type="button"
                 >

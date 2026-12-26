@@ -35,7 +35,7 @@ export function photoIdentity(photo: FieldPhoto): string {
 
 /** 這張照片對應到哪裡，供清單與刪除說明使用。 */
 export function targetOf(photo: FieldPhoto, item: CoverageItem): string {
-  if (photo.is_overview) return '總覽照片（選拍）'
+  if (photo.is_overview) return '整體照片（選拍）'
   const labels = item.points
     .filter((point) => photo.point_ids.includes(point.id))
     .map(pointLabel)

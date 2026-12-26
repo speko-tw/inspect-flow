@@ -1,7 +1,8 @@
+import { Button } from '../components/Button'
 import { Link } from 'react-router'
 
 import { EmptyState, InfoRow, NoBreak, keepTogether } from '../components'
-import { PLANNED_ROUTES, routePath } from '../routes'
+import { ROUTES, routePath } from '../routes'
 import type { FieldSheetDetail, SheetDetail, SheetPoint } from '../sheets'
 import { Badge, StatusBadge } from '../ui/Badge'
 import { formatInspectionStandard } from '../ui/inspectionStandard'
@@ -77,10 +78,12 @@ export function SheetPoints({
   task,
   search,
   hasUnuploadedPhotos = false,
+  onCorrect,
 }: {
   task: FieldSheetDetail
   search: string
   hasUnuploadedPhotos?: boolean
+  onCorrect?: (pointId: string) => void
 }) {
   if (!task.points.length)
     return (
@@ -98,7 +101,7 @@ export function SheetPoints({
           <li key={point.point_id}>
             <Link
               to={
-                routePath(PLANNED_ROUTES.fieldSheetFill, {
+                routePath(ROUTES.fieldSheetFill, {
                   id: task.id,
                   pointId: point.point_id,
                 }) + search
@@ -117,7 +120,7 @@ export function SheetPoints({
               {point.instruction && (
                 <p className={styles.pointMeta}>說明：{point.instruction}</p>
               )}
-              {point.result?.measurements.map((measure) => {
+              {(point.draft ?? point.result)?.measurements.map((measure) => {
                 const field = point.measurement_fields.find(
                   (item) => item.field_id === measure.field_id,
                 )
@@ -125,7 +128,10 @@ export function SheetPoints({
                   field?.field_type === 'datetime'
                     ? measure.value.replace('T', ' ')
                     : measure.value
-                const unit = measure.unit || field?.unit || ''
+                const unit =
+                  ('unit' in measure ? measure.unit : null) ||
+                  field?.unit ||
+                  ''
                 return (
                   <p className={styles.pointMeta} key={measure.field_id}>
                     {field?.name || '實測值'}：
@@ -142,9 +148,17 @@ export function SheetPoints({
                   <StatusBadge status={point.result.severity} />
                 </div>
               )}
-              {point.result?.comment && (
+              {(point.draft ?? point.result)?.na_reason && (
                 <p className={styles.pointMeta}>
-                  備註：{point.result.comment}
+                  不適用原因：{(point.draft ?? point.result)?.na_reason}
+                </p>
+              )}
+              {point.draft &&
+                !point.draft.severity &&
+                point.draft.outcome === 'FAIL' && <p>還要補嚴重度</p>}
+              {(point.draft ?? point.result)?.comment && (
+                <p className={styles.pointMeta}>
+                  備註：{(point.draft ?? point.result)?.comment}
                 </p>
               )}
               {point.draft && (
@@ -157,6 +171,11 @@ export function SheetPoints({
                 </p>
               )}
             </Link>
+            {onCorrect && point.result && (
+              <Button variant="text" onClick={() => onCorrect(point.point_id)}>
+                更正這一項
+              </Button>
+            )}
           </li>
         ))}
     </ul>

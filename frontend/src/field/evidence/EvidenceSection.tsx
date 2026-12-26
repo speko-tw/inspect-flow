@@ -494,7 +494,7 @@ export default function EvidenceSection({
     const item = itemOf(draft.itemId)
     if (!item) return
     const targetText = values.overview
-      ? '總覽照片（選拍）'
+      ? '整體照片（選拍）'
       : item.points
           .filter((point) => values.pointIds.includes(point.id))
           .map(pointLabel)
@@ -976,8 +976,8 @@ export default function EvidenceSection({
       <>
         <SectionHeader
           className="field-section-head"
-          description="依檢查項目拍照；同一張照片可以佐證多個檢查項目，總覽照不計入需求。"
-          title={<span id="evidence-heading">照片佐證</span>}
+          description="依檢查項目拍照；同一張照片可以佐證多個檢查項目，整體照片不計入需求。"
+          title={<span id="evidence-heading">照片</span>}
         />
         {failedUpload ? (
           <Notice autoReveal variant="error">
@@ -1073,7 +1073,7 @@ export default function EvidenceSection({
       aria-label={
         visible && presentation === 'full' && view.kind === 'home'
           ? undefined
-          : '照片佐證'
+          : '照片'
       }
       className="evidence-section"
       data-presentation={presentation}

@@ -234,9 +234,9 @@ describe('現場逐項結果', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: /照片總覽（選拍）/ }))
     fireEvent.click(
-      screen.getByRole('button', { name: '查看總覽照片，鋼筋工程' }),
+      screen.getByRole('button', { name: '查看整體照片，鋼筋工程' }),
     )
-    await screen.findByRole('heading', { name: /總覽照片/ })
+    await screen.findByRole('heading', { name: /整體照片/ })
     expect(onPhotoScopeChange).toHaveBeenLastCalledWith({
       itemId: 'item-1',
       pointId: null,
@@ -276,7 +276,7 @@ describe('現場逐項結果', () => {
       await screen.findByRole('button', { name: /^開始作答，檢查項目 \d+：/ }),
     )
     expect(
-      await screen.findByText(/總覽照片已上傳；本項照片還差 1 張/),
+      await screen.findByText(/整體照片已上傳；本項照片還差 1 張/),
     ).toBeVisible()
     // T24-1：照片區只留一組「拍照｜從相簿選擇」，不再另放「再拍一張」。
     expect(screen.queryByRole('button', { name: '再拍一張' })).toBeNull()
@@ -3320,14 +3320,14 @@ describe('B8 現場視覺改版（UDS-R23～R39）', () => {
       list.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('button', { name: /總覽照片/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /整體照片/ })).toBeNull()
     fireEvent.click(toggle)
     // 清單列只留「查看」，拍照入口收到總覽頁，不在清單重複出現。
     expect(screen.queryByRole('button', { name: '拍照' })).toBeNull()
     fireEvent.click(
-      screen.getByRole('button', { name: '查看總覽照片，示範查核項目' }),
+      screen.getByRole('button', { name: '查看整體照片，示範查核項目' }),
     )
-    await screen.findByRole('heading', { name: /總覽照片/ })
+    await screen.findByRole('heading', { name: /整體照片/ })
     expect(screen.getAllByRole('button', { name: '拍照' })).toHaveLength(1)
     expect(screen.getAllByRole('button', { name: '從相簿選擇' })).toHaveLength(
       1,

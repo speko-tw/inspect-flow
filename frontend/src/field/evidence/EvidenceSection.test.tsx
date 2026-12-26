@@ -306,7 +306,7 @@ describe('照片區顯示', () => {
       screen.getByText('檢查項目 1：鋼筋間距、檢查項目 2：續接器鎖固'),
     ).toBeVisible()
     expect(screen.queryByText('另一項照片')).toBeNull()
-    expect(screen.queryByText('總覽照片（選拍）')).toBeNull()
+    expect(screen.queryByText('整體照片（選拍）')).toBeNull()
     await openDeleteTrigger()
     expect(
       await screen.findByRole('heading', { name: '刪除這張照片？' }),
@@ -325,7 +325,7 @@ describe('照片區顯示', () => {
     expect(screen.getByText('兩項共用照片')).toBeVisible()
   })
 
-  it('總覽範圍只顯示總覽照，且非本人照片沒有異動操作', async () => {
+  it('總覽範圍只顯示整體照片，且非本人照片沒有異動操作', async () => {
     stubApi(
       defaultServer({
         photos: [
@@ -333,7 +333,7 @@ describe('照片區顯示', () => {
             id: 'overview',
             is_overview: true,
             point_ids: [],
-            caption: '總覽照',
+            caption: '整體照片',
             uploaded_by: { name_zh: '林小姐', is_me: false },
           }),
           photo({ id: 'point-photo', caption: '項次照' }),
@@ -344,8 +344,8 @@ describe('照片區顯示', () => {
       presentation: 'scoped',
       photoScope: { itemId: 'item-a', pointId: null },
     })
-    expect(await screen.findByText('總覽照')).toBeVisible()
-    expect(screen.getByText('總覽照片（選拍）')).toBeVisible()
+    expect(await screen.findByText('整體照片')).toBeVisible()
+    expect(screen.getByText('整體照片（選拍）')).toBeVisible()
     expect(screen.queryByText('項次照')).toBeNull()
     expect(
       screen.queryByRole('button', { name: /修改說明|刪除照片/ }),
@@ -379,7 +379,7 @@ describe('照片區顯示', () => {
       screen.getByRole('group', { name: '檢查項目 2：續接器鎖固' }),
     ).toHaveTextContent('已拍 1 張，需至少 2 張，還差 1 張')
     expect(
-      screen.getByRole('button', { name: '拍總覽照（選拍），鋼筋工程' }),
+      screen.getByRole('button', { name: '拍整體照片（選拍），鋼筋工程' }),
     ).toBeInTheDocument()
     expect(container.textContent).not.toMatch(/item-a|point-1|[0-9a-f]{64}/)
   })
@@ -640,11 +640,11 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     expect((form.get('file') as File).name).toBe('photo.jpg')
   })
 
-  it('總覽照不帶檢查項目，且不要求選檢查項目', async () => {
+  it('整體照片不帶檢查項目，且不要求選檢查項目', async () => {
     stubCanvas()
     const { posts } = stubApi(defaultServer())
     renderSection()
-    await choose('拍總覽照（選拍），鋼筋工程')
+    await choose('拍整體照片（選拍），鋼筋工程')
     await confirmEdit()
     expect(screen.getByRole('button', { name: '總覽' })).toHaveAttribute(
       'aria-pressed',
@@ -661,7 +661,7 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     stubCanvas()
     stubApi(defaultServer())
     const page = renderSection()
-    await choose('拍總覽照（選拍），鋼筋工程')
+    await choose('拍整體照片（選拍），鋼筋工程')
     await confirmEdit()
     fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
     await screen.findByText('照片已上傳。')
@@ -920,7 +920,7 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent('照片上傳失敗')
     expect(screen.getByRole('button', { name: '手動重送' })).toBeVisible()
-    expect(screen.queryByRole('heading', { name: '照片佐證' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: '照片' })).toBeNull()
     expect(screen.queryByRole('heading', { name: '現場照片' })).toBeNull()
   })
 
@@ -1348,7 +1348,7 @@ describe('修改與刪除（T5 真端點對齊）', () => {
     ).toHaveLength(1)
     // 刪除只在修改頁的危險操作區，清單上不放刪除鈕（UDS-R36）。
     expect(screen.queryByRole('button', { name: /^刪除照片/ })).toBeNull()
-    expect(screen.getByText('總覽照片（選拍）')).toBeInTheDocument()
+    expect(screen.getByText('整體照片（選拍）')).toBeInTheDocument()
     expect(screen.getByText('這是其他人上傳的照片，只能查看。')).toBeVisible()
     expect(
       screen.getAllByText('檢查項目 2：續接器鎖固').length,
@@ -1368,7 +1368,7 @@ describe('修改與刪除（T5 真端點對齊）', () => {
     expect(
       await screen.findByRole('heading', { name: '修改說明與檢查項目' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: /總覽照片/ })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: /整體照片/ })).toBeDisabled()
     fireEvent.click(
       screen.getByRole('checkbox', { name: '檢查項目 1：鋼筋間距' }),
     )
@@ -2160,7 +2160,7 @@ describe('照片身分與拍攝資訊', () => {
     expect(overview).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(overview)
     expect(screen.queryByRole('group', { name: /佐證檢查項目/ })).toBeNull()
-    expect(screen.getByText(/總覽照片屬於整個查核項目/)).toBeVisible()
+    expect(screen.getByText(/整體照片屬於整個查核項目/)).toBeVisible()
   })
 
   it('修改標題下有同源縮圖及alt，確認框也指認原照片', async () => {

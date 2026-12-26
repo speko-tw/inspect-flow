@@ -63,7 +63,7 @@ export function CorrectionPhotos({
           <p>{photo.caption || '未填註記'}</p>
           <small>
             {photo.is_overview
-              ? '總覽照片（不計入檢查項目覆蓋）'
+              ? '整體照片（不計入檢查項目覆蓋）'
               : `佐證檢查項目：${photo.point_ids
                   .map(
                     (id) =>

@@ -64,6 +64,7 @@ describe('缺失與處置共用分頁', () => {
     )
     await user.click(within(dialog).getByRole('button', { name: '確認登記' }))
     expect(within(dialog).getByRole('alert')).toHaveTextContent('請選擇結果')
+    // focus-sync: 確認處理函式在回傳前同步聚焦第一個結果選項。
     expect(improving).toHaveFocus()
     expect(
       controls.calls.filter((call) => call.id === 'follow_ups.create'),
@@ -212,6 +213,7 @@ describe('缺失與處置共用分頁', () => {
     await user.type(note, '   ')
     await user.click(within(dialog).getByRole('button', { name: '確認登記' }))
     expect(screen.getByText('請填寫說明')).toBeVisible()
+    // focus-sync: 確認處理函式在回傳前同步聚焦說明欄。
     expect(note).toHaveFocus()
     expect(
       controls.calls.filter((call) => call.id === 'follow_ups.create'),

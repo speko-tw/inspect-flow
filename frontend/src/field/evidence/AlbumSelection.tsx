@@ -163,7 +163,7 @@ export function AlbumSelection({
             checked={values.overview}
             onChange={(event) => change({ overview: event.target.checked })}
           />
-          {prefix}總覽照片（不計入檢查項目需求）
+          {prefix}整體照片（不計入檢查項目需求）
         </label>
         {!values.overview && (
           <fieldset>
@@ -224,7 +224,7 @@ export function AlbumSelection({
           {
             itemTitle: item.title,
             targetText: values.overview
-              ? '總覽照片（選拍）'
+              ? '整體照片（選拍）'
               : item.points
                   .filter((point) => pointIds.includes(point.id))
                   .map(pointLabel)
@@ -310,7 +310,7 @@ export function AlbumSelection({
             <p className="evidence-album-target">
               對應：
               {valuesOf(row).overview
-                ? '總覽照片'
+                ? '整體照片'
                 : item.points
                     .filter((point) =>
                       valuesOf(row).pointIds.includes(point.id),

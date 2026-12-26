@@ -1,9 +1,16 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { Link, MemoryRouter, Route, Routes } from 'react-router'
+import { Link, MemoryRouter, Route, Routes, useParams } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as authApi from '../../auth/api'
+import { currentUserFixture } from '../../testing/contractFixtures'
 import { fieldApi, setSheetsTransport } from '../../sheets'
 import { createMockSheets } from '../../sheets/mock'
-import FieldSheetEvidencePage from './FieldSheetEvidencePage'
+import TaskDetail from '../TaskDetail'
+
+function FieldSheetEvidencePage() {
+  const { id = '' } = useParams()
+  return <TaskDetail key={id} taskId={id} />
+}
 
 vi.mock('../../auth/useCurrentUser', async () => {
   const { currentUserFixture } = await import('../../testing/contractFixtures')
@@ -84,7 +91,9 @@ describe('現場查驗單照片路由', () => {
       </MemoryRouter>,
     )
     expect(
-      await screen.findByText('無法讀取查驗單，請重新載入。'),
+      await screen.findByRole('heading', {
+        name: '找不到這張單，或你已無法查看。',
+      }),
     ).toBeVisible()
   })
   it('進行中依真實填齊進度顯示下一步與剩餘項數', async () => {
@@ -109,12 +118,12 @@ describe('現場查驗單照片路由', () => {
     )
     expect(
       await screen.findByRole('button', {
-        name: `繼續填寫（還剩 ${remaining} 項）`,
+        name: '繼續填寫',
       }),
     ).toBeVisible()
     const next = screen.getByText('下一步').nextElementSibling
     expect(next).toBeVisible()
-    expect(next).toHaveTextContent(new RegExp(`^補完 ${remaining} 項$`))
+    expect(next).toHaveTextContent('按下方按鈕，從第一個沒填齊的項目接著填')
   })
   it('同一份表格保留不適用原因與備註，暫存不誤標成已完成', async () => {
     const mock = createMockSheets()
@@ -155,13 +164,11 @@ describe('現場查驗單照片路由', () => {
         </Routes>
       </MemoryRouter>,
     )
-    expect(
-      await screen.findByRole('table', { name: '檢查項目' }),
-    ).toBeVisible()
+    expect(await screen.findByRole('list', { name: '檢查項目' })).toBeVisible()
     expect(screen.getByText('不適用原因：DEMO 不適用原因')).toBeVisible()
     expect(screen.getByText('備註：DEMO 另有備註')).toBeVisible()
-    expect(screen.getByText('已暫存，尚未送出這一項。')).toBeVisible()
-    expect(screen.getByText('已暫存，還要補：嚴重度')).toBeVisible()
+    expect(screen.getByText('已暫存，還沒填齊')).toBeVisible()
+    expect(screen.getByText('還要補嚴重度')).toBeVisible()
   })
   it('切換單識別碼後立即清除舊單，讀取失敗不沿用舊權限或照片', async () => {
     const mock = createMockSheets()
@@ -192,11 +199,13 @@ describe('現場查驗單照片路由', () => {
     ).toBeVisible()
     fireEvent.click(screen.getByText('換另一張單'))
     expect(screen.queryByRole('heading', { name: sheet.name })).toBeNull()
-    expect(screen.getByText('正在讀取查驗單…')).toBeVisible()
+    expect(screen.getByText('正在載入查驗單…')).toBeVisible()
     await waitFor(() => expect(fieldApi.get).toHaveBeenCalledWith('sheet-b'))
     fail(new Error('not found'))
     expect(
-      await screen.findByText('無法讀取查驗單，請重新載入。'),
+      await screen.findByRole('heading', {
+        name: '找不到這張單，或你已無法查看。',
+      }),
     ).toBeVisible()
     expect(screen.queryByRole('button', { name: '更正這一項' })).toBeNull()
     expect(screen.queryByText('內業照片編修與原圖對照')).toBeNull()
@@ -228,10 +237,14 @@ describe('現場查驗單照片路由', () => {
         </MemoryRouter>,
       )
       if (type === 'INTAKE') {
-        expect(await screen.findByText('進貨數量')).toBeVisible()
-        expect(screen.getByText('12.5 公尺')).toBeVisible()
+        await screen.findByRole('heading', { name: record.name })
+        fireEvent.click(screen.getByText('詳細資料'))
+        expect(screen.queryByText('進貨數量')).not.toBeInTheDocument()
+        expect(screen.queryByText('12.5 公尺')).not.toBeInTheDocument()
         expect(screen.queryByText('測試壓力')).toBeNull()
       } else {
+        await screen.findByRole('heading', { name: record.name })
+        fireEvent.click(screen.getByText('詳細資料'))
         expect(await screen.findByText('測試壓力')).toBeVisible()
         expect(screen.getByText('介質')).toBeVisible()
         expect(screen.queryByText('進貨數量')).toBeNull()
@@ -258,13 +271,18 @@ describe('現場查驗單照片路由', () => {
         </Routes>
       </MemoryRouter>,
     )
-    expect(await screen.findByText('代登資訊')).toBeVisible()
+    await screen.findByRole('heading', { name: record.name })
+    fireEvent.click(screen.getByText('詳細資料'))
+    expect(await screen.findByText('代填資訊')).toBeVisible()
     expect(screen.getByText('DEMO 實際查驗人')).toBeVisible()
     expect(screen.getByText('檢查日期')).toBeVisible()
   })
 
   it('填別人的待填單先問，取消不開始，答應才開始一次並進第一個項目', async () => {
     const mock = createMockSheets()
+    vi.spyOn(authApi, 'fetchCurrentUser').mockResolvedValue(
+      currentUserFixture({ id: mock.controls.world().people[0].id }),
+    )
     restore = setSheetsTransport(mock.transport)
     const record = mock.controls
       .world()

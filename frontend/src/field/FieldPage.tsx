@@ -28,14 +28,9 @@ import {
 import AccessDeniedPage from '../components/layout/AccessDeniedPage'
 import { HttpError } from '../http'
 import AppHeader, { memberNavItems } from '../layout/AppHeader'
-import { canAccessRoute, PLANNED_ROUTES, ROUTES, routePath } from '../routes'
+import { canAccessRoute, ROUTES, routePath } from '../routes'
 import RouteNotFound from '../RouteNotFound'
-import {
-  fieldApi,
-  installSheetsMockFromEnv,
-  type FieldSheet,
-  type FieldSheetPage,
-} from '../sheets'
+import { fieldApi, type FieldSheet, type FieldSheetPage } from '../sheets'
 import { ConfirmBox } from '../ui/ConfirmBox'
 import { Notice } from '../ui/Notice'
 import {
@@ -54,28 +49,17 @@ import {
 } from './uploadQueue/UploadQueueProvider'
 import styles from './FieldPage.module.css'
 
-// 只初始化一次，換頁不重設假資料；正式環境不載入 mock。
-const ready = installSheetsMockFromEnv()
 type Position = { pages: number; scrollY: number; completedOpen: boolean }
 
 /** SHT-AC87、AC97：跨專案現場清單與單頁的共同外殼。 */
 export default function FieldPage({ children }: { children?: ReactNode }) {
   const { user } = useCurrentUser()
   const location = useLocation()
-  const [initialized, setInitialized] = useState(false)
   const [positions] = useState(() => new Map<string, Position>())
-  const [initializationError, setInitializationError] = useState(false)
-  useEffect(() => {
-    let active = true
-    ready.then(
-      () => active && setInitialized(true),
-      () => active && setInitializationError(true),
-    )
-    return () => {
-      active = false
-    }
-  }, [])
-  const detail = matchPath(ROUTES.fieldTask.path, location.pathname)
+  const detail =
+    matchPath(ROUTES.fieldTask.path, location.pathname) ??
+    matchPath(ROUTES.fieldSheetPhotos.path, location.pathname) ??
+    matchPath(ROUTES.fieldSheetDeficiencies.path, location.pathname)
   const list = matchPath(ROUTES.fieldTasks.path, location.pathname)
   return (
     <div className={styles.shell}>
@@ -88,12 +72,6 @@ export default function FieldPage({ children }: { children?: ReactNode }) {
         <SheetSaveNotice />
         {!canAccessRoute(user, ROUTES.fieldTasks) ? (
           <AccessDeniedPage />
-        ) : initializationError ? (
-          <Notice variant="error">無法載入查驗單，請重新整理。</Notice>
-        ) : !initialized ? (
-          <Notice variant="info" autoReveal={false}>
-            正在載入查驗單…
-          </Notice>
         ) : children ? (
           children
         ) : detail ? (
@@ -626,7 +604,7 @@ function FailedUploads() {
                 <strong>
                   {!entry.target?.itemId ? (
                     <Link
-                      to={routePath(PLANNED_ROUTES.fieldSheetDeficiencies, {
+                      to={routePath(ROUTES.fieldSheetDeficiencies, {
                         id: entry.taskId,
                       })}
                     >

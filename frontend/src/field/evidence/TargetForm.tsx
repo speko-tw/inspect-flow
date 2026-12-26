@@ -95,7 +95,7 @@ export function TargetForm({
     pointIds.includes(point.id),
   )
   const summaryText = overview
-    ? '總覽照片（選拍，不計入檢查項目需求）'
+    ? '整體照片（選拍，不計入檢查項目需求）'
     : selectedPoints.length > 0
       ? selectedPoints.map(pointLabel).join('、')
       : '尚未選擇檢查項目'
@@ -201,7 +201,7 @@ export function TargetForm({
               className="evidence-checkbox"
               type="checkbox"
             />
-            總覽照片（選拍，不計入檢查項目需求）
+            整體照片（選拍，不計入檢查項目需求）
           </label>
         ) : (
           // UDS-R34：表單內單選（≤ 4 個）用選項按鈕組，選中有 ✓、
@@ -235,7 +235,7 @@ export function TargetForm({
         )}
         {overview ? (
           <p className="evidence-overview-explanation">
-            總覽照片屬於整個查核項目，不計入檢查項目需求。
+            整體照片屬於整個查核項目，不計入檢查項目需求。
           </p>
         ) : (
           <fieldset
@@ -317,7 +317,7 @@ export function TargetForm({
             <p>
               佐證範圍：
               {pending.overview
-                ? '總覽照片（選拍）'
+                ? '整體照片（選拍）'
                 : item.points
                     .filter((point) => pending.pointIds.includes(point.id))
                     .map(pointLabel)
