@@ -1,4 +1,5 @@
 import { Button, ChipFilter } from '../../../components'
+import { Notice } from '../../../ui/Notice'
 import type {
   BatchItem,
   SheetListQuery,
@@ -19,6 +20,8 @@ export default function SheetListFilters({
   wide,
   filter,
   clearFilters,
+  rosterFailed = false,
+  onRetryRoster = () => {},
 }: {
   params: URLSearchParams
   stats: SheetStats | null
@@ -27,6 +30,9 @@ export default function SheetListFilters({
   wide: boolean
   filter: (key: string, value: string) => void
   clearFilters: () => void
+  /** 系統、位置、批次名冊有沒載到的：就地提示並提供重試。 */
+  rosterFailed?: boolean
+  onRetryRoster?: () => void
 }) {
   function conditionLabel(key: string): string {
     const value = String(listQuery(params)[key as keyof SheetListQuery] ?? '')
@@ -55,6 +61,12 @@ export default function SheetListFilters({
     <>
       <details className="sheet-filters" open={wide || undefined}>
         <summary>篩選（{activeFilters.length}）</summary>
+        {rosterFailed && (
+          <Notice variant="warning" autoReveal={false}>
+            系統、位置或批次的選項沒讀到。{' '}
+            <Button onClick={onRetryRoster}>重新載入</Button>
+          </Notice>
+        )}
         <div className="sheet-filter-layout">
           <ChipFilter
             label="狀態"

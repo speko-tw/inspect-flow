@@ -11,7 +11,11 @@ import { Link, Route, Routes, useNavigate } from 'react-router'
 import { DataMemoryRouter } from '../../../testing/DataMemoryRouter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { setSheetsTransport, sheetsApi } from '../../../sheets/api'
+import {
+  setSheetsTransport,
+  SheetsTimeoutError,
+  sheetsApi,
+} from '../../../sheets/api'
 import { createMockSheets } from '../../../sheets/mock'
 import { PROJECT_ID } from '../../../sheets/mock'
 import SheetListPage from './SheetListPage'
@@ -1252,6 +1256,69 @@ describe('SheetListPage', () => {
       document.querySelector('.sheet-toolbar .sheet-toolbar-actions'),
     ).toBeNull()
     wide.restore()
+  })
+
+  it('位置名冊初載失敗：只補位置，按重新載入後可選，系統與批次不重抓', async () => {
+    const app = setup(undefined, 'manager', (mock) =>
+      mock.controls.failNext('zones.list', {
+        status: 503,
+        code: 'server.busy',
+      }),
+    )
+    await waitFor(() =>
+      expect(document.querySelector('.sheet-system tbody tr')).not.toBeNull(),
+    )
+    await screen.findByText(/選項沒讀到/)
+    const zoneSelect = () =>
+      document.querySelector<HTMLSelectElement>(
+        '.sheet-extra-fields select:nth-of-type(1)',
+      )
+    const zoneName = app.controls.world().zones[0].name
+    const optionTexts = () =>
+      [...document.querySelectorAll('.sheet-extra-fields option')].map(
+        (o) => o.textContent,
+      )
+    expect(optionTexts()).not.toContain(zoneName)
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+    await waitFor(() => expect(optionTexts()).toContain(zoneName))
+    expect(screen.queryByText(/選項沒讀到/)).toBeNull()
+    const calls = (id: string) =>
+      app.controls.calls.filter((c) => c.id === id).length
+    expect(calls('zones.list')).toBe(2)
+    expect(calls('systems.list')).toBe(1)
+    expect(calls('batches.list')).toBe(1)
+    expect(zoneSelect()).not.toBeNull()
+    app.restore()
+  })
+
+  it('單列刪除逾時：結果未知，提示重新載入核對，不顯示失敗或成功', async () => {
+    const app = setup(undefined, 'manager')
+    await waitFor(() =>
+      expect(document.querySelector('.sheet-system tbody tr')).not.toBeNull(),
+    )
+    const draft = app.controls
+      .world()
+      .sheets.find((s) => s.status === 'DRAFT')!
+    const row = document
+      .querySelector(`a[href="/projects/${PROJECT_ID}/sheets/${draft.id}"]`)!
+      .closest('tr')!
+    app.restore()
+    const wrapped = installTransport((async (id, args) => {
+      if (id === 'sheets.delete') throw new SheetsTimeoutError('DELETE')
+      return app.transport(id, args)
+    }) as typeof app.transport)
+    fireEvent.click(within(row).getByRole('button', { name: '刪除草稿' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認刪除' }))
+    const dialog = screen.getByRole('dialog')
+    await within(dialog).findByText('還不確定有沒有成功，請重新載入確認。')
+    expect(screen.queryByText('已刪除查驗單。')).toBeNull()
+    const lists = () =>
+      app.controls.calls.filter((c) => c.id === 'sheets.list').length
+    const before = lists()
+    fireEvent.click(within(dialog).getByRole('button', { name: '重新載入' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(lists()).toBeGreaterThan(before))
+    wrapped()
   })
 
   it('載入更多失敗保留原列，重試沿用同一游標', async () => {

@@ -429,3 +429,37 @@
     gap: 0;
   }
 }
+
+/* 分頁放不下時，還有內容的那一端淡出（同頁首導覽列的提示）。 */
+.sheet-tabs-hint[data-more-end] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    black calc(100% - 28px),
+    transparent
+  );
+  mask-image: linear-gradient(to right, black calc(100% - 28px), transparent);
+}
+.sheet-tabs-hint[data-more-start] {
+  -webkit-mask-image: linear-gradient(
+    to left,
+    black calc(100% - 28px),
+    transparent
+  );
+  mask-image: linear-gradient(to left, black calc(100% - 28px), transparent);
+}
+.sheet-tabs-hint[data-more-start][data-more-end] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 28px,
+    black calc(100% - 28px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 28px,
+    black calc(100% - 28px),
+    transparent
+  );
+}

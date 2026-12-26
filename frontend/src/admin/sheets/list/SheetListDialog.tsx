@@ -1,4 +1,5 @@
 import { ConfirmBox } from '../../../ui/ConfirmBox'
+import { Button } from '../../../components'
 import { Notice } from '../../../ui/Notice'
 import type { ProjectMember } from '../../projects/api'
 import type { Sheet } from '../../../sheets'
@@ -13,6 +14,8 @@ export default function SheetListDialog({
   setAssignee,
   members,
   error,
+  uncertain = false,
+  onReload = () => {},
   onCancel,
   onConfirm,
 }: {
@@ -24,6 +27,9 @@ export default function SheetListDialog({
   setAssignee: (value: string) => void
   members: ProjectMember[]
   error: string
+  /** 寫入逾時、結果未知：提示重新載入核對。 */
+  uncertain?: boolean
+  onReload?: () => void
   onCancel: () => void
   onConfirm: () => Promise<void>
 }) {
@@ -79,7 +85,17 @@ export default function SheetListDialog({
       ) : (
         <p>紀錄：這張單沒有任何紀錄。刪除後無法復原，操作紀錄會保留。</p>
       )}
-      {error && <Notice variant="error">{error}</Notice>}
+      {error && (
+        <Notice variant={uncertain ? 'warning' : 'error'}>
+          {error}
+          {uncertain && (
+            <>
+              {' '}
+              <Button onClick={onReload}>重新載入</Button>
+            </>
+          )}
+        </Notice>
+      )}
     </ConfirmBox>
   )
 }

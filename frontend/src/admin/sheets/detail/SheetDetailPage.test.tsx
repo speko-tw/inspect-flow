@@ -7,10 +7,16 @@ import {
   within,
 } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
+import { listProjectMembers } from '../../projects/api'
 import { DataMemoryRouter } from '../../../testing/DataMemoryRouter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { setSheetsTransport, sheetsApi, type SheetRole } from '../../../sheets'
+import {
+  setSheetsTransport,
+  SheetsTimeoutError,
+  sheetsApi,
+  type SheetRole,
+} from '../../../sheets'
 import { createMockSheets, PROJECT_ID } from '../../../sheets/mock'
 import SheetDetailPage from './SheetDetailPage'
 import { ProjectLifecycleContext } from '../../projectHome/ProjectSectionShell'
@@ -89,7 +95,7 @@ describe('內業單頁的動作契約', () => {
         name: `缺失與處置（${sheet.deficiency.total}）`,
       }),
     ).toBeVisible()
-    expect(screen.getByRole('tab', { name: '照片' })).toBeVisible()
+    expect(screen.getByRole('tab', { name: /^照片（\d+）$/ })).toBeVisible()
     expect(detail.querySelector('.page-header-action')).toHaveTextContent(
       sheet.system.name,
     )
@@ -332,7 +338,7 @@ describe('內業單頁的動作契約', () => {
     fireEvent.click(more)
     await waitFor(() => expect(holds).toHaveLength(1))
     expect(holds).toHaveLength(1)
-    fireEvent.click(screen.getByRole('tab', { name: '照片' }))
+    fireEvent.click(screen.getByRole('tab', { name: /^照片（\d+）$/ }))
     fireEvent.click(screen.getByRole('tab', { name: '紀錄' }))
     await screen.findByText('載入更多紀錄')
     app.controls.failNext('sheets.events', {
@@ -376,7 +382,7 @@ describe('內業單頁的動作契約', () => {
       await waitFor(() => expect(items()).toBe(50))
       fireEvent.click(screen.getByText('載入更多紀錄'))
       await waitFor(() => expect(holds).toHaveLength(1))
-      fireEvent.click(screen.getByRole('tab', { name: '照片' }))
+      fireEvent.click(screen.getByRole('tab', { name: /^照片（\d+）$/ }))
       fireEvent.click(screen.getByRole('tab', { name: '紀錄' }))
       await waitFor(() => expect(items()).toBe(50))
       if (outcome === 'failure')
@@ -481,6 +487,199 @@ describe('內業單頁的動作契約', () => {
         value: initial,
       })
     }
+  })
+
+  it('照片分頁顯示張數（各項目照片數加總），分頁放不下時提示還能左右滑', async () => {
+    const app = await show('COMPLETED')
+    const total = (await sheetsApi.get(app.sheet.id)).points.reduce(
+      (n, p) => n + p.photo_count,
+      0,
+    )
+    expect(screen.getByRole('tab', { name: `照片（${total}）` })).toBeVisible()
+    const wrapper = document.querySelector<HTMLElement>('.sheet-tabs-hint')!
+    const list = wrapper.querySelector<HTMLElement>('[role="tablist"]')!
+    Object.defineProperty(list, 'clientWidth', { value: 300 })
+    Object.defineProperty(list, 'scrollWidth', { value: 500 })
+    list.scrollLeft = 0
+    fireEvent.scroll(list)
+    await waitFor(() => expect(wrapper).toHaveAttribute('data-more-end'))
+    expect(wrapper).not.toHaveAttribute('data-more-start')
+    list.scrollLeft = 200
+    fireEvent.scroll(list)
+    await waitFor(() => expect(wrapper).toHaveAttribute('data-more-start'))
+    expect(wrapper).not.toHaveAttribute('data-more-end')
+  })
+
+  describe('寫入成功、接著讀取失敗：畫面不倒退', () => {
+    const member = (app: Awaited<ReturnType<typeof show>>) => {
+      const person = app.controls
+        .world()
+        .people.find((p) => p.role === 'inspector')!
+      vi.mocked(listProjectMembers).mockResolvedValue([
+        {
+          id: 'demo-member',
+          user_id: person.id,
+          username: 'demo',
+          role_id: 'inspector',
+          role_name: '查核人員',
+          name_zh: person.name_zh,
+          company_id: null,
+          company_name: null,
+          is_active: true,
+          is_effectively_active: true,
+          is_deleted: false,
+        },
+      ])
+      return person
+    }
+    const readFails = (app: Awaited<ReturnType<typeof show>>) =>
+      app.controls.failNext('sheets.get', {
+        status: 503,
+        code: 'server.busy',
+      })
+    const stale = () =>
+      expect(screen.getByText(/最新內容沒讀到，按重新載入/)).toBeVisible()
+
+    it('派出：狀態與動作先跟著回應，不留「草稿」的派出鈕', async () => {
+      const app = await show('DRAFT')
+      const person = member(app)
+      fireEvent.click(screen.getByRole('button', { name: '派出' }))
+      const dialog = await screen.findByRole('dialog')
+      await within(dialog).findByRole('option', { name: person.name_zh })
+      fireEvent.change(within(dialog).getByLabelText('派給'), {
+        target: { value: person.id },
+      })
+      readFails(app)
+      fireEvent.click(within(dialog).getByRole('button', { name: '確認派出' }))
+      await screen.findByText(/最新內容沒讀到/)
+      expect(screen.queryByRole('button', { name: '派出' })).toBeNull()
+      expect(screen.getByRole('button', { name: '改派' })).toBeVisible()
+      expect(screen.getByText(person.name_zh)).toBeVisible()
+      stale()
+    })
+
+    it('改派：派給的人先換成新的', async () => {
+      const app = await show('PENDING')
+      const people = app.controls
+        .world()
+        .people.filter((p) => p.role === 'inspector')
+      const person = member(app)
+      const other =
+        people.find((p) => p.id !== app.sheet.assignee?.id) ?? person
+      vi.mocked(listProjectMembers).mockResolvedValue(
+        people.map((p) => ({
+          id: `m-${p.id}`,
+          user_id: p.id,
+          username: p.name_zh,
+          role_id: 'inspector',
+          role_name: '查核人員',
+          name_zh: p.name_zh,
+          company_id: null,
+          company_name: null,
+          is_active: true,
+          is_effectively_active: true,
+          is_deleted: false,
+        })),
+      )
+      fireEvent.click(screen.getByRole('button', { name: '改派' }))
+      const dialog = await screen.findByRole('dialog')
+      await within(dialog).findByRole('option', { name: other.name_zh })
+      fireEvent.change(within(dialog).getByLabelText('派給'), {
+        target: { value: other.id },
+      })
+      readFails(app)
+      fireEvent.click(within(dialog).getByRole('button', { name: '確認改派' }))
+      await screen.findByText(/最新內容沒讀到/)
+      expect(document.querySelector('.sheet-info')!.textContent).toContain(
+        other.name_zh,
+      )
+      stale()
+    })
+
+    it('作廢：已作廢的狀態先出現，作廢鈕不再可按', async () => {
+      const app = await show('PENDING')
+      fireEvent.click(screen.getByRole('button', { name: '作廢這張單' }))
+      const dialog = screen.getByRole('dialog')
+      fireEvent.change(within(dialog).getByLabelText('原因（必填）'), {
+        target: { value: '示範原因' },
+      })
+      readFails(app)
+      fireEvent.click(within(dialog).getByRole('button', { name: '確認作廢' }))
+      await screen.findByText(/最新內容沒讀到/)
+      expect(screen.queryByRole('button', { name: '作廢這張單' })).toBeNull()
+      expect(screen.getByRole('button', { name: '恢復' })).toBeVisible()
+      stale()
+    })
+
+    it('恢復：恢復後的狀態先出現，恢復鈕消失', async () => {
+      const app = await show('CANCELLED')
+      fireEvent.click(screen.getByRole('button', { name: '恢復' }))
+      const dialog = screen.getByRole('dialog')
+      readFails(app)
+      fireEvent.click(within(dialog).getByRole('button', { name: '確認恢復' }))
+      await screen.findByText(/最新內容沒讀到/)
+      expect(screen.queryByRole('button', { name: '恢復' })).toBeNull()
+      stale()
+    })
+
+    it('修改內容：新名稱與新版本先出現', async () => {
+      const app = await show('PENDING')
+      fireEvent.click(screen.getByRole('button', { name: '修改內容' }))
+      const dialog = await screen.findByRole('dialog')
+      fireEvent.change(within(dialog).getByLabelText('分項名稱（必填）'), {
+        target: { value: 'DEMO 先更新' },
+      })
+      readFails(app)
+      fireEvent.click(within(dialog).getByRole('button', { name: '儲存修改' }))
+      await screen.findByText(/最新內容沒讀到/)
+      expect(
+        screen.getByRole('heading', { name: 'DEMO 先更新' }),
+      ).toBeVisible()
+      stale()
+    })
+
+    it('更正基本資料：新名稱先出現，不留舊值', async () => {
+      const app = await show('COMPLETED')
+      fireEvent.click(screen.getByRole('button', { name: '更正基本資料' }))
+      const dialog = await screen.findByRole('dialog')
+      fireEvent.change(within(dialog).getByLabelText('分項名稱（必填）'), {
+        target: { value: 'DEMO 先更正' },
+      })
+      fireEvent.change(within(dialog).getByLabelText('原因（必填）'), {
+        target: { value: '示範原因' },
+      })
+      readFails(app)
+      fireEvent.click(within(dialog).getByRole('button', { name: '確認更正' }))
+      await screen.findByText(/最新內容沒讀到/)
+      expect(
+        screen.getByRole('heading', { name: 'DEMO 先更正' }),
+      ).toBeVisible()
+      stale()
+    })
+  })
+
+  it('寫入請求逾時：不說成功也不說失敗，只請重新載入核對', async () => {
+    const app = await show('PENDING')
+    restore?.()
+    restore = setSheetsTransport((async (id, args) => {
+      if (id === 'sheets.cancel') throw new SheetsTimeoutError('POST')
+      return app.transport(id, args)
+    }) as typeof app.transport)
+    fireEvent.click(screen.getByRole('button', { name: '作廢這張單' }))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('原因（必填）'), {
+      target: { value: '示範原因' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: '確認作廢' }))
+    await within(dialog).findByText('還不確定有沒有成功，請重新載入確認。')
+    expect(screen.queryByText(/已作廢。/)).toBeNull()
+    expect(within(dialog).queryByRole('alert')).toBeNull()
+    const gets = () =>
+      app.controls.calls.filter((c) => c.id === 'sheets.get').length
+    const before = gets()
+    fireEvent.click(within(dialog).getByRole('button', { name: '重新載入' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(gets()).toBeGreaterThan(before))
   })
 
   it('審查回歸：查閱者沒有紀錄分頁，直接開紀錄也不發請求', async () => {

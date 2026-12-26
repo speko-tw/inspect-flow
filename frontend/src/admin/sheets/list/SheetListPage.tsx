@@ -48,7 +48,7 @@ import {
   sheetStatusLabel,
   sheetStatusVariant,
 } from '../sheetFacts'
-import { sheetError, sheetsReady } from '../resources'
+import { isUncertainWrite, sheetError, sheetsReady } from '../resources'
 import '../sheets.css'
 import { listMemory, clearSheetListMemory, type ListData } from '../listMemory'
 
@@ -109,6 +109,8 @@ export default function SheetListPage({
   const [data, setData] = useState<ListData | null>(restored?.data ?? null)
   const [error, setError] = useState('')
   const [dialogError, setDialogError] = useState('')
+  // 寫入逾時、結果未知：對話框改提示「重新載入核對」。
+  const [dialogUncertain, setDialogUncertain] = useState(false)
   const [errorRequest, setErrorRequest] = useState(0)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -148,6 +150,9 @@ export default function SheetListPage({
   const [target, setTarget] = useState<Sheet | null>(null)
   const [assignee, setAssignee] = useState('')
   const [members, setMembers] = useState<ProjectMember[]>([])
+  // 名冊重試：按「重新載入」或名冊旁的提示時加一。
+  const [rosterReload, setRosterReload] = useState(0)
+  const [rosterFailed, setRosterFailed] = useState(false)
   const [options, setOptions] = useState<{
     systems: SystemOption[]
     zones: ZoneItem[]
@@ -230,31 +235,54 @@ export default function SheetListPage({
     }
   }, [projectId, queryKey, reload, restorationActive, restored])
 
+  // 篩選名冊（系統、位置、批次）各自保留成功的結果、各自重試；
+  // 「重新載入」只補還沒載到的，不重抓已經成功的。
+  const rosterLoaded = useRef({
+    project: '',
+    systems: false,
+    zones: false,
+    batches: false,
+  })
   useEffect(() => {
+    if (rosterLoaded.current.project !== projectId)
+      rosterLoaded.current = {
+        project: projectId,
+        systems: false,
+        zones: false,
+        batches: false,
+      }
     let active = true
+    const loaded = rosterLoaded.current
     void sheetsReady
       .then(() =>
-        Promise.all([
-          systemsApi.list(projectId),
-          zonesApi.list(projectId),
-          batchesApi.list(projectId),
+        Promise.allSettled([
+          loaded.systems ? null : systemsApi.list(projectId),
+          loaded.zones ? null : zonesApi.list(projectId),
+          loaded.batches ? null : batchesApi.list(projectId),
         ]),
       )
       .then(([systems, zones, batches]) => {
-        if (active)
-          setOptions({
-            systems: systems.items,
-            zones: zones.items,
-            batches: batches.items,
-          })
-      })
-      .catch((e: unknown) => {
-        if (active) setError(sheetError(e))
+        if (!active) return
+        const next: Partial<typeof options> = {}
+        if (systems.status === 'fulfilled' && systems.value) {
+          next.systems = systems.value.items
+          loaded.systems = true
+        }
+        if (zones.status === 'fulfilled' && zones.value) {
+          next.zones = zones.value.items
+          loaded.zones = true
+        }
+        if (batches.status === 'fulfilled' && batches.value) {
+          next.batches = batches.value.items
+          loaded.batches = true
+        }
+        setOptions((old) => ({ ...old, ...next }))
+        setRosterFailed(!(loaded.systems && loaded.zones && loaded.batches))
       })
     return () => {
       active = false
     }
-  }, [projectId])
+  }, [projectId, rosterReload])
 
   function filter(key: string, value: string) {
     setRestored(undefined)
@@ -375,6 +403,7 @@ export default function SheetListPage({
     if (dialog !== 'dispatch' && !target) return
     setBusy(true)
     setDialogError('')
+    setDialogUncertain(false)
     try {
       if (dialog === 'delete' && target) {
         await sheetsApi.remove(target.id)
@@ -452,6 +481,7 @@ export default function SheetListPage({
           ? `已移除 ${removed} 張狀態已變更的查驗單。請確認剩餘勾選後再派出。`
           : sheetError(e),
       )
+      setDialogUncertain(isUncertainWrite(e))
     } finally {
       setBusy(false)
     }
@@ -637,6 +667,7 @@ export default function SheetListPage({
             onClick={() => {
               setRestored(undefined)
               setErrorRequest((n) => n + 1)
+              setRosterReload((n) => n + 1)
               setReload((n) => n + 1)
             }}
           >
@@ -653,6 +684,8 @@ export default function SheetListPage({
           wide={wide}
           filter={filter}
           clearFilters={clearFilters}
+          rosterFailed={rosterFailed}
+          onRetryRoster={() => setRosterReload((n) => n + 1)}
         />
         {!wide && (
           <SheetSelection
@@ -809,6 +842,15 @@ export default function SheetListPage({
           setAssignee={setAssignee}
           members={members}
           error={dialogError}
+          uncertain={dialogUncertain}
+          onReload={() => {
+            setDialogError('')
+            setDialogUncertain(false)
+            setDialog(null)
+            clearSheetListMemory()
+            setRestored(undefined)
+            setReload((n) => n + 1)
+          }}
           onCancel={() => {
             setDialogError('')
             setDialog(null)

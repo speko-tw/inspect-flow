@@ -25,6 +25,7 @@ import {
   type Phase,
   SheetsApiError,
   type CorrectionChanges,
+  type Sheet,
   type SheetAction,
   type SheetDetail,
   type ZoneItem,
@@ -44,10 +45,11 @@ import {
   sheetStatusLabel,
   sheetStatusVariant,
 } from '../sheetFacts'
-import { sheetError, sheetsReady } from '../resources'
+import { isUncertainWrite, sheetError, sheetsReady } from '../resources'
 import '../sheets.css'
 import { useWideSheetLayout } from '../useWideSheetLayout'
 import SheetActionDialog from './SheetActionDialog'
+import ScrollHint from './ScrollHint'
 import { DONE, type Action } from './sheetActions'
 import SheetPanel from './SheetPanel'
 import { formatSheetDate } from './sheetDate'
@@ -140,6 +142,11 @@ export default function SheetDetailPage({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  // 寫入逾時：不知道有沒有成功，對話框改提示「重新載入核對」。
+  const [uncertain, setUncertain] = useState(false)
+  // 已有畫面資料，但接著的重新讀取失敗：資料可能過期，就地提示。
+  const [stale, setStale] = useState(false)
+  const loaded = useRef(false)
   const [action, setAction] = useState<Action | null>(null)
   const [reason, setReason] = useState('')
   const [reopen, setReopen] = useState(false)
@@ -181,13 +188,20 @@ export default function SheetDetailPage({
             setError('找不到這張查驗單。')
             setSheet(null)
           } else {
+            loaded.current = true
             setSheet(value)
             setError('')
+            setStale(false)
           }
         }
       })
       .catch((e: unknown) => {
-        if (active) setError(sheetError(e))
+        if (!active) return
+        // 已有資料時，讀取失敗只表示「最新內容沒讀到」，保留已更新的畫面。
+        setStale(loaded.current)
+        setError(
+          loaded.current ? '最新內容沒讀到，按重新載入。' : sheetError(e),
+        )
       })
     return () => {
       active = false
@@ -202,6 +216,7 @@ export default function SheetDetailPage({
   async function openAction(next: Action) {
     if (!sheet?.allowed_actions.includes(next)) return
     setFieldErrors({})
+    setUncertain(false)
     setAction(next)
     setReason('')
     setReopen(false)
@@ -239,8 +254,10 @@ export default function SheetDetailPage({
     }
     setBusy(true)
     setError('')
+    setUncertain(false)
     setBlockedReport(null)
     try {
+      let written: Sheet | undefined
       if (action === 'delete') {
         await sheetsApi.remove(sheet.id)
         clearSheetListMemory()
@@ -250,12 +267,18 @@ export default function SheetDetailPage({
         return
       }
       if (action === 'dispatch')
-        await sheetsApi.dispatch(sheet.id, { assignee_id: assignee })
+        written = await sheetsApi.dispatch(sheet.id, {
+          assignee_id: assignee,
+        })
       if (action === 'assign')
-        await sheetsApi.assign(sheet.id, { assignee_id: assignee || null })
+        written = await sheetsApi.assign(sheet.id, {
+          assignee_id: assignee || null,
+        })
       if (action === 'cancel')
-        await sheetsApi.cancel(sheet.id, { reason: reason.trim() })
-      if (action === 'restore') await sheetsApi.restore(sheet.id)
+        written = await sheetsApi.cancel(sheet.id, {
+          reason: reason.trim(),
+        })
+      if (action === 'restore') written = await sheetsApi.restore(sheet.id)
       if (action === 'correct_basics' || action === 'edit') {
         const old = action === 'edit' ? editableBasics(sheet) : basics(sheet)
         const changes: Record<string, string | null> = {}
@@ -267,14 +290,14 @@ export default function SheetDetailPage({
           return
         }
         if (action === 'correct_basics')
-          await sheetsApi.correctBasics(sheet.id, {
+          written = await sheetsApi.correctBasics(sheet.id, {
             expected_row_version: sheet.row_version,
             reason: reason.trim(),
             changes: changes as CorrectionChanges,
           })
         else {
           const { system, phase, ...fields } = changes
-          await sheetsApi.update(sheet.id, {
+          written = await sheetsApi.update(sheet.id, {
             ...fields,
             expected_row_version: sheet.row_version,
             ...(system !== undefined
@@ -287,6 +310,14 @@ export default function SheetDetailPage({
         }
       }
       clearSheetListMemory()
+      // 先用寫入回傳的最新單據更新畫面（狀態、值、版本、可做動作），
+      // 再重讀；重讀失敗時畫面不會倒退到舊資料。
+      if (written) {
+        const latest = written
+        setSheet((old) =>
+          old && old.id === latest.id ? { ...old, ...latest } : old,
+        )
+      }
       setNotice(DONE[action])
       setAction(null)
       if (action === 'cancel' && reopen) {
@@ -317,6 +348,7 @@ export default function SheetDetailPage({
         }
       }
       setError(sheetError(e))
+      setUncertain(isUncertainWrite(e))
       if (e instanceof SheetsApiError && e.fields?.length) {
         setFieldErrors(
           Object.fromEntries(
@@ -513,7 +545,7 @@ export default function SheetDetailPage({
       />
       {notice && <Notice variant="success">{notice}</Notice>}
       {error && !action && (
-        <Notice variant="error">
+        <Notice variant={stale ? 'warning' : 'error'}>
           {error}{' '}
           <Button onClick={() => setReload((n) => n + 1)}>重新載入</Button>
         </Notice>
@@ -544,24 +576,33 @@ export default function SheetDetailPage({
           </Link>
         ))}
       </RowActions>
-      <PageTabs
-        tabs={tabs.map((item) => ({
-          ...item,
-          label:
-            item.id === ''
-              ? `${item.label}（${sheet.progress.point_count}）`
-              : item.id === 'deficiencies'
-                ? `${item.label}（${sheet.deficiency.total}）`
-                : item.label,
-        }))}
-        value={tab}
-        label="查驗單內容"
-        onChange={(id) =>
-          navigate(`${detailPath}${id ? '/' + id : ''}`, {
-            state: { returnTo: back },
-          })
-        }
-      />
+      <ScrollHint>
+        <PageTabs
+          tabs={tabs.map((item) => ({
+            ...item,
+            label:
+              item.id === ''
+                ? `${item.label}（${sheet.progress.point_count}）`
+                : item.id === 'photos'
+                  ? // 各項目照片數加總；一張照片涵蓋多項時會重複算，等照片分頁
+                    // 接入真正的照片清單（T34）後改用不重複的張數。
+                    `${item.label}（${sheet.points.reduce(
+                      (n, p) => n + p.photo_count,
+                      0,
+                    )}）`
+                  : item.id === 'deficiencies'
+                    ? `${item.label}（${sheet.deficiency.total}）`
+                    : item.label,
+          }))}
+          value={tab}
+          label="查驗單內容"
+          onChange={(id) =>
+            navigate(`${detailPath}${id ? '/' + id : ''}`, {
+              state: { returnTo: back },
+            })
+          }
+        />
+      </ScrollHint>
       <section
         role="tabpanel"
         id="sheet-panel"
@@ -663,6 +704,13 @@ export default function SheetDetailPage({
           sheet={sheet}
           busy={busy}
           error={error}
+          uncertain={uncertain}
+          onReload={() => {
+            setAction(null)
+            setError('')
+            setUncertain(false)
+            setReload((n) => n + 1)
+          }}
           projectId={projectId}
           assignee={assignee}
           setAssignee={setAssignee}

@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { API_BASE, SESSION_EXPIRED_EVENT } from '../http'
 import {
+  SHEETS_REQUEST_TIMEOUT_MS,
   SheetsApiError,
+  SheetsTimeoutError,
   batchesApi,
   checklistsApi,
   deficienciesApi,
@@ -255,6 +257,65 @@ describe('錯誤與回應檢查', () => {
         path: { pid: SAMPLE },
       } as CallArgs<'zones.list'>),
     ).rejects.toBeInstanceOf(ContractError)
+  })
+})
+
+describe('請求逾時', () => {
+  /** 永遠沒有回應的 fetch；被中止時像真的一樣拒絕。 */
+  function hang() {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () =>
+              reject(
+                init.signal?.reason ?? new DOMException('x', 'AbortError'),
+              ),
+            )
+          }),
+      ),
+    )
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('寫入請求超過時限：丟出逾時錯誤，標明結果不確定', async () => {
+    vi.useFakeTimers()
+    hang()
+    const pending = sheetsApi.dispatch(SAMPLE, {}).catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(SHEETS_REQUEST_TIMEOUT_MS)
+    const error = await pending
+    expect(error).toBeInstanceOf(SheetsTimeoutError)
+    expect(error).not.toBeInstanceOf(SheetsApiError)
+    expect((error as SheetsTimeoutError).uncertain).toBe(true)
+  })
+
+  it('讀取請求逾時：不算「不確定有沒有成功」', async () => {
+    vi.useFakeTimers()
+    hang()
+    const pending = sheetsApi.get(SAMPLE).catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(SHEETS_REQUEST_TIMEOUT_MS)
+    const error = (await pending) as SheetsTimeoutError
+    expect(error).toBeInstanceOf(SheetsTimeoutError)
+    expect(error.uncertain).toBe(false)
+  })
+
+  it('時限內有回應就正常結束，呼叫端自己中止仍是中止錯誤', async () => {
+    vi.useFakeTimers()
+    stubFetch(() => reply(200, fixtureFor('sheets.get', 'response')!.data))
+    await expect(sheetsApi.get(SAMPLE)).resolves.toBeDefined()
+    hang()
+    const controller = new AbortController()
+    const pending = httpTransport('sheets.get', {
+      path: { id: SAMPLE },
+      signal: controller.signal,
+    } as CallArgs<'sheets.get'>).catch((e: unknown) => e)
+    controller.abort()
+    const error = await pending
+    expect(error).not.toBeInstanceOf(SheetsTimeoutError)
   })
 })
 

@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import { ConfirmBox } from '../../../ui/ConfirmBox'
+import { Button } from '../../../components'
 import { Notice } from '../../../ui/Notice'
 import type { ProjectMember } from '../../projects/api'
 import type {
@@ -17,6 +18,8 @@ export default function SheetActionDialog({
   sheet,
   busy,
   error,
+  uncertain = false,
+  onReload = () => {},
   projectId,
   assignee,
   setAssignee,
@@ -39,6 +42,9 @@ export default function SheetActionDialog({
   sheet: SheetDetail
   busy: boolean
   error: string
+  /** 寫入逾時、結果未知：提示重新載入核對。 */
+  uncertain?: boolean
+  onReload?: () => void
   projectId: string
   assignee: string
   setAssignee: (value: string) => void
@@ -143,7 +149,17 @@ export default function SheetActionDialog({
           作廢後照這張再開
         </label>
       )}
-      {error && <Notice variant="error">{error}</Notice>}
+      {error && (
+        <Notice variant={uncertain ? 'warning' : 'error'}>
+          {error}
+          {uncertain && (
+            <>
+              {' '}
+              <Button onClick={onReload}>重新載入</Button>
+            </>
+          )}
+        </Notice>
+      )}
       {blockedReport && (
         <>
           <p>
