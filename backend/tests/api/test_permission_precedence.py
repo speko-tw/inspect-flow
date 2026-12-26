@@ -47,25 +47,40 @@ def _photo(world, task_id):
     actor = world.user("admin").id
     audit = {"created_by": actor, "updated_by": actor}
     source = ProjectInspectionItem(
-        project_id=world.project.id, sequence=1, title="DEMO guard source",
-        instruction="DEMO", **audit,
+        project_id=world.project.id,
+        sequence=1,
+        title="DEMO guard source",
+        instruction="DEMO",
+        **audit,
     )
     world.db.add(source)
     world.db.flush()
-    world.db.add(ProjectInspectionPoint(
-        project_inspection_item_id=source.id, sequence=1,
-        title="DEMO point", instruction="DEMO", **audit,
-    ))
+    world.db.add(
+        ProjectInspectionPoint(
+            project_inspection_item_id=source.id,
+            sequence=1,
+            title="DEMO point",
+            instruction="DEMO",
+            **audit,
+        )
+    )
     world.db.flush()
     items = create_task_items(
-        world.db, task=world.db.get(InspectionTask, task_id),
-        project_inspection_item_ids=[source.id], operator_id=actor,
+        world.db,
+        task=world.db.get(InspectionTask, task_id),
+        project_inspection_item_ids=[source.id],
+        operator_id=actor,
     )
     photo = Evidence(
-        project_id=world.project.id, task_id=task_id,
-        task_inspection_item_id=items[0].id, snapshot_revision=1,
-        upload_key=uuid4(), request_fingerprint="0" * 64,
-        uploader_snapshot={}, label_source={}, **audit,
+        project_id=world.project.id,
+        task_id=task_id,
+        task_inspection_item_id=items[0].id,
+        snapshot_revision=1,
+        upload_key=uuid4(),
+        request_fingerprint="0" * 64,
+        uploader_snapshot={},
+        label_source={},
+        **audit,
     )
     world.db.add(photo)
     world.db.commit()
@@ -83,7 +98,10 @@ def _path(path, project, task, photo=None):
     return re.sub(
         r"\{([^}]+)\}",
         lambda m: str(
-            {"project_id": project, "task_id": task, "photo_id": photo}.get(m[1]) or uuid4()
+            {"project_id": project, "task_id": task, "photo_id": photo}.get(
+                m[1]
+            )
+            or uuid4()
         ),
         path,
     )
@@ -119,15 +137,18 @@ def test_each_write_checks_role_before_project_state(perm_world, state):
         for row in pinned:
             code = row["permission_code"]
             minimum = permission_code_min_role(code) if code else None
-            allowed = code is not None and order.index(
-                effective_role
-            ) >= order.index(minimum)
+            allowed = False
+            if code is not None:
+                assert minimum is not None, row
+                allowed = order.index(effective_role) >= order.index(minimum)
             if row["management"] == "all_projects":
                 allowed = False
             if row["management"] == "templates":
                 allowed = allowed and role == "template_and_viewer"
             response = world.client(role).request(
-                row["method"], _path(row["path"], project, task, photo), json={}
+                row["method"],
+                _path(row["path"], project, task, photo),
+                json={},
             )
             error = response.json().get("error", {}).get("code")
             detail = (role, state, row["method"], row["path"], response.text)
