@@ -22,11 +22,11 @@ import type { EndpointId } from './types'
 const ids = Object.keys(endpoints) as EndpointId[]
 
 describe('端點表', () => {
-  it('涵蓋規格端點總表的 52 列、53 個操作', () => {
-    expect(ids).toHaveLength(53)
+  it('涵蓋規格端點總表的 53 列、54 個操作', () => {
+    expect(ids).toHaveLength(54)
     const rows = new Set(ids.map((id) => endpoints[id].n))
     expect([...rows].sort((a, b) => a - b)).toEqual(
-      Array.from({ length: 52 }, (_, index) => index + 1),
+      Array.from({ length: 53 }, (_, index) => index + 1),
     )
   })
 

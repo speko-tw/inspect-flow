@@ -1,6 +1,5 @@
 """DOM-AC106：可逆生命週期與只含計數的操作影響摘要。"""
 
-from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -15,7 +14,14 @@ from app.auth.access import (
     require_project_permission_or_all_projects_management,
 )
 from app.auth.dependencies import get_db
-from app.models import InspectionTask, Project
+from app.models import (
+    InspectionTask,
+    Project,
+    Report,
+    ReportSelection,
+    TaskInspectionItem,
+)
+from app.schemas.inspection_sheet import LifecycleImpact
 from app.services.project_lifecycle import LifecycleError, transition_project
 from app.services.project_member_counts import count_active_project_members
 
@@ -48,6 +54,28 @@ def _summary(db: Session, project_id: UUID) -> dict:
         raise lifecycle_api_error(
             LifecycleError(ErrorCode.RESOURCE_NOT_FOUND, 404)
         )
+    # 現行報告的根項目選取對回單；歷史版及作廢報告不擋未收錄計數。
+    selected_tasks = (
+        select(TaskInspectionItem.task_id)
+        .join(
+            ReportSelection,
+            ReportSelection.source_record_id == TaskInspectionItem.id,
+        )
+        .join(Report, Report.id == ReportSelection.report_id)
+        .where(
+            Report.project_id == project_id,
+            Report.status.in_(
+                (
+                    "DRAFT",
+                    "GENERATING",
+                    "PENDING_ISSUE",
+                    "ISSUED",
+                )
+            ),
+            ReportSelection.selection_type == "inspection_item",
+            ReportSelection.selected.is_(True),
+        )
+    )
     return {
         "state": project.lifecycle_state,
         "revision": project.lifecycle_revision,
@@ -63,17 +91,26 @@ def _summary(db: Session, project_id: UUID) -> dict:
         "member_count": count_active_project_members(db, {project_id})[
             project_id
         ],
+        "completed_unreported_task_count": db.scalar(
+            select(func.count(InspectionTask.id)).where(
+                InspectionTask.project_id == project_id,
+                InspectionTask.status == "COMPLETED",
+                InspectionTask.id.not_in(selected_tasks),
+            )
+        )
+        or 0,
+        "pending_issue_report_count": db.scalar(
+            select(func.count(Report.id)).where(
+                Report.project_id == project_id,
+                Report.status == "PENDING_ISSUE",
+            )
+        )
+        or 0,
     }
 
 
-class LifecycleResponse(BaseModel):
+class LifecycleResponse(LifecycleImpact):
     """管理者只讀計數摘要，不因此取得查核內容。"""
-
-    state: str
-    revision: int
-    archived_at: datetime | None
-    unfinished_task_count: int
-    member_count: int
 
 
 @router.get("", response_model=LifecycleResponse)

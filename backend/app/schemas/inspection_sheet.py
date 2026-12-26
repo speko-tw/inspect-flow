@@ -1,15 +1,15 @@
 """查驗單（inspection-sheet，SHT）的 API 契約模型與端點登記表。
 
 只定義線上傳輸的形狀，不含路由、服務層與資料庫：每個端點的查詢、
-請求與回應（SHT「API 契約」一節的端點總表，共 52 列、53 個操作）。
+請求與回應（SHT「API 契約」一節的端點總表，共 53 列、54 個操作）。
 後端實作任務（T6～T14）把這些模型掛上路由；前端的型別、驗證與
 client 由 `tests/contract/test_sheet_contract.py` 從這裡產生，並與
 `frontend/src/sheets/fixtures/` 共用的 JSON 範例互相驗證。
 
 設計取向：
 
-- 所有模型 `extra="forbid"`；回應模型的欄位一律必填（可空者明寫
-  `| None`），這樣欄位增減一定會讓共用範例驗證失敗。
+- 所有模型 `extra="forbid"`；回應欄位原則上必填（可空者明寫
+  `| None`）。少數新增相容欄位個別標示選填，共用範例仍須完整覆蓋。
 - 型別只放傳輸層可判斷的限制（型別、列舉、長度、筆數、Decimal 精度）；
   需要查資料庫才知道的規則（位置是否停用、檢查表是否有項目、重名等）
   由服務層以規格列出的錯誤碼回報，不在這裡重複。
@@ -458,6 +458,7 @@ ERROR_CODES: tuple[str, ...] = (
     "inspection_task.zone_required",
     "inspection_task.invalid_assignee",
     "inspection_task.invalid_project_item",
+    "project_inspection_item.inactive",
     "inspection_task.invalid_batch",
     "inspection_task.qty_invalid",
     "inspection_task.field_not_allowed",
@@ -505,6 +506,19 @@ class PersonRef(Wire):
 
     id: Uuid
     name_zh: str
+
+
+class FieldPersonRef(Wire):
+    """現場顯示用開始者快照，只含姓名及是否本人（FUI-R04）。"""
+
+    name_zh: str
+    is_me: StrictBool
+
+
+class FieldAssigneeRef(FieldPersonRef):
+    """建議人提醒沿用啟用狀態，不以建議人取代實際開始者。"""
+
+    is_active: StrictBool
 
 
 class Identity(Wire):
@@ -632,6 +646,8 @@ class Sheet(Wire):
     test: TestingInfo | None
     status: SheetStatus
     assignee: PersonRef | None
+    # 動作回應也能顯示真正開始者；詳情保留原有必填可空契約。
+    started_by_user: PersonRef | None = None
     dispatched_at: WireUtc | None
     started_at: WireUtc | None
     completed_at: WireUtc | None
@@ -995,6 +1011,9 @@ class FieldSheet(Wire):
     zone: ZoneRef | None
     location_text: str | None
     assignee: PersonRef | None
+    # FUI-R02／R04：補既有現場語意，保留原 assignee 以相容使用中呼叫者。
+    suggested_assignee: FieldAssigneeRef | None = None
+    started_by: FieldPersonRef | None = None
     dispatched_at: WireUtc | None
     completed_at: WireUtc | None
     due_date: WireDate | None
@@ -1172,7 +1191,7 @@ class SheetDetail(Sheet):
     points: list[SheetPoint]
     actual_inspector: str | None
     proxy_entry: StrictBool
-    started_by_user: PersonRef | None
+    started_by_user: PersonRef | None = Field(...)
     completed_by_user: PersonRef | None
     # 查閱人員不回（SHT-R58）。
     last_photo: PhotoRef | None
@@ -1547,6 +1566,7 @@ class NumericStandardIn(Wire):
 class MeasurementFieldIn(Wire):
     """檢查項目的實測欄；`datetime` 不收單位，起訖角色至多各一個。"""
 
+    id: Uuid | None = None
     client_id: Uuid
     name: Annotated[str, Field(min_length=1, max_length=256)]
     field_type: FieldType
@@ -1564,6 +1584,7 @@ class EvidenceRequirementIn(Wire):
 class PointIn(Wire):
     """檢查項目的輸入。"""
 
+    id: Uuid | None = None
     sequence: Annotated[StrictInt, Field(ge=1, le=32767)]
     title: Annotated[str, Field(max_length=256)]
     instruction: Annotated[str, Field(max_length=2000)]
@@ -1765,6 +1786,7 @@ class TemplateListQuery(PageQuery):
     """檢查表範本清單查詢：只列該類型與未設類型者。"""
 
     inspection_type: InspectionType | None = None
+    include: ChecklistInclude | None = None
 
 
 class TemplateOption(Wire):
@@ -1776,6 +1798,9 @@ class TemplateOption(Wire):
     system: SystemRef | None
     inspection_type: InspectionType | None
     point_count: StrictInt
+    # 沿用檢查表的展開規則；選填以相容既有只讀摘要的呼叫者。
+    instruction: str | None = None
+    inspection_points: list[ChecklistPointOut] | None = None
 
 
 class TemplateOptionPage(Wire):
@@ -1938,6 +1963,18 @@ class IntakeQuantityQuery(Wire):
     q: Str128 | None = None
     arrival_from: WireDate | None = None
     arrival_to: WireDate | None = None
+
+
+class LifecycleImpact(Wire):
+    """結案確認只含計數；沿用管理者權限，不因此授予內容讀取權。"""
+
+    state: str
+    revision: StrictInt
+    archived_at: WireUtc | None
+    unfinished_task_count: StrictInt
+    member_count: StrictInt
+    completed_unreported_task_count: StrictInt
+    pending_issue_report_count: StrictInt
 
 
 class IntakeQuantityRow(Wire):
@@ -2162,6 +2199,15 @@ _P = "/projects/{pid}"
 _T = "/inspection-tasks/{id}"
 
 ENDPOINTS: tuple[Endpoint, ...] = (
+    _e(
+        "lifecycle.get",
+        53,
+        "GET",
+        f"{_P}/lifecycle",
+        "project_member.manage",
+        (200,),
+        response=LifecycleImpact,
+    ),
     _e(
         "zones.list",
         1,
