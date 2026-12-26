@@ -68,6 +68,7 @@
 .console-anomalies button[aria-pressed='true'] {
   border: 2px solid var(--color-action-primary);
   background: var(--color-selected-fill);
+  color: var(--color-selected-text);
   font-weight: 700;
 }
 .console-overview > p {

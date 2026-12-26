@@ -35,6 +35,8 @@
   --color-selected-bg: #ffffff;
   /* 選中狀態的整顆填色（晶片、分段、單選卡）：淺色比白底明顯、深色沿用 selected-bg。 */
   --color-selected-fill: #c3d6f2;
+  /* 選中底色上的文字：淺 12.0:1、深 12.1:1（原深色用主文字色只有 8.8:1，#1305）。 */
+  --color-selected-text: #101828;
   --color-link: #174f9b;
   --color-action-primary: #002060;
   --color-action-primary-hover: #123b79;
@@ -130,7 +132,8 @@
   --color-focus: #82c9f2;
   --color-selection: #8cc4ff;
   --color-selected-bg: #2a4666;
-  --color-selected-fill: #2a4666;
+  --color-selected-fill: #1e3756;
+  --color-selected-text: #ffffff;
   --color-link: #aad0ff;
   --color-action-primary: #8cc4ff;
   --color-action-primary-hover: #a8d2ff;
@@ -181,7 +184,8 @@
     --color-focus: #82c9f2;
     --color-selection: #8cc4ff;
     --color-selected-bg: #2a4666;
-    --color-selected-fill: #2a4666;
+    --color-selected-fill: #1e3756;
+    --color-selected-text: #ffffff;
     --color-link: #aad0ff;
     --color-action-primary: #8cc4ff;
     --color-action-primary-hover: #a8d2ff;

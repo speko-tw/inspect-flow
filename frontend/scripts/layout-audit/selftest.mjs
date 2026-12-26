@@ -84,6 +84,19 @@ const BAD = [
     match: /被擠成/,
   },
   {
+    file: 'bad-name-squeezed.html',
+    width: 375,
+    rule: 'R42-5',
+    note: '8 字名稱被旁邊的元素擠成多行（容器其實很寬）',
+    match: /名稱「/,
+  },
+  {
+    file: 'bad-name-narrow-column.html',
+    width: 1440,
+    rule: 'R42-5',
+    note: '12 字名稱在 60px 欄被擠成多行',
+  },
+  {
     // 要求有 sticky 底部列、頁面卻沒有：量測不能默默空轉。
     file: 'good.html',
     width: 375,
@@ -129,6 +142,18 @@ try {
         (ok ? `抓到 ${hit.length} 處：${hit[0].message}` : '沒有抓到'),
     )
   }
+  for (const width of [375, 360]) {
+    // 長名稱自然換成 3 行是對照組，不得誤報。
+    const { violations } = await run('good-name-long.html', width)
+    const ok = violations.length === 0
+    if (!ok) failed += 1
+    console.log(
+      `${ok ? 'PASS' : 'FAIL'} 40 字名稱自然換行 ${width}px 應零違規` +
+        (ok
+          ? ''
+          : `，卻有：${violations.map((v) => `${v.rule} ${v.message}`).join('；')}`),
+    )
+  }
   for (const width of [1440, 375, 360]) {
     const { violations } = await run('good.html', width)
     const ok = violations.length === 0
@@ -148,5 +173,5 @@ if (failed > 0) {
   process.exit(1)
 }
 console.log(
-  '\n自我測試通過：十四個反例（六條規則加七個補查）都被抓到，對照組零違規',
+  '\n自我測試通過：十六個反例（六條規則加九個補查）都被抓到，對照組零違規',
 )

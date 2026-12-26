@@ -581,12 +581,40 @@ function Bars() {
  */
 function Principles() {
   const [scope, setScope] = useState('mine')
+  const [zones, setZones] = useState<string[]>(['2F 東區', '4F 機房'])
   const [confirming, setConfirming] = useState(true)
   return (
     <Group
       id="principles"
       title="十二條原則的範例（文字、選中、群組、卡片、返回、確認框、提示）"
     >
+      <State title="清單頁標題：新增鈕在標題列右側">
+        <PageHeader
+          title="查驗單"
+          description="這一次要查的一張單。"
+          action={<Button variant="primary">＋ 開查驗單</Button>}
+        />
+      </State>
+      <State title="可換行的多選晶片（位置多選）：44 高、選中填色＋粗體＋✓，不橫向捲動">
+        <ChipFilter
+          mode="multi"
+          wrap
+          label="位置"
+          values={zones}
+          onChange={setZones}
+          options={[
+            '1F 大廳',
+            '2F 東區',
+            '2F 西區',
+            '3F 東區',
+            '3F 西區',
+            '4F 機房',
+            '4F 屋頂',
+            '5F 機房',
+            '跨區／整棟',
+          ].map((name) => ({ value: name, label: name }))}
+        />
+      </State>
       <State title="字級五種與三種文字（名稱 18／16、必看資料、說明）">
         <p className="card-name">卡片主要名稱 18／700</p>
         <p className="item-name">表格內主要名稱 16／700</p>
@@ -608,30 +636,40 @@ function Principles() {
         <JudgeButtons value="PASS" onChange={() => {}} />
         <JudgeButtons value="FAIL" onChange={() => {}} />
       </State>
-      <State title="清單頁標題：新增鈕在標題列右側">
-        <PageHeader
-          title="查驗單"
-          description="這一次要查的一張單。"
-          action={<Button variant="primary">＋ 開查驗單</Button>}
-        />
-      </State>
       <State title="群組標題（樓層最前、· N 張）、卡片間距 12、返回連結">
         <BackLink to="/">返回我的查驗單</BackLink>
         <div className="group-project">示範廠機電工程</div>
-        <div role="heading" aria-level={3} className="group-heading">
-          <span>1F</span>
-          <span className="group-heading-count">· 2 張</span>
+        <div>
+          <div role="heading" aria-level={3} className="group-heading">
+            <span>1F</span>
+            <span className="group-heading-count">· 2 張</span>
+          </div>
+          <div className="card-list">
+            {['防振吊架', '消防泵浦 4'].map((name) => (
+              <Card key={name}>
+                <div className="card-lines">
+                  <p className="card-name">{name}</p>
+                  <p className="meta-data">施工｜空調系統｜1F 東區</p>
+                  <p>派給 林志豪</p>
+                </div>
+              </Card>
+            ))}
+          </div>
         </div>
-        <div className="card-list">
-          {['防振吊架', '消防泵浦 4'].map((name) => (
-            <Card key={name}>
+        <div>
+          <div role="heading" aria-level={3} className="group-heading">
+            <span>2F</span>
+            <span className="group-heading-count">· 1 張</span>
+          </div>
+          <div className="card-list">
+            <Card>
               <div className="card-lines">
-                <p className="card-name">{name}</p>
-                <p className="meta-data">施工｜空調系統｜1F 東區</p>
-                <p className="text-note">派給 林志豪</p>
+                <p className="card-name">冷卻水塔試運轉</p>
+                <p className="meta-data">測試｜空調系統｜2F 機房</p>
+                <p>派給 王小明</p>
               </div>
             </Card>
-          ))}
+          </div>
         </div>
       </State>
       <State title="確認框（全框、無左側粗邊、不框中框）與提示框（內文主文字色、符號保留語意色）">
@@ -660,7 +698,13 @@ function Principles() {
 }
 
 /** 真正的 sticky：一頁長表單加精靈，用來驗證底部列不蓋住輸入中的欄位。 */
-function Sticky({ data }: { data: ShowcaseData }) {
+function Sticky({
+  data,
+  formOnly = false,
+}: {
+  data: ShowcaseData
+  formOnly?: boolean
+}) {
   return (
     <>
       <Group id="sticky-form" title="底部列不蓋住輸入中的欄位">
@@ -680,7 +724,7 @@ function Sticky({ data }: { data: ShowcaseData }) {
           <Button variant="primary">送出</Button>
         </BottomBar>
       </Group>
-      <Wizard data={data} />
+      {formOnly ? null : <Wizard data={data} />}
     </>
   )
 }
@@ -692,7 +736,7 @@ export function Showcase({
   data: ShowcaseData
   only?: string
 }) {
-  const sticky = only === 'sticky'
+  const sticky = only === 'sticky' || only === 'sticky-form'
   const principles = only === 'principles'
   return (
     <main
@@ -704,7 +748,7 @@ export function Showcase({
         資料集：{data}。每個元件的所有狀態都在這一頁，供截圖比對與版面量測。
       </p>
       {sticky ? (
-        <Sticky data={data} />
+        <Sticky data={data} formOnly={only === 'sticky-form'} />
       ) : principles ? (
         <Principles />
       ) : (

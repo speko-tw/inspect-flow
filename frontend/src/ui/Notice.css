@@ -6,5 +6,7 @@
 .notice.notice-warning {
   border-color: var(--color-status-warning-border);
   background: var(--color-status-warning-bg);
-  color: var(--color-status-warning);
+  /* 四種提示內文一致用主文字色；語意只留在框、底與前綴符號（#1305）。 */
+  color: var(--color-text-primary);
+  --message-prefix-color: var(--color-status-warning);
 }

@@ -151,6 +151,7 @@
 .selected {
   border: 2px solid var(--color-selection);
   background: var(--color-selected-fill);
+  color: var(--color-selected-text);
   outline: 3px solid
     color-mix(in srgb, var(--color-selection) 25%, transparent);
 }
@@ -259,7 +260,14 @@
 }
 
 .infoRow dt {
+  /* 標籤 14 說明色 500；值 16 主文字色 500（必看資料，同一組字重一致）。 */
   color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  font-weight: 500;
+}
+.infoRow dd {
+  color: var(--color-text-primary);
+  font-weight: 500;
 }
 
 .statCard {
