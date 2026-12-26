@@ -22,6 +22,7 @@ from app.db.base import uuid7
 from app.db.engine import create_engine_from_settings, dispose_engine
 from app.models import Company, User
 from tests.db.conftest import create_root_user_with_company, username_for
+from tests.db.historical_models import ROUND_TRIP_HEAD
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _ALEMBIC_INI = _BACKEND_DIR / "alembic.ini"
@@ -738,9 +739,9 @@ class TestMigrationRoundTrip:
 
     def test_self_referential_fk_still_enforced_after_round_trip(self, db_url):
         cfg = _alembic_config()
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, ROUND_TRIP_HEAD)
         command.downgrade(cfg, "88da78b69aa7")
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, ROUND_TRIP_HEAD)
 
         engine = create_engine_from_settings(db_url)
         try:

@@ -297,7 +297,6 @@ def serialize_photos(
             data.update(
                 {
                     "task_id": str(task.id),
-                    "plan_id": str(task.plan_id),
                     "project_id": str(task.project_id),
                     "snapshot_revision": photo.snapshot_revision,
                     "point_sequences": sequences[photo.id],

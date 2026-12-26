@@ -1,6 +1,7 @@
 """DOM-AC78：停用旗標的非空、預設值與保留關聯的升降版。"""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic.config import Config
@@ -11,7 +12,6 @@ from sqlalchemy.orm import Session
 from alembic import command
 from app.db.engine import create_engine_from_settings
 from app.models import (
-    InspectionPlan,
     InspectionTask,
     Project,
     ProjectInspectionItem,
@@ -19,6 +19,21 @@ from app.models import (
     TaskRequirementSnapshot,
 )
 from tests.db.conftest import create_root_user_with_company
+from tests.db.historical_models import (
+    bind_historical_models,
+    restore_model_names,
+)
+
+pytestmark = pytest.mark.usefixtures("historical_user_schema")
+
+InspectionPlan: Any = None
+
+
+@pytest.fixture(autouse=True)
+def _restore_historical_names():
+    with restore_model_names(globals()):
+        yield
+
 
 _CFG = str(Path(__file__).resolve().parents[2] / "alembic.ini")
 
@@ -27,11 +42,11 @@ def test_item_activation_migration_backfills_and_preserves_snapshots(
     db_url, monkeypatch: pytest.MonkeyPatch
 ):
     """由父版升級時全部啟用，來源與 Task／Snapshot 的識別完全保留。"""
-    # 0.8.0 M1 的保護閘門：這個測試刻意在有查驗資料的資料庫上升到 head。
-    monkeypatch.setenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", "1")
+    # 只跨本支歷史修訂，不進入會重置任務域的 M1／M2。
     cfg = Config(_CFG)
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "d717a4c9e201")
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     try:
         with Session(engine) as db:
             actor = create_root_user_with_company(db, "ACTIVATE717")
@@ -100,6 +115,7 @@ def test_item_activation_migration_backfills_and_preserves_snapshots(
         engine.dispose()
     command.downgrade(cfg, "a515c0f9e2d1")
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     try:
         assert "is_active" not in {
             row["name"]
@@ -107,8 +123,9 @@ def test_item_activation_migration_backfills_and_preserves_snapshots(
         }
     finally:
         engine.dispose()
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "d717a4c9e201")
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     try:
         cols = {
             row["name"]: row

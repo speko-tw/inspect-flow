@@ -18,12 +18,12 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
 from app.api.limits import (
-    ITEM_IDS_MAX,
     LOCATION_TEXT_MAX,
     LONG_TEXT_MAX,
     PLANNING_NAME_MAX,
 )
 from app.api.pagination import encode_page_cursor, page, page_cursor_key
+from app.api.sheet_transactions import retry_sheet_write
 from app.api.time_format import format_utc
 from app.api.v1.completion_validation import CompleteBody
 from app.api.v1.inspection_planning_common import (
@@ -37,7 +37,6 @@ from app.api.v1.inspection_planning_common import (
     _task_read_permission,
     router,
 )
-from app.api.v1.inspection_planning_plans import _one_plan
 from app.api.v1.inspection_planning_task_views import (
     _field_task_summary,
     _impact_summaries,
@@ -54,7 +53,6 @@ from app.auth.access import (
 from app.auth.dependencies import require_login
 from app.db.clock import utc_now
 from app.models import (
-    InspectionPlan,
     InspectionTask,
     Project,
     ProjectInspectionItem,
@@ -64,42 +62,30 @@ from app.models import (
     User,
 )
 from app.services.batch_load import load_by_id
-from app.services.inspection_planning import (
-    PlanningError,
+from app.services.inspection_planning_task_queries import (
+    field_inspection_task_filters,
+    get_field_inspection_task,
+    get_inspection_task,
+    inspection_task_list_filters,
+)
+from app.services.inspection_planning_tasks import (
     assign_inspection_task,
     cancel_inspection_task,
     complete_inspection_task,
-    create_inspection_task,
     delete_draft_inspection_task,
     dispatch_inspection_task,
-    field_inspection_task_filters,
-    get_field_inspection_task,
-    get_inspection_plan,
-    get_inspection_task,
-    inspection_task_list_filters,
-    inspection_task_visibility_filters,
     rename_inspection_task,
     restore_inspection_task,
     start_inspection_task,
-    update_draft_task_items,
     update_task_location,
 )
 from app.services.permissions import (
     calculate_effective_access,
     project_member_ids_with_permission,
 )
-
-
-class TaskCreateBody(StrictBody):
-    """承載建立 Task 的來源項目、地點與建議指派。"""
-
-    name: str = Field(max_length=PLANNING_NAME_MAX)
-    item_ids: list[UUID] = Field(max_length=ITEM_IDS_MAX)
-    zone_id: UUID | None = None
-    location_text: str | None = Field(
-        default=None, max_length=LOCATION_TEXT_MAX
-    )
-    suggested_assignee_id: UUID | None = None
+from app.services.planning_common import (
+    PlanningError,
+)
 
 
 class AssignBody(StrictBody):
@@ -121,79 +107,6 @@ class TaskPatchBody(StrictBody):
     zone_id: UUID | None = None
     location_text: str | None = Field(
         default=None, max_length=LOCATION_TEXT_MAX
-    )
-
-
-class TaskItemsBody(StrictBody):
-    """承載 IP-R20 的草稿任務新查核項目集合。
-
-    空陣列與重複項目不在此擋下，交給服務層依序檢查：先看 Plan 與 Task
-    狀態（409），再回 ``inspection_task.items_required`` 等項目錯誤，
-    與建立任務的錯誤碼一致。
-    """
-
-    item_ids: list[UUID] = Field(max_length=ITEM_IDS_MAX)
-
-
-@router.post(
-    "/inspection-plans/{plan_id}/tasks",
-    status_code=201,
-    dependencies=[
-        Depends(require_login_access, scope="function"),
-        Depends(
-            _resource_permission("plan", "inspection_task.create"),
-            scope="function",
-        ),
-    ],
-)
-def add_task(
-    plan_id: UUID, body: TaskCreateBody, db: Session = _db_dependency
-):
-    """依 IP-R02 建立多項目 DRAFT Task；無效來源或地點時拒絕。"""
-    plan = _one_plan(db, plan_id)
-    task = _call(
-        create_inspection_task,
-        db,
-        plan=plan,
-        project_inspection_item_ids=body.item_ids,
-        name=body.name,
-        zone_id=body.zone_id,
-        location_text=body.location_text,
-        assignee_id=body.suggested_assignee_id,
-    )
-    return _task_summary(db, task)
-
-
-@router.get(
-    "/inspection-plans/{plan_id}/tasks",
-    dependencies=[
-        Depends(require_login_access, scope="function"),
-        Depends(
-            _resource_permission("plan", "inspection_plan.read"),
-            scope="function",
-        ),
-    ],
-)
-def plan_tasks(
-    plan_id: UUID,
-    cursor: str | None = None,
-    limit: int = Query(50, ge=1, le=100),
-    db: Session = _db_dependency,
-):
-    """列出 Plan Task；依 IP-R09 隱藏現場不可見的草稿。"""
-    plan = _call(get_inspection_plan, db, plan_id=plan_id)
-    return page(
-        db,
-        InspectionTask,
-        cursor=cursor,
-        limit=limit,
-        filters=(
-            InspectionTask.plan_id == plan.id,
-            *inspection_task_visibility_filters(
-                db, project_id=plan.project_id
-            ),
-        ),
-        serialize_batch=lambda rows: _task_summaries(db, rows),
     )
 
 
@@ -224,11 +137,6 @@ def project_tasks(
         filters.extend(
             (
                 InspectionTask.status.in_(("PENDING", "IN_PROGRESS")),
-                InspectionTask.plan_id.in_(
-                    select(InspectionPlan.id).where(
-                        InspectionPlan.is_archived.is_(False)
-                    )
-                ),
                 InspectionTask.id.in_(
                     select(TaskInspectionItem.task_id).where(
                         TaskInspectionItem.needs_reinspection.is_(True)
@@ -563,7 +471,7 @@ def field_inspection_tasks(
             raise APIError(ErrorCode.SERVER_INTERNAL_ERROR, 500)
         next_cursor = encode_page_cursor(cursor_time, last.id)
     from app.services.completion_validation import defect_counts
-    from app.services.result_follow_ups import follow_up_counts
+    from app.services.result_deficiency_core import follow_up_counts
 
     defects = defect_counts(db, [task.id for task in items])
     improved = follow_up_counts(db, [task.id for task in items])
@@ -663,12 +571,16 @@ def complete(
     body: CompleteBody | None = None,
     db: Session = _db_dependency,
 ):
-    """完成 Task；依 IP-R06 拒絕仍待重新查核者。"""
-    task = _one_task(db, task_id)
+    """SHT-R50：完成與缺失建立同交易，鎖衝突重試時重新授權與取鎖。"""
     values = body.model_dump() if body is not None else {}
-    return _task_summary(
-        db, _call(complete_inspection_task, db, task, **values)
-    )
+
+    def finish():
+        task = _one_task(db, task_id)
+        return _task_summary(
+            db, _call(complete_inspection_task, db, task, **values)
+        )
+
+    return retry_sheet_write(db, finish)
 
 
 @router.get(
@@ -794,30 +706,6 @@ def patch_task(
             location_text=body.location_text,
         ),
     )
-
-
-@router.put(
-    "/inspection-tasks/{task_id}/items",
-    dependencies=[
-        Depends(require_login_access, scope="function"),
-        Depends(
-            _resource_permission("task", "inspection_task.manage"),
-            scope="function",
-        ),
-    ],
-)
-def put_task_items(
-    task_id: UUID, body: TaskItemsBody, db: Session = _db_dependency
-):
-    """依 IP-R20 重建 DRAFT Task 的項目與需求快照。"""
-    task = _one_task(db, task_id)
-    updated = _call(
-        update_draft_task_items,
-        db,
-        task,
-        item_ids=body.item_ids,
-    )
-    return _task_summary(db, updated)
 
 
 @router.get(

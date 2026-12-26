@@ -63,7 +63,8 @@ def test_results_reads_batch_points_and_measurements(db_session, make_client):
                 source_point_id=point_id,
                 snapshot_revision=snapshot.revision,
                 outcome="PASS",
-                recorded_by_snapshot=result.recorded_by_snapshot,
+                filled_by_snapshot=result.filled_by_snapshot,
+                judged_by_snapshot=result.filled_by_snapshot,
                 created_by=result.created_by,
                 updated_by=result.updated_by,
             )

@@ -169,5 +169,14 @@
   "proxy_entry": false,
   "allowed_actions": ["fill", "complete"],
   "row_version": 4,
-  "last_photo": null
+  "last_photo": null,
+  "suggested_assignee": {
+    "name_zh": "王小明",
+    "is_me": false,
+    "is_active": false
+  },
+  "started_by": {
+    "name_zh": "DEMO 開始者",
+    "is_me": true
+  }
 }

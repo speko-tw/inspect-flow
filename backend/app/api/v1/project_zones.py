@@ -25,10 +25,12 @@ from app.models import (
     ProjectZone,
     User,
 )
-from app.services.inspection_planning import (
+from app.services.planning_common import (
+    project_permissions_for,
+)
+from app.services.project_zones import (
     create_project_zone,
     delete_project_zone,
-    project_permissions_for,
     rename_project_zone,
 )
 

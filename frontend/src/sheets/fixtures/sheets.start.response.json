@@ -71,5 +71,9 @@
   ],
   "creation_group_id": "6c1f0e0a-0000-4000-8000-000000000385",
   "row_version": 4,
-  "created_at": "2026-12-21T02:05:00Z"
+  "created_at": "2026-12-21T02:05:00Z",
+  "started_by_user": {
+    "id": "00000000-0000-4000-8000-000000000701",
+    "name_zh": "DEMO 開始者"
+  }
 }
