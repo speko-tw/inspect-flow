@@ -647,7 +647,7 @@
 
 回應 `{"items": [Sheet…], "next_cursor": …}`。排序見 R81：`(有缺失待處理 desc, 狀態序, created_at asc, id asc)`，狀態序為 `PENDING`=1、`IN_PROGRESS`=2、`DRAFT`=2、`COMPLETED`=3；cursor 帶這組鍵。缺失待處理在 SQL 以 `EXISTS` 子查詢計算，並以 `(task_id)` 索引支援；資料量到數百張以上要量測，不合格才改冗餘計數欄（寫進 PR）。
 
-`GET …/inspection-task-stats`（同一組篩選參數，除 `view`、`sort`、`limit`、`cursor`）→ 每個維度的張數都「套用其他維度的篩選、排除自己」，且依呼叫者可見的單計算（R58）；`by_system` 同時提供清單組頭所需的 `done`（已完成且沒有未改善缺失）、`total`（非草稿非作廢）、`draft`（草稿，僅工程師以上）：
+`GET …/inspection-task-stats`（同一組篩選參數與 `view`，除 `sort`、`limit`、`cursor`）→ 每個維度的張數都「套用其他維度的篩選、排除自己」，且依呼叫者可見的單計算（R58）；`view`（狀態）也是一個維度：類型、系統、負責人的張數套用目前的 `view`，`by_view` 各狀態晶片的張數排除 `view` 自己，`total` 與組頭用的 `done`、`total`、`draft` 是整體進度，不隨 `view` 變動；`by_system` 同時提供清單組頭所需的 `done`（已完成且沒有未改善缺失）、`total`（非草稿非作廢）、`draft`（草稿，僅工程師以上）：
 
 ```json
 {
@@ -1323,6 +1323,7 @@
 
 ## 變更紀錄
 
+- 規格澄清（#1305，協調者判斷，非負責人裁定）：統計查詢新增 `view`，類型、系統、負責人的張數套用目前狀態（原本排除 `view`，選了狀態晶片後類型張數與清單對不上）；`by_view` 排除自己，組頭的完成進度不變。契約 schema、前端產生檔與假資料已同步，後端統計由 T14 實作。
 - 範圍變更（負責人指示，#1172）：概況摘要 `reports` 新增 `print_ready`，新稽核事件表補 `report.print_ready_marked`；定義在 `report-delivery` RPT-R46。依據：[負責人指示記錄](https://github.com/speko-tw/inspect-flow/issues/1172#issuecomment-8086530027)。
 - 規格澄清（#1302，協調者判斷，非負責人裁定）：同步完成缺項 409／格式 422、確認詞庫、停用檢查表具名 409、報告短交易例外、開單位置與專案共享鎖及 T12 保留有效重查選擇中與本規格相關的條文與驗收。
 

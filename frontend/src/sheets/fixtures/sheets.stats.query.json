@@ -7,5 +7,6 @@
   "batch_id": "6c1f0e0a-0000-4000-8000-000000000029",
   "zone_id": "6c1f0e0a-0000-4000-8000-000000000015",
   "q": "吊架",
-  "name_exact": "吊架"
+  "name_exact": "吊架",
+  "view": "DEFICIENCY_OPEN"
 }

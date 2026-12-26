@@ -99,6 +99,31 @@ export class SheetsApiError extends HttpError {
   }
 }
 
+/** 一般請求的時限；超過就中止，不讓確認框一直忙碌。 */
+export const SHEETS_REQUEST_TIMEOUT_MS = 30_000
+/** 含檔案的請求（照片）給久一點，手機網路差時仍要能被判定為逾時。 */
+export const SHEETS_UPLOAD_TIMEOUT_MS = 120_000
+
+/**
+ * 請求超過時限沒有回應。寫入類請求這時**不知道有沒有成功**，
+ * 畫面不能說成功也不能說失敗，只能請使用者重新載入核對。
+ * 不是 `SheetsApiError`（沒有 HTTP 狀態），呼叫端沿用「連線不穩、可重送」的處理。
+ */
+export class SheetsTimeoutError extends Error {
+  readonly method: string
+
+  constructor(method: string) {
+    super('Sheets request timed out')
+    this.name = 'SheetsTimeoutError'
+    this.method = method
+  }
+
+  /** 寫入類請求逾時：結果未知。 */
+  get uncertain(): boolean {
+    return this.method !== 'GET'
+  }
+}
+
 function isJsonPointer(path: string): boolean {
   if (path === '') return true
   return path.startsWith('/') && !/(?:~(?![01]))/.test(path)
@@ -203,32 +228,54 @@ export const httpTransport: Transport = async <K extends EndpointId>(
     body = JSON.stringify(args.body)
     headers['Content-Type'] = 'application/json'
   }
-  const response = await fetch(withBasePath(url), {
-    method: spec.method,
-    credentials: 'same-origin',
-    headers,
-    body,
-    signal: args.signal,
-  })
-  if (!response.ok) {
-    if (response.status === 401) {
-      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
-    }
-    throw await failure(response)
-  }
-  const replayed = response.headers.get('Idempotent-Replay') === 'true'
-  if (response.status === 204) {
-    return { status: 204, replayed, data: undefined } as CallResult<K>
-  }
-  let data: unknown
+  // 沒有回應就不能讓確認框永遠忙碌：逾時就中止請求，並明說「還不確定」。
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(
+    () => {
+      timedOut = true
+      controller.abort()
+    },
+    spec.multipart ? SHEETS_UPLOAD_TIMEOUT_MS : SHEETS_REQUEST_TIMEOUT_MS,
+  )
+  const relay = () => controller.abort(args.signal?.reason)
+  if (args.signal?.aborted) relay()
+  else args.signal?.addEventListener('abort', relay)
   try {
-    data = await response.json()
-  } catch {
-    // 成功狀態碼但本文不是 JSON：是伺服器回應異常，不是連不上。
-    throw new SheetsApiError(response.status)
+    const response = await fetch(withBasePath(url), {
+      method: spec.method,
+      credentials: 'same-origin',
+      headers,
+      body,
+      signal: controller.signal,
+    })
+    if (!response.ok) {
+      if (response.status === 401) {
+        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+      }
+      throw await failure(response)
+    }
+    const replayed = response.headers.get('Idempotent-Replay') === 'true'
+    if (response.status === 204) {
+      return { status: 204, replayed, data: undefined } as CallResult<K>
+    }
+    let data: unknown
+    try {
+      data = await response.json()
+    } catch (error) {
+      if (timedOut) throw error
+      // 成功狀態碼但本文不是 JSON：是伺服器回應異常，不是連不上。
+      throw new SheetsApiError(response.status)
+    }
+    if (CHECK_CONTRACT && spec.response) assertContract(spec.response, data)
+    return { status: response.status, replayed, data } as CallResult<K>
+  } catch (error) {
+    if (timedOut) throw new SheetsTimeoutError(spec.method)
+    throw error
+  } finally {
+    clearTimeout(timer)
+    args.signal?.removeEventListener('abort', relay)
   }
-  if (CHECK_CONTRACT && spec.response) assertContract(spec.response, data)
-  return { status: response.status, replayed, data } as CallResult<K>
 }
 
 let active: Transport = httpTransport

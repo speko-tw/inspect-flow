@@ -1011,6 +1011,9 @@ def test_list_query_rejects_values_the_spec_does_not_allow() -> None:
     stats = "/q/sheets.stats"
     assert client.get(stats, params={"limit": "10"}).status_code == 422
     assert client.get(stats, params={"cursor": "x"}).status_code == 422
+    # `view` 是統計的一個維度：合法值收、未知值拒。
+    assert client.get(stats, params={"view": "PENDING"}).status_code == 200
+    assert client.get(stats, params={"view": "NOPE"}).status_code == 422
 
 
 def _response_app() -> tuple[FastAPI, list[tuple[str, Path]]]:
