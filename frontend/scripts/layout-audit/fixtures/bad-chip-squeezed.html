@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <style>
+      body {
+        margin: 16px;
+        font: 16px/1.5 sans-serif;
+      }
+      /* 反例：晶片很寬，短名稱的標籤卻被固定成 40px 寬，擠成多行 */
+      .chip {
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        box-sizing: border-box;
+        width: 300px;
+        padding: 8px 16px;
+        border: 1px solid #7d8a9a;
+        border-radius: 12px;
+      }
+      .label {
+        flex: 0 1 40px;
+        overflow-wrap: anywhere;
+      }
+    </style>
+  </head>
+  <body>
+    <button class="chip" type="button">
+      <span aria-hidden="true">✓</span>
+      <span class="label" data-audit-name>示範位置一二</span>
+      <span>12</span>
+    </button>
+  </body>
+</html>

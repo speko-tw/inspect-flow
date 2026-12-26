@@ -343,6 +343,7 @@ export function AnswerScreen({
         aria-label="作答操作"
         className="field-result-actions"
         hidden={photoFlowActive}
+        desktopSticky
       >
         <Button
           aria-label="返回檢查項目清單"

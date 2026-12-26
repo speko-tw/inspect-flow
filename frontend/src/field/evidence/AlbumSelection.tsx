@@ -399,7 +399,7 @@ export function AlbumSelection({
         </Notice>
       )}
       {confirmation}
-      <BottomBar aria-label="相簿照片操作">
+      <BottomBar aria-label="相簿照片操作" desktopSticky>
         <Button
           type="button"
           disabled={busy || removing !== null || confirmingAbandon}

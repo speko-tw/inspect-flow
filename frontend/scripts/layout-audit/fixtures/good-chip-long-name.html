@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <style>
+      body {
+        margin: 16px;
+        font: 16px/1.5 sans-serif;
+      }
+      /* 對照：38 字位置名在晶片裡自然換成多行（標籤佔滿晶片扣掉 ✓ 與張數後的寬度） */
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        box-sizing: border-box;
+        max-width: 100%;
+        min-height: 44px;
+        padding: 8px 16px;
+        border: 1px solid #7d8a9a;
+        border-radius: 999px;
+        background: #fff;
+        text-align: start;
+      }
+      .label {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+    </style>
+  </head>
+  <body>
+    <button class="chip" type="button">
+      <span aria-hidden="true">✓</span>
+      <span class="label" data-audit-name
+        >冷卻水塔東側機房北牆第二層樓板下方吊掛式空調送風管保溫披覆防火</span
+      >
+      <span>12</span>
+    </button>
+  </body>
+</html>

@@ -1191,10 +1191,14 @@ describe('#1305 shared clarity rules', () => {
     )
   })
 
-  it('bottom bar is full-bleed on phones and sticky on desktop forms', () => {
+  it('bottom bar is full-bleed on phones and sticky on desktop only for forms', () => {
     expect(patterns).toContain('margin-inline: calc(50% - 50vw)')
     expect(patterns).toMatch(
-      /\.bottom-bar:not\(\[data-stacked\]\) \{[^}]*position: sticky[^}]*inset-block-end: 0[^}]*background: var\(--color-bg-surface\)/s,
+      /\.bottom-bar\[data-desktop-sticky\]:not\(\[data-stacked\]\) \{[^}]*position: sticky[^}]*inset-block-end: 0[^}]*background: var\(--color-bg-surface\)/s,
+    )
+    // 沒標 desktopSticky 的底列（檢視頁）電腦版不得有 sticky 規則。
+    expect(patterns).not.toMatch(
+      /\.bottom-bar:not\(\[data-stacked\]\) \{[^}]*position: sticky/s,
     )
   })
 
