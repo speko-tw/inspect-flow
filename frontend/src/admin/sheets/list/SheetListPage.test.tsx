@@ -1133,12 +1133,10 @@ describe('SheetListPage', () => {
     expect(chipCount('草稿')).toBe(countRows(allRows, '草稿'))
     expect(chipCount('待填')).toBe(countRows(allRows, '待填'))
     expect(chipCount('進行中')).toBe(countRows(allRows, '進行中'))
-    expect(chipCount('已查完缺失待處理')).toBe(
-      countRows(allRows, '已完成・缺失待處理'),
+    expect(chipCount('已查完，缺失待處理')).toBe(
+      countRows(allRows, '已查完，缺失待處理'),
     )
-    expect(chipCount('已完成')).toBe(
-      countRows(allRows, '已完成') - countRows(allRows, '已完成・缺失待處理'),
-    )
+    expect(chipCount('已完成')).toBe(countRows(allRows, '已完成'))
     expect(document.body.textContent).toContain(
       `共 ${allRows.length} 張，${countRows(allRows, '待填')} 張待填`,
     )
@@ -1154,8 +1152,7 @@ describe('SheetListPage', () => {
       const rows = [...section.querySelectorAll('tbody tr')]
       const heading = section.querySelector('h2')!.textContent!
       const draft = countRows(rows, '草稿')
-      const done =
-        countRows(rows, '已完成') - countRows(rows, '已完成・缺失待處理')
+      const done = countRows(rows, '已完成')
       expect(heading).toContain(`${done}/${rows.length - draft} 完成`)
       if (draft) expect(heading).toContain(`另有 ${draft} 張草稿`)
       else expect(heading).not.toContain('另有')

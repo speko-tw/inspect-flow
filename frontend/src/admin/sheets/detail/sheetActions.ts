@@ -1,3 +1,5 @@
+import { VOIDED_LABEL } from '../sheetFacts'
+
 /** 單頁動作與一致的確認用字。 */
 export type Action =
   | 'dispatch'
@@ -29,7 +31,7 @@ export const CONFIRM: Record<Action, string> = {
 export const DONE: Record<Action, string> = {
   dispatch: '已派出。現場人員會在「我的查驗單」看到。',
   assign: '已改派。',
-  cancel: '已作廢。不算進度、不進報告，紀錄還在。',
+  cancel: `${VOIDED_LABEL}。不算進度、不進報告，紀錄還在。`,
   delete: '已刪除查驗單。',
   restore: '已恢復。已重新計入進度。',
   correct_basics: '已更正。舊的值留在紀錄裡。',

@@ -1,14 +1,15 @@
 import type { SheetListQuery } from '../../../sheets'
+import { SHEET_STATUS_BADGES } from '../../../ui/statusBadge'
 import { TYPE_LABELS } from '../sheetFacts'
 
 export const VIEWS = [
   ['ALL', '全部'],
-  ['DRAFT', '草稿'],
-  ['PENDING', '待填'],
-  ['IN_PROGRESS', '進行中'],
-  ['DEFICIENCY_OPEN', '已查完缺失待處理'],
-  ['OVERDUE', '逾期'],
-  ['COMPLETED_CLEAN', '已完成'],
+  ['DRAFT', SHEET_STATUS_BADGES.DRAFT.label],
+  ['PENDING', SHEET_STATUS_BADGES.PENDING.label],
+  ['IN_PROGRESS', SHEET_STATUS_BADGES.IN_PROGRESS.label],
+  ['DEFICIENCY_OPEN', SHEET_STATUS_BADGES.DEFICIENCY_OPEN.label],
+  ['OVERDUE', SHEET_STATUS_BADGES.OVERDUE.label],
+  ['COMPLETED_CLEAN', SHEET_STATUS_BADGES.COMPLETED.label],
 ] as const
 export const FILTERS = [
   ['inspection_type', '類型'],

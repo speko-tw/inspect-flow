@@ -1,3 +1,4 @@
+import { useProjectLifecycleState } from './projectHome/ProjectSectionShell'
 import { useProjectOriginTracking } from './projectHome/projectOrigin'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
