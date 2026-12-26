@@ -45,12 +45,10 @@ export function canLoadAssignees(
  *
  * @param viewerPermissions undefined 代表 Admin 哨兵（不限制）。
  * @param writeDenied 寫入曾被後端以 403 拒絕，整頁切成唯讀。
- * @param _planArchived 舊呼叫介面的參數；計畫動作已撤回，固定不開放。
  */
 export function getPlanningPermissions(
   viewerPermissions: string[] | undefined,
   writeDenied: boolean,
-  _planArchived: boolean,
 ): PlanningPermissions {
   const canWrite = (code: string): boolean =>
     !writeDenied &&

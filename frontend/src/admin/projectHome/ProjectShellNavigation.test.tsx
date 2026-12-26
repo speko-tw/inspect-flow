@@ -157,11 +157,11 @@ it('手機也直接顯示頁籤，不收進抽屜；目前頁籤用 aria-current
   )
 })
 
-it('只有 inspection_task.read 時，查驗單頁籤連到過渡的計畫頁', () => {
+it('只有 inspection_task.read 時，查驗單頁籤連到查驗單清單', () => {
   open('/projects/project-1', ['inspection_task.read'])
   const nav = screen.getByRole('navigation', { name: '專案區段' })
   expect(within(nav).getByRole('link', { name: '查驗單' })).toHaveAttribute(
     'href',
-    '/projects/project-1/sheets/planning',
+    '/projects/project-1/sheets',
   )
 })

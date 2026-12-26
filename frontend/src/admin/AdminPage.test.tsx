@@ -2760,7 +2760,7 @@ describe('admin user and company pages', () => {
           primary_step: null,
           task_counts_visible: false,
           draft_tasks_missing_assignee: 0,
-          viewer_permission_codes: ['inspection_task.read'],
+          viewer_permission_codes: ['project.read', 'inspection_task.read'],
         })
       }
       if (url.includes('/inspection-items/item-1/tasks')) {

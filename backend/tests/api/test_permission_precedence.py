@@ -183,7 +183,7 @@ def test_every_task_endpoint_hides_inaccessible_drafts(perm_world, state):
         (method, path)
         for route, path, _ in _iter_business_routes(create_app())
         if "{task_id}" in path
-        for method in route.methods
+        for method in route.methods or set()
     }
     assert len(endpoints) >= 20
     for role in ["viewer", "inspector", "stranger", "all_projects_mgr"]:
@@ -216,7 +216,7 @@ def test_every_write_permission_matches_the_pinned_contract():
         custom.discard(None)
         if declaration and declaration.permission_code:
             custom.add(declaration.permission_code)
-        for method in route.methods:
+        for method in route.methods or set():
             key = method, path
             if key not in expected:
                 continue

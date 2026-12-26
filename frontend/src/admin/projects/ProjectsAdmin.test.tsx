@@ -418,7 +418,7 @@ function projectFetch({
             viewerPermissions ??
             (office
               ? ['project_member.manage', 'inspection_task.read']
-              : ['inspection_task.read']),
+              : ['project.read', 'inspection_task.read']),
         })
       }
       if (parsed.pathname === '/api/v1/projects' && method === 'GET') {

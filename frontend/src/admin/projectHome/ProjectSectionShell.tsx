@@ -221,12 +221,7 @@ export default function ProjectSectionShell({
                 }
               : undefined
           }
-          to={(section.id === 'sheets' &&
-          !viewerPermissions.includes('inspection_task.read') &&
-          viewerPermissions.includes('inspection_task.read')
-            ? ROUTES.projectPlanning
-            : section.route
-          ).path.replace(':projectId', projectId)}
+          to={section.route.path.replace(':projectId', projectId)}
         >
           {section.label}
         </Link>
