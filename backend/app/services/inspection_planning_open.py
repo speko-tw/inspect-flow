@@ -32,6 +32,7 @@ from app.schemas.inspection_sheet import QtyIn, WireDate
 from app.services.audit import record_audit_event
 from app.services.inspection_planning_snapshots import create_task_items
 from app.services.inspection_planning_tasks import _validate_assignee
+from app.services.inspection_sheet_systems import system_options
 from app.services.lock_rows import lock_rows
 from app.services.planning_common import (
     PlanningError,
@@ -113,14 +114,6 @@ def _system(
 ):
     """SHT-R05：同名沿用清單寫法，範本庫代碼優先。"""
     library = list(session.scalars(select(TemplateSystem)))
-    known = next(
-        (
-            row
-            for row in library
-            if row.name.strip().casefold() == name.casefold()
-        ),
-        None,
-    )
     if code is not None and any(
         row.code is not None
         and row.code.strip().casefold() == code.casefold()
@@ -131,32 +124,9 @@ def _system(
             "inspection_task.system_code_conflict",
             fields=[{"path": path, "code": "field.invalid"}],
         )
-    if known is not None:
-        return known.name.strip(), known.code or code
-    previous = session.scalars(
-        select(InspectionTask)
-        .where(InspectionTask.project_id == project_id)
-        .order_by(InspectionTask.created_at.desc(), InspectionTask.id.desc())
-    )
-    for row in previous:
-        if row.system_name.casefold() == name.casefold():
-            return row.system_name, row.system_code or code
-    sources = session.scalars(
-        select(ProjectInspectionItem).where(
-            ProjectInspectionItem.project_id == project_id,
-            ProjectInspectionItem.default_system_name.is_not(None),
-        )
-    )
-    for source in sources:
-        source_name = source.default_system_name
-        if (
-            source_name is not None
-            and source_name.strip().casefold() == name.casefold()
-        ):
-            return (
-                source_name.strip(),
-                source.default_system_code or code,
-            )
+    for option in system_options(session, project_id, include_drafts=True):
+        if option["name"].casefold() == name.casefold():
+            return option["name"], option["code"] or code
     return name, code
 
 

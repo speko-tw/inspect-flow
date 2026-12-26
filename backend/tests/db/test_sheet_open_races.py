@@ -172,6 +172,8 @@ def test_batch_reference_and_delete_have_no_orphans(
                     assert error.code == (
                         "inspection_batch.in_use"
                         if name == "delete"
+                        else "inspection_task.invalid_batch"
+                        if engine.dialect.name == "sqlite"
                         else "request.validation_failed"
                     )
                     return error.status_code

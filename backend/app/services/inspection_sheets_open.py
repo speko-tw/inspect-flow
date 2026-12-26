@@ -14,18 +14,17 @@ from app.models import (
     InspectionBatch,
     InspectionResult,
     InspectionTask,
-    ProjectInspectionItem,
     ProjectZone,
     ResultDeficiency,
     ResultDraft,
     TaskCorrection,
     TaskInspectionItem,
-    TemplateSystem,
     User,
 )
 from app.services.audit import record_audit_event
 from app.services.inspection_planning_open import _text
 from app.services.inspection_planning_tasks import _validate_assignee
+from app.services.inspection_sheet_systems import system_options
 from app.services.lock_rows import lock_rows
 from app.services.planning_common import (
     PlanningError,
@@ -164,53 +163,12 @@ def delete_batch(session: Session, project_id: UUID, batch_id: UUID) -> None:
 def list_systems(session: Session, project_id: UUID) -> list[dict]:
     """R05：同名合併；範本代碼優先，否則選專案最近使用的值。"""
     _require_permission(session, project_id, "project_inspection_item.read")
-    choices: dict[str, dict] = {}
-    # 檢查表的預設也算已使用；以更新時間及ID穩定決定最近一筆。
-    used = [
-        (
-            row.updated_at,
-            row.id,
-            row.default_system_name,
-            row.default_system_code,
-        )
-        for row in session.scalars(
-            select(ProjectInspectionItem).where(
-                ProjectInspectionItem.project_id == project_id,
-                ProjectInspectionItem.default_system_name.is_not(None),
-            )
-        )
-    ] + [
-        (row.created_at, row.id, row.system_name, row.system_code)
-        for row in session.scalars(_visible_tasks(session, project_id))
-    ]
-    for _, _, name, code in sorted(used, key=lambda row: (row[0], row[1])):
-        if name is not None:
-            choices[name.strip().casefold()] = {
-                "name": name.strip(),
-                "code": code,
-                "source": "PROJECT",
-            }
-    libraries: dict[str, TemplateSystem] = {}
-    for library in session.scalars(
-        select(TemplateSystem).order_by(TemplateSystem.id)
-    ):
-        key = library.name.strip().casefold()
-        current = libraries.get(key)
-        # 跨分類可同名；有代碼的範本優先，不能把第二個範本當專案使用。
-        if current is None or (current.code is None and library.code):
-            libraries[key] = library
-    for key, library in libraries.items():
-        previous = choices.get(key)
-        choices[key] = {
-            "name": library.name.strip(),
-            "code": library.code
-            if library.code is not None
-            else previous["code"]
-            if previous
-            else None,
-            "source": "BOTH" if previous else "LIBRARY",
-        }
-    return sorted(choices.values(), key=lambda row: row["name"].casefold())
+    return system_options(
+        session,
+        project_id,
+        include_drafts="inspection_task.create"
+        in project_permissions_for(session, project_id),
+    )
 
 
 def check_duplicates(

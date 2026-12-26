@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.db.clock import utc_now
 from app.models import AuditLog, InspectionTask, ProjectZone, ResultDraft
+from app.schemas.inspection_sheet import Sheet
 from tests.api.test_inspection_planning_api import _planning_world
 from tests.api.test_sheets_open_core import _request
 
@@ -217,7 +218,11 @@ def test_dispatch_atomic_validation_and_sheet_response(world, db_session):
     for sheet in response.json()["items"]:
         assert sheet["status"] == "PENDING" and sheet["row_version"] == 2
         assert sheet["dispatched_at"].endswith("Z")
-        assert set(sheet) == set(opened["items"][0]["sheet"])
+        assert set(sheet) == set(Sheet.model_fields)
+        assert set(sheet) == set(opened["items"][0]["sheet"]) | {
+            "started_by_user"
+        }
+        assert sheet["started_by_user"] is None
         events = db_session.scalars(
             select(AuditLog).where(AuditLog.task_id == UUID(sheet["id"]))
         ).all()

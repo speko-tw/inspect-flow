@@ -286,5 +286,41 @@
     "path": "/api/v1/projects/{project_id}/zones/{zone_id}",
     "permission_code": "project_zone.manage",
     "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-batches",
+    "permission_code": "inspection_task.manage",
+    "management": null
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+    "permission_code": "inspection_task.manage",
+    "management": null
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+    "permission_code": "inspection_task.manage",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-tasks:check-duplicates",
+    "permission_code": "inspection_task.create",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-tasks:dispatch-batch",
+    "permission_code": "inspection_task.dispatch",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-tasks:undo-batch",
+    "permission_code": "inspection_task.delete",
+    "management": null
   }
 ]

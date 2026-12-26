@@ -45,7 +45,7 @@ def test_retry_rolls_back_real_writes_and_reauthorizes(
         return guard(db, identity)
 
     def authorized(db, identity, code):
-        calls.append("authorize")
+        calls.append("authorize:" + code)
         return authorize(db, identity, code)
 
     monkeypatch.setattr(service, "require_project_writable", guarded)
@@ -79,7 +79,15 @@ def test_retry_rolls_back_real_writes_and_reauthorizes(
         assert call_operation(session, operation)["name"] == "DEMO retry"
         session.commit()
     assert len(attempts) == 3
-    assert calls == ["guard", "authorize"] * 3
+    assert (
+        calls
+        == [
+            "guard",
+            "authorize:inspection_task.manage",
+            "authorize:inspection_task.read",
+        ]
+        * 3
+    )
     assert session.scalar(
         select(func.count()).select_from(InspectionBatch)
     ) == (0 if exhausted else 1)
@@ -105,6 +113,7 @@ def test_deficiency_and_its_result_block_undo(session, operator, setup_open):
         source_point_id=uuid4(),
         snapshot_revision=1,
         outcome="FAIL",
+        comment="DEMO failure",
         severity="MINOR",
         filled_by_snapshot={},
         judged_by_snapshot={},

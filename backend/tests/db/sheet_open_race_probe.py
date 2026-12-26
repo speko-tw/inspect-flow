@@ -1,9 +1,16 @@
 """T8 競爭測試的實際 SQL 等待探針，不代替產品鎖入口。"""
 
+import re
 from threading import Event, local
 from time import monotonic
 
 from sqlalchemy import event, text
+
+
+def _normalized_sql(sql):
+    """DBAPI具名參數與PG伺服器位置參數只統一表示，不放寬查詢目標。"""
+    sql = re.sub(r"%\([^)]+\)s|%s|\$[0-9]*", "?", sql)
+    return " ".join(sql.split())
 
 
 class LockRace:
@@ -78,7 +85,9 @@ class LockRace:
                     observed is not None
                     and observed.wait_event_type == "Lock"
                     and self.trace["holder"] in observed.blockers
-                    and self.trace["sql"].startswith(observed.query)
+                    and _normalized_sql(self.trace["sql"]).startswith(
+                        _normalized_sql(observed.query)
+                    )
                 ):
                     print("DEMO PostgreSQL blocking PID verified")
                     return

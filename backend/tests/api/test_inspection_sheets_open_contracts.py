@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import delete, select
 
+from app.auth.dependencies import acting_as
 from app.db.clock import utc_now
 from app.models import (
     AuditLog,
@@ -310,7 +311,7 @@ def test_all_endpoint_access_and_nonmember_hiding(
 def test_every_write_rechecks_lifecycle_without_side_effects(
     world, db_session, state
 ):
-    """各寫入在合法body下仍拒絕唯讀專案，查重端點只讀不受限制。"""
+    """既有生命週期守門涵蓋所有POST，包含查重；GET仍可讀。"""
     opened, _, _ = _open(world)
     batch = (
         world["admin"]
@@ -327,7 +328,7 @@ def test_every_write_rechecks_lifecycle_without_side_effects(
     for method, path, body, write in _operations(world, batch, opened):
         kwargs = {"json": body} if body is not None else {}
         response = world["admin"].request(method, path, **kwargs)
-        mutates = write and not path.endswith(":check-duplicates")
+        mutates = write
         assert response.status_code == (409 if mutates else 200), response.text
         if mutates:
             assert (
@@ -430,13 +431,14 @@ def test_foreign_resources_and_invalid_transition_are_atomic(
     """有效外來UUID不可冒充本專案資源；一張非法派出整批不變。"""
     opened, _, _ = _open(world, 2)
     actor = world["admin_user"].id
-    foreign = create_project(
-        db_session,
-        project_code="DEMO-FOREIGN",
-        name="DEMO foreign",
-        client_name="示範公司",
-        site_location="DEMO",
-    )
+    with acting_as(world["admin_user"]):
+        foreign = create_project(
+            db_session,
+            project_code="DEMO-FOREIGN",
+            name="DEMO foreign",
+            client_name="示範公司",
+            site_location="DEMO",
+        )
     db_session.flush()
     audit = {"created_by": actor, "updated_by": actor}
     batch = InspectionBatch(

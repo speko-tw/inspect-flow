@@ -204,7 +204,7 @@ def test_every_task_endpoint_hides_inaccessible_drafts(perm_world, state):
 
 
 def test_every_write_permission_matches_the_pinned_contract():
-    """不得只改守門與期望一起取綠；權限碼須符合獨立固定的48路由清單。"""
+    """不得只改守門與期望一起取綠；權限碼須符合獨立固定的完整路由清單。"""
     expected = {(row["method"], row["path"]): row for row in _rows()}
     actual = {}
     for route, path, deps in _iter_business_routes(create_app()):
