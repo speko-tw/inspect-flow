@@ -11,7 +11,10 @@ from sqlalchemy.orm import Session
 from app.api import limits
 from app.api.errors import ErrorCode
 from app.api.sheet_transactions import retry_sheet_write
-from app.api.v1.inspection_planning_common import _resource_permission
+from app.api.v1.inspection_planning_common import (
+    _resource_permission,
+    _resource_permission_hint,
+)
 from app.auth.access import require_login_access
 from app.auth.dependencies import get_db
 from app.models import User
@@ -162,7 +165,15 @@ def get_drafts(task_id: UUID, db: Session = _db, user: User = _login):
     return list_drafts(db, user, task_id)
 
 
-@router.put("/inspection-tasks/{task_id}/result-drafts/{point_id}")
+@router.put(
+    "/inspection-tasks/{task_id}/result-drafts/{point_id}",
+    dependencies=[
+        Depends(
+            _resource_permission_hint("inspection_task.inspect"),
+            scope="function",
+        )
+    ],
+)
 def put_draft(
     task_id: UUID,
     point_id: UUID,
@@ -202,7 +213,14 @@ class DraftDeleteBody(BaseModel):
 
 
 @router.delete(
-    "/inspection-tasks/{task_id}/result-drafts/{point_id}", status_code=204
+    "/inspection-tasks/{task_id}/result-drafts/{point_id}",
+    status_code=204,
+    dependencies=[
+        Depends(
+            _resource_permission_hint("inspection_task.inspect"),
+            scope="function",
+        )
+    ],
 )
 def drop_draft(
     task_id: UUID,
@@ -234,7 +252,15 @@ def drop_draft(
         )
 
 
-@router.post("/inspection-tasks/{task_id}/results:bulk-na")
+@router.post(
+    "/inspection-tasks/{task_id}/results:bulk-na",
+    dependencies=[
+        Depends(
+            _resource_permission_hint("inspection_task.inspect"),
+            scope="function",
+        )
+    ],
+)
 def bulk_na(
     task_id: UUID,
     body: BulkNaBody,

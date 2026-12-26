@@ -205,3 +205,34 @@ def test_fill_write_retries_rollback_partial_attempt(
         assert db_session.scalar(select(ResultDraft)) is None
     if operation == "draft":
         assert len(db_session.scalars(select(ResultDraft)).all()) == 1
+
+
+@pytest.mark.parametrize(
+    "operation,expected",
+    [
+        ("draft", 404),
+        ("delete", 404),
+        ("bulk", 403),
+    ],
+)
+def test_fill_permission_precedes_readonly_project_state(
+    db_session, make_client, operation, expected
+):
+    """T7 整合：未具寫入權限者不能先取得生命週期錯誤。"""
+    world = result_world(db_session, make_client, count=1)
+    world["project"].lifecycle_state = "CLOSED"
+    db_session.commit()
+    path = world["base"] + f"/result-drafts/{world['points'][0]}"
+    method, suffix, body = {
+        "draft": ("PUT", path, {"expected_version": None, "comment": "DEMO"}),
+        "delete": ("DELETE", path, {"expected_version": None}),
+        "bulk": (
+            "POST",
+            world["base"] + "/results:bulk-na",
+            {"point_ids": world["points"]},
+        ),
+    }[operation]
+    denied = world["reader"].request(method, suffix, json=body)
+    assert denied.status_code == expected, denied.text
+    allowed = world["field"].request(method, suffix, json=body)
+    assert allowed.status_code == 409, allowed.text
