@@ -158,6 +158,8 @@ export function idempotent(
   if (!key) {
     return invalid('/Idempotency-Key', 'field.required')
   }
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(key))
+    return invalid('/Idempotency-Key')
   const scope = `${ctx.world.project.id}|${ctx.me().id}|${purpose}|${key}`
   const fingerprint = JSON.stringify([args.path, args.body])
   const known = ctx.world.idempotency.get(scope)
