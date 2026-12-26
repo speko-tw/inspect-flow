@@ -3,14 +3,19 @@ import { useId, type Ref } from 'react'
 import { TERMS } from '../../terms'
 import { RequiredMark } from '../../ui/Form'
 import type { Role } from './api'
-import RoleCapabilityBadge from './RoleCapabilityBadge'
 
-// ADM-R34：能力描述由 API 提供；適合誰以固定角色補上操作情境。
+// ADM-R34：用一句話說明固定角色的累進權限與適用情境。
 const ROLE_AUDIENCES = new Map([
-  ['viewer', '適合業主代表，只需要查看專案。'],
-  ['inspector', '適合現場人員，拍照、填寫查核結果。'],
-  ['engineer', `適合內業人員，${TERMS.open}、派出、產生報告。`],
-  ['manager', '適合專案經理，加入成員、核發報告、結案封存。'],
+  ['viewer', '查看專案進度與目前有效資料，適合業主代表。'],
+  ['inspector', '查看資料並執行查核、拍照與填寫結果，適合現場人員。'],
+  [
+    'engineer',
+    `查看資料、執行查核，並${TERMS.open}與派出任務、產生報告，適合內業人員。`,
+  ],
+  [
+    'manager',
+    `查看、查核、${TERMS.open}、派出任務與產生報告，並管理成員及專案，適合專案經理。`,
+  ],
 ])
 
 /**
@@ -66,9 +71,7 @@ export default function MemberRoleFields({
               </span>
             </label>
             <span className="member-role-description" id={descId}>
-              {role.description}{' '}
-              <RoleCapabilityBadge roleKey={role.role_key} />{' '}
-              {ROLE_AUDIENCES.get(role.role_key)}
+              {ROLE_AUDIENCES.get(role.role_key) ?? role.description}
             </span>
           </div>
         )

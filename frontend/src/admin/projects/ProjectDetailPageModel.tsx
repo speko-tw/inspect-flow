@@ -14,6 +14,7 @@ import { getUser } from '../api'
 import * as navigationGuard from '../../ui/navigation'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
 import { revealElement } from '../../ui/reveal'
+import { Notice } from '../../ui/Notice'
 import { ManagementApiError, managementErrorMessage } from '../api'
 
 import {
@@ -52,7 +53,6 @@ import {
   BATCH_REASON_TEXT,
   reasonFieldError,
   assignmentError,
-  revealMemberAlert,
 } from './ProjectDetailPageHelpers'
 /**
  * 專案成員區段：加入成員、修改角色、移出與批次指派（ADM-R20～
@@ -103,7 +103,6 @@ export function useProjectDetailPageModel({
     scope: Scope
     text: string
   } | null>(null)
-  const memberMessageRef = useRef<HTMLParagraphElement | null>(null)
   const [notice, setNotice] = useState('')
   const [rowNotice, setRowNotice] = useState<{
     userId: string
@@ -114,9 +113,7 @@ export function useProjectDetailPageModel({
     string | null
   >(null)
   const [batchRoleError, setBatchRoleError] = useState('')
-  const batchRoleErrorRef = useRef<HTMLParagraphElement | null>(null)
   const [batchRoleNotice, setBatchRoleNotice] = useState('')
-  const batchRoleNoticeRef = useRef<HTMLParagraphElement | null>(null)
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([])
   const [batchRoleId, setBatchRoleId] = useState('')
   const [batchConfirmManager, setBatchConfirmManager] = useState(false)
@@ -183,10 +180,6 @@ export function useProjectDetailPageModel({
   const editHeadingRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
-    if (message) revealMemberAlert(memberMessageRef.current)
-  }, [message])
-
-  useEffect(() => {
     if (
       mode !== 'list' ||
       !rowNotice ||
@@ -216,17 +209,6 @@ export function useProjectDetailPageModel({
     rolesRefreshing,
     rowNotice,
   ])
-
-  useEffect(() => {
-    if (batchRoleError) revealMemberAlert(batchRoleErrorRef.current)
-  }, [batchRoleError])
-
-  useEffect(() => {
-    if (!batchRoleNotice) return
-    // UDS-R18：成功會卸載批次列，結果接手消失的觸發鈕焦點。
-    revealElement(batchRoleNoticeRef.current)
-    batchRoleNoticeRef.current?.focus({ preventScroll: true })
-  }, [batchRoleNotice])
 
   const [removing, setRemoving] = useState<ProjectMember | null>(null)
 
@@ -635,9 +617,9 @@ export function useProjectDetailPageModel({
 
   const alertFor = (scope: Scope) =>
     message?.scope === scope ? (
-      <p ref={memberMessageRef} role="alert" tabIndex={-1}>
+      <Notice variant="error" requestKey={message}>
         {message.text}
-      </p>
+      </Notice>
     ) : null
 
   const projectInfo =
@@ -696,9 +678,7 @@ export function useProjectDetailPageModel({
     memberRows,
     highlightedMemberId,
     batchRoleError,
-    batchRoleErrorRef,
     batchRoleNotice,
-    batchRoleNoticeRef,
     selectedMemberIds,
     setSelectedMemberIds,
     batchRoleId,

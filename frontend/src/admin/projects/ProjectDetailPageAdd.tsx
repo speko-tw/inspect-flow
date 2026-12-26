@@ -63,7 +63,10 @@ export function renderMemberAdd(model: ProjectDetailPageModel) {
     >
       <div>
         <label>
-          <span>搜尋成員</span>
+          <span>
+            搜尋成員
+            <RequiredMark />
+          </span>
           <input
             onChange={(event) => candidateSearch.setQuery(event.target.value)}
             // 在搜尋框按 Enter 是要搜尋，不是送出加入成員表單。
@@ -75,17 +78,17 @@ export function renderMemberAdd(model: ProjectDetailPageModel) {
             value={candidateSearch.query}
           />
         </label>
-        <p className="field-hint">
-          {candidateSearch.status === 'loading'
-            ? '搜尋中…'
-            : candidateSearch.tooShort
-              ? '輸入至少 2 個字後顯示符合的人員。'
+        {(candidateSearch.status === 'loading' ||
+          (candidateSearch.status === 'ready' && candidates.length === 0) ||
+          candidateSearch.hasMore) && (
+          <p className="field-hint">
+            {candidateSearch.status === 'loading'
+              ? '搜尋中…'
               : candidateSearch.status === 'ready' && candidates.length === 0
                 ? '沒有符合的成員。'
-                : candidateSearch.hasMore
-                  ? CANDIDATE_TRUNCATED_HINT
-                  : ''}
-        </p>
+                : CANDIDATE_TRUNCATED_HINT}
+          </p>
+        )}
         {candidateSearch.status === 'failed' && (
           <div className="member-load-error">
             <Notice variant="error">
@@ -96,16 +99,17 @@ export function renderMemberAdd(model: ProjectDetailPageModel) {
             </button>
           </div>
         )}
-        {isAdmin ? (
-          <p className="field-hint">
-            要加入新的人，請先到
-            <Link to="/accounts">{ACCOUNT_LABEL}</Link>新增人員。
-          </p>
-        ) : (
-          <p className="field-hint">
-            可加入尚未參與這個專案的成員；需要新增人員請洽系統管理員。
-          </p>
-        )}
+        <p className="field-hint">
+          {candidateSearch.tooShort && '輸入至少 2 個字後顯示符合的人員。'}{' '}
+          {isAdmin ? (
+            <>
+              要加入新的人，請先到
+              <Link to="/accounts">{ACCOUNT_LABEL}</Link>新增人員。
+            </>
+          ) : (
+            '可加入尚未參與這個專案的成員；需要新增人員請洽系統管理員。'
+          )}
+        </p>
       </div>
       <div>
         <label>

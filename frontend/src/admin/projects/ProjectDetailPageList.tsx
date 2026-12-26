@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 
-import { EmptyState, DataTable, IconButton } from '../../components'
+import { EmptyState, DataTable } from '../../components'
 
 import { renderMemberRemoval } from './ProjectDetailPageRemove'
 import { Notice } from '../../ui/Notice'
@@ -36,9 +36,7 @@ export function renderMemberList(model: ProjectDetailPageModel) {
     memberRows,
     highlightedMemberId,
     batchRoleError,
-    batchRoleErrorRef,
     batchRoleNotice,
-    batchRoleNoticeRef,
     selectedMemberIds,
     setSelectedMemberIds,
     batchRoleId,
@@ -65,14 +63,9 @@ export function renderMemberList(model: ProjectDetailPageModel) {
         {canManage && !isAdmin && '專案經理之間不能互相調整或移除。'}
       </p>
       {batchRoleNotice && (
-        <p
-          ref={batchRoleNoticeRef}
-          className="notice-success"
-          role="status"
-          tabIndex={-1}
-        >
+        <Notice variant="success" focusResult requestKey={batchRoleNotice}>
           {batchRoleNotice}
-        </p>
+        </Notice>
       )}
       {membersState.status === 'ready' &&
         members.length > 0 &&
@@ -130,9 +123,9 @@ export function renderMemberList(model: ProjectDetailPageModel) {
               </p>
             )}
             {batchRoleError && (
-              <p ref={batchRoleErrorRef} role="alert" tabIndex={-1}>
+              <Notice variant="error" requestKey={batchRoleError}>
                 {batchRoleError}
-              </p>
+              </Notice>
             )}
           </section>
         )}
@@ -293,7 +286,9 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                           member.role_name,
                         )}
                       </span>{' '}
-                      <RoleCapabilityBadge roleKey={member.role_id} />
+                      {member.role_id === 'viewer' && (
+                        <RoleCapabilityBadge roleKey={member.role_id} />
+                      )}
                     </>
                   )}
                 </p>
@@ -309,8 +304,16 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                     render: (member: ProjectMember) =>
                       isDeletedMember(member) ? null : (
                         <>
-                          {canManage && (
-                            <div className="member-card-actions">
+                          {canManage && member.user_id !== currentUser.id && (
+                            <div
+                              className="member-card-actions"
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'flex-end',
+                                alignItems: 'center',
+                                gap: 8,
+                              }}
+                            >
                               {!isAdmin &&
                                 member.role_id === 'manager' &&
                                 member.user_id !== currentUser.id && (
@@ -320,6 +323,12 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                                 )}
                               <Link
                                 className="btn btn-text"
+                                style={{
+                                  minHeight: 44,
+                                  height: 44,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                }}
                                 aria-label={memberEditLabel(member)}
                                 aria-describedby={
                                   member.user_id === currentUser.id
@@ -371,9 +380,16 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                               >
                                 修改角色
                               </Link>
-                              <IconButton
+                              <button
+                                className="btn btn-text member-remove-action"
+                                style={{
+                                  minHeight: 44,
+                                  height: 44,
+                                  width: 'auto',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                }}
                                 aria-label={memberRemoveLabel(member)}
-                                className="member-remove-action"
                                 title={memberRemoveLabel(member)}
                                 disabled={
                                   (!isAdmin &&
@@ -405,7 +421,8 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                                   <path d="M4 6h16M9 6V3h6v3" />
                                   <path d="m6 6 1 15h10l1-15M10 10v7m4-7v7" />
                                 </svg>
-                              </IconButton>
+                                <span>移出</span>
+                              </button>
                             </div>
                           )}
 

@@ -687,13 +687,12 @@ describe('成員治理（#1081）', () => {
       expect(document.body).not.toHaveTextContent('0988123456')
       const manages = ['manager', 'admin'].includes(identity)
       const ownRow = screen.getByText('鄧安娜').closest('tr')!
-      expect(
-        within(ownRow).getByText(
-          identity === 'viewer' || identity === 'admin'
-            ? '只能查看'
-            : '可執行查核',
-        ),
-      ).toHaveClass('badge')
+      if (identity === 'viewer' || identity === 'admin') {
+        expect(within(ownRow).getByText('只能查看')).toHaveClass('badge')
+      } else {
+        expect(within(ownRow).queryByText('只能查看')).toBeNull()
+        expect(within(ownRow).queryByText('可執行查核')).toBeNull()
+      }
       expect(!!screen.queryByRole('link', { name: '加入成員' })).toBe(manages)
       expect(
         !!screen.queryByRole('button', {

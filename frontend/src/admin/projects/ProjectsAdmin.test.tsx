@@ -2879,18 +2879,12 @@ describe('admin project members', () => {
     await openMemberAddForm()
 
     expect(screen.getByLabelText('專案查核人員')).toHaveAccessibleDescription(
-      '執行查核（拍照、填結果、更正）。 可執行查核 ' +
-        '適合現場人員，拍照、填寫查核結果。',
+      '查看資料並執行查核、拍照與填寫結果，適合現場人員。',
     )
     expect(screen.getByLabelText('專案工程師')).toHaveAccessibleDescription(
-      '編修檢查表與位置、派出查驗單。 可執行查核 ' +
-        '適合內業人員，開查驗單、派出、產生報告。',
+      '查看資料、執行查核，並開查驗單與派出任務、產生報告，適合內業人員。',
     )
-    const capabilityBadges = screen.getAllByText('可執行查核')
-    expect(capabilityBadges).toHaveLength(2)
-    capabilityBadges.forEach((badge) =>
-      expect(badge).toHaveClass('badge', 'badge-info'),
-    )
+    expect(screen.queryAllByText('可執行查核')).toHaveLength(0)
     expect(document.body.textContent).not.toMatch(/inspection_|project_/)
   })
 
@@ -3042,9 +3036,12 @@ describe('admin project members', () => {
     await pickMember(bob.id)
     fireEvent.click(within(addForm()).getByLabelText('專案查核人員'))
     const rolesGate = holdRequests(fetchMock, 'GET', /\/assignable-roles/)
-    fireEvent.click(
-      within(addForm()).getByRole('button', { name: '加入成員' }),
-    )
+    // 等提交造成的導覽 commit；角色重查仍由 gate 保持未完成。
+    await act(async () => {
+      fireEvent.click(
+        within(addForm()).getByRole('button', { name: '加入成員' }),
+      )
+    })
 
     expect(await screen.findByRole('link', { name: '林鮑伯' })).toBeVisible()
     expect(calls(fetchMock, 'GET', /\/assignable-roles/)).toHaveLength(2)
@@ -3063,7 +3060,7 @@ describe('admin project members', () => {
     expect(scroll.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
   })
 
-  it('disables role editing on the current user row with an explanation', async () => {
+  it('hides role editing on the current user row with an explanation', async () => {
     const selfUser = {
       ...adminUser,
       id: anna.id,
@@ -3075,24 +3072,17 @@ describe('admin project members', () => {
     renderAt('/projects/project-1/members', selfUser)
     await screen.findByText('不能修改自己的角色或把自己移出專案。')
 
-    const link = screen.getByRole('link', {
-      name: /修改「鄧安娜.*」的角色/,
-    })
-    expect(link).toHaveAttribute('aria-disabled', 'true')
-    expect(link).toHaveAttribute('tabindex', '-1')
+    expect(
+      screen.queryByRole('link', { name: /修改「鄧安娜.*」的角色/ }),
+    ).toBeNull()
     const checkbox = screen.getByRole('checkbox', {
       name: /選取.*鄧安娜.*批次角色操作/,
     })
     expect(checkbox.closest('label')).toHaveTextContent(/^選取以批次修改角色$/)
     const warning = screen.getByText('不能修改自己的角色或把自己移出專案。')
-    expect(screen.getByRole('button', { name: /移出專案/ })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /移出專案/ })).toBeNull()
     expect(warning).toHaveClass('field-hint')
-    expect(warning.parentElement).not.toBe(link.parentElement)
     expect(warning).toHaveAttribute('id', `self-role-warning-${selfMember.id}`)
-    expect(link).toHaveAttribute(
-      'aria-describedby',
-      `self-role-warning-${selfMember.id}`,
-    )
   })
 
   it('blocks a member without roles, shows the error by the field, and keeps the chosen person', async () => {
@@ -3361,6 +3351,12 @@ describe('admin project members', () => {
     const confirm = screen.getByRole('group', { name: '移出確認' })
     expectCancelThenDanger(confirm, ['取消', '確認移出'])
     expect(confirm).toHaveTextContent('嗎？移出後這個人在本專案的角色')
+    expect(confirm).toHaveTextContent(
+      '名下若有未完成的查驗單，移出後要改派給別人。',
+    )
+    expect(
+      within(confirm).getByRole('button', { name: '確認移出' }),
+    ).toBeEnabled()
     // ConfirmBox 的初始焦點由 effect 設定，等待它完成後再檢查。
     await waitFor(() =>
       expect(
@@ -3647,8 +3643,7 @@ describe('project members for an office user (not admin, #481)', () => {
     expect(calls(fetchMock, 'GET', /\/assignable-roles/)).toHaveLength(1)
     // 角色說明由後端的白話描述提供，不顯示代碼（#449）。
     expect(screen.getByLabelText('專案查核人員')).toHaveAccessibleDescription(
-      '執行查核（拍照、填結果、更正）。 可執行查核 ' +
-        '適合現場人員，拍照、填寫查核結果。',
+      '查看資料並執行查核、拍照與填寫結果，適合現場人員。',
     )
   })
 
@@ -3686,7 +3681,7 @@ describe('project members for an office user (not admin, #481)', () => {
     const box = await screen.findByLabelText('搜尋成員')
     fireEvent.change(box, { target: { value: '林' } })
     expect(
-      await screen.findByText('輸入至少 2 個字後顯示符合的人員。'),
+      await screen.findByText(/^輸入至少 2 個字後顯示符合的人員。/),
     ).toBeVisible()
     expect(calls(fetchMock, 'GET', /\/member-candidates/)).toHaveLength(0)
 

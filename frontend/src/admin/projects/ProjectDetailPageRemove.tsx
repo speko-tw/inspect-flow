@@ -39,6 +39,7 @@ export function renderMemberRemoval(
           '不影響他在其他專案的角色。'}
       </p>
       <p>移出後他就看不到這個專案；他做過的紀錄會保留。</p>
+      <p>名下若有未完成的查驗單，移出後要改派給別人。</p>
       {isAdmin && member.role_id === 'manager' && (
         <div>
           <label htmlFor="member-remove-reason">
