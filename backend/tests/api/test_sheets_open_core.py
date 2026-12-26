@@ -127,10 +127,28 @@ def test_opening_type_overrides_checklist_default(db_session, make_client):
     )
     assert opened.status_code == 201, opened.text
     sheet = opened.json()["items"][0]["sheet"]
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from app.models import InspectionTask, TaskInspectionItem
+
+    stored = db_session.get(InspectionTask, UUID(sheet["id"]))
+    assert stored is not None
+    assert stored.inspection_type == "TEST"
+    assert stored.system_name == "DEMO"
+    association = db_session.scalar(
+        select(TaskInspectionItem.project_inspection_item_id).where(
+            TaskInspectionItem.task_id == stored.id
+        )
+    )
+    assert association == checklist.id
     detail = world["admin"].get(f"/api/v1/inspection-tasks/{sheet['id']}")
     assert detail.status_code == 200, detail.text
-    assert detail.json()["inspection_type"] == "TEST"
-    assert detail.json()["items"][0]["id"] == str(checklist.id)
+    assert (
+        detail.json()["items"][0]["current_snapshot"]["title"]
+        == checklist.title
+    )
     db_session.refresh(checklist)
     assert checklist.inspection_type == "BUILD"
 
@@ -142,6 +160,8 @@ def test_checklist_and_type_cannot_be_replaced_by_patch(
     db_session, make_client, field
 ):
     """SHT-AC02：原草稿替換項目動作撤回，單的表與類型不可修改。"""
+    from app.api.errors import ErrorCode
+
     world = _planning_world(db_session, make_client)
     opened = world["admin"].post(
         f"/api/v1/projects/{world['project'].id}"
@@ -156,7 +176,10 @@ def test_checklist_and_type_cannot_be_replaced_by_patch(
     assert before.status_code == 200, before.text
     changed = world["admin"].patch(path, json={field: "DEMO replacement"})
     assert changed.status_code == 422, changed.text
-    assert {error["path"] for error in changed.json()["error"]["fields"]} == {
-        f"/{field}"
+    assert changed.json() == {
+        "error": {
+            "code": ErrorCode.REQUEST_VALIDATION_FAILED.value,
+            "fields": [{"path": "", "code": "field.invalid"}],
+        }
     }
     assert world["admin"].get(path).json() == before.json()
