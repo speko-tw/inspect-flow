@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import {
   BottomBar,
   Button,
   Card,
+  ChipFilter,
   Field,
   Input,
   SegmentedFilter,
@@ -17,6 +18,7 @@ import {
 } from '../../../ui/navigation'
 import { useProjectLifecycleState } from '../../projectHome/ProjectSectionShell'
 import { canOpenSheet } from '../../projectHome/permissions'
+import { PickTemplate } from '../open/InlineChoices'
 import { SelectField } from '../open/OpenFields'
 import { OpenResult } from '../open/OpenResult'
 import {
@@ -39,6 +41,7 @@ import {
   isFilled,
   sheetsOf,
   toOpenRows,
+  sharedZoneIds,
   validateMany,
   withTrailingBlank,
   type ManyRow,
@@ -52,9 +55,11 @@ type Snapshot = { shared: OpenForm; rows: ManyRow[] }
 /** SHT-R34～R36、AC20、AC21：一次開多張。 */
 export default function OpenManyPage({
   viewerPermissions,
+  canApplyTemplates = false,
   userId = '',
 }: {
   viewerPermissions: string[]
+  canApplyTemplates?: boolean
   userId?: string
 }) {
   const { projectId = '' } = useParams()
@@ -66,7 +71,14 @@ export default function OpenManyPage({
       </Notice>
     )
   }
-  return <OpenManyForm key={projectId} projectId={projectId} userId={userId} />
+  return (
+    <OpenManyForm
+      key={projectId}
+      projectId={projectId}
+      canApplyTemplates={canApplyTemplates}
+      userId={userId}
+    />
+  )
 }
 
 function initialRows(): ManyRow[] {
@@ -78,9 +90,11 @@ function initialRows(): ManyRow[] {
 
 function OpenManyForm({
   projectId,
+  canApplyTemplates,
   userId,
 }: {
   projectId: string
+  canApplyTemplates: boolean
   userId: string
 }) {
   const navigate = useNavigate()
@@ -98,12 +112,15 @@ function OpenManyForm({
   const root = useRef<HTMLDivElement>(null)
   const restored = useRef(false)
   const [undone, setUndone] = useState(false)
+  const [dialog, setDialog] = useState<'template' | null>(null)
+  const [sharedZonesOpen, setSharedZonesOpen] = useState(false)
 
   const back = `/projects/${projectId}/sheets`
   const filled = useMemo(() => rows.filter(isFilled), [rows])
-  const total = filled.reduce((sum, row) => sum + sheetsOf(row), 0)
+  const total = filled.reduce((sum, row) => sum + sheetsOf(shared, row), 0)
+  // 「種」＝不同的分項名稱（忽略大小寫與空白）。
   const kinds = new Set(
-    filled.map((row) => row.checklist_id ?? shared.checklist_id),
+    filled.map((row) => row.name.trim().toLowerCase().replace(/\s+/g, '')),
   ).size
   const dirty = data.dirty || filled.length > 0
   const guard = useUnsavedNavigationGuard(dirty && !result && !data.loading)
@@ -232,7 +249,7 @@ function OpenManyForm({
     <div className={styles.page} ref={root}>
       <div className={styles.header}>
         <BackLink to={back}>{BUTTON_COPY.backTo('查驗單清單')}</BackLink>
-        <h2 className={styles.title}>一次開多張</h2>
+        <h2 className={styles.title}>開查驗單</h2>
         <SegmentedFilter
           label="開單方式"
           value="many"
@@ -325,6 +342,29 @@ function OpenManyForm({
                     </option>
                   ))}
               </SelectField>
+              <div className={styles.cell}>
+                <span className={styles.cellLabel}>
+                  位置
+                  {shared.inspection_type === 'BUILD'
+                    ? '（必填）'
+                    : '（共用）'}
+                </span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  aria-expanded={sharedZonesOpen}
+                  aria-controls="many-shared-zones"
+                  className={styles.zoneButton}
+                  onClick={() => setSharedZonesOpen((value) => !value)}
+                >
+                  {sharedZoneIds(shared)
+                    .map(
+                      (id) => data.zones.find((zone) => zone.id === id)?.name,
+                    )
+                    .filter(Boolean)
+                    .join('、') || '選位置（列內可另選）'}
+                </Button>
+              </div>
               {shared.inspection_type === 'INTAKE' && (
                 <Field id="many-arrival_date" label="進場日（選填）">
                   <Input
@@ -362,6 +402,53 @@ function OpenManyForm({
                   </option>
                 ))}
               </SelectField>
+            </div>
+            {sharedZonesOpen && (
+              <div id="many-shared-zones" className={styles.expand}>
+                <ChipFilter
+                  label="共用位置"
+                  mode="multi"
+                  wrap
+                  options={[...data.zones]
+                    .sort(
+                      (a, b) =>
+                        (a.floor ?? '').localeCompare(
+                          b.floor ?? '',
+                          'zh-Hant',
+                          {
+                            numeric: true,
+                          },
+                        ) || a.name.localeCompare(b.name, 'zh-Hant'),
+                    )
+                    .map((zone) => ({ value: zone.id, label: zone.name }))}
+                  values={sharedZoneIds(shared)}
+                  onChange={(ids) =>
+                    changeShared({
+                      locations: ids.map((zone_id) => ({ zone_id })),
+                    })
+                  }
+                />
+                <p className="field-hint">
+                  列內沒另選位置的，就用這裡的位置。
+                </p>
+              </div>
+            )}
+            <div className={styles.checklistActions}>
+              {canApplyTemplates && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setDialog('template')}
+                >
+                  從檢查表範本挑一份
+                </Button>
+              )}
+              <Link
+                className="btn btn-secondary"
+                to={`/projects/${projectId}/checklists/new`}
+              >
+                自己建立新的檢查表
+              </Link>
             </div>
             <label className={styles.compactCheck}>
               <input
@@ -437,6 +524,25 @@ function OpenManyForm({
         />
       )}
       <UnsavedLeaveBox guard={guard} />
+      {dialog === 'template' && (
+        <PickTemplate
+          key={shared.inspection_type}
+          projectId={projectId}
+          type={shared.inspection_type}
+          onCancel={() => setDialog(null)}
+          onAdded={(items, id) => {
+            data.setChecklists(items)
+            setEnterOtherSystem(false)
+            setShared((previous) =>
+              selectChecklist(
+                previous,
+                items.find((item) => item.id === id),
+              ),
+            )
+            setDialog(null)
+          }}
+        />
+      )}
     </div>
   )
 }

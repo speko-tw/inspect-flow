@@ -136,9 +136,21 @@ function OpenSheetRoute({
 }
 
 /** 一次開多張：同樣需要目前登入者，暫存的未確認送出才只給同一個人。 */
-function OpenManyRoute({ permissions }: { permissions: string[] }) {
+function OpenManyRoute({
+  permissions,
+  canApplyTemplates,
+}: {
+  permissions: string[]
+  canApplyTemplates: boolean
+}) {
   const { user } = useCurrentUser()
-  return <OpenManyPage viewerPermissions={permissions} userId={user.id} />
+  return (
+    <OpenManyPage
+      viewerPermissions={permissions}
+      canApplyTemplates={canApplyTemplates}
+      userId={user.id}
+    />
+  )
 }
 
 function ProjectTemplatesRoute() {
@@ -333,9 +345,12 @@ const PROJECT_ROUTES = (
     <Route
       element={
         <ProjectSectionPage section="sheets">
-          {(permissions) => (
+          {(permissions, canApplyTemplates) => (
             <AdminRouteSuspense>
-              <OpenManyRoute permissions={permissions} />
+              <OpenManyRoute
+                permissions={permissions}
+                canApplyTemplates={canApplyTemplates}
+              />
             </AdminRouteSuspense>
           )}
         </ProjectSectionPage>

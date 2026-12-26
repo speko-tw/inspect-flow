@@ -46,6 +46,7 @@ async function open() {
           <ProjectLifecycleContext.Provider value="ACTIVE">
             <OpenManyPage
               viewerPermissions={['inspection_task.create']}
+              canApplyTemplates
               userId="user-1"
             />
           </ProjectLifecycleContext.Provider>
@@ -56,7 +57,7 @@ async function open() {
     { initialEntries: [`/projects/${pid}/sheets/new/many`] },
   )
   const view = render(<RouterProvider router={router} />)
-  await screen.findByRole('heading', { name: '一次開多張' })
+  await screen.findByRole('heading', { name: '開查驗單' })
   await screen.findByLabelText('第 1 列 分項名稱')
   return { user: userEvent.setup(), router, ...view }
 }
@@ -70,7 +71,9 @@ describe('一次開多張（T25 第一版）', () => {
     expect(screen.getAllByLabelText(/列 分項名稱/)).toHaveLength(3)
     await user.type(screen.getByLabelText('第 3 列 分項名稱'), 'DEMO 避震器')
     expect(screen.getAllByLabelText(/列 分項名稱/)).toHaveLength(4)
-    expect(screen.getByText(/將建立 1 張（1 種）/)).toBeVisible()
+    expect(screen.getAllByText(/將建立 1 張（1 種）/).length).toBeGreaterThan(
+      0,
+    )
   })
 
   it('一列選兩個位置＝兩張；兩列共三張，全部建立並派出後顯示結果', async () => {
@@ -86,7 +89,7 @@ describe('一次開多張（T25 第一版）', () => {
     await user.click(chip(zones[0].name))
     await user.click(chip(zones[1].name))
     await user.type(screen.getByLabelText('第 2 列 分項名稱'), 'DEMO 乙')
-    expect(screen.getByText(/將建立 3 張/)).toBeVisible()
+    expect(screen.getAllByText(/將建立 3 張/).length).toBeGreaterThan(0)
     const before = controls.world().sheets.length
     await user.click(screen.getByRole('button', { name: '全部建立並派出' }))
     const region = await screen.findByRole('region', { name: '開單結果' })
@@ -127,5 +130,107 @@ describe('一次開多張（T25 第一版）', () => {
     expect(await screen.findByText(/有 2 列要補/)).toBeVisible()
     expect(screen.getByLabelText('第 1 列 分項名稱')).toHaveValue('DEMO 甲')
     expect(controls.world().sheets.length).toBe(before)
+  })
+
+  it('共用位置：列內沒另選就沿用，列內另選以列為準', async () => {
+    const { user } = await open()
+    const zones = controls.world().zones.filter((z) => z.is_active)
+    await user.click(
+      screen.getByRole('button', { name: /選位置（列內可另選）/ }),
+    )
+    await user.click(chip(zones[0].name))
+    await user.click(chip(zones[1].name))
+    // 先收起共用位置選單，再開第 2 列自己的位置選單（避免同名晶片重複）。
+    await user.click(
+      screen.getByRole('button', {
+        name: /選位置|跨區|\d+F|B\d|工地/,
+        expanded: true,
+      }),
+    )
+    await user.type(screen.getByLabelText('第 1 列 分項名稱'), 'DEMO 甲')
+    await user.type(screen.getByLabelText('第 2 列 分項名稱'), 'DEMO 乙')
+    // 兩列各沿用 2 個共用位置＝4 張。
+    // 種＝不同的分項名稱（兩列＝2 種），張數依位置計。
+    expect(screen.getAllByText(/將建立 4 張（2 種）/).length).toBeGreaterThan(
+      0,
+    )
+    // 第 2 列自己另選 1 個位置＝1 張，合計 3 張。
+    await user.click(screen.getAllByRole('button', { name: /沿用：/ })[1])
+    await user.click(
+      screen.getByRole('button', { name: `${zones[2].name}`, hidden: true }),
+    )
+    expect(screen.getAllByText(/將建立 3 張（2 種）/).length).toBeGreaterThan(
+      0,
+    )
+  })
+
+  it('刪除一列可復原；其他設定沿用時有一行摘要', async () => {
+    const { user } = await open()
+    await user.type(screen.getByLabelText('第 1 列 分項名稱'), 'DEMO 甲')
+    await user.type(screen.getByLabelText('第 2 列 分項名稱'), 'DEMO 乙')
+    expect(
+      screen.getAllByText(/派給：沿用.*檢查表：沿用/).length,
+    ).toBeGreaterThan(0)
+    await user.click(screen.getByRole('button', { name: '刪除第 2 列' }))
+    expect(await screen.findByText(/已刪除第 2 張/)).toBeVisible()
+    expect(screen.queryByDisplayValue('DEMO 乙')).toBeNull()
+    await user.click(screen.getByRole('button', { name: '復原' }))
+    expect(screen.getByDisplayValue('DEMO 乙')).toBeVisible()
+  })
+
+  it('種＝不同的分項名稱：4 個名稱各兩個共用位置＝8 張（4 種），上下兩處同一個數字', async () => {
+    const { user } = await open()
+    const zones = controls.world().zones.filter((z) => z.is_active)
+    await user.click(
+      screen.getByRole('button', { name: /選位置（列內可另選）/ }),
+    )
+    await user.click(chip(zones[0].name))
+    await user.click(chip(zones[1].name))
+    for (const [index, name] of ['甲', '乙', '丙', '丁'].entries()) {
+      // 填滿最後一列會再長出一列空白，所以逐列輸入。
+      await user.type(
+        screen.getByLabelText(`第 ${index + 1} 列 分項名稱`),
+        `DEMO ${name}`,
+      )
+    }
+    // 上方說明與底部列同一個數字。
+    expect(screen.getByText(/將建立 8 張（4 種）/)).toBeVisible()
+    // 底部列的文字被拆成多個節點（數字加單位不斷行），改比對整句文字內容。
+    expect(document.querySelector('.bottom-bar-note')?.textContent).toMatch(
+      /將建立 8 張查驗單（4 種）/,
+    )
+  })
+
+  it('進料沿用多個共用位置時，每個位置各填進貨數量', async () => {
+    const { user } = await open()
+    const zones = controls.world().zones.filter((z) => z.is_active)
+    const person = controls.world().people.find((p) => p.role !== 'viewer')!
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: '派給' }),
+      person.id,
+    )
+    await user.click(
+      screen.getByRole('button', { name: /選位置（列內可另選）/ }),
+    )
+    await user.click(chip(zones[0].name))
+    await user.click(chip(zones[1].name))
+    await user.type(screen.getByLabelText('第 1 列 分項名稱'), 'DEMO 甲')
+    await user.type(
+      screen.getByLabelText(`第 1 列 進貨數量（${zones[0].name}）`),
+      '5',
+    )
+    await user.type(
+      screen.getByLabelText(`第 1 列 進貨數量（${zones[1].name}）`),
+      '7',
+    )
+    await user.type(screen.getByLabelText('第 1 列 單位'), '組')
+    const before = controls.world().sheets.length
+    await user.click(screen.getByRole('button', { name: '全部建立並派出' }))
+    await screen.findByRole('region', { name: '開單結果' })
+    const made = controls.world().sheets.slice(before)
+    expect(made.map((sheet) => sheet.intake?.received_qty).sort()).toEqual([
+      '5',
+      '7',
+    ])
   })
 })

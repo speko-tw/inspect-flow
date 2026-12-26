@@ -14,10 +14,15 @@ export type ManyRow = {
   tag: string
   assignee_id: string | null
   checklist_id: string | null
-  received_qty: string
+  /** 進貨數量，依位置分開（鍵：位置 id；沒有位置時用 NO_ZONE）。 */
+  qty: Record<string, string>
   received_qty_unit: string
   /** 位置選單是否在該列下方展開。 */
   open: boolean
+  /** 手機：填好並離開後收成一行；點一下展開。電腦不收合。 */
+  collapsed: boolean
+  /** 手機：「其他設定」（派給、檢查表、批次）是否展開。 */
+  more: boolean
 }
 
 let counter = 0
@@ -30,9 +35,11 @@ export function blankRow(): ManyRow {
     tag: '',
     assignee_id: null,
     checklist_id: null,
-    received_qty: '',
+    qty: {},
     received_qty_unit: '',
     open: false,
+    collapsed: false,
+    more: false,
   }
 }
 
@@ -44,7 +51,7 @@ export function isFilled(row: ManyRow): boolean {
     row.tag.trim() ||
     row.assignee_id ||
     row.checklist_id ||
-    row.received_qty.trim() ||
+    Object.values(row.qty).some((value) => value.trim()) ||
     row.received_qty_unit.trim(),
   )
 }
@@ -55,9 +62,30 @@ export function withTrailingBlank(rows: ManyRow[]): ManyRow[] {
   return last && !isFilled(last) ? rows : [...rows, blankRow()]
 }
 
-/** 每列張數：沒選位置算 1 張（施工另行驗證必選）。 */
-export function sheetsOf(row: ManyRow): number {
-  return Math.max(1, row.zone_ids.length)
+/** 共用位置：列內沒另選時沿用。 */
+export function sharedZoneIds(shared: OpenForm): string[] {
+  return shared.locations
+    .map((location) => location.zone_id)
+    .filter((id): id is string => Boolean(id))
+}
+
+/** 沒有位置時的數量鍵。 */
+export const NO_ZONE = '_'
+
+/** 實際要開的位置清單；沒有位置時是 [null]（開一張沒有位置的單）。 */
+export function zoneList(shared: OpenForm, row: ManyRow): (string | null)[] {
+  const zones = effectiveZones(shared, row)
+  return zones.length ? zones : [null]
+}
+
+/** 這一列實際要開的位置：列內另選以列為準，否則沿用共用位置。 */
+export function effectiveZones(shared: OpenForm, row: ManyRow): string[] {
+  return row.zone_ids.length ? row.zone_ids : sharedZoneIds(shared)
+}
+
+/** 每列張數：沒有位置算 1 張（施工另行驗證必選）。 */
+export function sheetsOf(shared: OpenForm, row: ManyRow): number {
+  return Math.max(1, effectiveZones(shared, row).length)
 }
 
 /** 把共用設定與一列合成單張表單，沿用單張開單的轉換與驗證。 */
@@ -71,10 +99,10 @@ export function rowForm(shared: OpenForm, row: ManyRow): OpenForm {
     batch_id: !intake && row.tag ? row.tag : null,
     delivery_no: intake ? row.tag.trim() || null : null,
     received_qty_unit: intake ? row.received_qty_unit : null,
-    locations: row.zone_ids.map((zone_id, index) => ({
+    locations: zoneList(shared, row).map((zone_id) => ({
       zone_id,
       // 一列只有一個位置時，數量跟著那個位置。
-      received_qty: intake && index === 0 ? row.received_qty : undefined,
+      received_qty: intake ? (row.qty[zone_id ?? NO_ZONE] ?? '') : undefined,
     })),
   }
 }
@@ -105,12 +133,9 @@ export function validateMany(
     delete problems.system
     if (!row.checklist_id) delete problems.checklist_id
     if (!row.assignee_id && shared.assignee_id) delete problems.assignee_id
-    if (row.zone_ids.length > 1 && row.received_qty.trim()) {
-      problems['qty-0'] = '一列有多個位置時不能填數量，請拆成多列。'
-    }
     if (Object.keys(problems).length) result.rows[row.id] = problems
   }
-  const sheets = filled.reduce((sum, row) => sum + sheetsOf(row), 0)
+  const sheets = filled.reduce((sum, row) => sum + sheetsOf(shared, row), 0)
   if (sheets > MAX_SHEETS) {
     result.shared.rows = `一次最多 ${MAX_SHEETS} 張，目前 ${sheets} 張，請減少。`
   }
