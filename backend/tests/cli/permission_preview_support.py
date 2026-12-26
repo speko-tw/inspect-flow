@@ -16,13 +16,13 @@ from app.models import (
     ProjectMember,
     ProjectMemberRole,
     Role,
-    RolePermission,
     User,
     UserModuleDelegation,
     UserModulePermission,
     UserPassword,
 )
 from tests.db.conftest import create_root_user_with_company
+from tests.fixtures.upgrade.seeder import Seeder
 from tests.permission_conversion_fixtures import (
     LEGACY_ROLE_CODES,
     SEED_EMAIL,
@@ -48,8 +48,15 @@ def seed_legacy(engine: Engine, *, include_variants: bool = False) -> None:
         role = Role(name="專案工程師", **audit)
         session.add_all([project, role])
         session.flush()
+        # 此處代表已存在的舊列；不能透過現行 ORM 新建已撤回的授權碼。
+        legacy = Seeder(session.connection())
         for code in LEGACY_ROLE_CODES[role.name]:
-            session.add(RolePermission(role_id=role.id, code=code))
+            legacy.add(
+                "role_permissions",
+                f"{role.id}:{code}",
+                role_id=role.id,
+                code=code,
+            )
         member = ProjectMember(
             project_id=project.id, user_id=actor.id, role=None, **audit
         )
@@ -88,7 +95,7 @@ def seed_legacy(engine: Engine, *, include_variants: bool = False) -> None:
             )
         )
         if include_variants:
-            _seed_variants(session, actor, project, role)
+            _seed_variants(session, actor, project, role, legacy)
         session.commit()
 
 
@@ -97,6 +104,7 @@ def _seed_variants(
     actor: User,
     project: Project,
     engineer: Role,
+    legacy: Seeder,
 ) -> None:
     """隔離旗標與角色組合，讓兩種 DB 都能抓出載入欄位錯接。"""
     audit = {"created_by": actor.id, "updated_by": actor.id}
@@ -106,9 +114,13 @@ def _seed_variants(
         session.add(role)
         session.flush()
         codes = LEGACY_ROLE_CODES.get(name, frozenset({"project.read"}))
-        session.add_all(
-            [RolePermission(role_id=role.id, code=code) for code in codes]
-        )
+        for code in codes:
+            legacy.add(
+                "role_permissions",
+                f"{role.id}:{code}",
+                role_id=role.id,
+                code=code,
+            )
         roles[name] = role
     session.add(
         Project(
