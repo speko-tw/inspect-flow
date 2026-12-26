@@ -45,7 +45,6 @@ import ProjectCreatePage from './projects/ProjectCreatePage'
 import ProjectsPage from './projects/ProjectsPage'
 import ProjectSectionPage from './projectHome/ProjectSectionPage'
 import { WorkflowSummaryProvider } from './projectHome/WorkflowSummaryProvider'
-import { projectItemApi, projectItemCreateApi } from './projectItems/api'
 import { listMyProjects } from './projects/api'
 import MyProjectsPage from './projects/MyProjectsPage'
 import TemporaryPassword from './TemporaryPassword'
@@ -61,11 +60,8 @@ const SuggestionRoutes = lazy(
 const ProjectTemplatesPage = lazy(
   () => import('./projects/ProjectTemplatesPage'),
 )
-const ProjectItemCreatePage = lazy(
-  () => import('./projectItems/ProjectItemCreatePage'),
-)
-const ProjectItemChangePage = lazy(
-  () => import('./projectItems/ProjectItemChangePage'),
+const ChecklistEditorPage = lazy(
+  () => import('./checklists/editor/ChecklistEditorPage'),
 )
 const DashboardPage = lazy(() => import('./dashboard/DashboardPage'))
 const DashboardTaskPage = lazy(() => import('./dashboard/DashboardTaskPage'))
@@ -328,10 +324,7 @@ const PROJECT_ROUTES = (
         <ProjectSectionPage section="checklists">
           {(viewerPermissions) => (
             <AdminRouteSuspense>
-              <ProjectItemCreatePage
-                api={projectItemCreateApi}
-                viewerPermissions={viewerPermissions}
-              />
+              <ChecklistEditorPage viewerPermissions={viewerPermissions} />
             </AdminRouteSuspense>
           )}
         </ProjectSectionPage>
@@ -341,9 +334,11 @@ const PROJECT_ROUTES = (
     <Route
       element={
         <ProjectSectionPage section="checklists">
-          <AdminRouteSuspense>
-            <ProjectItemChangePage api={projectItemApi} />
-          </AdminRouteSuspense>
+          {(viewerPermissions) => (
+            <AdminRouteSuspense>
+              <ChecklistEditorPage viewerPermissions={viewerPermissions} />
+            </AdminRouteSuspense>
+          )}
         </ProjectSectionPage>
       }
       path={nestedRoutePath(ROUTES.projectItemChange, ROUTES.adminShell)}

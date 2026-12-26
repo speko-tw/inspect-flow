@@ -139,6 +139,8 @@ export function PointGrid({
   onBlurValidate,
   onFocusError,
 }: PointGridProps) {
+  const itemTerm = sheetFormat ? '檢查項目' : '項次'
+  const pointTerm = sheetFormat ? '檢查項目' : '查核項次'
   const [savedMode] = useState<GridMode | null>(() => readGridMode())
   const [preferredMode, setPreferredMode] = useState<GridMode>(
     savedMode ?? (matchesTableMode() ? 'table' : 'strip'),
@@ -374,7 +376,7 @@ export function PointGrid({
       next.push(createBlankPointRow())
     }
     onRowsChange(next)
-    setPasteNotice(`已加入 ${pastedRows.length} 個項次`)
+    setPasteNotice(`已加入 ${pastedRows.length} 個${itemTerm}`)
     setPasteNoticeKey((key) => key + 1)
     setVisibleStripRowIds(
       (current) => new Set([...current, ...pastedRows.map((row) => row.id)]),
@@ -488,7 +490,7 @@ export function PointGrid({
     >
       <div className="point-grid__heading">
         <div className="point-grid__title">
-          <h2>{sheetFormat ? '檢查項目' : '查核項次'}</h2>
+          <h2>{sheetFormat ? '檢查項目' : pointTerm}</h2>
           <span className="point-grid__count" aria-live="polite">
             已填 {count}／{MAX_INSPECTION_POINTS}
           </span>
@@ -559,8 +561,8 @@ export function PointGrid({
         </button>
         {atLimit && (
           <p className="point-grid__limit-hint" id={LIMIT_HINT_ID}>
-            已達 {MAX_INSPECTION_POINTS} 個項次上限，無法再新增、貼上或複製；
-            請移除不需要的項次。
+            已達 {MAX_INSPECTION_POINTS} 個{itemTerm}
+            上限，無法再新增、貼上或複製； 請移除不需要的{itemTerm}。
           </p>
         )}
       </div>
@@ -581,7 +583,9 @@ export function PointGrid({
         >
           <strong>
             {errors['item:rows']
-              ? '還不能建立'
+              ? sheetFormat
+                ? '還不能儲存'
+                : '還不能建立'
               : `有 ${errorCount} 個欄位需要修正`}
           </strong>
           <ul>
@@ -614,10 +618,10 @@ export function PointGrid({
                     }}
                   >
                     {globalRowsError
-                      ? '查核項次'
+                      ? pointTerm
                       : rowIndex >= 0
                         ? `第 ${rowIndex + 1} 項・${fieldLabel}`
-                        : '查核項次'}
+                        : pointTerm}
                     ：{message}
                   </button>
                 </li>

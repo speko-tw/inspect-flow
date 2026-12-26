@@ -86,7 +86,11 @@ function PointRowViewBase({
   actions,
   onBlurValidate,
 }: PointRowViewProps) {
-  const accessibleRow = tail ? '新項次' : `第 ${index + 1} 項`
+  const accessibleRow = tail
+    ? sheetFormat
+      ? '新檢查項目'
+      : '新項次'
+    : `第 ${index + 1} 項`
   const fields = POINT_COLUMNS.map((column) => {
     const label =
       sheetFormat && column.key === 'title' ? '檢查項目' : column.label
