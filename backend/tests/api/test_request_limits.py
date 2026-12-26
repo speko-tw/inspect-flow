@@ -6,7 +6,10 @@ from uuid import uuid4
 import pytest
 
 from app.api import limits
-from tests.api.test_inspection_planning_api import _planning_world
+from tests.api.test_inspection_planning_api import (
+    _create_sheet,
+    _planning_world,
+)
 from tests.api.test_template_library import (  # noqa: F401
     _template,
     _tree,
@@ -175,25 +178,13 @@ def test_template_system_put_and_names_reject_oversized_values(
 @pytest.fixture
 def planning(db_session, make_client):
     world = _planning_world(db_session, make_client)
-    admin = world["admin"]
-    project_id = world["project"].id
-    plan = admin.post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "Plan"},
-    ).json()
-    task = admin.post(
-        f"/api/v1/inspection-plans/{plan['id']}/tasks",
-        json={"name": "限制測試任務", "item_ids": [str(world["item"].id)]},
-    ).json()
-    world["plan"] = plan
-    world["task"] = task
+    world["task"] = _create_sheet(world, "限制測試任務")
     return world
 
 
 def test_planning_bodies_reject_oversized_fields(planning):
     admin = planning["admin"]
     project_id = planning["project"].id
-    plan_id = planning["plan"]["id"]
     task_id = planning["task"]["id"]
     item_url = (
         f"/api/v1/projects/{project_id}/inspection-items/{planning['item'].id}"
@@ -201,43 +192,52 @@ def test_planning_bodies_reject_oversized_fields(planning):
     long_name = "n" * (limits.PLANNING_NAME_MAX + 1)
     long_location = "l" * (limits.LOCATION_TEXT_MAX + 1)
     long_text = "x" * (limits.LONG_TEXT_MAX + 1)
+
+    def create_sheet(*, name="限制測試任務", **fields):
+        return admin.post(
+            f"/api/v1/projects/{project_id}/inspection-tasks:create-batch",
+            json={
+                "mode": "DRAFT",
+                "rows": [
+                    {
+                        "name": name,
+                        "inspection_type": "TEST",
+                        "system": {"name": "DEMO"},
+                        "checklist_id": str(planning["item"].id),
+                        "locations": [{"zone_id": None}],
+                        **fields,
+                    }
+                ],
+            },
+            headers={"Idempotency-Key": str(uuid4())},
+        )
+
     requests = {
-        "plan name": admin.post(
-            f"/api/v1/projects/{project_id}/inspection-plans",
-            json={"name": long_name},
-        ),
-        "plan rename": admin.patch(
-            f"/api/v1/inspection-plans/{plan_id}", json={"name": long_name}
-        ),
         "zone name": admin.post(
             f"/api/v1/projects/{project_id}/zones", json={"name": long_name}
         ),
-        "task create name": admin.post(
-            f"/api/v1/inspection-plans/{plan_id}/tasks",
-            json={
-                "name": long_name,
-                "item_ids": [str(planning["item"].id)],
-            },
-        ),
+        "task create name": create_sheet(name=long_name),
         "task rename name": admin.patch(
             f"/api/v1/inspection-tasks/{task_id}",
             json={"name": long_name},
         ),
-        "task item ids": admin.post(
-            f"/api/v1/inspection-plans/{plan_id}/tasks",
+        "task locations": admin.post(
+            f"/api/v1/projects/{project_id}/inspection-tasks:create-batch",
             json={
-                "name": "限制測試任務",
-                "item_ids": [str(uuid4())] * (limits.ITEM_IDS_MAX + 1),
+                "mode": "DRAFT",
+                "rows": [
+                    {
+                        "name": "限制測試任務",
+                        "inspection_type": "TEST",
+                        "system": {"name": "DEMO"},
+                        "checklist_id": str(planning["item"].id),
+                        "locations": [{"zone_id": None} for _ in range(51)],
+                    }
+                ],
             },
+            headers={"Idempotency-Key": str(uuid4())},
         ),
-        "task location": admin.post(
-            f"/api/v1/inspection-plans/{plan_id}/tasks",
-            json={
-                "name": "限制測試任務",
-                "item_ids": [str(planning["item"].id)],
-                "location_text": long_location,
-            },
-        ),
+        "task location": create_sheet(location_text=long_location),
         "task location patch": admin.patch(
             f"/api/v1/inspection-tasks/{task_id}",
             json={"zone_id": None, "location_text": long_location},
@@ -262,6 +262,9 @@ def test_planning_bodies_reject_oversized_fields(planning):
             },
         ),
     }
+    assert requests["task location"].json()["error"]["fields"] == [
+        {"path": "/rows/0/location_text", "code": "field.too_long"}
+    ]
     for name, response in requests.items():
         assert response.status_code == 422, (name, response.text)
         _assert_validation(response)
@@ -273,27 +276,9 @@ def test_domain_limit_errors_keep_their_codes_below_the_transport_cap(
     admin = planning["admin"]
     project_id = planning["project"].id
 
-    plan = admin.post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "x" * 129},
-    )
-    assert plan.status_code == 422
-    assert plan.json()["error"]["code"] == "inspection_plan.invalid_name"
     task_url = f"/api/v1/inspection-tasks/{planning['task']['id']}"
-    create_url = f"/api/v1/inspection-plans/{planning['plan']['id']}/tasks"
     # 512 字元是請求上限的邊界：通過傳輸層，仍由 128 字元業務上限擋下。
     for invalid_name in ("   ", "x" * 129, "x" * limits.PLANNING_NAME_MAX):
-        created = admin.post(
-            create_url,
-            json={
-                "name": invalid_name,
-                "item_ids": [str(planning["item"].id)],
-            },
-        )
-        assert created.status_code == 422
-        assert created.json()["error"]["code"] == (
-            "inspection_task.invalid_name"
-        )
         renamed = admin.patch(task_url, json={"name": invalid_name})
         assert renamed.status_code == 422
         assert renamed.json()["error"]["code"] == (

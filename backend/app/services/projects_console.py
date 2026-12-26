@@ -14,7 +14,6 @@ from app.api.errors import APIError, ErrorCode
 from app.api.pagination import ilike_contains
 from app.db.clock import utc_now
 from app.models import (
-    InspectionPlan,
     InspectionResult,
     InspectionTask,
     Project,
@@ -22,10 +21,10 @@ from app.models import (
     User,
 )
 from app.services.account_status import effectively_active_user_clause
-from app.services.overdue_plans import (
+from app.services.overdue_sheets import (
     overdue_deadline_filter,
     taipei_today,
-    unfinished_plan_filters,
+    unfinished_sheet_filters,
 )
 from app.services.permissions import (
     active_project_managers_statement,
@@ -34,12 +33,9 @@ from app.services.permissions import (
 
 
 def _project_totals():
-    """單案一列；先分別彙總以免多個經理、計畫和任務互相倍增。"""
+    """單案一列；先分別彙總以免多個經理和任務互相倍增。"""
     task = InspectionTask
-    plan = InspectionPlan
-    active = and_(
-        Project.lifecycle_state != "ARCHIVED", plan.is_archived.is_(False)
-    )
+    active = and_(Project.lifecycle_state != "ARCHIVED")
     cutoff = utc_now() - timedelta(days=7)
     stalled = or_(
         and_(task.status == "PENDING", task.dispatched_at <= cutoff),
@@ -71,30 +67,26 @@ def _project_totals():
             func.count(
                 case(
                     (
-                        active
-                        & plan.status.not_in(("COMPLETED", "CANCELLED"))
-                        & (task.status == "DRAFT"),
+                        active & (task.status == "DRAFT"),
                         1,
                     )
                 )
             ).label("draft_count"),
         )
-        .join(plan, plan.id == task.plan_id)
         .join(Project, Project.id == task.project_id)
         .group_by(task.project_id)
         .subquery()
     )
-    empty_plan = ~select(task.id).where(task.plan_id == plan.id).exists()
-    plans = (
+    overdue = (
         select(
-            plan.project_id,
-            func.count(
-                case((overdue_deadline_filter(taipei_today(utc_now())), 1))
-            ).label("overdue_count"),
-            func.count(case((empty_plan, 1))).label("empty_plan_count"),
+            task.project_id,
+            func.count().label("overdue_count"),
         )
-        .where(*unfinished_plan_filters())
-        .group_by(plan.project_id)
+        .where(
+            *unfinished_sheet_filters(),
+            overdue_deadline_filter(taipei_today(utc_now())),
+        )
+        .group_by(task.project_id)
         .subquery()
     )
     manager_rows = active_project_managers_statement().subquery()
@@ -158,17 +150,16 @@ def _project_totals():
                     "stalled_count",
                 )
             ),
-            func.coalesce(plans.c.overdue_count, 0).label("overdue_count"),
-            (
-                func.coalesce(counts.c.draft_count, 0)
-                + func.coalesce(plans.c.empty_plan_count, 0)
-            ).label("undispatched_count"),
+            func.coalesce(overdue.c.overdue_count, 0).label("overdue_count"),
+            (func.coalesce(counts.c.draft_count, 0)).label(
+                "undispatched_count"
+            ),
             func.coalesce(managers.c.manager_count, 0).label("manager_count"),
             func.coalesce(members.c.member_count, 0).label("member_count"),
         )
         .outerjoin(activity, activity.c.project_id == Project.id)
         .outerjoin(counts, counts.c.project_id == Project.id)
-        .outerjoin(plans, plans.c.project_id == Project.id)
+        .outerjoin(overdue, overdue.c.project_id == Project.id)
         .outerjoin(managers, managers.c.project_id == Project.id)
         .outerjoin(members, members.c.project_id == Project.id)
     ).subquery()
@@ -489,19 +480,15 @@ def _managers(session, scoped, sort, query, cursor, limit, context):
 def _people(session, scoped, sort, query, cursor, limit, context):
     from sqlalchemy import String, cast
 
-    task, plan = InspectionTask, InspectionPlan
-    current = and_(
-        scoped.c.lifecycle_state != "ARCHIVED", plan.is_archived.is_(False)
-    )
+    task = InspectionTask
+    current = and_(scoped.c.lifecycle_state != "ARCHIVED")
     cutoff = utc_now() - timedelta(days=7)
     stalled = or_(
         and_(task.status == "PENDING", task.dispatched_at <= cutoff),
         and_(task.status == "IN_PROGRESS", task.started_at <= cutoff),
     )
     overdue = and_(
-        current,
-        task.status.in_(("PENDING", "IN_PROGRESS")),
-        plan.status.not_in(("COMPLETED", "CANCELLED")),
+        *unfinished_sheet_filters(),
         overdue_deadline_filter(taipei_today(utc_now())),
     )
     pieces = []
@@ -565,7 +552,6 @@ def _people(session, scoped, sort, query, cursor, limit, context):
                     else_=0,
                 ).label("recent_completed_count"),
             )
-            .join(plan, plan.id == task.plan_id)
             .join(scoped, scoped.c.project_id == task.project_id)
             .where(
                 attribution.is_not(None),

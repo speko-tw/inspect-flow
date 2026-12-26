@@ -17,7 +17,6 @@ from sqlalchemy import event, select
 from app.models import (
     Evidence,
     EvidenceVariant,
-    InspectionPlan,
     InspectionTask,
     TaskInspectionItem,
     TaskSnapshotPoint,
@@ -41,7 +40,7 @@ def _office_world(db_session, make_client, monkeypatch, tmp_path, size=None):
     # T5 真稽核要求正式環境必備的系統操作者，直接服務測試也要初始化。
     make_system_admin(world["admin_user"])
     db_session.commit()
-    plan_id, task_id = _dispatched_field_task(
+    _, task_id = _dispatched_field_task(
         world,
         "內業照片",
         world["field_user"].id,
@@ -79,7 +78,6 @@ def _office_world(db_session, make_client, monkeypatch, tmp_path, size=None):
             f"{photo_id}/office-version",
             "photo_id": photo_id,
             "task_id": UUID(task_id),
-            "plan_id": UUID(plan_id),
             "image": image,
             "root": root,
             "initial": response.json(),
@@ -318,27 +316,35 @@ def test_task_plan_and_photo_lock_precedence(
 ):
     world = _office_world(db_session, make_client, monkeypatch, tmp_path)
     task = db_session.get(InspectionTask, world["task_id"])
-    plan = db_session.get(InspectionPlan, world["plan_id"])
-    assert task is not None and plan is not None
-    task.status = status
-    task.cancelled_from_status = (
-        "IN_PROGRESS" if status == "CANCELLED" else None
-    )
-    task.cancellation_reason = "暫停" if status == "CANCELLED" else None
+    project = world["project"]
+    assert task is not None
+    with db_session.no_autoflush:
+        task.status = status
+        task.cancelled_from_status = (
+            "IN_PROGRESS" if status == "CANCELLED" else None
+        )
+        task.cancellation_reason = "暫停" if status == "CANCELLED" else None
+        task.cancelled_at = task.created_at if status == "CANCELLED" else None
+        task.cancelled_by = task.updated_by if status == "CANCELLED" else None
     db_session.commit()
     response = world["admin"].put(world["url"], json={})
     assert response.status_code == (200 if status == "COMPLETED" else 409)
     if status != "COMPLETED":
         assert response.json()["error"]["code"] == "evidence.task_locked"
-    plan.is_archived = True
+    project.lifecycle_state = "ARCHIVED"
+    project.archived_at = task.created_at
     db_session.commit()
     response = world["admin"].put(world["url"], content="not json")
     assert response.status_code == 409
-    assert response.json()["error"]["code"] == "inspection_plan.archived"
-    task.status = "IN_PROGRESS"
-    task.cancelled_from_status = None
-    task.cancellation_reason = None
-    plan.is_archived = False
+    assert response.json()["error"]["code"] == "project.archived"
+    with db_session.no_autoflush:
+        task.status = "IN_PROGRESS"
+        task.cancelled_from_status = None
+        task.cancellation_reason = None
+        task.cancelled_at = None
+        task.cancelled_by = None
+        project.lifecycle_state = "ACTIVE"
+        project.archived_at = None
     db_session.commit()
     photo = db_session.get(Evidence, world["photo_id"])
     assert photo is not None
@@ -495,19 +501,41 @@ def test_maintenance_preserves_inputs_skips_locks_and_is_repeatable(
     assert all(row["rule"]["font_version"] for row in recorded)
     photo = db_session.get(Evidence, world["photo_id"])
     task = db_session.get(InspectionTask, world["task_id"])
-    plan = db_session.get(InspectionPlan, world["plan_id"])
-    assert photo is not None and task is not None and plan is not None
+    project = world["project"]
+    assert photo is not None and task is not None
     for locked in ("voided", "deleted", "report", "cancelled", "archived"):
-        photo.voided_at = photo.created_at if locked == "voided" else None
-        photo.void_reason = "STANDARD_CHANGED" if locked == "voided" else None
-        photo.deleted_at = photo.created_at if locked == "deleted" else None
-        photo.deleted_by = photo.created_by if locked == "deleted" else None
-        task.status = "CANCELLED" if locked == "cancelled" else "IN_PROGRESS"
-        task.cancelled_from_status = (
-            "IN_PROGRESS" if locked == "cancelled" else None
-        )
-        task.cancellation_reason = "暫停" if locked == "cancelled" else None
-        plan.is_archived = locked == "archived"
+        with db_session.no_autoflush:
+            photo.voided_at = photo.created_at if locked == "voided" else None
+            photo.void_reason = (
+                "STANDARD_CHANGED" if locked == "voided" else None
+            )
+            photo.deleted_at = (
+                photo.created_at if locked == "deleted" else None
+            )
+            photo.deleted_by = (
+                photo.created_by if locked == "deleted" else None
+            )
+            task.status = (
+                "CANCELLED" if locked == "cancelled" else "IN_PROGRESS"
+            )
+            task.cancelled_from_status = (
+                "IN_PROGRESS" if locked == "cancelled" else None
+            )
+            task.cancellation_reason = (
+                "暫停" if locked == "cancelled" else None
+            )
+            task.cancelled_at = (
+                task.created_at if locked == "cancelled" else None
+            )
+            task.cancelled_by = (
+                task.updated_by if locked == "cancelled" else None
+            )
+            project.lifecycle_state = (
+                "ARCHIVED" if locked == "archived" else "ACTIVE"
+            )
+            project.archived_at = (
+                task.created_at if locked == "archived" else None
+            )
         db_session.commit()
         monkeypatch.setattr(
             office_service,

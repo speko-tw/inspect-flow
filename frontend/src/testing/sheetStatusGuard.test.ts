@@ -4,24 +4,18 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import allowlist from './sheetStatusAllowlist.json'
+import { findViolations } from './sheetStatusScan'
 
 /**
  * #1305 查驗單狀態的文字與顏色只有一份：`ui/statusBadge.ts` 的
  * `SHEET_STATUS_BADGES`（頁面用 `SheetStatusBadge`、`OverdueBadge`）。
  * 管理端查驗單頁（`src/admin/sheets`）與現場頁（`src/field`）不得自己寫
- * 狀態碼對文字或顏色的對照，也不得自己寫查驗單專用的狀態詞。
- * 既有處列入 `sheetStatusAllowlist.json`（只減不增）；兩個頁面分支合併
- * 改用共用元件時清掉。
+ * 狀態碼對文字或顏色的對照、也不得依狀態碼回傳文字或顏色。用 TypeScript
+ * 編譯器 API 解析（見 `sheetStatusScan.ts`），所以多行物件、分開的文字表
+ * 與顏色表、if／switch／三元都抓得到。既有處列入
+ * `sheetStatusAllowlist.json`（只減不增）；兩個頁面分支合併改用共用元件時清掉。
  */
 const ROOTS = ['src/admin/sheets', 'src/field']
-const STATUS_CODE =
-  /\b(?:DRAFT|PENDING|IN_PROGRESS|COMPLETED|VOIDED|DEFICIENCY_OPEN|OVERDUE)\b/
-// 狀態碼出現在同一行的 `label:` 或 `variant` 對照裡
-const CODE_MAP = new RegExp(
-  `${STATUS_CODE.source}[^\\n]*(?:label\\s*:|(?<![.?])\\bvariant\\s*[:=])|(?:label\\s*:|(?<![.?])\\bvariant\\s*[:=])[^\\n]*${STATUS_CODE.source}`,
-)
-// 查驗單專用的狀態詞：不得在頁面自己寫
-const SHEET_WORDS = /待填|已作廢|已查完，缺失待處理|已完成 · 缺失待處理/
 
 function files(dir: string): string[] {
   let entries: string[]
@@ -33,21 +27,14 @@ function files(dir: string): string[] {
   return entries.flatMap((name) => {
     const path = join(dir, name)
     if (statSync(path).isDirectory()) return files(path)
-    return /\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name)
-      ? [path]
-      : []
+    return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : []
   })
 }
 
 function offenders(): Record<string, number> {
   const found: Record<string, number> = {}
   for (const file of ROOTS.flatMap(files)) {
-    let count = 0
-    for (const raw of readFileSync(file, 'utf8').split('\n')) {
-      const line = raw.trim()
-      if (/^(\/\/|\/\*|\*|\{\/\*)/.test(line)) continue
-      if (CODE_MAP.test(line) || SHEET_WORDS.test(line)) count += 1
-    }
+    const count = findViolations(readFileSync(file, 'utf8'), file).length
     if (count > 0) found[file.replace(/^src\//, '')] = count
   }
   return found
@@ -70,19 +57,103 @@ describe('#1305 查驗單狀態只用共用定義', () => {
       ).toBe(entry.count)
     }
   })
+})
 
-  it('反例：自己寫的對照會被抓到', () => {
-    expect(CODE_MAP.test("{ value: 'IN_PROGRESS', label: '進行中' }")).toBe(
-      true,
+describe('#1305 查驗單狀態守門的反例', () => {
+  const scan = (code: string) => findViolations(code, 'sample.tsx')
+
+  it('多行物件對照表', () => {
+    expect(
+      scan(`const MAP = {
+        IN_PROGRESS: {
+          text: 'x',
+          label: '進行中',
+          variant: 'info',
+        },
+      }`),
+    ).toHaveLength(1)
+  })
+
+  it('分開的顏色表與文字表（字串值）', () => {
+    expect(
+      scan(`const COLORS: Record<string, string> = {
+        PENDING: 'outline',
+        DEFICIENCY_OPEN: 'warning',
+      }`),
+    ).toHaveLength(2)
+    expect(
+      scan(
+        `const TEXT = { 'IN_PROGRESS': '進行中', VOIDED: "已作廢" } as const`,
+      ),
+    ).toHaveLength(2)
+  })
+
+  it('依狀態碼回傳顏色或文字的 if、switch、三元', () => {
+    expect(
+      scan(`function tone(status: string) {
+        if (status === 'IN_PROGRESS') return 'warning'
+        return 'neutral'
+      }`),
+    ).toHaveLength(1)
+    expect(
+      scan(`function text(status: string) {
+        switch (status) {
+          case 'PENDING':
+            return '待填'
+          default:
+            return ''
+        }
+      }`),
+    ).toHaveLength(1)
+    expect(
+      scan(`const v = status === 'COMPLETED' ? 'success' : 'info'`),
+    ).toHaveLength(1)
+    expect(
+      scan(`function f(status: string) {
+        if (status !== 'DRAFT') {
+          return { label: '進行中', variant: 'info' }
+        }
+      }`),
+    ).toHaveLength(1)
+  })
+
+  it('同一個物件裡的狀態碼加狀態文字', () => {
+    expect(
+      scan(`const options = [{ value: 'IN_PROGRESS', label: '進行中' }]`),
+    ).toHaveLength(1)
+  })
+
+  it('合法用法不誤抓：共用元件、非顯示邏輯、一般訊息', () => {
+    expect(
+      scan(`const a = <SheetStatusBadge status="IN_PROGRESS" />`),
+    ).toEqual([])
+    expect(scan(`const b = <SheetStatusBadge status={'PENDING'} />`)).toEqual(
+      [],
     )
+    // 狀態比較後做非顯示邏輯（能不能按、要不要送出）
     expect(
-      CODE_MAP.test("PENDING: { label: '待填', variant: 'warning' }"),
-    ).toBe(true)
-    expect(SHEET_WORDS.test('<Badge>已作廢</Badge>')).toBe(true)
-    expect(CODE_MAP.test('<SheetStatusBadge status="PENDING" />')).toBe(false)
-    expect(CODE_MAP.test("status === 'COMPLETED'")).toBe(false)
+      scan(`function canStart(status: string) {
+        if (status === 'PENDING') return true
+        if (status === 'IN_PROGRESS') {
+          return false
+        }
+        return status !== 'COMPLETED' ? 1 : 2
+      }`),
+    ).toEqual([])
     expect(
-      CODE_MAP.test("status !== 'IN_PROGRESS' && message?.variant === 'x'"),
-    ).toBe(false)
+      scan(`switch (task.status) {
+        case 'PENDING':
+          start()
+          break
+        case 'COMPLETED':
+          done = true
+      }`),
+    ).toEqual([])
+    // 鍵是別的名字、值是狀態碼；一般長訊息不算狀態詞
+    expect(
+      scan(`const c = { status: 'PENDING', next: 'IN_PROGRESS' }
+        const d = status === 'IN_PROGRESS' ? '任務已進入進行中。' : ''`),
+    ).toEqual([])
+    expect(scan(`const e = { primary: 'warning', label: '儲存' }`)).toEqual([])
   })
 })

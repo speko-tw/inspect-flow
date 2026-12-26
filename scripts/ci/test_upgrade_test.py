@@ -4,6 +4,7 @@ import contextlib
 import copy
 import io
 import json
+import runpy
 import subprocess
 import tempfile
 import unittest
@@ -125,14 +126,72 @@ class UpgradeTests(unittest.TestCase):
             }
         ]
         self.assertTrue(self.problems())
-        self.new["sequences"].append(
+        scopes = ('["","rpt"]', '["rpt",""]', '["",""]')
+        self.new["sequences"].extend(
             {
                 "project_id": "a",
-                "scope_key": '["","rpt"]',
+                "scope_key": scope,
                 "last_sequence": 999,
             }
+            for scope in scopes
         )
         self.assertEqual(self.problems(), [])
+        complete = self.new["sequences"]
+        for scope in scopes:
+            with self.subTest(missing_scope=scope):
+                self.new["sequences"] = [
+                    row for row in complete if row["scope_key"] != scope
+                ]
+                self.assertTrue(
+                    any(
+                        scope in error and "999" in error
+                        for error in self.problems()
+                    )
+                )
+        self.new["sequences"] = complete
+
+    def test_number_floor_obeys_rpt_r43_scope_rules(self):
+        """RPT-R43(a)～(e)：範圍解讀、正規化及無效尾碼均有固定答案。"""
+        path = (
+            Path(__file__).resolve().parents[2]
+            / "backend/tests/fixtures/upgrade/report_number_floor.py"
+        )
+        floor = runpy.run_path(str(path))["required_high_water"]
+        three_parts = {
+            '["hv","rpt"]': 42,
+            '["","rpt"]': 42,
+            '["rpt",""]': 42,
+            '["",""]': 42,
+        }
+        cases = [
+            ("HV-RPT-00042", three_parts),
+            (" ＨＶ - ＲＰＴ -０００４２ ", three_parts),
+            (
+                "RPT-00999",
+                {
+                    scope: 999
+                    for scope in ('["","rpt"]', '["rpt",""]', '["",""]')
+                },
+            ),
+            ("27", {'["",""]': 27}),
+            (
+                "RPT-000007",
+                {
+                    '["","rpt"]': 7,
+                    '["rpt",""]': 7,
+                    '["",""]': 7,
+                    "": 7,
+                },
+            ),
+            ("HV-RPT-2147483648", {}),
+            ("HV-RPT-invalid", {}),
+        ]
+        for number, expected in cases:
+            with self.subTest(number=number):
+                self.assertEqual(
+                    floor({"a": [number]}),
+                    {("a", scope): value for scope, value in expected.items()},
+                )
 
     def test_patch_and_minor_source(self):
         tags = ["v0.7.6", "v0.7.7", "v0.7.8-rc1", "v0.6.9"]
@@ -170,6 +229,19 @@ class UpgradeTests(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 declarations(root, "missing", "new")
+
+    def test_m2_declares_exact_reset_and_sequence_growth(self):
+        """M2 的實際宣告須涵蓋24表重置與只增不減的編號高水位。"""
+        directory = (
+            Path(__file__).resolve().parents[2] / "backend/alembic/versions"
+        )
+        policy = declarations(directory, "b0801c4a7e11", "b0802d6f9a31")
+        self.assertEqual(len(policy["reset_tables"]), 24)
+        self.assertEqual(policy["reset_tables"], policy["domain_tables"])
+        self.assertEqual(
+            policy["row_deltas"],
+            {"report_sequences": ["nondecreasing"]},
+        )
 
     def test_empty_comparison_fails(self):
         self.before["tables"] = {}
@@ -248,8 +320,7 @@ class UpgradeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "one.py").write_text(
-                "revision='new'\ndown_revision='old'\n"
-                "RESET_TABLES=['reports']\n"
+                "revision='new'\ndown_revision='old'\nRESET_TABLES=['reports']\n"
             )
             with self.assertRaises(ValueError):
                 declarations(root, "old", "new")
