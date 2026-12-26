@@ -199,7 +199,10 @@ def test_changed_item_must_be_refilled_before_completion(
         for result in db_session.scalars(select(InspectionResult))
         if result.source_point_id in unchanged_ids
     }
-    changed = _change(w)
+    revised_points = _source_points(w)
+    for definition in revised_points:
+        definition["text_standard"] = {"text": "DEMO 新標準"}
+    changed = _change(w, inspection_points=revised_points)
     assert changed.status_code == 200, changed.text
     db_session.expire_all()
     results = list(db_session.scalars(select(InspectionResult)))
