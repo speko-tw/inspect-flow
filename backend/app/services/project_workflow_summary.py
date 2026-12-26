@@ -8,7 +8,6 @@ from sqlalchemy import cast as sql_cast
 from sqlalchemy.orm import Session
 
 from app.models import (
-    InspectionPlan,
     InspectionTask,
     Project,
     ProjectInspectionItem,
@@ -22,12 +21,14 @@ from app.permission_codes import (
     PermissionCode,
     permission_code_scope,
 )
-from app.services.inspection_planning import (
-    PlanningError,
+from app.services.inspection_planning_task_queries import (
     inspection_task_visibility_filters,
 )
 from app.services.operator import get_current_operator
 from app.services.permissions import calculate_effective_access
+from app.services.planning_common import (
+    PlanningError,
+)
 from app.services.project_member_counts import count_active_project_members
 
 TaskStatus = Literal[
@@ -74,7 +75,6 @@ class ProjectWorkflowSummary(TypedDict):
     member_count: int
     inspection_item_count: int
     zone_count: int
-    plan_count: int
     task_counts: TaskCounts
     task_counts_visible: bool
     pending_reinspection_task_count: int
@@ -184,7 +184,6 @@ def get_project_workflow_summary(
     )
     readable_permissions = {
         "project.read",
-        "inspection_plan.read",
         "project_zone.read",
         "inspection_task.read",
         "inspection_task.inspect",
@@ -217,14 +216,6 @@ def get_project_workflow_summary(
         )
         or 0
     )
-    plan_count = (
-        session.scalar(
-            select(func.count(InspectionPlan.id)).where(
-                InspectionPlan.project_id == project_id
-            )
-        )
-        or 0
-    )
 
     task_counts: TaskCounts = {
         "DRAFT": 0,
@@ -253,19 +244,9 @@ def get_project_workflow_summary(
         for status, count in rows:
             task_counts[cast(TaskStatus, status)] = count
 
-        # 封存計畫仍列入狀態數（程式現況）；
-        # IP-R30：封存計畫不能成為待派出的下一步。
-        available_drafts = (
-            select(InspectionTask.id)
-            .join(
-                InspectionPlan,
-                InspectionPlan.id == InspectionTask.plan_id,
-            )
-            .where(
-                *visible_filters,
-                InspectionTask.status == "DRAFT",
-                InspectionPlan.is_archived.is_(False),
-            )
+        available_drafts = select(InspectionTask.id).where(
+            *visible_filters,
+            InspectionTask.status == "DRAFT",
         )
         draft_count = (
             session.scalar(
@@ -275,16 +256,10 @@ def get_project_workflow_summary(
         )
         draft_tasks_missing_assignee = (
             session.scalar(
-                select(func.count(InspectionTask.id))
-                .join(
-                    InspectionPlan,
-                    InspectionPlan.id == InspectionTask.plan_id,
-                )
-                .where(
+                select(func.count(InspectionTask.id)).where(
                     *visible_filters,
                     InspectionTask.status == "DRAFT",
                     InspectionTask.assignee_id.is_(None),
-                    InspectionPlan.is_archived.is_(False),
                 )
             )
             or 0
@@ -298,15 +273,10 @@ def get_project_workflow_summary(
                     InspectionTask,
                     InspectionTask.id == TaskInspectionItem.task_id,
                 )
-                .join(
-                    InspectionPlan,
-                    InspectionPlan.id == InspectionTask.plan_id,
-                )
                 .where(
                     *visible_filters,
                     InspectionTask.status.in_(("PENDING", "IN_PROGRESS")),
                     TaskInspectionItem.needs_reinspection.is_(True),
-                    InspectionPlan.is_archived.is_(False),
                 )
             )
             or 0
@@ -326,20 +296,11 @@ def get_project_workflow_summary(
         )
 
     unreported_count = count_unreported_completed_tasks(session, project_id)
-    # #1267：有項目與可新增任務的計畫、卻沒有任何未取消任務時，提示建立
+    # #1267：有檢查表卻沒有任何未取消單時，提示建立
     # 任務。只對能建立任務者計算：總數不受任務可見性過濾，其餘人回 0，
     # 不洩漏他們看不到的任務數。結案與封存專案不再新增任務。
     can_create_tasks = access.is_admin or (
         "inspection_task.create" in access.project_permissions
-    )
-    open_plan_count = (
-        session.scalar(
-            select(func.count(InspectionPlan.id)).where(
-                InspectionPlan.project_id == project_id,
-                InspectionPlan.is_archived.is_(False),
-            )
-        )
-        or 0
     )
     live_task_count = (
         session.scalar(
@@ -356,14 +317,12 @@ def get_project_workflow_summary(
         can_create_tasks
         and project.lifecycle_state == "ACTIVE"
         and item_count > 0
-        and open_plan_count > 0
         and live_task_count == 0
     )
     # IP-R30：準備工作以缺少資料為待辦，派出／重查則以尚有工作為待辦。
     step_data = (
         ("add_members", member_count, member_count == 0),
         ("add_inspection_items", item_count, item_count == 0),
-        ("create_plan", plan_count, plan_count == 0),
         ("create_tasks", live_task_count, create_tasks_pending),
         ("dispatch_draft_tasks", draft_count, draft_count > 0),
         (
@@ -414,7 +373,6 @@ def get_project_workflow_summary(
         "member_count": member_count,
         "inspection_item_count": item_count,
         "zone_count": zone_count,
-        "plan_count": plan_count,
         "task_counts": task_counts,
         "task_counts_visible": task_counts_visible,
         "pending_reinspection_task_count": pending_reinspection_count,

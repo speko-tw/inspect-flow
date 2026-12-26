@@ -327,7 +327,8 @@ def _complete_again(env) -> dict:
         source_point_id=point.source_point_id,
         snapshot_revision=snapshot.revision,
         outcome="PASS",
-        recorded_by_snapshot={"name_zh": env["user"].name_zh},
+        filled_by_snapshot={"name_zh": env["user"].name_zh},
+        judged_by_snapshot={"name_zh": env["user"].name_zh},
         **audit,
     )
     db.add(result)

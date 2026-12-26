@@ -2043,86 +2043,27 @@ describe('admin user and company pages', () => {
     },
   )
 
-  it('guards dirty planning forms from sidebar and top nav', async () => {
+  it('非管理者能開啟查驗單過渡頁，且不再呼叫計畫 API', async () => {
     const fetchMock = managementFetch()
-    const original = fetchMock.getMockImplementation()!
-    fetchMock.mockImplementation(async (input, init) => {
-      const path = new URL(String(input), 'http://testserver').pathname
-      if (path === '/api/v1/projects/project-demo-1') {
-        return Response.json({ id: 'project-demo-1', name: '示範工程' })
-      }
-      if (
-        path.endsWith('/zones') ||
-        path.endsWith('/inspection-task-assignees')
-      ) {
-        return Response.json([])
-      }
-      if (path.endsWith('/inspection-plans')) {
-        return Response.json({ items: [], next_cursor: null })
-      }
-      return original(input, init)
-    })
-    renderAdmin('/projects/project-demo-1/sheets/planning')
-
-    await screen.findByRole('heading', { name: '查核計畫' })
-    fireEvent.click(
-      await screen.findByRole('button', { name: '新增查核計畫' }),
-    )
-    const planName = await screen.findByLabelText(/計畫名稱/)
-    fireEvent.change(planName, {
-      target: { value: '尚未儲存的計畫名稱' },
-    })
-
-    const sections = screen.getByRole('navigation', { name: '專案區段' })
-    const planningLink = within(sections).getByRole('link', {
-      name: '查驗單',
-    })
-    fireEvent.click(planningLink)
-    const selfLinkPrompt = await screen.findByRole('group', {
-      name: '有尚未儲存的變更',
-    })
-    fireEvent.click(
-      within(selfLinkPrompt).getByRole('button', { name: '繼續編輯' }),
-    )
-    expect(planName).toHaveValue('尚未儲存的計畫名稱')
-
-    const adminNav = screen.getByRole('navigation', { name: '管理功能' })
-    fireEvent.click(within(adminNav).getByRole('link', { name: '我的專案' }))
-    const topNavPrompt = await screen.findByRole('group', {
-      name: '有尚未儲存的變更',
-    })
-    fireEvent.click(
-      within(topNavPrompt).getByRole('button', { name: '繼續編輯' }),
-    )
-    expect(planName).toHaveValue('尚未儲存的計畫名稱')
-
-    const projectHomeLink = within(sections).getByRole('link', {
-      name: '概況',
-    })
-    fireEvent.click(projectHomeLink)
-    fireEvent.click(
-      within(
-        await screen.findByRole('group', { name: '有尚未儲存的變更' }),
-      ).getByRole('button', { name: '捨棄變更' }),
-    )
-    expect(await screen.findByRole('heading', { name: '概況' })).toBeVisible()
-  })
-
-  it('allows non-admin users to open project planning routes', async () => {
-    managementFetch()
     renderAdmin('/projects/project-demo-1/sheets/planning', false)
 
     expect(
-      await screen.findByRole('heading', { name: '查核計畫' }),
-    ).toBeInTheDocument()
+      await screen.findByRole('heading', { name: '查驗單' }),
+    ).toBeVisible()
+    expect(screen.getByText('查驗單管理功能製作中。')).toBeVisible()
     expect(
       screen.getByRole('heading', { name: 'DEMO-001｜示範工程' }),
-    ).toBeInTheDocument()
+    ).toBeVisible()
     expect(
       screen.getByRole('link', { name: '查驗單', current: 'page' }),
-    ).toBeInTheDocument()
+    ).toBeVisible()
     expect(screen.queryByRole('heading', { name: '無權限' })).toBeNull()
     expect(screen.queryByRole('link', { name: '人員' })).toBeNull()
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input).includes('/inspection-plans'),
+      ),
+    ).toBe(false)
   })
 
   it('returns 404 for the retired project template shortcut', () => {

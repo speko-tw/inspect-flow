@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic.config import Config
@@ -11,7 +12,6 @@ from sqlalchemy.orm import Session, load_only
 from alembic import command
 from app.db.engine import create_engine_from_settings
 from app.models import (
-    InspectionPlan,
     InspectionTask,
     Project,
     ProjectInspectionItem,
@@ -21,6 +21,19 @@ from app.models import (
     TaskSnapshotPoint,
 )
 from tests.db.conftest import create_root_user_with_company
+from tests.db.historical_models import (
+    bind_historical_models,
+    restore_model_names,
+)
+
+InspectionPlan: Any = None
+
+
+@pytest.fixture(autouse=True)
+def _restore_historical_names():
+    with restore_model_names(globals()):
+        yield
+
 
 pytestmark = pytest.mark.usefixtures("historical_user_schema")
 
@@ -209,6 +222,7 @@ def test_source_nullable_upgrade_preserves_rows_and_safe_roundtrip(
     cfg = Config(CFG)
     command.upgrade(cfg, PARENT)
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     try:
         assert engine.dialect.name == request.config.getoption("--db-backend")
         ids = seed_legacy(engine)
@@ -218,6 +232,7 @@ def test_source_nullable_upgrade_preserves_rows_and_safe_roundtrip(
         engine.dispose()
     command.upgrade(cfg, REVISION)
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     try:
         assert legacy_state(engine, ids) == before
         assert schema_state(engine) == schema
@@ -283,6 +298,7 @@ def test_source_nullable_upgrade_preserves_rows_and_safe_roundtrip(
     with pytest.raises(RuntimeError, match="空來源"):
         command.downgrade(cfg, PARENT)
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     try:
         assert legacy_state(engine, ids) == before
         with Session(engine) as db:
@@ -320,6 +336,7 @@ def test_source_nullable_upgrade_preserves_rows_and_safe_roundtrip(
     command.downgrade(cfg, PARENT)
     command.upgrade(cfg, REVISION)
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     try:
         assert legacy_state(engine, ids) == before
         assert schema_state(engine) == schema

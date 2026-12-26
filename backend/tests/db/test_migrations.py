@@ -16,6 +16,7 @@ the real default database under ``backend/data``.
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic.config import Config
@@ -38,11 +39,44 @@ from alembic import command
 from app.models import (
     Company,
     CompanyIdentifierReservation,
+    Evidence,
+    InspectionResult,
+    InspectionTask,
     Project,
+    ProjectEvidenceRequirement,
     ProjectInspectionItem,
+    ProjectInspectionPoint,
+    ProjectMeasurementField,
     ProjectMember,
+    ProjectNumericStandard,
+    ResultMeasurement,
+    TaskInspectionItem,
+    TaskRequirementSnapshot,
+    TaskSnapshotMeasurementField,
+    TaskSnapshotNumericStandard,
+    TaskSnapshotPoint,
+    TemplateCategory,
+    TemplateEvidenceRequirement,
+    TemplateInspectionPoint,
+    TemplateItem,
+    TemplateMeasurementField,
+    TemplateNumericStandard,
+    TemplateSystem,
     User,
 )
+from tests.db.historical_models import (
+    bind_historical_models,
+    restore_model_names,
+)
+
+InspectionPlan: Any = None
+
+
+@pytest.fixture(autouse=True)
+def _restore_historical_names():
+    with restore_model_names(globals()):
+        yield
+
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _ALEMBIC_INI = _BACKEND_DIR / "alembic.ini"
@@ -142,17 +176,15 @@ def test_inspection_task_actor_indexes_exist_after_upgrade(db_url):
     indexed_columns = {
         index["name"]: index["column_names"] for index in indexes
     }
-    assert indexed_columns["ix_inspection_tasks_started_by_id"] == [
-        "started_by"
-    ]
-    assert indexed_columns["ix_inspection_tasks_completed_by_id"] == [
+    assert indexed_columns["ix_inspection_tasks_started_by"] == ["started_by"]
+    assert indexed_columns["ix_inspection_tasks_completed_by"] == [
         "completed_by"
     ]
 
 
 def test_downgrade_base_removes_the_version_stamp(db_url):
     cfg = _alembic_config()
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "d8f914a7c201")
 
     command.downgrade(cfg, "base")
 
@@ -162,20 +194,16 @@ def test_downgrade_base_removes_the_version_stamp(db_url):
     assert _stamped_version(db_url) is None
 
 
-def test_downgrade_base_then_upgrade_head_round_trip(db_url):
-    """Downgrading to ``base`` and upgrading back to ``head`` from
-    there succeeds -- proving the chain survives a downgrade/upgrade
-    round trip, not only a single upgrade against a database that
-    has never been touched before (DBF-AC08).
-    """
+def test_downgrade_base_then_upgrade_pre_m1_round_trip(db_url):
+    """M1 前可逆歷史鏈降至 base 後可還原；M2 另驗拒絕降版。"""
     cfg = _alembic_config()
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "d8f914a7c201")
     command.downgrade(cfg, "base")
     assert _stamped_version(db_url) is None
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "d8f914a7c201")
 
-    expected_head = ScriptDirectory.from_config(cfg).get_current_head()
+    expected_head = "d8f914a7c201"
     assert _stamped_version(db_url) == expected_head
 
 
@@ -194,7 +222,7 @@ def test_project_item_source_path_migration_is_nullable_and_reversible(db_url):
         assert "source_category_name" not in old_columns
         assert "source_system_name" not in old_columns
 
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, "c489a760d1e3")
         new_columns = {
             column["name"]: column
             for column in inspect(engine).get_columns(
@@ -222,25 +250,6 @@ def test_task_dispatch_time_migration_backfills_only_dispatched_tasks(db_url):
     from datetime import UTC, datetime
     from uuid import UUID, uuid4
 
-    from app.models import (
-        InspectionPlan,
-        InspectionTask,
-        Project,
-        ProjectInspectionPoint,
-        ProjectMeasurementField,
-        ProjectNumericStandard,
-        TaskInspectionItem,
-        TaskRequirementSnapshot,
-        TaskSnapshotMeasurementField,
-        TaskSnapshotNumericStandard,
-        TaskSnapshotPoint,
-        TemplateCategory,
-        TemplateInspectionPoint,
-        TemplateItem,
-        TemplateMeasurementField,
-        TemplateNumericStandard,
-        TemplateSystem,
-    )
     from tests.db.conftest import create_root_user_with_company
 
     cfg = _alembic_config()
@@ -250,6 +259,7 @@ def test_task_dispatch_time_migration_backfills_only_dispatched_tasks(db_url):
     engine = create_engine(db_url)
     pending_created = datetime(2026, 10, 1, tzinfo=UTC)
     draft_created = datetime(2026, 10, 2, tzinfo=UTC)
+    bind_historical_models(globals(), engine)
     with Session(engine) as session:
         operator = create_root_user_with_company(session, "DISPATCHMIG")
         audit = {
@@ -411,6 +421,7 @@ def test_task_dispatch_time_migration_backfills_only_dispatched_tasks(db_url):
             session.add(association)
             session.flush()
             snapshot = TaskRequirementSnapshot(
+                is_current=True,
                 task_inspection_item_id=association.id,
                 revision=1,
                 source_standard_revision=1,
@@ -553,7 +564,7 @@ def test_lifecycle_downgrade_restores_existing_functional_indexes(db_url):
 
     cfg = _alembic_config()
     command.upgrade(cfg, "a1065c0b1d2e")
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "d51f2a7b9c04")
     command.downgrade(cfg, "a1065c0b1d2e")
     engine = create_engine_from_settings(db_url)
     expected = {
@@ -639,10 +650,6 @@ def test_planning_list_index_migration_adds_and_drops_only_indexes(db_url):
     from datetime import UTC, datetime
     from uuid import uuid4
 
-    from app.models import (
-        InspectionPlan,
-        Project,
-    )
     from tests.db.conftest import create_root_user_with_company
 
     cfg = _alembic_config()
@@ -656,6 +663,7 @@ def test_planning_list_index_migration_adds_and_drops_only_indexes(db_url):
     command.upgrade(cfg, previous_revision)
     engine = create_engine(db_url)
     assert set(_planning_index_columns(engine).values()) == {None}
+    bind_historical_models(globals(), engine)
     with Session(engine) as session:
         operator = create_root_user_with_company(session, "INDEXMIG")
         audit = {"created_by": operator.id, "updated_by": operator.id}
@@ -751,16 +759,6 @@ def test_evidence_unique_migration_keeps_largest_min_count_per_point(
     from datetime import UTC, datetime, timedelta
     from uuid import UUID, uuid4
 
-    from app.models import (
-        Project,
-        ProjectEvidenceRequirement,
-        ProjectInspectionPoint,
-        TemplateCategory,
-        TemplateEvidenceRequirement,
-        TemplateInspectionPoint,
-        TemplateItem,
-        TemplateSystem,
-    )
     from tests.db.conftest import create_root_user_with_company
 
     cfg = _alembic_config()
@@ -787,6 +785,7 @@ def test_evidence_unique_migration_keeps_largest_min_count_per_point(
     assert unique_indexes(engine) == dict.fromkeys(indexes, False)
     kept: dict[str, UUID] = {}
     dropped: list[UUID] = []
+    bind_historical_models(globals(), engine)
     with Session(engine) as session:
         operator = create_root_user_with_company(session, "EVIDMIG")
         audit = {"created_by": operator.id, "updated_by": operator.id}
@@ -864,6 +863,7 @@ def test_evidence_unique_migration_keeps_largest_min_count_per_point(
                         TemplateEvidenceRequirement(
                             id=row_id,
                             inspection_point_id=template_point.id,
+                            required=True,
                             min_count=min_count,
                             created_at=stamp,
                             **audit,
@@ -872,6 +872,7 @@ def test_evidence_unique_migration_keeps_largest_min_count_per_point(
                             id=row_id,
                             inspection_point_id=project_point.id,
                             project_inspection_item_id=project_item_id,
+                            required=True,
                             min_count=min_count,
                             created_at=stamp,
                             **audit,
@@ -1002,16 +1003,6 @@ def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
 
     from sqlalchemy import func
 
-    from app.models import (
-        Evidence,
-        InspectionPlan,
-        InspectionResult,
-        InspectionTask,
-        Project,
-        ResultMeasurement,
-        TaskInspectionItem,
-        TaskRequirementSnapshot,
-    )
     from tests.db.conftest import create_root_user_with_company
 
     cfg = _alembic_config()
@@ -1021,6 +1012,7 @@ def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
     from app.db.engine import create_engine_from_settings
 
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     with Session(engine) as session:
         actor = create_root_user_with_company(session, "CMVMIG")
         actor_id = actor.id
@@ -1109,6 +1101,7 @@ def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
         session.flush()
         detail_id = detail.id
         snapshot = TaskRequirementSnapshot(
+            is_current=True,
             task_inspection_item_id=detail.id,
             revision=1,
             source_standard_revision=1,
@@ -1191,6 +1184,7 @@ def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
     assert len(before["evidence"]) == 1
     command.upgrade(cfg, revision)
     assert saved_rows() == before
+    bind_historical_models(globals(), engine)
     with Session(engine) as session:
         assert (
             session.scalar(select(func.count()).select_from(InspectionResult))
@@ -1269,7 +1263,6 @@ def test_actual_inspector_identity_migration_keeps_history(db_url):
     from uuid import uuid4
 
     from app.db.engine import create_engine_from_settings
-    from app.models import InspectionPlan, InspectionTask, Project
     from tests.db.conftest import create_root_user_with_company
 
     cfg = _alembic_config()
@@ -1282,6 +1275,7 @@ def test_actual_inspector_identity_migration_keeps_history(db_url):
     }
     command.upgrade(cfg, parent)
     engine = create_engine_from_settings(db_url)
+    bind_historical_models(globals(), engine)
     with Session(engine) as session:
         actor = create_root_user_with_company(session, "CMVIDENT")
         audit = dict(created_by=actor.id, updated_by=actor.id)
@@ -1504,12 +1498,14 @@ def test_lifecycle_migration_backfills_non_fk_history_references(db_url):
     engine.dispose()
 
 
-def test_lifecycle_downgrade_rejects_retired_company_data(db_url):
+def test_lifecycle_downgrade_rejects_retired_company_data(
+    db_url, historical_user_schema
+):
     from app.db.engine import create_engine_from_settings
     from tests.db.conftest import create_root_user_with_company
 
     cfg = _alembic_config()
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "a1075f0c9d3e")
     engine = create_engine_from_settings(db_url)
     with Session(engine) as session:
         user = create_root_user_with_company(session, "LIFE-DOWN")
@@ -1799,4 +1795,20 @@ def test_project_member_role_check_constraint_rejects_unknown_roles(db_url):
                         else str(member_id),
                     },
                 )
+    engine.dispose()
+
+
+def test_m2_downgrade_refuses_before_changing_schema(db_url):
+    """新 head 不支援降版，拒絕時 stamp 與資料表集合完全保留。"""
+    config = _alembic_config()
+    command.upgrade(config, "head")
+    engine = create_engine(db_url)
+    before = set(inspect(engine).get_table_names())
+    version = _stamped_version(db_url)
+    assert "inspection_tasks" in before
+    assert "inspection_plans" not in before
+    with pytest.raises(RuntimeError, match="M2 不支援降版"):
+        command.downgrade(config, "base")
+    assert _stamped_version(db_url) == version
+    assert set(inspect(engine).get_table_names()) == before
     engine.dispose()
