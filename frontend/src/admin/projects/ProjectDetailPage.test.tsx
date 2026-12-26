@@ -9,6 +9,7 @@ import {
 import { Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { ROLE_LABELS } from '../../terms'
 import type { CurrentUser } from '../../auth/api'
 import { CurrentUserProvider } from '../../auth/useCurrentUser'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
@@ -83,7 +84,7 @@ function renderMembers(
     {
       ...createMember('user-1', 'anna.deng', ['role-a']),
       role_id: 'manager',
-      role_name: '專案經理',
+      role_name: ROLE_LABELS.manager,
     },
     createMember('user-2', 'bob.lin', bobRoleIds),
     ...extraMembers,
@@ -180,7 +181,7 @@ describe('結案與封存專案的成員頁（DOM-R94）', () => {
       {
         ...createMember('user-1', 'anna.deng', ['role-a']),
         role_id: 'manager',
-        role_name: '專案經理',
+        role_name: ROLE_LABELS.manager,
       },
       createMember('user-2', 'bob.lin', ['role-a']),
     ]
@@ -424,7 +425,7 @@ it('批次指派成功後結果捲入視窗並接手焦點', async () => {
   trigger.focus()
   fireEvent.click(trigger)
   const result = await screen.findByRole('status')
-  expect(result).toHaveTextContent('指派角色「檢視者」')
+  expect(result).toHaveTextContent('指派角色「專案查閱人員」')
   await waitFor(() => expect(result).toHaveFocus())
   expect(scrollIntoView.mock.contexts).toContain(result)
   expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
@@ -479,7 +480,7 @@ function renderGovernance(
     {
       ...createMember('user-3', 'chen', ['manager']),
       name_zh: '陳經理',
-      role_name: '專案經理',
+      role_name: ROLE_LABELS.manager,
       is_effectively_active: true,
     },
   ]
@@ -545,12 +546,17 @@ function renderGovernance(
             {
               id: 'manager',
               role_key: 'manager',
-              name: '專案經理',
+              name: ROLE_LABELS.manager,
               description: '管理成員',
             },
           ],
         })
       }
+      if (path === '/api/v1/projects/project-1')
+        return Response.json({
+          project_code: 'DEMO',
+          lifecycle_state: 'ACTIVE',
+        })
       return Response.json({})
     }),
   )
@@ -601,14 +607,14 @@ describe('成員治理（#1081）', () => {
           await screen.findByRole('heading', { name: '加入成員' }),
         ).toBeVisible()
         expect(
-          await screen.findByRole('radio', { name: '專案經理' }),
+          await screen.findByRole('radio', { name: ROLE_LABELS.manager }),
         ).toBeVisible()
       } else {
         expect(
           await screen.findByRole('heading', { name: /修改「/ }),
         ).toBeVisible()
         expect(
-          await screen.findByRole('radio', { name: '專案經理' }),
+          await screen.findByRole('radio', { name: ROLE_LABELS.manager }),
         ).toBeVisible()
       }
       expect(
@@ -893,7 +899,9 @@ describe('治理確認不可沿用（#1081）', () => {
       false,
       '/projects/project-1/members/user-2/edit',
     )
-    const manager = await screen.findByRole('radio', { name: '專案經理' })
+    const manager = await screen.findByRole('radio', {
+      name: ROLE_LABELS.manager,
+    })
     fireEvent.click(manager)
     fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
     expect(calls).toHaveLength(0)
@@ -935,7 +943,9 @@ describe('治理確認不可沿用（#1081）', () => {
     expect(
       await screen.findByText('此人與您的公司不同，仍可加入專案。'),
     ).toBeVisible()
-    fireEvent.click(await screen.findByRole('radio', { name: '專案經理' }))
+    fireEvent.click(
+      await screen.findByRole('radio', { name: ROLE_LABELS.manager }),
+    )
     fireEvent.click(screen.getByRole('button', { name: '加入成員' }))
     expect(calls).toHaveLength(0)
     expect(await screen.findByText('請確認要指派專案經理角色。')).toBeVisible()
@@ -946,7 +956,7 @@ describe('治理確認不可沿用（#1081）', () => {
       document.getElementById(confirmation.getAttribute('aria-describedby')!),
     ).toHaveTextContent('請確認要指派專案經理角色。')
     expect(
-      screen.getByRole('radio', { name: '專案經理' }),
+      screen.getByRole('radio', { name: ROLE_LABELS.manager }),
     ).not.toHaveAttribute('aria-invalid', 'true')
     fireEvent.click(confirmation)
     expect(confirmation).not.toHaveAttribute('aria-invalid')
@@ -1036,3 +1046,42 @@ it.each([
   expect(target).toHaveValue('user-2')
   expect(screen.queryByText('已轉移專案經理。')).toBeNull()
 })
+
+describe('成員頁用詞與名冊（SHT-AC88、SHT-AC90）', () => {
+  it('保留公司欄並以共用名稱顯示經理，名冊先於轉移表單', async () => {
+    renderGovernance('manager')
+    const table = await screen.findByRole('table', { name: '專案成員' })
+    expect(
+      within(table).getByRole('columnheader', { name: '公司' }),
+    ).toBeVisible()
+    expect(within(table).getByText('本公司')).toBeVisible()
+    expect(within(table).getAllByText(ROLE_LABELS.manager)).toHaveLength(2)
+    const transfer = screen.getByRole('region', { name: '轉移專案經理' })
+    expect(
+      table.compareDocumentPosition(transfer) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('角色表單與送出摘要使用同一個共用角色名稱', async () => {
+    renderGovernance('manager', true, '/projects/project-1/members/new')
+    fireEvent.click(
+      await screen.findByRole('radio', {
+        name: ROLE_LABELS.manager,
+      }),
+    )
+    expect(
+      screen.getByText(/將以「專案經理（工地經理）」加入 DEMO/),
+    ).toBeVisible()
+    expect(screen.queryByRole('radio', { name: '專案經理' })).toBeNull()
+  })
+})
+
+it.each(Object.entries(ROLE_LABELS))(
+  'SHT-AC88：名冊的 %s 角色使用共用名稱',
+  async (key, name) => {
+    renderGovernance(key)
+    const row = (await screen.findByText('鄧安娜')).closest('tr')!
+    expect(within(row).getByText(name)).toBeVisible()
+  },
+)

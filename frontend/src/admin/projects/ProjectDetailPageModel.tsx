@@ -37,10 +37,10 @@ import {
   type ProjectMember,
   type Role,
 } from './api'
-import './ProjectMembers.css'
-import './ProjectCards.css'
 
 import {
+  projectMemberRoleLabel,
+  projectMemberRoleDescription,
   ROLES_REQUIRED_TEXT,
   type Scope,
   isRolesRequired,
@@ -422,13 +422,11 @@ export function useProjectDetailPageModel({
       // 剛加入的人不該還留在搜尋結果裡：清掉搜尋與已選的人。
       candidateSearch.setQuery('')
       setPickedCandidate(null)
-      setNotice(
-        `已將「${added ? personLabel(added) : '成員'}」以「${role?.name ?? ''}」加入 ${projectCode}。`,
-      )
-      setRowNotice({
-        userId: newUserId,
-        text: `已將「${added ? personLabel(added) : '成員'}」以「${role?.name ?? ''}」加入 ${projectCode}。`,
-      })
+      const person = added ? personLabel(added) : '成員'
+      const text =
+        `已將「${person}」以「${role?.name ?? ''}」` + `加入 ${projectCode}。`
+      setNotice(text)
+      setRowNotice({ userId: newUserId, text })
       reload()
       leaveGuard.allowNavigation(() =>
         navigate(memberListPath, { replace: true }),
@@ -507,13 +505,11 @@ export function useProjectDetailPageModel({
         projectState.status === 'ready'
           ? projectState.data.project_code
           : (shellProjectCode ?? '專案')
-      setNotice(
-        `已將「${personLabel(editing.member)}」在 ${projectCode} 的角色改為「${roleName ?? ''}」。`,
-      )
-      setRowNotice({
-        userId: editing.member.user_id,
-        text: `已將「${personLabel(editing.member)}」在 ${projectCode} 的角色改為「${roleName ?? ''}」。`,
-      })
+      const text =
+        `已將「${personLabel(editing.member)}」在 ${projectCode} ` +
+        `的角色改為「${roleName ?? ''}」。`
+      setNotice(text)
+      setRowNotice({ userId: editing.member.user_id, text })
       reload()
       leaveGuard.allowNavigation(() => navigate(returnTo, { replace: true }))
     } catch (caught) {
@@ -596,7 +592,11 @@ export function useProjectDetailPageModel({
 
   const members = dataOf(membersState)
   const candidates = candidateSearch.candidates
-  const roles = dataOf(rolesState)
+  const roles = dataOf(rolesState).map((role) => ({
+    ...role,
+    name: projectMemberRoleLabel(role.role_key, role.name),
+    description: projectMemberRoleDescription(role.description),
+  }))
   const routeMember = members.find((item) => item.user_id === userId)
   if (
     mode === 'edit' &&

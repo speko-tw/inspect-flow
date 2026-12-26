@@ -1,3 +1,4 @@
+import { BottomBar } from '../../components'
 import {
   Link,
   useLocation,
@@ -16,6 +17,7 @@ import { UnsavedLeaveBox } from '../../ui/navigation'
 import { isResourceId } from '../../resourceId'
 
 import './ProjectMembers.css'
+import './ProjectDetailPage.css'
 import './ProjectCards.css'
 
 import { useProjectDetailPageModel } from './ProjectDetailPageModel'
@@ -127,7 +129,10 @@ function ProjectMembersSection({
   )
   if (missing?.status === 'failed') {
     return (
-      <section aria-labelledby="project-heading">
+      <section
+        className="project-members-page"
+        aria-labelledby="project-heading"
+      >
         <h2 id="project-heading">成員</h2>
         <p role="alert">{missing.message}</p>
       </section>
@@ -154,7 +159,10 @@ function ProjectMembersSection({
       rolesState.status === 'loading')
   ) {
     return (
-      <section aria-labelledby="project-heading">
+      <section
+        className="project-members-page"
+        aria-labelledby="project-heading"
+      >
         <h2 id="project-heading">成員</h2>
         <p>載入中…</p>
       </section>
@@ -163,7 +171,10 @@ function ProjectMembersSection({
 
   if (mode !== 'list' && membersState.status === 'failed') {
     return (
-      <section aria-labelledby="project-heading">
+      <section
+        className="project-members-page"
+        aria-labelledby="project-heading"
+      >
         <BackLink to={memberListPath}>返回成員清單</BackLink>
         <h2 id="project-heading">
           {mode === 'add' ? '加入成員' : '修改成員角色'}
@@ -184,7 +195,10 @@ function ProjectMembersSection({
 
   if (mode === 'edit' && !editing) {
     return !routeMember ? (
-      <section aria-labelledby="project-heading">
+      <section
+        className="project-members-page"
+        aria-labelledby="project-heading"
+      >
         <BackLink to={memberListPath}>返回成員清單</BackLink>
         <h2 id="project-heading">修改成員角色</h2>
         <p role="alert">找不到這位專案成員。</p>
@@ -199,19 +213,29 @@ function ProjectMembersSection({
   }
 
   return (
-    <section aria-labelledby="project-heading">
+    <section
+      className="project-members-page"
+      aria-labelledby="project-heading"
+    >
       {mode === 'add' ? (
         <BackLink to={memberListPath}>返回成員清單</BackLink>
       ) : null}
       <div className="project-page-heading">
-        {' '}
-        <h2 id="project-heading">
-          {mode === 'add' ? '加入成員' : '成員'}
-        </h2>{' '}
+        <div className="member-page-title">
+          <h2 id="project-heading">{mode === 'add' ? '加入成員' : '成員'}</h2>
+          {mode === 'list' && membersState.status === 'ready' && (
+            <span className="field-hint">{model.members.length} 位成員</span>
+          )}
+        </div>
         {mode === 'list' && canManage ? (
-          <div className="card-actions">
+          <BottomBar
+            className="member-create-action"
+            aria-label="成員名冊操作"
+          >
             <Link
-              className="btn btn-primary member-add-link"
+              className={`btn member-add-link ${
+                model.removing ? 'btn-secondary' : 'btn-primary'
+              }`}
               onClick={() => {
                 clearMessages()
                 setRemoving(null)
@@ -220,21 +244,11 @@ function ProjectMembersSection({
             >
               加入成員
             </Link>
-          </div>
+          </BottomBar>
         ) : null}
       </div>
-      {mode === 'list' && projectInfo && (
-        <p className="field-hint">
-          專案代號 {projectInfo.project_code}；業主／委託單位{' '}
-          {projectInfo.client_name}；工程地點 {projectInfo.site_location}
-        </p>
-      )}
-      {notice && <Notice focusResult>{notice}</Notice>}
 
-      {mode === 'list' &&
-        canManage &&
-        managers.length > 0 &&
-        renderMemberTransfer(model)}
+      {notice && <Notice focusResult>{notice}</Notice>}
 
       <UnsavedLeaveBox guard={leaveGuard} />
       {canManage && mode === 'list' && rolesState.status === 'failed' ? (
@@ -255,6 +269,16 @@ function ProjectMembersSection({
       {mode === 'add' ? <>{renderMemberAdd(model)}</> : null}
 
       {mode === 'list' && renderMemberList(model)}
+      {mode === 'list' &&
+        canManage &&
+        managers.length > 0 &&
+        renderMemberTransfer(model)}
+      {mode === 'list' && projectInfo && (
+        <p className="field-hint">
+          業主／委託單位 {projectInfo.client_name}；工程地點{' '}
+          {projectInfo.site_location}
+        </p>
+      )}
     </section>
   )
 }

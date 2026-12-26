@@ -1,6 +1,11 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
+import {
+  projectMemberRoleLabel,
+  projectMemberRoleDescription,
+} from './ProjectDetailPageHelpers'
+import { ROLE_LABELS } from '../../terms'
 import MemberRoleFields from './MemberRoleFields'
 
 describe('固定角色說明（#1081）', () => {
@@ -52,4 +57,56 @@ describe('固定角色說明（#1081）', () => {
       expect(screen.queryByText('可執行查核')).toBeNull()
     },
   )
+})
+
+it.each(Object.entries(ROLE_LABELS))(
+  'SHT-R90：%s 的選項使用共用角色名稱，保留原本的選取值',
+  (key, name) => {
+    const onChange = vi.fn()
+    render(
+      <MemberRoleFields
+        roles={[
+          {
+            id: 'DEMO-role',
+            role_key: key,
+            name: projectMemberRoleLabel(key, '舊顯示名稱'),
+            description: 'DEMO 能力說明',
+          },
+        ]}
+        selected="DEMO-role"
+        onChange={onChange}
+      />,
+    )
+    expect(screen.getByRole('radio', { name })).toBeChecked()
+    expect(screen.getByRole('radio', { name })).toHaveAttribute(
+      'value',
+      'DEMO-role',
+    )
+    expect(screen.queryByText('舊顯示名稱')).toBeNull()
+  },
+)
+
+it('SHT-R91：舊目錄說明換成檢查表與查驗單，保留能力', () => {
+  render(
+    <MemberRoleFields
+      roles={[
+        {
+          id: 'engineer',
+          role_key: 'engineer',
+          name: 'DEMO',
+          description: projectMemberRoleDescription(
+            '包含查核人員的能力；可規劃查核項目與分區、新增計畫與任務並派出、內業編修。',
+          ),
+        },
+      ]}
+      selected="engineer"
+      onChange={vi.fn()}
+    />,
+  )
+  expect(
+    screen.getByText(
+      /包含查核人員的能力；可編修檢查表與位置、開查驗單並派出、內業編修。/,
+    ),
+  ).toBeVisible()
+  expect(screen.queryByText(/新增計畫與任務/)).toBeNull()
 })

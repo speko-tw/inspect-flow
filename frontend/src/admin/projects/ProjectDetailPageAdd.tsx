@@ -13,8 +13,6 @@ import { RoleAssignmentSummary } from './RoleAssignmentSummary'
 
 import { CANDIDATE_TRUNCATED_HINT } from './useCandidateSearch'
 import { personLabel } from './api'
-import './ProjectMembers.css'
-import './ProjectCards.css'
 
 import type { ProjectDetailPageModel } from './ProjectDetailPageModel'
 
@@ -217,6 +215,7 @@ export function renderMemberAdd(model: ProjectDetailPageModel) {
           請先載入可加入的成員與可指派角色。
         </p>
       )}
+      <p className="field-hint">儲存後馬上生效。</p>
       {alertFor('add')}
       <BottomBar aria-label="成員表單操作">
         <Link

@@ -1,3 +1,4 @@
+import { ROLE_LABELS } from '../../terms'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
 
@@ -6,8 +7,6 @@ import { managementErrorMessage } from '../api'
 import { RequiredMark } from '../../ui/Form'
 
 import { personLabel, transferProjectManager } from './api'
-import './ProjectMembers.css'
-import './ProjectCards.css'
 
 import { assignmentError } from './ProjectDetailPageHelpers'
 import type { ProjectDetailPageModel } from './ProjectDetailPageModel'
@@ -115,9 +114,9 @@ export function renderMemberTransfer(model: ProjectDetailPageModel) {
                   setTransferRole(event.target.value)
               }}
             >
-              <option value="engineer">改為專案工程師</option>
-              <option value="inspector">改為專案查核人員</option>
-              <option value="viewer">改為專案查閱人員</option>
+              <option value="engineer">{`改為${ROLE_LABELS.engineer}`}</option>
+              <option value="inspector">{`改為${ROLE_LABELS.inspector}`}</option>
+              <option value="viewer">{`改為${ROLE_LABELS.viewer}`}</option>
               <option value="leave">退出專案</option>
             </select>
           </label>
@@ -221,10 +220,10 @@ export function renderMemberTransfer(model: ProjectDetailPageModel) {
                   ? '原經理將退出專案。'
                   : `原經理將改為${
                       {
-                        engineer: '專案工程師',
-                        inspector: '專案查核人員',
-                        viewer: '專案查閱人員',
-                      }[transferRole] ?? '專案工程師'
+                        engineer: ROLE_LABELS.engineer,
+                        inspector: ROLE_LABELS.inspector,
+                        viewer: ROLE_LABELS.viewer,
+                      }[transferRole] ?? ROLE_LABELS.engineer
                     }。`}
               </p>
               {transferReason && <p>代為轉移的原因：{transferReason}</p>}

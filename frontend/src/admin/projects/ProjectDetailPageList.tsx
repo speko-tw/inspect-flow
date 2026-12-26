@@ -1,8 +1,8 @@
 import { Link } from 'react-router'
 
-import { EmptyState, DataTable } from '../../components'
+import { EmptyState, DataTable, IconButton } from '../../components'
 
-import { ConfirmBox } from '../../ui/ConfirmBox'
+import { renderMemberRemoval } from './ProjectDetailPageRemove'
 import { Notice } from '../../ui/Notice'
 
 import { RequiredMark } from '../../ui/Form'
@@ -10,10 +10,9 @@ import { RequiredMark } from '../../ui/Form'
 import RoleCapabilityBadge from './RoleCapabilityBadge'
 
 import { personLabel, type ProjectMember } from './api'
-import './ProjectMembers.css'
-import './ProjectCards.css'
 
 import {
+  projectMemberRoleLabel,
   memberAccountPath,
   memberEditPath,
   memberEditLabel,
@@ -46,26 +45,25 @@ export function renderMemberList(model: ProjectDetailPageModel) {
     setBatchRoleId,
     batchConfirmManager,
     setBatchConfirmManager,
-    removeReasonRef,
-    removeReason,
     setRemoveReason,
-    removeReasonError,
     setRemoveReasonError,
     removing,
     setRemoving,
     canManage,
     clearMessages,
     submitBatchRole,
-    confirmRemove,
     members,
     roles,
     reload,
-    alertFor,
     rolesReady,
   } = model
   return (
     <>
-      <h3>成員列表</h3>
+      <p className="field-hint member-list-summary">
+        專案內的角色決定能做什麼。
+        {canManage && '新增或修改後馬上生效。'}
+        {canManage && !isAdmin && '專案經理之間不能互相調整或移除。'}
+      </p>
       {batchRoleNotice && (
         <p
           ref={batchRoleNoticeRef}
@@ -155,7 +153,11 @@ export function renderMemberList(model: ProjectDetailPageModel) {
         <EmptyState
           kind="empty"
           subject="成員"
-          description="使用上方「加入成員」加入第一位成員。"
+          description={
+            canManage
+              ? '使用「加入成員」加入第一位成員。'
+              : '專案目前沒有成員，請洽專案經理。'
+          }
         />
       ) : (
         <DataTable
@@ -177,10 +179,17 @@ export function renderMemberList(model: ProjectDetailPageModel) {
               ? { backgroundColor: 'var(--success-bg)' }
               : undefined
           }
+          renderDetail={(member) =>
+            canManage && !isDeletedMember(member) && removing?.id === member.id
+              ? renderMemberRemoval(model, member)
+              : null
+          }
           columns={[
             {
               key: 'member',
-              label: '成員',
+              label: '姓名',
+              className: 'member-name-column',
+              card: 'title',
               render: (member) => (
                 <div className="member-card-main">
                   {isDeletedMember(member) ? (
@@ -219,7 +228,9 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                             type="checkbox"
                             value={member.user_id}
                           />
-                          選取以批次修改角色
+                          <span className="visually-hidden">
+                            選取以批次修改角色
+                          </span>
                         </label>
                       )}
                       {!member.is_active && (
@@ -245,10 +256,7 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                         ) : null}
                       </p>
                       <p className="field-hint">
-                        {[
-                          member.name_zh ? member.username : null,
-                          member.company_name ?? '尚未填寫公司資料',
-                        ]
+                        {[member.name_zh ? member.username : null]
                           .filter(Boolean)
                           .join(' · ')}
                       </p>
@@ -258,8 +266,19 @@ export function renderMemberList(model: ProjectDetailPageModel) {
               ),
             },
             {
+              key: 'company',
+              label: '公司',
+              card: 'meta',
+              render: (member) =>
+                isDeletedMember(member)
+                  ? null
+                  : (member.company_name ?? '尚未填寫公司資料'),
+            },
+            {
               key: 'roles',
-              label: '角色',
+              label: '專案內角色',
+              className: 'member-role-column',
+              card: 'tags',
               render: (member) => (
                 <p className="member-card-roles">
                   {isDeletedMember(member) ? null : member.role_id === null ? (
@@ -268,7 +287,12 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                     </span>
                   ) : (
                     <>
-                      <span>{member.role_name}</span>{' '}
+                      <span>
+                        {projectMemberRoleLabel(
+                          member.role_id,
+                          member.role_name,
+                        )}
+                      </span>{' '}
                       <RoleCapabilityBadge roleKey={member.role_id} />
                     </>
                   )}
@@ -280,6 +304,8 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                   {
                     key: 'actions' as const,
                     label: '操作',
+                    className: 'member-operations-column',
+                    card: 'action' as const,
                     render: (member: ProjectMember) =>
                       isDeletedMember(member) ? null : (
                         <>
@@ -293,7 +319,7 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                                   </p>
                                 )}
                               <Link
-                                className="btn btn-secondary"
+                                className="btn btn-text"
                                 aria-label={memberEditLabel(member)}
                                 aria-describedby={
                                   member.user_id === currentUser.id
@@ -345,9 +371,10 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                               >
                                 修改角色
                               </Link>
-                              <button
+                              <IconButton
                                 aria-label={memberRemoveLabel(member)}
-                                className="btn-danger-outline"
+                                className="member-remove-action"
+                                title={memberRemoveLabel(member)}
                                 disabled={
                                   (!isAdmin &&
                                     member.role_id === 'manager' &&
@@ -364,67 +391,24 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                                 }}
                                 type="button"
                               >
-                                移出專案
-                              </button>
+                                <svg
+                                  aria-hidden="true"
+                                  width="20"
+                                  height="20"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.8"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <path d="M4 6h16M9 6V3h6v3" />
+                                  <path d="m6 6 1 15h10l1-15M10 10v7m4-7v7" />
+                                </svg>
+                              </IconButton>
                             </div>
                           )}
 
-                          {removing?.id === member.id && (
-                            <ConfirmBox
-                              busy={busy}
-                              confirmLabel="確認移出"
-                              label="移出確認"
-                              onCancel={() => {
-                                setRemoving(null)
-                                setRemoveReason('')
-                                setRemoveReasonError('')
-                              }}
-                              onConfirm={confirmRemove}
-                              variant="danger"
-                            >
-                              <p>
-                                {`要把「${personLabel(member)}」移出專案嗎？` +
-                                  '移出後這個人在本專案的角色會一併移除；' +
-                                  '不影響他在其他專案的角色。'}
-                              </p>
-                              {isAdmin && member.role_id === 'manager' && (
-                                <div>
-                                  <label htmlFor="member-remove-reason">
-                                    移出原因
-                                    <RequiredMark />
-                                  </label>
-                                  <input
-                                    aria-describedby={
-                                      removeReasonError
-                                        ? 'member-remove-reason-error'
-                                        : undefined
-                                    }
-                                    aria-invalid={
-                                      removeReasonError ? true : undefined
-                                    }
-                                    id="member-remove-reason"
-                                    maxLength={500}
-                                    onChange={(event) => {
-                                      setRemoveReason(event.target.value)
-                                      setRemoveReasonError('')
-                                    }}
-                                    ref={removeReasonRef}
-                                    required
-                                    value={removeReason}
-                                  />
-                                  {removeReasonError && (
-                                    <p
-                                      className="field-error"
-                                      id="member-remove-reason-error"
-                                    >
-                                      {removeReasonError}
-                                    </p>
-                                  )}
-                                </div>
-                              )}
-                              {alertFor('remove')}
-                            </ConfirmBox>
-                          )}
                           {canManage && member.user_id === currentUser.id && (
                             <p
                               className="field-hint"

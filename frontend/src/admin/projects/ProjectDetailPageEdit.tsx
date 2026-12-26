@@ -1,3 +1,4 @@
+import { BottomBar } from '../../components'
 import { BackLink } from '../../layout/BackLink'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
@@ -9,8 +10,6 @@ import MemberRoleFields from './MemberRoleFields'
 import { RoleAssignmentSummary } from './RoleAssignmentSummary'
 
 import { personLabel } from './api'
-import './ProjectMembers.css'
-import './ProjectCards.css'
 
 import type { ProjectDetailPageModel } from './ProjectDetailPageModel'
 
@@ -44,7 +43,10 @@ export function renderMemberEdit(model: ProjectDetailPageModel) {
   } = model
   if (!editing) return null
   return (
-    <section aria-labelledby="project-heading">
+    <section
+      className="project-members-page"
+      aria-labelledby="project-heading"
+    >
       <BackLink to={memberListPath}>返回成員清單</BackLink>
       <h2 id="project-heading" ref={editHeadingRef} tabIndex={-1}>
         修改「{personLabel(editing.member)}」的角色
@@ -167,6 +169,7 @@ export function renderMemberEdit(model: ProjectDetailPageModel) {
               )}
             </div>
           )}
+        <p className="field-hint">儲存後馬上生效。</p>
         {alertFor('edit')}
         {editing.confirmDiscard ? (
           <ConfirmBox
@@ -189,7 +192,7 @@ export function renderMemberEdit(model: ProjectDetailPageModel) {
             <p>角色還沒儲存，要捨棄這次的修改嗎？</p>
           </ConfirmBox>
         ) : (
-          <div aria-label="成員表單操作" className="member-actions">
+          <BottomBar aria-label="成員表單操作">
             <button
               className="btn"
               disabled={busy}
@@ -212,7 +215,7 @@ export function renderMemberEdit(model: ProjectDetailPageModel) {
             >
               {busy ? '正在儲存角色…' : '儲存角色'}
             </button>
-          </div>
+          </BottomBar>
         )}
       </form>
     </section>

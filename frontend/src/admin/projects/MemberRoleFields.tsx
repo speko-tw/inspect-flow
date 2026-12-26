@@ -1,5 +1,6 @@
 import { useId, type Ref } from 'react'
 
+import { TERMS } from '../../terms'
 import { RequiredMark } from '../../ui/Form'
 import type { Role } from './api'
 import RoleCapabilityBadge from './RoleCapabilityBadge'
@@ -8,7 +9,7 @@ import RoleCapabilityBadge from './RoleCapabilityBadge'
 const ROLE_AUDIENCES = new Map([
   ['viewer', '適合業主代表，只需要查看專案。'],
   ['inspector', '適合現場人員，拍照、填寫查核結果。'],
-  ['engineer', '適合內業人員，規劃、派任務、產生報告。'],
+  ['engineer', `適合內業人員，${TERMS.open}、派出、產生報告。`],
   ['manager', '適合專案經理，加入成員、核發報告、結案封存。'],
 ])
 
@@ -41,9 +42,6 @@ export default function MemberRoleFields({
         專案角色
         <RequiredMark />
       </legend>
-      <p className="field-hint">
-        每個人在一個專案只有一個角色，角色決定這個人能做什麼；上一層包含下一層的能力。
-      </p>
       {roles.map((role, index) => {
         const nameId = `${baseId}-name-${role.id}`
         const descId = `${baseId}-desc-${role.id}`
@@ -75,6 +73,9 @@ export default function MemberRoleFields({
           </div>
         )
       })}
+      <p className="field-hint">
+        每個人在一個專案只有一個角色，角色決定這個人能做什麼；上一層包含下一層的能力。
+      </p>
       {error && (
         <p className="field-error" id={errorId}>
           {error}
