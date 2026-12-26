@@ -7,7 +7,6 @@ from sqlalchemy import func, select
 
 from app.models import (
     AuditLog,
-    InspectionPlan,
     InspectionResult,
     InspectionTask,
     ProjectInspectionItem,
@@ -24,42 +23,85 @@ from app.models import (
     TaskSnapshotTextStandard,
 )
 from app.project_roles import ROLE_RANK
-from app.services import inspection_planning_item_usage
-from app.services.inspection_planning import (
-    PlanningError,
-    archive_inspection_plan,
+from app.services.inspection_planning_item_usage import (
+    update_project_item_usage,
+)
+from app.services.inspection_planning_task_queries import (
+    field_inspection_task_filters,
+    get_inspection_task,
+    inspection_task_list_filters,
+)
+from app.services.inspection_planning_tasks import (
     assign_inspection_task,
     cancel_inspection_task,
     complete_inspection_task,
-    create_inspection_plan,
-    create_inspection_task,
-    create_project_zone,
     delete_draft_inspection_task,
-    delete_project_zone,
-    derive_plan_status,
     dispatch_inspection_task,
-    field_inspection_task_filters,
-    get_inspection_plan,
-    get_inspection_task,
-    inspection_task_list_filters,
-    rename_inspection_plan,
     rename_inspection_task,
-    rename_project_zone,
     restore_inspection_task,
     start_inspection_task,
-    update_draft_task_items,
-    update_project_item_usage,
     update_task_location,
 )
 from app.services.permissions import EffectiveAccess
+from app.services.planning_common import (
+    PlanningError,
+)
+from app.services.project_lifecycle import LifecycleError
+from app.services.project_zones import (
+    create_project_zone,
+    delete_project_zone,
+    rename_project_zone,
+)
 from tests.db.conftest import create_root_user_with_company
 from tests.fixed_roles import create_project, min_role_for
+
+
+def _create_sheet_for_test(
+    session,
+    *,
+    project_id,
+    name,
+    project_inspection_item_ids,
+    zone_id=None,
+    location_text=None,
+    assignee_id=None,
+    inspection_type="TEST",
+):
+    """既有有效服務斷言改由正式一單一表核心準備資料。"""
+    from app.services.inspection_planning_open import create_sheets
+
+    assert len(project_inspection_item_ids) == 1
+    result, replay = create_sheets(
+        session,
+        project_id=project_id,
+        idempotency_key=uuid.uuid4(),
+        request={
+            "mode": "DRAFT",
+            "rows": [
+                {
+                    "name": name,
+                    "inspection_type": inspection_type,
+                    "system": {"name": "DEMO"},
+                    "checklist_id": str(project_inspection_item_ids[0]),
+                    "locations": [
+                        {"zone_id": str(zone_id) if zone_id else None}
+                    ],
+                    "location_text": location_text,
+                    "assignee_id": str(assignee_id) if assignee_id else None,
+                }
+            ],
+        },
+    )
+    assert not replay
+    return session.get(
+        InspectionTask, uuid.UUID(result["items"][0]["sheet"]["id"])
+    )
+
 
 # 拆檔前這兩個名稱都掛在 ``app.services.inspection_planning`` 上；拆檔後
 # 各模組各自匯入，替身要打到實際呼叫它們的每個模組才與原本等效。
 _OPERATOR_MODULES = (
     "planning_common",
-    "inspection_planning_plans",
     "inspection_planning_tasks",
     "inspection_planning_task_queries",
     "project_inspection_items_edit",
@@ -174,11 +216,6 @@ def _source_item(
 def _planning_codes():
     return (
         "project_zone.manage",
-        "inspection_plan.create",
-        "inspection_plan.read",
-        "inspection_plan.manage",
-        "inspection_plan.archive",
-        "inspection_plan.unarchive",
         "inspection_task.manage",
         "inspection_task.create",
         "inspection_task.read",
@@ -231,118 +268,16 @@ def _answer_task_not_applicable(session, task, operator):
     )
 
 
-def test_draft_task_items_are_replaced_with_current_snapshots_and_audited(
-    session, operator
-):
-    project = _project(session, operator, "ITEMSUPDATE")
-    _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="調整草稿項目"
-    )
-    first = _source_item(session, operator, project, title="舊項目")
-    second = _source_item(
-        session, operator, project, title="新項目", sequence=2
-    )
-    task = create_inspection_task(
-        session,
-        plan=plan,
-        name="草稿查核任務",
-        project_inspection_item_ids=[first.id],
-    )
-    old_association = session.scalar(
-        select(TaskInspectionItem).where(TaskInspectionItem.task_id == task.id)
-    )
-    assert old_association is not None
-
-    updated = update_draft_task_items(session, task, item_ids=[second.id])
-
-    assert updated.id == task.id
-    assert updated.status == "DRAFT"
-    associations = session.scalars(
-        select(TaskInspectionItem).where(TaskInspectionItem.task_id == task.id)
-    ).all()
-    assert [row.project_inspection_item_id for row in associations] == [
-        second.id
-    ]
-    assert associations[0].id != old_association.id
-    snapshots = session.scalars(
-        select(TaskRequirementSnapshot).where(
-            TaskRequirementSnapshot.task_inspection_item_id
-            == associations[0].id
-        )
-    ).all()
-    assert [
-        (row.revision, row.title, row.is_current) for row in snapshots
-    ] == [(1, "新項目", True)]
-    assert session.get(TaskInspectionItem, old_association.id) is None
-
-    audit = session.scalar(
-        select(AuditLog).where(
-            AuditLog.event_type == "inspection_task.items_updated",
-            AuditLog.entity_id == task.id,
-        )
-    )
-    assert audit is not None
-    assert audit.before == {"items": {str(first.id): "舊項目"}}
-    assert audit.after == {
-        "items": {str(second.id): "新項目"},
-        "task_name": task.name,
-    }
-
-
-def test_draft_task_item_updates_reject_invalid_state_archive_and_permissions(
-    session, operator, monkeypatch
-):
-    project = _project(session, operator, "ITEMSLOCK")
-    _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="鎖定草稿項目"
-    )
-    source = _source_item(session, operator, project)
-    task = create_inspection_task(
-        session,
-        plan=plan,
-        name="鎖定草稿查核任務",
-        project_inspection_item_ids=[source.id],
-    )
-
-    reader = create_root_user_with_company(session, "ITEMSLOCK-READER")
-    with monkeypatch.context() as scoped:
-        _patch_operator(scoped, lambda _: reader)
-        with pytest.raises(PlanningError) as forbidden:
-            update_draft_task_items(session, task, item_ids=[source.id])
-        assert forbidden.value.code == "authorization.forbidden"
-
-    dispatch_inspection_task(session, task)
-    with pytest.raises(PlanningError) as dispatched:
-        update_draft_task_items(session, task, item_ids=[source.id])
-    assert dispatched.value.code == "inspection_task.invalid_transition"
-
-    new_draft = create_inspection_task(
-        session,
-        plan=plan,
-        name="歸檔驗證草稿任務",
-        project_inspection_item_ids=[source.id],
-    )
-    archive_inspection_plan(session, plan, archived=True)
-    with pytest.raises(PlanningError) as archived:
-        update_draft_task_items(session, new_draft, item_ids=[source.id])
-    assert archived.value.code == "inspection_plan.archived"
-
-
 def test_unchanged_task_name_by_another_operator_changes_nothing(
     session, operator, monkeypatch
 ):
     """IP-R17：名稱未變時，不同操作者的空改名不改最後修改人也不寫稽核。"""
     project = _project(session, operator, "RENAMENOOP")
     _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="空改名計畫"
-    )
     source = _source_item(session, operator, project)
-    task = create_inspection_task(
+    task = _create_sheet_for_test(
         session,
-        plan=plan,
+        project_id=project.id,
         name="原任務名稱",
         project_inspection_item_ids=[source.id],
     )
@@ -376,25 +311,6 @@ def test_unchanged_task_name_by_another_operator_changes_nothing(
         assert audit_count() == 1
 
 
-class TestDerivedPlanStatus:
-    @pytest.mark.parametrize(
-        ("statuses", "expected"),
-        [
-            ([], "DRAFT"),
-            (["DRAFT"], "DRAFT"),
-            (["DRAFT", "CANCELLED"], "DRAFT"),
-            (["PENDING"], "IN_PROGRESS"),
-            (["COMPLETED"], "COMPLETED"),
-            (["COMPLETED", "CANCELLED"], "COMPLETED"),
-            (["CANCELLED"], "CANCELLED"),
-            (["CANCELLED", "CANCELLED"], "CANCELLED"),
-            (["COMPLETED", "DRAFT"], "IN_PROGRESS"),
-        ],
-    )
-    def test_status_table(self, statuses, expected):
-        assert derive_plan_status(statuses) == expected
-
-
 def test_project_zone_normalization_audit_and_referenced_delete(
     session, operator
 ):
@@ -409,14 +325,11 @@ def test_project_zone_normalization_audit_and_referenced_delete(
     assert conflict.value.code == "project_zone.name_conflict"
 
     rename_project_zone(session, zone, name="南側")
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="分區計畫"
-    )
     item = _source_item(session, operator, project)
-    task = create_inspection_task(
+    task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[item.id],
         zone_id=zone.id,
     )
@@ -456,6 +369,42 @@ def test_zone_without_task_can_be_deleted(session, operator):
     assert deleted.project_id == project.id
 
 
+def test_task_actions_lock_lifecycle_before_task(
+    session, operator, monkeypatch
+):
+    """Plan 鎖撤回後仍須先過生命週期，再鎖單並在鎖內轉換。"""
+    from app.services import inspection_planning_locks as locks
+
+    project = _project(session, operator, "LOCK-SHEET")
+    source = _source_item(session, operator, project)
+    task = _create_sheet_for_test(
+        session,
+        project_id=project.id,
+        name="DEMO task",
+        project_inspection_item_ids=[source.id],
+    )
+    actual_lifecycle, actual_rows = (
+        locks.require_task_writable,
+        locks.lock_rows,
+    )
+    trace = []
+
+    def lifecycle(db, identity):
+        trace.append("lifecycle")
+        return actual_lifecycle(db, identity)
+
+    def rows(db, model, identities, *, shared=False):
+        trace.append("task")
+        assert model is InspectionTask and list(identities) == [task.id]
+        return actual_rows(db, model, [task.id], shared=shared)
+
+    monkeypatch.setattr(locks, "require_task_writable", lifecycle)
+    monkeypatch.setattr(locks, "lock_rows", rows)
+    dispatch_inspection_task(session, task)
+    assert task.status == "PENDING"
+    assert trace == ["lifecycle", "task"]
+
+
 def test_zone_name_uses_trim_casefold_and_length_boundary(session, operator):
     project = _project(session, operator, "ZONECASE")
     _grant(session, operator, project, "project_zone.manage")
@@ -477,14 +426,11 @@ def test_zone_name_uses_trim_casefold_and_length_boundary(session, operator):
 def test_get_task_hides_drafts_from_inspectors(session, operator, monkeypatch):
     project = _project(session, operator, "READ")
     _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="權限查詢"
-    )
     source = _source_item(session, operator, project)
-    draft = create_inspection_task(
+    draft = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
     )
     reader = create_root_user_with_company(session, "READ001")
@@ -530,17 +476,11 @@ def test_plan_manage_and_assignee_must_be_project_members(session, operator):
         "inspection_task.inspect",
         user=assignee,
     )
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="初始名稱"
-    )
-    assert get_inspection_plan(session, plan_id=plan.id) is plan
-    rename_inspection_plan(session, plan, name="  調整名稱  ")
-    assert plan.name == "調整名稱"
     source = _source_item(session, operator, project)
-    task = create_inspection_task(
+    task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
     )
     assign_inspection_task(session, task, assignee_id=assignee.id)
@@ -622,14 +562,11 @@ def test_non_assignee_with_inspection_permission_can_start_task(
         "inspection_task.inspect",
         user=assignee,
     )
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="指派不排他"
-    )
     source = _source_item(session, operator, project)
-    task = create_inspection_task(
+    task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
     )
     assign_inspection_task(session, task, assignee_id=assignee.id)
@@ -648,87 +585,11 @@ def test_non_assignee_with_inspection_permission_can_start_task(
     }
 
 
-def test_task_lock_queries_follow_plan_then_task_order(
-    session, operator, monkeypatch
-):
-    project = _project(session, operator, "LOCKORDER")
-    _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="鎖定順序"
-    )
-    source = _source_item(session, operator, project)
-    task = create_inspection_task(
-        session,
-        name="示範任務",
-        plan=plan,
-        project_inspection_item_ids=[source.id],
-    )
-    original_scalar = session.scalar
-    locked_entities = []
-
-    def capture_scalar(statement, *args, **kwargs):
-        if statement._for_update_arg is not None:
-            locked_entities.append(statement.column_descriptions[0]["entity"])
-        return original_scalar(statement, *args, **kwargs)
-
-    monkeypatch.setattr(session, "scalar", capture_scalar)
-    dispatch_inspection_task(session, task)
-    assert locked_entities == [InspectionPlan, InspectionTask, InspectionPlan]
-
-
-def test_task_creation_locks_source_item_before_plan(
-    session, operator, monkeypatch
-):
-    project = _project(session, operator, "CREATELOCKORDER")
-    _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="建立任務鎖定順序"
-    )
-    source = _source_item(session, operator, project)
-    original_scalars = session.scalars
-    original_scalar = session.scalar
-    locked_entities = []
-
-    def capture_lock(statement):
-        if statement._for_update_arg is not None:
-            locked_entities.append(
-                (
-                    statement.column_descriptions[0]["entity"],
-                    statement._for_update_arg.read,
-                )
-            )
-
-    def capture_scalars(statement, *args, **kwargs):
-        capture_lock(statement)
-        return original_scalars(statement, *args, **kwargs)
-
-    def capture_scalar(statement, *args, **kwargs):
-        capture_lock(statement)
-        return original_scalar(statement, *args, **kwargs)
-
-    monkeypatch.setattr(session, "scalars", capture_scalars)
-    monkeypatch.setattr(session, "scalar", capture_scalar)
-    create_inspection_task(
-        session,
-        name="示範任務",
-        plan=plan,
-        project_inspection_item_ids=[source.id],
-    )
-
-    assert locked_entities[:2] == [
-        (ProjectInspectionItem, True),
-        (InspectionPlan, False),
-    ]
-
-
 def test_snapshot_child_rows_copy_source_and_remain_immutable(
     session, operator
 ):
     project = _project(session, operator, "SNAPCHILD")
     _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="子表快照"
-    )
     source = _source_item(session, operator, project, with_point=False)
     point = ProjectInspectionPoint(
         project_inspection_item_id=source.id,
@@ -764,10 +625,10 @@ def test_snapshot_child_rows_copy_source_and_remain_immutable(
     )
     session.add(standard)
     session.flush()
-    task = create_inspection_task(
+    task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
     )
     task_item = session.scalar(
@@ -824,14 +685,11 @@ def test_task_snapshot_location_state_and_restore_audit(session, operator):
     _grant(session, operator, project, *_planning_codes())
     zone_name = "第一區"
     zone = create_project_zone(session, project_id=project.id, name=zone_name)
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="計畫一"
-    )
     source = _source_item(session, operator, project)
-    task = create_inspection_task(
+    task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
         zone_id=zone.id,
         location_text="  樁號 10  ",
@@ -883,19 +741,14 @@ def test_task_snapshot_location_state_and_restore_audit(session, operator):
     )
 
 
-def test_task_creation_requires_zone_only_when_project_has_zones(
-    session, operator
-):
+def test_task_creation_zone_requirement_depends_on_type(session, operator):
     project = _project(session, operator, "LOC")
     _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="無分區計畫"
-    )
     source = _source_item(session, operator, project)
-    task = create_inspection_task(
+    task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
         location_text="補充位置",
     )
@@ -904,13 +757,14 @@ def test_task_creation_requires_zone_only_when_project_has_zones(
 
     create_project_zone(session, project_id=project.id, name="已有分區")
     with pytest.raises(PlanningError) as required:
-        create_inspection_task(
+        _create_sheet_for_test(
             session,
             name="示範任務",
-            plan=plan,
+            project_id=project.id,
             project_inspection_item_ids=[source.id],
+            inspection_type="BUILD",
         )
-    assert required.value.code == "inspection_task.invalid_zone"
+    assert required.value.code == "inspection_task.zone_required"
 
 
 def test_location_and_cancellation_guards_cover_terminal_and_archived_states(
@@ -918,14 +772,11 @@ def test_location_and_cancellation_guards_cover_terminal_and_archived_states(
 ):
     project = _project(session, operator, "LOCLOCK")
     _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="地點狀態限制"
-    )
     source = _source_item(session, operator, project)
-    completed = create_inspection_task(
+    completed = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
         location_text="  ",
     )
@@ -953,10 +804,10 @@ def test_location_and_cancellation_guards_cover_terminal_and_archived_states(
         cancel_inspection_task(session, completed, reason="已完成")
     assert completed_cancel.value.code == "inspection_task.invalid_transition"
 
-    cancelled = create_inspection_task(
+    cancelled = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
     )
     dispatch_inspection_task(session, cancelled)
@@ -971,27 +822,25 @@ def test_location_and_cancellation_guards_cover_terminal_and_archived_states(
     assert cancelled_location.value.code == "inspection_task.location_locked"
     restore_inspection_task(session, cancelled)
 
-    archived = create_inspection_task(
+    archived = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
     )
-    archive_inspection_plan(session, plan, archived=True)
-    with pytest.raises(PlanningError) as archived_location:
+    project.lifecycle_state = "ARCHIVED"
+    project.archived_at = project.created_at
+    with pytest.raises(LifecycleError) as archived_location:
         update_task_location(
             session, archived, zone_id=None, location_text="封存後不可改"
         )
-    assert archived_location.value.code == "inspection_plan.archived"
+    assert archived_location.value.code == "project.archived"
 
 
 def test_cross_project_zone_is_rejected(session, operator):
     project_a = _project(session, operator, "CROSSA")
     project_b = _project(session, operator, "CROSSB")
     _grant(session, operator, project_a, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project_a.id, name="跨專案"
-    )
     item = _source_item(session, operator, project_a)
     zone_b = ProjectZone(
         project_id=project_b.id,
@@ -1002,29 +851,27 @@ def test_cross_project_zone_is_rejected(session, operator):
     session.add(zone_b)
     session.flush()
     with pytest.raises(PlanningError) as invalid:
-        create_inspection_task(
+        _create_sheet_for_test(
             session,
             name="示範任務",
-            plan=plan,
+            project_id=project_a.id,
             project_inspection_item_ids=[item.id],
             zone_id=zone_b.id,
         )
-    assert invalid.value.code == "inspection_task.invalid_zone"
+    assert invalid.value.code == "field.invalid"
+    assert invalid.value.fields == [
+        {"path": "/rows/0/locations/0/zone_id", "code": "field.invalid"}
+    ]
 
 
-def test_completed_task_blocked_by_reinspection_and_kd55_reopens(
-    session, operator
-):
+def test_completed_task_is_unchanged_by_checklist_changes(session, operator):
     project = _project(session, operator, "KD55")
     _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="重查計畫"
-    )
     source = _source_item(session, operator, project)
-    task = create_inspection_task(
+    task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
     )
     dispatch_inspection_task(session, task)
@@ -1047,14 +894,9 @@ def test_completed_task_blocked_by_reinspection_and_kd55_reopens(
         before_data={"title": "項目 A", "instruction": "檢查內容 A"},
         reinspection_required=True,
     )
-    assert task.status == "IN_PROGRESS"
-    assert plan.status == "IN_PROGRESS"
-    assert task_item.needs_reinspection is True
-    assert task.completed_by is None
-    _answer_task_not_applicable(session, task, operator)
-    assert task_item.needs_reinspection is False
-    complete_inspection_task(session, task)
     assert task.status == "COMPLETED"
+    assert task.completed_by == operator.id
+    assert task_item.needs_reinspection is False
 
 
 def test_cancelled_task_adopts_current_snapshot_only_on_restore(
@@ -1062,14 +904,11 @@ def test_cancelled_task_adopts_current_snapshot_only_on_restore(
 ):
     project = _project(session, operator, "CANCELKD55")
     _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="取消中的標準更新"
-    )
     source = _source_item(session, operator, project)
-    task = create_inspection_task(
+    task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
     )
     task_item = session.scalar(
@@ -1111,17 +950,14 @@ def test_cancelled_task_adopts_current_snapshot_only_on_restore(
     assert task_item.needs_reinspection is False
 
 
-def test_cancelled_completed_item_is_marked_on_restore(session, operator):
+def test_cancelled_answered_item_keeps_history_on_restore(session, operator):
     project = _project(session, operator, "CANCELRESULT")
     _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="取消結果更新"
-    )
     source = _source_item(session, operator, project)
-    task = create_inspection_task(
+    task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
     )
     task_item = session.scalar(
@@ -1145,7 +981,16 @@ def test_cancelled_completed_item_is_marked_on_restore(session, operator):
     assert task_item.needs_reinspection is False
     restore_inspection_task(session, task)
     assert task.status == "IN_PROGRESS"
-    assert task_item.needs_reinspection is True
+    assert task_item.needs_reinspection is False
+    assert (
+        session.scalar(
+            select(InspectionResult.id).where(
+                InspectionResult.task_id == task.id,
+                InspectionResult.voided_at.is_(None),
+            )
+        )
+        is None
+    )
 
 
 def test_no_reinspection_updates_snapshot_without_task_status_change(
@@ -1153,14 +998,11 @@ def test_no_reinspection_updates_snapshot_without_task_status_change(
 ):
     project = _project(session, operator, "TEXTFIX")
     _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="文字修正"
-    )
     source = _source_item(session, operator, project)
-    task = create_inspection_task(
+    task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
     )
     dispatch_inspection_task(session, task)
@@ -1196,14 +1038,11 @@ def test_draft_kd55_replaces_snapshot_without_retaining_history(
 ):
     project = _project(session, operator, "DRAFTFIX")
     _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="草稿標準更新"
-    )
     source = _source_item(session, operator, project)
-    task = create_inspection_task(
+    task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
     )
     task_item = session.scalar(
@@ -1230,50 +1069,42 @@ def test_draft_kd55_replaces_snapshot_without_retaining_history(
     assert task_item.needs_reinspection is False
 
 
-def test_archived_plan_locks_task_changes_and_unarchive_rederives(
-    session, operator
-):
+def test_archived_project_locks_task_actions_until_restored(session, operator):
     project = _project(session, operator, "ARCHIVE")
     _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="封存計畫"
-    )
     source = _source_item(session, operator, project)
-    task = create_inspection_task(
+    task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
     )
     dispatch_inspection_task(session, task)
-    archive_inspection_plan(session, plan, archived=True)
-    with pytest.raises(PlanningError) as locked:
+    project.lifecycle_state = "ARCHIVED"
+    project.archived_at = project.created_at
+    with pytest.raises(LifecycleError) as locked:
         dispatch_inspection_task(session, task)
-    assert locked.value.code == "inspection_plan.archived"
-    plan.status = "COMPLETED"
-    archive_inspection_plan(session, plan, archived=False)
-    assert plan.status == "IN_PROGRESS"
+    assert locked.value.code == "project.archived"
+    assert task.status == "PENDING"
+    project.lifecycle_state = "ACTIVE"
+    project.archived_at = None
+    start_inspection_task(session, task)
+    assert task.status == "IN_PROGRESS"
 
 
-def test_draft_task_hard_delete_is_audited_and_plan_rederived(
-    session, operator
-):
+def test_draft_task_hard_delete_is_audited(session, operator):
     project = _project(session, operator, "DELETE")
     _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="草稿刪除"
-    )
     source = _source_item(session, operator, project)
-    task = create_inspection_task(
+    task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
     )
     task_id = task.id
     delete_draft_inspection_task(session, task)
     assert session.get(InspectionTask, task_id) is None
-    assert plan.status == "DRAFT"
     event = session.scalar(
         select(AuditLog).where(
             AuditLog.entity_id == task_id,
@@ -1285,207 +1116,132 @@ def test_draft_task_hard_delete_is_audited_and_plan_rederived(
     assert event.before["task_name"] == "示範任務"
 
 
-def test_new_draft_task_rederives_cancelled_plan(session, operator):
+def test_new_draft_does_not_mutate_existing_cancelled_task(session, operator):
     project = _project(session, operator, "CANCELPLAN")
     _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="取消計畫重算"
-    )
     source = _source_item(session, operator, project)
-    task = create_inspection_task(
+    task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
     )
     dispatch_inspection_task(session, task)
     cancel_inspection_task(session, task, reason="結束當前批次")
-    assert plan.status == "CANCELLED"
+    assert task.status == "CANCELLED"
 
-    create_inspection_task(
+    _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=plan,
+        project_id=project.id,
         project_inspection_item_ids=[source.id],
     )
-    assert plan.status == "DRAFT"
-
-
-def test_archived_plan_rejects_item_change_without_audit_or_snapshot_write(
-    session, operator
-):
-    project = _project(session, operator, "ARCHKD55")
-    _grant(session, operator, project, *_planning_codes())
-    plan = create_inspection_plan(
-        session, project_id=project.id, name="封存中的標準更新"
-    )
-    source = _source_item(session, operator, project)
-    task = create_inspection_task(
-        session,
-        name="示範任務",
-        plan=plan,
-        project_inspection_item_ids=[source.id],
-    )
-    task_item = session.scalar(
-        select(TaskInspectionItem).where(TaskInspectionItem.task_id == task.id)
-    )
-    assert task_item is not None
-    archive_inspection_plan(session, plan, archived=True)
-    session.commit()
-    snapshot_ids = set(
-        session.scalars(
-            select(TaskRequirementSnapshot.id).where(
-                TaskRequirementSnapshot.task_inspection_item_id == task_item.id
-            )
-        ).all()
-    )
-    source.instruction = "封存後的內容"
-    source.standard_revision = 2
-    with pytest.raises(PlanningError) as rejected:
-        update_project_item_usage(
-            session,
-            item_id=source.id,
-            before_data={"instruction": "檢查內容 A"},
-            reinspection_required=True,
-        )
-    assert rejected.value.code == "inspection_plan.archived"
+    assert task.status == "CANCELLED"
     assert (
-        session.scalar(
-            select(func.count())
-            .select_from(ProjectInspectionItemChange)
-            .where(
-                ProjectInspectionItemChange.project_inspection_item_id
-                == source.id
-            )
-        )
-        == 0
-    )
-    assert (
-        set(
-            session.scalars(
-                select(TaskRequirementSnapshot.id).where(
-                    TaskRequirementSnapshot.task_inspection_item_id
-                    == task_item.id
-                )
-            ).all()
-        )
-        == snapshot_ids
-    )
-    assert (
-        session.scalars(
-            select(AuditLog.id).where(
-                AuditLog.entity_id == source.id,
-                AuditLog.event_type == "project_inspection_item.updated",
-            )
-        ).all()
-        == []
+        session.scalar(select(func.count()).select_from(InspectionTask)) == 2
     )
 
-    session.rollback()
-    plan = session.get(InspectionPlan, plan.id)
-    source = session.get(ProjectInspectionItem, source.id)
-    assert plan is not None and source is not None
 
-    archive_inspection_plan(session, plan, archived=False)
-    session.commit()
-    source = session.get(ProjectInspectionItem, source.id)
-    assert source is not None
-    source.instruction = "取消封存後的新內容"
-    source.standard_revision = 2
-    update_project_item_usage(
-        session,
-        item_id=source.id,
-        before_data={"title": "項目 A", "instruction": "檢查內容 A"},
-        reinspection_required=True,
-    )
-    session.flush()
-
-    current_snapshot = session.scalar(
-        select(TaskRequirementSnapshot).where(
-            TaskRequirementSnapshot.task_inspection_item_id == task_item.id,
-            TaskRequirementSnapshot.is_current.is_(True),
-        )
-    )
-    assert current_snapshot is not None
-    assert current_snapshot.instruction == "取消封存後的新內容"
-    assert current_snapshot.source_standard_revision == 2
-    assert (
-        session.scalar(
-            select(func.count())
-            .select_from(ProjectInspectionItemChange)
-            .where(
-                ProjectInspectionItemChange.project_inspection_item_id
-                == source.id
-            )
-        )
-        == 1
-    )
-    events = session.scalars(
-        select(AuditLog).where(
-            AuditLog.entity_id == source.id,
-            AuditLog.event_type == "project_inspection_item.updated",
-        )
-    ).all()
-    assert len(events) == 1
-    assert events[0].project_id == project.id
-    assert "project_id" not in (events[0].before or {})
-    assert "project_id" not in (events[0].after or {})
-    assert events[0].after == {
-        "instruction": "取消封存後的新內容",
-        "reinspection_required": True,
-    }
-
-
-def test_item_change_refreshes_every_plan_using_item_only(
+def test_item_change_locks_and_refreshes_only_its_open_tasks(
     session, operator, monkeypatch
 ):
     project = _project(session, operator, "MULTIPLAN")
     _grant(session, operator, project, *_planning_codes())
-    first_plan = create_inspection_plan(
-        session, project_id=project.id, name="共用項次計畫一"
-    )
-    second_plan = create_inspection_plan(
-        session, project_id=project.id, name="共用項次計畫二"
-    )
     shared = _source_item(session, operator, project, title="共用項次")
     unrelated = _source_item(
         session, operator, project, title="不相關項次", sequence=2
     )
-    first_task = create_inspection_task(
+    first_task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=first_plan,
+        project_id=project.id,
         project_inspection_item_ids=[shared.id],
     )
-    second_task = create_inspection_task(
+    second_task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=second_plan,
+        project_id=project.id,
         project_inspection_item_ids=[shared.id],
     )
-    unrelated_task = create_inspection_task(
+    completed_task = _create_sheet_for_test(
+        session,
+        name="示範已完成任務",
+        project_id=project.id,
+        project_inspection_item_ids=[shared.id],
+    )
+    unrelated_task = _create_sheet_for_test(
         session,
         name="示範任務",
-        plan=second_plan,
+        project_id=project.id,
         project_inspection_item_ids=[unrelated.id],
     )
-    for task in (first_task, second_task, unrelated_task):
+    for task in (first_task, second_task, completed_task, unrelated_task):
         dispatch_inspection_task(session, task)
     start_inspection_task(session, second_task)
     _answer_task_not_applicable(session, second_task, operator)
-    complete_inspection_task(session, second_task)
+    start_inspection_task(session, completed_task)
+    _answer_task_not_applicable(session, completed_task, operator)
+    complete_inspection_task(session, completed_task)
+
+    completed_link = session.scalar(
+        select(TaskInspectionItem).where(
+            TaskInspectionItem.task_id == completed_task.id
+        )
+    )
+    assert completed_link is not None
+    completed_snapshots = session.scalars(
+        select(TaskRequirementSnapshot).where(
+            TaskRequirementSnapshot.task_inspection_item_id
+            == completed_link.id
+        )
+    ).all()
+    completed_snapshot_state = [
+        (
+            s.id,
+            s.revision,
+            s.is_current,
+            s.instruction,
+            s.source_standard_revision,
+        )
+        for s in completed_snapshots
+    ]
+    completed_result_state = [
+        (
+            r.id,
+            r.outcome,
+            r.voided_at,
+            r.comment,
+            r.na_reason,
+            r.filled_by_snapshot,
+            r.judged_by_snapshot,
+        )
+        for r in session.scalars(
+            select(InspectionResult).where(
+                InspectionResult.task_id == completed_task.id
+            )
+        ).all()
+    ]
+    completed_metadata = {
+        column.name: getattr(completed_task, column.name)
+        for column in InspectionTask.__table__.columns
+    }
 
     shared_links = session.scalars(
         select(TaskInspectionItem).where(
             TaskInspectionItem.project_inspection_item_id == shared.id
         )
     ).all()
+    open_link_ids = {
+        link.id
+        for link in shared_links
+        if link.task_id in {first_task.id, second_task.id}
+    }
     shared_link_ids = {link.id for link in shared_links}
     old_snapshot_ids = set(
         session.scalars(
             select(TaskRequirementSnapshot.id).where(
                 TaskRequirementSnapshot.task_inspection_item_id.in_(
-                    shared_link_ids
+                    open_link_ids
                 )
             )
         ).all()
@@ -1513,18 +1269,18 @@ def test_item_change_refreshes_every_plan_using_item_only(
 
     shared.instruction = "跨計畫更新後的標準"
     shared.standard_revision = 2
-    refreshed_plan_ids = []
-    refresh_plan_status = inspection_planning_item_usage._refresh_plan_status
+    from app.services import lock_rows as row_locks
 
-    def count_plan_refreshes(session, plan):
-        refreshed_plan_ids.append(plan.id)
-        return refresh_plan_status(session, plan)
+    locked_task_ids = []
+    actual_lock = row_locks.lock_rows
 
-    monkeypatch.setattr(
-        inspection_planning_item_usage,
-        "_refresh_plan_status",
-        count_plan_refreshes,
-    )
+    def record_task_locks(db, model, identities, *, shared=False):
+        identities = list(identities)
+        if model is InspectionTask:
+            locked_task_ids.append(sorted(identities))
+        return actual_lock(db, model, identities, shared=shared)
+
+    monkeypatch.setattr(row_locks, "lock_rows", record_task_locks)
     update_project_item_usage(
         session,
         item_id=shared.id,
@@ -1532,9 +1288,9 @@ def test_item_change_refreshes_every_plan_using_item_only(
         reinspection_required=True,
     )
 
-    assert sorted(refreshed_plan_ids) == sorted(
-        [first_plan.id, second_plan.id]
-    )
+    assert locked_task_ids == [
+        sorted([first_task.id, second_task.id, completed_task.id])
+    ]
 
     refreshed = session.scalars(
         select(TaskRequirementSnapshot).where(
@@ -1543,16 +1299,67 @@ def test_item_change_refreshes_every_plan_using_item_only(
             )
         )
     ).all()
-    assert len(refreshed) == 4
-    current = [snapshot for snapshot in refreshed if snapshot.is_current]
+    open_refreshed = [
+        snapshot
+        for snapshot in refreshed
+        if snapshot.task_inspection_item_id in open_link_ids
+    ]
+    assert len(open_refreshed) == 4
+    current = [snapshot for snapshot in open_refreshed if snapshot.is_current]
     assert len(current) == 2
     assert {
         (snapshot.instruction, snapshot.source_standard_revision)
         for snapshot in current
     } == {("跨計畫更新後的標準", 2)}
     assert old_snapshot_ids <= {
-        snapshot.id for snapshot in refreshed if not snapshot.is_current
+        snapshot.id for snapshot in open_refreshed if not snapshot.is_current
     }
+    session.flush()
+    session.expire_all()
+    completed_task = session.get(InspectionTask, completed_task.id)
+    assert completed_task is not None
+    assert [
+        (
+            s.id,
+            s.revision,
+            s.is_current,
+            s.instruction,
+            s.source_standard_revision,
+        )
+        for s in session.scalars(
+            select(TaskRequirementSnapshot).where(
+                TaskRequirementSnapshot.task_inspection_item_id
+                == completed_link.id
+            )
+        ).all()
+    ] == completed_snapshot_state
+    assert [
+        (
+            r.id,
+            r.outcome,
+            r.voided_at,
+            r.comment,
+            r.na_reason,
+            r.filled_by_snapshot,
+            r.judged_by_snapshot,
+        )
+        for r in session.scalars(
+            select(InspectionResult).where(
+                InspectionResult.task_id == completed_task.id
+            )
+        ).all()
+    ] == completed_result_state
+    assert {
+        column.name: getattr(completed_task, column.name)
+        for column in InspectionTask.__table__.columns
+    } == completed_metadata
+    open_links = session.scalars(
+        select(TaskInspectionItem).where(
+            TaskInspectionItem.task_id.in_([first_task.id, second_task.id])
+        )
+    ).all()
+    assert len(open_links) == 2
+    assert all(link.needs_reinspection is False for link in open_links)
     assert first_task.status == "PENDING"
     assert second_task.status == "IN_PROGRESS"
     assert (

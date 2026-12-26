@@ -11,7 +11,6 @@ from app.models import (
     Evidence,
     EvidencePointLink,
     EvidenceVariant,
-    InspectionPlan,
     InspectionResult,
     InspectionTask,
     Project,
@@ -37,6 +36,7 @@ from app.services.report_selection import (
 from app.services.report_state import create_draft
 from app.services.report_view_model import build_report_view_model
 from tests.report_snapshots import snapshot_payload
+from tests.sheet_fixtures import make_sheet_task
 
 _NOW = datetime(2026, 11, 30, tzinfo=UTC)
 
@@ -60,7 +60,6 @@ def _world(session, operator):
     )
     session.add(zone)
     session.flush()
-    plan = InspectionPlan(project_id=project.id, name="合成計畫", **audit)
     project_item = ProjectInspectionItem(
         project_id=project.id,
         sequence=1,
@@ -82,7 +81,7 @@ def _world(session, operator):
         **audit,
     )
     template = ReportTemplate(name="合成報告範本", **audit)
-    session.add_all([plan, project_item, project_item_recheck, template])
+    session.add_all([project_item, project_item_recheck, template])
     session.flush()
     template_version = ReportTemplateVersion(
         template_id=template.id,
@@ -101,8 +100,7 @@ def _world(session, operator):
         template_version_id=template_version.id,
         actor_id=operator.id,
     )
-    task = InspectionTask(
-        plan_id=plan.id,
+    task = make_sheet_task(
         project_id=project.id,
         name="合成任務",
         zone_id=zone.id,
@@ -177,7 +175,8 @@ def _world(session, operator):
         source_point_id=point.source_point_id,
         snapshot_revision=1,
         outcome="PASS",
-        recorded_by_snapshot={"name_zh": operator.name_zh},
+        filled_by_snapshot={"name_zh": operator.name_zh},
+        judged_by_snapshot={"name_zh": operator.name_zh},
         **audit,
     )
     session.add(result)
@@ -249,7 +248,6 @@ def _world(session, operator):
     return {
         "project": project,
         "zone": zone,
-        "plan": plan,
         "report": report,
         "task": task,
         "task_item": item,
@@ -285,7 +283,6 @@ def test_report_source_tree_saves_selection_and_builds_view_model(
         completed_to=_NOW,
         zone_id=world["zone"].id,
         work_item_id=world["task_item"].project_inspection_item_id,
-        plan_id=world["plan"].id,
     )
     assert [item["id"] for item in filtered["items"]] == [
         str(world["task_item"].id)
@@ -422,8 +419,7 @@ def test_selection_rejects_reinspection_and_cross_level_items(
         ],
     )
     assert same_level["form_revision"] == 2
-    other_task = InspectionTask(
-        plan_id=world["plan"].id,
+    other_task = make_sheet_task(
         project_id=world["project"].id,
         name="抽查任務",
         zone_id=world["zone"].id,
@@ -727,7 +723,7 @@ def test_view_model_includes_synthetic_standards_and_measurement_fields(
     }
 
 
-def test_plan_rename_makes_preview_stale(session, operator):
+def test_task_rename_makes_preview_stale(session, operator):
     world = _world(session, operator)
     report = world["report"]
     save_report_selections(
@@ -761,7 +757,7 @@ def test_plan_rename_makes_preview_stale(session, operator):
     session.flush()
     assert detect_stale_preview(session, report.id) is False
 
-    world["plan"].name = "更名後計畫"
+    world["task"].name = "更名後查驗單"
     session.flush()
     assert detect_stale_preview(session, report.id) is True
 
@@ -930,8 +926,7 @@ def test_report_source_query_count_does_not_grow_with_source_rows(
                 created_by=operator.id,
                 updated_by=operator.id,
             )
-            task = InspectionTask(
-                plan_id=world["plan"].id,
+            task = make_sheet_task(
                 project_id=world["project"].id,
                 name=f"額外任務 {index}",
                 zone_id=world["zone"].id,
@@ -1013,8 +1008,7 @@ def test_view_model_preserves_each_task_location_and_zone(
     )
     session.add(second_zone)
     session.flush()
-    second_task = InspectionTask(
-        plan_id=world["plan"].id,
+    second_task = make_sheet_task(
         project_id=world["project"].id,
         name="第二個合成任務",
         zone_id=second_zone.id if second_has_location else None,
@@ -1132,10 +1126,10 @@ def test_unreported_count_is_one_query_for_many_tasks(session, operator):
         assert count_unreported_completed_tasks(session, project_id) == 1
         assert len(selects) == 1
         audit = {"created_by": operator.id, "updated_by": operator.id}
-        for _ in range(8):
-            task = InspectionTask(
+        for index in range(8):
+            task = make_sheet_task(
                 project_id=project_id,
-                plan_id=world["plan"].id,
+                name=f"DEMO 查驗單 {index + 1}",
                 status="COMPLETED",
                 completed_at=_NOW,
                 completed_by=operator.id,
@@ -1243,9 +1237,9 @@ def test_three_failed_reports_leave_all_completed_tasks_unreported(
     audit = {"created_by": operator.id, "updated_by": operator.id}
     items = [world["task_item"]]
     for index in range(2):
-        task = InspectionTask(
+        task = make_sheet_task(
             project_id=world["project"].id,
-            plan_id=world["plan"].id,
+            name=f"DEMO 查驗單 {index + 2}",
             status="COMPLETED",
             completed_at=_NOW,
             completed_by=operator.id,
