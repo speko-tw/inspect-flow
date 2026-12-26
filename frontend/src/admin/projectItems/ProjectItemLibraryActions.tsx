@@ -76,7 +76,7 @@ export function ProjectItemLibraryActions({
             className="btn"
             aria-label={`將「${title}」存為範本`}
             state={{ saveItemId: itemId }}
-            to={`/projects/${projectId}/inspection-items/templates`}
+            to={`/projects/${projectId}/checklists/library`}
           >
             存為範本
           </Link>

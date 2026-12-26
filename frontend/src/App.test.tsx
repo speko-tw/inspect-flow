@@ -96,7 +96,7 @@ describe('App routing', () => {
 
   it('renders Field tasks on /field', async () => {
     render(
-      <DataMemoryRouter initialEntries={['/tasks']}>
+      <DataMemoryRouter initialEntries={['/sheets']}>
         <App />
       </DataMemoryRouter>,
     )
@@ -104,7 +104,7 @@ describe('App routing', () => {
     // 等指派資料出現代表預設範圍已定，標題才是穩定狀態。
     await screen.findByText(ASSIGNED_TASK.name)
     expect(
-      screen.getByRole('heading', { name: '我的任務' }),
+      screen.getByRole('heading', { name: '我的查驗單' }),
     ).toBeInTheDocument()
     expect(
       await screen.findByText(`InspectFlow v${__INSPECTFLOW_VERSION__}`),

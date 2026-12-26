@@ -89,9 +89,7 @@ describe('ProjectItemLinks', () => {
           clear: vi.fn(),
         }}
       >
-        <MemoryRouter
-          initialEntries={['/projects/project-1/inspection-items']}
-        >
+        <MemoryRouter initialEntries={['/projects/project-1/checklists']}>
           <Routes>
             <Route
               element={
@@ -100,7 +98,7 @@ describe('ProjectItemLinks', () => {
                   viewerPermissions={[]}
                 />
               }
-              path="/projects/:projectId/inspection-items"
+              path="/projects/:projectId/checklists"
             />
           </Routes>
         </MemoryRouter>
@@ -183,7 +181,7 @@ describe('ProjectItemLinks', () => {
         >
           <MemoryRouter
             initialEntries={[
-              { pathname: '/projects/project-1/inspection-items', state },
+              { pathname: '/projects/project-1/checklists', state },
             ]}
           >
             <Routes>
@@ -197,7 +195,7 @@ describe('ProjectItemLinks', () => {
                     <StateProbe />
                   </>
                 }
-                path="/projects/:projectId/inspection-items"
+                path="/projects/:projectId/checklists"
               />
             </Routes>
           </MemoryRouter>
@@ -231,10 +229,10 @@ describe('ProjectItemLinks', () => {
       ).toBeVisible()
       expect(
         screen.getByRole('link', { name: '修改這個項目' }),
-      ).toHaveAttribute('href', '/projects/project-1/inspection-items/new-1')
+      ).toHaveAttribute('href', '/projects/project-1/checklists/new-1')
       expect(screen.getByRole('link', { name: '再新增一個' })).toHaveAttribute(
         'href',
-        '/projects/project-1/inspection-items/new',
+        '/projects/project-1/checklists/new',
       )
       // 一次性欄位從 history 清掉，標亮欄位保留。
       await waitFor(() =>
@@ -297,7 +295,7 @@ describe('ProjectItemLinks', () => {
             <MemoryRouter
               initialEntries={[
                 {
-                  pathname: '/projects/project-1/inspection-items',
+                  pathname: '/projects/project-1/checklists',
                   state: created,
                 },
               ]}
@@ -310,7 +308,7 @@ describe('ProjectItemLinks', () => {
                       viewerPermissions={permissions}
                     />
                   }
-                  path="/projects/:projectId/inspection-items"
+                  path="/projects/:projectId/checklists"
                 />
               </Routes>
             </MemoryRouter>
@@ -328,7 +326,7 @@ describe('ProjectItemLinks', () => {
         })
         expect(link).toHaveAttribute(
           'href',
-          '/projects/project-1/planning/p-1/tasks/new',
+          '/projects/project-1/sheets/planning/p-1/tasks/new',
         )
         expect(screen.getByText(/主體計畫/)).toBeVisible()
       })
@@ -340,7 +338,7 @@ describe('ProjectItemLinks', () => {
         })
         expect(link).toHaveAttribute(
           'href',
-          '/projects/project-1/planning/new',
+          '/projects/project-1/sheets/planning/new',
         )
         expect(screen.getByText(/還沒有查核計畫/)).toBeVisible()
       })
@@ -350,7 +348,10 @@ describe('ProjectItemLinks', () => {
         const link = await screen.findByRole('link', {
           name: '用這個項目建立任務',
         })
-        expect(link).toHaveAttribute('href', '/projects/project-1/planning')
+        expect(link).toHaveAttribute(
+          'href',
+          '/projects/project-1/sheets/planning',
+        )
         expect(screen.getByText(/2 個計畫/)).toBeVisible()
       })
 
@@ -361,7 +362,7 @@ describe('ProjectItemLinks', () => {
         })
         expect(link).toHaveAttribute(
           'href',
-          '/projects/project-1/planning/p-1/tasks/new',
+          '/projects/project-1/sheets/planning/p-1/tasks/new',
         )
         expect(screen.getByText(/主體計畫/)).toBeVisible()
         expect(screen.queryByText(/還沒有查核計畫/)).toBeNull()
@@ -375,7 +376,10 @@ describe('ProjectItemLinks', () => {
         const link = await screen.findByRole('link', {
           name: '用這個項目建立任務',
         })
-        expect(link).toHaveAttribute('href', '/projects/project-1/planning')
+        expect(link).toHaveAttribute(
+          'href',
+          '/projects/project-1/sheets/planning',
+        )
         expect(screen.getByText(/2 個計畫/)).toBeVisible()
       })
 
@@ -386,7 +390,7 @@ describe('ProjectItemLinks', () => {
         })
         expect(link).toHaveAttribute(
           'href',
-          '/projects/project-1/planning/new',
+          '/projects/project-1/sheets/planning/new',
         )
         expect(screen.getByText(/沒有可用的查核計畫/)).toBeVisible()
         expect(screen.queryByText(/還沒有查核計畫/)).toBeNull()
@@ -489,12 +493,12 @@ describe('ProjectItemLinks', () => {
     expect(editLink).toHaveTextContent('修改')
     expect(editLink).toHaveAttribute(
       'href',
-      '/projects/project-1/inspection-items/copy-1',
+      '/projects/project-1/checklists/copy-1',
     )
     expect(screen.getByText('0 個查核項次')).toBeInTheDocument()
     expect(
       screen.getByRole('link', { name: '從範本新增查核項目' }),
-    ).toHaveAttribute('href', '/projects/project-1/inspection-items/templates')
+    ).toHaveAttribute('href', '/projects/project-1/checklists/library')
   })
 
   it('keeps project items read-only without edit permission', async () => {
@@ -526,9 +530,7 @@ describe('ProjectItemLinks', () => {
       <CurrentUserProvider
         value={{ user: currentUserFixture(), clear: vi.fn() }}
       >
-        <MemoryRouter
-          initialEntries={['/projects/project-1/inspection-items']}
-        >
+        <MemoryRouter initialEntries={['/projects/project-1/checklists']}>
           <Routes>
             <Route
               element={
@@ -537,7 +539,7 @@ describe('ProjectItemLinks', () => {
                   viewerPermissions={['inspection_plan.read']}
                 />
               }
-              path="/projects/:projectId/inspection-items"
+              path="/projects/:projectId/checklists"
             />
           </Routes>
         </MemoryRouter>
@@ -552,7 +554,7 @@ describe('ProjectItemLinks', () => {
     expect(viewLink).toHaveTextContent('查看查核項目')
     expect(viewLink).toHaveAttribute(
       'href',
-      '/projects/project-1/inspection-items/copy-1',
+      '/projects/project-1/checklists/copy-1',
     )
     expect(
       screen.queryByRole('link', { name: '從範本新增查核項目' }),
@@ -696,7 +698,7 @@ describe('#435 刪除專案查核項目', () => {
     expect(within(panel).getByRole('button', { name: '知道了' })).toBeVisible()
     expect(
       within(panel).getByRole('link', { name: '前往修改' }),
-    ).toHaveAttribute('href', '/projects/p1/inspection-items/i1')
+    ).toHaveAttribute('href', '/projects/p1/checklists/i1')
     expect(
       within(panel).queryByRole('button', { name: '確認刪除' }),
     ).toBeNull()
@@ -767,10 +769,7 @@ describe('#435 刪除專案查核項目', () => {
     const saveLink = screen.getByRole('link', {
       name: '將「未使用項目」存為範本',
     })
-    expect(saveLink).toHaveAttribute(
-      'href',
-      '/projects/p1/inspection-items/templates',
-    )
+    expect(saveLink).toHaveAttribute('href', '/projects/p1/checklists/library')
     fireEvent.click(saveLink)
     await waitFor(() =>
       expect(screen.getAllByTestId('route-state').at(-1)).toHaveTextContent(
@@ -1087,9 +1086,7 @@ describe('IP-R34 專案內直接新增入口', () => {
           clear: vi.fn(),
         }}
       >
-        <MemoryRouter
-          initialEntries={['/projects/project-1/inspection-items']}
-        >
+        <MemoryRouter initialEntries={['/projects/project-1/checklists']}>
           <Routes>
             <Route
               element={
@@ -1098,7 +1095,7 @@ describe('IP-R34 專案內直接新增入口', () => {
                   viewerPermissions={viewerPermissions}
                 />
               }
-              path="/projects/:projectId/inspection-items"
+              path="/projects/:projectId/checklists"
             />
           </Routes>
         </MemoryRouter>
@@ -1111,7 +1108,7 @@ describe('IP-R34 專案內直接新增入口', () => {
     await screen.findByText('自建的試壓檢查')
     expect(screen.getByRole('link', { name: '新增查核項目' })).toHaveAttribute(
       'href',
-      '/projects/project-1/inspection-items/new',
+      '/projects/project-1/checklists/new',
     )
     expect(
       screen.getByRole('link', { name: '從範本新增查核項目' }),

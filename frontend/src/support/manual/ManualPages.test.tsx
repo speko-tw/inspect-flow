@@ -421,7 +421,7 @@ describe('SUP-AC20：搜尋', () => {
   })
 
   it('點進結果：退出搜尋、焦點在標題、可回到搜尋結果並恢復關鍵字', async () => {
-    await renderAt('/support/manual', { from: '/tasks' })
+    await renderAt('/support/manual', { from: '/sheets' })
     const input = await screen.findByRole('searchbox', { name: '搜尋說明' })
     fireEvent.change(input, { target: { value: '密碼' } })
     fireEvent.click(screen.getByRole('link', { name: /我忘記密碼了/ }))
@@ -487,7 +487,7 @@ describe('SUP-AC20：搜尋', () => {
 
 describe('SUP-AC07：區塊 ② 對應真實手冊頁', () => {
   it('已知來源頁時連到該頁；從登入頁來指名「登入與第一次改密碼」', async () => {
-    await renderAt('/support', { from: '/tasks' })
+    await renderAt('/support', { from: '/sheets' })
     const here = await screen.findByRole('link', { name: '看這一頁的說明' })
     expect(here).toHaveAttribute('href', '/support/manual/page-tasks')
     fireEvent.click(here)

@@ -65,17 +65,17 @@ describe('canVisit：新帳號看得到的頁面（#489）', () => {
     [ADMIN, '/accounts/user-1'],
     [PEOPLE_MANAGER, '/accounts'],
     [PEOPLE_MANAGER, '/accounts/user-1'],
-    [ADMIN, '/tasks/t1?scope=all'],
+    [ADMIN, '/sheets/t1?scope=all'],
     [OFFICE, '/projects'],
-    [OFFICE, '/projects/p1/planning?x=1#top'],
+    [OFFICE, '/projects/p1/sheets/planning?x=1#top'],
     [OFFICE, '/projects/p1/reports'],
     [FIELD_PROJECT, '/projects'],
     [FIELD_PROJECT, '/projects/p1'],
-    [FIELD, '/tasks'],
-    [FIELD, '/tasks/t1'],
+    [FIELD, '/sheets'],
+    [FIELD, '/sheets/t1'],
     [TEMPLATE, '/templates'],
-    [TEMPLATE, '/projects/p1/inspection-items/templates'],
-    [TEMPLATE_USE_ONLY, '/projects/p1/inspection-items/templates'],
+    [TEMPLATE, '/projects/p1/checklists/library'],
+    [TEMPLATE_USE_ONLY, '/projects/p1/checklists/library'],
     [NONE, '/welcome'],
   ])('可以：%j → %s', (user, path) => {
     expect(canVisit(user, path)).toBe(true)
@@ -86,7 +86,7 @@ describe('canVisit：新帳號看得到的頁面（#489）', () => {
     [FIELD, '/accounts'],
     [FIELD, '/accounts/user-1'],
     [FIELD, '/projects/p1'],
-    [OFFICE, '/tasks'],
+    [OFFICE, '/sheets'],
     [OFFICE, '/templates'],
     [OFFICE, '/accounts'],
     [OFFICE, '/accounts/user-1'],
@@ -98,7 +98,7 @@ describe('canVisit：新帳號看得到的頁面（#489）', () => {
     [OFFICE, '/accounts'],
     [TEMPLATE, '/projects'],
     [TEMPLATE, '/projects/p1/members'],
-    [TEMPLATE, '/projects/p1/inspection-items'],
+    [TEMPLATE, '/projects/p1/checklists'],
     [NONE, '/projects'],
     [NONE, '/somewhere-else'],
     [FIELD, '/administrator'],
@@ -113,7 +113,7 @@ describe('各身分登入落點（role-tasks.md）', () => {
     ['系統管理者', ADMIN, '/overview'],
     ['全專案進度主管', SUPERVISOR, '/overview'],
     ['內業工程師', OFFICE, '/projects'],
-    ['現場工程師', FIELD, '/tasks'],
+    ['現場工程師', FIELD, '/sheets'],
     ['範本管理者', TEMPLATE, '/templates'],
     ['舊帳號委派者', DELEGATE, '/welcome'],
     ['人員管理者', PEOPLE_MANAGER, '/accounts'],
@@ -142,28 +142,30 @@ describe('loginTarget：登入後要去哪（#489）', () => {
   })
 
   it('上一位是同一個人時，沿用原頁面', async () => {
-    expect(await loginTarget(FIELD, '/tasks/t1', user('u1'))).toBe('/tasks/t1')
+    expect(await loginTarget(FIELD, '/sheets/t1', user('u1'))).toBe(
+      '/sheets/t1',
+    )
   })
 
   it('上一位是別人時，一律去新帳號的落點', async () => {
-    expect(await loginTarget(FIELD, '/tasks/t1', user('someone'))).toBe(
-      '/tasks',
+    expect(await loginTarget(FIELD, '/sheets/t1', user('someone'))).toBe(
+      '/sheets',
     )
     expect(
-      await loginTarget(OFFICE, '/tasks', user('someone'), async () => []),
+      await loginTarget(OFFICE, '/sheets', user('someone'), async () => []),
     ).toBe(landingPath(OFFICE))
   })
 
   it('剛主動登出時一律去落點，連同一個人與看得到的原頁面也一樣', async () => {
-    expect(await loginTarget(FIELD, '/tasks/t1', SIGNED_OUT)).toBe('/tasks')
+    expect(await loginTarget(FIELD, '/sheets/t1', SIGNED_OUT)).toBe('/sheets')
     expect(
       await loginTarget(OFFICE, '/projects/p1', SIGNED_OUT, async () => []),
     ).toBe('/projects')
   })
 
   it('原頁面新帳號看不到時，去落點', async () => {
-    expect(await loginTarget(FIELD, '/projects', user('u1'))).toBe('/tasks')
-    expect(await loginTarget(TEMPLATE, '/tasks', NOBODY_BEFORE)).toBe(
+    expect(await loginTarget(FIELD, '/projects', user('u1'))).toBe('/sheets')
+    expect(await loginTarget(TEMPLATE, '/sheets', NOBODY_BEFORE)).toBe(
       '/templates',
     )
   })
@@ -197,7 +199,7 @@ describe('loginTarget：登入後要去哪（#489）', () => {
   })
 
   it('現場查核者只有唯讀專案權限時仍落在任務', () => {
-    expect(landingPath(FIELD_READ_ONLY_PROJECT)).toBe('/tasks')
+    expect(landingPath(FIELD_READ_ONLY_PROJECT)).toBe('/sheets')
   })
 
   it('現場查核者有規劃或成員管理權限時依一般落點順序', () => {
@@ -227,7 +229,7 @@ describe('loginTarget：登入後要去哪（#489）', () => {
           viewer_permission_codes: ['project.read', 'inspection_task.read'],
         }),
       ),
-    ).resolves.toBe('/projects/p1/progress')
+    ).resolves.toBe('/projects/p1/sheets')
   })
 
   it('只有 project.read 時落在概況，讓實際頁面依摘要顯示可讀內容', async () => {

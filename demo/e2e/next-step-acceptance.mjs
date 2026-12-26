@@ -69,7 +69,7 @@ try {
     // 起點：新增查核項目表單已填好，按下送出之前。
     const stamp = `${prefix} ${Date.now()}`;
     const itemTitle = `DEMO 下一步 ${stamp}`;
-    await page.goto(`${base}/projects/${seed.projects.B}/inspection-items/new`);
+    await page.goto(`${base}/projects/${seed.projects.B}/checklists/new`);
     await page.getByLabel("查核項目名稱", { exact: true }).fill(itemTitle);
     const grid = page.getByRole("region", { name: "查核項次表格" });
     await grid.getByRole("button", { name: "貼上表格資料" }).click();
@@ -122,7 +122,7 @@ try {
 
     // 3. 去現場查核並完成
     await click(field);
-    await page.waitForURL(/\/tasks\//);
+    await page.waitForURL(/\/sheets\//);
     const toFieldPage = { clicks, pages };
     await click(page.getByRole("button", { name: "開始查核" }));
     await click(page.getByRole("button", { name: "確認開始查核" }));
