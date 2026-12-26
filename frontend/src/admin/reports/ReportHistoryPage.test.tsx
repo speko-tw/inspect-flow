@@ -1,0 +1,302 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { HttpError } from '../../http'
+import {
+  fetchReportEvents,
+  getReport,
+  reportHistory,
+  voidReportEvent,
+} from './api'
+import ReportHistoryPage from './ReportHistoryPage'
+import contract from './fixtures/report-v2-contract.json'
+
+vi.mock('./api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./api')>()),
+  fetchReportEvents: vi.fn(),
+  getReport: vi.fn().mockResolvedValue({
+    id: 'r1',
+    document_number: 'DEMO-RPT-001',
+    name: '示範報告',
+    status: 'ISSUED',
+    letter: 'A',
+    revision: 1,
+  }),
+  voidReportEvent: vi.fn().mockResolvedValue({}),
+  reportHistory: vi.fn(),
+}))
+
+const event = (id: string, audience: 'EXTERNAL' | 'INTERNAL', extra = {}) => ({
+  id,
+  audience,
+  kind: 'OWNER_REJECTED',
+  created_at: '2026-12-01T00:00:00Z',
+  actor_name: '示範經理',
+  note: '請補位置圖',
+  file: {
+    downloadable: false,
+    name: null,
+  },
+  ...extra,
+})
+
+function mount(path = '/projects/p1/reports/r1/history') {
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/projects/:projectId/reports/:reportId/history',
+        element: <ReportHistoryPage />,
+      },
+    ],
+    { initialEntries: [path] },
+  )
+  return render(<RouterProvider router={router} />)
+}
+
+describe('ReportHistoryPage', () => {
+  beforeEach(() => {
+    vi.mocked(fetchReportEvents).mockReset()
+    vi.mocked(reportHistory).mockReset()
+    vi.mocked(voidReportEvent).mockReset()
+  })
+
+  it(
+    ['loads audiences independently', 'and paginates in Taipei time'].join(
+      ' ',
+    ),
+    async () => {
+      const user = userEvent.setup()
+      vi.mocked(fetchReportEvents)
+        .mockResolvedValueOnce({
+          items: [event('e1', 'EXTERNAL', { letter: 'A', send_no: 2 })],
+          next_cursor: 'x',
+        })
+        .mockResolvedValueOnce({
+          items: [
+            event('i1', 'INTERNAL', {
+              kind: 'REVISION_STARTED',
+              letter: 'A',
+              send_no: 3,
+              preview_no: 2,
+            }),
+          ],
+          next_cursor: null,
+        })
+        .mockResolvedValueOnce({
+          items: [
+            event('e2', 'EXTERNAL', {
+              kind: 'EVENT_VOIDED',
+              void_of_event_id: 'e1',
+              note: '誤登記',
+            }),
+          ],
+          next_cursor: null,
+        })
+      mount()
+      expect(await screen.findByText('業主不接受')).toBeInTheDocument()
+      expect(screen.getByText('預覽 2')).toBeInTheDocument()
+      expect(screen.getAllByText('版次 A')).toHaveLength(2)
+      expect(screen.getByText('第 2 次送出')).toBeInTheDocument()
+      expect(screen.getByText('時間皆為台北時間')).toBeInTheDocument()
+      expect(screen.getAllByText('時間皆為台北時間')).toHaveLength(1)
+      expect(screen.getByText('2026/12/01 08:00')).toBeInTheDocument()
+      expect(fetchReportEvents).toHaveBeenNthCalledWith(1, 'p1', 'r1', {
+        audience: 'EXTERNAL',
+      })
+      expect(fetchReportEvents).toHaveBeenNthCalledWith(2, 'p1', 'r1', {
+        audience: 'INTERNAL',
+      })
+      const external = screen.getByRole('heading', {
+        name: '對外版次',
+      }).parentElement!
+      await user.click(
+        within(external).getByRole('button', {
+          name: '載入更多',
+        }),
+      )
+      await waitFor(() => {
+        expect(screen.getByText('作廢登記')).toBeInTheDocument()
+        expect(screen.getByText('誤登記')).toBeInTheDocument()
+      })
+      expect(fetchReportEvents).toHaveBeenLastCalledWith('p1', 'r1', {
+        audience: 'EXTERNAL',
+        cursor: 'x',
+      })
+    },
+  )
+
+  it('hides old data and shows the forbidden message for a 403', async () => {
+    vi.mocked(fetchReportEvents).mockRejectedValue(
+      new HttpError(403, 'permission.denied'),
+    )
+    mount()
+    expect(
+      await screen.findByText('你沒有查看這一頁的權限'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('示範經理')).not.toBeInTheDocument()
+    expect(reportHistory).not.toHaveBeenCalled()
+  })
+
+  it('shows revision, send count, time, and working summary', async () => {
+    vi.mocked(fetchReportEvents).mockResolvedValue({
+      items: [],
+      next_cursor: null,
+    })
+    vi.mocked(getReport).mockResolvedValue({
+      id: 'r1',
+      document_number: 'DEMO-RPT-001',
+      name: '示範報告',
+      status: 'ISSUED',
+      letter: 'A',
+      revision: 2,
+      sent_on: '2026-12-22T01:30:00Z',
+      owner_response: {
+        kind: 'OWNER_REJECTED',
+        occurred_on: '2026-12-23',
+      },
+      numbering: { letter: 'A', send_no: 2, provisional: false },
+      has_working_revision: true,
+      working: {
+        report_id: 'r2',
+        status: 'PENDING_ISSUE',
+        letter: 'B',
+        send_no: 3,
+      },
+    } as Awaited<ReturnType<typeof getReport>>)
+    mount()
+    expect(
+      await screen.findByRole('region', { name: '報告概要' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('現行版次')).toBeInTheDocument()
+    expect(screen.getByText('業主不接受，待補件')).toHaveClass('badge-warning')
+    expect(screen.getByText('第 2 次送出')).toBeInTheDocument()
+    expect(screen.getByText('2026/12/22 09:30')).toBeInTheDocument()
+    expect(screen.getByText('新版編輯中：版次 B，待核發')).toBeInTheDocument()
+  })
+
+  it(
+    ['renders contract events', 'and keeps void reason with its event'].join(
+      ' ',
+    ),
+    async () => {
+      vi.mocked(fetchReportEvents)
+        .mockResolvedValueOnce({
+          items: [
+            { ...contract.events.items[0], voided: true },
+            {
+              ...contract.events.items[1],
+              kind: 'EVENT_VOIDED',
+              audience: 'EXTERNAL',
+              void_of_event_id: contract.events.items[0].id,
+              note: '誤登記，尚未送出',
+              file: { downloadable: false, name: null },
+            },
+          ],
+          next_cursor: null,
+        })
+        .mockResolvedValueOnce({
+          items: contract.events.items.slice(1),
+          next_cursor: null,
+        })
+      mount()
+      const voidLabel = await screen.findByText('作廢登記')
+      expect(
+        within(voidLabel.closest('li')!).getByText(
+          '作廢登記原因：誤登記，尚未送出',
+        ),
+      ).toBeInTheDocument()
+      expect(screen.getByText('業主不接受')).toBeInTheDocument()
+      expect(screen.getByText('開始更正')).toBeInTheDocument()
+    },
+  )
+
+  it('requires a reason before voiding and refreshing history', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getReport).mockResolvedValue({
+      id: 'r1',
+      document_number: 'DEMO-RPT-001',
+      name: '示範報告',
+      status: 'ISSUED',
+      letter: 'A',
+      revision: 1,
+      can_issue: true,
+    } as Awaited<ReturnType<typeof getReport>>)
+    vi.mocked(fetchReportEvents)
+      .mockResolvedValueOnce({
+        items: [
+          event('s1', 'EXTERNAL', {
+            kind: 'SENT',
+            report_id: 'r1',
+          }),
+        ],
+        next_cursor: null,
+      })
+      .mockResolvedValueOnce({ items: [], next_cursor: null })
+      .mockResolvedValueOnce({ items: [], next_cursor: null })
+      .mockResolvedValueOnce({ items: [], next_cursor: null })
+    mount()
+    await user.click(
+      await screen.findByRole('button', {
+        name: '作廢這筆登記',
+      }),
+    )
+    expect(screen.getByRole('button', { name: '確認作廢' })).toBeDisabled()
+    await user.type(screen.getByLabelText('原因（必填）'), '誤按，尚未送出')
+    await user.click(screen.getByRole('button', { name: '確認作廢' }))
+    await waitFor(() =>
+      expect(voidReportEvent).toHaveBeenCalledWith(
+        'p1',
+        'r1',
+        's1',
+        '誤按，尚未送出',
+      ),
+    )
+  })
+
+  it('keeps legacy versions, notes, and issued-file links', async () => {
+    vi.mocked(fetchReportEvents)
+      .mockResolvedValueOnce({ items: [], next_cursor: null })
+      .mockRejectedValueOnce(new HttpError(404))
+    vi.mocked(reportHistory).mockResolvedValue({
+      items: [
+        {
+          report_id: 'new2',
+          revision: 2,
+          letter: 'B',
+          lifecycle: 'CURRENT',
+          status: 'ISSUED',
+          issued_by_name: '示範經理',
+          issued_at: '2026-12-22T01:30:00Z',
+          revision_note: '補上位置圖',
+          file_names: { docx: 'DEMO-B.docx', pdf: 'DEMO-B.pdf' },
+        },
+        {
+          report_id: 'old1',
+          revision: 1,
+          letter: 'A',
+          lifecycle: 'SUPERSEDED_SENT',
+          status: 'SUPERSEDED',
+          issued_by_name: '示範經理',
+          issued_at: '2026-12-21T01:30:00Z',
+          revision_note: '初版說明',
+          file_names: { docx: 'DEMO-A.docx', pdf: 'DEMO-A.pdf' },
+        },
+      ],
+      next_cursor: null,
+    })
+    mount()
+    expect(
+      await screen.findByText(/目前後端尚未提供新版事件紀錄/),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/B 版次/)).toBeInTheDocument()
+    expect(screen.getByText(/A 版次/)).toBeInTheDocument()
+    expect(screen.getByText('初版說明')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /DEMO-A.pdf/ })).toHaveAttribute(
+      'href',
+      '/api/v1/projects/p1/reports/old1/issued.pdf',
+    )
+    expect(reportHistory).toHaveBeenCalledWith('p1', 'r1')
+  })
+})

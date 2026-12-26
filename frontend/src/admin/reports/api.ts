@@ -113,10 +113,32 @@ export interface ReportAttempt {
 
 /** 已保存的報告；重新整理與跨頁接續以此為準。 */
 export interface ReportRecord {
+  project_id?: string
+  event_count?: number
+  can_read_history?: boolean
   id: string
   series_id?: string
   current_revision_label?: string | null
   has_working_revision?: boolean
+  send_no?: number | null
+  sent_on?: string | null
+  sent_by_name?: string | null
+  owner_response?: {
+    kind: 'OWNER_ACCEPTED' | 'OWNER_REJECTED'
+    occurred_on: string
+  } | null
+  paper_returned_on?: string | null
+  numbering?: {
+    letter: string
+    send_no: number
+    provisional: boolean
+  }
+  working?: {
+    report_id: string
+    status: string
+    letter: string
+    send_no: number
+  } | null
   issued_at?: string | null
   issued_by_name?: string | null
   revision_note?: string | null
@@ -125,6 +147,7 @@ export interface ReportRecord {
   document_number: string
   revision: number
   letter: string
+  lifecycle?: ReportLifecycle
   preview_stale: boolean
   last_attempt: ReportAttempt | null
   /** 列表「內容」欄：已收錄的項目與照片數。 */
@@ -134,6 +157,38 @@ export interface ReportRecord {
   change_summary?: string | null
   /** 預覽由舊版系統產生（#1270）；不得說成有人改過資料。 */
   system_updated?: boolean
+}
+
+type LegacyReportRecord = Omit<ReportRecord, 'letter'> & {
+  letter?: string
+  revision_label?: string | null
+  lifecycle?: ReportLifecycle
+}
+
+export type ReportLifecycle =
+  | 'CURRENT'
+  | 'SUPERSEDED_SENT'
+  | 'SUPERSEDED_UNSENT'
+  | 'WORKING'
+  | 'GENERATING'
+  | 'CANCELLED'
+
+function lifecycleFromLegacy(record: LegacyReportRecord): ReportLifecycle {
+  if (record.lifecycle) return record.lifecycle
+  if (record.status === 'CANCELLED') return 'CANCELLED'
+  if (record.status === 'GENERATING') return 'GENERATING'
+  if (record.status === 'SUPERSEDED') return 'SUPERSEDED_SENT'
+  if (record.status === 'ISSUED') return 'CURRENT'
+  return 'WORKING'
+}
+
+function normalizeReportRecord(record: LegacyReportRecord): ReportRecord {
+  return {
+    ...record,
+    letter: record.letter ?? record.revision_label ?? '',
+    has_working_revision: record.working ? true : record.has_working_revision,
+    lifecycle: lifecycleFromLegacy(record),
+  }
 }
 
 /** 已存勾選與目前查核資料的落差；blocking 的會擋下產生。 */
@@ -238,14 +293,19 @@ export interface ReportDetail extends ReportRecord {
 export function listReports(projectId: string, cursor?: string) {
   const query = new URLSearchParams({ limit: '30' })
   if (cursor) query.set('cursor', cursor)
-  return request<{ items: ReportRecord[]; next_cursor: string | null }>(
+  return request<{ items: LegacyReportRecord[]; next_cursor: string | null }>(
     `/projects/${projectId}/reports?${query}`,
-  )
+  ).then((page) => ({
+    ...page,
+    items: page.items.map(normalizeReportRecord),
+  }))
 }
 
 /** 讀取草稿或預覽，包括目前表單與產製當時的文字。 */
 export function getReport(projectId: string, reportId: string) {
-  return request<ReportDetail>(`/projects/${projectId}/reports/${reportId}`)
+  return request<ReportDetail & LegacyReportRecord>(
+    `/projects/${projectId}/reports/${reportId}`,
+  ).then((report) => ({ ...report, ...normalizeReportRecord(report) }))
 }
 
 /** 下一步才建立草稿與配號；選取與草稿在同一交易保存。 */
@@ -398,10 +458,12 @@ export function reviseReport(
   projectId: string,
   reportId: string,
   revision_note: string,
+  options?: { previous_sent?: boolean; previous_sent_on?: string },
 ) {
+  const body = options ? { revision_note, ...options } : { revision_note }
   return request<{ report_id: string }>(
     `/projects/${projectId}/reports/${reportId}:revise`,
-    { method: 'POST', body: JSON.stringify({ revision_note }) },
+    { method: 'POST', body: JSON.stringify(body) },
   )
 }
 
@@ -410,11 +472,12 @@ export interface ReportVersion {
   report_id: string
   revision: number
   letter: string
-  lifecycle: 'DRAFT' | 'ISSUED' | 'SUPERSEDED' | 'CANCELLED'
+  lifecycle: ReportLifecycle
   status: string
   issued_by_name: string | null
   issued_at: string | null
   revision_note: string | null
+  file_names?: { docx: string | null; pdf: string | null } | null
 }
 
 /** 版次歷史有界分頁；查閱人員不呼叫此入口。 */
@@ -424,7 +487,79 @@ export function reportHistory(
   cursor?: string,
 ) {
   const query = cursor ? `?${new URLSearchParams({ cursor })}` : ''
-  return request<{ items: ReportVersion[]; next_cursor: string | null }>(
-    `/projects/${projectId}/reports/${reportId}/history${query}`,
+  return request<{
+    items: (Omit<ReportVersion, 'letter' | 'lifecycle'> & {
+      letter?: string
+      revision_letter?: string
+      lifecycle?: ReportLifecycle
+      is_current?: boolean
+    })[]
+    next_cursor: string | null
+  }>(`/projects/${projectId}/reports/${reportId}/history${query}`).then(
+    (page) => ({
+      ...page,
+      items: page.items.map((item) => ({
+        ...item,
+        letter: item.letter ?? item.revision_letter ?? '',
+        lifecycle:
+          item.lifecycle ??
+          (item.status === 'CANCELLED'
+            ? 'CANCELLED'
+            : item.status === 'GENERATING'
+              ? 'GENERATING'
+              : item.status === 'SUPERSEDED'
+                ? item.sent_on
+                  ? 'SUPERSEDED_SENT'
+                  : 'SUPERSEDED_UNSENT'
+                : item.status === 'ISSUED'
+                  ? 'CURRENT'
+                  : 'WORKING'),
+      })),
+    }),
   )
+}
+
+/** 讀取單一報告系列的對外與內部事件歷程（RPT-R36）。 */
+export function fetchReportEvents(
+  projectId: string,
+  reportId: string,
+  options: { audience?: 'EXTERNAL' | 'INTERNAL'; cursor?: string } = {},
+) {
+  const query = new URLSearchParams()
+  if (options.audience) query.set('audience', options.audience)
+  if (options.cursor) query.set('cursor', options.cursor)
+  const suffix = query.size ? `?${query}` : ''
+  return request<{ items: ReportEvent[]; next_cursor: string | null }>(
+    `/projects/${projectId}/reports/${reportId}/events${suffix}`,
+  )
+}
+
+/** 作廢登記事件；原事件保留，原因寫入追加的作廢事件。 */
+export function voidReportEvent(
+  projectId: string,
+  reportId: string,
+  eventId: string,
+  note: string,
+) {
+  return request(
+    `/projects/${projectId}/reports/${reportId}/events/${eventId}:void`,
+    { method: 'POST', body: JSON.stringify({ note }) },
+  )
+}
+
+/** 報告系列歷程中的追加事件。 */
+export interface ReportEvent {
+  id: string
+  kind: string
+  created_at: string
+  actor_name: string | null
+  note: string | null
+  audience: 'EXTERNAL' | 'INTERNAL'
+  voided?: boolean
+  void_of_event_id?: string | null
+  report_id?: string | null
+  letter?: string
+  send_no?: number | null
+  preview_no?: number | null
+  file: { downloadable: boolean; name: string | null }
 }

@@ -8,6 +8,7 @@ import { backendError } from './fixtures/backendErrors'
 import ReportWorkspace from './ReportWorkspace'
 import { ReportSteps } from './ReportSteps'
 import * as api from './api'
+import contract from './fixtures/report-v2-contract.json'
 
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
@@ -80,14 +81,32 @@ const generated: api.ReportDetail = {
   snapshot_sha256: 'a'.repeat(64),
 }
 
-function page(url = '/projects/p1/reports', canGenerate = true) {
+function page(
+  url = '/projects/p1/reports',
+  canGenerate = true,
+  canReadHistory = false,
+) {
   return (
     <RouterProvider
       router={createMemoryRouter(
         [
           {
             path: '/projects/:projectId/reports',
-            element: <ReportWorkspace canGenerate={canGenerate} />,
+            element: (
+              <ReportWorkspace
+                canGenerate={canGenerate}
+                canReadHistory={canReadHistory}
+              />
+            ),
+          },
+          {
+            path: '/projects/:projectId/reports/:reportId',
+            element: (
+              <ReportWorkspace
+                canGenerate={canGenerate}
+                canReadHistory={canReadHistory}
+              />
+            ),
           },
         ],
         { initialEntries: [url] },
@@ -116,6 +135,18 @@ beforeEach(() => {
   })
 })
 
+it('loads report detail from the direct reportId route', async () => {
+  vi.mocked(api.getReport).mockResolvedValue(detail)
+  render(page('/projects/p1/reports/r1'))
+  await waitFor(() => expect(api.getReport).toHaveBeenCalledWith('p1', 'r1'))
+})
+
+it('keeps the legacy report query entry working', async () => {
+  vi.mocked(api.getReport).mockResolvedValue(detail)
+  render(page('/projects/p1/reports?report=r1'))
+  await waitFor(() => expect(api.getReport).toHaveBeenCalledWith('p1', 'r1'))
+})
+
 async function openForm() {
   render(page('/projects/p1/reports?report=r1&mode=form'))
   return screen.findByRole('textbox', { name: '工程名稱' })
@@ -123,7 +154,8 @@ async function openForm() {
 
 it('從列表繼續草稿，修改只影響報告並以期望版次儲存', async () => {
   render(page())
-  fireEvent.click(await screen.findByRole('button', { name: '繼續填寫' }))
+  fireEvent.click(await screen.findByRole('link', { name: detail.name! }))
+  fireEvent.click(await screen.findByRole('button', { name: '修改報告表單' }))
   const field = await screen.findByRole('textbox', { name: '工程名稱' })
   fireEvent.change(field, { target: { value: '契約上的工程名稱' } })
   expect(screen.getByText(/每份報告都要這樣印/)).toBeInTheDocument()
@@ -141,11 +173,190 @@ it('從列表繼續草稿，修改只影響報告並以期望版次儲存', asyn
 })
 
 it('列表有「內容」與「最後更新」，唯讀成員看得到說明', async () => {
+  vi.mocked(api.listReports).mockResolvedValue({
+    items: [
+      {
+        ...detail,
+        status: 'ISSUED',
+        sent_on: '2026-12-17',
+        owner_response: {
+          kind: 'OWNER_REJECTED',
+          occurred_on: '2026-12-18',
+        },
+        content: { items: 2, photos: 5 },
+        updated_at: '2026-12-18T03:00:00Z',
+      },
+    ],
+    next_cursor: null,
+  })
   render(page('/projects/p1/reports', false))
   expect(await screen.findByText('2 個項目／5 張照片')).toBeInTheDocument()
   expect(screen.getByText('2026/12/18 11:00')).toBeInTheDocument()
+  expect(screen.getByText('業主不接受，待補件')).toHaveClass('badge-warning')
   expect(screen.queryByText(/新增或修改需要專案工程師以上角色/)).toBeNull()
-  expect(screen.queryByRole('button', { name: '新增報告' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '＋ 新報告' })).toBeNull()
+})
+
+it('每系列顯示現行版優先，查閱人員不顯示工作版', async () => {
+  expect(contract.list.items[0]).toMatchObject({
+    letter: 'A',
+    send_no: 2,
+    can_read_history: true,
+    working: { letter: 'A', status: 'PENDING_ISSUE' },
+  })
+  vi.mocked(api.listReports).mockResolvedValue({
+    items: [
+      {
+        ...detail,
+        id: 'issued',
+        series_id: 's1',
+        status: 'ISSUED',
+        revision: 1,
+        letter: 'A',
+        name: '現行版',
+      },
+      {
+        ...detail,
+        id: 'working',
+        series_id: 's1',
+        status: 'DRAFT',
+        revision: 2,
+        letter: 'B',
+        name: '工作版',
+      },
+      {
+        ...detail,
+        id: 'cancelled',
+        series_id: 's2',
+        status: 'CANCELLED',
+        name: '已取消',
+      },
+    ],
+    next_cursor: null,
+  })
+  render(page('/projects/p1/reports', false))
+  expect(await screen.findByText('現行版')).toBeInTheDocument()
+  expect(screen.queryByText('工作版')).not.toBeInTheDocument()
+  expect(screen.queryByText('已取消')).not.toBeInTheDocument()
+})
+
+it('查核人員可看歷程入口，即使沒有產生權限', async () => {
+  vi.mocked(api.listReports).mockResolvedValue({
+    items: [
+      {
+        ...detail,
+        status: 'ISSUED',
+        can_read_history: true,
+        has_working_revision: true,
+        working: contract.list.items[0]!.working,
+        event_count: 3,
+      },
+    ],
+    next_cursor: null,
+  })
+  render(page('/projects/p1/reports', false, true))
+  expect(
+    await screen.findByRole('link', { name: '紀錄 3 筆' }),
+  ).toHaveAttribute('href', '/projects/p1/reports/r1/history')
+  expect(screen.getByText('新版編輯中：版次 A，待核發')).toBeInTheDocument()
+})
+
+it('查核人員能看只有草稿的系列，查閱人員不能看到草稿', async () => {
+  vi.mocked(api.listReports).mockResolvedValue({
+    items: [
+      {
+        ...detail,
+        id: 'draft-only',
+        series_id: 'draft-series',
+        status: 'DRAFT',
+        name: '查核人員可看的草稿',
+      },
+    ],
+    next_cursor: null,
+  })
+  const reviewer = render(page('/projects/p1/reports', false, true))
+  expect(await screen.findByText('查核人員可看的草稿')).toBeInTheDocument()
+  reviewer.unmount()
+  vi.mocked(api.listReports).mockResolvedValue({
+    items: [
+      {
+        ...detail,
+        id: 'draft-only',
+        series_id: 'draft-series',
+        status: 'DRAFT',
+        name: '查閱人員看不到的草稿',
+      },
+    ],
+    next_cursor: null,
+  })
+  render(page('/projects/p1/reports', false, false))
+  expect(
+    await screen.findByText('目前還沒有可看的正式報告。'),
+  ).toBeInTheDocument()
+  expect(screen.queryByText('查閱人員看不到的草稿')).not.toBeInTheDocument()
+})
+
+it('查閱人員看不到舊回應裡的工作版、修訂摘要與產製錯誤', async () => {
+  vi.mocked(api.listReports).mockResolvedValue({
+    items: [
+      {
+        ...detail,
+        status: 'ISSUED',
+        current_revision_label: 'A',
+        has_working_revision: true,
+        change_summary: '這是內部修訂原因',
+        last_attempt: {
+          status: 'FAILED',
+          error_code: 'PHOTO_UNAVAILABLE',
+          reason: '內部照片錯誤內容',
+        },
+      },
+    ],
+    next_cursor: null,
+  })
+  render(page('/projects/p1/reports', false, false))
+  expect(await screen.findByText(detail.name!)).toBeInTheDocument()
+  expect(screen.queryByText(/新版編輯中/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/仍是現行版/)).not.toBeInTheDocument()
+  expect(screen.queryByText('這是內部修訂原因')).not.toBeInTheDocument()
+  expect(screen.queryByText(/上次產生失敗/)).not.toBeInTheDocument()
+  expect(screen.queryByText('內部照片錯誤內容')).not.toBeInTheDocument()
+})
+
+it('概要計入可讀的工作版待核發且不洩漏給查閱人員', async () => {
+  const issuedWithWorking = {
+    ...detail,
+    status: 'ISSUED',
+    series_id: 'series-working-summary',
+    current_revision_label: 'A',
+    has_working_revision: true,
+    working: {
+      report_id: 'working-summary',
+      status: 'PENDING_ISSUE',
+      letter: 'A',
+      send_no: 3,
+    },
+  }
+  vi.mocked(api.listReports).mockResolvedValue({
+    items: [issuedWithWorking],
+    next_cursor: null,
+  })
+  const reviewer = render(page('/projects/p1/reports', false, true))
+  expect(
+    await screen.findByText(/共 1 份報告，1 份待核發/),
+  ).toBeInTheDocument()
+  expect(screen.getByText(/新版編輯中：版次 A，待核發/)).toBeInTheDocument()
+  reviewer.unmount()
+
+  vi.mocked(api.listReports).mockResolvedValue({
+    items: [issuedWithWorking],
+    next_cursor: null,
+  })
+  render(page('/projects/p1/reports', false, false))
+  expect(
+    await screen.findByText(/共 1 份報告，0 份待核發/),
+  ).toBeInTheDocument()
+  expect(screen.queryByText(/新版編輯中：版次/)).not.toBeInTheDocument()
 })
 
 it('沒有報告讀取權限時用白話說明，不顯示權限錯誤', async () => {
@@ -249,20 +460,47 @@ it('唯讀成員在詳情頁看到說明且沒有修改按鈕', async () => {
   expect(screen.queryByRole('button', { name: '重新產生' })).toBeNull()
 })
 
-it('捨棄需確認，成功訊息放在列表上方', async () => {
+it('詳情危險區刪除草稿需確認並保留成功回饋', async () => {
   vi.mocked(api.discardReport).mockResolvedValue({ status: 'CANCELLED' })
   render(page())
-  fireEvent.click(await screen.findByRole('button', { name: '捨棄草稿' }))
+  fireEvent.click(await screen.findByRole('link', { name: detail.name! }))
+  fireEvent.click(await screen.findByRole('button', { name: '刪除草稿' }))
   expect(api.discardReport).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: '確認捨棄' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認刪除' }))
   await waitFor(() =>
     expect(api.discardReport).toHaveBeenCalledWith('p1', 'r1'),
   )
-  const success = await screen.findByText('草稿已捨棄。')
-  const list = document.querySelector('.report-records')!
+  expect(await screen.findByText('草稿已捨棄。')).toBeVisible()
+})
+
+it('詳情危險區取消更正會保留現行版', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...detail,
+    revision: 2,
+    revision_note: '調整示範內容',
+  })
+  vi.mocked(api.discardReport).mockResolvedValue({ status: 'CANCELLED' })
+  render(page('/projects/p1/reports?report=r1'))
+  fireEvent.click(await screen.findByRole('button', { name: '取消這次更正' }))
+  expect(screen.getByText('取消這次更正？')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '確認取消' }))
+  await waitFor(() =>
+    expect(api.discardReport).toHaveBeenCalledWith('p1', 'r1'),
+  )
+  expect(await screen.findByText('草稿已捨棄。')).toBeVisible()
+})
+
+it('刪除草稿遭拒時在危險區確認框保留後端原因', async () => {
+  vi.mocked(api.discardReport).mockRejectedValue(
+    new HttpError(409, 'report.generating'),
+  )
+  render(page('/projects/p1/reports?report=r1'))
+  fireEvent.click(await screen.findByRole('button', { name: '刪除草稿' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認刪除' }))
   expect(
-    success.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy()
+    await screen.findByText(/正在產生預覽.*現在不能捨棄草稿/),
+  ).toBeVisible()
+  expect(screen.getByText('刪除這份草稿？')).toBeInTheDocument()
 })
 
 it('回到報告列表前先確認，沒存的內容不會消失', async () => {
@@ -288,7 +526,7 @@ it('換到另一份報告時顯示載入中，不閃出上一份的內容', asyn
     next_cursor: null,
   })
   fireEvent.click(screen.getByRole('button', { name: '回到報告列表' }))
-  const open = await screen.findByRole('button', { name: '繼續填寫' })
+  const open = await screen.findByRole('link', { name: '第二份' })
   vi.mocked(api.getReport).mockReturnValue(new Promise(() => {}))
   fireEvent.click(open)
   expect(await screen.findByText('載入報告…')).toBeVisible()
@@ -347,7 +585,7 @@ it('核發進行中，重新產生按鈕不顯示產生中', async () => {
   expect(screen.queryByText(/報告正在產生/)).toBeNull()
 })
 
-it('新版草稿說明：產生預覽與核發後不再出現', async () => {
+it('新版草稿更正橫幅留到核發，核發後移除', async () => {
   const issued = {
     ...generated,
     status: 'ISSUED',
@@ -360,7 +598,8 @@ it('新版草稿說明：產生預覽與核發後不再出現', async () => {
     ...detail,
     id: 'r2',
     revision: 2,
-    revision_label: 'B',
+    revision_label: 'A',
+    numbering: { letter: 'A', send_no: 3, provisional: true },
     can_issue: true,
     can_read_history: true,
     current_revision_label: 'A',
@@ -374,18 +613,23 @@ it('新版草稿說明：產生預覽與核發後不再出現', async () => {
   )
   vi.mocked(api.reviseReport).mockResolvedValue({ report_id: 'r2' })
   render(page('/projects/p1/reports?report=r1'))
-  fireEvent.click(await screen.findByRole('button', { name: '出新版' }))
-  fireEvent.change(screen.getByLabelText('修訂說明'), {
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: '更正這份報告',
+    }),
+  )
+  fireEvent.change(screen.getByLabelText('要改什麼、為什麼'), {
     target: { value: 'DEMO 更正' },
   })
-  fireEvent.click(screen.getByRole('button', { name: '建立新版草稿' }))
+  fireEvent.click(screen.getByRole('button', { name: '開始更正' }))
   expect(await screen.findByText(/新版草稿已建立/)).toBeVisible()
   vi.mocked(api.regenerateReport).mockResolvedValue({} as never)
   const pendingTwo = {
     ...generated,
     id: 'r2',
     revision: 2,
-    revision_label: 'B',
+    revision_label: 'A',
+    numbering: { letter: 'A', send_no: 3, provisional: false },
     can_issue: true,
     can_read_history: true,
     snapshot_id: 's2',
@@ -395,6 +639,7 @@ it('新版草稿說明：產生預覽與核發後不再出現', async () => {
   )
   fireEvent.click(screen.getByRole('button', { name: '產生報告' }))
   await screen.findByText('預覽已產生，請下載核對。')
+  expect(screen.getByText(/還是版次 A，這會是第 3 次送出/)).toBeInTheDocument()
   expect(screen.queryByText(/新版草稿已建立/)).toBeNull()
   vi.mocked(api.issueReport).mockResolvedValue({})
   vi.mocked(api.getReport).mockImplementation(async () => ({
@@ -407,6 +652,7 @@ it('新版草稿說明：產生預覽與核發後不再出現', async () => {
   fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
   await screen.findByText(/系統不會幫你寄出/)
   expect(screen.queryByText(/新版草稿已建立/)).toBeNull()
+  expect(screen.queryByText(/還是版次 A/)).toBeNull()
   expect(screen.queryByText(/請核對內容後產生預覽/)).toBeNull()
 })
 
@@ -427,8 +673,8 @@ it('列表：已被取代與已捨棄的列不說新版草稿核發後才會取�
     next_cursor: null,
   })
   render(page())
-  await screen.findAllByRole('button', { name: '查看報告' })
-  expect(screen.getAllByText(/新版草稿核發後才會取代/)).toHaveLength(1)
+  await screen.findByRole('link', { name: detail.name! })
+  expect(screen.getByText(/新版編輯中：版次 B，待核發/)).toBeInTheDocument()
 })
 
 it('產生期間來源被改：說表單已保存、再按一次即可，不說表單被修改', async () => {
@@ -657,6 +903,15 @@ it('每個欄位只有一句補充，「印在哪裡」是標籤旁的小字', a
 
 it('步驟列：已完成的步驟打勾', () => {
   render(<ReportSteps step={3} />)
+  for (const label of [
+    '選查驗單',
+    '確認資料',
+    '產生、預覽',
+    '核發',
+    '登記送出',
+  ]) {
+    expect(screen.getByText(label)).toBeInTheDocument()
+  }
   expect(screen.getAllByText('✓')).toHaveLength(2)
   expect(screen.getAllByText('已完成')).toHaveLength(2)
 })
@@ -843,26 +1098,47 @@ function pageWithState(
   )
 }
 
-it('專案結案：報告仍可新增、繼續填寫與捨棄', async () => {
+it('專案結案：列表仍可新增與查看，詳情可刪草稿', async () => {
   render(pageWithState('CLOSED'))
   expect(
-    await screen.findByRole('button', { name: '新增報告' }),
+    await screen.findByRole('button', { name: '＋ 新報告' }),
   ).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '繼續填寫' })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '捨棄草稿' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: detail.name! })).toHaveAttribute(
+    'href',
+    '/projects/p1/reports/r1',
+  )
+  expect(screen.queryByRole('button', { name: '刪除草稿' })).toBeNull()
+  fireEvent.click(screen.getByRole('link', { name: detail.name! }))
+  expect(
+    await screen.findByRole('button', { name: '刪除草稿' }),
+  ).toBeInTheDocument()
   expect(screen.queryByText(/專案已封存/)).toBeNull()
 })
 
-it('專案封存：列表唯讀並說明原因，不給新增、繼續填寫與捨棄', async () => {
+it('專案封存：報告列表唯讀並說明原因，不顯示新增入口', async () => {
+  vi.mocked(api.listReports).mockResolvedValue({
+    items: [
+      {
+        ...detail,
+        name: '封存專案工作版',
+        current_revision_label: 'A',
+        has_working_revision: true,
+      },
+    ],
+    next_cursor: null,
+  })
   render(pageWithState('ARCHIVED'))
   expect(
     await screen.findByText(/專案已封存，報告只能查看與下載/),
   ).toBeVisible()
   expect(screen.getByText(/恢復專案/)).toBeVisible()
-  expect(screen.queryByRole('button', { name: '新增報告' })).toBeNull()
-  expect(screen.queryByRole('button', { name: '繼續填寫' })).toBeNull()
-  expect(screen.queryByRole('button', { name: '捨棄草稿' })).toBeNull()
-  expect(screen.getByRole('button', { name: '查看報告' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '＋ 新報告' })).toBeNull()
+  expect(
+    screen.queryByRole('link', { name: '封存專案工作版' }),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '刪除草稿' })).toBeNull()
+  expect(screen.getByText('封存專案工作版')).toBeInTheDocument()
+  expect(screen.getByText(/新版編輯中：版次 A，待核發/)).toBeInTheDocument()
 })
 
 it('專案封存：直接開表單網址也只能查看，不顯示表單', async () => {
@@ -873,6 +1149,15 @@ it('專案封存：直接開表單網址也只能查看，不顯示表單', asyn
   ).toBeVisible()
   expect(screen.queryByRole('textbox', { name: '報告名稱' })).toBeNull()
   expect(screen.queryByRole('button', { name: '重新產生' })).toBeNull()
+})
+
+it('專案封存：詳情頁不顯示刪除草稿危險操作', async () => {
+  vi.mocked(api.getReport).mockResolvedValue(detail)
+  render(pageWithState('ARCHIVED', '/projects/p1/reports?report=r1'))
+  expect(
+    await screen.findByText(/專案已封存，報告只能查看與下載/),
+  ).toBeVisible()
+  expect(screen.queryByRole('button', { name: '刪除草稿' })).toBeNull()
 })
 
 it('填表單時專案剛被封存：存檔失敗說明專案已封存', async () => {

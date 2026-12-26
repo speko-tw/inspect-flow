@@ -320,6 +320,16 @@ export const ROUTES = {
     title: PAGE_TITLES.projectReports,
     permission: 'project-access',
   },
+  projectReport: {
+    path: '/projects/:projectId/reports/:reportId',
+    title: PAGE_TITLES.projectReports,
+    permission: 'project-access',
+  },
+  projectReportHistory: {
+    path: '/projects/:projectId/reports/:reportId/history',
+    title: '版次與更正紀錄',
+    permission: 'project-access',
+  },
   // 現場（查核人員）。路徑群組依 FUI-R14：清單、單頁（含分頁）、逐項
   // 填寫、完成前檢視。
   fieldShell: {
@@ -390,16 +400,6 @@ export const PLANNED_ROUTES = {
   projectReportNew: {
     path: '/projects/:projectId/reports/new',
     title: '新增報告',
-    permission: 'project-access',
-  },
-  projectReport: {
-    path: '/projects/:projectId/reports/:reportId',
-    title: PAGE_TITLES.projectReports,
-    permission: 'project-access',
-  },
-  projectReportHistory: {
-    path: '/projects/:projectId/reports/:reportId/history',
-    title: '版次與更正紀錄',
     permission: 'project-access',
   },
   fieldSheetPhotos: {
@@ -548,6 +548,8 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.projectProgressTask, end: true },
   { route: ROUTES.projectProgress, end: true },
   { route: ROUTES.projectReports, end: true },
+  { route: ROUTES.projectReport, end: true },
+  { route: ROUTES.projectReportHistory, end: true },
   { route: ROUTES.projectItemChange, end: true },
   { route: ROUTES.projectItems, end: true },
   { route: ROUTES.projectMemberEdit, end: true },

@@ -55,6 +55,8 @@ const PlanningPage = lazy(() => import('./planning/PlanningPage'))
 const AuditLogPage = lazy(() => import('./audit-log/AuditLogPage'))
 const TemplatesPage = lazy(() => import('./templates/TemplatesPage'))
 const ReportTemplatesPage = lazy(() => import('./reports/ReportTemplatesPage'))
+const ReportHistoryPage = lazy(() => import('./reports/ReportHistoryPage'))
+const ReportWorkspace = lazy(() => import('./reports/ReportWorkspace'))
 const SuggestionRoutes = lazy(
   () => import('./templates/suggestions/SuggestionRoutes'),
 )
@@ -310,8 +312,40 @@ const PROJECT_ROUTES = (
       path={nestedRoutePath(ROUTES.projectProgress, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="reports" />}
+      element={
+        <ProjectSectionPage section="reports">
+          {(permissions) => (
+            <ReportWorkspace
+              canGenerate={permissions.includes('report.generate')}
+              canReadHistory={permissions.includes('report.read_history')}
+            />
+          )}
+        </ProjectSectionPage>
+      }
       path={nestedRoutePath(ROUTES.projectReports, ROUTES.adminShell)}
+    />
+    <Route
+      element={
+        <ProjectSectionPage section="reports">
+          {(permissions) => (
+            <ReportWorkspace
+              canGenerate={permissions.includes('report.generate')}
+              canReadHistory={permissions.includes('report.read_history')}
+            />
+          )}
+        </ProjectSectionPage>
+      }
+      path={nestedRoutePath(ROUTES.projectReport, ROUTES.adminShell)}
+    />
+    <Route
+      element={
+        <ProjectSectionPage section="reports">
+          <AdminRouteSuspense>
+            <ReportHistoryPage />
+          </AdminRouteSuspense>
+        </ProjectSectionPage>
+      }
+      path={nestedRoutePath(ROUTES.projectReportHistory, ROUTES.adminShell)}
     />
     {/* 開單頁（T24）掛上前，`/sheets/new` 不能落到 `/sheets/:sheetId` 的單頁詳情
         去向後端要一張叫 new 的單；先顯示找不到頁面。T24 掛頁時換掉這一條。 */}

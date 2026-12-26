@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { useParams, useSearchParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 
+import { Button, DangerAction, DangerZone } from '../../components'
+import { ConfirmBox } from '../../ui/ConfirmBox'
 import { HttpError, httpErrorMessage, isForbidden } from '../../http'
 import { Notice } from '../../ui/Notice'
 import {
@@ -14,16 +16,24 @@ import { describeGenerationError } from './generation'
 import type { GenerationFailure } from './generation'
 import { ReportDetailView } from './ReportDetailView'
 import ReportForm from './ReportForm'
-import { ReportList } from './ReportList'
+import {
+  pendingIssueCount,
+  ReportList,
+  visibleReportCount,
+} from './ReportList'
 import { ReportSourcePicker } from './ReportPreviewPage'
 import { ReportSteps } from './ReportSteps'
 import './ReportWorkspace.css'
 
+const DISCARDABLE_STATUSES = ['DRAFT', 'PENDING_ISSUE', 'EXPIRED']
+
 /** R3 報告列表、草稿接續與同份報告重產入口。 */
 export default function ReportWorkspace({
   canGenerate: allowed = false,
+  canReadHistory = false,
 }: {
   canGenerate?: boolean
+  canReadHistory?: boolean
 }) {
   // 專案封存時所有內容唯讀（DOM-R94）；結案仍可編修與產生。
   const lifecycle = useProjectLifecycleState()
@@ -32,11 +42,13 @@ export default function ReportWorkspace({
   const [uncertain, setUncertain] = useState(false)
   const archived = lifecycle === 'ARCHIVED' || archivedHere
   const canGenerate = allowed && !archived && !uncertain
-  const { projectId = '' } = useParams()
+  const { projectId = '', reportId: pathReportId } = useParams()
+  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const reportId = params.get('report')
+  const reportId = pathReportId ?? params.get('report')
   const mode = params.get('mode')
   const [records, setRecords] = useState<api.ReportRecord[]>([])
+  const visibleReports = visibleReportCount(records, allowed, canReadHistory)
   const [cursor, setCursor] = useState<string | null>(null)
   const [detail, setDetail] = useState<api.ReportDetail | null>(null)
   const [reload, setReload] = useState(0)
@@ -130,10 +142,17 @@ export default function ReportWorkspace({
     setSavedNote('')
     setFailure(null)
     setSelectionConflict(false)
-    setParams({
-      ...(id ? { report: id } : {}),
-      ...(nextMode ? { mode: nextMode } : {}),
-    })
+    if (pathReportId) {
+      const base = `/projects/${projectId}/reports`
+      navigate(
+        id ? `${base}/${id}${nextMode ? `?mode=${nextMode}` : ''}` : base,
+      )
+    } else {
+      setParams({
+        ...(id ? { report: id } : {}),
+        ...(nextMode ? { mode: nextMode } : {}),
+      })
+    }
   }
 
   async function operation(action: () => Promise<void>) {
@@ -366,26 +385,83 @@ export default function ReportWorkspace({
             }
           }}
         />
+        {canGenerate && DISCARDABLE_STATUSES.includes(detail.status) && (
+          <DangerZone title="危險區">
+            <DangerAction
+              description={
+                detail.revision > 1
+                  ? '只取消這次更正；現行核發版會保留。'
+                  : '刪除這份草稿與預覽；文件編號依規則處理。'
+              }
+              action={
+                <Button
+                  variant="danger"
+                  disabled={busy}
+                  onClick={() => {
+                    setDiscardError('')
+                    setDiscarding(detail.id)
+                  }}
+                >
+                  {detail.revision > 1 ? '取消這次更正' : '刪除草稿'}
+                </Button>
+              }
+            />
+          </DangerZone>
+        )}
+        {discarding === detail.id && (
+          <div className="report-discard-confirm">
+            <ConfirmBox
+              variant="danger"
+              title={detail.revision > 1 ? '取消這次更正？' : '刪除這份草稿？'}
+              confirmLabel={detail.revision > 1 ? '確認取消' : '確認刪除'}
+              busy={busy}
+              onCancel={() => setDiscarding(null)}
+              onConfirm={() => discard(detail.id)}
+            >
+              <p>
+                {detail.name ?? detail.document_number}：預覽將無法下載。
+                {detail.revision === 1
+                  ? '初版會釋放文件編號；流水號不會倒退。'
+                  : '原報告繼續保留文件編號；流水號不會倒退。'}
+              </p>
+              {discardError && <Notice variant="error">{discardError}</Notice>}
+            </ConfirmBox>
+          </div>
+        )}
       </>
     )
 
   return (
-    <section className="report-workspace">
+    <section
+      className={
+        canGenerate
+          ? 'report-workspace report-workspace-can-create'
+          : 'report-workspace'
+      }
+    >
       <header className="report-titlebar">
         <div>
           <h2>報告</h2>
-          {allowed && <p>從列表接續草稿，或下載已產生的報告。</p>}
         </div>
         {canGenerate && (
           <button
             type="button"
-            className="btn-primary"
+            className="btn-primary report-create-button"
             onClick={() => go(undefined, 'select')}
           >
-            新增報告
+            ＋ 新報告
           </button>
         )}
       </header>
+      {!loading && !error && !forbidden && visibleReports > 0 && (
+        <p className="report-row-note">
+          共 {visibleReports} 份報告，
+          {pendingIssueCount(records, allowed, canReadHistory)} 份待核發。
+          {canGenerate
+            ? '按「＋ 新報告」，或打開報告預覽。'
+            : '按報告名稱，查看內容。'}
+        </p>
+      )}
       {loading && (
         <Notice variant="info" autoReveal={false}>
           載入報告…
@@ -404,27 +480,20 @@ export default function ReportWorkspace({
           </button>
         </Notice>
       )}
-      {!loading && !error && !forbidden && records.length === 0 && (
+      {!loading && !error && !forbidden && visibleReports === 0 && (
         <p className="report-panel">
           {canGenerate
-            ? '還沒有報告。先勾選要放進報告的查核項目。'
-            : '目前沒有可看的報告。核發後，現行正式版會列在這裡。'}
+            ? '還沒有報告。先到「查驗單」勾選已完成的單，按「做成報告」；也可以按「＋ 新報告」。'
+            : '目前還沒有可看的正式報告。'}
         </p>
       )}
       <ReportList
+        projectId={projectId}
         records={records}
-        canGenerate={canGenerate}
+        canReadHistory={canReadHistory}
+        canReadWorking={allowed}
         archived={archived}
-        busy={busy}
-        discarding={discarding}
-        discardError={discardError}
         message={message}
-        onOpen={(id, form) => go(id, form ? 'form' : undefined)}
-        onAskDiscard={(id) => {
-          setDiscardError('')
-          setDiscarding(id)
-        }}
-        onConfirmDiscard={discard}
       />
       {cursor && (
         <button
@@ -434,7 +503,14 @@ export default function ReportWorkspace({
           onClick={() =>
             void operation(async () => {
               const result = await api.listReports(projectId, cursor)
-              setRecords((current) => [...current, ...result.items])
+              setRecords((current) => {
+                const merged = new Map(
+                  current.map((record) => [record.id, record]),
+                )
+                for (const record of result.items)
+                  merged.set(record.id, record)
+                return [...merged.values()]
+              })
               setCursor(result.next_cursor)
             })
           }

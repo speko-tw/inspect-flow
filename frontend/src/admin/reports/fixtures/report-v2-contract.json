@@ -1,0 +1,171 @@
+{
+  "list": {
+    "items": [
+      {
+        "id": "6c1f0e0a-0000-4000-8000-000000000d01",
+        "series_id": "6c1f0e0a-0000-4000-8000-000000000f01",
+        "document_number": "DEMO-RPT-001",
+        "name": "示範查驗報告",
+        "status": "ISSUED",
+        "revision": 2,
+        "letter": "A",
+        "send_no": 2,
+        "sent_on": "2026-12-22",
+        "content": { "items": 18, "photos": 42 },
+        "updated_at": "2026-12-23T03:10:00Z",
+        "owner_response": {
+          "kind": "OWNER_REJECTED",
+          "occurred_on": "2026-12-23"
+        },
+        "paper_returned_on": null,
+        "working": {
+          "report_id": "6c1f0e0a-0000-4000-8000-000000000d04",
+          "status": "PENDING_ISSUE",
+          "letter": "A",
+          "send_no": 3
+        },
+        "event_count": 6,
+        "can_read_history": true
+      }
+    ],
+    "next_cursor": null
+  },
+  "history": {
+    "items": [
+      {
+        "report_id": "6c1f0e0a-0000-4000-8000-000000000d01",
+        "revision": 2,
+        "letter": "A",
+        "send_no": 2,
+        "status": "ISSUED",
+        "lifecycle": "CURRENT",
+        "issued_by_name": "示範經理",
+        "issued_at": "2026-12-22T01:30:00Z",
+        "sent_on": "2026-12-22",
+        "revision_note": "更正一項示範實測值",
+        "file_names": {
+          "docx": "DEMO-RPT-001_A_第2次送出.docx",
+          "pdf": "DEMO-RPT-001_A_第2次送出.pdf"
+        }
+      }
+    ],
+    "next_cursor": null
+  },
+  "detail": {
+    "id": "6c1f0e0a-0000-4000-8000-000000000d01",
+    "series_id": "6c1f0e0a-0000-4000-8000-000000000f01",
+    "project_id": "6c1f0e0a-0000-4000-8000-000000000001",
+    "document_number": "DEMO-RPT-001",
+    "name": "示範查驗報告",
+    "status": "ISSUED",
+    "revision": 2,
+    "letter": "A",
+    "send_no": 2,
+    "sent_on": "2026-12-22",
+    "sent_by_name": "示範經理",
+    "numbering": { "letter": "A", "send_no": 2, "provisional": false },
+    "owner_response": {
+      "kind": "OWNER_REJECTED",
+      "occurred_on": "2026-12-23"
+    },
+    "paper_returned_on": null,
+    "working": {
+      "report_id": "6c1f0e0a-0000-4000-8000-000000000d04",
+      "status": "PENDING_ISSUE",
+      "letter": "A",
+      "send_no": 3
+    },
+    "event_count": 6,
+    "can_read_history": true,
+    "issued_at": "2026-12-22T01:30:00Z",
+    "issued_by_name": "示範經理",
+    "content": { "items": 18, "photos": 42 },
+    "optional_pages": [],
+    "company_roles": [],
+    "warnings": [],
+    "text_fields": {},
+    "defaults": {},
+    "form_revision": 1,
+    "selections": [],
+    "preview_stale": false,
+    "last_attempt": null,
+    "downloads": { "docx": null, "pdf": null },
+    "issued_downloads": {
+      "docx": "/api/v1/projects/6c1f0e0a-0000-4000-8000-000000000001/reports/6c1f0e0a-0000-4000-8000-000000000d01/issued.docx",
+      "pdf": "/api/v1/projects/6c1f0e0a-0000-4000-8000-000000000001/reports/6c1f0e0a-0000-4000-8000-000000000d01/issued.pdf"
+    },
+    "editable_fields": [],
+    "coverage": [
+      {
+        "id": "6c1f0e0a-0000-4000-8000-000000000201",
+        "title": "地下室外牆防水層施工查驗",
+        "task_name": "地下室防水工程自主檢查",
+        "zone_name": "B1 西側外牆",
+        "location_text": "W-01 至 W-06，含轉角及管線穿牆處",
+        "completed_at": "2026-12-22T01:30:00Z",
+        "eligible": true,
+        "inspection_level": "self_inspection"
+      },
+      {
+        "id": "6c1f0e0a-0000-4000-8000-000000000202",
+        "title": "地下室機電管線穿牆封堵",
+        "task_name": "機電管線封堵與防水收邊查驗",
+        "zone_name": "B1 東側設備區",
+        "location_text": "EL-01 立管間、EL-02 設備基座與相鄰排水溝交界",
+        "completed_at": "2026-12-22T02:15:00Z",
+        "eligible": true,
+        "inspection_level": "self_inspection"
+      },
+      {
+        "id": "6c1f0e0a-0000-4000-8000-000000000203",
+        "title": "地下室長廊地坪與牆面交接處防水查驗",
+        "task_name": "地下室公共區域防水層連續性與收頭施工品質檢查",
+        "zone_name": "B1 北側公共長廊",
+        "location_text": "從安全梯前室至機房入口，含伸縮縫、門檻及兩處地漏周邊",
+        "completed_at": "2026-12-22T03:00:00Z",
+        "eligible": true,
+        "inspection_level": "self_inspection"
+      }
+    ],
+    "can_issue": true
+  },
+  "events": {
+    "items": [
+      {
+        "id": "6c1f0e0a-0000-4000-8000-000000000101",
+        "kind": "OWNER_REJECTED",
+        "audience": "EXTERNAL",
+        "occurred_on": "2026-12-23",
+        "note": "請補上示範位置圖",
+        "actor_name": "示範經理",
+        "created_at": "2026-12-23T02:10:00Z",
+        "voided": false,
+        "report_id": "6c1f0e0a-0000-4000-8000-000000000d01",
+        "letter": "A",
+        "send_no": 2,
+        "file": {
+          "downloadable": true,
+          "name": "DEMO-RPT-001_A_第2次送出.pdf"
+        }
+      },
+      {
+        "id": "6c1f0e0a-0000-4000-8000-000000000102",
+        "kind": "REVISION_STARTED",
+        "audience": "INTERNAL",
+        "occurred_on": "2026-12-23",
+        "note": "更正一項示範實測值",
+        "actor_name": "示範經理",
+        "created_at": "2026-12-23T03:00:00Z",
+        "report_id": "6c1f0e0a-0000-4000-8000-000000000d04",
+        "letter": "A",
+        "send_no": 3,
+        "preview_no": 1,
+        "file": {
+          "downloadable": false,
+          "name": null
+        }
+      }
+    ],
+    "next_cursor": null
+  }
+}

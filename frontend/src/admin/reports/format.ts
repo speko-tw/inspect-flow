@@ -21,6 +21,39 @@ export function statusLabel(report: {
   return STATUS_LABELS[report.status] ?? report.status
 }
 
+/** RPT-R37：列表與版次頁共用正式報告的狀態文字及徽章色。 */
+export function reportStatusPresentation(report: {
+  status: string
+  system_updated?: boolean
+  sent_on?: string | null
+  owner_response?: { kind: string } | null
+  paper_returned_on?: string | null
+}): { label: string; variant: 'success' | 'warning' | 'info' | 'neutral' } {
+  if (report.paper_returned_on) {
+    return { label: '業主退回紙本', variant: 'warning' }
+  }
+  if (report.owner_response?.kind === 'OWNER_ACCEPTED') {
+    return { label: '業主已接受', variant: 'success' }
+  }
+  if (report.owner_response?.kind === 'OWNER_REJECTED') {
+    return { label: '業主不接受，待補件', variant: 'warning' }
+  }
+  if (report.sent_on) {
+    return { label: '已送出，等業主回覆', variant: 'info' }
+  }
+  return {
+    label: statusLabel(report),
+    variant:
+      report.status === 'ISSUED'
+        ? 'success'
+        : report.status === 'PENDING_ISSUE'
+          ? 'info'
+          : report.status === 'EXPIRED'
+            ? 'warning'
+            : 'neutral',
+  }
+}
+
 /** 以台北時間顯示到分鐘；沒有時間就回傳破折號。 */
 export function formatTime(value: string | null | undefined): string {
   if (!value) return '—'
