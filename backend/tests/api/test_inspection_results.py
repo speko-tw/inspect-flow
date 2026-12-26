@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import select
 
+from app.auth.sessions import SESSION_COOKIE_NAME, create_session
 from app.models import (
     AuditLog,
     InspectionResult,
@@ -16,12 +17,159 @@ from app.models import (
     TaskSnapshotMeasurementField,
     TaskSnapshotPoint,
 )
-from tests.api.test_inspection_planning_api import _planning_world
+from tests.db.conftest import create_root_user_with_company
+from tests.fixed_roles import min_role_for
+
+
+@pytest.fixture(scope="session")
+def sqlite_head_template(tmp_path_factory):
+    """完整升級一次空庫；每案從同一 head 建隔離副本，免重跑歷史鏈。"""
+    import os
+    from pathlib import Path
+
+    from alembic.config import Config
+
+    from alembic import command
+    from app.db.engine import dispose_engine
+    from app.db.settings import DATABASE_URL_ENV_VAR
+
+    path = tmp_path_factory.mktemp("t10-head") / "head.db"
+    prior = os.environ.get(DATABASE_URL_ENV_VAR)
+    dispose_engine()
+    os.environ[DATABASE_URL_ENV_VAR] = f"sqlite:///{path}"
+    try:
+        command.upgrade(
+            Config(str(Path(__file__).parents[2] / "alembic.ini")), "head"
+        )
+    finally:
+        dispose_engine()
+        if prior is None:
+            os.environ.pop(DATABASE_URL_ENV_VAR, None)
+        else:
+            os.environ[DATABASE_URL_ENV_VAR] = prior
+    return path
+
+
+@pytest.fixture
+def migrated_url(request, tmp_path, monkeypatch):
+    """SQLite 複製真實 migration 的空庫；PG 保留原本的逐案完整升級。"""
+    import os
+    import sqlite3
+    from pathlib import Path
+
+    from alembic.config import Config
+
+    from alembic import command
+    from app.db.engine import dispose_engine
+    from app.db.settings import DATABASE_URL_ENV_VAR
+    from tests.db.reset_postgres_schema import reset_public_schema
+
+    postgres = os.environ.get("INSPECTFLOW_API_TEST_POSTGRES") == "1"
+    if postgres:
+        url = os.environ["INSPECTFLOW_TEST_POSTGRES_URL"]
+        reset_public_schema(url)
+        monkeypatch.setenv(DATABASE_URL_ENV_VAR, url)
+        command.upgrade(
+            Config(str(Path(__file__).parents[2] / "alembic.ini")), "head"
+        )
+    else:
+        template = request.getfixturevalue("sqlite_head_template")
+        target = tmp_path / "test.db"
+        source = sqlite3.connect(f"file:{template}?mode=ro", uri=True)
+        destination = sqlite3.connect(target)
+        try:
+            source.backup(destination)
+        finally:
+            destination.close()
+            source.close()
+        url = f"sqlite:///{target}"
+        monkeypatch.setenv(DATABASE_URL_ENV_VAR, url)
+    try:
+        yield url
+    finally:
+        dispose_engine()
+        if postgres:
+            reset_public_schema(url)
+
+
+def _fill_world(db, make_client):
+    """填寫測試只用現行權限，不依賴已撤回的計畫測試夾具。"""
+    from app.models import Project, ProjectInspectionItem, ProjectMember
+
+    users = {
+        key: create_root_user_with_company(db, f"DEMO-{key}")
+        for key in ("admin", "field", "field_two", "reader", "outsider")
+    }
+    admin = users["admin"]
+    admin.is_admin = True
+    project = Project(
+        project_code="DEMO",
+        name="示範專案",
+        client_name="示範業主",
+        site_location="示範工地",
+        created_by=admin.id,
+        updated_by=admin.id,
+    )
+    db.add(project)
+    db.flush()
+    for key, code in (
+        ("field", "inspection_task.inspect"),
+        ("field_two", "inspection_task.inspect"),
+        ("reader", "inspection_task.read"),
+    ):
+        db.add(
+            ProjectMember(
+                project_id=project.id,
+                user_id=users[key].id,
+                role=min_role_for({code}),
+                created_by=admin.id,
+                updated_by=admin.id,
+            )
+        )
+    item = ProjectInspectionItem(
+        project_id=project.id,
+        sequence=1,
+        title="示範檢查表",
+        instruction="示範檢查",
+        source_template_name="DEMO",
+        applied_at=admin.created_at,
+        created_by=admin.id,
+        updated_by=admin.id,
+    )
+    db.add(item)
+    db.flush()
+    db.add(
+        ProjectInspectionPoint(
+            project_inspection_item_id=item.id,
+            sequence=1,
+            title="示範項目",
+            instruction="示範檢查",
+            created_by=admin.id,
+            updated_by=admin.id,
+        )
+    )
+    db.commit()
+    clients = {}
+    for key, user in users.items():
+        token = create_session(db, user)[1]
+        client = make_client()
+        client.cookies.set(SESSION_COOKIE_NAME, token)
+        clients[key] = client
+    db.commit()
+    return {
+        **clients,
+        "admin_user": admin,
+        "project": project,
+        "item": item,
+        "field_user": users["field"],
+        "field_user_two": users["field_two"],
+        "reader_user": users["reader"],
+    }
 
 
 def result_world(db, make_client, *, count=5):
     """走 M2 核心開單，保留正式登入與固定角色授權。"""
-    world = _planning_world(db, make_client)
+    world = _fill_world(db, make_client)
     for i in range(2, count + 1):
         db.add(
             ProjectInspectionPoint(
@@ -159,7 +307,8 @@ def test_draft_cas_roundtrip_and_result_replacement(db_session, make_client):
             {"expected_version": None, "outcome": "PASS", "na_kind": "NONE"},
             "/na_kind",
         ),
-        ({"expected_version": None, "outcome": "FAIL", "extra": 1}, "/extra"),
+        # API-R11：未知鍵不是已宣告欄位，安全路徑停在本文根節點。
+        ({"expected_version": None, "outcome": "FAIL", "extra": 1}, ""),
     ],
 )
 def test_draft_structure_and_compatibility(
