@@ -58,7 +58,7 @@ function renderAt(path: string) {
               <DashboardTaskPage />
             </CurrentUserProvider>
           }
-          path="/overview/projects/:projectId/tasks"
+          path="/overview/projects/:projectId/sheets"
         />
         <Route
           element={
@@ -74,7 +74,7 @@ function renderAt(path: string) {
               <DashboardTaskPage />
             </CurrentUserProvider>
           }
-          path="/overview/projects/:projectId/tasks/:taskId"
+          path="/overview/projects/:projectId/sheets/:sheetId"
         />
       </Routes>
     </MemoryRouter>,
@@ -93,7 +93,7 @@ beforeEach(() => {
 
 describe('Dashboard 任務唯讀頁', () => {
   it('主管可從任務清單點進唯讀明細', async () => {
-    renderAt('/overview/projects/project-1/tasks')
+    renderAt('/overview/projects/project-1/sheets')
     expect(
       screen.getByText(
         '顯示任務、狀態、地點與建議指派。' + '照片與查核結果不在此權限範圍。',
@@ -112,7 +112,7 @@ describe('Dashboard 任務唯讀頁', () => {
   })
 
   it('依 API 顯示任務清單與四項白名單明細', async () => {
-    renderAt('/overview/projects/project-1/tasks/task-2048')
+    renderAt('/overview/projects/project-1/sheets/task-2048')
 
     expect(
       await screen.findByRole('heading', {
@@ -164,7 +164,7 @@ describe('Dashboard 任務唯讀頁', () => {
       next_cursor: null,
     })
     api.getDashboardTask.mockResolvedValue(unnamed)
-    renderAt(`/overview/projects/${projectUuid}/tasks/task-2048`)
+    renderAt(`/overview/projects/${projectUuid}/sheets/task-2048`)
 
     expect(
       await screen.findByRole('heading', { level: 2, name: 'A 棟・二樓機房' }),
@@ -181,7 +181,7 @@ describe('Dashboard 任務唯讀頁', () => {
 
   it('提供手機逐層詳情與返回清單操作', async () => {
     const { container } = renderAt(
-      '/overview/projects/project-1/tasks/task-2048',
+      '/overview/projects/project-1/sheets/task-2048',
     )
 
     await screen.findByRole('heading', { name: 'A 棟・二樓機房' })
@@ -198,7 +198,7 @@ describe('Dashboard 任務唯讀頁', () => {
 
   it('呈現空清單狀態', async () => {
     api.listDashboardTasks.mockResolvedValue({ items: [], next_cursor: null })
-    renderAt('/overview/projects/project-1/tasks')
+    renderAt('/overview/projects/project-1/sheets')
 
     expect(
       await screen.findByText('此專案目前沒有可查看的任務。'),
@@ -210,7 +210,7 @@ describe('Dashboard 任務唯讀頁', () => {
     api.listDashboardTasks
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce({ items: [task], next_cursor: null })
-    renderAt('/overview/projects/project-1/tasks')
+    renderAt('/overview/projects/project-1/sheets')
 
     const retryOptions = { name: '重新載入' }
     const retryButton = await screen.findByRole('button', retryOptions)
@@ -222,7 +222,7 @@ describe('Dashboard 任務唯讀頁', () => {
 
   it('權限撤回後直接開啟明細會顯示無權限', async () => {
     api.getDashboardTask.mockRejectedValue(new HttpError(403))
-    renderAt('/overview/projects/project-1/tasks/task-2048')
+    renderAt('/overview/projects/project-1/sheets/task-2048')
 
     expect(
       await screen.findByText('你沒有使用這個頁面的權限'),
@@ -265,7 +265,7 @@ it.each([
       is_active: false,
     },
   })
-  renderAt('/overview/projects/project-1/tasks')
+  renderAt('/overview/projects/project-1/sheets')
   const notice =
     !plan_archived && status === 'PENDING'
       ? '（已停用，請改派）'
@@ -285,7 +285,7 @@ it('R9：非成員建案成功及重複代號警告只消費一次', async () =>
     <MemoryRouter
       initialEntries={[
         {
-          pathname: '/overview/projects/project-1/tasks',
+          pathname: '/overview/projects/project-1/sheets',
           state: {
             projectNotice: '已新增專案「DEMO」',
             duplicateProjectCode: 'DEMO-1',
@@ -295,7 +295,7 @@ it('R9：非成員建案成功及重複代號警告只消費一次', async () =>
     >
       <Routes>
         <Route
-          path="/overview/projects/:projectId/tasks"
+          path="/overview/projects/:projectId/sheets"
           element={<DashboardTaskPage />}
         />
       </Routes>
@@ -307,7 +307,7 @@ it('R9：非成員建案成功及重複代號警告只消費一次', async () =>
 
 it('摘要失敗可單獨重試，不讓進度靜默消失', async () => {
   api.getConsoleProject.mockRejectedValueOnce(new Error('offline'))
-  renderAt('/overview/projects/project-1/tasks')
+  renderAt('/overview/projects/project-1/sheets')
   expect(await screen.findByText(/進度摘要載入失敗/)).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: '重新載入摘要' }))
   expect(

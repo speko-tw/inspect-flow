@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   canAccessRoute,
   canManagePeople,
+  PLANNED_ROUTES,
   routeForPath,
   ROUTES,
 } from './routes'
@@ -306,30 +307,27 @@ describe('product route metadata', () => {
       [ROUTES.projectListManage, '/projects/manage'],
       [ROUTES.projectNew, '/projects/new'],
       [ROUTES.dashboardIndex, '/overview'],
-      [ROUTES.dashboardTasks, '/overview/projects/p1/tasks'],
-      [ROUTES.dashboardTask, '/overview/projects/p1/tasks/t1'],
+      [ROUTES.dashboardTasks, '/overview/projects/p1/sheets'],
+      [ROUTES.dashboardTask, '/overview/projects/p1/sheets/t1'],
       [ROUTES.adminTemplates, '/templates'],
       [ROUTES.projectHome, '/projects/p1'],
       [ROUTES.projectEdit, '/projects/p1/edit'],
       [ROUTES.projectMembers, '/projects/p1/members'],
       [ROUTES.projectMemberNew, '/projects/p1/members/new'],
       [ROUTES.projectMemberEdit, '/projects/p1/members/u1/edit'],
-      [ROUTES.projectItems, '/projects/p1/inspection-items'],
+      [ROUTES.projectItems, '/projects/p1/checklists'],
       [ROUTES.projectZones, '/projects/p1/zones'],
       [ROUTES.projectZoneNew, '/projects/p1/zones/new'],
-      [
-        ROUTES.projectInspectionTemplates,
-        '/projects/p1/inspection-items/templates',
-      ],
-      [ROUTES.projectItemNew, '/projects/p1/inspection-items/new'],
-      [ROUTES.projectPlanning, '/projects/p1/planning'],
-      [ROUTES.projectProgress, '/projects/p1/progress'],
+      [ROUTES.projectInspectionTemplates, '/projects/p1/checklists/library'],
+      [ROUTES.projectItemNew, '/projects/p1/checklists/new'],
+      [ROUTES.projectPlanning, '/projects/p1/sheets/planning'],
+      [ROUTES.projectProgress, '/projects/p1/sheets'],
       [ROUTES.projectReports, '/projects/p1/reports'],
-      [ROUTES.projectProgressTask, '/projects/p1/progress/tasks/t1'],
-      [ROUTES.projectItemChange, '/projects/p1/inspection-items/i1'],
-      [ROUTES.fieldTasks, '/tasks'],
-      [ROUTES.fieldTask, '/tasks/t1'],
-      [ROUTES.fieldShell, '/tasks/t1/extra'],
+      [ROUTES.projectProgressTask, '/projects/p1/sheets/t1'],
+      [ROUTES.projectItemChange, '/projects/p1/checklists/i1'],
+      [ROUTES.fieldTasks, '/sheets'],
+      [ROUTES.fieldTask, '/sheets/t1'],
+      [ROUTES.fieldShell, '/sheets/t1/extra'],
     ] as const
 
     for (const [declaredRoute, path] of routesAndPaths) {
@@ -438,11 +436,14 @@ it('IP-AC28：planning deep links stay beneath the route-id guard', () => {
   visit(source)
   expect(guarded).toEqual(expected)
   const paths = [
-    [ROUTES.projectPlanNew, '/projects/p1/planning/new'],
-    [ROUTES.projectPlan, '/projects/p1/planning/plan1'],
-    [ROUTES.projectTaskNew, '/projects/p1/planning/plan1/tasks/new'],
-    [ROUTES.projectTask, '/projects/p1/planning/plan1/tasks/task1'],
-    [ROUTES.projectTaskEdit, '/projects/p1/planning/plan1/tasks/task1/edit'],
+    [ROUTES.projectPlanNew, '/projects/p1/sheets/planning/new'],
+    [ROUTES.projectPlan, '/projects/p1/sheets/planning/plan1'],
+    [ROUTES.projectTaskNew, '/projects/p1/sheets/planning/plan1/tasks/new'],
+    [ROUTES.projectTask, '/projects/p1/sheets/planning/plan1/tasks/task1'],
+    [
+      ROUTES.projectTaskEdit,
+      '/projects/p1/sheets/planning/plan1/tasks/task1/edit',
+    ],
   ] as const
   for (const [route, path] of paths) {
     expect(routeForPath(path)).toBe(route)
@@ -450,4 +451,47 @@ it('IP-AC28：planning deep links stay beneath the route-id guard', () => {
       canAccessRoute({ is_admin: false, has_project_access: false }, route),
     ).toBe(false)
   }
+})
+
+describe('planned v0.8.0 routes', () => {
+  it('stay out of ROUTES until their page is mounted', () => {
+    const mounted = new Set<string>(
+      Object.values(ROUTES).map((route) => route.path),
+    )
+    for (const [name, route] of Object.entries(PLANNED_ROUTES)) {
+      expect(mounted.has(route.path), name).toBe(false)
+      expect(Object.keys(ROUTES), name).not.toContain(name)
+    }
+  })
+
+  it('cover every new path of the SHT route table', () => {
+    expect(Object.values(PLANNED_ROUTES).map((route) => route.path)).toEqual([
+      '/projects/:projectId/sheets/new',
+      '/projects/:projectId/sheets/new/many',
+      '/projects/:projectId/sheets/:sheetId/edit',
+      '/projects/:projectId/sheets/:sheetId/photos',
+      '/projects/:projectId/sheets/:sheetId/deficiencies',
+      '/projects/:projectId/sheets/:sheetId/log',
+      '/projects/:projectId/batches',
+      '/projects/:projectId/intake-quantities',
+      '/projects/:projectId/reports/new',
+      '/projects/:projectId/reports/:reportId',
+      '/projects/:projectId/reports/:reportId/history',
+      '/sheets/:id/photos',
+      '/sheets/:id/deficiencies',
+      '/sheets/:id/fill/:pointId',
+      '/sheets/:id/review',
+    ])
+  })
+
+  it('old SHT-R95 paths are no longer declared', () => {
+    const legacy = [
+      /^\/tasks(\/|$)/,
+      /^\/projects\/:projectId\/(planning|progress|inspection-items)(\/|$)/,
+      /^\/overview\/projects\/:projectId\/tasks(\/|$)/,
+    ]
+    for (const route of Object.values(ROUTES)) {
+      expect(legacy.some((pattern) => pattern.test(route.path))).toBe(false)
+    }
+  })
 })

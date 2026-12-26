@@ -35,6 +35,10 @@ const exceptions = new Set([
   '前往修改',
   '停用這個項目',
   '取消任務',
+  // SHT-R97、SHT-R91：開單不跳確認框，「建立並派出」是 terms.ts 列管的
+  // 例外詞；完成的確認鈕固定「確認完成」。
+  '建立並派出',
+  '確認完成',
 ])
 const labelProps = new Set([
   'confirmLabel',

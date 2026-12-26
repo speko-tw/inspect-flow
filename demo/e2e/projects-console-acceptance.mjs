@@ -322,7 +322,7 @@ try {
   })
   assert.match(
     await safeTasks.getAttribute('href'),
-    /^\/overview\/projects\/.+\/tasks$/,
+    /^\/overview\/projects\/.+\/sheets$/,
   )
   await safeTasks.click()
   await page.getByRole('heading', { name: '任務清單', exact: true }).waitFor()
@@ -344,7 +344,7 @@ try {
   await page.locator('#manager-user').selectOption(seed.users.office)
   await page.getByRole('button', { name: '新增專案', exact: true }).click()
   await page.getByRole('heading', { level: 1, name: /DEMO/ }).waitFor()
-  assert.match(page.url(), /\/overview\/projects\/.+\/tasks$/)
+  assert.match(page.url(), /\/overview\/projects\/.+\/sheets$/)
   await page
     .getByRole('link', { name: '全部專案', exact: true })
     .first()
@@ -410,7 +410,7 @@ try {
   await page.locator('#manager-user').selectOption(seed.users.no_access)
   await page.getByRole('button', { name: '新增專案', exact: true }).click()
   await page.getByRole('heading', { name: '進度摘要', exact: true }).waitFor()
-  assert.match(page.url(), /\/overview\/projects\/.+\/tasks$/)
+  assert.match(page.url(), /\/overview\/projects\/.+\/sheets$/)
   await page
     .getByText(`已新增專案「${outsiderName}」`, { exact: true })
     .waitFor()
@@ -433,7 +433,7 @@ try {
   await adminLink.click()
   await page.getByRole('button', { name: /切換專案頁面/ }).click()
   await page.getByRole('link', { name: '查核計畫', exact: true }).click()
-  await page.waitForURL(/\/planning/)
+  await page.waitForURL(/\/sheets\/planning/)
   const crumb = page
     .getByRole('navigation', { name: '麵包屑' })
     .getByRole('link', { name: '全部專案', exact: true })
@@ -498,7 +498,7 @@ try {
   await enterProject()
   await openTab('查核計畫')
   await page.getByRole('link', { name: '新增查核計畫', exact: true }).click()
-  await page.waitForURL(/\/planning\/new/)
+  await page.waitForURL(/\/sheets\/planning\/new/)
   await backToConsole('新增計畫頁')
   await enterProject()
   await openTab('查核計畫')
@@ -506,7 +506,7 @@ try {
     .getByRole('link', { name: /1 進料查驗/ })
     .first()
     .click()
-  await page.waitForURL(/\/planning\/[^/]+$/)
+  await page.waitForURL(/\/sheets\/planning\/[^/]+$/)
   await backToConsole('計畫詳情頁')
   await enterProject()
   await openTab('成員')

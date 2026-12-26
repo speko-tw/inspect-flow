@@ -311,9 +311,7 @@ function ProjectSwitcher() {
   const navigate = useNavigate()
   return (
     <button
-      onClick={() =>
-        navigate('/projects/project-2/inspection-items/templates')
-      }
+      onClick={() => navigate('/projects/project-2/checklists/library')}
       type="button"
     >
       切換專案
@@ -346,7 +344,7 @@ function renderPage(
     <MemoryRouter
       initialEntries={[
         {
-          pathname: '/projects/project-1/inspection-items/templates',
+          pathname: '/projects/project-1/checklists/library',
           state: saveItemId ? { ...originState, saveItemId } : null,
         },
       ]}
@@ -363,11 +361,11 @@ function renderPage(
                 viewerPermissions={viewerPermissions}
               />
             }
-            path="/projects/:projectId/inspection-items/templates"
+            path="/projects/:projectId/checklists/library"
           />
           <Route
             element={<p>PROJECT_DETAIL</p>}
-            path="/projects/:projectId/inspection-items"
+            path="/projects/:projectId/checklists"
           />
           <Route element={<p>PROJECT_DETAIL</p>} path="/projects/:projectId" />
         </Routes>
@@ -1599,7 +1597,7 @@ it('TPL-AC32：停用同名提供恢復連結，啟用同名保留改名提示',
   expect(radio).toBeDisabled()
   expect(screen.getByText('同名項目已停用，可在已停用清單恢復')).toBeVisible()
   const link = screen.getByRole('link', { name: '前往已停用清單' })
-  expect(link).toHaveAttribute('href', '/projects/project-1/inspection-items')
+  expect(link).toHaveAttribute('href', '/projects/project-1/checklists')
   expect(screen.queryByText('專案已有同名項目，需要第二份請先改名')).toBeNull()
   fireEvent.click(link)
   expect(await screen.findByText('PROJECT_DETAIL')).toBeVisible()
@@ -1740,7 +1738,7 @@ it('TPL-AC32：超過四個選項的下拉區分停用與啟用同名並保留�
     ),
   ).toBeVisible()
   const link = within(choices).getByRole('link', { name: '前往已停用清單' })
-  expect(link).toHaveAttribute('href', '/projects/project-1/inspection-items')
+  expect(link).toHaveAttribute('href', '/projects/project-1/checklists')
   fireEvent.click(link)
   expect(await screen.findByText('PROJECT_DETAIL')).toBeVisible()
 })

@@ -90,7 +90,7 @@ try {
     `${base.origin}${prefix}/manifest.webmanifest`,
   )
   const pwa = await manifest.json()
-  assert.equal(pwa.start_url, `${prefix}/tasks/`)
+  assert.equal(pwa.start_url, `${prefix}/sheets/`)
   assert.equal(pwa.scope, `${prefix}/`)
   for (const icon of pwa.icons) {
     assert.equal(

@@ -1,0 +1,58 @@
+/* SHT-R90：頁首帳號鈕左側顯示本人的專案角色。放不下的窄螢幕不顯示
+   （手機只留姓名），避免擠壓導覽與帳號鈕。 */
+.app-header .app-header-role {
+  flex: none;
+  min-width: 0;
+  max-width: 11rem;
+  overflow: hidden;
+  color: var(--color-text-inverse);
+  font-size: var(--font-size-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+@media (min-width: 64.0625rem) {
+  .app-header .app-header-account[data-has-role] {
+    max-width: 22rem;
+  }
+}
+@media (max-width: 64rem) {
+  .app-header .app-header-role {
+    display: none;
+  }
+}
+
+/* 手機的全站導覽只有三、四個名稱（我的查驗單、我的專案、檢查表範本）時
+   要整列放得下、不用滑：沒溢出就不預留左右方向鈕的位置，溢出才出現。
+   方向鈕的顯示由 AppHeader 依實際溢出設定 `hidden`。 */
+@media (max-width: 40rem) {
+  .app-header .app-header-nav-wrap:has(.app-header-nav-scroll) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .app-header .app-header-nav-scroll[hidden] {
+    display: none;
+  }
+}
+
+/* 個人選單頂端的角色名稱：不是連結，只是說明目前以什麼身分在看。 */
+.app-header-personal-menu .app-header-menu-role {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+/* 手機保留完整產品名稱，分成短行，避免截短文字的量測框跨到標籤。
+   品牌列仍維持 56px，連結的點擊區至少 44px。 */
+@media (max-width: 40rem) {
+  .app-header .topbar-brand {
+    align-content: center;
+    overflow: visible;
+    font-size: var(--font-size-body);
+    line-height: 1.3;
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+}

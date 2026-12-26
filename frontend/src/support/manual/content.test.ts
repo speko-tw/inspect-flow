@@ -129,7 +129,7 @@ describe('SUP-AC18：正式目錄範圍', () => {
 
   it('登入頁與任務頁各有頁面說明對應', () => {
     expect(manual.find((p) => p.route === '/login')?.slug).toBe('basics-login')
-    expect(manual.find((p) => p.route === '/tasks')?.slug).toBe('page-tasks')
+    expect(manual.find((p) => p.route === '/sheets')?.slug).toBe('page-tasks')
   })
 
   it('沒有搬運 docs/user-guide 的內容', () => {

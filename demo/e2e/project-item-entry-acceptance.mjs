@@ -45,7 +45,8 @@ try {
         localStorage.setItem('inspect-flow:project-item-grid-mode', 'table'),
       )
       const itemBase = `/projects/${seed.projects.B}/inspection-items`
-      await page.goto(`${base}${itemBase}/new`)
+      const uiItemBase = `/projects/${seed.projects.B}/checklists`
+      await page.goto(`${base}${uiItemBase}/new`)
       const grid = page.getByRole('region', { name: '查核項次表格' })
       await grid.getByText('已填 0／200', { exact: true }).waitFor()
       const titles = grid.locator('[data-point-field="title"]')

@@ -61,7 +61,7 @@ def test_runtime_base_path_rewrites_entry_and_manifest(tmp_path, monkeypatch):
     assert 'href="/inspectflow/manifest.webmanifest"' in entry.text
     assert 'content="/inspectflow"' in entry.text
     manifest = client.get("/manifest.webmanifest").json()
-    assert manifest["start_url"] == "/inspectflow/tasks/"
+    assert manifest["start_url"] == "/inspectflow/sheets/"
     assert manifest["scope"] == "/inspectflow/"
     assert manifest["icons"][0]["src"] == "/inspectflow/icons/icon.png"
 
