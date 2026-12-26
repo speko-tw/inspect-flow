@@ -441,14 +441,14 @@ UDS-R40／UDS-AC39（代理維護橫幅與照片暫停續傳）依[負責人指�
 | 狀態碼 | 文字 | 語意色 | 備註 |
 |---|---|---|---|
 | DRAFT | 草稿 | neutral 灰 | |
-| PENDING | 待填 | warning 黃 | 沿用既有 PENDING 的 warning，與進行中的藍不同色 |
+| PENDING | 待填 | outline 外框 | 還沒開始、不是警示：白底（深色用 surface）、主文字色、較深的外框（`--color-border-strong`），與灰底的草稿、已作廢分開 |
 | IN_PROGRESS | 進行中 | info 藍 | |
-| DEFICIENCY_OPEN | 已查完，缺失待處理 | attention 橙 | 已查完、有未處理缺失；與黃色待填、紅色逾期分開 |
+| DEFICIENCY_OPEN | 已查完，缺失待處理 | warning 橙黃 | 已查完、有未處理缺失（有事要處理）；紅色留給逾期 |
 | COMPLETED | 已完成 | success 綠 | |
 | VOIDED | 已作廢 | neutral 灰 | |
 | OVERDUE | 逾期 N 天 | danger 紅 | 另一個標籤，與狀態標籤並列；N 取整數、至少 1 |
 
-橙色 `attention`：`--color-status-attention`（淺 #8a3a00、深 #ffbf8a）與 `-bg`、`-border`，文字對底色 ≥ 4.5:1（淺 6.66、深 8.01），只用於這個狀態。
+一眼可分：外框＝還沒開始、淺藍＝進行中、橙黃＝有事要處理、綠＝完成、紅＝逾期、灰底＝草稿或作廢；黑白下靠文字與外框／底色差異分辨（`ui/statusBadge.ts` 的 `outline` 變體，沿用既有 token，不新增色票）。
 
 ## 版面與資料責任
 

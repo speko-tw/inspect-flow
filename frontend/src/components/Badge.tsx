@@ -9,7 +9,7 @@ import styles from './components.module.css'
 import { useTruncationTitle } from './useTruncationTitle'
 
 export type BadgeVariant =
-  'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'attention'
+  'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'outline'
 
 /** 顯示帶文字線索的靜態狀態分類（UDS-R05）。 */
 export function Badge({

@@ -61,10 +61,6 @@
   --color-status-neutral: #46566b;
   --color-status-neutral-bg: #edf1f5;
   --color-status-neutral-border: #46566b;
-  /* 橙：已查完但缺失待處理（與黃色的「待填」分開，也不是紅色的逾期）。 */
-  --color-status-attention: #8a3a00;
-  --color-status-attention-bg: #ffe9d6;
-  --color-status-attention-border: #8a3a00;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -162,9 +158,6 @@
   --color-status-neutral: #c2cfdd;
   --color-status-neutral-bg: #283a4e;
   --color-status-neutral-border: #c2cfdd;
-  --color-status-attention: #ffbf8a;
-  --color-status-attention-bg: #4a2a12;
-  --color-status-attention-border: #ffbf8a;
   --shadow-header: 0 1px 0 rgb(255 255 255 / 7%);
   --shadow-panel: none;
 }
@@ -217,9 +210,6 @@
     --color-status-neutral: #c2cfdd;
     --color-status-neutral-bg: #283a4e;
     --color-status-neutral-border: #c2cfdd;
-    --color-status-attention: #ffbf8a;
-    --color-status-attention-bg: #4a2a12;
-    --color-status-attention-border: #ffbf8a;
     --shadow-header: 0 1px 0 rgb(255 255 255 / 7%);
     --shadow-panel: none;
   }

@@ -321,14 +321,7 @@ describe('semantic token contrast', () => {
       ).toBeGreaterThanOrEqual(3)
     }
 
-    for (const status of [
-      'success',
-      'warning',
-      'danger',
-      'info',
-      'neutral',
-      'attention',
-    ]) {
+    for (const status of ['success', 'warning', 'danger', 'info', 'neutral']) {
       expect(
         contrastRatio(
           map[`--color-status-${status}-border`]!,
@@ -401,14 +394,7 @@ describe('#1305 clarity contrast', () => {
     ['dark', dark],
     ['system dark', systemDark],
   ] as const
-  const statuses = [
-    'success',
-    'warning',
-    'danger',
-    'info',
-    'neutral',
-    'attention',
-  ]
+  const statuses = ['success', 'warning', 'danger', 'info', 'neutral']
 
   it.each(themes)(
     '%s container border separates cards from page and surface',
@@ -451,6 +437,30 @@ describe('#1305 clarity contrast', () => {
         contrastRatio(map['--color-selected-fill']!, map['--color-bg-muted']!),
         'selected fill vs segment track',
       ).toBeGreaterThanOrEqual(1.1)
+    },
+  )
+
+  it.each(themes)(
+    '%s outline badge (待填) differs from the grey-filled ones',
+    (_name, map) => {
+      // 外框標籤：白底（surface）、主文字色、較深的框；灰底的草稿與作廢
+      // 底色不同，黑白下也分得出來。
+      expect(
+        contrastRatio(
+          map['--color-text-primary']!,
+          map['--color-bg-surface']!,
+        ),
+      ).toBeGreaterThanOrEqual(4.5)
+      expect(
+        contrastRatio(
+          map['--color-border-strong']!,
+          map['--color-bg-surface']!,
+        ),
+        'outline border on surface',
+      ).toBeGreaterThanOrEqual(3)
+      expect(map['--color-status-neutral-bg']).not.toBe(
+        map['--color-bg-surface'],
+      )
     },
   )
 
