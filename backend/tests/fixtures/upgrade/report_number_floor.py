@@ -45,6 +45,9 @@ def required_high_water(
                 raise_to(project, scope_key(parts[-3], parts[-2]), serial)
             if len(parts) >= 2:
                 raise_to(project, scope_key("", parts[-2]), serial)
+            if len(parts) >= 2:
+                raise_to(project, scope_key(parts[-2], ""), serial)
+            raise_to(project, scope_key("", ""), serial)
             if _LEGACY.fullmatch(text):
                 raise_to(project, "", serial)
     return floor

@@ -14,6 +14,7 @@ from app.models.company import (
 )
 from app.models.company_contact import CompanyContact
 from app.models.evidence import Evidence, EvidencePointLink, EvidenceVariant
+from app.models.inspection_batch import InspectionBatch
 from app.models.inspection_planning import (
     InspectionPlan,
     InspectionTask,
@@ -63,6 +64,12 @@ from app.models.reports import (
 from app.models.result_follow_ups import ResultFollowUp
 from app.models.role import Role, RolePermission
 from app.models.setup_code import SetupCode
+from app.models.sheet_records import (
+    DeficiencyFollowUp,
+    IdempotencyRequest,
+    ResultDeficiency,
+    ResultDraft,
+)
 from app.models.task_corrections import TaskCorrection
 from app.models.template_suggestions import (
     TemplateSuggestion,
@@ -120,6 +127,11 @@ __all__ = [
     "EvidenceVariant",
     "InspectionPlan",
     "InspectionTask",
+    "InspectionBatch",
+    "DeficiencyFollowUp",
+    "IdempotencyRequest",
+    "ResultDeficiency",
+    "ResultDraft",
     "InspectionResult",
     "ResultMeasurement",
     "ProjectInspectionItemChange",

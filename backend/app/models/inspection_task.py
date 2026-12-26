@@ -1,14 +1,17 @@
 """查核任務（Task）與其查核項目的資料模型，守住地點與檢查層級邊界。"""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     JSON,
     CheckConstraint,
+    Date,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    Numeric,
     String,
     UniqueConstraint,
     text,
@@ -40,18 +43,12 @@ class InspectionTask(AuditMixin, TimestampedBase):
     """表示含獨立名稱、建議指派與地點的任務；派出前依 IP-R09 不可見。"""
 
     __tablename__ = "inspection_tasks"
-    # 不在 INSERT 後立刻用 RETURNING 取回 server_default 的值；理由是
-    # 舊結構資料庫沒有 ``inspection_level`` 欄，見該欄位的註解。
-    __mapper_args__ = {"eager_defaults": False}
 
-    plan_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     zone_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     name: Mapped[str] = mapped_column(
         BoundedString(128, _check_task_name),
         nullable=False,
-        # 保留預設值以免 SQLite 重建表觸發 cascade；應用層一律明確帶入名稱。
-        server_default="查核任務",
     )
     location_text: Mapped[str | None] = mapped_column(
         BoundedString(256, _check_location_text)
@@ -111,55 +108,153 @@ class InspectionTask(AuditMixin, TimestampedBase):
     inspection_level: Mapped[str] = mapped_column(
         String(32), nullable=False, server_default=SELF_INSPECTION
     )
+    name_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    inspection_type: Mapped[str] = mapped_column(String(8), nullable=False)
+    system_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    system_code: Mapped[str | None] = mapped_column(String(16))
+    phase: Mapped[str | None] = mapped_column(String(8))
+    due_date: Mapped[date | None] = mapped_column(Date)
+    batch_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    arrival_date: Mapped[date | None] = mapped_column(Date)
+    delivery_no: Mapped[str | None] = mapped_column(String(64))
+    storage_location: Mapped[str | None] = mapped_column(String(128))
+    received_qty: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    received_qty_unit: Mapped[str | None] = mapped_column(String(16))
+    medium: Mapped[str | None] = mapped_column(String(64))
+    test_pressure: Mapped[str | None] = mapped_column(String(64))
+    inspection_date: Mapped[date | None] = mapped_column(Date)
+    cancelled_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    cancelled_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id")
+    )
+    dispatched_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id")
+    )
+    creation_group_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    row_version: Mapped[int] = mapped_column(
+        nullable=False, default=1, server_default="1"
+    )
     __table_args__ = (
         UniqueConstraint("id", "project_id"),
-        Index(
-            "ix_inspection_tasks_project_created_id",
-            "project_id",
-            "created_at",
-            "id",
-        ),
-        Index(
-            "ix_inspection_tasks_plan_created_id",
-            "plan_id",
-            "created_at",
-            "id",
-        ),
-        Index("ix_inspection_tasks_assignee_id", "assignee_id"),
-        Index("ix_inspection_tasks_started_by_id", "started_by"),
-        Index("ix_inspection_tasks_completed_by_id", "completed_by"),
         ForeignKeyConstraint(
-            ["plan_id", "project_id"],
-            ["inspection_plans.id", "inspection_plans.project_id"],
-            ondelete="CASCADE",
+            ["project_id"], ["projects.id"], ondelete="RESTRICT"
         ),
-        # 依 IP-R10，以複合外鍵阻止 Task 指向其他專案的分區。
+        ForeignKeyConstraint(
+            ["project_id", "batch_id"],
+            ["inspection_batches.project_id", "inspection_batches.id"],
+            ondelete="RESTRICT",
+        ),
         ForeignKeyConstraint(
             ["project_id", "zone_id"],
             ["project_zones.project_id", "project_zones.id"],
             ondelete="RESTRICT",
         ),
-        CheckConstraint(
-            "status IN ('DRAFT', 'PENDING', 'IN_PROGRESS', "
-            "'COMPLETED', 'CANCELLED')",
-            name="inspection_task_status_valid",
+        Index(
+            "ix_inspection_tasks_project_status_created_id",
+            "project_id",
+            "status",
+            "created_at",
+            "id",
         ),
-        CheckConstraint(
-            "length(trim(name)) BETWEEN 1 AND 128",
-            name="inspection_task_name_valid",
+        Index(
+            "ix_inspection_tasks_project_type_system",
+            "project_id",
+            "inspection_type",
+            "system_name",
         ),
-        CheckConstraint(
-            "cancelled_from_status IS NULL OR cancelled_from_status "
-            "IN ('PENDING', 'IN_PROGRESS')",
-            name="inspection_task_cancelled_from_valid",
+        Index(
+            "ix_inspection_tasks_intake_name",
+            "project_id",
+            "inspection_type",
+            "name_key",
+            "received_qty_unit",
         ),
-        CheckConstraint(
-            "(status = 'CANCELLED' AND cancelled_from_status IS NOT NULL "
-            "AND cancellation_reason IS NOT NULL "
-            "AND length(trim(cancellation_reason)) > 0) OR "
-            "(status != 'CANCELLED' AND cancelled_from_status IS NULL "
-            "AND cancellation_reason IS NULL)",
-            name="inspection_task_cancellation_consistent",
+        Index(
+            "ix_inspection_tasks_due_date",
+            "project_id",
+            "due_date",
+            sqlite_where=text("status IN ('PENDING', 'IN_PROGRESS')"),
+            postgresql_where=text("status IN ('PENDING', 'IN_PROGRESS')"),
+        ),
+        *(
+            Index(f"ix_inspection_tasks_{column}", column)
+            for column in (
+                "assignee_id",
+                "batch_id",
+                "creation_group_id",
+                "dispatched_by",
+                "started_by",
+                "completed_by",
+            )
+        ),
+        *(
+            CheckConstraint(condition, name=f"inspection_task_{name}")
+            for name, condition in (
+                (
+                    "status_valid",
+                    "status IN ('DRAFT','PENDING',"
+                    "'IN_PROGRESS','COMPLETED','CANCELLED')",
+                ),
+                ("name_valid", "length(trim(name)) BETWEEN 1 AND 128"),
+                (
+                    "system_name_valid",
+                    "length(trim(system_name)) BETWEEN 1 AND 64",
+                ),
+                ("type_valid", "inspection_type IN ('INTAKE','BUILD','TEST')"),
+                (
+                    "phase_valid",
+                    "(phase IS NULL OR phase IN "
+                    "('BEFORE','DURING','AFTER')) AND "
+                    "(inspection_type <> 'INTAKE' OR phase IS NULL)",
+                ),
+                (
+                    "build_zone",
+                    "inspection_type <> 'BUILD' OR zone_id IS NOT NULL",
+                ),
+                (
+                    "intake_fields",
+                    "inspection_type = 'INTAKE' OR "
+                    "(arrival_date IS NULL AND delivery_no IS NULL AND "
+                    "storage_location IS NULL AND received_qty IS NULL "
+                    "AND received_qty_unit IS NULL)",
+                ),
+                (
+                    "test_fields",
+                    "inspection_type = 'TEST' OR "
+                    "(medium IS NULL AND test_pressure IS NULL)",
+                ),
+                (
+                    "quantity_valid",
+                    "received_qty IS NULL OR "
+                    "(received_qty > 0 AND received_qty <= 999999999.999)",
+                ),
+                (
+                    "quantity_unit",
+                    "(received_qty IS NULL AND "
+                    "received_qty_unit IS NULL) OR (received_qty IS NOT NULL "
+                    "AND received_qty_unit IS NOT NULL AND "
+                    "length(trim(received_qty_unit)) BETWEEN 1 AND 16)",
+                ),
+                ("row_version", "row_version >= 1"),
+                (
+                    "cancelled_from_valid",
+                    "cancelled_from_status IS NULL OR "
+                    "cancelled_from_status IN "
+                    "('PENDING','IN_PROGRESS','COMPLETED')",
+                ),
+                (
+                    "cancellation_consistent",
+                    "(status = 'CANCELLED' AND "
+                    "cancelled_from_status IS NOT NULL AND "
+                    "cancellation_reason IS NOT NULL AND "
+                    "length(trim(cancellation_reason)) > 0 AND "
+                    "cancelled_at IS NOT NULL AND "
+                    "cancelled_by IS NOT NULL) OR "
+                    "(status <> 'CANCELLED' AND cancelled_from_status IS NULL "
+                    "AND cancellation_reason IS NULL AND cancelled_at IS NULL "
+                    "AND cancelled_by IS NULL)",
+                ),
+            )
         ),
     )
 
@@ -171,6 +266,7 @@ class InspectionTask(AuditMixin, TimestampedBase):
             raise ValueError(
                 "InspectionTask.name must contain 1-128 characters"
             )
+        self.name_key = normalized.casefold()
         return normalized
 
     @validates("inspection_level")

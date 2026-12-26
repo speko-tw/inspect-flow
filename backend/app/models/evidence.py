@@ -60,10 +60,13 @@ class Evidence(AuditMixin, TimestampedBase):
     follow_up_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid,
         ForeignKey(
-            "result_follow_ups.id",
+            "deficiency_follow_ups.id",
             ondelete="RESTRICT",
-            name="fk_evidence_follow_up_id_result_follow_ups",
+            name="fk_evidence_follow_up_id_deficiency_follow_ups",
         ),
+    )
+    deficiency_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("result_deficiencies.id", ondelete="RESTRICT")
     )
     snapshot_revision: Mapped[int] = mapped_column(nullable=False)
     upload_key: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
@@ -133,7 +136,8 @@ class Evidence(AuditMixin, TimestampedBase):
             "length(request_fingerprint) = 64", name="fingerprint_length"
         ),
         CheckConstraint(
-            "follow_up_id IS NULL OR result_id IS NOT NULL",
+            "follow_up_id IS NULL OR (result_id IS NOT NULL AND "
+            "deficiency_id IS NOT NULL)",
             name="follow_up_requires_result",
         ),
         CheckConstraint(
@@ -224,7 +228,15 @@ class EvidencePointLink(AuditMixin, TimestampedBase):
         Uuid, ForeignKey("evidence.id", ondelete="RESTRICT"), nullable=False
     )
     source_point_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    voided_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    void_reason: Mapped[str | None] = mapped_column(String(32))
     __table_args__ = (
+        CheckConstraint(
+            "(voided_at IS NULL AND void_reason IS NULL) OR "
+            "(voided_at IS NOT NULL AND void_reason IS NOT NULL AND "
+            "void_reason = 'STANDARD_CHANGED')",
+            name="voiding_consistent",
+        ),
         UniqueConstraint("evidence_id", "source_point_id"),
         Index("ix_evidence_point_links_source_point_id", "source_point_id"),
     )
