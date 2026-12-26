@@ -527,7 +527,16 @@ export default function AppHeader({
                   ref={personalMenuButtonRef}
                   type="button"
                 >
-                  <span className="app-header-user-name">{name}</span> ▾
+                  {/* 姓名刻意以省略號呈現；量測略過不可見的完整文字框，
+                      帳號按鈕本身仍納入重疊檢查。 */}
+                  <span
+                    className="app-header-user-name"
+                    data-audit-ignore
+                    title={name}
+                  >
+                    {name}
+                  </span>{' '}
+                  ▾
                 </button>
                 {personalMenuOpen && (
                   <div
