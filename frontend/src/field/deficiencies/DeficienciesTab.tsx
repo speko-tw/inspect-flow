@@ -101,10 +101,13 @@ function TabContent({
   )
   const current = items.find((item) => item.id === selected)
   function title(item: DeficiencyOut) {
-    const name = sheet.points.find(
+    const point = sheet.points.find(
       (point) => point.point_id === item.point_id,
-    )?.title
-    return `${name || '檢查項目'}（第 ${item.seq} 處）`
+    )
+    const multiple =
+      items.filter((other) => other.point_id === item.point_id).length > 1
+    const place = multiple ? `（第 ${item.seq} 處）` : ''
+    return `#${point?.sequence ?? '—'} ${point?.title || '檢查項目'}${place}`
   }
   // 不以結果數量推斷角色；新增入口同樣由 API 的 allowed_actions 控制。
   const canAdd =

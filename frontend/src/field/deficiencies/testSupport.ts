@@ -1,3 +1,6 @@
+import { vi } from 'vitest'
+import * as authApi from '../../auth/api'
+import { currentUserFixture } from '../../testing/contractFixtures'
 import {
   deficienciesApi,
   enableSheetsMock,
@@ -9,6 +12,9 @@ import type { DeficiencyPhoto, DeficiencyPhotoQueue } from './types'
 
 /** 測試只取 T1 已提供的示範資料，不在產品元件內另造資料。 */
 export async function setupDeficiencies(role: SheetRole = 'engineer') {
+  vi.spyOn(authApi, 'fetchCurrentUser').mockResolvedValue(
+    currentUserFixture({ id: 'demo' }),
+  )
   const controls = (await enableSheetsMock({ role: 'engineer' }))!
   const world = controls.world()
   const stored = world.sheets.find(
@@ -29,6 +35,7 @@ export function queueProjection(initial: readonly DeficiencyPhoto[] = []) {
   const enqueued: Parameters<DeficiencyPhotoQueue['enqueue']>[0][] = []
   const acknowledged: string[] = []
   const retried: string[] = []
+  const discarded: string[] = []
   const queue: DeficiencyPhotoQueue = {
     subscribe(listener) {
       listeners.add(listener)
@@ -39,7 +46,7 @@ export function queueProjection(initial: readonly DeficiencyPhoto[] = []) {
     getSnapshot: () => photos,
     enqueue: (input) => enqueued.push(input),
     retry: (key) => retried.push(key),
-    discard: () => {},
+    discard: (key) => discarded.push(key),
     acknowledge: (keys) => acknowledged.push(...keys),
   }
   return {
@@ -47,6 +54,7 @@ export function queueProjection(initial: readonly DeficiencyPhoto[] = []) {
     enqueued,
     acknowledged,
     retried,
+    discarded,
     update(next: readonly DeficiencyPhoto[]) {
       photos = next
       for (const listener of listeners) listener()

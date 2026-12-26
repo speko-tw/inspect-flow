@@ -1,3 +1,4 @@
+import { fetchCurrentUser } from '../../auth/api'
 import { onSignedOut, onUserRemembered } from '../../auth/sessionMemory'
 import { HttpError } from '../../http'
 import {
@@ -11,7 +12,7 @@ import { newIdempotencyKey } from '../uploadQueue/idempotencyKey'
 
 /** 只存記憶體，讓取消、切分頁與同人重登入保留輸入，不落地照片或帳號資料。 */
 export interface FollowUpDraft {
-  state: FollowUpState
+  state: FollowUpState | ''
   method: Method | ''
   note: string
   pending: boolean
@@ -20,7 +21,7 @@ export interface FollowUpDraft {
 }
 
 const EMPTY: FollowUpDraft = {
-  state: 'IMPROVING',
+  state: '',
   method: '',
   note: '',
   pending: false,
@@ -95,7 +96,7 @@ export async function registerDraft(
 ): Promise<FollowUpOut | null> {
   if (JSON.parse(key)[0] !== owner) return null
   const before = readDraft(key)
-  if (before.pending) return null
+  if (before.pending || !before.state) return null
   const attempt = before.attempt ?? {
     key: newIdempotencyKey(),
     body: {
@@ -109,6 +110,32 @@ export async function registerDraft(
   drafts.set(key, { ...before, attempt, pending: true, error: '' })
   publish()
   try {
+    // Cookie 可能在其他分頁換人；同步鎖定後再查本人，連重送也要重驗。
+    let identityError = ''
+    try {
+      const current = await fetchCurrentUser()
+      if (!current) {
+        identityError = '登入已過期，輸入已保留。請重新登入後再登記。'
+      } else if (current.id !== JSON.parse(key)[0]) {
+        identityError =
+          '目前登入的帳號不同，尚未送出。輸入已保留，請改回原帳號後再登記。'
+      }
+    } catch {
+      identityError =
+        '暫時無法確認登入身分，尚未送出。輸入已保留，請稍後再試。'
+    }
+    if (currentGeneration !== generation || JSON.parse(key)[0] !== owner) {
+      return null
+    }
+    if (identityError) {
+      drafts.set(key, {
+        ...before,
+        pending: false,
+        error: identityError,
+      })
+      publish()
+      return null
+    }
     const result = await deficienciesApi.registerFollowUp(
       sheetId,
       deficiencyId,

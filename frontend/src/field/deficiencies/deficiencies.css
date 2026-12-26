@@ -83,11 +83,10 @@
 }
 
 .deficiency-history > li {
-  border-inline-start: 3px solid var(--color-border);
   margin-block-start: var(--space-3);
   padding: var(--space-3) var(--space-4);
   background: var(--color-bg-muted);
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  border-radius: var(--radius-md);
 }
 
 .deficiency-history-heading > span {
@@ -119,6 +118,7 @@
 
 .deficiency-modal .confirm-box-modal {
   position: static;
+  border: 1px solid var(--color-border);
   transform: none;
   box-shadow: 0 8px 32px rgb(0 0 0 / 16%);
   display: flex;
@@ -164,6 +164,7 @@
 
 .deficiency-result-options legend,
 .deficiency-photo-picker legend {
+  padding: 0;
   margin-block-end: var(--space-2);
   font-weight: 600;
 }
@@ -186,6 +187,7 @@
   gap: var(--space-2);
 }
 
+.deficiency-field-error,
 .deficiency-photo-hint {
   color: var(--color-status-danger);
 }
@@ -195,6 +197,7 @@
   position: static;
   background: var(--color-bg-surface);
   padding-block: var(--space-3);
+  margin-block-start: var(--space-4);
   margin-block-end: calc(-1 * var(--space-3));
 }
 
@@ -223,4 +226,19 @@
     grid-template-columns: 1fr 2fr;
     gap: var(--space-2);
   }
+}
+
+/* 全域 label 的排列不可讓結果、選填與必填欄位的左緣分歧。 */
+.deficiency-modal .form-pattern-label {
+  justify-content: flex-start;
+}
+
+.deficiency-modal .confirm-box > .field-hint {
+  color: var(--color-status-danger);
+  margin-block: var(--space-3);
+}
+
+.deficiency-field-error::before,
+.deficiency-photo-hint::before {
+  content: '⚠ ';
 }

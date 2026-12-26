@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { FormField } from '../../components'
 import type { DeficiencyOut, FollowUpOut, InspectionType } from '../../sheets'
@@ -39,6 +45,8 @@ export function FollowUpDialog({
   )
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
   const [validated, setValidated] = useState(false)
+  const resultErrorId = useId()
+  const resultRef = useRef<HTMLInputElement>(null)
   const noteRef = useRef<HTMLTextAreaElement>(null)
   const alive = useRef(true)
   useEffect(() => {
@@ -73,6 +81,10 @@ export function FollowUpDialog({
   async function confirm() {
     if (disabled || draft.pending) return
     setValidated(true)
+    if (!draft.state) {
+      resultRef.current?.focus()
+      return
+    }
     if (!draft.note.trim()) {
       noteRef.current?.focus()
       return
@@ -151,12 +163,20 @@ export function FollowUpDialog({
         {draft.attempt && !draft.pending && (
           <p>請先重試確認登記結果，再登記新的處置。</p>
         )}
-        <fieldset disabled={locked} className="deficiency-result-options">
+        <fieldset
+          disabled={locked}
+          className="deficiency-result-options"
+          aria-describedby={
+            validated && !draft.state ? resultErrorId : undefined
+          }
+        >
           <legend>結果（必填）</legend>
           <label>
             <input
               type="radio"
               name="follow-up-state"
+              ref={resultRef}
+              aria-invalid={validated && !draft.state ? true : undefined}
               checked={draft.state === 'IMPROVING'}
               onChange={() => editDraft(storageKey, { state: 'IMPROVING' })}
             />
@@ -175,8 +195,17 @@ export function FollowUpDialog({
           ) : (
             <p>已改善要由工程師確認</p>
           )}
+          {validated && !draft.state && (
+            <p
+              className="deficiency-field-error"
+              id={resultErrorId}
+              role="alert"
+            >
+              請選擇結果
+            </p>
+          )}
         </fieldset>
-        <FormField label="處置方式" description="選填">
+        <FormField label="處置方式（選填）">
           {(control) => (
             <select
               {...control}

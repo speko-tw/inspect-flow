@@ -34,8 +34,12 @@ async function start() {
     const point = context.sheet.points.find(
       (point) => point.point_id === item.point_id,
     )!
-    return name.endsWith(`${point.title}（第 ${item.seq} 處）`)
+    return (
+      name.includes(`#${point.sequence} ${point.title}`) &&
+      (!name.includes('（第 ') || name.endsWith(`（第 ${item.seq} 處）`))
+    )
   })!
+  await user.click(within(dialog).getByRole('radio', { name: '改善中' }))
   return { ...context, ...projection, view, user, dialog, deficiency }
 }
 
@@ -74,7 +78,9 @@ describe('處置資料安全與改善照片接點', () => {
       '修復中',
     )
     await user.click(within(dialog).getByRole('button', { name: '確認登記' }))
-    await screen.findByText(/尚未確認登記結果/)
+    const error = await screen.findByText(/尚未確認登記結果/)
+    expect(error).toHaveClass('notice-error')
+    expect(error).toHaveAttribute('role', 'alert')
     expect(within(dialog).getByRole('textbox', { name: /說明/ })).toHaveValue(
       '修復中',
     )
@@ -137,6 +143,7 @@ describe('處置資料安全與改善照片接點', () => {
       previewUrl: 'data:image/svg+xml,<svg/>',
       status: 'uploading',
     }
+    await user.click(within(dialog).getByRole('radio', { name: '已改善' }))
     act(() => update([photo]))
     expect(
       within(dialog).getByRole('button', { name: '確認登記' }),
@@ -146,11 +153,54 @@ describe('處置資料安全與改善照片接點', () => {
     expect(
       within(dialog).getByRole('button', { name: '確認登記' }),
     ).toBeDisabled()
-    await user.click(screen.getByRole('button', { name: '手動重送' }))
+    await user.click(screen.getByRole('button', { name: /手動重送第/ }))
     expect(retried).toEqual(['demo-photo'])
     expect(within(dialog).getByRole('textbox', { name: /說明/ })).toHaveValue(
       '保留說明',
     )
+  })
+
+  it('多張失敗照片切換結果後仍各自提供重送與放棄', async () => {
+    const { sheet, deficiency, user, dialog, update, retried, discarded } =
+      await start()
+    act(() =>
+      update(
+        ['demo-one', 'demo-two'].map((key) => ({
+          key,
+          sheetId: sheet.id,
+          deficiencyId: deficiency.id,
+          previewUrl: 'data:image/svg+xml,<svg/>',
+          status: 'failed' as const,
+          message: '示範斷線',
+        })),
+      ),
+    )
+    for (const state of ['已改善', '改善中']) {
+      await user.click(within(dialog).getByRole('radio', { name: state }))
+      expect(
+        within(dialog).getByRole('button', { name: '確認登記' }),
+      ).toBeDisabled()
+      for (const index of [1, 2]) {
+        expect(
+          screen.getByRole('button', {
+            name: `手動重送第 ${index} 張改善後照片`,
+          }),
+        ).toBeVisible()
+        expect(
+          screen.getByRole('button', {
+            name: `放棄第 ${index} 張改善後照片`,
+          }),
+        ).toBeVisible()
+      }
+    }
+    await user.click(
+      screen.getByRole('button', { name: '手動重送第 2 張改善後照片' }),
+    )
+    await user.click(
+      screen.getByRole('button', { name: '放棄第 1 張改善後照片' }),
+    )
+    expect(retried).toEqual(['demo-two'])
+    expect(discarded).toEqual(['demo-one'])
   })
 
   it('只綁定本缺失已完成的改善照片，成功後只釋放已綁定的佇列項目', async () => {
@@ -199,7 +249,8 @@ describe('處置資料安全與改善照片接點', () => {
   })
 
   it('拍照與相簿入口交給同一佇列並標記來源；相簿可一次多張', async () => {
-    const { user, sheet, deficiency, enqueued } = await start()
+    const { user, sheet, deficiency, enqueued, dialog } = await start()
+    await user.click(within(dialog).getByRole('radio', { name: '已改善' }))
     const camera = screen.getByLabelText('拍照上傳改善後照片')
     const library = screen.getByLabelText('從相簿選改善後照片')
     const one = new File(['DEMO'], 'demo.jpg', { type: 'image/jpeg' })

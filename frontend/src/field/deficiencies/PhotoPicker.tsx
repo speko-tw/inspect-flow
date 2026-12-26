@@ -71,7 +71,7 @@ export function PhotoPicker({
       </div>
       <p
         className={missingRequired ? 'deficiency-photo-hint' : undefined}
-        role={missingRequired ? 'status' : undefined}
+        role={missingRequired ? 'alert' : undefined}
       >
         <span>
           {missingRequired
@@ -110,7 +110,7 @@ export function PhotoPicker({
         }}
       />
       <div className="deficiency-photos">
-        {photos.map((photo) => (
+        {photos.map((photo, index) => (
           <div key={photo.key}>
             <Thumb
               src={photo.previewUrl}
@@ -129,6 +129,7 @@ export function PhotoPicker({
                 {photo.retryable !== false && (
                   <Button
                     type="button"
+                    aria-label={`手動重送第 ${index + 1} 張改善後照片`}
                     onClick={() => queue?.retry(photo.key)}
                   >
                     手動重送
@@ -136,6 +137,7 @@ export function PhotoPicker({
                 )}
                 <Button
                   type="button"
+                  aria-label={`放棄第 ${index + 1} 張改善後照片`}
                   onClick={() => queue?.discard(photo.key)}
                 >
                   放棄這張照片

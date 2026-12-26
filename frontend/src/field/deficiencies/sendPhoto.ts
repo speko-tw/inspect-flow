@@ -1,3 +1,4 @@
+import { HttpError } from '../../http'
 import { currentSheetsTransport } from '../../sheets'
 import type { FollowUpUploadItem } from '../uploadQueue/types'
 import { prepareAlbumPhoto } from '../evidence/albumImages'
@@ -15,9 +16,9 @@ export function followUpPhotoSender(
 ): FollowUpUploadItem['send'] {
   let prepared: ReturnType<typeof prepareAlbumPhoto> | null = null
   return async (signal, beforeSend) => {
-    prepared ??= prepareAlbumPhoto(input.file).catch((error: unknown) => {
-      prepared = null
-      throw error
+    prepared ??= prepareAlbumPhoto(input.file).catch(() => {
+      // 本機解碼失敗重送也不會變好；沿用不可重試的影像錯誤說明。
+      throw new HttpError(422, 'evidence.invalid_image')
     })
     const photo = await prepared
     signal.throwIfAborted()

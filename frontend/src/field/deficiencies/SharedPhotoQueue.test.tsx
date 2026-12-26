@@ -22,6 +22,7 @@ afterEach(() => {
   markSignedOut()
   disableSheetsMock()
   vi.clearAllMocks()
+  vi.restoreAllMocks()
 })
 
 function QueueStatus() {
@@ -38,9 +39,9 @@ function Root({ children }: { children?: ReactNode }) {
   )
 }
 
-async function start() {
+async function start(role: 'engineer' | 'inspector' = 'engineer') {
   identity = 'demo'
-  const context = await setupDeficiencies()
+  const context = await setupDeficiencies(role)
   vi.mocked(prepareAlbumPhoto).mockResolvedValue({
     blob: new Blob(['DEMO JPEG'], { type: 'image/jpeg' }),
     sha256: 'd'.repeat(64),
@@ -54,7 +55,16 @@ async function start() {
   act(() => rememberUser('demo'))
   const user = userEvent.setup()
   await user.click(
-    (await screen.findAllByRole('button', { name: '登記處置' }))[0],
+    (
+      await screen.findAllByRole('button', {
+        name: role === 'engineer' ? '登記處置' : '登記改善中／補拍照片',
+      })
+    )[0],
+  )
+  await user.click(
+    screen.getByRole('radio', {
+      name: role === 'engineer' ? '已改善' : '改善中',
+    }),
   )
   await user.type(screen.getByRole('textbox', { name: /說明/ }), '改善完成')
   return { ...context, view, user }
@@ -91,6 +101,47 @@ describe('改善照片使用原現場佇列', () => {
     expect(followUps[0].args.body?.photo_ids).toHaveLength(1)
     expect(prepareAlbumPhoto).toHaveBeenCalledTimes(1)
   })
+
+  it('查核人員可補拍並以改善中登記照片', async () => {
+    const { user, controls } = await start('inspector')
+    expect(screen.queryByRole('radio', { name: '已改善' })).toBeNull()
+    await upload(user)
+    await screen.findByText('已上傳')
+    await user.click(screen.getByRole('button', { name: '確認登記' }))
+    await screen.findByText('已登記：改善中')
+    const writes = controls.calls.filter(
+      (call) => call.id === 'follow_ups.create',
+    )
+    expect(writes).toHaveLength(1)
+    expect(writes[0].args.body).toMatchObject({ state: 'IMPROVING' })
+    expect(writes[0].args.body?.photo_ids).toHaveLength(1)
+  })
+
+  it.each(['HEIC', '毀損檔'])(
+    '%s 解碼失敗只處理一次，不自動或手動重送',
+    async () => {
+      const { user, controls } = await start()
+      vi.mocked(prepareAlbumPhoto).mockRejectedValueOnce(
+        new Error('DEMO decode'),
+      )
+      await upload(user)
+      await screen.findByText('照片格式無法辨識。請捨棄後重新拍攝。')
+      expect(prepareAlbumPhoto).toHaveBeenCalledTimes(1)
+      expect(
+        controls.calls.filter((call) => call.id === 'follow_ups.upload_photo'),
+      ).toHaveLength(0)
+      expect(screen.queryByRole('button', { name: /手動重送第/ })).toBeNull()
+      await user.click(screen.getByRole('radio', { name: '改善中' }))
+      expect(screen.getByRole('button', { name: '確認登記' })).toBeDisabled()
+      await user.click(
+        screen.getByRole('button', { name: '放棄第 1 張改善後照片' }),
+      )
+      expect(screen.getByRole('textbox', { name: /說明/ })).toHaveValue(
+        '改善完成',
+      )
+      expect(screen.getByTestId('queue-size')).toHaveTextContent('0')
+    },
+  )
 
   it('上傳 401 保留照片與說明，同人登入沿用原鍵同檔續傳', async () => {
     const { user, controls } = await start()
@@ -160,9 +211,7 @@ describe('改善照片使用原現場佇列', () => {
       })
     })
     await screen.findByText('傳送失敗')
-    expect(
-      controls.calls.some((call) => call.id === 'deficiencies.list'),
-    ).toBe(true)
+    expect(screen.getByRole('button', { name: '確認登記' })).toBeDisabled()
     expect(
       controls.calls.filter((call) => call.id === 'follow_ups.upload_photo'),
     ).toHaveLength(0)
@@ -178,12 +227,11 @@ describe('改善照片使用原現場佇列', () => {
       identity = 'another-demo'
       rememberUser('another-demo')
     })
+    await user.click(screen.getByRole('radio', { name: '已改善' }))
     await upload(user)
     expect(screen.getByTestId('queue-size')).toHaveTextContent('0')
     expect(prepareAlbumPhoto).not.toHaveBeenCalled()
-    expect(
-      controls.calls.some((call) => call.id === 'deficiencies.list'),
-    ).toBe(true)
+    expect(screen.queryByText('已上傳')).toBeNull()
     expect(
       controls.calls.filter((call) => call.id === 'follow_ups.upload_photo'),
     ).toHaveLength(0)
@@ -196,10 +244,10 @@ describe('改善照片使用原現場佇列', () => {
     await screen.findByText('傳送失敗')
     const dialog = screen.getByRole('dialog')
     expect(
-      within(dialog).queryByRole('button', { name: '手動重送' }),
+      within(dialog).queryByRole('button', { name: /手動重送第/ }),
     ).toBeNull()
     await user.click(
-      within(dialog).getByRole('button', { name: '放棄這張照片' }),
+      within(dialog).getByRole('button', { name: '放棄第 1 張改善後照片' }),
     )
     expect(screen.getByTestId('queue-size')).toHaveTextContent('0')
     expect(screen.getByRole('textbox', { name: /說明/ })).toHaveValue(

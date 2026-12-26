@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { markSignedOut, rememberUser } from '../../auth/sessionMemory'
-import { disableSheetsMock } from '../../sheets'
+import { deficienciesApi, disableSheetsMock } from '../../sheets'
 import { sortDeficiencies } from './copy'
 import { DeficienciesTab } from './DeficienciesTab'
 import { deficiency, setupDeficiencies } from './testSupport'
@@ -47,6 +47,70 @@ describe('缺失與處置共用分頁', () => {
     expect(screen.queryByRole('button', { name: /修改|刪除/ })).toBeNull()
   })
 
+  it('開啟不預選結果，先選結果才驗證說明，照片常駐且只有已改善必填', async () => {
+    const { sheet, controls } = await setupDeficiencies()
+    render(<DeficienciesTab sheet={sheet} userId="demo" />)
+    const { user, dialog } = await openDialog()
+    const improving = within(dialog).getByRole('radio', { name: '改善中' })
+    const improved = within(dialog).getByRole('radio', { name: '已改善' })
+    expect(improving).not.toBeChecked()
+    expect(improved).not.toBeChecked()
+    expect(
+      within(dialog).getByRole('group', { name: '改善後照片（選填）' }),
+    ).toBeVisible()
+    await user.type(
+      within(dialog).getByRole('textbox', { name: /說明/ }),
+      '修復',
+    )
+    await user.click(within(dialog).getByRole('button', { name: '確認登記' }))
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('請選擇結果')
+    expect(improving).toHaveFocus()
+    expect(
+      controls.calls.filter((call) => call.id === 'follow_ups.create'),
+    ).toHaveLength(0)
+    await user.click(improving)
+    expect(
+      within(dialog).getByRole('group', { name: '改善後照片（選填）' }),
+    ).toBeVisible()
+    await user.click(improved)
+    expect(
+      within(dialog).getByRole('group', { name: '改善後照片（必填）' }),
+    ).toBeVisible()
+    expect(within(dialog).getByRole('combobox')).toHaveAccessibleName(
+      '處置方式（選填）',
+    )
+    await user.click(improving)
+    expect(
+      within(dialog).getByRole('group', { name: '改善後照片（選填）' }),
+    ).toBeVisible()
+  })
+
+  it('標題使用檢查項次，同項有多處時才顯示處次', async () => {
+    const { sheet, items } = await setupDeficiencies()
+    const point = sheet.points.find(
+      (row) => row.point_id === items[0].point_id,
+    )!
+    const first = { ...items[0], seq: 1 }
+    const list = vi
+      .spyOn(deficienciesApi, 'list')
+      .mockResolvedValue({ items: [first] })
+    const view = render(<DeficienciesTab sheet={sheet} userId="demo" />)
+    await screen.findByRole('heading', {
+      name: `#${point.sequence} ${point.title}`,
+    })
+    expect(screen.queryByRole('heading', { name: /第 1 處/ })).toBeNull()
+    view.unmount()
+    list.mockResolvedValue({
+      items: [first, { ...first, id: 'demo-second', seq: 2 }],
+    })
+    render(<DeficienciesTab sheet={sheet} userId="demo" />)
+    for (const seq of [1, 2]) {
+      await screen.findByRole('heading', {
+        name: `#${point.sequence} ${point.title}（第 ${seq} 處）`,
+      })
+    }
+  })
+
   it('處置對話框保留原缺失說明，不以背景卡片取代', async () => {
     const { sheet, items } = await setupDeficiencies()
     render(<DeficienciesTab sheet={sheet} userId="demo" />)
@@ -87,6 +151,8 @@ describe('缺失與處置共用分頁', () => {
     await userEvent.click(buttons[0])
     expect(screen.queryByRole('radio', { name: '已改善' })).toBeNull()
     expect(screen.getByText('已改善要由工程師確認')).toBeVisible()
+    expect(screen.getByRole('button', { name: '拍照 +' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '從相簿選' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: '新增另一處缺失' })).toBeNull()
   })
 
@@ -141,6 +207,7 @@ describe('缺失與處置共用分頁', () => {
     const changed = vi.fn()
     render(<DeficienciesTab sheet={sheet} userId="demo" onChanged={changed} />)
     const { user, dialog } = await openDialog()
+    await user.click(within(dialog).getByRole('radio', { name: '改善中' }))
     const note = within(dialog).getByRole('textbox', { name: /說明/ })
     await user.type(note, '   ')
     await user.click(within(dialog).getByRole('button', { name: '確認登記' }))
