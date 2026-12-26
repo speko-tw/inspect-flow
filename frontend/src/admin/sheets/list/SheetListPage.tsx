@@ -482,6 +482,7 @@ export default function SheetListPage({
               </label>
             )}
             <Link
+              className="item-name"
               to={`${base}/${s.id}`}
               state={{ returnTo: base + '?' + params }}
               onClick={(event) => {
