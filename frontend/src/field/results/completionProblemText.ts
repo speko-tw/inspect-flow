@@ -3,21 +3,22 @@ import type { CheckProblem, Point } from './resultTypes'
 /**
  * CMV-R09：整理完成前檢查要顯示的缺項。
  *
- * 後端會替「待重查」的查核項目另列一筆沒有項次的缺項
- * （`needs_reinspection`）。該旗標在項目內每個項次都有新結果時
- * 才由伺服器清除，所以只要同一項目還有項次缺項，這一筆就與下方
- * 各項次的缺項重複，且沒有對應動作，合併掉不顯示。
+ * SHT completion-check 以歷史結果推導 `needs_refill`；舊 CMV API 的
+ * `needs_reinspection` 仍可安全顯示。兩者遇到同項次缺項時都合併，
+ * 避免重複列出沒有額外操作的項目層級提示。
  */
 export function visibleCompletionProblems(
   problems: CheckProblem[],
 ): CheckProblem[] {
+  const isNeedsRefill = (kind: string) =>
+    kind === 'needs_refill' || kind === 'needs_reinspection'
   const itemsWithPointProblems = new Set(
     problems.filter((p) => p.point_id).map((p) => p.item_id),
   )
   return problems.filter(
     (p) =>
       p.point_id ||
-      p.kind !== 'needs_reinspection' ||
+      !isNeedsRefill(p.kind) ||
       !itemsWithPointProblems.has(p.item_id),
   )
 }
@@ -27,7 +28,8 @@ export function itemProblemText(
   problem: CheckProblem,
   itemTitle: string,
 ): string {
-  return problem.kind === 'needs_reinspection'
+  return problem.kind === 'needs_refill' ||
+    problem.kind === 'needs_reinspection'
     ? `查核項目「${itemTitle}」因標準變更需要重新查核，請聯絡內業人員。`
     : `查核項目「${itemTitle}」的資料有誤，請聯絡內業人員處理。`
 }

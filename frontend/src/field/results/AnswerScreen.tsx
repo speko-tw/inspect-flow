@@ -223,6 +223,34 @@ export function AnswerScreen({
         </>
       )}
       {draft.outcome === 'NA' && (
+        <fieldset className="field-result-fieldset">
+          <legend>
+            不適用類型 <RequiredMark announce />
+          </legend>
+          <div className="field-result-options">
+            {(
+              [
+                ['NONE', '無此項目'],
+                ['CANNOT_MEASURE', '應查但無法量測'],
+              ] as const
+            ).map(([naKind, label]) => (
+              <Button
+                key={naKind}
+                type="button"
+                aria-pressed={draft.naKind === naKind}
+                {...fieldAttributes('/na_kind')}
+                onClick={() => updateDraft((value) => ({ ...value, naKind }))}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+          {fieldError('/na_kind') && (
+            <small id="/na_kind-error">{fieldError('/na_kind')}</small>
+          )}
+        </fieldset>
+      )}
+      {draft.outcome === 'NA' && draft.naKind === 'CANNOT_MEASURE' && (
         <label className="field-result-input">
           <span>
             不適用原因 <RequiredMark announce />

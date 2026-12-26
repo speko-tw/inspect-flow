@@ -66,7 +66,7 @@ async function prepareTask() {
         outcome: 'PASS',
         ...(point.result ? { expected_revision: point.result.revision } : {}),
         measurements: point.measurement_fields.map((field) => ({
-          field_id: field.id,
+          field_id: field.field_id,
           value: field.field_type === 'number' ? '1.5' : 'E2E-P-101',
         })),
       })

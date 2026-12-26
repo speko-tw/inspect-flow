@@ -25,6 +25,7 @@ from app.models import (
 from app.services import result_corrections as service
 from app.services.evidence_office import register_report_reference_checker
 from app.storage import LocalStorage
+from tests.api.result_payloads import not_applicable_result
 from tests.api.test_completion_validation import _complete, _member_id
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_results_write import (
@@ -53,7 +54,7 @@ def _world(db, make_client, monkeypatch, tmp_path, *, complete=True):
         elif i == 1:
             body = {"outcome": "FAIL", "severity": "MINOR", "comment": "缺失"}
         else:
-            body = {"outcome": "NA", "na_reason": "未施作"}
+            body = not_applicable_result("無法量測")
         result = _put(w, body, point_id=point.source_point_id)
         assert result.status_code == 201, result.text
     photo = _upload(

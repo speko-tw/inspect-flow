@@ -191,6 +191,7 @@ def _field_task_summary(
     *,
     detail: bool,
     viewer_id: UUID | None = None,
+    progress: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     project = db.get(Project, task.project_id)
     assignee = db.get(User, task.assignee_id) if task.assignee_id else None
@@ -225,7 +226,7 @@ def _field_task_summary(
     )
 
     result["row_version"] = task.row_version
-    result["progress"] = fill_progress(db, task)
+    result["progress"] = progress or fill_progress(db, task)
     result["inspection_date"] = (
         task.inspection_date.isoformat() if task.inspection_date else None
     )

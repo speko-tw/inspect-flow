@@ -141,6 +141,7 @@ export interface FieldResultTable {
 export interface FieldInspectionResult {
   point_id: string
   outcome: 'PASS' | 'FAIL' | 'NA'
+  na_kind?: 'NONE' | 'CANNOT_MEASURE' | null
   severity: 'MINOR' | 'MODERATE' | 'SEVERE' | null
   comment: string | null
   na_reason: string | null
@@ -243,6 +244,10 @@ function isFieldInspectionResult(
       ['MINOR', 'MODERATE', 'SEVERE'].includes(String(value.severity))) &&
     optionalText(value.comment) &&
     optionalText(value.na_reason) &&
+    (value.na_kind === undefined ||
+      value.na_kind === null ||
+      value.na_kind === 'NONE' ||
+      value.na_kind === 'CANNOT_MEASURE') &&
     Number.isInteger(value.revision) &&
     Number(value.revision) > 0 &&
     typeof value.updated_at === 'string' &&
@@ -269,6 +274,7 @@ export async function saveFieldResult(
     severity?: FieldInspectionResult['severity']
     comment?: string
     na_reason?: string
+    na_kind?: 'NONE' | 'CANNOT_MEASURE'
     measurements: Array<{ field_id: string; value: string }>
     expected_revision?: number
   },
