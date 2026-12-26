@@ -100,7 +100,6 @@ export function SheetContext({
         <InfoRow label="系統" value={task.system.name} />
         <InfoRow
           label="位置"
-          className={styles.contextLocation}
           value={<div data-audit-name>{task.zone?.name || '未指定位置'}</div>}
         />
         {task.assignee && (

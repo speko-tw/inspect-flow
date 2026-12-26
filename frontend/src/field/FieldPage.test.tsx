@@ -111,6 +111,38 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     ).toBeInTheDocument()
   })
 
+  it('補改善照片提示切到已完成單，解除樓層並保留範圍與搜尋', async () => {
+    const { router } = mountField(
+      <FieldPage />,
+      '/sheets?scope=all&view=WAITING&floor=2F&q=DEMO',
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: '補改善後照片 2 件' }),
+    )
+    await waitFor(() =>
+      expect(fieldApi.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          assigned_to_me: false,
+          view: 'DONE',
+          floor: null,
+          q: 'DEMO',
+        }),
+      ),
+    )
+    expect(router.state.location.search).toBe('?scope=all&view=DONE&q=DEMO')
+  })
+
+  it('沒有待補改善照片就不顯示提示', async () => {
+    const page = listing()
+    page.header.needs_after_photos = 0
+    vi.mocked(fieldApi.list).mockResolvedValue(page)
+    mountField(<FieldPage />)
+    await screen.findByRole('heading', { name: '我的查驗單', level: 1 })
+    expect(
+      screen.queryByRole('button', { name: /補改善後照片/ }),
+    ).not.toBeInTheDocument()
+  })
+
   it('單一專案在標題下顯示一次，跨 active 與 done 不重複', async () => {
     vi.mocked(fieldApi.list).mockResolvedValue(
       listing([

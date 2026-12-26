@@ -15,9 +15,15 @@
   margin-block-end: var(--space-2);
 }
 
-.intro,
-.projectCaption {
+.intro {
   margin: 0;
+}
+
+.photoPrompt {
+  min-height: 44px;
+  justify-content: flex-start;
+  align-self: stretch;
+  padding-block: 0;
 }
 
 .titleRow {
@@ -209,6 +215,9 @@
   .page {
     padding-block-start: 4px;
   }
+  .page:has(.listLead) {
+    padding-block-start: var(--space-4);
+  }
   .page h1 {
     line-height: 1.25;
   }
@@ -276,22 +285,18 @@
 
 .pointHeading {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
 }
 
+.pointHeading > :first-child {
+  flex: 1 1 auto;
+}
+
 .pointHeading > :last-child {
   flex-shrink: 0;
-}
-@media (max-width: 40rem) {
-  .pointHeading {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .pointHeading > :last-child {
-    justify-self: start;
-  }
 }
 
 .pointMeta {
@@ -417,9 +422,6 @@
 .contextMain > dl:first-child {
   grid-column: 1 / -1;
 }
-.contextLocation {
-  grid-column: 1 / -1;
-}
 .contextMain > dl > div {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
@@ -427,5 +429,6 @@
   border: 0;
 }
 .metadata {
+  margin: 0;
   padding-block: 0;
 }

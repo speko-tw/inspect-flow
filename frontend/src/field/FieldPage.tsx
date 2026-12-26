@@ -319,20 +319,31 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
               : '查驗單'}
           </h1>
         </div>
-        {!showProjectInGroups && projectNames.size === 1 && (
-          <p className={styles.projectCaption}>
-            {projectNames.values().next().value}
+        {counts && (
+          <p className={`${styles.intro} meta-data`}>
+            {!showProjectInGroups && projectNames.size === 1 && (
+              <>
+                <span>{projectNames.values().next().value}</span>
+                {'｜'}
+              </>
+            )}
+            <span>有 {counts.WAITING} 張待填，點第一張開始填寫</span>
           </p>
         )}
         {Boolean(header?.needs_after_photos) && (
-          <Notice variant="info" autoReveal={false}>
+          <Button
+            variant="text"
+            className={styles.photoPrompt}
+            onClick={() => {
+              // R88：提示涵蓋所有樓層，入口也解除樓層限制。
+              const next = new URLSearchParams(params)
+              next.set('view', 'DONE')
+              next.delete('floor')
+              setParams(next)
+            }}
+          >
             補改善後照片 {header!.needs_after_photos} 件
-          </Notice>
-        )}
-        {counts && (
-          <p className={styles.intro}>
-            有 {counts.WAITING} 張待填，點第一張開始填寫
-          </p>
+          </Button>
         )}
       </div>
       {typeof notice === 'string' && (
