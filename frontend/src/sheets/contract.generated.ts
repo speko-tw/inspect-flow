@@ -3,7 +3,7 @@
 // 更新：在 backend 目錄執行
 // `PYTHONPATH=. uv run python tests/contract/test_sheet_contract.py --write`。
 
-import type { ModelShape } from './contract'
+import type { InputConstraint, ModelShape } from './contract'
 
 // ---- 代碼列舉 ----
 export const AssigneeNone = ['NONE'] as const
@@ -241,6 +241,7 @@ export const SHEET_ERROR_CODES = [
   'inspection_task.zone_required',
   'inspection_task.invalid_assignee',
   'inspection_task.invalid_project_item',
+  'project_inspection_item.inactive',
   'inspection_task.invalid_batch',
   'inspection_task.qty_invalid',
   'inspection_task.field_not_allowed',
@@ -635,6 +636,12 @@ export interface EvidenceRequirementOut {
   max_count: number | null
 }
 
+export interface FieldAssigneeRef {
+  name_zh: string
+  is_me: boolean
+  is_active: boolean
+}
+
 export interface FieldCounts {
   WAITING: number
   INCOMPLETE: number
@@ -652,6 +659,11 @@ export interface FieldHeader {
   needs_after_photos: number
 }
 
+export interface FieldPersonRef {
+  name_zh: string
+  is_me: boolean
+}
+
 export interface FieldSheet {
   id: string
   project_id: string
@@ -664,6 +676,8 @@ export interface FieldSheet {
   zone: ZoneRef | null
   location_text: string | null
   assignee: PersonRef | null
+  suggested_assignee?: FieldAssigneeRef | null
+  started_by?: FieldPersonRef | null
   dispatched_at: string | null
   completed_at: string | null
   due_date: string | null
@@ -684,6 +698,8 @@ export interface FieldSheetDetail {
   zone: ZoneRef | null
   location_text: string | null
   assignee: PersonRef | null
+  suggested_assignee?: FieldAssigneeRef | null
+  started_by?: FieldPersonRef | null
   dispatched_at: string | null
   completed_at: string | null
   due_date: string | null
@@ -840,6 +856,16 @@ export interface LayerRender {
   effective_size: LayerSize | null
 }
 
+export interface LifecycleImpact {
+  state: string
+  revision: number
+  archived_at: string | null
+  unfinished_task_count: number
+  member_count: number
+  completed_unreported_task_count: number
+  pending_issue_report_count: number
+}
+
 export interface LocationInput {
   zone_id: string | null
   received_qty?: string | null
@@ -877,6 +903,7 @@ export interface MatrixTotals {
 }
 
 export interface MeasurementFieldIn {
+  id?: string | null
   client_id: string
   name: string
   field_type: FieldType
@@ -1045,6 +1072,7 @@ export interface PointFieldOut {
 }
 
 export interface PointIn {
+  id?: string | null
   sequence: number
   title: string
   instruction: string
@@ -1153,6 +1181,7 @@ export interface Sheet {
   test: TestingInfo | null
   status: SheetStatus
   assignee: PersonRef | null
+  started_by_user?: PersonRef | null
   dispatched_at: string | null
   started_at: string | null
   completed_at: string | null
@@ -1190,6 +1219,7 @@ export interface SheetDetail {
   test: TestingInfo | null
   status: SheetStatus
   assignee: PersonRef | null
+  started_by_user: PersonRef | null
   dispatched_at: string | null
   started_at: string | null
   completed_at: string | null
@@ -1207,7 +1237,6 @@ export interface SheetDetail {
   points: SheetPoint[]
   actual_inspector: string | null
   proxy_entry: boolean
-  started_by_user: PersonRef | null
   completed_by_user: PersonRef | null
   last_photo: PhotoRef | null
 }
@@ -1383,6 +1412,7 @@ export interface TemplateListQuery {
   limit?: number
   cursor?: string | null
   inspection_type?: InspectionType | null
+  include?: ChecklistInclude | null
 }
 
 export interface TemplateOption {
@@ -1392,6 +1422,8 @@ export interface TemplateOption {
   system: SystemRef | null
   inspection_type: InspectionType | null
   point_count: number
+  instruction?: string | null
+  inspection_points?: ChecklistPointOut[] | null
 }
 
 export interface TemplateOptionPage {
@@ -1563,9 +1595,11 @@ export interface Models {
   EventActor: EventActor
   EvidenceRequirementIn: EvidenceRequirementIn
   EvidenceRequirementOut: EvidenceRequirementOut
+  FieldAssigneeRef: FieldAssigneeRef
   FieldCounts: FieldCounts
   FieldError: FieldError
   FieldHeader: FieldHeader
+  FieldPersonRef: FieldPersonRef
   FieldSheet: FieldSheet
   FieldSheetDetail: FieldSheetDetail
   FieldSheetPage: FieldSheetPage
@@ -1587,6 +1621,7 @@ export interface Models {
   LatestReport: LatestReport
   LayerLabels: LayerLabels
   LayerRender: LayerRender
+  LifecycleImpact: LifecycleImpact
   LocationInput: LocationInput
   MatrixCell: MatrixCell
   MatrixCells: MatrixCells
@@ -1975,6 +2010,11 @@ export const shapes: Record<string, ModelShape> = {
     min_count: 'int',
     max_count: 'int|null',
   },
+  FieldAssigneeRef: {
+    name_zh: 'string',
+    is_me: 'bool',
+    is_active: 'bool',
+  },
   FieldCounts: {
     WAITING: 'int',
     INCOMPLETE: 'int',
@@ -1989,6 +2029,10 @@ export const shapes: Record<string, ModelShape> = {
     floors: 'FloorCount[]',
     needs_after_photos: 'int',
   },
+  FieldPersonRef: {
+    name_zh: 'string',
+    is_me: 'bool',
+  },
   FieldSheet: {
     id: 'uuid',
     project_id: 'uuid',
@@ -2001,6 +2045,8 @@ export const shapes: Record<string, ModelShape> = {
     zone: 'ZoneRef|null',
     location_text: 'string|null',
     assignee: 'PersonRef|null',
+    suggested_assignee: 'FieldAssigneeRef|null?',
+    started_by: 'FieldPersonRef|null?',
     dispatched_at: 'utc|null',
     completed_at: 'utc|null',
     due_date: 'date|null',
@@ -2020,6 +2066,8 @@ export const shapes: Record<string, ModelShape> = {
     zone: 'ZoneRef|null',
     location_text: 'string|null',
     assignee: 'PersonRef|null',
+    suggested_assignee: 'FieldAssigneeRef|null?',
+    started_by: 'FieldPersonRef|null?',
     dispatched_at: 'utc|null',
     completed_at: 'utc|null',
     due_date: 'date|null',
@@ -2156,6 +2204,15 @@ export const shapes: Record<string, ModelShape> = {
     render_state: 'RenderState|null',
     effective_size: 'LayerSize|null',
   },
+  LifecycleImpact: {
+    state: 'string',
+    revision: 'int',
+    archived_at: 'utc|null',
+    unfinished_task_count: 'int',
+    member_count: 'int',
+    completed_unreported_task_count: 'int',
+    pending_issue_report_count: 'int',
+  },
   LocationInput: {
     zone_id: 'uuid|null',
     received_qty: 'decimal|null?',
@@ -2187,6 +2244,7 @@ export const shapes: Record<string, ModelShape> = {
     all: 'MatrixTotal',
   },
   MeasurementFieldIn: {
+    id: 'uuid|null?',
     client_id: 'uuid',
     name: 'string',
     field_type: 'FieldType',
@@ -2332,6 +2390,7 @@ export const shapes: Record<string, ModelShape> = {
     time_role: 'TimeRole|null',
   },
   PointIn: {
+    id: 'uuid|null?',
     sequence: 'int',
     title: 'string',
     instruction: 'string',
@@ -2428,6 +2487,7 @@ export const shapes: Record<string, ModelShape> = {
     test: 'TestingInfo|null',
     status: 'SheetStatus',
     assignee: 'PersonRef|null',
+    started_by_user: 'PersonRef|null?',
     dispatched_at: 'utc|null',
     started_at: 'utc|null',
     completed_at: 'utc|null',
@@ -2463,6 +2523,7 @@ export const shapes: Record<string, ModelShape> = {
     test: 'TestingInfo|null',
     status: 'SheetStatus',
     assignee: 'PersonRef|null',
+    started_by_user: 'PersonRef|null',
     dispatched_at: 'utc|null',
     started_at: 'utc|null',
     completed_at: 'utc|null',
@@ -2480,7 +2541,6 @@ export const shapes: Record<string, ModelShape> = {
     points: 'SheetPoint[]',
     actual_inspector: 'string|null',
     proxy_entry: 'bool',
-    started_by_user: 'PersonRef|null',
     completed_by_user: 'PersonRef|null',
     last_photo: 'PhotoRef|null',
   },
@@ -2635,6 +2695,7 @@ export const shapes: Record<string, ModelShape> = {
     limit: 'int?',
     cursor: 'string|null?',
     inspection_type: 'InspectionType|null?',
+    include: 'ChecklistInclude|null?',
   },
   TemplateOption: {
     id: 'uuid',
@@ -2643,6 +2704,8 @@ export const shapes: Record<string, ModelShape> = {
     system: 'SystemRef|null',
     inspection_type: 'InspectionType|null',
     point_count: 'int',
+    instruction: 'string|null?',
+    inspection_points: 'ChecklistPointOut[]|null?',
   },
   TemplateOptionPage: {
     items: 'TemplateOption[]',
@@ -2741,8 +2804,498 @@ export const shapes: Record<string, ModelShape> = {
   },
 }
 
+// ---- 請求限制（與後端 schema 同源）----
+export const inputConstraints: Record<
+  string,
+  Record<string, InputConstraint>
+> = {
+  BatchWrite: {
+    name: {
+      maxLength: 64,
+      minLength: 1,
+      trim: true,
+    },
+  },
+  BulkNaBody: {
+    point_ids: {
+      maxItems: 200,
+      minItems: 1,
+    },
+    na_reason: {
+      maxLength: 2000,
+    },
+  },
+  CancelBody: {
+    reason: {
+      maxLength: 200,
+      minLength: 1,
+      trim: true,
+    },
+  },
+  ChecklistCreate: {
+    title: {
+      maxLength: 256,
+      minLength: 1,
+    },
+    instruction: {
+      maxLength: 2000,
+    },
+    inspection_points: {
+      maxItems: 200,
+      minItems: 1,
+    },
+  },
+  ChecklistListQuery: {
+    limit: {
+      maximum: 100,
+      minimum: 1,
+    },
+    cursor: {
+      maxLength: 512,
+    },
+    q: {
+      maxLength: 128,
+      minLength: 0,
+      trim: true,
+    },
+  },
+  ChecklistPatch: {
+    title: {
+      maxLength: 256,
+      minLength: 1,
+    },
+    instruction: {
+      maxLength: 2000,
+    },
+    inspection_points: {
+      maxItems: 200,
+      minItems: 1,
+    },
+  },
+  ChecklistPreviewBody: {
+    title: {
+      maxLength: 256,
+      minLength: 1,
+    },
+    instruction: {
+      maxLength: 2000,
+    },
+    inspection_points: {
+      maxItems: 200,
+      minItems: 1,
+    },
+  },
+  CompleteBody: {
+    actual_inspector: {
+      maxLength: 400,
+      minLength: 0,
+      trim: true,
+    },
+    actual_inspector_identity_type: {
+      maxLength: 32,
+    },
+    actual_inspector_project_member_id: {
+      maxLength: 64,
+    },
+  },
+  CorrectBasicsBody: {
+    expected_row_version: {
+      minimum: 1,
+    },
+    reason: {
+      maxLength: 200,
+      minLength: 1,
+      trim: true,
+    },
+  },
+  CorrectionChanges: {
+    name: {
+      maxLength: 128,
+      minLength: 1,
+      trim: true,
+    },
+    location_text: {
+      maxLength: 256,
+      minLength: 0,
+      trim: true,
+    },
+    delivery_no: {
+      maxLength: 64,
+      minLength: 0,
+      trim: true,
+    },
+    received_qty_unit: {
+      maxLength: 16,
+      minLength: 1,
+      trim: true,
+    },
+  },
+  DeficiencyCreate: {
+    place_note: {
+      maxLength: 200,
+      minLength: 0,
+      trim: true,
+    },
+    description: {
+      maxLength: 1000,
+      minLength: 1,
+      trim: true,
+    },
+  },
+  DispatchBatchRequest: {
+    task_ids: {
+      maxItems: 50,
+      minItems: 1,
+    },
+  },
+  DraftMeasurement: {
+    value: {
+      maxLength: 500,
+    },
+  },
+  DraftPut: {
+    comment: {
+      maxLength: 4000,
+    },
+    na_reason: {
+      maxLength: 2000,
+    },
+    measurements: {
+      maxItems: 50,
+    },
+  },
+  DuplicateCheckRequest: {
+    items: {
+      maxItems: 50,
+      minItems: 1,
+    },
+  },
+  DuplicateProbe: {
+    name: {
+      maxLength: 128,
+      minLength: 1,
+      trim: true,
+    },
+  },
+  EvidenceRequirementIn: {
+    min_count: {
+      maximum: 1000,
+      minimum: 1,
+    },
+  },
+  FieldSheetQuery: {
+    limit: {
+      maximum: 100,
+      minimum: 1,
+    },
+    cursor: {
+      maxLength: 512,
+    },
+    q: {
+      maxLength: 128,
+      minLength: 0,
+      trim: true,
+    },
+    floor: {
+      maxLength: 32,
+      minLength: 0,
+      trim: true,
+    },
+  },
+  FollowUpCreate: {
+    note: {
+      maxLength: 1000,
+      minLength: 1,
+      trim: true,
+    },
+    photo_ids: {
+      maxItems: 50,
+    },
+  },
+  FollowUpPhotoForm: {
+    caption: {
+      maxLength: 500,
+    },
+  },
+  IntakeQuantityQuery: {
+    q: {
+      maxLength: 128,
+      minLength: 0,
+      trim: true,
+    },
+  },
+  MeasurementFieldIn: {
+    name: {
+      maxLength: 256,
+      minLength: 1,
+    },
+    unit: {
+      maxLength: 32,
+    },
+  },
+  MeasurementInput: {
+    value: {
+      maxLength: 500,
+    },
+  },
+  NumericStandardIn: {
+    value: {
+      maxLength: 64,
+    },
+    unit: {
+      maxLength: 32,
+      minLength: 1,
+    },
+    tolerance: {
+      maxLength: 64,
+    },
+    lower_bound: {
+      maxLength: 64,
+    },
+    upper_bound: {
+      maxLength: 64,
+    },
+  },
+  OpenBatchRequest: {
+    rows: {
+      maxItems: 200,
+      minItems: 1,
+    },
+  },
+  OpenRow: {
+    name: {
+      maxLength: 128,
+      minLength: 1,
+      trim: true,
+    },
+    location_text: {
+      maxLength: 256,
+      minLength: 0,
+      trim: true,
+    },
+    delivery_no: {
+      maxLength: 64,
+      minLength: 0,
+      trim: true,
+    },
+    storage_location: {
+      maxLength: 128,
+      minLength: 0,
+      trim: true,
+    },
+    received_qty_unit: {
+      maxLength: 16,
+      minLength: 1,
+      trim: true,
+    },
+    medium: {
+      maxLength: 64,
+      minLength: 0,
+      trim: true,
+    },
+    test_pressure: {
+      maxLength: 64,
+      minLength: 0,
+      trim: true,
+    },
+    locations: {
+      maxItems: 50,
+      minItems: 1,
+    },
+  },
+  PageQuery: {
+    limit: {
+      maximum: 100,
+      minimum: 1,
+    },
+    cursor: {
+      maxLength: 512,
+    },
+  },
+  PointIn: {
+    sequence: {
+      maximum: 32767,
+      minimum: 1,
+    },
+    title: {
+      maxLength: 256,
+    },
+    instruction: {
+      maxLength: 2000,
+    },
+    measurement_fields: {
+      maxItems: 50,
+    },
+    evidence_requirements: {
+      maxItems: 1,
+      minItems: 1,
+    },
+  },
+  ResultPut: {
+    comment: {
+      maxLength: 4000,
+    },
+    na_reason: {
+      maxLength: 2000,
+    },
+    measurements: {
+      maxItems: 50,
+    },
+  },
+  SheetListQuery: {
+    limit: {
+      maximum: 100,
+      minimum: 1,
+    },
+    cursor: {
+      maxLength: 512,
+    },
+    system_name: {
+      maxLength: 64,
+      minLength: 0,
+      trim: true,
+    },
+    q: {
+      maxLength: 128,
+      minLength: 0,
+      trim: true,
+    },
+    name_exact: {
+      maxLength: 128,
+      minLength: 0,
+      trim: true,
+    },
+  },
+  SheetPatch: {
+    expected_row_version: {
+      minimum: 1,
+    },
+    name: {
+      maxLength: 128,
+      minLength: 1,
+      trim: true,
+    },
+    location_text: {
+      maxLength: 256,
+      minLength: 0,
+      trim: true,
+    },
+    delivery_no: {
+      maxLength: 64,
+      minLength: 0,
+      trim: true,
+    },
+    storage_location: {
+      maxLength: 128,
+      minLength: 0,
+      trim: true,
+    },
+    received_qty_unit: {
+      maxLength: 16,
+      minLength: 1,
+      trim: true,
+    },
+    medium: {
+      maxLength: 64,
+      minLength: 0,
+      trim: true,
+    },
+    test_pressure: {
+      maxLength: 64,
+      minLength: 0,
+      trim: true,
+    },
+  },
+  SheetStatsQuery: {
+    system_name: {
+      maxLength: 64,
+      minLength: 0,
+      trim: true,
+    },
+    q: {
+      maxLength: 128,
+      minLength: 0,
+      trim: true,
+    },
+    name_exact: {
+      maxLength: 128,
+      minLength: 0,
+      trim: true,
+    },
+  },
+  SystemInput: {
+    name: {
+      maxLength: 64,
+      minLength: 1,
+      trim: true,
+    },
+    code: {
+      pattern: '^[A-Za-z0-9_-]{1,16}$',
+      trim: true,
+    },
+  },
+  TemplateListQuery: {
+    limit: {
+      maximum: 100,
+      minimum: 1,
+    },
+    cursor: {
+      maxLength: 512,
+    },
+  },
+  TextStandardIn: {
+    text: {
+      maxLength: 2000,
+      minLength: 1,
+    },
+  },
+  ZoneBatchCreate: {
+    rows: {
+      maxItems: 100,
+      minItems: 1,
+    },
+  },
+  ZoneCreate: {
+    name: {
+      maxLength: 128,
+      minLength: 1,
+      trim: true,
+    },
+    floor: {
+      maxLength: 32,
+      minLength: 0,
+      trim: true,
+    },
+  },
+  ZonePatch: {
+    name: {
+      maxLength: 128,
+      minLength: 1,
+      trim: true,
+    },
+    floor: {
+      maxLength: 32,
+      minLength: 0,
+      trim: true,
+    },
+  },
+}
+
 // ---- 端點表（規格「端點總表」）----
 export const endpoints = {
+  'lifecycle.get': {
+    n: 53,
+    method: 'GET',
+    path: '/projects/{pid}/lifecycle',
+    permission: 'project_member.manage',
+    statuses: [200],
+    query: null,
+    request: null,
+    response: 'LifecycleImpact',
+    conflict: null,
+    idempotent: false,
+    multipart: false,
+  },
   'zones.list': {
     n: 1,
     method: 'GET',
