@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Literal, overload
 from zoneinfo import ZoneInfo
 
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -27,6 +28,7 @@ from app.models import (
     TemplateSystem,
     User,
 )
+from app.schemas.inspection_sheet import QtyIn, WireDate
 from app.services.audit import record_audit_event
 from app.services.inspection_planning_snapshots import create_task_items
 from app.services.inspection_planning_tasks import _validate_assignee
@@ -91,11 +93,9 @@ def _text(
 def _date(value: object) -> date | None:
     if value is None:
         return None
-    if isinstance(value, date):
-        return value
     try:
-        return date.fromisoformat(str(value))
-    except ValueError as error:
+        return TypeAdapter(WireDate).validate_python(value)
+    except ValidationError as error:
         raise PlanningError("field.invalid") from error
 
 
@@ -451,7 +451,8 @@ def create_sheets(
             qty = location.get("received_qty")
             if qty is not None:
                 try:
-                    qty = Decimal(str(qty))
+                    # SHT-R07：沿用傳輸契約，避免數字與指數字串被轉型放行。
+                    qty = TypeAdapter(QtyIn).validate_python(qty)
                     if (
                         not qty.is_finite()
                         or qty <= 0

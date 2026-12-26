@@ -22,6 +22,69 @@ def _request(world):
     }
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("received_qty", 1),
+        ("received_qty", 1.5),
+        ("received_qty", "1e2"),
+        ("due_date", 20261226),
+        ("due_date", "20261226"),
+        ("arrival_date", "2026-W52-6"),
+    ],
+)
+def test_open_rejects_non_wire_quantity_and_dates(
+    db_session, make_client, field, value
+):
+    """SHT-R07/R19：HTTP 數量與日期遵守共用契約，不隱式轉型。"""
+    from sqlalchemy import func, select
+
+    from app.models import IdempotencyRequest, InspectionTask
+
+    world = _planning_world(db_session, make_client)
+    body = _request(world)
+    row = body["rows"][0]
+    row["inspection_type"] = "INTAKE"
+    if field == "received_qty":
+        row["locations"][0][field] = value
+        row["received_qty_unit"] = "組"
+    else:
+        row[field] = value
+    response = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        json=body,
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 422, response.text
+    assert db_session.scalar(select(func.count(InspectionTask.id))) == 0
+    assert db_session.scalar(select(func.count(IdempotencyRequest.id))) == 0
+
+
+def test_open_accepts_wire_quantity_and_dates(db_session, make_client):
+    """標準格式可經正式入口寫入，避免僅以拒絕案例證明驗證有效。"""
+    world = _planning_world(db_session, make_client)
+    body = _request(world)
+    body["rows"][0].update(
+        inspection_type="INTAKE",
+        locations=[{"zone_id": None, "received_qty": "1.125"}],
+        received_qty_unit="組",
+        arrival_date="2026-12-25",
+        due_date="2026-12-26",
+    )
+    response = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        json=body,
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 201, response.text
+    sheet = response.json()["items"][0]["sheet"]
+    assert sheet["due_date"] == "2026-12-26"
+    assert sheet["intake"]["arrival_date"] == "2026-12-25"
+    assert sheet["intake"]["received_qty"] == "1.125"
+
+
 @pytest.mark.parametrize("level", ["row", "location", "system"])
 @pytest.mark.parametrize(
     "field", ["status", "plan_id", "row_version", "completed_by"]
