@@ -783,7 +783,7 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 本節是 DOM-R94 的實作細節，不改負責人裁定。刪除、移出及其後續裁定不在 #1108 範圍。
 
 - `Project.lifecycle_state` 為 `ACTIVE`（進行中）、`CLOSED`（結案）、`ARCHIVED`（封存）；新增與既有資料預設 `ACTIVE`。`lifecycle_revision` 初值 0，生命週期每次成功轉換加 1；`archived_at` 只在封存時保存 UTC 時間，恢復即清空。
-- `GET /projects/{project_id}/lifecycle` 供專案經理、跨專案管理者及 Admin 讀取狀態、版本、未完成任務數與成員數。跨專案管理權僅取得操作所需計數，不因此取得查核內容。
+- `GET /projects/{project_id}/lifecycle` 供專案經理、跨專案管理者及 Admin 讀取狀態、版本、未完成任務數與成員數，另回 `completed_unreported_task_count`（已完成且未被現行 DRAFT／GENERATING／PENDING_ISSUE／ISSUED 報告收錄的任務數）與 `pending_issue_report_count`（同專案 PENDING_ISSUE 報告份數，去重計數）；SUPERSEDED／CANCELLED 報告不算現行收錄。POST 生命週期操作回應也帶上述計數。跨專案管理權僅取得操作所需計數，不因此取得查核內容。
 - `POST /projects/{project_id}/lifecycle` 本文為 `{state, expected_revision, reason}`。合法路徑為 `ACTIVE → CLOSED → ARCHIVED → CLOSED → ACTIVE`；兩種恢復均須去空白後 1～1000 字元的原因。人員管理與範本管理權不放行。
 - 狀態變動與內容寫入共用專案交易鎖；提交時比較版本，重送或競爭回 409 `project.lifecycle_conflict`。非法轉換回 409 `project.invalid_transition`；缺恢復原因回 422 `project.restore_reason_required`，欄位為 `/reason`。
 - 結案查核資料寫入回 409 `project.closed`；封存所有內容寫入回 409 `project.archived`。報告維持原角色與快照條件；封存期間保留讀取、下載。報告產製採分段提交，因此存在進行中的產製時暫拒封存，回 409 `project.generation_in_progress`，待既有產製或逾時復原完成再操作。
