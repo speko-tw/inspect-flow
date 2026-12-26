@@ -227,13 +227,13 @@
           "proxy_member": "field_b"
         },
         {
-          "key": "completed_reinspection",
+          "key": "completed_standard_change",
           "item": "排水管坡度與吊架檢查",
           "zone": "一樓",
           "location": "示範廠 I 棟機房",
           "assignee": "field_a",
           "status": "COMPLETED",
-          "name": "標準變更待補查",
+          "name": "標準變更後維持完成",
           "scenario": "pass",
           "void_after_standard_change": true
         },
