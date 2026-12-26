@@ -15,7 +15,7 @@ from app.db import clock
 from app.db.engine import get_session_factory
 from app.mail.overdue import enqueue_digests, global_overdue_enabled
 from app.mail.settings import MailSettings
-from app.services.overdue_plans import taipei_local
+from app.services.overdue_sheets import taipei_local
 
 logger = logging.getLogger(__name__)
 CHECK_SECONDS = 30

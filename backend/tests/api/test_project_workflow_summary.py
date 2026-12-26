@@ -3,8 +3,6 @@
 from sqlalchemy import select
 
 from app.models import (
-    InspectionPlan,
-    InspectionTask,
     Project,
     ProjectInspectionItem,
     ProjectMember,
@@ -15,6 +13,7 @@ from app.models import (
 from app.permission_codes import PermissionCode, permission_code_scope
 from tests.api.test_inspection_planning_api import _planning_world
 from tests.fixed_roles import grant_role, set_member_role
+from tests.sheet_fixtures import make_sheet_task
 
 
 def _summary_path(project_id):
@@ -118,7 +117,6 @@ def test_empty_project_reports_first_setup_step(db_session, make_client):
             "count": 0,
             "pending": True,
         },
-        {"code": "create_plan", "count": 0, "pending": True},
         {"code": "create_tasks", "count": 0, "pending": False},
         {"code": "dispatch_draft_tasks", "count": 0, "pending": False},
         {
@@ -209,25 +207,11 @@ def test_summary_excludes_cancelled_or_archived_rechecks(
         created_by=admin.id,
         updated_by=admin.id,
     )
-    plan = InspectionPlan(
-        project_id=project.id,
-        name="第一計畫",
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    archived_plan = InspectionPlan(
-        project_id=project.id,
-        name="封存計畫",
-        is_archived=True,
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    db_session.add_all([zone, plan, archived_plan])
+    db_session.add_all([zone])
     db_session.flush()
 
     drafts = [
-        InspectionTask(
-            plan_id=plan.id,
+        make_sheet_task(
             project_id=project.id,
             status="DRAFT",
             assignee_id=world["field_user"].id,
@@ -235,16 +219,14 @@ def test_summary_excludes_cancelled_or_archived_rechecks(
             updated_by=admin.id,
             name="示範任務",
         ),
-        InspectionTask(
-            plan_id=plan.id,
+        make_sheet_task(
             project_id=project.id,
             status="DRAFT",
             created_by=admin.id,
             updated_by=admin.id,
             name="示範任務",
         ),
-        InspectionTask(
-            plan_id=archived_plan.id,
+        make_sheet_task(
             project_id=project.id,
             status="DRAFT",
             created_by=admin.id,
@@ -253,8 +235,7 @@ def test_summary_excludes_cancelled_or_archived_rechecks(
         ),
     ]
     tasks = {
-        status: InspectionTask(
-            plan_id=plan.id,
+        status: make_sheet_task(
             project_id=project.id,
             status=status,
             cancelled_from_status="PENDING" if status == "CANCELLED" else None,
@@ -270,8 +251,7 @@ def test_summary_excludes_cancelled_or_archived_rechecks(
             "CANCELLED",
         )
     }
-    archived_recheck = InspectionTask(
-        plan_id=archived_plan.id,
+    archived_recheck = make_sheet_task(
         project_id=project.id,
         status="IN_PROGRESS",
         created_by=admin.id,
@@ -287,7 +267,7 @@ def test_summary_excludes_cancelled_or_archived_rechecks(
                 task_id=task.id,
                 project_id=project.id,
                 project_inspection_item_id=world["item"].id,
-                needs_reinspection=True,
+                needs_reinspection=False,
                 created_by=admin.id,
                 updated_by=admin.id,
             )
@@ -302,17 +282,9 @@ def test_summary_excludes_cancelled_or_archived_rechecks(
     )
     db_session.add(other_project)
     db_session.flush()
-    other_plan = InspectionPlan(
-        project_id=other_project.id,
-        name="其他計畫",
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    db_session.add(other_plan)
     db_session.flush()
     db_session.add(
-        InspectionTask(
-            plan_id=other_plan.id,
+        make_sheet_task(
             project_id=other_project.id,
             status="PENDING",
             created_by=admin.id,
@@ -343,7 +315,6 @@ def test_summary_excludes_cancelled_or_archived_rechecks(
         "member_count": 6,
         "inspection_item_count": 2,
         "zone_count": 1,
-        "plan_count": 2,
         "task_counts": {
             "DRAFT": 3,
             "PENDING": 1,
@@ -352,8 +323,8 @@ def test_summary_excludes_cancelled_or_archived_rechecks(
             "CANCELLED": 1,
         },
         "task_counts_visible": True,
-        "pending_reinspection_task_count": 1,
-        "draft_tasks_missing_assignee": 1,
+        "pending_reinspection_task_count": 0,
+        "draft_tasks_missing_assignee": 2,
         "primary_step": "dispatch_draft_tasks",
         "next_steps": [
             {"code": "add_members", "count": 6, "pending": False},
@@ -362,13 +333,12 @@ def test_summary_excludes_cancelled_or_archived_rechecks(
                 "count": 2,
                 "pending": False,
             },
-            {"code": "create_plan", "count": 2, "pending": False},
             {"code": "create_tasks", "count": 7, "pending": False},
-            {"code": "dispatch_draft_tasks", "count": 2, "pending": True},
+            {"code": "dispatch_draft_tasks", "count": 3, "pending": True},
             {
                 "code": "complete_reinspection",
-                "count": 1,
-                "pending": True,
+                "count": 0,
+                "pending": False,
             },
             {"code": "create_report", "count": 0, "pending": False},
         ],
@@ -415,19 +385,12 @@ def test_next_steps_primary_step_moves_through_intermediate_states(
         created_by=admin.id,
         updated_by=admin.id,
     )
-    plan = InspectionPlan(
-        project_id=project.id,
-        name="下一步計畫",
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    db_session.add_all([item, plan])
+    db_session.add_all([item])
     db_session.commit()
     response = world["admin"].get(_summary_path(project.id))
     # #1267：有項目與計畫但還沒有任何任務時，提示建立任務。
     assert response.json()["primary_step"] == "create_tasks"
     assert [step["pending"] for step in response.json()["next_steps"]] == [
-        False,
         False,
         False,
         True,
@@ -436,8 +399,7 @@ def test_next_steps_primary_step_moves_through_intermediate_states(
         False,
     ]
 
-    draft = InspectionTask(
-        plan_id=plan.id,
+    draft = make_sheet_task(
         project_id=project.id,
         status="DRAFT",
         created_by=admin.id,
@@ -450,8 +412,7 @@ def test_next_steps_primary_step_moves_through_intermediate_states(
     assert response.json()["primary_step"] == "dispatch_draft_tasks"
 
     db_session.delete(draft)
-    recheck = InspectionTask(
-        plan_id=plan.id,
+    recheck = make_sheet_task(
         project_id=project.id,
         status="IN_PROGRESS",
         created_by=admin.id,
@@ -465,15 +426,15 @@ def test_next_steps_primary_step_moves_through_intermediate_states(
             task_id=recheck.id,
             project_id=project.id,
             project_inspection_item_id=item.id,
-            needs_reinspection=True,
+            needs_reinspection=False,
             created_by=admin.id,
             updated_by=admin.id,
         )
     )
     db_session.commit()
     response = world["admin"].get(_summary_path(project.id))
-    assert response.json()["primary_step"] == "complete_reinspection"
-    assert response.json()["next_steps"][5]["pending"] is True
+    assert response.json()["primary_step"] is None
+    assert response.json()["pending_reinspection_task_count"] == 0
 
     recheck_item = db_session.scalar(
         select(TaskInspectionItem).where(
@@ -494,18 +455,10 @@ def test_task_count_visibility_draft_permissions_and_access_errors(
     world = _planning_world(db_session, make_client)
     project = world["project"]
     admin = world["admin_user"]
-    plan = InspectionPlan(
-        project_id=project.id,
-        name="現場計畫",
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    db_session.add(plan)
     db_session.flush()
     for status in ("DRAFT", "PENDING"):
         db_session.add(
-            InspectionTask(
-                plan_id=plan.id,
+            make_sheet_task(
                 project_id=project.id,
                 status=status,
                 created_by=admin.id,
@@ -530,9 +483,9 @@ def test_task_count_visibility_draft_permissions_and_access_errors(
     assert field.json()["task_counts"]["DRAFT"] == 0
     assert field.json()["task_counts"]["PENDING"] == 1
     assert field.json()["draft_tasks_missing_assignee"] == 0
-    assert field.json()["next_steps"][4]["count"] == 0
+    assert field.json()["next_steps"][3]["count"] == 0
     # 沒有建立任務權限的人不會被提示建立任務，也看不到任務總數。
-    assert field.json()["next_steps"][3] == {
+    assert field.json()["next_steps"][2] == {
         "code": "create_tasks",
         "count": 0,
         "pending": False,
@@ -623,25 +576,11 @@ def test_create_tasks_step_follows_tasks_plans_and_lifecycle(
         created_by=admin.id,
         updated_by=admin.id,
     )
-    archived_plan = InspectionPlan(
-        project_id=project.id,
-        name="封存計畫",
-        is_archived=True,
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    db_session.add_all([item, archived_plan])
+    db_session.add_all([item])
     db_session.commit()
-    # 只有封存計畫時不能新增任務，不提示。
-    assert _create_tasks_step(client, project.id)["pending"] is False
+    # 已有檢查表即可開單，不需要計畫。
+    assert _create_tasks_step(client, project.id)["pending"] is True
 
-    plan = InspectionPlan(
-        project_id=project.id,
-        name="可用計畫",
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    db_session.add(plan)
     db_session.commit()
     assert _create_tasks_step(client, project.id) == {
         "code": "create_tasks",
@@ -649,8 +588,7 @@ def test_create_tasks_step_follows_tasks_plans_and_lifecycle(
         "pending": True,
     }
 
-    cancelled = InspectionTask(
-        plan_id=plan.id,
+    cancelled = make_sheet_task(
         project_id=project.id,
         status="CANCELLED",
         dispatched_at=admin.created_at,
@@ -666,8 +604,7 @@ def test_create_tasks_step_follows_tasks_plans_and_lifecycle(
     assert _create_tasks_step(client, project.id)["pending"] is True
 
     db_session.add(
-        InspectionTask(
-            plan_id=plan.id,
+        make_sheet_task(
             project_id=project.id,
             status="PENDING",
             created_by=admin.id,
@@ -708,12 +645,6 @@ def test_create_tasks_step_hidden_when_project_not_active(
                 instruction="檢查提示項目",
                 source_template_name="示範範本",
                 applied_at=admin.created_at,
-                created_by=admin.id,
-                updated_by=admin.id,
-            ),
-            InspectionPlan(
-                project_id=project.id,
-                name="可用計畫",
                 created_by=admin.id,
                 updated_by=admin.id,
             ),

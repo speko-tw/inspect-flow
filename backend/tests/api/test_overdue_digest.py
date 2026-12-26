@@ -25,7 +25,6 @@ from app.mail.settings import (
     get_mail_settings,
 )
 from app.models import (
-    InspectionPlan,
     InspectionTask,
     MailDelivery,
     MailGenerationFence,
@@ -36,8 +35,7 @@ from app.models import (
     UserMailPreference,
 )
 from app.services import admin_dashboard
-from app.services.inspection_planning import derive_plan_status
-from app.services.overdue_plans import taipei_today
+from app.services.overdue_sheets import taipei_today
 from tests.db.conftest import create_root_user_with_company
 from tests.db.test_mail_delivery import smtp_sink
 
@@ -129,47 +127,43 @@ class World:
         )
         self.db.flush()
 
-    def plan(
+    def sheet(
         self,
         name,
-        deadline=YESTERDAY,
+        deadline: date | None = YESTERDAY,
         tasks=(),
         project=None,
         archived=False,
     ):
         """``tasks`` 為 (狀態, 指派者) 序列。"""
         project = project or self.project
-        plan = InspectionPlan(
-            project_id=project.id,
-            name=name,
-            planned_completion_date=deadline,
-            status=derive_plan_status([state for state, _ in tasks]),
-            is_archived=archived,
-            created_by=self.admin.id,
-            updated_by=self.admin.id,
-        )
-        self.db.add(plan)
-        self.db.flush()
-        for state, assignee in tasks:
-            self.db.add(
-                InspectionTask(
-                    project_id=project.id,
-                    plan_id=plan.id,
-                    name="任務",
-                    status=state,
-                    assignee_id=assignee.id if assignee else None,
-                    created_by=self.admin.id,
-                    updated_by=self.admin.id,
-                    cancelled_from_status="PENDING"
-                    if state == "CANCELLED"
-                    else None,
-                    cancellation_reason="取消"
-                    if state == "CANCELLED"
-                    else None,
-                )
+        if archived:
+            project = self.new_project("示範封存專案")
+            project.lifecycle_state = "ARCHIVED"
+        sheets = []
+        for state, assignee in tasks or [("DRAFT", None)]:
+            sheet = InspectionTask(
+                project_id=project.id,
+                name=name,
+                status=state,
+                due_date=deadline,
+                inspection_type="TEST",
+                system_name="示範系統",
+                creation_group_id=uuid4(),
+                assignee_id=assignee.id if assignee else None,
+                created_by=self.admin.id,
+                updated_by=self.admin.id,
+                cancelled_from_status="PENDING"
+                if state == "CANCELLED"
+                else None,
+                cancellation_reason="取消" if state == "CANCELLED" else None,
+                cancelled_by=self.admin.id if state == "CANCELLED" else None,
+                cancelled_at=NOON if state == "CANCELLED" else None,
             )
+            self.db.add(sheet)
+            sheets.append(sheet)
         self.db.commit()
-        return plan
+        return sheets[0]
 
 
 @pytest.fixture
@@ -178,7 +172,7 @@ def world(db_session):
 
 
 def _by_name(items):
-    return sorted(item.plan_name for item in items)
+    return sorted(item.sheet_name for item in items)
 
 
 # -- 逾期判定與收件者（ADM-R86、ADM-AC86～AC87）-------------------
@@ -190,24 +184,24 @@ def test_scope_matches_dashboard_and_midnight_boundary(
     """同資料的總覽與郵件查詢逾期集合相同，臺灣午夜才換日。"""
     manager = world.user()
     world.member(manager, "manager")
-    world.plan("前天", date(2026, 11, 29), tasks=[("PENDING", None)])
-    world.plan("昨天", tasks=[("PENDING", None)])
-    world.plan("今天", date(2026, 12, 1), tasks=[("PENDING", None)])
-    world.plan("未來", date(2026, 12, 2), tasks=[("PENDING", None)])
-    world.plan("無日期", None, tasks=[("PENDING", None)])
-    world.plan("全取消", tasks=[("CANCELLED", None)])
-    world.plan("全完成", tasks=[("COMPLETED", None)])
-    world.plan("封存", tasks=[("PENDING", None)], archived=True)
-    world.plan("空計畫", date(2026, 11, 29))
+    world.sheet("前天", date(2026, 11, 29), tasks=[("PENDING", None)])
+    world.sheet("昨天", tasks=[("PENDING", None)])
+    world.sheet("今天", date(2026, 12, 1), tasks=[("PENDING", None)])
+    world.sheet("未來", date(2026, 12, 2), tasks=[("PENDING", None)])
+    world.sheet("無日期", None, tasks=[("PENDING", None)])
+    world.sheet("全取消", tasks=[("CANCELLED", None)])
+    world.sheet("全完成", tasks=[("COMPLETED", None)])
+    world.sheet("封存", tasks=[("PENDING", None)], archived=True)
+    world.sheet("空計畫", date(2026, 11, 29))
     for stamp, expected in (
-        (datetime(2026, 11, 30, 15, 59, tzinfo=UTC), {"前天", "空計畫"}),
+        (datetime(2026, 11, 30, 15, 59, tzinfo=UTC), {"前天"}),
         (
             datetime(2026, 11, 30, 16, 0, tzinfo=UTC),
-            {"前天", "空計畫", "昨天"},
+            {"前天", "昨天"},
         ),
     ):
         monkeypatch.setattr(admin_dashboard, "utc_now", lambda s=stamp: s)
-        dashboard = admin_dashboard.list_overdue_plans(
+        dashboard = admin_dashboard.list_overdue_sheets(
             db_session,
             user_id=world.admin.id,
             project_id=None,
@@ -233,8 +227,8 @@ def test_manager_sees_all_assignee_only_own_and_dedupes(world, db_session):
         (other, "inspector"),
     ):
         world.member(user, role)
-    world.plan("甲", tasks=[("PENDING", field), ("DRAFT", other)])
-    world.plan("乙", tasks=[("IN_PROGRESS", both), ("COMPLETED", other)])
+    world.sheet("甲", tasks=[("PENDING", field), ("DRAFT", other)])
+    world.sheet("乙", tasks=[("IN_PROGRESS", both), ("COMPLETED", other)])
     found = collect_items(db_session, TODAY)
     assert _by_name(found[manager.id]) == ["乙", "甲"]
     assert _by_name(found[field.id]) == ["甲"]
@@ -251,7 +245,7 @@ def test_manager_sees_all_assignee_only_own_and_dedupes(world, db_session):
 def test_ineligible_people_are_skipped(world, db_session, change):
     manager = world.user()
     world.member(manager, "manager")
-    world.plan("甲", tasks=[("PENDING", None)])
+    world.sheet("甲", tasks=[("PENDING", None)])
     if change == "removed":
         db_session.query(ProjectMember).filter_by(user_id=manager.id).delete()
     elif change == "viewer":
@@ -301,7 +295,7 @@ def test_other_project_and_viewer_assignee_get_nothing(world, db_session):
     world.member(outsider, "manager", other_project)
     viewer = world.user()
     world.member(viewer, "viewer")
-    world.plan("甲", tasks=[("PENDING", viewer)])
+    world.sheet("甲", tasks=[("PENDING", viewer)])
     found = collect_items(db_session, TODAY)
     assert outsider.id not in found
     assert viewer.id not in found
@@ -321,7 +315,7 @@ def _rows(db):
 def _ready(world, db, generation="g1", fence=YESTERDAY):
     manager = world.user()
     world.member(manager, "manager")
-    world.plan("甲", tasks=[("PENDING", None)])
+    world.sheet("甲", tasks=[("PENDING", None)])
     db.add(MailGenerationFence(generation=generation, fence_date=fence))
     db.commit()
     return manager
@@ -333,7 +327,7 @@ def test_enqueue_once_per_person_per_day_and_reruns_are_idempotent(
     manager = _ready(world, db_session)
     field = world.user()
     world.member(field, "inspector")
-    world.plan("乙", tasks=[("PENDING", field), ("PENDING", manager)])
+    world.sheet("乙", tasks=[("PENDING", field), ("PENDING", manager)])
     settings = _settings()
     assert enqueue_digests(db_session, settings, TODAY) == 2
     db_session.commit()
@@ -350,7 +344,7 @@ def test_enqueue_once_per_person_per_day_and_reruns_are_idempotent(
 def test_nothing_overdue_means_no_rows(world, db_session, verified):
     manager = world.user()
     world.member(manager, "manager")
-    world.plan("今天", TODAY, tasks=[("PENDING", None)])
+    world.sheet("今天", TODAY, tasks=[("PENDING", None)])
     db_session.add(MailGenerationFence(generation="g1", fence_date=YESTERDAY))
     db_session.commit()
     assert enqueue_digests(db_session, _settings(), TODAY) == 0
@@ -393,7 +387,7 @@ def test_restore_fence_skips_today_then_resumes_tomorrow(
 ):
     manager = world.user()
     world.member(manager, "manager")
-    world.plan("甲", tasks=[("PENDING", None)])
+    world.sheet("甲", tasks=[("PENDING", None)])
     # 新世代第一次出現（例如還原後更換世代）：建立柵欄並略過當日。
     assert enqueue_digests(db_session, _settings(generation="r2"), TODAY) == 0
     fence = db_session.scalar(
@@ -461,7 +455,7 @@ def test_prepare_revalidates_before_sending(
     elif change == "removed":
         db_session.query(ProjectMember).filter_by(user_id=manager.id).delete()
     elif change == "completed":
-        db_session.query(InspectionPlan).update({"status": "CANCELLED"})
+        db_session.query(InspectionTask).update({"status": "COMPLETED"})
     elif change == "email":
         manager.email = "changed@example.test"
     elif change == "opt_out":
@@ -486,7 +480,7 @@ def test_sends_one_message_with_only_names_days_and_login_links(
     world, db_session, factory, verified, frozen
 ):
     manager = _ready(world, db_session)
-    plan = db_session.scalar(select(InspectionPlan))
+    plan = db_session.scalar(select(InspectionTask))
     plan.name = '<b>危險</b> & "計畫"\n第二行'
     world.project.name = "示範廠 <機電> 工程"
     db_session.commit()
@@ -508,12 +502,12 @@ def test_sends_one_message_with_only_names_days_and_login_links(
             f"rcpt to:<{manager.email}>".encode()
         ]
         parsed = message_from_bytes(sink.messages[0], policy=policy.default)
-    assert parsed["Subject"] == "InspectFlow 查核計畫逾期彙整（2026-12-01）"
+    assert parsed["Subject"] == "InspectFlow 查驗單逾期彙整（2026-12-01）"
     assert "InspectFlow 查核系統" in parsed["From"]
     plain, rich = parsed.get_body(("plain",)), parsed.get_body(("html",))
     assert plain is not None and rich is not None
     text, html = plain.get_content(), rich.get_content()
-    link = f"{BASE}/projects/{world.project.id}/planning/{plan.id}"
+    link = f"{BASE}/projects/{world.project.id}/sheets/{plan.id}"
     assert "逾期 1 天" in text and link in text and "需登入" in text
     assert '<b>危險</b> & "計畫" 第二行' in text
     assert "&lt;b&gt;危險&lt;/b&gt;" in html and "<b>危險" not in html
@@ -584,7 +578,7 @@ def test_scheduler_global_off_retries_same_day_and_makes_no_fence(
     """全站關閉不標當日已處理，也不建柵欄；開回來後不多略過一天。"""
     manager = world.user()
     world.member(manager, "manager")
-    world.plan("甲", tasks=[("PENDING", None)])
+    world.sheet("甲", tasks=[("PENDING", None)])
     db_session.query(MailNotificationSettings).update(
         {"overdue_email_enabled": False}
     )
@@ -613,7 +607,7 @@ def test_fence_is_not_created_when_nothing_is_attempted(
     """off、非寄送日、未到點都不建柵欄。"""
     manager = world.user()
     world.member(manager, "manager")
-    world.plan("甲", tasks=[("PENDING", None)])
+    world.sheet("甲", tasks=[("PENDING", None)])
     off = OverdueDigestScheduler(_settings(mode="off"), factory=factory)
     assert off.run_due(NOON) == 0
     on = OverdueDigestScheduler(_settings(), factory=factory)
@@ -632,7 +626,7 @@ def test_concurrent_enqueue_is_deadlock_free_and_idempotent(
     for _ in range(people):
         user = world.user()
         world.member(user, "manager")
-    world.plan("甲", tasks=[("PENDING", None)])
+    world.sheet("甲", tasks=[("PENDING", None)])
     db_session.add(MailGenerationFence(generation="g1", fence_date=YESTERDAY))
     db_session.commit()
     gate = threading.Barrier(2)
