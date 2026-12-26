@@ -34,6 +34,7 @@ from tests.api.test_report_generation import (
 )
 from tests.db.conftest import create_root_user_with_company
 from tests.services.test_report_selection import _world
+from tests.sheet_fixtures import make_sheet_task
 
 
 def _reviewed(client, base):
@@ -672,7 +673,6 @@ def test_issuance_only_checks_selected_source_changes(
     """未勾選任務上傳照片可核發；已勾選結果改變必須重產。"""
     from app.models import (
         Evidence,
-        InspectionTask,
         TaskInspectionItem,
         TaskRequirementSnapshot,
     )
@@ -683,8 +683,7 @@ def test_issuance_only_checks_selected_source_changes(
         world["result"].comment = "DEMO selected source changed"
     else:
         audit = {"created_by": admin.id, "updated_by": admin.id}
-        task = InspectionTask(
-            plan_id=world["task"].plan_id,
+        task = make_sheet_task(
             project_id=world["project"].id,
             name="DEMO unrelated task",
             status="IN_PROGRESS",

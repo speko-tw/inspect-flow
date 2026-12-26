@@ -22,6 +22,7 @@ from app.models import (
 )
 from tests.api.permission_world import PermissionWorld
 from tests.fixed_roles import create_project
+from tests.sheet_fixtures import make_sheet_task
 from tests.permission_conversion_fixtures import (
     RETIRED_SHEET_PERMISSION_CODES,
     SHEET_ACTION_MINIMUM_ROLES,
@@ -213,12 +214,9 @@ def test_planning_and_task_writes_are_denied_below_engineer(perm_world):
     )
     db.add(zone)
     db.flush()
-    task = InspectionTask(
+    task = make_sheet_task(
         project_id=perm_world.project.id,
         name="矩陣測試任務",
-        inspection_type="TEST",
-        system_name="DEMO",
-        creation_group_id=uuid4(),
         status="DRAFT",
         created_by=admin_id,
         updated_by=admin_id,

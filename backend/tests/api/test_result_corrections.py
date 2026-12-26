@@ -12,11 +12,11 @@ from PIL import Image
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.db.clock import utc_now
 from app.models import (
     AuditLog,
     Evidence,
     EvidenceVariant,
-    InspectionPlan,
     InspectionResult,
     InspectionTask,
     ResultMeasurement,
@@ -137,8 +137,7 @@ def test_partial_result_history_snapshot_actor_and_unchanged(
 ):
     w = _world(db_session, make_client, monkeypatch, tmp_path)
     task = db_session.get(InspectionTask, UUID(w["task_id"]))
-    plan = db_session.get(InspectionPlan, UUID(w["plan_id"]))
-    original = (task.status, task.completed_at, task.completed_by, plan.status)
+    original = (task.status, task.completed_at, task.completed_by)
     changed = w["field"].patch(
         _path(w),
         json={
@@ -226,12 +225,10 @@ def test_partial_result_history_snapshot_actor_and_unchanged(
     assert logs[0].created_by == w["field_user"].id
     assert logs[0].after["values"] == record["after"]
     db_session.refresh(task)
-    db_session.refresh(plan)
     assert original == (
         task.status,
         task.completed_at,
         task.completed_by,
-        plan.status,
     )
     assert (
         db_session.scalar(
@@ -560,7 +557,7 @@ def test_access_status_and_history_permission_matrix(
             },
         )
         .status_code
-        == 403
+        == 409
     )
     task = db_session.get(InspectionTask, UUID(w["task_id"]))
     for state in ("IN_PROGRESS", "CANCELLED"):
@@ -569,6 +566,8 @@ def test_access_status_and_history_permission_matrix(
             "IN_PROGRESS" if state == "CANCELLED" else None
         )
         task.cancellation_reason = "取消" if state == "CANCELLED" else None
+        task.cancelled_at = utc_now() if state == "CANCELLED" else None
+        task.cancelled_by = task.updated_by if state == "CANCELLED" else None
         db_session.commit()
         response = w["admin"].patch(
             _path(w),
@@ -582,8 +581,9 @@ def test_access_status_and_history_permission_matrix(
     task.status = "COMPLETED"
     task.cancelled_from_status = None
     task.cancellation_reason = None
-    plan = db_session.get(InspectionPlan, UUID(w["plan_id"]))
-    plan.is_archived = True
+    task.cancelled_at = task.cancelled_by = None
+    w["project"].lifecycle_state = "ARCHIVED"
+    w["project"].archived_at = utc_now()
     db_session.commit()
     assert (
         w["admin"]
@@ -596,7 +596,7 @@ def test_access_status_and_history_permission_matrix(
             },
         )
         .status_code
-        == 409
+        == 403
     )
 
 
@@ -1148,14 +1148,14 @@ def test_correction_photo_lock_keeps_fev_reason(
 def test_replacement_replay_before_mutable_checks_after_authorization(
     db_session, make_client, monkeypatch, tmp_path, drift
 ):
-    """FEV-R07：先覆核權限再重放，封存與後來更正不影響原回應。"""
+    """FEV-R07：守門先於重放；其他可變資料不改寫原回應。"""
     w = _world(db_session, make_client, monkeypatch, tmp_path)
     key = uuid4()
     first = _replacement(w, key=key, caption="原註記")
     assert first.status_code == 200, first.text
     if drift == "archived":
-        plan = db_session.get(InspectionPlan, UUID(w["plan_id"]))
-        plan.is_archived = True
+        w["project"].lifecycle_state = "ARCHIVED"
+        w["project"].archived_at = utc_now()
         db_session.commit()
     elif drift == "caption":
         changed = w["field_two"].put(
@@ -1174,6 +1174,13 @@ def test_replacement_replay_before_mutable_checks_after_authorization(
     logs = len(_logs(w))
     files = {p.name: p.read_bytes() for p in w["root"].iterdir()}
     replay = _replacement(w, key=key, caption="原註記")
+    if drift == "archived":
+        assert replay.status_code == 409, replay.text
+        assert replay.json()["error"]["code"] == "project.archived"
+        w["project"].lifecycle_state = "ACTIVE"
+        w["project"].archived_at = None
+        db_session.commit()
+        replay = _replacement(w, key=key, caption="原註記")
     assert replay.status_code == 200, replay.text
     assert replay.json() == first.json()
     conflict = _replacement(w, key=key, caption="原註記", reason="不同原因")
@@ -1247,6 +1254,8 @@ def test_photo_correction_access_and_state_matrix(
             "IN_PROGRESS" if state == "CANCELLED" else None
         )
         task.cancellation_reason = "取消" if state == "CANCELLED" else None
+        task.cancelled_at = utc_now() if state == "CANCELLED" else None
+        task.cancelled_by = task.updated_by if state == "CANCELLED" else None
         db_session.commit()
         locked = request(w["field"])
         assert locked.status_code == 409, locked.text
@@ -1255,15 +1264,17 @@ def test_photo_correction_access_and_state_matrix(
         )
     task.status = "COMPLETED"
     task.cancelled_from_status = task.cancellation_reason = None
-    plan = db_session.get(InspectionPlan, UUID(w["plan_id"]))
-    plan.is_archived = True
+    task.cancelled_at = task.cancelled_by = None
+    w["project"].lifecycle_state = "ARCHIVED"
+    w["project"].archived_at = utc_now()
     db_session.commit()
     archived = request(w["field"])
     assert archived.status_code == 409, archived.text
-    assert archived.json()["error"]["code"] == "inspection_plan.archived"
+    assert archived.json()["error"]["code"] == "project.archived"
     assert _history(w)["items"] == []
     assert _logs(w) == []
-    plan.is_archived = False
+    w["project"].lifecycle_state = "ACTIVE"
+    w["project"].archived_at = None
     db_session.commit()
     accepted = request(w["field"])
     assert accepted.status_code == 200, accepted.text
@@ -1374,9 +1385,9 @@ def test_trial_correction_preserves_answerer_in_active_and_voided_results(
             InspectionResult.source_point_id == w["points"][0].source_point_id
         )
     )
-    original = dict(result.recorded_by_snapshot)
+    original = dict(result.filled_by_snapshot)
     if legacy:
-        result.recorded_by_snapshot = {
+        result.filled_by_snapshot = {
             k: v for k, v in original.items() if k != "user_id"
         }
         db_session.commit()

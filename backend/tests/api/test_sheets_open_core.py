@@ -111,6 +111,30 @@ def test_http_inactive_checklist_is_conflict(db_session, make_client):
     )
 
 
+def test_opening_type_overrides_checklist_default(db_session, make_client):
+    """SHT-R08/R29：開單類型可覆寫檢查表預設，來源預設不變。"""
+    world = _planning_world(db_session, make_client)
+    checklist = world["item"]
+    checklist.inspection_type = "BUILD"
+    db_session.commit()
+    body = _request(world)
+    body["rows"][0]["inspection_type"] = "TEST"
+    opened = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        json=body,
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert opened.status_code == 201, opened.text
+    sheet = opened.json()["items"][0]["sheet"]
+    detail = world["admin"].get(f"/api/v1/inspection-tasks/{sheet['id']}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["inspection_type"] == "TEST"
+    assert detail.json()["items"][0]["id"] == str(checklist.id)
+    db_session.refresh(checklist)
+    assert checklist.inspection_type == "BUILD"
+
+
 @pytest.mark.parametrize(
     "field", ["inspection_type", "checklist_id", "item_ids"]
 )
