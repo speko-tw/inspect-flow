@@ -26,6 +26,7 @@ from app.mail.support_settings import SupportSettings
 from app.mail.transport import FOOTER, new_message
 from app.models import (
     MailDelivery,
+    MailRateSlot,
     SupportContent,
     SupportGate,
     SupportReceipt,
@@ -59,6 +60,8 @@ def source_ip(value: str | None) -> str:
     """可信 ASGI client；缺失共用桶，IPv6 依 /64 計數。"""
     try:
         ip = ipaddress.ip_address(value or "")
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+            return str(ip.ipv4_mapped)
         if isinstance(ip, ipaddress.IPv6Address):
             return str(ipaddress.ip_network(f"{ip}/64", strict=False))
         return str(ip)
@@ -99,6 +102,51 @@ def lock_gate(db: Session) -> None:
         .where(SupportGate.id == 1)
         .values(serial=SupportGate.serial + 1)
     )
+
+
+def check_limits(db: Session, limits: SupportSettings, ip: str | None) -> None:
+    """SUP-R49：讀本文前先拒絕額滿來源；排程交易仍原子覆核與占額。"""
+    timestamp = int(clock.utc_now().timestamp())
+    for scope, window, limit in (
+        (f"support:ip:{source_ip(ip)}", 3600, limits.ip_per_hour),
+        ("support:global", 86400, limits.global_per_day),
+    ):
+        count = db.scalar(
+            select(MailRateSlot.count).where(
+                MailRateSlot.slot_key == f"{scope}:{timestamp // window}"
+            )
+        )
+        if count is not None and count >= limit:
+            raise SupportLimitError(window - timestamp % window)
+
+
+def _deduplicates(db: Session, receipt: SupportReceipt, key: str) -> bool:
+    for item in receipt.recent_hashes:
+        if item["hash"] != key or float(item["time"]) <= (
+            clock.utc_now().timestamp() - 600
+        ):
+            continue
+        identifier = item.get("delivery")
+        if identifier:
+            delivery = db.get(MailDelivery, UUID(str(identifier)))
+            if delivery and delivery.status in {"queued", "sending", "sent"}:
+                return True
+        else:
+            # 舊收據尚未帶用途 ID；有失敗紀錄時不能假稱已受理。
+            failed = db.scalar(
+                select(MailDelivery.id)
+                .join(
+                    SupportContent,
+                    SupportContent.delivery_id == MailDelivery.id,
+                )
+                .where(
+                    SupportContent.number == receipt.number,
+                    MailDelivery.status.in_(["failed", "cancelled"]),
+                )
+            )
+            if failed is None:
+                return True
+    return False
 
 
 def cleanup(db: Session, settings: MailSettings) -> None:
@@ -200,11 +248,7 @@ def queue_report(
                     SupportReceipt.updated_at > now - timedelta(minutes=10)
                 )
             )
-            if any(
-                item["hash"] == key
-                and float(item["time"]) > now.timestamp() - 600
-                for item in candidate.recent_hashes
-            )
+            if _deduplicates(db, candidate, key)
         ),
         None,
     )
@@ -250,7 +294,7 @@ def queue_report(
         item
         for item in (receipt.recent_hashes or [])
         if float(item["time"]) > now.timestamp() - 600
-    ] + [{"time": now.timestamp(), "hash": key}]
+    ]
     receipt.updated_at = now
     db.flush()
     delivery = MailDelivery(
@@ -263,6 +307,9 @@ def queue_report(
     )
     db.add(delivery)
     db.flush()
+    receipt.recent_hashes = receipt.recent_hashes + [
+        {"time": now.timestamp(), "hash": key, "delivery": str(delivery.id)}
+    ]
     subject = "[InspectFlow]" + (f"[{site_code}]" if site_code else "")
     subject += f" {CATEGORIES[fields['category']]}｜{receipt.number}"
     received_at = received_at or now
@@ -306,6 +353,7 @@ def build_message(
     if "Reply-To" in message:
         del message["Reply-To"]
     message["Reply-To"] = content.reply_to
+    message["Auto-Submitted"] = "auto-generated"
     message.set_content(
         content.text + f"\n\n{FOOTER}\n", cte="quoted-printable"
     )

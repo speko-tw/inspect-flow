@@ -70,7 +70,9 @@ def test_queue_worker_fixed_recipient_reply_and_cleanup(
     sent = []
     monkeypatch.setattr(
         "app.mail.service.send_smtp",
-        lambda message, settings, recipient: sent.append((message, recipient)),
+        lambda message, settings, recipient, **kw: sent.append(
+            (message, recipient)
+        ),
     )
     response = post(
         client,
@@ -100,6 +102,7 @@ def test_queue_worker_fixed_recipient_reply_and_cleanup(
     assert recipient == support.RECIPIENT
     assert message.get_all("Reply-To") == ["demo@example.test"]
     assert message["To"] == support.RECIPIENT
+    assert message["Auto-Submitted"] == "auto-generated"
     assert result["number"] in str(message["Subject"])
     assert SECRET in message.get_body(preferencelist=("plain",)).get_content()
     html = message.get_body(preferencelist=("html",)).get_content()
@@ -377,3 +380,60 @@ def test_received_time_and_website_are_server_owned(
     assert f"時間（UTC）：{received.isoformat()}" in content.text
     assert "網站：demo.example.test/sub" in content.text
     assert "untrusted.example.test" not in content.text
+
+
+def test_exhausted_quota_does_not_read_body(client, monkeypatch):
+    from starlette.requests import Request
+
+    monkeypatch.setenv("INSPECTFLOW_MAIL_MODE", "dry-run")
+    monkeypatch.setenv("INSPECTFLOW_SUPPORT_IP_PER_HOUR", "1")
+    assert post(client).status_code == 202
+
+    async def forbidden(*args):
+        pytest.fail("limited request must not read the body")
+        yield b""
+
+    monkeypatch.setattr(Request, "stream", forbidden)
+    assert post(client).status_code == 429
+
+
+def test_failed_content_can_be_submitted_again(client, db_session):
+    first = post(client).json()
+    delivery = db_session.scalar(select(MailDelivery))
+    delivery.status = "failed"
+    db_session.commit()
+    second = post(client).json()
+    assert second["status"] == "queued"
+    assert second["number"] != first["number"]
+    assert len(list(db_session.scalars(select(MailDelivery)))) == 2
+
+
+@pytest.mark.parametrize("key", ["name", "email"])
+@pytest.mark.parametrize(
+    "separator", ["\r", "\n", "\v", "\f", "\x85", "\u2028", "\u2029"]
+)
+def test_header_fields_reject_all_line_breaks(client, key, separator):
+    values = body()
+    values[key] = separator + values.get(key, "DEMO")
+    assert post(client, values).status_code == 422
+
+
+def test_description_accepts_input_method_and_joined_emoji(client):
+    values = body()
+    values["description"] = "DEMO 👩🏽‍💻 家庭👨‍👩‍👧 中文\u200b輸入\u200c法"
+    assert post(client, values).status_code == 202
+
+
+def test_multipart_parts_are_bounded(client):
+    from app.mail.support_multipart import MAX_PARTS
+
+    assert post(client).status_code == 202
+    assert post(client, images=[b""] * MAX_PARTS).status_code == 422
+
+
+def test_total_image_pixels_are_bounded(client, monkeypatch):
+    from app.mail import support_input
+
+    monkeypatch.setattr(support_input, "MAX_TOTAL_PIXELS", 24 * 20)
+    assert post(client, images=[png()]).status_code == 202
+    assert post(client, images=[png(), png()]).status_code == 422

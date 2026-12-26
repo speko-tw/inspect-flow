@@ -520,18 +520,21 @@ def test_delayed_claim_respects_new_retry_deadline(factory):
         event.remove(engine, "before_cursor_execute", pause_claim)
 
 
-def test_off_worker_does_not_initialize_database(monkeypatch):
-    """預設關閉時，啟動不得因郵件底座新增 DB／目錄初始化副作用。"""
+def test_off_worker_does_not_initialize_database(factory, monkeypatch):
+    """off 僅清理已初始化的資料庫；不得另建全域連線或排程郵件。"""
     from app.mail import service
 
     def forbidden_factory():
-        pytest.fail("off must not initialize the database")
+        pytest.fail("off must not initialize another database")
 
     monkeypatch.setattr(service, "get_session_factory", forbidden_factory)
-    worker = MailWorker(MailSettings())
-    worker.start()
-    assert worker.once() is False
-    worker.stop()
+    worker = MailWorker(MailSettings(), factory)
+    try:
+        worker.start()
+        assert worker.once() is False
+        assert worker.thread is not None and worker.thread.is_alive()
+    finally:
+        worker.stop()
 
     from app.cli import mail_test
 

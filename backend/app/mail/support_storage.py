@@ -52,23 +52,55 @@ def save(db: Session, payload: bytes) -> UUID:
 
 def remove(db: Session, keys: list[UUID]) -> None:
     """只有資料庫提交後才刪實體檔，失敗由下次清理重試。"""
-    target = storage()
-    changes = db.info.setdefault(_KEY, {"new": [], "delete": []})
-    changes["delete"].extend((target, key) for key in keys)
+    if not keys:
+        return
+    try:
+        target = storage()
+        changes = db.info.setdefault(_KEY, {"new": [], "delete": []})
+        changes["delete"].extend((target, key) for key in keys)
+    except (OSError, ValueError):
+        logger.warning("support storage cleanup_pending")
 
 
 def prune_orphans(db: Session) -> None:
     """呼叫端已持全域 gate；沒有未提交上傳可被誤當孤兒。"""
     referenced = set(db.scalars(select(SupportContent.image_key)))
-    target = storage()
-    remove(db, [key for key in target.iter_keys() if key not in referenced])
+    try:
+        target = storage()
+        # 回報清理可容忍外部掛載的管理項目，不改共用 Storage 的嚴格盤點。
+        keys = list(_managed_keys(target))
+        remove(db, [key for key in keys if key not in referenced])
+    except (OSError, ValueError):
+        logger.warning("support storage cleanup_pending")
+
+
+def _managed_keys(target: LocalStorage):
+    try:
+        yield from target.iter_keys()
+        return
+    except ValueError:
+        logger.warning("support storage cleanup_pending")
+    # 共用介面遇到未知項目會中止，這裡逐項辨識並略過，避免拖累其他郵件。
+    for path in target.root.iterdir():
+        try:
+            key = UUID(path.name)
+            if (
+                path.name != str(key)
+                or path.is_symlink()
+                or not path.is_file()
+            ):
+                raise ValueError("unmanaged entry")
+        except (OSError, ValueError):
+            logger.warning("support storage cleanup_pending")
+            continue
+        yield key
 
 
 def _delete_all(entries) -> None:
     for target, key in entries:
         try:
             target.delete(key)
-        except OSError:
+        except (OSError, ValueError):
             logger.warning("support storage cleanup_pending")
 
 

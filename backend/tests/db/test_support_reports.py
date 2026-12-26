@@ -137,7 +137,7 @@ def test_report_retries_beyond_common_age_and_attempt_limit(
         row.attempts = 4
     calls = []
 
-    def failed(*args):
+    def failed(*args, **kwargs):
         calls.append(1)
         raise DeliveryError("connection_failed")
 
@@ -293,3 +293,162 @@ def test_expired_report_lease_fails_and_logs_number_once(factory, caplog):
         assert db.scalar(select(SupportContent)) is not None
     assert caplog.text.count(received["number"]) == 1
     assert "DEMO 0" not in caplog.text
+
+
+def test_off_worker_periodically_removes_expired_content(factory):
+    queue(factory)
+    worker = MailWorker(MailSettings(mode="off"), factory)
+    assert worker.once() is False
+    with factory.begin() as db:
+        content = db.scalar(select(SupportContent))
+        content.created_at = clock.utc_now() - timedelta(hours=73)
+    worker.next_cleanup = 0
+    assert worker.once() is False
+    with factory() as db:
+        assert db.scalar(select(SupportContent)) is None
+
+
+def test_cleanup_ignores_unknown_storage_entries(factory, caplog):
+    from app.mail import support_storage
+
+    queue(factory)
+    root = support_storage.storage().root
+    (root / "DEMO-unmanaged").mkdir()
+    worker = MailWorker(MailSettings(mode="off"), factory)
+    worker.cleanup_support_on_start()
+    assert (root / "DEMO-unmanaged").is_dir()
+    assert "cleanup_pending" in caplog.text
+
+
+def test_storage_enumeration_failure_does_not_block_other_mail(
+    factory, monkeypatch, caplog
+):
+    from app.mail import support_storage
+    from app.mail.service import queue_test
+
+    queue(factory)
+
+    def unreadable(*args):
+        raise PermissionError("DEMO private path")
+
+    monkeypatch.setattr(support_storage.LocalStorage, "iter_keys", unreadable)
+    worker = MailWorker(MailSettings(mode="dry-run"), factory)
+    worker.cleanup_support_on_start()
+    with factory.begin() as db:
+        identifier = queue_test(db, "demo@example.test", worker.settings).id
+    assert worker.once(identifier)
+    with factory() as db:
+        assert db.get(MailDelivery, identifier).status == "dry-run"
+    assert "cleanup_pending" in caplog.text
+    assert "DEMO private path" not in caplog.text
+
+
+def test_mapped_ipv4_uses_native_source_bucket():
+    assert support.source_ip("::ffff:192.0.2.1") == support.source_ip(
+        "192.0.2.1"
+    )
+    assert support.source_ip("::ffff:192.0.2.1") != support.source_ip(
+        "::ffff:192.0.2.2"
+    )
+
+
+def test_report_lease_covers_data_deadline_and_sent_log(
+    factory, monkeypatch, caplog
+):
+    import logging
+
+    from app.mail.support_settings import DATA_TIMEOUT_SECONDS
+
+    receipt = queue(factory)
+    seen = []
+    worker = MailWorker(
+        MailSettings(mode="on", sender="system@example.test"), factory
+    )
+
+    def delivered(message, settings, recipient, **kwargs):
+        assert kwargs == {"support_report": True}
+        with factory() as db:
+            row = db.scalar(select(MailDelivery))
+            assert row.status == "sending"
+            assert row.lease_until > clock.utc_now() + timedelta(
+                seconds=DATA_TIMEOUT_SECONDS
+            )
+        seen.append(True)
+
+    monkeypatch.setattr("app.mail.service.send_smtp", delivered)
+    with caplog.at_level(logging.INFO, logger="app.mail.service"):
+        assert worker.once()
+    assert seen == [True]
+    assert receipt["number"] in caplog.text
+    assert "status=sent" in caplog.text
+    assert "DEMO 0" not in caplog.text
+
+
+def test_off_worker_starts_cleanup_thread(factory):
+    from threading import Event
+
+    worker = MailWorker(MailSettings(mode="off"), factory)
+    ran = Event()
+    worker.cleanup_support_on_start = ran.set
+    try:
+        worker.start()
+        assert ran.wait(2)
+        assert worker.thread is not None and worker.thread.is_alive()
+    finally:
+        worker.stop()
+    assert not worker.thread.is_alive()
+
+
+def test_report_delivery_uses_local_smtp_sink(factory):
+    from tests.db.test_mail_delivery import settings, smtp_sink
+
+    receipt = queue(factory)
+    with smtp_sink() as sink:
+        worker = MailWorker(settings(sink), factory)
+        assert worker.once()
+        assert len(sink.messages) == 1
+        assert b"Auto-Submitted: auto-generated" in sink.messages[0]
+        assert receipt["number"].encode() in sink.messages[0]
+        with factory() as db:
+            assert db.scalar(select(MailDelivery)).status == "sent"
+            assert db.scalar(select(SupportContent)) is None
+
+
+def test_failed_file_cleanup_is_retried_without_blocking_mail(
+    factory, monkeypatch, caplog
+):
+    from app.mail import support_storage
+    from app.mail.service import queue_test
+
+    queue(factory)
+    original = support_storage.LocalStorage.delete
+
+    def unavailable(*args):
+        raise PermissionError("DEMO private path")
+
+    monkeypatch.setattr(support_storage.LocalStorage, "delete", unavailable)
+    worker = MailWorker(MailSettings(mode="dry-run"), factory)
+    with factory.begin() as db:
+        content = db.scalar(select(SupportContent))
+        content.created_at = clock.utc_now() - timedelta(hours=73)
+        identifier = queue_test(db, "demo@example.test", worker.settings).id
+    worker.cleanup_support_on_start()
+    assert worker.once(identifier)
+    with factory() as db:
+        assert db.scalar(select(SupportContent)) is None
+        assert db.get(MailDelivery, identifier).status == "dry-run"
+    assert list(support_storage.storage().iter_keys())
+    monkeypatch.setattr(support_storage.LocalStorage, "delete", original)
+    worker.cleanup_support_on_start()
+    assert list(support_storage.storage().iter_keys()) == []
+    assert "cleanup_pending" in caplog.text
+    assert "DEMO private path" not in caplog.text
+
+
+def test_frontend_image_count_matches_parser_contract():
+    from app.mail.support_input import MAX_IMAGES
+
+    source = (
+        Path(__file__).parents[3] / "frontend/src/support/reportApi.ts"
+    ).read_text()
+    assert f"IMAGE_COUNT_LIMIT = {MAX_IMAGES}" in source

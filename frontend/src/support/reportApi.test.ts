@@ -78,3 +78,25 @@ it('圖片解碼失敗回傳固定中文，不暴露原始錯誤或檔名', asyn
     ),
   ).rejects.toThrow('這張圖片無法讀取，請換一張 PNG 或 JPEG 圖片。')
 })
+
+it('附圖依大小延長上傳期限，結束後清除計時器', async () => {
+  vi.useFakeTimers()
+  let signal: AbortSignal | undefined
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((_url, options) => {
+      signal = options.signal
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new Error('timeout')))
+      })
+    }),
+  )
+  const body = new FormData()
+  body.append('images', new Blob([new Uint8Array(1024 * 1024)]))
+  const pending = expect(sendReport(body)).rejects.toThrow('timeout')
+  await vi.advanceTimersByTimeAsync(20000)
+  expect(signal?.aborted).toBe(false)
+  await vi.advanceTimersByTimeAsync(16000)
+  await pending
+  expect(vi.getTimerCount()).toBe(0)
+})

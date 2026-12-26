@@ -4,6 +4,9 @@ from dataclasses import dataclass
 
 from app.mail.settings import _positive
 
+# SUP-R49：包含大附件傳送與伺服器確認，與 worker lease 共用。
+DATA_TIMEOUT_SECONDS = 180
+
 
 @dataclass(frozen=True)
 class SupportSettings:

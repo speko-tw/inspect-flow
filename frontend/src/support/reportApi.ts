@@ -10,6 +10,9 @@ export const REPORT_CATEGORIES = [
   ['notsys', '其實是帳號、密碼、權限，或不知道怎麼操作'],
 ] as const
 
+/** SUP-R49：與服務端的請求檔案段數上限一致。 */
+export const IMAGE_COUNT_LIMIT = 20
+
 const configuredImageBytes = Number(import.meta.env.VITE_SUPPORT_IMAGE_BYTES)
 export const IMAGE_LIMIT =
   Number.isInteger(configuredImageBytes) &&
@@ -39,7 +42,13 @@ export class ReportFailure extends Error {
 /** 公開端點不帶登入 Cookie，逾時仍保留呼叫端表單內容。 */
 export async function sendReport(body: FormData): Promise<ReportReceipt> {
   const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), 20000)
+  const bytes = Array.from(body.values()).reduce(
+    (total, value) => total + (value instanceof Blob ? value.size : 0),
+    0,
+  )
+  // 小請求維持快速回應；附件預留慢速上傳時間，仍有明確的總期限。
+  const timeout = 20000 + Math.ceil(bytes / (64 * 1024)) * 1000
+  const timer = window.setTimeout(() => controller.abort(), timeout)
   try {
     const response = await fetch(withBasePath('/api/v1/support/reports'), {
       method: 'POST',

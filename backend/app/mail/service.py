@@ -6,7 +6,7 @@ import time
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, delete, inspect, or_, select, true, update
+from sqlalchemy import and_, case, delete, inspect, or_, select, true, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import clock
@@ -16,6 +16,7 @@ from app.mail.flows import FLOW_PURPOSES, prepare
 from app.mail.messages import LINK_PATHS
 from app.mail.overdue import OVERDUE_PURPOSE
 from app.mail.settings import MailSettings, address
+from app.mail.support_settings import DATA_TIMEOUT_SECONDS
 from app.mail.tokens import revoke_tokens
 from app.mail.transport import DeliveryError, send_smtp, test_message
 from app.models import MailDelivery, SupportContent, User
@@ -113,7 +114,7 @@ class MailWorker:
 
     @property
     def factory(self) -> sessionmaker[Session]:
-        """真正使用 worker 才初始化 DB，維持 off 的原啟動行為。"""
+        """首次清理或寄送才初始化 DB；提供 factory 時不另建全域連線。"""
         if self._factory is None:
             self._factory = get_session_factory()
         return self._factory
@@ -154,11 +155,14 @@ class MailWorker:
 
     def once(self, delivery_id: UUID | None = None) -> bool:
         """領取一筆已提交紀錄，回寫只接受自己的 lease。"""
+        if time.monotonic() >= self.next_cleanup:
+            if self.settings.mode == "off":
+                self.cleanup_support_on_start()
+            else:
+                self.cleanup()
+            self.next_cleanup = time.monotonic() + 60
         if self.settings.mode == "off":
             return False
-        if time.monotonic() >= self.next_cleanup:
-            self.cleanup()
-            self.next_cleanup = time.monotonic() + 60
         now = clock.utc_now()
         due = (
             MailDelivery.id == delivery_id if delivery_id else true(),
@@ -198,9 +202,22 @@ class MailWorker:
                 .values(
                     status="sending",
                     lease_owner=self.owner,
-                    lease_until=now
-                    + timedelta(
-                        seconds=self.settings.timeout_seconds * 10 + 60
+                    lease_until=case(
+                        (
+                            MailDelivery.purpose == support.PURPOSE,
+                            now
+                            + timedelta(
+                                seconds=(
+                                    self.settings.timeout_seconds * 10
+                                    + DATA_TIMEOUT_SECONDS
+                                    + 60
+                                )
+                            ),
+                        ),
+                        else_=now
+                        + timedelta(
+                            seconds=(self.settings.timeout_seconds * 10 + 60)
+                        ),
                     ),
                     attempts=MailDelivery.attempts + 1,
                 )
@@ -274,7 +291,12 @@ class MailWorker:
                 if build is not None:
                     message = build(self.settings)
                 assert message is not None
-                send_smtp(message, self.settings, recipient)
+                if purpose == support.PURPOSE:
+                    send_smtp(
+                        message, self.settings, recipient, support_report=True
+                    )
+                else:
+                    send_smtp(message, self.settings, recipient)
             except DeliveryError as error:
                 category = error.category
                 status = (
@@ -323,6 +345,17 @@ class MailWorker:
                 .returning(MailDelivery.id)
             )
             if written is not None and purpose == support.PURPOSE:
+                number = db.scalar(
+                    select(SupportContent.number).where(
+                        SupportContent.delivery_id == candidate
+                    )
+                )
+                logger.info(
+                    "support number=%s status=%s error=%s",
+                    number,
+                    status,
+                    category or "none",
+                )
                 if status in {"sent", "cancelled", "dry-run"}:
                     support_storage.remove(
                         db,
@@ -359,9 +392,7 @@ class MailWorker:
         return True
 
     def start(self) -> None:
-        """lifespan 啟動背景執行緒；off 連資料庫也不接觸。"""
-        if self.settings.mode == "off":
-            return
+        """lifespan 啟動背景執行緒；off 僅做定期內容清理。"""
         if self.thread is not None and self.thread.is_alive():
             return
         self.stop_event.clear()

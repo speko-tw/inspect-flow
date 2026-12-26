@@ -4,6 +4,9 @@ from fastapi import Request
 from python_multipart import MultipartParser
 from python_multipart.multipart import parse_options_header
 
+from app.mail.support_input import MAX_IMAGES
+
+MAX_PARTS = MAX_IMAGES + 6
 TEXT_LIMIT = 16 * 1024
 
 
@@ -22,8 +25,14 @@ async def read_report(
     state: dict = {}
     text_bytes = 0
     complete = False
+    parts = 0
+    file_parts = 0
 
     def begin():
+        nonlocal parts
+        parts += 1
+        if parts > MAX_PARTS:
+            raise ValueError("part limit")
         state.clear()
         state.update(
             headers={},
@@ -55,11 +64,16 @@ async def read_report(
         state["value"].clear()
 
     def headers_done():
+        nonlocal file_parts
         disposition, params = parse_options_header(
             state["headers"].get(b"content-disposition", b"")
         )
         name = params.get(b"name", b"").decode("ascii")
         is_file = b"filename" in params
+        if is_file:
+            file_parts += 1
+            if file_parts > MAX_IMAGES:
+                raise ValueError("file limit")
         if disposition != b"form-data" or (
             (is_file and name != "images")
             or (

@@ -966,3 +966,6 @@ INSPECTFLOW_MAIL_OVERDUE_WEEKDAYS=1,2,3,4,5
 新用途 `mail.support_report` 只寄固定支援信箱；部署前確認寄件主機單封至少 25 MB、告知文字經負責人確認。預設圖片合計 15 MiB、待寄圖片 150 MiB、每 IP 每小時 10 次、全站每天 50 次；可設 `INSPECTFLOW_SUPPORT_IMAGE_BYTES`、`INSPECTFLOW_SUPPORT_PENDING_BYTES`、`INSPECTFLOW_SUPPORT_IP_PER_HOUR`、`INSPECTFLOW_SUPPORT_GLOBAL_PER_DAY`，更改圖片上限需同步前端建置設定 `VITE_SUPPORT_IMAGE_BYTES` 與代理容量。代理 32 MB 必須大於請求限制。正式啟用須獨立實寄驗證收件及垃圾信，測試與演練只用替身。
 
 回報附圖存於專用 Storage 目錄：`INSPECTFLOW_SUPPORT_STORAGE_ROOT`，預設 SQLite 資料庫同層的 `support-reports`；PostgreSQL 部署預設 `/data/support-reports`（無 `/data` 時為 `backend/data`），應明確掛載持久卷。請納入持久卷；成功／取消提交後刪檔，回滾刪新檔，啟動、worker 與新回報持全域 gate 補刪孤兒。還原清理也包含此目錄。
+
+
+問題回報的未寄出文字、回信信箱與代收姓名保存在專用資料表，因此線上資料庫備份也會包含這些內容。備份應依個資存取權限與保存政策保護；執行中的短期清理不會回溯刪除既有備份。附圖位於上述專用目錄；備份與還原須一併處理，還原後先執行 `mail-reset`，避免重新寄送舊回報。

@@ -7,6 +7,7 @@ import warnings
 import zipfile
 from email.errors import HeaderParseError
 from email.headerregistry import Address
+from threading import BoundedSemaphore
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -21,13 +22,22 @@ CATEGORIES = {
     "notsys": "其實是帳號、密碼、權限，或不知道怎麼操作",
 }
 MAX_PIXELS = 20_000_000
+MAX_IMAGES = 20
+MAX_TOTAL_PIXELS = MAX_IMAGES * 1600 * 1600
+IMAGE_CONCURRENCY = 2
+_image_slots = BoundedSemaphore(IMAGE_CONCURRENCY)
 
 
 def safe_text(value: str, limit: int, *, multiline: bool = False) -> str:
-    """描述僅允許換行與 Tab；姓名及標頭不接受控制或雙向字元。"""
+    """描述保留輸入法字元；姓名及標頭拒絕換行、控制與雙向字元。"""
+    allowed = {"\u200b", "\u200c", "\u200d"} if multiline else set()
     if len(value) > limit or any(
-        unicodedata.category(char).startswith("C")
-        and not (multiline and char in "\n\r\t")
+        (
+            unicodedata.category(char).startswith("C")
+            and char not in allowed
+            and not (multiline and char in "\n\r\t")
+        )
+        or (not multiline and char in "\v\f\x85\u2028\u2029")
         for char in value
     ):
         raise ValueError("invalid text")
@@ -96,8 +106,16 @@ def page_pattern(value: str) -> str:
 
 def encode_images(files: list[bytes], limit: int) -> tuple[bytes, int]:
     """逐張解碼、限像素與重編碼；不信 MIME／檔名，不複製 EXIF。"""
+    with _image_slots:
+        return _encode_images(files, limit)
+
+
+def _encode_images(files: list[bytes], limit: int) -> tuple[bytes, int]:
+    if len(files) > MAX_IMAGES:
+        raise ValueError("image count")
     output = io.BytesIO()
     used = 0
+    pixels = 0
     with zipfile.ZipFile(
         output, "w", compression=zipfile.ZIP_STORED
     ) as archive:
@@ -112,6 +130,9 @@ def encode_images(files: list[bytes], limit: int) -> tuple[bytes, int]:
                             raise ValueError("image format")
                         if source.width * source.height > MAX_PIXELS:
                             raise ValueError("image pixels")
+                        pixels += source.width * source.height
+                        if pixels > MAX_TOTAL_PIXELS:
+                            raise ValueError("total image pixels")
                         source.load()
                         image = ImageOps.exif_transpose(source).convert("RGBA")
                         image.thumbnail((1600, 1600))

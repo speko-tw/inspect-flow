@@ -1,5 +1,7 @@
 """SUP-R49：公開回報，完全不讀 Cookie／登入狀態。"""
 
+from anyio import CapacityLimiter, to_thread
+from anyio.lowlevel import RunVar
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
@@ -13,6 +15,7 @@ from app.db.engine import get_session_factory
 from app.mail import support
 from app.mail.settings import get_mail_settings
 from app.mail.support_input import (
+    IMAGE_CONCURRENCY,
     ReportInputError,
     encode_images,
     validate_fields,
@@ -21,6 +24,17 @@ from app.mail.support_multipart import read_report
 from app.mail.support_settings import get_support_settings
 
 router = APIRouter(prefix="/support", tags=["support"])
+_image_limiters: RunVar[CapacityLimiter] = RunVar("support_image_limiter")
+
+
+def _image_limiter() -> CapacityLimiter:
+    # 等待重編碼者不占用共用 worker，其他端點仍可正常使用執行緒。
+    try:
+        return _image_limiters.get()
+    except LookupError:
+        limiter = CapacityLimiter(IMAGE_CONCURRENCY)
+        _image_limiters.set(limiter)
+        return limiter
 
 
 class ReportResponse(BaseModel):
@@ -48,10 +62,25 @@ async def report_problem(request: Request) -> dict[str, str]:
     if settings.mode == "off":
         raise APIError(ErrorCode.MAIL_DISABLED, 503)
     try:
+        await run_in_threadpool(
+            _preflight,
+            factory,
+            limits,
+            request.client.host if request.client else None,
+        )
+    except support.SupportLimitError as error:
+        raise APIError(
+            ErrorCode.MAIL_RATE_LIMITED,
+            429,
+            headers={"Retry-After": str(error.seconds)},
+        ) from None
+    except SQLAlchemyError:
+        raise APIError(ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE, 503) from None
+    try:
         fields, files = await read_report(request, limits.image_limit)
         fields = validate_fields(fields)
-        images, used = await run_in_threadpool(
-            encode_images, files, limits.image_limit
+        images, used = await to_thread.run_sync(
+            encode_images, files, limits.image_limit, limiter=_image_limiter()
         )
     except ReportInputError as error:
         raise APIError(
@@ -132,3 +161,8 @@ def _queue(
             site_code=site,
             received_at=received_at,
         )
+
+
+def _preflight(factory, limits, ip):
+    with factory() as db:
+        support.check_limits(db, limits, ip)
