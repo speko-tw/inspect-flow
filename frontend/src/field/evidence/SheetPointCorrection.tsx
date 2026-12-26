@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { SheetPoint } from '../../sheets'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { SheetEditBoundary } from './SheetEditBoundary'
+import { SheetCorrectionHelp } from './SheetCorrectionHelp'
 import { Notice } from '../../ui/Notice'
 import { correctFieldResult } from '../api'
 
@@ -11,8 +12,12 @@ export function SheetPointCorrection({
   point,
   onCancel,
   onSaved,
+  sheetName,
+  reportNumbers = [],
 }: {
   sheetId: string
+  sheetName?: string
+  reportNumbers?: string[]
   point: SheetPoint
   onCancel: () => void
   onSaved: () => void
@@ -22,6 +27,7 @@ export function SheetPointCorrection({
   const [text, setText] = useState(
     (isNa ? result.na_reason : result.comment) ?? '',
   )
+  const [naComment, setNaComment] = useState(result.comment ?? '')
   const [values, setValues] = useState<Record<string, string>>(
     Object.fromEntries(result.measurements.map((m) => [m.field_id, m.value])),
   )
@@ -32,6 +38,7 @@ export function SheetPointCorrection({
   const dirty =
     text !== ((isNa ? result.na_reason : result.comment) ?? '') ||
     reason !== '' ||
+    (isNa && naComment !== (result.comment ?? '')) ||
     result.measurements.some((m) => values[m.field_id] !== m.value)
   async function save() {
     if (busy) return
@@ -41,7 +48,8 @@ export function SheetPointCorrection({
     }
     const changed =
       text !== ((isNa ? result.na_reason : result.comment) ?? '') ||
-      result.measurements.some((m) => values[m.field_id] !== m.value)
+      result.measurements.some((m) => values[m.field_id] !== m.value) ||
+      (isNa && naComment !== (result.comment ?? ''))
     if (!changed) {
       setError('內容沒有變動，不需要儲存。')
       return
@@ -51,7 +59,9 @@ export function SheetPointCorrection({
     try {
       await correctFieldResult(sheetId, point.point_id, {
         expected_revision: result.revision,
-        ...(isNa ? { na_reason: text || null } : { comment: text || null }),
+        ...(isNa
+          ? { na_reason: text || null, comment: naComment || null }
+          : { comment: text || null }),
         measurements: result.measurements.map((m) => ({
           field_id: m.field_id,
           value: values[m.field_id],
@@ -74,7 +84,7 @@ export function SheetPointCorrection({
             role="dialog"
             asForm
             title="更正這一項"
-            confirmLabel="儲存更正"
+            confirmLabel="確認更正"
             busy={busy}
             onCancel={() => {
               if (dirty) setDiscarding(true)
@@ -82,13 +92,31 @@ export function SheetPointCorrection({
             }}
             onConfirm={save}
           >
-            <p>{point.title}；判定與嚴重度不變。更正會留下紀錄。</p>
+            {sheetName && (
+              <p>
+                <strong>{sheetName}</strong>
+              </p>
+            )}
+            <p>
+              {point.sequence}. {point.title}；判定：
+              {{ PASS: '符合', FAIL: '不符合', NA: '不適用' }[result.outcome]}
+              （不能改）
+            </p>
+            <SheetCorrectionHelp />
+            {reportNumbers.length > 0 && (
+              <Notice>
+                這張單已收進報告 {reportNumbers.join('、')}；
+                已核發的報告不會自動改，要改請專案經理按「更正這份報告」。
+              </Notice>
+            )}
+            <p>更正照片說明時，請到「照片」分頁打開照片詳情。</p>
             {error && <Notice variant="error">{error}</Notice>}
             {result.measurements.map((m) => (
               <label key={m.field_id}>
                 {point.measurement_fields.find(
                   (f) => f.field_id === m.field_id,
                 )?.name ?? '實測值'}
+                {m.unit ? `（${m.unit}）` : ''}
                 <input
                   disabled={busy}
                   value={values[m.field_id]}
@@ -107,6 +135,17 @@ export function SheetPointCorrection({
                 onChange={(e) => setText(e.target.value)}
               />
             </label>
+            {isNa && (
+              <label>
+                備註
+                <textarea
+                  disabled={busy}
+                  maxLength={500}
+                  value={naComment}
+                  onChange={(event) => setNaComment(event.target.value)}
+                />
+              </label>
+            )}
             <label>
               更正原因（必填）
               <textarea

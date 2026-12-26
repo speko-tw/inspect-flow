@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import AppHeader, { memberNavItems } from '../../layout/AppHeader'
@@ -11,9 +11,12 @@ import type { NumericCondition } from '../../ui/inspectionStandard'
 import {
   Button,
   Card,
+  DataTable,
   PageTabs,
   StatusSentences,
   BottomBar,
+  NoBreak,
+  Tag,
 } from '../../components'
 import {
   fieldApi,
@@ -36,7 +39,9 @@ import EvidenceSection from './EvidenceSection'
 import type { FieldPhoto } from './types'
 import { SheetPointCorrection } from './SheetPointCorrection'
 import { SheetPhotoReplacement } from './SheetPhotoReplacement'
+import { SheetPhotoCaptionCorrection } from './SheetPhotoCaptionCorrection'
 import { SheetOfficePhotos } from './SheetOfficePhotos'
+import { sheetFacts } from './sheetFacts'
 import './sheet-detail.css'
 
 // 【暫存程式】T4 接好全站 mock 啟動後由 T40 移除此局部初始化。
@@ -63,7 +68,10 @@ export default function FieldSheetEvidencePage() {
 
 /** 換單必須卸載草稿與權限，避免新識別碼搭配上一張單的資料寫入。 */
 function SheetEvidenceContent({ id }: { id: string }) {
+  const { user } = useCurrentUser()
   const navigate = useNavigate()
+  const [confirmStart, setConfirmStart] = useState(false)
+  const [startConfirmed, setStartConfirmed] = useState(false)
   const [filling, setFilling] = useState(false)
   const [query, setQuery] = useSearchParams()
   const tab =
@@ -88,6 +96,7 @@ function SheetEvidenceContent({ id }: { id: string }) {
   const [logLoading, setLogLoading] = useState(false)
   const [logBusy, setLogBusy] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
+  const [captionPhoto, setCaptionPhoto] = useState<FieldPhoto | null>(null)
   const [replacement, setReplacement] = useState<FieldPhoto | null>(null)
   const [refresh, setRefresh] = useState(0)
   const [notice, setNotice] = useState('')
@@ -183,8 +192,19 @@ function SheetEvidenceContent({ id }: { id: string }) {
       point.needs_refill ||
       (point.result.outcome !== 'NA' && point.photo_count < point.min_photos),
   )
-  async function startFilling() {
+  async function startFilling(confirmed = false) {
     if (filling || !sheet) return
+    // SHT-R96「我的查驗單」：與清單一致，替別人填前先問一次。
+    if (
+      !confirmed &&
+      !startConfirmed &&
+      sheet.assignee &&
+      sheet.assignee.id !== user.id
+    ) {
+      setConfirmStart(true)
+      return
+    }
+    if (confirmed) setStartConfirmed(true)
     setFilling(true)
     try {
       if (sheet.allowed_actions.includes('start')) await sheetsApi.start(id)
@@ -198,9 +218,23 @@ function SheetEvidenceContent({ id }: { id: string }) {
       setFilling(false)
     }
   }
+  const typeLabel = {
+    INTAKE: '進料',
+    BUILD: '施工',
+    TEST: '試驗',
+  }[sheet.inspection_type]
+  const {
+    complete_count: complete,
+    point_count: total,
+    fail_count: failed,
+  } = sheet.progress
+  const remaining = Math.max(0, total - complete)
+  const currentState = `已填 ${complete}/${total} 項`
+  const now = failed ? `${currentState}，${failed} 項不符合` : currentState
   const changed = () => {
     setEditing(null)
     setReplacement(null)
+    setCaptionPhoto(null)
     setRefresh((value) => value + 1)
     setNotice('已儲存更正。')
   }
@@ -217,6 +251,21 @@ function SheetEvidenceContent({ id }: { id: string }) {
         <h1>{sheet.name}</h1>
         <p>{sheet.project_name}</p>
 
+        <p className="sheet-evidence-badges">
+          <Tag>
+            {
+              {
+                DRAFT: '草稿',
+                PENDING: '待填',
+                IN_PROGRESS: '進行中',
+                COMPLETED: '已完成',
+                CANCELLED: '已作廢',
+              }[sheet.status]
+            }
+          </Tag>
+          <Tag>{typeLabel}</Tag>
+          <Tag>{sheet.system.name}</Tag>
+        </p>
         {sheet.cancelled && (
           <Notice>
             這張單已作廢，不用填了（原因：{sheet.cancelled.reason}）。
@@ -224,69 +273,37 @@ function SheetEvidenceContent({ id }: { id: string }) {
         )}
       </header>
       <dl className="sheet-evidence-metadata">
-        {metadata && (
-          <>
-            <dt>檢查表</dt>
-            <dd>{metadata.checklist.title}</dd>
-          </>
-        )}
-        {metadata?.phase && (
-          <>
-            <dt>時機</dt>
-            <dd>
-              {
-                { BEFORE: '施工前', DURING: '施工中', AFTER: '施工後' }[
-                  metadata.phase
-                ]
+        {sheetFacts(sheet, metadata).map(([label, value]) => (
+          <Fragment key={label}>
+            <dt>{label}</dt>
+            <dd
+              className={
+                typeof value === 'string' && value.length > 24
+                  ? 'sheet-evidence-long-value'
+                  : undefined
               }
+            >
+              {value}
             </dd>
-          </>
-        )}
-        <dt>類型</dt>
-        <dd>
-          {
-            { INTAKE: '進料', BUILD: '施工', TEST: '試驗' }[
-              sheet.inspection_type
-            ]
-          }
-        </dd>
-        <dt>系統</dt>
-        <dd>{sheet.system.name}</dd>
-        <dt>位置</dt>
-        <dd>{sheet.zone?.name ?? '跨區／整棟'}</dd>
-        {sheet.location_text && (
-          <>
-            <dt>位置補充</dt>
-            <dd>{sheet.location_text}</dd>
-          </>
-        )}
-        <dt>派給</dt>
-        <dd>{sheet.assignee?.name_zh ?? '尚未指派'}</dd>
-        {sheet.due_date && (
-          <>
-            <dt>預定完成日</dt>
-            <dd>{sheet.due_date}</dd>
-          </>
-        )}
-        {sheet.inspection_date && (
-          <>
-            <dt>檢查日期</dt>
-            <dd>{sheet.inspection_date}</dd>
-          </>
-        )}
+          </Fragment>
+        ))}
       </dl>
       {metadataError && (
         <Notice variant="error">無法讀取檢查表與基本資料，請重新載入。</Notice>
       )}
       <StatusSentences
-        is={`${{ INTAKE: '進料', BUILD: '施工', TEST: '試驗' }[sheet.inspection_type]}查驗單`}
-        now={`已填 ${sheet.progress.complete_count}/${sheet.progress.point_count} 項${sheet.progress.fail_count ? `，${sheet.progress.fail_count} 項不符合` : ''}`}
+        is={`${typeLabel}查驗單`}
+        now={now}
         next={
           sheet.status === 'COMPLETED'
             ? '已完成查驗。可以更正備註、實測值與照片說明。'
             : sheet.status === 'CANCELLED'
               ? '不用填了，需要時請工程師協助恢復。'
-              : '按下方按鈕開始或繼續填寫。'
+              : sheet.status === 'PENDING'
+                ? '按「開始填寫」。'
+                : remaining
+                  ? `補完 ${remaining} 項`
+                  : '全部填齊，請完成查驗。'
         }
       />
       {notice && <Notice>{notice}</Notice>}
@@ -319,53 +336,98 @@ function SheetEvidenceContent({ id }: { id: string }) {
       >
         {tab === 'items' && (
           <>
-            {!sheet.points.length && <p>這張單還沒有檢查項目。</p>}
-            {sheet.points.map((point) => (
-              <Card key={point.point_id}>
-                <h2>
-                  {point.sequence}．{point.title}
-                </h2>
-                <p>
-                  標準：
-                  {pointStandard(point)}
-                </p>
-                <p>照片：{point.photo_count} 張</p>
-                <p>
-                  {point.result
-                    ? { PASS: '符合', FAIL: '不符合', NA: '不適用' }[
-                        point.result.outcome
-                      ]
-                    : '未填'}
-                </p>
-                {point.result?.measurements.map((measurement) => (
-                  <p key={measurement.field_id}>
-                    {point.measurement_fields.find(
-                      (field) => field.field_id === measurement.field_id,
-                    )?.name ?? '實測值'}
-                    ：{measurement.value}
-                  </p>
-                ))}
-                {(point.result?.comment || point.result?.na_reason) && (
-                  <p>
-                    {point.result.outcome === 'NA' ? '不適用原因' : '備註'}：
-                    {point.result.comment || point.result.na_reason}
-                  </p>
-                )}
-                {canCorrect && point.result && (
-                  <Button onClick={() => setEditing(point.point_id)}>
-                    更正這一項
-                  </Button>
-                )}
-                {!point.result && sheet.allowed_actions.includes('fill') && (
-                  <Link to={`${base}/fill/${point.point_id}`}>去填</Link>
-                )}
-              </Card>
-            ))}
+            <DataTable
+              label="檢查項目"
+              emptyState={<p>這張單還沒有檢查項目。</p>}
+              rows={sheet.points}
+              rowKey={(point) => point.point_id}
+              columns={[
+                {
+                  key: 'title',
+                  label: '檢查項目',
+                  card: 'title',
+                  render: (point) => (
+                    <strong>
+                      {point.sequence}．{point.title}
+                    </strong>
+                  ),
+                },
+                {
+                  key: 'standard',
+                  label: '標準',
+                  card: 'meta',
+                  render: (point) => (
+                    <>
+                      <span className="sheet-point-mobile-label">標準：</span>
+                      {pointStandard(point)}
+                    </>
+                  ),
+                },
+                {
+                  key: 'result',
+                  label: '結果',
+                  card: 'note',
+                  render: (point) => <PointResult point={point} />,
+                },
+                {
+                  key: 'photos',
+                  label: '照片',
+                  card: 'meta',
+                  render: (point) => (
+                    <>
+                      <span className="sheet-point-mobile-label">照片：</span>
+                      {point.photo_count} 張
+                    </>
+                  ),
+                },
+                {
+                  key: 'comment',
+                  label: '備註',
+                  card: 'note',
+                  render: (point) => {
+                    const result = point.result ?? point.draft
+                    if (!result?.comment && !result?.na_reason) return null
+                    return (
+                      <>
+                        {result?.na_reason && (
+                          <p>不適用原因：{result.na_reason}</p>
+                        )}
+                        {result?.comment && <p>備註：{result.comment}</p>}
+                      </>
+                    )
+                  },
+                },
+                {
+                  key: 'action',
+                  label: '操作',
+                  card: 'action',
+                  render: (point) => {
+                    if (canCorrect && point.result)
+                      return (
+                        <Button
+                          variant="text"
+                          onClick={() => setEditing(point.point_id)}
+                        >
+                          更正這一項
+                        </Button>
+                      )
+                    if (
+                      !point.result &&
+                      sheet.allowed_actions.includes('fill')
+                    )
+                      return (
+                        <Link to={`${base}/fill/${point.point_id}`}>去填</Link>
+                      )
+                    return null
+                  },
+                },
+              ]}
+            />
           </>
         )}
         {tab === 'photos' && (
           <>
-            {!replacement && (
+            {!replacement && !captionPhoto && (
               <EvidenceSection
                 taskId={id}
                 status={sheet.status === 'DRAFT' ? 'PENDING' : sheet.status}
@@ -419,6 +481,8 @@ function SheetEvidenceContent({ id }: { id: string }) {
       {current?.result && (
         <SheetPointCorrection
           sheetId={id}
+          sheetName={sheet.name}
+          reportNumbers={metadata?.report_refs.map((report) => report.number)}
           point={current}
           onCancel={() => setEditing(null)}
           onSaved={changed}
@@ -432,9 +496,6 @@ function SheetEvidenceContent({ id }: { id: string }) {
       </section>
       {canFill && (
         <BottomBar aria-label="填寫操作">
-          <Button variant="secondary" onClick={() => navigate('/sheets')}>
-            返回清單
-          </Button>
           <Button
             variant="primary"
             disabled={filling}
@@ -442,11 +503,24 @@ function SheetEvidenceContent({ id }: { id: string }) {
           >
             {sheet.status === 'PENDING'
               ? '開始填寫'
-              : firstIncomplete
-                ? '繼續填寫'
+              : remaining
+                ? `繼續填寫（還剩 ${remaining} 項）`
                 : '完成查驗'}
           </Button>
         </BottomBar>
+      )}
+      {confirmStart && (
+        <ConfirmBox
+          modal
+          role="dialog"
+          title={`這張派給 ${sheet.assignee?.name_zh}，要由你來填嗎？`}
+          confirmLabel="由我來填"
+          onCancel={() => setConfirmStart(false)}
+          onConfirm={async () => {
+            setConfirmStart(false)
+            await startFilling(true)
+          }}
+        />
       )}
       {detail && (
         <ConfirmBox
@@ -483,6 +557,16 @@ function SheetEvidenceContent({ id }: { id: string }) {
             <Button
               onClick={() => {
                 setDetail(null)
+                setCaptionPhoto(detail)
+              }}
+            >
+              更正照片說明
+            </Button>
+          )}
+          {canCorrect && (
+            <Button
+              onClick={() => {
+                setDetail(null)
                 setReplacement(detail)
               }}
             >
@@ -493,6 +577,14 @@ function SheetEvidenceContent({ id }: { id: string }) {
             <Link to={`${base}/photos?office=1`}>內業照片編修與原圖對照</Link>
           )}
         </ConfirmBox>
+      )}
+      {captionPhoto && (
+        <SheetPhotoCaptionCorrection
+          sheetId={id}
+          photo={captionPhoto}
+          onCancel={() => setCaptionPhoto(null)}
+          onSaved={changed}
+        />
       )}
       {replacement && (
         <SheetPhotoReplacement
@@ -549,4 +641,47 @@ function pointStandard(point: SheetPoint): string {
       id: field.field_id,
     })),
   })
+}
+
+/** 唯讀摘要保留暫存、嚴重度與不適用資訊，不把有判定當作已填齊。 */
+function PointResult({ point }: { point: SheetPoint }) {
+  const result = point.result ?? point.draft
+  const outcome = result?.outcome
+  return (
+    <>
+      <span>
+        {outcome
+          ? {
+              PASS: '✓ 符合',
+              FAIL: '✗ 不符合',
+              NA: '不適用',
+            }[outcome]
+          : '未填'}
+      </span>
+      {!point.result && point.draft && <p>已暫存，尚未送出這一項。</p>}
+      {outcome === 'FAIL' && (
+        <p>
+          {result?.severity
+            ? `嚴重度：${{ MINOR: '輕微', MODERATE: '一般', SEVERE: '嚴重' }[result.severity]}`
+            : '已暫存，還要補：嚴重度'}
+        </p>
+      )}
+      {result?.measurements.map((measurement) => {
+        const field = point.measurement_fields.find(
+          (item) => item.field_id === measurement.field_id,
+        )
+        const unit = 'unit' in measurement ? measurement.unit : field?.unit
+        return (
+          <p key={measurement.field_id}>
+            {field?.name ?? '實測值'}：
+            <NoBreak>
+              {measurement.value}
+              {unit ? ` ${unit}` : ''}
+            </NoBreak>
+          </p>
+        )
+      })}
+      {point.needs_refill && <p>這一項需要重填。</p>}
+    </>
+  )
 }

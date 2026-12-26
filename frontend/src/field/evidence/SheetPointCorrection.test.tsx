@@ -63,7 +63,7 @@ describe('完成後單項更正', () => {
     fireEvent.change(screen.getByLabelText('更正原因（必填）'), {
       target: { value: '現場補充' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
     await waitFor(() => expect(saved).toHaveBeenCalledOnce())
     expect(correctFieldResult).toHaveBeenCalledWith(
       'sheet-demo',
@@ -90,13 +90,13 @@ describe('完成後單項更正', () => {
     fireEvent.change(screen.getByLabelText('更正原因（必填）'), {
       target: { value: '補充' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
     expect(await screen.findByText('內容沒有變動，不需要儲存。')).toBeVisible()
     expect(correctFieldResult).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText('備註'), {
       target: { value: '保留這段草稿' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
     await screen.findByText('無法儲存更正，請檢查內容或重新載入後再試。')
     expect(screen.getByLabelText('備註')).toHaveValue('保留這段草稿')
   })
@@ -123,5 +123,47 @@ describe('完成後單項更正', () => {
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
     await waitFor(() => expect(cancel).toHaveBeenCalledOnce())
+  })
+  it('不適用原因與備註各自保留，可在同一結果更正內原子送出', async () => {
+    const naPoint = {
+      ...point,
+      result: {
+        ...point.result!,
+        outcome: 'NA' as const,
+        na_kind: 'CANNOT_MEASURE' as const,
+        na_reason: '原原因',
+        comment: '原備註',
+      },
+    }
+    render(
+      <SheetPointCorrection
+        sheetId="sheet-demo"
+        point={naPoint}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('不適用原因'), {
+      target: { value: '更新的不適用原因' },
+    })
+    fireEvent.change(screen.getByLabelText('備註'), {
+      target: { value: '更新的備註' },
+    })
+    fireEvent.change(screen.getByLabelText('更正原因（必填）'), {
+      target: { value: '現場補充' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
+    await waitFor(() => expect(correctFieldResult).toHaveBeenCalledOnce())
+    expect(correctFieldResult).toHaveBeenCalledWith(
+      'sheet-demo',
+      'point-demo',
+      {
+        expected_revision: 3,
+        na_reason: '更新的不適用原因',
+        comment: '更新的備註',
+        measurements: [],
+        reason: '現場補充',
+      },
+    )
   })
 })

@@ -124,7 +124,6 @@ export function PhotoList({
                     <div className="evidence-photo-text">
                       <h5>{photo.caption || '未填註記'}</h5>
                       <p>{target}</p>
-                      <small>{photoIdentity(photo)}</small>
                       {photo.layer_render.render_state ===
                         'omitted_too_small' && (
                         <p className="evidence-hint">照片太小，標示未合成</p>
@@ -135,6 +134,7 @@ export function PhotoList({
                         </p>
                       )}
                     </div>
+                    <small>{photoIdentity(photo)}</small>
                     {open && (
                       <div className="evidence-photo-preview">
                         <PhotoThumb

@@ -51,62 +51,65 @@ export function SheetPhotoReplacement({
   return (
     <SheetEditBoundary dirty={dirty}>
       <>
-        <div hidden={discarding} inert={discarding || undefined}>
-          <ConfirmBox
-            modal
-            role="dialog"
-            asForm
-            title="替換現場版照片"
-            confirmLabel="儲存更正"
-            confirmDisabled={!draft || !reason.trim()}
-            busy={busy}
-            onCancel={() => {
-              if (dirty) setDiscarding(true)
-              else onCancel()
+        <div
+          className="sheet-photo-replacement-flow"
+          hidden={discarding}
+          inert={discarding || undefined}
+        >
+          <div
+            onChangeCapture={(event) => {
+              const target = event.target
+              if (
+                target instanceof HTMLInputElement &&
+                target.type === 'file' &&
+                target.files?.length
+              )
+                setEditStarted(true)
             }}
-            onConfirm={save}
           >
-            <p>更正會留下紀錄，已核發報告不變。</p>
-            {error && <Notice variant="error">{error}</Notice>}
-            <div
-              onChangeCapture={(event) => {
-                const target = event.target
-                if (
-                  target instanceof HTMLInputElement &&
-                  target.type === 'file' &&
-                  target.files?.length
-                )
-                  setEditStarted(true)
+            {/* 編修器自帶預覽與上一步，保持掛載才不會遺失影像。 */}
+            <PhotoReplacementEditor
+              taskId={sheetId}
+              photo={photo}
+              saving={busy}
+              onCancel={() => {
+                if (dirty) setDiscarding(true)
+                else onCancel()
               }}
+              onPrepared={(value) => {
+                pending.current = null
+                setDraft(value)
+              }}
+            />
+          </div>
+          {draft && (
+            <ConfirmBox
+              role="group"
+              asForm
+              title="確認替換現場版照片"
+              confirmLabel="確認更正"
+              confirmDisabled={!reason.trim()}
+              busy={busy}
+              onCancel={() => setDiscarding(true)}
+              onConfirm={save}
             >
-              <PhotoReplacementEditor
-                taskId={sheetId}
-                photo={photo}
-                saving={busy}
-                onCancel={() => {
-                  if (dirty) setDiscarding(true)
-                  else onCancel()
-                }}
-                onPrepared={(value) => {
-                  pending.current = null
-                  setDraft(value)
-                }}
-              />
-            </div>
-            <label>
-              更正原因（必填）
-              <textarea
-                disabled={busy}
-                required
-                maxLength={200}
-                value={reason}
-                onChange={(e) => {
-                  pending.current = null
-                  setReason(e.target.value)
-                }}
-              />
-            </label>
-          </ConfirmBox>
+              <p>更正會留下紀錄，已核發報告不變。</p>
+              {error && <Notice variant="error">{error}</Notice>}
+              <label>
+                更正原因（必填）
+                <textarea
+                  disabled={busy}
+                  required
+                  maxLength={200}
+                  value={reason}
+                  onChange={(e) => {
+                    pending.current = null
+                    setReason(e.target.value)
+                  }}
+                />
+              </label>
+            </ConfirmBox>
+          )}
         </div>
         {discarding && (
           <ConfirmBox

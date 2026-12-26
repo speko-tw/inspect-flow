@@ -48,3 +48,32 @@
 .sheet-evidence-page section > div + div {
   margin-top: 0.75rem;
 }
+
+.sheet-evidence-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.sheet-point-mobile-label {
+  display: none;
+}
+@media (max-width: 640px) {
+  /* 長位置與名稱用完整下一行，保留全文，也維持標籤與值相鄰。 */
+  .sheet-evidence-metadata .sheet-evidence-long-value {
+    grid-column: 1 / -1;
+    margin-top: -0.25rem;
+  }
+  .sheet-point-mobile-label {
+    display: inline;
+  }
+}
+
+/* 替換元件也用在其他頁；這裡只約束本頁預覽，不裁切原圖。 */
+.sheet-photo-replacement-flow .field-photo-replacement > img {
+  display: block;
+  width: min(100%, 32rem);
+  height: auto;
+  max-height: 60vh;
+  object-fit: contain;
+}
