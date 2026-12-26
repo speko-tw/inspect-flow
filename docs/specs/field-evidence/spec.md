@@ -62,7 +62,7 @@
 | FEV-R06 | 上傳端點**必須**使用 `multipart/form-data`；單檔上限預設 30 MB（30 × 1024 × 1024 位元組），得由設定檔調整，超過時串流中即拒收、不保存任何檔案。後端**必須**驗證內容確為可解碼的 JPEG 並受解碼像素上限約束；新上傳的現場版長邊**不得**超過 2560 px，後端讀取檔頭尺寸後、完整解碼前即拒絕超限影像（D2），**必須**以請求帶的 SHA-256 核對收到的內容，不符則拒收；**必須**自行計算並保存現場版與內業版的 SHA-256。驗 SHA 後，新 FIELD 若含 APP1（EXIF／XMP）、APP13（IPTC／Photoshop）或 COM 段，回 422 `evidence.invalid_image`、`details: {"reason": "metadata"}`；其他 APPn（含 APP0 JFIF、APP2 ICC）一律放行，拒收時不改寫位元組。新 FIELD 的 JPEG 在 EOI（`FFD9`）之後**不得**有任何位元組（不容許結尾補零或空白），否則同樣在驗 SHA 後回 422 `evidence.invalid_image`、`details: {"reason": "trailing_data"}`（SHA 不符仍先回 `evidence.sha256_mismatch`）；此規則同樣適用現場上傳、改善上傳與完成後更正取代，已保存的舊照片不追溯。任何失敗**不得**留下 `Evidence` 記錄或孤兒檔案。 | 必須／得／不得 | [KD-63](../../intents/03-decisions-and-stack.md#kd-63)、[API-R04](../api-conventions/spec.md#需求)；JPEG 限制、像素上限、請求雜湊核對與錯誤碼為規格設計；EOI 後資料拒收與縮圖重新編碼為範圍變更（負責人指示，[#944](https://github.com/speko-tw/inspect-flow/issues/944#issuecomment-7499843104)） |
 | FEV-R07 | 每次上傳**必須**帶前端產生的 UUID 冪等鍵。同一任務內同一鍵再次送達且請求指紋相同，後端**必須**回傳原結果、不建立第二筆照片；請求指紋包含現場版的 SHA-256、`item_id`、`is_overview`、`point_ids` 集合、`caption`、`captured_at`、`capture_source`、`field_edit` 與正規化後的現場 `layer` 設定。同一鍵但指紋不同（包含只改了註記、項次或 layer），**必須**拒絕，不得靜默忽略新欄位；並行的相同請求只能產生一筆照片。重放先驗證登入與權限，再比對冪等鍵，才檢查專案結案封存與查驗單狀態。 | 必須 | [KD-63](../../intents/03-decisions-and-stack.md#kd-63)；指紋範圍、比對範圍、重放順序與錯誤碼為規格設計 |
 | FEV-R08 | 前端上傳失敗時，照片**必須**留在畫面上；遇可重試的失敗（網路中斷、逾時、5xx、408、429）**必須**自動重試 3 次並採指數退避，之後顯示手動重送；重試與重送一律沿用同一個冪等鍵與同一份現場版。其他 4xx 不重試，依錯誤說明處理。站內離頁（含離開填寫頁、回清單）**不詢問**：上傳佇列屬現場層級，離頁後繼續（SHT-R72），失敗待重送的照片回到填寫頁或清單時仍可重送；只有**關閉分頁或重新整理**才註冊 `beforeunload` 使用瀏覽器內建提示，文字不可自訂，行動端不保證觸發。0.6.x **不得**做離線佇列、不得把待上傳照片寫入持久儲存、不得註冊快取型 Service Worker。 | 必須／不得 | [KD-61](../../intents/03-decisions-and-stack.md#kd-61)、[KD-63](../../intents/03-decisions-and-stack.md#kd-63)、[FUI-R09](../field-ui/spec.md#需求)；退避時程與可重試分類為規格設計 |
-| FEV-R09 | 照片寫入動作**必須**依查驗單狀態限制：上傳、修改註記與對應、刪除只在 `IN_PROGRESS` 且所屬專案未結案或封存時允許；內業版編修在 `IN_PROGRESS` 與 `COMPLETED` 允許；`DRAFT` 對現場不可見；`CANCELLED`（已作廢）與結案或封存專案下一律唯讀；讀取不受狀態限制（`DRAFT` 除外）。後端**必須**覆核，不得只靠前端隱藏控制項。多個條件同時不成立時，依[檢查順序](#檢查順序)回應，每個情境只會有一個錯誤碼。改善照片是例外：它在 `COMPLETED` 的查驗單可以上傳，須具該專案查核人員以上角色並依 CMV-R13 的改善照片條件（[CMV-R13](../completion-validation/spec.md#需求)）。有照片（含軟刪除）即屬「有紀錄」，該查驗單不可刪除，只能作廢（SHT-R41、R42）。 | 必須 | [STM-R01](../state-machines/spec.md#需求)、[STM-R13](../state-machines/spec.md#需求)、[FUI-R03](../field-ui/spec.md#需求)、[KD-32](../../intents/03-decisions-and-stack.md#kd-32)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-87](../../intents/03-decisions-and-stack.md#kd-87)；各狀態的允許範圍與檢查順序為規格設計，見 [FEV-Q3](#fev-q3)、[FEV-Q5](#fev-q5) |
+| FEV-R09 | 照片寫入動作**必須**依查驗單狀態限制：上傳、修改註記與對應、刪除只在 `IN_PROGRESS` 且所屬專案未結案或封存時允許；內業版編修在 `IN_PROGRESS` 與 `COMPLETED` 允許；`DRAFT` 僅所屬專案工程師以上與 admin 可見；不具草稿可見權限者，所有端點（含內業照片）均回與不存在相同的 404（SHT-R58）；`CANCELLED`（已作廢）與結案或封存專案下一律唯讀；讀取不受狀態限制（`DRAFT` 除外）。後端**必須**覆核，不得只靠前端隱藏控制項。多個條件同時不成立時，依[檢查順序](#檢查順序)回應，每個情境只會有一個錯誤碼。改善照片是例外：它在 `COMPLETED` 的查驗單可以上傳，須具該專案查核人員以上角色並依 CMV-R13 的改善照片條件（[CMV-R13](../completion-validation/spec.md#需求)）。有照片（含軟刪除）即屬「有紀錄」，該查驗單不可刪除，只能作廢（SHT-R41、R42）。 | 必須 | [STM-R01](../state-machines/spec.md#需求)、[STM-R13](../state-machines/spec.md#需求)、[FUI-R03](../field-ui/spec.md#需求)、[KD-32](../../intents/03-decisions-and-stack.md#kd-32)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-87](../../intents/03-decisions-and-stack.md#kd-87)；各狀態的允許範圍與檢查順序為規格設計，見 [FEV-Q3](#fev-q3)、[FEV-Q5](#fev-q5) |
 | FEV-R10 | 查驗單完成前，仍具該專案查核人員以上角色的拍照者，或具該專案工程師以上角色的內業**得**刪除未完成任務的照片；刪除為軟刪除並寫稽核事件，檔案與記錄保留。查驗單完成後、照片已標「舊結果（標準已變更）」，或照片已被核發報告引用時，**不得**刪除。被刪除的照片不計入覆蓋數與一般清單。MVP 不做自動清除，保存期限隨專案。「已被核發報告引用」由 `report-delivery` 提供的檢查註冊進來；該規格上線前視為未被引用。被引用照片不得刪除或替換現場版；已核發報告檔與快照固定當時照片內容。在既有權限與狀態守門下仍得整理內業版，供後續報告使用；被報告引用本身不阻擋（依負責人裁定 [#95](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7220686472)），這不改變舊版內容或新增 Evidence 圖片版本。草稿照片異動後須標示過期並於核發前重新產生；凍結方式及保存位置由 report-delivery 規格制定（依據：[負責人裁定 #95](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7220686472)）。 | 得／必須／不得 | [KD-62](../../intents/03-decisions-and-stack.md#kd-62)、[KD-55](../../intents/03-decisions-and-stack.md#kd-55)；引用檢查的接合方式為規格設計 |
 | FEV-R11 | 檢查表修改後，使用者選擇「一起更新」未完成（`DRAFT`、`PENDING`、`IN_PROGRESS`）的查驗單時，被標為「舊結果（標準已變更）」（`STANDARD_CHANGED`）的檢查項目，其照片（含總覽）在同一交易內一併標示並保留檔案，該項目因而待重填；哪些變動要重新查核、哪些可選擇保留，**一律依 SHT-R48**（本條不再列舉）。同一查驗單其他檢查項目不受影響。「已有結果」是指檢查項目有有效結果**或**有效照片（未刪除、未標舊結果）：只有照片、尚無結果的檢查項目被判定重新查核時，照片同樣標舊結果並待重填；已有結果時照片隨結果標示（結果層級見 CMV-R15）。範圍判斷只看有效結果與有效照片，不看 Task 層的 `has_result`。舊結果的照片不計入覆蓋數、不得用於報告、不得刪除或再編修，現場清單不顯示，內業**必須**找得到。選擇保留者照片與其對應不變。**已完成與已作廢的查驗單任何選擇都不動**（不退回進行中；作廢單恢復時也不重算；[KD-55](../../intents/03-decisions-and-stack.md#kd-55)、TPL-R37）。 | 必須 | [KD-55](../../intents/03-decisions-and-stack.md#kd-55)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-62](../../intents/03-decisions-and-stack.md#kd-62)、[STM-R04](../state-machines/spec.md#需求)、[STM-R05](../state-machines/spec.md#需求)、TPL-R37、[負責人裁定（2026-10-10，第 2、3 題）](https://github.com/speko-tw/inspect-flow/issues/105#issuecomment-6094452625)、[負責人直接指示（2026-10-10）](https://github.com/speko-tw/inspect-flow/issues/105#issuecomment-6093842135)；裁定 [FEV-Q6](#fev-q6)、[FEV-Q15](#fev-q15)；同一交易與現場隱藏為規格設計 |
 | FEV-R12 | 後端**必須**對每個照片端點以所屬專案的固定角色覆核、預設拒絕。讀取目前有效照片（包括 FIELD／OFFICE）限專案查閱人員以上；讀取已作廢、已刪除照片與更正歷程限專案查核人員以上；現場任務入口與上傳限專案查核人員以上；內業版編修、圖層／覆寫與內業版重產限專案工程師以上。「以上」包含所有上位角色，不以角色名稱等號判斷。修改註記／對應與軟刪除，須為拍照者且仍具該專案查核人員以上角色，或具該專案工程師以上角色。Admin 依系統管理員例外放行角色檢查，但不略過狀態、版本、引用、輸入與交易守門。只有管理權而非專案成員者不取得照片或其歷程內容。上傳與內業版編修等待本文或影像名額後，實際寫入前**必須**重新查詢專案角色與帳號狀態，不沿用等待前的請求快取；等待時不得持有 DB 寫鎖。公司業務角色與人員公司歸屬不作照片授權旗標。#550 是後續角色屬性的隔離議題；本切片不恢復內外部旗標，也不據此將已定的同專案查核能力限於本人被指派任務。 | 必須 | [#1071 固定角色與管理權](https://github.com/speko-tw/inspect-flow/issues/1071)、[PR-01](../../intents/02-principles.md#pr-01)、[KD-62](../../intents/03-decisions-and-stack.md#kd-62) |
@@ -201,7 +201,7 @@
 - 409：所屬專案已結案或封存（沿用專案生命週期守門的既有錯誤碼，SHT-R55）
 - 409 `evidence.photo_locked`：照片不允許刪除、現場版替換或已作廢照片編修；已核發報告引用照片的刪除／現場版替換之 `error.details.reason` 為 `referenced_by_report`，已作廢、已刪除分別為 `voided`、`deleted`。依權限重新產生內業版供新報告使用不因引用而拒絕；查驗單已完成、已作廢或專案結案封存不用此碼（見檢查順序）
 - 403 `permission.denied`：缺少所需專案權限或不是拍照者
-- 404 `resource.not_found`：Task 或照片不存在、`DRAFT` 對現場隱藏、照片不屬於該 Task
+- 404 `resource.not_found`：Task 或照片不存在、`DRAFT` 對不具草稿可見權限者隱藏、照片不屬於該 Task
 
 讀取縮圖與原尺寸圖片均先檢查實際 JPEG 格式、目前像素上限與完整解碼；即使上傳後調低設定，兩者也同樣回 422 `evidence.invalid_image`（`error.details.reason` 為 `pixels`）。
 
@@ -214,8 +214,8 @@
 <a id="檢查順序"></a>
 **檢查順序**（規格設計）：同一請求有多個條件不成立時，後端依下列順序回應第一個不成立者，每個情境只有一個錯誤碼：
 
-1. 未登入 401；缺少專案權限 403（`/field/` 端點與 `DRAFT` 依 [FUI-R06](../field-ui/spec.md#需求) 回 404）。
-2. Task 或照片不存在、`DRAFT` 對現場隱藏 404。
+1. 未登入 401；缺少專案權限 403（`/field/` 端點依 [FUI-R06](../field-ui/spec.md#需求) 隱藏無權限資源；不具草稿可見權限者依 SHT-R58 回 404）。
+2. Task 或照片不存在、`DRAFT` 對不具草稿可見權限者隱藏 404。
 3. 上傳的冪等重放（同鍵同指紋回原結果，不同指紋 409）。
 4. 專案已結案或封存 409（專案守門的既有錯誤碼）。
 5. Task 狀態不允許 409 `evidence.task_locked`（含 `COMPLETED` 的現場寫入與刪除）。
@@ -231,7 +231,7 @@
 | 內業版編修 | 拒絕 | 允許 | 允許 | 拒絕 |
 | 讀取 | 允許 | 允許 | 允許 | 允許 |
 
-`DRAFT` Task 對現場隱藏、回 404；一般專案照片讀取依 FEV-R12 的有效／歷史門檻；`DRAFT` 不會有照片。
+`DRAFT` Task 對查核與查閱人員隱藏，照片清單、詳情與影像均與不存在相同，回 404；所屬專案工程師以上與 admin 得讀取內業照片。其餘狀態依 FEV-R12 的有效／歷史門檻。
 
 **操作與角色下限**（依 [#1071 固定角色與管理權](https://github.com/speko-tw/inspect-flow/issues/1071)）：
 
