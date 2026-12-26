@@ -122,12 +122,12 @@ function renderPage(
           </CurrentUserProvider>
         ),
         children: [
-          { path: '/tasks/*', element: <FieldPage /> },
+          { path: '/sheets/*', element: <FieldPage /> },
           { path: '/settings', element: <p>密碼頁</p> },
         ],
       },
     ],
-    { initialEntries: [{ pathname: '/tasks/', state: options.state }] },
+    { initialEntries: [{ pathname: '/sheets/', state: options.state }] },
   )
   const view = render(<RouterProvider router={router} />)
   return { ...view, clear }
@@ -150,7 +150,7 @@ describe('今日任務首頁', () => {
     expect(await screen.findByRole('heading', { name: '任務' })).toBeVisible()
     await waitFor(() => expect(fieldTaskCalls(fetcher)).toHaveLength(1))
     expect(
-      screen.queryByRole('heading', { name: '我的任務' }),
+      screen.queryByRole('heading', { name: '我的查驗單' }),
     ).not.toBeInTheDocument()
 
     await act(async () => {
@@ -162,7 +162,7 @@ describe('今日任務首頁', () => {
       screen.getByText('目前沒有指派給你的任務，先列出全部可查核的任務。'),
     ).toBeVisible()
     expect(
-      screen.queryByRole('heading', { name: '我的任務' }),
+      screen.queryByRole('heading', { name: '我的查驗單' }),
     ).not.toBeInTheDocument()
     await act(async () => {
       resolveTasks[1](Response.json({ items: [], next_cursor: null }))
@@ -171,7 +171,7 @@ describe('今日任務首頁', () => {
       await screen.findByRole('heading', { name: '全部任務' }),
     ).toBeVisible()
     expect(
-      screen.queryByRole('heading', { name: '我的任務' }),
+      screen.queryByRole('heading', { name: '我的查驗單' }),
     ).not.toBeInTheDocument()
   })
 
@@ -242,13 +242,13 @@ describe('今日任務首頁', () => {
     const banner = screen.getByRole('banner')
     expect(
       within(banner).getByRole('link', { name: 'InspectFlow 工程查核系統' }),
-    ).toHaveAttribute('href', '/tasks')
+    ).toHaveAttribute('href', '/sheets')
     fireEvent.click(
       within(banner).getByRole('button', { name: '示範查核員 ▾' }),
     )
     expect(within(banner).getByRole('button', { name: '登出' })).toBeVisible()
     expect(
-      within(banner).getByRole('link', { name: '我的任務' }),
+      within(banner).getByRole('link', { name: '我的查驗單' }),
     ).toHaveAttribute('aria-current', 'page')
   })
 
@@ -295,7 +295,7 @@ describe('今日任務首頁', () => {
       'href',
       '/projects',
     )
-    expect(screen.getByRole('link', { name: '範本' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '檢查表範本' })).toHaveAttribute(
       'href',
       '/templates',
     )
@@ -567,7 +567,7 @@ describe('今日任務首頁', () => {
     await waitFor(() => expect(clear).toHaveBeenCalledOnce())
     fireEvent.click(screen.getByRole('link', { name: '設定' }))
     expect(screen.getByTestId('location')).toHaveTextContent(
-      '"from":"/tasks/?scope=all"',
+      '"from":"/sheets/?scope=all"',
     )
     expect(screen.getByText('密碼頁')).toBeInTheDocument()
   })
@@ -672,7 +672,7 @@ describe('今日任務首頁', () => {
     ).toBeVisible()
     expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
-      '/tasks',
+      '/sheets',
     )
     expect(screen.queryByText('目前沒有符合的任務')).not.toBeInTheDocument()
     page.unmount()
@@ -936,7 +936,7 @@ it('有指派的人維持預設我的任務，明確切換不被自動覆蓋', a
   renderPage()
   await screen.findByText(TASK.name)
   expect(
-    screen.getByRole('heading', { level: 1, name: '我的任務' }),
+    screen.getByRole('heading', { level: 1, name: '我的查驗單' }),
   ).toBeVisible()
   const scope = screen.getByLabelText('任務範圍')
   expect(

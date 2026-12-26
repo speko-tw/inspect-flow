@@ -3,10 +3,10 @@
  * 避免相同用語在入口間分歧。
  */
 export const NAV_LABELS = {
-  tasks: '我的任務',
+  tasks: '我的查驗單',
   projects: '我的專案',
   overview: '全部專案',
-  templates: '範本',
+  templates: '檢查表範本',
   people: '人員與公司',
   records: '操作紀錄',
   management: '管理',
@@ -30,11 +30,11 @@ export const PAGE_TITLES = {
   confirmPasswordChange: '確認變更密碼',
   setup: '初始設定',
   admin: '管理',
-  tasks: '我的任務',
+  tasks: '我的查驗單',
   projects: '我的專案',
   myProjects: '我的專案',
   overview: '全部專案',
-  templates: '查核項目範本',
+  templates: '檢查表範本',
   templateSuggestions: '範本建議審核',
   mySuggestions: '我的範本建議',
   account: '人員',
@@ -52,15 +52,16 @@ export const PAGE_TITLES = {
   projectMembers: '成員',
   projectMemberNew: '加入成員',
   projectMemberEdit: '修改成員角色',
-  projectItems: '查核項目',
-  projectZones: '分區',
-  projectZoneNew: '新增分區',
+  projectItems: '檢查表',
+  projectZones: '位置',
+  projectZoneNew: '新增位置',
   projectPlanning: '查核計畫',
-  projectProgress: '進度',
+  projectProgress: '查驗單',
   projectReports: '報告',
-  projectTask: '任務詳情',
-  projectItemNew: '新增專案查核項目',
-  projectItemChange: '修改專案查核項目',
+  projectTask: '查驗單詳情',
+  projectItemNew: '新增檢查表',
+  projectItemChange: '修改檢查表',
+  projectItemLibrary: '從檢查表範本加入',
 } as const
 
 /** 人員管理頁面使用的共用名稱。 */
@@ -103,7 +104,69 @@ export const APPEARANCE_LABELS = {
 
 /** #908：在「範本」裡省略重複詞，頁外仍用完整領域名稱。 */
 export const TEMPLATE_TAB_LABELS = {
-  items: '查核項目',
+  items: '檢查表範本',
   reports: '報告樣板',
-  suggestions: '建議',
+  suggestions: '範本建議',
 } as const
+
+/**
+ * SHT-R91：查驗單相關名詞的單一來源（名詞常數表）。畫面字串一律引用
+ * 這裡的鍵，不在各頁散寫；舊稱「任務」「查核項目」「查核項次」
+ * 「分區」「取消任務」不再出現在畫面。
+ */
+export const TERMS = {
+  sheet: '查驗單',
+  checklist: '檢查表',
+  item: '檢查項目',
+  itemName: '分項名稱',
+  loc: '檢查位置',
+  locShort: '位置',
+  open: '開查驗單',
+  void: '作廢',
+  del: '刪除',
+  disable: '停用',
+  restore: '恢復',
+  system: '系統',
+  type: '類型',
+  phase: '時機',
+  batch: '批次',
+  report: '報告',
+  issue: '核發',
+  mySheets: '我的查驗單',
+  library: '檢查表範本',
+  reportTemplate: '報告樣板',
+  roleManager: '專案經理（工地經理）',
+  /** 按鈕用詞例外：建立並派出不跳確認框（SHT-R97）。 */
+  btnCreateDispatch: '建立並派出',
+  /** 按鈕用詞例外：完成的確認鈕固定「確認完成」。 */
+  btnConfirmDone: '確認完成',
+} as const
+
+/** SHT-R89：專案頁籤依序為概況、查驗單、檢查表、報告、成員。 */
+export const PROJECT_TAB_LABELS = {
+  home: PAGE_TITLES.projectHome,
+  sheets: PAGE_TITLES.projectProgress,
+  checklists: PAGE_TITLES.projectItems,
+  reports: PAGE_TITLES.projectReports,
+  members: PAGE_TITLES.projectMembers,
+} as const
+
+/** SHT-R90：專案角色的畫面名稱；權限仍是四層逐層包含。 */
+export const ROLE_LABELS = {
+  viewer: '專案查閱人員',
+  inspector: '專案查核人員',
+  engineer: '專案工程師',
+  manager: TERMS.roleManager,
+} as const
+
+export type ProjectRoleKey = keyof typeof ROLE_LABELS
+
+/** 取本人在所有專案中最高的角色名稱；沒有專案角色時回傳 null。 */
+export function highestRoleLabel(
+  roles: readonly string[] | undefined,
+): string | null {
+  for (const key of ['manager', 'engineer', 'inspector', 'viewer'] as const) {
+    if (roles?.includes(key)) return ROLE_LABELS[key]
+  }
+  return null
+}

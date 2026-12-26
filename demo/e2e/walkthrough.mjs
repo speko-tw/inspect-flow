@@ -42,7 +42,7 @@ async function signIn(key) {
   await page.getByRole('button', { name: '登入' }).click()
   const landing = {
     office: '/projects',
-    field: '/tasks',
+    field: '/sheets',
     admin: '/overview',
   }[key]
   await page.waitForURL((url) => url.pathname === landing)

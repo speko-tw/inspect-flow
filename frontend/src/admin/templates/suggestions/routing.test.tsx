@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -223,9 +223,18 @@ describe('管理外殼註冊', () => {
       return
     }
     expect(
-      await screen.findByRole('heading', { name: '查核項目' }),
+      await screen.findByRole('heading', { name: '檢查表範本' }),
     ).toBeVisible()
-    expect(Boolean(screen.queryByRole('link', { name: '範本' }))).toBe(nav)
+    // 子頁籤也叫「檢查表範本」，所以只看全站導覽那一個。
+    const globalNav = screen.queryByRole('navigation', {
+      name: /全站導覽|管理功能/,
+    })
+    expect(
+      Boolean(
+        globalNav &&
+        within(globalNav).queryByRole('link', { name: '檢查表範本' }),
+      ),
+    ).toBe(nav)
     expect(screen.getByRole('navigation', { name: '範本頁籤' })).toBeVisible()
     expect(screen.queryByRole('link', { name: '從專案存為範本' })).toBeNull()
     expect(
