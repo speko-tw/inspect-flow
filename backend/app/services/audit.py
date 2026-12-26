@@ -1435,13 +1435,13 @@ for _event_type, _entity_type, _kind, _fields in (
         "template_system.created",
         "template_system",
         AuditEventKind.CREATED,
-        ("category_id", "name"),
+        ("category_id", "name", "code"),
     ),
     (
         "template_system.updated",
         "template_system",
         AuditEventKind.UPDATED,
-        ("name",),
+        ("name", "code"),
     ),
     (
         "template_system.deleted",
@@ -1473,6 +1473,10 @@ for _event_type, _entity_type, _kind, _fields in (
         entity_type=_entity_type,
         kind=_kind,
         fields=_fields,
+        nullable_fields=("code",)
+        if _event_type
+        in {"template_system.created", "template_system.updated"}
+        else (),
     )
 
 register_audit_event(
@@ -1753,6 +1757,16 @@ for _lifecycle_event in (
         optional_fields=("reason",),
         project_scoped=True,
     )
+
+# SHT-R52：已停用的計畫事件保留歷史定義，供舊紀錄與篩選契約使用。
+register_audit_event(
+    "inspection_plan.completion_date_changed",
+    entity_type="inspection_plan",
+    kind=AuditEventKind.UPDATED,
+    fields=("planned_completion_date",),
+    nullable_fields=("planned_completion_date",),
+    project_scoped=True,
+)
 
 # SHT-R33：建立、派出與指派各自有事件，全部與新單同交易。
 register_audit_event(

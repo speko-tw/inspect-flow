@@ -22,6 +22,160 @@ def _request(world):
     }
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("received_qty", 1),
+        ("received_qty", 1.5),
+        ("received_qty", "1e2"),
+        ("due_date", 20261226),
+        ("due_date", "20261226"),
+        ("arrival_date", "2026-W52-6"),
+    ],
+)
+def test_open_rejects_non_wire_quantity_and_dates(
+    db_session, make_client, field, value
+):
+    """SHT-R07/R19：HTTP 數量與日期遵守共用契約，不隱式轉型。"""
+    from sqlalchemy import func, select
+
+    from app.models import IdempotencyRequest, InspectionTask
+
+    world = _planning_world(db_session, make_client)
+    body = _request(world)
+    row = body["rows"][0]
+    row["inspection_type"] = "INTAKE"
+    if field == "received_qty":
+        row["locations"][0][field] = value
+        row["received_qty_unit"] = "組"
+    else:
+        row[field] = value
+    response = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        json=body,
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 422, response.text
+    assert db_session.scalar(select(func.count(InspectionTask.id))) == 0
+    assert db_session.scalar(select(func.count(IdempotencyRequest.id))) == 0
+
+
+def test_open_accepts_wire_quantity_and_dates(db_session, make_client):
+    """標準格式可經正式入口寫入，避免僅以拒絕案例證明驗證有效。"""
+    world = _planning_world(db_session, make_client)
+    body = _request(world)
+    body["rows"][0].update(
+        inspection_type="INTAKE",
+        locations=[{"zone_id": None, "received_qty": "1.125"}],
+        received_qty_unit="組",
+        arrival_date="2026-12-25",
+        due_date="2026-12-26",
+    )
+    response = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        json=body,
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 201, response.text
+    sheet = response.json()["items"][0]["sheet"]
+    assert sheet["due_date"] == "2026-12-26"
+    assert sheet["intake"]["arrival_date"] == "2026-12-25"
+    assert sheet["intake"]["received_qty"] == "1.125"
+
+
+@pytest.mark.parametrize("level", ["row", "location", "system"])
+@pytest.mark.parametrize(
+    "field", ["status", "plan_id", "row_version", "completed_by"]
+)
+def test_open_rejects_unknown_nested_fields_without_creating_sheets(
+    db_session, make_client, level, field
+):
+    """SHT-R20：各層白名單都拒絕額外欄位，失敗不得留單或冪等列。"""
+    from sqlalchemy import func, select
+
+    from app.models import IdempotencyRequest, InspectionTask
+
+    world = _planning_world(db_session, make_client)
+    body = _request(world)
+    row = body["rows"][0]
+    target = {
+        "row": row,
+        "location": row["locations"][0],
+        "system": row["system"],
+    }[level]
+    target[field] = "COMPLETED"
+    response = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        json=body,
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "request.validation_failed"
+    assert response.json()["error"]["fields"] == [
+        {"path": "/rows", "code": "field.invalid"}
+    ]
+    assert db_session.scalar(select(func.count(InspectionTask.id))) == 0
+    assert db_session.scalar(select(func.count(IdempotencyRequest.id))) == 0
+
+
+@pytest.mark.parametrize("row_index", [0, 1])
+def test_system_code_conflict_is_a_field_error_without_creation(
+    db_session, make_client, row_index
+):
+    """範本庫代碼不可被另一系統名稱使用，且錯誤不能變成 500。"""
+    from copy import deepcopy
+
+    from sqlalchemy import func, select
+
+    from app.models import (
+        IdempotencyRequest,
+        InspectionTask,
+        TemplateCategory,
+        TemplateSystem,
+    )
+
+    world = _planning_world(db_session, make_client)
+    audit = {
+        "created_by": world["admin_user"].id,
+        "updated_by": world["admin_user"].id,
+    }
+    category = TemplateCategory(name="DEMO 類別", **audit)
+    db_session.add(category)
+    db_session.flush()
+    db_session.add(
+        TemplateSystem(
+            category_id=category.id, name="DEMO 原系統", code="DEMO", **audit
+        )
+    )
+    db_session.commit()
+    body = _request(world)
+    if row_index:
+        body["rows"].append(deepcopy(body["rows"][0]))
+    body["rows"][row_index]["system"] = {
+        "name": "DEMO 另一系統",
+        "code": "demo",
+    }
+    response = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        json=body,
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"] == {
+        "code": "inspection_task.system_code_conflict",
+        "fields": [
+            {"path": f"/rows/{row_index}/system/code", "code": "field.invalid"}
+        ],
+    }
+    assert db_session.scalar(select(func.count(InspectionTask.id))) == 0
+
+    assert db_session.scalar(select(func.count(IdempotencyRequest.id))) == 0
+
+
 def test_http_open_replays_original_response(db_session, make_client):
     """成功201、同內容200及不同內容409都走真實路由。"""
     world = _planning_world(db_session, make_client)

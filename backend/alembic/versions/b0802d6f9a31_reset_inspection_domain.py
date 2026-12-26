@@ -262,8 +262,14 @@ def upgrade() -> None:
     # SQLite 舊交易模式不會為 DDL 自動 BEGIN；不能只依賴邏輯交易。
     bind.exec_driver_sql("BEGIN")
     _upgrade_domain(bind)
-    if bind.exec_driver_sql("PRAGMA foreign_key_check").all():
-        raise RuntimeError("M2 外鍵核對失敗；回滾查驗域重建")
+    violations = bind.exec_driver_sql("PRAGMA foreign_key_check").all()
+    if violations:
+        sample = [tuple(row) for row in violations[:5]]
+        raise RuntimeError(
+            f"M2 外鍵核對失敗；回滾查驗域重建。"
+            f"共 {len(violations)} 筆，前 5 筆"
+            f"（資料表、rowid、父表、外鍵序號）：{sample!r}"
+        )
 
 
 def _upgrade_domain(bind: sa.Connection) -> None:
