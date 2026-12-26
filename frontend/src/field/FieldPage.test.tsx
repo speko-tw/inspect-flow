@@ -115,12 +115,13 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     vi.mocked(fieldApi.list).mockResolvedValue(
       listing([
         detail({ id: 'active', status: 'IN_PROGRESS' }),
-        detail({ id: 'done', status: 'COMPLETED' }),
+        detail({ id: 'done', name: 'DEMO 完成單', status: 'COMPLETED' }),
       ]),
     )
     mountField(<FieldPage />)
     await screen.findByText('已填 2/5 項')
     fireEvent.click(screen.getByText('已完成（12 張）'))
+    await screen.findByRole('link', { name: /DEMO 完成單/ })
     expect(screen.getAllByText('DEMO 工程')).toHaveLength(1)
   })
 
