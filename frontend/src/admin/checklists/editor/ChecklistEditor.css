@@ -146,3 +146,242 @@
 .checklist-editor .point-grid tbody th {
   text-align: right;
 }
+
+/* 同列保持一個視覺單位，只有使用者展開時才顯示實測欄編輯區。 */
+.checklist-editor .checklist-measurements {
+  background: var(--color-bg-surface);
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
+.checklist-defaults {
+  max-width: 560px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+}
+.checklist-source,
+.checklist-inline-controls,
+.checklist-icon-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.checklist-source span {
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+.checklist-inline-controls {
+  flex-direction: column;
+  align-items: stretch;
+}
+.checklist-icon-actions button {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 20px;
+}
+.checklist-standard {
+  display: grid;
+  gap: 8px;
+}
+.checklist-editor .point-grid thead th:nth-child(3) {
+  width: 156px;
+}
+.checklist-editor .point-grid thead th:last-child {
+  width: 200px;
+}
+.checklist-editor .point-grid input,
+.checklist-editor .point-grid select,
+.checklist-editor .point-grid textarea {
+  min-height: 44px;
+  font-size: 14px;
+}
+.checklist-lifecycle {
+  border-top: 1px solid var(--color-border);
+  margin-top: 24px;
+  padding-top: 12px;
+}
+.checklist-lifecycle .checklist-actions {
+  justify-content: flex-start;
+}
+@media (width < 900px) {
+  .checklist-editor .point-grid__card-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+  }
+  .checklist-editor .field-title,
+  .checklist-editor .field-judgment,
+  .checklist-editor .field-standard,
+  .checklist-editor .field-instruction {
+    grid-column: 1 / -1;
+  }
+  .checklist-inline-controls {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 12px;
+    gap: 8px;
+  }
+  .checklist-inline-controls > button {
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+  .checklist-editor .point-grid__strip {
+    padding: 12px;
+  }
+  .checklist-editor .point-grid__card {
+    padding: 12px;
+  }
+}
+@media (width < 400px) {
+  .checklist-measurement {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (width < 900px) {
+  .checklist-editor .field-instruction > label {
+    display: none;
+  }
+  .checklist-editor .field-instruction summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    font-size: 14px;
+  }
+}
+.checklist-editor .point-grid__actions button {
+  font-size: 14px;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+@media (width < 900px) {
+  .checklist-editor .point-grid__actions {
+    padding-inline: 12px;
+  }
+}
+@media (width < 900px) {
+  .checklist-defaults {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+@media (width < 900px) {
+  .checklist-editor .point-grid__strip {
+    padding-inline: 8px;
+  }
+  .checklist-inline-controls > button {
+    font-size: 14px;
+  }
+}
+@media (width < 900px) {
+  .checklist-editor .field-judgment,
+  .checklist-editor .field-standard {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    align-items: start;
+    gap: 8px;
+  }
+  .checklist-editor .field-judgment > label,
+  .checklist-editor .field-standard > label {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    margin-bottom: 0;
+  }
+}
+.checklist-editor > h2 {
+  font-size: 24px;
+  line-height: 1.35;
+  margin-block: 16px;
+}
+.checklist-row-instruction {
+  padding: 12px 16px;
+  display: grid;
+  gap: 8px;
+}
+@media (width >= 900px) {
+  .checklist-inline-controls {
+    flex-direction: row;
+    align-items: center;
+  }
+  .checklist-inline-controls > button {
+    padding-inline: 8px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .checklist-editor .point-grid thead th:last-child {
+    width: 312px;
+  }
+  .checklist-editor .point-grid thead th:nth-child(3) {
+    width: 184px;
+  }
+}
+@media (width < 900px) {
+  .checklist-editor .point-grid__actions {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+  .checklist-editor .point-grid__actions > button {
+    width: auto;
+    flex: 0 0 auto;
+  }
+  .checklist-editor .field-instruction summary::before {
+    content: '▸';
+    margin-inline-end: 4px;
+  }
+  .checklist-editor .field-instruction details[open] > summary::before {
+    content: '▾';
+  }
+}
+.checklist-editor > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+@media (width < 900px) {
+  .checklist-editor .point-grid__card-fields input,
+  .checklist-editor .point-grid__card-fields select,
+  .checklist-editor .point-grid__card-fields textarea {
+    font-size: 16px;
+  }
+}
+@media (width < 900px) {
+  .checklist-editor .field-judgment > small,
+  .checklist-editor .field-standard > small {
+    grid-column: 2;
+  }
+}
+.checklist-editor .point-grid__limit-hint {
+  flex: 1 0 100%;
+}
+.checklist-limit-count {
+  white-space: nowrap;
+}
+@media (width < 900px) {
+  .checklist-editor .point-grid__actions {
+    flex-wrap: wrap;
+  }
+}
+/* 手機操作固定在視窗底部，留白放頁尾，避免卡在說明與補救區之間。 */
+@media (width <= 40rem) {
+  .checklist-editor {
+    padding-bottom: calc(var(--field-action-bar-height, 100px) + 24px);
+  }
+  .checklist-editor .bottom-bar {
+    position: fixed;
+    inset-inline: 0;
+    inset-block-end: 0;
+    margin: 0;
+  }
+  .checklist-editor .bottom-bar[data-keyboard-open='true'] {
+    position: static;
+  }
+}
+@media (width <= 40rem) and (max-height: 30rem) {
+  .checklist-editor .bottom-bar {
+    position: static;
+  }
+}

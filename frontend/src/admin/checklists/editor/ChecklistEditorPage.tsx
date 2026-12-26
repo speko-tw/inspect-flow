@@ -25,7 +25,8 @@ import * as projectShell from '../../projectHome/ProjectSectionShell'
 import { filledPointRows, type PointRow } from '../../templates/batchRows'
 import { createBlankPointRow } from '../../templates/pointRowIdentity'
 import { ApplyChangesDialog } from './ApplyChangesDialog'
-import { MeasurementFields } from './MeasurementFields'
+import { EditorPointRow } from './EditorPointRow'
+import { ChecklistLifecycle } from './ChecklistLifecycle'
 import {
   blankRows,
   fromPoint,
@@ -79,7 +80,7 @@ function ChecklistEditorForm() {
   const back = `/projects/${projectId}/checklists`
   const [record, setRecord] = useState<ChecklistOut | null>(null)
   const [title, setTitle] = useState('')
-  const [inspectionType, setType] = useState<InspectionType | ''>('')
+  const [inspectionType, setType] = useState<InspectionType | ''>('INTAKE')
   const [system, setSystem] = useState('')
   const [systems, setSystems] = useState<SystemOption[]>([])
   const [instruction, setInstruction] = useState('')
@@ -134,7 +135,7 @@ function ChecklistEditorForm() {
           return
         }
         const next = found?.inspection_points?.map(fromPoint) ?? blankRows()
-        const type = found?.inspection_type ?? ''
+        const type = found ? (found.inspection_type ?? '') : 'INTAKE'
         const name = found?.default_system?.name ?? ''
         setRecord(found ?? null)
         setTitle(found?.title ?? '')
@@ -163,6 +164,21 @@ function ChecklistEditorForm() {
       active = false
     }
   }, [projectId, checklistId, attempt])
+
+  useEffect(() => {
+    const key = Object.keys(errors)[0]
+    if (!key) return
+    if (key === 'title') {
+      document.getElementById('checklist-name')?.focus()
+      return
+    }
+    const [rowId, field] = key.split(':')
+    if (field?.startsWith('field-')) {
+      const index = field.slice('field-'.length)
+      const name = errors[key].includes('單位') ? 'unit' : 'name'
+      document.getElementById(`measurement-${rowId}-${index}-${name}`)?.focus()
+    } else document.getElementById(`point-${rowId}-${field}`)?.focus()
+  }, [errors])
 
   function changeRows(next: PointRow[]) {
     setRows(
@@ -290,12 +306,25 @@ function ChecklistEditorForm() {
   return (
     <div className="checklist-editor">
       <Link to={back}>← 回檢查表</Link>
-      <h2>{checklistId ? `修改檢查表：${record?.title}` : '新增檢查表'}</h2>
+      <h2>{checklistId ? `修改：${record?.title}` : '新增檢查表'}</h2>
+      {record && (
+        <p className="checklist-source">
+          <span>{record.source ? '來自範本庫' : '本專案自建'}</span>
+          用過 {record.used_sheet_count ?? 0} 次
+        </p>
+      )}
       <p className="muted-text">
         {count} 個檢查項目
         {record && `，${record.used_sheet_count ?? 0} 張查驗單使用`}
         ；改完按「儲存檢查表」。
       </p>
+      {record && !!record.used_sheet_count && (
+        <Notice variant="info">
+          已有 {record.used_sheet_count} 張查驗單用到這張表。
+          儲存時，如果還有沒完成的單，會問你要不要一起更新；
+          已完成的單永遠留著開單當時的項目。
+        </Notice>
+      )}
       <form onSubmit={(event) => void save(event)} noValidate>
         <fieldset
           disabled={busy || preview !== null}
@@ -307,7 +336,7 @@ function ChecklistEditorForm() {
               label="檢查表名稱"
               required
               error={errors.title}
-              hint="同一種檢查表只取一次名字。"
+              hint="照紙本表單的抬頭寫；通用的表不要寫進某一種材料的名字"
             >
               <Input
                 value={title}
@@ -364,44 +393,44 @@ function ChecklistEditorForm() {
             onFocusError={(id, field) =>
               document.getElementById(`point-${id}-${field}`)?.focus()
             }
-            renderDetails={(row, index) => (
-              <MeasurementFields
-                row={row as EditorRow}
-                index={index}
+            renderRow={(props) => (
+              <EditorPointRow
+                {...props}
                 errors={errors}
                 onChange={changeRow}
-                onMove={(direction) => moveRow(row.id, direction)}
-                canMoveUp={index > 0}
-                canMoveDown={index < count - 1}
+                onMove={(direction) => moveRow(props.row.id, direction)}
+                canMoveDown={props.index < count - 1}
               />
             )}
+            extraActions={
+              inspectionType === 'INTAKE' && (
+                <Button
+                  type="button"
+                  disabled={
+                    count +
+                      COMMON_INTAKE.filter(
+                        (name) => !rows.some((row) => row.title === name),
+                      ).length >
+                    200
+                  }
+                  onClick={() =>
+                    changeRows([
+                      ...filledPointRows(rows),
+                      ...COMMON_INTAKE.filter(
+                        (name) => !rows.some((row) => row.title === name),
+                      ).map((name) => ({
+                        ...createBlankPointRow(),
+                        title: name,
+                        judgment: 'none' as const,
+                      })),
+                    ])
+                  }
+                >
+                  ＋ 帶入常用項目
+                </Button>
+              )
+            }
           />
-          {inspectionType === 'INTAKE' && (
-            <Button
-              type="button"
-              disabled={
-                count +
-                  COMMON_INTAKE.filter(
-                    (name) => !rows.some((row) => row.title === name),
-                  ).length >
-                200
-              }
-              onClick={() =>
-                changeRows([
-                  ...filledPointRows(rows),
-                  ...COMMON_INTAKE.filter(
-                    (name) => !rows.some((row) => row.title === name),
-                  ).map((name) => ({
-                    ...createBlankPointRow(),
-                    title: name,
-                    judgment: 'none' as const,
-                  })),
-                ])
-              }
-            >
-              ＋ 帶入常用進料項目
-            </Button>
-          )}
           <details className="checklist-description">
             <summary>說明（選填）</summary>
             <label htmlFor="checklist-instruction" className="visually-hidden">
@@ -460,6 +489,12 @@ function ChecklistEditorForm() {
                 guard.leave()
               })
           }}
+        />
+      )}
+      {record && (
+        <ChecklistLifecycle
+          record={record}
+          onDone={() => navigation.allowNavigation(() => navigate(back))}
         />
       )}
       <UnsavedLeaveBox guard={navigation} />

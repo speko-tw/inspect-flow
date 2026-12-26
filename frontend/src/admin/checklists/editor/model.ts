@@ -115,7 +115,10 @@ export function fromPoint(point: ChecklistPointOut): EditorRow {
               : null,
           })
         : '',
-    unit: point.numeric_standard?.unit ?? '',
+    unit:
+      point.numeric_standard?.unit ??
+      point.measurement_fields.find((f) => f.field_type === 'number')?.unit ??
+      '',
     photos: String(point.evidence_requirements[0]?.min_count ?? 1),
     fields: point.measurement_fields.map((field) => ({
       client_id: field.id,

@@ -59,6 +59,7 @@ it('新建時以資料層儲存預設類型與系統，只有明確儲存才寫�
     await screen.findByLabelText('檢查表名稱', { exact: false }),
     { target: { value: 'DEMO 測試檢查表' } },
   )
+  expect(screen.getByLabelText('預設類型（選填）')).toHaveValue('INTAKE')
   fireEvent.change(screen.getByLabelText('預設類型（選填）'), {
     target: { value: 'TEST' },
   })
@@ -70,7 +71,7 @@ it('新建時以資料層儲存預設類型與系統，只有明確儲存才寫�
       target: { value: '外觀' },
     },
   )
-  fireEvent.change(screen.getByLabelText(/判定 第 1 項/), {
+  fireEvent.change(screen.getByLabelText(/標準方式 第 1 項/), {
     target: { value: 'none' },
   })
   expect(
@@ -87,7 +88,7 @@ it('新建時以資料層儲存預設類型與系統，只有明確儲存才寫�
 it('八欄貼上先預覽，有錯不加入，逐格修正後才能帶入', async () => {
   mount()
   await screen.findByLabelText('檢查表名稱', { exact: false })
-  fireEvent.click(screen.getByRole('button', { name: '貼上 Excel 資料' }))
+  fireEvent.click(screen.getByRole('button', { name: '貼上' }))
   fireEvent.change(screen.getByLabelText('貼上表格資料內容'), {
     target: {
       value: '開始時間\t亂填\t\t\t1\t\t日期時間\t是',
@@ -103,10 +104,12 @@ it('八欄貼上先預覽，有錯不加入，逐格修正後才能帶入', asyn
   })
   fireEvent.click(screen.getByRole('button', { name: '帶入 1 列' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '實測欄（1） 設定' }))
-  expect(screen.getByLabelText('型別')).toHaveValue('datetime')
+  fireEvent.click(screen.getByRole('button', { name: '實測 1 欄' }))
+  expect(screen.getByLabelText('怎麼記錄', { exact: true })).toHaveValue(
+    'datetime',
+  )
   expect(screen.getByRole('checkbox', { name: '選填' })).toBeChecked()
-  expect(screen.getByLabelText('說明 第 1 項')).toHaveValue(
+  expect(screen.getByLabelText('說明（選填） 第 1 項')).toHaveValue(
     '有"引號"\n與\t換行',
   )
 })
@@ -247,7 +250,7 @@ it('儲存失敗可繼續編輯再試，內容不丟失', async () => {
       target: { value: '外觀' },
     },
   )
-  fireEvent.change(screen.getByLabelText(/判定 第 1 項/), {
+  fireEvent.change(screen.getByLabelText(/標準方式 第 1 項/), {
     target: { value: 'none' },
   })
   mock.controls.failNext('checklists.create', {
@@ -261,4 +264,157 @@ it('儲存失敗可繼續編輯再試，內容不丟失', async () => {
   )
   fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
   await screen.findByText('已回檢查表')
+})
+
+it('列內實測入口展開在同一項目，排序與複製移除同一組', async () => {
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  expect(
+    screen.queryByLabelText('怎麼記錄', { exact: true }),
+  ).not.toBeInTheDocument()
+  const group = screen.getByRole('group', { name: '第 1 項操作' })
+  expect(within(group).getAllByRole('button')).toHaveLength(4)
+  expect(
+    within(group).getByRole('button', { name: '上移第 1 項' }),
+  ).toBeDisabled()
+  const toggle = screen.getAllByRole('button', { name: /實測 \d+ 欄/ })[0]
+  const owner = toggle.closest('article, tr')!
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  const panel = document.getElementById(toggle.getAttribute('aria-controls')!)!
+  expect(
+    owner.tagName === 'TR' ? owner.nextElementSibling : owner,
+  ).toContainElement(panel)
+  fireEvent.click(toggle)
+  expect(
+    document.getElementById(toggle.getAttribute('aria-controls')!),
+  ).toBeNull()
+})
+
+it.each(['text', 'number', 'datetime'])(
+  '怎麼記錄 %s 對應實測型別，保留獨立標準設定',
+  async (type) => {
+    mount()
+    await screen.findByLabelText('檢查表名稱', { exact: false })
+    fireEvent.change(screen.getByLabelText(/檢查項目 新檢查項目/), {
+      target: { value: 'DEMO 記錄項目' },
+    })
+    fireEvent.change(screen.getByLabelText('怎麼記錄 第 1 項'), {
+      target: { value: type },
+    })
+    expect(screen.getByLabelText('標準方式 第 1 項')).toHaveValue('none')
+    fireEvent.click(screen.getByRole('button', { name: '實測 1 欄' }))
+    expect(screen.getByLabelText('怎麼記錄', { exact: true })).toHaveValue(
+      type,
+    )
+    if (type === 'number') {
+      fireEvent.change(screen.getByLabelText('單位 第 1 項'), {
+        target: { value: 'm' },
+      })
+      expect(
+        screen.getByLabelText('單位', {
+          exact: false,
+          selector: '[id^="measurement-"]',
+        }),
+      ).toHaveValue('m')
+    }
+  },
+)
+
+it('使用張數、來源、影響提示與停用確認；使用過不能刪除', async () => {
+  mount(true)
+  await screen.findByText('本專案自建')
+  expect(screen.getByText(/已有 .* 張查驗單用到這張表/)).toHaveTextContent(
+    /會問你要不要一起更新.*已完成的單永遠留著開單當時的項目/,
+  )
+  expect(screen.getByRole('button', { name: '刪除這張檢查表' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: '停用這張檢查表' }))
+  expect(
+    mock.controls.calls.filter((c) => c.id === 'checklists.deactivate'),
+  ).toHaveLength(0)
+  fireEvent.click(screen.getByRole('button', { name: '確認停用' }))
+  await screen.findByText('已回檢查表')
+  expect(mock.controls.world().checklists[0].is_active).toBe(false)
+})
+
+it('未使用的表刪除前顯示後果；失敗保留內容，可取消再重試', async () => {
+  const world = mock.controls.world()
+  world.sheets = world.sheets.filter(
+    (s) => s.checklist.id !== world.checklists[0].id,
+  )
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  const remove = screen.getByRole('button', { name: '刪除這張檢查表' })
+  expect(remove).toBeEnabled()
+  fireEvent.click(remove)
+  expect(screen.getByText(/刪除後無法復原/)).toBeInTheDocument()
+  mock.controls.failNext('checklists.delete', {
+    status: 503,
+    code: 'server.busy',
+  })
+  fireEvent.click(screen.getByRole('button', { name: '確認刪除' }))
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', {
+        name: '確認刪除',
+      }),
+    ).toBeEnabled(),
+  )
+  expect(world.checklists[0]).toBeDefined()
+  fireEvent.click(screen.getByRole('button', { name: '確認刪除' }))
+  await screen.findByText('已回檢查表')
+})
+
+it('恢復入口依資料呈現，確認前不改狀態', async () => {
+  const record = mock.controls.world().checklists[0]
+  record.is_active = false
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.click(screen.getByRole('button', { name: '恢復這張檢查表' }))
+  expect(record.is_active).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: '確認恢復' }))
+  await screen.findByText('已回檢查表')
+  expect(record.is_active).toBe(true)
+})
+
+it('複製、上下移與移除不丟其他項目的內容', async () => {
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  const original = (
+    screen.getByLabelText('檢查項目 第 2 項') as HTMLInputElement
+  ).value
+  fireEvent.click(screen.getByRole('button', { name: '複製第 2 項' }))
+  expect(screen.getByLabelText('檢查項目 第 3 項')).toHaveValue(original)
+  fireEvent.click(screen.getByRole('button', { name: '上移第 3 項' }))
+  expect(screen.getByLabelText('檢查項目 第 2 項')).toHaveValue(original)
+  fireEvent.click(screen.getByRole('button', { name: '移除第 2 項' }))
+  expect(screen.getByLabelText('檢查項目 第 2 項')).toHaveValue(original)
+})
+
+it('實測欄錯誤會展開並聚焦，修正時保持展開', async () => {
+  mount()
+  fireEvent.change(
+    await screen.findByLabelText('檢查表名稱', {
+      exact: false,
+    }),
+    { target: { value: 'DEMO 數值表' } },
+  )
+  fireEvent.change(screen.getByLabelText(/檢查項目 新檢查項目/), {
+    target: { value: '長度' },
+  })
+  fireEvent.change(screen.getByLabelText('怎麼記錄 第 1 項'), {
+    target: { value: 'number' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  const unit = screen.getByLabelText('單位', {
+    exact: false,
+    selector: '[id^="measurement-"]',
+  })
+  expect(unit).toHaveFocus()
+  fireEvent.change(unit, { target: { value: 'cm' } })
+  expect(unit).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '實測 1 欄' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  )
 })

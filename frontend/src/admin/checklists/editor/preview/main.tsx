@@ -3,6 +3,10 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { enableSheetsMock, checklistsApi } from '../../../../sheets'
 import ChecklistEditorPage from '../ChecklistEditorPage'
 import { newField } from '../model'
+import AppHeader from '../../../../layout/AppHeader'
+import { CurrentUserProvider } from '../../../../auth/useCurrentUser'
+import { currentUserFixture } from '../../../../testing/contractFixtures'
+import ProjectSectionShell from '../../../projectHome/ProjectSectionShell'
 import '../../../../styles.css'
 
 /** T22 的開發驗收入口，僅由本 HTML 引用；T40 切換完成時移除。 */
@@ -59,23 +63,59 @@ async function start() {
     edit ? record.id : 'new'
   }`
   // 此開發入口使用 memory router 保留網址查詢參數供量測器切換場景。
+  const permissions = [
+    'project_inspection_item.edit',
+    'inspection_task.read',
+    'inspection_result.read',
+  ]
+  const user = currentUserFixture({
+    id: 'demo-user',
+    is_admin: false,
+    can_inspect_tasks: true,
+    can_create_project: true,
+    has_project_access: true,
+    project_roles: ['engineer'],
+    appearance: params.get('theme') === 'dark' ? 'dark' : 'light',
+  })
+  function editor() {
+    return (
+      <CurrentUserProvider value={{ user, clear: () => {} }}>
+        <div className="app-shell">
+          <AppHeader
+            user={user}
+            navLabel="主要導覽"
+            navItems={[
+              { to: '/projects', label: '我的專案' },
+              { to: '/field/tasks', label: '我的查驗單' },
+            ]}
+          />
+          <main>
+            <ProjectSectionShell
+              project={{
+                project_code: world.project.code,
+                name: world.project.name,
+                lifecycle_state: world.project.lifecycle,
+              }}
+              projectId={world.project.id}
+              activeSection="checklists"
+              viewerPermissions={permissions}
+            >
+              <ChecklistEditorPage viewerPermissions={permissions} />
+            </ProjectSectionShell>
+          </main>
+        </div>
+      </CurrentUserProvider>
+    )
+  }
   const memory = createMemoryRouter(
     [
       {
         path: '/projects/:projectId/checklists/new',
-        element: (
-          <ChecklistEditorPage
-            viewerPermissions={['project_inspection_item.edit']}
-          />
-        ),
+        element: editor(),
       },
       {
         path: '/projects/:projectId/checklists/:checklistId',
-        element: (
-          <ChecklistEditorPage
-            viewerPermissions={['project_inspection_item.edit']}
-          />
-        ),
+        element: editor(),
       },
       {
         path: '/projects/:projectId/checklists',
@@ -85,9 +125,7 @@ async function start() {
     { initialEntries: [actual] },
   )
   createRoot(document.getElementById('root')!).render(
-    <main style={{ maxWidth: 1200, margin: 'auto', padding: 16 }}>
-      <RouterProvider router={memory} />
-    </main>,
+    <RouterProvider router={memory} />,
   )
 }
 void start()

@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
+  type ComponentProps,
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
@@ -37,11 +38,24 @@ type PointGridProps = {
   rows: PointRow[]
   /** 檢查表可在同列下方編輯多實測欄；範本庫維持原介面。 */
   renderDetails?: (row: PointRow, index: number) => ReactNode
+  renderRow?: (props: ComponentProps<typeof PointRowView>) => ReactNode
+  extraActions?: ReactNode
   sheetFormat?: boolean
   errors: Record<string, string>
   onRowsChange: (rows: PointRow[]) => void
   onBlurValidate: (row: PointRow) => void
   onFocusError: (rowId: string, field: PointCell) => void
+}
+
+/** 自訂列以元件邊界渲染，事件回呼不在表格 render 階段呼叫。 */
+function GridRow({
+  renderRow,
+  rowProps,
+}: {
+  renderRow: PointGridProps['renderRow']
+  rowProps: ComponentProps<typeof PointRowView>
+}) {
+  return renderRow ? renderRow(rowProps) : <PointRowView {...rowProps} />
 }
 
 type GridMode = 'table' | 'strip'
@@ -93,10 +107,12 @@ const NO_ERRORS: RowErrors = {}
 function PointGridTable({
   children,
   sheetFormat,
+  hideInstruction,
   onPaste,
 }: {
   children: ReactNode
   sheetFormat: boolean
+  hideInstruction: boolean
   onPaste: (event: ClipboardEvent<HTMLElement>) => void
 }) {
   return (
@@ -105,11 +121,15 @@ function PointGridTable({
         <thead>
           <tr>
             <th>#</th>
-            {POINT_COLUMNS.map((column) => (
+            {POINT_COLUMNS.filter(
+              (column) => !hideInstruction || column.key !== 'instruction',
+            ).map((column) => (
               <th key={column.key}>
                 {sheetFormat && column.key === 'title'
                   ? '檢查項目'
-                  : column.label}
+                  : sheetFormat && column.key === 'judgment'
+                    ? '怎麼記錄'
+                    : column.label}
                 {['title', 'judgment'].includes(column.key) && (
                   <span aria-hidden="true"> *</span>
                 )}
@@ -133,6 +153,8 @@ function PointGridTable({
 export function PointGrid({
   rows,
   renderDetails,
+  renderRow,
+  extraActions,
   sheetFormat = false,
   errors,
   onRowsChange,
@@ -454,19 +476,21 @@ export function PointGrid({
       const details = !blank && renderDetails?.(row, index)
       return (
         <Fragment key={row.id}>
-          <PointRowView
-            sheetFormat={sheetFormat}
-            actions={actions}
-            atLimit={atLimit}
-            blocked={blank && atLimit}
-            card={card}
-            index={card ? visibleIndex : index}
-            key={row.id}
-            limitHintId={LIMIT_HINT_ID}
-            onBlurValidate={onBlurValidate}
-            row={row}
-            rowErrors={rowErrors.get(row.id) ?? NO_ERRORS}
-            tail={mode === 'table' && index === lastIndex && blank}
+          <GridRow
+            renderRow={renderRow}
+            rowProps={{
+              sheetFormat,
+              actions,
+              atLimit,
+              blocked: blank && atLimit,
+              card,
+              index: card ? visibleIndex : index,
+              limitHintId: LIMIT_HINT_ID,
+              onBlurValidate,
+              row,
+              rowErrors: rowErrors.get(row.id) ?? NO_ERRORS,
+              tail: mode === 'table' && index === lastIndex && blank,
+            }}
           />
           {details &&
             (card ? (
@@ -526,10 +550,16 @@ export function PointGrid({
         )}
       </div>
       <p className="point-grid__intro">
-        逐項填寫，或從 Excel 複製後直接貼上。
+        {sheetFormat
+          ? '表上的每一列，現場逐項判定。可逐項填寫，或從 Excel 複製後貼上。'
+          : '逐項填寫，或從 Excel 複製後直接貼上。'}
       </p>
       {mode === 'table' ? (
-        <PointGridTable onPaste={onPaste} sheetFormat={sheetFormat}>
+        <PointGridTable
+          onPaste={onPaste}
+          sheetFormat={sheetFormat}
+          hideInstruction={sheetFormat && Boolean(renderRow)}
+        >
           {renderRows(rows, false)}
         </PointGridTable>
       ) : (
@@ -545,7 +575,7 @@ export function PointGrid({
           onClick={addRow}
           disabled={atLimit}
         >
-          {sheetFormat ? '＋ 加一個檢查項目' : '再填一個項次'}
+          {sheetFormat ? '＋ 加一個項目' : '再填一個項次'}
         </button>
         <button
           className="point-grid__paste-action"
@@ -557,12 +587,25 @@ export function PointGrid({
             setPasteOpen(true)
           }}
         >
-          {sheetFormat ? '貼上 Excel 資料' : '貼上表格資料'}
+          {sheetFormat ? '貼上' : '貼上表格資料'}
         </button>
+        {extraActions}
         {atLimit && (
           <p className="point-grid__limit-hint" id={LIMIT_HINT_ID}>
-            已達 {MAX_INSPECTION_POINTS} 個{itemTerm}
-            上限，無法再新增、貼上或複製； 請移除不需要的{itemTerm}。
+            {sheetFormat ? (
+              <>
+                已達{' '}
+                <span className="checklist-limit-count">
+                  {MAX_INSPECTION_POINTS} 個{itemTerm}
+                </span>
+                上限，無法再新增、貼上或複製；請移除不需要的{itemTerm}。
+              </>
+            ) : (
+              <>
+                已達 {MAX_INSPECTION_POINTS} 個{itemTerm}
+                上限，無法再新增、貼上或複製； 請移除不需要的{itemTerm}。
+              </>
+            )}
           </p>
         )}
       </div>
