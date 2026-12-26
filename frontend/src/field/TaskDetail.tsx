@@ -159,11 +159,7 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
           />
           {task.allowed_actions.some(
             (action) => action === 'start' || action === 'fill',
-          ) && (
-            <div className={styles.detailAction}>
-              <StartAction task={task} fixed />
-            </div>
-          )}
+          ) && <StartAction task={task} fixed />}
           {task.status === 'COMPLETED' &&
             (!new URLSearchParams(location.search).get('tab') ||
               new URLSearchParams(location.search).get('tab') === 'items') && (

@@ -167,9 +167,14 @@
 }
 
 .detail {
-  display: grid;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   gap: 16px;
   min-width: 0;
+}
+.detail > :global([data-bottom-bar]) {
+  margin-top: auto;
 }
 
 .detail h1 {
@@ -198,16 +203,6 @@
 
 .points a > :last-child {
   flex-shrink: 0;
-}
-
-.detailAction {
-  padding: 12px 0 max(12px, env(safe-area-inset-bottom));
-  background: var(--color-bg-surface);
-}
-
-.detailAction > button {
-  width: 100%;
-  min-height: 48px;
 }
 
 @media (max-width: 40rem) {
@@ -267,17 +262,6 @@
   .cardBody h3 {
     line-height: 1.5;
   }
-  .detail {
-    padding-bottom: calc(88px + env(safe-area-inset-bottom));
-  }
-  .detailAction :global(.bottom-bar) {
-    position: fixed;
-    inset: auto 0 0;
-    margin: 0;
-  }
-  .detailAction :global(.bottom-bar[data-keyboard-open='true']) {
-    position: static;
-  }
 }
 
 /* 手機帳號區採用既有的小字級，姓名和展開符號可同列完整顯示。 */
@@ -300,6 +284,15 @@
 .pointHeading > :last-child {
   flex-shrink: 0;
 }
+@media (max-width: 40rem) {
+  .pointHeading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pointHeading > :last-child {
+    justify-self: start;
+  }
+}
 
 .pointMeta {
   margin: 8px 0 0;
@@ -315,14 +308,6 @@
   gap: 12px;
   padding-block: 4px;
   border: 0;
-}
-
-@media (max-width: 40rem) {
-  .detailAction {
-    height: 0;
-    padding: 0;
-    background: transparent;
-  }
 }
 
 /* 桌機將同組資料排成兩欄，縮短跨列閱讀距離。 */
@@ -357,21 +342,6 @@
 }
 .metadata[open] summary::after {
   content: '⌃';
-}
-
-@media (min-width: 641px) {
-  .detailAction {
-    justify-self: start;
-    padding: 0;
-    background: transparent;
-  }
-  .detailAction :global(.bottom-bar) {
-    width: fit-content;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-  }
 }
 
 /* 更正入口與內容共用卡片高度，不能被下一排的項目蓋住。 */
@@ -445,6 +415,9 @@
   min-width: 0;
 }
 .contextMain > dl:first-child {
+  grid-column: 1 / -1;
+}
+.contextLocation {
   grid-column: 1 / -1;
 }
 .contextMain > dl > div {
