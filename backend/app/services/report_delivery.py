@@ -10,6 +10,7 @@ from app.models import (
     ReportTemplateVersion,
     User,
 )
+from app.services.operator import get_current_operator
 from app.services.permissions import (
     EffectiveAccess,
     active_project_manager_ids,
@@ -71,11 +72,16 @@ def review_metadata(
     can_read_history = access.is_admin or (
         "report.read_history" in access.project_permissions
     )
+    builtin = get_current_operator(db).is_system
+    can_manage_version = (
+        access.is_admin or "report.issue" in access.project_permissions
+    )
     return {
         # 查閱人員只看正式檔，不提供樣板資訊（RPT-R24）。
         **(template_label(db, report, snapshot) if can_read_history else {}),
-        "can_issue": access.is_admin
-        or "report.issue" in access.project_permissions,
+        "can_issue": can_manage_version and not builtin,
+        "can_revise": can_manage_version,
+        "issue_requires_named_account": builtin,
         "can_read_history": can_read_history,
         "managers": [user.name_zh or user.username for user in managers],
         "review_counts": {

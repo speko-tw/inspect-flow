@@ -1,4 +1,4 @@
-// 假資料傳輸：在記憶體內回答全部 53 個端點，行為照規格的狀態機、權限與
+// 假資料傳輸：在記憶體內回答全部 54 個端點，行為照規格的狀態機、權限與
 // 錯誤碼。與真後端共用 `Transport` 介面，所以畫面可以直接換用。
 
 import { endpoints } from '../contract.generated'
@@ -18,12 +18,15 @@ import { views } from './handlers/views'
 import { atLeast } from './rules'
 import {
   failure,
+  fail,
+  invalid,
   forbidden,
   type Args,
   type Ctx,
   type Handler,
   type MockFailure,
 } from './support'
+import { validateInput } from './validation'
 import { buildWorld } from './world'
 import type { Person, Scenario, World, WorldOptions } from './world'
 
@@ -71,6 +74,7 @@ export interface MockControls {
 
 /** 各端點最低角色（對應端點表的權限碼）；特例由處理器自己再檢查。 */
 function minimumRole(permission: string): SheetRole | 'special' {
+  if (permission === 'project_member.manage') return 'manager'
   if (permission.startsWith('role:')) return 'special'
   if (permission === 'inspection_result.read_history') return 'inspector'
   if (permission === 'inspection_task.inspect') return 'inspector'
@@ -122,6 +126,9 @@ export function createMockSheets(options: MockOptions = {}): {
       state.latency = ms
     },
     setLifecycle(next) {
+      if (state.world.project.lifecycle !== next)
+        state.world.project.lifecycle_revision =
+          (state.world.project.lifecycle_revision ?? 0) + 1
       state.world.project.lifecycle = next
     },
     failNext(id, info) {
@@ -170,8 +177,24 @@ export function createMockSheets(options: MockOptions = {}): {
     } else if (!atLeast(state.role, minimum)) {
       forbidden()
     }
+    // SHT-R55：不能只靠 allowed_actions 隱藏操作來模擬唯讀。
+    if (spec.method !== 'GET' && state.world.project.lifecycle !== 'ACTIVE') {
+      fail(409, `project.${state.world.project.lifecycle.toLowerCase()}`)
+    }
+    const validated = { ...loose }
+    if (spec.request) {
+      validated.body = validateInput(spec.request, loose.body) as Args['body']
+    }
+    if (spec.query) {
+      validated.query = validateInput(
+        spec.query,
+        loose.query ?? {},
+      ) as Args['query']
+    }
+    if (validated.query?.dispatched_by_me === false)
+      invalid('/dispatched_by_me')
     const handler = handlers[id] as Handler
-    const reply = handler(ctx, loose)
+    const reply = handler(ctx, validated)
     const status = reply.status ?? spec.statuses[0]
     return {
       status,

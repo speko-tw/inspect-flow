@@ -30,9 +30,17 @@ import {
 
 const TYPES: InspectionType[] = ['INTAKE', 'BUILD', 'TEST']
 const PERMISSIONS: Record<string, string[]> = {
-  viewer: ['inspection_task.read', 'inspection_result.read'],
+  viewer: [
+    'inspection_task.read',
+    'inspection_result.read',
+    'project_zone.read',
+  ],
   inspector: ['inspection_task.inspect'],
-  engineer: ['inspection_task.create', 'inspection_task.manage'],
+  engineer: [
+    'inspection_task.create',
+    'inspection_task.manage',
+    'project_zone.manage',
+  ],
   manager: ['inspection_task.void_completed'],
 }
 
@@ -76,6 +84,7 @@ function total(list: SheetDetail[]) {
 }
 
 function fieldRow(
+  ctx: Ctx,
   sheet: SheetDetail,
   projectName: string,
   lifecycle: string,
@@ -92,6 +101,24 @@ function fieldRow(
     zone: sheet.zone,
     location_text: sheet.location_text,
     assignee: sheet.assignee,
+    suggested_assignee: sheet.assignee
+      ? {
+          name_zh: sheet.assignee.name_zh,
+          is_me: sheet.assignee.id === ctx.me().id,
+          is_active: Boolean(
+            ctx.world.people.find(
+              (person) =>
+                person.id === sheet.assignee?.id && person.is_active !== false,
+            ),
+          ),
+        }
+      : null,
+    started_by: sheet.started_by_user
+      ? {
+          name_zh: sheet.started_by_user.name_zh,
+          is_me: sheet.started_by_user.id === ctx.me().id,
+        }
+      : null,
     dispatched_at: sheet.dispatched_at,
     completed_at: sheet.completed_at,
     due_date: sheet.due_date,
@@ -102,9 +129,41 @@ function fieldRow(
 }
 
 export const views = {
+  'lifecycle.get': (ctx) => {
+    requireRole(ctx, 'manager')
+    const world = ctx.world
+    const reports = new Set<string>()
+    const sheets = world.sheets.filter(
+      (s) => s.project_id === world.project.id,
+    )
+    for (const sheet of sheets) {
+      for (const ref of world.reports.get(sheet.id) ?? []) {
+        if (ref.state === 'PENDING_ISSUE') reports.add(ref.id)
+      }
+    }
+    return {
+      data: {
+        state: world.project.lifecycle,
+        revision: world.project.lifecycle_revision ?? 0,
+        archived_at:
+          world.project.lifecycle === 'ARCHIVED' ? world.clock.now : null,
+        unfinished_task_count: sheets.filter((s) =>
+          ['DRAFT', 'PENDING', 'IN_PROGRESS'].includes(s.status),
+        ).length,
+        member_count: world.people.filter((p) => p.is_active !== false).length,
+        completed_unreported_task_count: sheets.filter(
+          (s) =>
+            s.status === 'COMPLETED' &&
+            !(world.reports.get(s.id) ?? []).length,
+        ).length,
+        pending_issue_report_count: reports.size,
+      },
+    }
+  },
   'summary.get': (ctx) => {
     const { world } = ctx
     const role = ctx.role()
+    const activeMembers = world.people.filter((p) => p.is_active !== false)
     const engineer = atLeast(role, 'engineer')
     const all = visible(ctx)
     const live = alive(all)
@@ -127,6 +186,12 @@ export const views = {
     const codes = Object.entries(PERMISSIONS)
       .filter(([name]) => atLeast(role, name as typeof role))
       .flatMap(([, list]) => list)
+      .filter(
+        (code) =>
+          world.project.lifecycle === 'ACTIVE' ||
+          code.endsWith('.read') ||
+          code.endsWith('.read_history'),
+      )
     const reinspect = live.filter(
       (sheet) =>
         (sheet.status === 'PENDING' || sheet.status === 'IN_PROGRESS') &&
@@ -146,8 +211,8 @@ export const views = {
     const nextSteps: NextStep[] = [
       {
         code: 'add_members',
-        count: world.people.length,
-        pending: world.people.length === 0,
+        count: activeMembers.length,
+        pending: activeMembers.length === 0,
       },
       {
         code: 'add_inspection_items',
@@ -186,7 +251,7 @@ export const views = {
         can_apply_templates: engineer,
         can_view_intake_quantities: role === 'manager' || role === 'viewer',
         viewer_permission_codes: codes,
-        member_count: world.people.length,
+        member_count: activeMembers.length,
         inspection_item_count: activeChecklists.length,
         zone_count: world.zones.length,
         task_counts: {
@@ -272,7 +337,7 @@ export const views = {
         next_steps: nextSteps,
         primary_step: nextSteps.find((step) => step.pending)?.code ?? null,
         onboarding: {
-          has_members: world.people.length > 1,
+          has_members: activeMembers.length > 1,
           has_checklists: world.checklists.length > 0,
           has_sheets: world.sheets.length > 0,
         },
@@ -404,7 +469,12 @@ export const views = {
             a.id.localeCompare(b.id),
         )
         .map((sheet) =>
-          fieldRow(sheet, ctx.world.project.name, ctx.world.project.lifecycle),
+          fieldRow(
+            ctx,
+            sheet,
+            ctx.world.project.name,
+            ctx.world.project.lifecycle,
+          ),
         ),
       args.query,
     )
@@ -439,7 +509,12 @@ export const views = {
     requireRole(ctx, 'inspector')
     const sheet = view(ctx, findSheet(ctx, pathParam(args, 'id')))
     const detail: FieldSheetDetail = {
-      ...fieldRow(sheet, ctx.world.project.name, ctx.world.project.lifecycle),
+      ...fieldRow(
+        ctx,
+        sheet,
+        ctx.world.project.name,
+        ctx.world.project.lifecycle,
+      ),
       points: sheet.points,
       started_at: sheet.started_at,
       inspection_date: sheet.inspection_date,

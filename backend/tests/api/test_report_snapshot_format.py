@@ -23,6 +23,7 @@ from tests.api.test_report_source_drift import (
     _generate,
     env,  # noqa: F401 - 全部項次、照片與註記都收錄的報告
 )
+from tests.api.test_report_source_drift import named_issuer as named_issuer
 from tests.report_snapshots import make_snapshot_outdated
 
 # 匯入的 fixture 與測試參數同名，參數行才需要關閉 F811。
@@ -93,6 +94,7 @@ def test_outdated_preview_cannot_be_issued_directly(
 def test_outdated_preview_says_the_system_was_updated(
     env,  # noqa: F811
     version,
+    named_issuer,
 ):
     """清單與詳情同一個原因；沒有人改過資料時不得暗示有。"""
     client, base = env["client"], env["base"]
@@ -108,7 +110,8 @@ def test_outdated_preview_says_the_system_was_updated(
         assert _data_change_claims(payload) == []
     assert detail["changes"] == []
     # 已經標過期之後再核發，原因仍是系統更新，不是資料變動。
-    refused = _issue(client, base)
+    refused = _issue(named_issuer, base)
+    assert refused.status_code == 409, refused.text
     assert refused.json()["error"]["code"] == "report.preview_outdated"
     assert client.get(base + "/preview.pdf").status_code == 200
 
