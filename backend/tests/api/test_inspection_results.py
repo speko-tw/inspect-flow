@@ -559,6 +559,9 @@ def test_complete_taipei_date_proxy_and_future_rejected(
     world = result_world(db_session, make_client)
     for i in range(5):
         assert put(world, i, outcome="NA", na_kind="NONE").status_code == 201
+    before_version = db_session.get(
+        InspectionTask, world["task_id"]
+    ).row_version
     instant = datetime(2026, 12, 25, 16, 0, tzinfo=UTC)
     monkeypatch.setattr(completion_validation, "utc_now", lambda: instant)
     future = world["field"].post(
@@ -578,6 +581,8 @@ def test_complete_taipei_date_proxy_and_future_rejected(
     db_session.expire_all()
     task = db_session.get(InspectionTask, world["task_id"])
     assert task.status == "COMPLETED"
+    assert task.row_version == before_version + 1
+    assert saved.json()["row_version"] == task.row_version
     assert task.inspection_date.isoformat() == "2026-12-26"
     assert task.completed_at == instant
     assert task.actual_inspector == "DEMO" and task.proxy_entry

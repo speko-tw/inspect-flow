@@ -410,6 +410,7 @@ def complete_task(
     task.actual_inspector_project_member_id = identity["member_id"]
     task.actual_inspector_user_id = identity["user_id"]
     task.status = "COMPLETED"
+    task.row_version += 1
     task.completed_by = operator.id
     task.completed_at = utc_now()
     task.updated_by = operator.id
