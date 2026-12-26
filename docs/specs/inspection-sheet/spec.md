@@ -796,16 +796,20 @@
 - `GET …/inspection-items`：查詢 `is_active`（`true`／`false`，不帶＝全部）、`inspection_type`（也回該類型與「尚未設類型」者）、`q`、`include=points`、`sort`（`DEFAULT`＝名稱；`RECENT`＝最近被單使用者在前，供開單自動帶入）。回 `{"items": [{id, title, instruction, last_used_at（新，最近一張使用它的單的建立時間，未用過為 null）, last_system（新，該檢查表最近一張單的 {code, name}，沒有為 null）, inspection_type（新）, default_system: {code, name} 或 null（新）, is_active, standard_revision, point_count, used_sheet_count（新）, open_sheet_count（新）, source: {template_name, category_name, system_name} 或 null}]}`；加 `include=points` 時每筆帶 `inspection_points`。回應另有頂層 `recent`：`{"inspection_type"}`（專案最近一張單的類型，沒有為 null），供開單預設類型。查閱人員也可讀；`last_used_at`、`last_system`、`used_sheet_count`、`open_sheet_count` 與 `recent` 對**工程師以下回 null**（避免透露草稿單存在，R58）；未設類型者標 `inspection_type: null`（畫面標「請補類型」）。
 - `POST …/inspection-items` body：`{"title", "instruction", "inspection_type"（新，可空）, "default_system"（新，`{name, code?}`，可空）, "inspection_points": [{"title", "instruction", "text_standard", "numeric_standard", "measurement_fields": [{"name", "field_type": "text"｜"number"｜"datetime", "unit", "required"（新，預設 true）, "time_role"（新，`START`／`END`／null）}], "evidence_requirements": [{"min_count"}]}]}`；`measurement_fields` 的 `datetime` 不收 `unit`，`time_role` 只用在 `datetime`，同一張檢查表至多各一個 `START`、`END`（R69）；其餘沿用 IP-R34 的長度與結構驗證。→ 201 回完整檢查表。
 - `PATCH` 同上結構，另有套用選擇（見[檢查表套用](#檢查表套用)）。
-  `inspection_points[].id` 與 `measurement_fields[].id` 為既有項目／實測欄的穩定識別：帶 id 保留身分，省略或 null 建立新項，不得以 sequence 或名稱猜測舊身分。id 必須屬於本檢查表及該項，不得重複，否則 422 欄位錯誤；排序變動不改 id。預覽與套用皆逐張依目前快照比較，不以最新檢查表取代各單的比較基準（沿用 IP-R13 的身分規則）。
-
-`GET …/lifecycle` 沿用狀態、revision、archived_at、unfinished_task_count、member_count，補 `completed_unreported_task_count`（已完成且未被任何現行草稿／產出中／待核發／已核發報告收錄的單數）與 `pending_issue_report_count`（同專案 PENDING_ISSUE 報告份數，去重計數）；被作廢或取代的報告不算現行收錄。只回計數，權限沿用生命週期端點，不擴大內容讀取權；POST 生命週期操作的回應同樣帶這兩個數字。位置管理的權限摘要使用正式 `project_zone.manage`，結案／封存時不回寫入權限碼。
+  `inspection_points[].id` 與 `measurement_fields[].id` 為既有項目／實測欄的穩定識別：帶 id 保留身分，省略或 null 建立新項，不得以 sequence 或名稱猜測舊身分。id 必須屬於本檢查表及該項，不得重複，否則 422 欄位錯誤；排序變動不改 id。預覽與套用皆逐張依目前快照比較，不以最新檢查表取代各單的比較基準（沿用 TPL-R38 的身分規則）。
 - `:deactivate`、`:activate`：無 body，回檢查表；已啟用／已停用重送回 200 且不寫稽核。
 - `DELETE`：未被任何單（含草稿、作廢）使用才可刪，成功 204；被使用 409 `project_inspection_item.in_use`，`details: {"sheet_count": n, "draft_count": n, "with_record_count": n}`（畫面據此寫「改按停用」的說明）。
 - `GET …/inspection-items/{item_id}/tasks`：`{"items": [{id, name, status, has_record, zone_name}], "next_cursor"}`，供擋下說明列出使用中的單。
 - `POST …/inspection-items:apply-template` 與 `GET …/templates`：沿用現行請求與分頁；範本項目回應新增 `inspection_type`、`system: {code, name}`；`GET …/templates` 新增查詢 `inspection_type`（只列該類型與未設類型者）。套用時範本項目的 `inspection_type` 帶入檢查表的預設類型，系統帶入預設系統（含代碼）；範本的實測欄一併複製 `required`、`value_format`、`time_role`（複製邏輯由 T12 負責，見計畫）。
   `GET …/templates` 另接受 `include=points`，與檢查表清單一致：每筆加回範本的 `instruction` 與完整 `inspection_points`（形狀與檢查表項目相同，含指引、文字／數值標準、實測欄及佐證需求），供加入前預覽；未帶時兩欄得省略或為 null。預覽與套用必須使用同一份範本內容；套用仍複製成專案自己的檢查表。
 
+### 專案生命週期
+
+`GET …/lifecycle` 沿用狀態、revision、archived_at、unfinished_task_count、member_count，補 `completed_unreported_task_count`（已完成且未被任何現行草稿／產出中／待核發／已核發報告收錄的單數）與 `pending_issue_report_count`（同專案 PENDING_ISSUE 報告份數，去重計數）；被作廢或取代的報告不算現行收錄。只回計數，權限沿用生命週期端點，不擴大內容讀取權；POST 生命週期操作的回應同樣帶這兩個數字。
+
 ### 概況、統計、逾期
+
+位置管理的權限摘要使用正式 `project_zone.manage`，結案／封存時不回寫入權限碼。
 
 `GET …/workflow-summary` 保留既有欄位 `can_apply_templates`、`can_update_companies`、`viewer_permission_codes`、`project`、`members` 計數，撤回 `plan_count` 與 `create_plan` 步驟，新增 `can_view_intake_quantities`（布林，依 R105 的角色清單；false 時畫面不顯示入口），以及：
 
@@ -1193,11 +1197,11 @@
 | SHT-AC25 | 剛建立的一批：A、B 為 `PENDING`，C 為 `PENDING` | 復原；改成 C 已開始且有一筆草稿再復原；復原後以原鍵重送開單 | 第一次全部刪除並各寫 `deleted`；第二次 409 `undo_blocked` 列出 C 的原因 `HAS_RECORD`，三張都不動；原鍵重送 409 `open_request_undone` | R25 |
 | SHT-AC26 | 已有同名同位置的 `PENDING` 單 | 查重複；再開單 | 查詢列出該單；開單仍成功（不擋） | R26 |
 | SHT-AC27 | 施工、進料、測試各一列 | 施工不帶位置；進料與測試不帶位置；一列 3 個位置；位置為 `WHOLE` | 施工 422 `zone_required`；另兩者成功；3 位置建 3 張；`WHOLE` 可用 | R27 |
-| SHT-AC28 | 指派人為查閱人員、已停用成員、他專案成員；檢查表已停用／零項目／他專案 | 開單 | 已停用檢查表回 409 `project_inspection_item.inactive`；其餘 422 並指到對應欄位 | R28、R29 |
+| SHT-AC28 | 指派人為查閱人員、已停用成員、他專案成員；檢查表已停用／零項目／他專案 | 開單 | 已停用檢查表回 409 `project_inspection_item.inactive`；其餘 422 並指到對應欄位 | R28、R29、TPL-R43 |
 | SHT-AC29 | 開單後檢查表改預設類型與標準；範本庫改名 | 讀單 | 單上的類型、系統、快照維持開單當時的值 | R30、R32 |
 | SHT-AC30 | 來源單 S 有結果、照片與缺失 | 以 `from_task_id=S` 開單 | 新單只帶基本資料，沒有結果、照片、缺失與指派；稽核 `created` 記 `from_task_id` | R31 |
 | SHT-AC31 | `DISPATCH` 開 2 張 | 讀稽核；再注入稽核寫入失敗重做 | 每張單 `created`、`dispatched`、`assigned` 各一筆且帶 `creation_group_id`；失敗時單、批次與稽核皆不存在 | R33 |
-| SHT-AC32 | 開單同時有人停用所選檢查表 | 併發執行（兩種資料庫） | 結果只有兩種：開單成功且停用在後；或停用在先、開單 409 `project_inspection_item.inactive`；不出現開成功卻用到已停用的檢查表 | R34、R50 |
+| SHT-AC32 | 開單同時有人停用所選檢查表 | 併發執行（兩種資料庫） | 結果只有兩種：開單成功且停用在後；或停用在先、開單 409 `project_inspection_item.inactive`；不出現開成功卻用到已停用的檢查表 | R34、R50、TPL-R43 |
 | SHT-AC33 | 貼上範例（含沿用上一列、多位置、數量與多位置並存、位置比對不到、批次不存在） | 預覽 | 逐列標示沿用、錯誤與「將新增批次」；有錯誤時不能帶入；第 3 欄對進料當送貨單號、其他類型當批次 | R35 |
 | SHT-AC34 | 只貼六欄的舊格式、八欄新格式、含表名與表頭的檢查表資料 | 預覽 | 皆正確對應；數值標準文法與錯誤訊息沿用；`實測欄` 與 `選填` 轉成實測欄；一列只建一個實測欄；無法辨識的判定不被猜測 | R36 |
 
@@ -1320,3 +1324,4 @@
 
 - 新增本規格，取代 `inspection-planning`（#1302）。
 - 契約 PR（#1303）的澄清：`needs_after_photos` 的範圍、缺失 `follow_ups` 的排序與 `allowed_actions`、PATCH 的 `null` 語意、結案與封存時的 `allowed_actions`。
+- 規格澄清（#1303）：同步 DOM-R94 的完成未收錄單數與待核發報告數契約，整理生命週期與位置權限摘要段落，並將穩定身分及停用檢查表的依據指向 TPL-R38、TPL-R43。

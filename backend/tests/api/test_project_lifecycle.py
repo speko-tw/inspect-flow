@@ -68,9 +68,27 @@ def test_lifecycle_member_count_matches_project_overview(perm_world):
     assert lifecycle.json()["member_count"] == overview.json()["member_count"]
 
 
-def test_lifecycle_report_impact_counts(db_session):
+@pytest.mark.parametrize(
+    ("selected", "selection_type", "foreign_report"),
+    [
+        (True, "inspection_item", False),
+        (False, "inspection_item", False),
+        (True, "evidence", False),
+        (True, "inspection_item", True),
+    ],
+)
+def test_lifecycle_report_impact_counts(
+    db_session, selected, selection_type, foreign_report
+):
     """真路由回完成未收錄與待核發份數；歷史／作廢收錄不計。"""
-    from app.models import ReportSelection, ReportSnapshot
+    from app.models import (
+        InspectionPlan,
+        InspectionTask,
+        Project,
+        ReportSelection,
+        ReportSnapshot,
+    )
+    from app.services.report_state import create_draft
     from tests.api.test_report_records import _client
     from tests.db.conftest import (
         create_root_user_with_company,
@@ -82,6 +100,40 @@ def test_lifecycle_report_impact_counts(db_session):
     make_system_admin(actor)
     db_session.flush()
     world = _world(db_session, actor)
+    audit = {"created_by": actor.id, "updated_by": actor.id}
+    other = Project(
+        project_code="DEMO-OTHER",
+        name="DEMO 他專案",
+        client_name="示範公司",
+        site_location="DEMO",
+        **audit,
+    )
+    db_session.add(other)
+    db_session.flush()
+    plan = InspectionPlan(project_id=other.id, name="DEMO", **audit)
+    db_session.add(plan)
+    db_session.flush()
+    # 他專案已完成任務不得灌入本專案的未收錄計數。
+    db_session.add(
+        InspectionTask(
+            project_id=other.id,
+            plan_id=plan.id,
+            name="DEMO 他專案任務",
+            status="COMPLETED",
+            completed_at=world["task"].completed_at,
+            completed_by=actor.id,
+            **audit,
+        )
+    )
+    if foreign_report:
+        # 報告與系列須同專案，透過建立流程準備他專案負例。
+        world["report"] = create_draft(
+            db_session,
+            project_id=other.id,
+            template_version_id=world["report"].template_version_id,
+            actor_id=actor.id,
+        )
+    db_session.commit()
     client = _client(db_session, actor)
     path = f"/api/v1/projects/{world['project'].id}/lifecycle"
     before = client.get(path)
@@ -92,8 +144,8 @@ def test_lifecycle_report_impact_counts(db_session):
         ReportSelection(
             report_id=world["report"].id,
             source_record_id=world["task_item"].id,
-            selection_type="inspection_item",
-            selected=True,
+            selection_type=selection_type,
+            selected=selected,
             display_order=0,
             created_by=actor.id,
             updated_by=actor.id,
@@ -115,14 +167,16 @@ def test_lifecycle_report_impact_counts(db_session):
     snapshot_id = snapshot.id
     actor_id = actor.id
     completed_at = world["task"].completed_at
-    for status in [
-        "DRAFT",
-        "GENERATING",
-        "PENDING_ISSUE",
-        "ISSUED",
-        "SUPERSEDED",
-        "CANCELLED",
-    ]:
+    for revision, status in enumerate(
+        [
+            "DRAFT",
+            "GENERATING",
+            "PENDING_ISSUE",
+            "ISSUED",
+            "SUPERSEDED",
+            "CANCELLED",
+        ]
+    ):
         report = world["report"]
         issued = status in {"ISSUED", "SUPERSEDED"}
         report.snapshot_id = snapshot_id
@@ -136,11 +190,31 @@ def test_lifecycle_report_impact_counts(db_session):
         db_session.commit()
         response = client.get(path)
         assert response.status_code == 200, response.text
-        expected = 1 if status in {"SUPERSEDED", "CANCELLED"} else 0
-        assert response.json()["completed_unreported_task_count"] == expected
-        assert response.json()["pending_issue_report_count"] == (
-            1 if status == "PENDING_ISSUE" else 0
+        reported = (
+            selected
+            and selection_type == "inspection_item"
+            and not foreign_report
+            and status not in {"SUPERSEDED", "CANCELLED"}
         )
+        expected = {
+            "completed_unreported_task_count": 0 if reported else 1,
+            "pending_issue_report_count": (
+                1 if status == "PENDING_ISSUE" and not foreign_report else 0
+            ),
+        }
+        # GET 與 POST 都須使用同一口徑，狀態切換不得遺失新增欄位。
+        changed = client.post(
+            path,
+            json={
+                "state": "CLOSED" if revision % 2 == 0 else "ACTIVE",
+                "expected_revision": revision,
+                "reason": "DEMO 恢復查核",
+            },
+        )
+        assert changed.status_code == 200, changed.text
+        for key, count in expected.items():
+            assert response.json()[key] == count
+            assert changed.json()[key] == count
 
 
 @pytest.mark.parametrize(
