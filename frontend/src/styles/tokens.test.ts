@@ -88,6 +88,7 @@ const requiredTokens = [
   '--color-focus',
   '--color-selected-bg',
   '--color-selected-fill',
+  '--color-divider',
   '--color-selection',
   '--color-link',
   '--color-action-primary',
@@ -427,7 +428,7 @@ describe('#1305 clarity contrast', () => {
           map['--color-bg-surface']!,
         ),
         'selected fill vs unselected surface',
-      ).toBeGreaterThanOrEqual(1.25)
+      ).toBeGreaterThanOrEqual(1.35)
       expect(
         contrastRatio(map['--color-selected-fill']!, map['--color-bg-muted']!),
         'selected fill vs segment track',
@@ -469,6 +470,21 @@ describe('#1305 clarity contrast', () => {
           contrastRatio(map[`--color-status-${status}`]!, fill),
           `${status} prefix on ${status} background`,
         ).toBeGreaterThanOrEqual(4.5)
+      }
+    },
+  )
+
+  it.each(themes)(
+    '%s dividers are one step lighter than container borders',
+    (_name, map) => {
+      for (const surface of ['--color-bg-page', '--color-bg-surface']) {
+        const border = contrastRatio(map['--color-border']!, map[surface]!)
+        const divider = contrastRatio(map['--color-divider']!, map[surface]!)
+        expect(divider, `divider on ${surface}`).toBeGreaterThanOrEqual(1.15)
+        expect(
+          divider,
+          `divider lighter than border on ${surface}`,
+        ).toBeLessThan(border)
       }
     },
   )

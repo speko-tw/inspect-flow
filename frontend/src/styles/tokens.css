@@ -21,6 +21,8 @@
   /* 淺色容器邊框：#d4dce7 對白卡只有 1.38:1，卡片與頁底分不開；
      #b4c0d2 對白 1.84:1、對頁底 1.70:1，與深色主題（1.79:1）相當。 */
   --color-border: #b4c0d2;
+  /* 分隔線（表格列、卡內線）比容器邊框淺一階：框與線不一樣重。 */
+  --color-divider: #d4dce7;
   /* UDS-AC09：核可原型 #8492a6 對 #f3f6fa 為 2.92:1，低於
      控制邊界 3:1；改用 #7d8a9a，對比為 3.24:1。 */
   --color-border-control: #7d8a9a;
@@ -30,7 +32,7 @@
   /* 選取中的分段／晶片底色：深淺主題都比軌道（--color-bg-muted）更亮。 */
   --color-selected-bg: #ffffff;
   /* 選中狀態的整顆填色（晶片、分段、單選卡）：淺色比白底明顯、深色沿用 selected-bg。 */
-  --color-selected-fill: #d6e4f7;
+  --color-selected-fill: #c3d6f2;
   --color-link: #174f9b;
   --color-action-primary: #002060;
   --color-action-primary-hover: #123b79;
@@ -117,6 +119,7 @@
   --color-text-disabled: #8298b2;
   --color-text-on-accent: #202b3b;
   --color-border: #344960;
+  --color-divider: #263a51;
   --color-border-control: #8298b2;
   --color-border-strong: #8298b2;
   --color-focus: #82c9f2;
@@ -166,6 +169,7 @@
     --color-text-disabled: #8298b2;
     --color-text-on-accent: #202b3b;
     --color-border: #344960;
+    --color-divider: #263a51;
     --color-border-control: #8298b2;
     --color-border-strong: #8298b2;
     --color-focus: #82c9f2;

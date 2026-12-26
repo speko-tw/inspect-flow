@@ -20,7 +20,7 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   /* 格線靠底色透出來：每一格之間都有完整的 1px 線，手機換行也不會斷。 */
-  background: var(--color-border);
+  background: var(--color-divider);
   list-style: none;
 }
 
@@ -156,7 +156,7 @@
 .matrix td {
   padding: var(--space-2) var(--space-4);
   border: 0;
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-divider);
   background: transparent;
   text-align: center;
   vertical-align: middle;
@@ -438,7 +438,7 @@ a.matrixChip:focus-visible {
 }
 
 .statusSentences > div + div {
-  border-block-start: 1px solid var(--color-border);
+  border-block-start: 1px solid var(--color-divider);
 }
 
 .statusSentences dt {
@@ -500,7 +500,7 @@ a.matrixChip:focus-visible {
   gap: var(--space-4);
   align-items: center;
   padding-block: var(--space-3);
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-divider);
 }
 
 .dangerRow:last-child {

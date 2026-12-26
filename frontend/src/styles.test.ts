@@ -1078,8 +1078,9 @@ describe('#1305 shared clarity rules', () => {
     expect(shell).toMatch(
       /\.chipScroll \.chip\[aria-pressed='true'\] \{[^}]*--color-selected-fill/s,
     )
+    // 分段篩選選中＝實心主色底＋白字（同示範頁）；晶片與判定鈕是填色加框。
     expect(patterns).toMatch(
-      /segmented-filter-option\[aria-pressed='true'\] \{[^}]*--color-selected-fill/s,
+      /segmented-filter-option\[aria-pressed='true'\] \{[^}]*background: var\(--color-action-primary\)[^}]*color: var\(--color-text-on-primary\)/s,
     )
     const judge = /\.judgeInput:checked \+ \.judgeFace \{([^}]*)\}/s.exec(
       shell,
@@ -1150,6 +1151,38 @@ describe('#1305 shared clarity rules', () => {
     )
     expect(patterns).toMatch(
       /td\[data-card-area='title'\] \{[^}]*font-size: var\(--font-size-body\)/s,
+    )
+  })
+
+  it('shares the spacing principle: 16 card padding, 8 lines, 12 between cards, 24/8 group heading', () => {
+    expect(patterns).toMatch(/\.card-list \{[^}]*gap: var\(--space-3\)/s)
+    expect(patterns).toMatch(/\.card-box \{[^}]*padding: var\(--space-4\)/s)
+    expect(patterns).toMatch(/\.card-lines \{[^}]*gap: var\(--space-2\)/s)
+    expect(patterns).toMatch(
+      /\.group-heading \{[^}]*margin: var\(--space-6\) 0 var\(--space-2\)/s,
+    )
+    expect(patterns).toMatch(
+      /\.card-name \{[^}]*font-size: 1\.125rem[^}]*font-weight: 700/s,
+    )
+  })
+
+  it('bottom bar is full-bleed on phones and sticky on desktop forms', () => {
+    expect(patterns).toContain('margin-inline: calc(50% - 50vw)')
+    expect(patterns).toMatch(
+      /\.bottom-bar:not\(\[data-stacked\]\) \{[^}]*position: sticky[^}]*inset-block-end: 0[^}]*background: var\(--color-bg-surface\)/s,
+    )
+  })
+
+  it('row and inner lines use the lighter divider token, frames keep the border', () => {
+    expect(tokens).toContain('--color-divider')
+    expect(css).toMatch(
+      /\nth,\ntd \{[^}]*border-bottom: 1px solid var\(--color-divider\)/s,
+    )
+    expect(shell).toMatch(
+      /\.dangerRow \{[^}]*border-top: 1px solid var\(--color-divider\)/s,
+    )
+    expect(patterns).toMatch(
+      /\.data-table-container \{[^}]*border: 1px solid var\(--color-border\)/s,
     )
   })
 })

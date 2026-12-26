@@ -61,6 +61,44 @@ a.item-name,
     text-decoration-thickness: 2px;
   }
 }
+/* ---- 間距原則（#1305，共用）：卡片內距 16、卡內各行 8、卡片之間 12、
+   群組標題上 24 下 8、篩選列與第一個群組 16、標題與說明 8。---- */
+.card-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.card-box {
+  padding: var(--space-4);
+}
+.card-lines {
+  display: grid;
+  gap: var(--space-2);
+}
+.card-lines > * {
+  margin: 0;
+}
+.filter-bar {
+  margin-bottom: var(--space-4);
+}
+.filter-bar + .group-heading,
+.filter-bar + * > .group-heading:first-child {
+  margin-top: 0;
+}
+.title-description {
+  margin: var(--space-2) 0 0;
+}
+/* 卡片主要名稱 18／700（示範頁 17.6）；表格內的名稱是 16／700。 */
+.card-name {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
 /* 區段標題的共用寫法：電腦 20、手機 18，700。 */
 .section-title {
   margin: 0;
@@ -86,8 +124,9 @@ a.item-name,
 }
 /* 群組標題（樓層、系統、公司…）：16／700 加 2px 底線，一眼看出分組起點。 */
 .group-heading {
-  margin: 0;
-  padding: var(--space-2) var(--space-1);
+  /* 群組標題：上 24、下 8，小標題不貼著上一塊。 */
+  margin: var(--space-6) 0 var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-2);
   border-bottom: 2px solid var(--color-border);
   color: var(--color-text-primary);
   font-size: var(--font-size-body);
@@ -125,11 +164,18 @@ a.item-name,
   background: transparent;
 }
 .segmented-filter .segmented-filter-option[aria-pressed='true'] {
-  border-color: var(--color-selection);
-  /* 選中＝整顆填色＋✓＋粗體＋主色框；不只靠顏色（UDS-R34、R41）。 */
-  background: var(--color-selected-fill);
-  color: var(--color-text-primary);
+  /* 選中＝實心主色底＋白字＋✓＋粗體（同示範頁）；不只靠顏色（UDS-R34、R41）。 */
+  border-color: var(--color-action-primary);
+  background: var(--color-action-primary);
+  color: var(--color-text-on-primary);
   font-weight: 700;
+}
+@media (hover: hover) {
+  .segmented-filter
+    .segmented-filter-option[aria-pressed='true']:hover:not(:disabled) {
+    border-color: var(--color-action-primary-hover);
+    background: var(--color-action-primary-hover);
+  }
 }
 .empty-state {
   border: 0;
@@ -261,8 +307,10 @@ a.item-name,
     inset-inline: auto;
     z-index: 20;
     margin-top: var(--space-4);
-    /* 抵銷頁面左右內距，讓底列跟舊固定列一樣貼齊螢幕邊緣。 */
-    margin-inline: calc(-1 * var(--space-4));
+    /* 滿版：不管外層內距是多少，底列都貼齊螢幕兩側、有完整底色與上邊線。 */
+    box-sizing: border-box;
+    max-width: 100vw;
+    margin-inline: calc(50% - 50vw);
     padding: var(--space-3) var(--space-4);
     padding-bottom: calc(var(--space-3) + var(--bottom-bar-safe-area));
     border-top: 1px solid var(--color-border);
@@ -344,6 +392,20 @@ a.item-name,
 }
 
 @media (min-width: 40.0625rem) {
+  /* 電腦版表單與檢視頁的操作列也黏在視窗底部；內容短時就貼在內容下方（sticky 的本性）。
+     清單頁的新增鈕不放這裡，放在標題列右側（PageHeader 的 action）。 */
+  .bottom-bar:not([data-stacked]) {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 20;
+    margin-top: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    border-top: 1px solid var(--color-border);
+    background: var(--color-bg-surface);
+  }
+  .bottom-bar:not([data-stacked])[data-keyboard-open='true'] {
+    position: static;
+  }
   .bottom-bar[data-has-note] {
     display: flex;
     flex-wrap: wrap;
@@ -436,7 +498,7 @@ a.item-name,
   border-top: 0;
 }
 .data-table tr:not(.data-table-group) + tr.data-table-group > th {
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-divider);
 }
 
 .data-table-actions:not(:first-child) {
