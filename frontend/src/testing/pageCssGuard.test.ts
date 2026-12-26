@@ -5,6 +5,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import allowlist from './pageCssAllowlist.json'
+import { countCustomValues } from './pageCssCount'
 
 /**
  * #1305 守門（UDS-R06、R29、R30）：頁面 CSS 不得自訂顏色、字級、圓角，
@@ -32,19 +33,7 @@ function cssFiles(directory: string): string[] {
   })
 }
 
-function count(source: string) {
-  const text = source.replace(/\/\*[\s\S]*?\*\//g, '')
-  return {
-    color: (text.match(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/g) ?? [])
-      .length,
-    fontSize: (
-      text.match(/font-size:\s*(?!var\(|inherit|calc\(var)[^;]*\d/g) ?? []
-    ).length,
-    radius: (
-      text.match(/border-radius:\s*(?!var\(|0\b|inherit)[^;]*\d/g) ?? []
-    ).length,
-  }
-}
+const count = countCustomValues
 
 function clearedBy(file: string): string {
   if (file.startsWith('field/')) return '現場畫面（#1307 現場流程各頁）'
@@ -137,7 +126,7 @@ describe('#1305 選中狀態必須有填色、粗體與 ✓', () => {
         const body = match[2]!
         // 載入中、懸停與子元素的細項規則不是選中外觀本身。
         if (
-          /:hover|::|\.chipCount|\.button-content|:focus|-mark\b/.test(
+          /:hover|:disabled|::|\.chipCount|\.button-content|:focus|-mark\b/.test(
             selector,
           )
         )

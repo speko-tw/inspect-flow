@@ -242,3 +242,23 @@ test('共用詞庫：舊詞被列出新詞，新增舊詞超過基準會失敗',
   assert.equal(compareLegacy({ 'src/not-in-baseline.tsx': 1 }).length, 1)
   assert.deepEqual(compareLegacy({}), [])
 })
+
+test('基準檔讀不到、壞掉或格式不對會直接報錯，不退成空基準', async () => {
+  const { loadBaseline, compareLegacy } =
+    await import('./check-button-copy.mjs')
+  const { mkdtempSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = mkdtempSync(join(tmpdir(), 'legacy-'))
+  assert.throws(() => loadBaseline(join(dir, 'missing.json')), /讀不到/)
+  const broken = join(dir, 'broken.json')
+  writeFileSync(broken, '{ not json')
+  assert.throws(() => compareLegacy({}, broken), /讀不到或不是合法 JSON/)
+  const wrong = join(dir, 'wrong.json')
+  writeFileSync(wrong, JSON.stringify({ 'src/a.tsx': 'many' }))
+  assert.throws(() => loadBaseline(wrong), /格式不對/)
+  const good = join(dir, 'good.json')
+  writeFileSync(good, JSON.stringify({ 'src/a.tsx': 1 }))
+  assert.deepEqual(compareLegacy({ 'src/a.tsx': 1 }, good), [])
+  assert.equal(compareLegacy({ 'src/a.tsx': 2 }, good).length, 1)
+})
