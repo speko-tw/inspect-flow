@@ -8,9 +8,13 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import time
 from functools import lru_cache
 from pathlib import Path
+from urllib.error import URLError
 from urllib.request import urlopen
+
+from packaging.requirements import Requirement
 
 VALIDATOR = Path(__file__).with_name("check-vulnerability-exceptions.py")
 SEVERITIES = {"info", "low", "moderate", "medium", "high", "critical"}
@@ -62,19 +66,25 @@ def npm_findings(report: dict) -> list[tuple[str, str, set[str]]]:
     ):
         raise ValueError("npm audit 格式不符 v2")
     vulnerabilities = report["vulnerabilities"]
+    count = report.get("metadata", {}).get("dependencies", {}).get("prod")
+    if type(count) is not int or count <= 0:
+        raise ValueError("npm 掃描套件數必須大於 0")
     findings = set()
 
-    def visit(name: str, seen: set[str]) -> None:
-        if name in seen or name not in vulnerabilities:
+    def visit(name: str, seen: set[str]) -> bool:
+        if name in seen:
+            return False
+        if name not in vulnerabilities:
             raise ValueError(f"npm 弱點鏈無法解析：{name}")
         item = vulnerabilities[name]
         if not isinstance(item.get("via"), list) or not item["via"]:
             raise ValueError(f"npm 缺少公告：{name}")
         if item.get("severity") not in SEVERITIES:
             raise ValueError(f"npm 缺少嚴重度：{name}")
+        sourced = False
         for via in item["via"]:
             if isinstance(via, str):
-                visit(via, seen | {name})
+                sourced |= visit(via, seen | {name})
                 continue
             severity = via.get("severity")
             if severity not in SEVERITIES:
@@ -83,9 +93,12 @@ def npm_findings(report: dict) -> list[tuple[str, str, set[str]]]:
             if not match:
                 raise ValueError(f"npm 公告缺少 GHSA 編號：{name}")
             findings.add((name, severity, match[0]))
+            sourced = True
+        return sourced
 
     for name in vulnerabilities:
-        visit(name, set())
+        if not visit(name, set()):
+            raise ValueError(f"npm 弱點鏈找不到公告來源：{name}")
     return [
         (name, severity, {vid}) for name, severity, vid in sorted(findings)
     ]
@@ -96,12 +109,73 @@ def osv_severity(vid: str) -> str:
     """pip-audit 不含嚴重度；讀取 OSV 的公告分級，缺資料時保守阻擋。"""
     if not re.fullmatch(r"(?:GHSA|CVE|PYSEC)-[A-Za-z0-9-]+", vid):
         raise ValueError("不合法的公告編號")
-    with urlopen(
-        f"https://api.osv.dev/v1/vulns/{vid}", timeout=30
-    ) as response:
-        record = json.load(response)
+    record: dict = {}
+    for attempt in range(3):
+        try:
+            with urlopen(
+                f"https://api.osv.dev/v1/vulns/{vid}", timeout=30
+            ) as response:
+                record = json.load(response)
+            break
+        except (URLError, TimeoutError, json.JSONDecodeError):
+            if attempt == 2:
+                raise
+            # 夜間外部服務短暫失敗可恢復，但不讓持續故障拖垮工作。
+            time.sleep(attempt + 1)
     severity = record.get("database_specific", {}).get("severity", "unknown")
     return severity.lower()
+
+
+def python_coverage(report: dict, requirements: str) -> list[str]:
+    """逐筆核對匯出與掃描版本，僅容許平台標記不符的套件缺席。"""
+    scanned = {
+        (normalized(dep["name"], "backend"), dep.get("version", ""))
+        for dep in report["dependencies"]
+    }
+    platform_keys = {
+        "os_name",
+        "sys_platform",
+        "platform_machine",
+        "platform_release",
+        "platform_system",
+        "platform_version",
+    }
+    lines = []
+    missing = []
+    for line in requirements.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        requirement = Requirement(line)
+        if any(
+            name == normalized(requirement.name, "backend")
+            and requirement.specifier.contains(version, prereleases=True)
+            for name, version in scanned
+        ):
+            continue
+        marker = requirement.marker
+        # 移除字串常值後只接受平台變數，避免把 Python 版本漏掃也放行。
+        expression = re.sub(r'"[^"\n]*"', "", str(marker))
+        keys = set(re.findall(r"\b[a-z_]+\b", expression)) - {
+            "and",
+            "or",
+            "in",
+            "not",
+        }
+        if marker and keys <= platform_keys and not marker.evaluate():
+            lines.append(f"- 平台限定略過：{requirement}")
+        else:
+            missing.append(str(requirement))
+    if missing:
+        raise ValueError(
+            "\n".join(
+                [
+                    *lines,
+                    "pip-audit 未掃描匯出套件：" + ", ".join(missing),
+                ]
+            )
+        )
+    return [f"- 已掃描 {len(scanned)} 個套件", *lines]
 
 
 def python_findings(report: dict) -> list[tuple[str, str, set[str]]]:
@@ -144,6 +218,7 @@ def evaluate(findings: list, scope: str, entries: list[dict]) -> list[str]:
 
 def audit(scope: str, root: Path, entries: list[dict]) -> list[str]:
     """使用鎖定檔，不安裝或執行待掃描專案的相依套件。"""
+    coverage = []
     if scope == "frontend":
         report = command(
             [
@@ -157,6 +232,9 @@ def audit(scope: str, root: Path, entries: list[dict]) -> list[str]:
             root / "frontend",
         )
         findings = npm_findings(report)
+        coverage = [
+            f"- 已掃描 {report['metadata']['dependencies']['prod']} 個套件"
+        ]
     else:
         with tempfile.TemporaryDirectory() as directory:
             requirements = Path(directory) / "requirements.txt"
@@ -191,8 +269,16 @@ def audit(scope: str, root: Path, entries: list[dict]) -> list[str]:
                 ],
                 root,
             )
-        findings = python_findings(report)
-    return evaluate(findings, scope, entries)
+            # 先核對清單，讓掃描器未明示的 marker 略過也出現在摘要。
+            coverage = python_coverage(report, requirements.read_text())
+        try:
+            findings = python_findings(report)
+        except Exception as error:
+            raise ValueError("\n".join([*coverage, str(error)])) from error
+    try:
+        return coverage + evaluate(findings, scope, entries)
+    except ValueError as error:
+        raise ValueError("\n".join([*coverage, str(error)])) from error
 
 
 def main() -> int:

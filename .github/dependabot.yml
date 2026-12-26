@@ -4,8 +4,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    cooldown:
-      default-days: 7
+    # Docker 沒有獨立安全更新通道，避免基底映像修補再多等七天。
     groups:
       minor-and-patch:
         patterns: ["*"]

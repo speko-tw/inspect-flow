@@ -4,9 +4,12 @@ import importlib.util
 import json
 import subprocess
 import sys
+from contextlib import closing
 from datetime import date
+from io import StringIO
 from pathlib import Path
 from types import ModuleType
+from urllib.error import URLError
 
 import pytest
 import yaml
@@ -154,6 +157,7 @@ def npm_report() -> dict:
     """對應真實 npm audit v2 的 high 公告與間接弱點鏈。"""
     return {
         "auditReportVersion": 2,
+        "metadata": {"dependencies": {"prod": 2}},
         "vulnerabilities": {
             "parent": {"severity": "high", "via": ["parse5"]},
             "parse5": {
@@ -362,7 +366,10 @@ def test_workflow_and_dependabot_invariants() -> None:
         ("npm", "/demo"),
     }
     for update in config["updates"]:
-        assert update["cooldown"]["default-days"] == 7
+        if update["package-ecosystem"] == "docker":
+            assert "cooldown" not in update
+        else:
+            assert update["cooldown"]["default-days"] == 7
         assert update["groups"]["minor-and-patch"]["update-types"] == [
             "minor",
             "patch",
@@ -382,4 +389,133 @@ def test_workflow_and_dependabot_invariants() -> None:
     assert triggers["schedule"] == [{"cron": "23 3 * * *"}]
     assert "backend/uv.lock" in triggers["pull_request"]["paths"]
     assert "frontend/package-lock.json" in triggers["pull_request"]["paths"]
-    json.dumps(workflow, default=str)
+
+
+def test_npm_cycle_with_source_is_valid(audit: ModuleType) -> None:
+    report = npm_report()
+    report["vulnerabilities"]["parse5"]["via"].insert(0, "parent")
+    assert audit.npm_findings(report) == [("parse5", "high", {VID})]
+
+
+def test_npm_cycle_without_source_fails(audit: ModuleType) -> None:
+    report = npm_report()
+    report["vulnerabilities"]["parse5"]["via"] = ["parent"]
+    with pytest.raises(ValueError, match="來源"):
+        audit.npm_findings(report)
+
+
+@pytest.mark.parametrize("count", [0, -1, None, True, "2"])
+def test_npm_empty_or_invalid_count_fails(
+    audit: ModuleType, count: object
+) -> None:
+    report = npm_report()
+    report["metadata"]["dependencies"]["prod"] = count
+    with pytest.raises(ValueError, match="套件數"):
+        audit.npm_findings(report)
+
+
+def test_npm_clean_scan_has_packages(audit: ModuleType) -> None:
+    report = npm_report()
+    report["vulnerabilities"] = {}
+    assert audit.npm_findings(report) == []
+
+
+@pytest.mark.parametrize(
+    "requirement,allowed",
+    [
+        ("demo==1", False),
+        ('demo==1; sys_platform == "demo-unavailable"', True),
+        ('demo==1; python_version < "0"', False),
+        ('demo==1; sys_platform != "demo-unavailable"', False),
+    ],
+)
+def test_python_inventory_missing_package(
+    audit: ModuleType, requirement: str, allowed: bool
+) -> None:
+    report = {"dependencies": [{"name": "present", "version": "1"}]}
+    if allowed:
+        lines = audit.python_coverage(report, requirement)
+        assert "demo" in "\n".join(lines)
+        assert "平台" in "\n".join(lines)
+    else:
+        with pytest.raises(ValueError, match="demo"):
+            audit.python_coverage(report, requirement)
+
+
+def test_python_inventory_matches_name_and_version(audit: ModuleType) -> None:
+    report = {"dependencies": [{"name": "Demo_Package", "version": "1.0"}]}
+    assert audit.python_coverage(report, "demo-package==1.0\n# comment")
+    with pytest.raises(ValueError, match="demo-package"):
+        audit.python_coverage(report, "demo-package==2.0")
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_backend_inventory_reaches_summary(
+    audit: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    missing: bool,
+) -> None:
+    path = write_policy(tmp_path / "exceptions.yml", [])
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setattr(sys, "argv", ["audit", "--exceptions", str(path)])
+
+    def export(args: list, **kwargs: object) -> None:
+        requirements = Path(args[args.index("--output-file") + 1])
+        requirements.write_text(
+            'platform-only==1; sys_platform == "demo-unavailable"\n'
+            + ("missing==1\n" if missing else "present==1\n")
+        )
+
+    def scan(args: list, *_: object) -> dict:
+        if args[0] == "npm":
+            return npm_report() | {"vulnerabilities": {}}
+        return {
+            "dependencies": [{"name": "present", "version": "1", "vulns": []}]
+        }
+
+    monkeypatch.setattr(audit.subprocess, "run", export)
+    monkeypatch.setattr(audit, "command", scan)
+    assert audit.main() == int(missing)
+    text = summary.read_text()
+    assert "平台限定略過：platform-only" in text
+    assert ("未掃描匯出套件：missing" in text) == missing
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        URLError("DEMO unavailable"),
+        TimeoutError(),
+        json.JSONDecodeError("DEMO invalid", "", 0),
+    ],
+)
+@pytest.mark.parametrize("failures", [0, 1, 2, 3])
+def test_osv_bounded_retries(
+    audit: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    failures: int,
+    error: Exception,
+) -> None:
+    calls = []
+    delays = []
+
+    def fetch(*args: object, **kwargs: object) -> object:
+        calls.append(args)
+        if len(calls) <= failures:
+            raise error
+        return closing(
+            StringIO(json.dumps({"database_specific": {"severity": "HIGH"}}))
+        )
+
+    monkeypatch.setattr(audit, "urlopen", fetch)
+    monkeypatch.setattr(audit.time, "sleep", delays.append)
+    if failures == 3:
+        with pytest.raises(type(error)):
+            audit.osv_severity(VID)
+    else:
+        assert audit.osv_severity(VID) == "high"
+        assert audit.osv_severity(VID) == "high"
+    assert len(calls) == min(failures + 1, 3)
+    assert delays == [1, 2][: min(failures, 2)]
