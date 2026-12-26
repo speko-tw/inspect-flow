@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { JudgeButtons } from '../../../components/JudgeButtons'
 import { RequiredMark } from '../../../ui/Form'
 import { Notice } from '../../../ui/Notice'
@@ -11,11 +12,13 @@ export function SheetAnswerForm({
   value,
   errors,
   onChange,
+  navigation,
 }: {
   point: SheetPoint
   value: SheetAnswer
   errors: Record<string, string>
   onChange: (value: SheetAnswer) => void
+  navigation?: ReactNode
 }) {
   const attributes = (path: string) => fieldAttributesFor(errors, path)
   const message = (path: string) => {
@@ -89,9 +92,6 @@ export function SheetAnswerForm({
             onChange({
               ...value,
               outcome,
-              severity: outcome === 'FAIL' ? value.severity : null,
-              na_kind: outcome === 'NA' ? value.na_kind : null,
-              na_reason: outcome === 'NA' ? value.na_reason : '',
             })
           }
         />
@@ -179,6 +179,7 @@ export function SheetAnswerForm({
           </label>
         </fieldset>
       )}
+      {navigation}
       <label className="field-result-input">
         <span>
           {value.outcome === 'FAIL' ? '不符合說明' : '備註（選填）'}

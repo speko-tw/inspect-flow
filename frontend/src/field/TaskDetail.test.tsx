@@ -230,6 +230,8 @@ describe('SHT 現場單頁', () => {
     expect(screen.getByText(/已暫存，還沒填齊/)).toHaveTextContent(
       '待廠商補證明文件',
     )
+    expect(screen.getAllByText(/待廠商補證明文件/)).toHaveLength(1)
+    expect(screen.getByText(/已選判定：/)).toBeVisible()
     expect(screen.queryByText(/照片未上傳/)).not.toBeInTheDocument()
   })
 

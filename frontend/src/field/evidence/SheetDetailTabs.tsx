@@ -17,6 +17,7 @@ import { DeficienciesTab } from '../deficiencies'
 import type { InitialPhoto } from '../deficiencies/types'
 import EvidenceSection from './EvidenceSection'
 import { PhotoThumb } from './PhotoThumb'
+import { photoIdentity } from './PhotoList'
 import { fetchFieldPhotos, photoImageUrl } from './evidenceApi'
 import type { FieldPhoto } from './types'
 import { SheetPointCorrection } from './SheetPointCorrection'
@@ -225,6 +226,7 @@ export function SheetDetailTabs({
           <>
             {!replacement && !captionPhoto && (
               <EvidenceSection
+                compact
                 taskId={id}
                 status={sheet.status === 'DRAFT' ? 'PENDING' : sheet.status}
                 projectName={sheet.project_name}
@@ -313,6 +315,7 @@ export function SheetDetailTabs({
             size="preview"
           />
           <p>{detail.caption || '未填照片說明'}</p>
+          <p>{photoIdentity(detail)}</p>
           <p>
             {detail.is_overview ? '整體照片' : '這張也適用於其他項目：'}
             {!detail.is_overview &&

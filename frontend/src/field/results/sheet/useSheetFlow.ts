@@ -10,6 +10,7 @@ import {
   type ResultGroup,
 } from '../../../sheets'
 import { revalidateFieldErrors } from '../../../ui/fieldErrors'
+import { fetchCurrentUser } from '../../../auth/api'
 import { HttpError } from '../../../http'
 import { answerBody, answerErrors, answerFrom, resultBody } from './answer'
 import type { SheetAnswer } from './answer'
@@ -24,7 +25,7 @@ type Edit = {
 type Edits = Record<string, Edit>
 
 /** SHT-R60～R72：輸入獨立於快照；慢回應只確認它提交的那個輸入版本。 */
-export function useSheetFlow(id: string) {
+export function useSheetFlow(id: string, ownerId: string) {
   const [sheet, setSheet] = useState<FieldSheetDetail | null>(null)
   const [groups, setGroups] = useState<ResultGroup[]>([])
   const [edits, setEdits] = useState<Edits>({})
@@ -138,7 +139,9 @@ export function useSheetFlow(id: string) {
     if (!alive.current) return
     if (cause instanceof HttpError) {
       if (cause.status === 401) {
-        setError('登入已過期。輸入仍保留，請用原帳號重新登入後再儲存。')
+        setError(
+          '登入已過期。輸入仍保留，請用原帳號重新登入（以新分頁開啟），再回這頁儲存。',
+        )
         return
       }
       if (cause.status === 409) {
@@ -172,7 +175,11 @@ export function useSheetFlow(id: string) {
         return
       }
     }
-    setError('無法儲存，輸入仍保留；請確認連線後再試。')
+    setError(
+      cause instanceof Error && cause.message === 'sheet.owner_changed'
+        ? '登入帳號已變更。輸入仍保留，請用新分頁登入原帳號後再儲存。'
+        : '無法儲存，輸入仍保留；請確認連線後再試。',
+    )
   }
 
   /** 每次操作共用同步鎖；React 尚未重繪前的連點也只會送一次。 */
@@ -213,16 +220,24 @@ export function useSheetFlow(id: string) {
       setError('內容已被其他人修改。你的輸入仍保留，請先核對最新版本。')
       return false
     }
-    const value = edit?.value ?? answerFrom(point)
+    if (!edit) return true
+    const value = edit.value
     const body = answerBody(value)
     const touched = Boolean(
       body.outcome || body.comment || body.measurements?.length,
     )
-    if (!touched && !edit) return true
-    if (!touched) {
-      setError('尚未輸入內容；已保存的草稿不會被清除。')
-      return false
+    // 刪光未判定輸入或回到原值時，只丟棄本機編輯，不改伺服器版本。
+    if (
+      !touched ||
+      JSON.stringify(body) === JSON.stringify(answerBody(edit.baseline))
+    ) {
+      const next = { ...editsRef.current }
+      delete next[pointId]
+      editsRef.current = next
+      setEdits(next)
+      return true
     }
+    await verifyOwner()
     const complete =
       Object.keys(answerErrors(point, value, current)).length === 0
     const generation = edit?.generation ?? 0
@@ -305,7 +320,15 @@ export function useSheetFlow(id: string) {
     return latest
   }, [id])
 
+  /** SHT-R72：每次寫入前核對原登入者，別的分頁換帳號不能送出舊輸入。 */
+  async function verifyOwner() {
+    const currentUser = await fetchCurrentUser()
+    if (!currentUser) throw new HttpError(401)
+    if (currentUser.id !== ownerId) throw new Error('sheet.owner_changed')
+  }
+
   async function bulkNa(pointIds: string[]) {
+    await verifyOwner()
     await resultsApi.bulkNa(id, { point_ids: pointIds, na_reason: null })
     await reload()
   }
@@ -363,7 +386,19 @@ export function useSheetFlow(id: string) {
     setError,
     setErrors,
     setNotice,
-    complete: sheetsApi.complete,
+    complete: async (
+      taskId: string,
+      body: Parameters<typeof sheetsApi.complete>[1],
+    ) => {
+      await verifyOwner()
+      try {
+        await sheetsApi.complete(taskId, body)
+      } catch (cause) {
+        // 完成不是冪等動作；回應遺失時先查狀態，不能盲目重送。
+        const latest = await fieldApi.get(taskId).catch(() => null)
+        if (latest?.status !== 'COMPLETED') throw cause
+      }
+    },
   }
 }
 

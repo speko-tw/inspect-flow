@@ -153,12 +153,22 @@ export function SheetPoints({
                   不適用原因：{(point.draft ?? point.result)?.na_reason}
                 </p>
               )}
+              {point.draft?.outcome && (
+                <p className={styles.pointMeta}>
+                  已選判定：
+                  {
+                    { PASS: '符合', FAIL: '不符合', NA: '不適用' }[
+                      point.draft.outcome
+                    ]
+                  }
+                </p>
+              )}
               {point.draft &&
                 !point.draft.severity &&
                 point.draft.outcome === 'FAIL' && <p>還要補嚴重度</p>}
-              {(point.draft ?? point.result)?.comment && (
+              {!point.draft && point.result?.comment && (
                 <p className={styles.pointMeta}>
-                  備註：{(point.draft ?? point.result)?.comment}
+                  備註：{point.result.comment}
                 </p>
               )}
               {point.draft && (

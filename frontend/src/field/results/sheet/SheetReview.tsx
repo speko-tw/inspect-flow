@@ -21,7 +21,8 @@ const PROBLEMS: Record<string, string> = {
   result_missing: '尚未判定',
   result_invalid: '實測值或判定資料不完整',
   photos_insufficient: '照片不足',
-  photo_missing: '缺少照片',
+  result_incomplete: '實測值或判定資料不完整',
+  needs_refill: '檢查標準已更新，請重填',
   end_before_start: '結束早於開始，請核對日期與時間',
 }
 

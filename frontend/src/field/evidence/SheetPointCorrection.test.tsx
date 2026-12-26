@@ -57,7 +57,7 @@ describe('完成後單項更正', () => {
         onSaved={saved}
       />,
     )
-    fireEvent.change(screen.getByLabelText('備註'), {
+    fireEvent.change(screen.getByLabelText('備註（選填）'), {
       target: { value: '更正備註' },
     })
     fireEvent.change(screen.getByLabelText('更正原因（必填）'), {
@@ -93,12 +93,12 @@ describe('完成後單項更正', () => {
     fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
     expect(await screen.findByText('內容沒有變動，不需要儲存。')).toBeVisible()
     expect(correctFieldResult).not.toHaveBeenCalled()
-    fireEvent.change(screen.getByLabelText('備註'), {
+    fireEvent.change(screen.getByLabelText('備註（選填）'), {
       target: { value: '保留這段草稿' },
     })
     fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
     await screen.findByText('無法儲存更正，請檢查內容或重新載入後再試。')
-    expect(screen.getByLabelText('備註')).toHaveValue('保留這段草稿')
+    expect(screen.getByLabelText('備註（選填）')).toHaveValue('保留這段草稿')
   })
   it('取消更正先問是否捨棄，繼續編輯保留內容', async () => {
     const cancel = vi.fn()
@@ -110,7 +110,7 @@ describe('完成後單項更正', () => {
         onSaved={vi.fn()}
       />,
     )
-    fireEvent.change(screen.getByLabelText('備註'), {
+    fireEvent.change(screen.getByLabelText('備註（選填）'), {
       target: { value: '尚未儲存的備註' },
     })
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
@@ -119,7 +119,7 @@ describe('完成後單項更正', () => {
     ).toBeVisible()
     expect(cancel).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
-    expect(screen.getByLabelText('備註')).toHaveValue('尚未儲存的備註')
+    expect(screen.getByLabelText('備註（選填）')).toHaveValue('尚未儲存的備註')
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
     await waitFor(() => expect(cancel).toHaveBeenCalledOnce())
@@ -146,7 +146,7 @@ describe('完成後單項更正', () => {
     fireEvent.change(screen.getByLabelText('不適用原因'), {
       target: { value: '更新的不適用原因' },
     })
-    fireEvent.change(screen.getByLabelText('備註'), {
+    fireEvent.change(screen.getByLabelText('備註（選填）'), {
       target: { value: '更新的備註' },
     })
     fireEvent.change(screen.getByLabelText('更正原因（必填）'), {

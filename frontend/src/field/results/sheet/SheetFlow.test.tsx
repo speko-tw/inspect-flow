@@ -16,6 +16,8 @@ import {
   type FieldSheetDetail,
   type DraftOut,
 } from '../../../sheets'
+import * as authApi from '../../../auth/api'
+import { currentUserFixture } from '../../../testing/contractFixtures'
 import { SESSION_EXPIRED_EVENT } from '../../../http'
 import { waitForFocus } from '../../../testing/focus'
 import * as evidenceApi from '../../evidence/evidenceApi'
@@ -61,6 +63,10 @@ vi.mock('../../evidence/EvidenceSection', async () => {
     },
   }
 })
+
+vi.mock('../../../auth/useCurrentUser', () => ({
+  useCurrentUser: () => ({ user: { id: 'person-1' } }),
+}))
 
 let snapshot: FieldSheetDetail
 const groups = () => ({
@@ -115,6 +121,9 @@ function mount(
 }
 
 beforeEach(() => {
+  vi.spyOn(authApi, 'fetchCurrentUser').mockResolvedValue(
+    currentUserFixture({ id: 'person-1' }),
+  )
   snapshot = structuredClone({
     ...sheet,
     points: [
@@ -418,8 +427,8 @@ describe('T32 現場逐項流程', () => {
       await screen.findByRole('textbox', { name: /長度/ }),
     ).toBeInTheDocument()
     expect(
-      screen.getByText('還有 2 項要補，已帶你到第一項'),
-    ).toBeInTheDocument()
+      screen.getByRole('group', { name: '查驗單操作' }),
+    ).toHaveTextContent('還有 2 項要補，已帶你到第一項')
   })
   it('背景照片重讀不會偷偷提升新輸入的版本而覆寫他人內容', async () => {
     snapshot.points[0]!.result = resultFor('10')
@@ -492,6 +501,7 @@ describe('T32 現場逐項流程', () => {
     put.mockRejectedValueOnce(new SheetsApiError(401))
     fireEvent.click(screen.getByRole('button', { name: '暫存，下一項' }))
     await screen.findByText(/登入已過期/)
+    expect(screen.getByText(/以新分頁開啟/)).toBeVisible()
     expect(input).toHaveValue('20')
   })
   it('不適用不接受新的實測值，改回判定時仍保留先前輸入', async () => {
@@ -660,6 +670,7 @@ describe('T32 現場逐項流程', () => {
     fireEvent.change(screen.getByRole('textbox', { name: /外部人員姓名/ }), {
       target: { value: 'DEMO 檢查人' },
     })
+    await screen.findByText('符合 2')
     fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
     fireEvent.click(
       await screen.findByRole('button', { name: '確認完成查驗' }),
@@ -673,4 +684,84 @@ describe('T32 現場逐項流程', () => {
       }),
     )
   })
+})
+
+describe('整合審查回歸', () => {
+  it.each([false, true])(
+    '文字清空仍能離開，已有草稿 %s，不送出空草稿',
+    async (existing) => {
+      if (existing)
+        snapshot.points[0]!.draft = { ...draft(null), comment: null }
+      const put = vi.spyOn(draftsApi, 'put')
+      const router = mount()
+      const input = await screen.findByRole('textbox', { name: /長度/ })
+      fireEvent.change(input, { target: { value: '12' } })
+      fireEvent.change(input, { target: { value: '' } })
+      fireEvent.click(screen.getByRole('button', { name: '暫存離開' }))
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe('/sheets'),
+      )
+      expect(put).not.toHaveBeenCalled()
+    },
+  )
+  it('沒有改動時顯示下一項，既有結果不重送', async () => {
+    snapshot.points[0]!.result = resultFor('10')
+    const put = vi.spyOn(resultsApi, 'put')
+    const router = mount()
+    fireEvent.click(await screen.findByRole('button', { name: '下一項' }))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toContain('/fill/point-2'),
+    )
+    expect(put).not.toHaveBeenCalled()
+  })
+  it('項目清單能以手機返回鍵回到原項目', async () => {
+    const router = mount()
+    await screen.findByRole('textbox', { name: /長度/ })
+    fireEvent.click(screen.getByRole('button', { name: '項目清單' }))
+    await screen.findByRole('heading', { name: '項目清單' })
+    await act(() => router.navigate(-1))
+    expect(await screen.findByRole('textbox', { name: /長度/ })).toBeVisible()
+  })
+  it('送出前發現登入者不同，保留輸入且不寫入', async () => {
+    vi.mocked(authApi.fetchCurrentUser).mockResolvedValue(
+      currentUserFixture({ id: 'another-person' }),
+    )
+    const put = vi.spyOn(resultsApi, 'put')
+    mount()
+    const input = await screen.findByRole('textbox', { name: /長度/ })
+    fireEvent.change(input, { target: { value: '10' } })
+    fireEvent.click(screen.getByRole('radio', { name: '符合' }))
+    fireEvent.click(screen.getByRole('button', { name: '暫存，下一項' }))
+    expect(await screen.findByText(/登入帳號已變更/)).toBeVisible()
+    expect(input).toHaveValue('10')
+    expect(put).not.toHaveBeenCalled()
+  })
+})
+
+it('完成回應遺失時重讀已完成狀態，不重送完成', async () => {
+  snapshot.progress.complete_count = 2
+  vi.mocked(resultsApi.completionCheck).mockResolvedValue({
+    ready: true,
+    problems: [],
+    summary: {
+      point_count: 2,
+      answered_count: 2,
+      pass_count: 2,
+      fail_count: 0,
+      na_count: 0,
+    },
+  })
+  const complete = vi
+    .spyOn(sheetsApi, 'complete')
+    .mockImplementation(async () => {
+      snapshot.status = 'COMPLETED'
+      throw new TypeError('response lost')
+    })
+  const router = mount('/sheets/sheet-1/review')
+  await screen.findByText('符合 2')
+  fireEvent.click(await screen.findByRole('button', { name: '確認完成' }))
+  fireEvent.click(await screen.findByRole('button', { name: '確認完成查驗' }))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/sheets'))
+  expect(complete).toHaveBeenCalledTimes(1)
+  expect(router.state.location.state.notice).toContain('已完成查驗')
 })

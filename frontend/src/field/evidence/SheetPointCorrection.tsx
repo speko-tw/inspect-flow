@@ -126,7 +126,7 @@ export function SheetPointCorrection({
               </label>
             ))}
             <label>
-              {isNa ? '不適用原因' : '備註'}
+              {isNa ? '不適用原因' : '備註（選填）'}
               <textarea
                 disabled={busy}
                 maxLength={500}
@@ -136,7 +136,7 @@ export function SheetPointCorrection({
             </label>
             {isNa && (
               <label>
-                備註
+                備註（選填）
                 <textarea
                   disabled={busy}
                   maxLength={500}

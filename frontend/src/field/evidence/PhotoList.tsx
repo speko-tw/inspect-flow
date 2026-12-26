@@ -53,6 +53,7 @@ export function PhotoList({
   headingRef,
   heading = '已上傳照片',
   hideGroupHeadings = false,
+  compact = false,
   coverage,
   photos,
   canChange,
@@ -64,6 +65,8 @@ export function PhotoList({
   headingRef?: Ref<HTMLHeadingElement>
   heading?: string
   hideGroupHeadings?: boolean
+  /** 先看縮圖與涵蓋序號，展開後呈現完整辨識資料；修改維持一步。 */
+  compact?: boolean
   coverage: Coverage
   photos: FieldPhoto[]
   canChange: boolean
@@ -98,9 +101,16 @@ export function PhotoList({
             <ul className="evidence-photo-grid">
               {own.map((photo) => {
                 const mine = canChange && photo.uploaded_by.is_me
-                const target = targetOf(photo, item)
+                const fullTarget = targetOf(photo, item)
                 const label = photo.caption || '現場照片'
                 const open = previewing === photo.id
+                const target =
+                  compact && !open && !photo.is_overview
+                    ? `檢查項目 ${item.points
+                        .filter((point) => photo.point_ids.includes(point.id))
+                        .map((point) => point.sequence)
+                        .join('、')}`
+                    : fullTarget
                 const thumb = {
                   width: photo.width,
                   height: photo.height,
@@ -111,7 +121,12 @@ export function PhotoList({
                   src: photoImageUrl(taskId, photo.id, photo, 640),
                 }
                 return (
-                  <li className="evidence-photo" key={photo.id}>
+                  <li
+                    className="evidence-photo"
+                    key={photo.id}
+                    data-compact={compact || undefined}
+                    data-expanded={open || undefined}
+                  >
                     <PhotoThumb
                       {...thumb}
                       alt={label}
@@ -135,7 +150,9 @@ export function PhotoList({
                         </p>
                       )}
                     </div>
-                    <small>{photoIdentity(photo)}</small>
+                    <small hidden={compact && !open}>
+                      {photoIdentity(photo)}
+                    </small>
                     {open && (
                       <div className="evidence-photo-preview">
                         <PhotoThumb
@@ -149,13 +166,21 @@ export function PhotoList({
                       </div>
                     )}
                     {mine && (
-                      <div className="evidence-actions">
+                      <div
+                        className="evidence-actions"
+                        data-compact={compact || undefined}
+                      >
                         <Button
+                          variant={compact ? 'text' : undefined}
                           aria-label={`修改說明與檢查項目，${photoIdentity(photo)}`}
                           onClick={() => onModify(photo)}
                           type="button"
                         >
-                          修改說明與檢查項目
+                          {compact ? (
+                            <span aria-hidden="true">✎</span>
+                          ) : (
+                            '修改說明與檢查項目'
+                          )}
                         </Button>
                       </div>
                     )}

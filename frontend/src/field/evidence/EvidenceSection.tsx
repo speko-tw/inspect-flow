@@ -149,6 +149,7 @@ export default function EvidenceSection({
   photoScope,
   photoHost,
   presentation = 'full',
+  compact = false,
   onUploadSuccess,
 }: {
   taskId: string
@@ -173,6 +174,8 @@ export default function EvidenceSection({
   photoScope?: PhotoManagementScope | null
   photoHost?: HTMLElement | null
   presentation?: 'full' | 'feedback' | 'workflow' | 'scoped'
+  /** 單頁照片分頁先看相簿，拍照需求收合，避免重複整份項目清單。 */
+  compact?: boolean
   onUploadSuccess?: (
     target: CaptureTarget,
     originTarget: CaptureTarget,
@@ -739,6 +742,7 @@ export default function EvidenceSection({
               onDetail={onPhotoDetail}
               headingRef={photosHeading}
               heading="本項照片"
+              compact={compact}
               hideGroupHeadings
               canChange={canCapture}
               coverage={coverage}
@@ -1022,11 +1026,24 @@ export default function EvidenceSection({
         )}
         {photoLoadState === 'ready' && coverage && (
           <>
-            <CoverageList
-              canCapture={canCapture}
-              coverage={coverage}
-              onCapture={startCapture}
-            />
+            {compact ? (
+              canCapture && (
+                <details className="evidence-add-photos">
+                  <summary>依檢查項目新增照片</summary>
+                  <CoverageList
+                    canCapture={canCapture}
+                    coverage={coverage}
+                    onCapture={startCapture}
+                  />
+                </details>
+              )
+            ) : (
+              <CoverageList
+                canCapture={canCapture}
+                coverage={coverage}
+                onCapture={startCapture}
+              />
+            )}
             <UploadList
               canResend={canCapture}
               onAbandon={(localId) => {
@@ -1037,6 +1054,8 @@ export default function EvidenceSection({
               uploads={queue.uploads}
             />
             <PhotoList
+              compact={compact}
+              hideGroupHeadings={compact}
               onDetail={onPhotoDetail}
               headingRef={photosHeading}
               canChange={canCapture}
@@ -1077,6 +1096,7 @@ export default function EvidenceSection({
       }
       className="evidence-section"
       data-presentation={presentation}
+      data-compact={compact || undefined}
       data-portaled={Boolean(
         photoHost && presentation === 'scoped' && view.kind === 'home',
       )}
