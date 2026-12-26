@@ -15,7 +15,10 @@ from app.services.audit import record_audit_event
 from app.services.companies import lock_company_for_mutation
 from app.services.logo_images import LogoImageError, normalize_logo_image
 from app.services.operator import get_current_operator
-from app.services.storage_cleanup import cleanup_unreferenced_files
+from app.services.storage_cleanup import (
+    cleanup_new_files,
+    cleanup_unreferenced_files,
+)
 from app.services.storage_guard import deletion_guard
 from app.storage import LocalStorage, Storage, get_storage_settings
 
@@ -126,6 +129,7 @@ def _replace_logo_locked(
         return company
     company.updated_by = operator.id
     new_key = None
+    commit_attempted = False
     try:
         if normalized is not None:
             new_key = storage.save(BytesIO(normalized))
@@ -142,14 +146,16 @@ def _replace_logo_locked(
             before={"logo_digest": old_digest},
             after={"logo_digest": company.logo_digest},
         )
+        commit_attempted = True
         session.commit()
     except Exception:
         session.rollback()
         if new_key is not None:
-            cleanup_unreferenced_files(
+            cleanup_new_files(
                 session,
                 storage,
                 [new_key],
+                commit_attempted=commit_attempted,
                 lock_rows=[(Company, company_id)],
             )
         raise

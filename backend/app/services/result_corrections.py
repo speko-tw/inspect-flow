@@ -55,7 +55,10 @@ from app.services.inspection_results import (
 )
 from app.services.permissions import calculate_effective_access
 from app.services.project_lifecycle import require_task_writable
-from app.services.storage_cleanup import cleanup_unreferenced_files
+from app.services.storage_cleanup import (
+    cleanup_new_files,
+    cleanup_unreferenced_files,
+)
 from app.services.storage_guard import guarded
 from app.storage import LocalStorage, get_storage_settings
 
@@ -536,6 +539,7 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
     store = LocalStorage(settings.root)
     old_keys = [variant.storage_key for variant in (field, office)]
     saved = []
+    commit_attempted = False
     try:
         row = _record(
             db,
@@ -570,6 +574,7 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         row.response = _response(db, photo)
         response = row.response
         # CMV-AC14：先提交新鍵，程序中斷時 DB 仍有完整可讀的兩版。
+        commit_attempted = True
         db.commit()
     except BaseException:
         try:
@@ -578,10 +583,11 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
             logger.warning("照片更正回滾未確認，保留新檔", exc_info=True)
         else:
             # COMMIT 回覆遺失不代表未提交；以新交易確認才准刪除。
-            cleanup_unreferenced_files(
+            cleanup_new_files(
                 db,
                 store,
                 saved,
+                commit_attempted=commit_attempted,
                 lock_rows=[(Evidence, photo_id)],
             )
         raise

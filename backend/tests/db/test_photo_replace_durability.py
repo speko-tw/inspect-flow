@@ -128,11 +128,12 @@ from app.services import (
 from tests.db.test_photo_replace_durability import _invoke
 payload, operation, drop_lock = json.load(sys.stdin)
 if drop_lock:
-    real = storage_cleanup.cleanup_unreferenced_files
+    real = storage_cleanup.cleanup_new_files
     def without_row_lock(session, storage, keys, **kwargs):
-        real(session, storage, keys)
-    result_corrections.cleanup_unreferenced_files = without_row_lock
-    evidence_office.cleanup_unreferenced_files = without_row_lock
+        attempted = kwargs["commit_attempted"]
+        real(session, storage, keys, commit_attempted=attempted)
+    result_corrections.cleanup_new_files = without_row_lock
+    evidence_office.cleanup_new_files = without_row_lock
 engine = create_engine_from_settings()
 try:
     with Session(engine) as session:

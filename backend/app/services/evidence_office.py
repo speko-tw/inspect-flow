@@ -38,7 +38,10 @@ from app.services.evidence_labels import (
     with_system_uploader,
 )
 from app.services.project_lifecycle import require_task_writable
-from app.services.storage_cleanup import cleanup_unreferenced_files
+from app.services.storage_cleanup import (
+    cleanup_new_files,
+    cleanup_unreferenced_files,
+)
 from app.services.storage_guard import guarded
 from app.storage import LocalStorage, get_storage_settings
 from app.storage.base import Storage
@@ -456,6 +459,7 @@ def edit_office(
     store = storage or LocalStorage(get_storage_settings().root)
     new_key = None
     old_key = None
+    commit_attempted = False
     try:
         # SQLite 無列鎖，必須先取得寫鎖，避免兩個取代者讀到同一舊鍵。
         # FEV-D4：否則後提交者會把先提交的新檔遺留為第三個檔案。
@@ -580,6 +584,7 @@ def edit_office(
             reason="label_rule_change" if maintenance else "edit",
         )
         # FEV-D4：DB 確認切換新檔後，才允許清理不再被引用的舊檔。
+        commit_attempted = True
         session.commit()
     except BaseException:
         try:
@@ -588,10 +593,11 @@ def edit_office(
             logger.warning("內業編修回滾未確認，保留新檔", exc_info=True)
         else:
             if new_key is not None:
-                cleanup_unreferenced_files(
+                cleanup_new_files(
                     session,
                     store,
                     [new_key],
+                    commit_attempted=commit_attempted,
                     lock_rows=[(Evidence, photo_id)],
                 )
         raise

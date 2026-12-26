@@ -50,6 +50,9 @@ def test_preview_lost_commit_reply_keeps_published_artifacts(
         if publishing and not injected:
             injected.append(True)
             if notification == "before_callback":
+                # 真的 Session.commit 會先送出 before_commit（已嘗試提交），
+                # 再發 DBAPI commit；這裡略過 Session 的流程，補上同一個事件。
+                session.dispatch.before_commit(session)
                 # 真 DBAPI commit 已落地，Session 尚未收到 after_commit。
                 session.connection().connection.driver_connection.commit()
                 raise OSError("injected commit acknowledgement lost")

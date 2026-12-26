@@ -73,7 +73,7 @@ from app.services.report_templates import (
     acquire_template_lease,
     release_template_lease,
 )
-from app.services.storage_cleanup import cleanup_unreferenced_files
+from app.services.storage_cleanup import cleanup_new_files
 from app.services.storage_guard import storage_busy_error
 from app.storage import Storage
 from app.storage.lock import StorageLockTimeoutError, shared_deletion_lock
@@ -410,6 +410,7 @@ def _issue_in_slot(
     # 取得純值後結束讀取交易，檔案階段不持寫鎖。
     db.commit()
     generated: list[UUID] = []
+    commit_attempted = False
     template_lease_id: UUID | None = None
     started_at = utc_now()
     try:
@@ -564,6 +565,7 @@ def _issue_in_slot(
             for key in old_keys:
                 if key:
                     schedule_unreferenced_storage_cleanup(db, storage, key)
+            commit_attempted = True
             db.commit()
             return {"report_id": report_id, "status": "ISSUED"}
     except StorageLockTimeoutError:
@@ -632,8 +634,9 @@ def _issue_in_slot(
             details=failure.details,
         ) from exc
     finally:
-        # commit 可能已生效卻因回覆中斷丟出例外；甚至回滾也無法撤銷。
-        # 一律重新確認 DB 引用，查詢失敗則保留交給維運盤點，不能猜測刪除。
+        # 還沒呼叫 commit 就失敗：新檔不可能被引用，直接刪除。
+        # 已呼叫 commit：結果可能已生效卻因回覆中斷丟出例外，重新確認
+        # DB 引用，查詢失敗則保留交給維運盤點，不能猜測刪除。
         db.rollback()
         if template_lease_id is not None:
             try:
@@ -642,8 +645,12 @@ def _issue_in_slot(
                 db.rollback()
                 logger.error("樣板讀取租約清理未完成")
         for key in generated:
-            cleanup_unreferenced_files(
-                db, storage, [key], lock_rows=[(Report, report_id)]
+            cleanup_new_files(
+                db,
+                storage,
+                [key],
+                commit_attempted=commit_attempted,
+                lock_rows=[(Report, report_id)],
             )
 
 

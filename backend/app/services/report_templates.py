@@ -33,7 +33,12 @@ from app.report_template_syntax import (
 from app.services.audit import record_audit_event
 from app.services.report_numbering import has_control_text
 from app.services.report_state import lock_template_row
-from app.services.storage_cleanup import cleanup_unreferenced_files
+from app.services.storage_cleanup import (
+    cleanup_new_files,
+    cleanup_unreferenced_files,
+    commit_attempted,
+    reset_commit_attempt,
+)
 from app.services.storage_guard import deletion_guard
 from app.storage.base import Storage
 
@@ -549,8 +554,16 @@ def _check_change_note(note: str) -> None:
 def _cleanup_storage(session: Session) -> None:
     """回滾後鎖住可能仍在提交的列，再重新確認檔案引用。"""
     pending = session.info.pop("report_template_storage_cleanup", [])
+    # 沒呼叫過 commit 就回滾：新檔不可能被引用，直接刪；否則保守清理。
+    attempted = commit_attempted(session)
     for storage, key, owner in pending:
-        cleanup_unreferenced_files(session, storage, [key], lock_rows=[owner])
+        cleanup_new_files(
+            session,
+            storage,
+            [key],
+            commit_attempted=attempted,
+            lock_rows=[owner],
+        )
 
 
 @event.listens_for(Session, "after_soft_rollback")
@@ -576,6 +589,8 @@ def _queue_storage_cleanup(
     db: Session, storage: Storage, key: UUID, owner: tuple[type, UUID]
 ) -> None:
     """登記待清理檔；owner 是提交中的寫入者會鎖住的列。"""
+    # 新檔落盤後才開始計算「是否嘗試過提交」。
+    reset_commit_attempt(db)
     pending = db.info.setdefault("report_template_storage_cleanup", [])
     pending.append((storage, key, owner))
 

@@ -5,12 +5,13 @@ PostgreSQL 的案例用真的 TCP 斷線：COMMIT 轉送後切掉客戶端，並
 """
 
 import hashlib
+from contextlib import contextmanager
 from io import BytesIO
 from uuid import UUID, uuid4
 
 import pytest
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
@@ -20,8 +21,9 @@ from app.models.reports import ReportTemplateVersion
 from app.services import company_profile
 from app.services import evidence as evidence_service
 from app.services.report_templates import create_template_version
-from app.services.storage_cleanup import cleanup_unreferenced_files
+from app.services.storage_cleanup import cleanup_new_files
 from app.storage import LocalStorage
+from app.storage.lock import StorageLockTimeoutError
 from tests.api.test_evidence_upload import (
     _jpeg,
     _started_upload_task,
@@ -57,9 +59,14 @@ def _drop_row_lock(monkeypatch, module) -> None:
     """對照組：讓清理略過列鎖，等同修正前的盲目確認。"""
 
     def without_row_lock(session, storage, keys, **kwargs):
-        cleanup_unreferenced_files(session, storage, keys)
+        cleanup_new_files(
+            session,
+            storage,
+            keys,
+            commit_attempted=kwargs["commit_attempted"],
+        )
 
-    monkeypatch.setattr(module, "cleanup_unreferenced_files", without_row_lock)
+    monkeypatch.setattr(module, "cleanup_new_files", without_row_lock)
 
 
 def _require_postgresql(engine) -> None:
@@ -318,8 +325,18 @@ def test_template_lost_commit_reply_keeps_file(
         upload_request_id=uuid4(),
     )
     key = UUID(version.docx_storage_key)
-    # 真的提交到資料庫，但 Session 沒收到成功回覆。
-    db_session.connection().connection.driver_connection.commit()
+
+    # 真的提交到資料庫，但呼叫端收到的是失敗（提交已嘗試、結果未知）。
+    def lose_reply(connection):
+        connection.connection.driver_connection.commit()
+        raise OSError("injected commit reply lost")
+
+    event.listen(engine, "commit", lose_reply)
+    try:
+        with pytest.raises(OSError, match="reply lost"):
+            db_session.commit()
+    finally:
+        event.remove(engine, "commit", lose_reply)
     db_session.rollback()
     with Session(engine) as fresh:
         row = fresh.scalar(
@@ -349,3 +366,33 @@ def test_template_rollback_before_commit_removes_unreferenced_file(
     key = UUID(version.docx_storage_key)
     db_session.rollback()
     assert key not in set(storage.iter_keys())
+
+
+# 新檔清理的分類 ------------------------------------------------------------
+
+
+@contextmanager
+def _storage_lock_busy():
+    raise StorageLockTimeoutError("busy")
+    yield  # pragma: no cover
+
+
+def test_new_files_are_deleted_directly_only_before_a_commit_attempt(
+    db_session, tmp_path, monkeypatch
+):
+    """沒嘗試過提交：不取儲存鎖直接刪；嘗試過提交：保守清理，取不到鎖就留。"""
+    from app.services import storage_cleanup
+
+    storage = LocalStorage(tmp_path / "classified")
+    before_commit = storage.save(BytesIO(b"never committed"))
+    after_attempt = storage.save(BytesIO(b"commit outcome unknown"))
+    monkeypatch.setattr(
+        storage_cleanup, "shared_deletion_lock", _storage_lock_busy
+    )
+    storage_cleanup.cleanup_new_files(
+        db_session, storage, [before_commit], commit_attempted=False
+    )
+    storage_cleanup.cleanup_new_files(
+        db_session, storage, [after_attempt], commit_attempted=True
+    )
+    assert set(storage.iter_keys()) == {after_attempt}

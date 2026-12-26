@@ -1301,7 +1301,7 @@ def test_cleanup_failure_preserves_original_and_continues(db, caplog):
     ]
     _cleanup_storage(db)
     assert key2 not in healthy.files
-    assert "儲存檔案清理未完成" in caplog.text
+    assert "新檔清理未完成" in caplog.text
 
 
 def test_cleanup_failure_does_not_replace_import_error(db, monkeypatch):

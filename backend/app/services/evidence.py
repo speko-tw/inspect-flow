@@ -46,7 +46,7 @@ from app.services.evidence_labels import (
     uploader_label_name,
 )
 from app.services.project_lifecycle import require_task_writable
-from app.services.storage_cleanup import cleanup_unreferenced_files
+from app.services.storage_cleanup import cleanup_new_files
 from app.storage import LocalStorage, get_storage_settings
 from app.storage.settings import MAX_FIELD_EDGE
 
@@ -436,6 +436,7 @@ def upload_evidence(
     storage = LocalStorage(settings.root)
     saved_keys: list[UUID] = []
     committed = False
+    commit_attempted = False
     try:
         # SQLite 渲染期間不持寫鎖；落檔前重驗並持鎖到提交，保留 KD-55
         # 可於渲染期間更新快照的既有行為，也阻擋期間完成的結案／封存。
@@ -542,6 +543,7 @@ def upload_evidence(
             raise _api_error(ErrorCode.EVIDENCE_TASK_LOCKED, 409)
         if (current_id, current_revision) != (snapshot.id, snapshot.revision):
             raise _api_error(ErrorCode.EVIDENCE_REQUIREMENT_CHANGED, 409)
+        commit_attempted = True
         session.commit()
         committed = True
         session.refresh(evidence)
@@ -549,10 +551,11 @@ def upload_evidence(
     except IntegrityError:
         session.rollback()
         if not committed:
-            cleanup_unreferenced_files(
+            cleanup_new_files(
                 session,
                 storage,
                 saved_keys,
+                commit_attempted=commit_attempted,
                 lock_rows=[(InspectionTask, task_id)],
             )
         replay = replay_upload(
@@ -569,10 +572,11 @@ def upload_evidence(
             logger.warning("上傳回滾未確認，保留新檔", exc_info=True)
         else:
             if not committed:
-                cleanup_unreferenced_files(
+                cleanup_new_files(
                     session,
                     storage,
                     saved_keys,
+                    commit_attempted=commit_attempted,
                     lock_rows=[(InspectionTask, task_id)],
                 )
         raise

@@ -1,10 +1,27 @@
-"""提交結果不確定時，以新的 DB 交易確認引用再清理 UUID 檔案。"""
+"""新檔與舊檔的清理規則（#1296）。
+
+清理分三種，每個呼叫點只能屬於其中一種：
+
+- **新檔、尚未嘗試提交**（``cleanup_new_files(commit_attempted=False)``）：
+  寫入在發出 COMMIT 之前就失敗（取鎖逾時、驗證失敗、狀態衝突），新檔
+  不可能被任何已提交的列引用，直接刪除；不取儲存刪除鎖，也不重查。
+  線上備份只複製目錄裡實際存在的檔案，並容許未被引用的檔案中途消失，
+  所以備份進行中直接刪除這種檔案是安全的。
+- **新檔、已嘗試提交**（``commit_attempted=True``）：提交結果可能未知，
+  走 ``cleanup_unreferenced_files`` 的保守清理。
+- **舊檔、已確認提交之後**：直接呼叫 ``cleanup_unreferenced_files``；
+  同樣重新確認引用，失敗就保留。
+
+寫入流程自己記錄「是否已嘗試提交」：在呼叫 ``commit()`` 之前設為
+``True``。由呼叫端的 ``commit()`` 觸發的佇列式清理（報告產製、樣板）
+用 ``commit_attempted(session)``，它在每次 ``before_commit`` 時記錄。
+"""
 
 import logging
 from collections.abc import Iterable
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import event, select, text
 from sqlalchemy.orm import Session
 
 from app.services.report_photo_assets import _key_is_referenced
@@ -52,3 +69,46 @@ def cleanup_unreferenced_files(
         except Exception:
             # 無法確認未引用時不得猜測；殘檔仍由既有唯讀盤點列出。
             logger.warning("儲存檔案清理未完成 key=%s", key, exc_info=True)
+
+
+_ATTEMPTED_KEY = "storage_cleanup_commit_attempted"
+
+
+@event.listens_for(Session, "before_commit")
+def _note_commit_attempt(session: Session) -> None:
+    session.info[_ATTEMPTED_KEY] = True
+
+
+def commit_attempted(session: Session) -> bool:
+    """自上次 ``reset_commit_attempt`` 起，是否曾呼叫過 ``commit()``。"""
+    return bool(session.info.get(_ATTEMPTED_KEY, False))
+
+
+def reset_commit_attempt(session: Session) -> None:
+    """新檔落盤後、提交前呼叫，讓之後的判斷只看這次寫入的提交。"""
+    session.info.pop(_ATTEMPTED_KEY, None)
+
+
+def cleanup_new_files(
+    session: Session,
+    storage: Storage,
+    keys: Iterable[UUID],
+    *,
+    commit_attempted: bool,
+    lock_rows: Iterable[tuple[type, UUID]] = (),
+) -> None:
+    """清掉這次寫入剛存的新檔；依是否嘗試過提交決定怎麼清。
+
+    沒嘗試提交：新檔不可能被引用，直接刪除，不取儲存刪除鎖（備份持有
+    該鎖時也能清乾淨）。嘗試過提交：結果可能未知，走保守清理。
+    """
+    if commit_attempted:
+        cleanup_unreferenced_files(session, storage, keys, lock_rows=lock_rows)
+        return
+    for key in dict.fromkeys(keys):
+        try:
+            storage.delete(key)
+        except FileNotFoundError:
+            pass
+        except Exception:
+            logger.warning("新檔清理未完成 key=%s", key, exc_info=True)
