@@ -14,7 +14,11 @@ from sqlalchemy.orm import Session
 from app.api.errors import APIError, ErrorCode
 from app.api.pagination import encode_page_cursor, page_cursor_key
 from app.api.time_format import format_utc
-from app.auth.access import permission_gaps, require_project_permission
+from app.auth.access import (
+    permission_gaps,
+    require_named_project_permission,
+    require_project_permission,
+)
 from app.auth.dependencies import get_db
 from app.models import Report, User
 from app.services.permissions import calculate_effective_access
@@ -28,7 +32,13 @@ from app.storage import LocalStorage, get_storage_settings
 
 router = APIRouter(tags=["report-issuance"])
 _DB = Depends(get_db, scope="function")
-_ISSUER = Depends(require_project_permission("report.issue"), scope="function")
+_ISSUER = Depends(
+    require_named_project_permission("report.issue"), scope="function"
+)
+# RPT-R24：具名限制只涵蓋核發／作廢，出新版保留 Admin 例外。
+_REVISION_AUTHOR = Depends(
+    require_project_permission("report.issue"), scope="function"
+)
 _READER = Depends(require_project_permission("report.read"), scope="function")
 _HISTORY = Depends(
     require_project_permission("report.read_history"), scope="function"
@@ -79,7 +89,7 @@ def revise_project_report(
     report_id: UUID,
     body: RevisionBody,
     db: Session = _DB,
-    user: User = _ISSUER,
+    user: User = _REVISION_AUTHOR,
 ) -> dict:
     """現行核發版建立下一版草稿，保留勾選與選填修訂說明。"""
     return revise_report(
