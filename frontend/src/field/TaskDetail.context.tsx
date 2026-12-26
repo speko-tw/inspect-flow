@@ -33,7 +33,13 @@ export function SheetContext({
         <InfoRow label="檢查表" value={details.checklist.title} />
         <InfoRow label="類型" value={SHEET_TYPES[task.inspection_type]} />
         <InfoRow label="系統" value={task.system.name} />
-        <InfoRow label="位置" value={task.zone?.name || '未指定位置'} />
+        <InfoRow
+          className="item-name"
+          label="位置"
+          value={
+            <span data-audit-name>{task.zone?.name || '未指定位置'}</span>
+          }
+        />
         {task.assignee && (
           <InfoRow label="派給" value={task.assignee.name_zh} />
         )}

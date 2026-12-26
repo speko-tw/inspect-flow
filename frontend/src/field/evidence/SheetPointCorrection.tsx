@@ -93,7 +93,7 @@ export function SheetPointCorrection({
             onConfirm={save}
           >
             {sheetName && (
-              <p>
+              <p data-audit-name>
                 <strong>{sheetName}</strong>
               </p>
             )}

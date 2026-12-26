@@ -108,6 +108,7 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
         <>
           <header>
             <h1
+              data-audit-name
               data-long-title={
                 task.name.replace(/\s/g, '').length > 24 || undefined
               }

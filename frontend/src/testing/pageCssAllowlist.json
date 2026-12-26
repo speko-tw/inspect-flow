@@ -125,7 +125,7 @@
     "radius": 1,
     "clearedBy": "現場畫面（#1307 現場流程各頁）"
   },
-  "field/field-redesign.css": {
+  "field/__fixtures__/legacy-field.css": {
     "color": 0,
     "fontSize": 5,
     "radius": 1,

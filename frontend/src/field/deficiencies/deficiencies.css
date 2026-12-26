@@ -27,7 +27,7 @@
 
 .deficiency-card-header h3 {
   flex: 1 1 18rem;
-  font-size: var(--font-size-h2);
+  font-size: var(--font-size-name);
   line-height: 1.6;
 }
 
@@ -43,7 +43,7 @@
 
 .deficiency-card h4 {
   margin: var(--space-5) 0 var(--space-2);
-  font-size: 1rem;
+  font-size: var(--font-size-body);
 }
 
 .deficiency-card p {
@@ -111,14 +111,12 @@
   display: grid;
   place-items: center;
   padding: var(--space-5);
-  background: rgb(0 0 0 / 48%);
 }
 
 .deficiency-modal .confirm-box-modal {
   position: static;
   border: 1px solid var(--color-border);
   transform: none;
-  box-shadow: 0 8px 32px rgb(0 0 0 / 16%);
   display: flex;
   flex-direction: column;
   flex-wrap: nowrap;
