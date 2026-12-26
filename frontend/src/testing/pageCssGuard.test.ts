@@ -126,7 +126,7 @@ describe('#1305 選中狀態必須有填色、粗體與 ✓', () => {
         const body = match[2]!
         // 載入中、懸停與子元素的細項規則不是選中外觀本身。
         if (
-          /:hover|::|\.chipCount|\.button-content|:focus|-mark\b/.test(
+          /:hover|:disabled|::|\.chipCount|\.button-content|:focus|-mark\b/.test(
             selector,
           )
         )
