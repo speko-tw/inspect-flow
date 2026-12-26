@@ -1,0 +1,37 @@
+{
+  "completed_sheet_count": 3,
+  "open_sheets": [
+    {
+      "id": "6c1f0e0a-0000-4000-8000-000000000065",
+      "name": "避震器",
+      "status": "IN_PROGRESS",
+      "points": [
+        {
+          "point_id": "6c1f0e0a-0000-4000-8000-0000000000c9",
+          "change": "TEXT_ONLY",
+          "has_result": true
+        },
+        {
+          "point_id": "6c1f0e0a-0000-4000-8000-0000000000ca",
+          "change": "STANDARD",
+          "has_result": true
+        },
+        {
+          "point_id": "6c1f0e0a-0000-4000-8000-0000000000cb",
+          "change": "STRUCTURAL",
+          "has_result": true
+        },
+        {
+          "point_id": "6c1f0e0a-0000-4000-8000-0000000000cc",
+          "change": "REMOVED",
+          "has_result": true
+        },
+        {
+          "point_id": "6c1f0e0a-0000-4000-8000-0000000000cd",
+          "change": "ADDED",
+          "has_result": false
+        }
+      ]
+    }
+  ]
+}

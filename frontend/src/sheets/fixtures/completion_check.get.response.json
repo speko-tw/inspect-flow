@@ -1,0 +1,32 @@
+{
+  "ready": false,
+  "problems": [
+    {
+      "kind": "photos_insufficient",
+      "item_id": "6c1f0e0a-0000-4000-8000-00000000001f",
+      "point_id": "6c1f0e0a-0000-4000-8000-0000000000c9",
+      "required": 2,
+      "covered": 1
+    },
+    {
+      "kind": "result_invalid",
+      "item_id": "6c1f0e0a-0000-4000-8000-00000000001f",
+      "point_id": "6c1f0e0a-0000-4000-8000-0000000000ca",
+      "field": "measurements",
+      "reason": "required",
+      "measurement_field_id": "6c1f0e0a-0000-4000-8000-00000000012d"
+    },
+    {
+      "kind": "draft_pending",
+      "item_id": "6c1f0e0a-0000-4000-8000-00000000001f",
+      "point_id": "6c1f0e0a-0000-4000-8000-0000000000cb"
+    }
+  ],
+  "summary": {
+    "point_count": 5,
+    "answered_count": 3,
+    "pass_count": 2,
+    "fail_count": 1,
+    "na_count": 0
+  }
+}

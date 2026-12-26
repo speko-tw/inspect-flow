@@ -1,11 +1,16 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, expect, it, vi } from 'vitest'
 
 import { uploadPhoto } from './evidenceApi'
 import { uploadRequest, uploadedPhoto } from './testFixtures'
 import { useUploadQueue } from './useUploadQueue'
 
 vi.mock('./evidenceApi', () => ({ uploadPhoto: vi.fn() }))
+
+// 佇列第一次上傳才動態載入上傳模組；先載好，測試不必等模組轉譯。
+beforeAll(async () => {
+  await import('./messages')
+})
 
 beforeEach(() => {
   vi.mocked(uploadPhoto).mockReset()

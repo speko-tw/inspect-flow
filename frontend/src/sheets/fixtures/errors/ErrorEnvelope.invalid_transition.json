@@ -1,0 +1,11 @@
+{
+  "error": {
+    "code": "inspection_task.invalid_transition",
+    "details": {
+      "task_ids": [
+        "6c1f0e0a-0000-4000-8000-000000000066",
+        "6c1f0e0a-0000-4000-8000-00000000006b"
+      ]
+    }
+  }
+}

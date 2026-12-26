@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "inspection_task.batch_too_large",
+    "details": {
+      "limit": 50,
+      "requested": 62
+    }
+  }
+}

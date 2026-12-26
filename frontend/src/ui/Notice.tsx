@@ -1,7 +1,13 @@
 import { useRef, type ReactNode } from 'react'
+
+import './Notice.css'
 import { useFeedbackReveal } from './useFeedbackReveal'
 
-/** UDS-R18：成功只播報；需要修正的錯誤才聚焦，不以計時器隱藏結果。 */
+/**
+ * UDS-R18、UDS-R35：成功與提醒只播報；需要修正的錯誤才聚焦，不以計時器隱藏結果。
+ * @remarks `warning` 是 v0.8.0 新增的「！」提醒（例：實測超標、停用前的
+ * 影響說明）：它不要求使用者立刻修正，所以和 `info` 一樣只播報、不搶焦點。
+ */
 export function Notice({
   children,
   variant = 'success',
@@ -15,7 +21,7 @@ export function Notice({
   'aria-labelledby': labelledBy,
 }: {
   children: ReactNode
-  variant?: 'success' | 'error' | 'info'
+  variant?: 'success' | 'error' | 'info' | 'warning'
   id?: string
   /** 背景載入可關掉捲動與聚焦；使用者主動操作維持預設。 */
   autoReveal?: boolean
@@ -34,7 +40,8 @@ export function Notice({
   const root = useRef<HTMLDivElement>(null)
   useFeedbackReveal({
     ref: root,
-    variant,
+    // 揭露行為只分「需要修正（error）」與其餘；warning 與 info 相同。
+    variant: variant === 'warning' ? 'info' : variant,
     autoReveal,
     preserveInputFocus,
     focusResult,

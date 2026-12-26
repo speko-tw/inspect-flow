@@ -1,0 +1,109 @@
+{
+  "items": [
+    {
+      "id": "6c1f0e0a-0000-4000-8000-000000000065",
+      "project_id": "6c1f0e0a-0000-4000-8000-000000000001",
+      "project_name": "示範廠機電工程",
+      "project_lifecycle_state": "ACTIVE",
+      "name": "避震器",
+      "status": "IN_PROGRESS",
+      "inspection_type": "INTAKE",
+      "system": {
+        "code": "HVAC",
+        "name": "空調系統"
+      },
+      "zone": {
+        "id": "6c1f0e0a-0000-4000-8000-000000000015",
+        "name": "3F 東區",
+        "kind": "ZONE",
+        "floor": "3F",
+        "is_active": true
+      },
+      "location_text": "機房北側",
+      "assignee": {
+        "id": "6c1f0e0a-0000-4000-8000-00000000000b",
+        "name_zh": "王小明"
+      },
+      "dispatched_at": "2026-12-21T02:10:00Z",
+      "completed_at": null,
+      "due_date": "2026-12-31",
+      "overdue": {
+        "is_overdue": false,
+        "days": 0
+      },
+      "progress": {
+        "point_count": 5,
+        "judged_count": 3,
+        "complete_count": 2,
+        "draft_count": 1,
+        "fail_count": 1,
+        "na_count": 0
+      },
+      "deficiency": {
+        "total": 0,
+        "open": 0
+      }
+    },
+    {
+      "id": "6c1f0e0a-0000-4000-8000-000000000067",
+      "project_id": "6c1f0e0a-0000-4000-8000-000000000001",
+      "project_name": "示範廠機電工程",
+      "project_lifecycle_state": "ACTIVE",
+      "name": "水管 200A",
+      "status": "PENDING",
+      "inspection_type": "INTAKE",
+      "system": {
+        "code": "HVAC",
+        "name": "空調系統"
+      },
+      "zone": null,
+      "location_text": "機房北側",
+      "assignee": {
+        "id": "6c1f0e0a-0000-4000-8000-00000000000b",
+        "name_zh": "王小明"
+      },
+      "dispatched_at": "2026-12-21T02:10:00Z",
+      "completed_at": null,
+      "due_date": "2026-12-31",
+      "overdue": {
+        "is_overdue": true,
+        "days": 3
+      },
+      "progress": {
+        "point_count": 5,
+        "judged_count": 0,
+        "complete_count": 0,
+        "draft_count": 0,
+        "fail_count": 0,
+        "na_count": 0
+      },
+      "deficiency": {
+        "total": 0,
+        "open": 0
+      }
+    }
+  ],
+  "next_cursor": null,
+  "header": {
+    "counts": {
+      "WAITING": 4,
+      "INCOMPLETE": 3,
+      "DONE": 12
+    },
+    "floors": [
+      {
+        "floor": "B1",
+        "count": 2
+      },
+      {
+        "floor": "3F",
+        "count": 5
+      },
+      {
+        "floor": null,
+        "count": 1
+      }
+    ],
+    "needs_after_photos": 1
+  }
+}

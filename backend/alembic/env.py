@@ -60,6 +60,7 @@ from app.db.base import Base, UTCDateTime
 from app.db.engine import create_engine_from_settings
 from app.db.settings import get_database_url
 from app.models._bounded_string import BoundedString
+from app.storage.lock import restore_start_guard
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -173,4 +174,7 @@ def run_migrations_online() -> None:
 if context.is_offline_mode():
     run_migrations_offline()
 else:
-    run_migrations_online()
+    # PDP-R25：還原未完成或進行中時不得改動資料庫，否則還原指令
+    # 之後無法再復原。
+    with restore_start_guard("migrate"):
+        run_migrations_online()
