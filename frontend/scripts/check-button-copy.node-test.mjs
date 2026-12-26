@@ -220,3 +220,25 @@ test('詞庫列管的例外詞「建立並派出」「確認完成」不算違�
     ['建立專案'],
   )
 })
+
+test('共用詞庫：舊詞被列出新詞，新增舊詞超過基準會失敗', async () => {
+  const { compareLegacy, LEGACY_COPY, legacyFor } =
+    await import('./check-button-copy.mjs')
+  assert.equal(LEGACY_COPY.length > 0, true)
+  assert.equal(legacyFor('登記處置'), '處理缺失')
+  assert.equal(legacyFor('暫存'), '暫存離開')
+  assert.match(legacyFor('儲存並到下一項'), /^下一項/)
+  assert.equal(legacyFor('返回'), '返回＋上一頁名稱')
+  assert.equal(legacyFor('返回我的查驗單'), '')
+  assert.equal(legacyFor('上一頁'), '', '分頁的「上一頁」不是返回連結')
+  const result = scanSource(
+    'src/demo.tsx',
+    `<><Button>登記處置</Button><Button>處理缺失</Button></>`,
+  )
+  assert.deepEqual(
+    result.legacy.map((item) => item.label),
+    ['登記處置'],
+  )
+  assert.equal(compareLegacy({ 'src/not-in-baseline.tsx': 1 }).length, 1)
+  assert.deepEqual(compareLegacy({}), [])
+})
