@@ -344,6 +344,11 @@ export interface BulkNaBody {
   na_reason?: string | null
 }
 
+export interface BulkNaResult {
+  items: ResultOut[]
+  discarded_draft_count: number
+}
+
 export interface CancelBody {
   reason: string
 }
@@ -550,6 +555,10 @@ export interface DispatchBody {
 export interface DraftConflict {
   error: ErrorBody
   current: DraftOut
+}
+
+export interface DraftDelete {
+  expected_version: number | null
 }
 
 export interface DraftList {
@@ -1121,10 +1130,6 @@ export interface ResultGroup {
   points: ResultPoint[]
 }
 
-export interface ResultList {
-  items: ResultOut[]
-}
-
 export interface ResultOut {
   point_id: string
   outcome: Outcome
@@ -1553,6 +1558,7 @@ export interface Models {
   BatchWrite: BatchWrite
   BulkConflictDetails: BulkConflictDetails
   BulkNaBody: BulkNaBody
+  BulkNaResult: BulkNaResult
   CancelBody: CancelBody
   CancelledInfo: CancelledInfo
   ChecklistCreate: ChecklistCreate
@@ -1581,6 +1587,7 @@ export interface Models {
   DispatchBatchRequest: DispatchBatchRequest
   DispatchBody: DispatchBody
   DraftConflict: DraftConflict
+  DraftDelete: DraftDelete
   DraftList: DraftList
   DraftMeasurement: DraftMeasurement
   DraftOut: DraftOut
@@ -1658,7 +1665,6 @@ export interface Models {
   ReportRef: ReportRef
   ResultConflict: ResultConflict
   ResultGroup: ResultGroup
-  ResultList: ResultList
   ResultOut: ResultOut
   ResultPoint: ResultPoint
   ResultPut: ResultPut
@@ -1759,6 +1765,10 @@ export const shapes: Record<string, ModelShape> = {
   BulkNaBody: {
     point_ids: 'uuid[]',
     na_reason: 'string|null?',
+  },
+  BulkNaResult: {
+    items: 'ResultOut[]',
+    discarded_draft_count: 'int',
   },
   CancelBody: {
     reason: 'string',
@@ -1939,6 +1949,9 @@ export const shapes: Record<string, ModelShape> = {
   DraftConflict: {
     error: 'ErrorBody',
     current: 'DraftOut',
+  },
+  DraftDelete: {
+    expected_version: 'int|null',
   },
   DraftList: {
     items: 'DraftOut[]',
@@ -2431,9 +2444,6 @@ export const shapes: Record<string, ModelShape> = {
     item_id: 'uuid',
     title: 'string',
     points: 'ResultPoint[]',
-  },
-  ResultList: {
-    items: 'ResultOut[]',
   },
   ResultOut: {
     point_id: 'uuid',
@@ -3668,7 +3678,7 @@ export const endpoints = {
     statuses: [200],
     query: null,
     request: 'BulkNaBody',
-    response: 'ResultList',
+    response: 'BulkNaResult',
     conflict: null,
     idempotent: false,
     multipart: false,
@@ -3706,9 +3716,9 @@ export const endpoints = {
     permission: 'inspection_task.inspect',
     statuses: [204],
     query: null,
-    request: null,
+    request: 'DraftDelete',
     response: null,
-    conflict: null,
+    conflict: 'DraftConflict',
     idempotent: false,
     multipart: false,
   },

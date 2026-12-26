@@ -504,6 +504,15 @@ def write_result(
                 **measurement,
             )
         )
+    draft_version = db.scalar(
+        select(ResultDraft.version).where(
+            ResultDraft.task_id == task.id,
+            ResultDraft.source_point_id == point_id,
+            ResultDraft.voided_at.is_(None),
+        )
+    )
+    if draft_version is not None:
+        task.row_version = max(task.row_version, draft_version) + 1
     db.execute(
         delete(ResultDraft).where(
             ResultDraft.task_id == task.id,
@@ -513,9 +522,22 @@ def write_result(
     )
     db.flush()
     after = serialize_results(db, [current], user.id)[0]
-    if before is not None and any(
-        before[key] != after[key]
-        for key in ("outcome", "severity", "measurements")
+    if (
+        before is not None
+        and any(
+            before[key] != after[key]
+            for key in (
+                "outcome",
+                "severity",
+                "measurements",
+                "na_kind",
+                "na_reason",
+            )
+        )
+    ) or (
+        before is not None
+        and (before["outcome"] == "FAIL" or after["outcome"] == "FAIL")
+        and before["comment"] != after["comment"]
     ):
         from app.services.audit import record_audit_event
 

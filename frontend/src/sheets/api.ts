@@ -20,6 +20,7 @@ import type {
   BatchList,
   BatchWrite,
   BulkNaBody,
+  BulkNaResult,
   CallArgs,
   CallResult,
   CancelBody,
@@ -42,6 +43,7 @@ import type {
   DraftList,
   DraftOut,
   DraftPut,
+  DraftDelete,
   DuplicateCheckRequest,
   DuplicateCheckResponse,
   EndpointId,
@@ -58,7 +60,6 @@ import type {
   OpenBatchResponse,
   OverdueSheetPage,
   PageQuery,
-  ResultList,
   ResultOut,
   ResultPut,
   ResultSheetOut,
@@ -374,7 +375,7 @@ export const resultsApi = {
     })
     return { data: result.data, created: result.status === 201 }
   },
-  bulkNa: (id: string, body: BulkNaBody): Promise<ResultList> =>
+  bulkNa: (id: string, body: BulkNaBody): Promise<BulkNaResult> =>
     data('results.bulk_na', { path: { id }, body }),
   completionCheck: (id: string): Promise<CompletionCheck> =>
     data('completion_check.get', { path: { id } }),
@@ -383,7 +384,7 @@ export const resultsApi = {
 export const draftsApi = {
   list: (id: string): Promise<DraftList> =>
     data('drafts.list', { path: { id } }),
-  /** 存暫存；201＝新建（版本 1）、200＝更新。 */
+  /** 存暫存；201＝新建、200＝更新；版本一律沿用伺服器回應。 */
   async put(
     id: string,
     pointId: string,
@@ -395,8 +396,12 @@ export const draftsApi = {
     })
     return { data: result.data, created: result.status === 201 }
   },
-  remove: (id: string, pointId: string): Promise<undefined> =>
-    data('drafts.delete', { path: { id, point_id: pointId } }),
+  remove: (
+    id: string,
+    pointId: string,
+    body: DraftDelete,
+  ): Promise<undefined> =>
+    data('drafts.delete', { path: { id, point_id: pointId }, body }),
 }
 
 export const deficienciesApi = {

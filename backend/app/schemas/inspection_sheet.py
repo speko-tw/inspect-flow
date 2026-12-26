@@ -1348,6 +1348,18 @@ class ResultList(Wire):
     items: list[ResultOut]
 
 
+class BulkNaResult(ResultList):
+    """批次不適用同時回報清掉的未送出草稿項數。"""
+
+    discarded_draft_count: Annotated[StrictInt, Field(ge=0)]
+
+
+class DraftDelete(Wire):
+    """以預期版本丟棄草稿，避免誤刪另一裝置的新內容。"""
+
+    expected_version: StrictInt | None
+
+
 class DraftList(Wire):
     """目前單上所有暫存。"""
 
@@ -2480,7 +2492,7 @@ ENDPOINTS: tuple[Endpoint, ...] = (
         "inspection_task.inspect",
         (200,),
         request=BulkNaBody,
-        response=ResultList,
+        response=BulkNaResult,
     ),
     _e(
         "drafts.list",
@@ -2509,6 +2521,8 @@ ENDPOINTS: tuple[Endpoint, ...] = (
         f"{_T}/result-drafts/{{point_id}}",
         "inspection_task.inspect",
         (204,),
+        request=DraftDelete,
+        conflict=DraftConflict,
     ),
     _e(
         "completion_check.get",

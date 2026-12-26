@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api import limits
 from app.api.errors import ErrorCode
+from app.api.sheet_transactions import retry_sheet_write
 from app.api.v1.inspection_planning_common import _resource_permission
 from app.auth.access import require_login_access
 from app.auth.dependencies import get_db
@@ -75,8 +76,11 @@ def put_result(
 ) -> JSONResponse:
     """CMV-R04：完整替換一項次，衝突只帶安全的目前內容。"""
     try:
-        result, created = write_result(
-            db, task_id, point_id, user, body.model_dump()
+        result, created = retry_sheet_write(
+            db,
+            lambda: write_result(
+                db, task_id, point_id, user, body.model_dump()
+            ),
         )
     except RevisionConflictError as exc:
         # API-R14：details 仍為字串陣列；目前結果是獨立的 current 成員。
@@ -173,8 +177,11 @@ def put_draft(
     )
 
     try:
-        result, created = save_result_draft(
-            db, user, task_id, point_id, body.model_dump()
+        result, created = retry_sheet_write(
+            db,
+            lambda: save_result_draft(
+                db, user, task_id, point_id, body.model_dump()
+            ),
         )
     except DraftConflictError as exc:
         return JSONResponse(
@@ -187,19 +194,44 @@ def put_draft(
     return JSONResponse(status_code=201 if created else 200, content=result)
 
 
+class DraftDeleteBody(BaseModel):
+    """丟棄也以版本比對，未持有草稿時必須明示 null。"""
+
+    model_config = ConfigDict(extra="forbid")
+    expected_version: StrictInt | None
+
+
 @router.delete(
     "/inspection-tasks/{task_id}/result-drafts/{point_id}", status_code=204
 )
 def drop_draft(
     task_id: UUID,
     point_id: UUID,
+    body: DraftDeleteBody,
     db: Session = _db,
     user: User = _login,
 ):
-    """冪等丟棄草稿，不動原結果。"""
-    from app.services.inspection_results_drafts import delete_result_draft
+    """比對版本後丟棄草稿，不動原結果。"""
+    from app.services.inspection_results_drafts import (
+        DraftConflictError,
+        delete_result_draft,
+    )
 
-    delete_result_draft(db, user, task_id, point_id)
+    try:
+        retry_sheet_write(
+            db,
+            lambda: delete_result_draft(
+                db, user, task_id, point_id, body.expected_version
+            ),
+        )
+    except DraftConflictError as exc:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "error": {"code": "result_draft.version_conflict"},
+                "current": exc.current,
+            },
+        )
 
 
 @router.post("/inspection-tasks/{task_id}/results:bulk-na")
@@ -212,6 +244,9 @@ def bulk_na(
     """先驗整批項目與既有結果，全部成功才保存。"""
     from app.services.inspection_results_drafts import bulk_mark_not_applicable
 
-    return bulk_mark_not_applicable(
-        db, user, task_id, body.point_ids, body.na_reason
+    return retry_sheet_write(
+        db,
+        lambda: bulk_mark_not_applicable(
+            db, user, task_id, body.point_ids, body.na_reason
+        ),
     )

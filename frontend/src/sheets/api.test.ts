@@ -306,7 +306,7 @@ describe('具名函式涵蓋全部端點', () => {
       resultsApi.completionCheck(SAMPLE),
       draftsApi.list(SAMPLE),
       draftsApi.put(SAMPLE, SAMPLE, { expected_version: null }),
-      draftsApi.remove(SAMPLE, SAMPLE),
+      draftsApi.remove(SAMPLE, SAMPLE, { expected_version: null }),
       deficienciesApi.list(SAMPLE),
       deficienciesApi.create(SAMPLE, SAMPLE, { description: 'x' }),
       deficienciesApi.registerFollowUp(

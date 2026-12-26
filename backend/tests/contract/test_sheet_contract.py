@@ -594,7 +594,11 @@ def test_registry_matches_the_spec_endpoint_table() -> None:
             assert endpoint.response is None, endpoint.id
         else:
             assert endpoint.response is not None, endpoint.id
-        if endpoint.method in {"GET", "DELETE"}:
+        if endpoint.id == "drafts.delete":
+            # 丟棄暫存也必須做 CAS，其餘 DELETE 仍維持無本文契約。
+            assert endpoint.request is sheets.DraftDelete
+            assert endpoint.conflict is sheets.DraftConflict
+        elif endpoint.method in {"GET", "DELETE"}:
             assert endpoint.request is None, endpoint.id
 
 

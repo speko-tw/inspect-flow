@@ -272,6 +272,24 @@ def correct_result(db, task_id, point_id, user, raw):
     }
     full.update({k: raw[k] for k in ("comment", "na_reason") if k in raw})
     values, measurements = validate_result(full, definitions)
+    from app.services.inspection_results_drafts import time_order_problems
+
+    problems = (
+        time_order_problems(db, task, candidate=(point_id, measurements))
+        if entries
+        else []
+    )
+    if problems:
+        bad = {problem["measurement_field_id"] for problem in problems}
+        raise APIError(
+            ErrorCode.INSPECTION_RESULT_END_BEFORE_START,
+            422,
+            fields=[
+                {"path": f"/measurements/{i}/value", "code": "field.invalid"}
+                for i, entry in enumerate(entries)
+                if str(entry["field_id"]) in bad
+            ],
+        )
     before = {k: getattr(result, k) for k in ("comment", "na_reason")}
     after = {k: values[k] for k in before}
     # 各實測欄位分別比對；不把未變動的其他實測值混進歷史。

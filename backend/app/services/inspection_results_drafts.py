@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
@@ -21,6 +21,7 @@ from app.models import (
     TaskSnapshotPoint,
     User,
 )
+from app.services.audit import record_audit_event
 from app.services.inspection_results import (
     authorize_results,
     current_point,
@@ -28,6 +29,7 @@ from app.services.inspection_results import (
     write_result,
 )
 from app.services.lock_rows import lock_rows
+from app.services.permissions import calculate_effective_access
 from app.services.project_lifecycle import require_task_writable
 
 
@@ -127,13 +129,15 @@ def save_result_draft(db, user, task_id, point_id, raw):
             project_id=task.project_id,
             task_id=task.id,
             source_point_id=point_id,
-            version=1,
+            version=task.row_version + 1,
             created_by=user.id,
             updated_by=user.id,
         )
         db.add(row)
     else:
-        row.version += 1
+        row.version = max(task.row_version, row.version) + 1
+    # 單的持久遞增值保留高水位，硬刪草稿後也不會重用版本。
+    task.row_version = row.version
     for key, value in values.items():
         setattr(row, key, value)
     row.measurements = entries
@@ -145,8 +149,8 @@ def save_result_draft(db, user, task_id, point_id, raw):
     return serialize_draft(row), created
 
 
-def delete_result_draft(db, user, task_id, point_id):
-    """刪除草稿冪等，但仍驗單狀態與項目歸屬。"""
+def delete_result_draft(db, user, task_id, point_id, expected_version):
+    """鎖內比對預期版本，避免舊裝置刪掉另一裝置的新內容。"""
     task = lock_fill_task(db, user, task_id, hide_forbidden=True)
     current_point(db, task, point_id)
     row = db.scalar(
@@ -156,7 +160,10 @@ def delete_result_draft(db, user, task_id, point_id):
             ResultDraft.voided_at.is_(None),
         )
     )
+    if (row.version if row else None) != expected_version:
+        raise DraftConflictError(serialize_draft(row) if row else None)
     if row:
+        task.row_version = max(task.row_version, row.version) + 1
         db.delete(row)
         db.flush()
 
@@ -188,12 +195,33 @@ def bulk_mark_not_applicable(db, user, task_id, point_ids, reason):
     raw = {"outcome": "NA", "na_kind": "NONE", "na_reason": reason}
     # 預驗原因長度，確保第一筆寫入前整批都合法。
     validate_result(raw, [])
-    return {
-        "items": [
-            write_result(db, task.id, point_id, user, raw)[0]
-            for point_id in point_ids
-        ]
-    }
+    cleared = (
+        db.scalar(
+            select(func.count(ResultDraft.id)).where(
+                ResultDraft.task_id == task.id,
+                ResultDraft.source_point_id.in_(point_ids),
+                ResultDraft.voided_at.is_(None),
+            )
+        )
+        or 0
+    )
+    items = [
+        write_result(db, task.id, point_id, user, raw)[0]
+        for point_id in point_ids
+    ]
+    record_audit_event(
+        db,
+        "inspection_task.bulk_na",
+        entity_id=task.id,
+        project_id=task.project_id,
+        task_id=task.id,
+        before={"point_ids": [], "discarded_draft_count": 0},
+        after={
+            "point_ids": list(map(str, point_ids)),
+            "discarded_draft_count": cleared,
+        },
+    )
+    return {"items": items, "discarded_draft_count": cleared}
 
 
 def time_order_problems(db, task, *, candidate=None):
@@ -297,12 +325,20 @@ def fill_progress(db, task):
     }
 
 
-def last_photo(db, task_id):
+def last_photo(db, task_id, viewer_id):
     """只選有效且連到目前項目的非總覽照片，不建立新檔案。"""
+    task = db.get(InspectionTask, task_id)
+    access = calculate_effective_access(
+        db, user_id=viewer_id, project_id=task.project_id
+    )
+    own_only = not access.is_admin and (
+        "evidence.manage" not in access.project_permissions
+    )
     row = db.scalar(
         select(Evidence)
         .where(
             Evidence.task_id == task_id,
+            *([Evidence.created_by == viewer_id] if own_only else []),
             Evidence.deleted_at.is_(None),
             Evidence.voided_at.is_(None),
             Evidence.is_overview.is_(False),

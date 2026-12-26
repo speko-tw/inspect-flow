@@ -242,6 +242,18 @@
         "after.result"
       ],
       "conditions": []
+    },
+    {
+      "event_type": "inspection_task.bulk_na",
+      "entity_type": "inspection_task",
+      "description": "批次標記不適用，記錄受影響項目與清除的草稿件數。",
+      "fields": [
+        "before.point_ids",
+        "after.point_ids",
+        "before.discarded_draft_count",
+        "after.discarded_draft_count"
+      ],
+      "conditions": []
     }
   ]
 }

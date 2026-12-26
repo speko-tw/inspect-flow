@@ -46,7 +46,8 @@ def compete(world, suffix, bodies, *, method="put"):
 def test_draft_cas_create_and_update_one_winner(db_session, make_client):
     world = result_world(db_session, make_client)
     suffix = f"/result-drafts/{world['points'][0]}"
-    for expected, codes in [(None, [201, 409]), (1, [200, 409])]:
+    expected = None
+    for codes in ([201, 409], [200, 409]):
         responses = compete(
             world,
             suffix,
@@ -61,9 +62,10 @@ def test_draft_cas_create_and_update_one_winner(db_session, make_client):
         loser = next(r for r in responses if r.status_code == 409)
         winner = next(r for r in responses if r.status_code != 409)
         assert loser.json()["current"] == winner.json()
+        expected = winner.json()["version"]
     db_session.expire_all()
     rows = db_session.scalars(select(ResultDraft)).all()
-    assert len(rows) == 1 and rows[0].version == 2
+    assert len(rows) == 1 and rows[0].version == expected
 
 
 def test_result_cas_and_atomic_draft_clear(db_session, make_client):

@@ -52,7 +52,11 @@ def _task_summary(db: Session, task: InspectionTask) -> dict[str, Any]:
     result["progress"] = fill_progress(db, task)
     if not can_fill:
         result["progress"]["draft_count"] = None
-    result["last_photo"] = last_photo(db, task.id) if can_fill else None
+    result["last_photo"] = (
+        last_photo(db, task.id, get_current_operator(db).id)
+        if can_fill
+        else None
+    )
     result["inspection_date"] = (
         task.inspection_date.isoformat() if task.inspection_date else None
     )
@@ -227,7 +231,7 @@ def _field_task_summary(
     )
     if not detail:
         return result
-    result["last_photo"] = last_photo(db, task.id)
+    result["last_photo"] = last_photo(db, task.id, viewer_id)
     # IP-R12：現場保留 is_active 與封存狀態，才能區分待改派與歷史紀錄。
     # 顯示名稱足以辨認建議人；省略帳號與 id，避免推測他人身分。
     # is_me 讓使用者辨認自己，而不必用可能重複的名稱比較。

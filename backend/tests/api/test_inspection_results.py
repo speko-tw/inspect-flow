@@ -277,15 +277,17 @@ def test_draft_cas_roundtrip_and_result_replacement(db_session, make_client):
         world, expected_version=None, outcome="FAIL", comment="待補"
     )
     assert response.status_code == 201, response.text
-    assert response.json()["version"] == 1
+    first_version = response.json()["version"]
+    assert first_version > 0
     assert response.json()["severity"] is None
     assert response.json()["saved_by"]["id"] == str(world["field_user"].id)
     assert (
         draft(world, expected_version=None, comment="撞版").status_code == 409
     )
-    changed = draft(world, expected_version=1, outcome="FAIL")
-    assert changed.status_code == 200 and changed.json()["version"] == 2
-    conflict = draft(world, expected_version=1, comment="舊版")
+    changed = draft(world, expected_version=first_version, outcome="FAIL")
+    assert changed.status_code == 200
+    assert changed.json()["version"] == first_version + 1
+    conflict = draft(world, expected_version=first_version, comment="舊版")
     assert conflict.status_code == 409
     assert conflict.json()["current"] == changed.json()
     listed = world["field"].get(world["base"] + "/result-drafts")
@@ -361,7 +363,11 @@ def test_draft_empty_optional_fields_and_formats(db_session, make_client):
         response = draft(
             world,
             index,
-            expected_version=1 if index == 0 else None,
+            expected_version=(
+                db_session.scalar(select(ResultDraft.version))
+                if index == 0
+                else None
+            ),
             measurements=[{"field_id": field, "value": value}],
         )
         assert response.status_code == 422, response.text
@@ -474,6 +480,13 @@ def test_bulk_na_atomic_and_clears_drafts(db_session, make_client):
     accepted = world["field"].post(path, json={"point_ids": selected})
     assert accepted.status_code == 200, accepted.text
     assert len(accepted.json()["items"]) == 4
+    assert accepted.json()["discarded_draft_count"] == 1
+    event = db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.event_type == "inspection_task.bulk_na"
+        )
+    )
+    assert event.after["discarded_draft_count"] == 1
     assert all(r["na_kind"] == "NONE" for r in accepted.json()["items"])
     assert db_session.scalar(select(ResultDraft)) is None
     for ids in ([], [str(uuid4())] * 201):
@@ -703,7 +716,11 @@ def test_writes_respect_project_readonly(db_session, make_client, state):
             f"/result-drafts/{world['points'][0]}",
             {"expected_version": None, "comment": "DEMO"},
         ),
-        ("delete", f"/result-drafts/{world['points'][0]}", None),
+        (
+            "delete",
+            f"/result-drafts/{world['points'][0]}",
+            {"expected_version": None},
+        ),
         ("post", "/results:bulk-na", {"point_ids": world["points"]}),
         ("post", ":complete", {}),
     ]:
@@ -730,7 +747,12 @@ def test_resource_scope_auth_and_draft_deletion(db_session, make_client):
         assert (
             client.get(world["base"] + "/result-drafts").status_code == status
         )
-        assert client.delete(path).status_code == status
+        assert (
+            client.request(
+                "DELETE", path, json={"expected_version": None}
+            ).status_code
+            == status
+        )
     assert (
         draft(world, expected_version=None, comment="DEMO").status_code == 201
     )
@@ -738,11 +760,25 @@ def test_resource_scope_auth_and_draft_deletion(db_session, make_client):
     assert (
         draft(world, expected_version=None, outcome="FAIL").status_code == 201
     )
-    for _ in range(2):
-        assert world["field"].delete(path).status_code == 204
+    version = (
+        world["field"]
+        .get(world["base"] + "/result-drafts")
+        .json()["items"][0]["version"]
+    )
+    for expected in (version, None):
+        assert (
+            world["field"]
+            .request("DELETE", path, json={"expected_version": expected})
+            .status_code
+            == 204
+        )
     assert (
         world["field"]
-        .delete(world["base"] + f"/result-drafts/{uuid4()}")
+        .request(
+            "DELETE",
+            world["base"] + f"/result-drafts/{uuid4()}",
+            json={"expected_version": None},
+        )
         .status_code
         == 404
     )
@@ -754,7 +790,12 @@ def test_resource_scope_auth_and_draft_deletion(db_session, make_client):
     task.started_at = None
     task.started_by_snapshot = None
     db_session.commit()
-    assert world["field"].delete(path).status_code == 409
+    assert (
+        world["field"]
+        .request("DELETE", path, json={"expected_version": None})
+        .status_code
+        == 409
+    )
     assert (
         draft(world, expected_version=None, outcome="FAIL").status_code == 409
     )
@@ -935,8 +976,10 @@ def test_fill_locked_statuses(db_session, make_client, status):
     for response in [
         put(world, outcome="PASS"),
         draft(world, expected_version=None, outcome="FAIL"),
-        world["field"].delete(
-            world["base"] + f"/result-drafts/{world['points'][0]}"
+        world["field"].request(
+            "DELETE",
+            world["base"] + f"/result-drafts/{world['points'][0]}",
+            json={"expected_version": None},
         ),
         world["field"].post(
             world["base"] + "/results:bulk-na",
@@ -969,15 +1012,23 @@ def test_reconnected_draft_retry_preserves_newer_version(
     """SHT-R62：斷線前的更新在另一裝置存新版後重送，只回衝突與現值。"""
     world = result_world(db_session, make_client, count=1)
     path = world["base"] + f"/result-drafts/{world['points'][0]}"
-    stale = {"expected_version": 1, "outcome": "FAIL", "comment": "舊輸入"}
     first = draft(world, expected_version=None, comment="DEMO")
     assert first.status_code == 201, first.text
+    stale = {
+        "expected_version": first.json()["version"],
+        "outcome": "FAIL",
+        "comment": "舊輸入",
+    }
     newer = world["field_two"].put(
         path,
-        json={"expected_version": 1, "outcome": "NA", "na_kind": "NONE"},
+        json={
+            "expected_version": first.json()["version"],
+            "outcome": "NA",
+            "na_kind": "NONE",
+        },
     )
     assert newer.status_code == 200, newer.text
-    assert newer.json()["version"] == 2
+    assert newer.json()["version"] == first.json()["version"] + 1
     for _ in range(2):
         replay = world["field"].put(path, json=stale)
         assert replay.status_code == 409, replay.text
@@ -989,7 +1040,8 @@ def test_reconnected_draft_retry_preserves_newer_version(
     assert current.json()["items"] == [newer.json()]
     db_session.expire_all()
     stored = db_session.scalar(select(ResultDraft))
-    assert stored.version == 2 and stored.outcome == "NA"
+    assert stored.version == newer.json()["version"]
+    assert stored.outcome == "NA"
     assert stored.saved_by == world["field_user_two"].id
     assert db_session.scalar(select(InspectionResult)) is None
 
@@ -1022,7 +1074,7 @@ def test_fill_routes_return_shared_frontend_contract(db_session, make_client):
         json={"point_ids": [world["points"][1]]},
     )
     assert bulk.status_code == 200, bulk.text
-    wire.ResultList.model_validate(bulk.json())
+    wire.BulkNaResult.model_validate(bulk.json())
     check = world["field"].get(
         f"/api/v1/field/inspection-tasks/{world['task_id']}/completion-check"
     )
@@ -1049,7 +1101,12 @@ def test_draft_sheet_hidden_but_visible_locked_draft_returns_conflict(
             .status_code
             == 404
         )
-        assert world[key].delete(path).status_code == 404
+        assert (
+            world[key]
+            .request("DELETE", path, json={"expected_version": None})
+            .status_code
+            == 404
+        )
     assert (
         world["admin"].get(world["base"] + "/result-drafts").status_code == 200
     )
@@ -1057,9 +1114,59 @@ def test_draft_sheet_hidden_but_visible_locked_draft_returns_conflict(
         world["admin"].put(
             path, json={"expected_version": None, "outcome": "FAIL"}
         ),
-        world["admin"].delete(path),
+        world["admin"].request(
+            "DELETE", path, json={"expected_version": None}
+        ),
     ):
         assert response.status_code == 409, response.text
         assert response.json()["error"]["code"] == (
             "inspection_result.task_locked"
         )
+
+
+def test_old_device_cannot_replace_or_delete_a_recreated_draft(
+    db_session, make_client
+):
+    """草稿轉正式或刪除後重建，舊裝置的 CAS 版本不可再次有效。"""
+    world = result_world(db_session, make_client, count=1)
+    path = world["base"] + f"/result-drafts/{world['points'][0]}"
+    first = draft(world, expected_version=None, comment="DEMO A1")
+    assert first.status_code == 201, first.text
+    asleep = draft(
+        world, expected_version=first.json()["version"], comment="DEMO A2"
+    )
+    assert asleep.status_code == 200, asleep.text
+    old_version = asleep.json()["version"]
+    assert put(world, outcome="NA", na_kind="NONE").status_code == 201
+    fresh = draft(world, expected_version=None, comment="DEMO B1")
+    assert fresh.status_code == 201, fresh.text
+    newer = world["field_two"].put(
+        path,
+        json={
+            "expected_version": fresh.json()["version"],
+            "comment": "DEMO B2",
+        },
+    )
+    assert newer.status_code == 200, newer.text
+    for method, body in (
+        ("PUT", {"expected_version": old_version, "comment": "DEMO stale"}),
+        ("DELETE", {"expected_version": old_version}),
+    ):
+        response = world["field"].request(method, path, json=body)
+        assert response.status_code == 409, response.text
+        assert response.json()["current"] == newer.json()
+    removed = world["field_two"].request(
+        "DELETE", path, json={"expected_version": newer.json()["version"]}
+    )
+    assert removed.status_code == 204, removed.text
+    recreated = draft(world, expected_version=None, comment="DEMO B3")
+    assert recreated.status_code == 201, recreated.text
+    assert recreated.json()["version"] > newer.json()["version"]
+    stale = world["field"].request(
+        "DELETE", path, json={"expected_version": newer.json()["version"]}
+    )
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["current"] == recreated.json()
+    assert world["field"].get(world["base"] + "/result-drafts").json()[
+        "items"
+    ] == [recreated.json()]

@@ -1827,3 +1827,14 @@ for _batch_event, _batch_kind in (
         fields=("name",),
         project_scoped=True,
     )
+
+
+# 批次不適用會清掉尚未送出的草稿，件數必須與同筆交易一起留存。
+register_audit_event(
+    "inspection_task.bulk_na",
+    entity_type="inspection_task",
+    kind=AuditEventKind.UPDATED,
+    fields=("point_ids", "discarded_draft_count"),
+    always_recorded=("discarded_draft_count",),
+    project_scoped=True,
+)

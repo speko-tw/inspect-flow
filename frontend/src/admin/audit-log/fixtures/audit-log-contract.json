@@ -47,6 +47,7 @@
     "inspection_batch.updated",
     "inspection_plan.completion_date_changed",
     "inspection_result.follow_up_registered",
+    "inspection_task.bulk_na",
     "inspection_result.overwritten",
     "inspection_task.assigned",
     "inspection_task.cancelled",
