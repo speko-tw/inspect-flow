@@ -728,7 +728,7 @@
 }
 ```
 
-  新建帶 `expected_version: null`，回 201 與新的 `version`（正整數）；更新帶目前版本，回 200 與較大的新版本（不保證連號）。同一張單同一項的版本在草稿送出正式或刪除後也不可重用；版本由伺服器遞增配置，呼叫端不得假設從 1 開始。已有同項草稿卻帶 null，或版本不符：409 `result_draft.version_conflict` 與 `current`。`outcome`、`severity`、`na_kind`、`na_reason` 只檢查列舉與長度及彼此相容（嚴重度只能配 `FAIL`、不適用種類與原因只能配 `NA`），不要求齊全（例如 `FAIL` 可沒有嚴重度）；全部欄位都空的請求回 422 `result_draft.empty`。實測值只做長度與型別格式檢查，不驗標準、不驗必填（草稿本來就未完成）。`measurements` 的 `field_id` 必須屬於該項。
+  新建帶 `expected_version: null`，回 201 與新的 `version`（正整數）；更新帶目前版本，回 200 與較大的新版本（不保證連號）。同一張單同一項的版本在草稿送出正式或刪除後也不可重用；版本由伺服器遞增配置，呼叫端不得假設從 1 開始。已有同項草稿卻帶 null，或版本不符：409 `result_draft.version_conflict` 與 `current`（草稿已刪除或轉正式時為 null；不得以 null 蓋掉本機未送出的輸入）。`outcome`、`severity`、`na_kind`、`na_reason` 只檢查列舉與長度及彼此相容（嚴重度只能配 `FAIL`、不適用種類與原因只能配 `NA`），不要求齊全（例如 `FAIL` 可沒有嚴重度）；全部欄位都空的請求回 422 `result_draft.empty`。實測值只做長度與型別格式檢查，不驗標準、不驗必填（草稿本來就未完成）。`measurements` 的 `field_id` 必須屬於該項。
 - `DELETE …/result-drafts/{point_id}` → 204；body 必須帶 `{"expected_version": 目前版本或 null}`，與目前草稿不符回 409 `result_draft.version_conflict` 與 `current`；不存在且預期為 null 回 204。
 
 `GET /field/inspection-tasks/{id}/completion-check`（沿用現行形狀，只列變動）：回 `{"ready": bool, "problems": […], "summary": {"point_count", "answered_count", "pass_count", "fail_count", "na_count"}}`；`problems[]` 每筆 `{kind, item_id, point_id, field?, reason?, measurement_field_id?}`，`kind` 為 `result_missing`、`result_invalid`、`result_incomplete`、`photos_insufficient`、`draft_pending`（該項有暫存草稿尚未填齊，含改判到一半）、`needs_refill`（原 `needs_reinspection`，該項舊結果已因標準變更標為歷史、尚未重填）、`end_before_start`（R69，新）。未判定的項目有草稿時照樣算未判定；超標清單由前端自行比對、不來自伺服器（R66）。
@@ -1233,7 +1233,7 @@
 
 | 編號 | Given | When | Then | 對應需求 |
 |---|---|---|---|---|
-| SHT-AC60 | 進行中單、尚未判定的項目 | 存草稿（新建）；以對的版本更新；以舊版本更新；對 `PENDING` 與已完成單存草稿 | 201 `version=1`；200 版本加 1；409 `result_draft.version_conflict` 帶目前草稿；後兩者 409 `inspection_result.task_locked` | R60、R62 |
+| SHT-AC60 | 進行中單、尚未判定的項目 | 存草稿（新建）；以對的版本更新；以舊版本更新；對 `PENDING` 與已完成單存草稿 | 201 回傳新的正整數版本（不保證為 1）；200 版本大於舊值（不保證連號）；409 `result_draft.version_conflict` 帶目前草稿（已消失時為 null）；後兩者 409 `inspection_result.task_locked` | R60、R62 |
 | SHT-AC61 | 有草稿的單；其中一項已有結果、被改判到一半（草稿存在） | 讀完成預檢、進度、清單統計、概況、報告來源；按完成；把草稿填齊判定 | 草稿不影響統計、報告與 `judged_count`；舊結果在被取代前仍是目前結果；草稿項不計入 `complete_count`，預檢列 `draft_pending` 並擋下完成；判定成功後同交易草稿被刪除、新結果取代舊結果，草稿存取回 404／空 | R61 |
 | SHT-AC62 | 單只有一筆草稿 | 刪除；作廢 | 刪除 409 `has_record`；作廢成功；丟棄草稿後（無其他紀錄）可刪除 | R63 |
 | SHT-AC58 | 單 A（進行中）有結果、照片、暫存、缺失與更正事件，另有他單事件；查核人員、查閱人員、Admin | 讀 `GET /inspection-tasks/{id}/events`；讀整站操作紀錄 | 查核人員以上只看到 A 的事件摘要（白名單欄位、無原始 before／after）、查閱人員 403、草稿單依工程師以上；整站操作紀錄仍只有 Admin；舊事件（無 `task_id`）不出現 | R52 |

@@ -18,7 +18,7 @@ import {
   systemsApi,
   zonesApi,
 } from './api'
-import { ContractError } from './contract'
+import { assertContract, ContractError } from './contract'
 import { endpoints } from './contract.generated'
 import validationError from './fixtures/errors/ErrorEnvelope.validation.json'
 import undoBlocked from './fixtures/errors/ErrorEnvelope.undo_blocked.json'
@@ -369,3 +369,31 @@ describe('具名函式涵蓋全部端點', () => {
     expect(open.replayed).toBe(true)
   })
 })
+
+it.each(['drafts.put', 'drafts.delete'] as const)(
+  '%s 的 current=null 表示伺服器已無草稿，保留本機輸入',
+  async (id) => {
+    const conflict = {
+      error: { code: 'result_draft.version_conflict' },
+      current: null,
+    }
+    assertContract('DraftConflict', conflict)
+    stubFetch(() => reply(409, conflict))
+    const input = { expected_version: 7, comment: 'DEMO local input' }
+    const body =
+      id === 'drafts.put'
+        ? input
+        : { expected_version: input.expected_version }
+    const error = await httpTransport(id, {
+      path: { id: SAMPLE, point_id: SAMPLE },
+      body,
+    } as CallArgs<typeof id>).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(SheetsApiError)
+    expect((error as SheetsApiError).current).toBeNull()
+    expect(input).toEqual({
+      expected_version: 7,
+      comment: 'DEMO local input',
+    })
+    expect(JSON.parse(captured[0].init.body as string)).toEqual(body)
+  },
+)

@@ -1668,6 +1668,18 @@ it('草稿送出或刪除後重建，舊裝置不能覆寫或丟棄新草稿', a
     comment: 'DEMO A',
   })
   await draftsApi.remove(id, pointId, { expected_version: first.data.version })
+  const localInput = {
+    expected_version: first.data.version,
+    comment: 'DEMO unsent input',
+  }
+  await expect(draftsApi.put(id, pointId, localInput)).rejects.toMatchObject({
+    status: 409,
+    current: null,
+  })
+  await expect(
+    draftsApi.remove(id, pointId, { expected_version: first.data.version }),
+  ).rejects.toMatchObject({ status: 409, current: null })
+  expect(localInput.comment).toBe('DEMO unsent input')
   const newer = await draftsApi.put(id, pointId, {
     expected_version: null,
     comment: 'DEMO B',

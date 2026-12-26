@@ -324,6 +324,38 @@
     "management": null
   },
   {
+    "method": "PUT",
+    "path": "/api/v1/inspection-tasks/{task_id}/result-drafts/{point_id}",
+    "permission_code": "inspection_task.inspect",
+    "management": null,
+    "denied_status": 404,
+    "body": {
+      "expected_version": null,
+      "comment": "DEMO"
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/inspection-tasks/{task_id}/result-drafts/{point_id}",
+    "permission_code": "inspection_task.inspect",
+    "management": null,
+    "denied_status": 404,
+    "body": {
+      "expected_version": null
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}/results:bulk-na",
+    "permission_code": "inspection_task.inspect",
+    "management": null,
+    "body": {
+      "point_ids": [
+        "00000000-0000-4000-8000-000000000001"
+      ]
+    }
+  },
+  {
     "method": "POST",
     "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}/deficiencies",
     "permission_code": "inspection_result.follow_up",

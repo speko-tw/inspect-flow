@@ -2169,10 +2169,10 @@ class ResultConflict(Wire):
 
 
 class DraftConflict(Wire):
-    """409 暫存版本衝突：帶目前的草稿。"""
+    """409 暫存版本衝突；草稿已刪除或轉正式時 current 為 null。"""
 
     error: ErrorBody
-    current: DraftOut
+    current: DraftOut | None
 
 
 # --------------------------------------------------------------------
