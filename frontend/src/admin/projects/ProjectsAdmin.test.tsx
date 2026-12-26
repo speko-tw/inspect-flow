@@ -417,8 +417,8 @@ function projectFetch({
           viewer_permission_codes:
             viewerPermissions ??
             (office
-              ? ['project_member.manage', 'inspection_plan.read']
-              : ['inspection_plan.read']),
+              ? ['project_member.manage', 'inspection_task.read']
+              : ['inspection_task.read']),
         })
       }
       if (parsed.pathname === '/api/v1/projects' && method === 'GET') {
@@ -926,7 +926,7 @@ describe('admin projects page', () => {
       viewerPermissions: [
         'project.read',
         'project_member.manage',
-        'inspection_plan.read',
+        'inspection_task.read',
       ],
     })
     renderAt('/projects/manage')

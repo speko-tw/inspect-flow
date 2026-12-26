@@ -83,8 +83,8 @@ function summary(overrides: Partial<WorkflowSummary> = {}): WorkflowSummary {
       'project_member.manage',
       'project_inspection_item.edit',
       'project_zone.read',
-      'inspection_plan.read',
-      'inspection_plan.create',
+      'inspection_task.read',
+      'inspection_task.create',
       'inspection_task.read',
       'inspection_task.create',
       'inspection_task.dispatch',
@@ -289,7 +289,7 @@ describe('project home', () => {
           'project.read',
           'project_inspection_item.read',
           'project_zone.read',
-          'inspection_plan.read',
+          'inspection_task.read',
           'inspection_task.read',
         ],
       }),
@@ -311,7 +311,7 @@ describe('project home', () => {
 
   it.each([
     ['add_members', 'project_member.manage', '/members'],
-    ['create_plan', 'inspection_plan.create', '/sheets/planning'],
+    ['create_plan', 'inspection_task.create', '/sheets/planning'],
     ['create_tasks', 'inspection_task.create', '/sheets/planning'],
     ['dispatch_draft_tasks', 'inspection_task.dispatch', '/sheets/planning'],
   ] as const)('「%s」只在有 %s 時顯示入口', async (step, code, suffix) => {
@@ -321,7 +321,7 @@ describe('project home', () => {
         primary_step: step,
         viewer_permission_codes: [
           'project.read',
-          'inspection_plan.read',
+          'inspection_task.read',
           code,
         ],
       }),
@@ -716,7 +716,7 @@ describe('project home', () => {
     mocks.getProject.mockResolvedValue(project)
     mocks.getWorkflowSummary.mockResolvedValue(
       summary({
-        viewer_permission_codes: ['project_zone.read', 'inspection_plan.read'],
+        viewer_permission_codes: ['project_zone.read', 'inspection_task.read'],
       }),
     )
 
@@ -749,7 +749,7 @@ describe('project home', () => {
     mocks.getProject.mockResolvedValue(project)
     mocks.getWorkflowSummary.mockResolvedValue(
       summary({
-        viewer_permission_codes: ['inspection_plan.read'],
+        viewer_permission_codes: ['inspection_task.read'],
       }),
     )
 
@@ -843,7 +843,7 @@ describe('project home', () => {
     mocks.getWorkflowSummary.mockResolvedValue(
       summary({
         primary_step: 'complete_reinspection',
-        viewer_permission_codes: ['inspection_plan.read'],
+        viewer_permission_codes: ['inspection_task.read'],
       }),
     )
     renderAt()
@@ -891,7 +891,7 @@ describe('project home', () => {
     mocks.getWorkflowSummary.mockResolvedValue(
       summary({
         primary_step: null,
-        viewer_permission_codes: ['project.read', 'inspection_plan.read'],
+        viewer_permission_codes: ['project.read', 'inspection_task.read'],
       }),
     )
 
@@ -953,7 +953,7 @@ describe('project home', () => {
           'project.read',
           'project_inspection_item.read',
           'project_zone.read',
-          'inspection_plan.read',
+          'inspection_task.read',
           'inspection_task.read',
         ],
       }),
@@ -984,7 +984,7 @@ describe('project home', () => {
       summary({
         viewer_permission_codes: [
           'project.read',
-          'inspection_plan.read',
+          'inspection_task.read',
           'inspection_task.read',
         ],
       }),

@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.errors import APIError, ErrorCode
 from app.api.v1.evidence import _upload_limiter
+from app.api.v1.inspection_planning_common import _resource_permission
 from app.auth.access import permission_gaps, require_login_access
 from app.auth.dependencies import get_db, get_request_effective_access_cache
 from app.models import InspectionTask, User
@@ -78,7 +79,17 @@ def _apply(
     return body
 
 
-@router.put("/inspection-tasks/{task_id}/photos/{photo_id}/office-version")
+@router.put(
+    "/inspection-tasks/{task_id}/photos/{photo_id}/office-version",
+    dependencies=[
+        Depends(
+            _resource_permission(
+                "task", "evidence.manage", hide_nonmember=False
+            ),
+            scope="function",
+        )
+    ],
+)
 async def update_office_version(
     task_id: UUID,
     photo_id: UUID,

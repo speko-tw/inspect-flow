@@ -114,7 +114,9 @@ def _is_project_member(
     return project_id in access.project_memberships
 
 
-def _resource_permission(resource_type: str, permission: str):
+def _resource_permission(
+    resource_type: str, permission: str, *, hide_nonmember: bool = True
+):
     def check(
         request: Request,
         db: Session = Depends(get_db, scope="function"),  # noqa
@@ -135,12 +137,23 @@ def _resource_permission(resource_type: str, permission: str):
         access = calculate_effective_access(
             db, user_id=user.id, project_id=resource.project_id
         )
-        if resource.project_id not in access.project_memberships:
+        if resource.status == "DRAFT" and (
+            "inspection_task.create" not in access.project_permissions
+        ):
             raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+        if resource.project_id not in access.project_memberships:
+            raise APIError(
+                ErrorCode.RESOURCE_NOT_FOUND
+                if hide_nonmember
+                else ErrorCode.PERMISSION_DENIED,
+                404 if hide_nonmember else 403,
+            )
         if permission not in access.project_permissions:
             raise APIError(ErrorCode.PERMISSION_DENIED, 403)
         return user
 
+    # 只供生命週期守門判斷先後順序，實際授權仍由同一個check執行。
+    check.__project_permission_code__ = permission
     return check
 
 

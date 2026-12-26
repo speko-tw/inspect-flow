@@ -8,7 +8,7 @@ import ProjectSectionShell, {
 const permissions = [
   'project_member.manage',
   'project_zone.read',
-  'inspection_plan.read',
+  'inspection_task.read',
   'inspection_task.read',
   'inspection_result.read',
 ]
@@ -91,7 +91,7 @@ it.each([
   [['project_member.manage'], ['概況', '檢查表', '成員']],
   [['project_zone.manage'], ['概況', '檢查表', '成員']],
   [['project_zone.read'], ['概況', '檢查表', '成員']],
-  [['inspection_plan.read'], ['概況', '查驗單', '檢查表', '成員']],
+  [['inspection_task.read'], ['概況', '查驗單', '檢查表', '成員']],
   [['inspection_task.inspect'], ['概況', '檢查表', '成員']],
   [['inspection_task.read'], ['概況', '查驗單', '檢查表', '成員']],
   [['inspection_result.read'], ['概況', '檢查表', '報告', '成員']],
@@ -157,8 +157,8 @@ it('手機也直接顯示頁籤，不收進抽屜；目前頁籤用 aria-current
   )
 })
 
-it('只有 inspection_plan.read 時，查驗單頁籤連到過渡的計畫頁', () => {
-  open('/projects/project-1', ['inspection_plan.read'])
+it('只有 inspection_task.read 時，查驗單頁籤連到過渡的計畫頁', () => {
+  open('/projects/project-1', ['inspection_task.read'])
   const nav = screen.getByRole('navigation', { name: '專案區段' })
   expect(within(nav).getByRole('link', { name: '查驗單' })).toHaveAttribute(
     'href',

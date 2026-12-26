@@ -1,14 +1,10 @@
 // #727：計畫頁的寫入入口各自對應後端權限；現場查核不算規劃寫入。
 const WRITE_CODES = [
-  'inspection_plan.create',
-  'inspection_plan.manage',
-  'inspection_plan.archive',
-  'inspection_plan.unarchive',
   'inspection_task.create',
   'inspection_task.manage',
   'inspection_task.assign',
   'inspection_task.dispatch',
-  'inspection_task.delete_draft',
+  'inspection_task.delete',
   'inspection_task.cancel',
 ]
 
@@ -49,34 +45,27 @@ export function canLoadAssignees(
  *
  * @param viewerPermissions undefined 代表 Admin 哨兵（不限制）。
  * @param writeDenied 寫入曾被後端以 403 拒絕，整頁切成唯讀。
- * @param planArchived 選取的計畫是否已封存，決定看封存或取消封存權限。
+ * @param _planArchived 舊呼叫介面的參數；計畫動作已撤回，固定不開放。
  */
 export function getPlanningPermissions(
   viewerPermissions: string[] | undefined,
   writeDenied: boolean,
-  planArchived: boolean,
+  _planArchived: boolean,
 ): PlanningPermissions {
   const canWrite = (code: string): boolean =>
     !writeDenied &&
     (viewerPermissions === undefined || viewerPermissions.includes(code))
   return {
-    canCreatePlan: canWrite('inspection_plan.create'),
-    canManagePlan: canWrite('inspection_plan.manage'),
-    canToggleArchive: canWrite(
-      planArchived ? 'inspection_plan.unarchive' : 'inspection_plan.archive',
-    ),
+    canCreatePlan: false,
+    canManagePlan: false,
+    canToggleArchive: false,
     canCreateTask: canWrite('inspection_task.create'),
     canManageTask: canWrite('inspection_task.manage'),
     canAssignTask: canWrite('inspection_task.assign'),
     canDispatchTask: canWrite('inspection_task.dispatch'),
-    canDeleteTask: canWrite('inspection_task.delete_draft'),
+    canDeleteTask: canWrite('inspection_task.delete'),
     canCancelTask: canWrite('inspection_task.cancel'),
     readOnly: !WRITE_CODES.some(canWrite),
-    hasPlanOperation: WRITE_CODES.some(
-      (code) =>
-        code !== 'inspection_plan.create' &&
-        code !== 'inspection_plan.unarchive' &&
-        canWrite(code),
-    ),
+    hasPlanOperation: WRITE_CODES.some(canWrite),
   }
 }

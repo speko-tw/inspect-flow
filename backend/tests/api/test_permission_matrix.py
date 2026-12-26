@@ -15,6 +15,7 @@ from sqlalchemy import select
 from starlette.responses import Response
 
 from app.auth.access import require_project_permission
+from app.db.clock import utc_now
 from app.models import (
     AuditLog,
     InspectionTask,
@@ -203,7 +204,7 @@ def test_planning_writes_need_engineer_or_above(perm_world):
 
 
 def test_planning_and_task_writes_are_denied_below_engineer(perm_world):
-    """SHT-R44：開單與未開始單的寫入限工程師，管理權不帶出權限。"""
+    """SHT-R44：用可見待填單隔離寫入權限，草稿404另由逐端點測試承接。"""
     db = perm_world.db
     admin_id = perm_world.user("admin").id
     zone = ProjectZone(
@@ -217,7 +218,10 @@ def test_planning_and_task_writes_are_denied_below_engineer(perm_world):
     task = make_sheet_task(
         project_id=perm_world.project.id,
         name="矩陣測試任務",
-        status="DRAFT",
+        status="PENDING",
+        assignee_id=perm_world.user("inspector").id,
+        dispatched_at=utc_now(),
+        dispatched_by=admin_id,
         created_by=admin_id,
         updated_by=admin_id,
     )
@@ -947,13 +951,8 @@ def test_sht_ac44_delete_draft_uses_renamed_permission(perm_world, name):
         db.expire_all()
         assert db.get(InspectionTask, task_id) is None
     else:
-        non_members = {
-            "stranger",
-            "people_mgr",
-            "all_projects_mgr",
-            "template_mgr",
-        }
-        assert response.status_code == (404 if name in non_members else 403)
+        # SHT-R58／T7FIX：低角色握有UUID也不能分辨草稿與不存在。
+        assert response.status_code == 404
         db.expire_all()
         assert db.get(InspectionTask, task_id) is not None
 

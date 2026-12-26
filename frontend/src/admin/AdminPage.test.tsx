@@ -171,7 +171,7 @@ function managementFetch({
   userRows = [builtInUser, regularUser],
   companyRows = [company],
   memberProjectIds = [],
-  viewerPermissionCodes = ['project_member.manage', 'inspection_plan.read'],
+  viewerPermissionCodes = ['project_member.manage', 'inspection_task.read'],
   onCreate,
   failAdminAction = false,
   failProjectMemberOnce = false,
@@ -2760,7 +2760,7 @@ describe('admin user and company pages', () => {
           primary_step: null,
           task_counts_visible: false,
           draft_tasks_missing_assignee: 0,
-          viewer_permission_codes: ['inspection_plan.read'],
+          viewer_permission_codes: ['inspection_task.read'],
         })
       }
       if (url.includes('/inspection-items/item-1/tasks')) {

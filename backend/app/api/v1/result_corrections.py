@@ -19,6 +19,7 @@ from app.api.v1.evidence import (
     _parse_evidence_form,
     _upload_limiter,
 )
+from app.api.v1.inspection_planning_common import _resource_permission
 from app.auth.access import require_login_access
 from app.auth.dependencies import get_db, get_request_effective_access_cache
 from app.models import User
@@ -95,7 +96,17 @@ def _call(function, *args):
         )
 
 
-@router.patch("/inspection-tasks/{task_id}/results/{point_id}")
+@router.patch(
+    "/inspection-tasks/{task_id}/results/{point_id}",
+    dependencies=[
+        Depends(
+            _resource_permission(
+                "task", "inspection_task.correct", hide_nonmember=False
+            ),
+            scope="function",
+        )
+    ],
+)
 def patch_result(
     task_id: UUID,
     point_id: UUID,
@@ -114,7 +125,17 @@ def patch_result(
     )
 
 
-@router.put("/inspection-tasks/{task_id}/photos/{photo_id}/caption")
+@router.put(
+    "/inspection-tasks/{task_id}/photos/{photo_id}/caption",
+    dependencies=[
+        Depends(
+            _resource_permission(
+                "task", "inspection_task.correct", hide_nonmember=False
+            ),
+            scope="function",
+        )
+    ],
+)
 def put_caption(
     task_id: UUID,
     photo_id: UUID,
@@ -222,7 +243,17 @@ def _replacement_form(form, idempotency_key):
     return UUID(idempotency_key), raw, file
 
 
-@router.put("/inspection-tasks/{task_id}/photos/{photo_id}/field-version")
+@router.put(
+    "/inspection-tasks/{task_id}/photos/{photo_id}/field-version",
+    dependencies=[
+        Depends(
+            _resource_permission(
+                "task", "inspection_task.correct", hide_nonmember=False
+            ),
+            scope="function",
+        )
+    ],
+)
 async def put_field_version(
     task_id: UUID,
     photo_id: UUID,
