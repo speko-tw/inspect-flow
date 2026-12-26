@@ -457,3 +457,35 @@ it('EmptyState預設接續頁面h1，呼叫端也能指定巢狀層級', () => {
     '還沒有照片',
   )
 })
+
+it.each(['altKey', 'ctrlKey', 'metaKey', 'shiftKey'])(
+  'SegmentedFilter 放行 %s 快捷鍵且不移動焦點',
+  (modifier) => {
+    const changed = vi.fn()
+    render(
+      <SegmentedFilter
+        label="狀態"
+        value="all"
+        options={[
+          { value: 'all', label: '全部' },
+          { value: 'open', label: '啟用' },
+        ]}
+        onChange={changed}
+      />,
+    )
+    const all = screen.getByRole('button', { name: '全部' })
+    all.focus()
+    for (const key of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        [modifier]: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      fireEvent(all, event)
+      expect(event.defaultPrevented).toBe(false)
+      expect(all).toHaveFocus()
+    }
+    expect(changed).not.toHaveBeenCalled()
+  },
+)

@@ -138,3 +138,52 @@ it.each(['omitted_too_small', 'applied'] as const)(
     }
   },
 )
+
+it('載入失敗後來源更新可恢復，過期回呼不覆蓋新來源', () => {
+  const images: {
+    onload: (() => void) | null
+    onerror: (() => void) | null
+    src: string
+  }[] = []
+  vi.stubGlobal(
+    'Image',
+    class {
+      onload = null
+      onerror = null
+      src = ''
+      naturalWidth = 640
+      naturalHeight = 427
+      constructor() {
+        images.push(this)
+      }
+    },
+  )
+  const drawImage = vi.fn()
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage,
+  } as unknown as CanvasRenderingContext2D)
+  const p = photo()
+  const props = {
+    alt: '現場照片',
+    layer: p.layer,
+    labels: p.labels,
+    render: { ...p.layer_render, render_state: 'disabled' as const },
+    timezone: p.label_timezone,
+    width: 1200,
+    height: 800,
+  }
+  const view = render(<PhotoThumb {...props} src="/photo?v=1" />)
+  expect(images).toHaveLength(1)
+  const staleError = images[0].onerror
+  act(() => images[0].onerror?.())
+  expect(screen.getByText('照片預覽無法載入')).toBeVisible()
+  view.rerender(<PhotoThumb {...props} src="/photo?v=2" />)
+  expect(images).toHaveLength(2)
+  expect(images[1].src).toBe('/photo?v=2')
+  act(() => images[1].onload?.())
+  expect(screen.queryByText('照片預覽無法載入')).toBeNull()
+  expect(screen.getByRole('img', { name: '現場照片' }).tagName).toBe('CANVAS')
+  expect(drawImage).toHaveBeenCalledTimes(1)
+  act(() => staleError?.())
+  expect(screen.queryByText('照片預覽無法載入')).toBeNull()
+})
