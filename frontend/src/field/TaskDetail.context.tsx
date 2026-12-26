@@ -1,7 +1,13 @@
 import { Button } from '../components/Button'
 import { Link } from 'react-router'
 
-import { EmptyState, InfoRow, NoBreak, keepTogether } from '../components'
+import {
+  Card,
+  EmptyState,
+  InfoRow,
+  NoBreak,
+  keepTogether,
+} from '../components'
 import { ROUTES, routePath } from '../routes'
 import type { FieldSheetDetail, SheetDetail, SheetPoint } from '../sheets'
 import { Notice } from '../ui/Notice'
@@ -22,58 +28,74 @@ export function SheetContext({
 }) {
   const inspector = task.actual_inspector || details.completed_by_user?.name_zh
   return (
-    <div className={styles.context}>
-      <InfoRow label="專案" value={task.project_name} />
-      <InfoRow label="類型" value={SHEET_TYPES[task.inspection_type]} />
-      <InfoRow label="系統" value={task.system.name} />
-      <InfoRow label="檢查表" value={details.checklist.title} />
-      <InfoRow label="位置" value={task.zone?.name || '未指定位置'} />
-      {task.location_text && (
-        <InfoRow label="位置補充" value={task.location_text} />
-      )}
-      {details.intake?.storage_location && (
-        <InfoRow label="存放位置" value={details.intake.storage_location} />
-      )}
-      {details.intake?.arrival_date && (
-        <InfoRow
-          label="進場日"
-          value={<NoBreak>{details.intake.arrival_date}</NoBreak>}
-        />
-      )}
-      {details.intake?.delivery_no && (
-        <InfoRow label="送貨單號" value={details.intake.delivery_no} />
-      )}
-      {details.phase && (
-        <InfoRow label="查驗時機" value={PHASES[details.phase]} />
-      )}
-      {details.batch && <InfoRow label="批次" value={details.batch.name} />}
-      {task.due_date && (
-        <InfoRow
-          label="預定完成日"
-          value={<NoBreak>{task.due_date}</NoBreak>}
-        />
-      )}
-      {task.assignee && <InfoRow label="派給" value={task.assignee.name_zh} />}
-      {details.test?.medium && (
-        <InfoRow label="介質" value={details.test.medium} />
-      )}
-      {details.test?.test_pressure && (
-        <InfoRow
-          label="測試壓力"
-          value={keepTogether(details.test.test_pressure)}
-        />
-      )}
-      {task.status === 'COMPLETED' && inspector && (
-        <InfoRow label="檢查人員" value={inspector} />
-      )}
-      {task.inspection_date && (
-        <InfoRow
-          label="檢查日期"
-          value={<NoBreak>{task.inspection_date}</NoBreak>}
-        />
-      )}
-      {task.proxy_entry && <InfoRow label="代填資訊" value="由其他人員代填" />}
-    </div>
+    <>
+      <Card className={styles.contextMain}>
+        <InfoRow label="檢查表" value={details.checklist.title} />
+        <InfoRow label="類型" value={SHEET_TYPES[task.inspection_type]} />
+        <InfoRow label="系統" value={task.system.name} />
+        <InfoRow label="位置" value={task.zone?.name || '未指定位置'} />
+        {task.assignee && (
+          <InfoRow label="派給" value={task.assignee.name_zh} />
+        )}
+      </Card>
+      <details className={styles.metadata}>
+        <summary>更多資料</summary>
+        <div className={styles.context}>
+          <InfoRow label="專案" value={task.project_name} />
+          {task.location_text && (
+            <InfoRow label="位置補充" value={task.location_text} />
+          )}
+          {details.intake?.storage_location && (
+            <InfoRow
+              label="存放位置"
+              value={details.intake.storage_location}
+            />
+          )}
+          {details.intake?.arrival_date && (
+            <InfoRow
+              label="進場日"
+              value={<NoBreak>{details.intake.arrival_date}</NoBreak>}
+            />
+          )}
+          {details.intake?.delivery_no && (
+            <InfoRow label="送貨單號" value={details.intake.delivery_no} />
+          )}
+          {details.phase && (
+            <InfoRow label="查驗時機" value={PHASES[details.phase]} />
+          )}
+          {details.batch && (
+            <InfoRow label="批次" value={details.batch.name} />
+          )}
+          {task.due_date && (
+            <InfoRow
+              label="預定完成日"
+              value={<NoBreak>{task.due_date}</NoBreak>}
+            />
+          )}
+          {details.test?.medium && (
+            <InfoRow label="介質" value={details.test.medium} />
+          )}
+          {details.test?.test_pressure && (
+            <InfoRow
+              label="測試壓力"
+              value={keepTogether(details.test.test_pressure)}
+            />
+          )}
+          {task.status === 'COMPLETED' && inspector && (
+            <InfoRow label="檢查人員" value={inspector} />
+          )}
+          {task.inspection_date && (
+            <InfoRow
+              label="檢查日期"
+              value={<NoBreak>{task.inspection_date}</NoBreak>}
+            />
+          )}
+          {task.proxy_entry && (
+            <InfoRow label="代填資訊" value="由其他人員代填" />
+          )}
+        </div>
+      </details>
+    </>
   )
 }
 

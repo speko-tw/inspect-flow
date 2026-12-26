@@ -44,6 +44,13 @@ export function DeficiencyCard({
           </Badge>
         </div>
       </header>
+      {canRegister && (
+        <div className="deficiency-card-action">
+          <Button type="button" onClick={onRegister}>
+            {improved ? '處理缺失' : '登記改善中／補拍照片'}
+          </Button>
+        </div>
+      )}
       {deficiency.place_note && (
         <p className="deficiency-location">位置：{deficiency.place_note}</p>
       )}
@@ -115,13 +122,6 @@ export function DeficiencyCard({
           <p>還沒有改善紀錄。</p>
         )}
       </section>
-      {canRegister && (
-        <footer className="deficiency-card-action">
-          <Button type="button" onClick={onRegister}>
-            {improved ? '處理缺失' : '登記改善中／補拍照片'}
-          </Button>
-        </footer>
-      )}
     </Card>
   )
 }

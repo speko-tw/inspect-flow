@@ -195,17 +195,6 @@ export function SheetDetailTabs({
           setQuery(next)
         }}
       />
-      {codes.includes('inspection_task.manage') && (
-        <Link
-          className="btn"
-          to={routePath(ROUTES.projectProgressTask, {
-            projectId: sheet.project_id,
-            sheetId: id,
-          })}
-        >
-          在專案中開啟這張單
-        </Link>
-      )}
       <section
         id={`sheet-${tab}`}
         aria-label={
@@ -297,6 +286,17 @@ export function SheetDetailTabs({
           </>
         )}
       </section>
+      {codes.includes('inspection_task.manage') && (
+        <Link
+          className="btn"
+          to={routePath(ROUTES.projectProgressTask, {
+            projectId: sheet.project_id,
+            sheetId: id,
+          })}
+        >
+          在專案中開啟這張單
+        </Link>
+      )}
       {current?.result && (
         <SheetPointCorrection
           sheetId={id}

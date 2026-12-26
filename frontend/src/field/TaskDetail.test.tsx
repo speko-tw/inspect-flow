@@ -155,7 +155,9 @@ describe('SHT 現場單頁', () => {
     expect(screen.getByText('空調系統')).toBeInTheDocument()
     expect(screen.queryByText('詳細資料')).not.toBeInTheDocument()
     expect(screen.queryByText('進貨數量')).not.toBeInTheDocument()
-    expect(screen.getByText('預定完成日')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('更多資料'))
+    expect(screen.getByText('預定完成日')).toBeVisible()
+    fireEvent.click(screen.getByText('更多資料'))
     expect(screen.getByRole('list', { name: '檢查項目' })).toHaveTextContent(
       '標準：≤ 3 m',
     )
