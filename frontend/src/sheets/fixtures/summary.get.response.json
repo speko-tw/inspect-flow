@@ -1,0 +1,132 @@
+{
+  "project": {
+    "id": "6c1f0e0a-0000-4000-8000-000000000001",
+    "lifecycle_state": "ACTIVE",
+    "project_code": "DEMO-001",
+    "name": "示範廠機電工程",
+    "company_role": "GENERAL_CONTRACTOR"
+  },
+  "can_update_companies": true,
+  "can_manage_lifecycle": true,
+  "can_apply_templates": true,
+  "can_view_intake_quantities": true,
+  "viewer_permission_codes": ["inspection_task.read"],
+  "member_count": 5,
+  "inspection_item_count": 3,
+  "zone_count": 6,
+  "task_counts_visible": true,
+  "cards": {
+    "waiting": 9,
+    "deficiency_open": 1,
+    "reportable": 5,
+    "dispatched_by_me_open": 3,
+    "overdue": 1
+  },
+  "matrix": {
+    "types": ["INTAKE", "BUILD", "TEST"],
+    "rows": [
+      {
+        "system": "空調系統",
+        "cells": {
+          "INTAKE": {
+            "done": 6,
+            "total": 8,
+            "draft": 1,
+            "deficiency_open": 1
+          },
+          "BUILD": {
+            "done": 4,
+            "total": 10,
+            "draft": 0,
+            "deficiency_open": 0
+          },
+          "TEST": {
+            "done": 0,
+            "total": 4,
+            "draft": 2,
+            "deficiency_open": 0
+          }
+        }
+      }
+    ],
+    "totals": {
+      "INTAKE": {
+        "done": 6,
+        "total": 8,
+        "deficiency_open": 1
+      },
+      "BUILD": {
+        "done": 4,
+        "total": 10,
+        "deficiency_open": 0
+      },
+      "TEST": {
+        "done": 0,
+        "total": 4,
+        "deficiency_open": 0
+      },
+      "all": {
+        "done": 10,
+        "total": 22,
+        "deficiency_open": 1
+      }
+    }
+  },
+  "draft_count": 3,
+  "reports": {
+    "pending_issue": 1,
+    "issued": 2,
+    "latest": {
+      "id": "6c1f0e0a-0000-4000-8000-0000000002bd",
+      "number": "DEMO-RPT-001",
+      "issued_at": "2026-12-23T09:00:00Z"
+    }
+  },
+  "onboarding": {
+    "has_members": true,
+    "has_checklists": true,
+    "has_sheets": true
+  },
+  "next_steps": [
+    {
+      "code": "add_members",
+      "count": 5,
+      "pending": false
+    },
+    {
+      "code": "add_inspection_items",
+      "count": 3,
+      "pending": false
+    },
+    {
+      "code": "create_tasks",
+      "count": 25,
+      "pending": false
+    },
+    {
+      "code": "dispatch_draft_tasks",
+      "count": 3,
+      "pending": true
+    },
+    {
+      "code": "complete_reinspection",
+      "count": 0,
+      "pending": false
+    },
+    {
+      "code": "create_report",
+      "count": 5,
+      "pending": true
+    }
+  ],
+  "primary_step": "dispatch_draft_tasks",
+  "task_counts": {
+    "DRAFT": 3,
+    "PENDING": 9,
+    "IN_PROGRESS": 2,
+    "COMPLETED": 11,
+    "CANCELLED": 4
+  },
+  "pending_reinspection_task_count": 0,
+  "draft_tasks_missing_assignee": 1
+}

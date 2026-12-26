@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <style>
+      body {
+        margin: 16px;
+        font: 16px/1.5 sans-serif;
+      }
+      /* 反例：標成單行的欄位（data-audit-single）裡的 20 字說明被折成兩行 */
+      .cell {
+        width: 11em;
+        border: 1px solid #888;
+        padding: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="cell" data-audit-single>
+      現場還有二十項檢查項目沒有填寫完整
+    </div>
+  </body>
+</html>

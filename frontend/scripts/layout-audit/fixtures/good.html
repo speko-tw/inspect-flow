@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <style>
+      body {
+        margin: 16px;
+        font: 16px/1.5 sans-serif;
+      }
+      /* 對照組：標籤在正上方 6px、按鈕並排間距 8px 且同高、窄表格不橫捲 */
+      .field {
+        display: grid;
+        gap: 6px;
+        margin-bottom: 16px;
+      }
+      input {
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 44px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 16px;
+      }
+      .row button {
+        box-sizing: border-box;
+        min-height: 48px;
+        padding: 0 16px;
+        white-space: nowrap;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      td,
+      th {
+        padding: 8px;
+        text-align: left;
+      }
+      td.n,
+      th.n {
+        text-align: right;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="field"><label for="a">分項名稱</label><input id="a" /></div>
+    <div class="row"><button>派出</button><button>刪除草稿</button></div>
+    <p>
+      預定 <span style="white-space: nowrap">2026/12/24</span>，共
+      <span style="white-space: nowrap">12 張</span>。
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>名稱</th>
+          <th class="n">數量</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>風管</td>
+          <td class="n">12</td>
+        </tr>
+        <tr>
+          <td>消音箱</td>
+          <td class="n">1,205</td>
+        </tr>
+      </tbody>
+    </table>
+  </body>
+</html>

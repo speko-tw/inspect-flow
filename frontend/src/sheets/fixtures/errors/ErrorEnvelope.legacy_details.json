@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "project_inspection_item.reinspection_choice_required",
+    "details": ["p2", "p4"]
+  }
+}

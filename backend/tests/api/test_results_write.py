@@ -31,34 +31,25 @@ def _result_world(
             )
         )
     db.commit()
+    _, task_id = _dispatched_field_task(
+        world,
+        "逐項作答",
+        world["field_user"].id if suggested_assignee else None,
+    )
     if multiple_items:
-        plan = world["admin"].post(
-            f"/api/v1/projects/{world['project'].id}/inspection-plans",
-            json={"name": "多項目作答"},
+        from app.models import InspectionTask
+        from app.services.inspection_planning_snapshots import (
+            create_task_items,
         )
-        assert plan.status_code == 201, plan.text
-        plan_id = plan.json()["id"]
-        task = world["admin"].post(
-            f"/api/v1/inspection-plans/{plan_id}/tasks",
-            json={
-                "name": "多項目任務",
-                "item_ids": [
-                    str(world[key].id) for key in ("item", "item_two")
-                ],
-            },
+
+        # 新開單一單一表；驗證器仍須防禦資料層的額外項目，保留跨項目回歸。
+        create_task_items(
+            db,
+            task=db.get(InspectionTask, UUID(task_id)),
+            project_inspection_item_ids=[world["item_two"].id],
+            operator_id=world["admin_user"].id,
         )
-        assert task.status_code == 201, task.text
-        task_id = task.json()["id"]
-        dispatched = world["admin"].post(
-            f"/api/v1/inspection-tasks/{task_id}:dispatch"
-        )
-        assert dispatched.status_code == 200, dispatched.text
-    else:
-        plan_id, task_id = _dispatched_field_task(
-            world,
-            "逐項作答",
-            world["field_user"].id if suggested_assignee else None,
-        )
+        db.commit()
     response = world["field"].post(f"/api/v1/inspection-tasks/{task_id}:start")
     assert response.status_code == 200, response.text
     from app.models import TaskRequirementSnapshot
@@ -85,7 +76,6 @@ def _result_world(
     ).all()
     world.update(
         task_id=task_id,
-        plan_id=plan_id,
         task_item=item,
         snapshot=snapshot,
         points=points,
@@ -117,7 +107,7 @@ def test_one_point_has_no_defaults_and_records_actual_actor(
     result = db_session.scalar(select(InspectionResult))
     assert result.created_by == world["field_user_two"].id
     assert result.updated_by == result.created_by
-    assert result.recorded_by_snapshot["name_zh"] == (
+    assert result.filled_by_snapshot["name_zh"] == (
         world["field_user_two"].name_zh
     )
     read = world["field"].get(
@@ -469,7 +459,7 @@ def test_status_matrix_and_draft_hiding(db_session, make_client, status):
 def test_archive_permissions_and_reinspection_completion(
     db_session, make_client
 ):
-    from app.models import InspectionPlan
+    from app.db.clock import utc_now
 
     world = _result_world(db_session, make_client)
     for client in (world["reader"], world["outsider"]):
@@ -482,9 +472,9 @@ def test_archive_permissions_and_reinspection_completion(
             ).status_code
             == 404
         )
-    plan = db_session.get(InspectionPlan, UUID(world["plan_id"]))
-    before = plan.updated_at
-    world["task_item"].needs_reinspection = True
+    project = world["project"]
+    before = project.updated_at
+    world["task_item"].needs_reinspection = False
     db_session.commit()
     for point in world["points"]:
         assert (
@@ -496,13 +486,14 @@ def test_archive_permissions_and_reinspection_completion(
     db_session.refresh(world["task_item"])
     assert world["task_item"].item_status == "COMPLETED"
     assert world["task_item"].needs_reinspection is False
-    db_session.refresh(plan)
-    assert plan.updated_at == before
-    plan.is_archived = True
+    db_session.refresh(project)
+    assert project.updated_at == before
+    project.lifecycle_state = "ARCHIVED"
+    project.archived_at = utc_now()
     db_session.commit()
     response = _put(world, {"outcome": "PASS", "expected_revision": 1})
     assert response.status_code == 409
-    assert response.json()["error"]["code"] == "inspection_plan.archived"
+    assert response.json()["error"]["code"] == "project.archived"
 
 
 def test_concurrent_create_and_update_have_one_winner(db_session, make_client):
@@ -645,6 +636,7 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
     held, competing, release = Event(), Event(), Event()
     holder = []
     backend_pids = {}
+    backend_sql = {}
 
     def before(conn, _cursor, statement, _params, _context, _many):
         if (
@@ -657,13 +649,14 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
                 )
                 or (
                     conn.dialect.name == "postgresql"
-                    and statement.startswith("SELECT inspection_plans.")
+                    and statement.startswith("SELECT inspection_tasks.")
                     and "FOR UPDATE" in statement
                 )
             )
         ):
             if conn.dialect.name == "postgresql":
                 backend_pids["waiter"] = _cursor.connection.info.backend_pid
+                backend_sql["waiter"] = statement
             if conn.dialect.name == "sqlite" and not competing.is_set():
                 # SQLite 的第一個 UPDATE 已持有全庫寫鎖；由探針釋鎖，
                 # 避免主測試執行緒未及時排程而超過 DBAPI 等待期限。
@@ -675,17 +668,13 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
 
     def after(conn, _cursor, statement, _params, _context, _many):
         target = (
-            "UPDATE inspection_plans SET id="
+            "UPDATE inspection_tasks SET updated_at="
             if first == "result"
             else "UPDATE project_inspection_items SET"
         )
-        # PG 必須等實際取得 Plan／Task 鎖，不能以較早的來源 UPDATE
+        # PG 必須等實際取得 Task 鎖，不能以較早的來源 UPDATE
         # 冒充已取得序列化鎖；SQLite 則以第一個寫入持有全庫寫鎖。
-        pg_target = (
-            "SELECT inspection_plans."
-            if first == "result"
-            else "SELECT inspection_tasks."
-        )
+        pg_target = "SELECT inspection_tasks."
         locked = (
             statement.startswith(target)
             if conn.dialect.name == "sqlite"
@@ -720,8 +709,8 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
             },
         )
 
-    def confirm_plan_lock_wait(engine):
-        """CMV-AC34：確認 PG 等待者卡在持有者的 Plan 列鎖。"""
+    def confirm_task_lock_wait(engine):
+        """CMV-AC34：確認 PG 等待者卡在持有者的 Task 列鎖。"""
         from time import monotonic
 
         from sqlalchemy import text
@@ -732,6 +721,12 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
             isolation_level="AUTOCOMMIT"
         ) as probe:
             assert probe.exec_driver_sql("SELECT current_database()").scalar()
+            query_limit = probe.execute(
+                text(
+                    "SELECT setting::integer FROM pg_settings "
+                    "WHERE name = 'track_activity_query_size'"
+                )
+            ).scalar_one()
             while monotonic() < deadline:
                 observed = probe.execute(
                     text(
@@ -741,21 +736,37 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
                     ),
                     {"pid": backend_pids["waiter"]},
                 ).one_or_none()
+                full_query = backend_sql.get("waiter", "")
+                server_query = observed.query if observed is not None else ""
+                server_has_lock_sql = (
+                    "FROM inspection_tasks" in server_query
+                    and "FOR UPDATE" in server_query
+                )
+                server_is_truncated_prefix = (
+                    query_limit > 1
+                    and len(server_query.encode("utf-8")) == query_limit - 1
+                    and full_query.encode("utf-8").startswith(
+                        server_query.encode("utf-8")
+                    )
+                )
                 if (
                     observed is not None
                     and observed.wait_event_type == "Lock"
                     and backend_pids["holder"] in observed.blockers
-                    and "FROM inspection_plans" in observed.query
-                    and "FOR UPDATE" in observed.query
+                    and full_query.startswith("SELECT inspection_tasks.")
+                    and "FROM inspection_tasks" in full_query
+                    and "FOR UPDATE" in full_query
+                    and server_query.startswith("SELECT inspection_tasks.")
+                    and (server_has_lock_sql or server_is_truncated_prefix)
                 ):
                     with capsys.disabled():
                         print(
-                            f"CMV-AC34 {first}: PostgreSQL Plan lock verified",
+                            f"CMV-AC34 {first}: PostgreSQL Task lock verified",
                             flush=True,
                         )
                     return
                 release.wait(0.01)
-        raise AssertionError(f"no PostgreSQL Plan lock wait: {observed}")
+        raise AssertionError(f"no PostgreSQL Task lock wait: {observed}")
 
     engine = get_engine()
     event.listen(engine, "before_cursor_execute", before)
@@ -768,9 +779,9 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
             try:
                 assert competing.wait(timeout=10), "no competing SQL update"
                 if engine.dialect.name == "postgresql":
-                    confirm_plan_lock_wait(engine)
+                    confirm_task_lock_wait(engine)
                 # SQLite 的 probe 只證明兩個 HTTP 請求有重疊；PG 另以
-                # pg_stat_activity 證明等待者卡在持有者的 Plan 列鎖。
+                # pg_stat_activity 證明等待者卡在持有者的 Task 列鎖。
             finally:
                 release.set()
             lead, trail = (
@@ -878,14 +889,14 @@ def test_non_assignee_updates_actual_actor_without_replacing_creator(
     row = db_session.scalar(select(InspectionResult))
     assert row.created_by == world["field_user"].id
     assert row.updated_by == world["field_user_two"].id
-    assert row.recorded_by_snapshot == {
+    assert row.filled_by_snapshot == {
         "user_id": str(world["field_user_two"].id),
         "name_zh": world["field_user_two"].name_zh,
         "company_name": company.name,
         "department": world["field_user_two"].department,
         "is_external_collaborator": False,
     }
-    assert row.recorded_by_snapshot["name_zh"] != (world["field_user"].name_zh)
+    assert row.filled_by_snapshot["name_zh"] != (world["field_user"].name_zh)
     assert task.assignee_id != row.updated_by
     assert changed.json()["revision"] == 2
     answer = world["field"].get(

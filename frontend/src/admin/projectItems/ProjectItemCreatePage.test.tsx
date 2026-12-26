@@ -81,7 +81,7 @@ function SwitchProjectButton() {
   return (
     <button
       type="button"
-      onClick={() => navigate('/projects/q/inspection-items/new')}
+      onClick={() => navigate('/projects/q/checklists/new')}
     >
       切換專案
     </button>
@@ -95,7 +95,7 @@ function renderPage(
 ) {
   return render(
     <DataMemoryRouter
-      initialEntries={history.entries ?? ['/projects/p/inspection-items/new']}
+      initialEntries={history.entries ?? ['/projects/p/checklists/new']}
       initialIndex={history.index}
     >
       <CurrentUserProvider
@@ -109,15 +109,15 @@ function renderPage(
                 viewerPermissions={viewerPermissions}
               />
             }
-            path="/projects/:projectId/inspection-items/new"
+            path="/projects/:projectId/checklists/new"
           />
           <Route
             element={<DetailProbe />}
-            path="/projects/:projectId/inspection-items/:itemId"
+            path="/projects/:projectId/checklists/:itemId"
           />
           <Route
             element={<ListProbe />}
-            path="/projects/:projectId/inspection-items"
+            path="/projects/:projectId/checklists"
           />
           <Route element={<div>上一頁來源</div>} path="/before" />
         </Routes>
@@ -128,7 +128,7 @@ function renderPage(
 
 function renderProjectSwitch(api: ProjectItemCreateApi) {
   return render(
-    <DataMemoryRouter initialEntries={['/projects/p/inspection-items/new']}>
+    <DataMemoryRouter initialEntries={['/projects/p/checklists/new']}>
       <CurrentUserProvider
         value={{ user: currentUserFixture(), clear: vi.fn() }}
       >
@@ -141,7 +141,7 @@ function renderProjectSwitch(api: ProjectItemCreateApi) {
                 viewerPermissions={['project_inspection_item.edit']}
               />
             }
-            path="/projects/:projectId/inspection-items/new"
+            path="/projects/:projectId/checklists/new"
           />
         </Routes>
       </CurrentUserProvider>
@@ -341,7 +341,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
 
   it('新增成功後 replace 回清單並標亮，上一頁不會回到空白新增頁', async () => {
     renderPage(apiWith(), ['project_inspection_item.edit'], {
-      entries: ['/before', '/projects/p/inspection-items/new'],
+      entries: ['/before', '/projects/p/checklists/new'],
       index: 1,
     })
     fillMinimum('給水管試壓')

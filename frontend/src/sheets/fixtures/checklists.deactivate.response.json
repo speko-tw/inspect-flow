@@ -1,0 +1,26 @@
+{
+  "id": "6c1f0e0a-0000-4000-8000-00000000001f",
+  "title": "材料進場檢查表",
+  "instruction": "進場時逐項檢查",
+  "last_used_at": "2026-12-22T01:00:00Z",
+  "last_system": {
+    "code": "HVAC",
+    "name": "空調系統"
+  },
+  "inspection_type": "INTAKE",
+  "default_system": {
+    "code": "HVAC",
+    "name": "空調系統"
+  },
+  "is_active": false,
+  "standard_revision": 3,
+  "point_count": 1,
+  "used_sheet_count": 12,
+  "open_sheet_count": 4,
+  "source": {
+    "template_name": "材料進場",
+    "category_name": "機電",
+    "system_name": "空調系統"
+  },
+  "inspection_points": null
+}

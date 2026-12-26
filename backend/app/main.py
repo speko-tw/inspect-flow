@@ -96,6 +96,7 @@ from app.services.permission_cutover_state import (
 )
 from app.services.report_references import register_report_references
 from app.static_files import mount_frontend
+from app.storage.lock import restore_start_guard
 from app.version import release_identity
 
 logger = logging.getLogger(__name__)
@@ -126,7 +127,7 @@ def create_app() -> FastAPI:
     mail_settings = get_mail_settings()
 
     @asynccontextmanager
-    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    async def _run_services(_app: FastAPI) -> AsyncIterator[None]:
         initialize_report_template_routes()
         logger.info("%s", release_identity())
         warn_if_permission_cutover_pending()
@@ -142,6 +143,12 @@ def create_app() -> FastAPI:
         finally:
             scheduler.stop()
             worker.stop()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        with restore_start_guard("app"):
+            async with _run_services(_app):
+                yield
 
     enable_api_docs = (
         os.environ.get("INSPECTFLOW_ENABLE_API_DOCS", "").lower() == "true"

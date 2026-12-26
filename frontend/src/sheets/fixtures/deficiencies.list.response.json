@@ -1,0 +1,53 @@
+{
+  "items": [
+    {
+      "id": "6c1f0e0a-0000-4000-8000-000000000191",
+      "result_id": "6c1f0e0a-0000-4000-8000-0000000000fb",
+      "point_id": "6c1f0e0a-0000-4000-8000-0000000000c9",
+      "seq": 1,
+      "place_note": "東側第 2 跨",
+      "description": "吊架鬆脫",
+      "severity": "MODERATE",
+      "origin": "MANUAL",
+      "state": "IMPROVING",
+      "follow_ups": [
+        {
+          "id": "6c1f0e0a-0000-4000-8000-0000000001f5",
+          "state": "IMPROVING",
+          "method": "REPAIR",
+          "note": "已排定重新鎖固",
+          "photos": ["6c1f0e0a-0000-4000-8000-000000000259"],
+          "created_by": {
+            "name_zh": "王小明",
+            "company_name": "示範機電工程有限公司",
+            "department": "工務部",
+            "is_external_collaborator": false
+          },
+          "created_at": "2026-12-24T03:00:00Z"
+        }
+      ],
+      "allowed_actions": [
+        "register_improving",
+        "register_improved",
+        "add_place"
+      ]
+    },
+    {
+      "id": "6c1f0e0a-0000-4000-8000-000000000192",
+      "result_id": "6c1f0e0a-0000-4000-8000-0000000000fb",
+      "point_id": "6c1f0e0a-0000-4000-8000-0000000000c9",
+      "seq": 2,
+      "place_note": null,
+      "description": "吊架鬆脫",
+      "severity": "MODERATE",
+      "origin": "AUTO",
+      "state": "OPEN",
+      "follow_ups": [],
+      "allowed_actions": [
+        "register_improving",
+        "register_improved",
+        "add_place"
+      ]
+    }
+  ]
+}

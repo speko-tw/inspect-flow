@@ -304,8 +304,65 @@ describe('BottomBar', () => {
     )
     expect(screen.getAllByRole('button')).toHaveLength(3)
     expect(error).toHaveBeenCalledTimes(dev ? 1 : 0)
-    if (dev) expect(error).toHaveBeenCalledWith('BottomBar 至多提供兩個操作')
+    if (dev)
+      expect(error).toHaveBeenCalledWith(
+        'BottomBar 手機至多提供兩個操作（取消請用頁首返回）',
+      )
     vi.unstubAllEnvs()
+  })
+
+  it('電腦側欄可以多一個只在電腦出現的操作，手機仍只有兩個', () => {
+    vi.stubEnv('DEV', true)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(
+      <BottomBar
+        aria-label="開單操作"
+        stacked
+        desktopOnly={<button>取消</button>}
+      >
+        <button>先存草稿</button>
+        <button>建立並派出</button>
+      </BottomBar>,
+    )
+    expect(error).not.toHaveBeenCalled()
+    const bar = screen.getByRole('group', { name: '開單操作' })
+    // 手機看得到的操作數是兩個；只在電腦出現的那個包在 desktop-only 容器裡。
+    expect(bar).toHaveAttribute('data-actions', '2')
+    expect(bar.querySelector('.bottom-bar-desktop-only')?.textContent).toBe(
+      '取消',
+    )
+    // DOM 順序就是視覺順序：退出類在前、主要鈕最後。
+    expect(
+      screen.getAllByRole('button').map((button) => button.textContent),
+    ).toEqual(['取消', '先存草稿', '建立並派出'])
+    vi.unstubAllEnvs()
+  })
+
+  it('desktopOnly 沒搭配 stacked 時在開發期提示', () => {
+    vi.stubEnv('DEV', true)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(
+      <BottomBar aria-label="錯誤配置" desktopOnly={<button>取消</button>}>
+        <button>儲存</button>
+      </BottomBar>,
+    )
+    expect(error).toHaveBeenCalledWith(
+      'BottomBar 的 desktopOnly 只能搭配 stacked 使用',
+    )
+    vi.unstubAllEnvs()
+  })
+
+  it('說明行以 aria-describedby 關聯整組操作，且不算進操作數', () => {
+    render(
+      <BottomBar aria-label="開單操作" note="將建立 3 張查驗單" stacked>
+        <button>先存草稿</button>
+        <button>建立並派出</button>
+      </BottomBar>,
+    )
+    const bar = screen.getByRole('group', { name: '開單操作' })
+    expect(bar).toHaveAttribute('data-actions', '2')
+    expect(bar).toHaveAttribute('data-stacked', 'true')
+    expect(bar).toHaveAccessibleDescription('將建立 3 張查驗單')
   })
 })
 

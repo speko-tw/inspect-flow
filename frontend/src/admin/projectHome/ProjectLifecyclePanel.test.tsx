@@ -143,7 +143,7 @@ it('區塊叫「專案狀態」，結案確認明講未完成任務不能再填�
   ).toBeVisible()
   expect(
     screen.getByRole('link', { name: '查看這 5 筆任務' }),
-  ).toHaveAttribute('href', '/projects/demo/progress')
+  ).toHaveAttribute('href', '/projects/demo/sheets')
 })
 
 it('沒有未完成任務時不顯示不能填寫的說明', async () => {
@@ -234,7 +234,7 @@ it('跨專案非成員的確認連結只進最小任務清單', async () => {
     <MemoryRouter>
       <ProjectLifecyclePanel
         projectId="demo"
-        taskListPath="/overview/projects/demo/tasks"
+        taskListPath="/overview/projects/demo/sheets"
         onChanged={vi.fn()}
       />
     </MemoryRouter>,
@@ -242,7 +242,7 @@ it('跨專案非成員的確認連結只進最小任務清單', async () => {
   fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
   expect(
     await screen.findByRole('link', { name: '查看任務清單' }),
-  ).toHaveAttribute('href', '/overview/projects/demo/tasks')
+  ).toHaveAttribute('href', '/overview/projects/demo/sheets')
   expect(screen.queryByRole('link', { name: '查看這 5 筆任務' })).toBeNull()
 })
 

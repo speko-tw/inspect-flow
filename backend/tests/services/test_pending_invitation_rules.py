@@ -8,11 +8,13 @@
 import pytest
 
 from app.models import Project
-from app.services.inspection_planning import (
-    PlanningError,
+from app.services.inspection_planning_tasks import (
     _validate_assignee,
 )
 from app.services.permissions import active_project_manager_ids
+from app.services.planning_common import (
+    PlanningError,
+)
 from app.services.project_members import (
     ManagerTransferInvalidError,
     add_project_member,

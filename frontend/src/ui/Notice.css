@@ -1,0 +1,10 @@
+/*
+ * Notice 的警告款（UDS-R35：1px 語意色全框、「！」前綴）。
+ * 全域樣式表只替成功、資訊、錯誤補了後面的框線與色彩，警告款會被通用的
+ * `.notice` 灰框蓋掉；這裡補齊，不動 styles.css。
+ */
+.notice.notice-warning {
+  border-color: var(--color-status-warning-border);
+  background: var(--color-status-warning-bg);
+  color: var(--color-status-warning);
+}

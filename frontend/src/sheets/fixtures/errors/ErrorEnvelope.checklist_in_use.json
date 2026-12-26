@@ -1,0 +1,10 @@
+{
+  "error": {
+    "code": "project_inspection_item.in_use",
+    "details": {
+      "sheet_count": 12,
+      "draft_count": 2,
+      "with_record_count": 7
+    }
+  }
+}

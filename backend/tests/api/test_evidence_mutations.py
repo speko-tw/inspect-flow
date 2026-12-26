@@ -233,20 +233,23 @@ def _state(w):
 
 def test_mutation_status_matrix_and_priority(read_world):
     """AC12：封存優先於狀態，再到照片鎖與本文驗證。"""
-    from app.models import InspectionPlan, InspectionTask
+    from app.db.clock import utc_now
+    from app.models import InspectionTask
 
     w = read_world
     photo = _add_photo(w)
     _, _, url = _paths(w, photo)
     db = w["db"]
     task = db.get(InspectionTask, UUID(w["task"]))
-    plan = db.get(InspectionPlan, task.plan_id)
+    project = w["project"]
     for status in ("DRAFT", "PENDING", "COMPLETED", "CANCELLED"):
         task.status = status
         task.cancelled_from_status = (
             "IN_PROGRESS" if status == "CANCELLED" else None
         )
         task.cancellation_reason = "暫停" if status == "CANCELLED" else None
+        task.cancelled_at = utc_now() if status == "CANCELLED" else None
+        task.cancelled_by = task.updated_by if status == "CANCELLED" else None
         db.commit()
         before = _state(w)
         for method in ("patch", "delete"):
@@ -263,12 +266,14 @@ def test_mutation_status_matrix_and_priority(read_world):
                 else "evidence.task_locked"
             )
         assert _state(w) == before
-        plan.is_archived = True
+        project.lifecycle_state = "ARCHIVED"
+        project.archived_at = utc_now()
         db.commit()
         response = w["admin"].patch(url, content="invalid")
         assert response.status_code == 409
-        assert response.json()["error"]["code"] == "inspection_plan.archived"
-        plan.is_archived = False
+        assert response.json()["error"]["code"] == "project.archived"
+        project.lifecycle_state = "ACTIVE"
+        project.archived_at = None
         db.commit()
 
 

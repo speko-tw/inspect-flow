@@ -20,7 +20,7 @@ type State =
 
 /** 依 TPL-R23、FUI-R12 組合專案範本套用的正式路徑。 */
 function projectTemplatePath(projectId: string): string {
-  return `/projects/${projectId}/inspection-items/templates`
+  return `/projects/${projectId}/checklists/library`
 }
 
 /**

@@ -117,7 +117,7 @@ function renderAt(
             </Link>
             <Link
               aria-label="測試導覽至計畫區段"
-              to="/projects/project-1/planning"
+              to="/projects/project-1/sheets/planning"
             >
               開啟計畫區段
             </Link>
@@ -149,8 +149,8 @@ function renderAt(
                 path="/projects/:projectId/members"
               />
               <Route
-                element={<ProjectSectionPage section="inspection-items" />}
-                path="/projects/:projectId/inspection-items"
+                element={<ProjectSectionPage section="checklists" />}
+                path="/projects/:projectId/checklists"
               />
               <Route
                 element={<ProjectSectionPage section="zones" />}
@@ -158,11 +158,11 @@ function renderAt(
               />
               <Route
                 element={<ProjectSectionPage section="planning" />}
-                path="/projects/:projectId/planning"
+                path="/projects/:projectId/sheets/planning"
               />
               <Route
-                element={<ProjectSectionPage section="progress" />}
-                path="/projects/:projectId/progress"
+                element={<ProjectSectionPage section="sheets" />}
+                path="/projects/:projectId/sheets"
               />
               <Route
                 element={<ProjectSectionPage section="reports" />}
@@ -170,13 +170,13 @@ function renderAt(
               />
               <Route
                 element={
-                  <ProjectSectionPage section="inspection-items">
+                  <ProjectSectionPage section="checklists">
                     <p>查核項目細節</p>
                   </ProjectSectionPage>
                 }
-                path="/projects/:projectId/inspection-items/:itemId"
+                path="/projects/:projectId/checklists/:itemId"
               />
-              <Route element={<p>Field 工作台</p>} path="/tasks" />
+              <Route element={<p>Field 工作台</p>} path="/sheets" />
               <Route element={<p>我的專案清單</p>} path="/projects" />
             </Routes>
           </main>
@@ -311,9 +311,9 @@ describe('project home', () => {
 
   it.each([
     ['add_members', 'project_member.manage', '/members'],
-    ['create_plan', 'inspection_plan.create', '/planning'],
-    ['create_tasks', 'inspection_task.create', '/planning'],
-    ['dispatch_draft_tasks', 'inspection_task.dispatch', '/planning'],
+    ['create_plan', 'inspection_plan.create', '/sheets/planning'],
+    ['create_tasks', 'inspection_task.create', '/sheets/planning'],
+    ['dispatch_draft_tasks', 'inspection_task.dispatch', '/sheets/planning'],
   ] as const)('「%s」只在有 %s 時顯示入口', async (step, code, suffix) => {
     mocks.getProject.mockResolvedValue(project)
     mocks.getWorkflowSummary.mockResolvedValue(
@@ -353,7 +353,7 @@ describe('project home', () => {
     expect(await screen.findByText('新增查核項目')).toBeVisible()
     expect(
       screen.getByRole('link', { name: '前往新增查核項目' }),
-    ).toHaveAttribute('href', '/projects/project-1/inspection-items')
+    ).toHaveAttribute('href', '/projects/project-1/checklists')
   })
 
   // 查核項目頁只有「從範本新增」；有專案編輯權但不能套用範本
@@ -437,14 +437,15 @@ describe('project home', () => {
     renderAt()
 
     await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
-    fireEvent.click(screen.getByRole('link', { name: '查核計畫' }))
-    await screen.findByRole('heading', { name: '查核計畫' })
+    fireEvent.click(screen.getByRole('link', { name: '查驗單' }))
+    await screen.findByRole('heading', { name: '進度' })
     fireEvent.click(screen.getByRole('link', { name: '成員' }))
 
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: '成員' })).toBeVisible(),
     )
-    expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(2)
+    // 首頁 1 次、查驗單頁自己再取 1 次（進度頁用摘要判斷草稿權限）、成員頁 1 次。
+    expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(3)
   })
 
   it('clears the summary after leaving and returning to a project route', async () => {
@@ -539,12 +540,11 @@ describe('project home', () => {
 
     await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
     vi.setSystemTime(new Date(30_001))
-    fireEvent.click(screen.getByRole('link', { name: '查核計畫' }))
+    fireEvent.click(screen.getByRole('link', { name: '查驗單' }))
 
-    expect(
-      await screen.findByRole('heading', { name: '查核計畫' }),
-    ).toBeVisible()
-    expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(2)
+    expect(await screen.findByRole('heading', { name: '進度' })).toBeVisible()
+    // 過期後區段殼重取 1 次；查驗單頁（進度頁）另用摘要判斷草稿權限。
+    expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(3)
   })
 
   it('retries after a failed home summary instead of reusing the failure', async () => {
@@ -581,7 +581,7 @@ describe('project home', () => {
       screen.getByRole('link', {
         name: '前往完成草稿任務並派出',
       }),
-    ).toHaveAttribute('href', '/projects/project-1/planning')
+    ).toHaveAttribute('href', '/projects/project-1/sheets/planning')
     expect(screen.getByText('啟用成員', { selector: 'dt' })).toBeVisible()
     expect(screen.getByText('2 人')).toBeVisible()
     expect(screen.getByText('3 項')).toBeVisible()
@@ -671,8 +671,8 @@ describe('project home', () => {
   it.each([
     ['/projects/project-1', '概況'],
     ['/projects/project-1/members', '成員'],
-    ['/projects/project-1/inspection-items', '查核項目'],
-    ['/projects/project-1/planning', '查核計畫'],
+    ['/projects/project-1/checklists', '檢查表'],
+    ['/projects/project-1/sheets/planning', '查驗單'],
   ])('marks only %s as the current project section', async (path, label) => {
     mocks.getProject.mockResolvedValue(project)
     mocks.getWorkflowSummary.mockResolvedValue(summary())
@@ -721,11 +721,12 @@ describe('project home', () => {
 
     await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
     expect(screen.getByRole('link', { name: '成員' })).toBeVisible()
-    expect(screen.getByRole('link', { name: '查核項目' })).toBeVisible()
-    expect(screen.getByRole('link', { name: '查核計畫' })).toBeVisible()
-    expect(
-      screen.queryByRole('link', { name: '進度' }),
-    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '檢查表' })).toBeVisible()
+    // 只有計畫讀取權時，查驗單頁籤連到過渡的計畫頁，而不是清單。
+    expect(screen.getByRole('link', { name: '查驗單' })).toHaveAttribute(
+      'href',
+      '/projects/project-1/sheets/planning',
+    )
   })
 
   it('shows progress only with task read permission', async () => {
@@ -735,11 +736,10 @@ describe('project home', () => {
     renderAt()
 
     await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
-    expect(screen.getByRole('link', { name: '進度' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '查驗單' })).toHaveAttribute(
       'href',
-      '/projects/project-1/progress',
+      '/projects/project-1/sheets',
     )
-    expect(screen.getByRole('link', { name: '查核計畫' })).toBeVisible()
   })
 
   it('hides the zones section without zone read or manage permission', async () => {
@@ -821,18 +821,18 @@ describe('project home', () => {
 
     expect(
       await screen.findByRole('link', { name: '待開始 2' }),
-    ).toHaveAttribute('href', '/projects/project-1/progress?status=PENDING')
+    ).toHaveAttribute('href', '/projects/project-1/sheets?status=PENDING')
     expect(screen.getByRole('link', { name: '進行中 1' })).toHaveAttribute(
       'href',
-      '/projects/project-1/progress?status=IN_PROGRESS',
+      '/projects/project-1/sheets?status=IN_PROGRESS',
     )
     expect(screen.getByRole('link', { name: '4 件' })).toHaveAttribute(
       'href',
-      '/projects/project-1/progress?status=DRAFT',
+      '/projects/project-1/sheets?status=DRAFT',
     )
     expect(screen.getByRole('link', { name: '1 件' })).toHaveAttribute(
       'href',
-      '/projects/project-1/progress?status=reinspection',
+      '/projects/project-1/sheets?status=reinspection',
     )
   })
 
@@ -848,7 +848,7 @@ describe('project home', () => {
       await screen.findByRole('link', {
         name: '前往追蹤任務進度',
       }),
-    ).toHaveAttribute('href', '/projects/project-1/planning')
+    ).toHaveAttribute('href', '/projects/project-1/sheets/planning')
   })
 
   it('sends all-complete projects to progress', async () => {
@@ -860,7 +860,7 @@ describe('project home', () => {
     expect(await screen.findByText('目前沒有待處理的下一步。')).toBeVisible()
     expect(screen.getByRole('link', { name: '追蹤進度' })).toHaveAttribute(
       'href',
-      '/projects/project-1/progress',
+      '/projects/project-1/sheets',
     )
   })
 
@@ -899,7 +899,7 @@ describe('project home', () => {
 
     expect(
       await screen.findByRole('link', { name: '追蹤進度' }),
-    ).toHaveAttribute('href', '/projects/project-1/planning')
+    ).toHaveAttribute('href', '/projects/project-1/sheets/planning')
   })
 
   it('routes field-only permission sets to Field and skips project detail reads', async () => {
@@ -1018,7 +1018,7 @@ describe('project home', () => {
     expect(draft.parentElement).toHaveTextContent('4 件未指派 2 件')
     expect(draft.parentElement?.querySelector('a')).toHaveAttribute(
       'href',
-      '/projects/project-1/progress?status=DRAFT',
+      '/projects/project-1/sheets?status=DRAFT',
     )
   })
 
@@ -1032,10 +1032,7 @@ describe('project home', () => {
 
     expect(
       await screen.findByRole('link', { name: '前往追蹤任務進度' }),
-    ).toHaveAttribute(
-      'href',
-      '/projects/project-1/progress?status=reinspection',
-    )
+    ).toHaveAttribute('href', '/projects/project-1/sheets?status=reinspection')
   })
 
   it('office access alone keeps field users on task home', async () => {
@@ -1052,30 +1049,23 @@ describe('project home', () => {
     expect(await screen.findByText('Field 工作台')).toBeVisible()
   })
 
-  it('opens the mobile section menu with keyboard-accessible links', async () => {
+  it('shows the section tabs directly on mobile as keyboard-accessible links', async () => {
     mocks.getProject.mockResolvedValue(project)
     mocks.getWorkflowSummary.mockResolvedValue(summary())
 
     renderAt()
-    const button = await screen.findByRole('button', {
-      name: '切換專案頁面，目前在概況',
-    })
-    expect(button).toHaveTextContent('概況 ▾')
-    fireEvent.click(button)
-
-    expect(button).toHaveTextContent('概況 ▴')
-    expect(button).toHaveAttribute('aria-expanded', 'true')
+    await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
+    // SHT-R89：手機也直接顯示頁籤，不收進抽屜。
+    expect(screen.queryByRole('button', { name: /切換專案頁面/ })).toBeNull()
+    const nav = screen.getByRole('navigation', { name: '專案區段' })
     expect(
-      screen
-        .getAllByRole('link', { name: '查核計畫' })
-        .some(
-          (link) =>
-            link.getAttribute('href') === '/projects/project-1/planning',
-        ),
-    ).toBe(true)
-    fireEvent.keyDown(window, { key: 'Escape' })
-    await waitFor(() =>
-      expect(button).toHaveAttribute('aria-expanded', 'false'),
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['概況', '查驗單', '檢查表', '成員'])
+    expect(within(nav).getByRole('link', { name: '概況' })).toHaveAttribute(
+      'aria-current',
+      'page',
     )
   })
 
@@ -1151,7 +1141,7 @@ describe('project home', () => {
       summary({ viewer_permission_codes: ['inspection_task.inspect'] }),
     )
 
-    renderAt('/projects/project-1/inspection-items/item-1')
+    renderAt('/projects/project-1/checklists/item-1')
 
     expect(await screen.findByText('Field 工作台')).toBeVisible()
     expect(screen.queryByText('查核項目細節')).not.toBeInTheDocument()
@@ -1173,7 +1163,7 @@ describe('project home', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
-      '/tasks',
+      '/sheets',
     )
   })
 
@@ -1182,14 +1172,14 @@ describe('project home', () => {
       .mockRejectedValueOnce(new Error('network'))
       .mockResolvedValueOnce(summary())
 
-    renderAt('/projects/project-1/progress')
+    renderAt('/projects/project-1/sheets')
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('無法連線到伺服器')
     expect(screen.getByRole('button', { name: '重新載入' })).toBeVisible()
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('link', { name: '進度' }),
+      screen.queryByRole('link', { name: '查驗單' }),
     ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
     expect(

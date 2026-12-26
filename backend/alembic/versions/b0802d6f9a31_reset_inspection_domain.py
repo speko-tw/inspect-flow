@@ -15,6 +15,111 @@ revision: str = "b0802d6f9a31"
 down_revision: str | Sequence[str] | None = "b0801c4a7e11"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
+MAY_CHANGE_ROWS = [
+    {
+        "table": "inspection_plans",
+        "reason": ("M2 重置同意後移除舊查驗計畫資料（SHT-R12、R13）"),
+    },
+    {
+        "table": "inspection_tasks",
+        "reason": ("M2 重置同意後移除舊查驗任務資料（SHT-R12、R13）"),
+    },
+    {
+        "table": "task_inspection_items",
+        "reason": "0.8.0 M2 隨查驗任務重建清空任務檢查項目（SHT-R12、R13）",
+    },
+    {
+        "table": "task_requirement_snapshots",
+        "reason": "0.8.0 M2 隨查驗任務重建清空需求快照（SHT-R12、R13）",
+    },
+    {
+        "table": "task_snapshot_points",
+        "reason": "0.8.0 M2 隨查驗任務重建清空點位快照（SHT-R12、R13）",
+    },
+    {
+        "table": "task_snapshot_text_standards",
+        "reason": "0.8.0 M2 隨查驗任務重建清空文字標準快照（SHT-R12、R13）",
+    },
+    {
+        "table": "task_snapshot_numeric_standards",
+        "reason": "0.8.0 M2 隨查驗任務重建清空數值標準快照（SHT-R12、R13）",
+    },
+    {
+        "table": "task_snapshot_measurement_fields",
+        "reason": "0.8.0 M2 隨查驗任務重建清空實測欄快照（SHT-R12、R13）",
+    },
+    {
+        "table": "task_snapshot_evidence_requirements",
+        "reason": "0.8.0 M2 隨查驗任務重建清空證據需求快照（SHT-R12、R13）",
+    },
+    {
+        "table": "inspection_results",
+        "reason": "0.8.0 M2 隨查驗域重置移除舊結果（SHT-R12、R13）",
+    },
+    {
+        "table": "result_measurements",
+        "reason": "0.8.0 M2 隨查驗域重置移除舊量測值（SHT-R12、R13）",
+    },
+    {
+        "table": "result_follow_ups",
+        "reason": "0.8.0 M2 隨查驗域重置移除舊改善紀錄（SHT-R12、R13）",
+    },
+    {
+        "table": "task_corrections",
+        "reason": "0.8.0 M2 隨查驗域重置移除舊任務更正資料（SHT-R12、R13）",
+    },
+    {
+        "table": "evidence",
+        "reason": "0.8.0 M2 隨查驗域重置移除舊證據中繼資料（SHT-R12、R13）",
+    },
+    {
+        "table": "evidence_variants",
+        "reason": ("M2 隨查驗域重置移除舊證據版本中繼資料（SHT-R12、R13）"),
+    },
+    {
+        "table": "evidence_point_links",
+        "reason": "0.8.0 M2 隨查驗域重置移除舊證據點位關聯（SHT-R12、R13）",
+    },
+    {
+        "table": "reports",
+        "reason": "0.8.0 M2 明確重置同意後清除舊報告（SHT-R12、R13）",
+    },
+    {
+        "table": "report_series",
+        "reason": "0.8.0 M2 明確重置同意後清除舊報告序列（SHT-R12、R13）",
+    },
+    {
+        "table": "report_snapshots",
+        "reason": "0.8.0 M2 隨報告重置清除舊報告快照（SHT-R12、R13）",
+    },
+    {
+        "table": "report_generation_attempts",
+        "reason": "0.8.0 M2 隨報告重置清除舊產製紀錄（SHT-R12、R13）",
+    },
+    {
+        "table": "report_selections",
+        "reason": "0.8.0 M2 隨報告重置清除舊報告選取列（SHT-R12、R13）",
+    },
+    {
+        "table": "report_company_role_mappings",
+        "reason": "0.8.0 M2 隨報告重置清除舊公司角色對應（SHT-R12、R13）",
+    },
+    {
+        "table": "report_photo_blobs",
+        "reason": ("M2 隨報告重置清除資料庫內舊報告照片 blob（SHT-R12、R13）"),
+    },
+    {
+        "table": "report_photo_references",
+        "reason": "0.8.0 M2 隨報告重置清除舊報告照片參照（SHT-R12、R13）",
+    },
+    {
+        "table": "report_sequences",
+        "reason": (
+            "M2 依舊報告編號提升或補建高水位，避免新配號重複（RPT-R43）"
+        ),
+    },
+]
+
 RESET_FLAG = "INSPECTFLOW_ALLOW_DOMAIN_RESET"
 
 _RESET_TABLES = (
@@ -144,26 +249,21 @@ def _merge_sequences(bind: sa.Connection) -> None:
 
 
 def upgrade() -> None:
-    """SQLite 在交易外關閉外鍵，所有重建成功後才提交並重開。"""
+    """SQLite 重建與版本標記同交易，由 env 提交後恢復外鍵。"""
     bind = op.get_bind()
     if bind.dialect.name != "sqlite":
         _upgrade_domain(bind)
         return
+    bind.info["m2_restore_foreign_keys"] = True
     with op.get_context().autocommit_block():
         bind.exec_driver_sql("PRAGMA foreign_keys=OFF")
         if bind.exec_driver_sql("PRAGMA foreign_keys").scalar_one() != 0:
             raise RuntimeError("M2 無法關閉 SQLite 外鍵；升級中止")
-        bind.exec_driver_sql("BEGIN")
-        try:
-            _upgrade_domain(bind)
-            if bind.exec_driver_sql("PRAGMA foreign_key_check").all():
-                raise RuntimeError("M2 外鍵核對失敗；回滾查驗域重建")
-            bind.exec_driver_sql("COMMIT")
-        except BaseException:
-            bind.exec_driver_sql("ROLLBACK")
-            raise
-        finally:
-            bind.exec_driver_sql("PRAGMA foreign_keys=ON")
+    # SQLite 舊交易模式不會為 DDL 自動 BEGIN；不能只依賴邏輯交易。
+    bind.exec_driver_sql("BEGIN")
+    _upgrade_domain(bind)
+    if bind.exec_driver_sql("PRAGMA foreign_key_check").all():
+        raise RuntimeError("M2 外鍵核對失敗；回滾查驗域重建")
 
 
 def _upgrade_domain(bind: sa.Connection) -> None:

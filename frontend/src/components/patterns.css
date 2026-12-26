@@ -1,5 +1,8 @@
 /* B1 以同一份 DOM 保留資料與控制語意，不複製桌機／手機的互動狀態。 */
 .data-table-container {
+  /* 放在 grid／flex 裡時，不讓表格的最小內容寬度撐開外層（整頁橫捲）。 */
+  min-width: 0;
+  max-width: 100%;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-bg-surface);
@@ -87,7 +90,8 @@
   grid-auto-columns: max-content;
   justify-content: end;
   gap: var(--space-2);
-  align-items: center;
+  /* 同列控制項上下緣一致（UDS-R42 第 5 條）：主要 48、其餘跟著拉到同高。 */
+  align-items: stretch;
   background: var(--color-bg-surface);
 }
 .bottom-bar[hidden] {
@@ -245,4 +249,288 @@
 
 .segmented-filter .button-content {
   gap: var(--space-1);
+}
+
+/* ---- v0.8.0（T2）：底部列的說明行、電腦側欄版 ---- */
+
+/* 輸入欄被鍵盤或底部列蓋住時，捲動與焦點都留出列高（UDS-R42 第 1 條）。
+   --field-action-bar-height 只在 BottomBar 掛載時存在，沒有列就是 0。 */
+:root {
+  scroll-padding-block-end: calc(
+    var(--field-action-bar-height, 0px) + var(--space-4)
+  );
+}
+
+.bottom-bar-note {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  line-height: 1.4;
+}
+
+@media (min-width: 40.0625rem) {
+  .bottom-bar[data-has-note] {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .bottom-bar[data-has-note] > .bottom-bar-note {
+    flex: 1 0 100%;
+    text-align: end;
+  }
+  /* 側欄版：動作垂直排列、每顆全寬；DOM 順序就是視覺順序，主要鈕在最後（UDS-R24）。 */
+  .bottom-bar[data-stacked] {
+    display: grid;
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
+    padding: var(--space-4);
+  }
+  .bottom-bar[data-stacked] > .bottom-bar-note {
+    text-align: start;
+  }
+  .bottom-bar[data-stacked] .btn {
+    width: 100%;
+  }
+  .bottom-bar-desktop-only {
+    display: contents;
+  }
+}
+
+@media (max-width: 40rem) {
+  .bottom-bar > .bottom-bar-note {
+    grid-column: 1 / -1;
+  }
+  /* 窄螢幕的 1:2 欄：主要鈕的左右內距縮到 12，「完成查驗（還剩 2 項）」
+     這類 10 字的按鈕文字才不會折行（UDS-R42 第 2 條）。 */
+  .bottom-bar > .btn {
+    padding-inline: var(--space-3);
+  }
+  /* 依文字寬度分欄：第一顆依內容、第二顆吃剩下的。 */
+  .bottom-bar[data-split='content'][data-actions='2'] {
+    grid-template-columns: minmax(6.5rem, auto) minmax(0, 1fr);
+  }
+  /* 只在電腦側欄出現的操作，手機不放（手機最多兩個，UDS-R24）。 */
+  .bottom-bar-desktop-only {
+    display: none;
+  }
+}
+
+/* ---- v0.8.0（T2）：成對清單——電腦表格、手機列卡 ---- */
+
+.data-table .data-table-value {
+  min-width: 0;
+}
+
+.badge-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  vertical-align: middle;
+}
+
+/* 短欄：依內容寬、不換行；剩下的寬度留給名稱欄（它可以換行）。只在電腦的
+   表格生效；手機是列卡，各格自己決定寬度。 */
+@media (min-width: 40.0625rem) {
+  .data-table th.data-table-fit,
+  .data-table td.data-table-fit {
+    width: 1%;
+    white-space: nowrap;
+    /* 全表的 anywhere 會讓最小寬度只算一個字，短欄反而被擠扁。 */
+    overflow-wrap: normal;
+    /* 短欄的左右內距收到 12：平板寬度（641～1000px）名稱欄才有地方放副行。 */
+    padding-inline: var(--space-3);
+  }
+  .data-table td.data-table-fit .data-table-value {
+    white-space: nowrap;
+  }
+}
+
+/* 分組標題列：系統名稱加進度，電腦是跨全部欄的標題列。 */
+.data-table tr.data-table-group > th {
+  padding: var(--space-3) var(--space-4) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-muted);
+  font-size: var(--font-size-body);
+  font-weight: 700;
+  text-align: start;
+}
+.data-table tr.data-table-group + tr > td {
+  border-top: 0;
+}
+.data-table tr:not(.data-table-group) + tr.data-table-group > th {
+  border-top: 1px solid var(--color-border);
+}
+
+.data-table-actions:not(:first-child) {
+  /* 儲存格裡文字在上、按鈕在下時，兩者之間留 8px。 */
+  margin-top: var(--space-2);
+}
+.data-table-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+}
+.data-table-actions > * {
+  flex: 0 0 auto;
+  /* 按鈕文字不換行。全站按鈕預設 overflow-wrap: anywhere，會讓最小寬度只算
+     一個字，欄寬被算小，按鈕就被擠出儲存格。 */
+  white-space: nowrap;
+  overflow-wrap: normal;
+  /* 共用按鈕內容的 min-width 是 0，最小寬度會只剩內距；這裡明講「至少放得下文字」，
+     儲存格才會算出夠寬。 */
+  min-width: max-content;
+}
+
+@media (max-width: 40rem) {
+  /* 分組標題列在手機是卡片之間的小標題，不是卡片。 */
+  .data-table tr.data-table-group {
+    display: block;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .data-table tr.data-table-group > th {
+    display: block;
+    padding: var(--space-2) var(--space-1) 0;
+    border: 0;
+    background: transparent;
+  }
+  .data-table tr.data-table-group + tr > td {
+    border-top: 0;
+  }
+}
+
+/*
+ * 有 `card` 欄位的清單在 1000px 以下就改列卡（UDS-R33 是 40rem 以下；
+ * 這類清單欄位多，平板寬度硬塞表格會把名稱欄擠到只剩兩三個字）。
+ * 沒有 `card` 欄位的一般表格仍維持 40rem 的分界。
+ */
+@media (max-width: 62.5rem) {
+  .data-table-container:has(> .data-table[data-card-layout]) {
+    border: 0;
+    background: transparent;
+  }
+  .data-table[data-card-layout] {
+    display: block;
+  }
+  .data-table[data-card-layout] tbody {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .data-table[data-card-layout] thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .data-table[data-card-layout] tr {
+    display: block;
+    min-height: 72px;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg-surface);
+    border-radius: var(--radius-lg);
+  }
+  .data-table[data-card-layout] td {
+    display: grid;
+    border: 0;
+    font-size: var(--font-size-body);
+  }
+  /* 短欄的電腦樣式（依內容寬、左右內距 12）在列卡裡不適用。 */
+  .data-table[data-card-layout] th.data-table-fit,
+  .data-table[data-card-layout] td.data-table-fit {
+    width: auto;
+    padding-inline: 0;
+  }
+  .data-table[data-card-layout] tr.data-table-group {
+    display: block;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .data-table[data-card-layout] tr.data-table-group > th {
+    display: block;
+    padding: var(--space-2) var(--space-1) 0;
+    border: 0;
+    background: transparent;
+  }
+  .data-table[data-card-layout] tr.data-table-group + tr > td {
+    border-top: 0;
+  }
+  /* 列卡：名稱、副行、一排標籤與狀態、下一步、動作。用 flex 換行加 order，
+     同一區可以有多個欄位（類型、系統、負責人三枚標籤並排）。 */
+  .data-table[data-card-layout]
+    tr:not(.data-table-detail):not(.data-table-group) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+    padding: var(--space-3) var(--space-4);
+  }
+  .data-table[data-card-layout] td[data-card-area] {
+    display: block;
+    flex: 0 0 auto;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+  }
+  .data-table[data-card-layout] td[data-card-area]::before {
+    content: none;
+  }
+  .data-table[data-card-layout] td[data-card-area='title'] {
+    flex: 1 0 100%;
+    order: 1;
+    font-weight: 700;
+  }
+  .data-table[data-card-layout] td[data-card-area='meta'] {
+    flex: 1 0 100%;
+    order: 2;
+    margin-top: calc(-1 * var(--space-1));
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-small);
+  }
+  .data-table[data-card-layout] td[data-card-area='tags'] {
+    order: 3;
+  }
+  .data-table[data-card-layout] td[data-card-area='status'] {
+    order: 4;
+  }
+  .data-table[data-card-layout] td[data-card-area='note'] {
+    flex: 1 0 100%;
+    order: 5;
+    font-size: var(--font-size-small);
+  }
+  .data-table[data-card-layout] td[data-card-area='action'] {
+    flex: 1 0 100%;
+    order: 6;
+  }
+  .data-table[data-card-layout] td[data-card-area='action'] .data-table-value {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .data-table[data-card-layout]
+    td[data-card-area='action']
+    .data-table-value
+    > * {
+    flex: 1 1 0;
+  }
+  .data-table[data-card-layout] td[data-card-area='tags'] .data-table-value,
+  .data-table[data-card-layout] td[data-card-area='status'] .data-table-value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .data-table[data-card-layout] td[data-card-area='hidden'],
+  .data-table[data-card-layout] td[data-card-area][data-empty] {
+    display: none;
+  }
 }

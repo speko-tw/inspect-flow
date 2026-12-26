@@ -141,7 +141,7 @@ async function login(role) {
   )
   await page.getByRole('button', { name: '登入', exact: true }).click()
   await page.waitForURL(
-    (url) => url.pathname === (role === 'office' ? '/projects' : '/tasks'),
+    (url) => url.pathname === (role === 'office' ? '/projects' : '/sheets'),
   )
 }
 
@@ -340,7 +340,7 @@ async function mainFlow() {
     await page.getByRole('combobox', { name: /樣式/ }).selectOption(style)
     await snap(`04-layer-${style}`)
   }
-  await page.getByRole('link', { name: '查核項目', exact: true }).click()
+  await page.getByRole('link', { name: '檢查表', exact: true }).click()
   await page.getByRole('button', { name: '繼續編修', exact: true }).waitFor()
   await snap('04-unsaved-guard')
   await page.getByRole('button', { name: '繼續編修', exact: true }).click()
@@ -352,7 +352,7 @@ async function mainFlow() {
   await photo.getByText('查看修改前後', { exact: true }).click()
   await photo.getByText(/自訂文字：DEMO 示範工程名稱完整保留/).waitFor()
   await snap('05-layer-history')
-  await page.getByRole('link', { name: '查核項目', exact: true }).click()
+  await page.getByRole('link', { name: '檢查表', exact: true }).click()
   await page
     .getByRole('link', { name: '修改「止水閥標示檢查」', exact: true })
     .click()
