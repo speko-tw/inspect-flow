@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
 
 import AuthLayout from './AuthLayout'
+import { SESSION_EXPIRED_EVENT } from '../http'
 import { Notice } from '../ui/Notice'
 
 import { fetchCurrentUser, type CurrentUser } from './api'
@@ -129,6 +130,11 @@ export default function RequireAuth({
           // 主動登出：之後的登入一律去落點，不沿用任何原頁面（#489）。
           markSignedOut()
           setStatus({ kind: 'loggedOut' })
+        },
+        expire: () => {
+          // 登入逾時不是登出：不 `markSignedOut`，上傳佇列因而保留。
+          window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+          setStatus({ kind: 'unauthenticated' })
         },
       }}
     >
