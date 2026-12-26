@@ -68,6 +68,81 @@ def test_lifecycle_member_count_matches_project_overview(perm_world):
     assert lifecycle.json()["member_count"] == overview.json()["member_count"]
 
 
+def test_lifecycle_report_impact_counts(db_session):
+    """真路由回完成未收錄與待核發份數；歷史／作廢收錄不計。"""
+    from app.models import ReportSelection, ReportSnapshot
+    from tests.api.test_report_records import _client
+    from tests.db.conftest import (
+        create_root_user_with_company,
+        make_system_admin,
+    )
+    from tests.services.test_report_selection import _world
+
+    actor = create_root_user_with_company(db_session, "DEMO-IMPACT")
+    make_system_admin(actor)
+    db_session.flush()
+    world = _world(db_session, actor)
+    client = _client(db_session, actor)
+    path = f"/api/v1/projects/{world['project'].id}/lifecycle"
+    before = client.get(path)
+    assert before.status_code == 200, before.text
+    assert before.json()["completed_unreported_task_count"] == 1
+    assert before.json()["pending_issue_report_count"] == 0
+    db_session.add(
+        ReportSelection(
+            report_id=world["report"].id,
+            source_record_id=world["task_item"].id,
+            selection_type="inspection_item",
+            selected=True,
+            display_order=0,
+            created_by=actor.id,
+            updated_by=actor.id,
+        )
+    )
+    db_session.commit()
+    snapshot = ReportSnapshot(
+        report_id=world["report"].id,
+        form_revision=1,
+        source_revision_hash="0" * 64,
+        snapshot_sha256="0" * 64,
+        data_snapshot_json={},
+        created_by=actor.id,
+        updated_by=actor.id,
+    )
+    db_session.add(snapshot)
+    db_session.flush()
+    # commit 會過期 ORM 屬性；先讀好常數，避免寫一半時讀取觸發 autoflush。
+    snapshot_id = snapshot.id
+    actor_id = actor.id
+    completed_at = world["task"].completed_at
+    for status in [
+        "DRAFT",
+        "GENERATING",
+        "PENDING_ISSUE",
+        "ISSUED",
+        "SUPERSEDED",
+        "CANCELLED",
+    ]:
+        report = world["report"]
+        issued = status in {"ISSUED", "SUPERSEDED"}
+        report.snapshot_id = snapshot_id
+        report.issued_at = completed_at if issued else None
+        report.issued_by = actor_id if issued else None
+        report.issued_docx_storage_key = "DEMO/issued.docx" if issued else None
+        report.issued_pdf_storage_key = "DEMO/issued.pdf" if issued else None
+        report.issued_docx_sha256 = "0" * 64 if issued else None
+        report.issued_pdf_sha256 = "0" * 64 if issued else None
+        report.status = status
+        db_session.commit()
+        response = client.get(path)
+        assert response.status_code == 200, response.text
+        expected = 1 if status in {"SUPERSEDED", "CANCELLED"} else 0
+        assert response.json()["completed_unreported_task_count"] == expected
+        assert response.json()["pending_issue_report_count"] == (
+            1 if status == "PENDING_ISSUE" else 0
+        )
+
+
 @pytest.mark.parametrize(
     "actor",
     [
