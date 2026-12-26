@@ -1,0 +1,513 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  SheetsApiError,
+  currentSheetsTransport,
+  setSheetsTransport,
+} from '../../../sheets'
+import type { Transport, EndpointId } from '../../../sheets'
+import { createMockSheets } from '../../../sheets/mock'
+import type { MockControls } from '../../../sheets/mock'
+import { ProjectLifecycleContext } from '../../projectHome/ProjectSectionShell'
+import OpenSheetPage from './OpenSheetPage'
+
+let controls: MockControls
+let restore: () => void
+let pid: string
+
+beforeEach(() => {
+  const mock = createMockSheets({ role: 'engineer' })
+  controls = mock.controls
+  pid = controls.world().project.id
+  restore = setSheetsTransport(mock.transport)
+  vi.spyOn(globalThis, 'fetch').mockImplementation(
+    async () =>
+      new Response(
+        JSON.stringify({
+          items: controls
+            .world()
+            .people.filter((p) => p.role !== 'viewer')
+            .map((p) => ({ ...p, username: p.name_zh, is_active: true })),
+          next_cursor: null,
+        }),
+      ),
+  )
+})
+
+afterEach(() => {
+  restore()
+  vi.restoreAllMocks()
+})
+
+async function open(from?: string, permission = true, closed = false) {
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/projects/:projectId/sheets/new',
+        element: (
+          <ProjectLifecycleContext.Provider
+            value={closed ? 'CLOSED' : 'ACTIVE'}
+          >
+            <OpenSheetPage
+              viewerPermissions={permission ? ['inspection_task.create'] : []}
+            />
+          </ProjectLifecycleContext.Provider>
+        ),
+      },
+      {
+        path: '*',
+        element: <p>離開開單頁</p>,
+      },
+    ],
+    {
+      initialEntries: [
+        `/projects/${pid}/sheets/new${from ? `?from=${from}` : ''}`,
+      ],
+    },
+  )
+  render(<RouterProvider router={router} />)
+  if (permission && !closed)
+    await screen.findByLabelText('分項名稱', { exact: false })
+  return { user: userEvent.setup(), router }
+}
+
+async function fill(
+  user: ReturnType<typeof userEvent.setup>,
+  dispatch = true,
+) {
+  await user.type(
+    screen.getByLabelText('分項名稱', { exact: false }),
+    'DEMO 開單',
+  )
+  if (dispatch) {
+    const person = controls.world().people.find((p) => p.role !== 'viewer')!
+    await user.selectOptions(screen.getByLabelText('派給'), person.id)
+  }
+}
+
+function calls() {
+  return controls.calls.filter((c) => c.id === 'sheets.create_batch')
+}
+
+/** 用可控制的回應閘門重現等待期間繼續編輯，不依靠計時猜測。 */
+function pauseEndpoint(target: EndpointId) {
+  let release!: () => void
+  let entered!: () => void
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const called = new Promise<void>((resolve) => {
+    entered = resolve
+  })
+  const transport = currentSheetsTransport()
+  setSheetsTransport((async (id, args) => {
+    if (id === target) {
+      entered()
+      await waiting
+    }
+    return transport(id, args)
+  }) as Transport)
+  return { release, called }
+}
+
+describe('單張開單（AC20～AC31、AC94）', () => {
+  it('依最近使用自動選檢查表與預設系統，直接派出且同頁顯示結果', async () => {
+    const { user, router } = await open()
+    const recent = controls.calls.find((c) => c.id === 'checklists.list')!
+    expect(recent.args.query).toMatchObject({
+      sort: 'RECENT',
+      is_active: true,
+    })
+    expect(
+      document.querySelector('input[name="checklist"]:checked'),
+    ).not.toBeNull()
+    expect(screen.getByLabelText('系統', { exact: false })).not.toHaveValue('')
+    await fill(user)
+    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    expect(
+      await screen.findByRole('region', { name: '開單結果' }),
+    ).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(calls()).toHaveLength(1)
+    expect(calls()[0].args.idempotencyKey).toBeTruthy()
+    expect(router.state.location.pathname).toBe(`/projects/${pid}/sheets/new`)
+    expect(
+      screen.getByRole('link', { name: 'DEMO 開單｜無位置' }),
+    ).toBeVisible()
+  })
+
+  it('草稿不用指派人，稍後再指派時派出停用', async () => {
+    const { user } = await open()
+    await fill(user, false)
+    await user.click(screen.getByLabelText('稍後再指派（存成草稿）'))
+    expect(screen.getByRole('button', { name: '建立並派出' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: '先存草稿' }))
+    expect(await screen.findByText(/已存成草稿/)).toBeVisible()
+    expect(calls()[0].args.body).toMatchObject({ mode: 'DRAFT' })
+  })
+
+  it('施工位置必填，兩個位置各建立一張，WHOLE 可選', async () => {
+    const { user } = await open()
+    await user.click(screen.getByRole('button', { name: '施工' }))
+    await fill(user)
+    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    expect(await screen.findByText('施工查驗至少要選一個位置。')).toBeVisible()
+    expect(document.getElementById('open-locations')).toHaveFocus()
+    expect(calls()).toHaveLength(0)
+    const zones = controls
+      .world()
+      .zones.filter((z) => z.is_active)
+      .slice(0, 2)
+    for (const zone of zones)
+      await user.click(screen.getByLabelText(zone.name, { exact: true }))
+    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    expect(await screen.findByText(/已建立並派出 2 張/)).toBeVisible()
+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+  })
+
+  it('測試單可無位置，只送測試專用資料', async () => {
+    const { user } = await open()
+    await user.click(screen.getByRole('button', { name: '測試' }))
+    await fill(user, false)
+    await user.type(screen.getByLabelText('介質'), 'DEMO 介質')
+    await user.type(screen.getByLabelText('測試壓力'), '10 bar')
+    await user.click(screen.getByRole('button', { name: '先存草稿' }))
+    await screen.findByRole('region', { name: '開單結果' })
+    expect(calls()[0].args.body).toMatchObject({
+      mode: 'DRAFT',
+      rows: [
+        {
+          inspection_type: 'TEST',
+          medium: 'DEMO 介質',
+          test_pressure: '10 bar',
+          arrival_date: null,
+          delivery_no: null,
+          locations: [{ zone_id: null }],
+        },
+      ],
+    })
+  })
+
+  it('伺服器欄位錯誤保留輸入並聚焦；同內容重試沿用冪等鍵', async () => {
+    const { user } = await open()
+    await fill(user)
+    controls.failNext('sheets.create_batch', {
+      status: 422,
+      code: 'request.validation_failed',
+      fields: [{ path: '/rows/0/name', code: 'field.invalid' }],
+    })
+    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    const input = screen.getByLabelText('分項名稱', { exact: false })
+    await waitFor(() => expect(input).toHaveFocus())
+    expect(input).toHaveValue('DEMO 開單')
+    expect(screen.getByText(/你填的內容還在/)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    await screen.findByRole('region', { name: '開單結果' })
+    expect(calls()).toHaveLength(2)
+    expect(calls()[1].args.idempotencyKey).toBe(calls()[0].args.idempotencyKey)
+  })
+
+  it('成功回應遺失後重試回放同一組結果，不重複建單', async () => {
+    const mock = createMockSheets({ role: 'engineer' })
+    controls = mock.controls
+    let lost = false
+    restore()
+    restore = setSheetsTransport((async (id, args) => {
+      const result = await mock.transport(id, args)
+      if (id === 'sheets.create_batch' && !lost) {
+        lost = true
+        throw new SheetsApiError(503)
+      }
+      return result
+    }) as Transport)
+    const { user } = await open()
+    await fill(user)
+    const before = controls.world().sheets.length
+    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    await screen.findByText(/你填的內容還在/)
+    expect(controls.world().sheets.length).toBe(before + 1)
+    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    await screen.findByRole('region', { name: '開單結果' })
+    expect(controls.world().sheets.length).toBe(before + 1)
+  })
+
+  it('修改失敗內容後改用新鍵', async () => {
+    const { user } = await open()
+    await fill(user)
+    controls.failNext('sheets.create_batch', { status: 503 })
+    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    await screen.findByText(/你填的內容還在/)
+    await user.type(
+      screen.getByLabelText('分項名稱', { exact: false }),
+      ' 更正',
+    )
+    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    await screen.findByRole('region', { name: '開單結果' })
+    expect(calls()[1].args.idempotencyKey).not.toBe(
+      calls()[0].args.idempotencyKey,
+    )
+  })
+
+  it('同名提醒不擋單', async () => {
+    const { user } = await open()
+    const source =
+      controls
+        .world()
+        .sheets.find(
+          (s) => ['PENDING', 'IN_PROGRESS'].includes(s.status) && !s.zone,
+        ) ?? controls.world().sheets.find((s) => s.status === 'PENDING')!
+    await user.type(
+      screen.getByLabelText('分項名稱', { exact: false }),
+      source.name,
+    )
+    if (source.zone)
+      await user.click(
+        screen.getByLabelText(source.zone.name, { exact: true }),
+      )
+    expect(await screen.findByText(/同名同位置的單還沒做完/)).toBeVisible()
+    await user.selectOptions(
+      screen.getByLabelText('派給'),
+      source.assignee!.id,
+    )
+    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    expect(
+      await screen.findByRole('region', { name: '開單結果' }),
+    ).toBeVisible()
+  })
+
+  it('新增位置不離頁並自動選上，保留分項名稱', async () => {
+    const { user, router } = await open()
+    await fill(user, false)
+    await user.click(screen.getByRole('button', { name: '新增位置' }))
+    const dialog = screen.getByRole('dialog', { name: '新增位置' })
+    await user.type(within(dialog).getByLabelText(/位置名稱/), 'DEMO 新位置')
+    await user.click(within(dialog).getByRole('button', { name: '新增位置' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText('DEMO 新位置')).toBeChecked(),
+    )
+    expect(screen.getByLabelText('分項名稱', { exact: false })).toHaveValue(
+      'DEMO 開單',
+    )
+    expect(router.state.location.pathname).toBe(`/projects/${pid}/sheets/new`)
+  })
+
+  it('就地挑範本後選好新增檢查表', async () => {
+    const { user } = await open()
+    await user.click(
+      screen.getByRole('button', { name: '從檢查表範本挑一份' }),
+    )
+    const dialog = screen.getByRole('dialog')
+    const options = await within(dialog).findAllByRole('radio')
+    await user.click(options[0])
+    await user.click(
+      within(dialog).getByRole('button', { name: '加入並選用' }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    const apply = controls.calls.find(
+      (c) => c.id === 'checklists.apply_template',
+    )
+    expect(apply).toBeDefined()
+    expect(
+      document.querySelector('input[name="checklist"]:checked'),
+    ).not.toBeNull()
+  })
+
+  it('套用範本等待期間後填的名稱仍保留', async () => {
+    const { user } = await open()
+    const gate = pauseEndpoint('checklists.apply_template')
+    await user.click(
+      screen.getByRole('button', { name: '從檢查表範本挑一份' }),
+    )
+    const dialog = screen.getByRole('dialog')
+    await user.click((await within(dialog).findAllByRole('radio'))[0])
+    await user.click(
+      within(dialog).getByRole('button', { name: '加入並選用' }),
+    )
+    await gate.called
+    await user.type(
+      screen.getByLabelText('分項名稱', { exact: false }),
+      'DEMO 等待時填入',
+    )
+    await act(async () => gate.release())
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    expect(screen.getByLabelText('分項名稱', { exact: false })).toHaveValue(
+      'DEMO 等待時填入',
+    )
+  })
+
+  it('範本已新增但重讀失敗，重試只讀清單、不再次新增', async () => {
+    const { user } = await open()
+    await user.click(
+      screen.getByRole('button', { name: '從檢查表範本挑一份' }),
+    )
+    const dialog = screen.getByRole('dialog')
+    await user.click((await within(dialog).findAllByRole('radio'))[0])
+    controls.failNext('checklists.list', { status: 503 })
+    await user.click(
+      within(dialog).getByRole('button', { name: '加入並選用' }),
+    )
+    await screen.findByText(/檢查表已加入，清單暫時無法載入/)
+    await user.click(screen.getByRole('button', { name: '重新載入並選用' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    expect(
+      controls.calls.filter((c) => c.id === 'checklists.apply_template'),
+    ).toHaveLength(1)
+  })
+
+  it('新增位置等待期間新勾的另一個位置仍保留', async () => {
+    const { user } = await open()
+    const gate = pauseEndpoint('zones.create')
+    await user.click(screen.getByRole('button', { name: '新增位置' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(
+      within(dialog).getByLabelText(/位置名稱/),
+      'DEMO 非同步位置',
+    )
+    await user.click(within(dialog).getByRole('button', { name: '新增位置' }))
+    await gate.called
+    const existing = controls.world().zones.find((zone) => zone.is_active)!
+    await user.click(screen.getByLabelText(existing.name, { exact: true }))
+    await act(async () => gate.release())
+    await waitFor(() =>
+      expect(screen.getByLabelText('DEMO 非同步位置')).toBeChecked(),
+    )
+    expect(screen.getByLabelText(existing.name, { exact: true })).toBeChecked()
+  })
+
+  it('復原等待期間鎖住取消、重開與返回操作', async () => {
+    const { user } = await open()
+    await fill(user)
+    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    await screen.findByRole('region', { name: '開單結果' })
+    const gate = pauseEndpoint('sheets.undo_batch')
+    await user.click(screen.getByRole('button', { name: '復原這批' }))
+    await user.click(screen.getByRole('button', { name: '確認復原' }))
+    await gate.called
+    expect(screen.getByRole('button', { name: '取消' })).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: '再開一張同樣的' }),
+    ).toBeDisabled()
+    expect(screen.getByRole('link', { name: '回查驗單清單' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await act(async () => gate.release())
+    await screen.findByText('已復原這批，沒有留下查驗單。')
+  })
+
+  it('復原必須確認，取消不刪；確認後刪掉整批', async () => {
+    const { user } = await open()
+    await fill(user)
+    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    await screen.findByRole('region', { name: '開單結果' })
+    await user.click(screen.getByRole('button', { name: '復原這批' }))
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    expect(controls.calls.some((c) => c.id === 'sheets.undo_batch')).toBe(
+      false,
+    )
+    await user.click(screen.getByRole('button', { name: '復原這批' }))
+    await user.click(screen.getByRole('button', { name: '確認復原' }))
+    expect(
+      await screen.findByText('已復原這批，沒有留下查驗單。'),
+    ).toBeVisible()
+  })
+
+  it('復原受阻顯示原因並隱藏入口，保持結果清單', async () => {
+    const { user } = await open()
+    await fill(user)
+    await user.click(screen.getByRole('button', { name: '建立並派出' }))
+    await screen.findByRole('region', { name: '開單結果' })
+    controls.failNext('sheets.undo_batch', {
+      status: 409,
+      code: 'inspection_task.undo_blocked',
+      details: { blocked: [{ reason: 'HAS_RECORD' }] },
+    })
+    await user.click(screen.getByRole('button', { name: '復原這批' }))
+    await user.click(screen.getByRole('button', { name: '確認復原' }))
+    expect(await screen.findByText(/沒有復原任何一張/)).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: '復原這批' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'DEMO 開單｜無位置' }),
+    ).toBeVisible()
+  })
+
+  it('照這張再開只帶基本資料，不帶指派或結果', async () => {
+    const source = controls
+      .world()
+      .sheets.find((s) => s.status === 'COMPLETED')!
+    const { user } = await open(source.id)
+    expect(screen.getByLabelText('分項名稱', { exact: false })).toHaveValue(
+      source.name,
+    )
+    expect(screen.getByLabelText('派給')).toHaveValue('')
+    await user.click(screen.getByRole('button', { name: '先存草稿' }))
+    await screen.findByRole('region', { name: '開單結果' })
+    expect(calls()[0].args.body).toMatchObject({
+      rows: [{ from_task_id: source.id }],
+    })
+    const created = controls.world().sheets.at(-1)!
+    expect(created.assignee).toBeNull()
+    expect(controls.world().results.get(created.id) ?? []).toEqual([])
+  })
+
+  it('照無位置的進料單再開，保留數量；新增位置只產生一個位置', async () => {
+    const source = controls
+      .world()
+      .sheets.find((sheet) => sheet.inspection_type === 'INTAKE')!
+    source.zone = null
+    source.intake = {
+      arrival_date: null,
+      delivery_no: 'DEMO-001',
+      storage_location: null,
+      received_qty: '12',
+      received_qty_unit: '組',
+    }
+    const { user } = await open(source.id)
+    expect(screen.getByLabelText('數量（無位置）')).toHaveValue('12')
+    await user.click(screen.getByRole('button', { name: '新增位置' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText(/位置名稱/), 'DEMO 接續位置')
+    await user.click(within(dialog).getByRole('button', { name: '新增位置' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText('DEMO 接續位置')).toBeChecked(),
+    )
+    await user.click(screen.getByRole('button', { name: '先存草稿' }))
+    await screen.findByRole('region', { name: '開單結果' })
+    const body = calls()[0].args.body as { rows: { locations: unknown[] }[] }
+    expect(body.rows[0].locations).toHaveLength(1)
+    expect(body.rows[0].locations[0]).toMatchObject({ received_qty: '12' })
+  })
+
+  it('無權限或結案專案不載入開單資料', async () => {
+    await open(undefined, false)
+    expect(screen.getByText(/目前無法開單/)).toBeVisible()
+    expect(controls.calls).toHaveLength(0)
+  })
+
+  it('結案專案禁止開單', async () => {
+    await open(undefined, true, true)
+    expect(screen.getByText(/目前無法開單/)).toBeVisible()
+    expect(controls.calls).toHaveLength(0)
+  })
+
+  it('取消離開先提示，繼續編輯不丟輸入', async () => {
+    const { user } = await open()
+    await fill(user, false)
+    await user.click(screen.getByRole('link', { name: '取消' }))
+    expect(await screen.findByText('有尚未儲存的變更')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '繼續編輯' }))
+    expect(screen.getByLabelText('分項名稱', { exact: false })).toHaveValue(
+      'DEMO 開單',
+    )
+  })
+})

@@ -31,7 +31,6 @@ import {
   canAccessRoute,
   nestedRoutePath,
   routeForPath,
-  PLANNED_ROUTES,
   ROUTES,
 } from '../routes'
 import RequireValidRouteIds from '../RequireValidRouteIds'
@@ -50,6 +49,8 @@ import { listMyProjects } from './projects/api'
 import MyProjectsPage from './projects/MyProjectsPage'
 import TemporaryPassword from './TemporaryPassword'
 import { TemplateTabs } from './templates/TemplateTabs'
+
+const OpenSheetPage = lazy(() => import('./sheets/open/OpenSheetPage'))
 
 const PlanningPage = lazy(() => import('./planning/PlanningPage'))
 const AuditLogPage = lazy(() => import('./audit-log/AuditLogPage'))
@@ -87,6 +88,7 @@ const PROJECT_PAGE_ROUTES = [
   ROUTES.projectTaskNew,
   ROUTES.projectTask,
   ROUTES.projectTaskEdit,
+  ROUTES.projectSheetNew,
   ROUTES.projectProgress,
   ROUTES.projectReports,
   ROUTES.projectProgressTask,
@@ -313,11 +315,18 @@ const PROJECT_ROUTES = (
       element={<ProjectSectionPage section="reports" />}
       path={nestedRoutePath(ROUTES.projectReports, ROUTES.adminShell)}
     />
-    {/* 開單頁（T24）掛上前，`/sheets/new` 不能落到 `/sheets/:sheetId` 的單頁詳情
-        去向後端要一張叫 new 的單；先顯示找不到頁面。T24 掛頁時換掉這一條。 */}
+    {/* 靜態開單入口先於單頁識別字；寫入權限與專案狀態由頁面覆核。 */}
     <Route
-      element={<RouteNotFound />}
-      path={nestedRoutePath(PLANNED_ROUTES.projectSheetNew, ROUTES.adminShell)}
+      element={
+        <ProjectSectionPage section="sheets">
+          {(permissions) => (
+            <AdminRouteSuspense>
+              <OpenSheetPage viewerPermissions={permissions} />
+            </AdminRouteSuspense>
+          )}
+        </ProjectSectionPage>
+      }
+      path={nestedRoutePath(ROUTES.projectSheetNew, ROUTES.adminShell)}
     />
     <Route
       element={<ProjectSectionPage section="sheets" />}
