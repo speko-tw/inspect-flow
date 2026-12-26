@@ -42,6 +42,15 @@
       "deficiency": {
         "total": 0,
         "open": 0
+      },
+      "suggested_assignee": {
+        "name_zh": "王小明",
+        "is_me": false,
+        "is_active": false
+      },
+      "started_by": {
+        "name_zh": "DEMO 開始者",
+        "is_me": true
       }
     },
     {
@@ -80,7 +89,13 @@
       "deficiency": {
         "total": 0,
         "open": 0
-      }
+      },
+      "suggested_assignee": {
+        "name_zh": "王小明",
+        "is_me": false,
+        "is_active": false
+      },
+      "started_by": null
     }
   ],
   "next_cursor": null,

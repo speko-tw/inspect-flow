@@ -210,7 +210,6 @@ const DETAIL_ONLY = [
   'points',
   'actual_inspector',
   'proxy_entry',
-  'started_by_user',
   'completed_by_user',
   'last_photo',
 ] as const

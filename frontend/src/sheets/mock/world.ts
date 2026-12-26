@@ -31,6 +31,7 @@ export interface Person {
   id: string
   name_zh: string
   role: SheetRole
+  is_active?: boolean
 }
 
 export type ZoneRecord = Omit<ZoneItem, 'sheet_count'>
@@ -39,6 +40,31 @@ export type ChecklistRecord = Omit<
   ChecklistOut,
   'used_sheet_count' | 'open_sheet_count' | 'last_used_at' | 'last_system'
 > & { points: ChecklistPointOut[] }
+
+/** 複製範本內容並重建識別，數值標準同步指向複製後的實測欄。 */
+export function copyChecklistPoints(
+  world: World,
+  points: ChecklistPointOut[],
+): ChecklistPointOut[] {
+  return points.map((source) => {
+    const point = structuredClone(source)
+    point.id = nextId(world, 'point')
+    const ids = new Map<string, string>()
+    point.measurement_fields.forEach((field) => {
+      const id = nextId(world, 'field')
+      ids.set(field.id, id)
+      field.id = id
+    })
+    if (point.numeric_standard?.measurement_field_id) {
+      point.numeric_standard.measurement_field_id =
+        ids.get(point.numeric_standard.measurement_field_id) ?? null
+    }
+    point.evidence_requirements.forEach((evidence) => {
+      evidence.id = nextId(world, 'evidence')
+    })
+    return point
+  })
+}
 
 export interface IdempotentRecord {
   fingerprint: string
@@ -53,6 +79,7 @@ export interface World {
     code: string
     name: string
     lifecycle: 'ACTIVE' | 'CLOSED' | 'ARCHIVED'
+    lifecycle_revision?: number
   }
   people: Person[]
   zones: ZoneRecord[]
@@ -671,7 +698,7 @@ export function buildWorld(options: WorldOptions = {}): World {
       name: '示範廠機電工程',
       lifecycle: 'ACTIVE',
     },
-    people: PEOPLE.map((person) => ({ ...person })),
+    people: PEOPLE.map((person) => ({ ...person, is_active: true })),
     zones: [],
     batches: [],
     checklists: [],
@@ -770,6 +797,17 @@ export function buildWorld(options: WorldOptions = {}): World {
       point_count: 2,
     },
   ]
+  world.templates.forEach((template, index) => {
+    const source = world.checklists[index]
+    template.instruction = source.instruction || 'DEMO：依各項指引查核。'
+    template.inspection_points = copyChecklistPoints(
+      world,
+      Array.from({ length: template.point_count }, (_, i) => ({
+        ...source.points[i % source.points.length],
+        sequence: i + 1,
+      })),
+    )
+  })
   seedSheets(world, scenario === 'large' ? 130 : 60, options)
   return world
 }
