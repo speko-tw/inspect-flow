@@ -13,7 +13,6 @@ from app.api.errors import APIError, ErrorCode
 from app.api.time_format import format_utc
 from app.api.v1.inspection_planning_common import _call, _zone
 from app.models import (
-    InspectionPlan,
     InspectionTask,
     Project,
     ProjectZone,
@@ -27,7 +26,7 @@ from app.models import (
     User,
 )
 from app.services.batch_load import load_by_id, load_grouped
-from app.services.inspection_planning import (
+from app.services.inspection_planning_task_queries import (
     get_inspection_task,
 )
 from app.services.task_inspector import resolve_task_inspector
@@ -71,14 +70,13 @@ def _task_summaries(
             if user_id is not None
         ],
     )
-    plans = load_by_id(db, InspectionPlan, [task.plan_id for task in tasks])
     zones = load_by_id(
         db,
         ProjectZone,
         [task.zone_id for task in tasks if task.zone_id is not None],
     )
     from app.services.completion_validation import defect_counts
-    from app.services.result_follow_ups import follow_up_counts
+    from app.services.result_deficiency_core import follow_up_counts
 
     defects = defect_counts(db, [task.id for task in tasks])
     improved = follow_up_counts(db, [task.id for task in tasks])
@@ -100,18 +98,11 @@ def _task_summaries(
                 }
             )
         assignee = users_by_id.get(task.assignee_id)
-        plan = plans[task.plan_id]
         zone = zones.get(task.zone_id)
         result.append(
             {
                 "id": task.id,
                 "project_id": task.project_id,
-                "plan_id": task.plan_id,
-                "plan": {
-                    "id": plan.id,
-                    "name": plan.name,
-                    "archived": plan.is_archived,
-                },
                 "item_summary": {
                     "first_title": (
                         details[0]["current_snapshot"]["title"]
@@ -177,7 +168,6 @@ def _field_task_summary(
     project = db.get(Project, task.project_id)
     assignee = db.get(User, task.assignee_id) if task.assignee_id else None
     # IP-R12：清單已排除封存計畫；詳情需讀封存狀態以中性呈現歷史任務。
-    plan = db.get(InspectionPlan, task.plan_id) if detail else None
     result: dict[str, Any] = {
         "id": task.id,
         "project_id": task.project_id,
@@ -185,7 +175,6 @@ def _field_task_summary(
         "project_lifecycle_state": (
             project.lifecycle_state if project else "ACTIVE"
         ),
-        "plan_archived": bool(plan and plan.is_archived),
         "name": task.name,
         "status": task.status,
         "dispatched_at": (
@@ -465,14 +454,10 @@ def _impact_summaries(
         if tasks
         else set()
     )
-    plans = load_by_id(db, InspectionPlan, [task.plan_id for task in tasks])
     summaries = _task_summaries(db, tasks)
     for task, summary in zip(tasks, summaries, strict=True):
-        plan = plans.get(task.plan_id)
         summary.update(
             {
-                "plan_name": plan.name if plan else None,
-                "plan_archived": bool(plan and plan.is_archived),
                 "has_result": task.id in with_photos | with_results,
             }
         )

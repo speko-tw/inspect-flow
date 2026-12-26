@@ -18,8 +18,15 @@ from app.services.permissions import (
 class PlanningError(ValueError):
     """表示規劃操作違反權限或領域規則，供 API 轉成穩定錯誤碼。"""
 
-    def __init__(self, code: str, message: str | None = None) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str | None = None,
+        *,
+        fields: list[dict[str, str]] | None = None,
+    ) -> None:
         self.code = code
+        self.fields = fields
         super().__init__(message or code)
 
 

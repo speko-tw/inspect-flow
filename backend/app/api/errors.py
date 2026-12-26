@@ -81,6 +81,10 @@ class ErrorCode(DescribedStrEnum):
         "report.document_number_conflict",
         "A reserved report document number already exists in this project.",
     )
+    SERVER_BUSY = (
+        "server.busy",
+        "The server is busy. Please retry the request.",
+    )
     SERVER_INTERNAL_ERROR = (
         "server.internal_error",
         "An unexpected server error occurred.",
@@ -393,18 +397,6 @@ class ErrorCode(DescribedStrEnum):
         "creator_role.invalid",
         "The creator role is invalid.",
     )
-    INSPECTION_PLAN_NOT_FOUND = (
-        "inspection_plan.not_found",
-        "The inspection plan was not found.",
-    )
-    INSPECTION_PLAN_INVALID_NAME = (
-        "inspection_plan.invalid_name",
-        "The inspection plan name is invalid.",
-    )
-    INSPECTION_PLAN_ARCHIVED = (
-        "inspection_plan.archived",
-        "The inspection plan is archived.",
-    )
     EVIDENCE_FILE_TOO_LARGE = (
         "evidence.file_too_large",
         "The evidence image exceeds the configured size limit.",
@@ -452,6 +444,50 @@ class ErrorCode(DescribedStrEnum):
     INSPECTION_TASK_NOT_FOUND = (
         "inspection_task.not_found",
         "The inspection task was not found.",
+    )
+    INSPECTION_TASK_BATCH_TOO_LARGE = (
+        "inspection_task.batch_too_large",
+        "The sheet request violates the opening rules.",
+    )
+    INSPECTION_TASK_IDEMPOTENCY_CONFLICT = (
+        "inspection_task.idempotency_conflict",
+        "The sheet request violates the opening rules.",
+    )
+    INSPECTION_TASK_OPEN_REQUEST_UNDONE = (
+        "inspection_task.open_request_undone",
+        "The sheet request violates the opening rules.",
+    )
+    INSPECTION_TASK_INVALID_PROJECT_ITEM = (
+        "inspection_task.invalid_project_item",
+        "The sheet request violates the opening rules.",
+    )
+    INSPECTION_TASK_INVALID_BATCH = (
+        "inspection_task.invalid_batch",
+        "The sheet request violates the opening rules.",
+    )
+    INSPECTION_TASK_QTY_INVALID = (
+        "inspection_task.qty_invalid",
+        "The sheet request violates the opening rules.",
+    )
+    INSPECTION_TASK_FIELD_NOT_ALLOWED = (
+        "inspection_task.field_not_allowed",
+        "The sheet request violates the opening rules.",
+    )
+    INSPECTION_TASK_ZONE_REQUIRED = (
+        "inspection_task.zone_required",
+        "The sheet request violates the opening rules.",
+    )
+    DEFICIENCY_IDEMPOTENCY_CONFLICT = (
+        "deficiency.idempotency_conflict",
+        "The deficiency follow-up request is invalid.",
+    )
+    DEFICIENCY_PHOTO_REQUIRED = (
+        "deficiency.photo_required",
+        "The deficiency follow-up request is invalid.",
+    )
+    DEFICIENCY_METHOD_NOT_ALLOWED = (
+        "deficiency.method_not_allowed",
+        "The deficiency follow-up request is invalid.",
     )
     INSPECTION_TASK_INVALID_TRANSITION = (
         "inspection_task.invalid_transition",
