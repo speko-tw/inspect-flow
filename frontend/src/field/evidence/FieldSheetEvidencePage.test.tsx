@@ -1,10 +1,25 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Link, MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fieldApi, setSheetsTransport } from '../../sheets'
 import { createMockSheets } from '../../sheets/mock'
 import FieldSheetEvidencePage from './FieldSheetEvidencePage'
 
+vi.mock('../../auth/useCurrentUser', async () => {
+  const { currentUserFixture } = await import('../../testing/contractFixtures')
+  return {
+    useCurrentUser: () => ({
+      user: currentUserFixture({
+        has_field_access: true,
+        has_office_access: true,
+      }),
+    }),
+  }
+})
+vi.mock('../../layout/AppHeader', () => ({
+  default: () => <header>InspectFlow</header>,
+  memberNavItems: () => [],
+}))
 vi.mock('../api', () => ({
   fetchFieldWorkflowPermissions: vi.fn(async () => ({
     viewer_permission_codes: ['inspection_task.correct', 'evidence.manage'],
@@ -38,12 +53,17 @@ describe('現場查驗單照片路由', () => {
     expect(
       await screen.findByRole('heading', { name: sheet.name }),
     ).toBeVisible()
+    expect(
+      await screen.findByRole('link', {
+        name: '內業照片編修與原圖對照',
+      }),
+    ).toHaveAttribute('href', `/sheets/${sheet.id}/photos?office=1`)
     expect(screen.getByRole('tab', { name: '照片' })).toHaveAttribute(
       'aria-selected',
       'true',
     )
-    fireEvent.click(screen.getByRole('tab', { name: '項目' }))
-    expect(screen.getByRole('region', { name: '項目' })).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: /^項目/ }))
+    expect(screen.getByRole('region', { name: /^項目/ })).toBeVisible()
     fireEvent.click(screen.getByRole('tab', { name: '紀錄' }))
     expect(await screen.findByText('還沒有操作紀錄。')).toBeVisible()
     expect(
@@ -97,6 +117,7 @@ describe('現場查驗單照片路由', () => {
     fireEvent.click(screen.getByText('換另一張單'))
     expect(screen.queryByRole('heading', { name: sheet.name })).toBeNull()
     expect(screen.getByText('正在讀取查驗單…')).toBeVisible()
+    await waitFor(() => expect(fieldApi.get).toHaveBeenCalledWith('sheet-b'))
     fail(new Error('not found'))
     expect(
       await screen.findByText('無法讀取查驗單，請重新載入。'),

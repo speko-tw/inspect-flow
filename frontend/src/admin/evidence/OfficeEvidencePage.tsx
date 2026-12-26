@@ -39,7 +39,9 @@ type TaskItem = {
 
 type Props = {
   projectId: string
-  planId: string
+  planId?: string
+  /** 新單沒有計畫層；由掛載頁提供返回路徑。 */
+  backPath?: string
   taskId: string
   taskName: string
   items: TaskItem[]
@@ -104,6 +106,7 @@ function mutationMessage(error: unknown): string {
 export function OfficeEvidencePage({
   projectId,
   planId,
+  backPath,
   taskId,
   taskName,
   items,
@@ -423,7 +426,12 @@ export function OfficeEvidencePage({
   }
 
   function backToTask() {
-    return `/projects/${projectId}/sheets/planning/${planId}/tasks/${taskId}`
+    return (
+      backPath ??
+      (planId
+        ? `/projects/${projectId}/sheets/planning/${planId}/tasks/${taskId}`
+        : `/projects/${projectId}/sheets/${taskId}`)
+    )
   }
 
   if (editing) {
@@ -530,9 +538,9 @@ export function OfficeEvidencePage({
   return (
     <div className="office-evidence" data-project-id={projectId}>
       <Link className="btn" to={backToTask()}>
-        返回任務詳情
+        {backPath ? '返回現場照片' : '返回任務詳情'}
       </Link>
-      {canEdit && (
+      {canEdit && !backPath && (
         <Link className="btn" to={`/sheets/${taskId}/photos`}>
           查看現場照片與更正
         </Link>

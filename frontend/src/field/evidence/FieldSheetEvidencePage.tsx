@@ -1,9 +1,32 @@
-import { useEffect, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
-import { Button, Card, PageTabs } from '../../components'
-import { fieldApi, sheetsApi } from '../../sheets'
-import type { FieldSheetDetail, SheetEvent } from '../../sheets'
+import AppHeader, { memberNavItems } from '../../layout/AppHeader'
+import { useCurrentUser } from '../../auth/useCurrentUser'
+import {
+  formatInspectionStandard,
+  NUMERIC_CONDITIONS,
+} from '../../ui/inspectionStandard'
+import type { NumericCondition } from '../../ui/inspectionStandard'
+import {
+  Button,
+  Card,
+  PageTabs,
+  StatusSentences,
+  BottomBar,
+} from '../../components'
+import {
+  fieldApi,
+  sheetsApi,
+  installSheetsMockFromEnv,
+  sheetsMockControls,
+} from '../../sheets'
+import type {
+  FieldSheetDetail,
+  SheetEvent,
+  SheetDetail,
+  SheetPoint,
+} from '../../sheets'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { PhotoThumb } from './PhotoThumb'
 import { photoImageUrl } from './evidenceApi'
@@ -13,16 +36,35 @@ import EvidenceSection from './EvidenceSection'
 import type { FieldPhoto } from './types'
 import { SheetPointCorrection } from './SheetPointCorrection'
 import { SheetPhotoReplacement } from './SheetPhotoReplacement'
+import { SheetOfficePhotos } from './SheetOfficePhotos'
 import './sheet-detail.css'
+
+// 【暫存程式】T4 接好全站 mock 啟動後由 T40 移除此局部初始化。
+// 單次安裝且保留既有控制面板，換單、更正後重讀不重設記憶體資料。
+const sheetsReady = sheetsMockControls()
+  ? Promise.resolve()
+  : installSheetsMockFromEnv()
 
 /** T33：照片專頁與單頁分頁；T31 保有單頁主檔的責任。 */
 export default function FieldSheetEvidencePage() {
   const { id = '' } = useParams()
-  return <SheetEvidenceContent key={id} id={id} />
+  const { user } = useCurrentUser()
+  return (
+    <>
+      <AppHeader
+        user={user}
+        navItems={memberNavItems(user)}
+        navLabel={user.is_admin ? '管理功能' : '我的功能'}
+      />
+      <SheetEvidenceContent key={id} id={id} />
+    </>
+  )
 }
 
 /** 換單必須卸載草稿與權限，避免新識別碼搭配上一張單的資料寫入。 */
 function SheetEvidenceContent({ id }: { id: string }) {
+  const navigate = useNavigate()
+  const [filling, setFilling] = useState(false)
   const [query, setQuery] = useSearchParams()
   const tab =
     query.get('tab') === 'items'
@@ -31,8 +73,14 @@ function SheetEvidenceContent({ id }: { id: string }) {
         ? 'log'
         : 'photos'
   const [sheet, setSheet] = useState<FieldSheetDetail | null>(null)
+  const [metadata, setMetadata] = useState<SheetDetail | null>(null)
+  const [metadataError, setMetadataError] = useState(false)
   const [error, setError] = useState('')
   const [codes, setCodes] = useState<string[]>([])
+  const [photoCount, setPhotoCount] = useState<number | null>(null)
+  const updatePhotos = useCallback((photos: FieldPhoto[]) => {
+    setPhotoCount(photos.length)
+  }, [])
   const [detail, setDetail] = useState<FieldPhoto | null>(null)
   const [events, setEvents] = useState<SheetEvent[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
@@ -46,11 +94,19 @@ function SheetEvidenceContent({ id }: { id: string }) {
 
   useEffect(() => {
     let active = true
-    fieldApi
-      .get(id)
+    sheetsReady
+      .then(() => fieldApi.get(id))
       .then(async (value) => {
         if (!active) return
         setSheet(value)
+        void sheetsApi
+          .get(id)
+          .then((detail) => {
+            if (active) setMetadata(detail)
+          })
+          .catch(() => {
+            if (active) setMetadataError(true)
+          })
         const permissions = await fetchFieldWorkflowPermissions(
           value.project_id,
         )
@@ -117,37 +173,138 @@ function SheetEvidenceContent({ id }: { id: string }) {
     codes.includes('inspection_task.correct')
   const current = sheet.points.find((point) => point.point_id === editing)
   const base = `/sheets/${encodeURIComponent(id)}`
+  const canFill =
+    !readonly &&
+    (sheet.allowed_actions.includes('fill') ||
+      sheet.allowed_actions.includes('start'))
+  const firstIncomplete = sheet.points.find(
+    (point) =>
+      !point.result ||
+      point.needs_refill ||
+      (point.result.outcome !== 'NA' && point.photo_count < point.min_photos),
+  )
+  async function startFilling() {
+    if (filling || !sheet) return
+    setFilling(true)
+    try {
+      if (sheet.allowed_actions.includes('start')) await sheetsApi.start(id)
+      navigate(
+        firstIncomplete
+          ? `${base}/fill/${firstIncomplete.point_id}`
+          : `${base}/review`,
+      )
+    } catch {
+      setError('無法開始填寫，請重新載入查驗單後再試。')
+      setFilling(false)
+    }
+  }
   const changed = () => {
     setEditing(null)
     setReplacement(null)
     setRefresh((value) => value + 1)
     setNotice('已儲存更正。')
   }
+  if (query.get('office') === '1')
+    return (
+      <main className="sheet-evidence-page">
+        <SheetOfficePhotos sheet={sheet} codes={codes} />
+      </main>
+    )
   return (
     <main className="sheet-evidence-page">
       <Link to="/sheets">返回我的查驗單</Link>
       <header>
         <h1>{sheet.name}</h1>
-        <p>
-          {sheet.project_name}／{sheet.zone?.name ?? '跨區／整棟'}
-        </p>
-        <p>
-          已填 {sheet.progress.complete_count}／{sheet.progress.point_count} 項
-        </p>
+        <p>{sheet.project_name}</p>
+
         {sheet.cancelled && (
           <Notice>
             這張單已作廢，不用填了（原因：{sheet.cancelled.reason}）。
           </Notice>
         )}
       </header>
+      <dl className="sheet-evidence-metadata">
+        {metadata && (
+          <>
+            <dt>檢查表</dt>
+            <dd>{metadata.checklist.title}</dd>
+          </>
+        )}
+        {metadata?.phase && (
+          <>
+            <dt>時機</dt>
+            <dd>
+              {
+                { BEFORE: '施工前', DURING: '施工中', AFTER: '施工後' }[
+                  metadata.phase
+                ]
+              }
+            </dd>
+          </>
+        )}
+        <dt>類型</dt>
+        <dd>
+          {
+            { INTAKE: '進料', BUILD: '施工', TEST: '試驗' }[
+              sheet.inspection_type
+            ]
+          }
+        </dd>
+        <dt>系統</dt>
+        <dd>{sheet.system.name}</dd>
+        <dt>位置</dt>
+        <dd>{sheet.zone?.name ?? '跨區／整棟'}</dd>
+        {sheet.location_text && (
+          <>
+            <dt>位置補充</dt>
+            <dd>{sheet.location_text}</dd>
+          </>
+        )}
+        <dt>派給</dt>
+        <dd>{sheet.assignee?.name_zh ?? '尚未指派'}</dd>
+        {sheet.due_date && (
+          <>
+            <dt>預定完成日</dt>
+            <dd>{sheet.due_date}</dd>
+          </>
+        )}
+        {sheet.inspection_date && (
+          <>
+            <dt>檢查日期</dt>
+            <dd>{sheet.inspection_date}</dd>
+          </>
+        )}
+      </dl>
+      {metadataError && (
+        <Notice variant="error">無法讀取檢查表與基本資料，請重新載入。</Notice>
+      )}
+      <StatusSentences
+        is={`${{ INTAKE: '進料', BUILD: '施工', TEST: '試驗' }[sheet.inspection_type]}查驗單`}
+        now={`已填 ${sheet.progress.complete_count}/${sheet.progress.point_count} 項${sheet.progress.fail_count ? `，${sheet.progress.fail_count} 項不符合` : ''}`}
+        next={
+          sheet.status === 'COMPLETED'
+            ? '已完成查驗。可以更正備註、實測值與照片說明。'
+            : sheet.status === 'CANCELLED'
+              ? '不用填了，需要時請工程師協助恢復。'
+              : '按下方按鈕開始或繼續填寫。'
+        }
+      />
       {notice && <Notice>{notice}</Notice>}
       {error && <Notice variant="error">{error}</Notice>}
       <PageTabs
         label="查驗單分頁"
         value={tab}
         tabs={[
-          { id: 'items', label: '項目', panelId: 'sheet-items' },
-          { id: 'photos', label: '照片', panelId: 'sheet-photos' },
+          {
+            id: 'items',
+            label: `項目（${sheet.points.length}）`,
+            panelId: 'sheet-items',
+          },
+          {
+            id: 'photos',
+            label: photoCount === null ? '照片' : `照片（${photoCount}）`,
+            panelId: 'sheet-photos',
+          },
           { id: 'log', label: '紀錄', panelId: 'sheet-log' },
         ]}
         onChange={(value) => {
@@ -169,13 +326,31 @@ function SheetEvidenceContent({ id }: { id: string }) {
                   {point.sequence}．{point.title}
                 </h2>
                 <p>
+                  標準：
+                  {pointStandard(point)}
+                </p>
+                <p>照片：{point.photo_count} 張</p>
+                <p>
                   {point.result
                     ? { PASS: '符合', FAIL: '不符合', NA: '不適用' }[
                         point.result.outcome
                       ]
                     : '未填'}
                 </p>
-                <p>{point.result?.comment || point.result?.na_reason}</p>
+                {point.result?.measurements.map((measurement) => (
+                  <p key={measurement.field_id}>
+                    {point.measurement_fields.find(
+                      (field) => field.field_id === measurement.field_id,
+                    )?.name ?? '實測值'}
+                    ：{measurement.value}
+                  </p>
+                ))}
+                {(point.result?.comment || point.result?.na_reason) && (
+                  <p>
+                    {point.result.outcome === 'NA' ? '不適用原因' : '備註'}：
+                    {point.result.comment || point.result.na_reason}
+                  </p>
+                )}
                 {canCorrect && point.result && (
                   <Button onClick={() => setEditing(point.point_id)}>
                     更正這一項
@@ -201,11 +376,12 @@ function SheetEvidenceContent({ id }: { id: string }) {
                 }}
                 projectReadonly={readonly}
                 onPhotoDetail={setDetail}
+                onPhotosChange={updatePhotos}
                 photoRefreshKey={refresh}
               />
             )}
             {codes.includes('evidence.manage') && (
-              <Link to={`/projects/${sheet.project_id}/sheets/${id}`}>
+              <Link to={`${base}/photos?office=1`}>
                 內業照片編修與原圖對照
               </Link>
             )}
@@ -240,7 +416,6 @@ function SheetEvidenceContent({ id }: { id: string }) {
           </>
         )}
       </section>
-      <Link to={base}>返回查驗單</Link>
       {current?.result && (
         <SheetPointCorrection
           sheetId={id}
@@ -248,6 +423,30 @@ function SheetEvidenceContent({ id }: { id: string }) {
           onCancel={() => setEditing(null)}
           onSaved={changed}
         />
+      )}
+      <section className="sheet-evidence-help">
+        <h2>弄錯了？</h2>
+        <p>
+          有疑問請聯絡專案工程師。已完成的單發現備註或照片說明寫錯，可在項目旁按「更正這一項」；判定判錯時，請專案經理作廢這張單後重開。
+        </p>
+      </section>
+      {canFill && (
+        <BottomBar aria-label="填寫操作">
+          <Button variant="secondary" onClick={() => navigate('/sheets')}>
+            返回清單
+          </Button>
+          <Button
+            variant="primary"
+            disabled={filling}
+            onClick={() => void startFilling()}
+          >
+            {sheet.status === 'PENDING'
+              ? '開始填寫'
+              : firstIncomplete
+                ? '繼續填寫'
+                : '完成查驗'}
+          </Button>
+        </BottomBar>
       )}
       {detail && (
         <ConfirmBox
@@ -291,9 +490,7 @@ function SheetEvidenceContent({ id }: { id: string }) {
             </Button>
           )}
           {codes.includes('evidence.manage') && (
-            <Link to={`/projects/${sheet.project_id}/sheets/${id}`}>
-              內業照片編修與原圖對照
-            </Link>
+            <Link to={`${base}/photos?office=1`}>內業照片編修與原圖對照</Link>
           )}
         </ConfirmBox>
       )}
@@ -323,4 +520,33 @@ function eventLabel(type: string): string {
     'evidence.field_replaced': '替換現場照片',
   }
   return labels[type] ?? '更新查驗紀錄'
+}
+
+/** 共用契約的 condition 是字串；先驗證再交給既有標準 formatter。 */
+function pointStandard(point: SheetPoint): string {
+  const standard = point.numeric_standard
+  if (standard && !NUMERIC_CONDITIONS.includes(standard.condition)) {
+    return '標準格式無法辨識，請聯絡工程師。'
+  }
+  const rangeForm = standard?.range_form
+  if (rangeForm && rangeForm !== 'interval' && rangeForm !== 'tolerance') {
+    return '標準格式無法辨識，請聯絡工程師。'
+  }
+  return formatInspectionStandard({
+    text_standard: point.text_standard,
+    numeric_standard: standard
+      ? {
+          ...standard,
+          condition: standard.condition as NumericCondition,
+          range_form:
+            rangeForm === 'interval' || rangeForm === 'tolerance'
+              ? rangeForm
+              : null,
+        }
+      : null,
+    measurement_fields: point.measurement_fields.map((field) => ({
+      ...field,
+      id: field.field_id,
+    })),
+  })
 }

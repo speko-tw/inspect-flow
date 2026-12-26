@@ -20,3 +20,31 @@
 .sheet-evidence-page textarea {
   max-width: 100%;
 }
+
+.sheet-evidence-page {
+  width: 100%;
+  box-sizing: border-box;
+}
+.sheet-evidence-metadata {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+}
+.sheet-evidence-metadata dd {
+  margin: 0;
+}
+.sheet-evidence-page > header > p {
+  margin-bottom: 0.5rem;
+}
+
+.sheet-evidence-page {
+  padding-bottom: calc(var(--field-action-bar-height, 0px) + 2rem);
+}
+.sheet-evidence-page .sheet-evidence-help {
+  border-top: 1px solid var(--border-color, #cbd5e1);
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+}
+.sheet-evidence-page section > div + div {
+  margin-top: 0.75rem;
+}
