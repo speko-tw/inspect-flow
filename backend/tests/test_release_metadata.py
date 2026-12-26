@@ -839,6 +839,17 @@ def test_row_changes_allow_known_removed_tables_and_reject_typos() -> None:
             {},
             [{"table": "misspelled", "reason": "M2 reset"}],
         )
+    with pytest.raises(module.ReleaseMetadataError, match="do not exist"):
+        module.compare_tables(
+            ["kept", "dropped"],
+            ["kept"],
+            {
+                "may_change_rows": [
+                    {"table": "misspelled", "reason": "M2 reset"}
+                ]
+            },
+            [],
+        )
 
 
 def test_m1_m2_row_changes_match_0_8_override_and_removed_tables() -> None:
