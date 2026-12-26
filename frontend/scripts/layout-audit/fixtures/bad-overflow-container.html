@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <style>
+      body {
+        margin: 16px;
+        font: 16px/1.5 sans-serif;
+      }
+      /* 反例：有框的表格容器沒有裁切，但最後一欄的按鈕伸到框外 */
+      .wrap {
+        width: 200px;
+        border: 1px solid #888;
+        border-radius: 12px;
+        padding: 8px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        width: 420px;
+      }
+      .row button {
+        min-height: 44px;
+        padding: 0 16px;
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="row">
+        <button>派出</button><button>刪除草稿</button><button>作廢</button>
+      </div>
+    </div>
+  </body>
+</html>
