@@ -21,10 +21,10 @@ function renderShell(
   activeSection:
     | 'home'
     | 'members'
-    | 'inspection-items'
+    | 'checklists'
     | 'zones'
     | 'planning'
-    | 'progress'
+    | 'sheets'
     | 'reports' = 'home',
 ) {
   return render(
@@ -60,50 +60,25 @@ function renderShell(
 }
 
 describe('project section navigation state', () => {
-  it('shows the current section and toggles the mobile menu label', () => {
+  it('marks the sheets tab current on the transitional planning page', () => {
     renderShell(
-      '/projects/:projectId/planning',
+      '/projects/:projectId/sheets/planning',
       ['inspection_plan.read'],
       'planning',
     )
 
-    const button = screen.getByRole('button', {
-      name: '切換專案頁面，目前在查核計畫',
-    })
-    expect(button).toHaveTextContent('查核計畫 ▾')
-    expect(button).toHaveAttribute('aria-controls', 'project-mobile-sections')
-    expect(button).toHaveAttribute('aria-expanded', 'false')
-
-    fireEvent.click(button)
-
-    expect(button).toHaveTextContent('查核計畫 ▴')
-    expect(button).toHaveAttribute('aria-expanded', 'true')
-    const drawer = document.getElementById('project-mobile-sections')
-    expect(drawer).not.toBeNull()
-    const planningLink = within(drawer as HTMLElement).getByRole('link', {
-      name: '查核計畫',
-    })
-    expect(planningLink).toBeVisible()
-    expect(planningLink).toHaveAttribute(
-      'href',
-      '/projects/project-1/planning',
-    )
-  })
-
-  it('uses the home section name in the accessible mobile menu label', () => {
-    renderShell('/projects/:projectId/planning')
-
-    expect(
-      screen.getByRole('button', {
-        name: '切換專案頁面，目前在概況',
-      }),
-    ).toHaveTextContent('概況 ▾')
+    const nav = screen.getByRole('navigation', { name: '專案區段' })
+    const tab = within(nav).getByRole('link', { name: '查驗單' })
+    expect(tab).toHaveAttribute('aria-current', 'page')
+    expect(tab).toHaveAttribute('href', '/projects/project-1/sheets/planning')
+    // 手機也直接顯示頁籤，不再有抽屜按鈕。
+    expect(screen.queryByRole('button', { name: /切換專案頁面/ })).toBeNull()
   })
 
   it('passes applied item highlights to the inspection items section only', () => {
-    renderShell('/projects/:projectId/inspection-items')
+    renderShell('/projects/:projectId/checklists')
 
-    fireEvent.click(screen.getByRole('link', { name: '查核項目' }))
+    fireEvent.click(screen.getByRole('link', { name: '檢查表' }))
 
     expect(screen.getByText('{"highlightedItemIds":["item-1"]}')).toBeVisible()
   })
@@ -117,35 +92,33 @@ describe('project section navigation state', () => {
   })
 
   it('shows the inspection items section to a read-only project member', () => {
-    renderShell('/projects/:projectId/inspection-items', [
-      'inspection_plan.read',
-    ])
+    renderShell('/projects/:projectId/checklists', ['inspection_plan.read'])
 
-    expect(screen.getByRole('link', { name: '查核項目' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '檢查表' })).toBeInTheDocument()
   })
 
   it('shows member section without manage permission and planning with read access', () => {
-    renderShell('/projects/:projectId/planning', [
+    renderShell('/projects/:projectId/sheets/planning', [
       'project_member.manage',
       'inspection_plan.read',
     ])
 
     expect(screen.getByRole('link', { name: '成員' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '查核計畫' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '查驗單' })).toBeInTheDocument()
   })
 
   it('hides sections without their permissions', () => {
-    renderShell('/projects/:projectId/planning', [])
+    renderShell('/projects/:projectId/sheets/planning', [])
 
     expect(screen.getByRole('link', { name: '成員' })).toBeVisible()
-    expect(screen.queryByRole('link', { name: '查核計畫' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '查驗單' })).toBeNull()
   })
 
   it.each([
     ['外部協作', ['inspection_result.read']],
     ['現場工程師', ['inspection_task.read']],
   ])('shows 成員 desktop link for %s permissions', (_role, permissions) => {
-    renderShell('/projects/:projectId/planning', permissions)
+    renderShell('/projects/:projectId/sheets/planning', permissions)
 
     expect(screen.getByRole('link', { name: '成員' })).toBeVisible()
     expect(screen.getByRole('link', { name: '概況' })).toBeVisible()
@@ -154,21 +127,19 @@ describe('project section navigation state', () => {
   it.each([
     ['外部協作', ['inspection_result.read']],
     ['現場工程師', ['inspection_task.read']],
-  ])('shows 成員 mobile link for %s permissions', (_role, permissions) => {
-    renderShell(
-      '/projects/:projectId/inspection-items',
-      [...permissions, 'project_inspection_item.read'],
-      'inspection-items',
-    )
-    const button = screen.getByRole('button', { name: /切換專案頁面/ })
-    fireEvent.click(button)
-    const drawer = within(
-      document.getElementById('project-mobile-sections') as HTMLElement,
-    )
+  ])(
+    'shows 成員 and 檢查表 tabs directly on mobile for %s',
+    (_role, permissions) => {
+      renderShell(
+        '/projects/:projectId/checklists',
+        [...permissions, 'project_inspection_item.read'],
+        'checklists',
+      )
 
-    expect(drawer.getByRole('link', { name: '成員' })).toBeVisible()
-    expect(drawer.getByRole('link', { name: '查核項目' })).toBeVisible()
-  })
+      expect(screen.getByRole('link', { name: '成員' })).toBeVisible()
+      expect(screen.getByRole('link', { name: '檢查表' })).toBeVisible()
+    },
+  )
 
   it('shows the reports tab only with inspection result read permission', () => {
     renderShell(
@@ -184,21 +155,28 @@ describe('project section navigation state', () => {
     expect(screen.queryByRole('link', { name: '報告' })).toBeNull()
   })
 
-  it('hides the zones section from a member who can only manage zones', () => {
-    // 該 API 只讓 project_zone.read 讀列表，只有 manage 的人看到入口
-    // 會得到 403，所以導覽不顯示（ADM-R17）。
-    renderShell('/projects/:projectId/zones', ['project_zone.manage'])
+  it.each([['project_zone.manage'], ['project_zone.read']])(
+    'never lists 位置管理 as a tab, whatever the zone permission (%s)',
+    (code) => {
+      // 位置管理放在概況內「管理」，不是頁籤（SHT 路由表）。
+      renderShell('/projects/:projectId/zones', [code], 'zones')
 
-    expect(
-      screen.queryByRole('link', { name: '分區' }),
-    ).not.toBeInTheDocument()
-  })
+      const nav = screen.getByRole('navigation', { name: '專案區段' })
+      for (const link of within(nav).getAllByRole('link')) {
+        expect(link.getAttribute('href')).not.toMatch(/\/zones/)
+      }
+    },
+  )
 
-  it('routes the legacy zones section under inspection items', () => {
-    renderShell('/projects/:projectId/zones', ['project_zone.read'])
+  it('routes the zones section under the overview tab', () => {
+    renderShell('/projects/:projectId/zones', ['project_zone.read'], 'zones')
 
-    expect(screen.queryByRole('link', { name: '分區' })).toBeNull()
-    expect(screen.getByRole('link', { name: '查核項目' })).toBeInTheDocument()
+    const nav = screen.getByRole('navigation', { name: '專案區段' })
+    expect(screen.queryByRole('link', { name: '位置' })).toBeNull()
+    expect(within(nav).getByRole('link', { name: '概況' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
   })
 })
 
@@ -239,7 +217,7 @@ it('R7：全部專案來源經換頁仍可返回原篩選', () => {
             }
           />
           <Route
-            path="/projects/:projectId/planning"
+            path="/projects/:projectId/sheets/planning"
             element={
               <ProjectSectionShell
                 activeSection="planning"
@@ -259,7 +237,7 @@ it('R7：全部專案來源經換頁仍可返回原篩選', () => {
     'href',
     '/overview?anomaly=stalled',
   )
-  fireEvent.click(screen.getByRole('link', { name: '查核計畫' }))
+  fireEvent.click(screen.getByRole('link', { name: '查驗單' }))
   expect(screen.getByRole('link', { name: '全部專案' })).toHaveAttribute(
     'href',
     '/overview?anomaly=stalled',

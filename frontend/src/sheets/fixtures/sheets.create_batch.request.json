@@ -1,0 +1,34 @@
+{
+  "mode": "DISPATCH",
+  "rows": [
+    {
+      "name": "避震器",
+      "inspection_type": "INTAKE",
+      "system": {
+        "name": "空調系統",
+        "code": "HVAC"
+      },
+      "checklist_id": "6c1f0e0a-0000-4000-8000-00000000001f",
+      "phase": null,
+      "assignee_id": "6c1f0e0a-0000-4000-8000-00000000000b",
+      "due_date": "2026-12-31",
+      "batch_id": null,
+      "location_text": "機房北側",
+      "arrival_date": "2026-12-20",
+      "delivery_no": "D-2301",
+      "storage_location": "B1 倉庫",
+      "received_qty_unit": "組",
+      "locations": [
+        {
+          "zone_id": "6c1f0e0a-0000-4000-8000-000000000015",
+          "received_qty": "12"
+        },
+        {
+          "zone_id": "6c1f0e0a-0000-4000-8000-000000000016",
+          "received_qty": "12.5"
+        }
+      ],
+      "from_task_id": "6c1f0e0a-0000-4000-8000-000000000064"
+    }
+  ]
+}

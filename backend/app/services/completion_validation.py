@@ -323,7 +323,10 @@ def complete_task(
     require_task_writable(db, task.id)
     operator = get_current_operator(db)
     authorize_results(db, task.id, operator, write=True)
-    task = lock_rows(db, InspectionTask, [task.id])[0]
+    tasks = lock_rows(db, InspectionTask, [task.id])
+    if not tasks:
+        raise PlanningError("inspection_task.not_found")
+    task = tasks[0]
     if task.status != "IN_PROGRESS":
         raise PlanningError("inspection_task.invalid_transition")
     identity, errors = _proxy_identity(

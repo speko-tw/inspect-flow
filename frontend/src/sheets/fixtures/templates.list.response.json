@@ -1,0 +1,24 @@
+{
+  "items": [
+    {
+      "id": "6c1f0e0a-0000-4000-8000-00000000003d",
+      "name": "材料進場",
+      "category_name": "機電",
+      "system": {
+        "code": "HVAC",
+        "name": "空調系統"
+      },
+      "inspection_type": "INTAKE",
+      "point_count": 5
+    },
+    {
+      "id": "6c1f0e0a-0000-4000-8000-00000000003f",
+      "name": "通用目視",
+      "category_name": null,
+      "system": null,
+      "inspection_type": null,
+      "point_count": 2
+    }
+  ],
+  "next_cursor": null
+}

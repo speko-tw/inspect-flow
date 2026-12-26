@@ -14,13 +14,13 @@ const work = process.env.DEMO_WORK_DIR ?? '/private/tmp/inspectflow-demo-e2e'
 const result = JSON.parse(
   await readFile(path.join(work, 'seed-result.json'), 'utf8'),
 )
-const consultantLanding = `/projects/${result.projects.B}/progress`
+const consultantLanding = `/projects/${result.projects.B}/sheets`
 const accounts = [
   ['admin', 'DemoAdmin2026', '/overview'],
   ['demo-manager', 'DemoManager2026', '/overview'],
   ['demo-office', 'DemoOffice2026', '/projects'],
-  ['demo-field-a', 'DemoFieldA2026', '/tasks'],
-  ['demo-field-b', 'DemoFieldB2026', '/tasks'],
+  ['demo-field-a', 'DemoFieldA2026', '/sheets'],
+  ['demo-field-b', 'DemoFieldB2026', '/sheets'],
   ['demo-template-manager', 'DemoTemplate2026', '/templates'],
   ['demo-people-manager', 'DemoPeople2026', '/accounts'],
   ['demo-consultant', 'DemoConsultant2026', consultantLanding],
@@ -32,18 +32,18 @@ const expectedNavigation = {
   admin: {
     links: [
       '全部專案',
-      '我的任務',
+      '我的查驗單',
       '我的專案',
-      '範本',
+      '檢查表範本',
       '人員與公司',
       '操作紀錄',
     ],
   },
   'demo-manager': { links: ['全部專案', '我的專案'] },
-  'demo-office': { links: ['我的任務', '我的專案', '範本'] },
-  'demo-field-a': { links: ['我的任務', '我的專案'] },
-  'demo-field-b': { links: ['我的任務', '我的專案'] },
-  'demo-template-manager': { links: ['範本'] },
+  'demo-office': { links: ['我的查驗單', '我的專案', '檢查表範本'] },
+  'demo-field-a': { links: ['我的查驗單', '我的專案'] },
+  'demo-field-b': { links: ['我的查驗單', '我的專案'] },
+  'demo-template-manager': { links: ['檢查表範本'] },
   'demo-people-manager': { links: ['人員與公司'] },
   'demo-consultant': { links: ['我的專案'] },
   'demo-no-access': { links: [] },
@@ -216,7 +216,7 @@ try {
       name: '示範廠擴建機電工程',
     })
     .click()
-  await page.waitForURL(`${base}/overview/projects/${result.projects.B}/tasks`)
+  await page.waitForURL(`${base}/overview/projects/${result.projects.B}/sheets`)
   await page
     .getByRole('link', {
       name: /示範廠 D 棟設備間/,
@@ -252,14 +252,14 @@ try {
     await assertApiStatus(pathname, 403)
   }
 
-  await signIn('demo-field-a', 'DemoFieldA2026', '/tasks')
-  await page.getByRole('heading', { name: '我的任務' }).waitFor()
+  await signIn('demo-field-a', 'DemoFieldA2026', '/sheets')
+  await page.getByRole('heading', { name: '我的查驗單' }).waitFor()
   await page.getByText('大樓機房排水檢查').waitFor()
   await page.goto(`${base}/templates`)
   await page.getByRole('heading', { name: '查核項目', level: 1 }).waitFor()
   await page.getByText('唯讀查看', { exact: true }).waitFor()
   assert.equal(
-    await page.getByRole('link', { name: '範本', exact: true }).count(),
+    await page.getByRole('link', { name: '檢查表範本', exact: true }).count(),
     0,
   )
   assert.equal(
@@ -275,14 +275,14 @@ try {
   await assertDenied('/accounts')
   await assertApiStatus('/users', 403)
 
-  await signIn('demo-field-b', 'DemoFieldB2026', '/tasks')
+  await signIn('demo-field-b', 'DemoFieldB2026', '/sheets')
   await page.getByText('茶水間給水試壓').waitFor()
   await assertDenied('/accounts')
   assert.equal((await api('/users')).status, 403)
 
   await signIn('demo-template-manager', 'DemoTemplate2026', '/templates')
   await page.getByRole('heading', { name: '查核項目', level: 1 }).waitFor()
-  await page.getByRole('link', { name: '範本', exact: true }).waitFor()
+  await page.getByRole('link', { name: '檢查表範本', exact: true }).waitFor()
   // ADM-R50：範本管理權限不包含專案入口；由無權限頁提供返回落點。
   await assertDenied('/projects')
   await page
@@ -306,7 +306,7 @@ try {
     1,
   )
   assert.equal(
-    await page.getByRole('link', { name: '範本', exact: true }).count(),
+    await page.getByRole('link', { name: '檢查表範本', exact: true }).count(),
     0,
   )
   await assertDenied('/overview')
@@ -562,7 +562,7 @@ try {
         deletedPerson:
           'same user ID pseudonymized; PII cleared; role reference retained',
         runtimeUrls: [
-          '/tasks',
+          '/sheets',
           '/projects',
           '/overview',
           '/templates',

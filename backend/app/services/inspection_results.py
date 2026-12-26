@@ -382,13 +382,16 @@ def write_result(
     user: User,
     raw: dict,
 ) -> tuple[dict, bool]:
-    """CMV-R04：Plan→Task 固定鎖序，驗證及完成度維護在同一交易。"""
+    """CMV-R04：生命週期守門後鎖單，驗證及完成度維護在同一交易。"""
     task = authorize_results(db, task_id, user, write=True)
     from app.services.lock_rows import lock_rows
     from app.services.project_lifecycle import require_task_writable
 
     require_task_writable(db, task_id)
-    task = lock_rows(db, InspectionTask, [task_id])[0]
+    tasks = lock_rows(db, InspectionTask, [task_id])
+    if not tasks:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    task = tasks[0]
     if task.status != "IN_PROGRESS":
         raise APIError(ErrorCode.INSPECTION_RESULT_TASK_LOCKED, 409)
     # T1 兩組 FK 不足以證明 item 屬於 task，必須明確以 task_id 篩選。

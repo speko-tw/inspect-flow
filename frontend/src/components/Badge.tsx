@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 
 import styles from './components.module.css'
+import { useTruncationTitle } from './useTruncationTitle'
 
 export type BadgeVariant =
   'neutral' | 'success' | 'warning' | 'danger' | 'info'
@@ -15,8 +16,11 @@ export function Badge({
   children: ReactNode
   className?: string
 }) {
+  const ref = useTruncationTitle<HTMLSpanElement>(children)
   return (
     <span
+      ref={ref}
+      data-audit-single
       className={[styles.badge, styles[variant], className]
         .filter(Boolean)
         .join(' ')}

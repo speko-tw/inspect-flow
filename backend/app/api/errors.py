@@ -457,6 +457,10 @@ class ErrorCode(DescribedStrEnum):
         "inspection_task.not_found",
         "The inspection task was not found.",
     )
+    INSPECTION_TASK_SYSTEM_CODE_CONFLICT = (
+        "inspection_task.system_code_conflict",
+        "The system code belongs to a different system.",
+    )
     INSPECTION_TASK_BATCH_TOO_LARGE = (
         "inspection_task.batch_too_large",
         "The sheet request violates the opening rules.",
@@ -603,6 +607,10 @@ class ErrorCode(DescribedStrEnum):
     PROJECT_INSPECTION_ITEM_POINTS_REQUIRED = (
         "project_inspection_item.points_required",
         "An inspection item used by a task must have inspection points.",
+    )
+    TEMPLATE_SYSTEM_CODE_CONFLICT = (
+        "template_system.code_conflict",
+        "A template system code is already in use.",
     )
     TEMPLATE_NAME_CONFLICT = (
         "template.name_conflict",

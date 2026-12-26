@@ -1,0 +1,6 @@
+{
+  "limit": 50,
+  "cursor": null,
+  "inspection_type": "INTAKE",
+  "include": "points"
+}

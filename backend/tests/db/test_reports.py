@@ -11,7 +11,15 @@ import pytest
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import Engine, event, func, inspect, select, text
+from sqlalchemy import (
+    Engine,
+    event,
+    func,
+    insert,
+    inspect,
+    select,
+    text,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -25,7 +33,6 @@ from app.models import (
     AuditLog,
     Evidence,
     EvidenceVariant,
-    InspectionPlan,
     InspectionTask,
     Project,
     ProjectInspectionItem,
@@ -71,6 +78,12 @@ from tests.report_snapshots import snapshot_payload
 
 _CONFIG = Path(__file__).resolve().parents[2] / "alembic.ini"
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
+_PRE_M1 = "d8f914a7c201"
+_REPORTS_PARENT = "c879a1b2c3d4"
+_PHOTO_PARENT = "2f1088c7d4a1"
+_PHOTO_REVISION = "c204d5e6f7a8"
+_ISSUANCE_PARENT = "b1223a0922001"
+_ISSUANCE_REVISION = "c905a1e00001"
 _MODELS = (
     ReportSequence,
     ReportSeries,
@@ -95,6 +108,39 @@ def world(db_url):
         audit = dict(created_by=actor.id, updated_by=actor.id)
         project = Project(
             project_code="RPT898",
+            name="示範工程",
+            client_name="示範業主",
+            site_location="示範現場",
+            **audit,
+        )
+        template = ReportTemplate(name="示範樣板", **audit)
+        session.add_all([project, template])
+        session.flush()
+        version = ReportTemplateVersion(
+            template_id=template.id,
+            version=1,
+            docx_storage_key="synthetic/template",
+            mapping_json={},
+            **audit,
+        )
+        session.add(version)
+        session.flush()
+        template.active_version_id = version.id
+        session.commit()
+        yield session, actor, project, template, version
+    engine.dispose()
+
+
+@pytest.fixture
+def pre_m1_world(db_url):
+    """在 M1 父版建立報告資料，尚未執行 domain reset。"""
+    command.upgrade(Config(str(_CONFIG)), _PRE_M1)
+    engine = create_engine_from_settings(db_url)
+    with Session(engine) as session:
+        actor = create_root_user_with_company(session, "RPT898-HISTORY")
+        audit = dict(created_by=actor.id, updated_by=actor.id)
+        project = Project(
+            project_code="RPT898-HISTORY",
             name="示範工程",
             client_name="示範業主",
             site_location="示範現場",
@@ -653,7 +699,6 @@ def test_failed_regeneration_preserves_previous_snapshot_on_database_backend(
 def _photo(world, report):
     session, actor, project, *_ = world
     audit = dict(created_by=actor.id, updated_by=actor.id)
-    plan = InspectionPlan(project_id=project.id, name="示範計畫", **audit)
     item = ProjectInspectionItem(
         project_id=project.id,
         sequence=1,
@@ -663,10 +708,15 @@ def _photo(world, report):
         applied_at=_NOW,
         **audit,
     )
-    session.add_all([plan, item])
+    session.add(item)
     session.flush()
     task = InspectionTask(
-        project_id=project.id, plan_id=plan.id, name="示範任務", **audit
+        project_id=project.id,
+        name="示範任務",
+        inspection_type="TEST",
+        system_name="DEMO",
+        creation_group_id=uuid4(),
+        **audit,
     )
     session.add(task)
     session.flush()
@@ -710,6 +760,121 @@ def _photo(world, report):
     session.add(ref)
     session.flush()
     return ref
+
+
+def _pre_m1_photo(world, report):
+    """以真實舊表的 Core seed 保留外鍵，不載入現行任務域欄位。"""
+    from tests.db.historical_models import bind_historical_models
+
+    session, actor, project, *_ = world
+    connection = session.connection()
+    models: dict = {
+        "InspectionPlan": object(),
+        "InspectionTask": InspectionTask,
+        "ProjectInspectionItem": ProjectInspectionItem,
+        "TaskInspectionItem": TaskInspectionItem,
+        "TaskRequirementSnapshot": TaskRequirementSnapshot,
+        "Evidence": Evidence,
+        "ReportPhotoReference": ReportPhotoReference,
+    }
+    bind_historical_models(models, connection)
+    audit = dict(created_by=actor.id, updated_by=actor.id)
+    plan_id, task_id, item_id, detail_id, evidence_id, reference_id = (
+        uuid4() for _ in range(6)
+    )
+
+    def seed(name, /, **values):
+        connection.execute(
+            insert(models[name].__table__).values(
+                created_at=_NOW, updated_at=_NOW, **audit, **values
+            )
+        )
+
+    seed(
+        "InspectionPlan",
+        id=plan_id,
+        project_id=project.id,
+        name="migration fixture",
+        status="DRAFT",
+        is_archived=False,
+    )
+    seed(
+        "InspectionTask",
+        id=task_id,
+        project_id=project.id,
+        plan_id=plan_id,
+        name="migration fixture",
+        status="PENDING",
+        inspection_level="self_inspection",
+        proxy_entry=False,
+    )
+    seed(
+        "ProjectInspectionItem",
+        id=item_id,
+        project_id=project.id,
+        sequence=1,
+        title="migration fixture",
+        instruction="fixture",
+        source_template_name="fixture",
+        applied_at=_NOW,
+        standard_revision=1,
+        is_active=True,
+    )
+    seed(
+        "TaskInspectionItem",
+        id=detail_id,
+        project_id=project.id,
+        task_id=task_id,
+        project_inspection_item_id=item_id,
+        item_status="PENDING",
+        needs_reinspection=False,
+    )
+    seed(
+        "TaskRequirementSnapshot",
+        task_inspection_item_id=detail_id,
+        revision=1,
+        source_standard_revision=1,
+        title="migration fixture",
+        instruction="fixture",
+        source_template_name="fixture",
+        is_current=True,
+    )
+    seed(
+        "Evidence",
+        id=evidence_id,
+        project_id=project.id,
+        task_id=task_id,
+        task_inspection_item_id=detail_id,
+        snapshot_revision=1,
+        upload_key=uuid4(),
+        request_fingerprint="f" * 64,
+        is_overview=True,
+        uploader_snapshot={},
+        label_source={},
+        label_layer={
+            "enabled": True,
+            "corner": "bottom_left",
+            "offset_x": 0,
+            "offset_y": 0,
+            "size": "medium",
+            "style": "dark",
+            "border": True,
+            "overrides": {},
+        },
+    )
+    seed(
+        "ReportPhotoReference",
+        id=reference_id,
+        report_id=report.id,
+        evidence_id=evidence_id,
+        issued=False,
+    )
+    # 報告引用欄位在 D8 與 c204 相同；後續變更仍受正式 ORM hook 約束。
+    return session.scalars(
+        select(ReportPhotoReference).where(
+            ReportPhotoReference.id == reference_id
+        )
+    ).one()
 
 
 def _office_variant(world, evidence_id, content):
@@ -1646,17 +1811,17 @@ def test_photo_blob_rejects_wrong_source_digest(world, tmp_path):
 
 
 def test_migration_roundtrip_preserves_sources_with_populated_report_tables(
-    world,
+    pre_m1_world,
 ):
-    session, actor, project, *_ = world
-    report = _draft(world)
-    _issue(world, report)
+    session, actor, project, *_ = pre_m1_world
+    report = _draft(pre_m1_world)
+    _issue(pre_m1_world, report)
     session.commit()
     project_id, actor_id = project.id, actor.id
     engine = session.get_bind()
     session.close()
     cfg = Config(str(_CONFIG))
-    command.downgrade(cfg, "c879a1b2c3d4")
+    command.downgrade(cfg, _REPORTS_PARENT)
     assert not {m.__tablename__ for m in _MODELS} & set(
         inspect(engine).get_table_names()
     )
@@ -1666,7 +1831,7 @@ def test_migration_roundtrip_preserves_sources_with_populated_report_tables(
             select(Project.created_by).where(Project.id == project_id)
         )
         assert saved_actor == actor_id
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, _PRE_M1)
     assert {m.__tablename__ for m in _MODELS} <= set(
         inspect(engine).get_table_names()
     )
@@ -1779,14 +1944,12 @@ def test_concurrent_reversed_photo_batches_share_blobs_without_deadlock(
 
 
 def test_migration_backfills_legacy_photo_blob_with_unknown_size(
-    world, monkeypatch: pytest.MonkeyPatch
+    pre_m1_world,
 ):
-    # 0.8.0 M1 的保護閘門：這個測試刻意在有查驗資料的資料庫上升到 head。
-    monkeypatch.setenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", "1")
-    session, actor, project, *_ = world
-    report = _draft(world)
-    _issue(world, report)
-    reference = _photo(world, report)
+    session, actor, project, *_ = pre_m1_world
+    report = _draft(pre_m1_world)
+    _issue(pre_m1_world, report)
+    reference = _pre_m1_photo(pre_m1_world, report)
     key = uuid4()
     digest = "a" * 64
     reference.source_sha256 = digest
@@ -1799,8 +1962,8 @@ def test_migration_backfills_legacy_photo_blob_with_unknown_size(
     session.close()
 
     config = Config(str(_CONFIG))
-    command.downgrade(config, "b1034c0a1d2e")
-    command.upgrade(config, "head")
+    command.downgrade(config, _PHOTO_PARENT)
+    command.upgrade(config, _PHOTO_REVISION)
 
     with Session(engine) as migrated:
         saved = migrated.get(ReportPhotoReference, reference_id)
@@ -1814,12 +1977,12 @@ def test_migration_backfills_legacy_photo_blob_with_unknown_size(
         assert blob.byte_size is None
 
 
-def test_downgrade_rejects_shared_report_photo_blob_before_ddl(world):
-    session, actor, project, *_ = world
-    report = _draft(world)
-    first = _photo(world, report)
-    second = _photo(world, report)
-    legacy_only = _photo(world, report)
+def test_downgrade_rejects_shared_report_photo_blob_before_ddl(pre_m1_world):
+    session, actor, project, *_ = pre_m1_world
+    report = _draft(pre_m1_world)
+    first = _pre_m1_photo(pre_m1_world, report)
+    second = _pre_m1_photo(pre_m1_world, report)
+    legacy_only = _pre_m1_photo(pre_m1_world, report)
     digest = "b" * 64
     blob = ReportPhotoBlob(
         project_id=project.id,
@@ -1846,7 +2009,7 @@ def test_downgrade_rejects_shared_report_photo_blob_before_ddl(world):
 
     # 失敗必須發生在 c204 的降版；先降回 c204，才不會把更新的 head
     # 成功降版誤判成「失敗後版本被改動」。
-    command.downgrade(Config(str(_CONFIG)), "c204d5e6f7a8")
+    command.downgrade(Config(str(_CONFIG)), _PHOTO_REVISION)
     with engine.connect() as connection:
         initial_revision = connection.scalar(
             text("SELECT version_num FROM alembic_version")
@@ -1855,7 +2018,7 @@ def test_downgrade_rejects_shared_report_photo_blob_before_ddl(world):
 
     config = Config(str(_CONFIG))
     with pytest.raises(RuntimeError, match="cannot downgrade shared"):
-        command.downgrade(config, "b1034c0a1d2e")
+        command.downgrade(config, _PHOTO_PARENT)
 
     with engine.connect() as connection:
         assert (
@@ -1878,12 +2041,12 @@ def test_downgrade_rejects_shared_report_photo_blob_before_ddl(world):
 
 @pytest.mark.sqlite_only
 def test_downgrade_normalizes_mixed_uuid_reference_keys_before_writing(
-    world, tmp_path
+    pre_m1_world, tmp_path
 ):
-    session, actor, project, *_ = world
-    report = _draft(world)
-    legacy_and_blob = _photo(world, report)
-    blob_only = _photo(world, report)
+    session, actor, project, *_ = pre_m1_world
+    report = _draft(pre_m1_world)
+    legacy_and_blob = _pre_m1_photo(pre_m1_world, report)
+    blob_only = _pre_m1_photo(pre_m1_world, report)
     digest = "c" * 64
     blob = ReportPhotoBlob(
         project_id=project.id,
@@ -1909,7 +2072,7 @@ def test_downgrade_normalizes_mixed_uuid_reference_keys_before_writing(
     engine = session.get_bind()
     # 失敗必須發生在 c204 的降版；先降回 c204，才不會把更新的 head
     # 成功降版誤判成「失敗後版本被改動」。
-    command.downgrade(Config(str(_CONFIG)), "c204d5e6f7a8")
+    command.downgrade(Config(str(_CONFIG)), _PHOTO_REVISION)
     with engine.connect() as connection:
         initial_revision = connection.scalar(
             text("SELECT version_num FROM alembic_version")
@@ -1934,7 +2097,7 @@ def test_downgrade_normalizes_mixed_uuid_reference_keys_before_writing(
 
     config = Config(str(_CONFIG))
     with pytest.raises(RuntimeError, match="cannot downgrade shared"):
-        command.downgrade(config, "b1034c0a1d2e")
+        command.downgrade(config, _PHOTO_PARENT)
 
     with engine.connect() as connection:
         assert (
@@ -2598,16 +2761,14 @@ def test_workflow_inclusion_uses_snapshot_items_on_database_backend(world):
 
 
 def test_issuance_metadata_roundtrip_after_populated_project_companies(
-    world, monkeypatch: pytest.MonkeyPatch
+    pre_m1_world,
 ):
     """整合鏈保留正式報表與公司關係，姓名欄不回填猜測值。"""
-    # 0.8.0 M1 的保護閘門：這個測試刻意在有查驗資料的資料庫上升到 head。
-    monkeypatch.setenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", "1")
     from app.models import ProjectCompany, ProjectCompanySet
 
-    session, actor, project, *_ = world
-    report = _draft(world)
-    _issue(world, report)
+    session, actor, project, *_ = pre_m1_world
+    report = _draft(pre_m1_world)
+    _issue(pre_m1_world, report)
     session.add_all(
         [
             ProjectCompanySet(project_id=project.id, revision=1),
@@ -2624,7 +2785,7 @@ def test_issuance_metadata_roundtrip_after_populated_project_companies(
     engine = session.get_bind()
     session.close()
     cfg = Config(str(_CONFIG))
-    command.downgrade(cfg, "b1223a0922001")
+    command.downgrade(cfg, _ISSUANCE_PARENT)
 
     def preserved_rows():
         with engine.connect() as connection:
@@ -2646,8 +2807,12 @@ def test_issuance_metadata_roundtrip_after_populated_project_companies(
 
     baseline = preserved_rows()
     assert all(baseline.values())
-    for target in ("head", "b1223a0922001", "head"):
-        if target == "head":
+    for target in (
+        _ISSUANCE_REVISION,
+        _ISSUANCE_PARENT,
+        _ISSUANCE_REVISION,
+    ):
+        if target == _ISSUANCE_REVISION:
             command.upgrade(cfg, target)
             with engine.connect() as connection:
                 assert connection.execute(

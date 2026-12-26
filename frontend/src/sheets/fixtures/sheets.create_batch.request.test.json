@@ -1,0 +1,20 @@
+{
+  "mode": "DRAFT",
+  "rows": [
+    {
+      "name": "管路水壓測試",
+      "inspection_type": "TEST",
+      "system": {
+        "name": "消防系統"
+      },
+      "checklist_id": "6c1f0e0a-0000-4000-8000-000000000020",
+      "medium": "水",
+      "test_pressure": "10 kgf/cm2",
+      "locations": [
+        {
+          "zone_id": null
+        }
+      ]
+    }
+  ]
+}

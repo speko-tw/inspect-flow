@@ -1,0 +1,65 @@
+{
+  "title": "材料進場檢查表",
+  "instruction": "進場時逐項檢查",
+  "inspection_type": "INTAKE",
+  "default_system": {
+    "name": "空調系統",
+    "code": "HVAC"
+  },
+  "inspection_points": [
+    {
+      "sequence": 1,
+      "title": "吊架間距",
+      "instruction": "以捲尺量",
+      "text_standard": null,
+      "numeric_standard": {
+        "value": "3",
+        "condition": "<=",
+        "unit": "m",
+        "tolerance": null,
+        "range_form": null,
+        "lower_bound": null,
+        "upper_bound": null,
+        "measurement_field_client_id": "6c1f0e0a-0000-4000-8000-000000000137"
+      },
+      "measurement_fields": [
+        {
+          "client_id": "6c1f0e0a-0000-4000-8000-000000000137",
+          "name": "間距",
+          "field_type": "number",
+          "unit": "m",
+          "required": true,
+          "time_role": null
+        },
+        {
+          "client_id": "6c1f0e0a-0000-4000-8000-000000000138",
+          "name": "量測時間",
+          "field_type": "datetime",
+          "unit": null,
+          "required": false,
+          "time_role": "START"
+        }
+      ],
+      "evidence_requirements": [
+        {
+          "min_count": 1
+        }
+      ]
+    },
+    {
+      "sequence": 2,
+      "title": "外觀",
+      "instruction": "目視",
+      "text_standard": {
+        "text": "無變形、損傷"
+      },
+      "numeric_standard": null,
+      "measurement_fields": [],
+      "evidence_requirements": [
+        {
+          "min_count": 2
+        }
+      ]
+    }
+  ]
+}

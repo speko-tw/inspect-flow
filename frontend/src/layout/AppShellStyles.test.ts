@@ -29,13 +29,15 @@ it('人員與公司頁籤與專案頁籤同外觀：無連結底線、手機可�
   expect(peopleTabs).toContain('outline-offset: -3px')
 })
 
-it('專案頁籤是單列路由連結，手機可展開且焦點環不被裁切', () => {
+it('專案頁籤是單列路由連結，手機直接顯示可橫向滑動且焦點環不被裁切', () => {
   expect(project).toContain('overflow-x: auto')
   expect(project).toContain("a[aria-current='page']")
   expect(project).toContain('outline-offset: -3px')
   expect(project).toContain('border-inline-start: 0')
   expect(project).toContain('@media (max-width: 40rem)')
-  expect(project).toContain('.project-section-tabs[hidden]')
+  // SHT-R89：手機不再收進抽屜，頁籤列隱藏捲軸、仍可橫向滑動。
+  expect(project).not.toContain('menu-button')
+  expect(project).toContain('scrollbar-width: none')
 })
 
 it('頁尾只調整殼層寬度，舊 fixed 留白條件仍排除 sticky BottomBar', () => {

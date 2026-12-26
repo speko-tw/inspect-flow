@@ -261,7 +261,7 @@ try {
   await page.getByLabel('帳號名稱或 Email').fill('demo-field-a')
   await page.getByLabel('密碼', { exact: true }).fill('DemoFieldA2026')
   await page.getByRole('button', { name: '登入', exact: true }).click()
-  await page.waitForURL((url) => url.pathname === '/tasks')
+  await page.waitForURL((url) => url.pathname === '/sheets')
   await prepareTask()
   await page.getByText('完成驗證走查任務', { exact: true }).click()
   const taskUrl = page.url()

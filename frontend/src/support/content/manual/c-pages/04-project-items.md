@@ -1,7 +1,7 @@
 ---
 slug: page-project-items
 title: 新增與管理專案查核項目
-route: /projects/:projectId/inspection-items
+route: /projects/:projectId/checklists
 roles: [office, admin]
 updated_for: 0.7
 ---

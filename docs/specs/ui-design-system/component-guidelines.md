@@ -128,7 +128,7 @@
 
 ### 版型
 
-**頁首與頁尾**：頁首深海軍藍 `--color-brand-primary`、底部 3px 金色（UDS-R19 不變），電腦頁首單列高 56（現行品牌列加導覽列兩列約 96px）；左側品牌名與 Admin 標記，電腦中間為導覽（總覽、任務、專案、範本、管理 ▾），右側帳號鈕（金色 1px 框、8px 圓角、實際可點高 ≥ 44）。手機品牌列（高 56）只放品牌與帳號鈕，長姓名截斷成「…」且不被擠出視窗（需實測）；**56 只指品牌與帳號那一列，手機現行主導覽列（AppHeader 的第二列）另計、位置不變，控制項命中區 ≥ 44**；專案區段導覽沿用現行抽屜（`ProjectSectionShell` 的「專案選單」，`aria-controls="project-mobile-sections"`），主導覽沿用橫向導覽列、位置不動（D8；是否就是協調者所指的「現行抽屜」**非完全確定**）。頁首控制項的焦點環用專用高對比環：3px `--color-text-on-primary`（白）外環＋2px 頁首底色內層，因為通用 `--color-focus` 在淺色頁首底色上計算對比約 2.84:1（< 3:1），深色 8.53:1；上線前實測。頁尾引用既有 `frontend/src/VersionFooter.tsx`（`.site-footer`，`styles/site-footer.css`），電腦與手機各頁都帶，寬度與內容區對齊 1200，不另做設計（UDS-R21、R22）。登入、首次設定、變更密碼無頁首導覽，置中面板（寬 ≤ 28rem、12px、1px 框、無陰影），頁尾照常。
+**頁首與頁尾**：頁首深海軍藍 `--color-brand-primary`、底部 3px 金色（UDS-R19 不變），電腦頁首單列高 56（現行品牌列加導覽列兩列約 96px）；左側品牌名與 Admin 標記，電腦中間為導覽（全部專案、我的查驗單、我的專案、檢查表範本、人員與公司、操作紀錄），右側帳號鈕（金色 1px 框、8px 圓角、實際可點高 ≥ 44）。手機品牌列（高 56）只放品牌與帳號鈕，長姓名截斷成「…」且不被擠出視窗（需實測）；**56 只指品牌與帳號那一列，手機現行主導覽列（AppHeader 的第二列）另計、位置不變，控制項命中區 ≥ 44**；專案區段導覽是標題列下的頁籤，手機直接顯示、可橫捲且目前頁籤捲進可見範圍，不收進抽屜；主導覽沿用橫向導覽列、位置不動（D8）。頁首控制項的焦點環用專用高對比環：3px `--color-text-on-primary`（白）外環＋2px 頁首底色內層，因為通用 `--color-focus` 在淺色頁首底色上計算對比約 2.84:1（< 3:1），深色 8.53:1；上線前實測。頁尾引用既有 `frontend/src/VersionFooter.tsx`（`.site-footer`，`styles/site-footer.css`），電腦與手機各頁都帶，寬度與內容區對齊 1200，不另做設計（UDS-R21、R22）。登入、首次設定、變更密碼無頁首導覽，置中面板（寬 ≤ 28rem、12px、1px 框、無陰影），頁尾照常。
 
 **電腦版型語彙**：
 
@@ -163,7 +163,7 @@
 | 下拉、文字區、日期欄 | 原生 `select`／`textarea`／`input[type=date]` | 原生 | 高度同輸入欄（手機 48／電腦 44） |
 | 頁籤、路由連結 | `<a>`＋`aria-current="page"` | Enter | 命中區 ≥ 44 |
 | 折疊 | `button`＋`aria-expanded`／`aria-controls` | Enter／Space | |
-| 帳號選單、抽屜 | `aria-haspopup`／`aria-expanded` | Enter／Esc／Tab | Esc 關閉、焦點回觸發鈕；頁首用專用高對比環 |
+| 帳號選單 | `aria-haspopup`／`aria-expanded` | Enter／Esc／Tab | Esc 關閉、焦點回觸發鈕；頁首用專用高對比環 |
 | 確認框、modal | 原地確認 `role="alertdialog"` 或區塊；modal 依 ADM-R38 | Esc 取消 | 預設焦點在取消（長清單在標題），取消後焦點回觸發鈕 |
 | 樹（範本庫） | `role="tree"`／`treeitem` | 方向鍵、Enter | 選中 ✓＋輪廓 |
 

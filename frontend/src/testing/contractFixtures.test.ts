@@ -64,7 +64,7 @@ describe('landingPath (#480)', () => {
         has_field_access: true,
         can_inspect_tasks: true,
       },
-      '/tasks',
+      '/sheets',
     ],
     [
       'both office and field',
@@ -106,7 +106,7 @@ describe('landingPath (#480)', () => {
         has_template_access: true,
         can_manage_template_library: true,
       },
-      '/tasks',
+      '/sheets',
     ],
     [
       'template admin who also has office access',

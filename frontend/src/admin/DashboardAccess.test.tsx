@@ -68,7 +68,7 @@ describe('Dashboard 導覽與路由權限', () => {
 
   it('無效專案網址由 route guard 擋下', async () => {
     renderAdmin(
-      '/projects/..%2Fcompanies%3F/planning',
+      '/projects/..%2Fcompanies%3F/sheets/planning',
       currentUserFixture({
         has_office_access: false,
       }),
@@ -101,7 +101,7 @@ describe('Dashboard 導覽與路由權限', () => {
     const user = currentUserFixture({
       has_office_access: false,
     })
-    renderAdmin('/overview/projects/project-1/tasks/task-1', user)
+    renderAdmin('/overview/projects/project-1/sheets/task-1', user)
 
     expect(await screen.findByRole('status')).toHaveTextContent(
       '你沒有使用這個頁面的權限',
@@ -126,7 +126,7 @@ describe('Dashboard 導覽與路由權限', () => {
         templates: false,
       },
     })
-    renderAdmin('/overview/projects/project-1/tasks/task-1', user)
+    renderAdmin('/overview/projects/project-1/sheets/task-1', user)
 
     expect(
       await screen.findByRole('heading', { name: '任務明細測試頁' }),

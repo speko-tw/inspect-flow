@@ -1,0 +1,12 @@
+{
+  "error": {
+    "code": "inspection_task.has_record",
+    "details": {
+      "results": 3,
+      "drafts": 1,
+      "photos": 4,
+      "deficiencies": 0,
+      "corrections": 0
+    }
+  }
+}

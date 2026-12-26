@@ -26,6 +26,7 @@ from tests.permission_conversion_fixtures import (
     RETIRED_SHEET_PERMISSION_CODES,
     SHEET_ACTION_MINIMUM_ROLES,
 )
+from tests.sheet_fixtures import make_sheet_task
 
 EVERYONE = (
     "admin",
@@ -213,12 +214,9 @@ def test_planning_and_task_writes_are_denied_below_engineer(perm_world):
     )
     db.add(zone)
     db.flush()
-    task = InspectionTask(
+    task = make_sheet_task(
         project_id=perm_world.project.id,
         name="矩陣測試任務",
-        inspection_type="TEST",
-        system_name="DEMO",
-        creation_group_id=uuid4(),
         status="DRAFT",
         created_by=admin_id,
         updated_by=admin_id,
@@ -987,3 +985,12 @@ def test_open_sheet_cannot_set_completed_status(db_session, make_client):
     assert not db_session.scalar(
         select(InspectionTask.id).where(InspectionTask.status == "COMPLETED")
     )
+
+
+def test_retired_plan_collection_is_missing_for_every_role(perm_world):
+    """SHT-AC01：撤回的集合端點對每種角色都回404，不再定義讀取權限。"""
+    path = f"/api/v1/projects/{perm_world.project.id}/inspection-plans"
+    for name in EVERYONE:
+        response = perm_world.client(name).get(path)
+        assert response.status_code == 404, (name, response.text)
+        assert response.json()["error"]["code"] == "resource.not_found"

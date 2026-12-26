@@ -1,0 +1,23 @@
+{
+  "title": "水壓測試表",
+  "instruction": "",
+  "inspection_type": null,
+  "default_system": null,
+  "inspection_points": [
+    {
+      "sequence": 2,
+      "title": "外觀",
+      "instruction": "目視",
+      "text_standard": {
+        "text": "無變形、損傷"
+      },
+      "numeric_standard": null,
+      "measurement_fields": [],
+      "evidence_requirements": [
+        {
+          "min_count": 2
+        }
+      ]
+    }
+  ]
+}

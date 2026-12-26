@@ -79,7 +79,7 @@ try {
       const prefix = `${width}-${colorScheme}`
       console.log('start', prefix)
       await login(page, 'demo-office', 'DemoOffice2026')
-      await page.goto(`${base}/projects/${seed.projects.B}/inspection-items`)
+      await page.goto(`${base}/projects/${seed.projects.B}/checklists`)
       await page
         .getByRole('link', { name: '新增查核項目', exact: true })
         .click()

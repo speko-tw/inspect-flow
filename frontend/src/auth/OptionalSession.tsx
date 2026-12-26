@@ -16,6 +16,7 @@ import {
 } from './sessionContext'
 import { markSignedOut, rememberUser } from './sessionMemory'
 import { CurrentUserProvider } from './useCurrentUser'
+import { SESSION_EXPIRED_EVENT } from '../http'
 import { ROUTES } from '../routes'
 
 /** 身分查詢超過這段時間還沒回來，才顯示載入提示。 */
@@ -94,6 +95,11 @@ export default function OptionalSession({
             // 在支援頁登出：之後的登入一律去落點，不沿用任何原頁面
             // （與 `RequireAuth` 的主動登出相同，#489）。
             markSignedOut()
+            navigate(ROUTES.login.path, { replace: true })
+          },
+          expire: () => {
+            // 登入逾時不是登出：不 `markSignedOut`，上傳佇列因而保留。
+            window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
             navigate(ROUTES.login.path, { replace: true })
           },
         }}

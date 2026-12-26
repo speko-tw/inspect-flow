@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Literal, overload
 from zoneinfo import ZoneInfo
 
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -27,6 +28,7 @@ from app.models import (
     TemplateSystem,
     User,
 )
+from app.schemas.inspection_sheet import QtyIn, WireDate
 from app.services.audit import record_audit_event
 from app.services.inspection_planning_snapshots import create_task_items
 from app.services.inspection_planning_tasks import _validate_assignee
@@ -91,11 +93,9 @@ def _text(
 def _date(value: object) -> date | None:
     if value is None:
         return None
-    if isinstance(value, date):
-        return value
     try:
-        return date.fromisoformat(str(value))
-    except ValueError as error:
+        return TypeAdapter(WireDate).validate_python(value)
+    except ValidationError as error:
         raise PlanningError("field.invalid") from error
 
 
@@ -108,7 +108,9 @@ def _uuid(value: object, path: str | None = None) -> uuid.UUID | None:
         raise _field_error("field.invalid", path) from error
 
 
-def _system(session: Session, project_id, name: str, code: str | None):
+def _system(
+    session: Session, project_id, name: str, code: str | None, *, path: str
+):
     """SHT-R05：同名沿用清單寫法，範本庫代碼優先。"""
     library = list(session.scalars(select(TemplateSystem)))
     known = next(
@@ -125,7 +127,10 @@ def _system(session: Session, project_id, name: str, code: str | None):
         and row.name.strip().casefold() != name.casefold()
         for row in library
     ):
-        raise PlanningError("inspection_task.system_code_conflict")
+        raise PlanningError(
+            "inspection_task.system_code_conflict",
+            fields=[{"path": path, "code": "field.invalid"}],
+        )
     if known is not None:
         return known.name.strip(), known.code or code
     previous = session.scalars(
@@ -353,7 +358,6 @@ def create_sheets(
             checklist is None
             or checklist.project_id != project_id
             or not checklist.is_active
-            or checklist.inspection_type not in {None, kind}
         ):
             raise PlanningError("inspection_task.invalid_project_item")
         if (
@@ -397,7 +401,11 @@ def create_sheets(
             if re.fullmatch(r"[A-Za-z0-9_-]{1,16}", system_code) is None:
                 raise _field_error("field.invalid", f"{prefix}/system/code")
         system_name, system_code = _system(
-            session, project_id, system_name, system_code
+            session,
+            project_id,
+            system_name,
+            system_code,
+            path=f"{prefix}/system/code",
         )
         from_task_id = _uuid(row.get("from_task_id"), f"{prefix}/from_task_id")
         if from_task_id is not None:
@@ -443,7 +451,8 @@ def create_sheets(
             qty = location.get("received_qty")
             if qty is not None:
                 try:
-                    qty = Decimal(str(qty))
+                    # SHT-R07：沿用傳輸契約，避免數字與指數字串被轉型放行。
+                    qty = TypeAdapter(QtyIn).validate_python(qty)
                     if (
                         not qty.is_finite()
                         or qty <= 0
