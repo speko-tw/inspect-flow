@@ -97,7 +97,11 @@ def test_delete_used_item_rejects_every_task_status(
     expected_code = "project_inspection_item.in_use"
     assert deleted.json()["error"] == {
         "code": expected_code,
-        "details": ["2"],
+        "details": {
+            "sheet_count": 2,
+            "draft_count": 2 if status == "DRAFT" else 0,
+            "with_record_count": 0,
+        },
     }
     assert (
         db_session.scalar(select(func.count()).select_from(AuditLog))
