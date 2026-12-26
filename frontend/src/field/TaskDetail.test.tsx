@@ -198,6 +198,30 @@ describe('SHT 現場單頁', () => {
     expect(document.body).not.toHaveTextContent(/null|undefined/)
   })
 
+  it('沒有其他基本資料時不顯示更多資料標題', async () => {
+    const task = detail({
+      project_name: '',
+      location_text: null,
+      due_date: null,
+      assignee: null,
+      inspection_date: null,
+      proxy_entry: false,
+    })
+    const metadata = structuredClone(
+      metadataFixture as Awaited<ReturnType<typeof sheetsApi.get>>,
+    )
+    metadata.phase = null
+    metadata.intake = null
+    metadata.batch = null
+    metadata.test = null
+    metadata.completed_by_user = null
+    vi.mocked(fieldApi.get).mockResolvedValue(task)
+    vi.mocked(sheetsApi.get).mockResolvedValue(metadata)
+    mountField(<TaskDetail taskId={task.id} />)
+    await screen.findByRole('heading', { name: task.name })
+    expect(screen.queryByText('更多資料')).not.toBeInTheDocument()
+  })
+
   it('空答案草稿不沿用舊 FAIL 結果作為單頁不符合數', async () => {
     const original = detail()
     const point = original.points[0]!

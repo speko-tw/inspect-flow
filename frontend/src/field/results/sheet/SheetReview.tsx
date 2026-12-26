@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Card } from '../../../components/Card'
 import { Button } from '../../../components/Button'
 import { RequiredMark } from '../../../ui/Form'
 import { Notice } from '../../../ui/Notice'
@@ -131,76 +132,88 @@ export function SheetReview({
         </Button>
       ) : (
         <>
-          <ul className="sheet-review-list">
-            {sheet.points.map((point) => {
-              const problems = check.problems.filter(
-                (p) => p.point_id === point.point_id,
-              )
-              // 未判定已由摘要說明；缺項列只補其他可處理的原因。
-              const messages = problems
-                .filter(
-                  (problem) =>
-                    problem.kind !== 'result_missing' &&
-                    (problem.kind !== 'draft_pending' || !point.draft),
+          <Card className="sheet-review-card">
+            <ul className="sheet-review-list">
+              {sheet.points.map((point) => {
+                const problems = check.problems.filter(
+                  (p) => p.point_id === point.point_id,
                 )
-                .map((problem) => PROBLEMS[problem.kind] ?? '請核對這個項目')
-              const incomplete = problems.length > 0 || Boolean(point.draft)
-              const summary = (
-                <>
-                  <h3 className="card-name">
-                    {point.sequence}. {point.title}
-                  </h3>
-                  <SheetPointSummary point={point} />
-                </>
-              )
-              return (
-                <li key={point.point_id}>
-                  {!incomplete ? (
-                    <Button
-                      className="sheet-review-open"
-                      disabled={disabled}
-                      onClick={() => open(point.point_id)}
-                      aria-label={`檢視：${point.title}`}
-                    >
-                      <div>{summary}</div>
-                    </Button>
-                  ) : (
-                    <div>
-                      <h3 className="card-name">
-                        {point.sequence}. {point.title}
-                      </h3>
-                      <SheetPointSummary point={point} />
-                      {messages.length > 0 && (
-                        <p className="sheet-point-problems">
-                          {messages.join('、')}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                  {problems.length > 0 || point.draft ? (
-                    <Button
-                      disabled={disabled}
-                      onClick={() => {
-                        const problem = problems[0]
-                        const index = point.measurement_fields.findIndex(
-                          (f) => f.field_id === problem?.measurement_field_id,
-                        )
-                        open(
-                          point.point_id,
-                          index >= 0
-                            ? `/measurements/${index}/value`
-                            : undefined,
-                        )
-                      }}
-                      aria-label={`前往填寫：${point.title}`}
-                    >
-                      去填
-                    </Button>
-                  ) : null}
-                </li>
-              )
-            })}
-          </ul>
+                // 未判定已由摘要說明；缺項列只補其他可處理的原因。
+                const messages = problems
+                  .filter(
+                    (problem) =>
+                      problem.kind !== 'result_missing' &&
+                      (problem.kind !== 'draft_pending' || !point.draft),
+                  )
+                  .map((problem) => PROBLEMS[problem.kind] ?? '請核對這個項目')
+                const incomplete = problems.length > 0 || Boolean(point.draft)
+                const summary = (
+                  <>
+                    <h3 className="card-name">
+                      {point.sequence}. {point.title}
+                    </h3>
+                    <SheetPointSummary point={point} />
+                  </>
+                )
+                return (
+                  <li key={point.point_id}>
+                    {!incomplete ? (
+                      <Button
+                        variant="tertiary"
+                        className="sheet-review-open"
+                        disabled={disabled}
+                        onClick={() => open(point.point_id)}
+                        aria-label={`檢視：${point.title}`}
+                      >
+                        <div className="sheet-review-content">
+                          <div className="sheet-review-text">{summary}</div>
+                          <span
+                            className="sheet-review-chevron"
+                            aria-hidden="true"
+                          >
+                            ›
+                          </span>
+                        </div>
+                      </Button>
+                    ) : (
+                      <div className="sheet-review-content">
+                        <h3 className="card-name">
+                          {point.sequence}. {point.title}
+                        </h3>
+                        <SheetPointSummary point={point} />
+                        {messages.length > 0 && (
+                          <p className="sheet-point-problems">
+                            {messages.join('、')}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {problems.length > 0 || point.draft ? (
+                      <Button
+                        disabled={disabled}
+                        onClick={() => {
+                          const problem = problems[0]
+                          const index = point.measurement_fields.findIndex(
+                            (f) =>
+                              f.field_id === problem?.measurement_field_id,
+                          )
+                          open(
+                            point.point_id,
+                            index >= 0
+                              ? `/measurements/${index}/value`
+                              : undefined,
+                          )
+                        }}
+                        aria-label={`前往填寫：${point.title}`}
+                      >
+                        去填
+                      </Button>
+                    ) : null}
+                  </li>
+                )
+              })}
+            </ul>
+          </Card>
           {check.problems.some((problem) => !problem.point_id) && (
             <Notice variant="warning">
               整張單仍有缺漏，請重新檢查照片與填寫內容。

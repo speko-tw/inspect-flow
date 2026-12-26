@@ -27,6 +27,71 @@ export function SheetContext({
   details: SheetDetail
 }) {
   const inspector = task.actual_inspector || details.completed_by_user?.name_zh
+  const metadataRows = [
+    task.project_name && (
+      <InfoRow key="project" label="專案" value={task.project_name} />
+    ),
+    task.location_text && (
+      <InfoRow key="location" label="位置補充" value={task.location_text} />
+    ),
+    details.intake?.storage_location && (
+      <InfoRow
+        key="storage"
+        label="存放位置"
+        value={details.intake.storage_location}
+      />
+    ),
+    details.intake?.arrival_date && (
+      <InfoRow
+        key="arrival"
+        label="進場日"
+        value={<NoBreak>{details.intake.arrival_date}</NoBreak>}
+      />
+    ),
+    details.intake?.delivery_no && (
+      <InfoRow
+        key="delivery"
+        label="送貨單號"
+        value={details.intake.delivery_no}
+      />
+    ),
+    details.phase && (
+      <InfoRow key="phase" label="查驗時機" value={PHASES[details.phase]} />
+    ),
+    details.batch && (
+      <InfoRow key="batch" label="批次" value={details.batch.name} />
+    ),
+    task.due_date && (
+      <InfoRow
+        key="due"
+        label="預定完成日"
+        value={<NoBreak>{task.due_date}</NoBreak>}
+      />
+    ),
+    details.test?.medium && (
+      <InfoRow key="medium" label="介質" value={details.test.medium} />
+    ),
+    details.test?.test_pressure && (
+      <InfoRow
+        key="pressure"
+        label="測試壓力"
+        value={keepTogether(details.test.test_pressure)}
+      />
+    ),
+    task.status === 'COMPLETED' && inspector && (
+      <InfoRow key="inspector" label="檢查人員" value={inspector} />
+    ),
+    task.inspection_date && (
+      <InfoRow
+        key="date"
+        label="檢查日期"
+        value={<NoBreak>{task.inspection_date}</NoBreak>}
+      />
+    ),
+    task.proxy_entry && (
+      <InfoRow key="proxy" label="代填資訊" value="由其他人員代填" />
+    ),
+  ].filter(Boolean)
   return (
     <>
       <Card className={styles.contextMain}>
@@ -34,7 +99,6 @@ export function SheetContext({
         <InfoRow label="類型" value={SHEET_TYPES[task.inspection_type]} />
         <InfoRow label="系統" value={task.system.name} />
         <InfoRow
-          className="item-name"
           label="位置"
           value={
             <span data-audit-name>{task.zone?.name || '未指定位置'}</span>
@@ -44,63 +108,12 @@ export function SheetContext({
           <InfoRow label="派給" value={task.assignee.name_zh} />
         )}
       </Card>
-      <details className={styles.metadata}>
-        <summary>更多資料</summary>
-        <div className={styles.context}>
-          <InfoRow label="專案" value={task.project_name} />
-          {task.location_text && (
-            <InfoRow label="位置補充" value={task.location_text} />
-          )}
-          {details.intake?.storage_location && (
-            <InfoRow
-              label="存放位置"
-              value={details.intake.storage_location}
-            />
-          )}
-          {details.intake?.arrival_date && (
-            <InfoRow
-              label="進場日"
-              value={<NoBreak>{details.intake.arrival_date}</NoBreak>}
-            />
-          )}
-          {details.intake?.delivery_no && (
-            <InfoRow label="送貨單號" value={details.intake.delivery_no} />
-          )}
-          {details.phase && (
-            <InfoRow label="查驗時機" value={PHASES[details.phase]} />
-          )}
-          {details.batch && (
-            <InfoRow label="批次" value={details.batch.name} />
-          )}
-          {task.due_date && (
-            <InfoRow
-              label="預定完成日"
-              value={<NoBreak>{task.due_date}</NoBreak>}
-            />
-          )}
-          {details.test?.medium && (
-            <InfoRow label="介質" value={details.test.medium} />
-          )}
-          {details.test?.test_pressure && (
-            <InfoRow
-              label="測試壓力"
-              value={keepTogether(details.test.test_pressure)}
-            />
-          )}
-          {task.status === 'COMPLETED' && inspector && (
-            <InfoRow label="檢查人員" value={inspector} />
-          )}
-          {task.inspection_date && (
-            <InfoRow
-              label="檢查日期"
-              value={<NoBreak>{task.inspection_date}</NoBreak>}
-            />
-          )}
-          {task.proxy_entry && (
-            <InfoRow label="代填資訊" value="由其他人員代填" />
-          )}
-        </div>
-      </details>
+      {metadataRows.length > 0 && (
+        <details className={styles.metadata}>
+          <summary>更多資料</summary>
+          <div className={styles.context}>{metadataRows}</div>
+        </details>
+      )}
     </>
   )
 }

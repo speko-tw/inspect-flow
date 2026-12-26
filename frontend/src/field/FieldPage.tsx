@@ -301,38 +301,40 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
   const active =
     page?.items.filter((item) => item.status !== 'COMPLETED') ?? []
   const done = page?.items.filter((item) => item.status === 'COMPLETED') ?? []
+  const projectNames = new Map(
+    (page?.items ?? []).map((item) => [item.project_id, item.project_name]),
+  )
+  const showProjectInGroups = projectNames.size > 1
   const floors = header?.floors ?? []
   const total = floors.reduce((sum, floor) => sum + floor.count, 0)
   return (
     <>
-      <div className={styles.titleRow}>
-        <h1>
-          {page
-            ? query.assigned_to_me
-              ? '我的查驗單'
-              : '全部查驗單'
-            : '查驗單'}
-        </h1>
+      <div className={styles.listLead}>
+        <div className={styles.titleRow}>
+          <h1>
+            {page
+              ? query.assigned_to_me
+                ? '我的查驗單'
+                : '全部查驗單'
+              : '查驗單'}
+          </h1>
+        </div>
+        {!showProjectInGroups && projectNames.size === 1 && (
+          <p className={styles.projectCaption}>
+            {projectNames.values().next().value}
+          </p>
+        )}
         {Boolean(header?.needs_after_photos) && (
-          <Notice
-            variant="info"
-            autoReveal={false}
-            className={styles.photoHint}
-          >
+          <Notice variant="info" autoReveal={false}>
             補改善後照片 {header!.needs_after_photos} 件
           </Notice>
         )}
+        {counts && (
+          <p className={styles.intro}>
+            有 {counts.WAITING} 張待填，點第一張開始填寫
+          </p>
+        )}
       </div>
-      {counts && (
-        <p className={styles.intro}>
-          有 {counts.WAITING} 張待填。點第一張開始填寫。
-          {!query.assigned_to_me && (
-            <span className={styles.scopeHelp}>
-              全部含其他人的單；填別人的會先問一次。
-            </span>
-          )}
-        </p>
-      )}
       {typeof notice === 'string' && (
         <Notice>
           {notice.includes('已暫存') && unuploadedCount > 0
@@ -439,6 +441,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
               items={active}
               onLeave={remember}
               showAssignee={!query.assigned_to_me}
+              showProjectName={showProjectInGroups}
             />
           )}
           {!page.items.length && (
@@ -472,6 +475,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
                     items={done}
                     onLeave={remember}
                     showAssignee={!query.assigned_to_me}
+                    showProjectName={showProjectInGroups}
                   />
                 ) : (
                   <p>這頁尚無已完成的單。</p>
@@ -484,6 +488,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
                 items={done}
                 onLeave={remember}
                 showAssignee={!query.assigned_to_me}
+                showProjectName={showProjectInGroups}
               />
             ) : (
               <p>這頁尚無已完成的單。</p>
@@ -511,8 +516,10 @@ function GroupedSheets({
   items,
   onLeave,
   showAssignee,
+  showProjectName,
 }: {
   showAssignee: boolean
+  showProjectName: boolean
   items: FieldSheet[]
   onLeave: () => void
 }) {
@@ -535,9 +542,11 @@ function GroupedSheets({
             <h2 className="group-heading">
               <span>{sheets[0].zone?.floor ?? '其他'}</span>
               <span className="group-heading-count">· {sheets.length} 張</span>
-              <span className="group-heading-count">
-                {sheets[0].project_name}
-              </span>
+              {showProjectName && (
+                <span className="group-heading-count">
+                  {sheets[0].project_name}
+                </span>
+              )}
             </h2>
             <div className={styles.cards}>
               {sheets.map((sheet) => (

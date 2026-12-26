@@ -89,6 +89,68 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     expect(within(card).getAllByRole('button')).toHaveLength(1)
   })
 
+  it('說明是一行短句，填別人的確認只在開始後出現', async () => {
+    const task = detail({
+      status: 'PENDING',
+      assignee: { id: 'other', name_zh: 'DEMO 同事' },
+      progress: { ...detail().progress, complete_count: 0 },
+    })
+    vi.mocked(fieldApi.list).mockResolvedValue(listing([task]))
+    vi.mocked(fieldApi.get).mockResolvedValue(task)
+    mountField(<FieldPage />, '/sheets?scope=all')
+    expect(
+      await screen.findByText('有 4 張待填，點第一張開始填寫'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/填別人的會先問一次/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '由我來填' })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: /開始填寫/ }))
+    expect(
+      await screen.findByRole('heading', {
+        name: '這張派給 DEMO 同事，要由你來填嗎？',
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('單一專案在標題下顯示一次，跨 active 與 done 不重複', async () => {
+    vi.mocked(fieldApi.list).mockResolvedValue(
+      listing([
+        detail({ id: 'active', status: 'IN_PROGRESS' }),
+        detail({ id: 'done', status: 'COMPLETED' }),
+      ]),
+    )
+    mountField(<FieldPage />)
+    await screen.findByText('已填 2/5 項')
+    fireEvent.click(screen.getByText('已完成（12 張）'))
+    expect(screen.getAllByText('DEMO 工程')).toHaveLength(1)
+  })
+
+  it('多專案在 active 與 done 樓層標題都顯示專案名稱', async () => {
+    vi.mocked(fieldApi.list).mockResolvedValue(
+      listing([
+        detail({ id: 'active', status: 'IN_PROGRESS' }),
+        detail({
+          id: 'done',
+          status: 'COMPLETED',
+          project_id: 'project-2',
+          project_name: 'DEMO 第二專案',
+        }),
+      ]),
+    )
+    mountField(<FieldPage />)
+    await screen.findByText('已填 2/5 項')
+    expect(
+      screen.getByRole('heading', { name: /3F.*1 張.*DEMO 工程/ }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('DEMO 第二專案')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('已完成（12 張）'))
+    expect(screen.getAllByRole('heading', { name: /DEMO 工程/ })).toHaveLength(
+      1,
+    )
+    expect(
+      await screen.findByRole('heading', { name: /DEMO 第二專案/ }),
+    ).toBeInTheDocument()
+  })
+
   it('卡片標題在狀態 badge 前方且兩者位於同一張卡片', async () => {
     vi.mocked(fieldApi.list).mockResolvedValue(
       listing([detail({ status: 'IN_PROGRESS' })]),

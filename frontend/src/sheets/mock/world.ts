@@ -231,7 +231,7 @@ const CHECKLISTS: ChecklistSpec[] = [
     ],
   },
   {
-    title: '吊架施工檢查表',
+    title: '空調設備防振安裝檢查表',
     instruction: '吊架安裝完成後逐項檢查。',
     type: 'BUILD',
     system: HVAC,
