@@ -129,7 +129,7 @@ try {
       await fp.getByText('泵房止水閥標示', { exact: true }).click()
       await fp
         .getByRole('button', {
-          name: /^開始作答，項次 \d+：閥件標示與開關方向$/,
+          name: /^開始作答，檢查項目 \d+：閥件標示與開關方向$/,
         })
         .click()
       await fp.getByRole('button', { name: '從相簿選擇', exact: true }).click()
