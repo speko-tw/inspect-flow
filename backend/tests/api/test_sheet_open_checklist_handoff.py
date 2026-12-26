@@ -76,6 +76,12 @@ def test_invalid_checklist_is_atomic_and_records_core_error_contract(
         else "inspection_task.invalid_project_item"
     )
     record_property("core_validation_response", json.dumps(response.json()))
+    assert response.json()["error"].get("fields") == [
+        {
+            "path": "/rows/1/checklist_id",
+            "code": response.json()["error"]["code"],
+        }
+    ]
     db_session.expire_all()
     assert [
         db_session.scalar(select(func.count()).select_from(model))
