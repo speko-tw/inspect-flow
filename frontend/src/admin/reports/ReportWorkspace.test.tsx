@@ -172,6 +172,48 @@ it('從列表繼續草稿，修改只影響報告並以期望版次儲存', asyn
   expect(await screen.findByText(/草稿已儲存/)).toBeInTheDocument()
 })
 
+it('詳情標題採用相同的收錄檢查表名稱', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...detail,
+    sent_on: null,
+    numbering: { letter: 'A', send_no: 1, provisional: true },
+    coverage: [
+      { id: 'c1', title: '材料進場檢查表', task_name: '材料進場' },
+      { id: 'c2', title: '材料進場檢查表', task_name: '材料補件' },
+    ],
+  } as api.ReportDetail)
+  render(page('/projects/p1/reports/r1'))
+  expect(
+    await screen.findByRole('heading', { name: '材料進場檢查表' }),
+  ).toBeInTheDocument()
+})
+
+it('詳情的檢查表名稱不同時顯示收錄張數', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...detail,
+    sent_on: null,
+    numbering: { letter: 'A', send_no: 1, provisional: true },
+    coverage: [
+      { id: 'c1', title: '材料進場檢查表', task_name: '材料進場' },
+      { id: 'c2', title: '施工查核表', task_name: '防水施工' },
+    ],
+  } as api.ReportDetail)
+  render(page('/projects/p1/reports/r1'))
+  expect(
+    await screen.findByRole('heading', {
+      name: '查驗報告（2 張檢查表）',
+    }),
+  ).toBeInTheDocument()
+})
+
+it('舊契約或尚未收錄時保留報告詳情標題', async () => {
+  vi.mocked(api.getReport).mockResolvedValue(detail)
+  render(page('/projects/p1/reports/r1'))
+  expect(
+    await screen.findByRole('heading', { name: '報告詳情' }),
+  ).toBeInTheDocument()
+})
+
 it('列表有「內容」與「最後更新」，唯讀成員看得到說明', async () => {
   vi.mocked(api.listReports).mockResolvedValue({
     items: [

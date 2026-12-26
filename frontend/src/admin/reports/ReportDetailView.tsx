@@ -18,6 +18,15 @@ import './ReportDetailView.css'
 
 const EDITABLE = ['DRAFT', 'PENDING_ISSUE', 'EXPIRED']
 
+function reportHeading(detail: api.ReportDetail): string {
+  const names = detail.coverage.map((item) => item.title)
+  if (!('sent_on' in detail) || !detail.numbering || names.length === 0) {
+    return '報告詳情'
+  }
+  if (names.every((name) => name === names[0])) return names[0]
+  return `查驗報告（${names.length} 張檢查表）`
+}
+
 /** 產生紀錄：新的在前，失敗列附白話原因，重新整理後仍在。 */
 function AttemptHistory({ attempts }: { attempts: api.ReportAttemptRow[] }) {
   if (attempts.length === 0) return null
@@ -107,12 +116,13 @@ export function ReportDetailView({
   // 狀態前進（預覽、待核發、核發）後就不再成立。
   const showRevisionMessage =
     ['DRAFT', 'EXPIRED'].includes(detail.status) && !hasPreview
+  const heading = reportHeading(detail)
 
   return (
     <section className="report-workspace">
       <header className="report-titlebar">
         <div>
-          <h2>報告詳情</h2>
+          <h2>{heading}</h2>
           <p>{detail.name ?? detail.document_number}</p>
         </div>
         <button type="button" onClick={onBack}>
