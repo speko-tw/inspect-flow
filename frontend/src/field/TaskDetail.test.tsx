@@ -36,9 +36,7 @@ describe('SHT 現場單頁', () => {
     )
     expect(screen.getByText('派給')).toBeInTheDocument()
     expect(screen.getByText('檢查表')).toBeInTheDocument()
-    expect(screen.getByText('進貨數量').nextElementSibling).toHaveTextContent(
-      '24 組',
-    )
+    expect(screen.queryByText('進貨數量')).not.toBeInTheDocument()
     expect(screen.getByText('預定完成日')).toBeInTheDocument()
     expect(screen.getByRole('list', { name: '檢查項目' })).toHaveTextContent(
       '標準：≤ 3 m',

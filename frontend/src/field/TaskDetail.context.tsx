@@ -9,7 +9,7 @@ import styles from './FieldPage.module.css'
 
 const PHASES = { BEFORE: '施工前', DURING: '施工中', AFTER: '施工完成' }
 
-/** SHT-R96：保留現場查看所需基本資料與單張進貨資訊。 */
+/** SHT-R96：保留現場查看所需基本資料，數量依現場可見性規定排除。 */
 export function SheetContext({
   task,
   details,
@@ -37,20 +37,6 @@ export function SheetContext({
       )}
       {details.intake?.delivery_no && (
         <InfoRow label="送貨單號" value={details.intake.delivery_no} />
-      )}
-      {details.intake?.received_qty && (
-        <InfoRow
-          label="進貨數量"
-          value={
-            <>
-              {keepTogether(
-                `${details.intake.received_qty} ` +
-                  `${details.intake.received_qty_unit || ''}`,
-              )}
-              （照進貨單，不印在報告上）
-            </>
-          }
-        />
       )}
       {details.phase && (
         <InfoRow label="查驗時機" value={PHASES[details.phase]} />

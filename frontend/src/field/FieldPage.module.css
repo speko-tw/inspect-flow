@@ -375,3 +375,18 @@
   display: block;
   line-height: 1.4;
 }
+
+/* 桌機將同組資料排成兩欄，縮短跨列閱讀距離。 */
+@media (min-width: 64rem) {
+  .context,
+  .points {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+  }
+
+  .points li,
+  .points a {
+    height: 100%;
+  }
+}
