@@ -81,25 +81,7 @@ function ChecklistLibraryContent({
       key: 'name',
       label: '檢查表範本',
       card: 'title',
-      render: (row) =>
-        canApply ? (
-          <label className="checklists-template-select">
-            <input
-              type="checkbox"
-              checked={selected.includes(row.id)}
-              onChange={() =>
-                setSelected((current) =>
-                  current.includes(row.id)
-                    ? current.filter((id) => id !== row.id)
-                    : [...current, row.id],
-                )
-              }
-            />
-            <span>{row.name}</span>
-          </label>
-        ) : (
-          row.name
-        ),
+      render: (row) => row.name,
     },
     {
       key: 'type',
@@ -127,11 +109,29 @@ function ChecklistLibraryContent({
     },
     {
       key: 'preview',
-      label: '內容',
+      label: '操作',
       card: 'action',
       fit: true,
       render: (row) => (
         <RowActions>
+          {/* 勾選放操作區，讓手機上的長名稱保有整列寬度。 */}
+          {canApply && (
+            <label className="checklists-template-select">
+              <input
+                type="checkbox"
+                aria-label={row.name}
+                checked={selected.includes(row.id)}
+                onChange={() =>
+                  setSelected((current) =>
+                    current.includes(row.id)
+                      ? current.filter((id) => id !== row.id)
+                      : [...current, row.id],
+                  )
+                }
+              />
+              <span>選取</span>
+            </label>
+          )}
           <Button
             aria-expanded={preview === row.id}
             aria-controls={`template-preview-${row.id}`}
