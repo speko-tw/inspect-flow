@@ -215,6 +215,7 @@ export function ConfirmBox({
           }}
           tabIndex={-1}
         >
+          <span aria-hidden="true">{variant === 'danger' ? '！ ' : 'ⓘ '}</span>
           {title}
         </Heading>
       ) : null}

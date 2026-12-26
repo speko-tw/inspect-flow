@@ -11,7 +11,7 @@
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   border-bottom: 3px solid transparent;
   color: var(--color-text-primary);
   text-decoration: none;
@@ -21,11 +21,12 @@
 .template-tabs a[aria-current='page'] {
   border-bottom-color: var(--color-selection);
   background: var(--color-selected-bg);
+  color: var(--color-selection);
   font-weight: 700;
 }
 
 @media (hover: hover) {
-  .template-tabs a:hover {
+  .template-tabs a:not([aria-current='page']):hover {
     background: var(--color-bg-muted);
   }
 }
