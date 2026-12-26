@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 
 import type { ChecklistPointOut, PointIn } from '../types'
 import { createMockSheets } from './engine'
+import { fillSheet } from './world'
 
 function input(point: ChecklistPointOut): PointIn {
   const field = point.numeric_standard?.measurement_field_id
@@ -164,4 +165,58 @@ it('未知／重複項目與欄位 id 拒絕，省略 id 的新項不得冒用�
     },
   })
   expect(checklist.points[0].id).not.toBe(original)
+})
+
+it('只重排同 id 實測欄為文字變動，套用保留結果、草稿與照片', async () => {
+  const { transport, controls } = createMockSheets({ role: 'manager' })
+  const world = controls.world()
+  const sheet = world.sheets.find(
+    (s) =>
+      s.status === 'IN_PROGRESS' &&
+      s.points.some((p) => p.measurement_fields.length > 1),
+  )!
+  expect(sheet).toBeDefined()
+  fillSheet(world, sheet, { judged: 1, drafts: [2] }, world.people[0])
+  expect(world.results.get(sheet.id)).toHaveLength(1)
+  expect(world.drafts.get(sheet.id)).toHaveLength(1)
+  expect(sheet.points[0].photo_count).toBeGreaterThan(0)
+  const checklist = world.checklists.find((c) => c.id === sheet.checklist.id)!
+  const old = structuredClone(sheet)
+  const results = structuredClone(world.results)
+  const drafts = structuredClone(world.drafts)
+  const voided = structuredClone(world.voided)
+  const voidedDrafts = structuredClone(world.voidedDrafts)
+  const voidedPhotos = structuredClone(world.voidedPhotos)
+  const inspection_points = checklist.points.map((p) => ({
+    ...input(p),
+    measurement_fields: input(p).measurement_fields!.toReversed(),
+  }))
+  const path = { pid: world.project.id, item_id: checklist.id }
+  const before = structuredClone(world)
+  const preview = await transport('checklists.preview_change', {
+    path,
+    body: { inspection_points },
+  })
+  expect(world).toEqual(before)
+  const changes = preview.data.open_sheets.find((s) => s.id === sheet.id)!
+  expect(changes.points.length).toBeGreaterThan(0)
+  expect(changes.points.every((p) => p.change === 'TEXT_ONLY')).toBe(true)
+  await transport('checklists.update', {
+    path,
+    body: { inspection_points, apply_to_open_sheets: true },
+  })
+  for (const point of sheet.points) {
+    const previous = old.points.find((p) => p.point_id === point.point_id)!
+    expect(point.measurement_fields).toEqual(
+      previous.measurement_fields.toReversed(),
+    )
+    expect(point.numeric_standard).toEqual(previous.numeric_standard)
+    expect(point.photo_count).toBe(previous.photo_count)
+    expect(point.needs_refill).toBe(previous.needs_refill)
+  }
+  expect(world.results).toEqual(results)
+  expect(world.drafts).toEqual(drafts)
+  expect(world.voided).toEqual(voided)
+  expect(world.voidedDrafts).toEqual(voidedDrafts)
+  expect(world.voidedPhotos).toEqual(voidedPhotos)
 })
