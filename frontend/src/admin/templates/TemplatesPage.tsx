@@ -1011,7 +1011,11 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
             <FieldError id="tpl-code-error">{errors.code}</FieldError>
           </>
         )}
-        <BottomBar className="tpl-name-actions" aria-label="表單操作">
+        <BottomBar
+          className="tpl-name-actions"
+          aria-label="表單操作"
+          desktopSticky
+        >
           <Button onClick={resetMode} type="button">
             取消
           </Button>

@@ -1,4 +1,9 @@
-export { Badge, type BadgeVariant } from './Badge'
+export {
+  Badge,
+  OverdueBadge,
+  SheetStatusBadge,
+  type BadgeVariant,
+} from './Badge'
 export { Button, type ButtonVariant } from './Button'
 export { Card } from './Card'
 export { Field } from './Field'

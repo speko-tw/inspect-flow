@@ -122,11 +122,32 @@ describe('元件展示頁', () => {
       'danger-zone',
       'wizard',
       'form-states',
+      'principles',
       'bottom-bar',
     ])
     expect(
       screen.getByRole('heading', { name: /元件展示/ }),
     ).toBeInTheDocument()
+  })
+
+  it('原則範例頁（?c=principles）只放十二條原則的範例', () => {
+    render(
+      <MemoryRouter>
+        <Showcase data="normal" only="principles" />
+      </MemoryRouter>,
+    )
+    const ids = [...document.querySelectorAll('[data-showcase]')].map((el) =>
+      el.getAttribute('data-showcase'),
+    )
+    expect(ids).toEqual(['principles'])
+    // 範例涵蓋：分段選中、群組標題、卡片名稱、返回連結、確認框、提示框。
+    expect(document.querySelector('.group-heading')).not.toBeNull()
+    expect(document.querySelector('.card-name')).not.toBeNull()
+    expect(document.querySelector('.back-link')).not.toBeNull()
+    expect(document.querySelector('.confirm-box')).not.toBeNull()
+    expect(
+      document.querySelector('.segmented-filter [aria-pressed="true"]'),
+    ).not.toBeNull()
   })
 
   it('資料集符合 UDS-R42：長名稱 ≥ 40 字、零筆、大量資料 ≥ 200 筆', () => {

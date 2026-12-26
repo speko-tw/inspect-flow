@@ -76,7 +76,9 @@
 .project-template-targets label:has(input:checked) {
   border-color: var(--color-selection);
   font-weight: 700;
-  background: var(--color-selected-bg);
+  /* 選中卡片的名稱對比 ≥ 12：深色的 selected-bg 只有 8.77:1（#1305）。 */
+  background: var(--color-selected-fill);
+  color: var(--color-selected-text);
 }
 .project-template-targets label:has(input:checked)::before {
   content: '✓ ' / '';
