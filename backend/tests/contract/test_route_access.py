@@ -2,6 +2,7 @@
 (AUT-AC16) and AUT-R23's shared error-code registry (AUT-AC22).
 """
 
+import pytest
 from fastapi import APIRouter, Depends, FastAPI
 
 from app.api.errors import (
@@ -16,10 +17,15 @@ from app.auth.access import (
     declared_public_routes,
     iter_route_access,
     require_admin,
+    require_project_permission,
     undeclared_routes,
 )
 from app.main import create_app
 from tests.contract.test_error_envelope import DOT_NAMESPACE_RE
+from tests.permission_conversion_fixtures import (
+    RETIRED_SHEET_PERMISSION_CODES,
+    SHEET_ACTION_MINIMUM_ROLES,
+)
 
 
 def test_aut_ac16_every_business_route_has_exactly_one_declaration() -> None:
@@ -801,3 +807,46 @@ def test_only_complete_route_can_transition_task_to_completed():
         assert body["additionalProperties"] is False
         assert "status" not in body["properties"]
     assert ("POST", prefix + ":complete") in routes
+
+
+@pytest.mark.parametrize("code", sorted(SHEET_ACTION_MINIMUM_ROLES))
+def test_sht_ac44_new_codes_use_existing_route_access_declaration(code):
+    """SHT-R44：新碼沿用單一權限守衛與宣告，不另造授權入口。"""
+    app = FastAPI()
+
+    @app.delete(
+        "/api/v1/projects/{project_id}/sht-permission-probe",
+        dependencies=[
+            Depends(require_project_permission(code), scope="function")
+        ],
+    )
+    def probe() -> None:
+        """只驗證宣告契約，不提供查驗單狀態動作。"""
+
+    routes = list(iter_route_access(app))
+    assert len(routes) == 1
+    declaration = routes[0].declaration
+    assert declaration is not None
+    assert declaration.level is AccessLevel.PROJECT_PERMISSION
+    assert declaration.permission_code == code
+    assert undeclared_routes(app) == []
+
+
+@pytest.mark.parametrize("code", sorted(RETIRED_SHEET_PERMISSION_CODES))
+def test_sht_ac44_retired_codes_cannot_declare_new_routes(code):
+    """SHT-R44：宣告時即拒絕撤回碼，避免新端點繼續引用舊契約。"""
+    with pytest.raises(ValueError, match="registered permission code"):
+        require_project_permission(code)
+
+
+def test_sht_r01_mounted_routes_do_not_reference_retired_permissions():
+    """SHT-R01／R44：實際路由不得殘留已撤回的計畫端點或權限碼。"""
+    routes = list(iter_route_access(create_app()))
+    assert routes
+    for route in routes:
+        assert "/inspection-plans" not in route.path
+        assert route.declaration is not None
+        assert (
+            route.declaration.permission_code
+            not in RETIRED_SHEET_PERMISSION_CODES
+        )

@@ -57,46 +57,6 @@
       "min_role": "engineer"
     },
     {
-      "name": "INSPECTION_PLAN_READ",
-      "code": "inspection_plan.read",
-      "description": "讀取查核計畫",
-      "scope": "project",
-      "module": "inspection",
-      "min_role": "viewer"
-    },
-    {
-      "name": "INSPECTION_PLAN_CREATE",
-      "code": "inspection_plan.create",
-      "description": "建立查核計畫",
-      "scope": "project",
-      "module": "inspection",
-      "min_role": "engineer"
-    },
-    {
-      "name": "INSPECTION_PLAN_MANAGE",
-      "code": "inspection_plan.manage",
-      "description": "管理查核計畫",
-      "scope": "project",
-      "module": "inspection",
-      "min_role": "engineer"
-    },
-    {
-      "name": "INSPECTION_PLAN_ARCHIVE",
-      "code": "inspection_plan.archive",
-      "description": "封存查核計畫",
-      "scope": "project",
-      "module": "inspection",
-      "min_role": "engineer"
-    },
-    {
-      "name": "INSPECTION_PLAN_UNARCHIVE",
-      "code": "inspection_plan.unarchive",
-      "description": "取消封存查核計畫",
-      "scope": "project",
-      "module": "inspection",
-      "min_role": "engineer"
-    },
-    {
       "name": "INSPECTION_TASK_READ",
       "code": "inspection_task.read",
       "description": "讀取查核任務",
@@ -145,12 +105,28 @@
       "min_role": "inspector"
     },
     {
-      "name": "INSPECTION_TASK_DELETE_DRAFT",
-      "code": "inspection_task.delete_draft",
-      "description": "刪除草稿查核任務",
+      "name": "INSPECTION_TASK_DELETE",
+      "code": "inspection_task.delete",
+      "description": "刪除未開始且無紀錄的查驗單",
       "scope": "project",
       "module": "inspection",
       "min_role": "engineer"
+    },
+    {
+      "name": "INSPECTION_TASK_DELETE_STARTED",
+      "code": "inspection_task.delete_started",
+      "description": "刪除已開始且無紀錄的查驗單",
+      "scope": "project",
+      "module": "inspection",
+      "min_role": "manager"
+    },
+    {
+      "name": "INSPECTION_TASK_VOID_COMPLETED",
+      "code": "inspection_task.void_completed",
+      "description": "作廢或恢復已完成查驗單",
+      "scope": "project",
+      "module": "inspection",
+      "min_role": "manager"
     },
     {
       "name": "INSPECTION_TASK_CANCEL",
