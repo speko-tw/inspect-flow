@@ -1,0 +1,15 @@
+{
+  "error": {
+    "code": "request.validation_failed",
+    "fields": [
+      {
+        "path": "/rows/2/name",
+        "code": "field.required"
+      },
+      {
+        "path": "/rows/0/locations/1/zone_id",
+        "code": "inspection_task.invalid_zone"
+      }
+    ]
+  }
+}

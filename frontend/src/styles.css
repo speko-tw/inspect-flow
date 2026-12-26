@@ -883,7 +883,7 @@ button:disabled {
   background: transparent;
   color: var(--link);
   font: inherit;
-  font-weight: 400;
+  font-weight: 600;
   text-decoration: none;
   cursor: pointer;
 }
@@ -1735,10 +1735,9 @@ a.app-header-tab[aria-current='page'] {
   gap: var(--space-3);
   box-sizing: border-box;
   margin-block: var(--space-3);
-  padding: var(--space-4);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--border-strong);
-  border-left-width: 4px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--surface-alt);
   color: var(--text);
   overflow-wrap: anywhere;
@@ -1747,15 +1746,18 @@ a.app-header-tab[aria-current='page'] {
 /* 會立刻剝奪他人存取或無法復原：紅邊；授予、恢復與一般確認：藍邊。 */
 .confirm-box-danger {
   border-color: var(--danger);
+  background: var(--color-status-danger-bg);
 }
 
 .confirm-box-neutral {
   border-color: var(--primary);
+  background: var(--color-status-info-bg);
 }
 
 .confirm-box-title {
   margin: 0;
-  font-size: 1.1rem;
+  font-size: var(--font-size-body);
+  font-weight: 600;
 }
 
 .confirm-box-body {

@@ -57,15 +57,22 @@
 
 .badge,
 .tag {
-  display: inline-flex;
+  display: inline-block;
+  box-sizing: border-box;
   height: 24px;
-  align-items: center;
+  /* 徽章與標籤不換行：表格欄寬被擠時也不會變成一字一行（UDS-R42 第 3 條）；
+     太長的文字以刪節號收尾，不撐開版面。 */
+  max-width: min(100%, 14rem);
   padding: 0 var(--space-2);
+  overflow: hidden;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   font-size: var(--font-size-micro);
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
 }
 
 .neutral {
@@ -198,6 +205,8 @@
 }
 
 .fieldLabel {
+  /* 全站 label 預設是 grid，必填星號會被擠到下一行。 */
+  display: block;
   font-weight: 700;
 }
 

@@ -1,0 +1,63 @@
+{
+  "items": [
+    {
+      "id": "6c1f0e0a-0000-4000-8000-000000000066",
+      "project_id": "6c1f0e0a-0000-4000-8000-000000000001",
+      "name": "吊架",
+      "inspection_type": "BUILD",
+      "system": {
+        "code": "HVAC",
+        "name": "空調系統"
+      },
+      "phase": "DURING",
+      "due_date": "2026-12-31",
+      "batch": null,
+      "checklist": {
+        "id": "6c1f0e0a-0000-4000-8000-00000000001f",
+        "title": "材料進場檢查表"
+      },
+      "zone": {
+        "id": "6c1f0e0a-0000-4000-8000-000000000015",
+        "name": "3F 東區",
+        "kind": "ZONE",
+        "floor": "3F",
+        "is_active": true
+      },
+      "location_text": "機房北側",
+      "intake": null,
+      "test": null,
+      "status": "PENDING",
+      "assignee": {
+        "id": "6c1f0e0a-0000-4000-8000-00000000000b",
+        "name_zh": "王小明"
+      },
+      "dispatched_at": "2026-12-24T02:00:00Z",
+      "started_at": null,
+      "completed_at": null,
+      "inspection_date": null,
+      "cancelled": null,
+      "progress": {
+        "point_count": 4,
+        "judged_count": 0,
+        "complete_count": 0,
+        "draft_count": 0,
+        "fail_count": 0,
+        "na_count": 0
+      },
+      "deficiency": {
+        "total": 0,
+        "open": 0
+      },
+      "has_record": false,
+      "overdue": {
+        "is_overdue": false,
+        "days": 0
+      },
+      "report_refs": [],
+      "allowed_actions": ["edit", "assign", "start", "cancel"],
+      "creation_group_id": "6c1f0e0a-0000-4000-8000-000000000385",
+      "row_version": 2,
+      "created_at": "2026-12-21T02:05:00Z"
+    }
+  ]
+}

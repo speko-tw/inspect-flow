@@ -1,0 +1,17 @@
+{
+  "error": {
+    "code": "inspection_task.undo_blocked",
+    "details": {
+      "blocked": [
+        {
+          "task_id": "6c1f0e0a-0000-4000-8000-000000000065",
+          "reason": "HAS_RECORD"
+        },
+        {
+          "task_id": "6c1f0e0a-0000-4000-8000-000000000066",
+          "reason": "STARTED"
+        }
+      ]
+    }
+  }
+}

@@ -3,14 +3,17 @@
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
+from sqlalchemy.orm import Session
 
 from app.api.errors import ErrorCode
 from app.models import (
-    InspectionPlan,
+    AuditLog,
+    Evidence,
     InspectionResult,
     InspectionTask,
     ProjectMember,
+    ResultDeficiency,
 )
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_results_write import _put, _result_world
@@ -42,7 +45,7 @@ def _member_id(db, project, user):
 
 
 def _assert_defect_projections(world, count):
-    """CMV-AC11：詳情、Plan 與內外業清單須即時推導相同旗標。"""
+    """CMV-AC11：詳情與內外業清單須即時推導相同旗標。"""
     paths = [
         (world["admin"], f"/api/v1/inspection-tasks/{world['task_id']}"),
         (world["field"], f"/api/v1/field/inspection-tasks/{world['task_id']}"),
@@ -52,12 +55,6 @@ def _assert_defect_projections(world, count):
         response = client.get(path)
         assert response.status_code == 200, response.text
         rows.append(response.json())
-    response = world["admin"].get(
-        f"/api/v1/inspection-plans/{world['plan_id']}"
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["status"] == "COMPLETED"
-    rows.extend(response.json()["tasks"])
     for client, path, params in [
         (
             world["admin"],
@@ -133,7 +130,7 @@ def test_missing_results_precheck_and_complete_match_and_are_atomic(
     assert len(data["problems"]) == 3
     assert {p["kind"] for p in data["problems"]} == {"result_missing"}
     failed = _complete(world)
-    assert failed.status_code == 422, failed.text
+    assert failed.status_code == 409, failed.text
     assert failed.json()["error"] == {
         "code": "inspection_task.items_incomplete",
         "details": {"problems": data["problems"]},
@@ -175,13 +172,6 @@ def test_ready_completes_plan_and_preserves_actor_snapshot(
     assert response.json()["has_defects"] is defect
     assert response.json()["defect_count"] == int(defect)
     _assert_defect_projections(world, int(defect))
-    plan = (
-        world["admin"]
-        .get(f"/api/v1/inspection-plans/{world['plan_id']}")
-        .json()
-    )
-    assert plan["status"] == "COMPLETED"
-    assert plan["tasks"][0]["defect_count"] == int(defect)
     db_session.expire_all()
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
     actor = world["field_user"]
@@ -633,7 +623,7 @@ def test_defensive_matrix_revalidates_current_snapshot(
             "measurement_field_id": str(field.source_field_id),
         } in problems
     failed = _complete(world)
-    assert failed.status_code == 422, failed.text
+    assert failed.status_code == 409, failed.text
     assert failed.json()["error"]["details"]["problems"] == problems
 
 
@@ -661,7 +651,7 @@ def test_complete_and_result_write_serialize_in_both_orders(
     first,
     capsys,
 ):
-    """CMV-AC32：持有實際 Plan 鎖後才啟動競爭 HTTP 請求。"""
+    """CMV-AC32：持有實際 Task 鎖後才啟動競爭 HTTP 請求。"""
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
@@ -674,6 +664,7 @@ def test_complete_and_result_write_serialize_in_both_orders(
     held, competing, release = Event(), Event(), Event()
     holder = []
     backend_pids = {}
+    waiting_sql = {}
 
     def before(conn, _cursor, statement, _params, _context, _many):
         if (
@@ -686,20 +677,21 @@ def test_complete_and_result_write_serialize_in_both_orders(
                 )
                 or (
                     conn.dialect.name == "postgresql"
-                    and statement.startswith("SELECT inspection_plans.")
+                    and statement.startswith("SELECT inspection_tasks.")
                     and "FOR UPDATE" in statement
                 )
             )
         ):
             if conn.dialect.name == "postgresql":
                 backend_pids["waiter"] = _cursor.connection.info.backend_pid
+                waiting_sql["task"] = statement
             competing.set()
 
     def after(conn, _cursor, statement, _params, _context, _many):
         locked = (
-            statement.startswith("UPDATE inspection_plans SET id=")
+            statement.startswith("UPDATE inspection_tasks SET updated_at=")
             if conn.dialect.name == "sqlite"
-            else statement.startswith("SELECT inspection_plans.")
+            else statement.startswith("SELECT inspection_tasks.")
             and "FOR UPDATE" in statement
         )
         if not holder and locked:
@@ -723,8 +715,8 @@ def test_complete_and_result_write_serialize_in_both_orders(
             client=world["field_two"],
         )
 
-    def confirm_plan_lock_wait(engine):
-        """CMV-AC32：確認 PG 等待者卡在持有者的 Plan 列鎖。"""
+    def confirm_task_lock_wait(engine):
+        """CMV-AC32：確認 PG 等待者卡在持有者的 Task 列鎖。"""
         from time import monotonic
 
         from sqlalchemy import text
@@ -748,17 +740,21 @@ def test_complete_and_result_write_serialize_in_both_orders(
                     observed is not None
                     and observed.wait_event_type == "Lock"
                     and backend_pids["holder"] in observed.blockers
-                    and "FROM inspection_plans" in observed.query
-                    and "FOR UPDATE" in observed.query
+                    # pg_stat_activity 可能只保留 SELECT 前 1024 bytes。
+                    # 完整鎖 SQL 取自同一 cursor，並以 PID、前綴驗真。
+                    and observed.query.startswith("SELECT inspection_tasks.")
+                    and waiting_sql["task"].startswith(observed.query)
+                    and "FROM inspection_tasks" in waiting_sql["task"]
+                    and "FOR UPDATE" in waiting_sql["task"]
                 ):
                     with capsys.disabled():
                         print(
-                            f"CMV-AC32 {first}: PostgreSQL Plan lock verified",
+                            f"CMV-AC32 {first}: PostgreSQL Task lock verified",
                             flush=True,
                         )
                     return
                 release.wait(0.01)
-        raise AssertionError(f"no PostgreSQL Plan lock wait: {observed}")
+        raise AssertionError(f"no PostgreSQL Task lock wait: {observed}")
 
     engine = get_engine()
     event.listen(engine, "before_cursor_execute", before)
@@ -779,7 +775,7 @@ def test_complete_and_result_write_serialize_in_both_orders(
             try:
                 assert competing.wait(timeout=10), "未觀察到競爭 SQL"
                 if engine.dialect.name == "postgresql":
-                    confirm_plan_lock_wait(engine)
+                    confirm_task_lock_wait(engine)
             finally:
                 release.set()
             leading = lead.result(timeout=15)
@@ -809,23 +805,63 @@ def test_failure_during_completion_rolls_back_all_metadata(
     monkeypatch,
     tmp_path,
 ):
-    from app.services import inspection_planning
-
     world = _result_world(db_session, make_client)
-    _ready(world, monkeypatch, tmp_path)
+    _ready(world, monkeypatch, tmp_path, defect=True)
 
-    def fail(_db, _plan):
-        raise RuntimeError("completion rollback probe")
+    task_id = UUID(world["task_id"])
+    before_results = [
+        (
+            row.id,
+            row.outcome,
+            row.revision,
+            row.voided_at,
+            row.filled_by_snapshot,
+            row.judged_by_snapshot,
+        )
+        for row in db_session.scalars(
+            select(InspectionResult).where(InspectionResult.task_id == task_id)
+        )
+    ]
+    before_photos = [
+        (row.id, row.voided_at)
+        for row in db_session.scalars(
+            select(Evidence).where(Evidence.task_id == task_id)
+        )
+    ]
+    before_deficiencies = [
+        (row.id, row.result_id, row.origin)
+        for row in db_session.scalars(
+            select(ResultDeficiency).where(ResultDeficiency.task_id == task_id)
+        )
+    ]
+    before_audit = [
+        (row.id, row.event_type, row.before, row.after)
+        for row in db_session.scalars(
+            select(AuditLog).where(AuditLog.task_id == task_id)
+        )
+    ]
 
-    monkeypatch.setattr(inspection_planning, "_refresh_plan_status", fail)
-    with pytest.raises(RuntimeError, match="completion rollback probe"):
-        _complete(
-            world,
-            {
-                "proxy_entry": True,
-                "actual_inspector": "王工",
-                "actual_inspector_identity_type": "EXTERNAL",
-            },
+    def fail_before_auto_deficiency_flush(session, _flush_context, _instances):
+        if any(
+            isinstance(row, ResultDeficiency) and row.origin == "AUTO"
+            for row in session.new
+        ):
+            raise RuntimeError("completion rollback probe")
+
+    event.listen(Session, "before_flush", fail_before_auto_deficiency_flush)
+    try:
+        with pytest.raises(RuntimeError, match="completion rollback probe"):
+            _complete(
+                world,
+                {
+                    "proxy_entry": True,
+                    "actual_inspector": "王工",
+                    "actual_inspector_identity_type": "EXTERNAL",
+                },
+            )
+    finally:
+        event.remove(
+            Session, "before_flush", fail_before_auto_deficiency_flush
         )
     db_session.expire_all()
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
@@ -836,6 +872,41 @@ def test_failure_during_completion_rolls_back_all_metadata(
     assert task.actual_inspector_identity_type is None
     assert task.actual_inspector_project_member_id is None
     assert task.actual_inspector_user_id is None
+    assert [
+        (
+            row.id,
+            row.outcome,
+            row.revision,
+            row.voided_at,
+            row.filled_by_snapshot,
+            row.judged_by_snapshot,
+        )
+        for row in db_session.scalars(
+            select(InspectionResult).where(
+                InspectionResult.task_id == UUID(world["task_id"])
+            )
+        )
+    ] == before_results
+    assert [
+        (row.id, row.voided_at)
+        for row in db_session.scalars(
+            select(Evidence).where(Evidence.task_id == UUID(world["task_id"]))
+        )
+    ] == before_photos
+    assert [
+        (row.id, row.result_id, row.origin)
+        for row in db_session.scalars(
+            select(ResultDeficiency).where(
+                ResultDeficiency.task_id == UUID(world["task_id"])
+            )
+        )
+    ] == before_deficiencies
+    assert [
+        (row.id, row.event_type, row.before, row.after)
+        for row in db_session.scalars(
+            select(AuditLog).where(AuditLog.task_id == UUID(world["task_id"]))
+        )
+    ] == before_audit
 
 
 @pytest.mark.parametrize("excluded", ["overview", "deleted", "voided"])
@@ -865,7 +936,7 @@ def test_excluded_photos_never_satisfy_completion(
     problems = _check(world).json()["problems"]
     assert len(problems) == 2
     assert all(p["kind"] == "photos_insufficient" for p in problems)
-    assert _complete(world).status_code == 422
+    assert _complete(world).status_code == 409
 
 
 def test_precheck_permissions_draft_and_revoked_role(
@@ -947,7 +1018,7 @@ def test_photo_minimum_is_snapshot_based_and_matches_fev(
     ]
     assert problems[0]["required"] == 2
     assert problems[0]["covered"] == 1
-    assert _complete(world).status_code == 422
+    assert _complete(world).status_code == 409
     response = _upload(
         world,
         world["task_id"],
@@ -1043,8 +1114,8 @@ def test_all_four_problem_kinds_are_atomic(
     )
     other.needs_reinspection = True
     db_session.commit()
-    plan = db_session.get(InspectionPlan, UUID(world["plan_id"]))
-    before = plan.status
+    task_before = db_session.get(InspectionTask, UUID(world["task_id"]))
+    before = task_before.status
     checked = _check(world)
     assert checked.status_code == 200, checked.text
     problems = checked.json()["problems"]
@@ -1065,14 +1136,14 @@ def test_all_four_problem_kinds_are_atomic(
         "kind": "needs_reinspection",
     } in problems
     failed = _complete(world)
-    assert failed.status_code == 422, failed.text
+    assert failed.status_code == 409, failed.text
     assert failed.json()["error"]["details"]["problems"] == problems
     db_session.expire_all()
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
     assert task.status == "IN_PROGRESS"
     assert task.completed_by is task.completed_at is None
     assert task.completed_by_snapshot is None
-    assert plan.status == before
+    assert task.status == before
 
 
 def test_missing_current_snapshot_rejects_completion(db_session, make_client):
@@ -1098,14 +1169,12 @@ def test_missing_current_snapshot_rejects_completion(db_session, make_client):
     assert checked.json()["ready"] is False
     assert checked.json()["problems"] == expected
     failed = _complete(world)
-    assert failed.status_code == 422, failed.text
+    assert failed.status_code == 409, failed.text
     assert failed.json()["error"]["details"]["problems"] == expected
     db_session.expire_all()
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
     assert task.status == "IN_PROGRESS"
     assert task.completed_by is task.completed_at is None
-    plan = db_session.get(InspectionPlan, UUID(world["plan_id"]))
-    assert plan.status == "IN_PROGRESS"
 
 
 def test_generic_patch_cannot_complete_task(db_session, make_client):

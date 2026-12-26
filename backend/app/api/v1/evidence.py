@@ -20,6 +20,10 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 
 from app.api import limits
 from app.api.errors import APIError, ErrorCode
+from app.api.v1.inspection_planning_common import (
+    _resource_permission,
+    _resource_permission_hint,
+)
 from app.auth.access import permission_gaps, require_login_access
 from app.auth.dependencies import (
     get_db,
@@ -418,7 +422,17 @@ def _process_upload(
     return JSONResponse(result, status_code=200 if replayed else 201)
 
 
-@router.post("/inspection-tasks/{task_id}/photos")
+@router.post(
+    "/inspection-tasks/{task_id}/photos",
+    dependencies=[
+        Depends(
+            _resource_permission(
+                "task", "inspection_task.inspect", hide_nonmember=False
+            ),
+            scope="function",
+        )
+    ],
+)
 async def upload_photo(
     task_id: UUID,
     request: Request,
@@ -470,7 +484,15 @@ def _prepare_mutation(
         cache.clear()
 
 
-@router.patch("/inspection-tasks/{task_id}/photos/{photo_id}")
+@router.patch(
+    "/inspection-tasks/{task_id}/photos/{photo_id}",
+    dependencies=[
+        Depends(
+            _resource_permission_hint("evidence.manage"),
+            scope="function",
+        )
+    ],
+)
 async def patch_photo(
     task_id: UUID,
     photo_id: UUID,
@@ -479,20 +501,33 @@ async def patch_photo(
     user: User = _login_dependency,
 ) -> dict:
     """FEV-AC29：只改註記與對應，省略不變；拒絕狀態優先於本文。"""
-    from app.services.evidence import mutate_photo
+    from app.services.evidence import mutate_photo, photo_mutation_error
 
-    await run_in_threadpool(
-        _prepare_mutation, session, task_id, photo_id, user
-    )
+    preflight_error = None
+    try:
+        await run_in_threadpool(
+            _prepare_mutation, session, task_id, photo_id, user
+        )
+    except APIError as exc:
+        if exc.code not in {
+            ErrorCode.EVIDENCE_TASK_LOCKED,
+            ErrorCode.EVIDENCE_PHOTO_LOCKED,
+        }:
+            raise
+        # SHT-R98：有權限後才辨認沿用照片；等本文時不持有交易鎖。
+        preflight_error = exc
+        await run_in_threadpool(session.rollback)
     chunks = bytearray()
     async for chunk in request.stream():
         chunks.extend(chunk)
         if len(chunks) > 64 * 1024:
-            raise _invalid_request()
+            raise preflight_error or _invalid_request()
     try:
         raw = json.loads(chunks)
     except (ValueError, UnicodeDecodeError, RecursionError) as exc:
-        raise _invalid_request() from exc
+        raise preflight_error or _invalid_request() from exc
+    if preflight_error is not None:
+        raise photo_mutation_error(preflight_error, raw)
     result = await run_in_threadpool(
         mutate_photo, session, task_id, photo_id, user, raw=raw
     )
@@ -501,7 +536,14 @@ async def patch_photo(
 
 
 @router.delete(
-    "/inspection-tasks/{task_id}/photos/{photo_id}", status_code=204
+    "/inspection-tasks/{task_id}/photos/{photo_id}",
+    status_code=204,
+    dependencies=[
+        Depends(
+            _resource_permission_hint("evidence.manage"),
+            scope="function",
+        )
+    ],
 )
 def delete_photo(
     task_id: UUID,

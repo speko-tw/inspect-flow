@@ -1,0 +1,14 @@
+{
+  "expected_version": 3,
+  "comment": "待廠商補證明文件",
+  "outcome": "FAIL",
+  "severity": "MINOR",
+  "na_kind": null,
+  "na_reason": null,
+  "measurements": [
+    {
+      "field_id": "6c1f0e0a-0000-4000-8000-00000000012d",
+      "value": "24"
+    }
+  ]
+}

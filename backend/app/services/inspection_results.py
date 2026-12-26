@@ -47,6 +47,7 @@ def authorize_results(
     field: bool = False,
     write: bool = False,
     history: bool = False,
+    hide_forbidden: bool = False,
 ) -> InspectionTask:
     """CMV-R16、FUI-R06：固定角色授權；現場隱藏跨專案及草稿。
 
@@ -81,9 +82,9 @@ def authorize_results(
     if not allowed:
         raise APIError(
             ErrorCode.RESOURCE_NOT_FOUND
-            if field
+            if field or hide_forbidden
             else (ErrorCode.PERMISSION_DENIED),
-            404 if field else 403,
+            404 if field or hide_forbidden else 403,
         )
     # IP-R09：內業結果包含快照結構，不能繞過 Task 的 DRAFT 讀取限制。
     # 與任務清單同一套規則：草稿只對內業（專案工程師以上）可見。
@@ -405,7 +406,10 @@ def write_result(
     from app.services.project_lifecycle import require_task_writable
 
     require_task_writable(db, task_id)
-    task = lock_rows(db, InspectionTask, [task_id])[0]
+    tasks = lock_rows(db, InspectionTask, [task_id])
+    if not tasks:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    task = tasks[0]
     if task.status != "IN_PROGRESS":
         raise APIError(ErrorCode.INSPECTION_RESULT_TASK_LOCKED, 409)
     item, snapshot, point = current_point(db, task, point_id)

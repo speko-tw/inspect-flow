@@ -89,12 +89,12 @@ function renderDetail() {
       <RouterProvider
         router={createMemoryRouter(
           [
-            { path: '/tasks/:id', element: <TaskDetail taskId="task-1" /> },
-            { path: '/tasks/', element: <p>任務清單</p> },
+            { path: '/sheets/:id', element: <TaskDetail taskId="task-1" /> },
+            { path: '/sheets/', element: <p>任務清單</p> },
             { path: '/login', element: <p>登入頁</p> },
           ],
           {
-            initialEntries: ['/tasks/task-1?scope=all'],
+            initialEntries: ['/sheets/task-1?scope=all'],
           },
         )}
       />
@@ -106,17 +106,17 @@ function renderTaskLeaveBox(photoKind: 'upload' | 'edit' | null) {
   const router = createMemoryRouter(
     [
       {
-        path: '/tasks/task-1',
+        path: '/sheets/task-1',
         element: (
           <>
             <TaskLeaveBox dirty photoKind={photoKind} />
-            <Link to="/tasks/">返回任務</Link>
+            <Link to="/sheets/">返回任務</Link>
           </>
         ),
       },
-      { path: '/tasks/', element: <p>任務清單</p> },
+      { path: '/sheets/', element: <p>任務清單</p> },
     ],
-    { initialEntries: ['/tasks/task-1'] },
+    { initialEntries: ['/sheets/task-1'] },
   )
   return render(<RouterProvider router={router} />)
 }
@@ -784,7 +784,7 @@ describe('現場任務詳情', () => {
       )
       expect(
         screen.getByRole('link', { name: '前往我的首頁' }),
-      ).toHaveAttribute('href', '/tasks')
+      ).toHaveAttribute('href', '/sheets')
     } else {
       // 讀取失敗用「重新載入」；回上一層由頁首的返回連結承擔。
       expect(

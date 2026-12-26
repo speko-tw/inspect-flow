@@ -27,7 +27,7 @@ function renderLogin() {
       <Routes>
         <Route element={<LoginPage />} path="/login" />
         <Route element={<SupportProbe />} path="/support" />
-        <Route element={<h1>登入後首頁</h1>} path="/tasks" />
+        <Route element={<h1>登入後首頁</h1>} path="/sheets" />
       </Routes>
     </MemoryRouter>,
   )

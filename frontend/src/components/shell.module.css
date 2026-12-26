@@ -1,0 +1,856 @@
+/*
+ * v0.8.0 殼層與清單共用元件（T2）。
+ * 只用 tokens.css 的語意 token；圓角 4／8／12／999、結構間距 4～32（UDS-R29、R30）。
+ * 手機與電腦的分界一律是 40rem（UDS-R33）。
+ */
+
+.noBreak {
+  white-space: nowrap;
+}
+
+/* ---------- 可點計數卡（CountCards） ---------- */
+
+.countCards {
+  display: grid;
+  grid-template-columns: repeat(var(--count-cols, 5), minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  /* 格線靠底色透出來：每一格之間都有完整的 1px 線，手機換行也不會斷。 */
+  background: var(--color-border);
+  list-style: none;
+}
+
+.countCell {
+  min-width: 0;
+  background: var(--color-bg-surface);
+}
+
+.countCell .countLink {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-1);
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 88px;
+  padding: var(--space-4);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+}
+
+.countCell a.countLink,
+.countCell button.countLink {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .countCell a.countLink:hover,
+  .countCell button.countLink:hover:not(:disabled) {
+    background: var(--color-bg-muted);
+    color: var(--color-text-primary);
+  }
+}
+
+.countCell .countLink:focus-visible {
+  /* 外框被 overflow: hidden 裁掉，所以焦點環畫在格子裡面。 */
+  outline: 3px solid var(--color-focus);
+  outline-offset: -3px;
+}
+
+.countTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.countValue {
+  min-width: 0;
+  font-size: var(--font-size-kpi);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* 可點的數字才有底線（2px 主色），純數字不畫；手機沒有箭頭，靠它一眼看出能點。 */
+.countLinked {
+  text-decoration: underline;
+  text-decoration-color: var(--color-action-primary);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
+}
+
+.countDanger {
+  color: var(--color-status-danger);
+}
+
+.countChevron {
+  flex: none;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-h2);
+  line-height: 1;
+}
+
+.countLabel {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  line-height: 1.4;
+}
+
+@media (max-width: 40rem) {
+  /* 手機的格子窄（五張卡的下三格約 100px），箭頭讓位給數字；
+     四位數加逗號的數字才不會與箭頭相交。 */
+  .countChevron {
+    display: none;
+  }
+  /* 五張卡上二下三：六欄格線，前兩張各占三欄、其餘各占兩欄。 */
+  .countCards {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .countCards > li {
+    grid-column: span 3;
+  }
+  .countCards[data-count='5'] > li:nth-child(n + 3) {
+    grid-column: span 2;
+  }
+  .countCards:not([data-count='5']) > li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .countCell .countLink {
+    min-height: 80px;
+    padding: var(--space-3) var(--space-2);
+  }
+}
+
+/* ---------- 系統 × 類型進度表（ProgressMatrix） ---------- */
+
+.matrixWrap {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+}
+
+.matrix {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-collapse: collapse;
+  background: transparent;
+}
+
+.matrix th,
+.matrix td {
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  background: transparent;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.matrix thead th {
+  border-top: 0;
+  background: var(--color-bg-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.matrix .matrixSystemHead,
+.matrix .matrixSystem {
+  text-align: start;
+}
+
+.matrix .matrixSystem {
+  width: 30%;
+  min-width: 7rem;
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.matrix tfoot th,
+.matrix tfoot td {
+  background: var(--color-bg-muted);
+}
+
+.matrixChip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  /* 每格同高：有缺失的兩行與沒有缺失的一行一樣高，同列才對得齊。 */
+  min-width: 4rem;
+  min-height: 48px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  line-height: 1.25;
+  text-decoration: none;
+}
+
+a.matrixChip {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  a.matrixChip:hover {
+    border-color: var(--color-selection);
+    background: var(--color-bg-muted);
+    color: var(--color-text-primary);
+  }
+}
+
+a.matrixChip:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.matrixChipDone {
+  border-color: var(--color-status-success-border);
+  background: var(--color-status-success-bg);
+  color: var(--color-status-success);
+}
+
+@media (hover: hover) {
+  a.matrixChipDone:hover {
+    border-color: var(--color-status-success-border);
+    background: var(--color-status-success-bg);
+    color: var(--color-status-success);
+    filter: brightness(0.97);
+  }
+}
+
+.matrixLine {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--space-label);
+}
+
+/* 類型名稱只在手機出現；電腦有欄標題。 */
+.matrixFraction {
+  font-size: var(--font-size-body);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.matrixDefects {
+  color: var(--color-status-danger);
+  font-size: var(--font-size-micro);
+  font-weight: 700;
+}
+
+.matrixChipDone .matrixDefects {
+  color: inherit;
+}
+
+.matrixEmpty {
+  color: var(--color-text-secondary);
+}
+
+.matrixTotal,
+.matrixSub {
+  font-variant-numeric: tabular-nums;
+}
+
+.matrixTotal > span,
+.matrixSub > span {
+  display: block;
+}
+
+/* 類型名稱與 n/m 同一行，之間留 6px；缺失紅字在下一行。 */
+.matrixTotal > .matrixLine,
+.matrixSub > .matrixLine {
+  display: flex;
+  justify-content: center;
+}
+
+.matrix td.matrixTotal,
+.matrix td.matrixSub {
+  line-height: 1.25;
+}
+
+@media (max-width: 40rem) {
+  /*
+   * 手機：同一個容器，列與列只用細線分隔。類型標題在最上方出現一次，
+   * 與下面每列的三個格子對齊；每列第一行是「系統名＋合計」，第二行是三個
+   * 44px 的格子。3 個系統加合計約 310px（不橫向捲動，UDS-R33、R42 第 6 條）。
+   */
+  .matrix,
+  .matrix thead,
+  .matrix tbody,
+  .matrix tfoot {
+    display: block;
+  }
+  .matrix thead tr,
+  .matrix tr {
+    display: grid;
+    grid-template-columns: repeat(var(--matrix-cols, 3), minmax(0, 1fr));
+    column-gap: var(--space-2);
+    padding: 5px var(--space-2) var(--space-1);
+  }
+  .matrix thead tr {
+    padding-top: var(--space-1);
+    padding-bottom: 0;
+    border-bottom: 0;
+    background: var(--color-bg-muted);
+  }
+  .matrix th,
+  .matrix td {
+    padding: 0;
+    border: 0;
+  }
+  .matrix thead th {
+    background: transparent;
+    line-height: 1.25;
+    text-align: center;
+  }
+  /* 「系統」「合計」的欄標題在手機改由每列第一行呈現，視覺隱藏、保留給讀屏。 */
+  .matrix thead .matrixSystemHead,
+  .matrix thead .matrixTotalHead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  /* 列間細線用內陰影畫，不占高度（手機總高要壓在示範頁的 1.2 倍內）。 */
+  .matrix tbody tr,
+  .matrix tfoot tr {
+    box-shadow: inset 0 1px 0 var(--color-border);
+  }
+  .matrix tfoot tr {
+    background: var(--color-bg-muted);
+  }
+  .matrix th,
+  .matrix td,
+  .matrix tfoot th,
+  .matrix tfoot td {
+    background: transparent;
+  }
+  .matrix .matrixSystem {
+    grid-column: 1 / -2;
+    grid-row: 1;
+    align-self: center;
+    width: auto;
+    min-width: 0;
+    line-height: 1.2;
+  }
+  .matrix td {
+    display: block;
+    min-width: 0;
+  }
+  .matrix td.matrixTotal {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: -2 / -1;
+    grid-row: 1;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 0 var(--space-1);
+    text-align: end;
+  }
+  .matrixTotal > span {
+    display: inline;
+  }
+  .matrixTotal > .matrixLine {
+    display: inline-flex;
+  }
+  .matrix .matrixChip {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 var(--space-1);
+  }
+  /* 合計列各類型的小計：不畫框，只留文字，維持同樣的格寬與高度。 */
+  .matrix tfoot td.matrixSub {
+    display: grid;
+    align-content: center;
+    min-height: 44px;
+    text-align: center;
+  }
+  .matrix tfoot td.matrixSub .matrixLine,
+  .matrix tfoot td.matrixSub .matrixDefects {
+    justify-self: center;
+  }
+  /* 沒有這一類時：「—」在格子正中，不被推到兩側。 */
+  .matrixEmpty {
+    display: grid;
+    min-height: 44px;
+    place-items: center;
+  }
+}
+
+/* ---------- 狀態句（StatusLine、StatusSentences） ---------- */
+
+.statusLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  color: var(--color-text-secondary);
+  line-height: var(--line-height-body);
+}
+
+.statusPart {
+  min-width: 0;
+}
+
+.statusPart strong {
+  color: var(--color-text-primary);
+  font-weight: 700;
+}
+
+.statusSentences {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-muted);
+}
+
+.statusSentences > div {
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+}
+
+.statusSentences > div + div {
+  border-block-start: 1px solid var(--color-border);
+}
+
+.statusSentences dt {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+}
+
+.statusSentences dd {
+  margin: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* 三句並排需要夠寬：平板以下改上下排，每句才不會被擠成三行。 */
+@media (min-width: 60rem) {
+  .statusSentences {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .statusSentences > div + div {
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--color-border);
+  }
+}
+
+/* ---------- 危險區（DangerZone） ---------- */
+
+.dangerZone {
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--color-status-danger-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+}
+
+.dangerTitle {
+  margin: 0;
+  color: var(--color-status-danger);
+  font-size: var(--font-size-h3);
+  font-weight: 700;
+}
+
+.dangerIntro {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.dangerList {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dangerRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-4);
+  align-items: center;
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.dangerRow:last-child {
+  padding-bottom: 0;
+}
+
+.dangerText {
+  min-width: 0;
+  margin: 0;
+}
+
+.dangerAction {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 40rem) {
+  .dangerZone {
+    padding: var(--space-4);
+  }
+  .dangerRow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+  .dangerAction {
+    display: grid;
+    justify-content: stretch;
+  }
+}
+
+/* ---------- 精靈（WizardLayout、WizardSection、WizardPreview） ---------- */
+
+.wizard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.wizardMain {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.wizardAside {
+  position: sticky;
+  top: var(--space-4);
+  min-width: 0;
+}
+
+.wizardSection {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+}
+
+.wizardHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.wizardStep {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  background: var(--color-action-primary);
+  color: var(--color-text-on-primary);
+  font-size: var(--font-size-small);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.wizardSection[data-done] .wizardStep {
+  background: var(--color-status-success);
+  color: var(--color-bg-surface);
+}
+
+.wizardTitle {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-h2);
+  font-weight: 700;
+  line-height: var(--line-height-heading);
+}
+
+.wizardHint {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.wizardBody {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.wizardPreview {
+  /* 全站 `section` 有 margin-bottom，預覽卡與動作卡之間不能多出這一段。 */
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--color-bg-surface);
+  overflow-wrap: anywhere;
+}
+
+.wizardPreview > * {
+  margin: 0;
+}
+
+.wizardPreviewTitle {
+  font-size: var(--font-size-h3);
+  font-weight: 700;
+}
+
+.wizardAside :global(.bottom-bar) {
+  margin-top: -1px;
+  border: 1px solid var(--color-border);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+@media (max-width: 40rem) {
+  /* 手機：預覽接在各段之後，動作由底部列承擔。flex 欄讓 sticky 的
+     包含區塊是整個精靈，而不是只有它自己那一格。 */
+  .wizard {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    align-items: stretch;
+  }
+  .wizardAside {
+    display: contents;
+  }
+  .wizardSection {
+    padding: var(--space-4);
+  }
+  .wizardPreview {
+    border-radius: var(--radius-lg);
+  }
+  .wizardAside :global(.bottom-bar) {
+    margin-top: var(--space-2);
+    border: 0;
+    border-top: 1px solid var(--color-border);
+    border-radius: 0;
+  }
+}
+
+/* ---------- 篩選晶片與樓層鈕（ChipFilter、FloorFilter） ---------- */
+
+.chipFilter {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chipScroll {
+  /* 內距加負邊距：焦點環不被捲動容器裁掉，位置仍與其他控制項對齊。 */
+  display: flex;
+  gap: var(--space-2);
+  margin: -5px;
+  padding: 5px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.chipScroll .chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-full);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .chipScroll .chip:hover:not(:disabled) {
+    border-color: var(--color-selection);
+    background: var(--color-bg-muted);
+  }
+}
+
+.chipScroll .chip[aria-pressed='true'] {
+  border-color: var(--color-selection);
+  /* 1px 框加內縮 1px，視覺是 2px 主色框，又不會推動旁邊的晶片。 */
+  box-shadow: inset 0 0 0 1px var(--color-selection);
+  background: var(--color-selected-bg);
+  font-weight: 700;
+}
+
+.chipScroll .chip:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.chipScroll .chip:disabled {
+  color: var(--color-text-disabled);
+  cursor: not-allowed;
+}
+
+.chipCheck {
+  font-weight: 700;
+}
+
+.chipCount {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.chip[aria-pressed='true'] .chipCount {
+  color: inherit;
+}
+
+/* ---------- 現場判定大鈕（JudgeButtons） ---------- */
+
+.judge {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.judgeRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+/* 全站 `label:has(> input[type='radio'])` 會把 label 變成 flex；
+   選擇器多一層才壓得過，face 才會撐滿整格。 */
+.judgeRow > .judgeOption {
+  position: relative;
+  display: block;
+  min-width: 0;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.judgeInput {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.judgeFace {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  min-height: 56px;
+  padding: var(--space-3) var(--space-2) var(--space-2);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.judgeSymbol {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.judgeOption[data-judge='PASS'] .judgeSymbol {
+  color: var(--color-status-success);
+}
+
+.judgeOption[data-judge='FAIL'] .judgeSymbol {
+  color: var(--color-status-danger);
+}
+
+.judgeOption[data-judge='NA'] .judgeSymbol {
+  color: var(--color-text-secondary);
+}
+
+@media (hover: hover) {
+  .judgeInput:not(:disabled):not(:checked):hover + .judgeFace {
+    border-color: var(--color-selection);
+    background: var(--color-bg-muted);
+  }
+}
+
+.judgeInput:checked + .judgeFace {
+  border-color: var(--color-selection);
+  box-shadow: inset 0 0 0 1px var(--color-selection);
+  background: var(--color-selected-bg);
+  font-weight: 700;
+}
+
+.judgeInput:focus-visible + .judgeFace {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.judgeInput:disabled + .judgeFace {
+  color: var(--color-text-disabled);
+  cursor: not-allowed;
+}
+
+.judgeCheck {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 2px;
+  display: none;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  border-radius: var(--radius-full);
+  background: var(--color-selection);
+  color: var(--color-bg-surface);
+  font-size: var(--font-size-micro);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.judgeInput:checked ~ .judgeCheck {
+  display: grid;
+}
+
+.judgeError {
+  margin: var(--space-2) 0 0;
+  color: var(--color-status-danger);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}

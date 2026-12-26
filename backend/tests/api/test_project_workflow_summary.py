@@ -495,7 +495,7 @@ def test_task_count_visibility_draft_permissions_and_access_errors(
     assert plan_reader.status_code == 200, plan_reader.text
     assert plan_reader.json()["project"] == field.json()["project"]
     codes = plan_reader.json()["viewer_permission_codes"]
-    assert "inspection_plan.read" in codes
+    assert "inspection_task.read" in codes
     assert "inspection_task.inspect" not in codes
     # 查閱人員同樣看得到任務數（inspection_task.read，AUT-R19）。
     assert plan_reader.json()["task_counts_visible"] is True

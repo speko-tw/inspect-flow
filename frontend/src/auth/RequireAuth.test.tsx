@@ -93,13 +93,13 @@ describe('RequireAuth 導向登入頁並保留原路徑（AUT-AC28）', () => {
       vi.fn(async () => new Response(null, { status: 401 })),
     )
 
-    renderApp(['/tasks'])
+    renderApp(['/sheets'])
 
     await screen.findByRole('heading', { name: '登入' })
 
     const probe = screen.getByTestId('location-probe').textContent ?? ''
     expect(probe).toContain('/login')
-    expect(probe).toContain('/tasks')
+    expect(probe).toContain('/sheets')
   })
 
   it('登入成功後回到原本的路徑', async () => {
@@ -191,18 +191,18 @@ describe('RequireAuth 導向變更密碼頁並保留原路徑（AUT-AC41）', ()
       ),
     )
 
-    renderApp(['/tasks'])
+    renderApp(['/sheets'])
 
     await screen.findByRole('heading', { name: '請先設定新密碼' })
 
     const probe = screen.getByTestId('location-probe').textContent ?? ''
     expect(probe).toContain('/settings')
-    expect(probe).toContain('/tasks')
+    expect(probe).toContain('/sheets')
   })
 
   it.each([
     ['/accounts', '人員與公司'],
-    ['/tasks', '全部任務'],
+    ['/sheets', '全部任務'],
   ])('%s 變更密碼成功後回到原本的路徑', async (path, heading) => {
     let mustChangePassword = true
 
@@ -249,7 +249,7 @@ describe('RequireAuth 導向變更密碼頁並保留原路徑（AUT-AC41）', ()
 
     await waitFor(() => {
       const probe = screen.getByTestId('location-probe').textContent ?? ''
-      const expectedPath = path === '/tasks' ? '/tasks?scope=all' : path
+      const expectedPath = path === '/sheets' ? '/sheets?scope=all' : path
       expect(probe.startsWith(`${expectedPath}|`)).toBe(true)
     })
   })
@@ -299,7 +299,7 @@ describe('主動登出不帶 from，換身分登入依身分導向（#289）', (
 
   it('在 /field 登出後導向 /login 且不帶 from', async () => {
     stubSession()
-    renderApp(['/tasks'])
+    renderApp(['/sheets'])
 
     await screen.findByRole('heading', { name: '全部任務' })
     fireEvent.click(screen.getByRole('button', { name: / ▾$/ }))
@@ -312,7 +312,7 @@ describe('主動登出不帶 from，換身分登入依身分導向（#289）', (
 
   it('在 /field 登出後以 admin 登入應進 /admin/dashboard', async () => {
     stubSession()
-    renderApp(['/tasks'])
+    renderApp(['/sheets'])
 
     await screen.findByRole('heading', { name: '全部任務' })
     fireEvent.click(screen.getByRole('button', { name: / ▾$/ }))

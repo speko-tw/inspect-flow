@@ -711,7 +711,7 @@ def test_resource_scope_auth_and_draft_deletion(db_session, make_client):
     path = world["base"] + f"/result-drafts/{world['points'][0]}"
     for client, status in [
         (make_client(), 401),
-        (world["reader"], 403),
+        (world["reader"], 404),
         (world["outsider"], 404),
     ]:
         result = client.put(
@@ -721,6 +721,7 @@ def test_resource_scope_auth_and_draft_deletion(db_session, make_client):
         assert (
             client.get(world["base"] + "/result-drafts").status_code == status
         )
+        assert client.delete(path).status_code == status
     assert (
         draft(world, expected_version=None, comment="DEMO").status_code == 201
     )
@@ -825,6 +826,21 @@ def test_photo_reuse_real_upload_and_coverage(
         == 404
     )
     assert world["field"].get(world["base"]).json()["last_photo"] is None
+    # 已作廢照片也不可重新綁定，且不會被當成上一張有效照片。
+    from app.models import Evidence
+
+    unavailable = db_session.get(Evidence, UUID(photo_id))
+    unavailable.deleted_at = None
+    unavailable.deleted_by = None
+    unavailable.voided_at = datetime.now(UTC)
+    unavailable.void_reason = "STANDARD_CHANGED"
+    db_session.commit()
+    voided = world["field"].patch(
+        photo_path, json={"point_ids": world["points"][:2]}
+    )
+    assert voided.status_code == 404, voided.text
+    assert voided.json()["error"]["code"] == "resource.not_found"
+    assert world["field"].get(world["base"]).json()["last_photo"] is None
 
     # 真照片補回後完成 FAIL，同交易建立一筆 AUTO，重送不得重複。
     from app.models import ResultDeficiency
@@ -860,6 +876,12 @@ def test_photo_reuse_real_upload_and_coverage(
     assert rows[0].severity == "MODERATE" and rows[0].description == "DEMO"
     assert world["field"].post(world["base"] + ":complete").status_code == 409
     assert len(db_session.scalars(select(ResultDeficiency)).all()) == 1
+    locked = world["field"].patch(
+        world["base"] + f"/photos/{restored.json()['id']}",
+        json={"point_ids": world["points"][:2]},
+    )
+    assert locked.status_code == 409, locked.text
+    assert locked.json()["error"]["code"] == "inspection_result.task_locked"
 
 
 @pytest.mark.parametrize(
@@ -891,13 +913,15 @@ def test_inspection_date_wire_and_past_day(
 @pytest.mark.parametrize("status", ["PENDING", "COMPLETED", "CANCELLED"])
 def test_fill_locked_statuses(db_session, make_client, status):
     world = result_world(db_session, make_client, count=1)
+    # 先讀取操作者，避免已過期 ORM 屬性觸發半組作廢欄位的 autoflush。
+    admin_id = world["admin_user"].id
     task = db_session.get(InspectionTask, world["task_id"])
     task.status = status
     if status == "CANCELLED":
         task.cancelled_from_status = "IN_PROGRESS"
         task.cancellation_reason = "DEMO"
         task.cancelled_at = datetime.now(UTC)
-        task.cancelled_by = world["admin_user"].id
+        task.cancelled_by = admin_id
     db_session.commit()
     for response in [
         put(world, outcome="PASS"),
@@ -928,3 +952,105 @@ def test_bulk_na_accepts_200_points(db_session, make_client):
     assert {row["point_id"] for row in response.json()["items"]} == set(
         world["points"]
     )
+
+
+def test_reconnected_draft_retry_preserves_newer_version(
+    db_session, make_client
+):
+    """SHT-R62：斷線前的更新在另一裝置存新版後重送，只回衝突與現值。"""
+    world = result_world(db_session, make_client, count=1)
+    path = world["base"] + f"/result-drafts/{world['points'][0]}"
+    stale = {"expected_version": 1, "outcome": "FAIL", "comment": "舊輸入"}
+    first = draft(world, expected_version=None, comment="DEMO")
+    assert first.status_code == 201, first.text
+    newer = world["field_two"].put(
+        path,
+        json={"expected_version": 1, "outcome": "NA", "na_kind": "NONE"},
+    )
+    assert newer.status_code == 200, newer.text
+    assert newer.json()["version"] == 2
+    for _ in range(2):
+        replay = world["field"].put(path, json=stale)
+        assert replay.status_code == 409, replay.text
+        assert replay.json()["error"]["code"] == (
+            "result_draft.version_conflict"
+        )
+        assert replay.json()["current"] == newer.json()
+    current = world["field"].get(world["base"] + "/result-drafts")
+    assert current.json()["items"] == [newer.json()]
+    db_session.expire_all()
+    stored = db_session.scalar(select(ResultDraft))
+    assert stored.version == 2 and stored.outcome == "NA"
+    assert stored.saved_by == world["field_user_two"].id
+    assert db_session.scalar(select(InspectionResult)) is None
+
+
+def test_fill_routes_return_shared_frontend_contract(db_session, make_client):
+    """真路由回應必須能用前端產生型別的同源 schema 驗證。"""
+    from app.schemas import inspection_sheet as wire
+
+    world = result_world(db_session, make_client, count=2)
+    draft_response = draft(world, expected_version=None, outcome="FAIL")
+    assert draft_response.status_code == 201, draft_response.text
+    wire.DraftOut.model_validate(draft_response.json())
+    listed = world["field"].get(world["base"] + "/result-drafts")
+    assert listed.status_code == 200, listed.text
+    wire.DraftList.model_validate(listed.json())
+    conflict = draft(world, expected_version=None, comment="DEMO")
+    assert conflict.status_code == 409, conflict.text
+    wire.DraftConflict.model_validate(conflict.json())
+    result = put(world, outcome="NA", na_kind="NONE")
+    assert result.status_code == 201, result.text
+    wire.ResultOut.model_validate(result.json())
+    conflict = put(world, outcome="PASS", expected_revision=0)
+    assert conflict.status_code == 409, conflict.text
+    wire.ResultConflict.model_validate(conflict.json())
+    listed = world["field"].get(world["base"] + "/results")
+    assert listed.status_code == 200, listed.text
+    wire.ResultSheetOut.model_validate(listed.json())
+    bulk = world["field"].post(
+        world["base"] + "/results:bulk-na",
+        json={"point_ids": [world["points"][1]]},
+    )
+    assert bulk.status_code == 200, bulk.text
+    wire.ResultList.model_validate(bulk.json())
+    check = world["field"].get(
+        f"/api/v1/field/inspection-tasks/{world['task_id']}/completion-check"
+    )
+    assert check.status_code == 200, check.text
+    wire.CompletionCheck.model_validate(check.json())
+
+
+def test_draft_sheet_hidden_but_visible_locked_draft_returns_conflict(
+    db_session, make_client
+):
+    """草稿單對查核人員隱藏；可見單的管理者仍收到正確狀態衝突。"""
+    world = result_world(db_session, make_client, count=1)
+    task = db_session.get(InspectionTask, world["task_id"])
+    task.status = "DRAFT"
+    db_session.commit()
+    path = world["base"] + f"/result-drafts/{world['points'][0]}"
+    for key in ("field", "reader", "outsider"):
+        assert world[key].get(
+            world["base"] + "/result-drafts"
+        ).status_code == (404)
+        assert (
+            world[key]
+            .put(path, json={"expected_version": None, "outcome": "FAIL"})
+            .status_code
+            == 404
+        )
+        assert world[key].delete(path).status_code == 404
+    assert (
+        world["admin"].get(world["base"] + "/result-drafts").status_code == 200
+    )
+    for response in (
+        world["admin"].put(
+            path, json={"expected_version": None, "outcome": "FAIL"}
+        ),
+        world["admin"].delete(path),
+    ):
+        assert response.status_code == 409, response.text
+        assert response.json()["error"]["code"] == (
+            "inspection_result.task_locked"
+        )

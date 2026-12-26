@@ -18,6 +18,7 @@ const FIELD_LABELS: Record<string, string> = {
   previous_role: '原本的角色',
   demoted_project_ids: '回去後改為工程師的專案',
   name: '名稱',
+  code: '系統代碼',
   title: '名稱',
   username: '帳號名稱',
   name_zh: '姓名',

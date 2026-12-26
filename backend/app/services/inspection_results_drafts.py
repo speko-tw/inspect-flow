@@ -39,11 +39,18 @@ class DraftConflictError(Exception):
         super().__init__("result_draft.version_conflict")
 
 
-def lock_fill_task(db: Session, user: User, task_id: UUID):
+def lock_fill_task(
+    db: Session, user: User, task_id: UUID, *, hide_forbidden=False
+):
     """所有填寫動作先守專案生命週期，再鎖單重讀。"""
-    authorize_results(db, task_id, user, write=True)
+    authorize_results(
+        db, task_id, user, write=True, hide_forbidden=hide_forbidden
+    )
     require_task_writable(db, task_id)
-    task = lock_rows(db, InspectionTask, [task_id])[0]
+    tasks = lock_rows(db, InspectionTask, [task_id])
+    if not tasks:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    task = tasks[0]
     if task.status != "IN_PROGRESS":
         raise APIError(ErrorCode.INSPECTION_RESULT_TASK_LOCKED, 409)
     return task
@@ -75,7 +82,7 @@ def serialize_draft(row: ResultDraft) -> dict:
 
 def list_drafts(db: Session, user: User, task_id: UUID) -> dict:
     """查核人員以上可讀草稿，草稿不進結果清單。"""
-    authorize_results(db, task_id, user, write=True)
+    authorize_results(db, task_id, user, write=True, hide_forbidden=True)
     rows = db.scalars(
         select(ResultDraft)
         .where(
@@ -89,7 +96,7 @@ def list_drafts(db: Session, user: User, task_id: UUID) -> dict:
 
 def save_result_draft(db, user, task_id, point_id, raw):
     """單鎖內驗版本；只驗內容格式，允許尚未完成判定的輸入。"""
-    task = lock_fill_task(db, user, task_id)
+    task = lock_fill_task(db, user, task_id, hide_forbidden=True)
     _, _, point = current_point(db, task, point_id)
     row = db.scalar(
         select(ResultDraft)
@@ -140,7 +147,7 @@ def save_result_draft(db, user, task_id, point_id, raw):
 
 def delete_result_draft(db, user, task_id, point_id):
     """刪除草稿冪等，但仍驗單狀態與項目歸屬。"""
-    task = lock_fill_task(db, user, task_id)
+    task = lock_fill_task(db, user, task_id, hide_forbidden=True)
     current_point(db, task, point_id)
     row = db.scalar(
         select(ResultDraft).where(

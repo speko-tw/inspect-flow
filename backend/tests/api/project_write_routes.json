@@ -241,6 +241,21 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-batches",
+    "policy": "inspection"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/projects/{project_id}/inspection-items",
     "policy": "inspection"
   },
@@ -271,7 +286,22 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-tasks:check-duplicates",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/projects/{project_id}/inspection-tasks:create-batch",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-tasks:dispatch-batch",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-tasks:undo-batch",
     "policy": "inspection"
   },
   {

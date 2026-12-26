@@ -7,6 +7,9 @@ import type { AuditLogEntry } from './api'
  * 不會露出英文事件碼。
  */
 const EVENT_LABELS: Record<string, string> = {
+  'inspection_batch.created': '新增批次',
+  'inspection_batch.updated': '修改批次',
+  'inspection_batch.deleted': '刪除批次',
   'inspection_task.created': '開立查驗單',
   'inspection_task.dispatched': '派出查驗單',
   'inspection_task.assigned': '指派查驗單',
@@ -108,6 +111,7 @@ const ENTITY_LABELS: Record<string, string> = {
   company: '公司',
   creator_role: '角色',
   evidence: '照片',
+  inspection_batch: '批次',
   inspection_plan: '計畫',
   inspection_result: '查核結果',
   inspection_task: '任務',
@@ -151,6 +155,9 @@ export const EVENT_TYPE_GROUPS: ReadonlyArray<{
   {
     label: '任務與計畫',
     codes: [
+      'inspection_batch.created',
+      'inspection_batch.updated',
+      'inspection_batch.deleted',
       'inspection_task.created',
       'inspection_task.dispatched',
       'inspection_task.assigned',
