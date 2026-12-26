@@ -87,6 +87,7 @@ describe('SheetPanel', () => {
     ).toEqual(['#', '檢查項目', '標準', '結果', '照片張數', '備註'])
     const row = within(table).getAllByRole('row')[1]
     const cells = within(row).getAllByRole('cell')
+    expect(cells[0]).toHaveClass('data-table-number')
     expect(cells[1]).toHaveTextContent(basePoint.instruction!)
     expect(cells[2]).toHaveTextContent('—')
     expect(cells[3]).toHaveTextContent('✕ 不符合・一般')

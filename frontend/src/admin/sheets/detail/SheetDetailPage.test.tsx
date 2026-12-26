@@ -161,6 +161,15 @@ describe('內業單頁的動作契約', () => {
     expect(app.controls.calls.some((c) => c.id === 'sheets.delete')).toBe(true)
   })
 
+  it('更正對話框說明範圍：判定與照片不在這裡改，並帶出是哪一張單', async () => {
+    const { sheet } = await show('COMPLETED')
+    fireEvent.click(screen.getByRole('button', { name: '更正基本資料' }))
+    const dialog = screen.getByRole('dialog', { name: '更正基本資料' })
+    expect(dialog).toHaveTextContent('判定與照片不在這裡改')
+    expect(dialog).toHaveTextContent('舊的值會留在紀錄裡')
+    expect(dialog).toHaveTextContent(`${sheet.name}｜${sheet.checklist.title}`)
+  })
+
   it('更正只送變動欄位、原因與目前版本', async () => {
     const app = await show('COMPLETED')
     fireEvent.click(screen.getByRole('button', { name: '更正基本資料' }))

@@ -28,7 +28,21 @@ export default function SheetBasicsForm({
 }) {
   return (
     <>
-      <p>舊的值會保留在紀錄裡。</p>
+      {action === 'correct_basics' ? (
+        <>
+          <p className="sheet-dialog-context">
+            {[sheet.name, sheet.checklist.title, sheet.zone?.name]
+              .filter(Boolean)
+              .join('｜')}
+          </p>
+          <p>
+            單做完後，這些資料寫錯可以在這裡更正；舊的值會留在紀錄裡。
+            判定與照片不在這裡改。
+          </p>
+        </>
+      ) : (
+        <p>舊的值會保留在紀錄裡。</p>
+      )}
       <div className="sheet-form-grid">
         <label>
           分項名稱（必填）

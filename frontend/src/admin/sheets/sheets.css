@@ -166,6 +166,7 @@
 }
 .sheet-detail > .data-table-actions {
   align-items: stretch;
+  margin-bottom: 16px;
 }
 .sheet-detail > .data-table-actions > a:not(.btn) {
   display: inline-flex;
@@ -485,10 +486,32 @@
     width: 25%;
   }
 }
+.sheet-item-seq {
+  display: none;
+}
 @media (max-width: 39.999rem) {
   .sheet-items .data-table td {
     grid-template-columns: 4em minmax(0, 1fr);
     gap: 8px;
+    padding-block: 4px;
+  }
+  .sheet-items .data-table tr {
+    padding-block: var(--space-2);
+  }
+  /* 序號併進標題；沒有內容的備註不佔一列。 */
+  .sheet-item-seq {
+    display: inline;
+    font-weight: 700;
+  }
+  .sheet-items .data-table td[data-label='檢查項目'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sheet-items .data-table td[data-label='檢查項目']::before {
+    display: none;
+  }
+  .sheet-items .data-table td[data-label='#'],
+  .sheet-items .data-table td:has(.sheet-empty-dash) {
+    display: none;
   }
   .sheet-items .data-table-value {
     min-width: 0;
@@ -561,4 +584,9 @@
   .sheet-selection-row .sheet-selection-help {
     margin: 0 0 8px;
   }
+}
+.sheet-dialog-context {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
 }

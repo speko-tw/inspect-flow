@@ -32,12 +32,22 @@ function standard(point: SheetPoint): string {
 }
 
 const columns: DataColumn<SheetPoint>[] = [
-  { key: 'sequence', label: '#', fit: true, render: (p) => p.sequence },
+  {
+    key: 'sequence',
+    label: '#',
+    fit: true,
+    numeric: true,
+    render: (p) => p.sequence,
+  },
   {
     key: 'title',
     label: '檢查項目',
     render: (p) => (
       <>
+        {/* 手機列卡沒有 # 欄，序號併進標題，與示範頁一致。 */}
+        <span className="sheet-item-seq" aria-hidden="true">
+          {p.sequence}.{' '}
+        </span>
         <strong>{p.title}</strong>
         {p.instruction && (
           <small className="sheet-item-instruction">{p.instruction}</small>
@@ -126,7 +136,12 @@ const columns: DataColumn<SheetPoint>[] = [
       </>
     ),
   },
-  { key: 'comment', label: '備註', render: (p) => p.result?.comment || '—' },
+  {
+    key: 'comment',
+    label: '備註',
+    render: (p) =>
+      p.result?.comment || <span className="sheet-empty-dash">—</span>,
+  },
 ]
 
 /** 同份表格在桌機並列六欄，手機以共用 DataTable 轉成有欄名的列卡。 */

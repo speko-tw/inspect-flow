@@ -319,14 +319,17 @@ describe('SheetListPage', () => {
         id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
       }))
     })
-    await screen.findAllByRole('table')
+    // 60 列的畫面上，全頁 getByRole 要算整棵無障礙樹，改用便宜的查法。
+    await waitFor(() =>
+      expect(document.querySelector('.sheet-system tbody tr')).not.toBeNull(),
+    )
     fireEvent.click(
       within(document.querySelector('.sheet-selection-row')!).getByRole(
         'button',
         { name: /^全選這/ },
       ),
     )
-    fireEvent.click(screen.getByText('載入更多', { selector: 'button' }))
+    fireEvent.click(screen.getByText('載入更多'))
     await waitFor(() =>
       expect(document.querySelectorAll('.sheet-system tbody tr')).toHaveLength(
         60,
@@ -345,8 +348,12 @@ describe('SheetListPage', () => {
       ),
     ).toBeDisabled()
     expect(screen.getByText(/一次最多派出 50 張/)).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '取消全選' }))
-    expect(screen.queryByRole('button', { name: '一起派出' })).toBeNull()
+    fireEvent.click(
+      within(document.querySelector('.sheet-selection-row')!).getByText(
+        '取消全選',
+      ),
+    )
+    expect(screen.queryByText('一起派出')).toBeNull()
     app.restore()
   })
 
