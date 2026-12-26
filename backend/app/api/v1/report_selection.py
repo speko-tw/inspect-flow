@@ -101,7 +101,6 @@ def report_sources(
     completed_to: datetime | None = None,
     zone_id: UUID | None = None,
     work_item_id: UUID | None = None,
-    plan_id: UUID | None = None,
     db: Session = _db,
     user: User = _login,
 ) -> dict:
@@ -115,7 +114,6 @@ def report_sources(
         completed_to=completed_to,
         zone_id=zone_id,
         work_item_id=work_item_id,
-        plan_id=plan_id,
     )
     result["project_id"] = str(report.project_id)
     return result

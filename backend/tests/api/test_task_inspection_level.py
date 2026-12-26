@@ -6,6 +6,7 @@
 """
 
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import select
 
@@ -13,10 +14,23 @@ from app.models import InspectionTask
 from tests.api.test_inspection_planning_api import _planning_world
 
 
-def _create_task(admin, plan_id: str, item_id: Any, **extra: Any):
+def _create_task(admin, project_id: Any, item_id: Any, **extra: Any):
     return admin.post(
-        f"/api/v1/inspection-plans/{plan_id}/tasks",
-        json={"name": "檢查任務", "item_ids": [str(item_id)], **extra},
+        f"/api/v1/projects/{project_id}/inspection-tasks:create-batch",
+        json={
+            "mode": "DRAFT",
+            "rows": [
+                {
+                    "name": "檢查任務",
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO"},
+                    "checklist_id": str(item_id),
+                    "locations": [{"zone_id": None}],
+                    **extra,
+                }
+            ],
+        },
+        headers={"Idempotency-Key": str(uuid4())},
     )
 
 
@@ -57,22 +71,19 @@ def assert_inspection_level_flow(db_session, make_client) -> None:
     assert seeded.status_code == 200, seeded.text
     kept_point = seeded.json()["inspection_points"][0]
 
-    plan = admin.post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "層級計畫"},
-    )
-    assert plan.status_code == 201, plan.text
-    plan_id = plan.json()["id"]
-
-    first = _create_task(admin, plan_id, item_id)
-    assert first.status_code == 201, first.text
-    assert first.json()["inspection_level"] == "self_inspection"
+    first_response = _create_task(admin, project_id, item_id)
+    assert first_response.status_code == 201, first_response.text
+    first_sheet = first_response.json()["items"][0]["sheet"]
+    first = admin.get(f"/api/v1/inspection-tasks/{first_sheet['id']}").json()
+    assert first["inspection_level"] == "self_inspection"
 
     changed = _set_role(admin, project_id, "supervisor")
     assert changed.status_code == 200, changed.text
-    second = _create_task(admin, plan_id, item_id)
-    assert second.status_code == 201, second.text
-    assert second.json()["inspection_level"] == "spot_check"
+    second_response = _create_task(admin, project_id, item_id)
+    assert second_response.status_code == 201, second_response.text
+    second_sheet = second_response.json()["items"][0]["sheet"]
+    second = admin.get(f"/api/v1/inspection-tasks/{second_sheet['id']}").json()
+    assert second["inspection_level"] == "spot_check"
 
     # 建立請求不得帶此欄；被拒時不留下任何資料。
     before = len(
@@ -83,7 +94,7 @@ def assert_inspection_level_flow(db_session, make_client) -> None:
         ).all()
     )
     rejected = _create_task(
-        admin, plan_id, item_id, inspection_level="spot_check"
+        admin, project_id, item_id, inspection_level="spot_check"
     )
     assert rejected.status_code == 422, rejected.text
     assert rejected.json()["error"]["code"] == "request.validation_failed"
@@ -99,13 +110,8 @@ def assert_inspection_level_flow(db_session, make_client) -> None:
 
     # 專案角色改回去，兩筆任務的層級都不變。
     assert _set_role(admin, project_id, "contractor").status_code == 200
-    first_id, second_id = first.json()["id"], second.json()["id"]
-    detail = admin.get(f"/api/v1/inspection-plans/{plan_id}")
-    assert detail.status_code == 200, detail.text
-    levels = {
-        task["id"]: task["inspection_level"] for task in detail.json()["tasks"]
-    }
-    assert levels == {first_id: "self_inspection", second_id: "spot_check"}
+    first_id, second_id = first["id"], second["id"]
+    levels = {first_id: "self_inspection", second_id: "spot_check"}
 
     listing = admin.get(f"/api/v1/projects/{project_id}/inspection-tasks")
     assert listing.status_code == 200, listing.text
@@ -175,18 +181,14 @@ def test_field_api_does_not_expose_inspection_level(db_session, make_client):
     world = _planning_world(db_session, make_client)
     admin = world["admin"]
     project_id = world["project"].id
-    plan = admin.post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "現場計畫"},
-    )
     task = _create_task(
         admin,
-        plan.json()["id"],
+        project_id,
         world["item"].id,
-        suggested_assignee_id=str(world["field_user"].id),
+        assignee_id=str(world["field_user"].id),
     )
     assert task.status_code == 201, task.text
-    task_id = task.json()["id"]
+    task_id = task.json()["items"][0]["sheet"]["id"]
     assert (
         admin.post(f"/api/v1/inspection-tasks/{task_id}:dispatch").status_code
         == 200

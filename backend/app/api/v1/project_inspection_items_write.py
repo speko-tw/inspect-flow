@@ -31,11 +31,13 @@ from app.api.v1.template_library import (
 from app.auth.access import (
     require_project_permission,
 )
-from app.services.inspection_planning import (
+from app.services.project_inspection_items import (
     create_project_inspection_item,
     delete_project_inspection_item,
-    edit_project_inspection_item,
     set_project_inspection_item_active,
+)
+from app.services.project_inspection_items_edit import (
+    edit_project_inspection_item,
 )
 
 

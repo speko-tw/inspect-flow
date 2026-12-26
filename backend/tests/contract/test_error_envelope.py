@@ -87,14 +87,9 @@ ALLOWED_CODE_MENTIONS: frozenset[str] = frozenset(
         # #451 規劃區段：前端測試重播這些 API 422 回應，並由後端契約
         # 測試對照真實輸出。
         "frontend/src/admin/planning/fixtures/name-too-long-422.json",
-        "frontend/src/admin/planning/fixtures/task-create-validation-422.json",
-        "frontend/src/admin/planning/fixtures/task-location-validation-422.json",
-        "frontend/src/admin/planning/fixtures/task-assignee-validation-422.json",
-        "frontend/src/admin/planning/fixtures/task-cancel-validation-422.json",
-        (
-            "frontend/src/admin/planning/fixtures/"
-            "inspection-planning-boundary.json"
-        ),
+        "backend/tests/fixtures/api-errors/task-location-validation-422.json",
+        "backend/tests/fixtures/api-errors/task-assignee-validation-422.json",
+        "backend/tests/fixtures/api-errors/task-cancel-validation-422.json",
     }
 )
 
