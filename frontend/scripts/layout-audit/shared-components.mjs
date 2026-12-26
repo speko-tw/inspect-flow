@@ -293,6 +293,57 @@ try {
     }
     await context.close()
   }
+  // 3b. 電腦側欄版底列（直排、有說明行）：820／1024／1440 寬，原位、窄容器
+  //     （320px）、有內距的容器（左右各 48px）都不得讓按鈕伸出底列或整頁橫捲。
+  //     原因：data-has-note 設 flex-wrap: wrap，直排再 wrap 會把說明擠成左欄、
+  //     按鈕被推到右邊溢出 108px（CI 的 photo-corrections 抓到，#1305）。
+  for (const width of [820, 1024, 1440]) {
+    const { context, page } = await newAuditPage(browser, {
+      width,
+      theme: 'light',
+    })
+    await page.goto(`${base}/src/components/showcase/index.html`)
+    await page.waitForSelector('[aria-label="側欄操作"]')
+    for (const [label, wrap] of [
+      ['原位', null],
+      ['窄容器 320px', 'width:320px'],
+      ['有內距的容器', 'padding:0 48px'],
+    ]) {
+      const m = await page.evaluate((style) => {
+        const bar = document.querySelector('[aria-label="側欄操作"]')
+        if (style) {
+          const box = document.createElement('div')
+          box.id = 'audit-wrap'
+          box.setAttribute('style', style)
+          bar.parentElement.insertBefore(box, bar)
+          box.appendChild(bar)
+        }
+        const b = bar.getBoundingClientRect()
+        const buttons = [...bar.querySelectorAll('button')]
+          .filter((x) => x.getBoundingClientRect().width > 0)
+          .map((x) => x.getBoundingClientRect())
+        return {
+          inside: buttons.every(
+            (r) => r.left >= b.left - 0.5 && r.right <= b.right + 0.5,
+          ),
+          count: buttons.length,
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+          barOverflow: bar.scrollWidth - bar.clientWidth,
+        }
+      }, wrap)
+      check(
+        m.count === 3 && m.inside && m.overflow <= 0 && m.barOverflow <= 0,
+        `側欄版底列 ${width}px ${label}：三顆按鈕都在底列內、整頁不橫捲（整頁超出 ${m.overflow}px、底列超出 ${m.barOverflow}px）`,
+      )
+      if (wrap) {
+        await page.evaluate(() => {
+          const box = document.getElementById('audit-wrap')
+          box.replaceWith(...box.childNodes)
+        })
+      }
+    }
+    await context.close()
+  }
   // 4. 真頁面：進行中的現場填寫清單（20 項）。電腦 1440×900 停在頁首時
   //    「檢查並完成」要在首屏內；捲到底底列不得蓋住最後一項與照片總覽。
   //    對照組：拿掉 desktopSticky 後底列會落到長清單最後、首屏看不到。

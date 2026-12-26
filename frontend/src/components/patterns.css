@@ -470,11 +470,15 @@ a.item-name,
   .bottom-bar[data-stacked] {
     display: flex;
     flex-direction: column;
+    /* 有說明行時 data-has-note 會設 wrap；直排再 wrap 會把說明擠成左邊一欄、
+       按鈕被推到右邊溢出（820／1440 展示頁 108px，#1305）。直排不換欄。 */
+    flex-wrap: nowrap;
     justify-content: flex-end;
     gap: var(--space-2);
     padding: var(--space-4);
   }
   .bottom-bar[data-stacked] > .bottom-bar-note {
+    flex: 0 0 auto;
     text-align: start;
   }
   .bottom-bar[data-stacked] .btn {
