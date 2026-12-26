@@ -113,7 +113,16 @@ def test_upload_wins_then_kd55_voids_the_committed_photo(
     photo = db_session.get(Evidence, UUID(response.json()["id"]))
     assert photo.void_reason == "STANDARD_CHANGED"
     task_item = db_session.get(TaskInspectionItem, item)
-    assert task_item.needs_reinspection
+    assert task_item.needs_reinspection is False
+    check = world["field"].get(
+        f"/api/v1/field/inspection-tasks/{task}/completion-check"
+    )
+    assert check.status_code == 200, check.text
+    assert check.json()["ready"] is False
+    assert any(
+        p["kind"] == "result_missing" and p["point_id"] == str(point)
+        for p in check.json()["problems"]
+    )
     point_ids = set(
         db_session.scalars(select(TaskSnapshotPoint.source_point_id))
     )

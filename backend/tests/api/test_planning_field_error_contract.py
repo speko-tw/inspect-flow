@@ -9,8 +9,9 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
+
 from app.api.limits import (
-    ITEM_IDS_MAX,
     LOCATION_TEXT_MAX,
     LONG_TEXT_MAX,
     PLANNING_NAME_MAX,
@@ -24,23 +25,36 @@ _FIXTURES = (
 
 
 def _fixture(name: str) -> dict:
-    return json.loads((_FIXTURES / name).read_text(encoding="utf-8"))
+    root = (
+        _FIXTURES
+        if name == "name-too-long-422.json"
+        else Path(__file__).parents[1] / "fixtures" / "api-errors"
+    )
+    return json.loads((root / name).read_text(encoding="utf-8"))
 
 
 def _draft_task(world) -> str:
-    """建立一份含一個草稿任務的計畫，回傳任務 id。"""
+    """從正式新開單入口建立草稿，保留仍有效的欄位錯誤契約。"""
     admin = world["admin"]
-    plan = admin.post(
-        f"/api/v1/projects/{world['project'].id}/inspection-plans",
-        json={"name": "欄位錯誤契約"},
-    )
-    assert plan.status_code == 201, plan.text
     task = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "欄位錯誤任務", "item_ids": [str(world["item"].id)]},
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={
+            "mode": "DRAFT",
+            "rows": [
+                {
+                    "name": "欄位錯誤任務",
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO"},
+                    "checklist_id": str(world["item"].id),
+                    "locations": [{"zone_id": None}],
+                }
+            ],
+        },
     )
     assert task.status_code == 201, task.text
-    return task.json()["id"]
+    return task.json()["items"][0]["sheet"]["id"]
 
 
 def test_zone_name_too_long_matches_frontend_fixture(db_session, make_client):
@@ -55,29 +69,61 @@ def test_zone_name_too_long_matches_frontend_fixture(db_session, make_client):
     assert response.json() == _fixture("name-too-long-422.json")
 
 
-def test_task_create_validation_matches_frontend_fixture(
-    db_session, make_client
+@pytest.mark.parametrize(
+    "field,value,path,code",
+    [
+        (
+            "name",
+            "名" * (PLANNING_NAME_MAX + 1),
+            "/rows/0/name",
+            "field.too_long",
+        ),
+        (
+            "zone_id",
+            "not-a-uuid",
+            "/rows/0/locations/0/zone_id",
+            "field.invalid",
+        ),
+        (
+            "location_text",
+            "址" * (LOCATION_TEXT_MAX + 1),
+            "/rows/0/location_text",
+            "field.too_long",
+        ),
+        ("assignee_id", "not-a-uuid", "/rows/0/assignee_id", "field.invalid"),
+    ],
+)
+def test_sheet_open_validation_preserves_field_contract(
+    db_session, make_client, field, value, path, code
 ):
+    """舊建立任務表單撤回；有效長度與UUID斷言搬到新巢狀列路徑。"""
+    from app.api.errors import ErrorCode
+
     world = _planning_world(db_session, make_client)
-    plan = world["admin"].post(
-        f"/api/v1/projects/{world['project'].id}/inspection-plans",
-        json={"name": "建立任務契約"},
-    )
-    assert plan.status_code == 201, plan.text
-
+    row = {
+        "name": "DEMO",
+        "inspection_type": "TEST",
+        "system": {"name": "DEMO"},
+        "checklist_id": str(world["item"].id),
+        "locations": [{"zone_id": None}],
+    }
+    if field == "zone_id":
+        row["locations"][0][field] = value
+    else:
+        row[field] = value
     response = world["admin"].post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={
-            "name": "名" * (PLANNING_NAME_MAX + 1),
-            "item_ids": [str(uuid4()) for _ in range(ITEM_IDS_MAX + 1)],
-            "zone_id": "not-a-uuid",
-            "location_text": "址" * (LOCATION_TEXT_MAX + 1),
-            "suggested_assignee_id": "not-a-uuid",
-        },
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"mode": "DRAFT", "rows": [row]},
     )
-
     assert response.status_code == 422, response.text
-    assert response.json() == _fixture("task-create-validation-422.json")
+    assert response.json() == {
+        "error": {
+            "code": ErrorCode.REQUEST_VALIDATION_FAILED.value,
+            "fields": [{"path": path, "code": code}],
+        }
+    }
 
 
 def test_task_location_validation_matches_frontend_fixture(

@@ -58,6 +58,9 @@ MAY_CHANGE_ROWS = [
     },
 ]
 
+# 升級實跑依宣告驗證精確新增量，不從 reason 文字推測例外。
+MAY_ADD_ROWS = {"project_zones": "projects", "audit_logs": "collisions"}
+
 RESET_FLAG = "INSPECTFLOW_ALLOW_DOMAIN_RESET"
 
 # 將於 M2 被清空的 24 張表：任務域 16 張與報告域 8 張（SHT-R12、R13）。
