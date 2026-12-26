@@ -491,6 +491,7 @@ def complete_task(
             elif outcome == "not_applicable":
                 body = {
                     "outcome": "NA",
+                    "na_kind": "NONE",
                     "na_reason": "DEMO 本次未施作此項。",
                 }
             else:
@@ -502,7 +503,7 @@ def complete_task(
                     if field["field_type"] == "text":
                         value = "DEMO-01"
                     value = measurement_values.get(field["name"], value)
-                    measurement = {"field_id": field["id"]}
+                    measurement = {"field_id": field["field_id"]}
                     measurement["value"] = value
                     measurements.append(measurement)
                 body["measurements"] = measurements
@@ -578,7 +579,10 @@ def complete_story_task(api: Api, office: Api, task_id: str, task: dict):
         # 不適用沒有實測值，只要寫原因。
         if body["outcome"] != "NA":
             body["measurements"] = [
-                {"field_id": field["id"], "value": values[field["name"]]}
+                {
+                    "field_id": field["field_id"],
+                    "value": values[field["name"]],
+                }
                 for field in point["measurement_fields"]
             ]
         for key in ("severity", "comment", "na_reason"):

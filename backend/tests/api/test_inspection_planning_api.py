@@ -4340,6 +4340,10 @@ def _answer_task_na(db, task_id, client):
         response = client.put(
             f"/api/v1/inspection-tasks/{task_id}/results/"
             f"{point.source_point_id}",
-            json={"outcome": "NA", "na_reason": "本次情境不適用"},
+            json={
+                "outcome": "NA",
+                "na_kind": "NONE",
+                "na_reason": "本次情境不適用",
+            },
         )
         assert response.status_code == 201, response.text
