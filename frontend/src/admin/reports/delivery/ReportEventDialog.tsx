@@ -1,0 +1,217 @@
+import './delivery.css'
+import { DeliveryModal } from './DeliveryModal'
+import { useRef, useState } from 'react'
+import { Button, Field, Input, NoBreak } from '../../../components'
+import { ConfirmBox } from '../../../ui/ConfirmBox'
+import {
+  deliveryError,
+  taipeiToday,
+  type DeliveryReport,
+  type EventInput,
+  type EventKind,
+} from './types'
+
+/** RPT-R33：確認後才追加事件；失敗留在原框，讓人修正與重試。 */
+export function ReportEventDialog({
+  action,
+  report,
+  onSave,
+  onCancel,
+  today = taipeiToday(),
+}: {
+  action: 'sent' | 'response' | 'paper'
+  report: DeliveryReport
+  onSave: (input: EventInput) => Promise<void>
+  onCancel: () => void
+  today?: string
+}) {
+  const [date, setDate] = useState(today)
+  const [response, setResponse] = useState<EventKind | ''>('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [dateError, setDateError] = useState('')
+  const [noteError, setNoteError] = useState('')
+  const noteRef = useRef<HTMLTextAreaElement>(null)
+  const minimum = action === 'sent' ? report.issued_on : report.sent_on
+  const title =
+    action === 'sent'
+      ? '登記送出？'
+      : action === 'response'
+        ? '登記業主回覆'
+        : '登記紙本退回'
+  const dateLabel =
+    action === 'sent'
+      ? '送出日期'
+      : action === 'response'
+        ? '回覆日期'
+        : '退回日期'
+  async function save() {
+    setError('')
+    setDateError('')
+    setNoteError('')
+    if (!date || date > today || (minimum && date < minimum)) {
+      setDateError(`請填 ${minimum ?? today} 至 ${today} 之間的日期`)
+      document.getElementById('event-date')?.focus()
+      return
+    }
+    if (action === 'response' && !response) {
+      setError('請選擇業主接受或不接受查驗')
+      return
+    }
+    if (
+      (response === 'OWNER_REJECTED' && !note.trim()) ||
+      note.trim().length > 2000
+    ) {
+      setNoteError('請填寫原因，最多 2000 字')
+      noteRef.current?.focus()
+      return
+    }
+    setBusy(true)
+    try {
+      await onSave({
+        kind:
+          action === 'sent'
+            ? 'SENT'
+            : action === 'paper'
+              ? 'PAPER_RETURNED'
+              : (response as EventKind),
+        occurred_on: date,
+        ...(note.trim() ? { note: note.trim() } : {}),
+      })
+    } catch (failure) {
+      if (
+        failure instanceof Error &&
+        failure.message.includes('event_date_invalid')
+      ) {
+        setDateError(deliveryError(failure))
+        document.getElementById('event-date')?.focus()
+      } else {
+        setError(deliveryError(failure))
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <DeliveryModal>
+      <ConfirmBox
+        title={title}
+        role="dialog"
+        modal
+        asForm
+        noValidate
+        busy={busy}
+        confirmLabel={busy ? '登記中…' : '確認登記'}
+        onCancel={onCancel}
+        onConfirm={save}
+      >
+        <p>
+          <strong>{report.name}</strong>
+          <br />
+          <NoBreak>{report.document_number}</NoBreak>
+        </p>
+        {action === 'sent' && (
+          <p className="notice">
+            這是<NoBreak>版次 {report.letter}</NoBreak>{' '}
+            <NoBreak>第 {report.send_no} 次送出</NoBreak>，頁尾和檔名都已印上。
+            系統只記錄，不會寄出。登記後不能修改，誤登記請到
+            「版次與更正紀錄」作廢這筆登記。
+          </p>
+        )}
+        {action === 'paper' && (
+          <div className="notice delivery-paper-hint">
+            <p>只有業主高層退回紙本、要重新進件時才登記。</p>
+            <p>
+              登記後，更正出來的新版會變成
+              <NoBreak>版次 {report.next_letter}</NoBreak>。
+            </p>
+          </div>
+        )}
+        <fieldset disabled={busy}>
+          {action === 'response' && (
+            <fieldset>
+              <legend>業主回覆（必填）</legend>
+              {(['OWNER_ACCEPTED', 'OWNER_REJECTED'] as const).map((kind) => (
+                <label key={kind}>
+                  <input
+                    type="radio"
+                    name="owner-response"
+                    value={kind}
+                    checked={response === kind}
+                    onChange={() => {
+                      setResponse(kind)
+                      setNote('')
+                    }}
+                  />
+                  {kind === 'OWNER_ACCEPTED'
+                    ? '業主接受查驗'
+                    : '業主不接受查驗'}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {(action === 'paper' || response === 'OWNER_REJECTED') && (
+            <div>
+              {response === 'OWNER_REJECTED' && (
+                <p>
+                  還沒到場查，只是資料要補時用。補好重送還是
+                  <NoBreak>版次 {report.letter}</NoBreak>。
+                </p>
+              )}
+              <p>常用的（點一下帶入，可以再改）</p>
+              <div
+                className="delivery-actions"
+                role="group"
+                aria-label="常用意見"
+              >
+                {(action === 'paper'
+                  ? ['少了出廠證明，請補上', '數量寫錯，請更正']
+                  : ['少了位置圖，請補上', '照片看不清楚，請重拍']
+                ).map((text) => (
+                  <Button
+                    key={text}
+                    type="button"
+                    aria-pressed={note === text}
+                    onClick={() => setNote(text)}
+                  >
+                    {text}
+                  </Button>
+                ))}
+              </div>
+              <label htmlFor="event-note">
+                {action === 'paper' ? '意見（選填）' : '原因（必填）'}
+              </label>
+              <textarea
+                id="event-note"
+                ref={noteRef}
+                value={note}
+                rows={3}
+                maxLength={2000}
+                aria-describedby="event-note-count"
+                aria-invalid={!!noteError}
+                placeholder="例：少了位置圖，請補上"
+                onChange={(e) => setNote(e.target.value)}
+              />
+              <p id="event-note-count">{note.length}／2000 字</p>
+              {noteError && <p role="alert">{noteError}</p>}
+            </div>
+          )}
+          <Field id="event-date" label={dateLabel} required error={dateError}>
+            <Input
+              type="date"
+              value={date}
+              min={minimum ?? undefined}
+              max={today}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </Field>
+        </fieldset>
+        {error && <p role="alert">{error}</p>}
+        {error.includes('最新那份') && (
+          <a href={report.latest_sent_href}>請到最新送出的那份登記</a>
+        )}
+      </ConfirmBox>
+    </DeliveryModal>
+  )
+}

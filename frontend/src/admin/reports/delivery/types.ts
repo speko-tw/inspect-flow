@@ -1,0 +1,88 @@
+/** RPT-R33：登記是事件，不是報告狀態。 */
+export type EventKind =
+  'SENT' | 'OWNER_ACCEPTED' | 'OWNER_REJECTED' | 'PAPER_RETURNED'
+
+/** 登記請求，B2 接線時保持與規格相同的欄位。 */
+export type EventInput = {
+  kind: EventKind
+  occurred_on: string
+  note?: string
+}
+
+/** F4 只需要報告身分與登記資格；資格由容器依後端結果提供。 */
+export type DeliveryReport = {
+  id: string
+  name: string
+  document_number: string
+  letter: string
+  next_letter: string
+  send_no: number
+  issued_on: string
+  sent_on: string | null
+  status: 'ISSUED' | 'SUPERSEDED' | 'DRAFT' | 'PENDING_ISSUE'
+  lifecycle:
+    | 'CURRENT'
+    | 'SUPERSEDED_SENT'
+    | 'SUPERSEDED_UNSENT'
+    | 'WORKING'
+    | 'GENERATING'
+    | 'CANCELLED'
+  is_latest_sent: boolean
+  latest_sent_href: string
+  owner_response: {
+    kind: 'OWNER_ACCEPTED' | 'OWNER_REJECTED'
+    occurred_on: string
+    note?: string | null
+  } | null
+  paper_returned_on: string | null
+}
+
+/** 歷程頁可掛入作廢操作，原事件由 F1 歷程容器保留。 */
+export type DeliveryEvent = {
+  id: string
+  kind: EventKind
+  occurred_on: string
+  note: string | null
+  actor_name: string
+  voided: boolean
+}
+
+/** B5 設定資料；已配發最大號需由整合容器提供。 */
+export type ReportDefaults = {
+  default_template_id: string | null
+  report_number_start: number | null
+}
+
+/** 僅列全域與本專案樣板，不可用項目仍保留以顯示退回提示。 */
+export type DefaultTemplate = {
+  id: string
+  name: string
+  available: boolean
+}
+
+/** 台北日曆日避免跨時區午夜造成登記日期偏移。 */
+export function taipeiToday() {
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Taipei',
+  }).format(new Date())
+}
+
+/** 後端 adapter 丟出代碼；畫面不直接顯示內部代碼或例外文字。 */
+export function deliveryError(error: unknown): string {
+  const code = error instanceof Error ? error.message : ''
+  if (code.includes('NOT_LATEST_SENT'))
+    return '這份不是最近一份已送出的版本，請到最新那份登記'
+  if (code.includes('void_blocked_by_later_issue'))
+    return '登記之後已核發了新的版本，不能作廢'
+  if (code.includes('void_blocked_by_dependents'))
+    return '請先作廢依附的回覆或退回'
+  if (code.includes('already_')) return '這份已經登記過了'
+  if (code.includes('event_date_invalid')) return '日期不在可登記範圍內'
+  if (code.includes('NOT_CURRENT')) return '只有現行已核發版可以登記送出'
+  if (code.includes('NOT_SENT'))
+    return '請先登記送出，再登記業主回覆或紙本退回'
+  if (code.includes('template_unavailable'))
+    return '這份報告樣板已無法使用，請重新選擇'
+  if (code.includes('field.invalid')) return '起始號只能往上調，請重新確認'
+  return '操作未完成，請重新載入確認資料後再試'
+}
