@@ -14,6 +14,7 @@ import { OmittedNonconforming } from './OmittedNonconforming'
 import { ReportSteps } from './ReportSteps'
 import { ReportVersionPanel } from './ReportVersionPanel'
 import { ARCHIVED_MESSAGE } from './errors'
+import './ReportDetailView.css'
 
 const EDITABLE = ['DRAFT', 'PENDING_ISSUE', 'EXPIRED']
 
@@ -118,10 +119,19 @@ export function ReportDetailView({
           回到報告列表
         </button>
       </header>
+      {detail.can_read_history && (
+        <ReportSteps
+          step={formal ? 5 : detail.status === 'PENDING_ISSUE' ? 4 : 3}
+          manager={Boolean(detail.can_issue)}
+        />
+      )}
       <section className="report-panel">
         <h3>{statusLabel(detail)}</h3>
         <p>
-          {detail.document_number} 版次 {detail.letter}
+          <span className="report-identity-token">
+            {detail.document_number}
+          </span>{' '}
+          <span className="report-identity-token">版次 {detail.letter}</span>
         </p>
         {detail.template_name && <p>使用樣板：{templateLabel(detail)}</p>}
         {(archived || (!canGenerate && !formal)) && (
@@ -133,6 +143,7 @@ export function ReportDetailView({
         )}
         <ReportVersionPanel
           key={detail.id}
+          generatedTick={generatedTick}
           detail={detail}
           projectId={projectId}
           archived={archived}
@@ -213,50 +224,61 @@ export function ReportDetailView({
             </>
           }
           actions={
-            <>
-              {!formal &&
-                hasPreview &&
-                (['pdf', 'docx'] as const).map(
-                  (extension) =>
-                    detail.downloads[extension] && (
-                      <a
-                        key={extension}
-                        className="btn-secondary"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        href={api.previewDownloadUrl(
-                          detail.downloads[extension]!,
-                        )}
-                      >
-                        {detail.preview_stale ? '下載舊預覽 ' : '下載預覽 '}
-                        {extension.toUpperCase()}
-                      </a>
-                    ),
-                )}
-              {canGenerate && editable && (
-                <>
-                  <button
-                    className="btn-primary"
-                    disabled={busy}
-                    aria-busy={generating}
-                    type="button"
-                    onClick={onGenerate}
-                  >
-                    {generating
-                      ? '產生中…'
-                      : hasPreview
-                        ? '重新產生'
-                        : '產生報告'}
-                  </button>
+            canGenerate &&
+            editable && (
+              <button
+                className={
+                  detail.status === 'PENDING_ISSUE' &&
+                  !detail.preview_stale &&
+                  detail.can_issue
+                    ? 'btn-secondary'
+                    : 'btn-primary'
+                }
+                disabled={busy}
+                aria-busy={generating}
+                type="button"
+                onClick={onGenerate}
+              >
+                {generating ? '產生中…' : hasPreview ? '重新產生' : '產生報告'}
+              </button>
+            )
+          }
+          fileActions={
+            ((!formal && hasPreview) || (canGenerate && editable)) && (
+              <>
+                {!formal &&
+                  hasPreview &&
+                  (['pdf', 'docx'] as const).map(
+                    (extension) =>
+                      detail.downloads[extension] && (
+                        <a
+                          key={extension}
+                          className="btn-secondary"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          href={api.previewDownloadUrl(
+                            detail.downloads[extension]!,
+                          )}
+                        >
+                          {detail.preview_stale ? '下載舊預覽 ' : '下載預覽 '}
+                          {extension.toUpperCase()}
+                        </a>
+                      ),
+                  )}
+                {canGenerate && editable && (
                   <button type="button" disabled={busy} onClick={onEditForm}>
                     {hasPreview ? '修改報告表單' : '繼續填寫'}
                   </button>
-                </>
-              )}
-            </>
+                )}
+              </>
+            )
           }
         />
-        {!formal && <ReportSteps step={3} />}
+        {detail.can_read_history && (
+          <Link to={`/projects/${projectId}/reports/${detail.id}/history`}>
+            版次與更正紀錄
+          </Link>
+        )}
         {hasPreview && (
           <dl className="report-facts">
             <div>
@@ -300,8 +322,10 @@ export function ReportDetailView({
                 {old?.text_fields?.['header.project.name'] ?? '預覽文件'}
               </strong>
               <p>{old?.name ?? '請下載檔案檢視完整內容'}</p>
-              <p>{old?.document_number ?? detail.document_number}</p>
-              <span>預覽</span>
+              <p className="report-identity-token">
+                {old?.document_number ?? detail.document_number}
+              </p>
+              <span className="report-preview-badge">預覽</span>
             </div>
             <div>
               <p>
