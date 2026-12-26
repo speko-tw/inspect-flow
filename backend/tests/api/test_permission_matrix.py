@@ -103,7 +103,6 @@ def _check(world: PermissionWorld, method: str, path: str, passing, **kwargs):
         "/workflow-summary",
         "/members",
         "/roles",
-        "/inspection-plans",
         "/zones",
         "/inspection-tasks",
         "/inspection-items",
@@ -518,7 +517,6 @@ def test_all_projects_only_does_not_reach_project_content(perm_world):
         "/workflow-summary",
         "/members",
         "/inspection-tasks",
-        "/inspection-plans",
         "/inspection-items",
         "/reports",
         "/report-preview/sources",
@@ -841,3 +839,12 @@ def test_removing_the_role_keeps_the_management_right_and_vice_versa(
     db.commit()
     assert client.get(f"/api/v1/projects/{project_id}").status_code == 200
     assert client.get("/api/v1/projects").status_code == 403
+
+
+def test_retired_plan_collection_is_missing_for_every_role(perm_world):
+    """SHT-AC01：撤回的集合端點對每種角色都回404，不再定義讀取權限。"""
+    path = f"/api/v1/projects/{perm_world.project.id}/inspection-plans"
+    for name in EVERYONE:
+        response = perm_world.client(name).get(path)
+        assert response.status_code == 404, (name, response.text)
+        assert response.json()["error"]["code"] == "resource.not_found"

@@ -1312,13 +1312,13 @@ def test_workflow_hint_tracks_successful_contents_after_selection_edits(
 ):
     """#1248：草稿增刪與失敗重產均不能改寫已成功輸出的納入範圍。"""
     from app.models import (
-        InspectionTask,
         TaskInspectionItem,
         TaskRequirementSnapshot,
     )
     from app.services.project_workflow_summary import (
         count_unreported_completed_tasks,
     )
+    from tests.sheet_fixtures import make_sheet_task
 
     monkeypatch.setenv(
         "INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path / "storage")
@@ -1349,9 +1349,9 @@ def test_workflow_hint_tracks_successful_contents_after_selection_edits(
     items = [world["task_item"]]
     audit = {"created_by": user.id, "updated_by": user.id}
     for _ in range(2):
-        task = InspectionTask(
+        task = make_sheet_task(
             project_id=project_id,
-            plan_id=world["plan"].id,
+            name="DEMO 報告查驗單",
             status="COMPLETED",
             completed_at=world["task"].completed_at,
             completed_by=user.id,

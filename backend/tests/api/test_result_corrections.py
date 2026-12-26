@@ -546,28 +546,29 @@ def test_access_status_and_history_permission_matrix(
         user_id=w["reader_user"].id,
         role=None,
     )
-    assert (
-        w["reader"]
-        .patch(
-            _path(w),
-            json={
-                "reason": "測試更正原因",
-                "expected_revision": 3,
-                "comment": "拒絕",
-            },
-        )
-        .status_code
-        == 409
+    denied = w["reader"].patch(
+        _path(w),
+        json={
+            "reason": "測試更正原因",
+            "expected_revision": 3,
+            "comment": "拒絕",
+        },
     )
+    assert denied.status_code == 403, denied.text
+    assert denied.json()["error"]["code"] == "permission.denied"
+    assert len(_history(w)["items"]) == 2
     task = db_session.get(InspectionTask, UUID(w["task_id"]))
     for state in ("IN_PROGRESS", "CANCELLED"):
-        task.status = state
-        task.cancelled_from_status = (
-            "IN_PROGRESS" if state == "CANCELLED" else None
-        )
-        task.cancellation_reason = "取消" if state == "CANCELLED" else None
-        task.cancelled_at = utc_now() if state == "CANCELLED" else None
-        task.cancelled_by = task.updated_by if state == "CANCELLED" else None
+        with db_session.no_autoflush:
+            task.status = state
+            task.cancelled_from_status = (
+                "IN_PROGRESS" if state == "CANCELLED" else None
+            )
+            task.cancellation_reason = "取消" if state == "CANCELLED" else None
+            task.cancelled_at = utc_now() if state == "CANCELLED" else None
+            task.cancelled_by = (
+                task.updated_by if state == "CANCELLED" else None
+            )
         db_session.commit()
         response = w["admin"].patch(
             _path(w),
@@ -578,26 +579,24 @@ def test_access_status_and_history_permission_matrix(
             },
         )
         assert response.status_code == 409, response.text
-    task.status = "COMPLETED"
-    task.cancelled_from_status = None
-    task.cancellation_reason = None
-    task.cancelled_at = task.cancelled_by = None
-    w["project"].lifecycle_state = "ARCHIVED"
-    w["project"].archived_at = utc_now()
+    with db_session.no_autoflush:
+        task.status = "COMPLETED"
+        task.cancelled_from_status = None
+        task.cancellation_reason = None
+        task.cancelled_at = task.cancelled_by = None
+        w["project"].lifecycle_state = "ARCHIVED"
+        w["project"].archived_at = utc_now()
     db_session.commit()
-    assert (
-        w["admin"]
-        .patch(
-            _path(w),
-            json={
-                "reason": "測試更正原因",
-                "expected_revision": 3,
-                "comment": "拒絕",
-            },
-        )
-        .status_code
-        == 403
+    archived = w["admin"].patch(
+        _path(w),
+        json={
+            "reason": "測試更正原因",
+            "expected_revision": 3,
+            "comment": "拒絕",
+        },
     )
+    assert archived.status_code == 409, archived.text
+    assert archived.json()["error"]["code"] == "project.archived"
 
 
 def test_caption_conflict_noop_and_report_reference(
@@ -1249,24 +1248,28 @@ def test_photo_correction_access_and_state_matrix(
     )
     task = db_session.get(InspectionTask, UUID(w["task_id"]))
     for state in ("IN_PROGRESS", "CANCELLED"):
-        task.status = state
-        task.cancelled_from_status = (
-            "IN_PROGRESS" if state == "CANCELLED" else None
-        )
-        task.cancellation_reason = "取消" if state == "CANCELLED" else None
-        task.cancelled_at = utc_now() if state == "CANCELLED" else None
-        task.cancelled_by = task.updated_by if state == "CANCELLED" else None
+        with db_session.no_autoflush:
+            task.status = state
+            task.cancelled_from_status = (
+                "IN_PROGRESS" if state == "CANCELLED" else None
+            )
+            task.cancellation_reason = "取消" if state == "CANCELLED" else None
+            task.cancelled_at = utc_now() if state == "CANCELLED" else None
+            task.cancelled_by = (
+                task.updated_by if state == "CANCELLED" else None
+            )
         db_session.commit()
         locked = request(w["field"])
         assert locked.status_code == 409, locked.text
         assert locked.json()["error"]["code"] == (
             "inspection_result.task_locked"
         )
-    task.status = "COMPLETED"
-    task.cancelled_from_status = task.cancellation_reason = None
-    task.cancelled_at = task.cancelled_by = None
-    w["project"].lifecycle_state = "ARCHIVED"
-    w["project"].archived_at = utc_now()
+    with db_session.no_autoflush:
+        task.status = "COMPLETED"
+        task.cancelled_from_status = task.cancellation_reason = None
+        task.cancelled_at = task.cancelled_by = None
+        w["project"].lifecycle_state = "ARCHIVED"
+        w["project"].archived_at = utc_now()
     db_session.commit()
     archived = request(w["field"])
     assert archived.status_code == 409, archived.text
