@@ -121,7 +121,7 @@ export function ReportDetailView({
       <section className="report-panel">
         <h3>{statusLabel(detail)}</h3>
         <p>
-          {detail.document_number} 版次 {detail.revision_label}
+          {detail.document_number} 版次 {detail.letter}
         </p>
         {detail.template_name && <p>使用樣板：{templateLabel(detail)}</p>}
         {(archived || (!canGenerate && !formal)) && (

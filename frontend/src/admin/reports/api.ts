@@ -124,7 +124,7 @@ export interface ReportRecord {
   status: string
   document_number: string
   revision: number
-  revision_label: string
+  letter: string
   preview_stale: boolean
   last_attempt: ReportAttempt | null
   /** 列表「內容」欄：已收錄的項目與照片數。 */
@@ -409,12 +409,12 @@ export function reviseReport(
 export interface ReportVersion {
   report_id: string
   revision: number
-  revision_letter: string
+  letter: string
+  lifecycle: 'DRAFT' | 'ISSUED' | 'SUPERSEDED' | 'CANCELLED'
   status: string
   issued_by_name: string | null
   issued_at: string | null
   revision_note: string | null
-  is_current: boolean
 }
 
 /** 版次歷史有界分頁；查閱人員不呼叫此入口。 */

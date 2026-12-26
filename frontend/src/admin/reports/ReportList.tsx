@@ -50,7 +50,7 @@ export function ReportList({
                   {record.name ?? record.document_number}
                 </Link>
                 <p>
-                  {record.document_number} 版次 {record.revision_label}
+                  {record.document_number} 版次 {record.letter}
                 </p>
               </div>
               <div data-label="狀態">

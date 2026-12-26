@@ -91,7 +91,7 @@ export function ReportVersionPanel({
       row.revision > detail.revision &&
       ['DRAFT', 'PENDING_ISSUE', 'GENERATING', 'EXPIRED'].includes(row.status),
   )
-  const current = versions.find((row) => row.is_current)
+  const current = versions.find((row) => row.lifecycle === 'ISSUED')
   const hasWorking = detail.has_working_revision || Boolean(working)
   useEffect(() => {
     if (!detail.can_read_history) return
@@ -152,7 +152,7 @@ export function ReportVersionPanel({
           leave.allowNavigation(() =>
             onOpen(
               draft.report_id,
-              `已開啟新版 ${draft.revision_letter}，請確認修訂說明與內容。`,
+              `已開啟新版 ${draft.letter}，請確認修訂說明與內容。`,
             ),
           )
         } else
@@ -383,11 +383,11 @@ export function ReportVersionPanel({
       )}
       {detail.status === 'ISSUED' && hasWorking && detail.can_read_history && (
         <Notice variant="info" autoReveal={false}>
-          新版 {working?.revision_letter ?? '草稿'}{' '}
+          新版 {working?.letter ?? '草稿'}{' '}
           進行中，核發前這一版仍是現行版。
           {working && (
             <button type="button" onClick={() => onOpen(working.report_id)}>
-              看新版 {working.revision_letter}
+              看新版 {working.letter}
             </button>
           )}
         </Notice>
@@ -473,7 +473,7 @@ export function ReportVersionPanel({
           onConfirm={() => perform('issue')}
         >
           <p>
-            {detail.document_number} 版次 {detail.revision_label}
+            {detail.document_number} 版次 {detail.letter}
           </p>
           <p>
             {detail.review_counts?.items ?? '—'} 個查核項目、
@@ -552,8 +552,8 @@ export function ReportVersionPanel({
                   disabled={busy || version.report_id === detail.id}
                   onClick={() => onOpen(version.report_id)}
                 >
-                  版次 {version.revision_letter}・
-                  {version.is_current
+                  版次 {version.letter}・
+                  {version.lifecycle === 'ISSUED'
                     ? '現行版'
                     : STATUS_LABELS[version.status]}
                 </button>
