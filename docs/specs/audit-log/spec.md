@@ -129,7 +129,7 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 | 編號 | 需求 | 等級 | 依據 |
 |---|---|---|---|
 | ALG-R33 | 查驗單預定完成日變更**必須**在相同交易透過既有單一入口寫 `inspection_task.updated`（`entity_type=inspection_task`，project_scoped；取代已停用的 `inspection_plan.completion_date_changed`）；`entity_id` 為該查驗單，`before`／`after` 各包含 `due_date`，以 ISO 日期或 JSON null 表示。操作者與時間由既有入口取得。從空設定、更換及清空都記一次，相同值、失敗、回滾與建立時設定不寫改期事件；不提供任何修改或刪除稽核的路徑（SHT 已撤回「改期次數」的呈現）。 | 必須 | [KD-74](../../intents/03-decisions-and-stack.md#kd-74)、#778、#1302；事件碼、形狀及計數為規格設計（非負責人裁定）；SHT-R52 |
-| ALG-R34 | Report 產製 attempt 失敗時，必須在同一交易以既有單一入口寫恰好一筆 `report.generation_failed`（entity_type=`report`，`entity_id` 為新草稿 Report ID，`project_scoped=true`，`project_id` 為所屬專案）。`before` 為空；`after` 僅含 attempt ID、安全 error code，及非空時的問題 photo IDs。操作者與時間沿用共用入口；事件不得包含文件內容、儲存鍵、路徑或敏感錯誤。稽核寫入失敗時 Report、attempt 與產物同交易回滾。事件使用 `CREATED` kind 代表新增失敗紀錄，不表示 Report 產製成功。 | 必須 | RPT-R23（範圍依 #899 R2；事件欄位與 kind 為規格設計，非負責人裁定），ALG-R07～ALG-R09、ALG-R14 |
+| ALG-R34 | Report 產製 attempt 失敗時，必須在同一交易以既有單一入口寫恰好一筆 `report.generation_failed`（entity_type=`report`，`entity_id` 為新草稿 Report ID，`project_scoped=true`，`project_id` 為所屬專案）。`before` 為空；`after` 僅含 attempt ID、安全 error code，及非空時的問題 photo IDs。操作者與時間沿用共用入口；事件不得包含文件內容、儲存鍵、路徑或敏感錯誤。稽核寫入失敗時，僅本次失敗紀錄與事件所在短交易回滾，清除未發布產物。例外依 RPT-R23／AC26：先前已提交的 Report、快照與 RUNNING attempt 保留，待 lease 到期按原規則回收；不得回滾已提交工作。初始化尚未提交就失敗時不建立 Report／attempt／事件。事件使用 `CREATED` kind 代表新增失敗紀錄，不表示 Report 產製成功。 | 必須 | RPT-R23（範圍依 #899 R2；事件欄位與 kind 為規格設計，非負責人裁定），ALG-R07～ALG-R09、ALG-R14 |
 
 ## 第一批事件
 
@@ -307,7 +307,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 ## Report 產製事件（#899 R2）
 
-依 report-delivery RPT-R23 登記一筆產製失敗事件。該事件用 `CREATED` kind 表示新增失敗紀錄；不表示 Report 產製成功。attempt 與事件同交易，事件寫入失敗則 Report、attempt 及產物一併回滾。
+依 report-delivery RPT-R23 登記一筆產製失敗事件。該事件用 `CREATED` kind 表示新增失敗紀錄；不表示 Report 產製成功。attempt 與事件同交易，事件寫入失敗只回滾本次失敗紀錄與事件；已提交的 Report 與 RUNNING attempt 維持原狀，之後由 lease 回收。
 
 | 事件代碼 | 什麼時候寫 | `entity_type` | `entity_id` | `project_scoped` | `before` | `after` |
 |---|---|---|---|---|---|---|
@@ -425,7 +425,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | 編號 | 條件與操作 | 預期結果 | 需求 |
 |---|---|---|---|
 | ALG-AC32 | 建立日期、空轉日期、改期、相同值重送、清空、無權限／封存失敗、注入稽核失敗或 rollback | 僅三次成功變更各一筆 `inspection_task.updated`，保留前後日期／操作者／時間／專案；回滾不留主資料或稽核；單頁的紀錄分頁白話呈現日期前後值 | ALG-R33 |
-| ALG-AC34 | 產製 attempt 分別因 View Model、快照序列化／保存、缺／壞照片、PDF 轉換或 Storage 失敗；另注入 AuditLog 寫入失敗 | 每個產製失敗且 AuditLog 可寫時恰有一筆 project-scoped `report.generation_failed`，Report entity ID、操作者、project ID、空 `before` 及安全 `after` 欄位正確，無文件內容或路徑；失敗 attempt 同時持久存在，且沒有可下載或被預覽欄位引用的半成品。若 Storage 清理失敗，須記錄可診斷 UUID，並由 `integrity_report` 辨識孤兒檔。AuditLog 寫入失敗時 Report、attempt、事件及產物皆回滾 | ALG-R34、RPT-R23、RPT-AC26 |
+| ALG-AC34 | 產製 attempt 分別因 View Model、快照序列化／保存、缺／壞照片、PDF 轉換或 Storage 失敗；另注入 AuditLog 寫入失敗 | 每個產製失敗且 AuditLog 可寫時恰有一筆 project-scoped `report.generation_failed`，Report entity ID、操作者、project ID、空 `before` 及安全 `after` 欄位正確，無文件內容或路徑；失敗 attempt 同時持久存在，且沒有可下載或被預覽欄位引用的半成品。若 Storage 清理失敗，須記錄可診斷 UUID，並由 `integrity_report` 辨識孤兒檔。AuditLog 寫入失敗時，本次失敗紀錄 更新與事件回滾，未發布產物清除；先前已提交的 Report／快照／RUNNING attempt 保留，lease 未到期不動、到期後按 RPT-R23 僅回收一次；初始化提交前失敗則不留 Report／attempt／事件 | ALG-R34、RPT-R23、RPT-AC26 |
 
 ### 專案直接建立稽核驗收（#1065）
 
@@ -473,6 +473,8 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 
 ## 變更紀錄
+
+- 規格澄清（#1302，協調者判斷，非負責人裁定）：同步完成缺項 409／格式 422、確認詞庫、停用檢查表具名 409、報告短交易例外、開單位置與專案共享鎖及 T12 保留有效重查選擇中與本規格相關的條文與驗收。
 
 - 審查修正（#1208／PR #1215 R1，協調者規格設計，非負責人裁定）：登記三種邀請事件的時點、entity 及 before／after；管理者請求與撤銷在 HTTP 交易記當事人，worker 只更新寄送紀錄，不寫稽核；[議題依據](https://github.com/speko-tw/inspect-flow/issues/1208)。僅修文件，不宣告產品實作驗收。
 

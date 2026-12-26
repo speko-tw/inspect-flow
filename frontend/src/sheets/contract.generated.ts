@@ -241,6 +241,7 @@ export const SHEET_ERROR_CODES = [
   'inspection_task.zone_required',
   'inspection_task.invalid_assignee',
   'inspection_task.invalid_project_item',
+  'project_inspection_item.inactive',
   'inspection_task.invalid_batch',
   'inspection_task.qty_invalid',
   'inspection_task.field_not_allowed',
