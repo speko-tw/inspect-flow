@@ -479,7 +479,8 @@ export default function ReportSection({
                 ＋ 加圖片
               </Button>
               <p className="support-muted">
-                手機可從相簿選，電腦可直接貼上。PNG、JPEG，張數不限，
+                有圖通常查得比較快。手機可從相簿選，電腦可直接貼上。
+                PNG、JPEG，張數不限，
                 系統會縮小圖片；請先遮住圖裡別人的個人資料。
               </p>
               <p role="status" className="support-muted">

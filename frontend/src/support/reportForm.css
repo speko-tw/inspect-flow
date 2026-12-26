@@ -1,6 +1,8 @@
 /* SUP-R49：三題表單，沿用語意色票與共用底部操作列。 */
 .support-report-form {
+  display: block;
   max-width: 54rem;
+  margin-bottom: 0;
 }
 .report-fields {
   border: 0;
@@ -95,9 +97,6 @@
 @media (max-width: 41.99rem) {
   .report-options {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .support-report-form {
-    padding-bottom: var(--space-4);
   }
 }
 

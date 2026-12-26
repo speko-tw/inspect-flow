@@ -58,6 +58,7 @@ it('三題必填就地提示並聚焦第一個欄位，沒有回報 mailto 或�
   expect(sendReport).not.toHaveBeenCalled()
   expect(container.querySelector('a[href^="mailto:"]')).toBeNull()
   expect(screen.queryByText('信件預覽')).toBeNull()
+  expect(screen.getByText(/^有圖通常查得比較快/)).toBeVisible()
   expect(screen.getByText(/^系統會一起附上：/)).toBeVisible()
   expect(screen.getByText(/^系統會一起附上：/)).toHaveTextContent(
     '裝置與瀏覽器、使用單位代號',
