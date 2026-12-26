@@ -32,6 +32,23 @@ export function sheetListPath(
   )
 }
 
+/**
+ * 行政一眼看得出今天要處理什麼：依輕重緩急列出最多兩項，數字就是下面卡片上的
+ * 數字（同一份摘要），點卡片進同一份清單（原則 9）。
+ */
+export function todayNext(cards: NonNullable<SheetsSummary['cards']>): string {
+  const todo: [number, string][] = [
+    [cards.deficiency_open, '缺失待處理'],
+    [cards.overdue, '逾期'],
+    [cards.reportable, '可出報告'],
+    [cards.waiting, '現場待填'],
+  ]
+  const top = todo.filter(([count]) => count > 0).slice(0, 2)
+  return top.length === 0
+    ? '等現場填寫'
+    : `今天先處理 ${top.map(([count, label]) => `${count} 張${label}`).join('、')}`
+}
+
 /** SHT-R84：共用矩陣保留草稿並沿用摘要提供的完成數。 */
 function OverviewMatrix({
   matrix,
@@ -44,8 +61,7 @@ function OverviewMatrix({
     <section aria-labelledby="overview-matrix-heading">
       <h3 id="overview-matrix-heading">進度</h3>
       <p className="muted-text">
-        格子寫法：「6/8」＝8 張裡完成 6 張（完成張數／全部張數）；
-        紅字是有缺失的張數；點格子看那一類。
+        「6/8」＝8 張裡完成 6 張；紅字是缺失張數；點格子看那一類。
       </p>
       <ProgressMatrix
         label="系統與類型進度"
@@ -128,13 +144,7 @@ export default function ProjectOverview({
             `${matrix.totals.all.done} 張完成；` +
             `${cards.deficiency_open} 張有缺失，等處置。`
           }
-          next={
-            cards.deficiency_open > 0
-              ? '按「缺失待處理」處理不符合'
-              : cards.reportable > 0
-                ? '按「可出報告」做成報告'
-                : '等現場填寫'
-          }
+          next={todayNext(cards)}
         />
       )}
       <nav className="overview-management" aria-label="專案管理">

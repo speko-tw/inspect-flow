@@ -14,6 +14,7 @@ import App from './App'
 import type { FieldTask } from './field/api'
 import { preloadLazyRoutes } from './testing/preloadRoutes'
 import { currentUserFixture } from './testing/contractFixtures'
+import { summaryResponse } from './testing/summaryFixture'
 
 // 有指派資料，任務頁才會依 FUI-R02 停在「我的任務」；沒有指派時
 // 預設改成「全部」並重掛清單，先抓到的標題節點會被換掉。
@@ -198,7 +199,7 @@ describe('App routing', () => {
           ])
         }
         if (url.endsWith('/projects/project-1/workflow-summary')) {
-          return Response.json(summary)
+          return Response.json(summaryResponse(summary))
         }
         return Response.json(
           { error: { code: 'test.unexpected_request' } },
@@ -223,7 +224,9 @@ describe('App routing', () => {
 
     expect(await screen.findByRole('heading', { name: '概況' })).toBeVisible()
     const overview = screen.getByRole('region', { name: '概況' })
-    expect(await within(overview).findByText('1 人')).toBeVisible()
+    expect(
+      await within(overview).findByText(/目前無法查看查驗單進度/),
+    ).toBeVisible()
     expect(screen.queryByRole('heading', { name: '無權限' })).toBeNull()
   })
 

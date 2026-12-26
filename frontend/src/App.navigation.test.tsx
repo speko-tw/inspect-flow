@@ -34,6 +34,7 @@ import {
   myProjectFixture,
 } from './testing/contractFixtures'
 import { preloadLazyRoutes } from './testing/preloadRoutes'
+import { summaryResponse } from './testing/summaryFixture'
 
 it('正式人員路由可達，舊 wizard 不註冊', () => {
   expect(
@@ -337,7 +338,7 @@ function stubBackend(
         return Response.json({ items: [], next_cursor: null })
       }
       if (url.endsWith('/workflow-summary')) {
-        return Response.json(WORKFLOW_SUMMARY)
+        return Response.json(summaryResponse(WORKFLOW_SUMMARY))
       }
       if (url.endsWith('/me/projects')) {
         const projects =

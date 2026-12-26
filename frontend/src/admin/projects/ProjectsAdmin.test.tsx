@@ -26,6 +26,7 @@ import type { MemberCandidate, Project, ProjectMember, Role } from './api'
 import ProjectDetailPage from './ProjectDetailPage'
 import contract from './fixtures/member-roles-contract.json'
 import roleContract from './fixtures/company-role-contract.json'
+import summaryContract from '../../sheets/fixtures/summary.get.response.json'
 
 const officeUser: CurrentUser = {
   id: 'office-id',
@@ -390,30 +391,26 @@ function projectFetch({
           projectRows.find(
             (row) => row.id === parsed.pathname.split('/')[4],
           ) ?? projectRows[0]
+        // 形狀取自共用契約 fixture（sheets 資料層會在開發與測試檢查回應）。
         return Response.json({
+          ...structuredClone(summaryContract),
           project: {
-            id: summaryProject?.id ?? 'project-1',
+            // 契約要求 uuid；測試用的 project-1 這類 id 不是，沿用 fixture 的 id。
+            id: summaryContract.project.id,
             project_code: summaryProject?.project_code ?? 'DEMO-001',
             name: summaryProject?.name ?? '示範工程',
             company_role: summaryProject?.company_role ?? 'contractor',
             lifecycle_state: summaryProject?.lifecycle_state ?? 'ACTIVE',
           },
           member_count: memberRows.length,
-          inspection_item_count: 0,
-          zone_count: 0,
-          plan_count: 0,
-          task_counts: {
-            DRAFT: 0,
-            PENDING: 0,
-            IN_PROGRESS: 0,
-            COMPLETED: 0,
-            CANCELLED: 0,
-          },
-          pending_reinspection_task_count: 0,
-          next_steps: [],
-          primary_step: null,
           task_counts_visible: true,
-          draft_tasks_missing_assignee: 0,
+          // 公司編輯與生命週期旗標跟著權限碼走（fixture 的預設是 true）。
+          can_update_companies: (viewerPermissions ?? []).includes(
+            'project.update',
+          ),
+          can_manage_lifecycle: (viewerPermissions ?? []).includes(
+            'project.manage_lifecycle',
+          ),
           viewer_permission_codes:
             viewerPermissions ??
             (office

@@ -2,7 +2,17 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.intake-note,
+.intake-rules {
+  margin-block: var(--space-2);
+}
+.intake-rules > summary {
+  min-height: 44px;
+  cursor: pointer;
+}
+/* 欄名與數字不在字中間斷行（「其中還沒／查完」）。 */
+.intake-nowrap {
+  white-space: nowrap;
+}
 .intake-missing {
   padding: var(--space-4);
   border: 1px solid var(--color-border);
@@ -131,7 +141,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  color: var(--color-text-secondary);
   font-size: var(--font-size-small);
 }
 .intake-detail-meta > span {
@@ -155,7 +164,8 @@
   gap: var(--space-1);
 }
 .intake-material small {
-  color: var(--color-text-secondary);
+  /* 張數是要看的資料，用主文字色（原則 2）。 */
+  font-size: var(--font-size-small);
 }
 .intake-filter-actions {
   column-gap: var(--space-3);

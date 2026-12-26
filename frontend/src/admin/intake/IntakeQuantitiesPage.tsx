@@ -12,6 +12,7 @@ import {
   RowActions,
 } from '../../components'
 import { isForbidden, isNotFound } from '../../http'
+import { BackLink } from '../../layout/BackLink'
 import { ProjectNotFound } from '../../RouteNotFound'
 import { summaryApi, type IntakeQuantities } from '../../sheets'
 import { managementErrorMessage } from '../api'
@@ -169,17 +170,19 @@ function IntakePage() {
       viewerPermissions={summary.viewer_permission_codes}
     >
       <section className="intake-page" aria-labelledby="intake-heading">
-        <Link className="btn btn-text" to={base}>
-          ← 返回概況
-        </Link>
+        <BackLink to={base}>返回概況</BackLink>
         <h2 id="intake-heading">進貨數量統計</h2>
-        <p className="intake-note">
-          把進料查驗單上「照進貨單填的數量」照材料加總。
-          這是進貨數量統計，不是庫存。名稱和單位都一樣的才加在一起。
-          草稿、作廢的不算；有退貨、換貨的會標出來，不會自動扣除。
-          領用量、還剩多少，也不在這一頁。
-          目前只有專案經理（工地經理）、專案查閱人員與系統管理員看得到。
+        <p className="muted-text">
+          名稱與單位都一樣的進貨數量加在一起。這是進貨數量統計，不是庫存。
         </p>
+        <details className="intake-rules">
+          <summary>算法說明</summary>
+          <p>
+            草稿、作廢的不算；有退貨、換貨的會標出來，不會自動扣除。
+            領用量、還剩多少，也不在這一頁。
+            目前只有專案經理（工地經理）、專案查閱人員與系統管理員看得到。
+          </p>
+        </details>
         <details className="intake-filter-panel" open={filtered}>
           <summary>篩選材料與進場日</summary>
           <p className="muted-text">不填條件就列出全部進貨，日期預設不限。</p>
@@ -280,6 +283,7 @@ function IntakePage() {
                   key: 'total',
                   label: '進貨合計',
                   numeric: true,
+                  className: 'intake-nowrap',
                   render: (row) => (
                     <NoBreak>
                       <strong className="intake-total-amount">
@@ -293,6 +297,7 @@ function IntakePage() {
                   key: 'unfinished',
                   label: '其中還沒查完',
                   numeric: true,
+                  className: 'intake-nowrap',
                   render: (row) => (
                     <NoBreak>
                       {row.unfinished_qty} {row.unit}
