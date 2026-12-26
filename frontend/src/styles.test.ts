@@ -746,15 +746,15 @@ describe('PageTabs selected state', () => {
       pageTabsCss,
     )
     expect(selectedRule).not.toBeNull()
-    expect(declarationsIn(selectedRule?.[0] ?? '')['box-shadow']).toBe(
-      'inset 0 -3px 0 var(--color-selection)',
-    )
+    expect(
+      declarationsIn(selectedRule?.[0] ?? '')['border-bottom-color'],
+    ).toBe('var(--color-selection)')
 
     const ordinaryRule = /\.tab\s*\{([^}]*)\}/.exec(pageTabsCss)
     expect(ordinaryRule).not.toBeNull()
-    expect(
-      declarationsIn(ordinaryRule?.[0] ?? '')['box-shadow'],
-    ).toBeUndefined()
+    expect(declarationsIn(ordinaryRule?.[0] ?? '')['border-bottom']).toBe(
+      '3px solid transparent',
+    )
   })
 })
 
@@ -1046,4 +1046,12 @@ describe('全部專案表格窄寬度', () => {
     expect(consoleCss).toContain('overflow-x: auto')
     expect(consoleCss).toContain('min-width: 9rem')
   })
+})
+
+it('UDS-R35：確認框使用一致的細全框與圓角', () => {
+  const box = declarationsOf('.confirm-box')
+  expect(box.border).toBe('1px solid var(--border-strong)')
+  expect(box['border-left-width']).toBeUndefined()
+  expect(box['border-radius']).toBe('var(--radius-md)')
+  expect(box.padding).toBe('var(--space-3) var(--space-4)')
 })

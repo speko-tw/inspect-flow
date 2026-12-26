@@ -9,6 +9,8 @@ export interface TemplateCategory {
 }
 
 export interface TemplateSystem {
+  /** TPL-R48：未設定代碼時只顯示名稱。 */
+  code?: string | null
   id: string
   category_id: string
   name: string
@@ -104,20 +106,22 @@ export function listTemplateSystems(
 export function createTemplateSystem(
   categoryId: string,
   name: string,
+  code?: string | null,
 ): Promise<TemplateSystem> {
   return request(`/template-categories/${categoryId}/systems`, {
     method: 'POST',
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, code }),
   })
 }
 
 export function renameTemplateSystem(
   id: string,
   name: string,
+  code?: string | null,
 ): Promise<TemplateSystem> {
   return request(`/template-systems/${id}`, {
     method: 'PATCH',
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, code }),
   })
 }
 

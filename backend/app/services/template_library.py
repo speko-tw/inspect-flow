@@ -290,13 +290,14 @@ def delete_category(db: Session, category: TemplateCategory) -> None:
 
 
 def create_system(
-    db: Session, category: TemplateCategory, name: str
+    db: Session, category: TemplateCategory, name: str, code: str | None = None
 ) -> TemplateSystem:
     """在類別下建立系統並留下對應稽核事件。"""
     operator = get_current_operator(db)
     system = TemplateSystem(
         category_id=category.id,
         name=name,
+        code=code,
         created_by=operator.id,
         updated_by=operator.id,
     )
@@ -307,27 +308,39 @@ def create_system(
         "template_system.created",
         entity_id=system.id,
         before=None,
-        after={"category_id": system.category_id, "name": system.name},
+        after={
+            "category_id": system.category_id,
+            "name": system.name,
+            "code": system.code,
+        },
     )
     return system
 
 
 def rename_system(
-    db: Session, system: TemplateSystem, name: str
+    db: Session,
+    system: TemplateSystem,
+    name: str,
+    code: str | None = None,
+    update_code: bool = False,
 ) -> TemplateSystem:
-    """更新系統名稱；同名請求不寫入也不產生重複稽核事件。"""
-    before = system.name
-    if before == name:
+    """TPL-R48：省略 code 保留原值；明填 null 或空白則清空。"""
+    before = {"name": system.name, "code": system.code}
+    code = code if update_code else system.code
+    if before == {"name": name.strip(), "code": code}:
         return system
     system.name = name
+    system.code = code
     system.updated_by = get_current_operator(db).id
     db.flush()
+    after = {"name": system.name, "code": system.code}
+    changed = {key for key in before if before[key] != after[key]}
     record_audit_event(
         db,
         "template_system.updated",
         entity_id=system.id,
-        before={"name": before},
-        after={"name": system.name},
+        before={key: before[key] for key in changed},
+        after={key: after[key] for key in changed},
     )
     return system
 

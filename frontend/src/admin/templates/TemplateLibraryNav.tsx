@@ -128,7 +128,9 @@ export function TemplateLibraryNav({
                       return (
                         <li key={system.id}>
                           <button
-                            aria-label={system.name}
+                            aria-label={[system.code, system.name]
+                              .filter(Boolean)
+                              .join(' ')}
                             aria-current={
                               selected?.type === 'system' &&
                               selected.id === system.id
@@ -138,7 +140,11 @@ export function TemplateLibraryNav({
                             aria-expanded={
                               selectSystemOnly ? undefined : systemOpen
                             }
-                            className="tpl-tree-row"
+                            className={
+                              system.code
+                                ? 'tpl-tree-row tpl-system-row'
+                                : 'tpl-tree-row'
+                            }
                             onClick={() => {
                               if (!selectSystemOnly) onToggle(system.id)
                               onSelect({ type: 'system', id: system.id })
@@ -148,7 +154,16 @@ export function TemplateLibraryNav({
                             <span aria-hidden="true">
                               {selectSystemOnly ? '•' : systemOpen ? '▾' : '▸'}
                             </span>
-                            <span>{system.name}</span>
+                            <span>
+                              {system.code && (
+                                <>
+                                  <span className="tpl-system-code">
+                                    {system.code}
+                                  </span>{' '}
+                                </>
+                              )}
+                              {system.name}
+                            </span>
                             {showSelectedMarker &&
                               mode === 'select' &&
                               selected?.type === 'system' &&

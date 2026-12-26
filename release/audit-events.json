@@ -230,6 +230,18 @@
         "after.photo_count"
       ],
       "conditions": []
+    },
+    {
+      "event_type": "template_system.updated",
+      "entity_type": "template_system",
+      "description": "範本庫系統名稱或選填代碼變更；空值代表未設代碼。",
+      "fields": [
+        "before.name",
+        "before.code",
+        "after.name",
+        "after.code"
+      ],
+      "conditions": []
     }
   ]
 }
