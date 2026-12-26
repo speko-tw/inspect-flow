@@ -533,5 +533,20 @@
     "method": "POST",
     "path": "/api/v1/users:batch-active-status",
     "policy": "global"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/inspection-tasks/{task_id}/result-drafts/{point_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/inspection-tasks/{task_id}/result-drafts/{point_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}/results:bulk-na",
+    "policy": "inspection"
   }
 ]

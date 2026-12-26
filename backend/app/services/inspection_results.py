@@ -2,6 +2,7 @@
 
 import re
 from collections import Counter, defaultdict
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import delete, select, update
@@ -16,6 +17,7 @@ from app.models import (
     Company,
     InspectionResult,
     InspectionTask,
+    ResultDraft,
     ResultMeasurement,
     TaskInspectionItem,
     TaskRequirementSnapshot,
@@ -71,6 +73,11 @@ def authorize_results(
         and task.project_id in access.project_memberships
         and code in access.project_permissions
     )
+    if (
+        not access.is_admin
+        and task.project_id not in access.project_memberships
+    ):
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     if not allowed:
         raise APIError(
             ErrorCode.RESOURCE_NOT_FOUND
@@ -145,44 +152,15 @@ def serialize_results(
             },
             "measurements": measurements[result.id],
             "revision": result.revision,
-            "recorded_by": {
-                "name_zh": result.filled_by_snapshot["name_zh"],
-                "is_me": result.filled_by_snapshot.get(
-                    "user_id", str(result.updated_by)
-                )
-                == str(user_id),
-            },
+            "filled_by_me": result.filled_by_snapshot.get("user_id")
+            == str(user_id),
+            "voided_at": format_utc(result.voided_at)
+            if result.voided_at
+            else None,
+            "void_reason": result.void_reason,
             "updated_at": format_utc(result.updated_at),
         }
-        if office:
-            # T6 才建立改善歷史；目前不符合結果尚無改善登記。
-            data.update(
-                follow_up={"status": "OPEN", "count": 0, "latest": None}
-                if result.outcome == "FAIL"
-                else None,
-                voided_at=format_utc(result.voided_at)
-                if result.voided_at
-                else None,
-                void_reason=result.void_reason,
-            )
         rendered.append(data)
-    if office:
-        from app.services.result_deficiency_core import (
-            latest_follow_up_summaries,
-        )
-
-        summaries = latest_follow_up_summaries(
-            db, [result.id for result in results if result.outcome == "FAIL"]
-        )
-        for result, data in zip(results, rendered, strict=True):
-            data["follow_up"] = (
-                summaries.get(
-                    result.id,
-                    {"status": "OPEN", "count": 0, "latest": None},
-                )
-                if result.outcome == "FAIL"
-                else None
-            )
     return rendered
 
 
@@ -226,10 +204,14 @@ def read_results(
     ):
         fields[field.point_id].append(
             {
-                "id": str(field.source_field_id),
+                "field_id": str(field.source_field_id),
                 "name": field.name,
-                "field_type": field.field_type,
+                "field_type": "datetime"
+                if field.value_format == "DATETIME"
+                else field.field_type,
                 "unit": field.unit,
+                "required": field.required,
+                "time_role": field.time_role,
             }
         )
     results = db.scalars(
@@ -256,8 +238,6 @@ def read_results(
             {
                 "item_id": str(item.id),
                 "title": snapshot.title,
-                "item_status": item.item_status,
-                "needs_reinspection": item.needs_reinspection,
                 "points": by_snapshot[snapshot.id],
             }
             for item, snapshot in rows
@@ -290,22 +270,40 @@ def voided_results(
     )
 
 
-def validate_result(raw: dict, fields) -> tuple[dict, list[dict]]:
+def validate_result(
+    raw: dict, fields, *, draft: bool = False
+) -> tuple[dict, list[dict]]:
     """CMV-R02、R03：整筆替換，缺值與不允許欄位依矩陣判斷。"""
     errors = []
 
     def error(path: str, code: FieldErrorCode):
         errors.append({"path": path, "code": code.value})
 
-    outcome = raw["outcome"]
-    values = {"outcome": outcome}
+    outcome = raw.get("outcome")
+    kind = raw.get("na_kind")
+    values = {"outcome": outcome, "na_kind": kind}
+    if outcome not in (
+        {None, "PASS", "FAIL", "NA"} if draft else {"PASS", "FAIL", "NA"}
+    ):
+        error("/outcome", FieldErrorCode.INVALID)
+    if kind is not None and (
+        outcome != "NA" or kind not in {"NONE", "CANNOT_MEASURE"}
+    ):
+        error("/na_kind", FieldErrorCode.INVALID)
+    if not draft and outcome == "NA" and kind is None:
+        error("/na_kind", FieldErrorCode.REQUIRED)
     for name, maximum, required, allowed in (
-        ("severity", 8, outcome == "FAIL", outcome == "FAIL"),
-        ("comment", limits.RESULT_COMMENT_MAX, outcome == "FAIL", True),
+        ("severity", 8, not draft and outcome == "FAIL", outcome == "FAIL"),
+        (
+            "comment",
+            limits.RESULT_COMMENT_MAX,
+            not draft and outcome == "FAIL",
+            True,
+        ),
         (
             "na_reason",
             limits.RESULT_NA_REASON_MAX,
-            outcome == "NA",
+            not draft and outcome == "NA" and kind == "CANNOT_MEASURE",
             outcome == "NA",
         ),
     ):
@@ -329,6 +327,8 @@ def validate_result(raw: dict, fields) -> tuple[dict, list[dict]]:
         values[name] = normalized if allowed else None
     definitions = {str(field.source_field_id): field for field in fields}
     entries = raw.get("measurements", [])
+    if not draft and outcome == "NA" and entries:
+        error("/measurements", FieldErrorCode.INVALID)
     counts = Counter(str(entry["field_id"]) for entry in entries)
     filled = set()
     measurements = []
@@ -343,7 +343,12 @@ def validate_result(raw: dict, fields) -> tuple[dict, list[dict]]:
         original = entry["value"]
         value = original.strip()
         if not value:
-            if outcome != "NA":
+            if (
+                not draft
+                and outcome != "NA"
+                and field is not None
+                and field.required
+            ):
                 error(path + "/value", FieldErrorCode.REQUIRED)
             continue
         if field is None:
@@ -360,6 +365,15 @@ def validate_result(raw: dict, fields) -> tuple[dict, list[dict]]:
             field.field_type == "number" and not _NUMBER.fullmatch(value)
         ):
             error(path + "/value", FieldErrorCode.INVALID)
+        if field.value_format == "DATETIME":
+            try:
+                if not re.fullmatch(
+                    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}", value
+                ):
+                    raise ValueError
+                datetime.strptime(value, "%Y-%m-%dT%H:%M")
+            except ValueError:
+                error(path + "/value", FieldErrorCode.INVALID)
         measurements.append(
             {
                 "source_field_id": field.source_field_id,
@@ -367,7 +381,10 @@ def validate_result(raw: dict, fields) -> tuple[dict, list[dict]]:
                 "unit": field.unit,
             }
         )
-    if outcome != "NA" and set(definitions) - filled:
+    required_ids = {
+        key for key, field in definitions.items() if field.required
+    }
+    if not draft and outcome != "NA" and required_ids - filled:
         # API-R11：缺席欄位沒有請求索引，不以 UUID 動態鍵拼路徑。
         error("/measurements", FieldErrorCode.REQUIRED)
     if errors:
@@ -382,7 +399,7 @@ def write_result(
     user: User,
     raw: dict,
 ) -> tuple[dict, bool]:
-    """CMV-R04：Plan→Task 固定鎖序，驗證及完成度維護在同一交易。"""
+    """SHT-R61、R71：單→子列鎖內寫結果、清草稿並留存覆寫前版本。"""
     task = authorize_results(db, task_id, user, write=True)
     from app.services.lock_rows import lock_rows
     from app.services.project_lifecycle import require_task_writable
@@ -391,50 +408,7 @@ def write_result(
     task = lock_rows(db, InspectionTask, [task_id])[0]
     if task.status != "IN_PROGRESS":
         raise APIError(ErrorCode.INSPECTION_RESULT_TASK_LOCKED, 409)
-    # T1 兩組 FK 不足以證明 item 屬於 task，必須明確以 task_id 篩選。
-    found = db.execute(
-        select(TaskInspectionItem, TaskRequirementSnapshot, TaskSnapshotPoint)
-        .join(
-            TaskRequirementSnapshot,
-            TaskRequirementSnapshot.task_inspection_item_id
-            == TaskInspectionItem.id,
-        )
-        .join(
-            TaskSnapshotPoint,
-            TaskSnapshotPoint.snapshot_id == TaskRequirementSnapshot.id,
-        )
-        .where(
-            TaskInspectionItem.task_id == task.id,
-            TaskInspectionItem.project_id == task.project_id,
-            TaskSnapshotPoint.source_point_id == point_id,
-            TaskRequirementSnapshot.is_current.is_(True),
-        )
-    ).one_or_none()
-    if found is None:
-        prior = db.scalar(
-            select(TaskSnapshotPoint.id)
-            .join(
-                TaskRequirementSnapshot,
-                TaskRequirementSnapshot.id == TaskSnapshotPoint.snapshot_id,
-            )
-            .join(
-                TaskInspectionItem,
-                TaskInspectionItem.id
-                == TaskRequirementSnapshot.task_inspection_item_id,
-            )
-            .where(
-                TaskInspectionItem.task_id == task.id,
-                TaskSnapshotPoint.source_point_id == point_id,
-            )
-            .limit(1)
-        )
-        raise APIError(
-            ErrorCode.INSPECTION_RESULT_STANDARD_CHANGED
-            if prior
-            else (ErrorCode.RESOURCE_NOT_FOUND),
-            409 if prior else 404,
-        )
-    item, snapshot, point = found
+    item, snapshot, point = current_point(db, task, point_id)
     current = db.scalar(
         select(InspectionResult)
         .where(
@@ -462,6 +436,22 @@ def write_result(
         )
     ).all()
     values, measurements = validate_result(raw, definitions)
+    from app.services.inspection_results_drafts import time_order_problems
+
+    time_problems = time_order_problems(
+        db, task, candidate=(point_id, measurements)
+    )
+    if time_problems:
+        bad_fields = {p["measurement_field_id"] for p in time_problems}
+        paths = [
+            {"path": f"/measurements/{i}/value", "code": "field.invalid"}
+            for i, row in enumerate(raw.get("measurements", []))
+            if str(row["field_id"]) in bad_fields
+        ]
+        raise APIError(
+            ErrorCode.INSPECTION_RESULT_END_BEFORE_START, 422, fields=paths
+        )
+    before = serialize_results(db, [current], user.id)[0] if current else None
     company = db.get(Company, user.company_id) if user.company_id else None
     identity = {
         # 更正會更新 updated_by；填寫者身分需隨作答快照獨立固定。
@@ -471,12 +461,6 @@ def write_result(
         "department": user.department,
         "is_external_collaborator": user.is_external_collaborator,
     }
-    # 結果重建後不再以 recorded_by 欄承載兩種責任身分。
-    values["na_kind"] = (
-        raw.get("na_kind", "CANNOT_MEASURE")
-        if values["outcome"] == "NA"
-        else None
-    )
     created = current is None
     if current is None:
         current = InspectionResult(
@@ -516,7 +500,30 @@ def write_result(
                 **measurement,
             )
         )
+    db.execute(
+        delete(ResultDraft).where(
+            ResultDraft.task_id == task.id,
+            ResultDraft.source_point_id == point_id,
+            ResultDraft.voided_at.is_(None),
+        )
+    )
     db.flush()
+    after = serialize_results(db, [current], user.id)[0]
+    if before is not None and any(
+        before[key] != after[key]
+        for key in ("outcome", "severity", "measurements")
+    ):
+        from app.services.audit import record_audit_event
+
+        record_audit_event(
+            db,
+            "inspection_result.overwritten",
+            entity_id=current.id,
+            project_id=task.project_id,
+            task_id=task.id,
+            before={"point_id": str(point_id), "result": before},
+            after={"point_id": str(point_id), "result": after},
+        )
     missing = db.scalar(
         select(TaskSnapshotPoint.id)
         .where(
@@ -566,3 +573,51 @@ def void_item_results(db: Session, item_ids: list[UUID]) -> set[UUID]:
             .returning(InspectionResult.task_inspection_item_id)
         )
     )
+
+
+def current_point(db: Session, task: InspectionTask, point_id: UUID):
+    """只接受本單目前快照的項目，舊標準與外來項目分開拒絕。"""
+    # T1 兩組 FK 不足以證明 item 屬於 task，必須明確以 task_id 篩選。
+    found = db.execute(
+        select(TaskInspectionItem, TaskRequirementSnapshot, TaskSnapshotPoint)
+        .join(
+            TaskRequirementSnapshot,
+            TaskRequirementSnapshot.task_inspection_item_id
+            == TaskInspectionItem.id,
+        )
+        .join(
+            TaskSnapshotPoint,
+            TaskSnapshotPoint.snapshot_id == TaskRequirementSnapshot.id,
+        )
+        .where(
+            TaskInspectionItem.task_id == task.id,
+            TaskInspectionItem.project_id == task.project_id,
+            TaskSnapshotPoint.source_point_id == point_id,
+            TaskRequirementSnapshot.is_current.is_(True),
+        )
+    ).one_or_none()
+    if found is None:
+        prior = db.scalar(
+            select(TaskSnapshotPoint.id)
+            .join(
+                TaskRequirementSnapshot,
+                TaskRequirementSnapshot.id == TaskSnapshotPoint.snapshot_id,
+            )
+            .join(
+                TaskInspectionItem,
+                TaskInspectionItem.id
+                == TaskRequirementSnapshot.task_inspection_item_id,
+            )
+            .where(
+                TaskInspectionItem.task_id == task.id,
+                TaskSnapshotPoint.source_point_id == point_id,
+            )
+            .limit(1)
+        )
+        raise APIError(
+            ErrorCode.INSPECTION_RESULT_STANDARD_CHANGED
+            if prior
+            else (ErrorCode.RESOURCE_NOT_FOUND),
+            409 if prior else 404,
+        )
+    return found

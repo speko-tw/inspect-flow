@@ -1,0 +1,641 @@
+"""SHT T10：真路由暫存、結果、時間與完整度驗收。"""
+
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import select
+
+from app.models import (
+    AuditLog,
+    InspectionResult,
+    InspectionTask,
+    ProjectInspectionPoint,
+    ResultDraft,
+    ResultMeasurement,
+    TaskSnapshotMeasurementField,
+    TaskSnapshotPoint,
+)
+from tests.api.test_inspection_planning_api import _planning_world
+
+
+def result_world(db, make_client, *, count=5):
+    """走 M2 核心開單，保留正式登入與固定角色授權。"""
+    world = _planning_world(db, make_client)
+    for i in range(2, count + 1):
+        db.add(
+            ProjectInspectionPoint(
+                project_inspection_item_id=world["item"].id,
+                sequence=i,
+                title=f"DEMO {i}",
+                instruction="示範檢查",
+                created_by=world["admin_user"].id,
+                updated_by=world["admin_user"].id,
+            )
+        )
+    db.commit()
+    opened = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}/inspection-tasks:create-batch",
+        json={
+            "mode": "DISPATCH",
+            "rows": [
+                {
+                    "name": "DEMO",
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO"},
+                    "checklist_id": str(world["item"].id),
+                    "assignee_id": str(world["field_user"].id),
+                    "locations": [{"zone_id": None}],
+                }
+            ],
+        },
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert opened.status_code == 201, opened.text
+    task_id = opened.json()["items"][0]["sheet"]["id"]
+    base = f"/api/v1/inspection-tasks/{task_id}"
+    started = world["field"].post(base + ":start")
+    assert started.status_code == 200, started.text
+    read = world["field"].get(base + "/results")
+    assert read.status_code == 200, read.text
+    world.update(
+        task_id=UUID(task_id),
+        base=base,
+        points=[p["point_id"] for p in read.json()["items"][0]["points"]],
+    )
+    return world
+
+
+def put(world, index=0, **body):
+    """正式寫入同形結果。"""
+    return world["field"].put(
+        world["base"] + f"/results/{world['points'][index]}", json=body
+    )
+
+
+def draft(world, index=0, **body):
+    """新建與更新共用同形草稿端點。"""
+    return world["field"].put(
+        world["base"] + f"/result-drafts/{world['points'][index]}", json=body
+    )
+
+
+def add_field(db, world, index, *, kind="number", required=True, role=None):
+    """實測欄屬於單的快照，驗證不讀目前範本。"""
+    point = db.scalar(
+        select(TaskSnapshotPoint).where(
+            TaskSnapshotPoint.source_point_id == UUID(world["points"][index])
+        )
+    )
+    field = TaskSnapshotMeasurementField(
+        point_id=point.id,
+        source_field_id=uuid4(),
+        sort_order=1,
+        name="DEMO",
+        field_type="text" if kind == "datetime" else kind,
+        required=required,
+        time_role=role,
+        value_format="DATETIME" if kind == "datetime" else "PLAIN",
+        unit="DEMO" if kind == "number" else None,
+        created_by=world["admin_user"].id,
+        updated_by=world["admin_user"].id,
+    )
+    db.add(field)
+    db.commit()
+    return str(field.source_field_id)
+
+
+def test_draft_cas_roundtrip_and_result_replacement(db_session, make_client):
+    world = result_world(db_session, make_client)
+    assert put(world, outcome="PASS").status_code == 201
+    response = draft(
+        world, expected_version=None, outcome="FAIL", comment="待補"
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["version"] == 1
+    assert response.json()["severity"] is None
+    assert response.json()["saved_by"]["id"] == str(world["field_user"].id)
+    assert (
+        draft(world, expected_version=None, comment="撞版").status_code == 409
+    )
+    changed = draft(world, expected_version=1, outcome="FAIL")
+    assert changed.status_code == 200 and changed.json()["version"] == 2
+    conflict = draft(world, expected_version=1, comment="舊版")
+    assert conflict.status_code == 409
+    assert conflict.json()["current"] == changed.json()
+    listed = world["field"].get(world["base"] + "/result-drafts")
+    assert listed.json()["items"] == [changed.json()]
+    old = world["field"].get(world["base"] + "/results").json()
+    assert old["items"][0]["points"][0]["result"]["outcome"] == "PASS"
+    saved = put(
+        world,
+        outcome="FAIL",
+        severity="MINOR",
+        comment="示範缺失",
+        expected_revision=1,
+    )
+    assert saved.status_code == 200, saved.text
+    assert world["field"].get(world["base"] + "/result-drafts").json() == {
+        "items": []
+    }
+    assert db_session.scalar(select(ResultDraft)) is None
+    events = db_session.scalars(
+        select(AuditLog).where(
+            AuditLog.event_type == "inspection_result.overwritten"
+        )
+    ).all()
+    assert len(events) == 1
+    assert events[0].before["result"]["outcome"] == "PASS"
+    assert events[0].task_id == world["task_id"]
+    assert events[0].after["result"]["severity"] == "MINOR"
+
+
+@pytest.mark.parametrize(
+    "body,path",
+    [
+        ({}, "/expected_version"),
+        ({"expected_version": None, "severity": "MINOR"}, "/severity"),
+        (
+            {"expected_version": None, "outcome": "PASS", "na_kind": "NONE"},
+            "/na_kind",
+        ),
+        ({"expected_version": None, "outcome": "FAIL", "extra": 1}, "/extra"),
+    ],
+)
+def test_draft_structure_and_compatibility(
+    db_session, make_client, body, path
+):
+    world = result_world(db_session, make_client)
+    response = draft(world, **body)
+    assert response.status_code == 422, response.text
+    assert path in {e["path"] for e in response.json()["error"]["fields"]}
+    assert db_session.scalar(select(ResultDraft)) is None
+
+
+def test_draft_empty_optional_fields_and_formats(db_session, make_client):
+    world = result_world(db_session, make_client)
+    number = add_field(db_session, world, 0)
+    timestamp = add_field(db_session, world, 1, kind="datetime", role="START")
+    empty = draft(world, expected_version=None, comment="  ")
+    assert empty.status_code == 422
+    assert empty.json()["error"]["code"] == "result_draft.empty"
+    assert (
+        draft(world, expected_version=None, outcome="FAIL").status_code == 201
+    )
+    for index, field, value in [
+        (0, str(uuid4()), "3"),
+        (0, number, "NaN"),
+        (0, number, "1e99"),
+        (0, number, "1" * 33),
+        (1, timestamp, "2026-02-30T12:00"),
+        (1, timestamp, "2026-12-26T12:00Z"),
+        (1, timestamp, "2026-12-26T12:00:00"),
+        (0, timestamp, "2026-12-26T12:00"),
+    ]:
+        response = draft(
+            world,
+            index,
+            expected_version=1 if index == 0 else None,
+            measurements=[{"field_id": field, "value": value}],
+        )
+        assert response.status_code == 422, response.text
+    valid = draft(
+        world,
+        1,
+        expected_version=None,
+        measurements=[{"field_id": timestamp, "value": "2026-12-26T12:00"}],
+    )
+    assert valid.status_code == 201, valid.text
+    assert valid.json()["measurements"][0]["value"] == "2026-12-26T12:00"
+
+
+@pytest.mark.parametrize(
+    "body,path",
+    [
+        ({"outcome": "FAIL", "comment": "DEMO"}, "/severity"),
+        ({"outcome": "FAIL", "severity": "MINOR"}, "/comment"),
+        ({"outcome": "NA"}, "/na_kind"),
+        ({"outcome": "NA", "na_kind": "CANNOT_MEASURE"}, "/na_reason"),
+        ({"outcome": "PASS", "na_kind": "NONE"}, "/na_kind"),
+    ],
+)
+def test_result_invalid_matrix(db_session, make_client, body, path):
+    world = result_world(db_session, make_client)
+    response = put(world, **body)
+    assert response.status_code == 422, response.text
+    assert path in {e["path"] for e in response.json()["error"]["fields"]}
+    assert db_session.scalar(select(InspectionResult)) is None
+
+
+def test_required_optional_and_na_values(db_session, make_client):
+    world = result_world(db_session, make_client)
+    required = add_field(db_session, world, 0)
+    optional = add_field(db_session, world, 1, required=False)
+    assert put(world, outcome="PASS").status_code == 422
+    assert put(world, 1, outcome="PASS").status_code == 201
+    assert (
+        put(
+            world,
+            1,
+            outcome="PASS",
+            expected_revision=1,
+            measurements=[{"field_id": optional, "value": " "}],
+        ).status_code
+        == 200
+    )
+    assert (
+        put(
+            world,
+            outcome="NA",
+            na_kind="NONE",
+            measurements=[{"field_id": required, "value": "3"}],
+        ).status_code
+        == 422
+    )
+    saved = put(
+        world,
+        outcome="PASS",
+        measurements=[{"field_id": required, "value": "99999"}],
+    )
+    assert saved.status_code == 201, saved.text
+    conflict = put(world, outcome="NA", na_kind="NONE")
+    assert (
+        conflict.status_code == 409
+        and conflict.json()["current"] == saved.json()
+    )
+    assert (
+        put(
+            world, outcome="NA", na_kind="NONE", expected_revision=1
+        ).status_code
+        == 200
+    )
+    assert db_session.scalar(select(ResultMeasurement)) is None
+
+
+def test_bulk_na_atomic_and_clears_drafts(db_session, make_client):
+    world = result_world(db_session, make_client)
+    assert (
+        draft(world, expected_version=None, outcome="FAIL").status_code == 201
+    )
+    assert put(world, 1, outcome="PASS").status_code == 201
+    path = world["base"] + "/results:bulk-na"
+    blocked = world["field"].post(path, json={"point_ids": world["points"]})
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["error"]["details"]["point_ids"] == [
+        world["points"][1]
+    ]
+    bad = world["field"].post(
+        path, json={"point_ids": [world["points"][0], str(uuid4())]}
+    )
+    assert bad.status_code == 404
+    assert db_session.scalar(select(ResultDraft)) is not None
+    selected = [world["points"][0], *world["points"][2:]]
+    accepted = world["field"].post(path, json={"point_ids": selected})
+    assert accepted.status_code == 200, accepted.text
+    assert len(accepted.json()["items"]) == 4
+    assert all(r["na_kind"] == "NONE" for r in accepted.json()["items"])
+    assert db_session.scalar(select(ResultDraft)) is None
+    for ids in ([], [str(uuid4())] * 201):
+        assert (
+            world["field"].post(path, json={"point_ids": ids}).status_code
+            == 422
+        )
+
+
+def test_ac98_progress_and_completion_agree(db_session, make_client):
+    world = result_world(db_session, make_client)
+    assert put(world, 0, outcome="NA", na_kind="NONE").status_code == 201
+    for index in (1, 3):
+        assert put(world, index, outcome="PASS").status_code == 201
+    for index in (2, 3):
+        assert (
+            draft(
+                world, index, expected_version=None, outcome="FAIL"
+            ).status_code
+            == 201
+        )
+    check = world["field"].get(
+        f"/api/v1/field/inspection-tasks/{world['task_id']}/completion-check"
+    )
+    assert check.status_code == 200, check.text
+    result = check.json()
+    assert result["summary"]["answered_count"] == 3
+    assert [p["kind"] for p in result["problems"]] == [
+        "photos_insufficient",
+        "draft_pending",
+        "draft_pending",
+        "result_missing",
+    ]
+    detail = world["field"].get(world["base"]).json()
+    assert detail["progress"] == {
+        "point_count": 5,
+        "judged_count": 3,
+        "complete_count": 1,
+        "draft_count": 2,
+        "pass_count": 2,
+        "fail_count": 0,
+        "na_count": 1,
+    }
+    blocked = world["field"].post(world["base"] + ":complete")
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["details"]["problems"] == result["problems"]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_datetime_cross_point_order(db_session, make_client, reverse):
+    world = result_world(db_session, make_client)
+    start = add_field(db_session, world, 0, kind="datetime", role="START")
+    end = add_field(db_session, world, 1, kind="datetime", role="END")
+    first, second = (
+        ((1, end), (0, start)) if reverse else ((0, start), (1, end))
+    )
+    assert (
+        put(
+            world,
+            first[0],
+            outcome="PASS",
+            measurements=[{"field_id": first[1], "value": "2026-12-26T12:00"}],
+        ).status_code
+        == 201
+    )
+    invalid = "2026-12-26T13:00" if reverse else "2026-12-26T11:00"
+    rejected = put(
+        world,
+        second[0],
+        outcome="PASS",
+        measurements=[{"field_id": second[1], "value": invalid}],
+    )
+    assert rejected.status_code == 422, rejected.text
+    assert (
+        rejected.json()["error"]["code"]
+        == "inspection_result.end_before_start"
+    )
+    assert (
+        rejected.json()["error"]["fields"][0]["path"]
+        == "/measurements/0/value"
+    )
+    assert (
+        put(
+            world,
+            second[0],
+            outcome="PASS",
+            measurements=[
+                {"field_id": second[1], "value": "2026-12-26T12:00"}
+            ],
+        ).status_code
+        == 201
+    )
+    stored = db_session.scalar(
+        select(ResultMeasurement).where(
+            ResultMeasurement.source_field_id == UUID(end)
+        )
+    )
+    stored.value = "2026-12-26T11:59"
+    db_session.commit()
+    check = (
+        world["field"]
+        .get(
+            f"/api/v1/field/inspection-tasks/{world['task_id']}/completion-check"
+        )
+        .json()
+    )
+    assert sum(p["kind"] == "end_before_start" for p in check["problems"]) == 2
+
+
+def test_complete_taipei_date_proxy_and_future_rejected(
+    db_session, make_client, monkeypatch
+):
+    from app.services import completion_validation
+
+    world = result_world(db_session, make_client)
+    for i in range(5):
+        assert put(world, i, outcome="NA", na_kind="NONE").status_code == 201
+    instant = datetime(2026, 12, 25, 16, 0, tzinfo=UTC)
+    monkeypatch.setattr(completion_validation, "utc_now", lambda: instant)
+    future = world["field"].post(
+        world["base"] + ":complete", json={"inspection_date": "2026-12-27"}
+    )
+    assert future.status_code == 422
+    assert future.json()["error"]["fields"][0]["path"] == "/inspection_date"
+    saved = world["field"].post(
+        world["base"] + ":complete",
+        json={
+            "proxy_entry": True,
+            "actual_inspector": "DEMO",
+            "actual_inspector_identity_type": "EXTERNAL",
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, world["task_id"])
+    assert task.status == "COMPLETED"
+    assert task.inspection_date.isoformat() == "2026-12-26"
+    assert task.completed_at == instant
+    assert task.actual_inspector == "DEMO" and task.proxy_entry
+
+
+def test_history_only_core_changes_and_reason_required(
+    db_session, make_client
+):
+    world = result_world(db_session, make_client)
+    assert put(world, outcome="PASS").status_code == 201
+    for revision, comment in [(1, None), (2, "備註")]:
+        assert (
+            put(
+                world,
+                outcome="PASS",
+                expected_revision=revision,
+                comment=comment,
+            ).status_code
+            == 200
+        )
+    assert (
+        db_session.scalar(
+            select(AuditLog).where(
+                AuditLog.event_type == "inspection_result.overwritten"
+            )
+        )
+        is None
+    )
+    assert (
+        put(
+            world,
+            outcome="FAIL",
+            severity="MINOR",
+            comment="DEMO",
+            expected_revision=3,
+        ).status_code
+        == 200
+    )
+    assert (
+        put(
+            world,
+            outcome="FAIL",
+            severity="SEVERE",
+            comment="DEMO",
+            expected_revision=4,
+        ).status_code
+        == 200
+    )
+    # 完成後更正沿用入口；本案例只驗原因先於持久化，完整更正測試另列。
+    task = db_session.get(InspectionTask, world["task_id"])
+    task.status = "COMPLETED"
+    task.completed_by = world["field_user"].id
+    task.completed_at = datetime.now(UTC)
+    task.inspection_date = task.completed_at.date()
+    db_session.commit()
+    response = world["field"].patch(
+        world["base"] + f"/results/{world['points'][0]}",
+        json={
+            "expected_revision": 5,
+            "comment": "更正",
+        },
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["fields"][0]["path"] == "/reason"
+
+
+@pytest.mark.parametrize("state", ["CLOSED", "ARCHIVED"])
+def test_writes_respect_project_readonly(db_session, make_client, state):
+    world = result_world(db_session, make_client)
+    project = world["project"]
+    project.lifecycle_state = state
+    db_session.commit()
+    for method, suffix, body in [
+        ("put", f"/results/{world['points'][0]}", {"outcome": "PASS"}),
+        (
+            "put",
+            f"/result-drafts/{world['points'][0]}",
+            {"expected_version": None, "comment": "DEMO"},
+        ),
+        ("delete", f"/result-drafts/{world['points'][0]}", None),
+        ("post", "/results:bulk-na", {"point_ids": world["points"]}),
+        ("post", ":complete", {}),
+    ]:
+        response = world["field"].request(
+            method, world["base"] + suffix, json=body
+        )
+        assert response.status_code == 409, response.text
+    assert db_session.scalar(select(ResultDraft)) is None
+    assert db_session.scalar(select(InspectionResult)) is None
+
+
+def test_resource_scope_auth_and_draft_deletion(db_session, make_client):
+    world = result_world(db_session, make_client)
+    path = world["base"] + f"/result-drafts/{world['points'][0]}"
+    for client, status in [
+        (make_client(), 401),
+        (world["reader"], 403),
+        (world["outsider"], 404),
+    ]:
+        result = client.put(
+            path, json={"expected_version": None, "comment": "DEMO"}
+        )
+        assert result.status_code == status, result.text
+        assert (
+            client.get(world["base"] + "/result-drafts").status_code == status
+        )
+    assert (
+        draft(world, expected_version=None, comment="DEMO").status_code == 201
+    )
+    assert put(world, outcome="NA", na_kind="NONE").status_code == 201
+    assert (
+        draft(world, expected_version=None, outcome="FAIL").status_code == 201
+    )
+    for _ in range(2):
+        assert world["field"].delete(path).status_code == 204
+    assert (
+        world["field"]
+        .delete(world["base"] + f"/result-drafts/{uuid4()}")
+        .status_code
+        == 404
+    )
+    assert db_session.scalar(select(InspectionResult)) is not None
+    assert db_session.scalar(select(ResultDraft)) is None
+    task = db_session.get(InspectionTask, world["task_id"])
+    task.status = "PENDING"
+    task.started_by = None
+    task.started_at = None
+    task.started_by_snapshot = None
+    db_session.commit()
+    assert world["field"].delete(path).status_code == 409
+    assert (
+        draft(world, expected_version=None, outcome="FAIL").status_code == 409
+    )
+    assert (
+        put(
+            world, outcome="NA", na_kind="NONE", expected_revision=1
+        ).status_code
+        == 409
+    )
+
+
+def test_photo_reuse_real_upload_and_coverage(
+    db_session, make_client, tmp_path, monkeypatch
+):
+    import hashlib
+    from io import BytesIO
+
+    from PIL import Image
+
+    from app.models import TaskInspectionItem
+
+    buffer = BytesIO()
+    Image.new("RGB", (120, 80), (40, 90, 130)).save(buffer, "JPEG")
+    image = buffer.getvalue()
+
+    monkeypatch.setenv(
+        "INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path / "photos")
+    )
+    world = result_world(db_session, make_client)
+    item = db_session.scalar(
+        select(TaskInspectionItem).where(
+            TaskInspectionItem.task_id == world["task_id"]
+        )
+    )
+    photo = world["field"].post(
+        world["base"] + "/photos",
+        headers={"Idempotency-Key": str(uuid4())},
+        data={
+            "sha256": hashlib.sha256(image).hexdigest(),
+            "item_id": str(item.id),
+            "is_overview": "false",
+            "point_ids": [world["points"][0]],
+            "capture_source": "camera",
+        },
+        files={"file": ("DEMO.jpg", image, "image/jpeg")},
+    )
+    assert photo.status_code == 201, photo.text
+    photo_id = photo.json()["id"]
+    for index in range(3):
+        assert put(world, index, outcome="PASS").status_code == 201
+    for index in (3, 4):
+        assert (
+            put(world, index, outcome="NA", na_kind="NONE").status_code == 201
+        )
+    photo_path = world["base"] + f"/photos/{photo_id}"
+    reuse = world["field"].patch(
+        photo_path, json={"point_ids": world["points"][:3]}
+    )
+    assert reuse.status_code == 200, reuse.text
+    detail = world["field"].get(world["base"]).json()
+    assert detail["last_photo"]["id"] == photo_id
+    assert set(detail["last_photo"]["point_ids"]) == set(world["points"][:3])
+    assert detail["progress"]["complete_count"] == 5
+    removed = world["field"].patch(
+        photo_path, json={"point_ids": [world["points"][0]]}
+    )
+    assert removed.status_code == 200, removed.text
+    assert (
+        world["field"].get(world["base"]).json()["progress"]["complete_count"]
+        == 3
+    )
+    deleted = world["field"].delete(photo_path)
+    assert deleted.status_code == 204, deleted.text
+    assert (
+        world["field"]
+        .patch(photo_path, json={"point_ids": world["points"][:2]})
+        .status_code
+        == 404
+    )
+    assert world["field"].get(world["base"]).json()["last_photo"] is None

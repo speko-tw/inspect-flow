@@ -262,6 +262,7 @@ def correct_result(db, task_id, point_id, user, raw):
         "severity": result.severity,
         "comment": result.comment,
         "na_reason": result.na_reason,
+        "na_kind": result.na_kind,
         "measurements": [
             {"field_id": key, "value": value} for key, value in merged.items()
         ],

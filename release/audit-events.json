@@ -232,6 +232,18 @@
         "after.photo_count"
       ],
       "conditions": []
+    },
+    {
+      "event_type": "inspection_result.overwritten",
+      "entity_type": "inspection_result",
+      "description": "完成前變更判定、嚴重度或實測值時，保留前一版結果。",
+      "fields": [
+        "before.point_id",
+        "after.point_id",
+        "before.result",
+        "after.result"
+      ],
+      "conditions": []
     }
   ]
 }

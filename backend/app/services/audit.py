@@ -1789,3 +1789,14 @@ register_audit_event(
     nullable_fields=("assignee_id",),
     project_scoped=True,
 )
+
+
+# SHT-R71：完整前後版保留在覆寫事件，與結果在同交易寫入。
+register_audit_event(
+    "inspection_result.overwritten",
+    entity_type="inspection_result",
+    kind=AuditEventKind.UPDATED,
+    fields=("point_id", "result"),
+    always_recorded=("point_id",),
+    project_scoped=True,
+)
