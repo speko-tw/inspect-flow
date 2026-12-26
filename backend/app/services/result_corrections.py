@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from contextlib import suppress
+import logging
 from copy import deepcopy
 from io import BytesIO
 from uuid import UUID
@@ -55,8 +55,11 @@ from app.services.inspection_results import (
 )
 from app.services.permissions import calculate_effective_access
 from app.services.project_lifecycle import require_task_writable
+from app.services.storage_cleanup import cleanup_unreferenced_files
 from app.services.storage_guard import guarded
 from app.storage import LocalStorage, get_storage_settings
+
+logger = logging.getLogger(__name__)
 
 
 def authorize_correction(db: Session, task_id: UUID, user: User):
@@ -407,7 +410,7 @@ def read_corrections(db, task_id, user, *, cursor, limit):
 
 @guarded
 def replace_field(db, task_id, photo_id, user, key, raw, content):
-    """CMV-AC14：共用 FEV 驗證與 renderer，兩檔與 DB 失敗時一起復原。"""
+    """CMV-AC14：先保存兩檔並提交新鍵，失敗時保留 DB 所引用的版本。"""
     task, plan = _lock_task(db, task_id, user)
     # FEV-R07、D18：先授權並鎖住任務，成功重放不再比較照片現值。
     fingerprint = hashlib.sha256(
@@ -531,16 +534,9 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
     layer = deepcopy(photo.label_layer)
     office_bytes, rule = render_office(content, source, layer, str(photo.id))
     store = LocalStorage(settings.root)
-    backups = {}
+    old_keys = [variant.storage_key for variant in (field, office)]
     saved = []
-    removed = []
-    committed = False
     try:
-        for variant in (field, office):
-            # 換圖會重產兩版；遺失的舊檔不需備份，也不虛構回滾內容。
-            with suppress(FileNotFoundError):
-                with store.open(variant.storage_key) as stream:
-                    backups[variant.storage_key] = stream.read()
         row = _record(
             db,
             task,
@@ -573,21 +569,23 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         db.flush()
         row.response = _response(db, photo)
         response = row.response
-        for old_key in backups:
-            # 先標記，delete 寫到一半才失敗時也可復原。
-            removed.append(old_key)
-            store.delete(old_key)
+        # CMV-AC14：先提交新鍵，程序中斷時 DB 仍有完整可讀的兩版。
         db.commit()
-        committed = True
-        return response
     except BaseException:
-        if not committed:
+        try:
             db.rollback()
-            try:
-                for old_key in removed:
-                    with suppress(FileExistsError):
-                        store.restore(old_key, BytesIO(backups[old_key]))
-            finally:
-                for new_key in saved:
-                    store.delete(new_key)
+        except Exception:
+            logger.warning("照片更正回滾未確認，保留新檔", exc_info=True)
+        else:
+            # COMMIT 回覆遺失不代表未提交；以新交易確認才准刪除。
+            cleanup_unreferenced_files(
+                db,
+                store,
+                saved,
+                lock_rows=[(Evidence, photo_id)],
+            )
         raise
+    cleanup_unreferenced_files(
+        db, store, old_keys, lock_rows=[(Evidence, photo_id)]
+    )
+    return response

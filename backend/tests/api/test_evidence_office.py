@@ -294,6 +294,31 @@ def test_failed_replacement_restores_original_rows_keys_and_bytes(
             fault,
             delete if fault == "delete" else fail,
         )
+    if fault == "delete":
+        # 清理失敗只能留下可盤點的舊孤兒，不能撤銷已提交的新版本。
+        office_service.edit_office(
+            db_session,
+            task_id=world["task_id"],
+            photo_id=world["photo_id"],
+            operator_id=world["admin_user"].id,
+            raw={
+                "brightness": 100,
+                "layer": dict(default_layer(), style="paper"),
+            },
+        )
+        after = _state(db_session, world)
+        field_key = before["variants"]["FIELD"][1]
+        new_key = after["variants"]["OFFICE"][1]
+        assert new_key != old_key
+        assert after["layer"] == dict(default_layer(), style="paper")
+        assert after["variants"]["FIELD"] == before["variants"]["FIELD"]
+        assert after["files"][field_key] == before["files"][field_key]
+        assert set(after["files"]) == {old_key, field_key, new_key}
+        assert (
+            hashlib.sha256(after["files"][new_key]).hexdigest()
+            == (after["variants"]["OFFICE"][2])
+        )
+        return
     with pytest.raises(RuntimeError, match="injected office failure"):
         office_service.edit_office(
             db_session,

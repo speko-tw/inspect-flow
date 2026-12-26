@@ -44,6 +44,12 @@ class LocalStorage(Storage):
                     target.write(chunk)
                 target.flush()
                 os.fsync(target.fileno())
+            # 新檔內容與 UUID 目錄項都落盤後，才讓 caller 提交 DB 引用。
+            directory = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
         except BaseException:
             path.unlink(missing_ok=True)
             raise

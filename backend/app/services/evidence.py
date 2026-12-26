@@ -46,6 +46,7 @@ from app.services.evidence_labels import (
     uploader_label_name,
 )
 from app.services.project_lifecycle import require_task_writable
+from app.services.storage_cleanup import cleanup_unreferenced_files
 from app.storage import LocalStorage, get_storage_settings
 from app.storage.settings import MAX_FIELD_EDGE
 
@@ -548,8 +549,12 @@ def upload_evidence(
     except IntegrityError:
         session.rollback()
         if not committed:
-            for key in saved_keys:
-                storage.delete(key)
+            cleanup_unreferenced_files(
+                session,
+                storage,
+                saved_keys,
+                lock_rows=[(InspectionTask, task_id)],
+            )
         replay = replay_upload(
             session, task_id, upload_key, fingerprint, uploader.id
         )
@@ -557,10 +562,19 @@ def upload_evidence(
             return replay, True
         raise
     except Exception:
-        session.rollback()
-        if not committed:
-            for key in saved_keys:
-                storage.delete(key)
+        try:
+            session.rollback()
+        except Exception:
+            # 連線失效時無法確認結果；保留新檔交給盤點，不遮蔽原錯誤。
+            logger.warning("上傳回滾未確認，保留新檔", exc_info=True)
+        else:
+            if not committed:
+                cleanup_unreferenced_files(
+                    session,
+                    storage,
+                    saved_keys,
+                    lock_rows=[(InspectionTask, task_id)],
+                )
         raise
 
 
