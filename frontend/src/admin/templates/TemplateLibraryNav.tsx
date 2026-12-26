@@ -140,7 +140,11 @@ export function TemplateLibraryNav({
                             aria-expanded={
                               selectSystemOnly ? undefined : systemOpen
                             }
-                            className="tpl-tree-row"
+                            className={
+                              system.code
+                                ? 'tpl-tree-row tpl-system-row'
+                                : 'tpl-tree-row'
+                            }
                             onClick={() => {
                               if (!selectSystemOnly) onToggle(system.id)
                               onSelect({ type: 'system', id: system.id })
@@ -151,9 +155,14 @@ export function TemplateLibraryNav({
                               {selectSystemOnly ? '•' : systemOpen ? '▾' : '▸'}
                             </span>
                             <span>
-                              {[system.code, system.name]
-                                .filter(Boolean)
-                                .join(' ')}
+                              {system.code && (
+                                <>
+                                  <span className="tpl-system-code">
+                                    {system.code}
+                                  </span>{' '}
+                                </>
+                              )}
+                              {system.name}
                             </span>
                             {showSelectedMarker &&
                               mode === 'select' &&

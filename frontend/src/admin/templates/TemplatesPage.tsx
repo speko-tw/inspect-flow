@@ -1214,7 +1214,14 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
                       }
                       type="button"
                     >
-                      {[system.code, system.name].filter(Boolean).join(' ')}
+                      {system.code && (
+                        <>
+                          <span className="tpl-system-code">
+                            {system.code}
+                          </span>{' '}
+                        </>
+                      )}
+                      {system.name}
                     </button>
                   </li>
                 ))}
@@ -1230,9 +1237,14 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
             範本庫 / {selectedCategory?.name} / {selectedSystem.name}
           </p>
           <h2 tabIndex={-1}>
-            {[selectedSystem.code, selectedSystem.name]
-              .filter(Boolean)
-              .join(' ')}
+            {selectedSystem.code && (
+              <>
+                <span className="tpl-system-code">
+                  {selectedSystem.code}
+                </span>{' '}
+              </>
+            )}
+            {selectedSystem.name}
           </h2>
           <div className="tpl-actions">
             {editable && (
