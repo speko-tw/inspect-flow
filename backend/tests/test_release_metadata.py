@@ -776,3 +776,49 @@ def test_template_audit_release_entities_match_runtime_registry() -> None:
             row for row in events if row["event_type"] == event_type
         )
         assert release["entity_type"] == _EVENT_CATALOG[event_type].entity_type
+
+
+def test_m2_row_changes_match_every_reset_table_and_release_declaration() -> (
+    None
+):
+    """M2 declares each destructive table and sequence high-water update."""
+    module = load_script()
+    path = ROOT / (
+        "backend/alembic/versions/b0802d6f9a31_reset_inspection_domain.py"
+    )
+    declarations = module.migration_row_changes(path, require_declaration=True)
+    expected = {
+        "inspection_plans",
+        "inspection_tasks",
+        "task_inspection_items",
+        "task_requirement_snapshots",
+        "task_snapshot_points",
+        "task_snapshot_text_standards",
+        "task_snapshot_numeric_standards",
+        "task_snapshot_measurement_fields",
+        "task_snapshot_evidence_requirements",
+        "inspection_results",
+        "result_measurements",
+        "result_follow_ups",
+        "task_corrections",
+        "evidence",
+        "evidence_variants",
+        "evidence_point_links",
+        "reports",
+        "report_series",
+        "report_snapshots",
+        "report_generation_attempts",
+        "report_selections",
+        "report_company_role_mappings",
+        "report_photo_blobs",
+        "report_photo_references",
+        "report_sequences",
+    }
+    assert {row["table"] for row in declarations} == expected
+    assert len(declarations) == len(expected)
+    assert all(row["reason"].strip() for row in declarations)
+
+    overrides = json.loads(
+        (ROOT / "release/overrides.json").read_text(encoding="utf-8")
+    )
+    assert overrides["0.8.0"]["may_change_rows"] == declarations
