@@ -35,10 +35,11 @@ function isRangeForm(value: string | null): value is 'interval' | 'tolerance' {
   return value === 'interval' || value === 'tolerance'
 }
 
-function formatTemplateStandard(point: ChecklistPointOut): string {
+/** 沒有標準就回 null，預覽整段不顯示，不寫「標準未設定」。 */
+function formatTemplateStandard(point: ChecklistPointOut): string | null {
   const standard = point.numeric_standard
-  if (!standard) return point.text_standard?.text.trim() || '標準未設定'
-  if (!isNumericCondition(standard.condition)) return '標準未設定'
+  if (!standard) return point.text_standard?.text.trim() || null
+  if (!isNumericCondition(standard.condition)) return null
   return formatInspectionStandard({
     text_standard: point.text_standard,
     numeric_standard: {
@@ -50,6 +51,20 @@ function formatTemplateStandard(point: ChecklistPointOut): string {
     },
     measurement_fields: point.measurement_fields,
   })
+}
+
+type EvidenceRequirement = ChecklistPointOut['evidence_requirements'][number]
+
+/** 照片以「張」計、其他佐證以「份」計；選填要說出來。 */
+function formatEvidence(requirement: EvidenceRequirement): string {
+  const photo = requirement.evidence_type === 'PHOTO'
+  const unit = photo ? '張' : '份'
+  const name = `${photo ? '照片' : '佐證'}${requirement.required ? '' : '（選填）'}`
+  if (requirement.max_count === null)
+    return `${name}至少 ${requirement.min_count} ${unit}`
+  if (requirement.min_count === requirement.max_count)
+    return `${name} ${requirement.min_count} ${unit}`
+  return `${name} ${requirement.min_count} 至 ${requirement.max_count} ${unit}`
 }
 
 /** SHT-AC93.11：範本挑選；完整內容可取得之前不允許盲目加入。 */
@@ -326,62 +341,55 @@ function ChecklistLibraryContent({
             }
             renderDetail={(row) =>
               preview === row.id ? (
-                <div id={`template-preview-${row.id}`}>
-                  {preview === row.id && (
-                    <Notice variant="info" autoReveal={false}>
-                      {row.inspection_points == null ? (
-                        <p>完整內容載入失敗，請重新整理後再試。</p>
-                      ) : (
-                        <>
-                          <p>{row.instruction?.trim() || '沒有補充說明。'}</p>
-                          <ol>
-                            {row.inspection_points.map((point) => (
-                              <li key={point.id}>
-                                <h3>{point.title}</h3>
+                <div
+                  id={`template-preview-${row.id}`}
+                  className="template-preview"
+                >
+                  {row.inspection_points == null ? (
+                    <p>完整內容載入失敗，請重新整理後再試。</p>
+                  ) : (
+                    <>
+                      <p className="template-preview-intro">
+                        {row.instruction?.trim() || '沒有補充說明。'}
+                      </p>
+                      <ol className="template-preview-list">
+                        {row.inspection_points.map((point) => {
+                          const standard = formatTemplateStandard(point)
+                          return (
+                            <li key={point.id}>
+                              <span className="template-preview-title">
+                                {point.title}
+                              </span>
+                              <span className="template-preview-meta">
                                 {point.instruction && (
-                                  <p>{point.instruction}</p>
+                                  <span>{point.instruction}</span>
                                 )}
-                                <p>標準：{formatTemplateStandard(point)}</p>
-                                {point.measurement_fields.length > 0 && (
-                                  <ul>
-                                    {point.measurement_fields.map((field) => (
-                                      <li key={field.id}>
-                                        實測欄：{field.name}（
-                                        {fieldTypeLabels[field.field_type]}
-                                        {field.unit ? `，${field.unit}` : ''}，
-                                        {field.required ? '必填' : '選填'}
-                                        {field.time_role
-                                          ? `，${field.time_role === 'START' ? '起始' : '結束'}`
-                                          : ''}
-                                        ）
-                                      </li>
-                                    ))}
-                                  </ul>
-                                )}
+                                {standard && <span>標準：{standard}</span>}
+                                {point.measurement_fields.map((field) => (
+                                  <span key={field.id}>
+                                    實測欄：{field.name}（
+                                    {fieldTypeLabels[field.field_type]}
+                                    {field.unit ? `，${field.unit}` : ''}，
+                                    {field.required ? '必填' : '選填'}
+                                    {field.time_role
+                                      ? `，${field.time_role === 'START' ? '起始' : '結束'}`
+                                      : ''}
+                                    ）
+                                  </span>
+                                ))}
                                 {point.evidence_requirements.map(
                                   (requirement) => (
-                                    <p key={requirement.id}>
-                                      {requirement.evidence_type === 'PHOTO'
-                                        ? '照片'
-                                        : '佐證'}
-                                      ：
-                                      {requirement.required ? '必填' : '選填'}
-                                      ，
-                                      {requirement.max_count === null
-                                        ? `至少 ${requirement.min_count} 份`
-                                        : requirement.min_count ===
-                                            requirement.max_count
-                                          ? `${requirement.min_count} 份`
-                                          : `${requirement.min_count} 至 ${requirement.max_count} 份`}
-                                    </p>
+                                    <span key={requirement.id}>
+                                      {formatEvidence(requirement)}
+                                    </span>
                                   ),
                                 )}
-                              </li>
-                            ))}
-                          </ol>
-                        </>
-                      )}
-                    </Notice>
+                              </span>
+                            </li>
+                          )
+                        })}
+                      </ol>
+                    </>
                   )}
                 </div>
               ) : null

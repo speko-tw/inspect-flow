@@ -251,9 +251,9 @@ describe('SHT-AC93.11 範本挑選的可用範圍', () => {
     expect(screen.getAllByText(/標準：/).length).toBeGreaterThan(0)
     expect(screen.getByText(/日期與時間/)).toBeInTheDocument()
     expect(screen.getByText(/選填/)).toBeInTheDocument()
-    expect(
-      screen.getAllByText(/照片.*必填.*至少 1 份/).length,
-    ).toBeGreaterThan(0)
+    expect(screen.getAllByText(/照片至少 1 張/).length).toBeGreaterThan(0)
+    // 沒有標準的項目不顯示「標準」，也不寫「標準未設定」。
+    expect(screen.queryByText(/標準未設定/)).not.toBeInTheDocument()
     const add = screen.getByRole('button', { name: '加入 2 份檢查表' })
     mock.controls.failNext('checklists.apply_template', { status: 500 })
     await user.click(add)
