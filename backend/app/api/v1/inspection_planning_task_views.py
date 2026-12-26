@@ -51,7 +51,7 @@ def _task_summary(db: Session, task: InspectionTask) -> dict[str, Any]:
     result["row_version"] = task.row_version
     result["progress"] = fill_progress(db, task)
     if not can_fill:
-        result["progress"].pop("draft_count", None)
+        result["progress"]["draft_count"] = None
     result["last_photo"] = last_photo(db, task.id) if can_fill else None
     result["inspection_date"] = (
         task.inspection_date.isoformat() if task.inspection_date else None

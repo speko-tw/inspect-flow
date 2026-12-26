@@ -292,10 +292,8 @@ def fill_progress(db, task):
         "judged_count": summary["answered_count"],
         "complete_count": max(0, summary["point_count"] - len(incomplete)),
         "draft_count": draft_count,
-        **{
-            key: summary[key]
-            for key in ("pass_count", "fail_count", "na_count")
-        },
+        "fail_count": summary["fail_count"],
+        "na_count": summary["na_count"],
     }
 
 

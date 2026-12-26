@@ -513,10 +513,19 @@ def test_ac98_progress_and_completion_agree(db_session, make_client):
         "judged_count": 3,
         "complete_count": 1,
         "draft_count": 2,
-        "pass_count": 2,
         "fail_count": 0,
         "na_count": 1,
     }
+    from app.schemas.inspection_sheet import Progress
+
+    Progress.model_validate(detail["progress"])
+    viewer = world["reader"].get(world["base"])
+    assert viewer.status_code == 200, viewer.text
+    visible = viewer.json()
+    assert visible["progress"]["draft_count"] is None
+    assert visible["last_photo"] is None
+    assert visible["progress"]["complete_count"] == 1
+    Progress.model_validate(visible["progress"])
     blocked = world["field"].post(world["base"] + ":complete")
     assert blocked.status_code == 409
     assert blocked.json()["error"]["details"]["problems"] == result["problems"]
