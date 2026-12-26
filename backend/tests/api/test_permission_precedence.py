@@ -10,8 +10,15 @@ import pytest
 from app.auth.access import _iter_business_routes, _route_declaration
 from app.db.clock import utc_now
 from app.main import create_app
+from app.models import (
+    Evidence,
+    InspectionTask,
+    ProjectInspectionItem,
+    ProjectInspectionPoint,
+)
 from app.permission_codes import permission_code_min_role
 from app.project_roles import ROLE_ORDER
+from app.services.inspection_planning_snapshots import create_task_items
 from tests.sheet_fixtures import make_sheet_task
 
 
@@ -35,17 +42,48 @@ def _task(world, status):
     return task.id
 
 
+def _photo(world, task_id):
+    """以真實父列與快照建立他人照片，授權測試不能拿不存在ID冒充403。"""
+    actor = world.user("admin").id
+    audit = {"created_by": actor, "updated_by": actor}
+    source = ProjectInspectionItem(
+        project_id=world.project.id, sequence=1, title="DEMO guard source",
+        instruction="DEMO", **audit,
+    )
+    world.db.add(source)
+    world.db.flush()
+    world.db.add(ProjectInspectionPoint(
+        project_inspection_item_id=source.id, sequence=1,
+        title="DEMO point", instruction="DEMO", **audit,
+    ))
+    world.db.flush()
+    items = create_task_items(
+        world.db, task=world.db.get(InspectionTask, task_id),
+        project_inspection_item_ids=[source.id], operator_id=actor,
+    )
+    photo = Evidence(
+        project_id=world.project.id, task_id=task_id,
+        task_inspection_item_id=items[0].id, snapshot_revision=1,
+        upload_key=uuid4(), request_fingerprint="0" * 64,
+        uploader_snapshot={}, label_source={}, **audit,
+    )
+    world.db.add(photo)
+    world.db.commit()
+    assert world.db.get(Evidence, photo.id) is not None
+    return photo.id
+
+
 def _state(world, state):
     world.project.lifecycle_state = state
     world.project.archived_at = utc_now() if state == "ARCHIVED" else None
     world.db.commit()
 
 
-def _path(path, project, task):
+def _path(path, project, task, photo=None):
     return re.sub(
         r"\{([^}]+)\}",
         lambda m: str(
-            {"project_id": project, "task_id": task}.get(m[1], uuid4())
+            {"project_id": project, "task_id": task, "photo_id": photo}.get(m[1]) or uuid4()
         ),
         path,
     )
@@ -56,6 +94,7 @@ def test_each_write_checks_role_before_project_state(perm_world, state):
     """48個寫入路由逐角色驗403／409，保留結案報告與公司寫入例外。"""
     world = perm_world
     task = _task(world, "PENDING")
+    photo = _photo(world, task)
     project = world.project.id
     _state(world, state)
     inventory = json.loads(
@@ -88,7 +127,7 @@ def test_each_write_checks_role_before_project_state(perm_world, state):
             if row["management"] == "templates":
                 allowed = allowed and role == "template_and_viewer"
             response = world.client(role).request(
-                row["method"], _path(row["path"], project, task), json={}
+                row["method"], _path(row["path"], project, task, photo), json={}
             )
             error = response.json().get("error", {}).get("code")
             detail = (role, state, row["method"], row["path"], response.text)
