@@ -1115,6 +1115,32 @@ describe('#1305 shared clarity rules', () => {
     expect(css).not.toMatch(/border-width:\s*1px 1px 1px 4px/)
   })
 
+  it('list main names are 16px bold primary text with an underline for links', () => {
+    expect(patterns).toMatch(
+      /\.item-name,\s*\.data-table td\[data-card-area='title'\] \{[^}]*color: var\(--color-text-primary\)[^}]*font-weight: 700/s,
+    )
+    expect(patterns).toMatch(
+      /td\[data-card-area='title'\] a,[^{]*\{[^}]*text-decoration: underline/s,
+    )
+  })
+
+  it('table cells are 16px and headings are always bold', () => {
+    expect(patterns).toMatch(
+      /\.data-table td \{\s*font-size: var\(--font-size-body\)/,
+    )
+    expect(css).toMatch(/\ntd \{\s*font-size: var\(--font-size-body\);/)
+    expect(declarationsOf('h1,\nh2,\nh3')['font-weight']).toBe('700')
+  })
+
+  it('neutral badges use the neutral status colours, not the control border', () => {
+    expect(declarationsOf('.badge-neutral')['border-color']).toBe(
+      'var(--color-status-neutral-border)',
+    )
+    expect(declarationsOf('.badge')['border']).toBe(
+      '1px solid var(--color-status-neutral-border)',
+    )
+  })
+
   it('danger zone consequence text and group headings are readable', () => {
     expect(shell).toMatch(
       /\.dangerIntro \{[^}]*color: var\(--color-text-primary\)/s,

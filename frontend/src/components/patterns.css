@@ -28,16 +28,54 @@
   font-weight: 700;
 }
 .data-table td {
-  font-size: var(--font-size-small);
+  font-size: var(--font-size-body);
 }
 /* 主要名稱欄（card="title"）16px／600，副行（card="meta"）主文字色 14／500：
    必看資料不用灰字，灰字只留給說明（#1305、visual-bar 清晰度第 1 條）。 */
+/* 列表主要名稱（表格、清單、卡片共用）：16／700／主文字色；
+   「能點」靠底線表示，不靠連結藍與細字（hover 加粗底線並轉連結色）。 */
+.item-name,
 .data-table td[data-card-area='title'] {
+  color: var(--color-text-primary);
   font-size: var(--font-size-body);
-  font-weight: 600;
+  font-weight: 700;
+}
+.item-name a,
+a.item-name,
+.data-table td[data-card-area='title'] a,
+.data-table tbody th[scope='row'] a,
+.data-table td:first-child > .data-table-value > a:only-child {
+  color: var(--color-text-primary);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+@media (hover: hover) {
+  .item-name a:hover,
+  a.item-name:hover,
+  .data-table td[data-card-area='title'] a:hover,
+  .data-table tbody th[scope='row'] a:hover,
+  .data-table td:first-child > .data-table-value > a:only-child:hover {
+    color: var(--color-link);
+    text-decoration-thickness: 2px;
+  }
+}
+/* 區段標題的共用寫法：電腦 20、手機 18，700。 */
+.section-title {
+  margin: 0;
+  font-size: var(--font-size-h2);
+  font-weight: 700;
+  line-height: var(--line-height-heading);
+}
+@media (max-width: 40rem) {
+  .section-title {
+    font-size: var(--font-size-h2-mobile);
+  }
 }
 .data-table td[data-card-area='meta'] {
   color: var(--color-text-primary);
+  font-size: var(--font-size-small);
   font-weight: 500;
 }
 /* 必看的次要資料（標準、位置、系統、日期、負責人）共用樣式。 */
