@@ -13,7 +13,11 @@ from sqlalchemy import Engine, event, select, text
 from sqlalchemy.orm import Session
 
 from alembic import command
-from app.db.engine import create_engine_from_settings, dispose_engine
+from app.db.engine import (
+    create_engine_from_settings,
+    dispose_engine,
+    get_engine,
+)
 from app.main import create_app
 from app.models import (
     Evidence,
@@ -41,7 +45,10 @@ from tests.api.test_evidence_upload import (
     test_upload_revalidates_snapshot_changed_while_request_waits,
     test_upload_writes_two_variants_and_replays_by_full_fingerprint,
 )
-from tests.api.test_inspection_planning_api import _planning_world
+from tests.api.test_inspection_planning_api import (
+    _create_sheet,
+    _planning_world,
+)
 
 __all__ = [
     "test_ac05_invalid_upload_targets_leave_no_rows_or_files",
@@ -106,7 +113,12 @@ def make_client(engine: Engine):
 
 
 def test_kd55_change_wins_before_upload_item_lock(
-    db_session: Session, engine: Engine, make_client, tmp_path, monkeypatch
+    db_session: Session,
+    engine: Engine,
+    make_client,
+    tmp_path,
+    monkeypatch,
+    capsys,
 ) -> None:
     if engine.dialect.name != "postgresql":
         pytest.skip("row-lock interleave requires PostgreSQL")
@@ -117,21 +129,13 @@ def test_kd55_change_wins_before_upload_item_lock(
     admin = world["admin"]
     field = world["field"]
     project_id = world["project"].id
-    plan = admin.post(
-        f"/api/v1/projects/{project_id}/inspection-plans",
-        json={"name": "AC28 PostgreSQL interleave"},
+    task = _create_sheet(
+        world,
+        "快照重驗任務",
+        checklist_id=world["item"].id,
+        assignee_id=world["field_user"].id,
     )
-    assert plan.status_code == 201, plan.text
-    task = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={
-            "name": "快照重驗任務",
-            "item_ids": [str(world["item"].id)],
-            "suggested_assignee_id": str(world["field_user"].id),
-        },
-    )
-    assert task.status_code == 201, task.text
-    task_id = task.json()["id"]
+    task_id = task["id"]
     assert (
         admin.post(f"/api/v1/inspection-tasks/{task_id}:dispatch").status_code
         == 200
@@ -163,6 +167,23 @@ def test_kd55_change_wins_before_upload_item_lock(
     patch_ready = Event()
     release_patch = Event()
     patch_backend_pid: int | None = None
+    upload_backend_pid: int | None = None
+    upload_lock_sql = ""
+    app_engine = get_engine()
+
+    def record_upload_lock(
+        _connection, cursor, statement, _parameters, _context, _executemany
+    ) -> None:
+        nonlocal upload_backend_pid, upload_lock_sql
+        if (
+            patch_ready.is_set()
+            and statement.startswith("SELECT inspection_tasks.")
+            and "FROM inspection_tasks" in statement
+            and "FOR UPDATE" in statement
+            and cursor.connection.info.backend_pid != patch_backend_pid
+        ):
+            upload_backend_pid = cursor.connection.info.backend_pid
+            upload_lock_sql = statement
 
     def mark_patch_before_flush(
         session: Session, _flush_context, _instances
@@ -228,35 +249,71 @@ def test_kd55_change_wins_before_upload_item_lock(
 
         assert patch_backend_pid is not None
         deadline = time.monotonic() + 15
-        observed: list[tuple[int, list[int], str]] = []
-        while time.monotonic() < deadline:
-            with engine.connect() as connection:
-                # 正向查詢也證明探針連到實際測試資料庫。
-                assert (
-                    connection.exec_driver_sql(
-                        "SELECT current_database()"
-                    ).scalar_one()
-                    == "inspectflow_test"
+        observed = None
+        with engine.connect().execution_options(
+            isolation_level="AUTOCOMMIT"
+        ) as connection:
+            # 正向查詢也證明探針連到實際測試資料庫。
+            assert (
+                connection.exec_driver_sql(
+                    "SELECT current_database()"
+                ).scalar_one()
+                == engine.url.database
+            )
+            query_limit = connection.execute(
+                text(
+                    "SELECT setting::integer FROM pg_settings "
+                    "WHERE name = 'track_activity_query_size'"
                 )
-                observed = list(
-                    connection.execute(
-                        text(
-                            "SELECT pid, pg_blocking_pids(pid), query "
-                            "FROM pg_stat_activity "
-                            "WHERE datname = current_database() "
-                            "AND state = 'active' AND pid <> pg_backend_pid()"
+            ).scalar_one()
+            while time.monotonic() < deadline:
+                observed = connection.execute(
+                    text(
+                        "SELECT wait_event_type, query, "
+                        "pg_blocking_pids(pid) AS blockers "
+                        "FROM pg_stat_activity WHERE pid = :pid"
+                    ),
+                    {"pid": upload_backend_pid},
+                ).one_or_none()
+                server_sql = observed.query if observed is not None else ""
+                server_has_lock_sql = (
+                    "FROM inspection_tasks" in server_sql
+                    and "FOR UPDATE" in server_sql
+                )
+                # Task 投影超過 PG 活動 SQL buffer；只有同一游標的
+                # 完整 SQL 精確前綴且長度觸頂，才接受看不到的鎖語尾。
+                truncated_prefix = (
+                    query_limit > 1
+                    and len(server_sql.encode("utf-8")) == query_limit - 1
+                    and upload_lock_sql.encode("utf-8").startswith(
+                        server_sql.encode("utf-8")
+                    )
+                )
+                if (
+                    observed is not None
+                    and observed.wait_event_type == "Lock"
+                    and patch_backend_pid in observed.blockers
+                    and upload_lock_sql.startswith("SELECT inspection_tasks.")
+                    and "FROM inspection_tasks" in upload_lock_sql
+                    and "FOR UPDATE" in upload_lock_sql
+                    and server_sql.startswith("SELECT inspection_tasks.")
+                    and (server_has_lock_sql or truncated_prefix)
+                ):
+                    with capsys.disabled():
+                        print(
+                            "KD-55 PostgreSQL Task lock verified: "
+                            f"waiter={upload_backend_pid} "
+                            f"holder={patch_backend_pid} "
+                            f"server_bytes={len(server_sql.encode('utf-8'))} "
+                            f"query_limit={query_limit} "
+                            f"truncated_prefix={truncated_prefix}",
+                            flush=True,
                         )
-                    ).all()
-                )
-            if any(
-                patch_backend_pid in blockers
-                and "FROM inspection_tasks" in query
-                for _, blockers, query in observed
-            ):
-                return
-            time.sleep(0.1)
+                    return
+                time.sleep(0.1)
         raise AssertionError(f"upload did not wait on KD-55 lock: {observed}")
 
+    event.listen(app_engine, "before_cursor_execute", record_upload_lock)
     event.listen(Session, "before_flush", mark_patch_before_flush)
     event.listen(Session, "before_commit", pause_patch_before_commit)
     try:
@@ -274,6 +331,7 @@ def test_kd55_change_wins_before_upload_item_lock(
         release_patch.set()
         event.remove(Session, "before_commit", pause_patch_before_commit)
         event.remove(Session, "before_flush", mark_patch_before_flush)
+        event.remove(app_engine, "before_cursor_execute", record_upload_lock)
 
     assert changed.status_code == 200, changed.text
     new_point_id = UUID(changed.json()["inspection_points"][0]["id"])
