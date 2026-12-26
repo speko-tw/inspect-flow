@@ -44,6 +44,7 @@ with engine.connect() as c:
         'schema': [tuple(row) for row in c.execute(text(
             'SELECT type, name, tbl_name, sql FROM sqlite_master '
             'WHERE sql IS NOT NULL ORDER BY type, name'))],
+        'tables': sorted(tables),
         'projects': [r['id'] for r in rows('projects')],
         'collisions': sum(r['name'] == '跨區／整棟' for r in zones),
         'whole': [r['project_id'] for r in zones
@@ -87,24 +88,25 @@ def previous_tag(
     return nearest
 
 
-def declarations(
-    directory: Path,
-    old_head: str,
-    new_head: str,
-    gates: list[str] | None = None,
-) -> dict:
-    """只讀取實際升級鏈上的 literal 宣告，避免其他分支放寬比對。"""
+def declarations(directory: Path, old_head: str, new_head: str) -> dict:
+    """只讀升級鏈的 literal 宣告；閘門義務不依賴閘門實作是否存在。
+
+    _RESET_TABLES 是 M1 的保護範圍；真正清空資料的 migration 須宣告
+    RESET_TABLES。MAY_ADD_ROWS 以非負整數或探針欄位宣告精確新增量，
+    ``nondecreasing`` 只供高水位表使用，仍逐系列核對高水位。
+    """
     revisions = {}
+    names = {
+        "revision",
+        "down_revision",
+        "MAY_CHANGE_ROWS",
+        "_RESET_TABLES",
+        "RESET_TABLES",
+        "MAY_ADD_ROWS",
+    }
     for path in directory.glob("*.py"):
-        tree = ast.parse(path.read_text())
-        values: dict[str, Any] = {
-            "gated": any(
-                isinstance(node, ast.Constant)
-                and node.value == "INSPECTFLOW_ALLOW_DOMAIN_RESET"
-                for node in ast.walk(tree)
-            )
-        }
-        for node in tree.body:
+        values = {}
+        for node in ast.parse(path.read_text()).body:
             if isinstance(node, ast.AnnAssign):
                 targets, value = [node.target], node.value
             elif isinstance(node, ast.Assign):
@@ -112,50 +114,101 @@ def declarations(
             else:
                 continue
             for target in targets:
-                if isinstance(target, ast.Name) and target.id in {
-                    "revision",
-                    "down_revision",
-                    "MAY_CHANGE_ROWS",
-                }:
+                if isinstance(target, ast.Name) and target.id in names:
                     if value is None:
                         raise ValueError("migration 宣告缺少值")
                     values[target.id] = ast.literal_eval(value)
         if "revision" in values:
             revisions[values["revision"]] = values
-    changes = {}
+    policy = {
+        "changes": {},
+        "gate_tables": [],
+        "reset_tables": [],
+        "row_deltas": {},
+    }
     seen = set()
+    chain = []
     while new_head != old_head:
         if new_head in seen or new_head not in revisions:
             raise ValueError("migration 鏈無法連回上一版 head")
         seen.add(new_head)
         row = revisions[new_head]
-        if gates is not None and row["gated"]:
-            gates.append(new_head)
+        chain.append(row)
+        new_head = row["down_revision"]
+    policy["domain_tables"] = sorted(
+        {
+            table
+            for row in revisions.values()
+            for table in row.get("_RESET_TABLES", [])
+        }
+    )
+    for row in reversed(chain):
         for item in row.get("MAY_CHANGE_ROWS", []):
             if set(item) != {"table", "reason"} or not item["reason"]:
                 raise ValueError("無效的 MAY_CHANGE_ROWS 宣告")
-            changes[item["table"]] = item["reason"]
-        new_head = row["down_revision"]
-    return changes
+            policy["changes"][item["table"]] = item["reason"]
+        for field, declaration in (
+            ("gate_tables", "_RESET_TABLES"),
+            ("reset_tables", "RESET_TABLES"),
+        ):
+            tables = row.get(declaration, [])
+            if not isinstance(tables, (list, tuple)) or not all(
+                isinstance(table, str) and re.fullmatch(r"[a-z_]+", table)
+                for table in tables
+            ):
+                raise ValueError(f"無效的 {declaration} 宣告")
+            policy[field] = sorted(set(policy[field]) | set(tables))
+        for table, delta in row.get("MAY_ADD_ROWS", {}).items():
+            if not (
+                (type(delta) is int and delta >= 0)
+                or delta in ("projects", "collisions", "nondecreasing")
+            ):
+                raise ValueError("無效的 MAY_ADD_ROWS 宣告")
+            if delta == "nondecreasing" and table != "report_sequences":
+                raise ValueError("只有高水位表可宣告 nondecreasing")
+            policy["row_deltas"].setdefault(table, []).append(delta)
+    if not set(policy["row_deltas"]) <= set(policy["changes"]):
+        raise ValueError("MAY_ADD_ROWS 缺少 MAY_CHANGE_ROWS 理由")
+    if not set(policy["reset_tables"]) <= set(policy["changes"]):
+        raise ValueError("RESET_TABLES 缺少 MAY_CHANGE_ROWS 理由")
+    return policy
 
 
-def reset_domains() -> tuple[set[str], set[str]]:
-    """從 SHT-R12 讀取重置範圍，不另維護表名例外清單。"""
-    spec = (ROOT / "docs/specs/inspection-sheet/spec.md").read_text()
-    domains = []
-    for label, count in (("任務域", 16), ("報告域", 8)):
-        lines = [
-            line
-            for line in spec.splitlines()
-            if line.startswith(f"- {label} {count} 張")
-        ]
-        if len(lines) != 1:
-            raise ValueError("找不到唯一的 SHT-R12 重置表清單")
-        tables = set(re.findall(r"`([a-z_]+)`", lines[0]))
-        if len(tables) != count:
-            raise ValueError("SHT-R12 重置表清單筆數不符")
-        domains.append(tables)
-    return domains[0], domains[1]
+def require_baseline(report: dict, probe: dict) -> None:
+    """空的比對基準不能讓升級測試空跑成功。"""
+    for label, value in (
+        ("表清單", report.get("tables")),
+        ("探針表清單", probe.get("tables")),
+        ("專案", probe.get("projects")),
+        ("撞名", probe.get("collisions")),
+        ("編號高水位", probe.get("sequences")),
+        ("報告編號", probe.get("numbers")),
+    ):
+        if not value:
+            raise ValueError(f"升級基準缺少非空的{label}")
+    if set(report["tables"]) != set(probe["tables"]):
+        raise ValueError("升級基準表清單不一致")
+
+
+def needs_gate(policy: dict, report: dict) -> bool:
+    """只要宣告的保護表有資料，就必須真的跑未同意升級。"""
+    return any(
+        report["tables"].get(table, 0) > 0
+        for table in set(policy["gate_tables"]) | set(policy["reset_tables"])
+    )
+
+
+def integrity_errors(report: dict) -> list[str]:
+    """摘要保留缺檔的實際儲存鍵，方便交接定位。"""
+    if not report.get("summary", {}).get("errors", 1):
+        return []
+    details = ["完整性報告有錯誤（含檔案引用）"]
+    refs = report.get("references", {})
+    for kind in ("missing", "mismatched", "invalid_keys"):
+        for entry in refs.get(kind, []):
+            if entry.get("level", "error") == "error":
+                details.append(f"{kind}: {entry.get('key', entry)}")
+    return details
 
 
 def compare(
@@ -163,16 +216,33 @@ def compare(
 ) -> list[str]:
     """保留表逐表精確比對；AC09 的兩項新增筆數另做精確驗證。"""
     errors = []
-    tasks, reports = reset_domains()
-    resets = set(allowed) & (tasks | reports)
-    expected_delta = (
-        {
-            "project_zones": len(old["projects"]),
-            "audit_logs": old["collisions"],
-        }
-        if "project_zones" in allowed and not old["whole"]
-        else {}
-    )
+    try:
+        require_baseline(before, old)
+    except ValueError as error:
+        errors.append(str(error))
+    for report in (before, after):
+        if not report.get("tables"):
+            errors.append("表清單為空")
+    resets = set(allowed["reset_tables"])
+    tasks = {
+        table
+        for table in resets
+        if table != "reports" and not table.startswith("report_")
+    }
+    expected_delta = {}
+    nondecreasing = set()
+    for table, deltas in allowed["row_deltas"].items():
+        if "nondecreasing" in deltas:
+            nondecreasing.add(table)
+        else:
+            expected_delta[table] = sum(
+                len(old[delta])
+                if isinstance(old.get(delta), list)
+                else old[delta]
+                if isinstance(delta, str)
+                else delta
+                for delta in deltas
+            )
     for table, count in before["tables"].items():
         actual = after["tables"].get(table)
         if table in resets and actual == 0:
@@ -187,19 +257,20 @@ def compare(
                 errors.append(f"{table}: {count} → {actual}，預期 {expected}")
         elif table in resets:
             errors.append(f"{table}: 重置後仍有 {actual} 筆，預期 0")
-        elif table == "report_sequences" and table in allowed:
+        elif table in nondecreasing:
             if actual < count:
                 errors.append(f"{table}: {count} → {actual}，高水位列減少")
         elif actual != count:
             errors.append(f"{table}: {count} → {actual}，保留表筆數不符")
-    if expected_delta and sorted(new["whole"]) != sorted(old["projects"]):
+    if "project_zones" in expected_delta and (
+        sorted(new["whole"]) != sorted(old["projects"])
+    ):
         errors.append("既有專案沒有各自恰好一個 WHOLE 位置")
     for report in (before, after):
         for check in ("integrity_check", "foreign_key_check"):
             if not report.get(check, {}).get("ok"):
                 errors.append(f"{check} 未通過")
-        if report.get("summary", {}).get("errors", 1):
-            errors.append("完整性報告有錯誤（含檔案引用）")
+        errors.extend(integrity_errors(report))
 
     # 高水位可提高但不能倒退；逐系列檢查，不能只核對列數。
     def key(row: dict) -> tuple[str, str]:
@@ -234,7 +305,7 @@ class Runner:
         self.fault = fault
         self.output = output.resolve()
         self.output.mkdir(parents=True, exist_ok=True)
-        self.deadline = time.monotonic() + 840
+        self.deadline = time.monotonic() + 720
         self.project = "inspectflow-upg1050"
         self.temp = Path(tempfile.mkdtemp(prefix="inspectflow-upg1050-"))
         self.old_tree = self.temp / "previous"
@@ -242,6 +313,7 @@ class Runner:
         self.owned = False
         self.stage = "前置檢查"
         self.summary: list[str] = []
+        self.images: list[str] = []
         self.new_image = f"{self.project}:candidate"
         self.log = self.output / "commands.log"
         self.secrets: list[str] = []
@@ -257,7 +329,7 @@ class Runner:
         """使用 argv 與有界 timeout；敏感初始化輸出不寫入 log。"""
         remaining = max(1, int(self.deadline - time.monotonic()))
         if remaining <= 1:
-            raise TimeoutError("升級測試超過 14 分鐘")
+            raise TimeoutError("升級測試超過 720 秒")
         try:
             result = subprocess.run(
                 args,
@@ -272,15 +344,10 @@ class Runner:
         if not private:
             with self.log.open("a") as stream:
                 stream.write(f"$ {' '.join(args)}\n")
-                stream.write(result.stdout + result.stderr)
+                stream.write(self.redact(result.stdout + result.stderr))
                 stream.write(f"\nexit={result.returncode}\n")
         if private and result.returncode:
-            message = result.stdout + result.stderr
-            for secret in self.secrets:
-                message = message.replace(secret, "[REDACTED]")
-            message = re.sub(
-                r"(First-login code:)\s*\S+", r"\1 [REDACTED]", message
-            )
+            message = self.redact(result.stdout + result.stderr)
             with self.log.open("a") as stream:
                 stream.write(f"{args[0]} failed, exit={result.returncode}\n")
                 stream.write(message)
@@ -291,15 +358,17 @@ class Runner:
             )
         return result
 
+    def redact(self, message: str) -> str:
+        """所有 artifact 共用同一組機密遮蔽規則。"""
+        for secret in self.secrets:
+            message = message.replace(secret, "[REDACTED]")
+        return re.sub(r"(First-login code:)\s*\S+", r"\1 [REDACTED]", message)
+
     def compose(self, config: Path, *args: str, **kwargs: Any):
         """所有 compose 操作固定使用本次生成的隔離設定。"""
         if args and args[0] == "down":
             logs = self.compose(config, "logs", "--no-color", private=True)
-            clean = re.sub(
-                r"(First-login code:)\s*\S+",
-                r"\1 [REDACTED]",
-                logs.stdout + logs.stderr,
-            )
+            clean = self.redact(logs.stdout + logs.stderr)
             with (self.output / f"{config.stem}-compose.log").open(
                 "a"
             ) as stream:
@@ -435,8 +504,9 @@ class Runner:
         )
         (self.output / f"{name}.json").write_text(raw)
         report = json.loads(raw)
-        if report.get("summary", {}).get("errors", 1):
-            raise RuntimeError(f"{name}.json 完整性檢查失敗")
+        errors = integrity_errors(report)
+        if errors:
+            raise RuntimeError(f"{name}.json：" + "；".join(errors))
         return report
 
     def start(self, config: Path) -> None:
@@ -529,6 +599,7 @@ class Runner:
             ],
             timeout=600,
         )
+        self.images.append(self.new_image)
         old = self.config(self.old_tree, digest, "old")
         new = self.config(ROOT, self.new_image, "new")
         self.owned = True
@@ -566,6 +637,33 @@ class Runner:
             ],
             private=True,
         )
+        # 公司角色尚無建立 API，沿用已驗證的歷史夾具 Seeder；
+        # 其餘七張報告表均由舊版 API 產生，不造不存在的外鍵。
+        fixture = ROOT / "backend/tests/fixtures/upgrade/seeder.py"
+        self.compose(
+            old,
+            "run",
+            "--rm",
+            "--no-deps",
+            "-T",
+            "-v",
+            f"{fixture}:/tmp/seeder.py:ro",
+            "migrate",
+            "python",
+            "-c",
+            "import runpy; from sqlalchemy import create_engine, text; "
+            "e=create_engine('sqlite:////data/inspectflow.db'); "
+            "c=e.connect(); s=runpy.run_path('/tmp/seeder.py')['Seeder'](c); "
+            "r=c.execute(text('SELECT id, created_by FROM reports "
+            "LIMIT 1')).one(); "
+            "u=c.execute(text('SELECT company_id FROM users "
+            "WHERE id=:id'), {'id':r.created_by}).scalar_one(); "
+            "s.admin=r.created_by; "
+            "s.add('report_company_role_mappings', report_id=r.id, "
+            "role_key='contractor', company_id=u, "
+            "field_overrides_json={'phone':'02-0000-0000'}, "
+            "source_revision='1'); c.commit()",
+        )
         old_head = self.compose(
             old,
             "run",
@@ -587,15 +685,26 @@ class Runner:
             f"K={baseline['collisions']}，"
             f"檔案引用={before['references']['checked']}"
         )
-        gates: list[str] = []
+        require_baseline(before, baseline)
         allowed = declarations(
-            ROOT / "backend/alembic/versions", old_head, new_head, gates
+            ROOT / "backend/alembic/versions", old_head, new_head
         )
+        report_tables = {
+            table
+            for table in allowed["domain_tables"]
+            if table == "reports" or table.startswith("report_")
+        }
+        if len(report_tables) != 8:
+            raise RuntimeError("migration 必須宣告八張報告域表")
+        for table in report_tables:
+            if not before["tables"].get(table):
+                raise RuntimeError(f"報告域種子資料為空：{table}")
         (self.output / "declarations.json").write_text(
             json.dumps(allowed, ensure_ascii=False, indent=2)
         )
-        self.inject_fault(old_head)
-        if gates:
+        if self.fault == "remove-gate":
+            self.inject_fault(new, before)
+        if needs_gate(allowed, before):
             self.stage = "未同意重置時必須中止"
             rejected = self.compose(
                 new,
@@ -626,6 +735,8 @@ class Runner:
             self.summary.append(
                 "未同意：升級中止、revision／筆數不變、舊版重啟 PASS"
             )
+        if self.fault in {"drop-row", "missing-file"}:
+            self.inject_fault(new, before)
         self.stage = "在容器內明確同意後升級"
         self.compose(
             new,
@@ -654,49 +765,69 @@ class Runner:
             "同意後：升級、健康、版號、逐表筆數、外鍵與檔案引用 PASS"
         )
 
-    def inject_fault(self, old_head: str) -> None:
-        """只修改可拋棄映像，實測資料遺失與 migration 失敗的紅燈路徑。"""
+    def inject_fault(self, config: Path, report: dict) -> None:
+        """僅破壞隔離 volume 或候選映像，保持工作樹原始碼不變。"""
         if self.fault is None:
             return
-        statement = (
-            'op.execute("DELETE FROM template_text_standards WHERE id IN '
-            '(SELECT id FROM template_text_standards LIMIT 1)")'
-            if self.fault == "drop-row"
-            else 'op.execute("SELECT * FROM DEMO_missing_upgrade_table")'
-        )
-        for source in (ROOT / "backend/alembic/versions").glob("*.py"):
-            tree = ast.parse(source.read_text())
-            parent = None
-            for node in tree.body:
-                if isinstance(node, (ast.Assign, ast.AnnAssign)):
-                    targets = (
-                        node.targets
-                        if isinstance(node, ast.Assign)
-                        else [node.target]
-                    )
-                    if (
-                        any(
-                            isinstance(t, ast.Name) and t.id == "down_revision"
-                            for t in targets
-                        )
-                        and node.value is not None
-                    ):
-                        parent = ast.literal_eval(node.value)
-            if parent != old_head:
-                continue
-            upgrade = next(
-                node
-                for node in tree.body
-                if isinstance(node, ast.FunctionDef) and node.name == "upgrade"
+        if self.fault == "missing-file":
+            # 從真實引用取檔案鍵，避免刪到原本就沒有引用的檔案。
+            script = (
+                "from pathlib import Path; from uuid import UUID; "
+                "from sqlalchemy import create_engine, text; "
+                "e=create_engine('sqlite:////data/inspectflow.db'); "
+                "c=e.connect(); "
+                "k=c.execute(text('SELECT v.storage_key FROM "
+                "evidence_variants v JOIN evidence e ON e.id=v.evidence_id "
+                "WHERE e.deleted_at IS NULL AND e.voided_at IS NULL "
+                "LIMIT 1')).scalar_one(); "
+                "p=Path('/uploads')/str(UUID(str(k))); "
+                "assert p.is_file(), str(p); p.unlink()"
             )
-            upgrade.body.extend(ast.parse(statement).body)
-            (self.temp / "fault.py").write_text(ast.unparse(tree))
+            self.compose(
+                config,
+                "run",
+                "--rm",
+                "--no-deps",
+                "-T",
+                "-v",
+                f"{self.project}-inspectflow-uploads:/uploads",
+                "migrate",
+                "python",
+                "-c",
+                script,
+            )
+        elif self.fault == "drop-row":
+            if not report["tables"].get("template_text_standards"):
+                raise RuntimeError("故障注入沒有可刪的保留列")
+            self.compose(
+                config,
+                "run",
+                "--rm",
+                "--no-deps",
+                "-T",
+                "migrate",
+                "python",
+                "-c",
+                "from sqlalchemy import create_engine, text; "
+                "e=create_engine('sqlite:////data/inspectflow.db'); "
+                "c=e.connect(); c.execute(text('DELETE FROM "
+                "template_text_standards WHERE id IN (SELECT id FROM "
+                "template_text_standards LIMIT 1)')); c.commit()",
+            )
+        else:
+            source = next((ROOT / "backend/alembic/versions").glob("*m1*"))
+            original = source.read_text()
+            modified = original.replace("    _guard_domain_reset(bind)\n", "")
+            if modified == original:
+                raise RuntimeError("移除閘門的故障注入未生效")
+            (self.temp / "fault.py").write_text(modified)
             dockerfile = self.temp / "Fault.Dockerfile"
             dockerfile.write_text(
                 f"FROM {self.new_image}\n"
                 "COPY --chown=999:999 fault.py "
                 f"/app/alembic/versions/{source.name}\n"
             )
+            fault_image = f"{self.project}:fault"
             self.run(
                 [
                     "docker",
@@ -704,14 +835,18 @@ class Runner:
                     "-f",
                     str(dockerfile),
                     "-t",
-                    self.new_image,
+                    fault_image,
                     str(self.temp),
                 ],
                 timeout=60,
             )
-            self.summary.append(f"故障注入：{self.fault}（僅可拋棄映像）")
-            return
-        raise ValueError("找不到能注入故障的第一支 migration")
+            self.images.append(fault_image)
+            self.new_image = fault_image
+            raw = json.loads(config.read_text())
+            for service in raw["services"].values():
+                service["image"] = fault_image
+            config.write_text(json.dumps(raw))
+        self.summary.append(f"故障注入：{self.fault}（僅隔離資源）")
 
     def verify_version(self, expected: str) -> None:
         """確認實際接收請求的 API 版號，避免只驗到容器啟動。"""
@@ -728,16 +863,6 @@ class Runner:
         if self.owned:
             for config in reversed(self.configs):
                 try:
-                    logs = self.compose(
-                        config, "logs", "--no-color", private=True
-                    ).stdout
-                    logs = re.sub(
-                        r"(First-login code:)\s*\S+", r"\1 [REDACTED]", logs
-                    )
-                    with (self.output / f"{config.stem}-compose.log").open(
-                        "a"
-                    ) as stream:
-                        stream.write(logs)
                     self.compose(
                         config,
                         "down",
@@ -771,11 +896,29 @@ class Runner:
                 subprocess.SubprocessError,
             ) as error:
                 cleanup_errors.append(str(error))
+        for image in reversed(self.images):
+            try:
+                self.run(["docker", "image", "rm", image])
+            except (
+                OSError,
+                RuntimeError,
+                subprocess.SubprocessError,
+            ) as error:
+                cleanup_errors.append(str(error))
         if cleanup_errors:
             status = "FAIL"
             self.summary.extend(cleanup_errors)
         shutil.rmtree(self.temp)
-        text = "\n".join([status, f"階段：{self.stage}", *self.summary]) + "\n"
+        text = (
+            "\n".join(
+                [
+                    status,
+                    f"階段：{self.stage}",
+                    *[self.redact(s) for s in self.summary],
+                ]
+            )
+            + "\n"
+        )
         (self.output / "summary.md").write_text(text)
         print(text)
         if os.environ.get("GITHUB_STEP_SUMMARY"):
@@ -790,7 +933,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--fault-injection",
-        choices=("drop-row", "migrate-error"),
+        choices=("remove-gate", "drop-row", "missing-file"),
         help="只在可拋棄映像注入驗收故障；預期回傳非零",
     )
     args = parser.parse_args()
@@ -805,13 +948,8 @@ def main() -> int:
     try:
         runner.execute()
         status = "PASS"
-    except (
-        OSError,
-        ValueError,
-        RuntimeError,
-        subprocess.SubprocessError,
-    ) as error:
-        runner.summary.append(str(error))
+    except Exception as error:
+        runner.summary.append(f"{type(error).__name__}: {error}")
     finally:
         status = runner.finish(status)
     return 0 if status == "PASS" else 1

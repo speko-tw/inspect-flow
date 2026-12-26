@@ -10,7 +10,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from upgrade_test import Runner, compare, declarations, previous_tag
+from upgrade_test import (
+    Runner,
+    compare,
+    declarations,
+    integrity_errors,
+    main,
+    needs_gate,
+    previous_tag,
+    require_baseline,
+)
 
 
 class UpgradeTests(unittest.TestCase):
@@ -32,6 +41,8 @@ class UpgradeTests(unittest.TestCase):
         self.after = copy.deepcopy(self.before)
         self.after["tables"].update(project_zones=4, audit_logs=9)
         self.old = {
+            "tables": list(self.before["tables"]),
+            "numbers": [{"project_id": "a", "document_number": "DEMO-00004"}],
             "projects": ["a", "b"],
             "collisions": 1,
             "whole": [],
@@ -41,7 +52,15 @@ class UpgradeTests(unittest.TestCase):
         }
         self.new = copy.deepcopy(self.old)
         self.new["whole"] = ["a", "b"]
-        self.allowed = {"project_zones": "WHOLE", "audit_logs": "改名"}
+        self.allowed = {
+            "changes": {"project_zones": "WHOLE", "audit_logs": "改名"},
+            "reset_tables": [],
+            "gate_tables": ["inspection_tasks"],
+            "row_deltas": {
+                "project_zones": ["projects"],
+                "audit_logs": ["collisions"],
+            },
+        }
 
     def problems(self):
         """集中傳入基準，讓每個故障的差異易於審閱。"""
@@ -59,16 +78,16 @@ class UpgradeTests(unittest.TestCase):
     def test_declared_reset_not_hardcoded(self):
         self.after["tables"]["inspection_tasks"] = 0
         self.assertTrue(self.problems())
-        self.allowed["inspection_tasks"] = "0.8.0 查驗域重置"
+        self.allowed["reset_tables"] = ["inspection_tasks"]
         self.assertEqual(self.problems(), [])
 
     def test_retained_declaration_cannot_hide_row_loss(self):
-        self.allowed["users"] = "欄位回填"
+        self.allowed["changes"]["users"] = "欄位回填"
         self.after["tables"]["users"] = 2
         self.assertIn("users: 3 → 2", self.problems()[0])
 
     def test_reset_must_be_empty(self):
-        self.allowed["inspection_tasks"] = "重置"
+        self.allowed["reset_tables"] = ["inspection_tasks"]
         self.assertTrue(self.problems())
 
     def test_whole_and_audit_are_exact(self):
@@ -78,7 +97,7 @@ class UpgradeTests(unittest.TestCase):
 
     def test_missing_table_fails_even_if_declared(self):
         del self.after["tables"]["users"]
-        self.allowed["users"] = "重建"
+        self.allowed["changes"]["users"] = "重建"
         self.assertIn("users: 資料表消失", self.problems())
 
     def test_foreign_key_and_file_errors_fail(self):
@@ -91,7 +110,7 @@ class UpgradeTests(unittest.TestCase):
         self.assertIn("高水位倒退", self.problems()[0])
 
     def test_released_and_manual_number_floor(self):
-        self.allowed["report_series"] = "查驗域重置"
+        self.allowed["reset_tables"] = ["report_series"]
         self.old["numbers"] = [
             {
                 "project_id": "a",
@@ -140,10 +159,112 @@ class UpgradeTests(unittest.TestCase):
                 "MAY_CHANGE_ROWS = [{'table': 'users', 'reason': 'other'}]\n"
             )
             self.assertEqual(
-                declarations(root, "old", "new"), {"inspection_tasks": "reset"}
+                declarations(root, "old", "new")["changes"],
+                {"inspection_tasks": "reset"},
             )
             with self.assertRaises(ValueError):
                 declarations(root, "missing", "new")
+
+    def test_empty_comparison_fails(self):
+        self.before["tables"] = {}
+        self.after["tables"] = {}
+        self.assertIn("表清單為空", self.problems())
+
+    def test_baseline_requires_all_positive_probes(self):
+        self.old.update(
+            tables=list(self.before["tables"]),
+            numbers=[{"document_number": "DEMO-00999"}],
+        )
+        require_baseline(self.before, self.old)
+        for field in (
+            "tables",
+            "projects",
+            "collisions",
+            "sequences",
+            "numbers",
+        ):
+            with self.subTest(field=field):
+                probe = dict(self.old, **{field: []})
+                with self.assertRaises(ValueError):
+                    require_baseline(self.before, probe)
+        with self.assertRaises(ValueError):
+            require_baseline({"tables": {}}, self.old)
+
+    def test_gate_obligation_survives_removed_or_rewritten_guard(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for implementation in ("pass", "renamed_guard()"):
+                (root / "one.py").write_text(
+                    "revision='new'\ndown_revision='old'\n"
+                    "_RESET_TABLES=('inspection_tasks',)\n"
+                    f"def upgrade(): {implementation}\n"
+                )
+                policy = declarations(root, "old", "new")
+                self.assertTrue(needs_gate(policy, self.before))
+                self.assertFalse(needs_gate(policy, {"tables": {}}))
+            self.assertFalse(
+                needs_gate(declarations(root, "old", "old"), self.before)
+            )
+
+    def test_undeclared_reset_fails(self):
+        self.after["tables"]["inspection_tasks"] = 0
+        self.assertTrue(self.problems())
+
+    def test_future_declared_additions_are_exact(self):
+        self.allowed["row_deltas"]["users"] = [2, 1]
+        self.after["tables"]["users"] += 3
+        self.assertEqual(self.problems(), [])
+        self.after["tables"]["users"] -= 1
+        self.assertTrue(self.problems())
+
+    def test_reset_declaration_requires_reason(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "one.py").write_text(
+                "revision='new'\ndown_revision='old'\n"
+                "RESET_TABLES=['reports']\n"
+            )
+            with self.assertRaises(ValueError):
+                declarations(root, "old", "new")
+
+    def test_missing_file_key_in_summary(self):
+        report = {
+            "summary": {"errors": 1},
+            "references": {"missing": [{"level": "error", "key": "DEMO-key"}]},
+        }
+        self.assertIn("missing: DEMO-key", integrity_errors(report))
+
+    def test_unexpected_error_is_summarized(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch("sys.argv", ["upgrade", "--output", directory]),
+                patch.object(Runner, "execute", side_effect=KeyError("DEMO")),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(main(), 1)
+            summary = (Path(directory) / "summary.md").read_text()
+            self.assertIn("KeyError", summary)
+            self.assertIn("DEMO", summary)
+
+    def test_total_deadline_is_below_job_limit_with_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory))
+            try:
+                with patch(
+                    "upgrade_test.time.monotonic",
+                    return_value=(runner.deadline + 1),
+                ):
+                    with self.assertRaisesRegex(TimeoutError, "720"):
+                        runner.run(["DEMO"])
+                workflow = (
+                    Path(__file__).resolve().parents[2]
+                    / ".github/workflows/upgrade-test.yml"
+                ).read_text()
+                self.assertIn("timeout-minutes: 15", workflow)
+                self.assertLess(720 + 90, 15 * 60)
+            finally:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    runner.finish("PASS")
 
     def test_failed_migrate_keeps_before_and_logs(self):
         with tempfile.TemporaryDirectory() as directory:

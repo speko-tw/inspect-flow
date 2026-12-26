@@ -21,7 +21,7 @@ def main() -> None:
     prefix = f"/projects/{project}"
     api.call("POST", prefix + "/zones", {"name": "跨區／整棟"})
     sources = api.call("GET", prefix + "/report-preview/sources")["items"]
-    item = next(row for row in sources if row["eligible"])
+    item = next(row for row in sources if row["eligible"] and row["photos"])
     selections = [
         {
             "selection_type": "inspection_item",
@@ -45,6 +45,14 @@ def main() -> None:
                     "selected": True,
                 }
             )
+    selections.extend(
+        {
+            "selection_type": "evidence",
+            "source_record_id": photo["id"],
+            "selected": True,
+        }
+        for photo in item["photos"]
+    )
     for index in range(3):
         report = api.call(
             "POST",
@@ -55,6 +63,14 @@ def main() -> None:
             },
         )
         path = prefix + "/reports/" + report["id"]
+        if index == 0:
+            api.call("POST", path + ":generate")
+            detail = api.call("GET", path)
+            api.call(
+                "POST",
+                path + ":issue",
+                {"expected_snapshot_id": detail["snapshot_id"]},
+            )
         if index == 1:
             api.call("POST", path + ":discard", {})
         if index == 2:
