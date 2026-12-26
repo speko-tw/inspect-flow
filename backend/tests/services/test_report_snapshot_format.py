@@ -70,7 +70,8 @@ def _expected_world(session, operator) -> tuple[dict, dict[str, str]]:
         source_point_id=unselected_point.source_point_id,
         snapshot_revision=1,
         outcome="PASS",
-        recorded_by_snapshot={"name_zh": operator.name_zh},
+        filled_by_snapshot={"name_zh": operator.name_zh},
+        judged_by_snapshot={"name_zh": operator.name_zh},
         **audit,
     )
     session.add(unselected_result)

@@ -1079,3 +1079,43 @@ it('檔案與表單不占主要操作列，保留原下載入口', () => {
   )
   expect(files.getByRole('button', { name: '修改報告表單' })).toBeVisible()
 })
+
+it('內建管理員在核發操作位置看見本人帳號提示', () => {
+  show({
+    ...detail,
+    can_issue: false,
+    can_revise: true,
+    issue_requires_named_account: true,
+  })
+  const note = screen.getByText('請用你本人的帳號核發')
+  expect(note.closest('[aria-label="報告主要操作"]')).not.toBeNull()
+  expect(screen.queryByRole('button', { name: '核發報告' })).toBeNull()
+  expect(screen.queryByText(/核發或出新版請找專案經理/)).toBeNull()
+})
+it('內建管理員仍可依一般權限出新版', () => {
+  show({
+    ...detail,
+    status: 'ISSUED',
+    can_issue: false,
+    can_revise: true,
+    issue_requires_named_account: true,
+  })
+  fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+  expect(screen.getByRole('group', { name: '建立新版草稿' })).toBeVisible()
+})
+it('核發被具名規則拒絕時顯示後端白話說明', async () => {
+  const message =
+    '請用你本人的帳號操作；需要系統管理員權限請建立具名管理員帳號'
+  vi.mocked(api.issueReport).mockRejectedValue(
+    new HttpError(403, 'report.builtin_admin_not_allowed', [message]),
+  )
+  show()
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
+  expect(await screen.findByText(message)).toBeVisible()
+  expect(screen.queryByText('你沒有權限執行這項操作。')).toBeNull()
+})
+it('出新版依後端獨立權限旗標，明確拒絕時不提供入口', () => {
+  show({ ...detail, status: 'ISSUED', can_revise: false })
+  expect(screen.queryByRole('button', { name: '更正這份報告' })).toBeNull()
+})

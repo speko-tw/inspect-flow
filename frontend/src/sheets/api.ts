@@ -486,6 +486,11 @@ export const checklistsApi = {
 
 // ---- 概況、統計、現場與管理台 ----
 
+/** 結案前的影響計數；沿用既有生命週期讀取端點。 */
+export const lifecycleApi = {
+  get: (pid: string) => data('lifecycle.get', { path: { pid } }),
+}
+
 export const summaryApi = {
   get: (pid: string): Promise<WorkflowSummary> =>
     data('summary.get', { path: { pid } }),

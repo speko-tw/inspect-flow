@@ -1,3 +1,4 @@
+import { useProjectLifecycleState } from '../projectHome/ProjectSectionShell'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
@@ -119,6 +120,7 @@ function ResultsContent({
   navigationGuard,
   onDirtyChange,
 }: Props) {
+  const lifecycleState = useProjectLifecycleState()
   const [sheet, setSheet] = useState<ResultSheet | null>(null)
   const [photos, setPhotos] = useState<OfficePhoto[]>([])
   const [error, setError] = useState('')
@@ -199,7 +201,7 @@ function ResultsContent({
     !points.some((point) => point.result) &&
     !voided.length &&
     !history.failure
-  const writable = task.status === 'COMPLETED' && !task.plan.archived
+  const writable = task.status === 'COMPLETED' && lifecycleState === 'ACTIVE'
 
   function visible(point: Point, recheck: boolean): boolean {
     if (filter === 'all') return true

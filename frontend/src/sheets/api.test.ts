@@ -9,6 +9,7 @@ import {
   draftsApi,
   fieldApi,
   httpTransport,
+  lifecycleApi,
   overdueApi,
   resultsApi,
   setSheetsTransport,
@@ -77,7 +78,7 @@ function argsFor(id: EndpointId): Record<string, unknown> {
   return args
 }
 
-describe('HTTP 傳輸：53 個操作逐一對上端點表與共用範例', () => {
+describe('HTTP 傳輸：54 個操作逐一對上端點表與共用範例', () => {
   it.each(ids)('%s', async (id) => {
     const spec = endpoints[id]
     const responseFixture = spec.response
@@ -335,6 +336,7 @@ describe('具名函式涵蓋全部端點', () => {
       checklistsApi.sheets(SAMPLE, SAMPLE),
       checklistsApi.applyTemplate(SAMPLE, { template_id: SAMPLE }),
       checklistsApi.templates(SAMPLE),
+      lifecycleApi.get(SAMPLE),
       summaryApi.get(SAMPLE),
       summaryApi.intakeQuantities(SAMPLE),
       fieldApi.list(),

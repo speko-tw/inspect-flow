@@ -616,6 +616,18 @@ def reactivate_user(
         remove_project_member,
     )
 
+    selected_tasks = set(task_ids)
+    cleared_tasks = available_tasks - selected_tasks
+    # 報告收尾先持單共享鎖再鎖專案；帳號恢復也必須單在前，避免反向等待。
+    # 專案內部仍維持專案→成員的經理保護順序，兩組既有規則皆不變。
+    from app.services.lock_rows import lock_rows
+
+    for task in lock_rows(session, InspectionTask, cleared_tasks):
+        # 鎖內重驗指派，避免覆蓋停用期間已被改派的單（DOM-R67）。
+        if task.assignee_id == user.id:
+            task.assignee_id = None
+            task.updated_by = actor.id
+
     selected_projects = set(project_ids)
     removed_projects = available_projects - selected_projects
     # 要還原的專案裡，原本是經理的也要在專案鎖內重判是否已有其他經理
@@ -658,20 +670,6 @@ def reactivate_user(
         )
         if member is not None and demote_restored_manager(session, member):
             demoted_projects.add(project_id)
-
-    selected_tasks = set(task_ids)
-    cleared_tasks = available_tasks - selected_tasks
-    # 鎖列後重驗建議指派仍是此人才清空，避免覆蓋預覽之後被改派的
-    # 任務（DOM-R67：已被改派的不還原）。
-    for task_id in sorted(cleared_tasks, key=str):
-        task = session.scalar(
-            select(InspectionTask)
-            .where(InspectionTask.id == task_id)
-            .with_for_update()
-        )
-        if task is not None and task.assignee_id == user.id:
-            task.assignee_id = None
-            task.updated_by = actor.id
 
     # 不經 set_is_active：它拒絕直接啟用（DOM-R67 要求帶恢復選項），
     # 也會另寫一筆事件；這裡改寫一筆含恢復內容的 user.active_changed。

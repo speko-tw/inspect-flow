@@ -14,12 +14,12 @@ from app.db.clock import utc_now
 from app.models import (
     AuditLog,
     Company,
+    DeficiencyFollowUp,
     Evidence,
-    InspectionPlan,
     InspectionResult,
     InspectionTask,
     ProjectMember,
-    ResultFollowUp,
+    ResultDeficiency,
     TaskInspectionItem,
     TaskRequirementSnapshot,
     TaskSnapshotPoint,
@@ -62,14 +62,54 @@ def _completed_defects(
     assert uploaded.status_code == 201, uploaded.text
     completed = _complete(world)
     assert completed.status_code == 200, completed.text
+    world["deficiency_ids"] = {
+        row.source_point_id: row.id
+        for row in db_session.scalars(
+            select(ResultDeficiency).where(
+                ResultDeficiency.task_id == UUID(world["task_id"])
+            )
+        )
+    }
     return UUID(world["task_id"]), uploaded.json()["id"]
 
 
 def _url(world, point_id, suffix="follow-ups"):
+    if point_id not in world.get("deficiency_ids", {}):
+        response = world["admin"].get(_deficiencies_url(world))
+        assert response.status_code == 200, response.text
+        world.setdefault("deficiency_ids", {}).update(
+            {
+                UUID(row["point_id"]): UUID(row["id"])
+                for row in response.json()["items"]
+            }
+        )
+    deficiency_id = world.get("deficiency_ids", {}).get(point_id, point_id)
     return (
-        f"/api/v1/inspection-tasks/{world['task_id']}/results/"
-        f"{point_id}/{suffix}"
+        f"/api/v1/inspection-tasks/{world['task_id']}/deficiencies/"
+        f"{deficiency_id}/{suffix}"
     )
+
+
+def _deficiencies_url(world):
+    return f"/api/v1/inspection-tasks/{world['task_id']}/deficiencies"
+
+
+def _history_items(response, point_id):
+    """由真實缺失集合取該點的改善列，不偽造HTTP狀態或回應。"""
+    return [
+        record
+        for deficiency in response.json()["items"]
+        if deficiency["point_id"] == str(point_id)
+        for record in deficiency["follow_ups"]
+    ]
+
+
+def _photo_metadata(world, photo_id):
+    response = world["admin"].get(
+        f"/api/v1/inspection-tasks/{world['task_id']}/photos/{photo_id}"
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
 
 
 @pytest.mark.parametrize(
@@ -100,8 +140,9 @@ def test_follow_up_history_preserves_photo_capture_time(
     photo_id = uploaded.json()["id"]
     saved = world["admin"].post(
         _url(world, point_id),
+        headers={"Idempotency-Key": str(uuid4())},
         json={
-            "outcome": "IMPROVED",
+            "state": "IMPROVED",
             "note": "示範改善完成",
             "photo_ids": [photo_id],
         },
@@ -112,9 +153,11 @@ def test_follow_up_history_preserves_photo_capture_time(
     assert photo.captured_at == (
         datetime.fromisoformat(captured_at) if captured_at else None
     )
-    history = world["admin"].get(_url(world, point_id))
+    history = world["admin"].get(_deficiencies_url(world))
     assert history.status_code == 200, history.text
-    history_photo = history.json()["items"][0]["photos"][0]
+    history_photo_id = _history_items(history, point_id)[0]["photos"][0]
+    assert history_photo_id == photo_id
+    history_photo = _photo_metadata(world, photo_id)
     assert history_photo["id"] == photo_id
     assert history_photo["captured_at"] == expected
     assert history_photo["uploaded_at"] is not None
@@ -130,10 +173,11 @@ def test_follow_up_history_and_latest_state_are_append_only(
     point_id = world["points"][0].source_point_id
     url = _url(world, point_id)
 
+    photo = None
     for outcome, note in [
-        ("NOT_IMPROVED", "仍待處理"),
+        ("IMPROVING", "仍待處理"),
         ("IMPROVED", "已完成"),
-        ("NOT_IMPROVED", "仍需追蹤"),
+        ("IMPROVING", "仍需追蹤"),
     ]:
         photo_ids = []
         if outcome == "IMPROVED":
@@ -151,7 +195,8 @@ def test_follow_up_history_and_latest_state_are_append_only(
             photo_ids = [photo.json()["id"]]
         saved = world["admin"].post(
             url,
-            json={"outcome": outcome, "note": note, "photo_ids": photo_ids},
+            headers={"Idempotency-Key": str(uuid4())},
+            json={"state": outcome, "note": note, "photo_ids": photo_ids},
         )
         assert saved.status_code == 201, saved.text
         if outcome == "IMPROVED":
@@ -171,14 +216,16 @@ def test_follow_up_history_and_latest_state_are_append_only(
             assert points[0]["result"]["follow_up"]["status"] == "IMPROVED"
             assert points[0]["result"]["follow_up"]["count"] == 2
 
-    history = world["admin"].get(url)
+    history = world["admin"].get(_deficiencies_url(world))
     assert history.status_code == 200, history.text
-    history_photo = history.json()["items"][1]["photos"][0]
+    history_photo_id = _history_items(history, point_id)[1]["photos"][0]
+    history_photo = _photo_metadata(world, history_photo_id)
+    assert photo is not None
     assert history_photo["image_version"] == photo.json()["image_version"]
-    assert [row["outcome"] for row in history.json()["items"]] == [
-        "NOT_IMPROVED",
+    assert [row["state"] for row in _history_items(history, point_id)] == [
+        "IMPROVING",
         "IMPROVED",
-        "NOT_IMPROVED",
+        "IMPROVING",
     ]
     result = db_session.scalar(
         select(InspectionResult).where(
@@ -188,7 +235,9 @@ def test_follow_up_history_and_latest_state_are_append_only(
     assert result is not None
     saved_rows = list(
         db_session.scalars(
-            select(ResultFollowUp).where(ResultFollowUp.result_id == result.id)
+            select(DeficiencyFollowUp)
+            .join(ResultDeficiency)
+            .where(ResultDeficiency.result_id == result.id)
         )
     )
     assert len(saved_rows) == 3
@@ -203,7 +252,7 @@ def test_follow_up_history_and_latest_state_are_append_only(
     )
     assert len(events) == 3
     assert all(
-        {"project_id", "task_id", "point_id", "outcome", "note"}
+        {"project_id", "task_id", "point_id", "deficiency_id", "state", "note"}
         <= set(event.after)
         for event in events
     )
@@ -228,15 +277,16 @@ def test_office_user_can_register_and_read_follow_up(
 
     saved = world["reader"].post(
         _url(world, point_id),
-        json={"outcome": "NOT_IMPROVED", "note": "持續追蹤"},
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"state": "IMPROVING", "note": "持續追蹤"},
     )
     assert saved.status_code == 201, saved.text
-    history = world["reader"].get(_url(world, point_id))
+    history = world["reader"].get(_deficiencies_url(world))
     assert history.status_code == 200, history.text
-    assert history.json()["items"][0]["outcome"] == "NOT_IMPROVED"
-    follow_up = db_session.scalar(select(ResultFollowUp))
+    assert _history_items(history, point_id)[0]["state"] == "IMPROVING"
+    follow_up = db_session.scalar(select(DeficiencyFollowUp))
     assert follow_up is not None
-    snapshot = history.json()["items"][0]["created_by"]
+    snapshot = _history_items(history, point_id)[0]["created_by"]
     reader = db_session.get(User, follow_up.created_by)
     assert reader is not None
     company = (
@@ -253,11 +303,13 @@ def test_office_user_can_register_and_read_follow_up(
     reader.name_zh = "已修改姓名"
     reader.department = "已修改單位"
     db_session.commit()
-    history_after_profile_change = world["reader"].get(_url(world, point_id))
-    assert history_after_profile_change.status_code == 200
-    assert history_after_profile_change.json()["items"][0]["created_by"] == (
-        snapshot
+    history_after_profile_change = world["reader"].get(
+        _deficiencies_url(world)
     )
+    assert history_after_profile_change.status_code == 200
+    assert _history_items(history_after_profile_change, point_id)[0][
+        "created_by"
+    ] == (snapshot)
     results = world["reader"].get(
         f"/api/v1/inspection-tasks/{task_id}/results"
     )
@@ -268,7 +320,7 @@ def test_office_user_can_register_and_read_follow_up(
         for point in item["points"]
         if point["point_id"] == str(point_id)
     ]
-    assert points[0]["result"]["follow_up"]["status"] == "NOT_IMPROVED"
+    assert points[0]["result"]["follow_up"]["status"] == "IMPROVING"
     assert points[0]["result"]["follow_up"]["count"] == 1
 
 
@@ -282,52 +334,50 @@ def test_follow_up_invalid_targets_required_photo_and_authorization(
 
     missing_photo = world["admin"].post(
         url,
-        json={"outcome": "IMPROVED", "note": "完成", "photo_ids": []},
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"state": "IMPROVED", "note": "完成", "photo_ids": []},
     )
     assert missing_photo.status_code == 422
     assert missing_photo.json()["error"]["code"] == (
-        "inspection_result.follow_up_invalid"
+        "deficiency.photo_required"
     )
-    missing_paths = {
-        field["path"] for field in missing_photo.json()["error"]["fields"]
-    }
-    assert missing_paths == {"/photo_ids"}
     blank_note = world["admin"].post(
         url,
-        json={"outcome": "NOT_IMPROVED", "note": "  ", "photo_ids": []},
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"state": "IMPROVING", "note": "  ", "photo_ids": []},
     )
     assert blank_note.status_code == 422
-    assert blank_note.json()["error"]["code"] == (
-        "inspection_result.follow_up_invalid"
-    )
+    assert blank_note.json()["error"]["code"] == ("request.validation_failed")
     assert "/note" in {
         field["path"] for field in blank_note.json()["error"]["fields"]
     }
 
     unknown_target = world["admin"].post(
         _url(world, uuid4()),
-        json={"outcome": "NOT_IMPROVED", "note": "追蹤", "photo_ids": []},
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"state": "IMPROVING", "note": "追蹤", "photo_ids": []},
     )
-    assert unknown_target.status_code == 422
-    assert unknown_target.json()["error"]["code"] == (
-        "inspection_result.follow_up_target_invalid"
-    )
+    assert unknown_target.status_code == 404
+    assert unknown_target.json()["error"]["code"] == ("resource.not_found")
 
     reader_denied = world["reader"].post(
         url,
-        json={"outcome": "NOT_IMPROVED", "note": "追蹤", "photo_ids": []},
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"state": "IMPROVING", "note": "追蹤", "photo_ids": []},
     )
     assert reader_denied.status_code == 403
     # 專案查核人員可填複查結果，但「登記已改善」限專案工程師以上
     # （負責人裁定 10）。
     inspect_improved = world["field"].post(
         url,
-        json={"outcome": "IMPROVED", "note": "完成", "photo_ids": []},
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"state": "IMPROVED", "note": "完成", "photo_ids": []},
     )
     assert inspect_improved.status_code == 403
     plain_denied = world["plain"].post(
         url,
-        json={"outcome": "NOT_IMPROVED", "note": "追蹤", "photo_ids": []},
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"state": "IMPROVING", "note": "追蹤", "photo_ids": []},
     )
     assert plain_denied.status_code == 403
 
@@ -336,7 +386,7 @@ def test_follow_up_invalid_targets_required_photo_and_authorization(
         row.event_type == "inspection_result.follow_up_registered"
         for row in audit_rows
     )
-    assert db_session.scalar(select(ResultFollowUp)) is None
+    assert db_session.scalar(select(DeficiencyFollowUp)) is None
 
 
 def test_follow_up_rejects_photo_uploaded_for_another_result(
@@ -358,20 +408,19 @@ def test_follow_up_rejects_photo_uploaded_for_another_result(
     assert uploaded.status_code == 201, uploaded.text
     rejected = world["admin"].post(
         _url(world, point_one.source_point_id),
+        headers={"Idempotency-Key": str(uuid4())},
         json={
-            "outcome": "IMPROVED",
+            "state": "IMPROVED",
             "note": "完成",
             "photo_ids": [uploaded.json()["id"]],
         },
     )
     assert rejected.status_code == 422
-    assert rejected.json()["error"]["code"] == (
-        "inspection_result.follow_up_invalid"
-    )
+    assert rejected.json()["error"]["code"] == ("request.validation_failed")
     assert rejected.json()["error"]["fields"] == [
         {"path": "/photo_ids", "code": "field.invalid"}
     ]
-    assert db_session.scalar(select(ResultFollowUp)) is None
+    assert db_session.scalar(select(DeficiencyFollowUp)) is None
 
 
 @pytest.mark.parametrize("target_outcome", ["PASS", "NA", "VOIDED"])
@@ -399,12 +448,11 @@ def test_follow_up_photo_and_registration_reject_invalid_targets(
 
     register = world["admin"].post(
         _url(world, point_id),
-        json={"outcome": "NOT_IMPROVED", "note": "追蹤"},
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"state": "IMPROVING", "note": "追蹤"},
     )
-    assert register.status_code == 422
-    assert register.json()["error"]["code"] == (
-        "inspection_result.follow_up_target_invalid"
-    )
+    assert register.status_code == 404
+    assert register.json()["error"]["code"] == "resource.not_found"
 
     image = _jpeg()
     upload = world["admin"].post(
@@ -420,7 +468,7 @@ def test_follow_up_photo_and_registration_reject_invalid_targets(
     assert upload.json()["error"]["code"] == (
         "inspection_result.follow_up_target_invalid"
     )
-    assert db_session.scalar(select(ResultFollowUp)) is None
+    assert db_session.scalar(select(DeficiencyFollowUp)) is None
 
 
 def test_follow_up_rejects_unknown_and_other_task_photos(
@@ -430,9 +478,7 @@ def test_follow_up_rejects_unknown_and_other_task_photos(
     task_id, _ = _completed_defects(world, db_session, monkeypatch, tmp_path)
     point_id = world["points"][0].source_point_id
 
-    other_plan_id, other_task_id = _dispatched_field_task(
-        world, "另一個照片任務"
-    )
+    _, other_task_id = _dispatched_field_task(world, "另一個照片任務")
     started = world["field"].post(
         f"/api/v1/inspection-tasks/{other_task_id}:start"
     )
@@ -459,7 +505,6 @@ def test_follow_up_rejects_unknown_and_other_task_photos(
     other_world = dict(world)
     other_world.update(
         task_id=other_task_id,
-        plan_id=other_plan_id,
         task_item=other_item,
         points=other_points,
     )
@@ -487,22 +532,23 @@ def test_follow_up_rejects_unknown_and_other_task_photos(
     for photo_id in invalid_photo_ids:
         rejected = world["admin"].post(
             _url(world, point_id),
+            headers={"Idempotency-Key": str(uuid4())},
             json={
-                "outcome": "IMPROVED",
+                "state": "IMPROVED",
                 "note": "完成",
                 "photo_ids": [str(photo_id)],
             },
         )
         assert rejected.status_code == 422
         assert rejected.json()["error"]["code"] == (
-            "inspection_result.follow_up_invalid"
+            "request.validation_failed"
         )
         assert rejected.json()["error"]["fields"] == [
             {"path": "/photo_ids", "code": "field.invalid"}
         ]
 
     assert db_session.get(InspectionTask, task_id).status == "COMPLETED"
-    assert db_session.scalar(select(ResultFollowUp)) is None
+    assert db_session.scalar(select(DeficiencyFollowUp)) is None
 
 
 @pytest.mark.parametrize("state", ["IN_PROGRESS", "CANCELLED", "ARCHIVED"])
@@ -510,15 +556,12 @@ def test_follow_up_requires_completed_unarchived_task(
     db_session, make_client, monkeypatch, tmp_path, state
 ):
     world = _result_world(db_session, make_client)
-    if state == "ARCHIVED":
-        task_id, _ = _completed_defects(
-            world, db_session, monkeypatch, tmp_path
-        )
-    else:
-        task_id = UUID(world["task_id"])
+    task_id, _ = _completed_defects(world, db_session, monkeypatch, tmp_path)
     task = db_session.get(InspectionTask, task_id)
-    plan = db_session.get(InspectionPlan, UUID(world["plan_id"]))
-    assert task is not None and plan is not None
+    assert task is not None
+    if state in {"IN_PROGRESS", "CANCELLED"}:
+        task.status = "IN_PROGRESS"
+        db_session.commit()
     replay_key = uuid4()
     replay_image = _jpeg()
     first_upload = None
@@ -537,7 +580,7 @@ def test_follow_up_requires_completed_unarchived_task(
             files={"file": ("follow-up.jpg", replay_image, "image/jpeg")},
         )
         assert first_upload.status_code == 201, first_upload.text
-        plan.is_archived = True
+        world["project"].lifecycle_state = "ARCHIVED"
         db_session.commit()
     elif state == "CANCELLED":
         cancelled = world["admin"].post(
@@ -548,16 +591,17 @@ def test_follow_up_requires_completed_unarchived_task(
 
     response = world["admin"].post(
         _url(world, world["points"][0].source_point_id),
-        json={"outcome": "NOT_IMPROVED", "note": "追蹤", "photo_ids": []},
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"state": "IMPROVING", "note": "追蹤", "photo_ids": []},
     )
     assert response.status_code == 409
     expected = (
-        "inspection_plan.archived"
+        "project.archived"
         if state == "ARCHIVED"
         else "inspection_result.task_locked"
     )
     assert response.json()["error"]["code"] == expected, response.text
-    assert db_session.scalar(select(ResultFollowUp)) is None
+    assert db_session.scalar(select(DeficiencyFollowUp)) is None
 
     image = replay_image if state == "ARCHIVED" else _jpeg()
     upload = world["admin"].post(
@@ -569,13 +613,10 @@ def test_follow_up_requires_completed_unarchived_task(
         },
         files={"file": ("follow-up.jpg", image, "image/jpeg")},
     )
+    assert upload.status_code == 409
+    assert upload.json()["error"]["code"] == expected, upload.text
     if state == "ARCHIVED":
         assert first_upload is not None
-        assert upload.status_code == 200, upload.text
-        assert upload.json()["id"] == first_upload.json()["id"]
-    else:
-        assert upload.status_code == 409
-        assert upload.json()["error"]["code"] == expected, upload.text
     assert (
         db_session.scalar(
             select(Evidence).where(Evidence.follow_up_id.is_not(None))
@@ -593,7 +634,7 @@ def test_follow_up_upload_rechecks_revoked_permission_after_wait(
     tmp_path,
     wait_stage,
 ):
-    import app.api.v1.result_follow_ups as follow_up_api
+    import app.api.v1.evidence_follow_up as follow_up_api
 
     world = _result_world(db_session, make_client)
     set_member_role(
@@ -693,8 +734,9 @@ def test_standard_change_preserves_follow_up_and_its_photo(
     assert photo.status_code == 201, photo.text
     saved = world["admin"].post(
         _url(world, point_id),
+        headers={"Idempotency-Key": str(uuid4())},
         json={
-            "outcome": "IMPROVED",
+            "state": "IMPROVED",
             "note": "已改善",
             "photo_ids": [photo.json()["id"]],
         },
@@ -708,36 +750,26 @@ def test_standard_change_preserves_follow_up_and_its_photo(
             InspectionResult.source_point_id == point_id
         )
     )
-    assert result is not None and result.voided_at is not None
+    assert result is not None and result.voided_at is None
     follow_up = db_session.scalar(
-        select(ResultFollowUp).where(ResultFollowUp.result_id == result.id)
+        select(DeficiencyFollowUp)
+        .join(ResultDeficiency)
+        .where(ResultDeficiency.result_id == result.id)
     )
     assert follow_up is not None
     stored_photo = db_session.get(Evidence, UUID(photo.json()["id"]))
     assert stored_photo is not None
     assert stored_photo.follow_up_id == follow_up.id
-    assert stored_photo.deleted_at is None
-    old_history_url = f"{_url(world, point_id)}?result_id={result.id}"
-    old_history = world["admin"].get(old_history_url)
-    assert old_history.status_code == 200, old_history.text
-    assert [row["note"] for row in old_history.json()["items"]] == ["已改善"]
-
-    answered_again = _put(
-        world,
-        {"outcome": "FAIL", "severity": "MINOR", "comment": "複查"},
-        point_id=point_id,
+    assert stored_photo.deleted_at is None and stored_photo.voided_at is None
+    assert (
+        db_session.get(InspectionTask, UUID(world["task_id"])).status
+        == "COMPLETED"
     )
-    assert answered_again.status_code == 201, answered_again.text
-    new_result = db_session.scalar(
-        select(InspectionResult).where(
-            InspectionResult.source_point_id == point_id,
-            InspectionResult.voided_at.is_(None),
-        )
-    )
-    assert new_result is not None and new_result.id != result.id
-    old_history = world["admin"].get(old_history_url)
-    assert old_history.status_code == 200, old_history.text
-    assert [row["note"] for row in old_history.json()["items"]] == ["已改善"]
+    history = world["admin"].get(_deficiencies_url(world))
+    assert history.status_code == 200, history.text
+    assert [row["note"] for row in _history_items(history, point_id)] == [
+        "已改善"
+    ]
 
 
 def test_follow_up_and_audit_event_roll_back_together(
@@ -750,19 +782,20 @@ def test_follow_up_and_audit_event_roll_back_together(
         raise RuntimeError("audit insert failed")
 
     monkeypatch.setattr(
-        "app.services.result_follow_ups.record_audit_event", fail_audit
+        "app.services.result_deficiency_core.record_audit_event", fail_audit
     )
     with pytest.raises(RuntimeError, match="audit insert failed"):
         world["admin"].post(
             _url(world, world["points"][0].source_point_id),
+            headers={"Idempotency-Key": str(uuid4())},
             json={
-                "outcome": "NOT_IMPROVED",
+                "state": "IMPROVING",
                 "note": "追蹤",
                 "photo_ids": [],
             },
         )
     db_session.rollback()
-    assert db_session.scalar(select(ResultFollowUp)) is None
+    assert db_session.scalar(select(DeficiencyFollowUp)) is None
 
 
 def test_improved_count_list_queries_do_not_grow_with_task_page(
@@ -770,14 +803,7 @@ def test_improved_count_list_queries_do_not_grow_with_task_page(
 ):
     world = _result_world(db_session, make_client)
     for index in range(4):
-        created = world["admin"].post(
-            f"/api/v1/inspection-plans/{world['plan_id']}/tasks",
-            json={
-                "name": f"查詢計數任務 {index}",
-                "item_ids": [str(world["item"].id)],
-            },
-        )
-        assert created.status_code == 201, created.text
+        _dispatched_field_task(world, f"查詢計數任務 {index}")
     task_id, _ = _completed_defects(world, db_session, monkeypatch, tmp_path)
     point_id = world["points"][0].source_point_id
     image = _jpeg()
@@ -793,8 +819,9 @@ def test_improved_count_list_queries_do_not_grow_with_task_page(
     assert photo.status_code == 201, photo.text
     saved = world["admin"].post(
         _url(world, point_id),
+        headers={"Idempotency-Key": str(uuid4())},
         json={
-            "outcome": "IMPROVED",
+            "state": "IMPROVED",
             "note": "已改善",
             "photo_ids": [photo.json()["id"]],
         },
@@ -830,8 +857,9 @@ def test_all_defects_improved_remain_defects_and_project_three(
         assert photo.status_code == 201, photo.text
         registered = world["admin"].post(
             _url(world, point.source_point_id),
+            headers={"Idempotency-Key": str(uuid4())},
             json={
-                "outcome": "IMPROVED",
+                "state": "IMPROVED",
                 "note": "已改善",
                 "photo_ids": [photo.json()["id"]],
             },
@@ -843,10 +871,12 @@ def test_all_defects_improved_remain_defects_and_project_three(
     assert detail.json()["has_defects"] is True
     assert detail.json()["defect_count"] == 3
     assert detail.json()["improved_count"] == 3
-    plan = world["admin"].get(f"/api/v1/inspection-plans/{world['plan_id']}")
-    assert plan.status_code == 200, plan.text
+    page = world["admin"].get(
+        f"/api/v1/projects/{world['project'].id}/inspection-tasks"
+    )
+    assert page.status_code == 200, page.text
     task_rows = [
-        row for row in plan.json()["tasks"] if row["id"] == str(task_id)
+        row for row in page.json()["items"] if row["id"] == str(task_id)
     ]
     assert task_rows[0]["improved_count"] == 3
 
@@ -915,13 +945,15 @@ def test_inspector_can_add_photos_and_recheck_but_not_register_improved(
     assert photo.status_code == 201, photo.text
     recheck = world["field"].post(
         _url(world, point_id),
-        json={"outcome": "NOT_IMPROVED", "note": "仍需追蹤", "photo_ids": []},
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"state": "IMPROVING", "note": "仍需追蹤", "photo_ids": []},
     )
     assert recheck.status_code == 201, recheck.text
     improved = world["field"].post(
         _url(world, point_id),
+        headers={"Idempotency-Key": str(uuid4())},
         json={
-            "outcome": "IMPROVED",
+            "state": "IMPROVED",
             "note": "完成",
             "photo_ids": [photo.json()["id"]],
         },
@@ -935,10 +967,105 @@ def test_inspector_can_add_photos_and_recheck_but_not_register_improved(
     )
     ok = world["field"].post(
         _url(world, point_id),
+        headers={"Idempotency-Key": str(uuid4())},
         json={
-            "outcome": "IMPROVED",
+            "state": "IMPROVED",
             "note": "完成",
             "photo_ids": [photo.json()["id"]],
         },
     )
     assert ok.status_code == 201, ok.text
+
+
+def test_legacy_result_follow_up_routes_are_removed(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    """改善只以缺失為入口，舊逐點側門不能繼續讀取或寫入。"""
+    world = _result_world(db_session, make_client)
+    _completed_defects(world, db_session, monkeypatch, tmp_path)
+    point = world["points"][0].source_point_id
+    url = (
+        f"/api/v1/inspection-tasks/{world['task_id']}/results/"
+        f"{point}/follow-ups"
+    )
+    assert world["admin"].get(url).status_code == 404
+    assert (
+        world["admin"]
+        .post(
+            url,
+            headers={"Idempotency-Key": str(uuid4())},
+            json={"state": "IMPROVING", "note": "DEMO"},
+        )
+        .status_code
+        == 404
+    )
+
+
+def test_deficiency_registration_is_idempotent_and_rejects_conflicts(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    """同缺失同鍵原樣回放，不同內容不能覆蓋既有改善或重複稽核。"""
+    world = _result_world(db_session, make_client)
+    _completed_defects(world, db_session, monkeypatch, tmp_path)
+    url = _url(world, world["points"][0].source_point_id)
+    headers = {"Idempotency-Key": str(uuid4())}
+    body = {"state": "IMPROVING", "method": "RETEST", "note": "DEMO"}
+    first = world["admin"].post(url, headers=headers, json=body)
+    assert first.status_code == 201, first.text
+    replay = world["admin"].post(url, headers=headers, json=body)
+    assert replay.status_code == 200, replay.text
+    assert replay.headers["Idempotent-Replay"] == "true"
+    assert replay.json() == first.json()
+    conflict = world["admin"].post(
+        url, headers=headers, json={**body, "note": "其他內容"}
+    )
+    assert conflict.status_code == 409, conflict.text
+    assert (
+        conflict.json()["error"]["code"] == "deficiency.idempotency_conflict"
+    )
+    assert len(db_session.scalars(select(DeficiencyFollowUp)).all()) == 1
+    assert (
+        len(
+            db_session.scalars(
+                select(AuditLog).where(
+                    AuditLog.event_type
+                    == "inspection_result.follow_up_registered"
+                )
+            ).all()
+        )
+        == 1
+    )
+
+
+@pytest.mark.parametrize("reader", ["reader", "field"])
+@pytest.mark.parametrize("voided", [False, True])
+def test_deficiency_history_http_respects_actual_role(
+    db_session, make_client, monkeypatch, tmp_path, reader, voided
+):
+    """A1 四格：查閱人員不能從缺失改善側門取得失效結果。"""
+    world = _result_world(db_session, make_client)
+    task_id, _ = _completed_defects(world, db_session, monkeypatch, tmp_path)
+    point_id = world["points"][0].source_point_id
+    saved = world["admin"].post(
+        _url(world, point_id),
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"state": "IMPROVING", "note": "DEMO 歷史"},
+    )
+    assert saved.status_code == 201, saved.text
+    if voided:
+        result = db_session.scalar(
+            select(InspectionResult).where(
+                InspectionResult.task_id == task_id,
+                InspectionResult.source_point_id == point_id,
+            )
+        )
+        assert result is not None
+        result.voided_at = utc_now()
+        result.void_reason = "STANDARD_CHANGED"
+        db_session.commit()
+    response = world[reader].get(_deficiencies_url(world))
+    assert response.status_code == 200, response.text
+    records = _history_items(response, point_id)
+    assert bool(records) == (reader == "field" or not voided)
+    if records:
+        assert records[0]["note"] == "DEMO 歷史"

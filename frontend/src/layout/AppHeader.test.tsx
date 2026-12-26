@@ -158,6 +158,24 @@ describe('AppHeader 窄螢幕導覽（#500）', () => {
   })
 })
 
+it('方向鈕顯示後以縮小的導覽寬度捲入目前項目，不搶焦點', () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockReturnValue(200)
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100)
+  vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(700)
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(
+    function (this: HTMLElement) {
+      const arrow = this.parentElement?.querySelector<HTMLButtonElement>(
+        '[data-nav-scroll="end"]',
+      )
+      return arrow?.hidden === false ? 240 : 328
+    },
+  )
+  renderHeader(ADMIN, {}, '/projects')
+  const nav = screen.getByRole('navigation', { name: '管理功能' })
+  expect(nav.scrollLeft).toBe(300 - 240 + 8)
+  expect(document.body).toHaveFocus()
+})
+
 describe('AppHeader 導覽的「還有更多」提示（#500）', () => {
   // jsdom 不做版面：用假的尺寸模擬一條放不下的導覽列。
   function withLayout(scrollWidth: number, clientWidth: number) {
