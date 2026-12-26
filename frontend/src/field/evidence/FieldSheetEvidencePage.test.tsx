@@ -3,6 +3,7 @@ import { Link, MemoryRouter, Route, Routes, useParams } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as authApi from '../../auth/api'
 import { currentUserFixture } from '../../testing/contractFixtures'
+import { HttpError } from '../../http'
 import { fieldApi, setSheetsTransport } from '../../sheets'
 import { createMockSheets } from '../../sheets/mock'
 import TaskDetail from '../TaskDetail'
@@ -108,6 +109,7 @@ describe('現場查驗單照片路由', () => {
   it('讀取錯誤提供就地回饋', async () => {
     const mock = createMockSheets()
     restore = setSheetsTransport(mock.transport)
+    vi.spyOn(fieldApi, 'get').mockRejectedValue(new HttpError(404))
     render(
       <MemoryRouter initialEntries={['/sheets/missing/photos']}>
         <Routes>
@@ -120,7 +122,7 @@ describe('現場查驗單照片路由', () => {
     )
     expect(
       await screen.findByRole('heading', {
-        name: '找不到這張單，或你已無法查看。',
+        name: '找不到這張單',
       }),
     ).toBeVisible()
   })
@@ -203,11 +205,11 @@ describe('現場查驗單照片路由', () => {
     restore = setSheetsTransport(mock.transport)
     const sheet = (await fieldApi.list()).items[0]
     const get = fieldApi.get.bind(fieldApi)
-    let fail: (reason?: unknown) => void = () => {}
+    let fail: () => void = () => {}
     vi.spyOn(fieldApi, 'get').mockImplementation((id) =>
       id === 'sheet-b'
         ? new Promise((_, reject) => {
-            fail = reject
+            fail = () => reject(new HttpError(404))
           })
         : get(id),
     )
@@ -229,10 +231,10 @@ describe('現場查驗單照片路由', () => {
     expect(screen.queryByRole('heading', { name: sheet.name })).toBeNull()
     expect(screen.getByText('正在載入查驗單…')).toBeVisible()
     await waitFor(() => expect(fieldApi.get).toHaveBeenCalledWith('sheet-b'))
-    fail(new Error('not found'))
+    fail()
     expect(
       await screen.findByRole('heading', {
-        name: '找不到這張單，或你已無法查看。',
+        name: '找不到這張單',
       }),
     ).toBeVisible()
     expect(screen.queryByRole('button', { name: '更正這一項' })).toBeNull()
