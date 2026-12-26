@@ -8,6 +8,7 @@ import { ROUTES, routePath } from '../routes'
 import { fieldApi, resultsApi, sheetsApi, type FieldSheet } from '../sheets'
 import { ConfirmBox } from '../ui/ConfirmBox'
 import { Notice } from '../ui/Notice'
+import { SHEET_STATUS_BADGES } from '../ui/statusBadge'
 import { useCurrentUser } from '../auth/useCurrentUser'
 
 /** SHT-AC97：開始前重讀權威資料，避免改派或狀態變動後誤進填寫。 */
@@ -82,7 +83,9 @@ export default function StartAction({
       let metadata = await sheetsApi.get(task.id)
       if (!mounted.current) return
       if (latest.status === 'CANCELLED') {
-        stop(`這張單已作廢（原因：${latest.cancelled?.reason ?? '未提供'}）。`)
+        stop(
+          `${SHEET_STATUS_BADGES.VOIDED.label}（原因：${latest.cancelled?.reason ?? '未提供'}）。`,
+        )
         return
       }
       if (latest.status === 'COMPLETED') {
@@ -136,7 +139,7 @@ export default function StartAction({
           metadata = await sheetsApi.get(task.id)
           if (latest.status === 'CANCELLED') {
             stop(
-              `這張單已作廢（原因：${latest.cancelled?.reason ?? '未提供'}）。`,
+              `${SHEET_STATUS_BADGES.VOIDED.label}（原因：${latest.cancelled?.reason ?? '未提供'}）。`,
             )
             return
           }

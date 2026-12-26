@@ -1,7 +1,12 @@
 import { beforeEach, expect, it } from 'vitest'
 import { answerFrom } from './answer'
 import { point } from './testFixtures'
-import { recoverEdits, rememberEdits } from './recovery'
+import {
+  recoverDraftBaseRevisions,
+  recoverEdits,
+  rememberDraftBaseRevisions,
+  rememberEdits,
+} from './recovery'
 
 beforeEach(() => sessionStorage.clear())
 it('同一分頁的不同帳號與查驗單不共用未存輸入', () => {
@@ -30,4 +35,11 @@ it('損毀的分頁備份不會使填寫頁無法開啟', () => {
     JSON.stringify({ 'point-1': { value: {}, generation: 'bad' } }),
   )
   expect(recoverEdits('sheet-1', 'person-1')).toEqual({})
+})
+it('草稿升格基準在頁面重建後仍保留，清空後不再殘留', () => {
+  const bases = { 'point-1': 4, 'point-2': null }
+  expect(rememberDraftBaseRevisions('sheet-1', 'person-1', bases)).toBe(true)
+  expect(recoverDraftBaseRevisions('sheet-1', 'person-1')).toEqual(bases)
+  expect(rememberDraftBaseRevisions('sheet-1', 'person-1', {})).toBe(true)
+  expect(recoverDraftBaseRevisions('sheet-1', 'person-1')).toEqual({})
 })

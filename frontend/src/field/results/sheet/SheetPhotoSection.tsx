@@ -8,6 +8,7 @@ import type { CaptureSource, FieldPhoto } from '../../evidence/types'
 import { HttpError } from '../../../http'
 import { withFieldDeadline } from '../../requestDeadline'
 import { fetchFieldPhotos, updatePhoto } from '../../evidence/evidenceApi'
+import { markCameraIntent } from '../../evidence/cameraIntent'
 import type { SheetAnswer } from './answer'
 import type { SheetFlow } from './useSheetFlow'
 
@@ -46,6 +47,7 @@ export function SheetPhotoSection({
 }) {
   function startCapture(source: CaptureSource) {
     flow.saveBeforeCapture()
+    if (source === 'camera') markCameraIntent(taskId, point.point_id)
     capture?.(
       { itemId: groupId!, pointIds: [point.point_id], overview: false },
       source,

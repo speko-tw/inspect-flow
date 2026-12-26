@@ -16,6 +16,10 @@ import {
 } from '../../../ui/navigation'
 import { CompletedSheetResults } from './CompletedSheetResults'
 import EvidenceSection from '../../evidence/EvidenceSection'
+import {
+  clearCameraIntent,
+  readCameraIntent,
+} from '../../evidence/cameraIntent'
 import type { CaptureTarget } from '../../evidence/CoverageList'
 import type { CaptureSource, FieldPhoto } from '../../evidence/types'
 import { useUploadCounts } from '../../uploadQueue/UploadQueueProvider'
@@ -62,6 +66,12 @@ function OwnedSheetResults({
   ownerId: string
 }) {
   const flow = useSheetFlow(taskId, ownerId)
+  const [cameraWasInterrupted] = useState(() =>
+    Boolean(readCameraIntent(taskId)),
+  )
+  useEffect(() => {
+    if (cameraWasInterrupted) clearCameraIntent(taskId)
+  }, [cameraWasInterrupted, taskId])
   if (!flow.sheet)
     return (
       <section className="sheet-flow">
@@ -89,16 +99,24 @@ function OwnedSheetResults({
   // 背景狀態更新不能卸載尚有新輸入的表單；原頁會停用寫入。
   if (flow.sheet.status === 'COMPLETED' && !flow.hasEdits())
     return <CompletedSheetResults sheet={flow.sheet} />
-  return <SheetWork taskId={taskId} flow={{ ...flow, sheet: flow.sheet }} />
+  return (
+    <SheetWork
+      taskId={taskId}
+      flow={{ ...flow, sheet: flow.sheet }}
+      cameraWasInterrupted={cameraWasInterrupted}
+    />
+  )
 }
 
 /** 同一張單換項目不卸載；不同單由外層 key 隔離輸入與過期回應。 */
 function SheetWork({
   taskId,
   flow,
+  cameraWasInterrupted,
 }: {
   taskId: string
   flow: SheetFlow & { sheet: NonNullable<SheetFlow['sheet']> }
+  cameraWasInterrupted: boolean
 }) {
   const {
     sheet,
@@ -128,6 +146,11 @@ function SheetWork({
   const value = point
     ? (edits[point.point_id]?.value ?? answerFrom(point))
     : null
+  const pointEdit = point ? edits[point.point_id] : undefined
+  const pointHasUnsavedChanges = Boolean(
+    pointEdit &&
+    JSON.stringify(pointEdit.value) !== JSON.stringify(pointEdit.baseline),
+  )
   // R60 允許半填草稿；回到該項時提示必填，不改變暫存條件。
   const localDraftErrors =
     point?.draft && value ? answerErrors(point, value, sheet) : {}
@@ -546,6 +569,11 @@ function SheetWork({
               : '離開填寫頁後會繼續上傳；請勿重新整理或關閉分頁。'}
           </Notice>
         )}
+        {cameraWasInterrupted && (
+          <Notice autoReveal={false} variant="warning">
+            剛才的照片沒有存到，請再拍一次。
+          </Notice>
+        )}
         {error && (
           <div
             role="alert"
@@ -589,6 +617,13 @@ function SheetWork({
                 </p>
               )}
               {point.instruction && <p>{point.instruction}</p>}
+              {pointHasUnsavedChanges ? (
+                <Notice variant="info" autoReveal={false}>
+                  這一項還沒存
+                </Notice>
+              ) : point.draft ? (
+                <Notice autoReveal={false}>已暫存</Notice>
+              ) : null}
               <SheetPhotoSection
                 point={point}
                 value={value}
@@ -643,7 +678,7 @@ function SheetWork({
                             })
                           }
                         >
-                          暫存，下一項
+                          下一項
                         </Button>
                       )}
                     </nav>

@@ -583,16 +583,9 @@ export default function SheetDetailPage({
             label:
               item.id === ''
                 ? `${item.label}（${sheet.progress.point_count}）`
-                : item.id === 'photos'
-                  ? // 各項目照片數加總；一張照片涵蓋多項時會重複算，等照片分頁
-                    // 接入真正的照片清單（T34）後改用不重複的張數。
-                    `${item.label}（${sheet.points.reduce(
-                      (n, p) => n + p.photo_count,
-                      0,
-                    )}）`
-                  : item.id === 'deficiencies'
-                    ? `${item.label}（${sheet.deficiency.total}）`
-                    : item.label,
+                : item.id === 'deficiencies'
+                  ? `${item.label}（${sheet.deficiency.total}）`
+                  : item.label,
           }))}
           value={tab}
           label="查驗單內容"

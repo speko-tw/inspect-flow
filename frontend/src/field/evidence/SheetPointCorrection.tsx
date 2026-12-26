@@ -37,6 +37,19 @@ export function SheetPointCorrection({
     setComparison(current.result)
     setRevision(current.result.revision)
     setRefreshRequired(false)
+    return current.result
+  }
+  function matchesCorrection(latest: NonNullable<SheetPoint['result']>) {
+    return (
+      latest.comment === (isNa ? naComment || null : text || null) &&
+      (!isNa || latest.na_reason === (text || null)) &&
+      result.measurements.every(
+        (measurement) =>
+          latest.measurements.find(
+            (item) => item.field_id === measurement.field_id,
+          )?.value === values[measurement.field_id],
+      )
+    )
   }
   const [text, setText] = useState(
     (isNa ? result.na_reason : result.comment) ?? '',
@@ -106,7 +119,11 @@ export function SheetPointCorrection({
     setError('')
     try {
       if (refreshRequired) {
-        await refreshRevision()
+        const latest = await refreshRevision()
+        if (matchesCorrection(latest)) {
+          onSaved()
+          return
+        }
         setError('已載入最新版本，你的輸入仍保留。請核對後再確認更正。')
         return
       }
@@ -138,7 +155,8 @@ export function SheetPointCorrection({
             '內容已變動，但最新版本讀取失敗。輸入仍保留，請再按確認更正以重讀。',
           )
         }
-      } else
+      } else {
+        if (cause instanceof SheetsTimeoutError) setRefreshRequired(true)
         setError(
           cause instanceof SheetsTimeoutError
             ? '還不確定有沒有存成功，請重新載入確認'
@@ -152,6 +170,7 @@ export function SheetPointCorrection({
                     ? '更正內容不符合規則，請檢查實測值、日期時間與原因；輸入仍保留。'
                     : '無法儲存更正，輸入仍保留；請確認連線後再試。',
         )
+      }
     } finally {
       setBusy(false)
     }

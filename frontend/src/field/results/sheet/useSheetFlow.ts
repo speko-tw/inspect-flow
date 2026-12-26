@@ -17,7 +17,14 @@ import { withFieldDeadline } from '../../requestDeadline'
 import { answerBody, answerErrors, answerFrom, resultBody } from './answer'
 import type { SheetAnswer } from './answer'
 
-import { recoverEdits, rememberEdits, type SheetEdits } from './recovery'
+import {
+  recoverDraftBaseRevisions,
+  recoverEdits,
+  rememberDraftBaseRevisions,
+  rememberEdits,
+  type DraftBaseRevisions,
+  type SheetEdits,
+} from './recovery'
 
 /** SHT-R60～R72：輸入獨立於快照；慢回應只確認它提交的那個輸入版本。 */
 export function useSheetFlow(id: string, ownerId: string) {
@@ -25,6 +32,9 @@ export function useSheetFlow(id: string, ownerId: string) {
   const [groups, setGroups] = useState<ResultGroup[]>([])
   const [edits, setEdits] = useState<SheetEdits>(() =>
     recoverEdits(id, ownerId),
+  )
+  const draftBaseRevisions = useRef<DraftBaseRevisions>(
+    recoverDraftBaseRevisions(id, ownerId),
   )
   const editsRef = useRef<SheetEdits>(edits)
   const sheetRef = useRef<FieldSheetDetail | null>(null)
@@ -39,6 +49,9 @@ export function useSheetFlow(id: string, ownerId: string) {
   const [notice, setNotice] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [conflict, setConflict] = useState(false)
+  const [draftConflictPointId, setDraftConflictPointId] = useState<
+    string | null
+  >(null)
   const [comparison, setComparison] = useState<FieldSheetDetail | null>(null)
   const [check, setCheck] = useState<CompletionCheck | null>(null)
 
@@ -105,9 +118,32 @@ export function useSheetFlow(id: string, ownerId: string) {
     return stored
   }
 
+  function rememberDraftBase(
+    pointId: string,
+    revision: number | null | 'unknown',
+  ) {
+    const next = { ...draftBaseRevisions.current, [pointId]: revision }
+    draftBaseRevisions.current = next
+    rememberDraftBaseRevisions(id, ownerId, next)
+  }
+
+  function clearDraftBase(pointId: string) {
+    const next = { ...draftBaseRevisions.current }
+    delete next[pointId]
+    draftBaseRevisions.current = next
+    rememberDraftBaseRevisions(id, ownerId, next)
+  }
+
   function update(pointId: string, value: SheetAnswer) {
     const point = sheet?.points.find((p) => p.point_id === pointId)
     if (!point) return
+    if (!Object.hasOwn(draftBaseRevisions.current, pointId)) {
+      const baseIsUnknown = Boolean(point.draft && point.result)
+      rememberDraftBase(
+        pointId,
+        baseIsUnknown ? 'unknown' : (point.result?.revision ?? null),
+      )
+    }
     const previous = editsRef.current[pointId]
     const next = {
       ...editsRef.current,
@@ -247,11 +283,27 @@ export function useSheetFlow(id: string, ownerId: string) {
     const point = current?.points.find((p) => p.point_id === pointId)
     if (!point || !current || conflict) return false
     const edit = editsRef.current[pointId]
-    if (
+    const versionMismatch = Boolean(
       edit &&
       (edit.resultRevision !== (point.result?.revision ?? null) ||
-        edit.draftVersion !== (point.draft?.version ?? null))
+        edit.draftVersion !== (point.draft?.version ?? null)),
+    )
+    if (
+      edit &&
+      versionMismatch &&
+      JSON.stringify(answerBody(edit.value)) ===
+        JSON.stringify(answerBody(answerFrom(point)))
     ) {
+      const next = { ...editsRef.current }
+      delete next[pointId]
+      replaceEdits(next)
+      if (point.result && !point.draft) clearDraftBase(pointId)
+      setConflict(false)
+      setError('')
+      setNotice('')
+      return true
+    }
+    if (edit && versionMismatch) {
       setConflict(true)
       setError('內容已被其他人修改。你的輸入仍保留，請先核對最新版本。')
       return false
@@ -261,18 +313,44 @@ export function useSheetFlow(id: string, ownerId: string) {
       !draftOnly &&
       point.draft &&
       Object.keys(answerErrors(point, answerFrom(point), current)).length === 0
+    const hasDraftBase = Object.hasOwn(draftBaseRevisions.current, pointId)
+    const draftBase = draftBaseRevisions.current[pointId]
+    if (
+      promoteDraft &&
+      ((point.result &&
+        (!hasDraftBase || draftBase !== point.result.revision)) ||
+        (!point.result && hasDraftBase && draftBase !== null))
+    ) {
+      setDraftConflictPointId(pointId)
+      return false
+    }
     if (!edit && !promoteDraft) return true
     const value = edit?.value ?? answerFrom(point)
     const body = answerBody(value)
     const touched = Boolean(
       body.outcome || body.comment || body.measurements?.length,
     )
-    // 刪光未判定輸入或回到原值時，只丟棄本機編輯，不改伺服器版本。
+    // 清空已有草稿時也要刪伺服器副本，否則下次載入會帶回舊文字。
     if (
       !promoteDraft &&
       (!touched ||
         JSON.stringify(body) === JSON.stringify(answerBody(edit!.baseline)))
     ) {
+      if (!touched && point.draft) {
+        await verifyOwner()
+        await draftsApi.remove(id, pointId)
+        const snapshot = sheetRef.current
+        if (snapshot) {
+          const next = {
+            ...snapshot,
+            points: snapshot.points.map((row) =>
+              row.point_id === pointId ? { ...row, draft: null } : row,
+            ),
+          }
+          sheetRef.current = next
+          setSheet(next)
+        }
+      }
       const next = { ...editsRef.current }
       delete next[pointId]
       replaceEdits(next)
@@ -283,6 +361,13 @@ export function useSheetFlow(id: string, ownerId: string) {
       !draftOnly &&
       Object.keys(answerErrors(point, value, current)).length === 0
     const generation = edit?.generation ?? 0
+    if (complete && hasDraftBase && draftBase === 'unknown') {
+      setDraftConflictPointId(pointId)
+      return false
+    }
+    const knownDraftBase = draftBase === 'unknown' ? null : draftBase
+    if (!complete && edit && !point.draft && !hasDraftBase)
+      rememberDraftBase(pointId, edit.resultRevision)
     const updated = complete
       ? {
           ...point,
@@ -290,7 +375,9 @@ export function useSheetFlow(id: string, ownerId: string) {
             await resultsApi.put(id, pointId, {
               ...resultBody(point, value),
               expected_revision: edit
-                ? edit.resultRevision
+                ? hasDraftBase
+                  ? knownDraftBase
+                  : edit.resultRevision
                 : (point.result?.revision ?? null),
             })
           ).data,
@@ -334,6 +421,7 @@ export function useSheetFlow(id: string, ownerId: string) {
         draftVersion: updated.draft?.version ?? null,
       }
     replaceEdits(next)
+    if (complete) clearDraftBase(pointId)
     try {
       await reload()
     } catch {
@@ -361,6 +449,66 @@ export function useSheetFlow(id: string, ownerId: string) {
       if (!(await persist(pointId, draftOnly))) return false
     }
     return Object.keys(editsRef.current).length === 0
+  }
+
+  /** 使用者比較兩份內容後，明確採用正式結果或草稿。 */
+  async function resolveDraftConflict(
+    pointId: string,
+    choice: 'result' | 'draft',
+  ) {
+    const current = sheetRef.current
+    const point = current?.points.find((row) => row.point_id === pointId)
+    if (!current || !point?.draft) return
+    const chosenDraft = editsRef.current[pointId]?.value ?? answerFrom(point)
+    await verifyOwner()
+    try {
+      if (choice === 'result') {
+        await draftsApi.remove(id, pointId)
+      } else {
+        const saved = (
+          await resultsApi.put(id, pointId, {
+            ...resultBody(point, chosenDraft),
+            expected_revision: point.result?.revision ?? null,
+          })
+        ).data
+        const next = {
+          ...current,
+          points: current.points.map((row) =>
+            row.point_id === pointId
+              ? { ...row, result: saved, draft: null }
+              : row,
+          ),
+        }
+        sheetRef.current = next
+        setSheet(next)
+      }
+      if (choice === 'result') {
+        const next = {
+          ...current,
+          points: current.points.map((row) =>
+            row.point_id === pointId ? { ...row, draft: null } : row,
+          ),
+        }
+        sheetRef.current = next
+        setSheet(next)
+      }
+      const edits = { ...editsRef.current }
+      delete edits[pointId]
+      replaceEdits(edits)
+      clearDraftBase(pointId)
+      setDraftConflictPointId(null)
+      setNotice('')
+      setError('')
+      await reload()
+    } catch (cause) {
+      if (cause instanceof HttpError && cause.status === 409) {
+        await reload()
+        setDraftConflictPointId(pointId)
+        setError('內容又有變動，請比對最新版本後再選一次。')
+        return
+      }
+      throw cause
+    }
   }
 
   /** 相機必須由點擊同步開啟；保存獨立執行，失敗也不能擋拍照。 */
@@ -411,7 +559,6 @@ export function useSheetFlow(id: string, ownerId: string) {
             pointId,
             {
               ...edit,
-              resultRevision: point?.result?.revision ?? null,
               draftVersion: point?.draft?.version ?? null,
             },
           ]
@@ -433,6 +580,7 @@ export function useSheetFlow(id: string, ownerId: string) {
     notice,
     errors,
     conflict,
+    draftConflictPointId,
     comparison,
     check,
     dirty: Object.values(edits).some(
@@ -443,6 +591,7 @@ export function useSheetFlow(id: string, ownerId: string) {
     run,
     persist,
     persistAll,
+    resolveDraftConflict,
     saveBeforeCapture,
     discardEdits: () => replaceEdits({}),
     reload,

@@ -10,9 +10,14 @@ export type SheetEdit = {
 }
 /** 單一帳號在一張查驗單上未確認送達的編輯集合。 */
 export type SheetEdits = Record<string, SheetEdit>
+/** 草稿在此次分頁輸入開始時所依據的正式結果版本。 */
+export type DraftBaseRevisions = Record<string, number | null | 'unknown'>
 
 function key(id: string, ownerId: string) {
   return `inspectflow.field.unsaved:${ownerId}:${id}`
+}
+function draftBaseKey(id: string, ownerId: string) {
+  return `inspectflow.field.draft-bases:${ownerId}:${id}`
 }
 function answer(value: unknown): value is SheetAnswer {
   if (!value || typeof value !== 'object') return false
@@ -31,6 +36,9 @@ function answer(value: unknown): value is SheetAnswer {
 }
 function revision(value: unknown) {
   return value === null || (Number.isInteger(value) && Number(value) > 0)
+}
+function draftBaseRevision(value: unknown) {
+  return value === 'unknown' || revision(value)
 }
 
 /** sessionStorage 隨分頁隔離，原帳號重新載入才會恢復該單的輸入。 */
@@ -72,6 +80,45 @@ export function rememberEdits(
     if (Object.keys(edits).length === 0)
       sessionStorage.removeItem(key(id, ownerId))
     else sessionStorage.setItem(key(id, ownerId), JSON.stringify(edits))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 重建逐項頁時，避免以剛重讀的版本覆蓋輸入開始後的結果。 */
+export function recoverDraftBaseRevisions(
+  id: string,
+  ownerId: string,
+): DraftBaseRevisions {
+  try {
+    const raw = sessionStorage.getItem(draftBaseKey(id, ownerId))
+    if (!raw) return {}
+    const rows: unknown = JSON.parse(raw)
+    if (!rows || typeof rows !== 'object' || Array.isArray(rows)) return {}
+    if (
+      !Object.entries(rows).every(
+        ([pointId, value]) => pointId && draftBaseRevision(value),
+      )
+    )
+      return {}
+    return rows as DraftBaseRevisions
+  } catch {
+    return {}
+  }
+}
+
+/** 草稿升格或刪除後清除基準；尚未升格的草稿保留跨頁基準。 */
+export function rememberDraftBaseRevisions(
+  id: string,
+  ownerId: string,
+  revisions: DraftBaseRevisions,
+): boolean {
+  try {
+    const storageKey = draftBaseKey(id, ownerId)
+    if (Object.keys(revisions).length === 0)
+      sessionStorage.removeItem(storageKey)
+    else sessionStorage.setItem(storageKey, JSON.stringify(revisions))
     return true
   } catch {
     return false

@@ -445,7 +445,7 @@ describe('SHT 現場單頁', () => {
       }),
     )
     mountField(<TaskDetail taskId={detail().id} />)
-    await screen.findByText(/這張單已作廢，不用填了/)
+    await screen.findByText(/已作廢，不用填了/)
     expect(screen.getByText(/DEMO 重複開單/)).toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: /填寫/ }),

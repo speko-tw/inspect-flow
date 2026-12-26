@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SheetPointCorrection } from './SheetPointCorrection'
 import { correctFieldResult } from '../api'
-import { fieldApi, type SheetPoint } from '../../sheets'
+import { fieldApi, SheetsTimeoutError, type SheetPoint } from '../../sheets'
 import { sheet } from '../results/sheet/testFixtures'
 
 vi.mock('../api', () => ({ correctFieldResult: vi.fn() }))
@@ -112,6 +112,42 @@ describe('完成後單項更正', () => {
     fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
     await screen.findByText('無法儲存更正，輸入仍保留；請確認連線後再試。')
     expect(screen.getByLabelText('備註（選填）')).toHaveValue('保留這段草稿')
+  })
+  it('更正逾時後先讀取；內容相同就視為已成功，不重複寫入', async () => {
+    const saved = vi.fn()
+    vi.mocked(correctFieldResult).mockRejectedValueOnce(
+      new SheetsTimeoutError('PATCH'),
+    )
+    render(
+      <SheetPointCorrection
+        sheetId="sheet-demo"
+        point={point}
+        onCancel={vi.fn()}
+        onSaved={saved}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('備註（選填）'), {
+      target: { value: '更正備註' },
+    })
+    fireEvent.change(screen.getByLabelText('更正原因（必填）'), {
+      target: { value: '現場補充' },
+    })
+    const confirm = screen.getByRole('button', { name: '確認更正' })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    fireEvent.click(confirm)
+    await screen.findByText('還不確定有沒有存成功，請重新載入確認')
+    vi.mocked(fieldApi.get).mockResolvedValueOnce({
+      ...sheet,
+      points: [
+        {
+          ...point,
+          result: { ...point.result!, comment: '更正備註', revision: 4 },
+        },
+      ],
+    })
+    fireEvent.click(confirm)
+    await waitFor(() => expect(saved).toHaveBeenCalledOnce())
+    expect(correctFieldResult).toHaveBeenCalledOnce()
   })
   it('取消更正先問是否捨棄，繼續編輯保留內容', async () => {
     const cancel = vi.fn()

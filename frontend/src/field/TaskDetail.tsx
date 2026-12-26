@@ -13,6 +13,7 @@ import {
   type SheetDetail,
 } from '../sheets'
 import { Notice } from '../ui/Notice'
+import { SHEET_STATUS_BADGES } from '../ui/statusBadge'
 import { ProjectReadonlyNotice } from '../projects/lifecycle'
 import { SheetBadges } from './FieldPage.shared'
 import StartAction from './StartAction'
@@ -130,7 +131,7 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
           />
           {task.status === 'CANCELLED' ? (
             <Notice>
-              這張單已作廢，不用填了（原因：
+              {SHEET_STATUS_BADGES.VOIDED.label}，不用填了（原因：
               {task.cancelled?.reason ?? '未提供'}）。
             </Notice>
           ) : (

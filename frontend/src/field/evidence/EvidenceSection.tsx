@@ -21,6 +21,7 @@ import { Notice } from '../../ui/Notice'
 import { revealElement } from '../../ui/reveal'
 import { AlbumSelection } from './AlbumSelection'
 import { readCaptureTime } from './captureTime'
+import { clearCameraIntent } from './cameraIntent'
 import { type CaptureTarget, CoverageList, pointLabel } from './CoverageList'
 import {
   deletePhoto,
@@ -425,6 +426,7 @@ export default function EvidenceSection({
   ) {
     const files = Array.from(event.target.files ?? [])
     const file = files[0]
+    if (captureSource === 'camera') clearCameraIntent(taskId)
     // 清掉選取，同一張照片之後才能再選一次。
     event.target.value = ''
     const target = pendingTarget.current

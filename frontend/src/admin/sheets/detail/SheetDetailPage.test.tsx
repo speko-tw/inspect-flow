@@ -95,7 +95,7 @@ describe('內業單頁的動作契約', () => {
         name: `缺失與處置（${sheet.deficiency.total}）`,
       }),
     ).toBeVisible()
-    expect(screen.getByRole('tab', { name: /^照片（\d+）$/ })).toBeVisible()
+    expect(screen.getByRole('tab', { name: '照片' })).toBeVisible()
     expect(detail.querySelector('.page-header-action')).toHaveTextContent(
       sheet.system.name,
     )
@@ -338,7 +338,7 @@ describe('內業單頁的動作契約', () => {
     fireEvent.click(more)
     await waitFor(() => expect(holds).toHaveLength(1))
     expect(holds).toHaveLength(1)
-    fireEvent.click(screen.getByRole('tab', { name: /^照片（\d+）$/ }))
+    fireEvent.click(screen.getByRole('tab', { name: '照片' }))
     fireEvent.click(screen.getByRole('tab', { name: '紀錄' }))
     await screen.findByText('載入更多紀錄')
     app.controls.failNext('sheets.events', {
@@ -382,7 +382,7 @@ describe('內業單頁的動作契約', () => {
       await waitFor(() => expect(items()).toBe(50))
       fireEvent.click(screen.getByText('載入更多紀錄'))
       await waitFor(() => expect(holds).toHaveLength(1))
-      fireEvent.click(screen.getByRole('tab', { name: /^照片（\d+）$/ }))
+      fireEvent.click(screen.getByRole('tab', { name: '照片' }))
       fireEvent.click(screen.getByRole('tab', { name: '紀錄' }))
       await waitFor(() => expect(items()).toBe(50))
       if (outcome === 'failure')
@@ -489,13 +489,9 @@ describe('內業單頁的動作契約', () => {
     }
   })
 
-  it('照片分頁顯示張數（各項目照片數加總），分頁放不下時提示還能左右滑', async () => {
-    const app = await show('COMPLETED')
-    const total = (await sheetsApi.get(app.sheet.id)).points.reduce(
-      (n, p) => n + p.photo_count,
-      0,
-    )
-    expect(screen.getByRole('tab', { name: `照片（${total}）` })).toBeVisible()
+  it('照片分頁不顯示無法去重的張數，分頁放不下時提示還能左右滑', async () => {
+    await show('COMPLETED')
+    expect(screen.getByRole('tab', { name: '照片' })).toBeVisible()
     const wrapper = document.querySelector<HTMLElement>('.sheet-tabs-hint')!
     const list = wrapper.querySelector<HTMLElement>('[role="tablist"]')!
     Object.defineProperty(list, 'clientWidth', { value: 300 })
