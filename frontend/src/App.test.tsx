@@ -11,22 +11,23 @@ import {
 } from 'vitest'
 
 import App from './App'
-import type { FieldTask } from './field/api'
+import type { FieldSheet } from './sheets'
 import { preloadLazyRoutes } from './testing/preloadRoutes'
 import { currentUserFixture } from './testing/contractFixtures'
+import fieldSheetFixture from './sheets/fixtures/field.sheets.list.response.json'
 
 // 有指派資料，任務頁才會依 FUI-R02 停在「我的任務」；沒有指派時
 // 預設改成「全部」並重掛清單，先抓到的標題節點會被換掉。
-const ASSIGNED_TASK: FieldTask = {
-  id: 'assigned-task',
+const ASSIGNED_TASK: FieldSheet = {
+  ...(fieldSheetFixture.items[1] as FieldSheet),
+  id: '6c1f0e0a-0000-4000-8000-000000000067',
   name: '路由測試的指派任務',
-  project_id: 'project-1',
+  project_id: '6c1f0e0a-0000-4000-8000-000000000001',
   project_name: '示範工程',
-  status: 'PENDING',
-  dispatched_at: '2026-10-05T08:00:00Z',
-  location: { zone_name: '一樓', location_text: '東側' },
-  suggested_assignee: { name_zh: '測試使用者' },
-  item_summary: { first_title: '外牆鋼筋查核', item_count: 1 },
+  assignee: {
+    id: '6c1f0e0a-0000-4000-8000-00000000000d',
+    name_zh: '測試使用者',
+  },
 }
 
 // 加上 RequireAuth 之後，/admin、/field 會先呼叫目前使用者 API
@@ -40,7 +41,7 @@ function stubAuthenticatedFetch() {
       const url = String(input)
       if (url.endsWith('/auth/me')) {
         return Response.json({
-          id: 'u1',
+          id: '6c1f0e0a-0000-4000-8000-00000000000d',
           username: 'user',
           email: 'user@example.com',
           name_en: 'Test User',
@@ -57,7 +58,15 @@ function stubAuthenticatedFetch() {
         return Response.json({ items: [], next_cursor: null })
       }
       if (url.includes('/field/inspection-tasks?')) {
-        return Response.json({ items: [ASSIGNED_TASK], next_cursor: null })
+        return Response.json({
+          items: [ASSIGNED_TASK],
+          next_cursor: null,
+          header: {
+            counts: { WAITING: 1, INCOMPLETE: 0, DONE: 0 },
+            floors: [],
+            needs_after_photos: 0,
+          },
+        })
       }
       return Response.json([])
     }),

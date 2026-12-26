@@ -94,7 +94,7 @@ describe('#1026 全域訊息前綴', () => {
     )
     const status = screen.getByRole('status')
     expect(status).toHaveClass('notice-success')
-    expect(status).toHaveTextContent('每個項次都已有足夠的照片。')
+    expect(status).toHaveTextContent('每個檢查項目都已有足夠的照片。')
     expect(status.textContent).not.toContain('✓')
   })
 

@@ -47,7 +47,7 @@ export function SheetPhotoSection({
 }) {
   function startCapture(source: CaptureSource) {
     flow.saveBeforeCapture()
-    if (source === 'camera') markCameraIntent(taskId, point.point_id)
+    if (source === 'camera') markCameraIntent(taskId)
     capture?.(
       { itemId: groupId!, pointIds: [point.point_id], overview: false },
       source,

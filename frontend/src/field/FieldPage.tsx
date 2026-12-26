@@ -227,9 +227,13 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
       else next.delete(name)
       const nextSearch = next.toString()
       positions.delete(nextSearch ? `?${nextSearch}` : '')
-      setParams(next, { replace: name === 'q' })
+      // 自動調整查詢範圍時也要保留前頁帶來的成功提示。
+      setParams(next, {
+        replace: name === 'q',
+        state: location.state,
+      })
     },
-    [params, positions, setParams],
+    [location.state, params, positions, setParams],
   )
 
   function remember() {

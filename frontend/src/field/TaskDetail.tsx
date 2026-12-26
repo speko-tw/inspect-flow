@@ -15,6 +15,7 @@ import {
 import { Notice } from '../ui/Notice'
 import { SHEET_STATUS_BADGES } from '../ui/statusBadge'
 import { ProjectReadonlyNotice } from '../projects/lifecycle'
+import RouteNotFound from '../RouteNotFound'
 import { SheetBadges } from './FieldPage.shared'
 import StartAction from './StartAction'
 import { SheetContext } from './TaskDetail.context'
@@ -81,25 +82,23 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
       </BackLink>
       {failure === 403 ? (
         <AccessDeniedPage />
+      ) : failure === 404 || failure === 422 ? (
+        <RouteNotFound
+          title="找不到這張單"
+          message="網址可能輸入錯誤，或這張查驗單已不存在。"
+        />
       ) : failure ? (
         <EmptyState
-          kind={failure === 404 ? 'filtered' : 'error'}
+          kind="error"
           subject="查驗單"
-          title={
-            failure === 404 ? '找不到這張單，或你已無法查看。' : undefined
-          }
           description="可以返回清單查看其他查驗單。"
-          action={
-            failure === 404
-              ? undefined
-              : {
-                  label: '重新載入',
-                  onClick: () => {
-                    setFailure(null)
-                    setRetry((value) => value + 1)
-                  },
-                }
-          }
+          action={{
+            label: '重新載入',
+            onClick: () => {
+              setFailure(null)
+              setRetry((value) => value + 1)
+            },
+          }}
         />
       ) : !task ? (
         <Notice variant="info" autoReveal={false}>

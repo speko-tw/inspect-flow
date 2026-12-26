@@ -519,7 +519,7 @@ describe('SHT 現場單頁', () => {
     },
   )
 
-  it.each([401, 403, 404, 500])(
+  it.each([401, 403, 404, 422, 500])(
     '詳情失敗 %s 有返回出路且不顯示舊內容',
     async (status) => {
       vi.mocked(fieldApi.get).mockRejectedValue(new SheetsApiError(status))
@@ -543,6 +543,14 @@ describe('SHT 現場單頁', () => {
       expect(screen.queryByRole('button', { name: '重新載入' }) !== null).toBe(
         status === 500,
       )
+      if (status === 404 || status === 422) {
+        expect(
+          screen.getByRole('heading', { name: '找不到這張單' }),
+        ).toBeVisible()
+        expect(
+          screen.getByRole('link', { name: '前往我的首頁' }),
+        ).toHaveAttribute('href', '/sheets')
+      }
     },
   )
 })

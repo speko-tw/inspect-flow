@@ -354,21 +354,21 @@ describe('T32 現場逐項流程', () => {
     const router = mount()
     await screen.findByRole('button', { name: '拍照' })
     fireEvent.click(screen.getByRole('button', { name: '拍照' }))
-    expect(readCameraIntent('sheet-1')).toBe('point-1')
+    expect(readCameraIntent('sheet-1')).toBe(true)
 
-    markCameraIntent('sheet-1', 'point-1')
+    markCameraIntent('sheet-1')
     await act(() => router.navigate('/elsewhere'))
     await act(() => router.navigate('/sheets/sheet-1/fill/point-1'))
     expect(
       await screen.findByText('剛才的照片沒有存到，請再拍一次。'),
     ).toBeVisible()
-    expect(readCameraIntent('sheet-1')).toBeNull()
+    expect(readCameraIntent('sheet-1')).toBe(false)
     await act(() => router.navigate('/elsewhere'))
     await act(() => router.navigate('/sheets/sheet-1/fill/point-1'))
     expect(screen.queryByText('剛才的照片沒有存到，請再拍一次。')).toBeNull()
   })
   it('StrictMode 重掛載不會在 render 消耗相機提示', async () => {
-    markCameraIntent('sheet-1', 'point-1')
+    markCameraIntent('sheet-1')
     const router = mount(
       '/sheets/sheet-1/fill/point-1?floor=3F&view=INCOMPLETE&q=DEMO',
       true,
@@ -376,7 +376,7 @@ describe('T32 現場逐項流程', () => {
     expect(
       await screen.findByText('剛才的照片沒有存到，請再拍一次。'),
     ).toBeVisible()
-    expect(readCameraIntent('sheet-1')).toBeNull()
+    expect(readCameraIntent('sheet-1')).toBe(false)
     await act(() => router.navigate('/elsewhere'))
     await act(() =>
       router.navigate(
