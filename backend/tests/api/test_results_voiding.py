@@ -7,7 +7,6 @@ from sqlalchemy import select
 
 from app.models import (
     Evidence,
-    InspectionPlan,
     InspectionResult,
     InspectionTask,
     TaskInspectionItem,
@@ -15,13 +14,13 @@ from app.models import (
     TaskSnapshotPoint,
 )
 from tests.api.test_completion_validation import (
-    _check,
     _complete,
     _member_id,
     _ready,
 )
 from tests.api.test_evidence_mutations import _source_points
 from tests.api.test_evidence_upload import _jpeg, _upload
+from tests.api.test_inspection_planning_api import _dispatched_field_task
 from tests.api.test_results_write import (
     _put,
     _result_world,
@@ -36,6 +35,27 @@ def _change(w, *, reinspect=True, **body):
         f"/api/v1/projects/{w['project'].id}/inspection-items/{w['item'].id}",
         json={"title": "更新標準", "reinspect": reinspect, **body},
     )
+
+
+def _draft(w, name):
+    response = w["admin"].post(
+        f"/api/v1/projects/{w['project'].id}/inspection-tasks:create-batch",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={
+            "mode": "DRAFT",
+            "rows": [
+                {
+                    "name": name,
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO 系統"},
+                    "checklist_id": str(w["item"].id),
+                    "locations": [{"zone_id": None}],
+                }
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+    return UUID(response.json()["items"][0]["sheet"]["id"])
 
 
 def _impact(w):
@@ -61,10 +81,10 @@ def _photo(w, monkeypatch, tmp_path):
     return UUID(response.json()["id"])
 
 
-def test_voids_only_changed_item_and_can_complete_again(
+def test_completed_source_change_preserves_results_photos_and_identity(
     db_session, make_client, monkeypatch, tmp_path
 ):
-    """AC12／21：X 作廢、Y 保留，歷史可讀，補查後可再次完成。"""
+    """SHT：已完成單的結果、照片、完成及代登身分一律不回退。"""
     w = _result_world(db_session, make_client, multiple_items=True)
     _ready(w, monkeypatch, tmp_path, defect=True)
     updated = _put(
@@ -111,71 +131,38 @@ def test_voids_only_changed_item_and_can_complete_again(
     assert _impact(w)[0]["has_result"]
     db_session.expire_all()
     before_writers = {
-        r.id: (r.updated_by, r.updated_at, r.recorded_by_snapshot)
+        r.id: (r.updated_by, r.updated_at, r.filled_by_snapshot)
         for r in db_session.scalars(select(InspectionResult))
     }
     changed = _change(w)
     assert changed.status_code == 200, changed.text
     db_session.expire_all()
     results = db_session.scalars(select(InspectionResult)).all()
-    old = [r for r in results if r.task_inspection_item_id != other_item.id]
-    assert len(old) == 3
-    assert all(r.void_reason == "STANDARD_CHANGED" for r in old)
-    assert all(r.voided_at is not None for r in old)
+    assert len(results) == 3 + len(other_points)
+    assert all(result.voided_at is None for result in results)
     assert all(
-        r.voided_at is None for r in results if r.source_point_id in other_ids
+        (result.updated_by, result.updated_at, result.filled_by_snapshot)
+        == before_writers[result.id]
+        for result in results
     )
     photos = db_session.scalars(select(Evidence)).all()
-    assert photos and all(p.void_reason == "STANDARD_CHANGED" for p in photos)
+    assert photos and all(photo.voided_at is None for photo in photos)
     task = db_session.get(InspectionTask, UUID(w["task_id"]))
-    assert task.status == "IN_PROGRESS"
-    assert task.completed_at is task.completed_by is None
-    assert task.completed_by_snapshot is None
-    assert task.proxy_entry is False and task.actual_inspector is None
-    # CMV-R15：退回時一併清除代登身分鍵，重新完成才再記錄。
-    assert task.actual_inspector_identity_type is None
-    assert task.actual_inspector_project_member_id is None
-    assert task.actual_inspector_user_id is None
-    assert db_session.get(InspectionPlan, task.plan_id).status == "IN_PROGRESS"
+    assert task.status == "COMPLETED"
+    assert task.completed_at is not None and task.completed_by is not None
+    assert task.completed_by_snapshot is not None
+    assert task.proxy_entry is True
+    assert task.actual_inspector_identity_type == "PROJECT_MEMBER"
+    assert task.actual_inspector_user_id == w["field_user_two"].id
     item = db_session.get(TaskInspectionItem, w["task_item"].id)
-    assert item.needs_reinspection and item.item_status == "PENDING"
-    summary = _impact(w)[0]
-    assert not summary["has_result"] and not summary["has_defects"]
-    assert summary["defect_count"] == 0
-    assert _complete(w).status_code == 422
-    checked = _check(w).json()
-    assert not checked["ready"]
-    assert checked["summary"]["answered_count"] == len(other_points)
-    voided = w["admin"].get(
+    assert not item.needs_reinspection
+    assert item.item_status == "COMPLETED"
+    assert _impact(w)[0]["has_result"]
+    history = w["admin"].get(
         f"/api/v1/inspection-tasks/{w['task_id']}/voided-results"
     )
-    assert voided.status_code == 200, voided.text
-    assert {r["point_id"] for r in voided.json()["items"]} == {
-        str(r.source_point_id) for r in old
-    }
-    assert all(
-        r["void_reason"] == "STANDARD_CHANGED" for r in voided.json()["items"]
-    )
-    # 作廢由管理者執行，結果仍須指向最後實際填寫者。
-    assert all(
-        not row["recorded_by"]["is_me"] for row in voided.json()["items"]
-    )
-    assert all(
-        (r.updated_by, r.updated_at, r.recorded_by_snapshot)
-        == before_writers[r.id]
-        for r in old
-    )
-    for index, point in enumerate(w["points"]):
-        saved = _put(
-            w,
-            {"outcome": "NA", "na_reason": "未施作"},
-            point_id=point.source_point_id,
-        )
-        assert saved.status_code == 201, saved.text
-        db_session.refresh(item)
-        assert item.needs_reinspection == (index < 2)
-    assert _complete(w).status_code == 200
-    assert db_session.get(InspectionResult, old[0].id).voided_at is not None
+    assert history.status_code == 200, history.text
+    assert history.json()["items"] == []
 
 
 @pytest.mark.parametrize("kind", ["none", "result", "photo"])
@@ -195,9 +182,21 @@ def test_has_result_and_pending_reinspection_use_real_records(
     changed = _change(w)
     assert changed.status_code == 200, changed.text
     db_session.refresh(w["task_item"])
-    assert w["task_item"].needs_reinspection == (kind != "none")
+    assert not w["task_item"].needs_reinspection
     assert w["task_item"].item_status == "PENDING"
     assert not _impact(w)[0]["has_result"]
+    if kind == "result":
+        result = db_session.scalar(select(InspectionResult))
+        assert result is not None and result.voided_at is not None
+        assert result.void_reason == "STANDARD_CHANGED"
+        history = w["admin"].get(
+            f"/api/v1/inspection-tasks/{w['task_id']}/voided-results"
+        )
+        assert history.status_code == 200, history.text
+        assert history.json()["items"]
+        assert all(
+            not row["recorded_by"]["is_me"] for row in history.json()["items"]
+        )
 
 
 @pytest.mark.parametrize("reinspect", [True, False])
@@ -235,7 +234,7 @@ def test_cancelled_records_change_only_when_restored(
     if result is not None:
         assert (result.voided_at is not None) == reinspect
     assert (photo.voided_at is not None) == reinspect
-    assert w["task_item"].needs_reinspection == reinspect
+    assert not w["task_item"].needs_reinspection
     assert _impact(w)[0]["has_result"] != reinspect
 
 
@@ -331,7 +330,6 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
         assert _change(w).status_code == 200
     db_session.expire_all()
     task = db_session.get(InspectionTask, UUID(w["task_id"]))
-    plan = db_session.get(InspectionPlan, task.plan_id)
     completion_fields = (
         "status",
         "completed_by",
@@ -343,7 +341,6 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
         "actual_inspector_project_member_id",
     )
     before_completion = tuple(getattr(task, key) for key in completion_fields)
-    before_plan_status = plan.status
     before_title = w["item"].title
     before_revision = w["item"].standard_revision
     result_id = db_session.scalar(select(InspectionResult.id))
@@ -360,21 +357,19 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
             "project_inspection_item.updated",
             "inspection_task.restored",
         }:
-            assert session.get(InspectionResult, result_id).voided_at
-            assert session.get(Evidence, photo_id).voided_at
+            assert bool(
+                session.get(InspectionResult, result_id).voided_at
+            ) == (state != "completed")
+            assert bool(session.get(Evidence, photo_id).voided_at) == (
+                state != "completed"
+            )
             if state == "completed":
                 changed_task = session.get(InspectionTask, task.id)
-                assert changed_task.status == "IN_PROGRESS"
-                assert changed_task.completed_by is None
-                assert changed_task.completed_at is None
-                assert changed_task.completed_by_snapshot is None
-                assert changed_task.proxy_entry is False
-                assert changed_task.actual_inspector is None
-                assert changed_task.actual_inspector_identity_type is None
-                assert changed_task.actual_inspector_project_member_id is None
-                assert changed_task.actual_inspector_user_id is None
-                assert session.get(InspectionPlan, plan.id).status == (
-                    "IN_PROGRESS"
+                assert (
+                    tuple(
+                        getattr(changed_task, key) for key in completion_fields
+                    )
+                    == before_completion
                 )
             seen.append(event_type)
             raise RuntimeError("injected transaction failure")
@@ -399,63 +394,43 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
     assert tuple(getattr(task, key) for key in completion_fields) == (
         before_completion
     )
-    assert plan.status == before_plan_status
     assert files == {
         p.name: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()
     }
 
 
-def test_legacy_completed_requires_every_item_after_standard_change(
+def test_legacy_completed_without_results_is_not_reopened(
     db_session, make_client
 ):
-    """AC35：舊完成任務無結果，重查後未修改的 Y 仍須補齊。"""
+    """完成單即使缺少舊結果，也不因來源更動回退或重建快照。"""
     w = _result_world(db_session, make_client, multiple_items=True)
     task = db_session.get(InspectionTask, UUID(w["task_id"]))
     task.status = "COMPLETED"
-    plan = db_session.get(InspectionPlan, task.plan_id)
-    plan.status = "COMPLETED"
     db_session.commit()
+    before = [
+        (snapshot.id, snapshot.is_current) for _, snapshot in w["task_items"]
+    ]
     changed = _change(w)
     assert changed.status_code == 200, changed.text
     affected = changed.json()["affected_tasks"]
     assert len(affected) == 1
     assert affected[0]["prior_status"] == "COMPLETED"
-    assert affected[0]["action"] == "returned_to_in_progress"
-    assert affected[0]["needs_reinspection"] is True
-    db_session.refresh(w["task_item"])
-    assert w["task_item"].needs_reinspection is True
-    detail = w["admin"].get(f"/api/v1/inspection-tasks/{w['task_id']}")
-    assert detail.status_code == 200, detail.text
-    pending = [
-        row["id"]
-        for row in detail.json()["items"]
-        if row["needs_reinspection"]
-    ]
-    assert pending == [str(w["item"].id)]
+    assert affected[0]["status"] == "COMPLETED"
+    assert affected[0]["action"] == "updated"
+    assert affected[0]["needs_reinspection"] is False
+    db_session.expire_all()
+    db_session.refresh(task)
+    assert task.status == "COMPLETED"
+    assert [
+        (snapshot.id, snapshot.is_current) for _, snapshot in w["task_items"]
+    ] == before
+    assert db_session.scalar(select(InspectionResult)) is None
     listed = w["admin"].get(
         f"/api/v1/projects/{w['project'].id}/inspection-tasks",
         params={"needs_reinspection": "true"},
     )
     assert listed.status_code == 200, listed.text
-    assert [row["id"] for row in listed.json()["items"]] == [w["task_id"]]
-    assert _complete(w).status_code == 422
-    for point in w["points"]:
-        response = _put(
-            w,
-            {"outcome": "NA", "na_reason": "不適用"},
-            point_id=point.source_point_id,
-        )
-        assert response.status_code == 201, response.text
-    checked = _check(w).json()
-    assert not checked["ready"]
-    other_item = next(
-        item for item, _ in w["task_items"] if item.id != w["task_item"].id
-    )
-    assert any(
-        p["item_id"] == str(other_item.id) and p["kind"] == "result_missing"
-        for p in checked["problems"]
-    )
-    assert _complete(w).status_code == 422
+    assert listed.json()["items"] == []
 
 
 @pytest.mark.parametrize("first", ["result", "standard"])
@@ -515,16 +490,7 @@ def test_impact_and_standard_update_batch_results_across_tasks(
     assert edit_one > 0
     assert _put(w, {"outcome": "PASS"}).status_code == 201
     for _ in range(3):
-        created = w["admin"].post(
-            f"/api/v1/inspection-plans/{w['plan_id']}/tasks",
-            json={"name": "批次結果作廢", "item_ids": [str(w["item"].id)]},
-        )
-        assert created.status_code == 201, created.text
-        task_id = created.json()["id"]
-        dispatched = w["admin"].post(
-            f"/api/v1/inspection-tasks/{task_id}:dispatch"
-        )
-        assert dispatched.status_code == 200, dispatched.text
+        _, task_id = _dispatched_field_task(w, "批次結果作廢")
         task_ids.append(task_id)
         started = w["field"].post(f"/api/v1/inspection-tasks/{task_id}:start")
         assert started.status_code == 200, started.text
@@ -543,7 +509,7 @@ def test_impact_and_standard_update_batch_results_across_tasks(
             TaskInspectionItem.task_id.in_([UUID(t) for t in task_ids])
         )
     ).all()
-    assert len(items) == 4 and all(i.needs_reinspection for i in items)
+    assert len(items) == 4 and all(not i.needs_reinspection for i in items)
 
 
 def test_restore_batches_result_voiding_across_changed_items(
@@ -651,8 +617,8 @@ def test_standard_change_action_uses_locked_task_status(
     affected = changed.json()["affected_tasks"]
     assert len(affected) == 1
     assert affected[0]["prior_status"] == "COMPLETED"
-    assert affected[0]["status"] == "IN_PROGRESS"
-    assert affected[0]["action"] == "returned_to_in_progress"
+    assert affected[0]["status"] == "COMPLETED"
+    assert affected[0]["action"] == "updated"
 
 
 def test_standard_change_omits_draft_deleted_before_lock(
@@ -662,12 +628,7 @@ def test_standard_change_omits_draft_deleted_before_lock(
     from app.services import project_inspection_items_edit
 
     w = _result_world(db_session, make_client)
-    created = w["admin"].post(
-        f"/api/v1/inspection-plans/{w['plan_id']}/tasks",
-        json={"name": "刪除交錯", "item_ids": [str(w["item"].id)]},
-    )
-    assert created.status_code == 201, created.text
-    deleted_id = UUID(created.json()["id"])
+    deleted_id = _draft(w, "刪除交錯")
     original = project_inspection_items_edit.update_project_item_usage
 
     def delete_before_lock(session, **kwargs):
