@@ -144,6 +144,7 @@ export default function EvidenceSection({
   onCaptureReady,
   onFlowActiveChange,
   onPhotosChange,
+  onPhotoDetail,
   photoRefreshKey = 0,
   photoScope,
   photoHost,
@@ -166,6 +167,7 @@ export default function EvidenceSection({
   ) => void
   onFlowActiveChange?: (active: boolean) => void
   onPhotosChange?: (photos: FieldPhoto[]) => void
+  onPhotoDetail?: (photo: FieldPhoto) => void
   /** 更正照片後重讀伺服器資料，避免唯讀清單保留舊快照。 */
   photoRefreshKey?: number
   photoScope?: PhotoManagementScope | null
@@ -734,6 +736,7 @@ export default function EvidenceSection({
           )}
           {photoLoadState === 'ready' && coverage && photoScope && (
             <PhotoList
+              onDetail={onPhotoDetail}
               headingRef={photosHeading}
               heading="本項照片"
               hideGroupHeadings
@@ -1034,6 +1037,7 @@ export default function EvidenceSection({
               uploads={queue.uploads}
             />
             <PhotoList
+              onDetail={onPhotoDetail}
               headingRef={photosHeading}
               canChange={canCapture}
               feedback={photoFeedback}

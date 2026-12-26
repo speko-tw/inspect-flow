@@ -39,6 +39,9 @@ const FieldPage = lazy(() => import('./field/FieldPage'))
 const SheetResultsPage = lazy(
   () => import('./field/results/sheet/SheetResultsPage'),
 )
+const FieldSheetEvidencePage = lazy(
+  () => import('./field/evidence/FieldSheetEvidencePage'),
+)
 const SetupPage = lazy(() => import('./setup/SetupPage'))
 const SupportPage = lazy(() => import('./support/SupportPage'))
 

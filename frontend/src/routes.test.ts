@@ -479,7 +479,6 @@ describe('planned v0.8.0 routes', () => {
       '/projects/:projectId/reports/new',
       '/projects/:projectId/reports/:reportId',
       '/projects/:projectId/reports/:reportId/history',
-      '/sheets/:id/photos',
       '/sheets/:id/deficiencies',
     ])
   })

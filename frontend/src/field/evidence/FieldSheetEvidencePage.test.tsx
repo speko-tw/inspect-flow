@@ -1,0 +1,304 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { Link, MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fieldApi, setSheetsTransport } from '../../sheets'
+import { createMockSheets } from '../../sheets/mock'
+import FieldSheetEvidencePage from './FieldSheetEvidencePage'
+
+vi.mock('../../auth/useCurrentUser', async () => {
+  const { currentUserFixture } = await import('../../testing/contractFixtures')
+  return {
+    useCurrentUser: () => ({
+      user: currentUserFixture({
+        has_field_access: true,
+        has_office_access: true,
+      }),
+    }),
+  }
+})
+vi.mock('../../layout/AppHeader', () => ({
+  default: () => <header>InspectFlow</header>,
+  memberNavItems: () => [],
+}))
+vi.mock('../api', () => ({
+  fetchFieldWorkflowPermissions: vi.fn(async () => ({
+    viewer_permission_codes: ['inspection_task.correct', 'evidence.manage'],
+  })),
+}))
+vi.mock('./EvidenceSection', () => ({
+  default: ({ status }: { status: string }) => <p>照片流程：{status}</p>,
+}))
+let restore: (() => void) | undefined
+
+describe('現場查驗單照片路由', () => {
+  afterEach(() => {
+    restore?.()
+    vi.restoreAllMocks()
+  })
+  it('以共用 mock 讀單，切換項目與操作紀錄', async () => {
+    const mock = createMockSheets()
+    restore = setSheetsTransport(mock.transport)
+    const page = await fieldApi.list()
+    const sheet = page.items[0]
+    render(
+      <MemoryRouter initialEntries={[`/sheets/${sheet.id}/photos`]}>
+        <Routes>
+          <Route
+            path="/sheets/:id/photos"
+            element={<FieldSheetEvidencePage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(
+      await screen.findByRole('heading', { name: sheet.name }),
+    ).toBeVisible()
+    expect(
+      await screen.findByRole('link', {
+        name: '內業照片編修與原圖對照',
+      }),
+    ).toHaveAttribute('href', `/sheets/${sheet.id}/photos?office=1`)
+    expect(screen.getByRole('tab', { name: '照片' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    fireEvent.click(screen.getByRole('tab', { name: /^項目/ }))
+    expect(screen.getByRole('region', { name: /^項目/ })).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: '紀錄' }))
+    expect(await screen.findByText('還沒有操作紀錄。')).toBeVisible()
+    expect(
+      mock.controls.calls.some((call) => call.id === 'sheets.events'),
+    ).toBe(true)
+  })
+  it('讀取錯誤提供就地回饋', async () => {
+    const mock = createMockSheets()
+    restore = setSheetsTransport(mock.transport)
+    render(
+      <MemoryRouter initialEntries={['/sheets/missing/photos']}>
+        <Routes>
+          <Route
+            path="/sheets/:id/photos"
+            element={<FieldSheetEvidencePage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(
+      await screen.findByText('無法讀取查驗單，請重新載入。'),
+    ).toBeVisible()
+  })
+  it('進行中依真實填齊進度顯示下一步與剩餘項數', async () => {
+    const mock = createMockSheets()
+    restore = setSheetsTransport(mock.transport)
+    const item = (await fieldApi.list()).items.find(
+      (row) => row.status === 'IN_PROGRESS',
+    )!
+    const sheet = await fieldApi.get(item.id)
+    const remaining =
+      sheet.progress.point_count - sheet.progress.complete_count
+    expect(remaining).toBeGreaterThan(0)
+    render(
+      <MemoryRouter initialEntries={[`/sheets/${sheet.id}/photos`]}>
+        <Routes>
+          <Route
+            path="/sheets/:id/photos"
+            element={<FieldSheetEvidencePage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(
+      await screen.findByRole('button', {
+        name: `繼續填寫（還剩 ${remaining} 項）`,
+      }),
+    ).toBeVisible()
+    const next = screen.getByText('下一步').nextElementSibling
+    expect(next).toBeVisible()
+    expect(next).toHaveTextContent(new RegExp(`^補完 ${remaining} 項$`))
+  })
+  it('同一份表格保留不適用原因與備註，暫存不誤標成已完成', async () => {
+    const mock = createMockSheets()
+    restore = setSheetsTransport(mock.transport)
+    const sheet = mock.controls
+      .world()
+      .sheets.find((row) => row.status === 'COMPLETED')!
+    const results = mock.controls.world().results.get(sheet.id)!
+    const result = results[0]
+    result.outcome = 'NA'
+    result.na_reason = 'DEMO 不適用原因'
+    result.comment = 'DEMO 另有備註'
+    const draftPoint = sheet.points.find(
+      (row) => row.point_id !== result.point_id,
+    )!
+    mock.controls.world().results.set(sheet.id, [result])
+    mock.controls.world().drafts.set(sheet.id, [
+      {
+        point_id: draftPoint.point_id,
+        version: 1,
+        outcome: 'FAIL',
+        severity: null,
+        comment: null,
+        na_kind: null,
+        na_reason: null,
+        measurements: [],
+        saved_by: mock.controls.world().people[0],
+        updated_at: '2026-12-25T00:00:00Z',
+      },
+    ])
+    render(
+      <MemoryRouter initialEntries={[`/sheets/${sheet.id}/photos?tab=items`]}>
+        <Routes>
+          <Route
+            path="/sheets/:id/photos"
+            element={<FieldSheetEvidencePage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(
+      await screen.findByRole('table', { name: '檢查項目' }),
+    ).toBeVisible()
+    expect(screen.getByText('不適用原因：DEMO 不適用原因')).toBeVisible()
+    expect(screen.getByText('備註：DEMO 另有備註')).toBeVisible()
+    expect(screen.getByText('已暫存，尚未送出這一項。')).toBeVisible()
+    expect(screen.getByText('已暫存，還要補：嚴重度')).toBeVisible()
+  })
+  it('切換單識別碼後立即清除舊單，讀取失敗不沿用舊權限或照片', async () => {
+    const mock = createMockSheets()
+    restore = setSheetsTransport(mock.transport)
+    const sheet = (await fieldApi.list()).items[0]
+    const get = fieldApi.get.bind(fieldApi)
+    let fail: (reason?: unknown) => void = () => {}
+    vi.spyOn(fieldApi, 'get').mockImplementation((id) =>
+      id === 'sheet-b'
+        ? new Promise((_, reject) => {
+            fail = reject
+          })
+        : get(id),
+    )
+    render(
+      <MemoryRouter initialEntries={[`/sheets/${sheet.id}/photos`]}>
+        <Link to="/sheets/sheet-b/photos">換另一張單</Link>
+        <Routes>
+          <Route
+            path="/sheets/:id/photos"
+            element={<FieldSheetEvidencePage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(
+      await screen.findByRole('heading', { name: sheet.name }),
+    ).toBeVisible()
+    fireEvent.click(screen.getByText('換另一張單'))
+    expect(screen.queryByRole('heading', { name: sheet.name })).toBeNull()
+    expect(screen.getByText('正在讀取查驗單…')).toBeVisible()
+    await waitFor(() => expect(fieldApi.get).toHaveBeenCalledWith('sheet-b'))
+    fail(new Error('not found'))
+    expect(
+      await screen.findByText('無法讀取查驗單，請重新載入。'),
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: '更正這一項' })).toBeNull()
+    expect(screen.queryByText('內業照片編修與原圖對照')).toBeNull()
+  })
+  it.each(['INTAKE', 'TEST'] as const)(
+    '只顯示%s對應的基本資料',
+    async (type) => {
+      const mock = createMockSheets()
+      restore = setSheetsTransport(mock.transport)
+      const record = mock.controls
+        .world()
+        .sheets.find(
+          (row) => row.inspection_type === type && row.status !== 'DRAFT',
+        )!
+      expect(record).toBeDefined()
+      if (type === 'INTAKE') {
+        expect(record.intake).not.toBeNull()
+        record.intake!.received_qty = '12.5'
+        record.intake!.received_qty_unit = '公尺'
+      }
+      render(
+        <MemoryRouter initialEntries={[`/sheets/${record.id}/photos`]}>
+          <Routes>
+            <Route
+              path="/sheets/:id/photos"
+              element={<FieldSheetEvidencePage />}
+            />
+          </Routes>
+        </MemoryRouter>,
+      )
+      if (type === 'INTAKE') {
+        expect(await screen.findByText('進貨數量')).toBeVisible()
+        expect(screen.getByText('12.5 公尺')).toBeVisible()
+        expect(screen.queryByText('測試壓力')).toBeNull()
+      } else {
+        expect(await screen.findByText('測試壓力')).toBeVisible()
+        expect(screen.getByText('介質')).toBeVisible()
+        expect(screen.queryByText('進貨數量')).toBeNull()
+      }
+    },
+  )
+  it('已完成單顯示檢查人員、日期與代登資訊', async () => {
+    const mock = createMockSheets()
+    restore = setSheetsTransport(mock.transport)
+    const record = mock.controls
+      .world()
+      .sheets.find((row) => row.status === 'COMPLETED')!
+    expect(record).toBeDefined()
+    record.proxy_entry = true
+    record.actual_inspector = 'DEMO 實際查驗人'
+    record.inspection_date = '2026-12-25'
+    render(
+      <MemoryRouter initialEntries={[`/sheets/${record.id}/photos`]}>
+        <Routes>
+          <Route
+            path="/sheets/:id/photos"
+            element={<FieldSheetEvidencePage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('代登資訊')).toBeVisible()
+    expect(screen.getByText('DEMO 實際查驗人')).toBeVisible()
+    expect(screen.getByText('檢查日期')).toBeVisible()
+  })
+
+  it('填別人的待填單先問，取消不開始，答應才開始一次並進第一個項目', async () => {
+    const mock = createMockSheets()
+    restore = setSheetsTransport(mock.transport)
+    const record = mock.controls
+      .world()
+      .sheets.find((row) => row.status === 'PENDING')!
+    expect(record).toBeDefined()
+    record.assignee = {
+      id: mock.controls.world().people[1].id,
+      name_zh: 'DEMO 其他查驗人',
+    }
+    render(
+      <MemoryRouter initialEntries={[`/sheets/${record.id}/photos`]}>
+        <Routes>
+          <Route
+            path="/sheets/:id/photos"
+            element={<FieldSheetEvidencePage />}
+          />
+          <Route
+            path="/sheets/:id/fill/:pointId"
+            element={<p>進入填寫頁</p>}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '開始填寫' }))
+    await screen.findByRole('button', { name: '由我來填' })
+    expect(
+      mock.controls.calls.filter((call) => call.id === 'sheets.start'),
+    ).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    fireEvent.click(screen.getByRole('button', { name: '開始填寫' }))
+    fireEvent.click(await screen.findByRole('button', { name: '由我來填' }))
+    expect(await screen.findByText('進入填寫頁')).toBeVisible()
+    expect(
+      mock.controls.calls.filter((call) => call.id === 'sheets.start'),
+    ).toHaveLength(1)
+  })
+})

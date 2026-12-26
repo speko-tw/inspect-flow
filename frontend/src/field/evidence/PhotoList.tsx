@@ -58,6 +58,7 @@ export function PhotoList({
   canChange,
   feedback,
   onModify,
+  onDetail,
 }: {
   taskId: string
   headingRef?: Ref<HTMLHeadingElement>
@@ -67,6 +68,7 @@ export function PhotoList({
   photos: FieldPhoto[]
   canChange: boolean
   feedback: PhotoFeedback | null
+  onDetail?: (photo: FieldPhoto) => void
   onModify: (photo: FieldPhoto) => void
 }) {
   // 一次只展開一張原比例預覽，避免長清單被撐開。
@@ -114,12 +116,15 @@ export function PhotoList({
                       {...thumb}
                       alt={label}
                       expanded={open}
-                      onOpen={() => setPreviewing(open ? null : photo.id)}
+                      onOpen={() =>
+                        onDetail
+                          ? onDetail(photo)
+                          : setPreviewing(open ? null : photo.id)
+                      }
                     />
                     <div className="evidence-photo-text">
                       <h5>{photo.caption || '未填註記'}</h5>
                       <p>{keepTogether(target)}</p>
-                      <small>{photoIdentity(photo)}</small>
                       {photo.layer_render.render_state ===
                         'omitted_too_small' && (
                         <p className="evidence-hint">照片太小，標示未合成</p>
@@ -130,6 +135,7 @@ export function PhotoList({
                         </p>
                       )}
                     </div>
+                    <small>{photoIdentity(photo)}</small>
                     {open && (
                       <div className="evidence-photo-preview">
                         <PhotoThumb

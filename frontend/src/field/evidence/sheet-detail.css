@@ -1,0 +1,86 @@
+/* 長名稱與照片都留在單頁欄寬內；手機沿用既有照片操作列。 */
+.sheet-evidence-page {
+  max-width: 72rem;
+  min-width: 0;
+  margin: auto;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+.sheet-evidence-page section {
+  min-width: 0;
+}
+.sheet-evidence-page h1 {
+  font-size: 1.5rem;
+}
+.sheet-evidence-page a {
+  display: inline-block;
+  padding: 0.75rem 0;
+}
+.sheet-evidence-page input,
+.sheet-evidence-page textarea {
+  max-width: 100%;
+}
+
+.sheet-evidence-page {
+  width: 100%;
+  box-sizing: border-box;
+}
+.sheet-evidence-metadata {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+}
+.sheet-evidence-metadata dd {
+  margin: 0;
+}
+.sheet-evidence-page > header > p {
+  margin-bottom: 0.5rem;
+}
+
+.sheet-evidence-page {
+  padding-bottom: calc(var(--field-action-bar-height, 0px) + 2rem);
+}
+.sheet-evidence-page .sheet-evidence-help {
+  border-top: 1px solid var(--border-color, #cbd5e1);
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+}
+.sheet-evidence-page section > div + div {
+  margin-top: 0.75rem;
+}
+
+.sheet-evidence-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.sheet-point-mobile-label {
+  display: none;
+}
+@media (max-width: 640px) {
+  /* 長位置與名稱用完整下一行，保留全文，也維持標籤與值相鄰。 */
+  .sheet-evidence-metadata .sheet-evidence-long-value {
+    grid-column: 1 / -1;
+    margin-top: -0.25rem;
+  }
+  .sheet-point-mobile-label {
+    display: inline;
+  }
+}
+
+/* 替換元件也用在其他頁；這裡只約束本頁預覽，不裁切原圖。 */
+.sheet-photo-replacement-flow .field-photo-replacement > img {
+  display: block;
+  width: min(100%, 32rem);
+  height: auto;
+  max-height: 60vh;
+  object-fit: contain;
+}
+
+/* 360px保留最大題名，同40字內容避免比示範頁多折一行。 */
+@media (max-width: 360px) {
+  .sheet-evidence-page > header > h1 {
+    font-size: 1.375rem;
+  }
+}
