@@ -583,16 +583,12 @@ export default function SheetDetailPage({
             label:
               item.id === ''
                 ? `${item.label}（${sheet.progress.point_count}）`
-                : item.id === 'photos'
-                  ? // 各項目照片數加總；一張照片涵蓋多項時會重複算，等照片分頁
-                    // 接入真正的照片清單（T34）後改用不重複的張數。
-                    `${item.label}（${sheet.points.reduce(
-                      (n, p) => n + p.photo_count,
-                      0,
-                    )}）`
-                  : item.id === 'deficiencies'
-                    ? `${item.label}（${sheet.deficiency.total}）`
-                    : item.label,
+                : item.id === 'deficiencies'
+                  ? `${item.label}（${sheet.deficiency.total}）`
+                  : // 照片分頁先不顯示張數：單張回應只有各項的 photo_count，沒有去重的
+                    // 總數（含只有總覽照的單）；加總會把涵蓋兩項的照片算兩次、漏掉總覽照。
+                    // 需要的欄位（去重總數）列在 T14，補上後再顯示。
+                    item.label,
           }))}
           value={tab}
           label="查驗單內容"
