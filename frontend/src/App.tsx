@@ -36,6 +36,9 @@ import { ROUTES } from './routes'
 
 const AdminPage = lazy(() => import('./admin/AdminPage'))
 const FieldPage = lazy(() => import('./field/FieldPage'))
+const FieldSheetEvidencePage = lazy(
+  () => import('./field/evidence/FieldSheetEvidencePage'),
+)
 const SetupPage = lazy(() => import('./setup/SetupPage'))
 const SupportPage = lazy(() => import('./support/SupportPage'))
 
@@ -233,6 +236,18 @@ function AppShell() {
                   <UploadQueueUser>
                     <RouteLoadErrorBoundary>
                       <AdminPage />
+                    </RouteLoadErrorBoundary>
+                  </UploadQueueUser>
+                </RequireAuth>
+              }
+            />
+            <Route
+              path={ROUTES.fieldSheetPhotos.path}
+              element={
+                <RequireAuth route={ROUTES.fieldSheetPhotos}>
+                  <UploadQueueUser>
+                    <RouteLoadErrorBoundary>
+                      <FieldSheetEvidencePage />
                     </RouteLoadErrorBoundary>
                   </UploadQueueUser>
                 </RequireAuth>

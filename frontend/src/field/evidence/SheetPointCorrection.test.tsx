@@ -1,0 +1,127 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SheetPointCorrection } from './SheetPointCorrection'
+import { correctFieldResult } from '../api'
+import type { SheetPoint } from '../../sheets'
+
+vi.mock('../api', () => ({ correctFieldResult: vi.fn() }))
+const point: SheetPoint = {
+  point_id: 'point-demo',
+  sequence: 1,
+  title: '示範檢查項目',
+  instruction: null,
+  text_standard: null,
+  numeric_standard: null,
+  measurement_fields: [],
+  min_photos: 0,
+  draft: null,
+  needs_refill: false,
+  photo_count: 0,
+  result: {
+    point_id: 'point-demo',
+    outcome: 'PASS',
+    severity: null,
+    comment: '原備註',
+    na_kind: null,
+    na_reason: null,
+    measurements: [],
+    revision: 3,
+    filled_by: {
+      name_zh: 'DEMO',
+      company_name: null,
+      department: null,
+      is_external_collaborator: false,
+    },
+    judged_by: {
+      name_zh: 'DEMO',
+      company_name: null,
+      department: null,
+      is_external_collaborator: false,
+    },
+    filled_by_me: true,
+    updated_at: '2026-12-26T00:00:00Z',
+    voided_at: null,
+    void_reason: null,
+  },
+}
+
+describe('完成後單項更正', () => {
+  beforeEach(() => vi.clearAllMocks())
+  it('帶版本與原因，只送可更正欄位', async () => {
+    const saved = vi.fn()
+    render(
+      <SheetPointCorrection
+        sheetId="sheet-demo"
+        point={point}
+        onCancel={vi.fn()}
+        onSaved={saved}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('備註'), {
+      target: { value: '更正備註' },
+    })
+    fireEvent.change(screen.getByLabelText('更正原因（必填）'), {
+      target: { value: '現場補充' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    await waitFor(() => expect(saved).toHaveBeenCalledOnce())
+    expect(correctFieldResult).toHaveBeenCalledWith(
+      'sheet-demo',
+      'point-demo',
+      {
+        expected_revision: 3,
+        comment: '更正備註',
+        measurements: [],
+        reason: '現場補充',
+      },
+    )
+    expect(screen.queryByLabelText('判定')).not.toBeInTheDocument()
+  })
+  it('未修改時不寫入，失敗保留草稿並可重試', async () => {
+    vi.mocked(correctFieldResult).mockRejectedValue(new Error('conflict'))
+    render(
+      <SheetPointCorrection
+        sheetId="sheet-demo"
+        point={point}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('更正原因（必填）'), {
+      target: { value: '補充' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    expect(await screen.findByText('內容沒有變動，不需要儲存。')).toBeVisible()
+    expect(correctFieldResult).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('備註'), {
+      target: { value: '保留這段草稿' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    await screen.findByText('無法儲存更正，請檢查內容或重新載入後再試。')
+    expect(screen.getByLabelText('備註')).toHaveValue('保留這段草稿')
+  })
+  it('取消更正先問是否捨棄，繼續編輯保留內容', async () => {
+    const cancel = vi.fn()
+    render(
+      <SheetPointCorrection
+        sheetId="sheet-demo"
+        point={point}
+        onCancel={cancel}
+        onSaved={vi.fn()}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('備註'), {
+      target: { value: '尚未儲存的備註' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(
+      await screen.findByRole('button', { name: '捨棄變更' }),
+    ).toBeVisible()
+    expect(cancel).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
+    expect(screen.getByLabelText('備註')).toHaveValue('尚未儲存的備註')
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
+    await waitFor(() => expect(cancel).toHaveBeenCalledOnce())
+  })
+})

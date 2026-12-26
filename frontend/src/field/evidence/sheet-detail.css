@@ -1,0 +1,22 @@
+/* 長名稱與照片都留在單頁欄寬內；手機沿用既有照片操作列。 */
+.sheet-evidence-page {
+  max-width: 72rem;
+  min-width: 0;
+  margin: auto;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+.sheet-evidence-page section {
+  min-width: 0;
+}
+.sheet-evidence-page h1 {
+  font-size: 1.5rem;
+}
+.sheet-evidence-page a {
+  display: inline-block;
+  padding: 0.75rem 0;
+}
+.sheet-evidence-page input,
+.sheet-evidence-page textarea {
+  max-width: 100%;
+}

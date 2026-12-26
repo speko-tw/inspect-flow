@@ -532,6 +532,11 @@ export function OfficeEvidencePage({
       <Link className="btn" to={backToTask()}>
         返回任務詳情
       </Link>
+      {canEdit && (
+        <Link className="btn" to={`/sheets/${taskId}/photos`}>
+          查看現場照片與更正
+        </Link>
+      )}
       <header className="office-evidence-heading">
         <h2 ref={pageHeading} tabIndex={-1}>
           {taskName}｜照片
