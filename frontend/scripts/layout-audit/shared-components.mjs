@@ -7,6 +7,7 @@
 //  2. 可換行多選晶片遇 40 字名稱在 360／375 不撐破整頁，完整名稱保留、
 //     高度 ≥ 44、鍵盤焦點環 ≥ 3px。
 // 用法（在 frontend/ 下）：node scripts/layout-audit/shared-components.mjs
+import { readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import net from 'node:net'
 import path from 'node:path'
@@ -82,8 +83,21 @@ async function startVite() {
   return { base, stop }
 }
 
+function readFixture(relativePath) {
+  return JSON.parse(
+    readFileSync(path.join(frontendRoot, relativePath), 'utf8'),
+  )
+}
+
 const LONG = '示範位置'.repeat(10)
-const { base, stop } = await startVite()
+// 驗收可重用 heavy wrapper 外啟動的 direct Vite，避免 server 佔 heavy slot。
+const externalBase = process.env.SHARED_COMPONENTS_BASE_URL?.replace(
+  /\/+$/,
+  '',
+)
+const { base, stop } = externalBase
+  ? { base: externalBase, stop: () => {} }
+  : await startVite()
 const browser = await launchBrowser()
 let failed = 0
 const check = (ok, note) => {
@@ -344,9 +358,8 @@ try {
     }
     await context.close()
   }
-  // 4. 真頁面：進行中的現場填寫清單（20 項）。電腦 1440×900 停在頁首時
-  //    「檢查並完成」要在首屏內；捲到底底列不得蓋住最後一項與照片總覽。
-  //    對照組：拿掉 desktopSticky 後底列會落到長清單最後、首屏看不到。
+  // 4. 真頁面：進行中的現場查驗單（20 項）。電腦首屏要看得到填寫主操作，
+  //    捲到底時最後一項仍完整可見；對照組把底列排回 DOM 尾端，確認首屏檢查會失敗。
   {
     const count = 20
     const rights = { people: true, all_projects: true, templates: true }
@@ -374,68 +387,46 @@ try {
       company: null,
       mobile: null,
     }
-    const point = (i) => ({
-      sequence: 1,
-      title: `檢查點 ${i + 1}`,
+    const taskId = 'task-1'
+    const progress = {
+      point_count: count,
+      judged_count: 0,
+      complete_count: 0,
+      draft_count: 0,
+      fail_count: 0,
+      na_count: 0,
+    }
+    const fieldTemplate = readFixture(
+      'src/sheets/fixtures/field.sheets.get.response.json',
+    )
+    const metadataTemplate = readFixture(
+      'src/sheets/fixtures/sheets.get.response.json',
+    )
+    const points = Array.from({ length: count }, (_, i) => ({
+      ...structuredClone(fieldTemplate.points[0]),
+      point_id: `6c1f0e0a-0099-4000-8000-${(i + 1)
+        .toString(16)
+        .padStart(12, '0')}`,
+      sequence: i + 1,
+      title: `示範查核項目 ${i + 1}`,
       instruction: '依圖說檢查',
-      text_standard: null,
+      text_standard: { text: '依圖說檢查' },
       numeric_standard: null,
       measurement_fields: [],
-      evidence_requirements: [],
-    })
-    const task = {
-      id: 'task-1',
-      name: '示範查核任務',
-      project_id: 'project-1',
-      project_name: '示範工程',
-      status: 'IN_PROGRESS',
-      dispatched_at: '2026-12-01T00:00:00Z',
-      location: { zone_name: null, location_text: null },
-      suggested_assignee: null,
-      started_by: null,
-      cancellation_reason: null,
-      items: Array.from({ length: count }, (_, i) => ({
-        title: `示範查核項目 ${i + 1}`,
-        instruction: null,
-        inspection_points: [point(i)],
-      })),
+      result: null,
+      draft: null,
+      needs_refill: false,
+      photo_count: 0,
+    }))
+    const fieldDetail = {
+      ...structuredClone(fieldTemplate),
+      progress,
+      points,
     }
-    const table = {
-      has_defects: false,
-      items: Array.from({ length: count }, (_, i) => ({
-        item_id: `item-${i}`,
-        title: `示範查核項目 ${i + 1}`,
-        item_status: 'TODO',
-        needs_reinspection: false,
-        points: [
-          {
-            point_id: `point-${i}`,
-            sequence: 1,
-            title: `檢查點 ${i + 1}`,
-            measurement_fields: [],
-            result: null,
-          },
-        ],
-      })),
-    }
-    const coverage = {
-      all_points_satisfied: false,
-      items: Array.from({ length: count }, (_, i) => ({
-        item_id: `item-${i}`,
-        title: `示範查核項目 ${i + 1}`,
-        overview_count: 0,
-        points: [
-          {
-            id: `point-${i}`,
-            sequence: 1,
-            title: `檢查點 ${i + 1}`,
-            min_count: 1,
-            photo_count: 0,
-            missing_count: 1,
-            satisfied: false,
-          },
-        ],
-      })),
+    const metadata = {
+      ...structuredClone(metadataTemplate),
+      progress,
+      points,
     }
     const { context, page } = await newAuditPage(browser, {
       width: 1440,
@@ -450,42 +441,52 @@ try {
         return json({ setup_required: false })
       if (pathname.endsWith('/version'))
         return json({ version: '0.0.0', commit: 'audit' })
-      if (pathname.endsWith('/field/inspection-tasks/task-1/results'))
-        return json(table)
-      if (pathname.endsWith('/field/inspection-tasks/task-1/evidence'))
-        return json(coverage)
-      if (pathname.endsWith('/field/inspection-tasks/task-1'))
-        return json(task)
+      if (pathname.endsWith(`/field/inspection-tasks/${taskId}`))
+        return json(fieldDetail)
+      if (pathname.endsWith(`/inspection-tasks/${taskId}`))
+        return json(metadata)
       return json({ items: [], next_cursor: null })
     })
-    await page.goto(`${base}/sheets/task-1`)
+    await page.goto(`${base}/sheets/${taskId}`)
+    await page.waitForSelector('ul[aria-label="檢查項目"] > li')
     await page.waitForSelector('[data-bottom-bar]')
-    await page.waitForSelector('section[aria-label="照片總覽"]')
     const measure = () =>
       page.evaluate(() => {
         const bar = document.querySelector('[data-bottom-bar]')
         const r = bar.getBoundingClientRect()
-        const before = bar.previousElementSibling.getBoundingClientRect()
-        const cards = document.querySelectorAll('.field-result-card')
-        const last = cards[cards.length - 1]?.getBoundingClientRect()
+        const points = document.querySelectorAll(
+          'ul[aria-label="檢查項目"] > li',
+        )
+        const lastPoint = points[points.length - 1]?.getBoundingClientRect()
+        const action = [...bar.querySelectorAll('button')].find(
+          (button) => button.getBoundingClientRect().height > 0,
+        )
+        const actionBox = action?.getBoundingClientRect()
         return {
           position: getComputedStyle(bar).position,
           top: r.top,
           bottom: r.bottom,
           viewport: window.innerHeight,
-          previousBottom: before.bottom,
-          lastCardBottom: last ? last.bottom : 0,
+          pointCount: points.length,
+          lastPointBottom: lastPoint?.bottom ?? 0,
+          actionLabel: action?.innerText.trim() ?? '',
+          actionTop: actionBox?.top ?? 0,
+          actionBottom: actionBox?.bottom ?? 0,
           documentHeight: document.documentElement.scrollHeight,
         }
       })
     await page.evaluate(() => window.scrollTo(0, 0))
     const top = await measure()
     check(
-      top.position === 'sticky' &&
+      top.position === 'static' &&
         top.top >= 0 &&
         top.bottom <= top.viewport + 0.5 &&
+        top.actionTop >= 0 &&
+        top.actionBottom <= top.viewport + 0.5 &&
+        top.actionLabel.includes(`還剩 ${count} 項`) &&
+        top.pointCount === count &&
         top.documentHeight > top.viewport * 2,
-      `現場填寫清單（${count} 項）1440×900 停在頁首：「檢查並完成」在首屏內（底列 ${Math.round(top.top)}–${Math.round(top.bottom)}px／視窗 ${top.viewport}px，頁高 ${top.documentHeight}px）`,
+      `現場查驗單（${count} 項）1440×900 停在頁首：主操作與項目數在首屏（底列 ${Math.round(top.top)}–${Math.round(top.bottom)}px／視窗 ${top.viewport}px，項目 ${top.pointCount}，頁高 ${top.documentHeight}px）`,
     )
     await page.evaluate(() =>
       window.scrollTo(0, document.documentElement.scrollHeight),
@@ -493,21 +494,47 @@ try {
     await page.waitForTimeout(200)
     const end = await measure()
     check(
-      end.previousBottom <= end.top + 0.5 &&
-        end.lastCardBottom <= end.top + 0.5,
-      `現場填寫清單捲到底：底列沒有蓋住最後一項與照片總覽（照片總覽下緣 ${Math.round(end.previousBottom)}px、底列上緣 ${Math.round(end.top)}px）`,
+      end.position === 'static' &&
+        end.lastPointBottom > 0 &&
+        end.lastPointBottom <= end.viewport + 0.5,
+      `現場查驗單捲到底：桌面底列不固定，最後一項仍在視窗內（最後項目下緣 ${Math.round(end.lastPointBottom)}px／視窗 ${end.viewport}px）`,
     )
-    // 對照組：沒有 desktopSticky 時底列落在長清單最後，首屏看不到。
-    await page.evaluate(() => {
-      document
-        .querySelector('[data-bottom-bar]')
-        .removeAttribute('data-desktop-sticky')
+    // 對照組把操作列排回 DOM 尾端；首屏檢查必須抓到它已離開可視範圍。
+    const order = await page.evaluate(() => {
+      const bar = document.querySelector('[data-bottom-bar]')
+      const tabs = document.querySelector('.sheet-detail-tabs')
+      const values = { bar: bar.style.order, tabs: tabs.style.order }
+      tabs.style.order = '0'
+      bar.style.order = '1'
       window.scrollTo(0, 0)
+      return values
     })
     const control = await measure()
     check(
-      control.position !== 'sticky' && control.top > control.viewport,
-      `對照組：拿掉 desktopSticky 後底列在 ${Math.round(control.top)}px、不在首屏（視窗 ${control.viewport}px）`,
+      control.position === 'static' && control.top > control.viewport,
+      `負向校準：操作列排回長清單尾端後，首屏檢查會抓到它不可見（底列 ${Math.round(control.top)}px／視窗 ${control.viewport}px）`,
+    )
+    const restored = await page.evaluate((values) => {
+      const bar = document.querySelector('[data-bottom-bar]')
+      const tabs = document.querySelector('.sheet-detail-tabs')
+      if (values.bar) bar.style.order = values.bar
+      else bar.style.removeProperty('order')
+      if (values.tabs) tabs.style.order = values.tabs
+      else tabs.style.removeProperty('order')
+      window.scrollTo(0, 0)
+      const bounds = bar.getBoundingClientRect()
+      return {
+        position: getComputedStyle(bar).position,
+        top: bounds.top,
+        bottom: bounds.bottom,
+        viewport: window.innerHeight,
+      }
+    }, order)
+    check(
+      restored.position === 'static' &&
+        restored.top >= 0 &&
+        restored.bottom <= restored.viewport + 0.5,
+      `恢復現行順序後，桌面主操作回到首屏（${Math.round(restored.top)}–${Math.round(restored.bottom)}px／視窗 ${restored.viewport}px）`,
     )
     await context.close()
   }
