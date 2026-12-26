@@ -1,13 +1,16 @@
-"""SMTP 交付邊界：DATA 後斷線視為不確定，禁止自動重寄（PDP-R40）。"""
+"""SMTP 交付邊界：可能完成 DATA 後的斷線不得盲目重寄（PDP-R40）。"""
 
+import re
 import smtplib
 import ssl
+import time
 from email.message import EmailMessage
 from email.policy import SMTP
 from email.utils import formataddr, formatdate, make_msgid
 from html import escape
 
 from app.mail.settings import MailSettings, address
+from app.mail.support_settings import DATA_TIMEOUT_SECONDS
 
 
 class DeliveryError(Exception):
@@ -57,7 +60,11 @@ def test_message(
 
 
 def send_smtp(
-    message: EmailMessage, settings: MailSettings, recipient: str
+    message: EmailMessage,
+    settings: MailSettings,
+    recipient: str,
+    *,
+    support_report: bool = False,
 ) -> None:
     """只在呼叫端確定是 on 時使用；永不啟用 SMTP debug log。"""
     smtp = None
@@ -101,7 +108,10 @@ def send_smtp(
         except (OSError, smtplib.SMTPException):
             raise DeliveryError("connection_failed") from None
         try:
-            code, _ = smtp.data(payload)
+            if support_report:
+                code = _report_data(smtp, payload)
+            else:
+                code, _ = smtp.data(payload)
             if code != 250:
                 raise DeliveryError("data_rejected", retryable=code < 500)
         except DeliveryError:
@@ -122,3 +132,41 @@ def send_smtp(
             except (OSError, smtplib.SMTPException, ValueError):
                 # teardown 不能覆蓋已確認的 DATA 結果或原本安全錯誤。
                 pass
+
+
+def _report_data(smtp: smtplib.SMTP, payload: bytes) -> int:
+    """SUP-R49：結尾開始傳送後才有重複交付風險；此前可安全重試。"""
+    deadline = time.monotonic() + DATA_TIMEOUT_SECONDS
+    completion_started = False
+
+    def remaining() -> None:
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise TimeoutError()
+        if smtp.sock is None:
+            raise smtplib.SMTPServerDisconnected()
+        smtp.sock.settimeout(seconds)
+
+    try:
+        remaining()
+        code, _ = smtp.docmd("DATA")
+        if code != 354:
+            raise DeliveryError("data_rejected", retryable=code < 500)
+        # 與 SMTP.data 相同的點跳脫；本文與結尾分送才能區分安全重試邊界。
+        escaped = re.sub(rb"(?m)^\.", b"..", payload)
+        if not escaped.endswith(b"\r\n"):
+            escaped += b"\r\n"
+        for offset in range(0, len(escaped), 64 * 1024):
+            remaining()
+            smtp.send(escaped[offset : offset + 64 * 1024])
+        remaining()
+        completion_started = True
+        smtp.send(b".\r\n")
+        remaining()
+        code, _ = smtp.getreply()
+        return code
+    except (OSError, smtplib.SMTPException):
+        raise DeliveryError(
+            "delivery_unknown" if completion_started else "connection_failed",
+            retryable=not completion_started,
+        ) from None

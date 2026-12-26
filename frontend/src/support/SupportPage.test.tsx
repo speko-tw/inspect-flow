@@ -138,7 +138,7 @@ describe('SUP-AC03：不含專案、公司或使用者資料', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('已登入者的姓名與 email 只在頁首，不進頁面內容與回報信', async () => {
+  it('已登入只預填可修改的信箱，不帶姓名或公司', async () => {
     stubSupportBackend({
       me: currentUserFixture({
         name_zh: '機密姓名甲乙',
@@ -151,9 +151,10 @@ describe('SUP-AC03：不含專案、公司或使用者資料', () => {
     await screen.findByRole('heading', { level: 1, name: '支援' })
     const content = document.querySelector('main')!
     expect(content.textContent).not.toMatch(/機密姓名甲乙|secret\.person/)
-    const mail = screen.getByRole('link', { name: '用郵件 App 寫信' })
-    const href = decodeURIComponent(mail.getAttribute('href')!)
-    expect(href).not.toMatch(/機密姓名甲乙|secret\.person/)
+    expect(screen.getByLabelText(/開發商要回信到哪裡/)).toHaveValue(
+      'secret.person@example.test',
+    )
+    expect(content.querySelector('[name="name"]')).toBeNull()
     expect(
       Array.from(content.querySelectorAll('[href]')).map((a) =>
         decodeURIComponent(a.getAttribute('href')!),
@@ -168,12 +169,9 @@ describe('SUP-AC04：來源頁只存 pathname', () => {
       me: currentUserFixture({ has_project_access: true }),
     })
     await renderAt('/support', { from: '/projects/abc-123?x=1#h' })
-    const link = await screen.findByRole('link', { name: '用郵件 App 寫信' })
-    const body = new URLSearchParams(
-      link.getAttribute('href')!.split('?')[1],
-    ).get('body')!
-    expect(body.split('\r\n')).toContain('頁面：/projects/:projectId')
-    expect(body).not.toMatch(/abc-123|x=1|#h/)
+    expect(await screen.findByText('/projects/:projectId')).toBeInTheDocument()
+    const info = document.querySelector('.report-system')!
+    expect(info.textContent).not.toMatch(/abc-123|x=1|#h/)
     expect(screen.getByRole('link', { name: /返回概況/ })).toHaveAttribute(
       'href',
       '/projects/abc-123',
@@ -183,11 +181,7 @@ describe('SUP-AC04：來源頁只存 pathname', () => {
   it('直接開啟：信件頁面寫 /support，已登入回自己的首頁', async () => {
     stubSupportBackend({ me: currentUserFixture({ is_admin: true }) })
     await renderAt('/support')
-    const link = await screen.findByRole('link', { name: '用郵件 App 寫信' })
-    const body = new URLSearchParams(
-      link.getAttribute('href')!.split('?')[1],
-    ).get('body')!
-    expect(body.split('\r\n')).toContain('頁面：/support')
+    expect(await screen.findByText('/support')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '返回我的首頁' })).toBeVisible()
   })
 })
@@ -205,15 +199,15 @@ describe('SUP-AC05：區塊與窗口卡', () => {
     expect(headings).toEqual([
       '1先找你們公司的窗口',
       '2自己找答案：操作手冊與 Q&A',
-      '3回報問題給開發商（SPEKO）',
+      '3回報給開發商',
       // SUP-R44：未編號，不算 SUP-R06 的三個區塊。
       '開源授權',
     ])
     expect(
-      screen.getByText('，才回報給開發商。', { exact: false }),
+      screen.getByText('系統本身出問題時，才寫在這裡。', { exact: false }),
     ).toBeInTheDocument()
     expect(document.getElementById('report')?.textContent).toContain(
-      '帳號、密碼、權限、不知道怎麼操作，請先找上面 ① 的窗口；畫面錯誤、系統壞了，才回報給開發商。',
+      '系統本身出問題時，才寫在這裡。帳號、密碼、不知道怎麼操作， 請先找上面的窗口或說明。只要回答三個問題。',
     )
 
     const [first, second] = contactCards
@@ -288,10 +282,10 @@ describe('SUP-AC06：空狀態與失敗重試', () => {
       await screen.findByText('你們公司尚未提供支援窗口資料。'),
     ).toBeInTheDocument()
     expect(
-      screen.getByText(
-        '請先問你的主管或系統管理員。如果是系統本身的錯誤，可以直接回報給開發商。',
-      ),
-    ).toBeInTheDocument()
+      screen.getByText('請先問你的主管或系統管理員。').closest('p'),
+    ).toHaveTextContent(
+      '請先問你的主管或系統管理員。如果是系統本身的錯誤，可以直接回報給開發商。',
+    )
     expect(document.body.textContent).not.toMatch(/設定檔|環境變數/)
     // 「回報系統問題」跳到區塊 ③ 並把焦點移過去。
     fireEvent.click(screen.getByRole('button', { name: '回報系統問題' }))
@@ -312,7 +306,7 @@ describe('SUP-AC06：空狀態與失敗重試', () => {
       screen.getByRole('searchbox', { name: '搜尋說明' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('link', { name: '用郵件 App 寫信' }),
+      screen.getByRole('button', { name: '送出回報' }),
     ).toBeInTheDocument()
 
     backend.set({ profile: FULL_PROFILE_BODY })

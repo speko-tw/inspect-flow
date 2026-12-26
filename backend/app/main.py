@@ -67,6 +67,7 @@ from app.api.v1.result_corrections import router as result_corrections_router
 from app.api.v1.result_deficiency_core import router as deficiencies_router
 from app.api.v1.result_deficiencies import router as result_deficiencies_router
 from app.api.v1.setup import router as setup_router
+from app.api.v1.support_reports import router as support_reports_router
 from app.api.v1.template_library import (
     category_router,
     system_router,
@@ -97,6 +98,7 @@ from app.logging_config import configure_application_logging
 from app.mail.overdue_scheduler import OverdueDigestScheduler
 from app.mail.service import MailWorker
 from app.mail.settings import get_mail_settings
+from app.mail.support_settings import get_support_settings
 from app.services.permission_cutover_state import (
     warn_if_permission_cutover_pending,
 )
@@ -131,6 +133,7 @@ def create_app() -> FastAPI:
     validate_auth_settings()
     register_report_references()
     mail_settings = get_mail_settings()
+    get_support_settings()
 
     @asynccontextmanager
     async def _run_services(_app: FastAPI) -> AsyncIterator[None]:
@@ -179,6 +182,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_dashboard_router, prefix="/api/v1")
     app.include_router(audit_logs_router, prefix="/api/v1")
     app.include_router(mail_router, prefix="/api/v1")
+    app.include_router(support_reports_router, prefix="/api/v1")
     app.include_router(account_mail_router, prefix="/api/v1")
     app.include_router(invitations_router, prefix="/api/v1")
     app.include_router(mail_notification_admin_router, prefix="/api/v1")

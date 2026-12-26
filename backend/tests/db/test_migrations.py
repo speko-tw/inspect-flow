@@ -1799,9 +1799,12 @@ def test_project_member_role_check_constraint_rejects_unknown_roles(db_url):
 
 
 def test_m2_downgrade_refuses_before_changing_schema(db_url):
-    """新 head 不支援降版，拒絕時 stamp 與資料表集合完全保留。"""
+    """M2 不支援降版，拒絕時 stamp 與資料表集合完全保留。
+
+    head 之後可能還有別的 migration，所以明確停在 M2 版本再降版。
+    """
     config = _alembic_config()
-    command.upgrade(config, "head")
+    command.upgrade(config, "b0802d6f9a31")
     engine = create_engine(db_url)
     before = set(inspect(engine).get_table_names())
     version = _stamped_version(db_url)

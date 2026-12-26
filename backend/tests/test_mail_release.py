@@ -46,11 +46,12 @@ def test_all_mail_purposes_are_declared():
     """PDP-R36：worker 可寄送的每種用途都須在完整外呼目錄登記。"""
     from app.mail.flows import FLOW_PURPOSES
     from app.mail.overdue import OVERDUE_PURPOSE
+    from app.mail.support import PURPOSE as SUPPORT_PURPOSE
     from tests.test_release_metadata import ROOT
 
     rows = json.loads((ROOT / "release/outbound-calls.json").read_text())
     declared = {row["name"] for row in rows}
-    purposes = {"test", OVERDUE_PURPOSE, *FLOW_PURPOSES}
+    purposes = {"test", OVERDUE_PURPOSE, SUPPORT_PURPOSE, *FLOW_PURPOSES}
     assert "invitation" in purposes
     assert {f"mail.{purpose}" for purpose in purposes} <= declared
 
@@ -139,8 +140,14 @@ def test_next_release_new_tables_are_declared_empty(monkeypatch):
         "result_deficiencies": 0,
         "deficiency_follow_ups": 0,
         "idempotency_requests": 0,
+        # #964 的回報專用暫存與收據表。
+        "support_gate": 0,
+        "support_receipts": 0,
+        "support_contents": 0,
     }
-    assert result["outbound_calls"]["new"] == []
+    assert {row["name"] for row in result["outbound_calls"]["new"]} == {
+        "mail.support_report"
+    }
 
 
 def test_mail_catalog_declarations_are_valid(tmp_path):
