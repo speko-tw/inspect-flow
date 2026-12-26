@@ -337,8 +337,11 @@ def compare_tables(
         {"table": table, "reason": "; ".join(sorted(reasons))}
         for table, reasons in sorted(by_table.items())
     ]
+    removed_tables = set(previous) - set(current)
     unknown_existing = sorted(
-        item["table"] for item in may_change if item["table"] not in current
+        item["table"]
+        for item in may_change
+        if item["table"] not in current and item["table"] not in removed_tables
     )
     if unknown_existing:
         raise ReleaseMetadataError(
@@ -361,7 +364,7 @@ def _has_row_change_operation(tree: ast.Module) -> bool:
     if any(ROW_CHANGE_SQL.search(value) for value in sql_literals):
         return True
     dml_prefix = re.compile(
-        r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b", re.I
+        r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b", re.IGNORECASE
     )
     for node in ast.walk(tree):
         if not isinstance(node, ast.JoinedStr):
@@ -409,7 +412,7 @@ def _has_row_change_operation(tree: ast.Module) -> bool:
 def _unknown_sql_table_line(tree: ast.Module) -> int | None:
     """回傳表名經插值且無法靜態解析之 SQL 的行號。"""
     dml_prefix = re.compile(
-        r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b", re.I
+        r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b", re.IGNORECASE
     )
     for node in ast.walk(tree):
         if not isinstance(node, ast.JoinedStr):
@@ -668,11 +671,14 @@ def validate(instance: Any, schema: dict[str, Any], path: str = "$") -> None:
         raise ReleaseMetadataError(f"{path}: expected {schema['const']!r}")
     if "enum" in schema and instance not in schema["enum"]:
         raise ReleaseMetadataError(f"{path}: not one of {schema['enum']}")
-    if isinstance(instance, str) and "pattern" in schema:
-        if not re.search(schema["pattern"], instance):
-            raise ReleaseMetadataError(
-                f"{path}: does not match {schema['pattern']}"
-            )
+    if (
+        isinstance(instance, str)
+        and "pattern" in schema
+        and not re.search(schema["pattern"], instance)
+    ):
+        raise ReleaseMetadataError(
+            f"{path}: does not match {schema['pattern']}"
+        )
     if (
         isinstance(instance, int)
         and not isinstance(instance, bool)

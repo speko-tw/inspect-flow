@@ -6,9 +6,10 @@ from time import perf_counter
 from sqlalchemy import event
 
 from app.db.clock import utc_now
-from app.models import InspectionPlan, InspectionTask, Project, ProjectMember
+from app.models import InspectionTask, Project, ProjectMember
 from app.services.projects_console import get_console
 from tests.api.test_admin_dashboard import _dashboard_fixture
+from tests.sheet_fixtures import make_sheet_task
 
 PATH = "/api/v1/admin/dashboard/console"
 
@@ -16,19 +17,11 @@ PATH = "/api/v1/admin/dashboard/console"
 def test_console_scope_and_lifecycle(db_session, make_client):
     world = _dashboard_fixture(db_session, make_client)
     project = world["project"]
-    plan = InspectionPlan(
-        project_id=project.id,
-        name="DEMO 待派出計畫",
-        planned_completion_date=utc_now().date() - timedelta(days=2),
-        created_by=world["admin_user"].id,
-        updated_by=world["admin_user"].id,
-    )
-    db_session.add(plan)
     db_session.flush()
-    task = InspectionTask(
+    task = make_sheet_task(
         project_id=project.id,
-        plan_id=plan.id,
         name="DEMO 停滯任務",
+        due_date=utc_now().date() - timedelta(days=2),
         status="PENDING",
         dispatched_at=utc_now() - timedelta(days=8),
         created_by=world["admin_user"].id,
@@ -108,18 +101,10 @@ def test_console_200_projects_fixed_queries(db_session, make_client):
         )
         db_session.add(project)
         db_session.flush()
-        plan = InspectionPlan(
-            project_id=project.id,
-            name=f"DEMO 計畫 {n}",
-            created_by=admin_id,
-            updated_by=admin_id,
-        )
-        db_session.add(plan)
         db_session.flush()
         db_session.add(
-            InspectionTask(
+            make_sheet_task(
                 project_id=project.id,
-                plan_id=plan.id,
                 name=f"DEMO 任務 {n}",
                 status="PENDING",
                 assignee_id=world["field_user"].id,
@@ -219,7 +204,6 @@ def test_nonmember_console_has_no_content(db_session, make_client):
         "task_id",
         "name",
         "status",
-        "plan_archived",
         "location",
         "suggested_assignee",
     }
@@ -241,19 +225,15 @@ def test_console_empty_plans_and_multiple_managers(db_session, make_client):
     world = _dashboard_fixture(db_session, make_client)
     project = world["project"]
     actor = world["admin_user"].id
-    for name, status in (
-        ("DEMO 空計畫", "DRAFT"),
-        ("DEMO 已取消", "CANCELLED"),
-    ):
-        db_session.add(
-            InspectionPlan(
-                project_id=project.id,
-                name=name,
-                status=status,
-                created_by=actor,
-                updated_by=actor,
-            )
+    db_session.add(
+        make_sheet_task(
+            project_id=project.id,
+            name="DEMO 草稿",
+            status="DRAFT",
+            created_by=actor,
+            updated_by=actor,
         )
+    )
     # 既有成員改角色，不新增重複 membership。
     members = db_session.query(ProjectMember).filter_by(project_id=project.id)
     for member in members:
@@ -286,19 +266,11 @@ def test_console_people_same_actor_and_separate_tasks(db_session, make_client):
     actor = world["admin_user"].id
     person = world["field_user"].id
     project = world["project"].id
-    plan = InspectionPlan(
-        project_id=project,
-        name="DEMO 多人歸屬",
-        created_by=actor,
-        updated_by=actor,
-    )
-    db_session.add(plan)
     db_session.flush()
     for _ in range(2):
         db_session.add(
-            InspectionTask(
+            make_sheet_task(
                 project_id=project,
-                plan_id=plan.id,
                 name="DEMO 同名任務",
                 status="IN_PROGRESS",
                 assignee_id=person,
@@ -383,24 +355,11 @@ def test_review_people_population_matches_engineers(db_session, make_client):
     for task in tasks:
         if task.assignee_id == person.id:
             task.assignee_id = None
-    plan = (
-        db_session.query(InspectionPlan).filter_by(is_archived=False).first()
-    )
-    assert plan
-    for archived, status in ((False, "COMPLETED"), (True, "PENDING")):
-        extra = InspectionPlan(
-            project_id=world["project"].id,
-            name="DEMO 人員母體",
-            is_archived=archived,
-            created_by=world["admin_user"].id,
-            updated_by=world["admin_user"].id,
-        )
-        db_session.add(extra)
+    for _archived, status in ((False, "COMPLETED"), (True, "PENDING")):
         db_session.flush()
         db_session.add(
-            InspectionTask(
+            make_sheet_task(
                 project_id=world["project"].id,
-                plan_id=extra.id,
                 name="DEMO 歸屬",
                 status=status,
                 assignee_id=person.id,

@@ -133,6 +133,12 @@ def test_next_release_new_tables_are_declared_empty(monkeypatch):
         # 同版的 #922 專案公司新表。
         "project_company_sets": 0,
         "project_companies": 0,
+        # M2 的新任務域表在升級後皆為空。
+        "inspection_batches": 0,
+        "result_drafts": 0,
+        "result_deficiencies": 0,
+        "deficiency_follow_ups": 0,
+        "idempotency_requests": 0,
     }
     assert result["outbound_calls"]["new"] == []
 

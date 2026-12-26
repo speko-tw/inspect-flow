@@ -21,8 +21,6 @@ from app.models import (
     AuditLog,
     AuthSession,
     Company,
-    InspectionPlan,
-    InspectionTask,
     LoginCounter,
     LoginFailure,
     Project,
@@ -35,6 +33,7 @@ from app.services.users import create_user
 from tests.api.query_count import select_count
 from tests.db.conftest import create_root_user_with_company
 from tests.response_order import observed_client
+from tests.sheet_fixtures import make_sheet_task
 
 
 @pytest.fixture
@@ -1375,6 +1374,7 @@ def test_batch_status_accepts_exactly_200_items(
 ):
     """#731：上限仍能實際成功，不因提早驗證少接受一筆。"""
     client, admin = admin_client
+    ids: list[str] = []
     if resource == "companies":
         companies = [
             Company(
@@ -1860,20 +1860,12 @@ def test_batch_reactivation_keeps_each_persons_choices_atomic(
             )
         )
         people.append(person)
-    plan = InspectionPlan(
-        project_id=project.id,
-        name="批次啟用計畫",
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    db_session.add(plan)
     db_session.flush()
     # 兩人各有一個已派出、未完成、建議指派指向自己的任務（DOM-R67）。
     tasks = []
     for index, person in enumerate(people):
-        task = InspectionTask(
+        task = make_sheet_task(
             project_id=project.id,
-            plan_id=plan.id,
             name=f"批次任務{index}",
             status="PENDING",
             assignee_id=person.id,
