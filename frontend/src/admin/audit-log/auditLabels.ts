@@ -150,6 +150,9 @@ export const EVENT_TYPE_GROUPS: ReadonlyArray<{
   {
     label: '任務與計畫',
     codes: [
+      'inspection_task.created',
+      'inspection_task.dispatched',
+      'inspection_task.assigned',
       'inspection_task.corrected',
       'inspection_task.renamed',
       'inspection_task.location_updated',
