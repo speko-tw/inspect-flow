@@ -237,10 +237,13 @@ describe('現場逐項結果', () => {
       screen.getByRole('button', { name: '查看總覽照片，鋼筋工程' }),
     )
     await screen.findByRole('heading', { name: /總覽照片/ })
-    expect(onPhotoScopeChange).toHaveBeenLastCalledWith({
-      itemId: 'item-1',
-      pointId: null,
-    })
+    // 照片範圍是畫面顯示後的 effect 才回報，要等它發生再斷言。
+    await waitFor(() =>
+      expect(onPhotoScopeChange).toHaveBeenLastCalledWith({
+        itemId: 'item-1',
+        pointId: null,
+      }),
+    )
     fireEvent.click(screen.getByRole('button', { name: '返回查核結果' }))
     await waitFor(() =>
       expect(onPhotoScopeChange).toHaveBeenLastCalledWith(null),

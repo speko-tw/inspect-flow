@@ -284,7 +284,9 @@ it('必修 10：組字中不寫網址，輸入框保持即時值', async () => {
   fireEvent.change(input, { target: { value: 'ㄗㄡˇ' } })
   // 組字期間即使超過停頓時間，也不能寫網址或查詢。
   await new Promise((done) => setTimeout(done, 600))
+  // sleep-sync: 斷言的是測試自己輸入的值與「網址仍是空的」，不依賴計時器完成。
   expect(input).toHaveValue('ㄗㄡˇ')
+  // sleep-sync: 同上；計時器若晚觸發，只會讓這條漏抓、不會偶發失敗。
   expect(screen.getByLabelText('網址')).toHaveTextContent(/^$/)
   expect(api.listConsole.mock.calls.some(([o]) => o.q.includes('ㄗ'))).toBe(
     false,
@@ -412,17 +414,21 @@ it('必修 12：組字結束後馬上點異常晶片，晶片與搜尋字都保�
   fireEvent.change(input, { target: { value: '走查' } })
   fireEvent.click(screen.getByRole('button', { name: /逾期計畫/ }))
   await pause()
-  const url = screen.getByLabelText('網址').textContent ?? ''
-  expect(url).toContain('anomaly=overdue')
-  expect(url).toContain('q=%E8%B5%B0%E6%9F%A5')
-  expect(screen.getByRole('button', { name: /逾期計畫/ })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
-  expect(input).toHaveValue('走查')
-  expect(api.listConsole).toHaveBeenLastCalledWith(
-    expect.objectContaining({ anomaly: 'overdue', q: '走查' }),
-  )
+  // 計時器與重新查詢都在 effect 裡，負載高時會晚於固定等待；
+  // 先等停頓期過去（上面的 pause），再用 waitFor 等結果落定。
+  await waitFor(() => {
+    const url = screen.getByLabelText('網址').textContent ?? ''
+    expect(url).toContain('anomaly=overdue')
+    expect(url).toContain('q=%E8%B5%B0%E6%9F%A5')
+    expect(screen.getByRole('button', { name: /逾期計畫/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(input).toHaveValue('走查')
+    expect(api.listConsole).toHaveBeenLastCalledWith(
+      expect.objectContaining({ anomaly: 'overdue', q: '走查' }),
+    )
+  })
 })
 
 it('必修 12：組字中改選已封存，不被計時器改回', async () => {
@@ -436,13 +442,15 @@ it('必修 12：組字中改選已封存，不被計時器改回', async () => {
     target: { value: 'ARCHIVED' },
   })
   await pause()
-  expect(screen.getByLabelText('專案狀態')).toHaveValue('ARCHIVED')
-  expect(screen.getByLabelText('網址').textContent).toContain(
-    'lifecycle=ARCHIVED',
-  )
-  expect(api.listConsole).toHaveBeenLastCalledWith(
-    expect.objectContaining({ lifecycle: 'ARCHIVED', q: 'ㄗㄡˇ' }),
-  )
+  await waitFor(() => {
+    expect(screen.getByLabelText('專案狀態')).toHaveValue('ARCHIVED')
+    expect(screen.getByLabelText('網址').textContent).toContain(
+      'lifecycle=ARCHIVED',
+    )
+    expect(api.listConsole).toHaveBeenLastCalledWith(
+      expect.objectContaining({ lifecycle: 'ARCHIVED', q: 'ㄗㄡˇ' }),
+    )
+  })
 })
 
 it('必修 12：打字後立刻改狀態與排序，三個條件都保留', async () => {
@@ -457,15 +465,21 @@ it('必修 12：打字後立刻改狀態與排序，三個條件都保留', asyn
     target: { value: 'name' },
   })
   await pause()
-  const url = screen.getByLabelText('網址').textContent ?? ''
-  expect(url).toContain('q=DEMO')
-  expect(url).toContain('lifecycle=CLOSED')
-  expect(url).toContain('sort=name')
-  expect(screen.getByLabelText('專案狀態')).toHaveValue('CLOSED')
-  expect(screen.getByLabelText('排序')).toHaveValue('name')
-  expect(api.listConsole).toHaveBeenLastCalledWith(
-    expect.objectContaining({ q: 'DEMO', lifecycle: 'CLOSED', sort: 'name' }),
-  )
+  await waitFor(() => {
+    const url = screen.getByLabelText('網址').textContent ?? ''
+    expect(url).toContain('q=DEMO')
+    expect(url).toContain('lifecycle=CLOSED')
+    expect(url).toContain('sort=name')
+    expect(screen.getByLabelText('專案狀態')).toHaveValue('CLOSED')
+    expect(screen.getByLabelText('排序')).toHaveValue('name')
+    expect(api.listConsole).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        q: 'DEMO',
+        lifecycle: 'CLOSED',
+        sort: 'name',
+      }),
+    )
+  })
 })
 
 it('必修 12：尚未寫入網址的搜尋字，也帶進開專案後的返回來源', async () => {
@@ -504,5 +518,7 @@ it('必修 12：組字被失焦中斷、沒有 compositionend 時，搜尋仍會
   fireEvent.blur(input)
   fireEvent.change(input, { target: { value: 'DEMO' } })
   await pause()
-  expect(screen.getByLabelText('網址').textContent).toContain('q=DEMO')
+  await waitFor(() =>
+    expect(screen.getByLabelText('網址').textContent).toContain('q=DEMO'),
+  )
 })
