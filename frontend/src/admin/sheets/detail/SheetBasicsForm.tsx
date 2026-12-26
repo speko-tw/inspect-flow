@@ -30,15 +30,13 @@ export default function SheetBasicsForm({
     <>
       {action === 'correct_basics' ? (
         <>
-          <p className="sheet-dialog-context">
+          <p className="sheet-dialog-context meta-data">
             {[sheet.name, sheet.checklist.title, sheet.zone?.name]
               .filter(Boolean)
               .join('｜')}
           </p>
-          <p>
-            單做完後，這些資料寫錯可以在這裡更正；舊的值會留在紀錄裡。
-            判定與照片不在這裡改。
-          </p>
+          <p>舊的值會留在紀錄裡。</p>
+          <p>判定與照片不在這裡改。</p>
         </>
       ) : (
         <p>舊的值會保留在紀錄裡。</p>

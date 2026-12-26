@@ -25,7 +25,7 @@ export default function SheetSelection({
           open={wide || undefined}
         >
           <summary>可以勾選多張一起處理</summary>
-          <p className="sheet-selection-help">
+          <p className="sheet-selection-help text-note">
             可以勾選多張一起處理：
             {stats?.by_view.DRAFT != null && (
               <>

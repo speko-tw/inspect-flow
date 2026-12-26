@@ -50,7 +50,9 @@ const columns: DataColumn<SheetPoint>[] = [
         </span>
         <strong>{p.title}</strong>
         {p.instruction && (
-          <small className="sheet-item-instruction">{p.instruction}</small>
+          <span className="sheet-item-instruction text-note">
+            {p.instruction}
+          </span>
         )}
       </>
     ),
@@ -58,7 +60,15 @@ const columns: DataColumn<SheetPoint>[] = [
   {
     key: 'standard',
     label: '標準',
-    render: (p) => keepTogether(standard(p)),
+    render: (p) => {
+      const text = standard(p)
+      // 沒有標準時，手機列卡不顯示「標準 —」；電腦表格仍留一格破折號對齊。
+      return text === '—' ? (
+        <span className="sheet-empty-dash">—</span>
+      ) : (
+        keepTogether(text)
+      )
+    },
   },
   {
     key: 'result',
@@ -130,9 +140,10 @@ const columns: DataColumn<SheetPoint>[] = [
     render: (p) => (
       <>
         {keepTogether(`${p.photo_count} 張`)}
-        <small className="sheet-item-instruction">
-          至少 {keepTogether(`${p.min_photos} 張`)}
-        </small>
+        <span className="text-note">
+          {' '}
+          ／至少 {keepTogether(`${p.min_photos} 張`)}
+        </span>
       </>
     ),
   },

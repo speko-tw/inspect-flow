@@ -1,55 +1,46 @@
-/* T23 沿用工程作業台的色彩與元件，優先讓首屏看見查驗單。 */
+/*
+ * T23 查驗單清單與單張頁：只放版面（排列、間距、顯示與否）。
+ * 顏色、字級、圓角一律來自共用層（token、.item-name、.meta-data、
+ * .text-note、.group-heading 等）；共用層做不到的回報協調者，不在這裡蓋。
+ */
 .sheets-page {
   min-width: 0;
   max-width: 100%;
-  padding-bottom: calc(var(--field-action-bar-height, 0px) + 24px);
+  padding-bottom: var(--space-6);
 }
 .sheets-page h1 {
   overflow-wrap: anywhere;
 }
-.sheets-page h2 {
-  font-size: 1.15rem;
-}
-.sheets-page h3 {
-  font-size: 1rem;
-}
 .sheets-page > .page-header {
-  margin-bottom: 8px;
-}
-.sheet-intro,
-.sheet-subline,
-.sheet-system h2 small,
-.sheet-missing {
-  color: var(--text-muted);
-  font-size: 0.875rem;
+  margin-bottom: var(--space-2);
 }
 .sheet-intro {
-  margin: 4px 0;
+  margin: var(--space-1) 0;
 }
 .sheet-subline {
   display: block;
   overflow-wrap: anywhere;
 }
 .sheet-filters {
-  margin: 8px 0;
+  margin: var(--space-2) 0;
 }
 .sheet-filter-layout > [role='group'] {
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 .sheet-filters > summary,
-.sheet-info > summary,
+.sheet-info summary,
 .sheet-more-filters > summary,
 .sheet-voided > summary {
   min-height: 44px;
   align-content: center;
   cursor: pointer;
-  font-weight: 600;
+  font-weight: 700;
 }
 .sheet-filters > summary,
 .sheet-more-filters > summary {
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
-  padding-inline: 12px;
+  padding-inline: var(--space-3);
   width: fit-content;
 }
 .sheet-filter-fields,
@@ -57,8 +48,8 @@
 .sheet-form-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin: 8px 0;
+  gap: var(--space-3);
+  margin: var(--space-2) 0;
 }
 .sheet-filter-fields {
   grid-template-columns:
@@ -68,7 +59,7 @@
 }
 .sheets-page label {
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
 }
 .sheet-filter-fields > label,
@@ -85,7 +76,7 @@
 .sheets-page .sheet-check {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-height: 44px;
 }
 .sheets-page input[type='checkbox'] {
@@ -99,31 +90,20 @@
 .sheet-row-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .sheet-condition-row {
   flex-wrap: wrap;
-  margin: 8px 0;
+  margin: var(--space-2) 0;
 }
 .sheet-system {
-  margin: 16px 0;
+  margin: 0 0 var(--space-4);
 }
-.sheet-system h2 {
+.sheet-system > .group-heading {
   overflow-wrap: anywhere;
-  display: flex;
-  gap: 12px;
-  align-items: baseline;
-  flex-wrap: wrap;
-  margin: 8px 0;
-}
-.sheet-system h2 small {
-  font-weight: 400;
-}
-.sheet-row-link {
-  font-weight: 700;
 }
 .sheet-row-meta {
-  margin-top: 4px;
+  margin-top: var(--space-1);
 }
 .sheets-page .sheet-select-control {
   display: flex;
@@ -134,95 +114,168 @@
   flex: none;
 }
 .sheet-selection-help {
-  margin: 8px 0;
-  color: var(--text-muted);
+  margin: var(--space-2) 0;
   line-height: 1.5;
-  font-size: 0.875rem;
 }
 .sheet-info,
 .sheet-voided {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  padding: 8px 16px;
-  margin: 12px 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+  padding: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0;
 }
 .sheet-info-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px 24px;
-  margin: 4px 0;
+  gap: var(--space-1) var(--space-6);
+  margin: var(--space-1) 0;
+}
+.sheet-info-grid:empty {
+  display: none;
 }
 .sheet-info-grid > dl {
   margin: 0;
 }
 .sheet-missing {
-  margin: 8px 0 4px;
+  margin: var(--space-2) 0 var(--space-1);
   overflow-wrap: anywhere;
 }
 .sheet-detail > .back-link {
   display: block;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-3);
 }
 .sheet-detail > .data-table-actions {
   align-items: stretch;
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
 }
 .sheet-detail > .data-table-actions > a:not(.btn) {
   display: inline-flex;
   align-items: center;
 }
-.sheet-desktop-primary {
-  display: contents;
-}
-.sheet-point {
-  padding: 16px 0;
-  border-bottom: 1px solid var(--border);
-  overflow-wrap: anywhere;
-}
 .sheet-events li {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-divider);
 }
 .sheet-events time {
   white-space: nowrap;
 }
-.sheet-mobile-primary,
-.sheet-mobile-create {
-  display: none;
-}
+/* 「弄錯了？」的說明接成一段文字，不一句一行。 */
 .sheet-sentence {
-  display: block;
-  margin-bottom: 4px;
+  display: inline;
+  margin-right: var(--space-1);
 }
 .sheets-page [role='tablist'] {
-  gap: 8px;
-}
-.sheets-page [role='tab'] {
-  padding-inline: 8px;
-  font-size: 0.875rem;
+  gap: var(--space-2);
 }
 .sheet-guidance {
-  margin-block: 8px;
+  margin-block: var(--space-2);
   line-height: 1.6;
 }
 .sheet-quantity-row {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 16px;
+  gap: var(--space-4);
 }
+.sheet-selection-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin-block: var(--space-2);
+}
+.sheet-selection-row .sheet-selection-help {
+  flex: 1 1 28rem;
+  margin: 0;
+}
+.sheet-selection-row > .data-table-actions {
+  margin-top: 0;
+}
+.sheet-selection-explanation {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-selection-explanation > summary {
+  cursor: pointer;
+  min-height: 44px;
+  align-content: center;
+}
+.sheet-row-next > span {
+  min-width: 5em;
+  white-space: normal;
+}
+.sheet-row-next {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+/* 單列動作衝突的說明放在該列「下一步」欄，不撐寬整欄。 */
+.sheet-row-note {
+  flex: 1 0 100%;
+  max-width: 16em;
+  white-space: normal;
+}
+.sheet-item-instruction {
+  display: block;
+  margin-top: var(--space-1);
+}
+.sheet-item-note {
+  margin: var(--space-1) 0 0;
+}
+.sheet-outcome-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+.sheet-outcome-pass {
+  color: var(--color-status-success);
+}
+.sheet-outcome-fail {
+  color: var(--color-status-danger);
+}
+.sheet-measurement {
+  margin-block: var(--space-1);
+}
+.sheet-items td {
+  vertical-align: top;
+}
+.sheet-item-seq {
+  display: none;
+}
+.sheet-dialog-context {
+  margin: 0;
+}
+
+/* 名稱連結延伸到整列（電腦與手機都一樣），點按區不只是一行字；
+   勾選與列內按鈕保有獨立點擊範圍。 */
+.sheet-system tbody tr {
+  position: relative;
+}
+.sheet-system .sheet-row-title a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.sheet-system .sheet-select-control,
+.sheet-system .data-table-actions {
+  position: relative;
+  z-index: 1;
+}
+
 @media (min-width: 40rem) {
   .sheet-filter-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 12px;
+    column-gap: var(--space-3);
   }
   .sheet-filter-layout > [role='group'] {
     grid-column: 1 / -1;
   }
   .sheet-more-filters {
-    margin-block: 8px;
+    margin-block: var(--space-2);
   }
   .sheet-more-filters[open] {
     grid-column: 1 / -1;
@@ -230,36 +283,57 @@
   .sheet-system th[data-card-area='title'] {
     padding-left: 64px;
   }
-  .sheet-system td[data-card-area='title'] .data-table-value {
-    position: relative;
-  }
   .sheet-system .sheet-row-title,
   .sheet-system .sheet-row-meta {
     padding-left: 48px;
   }
+  /* 勾選框以整列為基準，垂直置中。 */
   .sheet-system .sheet-select-control {
     position: absolute;
-    left: 0;
-    top: 0;
+    left: var(--space-4);
+    top: 50%;
+    transform: translateY(-50%);
   }
   .sheet-filters > summary,
-  .sheet-info > summary {
+  .sheet-selection-explanation > summary {
     display: none;
   }
   .sheets-page .sheet-mobile-tag {
     display: none;
   }
+  .sheet-system .sheet-row-next {
+    flex-wrap: nowrap;
+  }
+  .sheet-system td[data-card-area='action'] {
+    width: 1%;
+    white-space: nowrap;
+  }
+  /* 每列內容垂直置中；項目表的多行內容維持靠上。 */
   .sheet-system .data-table td {
-    padding-block: 8px;
+    vertical-align: middle;
+  }
+  /* 狀態欄的徽章（含逾期）同一行，不折到下面。 */
+  .sheet-system .data-table td .badge-row {
+    flex-wrap: nowrap;
+  }
+  .sheet-items th:nth-child(2) {
+    width: 21%;
+  }
+  .sheet-items th:nth-child(3) {
+    width: 18%;
+  }
+  .sheet-items th:nth-child(4) {
+    width: 22%;
   }
 }
+
 @media (max-width: 39.999rem) {
   .sheet-filter-fields,
   .sheet-extra-fields,
   .sheet-info-grid,
   .sheet-form-grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    gap: var(--space-3);
   }
   .sheet-filter-fields > label,
   .sheet-extra-fields > label {
@@ -268,116 +342,22 @@
   .sheet-list {
     position: relative;
   }
-  .sheets-page > .page-header {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'title' 'action';
-    gap: 8px;
-    margin-bottom: 4px;
-  }
-  .sheets-page > .page-header h1 {
-    font-size: 1.25rem;
-  }
-  .sheet-list > .page-header {
-    min-height: 44px;
-    padding-right: 116px;
-  }
-  .sheet-list > .page-header .page-header-action {
-    display: none;
-  }
-  .sheet-detail > .page-header .page-header-action {
-    display: block;
-  }
-  .sheet-filters:not([open]) {
-    position: absolute;
-    top: 0;
-    right: 0;
-    margin: 0;
-  }
   .sheet-filters[open] {
-    margin: 8px 0;
+    margin: var(--space-2) 0;
   }
   .sheet-intro {
     line-height: 1.4;
   }
-  .sheet-list > p {
-    font-size: 0.875rem;
-    gap: 4px 8px;
-  }
   .sheet-system {
     margin-top: 0;
-  }
-  .sheet-system h2 {
-    gap: 4px 12px;
-    margin-block: 0 8px;
-  }
-  .sheet-system h2 small {
-    font-size: 0.8125rem;
-  }
-  /* 名稱連結延伸到整卡；勾選與列內按鈕保有獨立點擊範圍。 */
-  .sheet-system tbody tr {
-    position: relative;
-  }
-  .sheet-row-link {
-    color: inherit;
-    text-decoration: none;
-  }
-  .sheet-row-link::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-  }
-  .sheet-system .sheet-select-control,
-  .sheet-system .data-table-actions {
-    position: relative;
-    z-index: 1;
   }
   /* 44px 勾選區已含兩側內距，名稱不再額外縮窄。 */
   .sheet-system .sheet-row-title {
     gap: 0;
   }
-  .sheet-system .sheet-row-title > a {
-    font-size: 0.875rem;
-  }
-  /* 長名稱保留全文，縮緊字級以維持勾選區與文字互不覆蓋。 */
-  .sheet-system .sheet-long-title > a,
-  .sheet-long-title + .sheet-row-meta .sheet-subline {
-    font-size: 0.8125rem;
-  }
-  .sheet-detail.sheet-long-name > .page-header h1 {
-    font-size: clamp(1rem, 4.4vw, 1.03125rem);
-  }
-  .sheet-detail.sheet-long-name h2 {
-    font-size: 1rem;
-  }
-  .sheet-system
-    .data-table[data-card-layout]
-    tr:not(.data-table-detail):not(.data-table-group) {
-    gap: 6px 8px;
-    padding: 8px;
-  }
-  .sheet-system
-    .data-table[data-card-layout]
-    td[data-card-area='action']
-    .data-table-value {
-    font-size: 0.875rem;
-  }
   .sheet-results {
     display: flex;
     flex-direction: column;
-  }
-  .sheet-selection-help {
-    font-size: 0.8125rem;
-    line-height: 1.4;
-  }
-  .sheet-mobile-primary,
-  .sheet-mobile-create {
-    display: block;
-  }
-  .sheet-desktop-primary {
-    display: none;
-  }
-  .sheet-list > .empty-state > .btn-primary {
-    display: none;
   }
   .sheet-detail > .data-table-actions {
     display: flex;
@@ -392,113 +372,15 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .sheet-detail > section > h2 {
-    font-size: 1rem;
-  }
-  .sheet-detail > .confirm-box-modal {
-    inset: 0;
-    width: 100%;
-    height: 100dvh;
-    max-height: 100dvh;
-    transform: none;
-    border-radius: 0;
-    margin: 0;
-    overflow-y: auto;
-  }
-  .sheet-mobile-create > .bottom-bar,
-  .sheet-list > .bottom-bar,
-  .sheet-mobile-primary > .bottom-bar {
-    position: fixed;
-    inset-inline: 0;
-    inset-block-end: 0;
-    margin-inline: 0;
-    width: 100%;
-  }
-  .sheet-list > .bottom-bar[data-actions='2'] {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  }
-}
-
-/* 表頭與列卡沿用同一份內容，避免桌機與手機的結果各自更新。 */
-.sheet-selection-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-block: 8px;
-}
-.sheet-selection-row .sheet-selection-help {
-  flex: 1 1 28rem;
-  margin: 0;
-}
-.sheet-row-next > span {
-  min-width: 5em;
-  white-space: normal;
-}
-.sheet-row-next {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-}
-.sheet-item-instruction {
-  display: block;
-  color: var(--text-muted);
-  font-size: 0.8125rem;
-  margin-top: 4px;
-}
-.sheet-item-note {
-  margin: 4px 0 0;
-}
-.sheet-outcome-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
-}
-.sheet-outcome-pass {
-  color: var(--color-status-success);
-}
-.sheet-outcome-fail {
-  color: var(--color-status-danger);
-}
-.sheet-measurement {
-  margin-block: 4px;
-}
-.sheet-items td {
-  vertical-align: top;
-}
-@media (min-width: 40rem) {
-  .sheet-system .sheet-row-next {
-    flex-wrap: nowrap;
-  }
-  .sheet-system td[data-card-area='action'] {
-    width: 1%;
-    white-space: nowrap;
-  }
-  .sheet-items th:nth-child(2) {
-    width: 24%;
-  }
-  .sheet-items th:nth-child(3) {
-    width: 17%;
-  }
-  .sheet-items th:nth-child(4) {
-    width: 25%;
-  }
-}
-.sheet-item-seq {
-  display: none;
-}
-@media (max-width: 39.999rem) {
   .sheet-items .data-table td {
     grid-template-columns: 4em minmax(0, 1fr);
-    gap: 8px;
-    padding-block: 4px;
+    gap: var(--space-2);
+    padding-block: var(--space-1);
   }
   .sheet-items .data-table tr {
     padding-block: var(--space-2);
   }
-  /* 序號併進標題；沒有內容的備註不佔一列。 */
+  /* 序號併進標題；沒有內容的備註與標準不佔一列。 */
   .sheet-item-seq {
     display: inline;
     font-weight: 700;
@@ -517,58 +399,8 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
-}
-
-.sheet-selection-explanation {
-  flex: 1;
-  min-width: 0;
-}
-.sheet-selection-explanation > summary {
-  cursor: pointer;
-  min-height: 44px;
-  align-content: center;
-  font-size: 0.8125rem;
-}
-.sheet-selection-row > .data-table-actions {
-  margin-top: 0;
-}
-@media (min-width: 40rem) {
-  .sheet-selection-explanation > summary {
-    display: none;
-  }
-  .sheet-system .data-table td {
-    padding-block: 4px;
-  }
-}
-@media (max-width: 39.999rem) {
-  .sheet-list > .page-header {
-    margin: 0;
-    min-height: 44px;
-  }
-  .sheet-list > .page-header h1 {
-    font-size: 1.125rem;
-  }
-  .sheet-list .sheet-intro {
-    font-size: 0.8125rem;
-    line-height: 1.2;
-    margin: 0;
-  }
-  .sheet-list > p:not(.sheet-intro) {
-    margin-block: 2px;
-    font-size: 0.8125rem;
-    line-height: 1.3;
-  }
-  .sheet-list .sheet-system h2 {
-    font-size: 0.875rem;
-    line-height: 1.3;
-    margin-bottom: 4px;
-    gap: 2px 8px;
-  }
-  .sheet-list .sheet-system h2 small {
-    font-size: 0.75rem;
-  }
   .sheet-selection-row {
-    gap: 0 8px;
+    gap: 0 var(--space-2);
     margin: 0;
     flex-wrap: nowrap;
   }
@@ -582,17 +414,6 @@
     flex-wrap: wrap;
   }
   .sheet-selection-row .sheet-selection-help {
-    margin: 0 0 8px;
+    margin: 0 0 var(--space-2);
   }
-}
-.sheet-dialog-context {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 0.8125rem;
-}
-/* 單列動作衝突的說明放在該列「下一步」欄，不撐寬整欄。 */
-.sheet-row-note {
-  flex: 1 0 100%;
-  max-width: 16em;
-  white-space: normal;
 }

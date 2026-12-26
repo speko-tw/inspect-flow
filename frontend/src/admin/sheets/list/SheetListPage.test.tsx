@@ -1091,6 +1091,79 @@ describe('SheetListPage', () => {
     },
   )
 
+  it('數字對得起來：晶片、組頭、總數與已作廢張數都和清單核對', async () => {
+    const app = setup(undefined, 'manager')
+    await waitFor(() =>
+      expect(document.querySelector('.sheet-system tbody tr')).not.toBeNull(),
+    )
+    // 把所有分頁載入完，再逐項核對畫面數字。
+    for (let i = 0; i < 5 && screen.queryByText('載入更多'); i += 1) {
+      const before = document.querySelectorAll('.sheet-system tbody tr').length
+      fireEvent.click(screen.getByText('載入更多'))
+      await waitFor(() =>
+        expect(
+          document.querySelectorAll('.sheet-system tbody tr').length,
+        ).toBeGreaterThan(before),
+      )
+    }
+    const world = app.controls.world()
+    // 畫面上每列的狀態徽章是比對基準；統計數字都要等於這些列的張數。
+    const statusOf = (row: Element) =>
+      row.querySelector('td[data-label="狀態"] .badge-row')!.firstElementChild!
+        .textContent!
+    const allRows = [...document.querySelectorAll('.sheet-system tbody tr')]
+    const countRows = (rows: Element[], label: string) =>
+      rows.filter((r) => statusOf(r).startsWith(label)).length
+    const chipCount = (label: string) =>
+      Number(
+        document
+          .querySelector(`button[aria-pressed][aria-label^="${label}，"]`)!
+          .getAttribute('aria-label')!
+          .match(/(\d+) 張/)![1],
+      )
+    expect(chipCount('全部')).toBe(allRows.length)
+    expect(chipCount('草稿')).toBe(countRows(allRows, '草稿'))
+    expect(chipCount('待填')).toBe(countRows(allRows, '待填'))
+    expect(chipCount('進行中')).toBe(countRows(allRows, '進行中'))
+    expect(chipCount('已查完缺失待處理')).toBe(
+      countRows(allRows, '已完成・缺失待處理'),
+    )
+    expect(chipCount('已完成')).toBe(
+      countRows(allRows, '已完成') - countRows(allRows, '已完成・缺失待處理'),
+    )
+    expect(document.body.textContent).toContain(
+      `共 ${allRows.length} 張，${countRows(allRows, '待填')} 張待填`,
+    )
+    for (const type of ['進料', '施工', '測試'])
+      expect(chipCount(type)).toBe(
+        allRows.filter(
+          (r) =>
+            r.querySelector('td[data-label="類型"]')!.textContent === type,
+        ).length,
+      )
+    // 每個系統組頭：已完成／非草稿張數與草稿張數
+    for (const section of document.querySelectorAll('.sheet-system')) {
+      const rows = [...section.querySelectorAll('tbody tr')]
+      const heading = section.querySelector('h2')!.textContent!
+      const draft = countRows(rows, '草稿')
+      const done =
+        countRows(rows, '已完成') - countRows(rows, '已完成・缺失待處理')
+      expect(heading).toContain(`${done}/${rows.length - draft} 完成`)
+      if (draft) expect(heading).toContain(`另有 ${draft} 張草稿`)
+      else expect(heading).not.toContain('另有')
+    }
+    // 已作廢
+    fireEvent.click(screen.getByText(/^已作廢（/))
+    const voided = world.sheets.filter((s) => s.status === 'CANCELLED').length
+    await waitFor(() =>
+      expect(document.querySelectorAll('.sheet-voided tbody tr').length).toBe(
+        voided,
+      ),
+    )
+    expect(screen.getByText(`已作廢（${voided}）`)).toBeInTheDocument()
+    app.restore()
+  })
+
   it('載入更多失敗保留原列，重試沿用同一游標', async () => {
     const app = setup()
     await screen.findAllByRole('table')

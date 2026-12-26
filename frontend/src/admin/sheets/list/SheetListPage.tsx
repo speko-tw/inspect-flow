@@ -479,7 +479,6 @@ export default function SheetListPage({
               </label>
             )}
             <Link
-              className="sheet-row-link"
               to={`${base}/${s.id}`}
               state={{ returnTo: base + '?' + params }}
               onClick={(event) => {
@@ -503,7 +502,7 @@ export default function SheetListPage({
             </Link>
           </div>
           <div className="sheet-row-meta">
-            <small className="sheet-subline">
+            <span className="sheet-subline meta-data">
               {s.checklist.title}｜{locationLabel(s)}
               {s.intake?.delivery_no && (
                 <>
@@ -511,7 +510,7 @@ export default function SheetListPage({
                 </>
               )}
               {s.cancelled?.reason && `｜原因：${s.cancelled.reason}`}
-            </small>
+            </span>
           </div>
         </>
       ),
@@ -617,8 +616,8 @@ export default function SheetListPage({
           )
         }
       />
-      <p className="sheet-intro">
-        查驗單＝這一次要查的一張單；檢查表＝事先印好的表。
+      <p className="sheet-intro text-note">
+        查驗單＝這次要查的一張；檢查表＝事先印好的表。
       </p>
       <StatusLine
         now={stats && `共 ${stats.total} 張，${stats.by_view.PENDING} 張待填`}
@@ -683,15 +682,18 @@ export default function SheetListPage({
           const count = stats?.by_system.find((s) => s.name === system)
           return (
             <section className="sheet-system" key={system}>
-              <h2>
-                {system}{' '}
-                <small>
+              <h2 className="group-heading">
+                {system}
+                <span className="group-heading-count">
+                  ·{' '}
                   {count
                     ? `${count.done}/${count.total} 完成`
                     : '張數暫時無法取得'}
-                </small>
+                </span>
                 {!!count?.draft && (
-                  <small>另有 {count.draft} 張草稿，還沒派出</small>
+                  <span className="group-heading-count">
+                    · 另有 {count.draft} 張草稿，還沒派出
+                  </span>
                 )}
               </h2>
               <DataTable
@@ -708,15 +710,6 @@ export default function SheetListPage({
         <Button loading={moreBusy} onClick={() => void loadMore()}>
           載入更多
         </Button>
-      )}
-      {selected.size === 0 && canCreate && (
-        <div className="sheet-mobile-create">
-          <BottomBar>
-            <Link className="btn btn-primary" to={`${base}/new`}>
-              ＋ 開查驗單
-            </Link>
-          </BottomBar>
-        </div>
       )}
       {selected.size > 0 && (
         <BottomBar

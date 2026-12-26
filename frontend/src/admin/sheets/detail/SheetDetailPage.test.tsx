@@ -115,7 +115,7 @@ describe('內業單頁的動作契約', () => {
       '檢查人員',
     )
     const wrong = screen.getByRole('region', { name: '弄錯了？' })
-    expect(wrong).toHaveTextContent('更正基本資料不會改到已核發的報告')
+    expect(wrong).toHaveTextContent('更正不會改到已核發的報告')
   })
 
   it('唯讀動作集合不顯示任何寫入按鈕，提供找人指引', async () => {

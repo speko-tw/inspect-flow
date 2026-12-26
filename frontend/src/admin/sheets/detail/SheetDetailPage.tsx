@@ -352,7 +352,7 @@ export default function SheetDetailPage({
               sheet.cancelled?.reason ?? '未記錄'
             }）。不算進度、不進報告，紀錄還在。`
           : sheet.status === 'COMPLETED'
-            ? '這張單已完成，不能刪除。整張弄錯可以作廢；資料寫錯可以更正基本資料，舊值會保留。'
+            ? '這張單已完成，不能刪除。整張弄錯可以作廢；資料寫錯可以更正基本資料（舊值會保留）。'
             : sheet.has_record
               ? `這張單已有紀錄，現在已判定 ${sheet.progress.judged_count} 項，不能刪除。` +
                 '進行中填錯某一項，直接改那一項；整張弄錯，可以作廢。'
@@ -382,9 +382,14 @@ export default function SheetDetailPage({
     </Link>
   ) : null
 
-  const infoFields = [
+  // 檢查表、位置、派給誰是現場與內業必看的，手機也直接顯示；
+  // 其餘細節收進「詳細資料」。
+  const keyFields: Array<[string, string | null | undefined]> = [
     ['檢查表', sheet.checklist.title],
     ['位置', sheet.zone?.name],
+    ['派給', sheet.assignee?.name_zh],
+  ]
+  const detailFields: Array<[string, string | null | undefined]> = [
     ['位置補充', sheet.location_text],
     ['系統', sheet.system.name],
     [
@@ -399,13 +404,14 @@ export default function SheetDetailPage({
     ],
     ['批次', sheet.batch?.name],
     ['預定完成日', formatSheetDate(sheet.due_date)],
-    ['派給', sheet.assignee?.name_zh],
     ['開始填寫的人', sheet.started_by_user?.name_zh],
     ['完成的人', sheet.completed_by_user?.name_zh],
-    ...(sheet.actual_inspector ? [['檢查人員', sheet.actual_inspector]] : []),
+    ...(sheet.actual_inspector
+      ? ([['檢查人員', sheet.actual_inspector]] as Array<[string, string]>)
+      : []),
     ['檢查日期', formatSheetDate(sheet.inspection_date)],
     ...(sheet.intake
-      ? [
+      ? ([
           ['進場日', formatSheetDate(sheet.intake.arrival_date)],
           ['送貨單號', sheet.intake.delivery_no],
           ['存放位置', sheet.intake.storage_location],
@@ -415,15 +421,22 @@ export default function SheetDetailPage({
               .filter(Boolean)
               .join(' '),
           ],
-        ]
+        ] as Array<[string, string | null | undefined]>)
       : []),
     ...(sheet.test
-      ? [
+      ? ([
           ['介質', sheet.test.medium],
           ['測試壓力', sheet.test.test_pressure],
-        ]
+        ] as Array<[string, string | null | undefined]>)
       : []),
   ]
+  const infoFields = [...keyFields, ...detailFields]
+  const infoRows = (fields: typeof infoFields) =>
+    fields
+      .filter(([, value]) => value)
+      .map(([label, value]) => (
+        <InfoRow key={label} label={label} value={keepTogether(value || '')} />
+      ))
 
   return (
     <article
@@ -455,21 +468,20 @@ export default function SheetDetailPage({
           </BadgeRow>
         }
       />
-      <details className="sheet-info" open={wide || undefined}>
-        <summary>詳細資料</summary>
-        <div className="sheet-info-grid">
-          {infoFields
-            .filter(([, value]) => value)
-            .map(([label, value]) => (
-              <InfoRow
-                key={label}
-                label={label}
-                value={keepTogether(value || '')}
-              />
-            ))}
-        </div>
+      <div className="sheet-info">
+        {wide ? (
+          <div className="sheet-info-grid">{infoRows(infoFields)}</div>
+        ) : (
+          <>
+            <div className="sheet-info-grid">{infoRows(keyFields)}</div>
+            <details>
+              <summary>詳細資料</summary>
+              <div className="sheet-info-grid">{infoRows(detailFields)}</div>
+            </details>
+          </>
+        )}
         {infoFields.some(([, value]) => !value) && (
-          <p className="sheet-missing">
+          <p className="sheet-missing text-note">
             未填：
             {infoFields
               .filter(([, value]) => !value)
@@ -477,7 +489,7 @@ export default function SheetDetailPage({
               .join('、')}
           </p>
         )}
-      </details>
+      </div>
       <StatusSentences
         is={`${TYPE_LABELS[sheet.inspection_type]}查驗單`}
         now={`已填齊 ${sheet.progress.complete_count}/${
@@ -493,7 +505,6 @@ export default function SheetDetailPage({
         </Notice>
       )}
       <RowActions>
-        <span className="sheet-desktop-primary">{primary}</span>
         {can('assign') && (
           <Button onClick={() => void openAction('assign')}>改派</Button>
         )}
@@ -563,7 +574,7 @@ export default function SheetDetailPage({
               ))}
             {sheet.report_refs.length > 0 && (
               <span className="sheet-sentence">
-                已收進報告的單，更正基本資料不會改到已核發的報告；
+                已收進報告的單，更正不會改到已核發的報告；
                 要改報告，請專案經理按「更正這份報告」。
               </span>
             )}
@@ -639,11 +650,7 @@ export default function SheetDetailPage({
           </li>
         )}
       </DangerZone>
-      {primary && !action && (
-        <div className="sheet-mobile-primary">
-          <BottomBar>{primary}</BottomBar>
-        </div>
-      )}
+      {primary && !action && <BottomBar>{primary}</BottomBar>}
       {action && (
         <SheetActionDialog
           action={action}
