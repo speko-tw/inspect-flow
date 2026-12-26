@@ -1,6 +1,4 @@
 // 現場填寫、暫存、缺失與改善的假資料處理器（端點 27～37）。
-// 假資料把照片視為已由（沒有模擬的）照片 API 上傳：寫入結果時，該項照片
-// 張數補到下限，這樣畫面可以完整走完填寫流程。
 
 import type {
   BulkNaBody,
@@ -36,6 +34,7 @@ import {
 import { identityOf, nextId, personRef } from '../world'
 
 const DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
 const METHODS: Record<string, Method[]> = {
   INTAKE: ['RETURN', 'EXCHANGE', 'RECHECK', 'OTHER'],
   BUILD: ['REPAIR', 'REWORK', 'OTHER'],
@@ -65,6 +64,40 @@ function pointOf(sheet: SheetDetail, id: string) {
 function requireInProgress(sheet: SheetDetail): void {
   if (sheet.status !== 'IN_PROGRESS')
     fail(409, 'inspection_result.task_locked')
+}
+
+function measurementProblems(
+  sheet: SheetDetail,
+  pointId: string,
+  values: Array<{ field_id: string; value: string }>,
+): HttpFieldError[] {
+  const point = pointOf(sheet, pointId)
+  const fields: HttpFieldError[] = []
+  const seen = new Set<string>()
+  values.forEach((value, index) => {
+    const base = `/measurements/${index}`
+    const field = point.measurement_fields.find(
+      (f) => f.field_id === value.field_id,
+    )
+    if (!field || seen.has(value.field_id)) {
+      fields.push({ path: `${base}/field_id`, code: 'field.invalid' })
+    } else if (value.value !== '') {
+      let valid = true
+      if (field.field_type === 'number') {
+        valid =
+          NUMBER.test(value.value) && Number.isFinite(Number(value.value))
+      } else if (field.field_type === 'datetime') {
+        const parsed = new Date(`${value.value}:00Z`)
+        valid =
+          DATETIME.test(value.value) &&
+          Number.isFinite(parsed.getTime()) &&
+          parsed.toISOString().slice(0, 16) === value.value
+      }
+      if (!valid) fields.push({ path: `${base}/value`, code: 'field.invalid' })
+    }
+    seen.add(value.field_id)
+  })
+  return fields
 }
 
 function validateResult(
@@ -101,35 +134,9 @@ function validateResult(
         break
       }
     }
-    body.measurements?.forEach((value, index) => {
-      const field = point.measurement_fields.find(
-        (f) => f.field_id === value.field_id,
-      )
-      if (!field) {
-        fields.push({
-          path: `/measurements/${index}/field_id`,
-          code: 'field.invalid',
-        })
-      } else if (
-        field.field_type === 'datetime' &&
-        value.value &&
-        !DATETIME.test(value.value)
-      ) {
-        fields.push({
-          path: `/measurements/${index}/value`,
-          code: 'field.invalid',
-        })
-      } else if (
-        field.field_type === 'number' &&
-        value.value &&
-        Number.isNaN(Number(value.value))
-      ) {
-        fields.push({
-          path: `/measurements/${index}/value`,
-          code: 'field.invalid',
-        })
-      }
-    })
+    fields.push(
+      ...measurementProblems(sheet, pointId, body.measurements ?? []),
+    )
   }
   return fields
 }
@@ -215,6 +222,7 @@ function saveResult(
     ...results.filter((item) => item.point_id !== pointId),
     result,
   ])
+  point.needs_refill = false
   // 判定成功寫入的同交易刪除該項暫存（SHT-R61）。
   ctx.world.drafts.set(
     sheet.id,
@@ -222,9 +230,6 @@ function saveResult(
       (d) => d.point_id !== pointId,
     ),
   )
-  if (result.outcome !== 'NA') {
-    point.photo_count = Math.max(point.photo_count, point.min_photos)
-  }
   sheet.started_by_user = sheet.started_by_user ?? personRef(ctx.me())
   return { result, created: !existing }
 }
@@ -378,7 +383,7 @@ export const fill = {
       !body.na_reason &&
       !(body.measurements?.length ?? 0)
     if (empty) fail(422, 'result_draft.empty')
-    const fields: HttpFieldError[] = []
+    const fields = measurementProblems(sheet, pointId, body.measurements ?? [])
     if (body.severity && body.outcome !== 'FAIL') {
       fields.push({ path: '/severity', code: 'field.invalid' })
     }
@@ -490,7 +495,8 @@ export const fill = {
         }
         const uploaded = ctx.uploads.get(deficiencyId) ?? new Set<string>()
         photos.forEach((id, index) => {
-          if (!uploaded.has(id)) invalid(`/photo_ids/${index}`)
+          if (!uploaded.has(id) || photos.indexOf(id) !== index)
+            invalid(`/photo_ids/${index}`)
         })
         if (
           body.method &&
@@ -513,6 +519,8 @@ export const fill = {
         }
         deficiency.follow_ups = [followUp, ...deficiency.follow_ups]
         deficiency.state = body.state
+        // 只有新紀錄消耗未綁定照片；同鍵回放在進入此交易前已返回。
+        photos.forEach((id) => uploaded.delete(id))
         emit(ctx, sheet.id, 'inspection_result.follow_up_registered', {
           state: body.state,
           photos: photos.length,

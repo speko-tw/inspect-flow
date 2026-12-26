@@ -7,6 +7,7 @@ import {
   deficienciesApi,
   draftsApi,
   fieldApi,
+  lifecycleApi,
   overdueApi,
   resultsApi,
   setSheetsTransport,
@@ -297,11 +298,19 @@ describe('開單、冪等與復原', () => {
       mode: 'DRAFT',
       rows: [row(build.id, [zones[0].id, zones[1].id])],
     }
-    const first = await sheetsApi.createBatch(pid, body, 'key-1')
+    const first = await sheetsApi.createBatch(
+      pid,
+      body,
+      '00000000-0000-4000-8000-000000000001',
+    )
     expect(first.replayed).toBe(false)
     expect(first.data.count).toBe(2)
     const before = world.sheets.length
-    const again = await sheetsApi.createBatch(pid, body, 'key-1')
+    const again = await sheetsApi.createBatch(
+      pid,
+      body,
+      '00000000-0000-4000-8000-000000000001',
+    )
     expect(again.replayed).toBe(true)
     expect(again.data.creation_group_id).toBe(first.data.creation_group_id)
     expect(world.sheets.length).toBe(before)
@@ -309,7 +318,7 @@ describe('開單、冪等與復原', () => {
       .createBatch(
         pid,
         { ...body, rows: [row(build.id, [zones[2].id])] },
-        'key-1',
+        '00000000-0000-4000-8000-000000000001',
       )
       .catch((e: unknown) => e)) as SheetsApiError
     expect(conflict.code).toBe('inspection_task.idempotency_conflict')
@@ -319,7 +328,7 @@ describe('開單、冪等與復原', () => {
     })
     expect(world.sheets.length).toBe(before - 2)
     const undone = (await sheetsApi
-      .createBatch(pid, body, 'key-1')
+      .createBatch(pid, body, '00000000-0000-4000-8000-000000000001')
       .catch((e: unknown) => e)) as SheetsApiError
     expect(undone.code).toBe('inspection_task.open_request_undone')
   })
@@ -334,9 +343,9 @@ describe('開單、冪等與復原', () => {
         pid,
         {
           mode: 'DISPATCH',
-          rows: [row(build.id, [null]), row(build.id, [])],
+          rows: [row(build.id, [null]), row(build.id, [null])],
         },
-        'key-2',
+        '00000000-0000-4000-8000-000000000002',
       )
       .catch((e: unknown) => e)) as SheetsApiError
     expect(error.status).toBe(422)
@@ -358,7 +367,11 @@ describe('開單、冪等與復原', () => {
       locations: Array.from({ length: 20 }, () => ({ zone_id: null })),
     }))
     const error = (await sheetsApi
-      .createBatch(pid, { mode: 'DRAFT', rows }, 'key-3')
+      .createBatch(
+        pid,
+        { mode: 'DRAFT', rows },
+        '00000000-0000-4000-8000-000000000003',
+      )
       .catch((e: unknown) => e)) as SheetsApiError
     expect(error.code).toBe('inspection_task.batch_too_large')
     expect(error.details).toEqual({ limit: 50, requested: 60 })
@@ -383,7 +396,11 @@ describe('409 與其他錯誤', () => {
   it('修改用過期的 row_version：409 帶目前的單', async () => {
     const { controls } = start({ role: 'engineer' })
     const sheet = controls.world().sheets.find((s) => s.status === 'PENDING')!
-    const stale = sheet.row_version - 1
+    const stale = sheet.row_version
+    await sheetsApi.update(sheet.id, {
+      expected_row_version: stale,
+      name: '第一次更新',
+    })
     const error = (await sheetsApi
       .update(sheet.id, { expected_row_version: stale, name: '改名' })
       .catch((e: unknown) => e)) as SheetsApiError
@@ -458,7 +475,7 @@ describe('現場一輪：開始、暫存、填寫、完成、缺失與改善', (
         mode: 'DISPATCH',
         rows: [{ ...row(build.id, [zone.id]), assignee_id: assignee.id }],
       },
-      'flow-1',
+      '00000000-0000-4000-8000-000000000004',
     )
     const id = opened.data.items[0].sheet.id
     expect(opened.data.items[0].sheet.status).toBe('PENDING')
@@ -506,6 +523,13 @@ describe('現場一輪：開始、暫存、填寫、完成、缺失與改善', (
       expect(result.created).toBe(true)
     }
     expect((await draftsApi.list(id)).items).toEqual([])
+    // mock 不替結果補照片；此故事另種入已上傳照片的覆蓋。
+    expect((await resultsApi.completionCheck(id)).ready).toBe(false)
+    world.sheets
+      .find((s) => s.id === id)!
+      .points.forEach((point) => {
+        point.photo_count = point.min_photos
+      })
     expect((await resultsApi.completionCheck(id)).ready).toBe(true)
 
     const done = await sheetsApi.complete(id, {
@@ -526,13 +550,13 @@ describe('現場一輪：開始、暫存、填寫、完成、缺失與改善', (
       deficiency.id,
       { capture_source: 'camera' },
       new Blob(['x']),
-      'photo-1',
+      '00000000-0000-4000-8000-000000000005',
     )
     const improving = await deficienciesApi.registerFollowUp(
       id,
       deficiency.id,
       { state: 'IMPROVING', note: '已排定', photo_ids: [photo.data.id] },
-      'follow-1',
+      '00000000-0000-4000-8000-000000000007',
     )
     expect(improving.data.state).toBe('IMPROVING')
     const forbidden = (await deficienciesApi
@@ -540,7 +564,7 @@ describe('現場一輪：開始、暫存、填寫、完成、缺失與改善', (
         id,
         deficiency.id,
         { state: 'IMPROVED', note: '完成', photo_ids: [photo.data.id] },
-        'follow-2',
+        '00000000-0000-4000-8000-000000000008',
       )
       .catch((e: unknown) => e)) as SheetsApiError
     expect(forbidden.status).toBe(403)
@@ -551,22 +575,29 @@ describe('現場一輪：開始、暫存、填寫、完成、缺失與改善', (
         id,
         deficiency.id,
         { state: 'IMPROVED', note: '完成' },
-        'follow-3',
+        '00000000-0000-4000-8000-000000000009',
       )
       .catch((e: unknown) => e)) as SheetsApiError
     expect(missingPhoto.code).toBe('deficiency.photo_required')
+    const afterPhoto = await deficienciesApi.uploadPhoto(
+      id,
+      deficiency.id,
+      { capture_source: 'camera' },
+      new Blob(['after']),
+      '00000000-0000-4000-8000-000000000006',
+    )
     const improved = await deficienciesApi.registerFollowUp(
       id,
       deficiency.id,
-      { state: 'IMPROVED', note: '已改善', photo_ids: [photo.data.id] },
-      'follow-3',
+      { state: 'IMPROVED', note: '已改善', photo_ids: [afterPhoto.data.id] },
+      '00000000-0000-4000-8000-000000000009',
     )
     expect(improved.data.state).toBe('IMPROVED')
     const replay = await deficienciesApi.registerFollowUp(
       id,
       deficiency.id,
-      { state: 'IMPROVED', note: '已改善', photo_ids: [photo.data.id] },
-      'follow-3',
+      { state: 'IMPROVED', note: '已改善', photo_ids: [afterPhoto.data.id] },
+      '00000000-0000-4000-8000-000000000009',
     )
     expect(replay.replayed).toBe(true)
     expect((await sheetsApi.get(id)).deficiency.open).toBe(0)
@@ -718,6 +749,7 @@ describe('位置、批次、檢查表與統計', () => {
     const target = list.items.find((c) => c.open_sheet_count)!
     const points = target.inspection_points!
     const changed = points.map((point, index) => ({
+      id: point.id,
       sequence: point.sequence,
       title: index === 0 ? `${point.title}（改）` : point.title,
       instruction: point.instruction,
@@ -729,6 +761,7 @@ describe('位置、批次、檢查表與統計', () => {
     void changed
     const preview = await checklistsApi.previewChange(pid, target.id, {
       inspection_points: points.map((point, index) => ({
+        id: point.id,
         sequence: point.sequence,
         title: `${point.title}${index === 0 ? '（改）' : ''}`,
         instruction: point.instruction,
@@ -753,6 +786,7 @@ describe('位置、批次、檢查表與統計', () => {
     const needChoice = (await checklistsApi
       .update(pid, target.id, {
         inspection_points: points.map((point) => ({
+          id: point.id,
           sequence: point.sequence,
           title: point.title,
           instruction: point.instruction,
@@ -869,15 +903,20 @@ async function allSheetsWith(
   return items
 }
 
-describe('53 個端點全部由假資料回答，且回應都符合契約', () => {
+describe('54 個端點全部由假資料回答，且回應都符合契約', () => {
   it('逐一呼叫一遍', async () => {
     const run = start({ role: 'manager' })
     const { pid, controls, seen } = run
     const world = controls.world()
     const id = (status: SheetStatus) =>
       world.sheets.find((s) => s.status === status)!
-    const key = (n: string) => `tour-${n}`
+    const keys = new Map<string, string>()
+    const key = (name: string) => {
+      if (!keys.has(name)) keys.set(name, crypto.randomUUID())
+      return keys.get(name)!
+    }
 
+    await lifecycleApi.get(pid)
     await zonesApi.list(pid)
     const zone = await zonesApi.create(pid, { name: '巡禮區', floor: '2F' })
     await zonesApi.batchCreate(pid, { rows: [{ name: '巡禮區二' }] })
@@ -951,6 +990,12 @@ describe('53 個端點全部由假資料回答，且回應都符合契約', () =
           .map((f) => ({ field_id: f.field_id, value: '1' })),
       })
     }
+    // 此巡禮的照片由測試資料明確種入，結果 API 不自動補覆蓋。
+    world.sheets
+      .find((s) => s.id === draftId)!
+      .points.forEach((p) => {
+        p.photo_count = p.min_photos
+      })
     await sheetsApi.complete(draftId)
     const [deficiency] = (await deficienciesApi.list(draftId)).items
     await deficienciesApi.create(draftId, point.point_id, {
@@ -1149,6 +1194,7 @@ describe('檢查表改動後的舊結果與重填', () => {
     const record = world.checklists.find((c) => c.id === sheet.checklist.id)!
     // 每項照片下限改成 3 張＝結構變動，所有已填的項目都要重新查核。
     const points = record.points.map((point) => ({
+      id: point.id,
       sequence: point.sequence,
       title: point.title,
       instruction: point.instruction,
@@ -1516,7 +1562,7 @@ describe('四點澄清的行為', () => {
         sheet.id,
         deficiency.id,
         { state, note: `第 ${index + 1} 次` },
-        `order-${index}`,
+        crypto.randomUUID(),
       )
     }
     const [after] = (await deficienciesApi.list(sheet.id)).items

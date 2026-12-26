@@ -17,6 +17,20 @@ import { enums, errorDetails, shapes } from './contract.generated'
 /** 一個模型：欄位名稱對應形狀字串，或整個模型是一個別名（如陣列）。 */
 export type ModelShape = string | Readonly<Record<string, string>>
 
+/** 從後端請求 schema 產生的欄位限制，供 mock 複用。 */
+export interface InputConstraint {
+  trim?: boolean
+  minLength?: number
+  maxLength?: number
+  minItems?: number
+  maxItems?: number
+  minimum?: number
+  maximum?: number
+  exclusiveMinimum?: number
+  exclusiveMaximum?: number
+  pattern?: string
+}
+
 /** 回應或範例與契約不符。 */
 export class ContractError extends Error {
   readonly problems: string[]
@@ -84,7 +98,9 @@ function matchPrimitive(base: string, value: unknown): string | null {
     case 'utc':
       return typeof value === 'string' &&
         UTC_PATTERN.test(value) &&
-        isRealDate(value)
+        isRealDate(value) &&
+        Number.isFinite(new Date(value).getTime()) &&
+        new Date(value).toISOString().replace('.000Z', 'Z') === value
         ? null
         : 'expected UTC timestamp ending in Z'
     case 'decimal':
@@ -187,7 +203,8 @@ function matchModel(
     return
   }
   for (const key of Object.keys(value)) {
-    if (!(key in shape)) problems.push(`${path}/${key}: unknown key`)
+    if (!Object.hasOwn(shape, key))
+      problems.push(`${path}/${key}: unknown key`)
   }
   for (const [key, declared] of Object.entries(shape)) {
     const optional = declared.endsWith('?')
