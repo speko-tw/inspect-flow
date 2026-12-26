@@ -63,6 +63,11 @@ from app.models.reports import (
 from app.models.result_follow_ups import ResultFollowUp
 from app.models.role import Role, RolePermission
 from app.models.setup_code import SetupCode
+from app.models.support_report import (
+    SupportContent,
+    SupportGate,
+    SupportReceipt,
+)
 from app.models.task_corrections import TaskCorrection
 from app.models.template_suggestions import (
     TemplateSuggestion,
@@ -91,6 +96,9 @@ from app.models.user_invitation import UserInvitation
 from app.models.user_password import UserPassword
 
 __all__ = [
+    "SupportContent",
+    "SupportGate",
+    "SupportReceipt",
     "MailDelivery",
     "MailRateSlot",
     "MailToken",

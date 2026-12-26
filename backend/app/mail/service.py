@@ -6,19 +6,19 @@ import time
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import or_, select, true, update
+from sqlalchemy import and_, delete, inspect, or_, select, true, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import clock
 from app.db.engine import get_session_factory
-from app.mail import overdue
+from app.mail import overdue, support, support_storage
 from app.mail.flows import FLOW_PURPOSES, prepare
 from app.mail.messages import LINK_PATHS
 from app.mail.overdue import OVERDUE_PURPOSE
 from app.mail.settings import MailSettings, address
 from app.mail.tokens import revoke_tokens
 from app.mail.transport import DeliveryError, send_smtp, test_message
-from app.models import MailDelivery, User
+from app.models import MailDelivery, SupportContent, User
 
 logger = logging.getLogger(__name__)
 
@@ -118,14 +118,22 @@ class MailWorker:
             self._factory = get_session_factory()
         return self._factory
 
+    def cleanup_support_on_start(self) -> None:
+        """off 啟動亦清；首次未 migration 的空資料庫不建立新表。"""
+        with self.factory.begin() as db:
+            if inspect(db.get_bind()).has_table("support_contents"):
+                support.cleanup(db, self.settings)
+
     def cleanup(self) -> None:
         """過舊／跨世代待寄取消；已逾 lease 的傳送永不盲目重試。"""
         now = clock.utc_now()
         with self.factory.begin() as db:
+            support.cleanup(db, self.settings)
             db.execute(
                 update(MailDelivery)
                 .where(
                     MailDelivery.status == "queued",
+                    MailDelivery.purpose != support.PURPOSE,
                     or_(
                         MailDelivery.generation != self.settings.generation,
                         MailDelivery.created_at
@@ -157,9 +165,18 @@ class MailWorker:
             MailDelivery.status == "queued",
             MailDelivery.generation == self.settings.generation,
             MailDelivery.next_attempt_at <= now,
-            MailDelivery.attempts < self.settings.attempts,
-            MailDelivery.created_at
-            >= now - timedelta(seconds=self.settings.max_age_seconds),
+            or_(
+                and_(
+                    MailDelivery.purpose == support.PURPOSE,
+                    MailDelivery.created_at >= now - timedelta(hours=24),
+                ),
+                and_(
+                    MailDelivery.purpose != support.PURPOSE,
+                    MailDelivery.attempts < self.settings.attempts,
+                    MailDelivery.created_at
+                    >= now - timedelta(seconds=self.settings.max_age_seconds),
+                ),
+            ),
         )
         # 閒置時只做 SELECT；讀取交易先結束，再用 UPDATE 重驗資格。
         with self.factory() as db:
@@ -205,7 +222,20 @@ class MailWorker:
                 row.attempts,
                 row.purpose,
             )
-            if purpose == OVERDUE_PURPOSE:
+            created_at = row.created_at
+            if purpose == support.PURPOSE:
+                eligible = True
+
+                # 組信延到共用 try 內，任何例外都能離開 sending。
+                def build_support(settings):
+                    with self.factory() as source:
+                        return support.build_message(
+                            source, candidate, settings
+                        )
+
+                build = build_support
+                recipient = support.RECIPIENT
+            elif purpose == OVERDUE_PURPOSE:
                 # ADM-R86：寄前重驗並重組；只取純值，不新增寄送副作用。
                 digest = overdue.prepare(db, row, clock.utc_now())
                 blocked, build = digest.category, digest.build
@@ -249,10 +279,32 @@ class MailWorker:
                 category = error.category
                 status = (
                     "queued"
-                    if error.retryable and attempts < self.settings.attempts
+                    if error.retryable
+                    and (
+                        (
+                            purpose == support.PURPOSE
+                            and now < created_at + timedelta(hours=24)
+                        )
+                        or (
+                            purpose != support.PURPOSE
+                            and attempts < self.settings.attempts
+                        )
+                    )
                     else "failed"
                 )
-                delay = self.settings.retry_seconds * (2 ** (attempts - 1))
+                delay = (
+                    min(
+                        3600,
+                        self.settings.retry_seconds
+                        * (2 ** min(attempts - 1, 10)),
+                    )
+                    if purpose == support.PURPOSE
+                    else (self.settings.retry_seconds * (2 ** (attempts - 1)))
+                )
+            except Exception:
+                if purpose != support.PURPOSE:
+                    raise
+                status, category = "failed", "message_invalid"
         with self.factory.begin() as db:
             written = db.scalar(
                 update(MailDelivery)
@@ -270,6 +322,30 @@ class MailWorker:
                 )
                 .returning(MailDelivery.id)
             )
+            if written is not None and purpose == support.PURPOSE:
+                if status in {"sent", "cancelled", "dry-run"}:
+                    support_storage.remove(
+                        db,
+                        list(
+                            db.scalars(
+                                select(SupportContent.image_key).where(
+                                    SupportContent.delivery_id == candidate
+                                )
+                            )
+                        ),
+                    )
+                    db.execute(
+                        delete(SupportContent).where(
+                            SupportContent.delivery_id == candidate
+                        )
+                    )
+                elif status == "failed":
+                    number = db.scalar(
+                        select(SupportContent.number).where(
+                            SupportContent.delivery_id == candidate
+                        )
+                    )
+                    logger.warning("support failed number=%s", number)
         if written is None:
             logger.warning("mail purpose=%s recipient=*** lease_lost", purpose)
             return True

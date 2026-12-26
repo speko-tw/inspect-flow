@@ -50,24 +50,12 @@ it('ContactSection 保留空 live region；有複製結果後離開空節點規�
   expect(statuses[0]).toHaveClass('notice-success')
 })
 
-it('ReportSection 初始郵件與複製回饋皆為空，啟動郵件後保留同一播報節點', () => {
-  const { container } = render(<ReportSection from="/tasks" />)
-  const statuses = screen.getAllByRole('status')
-  expect(statuses).toHaveLength(5)
-  for (const status of statuses) {
-    expect(status).toBeEmptyDOMElement()
-    expect(status.matches(emptySelector())).toBe(true)
-  }
-  const mailStatus = container.querySelector('.support-mail-status')!
-  const stop = (event: Event) => event.preventDefault()
-  document.addEventListener('click', stop)
-  try {
-    fireEvent.click(screen.getByRole('link', { name: '用郵件 App 寫信' }))
-    expect(mailStatus).toHaveTextContent('信件尚未寄出')
-    expect(mailStatus.matches(emptySelector())).toBe(false)
-    expect(mailStatus).toHaveAttribute('role', 'status')
-    expect(container.querySelector('.support-mail-status')).toBe(mailStatus)
-  } finally {
-    document.removeEventListener('click', stop)
-  }
+it('ReportSection 保留空結果節點，欄位錯誤在表單內顯示', async () => {
+  const { container } = render(<ReportSection from="/sheets" />)
+  const result = container.querySelector('#report > [role="status"]')!
+  expect(result).toBeEmptyDOMElement()
+  fireEvent.click(screen.getByRole('button', { name: '送出回報' }))
+  await screen.findByText('請選擇一種問題。')
+  expect(container.querySelector('#report > [role="status"]')).toBe(result)
+  expect(result).toHaveAttribute('role', 'status')
 })

@@ -54,6 +54,7 @@ def test_aut_ac16_public_routes_match_the_registered_allowlist() -> None:
             ("POST", "/api/v1/auth/invitation-acceptances"),
             ("GET", "/api/v1/setup/status"),
             ("POST", "/api/v1/setup/admin-password"),
+            ("POST", "/api/v1/support/reports"),
             ("GET", "/api/v1/deployment/profile"),
             ("GET", "/api/v1/deployment/logo/{variant}"),
         }

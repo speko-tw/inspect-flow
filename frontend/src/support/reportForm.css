@@ -1,0 +1,119 @@
+/* SUP-R49：三題表單，沿用語意色票與共用底部操作列。 */
+.support-report-form {
+  max-width: 54rem;
+}
+.report-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.report-question {
+  min-width: 0;
+  margin: var(--space-4) 0;
+  padding: var(--space-4) 0;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.report-question > label,
+.report-question legend {
+  font-weight: 700;
+  font-size: 1.0625rem;
+}
+.report-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.report-options label:has(> input[type='radio']) {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-height: 52px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.report-options label:has(> input[type='radio']:checked) {
+  border-color: var(--color-action-primary);
+  background: var(--color-status-info-bg);
+}
+.report-options input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.support-report-form textarea,
+#report > label textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 8rem;
+  padding: var(--space-3);
+  margin: var(--space-2) 0;
+  resize: vertical;
+}
+.report-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+.report-pictures li {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+.report-pictures img {
+  width: 140px;
+  height: 100px;
+  object-fit: contain;
+}
+.report-result {
+  margin: var(--space-3) 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-status-info-border);
+  border-radius: var(--radius-md);
+  background: var(--color-status-info-bg);
+}
+.report-system {
+  margin: var(--space-4) 0;
+}
+.report-system summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+}
+.report-system dd {
+  margin: 0 0 var(--space-2);
+}
+.report-options label:last-child {
+  grid-column: 1 / -1;
+}
+@media (max-width: 41.99rem) {
+  .report-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .support-report-form {
+    padding-bottom: var(--space-4);
+  }
+}
+
+.report-question:has(> legend) {
+  padding-top: 0;
+}
+.report-question legend {
+  padding: 0 0 var(--space-2);
+}
+.report-options input {
+  margin: 3px 0 0;
+}
+.report-description-label {
+  display: block;
+}
+.report-description-label .support-muted {
+  display: block;
+  font-weight: 400;
+}

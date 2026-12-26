@@ -1,343 +1,219 @@
-// 支援頁區塊 ③ 寄信工具（SUP-AC04、AC08、AC09、AC36）。
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import ReportSection from './ReportSection'
+import { ReportFailure, sendReport, shrinkScreenshot } from './reportApi'
+import { copyText } from './clipboard'
 
-import { act, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-
-import { buildSystemInfoText } from '../reportProblem'
-import ReportSection, { MAIL_ESCALATE_MS } from './ReportSection'
-
-const CLICK_TIME = '2026-12-09T03:04:05.678Z'
-
-/** 郵件連結在 jsdom 沒有導覽能力；攔下預設動作避免雜訊。 */
-function swallowNavigation() {
-  const stop = (event: Event) => event.preventDefault()
-  document.addEventListener('click', stop)
-  return () => document.removeEventListener('click', stop)
-}
-
-function mailLink() {
-  return screen.getByRole<HTMLAnchorElement>('link', {
-    name: '用郵件 App 寫信',
-  })
-}
-
-function decodedBody(href: string) {
-  const body = new URLSearchParams(href.slice(href.indexOf('?') + 1)).get(
-    'body',
-  )
-  return body ?? ''
-}
-
-let removeStop: () => void
+vi.mock('./reportApi', async (original) => ({
+  ...(await original<typeof import('./reportApi')>()),
+  sendReport: vi.fn(),
+  shrinkScreenshot: vi.fn(),
+}))
+vi.mock('./clipboard', () => ({ copyText: vi.fn(async () => true) }))
 
 beforeEach(() => {
-  vi.useFakeTimers()
-  vi.setSystemTime(new Date(CLICK_TIME))
-  removeStop = swallowNavigation()
+  vi.mocked(sendReport).mockResolvedValue({
+    number: 'R1226-DEMO',
+    status: 'queued',
+    retry: 'DEMO-retry-token',
+  })
+  vi.stubGlobal(
+    'URL',
+    Object.assign(URL, {
+      createObjectURL: vi.fn(() => 'blob:demo'),
+      revokeObjectURL: vi.fn(),
+    }),
+  )
 })
 afterEach(() => {
-  removeStop()
-  vi.useRealTimers()
+  vi.clearAllMocks()
   vi.unstubAllGlobals()
-  vi.restoreAllMocks()
 })
 
-describe('SUP-AC08：方法一（郵件 App）', () => {
-  it('按下後就地顯示「信件尚未寄出」，仍在前景約 1.2 秒後升級提示', () => {
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+function fill() {
+  fireEvent.click(screen.getByRole('radio', { name: '照片或檔案傳不上去' }))
+  fireEvent.change(screen.getByLabelText(/發生了什麼事/), {
+    target: { value: 'DEMO 問題描述' },
+  })
+  fireEvent.change(screen.getByLabelText(/開發商要回信到哪裡/), {
+    target: { value: 'demo@example.test' },
+  })
+}
+
+function submit() {
+  fireEvent.click(screen.getByRole('button', { name: '送出回報' }))
+}
+
+it('三題必填就地提示並聚焦第一個欄位，沒有回報 mailto 或信件預覽', async () => {
+  const { container } = render(<ReportSection from={null} />)
+  submit()
+  await screen.findByText('請選擇一種問題。')
+  expect(screen.getAllByRole('radio')[0]).toHaveFocus()
+  expect(sendReport).not.toHaveBeenCalled()
+  expect(container.querySelector('a[href^="mailto:"]')).toBeNull()
+  expect(screen.queryByText('信件預覽')).toBeNull()
+})
+
+it('預填只有信箱，成功收據移焦、複製編號，改信箱沿用憑證', async () => {
+  render(
+    <ReportSection from="/projects/DEMO" initialEmail="demo@example.test" />,
+  )
+  expect(screen.getByLabelText(/開發商要回信到哪裡/)).toHaveValue(
+    'demo@example.test',
+  )
+  fill()
+  submit()
+  await screen.findByText('已收到你的回報')
+  expect(
+    screen.getByText('已收到你的回報').closest('[role="status"]'),
+  ).toHaveFocus()
+  fireEvent.click(screen.getByRole('button', { name: '複製編號' }))
+  await waitFor(() => expect(copyText).toHaveBeenCalledWith('R1226-DEMO'))
+  fireEvent.click(
+    screen.getByRole('button', { name: '信箱填錯了，改信箱再送一次' }),
+  )
+  fireEvent.change(screen.getByLabelText(/開發商要回信到哪裡/), {
+    target: { value: 'second@example.test' },
+  })
+  submit()
+  await waitFor(() => expect(sendReport).toHaveBeenCalledTimes(2))
+  const sent = vi.mocked(sendReport).mock.calls[1]![0]
+  expect(sent.get('retry')).toBe('DEMO-retry-token')
+  expect(sent.get('page')).toBe('/projects/:projectId')
+  expect(sent.get('email')).toBe('second@example.test')
+})
+
+it.each([503, 429, 500, 422, 0])(
+  '失敗 %s 保留文字，提供複製備援',
+  async (status) => {
+    vi.mocked(sendReport).mockRejectedValue(new ReportFailure(status, 50))
     render(<ReportSection from="/sheets" />)
-    fireEvent.click(mailLink())
-    const status = screen.getAllByRole('status')[0]
-    expect(status).toHaveTextContent('正在嘗試開啟郵件 App，信件尚未寄出')
-    act(() => {
-      vi.advanceTimersByTime(MAIL_ESCALATE_MS + 10)
-    })
-    expect(status).toHaveTextContent('沒有跳出郵件 App 嗎？')
-    expect(status.textContent).not.toContain('失敗了')
-    expect(
-      screen.getByRole('link', { name: '改用方法二：手動寄信' }),
-    ).toBeInTheDocument()
-  })
-
-  it('頁面已失去焦點（郵件 App 開了）就不升級提示', () => {
-    vi.spyOn(document, 'hasFocus').mockReturnValue(false)
-    render(<ReportSection from={null} />)
-    fireEvent.click(mailLink())
-    act(() => {
-      vi.advanceTimersByTime(MAIL_ESCALATE_MS + 10)
-    })
-    expect(screen.getAllByRole('status')[0]).not.toHaveTextContent(
-      '沒有跳出郵件 App 嗎？',
-    )
-  })
-
-  it('常駐的跳轉連結把焦點移到方法二', () => {
-    render(<ReportSection from={null} />)
-    fireEvent.click(
-      screen.getByRole('link', { name: '沒有郵件 App？直接跳到手動寄信' }),
-    )
-    expect(document.activeElement).toBe(
-      document.getElementById('support-manual-send'),
-    )
-    expect(
-      screen.getByRole('heading', { level: 3, name: /方法二/ }),
-    ).toBeVisible()
-  })
-
-  it('連結是真的 mailto（不加 target），時間在按下當下才寫入', () => {
-    render(<ReportSection from="/sheets" />)
-    const link = mailLink()
-    expect(link.getAttribute('href')).toMatch(/^mailto:support@speko\.tw\?/)
-    expect(link).not.toHaveAttribute('target')
-
-    vi.setSystemTime(new Date('2026-12-09T05:06:07.000Z'))
-    fireEvent.pointerDown(link)
-    expect(decodedBody(link.href)).toContain(
-      '時間（UTC）：2026-12-09T05:06:07Z',
-    )
-
-    vi.setSystemTime(new Date('2026-12-09T05:06:30.000Z'))
-    fireEvent.click(link)
-    expect(decodedBody(link.href)).toContain(
-      '時間（UTC）：2026-12-09T05:06:30Z',
-    )
-  })
-
-  it('預覽的「時間」每秒更新', () => {
-    render(<ReportSection from={null} />)
-    expect(screen.getByText('時間（UTC）：2026-12-09T03:04:05Z')).toBeVisible()
-    act(() => {
-      vi.setSystemTime(new Date('2026-12-09T03:04:06.100Z'))
-      vi.advanceTimersByTime(1000)
-    })
-    expect(screen.getByText('時間（UTC）：2026-12-09T03:04:07Z')).toBeVisible()
-  })
-
-  it('預覽完整顯示收件者、主旨、問題描述提示與系統資訊', () => {
-    render(<ReportSection from="/projects/abc-123" />)
-    expect(screen.getAllByText('support@speko.tw').length).toBeGreaterThan(0)
-    expect(
-      screen.getAllByText('[InspectFlow] （請輸入問題主旨）').length,
-    ).toBeGreaterThan(0)
-    expect(
-      screen.getByText('【問題描述】發生了什麼事？當時在做什麼操作？'),
-    ).toBeVisible()
-    expect(screen.getByText('（可另外附上畫面截圖）')).toBeVisible()
-    expect(
-      screen.getByText('系統資訊（自動帶入，請保留，方便我們查問題）'),
-    ).toBeVisible()
-    expect(screen.getByText('頁面：/projects/:projectId')).toBeVisible()
-  })
-})
-
-describe('SUP-R06：分流句在區塊 ③ 最前面', () => {
-  it('分流句排在說明段與寄信工具之前', () => {
-    render(<ReportSection from={null} />)
-    const triage = screen.getByText(/請先找上面 ① 的窗口/, {
-      selector: 'p',
-    })
-    const lead = screen.getByText(/系統本身的問題請寫信給 SPEKO 支援/)
-    const heading = screen.getByRole('heading', { level: 2 })
-    const method = screen.getByRole('heading', { level: 3, name: /方法一/ })
-    const follows = (a: Node, b: Node) =>
-      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
-    expect(follows(heading, triage)).toBe(true)
-    expect(follows(triage, lead)).toBe(true)
-    expect(follows(lead, method)).toBe(true)
-    // 寄信工具不因分流而隱藏。
-    expect(mailLink()).toBeVisible()
-  })
-})
-
-describe('郵件 App 提示在回到前景後清除', () => {
-  it('頁面進過背景再回來，「信件尚未寄出」就不再顯示', () => {
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-    render(<ReportSection from={null} />)
-    fireEvent.click(mailLink())
-    const status = screen.getAllByRole('status')[0]
-    expect(status).toHaveTextContent('信件尚未寄出')
-    const setVisibility = (state: 'hidden' | 'visible') => {
-      Object.defineProperty(document, 'visibilityState', {
-        configurable: true,
-        value: state,
-      })
-      document.dispatchEvent(new Event('visibilitychange'))
-    }
-    act(() => setVisibility('hidden'))
-    act(() => {
-      vi.advanceTimersByTime(MAIL_ESCALATE_MS + 10)
-    })
-    // 在背景時不會升級成「沒有跳出郵件 App」。
-    expect(status).not.toHaveTextContent('沒有跳出郵件 App 嗎？')
-    act(() => setVisibility('visible'))
-    expect(status).toBeEmptyDOMElement()
-  })
-})
-
-describe('郵件 App 提示：失去焦點也收回', () => {
-  it('計時器到點時頁面已失去焦點（視窗式郵件 App），提示改回空白', () => {
-    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-    render(<ReportSection from={null} />)
-    fireEvent.click(mailLink())
-    const status = screen.getAllByRole('status')[0]
-    expect(status).toHaveTextContent('信件尚未寄出')
-    hasFocus.mockReturnValue(false)
-    act(() => {
-      vi.advanceTimersByTime(MAIL_ESCALATE_MS + 10)
-    })
-    expect(status).toBeEmptyDOMElement()
-  })
-})
-
-describe('SUP-AC08：方法二（手動寄信）', () => {
-  function stubClipboard(writeText: (text: string) => Promise<void>) {
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
-  }
-
-  it('四個複製鈕各自就地顯示「已複製」，內容正確', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    stubClipboard(writeText)
-    render(<ReportSection from="/sheets" />)
-
-    const cases: [string, (text: string) => void][] = [
-      ['複製信箱', (text) => expect(text).toBe('support@speko.tw')],
-      [
-        '複製主旨',
-        (text) => expect(text).toBe('[InspectFlow] （請輸入問題主旨）'),
-      ],
-      [
-        '複製系統資訊',
-        (text) => {
-          expect(text.split('\n')[0]).toBe(
-            '系統資訊（自動帶入，請保留，方便我們查問題）',
-          )
-          expect(text).toContain('頁面：/sheets')
-        },
-      ],
-      [
-        '複製整封範本',
-        (text) => {
-          expect(
-            text.startsWith('主旨：[InspectFlow] （請輸入問題主旨）\n\n'),
-          ).toBe(true)
-          expect(text).toContain('【問題描述】發生了什麼事？')
-        },
-      ],
-    ]
-    for (const [name, check] of cases) {
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name }))
-      })
-      check(writeText.mock.calls.at(-1)![0] as string)
-      const row = screen.getByRole('button', { name }).parentElement!
-      expect(row.querySelector('[role="status"]')).toHaveTextContent('已複製')
-      expect(row.querySelector('[role="status"]')).toHaveClass(
-        'notice-success',
-      )
-    }
-  })
-
-  it('「複製系統資訊」與信件內文的系統資訊逐字相同', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    stubClipboard(writeText)
-    render(<ReportSection from="/sheets" />)
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '複製系統資訊' }))
-    })
-    const copied = writeText.mock.calls[0][0] as string
-    const bodyLines = decodedBody(mailLink().href).split('\r\n')
-    const tail = bodyLines.slice(bodyLines.indexOf('----------') + 1)
-    expect(copied).toBe(tail.join('\n'))
-    // 與組字函式的輸出一致（同一個函式產生）。
-    expect(copied).toBe(
-      buildSystemInfoText({
-        version: __INSPECTFLOW_VERSION__,
-        commit: __INSPECTFLOW_COMMIT__,
-        routePattern: '/sheets',
-        host: window.location.host,
-        now: new Date(CLICK_TIME),
-      }),
-    )
-  })
-
-  it('剪貼簿失敗：自動反白並提示手動選取，不退回 execCommand', async () => {
-    stubClipboard(vi.fn().mockRejectedValue(new Error('denied')))
-    const exec = vi.fn()
-    Object.defineProperty(document, 'execCommand', {
-      configurable: true,
-      value: exec,
-    })
-    render(<ReportSection from={null} />)
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '複製信箱' }))
-    })
-    const row = screen.getByRole('button', { name: '複製信箱' }).parentElement!
-    expect(row.querySelector('[role="alert"]')).toHaveTextContent(
-      '無法自動複製，請長按上方文字手動選取',
-    )
-    expect(window.getSelection()?.toString()).toBe('support@speko.tw')
-    expect(exec).not.toHaveBeenCalled()
-  })
-
-  it('沒有 Clipboard API 時走同一條失敗路徑', async () => {
-    vi.stubGlobal('navigator', { ...navigator, clipboard: undefined })
-    render(<ReportSection from={null} />)
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '複製主旨' }))
-    })
-    const row = screen.getByRole('button', { name: '複製主旨' }).parentElement!
-    expect(row.querySelector('[role="alert"]')).toHaveTextContent(
-      '無法自動複製，請長按上方文字手動選取',
-    )
-  })
-
-  it('提醒寄出前改主旨並寫下描述', () => {
-    render(<ReportSection from={null} />)
-    expect(
-      screen.getByText(
-        '把主旨裡的括號提示改成一句話，並寫下「你在做什麼、預期如何、實際發生什麼」。',
+    fill()
+    submit()
+    await screen.findByText(/你寫的內容與圖片都還在/)
+    expect(screen.getByLabelText(/發生了什麼事/)).toHaveValue('DEMO 問題描述')
+    expect(screen.queryByText('已收到你的回報')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '複製整份回報' }))
+    await waitFor(() =>
+      expect(copyText).toHaveBeenCalledWith(
+        expect.stringContaining('DEMO 問題描述'),
       ),
-    ).toBeVisible()
+    )
+  },
+)
+
+it('dry-run 保留表單，不顯示收據', async () => {
+  vi.mocked(sendReport).mockResolvedValue({
+    number: '',
+    status: 'simulated',
+    retry: '',
   })
+  render(<ReportSection from={null} />)
+  fill()
+  submit()
+  await screen.findByText('目前只模擬寄信，回報尚未送出。')
+  expect(screen.getByLabelText(/發生了什麼事/)).toHaveValue('DEMO 問題描述')
 })
 
-describe('SUP-AC04、AC09：信件的頁面與網站欄', () => {
-  it.each([
-    ['/sheets', '頁面：/sheets'],
-    ['/projects/abc-123', '頁面：/projects/:projectId'],
-    ['/login', '頁面：/login'],
-    ['/setup', '頁面：/setup'],
-    [null, '頁面：/support'],
-    ['/no/such/route', '頁面：未對應頁面'],
-  ])('來源 %s 寫成 %s，且不含實際 ID', (from, line) => {
-    render(<ReportSection from={from} />)
-    const body = decodedBody(mailLink().href)
-    expect(body.split('\r\n')).toContain(line)
-    expect(body).not.toMatch(/abc-123/)
+it('窗口代收必填姓名；無窗口不阻擋回報且提供替代說明', async () => {
+  render(
+    <ReportSection
+      from={null}
+      contacts={[
+        {
+          title: 'DEMO 窗口',
+          name: null,
+          scope: null,
+          phone: null,
+          tel: null,
+          email: 'contact@example.test',
+          hours: null,
+          note: null,
+        },
+      ]}
+    />,
+  )
+  fill()
+  fireEvent.click(screen.getByRole('button', { name: '沒有自己的信箱？' }))
+  fireEvent.click(screen.getByRole('button', { name: /DEMO 窗口/ }))
+  submit()
+  await screen.findByText('請填姓名，窗口才知道要轉給誰。')
+  expect(sendReport).not.toHaveBeenCalled()
+  fireEvent.change(screen.getByLabelText(/你的姓名/), {
+    target: { value: 'DEMO' },
   })
-
-  it('信件內只有版本、頁面、網站、UTC 時間四項系統資訊', () => {
-    render(<ReportSection from="/sheets" />)
-    const lines = decodedBody(mailLink().href).split('\r\n')
-    const info = lines.slice(lines.indexOf('----------') + 2)
-    expect(info.map((line) => line.split('：')[0])).toEqual([
-      '版本',
-      '頁面',
-      '網站',
-      '時間（UTC）',
-    ])
-  })
+  submit()
+  await waitFor(() => expect(sendReport).toHaveBeenCalledTimes(1))
+  expect(vi.mocked(sendReport).mock.calls[0]![0].get('name')).toBe('DEMO')
 })
 
-describe('SUP-AC36：回報區的回饋方式', () => {
-  it('結果用 role=status，不用 alert，也不呼叫 confirm', () => {
-    const confirm = vi.spyOn(window, 'confirm')
-    const alertFn = vi.spyOn(window, 'alert')
-    render(<ReportSection from={null} />)
-    fireEvent.click(mailLink())
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getAllByRole('status').length).toBeGreaterThan(0)
-    expect(confirm).not.toHaveBeenCalled()
-    expect(alertFn).not.toHaveBeenCalled()
+it('常見網域拼錯只建議，不強制修改', () => {
+  render(<ReportSection from={null} initialEmail="demo@gmial.com" />)
+  expect(screen.getByLabelText(/開發商要回信到哪裡/)).toHaveValue(
+    'demo@gmial.com',
+  )
+  fireEvent.click(screen.getByRole('button', { name: '改成這個' }))
+  expect(screen.getByLabelText(/開發商要回信到哪裡/)).toHaveValue(
+    'demo@gmail.com',
+  )
+})
+
+it('處理圖片期間不送出；圖片保留於失敗表單，可逐張移除', async () => {
+  let resolve!: (blob: Blob) => void
+  vi.mocked(shrinkScreenshot).mockReturnValue(
+    new Promise((done) => {
+      resolve = done
+    }),
+  )
+  vi.mocked(sendReport).mockRejectedValue(new ReportFailure(503))
+  const { container } = render(<ReportSection from={null} />)
+  fill()
+  fireEvent.change(container.querySelector('input[type="file"]')!, {
+    target: { files: [new File(['DEMO'], 'demo.png', { type: 'image/png' })] },
   })
+  expect(screen.getByRole('button', { name: '送出回報' })).toBeDisabled()
+  await waitFor(() => expect(shrinkScreenshot).toHaveBeenCalled())
+  await act(async () => {
+    resolve(new Blob(['DEMO'], { type: 'image/jpeg' }))
+  })
+  await screen.findByAltText('附圖 1')
+  submit()
+  await screen.findByText(/你寫的內容與圖片都還在/)
+  expect(screen.getByAltText('附圖 1')).toBeInTheDocument()
+  expect(
+    vi.mocked(sendReport).mock.calls[0]![0].getAll('images'),
+  ).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: '移除圖片 1' }))
+  expect(screen.queryByAltText('附圖 1')).toBeNull()
+})
+
+it('送出中阻擋第二次送出，IME Enter 不觸發', async () => {
+  let finish!: (receipt: Awaited<ReturnType<typeof sendReport>>) => void
+  vi.mocked(sendReport).mockReturnValue(
+    new Promise((done) => {
+      finish = done
+    }),
+  )
+  render(<ReportSection from={null} />)
+  fill()
+  fireEvent.keyDown(screen.getByLabelText(/發生了什麼事/), {
+    key: 'Enter',
+    isComposing: true,
+    keyCode: 229,
+  })
+  expect(sendReport).not.toHaveBeenCalled()
+  submit()
+  const pending = screen.getByRole('button', { name: '送出中…' })
+  expect(pending).toBeDisabled()
+  fireEvent.submit(pending.closest('form')!)
+  await waitFor(() => expect(sendReport).toHaveBeenCalledTimes(1))
+  await act(async () =>
+    finish({ number: 'R-DEMO', status: 'queued', retry: '' }),
+  )
 })
