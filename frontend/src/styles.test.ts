@@ -198,10 +198,22 @@ describe('notice rules', () => {
         css.slice(start, css.indexOf('}', start)),
       )
       expect(declarations.background).toBe(`var(--${kind}-bg)`)
-      expect(declarations.color).toBe(`var(--${kind}-text)`)
+      // #1305：內文是主文字色；語意色只留在框、底與前綴符號。
+      expect(declarations.color).toBeUndefined()
+      expect(declarations['--message-prefix-color']).toBe(
+        `var(--${kind}-text)`,
+      )
       expect(declarations['border-color']).toBe(`var(--${kind}-border)`)
     },
   )
+
+  it('keeps notice body text in the primary colour at regular weight', () => {
+    const start = css.indexOf('\n.notice-success,\n.notice-info,')
+    expect(start).toBeGreaterThan(0)
+    const base = declarationsIn(css.slice(start, css.indexOf('}', start)))
+    expect(base.color).toBe('var(--text)')
+    expect(base['font-weight']).toBe('400')
+  })
 })
 
 // 按鈕（#500）：button 與 .btn 共用基底；主要按鈕要明講，submit 不再
@@ -1054,4 +1066,130 @@ it('UDS-R35：確認框使用一致的細全框與圓角', () => {
   expect(box['border-left-width']).toBeUndefined()
   expect(box['border-radius']).toBe('var(--radius-md)')
   expect(box.padding).toBe('var(--space-3) var(--space-4)')
+})
+
+// #1305 全站清晰度第一版：選中填色、返回連結、確認框與狀態列的共用規則。
+describe('#1305 shared clarity rules', () => {
+  const shell = readFileSync('src/components/shell.module.css', 'utf8')
+  const patterns = readFileSync('src/components/patterns.css', 'utf8')
+  const layout = readFileSync('src/styles/layout-patterns.css', 'utf8')
+
+  it('selected chips, segments and judge buttons are filled, not just framed', () => {
+    expect(shell).toMatch(
+      /\.chipScroll \.chip\[aria-pressed='true'\] \{[^}]*--color-selected-fill/s,
+    )
+    // 分段篩選選中＝實心主色底＋白字（同示範頁）；晶片與判定鈕是填色加框。
+    expect(patterns).toMatch(
+      /segmented-filter-option\[aria-pressed='true'\] \{[^}]*background: var\(--color-action-primary\)[^}]*color: var\(--color-text-on-primary\)/s,
+    )
+    const judge = /\.judgeInput:checked \+ \.judgeFace \{([^}]*)\}/s.exec(
+      shell,
+    )
+    expect(judge?.[1]).toContain('var(--judge-fill')
+    expect(judge?.[1]).toContain('font-weight: 700')
+    expect(judge?.[1]).toContain('inset 0 0 0 2px')
+  })
+
+  it('judge buttons use green, red and grey by judgement', () => {
+    for (const [judge, status] of [
+      ['PASS', 'success'],
+      ['FAIL', 'danger'],
+      ['NA', 'neutral'],
+    ]) {
+      const rule = new RegExp(
+        `\\.judgeOption\\[data-judge='${judge}'\\] \\{([^}]*)\\}`,
+        's',
+      ).exec(shell)
+      expect(rule?.[1], judge).toContain(`--color-status-${status})`)
+      expect(rule?.[1], judge).toContain(`--color-status-${status}-bg)`)
+    }
+  })
+
+  it('back link sits on its own line and is always underlined', () => {
+    const link = declarationsOf('.back-link')
+    expect(link.display).toBe('flex')
+    expect(link['text-decoration']).toBe('underline')
+  })
+
+  it('confirmations and loading or error states have no thick left bar', () => {
+    expect(layout).not.toMatch(/border-inline-start:\s*4px/)
+    expect(css).not.toMatch(/border-width:\s*1px 1px 1px 4px/)
+  })
+
+  it('list main names are 16px bold primary text with an underline for links', () => {
+    expect(patterns).toMatch(
+      /\.item-name,\s*\.data-table td\[data-card-area='title'\] \{[^}]*color: var\(--color-text-primary\)[^}]*font-weight: 700/s,
+    )
+    expect(patterns).toMatch(
+      /td\[data-card-area='title'\] a,[^{]*\{[^}]*text-decoration: underline/s,
+    )
+  })
+
+  it('table cells are 16px and headings are always bold', () => {
+    expect(patterns).toMatch(
+      /\.data-table td \{\s*font-size: var\(--font-size-body\)/,
+    )
+    expect(css).toMatch(/\ntd \{\s*font-size: var\(--font-size-body\);/)
+    expect(declarationsOf('h1,\nh2,\nh3')['font-weight']).toBe('700')
+  })
+
+  it('neutral badges use the neutral status colours, not the control border', () => {
+    expect(declarationsOf('.badge-neutral')['border-color']).toBe(
+      'var(--color-status-neutral-border)',
+    )
+    expect(declarationsOf('.badge')['border']).toBe(
+      '1px solid var(--color-status-neutral-border)',
+    )
+  })
+
+  it('danger zone consequence text and group headings are readable', () => {
+    expect(shell).toMatch(
+      /\.dangerIntro \{[^}]*color: var\(--color-text-primary\)/s,
+    )
+    expect(patterns).toMatch(
+      /\.group-heading \{[^}]*border-bottom: 2px solid[^}]*font-weight: 700/s,
+    )
+    expect(patterns).toMatch(
+      /td\[data-card-area='title'\] \{[^}]*font-size: var\(--font-size-body\)/s,
+    )
+  })
+
+  it('shares the spacing principle: 16 card padding, 8 lines, 12 between cards, 24/8 group heading', () => {
+    expect(patterns).toMatch(/\.card-list \{[^}]*gap: var\(--space-3\)/s)
+    expect(patterns).toMatch(/\.card-box \{[^}]*padding: var\(--space-4\)/s)
+    expect(patterns).toMatch(/\.card-lines \{[^}]*gap: var\(--space-2\)/s)
+    expect(patterns).toMatch(
+      /\.group-heading \{[^}]*margin: 28px 0 var\(--space-3\)/s,
+    )
+    expect(patterns).toMatch(
+      /\.group-heading \{[^}]*border-bottom: 2px solid var\(--color-group-line\)/s,
+    )
+    expect(patterns).toMatch(/\.group-heading-count \{[^}]*font-weight: 400/s)
+    expect(patterns).toMatch(
+      /\.data-table tr\.data-table-group > th \{[^}]*border-bottom: 2px solid var\(--color-group-line\)/s,
+    )
+    expect(patterns).toMatch(
+      /\.card-name \{[^}]*font-size: 1\.125rem[^}]*font-weight: 700/s,
+    )
+  })
+
+  it('bottom bar is full-bleed on phones and sticky on desktop forms', () => {
+    expect(patterns).toContain('margin-inline: calc(50% - 50vw)')
+    expect(patterns).toMatch(
+      /\.bottom-bar:not\(\[data-stacked\]\) \{[^}]*position: sticky[^}]*inset-block-end: 0[^}]*background: var\(--color-bg-surface\)/s,
+    )
+  })
+
+  it('row and inner lines use the lighter divider token, frames keep the border', () => {
+    expect(tokens).toContain('--color-divider')
+    expect(css).toMatch(
+      /\nth,\ntd \{[^}]*border-bottom: 1px solid var\(--color-divider\)/s,
+    )
+    expect(shell).toMatch(
+      /\.dangerRow \{[^}]*border-top: 1px solid var\(--color-divider\)/s,
+    )
+    expect(patterns).toMatch(
+      /\.data-table-container \{[^}]*border: 1px solid var\(--color-border\)/s,
+    )
+  })
 })
