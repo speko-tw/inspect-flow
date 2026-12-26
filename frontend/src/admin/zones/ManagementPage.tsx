@@ -7,8 +7,8 @@ import {
   FormField,
   Input,
   RowActions,
+  SectionHeader,
 } from '../../components'
-import { PageHeader } from '../../components/PageHeader'
 import {
   installSheetsMockFromEnv,
   sheetsMockControls,
@@ -309,14 +309,9 @@ export default function ManagementPage({
       viewerPermissions={permissions}
     >
       <section className="t20-management">
-        <PageHeader
+        <SectionHeader
           title={`${title}管理`}
-          description={
-            batch
-              ? '管理開單時使用的批次標籤。'
-              : '專案共用位置；停用不影響既有單。'
-          }
-          action={
+          actions={
             canManage &&
             idle && (
               <RowActions>
@@ -342,6 +337,17 @@ export default function ManagementPage({
             )
           }
         />
+        {/* 兩句說明併成一段；刪除鈕停用的原因也在這一段，用 aria-describedby 指過來。 */}
+        <p className="text-note" id="t20-delete-reason">
+          {batch
+            ? '管理開單時使用的批次標籤。'
+            : '專案共用位置；停用不影響既有單。'}
+          {canManage && items.some((item) => item.sheet_count > 0)
+            ? batch
+              ? '有查驗單使用的批次不能刪除。'
+              : '有查驗單使用的位置不能刪除，可改用停用。'
+            : ''}
+        </p>
         <UnsavedLeaveBox guard={guard} />
         {!loaded && (
           <Notice variant="info" autoReveal={false}>
@@ -369,14 +375,6 @@ export default function ManagementPage({
           <Notice variant="info">
             目前只能查看，修改需專案工程師以上權限且專案須為進行中。
           </Notice>
-        )}
-        {canManage && items.some((item) => item.sheet_count > 0) && (
-          // 整頁只講一次原因；每顆停用的「刪除」用 aria-describedby 指向它。
-          <p className="text-note" id="t20-delete-reason">
-            {batch
-              ? '有查驗單使用的批次不能刪除。'
-              : '有查驗單使用的位置不能刪除，可改用停用。'}
-          </p>
         )}
         {loaded && (
           <div className="t20-toolbar">
@@ -491,7 +489,10 @@ export default function ManagementPage({
                 label: '查驗單',
                 fit: true,
                 card: 'tags',
-                render: (item) => `${item.sheet_count} 張`,
+                render: (item) =>
+                  item.sheet_count > 0
+                    ? `${item.sheet_count} 張單使用中`
+                    : '沒有單用到',
               },
               {
                 key: 'actions',

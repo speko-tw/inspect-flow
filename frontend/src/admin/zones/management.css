@@ -70,6 +70,10 @@
   white-space: nowrap;
 }
 @media (max-width: 640px) {
+  /* 手機列卡：「1F｜3 張單使用中」，樓層後面接分隔線。 */
+  .t20-management td.t20-floor .data-table-value::after {
+    content: '｜';
+  }
   .t20-management fieldset {
     grid-template-columns: minmax(0, 1fr);
   }

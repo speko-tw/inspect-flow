@@ -247,20 +247,22 @@ it('進頁不展開新增表單，按「新增位置」才展開；主要動作�
   await screen.findByText('跨區／整棟')
   expect(screen.queryByLabelText(/位置名稱/)).toBeNull()
   expect(screen.queryByRole('group', { name: '位置表單操作' })).toBeNull()
+  // 專案頁框已有 h1，這裡是區段標題（h2），整頁只有一個 h1。
   expect(
-    screen.getByRole('heading', { level: 1, name: '位置管理' }),
+    screen.getByRole('heading', { level: 2, name: '位置管理' }),
   ).toBeVisible()
-  const header = document.querySelector('.page-header-action')!
-  fireEvent.click(
-    within(header as HTMLElement).getByRole('button', { name: '新增位置' }),
-  )
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+  const header = screen
+    .getByRole('heading', { level: 2, name: '位置管理' })
+    .closest('header') as HTMLElement
+  fireEvent.click(within(header).getByRole('button', { name: '新增位置' }))
   expect(screen.getByLabelText(/位置名稱/)).toHaveFocus()
   expect(screen.getByRole('group', { name: '位置表單操作' })).toHaveAttribute(
     'data-desktop-sticky',
     'true',
   )
   // 展開後標題列不再有第二顆主要鈕。
-  expect(document.querySelector('.page-header-action')).toBeNull()
+  expect(within(header).queryByRole('button', { name: '新增位置' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   expect(screen.queryByLabelText(/位置名稱/)).toBeNull()
 })
@@ -357,4 +359,25 @@ it('重複按儲存只送出一次', async () => {
   expect(
     mock.controls.calls.filter((c) => c.id === 'zones.create'),
   ).toHaveLength(1)
+})
+
+it('張數寫「N 張單使用中」，沒有就寫「沒有單用到」；說明併成一段', async () => {
+  mock.controls.reset({ scenario: 'demo' })
+  open()
+  await screen.findByText('跨區／整棟')
+  const used = mock.controls
+    .world()
+    .zones.find((zone) => zone.name !== '跨區／整棟')!
+  const usedCount = mock.controls
+    .world()
+    .sheets.filter((sheet) => sheet.zone?.id === used.id).length
+  expect(document.body).toHaveTextContent('沒有單用到')
+  expect(document.body).toHaveTextContent(/\d+ 張單使用中/)
+  expect(usedCount).toBeGreaterThanOrEqual(0)
+  // 頁首兩句說明在同一個段落裡，只有一個說明段落。
+  const note = document.getElementById('t20-delete-reason')!
+  expect(note.tagName).toBe('P')
+  expect(note).toHaveTextContent(
+    '專案共用位置；停用不影響既有單。有查驗單使用的位置不能刪除，可改用停用。',
+  )
 })
