@@ -21,6 +21,7 @@ from app.models import (
     InspectionPlan,
     InspectionTask,
     TaskInspectionItem,
+    TaskRequirementSnapshot,
     TaskSnapshotPoint,
 )
 from app.storage import LocalStorage
@@ -218,6 +219,7 @@ def test_upload_writes_two_variants_and_replays_by_full_fingerprint(
     )
     assert replay.status_code == 200, replay.text
     assert replay.json()["id"] == body["id"]
+
     assert set(LocalStorage(storage_root).iter_keys()) == stored_keys
 
     conflict = _upload(
@@ -389,6 +391,89 @@ def test_upload_writes_two_variants_and_replays_by_full_fingerprint(
     )
     assert archived.status_code == 409
     assert archived.json()["error"]["code"] == "inspection_plan.archived"
+
+
+def _started_upload_task(db_session, make_client, monkeypatch, tmp_path):
+    """已開始的現場任務與其唯一查核點，供上傳中斷測試共用。"""
+    storage_root = tmp_path / "photos"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    world = _planning_world(db_session, make_client)
+    _, task_id = _dispatched_field_task(
+        world, "提交回覆中斷", world["field_user"].id
+    )
+    started = world["field"].post(f"/api/v1/inspection-tasks/{task_id}:start")
+    assert started.status_code == 200
+    item = db_session.scalar(
+        select(TaskInspectionItem).where(
+            TaskInspectionItem.task_id == UUID(task_id)
+        )
+    )
+    assert item is not None
+    point_id = db_session.scalar(
+        select(TaskSnapshotPoint.source_point_id)
+        .join(
+            TaskRequirementSnapshot,
+            TaskRequirementSnapshot.id == TaskSnapshotPoint.snapshot_id,
+        )
+        .where(TaskRequirementSnapshot.task_inspection_item_id == item.id)
+    )
+    assert point_id is not None
+    return world, task_id, item, point_id, storage_root
+
+
+def test_lost_upload_commit_reply_replays_readable_photo(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    """同鍵重送必須讀到提交成功但回覆中斷的兩個照片版本。"""
+    from app.api.v1 import evidence as evidence_api
+    from app.services import evidence as evidence_service
+
+    world, task_id, item, point_id, storage_root = _started_upload_task(
+        db_session, make_client, monkeypatch, tmp_path
+    )
+    image = _jpeg()
+    key = uuid4()
+    original_upload = evidence_service.upload_evidence
+    original_commit = Session.commit
+    lose_reply = True
+
+    def upload_with_lost_reply(*args, **kwargs):
+        nonlocal lose_reply
+        if not lose_reply:
+            return original_upload(*args, **kwargs)
+
+        def commit_then_disconnect(session):
+            nonlocal lose_reply
+            original_commit(session)
+            lose_reply = False
+            raise OSError("injected lost commit reply")
+
+        monkeypatch.setattr(Session, "commit", commit_then_disconnect)
+        try:
+            return original_upload(*args, **kwargs)
+        finally:
+            monkeypatch.setattr(Session, "commit", original_commit)
+
+    monkeypatch.setattr(
+        evidence_api, "upload_evidence", upload_with_lost_reply
+    )
+    with pytest.raises(OSError, match="lost commit reply"):
+        _upload(world, task_id, item.id, point_id, image, key)
+    replay = _upload(world, task_id, item.id, point_id, image, key)
+    assert replay.status_code == 200, replay.text
+    photo = db_session.scalar(
+        select(Evidence).where(Evidence.upload_key == key)
+    )
+    assert photo is not None
+    store = LocalStorage(storage_root)
+    variants = db_session.scalars(
+        select(EvidenceVariant).where(EvidenceVariant.evidence_id == photo.id)
+    ).all()
+    assert {row.variant_type for row in variants} == {"FIELD", "OFFICE"}
+    for variant in variants:
+        with store.open(variant.storage_key) as stream:
+            content = stream.read()
+        assert hashlib.sha256(content).hexdigest() == variant.sha256
 
 
 def test_other_uploader_cannot_replay_existing_idempotency_key(

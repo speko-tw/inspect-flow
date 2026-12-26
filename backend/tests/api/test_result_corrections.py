@@ -779,7 +779,30 @@ def test_replacement_failure_leaves_rows_and_files_unchanged(
             return original_commit(session)
 
         monkeypatch.setattr(Session, "commit", fail_commit)
-    if failure in {"audit", "delete", "commit"}:
+    if failure == "delete":
+        # 舊檔清理在提交後；清理故障不得撤銷已完成的照片更正。
+        response = _replacement(w, **changes)
+        assert response.status_code == 200, response.text
+        db_session.expire_all()
+        variants = db_session.scalars(
+            select(EvidenceVariant).where(
+                EvidenceVariant.evidence_id == UUID(w["photo"]["id"])
+            )
+        ).all()
+        assert len(variants) == 2
+        assert {str(row.storage_key) for row in variants} == {
+            path.name for path in w["root"].iterdir()
+        }
+        for row in variants:
+            content = (w["root"] / str(row.storage_key)).read_bytes()
+            assert hashlib.sha256(content).hexdigest() == row.sha256
+        assert len(_history(w)["items"]) == len(_logs(w)) == 1
+        assert (
+            response.json()["variants"]["field"]["sha256"]
+            != (w["photo"]["variants"]["field"]["sha256"])
+        )
+        return
+    if failure in {"audit", "commit"}:
         with pytest.raises(RuntimeError, match="injected failure"):
             _replacement(w, **changes)
     else:

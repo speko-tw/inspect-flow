@@ -93,3 +93,43 @@ def test_inventory_does_not_create_or_ignore_entries(tmp_path: Path):
     (root / "unexpected.jpg").write_bytes(b"file")
     with pytest.raises(ValueError):
         list(LocalStorage(root).iter_keys())
+
+
+def test_save_syncs_directory_after_complete_file(tmp_path, monkeypatch):
+    """FEV-D4：提交 DB 前，檔案內容與新 UUID 目錄項都必須落盤。"""
+    import os
+    import stat
+
+    from app.storage import local
+
+    actual = os.fsync
+    kinds = []
+
+    def sync(descriptor):
+        kinds.append(stat.S_ISDIR(os.fstat(descriptor).st_mode))
+        actual(descriptor)
+
+    monkeypatch.setattr(local.os, "fsync", sync)
+    key = LocalStorage(tmp_path).save(io.BytesIO(b"complete bytes"))
+    assert (tmp_path / str(key)).read_bytes() == b"complete bytes"
+    assert kinds == [False, True]
+
+
+def test_failed_directory_sync_does_not_publish_file(tmp_path, monkeypatch):
+    """目錄項同步失敗應回報寫入失敗，不讓 DB 指向未確認持久化的鍵。"""
+    import os
+    import stat
+
+    from app.storage import local
+
+    actual = os.fsync
+
+    def sync(descriptor):
+        if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+            raise OSError("injected directory sync failure")
+        actual(descriptor)
+
+    monkeypatch.setattr(local.os, "fsync", sync)
+    with pytest.raises(OSError, match="directory sync"):
+        LocalStorage(tmp_path).save(io.BytesIO(b"complete bytes"))
+    assert not list(tmp_path.iterdir())

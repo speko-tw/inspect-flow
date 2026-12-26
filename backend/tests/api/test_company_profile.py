@@ -223,7 +223,7 @@ def test_old_logo_delete_failure_keeps_log_and_saved_replacement(
     response = upload_logo(client, path, image_bytes(color="gold"))
     assert response.status_code == 200
     assert len(list(root.iterdir())) == 2
-    assert "Company logo cleanup failed" in caplog.text
+    assert "儲存檔案清理未完成" in caplog.text
     assert client.get(path + "/report-profile").json()["has_logo"] is True
     assert (
         len(

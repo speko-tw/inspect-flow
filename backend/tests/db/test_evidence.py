@@ -489,6 +489,64 @@ def test_orphan_cli_does_not_create_missing_database(tmp_path, monkeypatch):
     assert not (tmp_path / "photos").exists()
 
 
+def test_orphan_cli_refuses_delete_without_services_stopped(
+    world, tmp_path, monkeypatch, capsys
+):
+    """沒確認服務已停就拒絕：不刪任何檔，並說明要先停 app 與 worker。"""
+    from app.cli.check_evidence_storage import main
+
+    storage = LocalStorage(tmp_path / "refuse-cleanup-photos")
+    key = storage.save(io.BytesIO(b"maybe an uncommitted new file"))
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage.root))
+    assert main(["--delete-orphans"]) == 2
+    captured = capsys.readouterr()
+    assert "--services-stopped" in captured.err
+    assert "app" in captured.err and "worker" in captured.err
+    assert captured.out == ""
+    assert list(storage.iter_keys()) == [key]
+
+
+def test_orphan_cli_can_retry_safe_cleanup(
+    world, tmp_path, monkeypatch, capsys
+):
+    from app.cli.check_evidence_storage import main
+
+    storage = LocalStorage(tmp_path / "retry-cleanup-photos")
+    key = storage.save(io.BytesIO(b"orphan"))
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage.root))
+    assert main(["--delete-orphans", "--services-stopped"]) == 0
+    assert capsys.readouterr().out == (
+        f"will remove: {key}\n"
+        f"removed: {key}\n"
+        "removed files: 1\n"
+        "remaining orphan files: 0\n"
+    )
+    assert list(storage.iter_keys()) == []
+
+
+def test_orphan_cli_reports_each_key_that_could_not_be_removed(
+    world, tmp_path, monkeypatch, capsys
+):
+    """刪除失敗的鍵要逐一記錄，並以非零結束。"""
+    from app.cli.check_evidence_storage import main
+
+    storage = LocalStorage(tmp_path / "stuck-cleanup-photos")
+    key = storage.save(io.BytesIO(b"orphan"))
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage.root))
+
+    def refuse(self, _key):
+        raise OSError("injected delete failure")
+
+    monkeypatch.setattr(LocalStorage, "delete", refuse)
+    assert main(["--delete-orphans", "--services-stopped"]) == 1
+    assert capsys.readouterr().out == (
+        f"will remove: {key}\n"
+        f"kept: {key}\n"
+        "removed files: 0\n"
+        "remaining orphan files: 1\n"
+    )
+
+
 def test_border_migration_keeps_existing_layer_choices(
     world, monkeypatch: pytest.MonkeyPatch
 ):

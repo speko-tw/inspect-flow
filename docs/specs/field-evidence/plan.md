@@ -171,13 +171,13 @@
 - Schema 以 `(task_id, project_id)` 外鍵與 `(task_inspection_item_id, snapshot_revision)` 外鍵保存追溯關聯。T2 在項目鎖定後覆核項目屬於同一 Task、項次屬於目前快照，以及剛好兩版；這些跨列業務規則不以資料表 CHECK 冒充。`evidence_point_links.source_point_id` 不外鍵到可刪除的來源點位，避免標準變更破壞歷史。
 - `uploader_snapshot` JSON 先保存 `name_zh`、`company_name`、`department`、`is_external_collaborator`；`label_source` JSON 保存 `project_name`、`item_title`、`location`、`uploader_name`、UTC ISO 8601 `uploaded_at`。#550 目前沒有已落地的共用快照格式／寫入函式；後續須對齊，不把此暫行結構宣稱為 #550 的最終契約。
 - `Storage` 接受二進位串流，產生新 UUID 鍵；失敗清理、唯讀開啟、可重試刪除、列鍵皆可替換。JPEG／大小／像素驗證屬 T2；T1 只提供可調設定，預設 30 MiB 與 5000 萬像素（依 spec D15，可由設定調整）。儲存根路徑須為絕對路徑，預設 `backend/data/evidence`。
-- 孤兒盤點：在 backend 執行 `uv run --locked python -m app.cli.check_evidence_storage`；使用相同資料庫與儲存環境設定。只讀列出未被任何版本引用的 UUID（含軟刪與作廢照片的版本仍算引用），不清除檔案；盤點時暫停照片寫入，避免尚未提交的新檔誤報。
+- 孤兒盤點：在 backend 執行 `uv run --locked python -m app.cli.check_evidence_storage`；使用相同資料庫與儲存環境設定。預設只讀列出未被任何報告、樣板、Logo 或照片版本引用的 UUID（含軟刪與作廢照片的版本仍算引用），不清除檔案；盤點時暫停照片寫入，避免尚未提交的新檔誤報。提交結果不確定而保留的檔案，用 `--delete-orphans --services-stopped` 重試清理：必須先停止 app 與所有 worker 並等交易結束，沒帶 `--services-stopped` 就拒絕（結束碼 2）、不刪任何檔；刪除前列出將刪的 UUID，每個鍵重新確認引用後才刪，刪後逐鍵記錄 `removed` 或 `kept`，仍有孤兒時結束碼為 1。
 - 影像套件選 Pillow（本次 lockfile 固定 13.0.0）。[ImageDraw／ImageFont](https://pillow.readthedocs.io/en/stable/reference/ImageDraw.html) 可用 FreeType 載入指定 OpenType 字型並繪製 Unicode；Pillow 為 [MIT-CMU](https://pillow.readthedocs.io/en/stable/about.html#license)。FEV-R22 指定的 Noto Sans TC（上游繁中區域版）Regular 上游 [SIL OFL 1.1](https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/LICENSE) 允許隨軟體散布，但須保留授權與著作權聲明。T2 負責把固定字型與授權打包到 `backend/app/assets/fonts/`，不得使用系統 fallback；本任務不提早加入標示產圖。上游繁中區域版 Regular 約 5.4 MiB，依負責人 #791 裁定使用未修改原檔，不另做本機子集；T2 記錄 release／下載 URL／SHA-256 與授權，覆蓋常見及罕用姓名字測試。字庫未含的字元以 ? 替代並記警示，不阻擋保存，完整來源保留。
 
 ### T4 交易與稽核接入補充
 
 - FIELD 與原始來源不變；影像編修在記憶體完成，再由 T2 同一 renderer 一次編碼。以保存的 `base_size` 自動容納，主動的新圖層才驗幾何。
-- 取代 OFFICE 時先保存新檔，記憶體保留舊 OFFICE 位元組，再移除舊檔並提交 DB；寫檔、移除、flush、commit 或 T5 接入點失敗均回滾 metadata、清除新檔，必要時以原鍵恢復舊檔。這是程序內失敗補償，不宣稱 DB／檔案系統具跨資源 crash atomicity；維運重產期間暫停寫入並保留備份。
+- 取代 OFFICE 時先保存新檔並提交 DB 的新引用，確定提交後才清掉不再被引用的舊檔；提交前失敗或提交結果不確定時，新檔改在新交易鎖住該照片列、重新確認所有引用後才清除，鎖逾時或查詢失敗就保留檔案交給孤兒盤點。更正取代、新上傳的失敗清理同此規則。這不宣稱 DB／檔案系統具跨資源 crash atomicity；維運重產期間暫停寫入並保留備份。
 - 依本計畫 T4／T5 分工（#793），T4 只提供同交易 `record_office_edit` 接入點；`evidence.office_version_edited`／`evidence.layer_updated` 的事件登記與實際稽核寫入由 T5 完成。AC31 的稽核部分、AC21 與 AC36 完整歷程寫入／讀回延後至 T5 整合驗收，本 PR 不稱為完整對外寫入驗收。
 
 

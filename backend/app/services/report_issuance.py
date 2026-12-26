@@ -46,7 +46,6 @@ from app.services.report_generation_limits import (
 )
 from app.services.report_pdf import convert_docx_to_pdf
 from app.services.report_photo_assets import (
-    _key_is_referenced,
     schedule_unreferenced_storage_cleanup,
 )
 from app.services.report_renderer import ReportRendererError
@@ -74,6 +73,7 @@ from app.services.report_templates import (
     acquire_template_lease,
     release_template_lease,
 )
+from app.services.storage_cleanup import cleanup_unreferenced_files
 from app.services.storage_guard import storage_busy_error
 from app.storage import Storage
 from app.storage.lock import StorageLockTimeoutError, shared_deletion_lock
@@ -642,14 +642,9 @@ def _issue_in_slot(
                 db.rollback()
                 logger.error("樣板讀取租約清理未完成")
         for key in generated:
-            try:
-                referenced = _key_is_referenced(db, key)
-                db.rollback()
-                if not referenced:
-                    storage.delete(key)
-            except Exception:
-                db.rollback()
-                logger.error("核發殘檔清理未完成 key=%s", key)
+            cleanup_unreferenced_files(
+                db, storage, [key], lock_rows=[(Report, report_id)]
+            )
 
 
 def revise_report(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import lru_cache
@@ -80,6 +81,7 @@ from app.services.report_templates import (
     release_template_lease,
 )
 from app.services.report_view_model import build_report_view_model
+from app.services.storage_cleanup import cleanup_unreferenced_files
 from app.storage import Storage
 from app.storage.lock import StorageLockTimeoutError, shared_deletion_lock
 
@@ -155,15 +157,17 @@ register_audit_event(
 
 
 def _cleanup_after_rollback(session: Session, transaction) -> None:
-    """移除交易回滾時已寫入但未提交的報告產物。"""
+    """回滾後重新確認引用，避免刪掉已提交但回覆遺失的報告產物。"""
     if transaction.parent is not None:
         return
     pending = session.info.pop(_CLEANUP_KEY, [])
-    for storage, key in pending:
-        try:
-            storage.delete(key)
-        except OSError:
-            logger.warning("報告產物回滾清理失敗", exc_info=True)
+    for storage, key, report_id in pending:
+        cleanup_unreferenced_files(
+            session,
+            storage,
+            [key],
+            lock_rows=[(Report, report_id)],
+        )
 
 
 def _forget_cleanup_after_commit(session: Session) -> None:
@@ -175,26 +179,27 @@ event.listen(Session, "after_soft_rollback", _cleanup_after_rollback)
 event.listen(Session, "after_commit", _forget_cleanup_after_commit)
 
 
-def _queue_cleanup(db: Session, storage: Storage, key: UUID) -> None:
-    db.info.setdefault(_CLEANUP_KEY, []).append((storage, key))
+def _queue_cleanup(
+    db: Session, storage: Storage, key: UUID, report_id: UUID
+) -> None:
+    db.info.setdefault(_CLEANUP_KEY, []).append((storage, key, report_id))
 
 
 def _forget_key(db: Session, storage: Storage, key: UUID) -> None:
     pending = db.info.get(_CLEANUP_KEY, [])
     db.info[_CLEANUP_KEY] = [
-        entry for entry in pending if entry != (storage, key)
+        entry for entry in pending if entry[:2] != (storage, key)
     ]
 
 
-def _delete_artifacts(db: Session, storage: Storage, keys: list[UUID]) -> None:
+def _delete_artifacts(
+    db: Session, storage: Storage, keys: list[UUID], report_id: UUID
+) -> None:
+    cleanup_unreferenced_files(
+        db, storage, keys, lock_rows=[(Report, report_id)]
+    )
     for key in keys:
-        try:
-            storage.delete(key)
-        except OSError:
-            # RPT-R23：清理失敗不得遮蔽產製錯誤，UUID 留供完整性盤點。
-            logger.exception("報告產物清理失敗，殘檔 UUID=%s", key)
-        else:
-            _forget_key(db, storage, key)
+        _forget_key(db, storage, key)
 
 
 def _shipped_builtin_version(
@@ -670,12 +675,20 @@ def _fail_generation(
     """RPT-R23：以新的短交易提交失敗 attempt 與 `generation_failed` 稽核。
 
     RUNNING attempt 在檔案 I/O 之前就已提交，因此失敗紀錄不能依賴
-    原交易回滾；這裡先清掉未發布的檔案，再另開交易寫失敗狀態。
+    原交易回滾；先結束交易並確認檔案未被引用，再寫失敗狀態。
     """
-    _delete_artifacts(db, storage, generated_keys)
-    # 清理失敗的殘檔 UUID 已留在 log 供盤點；不讓回滾監聽器重試刪除。
-    db.info.pop(_CLEANUP_KEY, None)
+    # 先接管佇列，避免 rollback listener 在結果未知時提早刪檔。
+    pending = db.info.pop(_CLEANUP_KEY, [])
     db.rollback()
+    for queued_storage, key, queued_report_id in pending:
+        if queued_storage is not storage or key not in generated_keys:
+            cleanup_unreferenced_files(
+                db,
+                queued_storage,
+                [key],
+                lock_rows=[(Report, queued_report_id)],
+            )
+    _delete_artifacts(db, storage, generated_keys, report_id)
     # 與回收程序同一個條件式搶占：attempt 若已被回收成終態，晚到的
     # worker 不得再覆寫，只回錯誤給呼叫端。
     lock_report_row(db, report_id)
@@ -981,6 +994,7 @@ def _generate_in_slot(
 
     generated_keys: list[UUID] = []
     template_lease_id: UUID | None = None
+    storage_guard = ExitStack()
     try:
         if template_project_id is None:
             template_lease_id = acquire_template_lease(db, template_version_id)
@@ -1013,11 +1027,15 @@ def _generate_in_slot(
             builtin_template=is_builtin_mvp_template(template_docx),
         )
         pdf = convert_docx_to_pdf(docx, preview=True)
+        # DPL-R17：落盤前取鎖，並維持到提交或失敗清理完成；否則備份
+        # 已持鎖時，產物寫入後才被拒絕，安全清理也會因同一把鎖而受阻。
+        # 不涵蓋渲染與轉檔，避免讓線上備份等候耗時的產製過程。
+        storage_guard.enter_context(shared_deletion_lock())
         docx_key = storage.save(BytesIO(docx))
-        _queue_cleanup(db, storage, docx_key)
+        _queue_cleanup(db, storage, docx_key, report_id)
         generated_keys.append(docx_key)
         pdf_key = storage.save(BytesIO(pdf))
-        _queue_cleanup(db, storage, pdf_key)
+        _queue_cleanup(db, storage, pdf_key, report_id)
         generated_keys.append(pdf_key)
         files = VerifiedReportFiles(
             docx_key=str(docx_key),
@@ -1029,65 +1047,60 @@ def _generate_in_slot(
         )
         # RPT-R23：與核發／表單編修一致，先鎖報告列，再鎖來源與
         # 專案；否則重產持專案等報告、核發持報告等專案會死鎖。
-        # #1271：提交與提交後刪舊預覽必須與線上備份互斥，否則備份在
-        # 快照後、複製前被刪檔會缺檔。只包住最後這一段（取鎖後才取
-        # 報告列鎖與寫入），不含轉檔等耗時的產製過程；等不到鎖時整個
-        # 回可重試的失敗，由 `_classify_failure` 對應成 STORAGE_UNAVAILABLE。
-        with shared_deletion_lock():
-            report = lock_report_row(db, report_id)
-            if report is None or report.status != "GENERATING":
-                raise ReportGenerationError("ATTEMPT_SUPERSEDED")
-            _lock_source_for_completion(db, project_id)
-            _lock_project(db, project_id)
-            if not _claim_running_attempt(db, attempt_id):
-                # 已被 lease 回收：RPT-AC23 晚到的 worker 不能再成功提交。
-                raise ReportGenerationError("ATTEMPT_SUPERSEDED")
-            report = db.get(Report, report_id, populate_existing=True)
-            attempt = db.get(
-                ReportGenerationAttempt, attempt_id, populate_existing=True
-            )
-            # 只需快照的識別欄位，略過體積大的 JSON。
-            snapshot = db.get(
-                ReportSnapshot,
-                snapshot_id,
-                options=[defer(ReportSnapshot.data_snapshot_json)],
-                populate_existing=True,
-            )
-            if report is None or attempt is None or snapshot is None:
-                raise ReportStateError("INVALID_ATTEMPT")
-            # RPT-R12：產製期間來源可能已被修改；提交時必須重算目前來源修訂，
-            # 不能只拿快照跟自己比。
-            current = load_source_tree(
-                db, project_id, report_id=report_id
-            ).revision_hash
-            if current != source_revision_hash:
-                raise ReportGenerationError("SOURCE_CHANGED")
-            replaced_keys = complete_preview(
-                report,
-                attempt,
-                snapshot,
-                files,
-                source_revision_hash=source_revision_hash,
-                now=utc_now(),
-            )
-            report.updated_by = actor_id
-            attempt.updated_by = actor_id
-            db.flush()
-            for old_key in replaced_keys:
-                schedule_unreferenced_storage_cleanup(db, storage, old_key)
-            result: dict[str, object] = {
-                "report_id": report_id,
-                "attempt_id": attempt_id,
-                "status": report.status,
-                "snapshot_sha256": snapshot.snapshot_sha256,
-                "source_revision_hash": snapshot.source_revision_hash,
-                "downloads": {
-                    "docx": "preview.docx",
-                    "pdf": "preview.pdf",
-                },
-            }
-            # 提交成功才由 after_commit 放掉清理佇列，保留已發布的兩個檔案。
-            db.commit()
+        report = lock_report_row(db, report_id)
+        if report is None or report.status != "GENERATING":
+            raise ReportGenerationError("ATTEMPT_SUPERSEDED")
+        _lock_source_for_completion(db, project_id)
+        _lock_project(db, project_id)
+        if not _claim_running_attempt(db, attempt_id):
+            # 已被 lease 回收：RPT-AC23 晚到的 worker 不能再成功提交。
+            raise ReportGenerationError("ATTEMPT_SUPERSEDED")
+        report = db.get(Report, report_id, populate_existing=True)
+        attempt = db.get(
+            ReportGenerationAttempt, attempt_id, populate_existing=True
+        )
+        # 只需快照的識別欄位，略過體積大的 JSON。
+        snapshot = db.get(
+            ReportSnapshot,
+            snapshot_id,
+            options=[defer(ReportSnapshot.data_snapshot_json)],
+            populate_existing=True,
+        )
+        if report is None or attempt is None or snapshot is None:
+            raise ReportStateError("INVALID_ATTEMPT")
+        # RPT-R12：產製期間來源可能已被修改；提交時必須重算目前來源修訂，
+        # 不能只拿快照跟自己比。
+        current = load_source_tree(
+            db, project_id, report_id=report_id
+        ).revision_hash
+        if current != source_revision_hash:
+            raise ReportGenerationError("SOURCE_CHANGED")
+        replaced_keys = complete_preview(
+            report,
+            attempt,
+            snapshot,
+            files,
+            source_revision_hash=source_revision_hash,
+            now=utc_now(),
+        )
+        report.updated_by = actor_id
+        attempt.updated_by = actor_id
+        db.flush()
+        for old_key in replaced_keys:
+            schedule_unreferenced_storage_cleanup(db, storage, old_key)
+        result: dict[str, object] = {
+            "report_id": report_id,
+            "attempt_id": attempt_id,
+            "status": report.status,
+            "snapshot_sha256": snapshot.snapshot_sha256,
+            "source_revision_hash": snapshot.source_revision_hash,
+            "downloads": {
+                "docx": "preview.docx",
+                "pdf": "preview.pdf",
+            },
+        }
+        # 提交成功才由 after_commit 放掉清理佇列，保留已發布的兩個檔案。
+        db.commit()
     except Exception as exc:
         error_code, photo_ids = _classify_failure(exc)
         return _fail_generation(
@@ -1100,6 +1113,8 @@ def _generate_in_slot(
             photo_ids=photo_ids,
             generated_keys=generated_keys,
         )
+    finally:
+        storage_guard.close()
     return result
 
 
