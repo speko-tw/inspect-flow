@@ -317,6 +317,7 @@ describe('product route metadata', () => {
       [ROUTES.projectMemberEdit, '/projects/p1/members/u1/edit'],
       [ROUTES.projectItems, '/projects/p1/checklists'],
       [ROUTES.projectZones, '/projects/p1/zones'],
+      [ROUTES.projectBatches, '/projects/p1/batches'],
       [ROUTES.projectZoneNew, '/projects/p1/zones/new'],
       [ROUTES.projectInspectionTemplates, '/projects/p1/checklists/library'],
       [ROUTES.projectItemNew, '/projects/p1/checklists/new'],
@@ -464,7 +465,12 @@ describe('planned v0.8.0 routes', () => {
     }
   })
 
-  it('cover every new path of the SHT route table', () => {
+  it('批次頁已啟用，不再留在規劃路由中', () => {
+    expect(PLANNED_ROUTES).not.toHaveProperty('projectBatches')
+    expect(routeForPath('/projects/p1/batches')).toBe(ROUTES.projectBatches)
+  })
+
+  it('cover the remaining unmounted paths of the SHT route table', () => {
     expect(Object.values(PLANNED_ROUTES).map((route) => route.path)).toEqual([
       '/projects/:projectId/sheets/new',
       '/projects/:projectId/sheets/new/many',
@@ -472,7 +478,6 @@ describe('planned v0.8.0 routes', () => {
       '/projects/:projectId/sheets/:sheetId/photos',
       '/projects/:projectId/sheets/:sheetId/deficiencies',
       '/projects/:projectId/sheets/:sheetId/log',
-      '/projects/:projectId/batches',
       '/projects/:projectId/intake-quantities',
       '/projects/:projectId/reports/new',
       '/projects/:projectId/reports/:reportId',
