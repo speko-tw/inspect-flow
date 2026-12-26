@@ -232,9 +232,7 @@ def delete_draft_inspection_task(
     session: Session, task: InspectionTask
 ) -> None:
     """依 IP-R07 刪除未派 Task；封存或已派出時拒絕。"""
-    _require_permission(
-        session, task.project_id, "inspection_task.delete_draft"
-    )
+    _require_permission(session, task.project_id, "inspection_task.delete")
     task = _lock_task(session, task.id)
     if task.status != "DRAFT":
         raise PlanningError("inspection_task.invalid_transition")
@@ -414,7 +412,10 @@ def start_inspection_task(
     from app.services.project_lifecycle import require_task_writable
 
     require_task_writable(session, task.id)
-    task = lock_rows(session, InspectionTask, [task.id])[0]
+    tasks = lock_rows(session, InspectionTask, [task.id])
+    if not tasks:
+        raise PlanningError("inspection_task.not_found")
+    task = tasks[0]
     if task.status != "PENDING":
         raise PlanningError("inspection_task.invalid_transition")
     task.status = "IN_PROGRESS"
@@ -437,6 +438,7 @@ def complete_inspection_task(
     actual_inspector: str | None = None,
     actual_inspector_identity_type: str | None = None,
     actual_inspector_project_member_id: str | None = None,
+    inspection_date: str | None = None,
 ) -> InspectionTask:
     """CMV-R09：預檢與完成使用同一驗證器，保留既有服務入口。"""
     from app.services.completion_validation import complete_task
@@ -454,6 +456,7 @@ def complete_inspection_task(
     return complete_task(
         session,
         task,
+        inspection_date=inspection_date,
         proxy_entry=proxy_entry,
         actual_inspector=actual_inspector,
         actual_inspector_identity_type=actual_inspector_identity_type,

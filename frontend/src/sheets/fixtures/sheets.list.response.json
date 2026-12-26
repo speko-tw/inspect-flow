@@ -1,0 +1,336 @@
+{
+  "items": [
+    {
+      "id": "6c1f0e0a-0000-4000-8000-000000000068",
+      "project_id": "6c1f0e0a-0000-4000-8000-000000000001",
+      "name": "管路水壓測試",
+      "inspection_type": "TEST",
+      "system": {
+        "code": "HVAC",
+        "name": "空調系統"
+      },
+      "phase": null,
+      "due_date": "2026-12-31",
+      "batch": {
+        "id": "6c1f0e0a-0000-4000-8000-000000000029",
+        "name": "第二批進場"
+      },
+      "checklist": {
+        "id": "6c1f0e0a-0000-4000-8000-00000000001f",
+        "title": "材料進場檢查表"
+      },
+      "zone": {
+        "id": "6c1f0e0a-0000-4000-8000-000000000015",
+        "name": "3F 東區",
+        "kind": "ZONE",
+        "floor": "3F",
+        "is_active": true
+      },
+      "location_text": "機房北側",
+      "intake": null,
+      "test": {
+        "medium": "水",
+        "test_pressure": "10 kgf/cm2"
+      },
+      "status": "COMPLETED",
+      "assignee": {
+        "id": "6c1f0e0a-0000-4000-8000-00000000000b",
+        "name_zh": "王小明"
+      },
+      "dispatched_at": "2026-12-21T02:10:00Z",
+      "started_at": "2026-12-22T01:00:00Z",
+      "completed_at": "2026-12-23T08:30:00Z",
+      "inspection_date": "2026-12-23",
+      "cancelled": null,
+      "progress": {
+        "point_count": 3,
+        "judged_count": 3,
+        "complete_count": 3,
+        "draft_count": 0,
+        "fail_count": 1,
+        "na_count": 0
+      },
+      "deficiency": {
+        "total": 1,
+        "open": 1
+      },
+      "has_record": true,
+      "overdue": {
+        "is_overdue": false,
+        "days": 0
+      },
+      "report_refs": [
+        {
+          "id": "6c1f0e0a-0000-4000-8000-0000000002bd",
+          "number": "DEMO-RPT-001",
+          "state": "ISSUED"
+        }
+      ],
+      "allowed_actions": ["correct_basics"],
+      "creation_group_id": "6c1f0e0a-0000-4000-8000-000000000385",
+      "row_version": 9,
+      "created_at": "2026-12-21T02:05:00Z"
+    },
+    {
+      "id": "6c1f0e0a-0000-4000-8000-00000000006c",
+      "project_id": "6c1f0e0a-0000-4000-8000-000000000001",
+      "name": "防火門",
+      "inspection_type": "INTAKE",
+      "system": {
+        "code": "HVAC",
+        "name": "空調系統"
+      },
+      "phase": null,
+      "due_date": "2026-12-31",
+      "batch": {
+        "id": "6c1f0e0a-0000-4000-8000-000000000029",
+        "name": "第二批進場"
+      },
+      "checklist": {
+        "id": "6c1f0e0a-0000-4000-8000-00000000001f",
+        "title": "材料進場檢查表"
+      },
+      "zone": {
+        "id": "6c1f0e0a-0000-4000-8000-000000000015",
+        "name": "3F 東區",
+        "kind": "ZONE",
+        "floor": "3F",
+        "is_active": true
+      },
+      "location_text": "機房北側",
+      "intake": {
+        "arrival_date": "2026-12-20",
+        "delivery_no": "D-2301",
+        "storage_location": "B1 倉庫",
+        "received_qty": "24",
+        "received_qty_unit": "組"
+      },
+      "test": null,
+      "status": "COMPLETED",
+      "assignee": {
+        "id": "6c1f0e0a-0000-4000-8000-00000000000b",
+        "name_zh": "王小明"
+      },
+      "dispatched_at": "2026-12-21T02:10:00Z",
+      "started_at": "2026-12-22T01:00:00Z",
+      "completed_at": "2026-12-23T08:00:00Z",
+      "inspection_date": "2026-12-23",
+      "cancelled": null,
+      "progress": {
+        "point_count": 5,
+        "judged_count": 5,
+        "complete_count": 5,
+        "draft_count": 0,
+        "fail_count": 1,
+        "na_count": 0
+      },
+      "deficiency": {
+        "total": 2,
+        "open": 1
+      },
+      "has_record": true,
+      "overdue": {
+        "is_overdue": false,
+        "days": 0
+      },
+      "report_refs": [],
+      "allowed_actions": ["make_report", "correct_basics"],
+      "creation_group_id": "6c1f0e0a-0000-4000-8000-000000000385",
+      "row_version": 4,
+      "created_at": "2026-12-21T02:05:00Z"
+    },
+    {
+      "id": "6c1f0e0a-0000-4000-8000-000000000067",
+      "project_id": "6c1f0e0a-0000-4000-8000-000000000001",
+      "name": "水管 200A",
+      "inspection_type": "INTAKE",
+      "system": {
+        "code": "HVAC",
+        "name": "空調系統"
+      },
+      "phase": null,
+      "due_date": "2026-12-31",
+      "batch": {
+        "id": "6c1f0e0a-0000-4000-8000-000000000029",
+        "name": "第二批進場"
+      },
+      "checklist": {
+        "id": "6c1f0e0a-0000-4000-8000-00000000001f",
+        "title": "材料進場檢查表"
+      },
+      "zone": {
+        "id": "6c1f0e0a-0000-4000-8000-000000000015",
+        "name": "3F 東區",
+        "kind": "ZONE",
+        "floor": "3F",
+        "is_active": true
+      },
+      "location_text": "機房北側",
+      "intake": {
+        "arrival_date": "2026-12-20",
+        "delivery_no": "D-2301",
+        "storage_location": "B1 倉庫",
+        "received_qty": "24",
+        "received_qty_unit": "組"
+      },
+      "test": null,
+      "status": "PENDING",
+      "assignee": {
+        "id": "6c1f0e0a-0000-4000-8000-00000000000b",
+        "name_zh": "王小明"
+      },
+      "dispatched_at": "2026-12-21T02:10:00Z",
+      "started_at": null,
+      "completed_at": null,
+      "inspection_date": null,
+      "cancelled": null,
+      "progress": {
+        "point_count": 5,
+        "judged_count": 0,
+        "complete_count": 0,
+        "draft_count": 0,
+        "fail_count": 0,
+        "na_count": 0
+      },
+      "deficiency": {
+        "total": 0,
+        "open": 0
+      },
+      "has_record": false,
+      "overdue": {
+        "is_overdue": true,
+        "days": 3
+      },
+      "report_refs": [],
+      "allowed_actions": ["edit", "assign", "start", "cancel", "delete"],
+      "creation_group_id": "6c1f0e0a-0000-4000-8000-000000000385",
+      "row_version": 2,
+      "created_at": "2026-12-21T02:05:00Z"
+    },
+    {
+      "id": "6c1f0e0a-0000-4000-8000-000000000065",
+      "project_id": "6c1f0e0a-0000-4000-8000-000000000001",
+      "name": "避震器",
+      "inspection_type": "INTAKE",
+      "system": {
+        "code": "HVAC",
+        "name": "空調系統"
+      },
+      "phase": null,
+      "due_date": "2026-12-31",
+      "batch": {
+        "id": "6c1f0e0a-0000-4000-8000-000000000029",
+        "name": "第二批進場"
+      },
+      "checklist": {
+        "id": "6c1f0e0a-0000-4000-8000-00000000001f",
+        "title": "材料進場檢查表"
+      },
+      "zone": {
+        "id": "6c1f0e0a-0000-4000-8000-000000000015",
+        "name": "3F 東區",
+        "kind": "ZONE",
+        "floor": "3F",
+        "is_active": true
+      },
+      "location_text": "機房北側",
+      "intake": {
+        "arrival_date": "2026-12-20",
+        "delivery_no": "D-2301",
+        "storage_location": "B1 倉庫",
+        "received_qty": "24",
+        "received_qty_unit": "組"
+      },
+      "test": null,
+      "status": "IN_PROGRESS",
+      "assignee": {
+        "id": "6c1f0e0a-0000-4000-8000-00000000000b",
+        "name_zh": "王小明"
+      },
+      "dispatched_at": "2026-12-21T02:10:00Z",
+      "started_at": "2026-12-22T01:00:00Z",
+      "completed_at": null,
+      "inspection_date": null,
+      "cancelled": null,
+      "progress": {
+        "point_count": 5,
+        "judged_count": 3,
+        "complete_count": 2,
+        "draft_count": 1,
+        "fail_count": 1,
+        "na_count": 0
+      },
+      "deficiency": {
+        "total": 0,
+        "open": 0
+      },
+      "has_record": true,
+      "overdue": {
+        "is_overdue": false,
+        "days": 0
+      },
+      "report_refs": [],
+      "allowed_actions": ["edit", "assign", "cancel", "fill", "complete"],
+      "creation_group_id": "6c1f0e0a-0000-4000-8000-000000000385",
+      "row_version": 4,
+      "created_at": "2026-12-21T02:05:00Z"
+    },
+    {
+      "id": "6c1f0e0a-0000-4000-8000-000000000066",
+      "project_id": "6c1f0e0a-0000-4000-8000-000000000001",
+      "name": "吊架",
+      "inspection_type": "BUILD",
+      "system": {
+        "code": "HVAC",
+        "name": "空調系統"
+      },
+      "phase": "DURING",
+      "due_date": "2026-12-31",
+      "batch": null,
+      "checklist": {
+        "id": "6c1f0e0a-0000-4000-8000-00000000001f",
+        "title": "材料進場檢查表"
+      },
+      "zone": {
+        "id": "6c1f0e0a-0000-4000-8000-000000000015",
+        "name": "3F 東區",
+        "kind": "ZONE",
+        "floor": "3F",
+        "is_active": true
+      },
+      "location_text": "機房北側",
+      "intake": null,
+      "test": null,
+      "status": "DRAFT",
+      "assignee": null,
+      "dispatched_at": null,
+      "started_at": null,
+      "completed_at": null,
+      "inspection_date": null,
+      "cancelled": null,
+      "progress": {
+        "point_count": 4,
+        "judged_count": 0,
+        "complete_count": 0,
+        "draft_count": 0,
+        "fail_count": 0,
+        "na_count": 0
+      },
+      "deficiency": {
+        "total": 0,
+        "open": 0
+      },
+      "has_record": false,
+      "overdue": {
+        "is_overdue": false,
+        "days": 0
+      },
+      "report_refs": [],
+      "allowed_actions": ["edit", "dispatch", "assign", "delete"],
+      "creation_group_id": "6c1f0e0a-0000-4000-8000-000000000385",
+      "row_version": 1,
+      "created_at": "2026-12-21T02:05:00Z"
+    }
+  ],
+  "next_cursor": "eyJrIjoyfQ"
+}

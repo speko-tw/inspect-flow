@@ -1,0 +1,14 @@
+{
+  "expected_row_version": 7,
+  "reason": "送貨單號抄錯",
+  "changes": {
+    "name": "避震器（更正）",
+    "zone_id": "6c1f0e0a-0000-4000-8000-000000000016",
+    "location_text": "機房西側",
+    "arrival_date": "2026-12-19",
+    "delivery_no": "D-2310",
+    "received_qty": "24",
+    "received_qty_unit": "組",
+    "inspection_date": "2026-12-23"
+  }
+}

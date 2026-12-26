@@ -67,7 +67,7 @@ def open_sheets(
                 }
                 else 422
             )
-            raise APIError(code, status) from error
+            raise APIError(code, status, fields=error.fields) from error
         except (IntegrityError, OperationalError) as error:
             original = error.orig
             sqlstate = getattr(original, "sqlstate", None)

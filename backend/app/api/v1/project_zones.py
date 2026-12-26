@@ -16,6 +16,7 @@ from app.api.v1.inspection_planning_common import (
     router,
 )
 from app.auth.access import require_project_permission
+from app.auth.dependencies import get_request_effective_access_cache
 from app.models import InspectionTask, ProjectZone
 from app.services.access_summary import has_project_office_access
 from app.services.operator import get_current_operator
@@ -49,7 +50,7 @@ class ZoneBatchCreate(StrictBody):
     rows: list[ZoneCreate] = Field(min_length=1, max_length=100)
 
 
-def _write(function, db: Session, *args, **kwargs):
+def _write_once(function, db: Session, *args, **kwargs):
     """領域錯誤與資料庫競爭轉穩定錯誤；由請求交易統一回滾。"""
     try:
         return function(db, *args, **kwargs)
@@ -84,13 +85,6 @@ def _write(function, db: Session, *args, **kwargs):
             raise APIError(
                 ErrorCode.PROJECT_ZONE_NAME_CONFLICT, 409
             ) from error
-        if constraint == "uq_batch_project_name_key" or (
-            "UNIQUE constraint failed: inspection_batches.project_id, "
-            "inspection_batches.name_key" in str(error.orig)
-        ):
-            raise APIError(
-                ErrorCode.INSPECTION_BATCH_NAME_CONFLICT, 409
-            ) from error
         raise
     except OperationalError as error:
         if getattr(error.orig, "sqlstate", None) in {
@@ -101,6 +95,23 @@ def _write(function, db: Session, *args, **kwargs):
         } or "database is locked" in str(error.orig):
             raise APIError(ErrorCode.SERVER_BUSY, 503) from error
         raise
+
+
+def _write(function, db: Session, *args, **kwargs):
+    """SHT-R50：忙碌最多重試兩次，每次回滾並重新執行守門與授權。"""
+    for attempt in range(3):
+        try:
+            return _write_once(function, db, *args, **kwargs)
+        except APIError as error:
+            if error.code != ErrorCode.SERVER_BUSY:
+                raise
+            db.rollback()
+            cache = get_request_effective_access_cache()
+            if cache is not None:
+                cache.clear()
+            if attempt == 2:
+                raise
+    raise AssertionError("unreachable")
 
 
 def _sheet_counts(db: Session, project_id: UUID) -> dict[UUID, int]:
@@ -123,7 +134,6 @@ def _sheet_counts(db: Session, project_id: UUID) -> dict[UUID, int]:
 def _zone_response(zone: ProjectZone, count: int = 0):
     return {
         "id": zone.id,
-        "project_id": zone.project_id,
         "name": zone.name,
         "floor": zone.floor,
         "kind": zone.kind,

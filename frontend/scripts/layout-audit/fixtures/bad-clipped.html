@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <style>
+      body {
+        margin: 16px;
+        font: 16px/1.5 sans-serif;
+      }
+      /* 反例：容器 overflow: hidden，裡面的按鈕比容器寬，右邊被切掉 */
+      .box {
+        width: 110px;
+        overflow: hidden;
+        border: 1px solid #888;
+        border-radius: 12px;
+        padding: 8px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        width: 360px;
+      }
+      .row button {
+        min-height: 44px;
+        padding: 0 16px;
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="box">
+      <div class="row"><button>派出</button><button>刪除草稿</button></div>
+    </div>
+  </body>
+</html>

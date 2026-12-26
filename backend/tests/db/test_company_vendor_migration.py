@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from alembic import command
 from app.models import Company
 from tests.db.conftest import create_root_user_with_company
+from tests.db.historical_models import ROUND_TRIP_HEAD
 from tests.db.test_migrations import _alembic_config
 
 PARENT = "a927b1c2d3e4"
@@ -40,7 +41,7 @@ def test_round_trip_keeps_existing_companies_and_new_fields_are_empty(db_url):
             assert company_id is not None
             db.commit()
         assert NEW_TABLES.isdisjoint(inspect(engine).get_table_names())
-        command.upgrade(config, "head")
+        command.upgrade(config, ROUND_TRIP_HEAD)
         columns = {c["name"] for c in inspect(engine).get_columns("companies")}
         assert NEW_COLUMNS <= columns
         assert NEW_TABLES <= set(inspect(engine).get_table_names())
@@ -70,7 +71,7 @@ def test_round_trip_keeps_existing_companies_and_new_fields_are_empty(db_url):
                 id=company_id,
             ).scalar_one()
         assert kept == row.name
-        command.upgrade(config, "head")
+        command.upgrade(config, ROUND_TRIP_HEAD)
     finally:
         engine.dispose()
 

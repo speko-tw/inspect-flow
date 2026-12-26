@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <style>
+      body {
+        margin: 16px;
+        font: 16px/1.5 sans-serif;
+      }
+      /* 反例：窄欄讓日期與「n 張」被硬折成兩行 */
+      .cell {
+        width: 4.5em;
+        overflow-wrap: anywhere;
+      }
+    </style>
+  </head>
+  <body>
+    <p class="cell">預定 2026/12/24 共 12 張</p>
+  </body>
+</html>

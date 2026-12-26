@@ -10,11 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.inspection_planning_task_views import _task_summaries
 from app.models import AuditLog, InspectionTask, ProjectZone
-from app.services.inspection_batches import (
-    create_inspection_batch,
-    delete_inspection_batch,
-    rename_inspection_batch,
-)
+from app.services.inspection_sheets_open import delete_batch, save_batch
 from app.services.inspection_planning_open import create_sheets
 from app.services.planning_common import PlanningError
 from app.services.project_zones import (
@@ -244,22 +240,21 @@ def test_batches_reference_rules_and_events(session, operator, setup_open):
     """批次大小寫重名拒絕，改名反映於單；有引用不得刪除。"""
     project, source, _ = setup_open
     zone = _zone(session, project)
-    batch = create_inspection_batch(session, project_id=project, name=" DEMO ")
+    batch = save_batch(session, project, " DEMO ")
     session.commit()
     with pytest.raises(PlanningError, match="inspection_batch.name_conflict"):
-        create_inspection_batch(session, project_id=project, name=" demo ")
-    response = _open(session, project, source, zone.id, batch=batch.id)
+        save_batch(session, project, " demo ")
+    response = _open(session, project, source, zone.id, batch=batch["id"])
     identity = UUID(response["items"][0]["sheet"]["id"])
-    rename_inspection_batch(session, batch, name="DEMO next")
-    assert session.get(InspectionTask, identity).batch_id == batch.id
-    session.refresh(batch)
-    assert batch.name == "DEMO next"
+    save_batch(session, project, "DEMO next", batch_id=batch["id"])
+    assert session.get(InspectionTask, identity).batch_id == batch["id"]
+    assert save_batch(
+        session, project, "DEMO next", batch_id=batch["id"]
+    )["name"] == "DEMO next"
     with pytest.raises(PlanningError, match="inspection_batch.in_use"):
-        delete_inspection_batch(session, batch)
-    unused = create_inspection_batch(
-        session, project_id=project, name="UNUSED"
-    )
-    delete_inspection_batch(session, unused)
+        delete_batch(session, project, batch["id"])
+    unused = save_batch(session, project, "UNUSED")
+    delete_batch(session, project, unused["id"])
     session.commit()
     assert set(
         session.scalars(

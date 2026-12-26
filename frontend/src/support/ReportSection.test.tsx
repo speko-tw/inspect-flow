@@ -45,7 +45,7 @@ afterEach(() => {
 describe('SUP-AC08：方法一（郵件 App）', () => {
   it('按下後就地顯示「信件尚未寄出」，仍在前景約 1.2 秒後升級提示', () => {
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-    render(<ReportSection from="/tasks" />)
+    render(<ReportSection from="/sheets" />)
     fireEvent.click(mailLink())
     const status = screen.getAllByRole('status')[0]
     expect(status).toHaveTextContent('正在嘗試開啟郵件 App，信件尚未寄出')
@@ -85,7 +85,7 @@ describe('SUP-AC08：方法一（郵件 App）', () => {
   })
 
   it('連結是真的 mailto（不加 target），時間在按下當下才寫入', () => {
-    render(<ReportSection from="/tasks" />)
+    render(<ReportSection from="/sheets" />)
     const link = mailLink()
     expect(link.getAttribute('href')).toMatch(/^mailto:support@speko\.tw\?/)
     expect(link).not.toHaveAttribute('target')
@@ -197,7 +197,7 @@ describe('SUP-AC08：方法二（手動寄信）', () => {
   it('四個複製鈕各自就地顯示「已複製」，內容正確', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     stubClipboard(writeText)
-    render(<ReportSection from="/tasks" />)
+    render(<ReportSection from="/sheets" />)
 
     const cases: [string, (text: string) => void][] = [
       ['複製信箱', (text) => expect(text).toBe('support@speko.tw')],
@@ -211,7 +211,7 @@ describe('SUP-AC08：方法二（手動寄信）', () => {
           expect(text.split('\n')[0]).toBe(
             '系統資訊（自動帶入，請保留，方便我們查問題）',
           )
-          expect(text).toContain('頁面：/tasks')
+          expect(text).toContain('頁面：/sheets')
         },
       ],
       [
@@ -240,7 +240,7 @@ describe('SUP-AC08：方法二（手動寄信）', () => {
   it('「複製系統資訊」與信件內文的系統資訊逐字相同', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     stubClipboard(writeText)
-    render(<ReportSection from="/tasks" />)
+    render(<ReportSection from="/sheets" />)
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '複製系統資訊' }))
     })
@@ -253,7 +253,7 @@ describe('SUP-AC08：方法二（手動寄信）', () => {
       buildSystemInfoText({
         version: __INSPECTFLOW_VERSION__,
         commit: __INSPECTFLOW_COMMIT__,
-        routePattern: '/tasks',
+        routePattern: '/sheets',
         host: window.location.host,
         now: new Date(CLICK_TIME),
       }),
@@ -303,7 +303,7 @@ describe('SUP-AC08：方法二（手動寄信）', () => {
 
 describe('SUP-AC04、AC09：信件的頁面與網站欄', () => {
   it.each([
-    ['/tasks', '頁面：/tasks'],
+    ['/sheets', '頁面：/sheets'],
     ['/projects/abc-123', '頁面：/projects/:projectId'],
     ['/login', '頁面：/login'],
     ['/setup', '頁面：/setup'],
@@ -317,7 +317,7 @@ describe('SUP-AC04、AC09：信件的頁面與網站欄', () => {
   })
 
   it('信件內只有版本、頁面、網站、UTC 時間四項系統資訊', () => {
-    render(<ReportSection from="/tasks" />)
+    render(<ReportSection from="/sheets" />)
     const lines = decodedBody(mailLink().href).split('\r\n')
     const info = lines.slice(lines.indexOf('----------') + 2)
     expect(info.map((line) => line.split('：')[0])).toEqual([

@@ -1,0 +1,9 @@
+{
+  "limit": 50,
+  "cursor": null,
+  "is_active": true,
+  "inspection_type": "INTAKE",
+  "q": "進場",
+  "include": "points",
+  "sort": "RECENT"
+}

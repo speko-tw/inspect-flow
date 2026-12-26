@@ -461,7 +461,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                         to={
                           p.can_open_project
                             ? `/projects/${p.project_id}`
-                            : `/overview/projects/${p.project_id}/tasks`
+                            : `/overview/projects/${p.project_id}/sheets`
                         }
                       >
                         {p.name}
@@ -625,7 +625,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                       taskListPath={
                         p.can_open_project
                           ? undefined
-                          : `/overview/projects/${p.project_id}/tasks`
+                          : `/overview/projects/${p.project_id}/sheets`
                       }
                       onChanged={(event) => changed(p, event)}
                     />

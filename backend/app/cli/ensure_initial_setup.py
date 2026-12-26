@@ -6,6 +6,7 @@ from app.cli.init_system import run as initialize
 from app.db import clock
 from app.db.engine import get_session_factory
 from app.models import SetupCode, User, UserPassword
+from app.storage.lock import restore_start_guard
 
 # 設定碼只存雜湊、無法重新顯示；有效碼存在而 logs 已消失
 # （down、還原）時，這行提示是管理者唯一的線索（#939）。
@@ -49,5 +50,11 @@ def main() -> int:
     return initialize(factory)
 
 
+def guarded_main() -> int:
+    """PDP-R25：還原未完成或進行中時拒絕改動資料庫。"""
+    with restore_start_guard("initialize"):
+        return main()
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(guarded_main())

@@ -64,7 +64,7 @@ class SPAStaticFiles(StaticFiles):
             manifest: dict[str, Any] = json.loads(
                 manifest_path.read_text(encoding="utf-8")
             )
-            manifest["start_url"] = f"{self.base_path}/tasks/"
+            manifest["start_url"] = f"{self.base_path}/sheets/"
             manifest["scope"] = f"{self.base_path}/"
             for icon in manifest.get("icons", []):
                 icon["src"] = self.base_path + icon["src"]

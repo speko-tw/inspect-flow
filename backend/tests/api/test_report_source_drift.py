@@ -127,6 +127,17 @@ def env(db_session, monkeypatch, tmp_path):
     }
 
 
+@pytest.fixture
+def named_issuer(env):
+    """具名核發客戶端，不改動來源異動情境原有的內建管理員。"""
+    db = env["db"]
+    user = create_root_user_with_company(db, "DEMONAMEDISSUER")
+    user.is_admin = True
+    db.commit()
+    assert not user.is_system and user.name_zh
+    return _client(db, user)
+
+
 def _all_selections(world) -> list[dict]:
     """與挑選畫面相同：選取項目就展開全部項次、結果、量測與照片。"""
     rows = [("inspection_item", world["task_item"].id)]
@@ -316,7 +327,8 @@ def _complete_again(env) -> dict:
         source_point_id=point.source_point_id,
         snapshot_revision=snapshot.revision,
         outcome="PASS",
-        recorded_by_snapshot={"name_zh": env["user"].name_zh},
+        filled_by_snapshot={"name_zh": env["user"].name_zh},
+        judged_by_snapshot={"name_zh": env["user"].name_zh},
         **audit,
     )
     db.add(result)

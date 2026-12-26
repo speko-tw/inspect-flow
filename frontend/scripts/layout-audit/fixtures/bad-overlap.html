@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <style>
+      body {
+        margin: 16px;
+        font: 16px/1.5 sans-serif;
+      }
+      /* 反例：標題與副標用絕對定位疊在同一個位置，按鈕又蓋在文字上 */
+      .card {
+        position: relative;
+        height: 120px;
+      }
+      .title {
+        position: absolute;
+        top: 8px;
+        left: 0;
+        font-weight: 700;
+      }
+      .sub {
+        position: absolute;
+        top: 14px;
+        left: 20px;
+      }
+      .cta {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        min-height: 44px;
+        padding: 0 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="title">防振吊架安裝查驗</div>
+      <div class="sub">空調設備防振安裝檢查表</div>
+      <button class="cta">開始填寫</button>
+    </div>
+  </body>
+</html>

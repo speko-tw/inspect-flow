@@ -12,7 +12,6 @@ import { useState } from 'react'
 import { useUnsavedNavigationGuard } from '../../ui/navigation'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import { HttpError } from '../../http'
-import { deferred } from '../../testing/submitGuard'
 import type { InspectionTask } from '../planning/api'
 import { OfficeResultsPage } from './OfficeResultsPage'
 import { CorrectionHistory, ResultPhotos } from './ResultHistory'
@@ -369,102 +368,28 @@ describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
     expect(listOfficePhotos).not.toHaveBeenCalled()
   })
 
-  it('複查缺說明就近顯示錯誤並聚焦，已改善未附照片也被擋', async () => {
-    show()
-    await openFollowUp()
-    fireEvent.change(screen.getByLabelText('複查結果（必填）'), {
-      target: { value: 'IMPROVED' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '儲存複查' }))
-    await waitFor(() =>
-      expect(screen.getByLabelText('說明（必填）')).toHaveFocus(),
-    )
-    expect(
-      screen.getByText('已改善必須附至少一張改善照片。'),
-    ).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('說明（必填）'), {
-      target: { value: '已補強' },
-    })
-    // 輸入清除說明錯誤時，不能因另一個照片錯誤而移走焦點。
-    expect(screen.getByLabelText('說明（必填）')).toHaveFocus()
-    fireEvent.click(screen.getByRole('button', { name: '儲存複查' }))
-    await waitFor(() =>
-      expect(screen.getByLabelText(/改善照片（已改善/)).toHaveFocus(),
-    )
-    expect(api.registerFollowUp).not.toHaveBeenCalled()
-  })
-
-  it('離開草稿先確認且隱藏原操作列，留在登記頁為主要按鈕', async () => {
-    show()
-    await openFollowUp()
-    fireEvent.change(screen.getByLabelText('說明（必填）'), {
-      target: { value: '草稿' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '放棄登記' }))
-    expect(screen.queryByRole('button', { name: '儲存複查' })).toBeNull()
-    const stay = screen.getByRole('button', { name: '留在登記頁' })
-    await waitFor(() => expect(stay).toHaveFocus())
-    fireEvent.click(stay)
-    expect(screen.getByLabelText('說明（必填）')).toHaveValue('草稿')
-    expect(screen.getByRole('button', { name: '儲存複查' })).toBeVisible()
-  })
-
-  it('照片先上傳後登記，失敗重試沿用已上傳識別並成功讀回', async () => {
-    const pending =
-      deferred<Awaited<ReturnType<typeof api.registerFollowUp>>>()
-    vi.mocked(api.registerFollowUp).mockReturnValueOnce(pending.promise)
-    show()
-    await openFollowUp()
-    fireEvent.change(screen.getByLabelText('複查結果（必填）'), {
-      target: { value: 'IMPROVED' },
-    })
-    fireEvent.change(screen.getByLabelText('說明（必填）'), {
-      target: { value: '已補強' },
-    })
-    fireEvent.change(screen.getByLabelText(/改善照片（已改善/), {
-      target: { files: [new File(['photo'], 'repair.jpg')] },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '儲存複查' }))
-    await waitFor(() => expect(api.registerFollowUp).toHaveBeenCalled())
-    const note = screen.getByLabelText('說明（必填）')
-    await act(async () => pending.reject(new Error('network')))
-    await screen.findByText(/儲存失敗/)
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
-    expect(note).toHaveValue('已補強')
-    expect(api.registerFollowUp).toHaveBeenCalledWith('task', 'fail', {
-      outcome: 'IMPROVED',
-      note: '已補強',
-      photo_ids: ['photo'],
-    })
-    const updated = structuredClone(sheet)
-    updated.items[0].points[1].result!.follow_up!.status = 'IMPROVED'
-    vi.mocked(api.getResults).mockResolvedValue(updated)
-    fireEvent.click(screen.getByRole('button', { name: '儲存複查' }))
-    expect(await screen.findByText('已儲存複查。')).toBeInTheDocument()
-    expect(
-      await screen.findByText('不符合 1 項，已改善 1／1'),
-    ).toBeInTheDocument()
-    expect(api.uploadFollowUpPhoto).toHaveBeenCalledTimes(1)
-  })
-
-  it('後端 422 note 欄位錯誤對應說明並聚焦', async () => {
-    const error = new HttpError(422)
-    error.fields = [{ path: '/note', code: 'field.too_long' }]
-    vi.mocked(api.registerFollowUp).mockRejectedValue(error)
-    show()
-    await openFollowUp()
-    fireEvent.change(screen.getByLabelText('複查結果（必填）'), {
-      target: { value: 'NOT_IMPROVED' },
-    })
-    fireEvent.change(screen.getByLabelText('說明（必填）'), {
-      target: { value: '尚未完成' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '儲存複查' }))
-    await screen.findByText('輸入內容太長。')
-    await waitFor(() =>
-      expect(screen.getByLabelText('說明（必填）')).toHaveFocus(),
-    )
-  })
+  it.each([false, true])(
+    '改善介面製作中，照片權限 %s 也不發舊請求',
+    async (canReadPhotos) => {
+      const withHistory = structuredClone(sheet)
+      withHistory.items[0].points[1].result!.follow_up!.count = 2
+      vi.mocked(api.getResults).mockResolvedValue(withHistory)
+      show({ canReadPhotos })
+      await openFollowUp()
+      expect(screen.getByText('改善登記與改善照片製作中。')).toBeVisible()
+      expect(screen.queryByRole('button', { name: '儲存複查' })).toBeNull()
+      expect(document.querySelector('input[type="file"]')).toBeNull()
+      expect(api.registerFollowUp).not.toHaveBeenCalled()
+      expect(api.uploadFollowUpPhoto).not.toHaveBeenCalled()
+      expect(
+        vi
+          .mocked(api.readHistory)
+          .mock.calls.some(([path]) => path.includes('/follow-ups')),
+      ).toBe(false)
+      fireEvent.click(screen.getByRole('button', { name: '返回結果' }))
+      expect(screen.queryByText('改善登記與改善照片製作中。')).toBeNull()
+    },
+  )
 
   it.each([
     ['follow', { canFollowUp: false }, '登記改善複查'],
@@ -719,30 +644,6 @@ it('T31：只更正註解也必填原因', async () => {
   fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
   await waitFor(() => expect(screen.getByLabelText(/更正原因/)).toHaveFocus())
   expect(api.correctResult).not.toHaveBeenCalled()
-})
-
-it('T16：改善照片的422顯示格式或內容問題', async () => {
-  vi.mocked(api.uploadFollowUpPhoto).mockRejectedValueOnce(
-    new HttpError(422, 'evidence.invalid_image', 'invalid image'),
-  )
-  show()
-  await openFollowUp()
-  fireEvent.change(screen.getByLabelText('複查結果（必填）'), {
-    target: { value: 'IMPROVED' },
-  })
-  fireEvent.change(screen.getByLabelText('說明（必填）'), {
-    target: { value: '已更換零件' },
-  })
-  const input = document.querySelector(
-    'input[type="file"]',
-  ) as HTMLInputElement
-  expect(input.accept).toBe('image/jpeg,image/png,image/webp')
-  fireEvent.change(input, {
-    target: { files: [new File(['png'], 'photo.png', { type: 'image/png' })] },
-  })
-  fireEvent.click(screen.getByRole('button', { name: '儲存複查' }))
-  expect(await screen.findByText(/照片格式或內容不符合規則/)).toBeVisible()
-  expect(api.registerFollowUp).not.toHaveBeenCalled()
 })
 
 it('T26：更正成功就地揭露，標題不能搶回最後捲動', async () => {

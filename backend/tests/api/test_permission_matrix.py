@@ -15,6 +15,7 @@ from sqlalchemy import select
 from starlette.responses import Response
 
 from app.auth.access import require_project_permission
+from app.db.clock import utc_now
 from app.models import (
     AuditLog,
     InspectionTask,
@@ -26,6 +27,7 @@ from tests.permission_conversion_fixtures import (
     RETIRED_SHEET_PERMISSION_CODES,
     SHEET_ACTION_MINIMUM_ROLES,
 )
+from tests.sheet_fixtures import make_sheet_task
 
 EVERYONE = (
     "admin",
@@ -202,7 +204,7 @@ def test_planning_writes_need_engineer_or_above(perm_world):
 
 
 def test_planning_and_task_writes_are_denied_below_engineer(perm_world):
-    """SHT-R44：開單與未開始單的寫入限工程師，管理權不帶出權限。"""
+    """SHT-R44：用可見待填單隔離寫入權限，草稿404另由逐端點測試承接。"""
     db = perm_world.db
     admin_id = perm_world.user("admin").id
     zone = ProjectZone(
@@ -213,13 +215,13 @@ def test_planning_and_task_writes_are_denied_below_engineer(perm_world):
     )
     db.add(zone)
     db.flush()
-    task = InspectionTask(
+    task = make_sheet_task(
         project_id=perm_world.project.id,
         name="矩陣測試任務",
-        inspection_type="TEST",
-        system_name="DEMO",
-        creation_group_id=uuid4(),
-        status="DRAFT",
+        status="PENDING",
+        assignee_id=perm_world.user("inspector").id,
+        dispatched_at=utc_now(),
+        dispatched_by=admin_id,
         created_by=admin_id,
         updated_by=admin_id,
     )
@@ -921,3 +923,73 @@ def test_sht_r01_retired_plan_routes_are_unavailable(
         project_id=perm_world.project.id, plan_id=uuid4()
     )
     assert getattr(client, method)(path).status_code == 404
+
+
+@pytest.mark.parametrize("name", EVERYONE)
+def test_sht_ac44_delete_draft_uses_renamed_permission(perm_world, name):
+    """SHT-AC44：真實刪除端點與服務都須採新碼，工程師以上可刪草稿。"""
+    db = perm_world.db
+    actor_id = perm_world.user("admin").id
+    task = InspectionTask(
+        project_id=perm_world.project.id,
+        name="DEMO delete permission",
+        inspection_type="TEST",
+        system_name="DEMO",
+        creation_group_id=uuid4(),
+        status="DRAFT",
+        created_by=actor_id,
+        updated_by=actor_id,
+    )
+    db.add(task)
+    db.commit()
+    task_id = task.id
+    response = perm_world.client(name).delete(
+        f"/api/v1/inspection-tasks/{task_id}"
+    )
+    if name in ENGINEER_UP:
+        assert response.status_code == 204, response.text
+        db.expire_all()
+        assert db.get(InspectionTask, task_id) is None
+    else:
+        # SHT-R58／T7FIX：低角色握有UUID也不能分辨草稿與不存在。
+        assert response.status_code == 404
+        db.expire_all()
+        assert db.get(InspectionTask, task_id) is not None
+
+
+def test_open_sheet_cannot_set_completed_status(db_session, make_client):
+    """CMV-AC25：新開單 API 承接撤回建立模型的狀態防偽契約。"""
+    from tests.api.test_inspection_planning_api import _planning_world
+    from tests.api.test_sheets_open_core import _request
+
+    world = _planning_world(db_session, make_client)
+    path = (
+        f"/api/v1/projects/{world['project'].id}/inspection-tasks:create-batch"
+    )
+    request = _request(world)
+    opened = world["admin"].post(
+        path, json=request, headers={"Idempotency-Key": str(uuid4())}
+    )
+    assert opened.status_code == 201, opened.text
+    assert opened.json()["items"][0]["sheet"]["status"] == "DRAFT"
+    before = set(db_session.scalars(select(InspectionTask.id)))
+    rejected = world["admin"].post(
+        path,
+        json={**request, "status": "COMPLETED"},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert rejected.status_code == 422, rejected.text
+    db_session.expire_all()
+    assert set(db_session.scalars(select(InspectionTask.id))) == before
+    assert not db_session.scalar(
+        select(InspectionTask.id).where(InspectionTask.status == "COMPLETED")
+    )
+
+
+def test_retired_plan_collection_is_missing_for_every_role(perm_world):
+    """SHT-AC01：撤回的集合端點對每種角色都回404，不再定義讀取權限。"""
+    path = f"/api/v1/projects/{perm_world.project.id}/inspection-plans"
+    for name in EVERYONE:
+        response = perm_world.client(name).get(path)
+        assert response.status_code == 404, (name, response.text)
+        assert response.json()["error"]["code"] == "resource.not_found"

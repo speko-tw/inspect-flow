@@ -86,9 +86,12 @@ def test_whole_list_and_protection(world):
     zone = client.post(base + "/zones", json={"name": "1F 示範位置"})
     assert zone.status_code == 201, zone.text
     assert zone.json()["floor"] is None
+    expected = {"id", "name", "floor", "kind", "is_active", "sheet_count"}
+    assert set(zone.json()) == expected
     listing = client.get(base + "/zones")
     assert listing.status_code == 200, listing.text
     assert listing.json()["items"][0]["kind"] == "WHOLE"
+    assert all(set(item) == expected for item in listing.json()["items"])
     for body in ({"name": "DEMO"}, {"is_active": False}):
         protected = client.patch(base + f"/zones/{whole}", json=body)
         assert protected.status_code == 409, protected.text
@@ -276,3 +279,37 @@ def test_patch_field_validation(world, body):
     clients, base, whole, _ = world
     response = clients["engineer"].patch(base + f"/zones/{whole}", json=body)
     assert response.status_code == 422, response.text
+
+
+@pytest.mark.parametrize("failures", [2, 3])
+def test_zone_busy_retries_without_partial_write(
+    world, db_session, monkeypatch, failures
+):
+    """SHT-R50：短暫 busy 重試成功；耗盡回 503 且沒有部分位置。"""
+    from sqlalchemy.exc import OperationalError
+
+    from app.api.v1 import project_zones as routes
+
+    clients, base, _, _ = world
+    original = routes.create_project_zone
+    calls = []
+
+    def create(db, **kwargs):
+        calls.append(kwargs["name"])
+        if len(calls) <= failures:
+            raise OperationalError("DEMO", {}, Exception("database is locked"))
+        return original(db, **kwargs)
+
+    monkeypatch.setattr(routes, "create_project_zone", create)
+    response = clients["engineer"].post(
+        base + "/zones", json={"name": "DEMO retry"}
+    )
+    assert len(calls) == 3
+    assert response.status_code == (201 if failures == 2 else 503)
+    if failures == 3:
+        assert response.json()["error"]["code"] == "server.busy"
+    assert db_session.scalar(
+        select(func.count()).select_from(ProjectZone).where(
+            ProjectZone.name == "DEMO retry"
+        )
+    ) == (1 if failures == 2 else 0)

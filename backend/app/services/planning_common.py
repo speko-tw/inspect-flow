@@ -37,7 +37,19 @@ for _event, _entity, _kind, _fields in (
         "inspection_task.deleted",
         "inspection_task",
         AuditEventKind.DELETED,
-        ("project_id", "status", "item_count"),
+        (
+            "project_id",
+            "status",
+            "item_count",
+            "inspection_type",
+            "system",
+            "zone_id",
+            "assignee_id",
+            "started_by",
+            "batch_id",
+            "creation_group_id",
+            "via",
+        ),
     ),
     (
         "inspection_task.cancelled",
@@ -108,7 +120,23 @@ for _event, _entity, _kind, _fields in (
         fields=(*_fields, "task_name")
         if _entity == "inspection_task"
         else _fields,
-        optional_fields=("task_name",) if _entity == "inspection_task" else (),
+        optional_fields=(
+            (
+                "task_name",
+                "inspection_type",
+                "system",
+                "zone_id",
+                "assignee_id",
+                "started_by",
+                "batch_id",
+                "creation_group_id",
+                "via",
+            )
+            if _event == "inspection_task.deleted"
+            else ("task_name",)
+            if _entity == "inspection_task"
+            else ()
+        ),
         project_scoped=True,
         always_recorded=("reinspection_required",)
         if _event == "project_inspection_item.updated"
@@ -119,7 +147,9 @@ for _event, _entity, _kind, _fields in (
             "project_inspection_item.reactivated",
         }
         else (),
-        nullable_fields=("reinspection_required",)
+        nullable_fields=("zone_id", "assignee_id", "started_by", "batch_id")
+        if _event == "inspection_task.deleted"
+        else ("reinspection_required",)
         if _event == "project_inspection_item.updated"
         else ("zone_id", "location_text")
         if _event == "inspection_task.location_updated"

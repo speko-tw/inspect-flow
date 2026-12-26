@@ -191,6 +191,8 @@ class ReportDetailResponse(ReportSummary):
     issued_downloads: dict[str, str | None] = {}
     review_counts: dict[str, int] = {}
     can_issue: bool = False
+    can_revise: bool = False
+    issue_requires_named_account: bool = False
     can_read_history: bool = False
     managers: list[str] = []
     # 這份報告用哪份樣板的哪一版；已核發者以快照記錄的為準。
