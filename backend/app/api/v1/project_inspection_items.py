@@ -19,7 +19,7 @@ from app.auth.access import (
     require_project_permission,
     require_project_permission_and_template_management,
 )
-from app.auth.dependencies import get_db
+from app.auth.dependencies import get_db, require_login
 from app.models import (
     Project,
     User,
@@ -247,7 +247,7 @@ def list_checklist_tasks(
     cursor: str | None = None,
     limit: int = Query(default=50, ge=1, le=100),
     db: Session = Depends(get_db, scope="function"),  # noqa
-    user: User = Depends(require_login_access, scope="function"),  # noqa
+    user: User = Depends(require_login, scope="function"),  # noqa
 ) -> dict:
     """SHT-R58：列出使用檢查表的可見查驗單，含作廢與紀錄說明。"""
     access = calculate_effective_access(

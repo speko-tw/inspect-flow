@@ -2,11 +2,14 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from threading import Barrier
+from threading import Barrier, Event
+from time import monotonic
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.db.clock import utc_now
@@ -22,6 +25,7 @@ from app.models import (
     TaskInspectionItem,
     TaskRequirementSnapshot,
     TaskSnapshotPoint,
+    User,
 )
 from app.services.evidence_queries import calculate_photo_coverage
 from tests.api.test_project_item_creation import (
@@ -70,7 +74,7 @@ def create_checklist(world, *, count=2):
     return response.json()
 
 
-def patch_body(item):
+def patch_body(item) -> dict[str, Any]:
     """將讀回的實測欄 id 當 client_id，維持數值標準與欄位綁定。"""
     points = []
     for point in item["inspection_points"]:
@@ -199,13 +203,23 @@ def test_apply_classification_history_and_completed_isolation(
     points = [UUID(p["id"]) for p in item["inspection_points"]]
     first = UUID(sheet(world, item)["id"])
     second = UUID(sheet(world, item, "DEMO stale")["id"])
-    completed = UUID(sheet(world, item, "DEMO completed")["id"])
+    completed_ids = [
+        UUID(sheet(world, item, f"DEMO completed {index}")["id"])
+        for index in range(3)
+    ]
+    completed = completed_ids[0]
     draft = UUID(sheet(world, item, "DEMO draft")["id"])
     evidence_id = add_records(db_session, world, first, points)
+    add_records(db_session, world, second, points)
     old = current(db_session, first).id
-    completed_snapshot = current(db_session, completed).id
-    completed_task = db_session.get(InspectionTask, completed)
-    completed_task.status = "COMPLETED"
+    completed_snapshots = {
+        identity: current(db_session, identity).id
+        for identity in completed_ids
+    }
+    completed_snapshot = completed_snapshots[completed]
+    for identity in completed_ids:
+        db_session.get(InspectionTask, identity).status = "COMPLETED"
+    db_session.get(InspectionTask, second).status = "IN_PROGRESS"
     # 第二張單與檢查表的內容不同步，預覽必須依該單快照判斷。
     stale_point = db_session.scalars(
         select(TaskSnapshotPoint).where(
@@ -230,7 +244,8 @@ def test_apply_classification_history_and_completed_isolation(
     preview = world.office.post(url + ":preview-change", json=body)
     assert preview.status_code == 200, preview.text
     data = preview.json()
-    assert data["completed_sheet_count"] == 1
+    assert data["completed_sheet_count"] == 3
+    assert data["draft_count"] == 8
     assert len(data["open_sheets"]) == 3
     changes = next(
         s["points"] for s in data["open_sheets"] if s["id"] == str(first)
@@ -256,7 +271,11 @@ def test_apply_classification_history_and_completed_isolation(
     db_session.expire_all()
     assert current(db_session, first).id != old
     assert current(db_session, completed).id == completed_snapshot
-    assert db_session.get(InspectionTask, completed).status == "COMPLETED"
+    assert all(
+        current(db_session, identity).id == snapshot_id
+        and db_session.get(InspectionTask, identity).status == "COMPLETED"
+        for identity, snapshot_id in completed_snapshots.items()
+    )
     assert current(db_session, draft).revision == 2
     resets = {points[2], points[3]} | ({points[0]} if reinspect else set())
     for model in (InspectionResult, ResultDraft):
@@ -913,3 +932,196 @@ def test_draft_only_standard_change_requires_choice_and_retains_content(
     assert saved.comment == "DEMO unsent content"
     assert (saved.voided_at is not None) is reinspect
     assert saved.void_reason == ("STANDARD_CHANGED" if reinspect else None)
+
+
+def test_apply_waits_for_real_database_lock(world, engine, db_session):
+    """SHT-R50：PG 確認 blocker，SQLite 確認實際 BUSY 後重新套用。"""
+    from app.api.v1.project_inspection_items_write import ProjectItemPatchBody
+    from app.auth.dependencies import acting_as
+    from app.services.lock_rows import lock_rows
+    from app.services.project_inspection_items_edit import (
+        edit_project_inspection_item,
+    )
+
+    item = create_checklist(world)
+    task_id = UUID(sheet(world, item)["id"])
+    item_id = UUID(item["id"])
+    db_session.rollback()
+    started, busy, retry = Event(), Event(), Event()
+    pids = {}
+    body = ProjectItemPatchBody(
+        instruction="DEMO after lock", apply_to_open_sheets=True
+    )
+
+    def apply():
+        with Session(engine) as db:
+            actor = db.get(User, world.office_id)
+            assert actor is not None
+            if engine.dialect.name == "sqlite":
+                db.execute(text("PRAGMA busy_timeout=100"))
+            else:
+                pids["waiter"] = db.scalar(text("SELECT pg_backend_pid()"))
+            started.set()
+            with acting_as(actor):
+                try:
+                    updated = edit_project_inspection_item(
+                        db,
+                        project_id=world.project_id,
+                        project_inspection_item_id=item_id,
+                        body=body,
+                    )
+                except OperationalError as error:
+                    assert engine.dialect.name == "sqlite"
+                    assert (
+                        getattr(error.orig, "sqlite_errorcode", 0) & 255 == 5
+                    )
+                    db.rollback()
+                    busy.set()
+                    assert retry.wait(timeout=10)
+                    updated = edit_project_inspection_item(
+                        db,
+                        project_id=world.project_id,
+                        project_inspection_item_id=item_id,
+                        body=body,
+                    )
+                db.commit()
+                return updated
+
+    with Session(engine) as holder:
+        if engine.dialect.name == "postgresql":
+            pids["holder"] = holder.scalar(text("SELECT pg_backend_pid()"))
+        lock_rows(holder, ProjectInspectionItem, [item_id])
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(apply)
+            try:
+                assert started.wait(timeout=10)
+                if engine.dialect.name == "sqlite":
+                    assert busy.wait(timeout=10)
+                else:
+                    waited = False
+                    deadline = monotonic() + 10
+                    with engine.connect() as probe:
+                        assert probe.scalar(text("SELECT 1")) == 1
+                        while monotonic() < deadline:
+                            probe.execute(
+                                text("SELECT pg_stat_clear_snapshot()")
+                            )
+                            waited = bool(
+                                probe.scalar(
+                                    text(
+                                        "SELECT 1 FROM pg_stat_activity "
+                                        "WHERE pid = :waiter "
+                                        "AND wait_event_type = 'Lock' "
+                                        "AND :holder = ANY("
+                                        "pg_blocking_pids(pid))"
+                                    ),
+                                    pids,
+                                )
+                            )
+                            if waited:
+                                break
+                    assert waited, (
+                        "writer did not wait on the held source lock"
+                    )
+            finally:
+                holder.commit()
+                retry.set()
+            updated = future.result(timeout=10)
+    assert updated["instruction"] == "DEMO after lock"
+    db_session.expire_all()
+    assert current(db_session, task_id).instruction == "DEMO after lock"
+
+
+def test_standard_change_action_uses_locked_task_status(
+    world, db_session, monkeypatch
+):
+    """鎖前已完成的單不可套用，取代舊重查回應的狀態斷言。"""
+    from sqlalchemy import update
+
+    from app.services import project_inspection_items_apply as applying
+
+    item = create_checklist(world)
+    task_id = UUID(sheet(world, item)["id"])
+    snapshot_id = current(db_session, task_id).id
+    original = applying.lock_rows
+    seen = []
+
+    def complete_before_lock(db, model, ids, **kwargs):
+        if model is InspectionTask:
+            seen.append(task_id)
+            db.execute(
+                update(InspectionTask)
+                .where(InspectionTask.id == task_id)
+                .values(status="COMPLETED")
+                .execution_options(synchronize_session=False)
+            )
+        return original(db, model, ids, **kwargs)
+
+    monkeypatch.setattr(applying, "lock_rows", complete_before_lock)
+    response = world.office.patch(
+        path(world) + f"/{item['id']}",
+        json={
+            "instruction": "DEMO changed",
+            "apply_to_open_sheets": True,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert seen
+    assert response.json()["used_sheet_count"] == 1
+    assert response.json()["open_sheet_count"] == 0
+    db_session.expire_all()
+    assert db_session.get(InspectionTask, task_id).status == "COMPLETED"
+    assert current(db_session, task_id).id == snapshot_id
+    assert (
+        db_session.scalar(
+            select(func.count(AuditLog.id)).where(
+                AuditLog.event_type == "inspection_task.checklist_applied"
+            )
+        )
+        == 0
+    )
+
+
+def test_standard_change_omits_draft_deleted_before_lock(
+    world, db_session, monkeypatch
+):
+    """關聯查詢後、取鎖前刪掉的草稿不列入套用，也不讀其舊快照。"""
+    from app.services import project_inspection_items_apply as applying
+
+    item = create_checklist(world)
+    surviving_id = UUID(sheet(world, item)["id"])
+    deleted_id = UUID(sheet(world, item, "DEMO deleted draft")["id"])
+    original = applying.lock_rows
+    seen = []
+
+    def delete_before_lock(db, model, ids, **kwargs):
+        if model is InspectionTask and not seen:
+            task = db.get(InspectionTask, deleted_id)
+            assert task is not None and task.status == "DRAFT"
+            db.delete(task)
+            db.flush()
+            seen.append(deleted_id)
+        return original(db, model, ids, **kwargs)
+
+    monkeypatch.setattr(applying, "lock_rows", delete_before_lock)
+    response = world.office.patch(
+        path(world) + f"/{item['id']}",
+        json={
+            "instruction": "DEMO changed",
+            "apply_to_open_sheets": True,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert seen == [deleted_id]
+    assert response.json()["used_sheet_count"] == 1
+    assert response.json()["open_sheet_count"] == 1
+    db_session.expire_all()
+    assert db_session.get(InspectionTask, deleted_id) is None
+    assert current(db_session, surviving_id).instruction == "DEMO changed"
+    assert list(
+        db_session.scalars(
+            select(AuditLog.task_id).where(
+                AuditLog.event_type == "inspection_task.checklist_applied"
+            )
+        )
+    ) == [surviving_id]

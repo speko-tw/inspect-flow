@@ -278,7 +278,11 @@ def checklist_tasks(
                 "name": task.name,
                 "status": task.status,
                 "has_record": task.id in records,
-                "zone_name": zones.get(task.zone_id),
+                "zone_name": (
+                    zones.get(task.zone_id)
+                    if task.zone_id is not None
+                    else None
+                ),
             }
             for task in tasks
         ],

@@ -498,7 +498,7 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         elif route[0] == "GET" and "/inspection-items/" in route[1]:
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert (
-                declaration.permission_code == "project_inspection_item.edit"
+                declaration.permission_code == "project_inspection_item.read"
             )
         elif route[0] in {"POST", "PATCH", "DELETE"} and (
             "/inspection-items/" in route[1]
@@ -962,3 +962,20 @@ def test_sht_r01_mounted_routes_do_not_reference_retired_permissions():
             route.declaration.permission_code
             not in RETIRED_SHEET_PERMISSION_CODES
         )
+
+
+def test_checklist_reference_route_is_mounted_once():
+    """SHT-R58：引用清單只掛一次，保留專案讀取權限與草稿過濾。"""
+    path = (
+        "/api/v1/projects/{project_id}/inspection-items/"
+        "{project_inspection_item_id}/tasks"
+    )
+    routes = [
+        route
+        for route in iter_route_access(create_app())
+        if route.path == path and route.method == "GET"
+    ]
+    assert len(routes) == 1
+    declaration = routes[0].declaration
+    assert declaration is not None
+    assert declaration.permission_code == "project_inspection_item.read"
