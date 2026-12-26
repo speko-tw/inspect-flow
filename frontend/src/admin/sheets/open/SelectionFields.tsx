@@ -44,7 +44,9 @@ export function ChecklistLocationFields({
     )
     return (
       <div className={styles.stack}>
-        {!matching && <p>這個專案還沒有「{label}」的檢查表</p>}
+        {!matching && (
+          <p className="field-hint">這個專案還沒有「{label}」的檢查表</p>
+        )}
         <fieldset
           className={styles.group}
           id="open-checklist_id"
@@ -55,9 +57,9 @@ export function ChecklistLocationFields({
           }
         >
           <legend>檢查表（選一張，必填）</legend>
-          <div className={styles.options}>
+          <div className={`${styles.options} tpl-option-buttons`}>
             {visibleChecklists.map((item) => (
-              <label className={styles.choice} key={item.id}>
+              <label className="tpl-radio-option" key={item.id}>
                 <input
                   type="radio"
                   name="checklist"
@@ -68,12 +70,15 @@ export function ChecklistLocationFields({
                     change(selectChecklist(form, item))
                   }}
                 />
-                <span>
-                  <ChoiceName>{item.title}</ChoiceName>
-                  <small>
+                <span className="tpl-option-mark" aria-hidden="true">
+                  ✓
+                </span>
+                <span className={styles.optionText}>
+                  <ChoiceName className="card-name">{item.title}</ChoiceName>
+                  <span className="meta-data">
                     {item.point_count} 個檢查項目
                     {item.last_used_at ? ' · 最近用過' : ''}
-                  </small>
+                  </span>
                 </span>
               </label>
             ))}
@@ -141,7 +146,7 @@ export function ChecklistLocationFields({
             <legend>
               位置{form.inspection_type === 'BUILD' ? '（必填）' : '（選填）'}
             </legend>
-            <p className={styles.hint}>可多選，每個位置各開一張查驗單。</p>
+            <p className="field-hint">可多選，每個位置各開一張查驗單。</p>
             {data.zones.length > 24 && (
               <div className={styles.locationTools}>
                 <Input
@@ -161,7 +166,7 @@ export function ChecklistLocationFields({
                 )}
               </div>
             )}
-            <div className={`${styles.options} ${styles.locationOptions}`}>
+            <div className={styles.locationOptions}>
               {[...data.zones]
                 .sort(
                   (a, b) =>
@@ -207,9 +212,12 @@ export function ChecklistLocationFields({
                   </label>
                 ))}
             </div>
-            {!data.zones.length && <p>還沒有位置，可在這裡新增。</p>}
-            {!data.zones.length && form.inspection_type !== 'BUILD' && (
-              <p>進料與測試可以略過位置。</p>
+            {!data.zones.length && (
+              <p className="field-hint">
+                {form.inspection_type === 'BUILD'
+                  ? '還沒有位置，請先新增。'
+                  : '還沒有位置，可新增或略過。'}
+              </p>
             )}
             {errors.locations && (
               <p id="locations-error" className={styles.error}>
@@ -263,7 +271,6 @@ export function ChecklistLocationFields({
                     id="open-received_qty_unit"
                     label="單位（選填）"
                     error={errors.received_qty_unit}
-                    hint="各位置共用"
                   >
                     <Input
                       value={form.received_qty_unit ?? ''}
@@ -274,14 +281,16 @@ export function ChecklistLocationFields({
                       }
                     />
                   </Field>
-                ) : (
-                  <p>單位：{form.received_qty_unit || '尚未填寫'}</p>
-                )}
+                ) : form.received_qty_unit ? (
+                  <p className="meta-data">單位：{form.received_qty_unit}</p>
+                ) : null}
               </div>
             ),
           )}
-          <p className={styles.hint}>
-            數量用於進貨統計，不印在報告上；單位適用於各位置。多種材料請各開一張。
+          <p className="field-hint">
+            {selected.length > 1
+              ? '每個位置各填數量，單位共用；不印在報告上'
+              : '進貨統計用，不印在報告；多種材料各開一張'}
           </p>
         </>
       )}

@@ -1,3 +1,9 @@
+/*
+ * 開查驗單頁只放「排版」：欄位怎麼排、間距多少。
+ * 顏色、字級、圓角一律來自共用元件與全站樣式（.card-name、.meta-data、
+ * .field-hint、.tpl-radio-option、.back-link 與 token），這裡不自訂
+ * （介面原則第 8 條）。間距：卡內 16、行 8、卡間 12。
+ */
 .page {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -5,7 +11,7 @@
 .page select {
   width: 100%;
   min-width: 0;
-  min-height: 44px;
+  min-height: 48px;
 }
 .form {
   min-width: 0;
@@ -13,289 +19,142 @@
   padding: 0;
   margin: 0;
 }
-.grid {
+.header {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  align-items: start;
+  justify-items: start;
+  gap: var(--space-2);
 }
-.compactPair {
+.title {
+  margin: 0;
+  font-size: var(--font-size-heading);
+}
+.header :global(.segmented-filter) {
+  margin-bottom: 0;
+}
+.header :global(.segmented-filter-option) {
+  white-space: nowrap;
+}
+.intro {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  align-items: start;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 var(--space-3);
 }
-.compactPair > * {
-  max-width: 13rem;
+.intro > * {
+  margin: 0;
 }
 .stack {
   display: grid;
-  gap: 12px;
+  gap: var(--space-2);
   min-width: 0;
 }
-.options {
-  display: grid;
-  gap: 8px;
-  padding: 0;
-}
-.page .choice {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  min-height: 44px;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.choice input {
+.stack > * {
   margin: 0;
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
 }
-.choice span {
+.stack :global(.segmented-filter) {
+  margin-bottom: 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+/* 並排的兩個欄位：日期、數量、編號不拉滿。 */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 13rem));
+  gap: var(--space-2);
+  align-items: start;
+}
+.pair input,
+.pair select {
+  box-sizing: border-box;
   min-width: 0;
+  height: 48px;
+  min-height: 48px;
 }
-.choice small {
-  display: block;
+.quantity {
+  display: grid;
+  grid-template-columns: minmax(0, 13rem) minmax(5rem, 8rem);
+  gap: var(--space-2);
+  align-items: start;
 }
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-.error {
-  color: var(--danger);
-}
-.result {
-  padding-left: 24px;
-}
-.result li {
-  padding: 12px 0;
-}
-@media (max-width: 640px) {
-  .actions :global(.segmented-filter) {
-    width: 100%;
-  }
-  .actions :global(.segmented-filter-option) {
-    flex: 1;
-    white-space: nowrap;
-  }
-  .grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .page [data-bottom-bar] {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-  }
-  .page [data-bottom-bar] > button {
-    width: 100%;
-    white-space: nowrap;
-  }
-}
-
 .group {
+  display: grid;
+  gap: var(--space-2);
   min-width: 0;
   padding: 0;
   margin: 0;
   border: 0;
 }
+.group > p {
+  margin: 0;
+}
 .group legend {
   padding: 0;
-  margin: 0;
+  margin: 0 0 var(--space-2);
   font-weight: 700;
 }
-.page :global(.segmented-filter) {
-  gap: 8px;
+.options {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
 }
-.actions > a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
+.optionText {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
 }
-
-.locationOptions {
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-}
-.locationOptions .choice {
-  max-width: 100%;
-}
-
-.previewText {
-  font-size: 14px;
-}
-
 .choiceName {
   display: block;
   max-width: 100%;
   overflow-wrap: anywhere;
   white-space: normal;
 }
-
-.locationOptions .longChoice {
+.choiceActions {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  flex: 1 1 100%;
-  gap: 6px 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
 }
-.longLocationName {
-  grid-column: 1 / -1;
-  font-size: 13px;
-  line-height: 1.35;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.header {
-  display: grid;
-  justify-items: start;
-  gap: 12px;
-}
-.header h2 {
-  font-size: 28px;
-  margin: 0;
-}
-.header > a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-}
-.quantity {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-}
-@media (min-width: 641px) {
-  .page [data-bottom-bar] > :global(.bottom-bar-desktop-only) > a {
-    order: 2;
-  }
-  .page [data-bottom-bar] > button:first-of-type {
-    order: 1;
-  }
-  .page [data-bottom-bar] > button:last-child {
-    order: 0;
-  }
-}
-
-.floor > summary {
-  min-height: 44px;
-  padding: 12px 0;
-  cursor: pointer;
-  font-weight: 700;
-}
-
-.header :global(.segmented-filter-option) {
+.choiceActions > * {
+  min-width: 0;
   white-space: nowrap;
-}
-@media (max-width: 640px) {
-  .header :global(.segmented-filter) {
-    width: 100%;
-  }
-  .header :global(.segmented-filter-option) {
-    flex: 1;
-  }
-}
-.floor {
-  margin: 0;
-}
-.floor > summary {
-  box-sizing: border-box;
-}
-
-.options {
-  min-width: 0;
-  grid-template-columns: minmax(0, 1fr);
-}
-.page .choice {
-  min-width: 0;
-}
-
-.group[id='open-locations'] > legend {
-  margin-bottom: 8px;
-}
-
-.page [class*='wizardMain'] {
-  gap: 12px;
-}
-.page [class*='wizardSection'] {
-  padding: 16px;
-}
-.page [class*='wizardBody'] {
-  gap: 10px;
-  margin-top: 10px;
-}
-.page [class*='wizardPreview']:not([class*='wizardPreviewTitle']) {
-  gap: 6px;
-  padding: 12px;
-}
-.page [class*='wizardPreviewTitle'] {
-  font-size: 18px;
-}
-.metaLine,
-.hint,
-.previewText {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.4;
-  color: var(--text-muted);
-}
-.sectionTitle {
-  margin: 0;
-  font-size: 18px;
-}
-.previewRow {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.4;
+  text-align: center;
 }
 .compactCheck {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 14px;
+  gap: var(--space-2);
   min-height: 44px;
 }
 .compactCheck input {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
+  margin: 0;
 }
-.choiceActions {
+.error {
+  color: var(--color-status-danger);
+}
+
+/* 位置：可多選的小方塊，依樓層排序直接平鋪；選中填色＋粗體＋✓。 */
+.locationOptions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-}
-.choiceActions > * {
-  flex: 1 1 12rem;
-}
-.choiceActions :global(.btn) {
-  box-sizing: border-box;
-  min-width: 0;
-  padding-inline: 6px;
-  font-size: 14px;
-  white-space: nowrap;
-}
-.locationTools {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.locationTools > :first-child {
-  flex: 1;
-}
-.locationOptions {
-  gap: 8px;
+  gap: var(--space-2);
+  align-content: flex-start;
 }
 .locationChoice {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
+  max-width: 100%;
   min-height: 44px;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-control);
+  /* 長名稱會折成多行，圓角用 lg 才不會切到字。 */
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
   cursor: pointer;
 }
 .locationChoice input {
@@ -306,83 +165,90 @@
   opacity: 0;
 }
 .locationChoice:has(input:checked) {
-  border-color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 10%, var(--color-bg-surface));
+  border-color: var(--color-selection);
+  box-shadow: inset 0 0 0 1px var(--color-selection);
+  background: var(--color-selected-fill);
+  font-weight: 700;
 }
-.locationChoice:has(input:checked)::after {
+.locationChoice:has(input:checked)::before {
   content: '✓';
   font-weight: 700;
 }
 .locationChoice:has(input:focus-visible) {
-  outline: 2px solid var(--primary);
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
+.locationTools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.locationTools > :first-child {
+  flex: 1;
+}
 .addLocation {
-  min-height: 44px;
   justify-self: start;
+  min-height: 44px;
 }
-.quantity {
-  max-width: 25rem;
-  grid-template-columns: minmax(0, 2fr) minmax(5rem, 1fr);
-  gap: 8px;
+
+.result {
+  padding-left: var(--space-5);
 }
-.compactPair input,
-.compactPair select {
-  box-sizing: border-box;
-  min-width: 0;
+.result li {
+  padding: var(--space-3) 0;
 }
-.compactPair select,
-.compactPair input {
-  height: 48px;
-  min-height: 48px;
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
 }
-.compactPair input[type='date'] {
-  width: 100%;
+.actions > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
-.page :global(.bottom-bar) {
-  gap: 8px;
-}
-@media (max-width: 640px) {
-  .header {
-    gap: 6px;
+
+@media (max-width: 24rem) {
+  .choiceActions {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .header > a {
-    min-height: 32px;
+}
+@media (max-width: 40rem) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .page [class*='wizardSection'] {
-    padding: 12px;
-  }
-  .compactPair {
+  .pair {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .compactPair > * {
-    min-width: 0;
+  .quantity {
+    grid-template-columns: minmax(0, 1fr) minmax(5rem, 8rem);
   }
-  .choiceActions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+  .header :global(.segmented-filter) {
+    width: 100%;
   }
-  .choiceActions > * {
-    min-width: 0;
-    padding-inline: 8px;
-    text-align: center;
+  .header :global(.segmented-filter-option) {
+    flex: 1;
   }
   .locationTools {
-    align-items: stretch;
     flex-direction: column;
+    align-items: stretch;
   }
 }
 
-@media (max-width: 640px) {
-  .locationChoice {
-    font-size: 14px;
-    line-height: 1.35;
-    padding-inline: 10px;
+/* 電腦側欄直向排列：主要鈕在最上面（建立並派出 → 先存草稿 → 取消），
+   同示範頁；手機橫排維持主要鈕在最右。 */
+@media (min-width: 40.0625rem) {
+  .page [data-bottom-bar][data-stacked] > button:last-of-type {
+    order: 0;
   }
-}
-
-.intro {
-  display: grid;
-  gap: 2px;
-  margin: 8px 0 16px;
+  .page [data-bottom-bar][data-stacked] > button:first-of-type {
+    order: 1;
+  }
+  .page
+    [data-bottom-bar][data-stacked]
+    > :global(.bottom-bar-desktop-only)
+    > * {
+    order: 2;
+  }
 }

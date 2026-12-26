@@ -46,7 +46,7 @@ export function OpenResult({
         {result.items.map(({ sheet }) => (
           <li key={sheet.id}>
             <Link to={`/projects/${projectId}/sheets/${sheet.id}`}>
-              {sheet.name}｜{sheet.zone?.name ?? '無位置'}
+              {[sheet.name, sheet.zone?.name].filter(Boolean).join('｜')}
             </Link>
           </li>
         ))}

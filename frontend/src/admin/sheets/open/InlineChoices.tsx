@@ -189,9 +189,9 @@ export function PickTemplate({
         </Notice>
       ) : null}
       {!loading && !items.length ? <p>目前沒有可用的檢查表範本。</p> : null}
-      <div className={styles.options}>
+      <div className={`${styles.options} tpl-option-buttons`}>
         {items.map((item) => (
-          <label className={styles.choice} key={item.id}>
+          <label className="tpl-radio-option" key={item.id}>
             <input
               type="radio"
               disabled={applying || !!appliedId}
@@ -200,9 +200,12 @@ export function PickTemplate({
               checked={selected === item.id}
               onChange={() => setSelected(item.id)}
             />
-            <span>
-              <ChoiceName>{item.name}</ChoiceName>
-              <small>{item.point_count} 個檢查項目</small>
+            <span className="tpl-option-mark" aria-hidden="true">
+              ✓
+            </span>
+            <span className={styles.optionText}>
+              <ChoiceName className="card-name">{item.name}</ChoiceName>
+              <span className="meta-data">{item.point_count} 個檢查項目</span>
             </span>
           </label>
         ))}

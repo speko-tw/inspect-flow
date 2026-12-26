@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
+import { BackLink } from '../../../layout/BackLink'
+import { BUTTON_COPY } from '../../../terms'
 import {
   Button,
   Field,
@@ -235,6 +237,9 @@ function OpenSheetForm({
   const assignee = data.assignees.find(
     (person) => person.id === form.assignee_id,
   )
+  const pointCount =
+    data.checklists.find((item) => item.id === form.checklist_id)
+      ?.point_count ?? 0
   const step = !form.checklist_id ? 1 : !form.name.trim() || !count ? 2 : 3
   const back = `/projects/${projectId}/sheets`
   if (data.loading)
@@ -270,8 +275,8 @@ function OpenSheetForm({
   return (
     <div className={styles.page} ref={root}>
       <div className={styles.header}>
-        <Link to={back}>返回查驗單清單</Link>
-        <h2>開查驗單</h2>
+        <BackLink to={back}>{BUTTON_COPY.backTo('查驗單清單')}</BackLink>
+        <h2 className={styles.title}>開查驗單</h2>
         <SegmentedFilter
           label="開單方式"
           value="one"
@@ -283,7 +288,7 @@ function OpenSheetForm({
         />
       </div>
       <div className={styles.intro}>
-        <p className={styles.metaLine}>
+        <p className="meta-data">
           共三段，你在第 {step} 段；下一步：
           {step === 1
             ? '選檢查表'
@@ -291,8 +296,9 @@ function OpenSheetForm({
               ? '填分項名稱與位置'
               : '選誰去查'}
         </p>
-        <p className={styles.metaLine}>
-          誰可以開單：專案工程師、專案經理。查驗單是這次要查的一張單；檢查表是事先印好的表。
+        <p className="field-hint">誰可以開單：專案工程師、專案經理</p>
+        <p className="field-hint">
+          查驗單＝這次查的一張；檢查表＝事先印好的表
         </p>
       </div>
       {undone && <Notice>已復原這批，沒有留下查驗單。</Notice>}
@@ -316,36 +322,35 @@ function OpenSheetForm({
         <WizardLayout
           preview={
             <WizardPreview title={`將建立 ${count} 張查驗單`}>
-              {previewLocations.map((location, index) => (
-                <p
-                  className={styles.previewRow}
-                  key={location.zone_id ?? index}
-                >
-                  {form.name || '分項名稱'}｜
-                  {data.checklists.find(
-                    (item) => item.id === form.checklist_id,
-                  )?.title ?? '檢查表'}
-                  ｜
-                  {data.zones.find((zone) => zone.id === location.zone_id)
-                    ?.name ?? '無位置'}
-                </p>
-              ))}
-              <p className={styles.previewText}>
+              {/* 一行摘要：張數多少，按鈕位置都不動（原則 6）。 */}
+              <p className="meta-data">
+                {[
+                  form.name.trim(),
+                  data.checklists.find((item) => item.id === form.checklist_id)
+                    ?.title,
+                  previewLocations.length > 1
+                    ? `${previewLocations.length} 個位置`
+                    : data.zones.find(
+                        (zone) => zone.id === previewLocations[0]?.zone_id,
+                      )?.name,
+                ]
+                  .filter(Boolean)
+                  .join('｜')}
+              </p>
+              <p className="meta-data">
                 {
                   TYPES.find((item) => item.value === form.inspection_type)
                     ?.label
                 }
-                ・{form.system.name || '系統'}・
-                {data.checklists.find((item) => item.id === form.checklist_id)
-                  ?.point_count ?? 0}{' '}
-                個檢查項目
+                {form.system.name ? `・${form.system.name}` : ''}
+                {pointCount ? `・${pointCount} 個檢查項目` : ''}
               </p>
-              <p className={styles.previewText}>存成草稿後不會通知任何人</p>
+              <p className="field-hint">存成草稿後不會通知任何人</p>
             </WizardPreview>
           }
           asideAction={
             <Link className="btn btn-secondary" to={back}>
-              取消
+              {BUTTON_COPY.cancel}
             </Link>
           }
           actions={
@@ -370,22 +375,30 @@ function OpenSheetForm({
           }
         >
           <WizardSection step={1} title="查什麼" done={!!form.checklist_id}>
-            <SegmentedFilter
-              label="類型"
-              value={form.inspection_type}
-              options={TYPES}
-              onChange={(type) => {
-                setEnterOtherSystem(false)
-                setForm(selectType(form, type, data.checklists))
-              }}
-            />
-            <p className={styles.hint}>
-              進料查材料或設備進場；施工查施作中或完成後；測試查試水壓、試運轉或漏風。
-            </p>
+            <div className={styles.stack}>
+              <SegmentedFilter
+                label="類型"
+                value={form.inspection_type}
+                options={TYPES}
+                onChange={(type) => {
+                  setEnterOtherSystem(false)
+                  setForm(selectType(form, type, data.checklists))
+                }}
+              />
+              <p className="field-hint">
+                {
+                  {
+                    INTAKE: '進料：材料或設備進場時查',
+                    BUILD: '施工：施作中或完成後查位置',
+                    TEST: '測試：試水壓、試運轉、漏風測試',
+                  }[form.inspection_type]
+                }
+              </p>
+            </div>
             <Field
               id="open-system"
               label="系統"
-              hint="預設跟著檢查表；選「其他，自己輸入」後填寫。"
+              hint="預設跟著檢查表，可改選或自己輸入"
               required
               error={errors.system}
             >
@@ -451,13 +464,6 @@ function OpenSheetForm({
             title="這次查的是"
             done={!!form.name.trim() && count > 0}
           >
-            <p className={styles.hint}>
-              {form.inspection_type === 'INTAKE'
-                ? '填材料或設備名稱。'
-                : form.inspection_type === 'BUILD'
-                  ? '這次查哪個分項工程？'
-                  : '這次測試哪個分項工程？'}
-            </p>
             <BasicFields
               part="name"
               form={form}
@@ -471,7 +477,7 @@ function OpenSheetForm({
               errors={errors}
             />
             {form.inspection_type === 'INTAKE' && (
-              <div className={styles.compactPair}>
+              <div className={styles.pair}>
                 <Field
                   id="open-arrival_date"
                   label="進場日（選填）"
@@ -521,27 +527,32 @@ function OpenSheetForm({
               change={change}
               errors={errors}
             />
-            <div className={styles.compactPair}>
-              <BasicFields
-                part="due"
-                form={form}
-                change={change}
-                errors={errors}
-              />
-              <SelectField
-                name="batch_id"
-                label="批次（選填）"
-                value={form.batch_id ?? ''}
-                error={errors.batch_id}
-                onChange={(batch_id) => change({ batch_id: batch_id || null })}
-              >
-                <option value="">不指定</option>
-                {data.batches.map((batch) => (
-                  <option key={batch.id} value={batch.id}>
-                    {batch.name}
-                  </option>
-                ))}
-              </SelectField>
+            <div className={styles.stack}>
+              <div className={styles.pair}>
+                <BasicFields
+                  part="due"
+                  form={form}
+                  change={change}
+                  errors={errors}
+                />
+                <SelectField
+                  name="batch_id"
+                  label="批次（選填）"
+                  value={form.batch_id ?? ''}
+                  error={errors.batch_id}
+                  onChange={(batch_id) =>
+                    change({ batch_id: batch_id || null })
+                  }
+                >
+                  <option value="">不指定</option>
+                  {data.batches.map((batch) => (
+                    <option key={batch.id} value={batch.id}>
+                      {batch.name}
+                    </option>
+                  ))}
+                </SelectField>
+              </div>
+              <p className="field-hint">超過預定完成日會標「逾期 N 天」</p>
             </div>
           </WizardSection>
           <WizardSection
@@ -564,7 +575,7 @@ function OpenSheetForm({
                 </option>
               ))}
             </SelectField>
-            <label className={styles.choice}>
+            <label className={styles.compactCheck}>
               <input
                 type="checkbox"
                 checked={form.later}

@@ -129,17 +129,18 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     expect(screen.getByLabelText('進場日（選填）')).toHaveValue(today)
     expect(screen.getByLabelText('進貨數量（選填）')).toBeVisible()
     expect(screen.getByLabelText('單位（選填）')).toBeVisible()
-    expect(screen.getByText(/不印在報告上/)).toBeVisible()
+    expect(screen.getByText(/不印在報告/)).toBeVisible()
     expect(screen.getByText(/每個位置各開一張/)).toBeVisible()
     expect(screen.getByLabelText(/^系統/)).toBeVisible()
-    expect(screen.getByText(/進料查材料或設備進場/)).toBeVisible()
+    expect(screen.getByText('進料：材料或設備進場時查')).toBeVisible()
     await user.click(screen.getByRole('button', { name: '測試' }))
     expect(
       screen.getByRole('heading', {
         name: /這次查的是/,
       }),
     ).toBeVisible()
-    expect(screen.getByText(/測試查試水壓、試運轉或漏風/)).toBeVisible()
+    expect(screen.getByText(/測試：試水壓、試運轉/)).toBeVisible()
+    expect(screen.queryByText(/進料：材料或設備/)).toBeNull()
     expect(screen.queryByLabelText('進場日（選填）')).toBeNull()
   })
 
@@ -200,9 +201,7 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     expect(calls()).toHaveLength(1)
     expect(calls()[0].args.idempotencyKey).toBeTruthy()
     expect(router.state.location.pathname).toBe(`/projects/${pid}/sheets/new`)
-    expect(
-      screen.getByRole('link', { name: 'DEMO 開單｜無位置' }),
-    ).toBeVisible()
+    expect(screen.getByRole('link', { name: 'DEMO 開單' })).toBeVisible()
   })
 
   it('草稿不用指派人，稍後再指派時派出停用', async () => {
@@ -503,9 +502,7 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     expect(
       screen.queryByRole('button', { name: '復原這批' }),
     ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('link', { name: 'DEMO 開單｜無位置' }),
-    ).toBeVisible()
+    expect(screen.getByRole('link', { name: 'DEMO 開單' })).toBeVisible()
   })
 
   it('照這張再開只帶基本資料，不帶指派或結果', async () => {
@@ -657,5 +654,38 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     expect(
       legend.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
+  })
+
+  it('原則 8／10：返回用共用連結，沒有資料的欄位不顯示', async () => {
+    const { user } = await open()
+    const back = screen.getByRole('link', { name: '返回查驗單清單' })
+    expect(back).toHaveClass('back-link')
+    expect(screen.queryByText(/無位置|未設定|尚未填寫/)).toBeNull()
+    await user.type(
+      screen.getByLabelText('分項名稱', { exact: false }),
+      'DEMO 預覽',
+    )
+    const zones = controls.world().zones
+    await user.click(screen.getByLabelText(zones[0].name))
+    await user.click(screen.getByLabelText(zones[1].name))
+    // 摘要永遠一行：多個位置只寫個數，按鈕位置才不會跟著張數移動。
+    expect(screen.getByText(/DEMO 預覽｜.*｜2 個位置/)).toBeVisible()
+    expect(
+      screen.getByRole('heading', { name: /將建立 2 張查驗單/ }),
+    ).toBeVisible()
+  })
+
+  it('原則 3：選中的檢查表與位置有勾號標記', async () => {
+    const { user } = await open()
+    const checklist = screen
+      .getAllByRole('radio', { name: /檢查表/ })
+      .find((radio) => (radio as HTMLInputElement).checked)
+    expect(checklist?.closest('label')).toHaveClass('tpl-radio-option')
+    expect(
+      within(checklist!.closest('label')!).getByText('✓'),
+    ).toBeInTheDocument()
+    const zone = controls.world().zones[0]
+    await user.click(screen.getByLabelText(zone.name))
+    expect(screen.getByLabelText(zone.name)).toBeChecked()
   })
 })

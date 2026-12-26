@@ -96,27 +96,24 @@ export function BasicFields({
       }[form.inspection_type],
     )
   const details = (
-    <div className={styles.compactPair}>
-      {text('location_text', '位置補充', 'text', '例：機房北側，第 3 跨')}
-      {form.inspection_type === 'INTAKE' &&
-        text('storage_location', '存放位置')}
+    <div className={styles.stack}>
+      <div className={styles.pair}>
+        {text('location_text', '位置補充')}
+        {form.inspection_type === 'INTAKE' &&
+          text('storage_location', '存放位置')}
+      </div>
+      <p className="field-hint">位置補充例：機房北側，第 3 跨</p>
     </div>
   )
   if (part === 'details') return details
-  if (part === 'due')
-    return text(
-      'due_date',
-      '預定完成日',
-      'date',
-      '逾期項目會標「逾期 N 天」。',
-    )
+  if (part === 'due') return text('due_date', '預定完成日', 'date')
   return (
-    <div className={styles.grid}>
+    <div className={styles.stack}>
       {form.inspection_type !== 'INTAKE' && (
         <SelectField
           name="phase"
           label="時機（選填）"
-          hint="施工前、施工中或施工後，會印在報告上。"
+          hint="施工前／中／後，會印在報告上"
           value={form.phase ?? ''}
           onChange={(phase) =>
             change({ phase: (phase || null) as OpenForm['phase'] })
@@ -135,7 +132,7 @@ export function BasicFields({
             'test_pressure',
             '測試壓力',
             'text',
-            '例：10 kgf/cm²；會印在報告上。',
+            '例：10 kgf/cm²，會印在報告上',
           )}
         </>
       )}
@@ -144,10 +141,21 @@ export function BasicFields({
 }
 
 /** 檢查表名稱完整換行；極窄容器仍沿用元件的量測提示。 */
-export function ChoiceName({ children }: { children: string }) {
+export function ChoiceName({
+  children,
+  className,
+}: {
+  children: string
+  className?: string
+}) {
   const ref = useTruncationTitle<HTMLSpanElement>(children)
   return (
-    <span className={styles.choiceName} ref={ref}>
+    <span
+      className={
+        className ? `${styles.choiceName} ${className}` : styles.choiceName
+      }
+      ref={ref}
+    >
       {children}
     </span>
   )
