@@ -13,12 +13,11 @@ from sqlalchemy import select
 
 from app.models import (
     AuditLog,
-    InspectionPlan,
-    InspectionTask,
     ProjectZone,
 )
 from tests.api.permission_world import PermissionWorld
 from tests.fixed_roles import create_project
+from tests.sheet_fixtures import make_sheet_task
 
 EVERYONE = (
     "admin",
@@ -189,7 +188,7 @@ def test_planning_writes_need_engineer_or_above(perm_world):
     _check(
         perm_world,
         "post",
-        f"/api/v1/projects/{project_id}/inspection-plans",
+        f"/api/v1/projects/{project_id}/inspection-tasks:create-batch",
         ENGINEER_UP,
         json={"name": ""},
     )
@@ -202,22 +201,15 @@ def test_planning_and_task_writes_are_denied_below_engineer(perm_world):
     """
     db = perm_world.db
     admin_id = perm_world.user("admin").id
-    plan = InspectionPlan(
-        project_id=perm_world.project.id,
-        name="矩陣測試計畫",
-        created_by=admin_id,
-        updated_by=admin_id,
-    )
     zone = ProjectZone(
         project_id=perm_world.project.id,
         name="矩陣測試分區",
         created_by=admin_id,
         updated_by=admin_id,
     )
-    db.add_all([plan, zone])
+    db.add(zone)
     db.flush()
-    task = InspectionTask(
-        plan_id=plan.id,
+    task = make_sheet_task(
         project_id=perm_world.project.id,
         name="矩陣測試任務",
         status="DRAFT",
@@ -228,16 +220,13 @@ def test_planning_and_task_writes_are_denied_below_engineer(perm_world):
     db.commit()
     project = f"/api/v1/projects/{perm_world.project.id}"
     routes = [
-        ("post", f"/api/v1/inspection-plans/{plan.id}/tasks", {"name": "x"}),
+        ("post", f"{project}/inspection-tasks:create-batch", {}),
         ("post", f"/api/v1/inspection-tasks/{task.id}:dispatch", None),
         ("post", f"/api/v1/inspection-tasks/{task.id}:assign", {}),
         ("post", f"/api/v1/inspection-tasks/{task.id}:cancel", {}),
         ("post", f"/api/v1/inspection-tasks/{task.id}:restore", None),
         ("delete", f"/api/v1/inspection-tasks/{task.id}", None),
         ("patch", f"/api/v1/inspection-tasks/{task.id}", {"name": "改"}),
-        ("patch", f"/api/v1/inspection-plans/{plan.id}", {"name": "改"}),
-        ("post", f"/api/v1/inspection-plans/{plan.id}:archive", None),
-        ("post", f"/api/v1/inspection-plans/{plan.id}:unarchive", None),
         ("patch", f"{project}/zones/{zone.id}", {"name": "改"}),
         ("delete", f"{project}/zones/{zone.id}", None),
     ]
@@ -268,6 +257,15 @@ def test_planning_and_task_writes_are_denied_below_engineer(perm_world):
         f"{project}/zones/{zone.id}", json={"name": "工程師改名"}
     )
     assert probe.status_code == 200, probe.text
+
+    # T6 撤回計畫入口；既有角色矩陣不再替已移除資源定義授權。
+    withdrawn = f"/api/v1/inspection-plans/{uuid4()}"
+    for name in EVERYONE:
+        client = perm_world.client(name)
+        assert client.patch(withdrawn, json={"name": "改"}).status_code == 404
+        assert client.post(f"{withdrawn}:archive").status_code == 404
+        assert client.post(f"{withdrawn}:unarchive").status_code == 404
+        assert client.post(f"{withdrawn}/tasks", json={}).status_code == 404
 
 
 def test_template_apply_and_suggestions_need_engineer_or_above(perm_world):

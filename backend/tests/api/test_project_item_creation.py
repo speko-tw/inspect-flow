@@ -135,6 +135,31 @@ def path(world):
     return f"/api/v1/projects/{world.project_id}/inspection-items"
 
 
+def create_sheet(world, *, name, checklist_id):
+    """以新開單入口建立草稿，讓自建檢查表進入真實 Task 快照。"""
+    response = world.office.post(
+        f"/api/v1/projects/{world.project_id}/inspection-tasks:create-batch",
+        json={
+            "mode": "DRAFT",
+            "rows": [
+                {
+                    "name": name,
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO"},
+                    "checklist_id": str(checklist_id),
+                    "locations": [{"zone_id": None}],
+                }
+            ],
+        },
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 201, response.text
+    sheet = response.json()["items"][0]["sheet"]
+    detail = world.office.get(f"/api/v1/inspection-tasks/{sheet['id']}")
+    assert detail.status_code == 200, detail.text
+    return detail.json()
+
+
 def source_is_null(data):
     for key in (
         "source_template_name",
@@ -204,17 +229,10 @@ def test_office_can_create_complete_item_and_task(world, db_session, engine):
         ]
         is None
     )
-    plan = world.office.post(
-        f"/api/v1/projects/{world.project_id}/inspection-plans",
-        json={"name": "自建項目任務"},
+    task = create_sheet(
+        world, name="可查核的自建項目", checklist_id=data["id"]
     )
-    assert plan.status_code == 201, plan.text
-    task = world.office.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "可查核的自建項目", "item_ids": [data["id"]]},
-    )
-    assert task.status_code == 201, task.text
-    snapshot = task.json()["items"][0]["current_snapshot"]
+    snapshot = task["items"][0]["current_snapshot"]
     assert snapshot["source_template_name"] is None
     assert snapshot["title"] == data["title"]
     assert len(snapshot["inspection_points"]) == 2
@@ -253,17 +271,8 @@ def test_strict_conditions_flow_from_item_to_task_snapshot(world, condition):
         data["inspection_points"][0]["numeric_standard"]["condition"]
         == condition
     )
-    plan = world.office.post(
-        f"/api/v1/projects/{world.project_id}/inspection-plans",
-        json={"name": "嚴格比較計畫"},
-    )
-    assert plan.status_code == 201, plan.text
-    task = world.office.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "嚴格比較任務", "item_ids": [data["id"]]},
-    )
-    assert task.status_code == 201, task.text
-    snapshot = task.json()["items"][0]["current_snapshot"]
+    task = create_sheet(world, name="嚴格比較任務", checklist_id=data["id"])
+    snapshot = task["items"][0]["current_snapshot"]
     assert (
         snapshot["inspection_points"][0]["numeric_standard"]["condition"]
         == condition

@@ -68,7 +68,8 @@ def _answer(env, point, revision: int, outcome: str) -> dict:
         outcome=outcome,
         severity="SEVERE" if outcome == "FAIL" else None,
         comment="DEMO 缺失說明" if outcome == "FAIL" else None,
-        recorded_by_snapshot={"name_zh": env["user"].name_zh},
+        filled_by_snapshot={"name_zh": env["user"].name_zh},
+        judged_by_snapshot={"name_zh": env["user"].name_zh},
         **_audit(env),
     )
     db.add(result)

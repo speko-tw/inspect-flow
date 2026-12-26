@@ -101,19 +101,30 @@ def world(db_session, make_client):
             },
         )
         assert response.status_code == 200, response.text
-    plan = admin.post(f"{base}/inspection-plans", json={"name": "Plan"})
-    world["plan_id"] = plan.json()["id"]
-    for _ in range(_TASKS):
-        response = admin.post(
-            f"/api/v1/inspection-plans/{world['plan_id']}/tasks",
-            json={
-                "name": "查詢計數任務",
-                "item_ids": [str(world["item"].id), str(world["item_two"].id)],
-                "zone_id": zone["id"],
-                "suggested_assignee_id": str(world["field_user"].id),
-            },
-        )
-        assert response.status_code == 201, response.text
+    world["task_ids"] = []
+    for item in (world["item"], world["item_two"]):
+        for index in range(_TASKS):
+            response = admin.post(
+                f"{base}/inspection-tasks:create-batch",
+                headers={"Idempotency-Key": str(uuid4())},
+                json={
+                    "mode": "DRAFT",
+                    "rows": [
+                        {
+                            "name": f"查詢計數任務 {item.id} {index}",
+                            "checklist_id": str(item.id),
+                            "inspection_type": "TEST",
+                            "system": {"name": "DEMO"},
+                            "assignee_id": str(world["field_user"].id),
+                            "locations": [{"zone_id": zone["id"]}],
+                        }
+                    ],
+                },
+            )
+            assert response.status_code == 201, response.text
+            world["task_ids"].append(
+                response.json()["items"][0]["sheet"]["id"]
+            )
     world["base"] = base
     return world
 
@@ -122,14 +133,13 @@ def _urls(world) -> dict[str, str]:
     base = world["base"]
     return {
         "project tasks": f"{base}/inspection-tasks",
-        "plan tasks": f"/api/v1/inspection-plans/{world['plan_id']}/tasks",
         "item tasks": (f"{base}/inspection-items/{world['item'].id}/tasks"),
         "project items": f"{base}/inspection-items",
     }
 
 
 @pytest.mark.parametrize(
-    "name", ["project tasks", "plan tasks", "item tasks", "project items"]
+    "name", ["project tasks", "item tasks", "project items"]
 )
 def test_list_select_count_does_not_grow_with_page_size(world, name):
     url = _urls(world)[name]
@@ -150,21 +160,24 @@ def test_project_item_list_includes_batched_distinct_task_counts(
     """驗證 TPL-R27 列表涵蓋 IP-R21 刪除 guard 的各種任務狀態。"""
     tasks = db_session.scalars(
         select(InspectionTask)
-        .where(InspectionTask.plan_id == UUID(world["plan_id"]))
+        .where(InspectionTask.project_id == world["project"].id)
         .order_by(InspectionTask.id)
     ).all()
+    statuses = [
+        "CANCELLED",
+        "COMPLETED",
+        "DRAFT",
+        "IN_PROGRESS",
+        "PENDING",
+        "COMPLETED",
+    ]
     for index, task in enumerate(tasks):
-        task.status = [
-            "CANCELLED",
-            "COMPLETED",
-            "DRAFT",
-            "IN_PROGRESS",
-            "PENDING",
-            "COMPLETED",
-        ][index]
+        task.status = statuses[index % len(statuses)]
         if task.status == "CANCELLED":
             task.cancelled_from_status = "PENDING"
             task.cancellation_reason = "測試取消"
+            task.cancelled_by = world["admin_user"].id
+            task.cancelled_at = datetime.now(UTC)
     db_session.commit()
 
     admin = world["admin"]
@@ -182,26 +195,12 @@ def test_project_item_list_includes_batched_distinct_task_counts(
     assert counts[str(items[-1]["id"])] == 0
 
 
-def test_plan_detail_select_count_is_fixed_for_many_tasks(world):
+def test_retired_plan_detail_route_is_not_found(world):
     admin = world["admin"]
-    url = f"/api/v1/inspection-plans/{world['plan_id']}"
-    count, tasks = select_count(admin, url)
-    assert tasks == _TASKS
-    assert count <= _MAX_SELECTS
-    extra = admin.post(
-        f"/api/v1/inspection-plans/{world['plan_id']}/tasks",
-        json={
-            "name": "查詢計數任務",
-            "item_ids": [str(world["item"].id)],
-            "zone_id": admin.get(f"{world['base']}/zones").json()["items"][0][
-                "id"
-            ],
-        },
+    response = admin.get(
+        "/api/v1/inspection-plans/00000000-0000-7000-8000-000000000000"
     )
-    assert extra.status_code == 201, extra.text
-    more_count, more_tasks = select_count(admin, url)
-    assert more_tasks == _TASKS + 1
-    assert more_count == count
+    assert response.status_code == 404, response.text
 
 
 def test_project_item_patch_batches_associated_task_loads(world, db_session):
@@ -213,17 +212,23 @@ def test_project_item_patch_batches_associated_task_loads(world, db_session):
         )
     )
     assert item is not None
-    plan_id = world["plan_id"]
-    task_url = f"/api/v1/inspection-plans/{plan_id}/tasks"
     zones = admin.get(f"{world['base']}/zones")
     assert zones.status_code == 200, zones.text
     zone_id = zones.json()["items"][0]["id"]
     created = admin.post(
-        task_url,
+        f"{world['base']}/inspection-tasks:create-batch",
+        headers={"Idempotency-Key": str(uuid4())},
         json={
-            "name": "單一關聯",
-            "item_ids": [str(item.id)],
-            "zone_id": zone_id,
+            "mode": "DRAFT",
+            "rows": [
+                {
+                    "name": "單一關聯",
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO"},
+                    "checklist_id": str(item.id),
+                    "locations": [{"zone_id": zone_id}],
+                }
+            ],
         },
     )
     assert created.status_code == 201, created.text
@@ -252,13 +257,21 @@ def test_project_item_patch_batches_associated_task_loads(world, db_session):
         return count
 
     one_task_selects = count_patch_selects("單筆更新", 1)
-    for _ in range(19):
+    for index in range(19):
         created = admin.post(
-            task_url,
+            f"{world['base']}/inspection-tasks:create-batch",
+            headers={"Idempotency-Key": str(uuid4())},
             json={
-                "name": "多筆關聯",
-                "item_ids": [str(item.id)],
-                "zone_id": zone_id,
+                "mode": "DRAFT",
+                "rows": [
+                    {
+                        "name": f"多筆關聯 {index}",
+                        "inspection_type": "TEST",
+                        "system": {"name": "DEMO"},
+                        "checklist_id": str(item.id),
+                        "locations": [{"zone_id": zone_id}],
+                    }
+                ],
             },
         )
         assert created.status_code == 201, created.text
@@ -367,14 +380,25 @@ def _create_permission_test_project(
     db_session.commit()
 
     base = f"/api/v1/projects/{project.id}"
-    plan = admin.post(f"{base}/inspection-plans", json={"name": "測試計畫"})
-    assert plan.status_code == 201, plan.text
-    task = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": "權限查詢計數任務", "item_ids": [str(item.id)]},
+    task_id = str(uuid4())
+    opened = admin.post(
+        f"{base}/inspection-tasks:create-batch",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={
+            "mode": "DRAFT",
+            "rows": [
+                {
+                    "name": "權限查詢計數任務",
+                    "inspection_type": "TEST",
+                    "system": {"name": "DEMO"},
+                    "checklist_id": str(item.id),
+                    "locations": [{"zone_id": None}],
+                }
+            ],
+        },
     )
-    assert task.status_code == 201, task.text
-    task_id = task.json()["id"]
+    assert opened.status_code == 201, opened.text
+    task_id = opened.json()["items"][0]["sheet"]["id"]
     dispatched = admin.post(f"/api/v1/inspection-tasks/{task_id}:dispatch")
     assert dispatched.status_code == 200, dispatched.text
     return {"project_id": str(project.id), "task_id": task_id}
@@ -524,8 +548,6 @@ def test_locked_item_patch_batches_evidence_lookup(db_session, make_client):
     admin = world["admin"]
     project_id = world["project"].id
     base = f"/api/v1/projects/{project_id}"
-    plan = admin.post(f"{base}/inspection-plans", json={"name": "Plan"})
-    assert plan.status_code == 201, plan.text
     counts = []
     for key, size in (("item", 2), ("item_two", 8)):
         item_id = world[key].id
@@ -545,8 +567,20 @@ def test_locked_item_patch_batches_evidence_lookup(db_session, make_client):
         )
         assert saved.status_code == 200, saved.text
         task = admin.post(
-            f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-            json={"item_ids": [str(item_id)], "name": f"Task {key}"},
+            f"{base}/inspection-tasks:create-batch",
+            headers={"Idempotency-Key": str(uuid4())},
+            json={
+                "mode": "DRAFT",
+                "rows": [
+                    {
+                        "name": f"Task {key}",
+                        "inspection_type": "TEST",
+                        "system": {"name": "DEMO"},
+                        "checklist_id": str(item_id),
+                        "locations": [{"zone_id": None}],
+                    }
+                ],
+            },
         )
         assert task.status_code == 201, task.text
         points = saved.json()["inspection_points"]
@@ -658,11 +692,7 @@ def test_fev_impact_select_count_does_not_grow_with_photos(
 
     w = world
     monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path))
-    task = db_session.scalar(
-        select(InspectionTask).where(
-            InspectionTask.plan_id == UUID(w["plan_id"])
-        )
-    )
+    task = db_session.get(InspectionTask, UUID(w["task_ids"][0]))
     task.status = "IN_PROGRESS"
     db_session.commit()
     item = db_session.scalar(
@@ -713,7 +743,10 @@ def test_completion_select_counts_ignore_points_results_and_tasks(
             f"/api/v1/field/inspection-tasks/"
             f"{data['task_id']}/completion-check",
         ),
-        (data["admin"], f"/api/v1/inspection-plans/{data['plan_id']}"),
+        (
+            data["admin"],
+            f"/api/v1/projects/{data['project'].id}/inspection-items",
+        ),
         (
             data["admin"],
             f"/api/v1/projects/{data['project'].id}/inspection-tasks",
@@ -745,7 +778,8 @@ def test_completion_select_counts_ignore_points_results_and_tasks(
                 outcome="FAIL",
                 severity="MINOR",
                 comment="缺失",
-                recorded_by_snapshot=result.recorded_by_snapshot,
+                filled_by_snapshot=result.filled_by_snapshot,
+                judged_by_snapshot=result.filled_by_snapshot,
                 created_by=result.created_by,
                 updated_by=result.updated_by,
             )
@@ -753,20 +787,29 @@ def test_completion_select_counts_ignore_points_results_and_tasks(
     db_session.commit()
     for index in range(5):
         created = data["admin"].post(
-            f"/api/v1/inspection-plans/{data['plan_id']}/tasks",
+            f"/api/v1/projects/{data['project'].id}/inspection-tasks:create-batch",
+            headers={"Idempotency-Key": str(uuid4())},
             json={
-                "name": f"擴大任務 {index}",
-                "item_ids": [str(data["item"].id)],
+                "mode": "DRAFT",
+                "rows": [
+                    {
+                        "name": f"擴大任務 {index}",
+                        "inspection_type": "TEST",
+                        "system": {"name": "DEMO"},
+                        "checklist_id": str(data["item"].id),
+                        "locations": [{"zone_id": None}],
+                    }
+                ],
             },
         )
         assert created.status_code == 201, created.text
     large = [select_count(client, path)[0] for client, path in paths]
     assert large == small
-    detail = data["admin"].get(paths[1][1]).json()
-    assert len(detail["tasks"]) == 6
-    task = next(t for t in detail["tasks"] if t["id"] == data["task_id"])
-    assert task["has_defects"] is True
-    assert task["defect_count"] == 101
+    detail = (
+        data["admin"].get(f"/api/v1/inspection-tasks/{data['task_id']}").json()
+    )
+    assert detail["has_defects"] is True
+    assert detail["defect_count"] == 101
     assert (
         data["field"].get(paths[0][1]).json()["summary"]["fail_count"] == 101
     )

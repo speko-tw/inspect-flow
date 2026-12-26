@@ -2,20 +2,52 @@
 
 import socket
 import threading
-from datetime import date
 from time import monotonic, sleep
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
 import uvicorn
-from sqlalchemy import select
 
 from app.main import create_app
 from app.models import InspectionTask, Project, ProjectMember
 from tests.api.test_admin_dashboard import _grant_task_read
 from tests.api.test_inspection_planning_api import _planning_world
-from tests.api.test_overdue_plans import _plan
 from tests.fixed_roles import set_member_role
+
+
+def _sheets(db, world, statuses):
+    """以新開單 API 建立權限探針，不依賴撤回的計畫路由。"""
+    rows = []
+    for index, status in enumerate(statuses):
+        response = world["admin"].post(
+            f"/api/v1/projects/{world['project'].id}"
+            "/inspection-tasks:create-batch",
+            json={
+                "mode": "DRAFT",
+                "rows": [
+                    {
+                        "name": f"DEMO {index}",
+                        "inspection_type": "TEST",
+                        "system": {"name": "DEMO"},
+                        "checklist_id": str(world["item"].id),
+                        "locations": [{"zone_id": None}],
+                        "due_date": "2000-01-01",
+                    }
+                ],
+            },
+            headers={"Idempotency-Key": str(uuid4())},
+        )
+        assert response.status_code == 201, response.text
+        task_id = response.json()["items"][0]["sheet"]["id"]
+        if status == "PENDING":
+            dispatched = world["admin"].post(
+                f"/api/v1/inspection-tasks/{task_id}:dispatch"
+            )
+            assert dispatched.status_code == 200, dispatched.text
+        db.expire_all()
+        rows.append(db.get(InspectionTask, UUID(task_id)))
+    return rows
 
 
 @pytest.fixture
@@ -61,16 +93,12 @@ def test_draft_visibility_on_every_http_surface(
     """以已派出任務作正向探針，避免拒絕全部資料卻誤判通過。"""
     world = _planning_world(db_session, live_client)
     _grant_task_read(db_session, world, world[f"{actor}_user"])
-    plan = _plan(
-        db_session, world, "內業計畫", date(2000, 1, 1), ("DRAFT", "PENDING")
-    )
-    tasks = db_session.scalars(
-        select(InspectionTask).where(InspectionTask.plan_id == plan.id)
-    ).all()
+    tasks = _sheets(db_session, world, ("DRAFT", "PENDING"))
     draft = next(task for task in tasks if task.status == "DRAFT")
     pending = next(task for task in tasks if task.status == "PENDING")
     client = world[actor]
-    project = f"/api/v1/projects/{plan.project_id}"
+    project_id = world["project"].id
+    project = f"/api/v1/projects/{project_id}"
     task_path = "/api/v1/inspection-tasks"
     assert client.get(f"{task_path}/{pending.id}").status_code == 200
     assert world["admin"].get(f"{task_path}/{draft.id}").status_code == 200
@@ -86,34 +114,24 @@ def test_draft_visibility_on_every_http_surface(
     assert filtered.status_code == 200, filtered.text
     assert filtered.json()["items"] == []
     if actor == "field_reader":
-        plan_path = f"/api/v1/inspection-plans/{plan.id}"
-        plan_detail = client.get(plan_path)
-        assert plan_detail.status_code == 200, plan_detail.text
-        assert [row["id"] for row in plan_detail.json()["tasks"]] == [
-            str(pending.id)
-        ]
-        plan_tasks = client.get(f"{plan_path}/tasks")
-        assert plan_tasks.status_code == 200, plan_tasks.text
-        assert [row["id"] for row in plan_tasks.json()["items"]] == [
-            str(pending.id)
-        ]
+        withdrawn = f"/api/v1/inspection-plans/{uuid4()}"
+        assert client.get(withdrawn).status_code == 404
+        assert client.get(f"{withdrawn}/tasks").status_code == 404
     summary = client.get(f"{project}/workflow-summary")
     assert summary.status_code == 200, summary.text
     assert summary.json()["task_counts"]["DRAFT"] == 0
     dashboard = "/api/v1/admin/dashboard"
     # 總覽的任務明細只給跨專案管理權者（ADM-R06），專案角色不夠。
-    dashboard_tasks = client.get(
-        f"{dashboard}/projects/{plan.project_id}/tasks"
-    )
+    dashboard_tasks = client.get(f"{dashboard}/projects/{project_id}/tasks")
     assert dashboard_tasks.status_code == 403, dashboard_tasks.text
     assert (
         client.get(
-            f"{dashboard}/projects/{plan.project_id}/tasks/{draft.id}"
+            f"{dashboard}/projects/{project_id}/tasks/{draft.id}"
         ).status_code
         == 403
     )
     admin_tasks = world["admin"].get(
-        f"{dashboard}/projects/{plan.project_id}/tasks"
+        f"{dashboard}/projects/{project_id}/tasks"
     )
     assert admin_tasks.status_code == 200, admin_tasks.text
     assert [row["task_id"] for row in admin_tasks.json()["items"]] == [
@@ -121,7 +139,7 @@ def test_draft_visibility_on_every_http_surface(
     ]
     assert (
         world["admin"]
-        .get(f"{dashboard}/projects/{plan.project_id}/tasks/{draft.id}")
+        .get(f"{dashboard}/projects/{project_id}/tasks/{draft.id}")
         .status_code
         == 404
     )
@@ -136,14 +154,14 @@ def test_draft_visibility_on_every_http_surface(
         == 404
     )
     counts = client.get(
-        f"{dashboard}/summary", params={"project_id": str(plan.project_id)}
+        f"{dashboard}/summary", params={"project_id": str(project_id)}
     )
     assert counts.status_code == 200, counts.text
     assert counts.json()["pending_count"] == 1
     assert counts.json()["completion_rate"] == 0
     overdue = client.get(
-        f"{dashboard}/overdue-plans",
-        params={"project_id": str(plan.project_id)},
+        f"{dashboard}/overdue-sheets",
+        params={"project_id": str(project_id)},
     )
     assert overdue.status_code == 403, overdue.text
 
@@ -158,10 +176,7 @@ def test_only_office_role_reads_drafts(db_session, make_client, role):
         user_id=world["field_user"].id,
         role=role,
     )
-    plan = _plan(db_session, world, "草稿計畫", None, ("DRAFT",))
-    task = db_session.scalar(
-        select(InspectionTask).where(InspectionTask.plan_id == plan.id)
-    )
+    task = _sheets(db_session, world, ("DRAFT",))[0]
     assert task is not None
     response = world["field"].get(f"/api/v1/inspection-tasks/{task.id}")
     expected = 200 if role == "engineer" else 404
@@ -204,10 +219,7 @@ def test_office_role_must_belong_to_the_same_project(
             role="engineer",
         )
     db_session.commit()
-    plan = _plan(db_session, world, "草稿", None, ("DRAFT",))
-    task = db_session.scalar(
-        select(InspectionTask).where(InspectionTask.plan_id == plan.id)
-    )
+    task = _sheets(db_session, world, ("DRAFT",))[0]
     assert task is not None
     response = world["field"].get(f"/api/v1/inspection-tasks/{task.id}")
     assert response.status_code == (200 if scope == "same" else 404)

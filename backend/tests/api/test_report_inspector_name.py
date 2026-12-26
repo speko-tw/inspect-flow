@@ -30,7 +30,10 @@ from app.services import report_issuance as issuance
 from app.services.report_selection import load_source_tree
 from tests.api.test_completion_validation import _member_id
 from tests.api.test_evidence_upload import _jpeg, _upload
-from tests.api.test_inspection_planning_api import _planning_world
+from tests.api.test_inspection_planning_api import (
+    _create_sheet,
+    _planning_world,
+)
 from tests.api.test_results_write import _put
 
 _PDF = b"%PDF-1.7\nDEMO\n%%EOF"
@@ -80,17 +83,12 @@ def _world(db, make_client, monkeypatch, tmp_path, *, role="contractor"):
 def _complete_task(world, db, name, *, client_key="field", body=None):
     """以現場端點開始、作答、上傳照片並完成一筆任務，回傳任務 id。"""
     admin, client = world["admin"], world[client_key]
-    plan = admin.post(
-        f"/api/v1/projects/{world['project'].id}/inspection-plans",
-        json={"name": name},
+    task = _create_sheet(
+        world,
+        name,
+        checklist_id=world["item"].id,
     )
-    assert plan.status_code == 201, plan.text
-    created = admin.post(
-        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
-        json={"name": name, "item_ids": [str(world["item"].id)]},
-    )
-    assert created.status_code == 201, created.text
-    task_id = created.json()["id"]
+    task_id = task["id"]
     assert (
         admin.post(f"/api/v1/inspection-tasks/{task_id}:dispatch").status_code
         == 200
