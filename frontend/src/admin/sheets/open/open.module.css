@@ -137,47 +137,6 @@
   color: var(--color-status-danger);
 }
 
-/* 位置：可多選的小方塊，依樓層排序直接平鋪；選中填色＋粗體＋✓。 */
-.locationOptions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-content: flex-start;
-}
-.locationChoice {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  max-width: 100%;
-  min-height: 44px;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--color-border-control);
-  /* 長名稱會折成多行，圓角用 lg 才不會切到字。 */
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-surface);
-  cursor: pointer;
-}
-.locationChoice input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: 0;
-  opacity: 0;
-}
-.locationChoice:has(input:checked) {
-  border-color: var(--color-selection);
-  box-shadow: inset 0 0 0 1px var(--color-selection);
-  background: var(--color-selected-fill);
-  font-weight: 700;
-}
-.locationChoice:has(input:checked)::before {
-  content: '✓';
-  font-weight: 700;
-}
-.locationChoice:has(input:focus-visible) {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
-}
 .locationTools {
   display: flex;
   align-items: center;
@@ -233,22 +192,5 @@
   .locationTools {
     flex-direction: column;
     align-items: stretch;
-  }
-}
-
-/* 電腦側欄直向排列：主要鈕在最上面（建立並派出 → 先存草稿 → 取消），
-   同示範頁；手機橫排維持主要鈕在最右。 */
-@media (min-width: 40.0625rem) {
-  .page [data-bottom-bar][data-stacked] > button:last-of-type {
-    order: 0;
-  }
-  .page [data-bottom-bar][data-stacked] > button:first-of-type {
-    order: 1;
-  }
-  .page
-    [data-bottom-bar][data-stacked]
-    > :global(.bottom-bar-desktop-only)
-    > * {
-    order: 2;
   }
 }

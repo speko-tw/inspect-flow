@@ -94,6 +94,12 @@ async function fill(
   }
 }
 
+/** 位置晶片是共用 ChipFilter 的切換鈕（aria-pressed）。 */
+function chip(name: string) {
+  // 就地新增位置的對話框開著時背景被隱藏，仍要能找到晶片。
+  return screen.getByRole('button', { name, hidden: true })
+}
+
 function calls() {
   return controls.calls.filter((c) => c.id === 'sheets.create_batch')
 }
@@ -172,13 +178,13 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     }
     const { user } = await open()
     const list = document.querySelector('#open-locations')!
-    expect(list.querySelectorAll('input[type="checkbox"]')).toHaveLength(24)
+    expect(list.querySelectorAll('button[aria-pressed]')).toHaveLength(24)
     expect(screen.getByLabelText('搜尋位置')).toBeVisible()
     await user.click(screen.getByRole('button', { name: '顯示全部' }))
-    expect(list.querySelectorAll('input[type="checkbox"]')).toHaveLength(26)
+    expect(list.querySelectorAll('button[aria-pressed]')).toHaveLength(26)
     await user.type(screen.getByLabelText('搜尋位置'), '新增位置 6')
-    expect(list.querySelectorAll('input[type="checkbox"]')).toHaveLength(1)
-    expect(screen.getByLabelText('DEMO 新增位置 6')).toBeVisible()
+    expect(list.querySelectorAll('button[aria-pressed]')).toHaveLength(1)
+    expect(chip('DEMO 新增位置 6')).toBeVisible()
   })
 
   it('依最近使用自動選檢查表與預設系統，直接派出且同頁顯示結果', async () => {
@@ -226,8 +232,7 @@ describe('單張開單（AC20～AC31、AC94）', () => {
       .world()
       .zones.filter((z) => z.is_active)
       .slice(0, 2)
-    for (const zone of zones)
-      await user.click(screen.getByLabelText(zone.name, { exact: true }))
+    for (const zone of zones) await user.click(chip(zone.name))
     await user.click(screen.getByRole('button', { name: '建立並派出' }))
     expect(await screen.findByText(/已建立並派出 2 張/)).toBeVisible()
     expect(screen.getAllByRole('listitem')).toHaveLength(2)
@@ -328,10 +333,7 @@ describe('單張開單（AC20～AC31、AC94）', () => {
       screen.getByLabelText('分項名稱', { exact: false }),
       source.name,
     )
-    if (source.zone)
-      await user.click(
-        screen.getByLabelText(source.zone.name, { exact: true }),
-      )
+    if (source.zone) await user.click(chip(source.zone.name))
     expect(await screen.findByText(/同名同位置的單還沒做完/)).toBeVisible()
     await user.selectOptions(
       screen.getByLabelText('派給'),
@@ -351,7 +353,7 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     await user.type(within(dialog).getByLabelText(/位置名稱/), 'DEMO 新位置')
     await user.click(within(dialog).getByRole('button', { name: '新增位置' }))
     await waitFor(() =>
-      expect(screen.getByLabelText('DEMO 新位置')).toBeChecked(),
+      expect(chip('DEMO 新位置')).toHaveAttribute('aria-pressed', 'true'),
     )
     expect(screen.getByLabelText('分項名稱', { exact: false })).toHaveValue(
       'DEMO 開單',
@@ -440,12 +442,12 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     await user.click(within(dialog).getByRole('button', { name: '新增位置' }))
     await gate.called
     const existing = controls.world().zones.find((zone) => zone.is_active)!
-    await user.click(screen.getByLabelText(existing.name, { exact: true }))
+    await user.click(chip(existing.name))
     await act(async () => gate.release())
     await waitFor(() =>
-      expect(screen.getByLabelText('DEMO 非同步位置')).toBeChecked(),
+      expect(chip('DEMO 非同步位置')).toHaveAttribute('aria-pressed', 'true'),
     )
-    expect(screen.getByLabelText(existing.name, { exact: true })).toBeChecked()
+    expect(chip(existing.name)).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('復原等待期間鎖住取消、重開與返回操作', async () => {
@@ -543,7 +545,7 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     await user.type(within(dialog).getByLabelText(/位置名稱/), 'DEMO 接續位置')
     await user.click(within(dialog).getByRole('button', { name: '新增位置' }))
     await waitFor(() =>
-      expect(screen.getByLabelText('DEMO 接續位置')).toBeChecked(),
+      expect(chip('DEMO 接續位置')).toHaveAttribute('aria-pressed', 'true'),
     )
     await user.click(screen.getByRole('button', { name: '先存草稿' }))
     await screen.findByRole('region', { name: '開單結果' })
@@ -613,10 +615,10 @@ describe('單張開單（AC20～AC31、AC94）', () => {
         within(dialog).getByRole('button', { name: '新增位置' }),
       )
       await waitFor(() =>
-        expect(screen.getByLabelText('DEMO 新位置')).toBeChecked(),
+        expect(chip('DEMO 新位置')).toHaveAttribute('aria-pressed', 'true'),
       )
       // 新勾的位置讓主表單有改動，先還原再驗證只有位置輸入不再擋。
-      await user.click(screen.getByLabelText('DEMO 新位置'))
+      await user.click(chip('DEMO 新位置'))
       await act(() => router.navigate(`/projects/${pid}/sheets`))
       expect(await screen.findByText('離開開單頁')).toBeVisible()
     })
@@ -666,8 +668,8 @@ describe('單張開單（AC20～AC31、AC94）', () => {
       'DEMO 預覽',
     )
     const zones = controls.world().zones
-    await user.click(screen.getByLabelText(zones[0].name))
-    await user.click(screen.getByLabelText(zones[1].name))
+    await user.click(chip(zones[0].name))
+    await user.click(chip(zones[1].name))
     // 摘要永遠一行：多個位置只寫個數，按鈕位置才不會跟著張數移動。
     expect(screen.getByText(/DEMO 預覽｜.*｜2 個位置/)).toBeVisible()
     expect(
@@ -685,7 +687,7 @@ describe('單張開單（AC20～AC31、AC94）', () => {
       within(checklist!.closest('label')!).getByText('✓'),
     ).toBeInTheDocument()
     const zone = controls.world().zones[0]
-    await user.click(screen.getByLabelText(zone.name))
-    expect(screen.getByLabelText(zone.name)).toBeChecked()
+    await user.click(chip(zone.name))
+    expect(chip(zone.name)).toHaveAttribute('aria-pressed', 'true')
   })
 })

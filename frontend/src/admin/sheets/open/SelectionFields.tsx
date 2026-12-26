@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { Button, Field, Input } from '../../../components'
+import { Button, ChipFilter, Field, Input } from '../../../components'
 import { ChoiceName } from './OpenFields'
 import { selectChecklist, type OpenForm } from './openForm'
 import type { useOpenSheet } from './useOpenSheet'
@@ -166,52 +166,46 @@ export function ChecklistLocationFields({
                 )}
               </div>
             )}
-            <div className={styles.locationOptions}>
-              {[...data.zones]
-                .sort(
-                  (a, b) =>
-                    (a.floor ?? '').localeCompare(b.floor ?? '', 'zh-Hant', {
-                      numeric: true,
-                    }) || a.name.localeCompare(b.name, 'zh-Hant'),
-                )
-                .filter(
-                  (zone) =>
-                    !search ||
-                    `${zone.floor ?? ''} ${zone.name}`
-                      .toLowerCase()
-                      .includes(search.toLowerCase()),
-                )
-                .slice(0, showAll || search ? undefined : 24)
-                .map((zone) => (
-                  <label className={styles.locationChoice} key={zone.id}>
-                    <input
-                      type="checkbox"
-                      aria-label={zone.name}
-                      checked={selected.some(
-                        (location) => location.zone_id === zone.id,
-                      )}
-                      onChange={(e) =>
-                        change({
-                          locations: e.target.checked
-                            ? [
-                                ...selected,
-                                {
-                                  zone_id: zone.id,
-                                  received_qty: !selected.length
-                                    ? form.locations[0]?.received_qty
-                                    : undefined,
-                                },
-                              ]
-                            : selected.filter(
-                                (location) => location.zone_id !== zone.id,
-                              ),
-                        })
-                      }
-                    />
-                    <span>{zone.name}</span>
-                  </label>
-                ))}
-            </div>
+            {data.zones.length > 0 && (
+              <ChipFilter
+                label="位置"
+                mode="multi"
+                wrap
+                options={[...data.zones]
+                  .sort(
+                    (a, b) =>
+                      (a.floor ?? '').localeCompare(b.floor ?? '', 'zh-Hant', {
+                        numeric: true,
+                      }) || a.name.localeCompare(b.name, 'zh-Hant'),
+                  )
+                  .filter(
+                    (zone) =>
+                      !search ||
+                      `${zone.floor ?? ''} ${zone.name}`
+                        .toLowerCase()
+                        .includes(search.toLowerCase()),
+                  )
+                  .slice(0, showAll || search ? undefined : 24)
+                  .map((zone) => ({ value: zone.id, label: zone.name }))}
+                values={selected.map((location) => location.zone_id ?? '')}
+                onChange={(ids) => {
+                  const next = ids.map(
+                    (id) =>
+                      selected.find((location) => location.zone_id === id) ?? {
+                        zone_id: id,
+                        received_qty: undefined,
+                      },
+                  )
+                  // 第一個選上的位置帶入已填的數量，其餘位置各自填。
+                  if (!selected.length && next.length)
+                    next[0] = {
+                      ...next[0],
+                      received_qty: form.locations[0]?.received_qty,
+                    }
+                  change({ locations: next })
+                }}
+              />
+            )}
             {!data.zones.length && (
               <p className="field-hint">
                 {form.inspection_type === 'BUILD'
