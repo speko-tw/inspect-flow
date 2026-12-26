@@ -192,6 +192,7 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
           {task.status !== 'CANCELLED' && (
             <DangerZone
               description={
+                '有疑問請聯絡專案工程師。已完成的單，' +
                 '備註或照片說明有誤時，請具更正權限的工程師' +
                 '在項目旁按「更正這一項」；判定錯了，' +
                 '請專案經理作廢後重開。'
