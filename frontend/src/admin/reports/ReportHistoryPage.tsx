@@ -256,10 +256,12 @@ export default function ReportHistoryPage() {
         {errors[audience] && (
           <Notice variant="error">紀錄讀不到，請重新載入。</Notice>
         )}
-        {page.items.length === 0 && loading[audience] ? (
-          <p>正在讀取紀錄…</p>
-        ) : page.items.length === 0 ? (
-          <p>{empty}</p>
+        {page.items.length === 0 ? (
+          loading[audience] ? (
+            <p>正在讀取紀錄…</p>
+          ) : errors[audience] ? null : (
+            <p>{empty}</p>
+          )
         ) : (
           <div
             className="report-history-events"

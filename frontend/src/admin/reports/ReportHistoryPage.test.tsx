@@ -139,6 +139,23 @@ describe('ReportHistoryPage', () => {
     expect(reportHistory).not.toHaveBeenCalled()
   })
 
+  it('does not show empty history until failed audiences retry successfully', async () => {
+    const user = userEvent.setup()
+    vi.mocked(fetchReportEvents)
+      .mockRejectedValueOnce(new HttpError(503))
+      .mockRejectedValueOnce(new HttpError(503))
+      .mockResolvedValue({ items: [], next_cursor: null })
+    mount()
+    expect(
+      await screen.findAllByText('紀錄讀不到，請重新載入。'),
+    ).toHaveLength(2)
+    expect(screen.queryByText('還沒有送給業主。')).toBeNull()
+    expect(screen.queryByText('還沒有紀錄。')).toBeNull()
+    await user.click(screen.getByRole('button', { name: '重新載入' }))
+    expect(await screen.findByText('還沒有送給業主。')).toBeInTheDocument()
+    expect(screen.getByText('還沒有紀錄。')).toBeInTheDocument()
+  })
+
   it('shows revision, send count, time, and working summary', async () => {
     vi.mocked(fetchReportEvents).mockResolvedValue({
       items: [],
