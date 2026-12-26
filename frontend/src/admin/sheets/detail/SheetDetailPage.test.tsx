@@ -1,0 +1,308 @@
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { setSheetsTransport, type SheetRole } from '../../../sheets'
+import { createMockSheets, PROJECT_ID } from '../../../sheets/mock'
+import SheetDetailPage from './SheetDetailPage'
+import { ProjectLifecycleContext } from '../../projectHome/ProjectSectionShell'
+import type { ProjectLifecycleState } from '../../../projects/lifecycle'
+
+vi.mock('../../projects/api', () => ({
+  listProjectMembers: vi.fn(async () => []),
+}))
+let restore: (() => void) | undefined
+
+afterEach(() => {
+  restore?.()
+})
+
+async function show(
+  status: string,
+  role: SheetRole = 'manager',
+  setup?: (mock: ReturnType<typeof createMockSheets>, id: string) => void,
+  lifecycle: ProjectLifecycleState = 'ACTIVE',
+  expectLoaded = true,
+) {
+  const mock = createMockSheets({ role })
+  const sheet = mock.controls.world().sheets.find((s) => s.status === status)!
+  expect(sheet).toBeDefined()
+  setup?.(mock, sheet.id)
+  restore = setSheetsTransport(mock.transport)
+  const path = `/projects/${PROJECT_ID}/sheets`
+  render(
+    <MemoryRouter initialEntries={[`${path}/${sheet.id}`]}>
+      <Routes>
+        <Route
+          path="/projects/:projectId/sheets/:sheetId/*"
+          element={
+            <ProjectLifecycleContext.Provider value={lifecycle}>
+              <SheetDetailPage />
+            </ProjectLifecycleContext.Provider>
+          }
+        />
+        <Route
+          path="/projects/:projectId/sheets"
+          element={<p>清單返回點</p>}
+        />
+      </Routes>
+    </MemoryRouter>,
+  )
+  if (expectLoaded) await screen.findByRole('heading', { name: sheet.name })
+  return { ...mock, sheet }
+}
+
+describe('內業單頁的動作契約', () => {
+  it('唯讀動作集合不顯示任何寫入按鈕，提供找人指引', async () => {
+    await show('PENDING', 'viewer')
+    for (const name of [
+      '刪除這張單',
+      '作廢這張單',
+      '恢復',
+      '改派',
+      '更正基本資料',
+      '修改內容',
+    ]) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    expect(screen.getByText(/要作廢這張單，請找/)).toBeVisible()
+  })
+
+  it('作廢原因必填且限制200字，成功後可恢復原狀態', async () => {
+    const app = await show('PENDING')
+    fireEvent.click(screen.getByRole('button', { name: '作廢這張單' }))
+    const reason = screen.getByLabelText('原因（必填）')
+    expect(reason).toBeRequired()
+    expect(reason).toHaveAttribute('maxlength', '200')
+    fireEvent.change(reason, { target: { value: '示範：開錯位置' } })
+    fireEvent.click(screen.getByRole('button', { name: '確認作廢' }))
+    await screen.findByRole('button', { name: '恢復' })
+    const cancel = app.controls.calls.find((c) => c.id === 'sheets.cancel')
+    expect(cancel?.args.body).toEqual({ reason: '示範：開錯位置' })
+    fireEvent.click(screen.getByRole('button', { name: '恢復' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認恢復' }))
+    await screen.findByRole('button', { name: '作廢這張單' })
+    expect(
+      app.controls.world().sheets.find((s) => s.id === app.sheet.id)?.status,
+    ).toBe('PENDING')
+  })
+
+  it('草稿刪除走資料層，成功返回清單', async () => {
+    const app = await show('DRAFT')
+    fireEvent.click(screen.getByRole('button', { name: '刪除這張單' }))
+    expect(screen.getByText(/刪除後無法復原，操作紀錄會保留/)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '確認刪除' }))
+    await screen.findByText('清單返回點')
+    expect(app.controls.calls.some((c) => c.id === 'sheets.delete')).toBe(true)
+  })
+
+  it('更正只送變動欄位、原因與目前版本', async () => {
+    const app = await show('COMPLETED')
+    fireEvent.click(screen.getByRole('button', { name: '更正基本資料' }))
+    fireEvent.change(screen.getByLabelText('分項名稱（必填）'), {
+      target: { value: 'DEMO 更正名稱' },
+    })
+    fireEvent.change(screen.getByLabelText('原因（必填）'), {
+      target: { value: '更正拼字' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
+    await screen.findByRole('heading', { name: 'DEMO 更正名稱' })
+    expect(
+      app.controls.calls.find((c) => c.id === 'sheets.correct_basics')?.args
+        .body,
+    ).toEqual({
+      expected_row_version: app.sheet.row_version - 1,
+      reason: '更正拼字',
+      changes: { name: 'DEMO 更正名稱' },
+    })
+  })
+
+  it('沒有變動時保留確認框，不送更正', async () => {
+    const app = await show('COMPLETED')
+    fireEvent.click(screen.getByRole('button', { name: '更正基本資料' }))
+    fireEvent.change(screen.getByLabelText('原因（必填）'), {
+      target: { value: '示範原因' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
+    await screen.findByText('沒有變動，請修改欄位後再確認。')
+    expect(
+      app.controls.calls.some((c) => c.id === 'sheets.correct_basics'),
+    ).toBe(false)
+  })
+
+  it('已核發報告阻擋時保留原因並連到指定報告', async () => {
+    const app = await show('COMPLETED')
+    app.controls.failNext('sheets.cancel', {
+      status: 409,
+      code: 'inspection_task.in_issued_report',
+      details: { report_id: 'demo-report', report_number: 'DEMO-R001' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '作廢這張單' }))
+    fireEvent.change(screen.getByLabelText('原因（必填）'), {
+      target: { value: '示範作廢' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '確認作廢' }))
+    const link = await screen.findByRole('link', {
+      name: '前往報告 DEMO-R001',
+    })
+    expect(link).toHaveAttribute(
+      'href',
+      `/projects/${PROJECT_ID}/reports/demo-report`,
+    )
+    expect(screen.getByLabelText('原因（必填）')).toHaveValue('示範作廢')
+  })
+
+  it('初載不讀紀錄，切換紀錄分頁才讀取', async () => {
+    const app = await show('PENDING')
+    expect(app.controls.calls.some((c) => c.id === 'sheets.events')).toBe(
+      false,
+    )
+    fireEvent.click(screen.getByRole('tab', { name: '紀錄' }))
+    await waitFor(() =>
+      expect(app.controls.calls.some((c) => c.id === 'sheets.events')).toBe(
+        true,
+      ),
+    )
+    expect(
+      within(screen.getByRole('tabpanel')).queryByRole('heading', {
+        name: '檢查項目',
+      }),
+    ).toBeNull()
+  })
+
+  it('409 保留更正輸入，讓使用者重新處理', async () => {
+    const app = await show('COMPLETED')
+    app.controls.failNext('sheets.correct_basics', {
+      status: 409,
+      code: 'inspection_task.invalid_transition',
+    })
+    fireEvent.click(screen.getByRole('button', { name: '更正基本資料' }))
+    fireEvent.change(screen.getByLabelText('分項名稱（必填）'), {
+      target: { value: 'DEMO 尚未送出' },
+    })
+    fireEvent.change(screen.getByLabelText('原因（必填）'), {
+      target: { value: '示範原因' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
+    await screen.findByText(/資料已變動或目前狀態不能操作/)
+    expect(screen.getByLabelText('分項名稱（必填）')).toHaveValue(
+      'DEMO 尚未送出',
+    )
+  })
+  it('保留開始與完成人員的事件姓名', async () => {
+    await show('COMPLETED', 'manager', (mock, id) => {
+      const row = mock.controls.world().sheets.find((s) => s.id === id)!
+      row.started_by_user = { id: 'demo-start', name_zh: 'DEMO 開始人員' }
+      row.completed_by_user = { id: 'demo-end', name_zh: 'DEMO 完成人員' }
+    })
+    expect(screen.getByText('DEMO 開始人員')).toBeVisible()
+    expect(screen.getByText('DEMO 完成人員')).toBeVisible()
+  })
+  it('伺服器指出欄位時就地顯示並聚焦，保留輸入', async () => {
+    const app = await show('COMPLETED')
+    app.controls.failNext('sheets.correct_basics', {
+      status: 422,
+      code: 'request.validation_failed',
+      fields: [{ path: '/changes/name', code: 'field.invalid' }],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '更正基本資料' }))
+    const input = screen.getByLabelText('分項名稱（必填）')
+    fireEvent.change(input, { target: { value: 'DEMO 欄位錯誤' } })
+    fireEvent.change(screen.getByLabelText('原因（必填）'), {
+      target: { value: '示範原因' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
+    await screen.findByText('這個欄位不完整或格式不正確。')
+    await waitFor(() => expect(input).toHaveFocus())
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveValue('DEMO 欄位錯誤')
+  })
+  it('結案唯讀不暗示找高權限的人就能操作', async () => {
+    await show(
+      'PENDING',
+      'manager',
+      (mock) => {
+        mock.controls.setLifecycle('CLOSED')
+      },
+      'CLOSED',
+    )
+    expect(screen.getByText('專案已結案，查驗資料唯讀。')).toBeVisible()
+    expect(screen.queryByText(/要作廢這張單，請找/)).toBeNull()
+    expect(screen.queryByRole('button', { name: '作廢這張單' })).toBeNull()
+  })
+  it.each([
+    [403, 'permission.denied', '沒有操作權限'],
+    [404, 'resource.not_found', '找不到這張查驗單'],
+    [422, 'request.validation_failed', '資料不完整或沒有變動'],
+  ] as const)(
+    '初載 %s 不顯示查驗資料或寫入動作',
+    async (status, code, text) => {
+      const app = await show(
+        'PENDING',
+        'manager',
+        (mock) => {
+          mock.controls.failNext('sheets.get', { status, code })
+        },
+        'ACTIVE',
+        false,
+      )
+      await screen.findByText(new RegExp(text))
+      expect(
+        screen.queryByRole('heading', { name: app.sheet.name }),
+      ).toBeNull()
+      expect(screen.queryByRole('button', { name: '作廢這張單' })).toBeNull()
+    },
+  )
+
+  it('不顯示回應中屬於其他專案的單', async () => {
+    const app = await show(
+      'PENDING',
+      'manager',
+      (mock, id) => {
+        mock.controls.world().sheets.find((s) => s.id === id)!.project_id =
+          '6c1f0e0a-0001-4000-8000-000000000099'
+      },
+      'ACTIVE',
+      false,
+    )
+    await screen.findByText('找不到這張查驗單。')
+    expect(screen.queryByRole('heading', { name: app.sheet.name })).toBeNull()
+    expect(screen.queryByRole('tab')).toBeNull()
+  })
+  it('未完成單修改系統、預定日與批次，使用 PATCH 的欄位形狀', async () => {
+    const app = await show('PENDING')
+    const version = app.sheet.row_version
+    const batch = app.controls.world().batches[0]
+    fireEvent.click(screen.getByRole('button', { name: '修改內容' }))
+    await screen.findByRole('option', { name: batch.name })
+    fireEvent.change(screen.getByLabelText(/系統（必填）/), {
+      target: { value: 'DEMO 更正系統' },
+    })
+    fireEvent.change(screen.getByLabelText('預定完成日（選填）'), {
+      target: { value: '2026-12-31' },
+    })
+    fireEvent.change(screen.getByLabelText('批次（選填）'), {
+      target: { value: batch.id },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存修改' }))
+    await waitFor(() =>
+      expect(app.controls.calls.some((c) => c.id === 'sheets.update')).toBe(
+        true,
+      ),
+    )
+    expect(
+      app.controls.calls.find((c) => c.id === 'sheets.update')?.args.body,
+    ).toEqual({
+      expected_row_version: version,
+      system: { name: 'DEMO 更正系統' },
+      due_date: '2026-12-31',
+      batch_id: batch.id,
+    })
+  })
+})

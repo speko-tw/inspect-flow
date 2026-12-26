@@ -309,6 +309,21 @@ export const ROUTES = {
     title: PAGE_TITLES.projectProgress,
     permission: 'project-access',
   },
+  projectSheetPhotos: {
+    path: '/projects/:projectId/sheets/:sheetId/photos',
+    title: PAGE_TITLES.projectTask,
+    permission: 'project-access',
+  },
+  projectSheetDeficiencies: {
+    path: '/projects/:projectId/sheets/:sheetId/deficiencies',
+    title: PAGE_TITLES.projectTask,
+    permission: 'project-access',
+  },
+  projectSheetLog: {
+    path: '/projects/:projectId/sheets/:sheetId/log',
+    title: PAGE_TITLES.projectTask,
+    permission: 'project-access',
+  },
   projectProgressTask: {
     path: '/projects/:projectId/sheets/:sheetId',
     title: PAGE_TITLES.projectTask,
@@ -360,21 +375,6 @@ export const PLANNED_ROUTES = {
   projectSheetEdit: {
     path: '/projects/:projectId/sheets/:sheetId/edit',
     title: '修改查驗單',
-    permission: 'project-access',
-  },
-  projectSheetPhotos: {
-    path: '/projects/:projectId/sheets/:sheetId/photos',
-    title: PAGE_TITLES.projectTask,
-    permission: 'project-access',
-  },
-  projectSheetDeficiencies: {
-    path: '/projects/:projectId/sheets/:sheetId/deficiencies',
-    title: PAGE_TITLES.projectTask,
-    permission: 'project-access',
-  },
-  projectSheetLog: {
-    path: '/projects/:projectId/sheets/:sheetId/log',
-    title: PAGE_TITLES.projectTask,
     permission: 'project-access',
   },
   projectBatches: {
@@ -545,6 +545,9 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.projectPlanNew, end: true },
   { route: ROUTES.projectPlan, end: true },
   { route: ROUTES.projectPlanning, end: true },
+  { route: ROUTES.projectSheetPhotos, end: true },
+  { route: ROUTES.projectSheetDeficiencies, end: true },
+  { route: ROUTES.projectSheetLog, end: true },
   { route: ROUTES.projectProgressTask, end: true },
   { route: ROUTES.projectProgress, end: true },
   { route: ROUTES.projectReports, end: true },
