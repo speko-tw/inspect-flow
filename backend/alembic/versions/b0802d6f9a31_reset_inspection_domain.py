@@ -144,26 +144,21 @@ def _merge_sequences(bind: sa.Connection) -> None:
 
 
 def upgrade() -> None:
-    """SQLite 在交易外關閉外鍵，所有重建成功後才提交並重開。"""
+    """SQLite 重建與版本標記同交易，由 env 提交後恢復外鍵。"""
     bind = op.get_bind()
     if bind.dialect.name != "sqlite":
         _upgrade_domain(bind)
         return
+    bind.info["m2_restore_foreign_keys"] = True
     with op.get_context().autocommit_block():
         bind.exec_driver_sql("PRAGMA foreign_keys=OFF")
         if bind.exec_driver_sql("PRAGMA foreign_keys").scalar_one() != 0:
             raise RuntimeError("M2 無法關閉 SQLite 外鍵；升級中止")
-        bind.exec_driver_sql("BEGIN")
-        try:
-            _upgrade_domain(bind)
-            if bind.exec_driver_sql("PRAGMA foreign_key_check").all():
-                raise RuntimeError("M2 外鍵核對失敗；回滾查驗域重建")
-            bind.exec_driver_sql("COMMIT")
-        except BaseException:
-            bind.exec_driver_sql("ROLLBACK")
-            raise
-        finally:
-            bind.exec_driver_sql("PRAGMA foreign_keys=ON")
+    # SQLite 舊交易模式不會為 DDL 自動 BEGIN；不能只依賴邏輯交易。
+    bind.exec_driver_sql("BEGIN")
+    _upgrade_domain(bind)
+    if bind.exec_driver_sql("PRAGMA foreign_key_check").all():
+        raise RuntimeError("M2 外鍵核對失敗；回滾查驗域重建")
 
 
 def _upgrade_domain(bind: sa.Connection) -> None:
