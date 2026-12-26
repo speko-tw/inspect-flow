@@ -212,6 +212,11 @@ export const ROUTES = {
     title: PAGE_TITLES.mySuggestions,
     permission: 'authenticated',
   },
+  projectIntakeQuantities: {
+    path: '/projects/:projectId/intake-quantities',
+    title: '進貨數量統計',
+    permission: 'project-access',
+  },
   projectHome: {
     path: '/projects/:projectId',
     title: PAGE_TITLES.projectHome,
@@ -380,11 +385,6 @@ export const PLANNED_ROUTES = {
   projectBatches: {
     path: '/projects/:projectId/batches',
     title: '批次管理',
-    permission: 'project-access',
-  },
-  projectIntakeQuantities: {
-    path: '/projects/:projectId/intake-quantities',
-    title: '進貨數量統計',
     permission: 'project-access',
   },
   projectReportNew: {
@@ -558,6 +558,7 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.projectMembers, end: true },
   { route: ROUTES.projectNew, end: true },
   { route: ROUTES.projectListManage, end: true },
+  { route: ROUTES.projectIntakeQuantities, end: true },
   { route: ROUTES.projectHome, end: true },
   { route: ROUTES.adminProjects, end: true },
   { route: ROUTES.reviewSuggestions, end: false },

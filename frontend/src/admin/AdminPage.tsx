@@ -40,6 +40,7 @@ import { hasGlobalDashboardAccess } from './dashboard/api'
 import CompaniesPage from './CompaniesPage'
 import PeoplePage, { AccountCreationProvider } from './people/PeoplePage'
 import ProjectHomePage from './projectHome/ProjectHomePage'
+import IntakeQuantitiesPage from './intake/IntakeQuantitiesPage'
 import ProjectEditPage from './projects/ProjectEditPage'
 import ProjectCreatePage from './projects/ProjectCreatePage'
 import ProjectsPage from './projects/ProjectsPage'
@@ -206,6 +207,10 @@ function ProjectTemplatesRoute() {
 // 保護，特製網址會直接打到別的 API 端點。
 const PROJECT_ROUTES = (
   <Route element={<RequireValidRouteIds />}>
+    <Route
+      element={<IntakeQuantitiesPage />}
+      path={nestedRoutePath(ROUTES.projectIntakeQuantities, ROUTES.adminShell)}
+    />
     <Route
       element={<ProjectHomePage />}
       path={nestedRoutePath(ROUTES.projectHome, ROUTES.adminShell)}

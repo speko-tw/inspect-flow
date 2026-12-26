@@ -1,9 +1,17 @@
 import type { ProjectLifecycleState } from '../../projects/lifecycle'
-import { request } from '../api'
+import {
+  installSheetsMockFromEnv,
+  sheetsMockControls,
+  summaryApi,
+} from '../../sheets'
+
+import type { WorkflowSummary as SheetsSummary } from '../../sheets'
+
+let mockReady: Promise<void> | null = null
 
 /**
- * IP-R30（流程摘要）的下一步代碼、待辦數與是否待處理；首頁主要
- * 動作取後端的 primary_step，不自行由 count 推導（ADM-R16）。
+ * 尚未切換的區段沿用既有下一步代碼；新版概況改用摘要的 cards、
+ * matrix 與 onboarding，不在前端推導業務狀態（SHT-R83～R85）。
  */
 export interface WorkflowStep {
   code:
@@ -26,6 +34,12 @@ export type WorkflowStepCode = WorkflowStep['code']
  * false 時任務數字固定回 0，畫面不得當成真的 0 顯示（ADM-R16）。
  */
 export interface WorkflowSummary {
+  cards?: SheetsSummary['cards']
+  matrix?: SheetsSummary['matrix']
+  reports?: SheetsSummary['reports']
+  onboarding?: SheetsSummary['onboarding']
+  draft_count?: SheetsSummary['draft_count']
+  can_view_intake_quantities?: boolean
   /** 相關公司結案仍可修改；不以其他專案寫入入口反推。 */
   can_update_companies?: boolean
   can_manage_lifecycle?: boolean
@@ -40,7 +54,7 @@ export interface WorkflowSummary {
   member_count: number
   inspection_item_count: number
   zone_count: number
-  plan_count: number
+  plan_count?: number
   task_counts: {
     DRAFT: number
     PENDING: number
@@ -58,8 +72,20 @@ export interface WorkflowSummary {
 }
 
 /** 讀取專案流程摘要；非成員或無摘要讀取權限時由後端拒絕。 */
-export function getWorkflowSummary(
+export async function getWorkflowSummary(
   projectId: string,
 ): Promise<WorkflowSummary> {
-  return request(`/projects/${projectId}/workflow-summary`)
+  // 同一頁面生命週期只初始化一次，避免導覽重建假資料而抹掉操作結果。
+  if (!sheetsMockControls()) {
+    await (mockReady ??= installSheetsMockFromEnv())
+  }
+  const summary = await summaryApi.get(projectId)
+  const state = summary.project.lifecycle_state
+  if (state !== 'ACTIVE' && state !== 'CLOSED' && state !== 'ARCHIVED') {
+    throw new Error('無法辨識專案狀態，請重新載入。')
+  }
+  return {
+    ...summary,
+    project: { ...summary.project, lifecycle_state: state },
+  }
 }

@@ -454,6 +454,13 @@ it('IP-AC28：planning deep links stay beneath the route-id guard', () => {
 })
 
 describe('planned v0.8.0 routes', () => {
+  it('registers the intake quantities page with project access', () => {
+    expect(routeForPath('/projects/demo/intake-quantities')).toBe(
+      ROUTES.projectIntakeQuantities,
+    )
+    expect(ROUTES.projectIntakeQuantities.permission).toBe('project-access')
+  })
+
   it('stay out of ROUTES until their page is mounted', () => {
     const mounted = new Set<string>(
       Object.values(ROUTES).map((route) => route.path),
@@ -473,7 +480,6 @@ describe('planned v0.8.0 routes', () => {
       '/projects/:projectId/sheets/:sheetId/deficiencies',
       '/projects/:projectId/sheets/:sheetId/log',
       '/projects/:projectId/batches',
-      '/projects/:projectId/intake-quantities',
       '/projects/:projectId/reports/new',
       '/projects/:projectId/reports/:reportId',
       '/projects/:projectId/reports/:reportId/history',
