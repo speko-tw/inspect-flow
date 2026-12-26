@@ -14,6 +14,12 @@ interface CurrentUserContextValue {
   /** 登出後呼叫：清掉這個 context 記住的使用者，讓外層的
    * `RequireAuth` 回到「未登入」狀態並導向 `/login`。 */
   clear: () => void
+  /**
+   * 登入逾時（例如 `/auth/me` 回 401）：回到登入頁，但**不是**主動登出，
+   * 所以不清掉還沒傳完的照片；同一人重新登入後可續傳。沒給時（測試）
+   * 退回 `clear`。
+   */
+  expire?: () => void
 }
 
 const CurrentUserContext = createContext<CurrentUserContextValue | null>(null)
