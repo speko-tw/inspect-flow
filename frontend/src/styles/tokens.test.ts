@@ -321,7 +321,14 @@ describe('semantic token contrast', () => {
       ).toBeGreaterThanOrEqual(3)
     }
 
-    for (const status of ['success', 'warning', 'danger', 'info', 'neutral']) {
+    for (const status of [
+      'success',
+      'warning',
+      'danger',
+      'info',
+      'neutral',
+      'attention',
+    ]) {
       expect(
         contrastRatio(
           map[`--color-status-${status}-border`]!,
@@ -394,7 +401,14 @@ describe('#1305 clarity contrast', () => {
     ['dark', dark],
     ['system dark', systemDark],
   ] as const
-  const statuses = ['success', 'warning', 'danger', 'info', 'neutral']
+  const statuses = [
+    'success',
+    'warning',
+    'danger',
+    'info',
+    'neutral',
+    'attention',
+  ]
 
   it.each(themes)(
     '%s container border separates cards from page and surface',

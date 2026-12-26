@@ -9,7 +9,7 @@
 // 新增狀態只改這個檔案。
 
 export type BadgeVariant =
-  'neutral' | 'success' | 'warning' | 'danger' | 'info'
+  'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'attention'
 
 export const STATUS_BADGES = {
   PASS: { label: '✓ 符合', variant: 'success' },
@@ -40,14 +40,21 @@ export function activeStatus(isActive: boolean): BadgeStatus {
 //
 // 為什麼另立一張表而不是改 STATUS_BADGES：舊的任務頁在 T23～T26 換頁前
 // 仍讀「待開始」「已取消」，並有測試釘住；兩張表放在同一個檔案、
-// 顏色語意與上表一致（待填＝輪到人處理、有缺失＝danger、作廢＝灰），
-// 舊頁刪除後由 T40 併回單一張表。
+// 顏色語意與上表一致（待填＝輪到人處理、作廢＝灰），舊頁刪除後由 T40
+// 併回單一張表。
+//
+// **查驗單狀態的文字與顏色只有這一份**（#1305）：管理端與現場頁一律用
+// `components/Badge` 的 `SheetStatusBadge`、`OverdueBadge`，不得各自寫
+// 對照；`src/testing/sheetStatusGuard.test.ts` 守門。
+//   草稿 灰｜待填 黃（沿用既有 PENDING 的 warning）｜進行中 藍｜
+//   已查完、缺失待處理 橙｜已完成 綠｜已作廢 灰｜逾期 紅（另一個標籤）
 export const SHEET_STATUS_BADGES = {
   DRAFT: { label: '草稿', variant: 'neutral' },
   PENDING: { label: '待填', variant: 'warning' },
   IN_PROGRESS: { label: '進行中', variant: 'info' },
   COMPLETED: { label: '已完成', variant: 'success' },
-  DEFICIENCY_OPEN: { label: '已查完，缺失待處理', variant: 'danger' },
+  // 橙（attention）：已查完但還有缺失要處理；紅色留給逾期，黃色是待填。
+  DEFICIENCY_OPEN: { label: '已查完，缺失待處理', variant: 'attention' },
   OVERDUE: { label: '逾期', variant: 'danger' },
   VOIDED: { label: '已作廢', variant: 'neutral' },
 } as const satisfies Record<string, { label: string; variant: BadgeVariant }>

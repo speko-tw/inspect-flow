@@ -776,12 +776,17 @@ describe('Notice warning', () => {
 })
 
 describe('查驗單狀態徽章', () => {
-  it('新表的用語與顏色：待填黃、有缺失紅、作廢灰；舊表不被改動', () => {
+  it('新表的用語與顏色：待填黃、缺失待處理橙、逾期紅、作廢灰；舊表不被改動', () => {
     expect(SHEET_STATUS_BADGES.PENDING).toEqual({
       label: '待填',
       variant: 'warning',
     })
-    expect(SHEET_STATUS_BADGES.DEFICIENCY_OPEN.variant).toBe('danger')
+    expect(SHEET_STATUS_BADGES.DEFICIENCY_OPEN).toEqual({
+      label: '已查完，缺失待處理',
+      variant: 'attention',
+    })
+    expect(SHEET_STATUS_BADGES.OVERDUE.variant).toBe('danger')
+    expect(SHEET_STATUS_BADGES.IN_PROGRESS.variant).toBe('info')
     expect(SHEET_STATUS_BADGES.VOIDED).toEqual({
       label: '已作廢',
       variant: 'neutral',

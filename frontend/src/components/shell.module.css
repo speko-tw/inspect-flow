@@ -750,9 +750,10 @@ a.matrixChip:focus-visible {
 }
 
 .chipCount {
-  color: var(--color-text-secondary);
+  /* 張數是資訊不是說明：用主文字色，粗細可比名稱輕（#1305）。 */
+  color: var(--color-text-primary);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .chip[aria-pressed='true'] .chipCount {

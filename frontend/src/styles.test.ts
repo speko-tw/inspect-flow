@@ -1184,6 +1184,25 @@ describe('#1305 shared clarity rules', () => {
     )
   })
 
+  it('selected cards and chip counts keep names readable (#1305)', () => {
+    const components = readFileSync(
+      'src/components/components.module.css',
+      'utf8',
+    )
+    // 選中卡片的名稱用選中文字色（深色 12.1:1，主文字色只有 10.95:1）。
+    expect(components).toMatch(
+      /\.selected :global\(\.card-name\)[^{]*\{[^}]*color: var\(--color-selected-text\)/s,
+    )
+    const cards = readFileSync('src/admin/projects/ProjectCards.css', 'utf8')
+    expect(cards).toMatch(
+      /label:has\(input:checked\) \{[^}]*background: var\(--color-selected-fill\)[^}]*color: var\(--color-selected-text\)/s,
+    )
+    // 張數是資訊：主文字色、粗細比名稱輕；已選時跟著選中文字色。
+    expect(shell).toMatch(
+      /\.chipCount \{[^}]*color: var\(--color-text-primary\)[^}]*font-weight: 500/s,
+    )
+  })
+
   it('row and inner lines use the lighter divider token, frames keep the border', () => {
     expect(tokens).toContain('--color-divider')
     expect(css).toMatch(

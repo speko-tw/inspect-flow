@@ -99,6 +99,12 @@
   color: var(--color-status-danger);
 }
 
+.attention {
+  border-color: var(--color-status-attention-border);
+  background: var(--color-status-attention-bg);
+  color: var(--color-status-attention);
+}
+
 .info {
   border-color: var(--color-status-info-border);
   background: var(--color-status-info-bg);
@@ -154,6 +160,14 @@
   color: var(--color-selected-text);
   outline: 3px solid
     color-mix(in srgb, var(--color-selection) 25%, transparent);
+}
+
+/* 選中卡片裡的名稱與必看資料也用選中文字色：主文字色在深色填色上只有
+   10.95:1，選中文字色 12.1:1（原則 2 要 12，#1305）。 */
+.selected :global(.card-name),
+.selected :global(.item-name),
+.selected :global(.card-lines) > p:not(:global(.text-note)) {
+  color: var(--color-selected-text);
 }
 
 .selectedLabel {
