@@ -1221,6 +1221,16 @@ describe('#1305 shared clarity rules', () => {
     )
   })
 
+  it('stacked bottom bar never wraps its column when it has a note', () => {
+    // data-has-note 會設 flex-wrap: wrap；直排再 wrap 會讓按鈕溢出 108px（#1305）。
+    expect(patterns).toMatch(
+      /\.bottom-bar\[data-stacked\] \{[^}]*flex-direction: column[^}]*flex-wrap: nowrap/s,
+    )
+    expect(patterns).toMatch(
+      /\.bottom-bar\[data-stacked\] > \.bottom-bar-note \{[^}]*flex: 0 0 auto/s,
+    )
+  })
+
   it('row and inner lines use the lighter divider token, frames keep the border', () => {
     expect(tokens).toContain('--color-divider')
     expect(css).toMatch(
