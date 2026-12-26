@@ -46,6 +46,7 @@
     "evidence.photo_deleted",
     "evidence.photo_updated",
     "inspection_plan.completion_date_changed",
+    "inspection_result.deficiency_registered",
     "inspection_result.follow_up_registered",
     "inspection_task.cancelled",
     "inspection_task.corrected",

@@ -28,10 +28,38 @@ from app.models import (
 from tests.api.query_count import select_count
 from tests.api.test_completion_validation import _complete, _ready
 from tests.api.test_evidence_upload import _jpeg, _upload
-from tests.api.test_inspection_planning_api import _dispatched_field_task
+from tests.api import test_inspection_planning_api
 from tests.api.test_results_voiding import _change
 from tests.api.test_results_write import _put, _result_world
-from tests.fixed_roles import set_member_role
+from tests.fixed_roles import create_role, set_member_role
+
+
+@pytest.fixture(autouse=True)
+def _use_current_planning_permissions(monkeypatch):
+    """Adapt the shared planning fixture to the current fixed-role catalog."""
+    current_codes = {
+        "inspection_plan.read": "project_inspection_item.read",
+        "inspection_plan.create": "project_inspection_item.edit",
+        "inspection_plan.manage": "project_inspection_item.edit",
+        "inspection_plan.archive": "project_inspection_item.edit",
+        "inspection_plan.unarchive": "project_inspection_item.edit",
+        "inspection_task.delete_draft": "inspection_task.delete",
+    }
+
+    def create_current_role(session, *, name, permission_codes=(), **kwargs):
+        translated = [
+            current_codes.get(code, code) for code in permission_codes
+        ]
+        return create_role(
+            session,
+            name=name,
+            permission_codes=translated,
+            **kwargs,
+        )
+
+    monkeypatch.setattr(
+        test_inspection_planning_api, "create_role", create_current_role
+    )
 
 
 def _completed_defects(
@@ -171,6 +199,14 @@ def test_follow_up_history_and_latest_state_are_append_only(
     world = _result_world(db_session, make_client)
     task_id, _ = _completed_defects(world, db_session, monkeypatch, tmp_path)
     point_id = world["points"][0].source_point_id
+    reader_list = world["reader"].get(_deficiencies_url(world))
+    field_list = world["field"].get(_deficiencies_url(world))
+    assert reader_list.status_code == 200, reader_list.text
+    assert field_list.status_code == 200, field_list.text
+    assert reader_list.json()["items"][0]["allowed_actions"] == []
+    assert field_list.json()["items"][0]["allowed_actions"] == [
+        "register_improving"
+    ]
     url = _url(world, point_id)
 
     photo = None
@@ -1069,3 +1105,205 @@ def test_deficiency_history_http_respects_actual_role(
     assert bool(records) == (reader == "field" or not voided)
     if records:
         assert records[0]["note"] == "DEMO 歷史"
+
+
+def test_manual_deficiency_requires_completed_fail_and_engineer(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    world = _result_world(db_session, make_client)
+    task_id, _ = _completed_defects(
+        world,
+        db_session,
+        monkeypatch,
+        tmp_path,
+        outcomes=["FAIL", "PASS", "PASS"],
+    )
+    point_id = world["points"][0].source_point_id
+    url = f"/api/v1/inspection-tasks/{task_id}/results/{point_id}/deficiencies"
+    body = {"place_note": " 東側第 2 跨 ", "description": " 吊架鬆脫 "}
+
+    denied = world["field"].post(url, json=body)
+    assert denied.status_code == 403, denied.text
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["reader_user"].id,
+        role="engineer",
+    )
+    created = world["reader"].post(url, json=body)
+    assert created.status_code == 201, created.text
+    assert created.json()["seq"] == 2
+    assert created.json()["origin"] == "MANUAL"
+    assert created.json()["place_note"] == "東側第 2 跨"
+    assert created.json()["description"] == "吊架鬆脫"
+    assert created.json()["severity"] == "MINOR"
+
+    pass_result = world["admin"].post(
+        f"/api/v1/inspection-tasks/{task_id}/results/"
+        f"{world['points'][1].source_point_id}/deficiencies",
+        json={"description": "不應新增"},
+    )
+    assert pass_result.status_code == 404
+    invalid = world["reader"].post(
+        url, json={"description": "合法", "severity": "SEVERE"}
+    )
+    assert invalid.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("inspection_type", "allowed", "denied"),
+    [
+        (
+            "INTAKE",
+            ["RETURN", "EXCHANGE", "RECHECK", "OTHER", None, "OMITTED"],
+            "REPAIR",
+        ),
+        ("BUILD", ["REPAIR", "REWORK", "OTHER", None, "OMITTED"], "RETURN"),
+        ("TEST", ["RETEST", "OTHER", None, "OMITTED"], "REPAIR"),
+    ],
+)
+def test_follow_up_method_is_limited_by_task_type(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+    inspection_type,
+    allowed,
+    denied,
+):
+    world = _result_world(db_session, make_client)
+    task = db_session.get(InspectionTask, UUID(world["task_id"]))
+    assert task is not None
+    task.inspection_type = inspection_type
+    db_session.commit()
+    _completed_defects(world, db_session, monkeypatch, tmp_path)
+    url = _url(world, world["points"][0].source_point_id)
+
+    rejected = world["admin"].post(
+        url,
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"state": "IMPROVING", "method": denied, "note": "DEMO"},
+    )
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["code"] == "deficiency.method_not_allowed"
+    for method in allowed:
+        body = {"state": "IMPROVING", "note": "DEMO"}
+        if method != "OMITTED":
+            body["method"] = method
+        accepted = world["admin"].post(
+            url,
+            headers={"Idempotency-Key": str(uuid4())},
+            json=body,
+        )
+        assert accepted.status_code == 201, accepted.text
+
+
+def test_follow_up_replay_rechecks_role_and_rejects_duplicate_photos(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    world = _result_world(db_session, make_client)
+    _completed_defects(world, db_session, monkeypatch, tmp_path)
+    point_id = world["points"][0].source_point_id
+    image = _jpeg()
+    photo = world["admin"].post(
+        _url(world, point_id, "follow-up-photos"),
+        headers={"Idempotency-Key": str(uuid4())},
+        data={
+            "sha256": hashlib.sha256(image).hexdigest(),
+            "capture_source": "library",
+        },
+        files={"file": ("follow-up.jpg", image, "image/jpeg")},
+    )
+    assert photo.status_code == 201, photo.text
+    key = str(uuid4())
+    body = {
+        "state": "IMPROVED",
+        "note": "已完成",
+        "photo_ids": [photo.json()["id"]],
+    }
+    saved = world["admin"].post(
+        _url(world, point_id),
+        headers={"Idempotency-Key": key},
+        json=body,
+    )
+    assert saved.status_code == 201, saved.text
+    replay = world["admin"].post(
+        _url(world, point_id),
+        headers={"Idempotency-Key": key},
+        json=body,
+    )
+    assert replay.status_code == 200, replay.text
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["field_user"].id,
+        role="inspector",
+    )
+    revoked = world["field"].post(
+        _url(world, point_id),
+        headers={"Idempotency-Key": key},
+        json=body,
+    )
+    assert revoked.status_code == 403
+
+    unused_photo = world["admin"].post(
+        _url(world, point_id, "follow-up-photos"),
+        headers={"Idempotency-Key": str(uuid4())},
+        data={
+            "sha256": hashlib.sha256(image).hexdigest(),
+            "capture_source": "library",
+        },
+        files={"file": ("follow-up.jpg", image, "image/jpeg")},
+    )
+    assert unused_photo.status_code == 201, unused_photo.text
+    duplicate_photo = world["admin"].post(
+        _url(world, point_id),
+        headers={"Idempotency-Key": str(uuid4())},
+        json={
+            **body,
+            "photo_ids": [unused_photo.json()["id"]] * 2,
+        },
+    )
+    assert duplicate_photo.status_code == 422
+    assert (
+        db_session.get(Evidence, UUID(unused_photo.json()["id"])).follow_up_id
+        is None
+    )
+
+
+def test_follow_up_photo_upload_checks_bytes_before_replay(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    world = _result_world(db_session, make_client)
+    _completed_defects(world, db_session, monkeypatch, tmp_path)
+    point_id = world["points"][0].source_point_id
+    key = str(uuid4())
+    first_image = _jpeg()
+    request = {
+        "headers": {"Idempotency-Key": key},
+        "data": {
+            "sha256": hashlib.sha256(first_image).hexdigest(),
+            "capture_source": "library",
+        },
+    }
+    path = _url(world, point_id, "follow-up-photos")
+    first = world["admin"].post(
+        path,
+        **request,
+        files={"file": ("follow-up.jpg", first_image, "image/jpeg")},
+    )
+    assert first.status_code == 201, first.text
+    same = world["admin"].post(
+        path,
+        **request,
+        files={"file": ("follow-up.jpg", first_image, "image/jpeg")},
+    )
+    assert same.status_code == 200, same.text
+    changed_image = _jpeg() + b"changed"
+    changed = world["admin"].post(
+        path,
+        **request,
+        files={"file": ("follow-up.jpg", changed_image, "image/jpeg")},
+    )
+    assert changed.status_code == 422, changed.text
+    assert changed.json()["error"]["code"] == "evidence.sha256_mismatch"

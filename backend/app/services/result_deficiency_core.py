@@ -18,6 +18,7 @@ from app.models import (
     Evidence,
     InspectionResult,
     InspectionTask,
+    Project,
     ResultDeficiency,
     User,
 )
@@ -26,6 +27,7 @@ from app.services.inspection_results import authorize_results
 from app.services.lock_rows import lock_rows
 from app.services.permissions import calculate_effective_access
 from app.services.project_lifecycle import require_task_writable
+from app.services.result_deficiencies import deficiency_actions
 
 
 def _records(db: Session, deficiency_ids):
@@ -57,13 +59,15 @@ def read_deficiencies(db: Session, task_id: UUID, user: User) -> dict:
         "inspection_result.read_history" not in access.project_permissions
     ):
         statement = statement.where(InspectionResult.voided_at.is_(None))
-    deficiencies = db.scalars(
-        statement.order_by(
+    project = db.get(Project, task.project_id)
+    rows = db.execute(
+        statement.add_columns(InspectionResult.voided_at).order_by(
             ResultDeficiency.source_point_id,
             ResultDeficiency.seq,
             ResultDeficiency.id,
         )
     ).all()
+    deficiencies = [row for row, _ in rows]
     records = _records(db, [row.id for row in deficiencies])
     return {
         "items": [
@@ -79,9 +83,21 @@ def read_deficiencies(db: Session, task_id: UUID, user: User) -> dict:
                 "state": records[row.id][-1].state
                 if records[row.id]
                 else "OPEN",
-                "follow_ups": [record.response for record in records[row.id]],
+                "follow_ups": [
+                    record.response for record in reversed(records[row.id])
+                ],
+                "allowed_actions": deficiency_actions(
+                    access,
+                    task.project_id,
+                    task.status,
+                    project_active=(
+                        project is not None
+                        and project.lifecycle_state == "ACTIVE"
+                    ),
+                    result_valid=voided_at is None,
+                ),
             }
-            for row in deficiencies
+            for (row, voided_at) in rows
         ]
     }
 
@@ -106,6 +122,57 @@ def register_follow_up(
     )
     if deficiency is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    if task.status != "COMPLETED":
+        raise APIError(ErrorCode.INSPECTION_RESULT_TASK_LOCKED, 409)
+    result = db.get(InspectionResult, deficiency.result_id)
+    if result is None or result.voided_at is not None:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    if set(raw) - {"state", "method", "note", "photo_ids"}:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+    state = raw.get("state")
+    if not isinstance(state, str) or state not in {"IMPROVING", "IMPROVED"}:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+    note = raw.get("note")
+    if not isinstance(note, str) or not note.strip():
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            fields=[{"path": "/note", "code": "field.required"}],
+        )
+    note = note.strip()
+    if len(note) > 1000:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+    access = calculate_effective_access(
+        db, user_id=user.id, project_id=task.project_id
+    )
+    if (
+        state == "IMPROVED"
+        and not access.is_admin
+        and "inspection_result.follow_up" not in access.project_permissions
+    ):
+        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    methods = {
+        "INTAKE": {"RETURN", "EXCHANGE", "RECHECK", "OTHER", None},
+        "BUILD": {"REPAIR", "REWORK", "OTHER", None},
+        "TEST": {"RETEST", "OTHER", None},
+    }
+    method = raw.get("method")
+    if method is not None and not isinstance(method, str):
+        raise APIError(ErrorCode.DEFICIENCY_METHOD_NOT_ALLOWED, 422)
+    if method not in methods[task.inspection_type]:
+        raise APIError(ErrorCode.DEFICIENCY_METHOD_NOT_ALLOWED, 422)
+    photo_ids = raw.get("photo_ids", [])
+    try:
+        if not isinstance(photo_ids, list):
+            raise ValueError("photos")
+        parsed_photo_ids = [UUID(str(identity)) for identity in photo_ids]
+        photo_ids = set(parsed_photo_ids)
+        if len(parsed_photo_ids) != len(photo_ids):
+            raise ValueError("duplicate photos")
+    except (AttributeError, TypeError, ValueError) as error:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422) from error
+    if state == "IMPROVED" and not photo_ids:
+        raise APIError(ErrorCode.DEFICIENCY_PHOTO_REQUIRED, 422)
     fingerprint = hashlib.sha256(
         json.dumps(
             raw,
@@ -124,48 +191,6 @@ def register_follow_up(
         if previous.request_fingerprint != fingerprint:
             raise APIError(ErrorCode.DEFICIENCY_IDEMPOTENCY_CONFLICT, 409)
         return previous.response, True
-    if task.status != "COMPLETED":
-        raise APIError(ErrorCode.INSPECTION_RESULT_TASK_LOCKED, 409)
-    result = db.get(InspectionResult, deficiency.result_id)
-    if result is None or result.voided_at is not None:
-        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
-    state = raw.get("state")
-    note = raw.get("note")
-    if not isinstance(note, str) or not note.strip():
-        raise APIError(
-            ErrorCode.REQUEST_VALIDATION_FAILED,
-            422,
-            fields=[{"path": "/note", "code": "field.required"}],
-        )
-    note = note.strip()
-    if state not in {"IMPROVING", "IMPROVED"} or len(note) > 1000:
-        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
-    access = calculate_effective_access(
-        db, user_id=user.id, project_id=task.project_id
-    )
-    if (
-        state == "IMPROVED"
-        and not access.is_admin
-        and ("inspection_result.follow_up" not in access.project_permissions)
-    ):
-        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
-    methods = {
-        "INTAKE": {"RETURN", "EXCHANGE", "RECHECK", "OTHER", None},
-        "BUILD": {"REPAIR", "REWORK", "OTHER", None},
-        "TEST": {"RETEST", "OTHER", None},
-    }
-    method = raw.get("method")
-    if method not in methods[task.inspection_type]:
-        raise APIError(ErrorCode.DEFICIENCY_METHOD_NOT_ALLOWED, 422)
-    photo_ids = raw.get("photo_ids", [])
-    try:
-        if not isinstance(photo_ids, list):
-            raise ValueError("photos")
-        photo_ids = {UUID(str(identity)) for identity in photo_ids}
-    except ValueError as error:
-        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422) from error
-    if state == "IMPROVED" and not photo_ids:
-        raise APIError(ErrorCode.DEFICIENCY_PHOTO_REQUIRED, 422)
     photos = db.scalars(
         select(Evidence).where(
             Evidence.id.in_(photo_ids),

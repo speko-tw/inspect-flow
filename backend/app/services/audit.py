@@ -1634,6 +1634,22 @@ register_audit_event(
 )
 
 register_audit_event(
+    "inspection_result.deficiency_registered",
+    entity_type="inspection_result",
+    kind=AuditEventKind.CREATED,
+    fields=(
+        "project_id",
+        "task_id",
+        "point_id",
+        "deficiency_id",
+        "place_note",
+        "description",
+    ),
+    nullable_fields=("place_note",),
+    project_scoped=True,
+)
+
+register_audit_event(
     "inspection_result.follow_up_registered",
     entity_type="inspection_result",
     kind=AuditEventKind.CREATED,

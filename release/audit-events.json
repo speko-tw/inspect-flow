@@ -218,6 +218,20 @@
       "conditions": []
     },
     {
+      "event_type": "inspection_result.deficiency_registered",
+      "entity_type": "inspection_result",
+      "description": "新增一處缺失並記錄位置與說明。",
+      "fields": [
+        "after.project_id",
+        "after.task_id",
+        "after.point_id",
+        "after.deficiency_id",
+        "after.place_note",
+        "after.description"
+      ],
+      "conditions": []
+    },
+    {
       "event_type": "inspection_result.follow_up_registered",
       "entity_type": "inspection_result",
       "description": "登記缺失改善，保留狀態、處置方式與照片數。",

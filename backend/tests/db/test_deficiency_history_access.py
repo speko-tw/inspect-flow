@@ -1,14 +1,18 @@
 """失效結果的改善紀錄不能繞過歷史權限（CMV-R16、A1 發現 2）。"""
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
 
 from app.db.clock import utc_now
 from app.models import (
     DeficiencyFollowUp,
+    Evidence,
     InspectionResult,
     InspectionTask,
     ProjectMember,
@@ -16,6 +20,7 @@ from app.models import (
     TaskInspectionItem,
     TaskRequirementSnapshot,
     TaskSnapshotPoint,
+    User,
 )
 from app.services.inspection_planning_open import create_sheets
 from app.services.result_deficiency_core import read_deficiencies
@@ -334,4 +339,113 @@ def test_concurrent_completion_creates_deficiency_once(
             ).all()
         )
         == 1
+    )
+
+
+def test_follow_up_concurrency_serializes_replay_and_photo_binding(
+    session, engine, operator, setup_open
+):
+    """SQLite 與 PostgreSQL 都序列化同鍵重送及同照片競用。"""
+    from app.api.errors import APIError
+    from app.services.result_deficiency_core import register_follow_up
+
+    project_id, task_id, deficiency = _deficiency(
+        session, operator, setup_open
+    )
+    result = session.get(InspectionResult, deficiency.result_id)
+    assert result is not None
+    photo = Evidence(
+        project_id=project_id,
+        task_id=task_id,
+        task_inspection_item_id=result.task_inspection_item_id,
+        result_id=result.id,
+        deficiency_id=deficiency.id,
+        snapshot_revision=1,
+        upload_key=uuid.uuid4(),
+        request_fingerprint="3" * 64,
+        is_overview=False,
+        capture_source="library",
+        uploader_snapshot={},
+        label_source={},
+        label_layer={},
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    session.add(photo)
+    session.commit()
+
+    def run_together(body, keys):
+        barrier = Barrier(2)
+
+        def register(key):
+            with Session(engine) as worker:
+                actor = worker.get(User, operator.id)
+                assert actor is not None
+                barrier.wait(timeout=10)
+                try:
+                    response, replay = register_follow_up(
+                        worker,
+                        task_id,
+                        deficiency.id,
+                        actor,
+                        body,
+                        key,
+                    )
+                    worker.commit()
+                    return ("ok", response, replay)
+                except APIError as error:
+                    worker.rollback()
+                    return ("error", error.status_code, False)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            return list(pool.map(register, keys))
+
+    improving_key = uuid.uuid4()
+    same_key = run_together(
+        {"state": "IMPROVING", "note": "DEMO concurrent"},
+        [improving_key, improving_key],
+    )
+    assert [item[0] for item in same_key] == ["ok", "ok"]
+    assert sorted(item[2] for item in same_key) == [False, True]
+    assert (
+        len(
+            session.scalars(
+                select(DeficiencyFollowUp).where(
+                    DeficiencyFollowUp.deficiency_id == deficiency.id
+                )
+            ).all()
+        )
+        == 1
+    )
+
+    distinct = run_together(
+        {"state": "IMPROVING", "note": "DEMO additional note"},
+        [uuid.uuid4(), uuid.uuid4()],
+    )
+    assert [item[0] for item in distinct] == ["ok", "ok"]
+    assert not any(item[2] for item in distinct)
+
+    different_keys = run_together(
+        {
+            "state": "IMPROVED",
+            "note": "DEMO shared photo",
+            "photo_ids": [str(photo.id)],
+        },
+        [uuid.uuid4(), uuid.uuid4()],
+    )
+    assert sorted(item[0] for item in different_keys) == ["error", "ok"]
+    rejected = next(item for item in different_keys if item[0] == "error")
+    assert rejected[1] == 422
+    session.expire_all()
+    bound = session.get(Evidence, photo.id)
+    assert bound is not None and bound.follow_up_id is not None
+    assert (
+        len(
+            session.scalars(
+                select(DeficiencyFollowUp).where(
+                    DeficiencyFollowUp.deficiency_id == deficiency.id
+                )
+            ).all()
+        )
+        == 4
     )
