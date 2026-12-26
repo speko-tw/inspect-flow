@@ -167,6 +167,19 @@ export default function SheetListPage({
     return Boolean(value) && value !== 'ALL'
   })
 
+  const nextInstruction =
+    data?.key !== queryKey
+      ? error
+        ? '按「重新載入」再試一次'
+        : '載入中，請稍候'
+      : rows.length
+        ? '點名稱'
+        : activeFilters.length
+          ? '清除篩選'
+          : canCreate
+            ? '按「＋ 開查驗單」'
+            : '請找專案經理確認'
+
   useEffect(() => {
     listMemory.delete(memoryKey)
   }, [restored, memoryKey])
@@ -413,29 +426,13 @@ export default function SheetListPage({
       card: 'title',
       render: (s) => (
         <>
-          <Link
-            to={`${base}/${s.id}`}
-            state={{ returnTo: base + '?' + params }}
-            onClick={(event) => {
-              if (
-                event.button !== 0 ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.altKey ||
-                event.shiftKey
-              )
-                return
-              if (data)
-                listMemory.set(memoryKey, {
-                  data,
-                  scrollY: window.scrollY,
-                  locationKey: location.key,
-                })
-            }}
+          <div
+            className={
+              s.name.length > 26
+                ? 'sheet-row-title sheet-long-title'
+                : 'sheet-row-title'
+            }
           >
-            {s.name}
-          </Link>
-          <div className="sheet-row-meta">
             {selectableKind(s) && (
               <label className="sheet-select-control">
                 <input
@@ -446,6 +443,31 @@ export default function SheetListPage({
                 />
               </label>
             )}
+            <Link
+              className="sheet-row-link"
+              to={`${base}/${s.id}`}
+              state={{ returnTo: base + '?' + params }}
+              onClick={(event) => {
+                if (
+                  event.button !== 0 ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.altKey ||
+                  event.shiftKey
+                )
+                  return
+                if (data)
+                  listMemory.set(memoryKey, {
+                    data,
+                    scrollY: window.scrollY,
+                    locationKey: location.key,
+                  })
+              }}
+            >
+              {s.name}
+            </Link>
+          </div>
+          <div className="sheet-row-meta">
             <small className="sheet-subline">
               {s.checklist.title}｜{locationLabel(s)}
               {s.intake?.delivery_no && (
@@ -543,7 +565,11 @@ export default function SheetListPage({
         action={
           canCreate && (
             <Link
-              className={selected.size ? 'btn' : 'btn btn-primary'}
+              className={
+                selected.size || (data?.key === queryKey && !rows.length)
+                  ? 'btn'
+                  : 'btn btn-primary'
+              }
               to={`${base}/new`}
             >
               ＋ 開查驗單
@@ -556,7 +582,7 @@ export default function SheetListPage({
       </p>
       <StatusLine
         now={stats && `共 ${stats.total} 張，${stats.by_view.PENDING} 張待填`}
-        next="點名稱"
+        next={nextInstruction}
       />
       {notice && <Notice variant="success">{notice}</Notice>}
       {error && !dialog && (
@@ -582,123 +608,140 @@ export default function SheetListPage({
         open={window.innerWidth >= 640 || undefined}
       >
         <summary>篩選（{activeFilters.length}）</summary>
-        <ChipFilter
-          label="類型"
-          value={String(listQuery(params).inspection_type ?? '')}
-          onChange={(v) => filter('inspection_type', v)}
-          options={[
-            { value: '', label: '全部類型' },
-            ...Object.entries(TYPE_LABELS).map(([value, label]) => ({
+        <div className="sheet-filter-layout">
+          <ChipFilter
+            label="狀態"
+            value={params.get('view') ?? 'ALL'}
+            onChange={(v) => filter('view', v)}
+            options={VIEWS.filter(
+              ([v]) => v !== 'DRAFT' || stats?.by_view.DRAFT != null,
+            ).map(([value, label]) => ({
               value,
               label,
-              count: stats?.by_type[value as keyof SheetStats['by_type']],
-            })),
-          ]}
-        />
-        <div className="sheet-filter-fields">
-          <label>
-            系統
-            <select
-              value={String(listQuery(params).system_name ?? '')}
-              onChange={(e) => filter('system_name', e.target.value)}
-            >
-              <option value="">全部系統</option>
-              {options.systems.map((s) => (
-                <option key={s.name}>{s.name}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            負責人
-            <select
-              value={String(listQuery(params).assignee_id ?? '')}
-              onChange={(e) => filter('assignee_id', e.target.value)}
-            >
-              <option value="">全部負責人</option>
-              <option value="NONE">未指派</option>
-              {stats?.by_assignee
-                .filter((p) => p.id)
-                .map((p) => (
-                  <option key={p.id} value={p.id ?? ''}>
-                    {p.name_zh}
-                  </option>
+              count:
+                value === 'ALL'
+                  ? stats?.total
+                  : (stats?.by_view[value] ?? undefined),
+            }))}
+          />
+          <ChipFilter
+            label="類型"
+            value={String(listQuery(params).inspection_type ?? '')}
+            onChange={(v) => filter('inspection_type', v)}
+            options={[
+              { value: '', label: '全部類型' },
+              ...Object.entries(TYPE_LABELS).map(([value, label]) => ({
+                value,
+                label,
+                count: stats?.by_type[value as keyof SheetStats['by_type']],
+              })),
+            ]}
+          />
+          <div className="sheet-filter-fields">
+            <label>
+              系統
+              <select
+                value={String(listQuery(params).system_name ?? '')}
+                onChange={(e) => filter('system_name', e.target.value)}
+              >
+                <option value="">全部系統</option>
+                {options.systems.map((s) => (
+                  <option key={s.name}>{s.name}</option>
                 ))}
-            </select>
-          </label>
-          <label>
-            批次
-            <select
-              value={String(listQuery(params).batch_id ?? '')}
-              onChange={(e) => filter('batch_id', e.target.value)}
-            >
-              <option value="">全部批次</option>
-              {options.batches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            位置
-            <select
-              value={String(listQuery(params).zone_id ?? '')}
-              onChange={(e) => filter('zone_id', e.target.value)}
-            >
-              <option value="">全部位置</option>
-              {options.zones.map((z) => (
-                <option key={z.id} value={z.id}>
-                  {z.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            報告
-            <select
-              value={params.get('in_report') ?? ''}
-              onChange={(e) => filter('in_report', e.target.value)}
-            >
-              <option value="">不限</option>
-              <option value="NONE">尚未收錄</option>
-              <option value="ANY">已收進報告</option>
-            </select>
-          </label>
+              </select>
+            </label>
+            <label>
+              負責人
+              <select
+                value={String(listQuery(params).assignee_id ?? '')}
+                onChange={(e) => filter('assignee_id', e.target.value)}
+              >
+                <option value="">全部負責人</option>
+                <option value="NONE">未指派</option>
+                {stats?.by_assignee
+                  .filter((p) => p.id)
+                  .map((p) => (
+                    <option key={p.id} value={p.id ?? ''}>
+                      {p.name_zh}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="sheet-search">
+              搜尋
+              <input
+                type="search"
+                value={params.get('q') ?? ''}
+                placeholder="分項名稱、檢查表、位置、送貨單號"
+                onChange={(e) => filter('q', e.target.value)}
+              />
+            </label>
+            <label className="sheet-check">
+              <input
+                type="checkbox"
+                checked={params.get('dispatched_by_me') === 'true'}
+                onChange={(e) =>
+                  filter('dispatched_by_me', e.target.checked ? 'true' : '')
+                }
+              />
+              只看我派的
+            </label>
+          </div>
+          <details className="sheet-more-filters">
+            <summary>
+              更多篩選
+              {activeFilters.some(([key]) =>
+                ['batch_id', 'zone_id', 'in_report'].includes(key),
+              ) &&
+                `（${
+                  activeFilters.filter(([key]) =>
+                    ['batch_id', 'zone_id', 'in_report'].includes(key),
+                  ).length
+                }）`}
+            </summary>
+            <div className="sheet-extra-fields">
+              <label>
+                批次
+                <select
+                  value={String(listQuery(params).batch_id ?? '')}
+                  onChange={(e) => filter('batch_id', e.target.value)}
+                >
+                  <option value="">全部批次</option>
+                  {options.batches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                位置
+                <select
+                  value={String(listQuery(params).zone_id ?? '')}
+                  onChange={(e) => filter('zone_id', e.target.value)}
+                >
+                  <option value="">全部位置</option>
+                  {options.zones.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                報告
+                <select
+                  value={params.get('in_report') ?? ''}
+                  onChange={(e) => filter('in_report', e.target.value)}
+                >
+                  <option value="">不限</option>
+                  <option value="NONE">尚未收錄</option>
+                  <option value="ANY">已收進報告</option>
+                </select>
+              </label>
+            </div>
+          </details>
         </div>
-        <ChipFilter
-          label="狀態"
-          value={params.get('view') ?? 'ALL'}
-          onChange={(v) => filter('view', v)}
-          options={VIEWS.filter(
-            ([v]) => v !== 'DRAFT' || stats?.by_view.DRAFT != null,
-          ).map(([value, label]) => ({
-            value,
-            label,
-            count:
-              value === 'ALL'
-                ? stats?.total
-                : (stats?.by_view[value] ?? undefined),
-          }))}
-        />
-        <label className="sheet-search">
-          搜尋
-          <input
-            type="search"
-            value={params.get('q') ?? ''}
-            placeholder="分項名稱、檢查表、位置、送貨單號"
-            onChange={(e) => filter('q', e.target.value)}
-          />
-        </label>
-        <label className="sheet-check">
-          <input
-            type="checkbox"
-            checked={params.get('dispatched_by_me') === 'true'}
-            onChange={(e) =>
-              filter('dispatched_by_me', e.target.checked ? 'true' : '')
-            }
-          />
-          只看我派的
-        </label>
       </details>
       {activeFilters.length > 0 && (
         <div className="sheet-condition-row" aria-label="已套用條件">
@@ -732,42 +775,45 @@ export default function SheetListPage({
           }
         />
       )}
-      {[...new Set(rows.map((s) => s.system.name))].map((system) => {
-        const count = stats?.by_system.find((s) => s.name === system)
-        return (
-          <section className="sheet-system" key={system}>
-            <h2>
-              {system}{' '}
-              <small>
-                {count
-                  ? `${count.done}/${count.total} 完成`
-                  : '張數暫時無法取得'}
-              </small>
-            </h2>
-            {!!count?.draft && <p>另有 {count.draft} 張草稿，還沒派出</p>}
-            <DataTable
-              label={`${system}查驗單`}
-              columns={columns}
-              rows={rows.filter((s) => s.system.name === system)}
-              rowKey={(s) => s.id}
-            />
-          </section>
-        )
-      })}
+      <div className="sheet-results">
+        {rows.some((s) => selectableKind(s)) && (
+          <p className="sheet-selection-help">
+            可以勾選多張一起處理：草稿一起派出（
+            {rows.filter((s) => selectableKind(s) === 'dispatch').length}
+            張可勾）；已完成、還沒收進報告的一起做成報告（
+            {rows.filter((s) => selectableKind(s) === 'report').length}
+            張可勾）。
+          </p>
+        )}
+        {[...new Set(rows.map((s) => s.system.name))].map((system) => {
+          const count = stats?.by_system.find((s) => s.name === system)
+          return (
+            <section className="sheet-system" key={system}>
+              <h2>
+                {system}{' '}
+                <small>
+                  {count
+                    ? `${count.done}/${count.total} 完成`
+                    : '張數暫時無法取得'}
+                </small>
+                {!!count?.draft && (
+                  <small>另有 {count.draft} 張草稿，還沒派出</small>
+                )}
+              </h2>
+              <DataTable
+                label={`${system}查驗單`}
+                columns={columns}
+                rows={rows.filter((s) => s.system.name === system)}
+                rowKey={(s) => s.id}
+              />
+            </section>
+          )
+        })}
+      </div>
       {data?.cursor && (
         <Button loading={busy} onClick={() => void loadMore()}>
           載入更多
         </Button>
-      )}
-      {rows.some((s) => selectableKind(s)) && (
-        <p className="sheet-selection-help">
-          可以勾選多張一起處理：草稿一起派出；已完成、還沒收進報告的一起做成報告。
-          目前載入的清單有{' '}
-          {rows.filter((s) => selectableKind(s) === 'dispatch').length}
-          張草稿可勾、
-          {rows.filter((s) => selectableKind(s) === 'report').length}
-          張可做成報告。
-        </p>
       )}
       {rows.some((s) => selectableKind(s)) && (
         <RowActions>
@@ -848,7 +894,7 @@ export default function SheetListPage({
         <summary>已作廢（{stats?.voided_count ?? 0}）</summary>
         {voidOpen && (
           <>
-            {busy && <p role="status">載入中…</p>}
+            {busy && <EmptyState kind="loading" subject="已作廢查驗單" />}
             {voidLoaded && !voided.length && <p>沒有已作廢的查驗單。</p>}
             {voidLoaded && voided.length > 0 && (
               <DataTable

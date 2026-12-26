@@ -59,6 +59,37 @@ async function show(
 }
 
 describe('內業單頁的動作契約', () => {
+  it('基本資料先於狀態句，空值合併列出且分頁帶正確數量', async () => {
+    const app = await show('PENDING')
+    const detail = document.querySelector('.sheet-detail')!
+    const info = detail.querySelector('.sheet-info')!
+    expect(info.querySelector('.sheet-info-grid')).not.toHaveTextContent(
+      '未填',
+    )
+    expect(info.querySelector('.sheet-missing')).toHaveTextContent('未填：')
+    expect(
+      info.compareDocumentPosition(screen.getByText('這是').closest('dl')!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    const sheet = await import('../../../sheets').then((m) =>
+      m.sheetsApi.get(app.sheet.id),
+    )
+    expect(
+      screen.getByRole('tab', {
+        name: `檢查項目（${sheet.progress.point_count}）`,
+      }),
+    ).toBeVisible()
+    expect(
+      screen.getByRole('tab', {
+        name: `缺失與處置（${sheet.deficiency.total}）`,
+      }),
+    ).toBeVisible()
+    expect(screen.getByRole('tab', { name: '照片' })).toBeVisible()
+    expect(detail.querySelector('.page-header-action')).toHaveTextContent(
+      sheet.system.name,
+    )
+  })
+
   it('唯讀動作集合不顯示任何寫入按鈕，提供找人指引', async () => {
     await show('PENDING', 'viewer')
     for (const name of [

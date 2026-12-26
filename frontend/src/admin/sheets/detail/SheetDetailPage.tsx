@@ -361,20 +361,101 @@ export default function SheetDetailPage({
     </Link>
   ) : null
 
+  const infoFields = [
+    ['檢查表', sheet.checklist.title],
+    ['位置', sheet.zone?.name],
+    ['位置補充', sheet.location_text],
+    ['系統', sheet.system.name],
+    [
+      '時機',
+      sheet.phase === 'BEFORE'
+        ? '施工前'
+        : sheet.phase === 'DURING'
+          ? '施工中'
+          : sheet.phase === 'AFTER'
+            ? '施工後'
+            : null,
+    ],
+    ['批次', sheet.batch?.name],
+    ['預定完成日', sheet.due_date],
+    ['派給', sheet.assignee?.name_zh],
+    ['開始填寫', sheet.started_by_user?.name_zh],
+    ['完成查驗', sheet.completed_by_user?.name_zh],
+    ['檢查人員', sheet.actual_inspector],
+    ['檢查日期', sheet.inspection_date],
+    ...(sheet.intake
+      ? [
+          ['進場日', sheet.intake.arrival_date],
+          ['送貨單號', sheet.intake.delivery_no],
+          ['存放位置', sheet.intake.storage_location],
+          [
+            '進貨數量',
+            [sheet.intake.received_qty, sheet.intake.received_qty_unit]
+              .filter(Boolean)
+              .join(' '),
+          ],
+        ]
+      : []),
+    ...(sheet.test
+      ? [
+          ['介質', sheet.test.medium],
+          ['測試壓力', sheet.test.test_pressure],
+        ]
+      : []),
+  ]
+
   return (
-    <article className="sheets-page sheet-detail">
+    <article
+      className={
+        sheet.name.length > 26
+          ? 'sheets-page sheet-detail sheet-long-name'
+          : 'sheets-page sheet-detail'
+      }
+    >
       <Link to={back} state={{ restoreSheetList: true }} className="back-link">
         返回查驗單清單
       </Link>
-      <PageHeader title={sheet.name} />
-      <BadgeRow>
-        <Badge variant={sheetStatusVariant(sheet)}>
-          {sheetStatusLabel(sheet)}
-        </Badge>
-        {sheet.overdue.is_overdue && (
-          <Badge variant="danger">逾期 {sheet.overdue.days} 天</Badge>
+      <PageHeader
+        title={sheet.name}
+        action={
+          <BadgeRow>
+            <Badge variant={sheetStatusVariant(sheet)}>
+              {sheetStatusLabel(sheet)}
+            </Badge>
+            {sheet.overdue.is_overdue && (
+              <Badge variant="danger">逾期 {sheet.overdue.days} 天</Badge>
+            )}
+            <Badge>{TYPE_LABELS[sheet.inspection_type]}</Badge>
+            <Badge>{sheet.system.name}</Badge>
+          </BadgeRow>
+        }
+      />
+      <details
+        className="sheet-info"
+        open={window.innerWidth >= 640 || undefined}
+      >
+        <summary>詳細資料</summary>
+        <div className="sheet-info-grid">
+          {infoFields
+            .filter(([, value]) => value)
+            .map(([label, value]) => (
+              <InfoRow
+                key={label}
+                label={label}
+                value={keepTogether(value || '')}
+              />
+            ))}
+        </div>
+        {infoFields.some(([, value]) => !value) && (
+          <p className="sheet-missing">
+            未填：
+            {infoFields
+              .filter(([, value]) => !value)
+              .map(([label]) => label)
+              .join('、')}
+          </p>
         )}
-      </BadgeRow>
+      </details>
       <StatusSentences
         is={`${TYPE_LABELS[sheet.inspection_type]}查驗單`}
         now={`已填齊 ${sheet.progress.complete_count}/${
@@ -389,8 +470,8 @@ export default function SheetDetailPage({
           <Button onClick={() => setReload((n) => n + 1)}>重新載入</Button>
         </Notice>
       )}
-      <div className="sheet-desktop-primary">{primary}</div>
       <RowActions>
+        <span className="sheet-desktop-primary">{primary}</span>
         {can('assign') && (
           <Button onClick={() => void openAction('assign')}>改派</Button>
         )}
@@ -415,71 +496,16 @@ export default function SheetDetailPage({
           </Link>
         ))}
       </RowActions>
-      <details
-        className="sheet-info"
-        open={window.innerWidth >= 640 || undefined}
-      >
-        <summary>詳細資料</summary>
-        <div className="sheet-info-grid">
-          {[
-            ['檢查表', sheet.checklist.title],
-            ['位置', sheet.zone?.name],
-            ['位置補充', sheet.location_text],
-            ['系統', sheet.system.name],
-            [
-              '時機',
-              sheet.phase === 'BEFORE'
-                ? '施工前'
-                : sheet.phase === 'DURING'
-                  ? '施工中'
-                  : sheet.phase === 'AFTER'
-                    ? '施工後'
-                    : '未填',
-            ],
-            ['批次', sheet.batch?.name],
-            ['預定完成日', sheet.due_date],
-            ['派給', sheet.assignee?.name_zh],
-            ['開始填寫', sheet.started_by_user?.name_zh],
-            ['完成查驗', sheet.completed_by_user?.name_zh],
-            ['檢查人員', sheet.actual_inspector],
-            ['檢查日期', sheet.inspection_date],
-            ...(sheet.intake
-              ? [
-                  ['進場日', sheet.intake.arrival_date],
-                  ['送貨單號', sheet.intake.delivery_no],
-                  ['存放位置', sheet.intake.storage_location],
-                  [
-                    '進貨數量',
-                    [sheet.intake.received_qty, sheet.intake.received_qty_unit]
-                      .filter(Boolean)
-                      .join(' '),
-                  ],
-                ]
-              : []),
-            ...(sheet.test
-              ? [
-                  ['介質', sheet.test.medium],
-                  ['測試壓力', sheet.test.test_pressure],
-                ]
-              : []),
-          ].map(([label, value]) => (
-            <InfoRow
-              key={label}
-              className={
-                label === '位置補充' ||
-                label === '檢查表' ||
-                (label === '位置' && Boolean(value && value.length > 24))
-                  ? 'sheet-info-wide'
-                  : undefined
-              }
-              label={label}
-              value={keepTogether(value || '未填')}
-            />
-          ))}
-        </div>
-      </details>
       <PageTabs
-        tabs={TABS}
+        tabs={TABS.map((item) => ({
+          ...item,
+          label:
+            item.id === ''
+              ? `${item.label}（${sheet.progress.point_count}）`
+              : item.id === 'deficiencies'
+                ? `${item.label}（${sheet.deficiency.total}）`
+                : item.label,
+        }))}
         value={tab}
         label="查驗單內容"
         onChange={(id) =>

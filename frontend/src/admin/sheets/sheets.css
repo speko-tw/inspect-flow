@@ -1,4 +1,4 @@
-/* T23 延續工程作業台的品牌色與元件；層次靠區段與間距。 */
+/* T23 沿用工程作業台的色彩與元件，優先讓首屏看見查驗單。 */
 .sheets-page {
   min-width: 0;
   max-width: 100%;
@@ -13,55 +13,68 @@
 .sheets-page h3 {
   font-size: 1rem;
 }
+.sheets-page > .page-header {
+  margin-bottom: 8px;
+}
 .sheet-intro,
 .sheet-subline,
-.sheet-system h2 small {
+.sheet-system h2 small,
+.sheet-missing {
   color: var(--text-muted);
   font-size: 0.875rem;
 }
+.sheet-intro {
+  margin: 4px 0;
+}
 .sheet-subline {
   display: block;
-  margin-top: 6px;
   overflow-wrap: anywhere;
 }
-.sheet-filters,
-.sheet-info,
-.sheet-voided {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  padding: 12px 16px;
-  margin: 16px 0;
+.sheet-filters {
+  margin: 8px 0;
 }
-.sheet-filters summary,
-.sheet-info summary,
-.sheet-voided summary {
+.sheet-filter-layout > [role='group'] {
+  margin-bottom: 8px;
+}
+.sheet-filters > summary,
+.sheet-info > summary,
+.sheet-more-filters > summary,
+.sheet-voided > summary {
   min-height: 44px;
   align-content: center;
   cursor: pointer;
   font-weight: 600;
 }
+.sheet-filters > summary,
+.sheet-more-filters > summary {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding-inline: 12px;
+  width: fit-content;
+}
 .sheet-filter-fields,
-.sheet-info-grid,
+.sheet-extra-fields,
 .sheet-form-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  margin: 16px 0;
+  gap: 12px;
+  margin: 8px 0;
 }
-.sheet-info-grid > .sheet-info-wide {
-  grid-column: 1 / -1;
-}
-.sheet-info-grid {
-  row-gap: 4px;
-}
-.sheet-info-grid > dl {
-  margin: 0;
+.sheet-filter-fields {
+  grid-template-columns:
+    minmax(0, 1fr) minmax(0, 1fr)
+    minmax(0, 2fr) auto;
+  align-items: center;
 }
 .sheets-page label {
   display: grid;
   gap: 8px;
   min-width: 0;
+}
+.sheet-filter-fields > label,
+.sheet-extra-fields > label {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
 }
 .sheets-page select,
 .sheets-page input,
@@ -79,30 +92,87 @@
   flex-shrink: 0;
   width: 22px;
   height: 22px;
-  margin: 0 10px 0 0;
+  margin: 0;
   vertical-align: middle;
 }
-.sheet-search {
-  margin: 12px 0;
+.sheet-condition-row,
+.sheet-row-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .sheet-condition-row {
-  display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 12px 0;
+  margin: 8px 0;
 }
 .sheet-system {
-  margin: 20px 0;
+  margin: 16px 0;
 }
 .sheet-system h2 {
+  overflow-wrap: anywhere;
   display: flex;
   gap: 12px;
   align-items: baseline;
   flex-wrap: wrap;
+  margin: 8px 0;
 }
 .sheet-system h2 small {
-  white-space: nowrap;
   font-weight: 400;
+}
+.sheet-row-link {
+  font-weight: 700;
+}
+.sheet-row-meta {
+  margin-top: 4px;
+}
+.sheets-page .sheet-select-control {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  flex: none;
+}
+.sheet-selection-help {
+  margin: 8px 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+  font-size: 0.875rem;
+}
+.sheet-info,
+.sheet-voided {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  padding: 8px 16px;
+  margin: 12px 0;
+}
+.sheet-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 24px;
+  margin: 4px 0;
+}
+.sheet-info-grid > dl {
+  margin: 0;
+}
+.sheet-missing {
+  margin: 8px 0 4px;
+  overflow-wrap: anywhere;
+}
+.sheet-detail > .back-link {
+  display: block;
+  margin-bottom: 12px;
+}
+.sheet-detail > .data-table-actions {
+  align-items: stretch;
+}
+.sheet-detail > .data-table-actions > a:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+}
+.sheet-desktop-primary {
+  display: contents;
 }
 .sheet-point {
   padding: 16px 0;
@@ -116,48 +186,9 @@
 .sheet-events time {
   white-space: nowrap;
 }
-.sheet-mobile-primary {
+.sheet-mobile-primary,
+.sheet-mobile-create {
   display: none;
-}
-.sheet-desktop-primary {
-  margin: 16px 0;
-}
-@media (min-width: 40rem) {
-  .sheet-filters > summary,
-  .sheet-info > summary {
-    display: none;
-  }
-}
-@media (max-width: 39.999rem) {
-  .sheet-filter-fields,
-  .sheet-info-grid,
-  .sheet-form-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-  .sheet-filter-fields label {
-    grid-template-columns: 5em minmax(0, 1fr);
-    align-items: center;
-  }
-  .sheet-intro {
-    display: none;
-  }
-  .sheet-filters {
-    padding: 4px 12px;
-    margin: 8px 0;
-  }
-  .sheet-system {
-    margin-top: 12px;
-  }
-  .sheet-system h2 {
-    margin: 8px 0;
-  }
-  .sheet-mobile-primary {
-    display: block;
-  }
-  .sheet-desktop-primary {
-    display: none;
-  }
 }
 .sheet-sentence {
   display: block;
@@ -170,60 +201,185 @@
   padding-inline: 8px;
   font-size: 0.875rem;
 }
-@media (max-width: 39.999rem) {
-  .sheets-page > .page-header {
+.sheet-guidance {
+  margin-block: 8px;
+  line-height: 1.6;
+}
+.sheet-quantity-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 16px;
+}
+@media (min-width: 40rem) {
+  .sheet-filter-layout {
+    display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: 'title action';
+    column-gap: 12px;
+  }
+  .sheet-filter-layout > [role='group'] {
+    grid-column: 1 / -1;
+  }
+  .sheet-more-filters {
+    margin-block: 8px;
+  }
+  .sheet-more-filters[open] {
+    grid-column: 1 / -1;
+  }
+  .sheet-system th[data-card-area='title'] {
+    padding-left: 64px;
+  }
+  .sheet-system td[data-card-area='title'] .data-table-value {
+    position: relative;
+  }
+  .sheet-system .sheet-row-title,
+  .sheet-system .sheet-row-meta {
+    padding-left: 48px;
+  }
+  .sheet-system .sheet-select-control {
+    position: absolute;
+    left: 0;
+    top: 0;
+  }
+  .sheet-filters > summary,
+  .sheet-info > summary {
+    display: none;
+  }
+  .sheets-page .sheet-mobile-tag {
+    display: none;
+  }
+  .sheet-system .data-table td {
+    padding-block: 8px;
+  }
+}
+@media (max-width: 39.999rem) {
+  .sheet-filter-fields,
+  .sheet-extra-fields,
+  .sheet-info-grid,
+  .sheet-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .sheet-filter-fields > label,
+  .sheet-extra-fields > label {
+    grid-template-columns: 4em minmax(0, 1fr);
+  }
+  .sheet-list {
+    position: relative;
+  }
+  .sheets-page > .page-header {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'title' 'action';
     gap: 8px;
-    margin-bottom: 8px;
+    margin-bottom: 4px;
   }
   .sheets-page > .page-header h1 {
     font-size: 1.25rem;
   }
-  .sheets-page .page-header-action > a {
-    min-width: 0;
-    padding-inline: 12px;
-  }
-  .sheet-system .data-table-value > a {
-    font-size: 0.875rem;
-  }
-}
-.sheet-mobile-create {
-  display: none;
-}
-@media (max-width: 39.999rem) {
-  .sheet-mobile-create {
-    display: block;
-  }
-  .sheets-page > .page-header .page-header-action {
-    display: none;
-  }
-}
-/* 手機把篩選入口放在標題右邊，主要開單動作交給底部。 */
-@media (max-width: 39.999rem) {
-  .sheet-list {
-    position: relative;
-  }
   .sheet-list > .page-header {
     min-height: 44px;
     padding-right: 116px;
-    margin-bottom: 4px;
   }
-  .sheet-list .sheet-filters:not([open]) {
+  .sheet-list > .page-header .page-header-action {
+    display: none;
+  }
+  .sheet-detail > .page-header .page-header-action {
+    display: block;
+  }
+  .sheet-filters:not([open]) {
     position: absolute;
     top: 0;
     right: 0;
     margin: 0;
-    padding: 0 12px;
+  }
+  .sheet-filters[open] {
+    margin: 8px 0;
+  }
+  .sheet-intro {
+    line-height: 1.4;
   }
   .sheet-list > p {
     font-size: 0.875rem;
     gap: 4px 8px;
   }
-  .sheet-system > p {
-    margin: 4px 0;
+  .sheet-system {
+    margin-top: 0;
+  }
+  .sheet-system h2 {
+    gap: 4px 12px;
+    margin-block: 0 8px;
+  }
+  .sheet-system h2 small {
     font-size: 0.8125rem;
-    line-height: 1.5;
+  }
+  /* 名稱連結延伸到整卡；勾選與列內按鈕保有獨立點擊範圍。 */
+  .sheet-system tbody tr {
+    position: relative;
+  }
+  .sheet-row-link {
+    color: inherit;
+    text-decoration: none;
+  }
+  .sheet-row-link::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .sheet-system .sheet-select-control,
+  .sheet-system .data-table-actions {
+    position: relative;
+    z-index: 1;
+  }
+  /* 44px 勾選區已含兩側內距，名稱不再額外縮窄。 */
+  .sheet-system .sheet-row-title {
+    gap: 0;
+  }
+  .sheet-system .sheet-row-title > a {
+    font-size: 0.875rem;
+  }
+  /* 長名稱保留全文，縮緊字級以維持勾選區與文字互不覆蓋。 */
+  .sheet-system .sheet-long-title > a,
+  .sheet-long-title + .sheet-row-meta .sheet-subline {
+    font-size: 0.8125rem;
+  }
+  .sheet-detail.sheet-long-name > .page-header h1 {
+    font-size: clamp(1rem, 4.4vw, 1.03125rem);
+  }
+  .sheet-detail.sheet-long-name h2 {
+    font-size: 1rem;
+  }
+  .sheet-system
+    .data-table[data-card-layout]
+    tr:not(.data-table-detail):not(.data-table-group) {
+    gap: 6px 8px;
+    padding: 8px;
+  }
+  .sheet-system
+    .data-table[data-card-layout]
+    td[data-card-area='action']
+    .data-table-value {
+    font-size: 0.875rem;
+  }
+  .sheet-results {
+    display: flex;
+    flex-direction: column;
+  }
+  .sheet-results > .sheet-selection-help {
+    order: 1;
+  }
+  .sheet-selection-help {
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+  .sheet-mobile-primary,
+  .sheet-mobile-create {
+    display: block;
+  }
+  .sheet-desktop-primary {
+    display: none;
+  }
+  .sheet-list > .empty-state > .btn-primary {
+    display: none;
   }
   .sheet-detail > .data-table-actions {
     display: flex;
@@ -237,59 +393,6 @@
   .sheet-detail > .data-table-actions > a:not(.btn) {
     white-space: normal;
     overflow-wrap: anywhere;
-  }
-}
-@media (max-width: 39.999rem) {
-  .sheet-system {
-    margin-top: 8px;
-  }
-  .sheet-system h2 {
-    margin-bottom: 0;
-  }
-  .sheet-system > p {
-    margin: 0;
-    line-height: 1.4;
-  }
-}
-
-.sheet-guidance {
-  margin-block: 8px;
-  line-height: 1.6;
-}
-/* 文字與選取控制項分區，長名稱不會跨進勾選框的點擊範圍。 */
-.sheet-row-meta {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin-top: 6px;
-}
-.sheet-row-meta .sheet-subline {
-  flex: 1;
-  min-width: 0;
-  margin-top: 0;
-}
-.sheet-selection-help {
-  margin: 16px 0 8px;
-  color: var(--text-muted);
-  line-height: 1.6;
-}
-.sheet-quantity-row {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 16px;
-}
-@media (max-width: 39.999rem) {
-  .sheet-list > .empty-state > .btn-primary {
-    display: none;
-  }
-  .sheet-list .sheet-intro {
-    display: block;
-    margin: 4px 0;
-    line-height: 1.4;
-  }
-  .sheet-detail > .page-header h1 {
-    font-size: 1.125rem;
   }
   .sheet-detail > section > h2 {
     font-size: 1rem;
@@ -315,21 +418,5 @@
   }
   .sheet-list > .bottom-bar[data-actions='2'] {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  }
-}
-.sheets-page .sheet-select-control {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  min-width: 44px;
-  flex: none;
-}
-.sheets-page .sheet-select-control input {
-  margin: 0;
-}
-@media (min-width: 40rem) {
-  .sheets-page .sheet-mobile-tag {
-    display: none;
   }
 }

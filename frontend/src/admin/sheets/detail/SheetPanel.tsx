@@ -132,6 +132,7 @@ export default function SheetPanel({
     ) : (
       <EmptyState kind="loading" subject="紀錄" />
     )
+  // T33 共用照片／單項更正分頁合併後，在此接入；不另建編修流程。
   if (tab === 'photos') {
     const total = sheet.points.reduce((n, p) => n + p.photo_count, 0)
     return (
@@ -154,6 +155,7 @@ export default function SheetPanel({
       </>
     )
   }
+  // T34 共用處置分頁合併後，在此接入並沿用單張查驗單的權限。
   if (tab === 'deficiencies')
     return deficiencies ? (
       <>
