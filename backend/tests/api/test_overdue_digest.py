@@ -513,7 +513,7 @@ def test_sends_one_message_with_only_names_days_and_login_links(
     plain, rich = parsed.get_body(("plain",)), parsed.get_body(("html",))
     assert plain is not None and rich is not None
     text, html = plain.get_content(), rich.get_content()
-    link = f"{BASE}/projects/{world.project.id}/planning/{plan.id}"
+    link = f"{BASE}/projects/{world.project.id}/sheets/planning/{plan.id}"
     assert "逾期 1 天" in text and link in text and "需登入" in text
     assert '<b>危險</b> & "計畫" 第二行' in text
     assert "&lt;b&gt;危險&lt;/b&gt;" in html and "<b>危險" not in html

@@ -129,7 +129,7 @@ function DeactivationWarning({
       <ul>
         {projects.map((project) => (
           <li key={project.id}>
-            <Link to={`/projects/${project.id}/planning`}>
+            <Link to={`/projects/${project.id}/sheets/planning`}>
               {project.project_code}／{project.name}
             </Link>
           </li>
@@ -152,7 +152,7 @@ function DeactivationReassignmentLinks({
       <ul>
         {projects.map((project) => (
           <li key={project.id}>
-            <Link to={`/projects/${project.id}/planning`}>
+            <Link to={`/projects/${project.id}/sheets/planning`}>
               查核計畫：{project.project_code}／{project.name}
             </Link>
           </li>
@@ -1810,7 +1810,7 @@ export default function UsersPage({
                                 (project) => (
                                   <li key={project.id}>
                                     <Link
-                                      to={`/projects/${project.id}/planning`}
+                                      to={`/projects/${project.id}/sheets/planning`}
                                     >
                                       {project.project_code}／{project.name}
                                     </Link>

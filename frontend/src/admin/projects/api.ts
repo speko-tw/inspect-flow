@@ -1,6 +1,7 @@
 import type { ProjectLifecycleState } from '../../projects/lifecycle'
 // 專案與專案成員管理 API（DOM-R40～DOM-R44、專案管理 API 介面段）。
 
+import { notifyProjectMembershipChanged } from '../../projects/membershipEvents'
 import { listAllPages, request, type Page } from '../api'
 import { CANDIDATE_PAGE_SIZE } from './candidatePageSize'
 export { listMyProjects } from '../../projects/myProjects'
@@ -196,6 +197,14 @@ export async function searchManagerCandidates(
   return { items: page.items, hasMore: Boolean(page.next_cursor) }
 }
 
+/** 成員變動成功後通知頁首重讀角色（SHT-R90）；原樣回傳結果。 */
+function membershipChanged(projectId: string) {
+  return <T>(result: T): T => {
+    notifyProjectMembershipChanged(projectId)
+    return result
+  }
+}
+
 /** 四個固定角色（依層級由低到高）。 */
 export function listAssignableRoles(projectId: string): Promise<Role[]> {
   return listAllPages(`/projects/${projectId}/assignable-roles`)
@@ -206,10 +215,10 @@ export function addProjectMember(
   userId: string,
   roleId: string,
 ): Promise<ProjectMember> {
-  return request(`/projects/${projectId}/members`, {
+  return request<ProjectMember>(`/projects/${projectId}/members`, {
     method: 'POST',
     body: JSON.stringify({ user_id: userId, role_id: roleId }),
-  })
+  }).then(membershipChanged(projectId))
 }
 
 export function setProjectMemberRole(
@@ -218,11 +227,14 @@ export function setProjectMemberRole(
   roleId: string,
   reason?: string,
 ): Promise<ProjectMember> {
-  return request(`/projects/${projectId}/members/${userId}/roles`, {
-    method: 'PUT',
-    // 降級專案經理只有系統管理員能做，且必須附原因（DOM-R70、裁定 2）。
-    body: JSON.stringify({ role_id: roleId, ...(reason ? { reason } : {}) }),
-  })
+  return request<ProjectMember>(
+    `/projects/${projectId}/members/${userId}/roles`,
+    {
+      method: 'PUT',
+      // 降級專案經理只有系統管理員能做，且必須附原因（DOM-R70、裁定 2）。
+      body: JSON.stringify({ role_id: roleId, ...(reason ? { reason } : {}) }),
+    },
+  ).then(membershipChanged(projectId))
 }
 
 /** ADM-R13：以一個原子請求替換多位成員的固定角色。 */
@@ -230,10 +242,13 @@ export function setProjectMemberRolesBatch(
   projectId: string,
   items: BatchProjectMemberRolesItem[],
 ): Promise<{ items: ProjectMember[] }> {
-  return request(`/projects/${projectId}/members:batch-roles`, {
-    method: 'POST',
-    body: JSON.stringify({ items }),
-  })
+  return request<{ items: ProjectMember[] }>(
+    `/projects/${projectId}/members:batch-roles`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    },
+  ).then(membershipChanged(projectId))
 }
 
 /** DOM-R67：同一交易把專案經理責任轉給另一位現有成員。 */
@@ -247,16 +262,19 @@ export function transferProjectManager(
     reason?: string
   } = {},
 ): Promise<{ items: ProjectMember[] }> {
-  return request(`/projects/${projectId}/manager-transfer`, {
-    method: 'POST',
-    body: JSON.stringify({
-      to_user_id: toUserId,
-      ...(options.fromUserId ? { from_user_id: options.fromUserId } : {}),
-      previous_manager_role: options.previousManagerRole ?? 'engineer',
-      leave_project: options.leaveProject ?? false,
-      ...(options.reason ? { reason: options.reason } : {}),
-    }),
-  })
+  return request<{ items: ProjectMember[] }>(
+    `/projects/${projectId}/manager-transfer`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        to_user_id: toUserId,
+        ...(options.fromUserId ? { from_user_id: options.fromUserId } : {}),
+        previous_manager_role: options.previousManagerRole ?? 'engineer',
+        leave_project: options.leaveProject ?? false,
+        ...(options.reason ? { reason: options.reason } : {}),
+      }),
+    },
+  ).then(membershipChanged(projectId))
 }
 
 /** 移出成員；移出專案經理只有系統管理員能做，須附原因（裁定 2）。 */
@@ -266,9 +284,9 @@ export function removeProjectMember(
   reason?: string,
 ): Promise<void> {
   const query = reason ? `?${new URLSearchParams({ reason })}` : ''
-  return request(`/projects/${projectId}/members/${userId}${query}`, {
+  return request<void>(`/projects/${projectId}/members/${userId}${query}`, {
     method: 'DELETE',
-  })
+  }).then(membershipChanged(projectId))
 }
 
 export function personLabel(person: {

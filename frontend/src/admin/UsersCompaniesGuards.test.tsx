@@ -2474,7 +2474,7 @@ it('詳情停用確認也顯示最後管理者專案警告，四項後果各自�
   expect(await within(box).findByText(/停用後下列專案/)).toBeVisible()
   expect(
     within(box).getByRole('link', { name: 'P-1／待接手專案' }),
-  ).toHaveAttribute('href', '/projects/project-1/planning')
+  ).toHaveAttribute('href', '/projects/project-1/sheets/planning')
   const consequences = within(box)
     .getByText(/他會立刻被登出/)
     .closest('ul')!
@@ -2518,7 +2518,7 @@ it.each(['詳情', '批次'])(
       await within(box).findByRole('link', {
         name: '查核計畫：P-1／示範工地',
       }),
-    ).toHaveAttribute('href', '/projects/project-1/planning')
+    ).toHaveAttribute('href', '/projects/project-1/sheets/planning')
     expect(box).not.toHaveTextContent('將沒有啟用中的管理成員')
     fireEvent.click(within(box).getByRole('button', { name: '取消' }))
     expect(backend.calls.filter((call) => call.method !== 'GET')).toEqual([])

@@ -261,7 +261,7 @@ try {
   await page
     .getByRole('link', { name: '示範廠擴建機電工程', exact: true })
     .click()
-  await page.getByRole('link', { name: '查核項目', exact: true }).click()
+  await page.getByRole('link', { name: '檢查表', exact: true }).click()
   await page.getByRole('link', { name: '從範本新增查核項目' }).click()
   await page.getByRole('heading', { name: '套用範本到專案' }).waitFor()
   const sourceItem = page.locator('.tpl-project-items li').filter({
@@ -295,7 +295,7 @@ try {
     state: 'detached',
   })
   assert.equal(
-    await page.getByRole('link', { name: '範本', exact: true }).count(),
+    await page.getByRole('link', { name: '檢查表範本', exact: true }).count(),
     0,
   )
   // 專案查閱人員沒有「範本」導覽，但直接開網址可唯讀查看範本庫：
@@ -313,7 +313,7 @@ try {
   })
   await homeProject.getByRole('link', { name: '開啟專案' }).waitFor()
   await page.goto(
-    `${base}/projects/${result.projects.B}/inspection-items/templates`,
+    `${base}/projects/${result.projects.B}/checklists/library`,
   )
   await page.getByRole('heading', { name: '套用範本到專案' }).waitFor()
   // 專案查閱人員只能唯讀瀏覽：先選到系統，再確認沒有套用入口並說明原因。
@@ -346,6 +346,7 @@ try {
   // IP-AC23～26：真 API 保留草稿，UI 停用、過濾與恢復，兩種外觀留證。
   await signIn('admin', 'DemoAdmin2026')
   const itemBase = `/projects/${result.projects.B}/inspection-items`
+  const uiItemBase = `/projects/${result.projects.B}/checklists`
   const activationItems = await api(itemBase)
   assert.equal(activationItems.status, 200)
   const activationItem = activationItems.data.items.find(
@@ -397,7 +398,7 @@ try {
     assert.equal(draft.status, 201, JSON.stringify(draft.data))
     const taskPath = `/inspection-tasks/${draft.data.id}`
     const beforeActivation = await api(taskPath)
-    await page.goto(`${base}${itemBase}`)
+    await page.goto(`${base}${uiItemBase}`)
     await page.waitForFunction(
       (theme) => document.documentElement.dataset.theme === theme,
       scheme,
@@ -449,7 +450,7 @@ try {
       fullPage: true,
     })
     assert.deepEqual((await api(taskPath)).data, beforeActivation.data)
-    await page.goto(`${base}${itemBase}/${activationItem.id}`)
+    await page.goto(`${base}${uiItemBase}/${activationItem.id}`)
     await page
       .getByText('此查核項目已停用，請先在已停用清單恢復。', { exact: true })
       .waitFor()
@@ -750,7 +751,7 @@ try {
 
     assert.equal((await api(`${taskPath}:dispatch`, 'POST')).status, 200)
     if (width === 1280) {
-      const planningBase = `/projects/${result.projects.B}/planning`
+      const planningBase = `/projects/${result.projects.B}/sheets/planning`
       const pagePath = `${planningBase}/${plan.data.id}`
       const taskPage = `${pagePath}/tasks/${draft.data.id}`
       await page.goto(`${base}${taskPage}`)
@@ -797,7 +798,7 @@ try {
       await page.unroute(detailApi)
     }
 
-    await page.goto(`${base}${itemBase}`)
+    await page.goto(`${base}${uiItemBase}`)
     await page.getByText('已停用（1）', { exact: true }).click()
     await page
       .getByRole('button', { name: `恢復「${activationItem.title}」` })

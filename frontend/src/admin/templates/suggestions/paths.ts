@@ -43,7 +43,7 @@ export function suggestionPath(
 
 /** 專案查核項目頁，從專案進入個人清單後返回的位置。 */
 export function projectItemsPath(projectId: string): string {
-  return `/projects/${projectId}/inspection-items`
+  return `/projects/${projectId}/checklists`
 }
 
 /** 專案頁「我的範本建議」連結：直接開本人清單並預設篩選本案。 */

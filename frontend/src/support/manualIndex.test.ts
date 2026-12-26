@@ -9,7 +9,7 @@ import {
 // 支援頁與手冊內容之間的接縫（SUP-R09、R23）：用真實的第一批內容驗證。
 describe('manualIndex 介面', () => {
   it('依路由樣板找到對應的頁面說明', () => {
-    expect(manualPageForRoute('/tasks')).toEqual({
+    expect(manualPageForRoute('/sheets')).toEqual({
       title: '任務清單',
       path: '/support/manual/page-tasks',
     })

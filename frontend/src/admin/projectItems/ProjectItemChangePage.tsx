@@ -391,7 +391,7 @@ export default function ProjectItemChangePage({
 }: {
   api: ProjectItemApi
 }) {
-  const { projectId, itemId } = useParams()
+  const { projectId, checklistId: itemId } = useParams()
   const [preview, setPreview] = useState<ProjectItemPreview | null>(null)
   const [title, setTitle] = useState('')
   const [instruction, setInstruction] = useState('')
@@ -940,7 +940,7 @@ export default function ProjectItemChangePage({
                   ])
                 }
                 cancelLabel="返回專案查核項目"
-                cancelHref={`/projects/${projectId}/inspection-items`}
+                cancelHref={`/projects/${projectId}/checklists`}
                 stablePointErrorKeys
                 clearPointServerErrors={(index) => {
                   const point = inspectionPoints[index]

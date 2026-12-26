@@ -189,7 +189,7 @@ describe('專案網址的 id 無效或不存在', () => {
     )
   })
 
-  it.each(['members', 'inspection-items', 'planning'])(
+  it.each(['members', 'checklists', 'sheets', 'sheets/planning'])(
     '專案的 %s 頁：id 無效或不存在時顯示找不到',
     async (section) => {
       stubBackend(OFFICE)
@@ -210,7 +210,7 @@ describe('專案網址的 id 無效或不存在', () => {
 
   it('套用範本頁：專案 id 無效時顯示找不到', async () => {
     stubBackend(ADMIN)
-    await renderApp('/projects/bad/inspection-items/templates')
+    await renderApp('/projects/bad/checklists/library')
 
     expect(
       await screen.findByRole('heading', { name: '找不到這個專案' }),
@@ -223,7 +223,7 @@ describe('專案網址的 id 無效或不存在', () => {
 
   it('查核項目 id 不存在時顯示找不到，專案頁框仍在', async () => {
     stubBackend(OFFICE)
-    await renderApp('/projects/project-a/inspection-items/abc123')
+    await renderApp('/projects/project-a/checklists/abc123')
 
     expect(
       await screen.findByRole('heading', { name: '找不到這個查核項目' }),
@@ -326,7 +326,7 @@ describe('任務 id 無效或不存在', () => {
     ['不存在（404）', 'gone'],
   ])('現場帳號：任務 id %s 顯示找不到，可回首頁', async (_n, id) => {
     stubBackend(FIELD)
-    await renderApp(`/tasks/${id}`)
+    await renderApp(`/sheets/${id}`)
 
     expect(
       await screen.findByRole('heading', { name: '找不到這筆任務' }),
@@ -337,7 +337,7 @@ describe('任務 id 無效或不存在', () => {
 
   it('同時有內業權限的帳號：找不到任務時回首頁連到落點', async () => {
     stubBackend(BOTH)
-    await renderApp('/tasks/bad')
+    await renderApp('/sheets/bad')
 
     expect(
       await screen.findByRole('heading', { name: '找不到這筆任務' }),
@@ -391,5 +391,84 @@ describe('舊產品網址不再轉址', () => {
           !request.endsWith('/setup/status') && !request.endsWith('/auth/me'),
       ),
     ).toEqual([])
+  })
+})
+
+// SHT-AC91、SHT-R95：舊路由登入後也一律是找不到頁面，不轉址、不打資料 API。
+describe('舊網址（SHT-AC91）', () => {
+  const LEGACY = [
+    '/tasks',
+    '/tasks/task-1',
+    '/projects/project-a/planning',
+    '/projects/project-a/progress',
+    '/projects/project-a/inspection-items',
+  ]
+  // `/overview` 整區是管理權限才進得去：有跨專案管理權的人看到找不到，其他人
+  // 先被擋成無權限（仍不轉址）。
+  const OVERVIEW_LEGACY = '/overview/projects/project-a/tasks'
+  const SUPERVISOR = {
+    ...OFFICE,
+    management_rights: { people: false, all_projects: true, templates: false },
+  }
+  // 頁首讀 `/me/projects` 是為了顯示專案內角色，不是舊頁的資料。
+  const dataRequestsOf = () =>
+    requests.filter(
+      (request) =>
+        !request.endsWith('/setup/status') &&
+        !request.endsWith('/auth/me') &&
+        !request.endsWith('/me/projects'),
+    )
+  it.each(
+    (
+      [
+        ['系統管理者', ADMIN],
+        ['內業兼現場', BOTH],
+        ['現場', FIELD],
+      ] as const
+    ).flatMap(([who, user]) => LEGACY.map((path) => ({ who, user, path }))),
+  )('$who 開 $path：找不到這個頁面、不轉址', async ({ user, path }) => {
+    stubBackend(user)
+    await renderApp(path)
+
+    expect(
+      await screen.findByRole('heading', { name: '找不到這個頁面' }),
+    ).toBeVisible()
+    // 沒有被轉到登入落點或任何專案頁。
+    expect(screen.queryByRole('navigation', { name: '專案區段' })).toBeNull()
+    expect(dataRequestsOf()).toEqual([])
+  })
+
+  it.each([
+    ['系統管理者', ADMIN],
+    ['有跨專案管理權', SUPERVISOR],
+  ] as const)('%s 開舊的總覽任務網址：找不到', async (_who, user) => {
+    stubBackend(user)
+    await renderApp(OVERVIEW_LEGACY)
+    expect(
+      await screen.findByRole('heading', { name: '找不到這個頁面' }),
+    ).toBeVisible()
+    expect(dataRequestsOf()).toEqual([])
+  })
+
+  it.each([
+    ['內業兼現場', BOTH],
+    ['現場', FIELD],
+  ] as const)('%s 開舊的總覽任務網址：無權限，不轉址', async (_who, user) => {
+    stubBackend(user)
+    await renderApp(OVERVIEW_LEGACY)
+    expect(
+      await screen.findByRole('heading', { name: '無權限' }),
+    ).toBeVisible()
+    expect(dataRequestsOf()).toEqual([])
+  })
+
+  it('開單頁還沒掛上前，/sheets/new 不當成單頁詳情、不問後端', async () => {
+    stubBackend(OFFICE)
+    await renderApp('/projects/project-a/sheets/new')
+
+    expect(
+      await screen.findByRole('heading', { name: '找不到這個頁面' }),
+    ).toBeVisible()
+    expect(dataRequestsOf()).toEqual([])
   })
 })

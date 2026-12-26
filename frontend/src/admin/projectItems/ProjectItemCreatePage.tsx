@@ -492,7 +492,7 @@ function ProjectItemCreateEditor({
         highlightSource: 'created',
       }
       leaveGuard.allowNavigation(() =>
-        navigate(`/projects/${projectId}/inspection-items`, {
+        navigate(`/projects/${projectId}/checklists`, {
           replace: true,
           state: notice,
         }),
@@ -605,10 +605,7 @@ function ProjectItemCreateEditor({
                 {statusText}
               </p>
               <div>
-                <Link
-                  className="btn"
-                  to={`/projects/${projectId}/inspection-items`}
-                >
+                <Link className="btn" to={`/projects/${projectId}/checklists`}>
                   取消
                 </Link>
                 <button

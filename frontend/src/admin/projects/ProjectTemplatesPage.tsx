@@ -450,7 +450,7 @@ export default function ProjectTemplatesPage({
       ),
     [projectItems],
   )
-  const projectItemsPath = `/projects/${projectId}/inspection-items`
+  const projectItemsPath = `/projects/${projectId}/checklists`
   const isInactiveConflict = (item: TemplateItem) =>
     isAlreadyApplied(item, projectItemNames) &&
     !isAlreadyApplied(item, activeProjectItemNames)
@@ -526,7 +526,7 @@ export default function ProjectTemplatesPage({
         setApplyError('這個系統沒有查核項目。')
         return
       }
-      navigate(`/projects/${projectId}/inspection-items`, {
+      navigate(`/projects/${projectId}/checklists`, {
         state: {
           notice: `已新增 ${result.length} 個項目到「${project?.name ?? '專案'}」。`,
           highlightedItemIds: result.map((item) => item.id),
@@ -645,7 +645,7 @@ export default function ProjectTemplatesPage({
       const categoryName = category?.name ?? '範本庫'
       const systemName = destination?.name ?? '目標系統'
       if (routeSaveSource) {
-        navigate(`/projects/${projectId}/inspection-items`, {
+        navigate(`/projects/${projectId}/checklists`, {
           replace: true,
           state: {
             savedFromItemId: activeSaveSource.id,
@@ -702,9 +702,7 @@ export default function ProjectTemplatesPage({
   return (
     <section className="tpl-page project-templates-page">
       <BackLink
-        to={
-          standalone ? '/templates' : `/projects/${projectId}/inspection-items`
-        }
+        to={standalone ? '/templates' : `/projects/${projectId}/checklists`}
       >
         {standalone ? '返回範本管理' : '返回查核項目'}
       </BackLink>
