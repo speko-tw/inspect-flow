@@ -1005,24 +1005,17 @@ def test_ac34_task_and_photo_metadata_are_not_copied_or_changed(
 ):
     """TPL-R30：真 Task／照片留在現場側，提議只讀來源結構。"""
     from app.models import (
-        InspectionPlan,
-        InspectionTask,
         TaskInspectionItem,
         TaskRequirementSnapshot,
         TaskSnapshotPoint,
     )
     from tests.db.test_evidence import _photo
+    from tests.sheet_fixtures import make_sheet_task
 
     actor = world["users"]["admin"]
     audit = {"created_by": actor.id, "updated_by": actor.id}
-    plan = InspectionPlan(
-        project_id=world["project"].id, name="現場計畫", **audit
-    )
-    db_session.add(plan)
-    db_session.flush()
-    task = InspectionTask(
+    task = make_sheet_task(
         project_id=world["project"].id,
-        plan_id=plan.id,
         name="現場任務",
         **audit,
     )
@@ -1062,7 +1055,6 @@ def test_ac34_task_and_photo_metadata_are_not_copied_or_changed(
             db_session,
             actor,
             world["project"],
-            plan,
             task,
             item,
             snapshot,

@@ -14,7 +14,6 @@ from app.models import (
     Company,
     Evidence,
     EvidenceVariant,
-    InspectionPlan,
     InspectionTask,
     Project,
     ProjectInspectionItem,
@@ -72,7 +71,6 @@ def build_world(
         )
         session.add(project)
         session.flush()
-        plan = InspectionPlan(project_id=project.id, name="計畫", **audit)
         item = ProjectInspectionItem(
             project_id=project.id,
             sequence=1,
@@ -82,10 +80,15 @@ def build_world(
             applied_at=project.created_at,
             **audit,
         )
-        session.add_all([plan, item])
+        session.add(item)
         session.flush()
         task = InspectionTask(
-            project_id=project.id, plan_id=plan.id, name="任務", **audit
+            project_id=project.id,
+            name="任務",
+            inspection_type="TEST",
+            system_name="DEMO",
+            creation_group_id=uuid4(),
+            **audit,
         )
         session.add(task)
         session.flush()

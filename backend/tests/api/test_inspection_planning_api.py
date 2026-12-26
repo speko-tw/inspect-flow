@@ -3373,6 +3373,34 @@ def test_inspection_task_error_codes_and_project_archive_guard(
     assert stored_task is not None and stored_task.status == "DRAFT"
     before_title = world["item_two"].title
     before_revision = world["item_two"].standard_revision
+    before_snapshots = tuple(
+        (
+            snapshot.id,
+            snapshot.revision,
+            snapshot.title,
+            snapshot.instruction,
+            snapshot.source_template_name,
+            snapshot.is_current,
+        )
+        for snapshot in db_session.scalars(
+            select(TaskRequirementSnapshot)
+            .join(
+                TaskInspectionItem,
+                TaskInspectionItem.id
+                == TaskRequirementSnapshot.task_inspection_item_id,
+            )
+            .where(
+                TaskInspectionItem.project_inspection_item_id
+                == world["item_two"].id
+            )
+            .order_by(TaskRequirementSnapshot.id)
+        )
+    )
+    before_project_audits = db_session.scalar(
+        select(func.count())
+        .select_from(AuditLog)
+        .where(AuditLog.project_id == world["project"].id)
+    )
     rejected = admin.patch(
         f"{base}/inspection-items/{world['item_two'].id}",
         json={"title": "封存拒絕後不得變更", "reinspect": False},
@@ -3383,6 +3411,36 @@ def test_inspection_task_error_codes_and_project_archive_guard(
     db_session.refresh(world["project"])
     assert world["item_two"].title == before_title
     assert world["item_two"].standard_revision == before_revision
+    after_snapshots = tuple(
+        (
+            snapshot.id,
+            snapshot.revision,
+            snapshot.title,
+            snapshot.instruction,
+            snapshot.source_template_name,
+            snapshot.is_current,
+        )
+        for snapshot in db_session.scalars(
+            select(TaskRequirementSnapshot)
+            .join(
+                TaskInspectionItem,
+                TaskInspectionItem.id
+                == TaskRequirementSnapshot.task_inspection_item_id,
+            )
+            .where(
+                TaskInspectionItem.project_inspection_item_id
+                == world["item_two"].id
+            )
+            .order_by(TaskRequirementSnapshot.id)
+        )
+    )
+    after_project_audits = db_session.scalar(
+        select(func.count())
+        .select_from(AuditLog)
+        .where(AuditLog.project_id == world["project"].id)
+    )
+    assert after_snapshots == before_snapshots
+    assert after_project_audits == before_project_audits
     world["project"].lifecycle_state = "ACTIVE"
     db_session.commit()
     resumed = admin.post(f"{archived_task_path}:dispatch")
