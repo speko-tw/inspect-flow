@@ -130,7 +130,7 @@ it.each([false, true])(
     ).toBeInTheDocument()
     expect(
       within(dialog).getByRole('button', { name: '儲存檢查表' }),
-    ).toBeEnabled()
+    ).toBeDisabled()
     expect(
       mock.controls.calls.filter((call) => call.id === 'checklists.update'),
     ).toHaveLength(0)
@@ -347,7 +347,9 @@ it('未使用的表刪除前顯示後果；失敗保留內容，可取消再重�
   const remove = screen.getByRole('button', { name: '刪除這張檢查表' })
   expect(remove).toBeEnabled()
   fireEvent.click(remove)
-  expect(screen.getByText(/刪除後無法復原/)).toBeInTheDocument()
+  expect(
+    screen.getByText('這張檢查表未被任何查驗單用過。刪除後無法復原。'),
+  ).toBeInTheDocument()
   mock.controls.failNext('checklists.delete', {
     status: 503,
     code: 'server.busy',
@@ -416,5 +418,290 @@ it('實測欄錯誤會展開並聚焦，修正時保持展開', async () => {
   expect(screen.getByRole('button', { name: '實測 1 欄' })).toHaveAttribute(
     'aria-expanded',
     'true',
+  )
+})
+
+it('停用表單須先恢復，仍保留恢復入口', async () => {
+  mock.controls.world().checklists[0].is_active = false
+  mount(true)
+  expect(
+    await screen.findByLabelText('檢查表名稱', { exact: false }),
+  ).toBeDisabled()
+  expect(screen.getByRole('button', { name: '儲存檢查表' })).toBeDisabled()
+  expect(screen.getByText(/檢查表已停用，請先恢復/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '恢復這張檢查表' })).toBeEnabled()
+})
+it('改選沒有代碼的系統不沿用原代碼', async () => {
+  const { systemsApi } = await import('../../../sheets')
+  const world = mock.controls.world()
+  world.checklists[0].default_system = { name: '原系統', code: 'OLD' }
+  vi.spyOn(systemsApi, 'list').mockResolvedValue({
+    items: [{ name: '無代碼系統', code: null, source: 'PROJECT' }],
+  })
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.change(screen.getByLabelText('預設系統（選填）'), {
+    target: { value: '無代碼系統' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  await screen.findByRole('dialog')
+  const call = mock.controls.calls.find(
+    (c) => c.id === 'checklists.preview_change',
+  )!
+  expect(call.args.body).toMatchObject({
+    default_system: { name: '無代碼系統', code: null },
+  })
+})
+it('選過重查再改為不套用時不送 reinspect', async () => {
+  const { checklistsApi } = await import('../../../sheets')
+  vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue({
+    completed_sheet_count: 0,
+    open_sheets: [
+      {
+        id: 'open',
+        name: '示範單',
+        status: 'IN_PROGRESS',
+        points: [{ point_id: 'point', change: 'STANDARD', has_result: true }],
+      },
+    ],
+  })
+  const update = vi
+    .spyOn(checklistsApi, 'update')
+    .mockResolvedValue({} as Awaited<ReturnType<typeof checklistsApi.update>>)
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  fireEvent.click(dialog.getByLabelText('一起更新未完成的查驗單'))
+  fireEvent.click(dialog.getByLabelText('保留結果，只更新標準值'))
+  fireEvent.click(dialog.getByLabelText('只改檢查表，現有查驗單不動'))
+  fireEvent.click(dialog.getByRole('button', { name: '儲存檢查表' }))
+  await screen.findByText('已回檢查表')
+  expect(update.mock.calls[0][2]).not.toHaveProperty('reinspect')
+})
+it.each([
+  ['inactive_name', 'checklist-name', '同名檢查表已停用'],
+  ['inactive', 'checklist-name', '檢查表已停用'],
+  ['structure_locked', 'checklist-points', '實測欄或項目結構有變'],
+  ['points_required', 'checklist-points', '請至少填寫一個檢查項目'],
+])('伺服器 %s 錯誤就地顯示並保留輸入', async (code, id, message) => {
+  mock.controls.failNext('checklists.preview_change', {
+    status: 422,
+    code: `project_inspection_item.${code}`,
+  })
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  await waitFor(() =>
+    expect(document.getElementById(`${id}-error`)).toHaveTextContent(message),
+  )
+  expect(mock.controls.calls.some((c) => c.id === 'checklists.update')).toBe(
+    false,
+  )
+})
+it('上移到首項後焦點留在同一項可用的移動按鈕', async () => {
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  const button = screen.getByRole('button', { name: '上移第 2 項' })
+  button.focus()
+  fireEvent.click(button)
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '下移第 1 項' })).toHaveFocus(),
+  )
+})
+it('卡片模式第二項標準方式 Enter 前進同一張卡', async () => {
+  const point = mock.controls.world().checklists[0].points[1]
+  point.numeric_standard = null
+  point.text_standard = null
+  localStorage.setItem('inspect-flow:project-item-grid-mode', 'strip')
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  const select = screen.getByLabelText('標準方式 第 2 項')
+  select.focus()
+  fireEvent.keyDown(select, { key: 'Enter' })
+  expect(select.closest('article')).toContainElement(
+    document.activeElement as HTMLElement,
+  )
+  expect(document.activeElement).not.toBe(select)
+})
+it('記錄方式清除實測資料前保留內容並就地確認', async () => {
+  mount()
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.change(screen.getByLabelText(/檢查項目 新檢查項目/), {
+    target: { value: 'DEMO 內容' },
+  })
+  fireEvent.change(screen.getByLabelText('怎麼記錄 第 1 項'), {
+    target: { value: 'datetime' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '實測 1 欄' }))
+  fireEvent.change(screen.getByLabelText('日期用途（選填）'), {
+    target: { value: 'START' },
+  })
+  fireEvent.change(screen.getByLabelText('怎麼記錄 第 1 項'), {
+    target: { value: 'judge' },
+  })
+  expect(screen.getByLabelText('日期用途（選填）')).toHaveValue('START')
+  fireEvent.click(screen.getByRole('button', { name: '保留原設定' }))
+  expect(screen.getByLabelText('日期用途（選填）')).toHaveValue('START')
+  fireEvent.change(screen.getByLabelText('怎麼記錄 第 1 項'), {
+    target: { value: 'judge' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '確認切換並清除' }))
+  expect(screen.queryByLabelText('日期用途（選填）')).not.toBeInTheDocument()
+})
+it('實測欄型別切換須先確認才清除單位', async () => {
+  mount()
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.change(screen.getByLabelText(/檢查項目 新檢查項目/), {
+    target: { value: 'DEMO 長度' },
+  })
+  fireEvent.change(screen.getByLabelText('怎麼記錄 第 1 項'), {
+    target: { value: 'number' },
+  })
+  fireEvent.change(screen.getByLabelText('單位 第 1 項'), {
+    target: { value: 'm' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '實測 1 欄' }))
+  fireEvent.change(screen.getByLabelText('怎麼記錄', { exact: true }), {
+    target: { value: 'text' },
+  })
+  expect(screen.getByLabelText('單位 第 1 項')).toHaveValue('m')
+  fireEvent.click(screen.getByRole('button', { name: '確認切換並清除' }))
+  expect(screen.getByLabelText('怎麼記錄', { exact: true })).toHaveValue(
+    'text',
+  )
+})
+it('切換標準前先確認，取消保留既有標準', async () => {
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  const select = screen.getByLabelText('標準方式 第 2 項')
+  fireEvent.change(select, { target: { value: 'none' } })
+  expect(select).not.toHaveValue('none')
+  fireEvent.click(screen.getByRole('button', { name: '保留原設定' }))
+  expect(select).not.toHaveValue('none')
+})
+it('危險區使用共用元件，說明緊接刪除按鈕', async () => {
+  mount(true)
+  const section = (
+    await screen.findByRole('heading', { name: '弄錯了？' })
+  ).closest('section')!
+  expect(within(section).getByRole('list')).toBeInTheDocument()
+  const remove = screen.getByRole('button', { name: '刪除這張檢查表' })
+  expect(remove.closest('li')).toHaveTextContent('不能刪除')
+})
+it('說明位於卡片中，名稱提示與預設說明分區', async () => {
+  mount()
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  expect(
+    screen
+      .getByText('說明（選填）', { selector: 'summary' })
+      .closest('details')?.parentElement?.className,
+  ).toMatch(/card/i)
+  expect(
+    screen.getByText('預設值只在開單時帶入，開單時可以改。').parentElement,
+  ).toHaveClass('checklist-default-section')
+})
+
+it.each(['CLOSED', 'ARCHIVED'] as const)(
+  '專案 %s 唯讀且不讀取編輯資料',
+  async (state) => {
+    const { ProjectLifecycleContext } =
+      await import('../../projectHome/ProjectSectionShell')
+    const router = createMemoryRouter([
+      {
+        path: '/',
+        element: (
+          <ProjectLifecycleContext.Provider value={state}>
+            <ChecklistEditorPage
+              viewerPermissions={['project_inspection_item.edit']}
+            />
+          </ProjectLifecycleContext.Provider>
+        ),
+      },
+    ])
+    render(<RouterProvider router={router} />)
+    expect(screen.getByText(/專案目前唯讀/)).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: '儲存檢查表' }),
+    ).not.toBeInTheDocument()
+    expect(mock.controls.calls).toHaveLength(0)
+  },
+)
+
+it('既有項目重排的預覽與儲存都送回原 id', async () => {
+  const { checklistsApi } = await import('../../../sheets')
+  const points = mock.controls.world().checklists[0].points
+  const ids = points.map((point) => point.id)
+  const preview = vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue({
+    completed_sheet_count: 0,
+    open_sheets: [],
+  })
+  const update = vi
+    .spyOn(checklistsApi, 'update')
+    .mockResolvedValue({} as Awaited<ReturnType<typeof checklistsApi.update>>)
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.click(screen.getByRole('button', { name: '上移第 2 項' }))
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  await screen.findByText('已回檢查表')
+  const expected = [ids[1], ids[0], ...ids.slice(2)]
+  for (const spy of [preview, update]) {
+    expect(
+      spy.mock.calls[0][2].inspection_points!.map((p) => Reflect.get(p, 'id')),
+    ).toEqual(expected)
+  }
+})
+it('儲存競態發現停用時關閉套用框並停用表單', async () => {
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  fireEvent.click(dialog.getByLabelText('只改檢查表，現有查驗單不動'))
+  mock.controls.failNext('checklists.update', {
+    status: 409,
+    code: 'project_inspection_item.inactive',
+  })
+  fireEvent.click(dialog.getByRole('button', { name: '儲存檢查表' }))
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+  )
+  expect(screen.getByLabelText('檢查表名稱', { exact: false })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '恢復這張檢查表' })).toBeEnabled()
+})
+
+it('切換確認期間修改名稱，確認後保留最新輸入', async () => {
+  mount()
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.change(screen.getByLabelText(/檢查項目 新檢查項目/), {
+    target: { value: '原名稱' },
+  })
+  fireEvent.change(screen.getByLabelText('怎麼記錄 第 1 項'), {
+    target: { value: 'text' },
+  })
+  fireEvent.change(screen.getByLabelText('怎麼記錄 第 1 項'), {
+    target: { value: 'judge' },
+  })
+  fireEvent.change(screen.getByLabelText('檢查項目 第 1 項'), {
+    target: { value: '最新名稱' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '確認切換並清除' }))
+  expect(screen.getByLabelText('檢查項目 第 1 項')).toHaveValue('最新名稱')
+})
+it('套用儲存的欄位錯誤收起確認框並就地提示', async () => {
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  fireEvent.click(dialog.getByLabelText('只改檢查表，現有查驗單不動'))
+  mock.controls.failNext('checklists.update', {
+    status: 422,
+    code: 'project_inspection_item.structure_locked',
+  })
+  fireEvent.click(dialog.getByRole('button', { name: '儲存檢查表' }))
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+  )
+  expect(document.getElementById('checklist-points-error')).toHaveTextContent(
+    '實測欄或項目結構有變',
   )
 })

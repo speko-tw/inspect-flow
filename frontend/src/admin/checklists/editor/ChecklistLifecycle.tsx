@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useParams } from 'react-router'
-import { Button } from '../../../components'
+import { Button, DangerZone, DangerAction } from '../../../components'
 import { checklistsApi, type ChecklistOut } from '../../../sheets'
 import { ConfirmBox } from '../../../ui/ConfirmBox'
 import { Notice } from '../../../ui/Notice'
@@ -22,41 +22,57 @@ export function ChecklistLifecycle({
   const toggle = record.is_active ? 'deactivate' : 'activate'
   const verb = record.is_active ? '停用' : '恢復'
   return (
-    <section className="checklist-lifecycle" aria-labelledby="oops-title">
-      <h3 id="oops-title">弄錯了？</h3>
-      <p>不想再用，可以停用；舊紀錄不動，隨時可以恢復。</p>
-      <p>完全沒被用過才能刪除。</p>
-      <div className="checklist-actions">
-        <Button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            setError('')
-            setAction(toggle)
-          }}
-        >
-          {verb}這張檢查表
-        </Button>
-        <Button
-          type="button"
-          variant="danger"
-          disabled={busy || used !== 0}
-          aria-describedby={used !== 0 ? 'checklist-delete-reason' : undefined}
-          onClick={() => {
-            setError('')
-            setAction('remove')
-          }}
-        >
-          刪除這張檢查表
-        </Button>
-      </div>
-      {used !== 0 && (
-        <p id="checklist-delete-reason" className="muted-text">
-          {used === null
-            ? '尚未取得使用張數，不能刪除。'
-            : `已有 ${used} 張查驗單使用，不能刪除；可以停用。`}
-        </p>
-      )}
+    <>
+      <DangerZone description="可停用並隨時恢復，舊紀錄不動；從未被查驗單用過才能刪除。">
+        <DangerAction
+          description={
+            record.is_active
+              ? '停用後，新開的查驗單選不到這張表。'
+              : '恢復後，新開的查驗單可以再選這張表。'
+          }
+          action={
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setError('')
+                setAction(toggle)
+              }}
+            >
+              {verb}這張檢查表
+            </Button>
+          }
+        />
+        <DangerAction
+          description={
+            used === 0 ? (
+              '刪除後無法復原。'
+            ) : (
+              <span id="checklist-delete-reason">
+                {used === null
+                  ? '尚未取得使用張數，不能刪除。'
+                  : `已有 ${used} 張查驗單使用，不能刪除；可以停用。`}
+              </span>
+            )
+          }
+          action={
+            <Button
+              type="button"
+              variant="danger"
+              disabled={busy || used !== 0}
+              aria-describedby={
+                used !== 0 ? 'checklist-delete-reason' : undefined
+              }
+              onClick={() => {
+                setError('')
+                setAction('remove')
+              }}
+            >
+              刪除這張檢查表
+            </Button>
+          }
+        />
+      </DangerZone>
       {action && (
         <ConfirmBox
           title={`${action === 'remove' ? '刪除' : verb}這張檢查表？`}
@@ -92,6 +108,6 @@ export function ChecklistLifecycle({
           {error && <Notice variant="error">{error}</Notice>}
         </ConfirmBox>
       )}
-    </section>
+    </>
   )
 }

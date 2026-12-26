@@ -100,7 +100,7 @@
   padding: 0;
 }
 .checklist-editor .bottom-bar {
-  margin-top: 20px;
+  margin-top: 0;
 }
 .checklist-paste-cells {
   display: grid;
@@ -384,4 +384,57 @@
   .checklist-editor .bottom-bar {
     position: static;
   }
+}
+
+.checklist-editor #checklist-name-hint,
+.checklist-editor .checklist-hint {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+.checklist-default-section {
+  margin-top: 16px;
+}
+.checklist-hint {
+  margin: 0 0 8px;
+}
+.checklist-description {
+  padding: 0;
+}
+.checklist-description summary {
+  display: flex;
+  align-items: center;
+}
+.checklist-switch-confirm {
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+.checklist-switch-confirm p {
+  margin-top: 0;
+}
+.checklist-switch-confirm button {
+  margin: 4px;
+}
+.checklist-description summary::after {
+  content: '▸';
+  margin-inline-start: 8px;
+}
+.checklist-description[open] > summary::after {
+  content: '▾';
+}
+
+/* 系統名稱比類型長，手機保留較寬欄位；兩個選單底緣仍對齊。 */
+@media (width < 900px) {
+  .checklist-defaults {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  }
+  .checklist-defaults > label {
+    grid-template-rows: 1fr auto;
+    align-items: end;
+  }
+}
+/* 表單已有 gap，避免全域 section 的頁尾 margin 重複累加。 */
+.checklist-editor #checklist-points > .point-grid {
+  margin-bottom: 0;
 }

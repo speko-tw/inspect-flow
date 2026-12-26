@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Button, Field, Input } from '../../../components'
 import type { MeasurementFieldIn } from '../../../sheets'
 import { newField, type EditorRow } from './model'
@@ -14,6 +15,10 @@ export function MeasurementFields({
   errors: Record<string, string>
   onChange: (row: EditorRow) => void
 }) {
+  const [pending, setPending] = useState<{
+    id: string
+    type: MeasurementFieldIn['field_type']
+  } | null>(null)
   function update(i: number, changes: Partial<MeasurementFieldIn>) {
     onChange({
       ...row,
@@ -53,29 +58,54 @@ export function MeasurementFields({
                 id={`${id}-type`}
                 value={field.field_type}
                 disabled={bound}
-                onChange={(e) =>
-                  update(i, {
-                    field_type: e.target
-                      .value as MeasurementFieldIn['field_type'],
-                    unit: null,
-                    time_role: null,
-                  })
-                }
+                onChange={(e) => {
+                  const type = e.target
+                    .value as MeasurementFieldIn['field_type']
+                  if (field.unit || field.time_role)
+                    setPending({ id: field.client_id, type })
+                  else
+                    update(i, {
+                      field_type: type,
+                      unit: null,
+                      time_role: null,
+                    })
+                }}
               >
                 <option value="text">填文字</option>
                 <option value="number">填數值</option>
                 <option value="datetime">填日期時間</option>
               </select>
             </label>
+            {pending?.id === field.client_id && (
+              <div
+                className="checklist-switch-confirm"
+                role="group"
+                aria-label="確認切換實測欄型別"
+              >
+                <p>切換會清除單位或開始／結束用途；確認前保留原設定。</p>
+                <Button type="button" onClick={() => setPending(null)}>
+                  保留原設定
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    update(i, {
+                      field_type: pending.type,
+                      unit: null,
+                      time_role: null,
+                    })
+                    setPending(null)
+                  }}
+                >
+                  確認切換並清除
+                </Button>
+              </div>
+            )}
             {field.field_type === 'number' && (
               <Field id={`${id}-unit`} label="單位" required>
                 <Input
-                  value={bound ? row.unit : (field.unit ?? '')}
-                  onChange={(e) =>
-                    bound
-                      ? onChange({ ...row, unit: e.target.value })
-                      : update(i, { unit: e.target.value })
-                  }
+                  value={field.unit ?? ''}
+                  onChange={(e) => update(i, { unit: e.target.value })}
                 />
               </Field>
             )}

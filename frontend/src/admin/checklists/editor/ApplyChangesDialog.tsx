@@ -29,7 +29,7 @@ export function ApplyChangesDialog({
 }) {
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
   useModalInert(true, root)
-  const [apply, setApply] = useState<boolean | null>(false)
+  const [apply, setApply] = useState<boolean | null>(null)
   const [reinspect, setReinspect] = useState<boolean | null>(null)
   const standard = preview.open_sheets.some((sheet) =>
     sheet.points.some(
@@ -52,7 +52,11 @@ export function ApplyChangesDialog({
       }
       onCancel={onCancel}
       onConfirm={() => {
-        if (!missing) onConfirm(apply!, reinspect ?? undefined)
+        if (!missing)
+          onConfirm(
+            apply!,
+            apply && standard ? (reinspect ?? undefined) : undefined,
+          )
       }}
     >
       <p>有 {preview.open_sheets.length} 張未完成的查驗單會受影響。</p>

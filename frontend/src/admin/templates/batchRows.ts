@@ -414,6 +414,14 @@ export function parseBatchRows(
         !['', '數值'].includes(row.measurement)
       )
         check('measurement', '數值判定的實測欄只能是數值')
+      if (
+        row.optional === '是' &&
+        !row.measurement &&
+        row.judgment !== 'numeric'
+      )
+        check('optional', '請先選實測欄，才能設定選填')
+      if (row.measurement === '數值' && !row.unit)
+        check('unit', '數值實測欄請填單位')
       if (!['', '是', '否'].includes(row.optional))
         check('optional', '選填請填是或否')
       if (row.title.length > 256) check('title', '檢查項目名稱最多 256 字')
@@ -587,7 +595,11 @@ export function filledPointRows(rows: PointRow[]): PointRow[] {
     (row) =>
       [row.title, row.judgment, row.standard, row.unit, row.instruction].some(
         (value) => value.trim(),
-      ) || row.photos !== '1',
+      ) ||
+      row.photos !== '1' ||
+      !!row.measurement ||
+      !!row.optional ||
+      ('fields' in row && Array.isArray(row.fields) && row.fields.length > 0),
   )
 }
 

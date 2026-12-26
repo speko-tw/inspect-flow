@@ -1,4 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { BottomBar, Button, Card, Field, Input } from '../../../components'
@@ -95,6 +101,8 @@ function ChecklistEditorForm() {
   const [preview, setPreview] = useState<ChecklistPreview | null>(null)
   const [previewVersion, setPreviewVersion] = useState(0)
   const [pendingBody, setPendingBody] = useState<ChecklistCreate | null>(null)
+  const [inactive, setInactive] = useState(false)
+  const moveFocus = useRef<{ id: string; direction: number } | null>(null)
   const [initial, setInitial] = useState('')
   const guard = useSubmitGuard()
   const snapshot = JSON.stringify([
@@ -168,6 +176,10 @@ function ChecklistEditorForm() {
   useEffect(() => {
     const key = Object.keys(errors)[0]
     if (!key) return
+    if (key === 'points') {
+      document.getElementById('checklist-points')?.focus()
+      return
+    }
     if (key === 'title') {
       document.getElementById('checklist-name')?.focus()
       return
@@ -179,6 +191,49 @@ function ChecklistEditorForm() {
       document.getElementById(`measurement-${rowId}-${index}-${name}`)?.focus()
     } else document.getElementById(`point-${rowId}-${field}`)?.focus()
   }, [errors])
+
+  useLayoutEffect(() => {
+    const pending = moveFocus.current
+    if (!pending) return
+    moveFocus.current = null
+    const name = pending.direction < 0 ? 'up' : 'down'
+    const target = document.getElementById(`move-${pending.id}-${name}`)
+    const alternate = document.getElementById(
+      `move-${pending.id}-${name === 'up' ? 'down' : 'up'}`,
+    )
+    if (target instanceof HTMLButtonElement && !target.disabled) target.focus()
+    else alternate?.focus()
+  }, [rows])
+
+  function showError(cause: unknown) {
+    if (cause instanceof SheetsApiError) {
+      const code = cause.code?.split('.').at(-1)
+      const inline: Record<string, [string, string]> = {
+        inactive_name: ['title', '同名檢查表已停用，可到檢查表清單恢復。'],
+        duplicate_name: ['title', '已有同名檢查表，請換個名稱。'],
+        inactive: ['title', '檢查表已停用，請先恢復再修改。'],
+        structure_locked: [
+          'points',
+          '實測欄或項目結構有變，請一起更新並重新查核。',
+        ],
+        points_required: ['points', '請至少填寫一個檢查項目。'],
+      }
+      if (code && inline[code]) {
+        const [field, message] = inline[code]
+        setErrors({ [field]: message })
+        setPreview(null)
+        if (code === 'inactive') {
+          setInactive(true)
+          setPreview(null)
+          setRecord((current) =>
+            current ? { ...current, is_active: false } : null,
+          )
+        }
+        return
+      }
+    }
+    setError(`尚未儲存：${errorMessage(cause)}。你填的內容還在。`)
+  }
 
   function changeRows(next: PointRow[]) {
     setRows(
@@ -201,6 +256,7 @@ function ChecklistEditorForm() {
     const to = from + direction
     if (to < 0 || to >= next.length) return
     ;[next[from], next[to]] = [next[to], next[from]]
+    moveFocus.current = { id, direction }
     changeRows(next)
   }
 
@@ -213,8 +269,8 @@ function ChecklistEditorForm() {
       if (checklistId)
         await checklistsApi.update(projectId, checklistId, {
           ...body,
-          apply_to_open_sheets: apply,
-          reinspect,
+          ...(apply !== undefined ? { apply_to_open_sheets: apply } : {}),
+          ...(apply && reinspect !== undefined ? { reinspect } : {}),
         })
       else await checklistsApi.create(projectId, body)
       navigation.allowNavigation(() =>
@@ -238,13 +294,20 @@ function ChecklistEditorForm() {
         )
         setPendingBody(body)
         setError('查驗單使用狀況已更新，請重新選擇套用範圍。')
-      } else setError(`尚未儲存：${errorMessage(cause)}。你填的內容還在。`)
+      } else showError(cause)
     }
   }
 
   async function save(event: FormEvent) {
     event.preventDefault()
-    if (busy || preview || !guard.enter()) return
+    if (
+      busy ||
+      preview ||
+      inactive ||
+      record?.is_active === false ||
+      !guard.enter()
+    )
+      return
     try {
       setError('')
       const nextErrors = validateRows(rows)
@@ -265,7 +328,11 @@ function ChecklistEditorForm() {
         default_system: system
           ? {
               name: system,
-              code: selected?.code ?? record?.default_system?.code,
+              code: selected
+                ? selected.code
+                : system === record?.default_system?.name
+                  ? record.default_system.code
+                  : null,
             }
           : null,
         inspection_points: toPoints(rows),
@@ -284,7 +351,7 @@ function ChecklistEditorForm() {
       }
       await persist(body)
     } catch (cause) {
-      setError(errorMessage(cause))
+      showError(cause)
     } finally {
       setBusy(false)
       guard.leave()
@@ -325,9 +392,14 @@ function ChecklistEditorForm() {
           已完成的單永遠留著開單當時的項目。
         </Notice>
       )}
+      {(inactive || record?.is_active === false) && (
+        <Notice variant="info">檢查表已停用，請先恢復再修改。</Notice>
+      )}
       <form onSubmit={(event) => void save(event)} noValidate>
         <fieldset
-          disabled={busy || preview !== null}
+          disabled={
+            busy || preview !== null || inactive || record?.is_active === false
+          }
           className="checklist-form-fields"
         >
           <Card>
@@ -343,105 +415,128 @@ function ChecklistEditorForm() {
                 onChange={(e) => setTitle(e.target.value)}
               />
             </Field>
-            <p className="muted-text">預設值只在開單時帶入，開單時可以改。</p>
-            <div className="checklist-defaults">
-              <label htmlFor="checklist-type">
-                預設類型（選填）
-                <select
-                  id="checklist-type"
-                  value={inspectionType}
-                  onChange={(e) =>
-                    setType(e.target.value as InspectionType | '')
-                  }
-                >
-                  <option value="">尚未設定</option>
-                  <option value="INTAKE">進料</option>
-                  <option value="BUILD">施工</option>
-                  <option value="TEST">測試</option>
-                </select>
-              </label>
-              <label htmlFor="checklist-system">
-                預設系統（選填）
-                <select
-                  id="checklist-system"
-                  value={system}
-                  onChange={(e) => setSystem(e.target.value)}
-                >
-                  <option value="">不限系統（通用）</option>
-                  {system && !systems.some((item) => item.name === system) && (
-                    <option value={system}>{system}</option>
-                  )}
-                  {systems.map((item) => (
-                    <option key={item.name} value={item.name}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            <div className="checklist-default-section">
+              <p className="checklist-hint">
+                預設值只在開單時帶入，開單時可以改。
+              </p>
+              <div className="checklist-defaults">
+                <label htmlFor="checklist-type">
+                  預設類型（選填）
+                  <select
+                    id="checklist-type"
+                    value={inspectionType}
+                    onChange={(e) =>
+                      setType(e.target.value as InspectionType | '')
+                    }
+                  >
+                    <option value="">尚未設定</option>
+                    <option value="INTAKE">進料</option>
+                    <option value="BUILD">施工</option>
+                    <option value="TEST">測試</option>
+                  </select>
+                </label>
+                <label htmlFor="checklist-system">
+                  預設系統（選填）
+                  <select
+                    id="checklist-system"
+                    value={system}
+                    onChange={(e) => setSystem(e.target.value)}
+                  >
+                    <option value="">不限系統（通用）</option>
+                    {system &&
+                      !systems.some((item) => item.name === system) && (
+                        <option value={system}>{system}</option>
+                      )}
+                    {systems.map((item) => (
+                      <option key={item.name} value={item.name}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
             </div>
           </Card>
-          <PointGrid
-            sheetFormat
-            rows={rows}
-            errors={Object.fromEntries(
-              Object.entries(errors).filter(
-                ([key]) => key !== 'title' && !key.includes(':field-'),
-              ),
-            )}
-            onRowsChange={changeRows}
-            onBlurValidate={() => {}}
-            onFocusError={(id, field) =>
-              document.getElementById(`point-${id}-${field}`)?.focus()
+          <div
+            id="checklist-points"
+            tabIndex={-1}
+            aria-describedby={
+              errors.points ? 'checklist-points-error' : undefined
             }
-            renderRow={(props) => (
-              <EditorPointRow
-                {...props}
-                errors={errors}
-                onChange={changeRow}
-                onMove={(direction) => moveRow(props.row.id, direction)}
-                canMoveDown={props.index < count - 1}
-              />
+          >
+            {errors.points && (
+              <p id="checklist-points-error" role="alert">
+                {errors.points}
+              </p>
             )}
-            extraActions={
-              inspectionType === 'INTAKE' && (
-                <Button
-                  type="button"
-                  disabled={
-                    count +
-                      COMMON_INTAKE.filter(
-                        (name) => !rows.some((row) => row.title === name),
-                      ).length >
-                    200
-                  }
-                  onClick={() =>
-                    changeRows([
-                      ...filledPointRows(rows),
-                      ...COMMON_INTAKE.filter(
-                        (name) => !rows.some((row) => row.title === name),
-                      ).map((name) => ({
-                        ...createBlankPointRow(),
-                        title: name,
-                        judgment: 'none' as const,
-                      })),
-                    ])
-                  }
-                >
-                  ＋ 帶入常用項目
-                </Button>
-              )
-            }
-          />
-          <details className="checklist-description">
-            <summary>說明（選填）</summary>
-            <label htmlFor="checklist-instruction" className="visually-hidden">
-              檢查表說明
-            </label>
-            <textarea
-              id="checklist-instruction"
-              value={instruction}
-              onChange={(e) => setInstruction(e.target.value)}
+            <PointGrid
+              sheetFormat
+              rows={rows}
+              errors={Object.fromEntries(
+                Object.entries(errors).filter(
+                  ([key]) => key !== 'title' && !key.includes(':field-'),
+                ),
+              )}
+              onRowsChange={changeRows}
+              onBlurValidate={() => {}}
+              onFocusError={(id, field) =>
+                document.getElementById(`point-${id}-${field}`)?.focus()
+              }
+              renderRow={(props) => (
+                <EditorPointRow
+                  {...props}
+                  errors={errors}
+                  onChange={changeRow}
+                  onMove={(direction) => moveRow(props.row.id, direction)}
+                  canMoveDown={props.index < count - 1}
+                />
+              )}
+              extraActions={
+                inspectionType === 'INTAKE' && (
+                  <Button
+                    type="button"
+                    disabled={
+                      count +
+                        COMMON_INTAKE.filter(
+                          (name) => !rows.some((row) => row.title === name),
+                        ).length >
+                      200
+                    }
+                    onClick={() =>
+                      changeRows([
+                        ...filledPointRows(rows),
+                        ...COMMON_INTAKE.filter(
+                          (name) => !rows.some((row) => row.title === name),
+                        ).map((name) => ({
+                          ...createBlankPointRow(),
+                          title: name,
+                          judgment: 'none' as const,
+                        })),
+                      ])
+                    }
+                  >
+                    ＋ 帶入常用項目
+                  </Button>
+                )
+              }
             />
-          </details>
+          </div>
+          <Card>
+            <details className="checklist-description">
+              <summary>說明（選填）</summary>
+              <label
+                htmlFor="checklist-instruction"
+                className="visually-hidden"
+              >
+                檢查表說明
+              </label>
+              <textarea
+                id="checklist-instruction"
+                value={instruction}
+                onChange={(e) => setInstruction(e.target.value)}
+              />
+            </details>
+          </Card>
         </fieldset>
         {Object.keys(errors).length > 0 && (
           <Notice variant="error">
@@ -462,7 +557,9 @@ function ChecklistEditorForm() {
             type="submit"
             variant="primary"
             loading={busy}
-            disabled={preview !== null}
+            disabled={
+              preview !== null || inactive || record?.is_active === false
+            }
           >
             儲存檢查表
           </Button>

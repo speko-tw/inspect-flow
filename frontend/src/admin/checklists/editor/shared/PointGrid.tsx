@@ -36,8 +36,6 @@ import '../../../templates/PointGrid.css'
 
 type PointGridProps = {
   rows: PointRow[]
-  /** 檢查表可在同列下方編輯多實測欄；範本庫維持原介面。 */
-  renderDetails?: (row: PointRow, index: number) => ReactNode
   renderRow?: (props: ComponentProps<typeof PointRowView>) => ReactNode
   extraActions?: ReactNode
   sheetFormat?: boolean
@@ -152,7 +150,6 @@ function PointGridTable({
 /** IP-R35：以穩定列 ID 編輯、驗證並預覽貼上的專案項次。 */
 export function PointGrid({
   rows,
-  renderDetails,
   renderRow,
   extraActions,
   sheetFormat = false,
@@ -311,19 +308,16 @@ export function PointGrid({
     }
   }
 
-  function moveNext(id: string, field: PointCell) {
+  function moveNext(id: string, field: PointCell, target: HTMLElement) {
     if (composing.current) return
     if (mode === 'strip') {
       const fields = Array.from(
-        document.querySelectorAll<HTMLElement>(
+        gridRef.current!.querySelectorAll<HTMLElement>(
           '.point-grid__strip [data-point-field]:not(:disabled)',
         ),
       )
-      const current = fields.findIndex(
-        (element) =>
-          element.dataset.pointRow === id &&
-          element.dataset.pointField === field,
-      )
+      const current = fields.indexOf(target)
+      if (current < 0) return
       if (current === fields.length - 1) addRow()
       else fields[current + 1]?.focus()
       return
@@ -353,7 +347,7 @@ export function PointGrid({
     }
     if (event.shiftKey && field === 'instruction') return
     event.preventDefault()
-    moveNext(id, field)
+    moveNext(id, field, event.currentTarget)
   }
 
   function closePaste() {
@@ -473,7 +467,6 @@ export function PointGrid({
     return source.map((row, visibleIndex) => {
       const index = indexById.get(row.id) ?? 0
       const blank = filledPointRows([row]).length === 0
-      const details = !blank && renderDetails?.(row, index)
       return (
         <Fragment key={row.id}>
           <GridRow
@@ -492,14 +485,6 @@ export function PointGrid({
               tail: mode === 'table' && index === lastIndex && blank,
             }}
           />
-          {details &&
-            (card ? (
-              details
-            ) : (
-              <tr className="checklist-detail-row">
-                <td colSpan={8}>{details}</td>
-              </tr>
-            ))}
         </Fragment>
       )
     })

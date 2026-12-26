@@ -17,7 +17,8 @@ import { createBlankPointRow } from '../../templates/pointRowIdentity'
 
 /** 實測欄保留穩定 client_id；重排項目或欄位不會改變數值標準綁定。 */
 export type EditorRow = PointRow & {
-  fields: MeasurementFieldIn[]
+  serverId?: string
+  fields: (MeasurementFieldIn & { serverId?: string })[]
   boundField?: string
 }
 
@@ -38,8 +39,20 @@ export function reconcileRows(rows: PointRow[]): EditorRow[] {
   const used = new Set<string>()
   return rows.map((row) => {
     const previous = row as Partial<EditorRow>
-    let fields = previous.fields
+    const copied = !!previous.serverId && row.id !== previous.serverId
+    let fields = previous.fields?.map((field) =>
+      copied
+        ? { ...field, serverId: undefined, client_id: crypto.randomUUID() }
+        : field,
+    )
     let boundField = previous.boundField
+    if (copied) {
+      const index =
+        previous.fields?.findIndex(
+          (field) => field.client_id === boundField,
+        ) ?? -1
+      boundField = fields?.[index]?.client_id
+    }
     if (!fields) {
       const type =
         row.measurement === '日期時間'
@@ -63,7 +76,11 @@ export function reconcileRows(rows: PointRow[]): EditorRow[] {
     fields = fields.map((field) => {
       let next = field
       if (used.has(field.client_id)) {
-        next = { ...field, client_id: crypto.randomUUID() }
+        next = {
+          ...field,
+          serverId: undefined,
+          client_id: crypto.randomUUID(),
+        }
         if (boundField === field.client_id) boundField = next.client_id
       }
       used.add(next.client_id)
@@ -81,11 +98,18 @@ export function reconcileRows(rows: PointRow[]): EditorRow[] {
         if (!numeric) fields = [...fields, field]
         boundField = field.client_id
       }
-      fields = fields.map((field) =>
-        field.client_id === boundField ? { ...field, unit: row.unit } : field,
-      )
     } else boundField = undefined
-    return { ...row, fields, boundField }
+    const unit =
+      fields.find((field) => field.client_id === boundField)?.unit ??
+      fields.find((field) => field.field_type === 'number')?.unit ??
+      ''
+    return {
+      ...row,
+      serverId: copied ? undefined : previous.serverId,
+      fields,
+      boundField,
+      unit,
+    }
   })
 }
 
@@ -93,6 +117,7 @@ export function reconcileRows(rows: PointRow[]): EditorRow[] {
 export function fromPoint(point: ChecklistPointOut): EditorRow {
   return {
     id: point.id,
+    serverId: point.id,
     title: point.title,
     instruction: point.instruction,
     judgment: point.numeric_standard
@@ -104,9 +129,12 @@ export function fromPoint(point: ChecklistPointOut): EditorRow {
       point.numeric_standard || point.text_standard
         ? formatInspectionStandard({
             ...point,
+            measurement_fields: [],
             numeric_standard: point.numeric_standard
               ? {
                   ...point.numeric_standard,
+                  // 單位只由實測欄維護，標準輸入保留數值表達式。
+                  unit: '',
                   range_form: point.numeric_standard.range_form as
                     'interval' | 'tolerance' | null,
                   condition: point.numeric_standard
@@ -122,9 +150,14 @@ export function fromPoint(point: ChecklistPointOut): EditorRow {
     photos: String(point.evidence_requirements[0]?.min_count ?? 1),
     fields: point.measurement_fields.map((field) => ({
       client_id: field.id,
+      serverId: field.id,
       name: field.name,
       field_type: field.field_type,
-      unit: field.unit,
+      unit:
+        field.unit ??
+        (field.id === point.numeric_standard?.measurement_field_id
+          ? point.numeric_standard.unit
+          : null),
       required: field.required,
       time_role: field.time_role,
     })),
@@ -134,9 +167,10 @@ export function fromPoint(point: ChecklistPointOut): EditorRow {
 
 /** 至少一個項目與整張表唯一開始／結束角色在送出前一起檢查。 */
 export function validateRows(rows: EditorRow[]): Record<string, string> {
-  const errors = validatePointRows(rows)
+  const current = reconcileRows(rows)
+  const errors = validatePointRows(current)
   const roles = new Set<string>()
-  for (const row of filledPointRows(rows) as EditorRow[]) {
+  for (const row of filledPointRows(current) as EditorRow[]) {
     if (row.title.trim().length > 256)
       errors[`${row.id}:title`] = '檢查項目名稱最多 256 字'
     if (row.instruction.length > 2000)
@@ -145,7 +179,7 @@ export function validateRows(rows: EditorRow[]): Record<string, string> {
       const key = `${row.id}:field-${i}`
       if (!field.name.trim() || field.name.length > 256)
         errors[key] = '實測欄名稱須為 1～256 字'
-      const unit = field.client_id === row.boundField ? row.unit : field.unit
+      const unit = field.unit
       if (field.field_type === 'number' && !unit?.trim())
         errors[key] = '數值實測欄請填單位'
       if (field.time_role) {
@@ -167,34 +201,35 @@ export function validateRows(rows: EditorRow[]): Record<string, string> {
 
 /** 只送資料層契約欄位；數值標準綁定選定的實測欄（SHT-R09）。 */
 export function toPoints(rows: EditorRow[]): PointIn[] {
-  return (filledPointRows(rows) as EditorRow[]).map((row, index) => {
-    const standard =
-      row.judgment === 'numeric'
-        ? parseInspectionStandard(row.standard, row.unit)
-        : null
-    return {
-      sequence: index + 1,
-      title: row.title.trim(),
-      instruction: row.instruction,
-      text_standard:
-        row.judgment === 'text' ? { text: row.standard.trim() } : null,
-      numeric_standard: standard
-        ? { ...standard, measurement_field_client_id: row.boundField! }
-        : null,
-      measurement_fields: row.fields.map((field) => ({
-        ...field,
-        name: field.name.trim(),
-        unit:
-          field.field_type === 'number'
-            ? field.client_id === row.boundField
-              ? row.unit.trim()
-              : field.unit?.trim()
-            : null,
-        time_role: field.field_type === 'datetime' ? field.time_role : null,
-      })),
-      evidence_requirements: [{ min_count: Number(row.photos || '1') }],
-    }
-  })
+  return (filledPointRows(reconcileRows(rows)) as EditorRow[]).map(
+    (row, index) => {
+      const standard =
+        row.judgment === 'numeric'
+          ? parseInspectionStandard(row.standard, row.unit)
+          : null
+      return {
+        ...(row.serverId ? { id: row.serverId } : {}),
+        sequence: index + 1,
+        title: row.title.trim(),
+        instruction: row.instruction,
+        text_standard:
+          row.judgment === 'text' ? { text: row.standard.trim() } : null,
+        numeric_standard: standard
+          ? { ...standard, measurement_field_client_id: row.boundField! }
+          : null,
+        measurement_fields: row.fields.map((field) => ({
+          ...(field.serverId ? { id: field.serverId } : {}),
+          client_id: field.client_id,
+          field_type: field.field_type,
+          required: field.required,
+          name: field.name.trim(),
+          unit: field.field_type === 'number' ? field.unit?.trim() : null,
+          time_role: field.field_type === 'datetime' ? field.time_role : null,
+        })),
+        evidence_requirements: [{ min_count: Number(row.photos || '1') }],
+      }
+    },
+  )
 }
 
 /** 新表先給一列輸入入口，空白列不計入儲存內容。 */

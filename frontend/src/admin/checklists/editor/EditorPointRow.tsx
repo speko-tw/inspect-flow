@@ -28,6 +28,46 @@ export function EditorPointRow({
   canMoveDown,
 }: Props) {
   const row = source as EditorRow
+  const [pending, setPending] = useState<{
+    kind: 'record' | 'standard'
+    value: string
+  } | null>(null)
+  function standardMode(value: string, confirmed = false) {
+    if (row.standard.trim() && !confirmed) {
+      setPending({ kind: 'standard', value })
+      return
+    }
+    onChange({
+      ...row,
+      judgment: value as EditorRow['judgment'],
+      standard: '',
+    })
+  }
+  const confirmation = pending && (
+    <div
+      className="checklist-switch-confirm"
+      role="group"
+      aria-label="確認切換設定"
+    >
+      <p>
+        切換會清除原設定中的實測欄、標準、單位或起訖用途。
+        原設定仍保留，確認後才清除。
+      </p>
+      <Button type="button" onClick={() => setPending(null)}>
+        保留原設定
+      </Button>
+      <Button
+        type="button"
+        onClick={() => {
+          if (pending.kind === 'record') recordMode(pending.value, true)
+          else standardMode(pending.value, true)
+          setPending(null)
+        }}
+      >
+        確認切換並清除
+      </Button>
+    </div>
+  )
   const [manuallyExpanded, setExpanded] = useState(false)
   const expanded =
     manuallyExpanded ||
@@ -36,14 +76,19 @@ export function EditorPointRow({
   const first = row.fields[0]
   const mode = first?.field_type ?? 'judge'
   const detailsId = `details-${row.id}`
-  function recordMode(value: string) {
-    // 已有多欄或綁定標準時，明示到實測欄設定，避免切換時默默刪資料。
+  function recordMode(value: string, confirmed = false) {
+    const clears =
+      value === 'judge'
+        ? row.fields.length > 0
+        : !!first &&
+          first.field_type !== value &&
+          (!!first.unit || !!first.time_role)
+    if (clears && !confirmed) {
+      setPending({ kind: 'record', value })
+      return
+    }
     if (value === 'judge') {
-      onChange({
-        ...row,
-        unit: '',
-        fields: [],
-      })
+      onChange({ ...row, unit: '', fields: [] })
     } else {
       const field = first ?? newField(row.title)
       onChange({
@@ -109,13 +154,13 @@ export function EditorPointRow({
         <div className="checklist-standard">
           <select
             id={`${id}-kind`}
+            data-point-row={row.id}
+            data-point-field="standard"
             onKeyDown={(event) => actions.enter(event, row.id, 'standard')}
             aria-label={`標準方式 ${position}`}
             value={row.judgment || 'none'}
             disabled={blocked}
-            onChange={(e) =>
-              actions.update(row.id, 'judgment', e.target.value)
-            }
+            onChange={(e) => standardMode(e.target.value)}
           >
             <option value="none">不設標準</option>
             <option value="text">文字標準</option>
@@ -154,14 +199,15 @@ export function EditorPointRow({
           onChange={(e) => {
             if (
               key === 'unit' &&
-              first?.field_type === 'number' &&
-              !row.boundField
+              row.fields.some((field) => field.field_type === 'number')
             ) {
               onChange({
                 ...row,
                 unit: e.target.value,
-                fields: row.fields.map((f, i) =>
-                  i === 0 ? { ...f, unit: e.target.value } : f,
+                fields: row.fields.map((f) =>
+                  f.client_id === (row.boundField ?? first?.client_id)
+                    ? { ...f, unit: e.target.value }
+                    : f,
                 ),
               })
             } else actions.update(row.id, key, e.target.value)
@@ -213,6 +259,11 @@ export function EditorPointRow({
           <Button
             key={name}
             type="button"
+            id={
+              name === '上移' || name === '下移'
+                ? `move-${row.id}-${name === '上移' ? 'up' : 'down'}`
+                : undefined
+            }
             disabled={disabled}
             title={name}
             aria-label={`${name}第 ${index + 1} 項`}
@@ -268,6 +319,7 @@ export function EditorPointRow({
           ))}
         </div>
         {controls}
+        {confirmation}
         {details}
       </article>
     )
@@ -282,6 +334,11 @@ export function EditorPointRow({
           ))}
         <td>{controls}</td>
       </tr>
+      {confirmation && (
+        <tr>
+          <td colSpan={7}>{confirmation}</td>
+        </tr>
+      )}
       {expanded && (
         <tr className="checklist-detail-row">
           <td colSpan={7}>{details}</td>
