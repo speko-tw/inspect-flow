@@ -6,7 +6,8 @@ import {
   within,
 } from '@testing-library/react'
 import { StrictMode } from 'react'
-import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router'
+import { Link, Route, Routes, useNavigate } from 'react-router'
+import { DataMemoryRouter } from '../../../testing/DataMemoryRouter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { setSheetsTransport, sheetsApi } from '../../../sheets/api'
@@ -59,14 +60,14 @@ function setup(
   configure?.(mock)
   const restore = installTransport(mock.transport)
   const view = render(
-    <MemoryRouter initialEntries={[initialEntry]}>
+    <DataMemoryRouter initialEntries={[initialEntry]}>
       <Routes>
         <Route
           path="/projects/:projectId/sheets"
           element={<SheetListPage canCreate={canCreate} />}
         />
       </Routes>
-    </MemoryRouter>,
+    </DataMemoryRouter>,
   )
   return { ...mock, restore, ...view }
 }
@@ -145,7 +146,7 @@ describe('SheetListPage', () => {
     const table = await screen.findByRole('table', { name: '已作廢查驗單' })
     fireEvent.click(within(table).getAllByRole('button', { name: '恢復' })[0])
     fireEvent.click(screen.getByRole('button', { name: '確認恢復' }))
-    await screen.findByText('已恢復查驗單。')
+    await screen.findByText('已恢復查驗單。已重新計入進度。')
     expect(app.controls.calls.some((c) => c.id === 'sheets.restore')).toBe(
       true,
     )
@@ -223,7 +224,7 @@ describe('SheetListPage', () => {
     const undo = installTransport(mock.transport)
     const base = `/projects/${PROJECT_ID}/sheets`
     render(
-      <MemoryRouter initialEntries={['/before', base]} initialIndex={1}>
+      <DataMemoryRouter initialEntries={['/before', base]} initialIndex={1}>
         <BrowserBack />
         <Routes>
           <Route path="/before" element={<p>搜尋前的頁面</p>} />
@@ -232,7 +233,7 @@ describe('SheetListPage', () => {
             element={<SheetListPage />}
           />
         </Routes>
-      </MemoryRouter>,
+      </DataMemoryRouter>,
     )
     await screen.findAllByRole('table')
     const input =
@@ -273,7 +274,7 @@ describe('SheetListPage', () => {
       .world()
       .sheets.find((s) => s.status === 'PENDING')!
     render(
-      <MemoryRouter initialEntries={[base]}>
+      <DataMemoryRouter initialEntries={[base]}>
         <Link to="/away">離開專案</Link>
         <Link to={`${base}/${other.id}`}>另一張單</Link>
         <Routes>
@@ -287,7 +288,7 @@ describe('SheetListPage', () => {
             element={<SheetDetailPage />}
           />
         </Routes>
-      </MemoryRouter>,
+      </DataMemoryRouter>,
     )
     await screen.findAllByRole('table')
     const reads = mock.controls.calls.filter(
@@ -652,7 +653,7 @@ describe('SheetListPage', () => {
       const undo = installTransport(mock.transport)
       const base = `/projects/${PROJECT_ID}/sheets`
       const content = (
-        <MemoryRouter initialEntries={[base]}>
+        <DataMemoryRouter initialEntries={[base]}>
           <BrowserBack />
           <Routes>
             <Route
@@ -664,7 +665,7 @@ describe('SheetListPage', () => {
               element={<SheetDetailPage />}
             />
           </Routes>
-        </MemoryRouter>
+        </DataMemoryRouter>
       )
       render(strict ? <StrictMode>{content}</StrictMode> : content)
       await screen.findAllByRole('table')
@@ -766,7 +767,7 @@ describe('SheetListPage', () => {
     const undo = installTransport(mock.transport)
     const base = `/projects/${PROJECT_ID}/sheets`
     const app = (owner: string) => (
-      <MemoryRouter initialEntries={[base]}>
+      <DataMemoryRouter initialEntries={[base]}>
         <Routes>
           <Route
             path="/projects/:projectId/sheets"
@@ -777,7 +778,7 @@ describe('SheetListPage', () => {
             element={<SheetDetailPage />}
           />
         </Routes>
-      </MemoryRouter>
+      </DataMemoryRouter>
     )
     const view = render(app('DEMO-first'))
     await screen.findAllByRole('table')
@@ -857,7 +858,9 @@ describe('SheetListPage', () => {
       target: { value: person.id },
     })
     fireEvent.click(screen.getByRole('button', { name: '確認派出' }))
-    await screen.findByText('已派出 1 張查驗單。')
+    await screen.findByText(
+      '已派出 1 張查驗單。現場人員會在「我的查驗單」看到。',
+    )
     if (epoch !== testEpoch) return
     await waitFor(() =>
       expect(
@@ -970,14 +973,14 @@ describe('SheetListPage', () => {
       return mock.transport(id, args)
     }) as typeof mock.transport)
     render(
-      <MemoryRouter initialEntries={[`/projects/${PROJECT_ID}/sheets`]}>
+      <DataMemoryRouter initialEntries={[`/projects/${PROJECT_ID}/sheets`]}>
         <Routes>
           <Route
             path="/projects/:projectId/sheets"
             element={<SheetListPage />}
           />
         </Routes>
-      </MemoryRouter>,
+      </DataMemoryRouter>,
     )
     await waitFor(() =>
       expect(document.querySelector('.sheet-system tbody tr')).not.toBeNull(),
@@ -1043,14 +1046,14 @@ describe('SheetListPage', () => {
         return mock.transport(id, args)
       }) as typeof mock.transport)
       render(
-        <MemoryRouter initialEntries={[`/projects/${PROJECT_ID}/sheets`]}>
+        <DataMemoryRouter initialEntries={[`/projects/${PROJECT_ID}/sheets`]}>
           <Routes>
             <Route
               path="/projects/:projectId/sheets"
               element={<SheetListPage />}
             />
           </Routes>
-        </MemoryRouter>,
+        </DataMemoryRouter>,
       )
       const rows = () =>
         document.querySelectorAll('.sheet-system tbody tr').length

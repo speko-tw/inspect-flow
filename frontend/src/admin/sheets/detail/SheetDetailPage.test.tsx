@@ -5,7 +5,8 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { Route, Routes } from 'react-router'
+import { DataMemoryRouter } from '../../../testing/DataMemoryRouter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { setSheetsTransport, sheetsApi, type SheetRole } from '../../../sheets'
@@ -38,7 +39,7 @@ async function show(
   restore = setSheetsTransport(mock.transport)
   const path = `/projects/${PROJECT_ID}/sheets`
   render(
-    <MemoryRouter initialEntries={[`${path}/${sheet.id}${suffix}`]}>
+    <DataMemoryRouter initialEntries={[`${path}/${sheet.id}${suffix}`]}>
       <Routes>
         <Route
           path="/projects/:projectId/sheets/:sheetId/*"
@@ -56,7 +57,7 @@ async function show(
           element={<p>清單返回點</p>}
         />
       </Routes>
-    </MemoryRouter>,
+    </DataMemoryRouter>,
   )
   if (expectLoaded) await screen.findByRole('heading', { name: sheet.name })
   return { ...mock, sheet }
@@ -393,6 +394,37 @@ describe('內業單頁的動作契約', () => {
       ).not.toHaveAttribute('aria-busy')
     },
   )
+
+  it('原則 12：動作框裡打了原因還沒送出，離開前提醒；沒打字就不提醒', async () => {
+    await show('PENDING')
+    fireEvent.click(screen.getByRole('button', { name: '作廢這張單' }))
+    const dialog = screen.getByRole('dialog', { name: '作廢這張查驗單？' })
+    // 沒填任何東西：重新整理與站內離開都不提醒。
+    const quiet = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(quiet)
+    expect(quiet.defaultPrevented).toBe(false)
+    fireEvent.change(within(dialog).getByLabelText('原因（必填）'), {
+      target: { value: '寫到一半' },
+    })
+    // 重新整理與關閉分頁：瀏覽器原生確認。
+    const unload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(true)
+    // 站內連結：頁內確認框，「繼續編輯」保留輸入。
+    fireEvent.click(screen.getByRole('link', { name: '返回查驗單清單' }))
+    expect(
+      await screen.findByRole('heading', { name: '有尚未儲存的變更' }),
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
+    expect(screen.queryByText('清單返回點')).toBeNull()
+    expect(within(dialog).getByLabelText('原因（必填）')).toHaveValue(
+      '寫到一半',
+    )
+    // 「捨棄變更」才真的離開。
+    fireEvent.click(screen.getByRole('link', { name: '返回查驗單清單' }))
+    fireEvent.click(await screen.findByRole('button', { name: '捨棄變更' }))
+    expect(await screen.findByText('清單返回點')).toBeVisible()
+  })
 
   it('審查回歸：查閱者沒有紀錄分頁，直接開紀錄也不發請求', async () => {
     const app = await show(

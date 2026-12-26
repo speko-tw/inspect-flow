@@ -385,7 +385,7 @@ export default function SheetListPage({
         setNotice('已刪除查驗單。')
       } else if (dialog === 'restore' && target) {
         await sheetsApi.restore(target.id)
-        setNotice('已恢復查驗單。')
+        setNotice('已恢復查驗單。已重新計入進度。')
       } else {
         const ids = target ? [target.id] : dispatchable.map((s) => s.id)
         await sheetsApi.dispatchBatch(projectId, {
@@ -395,7 +395,9 @@ export default function SheetListPage({
         setSelected(
           (old) => new Map([...old].filter(([id]) => !ids.includes(id))),
         )
-        setNotice(`已派出 ${ids.length} 張查驗單。`)
+        setNotice(
+          `已派出 ${ids.length} 張查驗單。現場人員會在「我的查驗單」看到。`,
+        )
       }
       clearSheetListMemory()
       setRestored(undefined)
@@ -601,6 +603,7 @@ export default function SheetListPage({
     <section className="sheets-page sheet-list">
       <PageHeader
         title="查驗單"
+        description="查驗單＝這次要查的單；檢查表＝先印好的表。"
         action={
           canCreate && (
             <Link
@@ -616,9 +619,6 @@ export default function SheetListPage({
           )
         }
       />
-      <p className="sheet-intro text-note">
-        查驗單＝這次要查的一張；檢查表＝事先印好的表。
-      </p>
       <StatusLine
         now={stats && `共 ${stats.total} 張，${stats.by_view.PENDING} 張待填`}
         next={nextInstruction}

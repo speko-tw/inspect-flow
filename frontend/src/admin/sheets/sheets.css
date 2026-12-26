@@ -11,12 +11,6 @@
 .sheets-page h1 {
   overflow-wrap: anywhere;
 }
-.sheets-page > .page-header {
-  margin-bottom: var(--space-2);
-}
-.sheet-intro {
-  margin: var(--space-1) 0;
-}
 .sheet-subline {
   display: block;
   overflow-wrap: anywhere;
@@ -58,8 +52,6 @@
   align-items: center;
 }
 .sheets-page label {
-  display: grid;
-  gap: var(--space-2);
   min-width: 0;
 }
 .sheet-filter-fields > label,
@@ -81,10 +73,7 @@
 }
 .sheets-page input[type='checkbox'] {
   flex-shrink: 0;
-  width: 22px;
-  height: 22px;
   margin: 0;
-  vertical-align: middle;
 }
 .sheet-condition-row,
 .sheet-row-title {
@@ -152,6 +141,7 @@
 .sheet-detail > .data-table-actions > a:not(.btn) {
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
 }
 .sheet-events li {
   padding: var(--space-3) 0;
@@ -164,9 +154,6 @@
 .sheet-sentence {
   display: inline;
   margin-right: var(--space-1);
-}
-.sheets-page [role='tablist'] {
-  gap: var(--space-2);
 }
 .sheet-guidance {
   margin-block: var(--space-2);
@@ -280,41 +267,9 @@
   .sheet-more-filters[open] {
     grid-column: 1 / -1;
   }
-  .sheet-system th[data-card-area='title'] {
-    padding-left: 64px;
-  }
-  .sheet-system .sheet-row-title,
-  .sheet-system .sheet-row-meta {
-    padding-left: 48px;
-  }
-  /* 勾選框以整列為基準，垂直置中。 */
-  .sheet-system .sheet-select-control {
-    position: absolute;
-    left: var(--space-4);
-    top: 50%;
-    transform: translateY(-50%);
-  }
   .sheet-filters > summary,
   .sheet-selection-explanation > summary {
     display: none;
-  }
-  .sheets-page .sheet-mobile-tag {
-    display: none;
-  }
-  .sheet-system .sheet-row-next {
-    flex-wrap: nowrap;
-  }
-  .sheet-system td[data-card-area='action'] {
-    width: 1%;
-    white-space: nowrap;
-  }
-  /* 每列內容垂直置中；項目表的多行內容維持靠上。 */
-  .sheet-system .data-table td {
-    vertical-align: middle;
-  }
-  /* 狀態欄的徽章（含逾期）同一行，不折到下面。 */
-  .sheet-system .data-table td .badge-row {
-    flex-wrap: nowrap;
   }
   .sheet-items th:nth-child(2) {
     width: 21%;
@@ -345,15 +300,8 @@
   .sheet-filters[open] {
     margin: var(--space-2) 0;
   }
-  .sheet-intro {
-    line-height: 1.4;
-  }
   .sheet-system {
     margin-top: 0;
-  }
-  /* 44px 勾選區已含兩側內距，名稱不再額外縮窄。 */
-  .sheet-system .sheet-row-title {
-    gap: 0;
   }
   .sheet-results {
     display: flex;
@@ -415,5 +363,48 @@
   }
   .sheet-selection-row .sheet-selection-help {
     margin: 0 0 var(--space-2);
+  }
+}
+
+/* 清單在 1000px 以下由共用 DataTable 改成列卡（patterns.css），所以表格版的
+   排版從 1001px 起才生效，勾選框與名稱縮排不會在平板寬度疊在文字上。 */
+@media (min-width: 62.5625rem) {
+  .sheet-system th[data-card-area='title'] {
+    padding-left: 64px;
+  }
+  .sheet-system .sheet-row-title,
+  .sheet-system .sheet-row-meta {
+    padding-left: 48px;
+  }
+  /* 勾選框以整列為基準，垂直置中。 */
+  .sheet-system .sheet-select-control {
+    position: absolute;
+    left: var(--space-4);
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .sheets-page .sheet-mobile-tag {
+    display: none;
+  }
+  .sheet-system .sheet-row-next {
+    flex-wrap: nowrap;
+  }
+  .sheet-system td[data-card-area='action'] {
+    width: 1%;
+    white-space: nowrap;
+  }
+  /* 每列內容垂直置中；項目表的多行內容維持靠上。 */
+  .sheet-system .data-table td {
+    vertical-align: middle;
+  }
+  /* 狀態欄的徽章（含逾期）同一行，不折到下面。 */
+  .sheet-system .data-table td .badge-row {
+    flex-wrap: nowrap;
+  }
+}
+@media (max-width: 62.5rem) {
+  /* 44px 勾選區已含兩側內距，名稱不再額外縮窄。 */
+  .sheet-system .sheet-row-title {
+    gap: 0;
   }
 }

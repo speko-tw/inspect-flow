@@ -31,6 +31,11 @@ import {
 } from '../../../sheets'
 import { PageHeader } from '../../../components/PageHeader'
 import { Notice } from '../../../ui/Notice'
+import {
+  UnsavedLeaveBox,
+  useUnsavedNavigationGuard,
+} from '../../../ui/navigation'
+import { BackLink } from '../../../layout/BackLink'
 import { listProjectMembers, type ProjectMember } from '../../projects/api'
 import {
   nextStep,
@@ -43,7 +48,7 @@ import { sheetError, sheetsReady } from '../resources'
 import '../sheets.css'
 import { useWideSheetLayout } from '../useWideSheetLayout'
 import SheetActionDialog from './SheetActionDialog'
-import { CONFIRM, type Action } from './sheetActions'
+import { DONE, type Action } from './sheetActions'
 import SheetPanel from './SheetPanel'
 import { formatSheetDate } from './sheetDate'
 import { clearSheetListMemory, listMemory } from '../listMemory'
@@ -144,6 +149,23 @@ export default function SheetDetailPage({
     id: string
     number: string
   } | null>(null)
+  // 動作框裡打了原因或改了欄位卻還沒送出：離開頁面前提醒（原則 12）。
+  const baseline =
+    sheet && action === 'edit'
+      ? editableBasics(sheet)
+      : sheet && action === 'correct_basics'
+        ? basics(sheet)
+        : null
+  const leaveGuard = useUnsavedNavigationGuard(
+    Boolean(
+      action &&
+      (reason.trim() ||
+        (baseline &&
+          Object.entries(form).some(
+            ([key, value]) => baseline[key] !== value,
+          ))),
+    ),
+  )
 
   useEffect(() => {
     let active = true
@@ -218,7 +240,9 @@ export default function SheetDetailPage({
       if (action === 'delete') {
         await sheetsApi.remove(sheet.id)
         clearSheetListMemory()
-        navigate(base, { state: { notice: '已刪除查驗單。' } })
+        leaveGuard.allowNavigation(() =>
+          navigate(base, { state: { notice: '已刪除查驗單。' } }),
+        )
         return
       }
       if (action === 'dispatch')
@@ -259,10 +283,12 @@ export default function SheetDetailPage({
         }
       }
       clearSheetListMemory()
-      setNotice(`${CONFIRM[action].replace(/^確認/, '已')}。`)
+      setNotice(DONE[action])
       setAction(null)
       if (action === 'cancel' && reopen) {
-        navigate(`${base}/new?from=${sheet.id}`)
+        leaveGuard.allowNavigation(() =>
+          navigate(`${base}/new?from=${sheet.id}`),
+        )
         return
       }
       setReload((n) => n + 1)
@@ -323,7 +349,7 @@ export default function SheetDetailPage({
   if (!sheet)
     return (
       <section className="sheets-page">
-        <Link to={base}>返回查驗單清單</Link>
+        <BackLink to={base}>返回查驗單清單</BackLink>
         {error ? (
           <EmptyState
             kind="error"
@@ -446,13 +472,12 @@ export default function SheetDetailPage({
           : 'sheets-page sheet-detail'
       }
     >
-      <Link
+      <BackLink
         to={back}
         state={{ restoreSheetList: Boolean(returnTo?.split('?')[0] === base) }}
-        className="back-link"
       >
         返回查驗單清單
-      </Link>
+      </BackLink>
       <PageHeader
         title={sheet.name}
         action={
@@ -651,6 +676,7 @@ export default function SheetDetailPage({
         )}
       </DangerZone>
       {primary && !action && <BottomBar>{primary}</BottomBar>}
+      <UnsavedLeaveBox guard={leaveGuard} />
       {action && (
         <SheetActionDialog
           action={action}

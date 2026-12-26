@@ -25,3 +25,13 @@ export const CONFIRM: Record<Action, string> = {
   correct_basics: '確認更正',
   edit: '儲存修改',
 }
+/** 做完就地說結果與下一步（原則 12）。 */
+export const DONE: Record<Action, string> = {
+  dispatch: '已派出。現場人員會在「我的查驗單」看到。',
+  assign: '已改派。',
+  cancel: '已作廢。不算進度、不進報告，紀錄還在。',
+  delete: '已刪除查驗單。',
+  restore: '已恢復。已重新計入進度。',
+  correct_basics: '已更正。舊的值留在紀錄裡。',
+  edit: '已儲存修改。',
+}
