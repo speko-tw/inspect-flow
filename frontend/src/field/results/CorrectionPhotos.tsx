@@ -14,7 +14,7 @@ import type { PreparedFieldPhotoReplacement } from './photoCorrectionsApi'
 import type { Point } from './resultTypes'
 
 /**
- * 更正模式下的項次照片：可改註記，或替換現場版；
+ * 更正模式下的檢查項目照片：可改註記，或替換現場版；
  * 替換時改顯示編修器。
  */
 export function CorrectionPhotos({
@@ -63,14 +63,14 @@ export function CorrectionPhotos({
           <p>{photo.caption || '未填註記'}</p>
           <small>
             {photo.is_overview
-              ? '總覽照片（不計入項次覆蓋）'
-              : `佐證項次：${photo.point_ids
+              ? '總覽照片（不計入檢查項目覆蓋）'
+              : `佐證檢查項目：${photo.point_ids
                   .map(
                     (id) =>
                       points.find((point) => point.pointId === id)?.sequence,
                   )
                   .filter((sequence): sequence is number => sequence != null)
-                  .map((sequence) => `項次 ${sequence}`)
+                  .map((sequence) => `檢查項目 ${sequence}`)
                   .join('、')}`}
           </small>
           <label className="field-result-input">

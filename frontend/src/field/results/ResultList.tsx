@@ -16,7 +16,7 @@ import { pointActionLabel, resultBadgeText, severityLabel } from './resultCopy'
 import type { Point, ResultScreen } from './resultTypes'
 
 /**
- * 項目清單：每個項次一張卡，進行中的任務給「開始／修改作答」，
+ * 項目清單：每個檢查項目一張卡，進行中的任務給「開始／修改作答」，
  * 其餘給「查看結果」；底部是照片總覽入口與「檢查並完成」。
  */
 export function ResultList({
@@ -114,7 +114,7 @@ export function ResultList({
           label="排序"
           value={sort}
           options={[
-            { value: 'order', label: '依項次' },
+            { value: 'order', label: '依檢查項目' },
             { value: 'issues', label: '不符合優先' },
           ]}
           onChange={(value) => {
@@ -138,7 +138,7 @@ export function ResultList({
               <Card className="field-result-card">
                 <div className="field-result-card-body">
                   <span className="field-point-number">
-                    項次 {point.sequence}
+                    檢查項目 {point.sequence}
                   </span>
                   <h3>{point.title}</h3>
                   {/* UDS-R31、T29-1：判定標籤在標題下方同一列。 */}

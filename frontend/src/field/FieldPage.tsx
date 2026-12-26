@@ -1,5 +1,6 @@
 import { SuggestedAssignee } from '../ui/SuggestedAssignee'
-import { useEffect, useRef, useState } from 'react'
+import { SheetSaveNotice } from './results/sheet/SheetSaveNotice'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Link,
   matchPath,
@@ -83,7 +84,7 @@ function taskTitle(task: FieldTask) {
  *
  * @returns Field 首頁內容與共用導覽。
  */
-export default function FieldPage() {
+export default function FieldPage({ children }: { children?: ReactNode }) {
   const { user } = useCurrentUser()
   const [listMemory] = useState(() => new Map<string, ListState>())
   const [returnKeys] = useState(() => new Set<string>())
@@ -104,7 +105,8 @@ export default function FieldPage() {
     !matchPath({ path: ROUTES.fieldTasks.path, end: true }, location.pathname)
   const notice = (location.state as { notice?: unknown } | null)?.notice
   const taskAccessDenied =
-    !unknownPath && !canAccessRoute(user, ROUTES.fieldTasks)
+    (!unknownPath || Boolean(children)) &&
+    !canAccessRoute(user, ROUTES.fieldTasks)
   return (
     <>
       <AppHeader
@@ -115,8 +117,11 @@ export default function FieldPage() {
       <div className="field-shell field-redesign">
         <main>
           {typeof notice === 'string' && <Notice>{notice}</Notice>}
+          <SheetSaveNotice />
           {taskAccessDenied ? (
             <AccessDeniedPage headingLevel={2} />
+          ) : children ? (
+            children
           ) : detailId ? (
             <TaskDetail
               key={detailId}

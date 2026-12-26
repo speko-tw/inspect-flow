@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import {
   Link,
   Route,
@@ -36,6 +36,9 @@ import { ROUTES } from './routes'
 
 const AdminPage = lazy(() => import('./admin/AdminPage'))
 const FieldPage = lazy(() => import('./field/FieldPage'))
+const SheetResultsPage = lazy(
+  () => import('./field/results/sheet/SheetResultsPage'),
+)
 const SetupPage = lazy(() => import('./setup/SetupPage'))
 const SupportPage = lazy(() => import('./support/SupportPage'))
 
@@ -50,6 +53,19 @@ function SupportRoute() {
         <SupportPage />
       </RouteLoadErrorBoundary>
     </OptionalSession>
+  )
+}
+
+/** SHT-R98：填寫頁與完成前檢視共用同一個已登入現場外殼。 */
+function FieldRoute({ children }: { children?: ReactNode }) {
+  return (
+    <RequireAuth key="field" route={ROUTES.fieldShell}>
+      <UploadQueueUser>
+        <RouteLoadErrorBoundary>
+          <FieldPage>{children}</FieldPage>
+        </RouteLoadErrorBoundary>
+      </UploadQueueUser>
+    </RequireAuth>
   )
 }
 
@@ -239,17 +255,22 @@ function AppShell() {
               }
             />
             <Route
-              path={ROUTES.fieldShell.path}
+              path={ROUTES.fieldSheetFill.path}
               element={
-                <RequireAuth key="field" route={ROUTES.fieldShell}>
-                  <UploadQueueUser>
-                    <RouteLoadErrorBoundary>
-                      <FieldPage />
-                    </RouteLoadErrorBoundary>
-                  </UploadQueueUser>
-                </RequireAuth>
+                <FieldRoute>
+                  <SheetResultsPage embedded />
+                </FieldRoute>
               }
             />
+            <Route
+              path={ROUTES.fieldSheetReview.path}
+              element={
+                <FieldRoute>
+                  <SheetResultsPage embedded />
+                </FieldRoute>
+              }
+            />
+            <Route path={ROUTES.fieldShell.path} element={<FieldRoute />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>

@@ -28,7 +28,7 @@ it.each(['failed', 'rejected'] as const)(
     const entry: QueuedUpload = {
       localId: 'DEMO-upload',
       itemTitle: 'DEMO查核項目',
-      targetText: '項次1',
+      targetText: '檢查項目1',
       caption: '',
       previewUrl: '/DEMO.jpg',
       status: 'sending',
@@ -66,7 +66,7 @@ it('#1254 R1 全部重送只傳可重送失敗列的原鍵', () => {
     (status, i) => ({
       localId: `original-${i}`,
       itemTitle: 'DEMO',
-      targetText: '項次 1',
+      targetText: '檢查項目 1',
       caption: '',
       previewUrl: '/demo.jpg',
       status,

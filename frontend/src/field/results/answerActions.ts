@@ -9,7 +9,7 @@ import type { ResultsDerived } from './useResultsDerived'
 import type { ResultsState } from './useResultsState'
 
 /**
- * 逐項作答：開啟項次、改動草稿時同步排除已解決的欄位錯誤、儲存作答。
+ * 逐項作答：開啟檢查項目、改動草稿時同步排除已解決的欄位錯誤、儲存作答。
  * 每次 render 重新建立，閉包取到的是當次 render 的狀態。
  */
 export function createAnswerActions(
@@ -127,7 +127,7 @@ export function createAnswerActions(
       }
       await saveFieldResult(taskId, current.pointId, body)
       await refresh()
-      setNotice('已儲存這個項次。')
+      setNotice('已儲存這個檢查項目。')
       if (answerFromCheck || selected + 1 === points.length) {
         await openCompletionCheck()
       } else {

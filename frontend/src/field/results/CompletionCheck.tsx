@@ -168,7 +168,7 @@ export function CompletionCheck({
           disabled={confirming}
           onClick={() => setScreen('list')}
         >
-          返回項次清單
+          返回檢查項目清單
         </Button>
         <Button
           variant="primary"

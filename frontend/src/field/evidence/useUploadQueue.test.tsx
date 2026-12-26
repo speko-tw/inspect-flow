@@ -34,7 +34,7 @@ it('#1249 最多同時上傳兩張，重送不重複啟動，依序釋放名額'
       result.current.enqueue({
         request: uploadRequest({ key: `key-${index}` }),
         itemTitle: 'DEMO',
-        targetText: '項次 1',
+        targetText: '檢查項目 1',
         previewUrl: `blob:${index}`,
       })
     }

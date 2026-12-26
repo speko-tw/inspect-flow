@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 
 import {
   fetchFieldResults,
+  type FieldResultTable,
   fetchFieldWorkflowPermissions,
   type FieldTaskDetail,
 } from '../api'
@@ -18,6 +19,7 @@ export function useResultsLifecycle(
   task: FieldTaskDetail,
   s: ResultsState,
   callbacks: {
+    tableSource?: (id: string) => Promise<FieldResultTable>
     onScreenChange?: (screen: 'list' | 'work') => void
     onUnsavedChange?: (dirty: boolean) => void
   },
@@ -38,7 +40,11 @@ export function useResultsLifecycle(
     setLoadError,
     setLoading,
   } = s
-  const { onScreenChange, onUnsavedChange } = callbacks
+  const {
+    onScreenChange,
+    onUnsavedChange,
+    tableSource = fetchFieldResults,
+  } = callbacks
 
   useEffect(() => {
     onScreenChange?.(screen === 'list' ? 'list' : 'work')
@@ -92,7 +98,7 @@ export function useResultsLifecycle(
 
   useEffect(() => {
     let active = true
-    fetchFieldResults(task.id)
+    tableSource(task.id)
       .then((result) => {
         if (active) setTable(result)
       })
@@ -107,7 +113,7 @@ export function useResultsLifecycle(
     return () => {
       active = false
     }
-  }, [setLoadError, setLoading, setTable, task.id])
+  }, [setLoadError, setLoading, setTable, tableSource, task.id])
 
   return dirty
 }

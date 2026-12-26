@@ -1,0 +1,371 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+import {
+  draftsApi,
+  fieldApi,
+  resultsApi,
+  sheetsApi,
+  type CompletionCheck,
+  type FieldSheetDetail,
+  type ResultGroup,
+} from '../../../sheets'
+import { revalidateFieldErrors } from '../../../ui/fieldErrors'
+import { HttpError } from '../../../http'
+import { answerBody, answerErrors, answerFrom, resultBody } from './answer'
+import type { SheetAnswer } from './answer'
+
+type Edit = {
+  value: SheetAnswer
+  baseline: SheetAnswer
+  generation: number
+  resultRevision: number | null
+  draftVersion: number | null
+}
+type Edits = Record<string, Edit>
+
+/** SHT-R60～R72：輸入獨立於快照；慢回應只確認它提交的那個輸入版本。 */
+export function useSheetFlow(id: string) {
+  const [sheet, setSheet] = useState<FieldSheetDetail | null>(null)
+  const [groups, setGroups] = useState<ResultGroup[]>([])
+  const [edits, setEdits] = useState<Edits>({})
+  const editsRef = useRef<Edits>({})
+  const sheetRef = useRef<FieldSheetDetail | null>(null)
+  const request = useRef(0)
+  const alive = useRef(true)
+  const busy = useRef(false)
+  const photoReloadPending = useRef(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [conflict, setConflict] = useState(false)
+  const [comparison, setComparison] = useState<FieldSheetDetail | null>(null)
+  const [check, setCheck] = useState<CompletionCheck | null>(null)
+
+  const reload = useCallback(async () => {
+    const token = request.current + 1
+    request.current = token
+    const [next, result] = await Promise.all([
+      fieldApi.get(id),
+      resultsApi.list(id),
+    ])
+    if (!alive.current || token !== request.current) return null
+    next.points = next.points.toSorted((a, b) => a.sequence - b.sequence)
+    sheetRef.current = next
+    setSheet(next)
+    setGroups(result.items)
+    return next
+  }, [id])
+
+  // 儲存／離開的 GET 不被連續照片通知搶走；操作結束後合併重讀一次。
+  const reloadAfterPhoto = useCallback(() => {
+    if (busy.current) {
+      photoReloadPending.current = true
+      return
+    }
+    void reload().catch(() => {
+      // 照片已送達，保留目前快照；下一次操作仍會重讀伺服器。
+    })
+  }, [reload])
+
+  useEffect(() => {
+    alive.current = true
+    void reload().catch((cause: unknown) => {
+      if (!alive.current) return
+      setError(
+        cause instanceof HttpError && cause.status === 404
+          ? '找不到這張查驗單，或你已無法查看。'
+          : cause instanceof HttpError && cause.status === 403
+            ? '你目前無法查看這張查驗單，請返回清單。'
+            : cause instanceof HttpError && cause.status === 401
+              ? '登入已過期，請重新登入。'
+              : '無法載入查驗單，請重新載入。',
+      )
+    })
+    return () => {
+      alive.current = false
+      request.current++
+    }
+  }, [reload])
+
+  function update(pointId: string, value: SheetAnswer) {
+    const point = sheet?.points.find((p) => p.point_id === pointId)
+    if (!point) return
+    const previous = editsRef.current[pointId]
+    const next = {
+      ...editsRef.current,
+      [pointId]: {
+        value,
+        baseline: previous?.baseline ?? answerFrom(point),
+        generation: (previous?.generation ?? 0) + 1,
+        resultRevision: previous
+          ? previous.resultRevision
+          : (point.result?.revision ?? null),
+        draftVersion: previous
+          ? previous.draftVersion
+          : (point.draft?.version ?? null),
+      },
+    }
+    editsRef.current = next
+    setEdits(next)
+    // 只清除已通過重驗的已知欄位；其他欄位與未知伺服器規則繼續保留。
+    const local = answerErrors(point, value, sheetRef.current!)
+    const nextErrors = revalidateFieldErrors(errors, (path, code) => {
+      if (
+        ![
+          'field.required',
+          'field.invalid',
+          'inspection_result.end_before_start',
+        ].includes(code)
+      )
+        return false
+      const known =
+        [
+          '/outcome',
+          '/severity',
+          '/comment',
+          '/na_kind',
+          '/na_reason',
+        ].includes(path) || /^\/measurements\/\d+\/value$/.test(path)
+      return known && !local[path]
+    })
+    setErrors(nextErrors)
+    if (Object.keys(nextErrors).length === 0) setError('')
+    setNotice('')
+  }
+
+  function failure(cause: unknown) {
+    if (!alive.current) return
+    if (cause instanceof HttpError) {
+      if (cause.status === 401) {
+        setError('登入已過期。輸入仍保留，請用原帳號重新登入後再儲存。')
+        return
+      }
+      if (cause.status === 409) {
+        if (cause.code === 'inspection_task.items_incomplete') {
+          setError('還有項目沒有填齊，請依完成前檢視補齊。')
+          void precheck().catch(() => {
+            // 完成端點已確認缺項，保留提示與原輸入，讓使用者明確重試預檢。
+          })
+          return
+        }
+        if (cause.code?.includes('conflict')) {
+          setConflict(true)
+          setError('內容已被其他人修改。你的輸入仍保留，請先核對最新版本。')
+        } else {
+          setError('查驗單或專案目前無法修改。輸入仍保留，請聯絡專案經理。')
+        }
+        return
+      }
+      if (cause.fields?.length) {
+        setErrors(
+          Object.fromEntries(
+            cause.fields.map((f) => [
+              f.path === '/actual_inspector_identity_type'
+                ? '/actual_inspector_project_member_id'
+                : f.path,
+              f.code,
+            ]),
+          ),
+        )
+        setError('請檢查標示的欄位，輸入仍保留。')
+        return
+      }
+    }
+    setError('無法儲存，輸入仍保留；請確認連線後再試。')
+  }
+
+  /** 每次操作共用同步鎖；React 尚未重繪前的連點也只會送一次。 */
+  async function run(action: () => Promise<void>) {
+    if (busy.current) return
+    busy.current = true
+    setSaving(true)
+    setError('')
+    setErrors({})
+    try {
+      await action()
+    } catch (cause) {
+      failure(cause)
+    } finally {
+      busy.current = false
+      if (alive.current) {
+        setSaving(false)
+        if (photoReloadPending.current) {
+          photoReloadPending.current = false
+          reloadAfterPhoto()
+        }
+      }
+    }
+  }
+
+  /** 完整答案寫結果，半填寫草稿；照片不足不強迫使用者留在這項。 */
+  async function persist(pointId: string): Promise<boolean> {
+    const current = sheetRef.current
+    const point = current?.points.find((p) => p.point_id === pointId)
+    if (!point || !current || conflict) return false
+    const edit = editsRef.current[pointId]
+    if (
+      edit &&
+      (edit.resultRevision !== (point.result?.revision ?? null) ||
+        edit.draftVersion !== (point.draft?.version ?? null))
+    ) {
+      setConflict(true)
+      setError('內容已被其他人修改。你的輸入仍保留，請先核對最新版本。')
+      return false
+    }
+    const value = edit?.value ?? answerFrom(point)
+    const body = answerBody(value)
+    const touched = Boolean(
+      body.outcome || body.comment || body.measurements?.length,
+    )
+    if (!touched && !edit) return true
+    if (!touched) {
+      setError('尚未輸入內容；已保存的草稿不會被清除。')
+      return false
+    }
+    const complete =
+      Object.keys(answerErrors(point, value, current)).length === 0
+    const generation = edit?.generation ?? 0
+    const updated = complete
+      ? {
+          ...point,
+          result: (
+            await resultsApi.put(id, pointId, {
+              ...resultBody(point, value),
+              expected_revision: edit
+                ? edit.resultRevision
+                : (point.result?.revision ?? null),
+            })
+          ).data,
+          draft: null,
+          needs_refill: false,
+        }
+      : {
+          ...point,
+          draft: (
+            await draftsApi.put(id, pointId, {
+              ...body,
+              expected_version: edit
+                ? edit.draftVersion
+                : (point.draft?.version ?? null),
+            })
+          ).data,
+        }
+    if (!alive.current) return false
+    // 先接收寫入後的版本，後續 GET 失敗仍能以正確版本重試。
+    const snapshot = sheetRef.current
+    if (snapshot) {
+      const next = {
+        ...snapshot,
+        points: snapshot.points.map((p) =>
+          p.point_id === pointId ? updated : p,
+        ),
+      }
+      sheetRef.current = next
+      setSheet(next)
+    }
+    const latest = editsRef.current[pointId]
+    const next = { ...editsRef.current }
+    if ((latest?.generation ?? 0) === generation) {
+      delete next[pointId]
+      setComparison(null)
+    } else if (latest)
+      next[pointId] = {
+        ...latest,
+        baseline: value,
+        resultRevision: updated.result?.revision ?? null,
+        draftVersion: updated.draft?.version ?? null,
+      }
+    editsRef.current = next
+    setEdits(next)
+    try {
+      await reload()
+    } catch {
+      setNotice('輸入已送達，清單尚未更新。請重新載入後再繼續。')
+      return false
+    }
+    if ((editsRef.current[pointId]?.generation ?? 0) !== 0) {
+      setNotice('剛才的內容已送達；你後來的新輸入仍保留，請再儲存一次。')
+      return false
+    }
+    return true
+  }
+
+  /** 暫存離開前逐項保存；途中產生的新輸入會留在原頁，不能誤稱已暫存。 */
+  async function persistAll(): Promise<boolean> {
+    for (const pointId of Object.keys(editsRef.current)) {
+      if (!(await persist(pointId))) return false
+    }
+    return Object.keys(editsRef.current).length === 0
+  }
+
+  const precheck = useCallback(async () => {
+    const latest = await resultsApi.completionCheck(id)
+    if (alive.current) setCheck(latest)
+    return latest
+  }, [id])
+
+  async function bulkNa(pointIds: string[]) {
+    await resultsApi.bulkNa(id, { point_ids: pointIds, na_reason: null })
+    await reload()
+  }
+
+  async function reloadConflict() {
+    const latest = await reload()
+    if (latest) {
+      setComparison(latest)
+      const next = Object.fromEntries(
+        Object.entries(editsRef.current).map(([pointId, edit]) => {
+          const point = latest.points.find((p) => p.point_id === pointId)
+          return [
+            pointId,
+            {
+              ...edit,
+              resultRevision: point?.result?.revision ?? null,
+              draftVersion: point?.draft?.version ?? null,
+            },
+          ]
+        }),
+      )
+      editsRef.current = next
+      setEdits(next)
+      setConflict(false)
+      setError('')
+      setNotice('已載入最新版本。你的輸入仍保留，請核對後再儲存。')
+    }
+  }
+
+  return {
+    sheet,
+    groups,
+    edits,
+    saving,
+    error,
+    notice,
+    errors,
+    conflict,
+    comparison,
+    check,
+    dirty: Object.values(edits).some(
+      (e) => JSON.stringify(e.value) !== JSON.stringify(e.baseline),
+    ),
+    update,
+    failure,
+    run,
+    persist,
+    persistAll,
+    reload,
+    reloadConflict,
+    hasEdits: () => Object.keys(editsRef.current).length > 0,
+    precheck,
+    reloadAfterPhoto,
+    bulkNa,
+    setError,
+    setErrors,
+    setNotice,
+    complete: sheetsApi.complete,
+  }
+}
+
+/** 頁面與子畫面只取用需要的值，避免把整包 hook 放進 effect 相依。 */
+export type SheetFlow = ReturnType<typeof useSheetFlow>

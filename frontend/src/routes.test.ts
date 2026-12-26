@@ -327,6 +327,8 @@ describe('product route metadata', () => {
       [ROUTES.projectItemChange, '/projects/p1/checklists/i1'],
       [ROUTES.fieldTasks, '/sheets'],
       [ROUTES.fieldTask, '/sheets/t1'],
+      [ROUTES.fieldSheetFill, '/sheets/t1/fill/p1'],
+      [ROUTES.fieldSheetReview, '/sheets/t1/review'],
       [ROUTES.fieldShell, '/sheets/t1/extra'],
     ] as const
 
@@ -479,8 +481,6 @@ describe('planned v0.8.0 routes', () => {
       '/projects/:projectId/reports/:reportId/history',
       '/sheets/:id/photos',
       '/sheets/:id/deficiencies',
-      '/sheets/:id/fill/:pointId',
-      '/sheets/:id/review',
     ])
   })
 

@@ -142,7 +142,7 @@ export function AlbumSelection({
     : opening
       ? '正在逐張產生縮圖，請稍候。'
       : invalid.length > 0
-        ? `請為第 ${invalid.map((row) => row.id + 1).join('、')} 張照片選擇至少一個項次。`
+        ? `請為第 ${invalid.map((row) => row.id + 1).join('、')} 張照片選擇至少一個檢查項目。`
         : !rows.length
           ? '沒有待上傳照片。'
           : rows.every((row) => row.error)
@@ -163,11 +163,11 @@ export function AlbumSelection({
             checked={values.overview}
             onChange={(event) => change({ overview: event.target.checked })}
           />
-          {prefix}總覽照片（不計入項次需求）
+          {prefix}總覽照片（不計入檢查項目需求）
         </label>
         {!values.overview && (
           <fieldset>
-            <legend>{prefix}對應項次（可複選）</legend>
+            <legend>{prefix}對應檢查項目（可複選）</legend>
             {item.points.map((point) => (
               <label className="evidence-check" key={point.id}>
                 <input
@@ -316,7 +316,7 @@ export function AlbumSelection({
                       valuesOf(row).pointIds.includes(point.id),
                     )
                     .map(pointLabel)
-                    .join('、') || '尚未選擇項次'}
+                    .join('、') || '尚未選擇檢查項目'}
               {(row.values?.pointIds !== undefined ||
                 row.values?.overview !== undefined) &&
                 '（個別設定）'}

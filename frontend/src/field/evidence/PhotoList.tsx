@@ -1,5 +1,6 @@
 import { useState, type Ref } from 'react'
 import { Button } from '../../components/Button'
+import { keepTogether } from '../../components/NoBreak'
 import { Notice } from '../../ui/Notice'
 import { formatFieldTime } from '../fieldTime'
 import { pointLabel } from './CoverageList'
@@ -38,7 +39,7 @@ export function targetOf(photo: FieldPhoto, item: CoverageItem): string {
   const labels = item.points
     .filter((point) => photo.point_ids.includes(point.id))
     .map(pointLabel)
-  return labels.length ? labels.join('、') : '佐證項次'
+  return labels.length ? labels.join('、') : '佐證檢查項目'
 }
 
 /**
@@ -117,7 +118,7 @@ export function PhotoList({
                     />
                     <div className="evidence-photo-text">
                       <h5>{photo.caption || '未填註記'}</h5>
-                      <p>{target}</p>
+                      <p>{keepTogether(target)}</p>
                       <small>{photoIdentity(photo)}</small>
                       {photo.layer_render.render_state ===
                         'omitted_too_small' && (
@@ -144,11 +145,11 @@ export function PhotoList({
                     {mine && (
                       <div className="evidence-actions">
                         <Button
-                          aria-label={`修改說明與項次，${photoIdentity(photo)}`}
+                          aria-label={`修改說明與檢查項目，${photoIdentity(photo)}`}
                           onClick={() => onModify(photo)}
                           type="button"
                         >
-                          修改說明與項次
+                          修改說明與檢查項目
                         </Button>
                       </div>
                     )}

@@ -1,4 +1,5 @@
 import type { ProjectLifecycleState } from '../projects/lifecycle'
+import type { ResultOut } from '../sheets/types'
 // Field 清單請求使用同站 Cookie；回應欄位在此檢查後交給畫面。
 
 import { HttpError, request } from '../http'
@@ -357,12 +358,21 @@ export async function correctFieldResult(
     reason?: string
   },
 ): Promise<FieldInspectionResult> {
-  return request<FieldInspectionResult>(
+  const result = await request<FieldInspectionResult | ResultOut>(
     `/inspection-tasks/${encodeURIComponent(taskId)}/results/` +
       encodeURIComponent(pointId),
     { method: 'PATCH', body: JSON.stringify(body) },
     FieldApiError,
   )
+  // SHT-R10：沿用更正畫面，將新的身分快照轉為它既有的顯示欄位。
+  if ('recorded_by' in result) return result
+  return {
+    ...result,
+    recorded_by: {
+      name_zh: result.filled_by.name_zh,
+      is_me: result.filled_by_me,
+    },
+  }
 }
 
 /** 讀取任務的更正歷程，保留原檢查人比對結果。 */
