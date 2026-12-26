@@ -104,10 +104,16 @@ def test_undo_survives_idempotency_cleanup_and_detects_missing_member(
         path,
         json={"creation_group_id": str(group)},
     )
-    assert again.status_code == 409, again.text
-    assert (
-        again.json()["error"]["code"] == "inspection_task.open_request_undone"
+    assert again.status_code == 204, again.text
+    deleted = list(
+        db_session.scalars(
+            select(AuditLog).where(
+                AuditLog.event_type == "inspection_task.deleted",
+                AuditLog.before["creation_group_id"].as_string() == str(group),
+            )
+        )
     )
+    assert len(deleted) == 2
 
     opened, _, _ = _open(world, 2)
     group = UUID(opened["creation_group_id"])
@@ -229,6 +235,33 @@ def test_system_sources_latest_code_and_snapshot(world, db_session):
     db_session.expire_all()
     saved = db_session.get(InspectionTask, UUID(sheet["id"]))
     assert (saved.system_name, saved.system_code) == ("DEMO shared", "LIBRARY")
+
+
+def test_latest_empty_system_code_preserves_earlier_value(world, db_session):
+    """最近單與檢查表未填代碼，不得沖掉較早使用值。"""
+    opened, _, _ = _open(world, 2, system={"name": "DEMO fallback"})
+    old, recent = [
+        db_session.get(InspectionTask, UUID(row["sheet"]["id"]))
+        for row in opened["items"]
+    ]
+    with db_session.no_autoflush:
+        old.system_code = "EARLIER"
+        old.created_at = utc_now() - timedelta(days=2)
+        recent.system_code = None
+        world["item"].default_system_name = "DEMO fallback"
+        world["item"].default_system_code = None
+    db_session.commit()
+    rows = (
+        world["admin"]
+        .get(_base(world) + "/inspection-systems")
+        .json()["items"]
+    )
+    assert (
+        next(row for row in rows if row["name"] == "DEMO fallback")["code"]
+        == "EARLIER"
+    )
+    created, _, _ = _open(world, system={"name": "DEMO fallback"})
+    assert created["items"][0]["sheet"]["system"]["code"] == "EARLIER"
 
 
 def _operations(world, batch, opened):

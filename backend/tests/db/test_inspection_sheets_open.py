@@ -276,7 +276,7 @@ def test_undo_vs_locked_writer(
 def test_two_concurrent_undo_requests_delete_only_once(
     engine, session, operator, setup_open
 ):
-    """同批復原串行後第二個請求回open_request_undone，稽核不重複。"""
+    """同批復原串行後第二個請求回204，稽核不重複。"""
     from threading import Barrier
 
     from app.api.errors import APIError
@@ -301,7 +301,7 @@ def test_two_concurrent_undo_requests_delete_only_once(
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         result = list(pool.map(lambda _: send(), range(2)))
-    assert sorted(result) == [204, 409]
+    assert sorted(result) == [204, 204]
     assert (
         session.scalar(
             select(func.count())
@@ -310,3 +310,73 @@ def test_two_concurrent_undo_requests_delete_only_once(
         )
         == 2
     )
+
+
+@pytest.mark.parametrize("first_action", ["rename", "delete"])
+@pytest.mark.parametrize("second_action", ["rename", "delete"])
+def test_batch_races_lock_before_reading(
+    engine,
+    session,
+    operator,
+    setup_open,
+    monkeypatch,
+    first_action,
+    second_action,
+):
+    """批次改名撞刪除與雙刪均鎖後重讀，不留重複刪除事件。"""
+    from app.api.errors import APIError
+
+    project = setup_open[0]
+    batch_id = service.save_batch(session, project, "DEMO race")["id"]
+    session.commit()
+    session.rollback()
+    held, release, started = Event(), Event(), Event()
+    actual_lock = service.lock_rows
+
+    def locking(db, model, identities, **kwargs):
+        rows = actual_lock(db, model, identities, **kwargs)
+        if model is InspectionBatch and not held.is_set():
+            held.set()
+            assert release.wait(10)
+        return rows
+
+    monkeypatch.setattr(service, "lock_rows", locking)
+
+    def send(action, second=False):
+        with Session(engine) as db:
+            if second:
+                started.set()
+            try:
+                if action == "rename":
+                    call_operation(
+                        db,
+                        service.save_batch,
+                        project,
+                        "DEMO renamed",
+                        batch_id=batch_id,
+                    )
+                else:
+                    call_operation(db, service.delete_batch, project, batch_id)
+                db.commit()
+                return 204
+            except APIError as error:
+                db.rollback()
+                assert error.status_code in {404, 409}
+                return error.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(send, first_action)
+        assert held.wait(10)
+        second = pool.submit(send, second_action, True)
+        assert started.wait(10)
+        release.set()
+        assert first.result(15) == 204
+        assert second.result(15) == (404 if first_action == "delete" else 204)
+    session.expire_all()
+    deleted = session.scalar(
+        select(func.count(AuditLog.id)).where(
+            AuditLog.entity_id == batch_id,
+            AuditLog.event_type == "inspection_batch.deleted",
+        )
+    )
+    assert deleted == int("delete" in {first_action, second_action})

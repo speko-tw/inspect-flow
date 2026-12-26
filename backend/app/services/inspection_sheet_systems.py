@@ -40,7 +40,8 @@ def system_options(
         if name is not None:
             choices[name.strip().casefold()] = {
                 "name": name.strip(),
-                "code": code,
+                "code": code
+                or choices.get(name.strip().casefold(), {}).get("code"),
                 "source": "PROJECT",
             }
     libraries: dict[str, TemplateSystem] = {}
