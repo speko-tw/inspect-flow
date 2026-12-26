@@ -107,3 +107,27 @@
 .t20-toolbar > button {
   flex-shrink: 0;
 }
+
+.t20-toolbar > select,
+.t20-toolbar nav a,
+.t20-toolbar > button {
+  height: 44px;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+.t20-management .t20-floor .data-table-value {
+  min-width: 3em;
+}
+@media (max-width: 640px) {
+  /* 長位置名稱保留全文與粗體層次，不擠壓操作鈕或截去內容。 */
+  .t20-management .t20-long-name {
+    display: block;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+}
+@media (max-width: 640px) {
+  .t20-management .data-table[data-card-layout] tbody tr[role='row'] {
+    padding-inline: var(--space-2);
+  }
+}

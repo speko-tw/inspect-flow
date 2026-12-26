@@ -110,7 +110,17 @@ export default function ProjectLifecyclePanel({
     setDone('')
     try {
       if (!sheetsMockControls()) await installSheetsMockFromEnv()
-      const current = await lifecycleApi.get(projectId)
+      const loaded = await lifecycleApi.get(projectId)
+      const currentState = loaded.state
+      // 契約可回傳未知字串；畫面只處理已定義的生命週期狀態。
+      if (
+        currentState !== 'ACTIVE' &&
+        currentState !== 'CLOSED' &&
+        currentState !== 'ARCHIVED'
+      ) {
+        throw new Error('Invalid project lifecycle state')
+      }
+      const current: Impact = { ...loaded, state: currentState }
       if (current.state !== state) {
         onChanged({
           kind: 'stale',

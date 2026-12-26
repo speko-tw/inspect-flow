@@ -362,7 +362,15 @@ export default function ManagementPage({
                 key: 'name',
                 label: `${title}名稱`,
                 card: 'title',
-                render: (item) => item.name,
+                render: (item) => (
+                  <span
+                    className={
+                      [...item.name].length > 32 ? 't20-long-name' : undefined
+                    }
+                  >
+                    {item.name}
+                  </span>
+                ),
               },
               ...(!batch
                 ? [

@@ -308,3 +308,18 @@ it('R6：他人先改狀態時回傳stale結果，不當作本次寫入成功', 
   )
   expect(request).toHaveBeenCalledTimes(1)
 })
+
+it('不認得的狀態不開確認框，也不回報成功', async () => {
+  request.mockResolvedValueOnce({ state: 'UNKNOWN', revision: 1 })
+  const changed = vi.fn()
+  render(
+    <MemoryRouter>
+      <ProjectLifecyclePanel projectId="demo" onChanged={changed} />
+    </MemoryRouter>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
+  expect(await screen.findByRole('alert')).toBeVisible()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(changed).not.toHaveBeenCalled()
+  expect(request).toHaveBeenCalledTimes(1)
+})
