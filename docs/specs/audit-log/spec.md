@@ -160,7 +160,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | `template_category.created` | 新增工程類別 | `template_category` | 空值 | `name` |
 | `template_category.updated` | 改名工程類別 | `template_category` | 變更前的 `name` | 變更後的 `name` |
 | `template_category.deleted` | 刪除空工程類別 | `template_category` | `name` | 空值 |
-| `template_system.created` | 新增系統 | `template_system` | 空值 | `category_id`、`name` |
+| `template_system.created` | 新增系統 | `template_system` | 空值 | `category_id`、`name`、`code`（可空） |
 | `template_system.updated` | 改名系統或修改系統代碼 | `template_system` | 變更前的 `name`、`code`（只列有變動者） | 變更後的 `name`、`code`（TPL-R48） |
 | `template_system.deleted` | 刪除空系統 | `template_system` | `category_id`、`name` | 空值 |
 | `template_item.created` | 新增範本項目 | `template_item` | 空值 | `system_id`、`sequence`、`title`、`instruction`、`inspection_points` |
