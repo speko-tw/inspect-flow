@@ -71,6 +71,7 @@ export default function ReportSection({
     0,
   )
   const domain = email.split('@')[1]?.toLowerCase()
+  const usedMB = (used / 1048576).toFixed(2)
   const suggested = (
     {
       'gmial.com': 'gmail.com',
@@ -484,7 +485,7 @@ export default function ReportSection({
               <p role="status" className="support-muted">
                 {processing
                   ? '圖片處理中…'
-                  : `已用 ${(used / 1048576).toFixed(2)} / ${IMAGE_LIMIT / 1048576} MB`}
+                  : `已用 ${usedMB} / ${IMAGE_LIMIT / 1048576} MB`}
               </p>
               <p role="status" className="field-error">
                 {imageError}
@@ -496,7 +497,7 @@ export default function ReportSection({
                 label="3 開發商要回信到哪裡？"
                 required
                 error={errors.email}
-                hint="信箱只用來回覆這次回報，由開發商支援人員查看。"
+                hint="請填你平常收得到信的信箱。信箱只用來回覆這次回報，由開發商支援人員查看。"
               >
                 <Input
                   name="email"
@@ -589,7 +590,10 @@ export default function ReportSection({
               )}
             </div>
             <details className="report-system">
-              <summary>系統會一起附上哪些資訊？</summary>
+              <summary>
+                系統會一起附上：頁面、網站、版本、時間、
+                裝置與瀏覽器、使用單位代號
+              </summary>
               <dl>
                 <dt>頁面</dt>
                 <dd>{page}</dd>

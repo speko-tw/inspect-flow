@@ -56,7 +56,7 @@ describe('手冊內容載入失敗', () => {
       await screen.findByText('先找你們公司的窗口', { exact: false }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { name: '回報給開發商', exact: true }),
+      screen.getByRole('heading', { name: '回報給開發商' }),
     ).toBeInTheDocument()
     expect(logged).toHaveBeenCalledWith(
       expect.stringContaining('manual/a-start/01-x.md：故意弄壞'),

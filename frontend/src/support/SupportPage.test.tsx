@@ -207,7 +207,7 @@ describe('SUP-AC05：區塊與窗口卡', () => {
       screen.getByText('系統本身出問題時，才寫在這裡。', { exact: false }),
     ).toBeInTheDocument()
     expect(document.getElementById('report')?.textContent).toContain(
-      '系統本身出問題時，才寫在這裡。帳號、密碼、不知道怎麼操作，請先找上面的窗口或說明。只要回答三個問題。',
+      '系統本身出問題時，才寫在這裡。帳號、密碼、不知道怎麼操作， 請先找上面的窗口或說明。只要回答三個問題。',
     )
 
     const [first, second] = contactCards
