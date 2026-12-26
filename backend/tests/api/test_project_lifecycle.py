@@ -83,8 +83,6 @@ def test_lifecycle_report_impact_counts(
 ):
     """真路由回完成未收錄與待核發份數；歷史／作廢收錄不計。"""
     from app.models import (
-        InspectionPlan,
-        InspectionTask,
         Project,
         ReportSelection,
         ReportSnapshot,
@@ -96,6 +94,7 @@ def test_lifecycle_report_impact_counts(
         make_system_admin,
     )
     from tests.services.test_report_selection import _world
+    from tests.sheet_fixtures import make_sheet_task
 
     actor = create_root_user_with_company(db_session, "DEMO-IMPACT")
     make_system_admin(actor)
@@ -111,14 +110,10 @@ def test_lifecycle_report_impact_counts(
     )
     db_session.add(other)
     db_session.flush()
-    plan = InspectionPlan(project_id=other.id, name="DEMO", **audit)
-    db_session.add(plan)
-    db_session.flush()
     # 他專案已完成任務不得灌入本專案的未收錄計數。
     db_session.add(
-        InspectionTask(
+        make_sheet_task(
             project_id=other.id,
-            plan_id=plan.id,
             name="DEMO 他專案任務",
             status="COMPLETED",
             completed_at=world["task"].completed_at,
