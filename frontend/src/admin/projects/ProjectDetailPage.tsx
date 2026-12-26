@@ -1515,7 +1515,7 @@ function ProjectMembersSection({
               </p>
             )}
             {alertFor('add')}
-            <BottomBar aria-label="成員表單操作">
+            <BottomBar aria-label="成員表單操作" desktopSticky>
               <Link
                 className="btn"
                 to={memberListPath}

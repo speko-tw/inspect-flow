@@ -104,7 +104,7 @@
   "support/support.css": {
     "color": 0,
     "fontSize": 4,
-    "radius": 1,
+    "radius": 2,
     "clearedBy": "支援頁作者（#964）"
   }
 }
