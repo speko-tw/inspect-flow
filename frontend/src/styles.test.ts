@@ -1192,4 +1192,48 @@ describe('#1305 shared clarity rules', () => {
       /\.data-table-container \{[^}]*border: 1px solid var\(--color-border\)/s,
     )
   })
+
+  it('selected text uses the dedicated token and chips can wrap', () => {
+    expect(shell).toMatch(
+      /\.chipScroll \.chip\[aria-pressed='true'\] \{[^}]*color: var\(--color-selected-text\)/s,
+    )
+    expect(shell).toMatch(/\.chipScroll\.chipWrap \{[^}]*flex-wrap: wrap/s)
+    expect(patterns).toMatch(
+      /\.segmented-filter \{[^}]*gap: var\(--space-2\)/s,
+    )
+    expect(patterns).toContain('--bottom-bar-bleed')
+  })
+
+  it('shared reset keeps every element out of the browser default sizes', () => {
+    for (const tag of [
+      'h4,\nh5,\nh6',
+      'small,\nsub,\nsup,\ncode,\nkbd,\nsamp,\npre',
+      'legend',
+    ]) {
+      expect(css).toContain(`\n${tag} {`)
+    }
+    expect(css).toMatch(/\ntable \{[^}]*font-size: var\(--font-size-body\)/s)
+  })
+
+  it('status and info rows show must-read data in primary text', () => {
+    expect(shell).toMatch(
+      /\.statusLine \{[^}]*color: var\(--color-text-primary\)/s,
+    )
+    expect(shell).toMatch(
+      /\.statusSentences dd \{[^}]*color: var\(--color-text-primary\)/s,
+    )
+    const components = readFileSync(
+      'src/components/components.module.css',
+      'utf8',
+    )
+    expect(components).toMatch(
+      /\.infoRow dd \{[^}]*color: var\(--color-text-primary\)[^}]*font-weight: 500/s,
+    )
+  })
+
+  it('stacked bottom bar puts the primary action on top', () => {
+    expect(patterns).toMatch(
+      /\.bottom-bar\[data-stacked\] \{[^}]*flex-direction: column-reverse/s,
+    )
+  })
 })
