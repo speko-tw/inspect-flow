@@ -10,6 +10,7 @@ import {
 import type { Transport, EndpointId } from '../../../sheets'
 import { createMockSheets } from '../../../sheets/mock'
 import type { MockControls } from '../../../sheets/mock'
+import { waitForFocus } from '../../../testing/focus'
 import { ProjectLifecycleContext } from '../../projectHome/ProjectSectionShell'
 import OpenSheetPage from './OpenSheetPage'
 
@@ -115,11 +116,7 @@ function pauseEndpoint(target: EndpointId) {
 describe('單張開單（AC20～AC31、AC94）', () => {
   it('依類型顯示問題、進場日預設與數量單位的選填說明', async () => {
     const { user } = await open()
-    expect(
-      screen.getByRole('heading', {
-        name: /來了什麼材料、設備？/,
-      }),
-    ).toBeVisible()
+    expect(screen.getByRole('heading', { name: /這次查的是/ })).toBeVisible()
     const today = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Taipei',
     }).format(new Date())
@@ -128,14 +125,53 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     expect(screen.getByLabelText('單位（選填）')).toBeVisible()
     expect(screen.getByText(/不印在報告上/)).toBeVisible()
     expect(screen.getByText(/每個位置各開一張/)).toBeVisible()
-    expect(screen.getByLabelText('選擇系統')).toBeVisible()
+    expect(screen.getByLabelText(/^系統/)).toBeVisible()
+    expect(screen.getByText(/進料查材料或設備進場/)).toBeVisible()
     await user.click(screen.getByRole('button', { name: '測試' }))
     expect(
       screen.getByRole('heading', {
-        name: /這次測試哪個分項工程？/,
+        name: /這次查的是/,
       }),
     ).toBeVisible()
+    expect(screen.getByText(/測試查試水壓、試運轉或漏風/)).toBeVisible()
     expect(screen.queryByLabelText('進場日（選填）')).toBeNull()
+  })
+
+  it('選擇其他系統後才顯示輸入欄', async () => {
+    const { user } = await open()
+    expect(screen.queryByLabelText(/^輸入系統名稱/)).toBeNull()
+    const select = screen.getByLabelText(/^系統/) as HTMLSelectElement
+    const existing = [...select.options].find(
+      (option) => option.value && option.value !== '__other',
+    )!
+    await user.selectOptions(select, '__other')
+    const input = screen.getByLabelText(/^輸入系統名稱/)
+    expect(input).toBeVisible()
+    await user.type(input, `${existing.value} DEMO 後綴`)
+    expect(input).toBeVisible()
+    expect(input).toHaveValue(`${existing.value} DEMO 後綴`)
+  })
+
+  it('位置超過 24 個時先顯示 24 個，搜尋與顯示全部可用', async () => {
+    const world = controls.world()
+    const template = world.zones.find((zone) => zone.kind === 'ZONE')!
+    for (let index = 0; index < 6; index += 1) {
+      world.zones.push({
+        ...template,
+        id: `DEMO-ZONE-${index}`,
+        name: `DEMO 新增位置 ${index + 1}`,
+        floor: '10F',
+      })
+    }
+    const { user } = await open()
+    const list = document.querySelector('#open-locations')!
+    expect(list.querySelectorAll('input[type="checkbox"]')).toHaveLength(24)
+    expect(screen.getByLabelText('搜尋位置')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '顯示全部' }))
+    expect(list.querySelectorAll('input[type="checkbox"]')).toHaveLength(26)
+    await user.type(screen.getByLabelText('搜尋位置'), '新增位置 6')
+    expect(list.querySelectorAll('input[type="checkbox"]')).toHaveLength(1)
+    expect(screen.getByLabelText('DEMO 新增位置 6')).toBeVisible()
   })
 
   it('依最近使用自動選檢查表與預設系統，直接派出且同頁顯示結果', async () => {
@@ -179,7 +215,7 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     await fill(user)
     await user.click(screen.getByRole('button', { name: '建立並派出' }))
     expect(await screen.findByText('施工查驗至少要選一個位置。')).toBeVisible()
-    expect(document.getElementById('open-locations')).toHaveFocus()
+    await waitForFocus(() => document.getElementById('open-locations'))
     expect(calls()).toHaveLength(0)
     const zones = controls
       .world()

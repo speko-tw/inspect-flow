@@ -86,6 +86,7 @@ function OpenSheetForm({
     data.dirty && !result && !data.loading,
   )
   const [dialog, setDialog] = useState<'zone' | 'template' | null>(null)
+  const [enterOtherSystem, setEnterOtherSystem] = useState(false)
   const [busy, setBusy] = useState(false)
   const [undone, setUndone] = useState(false)
   const [duplicateResult, setDuplicateResult] = useState({
@@ -104,6 +105,15 @@ function OpenSheetForm({
   const [focusRequest, setFocusRequest] = useState(0)
 
   function change(next: Partial<OpenForm>) {
+    const matchingSystem = next.system
+      ? data.systems.find((system) => system.name === next.system?.name)
+      : undefined
+    if (matchingSystem && next.system) {
+      next = {
+        ...next,
+        system: { name: matchingSystem.name, code: matchingSystem.code },
+      }
+    }
     setForm((previous) => ({ ...previous, ...next }))
   }
 
@@ -199,12 +209,20 @@ function OpenSheetForm({
 
   const count =
     form.locations.length || (form.inspection_type === 'BUILD' ? 0 : 1)
-  const step = !form.checklist_id ? 1 : !form.name.trim() || !count ? 2 : 3
+  const previewLocations = form.locations.length
+    ? form.locations
+    : [{ zone_id: null }]
   const assignee = data.assignees.find(
     (person) => person.id === form.assignee_id,
   )
+  const step = !form.checklist_id ? 1 : !form.name.trim() || !count ? 2 : 3
   const back = `/projects/${projectId}/sheets`
-  if (data.loading) return <p role="status">載入開單資料中…</p>
+  if (data.loading)
+    return (
+      <Notice variant="info" autoReveal={false}>
+        載入開單資料中…
+      </Notice>
+    )
   if (data.loadError)
     return (
       <Notice variant="error">
@@ -244,17 +262,16 @@ function OpenSheetForm({
           onChange={() => {}}
         />
       </div>
-      <p className={styles.previewText}>誰可以開單：專案工程師、專案經理。</p>
-      <p>
-        共三段，你在第 {step} 段。下一步：
+      <p className={styles.metaLine}>
+        共三段，你在第 {step} 段；下一步：
         {step === 1
           ? '選檢查表'
           : step === 2
             ? '填分項名稱與位置'
             : '選誰去查'}
       </p>
-      <p className={styles.previewText}>
-        查驗單＝這一次要查的一張單；檢查表＝事先印好的表。
+      <p className={styles.metaLine}>
+        誰可以開單：專案工程師、專案經理。查驗單是這次要查的一張單；檢查表是事先印好的表。
       </p>
       {undone && <Notice>已復原這批，沒有留下查驗單。</Notice>}
       {message && (
@@ -275,53 +292,31 @@ function OpenSheetForm({
         <WizardLayout
           preview={
             <WizardPreview title={`將建立 ${count} 張查驗單`}>
-              <p className={styles.previewText}>
-                {form.name || '分項名稱尚未填寫'}
-              </p>
-              <dl className={styles.previewText}>
-                <dt>檢查表</dt>
-                <dd>
+              {previewLocations.map((location, index) => (
+                <p
+                  className={styles.previewRow}
+                  key={location.zone_id ?? index}
+                >
+                  {form.name || '分項名稱'}｜
                   {data.checklists.find(
                     (item) => item.id === form.checklist_id,
-                  )?.title ?? '尚未選擇'}
-                </dd>
-                <dt>類型</dt>
-                <dd>
-                  {
-                    TYPES.find((item) => item.value === form.inspection_type)
-                      ?.label
-                  }
-                </dd>
-                <dt>系統</dt>
-                <dd>{form.system.name || '尚未填寫'}</dd>
-                <dt>項目數</dt>
-                <dd>
-                  {data.checklists.find(
-                    (item) => item.id === form.checklist_id,
-                  )?.point_count ?? 0}{' '}
-                  項
-                </dd>
-              </dl>
-              <ul>
-                {form.locations.length ? (
-                  form.locations.map((location, i) => (
-                    <li key={location.zone_id ?? i}>
-                      {data.zones.find((zone) => zone.id === location.zone_id)
-                        ?.name ?? '無位置'}
-                    </li>
-                  ))
-                ) : (
-                  <li>無位置</li>
-                )}
-              </ul>
-              <p>
-                {!form.later && assignee
-                  ? `派出後，${assignee.name_zh ?? assignee.username} 的手機會看到這張單`
-                  : '存成草稿後不會通知任何人'}
-              </p>
+                  )?.title ?? '檢查表'}
+                  ｜
+                  {data.zones.find((zone) => zone.id === location.zone_id)
+                    ?.name ?? '無位置'}
+                </p>
+              ))}
               <p className={styles.previewText}>
-                查驗單一併顯示：分項名稱｜檢查表名｜位置。
+                {
+                  TYPES.find((item) => item.value === form.inspection_type)
+                    ?.label
+                }
+                ・{form.system.name || '系統'}・
+                {data.checklists.find((item) => item.id === form.checklist_id)
+                  ?.point_count ?? 0}{' '}
+                個檢查項目
               </p>
+              <p className={styles.previewText}>存成草稿後不會通知任何人</p>
             </WizardPreview>
           }
           asideAction={<Link to={back}>取消</Link>}
@@ -351,90 +346,139 @@ function OpenSheetForm({
               label="類型"
               value={form.inspection_type}
               options={TYPES}
-              onChange={(type) =>
+              onChange={(type) => {
+                setEnterOtherSystem(false)
                 setForm(selectType(form, type, data.checklists))
-              }
-            />
-            <ul>
-              <li>進料：材料、設備進場時查。</li>
-              <li>施工：施作中或完成後查位置。</li>
-              <li>測試：試水壓、試運轉、漏風測試。</li>
-            </ul>
-            <SelectField
-              name="system-choice"
-              label="選擇系統"
-              value={
-                data.systems.some((item) => item.name === form.system.name)
-                  ? form.system.name
-                  : ''
-              }
-              onChange={(name) => {
-                if (!name) return
-                const selected = data.systems.find(
-                  (item) => item.name === name,
-                )
-                change({ system: { name, code: selected?.code } })
               }}
-            >
-              <option value="">選擇既有系統，或在下方輸入</option>
-              {data.systems.map((item) => (
-                <option key={`${item.code}:${item.name}`} value={item.name}>
-                  {item.name}
-                </option>
-              ))}
-            </SelectField>
+            />
+            <p className={styles.hint}>
+              進料查材料或設備進場；施工查施作中或完成後；測試查試水壓、試運轉或漏風。
+            </p>
             <Field
               id="open-system"
               label="系統"
-              hint="預設跟著檢查表，可以選擇或自行輸入。"
+              hint="預設跟著檢查表；選「其他，自己輸入」後填寫。"
               required
               error={errors.system}
             >
-              <Input
-                list="open-systems"
-                value={form.system.name}
+              <select
+                value={enterOtherSystem ? '__other' : form.system.name || ''}
                 onChange={(e) => {
                   const match = data.systems.find(
                     (s) => s.name === e.target.value,
                   )
+                  setEnterOtherSystem(e.target.value === '__other')
                   change({
-                    system: { name: e.target.value, code: match?.code },
+                    system:
+                      e.target.value === '__other'
+                        ? { name: '', code: undefined }
+                        : { name: e.target.value, code: match?.code },
                   })
                 }}
-              />
+              >
+                <option value="">選擇系統</option>
+                {form.system.name &&
+                  !data.systems.some(
+                    (item) => item.name === form.system.name,
+                  ) && (
+                    <option value={form.system.name}>
+                      {form.system.name}
+                    </option>
+                  )}
+                {data.systems.map((item) => (
+                  <option key={`${item.code}:${item.name}`} value={item.name}>
+                    {item.name}
+                  </option>
+                ))}
+                <option value="__other">其他，自己輸入</option>
+              </select>
             </Field>
-            <datalist id="open-systems">
-              {data.systems.map((s) => (
-                <option key={`${s.code}:${s.name}`} value={s.name} />
-              ))}
-            </datalist>
+            {enterOtherSystem && (
+              <Field
+                id="open-system-other"
+                label="輸入系統名稱"
+                required
+                error={errors.system}
+              >
+                <Input
+                  value={form.system.name}
+                  onChange={(event) =>
+                    change({ system: { name: event.target.value } })
+                  }
+                />
+              </Field>
+            )}
             <ChecklistLocationFields
               part="checklist"
               data={data}
               errors={errors}
               change={change}
+              onSystemChange={() => setEnterOtherSystem(false)}
               onDialog={setDialog}
             />
           </WizardSection>
           <WizardSection
             step={2}
-            title={
-              {
-                INTAKE: '來了什麼材料、設備？',
-                BUILD: '這次查哪個分項工程？',
-                TEST: '這次測試哪個分項工程？',
-              }[form.inspection_type]
-            }
+            title="這次查的是"
             done={!!form.name.trim() && count > 0}
           >
+            <p className={styles.hint}>
+              {form.inspection_type === 'INTAKE'
+                ? '填材料或設備名稱。'
+                : form.inspection_type === 'BUILD'
+                  ? '這次查哪個分項工程？'
+                  : '這次測試哪個分項工程？'}
+            </p>
             <BasicFields
               part="name"
               form={form}
               change={change}
               errors={errors}
             />
+            <BasicFields
+              part="special"
+              form={form}
+              change={change}
+              errors={errors}
+            />
+            {form.inspection_type === 'INTAKE' && (
+              <div className={styles.compactPair}>
+                <Field
+                  id="open-arrival_date"
+                  label="進場日（選填）"
+                  error={errors.arrival_date}
+                >
+                  <Input
+                    type="date"
+                    value={form.arrival_date ?? ''}
+                    onChange={(event) =>
+                      change({ arrival_date: event.target.value || null })
+                    }
+                  />
+                </Field>
+                <Field
+                  id="open-delivery_no"
+                  label="送貨單號（選填）"
+                  error={errors.delivery_no}
+                >
+                  <Input
+                    value={form.delivery_no ?? ''}
+                    onChange={(event) =>
+                      change({ delivery_no: event.target.value || null })
+                    }
+                  />
+                </Field>
+              </div>
+            )}
             <ChecklistLocationFields
               part="locations"
+              data={data}
+              errors={errors}
+              change={change}
+              onDialog={setDialog}
+            />
+            <ChecklistLocationFields
+              part="quantity"
               data={data}
               errors={errors}
               change={change}
@@ -446,33 +490,28 @@ function OpenSheetForm({
               change={change}
               errors={errors}
             />
-            <SelectField
-              name="batch_id"
-              label="批次（選填）"
-              value={form.batch_id ?? ''}
-              error={errors.batch_id}
-              onChange={(batch_id) => change({ batch_id: batch_id || null })}
-            >
-              <option value="">不指定</option>
-              {data.batches.map((batch) => (
-                <option key={batch.id} value={batch.id}>
-                  {batch.name}
-                </option>
-              ))}
-            </SelectField>
-            <BasicFields
-              part="special"
-              form={form}
-              change={change}
-              errors={errors}
-            />
-            <ChecklistLocationFields
-              part="quantity"
-              data={data}
-              errors={errors}
-              change={change}
-              onDialog={setDialog}
-            />
+            <div className={styles.compactPair}>
+              <BasicFields
+                part="due"
+                form={form}
+                change={change}
+                errors={errors}
+              />
+              <SelectField
+                name="batch_id"
+                label="批次（選填）"
+                value={form.batch_id ?? ''}
+                error={errors.batch_id}
+                onChange={(batch_id) => change({ batch_id: batch_id || null })}
+              >
+                <option value="">不指定</option>
+                {data.batches.map((batch) => (
+                  <option key={batch.id} value={batch.id}>
+                    {batch.name}
+                  </option>
+                ))}
+              </SelectField>
+            </div>
           </WizardSection>
           <WizardSection
             step={3}
@@ -541,6 +580,7 @@ function OpenSheetForm({
           onCancel={() => setDialog(null)}
           onAdded={(items, id) => {
             data.setChecklists(items)
+            setEnterOtherSystem(false)
             setForm((previous) =>
               selectChecklist(
                 previous,

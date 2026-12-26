@@ -158,7 +158,11 @@ export function PickTemplate({
         }
       }}
     >
-      {loading ? <p role="status">載入範本中…</p> : null}
+      {loading ? (
+        <Notice variant="info" autoReveal={false}>
+          載入範本中…
+        </Notice>
+      ) : null}
       {error ? (
         <Notice variant="error">
           {error}

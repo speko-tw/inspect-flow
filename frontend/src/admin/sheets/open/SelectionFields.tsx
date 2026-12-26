@@ -12,16 +12,19 @@ export function ChecklistLocationFields({
   data,
   errors,
   change,
+  onSystemChange = () => {},
   onDialog,
 }: {
   part: 'checklist' | 'locations' | 'quantity'
   data: ReturnType<typeof useOpenSheet>
   errors: Record<string, string>
   change: (next: Partial<OpenForm>) => void
+  onSystemChange?: () => void
   onDialog: (dialog: 'zone' | 'template') => void
 }) {
   const { form } = data
   const [showAll, setShowAll] = useState(false)
+  const [search, setSearch] = useState('')
   const visibleChecklists = data.checklists.filter(
     (item) =>
       showAll ||
@@ -57,7 +60,10 @@ export function ChecklistLocationFields({
                   name="checklist"
                   value={item.id}
                   checked={form.checklist_id === item.id}
-                  onChange={() => data.setForm(selectChecklist(form, item))}
+                  onChange={() => {
+                    onSystemChange()
+                    change(selectChecklist(form, item))
+                  }}
                 />
                 <span>
                   <ChoiceName>{item.title}</ChoiceName>
@@ -75,12 +81,27 @@ export function ChecklistLocationFields({
             </p>
           )}
         </fieldset>
+        <div className={styles.choiceActions}>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => onDialog('template')}
+          >
+            從檢查表範本挑一份
+          </Button>
+          <Link
+            className="btn btn-secondary"
+            to={`/projects/${data.projectId}/checklists/new`}
+          >
+            自己建立新的檢查表
+          </Link>
+        </div>
         {data.checklists.some(
           (item) =>
             item.inspection_type &&
             item.inspection_type !== form.inspection_type,
         ) && (
-          <label className={styles.choice}>
+          <label className={styles.compactCheck}>
             <input
               type="checkbox"
               checked={showAll}
@@ -89,14 +110,6 @@ export function ChecklistLocationFields({
             <span>顯示其他類型的檢查表</span>
           </label>
         )}
-        <div className={styles.actions}>
-          <Button type="button" onClick={() => onDialog('template')}>
-            從檢查表範本挑一份
-          </Button>
-          <Link to={`/projects/${data.projectId}/checklists/new`}>
-            自己建立新的檢查表
-          </Link>
-        </div>
       </div>
     )
   }
@@ -113,10 +126,7 @@ export function ChecklistLocationFields({
     <div className={styles.stack}>
       {part === 'locations' && (
         <>
-          <p>位置可多選，每個位置各開一張查驗單。</p>
-          <p className={styles.previewText}>
-            位置由專案工程師或經理建立一次，之後整個專案共用。
-          </p>
+          <p className={styles.hint}>可多選，每個位置各開一張查驗單。</p>
           <fieldset
             className={styles.group}
             id="open-locations"
@@ -127,74 +137,71 @@ export function ChecklistLocationFields({
             <legend>
               位置{form.inspection_type === 'BUILD' ? '（必填）' : '（選填）'}
             </legend>
-            {[
-              ...new Set(data.zones.map((zone) => zone.floor ?? '未設定樓層')),
-            ].map((floor, floorIndex) => (
-              <details
-                key={floor}
-                className={styles.floor}
-                open={
-                  floorIndex === 0 ||
-                  data.zones.some(
-                    (zone) =>
-                      (zone.floor ?? '未設定樓層') === floor &&
-                      selected.some((item) => item.zone_id === zone.id),
-                  )
-                }
-              >
-                <summary>{floor}</summary>
-                <div className={`${styles.options} ${styles.locationOptions}`}>
-                  {data.zones
-                    .filter((zone) => (zone.floor ?? '未設定樓層') === floor)
-                    .map((zone) => (
-                      <label
-                        className={[
-                          styles.choice,
-                          zone.name.length > 24 ? styles.longChoice : '',
-                        ].join(' ')}
-                        key={zone.id}
-                      >
-                        <input
-                          type="checkbox"
-                          aria-label={zone.name}
-                          checked={selected.some(
-                            (location) => location.zone_id === zone.id,
-                          )}
-                          onChange={(e) =>
-                            change({
-                              locations: e.target.checked
-                                ? [
-                                    ...selected,
-                                    {
-                                      zone_id: zone.id,
-                                      received_qty: !selected.length
-                                        ? form.locations[0]?.received_qty
-                                        : undefined,
-                                    },
-                                  ]
-                                : selected.filter(
-                                    (location) => location.zone_id !== zone.id,
-                                  ),
-                            })
-                          }
-                        />
-                        {zone.name.length > 24 ? (
-                          <>
-                            <span aria-hidden="true">
-                              {zone.floor ?? '位置'}
-                            </span>
-                            <span className={styles.longLocationName}>
-                              {zone.name}
-                            </span>
-                          </>
-                        ) : (
-                          <span>{zone.name}</span>
-                        )}
-                      </label>
-                    ))}
-                </div>
-              </details>
-            ))}
+            {data.zones.length > 24 && (
+              <div className={styles.locationTools}>
+                <Input
+                  aria-label="搜尋位置"
+                  placeholder="搜尋位置"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+                {!showAll && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setShowAll(true)}
+                  >
+                    顯示全部
+                  </Button>
+                )}
+              </div>
+            )}
+            <div className={`${styles.options} ${styles.locationOptions}`}>
+              {[...data.zones]
+                .sort(
+                  (a, b) =>
+                    (a.floor ?? '').localeCompare(b.floor ?? '', 'zh-Hant', {
+                      numeric: true,
+                    }) || a.name.localeCompare(b.name, 'zh-Hant'),
+                )
+                .filter(
+                  (zone) =>
+                    !search ||
+                    `${zone.floor ?? ''} ${zone.name}`
+                      .toLowerCase()
+                      .includes(search.toLowerCase()),
+                )
+                .slice(0, showAll || search ? undefined : 24)
+                .map((zone) => (
+                  <label className={styles.locationChoice} key={zone.id}>
+                    <input
+                      type="checkbox"
+                      aria-label={zone.name}
+                      checked={selected.some(
+                        (location) => location.zone_id === zone.id,
+                      )}
+                      onChange={(e) =>
+                        change({
+                          locations: e.target.checked
+                            ? [
+                                ...selected,
+                                {
+                                  zone_id: zone.id,
+                                  received_qty: !selected.length
+                                    ? form.locations[0]?.received_qty
+                                    : undefined,
+                                },
+                              ]
+                            : selected.filter(
+                                (location) => location.zone_id !== zone.id,
+                              ),
+                        })
+                      }
+                    />
+                    <span>{zone.name}</span>
+                  </label>
+                ))}
+            </div>
             {!data.zones.length && <p>還沒有位置，可在這裡新增。</p>}
             {!data.zones.length && form.inspection_type !== 'BUILD' && (
               <p>進料與測試可以略過位置。</p>
@@ -205,60 +212,72 @@ export function ChecklistLocationFields({
               </p>
             )}
           </fieldset>
-          <Button type="button" onClick={() => onDialog('zone')}>
-            新增位置
+          <Button
+            className={styles.addLocation}
+            type="button"
+            aria-label="新增位置"
+            variant="secondary"
+            onClick={() => onDialog('zone')}
+          >
+            ＋ 新增位置
           </Button>
         </>
       )}
       {part === 'quantity' && form.inspection_type === 'INTAKE' && (
         <>
-          <p>照進貨單填；數量只用在進貨統計，不印在報告上。</p>
-          <p>一張進貨單有好幾種材料時，每種材料各開一張。</p>
-          {locations.map((location, index) => (
-            <div className={styles.quantity} key={location.zone_id ?? 'none'}>
-              <Field
-                id={`open-qty-${index}`}
-                label={`${
-                  data.zones.find((zone) => zone.id === location.zone_id)
-                    ?.name ?? '進貨數量'
-                }（選填）`}
-                error={errors[`qty-${index}`]}
+          {(selected.length > 1 ? locations : locations.slice(0, 1)).map(
+            (location, index) => (
+              <div
+                className={styles.quantity}
+                key={location.zone_id ?? 'none'}
               >
-                <Input
-                  inputMode="decimal"
-                  value={location.received_qty ?? ''}
-                  onChange={(e) =>
-                    change({
-                      locations: locations.map((entry, i) =>
-                        i === index
-                          ? { ...entry, received_qty: e.target.value || null }
-                          : entry,
-                      ),
-                    })
-                  }
-                />
-              </Field>
-              {index === 0 ? (
                 <Field
-                  id="open-received_qty_unit"
-                  label="單位（選填）"
-                  error={errors.received_qty_unit}
-                  hint="各位置共用"
+                  id={`open-qty-${index}`}
+                  label={`${selected.length > 1 ? data.zones.find((zone) => zone.id === location.zone_id)?.name : '進貨數量'}（選填）`}
+                  error={errors[`qty-${index}`]}
                 >
                   <Input
-                    value={form.received_qty_unit ?? ''}
+                    inputMode="decimal"
+                    value={location.received_qty ?? ''}
                     onChange={(e) =>
                       change({
-                        received_qty_unit: e.target.value,
+                        locations: locations.map((entry, i) =>
+                          i === index
+                            ? {
+                                ...entry,
+                                received_qty: e.target.value || null,
+                              }
+                            : entry,
+                        ),
                       })
                     }
                   />
                 </Field>
-              ) : (
-                <p>單位：{form.received_qty_unit || '尚未填寫'}</p>
-              )}
-            </div>
-          ))}
+                {index === 0 ? (
+                  <Field
+                    id="open-received_qty_unit"
+                    label="單位（選填）"
+                    error={errors.received_qty_unit}
+                    hint="各位置共用"
+                  >
+                    <Input
+                      value={form.received_qty_unit ?? ''}
+                      onChange={(e) =>
+                        change({
+                          received_qty_unit: e.target.value,
+                        })
+                      }
+                    />
+                  </Field>
+                ) : (
+                  <p>單位：{form.received_qty_unit || '尚未填寫'}</p>
+                )}
+              </div>
+            ),
+          )}
+          <p className={styles.hint}>
+            數量用於進貨統計，不印在報告上；單位適用於各位置。多種材料請各開一張。
+          </p>
         </>
       )}
     </div>

@@ -52,7 +52,7 @@ export function BasicFields({
   errors,
   part,
 }: {
-  part: 'name' | 'details' | 'special'
+  part: 'name' | 'details' | 'special' | 'due'
   form: OpenForm
   change: (next: Partial<OpenForm>) => void
   errors: Record<string, string>
@@ -96,48 +96,40 @@ export function BasicFields({
       }[form.inspection_type],
     )
   const details = (
-    <>
-      <div className={styles.grid}>
-        {form.inspection_type !== 'INTAKE' && (
-          <SelectField
-            name="phase"
-            label="時機（選填）"
-            hint="施工前、施工中或施工後，會印在報告上。"
-            value={form.phase ?? ''}
-            onChange={(phase) =>
-              change({
-                phase: (phase || null) as OpenForm['phase'],
-              })
-            }
-          >
-            <option value="">不指定</option>
-            <option value="BEFORE">施工前</option>
-            <option value="DURING">施工中</option>
-            <option value="AFTER">施工後</option>
-          </SelectField>
-        )}
-        {text(
-          'due_date',
-          '預定完成日',
-          'date',
-          '過了這天仍待填或進行中的單，清單會標「逾期 N 天」。',
-        )}
-      </div>
+    <div className={styles.compactPair}>
       {text('location_text', '位置補充', 'text', '例：機房北側，第 3 跨')}
-    </>
+      {form.inspection_type === 'INTAKE' &&
+        text('storage_location', '存放位置')}
+    </div>
   )
   if (part === 'details') return details
+  if (part === 'due')
+    return text(
+      'due_date',
+      '預定完成日',
+      'date',
+      '逾期項目會標「逾期 N 天」。',
+    )
   return (
-    <>
-      {form.inspection_type === 'INTAKE' && (
-        <div className={styles.grid}>
-          {text('arrival_date', '進場日', 'date')}
-          {text('delivery_no', '送貨單號')}
-          {text('storage_location', '存放位置')}
-        </div>
+    <div className={styles.grid}>
+      {form.inspection_type !== 'INTAKE' && (
+        <SelectField
+          name="phase"
+          label="時機（選填）"
+          hint="施工前、施工中或施工後，會印在報告上。"
+          value={form.phase ?? ''}
+          onChange={(phase) =>
+            change({ phase: (phase || null) as OpenForm['phase'] })
+          }
+        >
+          <option value="">不指定</option>
+          <option value="BEFORE">施工前</option>
+          <option value="DURING">施工中</option>
+          <option value="AFTER">施工後</option>
+        </SelectField>
       )}
       {form.inspection_type === 'TEST' && (
-        <div className={styles.grid}>
+        <>
           {text('medium', '介質')}
           {text(
             'test_pressure',
@@ -145,9 +137,9 @@ export function BasicFields({
             'text',
             '例：10 kgf/cm²；會印在報告上。',
           )}
-        </div>
+        </>
       )}
-    </>
+    </div>
   )
 }
 
