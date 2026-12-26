@@ -29,6 +29,14 @@ export interface ReportReceipt {
 }
 
 /** 可安全展示的錯誤，不攜帶請求內容與伺服器內部資訊。 */
+/** 限流等待以「約 N 分鐘／小時」告知；秒數對使用者沒有意義。 */
+export function waitPhrase(seconds: number): string {
+  const minutes = Math.max(1, Math.ceil(seconds / 60))
+  return minutes < 60
+    ? `約 ${minutes} 分鐘`
+    : `約 ${Math.ceil(minutes / 60)} 小時`
+}
+
 export class ReportFailure extends Error {
   constructor(
     public status: number,

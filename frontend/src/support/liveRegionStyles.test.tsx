@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { expect, it, vi } from 'vitest'
+import { DataMemoryRouter } from '../testing/DataMemoryRouter'
 import { FULL_PROFILE_BODY } from '../testing/supportBackend'
 import ContactSection from './ContactSection'
 import ReportSection from './ReportSection'
@@ -51,7 +52,11 @@ it('ContactSection 保留空 live region；有複製結果後離開空節點規�
 })
 
 it('ReportSection 保留空結果節點，欄位錯誤在表單內顯示', async () => {
-  const { container } = render(<ReportSection from="/sheets" />)
+  const { container } = render(
+    <DataMemoryRouter>
+      <ReportSection from="/sheets" />
+    </DataMemoryRouter>,
+  )
   const result = container.querySelector('#report > [role="status"]')!
   expect(result).toBeEmptyDOMElement()
   fireEvent.click(screen.getByRole('button', { name: '送出回報' }))

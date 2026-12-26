@@ -5,6 +5,7 @@ import type { DeploymentContact } from '../deployment/api'
 import { reportSiteHost, routePatternFor } from '../reportProblem'
 import { SUPPORT_EMAIL } from '../support'
 import { Form, FormSubmitButton, RequiredMark } from '../ui/Form'
+import { UnsavedLeaveBox, useUnsavedNavigationGuard } from '../ui/navigation'
 import { revealElement } from '../ui/reveal'
 import { copyText } from './clipboard'
 import { mailtoHref } from './contactLinks'
@@ -16,6 +17,7 @@ import {
   sendReport,
   shrinkScreenshot,
   type ReportReceipt,
+  waitPhrase,
 } from './reportApi'
 import './reportForm.css'
 
@@ -41,6 +43,8 @@ export default function ReportSection({
   const [category, setCategory] = useState('')
   const [description, setDescription] = useState('')
   const [email, setEmail] = useState(initialEmail)
+  // 預填信箱不算使用者填寫；以首次渲染值比對，之後 props 變動也不會誤判。
+  const [startEmail] = useState(initialEmail)
   const [name, setName] = useState('')
   const [proxy, setProxy] = useState(false)
   const [showContacts, setShowContacts] = useState(false)
@@ -57,6 +61,17 @@ export default function ReportSection({
   const [sending, setSending] = useState(false)
   const [manualCopy, setManualCopy] = useState('')
   const pictureList = useRef<Picture[]>([])
+  // PR-19：填過的內容離開前要確認；成功取得收據後內容已送出，不再保護。
+  const leaveGuard = useUnsavedNavigationGuard(
+    !receipt &&
+      Boolean(
+        category ||
+        description.trim() ||
+        name.trim() ||
+        pictures.length ||
+        email !== startEmail,
+      ),
+  )
   const sequence = useRef(0)
   const imageWork = useRef(Promise.resolve())
   const result = useRef<HTMLDivElement>(null)
@@ -245,7 +260,7 @@ export default function ReportSection({
       }
       const message =
         error instanceof ReportFailure && error.status === 429
-          ? `送出次數較多，請等 ${error.seconds ?? 60} 秒再試。`
+          ? `送出次數較多，請等${waitPhrase(error.seconds ?? 60)}再試。`
           : error instanceof ReportFailure && error.status === 422
             ? '請檢查文字、信箱與圖片格式或大小，再試一次。'
             : '目前無法代寄，請稍後再試，或複製回報自行寄信。'
@@ -338,6 +353,7 @@ export default function ReportSection({
           </>
         ) : null}
       </div>
+      <UnsavedLeaveBox guard={leaveGuard} />
       {!receipt && (
         <Form
           ref={form}
