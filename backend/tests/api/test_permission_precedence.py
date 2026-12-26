@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.api.errors import ErrorCode
 from app.api.project_lifecycle import (
     guard_project_write,
     guard_task_visibility,
@@ -158,14 +159,15 @@ def test_each_write_checks_role_before_project_state(perm_world, state):
             detail = (role, state, row["method"], row["path"], response.text)
             if not allowed:
                 assert response.status_code == 403, detail
-                assert error == "permission.denied", detail
+                assert error == ErrorCode.PERMISSION_DENIED.value, detail
             elif state == "CLOSED" and policies[
                 (row["method"], row["path"])
             ] in {"report", "companies"}:
                 assert response.status_code != 403, detail
-                assert error not in {"project.closed", "project.archived"}, (
-                    detail
-                )
+                assert error not in {
+                    ErrorCode.PROJECT_CLOSED.value,
+                    ErrorCode.PROJECT_ARCHIVED.value,
+                }, detail
             else:
                 assert response.status_code == 409, detail
                 assert error == "project." + state.lower(), detail
@@ -199,7 +201,7 @@ def test_every_task_endpoint_hides_inaccessible_drafts(perm_world, state):
             assert (
                 existing.json()
                 == absent.json()
-                == {"error": {"code": "resource.not_found"}}
+                == {"error": {"code": ErrorCode.RESOURCE_NOT_FOUND.value}}
             ), detail
 
 

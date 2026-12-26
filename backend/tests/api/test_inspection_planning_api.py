@@ -2927,13 +2927,28 @@ def test_planning_denies_each_endpoint_before_body_validation(
     ]
     for method, url, body in cases:
         response = plain.request(method, url, json=body)
-        assert response.status_code == 403, (
-            method,
-            url,
-            response.status_code,
-            response.text,
-        )
-        assert response.json() == {"error": {"code": "permission.denied"}}
+        if url.startswith(task_path):
+            missing = plain.request(
+                method, url.replace(task_id, str(uuid4())), json=body
+            )
+            assert response.status_code == missing.status_code == 404
+            assert response.content == missing.content
+            assert (
+                response.headers["content-type"]
+                == (missing.headers["content-type"])
+            )
+        else:
+            assert response.status_code == 403, (method, url, response.text)
+            assert response.json() == {"error": {"code": "permission.denied"}}
+    dispatched = admin.post(f"{task_path}:dispatch")
+    assert dispatched.status_code == 200, dispatched.text
+    # SHT-R58 只隱藏草稿；已派出資源仍須先拒絕缺少權限的成員。
+    for method, url, body in cases:
+        if not url.startswith(task_path):
+            continue
+        denied = plain.request(method, url, json=body)
+        assert denied.status_code == 403, (method, url, denied.text)
+        assert denied.json() == {"error": {"code": "permission.denied"}}
     denied_batch = plain.post(
         f"{base}/inspection-tasks:create-batch",
         json={},
@@ -3071,6 +3086,13 @@ def test_project_scoped_resources_hide_cross_project_rows_and_candidates(
     plain = world["plain"]
     outsider = world["outsider"]
     task_path = f"/api/v1/inspection-tasks/{foreign_task['id']}"
+    denied = plain.get(task_path)
+    missing = plain.get(task_path.replace(foreign_task["id"], str(uuid4())))
+    assert denied.status_code == missing.status_code == 404
+    assert denied.content == missing.content
+    assert denied.headers["content-type"] == missing.headers["content-type"]
+    dispatched = admin.post(f"{task_path}:dispatch")
+    assert dispatched.status_code == 200, dispatched.text
     denied = plain.get(task_path)
     assert denied.status_code == 403, denied.text
     assert denied.json() == {"error": {"code": "permission.denied"}}
@@ -3456,7 +3478,15 @@ def test_task_rename_validates_permissions_state_and_audit(
 
     for client in (world["plain"], world["reader"], world["field_reader"]):
         denied = client.patch(task_path, json={"name": "無權改名"})
-        assert denied.status_code == 403
+        missing = client.patch(
+            task_path.replace(str(task_id), str(uuid4())),
+            json={"name": "無權改名"},
+        )
+        assert denied.status_code == missing.status_code == 404
+        assert denied.content == missing.content
+        assert (
+            denied.headers["content-type"] == missing.headers["content-type"]
+        )
 
     task = db_session.get(InspectionTask, task_id)
     assert task is not None
@@ -3515,6 +3545,10 @@ def test_task_rename_validates_permissions_state_and_audit(
 
     dispatched = admin.post(f"{task_path}:dispatch")
     assert dispatched.status_code == 200, dispatched.text
+    for client in (world["plain"], world["reader"], world["field_reader"]):
+        denied = client.patch(task_path, json={"name": "無權改名"})
+        assert denied.status_code == 403, denied.text
+        assert denied.json() == {"error": {"code": "permission.denied"}}
     pending_rename = manager.patch(task_path, json={"name": "待開始已改名"})
     assert pending_rename.status_code == 200, pending_rename.text
     assert pending_rename.json()["status"] == "PENDING"
