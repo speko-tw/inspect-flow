@@ -11,7 +11,7 @@
  *     （UDS-R04 豁免）；
  *     `.btn-sm` 是表格內的小尺寸。按鈕依內容寬度、靠左排列；
  *     只有 `.auth-card` 內的按鈕是全寬。確認與取消固定排成 [取消][確認]。
- *   - 返回上一層：`.back-link`（BackLink 元件，‹ 加「返回X」）。
+ *   - 返回上一層：`.back-link`（BackLink 元件，← 加「返回X」）。
  *   - 版面：`.auth-page`／`.auth-card`（登入、變更密碼、首次設定）、
  *     `.app-header`（登入後各頁共用的頁首）、`.steps`（步驟列）。
  * 不引入 UI 套件與外部字型；中文字型以系統字型為後備。
@@ -872,11 +872,14 @@ button:disabled {
   cursor: not-allowed;
 }
 
-/* 返回上一層：頁首的「‹ 返回X」，連結與切換面板的按鈕外觀相同。 */
+/* 返回上一層：頁首的「← 返回X」，連結與切換面板的按鈕外觀相同。
+   自成一行（block flex、寬度依內容），恆有底線，不與標題或切換鈕擠同一行。 */
 .back-link {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: var(--space-1);
+  width: fit-content;
+  max-width: 100%;
   min-height: 44px;
   padding: 0;
   border: 0;
@@ -884,14 +887,15 @@ button:disabled {
   color: var(--link);
   font: inherit;
   font-weight: 600;
-  text-decoration: none;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
   cursor: pointer;
 }
 
 @media (hover: hover) {
   .back-link:hover:not(:disabled) {
     background: transparent;
-    text-decoration: underline;
+    text-decoration-thickness: 2px;
   }
 }
 
@@ -1003,7 +1007,7 @@ thead th {
   background: var(--surface-alt);
   color: var(--text-muted);
   font-size: var(--font-size-micro);
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -1138,9 +1142,10 @@ td .btn {
   border: 1px solid var(--error-border);
   border-radius: var(--radius-md);
   font-size: var(--font-size-body);
-  font-weight: 600;
+  /* 內文用主文字色、一般字重；語意只靠框、底與前綴符號（顏色加 ⚠ ⓘ）。 */
+  font-weight: 400;
   background: var(--error-bg);
-  color: var(--error-text);
+  color: var(--text);
 }
 
 :where([role='status']) {
@@ -1168,35 +1173,37 @@ td .btn {
   border: 1px solid;
   border-radius: var(--radius-md);
   font-size: var(--font-size-body);
-  font-weight: 600;
+  /* 內文主文字色、一般字重；框、底與前綴符號保留語意色（#1305）。 */
+  font-weight: 400;
+  color: var(--text);
 }
 
 .notice-success {
   border-color: var(--success-border);
   background: var(--success-bg);
-  color: var(--success-text);
   --message-prefix: '✓ ';
+  --message-prefix-color: var(--success-text);
 }
 
 .notice-info {
   border-color: var(--info-border);
   background: var(--info-bg);
-  color: var(--info-text);
   --message-prefix: 'ⓘ ';
+  --message-prefix-color: var(--info-text);
 }
 
 .notice-warning {
   border-color: var(--warning-border);
   background: var(--warning-bg);
-  color: var(--warning-text);
   --message-prefix: '！ ';
+  --message-prefix-color: var(--warning-text);
 }
 
 .notice-error {
   border-color: var(--error-border);
   background: var(--error-bg);
-  color: var(--error-text);
   --message-prefix: '⚠ ';
+  --message-prefix-color: var(--error-text);
 }
 
 .notice-success h2,
@@ -1205,6 +1212,7 @@ td .btn {
 .notice-error h2 {
   margin-top: 0;
   font-size: 1.05rem;
+  font-weight: 700;
 }
 
 .notice-success > :last-child,
@@ -1788,7 +1796,6 @@ a.app-header-tab[aria-current='page'] {
   padding: var(--space-5);
   overflow: auto;
   transform: translate(-50%, -50%);
-  border-width: 1px 1px 1px 4px;
   background: var(--surface);
   box-shadow: 0 0 0 100vmax rgb(0 0 0 / 45%);
 }
@@ -2449,12 +2456,12 @@ a.app-header-tab[aria-current='page'] {
 }
 
 .notice-success {
-  color: var(--color-status-success);
+  color: var(--color-text-primary);
   background: var(--color-status-success-bg);
 }
 
 .notice-error {
-  color: var(--color-status-danger);
+  color: var(--color-text-primary);
   background: var(--color-status-danger-bg);
 }
 
@@ -2479,7 +2486,7 @@ a.app-header-tab[aria-current='page'] {
 }
 
 .notice-info {
-  color: var(--color-status-info);
+  color: var(--color-text-primary);
   background: var(--color-status-info-bg);
   border-color: var(--color-status-info-border);
 }
@@ -2768,10 +2775,51 @@ output.temporary-password {
   )::before {
   content: var(--message-prefix) / '';
 }
+/* 前綴符號（✓ ⓘ ！ ⚠）保留語意色並加粗；內文是主文字色（#1305）。 */
+:where(
+    [role='alert'],
+    [role='status'],
+    .notice-success,
+    .notice-info,
+    .notice-warning,
+    .notice-error,
+    .shared-form-error
+  ):where(:not(.empty-state))::before,
+:where(
+    [role='alert'],
+    [role='status'],
+    .notice-success,
+    .notice-info,
+    .notice-warning,
+    .notice-error,
+    .shared-form-error
+  ):where(:not(.empty-state))
+  > :where(
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6,
+    p,
+    div,
+    section,
+    ul,
+    ol
+  ):first-child::before {
+  color: var(--message-prefix-color, var(--error-text));
+  font-weight: 700;
+}
+:where([role='status']) {
+  --message-prefix-color: var(--info-text);
+}
 
 @media (max-width: 40rem) {
   h1 {
     font-size: var(--font-size-h1-mobile);
+  }
+  h2 {
+    font-size: var(--font-size-h2-mobile);
   }
   input:not([type='checkbox'], [type='radio']),
   select {
@@ -2891,6 +2939,7 @@ textarea[aria-invalid='true'] {
 }
 .tpl-option-buttons .tpl-radio-option:has(input:checked) {
   border-color: var(--color-action-primary);
+  background: var(--color-selected-fill);
   font-weight: 700;
 }
 .tpl-option-buttons .tpl-radio-option:has(input:focus-visible) {

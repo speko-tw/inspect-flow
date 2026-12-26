@@ -484,7 +484,8 @@ a.matrixChip:focus-visible {
 
 .dangerIntro {
   margin: var(--space-2) 0 0;
-  color: var(--color-text-secondary);
+  /* 後果句是必看資料，用主文字色（灰字只留給說明）。 */
+  color: var(--color-text-primary);
 }
 
 .dangerList {
@@ -705,7 +706,8 @@ a.matrixChip:focus-visible {
   border-color: var(--color-selection);
   /* 1px 框加內縮 1px，視覺是 2px 主色框，又不會推動旁邊的晶片。 */
   box-shadow: inset 0 0 0 1px var(--color-selection);
-  background: var(--color-selected-bg);
+  background: var(--color-selected-fill);
+  color: var(--color-text-primary);
   font-weight: 700;
 }
 
@@ -812,10 +814,28 @@ a.matrixChip:focus-visible {
 }
 
 .judgeInput:checked + .judgeFace {
-  border-color: var(--color-selection);
-  box-shadow: inset 0 0 0 1px var(--color-selection);
-  background: var(--color-selected-bg);
+  /* 選中：整顆填色＋3px 框（1px 邊框加 2px 內框）＋粗體＋右上角 ✓；
+     顏色隨判定（綠／紅／灰），但 ✓、粗體與框寬不靠顏色也看得出來。 */
+  border-color: var(--judge-color, var(--color-selection));
+  box-shadow: inset 0 0 0 2px var(--judge-color, var(--color-selection));
+  background: var(--judge-fill, var(--color-selected-fill));
+  color: var(--judge-color, var(--color-text-primary));
   font-weight: 700;
+}
+
+.judgeOption[data-judge='PASS'] {
+  --judge-color: var(--color-status-success);
+  --judge-fill: var(--color-status-success-bg);
+}
+
+.judgeOption[data-judge='FAIL'] {
+  --judge-color: var(--color-status-danger);
+  --judge-fill: var(--color-status-danger-bg);
+}
+
+.judgeOption[data-judge='NA'] {
+  --judge-color: var(--color-status-neutral);
+  --judge-fill: var(--color-status-neutral-bg);
 }
 
 .judgeInput:focus-visible + .judgeFace {
@@ -830,14 +850,16 @@ a.matrixChip:focus-visible {
 
 .judgeCheck {
   position: absolute;
-  inset-block-start: 2px;
-  inset-inline-end: 2px;
+  /* 半個圓露出按鈕外緣，不蓋到「不符合」這類三個字的文字（375 寬一顆約 92px）。 */
+  inset-block-start: -7px;
+  inset-inline-end: -5px;
   display: none;
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
+  box-shadow: 0 0 0 2px var(--color-bg-surface);
   place-items: center;
   border-radius: var(--radius-full);
-  background: var(--color-selection);
+  background: var(--judge-color, var(--color-selection));
   color: var(--color-bg-surface);
   font-size: var(--font-size-micro);
   font-weight: 700;

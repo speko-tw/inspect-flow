@@ -198,10 +198,22 @@ describe('notice rules', () => {
         css.slice(start, css.indexOf('}', start)),
       )
       expect(declarations.background).toBe(`var(--${kind}-bg)`)
-      expect(declarations.color).toBe(`var(--${kind}-text)`)
+      // #1305：內文是主文字色；語意色只留在框、底與前綴符號。
+      expect(declarations.color).toBeUndefined()
+      expect(declarations['--message-prefix-color']).toBe(
+        `var(--${kind}-text)`,
+      )
       expect(declarations['border-color']).toBe(`var(--${kind}-border)`)
     },
   )
+
+  it('keeps notice body text in the primary colour at regular weight', () => {
+    const start = css.indexOf('\n.notice-success,\n.notice-info,')
+    expect(start).toBeGreaterThan(0)
+    const base = declarationsIn(css.slice(start, css.indexOf('}', start)))
+    expect(base.color).toBe('var(--text)')
+    expect(base['font-weight']).toBe('400')
+  })
 })
 
 // 按鈕（#500）：button 與 .btn 共用基底；主要按鈕要明講，submit 不再
@@ -1054,4 +1066,64 @@ it('UDS-R35：確認框使用一致的細全框與圓角', () => {
   expect(box['border-left-width']).toBeUndefined()
   expect(box['border-radius']).toBe('var(--radius-md)')
   expect(box.padding).toBe('var(--space-3) var(--space-4)')
+})
+
+// #1305 全站清晰度第一版：選中填色、返回連結、確認框與狀態列的共用規則。
+describe('#1305 shared clarity rules', () => {
+  const shell = readFileSync('src/components/shell.module.css', 'utf8')
+  const patterns = readFileSync('src/components/patterns.css', 'utf8')
+  const layout = readFileSync('src/styles/layout-patterns.css', 'utf8')
+
+  it('selected chips, segments and judge buttons are filled, not just framed', () => {
+    expect(shell).toMatch(
+      /\.chipScroll \.chip\[aria-pressed='true'\] \{[^}]*--color-selected-fill/s,
+    )
+    expect(patterns).toMatch(
+      /segmented-filter-option\[aria-pressed='true'\] \{[^}]*--color-selected-fill/s,
+    )
+    const judge = /\.judgeInput:checked \+ \.judgeFace \{([^}]*)\}/s.exec(
+      shell,
+    )
+    expect(judge?.[1]).toContain('var(--judge-fill')
+    expect(judge?.[1]).toContain('font-weight: 700')
+    expect(judge?.[1]).toContain('inset 0 0 0 2px')
+  })
+
+  it('judge buttons use green, red and grey by judgement', () => {
+    for (const [judge, status] of [
+      ['PASS', 'success'],
+      ['FAIL', 'danger'],
+      ['NA', 'neutral'],
+    ]) {
+      const rule = new RegExp(
+        `\\.judgeOption\\[data-judge='${judge}'\\] \\{([^}]*)\\}`,
+        's',
+      ).exec(shell)
+      expect(rule?.[1], judge).toContain(`--color-status-${status})`)
+      expect(rule?.[1], judge).toContain(`--color-status-${status}-bg)`)
+    }
+  })
+
+  it('back link sits on its own line and is always underlined', () => {
+    const link = declarationsOf('.back-link')
+    expect(link.display).toBe('flex')
+    expect(link['text-decoration']).toBe('underline')
+  })
+
+  it('confirmations and loading or error states have no thick left bar', () => {
+    expect(layout).not.toMatch(/border-inline-start:\s*4px/)
+    expect(css).not.toMatch(/border-width:\s*1px 1px 1px 4px/)
+  })
+
+  it('danger zone consequence text and group headings are readable', () => {
+    expect(shell).toMatch(
+      /\.dangerIntro \{[^}]*color: var\(--color-text-primary\)/s,
+    )
+    expect(patterns).toMatch(
+      /\.group-heading \{[^}]*border-bottom: 2px solid[^}]*font-weight: 700/s,
+    )
+    expect(patterns).toMatch(
+      /td\[data-card-area='title'\] \{[^}]*font-size: var\(--font-size-body\)/s,
+    )
+  })
 })

@@ -25,9 +25,35 @@
   padding-block: var(--space-2);
   background: var(--color-bg-muted);
   font-size: var(--font-size-micro);
+  font-weight: 700;
 }
 .data-table td {
   font-size: var(--font-size-small);
+}
+/* 主要名稱欄（card="title"）16px／600，副行（card="meta"）主文字色 14／500：
+   必看資料不用灰字，灰字只留給說明（#1305、visual-bar 清晰度第 1 條）。 */
+.data-table td[data-card-area='title'] {
+  font-size: var(--font-size-body);
+  font-weight: 600;
+}
+.data-table td[data-card-area='meta'] {
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+/* 必看的次要資料（標準、位置、系統、日期、負責人）共用樣式。 */
+.meta-data {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-small);
+  font-weight: 500;
+}
+/* 群組標題（樓層、系統、公司…）：16／700 加 2px 底線，一眼看出分組起點。 */
+.group-heading {
+  margin: 0;
+  padding: var(--space-2) var(--space-1);
+  border-bottom: 2px solid var(--color-border);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-body);
+  font-weight: 700;
 }
 .data-table .data-table-number {
   text-align: end;
@@ -62,7 +88,9 @@
 }
 .segmented-filter .segmented-filter-option[aria-pressed='true'] {
   border-color: var(--color-selection);
-  background: var(--color-selected-bg);
+  /* 選中＝整顆填色＋✓＋粗體＋主色框；不只靠顏色（UDS-R34、R41）。 */
+  background: var(--color-selected-fill);
+  color: var(--color-text-primary);
   font-weight: 700;
 }
 .empty-state {
@@ -200,6 +228,15 @@
     padding: var(--space-3) var(--space-4);
     padding-bottom: calc(var(--space-3) + var(--bottom-bar-safe-area));
     border-top: 1px solid var(--color-border);
+  }
+  /* 兩顆一律並排（1:2，左退出、右主要），DOM 順序就是視覺順序；
+     不因呼叫端的狀態換邊或疊成兩排（#1305）。 */
+  .bottom-bar[data-actions='2'],
+  .field-redesign .field-result-actions[data-bottom-bar][data-actions='2'] {
+    grid-template-columns: minmax(6.5rem, 1fr) minmax(0, 2fr);
+  }
+  .bottom-bar > .btn:last-child {
+    min-height: 48px;
   }
   .bottom-bar[data-actions='1'],
   .field-redesign .field-result-actions[data-bottom-bar][data-actions='1'] {
@@ -351,7 +388,7 @@
 /* 分組標題列：系統名稱加進度，電腦是跨全部欄的標題列。 */
 .data-table tr.data-table-group > th {
   padding: var(--space-3) var(--space-4) var(--space-2);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 2px solid var(--color-border);
   background: var(--color-bg-muted);
   font-size: var(--font-size-body);
   font-weight: 700;
@@ -397,6 +434,8 @@
     display: block;
     padding: var(--space-2) var(--space-1) 0;
     border: 0;
+    border-bottom: 2px solid var(--color-border);
+    padding-bottom: var(--space-1);
     background: transparent;
   }
   .data-table tr.data-table-group + tr > td {
@@ -459,6 +498,8 @@
     display: block;
     padding: var(--space-2) var(--space-1) 0;
     border: 0;
+    border-bottom: 2px solid var(--color-border);
+    padding-bottom: var(--space-1);
     background: transparent;
   }
   .data-table[data-card-layout] tr.data-table-group + tr > td {
@@ -493,8 +534,9 @@
     flex: 1 0 100%;
     order: 2;
     margin-top: calc(-1 * var(--space-1));
-    color: var(--color-text-secondary);
+    color: var(--color-text-primary);
     font-size: var(--font-size-small);
+    font-weight: 500;
   }
   .data-table[data-card-layout] td[data-card-area='tags'] {
     order: 3;

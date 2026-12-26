@@ -150,6 +150,7 @@
 
 .selected {
   border: 2px solid var(--color-selection);
+  background: var(--color-selected-fill);
   outline: 3px solid
     color-mix(in srgb, var(--color-selection) 25%, transparent);
 }
@@ -180,7 +181,7 @@
 }
 
 .sectionTitle h2 {
-  font-size: 1.125rem;
+  font-size: var(--font-size-h2);
 }
 
 .sectionAccent {
