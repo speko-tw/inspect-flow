@@ -1,37 +1,35 @@
+/*
+ * 位置與批次管理頁：只放版面（排列、間距、顯示與否）。
+ * 顏色、字級、圓角、標題與說明間距一律來自共用層（PageHeader、text-note、
+ * StatusBadge、DataTable、ConfirmBox、BottomBar）；共用層做不到的回報
+ * 協調者，不在這裡蓋。
+ */
 .t20-management {
   min-width: 0;
-  padding-bottom: 1rem;
-}
-.t20-management h2 {
-  margin-bottom: 0.5rem;
-}
-.t20-management nav {
-  margin-block: 1rem;
+  overflow-wrap: anywhere;
 }
 .t20-management form,
 .t20-management section[aria-label] {
-  margin-block: 1.5rem;
+  margin-block: var(--space-4);
   max-width: 60rem;
 }
 .t20-management fieldset {
-  border: 0;
-  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8rem;
+  align-items: start;
+  gap: var(--space-4);
   min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.t20-management fieldset > :only-child {
+  grid-column: 1 / -1;
 }
 .t20-management textarea {
   display: block;
   width: 100%;
   min-height: 10rem;
 }
-.t20-management td {
-  overflow-wrap: anywhere;
-}
-@media (max-width: 600px) {
-  .t20-management {
-    padding-bottom: 5rem;
-  }
-}
-
 .t20-management .t20-row-controls {
   display: grid;
   gap: var(--space-2);
@@ -40,94 +38,39 @@
 .t20-management .t20-row-controls p {
   margin: 0;
 }
-.t20-management fieldset {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 8rem;
-  align-items: start;
-  gap: var(--space-4);
+.t20-management .t20-floor {
+  min-width: 3em;
+  overflow-wrap: anywhere;
 }
-.t20-management fieldset > :only-child {
-  grid-column: 1 / -1;
-}
-
 @media (min-width: 641px) {
   .t20-management .t20-floor {
     white-space: nowrap;
   }
 }
-
 .t20-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-4);
   margin-block: var(--space-2);
 }
 .t20-toolbar select {
   width: auto;
   min-width: 0;
 }
-.t20-toolbar button {
-  margin-left: auto;
-}
-.t20-management .t20-floor {
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-@media (max-width: 640px) {
-  .t20-management h2,
-  .t20-management h3,
-  .t20-management > p,
-  .t20-management nav {
-    margin-block: var(--space-2);
-  }
-  .t20-management form {
-    margin-block: var(--space-2);
-  }
-  .t20-management .t20-floor {
-    flex-basis: 100%;
-  }
-  .t20-management .t20-floor .data-table-value {
-    white-space: normal;
-    line-height: 1.5;
-  }
-  .t20-management .t20-built-in {
-    font-size: var(--font-size-small);
-    color: var(--color-text-secondary);
-  }
-}
-.t20-management .t20-toolbar nav {
-  margin: 0;
-}
+.t20-toolbar select,
 .t20-toolbar nav a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  white-space: nowrap;
-}
-.t20-toolbar > button {
-  flex-shrink: 0;
-}
-
-.t20-toolbar > select,
-.t20-toolbar nav a,
-.t20-toolbar > button {
   height: 44px;
   min-height: 44px;
   box-sizing: border-box;
 }
-.t20-management .t20-floor .data-table-value {
-  min-width: 3em;
+.t20-toolbar nav a {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
 }
 @media (max-width: 640px) {
-  /* 長位置名稱保留全文與粗體層次，不擠壓操作鈕或截去內容。 */
-  .t20-management .t20-long-name {
-    display: block;
-    font-size: 0.9375rem;
-    line-height: 1.5;
-  }
-}
-@media (max-width: 640px) {
-  .t20-management .data-table[data-card-layout] tbody tr[role='row'] {
-    padding-inline: var(--space-2);
+  .t20-management fieldset {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

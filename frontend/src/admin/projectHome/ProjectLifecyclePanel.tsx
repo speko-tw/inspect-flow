@@ -8,6 +8,8 @@ import {
   installSheetsMockFromEnv,
   sheetsMockControls,
 } from '../../sheets'
+import { InfoRow } from '../../components/InfoRow'
+import { NoBreak } from '../../components/NoBreak'
 import { useModalInert } from '../../ui/useModalInert'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
@@ -226,42 +228,52 @@ export default function ProjectLifecyclePanel({
       {target &&
         impact &&
         createPortal(
-          // 外層只用來把共用確認框的外觀調成與示範頁一致，不影響其他對話框。
-          <div className="project-lifecycle-dialog">
-            <ConfirmBox
-              busy={loading}
-              modal
-              role="dialog"
-              rootRef={setDialog}
-              title={`${label}？`}
-              confirmLabel={closing ? '確認結案' : label}
-              variant="neutral"
-              onCancel={() => {
-                setTarget(null)
-                setError('')
-              }}
-              onConfirm={change}
-            >
-              {closing && (
-                <>
-                  <p className="project-close-lead">先看這些：</p>
-                  <dl className="project-close-summary">
-                    <dt>還沒做完的單（草稿、待填、進行中）</dt>
-                    <dd>{impact.unfinished_task_count} 張</dd>
-                    <dt>已完成、還沒收進報告的單</dt>
-                    <dd>{impact.completed_unreported_task_count} 張</dd>
-                    <dt>待核發的報告</dt>
-                    <dd>{impact.pending_issue_report_count} 份</dd>
-                    <dt>專案成員</dt>
-                    <dd>{impact.member_count} 人</dd>
-                  </dl>
-                </>
-              )}
-              {closing && impact.unfinished_task_count > 0 && (
+          <ConfirmBox
+            busy={loading}
+            modal
+            role="dialog"
+            rootRef={setDialog}
+            title={`${label}？`}
+            confirmLabel={closing ? '確認結案' : label}
+            variant="neutral"
+            onCancel={() => {
+              setTarget(null)
+              setError('')
+            }}
+            onConfirm={change}
+          >
+            {closing && (
+              <>
+                <p>先看這些：</p>
+                <InfoRow
+                  label="還沒做完的單（草稿、待填、進行中）"
+                  value={`${impact.unfinished_task_count} 張`}
+                />
+                <InfoRow
+                  label="已完成、還沒收進報告的單"
+                  value={`${impact.completed_unreported_task_count} 張`}
+                />
+                <InfoRow
+                  label="待核發的報告"
+                  value={`${impact.pending_issue_report_count} 份`}
+                />
+                <InfoRow
+                  label="專案成員"
+                  value={`${impact.member_count} 人`}
+                />
+              </>
+            )}
+            {closing && impact.unfinished_task_count > 0 && (
+              <>
                 <p>
-                  還有 {impact.unfinished_task_count}{' '}
-                  張查驗單尚未完成，結案後這 {impact.unfinished_task_count}{' '}
-                  筆不能再填寫結果。{' '}
+                  還有 <NoBreak>{impact.unfinished_task_count} 張</NoBreak>
+                  查驗單尚未完成。
+                </p>
+                <p>
+                  結案後這 <NoBreak>{impact.unfinished_task_count} 筆</NoBreak>
+                  不能再填寫結果。
+                </p>
+                <p>
                   <Link
                     to={
                       taskListPath ??
@@ -276,46 +288,39 @@ export default function ProjectLifecyclePanel({
                       : `查看這 ${impact.unfinished_task_count} 張查驗單`}
                   </Link>
                 </p>
-              )}
-              {!closing && <p>啟用成員 {impact.member_count} 人。</p>}
-              {closing ? (
-                // 只是說明文字的提示框外觀；結果播報仍由頁面上的 Notice 負責。
-                <div className="project-close-note">
-                  {consequence(state, target)}
-                </div>
-              ) : (
-                <p>{consequence(state, target)}</p>
-              )}
-              {restore && (
-                <div>
-                  <label htmlFor="project-restore-reason">
-                    恢復原因（必填）
-                  </label>
-                  <textarea
-                    className="project-restore-reason"
-                    id="project-restore-reason"
-                    ref={reasonRef}
-                    value={reason}
-                    maxLength={1000}
-                    aria-invalid={Boolean(reasonError)}
-                    aria-describedby={
-                      reasonError ? 'restore-reason-error' : undefined
-                    }
-                    onChange={(event) => {
-                      setReason(event.target.value)
-                      if (event.target.value.trim()) setReasonError('')
-                    }}
-                  />
-                  {reasonError && (
-                    <FieldError id="restore-reason-error">
-                      {reasonError}
-                    </FieldError>
-                  )}
-                </div>
-              )}
-              {error && <Notice variant="error">{error}</Notice>}
-            </ConfirmBox>
-          </div>,
+              </>
+            )}
+            {!closing && <p>啟用成員 {impact.member_count} 人。</p>}
+            <p>{consequence(state, target)}</p>
+            {restore && (
+              <div>
+                <label htmlFor="project-restore-reason">
+                  恢復原因（必填）
+                </label>
+                <textarea
+                  className="project-restore-reason"
+                  id="project-restore-reason"
+                  ref={reasonRef}
+                  value={reason}
+                  maxLength={1000}
+                  aria-invalid={Boolean(reasonError)}
+                  aria-describedby={
+                    reasonError ? 'restore-reason-error' : undefined
+                  }
+                  onChange={(event) => {
+                    setReason(event.target.value)
+                    if (event.target.value.trim()) setReasonError('')
+                  }}
+                />
+                {reasonError && (
+                  <FieldError id="restore-reason-error">
+                    {reasonError}
+                  </FieldError>
+                )}
+              </div>
+            )}
+            {error && <Notice variant="error">{error}</Notice>}
+          </ConfirmBox>,
           document.body,
         )}
       {error && !target && <Notice variant="error">{error}</Notice>}

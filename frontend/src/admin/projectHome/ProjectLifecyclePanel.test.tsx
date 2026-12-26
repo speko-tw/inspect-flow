@@ -161,10 +161,14 @@ it('區塊叫「專案狀態」，結案確認明講未完成任務不能再填�
   expect(screen.getByRole('heading', { name: '專案狀態' })).toBeVisible()
   expect(screen.queryByText('專案生命週期')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
+  // 數字加單位用 NoBreak 包住，文字被拆成多個節點，改比段落的完整文字。
+  const paragraph = (text: string) => (_: string, element: Element | null) =>
+    element?.tagName === 'P' && element.textContent === text
   expect(
-    await screen.findByText(
-      '還有 5 張查驗單尚未完成，結案後這 5 筆不能再填寫結果。',
-    ),
+    await screen.findByText(paragraph('還有 5 張查驗單尚未完成。')),
+  ).toBeVisible()
+  expect(
+    screen.getByText(paragraph('結案後這 5 筆不能再填寫結果。')),
   ).toBeVisible()
   expect(
     screen.getByRole('link', { name: '查看這 5 張查驗單' }),

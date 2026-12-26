@@ -8,16 +8,19 @@ import {
   Input,
   RowActions,
 } from '../../components'
+import { PageHeader } from '../../components/PageHeader'
 import {
   installSheetsMockFromEnv,
   sheetsMockControls,
   batchesApi,
   zonesApi,
   summaryApi,
+  SheetsTimeoutError,
   type BatchItem,
   type ZoneItem,
   type WorkflowSummary,
 } from '../../sheets'
+import { StatusBadge } from '../../ui/Badge'
 import { Notice } from '../../ui/Notice'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import {
@@ -31,7 +34,17 @@ import './management.css'
 
 type Item = BatchItem | ZoneItem
 
+/** 寫入逾時時結果未知：不說成功也不說失敗。 */
+function isUncertainWrite(error: unknown): boolean {
+  return error instanceof SheetsTimeoutError && error.uncertain
+}
+
 function errorMessage(error: unknown): string {
+  if (error instanceof SheetsTimeoutError) {
+    return error.uncertain
+      ? '還不確定有沒有成功，已重新讀取清單，請核對後再決定；輸入已保留。'
+      : '這次等太久，輸入已保留，請稍後重試。'
+  }
   if (error instanceof HttpError) {
     if (error.code?.includes('in_use'))
       return '已有查驗單使用，不能刪除。位置可改用停用。'
@@ -54,13 +67,18 @@ export default function ManagementPage({
   const title = batch ? '批次' : '位置'
   const [items, setItems] = useState<Item[]>([])
   const [summary, setSummary] = useState<WorkflowSummary | null>(null)
+  const [summaryFailed, setSummaryFailed] = useState(false)
+  const [itemsFailed, setItemsFailed] = useState(false)
   const [loaded, setLoaded] = useState(false)
-  const [reload, setReload] = useState(0)
+  // 專案資料與清單各自載入、各自重試：一個失敗不拖垮另一個。
+  const [reloadSummary, setReloadSummary] = useState(0)
+  const [reloadItems, setReloadItems] = useState(0)
   const [error, setError] = useState('')
   const [result, setResult] = useState('')
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
-  const [editing, setEditing] = useState<Item | 'new' | null>('new')
+  // 進頁不展開表單；按「新增位置」或某列的「改名」才展開。
+  const [editing, setEditing] = useState<Item | 'new' | null>(null)
   const [name, setName] = useState('')
   const [filter, setFilter] = useState('all')
   const [floor, setFloor] = useState('')
@@ -79,30 +97,45 @@ export default function ManagementPage({
     let active = true
     const initialize = async () => {
       if (!sheetsMockControls()) await installSheetsMockFromEnv()
-      return Promise.all([
-        summaryApi.get(projectId),
-        batch
-          ? batchesApi.list(projectId)
-          : zonesApi.list(projectId, { include_inactive: true }),
-      ])
+      return summaryApi.get(projectId)
     }
     initialize()
-      .then(([nextSummary, list]) => {
+      .then((next) => {
         if (!active) return
-        setSummary(nextSummary)
-        setItems(list.items)
-        setLoaded(true)
+        setSummary(next)
+        setSummaryFailed(false)
       })
-      .catch((caught: unknown) => {
-        if (active) {
-          setError(errorMessage(caught))
-          setLoaded(true)
-        }
+      .catch(() => {
+        if (active) setSummaryFailed(true)
       })
     return () => {
       active = false
     }
-  }, [projectId, batch, reload])
+  }, [projectId, reloadSummary])
+  useEffect(() => {
+    let active = true
+    const initialize = async () => {
+      if (!sheetsMockControls()) await installSheetsMockFromEnv()
+      return batch
+        ? batchesApi.list(projectId)
+        : zonesApi.list(projectId, { include_inactive: true })
+    }
+    initialize()
+      .then((list) => {
+        if (!active) return
+        setItems(list.items)
+        setItemsFailed(false)
+        setLoaded(true)
+      })
+      .catch(() => {
+        if (!active) return
+        setItemsFailed(true)
+        setLoaded(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [projectId, batch, reloadItems])
   const permissions = summary?.viewer_permission_codes ?? []
   const canManage =
     summary?.project.lifecycle_state === 'ACTIVE' &&
@@ -118,11 +151,24 @@ export default function ManagementPage({
         )
   const validPaste = rows.length > 0 && rows.every((row) => !row.errors.length)
   function start(item: Item | 'new') {
+    setPaste(null)
     setEditing(item)
     setName(item === 'new' ? '' : item.name)
     setFloor(item !== 'new' && 'floor' in item ? (item.floor ?? '') : '')
     setError('')
     setResult('')
+  }
+  async function reread(): Promise<boolean> {
+    try {
+      const list = batch
+        ? await batchesApi.list(projectId)
+        : await zonesApi.list(projectId, { include_inactive: true })
+      setItems(list.items)
+      setItemsFailed(false)
+      return true
+    } catch {
+      return false
+    }
   }
   async function perform(action: () => Promise<unknown>, message: string) {
     if (lock.current || !canManage) return
@@ -132,23 +178,30 @@ export default function ManagementPage({
     setResult('')
     try {
       await action()
-      const list = batch
-        ? await batchesApi.list(projectId)
-        : await zonesApi.list(projectId, { include_inactive: true })
-      setItems(list.items)
-      setEditing('new')
-      setPaste(null)
-      setPreview(false)
-      setDeleting(null)
-      setName('')
-      setFloor('')
-      setResult(message)
     } catch (caught) {
+      // 逾時：不知道有沒有寫進去，先重讀核對，保留輸入，不說成功也不說失敗。
+      if (isUncertainWrite(caught)) await reread()
       setError(errorMessage(caught))
-    } finally {
       lock.current = false
       setBusy(false)
+      return
     }
+    // 寫入已成功：表單收起、結果照實說；重讀失敗不能倒過來說成「沒成功」。
+    setEditing(null)
+    setPaste(null)
+    setPreview(false)
+    setDeleting(null)
+    setName('')
+    setFloor('')
+    if (await reread()) setResult(message)
+    else {
+      setResult(
+        `${message}但清單沒有重新讀到最新內容，目前畫面可能不是最新的。`,
+      )
+      setItemsFailed(true)
+    }
+    lock.current = false
+    setBusy(false)
   }
   function save() {
     const trimmed = name.trim()
@@ -182,10 +235,12 @@ export default function ManagementPage({
   const controls = (item: Item) => {
     if ('kind' in item && item.kind === 'WHOLE')
       return (
-        <span className="t20-built-in">
+        <span className="text-note">
           內建位置，供跨區或整棟查驗使用，不能改名、停用或刪除。
         </span>
       )
+    // 沒讀到專案資料就不知道能不能改，不顯示「只能查看」也不顯示操作。
+    if (!summary) return null
     if (!canManage) return <span>只能查看</span>
     return (
       <div className="t20-row-controls">
@@ -214,8 +269,8 @@ export default function ManagementPage({
           <Button
             variant="danger"
             disabled={rowLocked || item.sheet_count > 0}
-            title={
-              item.sheet_count > 0 ? '已有查驗單使用，不能刪除' : undefined
+            aria-describedby={
+              item.sheet_count > 0 ? 't20-delete-reason' : undefined
             }
             onClick={() => {
               setDeleting(item)
@@ -225,18 +280,18 @@ export default function ManagementPage({
             刪除
           </Button>
         </RowActions>
-        {item.sheet_count > 0 && (
-          <p className="field-hint">
-            已有 {item.sheet_count} 張查驗單使用，
-            {batch ? '不能刪除批次。' : '不能刪除位置，可改用停用。'}
-          </p>
-        )}
       </div>
     )
   }
+  const shown = items.filter((item) =>
+    batch || filter === 'all' || !('is_active' in item)
+      ? true
+      : item.is_active === (filter === 'active'),
+  )
+  const idle = editing === null && paste === null
   return (
     <ProjectSectionShell
-      activeSection="home"
+      activeSection={batch ? 'batches' : 'zones'}
       projectId={projectId}
       project={
         summary
@@ -252,45 +307,94 @@ export default function ManagementPage({
           : null
       }
       viewerPermissions={permissions}
-      backTo={`/projects/${projectId}`}
-      backLabel="返回概況"
     >
       <section className="t20-management">
-        <h2>{title}管理</h2>
-        <p>
-          {batch
-            ? '管理開單時使用的批次標籤。'
-            : '專案共用位置；停用不影響既有單。'}
-        </p>
+        <PageHeader
+          title={`${title}管理`}
+          description={
+            batch
+              ? '管理開單時使用的批次標籤。'
+              : '專案共用位置；停用不影響既有單。'
+          }
+          action={
+            canManage &&
+            idle && (
+              <RowActions>
+                {!batch && (
+                  <Button
+                    disabled={busy}
+                    onClick={() => {
+                      setPaste('')
+                      setResult('')
+                    }}
+                  >
+                    一次貼上
+                  </Button>
+                )}
+                <Button
+                  variant="primary"
+                  disabled={busy}
+                  onClick={() => start('new')}
+                >
+                  新增{title}
+                </Button>
+              </RowActions>
+            )
+          }
+        />
         <UnsavedLeaveBox guard={guard} />
         {!loaded && (
           <Notice variant="info" autoReveal={false}>
             正在載入{title}…
           </Notice>
         )}
-        {loaded && !summary && (
-          <Button onClick={() => setReload(reload + 1)}>重新載入</Button>
+        {summaryFailed && (
+          <Notice variant="error" autoReveal={false}>
+            沒有讀到專案資料，無法確認你能不能修改。{' '}
+            <Button onClick={() => setReloadSummary((value) => value + 1)}>
+              重新載入專案資料
+            </Button>
+          </Notice>
+        )}
+        {loaded && itemsFailed && (
+          <Notice variant="error" autoReveal={false}>
+            沒有讀到最新的{title}清單
+            {items.length > 0 && '，下面可能不是最新的'}。{' '}
+            <Button onClick={() => setReloadItems((value) => value + 1)}>
+              重新載入清單
+            </Button>
+          </Notice>
         )}
         {summary && !canManage && (
           <Notice variant="info">
             目前只能查看，修改需專案工程師以上權限且專案須為進行中。
           </Notice>
         )}
+        {canManage && items.some((item) => item.sheet_count > 0) && (
+          // 整頁只講一次原因；每顆停用的「刪除」用 aria-describedby 指向它。
+          <p className="text-note" id="t20-delete-reason">
+            {batch
+              ? '有查驗單使用的批次不能刪除。'
+              : '有查驗單使用的位置不能刪除，可改用停用。'}
+          </p>
+        )}
         {loaded && (
           <div className="t20-toolbar">
-            <label className="visually-hidden" htmlFor="t20-filter">
-              顯示位置
-            </label>
             {!batch && (
-              <select
-                id="t20-filter"
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-              >
-                <option value="all">全部位置</option>
-                <option value="active">使用中</option>
-                <option value="inactive">已停用</option>
-              </select>
+              <>
+                <label className="visually-hidden" htmlFor="t20-filter">
+                  顯示位置
+                </label>
+                <select
+                  id="t20-filter"
+                  value={filter}
+                  onChange={(event) => setFilter(event.target.value)}
+                >
+                  <option value="all">全部位置</option>
+                  <option value="active">啟用</option>
+                  <option value="inactive">停用</option>
+                </select>
+              </>
             )}
             <nav aria-label="管理頁面">
               <Link
@@ -299,17 +403,6 @@ export default function ManagementPage({
                 {batch ? '位置管理' : '批次管理'}
               </Link>
             </nav>
-            {canManage && (
-              <Button
-                disabled={rowLocked}
-                onClick={() => {
-                  start('new')
-                  document.getElementById('t20-name')?.focus()
-                }}
-              >
-                新增{title}
-              </Button>
-            )}
           </div>
         )}
         {editing !== null && canManage && (
@@ -320,7 +413,7 @@ export default function ManagementPage({
               save()
             }}
           >
-            {editing !== 'new' && <h3>修改{title}</h3>}
+            <h2>{editing === 'new' ? `新增${title}` : `修改${title}`}</h2>
             <fieldset disabled={busy}>
               <FormField id="t20-name" label={`${title}名稱`} required>
                 {(control) => (
@@ -329,6 +422,7 @@ export default function ManagementPage({
                     value={name}
                     maxLength={128}
                     required
+                    autoFocus
                     onChange={(event) => setName(event.target.value)}
                   />
                 )}
@@ -352,29 +446,17 @@ export default function ManagementPage({
             </fieldset>
           </form>
         )}
-        {loaded && summary && (
+        {loaded && (items.length > 0 || !itemsFailed) && (
           <DataTable
             label={`${title}清單`}
-            rows={items.filter((item) =>
-              batch || filter === 'all' || !('is_active' in item)
-                ? true
-                : item.is_active === (filter === 'active'),
-            )}
+            rows={shown}
             rowKey={(item) => item.id}
             columns={[
               {
                 key: 'name',
                 label: `${title}名稱`,
                 card: 'title',
-                render: (item) => (
-                  <span
-                    className={
-                      [...item.name].length > 32 ? 't20-long-name' : undefined
-                    }
-                  >
-                    {item.name}
-                  </span>
-                ),
+                render: (item) => item.name,
               },
               ...(!batch
                 ? [
@@ -382,9 +464,11 @@ export default function ManagementPage({
                       key: 'floor',
                       label: '樓層',
                       className: 't20-floor',
-                      card: 'meta' as const,
+                      // 樓層、張數、狀態併在同一排，手機每張卡少一行。
+                      card: 'tags' as const,
+                      // 沒填就不顯示，不寫「未設定」。
                       render: (item: Item) =>
-                        'floor' in item ? (item.floor ?? '未設定') : '',
+                        'floor' in item ? (item.floor ?? '') : '',
                     },
                     {
                       key: 'status',
@@ -392,11 +476,13 @@ export default function ManagementPage({
                       fit: true,
                       card: 'status' as const,
                       render: (item: Item) =>
-                        'is_active' in item
-                          ? item.is_active
-                            ? '使用中'
-                            : '已停用'
-                          : '',
+                        'is_active' in item ? (
+                          <StatusBadge
+                            status={item.is_active ? 'ACTIVE' : 'INACTIVE'}
+                          />
+                        ) : (
+                          ''
+                        ),
                     },
                   ]
                 : []),
@@ -427,7 +513,7 @@ export default function ManagementPage({
         )}
         {paste !== null && (
           <section aria-label="一次貼上位置">
-            <h3>一次貼上多個位置</h3>
+            <h2>一次貼上多個位置</h2>
             <label htmlFor="t20-paste">
               位置名稱、樓層（選填），以 Tab 分隔；最多 100 列
             </label>
@@ -455,7 +541,7 @@ export default function ManagementPage({
                   {
                     key: 'floor',
                     label: '樓層',
-                    render: (row) => row.floor ?? '未設定',
+                    render: (row) => row.floor ?? '',
                   },
                   {
                     key: 'error',
@@ -488,18 +574,19 @@ export default function ManagementPage({
             <p>刪除「{deleting.name}」後無法復原。</p>
           </ConfirmBox>
         )}
-        {canManage && !deleting && (
-          <BottomBar>
+        {canManage && !deleting && !idle && (
+          <BottomBar aria-label={`${title}表單操作`} desktopSticky>
             {editing !== null ? (
               <>
                 <Button
-                  disabled={busy || (editing === 'new' && dirty)}
+                  disabled={busy}
                   onClick={() => {
                     setEditing(null)
-                    if (editing === 'new' && !batch) setPaste('')
+                    setName('')
+                    setFloor('')
                   }}
                 >
-                  {editing === 'new' && !batch ? '一次貼上' : '取消'}
+                  取消
                 </Button>
                 <Button
                   variant="primary"
@@ -510,13 +597,13 @@ export default function ManagementPage({
                   儲存{title}
                 </Button>
               </>
-            ) : paste !== null ? (
+            ) : (
               <>
                 <Button
                   disabled={busy}
                   onClick={() => {
                     setPaste(null)
-                    setEditing('new')
+                    setPreview(false)
                   }}
                 >
                   取消
@@ -540,22 +627,6 @@ export default function ManagementPage({
                   }
                 >
                   {preview ? `新增 ${rows.length} 個位置` : '預覽位置'}
-                </Button>
-              </>
-            ) : (
-              <>
-                {!batch && (
-                  <Button
-                    onClick={() => {
-                      setPaste('')
-                      setResult('')
-                    }}
-                  >
-                    一次貼上
-                  </Button>
-                )}
-                <Button variant="primary" onClick={() => start('new')}>
-                  新增{title}
                 </Button>
               </>
             )}
