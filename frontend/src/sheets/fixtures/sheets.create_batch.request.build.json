@@ -1,0 +1,19 @@
+{
+  "mode": "DRAFT",
+  "rows": [
+    {
+      "name": "吊架",
+      "inspection_type": "BUILD",
+      "system": {
+        "name": "空調系統"
+      },
+      "checklist_id": "6c1f0e0a-0000-4000-8000-000000000021",
+      "phase": "DURING",
+      "locations": [
+        {
+          "zone_id": "6c1f0e0a-0000-4000-8000-000000000015"
+        }
+      ]
+    }
+  ]
+}

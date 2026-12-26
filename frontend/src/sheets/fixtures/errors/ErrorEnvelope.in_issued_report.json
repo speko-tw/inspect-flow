@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "inspection_task.in_issued_report",
+    "details": {
+      "report_id": "6c1f0e0a-0000-4000-8000-0000000002bd",
+      "report_number": "DEMO-RPT-001"
+    }
+  }
+}
