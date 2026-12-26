@@ -132,7 +132,9 @@ def test_checklist_and_type_cannot_be_replaced_by_patch(
     assert before.status_code == 200, before.text
     changed = world["admin"].patch(path, json={field: "DEMO replacement"})
     assert changed.status_code == 422, changed.text
-    assert {error["path"] for error in changed.json()["error"]["fields"]} == {
-        f"/{field}"
-    }
+    # API-R11：未宣告的鍵停在根路徑，不回顯請求提供的欄位名。
+    assert changed.json()["error"]["fields"] == [
+        {"path": "", "code": "field.invalid"}
+    ]
+    assert field not in changed.text
     assert world["admin"].get(path).json() == before.json()
