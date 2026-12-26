@@ -35,7 +35,10 @@ def _guard(session: Session, project_id: uuid.UUID) -> uuid.UUID:
 
 def _name(name: object) -> str:
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 128:
-        raise PlanningError("project_zone.invalid_name")
+        raise PlanningError(
+            "field.invalid",
+            fields=[{"path": "/name", "code": "field.invalid"}],
+        )
     return name.strip()
 
 

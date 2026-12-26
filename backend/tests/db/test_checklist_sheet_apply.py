@@ -377,6 +377,17 @@ def test_invalid_identity_atomic(world, db_session, invalid):
         fields[1]["id"] = fields[0]["id"]
     result = world.office.patch(f"{path(world)}/{item['id']}", json=body)
     assert result.status_code == 422, result.text
+    if invalid == "point_foreign":
+        field_path = "/inspection_points/0/id"
+    elif invalid == "point_duplicate":
+        field_path = "/inspection_points/1/id"
+    elif invalid == "field_foreign":
+        field_path = "/inspection_points/0/measurement_fields/0/id"
+    else:
+        field_path = "/inspection_points/0/measurement_fields/1/id"
+    assert result.json()["error"]["fields"] == [
+        {"path": field_path, "code": "field.invalid"}
+    ]
     db_session.expire_all()
     assert (
         db_session.get(
@@ -462,7 +473,12 @@ def test_datetime_and_point_validation(world, invalid):
     response = world.office.post(path(world), json=body)
     assert response.status_code == 422, response.text
     if invalid == "duplicate":
-        assert "time_role_duplicate" in response.text
+        assert response.json()["error"]["fields"] == [
+            {
+                "path": "/inspection_points/1/measurement_fields/1/time_role",
+                "code": "project_inspection_item.time_role_duplicate",
+            }
+        ]
 
 
 def test_delete_counts_and_activation_idempotence(world, db_session):

@@ -3277,7 +3277,10 @@ def test_inspection_task_error_codes_and_project_archive_guard(
     base = f"/api/v1/projects/{project_id}"
     long_zone = admin.post(f"{base}/zones", json={"name": "x" * 129})
     assert long_zone.status_code == 422
-    assert long_zone.json()["error"]["code"] == "project_zone.invalid_name"
+    assert long_zone.json()["error"]["code"] == "request.validation_failed"
+    assert long_zone.json()["error"]["fields"] == [
+        {"path": "/name", "code": "field.invalid"}
+    ]
     zone = admin.post(f"{base}/zones", json={"name": "初始分區"}).json()
     renamed = admin.patch(
         f"{base}/zones/{zone['id']}", json={"name": "更新分區"}
