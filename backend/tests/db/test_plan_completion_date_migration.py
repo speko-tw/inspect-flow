@@ -1,6 +1,7 @@
 """DOM-AC82：有計畫、任務與快照的資料庫升降版保留既有紀錄。"""
 
 from datetime import date
+from typing import Any
 
 import pytest
 from sqlalchemy import create_engine, inspect, select, text
@@ -8,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from alembic import command
 from app.models import (
-    InspectionPlan,
     InspectionTask,
     Project,
     ProjectInspectionItem,
@@ -16,7 +16,20 @@ from app.models import (
     TaskRequirementSnapshot,
 )
 from tests.db.conftest import create_root_user_with_company
+from tests.db.historical_models import (
+    bind_historical_models,
+    restore_model_names,
+)
 from tests.db.test_migrations import _alembic_config
+
+InspectionPlan: Any = None
+
+
+@pytest.fixture(autouse=True)
+def _restore_historical_names():
+    with restore_model_names(globals()):
+        yield
+
 
 pytestmark = pytest.mark.usefixtures("historical_user_schema")
 
@@ -24,11 +37,11 @@ pytestmark = pytest.mark.usefixtures("historical_user_schema")
 def test_plan_date_round_trip_preserves_children(
     db_url, monkeypatch: pytest.MonkeyPatch
 ):
-    # 0.8.0 M1 的保護閘門：這個測試刻意在有查驗資料的資料庫上升到 head。
-    monkeypatch.setenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", "1")
+    # 只跨本支歷史修訂，不進入會重置任務域的 M1／M2。
     config = _alembic_config()
     command.upgrade(config, "c873a1b2c3d4")
     engine = create_engine(db_url)
+    bind_historical_models(globals(), engine)
     try:
         with Session(engine, expire_on_commit=False) as db:
             actor = create_root_user_with_company(db, "PLAN-DATE-MIG")
@@ -69,6 +82,7 @@ def test_plan_date_round_trip_preserves_children(
             db.flush()
             db.add(
                 TaskRequirementSnapshot(
+                    is_current=True,
                     task_inspection_item_id=association.id,
                     revision=1,
                     source_standard_revision=1,
@@ -93,7 +107,8 @@ def test_plan_date_round_trip_preserves_children(
             # 只比對當時已存在的欄位；之後 migration 新增的欄位預設為空。
             columns_before = {n: list(r.keys()) for n, r in results.items()}
             before = {name: r.all() for name, r in results.items()}
-        command.upgrade(config, "head")
+        command.upgrade(config, "e778a1b2c3d4")
+        bind_historical_models(globals(), engine)
         columns = {
             c["name"]: c
             for c in inspect(engine).get_columns("inspection_plans")
@@ -112,7 +127,8 @@ def test_plan_date_round_trip_preserves_children(
         assert "planned_completion_date" not in {
             c["name"] for c in inspect(engine).get_columns("inspection_plans")
         }
-        command.upgrade(config, "head")
+        command.upgrade(config, "e778a1b2c3d4")
+        bind_historical_models(globals(), engine)
         with engine.connect() as conn:
             for name in tables:
                 names = ", ".join(columns_before[name])

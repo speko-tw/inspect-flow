@@ -20,6 +20,7 @@ from sqlalchemy import Connection, Engine, inspect, text
 from alembic import command
 from app.db.base import uuid7
 from app.db.engine import create_engine_from_settings, dispose_engine
+from tests.db.historical_models import ROUND_TRIP_HEAD
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _ALEMBIC_INI = _BACKEND_DIR / "alembic.ini"
@@ -182,7 +183,7 @@ def _usernames(engine: Engine) -> list[str]:
 class TestRoundTrip:
     def test_upgrade_downgrade_upgrade_on_an_empty_database(self, db_url):
         cfg = _cfg()
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, ROUND_TRIP_HEAD)
         command.downgrade(cfg, _OLD_HEAD)
 
         eng = create_engine_from_settings(db_url)
@@ -198,7 +199,7 @@ class TestRoundTrip:
         assert "username" not in user_columns
         assert {"code", "tax_id", "kind", "parent_id"} <= company_columns
 
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, ROUND_TRIP_HEAD)
         eng = create_engine_from_settings(db_url)
         try:
             inspector = inspect(eng)
@@ -229,10 +230,10 @@ class TestRoundTrip:
             ["Demo Co", "Other Co"],
         )
         cfg = _cfg()
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, ROUND_TRIP_HEAD)
         first = _usernames(engine)
         command.downgrade(cfg, _OLD_HEAD)
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, ROUND_TRIP_HEAD)
 
         assert _usernames(engine) == first == ["anna.deng", "bob"]
 
@@ -252,7 +253,7 @@ class TestRoundTrip:
     ):
         _seed(engine, ["Anna.Deng@x.example"], ["Demo Co", "Other Co"])
         cfg = _cfg()
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, ROUND_TRIP_HEAD)
         command.downgrade(cfg, _OLD_HEAD)
 
         with engine.connect() as conn:
@@ -284,7 +285,7 @@ class TestRoundTrip:
             ["Demo Co"],
         )
         cfg = _cfg()
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, ROUND_TRIP_HEAD)
         with engine.begin() as conn:
             conn.execute(text("UPDATE users SET email = NULL WHERE is_system"))
 
@@ -298,7 +299,7 @@ class TestRoundTrip:
         }
         assert len({email.lower() for email, _ in emails}) == len(emails)
 
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, ROUND_TRIP_HEAD)
         with engine.connect() as conn:
             admin_email = conn.execute(
                 text("SELECT email FROM users WHERE is_system")
