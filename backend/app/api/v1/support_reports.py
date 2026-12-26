@@ -1,5 +1,7 @@
 """SUP-R49：公開回報，完全不讀 Cookie／登入狀態。"""
 
+import time
+
 from anyio import CapacityLimiter, to_thread
 from anyio.lowlevel import RunVar
 from fastapi import APIRouter, Request
@@ -24,6 +26,15 @@ from app.mail.support_multipart import read_report
 from app.mail.support_settings import get_support_settings
 
 router = APIRouter(prefix="/support", tags=["support"])
+
+# 請求路徑的清理只做保底（worker 每分鐘清一次），避免每個請求都鎖 gate。
+CLEANUP_INTERVAL_SECONDS = 60
+_next_cleanup = 0.0
+# 重編碼最多 2 個執行、6 個等待；其餘回 503，不讓等待者無限堆積。
+# 以最壞單次約數秒估算，排隊者最久等約十來秒，仍在代理逾時之內。
+IMAGE_WAITING_LIMIT = 6
+IMAGE_QUEUE_LIMIT = IMAGE_CONCURRENCY + IMAGE_WAITING_LIMIT
+_image_inflight = 0
 _image_limiters: RunVar[CapacityLimiter] = RunVar("support_image_limiter")
 
 
@@ -79,9 +90,7 @@ async def report_problem(request: Request) -> dict[str, str]:
     try:
         fields, files = await read_report(request, limits.image_limit)
         fields = validate_fields(fields)
-        images, used = await to_thread.run_sync(
-            encode_images, files, limits.image_limit, limiter=_image_limiter()
-        )
+        images, used = await _encode(files, limits.image_limit)
     except ReportInputError as error:
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
@@ -128,7 +137,31 @@ async def report_problem(request: Request) -> dict[str, str]:
         raise APIError(ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE, 503) from None
 
 
+async def _encode(files: list[bytes], limit: int) -> tuple[bytes, int]:
+    """只計有圖片的請求；單執行緒事件迴圈內增減，不會競爭。"""
+    global _image_inflight
+    if not files:
+        return await to_thread.run_sync(encode_images, files, limit)
+    if _image_inflight >= IMAGE_QUEUE_LIMIT:
+        raise APIError(
+            ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
+            503,
+            headers={"Retry-After": "10"},
+        )
+    _image_inflight += 1
+    try:
+        return await to_thread.run_sync(
+            encode_images, files, limit, limiter=_image_limiter()
+        )
+    finally:
+        _image_inflight -= 1
+
+
 def _cleanup(factory, settings):
+    global _next_cleanup
+    if time.monotonic() < _next_cleanup:
+        return
+    _next_cleanup = time.monotonic() + CLEANUP_INTERVAL_SECONDS
     try:
         with factory.begin() as db:
             support.cleanup(db, settings)
@@ -164,5 +197,5 @@ def _queue(
 
 
 def _preflight(factory, limits, ip):
-    with factory() as db:
-        support.check_limits(db, limits, ip)
+    with factory.begin() as db:
+        support.take_attempt(db, limits, ip)

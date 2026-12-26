@@ -27,6 +27,7 @@ from tests.db.upgrade.upgrade_audit import (
 )
 
 M1_REVISION = "b0801c4a7e11"
+SUPPORT_REVISION = "b1226a964001"
 WHOLE_ZONE_NAME = "跨區／整棟"
 RENAMED_ZONE_NAME = "跨區／整棟（原有）"
 _KIND_NAME = "ck_project_zones_kind_valid"
@@ -278,5 +279,14 @@ EXPECTATIONS: dict[str, UpgradeExpectation] = {
         },
         adapt=_m1_adapt,
         reason="SHT-R12～R15：M1 只加欄與補列，先過保護閘門",
-    )
+    ),
+    SUPPORT_REVISION: UpgradeExpectation(
+        # SUP-R49：只新增三張回報專用表，皆空；不動既有表與資料。
+        created_tables={
+            "support_gate": 0,
+            "support_receipts": 0,
+            "support_contents": 0,
+        },
+        reason="SUP-R49：公開回報專用暫存與收據，新表初始為空",
+    ),
 }

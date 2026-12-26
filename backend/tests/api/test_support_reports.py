@@ -1,6 +1,7 @@
 """SUP-R49：公開回報的輸入、模式、配額與內容隔離。"""
 
 import io
+import warnings
 from datetime import timedelta
 
 import pytest
@@ -8,6 +9,7 @@ from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
+from app.api.v1 import support_reports
 from app.db import clock
 from app.mail import support
 from app.mail.service import MailWorker
@@ -37,6 +39,13 @@ def png():
     exif[270] = "DEMO private metadata"
     image.save(output, format="PNG", exif=exif)
     return output.getvalue()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_request_state(monkeypatch):
+    """請求層的節流與在途計數是行程狀態，不能跨測試殘留。"""
+    monkeypatch.setattr(support_reports, "_next_cleanup", 0.0)
+    monkeypatch.setattr(support_reports, "_image_inflight", 0)
 
 
 def post(client, values=None, images=(), **kwargs):
@@ -286,6 +295,8 @@ def test_failed_retention_cleaned_on_off_request(
     row.created_at = clock.utc_now() - timedelta(hours=73)
     db_session.commit()
     monkeypatch.setenv("INSPECTFLOW_MAIL_MODE", "off")
+    # 請求路徑的清理已節流；此處模擬距上次清理已過間隔。
+    monkeypatch.setattr(support_reports, "_next_cleanup", 0.0)
     assert post(client).status_code == 503
     db_session.expire_all()
     assert db_session.scalar(select(SupportContent)) is None
@@ -437,3 +448,82 @@ def test_total_image_pixels_are_bounded(client, monkeypatch):
     monkeypatch.setattr(support_input, "MAX_TOTAL_PIXELS", 24 * 20)
     assert post(client, images=[png()]).status_code == 202
     assert post(client, images=[png(), png()]).status_code == 422
+
+
+def test_attempts_count_failures_and_replays_before_encoding(
+    client, monkeypatch
+):
+    monkeypatch.setenv("INSPECTFLOW_SUPPORT_ATTEMPT_PER_HOUR", "3")
+    invalid = body()
+    invalid["category"] = "unknown"
+    assert post(client, invalid).status_code == 422
+    assert post(client).status_code == 202
+    assert post(client).status_code == 202
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("image work started after attempts ran out")
+
+    monkeypatch.setattr(support_reports, "encode_images", refuse)
+    response = post(client, images=[png()])
+    assert response.status_code == 429
+    assert 0 < int(response.headers["Retry-After"]) <= 3600
+
+
+def test_default_attempt_quota_covers_normal_retries(client):
+    from app.mail.support_settings import get_support_settings
+
+    limits = get_support_settings()
+    assert limits.attempt_per_hour == 3 * limits.ip_per_hour
+    invalid = body()
+    invalid["category"] = "unknown"
+    for index in range(limits.ip_per_hour):
+        assert post(client, invalid).status_code == 422
+        values = dict(body(), description=f"DEMO issue {index}")
+        assert post(client, values).status_code == 202
+
+
+def test_image_queue_is_bounded_and_slot_is_released(client, monkeypatch):
+    monkeypatch.setattr(
+        support_reports, "_image_inflight", support_reports.IMAGE_QUEUE_LIMIT
+    )
+    full = post(client, images=[png()])
+    assert full.status_code == 503
+    assert "Retry-After" in full.headers
+    assert post(client).status_code == 202
+    monkeypatch.setattr(support_reports, "_image_inflight", 0)
+    assert post(client, images=[png()]).status_code == 202
+    assert support_reports._image_inflight == 0
+    assert post(client, images=[b"not png"]).status_code == 422
+    assert support_reports._image_inflight == 0
+
+
+def test_request_cleanup_is_throttled(client, monkeypatch):
+    calls = []
+    real = support.cleanup
+
+    def counted(db, settings):
+        calls.append(1)
+        return real(db, settings)
+
+    monkeypatch.setattr(support, "cleanup", counted)
+    monkeypatch.setenv("INSPECTFLOW_MAIL_MODE", "off")
+    for _ in range(3):
+        assert post(client).status_code == 503
+    assert len(calls) == 1
+    monkeypatch.setattr(support_reports, "_next_cleanup", 0.0)
+    assert post(client).status_code == 503
+    assert len(calls) == 2
+
+
+def test_image_encoding_leaves_global_warning_state_alone(monkeypatch):
+    from app.mail import support_input
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("process-wide warning state touched")
+
+    monkeypatch.setattr(warnings, "catch_warnings", forbidden)
+    assert support_input.encode_images([png()], 15 * 1024 * 1024)[1] > 0
+    huge = io.BytesIO()
+    Image.new("1", (9500, 9500)).save(huge, format="PNG")
+    with pytest.raises(ValueError):
+        support_input.encode_images([huge.getvalue()], 15 * 1024 * 1024)

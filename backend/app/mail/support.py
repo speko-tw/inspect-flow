@@ -120,32 +120,29 @@ def check_limits(db: Session, limits: SupportSettings, ip: str | None) -> None:
             raise SupportLimitError(window - timestamp % window)
 
 
+def take_attempt(db: Session, limits: SupportSettings, ip: str | None) -> None:
+    """SUP-R49：每個到達處理階段的請求先占一次「嘗試」。
+
+    成功、驗證失敗與重放都算，才擋得住用失敗或重放反覆觸發圖片重編碼；
+    額度與成功回報分開，正常使用者修正後重送不會被誤擋。
+    """
+    check_limits(db, limits, ip)
+    if not _take(
+        db, f"support:attempt:{source_ip(ip)}", 3600, limits.attempt_per_hour
+    ):
+        timestamp = int(clock.utc_now().timestamp())
+        raise SupportLimitError(3600 - timestamp % 3600)
+
+
 def _deduplicates(db: Session, receipt: SupportReceipt, key: str) -> bool:
+    """十分鐘內同內容且寄送仍有效才算重放；失敗者可重新送出。"""
+    cutoff = clock.utc_now().timestamp() - 600
     for item in receipt.recent_hashes:
-        if item["hash"] != key or float(item["time"]) <= (
-            clock.utc_now().timestamp() - 600
-        ):
+        if item["hash"] != key or float(item["time"]) <= cutoff:
             continue
-        identifier = item.get("delivery")
-        if identifier:
-            delivery = db.get(MailDelivery, UUID(str(identifier)))
-            if delivery and delivery.status in {"queued", "sending", "sent"}:
-                return True
-        else:
-            # 舊收據尚未帶用途 ID；有失敗紀錄時不能假稱已受理。
-            failed = db.scalar(
-                select(MailDelivery.id)
-                .join(
-                    SupportContent,
-                    SupportContent.delivery_id == MailDelivery.id,
-                )
-                .where(
-                    SupportContent.number == receipt.number,
-                    MailDelivery.status.in_(["failed", "cancelled"]),
-                )
-            )
-            if failed is None:
-                return True
+        delivery = db.get(MailDelivery, UUID(str(item["delivery"])))
+        if delivery and delivery.status in {"queued", "sending", "sent"}:
+            return True
     return False
 
 

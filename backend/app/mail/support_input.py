@@ -3,7 +3,6 @@
 import io
 import re
 import unicodedata
-import warnings
 import zipfile
 from email.errors import HeaderParseError
 from email.headerregistry import Address
@@ -121,26 +120,22 @@ def _encode_images(files: list[bytes], limit: int) -> tuple[bytes, int]:
     ) as archive:
         for index, raw in enumerate(files):
             try:
-                with warnings.catch_warnings():
-                    warnings.simplefilter(
-                        "error", Image.DecompressionBombWarning
-                    )
-                    with Image.open(io.BytesIO(raw)) as source:
-                        if source.format not in {"PNG", "JPEG"}:
-                            raise ValueError("image format")
-                        if source.width * source.height > MAX_PIXELS:
-                            raise ValueError("image pixels")
-                        pixels += source.width * source.height
-                        if pixels > MAX_TOTAL_PIXELS:
-                            raise ValueError("total image pixels")
-                        source.load()
-                        image = ImageOps.exif_transpose(source).convert("RGBA")
-                        image.thumbnail((1600, 1600))
-                        clean = Image.new("RGB", image.size, "white")
-                        clean.paste(image, mask=image.getchannel("A"))
-                        encoded = io.BytesIO()
-                        clean.save(encoded, format="JPEG", quality=85)
-                        payload = encoded.getvalue()
+                with Image.open(io.BytesIO(raw)) as source:
+                    if source.format not in {"PNG", "JPEG"}:
+                        raise ValueError("image format")
+                    if source.width * source.height > MAX_PIXELS:
+                        raise ValueError("image pixels")
+                    pixels += source.width * source.height
+                    if pixels > MAX_TOTAL_PIXELS:
+                        raise ValueError("total image pixels")
+                    source.load()
+                    image = ImageOps.exif_transpose(source).convert("RGBA")
+                    image.thumbnail((1600, 1600))
+                    clean = Image.new("RGB", image.size, "white")
+                    clean.paste(image, mask=image.getchannel("A"))
+                    encoded = io.BytesIO()
+                    clean.save(encoded, format="JPEG", quality=85)
+                    payload = encoded.getvalue()
             except (
                 OSError,
                 SyntaxError,
