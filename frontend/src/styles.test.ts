@@ -1187,7 +1187,7 @@ describe('#1305 shared clarity rules', () => {
       /\.data-table tr\.data-table-group > th \{[^}]*border-bottom: 2px solid var\(--color-group-line\)/s,
     )
     expect(patterns).toMatch(
-      /\.card-name \{[^}]*font-size: 1\.125rem[^}]*font-weight: 700/s,
+      /\.card-name \{[^}]*font-size: var\(--font-size-name\)[^}]*font-weight: 700/s,
     )
   })
 

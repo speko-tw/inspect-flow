@@ -128,6 +128,7 @@ const requiredTokens = [
   '--font-size-h1',
   '--font-size-h2',
   '--font-size-h3',
+  '--font-size-name',
   '--font-size-micro',
   '--font-size-kpi',
   '--color-action-primary-pressed',

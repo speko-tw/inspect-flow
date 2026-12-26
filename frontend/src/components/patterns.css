@@ -94,9 +94,15 @@ a.item-name,
 .card-name {
   margin: 0;
   color: var(--color-text-primary);
-  font-size: 1.125rem;
+  font-size: var(--font-size-name);
   font-weight: 700;
   line-height: 1.3;
+}
+/* 說明：灰字只留給說明（14／400），必看資料不用它。 */
+.text-note {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  font-weight: 400;
 }
 
 /* 區段標題的共用寫法：電腦 20、手機 18，700。 */
@@ -136,7 +142,7 @@ a.item-name,
   padding: 0 0 var(--space-2);
   border-bottom: 2px solid var(--color-group-line);
   color: var(--color-text-primary);
-  font-size: 1.125rem;
+  font-size: var(--font-size-name);
   font-weight: 700;
   line-height: 1.3;
 }
@@ -513,7 +519,7 @@ a.item-name,
   padding: var(--space-6) var(--space-4) var(--space-2);
   border-bottom: 2px solid var(--color-group-line);
   background: var(--color-bg-muted);
-  font-size: 1.125rem;
+  font-size: var(--font-size-name);
   font-weight: 700;
   text-align: start;
 }
