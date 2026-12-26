@@ -116,7 +116,16 @@ def test_next_release_new_tables_are_declared_empty(monkeypatch):
         result, module.load_json(ROOT / "release/release.schema.json")
     )
     assert result["version"] == "0.7.7"
-    assert result["alembic"]["head"] == "d8f914a7c201"
+    # 模擬的是「目前 ref 當作下一版」，所以 head 必須就是 repo 目前的 head
+    # （0.7.7 之後每多一支 migration，不必再回來改這裡的常數）。
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    config = Config(str(ROOT / "backend/alembic.ini"))
+    config.set_main_option("script_location", str(ROOT / "backend/alembic"))
+    assert [result["alembic"]["head"]] == ScriptDirectory.from_config(
+        config
+    ).get_heads()
     assert {
         row["name"]: row["expected_rows"] for row in result["tables"]["new"]
     } == {

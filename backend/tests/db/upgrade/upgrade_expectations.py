@@ -15,7 +15,268 @@
   自動從 ``cleared`` 剔除。
 """
 
-from tests.db.upgrade.upgrade_audit import UpgradeExpectation
+from collections.abc import Mapping
+from dataclasses import replace
+from typing import Any
+
+from tests.db.upgrade.harness import RESET_FLAG
+from tests.db.upgrade.upgrade_audit import (
+    ChangedRows,
+    DatabaseSnapshot,
+    UpgradeExpectation,
+)
+
+M1_REVISION = "b0801c4a7e11"
+WHOLE_ZONE_NAME = "跨區／整棟"
+RENAMED_ZONE_NAME = "跨區／整棟（原有）"
+_KIND_NAME = "ck_project_zones_kind_valid"
+_TYPE_NAMES = {
+    "template_items": "ck_template_items_inspection_type_valid",
+    "project_inspection_items": (
+        "ck_project_inspection_items_inspection_type_valid"
+    ),
+}
+_MEASUREMENT_TABLES = {
+    "template_measurement_fields": "measurement",
+    "project_measurement_fields": "project",
+}
+
+
+def _m1_structure(dialect: str) -> dict[str, dict[str, str]]:
+    """M1 只加欄與建索引。
+
+    SQLite 不能事後加約束，CHECK 內嵌在欄位定義裡，所以只有
+    PostgreSQL 才有獨立的 ``constraint:`` 項目；鍵因資料庫而異，
+    要依方言產生。
+    """
+
+    def _both(sqlite: str, postgresql: str) -> str:
+        return sqlite if dialect == "sqlite" else postgresql
+
+    _type_check = (
+        "inspection_type IS NULL OR "
+        "inspection_type IN ('INTAKE', 'BUILD', 'TEST')"
+    )
+
+    structure: dict[str, dict[str, str]] = {
+        "audit_logs": {
+            "column:task_id": _both("task_id CHAR(32) DEFAULT NULL", "uuid"),
+            "index:ix_audit_logs_task_id_created_at": _both(
+                "CREATE INDEX ix_audit_logs_task_id_created_at "
+                "ON audit_logs (task_id, created_at)",
+                "CREATE INDEX ix_audit_logs_task_id_created_at "
+                "ON public.audit_logs USING btree (task_id, created_at)",
+            ),
+        },
+        "project_inspection_items": {
+            "column:inspection_type": _both(
+                "inspection_type VARCHAR(8) DEFAULT NULL "
+                f"CONSTRAINT {_TYPE_NAMES['project_inspection_items']} "
+                f"CHECK ({_type_check})",
+                "character varying(8) DEFAULT NULL::character varying",
+            ),
+            "column:default_system_name": _both(
+                "default_system_name VARCHAR(64) DEFAULT NULL",
+                "character varying(64) DEFAULT NULL::character varying",
+            ),
+            "column:default_system_code": _both(
+                "default_system_code VARCHAR(16) DEFAULT NULL",
+                "character varying(16) DEFAULT NULL::character varying",
+            ),
+        },
+        "template_items": {
+            "column:inspection_type": _both(
+                "inspection_type VARCHAR(8) DEFAULT NULL "
+                f"CONSTRAINT {_TYPE_NAMES['template_items']} "
+                f"CHECK ({_type_check})",
+                "character varying(8) DEFAULT NULL::character varying",
+            ),
+        },
+        "template_systems": {
+            "column:code": _both(
+                "code VARCHAR(16) DEFAULT NULL",
+                "character varying(16) DEFAULT NULL::character varying",
+            ),
+            "index:ix_template_systems_code_lower": _both(
+                "CREATE UNIQUE INDEX ix_template_systems_code_lower "
+                "ON template_systems (lower(trim(code))) "
+                "WHERE code IS NOT NULL",
+                "CREATE UNIQUE INDEX ix_template_systems_code_lower "
+                "ON public.template_systems USING btree "
+                "(lower(TRIM(BOTH FROM code))) WHERE (code IS NOT NULL)",
+            ),
+        },
+        "project_zones": {
+            "column:floor": _both(
+                "floor VARCHAR(32) DEFAULT NULL",
+                "character varying(32) DEFAULT NULL::character varying",
+            ),
+            "column:kind": _both(
+                "kind VARCHAR(8) DEFAULT 'ZONE' NOT NULL "
+                f"CONSTRAINT {_KIND_NAME} CHECK (kind IN ('ZONE', 'WHOLE'))",
+                "character varying(8) NOT NULL DEFAULT "
+                "'ZONE'::character varying",
+            ),
+            "column:is_active": _both(
+                "is_active BOOLEAN DEFAULT 1 NOT NULL",
+                "boolean NOT NULL DEFAULT true",
+            ),
+            "index:uq_project_zones_whole": _both(
+                "CREATE UNIQUE INDEX uq_project_zones_whole "
+                "ON project_zones (project_id) WHERE kind = 'WHOLE'",
+                "CREATE UNIQUE INDEX uq_project_zones_whole "
+                "ON public.project_zones USING btree (project_id) "
+                "WHERE ((kind)::text = 'WHOLE'::text)",
+            ),
+            "index:ix_project_zones_project_id_is_active": _both(
+                "CREATE INDEX ix_project_zones_project_id_is_active "
+                "ON project_zones (project_id, is_active)",
+                "CREATE INDEX ix_project_zones_project_id_is_active "
+                "ON public.project_zones USING btree (project_id, is_active)",
+            ),
+        },
+    }
+    for table, prefix in _MEASUREMENT_TABLES.items():
+        names = {
+            "format": f"ck_{table}_{prefix}_value_format_valid",
+            "role": f"ck_{table}_{prefix}_time_role_valid",
+            "shape": f"ck_{table}_{prefix}_datetime_shape",
+        }
+        role_check = (
+            "time_role IS NULL OR (value_format = 'DATETIME' AND "
+            "time_role IN ('START', 'END'))"
+        )
+        shape_check = (
+            "value_format <> 'DATETIME' OR "
+            "(field_type = 'text' AND unit IS NULL)"
+        )
+        structure[table] = {
+            "column:required": _both(
+                "required BOOLEAN DEFAULT 1 NOT NULL",
+                "boolean NOT NULL DEFAULT true",
+            ),
+            "column:value_format": _both(
+                "value_format VARCHAR(8) DEFAULT 'PLAIN' NOT NULL "
+                f"CONSTRAINT {names['format']} CHECK "
+                "(value_format IN ('PLAIN', 'DATETIME')) "
+                f"CONSTRAINT {names['shape']} CHECK ({shape_check})",
+                "character varying(8) NOT NULL DEFAULT "
+                "'PLAIN'::character varying",
+            ),
+            "column:time_role": _both(
+                "time_role VARCHAR(8) DEFAULT NULL "
+                f"CONSTRAINT {names['role']} CHECK ({role_check})",
+                "character varying(8) DEFAULT NULL::character varying",
+            ),
+        }
+        if dialect == "postgresql":
+            structure[table] |= {
+                f"constraint:{names['format']}": (
+                    "CHECK (((value_format)::text = ANY "
+                    "((ARRAY['PLAIN'::character varying, "
+                    "'DATETIME'::character varying])::text[])))"
+                ),
+                f"constraint:{names['role']}": (
+                    "CHECK (((time_role IS NULL) OR "
+                    "(((value_format)::text = 'DATETIME'::text) AND "
+                    "((time_role)::text = ANY ((ARRAY['START'::character "
+                    "varying, 'END'::character varying])::text[])))))"
+                ),
+                f"constraint:{names['shape']}": (
+                    "CHECK ((((value_format)::text <> 'DATETIME'::text) "
+                    "OR (((field_type)::text = 'text'::text) AND "
+                    "(unit IS NULL))))"
+                ),
+            }
+    if dialect == "postgresql":
+        enum = (
+            "ANY ((ARRAY['INTAKE'::character varying, "
+            "'BUILD'::character varying, "
+            "'TEST'::character varying])::text[])"
+        )
+        for table, name in _TYPE_NAMES.items():
+            structure[table][f"constraint:{name}"] = (
+                f"CHECK (((inspection_type IS NULL) OR "
+                f"((inspection_type)::text = {enum})))"
+            )
+        structure["project_zones"][f"constraint:{_KIND_NAME}"] = (
+            "CHECK (((kind)::text = ANY ((ARRAY['ZONE'::character varying, "
+            "'WHOLE'::character varying])::text[])))"
+        )
+    return structure
+
+
+def _m1_adapt(
+    before: DatabaseSnapshot, expectation: UpgradeExpectation
+) -> UpgradeExpectation:
+    """依升級前的資料補上筆數：每個專案補一筆 WHOLE，撞名者各改名一筆；
+    結構鍵則依資料庫方言產生。
+
+    專案數與撞名數每個資料變體都不同（全空庫為 0），所以不能寫成常數。
+    """
+    projects = before.tables["projects"].row_count
+    zones = before.tables["project_zones"].rows.values()
+    clashes = sum(1 for row in zones if row["name"] == WHOLE_ZONE_NAME)
+    row_delta = {}
+    changed_rows = {}
+    if projects:
+        row_delta["project_zones"] = projects
+    if clashes:
+        row_delta["audit_logs"] = clashes
+        changed_rows["project_zones"] = ChangedRows(
+            columns=frozenset(
+                {"name", "name_key", "updated_by", "updated_at"}
+            ),
+            count=clashes,
+            check=lambda old, new: (
+                old["name"] == WHOLE_ZONE_NAME
+                and new["name"] == RENAMED_ZONE_NAME
+                and new["name_key"] == RENAMED_ZONE_NAME.casefold()
+            ),
+        )
+    return replace(
+        expectation,
+        row_delta=row_delta,
+        changed_rows=changed_rows,
+        structure_changes=_m1_structure(before.dialect),
+    )
+
+
+def _system_name(row: Mapping[str, Any]) -> str | None:
+    name = row["source_system_name"]
+    return None if name is None else name[:64]
+
 
 # revision id -> 該支 migration 的預期差異。
-EXPECTATIONS: dict[str, UpgradeExpectation] = {}
+EXPECTATIONS: dict[str, UpgradeExpectation] = {
+    M1_REVISION: UpgradeExpectation(
+        env={RESET_FLAG: "1"},
+        added_column_values={
+            "audit_logs": {"task_id": None},
+            "project_inspection_items": {
+                "inspection_type": None,
+                "default_system_name": _system_name,
+                "default_system_code": None,
+            },
+            "template_items": {"inspection_type": None},
+            "template_systems": {"code": None},
+            "project_zones": {
+                "floor": None,
+                "kind": lambda row: (
+                    "WHOLE" if row["name"] == WHOLE_ZONE_NAME else "ZONE"
+                ),
+                "is_active": True,
+            },
+            **{
+                table: {
+                    "required": True,
+                    "value_format": "PLAIN",
+                    "time_role": None,
+                }
+                for table in _MEASUREMENT_TABLES
+            },
+        },
+        adapt=_m1_adapt,
+        reason="SHT-R12～R15：M1 只加欄與補列，先過保護閘門",
+    )
+}

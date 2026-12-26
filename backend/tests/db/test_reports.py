@@ -1778,7 +1778,11 @@ def test_concurrent_reversed_photo_batches_share_blobs_without_deadlock(
         assert len(references) == 2
 
 
-def test_migration_backfills_legacy_photo_blob_with_unknown_size(world):
+def test_migration_backfills_legacy_photo_blob_with_unknown_size(
+    world, monkeypatch: pytest.MonkeyPatch
+):
+    # 0.8.0 M1 的保護閘門：這個測試刻意在有查驗資料的資料庫上升到 head。
+    monkeypatch.setenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", "1")
     session, actor, project, *_ = world
     report = _draft(world)
     _issue(world, report)
@@ -2593,8 +2597,12 @@ def test_workflow_inclusion_uses_snapshot_items_on_database_backend(world):
     assert "CORRELATED" not in str(rows)
 
 
-def test_issuance_metadata_roundtrip_after_populated_project_companies(world):
+def test_issuance_metadata_roundtrip_after_populated_project_companies(
+    world, monkeypatch: pytest.MonkeyPatch
+):
     """整合鏈保留正式報表與公司關係，姓名欄不回填猜測值。"""
+    # 0.8.0 M1 的保護閘門：這個測試刻意在有查驗資料的資料庫上升到 head。
+    monkeypatch.setenv("INSPECTFLOW_ALLOW_DOMAIN_RESET", "1")
     from app.models import ProjectCompany, ProjectCompanySet
 
     session, actor, project, *_ = world

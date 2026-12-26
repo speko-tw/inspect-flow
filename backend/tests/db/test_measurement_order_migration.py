@@ -55,9 +55,11 @@ def _audit(actor: User) -> dict[str, object]:
 
 
 def _ordered_fields(session: Session, model, parent_column, parent_id):
+    # 只選需要的欄：這裡讀的是停在舊 revision 的資料庫，模型新增的欄位
+    # （例如 0.8.0 M1 的 required）在那個結構上還不存在。
     return list(
-        session.scalars(
-            select(model)
+        session.execute(
+            select(model.name, model.field_type, model.unit, model.sort_order)
             .where(parent_column == parent_id)
             .order_by(model.sort_order)
         )
