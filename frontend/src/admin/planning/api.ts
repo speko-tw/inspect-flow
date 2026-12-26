@@ -45,8 +45,9 @@ export interface ProjectZone {
 export interface InspectionTask {
   id: string
   project_id: string
-  plan_id: string
-  plan: { id: string; name: string; archived: boolean }
+  /** T6：新單不含計畫；僅保留舊頁型別，T24 刪除規劃資料夾時移除。 */
+  plan_id?: string
+  plan?: { id: string; name: string; archived: boolean }
   item_summary: { first_title: string | null; count: number }
   name: string
   status: TaskStatus

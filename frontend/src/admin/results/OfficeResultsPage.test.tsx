@@ -1,3 +1,4 @@
+import { ProjectLifecycleContext } from '../projectHome/ProjectSectionShell'
 import {
   act,
   fireEvent,
@@ -83,7 +84,6 @@ const task = {
   id: 'task',
   name: '機電查核',
   status: 'COMPLETED',
-  plan: { archived: false },
   items: [],
 } as unknown as InspectionTask
 
@@ -104,20 +104,25 @@ function ResultsHarness(
   )
 }
 
-function show(options: Partial<Parameters<typeof OfficeResultsPage>[0]> = {}) {
+function show(
+  options: Partial<Parameters<typeof OfficeResultsPage>[0]> = {},
+  lifecycle: 'ACTIVE' | 'CLOSED' | 'ARCHIVED' = 'ACTIVE',
+) {
   return render(
     <DataMemoryRouter>
-      <ResultsHarness
-        task={task}
-        projectName="示範工程"
-        taskPath="/task"
-        canRead
-        canFollowUp
-        canCorrect
-        canReadHistory
-        canReadPhotos={false}
-        {...options}
-      />
+      <ProjectLifecycleContext.Provider value={lifecycle}>
+        <ResultsHarness
+          task={task}
+          projectName="示範工程"
+          taskPath="/task"
+          canRead
+          canFollowUp
+          canCorrect
+          canReadHistory
+          canReadPhotos={false}
+          {...options}
+        />
+      </ProjectLifecycleContext.Provider>
     </DataMemoryRouter>,
   )
 }
@@ -465,8 +470,8 @@ describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
     ['follow', { canFollowUp: false }, '登記改善複查'],
     ['correct', { canCorrect: false }, '更正結果'],
     [
-      'archived',
-      { task: { ...task, plan: { ...task.plan, archived: true } } },
+      'closed-permissions',
+      { canFollowUp: false, canCorrect: false },
       '登記改善複查',
     ],
     [
@@ -871,3 +876,13 @@ it('AC27：內業兩欄與已存列不同序，只改第二欄仍聚焦該輸入
     }),
   )
 })
+
+it.each(['CLOSED', 'ARCHIVED'] as const)(
+  '無計畫資料的結果在 %s 專案維持唯讀',
+  async (lifecycle) => {
+    show({}, lifecycle)
+    await openFail()
+    expect(screen.queryByRole('button', { name: '登記改善複查' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '更正結果' })).toBeNull()
+  },
+)

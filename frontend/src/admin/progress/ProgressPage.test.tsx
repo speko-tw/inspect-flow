@@ -1,3 +1,4 @@
+import { ProjectLifecycleContext } from '../projectHome/ProjectSectionShell'
 import {
   fireEvent,
   render,
@@ -118,6 +119,7 @@ function page(
   initial: string,
   viewerPermissions = ['inspection_task.read'],
   strict = false,
+  lifecycle: 'ACTIVE' | 'CLOSED' | 'ARCHIVED' = 'ACTIVE',
 ) {
   const tree = (
     <MemoryRouter initialEntries={[initial]}>
@@ -150,7 +152,11 @@ function page(
     </MemoryRouter>
   )
   // main.tsx 以 StrictMode 掛載；開發時 effect 會多執行一次。
-  render(strict ? <StrictMode>{tree}</StrictMode> : tree)
+  render(
+    <ProjectLifecycleContext.Provider value={lifecycle}>
+      {strict ? <StrictMode>{tree}</StrictMode> : tree}
+    </ProjectLifecycleContext.Provider>,
+  )
 }
 
 function BrowserBack() {
@@ -325,19 +331,20 @@ it('keeps cards visible when summary counts fail', async () => {
   expect(screen.getByRole('button', { name: '重新載入數字' })).toBeVisible()
 })
 
-it('marks archived plans without presenting an archived recheck as pending', async () => {
-  const archived = task()
-  archived.plan = { ...archived.plan, archived: true }
-  mocks.list.mockResolvedValueOnce({
-    items: [archived],
-    next_cursor: null,
-  })
-  page(`/projects/${projectId}/progress?status=IN_PROGRESS`)
-  const card = await screen.findByRole('link', {
-    name: /表面檢查等 2 項/,
-  })
-  expect(card).toHaveTextContent('計畫已封存')
-  expect(card).not.toHaveTextContent('待重查')
+it('沒有計畫欄位的查驗單仍可顯示進度與詳情', async () => {
+  const sheet = task()
+  delete sheet.plan
+  delete sheet.plan_id
+  mocks.list.mockResolvedValueOnce({ items: [sheet], next_cursor: null })
+  mocks.detail.mockResolvedValueOnce(sheet)
+  page(`/projects/${projectId}/progress?status=PENDING`)
+  const card = await screen.findByRole('link', { name: /表面檢查等 2 項/ })
+  expect(card).not.toHaveTextContent('計畫')
+  fireEvent.click(card)
+  expect(
+    await screen.findByRole('heading', { name: '任務詳情' }),
+  ).toBeVisible()
+  expect(screen.queryByText('計畫')).toBeNull()
 })
 
 it('does not render a task from a different project', async () => {
@@ -587,31 +594,31 @@ it('有開始者識別但姓名缺漏時不冒稱尚未開始', async () => {
   expect(screen.queryByText('尚未完成')).not.toBeInTheDocument()
 })
 
-it.each([
-  ['COMPLETED', false],
-  ['CANCELLED', false],
-  ['PENDING', true],
-  ['PENDING', false],
-] as const)('進度頁停用提醒依 %s、封存 %s 判斷', async (status, archived) => {
-  const value = task()
-  value.status = status
-  value.plan.archived = archived
-  value.assignee = {
-    id: 'inactive',
-    username: 'demo-inactive',
-    name_zh: '示範同事',
-    is_active: false,
-  }
-  mocks.list.mockResolvedValue({ items: [value], next_cursor: null })
-  mocks.detail.mockResolvedValue(value)
-  page(`/projects/${projectId}/progress/tasks/${taskId}?status=${status}`)
-  const warning = !archived && status === 'PENDING'
-  expect(
-    (await screen.findAllByText(warning ? '（已停用，請改派）' : '（已停用）'))
-      .length,
-  ).toBeGreaterThan(0)
-  if (!warning) expect(screen.queryByText(/請改派/)).toBeNull()
-})
+it.each(['COMPLETED', 'CANCELLED', 'PENDING'] as const)(
+  '進度頁停用提醒依 %s 判斷',
+  async (status) => {
+    const value = task()
+    value.status = status
+    value.assignee = {
+      id: 'inactive',
+      username: 'demo-inactive',
+      name_zh: '示範同事',
+      is_active: false,
+    }
+    mocks.list.mockResolvedValue({ items: [value], next_cursor: null })
+    mocks.detail.mockResolvedValue(value)
+    page(`/projects/${projectId}/progress/tasks/${taskId}?status=${status}`)
+    const warning = status === 'PENDING'
+    expect(
+      (
+        await screen.findAllByText(
+          warning ? '（已停用，請改派）' : '（已停用）',
+        )
+      ).length,
+    ).toBeGreaterThan(0)
+    if (!warning) expect(screen.queryByText(/請改派/)).toBeNull()
+  },
+)
 
 it('數字初載失敗不搶焦點，主動重試同文失敗每次都聚焦', async () => {
   mocks.summary.mockRejectedValue(new Error('network'))
@@ -654,3 +661,30 @@ it('手動失敗後 A→B→A 的自動載入不沿用手動身分或搶走篩�
   await screen.findByRole('alert')
   expect(all).toHaveFocus()
 })
+
+it.each(['CLOSED', 'ARCHIVED'] as const)(
+  '無計畫資料的進度在 %s 專案不提示改派',
+  async (lifecycle) => {
+    const sheet = task()
+    delete sheet.plan
+    delete sheet.plan_id
+    sheet.assignee = {
+      id: 'inactive',
+      username: 'demo-inactive',
+      name_zh: '示範同事',
+      is_active: false,
+    }
+    mocks.list.mockResolvedValueOnce({ items: [sheet], next_cursor: null })
+    mocks.detail.mockResolvedValueOnce(sheet)
+    page(
+      `/projects/${projectId}/progress/tasks/${taskId}`,
+      undefined,
+      false,
+      lifecycle,
+    )
+    expect((await screen.findAllByText('（已停用）')).length).toBeGreaterThan(
+      0,
+    )
+    expect(screen.queryByText(/請改派/)).toBeNull()
+  },
+)
