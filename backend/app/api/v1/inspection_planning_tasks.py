@@ -610,7 +610,7 @@ def inspector_candidates(
     dependencies=[
         Depends(require_login_access, scope="function"),
         Depends(
-            _resource_permission("task", "inspection_task.delete_draft"),
+            _resource_permission("task", "inspection_task.delete"),
             scope="function",
         ),
     ],

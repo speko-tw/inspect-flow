@@ -426,7 +426,10 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     for route in planning_routes:
         declaration = routes[route]
         assert declaration is not None
-        if route[0] in {"POST", "PATCH", "DELETE"} and "/zones" in route[1]:
+        if route[1].endswith("/inspection-tasks:create-batch"):
+            assert declaration.level is AccessLevel.PROJECT_PERMISSION
+            assert declaration.permission_code == "inspection_task.create"
+        elif route[0] in {"POST", "PATCH", "DELETE"} and "/zones" in route[1]:
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert declaration.permission_code == "project_zone.manage"
         elif route[0] == "GET" and "/inspection-items/" in route[1]:
@@ -815,10 +818,11 @@ def test_only_complete_route_can_transition_task_to_completed():
     }
     schema = create_app().openapi()
     # 通用建立與修改無 status 欄位，不能把 COMPLETED 當成輸入。
-    for name in ("TaskPatchBody", "TaskCreateBody"):
-        body = schema["components"]["schemas"][name]
-        assert body["additionalProperties"] is False
-        assert "status" not in body["properties"]
+    body = schema["components"]["schemas"]["TaskPatchBody"]
+    assert body["additionalProperties"] is False
+    assert "status" not in body["properties"]
+    # SHT-R01：舊建立模型已撤回；開單的狀態由 mode 決定，另驗真實 API。
+    assert "TaskCreateBody" not in schema["components"]["schemas"]
     assert ("POST", prefix + ":complete") in routes
 
 

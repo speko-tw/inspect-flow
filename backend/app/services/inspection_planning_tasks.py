@@ -232,9 +232,7 @@ def delete_draft_inspection_task(
     session: Session, task: InspectionTask
 ) -> None:
     """依 IP-R07 刪除未派 Task；封存或已派出時拒絕。"""
-    _require_permission(
-        session, task.project_id, "inspection_task.delete_draft"
-    )
+    _require_permission(session, task.project_id, "inspection_task.delete")
     task = _lock_task(session, task.id)
     if task.status != "DRAFT":
         raise PlanningError("inspection_task.invalid_transition")
