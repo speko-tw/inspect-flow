@@ -87,6 +87,10 @@ const requiredTokens = [
   '--color-border-strong',
   '--color-focus',
   '--color-selected-bg',
+  '--color-selected-fill',
+  '--color-selected-text',
+  '--color-divider',
+  '--color-group-line',
   '--color-selection',
   '--color-link',
   '--color-action-primary',
@@ -125,6 +129,7 @@ const requiredTokens = [
   '--font-size-h1',
   '--font-size-h2',
   '--font-size-h3',
+  '--font-size-name',
   '--font-size-micro',
   '--font-size-kpi',
   '--color-action-primary-pressed',
@@ -164,7 +169,7 @@ describe('semantic design tokens', () => {
       '--color-bg-muted': '#eaf0f7',
       '--color-text-primary': '#101828',
       '--color-text-secondary': '#536174',
-      '--color-border': '#d4dce7',
+      '--color-border': '#b4c0d2',
     })
     expect(dark).toMatchObject({
       '--color-bg-page': '#0b1422',
@@ -380,5 +385,162 @@ describe('B0 pressed and header focus roles', () => {
         map['--color-brand-primary']!,
       ),
     ).toBeGreaterThanOrEqual(3)
+  })
+})
+
+describe('#1305 clarity contrast', () => {
+  const themes = [
+    ['light', light],
+    ['dark', dark],
+    ['system dark', systemDark],
+  ] as const
+  const statuses = ['success', 'warning', 'danger', 'info', 'neutral']
+
+  it.each(themes)(
+    '%s container border separates cards from page and surface',
+    (_name, map) => {
+      // 容器邊框不是控制項邊界（那是 3:1），但卡片與頁底要分得出來：
+      // 淺色原值 #d4dce7 對白卡只有 1.38:1，深色約 1.8:1，兩者要相當。
+      for (const surface of ['--color-bg-page', '--color-bg-surface']) {
+        expect(
+          contrastRatio(map['--color-border']!, map[surface]!),
+          `container border on ${surface}`,
+        ).toBeGreaterThanOrEqual(1.6)
+      }
+    },
+  )
+
+  it.each(themes)(
+    '%s selected fill is readable and visibly different from the surface',
+    (_name, map) => {
+      // 原則 2：名稱對比 ≥ 12；選中底色上用專用的選中文字色。
+      expect(
+        contrastRatio(
+          map['--color-selected-text']!,
+          map['--color-selected-fill']!,
+        ),
+      ).toBeGreaterThanOrEqual(12)
+      expect(
+        contrastRatio(
+          map['--color-selection']!,
+          map['--color-selected-fill']!,
+        ),
+      ).toBeGreaterThanOrEqual(4.5)
+      expect(
+        contrastRatio(
+          map['--color-selected-fill']!,
+          map['--color-bg-surface']!,
+        ),
+        'selected fill vs unselected surface',
+      ).toBeGreaterThanOrEqual(1.35)
+      expect(
+        contrastRatio(map['--color-selected-fill']!, map['--color-bg-muted']!),
+        'selected fill vs segment track',
+      ).toBeGreaterThanOrEqual(1.1)
+    },
+  )
+
+  it.each(themes)(
+    '%s outline badge (待填) differs from the grey-filled ones',
+    (_name, map) => {
+      // 外框標籤：白底（surface）、主文字色、較深的框；灰底的草稿與作廢
+      // 底色不同，黑白下也分得出來。
+      expect(
+        contrastRatio(
+          map['--color-text-primary']!,
+          map['--color-bg-surface']!,
+        ),
+      ).toBeGreaterThanOrEqual(4.5)
+      expect(
+        contrastRatio(
+          map['--color-border-strong']!,
+          map['--color-bg-surface']!,
+        ),
+        'outline border on surface',
+      ).toBeGreaterThanOrEqual(3)
+      expect(map['--color-status-neutral-bg']).not.toBe(
+        map['--color-bg-surface'],
+      )
+    },
+  )
+
+  it.each(themes)(
+    '%s judge colors (pass, fail, na) read as text and as frame',
+    (_name, map) => {
+      for (const status of ['success', 'danger', 'neutral']) {
+        const color = map[`--color-status-${status}`]!
+        const fill = map[`--color-status-${status}-bg`]!
+        expect(
+          contrastRatio(color, fill),
+          `${status} text on fill`,
+        ).toBeGreaterThanOrEqual(4.5)
+        for (const surface of ['--color-bg-page', '--color-bg-surface']) {
+          expect(
+            contrastRatio(color, map[surface]!),
+            `${status} frame on ${surface}`,
+          ).toBeGreaterThanOrEqual(3)
+        }
+      }
+    },
+  )
+
+  it.each(themes)(
+    '%s notice body uses primary text on every status background',
+    (_name, map) => {
+      for (const status of statuses) {
+        const fill = map[`--color-status-${status}-bg`]!
+        expect(
+          contrastRatio(map['--color-text-primary']!, fill),
+          `primary text on ${status} background`,
+        ).toBeGreaterThanOrEqual(4.5)
+        // 前綴符號是 12–16px 的圖形文字，仍以 4.5:1 要求。
+        expect(
+          contrastRatio(map[`--color-status-${status}`]!, fill),
+          `${status} prefix on ${status} background`,
+        ).toBeGreaterThanOrEqual(4.5)
+      }
+    },
+  )
+
+  it.each(themes)(
+    '%s dividers are one step lighter than container borders',
+    (_name, map) => {
+      for (const surface of ['--color-bg-page', '--color-bg-surface']) {
+        const border = contrastRatio(map['--color-border']!, map[surface]!)
+        const divider = contrastRatio(map['--color-divider']!, map[surface]!)
+        expect(divider, `divider on ${surface}`).toBeGreaterThanOrEqual(1.15)
+        expect(
+          divider,
+          `divider lighter than border on ${surface}`,
+        ).toBeLessThan(border)
+      }
+    },
+  )
+
+  it.each(themes)(
+    '%s group heading line is visible against the page and the card',
+    (_name, map) => {
+      for (const surface of ['--color-bg-page', '--color-bg-surface']) {
+        expect(
+          contrastRatio(map['--color-group-line']!, map[surface]!),
+          `group line on ${surface}`,
+        ).toBeGreaterThanOrEqual(3)
+      }
+    },
+  )
+
+  it('uses the mobile heading size even when data-theme is explicit', () => {
+    // `--font-size-heading` 是頁標題別名；手機覆寫必須與淺色區塊同特異性，
+    // 否則使用者明選淺色時別名會被蓋回 28px，頁標題擠到旁邊的元件。
+    expect(tokensCss).toMatch(
+      /@media \(max-width: 40rem\) \{[^}]*:root,\s*:root\[data-theme='light'\] \{[^}]*--font-size-heading: var\(--font-size-h1-mobile\)/s,
+    )
+  })
+
+  it('keeps the page and section title sizes at the demo scale', () => {
+    expect(light['--font-size-h1']).toBe('1.75rem')
+    expect(light['--font-size-h1-mobile']).toBe('1.375rem')
+    expect(light['--font-size-h2']).toBe('1.25rem')
+    expect(light['--font-size-h2-mobile']).toBe('1.125rem')
   })
 })

@@ -20,7 +20,7 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   /* 格線靠底色透出來：每一格之間都有完整的 1px 線，手機換行也不會斷。 */
-  background: var(--color-border);
+  background: var(--color-divider);
   list-style: none;
 }
 
@@ -156,7 +156,7 @@
 .matrix td {
   padding: var(--space-2) var(--space-4);
   border: 0;
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-divider);
   background: transparent;
   text-align: center;
   vertical-align: middle;
@@ -409,7 +409,9 @@ a.matrixChip:focus-visible {
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-4);
   margin: 0;
-  color: var(--color-text-secondary);
+  /* 現在／下一步是必看資料：主文字色 500，不用灰字（原則 2）。 */
+  color: var(--color-text-primary);
+  font-weight: 500;
   line-height: var(--line-height-body);
 }
 
@@ -438,18 +440,20 @@ a.matrixChip:focus-visible {
 }
 
 .statusSentences > div + div {
-  border-block-start: 1px solid var(--color-border);
+  border-block-start: 1px solid var(--color-divider);
 }
 
 .statusSentences dt {
   margin: 0 0 var(--space-1);
+  /* 標籤 14 說明色；內容 16／500 主文字色，同一組字重一致。 */
   color: var(--color-text-secondary);
-  font-size: var(--font-size-micro);
-  font-weight: 600;
+  font-size: var(--font-size-small);
+  font-weight: 500;
 }
 
 .statusSentences dd {
   margin: 0;
+  color: var(--color-text-primary);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
@@ -484,7 +488,8 @@ a.matrixChip:focus-visible {
 
 .dangerIntro {
   margin: var(--space-2) 0 0;
-  color: var(--color-text-secondary);
+  /* 後果句是必看資料，用主文字色（灰字只留給說明）。 */
+  color: var(--color-text-primary);
 }
 
 .dangerList {
@@ -499,7 +504,7 @@ a.matrixChip:focus-visible {
   gap: var(--space-4);
   align-items: center;
   padding-block: var(--space-3);
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-divider);
 }
 
 .dangerRow:last-child {
@@ -676,6 +681,14 @@ a.matrixChip:focus-visible {
   scrollbar-width: thin;
 }
 
+/* 可換行的多選晶片（位置多選等）：不橫向捲動，放不下就換行，晶片本身同一個樣式。 */
+.chipScroll.chipWrap {
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+
 .chipScroll .chip {
   display: inline-flex;
   flex: none;
@@ -705,8 +718,21 @@ a.matrixChip:focus-visible {
   border-color: var(--color-selection);
   /* 1px 框加內縮 1px，視覺是 2px 主色框，又不會推動旁邊的晶片。 */
   box-shadow: inset 0 0 0 1px var(--color-selection);
-  background: var(--color-selected-bg);
+  background: var(--color-selected-fill);
+  color: var(--color-selected-text);
   font-weight: 700;
+}
+
+.chipScroll.chipWrap .chip {
+  /* 長名稱（40 字）不撐破整頁：單顆最寬是容器寬，標籤自然換行、完整保留；
+     高度隨行數長高，最低仍是 44。 */
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  padding-block: var(--space-2);
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
 }
 
 .chipScroll .chip:focus-visible {
@@ -724,9 +750,10 @@ a.matrixChip:focus-visible {
 }
 
 .chipCount {
-  color: var(--color-text-secondary);
+  /* 張數是資訊不是說明：用主文字色，粗細可比名稱輕（#1305）。 */
+  color: var(--color-text-primary);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .chip[aria-pressed='true'] .chipCount {
@@ -812,10 +839,28 @@ a.matrixChip:focus-visible {
 }
 
 .judgeInput:checked + .judgeFace {
-  border-color: var(--color-selection);
-  box-shadow: inset 0 0 0 1px var(--color-selection);
-  background: var(--color-selected-bg);
+  /* 選中：整顆填色＋3px 框（1px 邊框加 2px 內框）＋粗體＋右上角 ✓；
+     顏色隨判定（綠／紅／灰），但 ✓、粗體與框寬不靠顏色也看得出來。 */
+  border-color: var(--judge-color, var(--color-selection));
+  box-shadow: inset 0 0 0 2px var(--judge-color, var(--color-selection));
+  background: var(--judge-fill, var(--color-selected-fill));
+  color: var(--judge-color, var(--color-text-primary));
   font-weight: 700;
+}
+
+.judgeOption[data-judge='PASS'] {
+  --judge-color: var(--color-status-success);
+  --judge-fill: var(--color-status-success-bg);
+}
+
+.judgeOption[data-judge='FAIL'] {
+  --judge-color: var(--color-status-danger);
+  --judge-fill: var(--color-status-danger-bg);
+}
+
+.judgeOption[data-judge='NA'] {
+  --judge-color: var(--color-status-neutral);
+  --judge-fill: var(--color-status-neutral-bg);
 }
 
 .judgeInput:focus-visible + .judgeFace {
@@ -830,14 +875,16 @@ a.matrixChip:focus-visible {
 
 .judgeCheck {
   position: absolute;
-  inset-block-start: 2px;
-  inset-inline-end: 2px;
+  /* 半個圓露出按鈕外緣，不蓋到「不符合」這類三個字的文字（375 寬一顆約 92px）。 */
+  inset-block-start: -7px;
+  inset-inline-end: -5px;
   display: none;
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
+  box-shadow: 0 0 0 2px var(--color-bg-surface);
   place-items: center;
   border-radius: var(--radius-full);
-  background: var(--color-selection);
+  background: var(--judge-color, var(--color-selection));
   color: var(--color-bg-surface);
   font-size: var(--font-size-micro);
   font-weight: 700;
