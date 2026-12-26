@@ -1431,13 +1431,13 @@ for _event_type, _entity_type, _kind, _fields in (
         "template_system.created",
         "template_system",
         AuditEventKind.CREATED,
-        ("category_id", "name"),
+        ("category_id", "name", "code"),
     ),
     (
         "template_system.updated",
         "template_system",
         AuditEventKind.UPDATED,
-        ("name",),
+        ("name", "code"),
     ),
     (
         "template_system.deleted",
@@ -1469,6 +1469,10 @@ for _event_type, _entity_type, _kind, _fields in (
         entity_type=_entity_type,
         kind=_kind,
         fields=_fields,
+        nullable_fields=("code",)
+        if _event_type
+        in {"template_system.created", "template_system.updated"}
+        else (),
     )
 
 register_audit_event(
