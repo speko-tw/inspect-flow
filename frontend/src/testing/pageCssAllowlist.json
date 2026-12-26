@@ -1,0 +1,146 @@
+{
+  "admin/UsersPage.css": {
+    "color": 0,
+    "fontSize": 1,
+    "radius": 0,
+    "clearedBy": "該頁所屬的管理端畫面作者"
+  },
+  "admin/audit-log/AuditLogPage.css": {
+    "color": 0,
+    "fontSize": 2,
+    "radius": 3,
+    "clearedBy": "該頁所屬的管理端畫面作者"
+  },
+  "admin/company-detail.css": {
+    "color": 1,
+    "fontSize": 11,
+    "radius": 2,
+    "clearedBy": "該頁所屬的管理端畫面作者"
+  },
+  "admin/dashboard/DashboardTaskPage.css": {
+    "color": 0,
+    "fontSize": 1,
+    "radius": 0,
+    "clearedBy": "該頁所屬的管理端畫面作者"
+  },
+  "admin/dashboard/ProjectsConsole.css": {
+    "color": 0,
+    "fontSize": 1,
+    "radius": 2,
+    "clearedBy": "該頁所屬的管理端畫面作者"
+  },
+  "admin/evidence/evidence-office.css": {
+    "color": 17,
+    "fontSize": 1,
+    "radius": 4,
+    "clearedBy": "內業照片編修（FEV 照片頁）"
+  },
+  "admin/evidence/office-photo-viewer.css": {
+    "color": 2,
+    "fontSize": 0,
+    "radius": 0,
+    "clearedBy": "內業照片編修（FEV 照片頁）"
+  },
+  "admin/people/PeopleCreateForm.css": {
+    "color": 0,
+    "fontSize": 1,
+    "radius": 0,
+    "clearedBy": "該頁所屬的管理端畫面作者"
+  },
+  "admin/projectHome/ProjectHomePage.css": {
+    "color": 0,
+    "fontSize": 0,
+    "radius": 2,
+    "clearedBy": "該頁所屬的管理端畫面作者"
+  },
+  "admin/projectHome/ProjectSectionShell.css": {
+    "color": 0,
+    "fontSize": 1,
+    "radius": 1,
+    "clearedBy": "該頁所屬的管理端畫面作者"
+  },
+  "admin/projectItems/ProjectItemCreatePage.css": {
+    "color": 3,
+    "fontSize": 0,
+    "radius": 1,
+    "clearedBy": "該頁所屬的管理端畫面作者"
+  },
+  "admin/projectItems/ProjectItemLinks.css": {
+    "color": 0,
+    "fontSize": 0,
+    "radius": 1,
+    "clearedBy": "該頁所屬的管理端畫面作者"
+  },
+  "admin/projects/ProjectCards.css": {
+    "color": 0,
+    "fontSize": 1,
+    "radius": 0,
+    "clearedBy": "該頁所屬的管理端畫面作者"
+  },
+  "admin/reports/ReportPreviewPage.css": {
+    "color": 2,
+    "fontSize": 0,
+    "radius": 1,
+    "clearedBy": "報告頁（RPT 報告各頁）"
+  },
+  "admin/reports/ReportWorkspace.css": {
+    "color": 1,
+    "fontSize": 0,
+    "radius": 0,
+    "clearedBy": "報告頁（RPT 報告各頁）"
+  },
+  "admin/templates/PointGrid.css": {
+    "color": 36,
+    "fontSize": 18,
+    "radius": 9,
+    "clearedBy": "檢查表編輯器（T22）"
+  },
+  "auth/AuthLayout.css": {
+    "color": 0,
+    "fontSize": 0,
+    "radius": 1,
+    "clearedBy": "登入與帳號頁作者"
+  },
+  "auth/WelcomePage.css": {
+    "color": 0,
+    "fontSize": 7,
+    "radius": 0,
+    "clearedBy": "登入與帳號頁作者"
+  },
+  "auth/logoutConfirm.css": {
+    "color": 0,
+    "fontSize": 1,
+    "radius": 0,
+    "clearedBy": "登入與帳號頁作者"
+  },
+  "deployment/deployment.css": {
+    "color": 0,
+    "fontSize": 1,
+    "radius": 0,
+    "clearedBy": "該頁作者"
+  },
+  "field/evidence/evidence.css": {
+    "color": 3,
+    "fontSize": 2,
+    "radius": 1,
+    "clearedBy": "現場畫面（#1307 現場流程各頁）"
+  },
+  "field/field-redesign.css": {
+    "color": 0,
+    "fontSize": 5,
+    "radius": 1,
+    "clearedBy": "現場畫面（#1307 現場流程各頁）"
+  },
+  "support/manual/manual.css": {
+    "color": 0,
+    "fontSize": 2,
+    "radius": 2,
+    "clearedBy": "支援頁作者（#964）"
+  },
+  "support/support.css": {
+    "color": 0,
+    "fontSize": 4,
+    "radius": 3,
+    "clearedBy": "支援頁作者（#964）"
+  }
+}

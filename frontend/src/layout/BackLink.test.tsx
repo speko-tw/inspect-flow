@@ -14,7 +14,7 @@ describe('BackLink', () => {
     const link = screen.getByRole('link', { name: '返回專案清單' })
     expect(link).toHaveAttribute('href', '/projects')
     expect(link).toHaveClass('back-link')
-    expect(link.querySelector('[aria-hidden="true"]')).toHaveTextContent('‹')
+    expect(link.querySelector('[aria-hidden="true"]')).toHaveTextContent('←')
   })
 
   it('navigates inside the app and carries location state', () => {
