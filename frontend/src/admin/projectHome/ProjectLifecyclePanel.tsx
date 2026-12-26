@@ -275,7 +275,14 @@ export default function ProjectLifecyclePanel({
               </p>
             )}
             {!closing && <p>啟用成員 {impact.member_count} 人。</p>}
-            <p>{consequence(state, target)}</p>
+            {closing ? (
+              // 只是說明文字的提示框外觀；結果播報仍由頁面上的 Notice 負責。
+              <div className="project-close-note">
+                {consequence(state, target)}
+              </div>
+            ) : (
+              <p>{consequence(state, target)}</p>
+            )}
             {restore && (
               <div>
                 <label htmlFor="project-restore-reason">
