@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 
 import {
   BottomBar,
@@ -11,13 +11,46 @@ import {
   RowActions,
 } from '../../../components'
 import type { DataColumn } from '../../../components'
-import type { TemplateOption } from '../../../sheets'
+import {
+  checklistsApi,
+  type AppliedChecklist,
+  type ChecklistPointOut,
+  type TemplateOption,
+} from '../../../sheets'
 import { isForbidden } from '../../../http'
 import { BackLink } from '../../../layout/BackLink'
 import { Notice } from '../../../ui/Notice'
+import { formatInspectionStandard } from '../../../ui/inspectionStandard'
 import * as projectShell from '../../projectHome/ProjectSectionShell'
 import { loadTemplates, TYPE_LABELS, TYPE_OPTIONS } from './data'
 import './checklists.css'
+
+function isNumericCondition(
+  value: string,
+): value is '<=' | '>=' | '<' | '>' | '=' | 'range' {
+  return ['<=', '>=', '<', '>', '=', 'range'].includes(value)
+}
+
+function isRangeForm(value: string | null): value is 'interval' | 'tolerance' {
+  return value === 'interval' || value === 'tolerance'
+}
+
+function formatTemplateStandard(point: ChecklistPointOut): string {
+  const standard = point.numeric_standard
+  if (!standard) return point.text_standard?.text.trim() || '標準未設定'
+  if (!isNumericCondition(standard.condition)) return '標準未設定'
+  return formatInspectionStandard({
+    text_standard: point.text_standard,
+    numeric_standard: {
+      ...standard,
+      condition: standard.condition,
+      range_form: isRangeForm(standard.range_form)
+        ? standard.range_form
+        : null,
+    },
+    measurement_fields: point.measurement_fields,
+  })
+}
 
 /** SHT-AC93.11：範本挑選；完整內容可取得之前不允許盲目加入。 */
 function ChecklistLibraryContent({
@@ -42,11 +75,46 @@ function ChecklistLibraryContent({
   const [type, setType] = useState('all')
   const [query, setQuery] = useState('')
   const [preview, setPreview] = useState<string | null>(null)
+  const [applied, setApplied] = useState<AppliedChecklist[]>([])
+  const [failedNames, setFailedNames] = useState<string[]>([])
+  const [applying, setApplying] = useState(false)
+  const [applyAttempt, setApplyAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [denied, setDenied] = useState(false)
   const [retry, setRetry] = useState(0)
   const base = `/projects/${encodeURIComponent(projectId)}/checklists`
+  const fieldTypeLabels = {
+    text: '文字',
+    number: '數值',
+    datetime: '日期與時間',
+  } as const
+
+  async function applySelected() {
+    if (applying || selected.length === 0) return
+    const chosen = rows.filter((row) => selected.includes(row.id))
+    setApplying(true)
+    setApplyAttempt((attempt) => attempt + 1)
+    setApplied([])
+    setFailedNames([])
+    const created: AppliedChecklist[] = []
+    const failed: TemplateOption[] = []
+    for (const row of chosen) {
+      try {
+        created.push(
+          ...(await checklistsApi.applyTemplate(projectId, {
+            template_id: row.id,
+          })),
+        )
+      } catch {
+        failed.push(row)
+      }
+    }
+    setApplied(created)
+    setFailedNames(failed.map((row) => row.name))
+    setSelected(failed.map((row) => row.id))
+    setApplying(false)
+  }
 
   useEffect(() => {
     let active = true
@@ -120,6 +188,11 @@ function ChecklistLibraryContent({
               <input
                 type="checkbox"
                 aria-label={row.name}
+                disabled={
+                  applying ||
+                  row.inspection_points === null ||
+                  row.inspection_points === undefined
+                }
                 checked={selected.includes(row.id)}
                 onChange={() =>
                   setSelected((current) =>
@@ -131,6 +204,16 @@ function ChecklistLibraryContent({
               />
               <span>選取</span>
             </label>
+          )}
+          {(row.inspection_points === null ||
+            row.inspection_points === undefined) && (
+            <Notice
+              variant="warning"
+              autoReveal={false}
+              className="checklists-template-error"
+            >
+              完整內容載入失敗，請重新整理後再試。
+            </Notice>
           )}
           <Button
             aria-expanded={preview === row.id}
@@ -187,16 +270,48 @@ function ChecklistLibraryContent({
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
-          <Notice variant="warning" autoReveal={false}>
-            目前無法取得範本的完整檢查內容，暫時無法加入。請稍後再試。
-          </Notice>
+          {applied.length > 0 || failedNames.length > 0 ? (
+            <Notice
+              variant={
+                applied.length === 0
+                  ? 'error'
+                  : failedNames.length > 0
+                    ? 'warning'
+                    : 'success'
+              }
+              requestKey={`${applyAttempt}:${applied.length}:${failedNames.length}`}
+            >
+              成功加入 {applied.length} 份，失敗 {failedNames.length} 份。
+              {failedNames.length > 0 && (
+                <>失敗項目保留勾選，可修正後再試：{failedNames.join('、')}。</>
+              )}
+              {applied.length > 0 && ' 可直接編輯加入的檢查表。'}
+            </Notice>
+          ) : null}
+          {applied.length > 0 && (
+            <ul aria-label="已加入的檢查表">
+              {applied.map((item) => (
+                <li key={item.id}>
+                  <Link to={`${base}/${encodeURIComponent(item.id)}`}>
+                    編輯「{item.source_template_name}」
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
           {selected.length > 0 && (
-            <p role="status">
-              已選 {selected.length} 份（包含其他篩選條件下勾選的範本）。
+            <div className="checklists-selection">
+              <Notice
+                variant="info"
+                autoReveal={false}
+                className="checklists-selection-count"
+              >
+                已選 {selected.length} 份（包含其他篩選條件下勾選的範本）。
+              </Notice>
               <Button variant="text" onClick={() => setSelected([])}>
                 清除選取
               </Button>
-            </p>
+            </div>
           )}
           <DataTable
             label="檢查表範本"
@@ -214,22 +329,77 @@ function ChecklistLibraryContent({
                 <div id={`template-preview-${row.id}`}>
                   {preview === row.id && (
                     <Notice variant="info" autoReveal={false}>
-                      「{row.name}」共有 {row.point_count} 個檢查項目。
-                      目前無法取得項目與標準，請稍後再試。
+                      {row.inspection_points == null ? (
+                        <p>完整內容載入失敗，請重新整理後再試。</p>
+                      ) : (
+                        <>
+                          <p>{row.instruction?.trim() || '沒有補充說明。'}</p>
+                          <ol>
+                            {row.inspection_points.map((point) => (
+                              <li key={point.id}>
+                                <h3>{point.title}</h3>
+                                {point.instruction && (
+                                  <p>{point.instruction}</p>
+                                )}
+                                <p>標準：{formatTemplateStandard(point)}</p>
+                                {point.measurement_fields.length > 0 && (
+                                  <ul>
+                                    {point.measurement_fields.map((field) => (
+                                      <li key={field.id}>
+                                        實測欄：{field.name}（
+                                        {fieldTypeLabels[field.field_type]}
+                                        {field.unit ? `，${field.unit}` : ''}，
+                                        {field.required ? '必填' : '選填'}
+                                        {field.time_role
+                                          ? `，${field.time_role === 'START' ? '起始' : '結束'}`
+                                          : ''}
+                                        ）
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                                {point.evidence_requirements.map(
+                                  (requirement) => (
+                                    <p key={requirement.id}>
+                                      {requirement.evidence_type === 'PHOTO'
+                                        ? '照片'
+                                        : '佐證'}
+                                      ：
+                                      {requirement.required ? '必填' : '選填'}
+                                      ，
+                                      {requirement.max_count === null
+                                        ? `至少 ${requirement.min_count} 份`
+                                        : requirement.min_count ===
+                                            requirement.max_count
+                                          ? `${requirement.min_count} 份`
+                                          : `${requirement.min_count} 至 ${requirement.max_count} 份`}
+                                    </p>
+                                  ),
+                                )}
+                              </li>
+                            ))}
+                          </ol>
+                        </>
+                      )}
                     </Notice>
                   )}
                 </div>
               ) : null
             }
           />
-          {canApply && (
+          {canApply && selected.length > 0 && (
             <BottomBar
               aria-label="加入檢查表範本"
-              note="完整檢查內容尚未載入，暫時無法加入。"
+              note={`已選 ${selected.length} 份；失敗項目會保留勾選。`}
+              aria-busy={applying || undefined}
             >
               <Button onClick={() => navigate(base)}>返回檢查表</Button>
-              <Button variant="primary" disabled>
-                加入 {selected.length} 份檢查表
+              <Button
+                variant="primary"
+                disabled={applying}
+                onClick={() => void applySelected()}
+              >
+                {applying ? '正在加入…' : `加入 ${selected.length} 份檢查表`}
               </Button>
             </BottomBar>
           )}

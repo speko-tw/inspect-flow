@@ -117,7 +117,11 @@ function ChecklistsContent({
       card: 'tags',
       fit: true,
       render: (row) =>
-        row.inspection_type ? TYPE_LABELS[row.inspection_type] : '請補類型',
+        row.inspection_type ? (
+          TYPE_LABELS[row.inspection_type]
+        ) : (
+          <Link to={`${base}/${encodeURIComponent(row.id)}`}>請補類型</Link>
+        ),
     },
     {
       key: 'system',

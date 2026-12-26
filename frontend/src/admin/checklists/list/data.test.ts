@@ -39,6 +39,12 @@ describe('完整候選清單', () => {
     expect(spy).toHaveBeenNthCalledWith(2, 'demo-project', {
       limit: 100,
       cursor: 'next-page',
+      include: 'points',
+    })
+    expect(spy).toHaveBeenNthCalledWith(1, 'demo-project', {
+      limit: 100,
+      cursor: null,
+      include: 'points',
     })
   })
 

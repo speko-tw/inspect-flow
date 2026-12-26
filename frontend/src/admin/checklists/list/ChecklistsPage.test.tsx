@@ -69,7 +69,16 @@ describe('SHT-AC07 檢查表清單', () => {
     const table = await screen.findByRole('table', {
       name: '使用中的檢查表',
     })
-    expect(within(table).getByText('請補類型')).toBeInTheDocument()
+    const missingType = within(table).getByRole('link', {
+      name: '請補類型',
+    })
+    const missingTypeRow = mock.controls
+      .world()
+      .checklists.find((item) => item.inspection_type === null)!
+    expect(missingType).toHaveAttribute(
+      'href',
+      `/projects/${PROJECT_ID}/checklists/${missingTypeRow.id}`,
+    )
     for (const column of ['預設類型', '預設系統', '檢查項目', '使用張數']) {
       expect(
         within(table).getByRole('columnheader', {
@@ -182,43 +191,103 @@ describe('SHT-AC07 檢查表清單', () => {
     show()
     await screen.findByRole('table', { name: '使用中的檢查表' })
     const total = mock.controls.world().checklists.length
+    const missingTypeCount = mock.controls
+      .world()
+      .checklists.filter((item) => item.inspection_type === null).length
     expect(total).toBeGreaterThan(0)
-    expect(screen.getAllByRole('link')).toHaveLength(total)
+    expect(screen.getAllByRole('link')).toHaveLength(total + missingTypeCount)
   })
 })
 
 describe('SHT-AC93.11 範本挑選的可用範圍', () => {
-  it('可搜尋、多選，跨類型保留選擇；缺完整內容時不送加入', async () => {
+  it('完整內容為 null 時停用單列加入，其餘範本仍可加入', async () => {
+    const user = userEvent.setup()
+    const rows = mock.controls.world().templates
+    rows[0].inspection_points = null
+    show({ library: true })
+    await screen.findByRole('table', { name: '檢查表範本' })
+
+    const unavailable = screen.getByRole('checkbox', { name: rows[0].name })
+    expect(unavailable).toBeDisabled()
+    expect(
+      screen.getAllByText('完整內容載入失敗，請重新整理後再試。'),
+    ).toHaveLength(1)
+    const available = screen.getByRole('checkbox', { name: rows[1].name })
+    expect(available).toBeEnabled()
+    await user.click(available)
+    await user.click(screen.getByRole('button', { name: '加入 1 份檢查表' }))
+    await screen.findByText(/成功加入 1 份，失敗 0 份/)
+
+    const applyCalls = mock.controls.calls.filter(
+      (call) => call.id === 'checklists.apply_template',
+    )
+    expect(applyCalls).toHaveLength(1)
+    expect(applyCalls[0].args.body).toMatchObject({ template_id: rows[1].id })
+  })
+
+  it('預覽完整內容，逐份加入並保留失敗選取', async () => {
     const user = userEvent.setup()
     show({ library: true })
     await screen.findByRole('table', { name: '檢查表範本' })
     const rows = mock.controls.world().templates
+    const firstPoint = rows[0].inspection_points?.[0]
     expect(rows.length).toBeGreaterThan(1)
+    expect(firstPoint).toBeDefined()
+    expect(
+      screen.queryByRole('group', { name: '加入檢查表範本' }),
+    ).not.toBeInTheDocument()
     await user.click(screen.getByRole('checkbox', { name: rows[0].name }))
+    expect(
+      screen.getByRole('group', { name: '加入檢查表範本' }),
+    ).toBeInTheDocument()
+    await user.click(screen.getAllByRole('button', { name: '查看內容' })[0])
+    expect(screen.getAllByText(firstPoint!.title)[0]).toBeInTheDocument()
     await user.click(screen.getByRole('checkbox', { name: rows[1].name }))
     await user.click(screen.getByRole('button', { name: '測試' }))
     expect(screen.getByText(/已選 2 份/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '全部' }))
     await user.type(screen.getByRole('searchbox'), rows[0].name)
-    await user.click(
-      screen.getAllByRole('button', {
-        name: '查看內容',
-      })[0],
-    )
-    expect(screen.getByText(/目前無法取得項目與標準/)).toBeInTheDocument()
+    expect(screen.getAllByText(firstPoint!.title)[0]).toBeInTheDocument()
+    expect(screen.getAllByText(/標準：/).length).toBeGreaterThan(0)
+    expect(screen.getByText(/日期與時間/)).toBeInTheDocument()
+    expect(screen.getByText(/選填/)).toBeInTheDocument()
+    expect(
+      screen.getAllByText(/照片.*必填.*至少 1 份/).length,
+    ).toBeGreaterThan(0)
     const add = screen.getByRole('button', { name: '加入 2 份檢查表' })
-    expect(add).toBeDisabled()
+    mock.controls.failNext('checklists.apply_template', { status: 500 })
     await user.click(add)
     expect(
-      mock.controls.calls.some(
+      await screen.findByText(/成功加入 1 份，失敗 1 份/),
+    ).toBeInTheDocument()
+    expect(
+      mock.controls.calls.filter(
         (call) => call.id === 'checklists.apply_template',
       ),
-    ).toBe(false)
-    await user.click(screen.getByRole('button', { name: '清除選取' }))
+    ).toHaveLength(2)
+    expect(screen.getByRole('link', { name: /^編輯「/ })).toBeInTheDocument()
+    expect(screen.getByText(/已選 1 份/)).toBeInTheDocument()
+    await user.clear(screen.getByRole('searchbox'))
+    expect(screen.getByRole('checkbox', { name: rows[0].name })).toBeChecked()
     expect(
-      screen.getByRole('button', {
-        name: '加入 0 份檢查表',
-      }),
-    ).toBeDisabled()
+      screen.getByRole('checkbox', { name: rows[1].name }),
+    ).not.toBeChecked()
+    await user.click(screen.getByRole('link', { name: /^編輯「/ }))
+    expect(screen.getByText('編輯檢查表入口')).toBeInTheDocument()
+  })
+
+  it('零筆時可返回清單，唯讀者不顯示加入操作', async () => {
+    mock.controls.reset({ scenario: 'empty' })
+    const user = userEvent.setup()
+    show({ library: true, editable: false })
+    await screen.findByText('還沒有檢查表範本')
+    expect(
+      screen.queryByRole('group', { name: '加入檢查表範本' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /加入/ }),
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: '返回檢查表' }))
+    expect(await screen.findByText('還沒有檢查表')).toBeInTheDocument()
   })
 })

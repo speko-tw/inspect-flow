@@ -1,8 +1,13 @@
 .checklists-page {
   display: grid;
-  gap: 20px;
+  gap: 16px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.checklists-page > h2 {
+  margin: 0;
+  font-size: var(--font-size-h1-mobile);
 }
 
 .checklists-page h3,
@@ -41,11 +46,27 @@
   height: 24px;
 }
 
+.checklists-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.checklists-selection-count {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+
 .checklists-mobile-text {
   display: none;
 }
 
 @media (max-width: 40rem) {
+  .checklists-page {
+    gap: 12px;
+  }
+
   .checklists-desktop-text {
     display: none;
   }
@@ -58,5 +79,36 @@
   .checklists-page td[data-card-area='note'],
   .checklists-page td[data-card-area='meta'] {
     text-align: start;
+  }
+
+  .checklists-page .data-table[data-card-layout] tbody > tr.data-table-detail {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .checklists-page .data-table[data-card-layout] .data-table-detail > td {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .checklists-page .data-table-actions:has(> .checklists-template-error) {
+    flex-wrap: wrap;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .checklists-page .data-table-actions > .checklists-template-error {
+    order: 1;
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }

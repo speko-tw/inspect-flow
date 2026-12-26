@@ -31,7 +31,11 @@ export async function loadTemplates(pid: string): Promise<TemplateOption[]> {
   const items: TemplateOption[] = []
   let cursor: string | null = null
   do {
-    const page = await checklistsApi.templates(pid, { limit: 100, cursor })
+    const page = await checklistsApi.templates(pid, {
+      limit: 100,
+      cursor,
+      include: 'points',
+    })
     items.push(...page.items)
     cursor = page.next_cursor
   } while (cursor)
