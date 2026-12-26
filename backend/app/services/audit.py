@@ -1840,6 +1840,42 @@ register_audit_event(
 )
 
 
+# SHT-R103：停用與恢復必須記錄前後狀態。
+register_audit_event(
+    "project_zone.active_changed",
+    entity_type="project_zone",
+    kind=AuditEventKind.UPDATED,
+    fields=("is_active",),
+    project_scoped=True,
+)
+
+# SHT-R100/R102：位置事件集中於目錄，獨立載入也能驗證公開契約。
+register_audit_event(
+    "project_zone.created",
+    entity_type="project_zone",
+    kind=AuditEventKind.CREATED,
+    fields=("project_id", "name", "floor", "kind"),
+    optional_fields=("floor", "kind"),
+    nullable_fields=("floor",),
+    project_scoped=True,
+)
+register_audit_event(
+    "project_zone.updated",
+    entity_type="project_zone",
+    kind=AuditEventKind.UPDATED,
+    fields=("name", "floor"),
+    nullable_fields=("floor",),
+    project_scoped=True,
+)
+register_audit_event(
+    "project_zone.deleted",
+    entity_type="project_zone",
+    kind=AuditEventKind.DELETED,
+    fields=("project_id", "name"),
+    project_scoped=True,
+)
+
+
 # SHT-R48：每張實際更新的單保留套用摘要與使用者選擇。
 register_audit_event(
     "inspection_task.checklist_applied",

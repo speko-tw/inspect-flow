@@ -293,6 +293,17 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
             "/api/v1/projects/{project_id}/inspection-items/"
             "{project_inspection_item_id}:preview-change",
         ),
+        ("POST", "/api/v1/projects/{project_id}/zones:batch-create"),
+        ("GET", "/api/v1/projects/{project_id}/inspection-batches"),
+        ("POST", "/api/v1/projects/{project_id}/inspection-batches"),
+        (
+            "PATCH",
+            "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+        ),
+        (
+            "DELETE",
+            "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+        ),
         ("POST", "/api/v1/projects/{project_id}/inspection-items"),
         (
             "POST",
@@ -474,10 +485,20 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         elif route == ("GET", "/api/v1/projects/{project_id}/templates"):
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert declaration.permission_code == "template.apply"
+        elif "/inspection-batches" in route[1]:
+            assert declaration.level is AccessLevel.PROJECT_PERMISSION
+            assert declaration.permission_code == (
+                "inspection_task.read"
+                if route[0] == "GET"
+                else "inspection_task.manage"
+            )
+        elif route == ("GET", "/api/v1/projects/{project_id}/zones"):
+            assert declaration.level is AccessLevel.PROJECT_PERMISSION
+            assert declaration.permission_code == "project_zone.read"
         elif route[0] == "GET" and "/inspection-items/" in route[1]:
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert (
-                declaration.permission_code == "project_inspection_item.read"
+                declaration.permission_code == "project_inspection_item.edit"
             )
         elif route[0] in {"POST", "PATCH", "DELETE"} and (
             "/inspection-items/" in route[1]

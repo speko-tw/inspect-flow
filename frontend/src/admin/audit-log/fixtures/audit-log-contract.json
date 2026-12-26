@@ -21,7 +21,10 @@
     "id",
     "project_id"
   ],
-  "audit_page_keys": ["items", "next_cursor"],
+  "audit_page_keys": [
+    "items",
+    "next_cursor"
+  ],
   "operator_item_keys": [
     "actor_id",
     "actor_snapshot",
@@ -30,7 +33,10 @@
     "last_at",
     "username"
   ],
-  "operator_page_keys": ["items", "next_cursor"],
+  "operator_page_keys": [
+    "items",
+    "next_cursor"
+  ],
   "event_types": [
     "company.active_changed",
     "company.contacts_updated",
@@ -47,9 +53,9 @@
     "inspection_batch.updated",
     "inspection_plan.completion_date_changed",
     "inspection_result.follow_up_registered",
-    "inspection_task.bulk_na",
     "inspection_result.overwritten",
     "inspection_task.assigned",
+    "inspection_task.bulk_na",
     "inspection_task.cancelled",
     "inspection_task.corrected",
     "inspection_task.created",
@@ -84,6 +90,7 @@
     "project_member.assignment_denied",
     "project_member.removed",
     "project_member.roles_changed",
+    "project_zone.active_changed",
     "project_zone.created",
     "project_zone.deleted",
     "project_zone.updated",

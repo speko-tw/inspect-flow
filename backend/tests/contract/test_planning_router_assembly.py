@@ -24,6 +24,7 @@ COMMON = "inspection_planning_common"
 EXPECTED_ROUTES = [
     ("GET", "/projects/{project_id}/zones"),
     ("POST", "/projects/{project_id}/zones"),
+    ("POST", "/projects/{project_id}/zones:batch-create"),
     ("PATCH", "/projects/{project_id}/zones/{zone_id}"),
     ("DELETE", "/projects/{project_id}/zones/{zone_id}"),
     ("GET", "/projects/{project_id}/inspection-tasks"),

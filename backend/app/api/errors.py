@@ -576,9 +576,13 @@ class ErrorCode(DescribedStrEnum):
         "project_zone.name_conflict",
         "The project already has a zone with this name.",
     )
+    PROJECT_ZONE_PROTECTED = (
+        "project_zone.protected",
+        "The built-in zone cannot be renamed, disabled or deleted.",
+    )
     PROJECT_ZONE_IN_USE = (
         "project_zone.in_use",
-        "The project zone is referenced by a task.",
+        "The project zone is referenced by sheets; disable it instead.",
     )
     INSPECTION_TASK_REASON_REQUIRED = (
         "inspection_task.reason_required",

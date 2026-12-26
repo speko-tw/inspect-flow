@@ -59,6 +59,7 @@ const EVENT_LABELS: Record<string, string> = {
   'project_member.assignment_denied': '指派成員角色被拒絕',
   'project_member.removed': '移除成員',
   'project_member.roles_changed': '調整成員角色',
+  'project_zone.active_changed': '停用或恢復位置',
   'project_zone.created': '新增分區',
   'project_zone.deleted': '刪除分區',
   'project_zone.updated': '修改分區',
@@ -201,6 +202,7 @@ export const EVENT_TYPE_GROUPS: ReadonlyArray<{
   {
     label: '分區與角色',
     codes: [
+      'project_zone.active_changed',
       'project_zone.created',
       'project_zone.updated',
       'project_zone.deleted',
