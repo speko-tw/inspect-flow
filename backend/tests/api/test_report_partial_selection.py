@@ -31,6 +31,7 @@ from tests.api.test_report_source_drift import (
     _status,
 )
 from tests.api.test_report_source_drift import env as env
+from tests.api.test_report_source_drift import named_issuer as named_issuer
 
 
 def _add_point(env, sequence: int, outcome: str = "PASS") -> dict:
@@ -325,7 +326,7 @@ def test_a_deliberately_omitted_point_judged_fail_later_is_reported(env):
 
 
 def test_detail_returns_selections_mapped_to_the_current_sources(
-    env, monkeypatch
+    env, monkeypatch, named_issuer
 ):
     """重開挑選與出新版拿到同一份勾選，識別都是目前來源的識別。"""
     pdf = b"%PDF-1.7\nDEMO\n%%EOF"
@@ -374,12 +375,12 @@ def test_detail_returns_selections_mapped_to_the_current_sources(
 
     # 另一條路：先核發，再由核發版出新版，拿到的勾選要一樣。
     assert _generate(env).status_code == 200
-    issued = env["client"].post(
+    issued = named_issuer.post(
         f"{env['base']}:issue",
         json={"expected_snapshot_id": _status(env)["snapshot_id"]},
     )
     assert issued.status_code == 200, issued.text
-    revised = env["client"].post(f"{env['base']}:revise", json={})
+    revised = named_issuer.post(f"{env['base']}:revise", json={})
     assert revised.status_code == 201, revised.text
     base = env["base"].rsplit("/", 1)[0]
     other = env["client"].get(f"{base}/{revised.json()['report_id']}").json()

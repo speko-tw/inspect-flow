@@ -90,6 +90,8 @@ it('封存恢復到結案，空白原因不寫入，衝突時保留輸入與說�
   ).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '恢復專案' }))
   const reason = await screen.findByLabelText('恢復原因（必填）')
+  // 確認框在畫面出現後才把焦點放到取消；先等它就位，否則會搶走後面的焦點。
+  await waitForFocus(screen.getByRole('button', { name: '取消' }))
   // #1295：封存要恢復兩次，按下去之前就要知道這次只回到「已結案」。
   expect(
     screen.getByText(

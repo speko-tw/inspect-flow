@@ -84,6 +84,8 @@ export function ReportVersionPanel({
   const leave = useUnsavedNavigationGuard(revising && Boolean(note))
   const formal = ['ISSUED', 'SUPERSEDED'].includes(detail.status)
   const canIssue = detail.can_issue && !archived && !uncertain
+  const canRevise =
+    (detail.can_revise ?? detail.can_issue) && !archived && !uncertain
   // 只有版次高於目前這一版的工作版才算「新版」；剛核發的這一版在舊歷史
   // 裡仍是待核發，不能把自己當成新版。
   const working = versions.find(
@@ -419,9 +421,12 @@ export function ReportVersionPanel({
                 核發報告
               </button>
             )}
+          {detail.issue_requires_named_account &&
+            !archived &&
+            detail.status === 'PENDING_ISSUE' && <p>請用你本人的帳號核發</p>}
           {actions}
           {detail.status === 'ISSUED' &&
-            canIssue &&
+            canRevise &&
             !hasWorking &&
             !revising && (
               <button
@@ -454,6 +459,7 @@ export function ReportVersionPanel({
         {!reviewed && !revising && feedback}
       </div>
       {!detail.can_issue &&
+        !detail.issue_requires_named_account &&
         detail.can_read_history &&
         !archived &&
         !['CANCELLED', 'SUPERSEDED'].includes(detail.status) && (
