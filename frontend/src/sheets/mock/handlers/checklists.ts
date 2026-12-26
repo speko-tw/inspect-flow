@@ -1,0 +1,570 @@
+// 檢查表與檢查表範本的假資料處理器（端點 38、39、46～52）。
+
+import type {
+  ApplyTemplateBody,
+  ChangeKind,
+  ChecklistCreate,
+  ChecklistOut,
+  ChecklistPatch,
+  ChecklistPointOut,
+  ChecklistPreviewBody,
+  PointIn,
+  SheetDetail,
+} from '../../types'
+import type { HttpFieldError } from '../../../http'
+import { atLeast, recordCounts, visibleTo } from '../rules'
+import {
+  fail,
+  notFound,
+  paginate,
+  pathParam,
+  requireRole,
+  view,
+  type Ctx,
+  type Handler,
+} from '../support'
+import { nextId, snapshotPoint } from '../world'
+import type { ChecklistRecord } from '../world'
+
+const OPEN = ['DRAFT', 'PENDING', 'IN_PROGRESS']
+const fold = (text: string) => text.trim().toLowerCase()
+
+function usedBy(ctx: Ctx, checklistId: string): SheetDetail[] {
+  return ctx.world.sheets.filter((sheet) => sheet.checklist.id === checklistId)
+}
+
+function toOut(
+  ctx: Ctx,
+  record: ChecklistRecord,
+  withPoints: boolean,
+): ChecklistOut {
+  const engineer = atLeast(ctx.role(), 'engineer')
+  const used = usedBy(ctx, record.id)
+  const latest = [...used].sort((a, b) =>
+    b.created_at.localeCompare(a.created_at),
+  )[0]
+  const { points, ...rest } = record
+  return {
+    ...rest,
+    point_count: points.length,
+    last_used_at: engineer ? (latest?.created_at ?? null) : null,
+    last_system: engineer && latest ? { ...latest.system } : null,
+    used_sheet_count: engineer ? used.length : null,
+    open_sheet_count: engineer
+      ? used.filter((sheet) => OPEN.includes(sheet.status)).length
+      : null,
+    inspection_points: withPoints ? points : null,
+  }
+}
+
+function findChecklist(ctx: Ctx, id: string): ChecklistRecord {
+  return ctx.world.checklists.find((item) => item.id === id) ?? notFound()
+}
+
+function pointsFromInput(
+  ctx: Ctx,
+  inputs: PointIn[],
+  previous: ChecklistPointOut[],
+): ChecklistPointOut[] {
+  return inputs.map((input) => {
+    const old = previous.find((point) => point.sequence === input.sequence)
+    const fields = (input.measurement_fields ?? []).map((field) => {
+      const oldField = old?.measurement_fields.find(
+        (candidate) => candidate.name === field.name,
+      )
+      return {
+        client: field.client_id,
+        out: {
+          id: oldField?.id ?? nextId(ctx.world, 'field'),
+          name: field.name,
+          field_type: field.field_type,
+          unit: field.unit ?? null,
+          required: field.required ?? true,
+          time_role: field.time_role ?? null,
+        },
+      }
+    })
+    const linked = input.numeric_standard
+      ? fields.find(
+          (f) =>
+            f.client === input.numeric_standard?.measurement_field_client_id,
+        )
+      : undefined
+    return {
+      id: old?.id ?? nextId(ctx.world, 'point'),
+      sequence: input.sequence,
+      title: input.title,
+      instruction: input.instruction,
+      text_standard: input.text_standard
+        ? { text: input.text_standard.text }
+        : null,
+      numeric_standard: input.numeric_standard
+        ? {
+            value: input.numeric_standard.value ?? null,
+            condition: input.numeric_standard.condition,
+            unit: input.numeric_standard.unit,
+            tolerance: input.numeric_standard.tolerance ?? null,
+            range_form: input.numeric_standard.range_form ?? null,
+            lower_bound: input.numeric_standard.lower_bound ?? null,
+            upper_bound: input.numeric_standard.upper_bound ?? null,
+            measurement_field_id: linked?.out.id ?? null,
+          }
+        : null,
+      measurement_fields: fields.map((f) => f.out),
+      evidence_requirements: [
+        {
+          id:
+            old?.evidence_requirements[0]?.id ?? nextId(ctx.world, 'evidence'),
+          evidence_type: 'PHOTO',
+          required: true,
+          min_count: input.evidence_requirements[0]?.min_count ?? 1,
+          max_count: null,
+        },
+      ],
+    }
+  })
+}
+
+function validateContent(inputs: PointIn[] | null | undefined): void {
+  const fields: HttpFieldError[] = []
+  const seenRoles = new Set<string>()
+  inputs?.forEach((point, p) => {
+    const measurementFields = point.measurement_fields ?? []
+    measurementFields.forEach((field, f) => {
+      const base = `/inspection_points/${p}/measurement_fields/${f}`
+      if (field.field_type === 'datetime' && field.unit) {
+        fields.push({ path: `${base}/unit`, code: 'field.invalid' })
+      }
+      if (field.time_role && field.field_type !== 'datetime') {
+        fields.push({ path: `${base}/time_role`, code: 'field.invalid' })
+      }
+      // 一張檢查表至多各一個開始、結束欄（SHT-R69）。
+      if (field.time_role) {
+        if (seenRoles.has(field.time_role)) {
+          fields.push({
+            path: `${base}/time_role`,
+            code: 'project_inspection_item.time_role_duplicate',
+          })
+        }
+        seenRoles.add(field.time_role)
+      }
+    })
+  })
+  if (fields.length > 0) fail(422, 'request.validation_failed', { fields })
+}
+
+/** 逐項比較新舊內容，得到 SHT「檢查表套用」的 change 類別。 */
+function classify(
+  previous: ChecklistPointOut[],
+  next: ChecklistPointOut[],
+): Array<{ point_id: string; change: ChangeKind }> {
+  const changes: Array<{ point_id: string; change: ChangeKind }> = []
+  for (const old of previous) {
+    const now = next.find((point) => point.id === old.id)
+    if (!now) {
+      changes.push({ point_id: old.id, change: 'REMOVED' })
+      continue
+    }
+    const shape = (point: ChecklistPointOut) =>
+      JSON.stringify([
+        point.measurement_fields.map((f) => [
+          f.name,
+          f.field_type,
+          f.unit,
+          f.required,
+          f.time_role,
+        ]),
+        point.evidence_requirements.map((e) => e.min_count),
+      ])
+    const standard = (point: ChecklistPointOut) =>
+      JSON.stringify([
+        point.text_standard,
+        { ...point.numeric_standard, measurement_field_id: null },
+      ])
+    if (shape(old) !== shape(now))
+      changes.push({ point_id: old.id, change: 'STRUCTURAL' })
+    else if (standard(old) !== standard(now))
+      changes.push({ point_id: old.id, change: 'STANDARD' })
+    else changes.push({ point_id: old.id, change: 'TEXT_ONLY' })
+  }
+  for (const now of next) {
+    if (!previous.some((old) => old.id === now.id)) {
+      changes.push({ point_id: now.id, change: 'ADDED' })
+    }
+  }
+  return changes
+}
+
+function impact(
+  ctx: Ctx,
+  record: ChecklistRecord,
+  content: ChecklistPreviewBody,
+) {
+  const next = content.inspection_points
+    ? pointsFromInput(ctx, content.inspection_points, record.points)
+    : record.points
+  const changes = classify(record.points, next)
+  const used = usedBy(ctx, record.id)
+  return {
+    next,
+    completed: used.filter((sheet) => sheet.status === 'COMPLETED').length,
+    open: used
+      .filter((sheet) => OPEN.includes(sheet.status))
+      .map((sheet) => ({
+        sheet,
+        points: changes.map((change) => ({
+          ...change,
+          has_result:
+            ctx.world.results
+              .get(sheet.id)
+              ?.some((result) => result.point_id === change.point_id) ?? false,
+        })),
+      })),
+  }
+}
+
+export const checklists = {
+  'checklists.list': (ctx, args) => {
+    const query = args.query ?? {}
+    const withPoints = query.include === 'points'
+    let rows = ctx.world.checklists.filter((record) => {
+      if (
+        query.is_active !== undefined &&
+        query.is_active !== null &&
+        record.is_active !== query.is_active
+      )
+        return false
+      if (
+        query.inspection_type &&
+        record.inspection_type !== null &&
+        record.inspection_type !== query.inspection_type
+      )
+        return false
+      if (query.q && !fold(record.title).includes(fold(String(query.q))))
+        return false
+      return true
+    })
+    if (query.sort === 'RECENT') {
+      const latest = (record: ChecklistRecord) =>
+        usedBy(ctx, record.id)
+          .map((sheet) => sheet.created_at)
+          .sort()
+          .at(-1) ?? ''
+      rows = [...rows].sort((a, b) => latest(b).localeCompare(latest(a)))
+    } else {
+      rows = [...rows].sort((a, b) =>
+        a.title.localeCompare(b.title, 'zh-Hant'),
+      )
+    }
+    const engineer = atLeast(ctx.role(), 'engineer')
+    const newest = [...ctx.world.sheets].sort((a, b) =>
+      b.created_at.localeCompare(a.created_at),
+    )[0]
+    const page = paginate(
+      rows.map((row) => toOut(ctx, row, withPoints)),
+      query,
+    )
+    return {
+      data: {
+        ...page,
+        recent: engineer
+          ? { inspection_type: newest?.inspection_type ?? null }
+          : null,
+      },
+    }
+  },
+
+  'checklists.create': (ctx, args) => {
+    requireRole(ctx, 'engineer')
+    const body = args.body as unknown as ChecklistCreate
+    if (
+      ctx.world.checklists.some(
+        (item) => fold(item.title) === fold(body.title),
+      )
+    ) {
+      fail(409, 'project_inspection_item.duplicate_name')
+    }
+    validateContent(body.inspection_points)
+    const record: ChecklistRecord = {
+      id: nextId(ctx.world, 'checklist'),
+      title: body.title.trim(),
+      instruction: body.instruction,
+      inspection_type: body.inspection_type ?? null,
+      default_system: body.default_system
+        ? {
+            name: body.default_system.name,
+            code: body.default_system.code ?? null,
+          }
+        : null,
+      is_active: true,
+      standard_revision: 1,
+      point_count: body.inspection_points.length,
+      source: null,
+      inspection_points: null,
+      points: pointsFromInput(ctx, body.inspection_points, []),
+    }
+    ctx.world.checklists.push(record)
+    return { data: toOut(ctx, record, true) }
+  },
+
+  'checklists.preview_change': (ctx, args) => {
+    requireRole(ctx, 'engineer')
+    const record = findChecklist(ctx, pathParam(args, 'item_id'))
+    const result = impact(
+      ctx,
+      record,
+      args.body as unknown as ChecklistPreviewBody,
+    )
+    return {
+      data: {
+        completed_sheet_count: result.completed,
+        open_sheets: result.open.map(({ sheet, points }) => ({
+          id: sheet.id,
+          name: sheet.name,
+          status: sheet.status,
+          points,
+        })),
+      },
+    }
+  },
+
+  'checklists.update': (ctx, args) => {
+    requireRole(ctx, 'engineer')
+    const record = findChecklist(ctx, pathParam(args, 'item_id'))
+    const body = args.body as unknown as ChecklistPatch
+    validateContent(body.inspection_points)
+    if (
+      body.title &&
+      ctx.world.checklists.some(
+        (item) =>
+          item.id !== record.id && fold(item.title) === fold(body.title!),
+      )
+    ) {
+      fail(409, 'project_inspection_item.duplicate_name')
+    }
+    const result = impact(ctx, record, body)
+    const touchesPoints =
+      body.inspection_points !== undefined && body.inspection_points !== null
+    if (
+      touchesPoints &&
+      result.open.length > 0 &&
+      body.apply_to_open_sheets == null
+    ) {
+      fail(409, 'project_inspection_item.apply_choice_required', {
+        details: { open_sheet_count: result.open.length },
+      })
+    }
+    const standardChanged = result.open.some(({ points }) =>
+      points.some((point) => point.change === 'STANDARD' && point.has_result),
+    )
+    if (
+      body.apply_to_open_sheets &&
+      standardChanged &&
+      body.reinspect == null
+    ) {
+      fail(409, 'project_inspection_item.reinspection_choice_required')
+    }
+    if (body.apply_to_open_sheets) {
+      for (const { sheet, points } of result.open) {
+        const results = ctx.world.results.get(sheet.id) ?? []
+        const drop = new Set(
+          points
+            .filter(
+              (p) =>
+                p.change === 'STRUCTURAL' ||
+                p.change === 'REMOVED' ||
+                (p.change === 'STANDARD' && body.reinspect === true),
+            )
+            .map((p) => p.point_id),
+        )
+        // 舊結果標為歷史（保留紀錄，不計進度與統計），不能默默消失。
+        ctx.world.voided.set(sheet.id, [
+          ...(ctx.world.voided.get(sheet.id) ?? []),
+          ...results
+            .filter((r) => drop.has(r.point_id))
+            .map((r) => ({
+              ...r,
+              voided_at: ctx.world.clock.now,
+              void_reason: 'STANDARD_CHANGED',
+            })),
+        ])
+        ctx.world.results.set(
+          sheet.id,
+          results.filter((r) => !drop.has(r.point_id)),
+        )
+        // 暫存與照片也標為歷史：保留紀錄與檔案，不計覆蓋與進度（R48）。
+        const drafts = ctx.world.drafts.get(sheet.id) ?? []
+        ctx.world.voidedDrafts.set(sheet.id, [
+          ...(ctx.world.voidedDrafts.get(sheet.id) ?? []),
+          ...drafts.filter((d) => drop.has(d.point_id)),
+        ])
+        ctx.world.drafts.set(
+          sheet.id,
+          drafts.filter((d) => !drop.has(d.point_id)),
+        )
+        const lostPhotos = sheet.points
+          .filter((point) => drop.has(point.point_id))
+          .reduce((sum, point) => sum + point.photo_count, 0)
+        ctx.world.voidedPhotos.set(
+          sheet.id,
+          (ctx.world.voidedPhotos.get(sheet.id) ?? 0) + lostPhotos,
+        )
+        const kept = new Map(
+          sheet.points.map((point) => [point.point_id, point]),
+        )
+        sheet.points = result.next.map((point) => {
+          const fresh = snapshotPoint(point)
+          const old = kept.get(point.id)
+          return old && !drop.has(point.id)
+            ? { ...fresh, photo_count: old.photo_count }
+            : fresh
+        })
+        sheet.row_version += 1
+      }
+    }
+    if (body.title) record.title = body.title.trim()
+    if (body.instruction !== undefined && body.instruction !== null)
+      record.instruction = body.instruction
+    if (body.inspection_type !== undefined)
+      record.inspection_type = body.inspection_type
+    if (body.default_system !== undefined) {
+      record.default_system = body.default_system
+        ? {
+            name: body.default_system.name,
+            code: body.default_system.code ?? null,
+          }
+        : null
+    }
+    if (touchesPoints) {
+      record.points = result.next
+      record.standard_revision += 1
+    }
+    return { data: toOut(ctx, record, true) }
+  },
+
+  'checklists.deactivate': (ctx, args) => {
+    requireRole(ctx, 'engineer')
+    const record = findChecklist(ctx, pathParam(args, 'item_id'))
+    record.is_active = false
+    return { data: toOut(ctx, record, false) }
+  },
+
+  'checklists.activate': (ctx, args) => {
+    requireRole(ctx, 'engineer')
+    const record = findChecklist(ctx, pathParam(args, 'item_id'))
+    record.is_active = true
+    return { data: toOut(ctx, record, false) }
+  },
+
+  'checklists.delete': (ctx, args) => {
+    requireRole(ctx, 'engineer')
+    const record = findChecklist(ctx, pathParam(args, 'item_id'))
+    const used = usedBy(ctx, record.id)
+    if (used.length > 0) {
+      fail(409, 'project_inspection_item.in_use', {
+        details: {
+          sheet_count: used.length,
+          draft_count: used.filter((s) => s.status === 'DRAFT').length,
+          with_record_count: used.filter((s) => recordCounts(ctx.world, s).any)
+            .length,
+        },
+      })
+    }
+    ctx.world.checklists = ctx.world.checklists.filter(
+      (item) => item.id !== record.id,
+    )
+    return {}
+  },
+
+  'checklists.sheets': (ctx, args) => {
+    requireRole(ctx, 'viewer')
+    const record = findChecklist(ctx, pathParam(args, 'item_id'))
+    const items = usedBy(ctx, record.id)
+      .filter((sheet) => visibleTo(ctx.role(), sheet))
+      .map((sheet) => ({
+        id: sheet.id,
+        name: sheet.name,
+        status: sheet.status,
+        has_record: view(ctx, sheet).has_record,
+        zone_name: sheet.zone?.name ?? null,
+      }))
+    return { data: paginate(items, args.query) }
+  },
+
+  'checklists.apply_template': (ctx, args) => {
+    requireRole(ctx, 'engineer')
+    const body = args.body as unknown as ApplyTemplateBody
+    if (Boolean(body.template_id) === Boolean(body.system_id)) {
+      fail(422, 'request.validation_failed')
+    }
+    const templates = body.template_id
+      ? ctx.world.templates.filter((item) => item.id === body.template_id)
+      : ctx.world.templates.filter(
+          (item) => item.system && item.id === body.system_id,
+        )
+    if (templates.length === 0) return notFound()
+    const created = templates.map((template) => {
+      if (
+        ctx.world.checklists.some(
+          (item) => fold(item.title) === fold(template.name),
+        )
+      ) {
+        fail(409, 'project_inspection_item.duplicate_name', {
+          details: [template.name],
+        })
+      }
+      const record: ChecklistRecord = {
+        id: nextId(ctx.world, 'checklist'),
+        title: template.name,
+        instruction: '',
+        inspection_type: template.inspection_type,
+        default_system: template.system ? { ...template.system } : null,
+        is_active: true,
+        standard_revision: 1,
+        point_count: template.point_count,
+        source: {
+          template_name: template.name,
+          category_name: template.category_name,
+          system_name: template.system?.name ?? null,
+        },
+        inspection_points: null,
+        points: pointsFromInput(
+          ctx,
+          Array.from(
+            { length: Math.min(template.point_count, 5) },
+            (_, index) => ({
+              sequence: index + 1,
+              title: `${template.name}：項目 ${index + 1}`,
+              instruction: '',
+              measurement_fields: [],
+              evidence_requirements: [{ min_count: 1 }],
+            }),
+          ),
+          [],
+        ),
+      }
+      ctx.world.checklists.push(record)
+      return {
+        id: record.id,
+        project_id: ctx.world.project.id,
+        source_template_name: template.name,
+        source_category_name: template.category_name,
+        source_system_name: template.system?.name ?? null,
+        applied_at: ctx.world.clock.now,
+      }
+    })
+    return { data: created }
+  },
+
+  'templates.list': (ctx, args) => {
+    requireRole(ctx, 'engineer')
+    const type = args.query?.inspection_type
+    const rows = ctx.world.templates.filter(
+      (item) =>
+        !type ||
+        item.inspection_type === null ||
+        item.inspection_type === type,
+    )
+    return { data: paginate(rows, args.query) }
+  },
+} satisfies Record<string, Handler>
