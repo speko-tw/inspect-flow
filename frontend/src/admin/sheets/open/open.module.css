@@ -319,6 +319,7 @@
 }
 .addLocation {
   min-height: 44px;
+  justify-self: start;
 }
 .quantity {
   max-width: 25rem;
@@ -330,7 +331,8 @@
   box-sizing: border-box;
   min-width: 0;
 }
-.compactPair select {
+.compactPair select,
+.compactPair input {
   height: 48px;
   min-height: 48px;
 }
@@ -368,5 +370,13 @@
   .locationTools {
     align-items: stretch;
     flex-direction: column;
+  }
+}
+
+@media (max-width: 640px) {
+  .locationChoice {
+    font-size: 14px;
+    line-height: 1.35;
+    padding-inline: 10px;
   }
 }

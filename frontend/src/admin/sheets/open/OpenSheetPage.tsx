@@ -319,7 +319,11 @@ function OpenSheetForm({
               <p className={styles.previewText}>存成草稿後不會通知任何人</p>
             </WizardPreview>
           }
-          asideAction={<Link to={back}>取消</Link>}
+          asideAction={
+            <Link className="btn btn-secondary" to={back}>
+              取消
+            </Link>
+          }
           actions={
             <>
               <Button
