@@ -115,6 +115,48 @@ describe('SHT-AC07 檢查表清單', () => {
     ).toBeInTheDocument()
   })
 
+  it.each([
+    [
+      409,
+      'project_inspection_item.inactive_name',
+      /同名的檢查表，但已停用/,
+      true,
+    ],
+    [
+      409,
+      'project_inspection_item.duplicate_name',
+      /已經有同名的檢查表/,
+      false,
+    ],
+    [404, 'resource.not_found', /範本已停用或不存在/, false],
+    [403, 'permission.denied', /沒有把範本加進這個專案的權限/, false],
+    [500, 'server.error', /沒有加入成功，請再試一次/, false],
+  ])(
+    '部分套用失敗逐份說原因（%s %s），保留勾選',
+    async (status, code, reason, restore) => {
+      const user = userEvent.setup()
+      show({ library: true })
+      await screen.findByRole('table', { name: '檢查表範本' })
+      const rows = mock.controls.world().templates
+      await user.click(screen.getByRole('checkbox', { name: rows[0].name }))
+      await user.click(screen.getByRole('checkbox', { name: rows[1].name }))
+      mock.controls.failNext('checklists.apply_template', { status, code })
+      await user.click(screen.getByRole('button', { name: '加入 2 份檢查表' }))
+      expect(
+        await screen.findByText(/成功加入 1 份，失敗 1 份/),
+      ).toBeInTheDocument()
+      const list = screen.getByRole('list', { name: '沒加成的檢查表' })
+      expect(within(list).getByText(reason)).toBeVisible()
+      expect(within(list).getByText(rows[0].name)).toBeVisible()
+      expect(
+        within(list).queryByRole('link', { name: '去恢復' }) !== null,
+      ).toBe(restore)
+      expect(
+        screen.getByRole('checkbox', { name: rows[0].name }),
+      ).toBeChecked()
+    },
+  )
+
   it('搜尋與類型可並用，修改連到編輯器', async () => {
     const user = userEvent.setup()
     show()

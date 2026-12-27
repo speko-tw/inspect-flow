@@ -31,6 +31,7 @@ import {
   TYPE_LABELS,
   TYPE_OPTIONS,
   writeFailure,
+  applyFailure,
 } from './data'
 import '../../projects/ProjectCards.css'
 import './checklists.css'
@@ -108,7 +109,9 @@ function ChecklistLibraryContent({
   const [query, setQuery] = useState('')
   const [preview, setPreview] = useState<string | null>(null)
   const [applied, setApplied] = useState<AppliedChecklist[]>([])
-  const [failedNames, setFailedNames] = useState<string[]>([])
+  const [failures, setFailures] = useState<
+    { name: string; message: string; restore: boolean }[]
+  >([])
   // 逾時的寫入不知道有沒有成功：不算成功也不算失敗，要重新載入核對。
   const [uncertainNames, setUncertainNames] = useState<string[]>([])
   // 非成員的範本管理者沒有專案頁框，頁首要自己說這是哪個專案（TPL-R23）。
@@ -132,10 +135,14 @@ function ChecklistLibraryContent({
     setApplying(true)
     setApplyAttempt((attempt) => attempt + 1)
     setApplied([])
-    setFailedNames([])
+    setFailures([])
     setUncertainNames([])
     const created: AppliedChecklist[] = []
-    const failed: TemplateOption[] = []
+    const failed: {
+      row: TemplateOption
+      message: string
+      restore: boolean
+    }[] = []
     const uncertain: TemplateOption[] = []
     const added: string[] = []
     for (const row of chosen) {
@@ -148,14 +155,22 @@ function ChecklistLibraryContent({
         added.push(nameKey(row.name))
       } catch (caught) {
         if (writeFailure(caught).uncertain) uncertain.push(row)
-        else failed.push(row)
+        else failed.push({ row, ...applyFailure(caught) })
       }
     }
     setApplied(created)
     setExisting((current) => new Set([...current, ...added]))
-    setFailedNames(failed.map((row) => row.name))
+    setFailures(
+      failed.map(({ row, message, restore }) => ({
+        name: row.name,
+        message,
+        restore,
+      })),
+    )
     setUncertainNames(uncertain.map((row) => row.name))
-    setSelected([...failed, ...uncertain].map((row) => row.id))
+    setSelected(
+      [...failed.map((item) => item.row), ...uncertain].map((row) => row.id),
+    )
     setApplying(false)
   }
 
@@ -402,25 +417,22 @@ function ChecklistLibraryContent({
             />
           </label>
           {applied.length > 0 ||
-          failedNames.length > 0 ||
+          failures.length > 0 ||
           uncertainNames.length > 0 ? (
             <Notice
               variant={
                 applied.length === 0 && uncertainNames.length === 0
                   ? 'error'
-                  : failedNames.length > 0 || uncertainNames.length > 0
+                  : failures.length > 0 || uncertainNames.length > 0
                     ? 'warning'
                     : 'success'
               }
-              requestKey={`${applyAttempt}:${applied.length}:${failedNames.length}:${uncertainNames.length}`}
+              requestKey={`${applyAttempt}:${applied.length}:${failures.length}:${uncertainNames.length}`}
             >
-              成功加入 {applied.length} 份，失敗 {failedNames.length} 份
+              成功加入 {applied.length} 份，失敗 {failures.length} 份
               {uncertainNames.length > 0 &&
                 `，還不確定 ${uncertainNames.length} 份`}
-              。
-              {failedNames.length > 0 && (
-                <>失敗項目保留勾選，可修正後再試：{failedNames.join('、')}。</>
-              )}
+              。{failures.length > 0 && <> 失敗的保留勾選，原因如下：</>}
               {uncertainNames.length > 0 && (
                 <>
                   這幾份等太久、不知道有沒有加入，已保留勾選；請先重新載入核對再決定：
@@ -433,6 +445,21 @@ function ChecklistLibraryContent({
               {applied.length > 0 && ' 可直接編輯加入的檢查表。'}
             </Notice>
           ) : null}
+          {failures.length > 0 && (
+            <ul aria-label="沒加成的檢查表">
+              {failures.map((item) => (
+                <li key={item.name}>
+                  <strong>{item.name}</strong>：{item.message}
+                  {item.restore && (
+                    <>
+                      {' '}
+                      <Link to={base}>去恢復</Link>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
           {applied.length > 0 && (
             <ul aria-label="已加入的檢查表">
               {applied.map((item) => (
