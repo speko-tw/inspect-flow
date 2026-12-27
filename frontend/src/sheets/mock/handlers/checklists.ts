@@ -220,14 +220,17 @@ function classify(
     }
     const shape = (point: ChecklistPointOut) =>
       JSON.stringify([
-        point.measurement_fields.map((f) => [
-          f.id,
-          f.name,
-          f.field_type,
-          f.unit,
-          f.required,
-          f.time_role,
-        ]),
+        point.measurement_fields
+          // 穩定識別相同的欄位只重排，不是結構變動（TPL-R38）。
+          .toSorted((a, b) => a.id.localeCompare(b.id))
+          .map((f) => [
+            f.id,
+            f.name,
+            f.field_type,
+            f.unit,
+            f.required,
+            f.time_role,
+          ]),
         point.evidence_requirements.map((e) => e.min_count),
         point.numeric_standard?.measurement_field_id ?? null,
       ])

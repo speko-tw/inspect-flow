@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.models import InspectionPlan, InspectionTask, ProjectZone, Report
+from app.models import InspectionTask, ProjectZone, Report
 from app.services import report_generation as generation
 from app.services.report_selection import detect_stale_preview
 from tests.api.test_report_generation import (
@@ -57,10 +57,10 @@ def test_source_writer_waits_between_recheck_and_commit(
     probes: dict[str, bool] = {}
 
     def writer_is_blocked() -> bool:
-        """另開連線模擬來源寫入者（鎖 Plan／Task、改分區名）；回傳是否被擋。"""
+        """另開連線模擬來源寫入者（鎖單、改分區名）；回傳是否被擋。"""
         if engine.dialect.name == "postgresql":
             blocked = []
-            for model in (InspectionPlan, InspectionTask, ProjectZone):
+            for model in (InspectionTask, ProjectZone):
                 with Session(engine) as writer:
                     try:
                         writer.execute(

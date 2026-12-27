@@ -1,4 +1,3 @@
-import { useProjectLifecycleState } from './projectHome/ProjectSectionShell'
 import { useProjectOriginTracking } from './projectHome/projectOrigin'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -101,25 +100,11 @@ function ProjectEditRoute() {
   return <ProjectEditPage key={projectId} />
 }
 
-function ProjectPlanningRoute({
-  viewerPermissions,
-}: {
-  viewerPermissions: string[]
-}) {
+function ProjectPlanningRoute() {
   const { projectId } = useParams()
-  const { user } = useCurrentUser()
-  const lifecycleState = useProjectLifecycleState()
   return (
     <Suspense fallback={<p>載入中…</p>}>
-      <PlanningPage
-        key={projectId}
-        initialProjectId={projectId}
-        viewerPermissions={
-          user.is_admin && lifecycleState === 'ACTIVE'
-            ? undefined
-            : viewerPermissions
-        }
-      />
+      <PlanningPage key={projectId} />
     </Suspense>
   )
 }
@@ -244,9 +229,7 @@ const PROJECT_ROUTES = (
     <Route
       element={
         <ProjectSectionPage section="planning">
-          {(permissions) => (
-            <ProjectPlanningRoute viewerPermissions={permissions} />
-          )}
+          <ProjectPlanningRoute />
         </ProjectSectionPage>
       }
       path={nestedRoutePath(ROUTES.projectPlanning, ROUTES.adminShell)}
@@ -254,9 +237,7 @@ const PROJECT_ROUTES = (
     <Route
       element={
         <ProjectSectionPage section="planning">
-          {(permissions) => (
-            <ProjectPlanningRoute viewerPermissions={permissions} />
-          )}
+          <ProjectPlanningRoute />
         </ProjectSectionPage>
       }
       path={nestedRoutePath(ROUTES.projectPlanNew, ROUTES.adminShell)}
@@ -264,9 +245,7 @@ const PROJECT_ROUTES = (
     <Route
       element={
         <ProjectSectionPage section="planning">
-          {(permissions) => (
-            <ProjectPlanningRoute viewerPermissions={permissions} />
-          )}
+          <ProjectPlanningRoute />
         </ProjectSectionPage>
       }
       path={nestedRoutePath(ROUTES.projectPlan, ROUTES.adminShell)}
@@ -274,9 +253,7 @@ const PROJECT_ROUTES = (
     <Route
       element={
         <ProjectSectionPage section="planning">
-          {(permissions) => (
-            <ProjectPlanningRoute viewerPermissions={permissions} />
-          )}
+          <ProjectPlanningRoute />
         </ProjectSectionPage>
       }
       path={nestedRoutePath(ROUTES.projectTaskNew, ROUTES.adminShell)}
@@ -284,9 +261,7 @@ const PROJECT_ROUTES = (
     <Route
       element={
         <ProjectSectionPage section="planning">
-          {(permissions) => (
-            <ProjectPlanningRoute viewerPermissions={permissions} />
-          )}
+          <ProjectPlanningRoute />
         </ProjectSectionPage>
       }
       path={nestedRoutePath(ROUTES.projectTask, ROUTES.adminShell)}
@@ -294,9 +269,7 @@ const PROJECT_ROUTES = (
     <Route
       element={
         <ProjectSectionPage section="planning">
-          {(permissions) => (
-            <ProjectPlanningRoute viewerPermissions={permissions} />
-          )}
+          <ProjectPlanningRoute />
         </ProjectSectionPage>
       }
       path={nestedRoutePath(ROUTES.projectTaskEdit, ROUTES.adminShell)}

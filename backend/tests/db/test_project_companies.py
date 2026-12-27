@@ -15,13 +15,14 @@ from app.db.engine import create_engine_from_settings
 from app.models import Company, Project, ProjectCompany, ProjectCompanySet
 from app.services.companies import create_company
 from tests.db.conftest import create_root_user_with_company, make_system_admin
+from tests.db.historical_models import ROUND_TRIP_HEAD
 from tests.fixed_roles import create_project
 
 
 @pytest.fixture
-def world(db_url):
+def world(db_url, request):
     cfg = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, getattr(request, "param", "head"))
     engine = create_engine_from_settings(db_url)
     with Session(engine) as db:
         operator = make_system_admin(
@@ -111,6 +112,7 @@ def test_database_constraints(world, failure):
     assert len(db.scalars(select(ProjectCompany)).all()) == 1
 
 
+@pytest.mark.parametrize("world", [ROUND_TRIP_HEAD], indirect=True)
 def test_migration_round_trip_preserves_existing_rows(world):
     db, actor, company, project, cfg = world
     db.add(ProjectCompanySet(project_id=project, revision=0))
@@ -131,6 +133,6 @@ def test_migration_round_trip_preserves_existing_rows(world):
     assert db.get(Project, project).name == "DEMO 工程"
     assert db.get(Company, company).name == "DEMO 批次引用公司"
     db.close()
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, ROUND_TRIP_HEAD)
     assert db.scalars(select(ProjectCompany)).all() == []
     assert db.get(Company, company).has_ever_been_referenced

@@ -63,6 +63,10 @@ class MemberUserNotFoundError(ProjectMemberError):
     """要加入或指定的人員不存在。"""
 
 
+class MemberNotFoundError(ProjectMemberError):
+    """操作的專案成員已不存在（DOM-R36）。"""
+
+
 class SelfRoleChangeError(ProjectMemberError):
     """不能修改自己在專案的角色（DOM-R70）。"""
 
@@ -119,6 +123,25 @@ def _lock_project(session: Session, project_id: uuid.UUID) -> None:
     )
     if found is None:
         raise ProjectMemberError("Project does not exist")
+
+
+def _lock_existing_member(
+    session: Session, member: ProjectMember
+) -> ProjectMember:
+    """鎖後重查成員，將並行移出轉成資源不存在，並讀取最新角色。"""
+    member_id, project_id = member.id, member.project_id
+    _lock_project(session, project_id)
+    current = session.scalar(
+        select(ProjectMember)
+        .where(
+            ProjectMember.id == member_id,
+            ProjectMember.project_id == project_id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    if current is None:
+        raise MemberNotFoundError("Project member does not exist")
+    return current
 
 
 def _active_manager_ids(
@@ -292,8 +315,7 @@ def set_project_member_role(
     role = check_role(role)
     operator = get_current_operator(session)
     actor_id = actor_user_id or operator.id
-    _lock_project(session, member.project_id)
-    session.refresh(member)
+    member = _lock_existing_member(session, member)
     before_role = member.role
     if before_role == role:
         return member
@@ -382,8 +404,7 @@ def remove_project_member(
     """
     operator = get_current_operator(session)
     actor_id = actor_user_id or operator.id
-    _lock_project(session, member.project_id)
-    session.refresh(member)
+    member = _lock_existing_member(session, member)
     actor = session.get(User, actor_id)
     cleaned_reason: str | None = None
     if protect_manager and member.role == _MANAGER:
@@ -641,6 +662,7 @@ __all__ = [
     "InvalidProjectRoleError",
     "LastProjectManagerError",
     "MemberUserNotFoundError",
+    "MemberNotFoundError",
     "ManagerAlreadyAssignedError",
     "ManagerProtectedError",
     "ManagerTransferInvalidError",
