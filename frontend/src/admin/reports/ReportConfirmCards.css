@@ -1,0 +1,16 @@
+/* 確認資料的勾選項：勾選框緊靠文字、靠左一列一個，整列都可以點。 */
+.report-panel .report-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  cursor: pointer;
+}
+.report-panel .report-check input {
+  flex: none;
+  width: auto;
+  margin: 0;
+}

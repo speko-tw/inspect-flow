@@ -24,6 +24,7 @@ import * as api from './api'
 import { describeReportError } from './errors'
 import { describeGenerationError } from './generation'
 import type { GenerationFailure } from './generation'
+import { ReportCoverage } from './ReportCoverage'
 import { ReportDetailView } from './ReportDetailView'
 import ReportForm from './ReportForm'
 import { ReportList } from './ReportList'
@@ -346,6 +347,32 @@ export default function ReportWorkspace({
       </section>
     )
 
+  if (
+    mode === 'coverage' &&
+    ready &&
+    canGenerate &&
+    DISCARDABLE_STATUSES.includes(detail.status)
+  )
+    return (
+      <section className="report-workspace">
+        <button type="button" onClick={() => go(detail.id)}>
+          ← 返回這份報告
+        </button>
+        <h2>調整收錄內容</h2>
+        <ReportCoverage
+          key={`${detail.id}-${detail.form_revision}`}
+          projectId={projectId}
+          detail={detail}
+          standalone
+          onReload={() => setReload((v) => v + 1)}
+          onSaved={(saved) => {
+            setDetail(saved)
+            go(saved.id)
+          }}
+        />
+      </section>
+    )
+
   if (mode === 'form' && ready && canGenerate)
     return (
       <ReportForm
@@ -354,6 +381,7 @@ export default function ReportWorkspace({
         projectId={projectId}
         onBack={() => go()}
         onReload={() => setReload((v) => v + 1)}
+        onCoverageSaved={(saved) => setDetail(saved)}
         onSelect={(saved) => {
           setDetail(saved)
           setParams({ report: saved.id, mode: 'select' })
@@ -394,6 +422,7 @@ export default function ReportWorkspace({
           onGenerate={() => void generate()}
           onEditForm={() => go(detail.id, 'form')}
           onReselect={() => go(detail.id, 'select')}
+          onCoverage={() => go(detail.id, 'coverage')}
           onBack={() => go()}
           archived={archived}
           onArchived={() => {

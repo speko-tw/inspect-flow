@@ -26,6 +26,7 @@ vi.mock('./api', async (original) => ({
   issueReport: vi.fn(),
   reviseReport: vi.fn(),
   discardReport: vi.fn(),
+  getReportCoverage: vi.fn(async () => []),
 }))
 vi.mock('./new/sourceApi', async (original) => ({
   ...(await original<typeof import('./new/sourceApi')>()),
@@ -1349,4 +1350,28 @@ it('空清單保留完整引導並分句，不重複另一張空卡片', async (
   ).toBeVisible()
   expect(screen.getByText('也可以按「＋ 新報告」。')).toBeVisible()
   expect(screen.queryByText('目前還沒有可看的正式報告。')).toBeNull()
+})
+
+it('詳情頁（待核發）有「調整收錄內容」，進去看得到本報告收錄', async () => {
+  vi.mocked(api.getReport).mockResolvedValue(generated)
+  render(page('/projects/p1/reports?report=r1'))
+  fireEvent.click(await screen.findByRole('button', { name: /調整收錄內容/ }))
+  expect(
+    await screen.findByRole('heading', { name: '調整收錄內容' }),
+  ).toBeVisible()
+  expect(screen.getByLabelText('本報告收錄')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '← 返回這份報告' }))
+  expect(
+    await screen.findByRole('button', { name: /調整收錄內容/ }),
+  ).toBeVisible()
+})
+
+it('已核發的報告沒有「調整收錄內容」，直接開網址也不能進', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...generated,
+    status: 'ISSUED',
+  })
+  render(page('/projects/p1/reports?report=r1&mode=coverage'))
+  await screen.findByRole('heading', { name: detail.name! })
+  expect(screen.queryByLabelText('本報告收錄')).toBeNull()
 })

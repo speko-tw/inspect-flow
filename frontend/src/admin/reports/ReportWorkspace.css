@@ -527,3 +527,15 @@
   min-width: 0;
   white-space: normal;
 }
+
+/* 確認資料：左邊表單、右邊「本報告收錄」；窄螢幕上下排。 */
+.report-confirm-layout {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+@media (min-width: 64rem) {
+  .report-confirm-layout {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}

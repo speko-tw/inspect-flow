@@ -1,3 +1,7 @@
+/*
+ * 報告步驟列：單行小膠囊（照示範頁），高度 40 以內。
+ * 電腦一列五顆；手機改成一行「步驟 n／5」。
+ */
 .report-progress {
   color: var(--color-text-primary);
 }
@@ -7,55 +11,50 @@
 }
 
 .report-progress__list {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.75rem;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
+  overflow-x: auto;
 }
 
 .report-progress__list li {
-  display: grid;
-  grid-template-columns: 2rem minmax(0, 1fr);
-  align-items: start;
-  gap: 0.5rem;
-  min-width: 0;
-  padding: 0.75rem;
-  border-radius: var(--radius-lg);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
   background: var(--color-bg-surface);
   color: var(--color-text-secondary);
+  white-space: nowrap;
 }
 
 .report-progress__list li[aria-current='step'] {
+  border: 2px solid var(--color-action-primary);
   color: var(--color-text-primary);
   font-weight: 700;
 }
 
 .report-progress__indicator {
-  display: grid;
-  width: 2rem;
-  height: 2rem;
-  place-items: center;
-  border: 1px solid currentColor;
-  border-radius: var(--radius-full);
   line-height: 1;
 }
 
 .report-progress__copy {
-  display: block;
-  min-width: 0;
-  overflow-wrap: anywhere;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
 }
 
 .report-progress__label {
-  display: block;
   font-weight: inherit;
 }
 
 .report-progress__copy small {
-  display: block;
-  margin-top: 0.25rem;
   color: var(--color-text-secondary);
   font-size: var(--font-size-small);
   font-weight: 400;
@@ -80,10 +79,12 @@
   .report-progress__mobile {
     display: block;
     margin: 0;
-    padding: 0.75rem 1rem;
-    border-radius: var(--radius-lg);
+    padding: 4px 12px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-full);
     background: var(--color-bg-surface);
     color: var(--color-text-primary);
+    font-weight: 700;
     overflow-wrap: anywhere;
   }
 }

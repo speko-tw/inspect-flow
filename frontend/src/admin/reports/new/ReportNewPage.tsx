@@ -1,14 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 
-import {
-  BottomBar,
-  Button,
-  ChipFilter,
-  DataTable,
-  EmptyState,
-  SegmentedFilter,
-} from '../../../components'
+import { BottomBar, Button, DataTable, EmptyState } from '../../../components'
 import type { DataColumn } from '../../../components'
 import { httpErrorMessage } from '../../../http'
 import { BackLink } from '../../../layout/BackLink'
@@ -16,6 +9,8 @@ import { Badge } from '../../../ui/Badge'
 import { Notice } from '../../../ui/Notice'
 import { regenerateReport } from '../api'
 import { ReportSteps } from '../ReportSteps'
+import { ReportTemplateChoice } from '../ReportTemplateChoice'
+import { useReportTemplateChoice } from '../useReportTemplateChoice'
 import { GroupPreviewDialog } from './GroupPreviewDialog'
 import { createErrorMessage, parsePreset, safeReturn } from './helpers'
 import {
@@ -26,6 +21,7 @@ import {
   ineligibleText,
   isSelectable,
   mixedTypesText,
+  nonconformingCount,
   reportNumbers,
   SHEET_TYPE_LABELS,
   sublineParts,
@@ -88,6 +84,9 @@ export default function ReportNewPage({
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
+  // 建立時才能選樣板（建立後不能換）；沒改就用專案預設，由後端決定。
+  const template = useReportTemplateChoice(projectId, canGenerate && !reselect)
   const [busy, setBusy] = useState<'generate' | 'form' | null>(null)
   const [error, setError] = useState<{
     message: string
@@ -192,6 +191,12 @@ export default function ReportNewPage({
   )
   const check = useMemo(() => checkSelection(chosen), [chosen])
   const reversedRange = Boolean(from && to && from > to)
+  const moreCount = activeFilterCount({
+    zone_id: zone,
+    batch_id: batch,
+    inspection_date_from: from,
+    inspection_date_to: to,
+  })
   const filterCount = activeFilterCount({
     inspection_type: type === 'all' ? undefined : type,
     system_name: system,
@@ -249,10 +254,14 @@ export default function ReportNewPage({
     setUncertain(null)
     let result: BatchResult
     try {
+      // 送出的一律是畫面上顯示的那一版；沒載入到樣板清單時不帶，由後端用
+      // 專案預設（失效時退回內建並回提示）。
+      const templateVersionId = template.selected?.active_version_id
       result = await createReportBatch(
         projectId,
-        { taskIds, groupBy: [] },
-        keeper.keyFor(taskIds, []),
+        { taskIds, groupBy: [], templateVersionId },
+        // 換了樣板就是另一件事，不能沿用上一把冪等鍵。
+        keeper.keyFor(taskIds, [`template:${templateVersionId ?? ''}`]),
       )
     } catch (caught) {
       if (!alive.current) return
@@ -295,48 +304,54 @@ export default function ReportNewPage({
 
   const columns: DataColumn<ReportSheetRow>[] = [
     {
-      key: 'select',
-      label: '選取',
-      card: 'action',
-      fit: true,
-      render: (row) => (
-        <label className="report-new-select">
-          <input
-            type="checkbox"
-            aria-label={row.name}
-            checked={selected.has(row.id)}
-            disabled={!isSelectable(row)}
-            aria-describedby={isSelectable(row) ? undefined : `why-${row.id}`}
-            onChange={() => toggle(row)}
-          />
-          <span>選取</span>
-        </label>
-      ),
-    },
-    {
       key: 'name',
       label: '查驗單',
       card: 'title',
-      render: (row) => (
-        <>
-          <strong>{row.name}</strong>
-          <span className="report-new-sub">
-            {sublineParts(row).join('・')}
-          </span>
-          {reportNumbers(row).length > 0 && (
-            <span className="report-new-sub">
-              <Badge variant="warning">
-                已在報告 {reportNumbers(row).join('、')}
-              </Badge>
+      render: (row) => {
+        const failing = nonconformingCount(row)
+        return (
+          // 勾選框在名稱左邊；整個格子（手機是整張卡）都是勾選區。
+          <label className="report-new-row">
+            <input
+              type="checkbox"
+              aria-label={row.name}
+              checked={selected.has(row.id)}
+              disabled={!isSelectable(row)}
+              aria-describedby={
+                isSelectable(row) ? undefined : `why-${row.id}`
+              }
+              onChange={() => toggle(row)}
+            />
+            <span className="report-new-row-text">
+              <strong>{row.name}</strong>
+              <span className="report-new-sub text-note">
+                {sublineParts(row).join('・')}
+                {failing > 0 && (
+                  <>
+                    {' '}
+                    <Badge variant="danger">不符合 {failing}</Badge>
+                  </>
+                )}
+              </span>
+              {reportNumbers(row).length > 0 && (
+                <span className="report-new-sub">
+                  <Badge variant="warning">
+                    已在報告 {reportNumbers(row).join('、')}
+                  </Badge>
+                </span>
+              )}
+              {!isSelectable(row) && (
+                <span
+                  className="report-new-sub text-note"
+                  id={`why-${row.id}`}
+                >
+                  {ineligibleText(row)}
+                </span>
+              )}
             </span>
-          )}
-          {!isSelectable(row) && (
-            <span className="report-new-sub" id={`why-${row.id}`}>
-              {ineligibleText(row)}
-            </span>
-          )}
-        </>
-      ),
+          </label>
+        )
+      },
     },
     {
       key: 'type',
@@ -418,84 +433,107 @@ export default function ReportNewPage({
               className="report-new-filter-panel"
               data-open={filtersOpen || undefined}
             >
-              <ChipFilter
-                label="類型"
-                options={typeOptions}
-                value={type}
-                onChange={setType}
-              />
-              <label>
-                系統
-                <select
-                  value={system}
-                  onChange={(event) => setSystem(event.target.value)}
+              <div className="report-new-filter-row">
+                <label>
+                  類型
+                  <select
+                    value={type}
+                    onChange={(event) => setType(event.target.value)}
+                  >
+                    {typeOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  系統
+                  <select
+                    value={system}
+                    onChange={(event) => setSystem(event.target.value)}
+                  >
+                    <option value="">全部系統</option>
+                    {options.systems.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  顯示
+                  <select
+                    value={show}
+                    onChange={(event) => setShow(event.target.value as Show)}
+                  >
+                    <option value="open">還沒收進報告的</option>
+                    <option value="all">全部</option>
+                  </select>
+                </label>
+                <Button
+                  aria-expanded={moreOpen}
+                  aria-controls="report-new-more-filters"
+                  onClick={() => setMoreOpen((open) => !open)}
                 >
-                  <option value="">全部系統</option>
-                  {options.systems.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                位置
-                <select
-                  value={zone}
-                  onChange={(event) => setZone(event.target.value)}
-                >
-                  <option value="">全部位置</option>
-                  {options.zones.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                批次
-                <select
-                  value={batch}
-                  onChange={(event) => setBatch(event.target.value)}
-                >
-                  <option value="">全部批次</option>
-                  {options.batches.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                日期從
-                <input
-                  type="date"
-                  value={from}
-                  onChange={(event) => setFrom(event.target.value)}
-                />
-              </label>
-              <label>
-                到
-                <input
-                  type="date"
-                  value={to}
-                  onChange={(event) => setTo(event.target.value)}
-                />
-              </label>
-              {reversedRange && (
-                <Notice variant="error" autoReveal={false}>
-                  起日不能晚於迄日；目前的選取沒有變。
-                </Notice>
-              )}
-              <SegmentedFilter
-                label="顯示"
-                value={show}
-                onChange={setShow}
-                options={[
-                  { value: 'open', label: '還沒收進報告的' },
-                  { value: 'all', label: '全部' },
-                ]}
-              />
+                  更多篩選（{moreCount}）
+                </Button>
+              </div>
+              <div
+                id="report-new-more-filters"
+                className="report-new-filter-row"
+                hidden={!moreOpen}
+              >
+                <label>
+                  位置
+                  <select
+                    value={zone}
+                    onChange={(event) => setZone(event.target.value)}
+                  >
+                    <option value="">全部位置</option>
+                    {options.zones.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  批次
+                  <select
+                    value={batch}
+                    onChange={(event) => setBatch(event.target.value)}
+                  >
+                    <option value="">全部批次</option>
+                    {options.batches.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  日期從
+                  <input
+                    type="date"
+                    value={from}
+                    onChange={(event) => setFrom(event.target.value)}
+                  />
+                </label>
+                <label>
+                  到
+                  <input
+                    type="date"
+                    value={to}
+                    onChange={(event) => setTo(event.target.value)}
+                  />
+                </label>
+                {reversedRange && (
+                  <Notice variant="error" autoReveal={false}>
+                    起日不能晚於迄日；目前的選取沒有變。
+                  </Notice>
+                )}
+              </div>
             </div>
           </div>
           <div className="report-new-bulk">
@@ -527,7 +565,7 @@ export default function ReportNewPage({
             columns={columns}
             rowKey={(row) => row.id}
             rowClassName={(row) =>
-              selected.has(row.id) ? 'checklists-row-selected' : ''
+              `report-new-card${selected.has(row.id) ? ' checklists-row-selected' : ''}`
             }
             emptyState={
               <EmptyState
@@ -563,17 +601,18 @@ export default function ReportNewPage({
                 筆缺失尚未改善完成，仍可做報告，報告會印出目前狀態。
               </Notice>
             )}
-            {splitHint && (
-              <Notice variant="info" autoReveal={false}>
-                {splitHint}
-              </Notice>
-            )}
           </div>
           {chosen.length > 0 && (
             <p className="text-note">
-              報告標題：{expectedTitle(chosen, new Date())}｜編號
-              （暫定，核發時才確定）
+              報告標題：{expectedTitle(chosen, new Date())}
+              ｜編號會在建立時自動配
             </p>
+          )}
+          {!reselect && (
+            <details className="report-new-options">
+              <summary>其他選項</summary>
+              <ReportTemplateChoice choice={template} />
+            </details>
           )}
           {error && (
             <Notice variant="error">
@@ -639,6 +678,9 @@ export default function ReportNewPage({
                     依系統與類型各做一份
                   </Button>
                   {disabledReason && <> ｜{disabledReason}</>}
+                  {splitHint && (
+                    <span className="report-new-split-hint">{splitHint}</span>
+                  )}
                 </>
               }
             >

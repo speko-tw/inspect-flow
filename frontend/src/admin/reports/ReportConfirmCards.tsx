@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 
+import './ReportConfirmCards.css'
+
 import {
   getCompanyCandidates,
   type CompanyCandidate,
@@ -9,9 +11,12 @@ import type { ReportCompanyRole } from './api'
 /** 選配頁的代碼、畫面字與輸出順序（RPT-R38；順序與後端白名單一致）。 */
 export const OPTIONAL_PAGES = [
   { key: 'cover', label: '附上送審面單' },
-  { key: 'owner_form', label: '加「業主查驗頁」（留白，列印後由業主手寫）' },
+  { key: 'owner_form', label: '附上業主查驗表（留白，印出來給業主寫）' },
   { key: 'application', label: '附上查驗申請單' },
 ] as const
+
+/** 畫面上的排列順序（規格：送審面單、查驗申請單、業主查驗表）；送出與比較仍用上面的輸出順序。 */
+const DISPLAY_ORDER = ['cover', 'application', 'owner_form'] as const
 
 /** 內建版面才會依選項增頁；自訂樣板要明講。 */
 export const CUSTOM_TEMPLATE_HINT = '目前的報告樣板不會因這些選項增頁'
@@ -81,7 +86,9 @@ export function OptionalPagesCard({
     <fieldset className="report-panel" disabled={disabled}>
       <legend>要附上的頁面（選填）</legend>
       <p>預設沿用同專案上一份；改了只影響這份報告。</p>
-      {OPTIONAL_PAGES.map((page) => (
+      {DISPLAY_ORDER.map((key) =>
+        OPTIONAL_PAGES.find((page) => page.key === key)!,
+      ).map((page) => (
         <label key={page.key} className="report-check">
           <input
             type="checkbox"
@@ -232,9 +239,6 @@ export function TemplateCard({
         {name}
         {version ? `（版次 ${version}）` : ''}
         {builtin ? '，系統內建' : ''}
-      </p>
-      <p className="report-help">
-        要換樣板，請到「報告設定」改專案的預設樣板後重新做報告。
       </p>
     </section>
   )

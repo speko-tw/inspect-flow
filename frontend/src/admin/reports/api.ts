@@ -1,6 +1,128 @@
 import { withBasePath } from '../../basePath'
 import { request } from '../../http'
 
+/** 報告收錄範圍裡一個項次的唯讀判定資料（來自這份報告的來源樹）。 */
+export interface ReportPreviewPoint {
+  id: string
+  sequence: number
+  title: string
+  instruction: string
+  /** 此項次的判定結果 id；尚未判定為 null。逐層勾選時要一起處理。 */
+  result_id: string | null
+  /** 判定結果底下的量測 id；逐層勾選時要一起處理。 */
+  measurement_ids: string[]
+  judgment: 'PASS' | 'FAIL' | 'NA' | null
+  severity: 'MINOR' | 'MODERATE' | 'SEVERE' | null
+}
+
+/** 收錄範圍裡的照片 metadata 與受保護的縮圖／原圖 URL。 */
+export interface ReportPreviewPhoto {
+  id: string
+  overview: boolean
+  point_ids: string[]
+  /** 有填才顯示；收錄選擇由獨立的 evidence_caption 決定。 */
+  caption: string | null
+  thumbnail_url: string
+  image_url: string
+}
+
+/** 一份報告可收錄的一個查核項目（查驗單上的一張檢查表）。 */
+export interface ReportPreviewItem {
+  id: string
+  task_id: string
+  task_name: string
+  zone_name: string | null
+  title: string
+  inspection_level: string
+  completed_at: string | null
+  eligible: boolean
+  ineligible_reason: string | null
+  points: ReportPreviewPoint[]
+  photos: ReportPreviewPhoto[]
+}
+
+/** 後端 `GET /reports/{id}/sources` 的一個項目（內部節點樹）。 */
+interface CoverageSourceItem {
+  id: string
+  task_id: string
+  task_name: string
+  zone_name: string | null
+  title: string
+  inspection_level: string
+  completed_at: string | null
+  eligible: boolean
+  ineligible_reason: string | null
+  points: {
+    id: string
+    sequence: number
+    title: string
+    instruction: string
+    result: {
+      id: string
+      outcome: 'PASS' | 'FAIL' | 'NA'
+      severity: 'MINOR' | 'MODERATE' | 'SEVERE' | null
+      measurements: { id: string }[]
+    } | null
+  }[]
+  photos: {
+    id: string
+    is_overview: boolean
+    caption: string | null
+    point_ids: string[]
+  }[]
+}
+
+/** 照片縮圖與原圖走既有的內業版本端點（授權照原本的照片規則）。 */
+function photoUrl(taskId: string, photoId: string, thumbnail: boolean) {
+  return (
+    `/api/v1/inspection-tasks/${taskId}/photos/${photoId}/image` +
+    `?variant=office${thumbnail ? '&max_edge=320' : ''}`
+  )
+}
+
+/**
+ * 讀這份報告能收錄的項目樹，轉成畫面與勾選規則用的形狀；
+ * 此 API 只查詢，不建立也不修改任何資料。
+ */
+export async function getReportCoverage(
+  reportId: string,
+  signal?: AbortSignal,
+): Promise<ReportPreviewItem[]> {
+  const result = await request<{ items: CoverageSourceItem[] }>(
+    `/reports/${reportId}/sources`,
+    { signal },
+  )
+  return result.items.map((item) => ({
+    id: item.id,
+    task_id: item.task_id,
+    task_name: item.task_name,
+    zone_name: item.zone_name,
+    title: item.title,
+    inspection_level: item.inspection_level,
+    completed_at: item.completed_at,
+    eligible: item.eligible,
+    ineligible_reason: item.ineligible_reason,
+    points: item.points.map((point) => ({
+      id: point.id,
+      sequence: point.sequence,
+      title: point.title,
+      instruction: point.instruction,
+      result_id: point.result?.id ?? null,
+      measurement_ids: point.result?.measurements.map((row) => row.id) ?? [],
+      judgment: point.result?.outcome ?? null,
+      severity: point.result?.severity ?? null,
+    })),
+    photos: item.photos.map((photo) => ({
+      id: photo.id,
+      overview: photo.is_overview,
+      point_ids: photo.point_ids,
+      caption: photo.caption,
+      thumbnail_url: photoUrl(item.task_id, photo.id, true),
+      image_url: photoUrl(item.task_id, photo.id, false),
+    })),
+  }))
+}
+
 /** 產生報告時送出的單一來源勾選（對應後端 RPT-R03 的逐層勾選）。 */
 export interface ReportSelectionEntry {
   selection_type:

@@ -36,11 +36,23 @@ export function locationText(row: ReportSheetRow): string | null {
   return parts.length ? parts.join(' ') : null
 }
 
-/** 「符合 a/b」：b 是有判定的項目（不含不適用）。 */
+/**
+ * 判定摘要：「符合 a/b」（b 是有判定的項目，不含不適用），有不適用再寫
+ * 「、不適用 n」。不符合另外用紅色標籤（見 `nonconformingCount`）。
+ */
 export function conformText(row: ReportSheetRow): string | null {
-  const { conforming, nonconforming } = row.result_summary
+  const { conforming, nonconforming, not_applicable: na } = row.result_summary
   const judged = conforming + nonconforming
-  return judged > 0 ? `符合 ${conforming}/${judged}` : null
+  const parts = [
+    judged > 0 ? `符合 ${conforming}/${judged}` : null,
+    na > 0 ? `不適用 ${na}` : null,
+  ].filter((part): part is string => part !== null)
+  return parts.length ? parts.join('、') : null
+}
+
+/** 這張單有幾項不符合；有才標紅。 */
+export function nonconformingCount(row: ReportSheetRow): number {
+  return row.result_summary.nonconforming
 }
 
 /** 副行：檢查表・位置・日期・符合 a/b；沒資料的欄位不寫。 */

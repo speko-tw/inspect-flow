@@ -6,7 +6,7 @@ import {
   within,
 } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { HttpError } from '../../../http'
 import * as api from '../api'
@@ -89,13 +89,12 @@ function mount(url = '/projects/p1/reports/new', canGenerate = true) {
 const where = () => screen.getByLabelText('目前位置').textContent ?? ''
 /** 底部操作列（已選張數、說明都在這裡）。 */
 const bar = () => screen.getByRole('group', { name: '做成報告' })
-/** 「顯示：全部」；類型晶片也有一顆「全部」，所以限定在「顯示」群組。 */
+/** 「顯示：全部」改用下拉。 */
 const showAll = () =>
-  fireEvent.click(
-    within(screen.getByRole('group', { name: '顯示' })).getByRole('button', {
-      name: '全部',
-    }),
-  )
+  fireEvent.change(screen.getByLabelText('顯示'), { target: { value: 'all' } })
+/** 位置、批次、日期收在「更多篩選」。 */
+const openMore = () =>
+  fireEvent.click(screen.getByRole('button', { name: /^更多篩選（\d+）$/ }))
 const box = (name: string) => screen.getByRole('checkbox', { name })
 
 beforeEach(() => {
@@ -173,9 +172,9 @@ describe('挑查驗單（RPT-AC01、AC25）', () => {
     mount()
     await screen.findByText('給水管試壓')
     fireEvent.click(box('給水管試壓'))
-    fireEvent.click(
-      screen.getByRole('button', { name: '測試', pressed: false }),
-    )
+    fireEvent.change(screen.getByLabelText('類型'), {
+      target: { value: 'TEST' },
+    })
     expect(screen.queryByText('給水管試壓')).toBeNull()
     expect(screen.getByText('排水管坡度')).toBeVisible()
     expect(bar()).toHaveTextContent('已選 1 張')
@@ -185,6 +184,7 @@ describe('挑查驗單（RPT-AC01、AC25）', () => {
     })
     expect(screen.getByText('排水管坡度')).toBeVisible()
     expect(screen.queryByText('給水管試壓')).toBeNull()
+    openMore()
     fireEvent.change(screen.getByLabelText('日期從'), {
       target: { value: '2026-12-21' },
     })
@@ -195,6 +195,7 @@ describe('挑查驗單（RPT-AC01、AC25）', () => {
     mount()
     await screen.findByText('給水管試壓')
     fireEvent.click(box('給水管試壓'))
+    openMore()
     fireEvent.change(screen.getByLabelText('日期從'), {
       target: { value: '2026-12-25' },
     })
@@ -242,6 +243,181 @@ describe('挑查驗單（RPT-AC01、AC25）', () => {
       target: { value: '空調' },
     })
     expect(screen.getByRole('button', { name: '篩選（1）' })).toBeVisible()
+  })
+})
+
+describe('其他選項：報告樣板（建立時才能選）', () => {
+  const candidates = [
+    {
+      id: 'tpl-a',
+      name: '通用自主檢查表',
+      description: '',
+      is_builtin: true,
+      is_default: true,
+      active_version_id: 'ver-a',
+      version: 1,
+    },
+    {
+      id: 'tpl-b',
+      name: 'DEMO 專案樣板',
+      description: '',
+      is_default: false,
+      active_version_id: 'ver-b',
+      version: 4,
+    },
+  ]
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ items: candidates })),
+    )
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('預設收合，打開才看到；沒改就送專案預設的版本', async () => {
+    mount('/projects/p1/reports/new?sheets=t1')
+    const summary = await screen.findByText('其他選項')
+    expect(summary.closest('details')).not.toHaveAttribute('open')
+    fireEvent.click(summary)
+    expect(await screen.findByLabelText('報告樣板')).toHaveValue('tpl-a')
+    fireEvent.click(screen.getByRole('button', { name: '產生報告' }))
+    await waitFor(() => expect(sources.createReportBatch).toHaveBeenCalled())
+    expect(vi.mocked(sources.createReportBatch).mock.calls[0][1]).toEqual({
+      taskIds: ['t1'],
+      groupBy: [],
+      templateVersionId: 'ver-a',
+    })
+  })
+
+  it('改選別的樣板：建立時帶那一版，也換新的冪等鍵', async () => {
+    vi.mocked(sources.createReportBatch).mockRejectedValueOnce(
+      new sources.CreateUncertainError('network'),
+    )
+    mount('/projects/p1/reports/new?sheets=t1')
+    fireEvent.click(await screen.findByText('其他選項'))
+    fireEvent.change(await screen.findByLabelText('報告樣板'), {
+      target: { value: 'tpl-b' },
+    })
+    expect(screen.getByText(/報告建立後不能換樣板/)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '產生報告' }))
+    await screen.findByText(/不確定報告有沒有建立/)
+    fireEvent.click(screen.getByRole('button', { name: '再試一次' }))
+    await waitFor(() => expect(where()).toContain('/reports/r1'))
+    const calls = vi.mocked(sources.createReportBatch).mock.calls
+    expect(calls[1][1].templateVersionId).toBe('ver-b')
+    // 同一件事重試沿用同一把鍵。
+    expect(calls[0][2]).toBe(calls[1][2])
+  })
+
+  it('重挑已建立報告的收錄範圍時不顯示樣板選項', async () => {
+    vi.mocked(sources.getReportSheets).mockResolvedValue({ items: [open] })
+    render(
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            {
+              path: '/projects/:projectId/reports/new',
+              element: (
+                <ReportNewPage
+                  canGenerate
+                  reselect={{
+                    reportId: 'r1',
+                    busy: false,
+                    onSave: vi.fn(),
+                    onCancel: vi.fn(),
+                  }}
+                />
+              ),
+            },
+          ],
+          { initialEntries: ['/projects/p1/reports/new'] },
+        )}
+      />,
+    )
+    await screen.findByText('調整收錄的查驗單')
+    expect(screen.queryByText('其他選項')).toBeNull()
+  })
+})
+
+describe('版面與文字', () => {
+  it('勾選框在名稱左邊、沒有「選取」兩個字；整個格子是同一個標籤', async () => {
+    mount()
+    await screen.findByText('給水管試壓')
+    expect(screen.queryByText('選取')).toBeNull()
+    const label = box('給水管試壓').closest('label')!
+    expect(label).toHaveTextContent('給水管試壓')
+    expect(label.querySelector('input')).toBe(box('給水管試壓'))
+  })
+
+  it('有不適用的單寫出件數，有不符合用紅色標籤標件數', async () => {
+    vi.mocked(sources.getReportSheets).mockResolvedValue({
+      items: [
+        sheetRow('t1', {
+          name: '有不適用',
+          result_summary: {
+            conforming: 1,
+            nonconforming: 0,
+            not_applicable: 1,
+          },
+        }),
+        sheetRow('t2', {
+          name: '有不符合',
+          result_summary: {
+            conforming: 3,
+            nonconforming: 2,
+            not_applicable: 0,
+          },
+        }),
+      ],
+    })
+    mount()
+    expect(await screen.findByText(/符合 1\/1、不適用 1/)).toBeVisible()
+    expect(screen.getByText('不符合 2')).toHaveClass('badge-danger')
+  })
+
+  it('編號是空的就不印「編號」，改說編號會在建立時自動配', async () => {
+    mount('/projects/p1/reports/new?sheets=t1')
+    expect(await screen.findByText(/編號會在建立時自動配/)).toBeVisible()
+    expect(screen.queryByText(/暫定/)).toBeNull()
+  })
+
+  it('各做一份的提示在底列裡，按按鈕前一定看得到', async () => {
+    vi.mocked(sources.previewBatch).mockResolvedValue({
+      groups: [
+        {
+          system: { name: '給排水', code: 'PL' },
+          inspection_type: 'BUILD',
+          task_ids: ['t1'],
+          report_id: null,
+          document_number: null,
+        },
+        {
+          system: { name: '空調', code: 'AC' },
+          inspection_type: 'TEST',
+          task_ids: ['t2'],
+          report_id: null,
+          document_number: null,
+        },
+      ],
+      warnings: [],
+    })
+    mount('/projects/p1/reports/new?sheets=t1,t2')
+    await screen.findByText(/會做成 2 份/)
+    expect(bar()).toHaveTextContent(/選了 2 種系統或類型/)
+  })
+
+  it('類型、系統、顯示三個下拉一列；位置、批次、日期收進「更多篩選」', async () => {
+    mount()
+    await screen.findByText('給水管試壓')
+    expect(screen.getByLabelText('類型')).toBeVisible()
+    expect(screen.getByLabelText('系統')).toBeVisible()
+    expect(screen.getByLabelText('顯示')).toBeVisible()
+    expect(screen.getByLabelText('位置')).not.toBeVisible()
+    openMore()
+    expect(screen.getByLabelText('位置')).toBeVisible()
+    expect(screen.getByLabelText('日期從')).toBeVisible()
+    fireEvent.change(screen.getByLabelText('批次'), { target: { value: '' } })
+    expect(screen.getByRole('button', { name: '更多篩選（0）' })).toBeVisible()
   })
 })
 

@@ -17,6 +17,7 @@ vi.mock('./api', async (original) => ({
   saveReportForm: vi.fn(),
   regenerateReport: vi.fn(),
   getReport: vi.fn(),
+  getReportCoverage: vi.fn(async () => []),
 }))
 vi.mock('../projects/projectCompaniesApi', () => ({
   getCompanyCandidates: vi.fn(async () => [
@@ -98,6 +99,7 @@ function show(value: api.ReportDetail = detail(), state: unknown = undefined) {
                 onSelect={onSelect}
                 onSaved={onSaved}
                 onReload={vi.fn()}
+                onCoverageSaved={vi.fn()}
               />
             ),
           },
@@ -112,6 +114,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(api.saveReportForm).mockResolvedValue({ form_revision: 3 })
   vi.mocked(api.getReport).mockResolvedValue(detail())
+  vi.mocked(api.getReportCoverage).mockResolvedValue([])
   vi.mocked(api.regenerateReport).mockResolvedValue(
     {} as Awaited<ReturnType<typeof api.regenerateReport>>,
   )
@@ -158,7 +161,7 @@ describe('確認資料（步驟 ②，RPT-AC55、AC45）', () => {
   it('改選配頁：送固定順序的 optional_pages，只改這份', async () => {
     show()
     fireEvent.click(screen.getByRole('checkbox', { name: '附上查驗申請單' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: /業主查驗頁/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /業主查驗表/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: '附上送審面單' }))
     fireEvent.click(screen.getByRole('button', { name: '儲存草稿' }))
     await waitFor(() => expect(api.saveReportForm).toHaveBeenCalled())

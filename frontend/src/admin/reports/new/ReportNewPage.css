@@ -11,12 +11,19 @@
   display: none;
 }
 .report-new-filter-panel {
+  display: grid;
+  gap: 8px;
+}
+.report-new-filter-row {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   gap: 8px 16px;
 }
-.report-new-filter-panel label {
+.report-new-filter-row[hidden] {
+  display: none;
+}
+.report-new-filter-row label {
   display: grid;
   gap: 4px;
 }
@@ -25,20 +32,59 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* 勾選框在名稱左邊，整個格子都是點擊區；手機整張卡可點。 */
+.report-new-card {
+  position: relative;
+}
+.report-new-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.report-new-row::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.report-new-row > input {
+  flex: none;
+  margin-top: 2px;
+}
+.report-new-row-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
 .report-new-sub {
   display: block;
-  margin-top: 4px;
   font-weight: 400;
 }
 .report-new-checks {
   display: grid;
   gap: 8px;
 }
-.report-new-select {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+.report-new-options > summary {
   min-height: 44px;
+  cursor: pointer;
+}
+.report-new-split-hint {
+  display: block;
+}
+
+/* 電腦：已選張數與兩個連結在左，按鈕在右，同一行。 */
+@media (min-width: 40.0625rem) {
+  .report-new .bottom-bar[data-has-note] {
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .report-new .bottom-bar[data-has-note] > .bottom-bar-note {
+    flex: 1 1 auto;
+    text-align: start;
+  }
 }
 
 /* 手機：篩選收成一顆「篩選（n）」，展開才看到各選項。 */

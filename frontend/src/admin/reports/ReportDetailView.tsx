@@ -74,6 +74,7 @@ export function ReportDetailView({
   onGenerate,
   onEditForm,
   onReselect,
+  onCoverage,
   onBack,
   onChanged,
   onOpen,
@@ -97,6 +98,8 @@ export function ReportDetailView({
   onGenerate: () => void
   onEditForm: () => void
   onReselect: () => void
+  /** 進「本報告收錄」：取消個別項次與照片（RPT-R03）。 */
+  onCoverage?: () => void
   onBack: () => void
   onChanged: (latest?: api.ReportDetail) => void
   onOpen: (id: string, message?: string) => void
@@ -338,6 +341,15 @@ export function ReportDetailView({
                         onClick={onEditForm}
                       >
                         {hasPreview ? '修改報告表單' : '繼續填寫'}
+                      </button>
+                    )}
+                    {canGenerate && editable && onCoverage && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={onCoverage}
+                      >
+                        調整收錄內容（項次與照片）
                       </button>
                     )}
                   </>

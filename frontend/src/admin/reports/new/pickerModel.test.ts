@@ -10,6 +10,7 @@ import {
   filterOptions,
   ineligibleText,
   locationText,
+  nonconformingCount,
   mixedTypesText,
   sublineParts,
 } from './pickerModel'
@@ -46,15 +47,38 @@ describe('副行', () => {
     ).toBe('2F 機房 北側')
   })
 
-  it('符合 a/b 的 b 不含不適用；都不適用就不寫', () => {
+  it('符合 a/b 的 b 不含不適用；有不適用寫件數，不符合另用紅色標籤', () => {
     expect(conformText(sheetRow('a'))).toBe('符合 4/5')
+    expect(nonconformingCount(sheetRow('a'))).toBe(1)
     expect(
       conformText(
-        sheetRow('a', {
+        sheetRow('b', {
+          result_summary: {
+            conforming: 1,
+            nonconforming: 0,
+            not_applicable: 1,
+          },
+        }),
+      ),
+    ).toBe('符合 1/1、不適用 1')
+    expect(
+      conformText(
+        sheetRow('c', {
           result_summary: {
             conforming: 0,
             nonconforming: 0,
             not_applicable: 3,
+          },
+        }),
+      ),
+    ).toBe('不適用 3')
+    expect(
+      conformText(
+        sheetRow('d', {
+          result_summary: {
+            conforming: 0,
+            nonconforming: 0,
+            not_applicable: 0,
           },
         }),
       ),
