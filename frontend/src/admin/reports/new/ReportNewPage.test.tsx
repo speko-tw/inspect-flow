@@ -5,14 +5,26 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { createMemoryRouter, RouterProvider, useLocation } from 'react-router'
+import {
+  createMemoryRouter,
+  RouterProvider,
+  useLocation,
+  useNavigate,
+} from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { HttpError } from '../../../http'
 import * as api from '../api'
+import { forgetAttemptMemory } from './attemptStorage'
 import { sheetRow } from './fixtures'
 import ReportNewPage from './ReportNewPage'
 import * as sources from './sourceApi'
+
+// 建立流程用目前使用者隔離「結果不明」的暫存；測試不經過 RequireAuth。
+vi.mock('../../../auth/useCurrentUser', () => {
+  const value = { user: { id: 'user-1' }, clear: () => undefined }
+  return { useCurrentUser: () => value }
+})
 
 vi.mock('../api', async (original) => ({
   ...(await original<typeof import('../api')>()),
@@ -99,6 +111,9 @@ const box = (name: string) => screen.getByRole('checkbox', { name })
 
 beforeEach(() => {
   vi.resetAllMocks()
+  // 結果不明的暫存存在瀏覽器；每個測試從乾淨的狀態開始。
+  sessionStorage.clear()
+  forgetAttemptMemory()
   vi.mocked(sources.getReportSheets).mockResolvedValue({
     items: [open, open2, inReport, notDone, voided, spot],
   })
@@ -436,8 +451,15 @@ describe('帶入已選的單', () => {
     )
   })
 
-  it('return 只接受站內路徑：外部網址與 // 開頭一律忽略', async () => {
-    mount('/projects/p1/reports/new?return=//evil.example/x')
+  it.each([
+    ['雙斜線', '//evil.example/x'],
+    ['定位字元編碼', '/%09/evil.com'],
+    ['換行編碼', '/%0a/evil.com'],
+    ['編碼的斜線', '/%2F/evil.com'],
+    ['反斜線', '/\\evil.example'],
+    ['完整網址', 'https://evil.example/x'],
+  ])('return 只接受站內絕對路徑：%s 一律忽略', async (_name, value) => {
+    mount(`/projects/p1/reports/new?return=${value}`)
     await screen.findByText('給水管試壓')
     expect(screen.getByRole('link', { name: /返回報告清單/ })).toHaveAttribute(
       'href',
@@ -787,5 +809,272 @@ describe('重挑收錄範圍（reselect）', () => {
     fireEvent.click(box('給水管試壓'))
     fireEvent.click(screen.getByRole('button', { name: '儲存收錄範圍' }))
     expect(onSave).toHaveBeenCalledWith(['t7', 't1'])
+  })
+})
+
+describe('審查補強：重新載入、結果不明、換專案、連點', () => {
+  const groups = [
+    {
+      system: { name: '給排水', code: 'PL' },
+      inspection_type: 'BUILD' as const,
+      task_ids: ['t1'],
+      report_id: null,
+      document_number: null,
+    },
+    {
+      system: { name: '空調', code: 'AC' },
+      inspection_type: 'TEST' as const,
+      task_ids: ['t2'],
+      report_id: null,
+      document_number: null,
+    },
+  ]
+  const candidates = [
+    {
+      id: 'tpl-a',
+      name: '通用自主檢查表',
+      description: '',
+      is_builtin: true,
+      is_default: true,
+      active_version_id: 'ver-a',
+      version: 1,
+    },
+    {
+      id: 'tpl-b',
+      name: 'DEMO 專案樣板',
+      description: '',
+      is_default: false,
+      active_version_id: 'ver-b',
+      version: 4,
+    },
+  ]
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('各做一份也帶所選的樣板版本', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ items: candidates })),
+    )
+    vi.mocked(sources.previewBatch).mockResolvedValue({
+      groups,
+      warnings: [],
+    })
+    vi.mocked(sources.createReportBatch).mockResolvedValue({
+      groups: groups.map((group, index) => ({
+        ...group,
+        report_id: `r${index + 1}`,
+        document_number: `DEMO-RPT-00${index + 1}`,
+      })),
+      warnings: [],
+      replayed: false,
+    })
+    mount('/projects/p1/reports/new?sheets=t1,t2')
+    fireEvent.click(await screen.findByText('其他選項'))
+    fireEvent.change(await screen.findByLabelText('報告樣板'), {
+      target: { value: 'tpl-b' },
+    })
+    fireEvent.click(
+      screen.getByRole('button', { name: '依系統與類型各做一份' }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(
+      await within(dialog).findByRole('button', { name: '建立 2 份草稿' }),
+    )
+    await waitFor(() => expect(where()).toContain('"createdDrafts":2'))
+    expect(vi.mocked(sources.createReportBatch).mock.calls[0][1]).toEqual({
+      taskIds: ['t1', 't2'],
+      groupBy: ['system', 'type'],
+      templateVersionId: 'ver-b',
+    })
+  })
+
+  it('重新載入後已不能做報告的單自動移出選取，並列出名稱', async () => {
+    vi.mocked(sources.createReportBatch).mockRejectedValueOnce(
+      new HttpError(422, 'report.sheet_not_available'),
+    )
+    mount('/projects/p1/reports/new?sheets=t1,t2')
+    await screen.findByText('給水管試壓')
+    expect(box('排水管坡度')).toBeChecked()
+    // 建立前，t2 在別處被作廢。
+    vi.mocked(sources.getReportSheets).mockResolvedValue({
+      items: [
+        open,
+        { ...open2, eligible: false, ineligible_reason: 'VOIDED' as const },
+      ],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '產生報告' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: '重新載入清單' }),
+    )
+    expect(
+      await screen.findByText(/1 張已作廢或改變，已從選取移出：排水管坡度/),
+    ).toBeVisible()
+    expect(box('給水管試壓')).toBeChecked()
+    expect(within(bar()).getByText(/已選 1 張/)).toBeVisible()
+  })
+
+  it('結果不明後重新整理：先用原本的鍵確認，不會多做一份', async () => {
+    vi.mocked(sources.createReportBatch).mockRejectedValueOnce(
+      new sources.CreateUncertainError('timeout'),
+    )
+    const first = mount('/projects/p1/reports/new?sheets=t1')
+    fireEvent.click(await screen.findByRole('button', { name: '產生報告' }))
+    await screen.findByText(/不確定報告有沒有建立/)
+    const originalKey = vi.mocked(sources.createReportBatch).mock.calls[0][2]
+    first.unmount()
+    // 重新整理：記憶體消失、瀏覽器分頁儲存還在。
+    forgetAttemptMemory()
+    mount('/projects/p1/reports/new')
+    expect(await screen.findByText(/不確定報告有沒有建立/)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '再試一次' }))
+    await waitFor(() => expect(where()).toContain('/reports/r1'))
+    const calls = vi.mocked(sources.createReportBatch).mock.calls
+    expect(calls[1][2]).toBe(originalKey)
+    expect(calls[1][1].taskIds).toEqual(['t1'])
+  })
+
+  it('結果不明後改選又改回來：仍是原本那把鍵', async () => {
+    vi.mocked(sources.createReportBatch)
+      .mockRejectedValueOnce(new sources.CreateUncertainError('network'))
+      .mockRejectedValueOnce(new sources.CreateUncertainError('network'))
+    mount('/projects/p1/reports/new?sheets=t1')
+    fireEvent.click(await screen.findByRole('button', { name: '產生報告' }))
+    await screen.findByText(/不確定報告有沒有建立/)
+    fireEvent.click(box('排水管坡度'))
+    fireEvent.click(box('排水管坡度'))
+    fireEvent.click(screen.getByRole('button', { name: '產生報告' }))
+    await waitFor(() =>
+      expect(sources.createReportBatch).toHaveBeenCalledTimes(2),
+    )
+    const calls = vi.mocked(sources.createReportBatch).mock.calls
+    expect(calls[1][2]).toBe(calls[0][2])
+  })
+
+  it('放棄這次：暫存清掉，之後是新的一件事', async () => {
+    vi.mocked(sources.createReportBatch).mockRejectedValueOnce(
+      new sources.CreateUncertainError('network'),
+    )
+    mount('/projects/p1/reports/new?sheets=t1')
+    fireEvent.click(await screen.findByRole('button', { name: '產生報告' }))
+    await screen.findByText(/不確定報告有沒有建立/)
+    fireEvent.click(screen.getByRole('button', { name: '放棄這次' }))
+    expect(screen.queryByText(/不確定報告有沒有建立/)).toBeNull()
+    expect(sessionStorage.length).toBe(0)
+  })
+
+  it('沒有安全環境（沒有 crypto.randomUUID）也能建立', async () => {
+    const real = globalThis.crypto
+    vi.stubGlobal('crypto', {
+      getRandomValues: real.getRandomValues.bind(real),
+    })
+    mount('/projects/p1/reports/new?sheets=t1')
+    fireEvent.click(await screen.findByRole('button', { name: '產生報告' }))
+    await waitFor(() => expect(where()).toContain('/reports/r1'))
+    expect(vi.mocked(sources.createReportBatch).mock.calls[0][2]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    )
+  })
+
+  it('連點「產生報告」只送一次', async () => {
+    let release: (
+      value: Awaited<ReturnType<typeof sources.createReportBatch>>,
+    ) => void = () => undefined
+    vi.mocked(sources.createReportBatch).mockImplementation(
+      () => new Promise((resolve) => (release = resolve)),
+    )
+    mount('/projects/p1/reports/new?sheets=t1')
+    const button = await screen.findByRole('button', { name: '產生報告' })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(sources.createReportBatch).toHaveBeenCalledTimes(1)
+    release({
+      groups: [
+        {
+          system: { name: '給排水', code: 'PL' },
+          inspection_type: 'BUILD',
+          task_ids: ['t1'],
+          report_id: 'r1',
+          document_number: 'DEMO-RPT-001',
+        },
+      ],
+      warnings: [],
+      replayed: false,
+    })
+    await waitFor(() => expect(where()).toContain('/reports/r1'))
+    expect(sources.createReportBatch).toHaveBeenCalledTimes(1)
+  })
+
+  it('建立失敗：錯誤說明取得焦點並捲進畫面', async () => {
+    const scroll = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scroll
+    // jsdom 沒有版面；放在視窗外才會觸發揭露。
+    const rect = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, -900, 300, 60))
+    vi.mocked(sources.createReportBatch).mockRejectedValueOnce(
+      new HttpError(422, 'report.batch_too_large'),
+    )
+    mount('/projects/p1/reports/new?sheets=t1')
+    fireEvent.click(await screen.findByRole('button', { name: '產生報告' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('一次最多做成 20 份報告')
+    await waitFor(() => expect(alert).toHaveFocus())
+    expect(scroll).toHaveBeenCalled()
+    rect.mockRestore()
+    Element.prototype.scrollIntoView = original
+  })
+
+  it('換專案：不殘留上一個專案的選取、篩選與提示', async () => {
+    const other = sheetRow('o1', { name: '別專案的單' })
+    vi.mocked(sources.getReportSheets).mockImplementation(
+      async (projectId: string) => ({
+        items: projectId === 'p2' ? [other] : [open, open2],
+      }),
+    )
+    vi.mocked(sources.createReportBatch).mockRejectedValueOnce(
+      new HttpError(422, 'report.batch_too_large'),
+    )
+    function Switch() {
+      const navigate = useNavigate()
+      return (
+        <button onClick={() => navigate('/projects/p2/reports/new')}>
+          換到專案二
+        </button>
+      )
+    }
+    render(
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            {
+              path: '/projects/:projectId/reports/new',
+              element: (
+                <>
+                  <ReportNewPage canGenerate />
+                  <Switch />
+                </>
+              ),
+            },
+          ],
+          { initialEntries: ['/projects/p1/reports/new?sheets=t1,t2'] },
+        )}
+      />,
+    )
+    await screen.findByText('給水管試壓')
+    fireEvent.change(screen.getByLabelText('系統'), {
+      target: { value: '空調' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '產生報告' }))
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('button', { name: '換到專案二' }))
+    expect(await screen.findByText('別專案的單')).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText('給水管試壓')).toBeNull()
+    expect(box('別專案的單')).not.toBeChecked()
+    expect(screen.getByLabelText('系統')).toHaveValue('')
+    expect(screen.queryByText(/已略過/)).toBeNull()
   })
 })

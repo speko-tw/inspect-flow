@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { HttpError } from '../../../http'
 import { ConfirmBox } from '../../../ui/ConfirmBox'
 import { Notice } from '../../../ui/Notice'
 import { createErrorMessage } from './helpers'
@@ -9,7 +10,7 @@ import {
   CreateUncertainError,
   previewBatch,
   type BatchGroup,
-  type createKeyKeeper,
+  type createAttemptLedger,
 } from './sourceApi'
 
 /**
@@ -20,13 +21,16 @@ import {
 export function GroupPreviewDialog({
   projectId,
   taskIds,
-  keeper,
+  ledger,
+  templateVersionId,
   onCancel,
   onCreated,
 }: {
   projectId: string
   taskIds: string[]
-  keeper: ReturnType<typeof createKeyKeeper>
+  ledger: ReturnType<typeof createAttemptLedger>
+  /** 挑選頁選的樣板版本；每一份都用它。 */
+  templateVersionId?: string
   onCancel: () => void
   onCreated: (count: number) => void
 }) {
@@ -54,20 +58,29 @@ export function GroupPreviewDialog({
   }, [projectId])
 
   async function create() {
+    const content = {
+      taskIds,
+      groupBy: ['system', 'type'] as ('system' | 'type')[],
+      templateVersionId,
+    }
     setError('')
     setUncertain(false)
     try {
       const result = await createReportBatch(
         projectId,
-        { taskIds, groupBy: ['system', 'type'] },
-        keeper.keyFor(taskIds, ['system', 'type']),
+        content,
+        ledger.begin(content),
       )
-      keeper.done()
+      ledger.resolve(content)
       if (alive.current) onCreated(result.groups.length)
     } catch (caught) {
       if (!alive.current) return
       if (caught instanceof CreateUncertainError) setUncertain(true)
-      else setError(createErrorMessage(caught).message)
+      else {
+        // 伺服器明確回應（被拒）就是確定的結果。
+        if (caught instanceof HttpError) ledger.resolve(content)
+        setError(createErrorMessage(caught).message)
+      }
     }
   }
 

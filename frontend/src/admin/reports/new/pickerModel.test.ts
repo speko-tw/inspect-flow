@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
+import contract from '../fixtures/report-name-contract.json'
 import { sheetRow } from './fixtures'
 import {
   activeFilterCount,
   checkSelection,
+  composeName,
   conformText,
   dateLabel,
   expectedTitle,
@@ -127,11 +129,39 @@ describe('選取檢查', () => {
 })
 
 describe('預定標題與篩選選項', () => {
-  it('標題是首張檢查表名稱等 N 項查驗報告加日期', () => {
-    expect(
-      expectedTitle([sheetRow('a'), sheetRow('b')], new Date(2026, 11, 27)),
-    ).toBe('DEMO 檢查表等 2 項查驗報告 2026/12/27')
+  it('預定標題與後端同一個規則：契約檔的每一筆都要對得上', () => {
+    for (const entry of contract.cases) {
+      const [year, month, day] = entry.today.split('-').map(Number)
+      expect(
+        composeName(entry.titles, new Date(year, month - 1, day)),
+        entry.name,
+      ).toBe(entry.expected)
+    }
     expect(expectedTitle([], new Date())).toBe('')
+  })
+
+  it('標題是首張檢查表名稱等 N 項查驗報告加日期；單一分項不寫「等 N 項」', () => {
+    const day = new Date(2026, 11, 27)
+    expect(expectedTitle([sheetRow('a'), sheetRow('b')], day)).toBe(
+      'DEMO 檢查表等 2 項查驗報告 2026/12/27',
+    )
+    expect(expectedTitle([sheetRow('a')], day)).toBe(
+      'DEMO 檢查表查驗報告 2026/12/27',
+    )
+    const item = (id: string, title: string) => ({
+      id,
+      title,
+      eligible: true,
+      ineligible_reason: null,
+      point_ids: [],
+      photo_ids: [],
+    })
+    expect(
+      expectedTitle(
+        [sheetRow('a', { items: [item('i1', '甲表'), item('i2', '乙表')] })],
+        day,
+      ),
+    ).toBe('甲表等 2 項查驗報告 2026/12/27')
   })
 
   it('篩選選項由完整清單整理，系統依中文排序、位置與批次去重', () => {

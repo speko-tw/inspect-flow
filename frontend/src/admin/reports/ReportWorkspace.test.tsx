@@ -11,6 +11,12 @@ import * as api from './api'
 import * as sources from './new/sourceApi'
 import contract from './fixtures/report-v2-contract.json'
 
+// 建立流程用目前使用者隔離「結果不明」的暫存；測試不經過 RequireAuth。
+vi.mock('../../auth/useCurrentUser', () => {
+  const value = { user: { id: 'user-1' }, clear: () => undefined }
+  return { useCurrentUser: () => value }
+})
+
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   listReports: vi.fn(),
@@ -31,7 +37,6 @@ vi.mock('./api', async (original) => ({
 vi.mock('./new/sourceApi', async (original) => ({
   ...(await original<typeof import('./new/sourceApi')>()),
   getReportSheets: vi.fn(),
-  expandSheets: vi.fn(),
 }))
 
 const detail: api.ReportDetail = {
@@ -997,16 +1002,9 @@ async function openPick() {
   vi.mocked(sources.getReportSheets).mockResolvedValue({
     items: [pickSheet],
   })
-  vi.mocked(sources.expandSheets).mockResolvedValue({
-    selections: [
-      {
-        selection_type: 'inspection_item',
-        source_record_id: 'item-1',
-        selected: true,
-      },
-    ],
-    warnings: [],
-  })
+  vi.mocked(api.getReportCoverage).mockResolvedValue([
+    sourceItem('item-1', 't1'),
+  ])
   vi.mocked(api.getReport).mockResolvedValue(detail)
   render(page('/projects/p1/reports?report=r1&mode=select'))
   await screen.findByText('給水管試壓', { selector: 'strong' })
@@ -1022,6 +1020,118 @@ it('兩個分頁改挑選範圍：說明別處改過並可載入最新內容', a
   vi.mocked(api.getReport).mockClear()
   fireEvent.click(screen.getByRole('button', { name: '載入最新內容' }))
   await waitFor(() => expect(api.getReport).toHaveBeenCalled())
+})
+
+/** 一張單底下的一個檢查項目：兩個檢查項目（各有判定）與兩張照片。 */
+function sourceItem(id: string, taskId: string): api.ReportPreviewItem {
+  const photo = (name: string, point_ids: string[]) => ({
+    id: `${id}-${name}`,
+    overview: point_ids.length === 0,
+    point_ids,
+    caption: null,
+    thumbnail_url: `/protected/${id}-${name}`,
+    image_url: `/protected/${id}-${name}`,
+  })
+  return {
+    id,
+    task_id: taskId,
+    task_name: taskId,
+    zone_name: null,
+    title: `DEMO ${id}`,
+    inspection_level: 'self_inspection',
+    completed_at: null,
+    eligible: true,
+    ineligible_reason: null,
+    points: [1, 2].map((sequence) => ({
+      id: `${id}-p${sequence}`,
+      sequence,
+      title: `DEMO 檢查項目 ${sequence}`,
+      instruction: '',
+      result_id: `${id}-r${sequence}`,
+      measurement_ids: [],
+      judgment: 'PASS' as const,
+      severity: null,
+    })),
+    photos: [photo('a', [`${id}-p1`]), photo('b', [`${id}-p2`])],
+  }
+}
+
+it('重挑查驗單：仍在的單保留取消的檢查項目與照片，新加入的才全選', async () => {
+  vi.mocked(api.saveReportSelections).mockResolvedValue({ form_revision: 3 })
+  // 來源：t1（已在報告裡）、t2（新加入）、t3（原本在報告裡，這次被取消勾選）。
+  vi.mocked(api.getReportCoverage).mockResolvedValue([
+    sourceItem('item-1', 't1'),
+    sourceItem('item-new', 't2'),
+    sourceItem('item-gone', 't3'),
+  ])
+  // 已存的收錄：item-1 取消了檢查項目 2 與照片 b；item-gone 整個收著。
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...detail,
+    coverage: [
+      { id: 'item-1', title: 'DEMO item-1', task_name: 't1' },
+      { id: 'item-gone', title: 'DEMO item-gone', task_name: 't3' },
+    ],
+    selections: [
+      {
+        selection_type: 'inspection_item',
+        source_record_id: 'item-1',
+        selected: true,
+      },
+      {
+        selection_type: 'inspection_point',
+        source_record_id: 'item-1-p2',
+        selected: false,
+      },
+      {
+        selection_type: 'evidence',
+        source_record_id: 'item-1-b',
+        selected: false,
+      },
+      {
+        selection_type: 'inspection_item',
+        source_record_id: 'item-gone',
+        selected: true,
+      },
+    ],
+  } as api.ReportDetail)
+  vi.mocked(sources.getReportSheets).mockResolvedValue({
+    items: [
+      pickSheet,
+      {
+        ...pickSheet,
+        id: 't2',
+        task_id: 't2',
+        name: '排水坡度',
+        report_refs: [],
+      },
+    ],
+  })
+  render(page('/projects/p1/reports?report=r1&mode=select'))
+  await screen.findByText('給水管試壓', { selector: 'strong' })
+  fireEvent.click(screen.getByRole('checkbox', { name: /排水坡度/ }))
+  fireEvent.click(screen.getByRole('button', { name: '儲存收錄範圍' }))
+  await waitFor(() => expect(api.saveReportSelections).toHaveBeenCalled())
+  const saved = vi.mocked(api.saveReportSelections).mock.calls[0][2]
+  const picked = (type: string, id: string) =>
+    saved.find(
+      (entry) =>
+        entry.selection_type === type && entry.source_record_id === id,
+    )?.selected
+  // 原本取消的仍然取消，而且底下的判定與照片註記不會被送成「收錄」。
+  expect(picked('inspection_point', 'item-1-p2')).toBe(false)
+  expect(picked('result', 'item-1-r2')).toBeUndefined()
+  expect(picked('evidence', 'item-1-b')).toBe(false)
+  expect(picked('evidence_caption', 'item-1-b')).toBeUndefined()
+  // 原本收的仍然收。
+  expect(picked('inspection_item', 'item-1')).toBe(true)
+  expect(picked('inspection_point', 'item-1-p1')).toBe(true)
+  expect(picked('evidence', 'item-1-a')).toBe(true)
+  // 新加入的單全選。
+  expect(picked('inspection_item', 'item-new')).toBe(true)
+  expect(picked('inspection_point', 'item-new-p2')).toBe(true)
+  expect(picked('evidence', 'item-new-b')).toBe(true)
+  // 被移除的單不再送出。
+  expect(picked('inspection_item', 'item-gone')).toBeUndefined()
 })
 
 it('改挑選範圍後，新預設由詳情的名稱推導並提示，存檔用最新版次', async () => {

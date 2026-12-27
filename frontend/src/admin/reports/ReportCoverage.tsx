@@ -40,7 +40,7 @@ import {
 import './ReportCoverage.css'
 
 /** 不放進報告的照片，在畫面上要說明的原因。 */
-const EXCLUDED_PHOTO_REASON = '未連結到已選項次，不會放進報告'
+const EXCLUDED_PHOTO_REASON = '未連結到已選檢查項目，不會放進報告'
 
 const JUDGMENT_LABELS = { PASS: '符合', FAIL: '不符合', NA: '不適用' }
 
@@ -56,9 +56,9 @@ function signatureOf(
 function newContentText(scope: ItemScope, newSources: ReadonlySet<string>) {
   const parts = scope.points.flatMap(({ point }) =>
     newSources.has(contentKey('inspection_point', point.id))
-      ? [`項次 ${point.sequence}`]
+      ? [`檢查項目 ${point.sequence}`]
       : judgmentKeys(point).some((key) => newSources.has(key))
-        ? [`項次 ${point.sequence} 的判定或實測值`]
+        ? [`檢查項目 ${point.sequence} 的判定或實測值`]
         : [],
   )
   const photos = scope.photos.filter((entry) =>
@@ -67,28 +67,44 @@ function newContentText(scope: ItemScope, newSources: ReadonlySet<string>) {
   return [...parts, ...(photos ? [`${photos} 張照片`] : [])].join('、')
 }
 
+/** 讓確認資料的表單在「儲存草稿」「產生報告」時一起存收錄變更。 */
+export interface CoverageHandle {
+  /** 有還沒存的收錄變更。 */
+  dirty: boolean
+  /**
+   * 以目前的表單版次存收錄變更；成功回傳新的表單版次（沒有變更就原樣回傳），
+   * 失敗回傳 null（原因已顯示在收錄欄，畫面留在原處）。
+   */
+  persist: (revision: number) => Promise<number | null>
+}
+
 /**
- * 本報告收錄：這份報告現在收了哪些查驗單，每張可展開看項次與照片，
- * 取消勾選即不收（RPT-R03、R41、AC03、AC25）。勾選先暫存在畫面上，
- * 按「儲存收錄內容」才存進報告；整張單加減請用「調整收錄的查驗單」。
- * `blockedReason` 有值時不能儲存（例如表單還有沒存的修改）。
+ * 本報告收錄：這份報告現在收了哪些查驗單（位置、日期），每張可展開看檢查
+ * 項目與照片，取消勾選即不收（RPT-R03、R41、AC03、AC25）。
+ *
+ * 嵌在確認資料時沒有自己的儲存鈕：變更跟著「儲存草稿」「產生報告」一起存
+ * （`handleRef`），存不成就留在畫面、不產生。獨立一頁（詳情頁進來）沒有
+ * 別的按鈕，所以保留「儲存收錄內容」。整張單的加減請用「回到挑選」。
  */
 export function ReportCoverage({
   projectId,
   detail,
-  blockedReason,
   standalone = false,
+  handleRef,
   onDirtyChange,
+  onReselect,
   onSaved,
   onReload,
 }: {
   projectId: string
   detail: api.ReportDetail
-  blockedReason?: string
-  /** 獨立一頁時離開要問；嵌在確認資料裡由表單處理。 */
+  /** 獨立一頁：自己有儲存鈕，離開要問。 */
   standalone?: boolean
+  handleRef?: { current: CoverageHandle | null }
   onDirtyChange?: (dirty: boolean) => void
-  onSaved: (detail: api.ReportDetail) => void
+  /** 「回到挑選」：加減整張查驗單。 */
+  onReselect?: () => void
+  onSaved?: (detail: api.ReportDetail) => void
   onReload: () => void
 }) {
   const [items, setItems] = useState<api.ReportPreviewItem[]>([])
@@ -109,6 +125,12 @@ export function ReportCoverage({
   const [error, setError] = useState('')
   const [reloadable, setReloadable] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  // 窄螢幕預設收合，只露出一行摘要；電腦版預設展開。
+  const [open, setOpen] = useState(
+    () =>
+      typeof window.matchMedia !== 'function' ||
+      window.matchMedia('(min-width: 64rem)').matches,
+  )
   const [photo, setPhoto] = useState<api.ReportPreviewPhoto | null>(null)
   const photoTrigger = useRef<HTMLButtonElement>(null)
   const alive = useRef(true)
@@ -126,7 +148,7 @@ export function ReportCoverage({
       .then((all) => {
         if (controller.signal.aborted) return
         const next = savedSelection(detail, all)
-        // 只列這份報告已收（或項次被取消到不剩）的查驗單；加減整張單另走挑選頁。
+        // 只列這份報告已收（或檢查項目被取消到不剩）的查驗單；加減整張單另走挑選頁。
         const mine = all.filter((item) => next.choices.items.has(item.id))
         setItems(all)
         setShown(mine.map((item) => item.id))
@@ -168,89 +190,132 @@ export function ReportCoverage({
     '收錄內容的改動還沒有存進報告。確定要離開嗎？',
   )
 
-  async function save() {
-    if (busy || blockedReason || totals.items === 0) return
-    setBusy(true)
+  /** 存收錄變更並回傳新的表單版次；失敗回傳 null，原因顯示在收錄欄。 */
+  async function persist(revision: number): Promise<number | null> {
+    if (!dirty) return revision
+    if (totals.items === 0) {
+      setError('至少要收錄一張查驗單。')
+      setReloadable(false)
+      setOpen(true)
+      return null
+    }
     setError('')
     setReloadable(false)
     try {
-      await api.saveReportSelections(
+      const result = await api.saveReportSelections(
         projectId,
         detail.id,
         buildSelections(items, choices),
-        detail.form_revision,
+        revision,
       )
+      if (alive.current) setBaseline(signatureOf(items, choices))
+      return result.form_revision
+    } catch (caught: unknown) {
+      if (alive.current) {
+        const view = describeReportError(caught, 'select')
+        setError(view.message)
+        setReloadable(view.reload)
+        setOpen(true)
+      }
+      return null
+    }
+  }
+  const persistRef = useRef(persist)
+  useEffect(() => {
+    persistRef.current = persist
+  })
+  useEffect(() => {
+    if (!handleRef) return
+    handleRef.current = {
+      dirty,
+      persist: (revision) => persistRef.current(revision),
+    }
+  })
+
+  /** 獨立一頁：存好後換成最新的報告資料。 */
+  async function save() {
+    if (busy) return
+    setBusy(true)
+    try {
+      const next = await persist(detail.form_revision)
+      if (next === null) return
       const updated = await api.getReport(projectId, detail.id)
       if (!alive.current) return
-      leave.allowNavigation(() => onSaved(updated))
-    } catch (caught: unknown) {
-      if (!alive.current) return
-      const view = describeReportError(caught, 'select')
-      setError(view.message)
-      setReloadable(view.reload)
+      leave.allowNavigation(() => onSaved?.(updated))
     } finally {
       if (alive.current) setBusy(false)
     }
   }
 
-  const note = blockedReason
-    ? blockedReason
-    : totals.items === 0
+  const note =
+    totals.items === 0
       ? '至少要收錄一張查驗單。'
       : dirty
         ? '收錄內容有改動，按「儲存收錄內容」才會存進報告。'
         : ''
+  const mine = new Map(
+    (detail.coverage ?? []).map((entry) => [entry.id, entry]),
+  )
+  const summaryLine = `收錄 ${totals.items} 張、${totals.points} 個項目、${totals.photos} 張照片`
+  const issues = dirty
+    ? omittedIssues(scopes)
+    : (detail.selection_issues ?? omittedIssues(scopes))
 
   return (
     <section aria-label="本報告收錄" className="report-panel report-coverage">
       <h3>本報告收錄</h3>
-      <p>
-        每張查驗單可展開看項次與照片，取消勾選就不收進報告；原始查核紀錄不受影響。
-      </p>
-      {loading && (
-        <Notice variant="info" autoReveal={false}>
-          載入收錄內容…
-        </Notice>
-      )}
-      {loadError && (
-        <Notice variant="error">
-          <p>{loadError}</p>
-          <button
-            type="button"
-            onClick={() => {
-              setLoading(true)
-              setLoadError('')
-              setAttempt((value) => value + 1)
-            }}
-          >
-            重新載入
-          </button>
-        </Notice>
-      )}
-      {dropped.length > 0 && (
-        <Notice variant="info" className="report-warning">
-          <p>這些項目原本在報告裡，但已經不能放進報告：</p>
-          <ul>
-            {dropped.map((title) => (
-              <li key={title}>{title}已待重查，已從本報告移除。</li>
-            ))}
-          </ul>
-        </Notice>
-      )}
-      <div className="report-coverage-layout">
-        <aside aria-label="目前選取摘要" className="report-coverage-summary">
-          <h4>目前選取</h4>
-          <dl>
-            <SummaryValue label="查核項目" value={totals.items} />
-            <SummaryValue label="項次" value={totals.points} />
-            <SummaryValue label="已有判定" value={totals.judgments} />
-            <SummaryValue label="照片" value={totals.photos} />
-          </dl>
-          <OmittedNonconforming issues={omittedIssues(scopes)} />
-        </aside>
+      <button
+        aria-controls="report-coverage-body"
+        aria-expanded={open}
+        className="report-coverage-toggle"
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span>{summaryLine}</span>
+        <span className="visually-hidden">
+          ，其中 {totals.judgments} 個檢查項目有判定
+        </span>
+        <span aria-hidden="true">{open ? '收合 ▴' : '展開 ▾'}</span>
+      </button>
+      <div hidden={!open} id="report-coverage-body">
+        {loading && (
+          <Notice variant="info" autoReveal={false}>
+            載入收錄內容…
+          </Notice>
+        )}
+        {loadError && (
+          <Notice variant="error">
+            <p>{loadError}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setLoading(true)
+                setLoadError('')
+                setAttempt((value) => value + 1)
+              }}
+            >
+              重新載入
+            </button>
+          </Notice>
+        )}
+        {dropped.length > 0 && (
+          <Notice variant="info" className="report-warning">
+            <p>這些項目原本在報告裡，但已經不能放進報告：</p>
+            <ul>
+              {dropped.map((title) => (
+                <li key={title}>{title}已待重查，已從本報告移除。</li>
+              ))}
+            </ul>
+          </Notice>
+        )}
+        <p>
+          分項、檢查位置、檢查日期依查核紀錄逐筆帶出，不能在這裡修改；每張查驗單可展開看檢查項目與照片，取消勾選就不收進報告，原始查核紀錄不受影響。
+        </p>
+        <OmittedNonconforming issues={issues} />
         <ul>
           {scopes.map((scope) => (
             <ReportItem
+              coverage={mine.get(scope.item.id)}
               expanded={expanded.includes(scope.item.id)}
               key={scope.item.id}
               saved={saved}
@@ -275,33 +340,38 @@ export function ReportCoverage({
             />
           ))}
         </ul>
-      </div>
-      {error && (
-        <Notice variant="error">
-          <p>{error}</p>
-          {reloadable && (
-            <button type="button" onClick={onReload}>
-              載入最新內容
+        {onReselect && (
+          <button type="button" onClick={onReselect}>
+            回到挑選
+          </button>
+        )}
+        {error && (
+          <Notice variant="error">
+            <p>{error}</p>
+            {reloadable && (
+              <button type="button" onClick={onReload}>
+                載入最新內容
+              </button>
+            )}
+          </Notice>
+        )}
+        {standalone && (
+          <div className="report-actions">
+            <button
+              aria-busy={busy}
+              aria-describedby="report-coverage-note"
+              className="btn-primary"
+              disabled={!dirty || busy || totals.items === 0}
+              type="button"
+              onClick={() => void save()}
+            >
+              {busy ? '保存中…' : '儲存收錄內容'}
             </button>
-          )}
-        </Notice>
-      )}
-      <div className="report-actions">
-        <button
-          aria-busy={busy}
-          aria-describedby="report-coverage-note"
-          className="btn-primary"
-          disabled={
-            !dirty || busy || Boolean(blockedReason) || totals.items === 0
-          }
-          type="button"
-          onClick={() => void save()}
-        >
-          {busy ? '保存中…' : '儲存收錄內容'}
-        </button>
-        <span id="report-coverage-note" className="report-help">
-          {note}
-        </span>
+            <span id="report-coverage-note" className="report-help">
+              {note}
+            </span>
+          </div>
+        )}
       </div>
       {standalone && <UnsavedLeaveBox guard={leave} />}
       {photo && (
@@ -312,15 +382,6 @@ export function ReportCoverage({
         />
       )}
     </section>
-  )
-}
-
-function SummaryValue({ label, value }: { label: string; value: number }) {
-  return (
-    <div>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </div>
   )
 }
 
@@ -352,6 +413,7 @@ function ScopeCheckbox({
 }
 
 function ReportItem({
+  coverage,
   expanded,
   scope,
   saved,
@@ -360,6 +422,8 @@ function ReportItem({
   onContentChange,
   onToggle,
 }: {
+  /** 後端給的位置與日期（唯讀）。 */
+  coverage?: api.ReportDetail['coverage'][number]
   expanded: boolean
   scope: ItemScope
   saved: SavedSelection
@@ -380,7 +444,9 @@ function ReportItem({
   const omitted = omittedPoints(scope)
   const changed = scope.points.flatMap(({ point }) => {
     const change = saved.judgmentChanges.get(point.id)
-    return change ? [`項次 ${point.sequence}（${changeText(change)}）`] : []
+    return change
+      ? [`檢查項目 ${point.sequence}（${changeText(change)}）`]
+      : []
   })
   const added = newContentText(scope, saved.newSources)
   return (
@@ -395,12 +461,21 @@ function ReportItem({
         <span>
           <strong>{item.title}</strong>
           <small>
-            {item.task_name}｜{item.zone_name ?? '未設定分區'}
+            {item.task_name}｜
+            {[item.zone_name, coverage?.location_text]
+              .filter(Boolean)
+              .join('、') || '未填位置'}
+            ｜
+            {coverage?.completed_at
+              ? new Date(coverage.completed_at).toLocaleDateString('zh-TW', {
+                  timeZone: 'Asia/Taipei',
+                })
+              : '未填日期'}
           </small>
           {partial && (
             <small aria-live="polite">
               已選 {counts.selected} / {counts.total}{' '}
-              項次內容、判定量測、照片與註記
+              檢查項目內容、判定量測、照片與註記
             </small>
           )}
         </span>
@@ -421,7 +496,7 @@ function ReportItem({
       )}
       {scope.emptied && (
         <p className="report-coverage-point-note" role="status">
-          這個項目沒有勾選任何項次，因此不會放進報告。
+          這個項目沒有勾選任何檢查項目，因此不會放進報告。
         </p>
       )}
       {omitted.length > 0 && (
@@ -441,8 +516,8 @@ function ReportItem({
       )}
       <button aria-expanded={expanded} onClick={onToggle} type="button">
         {expanded
-          ? '收合項次與照片'
-          : `展開項次與照片（${item.points.length} 項次${nonconforming ? `，其中 ${nonconforming} 項不符合` : ''}、${item.photos.length} 張照片${excludedCount ? `，${excludedCount} 張不放進報告` : ''}）`}
+          ? '收合檢查項目與照片'
+          : `展開檢查項目與照片（${item.points.length} 檢查項目${nonconforming ? `，其中 ${nonconforming} 項不符合` : ''}、${item.photos.length} 張照片${excludedCount ? `，${excludedCount} 張不放進報告` : ''}）`}
       </button>
       {expanded && (
         <div className="report-coverage-details">
@@ -491,7 +566,7 @@ function NewMark({ shown }: { shown: boolean }) {
   return shown ? <span className="report-coverage-new">新增</span> : null
 }
 
-/** 一個項次與它的判定、實測值；項次沒收時，判定跟著不收。 */
+/** 一個檢查項目與它的判定、實測值；檢查項目沒收時，判定跟著不收。 */
 function PointChoice({
   entry,
   scope,
@@ -514,7 +589,7 @@ function PointChoice({
       </span>
       <label className="report-coverage-child-choice">
         <ScopeCheckbox
-          aria-label={`收錄${scope.item.title}第 ${point.sequence} 項次`}
+          aria-label={`收錄${scope.item.title}檢查項目 ${point.sequence}`}
           checked={entry.included}
           disabled={!scope.chosen}
           onChange={(event) =>
@@ -528,14 +603,14 @@ function PointChoice({
       {entry.omittedNonconforming && (
         <p className="report-coverage-point-note is-warning" role="note">
           {entry.omittedNonconforming === 'point'
-            ? '已從本報告排除此不符合項次；查核判定仍保留在原紀錄中。'
-            : '這個項次的不符合判定沒有收錄；查核判定仍保留在原紀錄中。'}
+            ? '已從本報告排除此不符合檢查項目；查核判定仍保留在原紀錄中。'
+            : '這個檢查項目的不符合判定沒有收錄；查核判定仍保留在原紀錄中。'}
         </p>
       )}
       {point.result_id && (
         <label className="report-coverage-child-choice">
           <ScopeCheckbox
-            aria-label={`收錄${scope.item.title}第 ${point.sequence} 項次的判定與實測值`}
+            aria-label={`收錄${scope.item.title}檢查項目 ${point.sequence} 的判定與實測值`}
             checked={judgmentWhole(entry)}
             partial={entry.judgmentIncluded && !judgmentWhole(entry)}
             disabled={!entry.included}
@@ -556,7 +631,7 @@ function PointChoice({
         判定：
         {point.judgment ? <StatusBadge status={point.judgment} /> : '未判定'}
         {point.severity
-          ? `｜程度：${STATUS_BADGES[point.severity].label}`
+          ? `｜嚴重度：${STATUS_BADGES[point.severity].label}`
           : ''}
         {change ? `｜上次確認後改變：${changeText(change)}` : ''}
       </span>
@@ -564,7 +639,7 @@ function PointChoice({
   )
 }
 
-/** 一張照片與它的註記；所屬項次都沒收時，照片與註記一起不收。 */
+/** 一張照片與它的註記；所屬檢查項目都沒收時，照片與註記一起不收。 */
 function PhotoChoice({
   entry,
   scope,
@@ -596,7 +671,7 @@ function PhotoChoice({
         {photo.overview
           ? '總覽照片'
           : pointLabels(
-              // 報告只標仍收錄的項次；都沒收時列出原本所屬的項次。
+              // 報告只標仍收錄的檢查項目；都沒收時列出原本所屬的檢查項目。
               entry.pointIds.length ? entry.pointIds : photo.point_ids,
               scope.item.points,
             )}
@@ -608,7 +683,7 @@ function PhotoChoice({
         )}
         {pointsOmitted && (
           <small className="report-coverage-photo-excluded">
-            所屬項次沒有收錄，不會放進報告
+            所屬檢查項目沒有收錄，不會放進報告
           </small>
         )}
         {entry.reportable && (
@@ -660,11 +735,11 @@ function pointLabels(
         left.point.sequence - right.point.sequence || left.index - right.index,
     )
   return linked.length
-    ? `項次 ${linked.map(({ point }) => point.sequence).join('、')}`
-    : '未連結項次'
+    ? `檢查項目 ${linked.map(({ point }) => point.sequence).join('、')}`
+    : '未連結檢查項目'
 }
 
-/** 總覽照片在前，其餘依所屬項次排序；同序維持來源順序。 */
+/** 總覽照片在前，其餘依所屬檢查項目排序；同序維持來源順序。 */
 function orderedPhotos({ item, photos }: ItemScope) {
   const sequenceByPointId = new Map(
     item.points.map((point) => [point.id, point.sequence]),
@@ -700,7 +775,7 @@ function ProtectedThumbnail({ photo }: { photo: api.ReportPreviewPhoto }) {
     <span className="report-coverage-photo-unavailable">照片目前無法讀取</span>
   ) : (
     <img
-      alt={photo.overview ? '查核總覽照片' : '查核項次照片'}
+      alt={photo.overview ? '查核總覽照片' : '查核檢查項目照片'}
       loading="lazy"
       onError={() => setFailed(true)}
       src={withBasePath(photo.thumbnail_url)}

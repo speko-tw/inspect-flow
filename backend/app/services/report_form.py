@@ -24,9 +24,7 @@ def form_defaults(
     # RPT-R02：預設名稱是「首個分項名稱等 N 項查驗報告 日期」（只有一個分項
     # 時省略「等 N 項」）；日期是建立當天（台北），挑選頁預告同一個寫法。
     titles = [item["title"] for item in selected if item.get("title")]
-    today = (
-        utc_now().astimezone(ZoneInfo("Asia/Taipei")).strftime("%Y/%m/%d")
-    )
+    today = utc_now().astimezone(ZoneInfo("Asia/Taipei")).strftime("%Y/%m/%d")
     if not titles:
         scope = project.name
     elif len(titles) == 1:

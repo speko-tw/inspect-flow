@@ -1,4 +1,11 @@
+import { newIdempotencyKey } from '../../../field/uploadQueue/idempotencyKey'
 import { HttpError, request } from '../../../http'
+import {
+  attemptKey,
+  loadAttempt,
+  removeAttempt,
+  saveAttempt,
+} from './attemptStorage'
 
 /** 查驗單類型；與後端 `inspection_type` 一致。 */
 export type SheetType = 'INTAKE' | 'BUILD' | 'TEST'
@@ -176,44 +183,82 @@ export async function createReportBatch(
   }
 }
 
-/** 每一組選取一把冪等鍵；選取、分組方式一變就換新的。 */
-export function createKeyKeeper(
-  makeKey: () => string = () => crypto.randomUUID(),
-) {
-  let fingerprint = ''
-  let key = ''
-  return {
-    /** 同一組（依排序後的 id 與分組方式）永遠拿到同一把。 */
-    keyFor(taskIds: string[], groupBy: string[]): string {
-      const next = `${[...taskIds].sort().join(',')}|${groupBy.join('+')}`
-      if (next !== fingerprint) {
-        fingerprint = next
-        key = makeKey()
-      }
-      return key
-    },
-    /** 成功後清掉，下一次（即使選一樣的單）是新的一件事。 */
-    done() {
-      fingerprint = ''
-      key = ''
-    },
-  }
+/** 一次還沒確認結果的建立：冪等鍵與當次內容。 */
+export interface PendingAttempt {
+  key: string
+  taskIds: string[]
+  groupBy: ('system' | 'type')[]
+  templateVersionId?: string
+  savedAt: number
 }
 
-/** 把整張查驗單展開成報告收錄的內部節點（唯讀，不建立任何東西）。 */
-export function expandSheets(
+function isPending(value: unknown): value is PendingAttempt[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (entry) =>
+        typeof entry?.key === 'string' &&
+        Array.isArray(entry.taskIds) &&
+        entry.taskIds.every((id: unknown) => typeof id === 'string') &&
+        Array.isArray(entry.groupBy) &&
+        typeof entry.savedAt === 'number',
+    )
+  )
+}
+
+type AttemptContent = Pick<PendingAttempt, 'taskIds' | 'groupBy'> & {
+  templateVersionId?: string
+}
+
+function fingerprintOf(content: AttemptContent): string {
+  return (
+    `${[...content.taskIds].sort().join(',')}|` +
+    `${content.groupBy.join('+')}|${content.templateVersionId ?? ''}`
+  )
+}
+
+/**
+ * 建立請求的冪等鍵登記簿：同一件事（同樣的單、分組、樣板）永遠用同一把鍵，
+ * 結果不明的留在瀏覽器（依使用者、專案隔離，一天），重新整理、改選又
+ * 改回來，都回到原本那把，後端回同一份結果，不會多做一份。
+ * 有了確定的結果（成功、被拒）才清掉。
+ */
+export function createAttemptLedger(
+  userId: string,
   projectId: string,
-  taskIds: string[],
-): Promise<{
-  selections: {
-    selection_type: string
-    source_record_id: string
-    selected: boolean
-  }[]
-  warnings: SourceWarning[]
-}> {
-  return request(`/projects/${projectId}/reports:expand`, {
-    method: 'POST',
-    body: JSON.stringify({ task_ids: taskIds }),
-  })
+  makeKey: () => string = newIdempotencyKey,
+) {
+  const storageKey = attemptKey('create', userId, projectId)
+  const read = () => loadAttempt(storageKey, isPending) ?? []
+  const write = (entries: PendingAttempt[]) =>
+    entries.length
+      ? saveAttempt(storageKey, entries)
+      : removeAttempt(storageKey)
+  return {
+    /** 還沒確認結果的建立（新的在後）。 */
+    pending: read,
+    /** 送出前呼叫：同內容拿同一把，沒有就登記一把新的。 */
+    begin(content: AttemptContent): string {
+      const entries = read()
+      const found = entries.find(
+        (entry) => fingerprintOf(entry) === fingerprintOf(content),
+      )
+      if (found) return found.key
+      const key = makeKey()
+      write([...entries, { ...content, key, savedAt: Date.now() }])
+      return key
+    },
+    /** 有確定結果（成功或被拒）後清掉這一件。 */
+    resolve(content: AttemptContent) {
+      write(
+        read().filter(
+          (entry) => fingerprintOf(entry) !== fingerprintOf(content),
+        ),
+      )
+    },
+    /** 使用者決定放棄確認。 */
+    discard(key: string) {
+      write(read().filter((entry) => entry.key !== key))
+    },
+  }
 }

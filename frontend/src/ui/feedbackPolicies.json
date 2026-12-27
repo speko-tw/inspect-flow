@@ -1075,15 +1075,15 @@
   },
   {
     "file": "admin/reports/ReportCoverage.tsx",
-    "signature": "af2ae131",
+    "signature": "8de285ad",
     "reason": "動態選取總數由鍵盤與勾選操作即時公告，保留原生 live region",
-    "excerpt": "<small aria-live=\"polite\"> 已選 {counts.selected} / {counts.total}{' '} 項次內容、判定量測、照片與註記 </small>"
+    "excerpt": "<small aria-live=\"polite\"> 已選 {counts.selected} / {counts.total}{' '} 檢查項目內容、判定量測、照片與註記 </small>"
   },
   {
     "file": "admin/reports/ReportCoverage.tsx",
-    "signature": "75c6bd25",
+    "signature": "b56c964d",
     "reason": "來源有項次但全部取消時，在該項目旁說明空範圍且以原生 status 公告",
-    "excerpt": "<p className=\"report-coverage-point-note\" role=\"status\"> 這個項目沒有勾選任何項次，因此不會放進報告。 </p>"
+    "excerpt": "<p className=\"report-coverage-point-note\" role=\"status\"> 這個項目沒有勾選任何檢查項目，因此不會放進報告。 </p>"
   },
   {
     "file": "admin/reports/ReportCoverage.tsx",

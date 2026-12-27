@@ -100,11 +100,28 @@ export function mixedTypesText(types: SheetType[]): string | null {
   return `你選了${names}${types.length} 種類型，報告會各印各的表頭`
 }
 
-/** 預定標題；實際名稱與編號由後端在建立時決定，這裡只是預告。 */
+/**
+ * 預定標題；規則與後端 `form_defaults` 相同（契約見
+ * `fixtures/report-name-contract.json`，前後端測試共用）：
+ * 一個分項是「名稱查驗報告 日期」，多個是「首個名稱等 N 項查驗報告 日期」。
+ * N 是分項（查驗單上的檢查表）的個數，不是查驗單張數。
+ */
 export function expectedTitle(rows: ReportSheetRow[], today: Date): string {
-  if (rows.length === 0) return ''
+  const titles = rows.flatMap((row) =>
+    row.items?.length
+      ? row.items.map((item) => item.title)
+      : row.checklist_name.split('、'),
+  )
+  if (titles.length === 0) return ''
+  return composeName(titles, today)
+}
+
+/** 名稱規則本身（給契約測試直接驗）。 */
+export function composeName(titles: string[], today: Date): string {
   const day = `${today.getFullYear()}/${String(today.getMonth() + 1).padStart(2, '0')}/${String(today.getDate()).padStart(2, '0')}`
-  return `${rows[0].checklist_name}等 ${rows.length} 項查驗報告 ${day}`
+  const scope =
+    titles.length === 1 ? titles[0] : `${titles[0]}等 ${titles.length} 項`
+  return `${scope}查驗報告 ${day}`
 }
 
 /** 篩選選項：由未篩選的完整清單整理，篩選後選項不會消失。 */

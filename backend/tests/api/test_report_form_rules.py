@@ -41,6 +41,11 @@ def test_workflow_field_key_is_read_by_the_template(env):  # noqa: F811
         "施工中",
         "施工完成",
     ]
+    # 待接（合併 1172-report-print-v2 時要改）：格式 2 內建版面會印業主與
+    # 地點（_BUILTIN_PRINTED 含 company.client、project.location），
+    # 屆時這一欄的說法是「印在報告抬頭」，下面這句會失敗，那是提醒不是
+    # 誤報：把預期改成 startswith("印在")。畫面不寫死這句，見前端
+    # ReportConfirmData.test.tsx「業主、地點欄的『印在哪裡』說明」。
     assert fields["header.company.client"]["where"] == (
         "目前的樣板不會印出這一欄"
     )

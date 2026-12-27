@@ -1,3 +1,4 @@
+import { newIdempotencyKey } from '../../field/uploadQueue/idempotencyKey'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { HttpError } from '../../http'
@@ -325,7 +326,7 @@ function CorrectionEditor({
                   onChange={(event) => {
                     // 先複製 FileList；清空 input 後原生集合也會清空。
                     const added = Array.from(event.target.files ?? []).map(
-                      (file) => ({ file, key: crypto.randomUUID() }),
+                      (file) => ({ file, key: newIdempotencyKey() }),
                     )
                     setUploads((old) => [...old, ...added])
                     event.target.value = ''

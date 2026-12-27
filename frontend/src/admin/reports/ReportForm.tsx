@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 
 import { HttpError } from '../../http'
+import { BottomBar, Button } from '../../components'
 import { Notice } from '../../ui/Notice'
 import {
   useUnsavedNavigationGuard,
@@ -13,10 +14,9 @@ import { GenerationFailureNotice } from './GenerationFailureNotice'
 import { describeReportError } from './errors'
 import { hasSpotCheckItems, SPOT_CHECK_LAYOUT_NOTE } from './format'
 import { describeGenerationError, type GenerationFailure } from './generation'
-import { OmittedNonconforming } from './OmittedNonconforming'
 import { NumberingComposer } from './NumberingComposer'
 import { ReportFieldInput } from './ReportFieldInputs'
-import { ReportCoverage } from './ReportCoverage'
+import { ReportCoverage, type CoverageHandle } from './ReportCoverage'
 import { ReportSteps } from './ReportSteps'
 import {
   changedRoles,
@@ -49,7 +49,6 @@ export default function ReportForm({
   onSelect,
   onSaved,
   onReload,
-  onCoverageSaved,
 }: {
   detail: api.ReportDetail
   projectId: string
@@ -58,8 +57,6 @@ export default function ReportForm({
   onSaved: (detail: api.ReportDetail, generateAfter: boolean) => void
   /** 別的分頁已改過報告時，重新載入最新內容。 */
   onReload: () => void
-  /** 「本報告收錄」存好後，換成最新的報告資料（表單版次已前進）。 */
-  onCoverageSaved: (detail: api.ReportDetail) => void
 }) {
   const [name, setName] = useState(detail.name ?? detail.default_name ?? '')
   const [number, setNumber] = useState(detail.document_number)
@@ -88,6 +85,7 @@ export default function ReportForm({
   const [keepError, setKeepError] = useState('')
   const [busy, setBusy] = useState(false)
   // 「本報告收錄」還有沒存的改動時，先存那邊，才不會被這邊的儲存蓋掉。
+  const coverage = useRef<CoverageHandle | null>(null)
   const [coverageDirty, setCoverageDirty] = useState(false)
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
@@ -109,7 +107,8 @@ export default function ReportForm({
     savedForm !== JSON.stringify([name, fields]) ||
     number !== savedNumber ||
     JSON.stringify(pages) !== JSON.stringify(savedPages) ||
-    changedRoles(savedRoles, roles).length > 0
+    changedRoles(savedRoles, roles).length > 0 ||
+    coverageDirty
   const leave = useUnsavedNavigationGuard(dirty)
   const value = (key: string) => fields[key] ?? detail.defaults[key] ?? ''
   const trailing = Number(number.normalize('NFKC').match(/(\d+)$/)?.[1])
@@ -149,6 +148,20 @@ export default function ReportForm({
       let stage: 'save' | 'generate' = 'save'
       try {
         let currentRevision = revision
+        // 收錄變更跟著這次一起存；存不成就留在畫面，不存表單也不產生。
+        if (coverage.current?.dirty) {
+          const next = await coverage.current.persist(currentRevision)
+          if (next === null) {
+            setError(
+              '收錄內容沒有存成，所以這次沒有' +
+                (generateAfter ? '產生報告' : '存草稿') +
+                '；原因在右邊的「本報告收錄」。',
+            )
+            return
+          }
+          currentRevision = next
+          setRevision(next)
+        }
         if (number !== savedNumber) {
           const result = await api.saveDocumentNumber(
             projectId,
@@ -268,15 +281,15 @@ export default function ReportForm({
           {SPOT_CHECK_LAYOUT_NOTE}
         </Notice>
       )}
-      <div className="report-confirm-layout">
-        <form
-          className="report-form"
-          onKeyDown={blockImeEnter}
-          onSubmit={(event) => {
-            event.preventDefault()
-            void save(true)
-          }}
-        >
+      <form
+        className="report-form"
+        onKeyDown={blockImeEnter}
+        onSubmit={(event) => {
+          event.preventDefault()
+          void save(true)
+        }}
+      >
+        <div className="report-form-main">
           <fieldset className="report-panel" disabled={busy}>
             <legend>文件編號與名稱</legend>
             <label>
@@ -438,102 +451,69 @@ export default function ReportForm({
               </div>
             ))}
           </fieldset>
-          <section className="report-panel" aria-label="本報告涵蓋">
-            <h3>本報告涵蓋</h3>
-            <p>分項、檢查位置、檢查日期依查核紀錄逐筆帶出，不能在這裡修改。</p>
-            <ul>
-              {detail.coverage.map((item) => (
-                <li key={item.id}>
-                  <strong>{item.title}</strong>：{item.task_name}；
-                  {[item.zone_name, item.location_text]
-                    .filter(Boolean)
-                    .join('、') || '未填位置'}
-                  ；
-                  {item.completed_at
-                    ? new Date(item.completed_at).toLocaleDateString('zh-TW', {
-                        timeZone: 'Asia/Taipei',
-                      })
-                    : '未填日期'}
-                </li>
-              ))}
-            </ul>
-            <OmittedNonconforming issues={detail.selection_issues} />
-            <p>查核結果、實測值、照片不能在報告上改。要修正請回到查核資料。</p>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void save(false, true)}
-            >
-              回到挑選
-            </button>
-          </section>
-          <div className="report-form-footer">
-            {busy && (
-              <Notice variant="info">
-                正在處理報告，完成時間依內容而定。請保留此頁；
-                若連線中斷，可從報告列表查看結果，未完成時再重試。
-              </Notice>
-            )}
-            {failure && (
-              <>
-                <Notice variant="info">
-                  表單內容已存好，只是沒有產生預覽。
-                </Notice>
-                <GenerationFailureNotice
-                  failure={failure}
-                  onReselect={() => void save(false, true)}
-                />
-              </>
-            )}
-            {error && (
-              <Notice variant="error">
-                <p>{error}</p>
-                {conflict && (
-                  <button type="button" onClick={onReload}>
-                    載入最新內容
-                  </button>
-                )}
-              </Notice>
-            )}
-            <div className="report-actions">
-              <button
-                className="btn-primary"
-                type="submit"
-                disabled={busy || coverageDirty}
-                aria-busy={busy}
-                aria-describedby={
-                  coverageDirty ? 'report-coverage-note' : undefined
-                }
-              >
-                {busy ? '處理中…' : '產生報告'}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                aria-busy={busy}
-                onClick={() => void save(false)}
-              >
-                儲存草稿
-              </button>
-              <button type="button" disabled={busy} onClick={onBack}>
-                取消
-              </button>
-            </div>
-          </div>
-        </form>
+        </div>
         <ReportCoverage
           projectId={projectId}
           detail={detail}
-          blockedReason={
-            dirty
-              ? '表單有還沒存的修改，請先按「儲存草稿」再調整收錄內容。'
-              : undefined
-          }
+          handleRef={coverage}
           onDirtyChange={setCoverageDirty}
           onReload={onReload}
-          onSaved={onCoverageSaved}
+          onReselect={() => void save(false, true)}
         />
-      </div>
+        <div className="report-form-footer">
+          {busy && (
+            <Notice variant="info">
+              正在處理報告，完成時間依內容而定。請保留此頁；
+              若連線中斷，可從報告列表查看結果，未完成時再重試。
+            </Notice>
+          )}
+          {failure && (
+            <>
+              <Notice variant="info">
+                表單內容已存好，只是沒有產生預覽。
+              </Notice>
+              <GenerationFailureNotice
+                failure={failure}
+                onReselect={() => void save(false, true)}
+              />
+            </>
+          )}
+          {error && (
+            <Notice variant="error">
+              <p>{error}</p>
+              {conflict && (
+                <button type="button" onClick={onReload}>
+                  載入最新內容
+                </button>
+              )}
+            </Notice>
+          )}
+          <Button
+            variant="text"
+            disabled={busy}
+            onClick={onBack}
+            type="button"
+          >
+            取消
+          </Button>
+          <BottomBar
+            aria-label="確認資料"
+            aria-busy={busy || undefined}
+            desktopSticky
+          >
+            <Button
+              disabled={busy}
+              onClick={() => void save(false)}
+              type="button"
+            >
+              儲存草稿
+            </Button>
+            <Button disabled={busy} type="submit" variant="primary">
+              {busy ? '處理中…' : '產生報告'}
+            </Button>
+          </BottomBar>
+        </div>
+      </form>
       <UnsavedLeaveBox guard={leave} />
     </section>
   )

@@ -99,7 +99,6 @@ function show(value: api.ReportDetail = detail(), state: unknown = undefined) {
                 onSelect={onSelect}
                 onSaved={onSaved}
                 onReload={vi.fn()}
-                onCoverageSaved={vi.fn()}
               />
             ),
           },
@@ -135,6 +134,33 @@ describe('確認資料（步驟 ②，RPT-AC55、AC45）', () => {
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     expect(onBack).toHaveBeenCalled()
   })
+
+  it.each(['目前的樣板不會印出這一欄', '印在報告抬頭'])(
+    '業主、地點欄的「印在哪裡」說明照後端給的字顯示，不寫死：%s',
+    (where) => {
+      // 後端依目前樣板能不能印出這一欄決定說法（格式 2 內建版面會印業主
+      // 與地點，說法是「印在報告抬頭」）；畫面只負責原樣顯示。
+      show(
+        detail({
+          editable_fields: [
+            {
+              key: 'header.company.client',
+              label: '業主',
+              where,
+              help: '',
+            },
+            {
+              key: 'header.project.location',
+              label: '地點',
+              where,
+              help: '',
+            },
+          ],
+        }),
+      )
+      expect(screen.getAllByText(where)).toHaveLength(2)
+    },
+  )
 
   it('「← 返回上一步」沒改動時直接回選單，保留選取', () => {
     show()

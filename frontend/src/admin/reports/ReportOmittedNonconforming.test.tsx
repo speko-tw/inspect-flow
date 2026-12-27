@@ -5,12 +5,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from './api'
 import ReportWorkspace from './ReportWorkspace'
 
+// 建立流程用目前使用者隔離「結果不明」的暫存；測試不經過 RequireAuth。
+vi.mock('../../auth/useCurrentUser', () => {
+  const value = { user: { id: 'user-1' }, clear: () => undefined }
+  return { useCurrentUser: () => value }
+})
+
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   listReports: vi.fn(),
   reportHistory: vi.fn(),
   getReport: vi.fn(),
   saveReportSelections: vi.fn(),
+  getReportCoverage: vi.fn(async () => []),
 }))
 
 /** 前後端共用的報告資料；只放這個檔案需要的欄位。 */
@@ -87,7 +94,7 @@ describe('沒有收錄的不符合一直看得到（填表單、詳情與核發�
       },
     ]
     const form = open('report=r1&mode=form')
-    const cover = await screen.findByLabelText('本報告涵蓋')
+    const cover = await screen.findByLabelText('本報告收錄')
     expect(cover).toHaveTextContent(/另有 1\s*個不符合沒有收錄/)
     expect(cover).toHaveTextContent('項次 1')
     form.unmount()

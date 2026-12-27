@@ -1,3 +1,4 @@
+import { internalPathOrNull } from '../../../auth/safeRedirect'
 import { HttpError, httpErrorMessage } from '../../../http'
 
 /** 從查驗單清單或概況帶入時，網址最多帶幾張。 */
@@ -11,11 +12,9 @@ export function parsePreset(value: string | null): string[] {
     .slice(0, MAX_PRESET)
 }
 
-/** `return` 只接受站內路徑，其他一律忽略（避免被帶去別的網站）。 */
+/** `return` 只接受站內絕對路徑（控制字元、反斜線、`//` 一律擋下）。 */
 export function safeReturn(value: string | null): string | null {
-  if (!value || !value.startsWith('/') || value.startsWith('//')) return null
-  if (value.includes('\\')) return null
-  return value
+  return internalPathOrNull(value)
 }
 
 /** 建立失敗的白話說明；不認得的錯誤退回通用文案。 */

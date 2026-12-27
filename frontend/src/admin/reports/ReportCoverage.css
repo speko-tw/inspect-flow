@@ -286,3 +286,45 @@
   display: block;
   color: var(--color-text-secondary);
 }
+
+/* 一行摘要兼收合鈕：窄螢幕預設收合，只看這一行。 */
+.report-coverage-toggle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 44px;
+  text-align: start;
+}
+.report-coverage > div[hidden] {
+  display: none;
+}
+.report-coverage > div {
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* 嵌在確認資料表單裡時，表單的通用規則（label 排成格線、input 滿版）
+   不能蓋掉這裡的勾選列：用較高的選擇器優先。 */
+.report-form .report-coverage .report-coverage-item-main,
+.report-form .report-coverage .report-coverage-child-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 500;
+}
+.report-form .report-coverage .report-coverage-child-choice {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+.report-form .report-coverage input[type='checkbox'] {
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+  min-height: 0;
+  flex: 0 0 auto;
+}
+.report-form .report-coverage li {
+  color: inherit;
+}

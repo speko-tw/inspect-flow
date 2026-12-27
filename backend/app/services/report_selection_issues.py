@@ -126,7 +126,7 @@ def find_selection_issues(
                     str(item["title"]),
                     missing,
                     True,
-                    f"{name(str(item['id']))}有 {missing} 個項次"
+                    f"{name(str(item['id']))}有 {missing} 個檢查項目"
                     "沒有有效的查核結果。",
                 )
             )
@@ -202,7 +202,7 @@ def _new_content(
                     content,
                     True,
                     f"{name(str(item['id']))}有 {content} 筆"
-                    "新增的項次、結果或實測值，還沒有收錄。",
+                    "新增的檢查項目、結果或實測值，還沒有收錄。",
                 )
             )
         if photos:
@@ -234,7 +234,7 @@ def _judgment_notes(
     for item in tracked_items:
         item_id, title = str(item["id"]), str(item["title"])
         changes = [
-            f"項次 {change.sequence} 由「{_JUDGMENTS[change.before]}」"
+            f"檢查項目 {change.sequence} 由「{_JUDGMENTS[change.before]}」"
             f"改為「{_JUDGMENTS[change.after]}」"
             for change in review.judgment_changes
             if change.item_id == item_id
@@ -252,7 +252,7 @@ def _judgment_notes(
                 )
             )
         omitted = [
-            f"項次 {point['sequence']}"
+            f"檢查項目 {point['sequence']}"
             + (" 的判定" if point["selected"] else "")
             for point in item["points"]
             if point["result"] is not None
@@ -289,7 +289,7 @@ def photo_labels(
             kind = (
                 "總覽照片"
                 if photo["is_overview"]
-                else f"項次 {'、'.join(str(n) for n in numbers)} 的照片"
+                else f"檢查項目 {'、'.join(str(n) for n in numbers)} 的照片"
                 if numbers
                 else "照片"
             )

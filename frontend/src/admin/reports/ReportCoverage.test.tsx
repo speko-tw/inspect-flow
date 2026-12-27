@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -6,11 +7,11 @@ import {
   within,
 } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { HttpError } from '../../http'
 import * as api from './api'
-import { ReportCoverage } from './ReportCoverage'
+import { ReportCoverage, type CoverageHandle } from './ReportCoverage'
 import { buildSelections } from './selectionModel'
 
 vi.mock('./api', async (original) => ({
@@ -20,7 +21,7 @@ vi.mock('./api', async (original) => ({
   saveReportSelections: vi.fn(),
 }))
 
-/** 三個項次：1 不符合、2 與 3 符合；照片一張共用、兩張各屬一個項次。 */
+/** 三個檢查項目：1 不符合、2 與 3 符合；照片一張共用、兩張各屬一個檢查項目。 */
 const pump: api.ReportPreviewItem = {
   id: 'pump',
   task_id: 'task-1',
@@ -34,7 +35,7 @@ const pump: api.ReportPreviewItem = {
   points: ([1, 2, 3] as const).map((sequence) => ({
     id: `p${sequence}`,
     sequence,
-    title: `DEMO 項次 ${sequence}`,
+    title: `DEMO 檢查項目 ${sequence}`,
     instruction: 'DEMO 說明',
     result_id: `r${sequence}`,
     measurement_ids: [`m${sequence}`],
@@ -44,7 +45,7 @@ const pump: api.ReportPreviewItem = {
   photos: [
     photo('all', [], '總覽註記'),
     photo('shared', ['p1', 'p2'], '共用註記'),
-    photo('own1', ['p1'], '項次 1 註記'),
+    photo('own1', ['p1'], '檢查項目 1 註記'),
     photo('own3', ['p3'], null),
   ],
 }
@@ -60,12 +61,12 @@ function photo(id: string, point_ids: string[], caption: string | null) {
   }
 }
 
-/** 來源本來沒有項次，只有一張總覽照片。 */
+/** 來源本來沒有檢查項目，只有一張總覽照片。 */
 const bare: api.ReportPreviewItem = {
   ...pump,
   id: 'bare',
   task_id: 'task-2',
-  title: '沒有項次的項目',
+  title: '沒有檢查項目的項目',
   points: [],
   photos: [photo('bare-all', [], '單張註記')],
 }
@@ -101,7 +102,7 @@ function detail(): api.ReportDetail {
   } as unknown as api.ReportDetail
 }
 
-function open(blockedReason?: string, standalone = false) {
+function open(standalone = true) {
   return render(
     <RouterProvider
       router={createMemoryRouter([
@@ -111,7 +112,6 @@ function open(blockedReason?: string, standalone = false) {
             <ReportCoverage
               projectId="p1"
               detail={detail()}
-              blockedReason={blockedReason}
               standalone={standalone}
               onSaved={saved}
               onReload={reloaded}
@@ -130,14 +130,15 @@ const mainBox = (title: string) =>
 const box = (name: string | RegExp) => screen.getByRole('checkbox', { name })
 const expand = (title: string) =>
   fireEvent.click(
-    within(itemOf(title)).getByRole('button', { name: /展開項次與照片/ }),
+    within(itemOf(title)).getByRole('button', { name: /展開檢查項目與照片/ }),
   )
-const summary = () =>
-  screen
-    .getByLabelText('目前選取摘要')
-    .querySelector('dl')!
-    .textContent.replace(/[^\d]+/g, ' ')
-    .trim()
+/** 一行摘要「收錄 N 張、M 個項目、K 張照片」＋有判定的個數，排成 N M 判定 K。 */
+const summary = () => {
+  const text = document.querySelector('.report-coverage-toggle')!.textContent!
+  const match =
+    /收錄 (\d+) 張、(\d+) 個項目、(\d+) 張照片.*其中 (\d+) 個/.exec(text)!
+  return `${match[1]} ${match[2]} ${match[4]} ${match[3]}`
+}
 const saveButton = () => screen.getByRole('button', { name: '儲存收錄內容' })
 
 /** 這份報告原本全收泵浦試壓。 */
@@ -181,7 +182,7 @@ beforeEach(() => {
 describe('只列這份報告已收的查驗單', () => {
   it('沒收進這份報告的查驗單不出現；整張單的加減走「調整收錄的查驗單」', async () => {
     await reopenPump()
-    expect(screen.queryByText('沒有項次的項目')).toBeNull()
+    expect(screen.queryByText('沒有檢查項目的項目')).toBeNull()
     expect(screen.getByText('本報告收錄')).toBeVisible()
   })
 
@@ -198,47 +199,47 @@ describe('只列這份報告已收的查驗單', () => {
 })
 
 describe('上層取消再勾回，下層恢復原本的選擇', () => {
-  it('取消不符合項次再勾回，判定、照片與註記都回來；沒改動就不能儲存', async () => {
+  it('取消不符合檢查項目再勾回，判定、照片與註記都回來；沒改動就不能儲存', async () => {
     await reopenPump()
     expand('泵浦試壓')
     expect(summary()).toBe('1 3 3 4')
-    fireEvent.click(box(/第 1 項次$/))
+    fireEvent.click(box(/檢查項目 1$/))
     expect(summary()).toBe('1 2 2 3')
     expect(saveButton()).toBeEnabled()
-    fireEvent.click(box(/第 1 項次$/))
-    expect(box(/第 1 項次的判定與實測值/)).toBeChecked()
+    fireEvent.click(box(/檢查項目 1$/))
+    expect(box(/檢查項目 1 的判定與實測值/)).toBeChecked()
     expect(summary()).toBe('1 3 3 4')
     expect(saveButton()).toBeDisabled()
   })
 
-  it('取消項次後儲存、重開，再勾回仍恢復判定、照片與註記', async () => {
+  it('取消檢查項目後儲存、重開，再勾回仍恢復判定、照片與註記', async () => {
     const view = await reopenPump()
     expand('泵浦試壓')
-    fireEvent.click(box(/第 1 項次$/))
+    fireEvent.click(box(/檢查項目 1$/))
     await save()
     view.unmount()
     open()
     await screen.findByText('泵浦試壓', { selector: 'strong' })
     expand('泵浦試壓')
-    expect(box(/第 1 項次$/)).not.toBeChecked()
+    expect(box(/檢查項目 1$/)).not.toBeChecked()
     expect(summary()).toBe('1 2 2 3')
-    fireEvent.click(box(/第 1 項次$/))
+    fireEvent.click(box(/檢查項目 1$/))
     expect(summary()).toBe('1 3 3 4')
   })
 
-  it('下層本來就個別取消的，勾回項次後仍是取消，重開也一樣', async () => {
+  it('下層本來就個別取消的，勾回檢查項目後仍是取消，重開也一樣', async () => {
     const view = await reopenPump()
     expand('泵浦試壓')
-    fireEvent.click(box(/第 1 項次的判定與實測值/))
+    fireEvent.click(box(/檢查項目 1 的判定與實測值/))
     fireEvent.click(box(/第 3 張照片註記/))
-    fireEvent.click(box(/第 1 項次$/))
+    fireEvent.click(box(/檢查項目 1$/))
     await save()
     view.unmount()
     open()
     await screen.findByText('泵浦試壓', { selector: 'strong' })
     expand('泵浦試壓')
-    fireEvent.click(box(/第 1 項次$/))
-    expect(box(/第 1 項次的判定與實測值/)).not.toBeChecked()
+    fireEvent.click(box(/檢查項目 1$/))
+    expect(box(/檢查項目 1 的判定與實測值/)).not.toBeChecked()
     expect(box(/第 3 張照片$/)).toBeChecked()
     expect(box(/第 3 張照片註記/)).not.toBeChecked()
     const sent = await save()
@@ -271,14 +272,14 @@ describe('上層取消再勾回，下層恢復原本的選擇', () => {
     expect(box(/第 1 張照片$/)).not.toBeChecked()
   })
 
-  it('項次全部取消後按項目，恢復項次而不是按了沒反應', async () => {
+  it('檢查項目全部取消後按項目，恢復檢查項目而不是按了沒反應', async () => {
     await reopenPump()
     expand('泵浦試壓')
-    fireEvent.click(box(/第 2 項次的判定與實測值/))
+    fireEvent.click(box(/檢查項目 2 的判定與實測值/))
     for (const sequence of [1, 2, 3])
-      fireEvent.click(box(new RegExp(`第 ${sequence} 項次$`)))
+      fireEvent.click(box(new RegExp(`檢查項目 ${sequence}$`)))
     expect(mainBox('泵浦試壓')).not.toBeChecked()
-    expect(screen.getByText(/沒有勾選任何項次/)).toBeVisible()
+    expect(screen.getByText(/沒有勾選任何檢查項目/)).toBeVisible()
     fireEvent.click(mainBox('泵浦試壓'))
     expect(mainBox('泵浦試壓')).toBeChecked()
     expect(summary()).toBe('1 3 2 4')
@@ -286,32 +287,32 @@ describe('上層取消再勾回，下層恢復原本的選擇', () => {
 })
 
 describe('沒有收錄的不符合一直看得到', () => {
-  const omitted = /1 個不符合沒有收錄：項次 1/
+  const omitted = /1 個不符合沒有收錄：檢查項目 1/
 
-  it('收合的列、展開的項次與摘要都提醒，勾回後消失', async () => {
+  it('收合的列、展開的檢查項目與摘要都提醒，勾回後消失', async () => {
     await reopenPump()
     expand('泵浦試壓')
-    fireEvent.click(box(/第 1 項次$/))
-    expect(screen.getByText(/已從本報告排除此不符合項次/)).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: /收合項次與照片/ }))
+    fireEvent.click(box(/檢查項目 1$/))
+    expect(screen.getByText(/已從本報告排除此不符合檢查項目/)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: /收合檢查項目與照片/ }))
     expect(within(itemOf('泵浦試壓')).getByText(omitted)).toBeVisible()
-    const aside = screen.getByLabelText('目前選取摘要')
+    const aside = screen.getByLabelText('本報告收錄')
     expect(aside).toHaveTextContent(/另有 1\s*個不符合沒有收錄/)
     expect(aside).toHaveTextContent('泵浦試壓')
     expand('泵浦試壓')
-    fireEvent.click(box(/第 1 項次$/))
+    fireEvent.click(box(/檢查項目 1$/))
     expect(screen.queryByText(omitted)).toBeNull()
-    expect(aside).not.toHaveTextContent('不符合')
+    expect(aside).not.toHaveTextContent(/不符合沒有收錄/)
   })
 
-  it('項次逐一取消到不剩，儲存重開後仍看得到，也勾得回來', async () => {
+  it('檢查項目逐一取消到不剩，儲存重開後仍看得到，也勾得回來', async () => {
     // 另一張單還收著，這份報告才不會變成空的；空報告不能存。
     stored = [...buildSelections([pump]), ...buildSelections([bare])]
     const view = open()
     await screen.findByText('泵浦試壓', { selector: 'strong' })
     expand('泵浦試壓')
     for (const sequence of [1, 2, 3])
-      fireEvent.click(box(new RegExp(`泵浦試壓第 ${sequence} 項次$`)))
+      fireEvent.click(box(new RegExp(`泵浦試壓檢查項目 ${sequence}$`)))
     const sent = await save()
     expect(sent.get('inspection_item:pump')).toBe(false)
     view.unmount()
@@ -319,9 +320,9 @@ describe('沒有收錄的不符合一直看得到', () => {
     await screen.findByText('泵浦試壓', { selector: 'strong' })
     expect(mainBox('泵浦試壓')).not.toBeChecked()
     expect(within(itemOf('泵浦試壓')).getByText(omitted)).toBeVisible()
-    expect(screen.getByText(/沒有勾選任何項次/)).toBeVisible()
+    expect(screen.getByText(/沒有勾選任何檢查項目/)).toBeVisible()
     expand('泵浦試壓')
-    fireEvent.click(box(/泵浦試壓第 1 項次$/))
+    fireEvent.click(box(/泵浦試壓檢查項目 1$/))
     expect(summary()).toBe('2 1 1 4')
     expect(screen.queryByText(omitted)).toBeNull()
   })
@@ -331,22 +332,22 @@ describe('沒有收錄的不符合一直看得到', () => {
     open()
     await screen.findByText('泵浦試壓', { selector: 'strong' })
     const label = (title: string) =>
-      within(itemOf(title)).getByRole('button', { name: /展開項次與照片/ })
+      within(itemOf(title)).getByRole('button', { name: /展開檢查項目與照片/ })
     expect(label('泵浦試壓')).toHaveTextContent(
-      '展開項次與照片（3 項次，其中 1 項不符合、4 張照片）',
+      '展開檢查項目與照片（3 檢查項目，其中 1 項不符合、4 張照片）',
     )
-    expect(label('沒有項次的項目')).toHaveTextContent(
-      '展開項次與照片（0 項次、1 張照片）',
+    expect(label('沒有檢查項目的項目')).toHaveTextContent(
+      '展開檢查項目與照片（0 檢查項目、1 張照片）',
     )
   })
 
   it('只取消判定也提醒，並說是判定沒有收錄', async () => {
     await reopenPump()
     expand('泵浦試壓')
-    fireEvent.click(box(/第 1 項次的判定與實測值/))
+    fireEvent.click(box(/檢查項目 1 的判定與實測值/))
     expect(
       within(itemOf('泵浦試壓')).getByText(
-        /1 個不符合沒有收錄：項次 1 的判定/,
+        /1 個不符合沒有收錄：檢查項目 1 的判定/,
       ),
     ).toBeVisible()
   })
@@ -386,23 +387,23 @@ describe('重新查核後重開', () => {
     open()
     await screen.findByText('泵浦試壓', { selector: 'strong' })
     const line = itemOf('泵浦試壓')
-    expect(line).toHaveTextContent('項次 1（符合 → 不符合）')
-    expect(line).toHaveTextContent('上次確認後新增：項次 3、1 張照片')
-    expect(line).toHaveTextContent('1 個不符合沒有收錄：項次 1')
+    expect(line).toHaveTextContent('檢查項目 1（符合 → 不符合）')
+    expect(line).toHaveTextContent('上次確認後新增：檢查項目 3、1 張照片')
+    expect(line).toHaveTextContent('1 個不符合沒有收錄：檢查項目 1')
     expand('泵浦試壓')
-    expect(box(/第 1 項次$/)).not.toBeChecked()
-    expect(box(/第 2 項次的判定與實測值/)).not.toBeChecked()
-    expect(box(/第 3 項次$/)).toBeChecked()
-    expect(box(/第 3 項次$/).closest('label')).toHaveTextContent('新增')
-    expect(box(/第 2 項次$/).closest('label')).not.toHaveTextContent('新增')
-    // 照片依序：總覽（新增）、共用（刻意不收）、項次 1、項次 3。
+    expect(box(/檢查項目 1$/)).not.toBeChecked()
+    expect(box(/檢查項目 2 的判定與實測值/)).not.toBeChecked()
+    expect(box(/檢查項目 3$/)).toBeChecked()
+    expect(box(/檢查項目 3$/).closest('label')).toHaveTextContent('新增')
+    expect(box(/檢查項目 2$/).closest('label')).not.toHaveTextContent('新增')
+    // 照片依序：總覽（新增）、共用（刻意不收）、檢查項目 1、檢查項目 3。
     expect(box(/第 1 張照片$/)).toBeChecked()
     expect(box(/第 2 張照片$/)).not.toBeChecked()
     expect(box(/第 2 張照片$/)).toBeEnabled()
   })
 })
 
-describe('項目取消後與沒有項次的項目', () => {
+describe('項目取消後與沒有檢查項目的項目', () => {
   it('項目取消後不能由下層操作，也不會被收進報告', async () => {
     await reopenPump()
     fireEvent.click(mainBox('泵浦試壓'))
@@ -410,7 +411,7 @@ describe('項目取消後與沒有項次的項目', () => {
     const picture = box(/泵浦試壓第 1 張照片$/)
     expect(picture).not.toBeChecked()
     expect(picture).toBeDisabled()
-    expect(box(/泵浦試壓第 1 項次$/)).toBeDisabled()
+    expect(box(/泵浦試壓檢查項目 1$/)).toBeDisabled()
     expect(screen.getByText(/先勾選這個項目/)).toBeVisible()
     fireEvent.click(picture)
     expect(summary()).toBe('0 0 0 0')
@@ -418,14 +419,14 @@ describe('項目取消後與沒有項次的項目', () => {
     expect(screen.getByText('至少要收錄一張查驗單。')).toBeVisible()
   })
 
-  it('沒有項次的項目取消照片後仍收錄，照片可以勾回', async () => {
+  it('沒有檢查項目的項目取消照片後仍收錄，照片可以勾回', async () => {
     stored = buildSelections([bare])
     open()
-    await screen.findByText('沒有項次的項目', { selector: 'strong' })
-    expand('沒有項次的項目')
-    const picture = box(/沒有項次的項目第 1 張照片$/)
+    await screen.findByText('沒有檢查項目的項目', { selector: 'strong' })
+    expand('沒有檢查項目的項目')
+    const picture = box(/沒有檢查項目的項目第 1 張照片$/)
     fireEvent.click(picture)
-    expect(mainBox('沒有項次的項目')).toBeChecked()
+    expect(mainBox('沒有檢查項目的項目')).toBeChecked()
     expect(summary()).toBe('1 0 0 0')
     fireEvent.click(picture)
     expect(summary()).toBe('1 0 0 1')
@@ -437,27 +438,27 @@ it('沒有文字的照片也送註記的選擇，之後補上的註記才不會�
   expand('泵浦試壓')
   fireEvent.click(box(/第 3 張照片$/))
   fireEvent.click(box(/第 3 張照片$/))
-  fireEvent.click(box(/第 1 項次$/))
-  fireEvent.click(box(/第 1 項次$/))
+  fireEvent.click(box(/檢查項目 1$/))
+  fireEvent.click(box(/檢查項目 1$/))
   fireEvent.click(box(/第 1 張照片$/))
   const sent = await save()
   expect(pump.photos[3].caption).toBeNull()
   expect(sent.get('evidence_caption:own3')).toBe(true)
 })
 
-it('照片因所屬項次取消而不收：說明原因並列出原本的項次', async () => {
+it('照片因所屬檢查項目取消而不收：說明原因並列出原本的檢查項目', async () => {
   await reopenPump()
   expand('泵浦試壓')
-  fireEvent.click(box(/第 1 項次$/))
+  fireEvent.click(box(/檢查項目 1$/))
   const own = box(/第 3 張照片$/).closest('figure')!
-  expect(own).toHaveTextContent('項次 1')
-  expect(own).toHaveTextContent('所屬項次沒有收錄')
-  expect(own).not.toHaveTextContent('未連結項次')
+  expect(own).toHaveTextContent('檢查項目 1')
+  expect(own).toHaveTextContent('所屬檢查項目沒有收錄')
+  expect(own).not.toHaveTextContent('未連結檢查項目')
   expect(box(/第 3 張照片$/)).not.toBeChecked()
-  // 共用照片仍收錄，只標還有收錄的項次。
+  // 共用照片仍收錄，只標還有收錄的檢查項目。
   const shared = box(/第 2 張照片$/).closest('figure')!
-  expect(shared).toHaveTextContent('項次 2')
-  expect(shared).not.toHaveTextContent('項次 1')
+  expect(shared).toHaveTextContent('檢查項目 2')
+  expect(shared).not.toHaveTextContent('檢查項目 1')
   expect(box(/第 2 張照片$/)).toBeChecked()
 })
 
@@ -480,16 +481,6 @@ describe('儲存', () => {
     // 帶表單版次，別人先改過就會被後端擋下。
     expect(vi.mocked(api.saveReportSelections).mock.calls[0][3]).toBe(2)
     await waitFor(() => expect(saved).toHaveBeenCalled())
-  })
-
-  it('表單還有沒存的修改時不能儲存，說明先存草稿', async () => {
-    stored = buildSelections([pump])
-    open('表單有還沒存的修改，請先按「儲存草稿」再調整收錄內容。')
-    await screen.findByText('泵浦試壓', { selector: 'strong' })
-    expand('泵浦試壓')
-    fireEvent.click(box(/第 1 張照片$/))
-    expect(saveButton()).toBeDisabled()
-    expect(saveButton()).toHaveAccessibleDescription(/請先按「儲存草稿」/)
   })
 
   it('別處改過（衝突）：說明並提供載入最新內容', async () => {
@@ -517,7 +508,7 @@ describe('儲存', () => {
 
   it('獨立一頁有未存的改動時，離開前會問', async () => {
     stored = buildSelections([pump])
-    const view = open(undefined, true)
+    const view = open(true)
     await screen.findByText('泵浦試壓', { selector: 'strong' })
     expand('泵浦試壓')
     fireEvent.click(box(/第 1 張照片$/))
@@ -536,7 +527,7 @@ describe('照片排序、縮圖與原比例', () => {
     points: [1, 2, 3].map((sequence) => ({
       id: `point-${sequence}`,
       sequence,
-      title: `項次 ${sequence}`,
+      title: `檢查項目 ${sequence}`,
       instruction: '確認內容',
       result_id: null,
       measurement_ids: [],
@@ -561,7 +552,7 @@ describe('照片排序、縮圖與原比例', () => {
     })),
   })
 
-  it('總覽照片在前，其餘依所屬項次排序，同序維持來源順序；未連結的另外標示', async () => {
+  it('總覽照片在前，其餘依所屬檢查項目排序，同序維持來源順序；未連結的另外標示', async () => {
     sources = [sheet()]
     stored = buildSelections([sheet()])
     open()
@@ -581,8 +572,8 @@ describe('照片排序、縮圖與原比例', () => {
       '/protected/unknown-link?max_edge=320',
       '/protected/unlinked?max_edge=320',
     ])
-    expect(within(area).getByText('項次 1、3')).toBeVisible()
-    expect(within(area).getAllByText('未連結項次')).toHaveLength(2)
+    expect(within(area).getByText('檢查項目 1、3')).toBeVisible()
+    expect(within(area).getAllByText('未連結檢查項目')).toHaveLength(2)
   })
 
   it('看原比例打開受保護的原圖，關閉後焦點回到按鈕', async () => {
@@ -624,5 +615,114 @@ describe('照片排序、縮圖與原比例', () => {
     } finally {
       meta.remove()
     }
+  })
+})
+
+describe('嵌在確認資料：跟著表單一起存', () => {
+  const handle = { current: null as CoverageHandle | null }
+  function embedded() {
+    handle.current = null
+    return render(
+      <RouterProvider
+        router={createMemoryRouter([
+          {
+            path: '/',
+            element: (
+              <ReportCoverage
+                projectId="p1"
+                detail={detail()}
+                handleRef={handle}
+                onReload={reloaded}
+                onReselect={reselected}
+              />
+            ),
+          },
+        ])}
+      />,
+    )
+  }
+  const reselected = vi.fn()
+
+  it('沒有自己的儲存鈕；有「回到挑選」', async () => {
+    stored = buildSelections([pump])
+    embedded()
+    await screen.findByText('泵浦試壓', { selector: 'strong' })
+    expect(screen.queryByRole('button', { name: '儲存收錄內容' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '回到挑選' }))
+    expect(reselected).toHaveBeenCalled()
+  })
+
+  it('改了之後 dirty，persist 以表單版次存並回傳新版次', async () => {
+    stored = buildSelections([pump])
+    embedded()
+    await screen.findByText('泵浦試壓', { selector: 'strong' })
+    expect(handle.current?.dirty).toBe(false)
+    // 沒改動：原樣回傳版次，不打後端。
+    expect(await handle.current!.persist(5)).toBe(5)
+    expect(api.saveReportSelections).not.toHaveBeenCalled()
+    expand('泵浦試壓')
+    fireEvent.click(box(/檢查項目 1$/))
+    await waitFor(() => expect(handle.current?.dirty).toBe(true))
+    expect(await handle.current!.persist(5)).toBe(3)
+    expect(vi.mocked(api.saveReportSelections).mock.calls[0][3]).toBe(5)
+    await waitFor(() => expect(handle.current?.dirty).toBe(false))
+  })
+
+  it('存不成：回傳 null，原因與「載入最新內容」留在收錄欄', async () => {
+    vi.mocked(api.saveReportSelections).mockRejectedValue(
+      new HttpError(409, 'report.selection_conflict'),
+    )
+    stored = buildSelections([pump])
+    embedded()
+    await screen.findByText('泵浦試壓', { selector: 'strong' })
+    expand('泵浦試壓')
+    fireEvent.click(box(/檢查項目 1$/))
+    await waitFor(() => expect(handle.current?.dirty).toBe(true))
+    let result: number | null = 0
+    await act(async () => {
+      result = await handle.current!.persist(2)
+    })
+    expect(result).toBeNull()
+    expect(screen.getByText(/別的分頁或同事剛改過/)).toBeVisible()
+    expect(handle.current?.dirty).toBe(true)
+  })
+
+  it('一張也沒收就不能存：說明原因並回傳 null', async () => {
+    stored = buildSelections([pump])
+    embedded()
+    await screen.findByText('泵浦試壓', { selector: 'strong' })
+    fireEvent.click(mainBox('泵浦試壓'))
+    await waitFor(() => expect(handle.current?.dirty).toBe(true))
+    let result: number | null = 0
+    await act(async () => {
+      result = await handle.current!.persist(2)
+    })
+    expect(result).toBeNull()
+    expect(screen.getByText('至少要收錄一張查驗單。')).toBeVisible()
+    expect(api.saveReportSelections).not.toHaveBeenCalled()
+  })
+})
+
+describe('窄螢幕預設收合', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('只露出「收錄 N 張、M 個項目、K 張照片」，點開才看到清單', async () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+    stored = buildSelections([pump])
+    open(false)
+    const toggle = await screen.findByRole('button', {
+      name: /收錄 1 張、3 個項目、4 張照片/,
+    })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(
+      screen.getByText('泵浦試壓', { selector: 'strong' }),
+    ).not.toBeVisible()
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('泵浦試壓', { selector: 'strong' })).toBeVisible()
   })
 })

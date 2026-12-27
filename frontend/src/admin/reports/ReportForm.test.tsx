@@ -47,7 +47,6 @@ function show(levels: string[]) {
           onSelect={vi.fn()}
           onSaved={vi.fn()}
           onReload={vi.fn()}
-          onCoverageSaved={vi.fn()}
         />
       ),
     },

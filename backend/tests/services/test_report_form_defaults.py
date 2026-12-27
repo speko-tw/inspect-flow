@@ -64,3 +64,25 @@ def test_nothing_selected_falls_back_to_the_project_name(monkeypatch):
         form_defaults(_project(), [], set())["name"]
         == "DEMO 工程查驗報告 2026/12/27"
     )
+
+
+def test_default_name_matches_the_shared_contract(monkeypatch):
+    """前後端共用的名稱規則；挑選頁預告的名稱用同一份契約檔。"""
+    import json
+    from pathlib import Path
+
+    path = (
+        Path(__file__).resolve().parents[3]
+        / "frontend/src/admin/reports/fixtures/report-name-contract.json"
+    )
+    for case in json.loads(path.read_text(encoding="utf-8"))["cases"]:
+        year, month, day = (int(part) for part in case["today"].split("-"))
+        monkeypatch.setattr(
+            report_form,
+            "utc_now",
+            lambda y=year, m=month, d=day: datetime(y, m, d, 4, tzinfo=UTC),
+        )
+        items = [_item(title) for title in case["titles"]]
+        selected = {UUID(entry["id"]) for entry in items}
+        name = form_defaults(_project(), items, selected)["name"]
+        assert name == case["expected"], case["name"]

@@ -3,7 +3,8 @@ import { useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { BottomBar, Button, DataTable, EmptyState } from '../../../components'
 import type { DataColumn } from '../../../components'
-import { httpErrorMessage } from '../../../http'
+import { useCurrentUser } from '../../../auth/useCurrentUser'
+import { HttpError, httpErrorMessage } from '../../../http'
 import { BackLink } from '../../../layout/BackLink'
 import { Badge } from '../../../ui/Badge'
 import { Notice } from '../../../ui/Notice'
@@ -27,13 +28,14 @@ import {
   sublineParts,
 } from './pickerModel'
 import {
-  createKeyKeeper,
+  createAttemptLedger,
   createReportBatch,
   CreateUncertainError,
   DEFAULT_TEMPLATE_FALLBACK,
   getReportSheets,
   previewBatch,
   type BatchResult,
+  type PendingAttempt,
   type ReportSheetRow,
   type SheetType,
 } from './sourceApi'
@@ -42,7 +44,7 @@ import './ReportNewPage.css'
 type Show = 'open' | 'all'
 
 /** 報告步驟 ①：挑查驗單（一張單一列），可直接產生或先確認資料。 */
-export default function ReportNewPage({
+function ReportNewContent({
   canGenerate = false,
   reselect,
 }: {
@@ -59,6 +61,7 @@ export default function ReportNewPage({
   }
 }) {
   const { projectId = '' } = useParams()
+  const { user } = useCurrentUser()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const preset = useMemo(() => parsePreset(params.get('sheets')), [params])
@@ -92,12 +95,26 @@ export default function ReportNewPage({
     message: string
     reload: boolean
   } | null>(null)
-  const [uncertain, setUncertain] = useState<'generate' | 'form' | null>(null)
   const [split, setSplit] = useState<{ key: string; count: number } | null>(
     null,
   )
   const [grouping, setGrouping] = useState(false)
-  const [keeper] = useState(() => createKeyKeeper())
+  // 冪等鍵登記簿：結果不明的存在瀏覽器，重新整理、改選又改回都用原本那把。
+  const [ledger] = useState(() => createAttemptLedger(user.id, projectId))
+  const [pendingAttempts, setPendingAttempts] = useState<PendingAttempt[]>(
+    () => ledger.pending(),
+  )
+  // 重新載入後被移出選取的單（已作廢或狀態改變）。
+  const [dropped, setDropped] = useState<string[]>([])
+  // 連點只送一次：state 要等下次 render 才擋得住第二下。
+  const inflight = useRef(false)
+  const names = useRef(new Map<string, string>())
+  const selectedRef = useRef(selected)
+  useEffect(() => {
+    selectedRef.current = selected
+  }, [selected])
+  // 這次開啟期間每把鍵是怎麼送的；重新整理後不知道，就走「確認資料」較保險。
+  const modes = useRef(new Map<string, 'generate' | 'form'>())
   const alive = useRef(true)
   const presetApplied = useRef(false)
   useEffect(() => {
@@ -114,7 +131,23 @@ export default function ReportNewPage({
     getReportSheets(projectId, {}, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return
+        const loadedIds = new Map(result.items.map((row) => [row.id, row]))
+        for (const row of result.items) names.current.set(row.id, row.name)
         setRows(result.items)
+        // 已經在選的單，重新載入後不能做報告了（作廢、改變）就移出並說明。
+        if (presetApplied.current) {
+          const gone = [...selectedRef.current].filter((id) => {
+            const row = loadedIds.get(id)
+            return row === undefined || !isSelectable(row)
+          })
+          if (gone.length > 0)
+            setSelected(
+              new Set(
+                [...selectedRef.current].filter((id) => !gone.includes(id)),
+              ),
+            )
+          setDropped(gone.map((id) => names.current.get(id) ?? id))
+        }
         if (!presetApplied.current && reselect) {
           presetApplied.current = true
           setShow('all')
@@ -244,33 +277,72 @@ export default function ReportNewPage({
       return next
     })
     setError(null)
-    setUncertain(null)
   }
 
   async function create(mode: 'generate' | 'form') {
-    if (blocked || busy) return
+    if (blocked || busy || inflight.current) return
+    inflight.current = true
     setBusy(mode)
     setError(null)
-    setUncertain(null)
+    // 送出的一律是畫面上顯示的那一版；沒載入到樣板清單時不帶，由後端用
+    // 專案預設（失效時退回內建並回提示）。
+    const content = {
+      taskIds,
+      groupBy: [] as ('system' | 'type')[],
+      templateVersionId: template.selected?.active_version_id,
+    }
+    try {
+      await sendAttempt(content, mode)
+    } finally {
+      inflight.current = false
+    }
+  }
+
+  function keyFor(
+    content: {
+      taskIds: string[]
+      groupBy: ('system' | 'type')[]
+      templateVersionId?: string
+    },
+    mode: 'generate' | 'form',
+  ) {
+    const key = ledger.begin(content)
+    modes.current.set(key, mode)
+    return key
+  }
+
+  /** 用登記簿的鍵送出一次建立；結果不明時鍵與內容留在瀏覽器。 */
+  async function sendAttempt(
+    content: {
+      taskIds: string[]
+      groupBy: ('system' | 'type')[]
+      templateVersionId?: string
+    },
+    mode: 'generate' | 'form',
+  ) {
     let result: BatchResult
     try {
-      // 送出的一律是畫面上顯示的那一版；沒載入到樣板清單時不帶，由後端用
-      // 專案預設（失效時退回內建並回提示）。
-      const templateVersionId = template.selected?.active_version_id
       result = await createReportBatch(
         projectId,
-        { taskIds, groupBy: [], templateVersionId },
-        // 換了樣板就是另一件事，不能沿用上一把冪等鍵。
-        keeper.keyFor(taskIds, [`template:${templateVersionId ?? ''}`]),
+        content,
+        keyFor(content, mode),
       )
     } catch (caught) {
       if (!alive.current) return
       setBusy(null)
-      if (caught instanceof CreateUncertainError) setUncertain(mode)
-      else setError(createErrorMessage(caught))
+      if (caught instanceof CreateUncertainError) {
+        // 鍵與內容已在登記簿裡；上面的提醒會請使用者用原鍵確認。
+        setPendingAttempts(ledger.pending())
+      } else {
+        // 伺服器明確回應（被拒）就是確定的結果，這一把鍵可以丟了。
+        if (caught instanceof HttpError) ledger.resolve(content)
+        setPendingAttempts(ledger.pending())
+        setError(createErrorMessage(caught))
+      }
       return
     }
-    keeper.done()
+    ledger.resolve(content)
+    setPendingAttempts(ledger.pending())
     const reportId = result.groups[0]?.report_id
     if (!reportId) {
       if (alive.current) {
@@ -287,12 +359,38 @@ export default function ReportNewPage({
       await regenerateReport(projectId, reportId).catch(() => undefined)
     }
     if (!alive.current) return
+    if (result.groups.length > 1) {
+      navigate(reportsPath, {
+        state: { createdDrafts: result.groups.length },
+      })
+      return
+    }
     navigate(
       mode === 'form'
         ? `${reportsPath}/${reportId}?mode=form`
         : `${reportsPath}/${reportId}`,
       { state: { templateFallback: fallback } },
     )
+  }
+
+  /** 上次結果不明的建立：用原來的鍵與內容再問一次，伺服器回同一份結果。 */
+  async function confirmPending(entry: PendingAttempt) {
+    if (inflight.current) return
+    inflight.current = true
+    setBusy('generate')
+    setError(null)
+    try {
+      await sendAttempt(
+        {
+          taskIds: entry.taskIds,
+          groupBy: entry.groupBy,
+          templateVersionId: entry.templateVersionId,
+        },
+        modes.current.get(entry.key) ?? 'form',
+      )
+    } finally {
+      inflight.current = false
+    }
   }
 
   if (!canGenerate)
@@ -353,6 +451,13 @@ export default function ReportNewPage({
         )
       },
     },
+    // 手機卡片：系統與類型併在同一行（都放進「標籤」區），卡片少一行。
+    {
+      key: 'system',
+      label: '系統',
+      card: 'tags',
+      render: (row) => row.system.name,
+    },
     {
       key: 'type',
       label: '類型',
@@ -363,12 +468,6 @@ export default function ReportNewPage({
           {SHEET_TYPE_LABELS[row.inspection_type]}
         </Badge>
       ),
-    },
-    {
-      key: 'system',
-      label: '系統',
-      card: 'meta',
-      render: (row) => row.system.name,
     },
   ]
 
@@ -405,6 +504,40 @@ export default function ReportNewPage({
           有 {skipped} 張不能做報告，已略過。
         </Notice>
       )}
+      {dropped.length > 0 && (
+        <Notice variant="warning" autoReveal={false}>
+          {dropped.length} 張已作廢或改變，已從選取移出：{dropped.join('、')}。
+        </Notice>
+      )}
+      {!reselect &&
+        pendingAttempts.map((entry) => (
+          <Notice key={entry.key} variant="warning">
+            <p>
+              {entry.taskIds.length} 張單的報告，連線逾時或中斷，
+              不確定報告有沒有建立。再試一次不會重複建立；
+              也可以到報告清單核對。
+            </p>
+            <Button
+              disabled={busy !== null}
+              onClick={() => void confirmPending(entry)}
+            >
+              再試一次
+            </Button>{' '}
+            <Button onClick={() => navigate(reportsPath)}>
+              到報告清單核對
+            </Button>{' '}
+            <Button
+              variant="text"
+              disabled={busy !== null}
+              onClick={() => {
+                ledger.discard(entry.key)
+                setPendingAttempts(ledger.pending())
+              }}
+            >
+              放棄這次
+            </Button>
+          </Notice>
+        ))}
       {loading ? (
         <EmptyState kind="loading" subject="查驗單" />
       ) : loadError ? (
@@ -629,18 +762,6 @@ export default function ReportNewPage({
               )}
             </Notice>
           )}
-          {uncertain && (
-            <Notice variant="warning">
-              <p>
-                連線逾時或中斷，不確定報告有沒有建立。再試一次不會重複建立；
-                也可以到報告清單核對。
-              </p>
-              <Button onClick={() => void create(uncertain)}>再試一次</Button>{' '}
-              <Button onClick={() => navigate(reportsPath)}>
-                到報告清單核對
-              </Button>
-            </Notice>
-          )}
           {reselect ? (
             <BottomBar
               aria-label="調整收錄"
@@ -707,7 +828,8 @@ export default function ReportNewPage({
         <GroupPreviewDialog
           projectId={projectId}
           taskIds={taskIds}
-          keeper={keeper}
+          ledger={ledger}
+          templateVersionId={template.selected?.active_version_id}
           onCancel={() => setGrouping(false)}
           onCreated={(count) => {
             setGrouping(false)
@@ -717,4 +839,12 @@ export default function ReportNewPage({
       )}
     </section>
   )
+}
+
+/** 換專案時整頁重來，不殘留上一個專案的清單與選取。 */
+export default function ReportNewPage(
+  props: Parameters<typeof ReportNewContent>[0],
+) {
+  const { projectId } = useParams()
+  return <ReportNewContent key={projectId} {...props} />
 }

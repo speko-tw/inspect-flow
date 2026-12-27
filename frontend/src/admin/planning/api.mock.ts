@@ -1,3 +1,4 @@
+import { newIdempotencyKey } from '../../field/uploadQueue/idempotencyKey'
 import { ManagementApiError } from '../api'
 import type { ProjectItemData } from '../projectItems/api'
 import type { Project } from '../projects/api'
@@ -310,7 +311,7 @@ export function createMockPlanningClient(options?: {
       ) {
         throw new ManagementApiError(409, 'project_zone.name_conflict')
       }
-      const zone = { id: crypto.randomUUID(), project_id: projectId, name }
+      const zone = { id: newIdempotencyKey(), project_id: projectId, name }
       zones.push(zone)
       return clone(zone)
     },
@@ -425,7 +426,7 @@ export function createMockPlanningClient(options?: {
         throw new ManagementApiError(422, 'inspection_plan.invalid_name')
       }
       const plan: MockPlan = {
-        id: crypto.randomUUID(),
+        id: newIdempotencyKey(),
         project_id: projectId,
         name,
         status: 'DRAFT',
@@ -509,7 +510,7 @@ export function createMockPlanningClient(options?: {
         throw new ManagementApiError(422, 'inspection_task.invalid_assignee')
       }
       const task: InspectionTask = {
-        id: crypto.randomUUID(),
+        id: newIdempotencyKey(),
         project_id: plan.project_id,
         plan_id: planId,
         plan: { id: plan.id, name: plan.name, archived: plan.archived },

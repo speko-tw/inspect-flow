@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { markSignedOut } from '../../../auth/sessionMemory'
 import { HttpError } from '../../../http'
+import { clearAllAttempts, forgetAttemptMemory } from './attemptStorage'
 import {
-  createKeyKeeper,
+  createAttemptLedger,
   createReportBatch,
   CreateUncertainError,
   getReportSheets,
@@ -132,28 +134,95 @@ describe('createReportBatch', () => {
   })
 })
 
-describe('createKeyKeeper', () => {
-  it('同一組選取拿同一把，順序不同也一樣', () => {
+describe('createAttemptLedger：冪等鍵登記簿', () => {
+  const content = (ids: string[], extra = {}) => ({
+    taskIds: ids,
+    groupBy: [] as ('system' | 'type')[],
+    ...extra,
+  })
+
+  beforeEach(() => {
+    clearAllAttempts()
+    sessionStorage.clear()
+  })
+
+  it('同一件事拿同一把，單的順序不同也一樣', () => {
     let n = 0
-    const keeper = createKeyKeeper(() => `k${++n}`)
-    const first = keeper.keyFor(['b', 'a'], ['system', 'type'])
-    expect(keeper.keyFor(['a', 'b'], ['system', 'type'])).toBe(first)
+    const ledger = createAttemptLedger('u1', 'p1', () => `k${++n}`)
+    const first = ledger.begin(content(['b', 'a']))
+    expect(ledger.begin(content(['a', 'b']))).toBe(first)
     expect(n).toBe(1)
   })
 
-  it('選取或分組方式一變就換新的', () => {
+  it('改選又改回來，還是原本那把，不會多做一份', () => {
     let n = 0
-    const keeper = createKeyKeeper(() => `k${++n}`)
-    const first = keeper.keyFor(['a'], [])
-    expect(keeper.keyFor(['a', 'b'], [])).not.toBe(first)
-    expect(keeper.keyFor(['a', 'b'], ['system', 'type'])).toBe('k3')
+    const ledger = createAttemptLedger('u1', 'p1', () => `k${++n}`)
+    const first = ledger.begin(content(['a']))
+    const other = ledger.begin(content(['a', 'b']))
+    expect(other).not.toBe(first)
+    expect(ledger.begin(content(['a']))).toBe(first)
   })
 
-  it('成功後再選一樣的單，是新的一件事', () => {
+  it('樣板或分組方式不同就是另一件事', () => {
     let n = 0
-    const keeper = createKeyKeeper(() => `k${++n}`)
-    const first = keeper.keyFor(['a'], [])
-    keeper.done()
-    expect(keeper.keyFor(['a'], [])).not.toBe(first)
+    const ledger = createAttemptLedger('u1', 'p1', () => `k${++n}`)
+    const first = ledger.begin(content(['a']))
+    expect(ledger.begin(content(['a'], { templateVersionId: 'v2' }))).not.toBe(
+      first,
+    )
+    expect(
+      ledger.begin({ taskIds: ['a'], groupBy: ['system', 'type'] }),
+    ).not.toBe(first)
+  })
+
+  it('有確定結果後清掉，之後再選一樣的單是新的一件事', () => {
+    let n = 0
+    const ledger = createAttemptLedger('u1', 'p1', () => `k${++n}`)
+    const first = ledger.begin(content(['a']))
+    ledger.resolve(content(['a']))
+    expect(ledger.pending()).toEqual([])
+    expect(ledger.begin(content(['a']))).not.toBe(first)
+  })
+
+  it('重新整理（記憶體消失）後，結果不明的鍵與內容還在', () => {
+    const before = createAttemptLedger('u1', 'p1', () => 'k1')
+    before.begin(content(['a', 'b'], { templateVersionId: 'v1' }))
+    forgetAttemptMemory()
+    const after = createAttemptLedger('u1', 'p1', () => 'k2')
+    expect(after.pending()).toMatchObject([
+      { key: 'k1', taskIds: ['a', 'b'], templateVersionId: 'v1' },
+    ])
+    expect(after.begin(content(['a', 'b'], { templateVersionId: 'v1' }))).toBe(
+      'k1',
+    )
+  })
+
+  it('依使用者與專案隔離', () => {
+    createAttemptLedger('u1', 'p1', () => 'k1').begin(content(['a']))
+    expect(createAttemptLedger('u2', 'p1').pending()).toEqual([])
+    expect(createAttemptLedger('u1', 'p2').pending()).toEqual([])
+  })
+
+  it('超過一天就失效，登出就清掉', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 27, 9))
+    const ledger = createAttemptLedger('u1', 'p1', () => 'k1')
+    ledger.begin(content(['a']))
+    vi.setSystemTime(new Date(2026, 11, 28, 9, 1))
+    expect(ledger.pending()).toEqual([])
+    vi.setSystemTime(new Date(2026, 11, 28, 9, 2))
+    ledger.begin(content(['a']))
+    markSignedOut()
+    expect(ledger.pending()).toEqual([])
+  })
+
+  it('瀏覽器不讓存時退回記憶體，本次開啟期間仍用同一把', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota')
+    })
+    const ledger = createAttemptLedger('u1', 'p1', () => 'k1')
+    expect(ledger.begin(content(['a']))).toBe('k1')
+    expect(ledger.begin(content(['a']))).toBe('k1')
+    vi.restoreAllMocks()
   })
 })

@@ -29,7 +29,7 @@ import { ReportDetailView } from './ReportDetailView'
 import ReportForm from './ReportForm'
 import { ReportList } from './ReportList'
 import ReportNewPage from './new/ReportNewPage'
-import { expandSheets } from './new/sourceApi'
+import { buildSelections, savedSelection } from './selectionModel'
 import './ReportWorkspace.css'
 
 const DISCARDABLE_STATUSES = ['DRAFT', 'PENDING_ISSUE', 'EXPIRED']
@@ -215,12 +215,31 @@ export default function ReportWorkspace({
       const previous = ready
         ? detail
         : await api.getReport(projectId, reportId)
-      const expanded = await expandSheets(projectId, taskIds)
+      // 仍在選取裡的單，保留它原本的收錄選擇（取消的檢查項目、照片不會被
+      // 重新全選）；只有新加入的單才全選，被移除的單自然丟掉。用同一套
+      // 選擇模型重建逐層勾選，上層取消的內容就不會被送成「收錄」。
+      const sources = (await api.getReportCoverage(projectId)).filter(
+        (item) => item.eligible,
+      )
+      const chosen = new Set(taskIds)
+      const inReport = new Set(previous.coverage.map((entry) => entry.id))
+      const saved = savedSelection(previous, sources).choices
+      const items = sources.filter((item) => chosen.has(item.task_id))
+      const merged = buildSelections(items, {
+        items: new Set(
+          items
+            .filter(
+              (item) => !inReport.has(item.id) || saved.items.has(item.id),
+            )
+            .map((item) => item.id),
+        ),
+        excluded: saved.excluded,
+      })
       try {
         await api.saveReportSelections(
           projectId,
           reportId,
-          expanded.selections as api.ReportSelectionEntry[],
+          merged,
           previous.form_revision,
         )
       } catch (caught: unknown) {
@@ -381,7 +400,6 @@ export default function ReportWorkspace({
         projectId={projectId}
         onBack={() => go()}
         onReload={() => setReload((v) => v + 1)}
-        onCoverageSaved={(saved) => setDetail(saved)}
         onSelect={(saved) => {
           setDetail(saved)
           setParams({ report: saved.id, mode: 'select' })

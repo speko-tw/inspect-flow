@@ -1,3 +1,4 @@
+import { newIdempotencyKey } from '../../field/uploadQueue/idempotencyKey'
 import {
   useCallback,
   useEffect,
@@ -381,7 +382,7 @@ export function PointGrid({
       return
     }
     const index = rows.findIndex((row) => row.id === id)
-    const copy = { ...source, id: crypto.randomUUID() }
+    const copy = { ...source, id: newIdempotencyKey() }
     pendingFocus.current = { rowId: copy.id, field: 'title' }
     setVisibleStripRowIds((current) => new Set([...current, id, copy.id]))
     onRowsChange([...rows.slice(0, index + 1), copy, ...rows.slice(index + 1)])
