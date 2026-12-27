@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
+from app.api.time_format import format_utc
 from app.db.clock import utc_now
 from app.models import (
     Evidence,
@@ -345,11 +346,7 @@ def photo_response(
     body["has_layer_overrides"] = bool(photo.label_layer.get("overrides"))
     for key in ("voided_at", "void_reason", "deleted_at"):
         value = getattr(photo, key)
-        body[key] = (
-            value.isoformat().replace("+00:00", "Z")
-            if isinstance(value, datetime)
-            else value
-        )
+        body[key] = format_utc(value) if isinstance(value, datetime) else value
     for variant in session.scalars(
         select(EvidenceVariant).where(
             EvidenceVariant.evidence_id == photo.id,
@@ -362,7 +359,7 @@ def photo_response(
                 if variant.edited_by
                 else None,
                 "edited_at": (
-                    variant.edited_at.isoformat().replace("+00:00", "Z")
+                    format_utc(variant.edited_at)
                     if variant.edited_at
                     else None
                 ),

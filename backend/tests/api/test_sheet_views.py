@@ -23,11 +23,13 @@ from app.models import (
 from app.schemas import inspection_sheet as wire
 from tests.api.test_inspection_planning_api import _planning_world
 from tests.api.test_sheets_open_core import _request
+from tests.api.wire_time_guard import guard_clients
 
 
 @pytest.fixture
 def world(db_session, make_client):
-    return _planning_world(db_session, make_client)
+    # 每個回應都過時間格式守門（API-R09）。
+    return guard_clients(_planning_world(db_session, make_client))
 
 
 def _base(world):

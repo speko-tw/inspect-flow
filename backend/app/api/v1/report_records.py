@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.api.errors import APIError, ErrorCode, FieldErrorCode
 from app.api.pagination import encode_page_cursor, page_cursor_key
+from app.api.time_format import format_utc
 from app.api.v1.report_generation import SelectionEntry
 from app.auth.access import require_project_permission
 from app.auth.dependencies import get_db
@@ -401,10 +402,10 @@ def _attempt_summary(attempt: ReportGenerationAttempt | None) -> dict | None:
         "error_code": attempt.error_code,
         "reason": reason[0] if reason else None,
         "advice": reason[1] if reason else None,
-        "started_at": attempt.started_at.isoformat()
+        "started_at": format_utc(attempt.started_at)
         if attempt.started_at
         else None,
-        "finished_at": attempt.finished_at.isoformat()
+        "finished_at": format_utc(attempt.finished_at)
         if attempt.finished_at
         else None,
     }
@@ -486,7 +487,7 @@ def _summary(
     return {
         "id": str(report.id),
         "series_id": str(report.series_id),
-        "issued_at": report.issued_at.isoformat()
+        "issued_at": format_utc(report.issued_at)
         if report.issued_at
         else None,
         "issued_by_name": report.issued_by_name,
@@ -499,7 +500,7 @@ def _summary(
         "preview_stale": report.preview_stale,
         "last_attempt": _attempt_summary(attempt),
         "content": counts or {"items": 0, "photos": 0},
-        "updated_at": report.updated_at.isoformat()
+        "updated_at": format_utc(report.updated_at)
         if report.updated_at
         else None,
         "change_summary": _change_summary(stale),
@@ -759,7 +760,7 @@ def get_project_report(
         if snapshot is not None
         else None,
         "changes": changes,
-        "generated_at": succeeded.finished_at.isoformat()
+        "generated_at": format_utc(succeeded.finished_at)
         if succeeded and succeeded.finished_at
         else None,
         "preview_counts": {

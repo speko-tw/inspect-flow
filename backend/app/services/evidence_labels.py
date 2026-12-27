@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.time_format import format_utc
 from app.models.task_corrections import TaskCorrection
 from app.models.user import User
 
@@ -142,12 +143,8 @@ def build_label_source(
         "item_title": item_title,
         "location": _location(zone_name, location_text),
         "uploader_name": uploader_name,
-        "uploaded_at": uploaded_at.isoformat().replace("+00:00", "Z"),
-        "captured_at": (
-            captured_at.isoformat().replace("+00:00", "Z")
-            if captured_at
-            else None
-        ),
+        "uploaded_at": format_utc(uploaded_at),
+        "captured_at": format_utc(captured_at) if captured_at else None,
     }
 
 

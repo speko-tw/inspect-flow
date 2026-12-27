@@ -1775,7 +1775,7 @@ export const shapes: Record<string, ModelShape> = {
     source_template_name: 'string',
     source_category_name: 'string|null',
     source_system_name: 'string|null',
-    applied_at: 'string',
+    applied_at: 'utc',
   },
   AppliedChecklistList: 'AppliedChecklist[]',
   ApplyChoiceDetails: {
@@ -2208,7 +2208,7 @@ export const shapes: Record<string, ModelShape> = {
     is_overview: 'bool',
     point_ids: 'uuid[]',
     caption: 'string|null',
-    captured_at: 'string|null',
+    captured_at: 'utc|null',
     uploaded_at: 'utc',
     image_version: 'string|null',
     capture_source: 'CaptureSource|null',
@@ -2276,8 +2276,8 @@ export const shapes: Record<string, ModelShape> = {
     item_title: 'string|null',
     location: 'string|null',
     uploader_name: 'string|null',
-    uploaded_at: 'string|null',
-    captured_at: 'string|null',
+    uploaded_at: 'utc|null',
+    captured_at: 'utc|null',
   },
   LayerRender: {
     render_state: 'RenderState|null',

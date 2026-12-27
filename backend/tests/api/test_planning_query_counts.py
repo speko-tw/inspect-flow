@@ -875,7 +875,8 @@ def test_project_item_task_counts_are_only_computed_for_editors(
         response, statements = get_with_sql(client)
         assert response.status_code == 200, response.text
         counts = {
-            row["id"]: row["used_sheet_count"] for row in response.json()["items"]
+            row["id"]: row["used_sheet_count"]
+            for row in response.json()["items"]
         }
         assert counts[str(world["item"].id)] == _TASKS
         assert counts[str(world["item_two"].id)] == _TASKS

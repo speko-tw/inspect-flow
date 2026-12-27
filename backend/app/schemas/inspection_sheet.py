@@ -1540,8 +1540,8 @@ class LayerLabels(Wire):
     item_title: str | None
     location: str | None
     uploader_name: str | None
-    uploaded_at: str | None
-    captured_at: str | None
+    uploaded_at: WireUtc | None
+    captured_at: WireUtc | None
 
 
 class LayerRender(Wire):
@@ -1579,7 +1579,7 @@ class FollowUpPhotoReceipt(Wire):
     is_overview: StrictBool
     point_ids: list[Uuid]
     caption: str | None
-    captured_at: str | None
+    captured_at: WireUtc | None
     uploaded_at: WireUtc
     image_version: str | None
     capture_source: CaptureSource | None
@@ -1831,7 +1831,7 @@ class AppliedChecklist(Wire):
     source_template_name: str
     source_category_name: str | None
     source_system_name: str | None
-    applied_at: str
+    applied_at: WireUtc
 
 
 class AppliedChecklistList(RootModel[list[AppliedChecklist]]):

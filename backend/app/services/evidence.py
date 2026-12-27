@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
+from app.api.time_format import format_utc, normalize_utc_text
 from app.db.base import uuid7
 from app.db.clock import utc_now
 from app.models import (
@@ -135,18 +136,23 @@ def _response(session: Session, evidence: Evidence) -> dict:
         "point_ids": [str(link.source_point_id) for link in links],
         "caption": evidence.caption,
         "captured_at": (
-            evidence.captured_at.isoformat().replace("+00:00", "Z")
-            if evidence.captured_at
-            else None
+            format_utc(evidence.captured_at) if evidence.captured_at else None
         ),
-        "uploaded_at": field_upload_time(
-            evidence.label_source, evidence.created_at
-        )
-        .isoformat()
-        .replace("+00:00", "Z"),
+        "uploaded_at": format_utc(
+            field_upload_time(evidence.label_source, evidence.created_at)
+        ),
         "capture_source": evidence.capture_source,
         "layer": evidence.label_layer,
-        "labels": evidence.label_source,
+        "labels": {
+            **evidence.label_source,
+            # 舊資料存的是帶微秒的時間；輸出一律到秒（KD-14）。
+            "uploaded_at": normalize_utc_text(
+                evidence.label_source.get("uploaded_at")
+            ),
+            "captured_at": normalize_utc_text(
+                evidence.label_source.get("captured_at")
+            ),
+        },
         "label_timezone": label_timezone(),
         "layer_render": {
             key: rule.get(key) for key in ("render_state", "effective_size")
