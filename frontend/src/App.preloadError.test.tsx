@@ -2,6 +2,7 @@ import { act, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+// preload-exempt: 只渲染 /login，不會走到 lazy 路由。
 import App from './App'
 
 describe('App Vite preload error handling', () => {

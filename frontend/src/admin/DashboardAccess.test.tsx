@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { currentUserFixture } from '../testing/contractFixtures'
 import { DataMemoryRouter } from '../testing/DataMemoryRouter'
 import { CurrentUserProvider } from '../auth/useCurrentUser'
+// preload-exempt: 儀表板頁面已用 vi.mock 換掉，其餘路由不走 lazy。
 import AdminPage from './AdminPage'
 
 const mocks = vi.hoisted(() => ({
