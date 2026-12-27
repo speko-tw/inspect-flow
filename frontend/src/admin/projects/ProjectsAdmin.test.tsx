@@ -1563,7 +1563,7 @@ describe('admin projects page', () => {
       .getAllByRole('button')
       .filter((button) => button.classList.contains('btn-primary'))
 
-    expect(box).toHaveTextContent('既有查核任務與已產生的報告維持原樣')
+    expect(box).toHaveTextContent('既有查驗單與已產生的報告維持原樣')
     expect(box).toHaveTextContent('由「承攬施工方」改為「監造方」')
     expect(saveButton).toBeDisabled()
     expect(saveButton).not.toHaveClass('btn-primary')

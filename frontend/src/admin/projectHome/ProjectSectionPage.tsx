@@ -26,6 +26,7 @@ const SECTION_TITLES: Record<Exclude<ProjectSection, 'home'>, string> = {
   members: PAGE_TITLES.projectMembers,
   checklists: PAGE_TITLES.projectItems,
   zones: PAGE_TITLES.projectZones,
+  batches: '批次管理',
   planning: PAGE_TITLES.projectPlanning,
   sheets: PAGE_TITLES.projectProgress,
   reports: PAGE_TITLES.projectReports,
