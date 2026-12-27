@@ -55,6 +55,9 @@ export function followUpPhotoSender(
           signal: controller.signal,
         },
       )
+      // 已上傳但收據缺欄位時拿不到照片編號，不能當成功（會卡在「上傳中」）；
+      // 改成可手動重送，同一把冪等鍵重送只會回放同一張照片，不會重複。
+      if (typeof receipt.data?.id !== 'string') throw new UploadTimeoutError()
       return receipt.data
     } catch (error) {
       if (timedOut) throw new UploadTimeoutError()

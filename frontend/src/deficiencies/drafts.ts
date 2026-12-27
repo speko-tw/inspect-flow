@@ -9,6 +9,7 @@ import {
   type Method,
 } from '../sheets'
 import { newIdempotencyKey } from '../field/uploadQueue/idempotencyKey'
+import { isUnreadableWrite, readWritten } from './writeGuard'
 
 /** 只存記憶體，讓取消、切分頁與同人重登入保留輸入，不落地照片或帳號資料。 */
 export interface FollowUpDraft {
@@ -85,6 +86,7 @@ export function editDraft(key: string, change: Partial<FollowUpDraft>) {
 }
 
 /**
+ * 回傳 `'unreadable'` 代表伺服器已登記、回應讀不懂。
  * 同步佔用草稿，再呼叫 API：雙擊、重新掛載與逾時重送都沿用原請求。
  * 只有明確未寫入的 4xx 才開放改內容；斷線、401 與 5xx 保留原鍵重試。
  */
@@ -93,7 +95,7 @@ export async function registerDraft(
   sheetId: string,
   deficiencyId: string,
   photoIds: string[],
-): Promise<FollowUpOut | null> {
+): Promise<FollowUpOut | 'unreadable' | null> {
   if (JSON.parse(key)[0] !== owner) return null
   const before = readDraft(key)
   if (before.pending || !before.state) return null
@@ -145,9 +147,16 @@ export async function registerDraft(
     if (currentGeneration !== generation) return null
     drafts.delete(key)
     publish()
-    return result.data
+    // 已寫入但回應缺欄位：不插入半殘紀錄，交給呼叫端重讀清單。
+    const read = readWritten<FollowUpOut>('FollowUpOut', result.data)
+    return read.kind === 'ok' ? read.value : 'unreadable'
   } catch (error) {
     if (currentGeneration !== generation) return null
+    if (isUnreadableWrite(error)) {
+      drafts.delete(key)
+      publish()
+      return 'unreadable'
+    }
     const rejected =
       error instanceof HttpError &&
       error.status >= 400 &&
