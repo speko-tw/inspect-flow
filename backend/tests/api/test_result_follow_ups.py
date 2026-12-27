@@ -27,7 +27,7 @@ from app.models import (
 )
 from tests.api.query_count import select_count
 from tests.api.result_payloads import not_applicable_result
-from tests.api.test_completion_validation import _complete, _ready
+from tests.api.test_completion_validation import _complete
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_inspection_planning_api import _dispatched_field_task
 from tests.api.test_results_voiding import _change
