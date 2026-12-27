@@ -217,7 +217,12 @@ export default function ContactSection({
           <strong>你們公司尚未提供支援窗口資料。</strong>
         </p>
         <p>
-          請先問你的主管或系統管理員。如果是系統本身的錯誤，可以直接回報給開發商。
+          <span className="support-sentence">
+            請先問你的主管或系統管理員。
+          </span>
+          <span className="support-sentence">
+            如果是系統本身的錯誤，可以直接回報給開發商。
+          </span>
         </p>
         <div className="support-empty__actions">
           <button className="btn" onClick={onReport} type="button">
@@ -281,7 +286,10 @@ export default function ContactSection({
         先找你們公司的窗口
       </h2>
       <p className="support-lead">
-        帳號、密碼、權限、「我該怎麼做」這類問題，貴公司的窗口最快，也最清楚你們的狀況。
+        <span className="support-sentence">
+          帳號、密碼、權限、「我該怎麼做」這類問題，貴公司的窗口最快，
+        </span>
+        <span className="support-sentence">也最清楚你們的狀況。</span>
       </p>
       {body}
     </section>

@@ -1066,5 +1066,47 @@
     "signature": "dc115d28",
     "reason": "背景載入與讀取摘要，不因查詢進度捲動或聚焦；操作結果仍沿用 Notice。",
     "excerpt": "<p role=\"status\">正在載入相關公司…</p>"
+  },
+  {
+    "file": "support/ReportSection.tsx",
+    "signature": "80d6b945",
+    "reason": "SUP-R49 收據結果：來源表單送出後消失，由 result ref 的 effect 揭露並聚焦收據，不另啟動第二套 Notice 焦點。",
+    "excerpt": "<div role=\"status\" tabIndex={-1} ref={receipt ? result : undefined} className={receipt ? 'report-result' : 'support-feedback'} > {receipt ? ( <> <h3>已收到你的回報</h3"
+  },
+  {
+    "file": "support/ReportSection.tsx",
+    "signature": "3eeeb5b9",
+    "reason": "SUP-R49 類型欄位驗證：submit 在驗證分支同步移焦第一個無效 radio，錯誤文字就近播報，不另捲動。",
+    "excerpt": "<p id=\"report-category-error\" role=\"alert\" className=\"field-error\" > {errors.category} </p>"
+  },
+  {
+    "file": "support/ReportSection.tsx",
+    "signature": "c94a44f3",
+    "reason": "SUP-R49 描述欄位驗證：submit 或伺服器欄位回應會聚焦對應輸入欄，錯誤文字不另搶焦點。",
+    "excerpt": "<p id=\"report-description-error\" role=\"alert\" className=\"field-error\" > {errors.description} </p>"
+  },
+  {
+    "file": "support/ReportSection.tsx",
+    "signature": "79c97dc",
+    "reason": "SUP-R49 圖片處理進度及容量衍生狀態：逐張完成時只播報，避免打斷仍在選圖或輸入的人。",
+    "excerpt": "<p role=\"status\" className=\"support-muted report-image-usage\"> {processing ? '圖片處理中…' : pictures.length ? `已用 ${usedMB} / ${IMAGE_LIMIT / 1048576} MB` : ''} </p"
+  },
+  {
+    "file": "support/ReportSection.tsx",
+    "signature": "eb513afd",
+    "reason": "SUP-R49 附圖欄位錯誤：緊鄰加圖片與移除按鈕，保留選圖操作位置與已加入圖片，不另移到頁級結果。",
+    "excerpt": "<p role=\"status\" className=\"field-error\"> {imageError} </p>"
+  },
+  {
+    "file": "support/ReportSection.tsx",
+    "signature": "dc1b93d4",
+    "reason": "SUP-R49 代寄失敗與模擬結果：由 result ref 的 effect 揭露並聚焦常駐結果，並保留文字圖片與複製備援。",
+    "excerpt": "<div role=\"status\" tabIndex={-1} ref={result} className={feedback ? 'report-result' : 'support-feedback'} > {feedback} </div>"
+  },
+  {
+    "file": "support/ReportSection.tsx",
+    "signature": "754700b6",
+    "reason": "SUP-R49 複製結果：成功保留觸發按鈕焦點；無法複製時顯示手動文字框並由 copyBox effect 選取，不重複聚焦狀態文字。",
+    "excerpt": "<p role=\"status\" className=\"support-feedback\"> {copied} </p>"
   }
 ]
