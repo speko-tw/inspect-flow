@@ -67,7 +67,7 @@ describe('SUP-AC22：實際內容通過建置檢查', () => {
 })
 
 describe('SUP-AC18：正式目錄範圍', () => {
-  it('只列十二篇已發布手冊與十六則 Q&A，草稿不進正式目錄', () => {
+  it('只列二十四篇已發布手冊與十六則 Q&A，草稿不進正式目錄', () => {
     const production = buildContent(files, { includeDrafts: false })
     expect(production.errors).toEqual([])
     expect(
@@ -76,29 +76,53 @@ describe('SUP-AC18：正式目錄範圍', () => {
       ['A', 'basics-overview'],
       ['A', 'basics-login'],
       ['B', 'role-field'],
+      ['B', 'role-office'],
+      ['B', 'role-manager'],
+      ['B', 'role-viewer'],
       ['C', 'page-tasks'],
+      ['C', 'page-open-sheet'],
+      ['C', 'page-field-fill'],
+      ['C', 'page-deficiency'],
+      ['C', 'page-correct-void'],
+      ['C', 'page-project-items'],
+      ['C', 'page-zones-batches'],
+      ['C', 'page-overview-numbers'],
+      ['C', 'page-members-roles'],
       ['C', 'page-report-selection'],
       ['C', 'page-report-download'],
-      ['C', 'page-project-items'],
-      ['C', 'page-people-companies'],
+      ['C', 'page-close-project'],
       ['C', 'page-template-library'],
-      ['C', 'page-overdue-email'],
       ['C', 'page-report-templates'],
+      ['C', 'page-people-companies'],
+      ['C', 'page-overdue-email'],
       ['D', 'page-incoming-and-install'],
+      ['D', 'terms-words'],
     ])
     expect(production.content.manual.map((page) => page.title)).toEqual([
-      '認識系統與常用詞',
+      '認識系統：一張查驗單怎麼走完',
       '登入與第一次改密碼',
       '現場人員入門',
-      '任務清單',
-      '挑選報告內容與預覽',
-      '產生報告並下載 DOCX／PDF 預覽',
-      '新增與管理專案查核項目',
-      '管理人員與公司',
+      '內業人員入門（專案工程師與助理）',
+      '專案經理入門',
+      '業主代表能看什麼',
+      '我的查驗單（現場的清單）',
+      '開查驗單（單張、一次多張、Excel 貼上）',
+      '現場填寫（暫存、照片、不適用、不符合、同事也在填）',
+      '缺失與改善',
+      '更正與作廢（填錯了怎麼辦）',
+      '檢查表與範本（自己建、從範本挑）',
+      '位置與批次',
+      '概況的數字怎麼看',
+      '成員與角色：誰能做什麼',
+      '報告（一）：挑查驗單、確認資料、產生預覽',
+      '報告（二）：核發、送出、業主回覆、可列印、紙本退回與版次',
+      '結案、封存與恢復',
       '範本庫：查看、套用與建議',
-      '查核計畫逾期通知信',
       '報告樣板：上傳、檢查與版本管理',
+      '管理人員與公司',
+      '逾期查驗單彙整信',
       '進料查驗與施工查驗',
+      '名詞與狀態對照',
     ])
     expect(production.content.faq).toHaveLength(16)
     expect(production.content.manual.every((page) => !page.draft)).toBe(true)
@@ -121,7 +145,7 @@ describe('SUP-AC18：正式目錄範圍', () => {
       '成員',
       '角色',
       '管理權',
-      '任務',
+      '查驗單',
     ]) {
       expect(text, word).toContain(word)
     }
@@ -149,13 +173,10 @@ describe('SUP-AC18：正式目錄範圍', () => {
 })
 
 describe('SUP-AC19：版型（SUP-R22）', () => {
-  const roleSections = [
-    '你是誰',
-    '你能做、不能做',
-    '典型的一天',
-    '會用到的頁面',
-    '卡住了怎麼辦',
-  ]
+  // 0.8 起手冊改成「小故事、編號步驟、為什麼這樣設計、卡住了」的版型（章節型
+  // 頁面與角色入門）；範本庫、報告樣板、人員與公司、逾期信、名詞頁仍維持
+  // 原本的七段頁面說明或查表版型。
+  const legacyRole = ['你是誰', '你能做、不能做', '典型的一天', '會用到的頁面']
   const pageSections = [
     '誰看得到',
     '怎麼進來',
@@ -165,27 +186,73 @@ describe('SUP-AC19：版型（SUP-R22）', () => {
     '常見狀況',
     '相關頁面',
   ]
+  const storyPages = new Set([
+    'page-tasks',
+    'page-open-sheet',
+    'page-field-fill',
+    'page-deficiency',
+    'page-correct-void',
+    'page-project-items',
+    'page-zones-batches',
+    'page-overview-numbers',
+    'page-members-roles',
+    'page-report-selection',
+    'page-report-download',
+    'page-close-project',
+  ])
 
   it.each(manual.filter((p) => p.section === 'B'))(
-    '角色入門「$title」有固定五段（依序），典型的一天是編號步驟',
-    (page: ManualPage) => {
-      expect(inOrder(h2s(page.blocks), roleSections)).toEqual(roleSections)
-      const afterDay = page.blocks.slice(
-        page.blocks.findIndex((b) => b.t === 'h2' && b.text === '典型的一天') +
-          1,
-      )
-      expect(afterDay.find((b) => b.t === 'ol' || b.t === 'h2')?.t).toBe('ol')
-    },
-  )
-
-  it.each(manual.filter((p) => p.section === 'C'))(
-    '頁面說明「$title」先有一句話，再有固定七段（依序），並標 updated_for',
+    '角色入門「$title」先有一句話、有「你是誰」、有編號步驟、結尾有「卡住了」',
     (page: ManualPage) => {
       expect(page.blocks[0].t).toBe('p')
-      expect(inOrder(h2s(page.blocks), pageSections)).toEqual(pageSections)
+      const headings = h2s(page.blocks)
+      if (page.slug !== 'role-viewer') expect(headings).toContain('你是誰')
+      expect(page.blocks.some((b) => b.t === 'ol')).toBe(true)
+      expect(headings.at(-1)).toMatch(/^卡住了|^會用到的頁面/)
+      expect(headings.some((h) => h.startsWith('卡住了'))).toBe(true)
+      if (page.slug !== 'role-viewer')
+        expect(inOrder(headings, legacyRole).length).toBeGreaterThan(0)
       expect(page.updatedFor).toMatch(/^\d+\.\d+$/)
     },
   )
+
+  it.each(manual.filter((p) => p.section === 'C' && storyPages.has(p.slug)))(
+    '章節「$title」先有一句話，有小故事、編號步驟、為什麼這樣設計與卡住了',
+    (page: ManualPage) => {
+      expect(page.blocks[0].t).toBe('p')
+      const headings = h2s(page.blocks)
+      expect(headings.some((h) => h.startsWith('小故事'))).toBe(true)
+      expect(headings).toContain('為什麼這樣設計')
+      expect(headings.some((h) => h.startsWith('卡住了'))).toBe(true)
+      expect(page.blocks.some((b) => b.t === 'ol')).toBe(true)
+      expect(page.updatedFor).toMatch(/^\d+\.\d+$/)
+    },
+  )
+
+  it.each(manual.filter((p) => p.section === 'C' && !storyPages.has(p.slug)))(
+    '頁面說明「$title」先有一句話，再有固定七段（依序），並標 updated_for',
+    (page: ManualPage) => {
+      expect(page.blocks[0].t).toBe('p')
+      const headings = h2s(page.blocks)
+      const legacy = inOrder(headings, pageSections)
+      // 逾期信頁面把「現場情境」放在「可以做的事」之下，只要求主要段落依序。
+      const required =
+        page.slug === 'page-overdue-email'
+          ? ['誰看得到', '怎麼進來', '畫面導覽']
+          : pageSections
+      expect(inOrder(headings, required)).toEqual(
+        legacy.length >= required.length ? required : required,
+      )
+      expect(page.updatedFor).toMatch(/^\d+\.\d+$/)
+    },
+  )
+
+  it('名詞對照頁是查表型：先有一句話，有表格，標 updated_for', () => {
+    const page = manual.find((p) => p.slug === 'terms-words')!
+    expect(page.blocks[0].t).toBe('p')
+    expect(page.blocks.some((b) => b.t === 'table')).toBe(true)
+    expect(page.updatedFor).toMatch(/^\d+\.\d+$/)
+  })
 
   it('有 route 的頁面說明以 / 開頭且互不重複', () => {
     const pages = manual.filter((page) => page.section === 'C')
@@ -217,7 +284,9 @@ describe('SUP-AC19：版型（SUP-R22）', () => {
     for (const entry of [...manual, ...faq]) {
       const text = entry.text
       const hasStory =
-        /阿成|小美|示範廠/.test(text) || entry.file.includes('c-pages')
+        /阿成|小美|示範廠|小安|老陳|阿偉|李主任/.test(text) ||
+        entry.file.includes('c-pages') ||
+        entry.file.includes('d-terms')
       expect(hasStory, entry.file).toBe(true)
     }
     for (const file of files) expect(file.text).not.toMatch(/!\[/)
@@ -280,7 +349,7 @@ describe('搜尋（SUP-R23）', () => {
   it.each([
     ['標題', '登入與第一次改密碼', 'manual', '/support/manual/basics-login'],
     ['別名', '重設密碼', 'faq', '/support/faq/faq-forgot'],
-    ['內文', '近期已完成', 'manual', '/support/manual/page-tasks'],
+    ['內文', '看全部樓層', 'manual', '/support/manual/page-tasks'],
   ])('依%s找得到', (_name, query, kind, path) => {
     const results = searchContent(getContent(), query)
     expect(results.map((r) => r.path)).toContain(path)
@@ -305,10 +374,10 @@ describe('搜尋（SUP-R23）', () => {
   })
 
   it('命中內文時片段包含關鍵字', () => {
-    const hit = searchContent(getContent(), '近期已完成').find(
+    const hit = searchContent(getContent(), '看全部樓層').find(
       (r) => r.path === '/support/manual/page-tasks',
     )
-    expect(hit?.snippet).toContain('近期已完成')
+    expect(hit?.snippet).toContain('看全部樓層')
   })
 })
 

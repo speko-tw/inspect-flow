@@ -10,7 +10,7 @@ import {
 describe('manualIndex 介面', () => {
   it('依路由樣板找到對應的頁面說明', () => {
     expect(manualPageForRoute('/sheets')).toEqual({
-      title: '任務清單',
+      title: '我的查驗單（現場的清單）',
       path: '/support/manual/page-tasks',
     })
     expect(manualPageForRoute('/login')).toEqual({

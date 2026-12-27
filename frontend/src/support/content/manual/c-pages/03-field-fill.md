@@ -1,7 +1,6 @@
 ---
 slug: page-field-fill
 title: 現場填寫（暫存、照片、不適用、不符合、同事也在填）
-route: /sheets
 roles: [field]
 updated_for: 0.8
 ---

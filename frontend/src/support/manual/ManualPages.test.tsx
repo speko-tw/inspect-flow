@@ -69,15 +69,27 @@ describe('SUP-AC18：手冊首頁', () => {
       'basics-overview',
       'basics-login',
       'role-field',
+      'role-office',
+      'role-manager',
+      'role-viewer',
       'page-tasks',
+      'page-open-sheet',
+      'page-field-fill',
+      'page-deficiency',
+      'page-correct-void',
+      'page-project-items',
+      'page-zones-batches',
+      'page-overview-numbers',
+      'page-members-roles',
       'page-report-selection',
       'page-report-download',
-      'page-project-items',
-      'page-people-companies',
+      'page-close-project',
       'page-template-library',
-      'page-overdue-email',
       'page-report-templates',
+      'page-people-companies',
+      'page-overdue-email',
       'page-incoming-and-install',
+      'terms-words',
     ])
     expect(manual.filter((page) => page.draft)).toEqual([])
     const tabs = screen.getByRole('navigation', { name: '說明分頁' })
@@ -99,7 +111,7 @@ describe('SUP-AC18：手冊首頁', () => {
       .getByRole('heading', { name: '依身分開始' })
       .closest('section')!
     expect(
-      within(start).getByRole('link', { name: /認識系統與常用詞/ }),
+      within(start).getByRole('link', { name: /認識系統/ }),
     ).toHaveAttribute('href', '/support/manual/basics-overview')
     expect(
       within(start).getByRole('link', { name: /現場人員入門/ }),
@@ -121,15 +133,27 @@ describe('SUP-AC18：手冊首頁', () => {
       '/support/manual/basics-overview',
       '/support/manual/basics-login',
       '/support/manual/role-field',
+      '/support/manual/role-office',
+      '/support/manual/role-manager',
+      '/support/manual/role-viewer',
       '/support/manual/page-tasks',
+      '/support/manual/page-open-sheet',
+      '/support/manual/page-field-fill',
+      '/support/manual/page-deficiency',
+      '/support/manual/page-correct-void',
+      '/support/manual/page-project-items',
+      '/support/manual/page-zones-batches',
+      '/support/manual/page-overview-numbers',
+      '/support/manual/page-members-roles',
       '/support/manual/page-report-selection',
       '/support/manual/page-report-download',
-      '/support/manual/page-project-items',
-      '/support/manual/page-people-companies',
+      '/support/manual/page-close-project',
       '/support/manual/page-template-library',
-      '/support/manual/page-overdue-email',
       '/support/manual/page-report-templates',
+      '/support/manual/page-people-companies',
+      '/support/manual/page-overdue-email',
       '/support/manual/page-incoming-and-install',
+      '/support/manual/terms-words',
     ])
   })
 
@@ -165,7 +189,7 @@ describe('手冊文章版型（SUP-R23）', () => {
     expect(
       within(chapters).getByRole('link', { name: '登入與第一次改密碼' }),
     ).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByText('本頁依 v0.7 的畫面整理。')).toBeVisible()
+    expect(screen.getByText('本頁依 v0.8 的畫面整理。')).toBeVisible()
 
     const help = screen
       .getByRole('heading', { name: '這篇沒有解決你的問題？' })
@@ -196,11 +220,12 @@ describe('手冊文章版型（SUP-R23）', () => {
 
   it('表格在自己的框內捲動，可用鍵盤聚焦', async () => {
     await renderAt('/support/manual/basics-overview')
-    const table = await screen.findByRole('group', {
+    const tables = await screen.findAllByRole('group', {
       name: '手冊表格',
     })
+    const table = tables[0]
     expect(table).toHaveAttribute('tabindex', '0')
-    expect(within(table).getAllByRole('columnheader')).toHaveLength(3)
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(4)
   })
 
   it('提示框是 note 區塊', async () => {
@@ -268,7 +293,7 @@ describe('試用回饋：目錄狀態與手機表格語意', () => {
       selector: 'summary',
     })
     const details = summary.closest('details')!
-    expect(details.querySelectorAll('nav a')).toHaveLength(12)
+    expect(details.querySelectorAll('nav a')).toHaveLength(24)
     expect(summary).toHaveAttribute('aria-expanded', 'false')
     expect(within(summary).getByText('點選展開')).toBeInTheDocument()
     details.open = true
@@ -276,12 +301,12 @@ describe('試用回饋：目錄狀態與手機表格語意', () => {
     expect(summary).toHaveAttribute('aria-expanded', 'true')
     fireEvent.click(
       within(details).getByRole('link', {
-        name: '挑選報告內容與預覽',
+        name: '報告（一）：挑查驗單、確認資料、產生預覽',
       }),
     )
     await screen.findByRole('heading', {
       level: 1,
-      name: '挑選報告內容與預覽',
+      name: '報告（一）：挑查驗單、確認資料、產生預覽',
     })
     expect(details).toHaveAttribute('open')
     expect(summary).toHaveAttribute('aria-expanded', 'true')
@@ -387,11 +412,10 @@ describe('SUP-AC20：搜尋', () => {
     expect(
       results().getByRole('link', { name: /我忘記密碼了/ }),
     ).toHaveAttribute('href', '/support/faq/faq-forgot')
-    fireEvent.change(input, { target: { value: '近期已完成' } })
-    expect(results().getByRole('link', { name: /任務清單/ })).toHaveAttribute(
-      'href',
-      '/support/manual/page-tasks',
-    )
+    fireEvent.change(input, { target: { value: '看全部樓層' } })
+    expect(
+      results().getByRole('link', { name: /我的查驗單/ }),
+    ).toHaveAttribute('href', '/support/manual/page-tasks')
   })
 
   it('沒有結果時提示換個說法並連到窗口與回報', async () => {
@@ -499,7 +523,10 @@ describe('SUP-AC07：區塊 ② 對應真實手冊頁', () => {
     expect(here).toHaveAttribute('href', '/support/manual/page-tasks')
     fireEvent.click(here)
     expect(
-      await screen.findByRole('heading', { level: 1, name: '任務清單' }),
+      await screen.findByRole('heading', {
+        level: 1,
+        name: '我的查驗單（現場的清單）',
+      }),
     ).toBeVisible()
   })
 
