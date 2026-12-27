@@ -463,3 +463,30 @@
     transparent
   );
 }
+
+/* 單項更正與更正紀錄（P02）。 */
+.sheet-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.sheet-corrections,
+.sheet-voided {
+  margin-top: var(--space-2);
+}
+.sheet-voided {
+  margin-top: var(--space-4);
+}
+.sheet-corrections ol,
+.sheet-voided ol {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding-inline-start: var(--space-5);
+}
+.sheet-correction-change,
+.sheet-correction-reason {
+  display: block;
+  color: var(--color-text-secondary);
+}
