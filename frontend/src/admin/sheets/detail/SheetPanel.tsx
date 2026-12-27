@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { Button, EmptyState } from '../../../components'
+import { Button, EmptyState, SegmentedFilter } from '../../../components'
 import { sheetsApi } from '../../../sheets'
 import type { SheetDetail, SheetEvent } from '../../../sheets'
 import { OfficeDeficiencies } from './OfficeDeficiencies'
@@ -9,6 +9,14 @@ import { SheetPointCorrection } from '../../../field/evidence/SheetPointCorrecti
 import SheetItems from './SheetItems'
 import { PointCorrections, VoidedResults } from './PointHistory'
 import { useSheetHistory } from './resultHistory'
+import {
+  FILTER_LABELS,
+  failFirst,
+  matches,
+  MIN_POINTS_FOR_FILTER,
+  useOpenDeficiencyPoints,
+  type ItemFilter,
+} from './itemFilter'
 import { SheetPhotos } from './SheetPhotos'
 import { formatSheetDate } from './sheetDate'
 import { readError } from '../resources'
@@ -78,6 +86,16 @@ export default function SheetPanel({
     permissions.includes('inspection_task.correct') &&
     sheet.status === 'COMPLETED' &&
     lifecycle === 'ACTIVE'
+  // 項目多時才給篩選（全部／不符合／不適用／待改善），預設不符合排前面。
+  const [itemFilter, setItemFilter] = useState<ItemFilter>('all')
+  const filterable = sheet.points.length >= MIN_POINTS_FOR_FILTER
+  const openPoints = useOpenDeficiencyPoints(
+    sheet.id,
+    filterable &&
+      tab === '' &&
+      sheet.status === 'COMPLETED' &&
+      sheet.deficiency.open > 0,
+  )
   const history = useSheetHistory(
     sheet.id,
     permissions.includes('inspection_result.read_history') && tab === '',
@@ -188,30 +206,55 @@ export default function SheetPanel({
         onChanged={onChanged}
       />
     )
+  const shown = filterable
+    ? failFirst(sheet.points).filter((p) => matches(p, itemFilter, openPoints))
+    : sheet.points
   const correctingPoint = sheet.points.find((p) => p.point_id === correcting)
   return (
     <>
-      <SheetItems
-        points={sheet.points}
-        pointDetail={(point) => (
-          <PointCorrections point={point} history={history.history} />
-        )}
-        pointExtras={(point) => (
-          <>
-            {canCorrect && point.result && !point.needs_refill && (
-              <div className="sheet-item-actions">
-                <Button
-                  variant="secondary"
-                  aria-label={`更正第 ${point.sequence} 項：${point.title}`}
-                  onClick={() => setCorrecting(point.point_id)}
-                >
-                  更正這一項
-                </Button>
-              </div>
-            )}
-          </>
-        )}
-      />
+      {filterable && (
+        <SegmentedFilter
+          label="檢查項目篩選"
+          value={itemFilter}
+          onChange={setItemFilter}
+          options={(Object.keys(FILTER_LABELS) as ItemFilter[]).map(
+            (value) => ({
+              value,
+              label: FILTER_LABELS[value],
+              count: sheet.points.filter((p) => matches(p, value, openPoints))
+                .length,
+            }),
+          )}
+        />
+      )}
+      {shown.length === 0 ? (
+        <>
+          <h2>檢查項目</h2>
+          <p>沒有符合「{FILTER_LABELS[itemFilter]}」的檢查項目。</p>
+        </>
+      ) : (
+        <SheetItems
+          points={shown}
+          pointDetail={(point) => (
+            <PointCorrections point={point} history={history.history} />
+          )}
+          pointExtras={(point) => (
+            <>
+              {canCorrect && point.result && !point.needs_refill && (
+                <div className="sheet-item-actions">
+                  <Button
+                    variant="secondary"
+                    aria-label={`更正第 ${point.sequence} 項：${point.title}`}
+                    onClick={() => setCorrecting(point.point_id)}
+                  >
+                    更正這一項
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+        />
+      )}
       <VoidedResults
         points={sheet.points}
         history={history.history}
