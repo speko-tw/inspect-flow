@@ -228,6 +228,26 @@ def _standard(point: Mapping[str, Any]) -> str:
     return f"{value} {unit}".strip()
 
 
+def _test_photo_dates(item, photo) -> str | None:
+    """隔夜測試照片依所連項次的日期時間實填值標示，不猜拍攝日。"""
+    if item.get("sheet", {}).get("inspection_type") != "TEST":
+        return None
+    dates = []
+    for point in item.get("points", []):
+        if point["id"] not in photo.get("point_ids", []):
+            continue
+        fields = {
+            field["id"]
+            for field in point.get("measurement_fields", [])
+            if field.get("value_format") == "DATETIME"
+        }
+        for measurement in (point.get("result") or {}).get("measurements", []):
+            value = measurement.get("value")
+            if measurement.get("field_id") in fields and value:
+                dates.append(str(value)[:10])
+    return "、".join(dict.fromkeys(dates)) or None
+
+
 def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
     """依目錄路徑解析文字；簽名／業主簽認值永遠留白。"""
     if path in {"template.signature_role", "template.client_review"}:
@@ -253,25 +273,45 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
         value = read_path(model, path)
         for mapping in model.get("company_roles", []):
             if mapping["role_key"] == role and value is None:
-                value = mapping.get("field_overrides", {}).get("name")
+                value = (
+                    mapping.get("name")
+                    if model.get("format_version", 1) >= 2
+                    else mapping.get("field_overrides", {}).get("name")
+                )
         # 業主沒有改過時，印專案的業主，不能讓表單預設值與產物不一致。
         if path == "company.client" and value in (None, ""):
             value = read_path(model, "project.client_name")
         return _text(value)
     inspector = _inspector(item)
+    sheet = item.get("sheet", {})
+    location = sheet.get("location", {})
+    test_dates = _test_photo_dates(item, photo)
     projections = {
         "project.business_number": read_path(model, "project.project_code"),
         "project.location": read_path(model, "project.site_location"),
-        "inspection_item.section": item.get("title"),
-        "inspection_item.task_name": item.get("task_name"),
+        "inspection_item.section": sheet.get("name", item.get("title")),
+        "inspection_item.task_name": sheet.get("name", item.get("task_name")),
         "inspection_item.inspector": inspector[0],
         "inspection_item.proxy_note": inspector[1],
         # 內建樣板的檢查人員欄：代登時「實際檢查人（代登：登錄者）」。
         "inspection_item.inspector_label": inspector[2],
         "inspection_item.location": _join_nonempty(
-            item.get("zone_name"), item.get("location_text")
+            location.get("zone_name", item.get("zone_name")),
+            location.get("floor"),
+            location.get("text", item.get("location_text")),
         ),
-        "inspection_item.date": format_date(item.get("completed_at")),
+        "inspection_item.date": format_date(
+            sheet.get("inspection_date", item.get("completed_at"))
+        ),
+        "deficiency.item_number": point.get("sequence")
+        if failed(point)
+        else None,
+        "deficiency.description": "\n".join(
+            _join_nonempty(defect.get("place_note"), defect.get("description"))
+            for defect in point.get("defects", [])
+        )
+        if failed(point)
+        else None,
         "inspection_result.item_number": point.get("sequence"),
         "inspection_result.title": point.get("title"),
         "inspection_result.instruction": point.get("instruction"),
@@ -288,26 +328,42 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
         ),
         "evidence.number": context.photo_number if photo else None,
         "evidence.note": photo.get("caption"),
-        "evidence.created_at": _photo_time(
-            photo.get("captured_at") or photo.get("uploaded_at")
-        ),
+        "evidence.created_at": test_dates
+        or _photo_time(photo.get("captured_at") or photo.get("uploaded_at")),
         "evidence.time_label": (
-            "拍攝時間" if photo.get("captured_at") else "上傳時間"
+            "查驗日期"
+            if test_dates
+            else "拍攝時間"
+            if photo.get("captured_at")
+            else "上傳時間"
         ),
         "evidence.points": _photo_points(item, photo),
         "evidence.location": _join_nonempty(
-            item.get("zone_name"), item.get("location_text")
+            location.get("zone_name", item.get("zone_name")),
+            location.get("floor"),
+            location.get("text", item.get("location_text")),
         ),
     }
+    if (
+        path == "inspection_result.result"
+        and model.get("format_version", 1) >= 2
+    ):
+        from app.services.report_docx_v2 import point_outcome
+
+        if not photo or context.point is not None:
+            return point_outcome(point)
     if path.startswith(
-        ("inspection_item.", "inspection_result.", "evidence.")
+        ("inspection_item.", "inspection_result.", "evidence.", "deficiency.")
     ):
         value = projections.get(path)
     else:
         value = read_path(model, path)
         if value is None:
             value = projections.get(path)
-    if path == "report.result_summary":
+    if path == "report.result_summary" or (
+        path == "report.selection.self_inspection_result"
+        and model.get("format_version", 1) >= 2
+    ):
         outcomes = [
             read_path(p, "result.outcome")
             # 逐項目列印的頁面只統計該項目，否則會與同頁表格對不上。

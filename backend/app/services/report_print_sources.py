@@ -122,8 +122,6 @@ def _resolved(mappings, companies) -> list[dict]:
             key: getattr(company, attr) if company else None
             for key, attr in COMPANY_FIELDS.items()
         }
-        if company and not values["name"]:
-            values["name"] = company.name
         if mapping:
             values.update(
                 {

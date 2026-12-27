@@ -79,7 +79,9 @@
                 "id": "measurement.field",
                 "name": "合成量測值",
                 "field_type": "number",
-                "unit": "mm"
+                "unit": "mm",
+                "value_format": "PLAIN",
+                "time_role": null
               }
             ],
             "result": {
@@ -211,7 +213,9 @@
                 "id": "measurement.field",
                 "name": "合成量測值",
                 "field_type": "number",
-                "unit": "mm"
+                "unit": "mm",
+                "value_format": "PLAIN",
+                "time_role": null
               }
             ],
             "result": {

@@ -89,15 +89,13 @@ def test_latest_defect_and_company_changes_are_scoped(session, operator):
     company = Company(name="DEMO 承包", report_name="DEMO 列印名稱", **audit)
     session.add_all([defect, company])
     session.flush()
-    session.add(
-        ReportCompanyRoleMapping(
-            report_id=report.id,
-            role_key="contractor",
-            company_id=company.id,
-            field_overrides_json={"phone": "DEMO"},
-            **audit,
-        )
+    mapping = (
+        session.query(ReportCompanyRoleMapping)
+        .filter_by(report_id=report.id, role_key="contractor")
+        .one()
     )
+    mapping.company_id = company.id
+    mapping.field_overrides_json = {"phone": "DEMO"}
     session.flush()
 
     def snapshot():

@@ -465,6 +465,9 @@ def create_draft(
     actor = session.get(User, actor_id)
     assert actor is not None
     append_event(session, report, actor, "CREATED")
+    from app.services.report_company_roles import prefill_roles
+
+    prefill_roles(session, report, actor)
     return report
 
 

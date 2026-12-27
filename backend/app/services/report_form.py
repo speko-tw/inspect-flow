@@ -64,7 +64,8 @@ _BUILTIN_PRINTED = {
     "project.name": "每頁頁首與自主檢查表",
     "project.business_number": "自主檢查表",
     "report.date": "頁首",
-    "report.workflow": "自主檢查表的施工流程勾選",
+    "company.client": "報告抬頭",
+    "project.location": "報告抬頭",
 }
 
 
@@ -105,6 +106,8 @@ def editable_fields(db: Session, report: Report) -> list[dict]:
             continue
         if path in _BUILTIN_PRINTED and builtin:
             where = f"印在{_BUILTIN_PRINTED[path]}"
+        elif builtin:
+            where = "目前的樣板不會印出這一欄"
         elif path in mapped:
             where = f"印在樣板的「{label}」欄"
         else:

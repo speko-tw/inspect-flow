@@ -1001,9 +1001,16 @@ def _generate_in_slot(
                 template_id=template_id,
                 version_id=template_version_id,
             )
+        from app.services.report_company_roles import (
+            logo_sources,
+            read_company_logos,
+        )
+
+        logos = logo_sources(db, view_model)
         # 結束讀取用的交易；此時佇列尚空，不會誤清任何待清理檔案。
         db.commit()
         photo_bytes = _read_photos(storage, view_model)
+        photo_bytes.update(read_company_logos(storage, logos))
         docx = render_report(
             view_model,
             photo_bytes=photo_bytes,

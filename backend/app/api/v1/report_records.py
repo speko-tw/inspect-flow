@@ -38,6 +38,11 @@ from app.services.report_changes import (
     failure_reason,
     replacement_text,
 )
+from app.services.report_company_roles import (
+    replace_roles,
+    role_form_values,
+    validate_roles,
+)
 from app.services.report_delivery import review_metadata, series_working_states
 from app.services.report_issuance import require_report_write_project
 from app.services.report_numbering import has_control_text
@@ -101,6 +106,15 @@ class DraftReportBody(BaseModel):
         return self
 
 
+class CompanyRoleBody(BaseModel):
+    """RPT-R44：公司角色的單份報告選擇與可清空欄位。"""
+
+    model_config = ConfigDict(extra="forbid")
+    role_key: StrictStr
+    company_id: UUID | None = None
+    field_overrides: dict[str, StrictStr | None] = Field(default_factory=dict)
+
+
 class ReportFormBody(BaseModel):
     """RPT-R02：只接受報告名稱與允許的純文字覆寫。"""
 
@@ -110,6 +124,9 @@ class ReportFormBody(BaseModel):
     expected_form_revision: int = Field(ge=1, strict=True)
     # 使用者看過新預設名稱並選「保留目前填寫」：記住，不再重問。
     keep_default_name: bool = False
+    company_roles: list[CompanyRoleBody] | None = Field(
+        default=None, max_length=2
+    )
 
     @field_validator("name")
     @classmethod
@@ -202,6 +219,7 @@ class ReportDetailResponse(ReportSummary):
 
     name: str | None
     default_name: str
+    company_roles: list[dict] = []
     # 範圍改變後的新預設名稱；使用者選過「保留」或已套用就為 None。
     name_proposal: str | None
     text_fields: dict[str, str]
@@ -881,6 +899,7 @@ def get_project_report(
         # 鍵必須是可編輯欄位目錄的路徑（EDITABLE_TEXT_KEYS），畫面才能把
         # 預設值原樣放進 text_fields 送回；否則會被 422 擋下。
         "defaults": defaults,
+        "company_roles": role_form_values(db, report.id),
         "default_name": default_name,
         "name_proposal": _name_proposal(report, default_name),
         "coverage": [
@@ -1178,14 +1197,45 @@ def update_project_report_form(
                 }
             ]
         raise
+    before_roles = [
+        {
+            key: row[key]
+            for key in ("role_key", "company_id", "field_overrides")
+        }
+        for row in role_form_values(db, report.id)
+    ]
+    roles = (
+        validate_roles(
+            db,
+            report,
+            user,
+            [row.model_dump() for row in body.company_roles],
+        )
+        if body.company_roles is not None
+        else None
+    )
+    after_roles = (
+        [
+            {
+                **row,
+                "company_id": str(row["company_id"])
+                if row["company_id"]
+                else None,
+            }
+            for row in roles
+        ]
+        if roles is not None
+        else before_roles
+    )
     before = {
         "name": report.name_override,
         "text_fields": report.text_overrides_json or {},
+        "company_roles": before_roles,
     }
     name = (
         body.name if "name" in body.model_fields_set else report.name_override
     )
-    after = {"name": name, "text_fields": text}
+    after = {"name": name, "text_fields": text, "company_roles": after_roles}
     editable = report.status in {"DRAFT", "PENDING_ISSUE"}
     # 選「保留」或自己改了名稱，都算使用者已對目前的預設名稱做過決定。
     if editable and (body.keep_default_name or name != before["name"]):
@@ -1202,12 +1252,20 @@ def update_project_report_form(
         name_override=name,
         text_overrides=text,
     )
+    if roles is not None:
+        replace_roles(db, report, user, roles)
     record_audit_event(
         db,
         "report.form_updated",
         entity_id=report.id,
-        before=before,
-        after=after,
+        before={
+            **before,
+            "company_roles": {row["role_key"]: row for row in before_roles},
+        },
+        after={
+            **after,
+            "company_roles": {row["role_key"]: row for row in after_roles},
+        },
         project_id=project_id,
     )
     db.commit()

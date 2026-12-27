@@ -1577,9 +1577,17 @@ def test_create_revision_copies_report_form_values_and_selections(world):
     )
     copied_role = session.scalar(
         select(ReportCompanyRoleMapping).where(
-            ReportCompanyRoleMapping.report_id == revision.id
+            ReportCompanyRoleMapping.report_id == revision.id,
+            ReportCompanyRoleMapping.role_key == "owner",
         )
     )
+    assert set(
+        session.scalars(
+            select(ReportCompanyRoleMapping.role_key).where(
+                ReportCompanyRoleMapping.report_id == revision.id
+            )
+        )
+    ) == {"owner", "contractor", "supervisor"}
     assert copied_selection is not None
     assert (
         copied_selection.source_record_id,

@@ -448,6 +448,8 @@ def load_source_tree(
                 "name": field.name,
                 "field_type": field.field_type,
                 "unit": field.unit,
+                "value_format": field.value_format,
+                "time_role": field.time_role,
             }
         )
     text_standard_by_point = {

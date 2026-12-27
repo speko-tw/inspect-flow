@@ -88,6 +88,13 @@ def review_metadata(
             "items": len(items),
             "points": len(points),
             "photos": sum(len(item["photos"]) for item in items),
+            "open_defects": sum(
+                (defect.get("latest_follow_up") or {}).get("state")
+                != "IMPROVED"
+                for point in points
+                for defect in point.get("defects", [])
+                if (point.get("result") or {}).get("outcome") == "FAIL"
+            ),
             "nonconforming": sum(
                 (point.get("result") or {}).get("outcome") == "FAIL"
                 for point in points
@@ -112,6 +119,9 @@ def issued_detail(
         **summary,
         **metadata,
         "content": {"items": counts["items"], "photos": counts["photos"]},
+        "company_roles": snapshot.data_snapshot_json.get("company_roles", [])
+        if snapshot
+        else [],
         "default_name": "",
         "name_proposal": None,
         "defaults": {},

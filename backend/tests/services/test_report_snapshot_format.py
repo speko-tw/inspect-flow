@@ -140,6 +140,7 @@ def _expected_world(session, operator) -> tuple[dict, dict[str, str]]:
     version = session.get(ReportTemplateVersion, report.template_version_id)
     assert version is not None
     names |= {
+        str(operator.company_id): "operator_company",
         str(version.id): "template_version",
         str(version.template_id): "template",
         str(point.source_point_id): "point.source",

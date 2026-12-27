@@ -1677,7 +1677,7 @@ register_audit_event(
     "report.form_updated",
     entity_type="report",
     kind=AuditEventKind.UPDATED,
-    fields=("name", "text_fields"),
+    fields=("name", "text_fields", "company_roles"),
     always_recorded=("name", "text_fields"),
     nullable_fields=("name",),
     project_scoped=True,

@@ -783,6 +783,10 @@ def _render_builtin_report(
     preview: bool,
 ):
     """RPT-R07：將內建通用版型展開為每任務一表及分組照片頁。"""
+    if model.get("format_version", 1) >= 2:
+        from app.services.report_docx_v2 import render_print_v2
+
+        return render_print_v2(model, photos)
     document = Document()
     configure_builtin_document(document)
     section = document.sections[0]
