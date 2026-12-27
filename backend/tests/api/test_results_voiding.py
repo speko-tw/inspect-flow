@@ -451,7 +451,8 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
 
     w = _result_world(db_session, make_client)
     assert _put(w, {"outcome": "PASS"}).status_code == 201
-    photo_id = _photo(w, monkeypatch, tmp_path)
+    photo_root = tmp_path / "evidence"
+    photo_id = _photo(w, monkeypatch, photo_root)
     restoring = state == "restoring"
     if state == "completed":
         for point in w["points"][1:]:
@@ -495,12 +496,13 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
     result_id = db_session.scalar(select(InspectionResult.id))
     snapshots = db_session.scalars(select(TaskRequirementSnapshot)).all()
     before_snapshots = [(s.id, s.is_current) for s in snapshots]
-    # 只比對影像檔；SQLite 的 WAL 位元組在回滾後也可能不同，不代表資料有變。
+    # 影像根目錄與 DB 分開，避免不同 fixture 的 WAL 檔名滲入影像比對。
     files = {
-        p.name: p.read_bytes()
-        for p in tmp_path.rglob("*")
-        if p.is_file() and not p.name.startswith("test.db")
+        p.relative_to(photo_root).as_posix(): p.read_bytes()
+        for p in photo_root.rglob("*")
+        if p.is_file()
     }
+    assert files, "影像根目錄必須確實包含已上傳的檔案"
     original = inspection_planning_tasks.record_audit_event
     seen = []
 
@@ -563,9 +565,9 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
         before_completion
     )
     assert files == {
-        p.name: p.read_bytes()
-        for p in tmp_path.rglob("*")
-        if p.is_file() and not p.name.startswith("test.db")
+        p.relative_to(photo_root).as_posix(): p.read_bytes()
+        for p in photo_root.rglob("*")
+        if p.is_file()
     }
 
 

@@ -177,6 +177,7 @@ export function highestRoleLabel(
  */
 export const BUTTON_COPY = {
   handleDeficiency: '處理缺失',
+  viewDeficiency: '看缺失',
   saveAndLeave: '暫存離開',
   nextItem: '下一項',
   previousItem: '上一項',

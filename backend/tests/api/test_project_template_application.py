@@ -760,9 +760,11 @@ def test_historic_project_item_without_source_path_is_returned_as_unknown(
     )
     assert response.status_code == 200, response.text
     stored = response.json()["items"][0]
-    assert stored["source_template_name"] == "Repeated source name"
-    assert stored["source_category_name"] is None
-    assert stored["source_system_name"] is None
+    assert stored["source"] == {
+        "template_name": "Repeated source name",
+        "category_name": None,
+        "system_name": None,
+    }
 
 
 def test_apply_empty_system_returns_successful_empty_list(

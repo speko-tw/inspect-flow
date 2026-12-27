@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
+import { BUTTON_COPY } from '../../../terms'
+
 import {
   Badge,
   BadgeRow,
@@ -478,7 +480,9 @@ export default function SheetDetailPage({
         })
       }
     >
-      {canHandleDeficiency ? '處理缺失' : '看缺失'}
+      {canHandleDeficiency
+        ? BUTTON_COPY.handleDeficiency
+        : BUTTON_COPY.viewDeficiency}
     </Button>
   ) : can('make_report') && !sheet.report_refs.length ? (
     <Link className="btn btn-primary" to={toReport}>

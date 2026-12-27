@@ -28,7 +28,13 @@ from app.db.engine import (
     get_engine,
 )
 from app.main import create_app
-from app.models import AuditLog, InspectionResult, InspectionTask, ResultDraft
+from app.models import (
+    AuditLog,
+    InspectionResult,
+    InspectionTask,
+    Report,
+    ResultDraft,
+)
 from tests.api.test_completion_validation import _ready
 from tests.api.test_inspection_planning_api import (
     _dispatched_field_task,
@@ -518,31 +524,13 @@ def test_restore_vs_delete(engine, db_session, make_client, capsys, first):
 # --------------------------------------------------------------------
 
 
-def _report_lock(dialect: str):
-    def match(sql: str) -> bool:
-        if dialect == "sqlite":
-            return sql.lstrip().startswith("UPDATE reports SET ")
-        return "FROM reports" in sql and "FOR UPDATE" in sql
-
-    return match
-
-
-def _project_write(dialect: str):
-    """專案列的寫入鎖（建立報告用）。"""
-
-    def match(sql: str) -> bool:
-        return sql.lstrip().startswith("UPDATE projects SET updated_at")
-
-    return match
-
-
-def _project_share(dialect: str):
-    """作廢鎖單之後共享鎖專案列。"""
+def _source_task_lock(dialect: str):
+    """新增收錄先共享鎖來源單；與作廢的排他單鎖互斥（RPT-R42）。"""
 
     def match(sql: str) -> bool:
         if dialect == "sqlite":
-            return sql.lstrip().startswith("UPDATE projects SET updated_at")
-        return "FROM projects" in sql and "FOR SHARE" in sql
+            return sql.lstrip().startswith("UPDATE inspection_tasks SET ")
+        return "FROM inspection_tasks" in sql and "FOR SHARE" in sql
 
     return match
 
@@ -588,7 +576,7 @@ def _selected(db: Session, report_id: UUID) -> int:
 def test_cancel_vs_report_selection(
     engine, db_session, make_client, capsys, first
 ):
-    """作廢與「把這張單收進既有報告」搶同一份報告：只有一方生效。"""
+    """新增收錄與作廢依單鎖排序；草稿須被原子移出（SHT-R45）。"""
     data, task, admin = _report_world(db_session, make_client)
     report_id = data["report"].id
     project_id = data["project"].id
@@ -611,7 +599,11 @@ def test_cancel_vs_report_selection(
     }
     names = ("cancel", "select")
     results = _race(
-        engine, names[first], ops, locks=_report_lock, capsys=capsys
+        engine,
+        names[first],
+        ops,
+        locks={"cancel": _task_lock, "select": _source_task_lock},
+        capsys=capsys,
     )
     current = _must(db_session, task.id)
     if names[first] == "cancel":
@@ -621,12 +613,14 @@ def test_cancel_vs_report_selection(
         assert results["select"].status_code == 422, results["select"].text
         assert _selected(db_session, report_id) == 0
     else:
-        # 收錄先到：作廢看到收錄而回 409，單維持已完成，收錄保留。
+        # RPT-R42：僅草稿收錄不擋作廢；重試後同交易移出並標預覽過期。
         assert results["select"].status_code == 200, results["select"].text
-        assert results["cancel"].status_code == 409, results["cancel"].text
-        assert _codes(results["cancel"]) == "inspection_task.in_issued_report"
-        assert current.status == "COMPLETED"
-        assert _selected(db_session, report_id) == 1
+        assert results["cancel"].status_code == 200, results["cancel"].text
+        assert current.status == "CANCELLED"
+        assert _selected(db_session, report_id) == 0
+        db_session.refresh(data["report"])
+        assert data["report"].status == "DRAFT"
+        assert data["report"].preview_stale is True
     # 沒有「單已作廢、報告仍收著」的情況；作廢事件與結果一致。
     cancelled = _events(db_session, task.id, "inspection_task.cancelled")
     assert cancelled == (1 if current.status == "CANCELLED" else 0)
@@ -639,8 +633,7 @@ def test_cancel_vs_report_selection(
 def test_cancel_vs_report_created_from_a_selection(
     engine, db_session, make_client, capsys, first
 ):
-    """作廢與「從挑選範圍直接建立新報告」：新報告不在作廢先鎖的集合內，要靠
-    專案列的鎖互斥。"""
+    """新報告先共享鎖來源單；作廢重試後移出新發現的草稿（RPT-R42）。"""
     data, task, admin = _report_world(db_session, make_client)
     project_id = data["project"].id
     cancel_client = _as(make_client, db_session, admin)
@@ -663,7 +656,7 @@ def test_cancel_vs_report_created_from_a_selection(
         engine,
         names[first],
         ops,
-        locks={"cancel": _project_share, "create": _project_write},
+        locks={"cancel": _task_lock, "create": _source_task_lock},
         capsys=capsys,
     )
     current = _must(db_session, task.id)
@@ -681,12 +674,13 @@ def test_cancel_vs_report_created_from_a_selection(
     if names[first] == "cancel":
         assert results["cancel"].status_code == 200, results["cancel"].text
         assert current.status == "CANCELLED"
-        assert results["create"].status_code in (409, 422), results[
-            "create"
-        ].text
+        assert results["create"].status_code == 422, results["create"].text
         assert included == 0
     else:
         assert results["create"].status_code == 201, results["create"].text
-        assert results["cancel"].status_code == 409, results["cancel"].text
-        assert _codes(results["cancel"]) == "inspection_task.in_issued_report"
-        assert current.status == "COMPLETED" and included == 1
+        assert results["cancel"].status_code == 200, results["cancel"].text
+        assert current.status == "CANCELLED" and included == 0
+        report = db_session.get(Report, UUID(results["create"].json()["id"]))
+        assert report is not None and report.status == "DRAFT"
+        assert report.preview_stale is True
+    assert _events(db_session, task.id, "inspection_task.cancelled") == 1

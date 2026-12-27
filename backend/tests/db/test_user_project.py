@@ -442,6 +442,8 @@ class TestProjectBusinessFields:
             "client_name",
             "site_location",
             "company_role",
+            "default_report_template_id",
+            "report_number_start",
             "planned_start_date",
             "planned_completion_date",
             "lifecycle_state",
@@ -460,7 +462,12 @@ class TestProjectBusinessFields:
             "company_role",
         ):
             assert columns[field]["nullable"] is False
-        for field in ("planned_start_date", "planned_completion_date"):
+        for field in (
+            "planned_start_date",
+            "planned_completion_date",
+            "default_report_template_id",
+            "report_number_start",
+        ):
             assert columns[field]["nullable"] is True
 
         first = Project(**self._values(owner.id))
@@ -472,6 +479,8 @@ class TestProjectBusinessFields:
         assert first.lifecycle_state == "ACTIVE"
         assert first.lifecycle_revision == 0
         assert first.archived_at is None
+        assert first.default_report_template_id is None
+        assert first.report_number_start is None
 
         dated = Project(
             **self._values(owner.id),

@@ -131,6 +131,8 @@ def test_next_release_new_tables_are_declared_empty(monkeypatch):
         row["name"]: row["expected_rows"] for row in result["tables"]["new"]
     } == {
         "report_template_leases": 0,
+        # M3 的只追加登記事件表，升級後沒有既有事件。
+        "report_events": 0,
         # 同版的 #922 專案公司新表。
         "project_company_sets": 0,
         "project_companies": 0,
