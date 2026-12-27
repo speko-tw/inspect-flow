@@ -349,7 +349,7 @@ export default function ProjectLifecyclePanel({
                 />
                 <InfoRow
                   align="end"
-                  label="已完成、還沒收進報告的單"
+                  label="已查完、還沒收進報告的單（含缺失待處理）"
                   value={`${impact.completed_unreported_task_count} 張`}
                 />
                 <InfoRow

@@ -51,6 +51,10 @@ it('先列影響、取消不寫入，確認時帶版本，連按只送一次', a
   expect(dialog).toHaveClass('confirm-box-modal')
   expect(screen.getByText('2 張')).toBeVisible()
   expect(screen.getByText('4 份')).toBeVisible()
+  // 這一列含「缺失待處理」的單，所以會比概況的「完成」張數多；字面上講清楚。
+  expect(
+    screen.getByText('已查完、還沒收進報告的單（含缺失待處理）'),
+  ).toBeVisible()
   expect(screen.getByRole('button', { name: '確認結案' })).toHaveClass(
     'btn-primary',
   )

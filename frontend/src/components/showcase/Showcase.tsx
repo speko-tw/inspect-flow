@@ -315,7 +315,7 @@ function Statuses() {
             align="end"
           />
           <InfoRow
-            label="已完成、還沒收進報告的單"
+            label="已查完、還沒收進報告的單（含缺失待處理）"
             value="20 張"
             align="end"
           />
