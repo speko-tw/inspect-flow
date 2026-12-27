@@ -41,6 +41,15 @@ from tests.api.test_inspection_planning_api import (
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
+def _token_for_patch(
+    client: TestClient, item_url: str, body: dict[str, object]
+) -> str:
+    """每個並行 PATCH 都從相同資料庫基線取得有效預覽 token。"""
+    preview = client.post(item_url + ":preview-change", json=body)
+    assert preview.status_code == 200, preview.text
+    return preview.json()["preview_token"]
+
+
 def test_project_item_patch_can_swap_point_sequences_on_postgresql(
     engine: Engine,
     db_session: Session,
@@ -54,47 +63,49 @@ def test_project_item_patch_can_swap_point_sequences_on_postgresql(
     project = world["project"]
     admin = world["admin"]
     item_url = f"/api/v1/projects/{project.id}/inspection-items/{item.id}"
+    initial_body: dict[str, object] = {
+        "inspection_points": [
+            {
+                "sequence": sequence,
+                "title": f"點位 {sequence}",
+                "instruction": "初始說明",
+                "text_standard": {"text": "初始標準"},
+                "measurement_fields": [],
+                "evidence_requirements": [{"min_count": 1}],
+            }
+            for sequence in (1, 2)
+        ]
+    }
     preview = world["admin"].post(
-        item_url + ":preview-change", json={"title": "並行修改甲"}
+        item_url + ":preview-change", json=initial_body
     )
-    preview_token = preview.json()["preview_token"]
-    initial = admin.patch(
-        item_url,
-        json={
-            "inspection_points": [
-                {
-                    "sequence": sequence,
-                    "title": f"點位 {sequence}",
-                    "instruction": "初始說明",
-                    "text_standard": {"text": "初始標準"},
-                    "measurement_fields": [],
-                    "evidence_requirements": [{"min_count": 1}],
-                }
-                for sequence in (1, 2)
-            ]
-        },
-    )
+    assert preview.status_code == 200, preview.text
+    initial_body["preview_token"] = preview.json()["preview_token"]
+    initial = admin.patch(item_url, json=initial_body)
     assert initial.status_code == 200, initial.text
     points = initial.json()["inspection_points"]
 
-    swapped = admin.patch(
-        item_url,
-        json={
-            "inspection_points": [
-                {
-                    "id": point["id"],
-                    "sequence": 3 - point["sequence"],
-                    "title": point["title"],
-                    "instruction": point["instruction"],
-                    "text_standard": point["text_standard"],
-                    "numeric_standard": None,
-                    "measurement_fields": [],
-                    "evidence_requirements": [{"min_count": 1}],
-                }
-                for point in points
-            ]
-        },
+    swapped_body: dict[str, object] = {
+        "inspection_points": [
+            {
+                "id": point["id"],
+                "sequence": 3 - point["sequence"],
+                "title": point["title"],
+                "instruction": point["instruction"],
+                "text_standard": point["text_standard"],
+                "numeric_standard": None,
+                "measurement_fields": [],
+                "evidence_requirements": [{"min_count": 1}],
+            }
+            for point in points
+        ]
+    }
+    preview = world["admin"].post(
+        item_url + ":preview-change", json=swapped_body
     )
+    assert preview.status_code == 200, preview.text
+    swapped_body["preview_token"] = preview.json()["preview_token"]
+    swapped = admin.patch(item_url, json=swapped_body)
     assert swapped.status_code == 200, swapped.text
     assert {
         point["id"]: point["sequence"]
@@ -281,9 +292,10 @@ def test_concurrent_project_item_patches_preserve_revision_history(
         event.remove(app_engine, "after_cursor_execute", after_cursor_execute)
         event.remove(app_engine, "commit", on_commit)
 
-    assert sorted(response.status_code for response in responses) == [200, 409], [
-        response.text for response in responses
-    ]
+    assert sorted(response.status_code for response in responses) == [
+        200,
+        409,
+    ], [response.text for response in responses]
     assert len(item_lock_connection_ids) == 2
     assert first_connection_id != second_connection_id
     second_attempt = lock_events.index("second_lock_attempted")
@@ -374,22 +386,23 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
     observed: list[str] = []
     request_connection_ids: dict[int, str] = {}
     request_backend_pids: dict[str, int] = {}
+    request_kinds: dict[int, str] = {}
     app_engine = get_engine()
 
-    def is_create_source_lock(statement: str) -> bool:
+    def is_source_item_lock(statement: str, parameters: object) -> bool:
         normalized = " ".join(statement.lower().split())
         return (
             "project_inspection_items" in normalized
-            and "from project_inspection_items" in normalized
-            and " for update" in normalized
+            and "project_inspection_items.id in (" in normalized
+            and (
+                " for update" in normalized
+                or " for no key update" in normalized
+            )
+            and str(item.id) in str(parameters)
         )
 
-    def is_patch_item_lock(statement: str) -> bool:
-        normalized = statement.lower()
-        return (
-            "project_inspection_items" in normalized
-            and "for no key update" in normalized
-        )
+    def is_patch_name_lock(statement: str) -> bool:
+        return "pg_advisory_xact_lock(" in statement.lower()
 
     def wait_for_lock_wait(backend_pid: int, blocker_pid: int) -> None:
         deadline = monotonic() + 10
@@ -436,39 +449,35 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
     def before_cursor_execute(
         connection, cursor, statement, parameters, context, executemany
     ) -> None:
-        if is_create_source_lock(statement):
+        connection_id = id(connection)
+        if is_patch_name_lock(statement):
+            request_kinds[connection_id] = "item_patch"
+        if is_source_item_lock(statement, parameters):
             backend_pid = (
                 connection.connection.driver_connection.info.backend_pid
             )
+            request_name = request_kinds.get(connection_id, "task_create")
             with events_lock:
-                observed.append("create_lock_attempted")
-                request_backend_pids["task_create"] = backend_pid
-            create_lock_attempted.set()
-        if is_patch_item_lock(statement):
-            backend_pid = (
-                connection.connection.driver_connection.info.backend_pid
-            )
-            with events_lock:
-                observed.append("patch_lock_attempted")
-                request_backend_pids["item_patch"] = backend_pid
-            patch_lock_attempted.set()
+                observed.append(f"{request_name}_lock_attempted")
+                request_backend_pids[request_name] = backend_pid
+            if request_name == "item_patch":
+                patch_lock_attempted.set()
+            else:
+                create_lock_attempted.set()
 
     def after_cursor_execute(
         connection, cursor, statement, parameters, context, executemany
     ) -> None:
-        if is_create_source_lock(statement):
+        if is_source_item_lock(statement, parameters):
+            request_name = request_kinds.get(id(connection), "task_create")
             with events_lock:
-                observed.append("create_lock_acquired")
-                request_connection_ids[id(connection)] = "task_create"
-            create_lock_acquired.set()
-            if first_writer == "task_create":
-                assert release_first_writer.wait(timeout=30)
-        if is_patch_item_lock(statement):
-            with events_lock:
-                observed.append("patch_lock_acquired")
-                request_connection_ids[id(connection)] = "item_patch"
-            patch_lock_acquired.set()
-            if first_writer == "item_patch":
+                observed.append(f"{request_name}_lock_acquired")
+                request_connection_ids[id(connection)] = request_name
+            if request_name == "item_patch":
+                patch_lock_acquired.set()
+            else:
+                create_lock_acquired.set()
+            if first_writer == request_name:
                 assert release_first_writer.wait(timeout=30)
 
     def on_commit(connection) -> None:
@@ -523,7 +532,9 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
 
     assert create_response.status_code == 201, create_response.text
     expected_patch_status = 409 if first_writer == "task_create" else 200
-    assert patch_response.status_code == expected_patch_status, patch_response.text
+    assert patch_response.status_code == expected_patch_status, (
+        patch_response.text
+    )
     if first_writer == "task_create":
         assert patch_response.json()["error"]["code"] == (
             "project_inspection_item.preview_stale"
@@ -532,17 +543,21 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
     assert patch_lock_acquired.is_set()
     assert lock_wait_confirmed.is_set()
     if first_writer == "task_create":
-        assert observed.index("create_lock_acquired") < observed.index(
-            "patch_lock_attempted"
+        assert observed.index("task_create_lock_acquired") < observed.index(
+            "item_patch_lock_attempted"
         )
     else:
-        assert observed.index("patch_lock_acquired") < observed.index(
-            "create_lock_attempted"
+        assert observed.index("item_patch_lock_acquired") < observed.index(
+            "task_create_lock_attempted"
         )
-    expected_commits = ["task_create_commit"] if first_writer == "task_create" else [
-        "item_patch_commit",
-        "task_create_commit",
-    ]
+    expected_commits = (
+        ["task_create_commit"]
+        if first_writer == "task_create"
+        else [
+            "item_patch_commit",
+            "task_create_commit",
+        ]
+    )
     commits = [event for event in observed if event.endswith("_commit")]
     assert commits == expected_commits
 
@@ -562,7 +577,9 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
     assert snapshot is not None
     assert stored_item is not None
     expected_revision = 1 if first_writer == "task_create" else 2
-    expected_title = item.title if first_writer == "task_create" else "並行後標準"
+    expected_title = (
+        item.title if first_writer == "task_create" else "並行後標準"
+    )
     assert stored_item.standard_revision == expected_revision
     assert stored_item.title == expected_title
     assert snapshot.source_standard_revision == stored_item.standard_revision
@@ -588,6 +605,9 @@ def test_concurrent_project_item_patches_serialize_on_sqlite_session_touch(
 
     barrier = Barrier(2)
     item_url = f"/api/v1/projects/{project.id}/inspection-items/{item.id}"
+    preview_token = _token_for_patch(
+        world["admin"], item_url, {"title": "SQLite 並行修改"}
+    )
 
     def patch(client: TestClient, title: str):
         barrier.wait(timeout=10)
@@ -608,9 +628,10 @@ def test_concurrent_project_item_patches_serialize_on_sqlite_session_touch(
             )
         )
 
-    assert sorted(response.status_code for response in responses) == [200, 409], [
-        response.text for response in responses
-    ]
+    assert sorted(response.status_code for response in responses) == [
+        200,
+        409,
+    ], [response.text for response in responses]
     db_session.expire_all()
     stored_item = db_session.get(ProjectInspectionItem, item.id)
     assert stored_item is not None
@@ -833,6 +854,14 @@ def test_concurrent_item_name_writes_reject_duplicate(
     item_id = world["item"].id
     other_id = world["item_two"].id
     clients = _two_admin_clients(db_session, world, make_client)
+    preview_tokens = {
+        target_id: _token_for_patch(
+            clients[0],
+            f"/api/v1/projects/{project_id}/inspection-items/{target_id}",
+            {"title": "target NAME"},
+        )
+        for target_id in (item_id, other_id)
+    }
 
     def call(action, client):
         if action == "other" and other_action == "apply":
@@ -844,7 +873,10 @@ def test_concurrent_item_name_writes_reject_duplicate(
         target_id = item_id if action == "rename" else other_id
         return client.patch(
             f"/api/v1/projects/{project_id}/inspection-items/{target_id}",
-            json={"title": "target NAME"},
+            json={
+                "title": "target NAME",
+                "preview_token": preview_tokens[target_id],
+            },
         )
 
     other = "other" if first_action == "rename" else "rename"
@@ -1135,13 +1167,20 @@ def test_deactivation_and_item_patch_serialize_source(
     original_instruction = world["item"].instruction
     clients = _two_admin_clients(db_session, world, make_client)
     item_url = f"/api/v1/projects/{project_id}/inspection-items/{item_id}"
+    patch_token = _token_for_patch(
+        clients[0], item_url, {"instruction": "並行後說明"}
+    )
 
     def call(action, client):
         if action == "deactivate":
             return client.post(f"{item_url}:deactivate")
         return client.patch(
             item_url,
-            json={"instruction": "並行後說明", "reinspect": False},
+            json={
+                "instruction": "並行後說明",
+                "reinspect": False,
+                "preview_token": patch_token,
+            },
         )
 
     other = "patch" if first_action == "deactivate" else "deactivate"

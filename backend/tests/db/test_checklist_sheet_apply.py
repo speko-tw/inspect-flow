@@ -598,8 +598,10 @@ def test_parallel_edits_are_serialized(world, engine, make_client):
     for client in clients:
         client.cookies.update(world.office.cookies)
     preview = world.office.post(
-        f"{path(world)}/{item['id']}:preview-change", json={}
+        f"{path(world)}/{item['id']}:preview-change",
+        json={"title": "DEMO concurrent 0"},
     )
+    assert preview.status_code == 200, preview.text
     token = preview.json()["preview_token"]
 
     def update(index):
@@ -815,9 +817,12 @@ def test_lock_timeout_retries_then_busy_without_write(
         raise OperationalError("SELECT FOR UPDATE", {}, LockTimeoutError())
 
     monkeypatch.setattr(editing, "lock_rows", locked)
-    response = world.office.patch(
-        f"{path(world)}/{item['id']}", json={"title": "DEMO blocked"}
+    body = add_preview_token(
+        world,
+        item,
+        {"title": "DEMO blocked"},
     )
+    response = world.office.patch(f"{path(world)}/{item['id']}", json=body)
     assert response.status_code == 503, response.text
     assert response.json()["error"]["code"] == "server.busy"
     assert len(calls) == 3
@@ -1229,7 +1234,10 @@ def test_standard_change_omits_draft_deleted_before_lock(
         "project_inspection_item.preview_stale"
     )
     assert seen == [deleted_id]
-    assert len(response.json()["error"]["details"]["open_sheets"]) == 2
+    assert len(response.json()["error"]["details"]["open_sheets"]) == 1
+    assert response.json()["error"]["details"]["open_sheets"][0]["id"] == (
+        str(surviving_id)
+    )
     db_session.expire_all()
     assert db_session.get(InspectionTask, deleted_id) is not None
     assert current(db_session, surviving_id).instruction == item["instruction"]
