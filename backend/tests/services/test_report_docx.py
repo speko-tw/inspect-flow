@@ -1557,6 +1557,11 @@ def test_deficiency_rows_use_parsed_spaced_fields(
     world, field, split_runs, wrapped
 ):
     model, images = world
+    # PRINTFIX：舊測試鎖住 result.comment；改驗真正缺失，保留 split/wrapper。
+    model["inspection_items"][0]["points"][1]["defects"] = [
+        {"place_note": "DEMO 東側", "description": "DEMO 缺失一"},
+        {"place_note": "DEMO 西側", "description": "DEMO 缺失二"},
+    ]
     document = Document()
     document.add_paragraph("{{工程名稱}} {{文件編號}}")
     paragraph = document.add_table(rows=1, cols=1).cell(0, 0).paragraphs[0]
@@ -1589,7 +1594,11 @@ def test_deficiency_rows_use_parsed_spaced_fields(
     rows = output.tables[0].rows
     assert len(rows) == 1
     text = "".join(n.text or "" for n in rows[0]._tr.iter(qn("w:t")))
-    assert text == ("2" if field == "缺失項次" else "待整理")
+    assert text == (
+        "2"
+        if field == "缺失項次"
+        else "DEMO 東側、DEMO 缺失一\nDEMO 西側、DEMO 缺失二"
+    )
 
 
 @pytest.mark.parametrize("wrapper_tag", ["w:sdt", "w:customXml"])

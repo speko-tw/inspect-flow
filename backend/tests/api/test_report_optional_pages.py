@@ -7,6 +7,7 @@ import pytest
 
 from app.models import Report
 from app.services.report_view_model import build_report_view_model
+from tests.api.test_report_source_drift import env as env
 from tests.api.test_report_sources_b3 import source_env as source_env
 from tests.services.test_report_selection import _NOW
 
@@ -94,3 +95,39 @@ def test_optional_pages_reject_invalid_without_mutation(source_env, value):
     )
     assert response.status_code == 422, response.text
     assert response.json()["error"]["fields"][0]["path"] == "/optional_pages"
+
+
+def test_optional_pages_change_expires_preview_without_rewriting_snapshot(env):
+    """選配頁變更必須讓舊預覽過期，重新產製才更新快照內容。"""
+    from app.models import ReportSnapshot
+    from tests.api.test_report_source_drift import _generate, _status
+
+    assert _generate(env).status_code == 200
+    before = _status(env)
+    assert before["preview_stale"] is False
+    report_id = UUID(before["snapshot_id"])
+    original = deepcopy(
+        env["db"].get(ReportSnapshot, report_id).data_snapshot_json
+    )
+    response = env["client"].patch(
+        env["base"] + "/form",
+        json={
+            "expected_form_revision": before["form_revision"],
+            "optional_pages": ["owner_form"],
+        },
+    )
+    assert response.status_code == 200, response.text
+    changed = _status(env)
+    assert changed["status"] == "EXPIRED" and changed["preview_stale"]
+    assert changed["snapshot_id"] == before["snapshot_id"]
+    assert (
+        env["db"].get(ReportSnapshot, report_id).data_snapshot_json == original
+    )
+    assert _generate(env).status_code == 200
+    after = _status(env)
+    assert after["preview_stale"] is False
+    assert after["snapshot_id"] != before["snapshot_id"]
+    snapshot = env["db"].get(ReportSnapshot, UUID(after["snapshot_id"]))
+    assert snapshot.data_snapshot_json["report"]["optional_pages"] == [
+        "owner_form"
+    ]

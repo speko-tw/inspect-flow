@@ -185,7 +185,9 @@ def _outcome(result: Mapping[str, Any]) -> str:
     return value
 
 
-def _measurements(point: Mapping[str, Any], result: Mapping[str, Any]) -> str:
+def _measurements(
+    point: Mapping[str, Any], result: Mapping[str, Any], *, format_v2=False
+) -> str:
     fields = {str(f["id"]): f for f in point.get("measurement_fields", [])}
     values = []
     for measurement in result.get("measurements", []):
@@ -193,6 +195,10 @@ def _measurements(point: Mapping[str, Any], result: Mapping[str, Any]) -> str:
         label = field.get("name", "實測值")
         value = measurement.get("value")
         if value is not None:
+            if format_v2 and field.get("value_format") == "DATETIME":
+                from app.services.report_docx_v2 import print_date
+
+                value = print_date(value)
             unit = measurement.get("unit") or field.get("unit") or ""
             values.append(f"{label}：{value}{(' ' + unit) if unit else ''}")
     return "；".join(values)
@@ -286,6 +292,8 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
     sheet = item.get("sheet", {})
     location = sheet.get("location", {})
     test_dates = _test_photo_dates(item, photo)
+    if test_dates and model.get("format_version", 1) >= 2:
+        test_dates = test_dates.replace("-", "/")
     projections = {
         "project.business_number": read_path(model, "project.project_code"),
         "project.location": read_path(model, "project.site_location"),
@@ -316,7 +324,9 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
         "inspection_result.title": point.get("title"),
         "inspection_result.instruction": point.get("instruction"),
         "inspection_result.standard": _standard(point),
-        "inspection_result.actual_condition": _measurements(point, result),
+        "inspection_result.actual_condition": _measurements(
+            point, result, format_v2=model.get("format_version", 1) >= 2
+        ),
         "inspection_result.result": (
             _photo_result(item, photo)
             if photo and context.point is None
@@ -370,6 +380,17 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
             for i in ([item] if item else model["inspection_items"])
             for p in i.get("points", [])
         ]
+        if model.get("format_version", 1) >= 2:
+            from app.services.report_docx_v2 import point_outcome
+
+            # 與六欄表的結果共用分類，每個項次恰好計入一類。
+            outcomes = [
+                "NA"
+                if (label := point_outcome(p)).startswith("不適用")
+                else {"符合": "PASS", "不符合": "FAIL"}.get(label, "RECORD")
+                for i in ([item] if item else model["inspection_items"])
+                for p in i.get("points", [])
+            ]
         value = "、".join(
             f"{label} {outcomes.count(code)}"
             for code, label in (
@@ -378,6 +399,8 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
                 ("NA", "不適用"),
             )
         )
+        if outcomes.count("RECORD"):
+            value += f"、只記錄 {outcomes.count('RECORD')}"
     return _text(value)
 
 

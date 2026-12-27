@@ -8,6 +8,7 @@ from tests.api.test_report_form_rules import (
 )
 from tests.api.test_report_optional_pages import (
     source_env,
+    test_optional_pages_change_expires_preview_without_rewriting_snapshot,
     test_optional_pages_defaults_patch_noop_and_snapshot,
     test_optional_pages_reject_invalid_without_mutation,
 )
@@ -51,6 +52,7 @@ __all__ = [
     "test_latest_defect_and_company_changes_are_scoped",
     "test_snapshot_content_and_hash_input_match_the_recorded_format",
     "test_optional_pages_defaults_patch_noop_and_snapshot",
+    "test_optional_pages_change_expires_preview_without_rewriting_snapshot",
     "test_optional_pages_reject_invalid_without_mutation",
     "test_company_roles_candidate_scope_and_empty_full_name",
     "test_company_roles_prefill_and_report_only_overrides",

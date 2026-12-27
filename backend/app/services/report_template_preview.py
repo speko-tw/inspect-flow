@@ -264,29 +264,43 @@ def render_template_preview(
         raise ReportTemplateError(exc.code) from exc
     builtin = builtin_template and is_builtin_mvp_template(content)
     model = _sample_model(mapping, utc_now())
-    if builtin:
-        # 內建試印須走目前的格式 2，不能讓管理者看到舊版七欄版面。
-        model["format_version"] = 2
-        model["report"].update(letter="A", send_no=1, optional_pages=[])
-        model["company_roles"] = [
-            {"role_key": "contractor", "name": "DEMO 承包廠商"},
-            {"role_key": "supervisor", "name": "DEMO 監造單位"},
-        ]
-        for item in model["inspection_items"]:
-            item["task_id"] = item["id"]
-            item["sheet"] = {
-                "name": item["title"],
-                "checklist_name": "DEMO 檢查表",
-                "inspection_type": "BUILD",
-                "inspection_date": model["report"]["date"],
-                "location": {
-                    "zone_name": item["zone_name"],
-                    "text": item["location_text"],
-                },
-            }
-            for point in item["points"]:
-                if point["result"].get("outcome") == "NA":
-                    point["result"]["na_kind"] = "NONE"
+    # 所有樣板試印使用目前格式，與真正產製讀取同一組來源形狀。
+    model["format_version"] = 2
+    model["report"].update(letter="A", send_no=1, optional_pages=[])
+    model["report"].pop("revision_label", None)
+    model["template_version"]["is_builtin"] = builtin
+    model["company_roles"] = [
+        {"role_key": "contractor", "name": "DEMO 承包廠商"},
+        {"role_key": "supervisor", "name": "DEMO 監造單位"},
+    ]
+    for item in model["inspection_items"]:
+        item["task_id"] = item["id"]
+        item["sheet"] = {
+            "name": item["title"],
+            "checklist_name": "DEMO 檢查表",
+            "inspection_type": "BUILD",
+            "inspection_date": model["report"]["date"],
+            "location": {
+                "zone_name": item["zone_name"],
+                "text": item["location_text"],
+            },
+        }
+        for point in item["points"]:
+            if point["result"].get("outcome") == "NA":
+                point["result"]["na_kind"] = "NONE"
+            point["defects"] = (
+                [
+                    {
+                        "seq": 1,
+                        "place_note": "DEMO 缺失位置",
+                        "description": "DEMO 待改善說明",
+                        "severity": "MINOR",
+                        "latest_follow_up": None,
+                    }
+                ]
+                if point["result"].get("outcome") == "FAIL"
+                else []
+            )
     try:
         return render_report_docx(
             model,

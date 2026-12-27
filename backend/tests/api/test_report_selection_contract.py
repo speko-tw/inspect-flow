@@ -162,8 +162,12 @@ def _expected(entries: list[dict]) -> dict:
                     photo["overview"],
                     {
                         "項次": "、".join(str(n) for n, _ in shown) or "總覽",
-                        "結果": "、".join(f"{n}：{x or '—'}" for n, x in shown)
-                        or "總覽",
+                        "結果": (shown[0][1] or "只記錄")
+                        if len(shown) == 1
+                        else "、".join(
+                            f"項次 {n} {x or '只記錄'}" for n, x in shown
+                        )
+                        or None,
                         "註記": photo["caption"]
                         if ("evidence_caption", photo["id"]) in sent
                         else None,
@@ -209,7 +213,7 @@ def _document(env) -> dict:
                     photos.append(
                         {
                             "項次": values["涵蓋項次"],
-                            "結果": values["結果"],
+                            "結果": values.get("結果"),
                             "註記": values.get("註記"),
                         }
                     )
@@ -271,6 +275,20 @@ def test_screen_payload_snapshot_and_document_agree(env, ids):
                 assert match is not None, (name, label, line)
                 printed += int(match.group(1))
             assert printed == judged.count(label), (name, label)
+
+        recorded = sum(
+            int(value)
+            for line in document["totals"]
+            for value in re.findall(r"只記錄 (\d+)", line)
+        )
+        assert recorded == judged.count(None), name
+        assert sum(
+            int(value)
+            for line in document["totals"]
+            for value in re.findall(
+                r"(?:：|、)(?:符合|不符合|不適用|只記錄) (\d+)", line
+            )
+        ) == len(document["points"]), name
 
         # 重開：讀回的勾選與存進去的相同，提醒與畫面上的相同。
         assert {

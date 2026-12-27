@@ -1,6 +1,8 @@
 """RPT-R08：格式 2 的內建列印內容；只讀快照與已驗證資產。"""
 
+import re
 from copy import deepcopy
+from datetime import datetime
 from hashlib import sha256
 from io import BytesIO
 from math import ceil
@@ -38,6 +40,7 @@ from app.services.report_layout import (
     set_table_borders,
     set_table_widths,
 )
+from app.services.report_ooxml import append_ordered
 
 TYPE_LABELS = {"INTAKE": "進料", "BUILD": "施工", "TEST": "測試"}
 PHASE_LABELS = {"BEFORE": "施工前", "DURING": "施工中", "AFTER": "施工完成"}
@@ -86,7 +89,7 @@ def _cells(row, values, *, header=False):
             set_cell_shading(cell, PALE)
         for paragraph in cell.paragraphs:
             paragraph.paragraph_format.space_after = Pt(0)
-            paragraph.paragraph_format.line_spacing = 1.15
+            paragraph.paragraph_format.line_spacing = Pt(13.5)
             for run in paragraph.runs:
                 set_font(run, size=9.5, bold=header)
 
@@ -102,22 +105,73 @@ def _table(document, widths, headers=None):
     return table
 
 
-def _info(document, rows):
-    table = _table(document, (2.8, 14.4))
+def _info(document, rows, *, compact=False):
+    table = _table(document, (2.8, 5.8, 2.8, 5.8) if compact else (2.8, 14.4))
+    pending = []
+
+    def append(entries, *, wide=False):
+        row = table.add_row()
+        wide = wide or (compact and len(entries) == 1)
+        if wide:
+            row.cells[1].merge(row.cells[3])
+            _cells(row, (entries[0][0], *([entries[0][1]] * 3)))
+        else:
+            values = [value for entry in entries for value in entry]
+            _cells(row, (*values, *([""] * (len(row.cells) - len(values)))))
+        for index in (0, 2) if compact and not wide else (0,):
+            set_cell_shading(row.cells[index], PALE)
+        if max(len(str(value)) for _, value in entries) < 500:
+            mark_cant_split(row)
+
     for label, value in rows:
         if value in (None, ""):
             continue
-        row = table.add_row()
-        _cells(row, (label, value))
-        set_cell_shading(row.cells[0], PALE)
-        # 最長 2000 字覆寫可自然分頁；一般表頭列保持完整。
-        if len(str(value)) < 500:
-            mark_cant_split(row)
+        if not compact:
+            append([(label, value)])
+        elif sum(0.5 if c.isascii() else 1 for c in str(value)) > 28:
+            if pending:
+                append(pending)
+                pending = []
+            append([(label, value)], wide=True)
+        else:
+            pending.append((label, value))
+            if len(pending) == 2:
+                append(pending)
+                pending = []
+    if pending:
+        append(pending)
     return table
 
 
+def print_date(value):
+    """只轉顯示格式；無時區的實填時間維持原牆鐘時間，不改來源。"""
+    text = _text(value)
+    if not text:
+        return ""
+    if not re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}"
+        r"(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?",
+        text,
+    ):
+        return text
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return text
+    if len(text) == 10:
+        return parsed.strftime("%Y/%m/%d")
+    if parsed.tzinfo is not None:
+        return _photo_time(parsed) or ""
+    return parsed.strftime("%Y/%m/%d %H:%M")
+
+
 def _value(model, path):
-    return field_value(path, RenderContext(model), preview=False)
+    value = field_value(path, RenderContext(model), preview=False)
+    return (
+        print_date(value)
+        if path in {"report.date", "report.application_date"}
+        else value
+    )
 
 
 def sheet_location(item):
@@ -141,13 +195,31 @@ def point_outcome(point):
         and not point.get("numeric_standard")
     ):
         if all(field.get("field_type") == "text" for field in fields):
-            return "—"
+            return "只記錄"
     if outcome == "NA":
         kind = {"NONE": "無此項目", "CANNOT_MEASURE": "無法量測"}.get(
             str(result.get("na_kind") or "")
         )
         return f"不適用（{kind}）" if kind else "不適用"
-    return {"PASS": "符合", "FAIL": "不符合"}.get(outcome, "—")
+    return {"PASS": "符合", "FAIL": "不符合"}.get(outcome, "只記錄")
+
+
+def _short_project_name(text):
+    """續頁工程名稱最多兩行；完整名稱仍保留在首頁與主表。"""
+    lines, current, width = [], "", 0.0
+    for character in text:
+        step = 0.5 if character.isascii() else 1.0
+        if character == "\n" or width + step > 32:
+            lines.append(current)
+            current, width = "", 0.0
+            if len(lines) == 2:
+                return "\n".join((lines[0], lines[1][:-1] + "…"))
+            if character == "\n":
+                continue
+        current += character
+        width += step
+    lines.append(current)
+    return "\n".join(lines)
 
 
 def _chrome(document, model, assets):
@@ -162,110 +234,127 @@ def _chrome(document, model, assets):
     language = OxmlElement("w:lang")
     language.set(qn("w:val"), "zh-TW")
     language.set(qn("w:eastAsia"), "zh-TW")
-    document.styles["Normal"]._element.get_or_add_rPr().append(language)
-    section = document.sections[0]
-    section.top_margin = Cm(3)
-    section.header_distance = Cm(0.8)
-    header = section.header
-    header.paragraphs[0].paragraph_format.space_after = Pt(0)
-    header.paragraphs[0].paragraph_format.line_spacing = Pt(1)
-    table = header.add_table(1, 2, Cm(PAGE_WIDTH_CM))
-    set_table_widths(table, (10.7, 6.5))
-    report = model["report"]
-    _cells(
-        table.rows[0],
-        (
-            _value(model, "project.name"),
-            f"{report['document_number']}　{report['letter']}\n"
-            f"列印日期：{_value(model, 'report.date')}",
-        ),
+    append_ordered(
+        document.styles["Normal"]._element.get_or_add_rPr(), language
     )
-    table.cell(0, 1).paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    section = document.sections[0]
+    section.different_first_page_header_footer = True
+    section.header_distance = Cm(0.7)
+    report = model["report"]
+    name = _value(model, "project.name")
     business = _value(model, "project.business_number")
     client = _value(model, "company.client")
     location = _value(model, "project.location")
-    if business or client:
+    roles = {row["role_key"]: row for row in model.get("company_roles", [])}
+    heights = []
+    for header, project_name in (
+        (section.header, _short_project_name(name)),
+        (section.first_page_header, name),
+    ):
+        first = header.paragraphs[0].paragraph_format
+        first.space_after = Pt(0)
+        first.line_spacing = Pt(1)
+        table = header.add_table(1, 2, Cm(PAGE_WIDTH_CM))
+        set_table_widths(table, (10.7, 6.5))
         _cells(
-            table.add_row(),
+            table.rows[0],
             (
-                "業務編號：" + business if business else "",
-                "業主：" + client if client else "",
+                project_name,
+                f"{report['document_number']}　版次 {report['letter']}\n"
+                f"列印日期：{_value(model, 'report.date')}",
             ),
         )
-    if location:
-        _cells(table.add_row(), ("工程地點：" + location, ""))
-    roles = {row["role_key"]: row for row in model.get("company_roles", [])}
-    names = [
-        (label + "：" + roles[role]["name"])
-        if roles.get(role, {}).get("name")
-        else ""
-        for role, label in (
-            ("contractor", "承包廠商"),
-            ("supervisor", "監造單位"),
-        )
-    ]
-    if any(names):
-        _cells(table.add_row(), names)
-    logo_height = 0
-    if any(row.get("logo_sha256") for row in roles.values()):
-        row = table.add_row()
-        _cells(row, ("", ""))
-        for index, key in enumerate(("contractor", "supervisor")):
-            digest = roles.get(key, {}).get("logo_sha256")
-            if not digest:
-                continue
-            raw = assets.get(digest)
-            if raw is None or sha256(raw).hexdigest() != digest:
-                raise ReportRenderError("PHOTO_UNAVAILABLE")
-            raw = _docx_thumbnail(raw)
-            with Image.open(BytesIO(raw)) as image:
-                width, height = image.size
-            scale = min(2.8 / width, 1.0 / height, 2.54 / 96)
-            row.cells[index].paragraphs[0].add_run().add_picture(
-                BytesIO(raw),
-                width=Cm(width * scale),
-                height=Cm(height * scale),
+        table.cell(0, 1).paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        if business or client:
+            _cells(
+                table.add_row(),
+                (
+                    "業務編號：" + business if business else "",
+                    "業主：" + client if client else "",
+                ),
             )
-        logo_height = 36
-    header_height = 2 + logo_height
-    for row in table.rows:
-        line_counts = []
-        for cell, width_cm in zip(row.cells, (10.7, 6.5), strict=True):
-            line_counts.append(
-                sum(
-                    max(
-                        1,
-                        ceil(
-                            sum(
-                                0.5 if character.isascii() else 1.0
-                                for character in line
-                            )
-                            * 8.5
-                            / (width_cm * 72 / 2.54 - 9)
-                        ),
-                    )
-                    for line in cell.text.split("\n")
+        if location:
+            _cells(table.add_row(), ("工程地點：" + location, ""))
+        names = [
+            label + "：" + roles[key]["name"]
+            if roles.get(key, {}).get("name")
+            else ""
+            for key, label in (
+                ("contractor", "承包廠商"),
+                ("supervisor", "監造單位"),
+            )
+        ]
+        if any(names):
+            _cells(table.add_row(), names)
+        logo_height = 0
+        if any(role.get("logo_sha256") for role in roles.values()):
+            row = table.add_row()
+            _cells(row, ("", ""))
+            for index, key in enumerate(("contractor", "supervisor")):
+                digest = roles.get(key, {}).get("logo_sha256")
+                if not digest:
+                    continue
+                raw = assets.get(digest)
+                if raw is None or sha256(raw).hexdigest() != digest:
+                    raise ReportRenderError("PHOTO_UNAVAILABLE")
+                raw = _docx_thumbnail(raw)
+                with Image.open(BytesIO(raw)) as image:
+                    width, height = image.size
+                scale = min(2.8 / width, 1.0 / height, 2.54 / 96)
+                row.cells[index].paragraphs[0].add_run().add_picture(
+                    BytesIO(raw),
+                    width=Cm(width * scale),
+                    height=Cm(height * scale),
                 )
-            )
-            for paragraph in cell.paragraphs:
-                for run in paragraph.runs:
-                    set_font(run, size=8.5, color=MUTED)
-        header_height += max(line_counts) * 9.8 + 8
-    section.top_margin = Cm(max(3.0, 0.8 + header_height * 2.54 / 72 + 0.4))
-    footer = section.footer.paragraphs[0]
-    footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    footer.add_run("第 ")
-    for element in _field_code("PAGE"):
-        footer.add_run()._r.append(element)
-    footer.add_run(" 頁／共 ")
-    for element in _field_code("NUMPAGES"):
-        footer.add_run()._r.append(element)
+            logo_height = 32
+        height = 4 + logo_height
+        for row in table.rows:
+            counts = []
+            for cell, width in zip(row.cells, (10.7, 6.5), strict=True):
+                set_cell_margins(cell, top=20, bottom=20, start=85, end=85)
+                counts.append(
+                    sum(
+                        max(
+                            1,
+                            ceil(
+                                sum(0.5 if c.isascii() else 1.0 for c in line)
+                                * 8.5
+                                / (width * 72 / 2.54 - 9)
+                            ),
+                        )
+                        for line in cell.text.split("\n")
+                    )
+                )
+                for paragraph in cell.paragraphs:
+                    paragraph.paragraph_format.line_spacing = Pt(10.2)
+                    for run in paragraph.runs:
+                        set_font(run, size=8.5, color=MUTED)
+            height += max(counts) * 10.2 + 2
+        heights.append(height)
+    # 續頁用短抬頭估高並保留 6 mm，涵蓋框線與字型替代的誤差。
+    section.top_margin = Cm(max(2.7, 0.7 + heights[0] * 2.54 / 72 + 0.6))
+    if heights[1] > heights[0]:
+        # 首頁另留完整抬頭的空間，不使所有續頁沿用極長名稱的高度。
+        spacer = document.add_paragraph()
+        spacer.paragraph_format.line_spacing = Pt(heights[1] - heights[0])
+        spacer.paragraph_format.space_after = Pt(0)
+        spacer.paragraph_format.keep_with_next = True
+        set_font(spacer.add_run(""), size=1)
     stamp = _photo_time(model.get("issued_at")) or "未核發"
-    footer.add_run(
-        f" 頁　｜　第 {report.get('send_no', 1)} 次送出　｜　核發：{stamp}"
-    )
-    for run in footer.runs:
-        set_font(run, size=8.5, color=MUTED)
+    for target in (section.footer, section.first_page_footer):
+        footer = target.paragraphs[0]
+        footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        footer.add_run("第 ")
+        for element in _field_code("PAGE"):
+            footer.add_run()._r.append(element)
+        footer.add_run(" 頁／共 ")
+        for element in _field_code("NUMPAGES"):
+            footer.add_run()._r.append(element)
+        footer.add_run(
+            f" 頁　｜　第 {report.get('send_no', 1)} 次送出　｜　核發：{stamp}"
+        )
+        for run in footer.runs:
+            set_font(run, size=8.5, color=MUTED)
     _set_report_properties(document, model)
     document.core_properties.identifier = "inspectflow:report-print:v2"
 
@@ -299,14 +388,17 @@ def _sheet_header(document, model, item):
     if kind == "INTAKE":
         rows.extend(
             (
-                ("進場日", sheet.get("intake", {}).get("arrival_date")),
+                (
+                    "進場日",
+                    print_date(sheet.get("intake", {}).get("arrival_date")),
+                ),
                 ("送貨單號", sheet.get("intake", {}).get("delivery_no")),
             )
         )
     rows.append(
         (
             "測試日期" if kind == "TEST" else "檢查日期",
-            sheet.get("inspection_date"),
+            print_date(sheet.get("inspection_date")),
         )
     )
     if kind == "BUILD":
@@ -319,7 +411,7 @@ def _sheet_header(document, model, item):
             )
         )
     rows.append(("檢查人員", _inspector(item)[2]))
-    _info(document, rows)
+    _info(document, rows, compact=True)
 
 
 def _points(document, model, item):
@@ -479,11 +571,19 @@ def _photos(document, model, item, assets):
     for context in contexts:
         photo = context.photo or {}
         point_ids = set(photo.get("point_ids", []))
-        outcomes = "、".join(
-            f"{point['sequence']}：{point_outcome(point)}"
+        shown = [
+            point
             for point in item.get("points", [])
             if point["id"] in point_ids
-        ) or ("—" if point_ids else "總覽")
+        ]
+        outcomes = (
+            point_outcome(shown[0])
+            if len(shown) == 1
+            else "、".join(
+                f"項次 {point['sequence']} {point_outcome(point)}"
+                for point in shown
+            )
+        )
         # 測試照片若連到日期時間欄，使用來源實填時間（隔夜試壓）。
         time = field_value("evidence.created_at", context, preview=False)
         label = field_value("evidence.time_label", context, preview=False)
@@ -495,7 +595,7 @@ def _photos(document, model, item, assets):
                     (
                         f"照片 {context.photo_number}\n"
                         f"涵蓋項次：{covered_points}",
-                        "結果：" + outcomes,
+                        "結果：" + outcomes if point_ids else None,
                         "位置：" + sheet_location(item),
                         "檢查人員：" + _inspector(item)[2],
                         f"{label}：{time}" if time else None,
@@ -601,7 +701,11 @@ def render_print_v2(model, assets):
         if not index:
             if model["report"].get("name"):
                 document.add_paragraph(_text(model["report"]["name"]))
-            _info(document, report_header_rows(model))
+            _info(
+                document,
+                [("工程名稱", _value(model, "project.name"))],
+                compact=True,
+            )
         _sheet_header(document, model, item)
         _heading(document, "檢查項目")
         _points(document, grouped, item)

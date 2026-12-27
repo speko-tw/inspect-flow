@@ -12,12 +12,12 @@
     "company_roles": [
       {
         "role_key": "contractor",
-        "company_id": null,
-        "name": null,
-        "english_name": null,
-        "tax_id": null,
-        "address": null,
-        "phone": null,
+        "company_id": "contractor_company",
+        "name": "DEMO contractor 列印名稱",
+        "english_name": "DEMO Company",
+        "tax_id": "00000000",
+        "address": "DEMO 地址",
+        "phone": "DEMO 報告電話",
         "fax": null,
         "email": null,
         "website": null,
@@ -25,12 +25,12 @@
       },
       {
         "role_key": "supervisor",
-        "company_id": null,
-        "name": null,
-        "english_name": null,
-        "tax_id": null,
-        "address": null,
-        "phone": null,
+        "company_id": "supervisor_company",
+        "name": "DEMO supervisor 列印名稱",
+        "english_name": "DEMO Company",
+        "tax_id": "00000000",
+        "address": "DEMO 地址",
+        "phone": "DEMO 報告電話",
         "fax": null,
         "email": null,
         "website": null,
@@ -86,9 +86,9 @@
             ],
             "result": {
               "id": "result",
-              "outcome": "PASS",
-              "severity": null,
-              "comment": null,
+              "outcome": "FAIL",
+              "severity": "MINOR",
+              "comment": "DEMO 初查不符合",
               "na_reason": null,
               "na_kind": null,
               "measurements": [
@@ -101,7 +101,24 @@
                 }
               ]
             },
-            "defects": []
+            "defects": [
+              {
+                "id": "defect",
+                "seq": 1,
+                "place_note": "DEMO 東側",
+                "description": "DEMO 缺失",
+                "severity": "MINOR",
+                "latest_follow_up": {
+                  "id": "follow_up",
+                  "state": "IMPROVED",
+                  "method": "REPAIR",
+                  "note": "DEMO 改善說明",
+                  "created_at": "2026-11-30T00:00:00+00:00",
+                  "created_by_name": "DEMO 登記人",
+                  "photo_count": 1
+                }
+              }
+            ]
           }
         ],
         "photos": [
@@ -220,9 +237,9 @@
             ],
             "result": {
               "id": "result",
-              "outcome": "PASS",
-              "severity": null,
-              "comment": null,
+              "outcome": "FAIL",
+              "severity": "MINOR",
+              "comment": "DEMO 初查不符合",
               "na_reason": null,
               "na_kind": null,
               "measurements": [
@@ -236,7 +253,24 @@
               ],
               "selected": true
             },
-            "defects": []
+            "defects": [
+              {
+                "id": "defect",
+                "seq": 1,
+                "place_note": "DEMO 東側",
+                "description": "DEMO 缺失",
+                "severity": "MINOR",
+                "latest_follow_up": {
+                  "id": "follow_up",
+                  "state": "IMPROVED",
+                  "method": "REPAIR",
+                  "note": "DEMO 改善說明",
+                  "created_at": "2026-11-30T00:00:00+00:00",
+                  "created_by_name": "DEMO 登記人",
+                  "photo_count": 1
+                }
+              }
+            ]
           }
         ],
         "photos": [
@@ -310,31 +344,31 @@
     "company_roles": [
       {
         "role_key": "contractor",
-        "company_id": null,
-        "name": null,
-        "english_name": null,
-        "tax_id": null,
-        "address": null,
-        "phone": null,
+        "company_id": "contractor_company",
+        "name": "DEMO contractor 列印名稱",
+        "english_name": "DEMO Company",
+        "tax_id": "00000000",
+        "address": "DEMO 地址",
+        "phone": "DEMO 報告電話",
         "fax": null,
         "email": null,
         "website": null,
         "logo_sha256": null,
-        "project_company_id": null
+        "project_company_id": "contractor_company"
       },
       {
         "role_key": "supervisor",
-        "company_id": null,
-        "name": null,
-        "english_name": null,
-        "tax_id": null,
-        "address": null,
-        "phone": null,
+        "company_id": "supervisor_company",
+        "name": "DEMO supervisor 列印名稱",
+        "english_name": "DEMO Company",
+        "tax_id": "00000000",
+        "address": "DEMO 地址",
+        "phone": "DEMO 報告電話",
         "fax": null,
         "email": null,
         "website": null,
         "logo_sha256": null,
-        "project_company_id": null
+        "project_company_id": "supervisor_company"
       }
     ]
   }

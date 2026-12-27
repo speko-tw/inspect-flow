@@ -66,25 +66,30 @@ def append_optional_pages(document, model, sheets) -> bool:
         new_page = written
         written = True
         if key == "owner_form":
-            _heading(document, "空白業主查驗表", title=True, new_page=new_page)
+            _heading(document, "業主查驗表", title=True, new_page=new_page)
             for index, item in enumerate(sheets):
                 _heading(
                     document,
                     item["sheet"]["checklist_name"],
                     new_page=bool(index),
                 )
-                _info(document, [("查驗單", item["sheet"]["name"])])
+                _info(
+                    document,
+                    [
+                        ("查驗單", item["sheet"]["name"]),
+                        ("檢查位置", sheet_location(item)),
+                    ],
+                )
                 # Word／LibreOffice 會合併相鄰表格；段落分隔讓項次表的
                 # 首列仍是可跨頁重複的欄名，不被前面的查驗單資訊列蓋掉。
                 _heading(document, "查驗項目")
                 table = _table(
                     document,
-                    (1.1, 3.3, 3.0, 3.0, 1.8, 1.8, 1.7, 1.5),
+                    (1.1, 4.4, 3.8, 1.9, 2.0, 2.0, 2.0),
                     (
                         "項次",
                         "查驗項目",
                         "標準",
-                        "位置",
                         "業主結果",
                         "日期",
                         "簽名",
@@ -107,14 +112,13 @@ def append_optional_pages(document, model, sheets) -> bool:
                                 )
                             ),
                             _standard(point),
-                            sheet_location(item),
                             "",
                             "",
                             "",
                             "",
                         ),
                     )
-                    set_row_min_height(row, 1.0)
+                    set_row_min_height(row, 1.2)
                     # 超長文字允許自然跨頁，不以固定高度裁切內容。
                     if max(len(cell.text) for cell in row.cells) < 500:
                         mark_cant_split(row)

@@ -18,10 +18,10 @@ from tests.services.test_report_print_v2 import model_v2
     [
         ([], []),
         (["application"], ["查驗申請單"]),
-        (["owner_form"], ["空白業主查驗表"]),
+        (["owner_form"], ["業主查驗表"]),
         (
             ["application", "owner_form", "cover"],
-            ["送審面單", "空白業主查驗表", "查驗申請單"],
+            ["送審面單", "業主查驗表", "查驗申請單"],
         ),
     ],
 )
@@ -42,14 +42,14 @@ def test_optional_pages_order_and_determinism(world, options, titles):
         copy["report"].pop("optional_pages")
         assert raw == render_report_docx(copy, photo_bytes=assets)
     if "owner_form" in options:
-        table = next(t for t in doc.tables if len(t.columns) == 8)
+        table = next(t for t in doc.tables if len(t.columns) == 7)
         from docx.oxml.ns import qn
 
         previous = table._tbl.getprevious()
         assert previous is not None and previous.tag == qn("w:p")
         assert table.rows[0]._tr.xpath("./w:trPr/w:tblHeader")
         for row in table.rows[1:]:
-            assert all(cell.text == "" for cell in row.cells[4:])
+            assert all(cell.text == "" for cell in row.cells[3:])
             assert "shd" not in row._tr.xml
             text = " ".join(cell.text for cell in row.cells)
             assert "嚴重度" not in text and "DEMO 最新改善" not in text

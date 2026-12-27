@@ -155,6 +155,86 @@ def _expected_world(session, operator) -> tuple[dict, dict[str, str]]:
     return world, names
 
 
+def _add_print_details(session, world, names):
+    """Golden 必須含非空缺失／改善／公司，才守得住巢狀欄位契約。"""
+    from sqlalchemy import select
+
+    from app.models import (
+        Company,
+        DeficiencyFollowUp,
+        ProjectCompany,
+        ReportCompanyRoleMapping,
+        ResultDeficiency,
+    )
+
+    actor = world["operator"]
+    audit = {"created_by": actor.id, "updated_by": actor.id}
+    result = world["result"]
+    result.outcome, result.severity = "FAIL", "MINOR"
+    result.comment = "DEMO 初查不符合"
+    defect = ResultDeficiency(
+        project_id=result.project_id,
+        task_id=world["task"].id,
+        result_id=result.id,
+        source_point_id=result.source_point_id,
+        seq=1,
+        place_note="DEMO 東側",
+        description="DEMO 缺失",
+        severity="MINOR",
+        origin="MANUAL",
+        created_by_snapshot={"name_zh": "DEMO"},
+        **audit,
+    )
+    session.add(defect)
+    session.flush()
+    follow = DeficiencyFollowUp(
+        deficiency_id=defect.id,
+        state="IMPROVED",
+        method="REPAIR",
+        note="DEMO 改善說明",
+        upload_key=uuid4(),
+        created_at=_NOW,
+        request_fingerprint="d" * 64,
+        response={"photos": ["DEMO-photo"]},
+        created_by_snapshot={"name_zh": "DEMO 登記人"},
+        **audit,
+    )
+    session.add(follow)
+    session.flush()
+    for role in ("contractor", "supervisor"):
+        company = Company(
+            name=f"DEMO {role}",
+            report_name=f"DEMO {role} 列印名稱",
+            report_name_en="DEMO Company",
+            tax_id="00000000",
+            address="DEMO 地址",
+            phone="DEMO 電話",
+            **audit,
+        )
+        session.add(company)
+        session.flush()
+        mapping = session.scalar(
+            select(ReportCompanyRoleMapping).where(
+                ReportCompanyRoleMapping.report_id == world["report"].id,
+                ReportCompanyRoleMapping.role_key == role,
+            )
+        )
+        assert mapping is not None
+        mapping.company_id = company.id
+        mapping.field_overrides_json = {"phone": "DEMO 報告電話"}
+        session.add(
+            ProjectCompany(
+                project_id=world["project"].id,
+                company_id=company.id,
+                role_key=role,
+                **audit,
+            )
+        )
+        names[str(company.id)] = f"{role}_company"
+    session.flush()
+    names[str(defect.id)], names[str(follow.id)] = "defect", "follow_up"
+
+
 def _readable(value: Any, names: dict[str, str]) -> Any:
     """把每次不同的 UUID 換成固定名稱；不認得的 UUID 直接失敗。"""
     if isinstance(value, dict):
@@ -177,6 +257,7 @@ def test_snapshot_content_and_hash_input_match_the_recorded_format(
 ):
     """內容或雜湊輸入改變卻沒更新紀錄時失敗，並說明怎麼處理。"""
     world, names = _expected_world(session, operator)
+    _add_print_details(session, world, names)
     hashed: list[dict] = []
     original = report_selection._stable_hash
 

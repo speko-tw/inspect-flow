@@ -260,7 +260,7 @@ def test_builtin_form_hints_and_source_phase_are_printed(env):
     text = _preview_facts(env)["text"]
     assert "施工中" in text and "■施工前" not in text
     assert "DEMO 業主" in text
-    assert "DEMO 會簽意見" in text and "2026-12-26" in text
+    assert "DEMO 會簽意見" in text and "2026/12/26" in text
 
 
 def test_custom_mvp_page_options_preserve_its_own_body(env):

@@ -54,8 +54,16 @@ def model_v2(world):
 
 
 def _text(document):
+    roots = [document.element]
+    for section in document.sections:
+        roots.extend(
+            (section.header._element, section.first_page_header._element)
+        )
     return "\n".join(
-        t.text or "" for t in document.element.iter() if t.tag.endswith("}t")
+        node.text or ""
+        for root in roots
+        for node in root.iter()
+        if node.tag.endswith("}t")
     )
 
 
@@ -67,7 +75,7 @@ def test_print_v2_six_columns_type_headers_and_latest_improvement(world):
     assert "DEMO 測試檢查表" in text
     assert "DEMO 承包" in text and "DEMO 監造" in text
     assert "測試對象" in text and "DEMO 10 bar" in text
-    assert "2F" in text and "2026-12-26" in text
+    assert "2F" in text and "2026/12/26" in text
     table = next(t for t in doc.tables if t.cell(0, 0).text == "項次")
     assert [c.text for c in table.rows[0].cells] == [
         "項次",
@@ -142,7 +150,7 @@ def test_print_v2_na_kinds_date_and_company_logo(world):
     point["measurement_fields"] = [{"field_type": "text"}]
     from app.services.report_docx_v2 import point_outcome
 
-    assert point_outcome(point) == "—"
+    assert point_outcome(point) == "只記錄"
 
 
 def test_builtin_template_trial_uses_the_current_six_columns():
@@ -156,8 +164,13 @@ def test_builtin_template_trial_uses_the_current_six_columns():
             )
         )
     )
-    points = [t for t in document.tables if t.cell(0, 0).text == "項次"]
-    assert points and all(len(t.columns) == 6 for t in points)
+    points = [
+        t
+        for t in document.tables
+        if t.cell(0, 0).text == "項次" and t.cell(0, 1).text == "檢查項目"
+    ]
+    assert len(points) == 2 and all(len(t.columns) == 6 for t in points)
+    assert "DEMO 待改善說明" in _text(document)
     assert "DEMO 檢查表" in _text(document)
 
 

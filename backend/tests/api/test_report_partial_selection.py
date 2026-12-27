@@ -522,7 +522,7 @@ def _photo_details(env, number: int) -> dict[str, str]:
 
 
 def test_a_photo_of_a_point_without_judgment_is_not_an_overview(env):
-    """只取消判定：項次照片的結果寫「—」，總覽照片才寫「總覽」。"""
+    """只取消判定：項次照片的結果寫「只記錄」，總覽照片不印結果列。"""
     world = env["world"]
     photos = [world["overview"], world["photo"]]
     _saved(
@@ -536,22 +536,22 @@ def test_a_photo_of_a_point_without_judgment_is_not_an_overview(env):
     )
     assert _generate(env).status_code == 200
     overview, linked = _photo_details(env, 1), _photo_details(env, 2)
-    assert (overview["涵蓋項次"], overview["結果"]) == ("總覽", "總覽")
-    assert (linked["涵蓋項次"], linked["結果"]) == ("1", "1：—")
+    assert (overview["涵蓋項次"], overview.get("結果")) == ("總覽", None)
+    assert (linked["涵蓋項次"], linked["結果"]) == ("1", "只記錄")
 
 
 @pytest.mark.parametrize(
     ("omitted", "outcome", "text"),
     [
-        (1, "PASS", "1：—、2：符合"),
-        (2, "PASS", "1：符合、2：—"),
-        (1, "FAIL", "1：—、2：不符合"),
+        (1, "PASS", "項次 1 只記錄、項次 2 符合"),
+        (2, "PASS", "項次 1 符合、項次 2 只記錄"),
+        (1, "FAIL", "項次 1 只記錄、項次 2 不符合"),
     ],
 )
 def test_a_shared_photo_keeps_each_judgment_in_point_order(
     env, omitted, outcome, text
 ):
-    """一張照片連兩個項次、只收一個判定：依項次順序，沒收的寫「—」。"""
+    """一張照片連兩個項次、只收一個判定：依項次順序，沒收的寫「只記錄」。"""
     second = _add_point(env, 2, outcome)
     _link(env, env["world"]["photo"], second["point"])
     rows = _rows(env, photos=[env["world"]["photo"]])

@@ -7,6 +7,8 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 from docx.styles.style import ParagraphStyle
 
+from app.services.report_ooxml import append_ordered
+
 FONT_NAME = "Noto Sans CJK TC"
 INK = "1A1A1A"
 GRID = "404040"
@@ -159,7 +161,7 @@ def set_character_spacing(target, twentieths_of_point):
     spacing = rpr.find(qn("w:spacing"))
     if spacing is None:
         spacing = OxmlElement("w:spacing")
-        rpr.append(spacing)
+        append_ordered(rpr, spacing)
     spacing.set(qn("w:val"), str(twentieths_of_point))
 
 
@@ -197,7 +199,7 @@ def set_cell_margins(
     margins = tc_pr.find(qn("w:tcMar"))
     if margins is None:
         margins = OxmlElement("w:tcMar")
-        tc_pr.append(margins)
+        append_ordered(tc_pr, margins)
     for edge, value in (
         ("top", top),
         ("start", start),
@@ -207,7 +209,7 @@ def set_cell_margins(
         node = margins.find(qn(f"w:{edge}"))
         if node is None:
             node = OxmlElement(f"w:{edge}")
-            margins.append(node)
+            append_ordered(margins, node)
         node.set(qn("w:w"), str(value))
         node.set(qn("w:type"), "dxa")
 
@@ -218,7 +220,7 @@ def set_cell_shading(cell, fill):
     shading = tc_pr.find(qn("w:shd"))
     if shading is None:
         shading = OxmlElement("w:shd")
-        tc_pr.append(shading)
+        append_ordered(tc_pr, shading)
     shading.set(qn("w:val"), "clear")
     shading.set(qn("w:color"), "auto")
     shading.set(qn("w:fill"), fill)
@@ -230,13 +232,13 @@ def set_cell_border(cell, **edges):
     borders = tc_pr.find(qn("w:tcBorders"))
     if borders is None:
         borders = OxmlElement("w:tcBorders")
-        tc_pr.append(borders)
+        append_ordered(tc_pr, borders)
     for edge, options in edges.items():
         tag = qn(f"w:{edge}")
         node = borders.find(tag)
         if node is None:
             node = OxmlElement(f"w:{edge}")
-            borders.append(node)
+            append_ordered(borders, node)
         for key, value in options.items():
             node.set(qn(f"w:{key}"), str(value))
 
@@ -253,12 +255,12 @@ def set_table_borders(
     borders = properties.find(qn("w:tblBorders"))
     if borders is None:
         borders = OxmlElement("w:tblBorders")
-        properties.append(borders)
+        append_ordered(properties, borders)
     for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
         node = borders.find(qn(f"w:{edge}"))
         if node is None:
             node = OxmlElement(f"w:{edge}")
-            borders.append(node)
+            append_ordered(borders, node)
         node.set(qn("w:val"), "single")
         is_outer = edge in {"top", "left", "bottom", "right"}
         size = (
@@ -281,7 +283,7 @@ def set_table_widths(table, widths_cm):
     layout = table._tbl.tblPr.find(qn("w:tblLayout"))
     if layout is None:
         layout = OxmlElement("w:tblLayout")
-        table._tbl.tblPr.append(layout)
+        append_ordered(table._tbl.tblPr, layout)
     layout.set(qn("w:type"), "fixed")
 
 
@@ -291,7 +293,7 @@ def set_row_min_height(row, cm):
     height = properties.find(qn("w:trHeight"))
     if height is None:
         height = OxmlElement("w:trHeight")
-        properties.append(height)
+        append_ordered(properties, height)
     height.set(qn("w:val"), str(int(Cm(cm).twips)))
     height.set(qn("w:hRule"), "atLeast")
 
@@ -301,13 +303,13 @@ def mark_header_row(row):
     properties = row._tr.get_or_add_trPr()
     header = OxmlElement("w:tblHeader")
     header.set(qn("w:val"), "true")
-    properties.append(header)
+    append_ordered(properties, header)
 
 
 def mark_cant_split(row):
     """避免單一資料列被拆到兩頁。"""
     properties = row._tr.get_or_add_trPr()
-    properties.append(OxmlElement("w:cantSplit"))
+    append_ordered(properties, OxmlElement("w:cantSplit"))
 
 
 def set_paragraph_border(paragraph, edge, *, color=BRAND, size=6, space=3):
@@ -316,13 +318,13 @@ def set_paragraph_border(paragraph, edge, *, color=BRAND, size=6, space=3):
     borders = p_pr.find(qn("w:pBdr"))
     if borders is None:
         borders = OxmlElement("w:pBdr")
-        p_pr.append(borders)
+        append_ordered(p_pr, borders)
     border = OxmlElement(f"w:{edge}")
     border.set(qn("w:val"), "single")
     border.set(qn("w:sz"), str(size))
     border.set(qn("w:space"), str(space))
     border.set(qn("w:color"), color)
-    borders.append(border)
+    append_ordered(borders, border)
 
 
 def set_paragraph_shading(paragraph, fill):
@@ -331,7 +333,7 @@ def set_paragraph_shading(paragraph, fill):
     shading = p_pr.find(qn("w:shd"))
     if shading is None:
         shading = OxmlElement("w:shd")
-        p_pr.append(shading)
+        append_ordered(p_pr, shading)
     shading.set(qn("w:val"), "clear")
     shading.set(qn("w:color"), "auto")
     shading.set(qn("w:fill"), fill)
