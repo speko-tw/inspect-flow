@@ -103,3 +103,8 @@
     display: grid;
   }
 }
+
+/* 同列的分組、確認與產生都跟主要操作等高，避免置中後上下緣差 2px。 */
+.report-new [data-bottom-bar] .btn {
+  min-block-size: 48px;
+}

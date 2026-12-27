@@ -16,8 +16,8 @@ def _project() -> Project:
     return Project(
         name="DEMO 工程",
         project_code="DEMO-1",
-        client_name=None,
-        site_location=None,
+        client_name="DEMO 業主",
+        site_location="DEMO 地點",
     )
 
 
