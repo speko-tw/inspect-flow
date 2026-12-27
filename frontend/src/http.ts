@@ -66,6 +66,31 @@ export class HttpError extends Error {
   }
 }
 
+/**
+ * 請求在 `timeoutMs` 內沒有回應（只在呼叫端傳了期限才會發生）。
+ * 語意與 `SheetsTimeoutError` 相同：寫入類請求逾時時結果未知（伺服器可能已提交），
+ * `uncertain` 為真；呼叫端不能說成功也不能說失敗，要重讀狀態核對。
+ */
+export class HttpTimeoutError extends Error {
+  readonly method: string
+
+  constructor(method: string) {
+    super('HTTP request timed out')
+    this.name = 'HttpTimeoutError'
+    this.method = method
+  }
+
+  /** 寫入類請求逾時：結果未知。 */
+  get uncertain(): boolean {
+    return this.method !== 'GET'
+  }
+}
+
+export interface RequestOptions {
+  /** 應用程式層期限（毫秒）；沒給就維持原本沒有期限的行為。 */
+  timeoutMs?: number
+}
+
 export type HttpErrorClass = new (
   status: number,
   code?: string,
@@ -87,17 +112,42 @@ export async function request<T>(
   path: string,
   init?: RequestInit,
   ErrorClass: HttpErrorClass = HttpError,
+  options: RequestOptions = {},
 ): Promise<T> {
-  const response = await fetch(withBasePath(`${API_BASE}${path}`), {
-    ...init,
-    credentials: 'same-origin',
-    headers: {
-      ...(init?.body && !(init.body instanceof FormData)
-        ? { 'Content-Type': 'application/json' }
-        : {}),
-      ...init?.headers,
-    },
-  })
+  let timedOut = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let signal = init?.signal ?? undefined
+  if (options.timeoutMs !== undefined) {
+    const controller = new AbortController()
+    timer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, options.timeoutMs)
+    const outer = init?.signal
+    if (outer?.aborted) controller.abort(outer.reason)
+    else outer?.addEventListener('abort', () => controller.abort(outer.reason))
+    signal = controller.signal
+  }
+  let response: Response
+  try {
+    response = await fetch(withBasePath(`${API_BASE}${path}`), {
+      ...init,
+      signal,
+      credentials: 'same-origin',
+      headers: {
+        ...(init?.body && !(init.body instanceof FormData)
+          ? { 'Content-Type': 'application/json' }
+          : {}),
+        ...init?.headers,
+      },
+    })
+  } catch (caught) {
+    if (timedOut) throw new HttpTimeoutError(init?.method ?? 'GET')
+    throw caught
+  } finally {
+    // 回應標頭到了就算有回應；本文讀取不再受這個期限管。
+    if (timer !== undefined) clearTimeout(timer)
+  }
 
   if (!response.ok) {
     if (response.status === 401) {

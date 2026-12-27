@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 import { ManagementApiError } from '../api'
+import { HttpTimeoutError } from '../../http'
 import ProjectLifecyclePanel from './ProjectLifecyclePanel'
 import { waitForFocus } from '../../testing/focus'
 
@@ -164,15 +165,19 @@ it('區塊叫「專案狀態」，結案確認明講未完成任務不能再填�
   // 數字加單位用 NoBreak 包住，文字被拆成多個節點，改比段落的完整文字。
   const paragraph = (text: string) => (_: string, element: Element | null) =>
     element?.tagName === 'P' && element.textContent === text
+  // 表格列已經列出 5 張，下面只留一句後果加一個連結，不再重複數字。
   expect(
-    await screen.findByText(paragraph('還有 5 張查驗單尚未完成。')),
+    await screen.findByText(paragraph('這些單結案後不能再填寫。 查看這 5 張')),
   ).toBeVisible()
+  expect(screen.queryByText(/尚未完成/)).toBeNull()
+  expect(screen.getByRole('link', { name: '查看這 5 張' })).toHaveAttribute(
+    'href',
+    '/projects/demo/sheets',
+  )
+  // 結案後果用淺藍說明框，不是一般段落。
   expect(
-    screen.getByText(paragraph('結案後這 5 筆不能再填寫結果。')),
-  ).toBeVisible()
-  expect(
-    screen.getByRole('link', { name: '查看這 5 張查驗單' }),
-  ).toHaveAttribute('href', '/projects/demo/sheets')
+    screen.getByText(/結案後：查驗資料唯讀/).closest('.notice'),
+  ).toHaveClass('notice-info')
 })
 
 it('沒有未完成任務時不顯示不能填寫的說明', async () => {
@@ -197,7 +202,7 @@ it('沒有未完成任務時不顯示不能填寫的說明', async () => {
   await screen.findByRole('button', { name: '取消' })
   expect(screen.getAllByText('0 張')).toHaveLength(2)
   expect(screen.getByText('0 份')).toBeVisible()
-  expect(screen.queryByText(/不能再填寫結果/)).toBeNull()
+  expect(screen.queryByText(/這些單結案後不能再填寫/)).toBeNull()
   expect(screen.queryByRole('link', { name: /查看這/ })).toBeNull()
 })
 
@@ -245,6 +250,8 @@ it.each([
         name: from === 'ACTIVE' ? '確認結案' : trigger,
       }),
     )
+    // 確認框裡的說明框也是 status；等確認框收起來，再找結果。
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     const status = await screen.findByRole('status')
     expect(status).toHaveTextContent(message)
     await waitFor(() => expect(status).toHaveFocus())
@@ -282,9 +289,8 @@ it('跨專案非成員的確認連結只進最小查驗單清單', async () => {
   )
   fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
   expect(
-    await screen.findByRole('link', { name: '查看查驗單清單' }),
+    await screen.findByRole('link', { name: '查看這 5 張' }),
   ).toHaveAttribute('href', '/overview/projects/demo/sheets')
-  expect(screen.queryByRole('link', { name: '查看這 5 張查驗單' })).toBeNull()
 })
 
 it('R6：他人先改狀態時回傳stale結果，不當作本次寫入成功', async () => {
@@ -328,4 +334,136 @@ it('不認得的狀態不開確認框，也不回報成功', async () => {
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(changed).not.toHaveBeenCalled()
   expect(request).toHaveBeenCalledTimes(1)
+})
+
+const impact = (state: 'ACTIVE' | 'CLOSED', revision: number) => ({
+  state,
+  revision,
+  unfinished_task_count: 3,
+  member_count: 2,
+  completed_unreported_task_count: 0,
+  pending_issue_report_count: 0,
+})
+
+function renderActive(onChanged = vi.fn()) {
+  render(
+    <MemoryRouter>
+      <ProjectLifecyclePanel
+        projectId="demo"
+        state="ACTIVE"
+        onChanged={onChanged}
+      />
+    </MemoryRouter>,
+  )
+  return onChanged
+}
+
+it('寫入帶 30 秒期限，確認框數字列「文字靠左、數字靠右」', async () => {
+  request.mockResolvedValueOnce(impact('ACTIVE', 7))
+  renderActive()
+  fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
+  await screen.findByRole('button', { name: '取消' })
+  const row = screen.getByText('專案成員').closest('dl, div')
+  expect(row?.className).toContain('infoRowEnd')
+  request.mockResolvedValueOnce({})
+  fireEvent.click(screen.getByRole('button', { name: '確認結案' }))
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+  expect(request.mock.calls[1][2]).toEqual({ timeoutMs: 30_000 })
+})
+
+it('結案寫入逾時：解鎖並說不確定，重新確認發現已結案就算完成', async () => {
+  request.mockResolvedValueOnce(impact('ACTIVE', 7))
+  const changed = renderActive()
+  fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
+  await screen.findByRole('button', { name: '取消' })
+  request.mockRejectedValueOnce(new HttpTimeoutError('POST'))
+  fireEvent.click(screen.getByRole('button', { name: '確認結案' }))
+  expect(
+    await screen.findByText(/還不確定有沒有結案。請按「重新確認」/),
+  ).toBeVisible()
+  // 按鈕解鎖，且改成「重新確認」；此時不能宣稱成功。
+  const recheck = screen.getByRole('button', { name: '重新確認' })
+  expect(recheck).toBeEnabled()
+  expect(screen.queryByRole('button', { name: '確認結案' })).toBeNull()
+  expect(changed).not.toHaveBeenCalled()
+  // 後端其實已經提交：重讀看到已結案。
+  request.mockResolvedValueOnce(impact('CLOSED', 8))
+  fireEvent.click(recheck)
+  await waitFor(() =>
+    expect(changed).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'changed', state: 'CLOSED' }),
+    ),
+  )
+  expect(await screen.findByText('專案已結案。')).toBeVisible()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  // 只寫入過一次，重新確認是讀取。
+  expect(
+    request.mock.calls.filter(([, init]) => init?.method === 'POST'),
+  ).toHaveLength(1)
+})
+
+it('逾時後重新確認發現沒生效：更新版本，可再送出，帶新版本', async () => {
+  request.mockResolvedValueOnce(impact('ACTIVE', 7))
+  const changed = renderActive()
+  fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
+  await screen.findByRole('button', { name: '取消' })
+  request.mockRejectedValueOnce(new HttpTimeoutError('POST'))
+  fireEvent.click(screen.getByRole('button', { name: '確認結案' }))
+  await screen.findByRole('button', { name: '重新確認' })
+  request.mockResolvedValueOnce(impact('ACTIVE', 9))
+  fireEvent.click(screen.getByRole('button', { name: '重新確認' }))
+  expect(await screen.findByText(/沒有生效，專案狀態沒變/)).toBeVisible()
+  request.mockResolvedValueOnce({})
+  fireEvent.click(screen.getByRole('button', { name: '確認結案' }))
+  await waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
+  const posts = request.mock.calls.filter(
+    ([, init]) => init?.method === 'POST',
+  )
+  expect(posts).toHaveLength(2)
+  expect(JSON.parse(posts[1][1].body).expected_revision).toBe(9)
+})
+
+it('逾時後重新確認也讀不到：維持不確定，不亂說成功或失敗', async () => {
+  request.mockResolvedValueOnce(impact('ACTIVE', 7))
+  const changed = renderActive()
+  fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
+  await screen.findByRole('button', { name: '取消' })
+  request.mockRejectedValueOnce(new HttpTimeoutError('POST'))
+  fireEvent.click(screen.getByRole('button', { name: '確認結案' }))
+  await screen.findByRole('button', { name: '重新確認' })
+  request.mockRejectedValueOnce(new Error('offline'))
+  fireEvent.click(screen.getByRole('button', { name: '重新確認' }))
+  expect(await screen.findByText(/還是讀不到專案現在的狀態/)).toBeVisible()
+  expect(screen.getByRole('button', { name: '重新確認' })).toBeEnabled()
+  expect(changed).not.toHaveBeenCalled()
+})
+
+it('不確定有沒有生效時按取消：請外層重讀狀態，不留舊畫面', async () => {
+  request.mockResolvedValueOnce(impact('ACTIVE', 7))
+  const changed = renderActive()
+  fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
+  await screen.findByRole('button', { name: '取消' })
+  request.mockRejectedValueOnce(new HttpTimeoutError('POST'))
+  fireEvent.click(screen.getByRole('button', { name: '確認結案' }))
+  await screen.findByRole('button', { name: '重新確認' })
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  expect(changed).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: 'stale', state: 'ACTIVE' }),
+  )
+})
+
+it('版本衝突（409）：照舊顯示衝突說明，不進「不確定」流程', async () => {
+  request.mockResolvedValueOnce(impact('ACTIVE', 7))
+  const changed = renderActive()
+  fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
+  await screen.findByRole('button', { name: '取消' })
+  request.mockRejectedValueOnce(
+    new ManagementApiError(409, 'project.lifecycle_conflict'),
+  )
+  fireEvent.click(screen.getByRole('button', { name: '確認結案' }))
+  expect(
+    await screen.findByText('專案狀態已變更，請重新載入後再操作。'),
+  ).toBeVisible()
+  expect(screen.queryByRole('button', { name: '重新確認' })).toBeNull()
+  expect(changed).not.toHaveBeenCalled()
 })

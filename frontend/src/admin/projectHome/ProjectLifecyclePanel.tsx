@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { createPortal } from 'react-dom'
 
 import { request, managementErrorMessage } from '../api'
+import { HttpTimeoutError } from '../../http'
 import {
   lifecycleApi,
   installSheetsMockFromEnv,
@@ -24,6 +25,12 @@ export interface ProjectLifecycleChange {
   state: ProjectLifecycleState
   message: string
 }
+
+/**
+ * 改變專案狀態的寫入期限。沒有期限的話，網路卡住時確認框會一直顯示
+ * 「處理中」，使用者只能重新整理整頁，還不知道有沒有結案。
+ */
+const LIFECYCLE_TIMEOUT_MS = 30_000
 
 interface Impact {
   state: ProjectLifecycleState
@@ -90,6 +97,9 @@ export default function ProjectLifecyclePanel({
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [done, setDone] = useState('')
+  // 寫入逾時：伺服器可能已經提交，不能說成功也不能說失敗，只能重讀確認。
+  const [uncertain, setUncertain] = useState(false)
+  const [note, setNote] = useState('')
   const reasonRef = useRef<HTMLTextAreaElement>(null)
   const [dialog, setDialog] = useState<HTMLDivElement | null>(null)
   useModalInert(target !== null, dialog)
@@ -104,6 +114,7 @@ export default function ProjectLifecyclePanel({
 
   // 只有結案會讓未完成任務不能再填；恢復封存專案時本來就不能填。
   const closing = target === 'CLOSED' && !restore
+  const actionName = restore ? '恢復' : target === 'ARCHIVED' ? '封存' : '結案'
 
   async function prepare(next: ProjectLifecycleState) {
     if (loading) return
@@ -132,6 +143,8 @@ export default function ProjectLifecyclePanel({
         return
       }
       setImpact(current)
+      setUncertain(false)
+      setNote('')
       setReason('')
       setReasonError('')
       setTarget(next)
@@ -150,25 +163,87 @@ export default function ProjectLifecyclePanel({
       return
     }
     setError('')
+    setNote('')
     setLoading(true)
     try {
-      await request(path, {
-        method: 'POST',
-        body: JSON.stringify({
-          state: target,
-          expected_revision: impact.revision,
-          reason: reason.trim() || null,
-        }),
-      })
-      setDone(resultMessage(state, target))
-      setTarget(null)
-      onChanged({
-        kind: 'changed',
-        state: target,
-        message: resultMessage(state, target),
-      })
+      await request(
+        path,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            state: target,
+            expected_revision: impact.revision,
+            reason: reason.trim() || null,
+          }),
+        },
+        { timeoutMs: LIFECYCLE_TIMEOUT_MS },
+      )
+      finish(target)
     } catch (caught) {
-      setError(managementErrorMessage(caught))
+      if (caught instanceof HttpTimeoutError && caught.uncertain) {
+        setUncertain(true)
+        setError(
+          `還不確定有沒有${actionName}。請按「重新確認」看專案現在的狀態。`,
+        )
+      } else {
+        setError(managementErrorMessage(caught))
+      }
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function finish(next: ProjectLifecycleState) {
+    setDone(resultMessage(state, next))
+    setTarget(null)
+    setUncertain(false)
+    onChanged({
+      kind: 'changed',
+      state: next,
+      message: resultMessage(state, next),
+    })
+  }
+
+  /**
+   * 逾時後重讀目前狀態與版本：已經是目標狀態就當作完成；沒變就更新版本，
+   * 讓使用者決定要不要再送一次；被別人改成其他狀態則交給外層重載。
+   */
+  async function recheck() {
+    if (!target) return
+    setError('')
+    setNote('')
+    setLoading(true)
+    try {
+      const loaded = await lifecycleApi.get(projectId)
+      const current = loaded.state
+      if (
+        current !== 'ACTIVE' &&
+        current !== 'CLOSED' &&
+        current !== 'ARCHIVED'
+      ) {
+        throw new Error('Invalid project lifecycle state')
+      }
+      if (current === target) {
+        finish(target)
+      } else if (current === state) {
+        setImpact({ ...loaded, state: current })
+        setUncertain(false)
+        setNote(
+          `剛才的${actionName}沒有生效，專案狀態沒變。要的話可以再送出一次。`,
+        )
+      } else {
+        setTarget(null)
+        setUncertain(false)
+        onChanged({
+          kind: 'stale',
+          state: current,
+          message: '專案狀態已由其他人更新，請重新確認。',
+        })
+      }
+    } catch {
+      setError(
+        `還是讀不到專案現在的狀態，不確定有沒有${actionName}。請稍後再按「重新確認」。`,
+      )
     } finally {
       setLoading(false)
     }
@@ -234,64 +309,72 @@ export default function ProjectLifecyclePanel({
             role="dialog"
             rootRef={setDialog}
             title={`${label}？`}
-            confirmLabel={closing ? '確認結案' : label}
+            confirmLabel={
+              uncertain ? '重新確認' : closing ? '確認結案' : label
+            }
             variant="neutral"
             onCancel={() => {
+              const wasUncertain = uncertain
               setTarget(null)
+              setUncertain(false)
               setError('')
+              setNote('')
+              // 不確定有沒有生效就離開：讓外層重讀，不留著舊的狀態畫面。
+              if (wasUncertain) {
+                onChanged({
+                  kind: 'stale',
+                  state,
+                  message: `剛才的${actionName}不確定有沒有生效，已重新讀取專案狀態。`,
+                })
+              }
             }}
-            onConfirm={change}
+            onConfirm={uncertain ? recheck : change}
           >
             {closing && (
               <>
                 <p>先看這些：</p>
                 <InfoRow
+                  align="end"
                   label="還沒做完的單（草稿、待填、進行中）"
                   value={`${impact.unfinished_task_count} 張`}
                 />
                 <InfoRow
+                  align="end"
                   label="已完成、還沒收進報告的單"
                   value={`${impact.completed_unreported_task_count} 張`}
                 />
                 <InfoRow
+                  align="end"
                   label="待核發的報告"
                   value={`${impact.pending_issue_report_count} 份`}
                 />
                 <InfoRow
+                  align="end"
                   label="專案成員"
                   value={`${impact.member_count} 人`}
                 />
               </>
             )}
             {closing && impact.unfinished_task_count > 0 && (
-              <>
-                <p>
-                  還有 <NoBreak>{impact.unfinished_task_count} 張</NoBreak>
-                  查驗單尚未完成。
-                </p>
-                <p>
-                  結案後這 <NoBreak>{impact.unfinished_task_count} 筆</NoBreak>
-                  不能再填寫結果。
-                </p>
-                <p>
-                  <Link
-                    to={
-                      taskListPath ??
-                      ROUTES.projectProgress.path.replace(
-                        ':projectId',
-                        projectId,
-                      )
-                    }
-                  >
-                    {taskListPath
-                      ? '查看查驗單清單'
-                      : `查看這 ${impact.unfinished_task_count} 張查驗單`}
-                  </Link>
-                </p>
-              </>
+              <p>
+                這些單結案後不能再填寫。{' '}
+                <Link
+                  to={
+                    taskListPath ??
+                    ROUTES.projectProgress.path.replace(
+                      ':projectId',
+                      projectId,
+                    )
+                  }
+                >
+                  查看這 <NoBreak>{impact.unfinished_task_count} 張</NoBreak>
+                </Link>
+              </p>
             )}
             {!closing && <p>啟用成員 {impact.member_count} 人。</p>}
-            <p>{consequence(state, target)}</p>
+            <Notice variant="info" autoReveal={false}>
+              {consequence(state, target)}
+            </Notice>
             {restore && (
               <div>
                 <label htmlFor="project-restore-reason">
@@ -319,7 +402,16 @@ export default function ProjectLifecyclePanel({
                 )}
               </div>
             )}
-            {error && <Notice variant="error">{error}</Notice>}
+            {note && (
+              <Notice variant="info" autoReveal={false}>
+                {note}
+              </Notice>
+            )}
+            {error && (
+              <Notice variant={uncertain ? 'warning' : 'error'}>
+                {error}
+              </Notice>
+            )}
           </ConfirmBox>,
           document.body,
         )}

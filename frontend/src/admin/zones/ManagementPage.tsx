@@ -7,7 +7,6 @@ import {
   FormField,
   Input,
   RowActions,
-  SectionHeader,
 } from '../../components'
 import {
   installSheetsMockFromEnv,
@@ -30,6 +29,7 @@ import {
 import { HttpError } from '../../http'
 import ProjectSectionShell from '../projectHome/ProjectSectionShell'
 import { nameKey, previewZones } from './paste'
+import '../projects/ProjectCards.css'
 import './management.css'
 
 type Item = BatchItem | ZoneItem
@@ -309,34 +309,32 @@ export default function ManagementPage({
       viewerPermissions={permissions}
     >
       <section className="t20-management">
-        <SectionHeader
-          title={`${title}管理`}
-          actions={
-            canManage &&
-            idle && (
-              <RowActions>
-                {!batch && (
-                  <Button
-                    disabled={busy}
-                    onClick={() => {
-                      setPaste('')
-                      setResult('')
-                    }}
-                  >
-                    一次貼上
-                  </Button>
-                )}
+        {/* 與其他專案分頁相同的標題列（標題左、動作右，沒有黃色色條）。 */}
+        <div className="project-page-heading">
+          <h2>{`${title}管理`}</h2>
+          {canManage && idle && (
+            <div className="card-actions">
+              {!batch && (
                 <Button
-                  variant="primary"
                   disabled={busy}
-                  onClick={() => start('new')}
+                  onClick={() => {
+                    setPaste('')
+                    setResult('')
+                  }}
                 >
-                  新增{title}
+                  一次貼上
                 </Button>
-              </RowActions>
-            )
-          }
-        />
+              )}
+              <Button
+                variant="primary"
+                disabled={busy}
+                onClick={() => start('new')}
+              >
+                新增{title}
+              </Button>
+            </div>
+          )}
+        </div>
         {/* 兩句說明併成一段；刪除鈕停用的原因也在這一段，用 aria-describedby 指過來。 */}
         <p className="text-note" id="t20-delete-reason">
           {batch

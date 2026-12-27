@@ -6,6 +6,7 @@ import {
   listAllPages as listAllHttpPages,
   request as httpRequest,
   type PageParams,
+  type RequestOptions,
 } from '../http'
 import { ManagementApiError } from '../shared/managementApiError'
 
@@ -270,8 +271,12 @@ export interface BatchUserStatusInput {
   restore?: BatchUserStatusItem[]
 }
 
-export function request<T>(path: string, init?: RequestInit): Promise<T> {
-  return httpRequest<T>(path, init, ManagementApiError)
+export function request<T>(
+  path: string,
+  init?: RequestInit,
+  options?: RequestOptions,
+): Promise<T> {
+  return httpRequest<T>(path, init, ManagementApiError, options)
 }
 
 /** 走完分頁，失敗拋 `ManagementApiError`（其他功能區共用）。 */

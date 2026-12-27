@@ -254,7 +254,9 @@ it('進頁不展開新增表單，按「新增位置」才展開；主要動作�
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   const header = screen
     .getByRole('heading', { level: 2, name: '位置管理' })
-    .closest('header') as HTMLElement
+    .closest('.project-page-heading') as HTMLElement
+  // 和其他專案分頁同一種標題列，沒有黃色色條（SectionHeader 才有）。
+  expect(header.closest('header')).toBeNull()
   fireEvent.click(within(header).getByRole('button', { name: '新增位置' }))
   expect(screen.getByLabelText(/位置名稱/)).toHaveFocus()
   expect(screen.getByRole('group', { name: '位置表單操作' })).toHaveAttribute(
