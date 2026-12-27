@@ -343,7 +343,7 @@ it('送出只有日曆日期時，不補上未提供的時刻', async () => {
   mount()
   const summary = await screen.findByRole('region', { name: '報告概要' })
   const date = summary.querySelector('time')
-  expect(date).toHaveTextContent(/^12\/22$/)
+  expect(date).toHaveTextContent(/^2026\/12\/22$/)
   expect(date).toHaveAttribute('dateTime', '2026-12-22')
   expect(date).toHaveAttribute('title', '2026/12/22')
   expect(summary).toHaveTextContent('送出日期')

@@ -57,10 +57,6 @@ function taipeiTime(value: string): string {
   }).format(new Date(value))
 }
 
-function compactTaipeiTime(value: string): string {
-  return taipeiTime(value).replace(/^\d{4}\//, '')
-}
-
 function deniedError(error: unknown): boolean {
   return Boolean(
     error &&
@@ -563,7 +559,7 @@ function ReportHistoryContent({
               <span>{report?.sent_on ? '送出日期' : '核發時間'}</span>{' '}
               {summaryTime ? (
                 <time dateTime={summaryTime} title={taipeiTime(summaryTime)}>
-                  {compactTaipeiTime(summaryTime)}
+                  {taipeiTime(summaryTime)}
                 </time>
               ) : (
                 '尚未核發'
