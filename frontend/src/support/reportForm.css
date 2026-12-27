@@ -20,7 +20,7 @@
 .report-question > label,
 .report-question legend {
   font-weight: 700;
-  font-size: 1.0625rem;
+  font-size: var(--font-size-body);
 }
 .report-options {
   display: grid;
