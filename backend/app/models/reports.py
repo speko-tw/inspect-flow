@@ -307,7 +307,7 @@ class ReportEvent(Base):
             "(kind = 'PAPER_RETURNED' AND slot = 'PAPER_RETURN') OR "
             "(kind = 'PRINT_READY' AND slot = 'PRINT')) OR "
             "(kind NOT IN ('SENT', 'OWNER_ACCEPTED', 'OWNER_REJECTED', "
-            "'PAPER_RETURNED', 'PRINT_READY') AND slot IS NULL)",
+            "'PAPER_RETURNED', 'PRINT_READY') AND slot IS NULL))",
             name="slot_matches_kind",
         ),
         CheckConstraint(
