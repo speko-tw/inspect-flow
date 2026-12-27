@@ -431,6 +431,15 @@
     display: none;
   }
 
+  .users-page
+    .users-mobile-card-row
+    > th[scope='row']
+    > .users-mobile-self-warning {
+    display: block;
+    margin-block: 0;
+    white-space: normal;
+  }
+
   .users-page .users-mobile-card-row .users-account-name-link {
     display: block;
     min-width: 0;
@@ -475,14 +484,17 @@
     white-space: nowrap;
   }
 
-  .users-page .users-mobile-company,
-  .users-page .users-company-shared {
+  .users-page .users-mobile-company {
     display: block;
     overflow: hidden;
     font-size: var(--font-size-body);
     line-height: 1.25;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .users-page .users-mobile-card-row .users-company-shared {
+    display: none;
   }
 
   .users-page
@@ -701,6 +713,15 @@
     display: none;
   }
 
+  .users-page
+    .users-mobile-card-row
+    > th[scope='row']
+    > .users-mobile-self-warning {
+    display: block;
+    margin-block: 0;
+    white-space: normal;
+  }
+
   .users-page .users-mobile-card-row .users-account-name-link {
     display: block;
     min-width: 0;
@@ -741,14 +762,17 @@
     white-space: nowrap;
   }
 
-  .users-page .users-mobile-company,
-  .users-page .users-company-shared {
+  .users-page .users-mobile-company {
     display: block;
     overflow: hidden;
     font-size: var(--font-size-body);
     line-height: 1.25;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .users-page .users-mobile-card-row .users-company-shared {
+    display: none;
   }
 
   .users-page
@@ -819,4 +843,15 @@
     min-height: 44px;
     align-items: center;
   }
+}
+
+.email-override-status-actions {
+  margin-block-start: var(--space-2);
+}
+
+.email-override-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-6);
+  margin-block-start: var(--space-2);
 }

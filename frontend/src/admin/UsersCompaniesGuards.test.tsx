@@ -14,6 +14,7 @@ import { DataMemoryRouter } from '../testing/DataMemoryRouter'
 import { flushEffects } from '../testing/focus'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { RequestTimeoutError } from '../http'
 import type { CurrentUser } from '../auth/api'
 import { CurrentUserProvider } from '../auth/useCurrentUser'
 import {
@@ -101,6 +102,7 @@ function stubBackend(
   options: {
     hold?: (call: Call) => Deferred<void> | undefined
     fail?: (call: Call) => boolean
+    throwFor?: (call: Call) => unknown
     failureCode?: string
     failureStatus?: number
     failureDetails?: unknown
@@ -156,6 +158,8 @@ function stubBackend(
       calls.push(call)
       const gate = options.hold?.(call)
       if (gate) await gate.promise
+      const thrown = options.throwFor?.(call)
+      if (thrown) throw thrown
       if (options.fail?.(call)) {
         return Response.json(
           {
@@ -1068,9 +1072,11 @@ describe('UsersPage 帳號詳情', () => {
     })
 
     const row = await screen.findByRole('row', { name: /anna\.deng/ })
-    expect(
-      row.querySelector('.users-mobile-company, .users-company-shared'),
-    ).toHaveTextContent('示範公司／工程部')
+    const company = row.querySelector(
+      '.users-mobile-company, .users-company-shared',
+    )
+    expect(company).toBeVisible()
+    expect(company).toHaveTextContent('示範公司／工程部')
     expect(backend.count('GET', '/api/v1/companies')).toBe(0)
   })
 
@@ -1121,13 +1127,13 @@ describe('UsersPage 帳號詳情', () => {
         .map((button) => button.textContent),
     ).toEqual(['修改基本資料', '修改公司連結'])
     // 觸發鈕只用外框紅，實心紅留給確認框裡的最終確認鈕。
-    const actions = screen.getByRole('region', { name: '帳號管理' })
+    const actions = screen.getByRole('region', { name: '危險操作' })
     const labels = within(actions)
       .getAllByRole('button')
       .map((button) => button.textContent)
     expect(labels).toEqual(['停用帳號', '重設臨時密碼'])
     const trigger = within(actions).getByRole('button', { name: '停用帳號' })
-    expect(trigger).not.toHaveClass('btn-danger-outline')
+    expect(trigger).toHaveClass('btn-danger-outline')
     expect(trigger).not.toHaveClass('btn-danger')
   })
 
@@ -1228,6 +1234,209 @@ describe('UsersPage 帳號詳情', () => {
     })
   })
 
+  it('重設逾時後只讀取新狀態，讀取成功前不解鎖且不重送', async () => {
+    let resetAttempts = 0
+    let detailReads = 0
+    const backend = stubBackend({
+      throwFor: (call) => {
+        if (
+          call.method === 'POST' &&
+          call.path.endsWith('/temporary-password')
+        ) {
+          resetAttempts += 1
+          if (resetAttempts === 1) return new RequestTimeoutError('POST')
+        }
+        if (call.method === 'GET' && call.path === '/api/v1/users/user-1') {
+          detailReads += 1
+          if (detailReads === 2) throw new Error('status unavailable')
+        }
+        return null
+      },
+    })
+    renderUsers({ detailUserId: 'user-1' })
+    await screen.findByRole('heading', { name: '鄧安娜' })
+
+    fireEvent.click(screen.getByRole('button', { name: '重設臨時密碼' }))
+    fireEvent.click(await screen.findByRole('button', { name: '確認重設' }))
+    expect(await screen.findByText(/還不確定有沒有重設密碼/)).toBeVisible()
+    expect(backend.count('POST', /temporary-password$/)).toBe(1)
+
+    fireEvent.click(screen.getByRole('button', { name: '重新確認帳號狀態' }))
+    expect(await screen.findByText(/目前無法讀取最新帳號狀態/)).toBeVisible()
+    expect(backend.count('POST', /temporary-password$/)).toBe(1)
+
+    fireEvent.click(screen.getByRole('button', { name: '重新確認帳號狀態' }))
+    expect(await screen.findByText(/已重新讀取最新帳號狀態/)).toBeVisible()
+    expect(backend.count('POST', /temporary-password$/)).toBe(1)
+
+    fireEvent.click(screen.getByRole('button', { name: '重設臨時密碼' }))
+    fireEvent.click(await screen.findByRole('button', { name: '確認重設' }))
+    await waitFor(() =>
+      expect(backend.count('POST', /temporary-password$/)).toBe(2),
+    )
+  })
+
+  it('邀請逾時後只讀最新狀態，失敗讀取不解鎖且不自動重寄', async () => {
+    let sends = 0
+    let detailReads = 0
+    const invitedUser = {
+      ...regularUser,
+      account_activation: 'pending_invitation' as const,
+      invitation: { state: 'sent' as const },
+    }
+    const backend = stubBackend({
+      users: [invitedUser],
+      throwFor: (call) => {
+        if (call.method === 'POST' && call.path.endsWith('/invitations')) {
+          sends += 1
+          if (sends === 1) return new RequestTimeoutError('POST')
+        }
+        if (call.method === 'GET' && call.path === '/api/v1/users/user-1') {
+          detailReads += 1
+          if (detailReads === 2) throw new Error('status unavailable')
+        }
+        return null
+      },
+    })
+    renderUsers({ detailUserId: 'user-1' })
+    await screen.findByRole('heading', { name: '鄧安娜' })
+
+    fireEvent.click(screen.getByRole('button', { name: '重寄邀請' }))
+    expect(await screen.findByText(/這項帳號操作結果還不確定/)).toBeVisible()
+    expect(backend.count('POST', /\/invitations$/)).toBe(1)
+
+    fireEvent.click(screen.getByRole('button', { name: '重新確認帳號狀態' }))
+    expect(await screen.findByText(/目前無法讀取最新帳號狀態/)).toBeVisible()
+    expect(backend.count('POST', /\/invitations$/)).toBe(1)
+
+    fireEvent.click(screen.getByRole('button', { name: '重新確認帳號狀態' }))
+    expect(await screen.findByText(/已重新讀取最新帳號狀態/)).toBeVisible()
+    expect(backend.count('POST', /\/invitations$/)).toBe(1)
+
+    fireEvent.click(screen.getByRole('button', { name: '重寄邀請' }))
+    await waitFor(() =>
+      expect(backend.count('POST', /\/invitations$/)).toBe(2),
+    )
+  })
+
+  it.each([
+    { label: '撤銷邀請', method: 'DELETE' },
+    { label: '改用臨時密碼', method: 'POST' },
+  ])('$label 逾時後重新讀取成功前不再寫入', async ({ label, method }) => {
+    let writes = 0
+    let detailReads = 0
+    const invitedUser = {
+      ...regularUser,
+      account_activation: 'pending_invitation' as const,
+      invitation: { state: 'sent' as const },
+    }
+    const backend = stubBackend({
+      users: [invitedUser],
+      temporaryPassword: 'Invitation-Once-123',
+      throwFor: (call) => {
+        if (
+          call.method === method &&
+          ((method === 'DELETE' && call.path.endsWith('/invitations')) ||
+            (method === 'POST' && call.path.endsWith('/invitation-fallback')))
+        ) {
+          writes += 1
+          if (writes === 1) return new RequestTimeoutError(method)
+        }
+        if (call.method === 'GET' && call.path === '/api/v1/users/user-1') {
+          detailReads += 1
+          if (detailReads === 2) throw new Error('status unavailable')
+        }
+        return null
+      },
+    })
+    renderUsers({ detailUserId: 'user-1' })
+    await screen.findByRole('heading', { name: '鄧安娜' })
+
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    fireEvent.click(
+      await screen
+        .findAllByRole('button', { name: label })
+        .then((buttons) => buttons[1]),
+    )
+    expect(await screen.findByText(/這項帳號操作結果還不確定/)).toBeVisible()
+    expect(backend.count(method, /\/(invitations|invitation-fallback)$/)).toBe(
+      1,
+    )
+    expect(screen.getByRole('button', { name: label })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: '重新確認帳號狀態' }))
+    expect(await screen.findByText(/目前無法讀取最新帳號狀態/)).toBeVisible()
+    expect(backend.count(method, /\/(invitations|invitation-fallback)$/)).toBe(
+      1,
+    )
+    expect(screen.getByRole('button', { name: label })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: '重新確認帳號狀態' }))
+    expect(await screen.findByText(/已重新讀取最新帳號狀態/)).toBeVisible()
+    expect(backend.count(method, /\/(invitations|invitation-fallback)$/)).toBe(
+      1,
+    )
+    expect(screen.getByRole('button', { name: label })).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    fireEvent.click(
+      await screen
+        .findAllByRole('button', { name: label })
+        .then((buttons) => buttons[1]),
+    )
+    await waitFor(() =>
+      expect(
+        backend.count(method, /\/(invitations|invitation-fallback)$/),
+      ).toBe(2),
+    )
+  })
+
+  it('強制更正 Email 逾時後重新 GET 才能再次操作', async () => {
+    let overrides = 0
+    let detailReads = 0
+    const backend = stubBackend({
+      throwFor: (call) => {
+        if (call.method === 'POST' && call.path.endsWith('/email-overrides')) {
+          overrides += 1
+          if (overrides === 1) return new RequestTimeoutError('POST')
+        }
+        if (call.method === 'GET' && call.path === '/api/v1/users/user-1') {
+          detailReads += 1
+          if (detailReads === 2) throw new Error('status unavailable')
+        }
+        return null
+      },
+    })
+    renderUsers({ detailUserId: 'user-1' })
+    await screen.findByRole('heading', { name: '鄧安娜' })
+    fireEvent.click(screen.getByRole('button', { name: '修改基本資料' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: '強制更正 Email' }),
+    )
+    fireEvent.change(screen.getByLabelText('更正後的 Email'), {
+      target: { value: 'fixed@example.com' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
+    expect(await screen.findByText(/還不確定 Email 是否已更正/)).toBeVisible()
+    expect(backend.count('POST', /email-overrides$/)).toBe(1)
+
+    fireEvent.click(screen.getByRole('button', { name: '重新確認帳號狀態' }))
+    expect(await screen.findByText(/目前無法讀取最新帳號狀態/)).toBeVisible()
+    expect(screen.getByRole('button', { name: '確認更正' })).toBeDisabled()
+    expect(backend.count('POST', /email-overrides$/)).toBe(1)
+
+    fireEvent.click(screen.getByRole('button', { name: '重新確認帳號狀態' }))
+    expect(await screen.findByText(/已重新讀取最新帳號狀態/)).toBeVisible()
+    expect(detailReads).toBeGreaterThan(2)
+    expect(backend.count('POST', /email-overrides$/)).toBe(1)
+    expect(screen.getByRole('button', { name: '確認更正' })).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('button', { name: '確認更正' }))
+    await waitFor(() =>
+      expect(backend.count('POST', /email-overrides$/)).toBe(2),
+    )
+  })
+
   it('重設臨時密碼失敗時顯示錯誤且不送第二次或清除帳號', async () => {
     const onTemporaryPassword = vi.fn()
     const backend = stubBackend({
@@ -1253,7 +1462,7 @@ describe('UsersPage 帳號詳情', () => {
     fireEvent.click(screen.getByRole('button', { name: '停用帳號' }))
 
     const panel = await screen.findByRole('region', { name: '操作確認' })
-    expect(panel).toHaveClass('confirm-box-neutral')
+    expect(panel).toHaveClass('confirm-box-danger')
     expect(backend.count('PUT', '/api/v1/users/user-1/active')).toBe(0)
     fireEvent.click(within(panel).getByRole('button', { name: '取消' }))
     expect(screen.queryByRole('region', { name: '操作確認' })).toBeNull()
@@ -1299,16 +1508,16 @@ describe('自己的帳號保護（#414）', () => {
         name: '選取 me.admin',
       }),
     ).toBeDisabled()
-    expect(screen.getByText('不能批次停用自己的帳號。')).toBeVisible()
+    expect(screen.getByText('不能批次停用自己。')).toBeVisible()
   })
   it('原因放在姓名欄，選取欄只留勾選框，不被長句撐寬', async () => {
     stubBackend({ users: [self] })
     renderUsers()
     const box = await screen.findByRole('checkbox', { name: '選取 me.admin' })
-    const reason = screen.getByText('不能批次停用自己的帳號。')
+    const reason = screen.getByText('不能批次停用自己。')
 
-    expect(box).toHaveAttribute('title', '不能批次停用自己的帳號。')
-    expect(box).toHaveAccessibleDescription('不能批次停用自己的帳號。')
+    expect(box).toHaveAttribute('title', '不能批次停用自己。')
+    expect(box).toHaveAccessibleDescription('不能批次停用自己。')
     expect(box.closest('td')).not.toContainElement(reason)
     expect(reason.closest('th')).toBeInTheDocument()
   })
@@ -1334,7 +1543,7 @@ describe('UsersPage 批次停用帳號（#414）', () => {
     await screen.findByRole('row', { name: /anna\.deng/ })
     fireEvent.click(screen.getByRole('checkbox', { name: '選取 anna.deng' }))
     const batchTrigger = screen.getByRole('button', { name: '批次停用帳號' })
-    expect(batchTrigger).not.toHaveClass('btn-danger-outline')
+    expect(batchTrigger).toHaveClass('btn-danger-outline')
     fireEvent.click(batchTrigger)
     fireEvent.click(
       await screen.findByRole('button', { name: '確認停用帳號' }),
@@ -1842,7 +2051,7 @@ describe('UsersPage 操作確認框（#507）', () => {
       await screen.findByRole('heading', { name: '鄧安娜' })
     ).closest('section')!
     const rowTrigger = within(row).getByRole('button', { name: '停用帳號' })
-    expect(rowTrigger).not.toHaveClass('btn-danger-outline')
+    expect(rowTrigger).toHaveClass('btn-danger-outline')
     fireEvent.click(rowTrigger)
     const box = await screen.findByRole('region', { name: '操作確認' })
     expect(within(box).getAllByRole('listitem')).toHaveLength(4)
@@ -1893,15 +2102,15 @@ describe('UsersPage 確認框顏色依動作效果（#527）', () => {
     return within(box).getByRole('button', { name: '確認啟用帳號' })
   }
 
-  it('停用可以恢復，不用紅色', async () => {
+  it('停用依矩陣使用危險樣式', async () => {
     stubBackend()
     renderUsers({ detailUserId: 'user-1' })
     const box = await openFor(/anna\.deng/, '停用')
 
-    expect(box).toHaveClass('confirm-box-neutral')
+    expect(box).toHaveClass('confirm-box-danger')
     expect(
       within(box).getByRole('button', { name: '確認停用帳號' }),
-    ).not.toHaveClass('btn-danger')
+    ).toHaveClass('btn-danger')
   })
 
   it('啟用是一般主色，確認前不送出，確認後才送出', async () => {
@@ -1934,11 +2143,11 @@ describe('UsersPage 確認框顏色依動作效果（#527）', () => {
     expect(screen.queryByRole('button', { name: /系統管理員/ })).toBeNull()
   })
 
-  it('管理者帳號停用與啟用都是一般主色', async () => {
+  it('停用使用危險樣式，啟用使用一般主色', async () => {
     const backend = stubBackend({ users: [{ ...adminUser }] })
     renderUsers({ detailUserId: 'user-9' })
     const deactivation = await openFor(/amy\.admin/, '停用')
-    expect(deactivation).toHaveClass('confirm-box-neutral')
+    expect(deactivation).toHaveClass('confirm-box-danger')
 
     const confirm = within(deactivation).getByRole('button', {
       name: '確認停用帳號',
@@ -2236,9 +2445,9 @@ describe('#727 帳號操作保護', () => {
     )
     const box = screen.getByRole('region', { name: '操作確認' })
     expect(box).toHaveTextContent('他目前的密碼與登入狀態會立刻失效')
-    expect(
-      within(box).getByRole('button', { name: '確認重設' }),
-    ).not.toHaveClass('btn-danger')
+    expect(within(box).getByRole('button', { name: '確認重設' })).toHaveClass(
+      'btn-danger',
+    )
     expect(backend.count('POST', /temporary-password$/)).toBe(0)
     fireEvent.click(within(box).getByRole('button', { name: '取消' }))
     expect(backend.count('POST', /temporary-password$/)).toBe(0)
@@ -2470,9 +2679,10 @@ describe('#734 T7 公司操作回饋位置', () => {
     expect(row).not.toBeNull()
     expect(within(row as HTMLElement).getByText('示範公司')).toBeVisible()
     expect(
-      within(row as HTMLElement).getByText(
-        '統一編號 12345678 · 設備安裝 · 旗下人員 0 · 聯絡窗口 2',
-      ),
+      within(row as HTMLElement).getByText('統一編號 12345678 · 設備安裝'),
+    ).toBeVisible()
+    expect(
+      within(row as HTMLElement).getByText('旗下人員 0 · 聯絡窗口 2'),
     ).toBeVisible()
     expect(
       within(row as HTMLElement).getByRole('checkbox', {
@@ -2484,6 +2694,32 @@ describe('#734 T7 公司操作回饋位置', () => {
         name: '查看公司 示範公司',
       }),
     ).toBeVisible()
+  })
+
+  it('新增公司逾時後先提示回清單確認，不誤報為已刪除', async () => {
+    let creates = 0
+    const backend = stubBackend({
+      throwFor: (call) => {
+        if (call.method === 'POST' && call.path === '/api/v1/companies') {
+          creates += 1
+          return new RequestTimeoutError('POST')
+        }
+        return null
+      },
+    })
+    renderCompanies({ pathname: '/companies/new', state: null })
+    fireEvent.change(await screen.findByLabelText('公司名稱'), {
+      target: { value: '新公司' },
+    })
+    const submit = screen.getByRole('button', { name: '新增公司' })
+    fireEvent.click(submit)
+    expect(await screen.findByText(/還不確定公司是否已新增/)).toBeVisible()
+    expect(screen.queryByText(/已刪除公司/)).toBeNull()
+    expect(backend.count('POST', '/api/v1/companies')).toBe(1)
+
+    fireEvent.click(submit)
+    expect(backend.count('POST', '/api/v1/companies')).toBe(1)
+    expect(creates).toBe(1)
   })
 
   it('公司停用確認與結果留在該公司的操作列', async () => {

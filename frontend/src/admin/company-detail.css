@@ -599,11 +599,20 @@
 
   .companies-table .companies-mobile-summary {
     display: block;
+    width: 100%;
     min-width: 0;
-    overflow: hidden;
+    max-width: 100%;
     font-size: var(--font-size-body);
     line-height: 1.25;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .companies-table .companies-mobile-counts {
+    display: block;
+    color: var(--color-text-primary);
+    font-size: var(--font-size-body);
+    line-height: 1.25;
     white-space: nowrap;
   }
 
@@ -746,11 +755,20 @@
 
   .companies-table .companies-mobile-summary {
     display: block;
+    width: 100%;
     min-width: 0;
-    overflow: hidden;
+    max-width: 100%;
     font-size: var(--font-size-body);
     line-height: 1.25;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .companies-table .companies-mobile-counts {
+    display: block;
+    color: var(--color-text-primary);
+    font-size: var(--font-size-body);
+    line-height: 1.25;
     white-space: nowrap;
   }
 

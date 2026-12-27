@@ -166,10 +166,10 @@ export function PersonLifecycleActions({
 
   return (
     <section
-      aria-label="帳號管理"
+      aria-label="危險操作"
       className="account-detail-actions person-lifecycle-card"
     >
-      <h2>帳號管理</h2>
+      <h2>危險操作</h2>
       {!user.is_system && !isSelf && userTargetAllowed && (
         <div className="person-lifecycle-row">
           <div>
@@ -186,7 +186,7 @@ export function PersonLifecycleActions({
               onRequestAction(user.is_active ? 'deactivate' : 'activate')
             }
             type="button"
-            variant="secondary"
+            variant={user.is_active ? 'danger' : 'primary'}
           >
             {user.is_active ? '停用帳號' : '啟用帳號'}
           </Button>
@@ -206,7 +206,7 @@ export function PersonLifecycleActions({
               disabled={busy || busyDelete}
               onClick={() => onRequestAction('reset')}
               type="button"
-              variant="secondary"
+              variant="danger"
             >
               {busy ? '正在重設臨時密碼…' : '重設臨時密碼'}
             </Button>

@@ -286,8 +286,8 @@ export function writeRequest<T>(path: string, init: RequestInit): Promise<T> {
 }
 
 /**
- * 逾時後結果不明的「重按會重複」的寫入（新增人員、寄邀請、重設臨時密碼）：
- * 重新讀取確認之前不准再送，避免多建帳號、多寄信，或重設兩次讓第一組密碼白費。
+ * 逾時後結果不明、重按會重複影響的寫入：重新讀取確認之前不准再送，
+ * 避免多建帳號、重複操作邀請，或重設兩次讓第一組密碼白費。
  */
 const unsureWrites = new Set<string>()
 
@@ -369,10 +369,12 @@ export function overrideUserEmail(
   id: string,
   email: string,
 ): Promise<UserDetail> {
-  return writeRequest(`/users/${encodeURIComponent(id)}/email-overrides`, {
-    method: 'POST',
-    body: JSON.stringify({ email, confirm: true }),
-  })
+  return guardedWrite(`email-override:${id}`, () =>
+    writeRequest(`/users/${encodeURIComponent(id)}/email-overrides`, {
+      method: 'POST',
+      body: JSON.stringify({ email, confirm: true }),
+    }),
+  )
 }
 
 export function getUser(id: string): Promise<UserDetail> {
@@ -380,6 +382,7 @@ export function getUser(id: string): Promise<UserDetail> {
     (user) => {
       confirmedByRead(`invite:${id}`)
       confirmedByRead(`reset:${id}`)
+      confirmedByRead(`email-override:${id}`)
       return user
     },
   )
@@ -476,9 +479,11 @@ export function sendInvitation(id: string): Promise<UserDetail> {
 
 /** AUT-R62：撤銷邀請；帳號維持待接受。 */
 export function revokeInvitation(id: string): Promise<void> {
-  return writeRequest(`/users/${encodeURIComponent(id)}/invitations`, {
-    method: 'DELETE',
-  })
+  return guardedWrite(`invite:${id}`, () =>
+    writeRequest(`/users/${encodeURIComponent(id)}/invitations`, {
+      method: 'DELETE',
+    }),
+  )
 }
 
 /** AUT-R46：邀請寄不到時改用臨時密碼，只回傳一次。 */
@@ -525,11 +530,18 @@ export function listUnmanagedProjects(): Promise<UnmanagedProject[]> {
 export function listCompaniesPage(
   options: ListPageOptions = {},
 ): Promise<Page<CompanyListItem>> {
-  return request(listPath('/companies', options))
+  return request<Page<CompanyListItem>>(listPath('/companies', options)).then(
+    (page) => {
+      confirmedByRead('create-company:')
+      return page
+    },
+  )
 }
 
 export async function listCompanies(): Promise<Company[]> {
-  return listAllPages('/companies')
+  const companies = await listAllPages<Company>('/companies')
+  confirmedByRead('create-company:')
+  return companies
 }
 
 /** DOM-R32：以公司自己的網址讀取詳情，不受清單搜尋或分頁範圍影響。 */
@@ -543,10 +555,12 @@ export function getCompanyUsers(id: string): Promise<CompanyUsersResponse> {
 }
 
 export function createCompany(name: string): Promise<Company> {
-  return writeRequest('/companies', {
-    method: 'POST',
-    body: JSON.stringify({ name }),
-  })
+  return guardedWrite(`create-company:${name}`, () =>
+    writeRequest('/companies', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  )
 }
 
 export function renameCompany(id: string, name: string): Promise<Company> {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 import { Button } from '../../components/Button'
-import { HttpError } from '../../http'
+import { HttpError, RequestTimeoutError } from '../../http'
 import { RequiredMark } from '../../ui/Form'
 import { Notice } from '../../ui/Notice'
 import {
@@ -174,6 +174,8 @@ export function PeopleCreateForm({
                 : managementErrorMessage(caught),
           )
         }
+      } else if (caught instanceof RequestTimeoutError) {
+        setError('還不確定有沒有新增，請先重新確認。')
       } else {
         setError('新增人員失敗，請再試一次。')
       }

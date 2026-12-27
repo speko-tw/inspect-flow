@@ -2873,8 +2873,8 @@ describe('admin user and company pages', () => {
     ).toBeInTheDocument()
 
     const deactivate = screen.getAllByRole('button', { name: '停用公司' })[0]
-    // 停用可以恢復，觸發鈕與確認鈕都不用紅色；紅色只留給永久刪除。
-    expect(deactivate).not.toHaveClass('btn-danger-outline')
+    // 依 UDS-R26 危險操作矩陣，停用會立即影響本人，使用紅色確認。
+    expect(deactivate).toHaveClass('btn-danger-outline')
     // 基本資料儲存完成、區塊鎖解除後才能操作停用。
     await waitFor(() => expect(deactivate).toBeEnabled())
     fireEvent.click(deactivate)
@@ -2915,9 +2915,9 @@ describe('admin user and company pages', () => {
     const deactivateCompany = screen.getByRole('button', {
       name: '確認停用公司',
     })
-    expect(deactivateCompany).not.toHaveClass('btn-danger')
+    expect(deactivateCompany).toHaveClass('btn-danger')
     expect(deactivateCompany.closest('.confirm-box')).toHaveClass(
-      'confirm-box-neutral',
+      'confirm-box-danger',
     )
     fireEvent.click(deactivateCompany)
     await waitFor(() => {

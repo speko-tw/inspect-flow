@@ -9,7 +9,7 @@ import { Link, useLocation, useMatch, useNavigate } from 'react-router'
 import AccessDeniedPage from '../components/layout/AccessDeniedPage'
 import RouteNotFound from '../RouteNotFound'
 import { BackLink } from '../layout/BackLink'
-import { isForbidden, isNotFound } from '../http'
+import { isForbidden, isNotFound, RequestTimeoutError } from '../http'
 import { isResourceId } from '../resourceId'
 
 import { useCurrentUser } from '../auth/useCurrentUser'
@@ -265,6 +265,13 @@ function CompanyScreen({
   }, [nameError])
 
   function fail(caught: unknown) {
+    if (caught instanceof RequestTimeoutError && mode === 'new') {
+      setFormError((previous) => ({
+        message: '還不確定公司是否已新增，請先回公司清單重新確認。',
+        request: (previous?.request ?? 0) + 1,
+      }))
+      return
+    }
     if (isForbidden(caught)) {
       setForbidden(true)
       return
@@ -655,17 +662,21 @@ function CompanyScreen({
                         )}
                       </th>
                       <td className="companies-mobile-summary-cell">
-                        <span className="companies-mobile-summary">
-                          {[
-                            company.tax_id
-                              ? `統一編號 ${company.tax_id}`
-                              : null,
-                            company.work_scope?.trim() || null,
-                            `旗下人員 ${company.people_count}`,
-                            `聯絡窗口 ${company.contact_count}`,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
+                        {(company.tax_id || company.work_scope?.trim()) && (
+                          <span className="companies-mobile-summary">
+                            {[
+                              company.tax_id
+                                ? `統一編號 ${company.tax_id}`
+                                : null,
+                              company.work_scope?.trim() || null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
+                        )}
+                        <span className="companies-mobile-counts">
+                          旗下人員 {company.people_count} · 聯絡窗口{' '}
+                          {company.contact_count}
                         </span>
                       </td>
                       <td className="company-count" data-label="統一編號">
@@ -860,7 +871,7 @@ function CompanyScreen({
                     </p>
                   </div>
                   <Button
-                    variant="secondary"
+                    variant={company.is_active ? 'danger' : 'primary'}
                     disabled={
                       saving || sectionEditing || Boolean(deactivating)
                     }
@@ -904,7 +915,7 @@ function CompanyScreen({
               onCancel={() => setDeactivating(null)}
               onConfirm={confirmDeactivation}
               title={`${statusVerb}「${deactivating.company.name}」`}
-              variant="neutral"
+              variant={deactivating.targetActive ? 'neutral' : 'danger'}
             >
               {deactivating.targetActive ? (
                 <p>啟用公司不會變更任何帳號的啟用狀態。</p>

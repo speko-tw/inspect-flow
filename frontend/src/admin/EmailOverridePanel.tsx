@@ -12,21 +12,25 @@ import { useId, useRef, useState } from 'react'
 
 import { FieldError } from '../ui/Form'
 import { Notice } from '../ui/Notice'
+import { RequestTimeoutError } from '../http'
 import { managementErrorMessage, type User } from './api'
 
 export function EmailOverridePanel({
   user,
   busy,
   onOverride,
+  onCheckStatus,
 }: {
   user: User
   busy: boolean
   /** 失敗時拋出錯誤，由面板顯示；成功時 resolve。 */
   onOverride: (email: string) => Promise<void>
+  onCheckStatus?: () => Promise<void>
 }) {
   const [open, setOpen] = useState(false)
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
+  const [needsConfirmation, setNeedsConfirmation] = useState(false)
   const [done, setDone] = useState('')
   const inFlight = useRef(false)
   const inputId = useId()
@@ -34,7 +38,7 @@ export function EmailOverridePanel({
   if (user.is_system || user.id === '') return null
 
   async function confirm() {
-    if (inFlight.current) return
+    if (inFlight.current || needsConfirmation) return
     inFlight.current = true
     setError('')
     setDone('')
@@ -48,7 +52,13 @@ export function EmailOverridePanel({
       setOpen(false)
       setEmail('')
     } catch (caught) {
-      setError(managementErrorMessage(caught))
+      const uncertain = caught instanceof RequestTimeoutError
+      setError(
+        uncertain
+          ? '還不確定 Email 是否已更正，請先重新確認最新狀態。'
+          : managementErrorMessage(caught),
+      )
+      setNeedsConfirmation(uncertain)
     } finally {
       inFlight.current = false
     }
@@ -64,6 +74,7 @@ export function EmailOverridePanel({
       {!open ? (
         <button
           type="button"
+          className="btn btn-danger-outline"
           onClick={() => {
             setOpen(true)
             setDone('')
@@ -92,23 +103,49 @@ export function EmailOverridePanel({
             }}
           />
           <FieldError id={errorId}>{error}</FieldError>
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false)
-              setError('')
-            }}
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={busy || email.trim() === ''}
-            onClick={() => void confirm()}
-          >
-            確認更正
-          </button>
+          {needsConfirmation && onCheckStatus && (
+            <div className="email-override-status-actions">
+              <button
+                className="btn btn-secondary"
+                disabled={busy}
+                onClick={() => {
+                  void onCheckStatus()
+                    .then(() => {
+                      setNeedsConfirmation(false)
+                      setError('')
+                      setDone(
+                        '已重新讀取最新帳號狀態；請核對 Email 後再操作。',
+                      )
+                    })
+                    .catch(() => {
+                      setError('目前無法讀取最新帳號狀態，請先重新確認。')
+                    })
+                }}
+                type="button"
+              >
+                重新確認帳號狀態
+              </button>
+            </div>
+          )}
+          <div className="email-override-form-actions">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                setError('')
+              }}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn-danger"
+              disabled={busy || needsConfirmation || email.trim() === ''}
+              onClick={() => void confirm()}
+            >
+              確認更正
+            </button>
+          </div>
         </>
       )}
     </section>
