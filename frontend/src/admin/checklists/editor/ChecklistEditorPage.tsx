@@ -33,7 +33,11 @@ import {
 } from '../../../ui/navigation'
 import { blockImeEnter, useSubmitGuard } from '../../../ui/submitGuard'
 import * as projectShell from '../../projectHome/ProjectSectionShell'
-import { filledPointRows, type PointRow } from '../../templates/batchRows'
+import {
+  filledPointRows,
+  MAX_INSPECTION_POINTS,
+  type PointRow,
+} from '../../templates/batchRows'
 import { createBlankPointRow } from '../../templates/pointRowIdentity'
 import { ApplyChangesDialog } from './ApplyChangesDialog'
 import { EditorPointRow } from './EditorPointRow'
@@ -230,7 +234,7 @@ function ChecklistEditorForm() {
         setType(type)
         setSystem(name)
         setInstruction(found?.instruction ?? '')
-        setRows(next)
+        changeRows(next)
         setSystems(options.items)
         setInitial(
           JSON.stringify([
@@ -316,15 +320,20 @@ function ChecklistEditorForm() {
   }
 
   function changeRows(next: PointRow[]) {
-    setRows(
-      reconcileRows(
-        next.map((row) =>
-          row.title.trim() && !row.judgment
-            ? { ...row, judgment: 'none' }
-            : row,
-        ),
+    const ready = reconcileRows(
+      next.map((row) =>
+        row.title.trim() && !row.judgment ? { ...row, judgment: 'none' } : row,
       ),
     )
+    const tail = ready.at(-1)
+    // IP-R35：同次更新備妥尾列，避免子元件稍後用舊列覆蓋首次操作。
+    if (
+      ready.length < MAX_INSPECTION_POINTS &&
+      (!tail || filledPointRows([tail]).length > 0)
+    ) {
+      ready.push(...blankRows())
+    }
+    setRows(ready)
     setErrors({})
   }
   function changeRow(row: EditorRow) {
@@ -345,7 +354,7 @@ function ChecklistEditorForm() {
     setType(draft.inspectionType)
     setSystem(draft.system)
     setInstruction(draft.instruction)
-    setRows(reconcileRows(draft.rows))
+    changeRows(draft.rows)
   }
   function continueDraft() {
     if (!restoreDraft) return
@@ -409,7 +418,7 @@ function ChecklistEditorForm() {
     setType(merged.inspectionType)
     setSystem(merged.system)
     setInstruction(merged.instruction)
-    setRows(merged.rows)
+    changeRows(merged.rows)
     setRecord(conflict.record)
     setBaseForm(conflict.theirs)
     setContentVersion(conflict.record.content_version)
@@ -431,7 +440,7 @@ function ChecklistEditorForm() {
         const page = await checklistsApi.list(projectId, { limit: 100 })
         if (page.items.some((item) => item.title === title.trim())) {
           navigation.allowNavigation(() =>
-            navigate(back, { state: { checklistSaved: true } }),
+            navigate(back, { replace: true, state: { checklistSaved: true } }),
           )
           return
         }
@@ -447,7 +456,7 @@ function ChecklistEditorForm() {
       const latestSnapshot = snapshotOf(formFromRecord(latest))
       if (latestSnapshot === snapshot) {
         navigation.allowNavigation(() =>
-          navigate(back, { state: { checklistSaved: true } }),
+          navigate(back, { replace: true, state: { checklistSaved: true } }),
         )
       } else if (latest.content_version === contentVersion) {
         setUncertain(false)
@@ -509,6 +518,7 @@ function ChecklistEditorForm() {
       }
       navigation.allowNavigation(() =>
         navigate(back, {
+          replace: true,
           state: { checklistSaved: true },
         }),
       )

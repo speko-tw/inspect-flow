@@ -33,7 +33,11 @@ afterEach(() => {
   restore()
   vi.restoreAllMocks()
 })
-function mount(edit = false, permissions = ['project_inspection_item.edit']) {
+function mount(
+  edit = false,
+  permissions = ['project_inspection_item.edit'],
+  history = false,
+) {
   const world = mock.controls.world()
   const root = `/projects/${world.project.id}/checklists`
   const router = createMemoryRouter(
@@ -47,9 +51,11 @@ function mount(edit = false, permissions = ['project_inspection_item.edit']) {
         element: <ChecklistEditorPage viewerPermissions={permissions} />,
       },
       { path: root, element: <p>已回檢查表</p> },
+      { path: '/before', element: <p>DEMO 上一頁來源</p> },
     ],
     {
       initialEntries: [
+        ...(history ? ['/before'] : []),
         edit ? `${root}/${world.checklists[0].id}` : `${root}/new`,
       ],
     },
@@ -1157,3 +1163,38 @@ it('項目名稱欄在輸入法選字期間（compositionstart 之後）按 Ente
   expect(preview).not.toHaveBeenCalled()
   fireEvent.compositionEnd(title)
 })
+
+it.each([false, true])(
+  '儲存成功取代編輯歷程，瀏覽器上一頁不回已送出的表單（修改=%s）',
+  async (edit) => {
+    const router = mount(edit, ['project_inspection_item.edit'], true)
+    fireEvent.change(
+      await screen.findByLabelText('檢查表名稱', { exact: false }),
+      { target: { value: 'DEMO 儲存歷程' } },
+    )
+    if (!edit) {
+      fireEvent.change(
+        screen.getByRole('textbox', { name: /檢查項目 新檢查項目/ }),
+        { target: { value: 'DEMO 檢查項目' } },
+      )
+    }
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+    if (edit) {
+      const dialog = await screen.findByRole('dialog')
+      fireEvent.click(
+        within(dialog).getByLabelText('只改檢查表，現有查驗單不動'),
+      )
+      fireEvent.click(
+        within(dialog).getByRole('button', {
+          name: '儲存檢查表',
+        }),
+      )
+    }
+    await screen.findByText('已回檢查表')
+    await act(async () => {
+      await router.navigate(-1)
+    })
+    expect(await screen.findByText('DEMO 上一頁來源')).toBeVisible()
+    expect(screen.queryByLabelText('檢查表名稱', { exact: false })).toBeNull()
+  },
+)
