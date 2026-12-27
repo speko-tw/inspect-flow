@@ -59,7 +59,7 @@ def test_production_report_preview_is_read_only_and_hides_storage_keys(
     source = next(
         row
         for row in response.json()["items"]
-        if row["id"] == str(world["task_item"].id)
+        if row["id"] == str(world["task_item"].task_id)
     )
     assert source["eligible"] is True
     # R2 產製需要逐層勾選：來源要帶出 result 與 measurement 的 id。
@@ -108,7 +108,7 @@ def test_report_preview_requires_all_existing_read_gates(
         is_active=active,
         project_memberships={project_id} if membership else set(),
         project_permissions=(
-            {"inspection_result.read"} if project_permission else set()
+            {"report.generate"} if project_permission else set()
         ),
     )
     monkeypatch.setattr(
@@ -135,7 +135,7 @@ def test_report_preview_requires_all_existing_read_gates(
     assert response.status_code == 403
 
 
-def test_report_preview_hides_draft_sources_without_task_read(
+def test_report_preview_hides_draft_sources_even_for_admin(
     db_session, monkeypatch
 ):
     operator = create_root_user_with_company(db_session, "RPT1090DRF")
@@ -146,10 +146,10 @@ def test_report_preview_hides_draft_sources_without_task_read(
     db_session.flush()
     project_id = world["project"].id
     access = SimpleNamespace(
-        is_admin=False,
+        is_admin=True,
         is_active=True,
         project_memberships={project_id},
-        project_permissions={"inspection_result.read"},
+        project_permissions=set(),
     )
     monkeypatch.setattr(
         report_preview,

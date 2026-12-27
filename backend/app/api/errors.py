@@ -101,6 +101,22 @@ class ErrorCode(DescribedStrEnum):
         "report.source_changed",
         "The report source changed while it was generating. Please retry.",
     )
+    REPORT_LEVEL_MIXED = (
+        "report.level_mixed",
+        "Reports cannot contain inspection sheets from different levels.",
+    )
+    REPORT_SHEET_NOT_AVAILABLE = (
+        "report.sheet_not_available",
+        "One or more inspection sheets cannot be included in a report.",
+    )
+    REPORT_BATCH_TOO_LARGE = (
+        "report.batch_too_large",
+        "A report batch cannot contain more than 20 groups.",
+    )
+    REPORT_IDEMPOTENCY_CONFLICT = (
+        "report.idempotency_conflict",
+        "This idempotency key was already used with different content.",
+    )
     REPORT_PREVIEW_CHANGED = (
         "report.preview_changed",
         "The reviewed preview was replaced. Please review it again.",
@@ -456,6 +472,10 @@ class ErrorCode(DescribedStrEnum):
     INSPECTION_TASK_NOT_FOUND = (
         "inspection_task.not_found",
         "The inspection task was not found.",
+    )
+    INSPECTION_TASK_IN_ISSUED_REPORT = (
+        "inspection_task.in_issued_report",
+        "A sheet in an issued report cannot be voided.",
     )
     INSPECTION_TASK_SYSTEM_CODE_CONFLICT = (
         "inspection_task.system_code_conflict",
