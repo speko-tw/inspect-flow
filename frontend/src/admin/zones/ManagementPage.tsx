@@ -150,6 +150,7 @@ export default function ManagementPage({
           items.map((item) => item.name),
         )
   const validPaste = rows.length > 0 && rows.every((row) => !row.errors.length)
+  const pasteNote = preview && !validPaste ? pasteBlockedNote(rows) : undefined
   function start(item: Item | 'new') {
     setPaste(null)
     setEditing(item)
@@ -574,7 +575,11 @@ export default function ManagementPage({
           </ConfirmBox>
         )}
         {canManage && !deleting && !idle && (
-          <BottomBar aria-label={`${title}表單操作`} desktopSticky>
+          <BottomBar
+            aria-label={`${title}表單操作`}
+            desktopSticky
+            note={editing === null ? pasteNote : undefined}
+          >
             {editing !== null ? (
               <>
                 <Button
@@ -634,4 +639,24 @@ export default function ManagementPage({
       </section>
     </ProjectSectionShell>
   )
+}
+
+/** 貼上預覽有問題時，在停用的「新增」旁說明為什麼、是哪幾列。 */
+function pasteBlockedNote(rows: Array<{ line: number; errors: string[] }>) {
+  const duplicated = rows.filter((row) =>
+    row.errors.some((error) => error.includes('重名')),
+  )
+  const others = rows.filter(
+    (row) =>
+      row.errors.length > 0 &&
+      !row.errors.some((error) => error.includes('重名')),
+  )
+  const parts = [
+    duplicated.length ? `${duplicated.length} 個名稱重複` : '',
+    others.length ? `${others.length} 列要修正` : '',
+  ].filter(Boolean)
+  const where = [...duplicated, ...others]
+    .sort((a, b) => a.line - b.line)
+    .map((row) => row.line)
+  return `有 ${parts.join('、')}，改好才能新增（第 ${where.join('、')} 列）`
 }
