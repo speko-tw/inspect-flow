@@ -51,7 +51,7 @@ function show(levels: string[]) {
 it('二級（監造）報告常駐提示目前沿用承攬方格式，且不擋操作', () => {
   show(['spot_check'])
   expect(screen.getByText(hint)).toBeVisible()
-  expect(screen.getByRole('button', { name: /儲存並產生報告/ })).toBeEnabled()
+  expect(screen.getByRole('button', { name: /產生報告/ })).toBeEnabled()
 })
 
 it('一級報告不顯示這則提示', () => {

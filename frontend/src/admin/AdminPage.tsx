@@ -56,6 +56,7 @@ const TemplatesPage = lazy(() => import('./templates/TemplatesPage'))
 const ReportTemplatesPage = lazy(() => import('./reports/ReportTemplatesPage'))
 const ReportHistoryPage = lazy(() => import('./reports/ReportHistoryPage'))
 const ReportWorkspace = lazy(() => import('./reports/ReportWorkspace'))
+const ReportNewPage = lazy(() => import('./reports/new/ReportNewPage'))
 const SuggestionRoutes = lazy(
   () => import('./templates/suggestions/SuggestionRoutes'),
 )
@@ -297,6 +298,16 @@ const PROJECT_ROUTES = (
         </ProjectSectionPage>
       }
       path={nestedRoutePath(ROUTES.projectReports, ROUTES.adminShell)}
+    />
+    <Route
+      element={
+        <ProjectSectionPage section="reports">
+          {(permissions) => (
+            <ReportNewPage canGenerate={permissions.includes('report.generate')} />
+          )}
+        </ProjectSectionPage>
+      }
+      path={nestedRoutePath(ROUTES.projectReportNew, ROUTES.adminShell)}
     />
     <Route
       element={

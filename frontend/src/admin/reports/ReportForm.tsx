@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router'
 
 import { HttpError } from '../../http'
 import { Notice } from '../../ui/Notice'
@@ -16,6 +17,14 @@ import { OmittedNonconforming } from './OmittedNonconforming'
 import { NumberingComposer } from './NumberingComposer'
 import { ReportFieldInput } from './ReportFieldInputs'
 import { ReportSteps } from './ReportSteps'
+import {
+  changedRoles,
+  CompanyRolesCard,
+  initialRoleEdits,
+  OptionalPagesCard,
+  TemplateCard,
+  type RoleEdits,
+} from './ReportConfirmCards'
 
 /** 文件編號以 NFKC、trim 與不分大小寫比較，後端仍負責全專案併發守門。 */
 export function documentNumberKey(value: string) {
@@ -51,6 +60,22 @@ export default function ReportForm({
   const [name, setName] = useState(detail.name ?? detail.default_name ?? '')
   const [number, setNumber] = useState(detail.document_number)
   const [fields, setFields] = useState(detail.text_fields)
+  const [pages, setPages] = useState<string[]>(detail.optional_pages ?? [])
+  const [savedPages, setSavedPages] = useState<string[]>(
+    detail.optional_pages ?? [],
+  )
+  const [roles, setRoles] = useState<RoleEdits>(() =>
+    initialRoleEdits(detail.company_roles),
+  )
+  const [savedRoles, setSavedRoles] = useState<RoleEdits>(() =>
+    initialRoleEdits(detail.company_roles),
+  )
+  // 預設樣板失效改用內建時，建立報告的頁面會把提示帶過來。
+  const location = useLocation()
+  const templateFallback = Boolean(
+    (location.state as { templateFallback?: boolean } | null)
+      ?.templateFallback,
+  )
   const [revision, setRevision] = useState(detail.form_revision)
   const [savedNumber, setSavedNumber] = useState(detail.document_number)
   const [savedForm, setSavedForm] = useState(JSON.stringify([name, fields]))
@@ -75,7 +100,10 @@ export default function ReportForm({
   }, [])
   // 套用編號組成已經存進資料庫，不算「未儲存」；只比較還沒存的欄位。
   const dirty =
-    savedForm !== JSON.stringify([name, fields]) || number !== savedNumber
+    savedForm !== JSON.stringify([name, fields]) ||
+    number !== savedNumber ||
+    JSON.stringify(pages) !== JSON.stringify(savedPages) ||
+    changedRoles(savedRoles, roles).length > 0
   const leave = useUnsavedNavigationGuard(dirty)
   const value = (key: string) => fields[key] ?? detail.defaults[key] ?? ''
   const trailing = Number(number.normalize('NFKC').match(/(\d+)$/)?.[1])
@@ -128,15 +156,31 @@ export default function ReportForm({
           currentRevision = result.form_revision
           setRevision(currentRevision)
         }
+        const roleChanges = changedRoles(savedRoles, roles)
+        const pagesChanged =
+          JSON.stringify(pages) !== JSON.stringify(savedPages)
+        // 都沒改就不帶這兩個欄位，舊後端也不會因此拒絕。
+        const extras =
+          pagesChanged || roleChanges.length > 0
+            ? {
+                ...(pagesChanged ? { optional_pages: pages } : {}),
+                ...(roleChanges.length > 0
+                  ? { company_roles: roleChanges }
+                  : {}),
+              }
+            : undefined
         const response = await api.saveReportForm(
           projectId,
           detail.id,
           currentRevision,
           name,
           cleanFields(fields),
+          ...(extras ? [extras] : []),
         )
         setRevision(response.form_revision)
         setSavedForm(JSON.stringify([name, fields]))
+        setSavedPages(pages)
+        setSavedRoles(roles)
         stage = 'generate'
         if (generateAfter) await api.regenerateReport(projectId, detail.id)
         const updated = await api.getReport(projectId, detail.id)
@@ -193,13 +237,26 @@ export default function ReportForm({
       <ReportSteps step={2} />
       <header className="report-titlebar">
         <div>
-          <h2>填寫報告資料</h2>
-          <p>預設值來自專案與挑選範圍，改動只影響這份報告。</p>
+          <h2>確認資料</h2>
+          <p>
+            已選 {detail.coverage.length}{' '}
+            張，名稱與編號已自動帶好；按「產生報告」，要改再改。預設值來自專案與挑選範圍，改動只影響這份報告。
+          </p>
         </div>
-        <button type="button" onClick={onBack}>
-          返回報告清單
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => (dirty ? void save(false, true) : onSelect(detail))}
+        >
+          ← 返回上一步
         </button>
       </header>
+      {templateFallback && (
+        <Notice variant="info" autoReveal={false}>
+          專案預設的報告樣板已停用或失效，這份改用系統內建樣板；
+          要換回，請到「報告設定」重新選預設樣板。
+        </Notice>
+      )}
       {hasSpotCheckItems(detail.coverage) && (
         <Notice variant="info" autoReveal={false}>
           {SPOT_CHECK_LAYOUT_NOTE}
@@ -327,6 +384,26 @@ export default function ReportForm({
             版次 <strong>{detail.revision_label}</strong>（由系統決定，不能改）
           </p>
         </fieldset>
+        <CompanyRolesCard
+          projectId={projectId}
+          roles={detail.company_roles ?? []}
+          edits={roles}
+          onChange={setRoles}
+          disabled={busy}
+        />
+        <OptionalPagesCard
+          value={pages}
+          onChange={setPages}
+          customTemplate={
+            Boolean(detail.template_name) && !detail.template_is_builtin
+          }
+          disabled={busy}
+        />
+        <TemplateCard
+          name={detail.template_name}
+          version={detail.template_version}
+          builtin={Boolean(detail.template_is_builtin)}
+        />
         <fieldset className="report-panel" disabled={busy}>
           <legend>本報告的專案文字</legend>
           <p>這裡改的字不會改到專案或別份報告；要改專案資料請到「概況」。</p>
@@ -411,6 +488,14 @@ export default function ReportForm({
           )}
           <div className="report-actions">
             <button
+              className="btn-primary"
+              type="submit"
+              disabled={busy}
+              aria-busy={busy}
+            >
+              {busy ? '處理中…' : '產生報告'}
+            </button>
+            <button
               type="button"
               disabled={busy}
               aria-busy={busy}
@@ -418,13 +503,8 @@ export default function ReportForm({
             >
               儲存草稿
             </button>
-            <button
-              className="btn-primary"
-              type="submit"
-              disabled={busy}
-              aria-busy={busy}
-            >
-              {busy ? '處理中…' : '儲存並產生報告'}
+            <button type="button" disabled={busy} onClick={onBack}>
+              取消
             </button>
           </div>
         </div>

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { request } from '../../http'
 import {
-  getReportPreviewSources,
   getReport,
   listReports,
   previewDownloadUrl,
@@ -13,30 +12,6 @@ import {
 } from './api'
 
 vi.mock('../../http', () => ({ request: vi.fn() }))
-
-describe('getReportPreviewSources', () => {
-  beforeEach(() => vi.mocked(request).mockReset())
-
-  it('sends selected calendar dates unchanged for Taipei-day filtering', async () => {
-    const signal = new AbortController().signal
-    vi.mocked(request).mockResolvedValue({ items: [] })
-
-    await getReportPreviewSources(
-      'project-1',
-      {
-        completed_from: '2026-11-30',
-        completed_to: '2026-11-30',
-      },
-      signal,
-    )
-
-    const [path, init] = vi.mocked(request).mock.calls[0]!
-    const params = new URL(path, 'https://test.invalid').searchParams
-    expect(params.get('completed_from')).toBe('2026-11-30')
-    expect(params.get('completed_to')).toBe('2026-11-30')
-    expect(init).toEqual({ signal })
-  })
-})
 
 describe('previewDownloadUrl', () => {
   afterEach(() => {

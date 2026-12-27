@@ -654,46 +654,10 @@
     "excerpt": "<section aria-labelledby=\"report-generated-heading\" className=\"report-generation-result\" ref={resultRef} role=\"status\" > <h3 id=\"report-generated-heading\">預覽已產生"
   },
   {
-    "file": "admin/reports/ReportPreviewPage.tsx",
-    "signature": "28909c15",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p className=\"notice notice-error\" ref={dateErrorRef} role=\"alert\" tabIndex={-1} > {dateError} </p>"
-  },
-  {
-    "file": "admin/reports/ReportPreviewPage.tsx",
-    "signature": "9360672a",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p className=\"notice notice-info\" role=\"status\"> 載入查核項目… </p>"
-  },
-  {
-    "file": "admin/reports/ReportPreviewPage.tsx",
-    "signature": "caa06b46",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p className=\"notice notice-error\" ref={sourceErrorRef} role=\"alert\" tabIndex={-1} > {sourceError.message}{' '} <button onClick={retrySourceLoad} type=\"button\">"
-  },
-  {
-    "file": "admin/reports/ReportPreviewPage.tsx",
-    "signature": "91d0bfc9",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p className=\"notice notice-warning\" role=\"status\"> 照片目前無法讀取，請確認內業照片權限。 </p>"
-  },
-  {
     "file": "admin/reports/OmittedNonconforming.tsx",
     "signature": "c32d47db",
     "reason": "依目前勾選與來源持續顯示的靜態提醒，不是操作結果；不捲動、不搶焦點",
     "excerpt": "<div className=\"notice notice-warning report-warning\" role=\"note\"> <p> 另有 {omitted.reduce((sum, issue) => sum + issue.count, 0)}{' '} 個不符合沒有收錄在這份報告： </p> <ul> {omitted.map((issue) => ( <li key={issue.item_id}>{issue.message}</li> ))} </ul> </div>"
-  },
-  {
-    "file": "admin/reports/ReportPreviewPage.tsx",
-    "signature": "af2ae131",
-    "reason": "動態選取總數由鍵盤與勾選操作即時公告，保留原生 live region",
-    "excerpt": "<small aria-live=\"polite\"> 已選 {counts.selected} / {counts.total}{' '} 項次內容、判定量測、照片與註記 </small>"
-  },
-  {
-    "file": "admin/reports/ReportPreviewPage.tsx",
-    "signature": "17006d7",
-    "reason": "來源有項次但全部取消時，在該項目旁說明空範圍且以原生 status 公告",
-    "excerpt": "<p className=\"report-preview-point-note\" role=\"status\"> 這個項目沒有勾選任何項次，因此不會放進報告。 </p>"
   },
   {
     "file": "admin/reports/ReportVersionPanel.tsx",

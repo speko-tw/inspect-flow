@@ -1,0 +1,55 @@
+/* 新報告步驟①的版面；顏色、字級與圓角一律用共用元件，這裡只管排列。 */
+.report-new {
+  display: grid;
+  gap: 12px;
+}
+.report-new-filters {
+  display: grid;
+  gap: 8px;
+}
+.report-new-filter-toggle {
+  display: none;
+}
+.report-new-filter-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 16px;
+}
+.report-new-filter-panel label {
+  display: grid;
+  gap: 4px;
+}
+.report-new-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.report-new-sub {
+  display: block;
+  margin-top: 4px;
+}
+.report-new-checks {
+  display: grid;
+  gap: 8px;
+}
+.report-new-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+/* 手機：篩選收成一顆「篩選（n）」，展開才看到各選項。 */
+@media (max-width: 40rem) {
+  .report-new-filter-toggle {
+    display: inline-flex;
+    justify-self: start;
+  }
+  .report-new-filter-panel {
+    display: none;
+  }
+  .report-new-filter-panel[data-open] {
+    display: grid;
+  }
+}

@@ -8,6 +8,7 @@ import { backendError } from './fixtures/backendErrors'
 import ReportWorkspace from './ReportWorkspace'
 import { ReportSteps } from './ReportSteps'
 import * as api from './api'
+import * as sources from './new/sourceApi'
 import contract from './fixtures/report-v2-contract.json'
 
 vi.mock('./api', async (original) => ({
@@ -25,7 +26,11 @@ vi.mock('./api', async (original) => ({
   issueReport: vi.fn(),
   reviseReport: vi.fn(),
   discardReport: vi.fn(),
-  getReportPreviewSources: vi.fn(),
+}))
+vi.mock('./new/sourceApi', async (original) => ({
+  ...(await original<typeof import('./new/sourceApi')>()),
+  getReportSheets: vi.fn(),
+  expandSheets: vi.fn(),
 }))
 
 const detail: api.ReportDetail = {
@@ -558,7 +563,7 @@ it('刪除草稿遭拒時在危險區確認框保留後端原因', async () => {
 it('回到報告列表前先確認，沒存的內容不會消失', async () => {
   const field = await openForm()
   fireEvent.change(field, { target: { value: '改到一半' } })
-  fireEvent.click(screen.getByRole('button', { name: '返回報告清單' }))
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
   expect(await screen.findByText('有尚未儲存的變更')).toBeVisible()
   expect(screen.getByRole('textbox', { name: '工程名稱' })).toHaveValue(
     '改到一半',
@@ -796,7 +801,7 @@ it('存好表單後產生失敗：說表單已存好，不說表單被修改', a
   )
   const field = await openForm()
   fireEvent.change(field, { target: { value: '我改的' } })
-  fireEvent.click(screen.getByRole('button', { name: '儲存並產生報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '產生報告' }))
   expect(await screen.findByText(/表單內容已存好/)).toBeInTheDocument()
   expect(screen.queryByText(/表單或來源資料已被修改/)).toBeNull()
 })
@@ -828,7 +833,7 @@ it('套用編號組成後不會誤報有未儲存的變更', async () => {
       'DEMO-RPT-009',
     ),
   )
-  fireEvent.click(screen.getByRole('button', { name: '返回報告清單' }))
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
   expect(screen.queryByText('有尚未儲存的變更')).toBeNull()
 })
 
@@ -968,30 +973,30 @@ it('步驟列：已完成的步驟打勾', () => {
   expect(screen.getAllByText('已完成')).toHaveLength(2)
 })
 
-const pickItem = {
-  id: 'item-1',
+/** 這份報告（r1）已收的一張查驗單；重挑收錄範圍時預設勾選它。 */
+const pickSheet: sources.ReportSheetRow = {
+  id: 't1',
   task_id: 't1',
-  task_name: '地下室查核',
-  plan_id: 'pl1',
-  plan_name: '第一期計畫',
-  zone_id: 'z1',
-  zone_name: '地下室',
-  project_item_id: 'w1',
-  title: '給水管試壓',
-  inspection_level: 'self_inspection',
-  completed_at: '2026-11-30T12:30:00Z',
+  name: '給水管試壓',
+  checklist_name: '給水管試壓檢查表',
+  inspection_type: 'TEST',
+  system: { name: '給排水', code: 'PL' },
+  batch: null,
+  location: { zone_id: 'z1', name: '地下室', floor: 'B1', text: null },
+  inspection_level: 1,
+  inspection_date: '2026-11-30',
   eligible: true,
   ineligible_reason: null,
-  points: [],
-  photos: [],
-} as unknown as api.ReportPreviewItem
+  result_summary: { conforming: 3, nonconforming: 0, not_applicable: 0 },
+  open_defects: 0,
+  report_refs: [{ id: 'r1', number: 'DEMO-RPT-001', state: 'DRAFT' }],
+}
 
 async function openPick() {
-  vi.mocked(api.getReportPreviewSources).mockResolvedValue({
-    items: [pickItem],
+  vi.mocked(sources.getReportSheets).mockResolvedValue({
+    items: [pickSheet],
   })
-  vi.mocked(api.getReport).mockResolvedValue({
-    ...detail,
+  vi.mocked(sources.expandSheets).mockResolvedValue({
     selections: [
       {
         selection_type: 'inspection_item',
@@ -999,10 +1004,12 @@ async function openPick() {
         selected: true,
       },
     ],
+    warnings: [],
   })
+  vi.mocked(api.getReport).mockResolvedValue(detail)
   render(page('/projects/p1/reports?report=r1&mode=select'))
   await screen.findByText('給水管試壓', { selector: 'strong' })
-  return screen.getByRole('button', { name: '下一步：填寫報告資料' })
+  return screen.getByRole('button', { name: '儲存收錄範圍' })
 }
 
 it('兩個分頁改挑選範圍：說明別處改過並可載入最新內容', async () => {

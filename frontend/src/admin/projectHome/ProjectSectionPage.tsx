@@ -19,7 +19,7 @@ import { useWorkflowSummary } from './WorkflowSummaryProvider'
 import { canOpenSheet, canViewIndoorSections } from './permissions'
 import ProjectDeniedPage from './ProjectDeniedPage'
 import ProgressPage from '../progress/ProgressPage'
-import ReportPreviewPage from '../reports/ReportPreviewPage'
+import ReportWorkspace from '../reports/ReportWorkspace'
 import { ROUTES, routePath } from '../../routes'
 import { PAGE_TITLES, TERMS } from '../../terms'
 
@@ -216,7 +216,7 @@ export default function ProjectSectionPage({
       )
     } else if (section === 'reports') {
       content = (
-        <ReportPreviewPage
+        <ReportWorkspace
           canGenerate={currentResult.viewerPermissions.includes(
             'report.generate',
           )}

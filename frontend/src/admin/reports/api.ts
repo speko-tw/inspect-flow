@@ -1,76 +1,6 @@
 import { withBasePath } from '../../basePath'
 import { request } from '../../http'
 
-/** 報告預覽中單一查核項次的唯讀判定資料。 */
-export interface ReportPreviewPoint {
-  id: string
-  sequence: number
-  title: string
-  instruction: string
-  /** 此項次的判定結果 id；尚未判定為 null。產生報告時要逐層勾選。 */
-  result_id: string | null
-  /** 判定結果底下的量測 id；產生報告時要逐層勾選。 */
-  measurement_ids: string[]
-  judgment: 'PASS' | 'FAIL' | 'NA' | null
-  severity: 'MINOR' | 'MODERATE' | 'SEVERE' | null
-}
-
-/** 報告預覽用照片 metadata 與受保護的縮圖／原圖 URL。 */
-export interface ReportPreviewPhoto {
-  id: string
-  overview: boolean
-  point_ids: string[]
-  /** 有填才顯示；收錄選擇由獨立的 evidence_caption 決定。 */
-  caption: string | null
-  thumbnail_url: string
-  image_url: string
-}
-
-/** 專案報告挑選畫面顯示的一筆查核來源及其唯讀摘要。 */
-export interface ReportPreviewItem {
-  id: string
-  task_id: string
-  task_name: string
-  plan_id: string
-  plan_name: string
-  zone_id: string | null
-  zone_name: string | null
-  project_item_id: string
-  title: string
-  inspection_level: string
-  completed_at: string | null
-  eligible: boolean
-  ineligible_reason: string | null
-  points: ReportPreviewPoint[]
-  photos: ReportPreviewPhoto[]
-}
-
-/** 報告預覽 API 支援的專案、日期、分區與計畫篩選條件。 */
-export interface ReportPreviewFilters {
-  completed_from?: string
-  completed_to?: string
-  zone_id?: string
-  work_item_id?: string
-  plan_id?: string
-}
-
-/** 讀取專案報告來源；此 API 僅查詢，不建立報告草稿。 */
-export async function getReportPreviewSources(
-  projectId: string,
-  filters: ReportPreviewFilters,
-  signal?: AbortSignal,
-): Promise<{ items: ReportPreviewItem[] }> {
-  const query = new URLSearchParams()
-  for (const [key, value] of Object.entries(filters)) {
-    if (!value) continue
-    query.set(key, value)
-  }
-  const suffix = query.size ? `?${query.toString()}` : ''
-  return request(`/projects/${projectId}/report-preview/sources${suffix}`, {
-    signal,
-  })
-}
-
 /** 產生報告時送出的單一來源勾選（對應後端 RPT-R03 的逐層勾選）。 */
 export interface ReportSelectionEntry {
   selection_type:
@@ -316,6 +246,18 @@ export interface ReportDetail extends ReportRecord {
   template_name?: string | null
   template_version?: number | null
   template_is_builtin?: boolean
+  /** 抬頭的公司角色；B4ABC 之前的後端沒有這個欄位。 */
+  company_roles?: ReportCompanyRole[]
+}
+
+/** 報告上的公司角色（RPT-R44）：預填值、來源與本份的逐欄覆寫。 */
+export interface ReportCompanyRole {
+  role_key: string
+  company_id: string | null
+  company_name: string | null
+  /** 預填來源：專案相關公司、報告人所屬公司、手動，或沒有。 */
+  source: 'PROJECT' | 'OWN_COMPANY' | 'MANUAL' | 'EMPTY'
+  field_overrides: Record<string, string | null>
 }
 
 /** 以 cursor 續接報告列表，不在前端全量分頁。 */
@@ -342,21 +284,6 @@ export function getReport(projectId: string, reportId: string) {
   ).then((report) => ({ ...report, ...normalizeReportRecord(report) }))
 }
 
-/** 下一步才建立草稿與配號；選取與草稿在同一交易保存。 */
-export function createReportDraft(
-  projectId: string,
-  selections: ReportSelectionEntry[],
-  templateVersionId?: string,
-) {
-  return request<ReportRecord>(`/projects/${projectId}/reports`, {
-    method: 'POST',
-    body: JSON.stringify({
-      selections,
-      ...(templateVersionId ? { template_version_id: templateVersionId } : {}),
-    }),
-  })
-}
-
 /** 送出期望版次以防止覆蓋另一人的表單；省略欄位維持原值。 */
 export function saveReportForm(
   projectId: string,
@@ -364,12 +291,26 @@ export function saveReportForm(
   expected_form_revision: number,
   name: string,
   text_fields: Record<string, string>,
+  extras: {
+    optional_pages?: string[]
+    company_roles?: {
+      role_key: string
+      company_id: string | null
+      field_overrides: Record<string, string | null>
+    }[]
+  } = {},
 ) {
   return request<{ form_revision: number }>(
     `/projects/${projectId}/reports/${reportId}/form`,
     {
       method: 'PATCH',
-      body: JSON.stringify({ expected_form_revision, name, text_fields }),
+      body: JSON.stringify({
+        expected_form_revision,
+        name,
+        text_fields,
+        // 沒改的不送，舊後端（沒有這兩個欄位）也不會因此被拒。
+        ...extras,
+      }),
     },
   )
 }
