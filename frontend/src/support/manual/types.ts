@@ -35,7 +35,7 @@ export type ManualSectionKey = (typeof MANUAL_SECTIONS)[number]['key']
 export const FAQ_CATEGORIES = [
   '登入與密碼',
   '看不到功能',
-  '現場任務',
+  '現場查驗',
   '手機與回報',
 ] as const
 export type FaqCategory = (typeof FAQ_CATEGORIES)[number]

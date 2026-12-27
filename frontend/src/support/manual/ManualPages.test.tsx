@@ -162,7 +162,7 @@ describe('SUP-AC18：手冊首頁', () => {
     await screen.findByRole('heading', { level: 1, name: '常見問題 Q&A' })
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent),
-    ).toEqual(['登入與密碼', '看不到功能', '現場任務', '手機與回報'])
+    ).toEqual(['登入與密碼', '看不到功能', '現場查驗', '手機與回報'])
     expect(
       screen
         .getAllByRole('link')
@@ -414,7 +414,7 @@ describe('SUP-AC20：搜尋', () => {
     ).toHaveAttribute('href', '/support/faq/faq-forgot')
     fireEvent.change(input, { target: { value: '看全部樓層' } })
     expect(
-      results().getByRole('link', { name: /我的查驗單/ }),
+      results().getByRole('link', { name: /我的查驗單（現場的清單）/ }),
     ).toHaveAttribute('href', '/support/manual/page-tasks')
   })
 
