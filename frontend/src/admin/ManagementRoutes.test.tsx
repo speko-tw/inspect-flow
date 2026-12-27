@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import type { CurrentUser } from '../auth/api'
 import { CurrentUserProvider } from '../auth/useCurrentUser'
 import { DataMemoryRouter } from '../testing/DataMemoryRouter'
+// preload-exempt: 只走人員與公司管理的路由，不會走到 lazy 路由。
 import AdminPage from './AdminPage'
 import { companySubResourceResponse } from './companyTestFixtures'
 
@@ -108,10 +109,13 @@ describe('P2 人員管理路由', () => {
     const api = backend()
     mount(path, false, undefined, true)
     expect(await screen.findByRole('heading', { name: heading })).toBeVisible()
+    // 標題是頁面殼，清單讀取在之後的 effect 才送出，要等它發生再斷言。
     if (path === '/companies')
-      expect(api.fetcher).toHaveBeenCalledWith(
-        expect.stringContaining('/api/v1/companies'),
-        expect.any(Object),
+      await waitFor(() =>
+        expect(api.fetcher).toHaveBeenCalledWith(
+          expect.stringContaining('/api/v1/companies'),
+          expect.any(Object),
+        ),
       )
   })
 })

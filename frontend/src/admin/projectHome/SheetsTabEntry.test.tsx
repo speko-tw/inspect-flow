@@ -31,22 +31,19 @@ vi.mock('../sheets/list/SheetListPage', () => ({
 // 四層角色逐層包含（inspection_* 的 min_role：read＝查閱人員起、
 // inspect＝查核人員起、create＝工程師起）。
 const ROLE_CODES = {
-  viewer: ['inspection_plan.read', 'inspection_task.read', 'project.read'],
+  viewer: ['inspection_task.read', 'project.read'],
   inspector: [
-    'inspection_plan.read',
     'inspection_task.read',
     'inspection_task.inspect',
     'project.read',
   ],
   engineer: [
-    'inspection_plan.read',
     'inspection_task.read',
     'inspection_task.inspect',
     'inspection_task.create',
     'project.read',
   ],
   manager: [
-    'inspection_plan.read',
     'inspection_task.read',
     'inspection_task.inspect',
     'inspection_task.create',
