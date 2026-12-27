@@ -254,7 +254,9 @@ export const views = {
         can_update_companies: engineer,
         can_manage_lifecycle: atLeast(role, 'manager'),
         can_apply_templates: engineer,
-        can_view_intake_quantities: role === 'manager' || role === 'viewer',
+        // SHT-R105：明確角色清單（經理、查閱人員），Admin 放行。
+        can_view_intake_quantities:
+          ctx.isAdmin() || role === 'manager' || role === 'viewer',
         viewer_project_role: role,
         viewer_permission_codes: codes,
         member_count: activeMembers.length,
@@ -345,7 +347,7 @@ export const views = {
         onboarding: {
           has_members: activeMembers.length > 1,
           has_checklists: world.checklists.length > 0,
-          has_sheets: world.sheets.length > 0,
+          has_sheets: all.length > 0,
         },
       },
     }
@@ -353,7 +355,8 @@ export const views = {
 
   'intake_quantities.get': (ctx, args) => {
     const role = ctx.role()
-    if (role !== 'manager' && role !== 'viewer') forbidden()
+    // 明確角色清單；Admin 放行（SHT-R105）。
+    if (!ctx.isAdmin() && role !== 'manager' && role !== 'viewer') forbidden()
     const query = args.query ?? {}
     const rows = new Map<
       string,

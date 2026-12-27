@@ -24,6 +24,7 @@ import App from './App'
 import { resetSessionMemory } from './auth/sessionMemory'
 import { currentUserFixture } from './testing/contractFixtures'
 import { preloadLazyRoutes } from './testing/preloadRoutes'
+import { summaryResponse } from './testing/summaryFixture'
 
 const BASE = currentUserFixture({
   id: 'user-1',
@@ -122,7 +123,7 @@ function stubBackend(me: typeof BASE | null) {
       }
       if (task === 'gone') return Response.json(NOT_FOUND, { status: 404 })
       if (pathname.endsWith('/workflow-summary')) {
-        return Response.json(SUMMARY)
+        return Response.json(summaryResponse(SUMMARY))
       }
       if (pathname.includes('/field/inspection-tasks')) {
         return Response.json({ items: [], next_cursor: null })

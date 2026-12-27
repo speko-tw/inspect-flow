@@ -20,6 +20,7 @@ import ProjectItemLinks from './ProjectItemLinks'
 import { ProjectItemLibraryActions } from './ProjectItemLibraryActions'
 import { ProjectLifecycleContext } from '../projectHome/ProjectSectionShell'
 import type { ProjectLifecycleState } from '../../projects/lifecycle'
+import { summaryResponse } from '../../testing/summaryFixture'
 
 // 範本建議入口（件數、提出確認）自己讀寫 API，由 suggestions 目錄的
 // 元件測試涵蓋；這裡只驗證它們在哪些人、哪些位置出現，以及提出成功後
@@ -1021,12 +1022,14 @@ describe('TPL-AC33 範本建議入口只給可編輯者', () => {
 
 it('B4a 詳情範本提議依專案編輯權，不拿結果重查唯讀推測', async () => {
   const fetchMock = vi.fn().mockResolvedValue(
-    Response.json({
-      viewer_permission_codes: [
-        'project.read',
-        'project_inspection_item.edit',
-      ],
-    }),
+    Response.json(
+      summaryResponse({
+        viewer_permission_codes: [
+          'project.read',
+          'project_inspection_item.edit',
+        ],
+      }),
+    ),
   )
   vi.stubGlobal('fetch', fetchMock)
   render(

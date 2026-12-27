@@ -15,7 +15,7 @@ import {
 import { Link, useLocation } from 'react-router'
 
 import { ROUTES } from '../../routes'
-import { PAGE_TITLES, PROJECT_TAB_LABELS, TERMS } from '../../terms'
+import { PAGE_TITLES, PROJECT_TAB_LABELS } from '../../terms'
 
 import './ProjectSectionShell.css'
 
@@ -58,8 +58,7 @@ const SECTION_PERMISSIONS: Record<TabId, string[]> = {
 
 /**
  * 不是頁籤的區段歸到哪個頁籤底下，並可多一層麵包屑：
- * 位置管理放在概況內「管理」；`planning` 是【暫存程式】，現有「計畫與任務」頁
- * 在新頁取代前的過渡位置，屬查驗單頁籤，由 T6 與 T24 移除。
+ * 位置與批次管理放在概況內「管理」。
  */
 const SECTION_PARENT: Record<
   Exclude<ProjectSection, TabId>,
@@ -67,7 +66,6 @@ const SECTION_PARENT: Record<
 > = {
   zones: { tab: 'home', crumb: PAGE_TITLES.projectZones + '管理' },
   batches: { tab: 'home', crumb: '批次管理' },
-  planning: { tab: 'sheets', crumb: TERMS.open },
 }
 
 /** 區段所屬的頁籤 id。 */
@@ -78,7 +76,7 @@ export function tabOfSection(section: ProjectSection): TabId {
 }
 
 /** 依 ADM-R17 限定專案首頁與正式區段的路由識別字。 */
-export type ProjectSection = TabId | 'zones' | 'batches' | 'planning'
+export type ProjectSection = TabId | 'zones' | 'batches'
 
 /**
  * 單張頁（查驗單詳情）自己的名稱放在麵包屑最後一層：頁面載入後呼叫
@@ -133,6 +131,7 @@ export default function ProjectSectionShell({
   backLabel,
   backState,
   readonlyAction,
+  pageCrumb,
   children,
 }: {
   project: {
@@ -148,6 +147,8 @@ export default function ProjectSectionShell({
   backState?: unknown
   /** 結案／封存說明條內的恢復捷徑，只有首頁且有管理權者提供。 */
   readonlyAction?: ReactNode
+  /** 概況內子頁的當前頁名，保留所屬頁籤的返回入口。 */
+  pageCrumb?: string
   children: ReactNode
 }) {
   const [observedLifecycle, setObservedLifecycle] = useState<{
@@ -192,9 +193,10 @@ export default function ProjectSectionShell({
     SECTIONS.find((section) => section.id === activeTab) ?? SECTIONS[0]
   const [detailCrumb, setDetailCrumb] = useState<string | null>(null)
   const subCrumb =
-    activeSection in SECTION_PARENT
+    pageCrumb ??
+    (activeSection in SECTION_PARENT
       ? SECTION_PARENT[activeSection as keyof typeof SECTION_PARENT].crumb
-      : detailCrumb
+      : detailCrumb)
 
   // 窄螢幕頁籤可橫向滑動：換頁後把目前頁籤捲進可見範圍，只動頁籤列
   // 自己的 scrollLeft，不讓整個頁面跟著捲。

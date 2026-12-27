@@ -43,6 +43,8 @@ const handlers = {
 
 export interface MockOptions extends WorldOptions {
   role?: SheetRole
+  /** 以系統管理員身分操作（預設否）。 */
+  admin?: boolean
   /** 每次呼叫的人工延遲（毫秒），測載入中狀態。 */
   latencyMs?: number
 }
@@ -56,6 +58,8 @@ export interface MockControls {
   /** 目前的角色；換角色後 `allowed_actions` 與可見範圍立即跟著變。 */
   role: SheetRole
   setRole(role: SheetRole): void
+  /** 切換系統管理員身分；管理員在進貨統計的角色清單內（SHT-R105）。 */
+  admin: boolean
   setLatency(ms: number): void
   /** 專案結案或封存：查驗資料唯讀，`allowed_actions` 跟著變（SHT-R55）。 */
   setLifecycle(state: 'ACTIVE' | 'CLOSED' | 'ARCHIVED'): void
@@ -93,6 +97,7 @@ export function createMockSheets(options: MockOptions = {}): {
   const state = {
     world: buildWorld(options),
     role: options.role ?? 'engineer',
+    admin: options.admin ?? false,
     latency: options.latencyMs ?? 0,
     queue: new Map<string, MockFailure[]>(),
     scenario: options as WorldOptions,
@@ -105,6 +110,7 @@ export function createMockSheets(options: MockOptions = {}): {
       return state.world
     },
     role: () => state.role,
+    isAdmin: () => state.admin,
     me: (): Person => {
       const first = state.world.people[0]
       return { ...first, role: state.role }
@@ -121,6 +127,12 @@ export function createMockSheets(options: MockOptions = {}): {
     },
     setRole(role) {
       state.role = role
+    },
+    get admin() {
+      return state.admin
+    },
+    set admin(value: boolean) {
+      state.admin = value
     },
     setLatency(ms) {
       state.latency = ms
@@ -173,7 +185,8 @@ export function createMockSheets(options: MockOptions = {}): {
     const spec = endpoints[id]
     const minimum = minimumRole(spec.permission)
     if (minimum === 'special') {
-      if (state.role !== 'manager' && state.role !== 'viewer') forbidden()
+      if (!state.admin && state.role !== 'manager' && state.role !== 'viewer')
+        forbidden()
     } else if (!atLeast(state.role, minimum)) {
       forbidden()
     }

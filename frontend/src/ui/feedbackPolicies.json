@@ -1150,5 +1150,11 @@
     "signature": "b16ea8f2",
     "reason": "背景照片上傳失敗只在所屬縮圖提示；保留使用者目前的說明輸入焦點，重送及放棄入口緊鄰該照片。",
     "excerpt": "<p role=\"alert\">{photo.message || '照片尚未傳成功。'}</p>"
+  },
+  {
+    "file": "admin/intake/IntakeQuantitiesPage.tsx",
+    "signature": "ca85e0ab",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">正在確認專案權限…</p>"
   }
 ]
