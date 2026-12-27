@@ -43,6 +43,10 @@ it('先列影響、取消不寫入，確認時帶版本，連按只送一次', a
       />
     </MemoryRouter>,
   )
+  // 結案入口是外框按鈕：藍底只留給頁上「開查驗單」那一顆。
+  expect(screen.getByRole('button', { name: '結案專案' })).not.toHaveClass(
+    'btn-primary',
+  )
   fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
   await screen.findByText('5 人')
   expect(request).toHaveBeenCalledTimes(1)

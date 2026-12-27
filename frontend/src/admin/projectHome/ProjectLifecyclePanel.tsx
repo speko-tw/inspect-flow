@@ -271,7 +271,6 @@ export default function ProjectLifecyclePanel({
         <div className="card-actions">
           {state === 'ACTIVE' && (
             <button
-              className="btn-primary"
               type="button"
               disabled={loading}
               onClick={() => void prepare('CLOSED')}
