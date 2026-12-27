@@ -341,29 +341,11 @@ def get_project_workflow_summary(
         (step["code"] for step in next_steps if step["pending"]),
         None,
     )
-    from app.services.report_events import delivery_context, print_state
+    from app.services.report_print_ready import count_print_ready
 
     print_count = 0
     if access.is_admin or "report.read" in access.project_permissions:
-        current_reports = list(
-            session.scalars(
-                select(Report).where(
-                    Report.project_id == project_id,
-                    Report.status == "ISSUED",
-                )
-            )
-        )
-        groups, event_groups = delivery_context(
-            session, [row.series_id for row in current_reports]
-        )
-        print_count = sum(
-            bool(
-                print_state(
-                    row, groups[row.series_id], event_groups[row.series_id]
-                )["print_ready"]
-            )
-            for row in current_reports
-        )
+        print_count = count_print_ready(session, project_id)
     return {
         "reports": {"print_ready": print_count},
         "project": {

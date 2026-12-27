@@ -29,7 +29,6 @@ from app.models import (
     ReportSelection,
     ReportSeries,
     ReportSnapshot,
-    ReportTemplate,
     User,
 )
 from app.services.audit import record_audit_event
@@ -164,6 +163,9 @@ class ReportSummary(BaseModel):
     change_summary: str | None = None
     # #1270：預覽由舊格式產生；畫面不得說成有人改過資料。
     system_updated: bool = False
+    numbering_changed: bool = False
+    stale_reasons: list[str] = []
+    warnings: list[dict] = []
     series_id: str
     issued_at: str | None = None
     issued_by_name: str | None = None
@@ -495,6 +497,18 @@ def _content_counts(
 def _change_summary(info: StaleInfo | None) -> str | None:
     if info is None:
         return None
+    if info.numbering_changed:
+        other = _change_summary(
+            StaleInfo(
+                info.form_changed,
+                info.data_changed,
+                info.template_replaced,
+                info.system_updated,
+            )
+        )
+        return "版次或送出次數已更新，請重新產生預覽" + (
+            f"；{other}" if other else ""
+        )
     if info.template_replaced is not None:
         text = replacement_text(info.template_replaced)
         if info.form_changed or info.data_changed:
@@ -540,6 +554,18 @@ def _summary(
         else None,
         "change_summary": _change_summary(stale),
         "system_updated": bool(stale and stale.system_updated),
+        "numbering_changed": bool(stale and stale.numbering_changed),
+        "stale_reasons": [
+            code
+            for code, changed in (
+                ("numbering_changed", stale and stale.numbering_changed),
+                ("system_updated", stale and stale.system_updated),
+                ("form_changed", stale and stale.form_changed),
+                ("data_changed", stale and stale.data_changed),
+                ("template_replaced", stale and stale.template_replaced),
+            )
+            if changed
+        ],
     }
 
 
@@ -559,7 +585,6 @@ def list_project_reports(
         delivery_context,
         delivery_fields,
         effective_role,
-        print_state,
     )
 
     _authorize(db, project_id, user, "report.read")
@@ -610,21 +635,9 @@ def list_project_reports(
         )
     )
     if print_ready:
-        # 先在伺服器完成有效日期與回覆判定，之後才套游標和頁數。
-        current = list(db.scalars(statement.where(Report.status == "ISSUED")))
-        groups, event_groups = delivery_context(
-            db, [row.series_id for row in current]
-        )
-        identifiers = [
-            row.id
-            for row in current
-            if print_state(
-                row,
-                groups[row.series_id],
-                event_groups[row.series_id],
-            )["print_ready"]
-        ]
-        statement = statement.where(Report.id.in_(identifiers))
+        from app.services.report_print_ready import print_ready_predicate
+
+        statement = statement.where(print_ready_predicate())
     if key:
         statement = statement.where(
             or_(
@@ -643,33 +656,49 @@ def list_project_reports(
         )
     )
     reports = rows[:limit]
-    stale = detect_stale_previews(db, reports)
     ids = [report.id for report in reports]
     attempts = _last_attempts(db, ids)
     counts = _content_counts(db, ids)
     groups, event_groups = delivery_context(
         db, [row.series_id for row in reports]
     )
+    working_rows = [
+        row
+        for group in groups.values()
+        for row in group
+        if history
+        and row.status in {"DRAFT", "PENDING_ISSUE", "GENERATING"}
+        and row.id not in ids
+    ]
+    stale = detect_stale_previews(db, [*reports, *working_rows])
+    items = []
+    for report in reports:
+        item = {
+            **_summary(
+                report,
+                attempts.get(report.id),
+                counts[report.id],
+                stale.get(report.id),
+            ),
+            **delivery_fields(
+                report,
+                groups[report.series_id],
+                event_groups[report.series_id],
+                viewer_role=effective_role(access),
+                can_read_history=history,
+                can_manage=manage,
+            ),
+        }
+        working = item.get("working")
+        if working:
+            info = stale.get(UUID(working["report_id"]))
+            working.update(
+                numbering_changed=bool(info and info.numbering_changed),
+                change_summary=_change_summary(info),
+            )
+        items.append(item)
     return {
-        "items": [
-            {
-                **_summary(
-                    report,
-                    attempts.get(report.id),
-                    counts[report.id],
-                    stale.get(report.id),
-                ),
-                **delivery_fields(
-                    report,
-                    groups[report.series_id],
-                    event_groups[report.series_id],
-                    viewer_role=effective_role(access),
-                    can_read_history=history,
-                    can_manage=manage,
-                ),
-            }
-            for report in reports
-        ],
+        "items": items,
         "next_cursor": encode_page_cursor(
             reports[-1].series.created_at, reports[-1].series_id
         )
@@ -826,8 +855,11 @@ def get_project_report(
             template_replaced=stale.template_replaced if stale else None,
             new_sources=tree.review.new_sources,
         )
+        if stale and stale.numbering_changed:
+            changes.insert(0, "版次或送出次數已更新，請重新產生預覽")
         if (
             not changes
+            and bool(stale and stale.data_changed)
             and not (stale and stale.system_updated)
             and not (
                 last_attempt is not None and last_attempt.status != "SUCCEEDED"
@@ -965,13 +997,13 @@ def create_project_report(
         version_id = body.template_version_id
         project = db.get(Project, project_id)
         assert project is not None
-        if version_id is None and project.default_report_template_id:
-            template = db.get(
-                ReportTemplate, project.default_report_template_id
+        warnings = []
+        if version_id is None:
+            from app.services.report_template_defaults import (
+                default_template_version,
             )
-            if template is None or template.active_version_id is None:
-                raise APIError(ErrorCode.REPORT_TEMPLATE_UNAVAILABLE, 422)
-            version_id = template.active_version_id
+
+            version_id, warnings = default_template_version(db, project)
         if version_id is None:
             try:
                 version_id = _demo_template(db, storage, user.id).id
@@ -1088,7 +1120,10 @@ def create_project_report(
             status_code,
             details={"path": path, "code": code},
         ) from exc
-    return _summary(report, None, _content_counts(db, [report.id])[report.id])
+    return {
+        **_summary(report, None, _content_counts(db, [report.id])[report.id]),
+        "warnings": warnings,
+    }
 
 
 def _state_error_response(

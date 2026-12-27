@@ -17,7 +17,6 @@ from app.models import (
     ProjectInspectionItem,
     ProjectZone,
     ReportSeries,
-    ReportTemplate,
     TaskInspectionItem,
 )
 from app.services.lock_rows import lock_rows
@@ -283,13 +282,13 @@ def create_report_batch(
     project = db.get(Project, project_id)
     assert project is not None
     version_id = template_version_id
-    if version_id is None and project.default_report_template_id is not None:
-        template = db.get(ReportTemplate, project.default_report_template_id)
-        version_id = (
-            template.active_version_id if template is not None else None
+    warnings = []
+    if version_id is None:
+        from app.services.report_template_defaults import (
+            default_template_version,
         )
-        if version_id is None:
-            raise APIError(ErrorCode.REPORT_TEMPLATE_UNAVAILABLE, 422)
+
+        version_id, warnings = default_template_version(db, project)
     if version_id is None:
         from app.services.report_generation import _demo_template
         from app.storage import LocalStorage, get_storage_settings
@@ -335,6 +334,7 @@ def create_report_batch(
             project_id=project_id,
             template_version_id=version_id,
             actor_id=actor_id,
+            numbering={"prefix": project.project_code, "document_type": "RPT"},
         )
         from app.services.report_selection import save_report_selections
 
@@ -358,7 +358,7 @@ def create_report_batch(
                 "document_number": series.document_number,
             }
         )
-    response = {"groups": output_groups}
+    response = {"groups": output_groups, "warnings": warnings}
     replay.response = response
     replay.resource_group_id = UUID(output_groups[0]["report_id"])
     db.flush()
