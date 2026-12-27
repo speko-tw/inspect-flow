@@ -39,7 +39,11 @@ def guard_clients(clients: dict) -> dict:
         def request(method, url, *args, _orig=original, **kwargs):
             response = _orig(method, url, *args, **kwargs)
             content_type = response.headers.get("content-type", "")
-            if response.status_code < 400 and "json" in content_type:
+            if (
+                response.status_code < 400
+                and "json" in content_type
+                and response.content
+            ):
                 bad = stray_times(response.json())
                 assert not bad, f"{method} {url} 時間格式不符：{bad[:5]}"
             return response
