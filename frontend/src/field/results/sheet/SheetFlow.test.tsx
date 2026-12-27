@@ -24,16 +24,17 @@ import * as fieldLegacyApi from '../../api'
 import * as authApi from '../../../auth/api'
 import { currentUserFixture } from '../../../testing/contractFixtures'
 import { SESSION_EXPIRED_EVENT } from '../../../http'
-import { waitForFocus } from '../../../testing/focus'
+import { flushEffects, waitForFocus } from '../../../testing/focus'
 import * as evidenceApi from '../../evidence/evidenceApi'
 import {
-  markCameraIntent,
+  clearCameraIntent,
   readCameraIntent,
 } from '../../evidence/cameraIntent'
 import type { FieldPhoto } from '../../evidence/types'
 import { photo } from '../../evidence/testFixtures'
 import SheetResultsRoute from './SheetResultsRoute'
 import { SheetSaveNotice } from './SheetSaveNotice'
+import { answerFrom } from './answer'
 import { point, resultFor, sheet } from './testFixtures'
 
 const state = vi.hoisted(() => ({
@@ -133,6 +134,7 @@ function mount(
 
 beforeEach(() => {
   sessionStorage.clear()
+  clearCameraIntent('sheet-1')
   vi.spyOn(fieldLegacyApi, 'fetchFieldWorkflowPermissions').mockResolvedValue({
     viewer_permission_codes: [],
   })
@@ -356,7 +358,8 @@ describe('T32 現場逐項流程', () => {
     fireEvent.click(screen.getByRole('button', { name: '拍照' }))
     expect(readCameraIntent('sheet-1')).toBe(true)
 
-    markCameraIntent('sheet-1')
+    clearCameraIntent('sheet-1')
+    sessionStorage.setItem('inspectflow.field.camera-intent:sheet-1', '1')
     await act(() => router.navigate('/elsewhere'))
     await act(() => router.navigate('/sheets/sheet-1/fill/point-1'))
     expect(
@@ -368,7 +371,8 @@ describe('T32 現場逐項流程', () => {
     expect(screen.queryByText('剛才的照片沒有存到，請再拍一次。')).toBeNull()
   })
   it('StrictMode 重掛載不會在 render 消耗相機提示', async () => {
-    markCameraIntent('sheet-1')
+    clearCameraIntent('sheet-1')
+    sessionStorage.setItem('inspectflow.field.camera-intent:sheet-1', '1')
     const router = mount(
       '/sheets/sheet-1/fill/point-1?floor=3F&view=INCOMPLETE&q=DEMO',
       true,
@@ -425,7 +429,9 @@ describe('T32 現場逐項流程', () => {
     await act(() => router.navigate('/elsewhere'))
     await act(() => router.navigate('/sheets/sheet-1/fill/point-1'))
     fireEvent.click(await screen.findByRole('button', { name: '下一項' }))
-    expect(await screen.findByText(/DEMO 同事剛才改過這一項/)).toBeVisible()
+    expect(
+      await screen.findByText(/DEMO 同事剛才改過『示範長度』/),
+    ).toBeVisible()
     const comparison = screen.getByRole('group', { name: '兩份填寫內容' })
     expect(comparison).toHaveTextContent('20')
     expect(comparison).toHaveTextContent('12')
@@ -442,7 +448,9 @@ describe('T32 現場逐項流程', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '用DEMO 同事的' }))
     await waitFor(() =>
-      expect(removeDraft).toHaveBeenCalledWith('sheet-1', 'point-1'),
+      expect(removeDraft).toHaveBeenCalledWith('sheet-1', 'point-1', {
+        expected_version: 1,
+      }),
     )
     expect(snapshot.points[0]!.result).toEqual(otherResult)
     expect(writeResult).not.toHaveBeenCalled()
@@ -461,7 +469,7 @@ describe('T32 現場逐項流程', () => {
     const writeResult = vi.spyOn(resultsApi, 'put')
     mount()
     fireEvent.click(await screen.findByRole('button', { name: '下一項' }))
-    expect(await screen.findByText(/剛才改過這一項/)).toBeVisible()
+    expect(await screen.findByText(/剛才改過『示範長度』/)).toBeVisible()
     expect(writeResult).not.toHaveBeenCalled()
     expect(snapshot.points[0]!.result?.measurements[0]?.value).toBe('20')
   })
@@ -515,7 +523,9 @@ describe('T32 現場逐項流程', () => {
       )
       if (choice === 'result') {
         await waitFor(() =>
-          expect(removeDraft).toHaveBeenCalledWith('sheet-1', 'point-1'),
+          expect(removeDraft).toHaveBeenCalledWith('sheet-1', 'point-1', {
+            expected_version: 1,
+          }),
         )
         expect(put).not.toHaveBeenCalled()
       } else {
@@ -838,11 +848,12 @@ describe('T32 現場逐項流程', () => {
       screen.getByRole('group', { name: '查驗單操作' }),
     ).toHaveTextContent('還有 2 項要補，已帶你到第一項')
   })
-  it('背景照片重讀不會偷偷提升新輸入的版本而覆寫他人內容', async () => {
+  // FIELDFIX8：重讀後應明確選擇，不再把卡住且不能送出當成正確行為。
+  it('背景重讀保留輸入，明確選我填的後才使用目前版本送出', async () => {
     snapshot.points[0]!.result = resultFor('10')
     const put = vi
       .spyOn(resultsApi, 'put')
-      .mockImplementation(async (_id, _p, body) => {
+      .mockImplementation(async (_id, _point, body) => {
         const result = {
           ...resultFor(body.measurements![0]!.value),
           revision: 3,
@@ -856,44 +867,57 @@ describe('T32 現場逐項流程', () => {
     snapshot.points[0]!.result = { ...resultFor('15'), revision: 2 }
     fireEvent.click(screen.getByRole('button', { name: '模擬照片傳完' }))
     await waitFor(() => expect(fieldApi.get).toHaveBeenCalledTimes(2))
-    expect(input).toHaveValue('20')
     fireEvent.click(screen.getByRole('button', { name: '下一項' }))
-    await screen.findByText(/內容剛被其他人改過/)
+    const comparison = await screen.findByRole('group', {
+      name: '兩份填寫內容',
+    })
+    expect(comparison).toHaveTextContent('15')
+    expect(comparison).toHaveTextContent('20')
     expect(put).not.toHaveBeenCalled()
-    fireEvent.click(
-      screen.getByRole('button', { name: '重新讀取內容，保留我的輸入' }),
+    await waitForFocus(() =>
+      comparison.closest<HTMLElement>('[tabindex="-1"]'),
     )
-    await screen.findByText(/已讀取目前內容/)
-    fireEvent.click(screen.getByRole('button', { name: '下一項' }))
-    await screen.findByText(/內容剛被其他人改過/)
-    expect(put).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '用我填的' }))
+    await waitFor(() => expect(put).toHaveBeenCalledOnce())
+    expect(put.mock.calls[0]![2].expected_revision).toBe(2)
+    await waitFor(() => expect(screen.queryByText('這一項還沒存')).toBeNull())
   })
-  it('版本衝突重讀後保留原始版本基準與新輸入', async () => {
+  it('一般 409 自動重讀且提供選擇，第三人再改時必須重選', async () => {
     const put = vi
       .spyOn(resultsApi, 'put')
-      .mockRejectedValue(
+      .mockRejectedValueOnce(
         new SheetsApiError(409, 'inspection_result.revision_conflict'),
       )
     mount()
     const input = await screen.findByRole('textbox', { name: /長度/ })
     fireEvent.change(input, { target: { value: '20' } })
     fireEvent.click(screen.getByRole('radio', { name: '符合' }))
-    fireEvent.click(screen.getByRole('button', { name: '下一項' }))
-    await screen.findByText(/內容剛被其他人改過/)
     snapshot.points[0]!.result = { ...resultFor('15'), revision: 4 }
-    fireEvent.click(
-      screen.getByRole('button', { name: '重新讀取內容，保留我的輸入' }),
-    )
-    await screen.findByText(/已讀取目前內容/)
-    expect(input).toHaveValue('20')
-    put.mockRejectedValueOnce(
-      new SheetsApiError(409, 'inspection_result.revision_conflict'),
-    )
     fireEvent.click(screen.getByRole('button', { name: '下一項' }))
-    await screen.findByText(/內容剛被其他人改過/)
-    expect(put.mock.calls.at(-1)?.[2].expected_revision).toBeNull()
+    await screen.findByRole('group', { name: '兩份填寫內容' })
     expect(input).toHaveValue('20')
-    expect(screen.queryByRole('heading', { name: '第二項' })).toBeNull()
+    put.mockImplementationOnce(async () => {
+      snapshot.points[0]!.result = { ...resultFor('16'), revision: 5 }
+      throw new SheetsApiError(409, 'inspection_result.revision_conflict')
+    })
+    fireEvent.click(screen.getByRole('button', { name: '用我填的' }))
+    await screen.findByText('內容又變了，請再看一次並重新選擇。')
+    expect(put.mock.calls.at(-1)?.[2].expected_revision).toBe(4)
+    expect(
+      screen.getByRole('group', { name: '兩份填寫內容' }),
+    ).toHaveTextContent('16')
+    put.mockImplementationOnce(async (_id, _point, body) => {
+      const result = {
+        ...resultFor(body.measurements![0]!.value),
+        revision: 6,
+      }
+      snapshot.points[0]!.result = result
+      return { data: result, created: false }
+    })
+    fireEvent.click(screen.getByRole('button', { name: '用我填的' }))
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(3))
+    expect(put.mock.calls.at(-1)?.[2].expected_revision).toBe(5)
+    expect(input).toHaveValue('20')
   })
   it('422 對焦到欄位，401 保留輸入並說明原帳號重新登入', async () => {
     const put = vi.spyOn(resultsApi, 'put')
@@ -1272,6 +1296,8 @@ describe('FIELDFIX5 現場資料保全', () => {
     try {
       mount('/sheets/sheet-1/review')
       const input = await screen.findByLabelText(/實際檢查日/)
+      // 日期更新在 effect 註冊監聽後才能接收真實的回前景事件。
+      await flushEffects()
       expect(input).toHaveValue('2026-12-26')
       if (touched) fireEvent.change(input, { target: { value: '2026-12-25' } })
       vi.setSystemTime(new Date('2026-12-26T16:00:01Z'))
@@ -1424,10 +1450,7 @@ it('結果逾時後重讀確認成功，下一次編輯改用新版本', async (
     new SheetsApiError(409, 'inspection_result.revision_conflict'),
   )
   fireEvent.click(screen.getByRole('button', { name: '下一項' }))
-  await screen.findByText(/內容剛被其他人改過/)
-  fireEvent.click(
-    screen.getByRole('button', { name: '重新讀取內容，保留我的輸入' }),
-  )
+  // FIELDFIX8：409 已自動重讀，內容相同時不必重複要求重讀。
   await screen.findByText(/已讀取目前內容/)
   fireEvent.click(screen.getByRole('button', { name: '下一項' }))
   await screen.findByRole('heading', { name: '第二項' })
@@ -1519,7 +1542,11 @@ it('重建帶回的舊版本不能蓋掉其他人剛存的內容', async () => {
     '20',
   )
   fireEvent.click(screen.getByRole('button', { name: '下一項' }))
-  expect(await screen.findByText(/內容剛被其他人改過/)).toBeVisible()
+  const comparison = await screen.findByRole('group', {
+    name: '兩份填寫內容',
+  })
+  expect(comparison).toHaveTextContent('15')
+  expect(comparison).toHaveTextContent('20')
   expect(put).not.toHaveBeenCalled()
 })
 
@@ -1533,4 +1560,193 @@ it('明確按捨棄變更時刪除未存備份', async () => {
   cleanup()
   mount()
   expect(await screen.findByRole('textbox', { name: /長度/ })).toHaveValue('')
+})
+
+describe('FIELDFIX8 回歸', () => {
+  it.each([false, true])(
+    '草稿基準未知但伺服器已無草稿，重建 %s 仍能送出',
+    async (rebuild) => {
+      snapshot.points[0]!.result = { ...resultFor('15'), revision: 4 }
+      sessionStorage.setItem(
+        'inspectflow.field.draft-bases:person-1:sheet-1',
+        JSON.stringify({ 'point-1': 'unknown' }),
+      )
+      const put = vi
+        .spyOn(resultsApi, 'put')
+        .mockImplementation(async (_id, _point, body) => {
+          const result = {
+            ...resultFor(body.measurements![0]!.value),
+            revision: 5,
+          }
+          snapshot.points[0]!.result = result
+          return { data: result, created: false }
+        })
+      const router = mount()
+      await screen.findByRole('textbox', { name: /長度/ })
+      if (rebuild) {
+        await act(() => router.navigate('/elsewhere'))
+        await act(() => router.navigate('/sheets/sheet-1/fill/point-1'))
+      }
+      const input = await screen.findByRole('textbox', { name: /長度/ })
+      fireEvent.change(input, { target: { value: '' } })
+      fireEvent.change(input, { target: { value: '20' } })
+      fireEvent.click(screen.getByRole('button', { name: '下一項' }))
+      await waitFor(() => expect(put).toHaveBeenCalledOnce())
+      expect(put.mock.calls[0]![2].expected_revision).toBe(4)
+      expect(put.mock.calls[0]![2].measurements).toContainEqual({
+        field_id: 'length',
+        value: '20',
+      })
+      expect(screen.queryByText('這一項還沒存')).toBeNull()
+    },
+  )
+  it('刪除草稿帶目前版本，409 後重讀並讓使用者重新選擇', async () => {
+    snapshot.points[0]!.draft = {
+      ...draft('PASS'),
+      version: 7,
+      measurements: [{ field_id: 'length', value: '12' }],
+    }
+    const remove = vi
+      .spyOn(draftsApi, 'remove')
+      .mockImplementationOnce(async () => {
+        snapshot.points[0]!.draft = {
+          ...draft('PASS'),
+          version: 8,
+          measurements: [{ field_id: 'length', value: '13' }],
+        }
+        throw new SheetsApiError(409, 'result_draft.version_conflict')
+      })
+    mount()
+    const input = await screen.findByRole('textbox', { name: /長度/ })
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('radio', { name: '符合' }))
+    // 完全清空可由清單暫存判斷；此處明確採對方，核對刪除 CAS。
+    snapshot.points[0]!.result = { ...resultFor('15'), revision: 4 }
+    fireEvent.click(screen.getByRole('button', { name: '模擬照片傳完' }))
+    await waitFor(() => expect(fieldApi.get).toHaveBeenCalledTimes(2))
+    fireEvent.click(screen.getByRole('button', { name: '下一項' }))
+    await screen.findByRole('button', { name: '用我填的' })
+    fireEvent.click(screen.getByRole('button', { name: '用DEMO的' }))
+    await screen.findByText('內容又變了，請再看一次並重新選擇。')
+    expect(remove.mock.calls[0]?.[2]).toEqual({ expected_version: 7 })
+    expect(input).toHaveValue('')
+    expect(
+      screen.getByRole('group', { name: '兩份填寫內容' }),
+    ).toHaveTextContent('13')
+  })
+  it('同一頁返回前景後離開再進，不誤報相機照片遺失', async () => {
+    const router = mount()
+    fireEvent.click(await screen.findByRole('button', { name: '拍照' }))
+    fireEvent.focus(window)
+    await act(() => router.navigate('/elsewhere'))
+    await act(() => router.navigate('/sheets/sheet-1/fill/point-1'))
+    await screen.findByRole('button', { name: '拍照' })
+    expect(screen.queryByText('剛才的照片沒有存到，請再拍一次。')).toBeNull()
+  })
+})
+
+it.each([false, true])(
+  '同事改結果後清空重填，明確選擇後可送出；重建 %s',
+  async (rebuild) => {
+    snapshot.points[0]!.result = { ...resultFor('10'), revision: 1 }
+    const baseline = answerFrom(snapshot.points[0]!)
+    const put = vi
+      .spyOn(resultsApi, 'put')
+      .mockImplementation(async (_id, _point, body) => {
+        const result = {
+          ...resultFor(body.measurements![0]!.value),
+          revision: 5,
+        }
+        snapshot.points[0]!.result = result
+        return { data: result, created: false }
+      })
+    if (rebuild) {
+      sessionStorage.setItem(
+        'inspectflow.field.unsaved:person-1:sheet-1',
+        JSON.stringify({
+          'point-1': {
+            baseline,
+            generation: 1,
+            resultRevision: 1,
+            draftVersion: null,
+            value: { ...baseline, measurements: { length: '12' } },
+          },
+        }),
+      )
+      sessionStorage.setItem(
+        'inspectflow.field.draft-bases:person-1:sheet-1',
+        JSON.stringify({ 'point-1': 'unknown' }),
+      )
+      snapshot.points[0]!.result = { ...resultFor('15'), revision: 4 }
+    }
+    mount()
+    const input = await screen.findByRole('textbox', { name: /長度/ })
+    if (!rebuild) {
+      fireEvent.change(input, { target: { value: '12' } })
+      snapshot.points[0]!.result = { ...resultFor('15'), revision: 4 }
+      fireEvent.click(screen.getByRole('button', { name: '模擬照片傳完' }))
+      await waitFor(() => expect(fieldApi.get).toHaveBeenCalledTimes(2))
+    }
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.change(input, { target: { value: '20' } })
+    fireEvent.click(screen.getByRole('button', { name: '下一項' }))
+    const comparison = await screen.findByRole('group', {
+      name: '兩份填寫內容',
+    })
+    expect(comparison).toHaveTextContent('15')
+    expect(comparison).toHaveTextContent('20')
+    expect(put).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '用我填的' }))
+    await waitFor(() => expect(put).toHaveBeenCalledOnce())
+    expect(put.mock.calls[0]![2].expected_revision).toBe(4)
+    expect(put.mock.calls[0]![2].measurements).toContainEqual({
+      field_id: 'length',
+      value: '20',
+    })
+    await waitFor(() => expect(screen.queryByText('這一項還沒存')).toBeNull())
+  },
+)
+
+it('草稿 409 重讀後重建，仍比較新草稿並保留原始寫入版本', async () => {
+  snapshot.points[0]!.result = { ...resultFor('15'), revision: 4 }
+  snapshot.points[0]!.draft = {
+    ...draft('PASS'),
+    version: 7,
+    measurements: [{ field_id: 'length', value: '12' }],
+  }
+  const save = vi.spyOn(draftsApi, 'put').mockImplementationOnce(async () => {
+    snapshot.points[0]!.draft = {
+      ...draft('PASS'),
+      version: 8,
+      measurements: [{ field_id: 'length', value: '13' }],
+    }
+    throw new SheetsApiError(409, 'result_draft.version_conflict')
+  })
+  const remove = vi.spyOn(draftsApi, 'remove')
+  mount()
+  fireEvent.change(await screen.findByRole('textbox', { name: /長度/ }), {
+    target: { value: '' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '下一項' }))
+  await screen.findByRole('group', { name: '兩份填寫內容' })
+  const saved = JSON.parse(
+    sessionStorage.getItem('inspectflow.field.unsaved:person-1:sheet-1')!,
+  )
+  expect(saved['point-1'].draftVersion).toBe(7)
+  cleanup()
+  mount()
+  fireEvent.click(await screen.findByRole('button', { name: '下一項' }))
+  const comparison = await screen.findByRole('group', { name: '兩份填寫內容' })
+  expect(comparison).toHaveTextContent('13')
+  expect(save).toHaveBeenCalledOnce()
+  fireEvent.click(screen.getByRole('button', { name: '用DEMO的' }))
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('group', {
+        name: '兩份填寫內容',
+      }),
+    ).toBeNull(),
+  )
+  expect(remove).not.toHaveBeenCalled()
+  expect(snapshot.points[0]!.draft?.version).toBe(8)
 })

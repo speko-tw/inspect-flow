@@ -153,9 +153,6 @@ export function PhotoList({
                     <div className="evidence-photo-text">
                       <h5>{photo.caption || '未填註記'}</h5>
                       <p>{keepTogether(target)}</p>
-                      {shared.length > 0 && (
-                        <p>和第 {shared.join('、')} 項共用</p>
-                      )}
                       {photo.layer_render.render_state ===
                         'omitted_too_small' && (
                         <p className="evidence-hint">照片太小，標示未合成</p>
@@ -166,6 +163,11 @@ export function PhotoList({
                         </p>
                       )}
                     </div>
+                    {shared.length > 0 && (
+                      <Notice variant="info" autoReveal={false}>
+                        和第 {shared.join('、')} 項共用
+                      </Notice>
+                    )}
                     <small hidden={compact && !open}>
                       {photoIdentity(photo)}
                     </small>

@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import {
   clearCameraIntent,
+  cameraWasRebuilt,
   markCameraIntent,
   readCameraIntent,
 } from './cameraIntent'
@@ -40,4 +41,12 @@ it('儲存失敗不會阻擋相機流程', () => {
   expect(() => markCameraIntent('sheet-demo')).not.toThrow()
   expect(readCameraIntent('sheet-demo')).toBe(false)
   setItem.mockRestore()
+})
+
+it('只有新 document 讀到殘留記號才代表相機時頁面被重建', () => {
+  markCameraIntent('live-sheet')
+  expect(cameraWasRebuilt('live-sheet')).toBe(false)
+  clearCameraIntent('live-sheet')
+  sessionStorage.setItem('inspectflow.field.camera-intent:new-sheet', '1')
+  expect(cameraWasRebuilt('new-sheet')).toBe(true)
 })

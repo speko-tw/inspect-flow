@@ -18,7 +18,7 @@ import { CompletedSheetResults } from './CompletedSheetResults'
 import EvidenceSection from '../../evidence/EvidenceSection'
 import {
   clearCameraIntent,
-  readCameraIntent,
+  cameraWasRebuilt,
 } from '../../evidence/cameraIntent'
 import type { CaptureTarget } from '../../evidence/CoverageList'
 import type { CaptureSource, FieldPhoto } from '../../evidence/types'
@@ -66,9 +66,7 @@ function OwnedSheetResults({
   ownerId: string
 }) {
   const flow = useSheetFlow(taskId, ownerId)
-  const [cameraWasInterrupted] = useState(() =>
-    Boolean(readCameraIntent(taskId)),
-  )
+  const [cameraWasInterrupted] = useState(() => cameraWasRebuilt(taskId))
   useEffect(() => {
     if (cameraWasInterrupted) clearCameraIntent(taskId)
   }, [cameraWasInterrupted, taskId])
@@ -287,11 +285,11 @@ function SheetWork({
       skipErrorFocus.current = false
       return
     }
-    if (!error) return
+    if (!error || flow.draftConflictPointId) return
     const target = findFirstErrorField(Object.keys(errors)) ?? errorBox.current
     target?.focus({ preventScroll: true })
     target?.scrollIntoView?.({ block: 'center' })
-  }, [error, errors])
+  }, [error, errors, flow.draftConflictPointId])
   useEffect(() => {
     if (!review) return
     let active = true

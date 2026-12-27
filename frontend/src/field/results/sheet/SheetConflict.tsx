@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react'
+import { revealElement } from '../../../ui/reveal'
 import { Button } from '../../../components/Button'
 import { Notice } from '../../../ui/Notice'
 import type { SheetPoint } from '../../../sheets'
@@ -7,82 +9,115 @@ import type { SheetAnswer } from './answer'
 
 /** 版本衝突後並列最新內容；使用者核對前保留自己的輸入。 */
 export function SheetConflict({ flow }: { flow: SheetFlow }) {
-  const { sheet, conflict, comparison, edits, saving, draftConflictPointId } =
-    flow
+  const {
+    sheet,
+    conflict,
+    comparison,
+    edits,
+    saving,
+    draftConflictPointId,
+    draftConflictSource,
+  } = flow
+  const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!draftConflictPointId && !conflict) return
+    revealElement(panel.current, 'start')
+    panel.current?.focus({ preventScroll: true })
+  }, [draftConflictPointId, conflict, comparison])
   if (!sheet) return null
   const draftConflict = sheet.points.find(
     (point) => point.point_id === draftConflictPointId,
   )
+  const other =
+    draftConflictSource === 'draft'
+      ? draftConflict?.draft
+      : draftConflict?.result
+  const otherName =
+    draftConflictSource === 'draft'
+      ? draftConflict?.draft?.saved_by.name_zh
+      : draftConflict?.result?.filled_by.name_zh
   return (
-    <>
-      {draftConflict?.draft && (
-        <Notice variant="warning" autoReveal={false}>
-          <h2 className="sheet-conflict-heading">
-            {draftConflict.result?.filled_by.name_zh ?? '其他人'}剛才改過這一項
-          </h2>
-          <p>兩份不一樣，請選一份。</p>
-          <div
-            aria-label="兩份填寫內容"
-            className="sheet-conflict-comparison"
-            role="group"
-          >
-            <section>
-              <h3>
-                {draftConflict.result?.filled_by.name_zh ?? '其他人'}
-                填的（已送出）
-              </h3>
-              <DraftSummaryPair
+    <div ref={panel} tabIndex={-1}>
+      {draftConflict &&
+        (draftConflict.draft || edits[draftConflict.point_id]) && (
+          <Notice variant="warning" autoReveal={false}>
+            <h2 className="sheet-conflict-heading">
+              {otherName ?? '其他人'}剛才改過『
+              {draftConflict.title}』
+            </h2>
+            <p>兩份不一樣，請選一份。</p>
+            <div
+              aria-label="兩份填寫內容"
+              className="sheet-conflict-comparison"
+              role="group"
+            >
+              <section>
+                <h3>
+                  {otherName ?? '其他人'}
+                  填的（{draftConflictSource === 'draft' ? '已暫存' : '已送出'}
+                  ）
+                </h3>
+                <DraftSummaryPair
+                  point={draftConflict}
+                  side="left"
+                  left={other ?? null}
+                  right={
+                    edits[draftConflict.point_id]?.value ??
+                    draftConflict.draft ??
+                    null
+                  }
+                />
+              </section>
+              <section>
+                <h3>你剛才填的（還沒送出）</h3>
+                <DraftSummaryPair
+                  point={draftConflict}
+                  side="right"
+                  left={other ?? null}
+                  right={
+                    edits[draftConflict.point_id]?.value ??
+                    draftConflict.draft ??
+                    null
+                  }
+                />
+              </section>
+              <CommonSummary
                 point={draftConflict}
-                side="left"
-                left={draftConflict.result}
+                left={other ?? null}
                 right={
-                  edits[draftConflict.point_id]?.value ?? draftConflict.draft
+                  edits[draftConflict.point_id]?.value ??
+                  draftConflict.draft ??
+                  null
                 }
               />
-            </section>
-            <section>
-              <h3>你剛才填的（還沒送出）</h3>
-              <DraftSummaryPair
-                point={draftConflict}
-                side="right"
-                left={draftConflict.result}
-                right={
-                  edits[draftConflict.point_id]?.value ?? draftConflict.draft
+            </div>
+            <div className="sheet-fill-navigation sheet-conflict-actions">
+              <Button
+                disabled={saving || !other}
+                onClick={() =>
+                  void flow.run(() =>
+                    flow.resolveDraftConflict(
+                      draftConflict.point_id,
+                      'result',
+                    ),
+                  )
                 }
-              />
-            </section>
-            <CommonSummary
-              point={draftConflict}
-              left={draftConflict.result}
-              right={
-                edits[draftConflict.point_id]?.value ?? draftConflict.draft
-              }
-            />
-          </div>
-          <div className="sheet-fill-navigation sheet-conflict-actions">
-            <Button
-              disabled={saving || !draftConflict.result}
-              onClick={() =>
-                void flow.run(() =>
-                  flow.resolveDraftConflict(draftConflict.point_id, 'result'),
-                )
-              }
-            >
-              用{draftConflict.result?.filled_by.name_zh ?? '其他人'}的
-            </Button>
-            <Button
-              disabled={saving}
-              onClick={() =>
-                void flow.run(() =>
-                  flow.resolveDraftConflict(draftConflict.point_id, 'draft'),
-                )
-              }
-            >
-              用我填的
-            </Button>
-          </div>
-        </Notice>
-      )}
+              >
+                用{otherName ?? '其他人'}的
+              </Button>
+              <Button
+                disabled={saving}
+                onClick={() =>
+                  void flow.run(() =>
+                    flow.resolveDraftConflict(draftConflict.point_id, 'draft'),
+                  )
+                }
+              >
+                用我填的
+              </Button>
+            </div>
+          </Notice>
+        )}
       {conflict && (
         <Notice variant="warning" autoReveal={false}>
           {sheet.points
@@ -95,13 +130,13 @@ export function SheetConflict({ flow }: { flow: SheetFlow }) {
             ))}
           <Button
             disabled={saving}
-            onClick={() => void flow.run(flow.reloadConflict)}
+            onClick={() => void flow.run(() => flow.reloadConflict())}
           >
             重新讀取內容，保留我的輸入
           </Button>
         </Notice>
       )}
-      {comparison && (
+      {comparison && !draftConflictPointId && (
         <section className="sheet-latest" aria-label="目前已送出的內容">
           <h2>目前已送出的內容（供核對）</h2>
           {comparison.points
@@ -136,7 +171,7 @@ export function SheetConflict({ flow }: { flow: SheetFlow }) {
             })}
         </section>
       )}
-    </>
+    </div>
   )
 }
 

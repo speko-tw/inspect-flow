@@ -1,3 +1,4 @@
+import { markCameraIntent, readCameraIntent } from './cameraIntent'
 import {
   act,
   fireEvent,
@@ -2719,3 +2720,23 @@ it('#1254 R1 相簿捨棄確認在底部列正上方，拍照仍單選', async (
   fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
   expect(screen.getByRole('button', { name: '上傳 2 張照片' })).toBeEnabled()
 })
+
+it.each(['cancel', 'focus', 'visibilitychange'] as const)(
+  '存活頁面的 %s 會清除相機記號',
+  async (eventName) => {
+    stubApi(defaultServer())
+    renderSection()
+    await screen.findByRole('heading', { name: /已上傳照片/ })
+    markCameraIntent('task-1')
+    expect(readCameraIntent('task-1')).toBe(true)
+    if (eventName === 'cancel') {
+      fireEvent(screen.getByLabelText('使用相機拍照'), new Event('cancel'))
+    } else if (eventName === 'focus') {
+      fireEvent(window, new Event('focus'))
+    } else {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+      fireEvent(document, new Event('visibilitychange'))
+    }
+    expect(readCameraIntent('task-1')).toBe(false)
+  },
+)

@@ -5,6 +5,7 @@ import type {
   DeficiencyCreate,
   DeficiencyOut,
   DraftOut,
+  DraftDelete,
   DraftPut,
   FollowUpCreate,
   FollowUpPhotoForm,
@@ -416,6 +417,16 @@ export const fill = {
   'drafts.delete': (ctx, args) => {
     requireRole(ctx, 'inspector')
     const sheet = findSheet(ctx, pathParam(args, 'id'))
+    requireInProgress(sheet)
+    const pointId = pathParam(args, 'point_id')
+    pointOf(sheet, pointId)
+    const body = args.body as unknown as DraftDelete
+    const current = (ctx.world.drafts.get(sheet.id) ?? []).find(
+      (item) => item.point_id === pointId,
+    )
+    if ((current?.version ?? null) !== body.expected_version) {
+      fail(409, 'result_draft.version_conflict', { current: current ?? null })
+    }
     ctx.world.drafts.set(
       sheet.id,
       (ctx.world.drafts.get(sheet.id) ?? []).filter(

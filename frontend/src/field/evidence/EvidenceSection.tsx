@@ -192,6 +192,17 @@ export default function EvidenceSection({
   const mutationInFlight = useRef(false)
   const [focusPhotos, setFocusPhotos] = useState(0)
   const cameraInput = useRef<HTMLInputElement | null>(null)
+  useEffect(() => {
+    const returned = () => {
+      if (document.visibilityState === 'visible') clearCameraIntent(taskId)
+    }
+    window.addEventListener('focus', returned)
+    document.addEventListener('visibilitychange', returned)
+    return () => {
+      window.removeEventListener('focus', returned)
+      document.removeEventListener('visibilitychange', returned)
+    }
+  }, [taskId])
   const libraryInput = useRef<HTMLInputElement | null>(null)
   const pendingTarget = useRef<CaptureTarget | null>(null)
   const [coverage, setCoverage] = useState<Coverage | null>(null)
@@ -211,6 +222,13 @@ export default function EvidenceSection({
   >(null)
   const photoLoadState =
     loadedPhotoRequestKey === photoRequestKey ? loadState : 'loading'
+  useEffect(() => {
+    // 讀取完成後檔案欄位才掛載；原生 cancel 不在 React input props 裡。
+    const input = cameraInput.current
+    const cancelled = () => clearCameraIntent(taskId)
+    input?.addEventListener('cancel', cancelled)
+    return () => input?.removeEventListener('cancel', cancelled)
+  }, [taskId, photoLoadState])
   // FEV-R04：初次載入與上傳後重讀共用序號，保留最新的覆蓋與照片。
   const photoReadSeq = useRef(0)
   const currentTask = useRef<string | null>(null)

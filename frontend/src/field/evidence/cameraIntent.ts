@@ -1,5 +1,7 @@
 import { isResourceId } from '../../resourceId'
 
+const liveIntents = new Set<string>()
+
 const prefix = 'inspectflow.field.camera-intent:'
 
 function key(sheetId: string) {
@@ -10,6 +12,7 @@ function key(sheetId: string) {
 export function markCameraIntent(sheetId: string): void {
   if (!isResourceId(sheetId)) return
   try {
+    liveIntents.add(sheetId)
     sessionStorage.setItem(key(sheetId), '1')
   } catch {
     // 裝置停用儲存時，相機仍可用，只少了重建後的提示。
@@ -30,8 +33,14 @@ export function readCameraIntent(sheetId: string): boolean {
 export function clearCameraIntent(sheetId: string): void {
   if (!isResourceId(sheetId)) return
   try {
+    liveIntents.delete(sheetId)
     sessionStorage.removeItem(key(sheetId))
   } catch {
     // 相機選擇流程不能被儲存權限中斷。
   }
+}
+
+/** 相同 document 內取消、切頁不算照片遺失；重建後記憶體集合才會清空。 */
+export function cameraWasRebuilt(sheetId: string): boolean {
+  return readCameraIntent(sheetId) && !liveIntents.has(sheetId)
 }
