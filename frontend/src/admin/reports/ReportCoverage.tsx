@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -256,10 +257,11 @@ function CoverageContent({
     }
   }
   const persistRef = useRef(persist)
-  useEffect(() => {
+  // 父表單可在新畫面出現後立即重試；控制柄須在可互動前同步。
+  useLayoutEffect(() => {
     persistRef.current = persist
   })
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!handleRef) return
     handleRef.current = {
       dirty,
