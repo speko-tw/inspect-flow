@@ -1,22 +1,8 @@
 import { useId, type Ref } from 'react'
 
-import { TERMS } from '../../terms'
 import { RequiredMark } from '../../ui/Form'
 import type { Role } from './api'
-
-// ADM-R34：用一句話說明固定角色的累進權限與適用情境。
-const ROLE_AUDIENCES = new Map([
-  ['viewer', '查看專案進度與目前有效資料，適合業主代表。'],
-  ['inspector', '查看資料並執行查核、拍照與填寫結果，適合現場人員。'],
-  [
-    'engineer',
-    `查看資料、執行查核，並${TERMS.open}與派出任務、產生報告，適合內業人員。`,
-  ],
-  [
-    'manager',
-    `查看、查核、${TERMS.open}、派出任務與產生報告，並管理成員及專案，適合專案經理。`,
-  ],
-])
+import { ROLE_AUDIENCES } from './memberRoleText'
 
 /**
  * 固定角色單選（DOM-R19、ADM-R21）：每位成員在專案只有一個角色，四個

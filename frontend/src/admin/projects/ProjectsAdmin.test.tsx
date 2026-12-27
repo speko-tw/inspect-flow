@@ -3329,9 +3329,10 @@ describe('admin project members', () => {
     await screen.findByText('鄧安娜')
 
     // 列內操作依畫面補充標準採文字與圖示；實心紅只留給確認框。
-    expect(screen.getByRole('link', { name: /修改「.*」的角色/ })).toHaveClass(
-      'btn-text',
-    )
+    // 列內操作是有框按鈕，不是只靠底線的文字連結。
+    const editLink = screen.getByRole('link', { name: /修改「.*」的角色/ })
+    expect(editLink).toHaveClass('btn')
+    expect(editLink).not.toHaveClass('btn-text')
     const removeTrigger = screen.getByRole('button', { name: /移出專案/ })
     expect(removeTrigger).toHaveClass('member-remove-action')
     expect(removeTrigger).toHaveAccessibleName(
@@ -3350,9 +3351,11 @@ describe('admin project members', () => {
     expect(calls(fetchMock, 'DELETE', /members/)).toHaveLength(0)
     const confirm = screen.getByRole('group', { name: '移出確認' })
     expectCancelThenDanger(confirm, ['取消', '確認移出'])
-    expect(confirm).toHaveTextContent('嗎？移出後這個人在本專案的角色')
+    // 一段話講完後果：看不到專案、紀錄保留、未完成的單要改派、可以再加入。
+    expect(confirm).toHaveTextContent('他會看不到這個專案')
+    expect(confirm).toHaveTextContent('他做過的紀錄會保留')
     expect(confirm).toHaveTextContent(
-      '名下若有未完成的查驗單，移出後要改派給別人。',
+      '名下未完成的查驗單要改派給別人。之後可以再加入。',
     )
     expect(
       within(confirm).getByRole('button', { name: '確認移出' }),

@@ -7,7 +7,7 @@ import { Notice } from '../../ui/Notice'
 
 import { RequiredMark } from '../../ui/Form'
 
-import RoleCapabilityBadge from './RoleCapabilityBadge'
+import { ROLE_SUMMARY } from './memberRoleText'
 
 import { personLabel, type ProjectMember } from './api'
 
@@ -226,14 +226,6 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                           </span>
                         </label>
                       )}
-                      {!member.is_active && (
-                        <p
-                          className="field-hint"
-                          id={`inactive-member-${member.id}`}
-                        >
-                          此帳號已停用，不能批次修改角色。
-                        </p>
-                      )}
                       <p className="member-card-name">
                         {isAdmin ? (
                           <Link to={memberAccountPath(member)}>
@@ -253,6 +245,14 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                           .filter(Boolean)
                           .join(' · ')}
                       </p>
+                      {!member.is_active && (
+                        <p
+                          className="field-hint"
+                          id={`inactive-member-${member.id}`}
+                        >
+                          此帳號已停用，不能批次修改角色。
+                        </p>
+                      )}
                     </>
                   )}
                 </div>
@@ -273,25 +273,26 @@ export function renderMemberList(model: ProjectDetailPageModel) {
               className: 'member-role-column',
               card: 'tags',
               render: (member) => (
-                <p className="member-card-roles">
+                <div className="member-card-roles">
                   {isDeletedMember(member) ? null : member.role_id === null ? (
                     <span className="member-warning">
                       尚未指派角色，請修改角色
                     </span>
                   ) : (
                     <>
-                      <span>
+                      <span className="member-role-name">
                         {projectMemberRoleLabel(
                           member.role_id,
                           member.role_name,
                         )}
-                      </span>{' '}
-                      {member.role_id === 'viewer' && (
-                        <RoleCapabilityBadge roleKey={member.role_id} />
-                      )}
+                      </span>
+                      {/* 白話說明這個角色能做什麼，不必點進去才知道。 */}
+                      <span className="member-role-summary">
+                        {ROLE_SUMMARY.get(member.role_id)}
+                      </span>
                     </>
                   )}
-                </p>
+                </div>
               ),
             },
             ...(canManage
@@ -305,15 +306,7 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                       isDeletedMember(member) ? null : (
                         <>
                           {canManage && member.user_id !== currentUser.id && (
-                            <div
-                              className="member-card-actions"
-                              style={{
-                                display: 'flex',
-                                justifyContent: 'flex-end',
-                                alignItems: 'center',
-                                gap: 8,
-                              }}
-                            >
+                            <div className="member-card-actions">
                               {!isAdmin &&
                                 member.role_id === 'manager' &&
                                 member.user_id !== currentUser.id && (
@@ -322,13 +315,7 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                                   </p>
                                 )}
                               <Link
-                                className="btn btn-text"
-                                style={{
-                                  minHeight: 44,
-                                  height: 44,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                }}
+                                className="btn"
                                 aria-label={memberEditLabel(member)}
                                 aria-describedby={
                                   member.user_id === currentUser.id
@@ -381,14 +368,7 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                                 修改角色
                               </Link>
                               <button
-                                className="btn btn-text member-remove-action"
-                                style={{
-                                  minHeight: 44,
-                                  height: 44,
-                                  width: 'auto',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                }}
+                                className="btn member-remove-action"
                                 aria-label={memberRemoveLabel(member)}
                                 title={memberRemoveLabel(member)}
                                 disabled={

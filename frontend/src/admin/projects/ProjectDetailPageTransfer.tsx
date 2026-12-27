@@ -61,7 +61,10 @@ export function renderMemberTransfer(model: ProjectDetailPageModel) {
         {transferExpanded ? '收起轉移表單' : '轉移專案經理'}
       </button>
       {transferExpanded && (
-        <div id="manager-transfer-form">
+        <div id="manager-transfer-form" className="member-transfer-fields">
+          <p className="member-transfer-intro">
+            把專案經理的責任交給另一位成員。原經理可以改任其他角色，或退出專案。
+          </p>
           <label>
             目前的專案經理
             <select
@@ -142,7 +145,7 @@ export function renderMemberTransfer(model: ProjectDetailPageModel) {
           {!confirmTransfer ? (
             <>
               <button
-                className="btn-danger-outline"
+                className="btn"
                 aria-describedby="transfer-disabled-reason"
                 disabled={!!transferDisabledReason}
                 type="button"
@@ -188,7 +191,9 @@ export function renderMemberTransfer(model: ProjectDetailPageModel) {
                     reason: transferReason.trim() || undefined,
                   })
                   setTransferError('')
-                  setNotice('已轉移專案經理。')
+                  setNotice(
+                    `已把專案經理交給「${personLabel(transferTargetMember)}」。`,
+                  )
                   setTransferTarget('')
                   setTransferReason('')
                   setConfirmTransfer(false)

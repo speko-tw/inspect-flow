@@ -24,17 +24,21 @@
   position: relative;
 }
 
+/* 勾選框本身只有 18px，點按區撐到 44×44（戴手套也點得準）。 */
 .project-members-page .member-batch-select {
   float: left;
-  margin-inline-end: var(--space-2);
+  margin-inline-end: var(--space-1);
 }
 
-.project-members-page .member-card-roles {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0;
+/* 手機版名冊不顯示批次勾選（ProjectMembers.css 隱藏），所以只在桌面撐大。 */
+@media (min-width: 40.0625rem) {
+  .project-members-page .member-batch-select {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+  }
 }
 
 .project-members-page .member-card-actions {
@@ -177,7 +181,7 @@
 }
 
 .project-members-page #project-heading {
-  font-size: 1.25rem;
+  font-size: var(--font-size-h2);
 }
 
 .project-members-page .member-page-title {
@@ -207,7 +211,16 @@
 .project-members-page .member-card-actions .member-remove-action {
   width: auto;
   min-width: 88px;
-  color: var(--danger);
+}
+
+/* 角色名稱下面一行白話說明：用正常文字色，不當成次要小字。 */
+.project-members-page .member-card-roles {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+.project-members-page .member-role-name {
+  font-weight: 600;
 }
 
 @media (max-width: 40rem) {

@@ -680,7 +680,7 @@ describe('成員治理（#1081）', () => {
       )
       expect(await screen.findByText('林鮑伯')).toBeVisible()
       const bobRow = screen.getByText('林鮑伯').closest('tr')!
-      expect(within(bobRow).getByText('只能查看')).toHaveClass('badge')
+      expect(within(bobRow).getByText('只能查看，不能修改。')).toBeVisible()
       expect(document.body).not.toHaveTextContent(
         'roster-private@example.test',
       )
@@ -688,9 +688,9 @@ describe('成員治理（#1081）', () => {
       const manages = ['manager', 'admin'].includes(identity)
       const ownRow = screen.getByText('鄧安娜').closest('tr')!
       if (identity === 'viewer' || identity === 'admin') {
-        expect(within(ownRow).getByText('只能查看')).toHaveClass('badge')
+        expect(within(ownRow).getByText('只能查看，不能修改。')).toBeVisible()
       } else {
-        expect(within(ownRow).queryByText('只能查看')).toBeNull()
+        expect(within(ownRow).queryByText('只能查看，不能修改。')).toBeNull()
         expect(within(ownRow).queryByText('可執行查核')).toBeNull()
       }
       expect(!!screen.queryByRole('link', { name: '加入成員' })).toBe(manages)
@@ -830,7 +830,7 @@ describe('成員治理（#1081）', () => {
     expect(await screen.findByRole('alert')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '確認轉移' }))
     await waitFor(() => expect(calls).toHaveLength(2))
-    expect(await screen.findByText('已轉移專案經理。')).toBeVisible()
+    expect(await screen.findByText(/已把專案經理交給「.*」/)).toBeVisible()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(
       requests.filter((path) => path.endsWith('/members')).length,
@@ -1043,7 +1043,7 @@ it.each([
   expect(await within(section).findByRole('alert')).toHaveTextContent(message)
   expect(source).toHaveValue('user-1')
   expect(target).toHaveValue('user-2')
-  expect(screen.queryByText('已轉移專案經理。')).toBeNull()
+  expect(screen.queryByText(/已把專案經理交給/)).toBeNull()
 })
 
 describe('成員頁用詞與名冊（SHT-AC88、SHT-AC90）', () => {
