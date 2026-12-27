@@ -69,6 +69,25 @@
   margin-block: var(--space-3);
 }
 
+.deficiency-photo-large {
+  margin: var(--space-3) 0 0;
+}
+
+.deficiency-photo-large img {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-muted);
+}
+
+.deficiency-photo-large figcaption {
+  margin-block-start: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
 .deficiency-photos > * {
   min-width: 0;
 }

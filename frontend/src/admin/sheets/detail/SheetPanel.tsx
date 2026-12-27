@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { Badge, BadgeRow, Button, EmptyState } from '../../../components'
-import { deficienciesApi, sheetsApi } from '../../../sheets'
-import type { DeficiencyOut, SheetDetail, SheetEvent } from '../../../sheets'
+import { Button, EmptyState } from '../../../components'
+import { sheetsApi } from '../../../sheets'
+import type { SheetDetail, SheetEvent } from '../../../sheets'
+import { OfficeDeficiencies } from './OfficeDeficiencies'
+import type { ProjectLifecycleState } from '../../../projects/lifecycle'
 import SheetItems from './SheetItems'
 import { formatSheetDate } from './sheetDate'
 import { readError } from '../resources'
@@ -36,15 +38,22 @@ function summaryValue(value: string): string {
 export default function SheetPanel({
   sheet,
   tab,
+  lifecycle = 'ACTIVE',
+  userId = '',
+  revealFirstOpen,
+  onChanged,
 }: {
   sheet: SheetDetail
   tab: string
+  lifecycle?: ProjectLifecycleState
+  userId?: string
+  /** 從頁首「處理缺失」進來：缺失分頁要捲到第一筆還沒改善的。 */
+  revealFirstOpen?: boolean
+  /** 缺失登記後，單頁的狀態與張數跟著更新。 */
+  onChanged?: () => void
 }) {
   const [events, setEvents] = useState<SheetEvent[] | null>(null)
   const [cursor, setCursor] = useState<string | null>(null)
-  const [deficiencies, setDeficiencies] = useState<DeficiencyOut[] | null>(
-    null,
-  )
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   // 載入更多紀錄的請求序號：重新載入或換分頁後，舊回應的成功與失敗都不採用。
@@ -63,15 +72,6 @@ export default function SheetPanel({
             setEvents(page.items)
             setCursor(page.next_cursor)
           }
-        })
-        .catch((e: unknown) => {
-          if (active) setError(readError(e, '紀錄'))
-        })
-    if (tab === 'deficiencies')
-      void deficienciesApi
-        .list(sheet.id)
-        .then((page) => {
-          if (active) setDeficiencies(page.items)
         })
         .catch((e: unknown) => {
           if (active) setError(readError(e, '紀錄'))
@@ -163,64 +163,22 @@ export default function SheetPanel({
       </>
     )
   }
-  // T34 共用處置分頁合併後，在此接入並沿用單張查驗單的權限。
+  // 內業與現場共用同一個處置分頁（規格：缺失與處置分頁、「登記處置」對話框）。
   if (tab === 'deficiencies')
-    return deficiencies ? (
-      <>
-        <h2>缺失與處置</h2>
-        {!deficiencies.length && (
-          <p>
-            {sheet.status === 'COMPLETED'
-              ? '沒有缺失。'
-              : '完成查驗後，不符合的項目會在這裡登記處置。'}
-          </p>
-        )}
-        {deficiencies
-          .toSorted(
-            (a, b) =>
-              Number(a.state === 'IMPROVED') -
-                Number(b.state === 'IMPROVED') ||
-              (sheet.points.find((p) => p.point_id === a.point_id)?.sequence ??
-                0) -
-                (sheet.points.find((p) => p.point_id === b.point_id)
-                  ?.sequence ?? 0) ||
-              a.seq - b.seq,
-          )
-          .map((d) => (
-            <section className="sheet-point" key={d.id}>
-              <h3>
-                {sheet.points.find((p) => p.point_id === d.point_id)?.title}
-                （第 {d.seq} 處）
-              </h3>
-              <BadgeRow>
-                <Badge>
-                  {d.severity === 'SEVERE'
-                    ? '嚴重'
-                    : d.severity === 'MINOR'
-                      ? '輕微'
-                      : '一般'}
-                </Badge>
-                <Badge>
-                  {d.state === 'OPEN'
-                    ? '待處理'
-                    : d.state === 'IMPROVING'
-                      ? '改善中'
-                      : '已改善'}
-                </Badge>
-              </BadgeRow>
-              {d.place_note && <p>{d.place_note}</p>}
-              <p>{d.description}</p>
-              {d.follow_ups.map((f) => (
-                <p key={f.id}>
-                  {formatSheetDate(f.created_at)} {f.note}（{f.photos.length}{' '}
-                  張改善照片）
-                </p>
-              ))}
-            </section>
-          ))}
-      </>
-    ) : (
-      <EmptyState kind="loading" subject="缺失" />
+    return (
+      <OfficeDeficiencies
+        sheet={{
+          id: sheet.id,
+          name: sheet.name,
+          inspection_type: sheet.inspection_type,
+          status: sheet.status,
+          project_lifecycle_state: lifecycle,
+          points: sheet.points,
+        }}
+        userId={userId}
+        revealFirstOpen={revealFirstOpen}
+        onChanged={onChanged}
+      />
     )
   return <SheetItems points={sheet.points} />
 }
