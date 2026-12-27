@@ -131,7 +131,13 @@ export function readDraft(key: string): FollowUpDraft {
   // 重新整理後記憶體是空的：找回送出過的請求，一律當成「結果不明」。
   const stored = loadAttempt(storageKey(key), isStoredDraft)
   if (!stored) return EMPTY
-  const restored = { ...stored, pending: false, error: RELOAD_ERROR }
+  const restored = {
+    ...stored.value,
+    pending: false,
+    error: stored.expired
+      ? `這是超過一天前送出的請求。${RELOAD_ERROR}`
+      : RELOAD_ERROR,
+  }
   drafts.set(key, restored)
   return restored
 }

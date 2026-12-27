@@ -153,22 +153,29 @@ describe('新增另一處缺失：重新整理後仍以原鍵確認', () => {
     ).toBe(false)
   })
 
-  it('超過保留期限的鍵不再沿用', async () => {
+  it('超過保留期限：不默默丟掉，仍先用原鍵確認一次，確認後才清除', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const { user, open, sheet, view } = await openAddPlace()
-    vi.spyOn(deficienciesApi, 'create').mockRejectedValueOnce(
-      new SheetsTimeoutError('POST'),
-    )
-    const dialog = await open()
+    const create = vi
+      .spyOn(deficienciesApi, 'create')
+      .mockRejectedValueOnce(new SheetsTimeoutError('POST'))
+    let dialog = await open()
     await fill(user, dialog)
     await user.click(within(dialog).getByRole('button', { name: '確認新增' }))
     await screen.findByText(/還不確定有沒有登記到/)
+    const firstKey = create.mock.calls[0]![3]
     vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000)
     const next = reload(view, sheet)
     await screen.findAllByRole('button', { name: '處理缺失' })
     await user.click(screen.getByRole('button', { name: '新增另一處缺失' }))
-    await screen.findByRole('dialog')
-    expect(screen.queryByText(/還不確定有沒有登記到/)).toBeNull()
+    dialog = await screen.findByRole('dialog')
+    expect(screen.getByText(/超過一天前送出/)).toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: '確認新增' }))
+    await screen.findByText(/已新增另一處缺失/)
+    expect(create.mock.calls[1]![3]).toBe(firstKey)
+    expect(
+      Object.keys(sessionStorage).filter((key) => key.includes('add-place')),
+    ).toEqual([])
     next.unmount()
     vi.useRealTimers()
   })

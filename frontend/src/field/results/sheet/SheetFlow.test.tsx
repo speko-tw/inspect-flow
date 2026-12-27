@@ -386,6 +386,30 @@ describe('T32 現場逐項流程', () => {
       expect(screen.queryByText(/無法儲存/)).toBeNull()
     },
   )
+  it('回應缺欄位要重讀時，送出 10、等待中改成 20：保留 20、停在這一項、顯示還沒存', async () => {
+    const gate = deferred()
+    const put = vi.spyOn(resultsApi, 'put').mockImplementation(async () => {
+      await gate.promise
+      return { data: { point_id: 'point-1' } as never, created: true }
+    })
+    mount()
+    const input = await screen.findByRole('textbox', { name: /長度/ })
+    fireEvent.change(input, { target: { value: '10' } })
+    fireEvent.click(screen.getByRole('radio', { name: '符合' }))
+    fireEvent.click(screen.getByRole('button', { name: '下一項' }))
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+    fireEvent.change(input, { target: { value: '20' } })
+    await act(async () => {
+      gate.resolve()
+      await gate.promise
+    })
+    expect(await screen.findByText('這一項還沒存')).toBeVisible()
+    expect(input).toHaveValue('20')
+    expect(
+      screen.getByRole('heading', { name: '示範長度' }),
+    ).toBeInTheDocument()
+    expect(put).toHaveBeenCalledTimes(1)
+  })
   it('SHT-AC71：有照片未傳完時不顯示已暫存，傳完才更新', async () => {
     state.counts.uploading = 2
     const router = mount('/sheets')
