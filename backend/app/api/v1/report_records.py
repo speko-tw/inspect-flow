@@ -39,6 +39,11 @@ from app.services.report_changes import (
     failure_reason,
     replacement_text,
 )
+from app.services.report_company_roles import (
+    replace_roles,
+    role_form_values,
+    validate_roles,
+)
 from app.services.report_delivery import review_metadata, series_working_states
 from app.services.report_issuance import require_report_write_project
 from app.services.report_numbering import has_control_text
@@ -94,6 +99,16 @@ class DraftReportBody(BaseModel):
         default=None, min_length=1, max_length=200
     )
 
+    optional_pages: list[StrictStr] | None = None
+
+    @field_validator("optional_pages", mode="before")
+    @classmethod
+    def _optional_pages(cls, value):
+        """明確 null 不是省略；服務與 API 共用選配頁白名單。"""
+        from app.services.report_optional_pages import validate_optional_pages
+
+        return validate_optional_pages(value)
+
     @model_validator(mode="after")
     def _one_source_mode(self):
         """整張查驗單與逐項勾選不可同時提供（RPT-R41）。"""
@@ -102,8 +117,17 @@ class DraftReportBody(BaseModel):
         return self
 
 
+class CompanyRoleBody(BaseModel):
+    """RPT-R44：公司角色的單份報告選擇與可清空欄位。"""
+
+    model_config = ConfigDict(extra="forbid")
+    role_key: StrictStr
+    company_id: UUID | None = None
+    field_overrides: dict[str, StrictStr | None] = Field(default_factory=dict)
+
+
 class ReportFormBody(BaseModel):
-    """RPT-R02：只接受報告名稱與允許的純文字覆寫。"""
+    """RPT-R02：只接受報告表單、公司角色與選配頁；查核來源唯讀。"""
 
     model_config = ConfigDict(extra="forbid")
     name: StrictStr | None = Field(default=None, max_length=200)
@@ -111,6 +135,19 @@ class ReportFormBody(BaseModel):
     expected_form_revision: int = Field(ge=1, strict=True)
     # 使用者看過新預設名稱並選「保留目前填寫」：記住，不再重問。
     keep_default_name: bool = False
+    company_roles: list[CompanyRoleBody] | None = Field(
+        default=None, max_length=2
+    )
+
+    optional_pages: list[StrictStr] | None = None
+
+    @field_validator("optional_pages", mode="before")
+    @classmethod
+    def _optional_pages(cls, value):
+        """整包取代且拒絕重複／未知值，錯誤指向 optional_pages。"""
+        from app.services.report_optional_pages import validate_optional_pages
+
+        return validate_optional_pages(value)
 
     @field_validator("name")
     @classmethod
@@ -203,6 +240,7 @@ class ReportDetailResponse(ReportSummary):
 
     name: str | None
     default_name: str
+    company_roles: list[dict] = []
     # 範圍改變後的新預設名稱；使用者選過「保留」或已套用就為 None。
     name_proposal: str | None
     text_fields: dict[str, str]
@@ -238,6 +276,7 @@ class ReportDetailResponse(ReportSummary):
     template_name: str | None = None
     template_version: int | None = None
     template_is_builtin: bool = False
+    optional_pages_hint: str | None = None
 
 
 class ReportFormResponse(BaseModel):
@@ -545,6 +584,7 @@ def _summary(
         "status": _status(report),
         "document_number": report.series.document_number,
         "revision": report.revision,
+        "optional_pages": report.optional_pages or [],
         "name": report.name_override,
         "revision_label": report.revision_label,
         "preview_stale": report.preview_stale,
@@ -882,6 +922,7 @@ def get_project_report(
         # 鍵必須是可編輯欄位目錄的路徑（EDITABLE_TEXT_KEYS），畫面才能把
         # 預設值原樣放進 text_fields 送回；否則會被 422 擋下。
         "defaults": defaults,
+        "company_roles": role_form_values(db, report.id),
         "default_name": default_name,
         "name_proposal": _name_proposal(report, default_name),
         "coverage": [
@@ -1060,6 +1101,7 @@ def create_project_report(
             numbering=numbering,
             actor_id=user.id,
             document_number=body.document_number,
+            optional_pages=body.optional_pages,
         )
         if selected_rows is not None:
             save_report_selections(db, report.id, user.id, selected_rows)
@@ -1150,7 +1192,7 @@ def update_project_report_form(
     db: Session = _DB,
     user: User = _USER,
 ) -> dict:
-    """修改本報告文字欄，並以 audit-log 單一入口留存差異。"""
+    """修改本份報告表單，並以 audit-log 單一入口留存差異。"""
     _authorize(db, project_id, user)
     report = _lock_record(db, project_id, report_id)
     _lock_project(db, project_id)
@@ -1179,14 +1221,55 @@ def update_project_report_form(
                 }
             ]
         raise
+    before_roles = [
+        {
+            key: row[key]
+            for key in ("role_key", "company_id", "field_overrides")
+        }
+        for row in role_form_values(db, report.id)
+    ]
+    roles = (
+        validate_roles(
+            db,
+            report,
+            user,
+            [row.model_dump() for row in body.company_roles],
+        )
+        if body.company_roles is not None
+        else None
+    )
+    after_roles = (
+        [
+            {
+                **row,
+                "company_id": str(row["company_id"])
+                if row["company_id"]
+                else None,
+            }
+            for row in roles
+        ]
+        if roles is not None
+        else before_roles
+    )
     before = {
+        "optional_pages": list(report.optional_pages or []),
         "name": report.name_override,
         "text_fields": report.text_overrides_json or {},
+        "company_roles": before_roles,
     }
     name = (
         body.name if "name" in body.model_fields_set else report.name_override
     )
-    after = {"name": name, "text_fields": text}
+    after = {
+        "name": name,
+        "text_fields": text,
+        "company_roles": after_roles,
+        "optional_pages": (
+            body.optional_pages
+            if body.optional_pages is not None
+            else before["optional_pages"]
+        ),
+    }
     editable = report.status in {"DRAFT", "PENDING_ISSUE"}
     # 選「保留」或自己改了名稱，都算使用者已對目前的預設名稱做過決定。
     if editable and (body.keep_default_name or name != before["name"]):
@@ -1203,12 +1286,28 @@ def update_project_report_form(
         name_override=name,
         text_overrides=text,
     )
+    report.optional_pages = list(after["optional_pages"])
+    if roles is not None:
+        replace_roles(db, report, user, roles)
+    # ALG-R09：新增的表單欄只記實際差異；不能把未變更欄也塞入事件。
+    audit_keys = {"name", "text_fields"} | {
+        key for key in before if before[key] != after[key]
+    }
+    audit_before = {key: before[key] for key in audit_keys}
+    audit_after = {key: after[key] for key in audit_keys}
+    if "company_roles" in audit_keys:
+        audit_before["company_roles"] = {
+            row["role_key"]: row for row in before_roles
+        }
+        audit_after["company_roles"] = {
+            row["role_key"]: row for row in after_roles
+        }
     record_audit_event(
         db,
         "report.form_updated",
         entity_id=report.id,
-        before=before,
-        after=after,
+        before=audit_before,
+        after=audit_after,
         project_id=project_id,
     )
     db.commit()

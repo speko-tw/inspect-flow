@@ -926,7 +926,7 @@ def test_portrait_photo_is_fitted_without_distortion(world):
     assert (50, 500) in {image.size for image in images}
 
 
-def test_large_photo_is_throttled_to_1600px_without_changing_source(world):
+def test_large_photo_uses_200dpi_box_without_changing_source(world):
     model, images = world
     photo = model["inspection_items"][0]["photos"][0]
     source = BytesIO()
@@ -946,9 +946,9 @@ def test_large_photo_is_throttled_to_1600px_without_changing_source(world):
         ]
 
     assert all(max(image.size) <= 1600 for image in embedded)
-    large = next(image for image in embedded if image.size == (1600, 1000))
-    assert max(large.size) == 1600
-    assert large.width / large.height == pytest.approx(1.6)
+    large = next(image for image in embedded if image.size == (646, 404))
+    assert max(large.size) == 646
+    assert large.width / large.height == pytest.approx(1.6, abs=0.002)
     assert sha256(images[digest]).hexdigest() == digest
     assert images[digest] == before == raw
 
@@ -1557,6 +1557,11 @@ def test_deficiency_rows_use_parsed_spaced_fields(
     world, field, split_runs, wrapped
 ):
     model, images = world
+    # PRINTFIX：舊測試鎖住 result.comment；改驗真正缺失，保留 split/wrapper。
+    model["inspection_items"][0]["points"][1]["defects"] = [
+        {"place_note": "DEMO 東側", "description": "DEMO 缺失一"},
+        {"place_note": "DEMO 西側", "description": "DEMO 缺失二"},
+    ]
     document = Document()
     document.add_paragraph("{{工程名稱}} {{文件編號}}")
     paragraph = document.add_table(rows=1, cols=1).cell(0, 0).paragraphs[0]
@@ -1588,8 +1593,16 @@ def test_deficiency_rows_use_parsed_spaced_fields(
     )
     rows = output.tables[0].rows
     assert len(rows) == 1
-    text = "".join(n.text or "" for n in rows[0]._tr.iter(qn("w:t")))
-    assert text == ("2" if field == "缺失項次" else "待整理")
+    text = "".join(
+        (node.text or "") if node.tag == qn("w:t") else "\n"
+        for node in rows[0]._tr.iter()
+        if node.tag in {qn("w:t"), qn("w:br")}
+    )
+    assert text == (
+        "2"
+        if field == "缺失項次"
+        else "DEMO 東側、DEMO 缺失一\nDEMO 西側、DEMO 缺失二"
+    )
 
 
 @pytest.mark.parametrize("wrapper_tag", ["w:sdt", "w:customXml"])
@@ -1706,7 +1719,7 @@ def test_large_opaque_photo_is_embedded_as_jpeg(world):
     large = [
         blob
         for blob in _embedded_blobs(rendered)
-        if Image.open(BytesIO(blob)).size == (1600, 1000)
+        if Image.open(BytesIO(blob)).size == (646, 404)
     ]
     assert len(large) == 1
     assert large[0].startswith(b"\xff\xd8\xff")
@@ -1730,7 +1743,7 @@ def test_large_photo_with_alpha_stays_png(world):
     large = [
         blob
         for blob in _embedded_blobs(rendered)
-        if Image.open(BytesIO(blob)).size == (1600, 1000)
+        if Image.open(BytesIO(blob)).size == (646, 404)
     ]
     assert len(large) == 1
     with Image.open(BytesIO(large[0])) as embedded:
@@ -1752,7 +1765,7 @@ def test_large_palette_photo_with_transparency_stays_png(world):
     large = [
         blob
         for blob in _embedded_blobs(rendered)
-        if Image.open(BytesIO(blob)).size == (1600, 1000)
+        if Image.open(BytesIO(blob)).size == (646, 404)
     ]
     assert len(large) == 1
     with Image.open(BytesIO(large[0])) as embedded:

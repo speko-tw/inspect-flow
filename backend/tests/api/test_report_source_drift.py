@@ -102,6 +102,7 @@ def env(db_session, monkeypatch, tmp_path):
         storage,
         name="DRIFT builtin",
         content=_BUILTIN,
+        is_builtin=True,
         actor_id=user.id,
     )
     activate_template_version(
@@ -448,8 +449,8 @@ def test_shared_photo_only_labels_selected_point(env):
     assert response.status_code == 200, response.text
     facts = _preview_facts(env)
     assert facts["images"] == 2
-    assert "項次：\n1" in facts["text"]
-    assert "項次：\n2" not in facts["text"]
+    assert "涵蓋項次：1" in facts["text"]
+    assert "涵蓋項次：2" not in facts["text"]
     assert "照片 1" in facts["text"]
     assert "照片 2" in facts["text"]
     assert "不收錄的第二項次" not in facts["text"]
@@ -974,10 +975,11 @@ def _real_errors(env) -> dict[str, dict]:
             },
         )
     )
+    # 只觸發編號衝突：新報告使用當下預設樣板，不帶舊草稿鎖定的版本。
     other = client.post(
         f"/api/v1/projects/{env['world']['project'].id}/reports",
         json={
-            "template_version_id": str(env["report"].template_version_id),
+            "task_ids": [str(env["world"]["task"].id)],
             "document_number": "DEMO-DUP-001",
         },
     )

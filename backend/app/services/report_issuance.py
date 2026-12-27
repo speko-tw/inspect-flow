@@ -239,7 +239,8 @@ def _prepare_photos(db, storage, project_id, view_model, generated):
         metadata[blob.sha256] = (blob.id, str(blob.storage_key))
     db.commit()
     prepared = {}
-    for digest, content in sorted(photo_bytes.items()):
+    for digest in sorted(photo_bytes):
+        content = photo_bytes[digest]
         previous = metadata.get(digest)
         if previous is not None:
             try:
@@ -429,14 +430,24 @@ def _issue_in_slot(
             raise
         with storage.open(UUID(template_key)) as source:
             template_docx = source.read()
+        from app.services.report_company_roles import (
+            logo_sources,
+            read_company_logos,
+        )
+
+        logos = logo_sources(db, view_model)
         photo_bytes, prepared = _prepare_photos(
             db, storage, project_id, view_model, generated
         )
+        photo_bytes.update(read_company_logos(storage, logos))
         docx = render_report_docx(
             view_model,
             photo_bytes=photo_bytes,
             template_docx=template_docx,
-            builtin_template=is_builtin_mvp_template(template_docx),
+            builtin_template=(
+                bool(view_model.get("template_version", {}).get("is_builtin"))
+                and is_builtin_mvp_template(template_docx)
+            ),
             preview=False,
         )
         Document(BytesIO(docx))

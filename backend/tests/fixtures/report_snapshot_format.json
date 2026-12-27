@@ -1,7 +1,7 @@
 {
-  "format_version": 1,
+  "format_version": 2,
   "snapshot": {
-    "format_version": 1,
+    "format_version": 2,
     "project": {
       "id": "project",
       "project_code": "RPT900",
@@ -9,14 +9,55 @@
       "client_name": "合成業主",
       "site_location": "合成地點"
     },
-    "company_roles": [],
+    "company_roles": [
+      {
+        "role_key": "contractor",
+        "company_id": "contractor_company",
+        "name": "DEMO contractor 列印名稱",
+        "english_name": "DEMO Company",
+        "tax_id": "00000000",
+        "address": "DEMO 地址",
+        "phone": "DEMO 報告電話",
+        "fax": null,
+        "email": null,
+        "website": null,
+        "logo_sha256": null
+      },
+      {
+        "role_key": "supervisor",
+        "company_id": "supervisor_company",
+        "name": "DEMO supervisor 列印名稱",
+        "english_name": "DEMO Company",
+        "tax_id": "00000000",
+        "address": "DEMO 地址",
+        "phone": "DEMO 報告電話",
+        "fax": null,
+        "email": null,
+        "website": null,
+        "logo_sha256": null
+      }
+    ],
     "inspection_items": [
       {
         "id": "task_item",
         "task_id": "task",
         "task_name": "合成任務",
-        "plan_id": null,
-        "plan_name": null,
+        "sheet": {
+          "name": "合成任務",
+          "checklist_name": "合成查核項目",
+          "inspection_type": "TEST",
+          "phase": null,
+          "inspection_date": null,
+          "location": {
+            "text": null,
+            "zone_name": "合成分區",
+            "floor": null
+          },
+          "test": {
+            "medium": null,
+            "test_pressure": null
+          }
+        },
         "zone_id": "zone",
         "zone_name": "合成分區",
         "location_text": null,
@@ -38,15 +79,18 @@
                 "id": "measurement.field",
                 "name": "合成量測值",
                 "field_type": "number",
-                "unit": "mm"
+                "unit": "mm",
+                "value_format": "PLAIN",
+                "time_role": null
               }
             ],
             "result": {
               "id": "result",
-              "outcome": "PASS",
-              "severity": null,
-              "comment": null,
+              "outcome": "FAIL",
+              "severity": "MINOR",
+              "comment": "DEMO 初查不符合",
               "na_reason": null,
+              "na_kind": null,
               "measurements": [
                 {
                   "id": "measurement",
@@ -56,7 +100,25 @@
                   "selected": true
                 }
               ]
-            }
+            },
+            "defects": [
+              {
+                "id": "defect",
+                "seq": 1,
+                "place_note": "DEMO 東側",
+                "description": "DEMO 缺失",
+                "severity": "MINOR",
+                "latest_follow_up": {
+                  "id": "follow_up",
+                  "state": "IMPROVED",
+                  "method": "REPAIR",
+                  "note": "DEMO 改善說明",
+                  "created_at": "2026-11-30T00:00:00+00:00",
+                  "created_by_name": "DEMO 登記人",
+                  "photo_count": 1
+                }
+              }
+            ]
           }
         ],
         "photos": [
@@ -103,10 +165,10 @@
       "id": "report",
       "document_number": "RPT-000001",
       "revision": 1,
-      "revision_label": "A",
       "letter": "A",
       "letter_index": 1,
       "send_no": 1,
+      "optional_pages": [],
       "date": "2026-11-30",
       "form_revision": 2,
       "name": null,
@@ -132,7 +194,22 @@
         "item": "task_item",
         "task_status": "COMPLETED",
         "task_name": "合成任務",
-        "plan_name": null,
+        "sheet": {
+          "name": "合成任務",
+          "checklist_name": "合成查核項目",
+          "inspection_type": "TEST",
+          "phase": null,
+          "inspection_date": null,
+          "location": {
+            "text": null,
+            "zone_name": "合成分區",
+            "floor": null
+          },
+          "test": {
+            "medium": null,
+            "test_pressure": null
+          }
+        },
         "task_location_text": null,
         "zone_name": "合成分區",
         "zone_floor": null,
@@ -153,15 +230,18 @@
                 "id": "measurement.field",
                 "name": "合成量測值",
                 "field_type": "number",
-                "unit": "mm"
+                "unit": "mm",
+                "value_format": "PLAIN",
+                "time_role": null
               }
             ],
             "result": {
               "id": "result",
-              "outcome": "PASS",
-              "severity": null,
-              "comment": null,
+              "outcome": "FAIL",
+              "severity": "MINOR",
+              "comment": "DEMO 初查不符合",
               "na_reason": null,
+              "na_kind": null,
               "measurements": [
                 {
                   "id": "measurement",
@@ -172,7 +252,25 @@
                 }
               ],
               "selected": true
-            }
+            },
+            "defects": [
+              {
+                "id": "defect",
+                "seq": 1,
+                "place_note": "DEMO 東側",
+                "description": "DEMO 缺失",
+                "severity": "MINOR",
+                "latest_follow_up": {
+                  "id": "follow_up",
+                  "state": "IMPROVED",
+                  "method": "REPAIR",
+                  "note": "DEMO 改善說明",
+                  "created_at": "2026-11-30T00:00:00+00:00",
+                  "created_by_name": "DEMO 登記人",
+                  "photo_count": 1
+                }
+              }
+            ]
           }
         ],
         "photos": [
@@ -242,6 +340,36 @@
     "numbering": {
       "letter_index": 1,
       "send_no": 1
-    }
+    },
+    "company_roles": [
+      {
+        "role_key": "contractor",
+        "company_id": "contractor_company",
+        "name": "DEMO contractor 列印名稱",
+        "english_name": "DEMO Company",
+        "tax_id": "00000000",
+        "address": "DEMO 地址",
+        "phone": "DEMO 報告電話",
+        "fax": null,
+        "email": null,
+        "website": null,
+        "logo_sha256": null,
+        "project_company_id": "contractor_company"
+      },
+      {
+        "role_key": "supervisor",
+        "company_id": "supervisor_company",
+        "name": "DEMO supervisor 列印名稱",
+        "english_name": "DEMO Company",
+        "tax_id": "00000000",
+        "address": "DEMO 地址",
+        "phone": "DEMO 報告電話",
+        "fax": null,
+        "email": null,
+        "website": null,
+        "logo_sha256": null,
+        "project_company_id": "supervisor_company"
+      }
+    ]
   }
 }

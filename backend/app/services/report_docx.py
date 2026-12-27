@@ -16,6 +16,7 @@ from typing import Any, cast
 from docx import Document
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.image.image import Image as DocxImage
 from docx.opc.oxml import serialize_part_xml
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -167,6 +168,7 @@ from app.services.report_layout import (
     set_table_borders,
     set_table_widths,
 )
+from app.services.report_ooxml import append_ordered, normalize_properties
 from app.services.report_templates import (
     FIELD_CATALOG,
     ITEM_FIELDS,
@@ -351,21 +353,21 @@ def _use_single_frame_with_inner_grid(table):
     borders = properties.find(qn("w:tblBorders"))
     if borders is None:
         borders = OxmlElement("w:tblBorders")
-        properties.append(borders)
+        append_ordered(properties, borders)
     else:
         for child in list(borders):
             borders.remove(child)
     for edge in ("top", "left", "bottom", "right"):
         border = OxmlElement(f"w:{edge}")
         border.set(qn("w:val"), "nil")
-        borders.append(border)
+        append_ordered(borders, border)
     for edge in ("insideH", "insideV"):
         border = OxmlElement(f"w:{edge}")
         border.set(qn("w:val"), "single")
         border.set(qn("w:sz"), "4")
         border.set(qn("w:space"), "0")
         border.set(qn("w:color"), "auto")
-        borders.append(border)
+        append_ordered(borders, border)
 
 
 def _parts(document):
@@ -389,7 +391,6 @@ def _parts(document):
 def _check_photos(context: RenderContext, photos: Mapping[str, bytes]) -> None:
     """B2：所有收錄照片先驗證雜湊與可解碼性，再開始任何渲染。"""
     invalid = []
-    probe = Document().add_paragraph()
     for entry in photo_contexts(context):
         photo = entry.photo or {}
         digest = photo.get("office_sha256")
@@ -400,8 +401,11 @@ def _check_photos(context: RenderContext, photos: Mapping[str, bytes]) -> None:
             with Image.open(BytesIO(raw)) as image:
                 if image.width * image.height > 40_000_000:
                     raise ValueError("photo too large")
+                # JPEG 原生降採樣仍解碼整份串流，省去全尺寸像素展開。
+                image.draft("RGB", (552, 394))
                 image.load()
-            probe.add_run().add_picture(BytesIO(raw))
+            # 使用與 add_picture 相同的解析器，不建立保留原圖的文件。
+            DocxImage.from_blob(raw)
         except Exception:
             invalid.append(str(photo.get("id", "")))
     if invalid:
@@ -413,13 +417,18 @@ def _check_photos(context: RenderContext, photos: Mapping[str, bytes]) -> None:
 _JPEG_QUALITY = 88
 
 
-def _docx_thumbnail(raw: bytes) -> bytes:
+def _docx_thumbnail(
+    raw: bytes, box_cm: tuple[float, float] = (8.2, 6.4)
+) -> bytes:
     """只縮小 DOCX 內嵌圖；原快照位元組與 SHA-256 保持不變。"""
+    bounds = (ceil(box_cm[0] / 2.54 * 200), ceil(box_cm[1] / 2.54 * 200))
     with Image.open(BytesIO(raw)) as source:
-        if max(source.size) <= 1600:
+        if all(a <= b for a, b in zip(source.size, bounds, strict=True)):
             return raw
+        # JPEG 可先在解碼階段降採樣，避免高像素原圖完整展開。
+        source.draft("RGB", bounds)
+        source.thumbnail(bounds, Image.Resampling.LANCZOS)
         image = source.copy()
-    image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
     output = BytesIO()
     # 現場照片幾乎都是相片：PNG 會讓大圖膨脹數倍，DOCX／PDF 隨之變大、
     # 轉換變慢。只有帶透明度時才需要無損 PNG，其餘改 JPEG。
@@ -466,7 +475,16 @@ def _render_table(table, context, fields, photos, preview):
         # 複查只投影本報告已收錄的不符合項次，不能重新讀取來源補入。
         names = {m.group(1).strip() for m in FIELD_RE.finditer(text)}
         if names & {"缺失項次", "缺失說明"}:
-            contexts = [c for c in contexts if c.point and failed(c.point)]
+            contexts = [
+                c
+                for c in contexts
+                if c.point
+                and failed(c.point)
+                and (
+                    context.model.get("format_version", 1) < 2
+                    or c.point.get("defects")
+                )
+            ]
         # 只列部分項次的表（缺失、照片所連的項次）不能拿來核對列數。
         complete = (
             blocks == ["項次"]
@@ -614,6 +632,12 @@ def _render_paragraph(paragraph, context, fields, photos, preview):
         else:
             name = match.group(1).strip()
             path = fields[name]
+            # 舊 mapping 路徑不可改；缺失欄位依名稱讀每處缺失，不能印 comment。
+            if name in {"缺失項次", "缺失說明"}:
+                path = {
+                    "缺失項次": "deficiency.item_number",
+                    "缺失說明": "deficiency.description",
+                }[name]
             replacement = field_value(path, context, preview=preview)
             if name in REQUIRED_FIELDS and not replacement.strip():
                 raise ReportRenderError("REQUIRED_FIELD_EMPTY")
@@ -661,7 +685,7 @@ def _render_paragraph(paragraph, context, fields, photos, preview):
                 raise ReportRenderError("ASSET_UNAVAILABLE")
             run = Run(OxmlElement("w:r"), paragraph)
             try:
-                embedded = _docx_thumbnail(raw)
+                embedded = _docx_thumbnail(raw, (6.35, 5.08))
                 with Image.open(BytesIO(raw)) as image:
                     scale = min(
                         PHOTO_CUSTOM_BOX_INCHES[0] / image.width,
@@ -677,6 +701,18 @@ def _render_paragraph(paragraph, context, fields, photos, preview):
                 raise ReportRenderError("ASSET_UNAVAILABLE") from exc
             drawing = run._r.find(qn("w:drawing"))
             _insert_object(first, prefix, replacement, [drawing])
+        elif "\n" in replacement or "\r" in replacement:
+            # w:t 內的裸換行在 Word／LibreOffice 會正規化成空白；用 w:br。
+            elements = []
+            lines = replacement.replace("\r\n", "\n").replace("\r", "\n")
+            for index, line in enumerate(lines.split("\n")):
+                if index:
+                    elements.append(OxmlElement("w:br"))
+                line_text = OxmlElement("w:t")
+                line_text.set(qn("xml:space"), "preserve")
+                line_text.text = line
+                elements.append(line_text)
+            _insert_object(first, prefix, replacement, elements)
 
 
 def _insert_object(node, prefix, replacement, elements):
@@ -783,6 +819,10 @@ def _render_builtin_report(
     preview: bool,
 ):
     """RPT-R07：將內建通用版型展開為每任務一表及分組照片頁。"""
+    if model.get("format_version", 1) >= 2:
+        from app.services.report_docx_v2 import render_print_v2
+
+        return render_print_v2(model, photos)
     document = Document()
     configure_builtin_document(document)
     section = document.sections[0]
@@ -822,8 +862,8 @@ def _render_builtin_report(
     for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
         border = OxmlElement(f"w:{edge}")
         border.set(qn("w:val"), "nil")
-        borders.append(border)
-    header_table._tbl.tblPr.append(borders)
+        append_ordered(borders, border)
+    append_ordered(header_table._tbl.tblPr, borders)
     for cell in header_table.rows[0].cells:
         set_cell_margins(
             cell,
@@ -1866,7 +1906,8 @@ def render_report_docx(
         _watermarks(document)
     update = OxmlElement("w:updateFields")
     update.set(qn("w:val"), "true")
-    document.settings._element.append(update)
+    append_ordered(document.settings._element, update)
+    normalize_properties(document)
     output = BytesIO()
     document.save(output)
     # ZIP 封裝預設寫入當下時間（精度 2 秒）；固定後，同一份快照重試

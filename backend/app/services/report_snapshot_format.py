@@ -18,14 +18,14 @@
 
 - 沒有版本：v0.7.6 以前。
 - 1：v0.7.7，第一個有版本的格式。
-- v0.7.8 若再改報告內容，整版共用一次升版（2），不必每張 PR 各加 1。
+- 2：v0.8.0，查驗單表頭、公司角色、缺失改善與選配頁。
 """
 
 from collections.abc import Mapping
 from typing import Any
 
 SNAPSHOT_FORMAT_KEY = "format_version"
-SNAPSHOT_FORMAT_VERSION = 1
+SNAPSHOT_FORMAT_VERSION = 2
 
 # 清單、詳情與核發共用的說法；不得說成有人改過資料。
 SYSTEM_UPDATED_MESSAGE = "系統已更新，請重新產生預覽"

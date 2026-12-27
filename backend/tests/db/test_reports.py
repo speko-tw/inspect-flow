@@ -1544,6 +1544,7 @@ def test_revision_only_supersedes_after_success_and_cancel_rollback(world):
 def test_create_revision_copies_report_form_values_and_selections(world):
     session, actor, *_ = world
     first = _draft(world)
+    first.optional_pages = ["cover", "owner_form"]
     first.name_override = "核發名稱"
     first.text_overrides_json = {"header.project": "核發工程"}
     _issue(world, first)
@@ -1570,6 +1571,8 @@ def test_create_revision_copies_report_form_values_and_selections(world):
     assert revision.id is not None
     revision_id = revision.id
 
+    assert revision.optional_pages == ["cover", "owner_form"]
+    assert revision.optional_pages is not first.optional_pages
     assert revision.name_override == "核發名稱"
     assert revision.text_overrides_json == {"header.project": "核發工程"}
     copied_selection = session.scalar(
@@ -1577,9 +1580,17 @@ def test_create_revision_copies_report_form_values_and_selections(world):
     )
     copied_role = session.scalar(
         select(ReportCompanyRoleMapping).where(
-            ReportCompanyRoleMapping.report_id == revision.id
+            ReportCompanyRoleMapping.report_id == revision.id,
+            ReportCompanyRoleMapping.role_key == "owner",
         )
     )
+    assert set(
+        session.scalars(
+            select(ReportCompanyRoleMapping.role_key).where(
+                ReportCompanyRoleMapping.report_id == revision.id
+            )
+        )
+    ) == {"owner", "contractor", "supervisor"}
     assert copied_selection is not None
     assert (
         copied_selection.source_record_id,

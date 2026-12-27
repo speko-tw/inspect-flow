@@ -15,12 +15,12 @@ from app.models import (
     InspectionTask,
     Project,
     Report,
-    ReportCompanyRoleMapping,
     ReportSeries,
     ReportTemplate,
     ReportTemplateVersion,
     User,
 )
+from app.services.report_print_sources import resolved_company_roles
 from app.services.report_selection import load_source_tree
 from app.services.report_selection_issues import BACK_TO_SELECT
 from app.services.report_snapshot_format import (
@@ -100,6 +100,7 @@ def build_report_view_model(
                     "numeric_standard": point["numeric_standard"],
                     "measurement_fields": point["measurement_fields"],
                     "result": result,
+                    "defects": point["defects"] if result else [],
                 }
             )
         selected_photos = []
@@ -138,8 +139,7 @@ def build_report_view_model(
                 "id": item["id"],
                 "task_id": item["task_id"],
                 "task_name": item["task_name"],
-                "plan_id": item["plan_id"],
-                "plan_name": item["plan_name"],
+                "sheet": item["sheet"],
                 "zone_id": item["zone_id"],
                 "zone_name": item["zone_name"],
                 "location_text": item["location_text"],
@@ -199,22 +199,7 @@ def build_report_view_model(
             photo["uploaded_at"] = (
                 uploaded_at.isoformat() if uploaded_at else None
             )
-    mappings = db.scalars(
-        select(ReportCompanyRoleMapping)
-        .where(ReportCompanyRoleMapping.report_id == report.id)
-        .order_by(ReportCompanyRoleMapping.role_key)
-    ).all()
-    company_roles = [
-        {
-            "role_key": mapping.role_key,
-            "company_id": (
-                str(mapping.company_id) if mapping.company_id else None
-            ),
-            "field_overrides": mapping.field_overrides_json,
-            "source_revision": mapping.source_revision,
-        }
-        for mapping in mappings
-    ]
+    company_roles = resolved_company_roles(db, report.id)
     snapshot_id = str(report.snapshot_id) if report.snapshot_id else None
     return {
         SNAPSHOT_FORMAT_KEY: SNAPSHOT_FORMAT_VERSION,
@@ -240,10 +225,10 @@ def build_report_view_model(
             "id": str(report.id),
             "document_number": series.document_number,
             "revision": report.revision,
-            "revision_label": report.revision_label,
             "letter": report.revision_label,
             "letter_index": report.letter_index,
             "send_no": report.send_no,
+            "optional_pages": list(report.optional_pages or []),
             # #907：未人工覆寫時採本次產製當天；日期進入快照後固定。
             "date": generated_at.astimezone(ZoneInfo("Asia/Taipei"))
             .date()
