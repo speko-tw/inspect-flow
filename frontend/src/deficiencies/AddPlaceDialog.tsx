@@ -1,40 +1,58 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { FormField } from '../components'
+import { HttpError } from '../http'
 import { deficienciesApi, type DeficiencyOut, type Severity } from '../sheets'
 import { ConfirmBox } from '../ui/ConfirmBox'
 import { Notice } from '../ui/Notice'
 import { useModalInert } from '../ui/useModalInert'
-import { newIdempotencyKey } from '../field/uploadQueue/idempotencyKey'
+import {
+  attemptFor,
+  clearAddPlaceDraft,
+  readAddPlaceDraft,
+  writeAddPlaceDraft,
+  type AddPlaceDraft,
+} from './addPlaceDraft'
 import { SEVERITY_LABELS } from './copy'
+import { isUnreadableWrite, readWritten } from './writeGuard'
 
 const SEVERITIES: Severity[] = ['MINOR', 'MODERATE', 'SEVERE']
 
+const UNCERTAIN_TEXT =
+  '還不確定有沒有登記到。內容已鎖住，請再按一次「確認新增」，' +
+  '系統會用同一筆請求確認，不會重複登記。'
+
 /**
  * 「新增另一處缺失」（SHT-R74）：同一個檢查項目的另一個位置也不合格時登記。
- * 只能選已經有不符合結果的檢查項目；每次開啟用同一把冪等鍵，連按或重送不會重複登記。
+ * 只能選已經有不符合結果的檢查項目。輸入與冪等鍵跨「取消再開」保留；
+ * 結果不明（逾時、斷線、5xx）時鎖住內容、鍵不換，只能原鍵重送確認，
+ * 避免伺服器已建立、畫面又換鍵再送而多出一筆（缺失只增不刪）。
  */
 export function AddPlaceDialog({
   sheetId,
   choices,
   onSaved,
+  onSavedUnreadable,
   onClose,
 }: {
   sheetId: string
   /** 可選的檢查項目（已有缺失的那些）。 */
   choices: ReadonlyArray<{ pointId: string; label: string }>
   onSaved: (created: DeficiencyOut) => void
+  /** 已寫入但回應讀不懂：由單頁重讀清單核對，不插入半殘資料。 */
+  onSavedUnreadable: () => void
   onClose: () => void
 }) {
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
-  const [pointId, setPointId] = useState(choices[0]?.pointId ?? '')
-  const [placeNote, setPlaceNote] = useState('')
-  const [description, setDescription] = useState('')
-  const [severity, setSeverity] = useState<Severity | ''>('')
+  const [form, setForm] = useState<AddPlaceDraft>(() => {
+    const stored = readAddPlaceDraft(sheetId, choices[0]?.pointId ?? '')
+    return choices.some((choice) => choice.pointId === stored.pointId)
+      ? stored
+      : { ...stored, pointId: choices[0]?.pointId ?? '' }
+  })
   const [validated, setValidated] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const key = useRef(newIdempotencyKey())
   const alive = useRef(true)
   const severityError = useId()
   useEffect(() => {
@@ -44,6 +62,16 @@ export function AddPlaceDialog({
     }
   }, [])
   useModalInert(true, root)
+  const { pointId, placeNote, description, severity, uncertain } = form
+  const locked = busy || uncertain
+
+  function edit(change: Partial<AddPlaceDraft>) {
+    if (locked) return
+    // 內容一改，上一次送出但未確認的請求（鍵與內容）就不再適用。
+    const next = { ...form, ...change, attempt: undefined }
+    setForm(next)
+    writeAddPlaceDraft(sheetId, next)
+  }
 
   async function confirm() {
     if (busy) return
@@ -51,23 +79,50 @@ export function AddPlaceDialog({
     if (!pointId || !description.trim() || !severity) return
     setBusy(true)
     setError('')
+    const attempt = attemptFor(form, {
+      description: description.trim(),
+      severity,
+      place_note: placeNote.trim() || null,
+    })
+    // 先把鍵記下來：之後不論畫面關閉或結果不明，都用同一把鍵確認。
+    writeAddPlaceDraft(sheetId, { ...form, attempt })
     try {
       const created = await deficienciesApi.create(
         sheetId,
-        pointId,
-        {
-          description: description.trim(),
-          severity,
-          place_note: placeNote.trim() || null,
-        },
-        key.current,
+        attempt.pointId,
+        attempt.body,
+        attempt.key,
       )
-      if (alive.current) onSaved(created)
-    } catch {
-      if (alive.current)
+      clearAddPlaceDraft(sheetId)
+      if (!alive.current) return
+      const read = readWritten<DeficiencyOut>('DeficiencyOut', created)
+      if (read.kind === 'ok') onSaved(read.value)
+      else onSavedUnreadable()
+    } catch (cause) {
+      if (isUnreadableWrite(cause)) {
+        // 伺服器已寫入，只是回應讀不懂：不說失敗，也不再送。
+        clearAddPlaceDraft(sheetId)
+        if (alive.current) onSavedUnreadable()
+        return
+      }
+      const rejected =
+        cause instanceof HttpError &&
+        cause.status >= 400 &&
+        cause.status < 500 &&
+        cause.status !== 401 &&
+        cause.code !== 'deficiency.idempotency_conflict'
+      const next: AddPlaceDraft = rejected
+        ? { ...form, attempt: undefined, uncertain: false }
+        : { ...form, attempt, uncertain: true }
+      writeAddPlaceDraft(sheetId, next)
+      if (alive.current) {
+        setForm(next)
         setError(
-          '沒有登記成功，輸入仍保留。請確認連線後再按一次「確認新增」。',
+          rejected
+            ? '沒有登記成功，輸入仍保留。請確認欄位與連線後再按一次「確認新增」。'
+            : UNCERTAIN_TEXT,
         )
+      }
     } finally {
       if (alive.current) setBusy(false)
     }
@@ -87,14 +142,16 @@ export function AddPlaceDialog({
         onConfirm={confirm}
         onCancel={onClose}
       >
-        {error && <Notice variant="error">{error}</Notice>}
+        {(error || uncertain) && (
+          <Notice variant="error">{error || UNCERTAIN_TEXT}</Notice>
+        )}
         <FormField label="檢查項目" required>
           {(control) => (
             <select
               {...control}
               value={pointId}
-              disabled={busy}
-              onChange={(event) => setPointId(event.target.value)}
+              disabled={locked}
+              onChange={(event) => edit({ pointId: event.target.value })}
             >
               {choices.map((choice) => (
                 <option key={choice.pointId} value={choice.pointId}>
@@ -109,9 +166,9 @@ export function AddPlaceDialog({
             <input
               {...control}
               value={placeNote}
-              disabled={busy}
+              disabled={locked}
               placeholder="例：東側第 2 跨"
-              onChange={(event) => setPlaceNote(event.target.value)}
+              onChange={(event) => edit({ placeNote: event.target.value })}
             />
           )}
         </FormField>
@@ -125,13 +182,13 @@ export function AddPlaceDialog({
               {...control}
               rows={3}
               value={description}
-              disabled={busy}
-              onChange={(event) => setDescription(event.target.value)}
+              disabled={locked}
+              onChange={(event) => edit({ description: event.target.value })}
             />
           )}
         </FormField>
         <fieldset
-          disabled={busy}
+          disabled={locked}
           className="deficiency-result-options"
           aria-describedby={validated && !severity ? severityError : undefined}
         >
@@ -142,7 +199,7 @@ export function AddPlaceDialog({
                 type="radio"
                 name="add-place-severity"
                 checked={severity === value}
-                onChange={() => setSeverity(value)}
+                onChange={() => edit({ severity: value })}
               />
               {SEVERITY_LABELS[value]}
             </label>

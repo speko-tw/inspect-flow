@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react'
@@ -70,6 +71,8 @@ function TabContent({
   const [selected, setSelected] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const [adding, setAdding] = useState(false)
+  // 已寫入但回應讀不懂：重讀清單核對，讀完才把提示改成「已重新讀取」。
+  const rereading = useRef(false)
   const photos = useSyncExternalStore(
     photoQueue?.subscribe ?? noopSubscribe,
     photoQueue?.getSnapshot ?? emptySnapshot,
@@ -83,9 +86,14 @@ function TabContent({
         setItems(response.items)
         setLoading(false)
         setError(false)
+        if (rereading.current) {
+          rereading.current = false
+          setNotice('已登記，已重新讀取最新的缺失清單。')
+        }
       },
       () => {
         if (!active) return
+        rereading.current = false
         setLoading(false)
         setError(true)
       },
@@ -122,6 +130,15 @@ function TabContent({
       ),
   )?.id
   const current = items.find((item) => item.id === selected)
+  /** 寫入成功但回應讀不懂：不插入、不說失敗、不重送，只重讀清單。 */
+  function reloadAfterUnreadable() {
+    rereading.current = true
+    setSelected(null)
+    setAdding(false)
+    setNotice('已登記，正在重新讀取。')
+    setRetry((value) => value + 1)
+    onChanged?.()
+  }
   function title(item: DeficiencyOut) {
     const point = sheet.points.find(
       (point) => point.point_id === item.point_id,
@@ -218,6 +235,7 @@ function TabContent({
               label: `#${point.sequence} ${point.title || '檢查項目'}`,
             }))}
           onClose={() => setAdding(false)}
+          onSavedUnreadable={reloadAfterUnreadable}
           onSaved={(created) => {
             setItems((before) => [...before, created])
             setAdding(false)
@@ -241,6 +259,7 @@ function TabContent({
           queue={photoQueue}
           writable={writable}
           onClose={() => setSelected(null)}
+          onSavedUnreadable={reloadAfterUnreadable}
           onSaved={(record) => {
             setItems((before) =>
               before.map((item) =>

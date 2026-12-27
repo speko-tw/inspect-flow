@@ -27,6 +27,7 @@ export function FollowUpDialog({
   queue,
   writable,
   onSaved,
+  onSavedUnreadable,
   onClose,
 }: {
   sheetId: string
@@ -38,6 +39,8 @@ export function FollowUpDialog({
   queue?: DeficiencyPhotoQueue
   writable: boolean
   onSaved: (record: FollowUpOut) => void
+  /** 已登記但回應讀不懂：由單頁重讀清單核對，不插入半殘紀錄。 */
+  onSavedUnreadable: () => void
   onClose: () => void
 }) {
   const draft = useSyncExternalStore(subscribeDraft, () =>
@@ -108,6 +111,12 @@ export function FollowUpDialog({
       uploaded.map((photo) => photo.photoId!),
     )
     if (!record) return
+    if (record === 'unreadable') {
+      // 送出的照片都已被伺服器綁定；清掉它們，其餘交給重讀核對。
+      queue?.acknowledge(uploaded.map((photo) => photo.key))
+      if (alive.current) onSavedUnreadable()
+      return
+    }
     // 用已被伺服器綁定的 receipt 清理佇列，避免同時新上傳的照片被清掉。
     queue?.acknowledge(
       uploaded
