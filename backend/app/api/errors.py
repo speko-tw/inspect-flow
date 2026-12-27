@@ -588,6 +588,22 @@ class ErrorCode(DescribedStrEnum):
         "inspection_task.reason_required",
         "A cancellation reason is required.",
     )
+    INSPECTION_TASK_VERSION_CONFLICT = (
+        "inspection_task.version_conflict",
+        "The inspection task changed after it was loaded.",
+    )
+    INSPECTION_TASK_IN_ISSUED_REPORT = (
+        "inspection_task.in_issued_report",
+        "The inspection task is part of a report and cannot be voided.",
+    )
+    INSPECTION_TASK_HAS_RECORD = (
+        "inspection_task.has_record",
+        "The inspection task already has records and cannot be deleted.",
+    )
+    INSPECTION_TASK_CORRECTION_UNCHANGED = (
+        "inspection_task.correction_unchanged",
+        "The correction changes nothing.",
+    )
     PROJECT_INSPECTION_ITEM_INACTIVE = (
         "project_inspection_item.inactive",
         "Restore the inactive inspection item before using or editing it.",

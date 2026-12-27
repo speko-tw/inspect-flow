@@ -36,6 +36,9 @@ from app.api.v1.inspection_planning_common import (
 )
 from app.api.v1.inspection_planning_open import router as sheets_open_router
 from app.api.v1.inspection_results import router as inspection_results_router
+from app.api.v1.inspection_sheets_actions import (
+    router as sheet_actions_router,
+)
 from app.api.v1.inspection_sheets_open import router as sheets_extra_router
 from app.api.v1.invitations import router as invitations_router
 from app.api.v1.mail import router as mail_router
@@ -228,6 +231,11 @@ def create_app() -> FastAPI:
     )
     app.include_router(
         sheet_views_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        sheet_actions_router,
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
     )

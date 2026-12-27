@@ -273,7 +273,15 @@ def test_events_page_with_cursor_and_fixed_query_count(
         assert seen, "沒有抓到任何 SQL：監聽的引擎不對"
         return len(seen)
 
-    assert statements(2) == statements(100)
+    # 同一種事件的頁，列數變多、查詢數不變（沒有 N+1）。
+    before = statements(100)
+    for revision, outcome in enumerate(("FAIL", "PASS", "FAIL", "PASS"), 4):
+        body: dict[str, object] = {"outcome": outcome, "comment": outcome}
+        if outcome == "FAIL":
+            body["severity"] = "MINOR"
+        body["expected_revision"] = revision
+        assert _put(world, body, point_id=points[0]).status_code in (200, 201)
+    assert statements(100) == before
 
 
 def test_cancel_and_restore_events_carry_the_sheet_id(db_session, make_client):
@@ -303,7 +311,15 @@ def test_cancel_and_restore_events_carry_the_sheet_id(db_session, make_client):
         == 200
     )
     assert world["admin"].post(sheet + ":restore").status_code == 200
-    renamed = world["admin"].patch(sheet, json={"name": "DEMO 改名後"})
+    renamed = world["admin"].patch(
+        sheet,
+        json={
+            "expected_row_version": world["admin"]
+            .get(sheet)
+            .json()["row_version"],
+            "name": "DEMO 改名後",
+        },
+    )
     assert renamed.status_code == 200, renamed.text
     grouped = _by_type(_events(world["admin"], task_id).json()["items"])
     assert grouped["inspection_task.cancelled"][0]["summary"] == {
@@ -311,9 +327,8 @@ def test_cancel_and_restore_events_carry_the_sheet_id(db_session, make_client):
         "reason": "示範作廢",
     }
     assert grouped["inspection_task.restored"][0]["summary"]["status"]
-    assert (
-        grouped["inspection_task.renamed"][0]["summary"]["to"] == "DEMO 改名後"
-    )
+    changed = grouped["inspection_task.updated"][0]["summary"]["changed"]
+    assert changed["name"]["to"] == "DEMO 改名後"
     rows = db_session.scalars(
         select(AuditLog).where(AuditLog.entity_id == UUID(task_id))
     ).all()

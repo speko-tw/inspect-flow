@@ -226,6 +226,11 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}:correct-basics",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/inspection-tasks/{task_id}:dispatch",
     "policy": "inspection"
   },
