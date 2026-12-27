@@ -69,10 +69,12 @@ export type DeliveryEvent = {
   voided: boolean
 }
 
-/** B5 設定資料；已配發最大號需由整合容器提供。 */
+/** RPT-R37：伺服器設定與唯讀配號高水位。 */
 export type ReportDefaults = {
   default_template_id: string | null
   report_number_start: number | null
+  highest_assigned_number?: number | null
+  default_template_name?: string | null
 }
 
 /** 僅列全域與本專案樣板，不可用項目仍保留以顯示退回提示。 */
@@ -131,8 +133,16 @@ export function deliveryWriteFailure(error: unknown): Error {
     error.status < 500
   ) {
     const details = error.details as { reason?: string } | null
+    const numberError =
+      error.status === 422 &&
+      error.fields?.some(
+        (field) =>
+          field.path === '/report_number_start' &&
+          field.code === 'field.invalid',
+      )
     return new Error(
-      `${error.code ?? ''} http_${error.status} ${details?.reason ?? ''}`,
+      `${error.code ?? ''} http_${error.status} ${details?.reason ?? ''}` +
+        (numberError ? ' field.invalid' : ''),
       { cause: error },
     )
   }

@@ -42,6 +42,16 @@ export function ReportDefaultsPanel({
   const [message, setMessage] = useState('')
   const [numberError, setNumberError] = useState('')
   const [templateError, setTemplateError] = useState('')
+  useEffect(() => {
+    // 儲存期間 fieldset 停用，須等解除後再聚焦伺服器拒絕的欄位。
+    if (busy) return
+    const id = numberError
+      ? 'report-start'
+      : templateError
+        ? 'report-template'
+        : null
+    if (id) document.getElementById(id)?.focus()
+  }, [busy, numberError, templateError])
   const floor = Math.max(
     1,
     highestAssigned ?? 0,

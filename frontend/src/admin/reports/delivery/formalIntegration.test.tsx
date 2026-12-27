@@ -308,3 +308,23 @@ it('收回已被別人收回的通知時，不把送出者誤認成這次操作�
     screen.queryByText('示範送出者已登記，已重新讀取最新資料。'),
   ).toBeNull()
 })
+
+it('設定起始號遭422欄位錯誤時聚焦數字欄並保留輸入', async () => {
+  vi.spyOn(api, 'getReportDefaults').mockResolvedValue({
+    default_template_id: null,
+    report_number_start: 100,
+    highest_assigned_number: 100,
+  })
+  vi.spyOn(catalog, 'listTemplates').mockResolvedValue({ items: [] })
+  const error = new HttpError(422, 'request.validation_failed')
+  error.fields = [{ path: '/report_number_start', code: 'field.invalid' }]
+  vi.spyOn(api, 'patchReportDefaults').mockRejectedValue(error)
+  route(<ReportDefaultsSection projectId="p1" canManage />)
+  const start = await screen.findByLabelText('編號起始號（選填）')
+  fireEvent.change(start, { target: { value: '101' } })
+  fireEvent.click(screen.getByRole('button', { name: '儲存設定' }))
+  expect(await screen.findByText('起始號只能往上調，請重新確認')).toBeVisible()
+  await waitFor(() => expect(start).toHaveFocus())
+  expect(start).toHaveValue(101)
+  expect(start).toHaveAttribute('aria-invalid', 'true')
+})

@@ -60,6 +60,7 @@ export function ReportDefaultsSection({
       {value && (
         <ReportDefaultsPanel
           value={value}
+          highestAssigned={value.highest_assigned_number ?? undefined}
           templates={templates}
           canManage={canManage}
           onDirtyChange={setDirty}
