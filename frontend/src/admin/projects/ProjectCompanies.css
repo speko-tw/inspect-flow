@@ -17,7 +17,7 @@
 
 .project-company-values {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
 .project-company-values > div {
