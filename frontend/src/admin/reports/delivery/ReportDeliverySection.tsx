@@ -144,7 +144,7 @@ export function ReportDeliverySection({
           api.getReport(projectId, detail.id),
         )
         onChanged(latest)
-        if (error.code?.includes('already_')) {
+        if (error.code?.endsWith('_already_registered')) {
           let actor = error.code.includes('response_')
             ? latest.owner_response?.actor_name
             : error.code.includes('send_')

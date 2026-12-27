@@ -248,3 +248,63 @@ it('已有工作版不以can_revise=false誤擋經理登記送出', () => {
   expect(screen.getByRole('button', { name: '登記送出' })).toBeVisible()
   expect(screen.queryByRole('button', { name: '可列印紙本送審' })).toBeNull()
 })
+
+it('收回已被別人收回的通知時，不把送出者誤認成這次操作者', async () => {
+  const view: api.ReportDetail = {
+    ...detail,
+    print_ready: true,
+    print_ready_on: '2026-12-24',
+    sent_by_name: '示範送出者',
+    owner_response: { kind: 'OWNER_ACCEPTED', occurred_on: '2026-12-24' },
+    print_action: {
+      ...detail.print_action!,
+      can_mark: false,
+      event_id: 'print1',
+      expires_on: '2099-01-07',
+    },
+  }
+  vi.spyOn(api, 'reportHistory').mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  })
+  vi.spyOn(api, 'voidReportEvent').mockRejectedValue(
+    new HttpError(409, 'report.event_already_voided'),
+  )
+  const read = vi.spyOn(api, 'getReport').mockResolvedValue({
+    ...view,
+    print_ready: false,
+    print_ready_on: null,
+    print_action: null,
+  })
+  const events = vi.spyOn(api, 'fetchReportEvents').mockResolvedValue({
+    items: [
+      {
+        id: 'sent',
+        kind: 'SENT',
+        occurred_on: '2026-12-22',
+        created_at: '2026-12-22T01:00:00Z',
+        actor_name: '示範送出者',
+        note: null,
+        audience: 'EXTERNAL',
+        file: { downloadable: false, name: null },
+      },
+    ],
+    next_cursor: null,
+  })
+  route(
+    <ReportDeliverySection
+      detail={view}
+      projectId="p1"
+      archived={false}
+      onChanged={vi.fn()}
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '收回通知' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認收回' }))
+  expect(await screen.findByText('這筆已經收回了')).toBeVisible()
+  expect(read).toHaveBeenCalledOnce()
+  expect(events).not.toHaveBeenCalled()
+  expect(
+    screen.queryByText('示範送出者已登記，已重新讀取最新資料。'),
+  ).toBeNull()
+})

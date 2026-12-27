@@ -160,6 +160,7 @@ function formalRecord(doc: ReportDetail) {
     doc.owner_response?.kind !== 'OWNER_REJECTED'
   return {
     ...doc,
+    event_count: (eventPages.get(doc.id) ?? []).length,
     viewer_project_role: params.get('role') ?? 'manager',
     print_ready: ready,
     print_ready_on: ready ? notice.markedOn : null,
