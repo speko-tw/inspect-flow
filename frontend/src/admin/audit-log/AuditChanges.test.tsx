@@ -8,7 +8,7 @@ const lookup = {
   projectName: (id: string) => (id === 'known-project' ? '辦公大樓' : null),
 }
 
-it('只列真的變更欄位，查核項次以數量呈現', () => {
+it('只列真的變更欄位，檢查項目以數量呈現', () => {
   render(
     <AuditChanges
       lookup={lookup}
@@ -31,7 +31,7 @@ it('只列真的變更欄位，查核項次以數量呈現', () => {
       .getAllByRole('cell')
       .map((cell) => cell.textContent),
   ).toEqual(['坡度', '排水坡度'])
-  const points = within(area).getByRole('row', { name: /查核項次/ })
+  const points = within(area).getByRole('row', { name: /檢查項目/ })
   expect(points).toHaveTextContent('2 項')
   expect(points).toHaveTextContent('3 項')
   expect(within(area).queryByRole('row', { name: /順序/ })).toBeNull()
@@ -446,7 +446,7 @@ describe('#1196 白話區補齊業務欄位', () => {
     expect(area.textContent).not.toContain(outcome)
   })
 
-  it('修改查核項目：需要重新查核由空變成是', () => {
+  it('修改檢查表：需要重新查核由空變成是', () => {
     render(
       <AuditChanges
         lookup={lookup}
@@ -460,7 +460,7 @@ describe('#1196 白話區補齊業務欄位', () => {
     expect(row).not.toHaveTextContent('reinspection_required')
   })
 
-  it('修改任務的查核項目只列名稱，不露項目編號', () => {
+  it('修改查驗單的檢查表只列名稱，不露項目編號', () => {
     const id = '00000000-0000-0000-0000-000000000003'
     render(
       <AuditChanges
@@ -476,7 +476,7 @@ describe('#1196 白話區補齊業務欄位', () => {
         }}
       />,
     )
-    const row = screen.getByRole('row', { name: /查核項目/ })
+    const row = screen.getByRole('row', { name: /檢查表/ })
     expect(cells(row)).toEqual(['鋼筋', '鋼筋、模板'])
     expect(row.textContent).not.toContain('0000')
     expect(screen.queryByRole('row', { name: /任務名稱/ })).toBeNull()
@@ -519,7 +519,7 @@ describe('#1196 白話區補齊業務欄位', () => {
     expect(screen.queryByRole('row', { name: /恢復的專案/ })).toBeNull()
     expect(screen.queryByRole('row', { name: /移除的權限/ })).toBeNull()
     expect(
-      screen.getByRole('row', { name: /清除指派的任務/ }),
+      screen.getByRole('row', { name: /清除指派的查驗單/ }),
     ).toHaveTextContent('2 項')
   })
 

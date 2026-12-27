@@ -629,7 +629,7 @@
 /* 查驗單「照片」分頁：每張一張主圖，手機兩欄縮圖，點圖看大圖。 */
 .office-evidence-tab {
   gap: var(--space-4);
-  padding-top: var(--space-3);
+  padding-top: var(--space-5);
 }
 .office-evidence-tab .office-photo-list {
   grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));

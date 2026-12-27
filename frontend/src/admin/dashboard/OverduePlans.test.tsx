@@ -76,6 +76,9 @@ it('沒有逾期：說明沒有，不是空白', async () => {
   })
   show()
   expect(await screen.findByText('目前沒有逾期的查驗單。')).toBeVisible()
+  // 只說一次，不另外列「0 張」的口徑說明。
+  expect(screen.getAllByText(/沒有逾期的查驗單/)).toHaveLength(1)
+  expect(screen.queryByText(/逾期查驗單 0 張/)).toBeNull()
 })
 
 it('載入更多：接在後面、沒有下一頁就收起；換專案重新讀取', async () => {

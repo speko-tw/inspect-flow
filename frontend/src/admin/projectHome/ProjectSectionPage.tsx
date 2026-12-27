@@ -187,7 +187,7 @@ export default function ProjectSectionPage({
       content = (
         <section aria-labelledby="project-section-heading">
           <h2 id="project-section-heading">{SECTION_TITLES[section]}</h2>
-          <p>此區段內容會在後續任務提供。</p>
+          <p>此區段內容會在後續版本提供。</p>
         </section>
       )
     }

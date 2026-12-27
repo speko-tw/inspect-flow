@@ -77,7 +77,7 @@ describe('OfficePhotoViewer', () => {
         }),
       ).toHaveAttribute(
         'download',
-        `工程_項目_項次1_20261001-1000_photo-1_${version}版.jpg`,
+        `工程_項目_檢查項目1_20261001-1000_photo-1_${version}版.jpg`,
       )
     }
     await waitForFocus(() => screen.getByRole('button', { name: '關閉大圖' }))

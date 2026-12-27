@@ -1613,8 +1613,8 @@ describe('T5 修改入口與狀態說明', () => {
       expect(
         screen.getByText(
           status === 'COMPLETED'
-            ? /任務已完成，照片不能直接新增、修改或刪除。要修改請按「更正這一項」/
-            : /任務已取消，照片只能查看，無法新增、修改或刪除。/,
+            ? /查驗已完成，照片不能直接新增、修改或刪除。要修改請按「更正這一項」/
+            : /查驗單已作廢，照片只能查看，無法新增、修改或刪除。/,
         ),
       ).toBeVisible()
       expect(
@@ -2104,7 +2104,9 @@ describe('照片身分與拍攝資訊', () => {
     const abandon = within(form).getByRole('button', {
       name: '捨棄這張照片',
     })
-    expect(within(form).queryByRole('button', { name: '返回任務' })).toBeNull()
+    expect(
+      within(form).queryByRole('button', { name: '返回查驗單' }),
+    ).toBeNull()
     fireEvent.click(abandon)
     const box = await screen.findByRole('group', { name: /^捨棄.*照片/ })
     expect(form).toHaveClass('evidence-confirming')

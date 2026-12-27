@@ -819,7 +819,7 @@ export default function EvidenceSection({
         <Notice variant="error">
           <p>這個檢查表剛更新，請返回重新操作。</p>
           <Button onClick={() => goHome(null)} type="button">
-            返回任務
+            返回查驗單
           </Button>
         </Notice>
       )
@@ -1157,7 +1157,7 @@ export default function EvidenceSection({
       />
       {planArchived && (
         <Notice variant="info" autoReveal={false}>
-          所屬計畫已封存，照片只能查看，無法新增、修改或刪除。
+          所屬專案已封存，照片只能查看，無法新增、修改或刪除。
         </Notice>
       )}
       {!planArchived &&
@@ -1166,10 +1166,10 @@ export default function EvidenceSection({
           <Notice variant="info" autoReveal={false}>
             {status === 'COMPLETED' ? (
               <>
-                任務已完成，照片不能直接新增、修改或刪除。要修改請按「更正這一項」（需有更正權限）。
+                查驗已完成，照片不能直接新增、修改或刪除。要修改請按「更正這一項」（需有更正權限）。
               </>
             ) : (
-              '任務已取消，照片只能查看，無法新增、修改或刪除。'
+              '查驗單已作廢，照片只能查看，無法新增、修改或刪除。'
             )}
           </Notice>
         )}

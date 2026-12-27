@@ -1325,7 +1325,7 @@ describe('現場逐項結果', () => {
     expect(await screen.findByText('請填寫實際檢查人姓名。')).toBeVisible()
     await waitForFocus(() => screen.getByLabelText(/外部人員姓名/))
     expect(
-      screen.queryByRole('heading', { name: '確認完成這個任務？' }),
+      screen.queryByRole('heading', { name: '確認完成這張查驗單？' }),
     ).toBeNull()
   })
 
@@ -1375,7 +1375,7 @@ describe('現場逐項結果', () => {
     fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
     await screen.findByRole('heading', { name: '完成前檢查' })
     fireEvent.click(await screen.findByRole('button', { name: '檢查並完成' }))
-    expect(await screen.findByText(/本任務有 2 項不符合/)).toBeVisible()
+    expect(await screen.findByText(/這張查驗單有 2 項不符合/)).toBeVisible()
     expect(
       screen.getByText(
         (_, element) =>
@@ -1466,8 +1466,8 @@ describe('現場逐項結果', () => {
     fireEvent.click(screen.getByRole('button', { name: '檢查並完成' }))
     fireEvent.click(
       within(
-        await screen.findByRole('group', { name: '確認完成這個任務？' }),
-      ).getByRole('button', { name: '確認完成任務' }),
+        await screen.findByRole('group', { name: '確認完成這張查驗單？' }),
+      ).getByRole('button', { name: '確認完成查驗' }),
     )
     await waitFor(() =>
       expect(fetcher).toHaveBeenCalledWith(
@@ -1481,7 +1481,7 @@ describe('現場逐項結果', () => {
         }),
       ),
     )
-    await waitFor(() => expect(screen.getByText('任務已完成。')).toHaveFocus())
+    await waitFor(() => expect(screen.getByText('查驗已完成。')).toHaveFocus())
   })
 
   it('後端欄位錯誤顯示在選單並聚焦', async () => {
@@ -1509,8 +1509,8 @@ describe('現場逐項結果', () => {
     fireEvent.click(screen.getByRole('button', { name: '檢查並完成' }))
     fireEvent.click(
       within(
-        await screen.findByRole('group', { name: '確認完成這個任務？' }),
-      ).getByRole('button', { name: '確認完成任務' }),
+        await screen.findByRole('group', { name: '確認完成這張查驗單？' }),
+      ).getByRole('button', { name: '確認完成查驗' }),
     )
     expect(
       await screen.findByText('這位成員目前無法代登，請重新選擇。'),
@@ -1597,12 +1597,12 @@ describe('現場逐項結果', () => {
     fireEvent.change(inspector, { target: { value: `${'😀'.repeat(100)} ` } })
     fireEvent.click(screen.getByRole('button', { name: '檢查並完成' }))
     expect(
-      await screen.findByRole('heading', { name: '確認完成這個任務？' }),
+      await screen.findByRole('heading', { name: '確認完成這張查驗單？' }),
     ).toBeVisible()
     fireEvent.click(
       within(
-        await screen.findByRole('group', { name: '確認完成這個任務？' }),
-      ).getByRole('button', { name: '確認完成任務' }),
+        await screen.findByRole('group', { name: '確認完成這張查驗單？' }),
+      ).getByRole('button', { name: '確認完成查驗' }),
     )
     await waitFor(() =>
       expect(fetcher).toHaveBeenCalledWith(
@@ -1846,7 +1846,7 @@ describe('現場逐項結果', () => {
 
     expect(
       await screen.findByText(
-        /這筆舊任務在逐項結果功能上線前已完成，沒有逐項結果可供查看。/,
+        /這張舊查驗單在逐項結果功能上線前已完成，沒有逐項結果可供查看。/,
       ),
     ).toBeVisible()
     expect(screen.queryByRole('heading', { name: '查核結果' })).toBeNull()
@@ -3533,7 +3533,7 @@ describe('B8 現場視覺改版（UDS-R23～R39）', () => {
     expect(finish).toBeEnabled()
     fireEvent.click(finish)
     const box = await screen.findByRole('group', {
-      name: '確認完成這個任務？',
+      name: '確認完成這張查驗單？',
     })
     expect(box).toHaveTextContent(
       '完成後不能重開，之後只能逐項更正，並會留下紀錄。',

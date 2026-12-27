@@ -377,7 +377,7 @@ function ChecklistLibraryContent({
           lifecycle !== 'ACTIVE' &&
           viewerPermissions.includes('project_inspection_item.edit')
             ? '專案目前不是進行中，不能加入檢查表。'
-            : '你沒有修改此專案查核項目的權限。'}
+            : '你沒有修改此專案檢查表的權限。'}
         </Notice>
       )}
       {loading ? (

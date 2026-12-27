@@ -40,9 +40,9 @@ export const resultCopy = {
     '無法儲存，請稍後再試；',
     '你填寫的內容仍保留在畫面上。',
   ),
-  completionNotice: '任務已完成。',
+  completionNotice: '查驗已完成。',
   oldTask: joinCopy(
-    '這筆舊任務在逐項結果功能上線前已完成，',
+    '這張舊查驗單在逐項結果功能上線前已完成，',
     '沒有逐項結果可供查看。',
   ),
   unsavedError: joinCopy(

@@ -195,7 +195,7 @@ export function validateRows(rows: EditorRow[]): Record<string, string> {
   return Object.fromEntries(
     Object.entries(errors).map(([key, value]) => [
       key,
-      value.replaceAll('項次', '檢查項目'),
+      value.replaceAll('項次', '檢查項目'), // old-terms-ok: 轉換未換詞的來源
     ]),
   )
 }

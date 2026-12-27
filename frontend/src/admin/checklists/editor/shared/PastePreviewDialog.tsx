@@ -78,7 +78,9 @@ export function PastePreviewDialog({
   onConfirm: (parsed: ParsedBatch) => void
 }) {
   const copy = (value: string) =>
-    sheetFormat ? value.replaceAll('項次', '檢查項目') : value
+    sheetFormat
+      ? value.replaceAll('項次', '檢查項目') // old-terms-ok: 轉換未換詞的來源
+      : value
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
   const area = useRef<HTMLTextAreaElement>(null)
   useModalInert(true, root)

@@ -590,7 +590,7 @@ function OfficeEvidenceContent({
     >
       {!tab && (
         <Link className="btn" to={backToTask()}>
-          {backPath ? '返回現場照片' : '返回任務詳情'}
+          {backPath ? '返回現場照片' : '返回查驗單詳情'}
         </Link>
       )}
       {!tab && canEdit && !backPath && (
@@ -605,15 +605,15 @@ function OfficeEvidenceContent({
           </h2>
           <p>
             {planArchived
-              ? '計畫已封存，照片只能查看。'
+              ? '專案已封存，照片只能查看。'
               : taskStatus === 'CANCELLED'
-                ? '任務已取消，照片只能查看。'
+                ? '查驗單已作廢，照片只能查看。'
                 : taskStatus === 'COMPLETED'
                   ? canEdit
-                    ? '任務已完成：可以編修內業版，不能刪除照片。'
+                    ? '查驗已完成：可以編修內業版，不能刪除照片。'
                     : '照片只能查看。'
                   : canEdit && canDelete
-                    ? '依查核項目查看現場版與內業版；編修後直接更新內業版。'
+                    ? '依檢查表查看現場版與內業版；編修後直接更新內業版。'
                     : '照片只能查看。'}
           </p>
         </header>
@@ -686,7 +686,7 @@ function OfficeEvidenceContent({
           const title =
             labelTitle ??
             item?.current_snapshot?.title ??
-            (hasItemPhoto ? '查核項目' : '總覽照片')
+            (hasItemPhoto ? '檢查表' : '總覽照片')
           return (
             <section
               aria-label={title}
@@ -795,7 +795,7 @@ function OfficeEvidenceContent({
                       {photo.point_sequences.length > 0 ? (
                         <p>檢查項目 {photo.point_sequences.join('、')}</p>
                       ) : (
-                        !tab && <p>對應項次：{photo.point_ids.length}</p>
+                        !tab && <p>對應檢查項目：{photo.point_ids.length}</p>
                       )}
                       {noticeByPhoto[photo.id] && (
                         <Notice
@@ -937,7 +937,7 @@ function OfficeEvidenceContent({
                             photo.variants.office.sha256,
                           )}
                         >
-                          下載內業版
+                          {tab && !canCompare ? '下載照片' : '下載內業版'}
                         </a>
                       </div>
                       {expandedHistoryIds.includes(photo.id) && (
