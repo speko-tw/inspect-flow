@@ -953,9 +953,7 @@ def test_parallel_edits_are_serialized(world, engine, make_client):
     ]
     # 輸家必須是「內容已被別人改過」（內容版本鎖內比對），不是別的原因的 409。
     loser = next(r for r in responses if r.status_code == 409)
-    assert loser.json()["error"]["code"] == "project_inspection_item.changed", (
-        loser.text
-    )
+    assert loser.json()["error"]["code"] == "project_inspection_item.changed"
     with Session(engine) as db:
         source = db.get(ProjectInspectionItem, UUID(item["id"]))
         assert source is not None
