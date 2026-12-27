@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import * as authApi from '../../auth/api'
-import { markSignedOut } from '../../auth/sessionMemory'
-import { disableSheetsMock } from '../../sheets'
-import { currentUserFixture } from '../../testing/contractFixtures'
+import * as authApi from '../auth/api'
+import { markSignedOut } from '../auth/sessionMemory'
+import { disableSheetsMock } from '../sheets'
+import { currentUserFixture } from '../testing/contractFixtures'
 import {
   bindDraftOwner,
   draftKey,

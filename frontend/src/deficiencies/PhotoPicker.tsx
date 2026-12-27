@@ -1,7 +1,7 @@
 import { useRef } from 'react'
-import { Button, Thumb } from '../../components'
-import type { CaptureSource } from '../../sheets'
-import { newIdempotencyKey } from '../uploadQueue/idempotencyKey'
+import { Button, Thumb } from '../components'
+import type { CaptureSource } from '../sheets'
+import { newIdempotencyKey } from '../field/uploadQueue/idempotencyKey'
 import type { DeficiencyPhoto, DeficiencyPhotoQueue } from './types'
 
 /** 改善照片只送進現場層級佇列，不從分頁自行上傳（SHT-R72、R73）。 */

@@ -1,13 +1,13 @@
 import { vi } from 'vitest'
-import * as authApi from '../../auth/api'
-import { currentUserFixture } from '../../testing/contractFixtures'
+import * as authApi from '../auth/api'
+import { currentUserFixture } from '../testing/contractFixtures'
 import {
   deficienciesApi,
   enableSheetsMock,
   fieldApi,
   type DeficiencyOut,
   type SheetRole,
-} from '../../sheets'
+} from '../sheets'
 import type { DeficiencyPhoto, DeficiencyPhotoQueue } from './types'
 
 /** 測試只取 T1 已提供的示範資料，不在產品元件內另造資料。 */

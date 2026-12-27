@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
-import { onSignedOut, onUserRemembered } from '../../auth/sessionMemory'
-import { photoImageUrl } from '../evidence/evidenceApi'
-import { useUploadQueueApi } from '../uploadQueue/UploadQueueProvider'
+import { onSignedOut, onUserRemembered } from '../auth/sessionMemory'
+import { photoImageUrl } from '../field/evidence/evidenceApi'
+import { useUploadQueueApi } from '../field/uploadQueue/UploadQueueProvider'
 import type { DeficiencyPhoto, DeficiencyPhotoQueue } from './types'
 import { followUpPhotoSender } from './sendPhoto'
 

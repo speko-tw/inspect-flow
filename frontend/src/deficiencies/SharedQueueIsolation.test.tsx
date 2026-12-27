@@ -1,20 +1,20 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { HttpError } from '../../http'
-import { uploadPhoto } from '../evidence/evidenceApi'
-import { uploadedPhoto, uploadRequest } from '../evidence/testFixtures'
-import { useUploadQueue } from '../evidence/useUploadQueue'
+import { HttpError } from '../http'
+import { uploadPhoto } from '../field/evidence/evidenceApi'
+import { uploadedPhoto, uploadRequest } from '../field/evidence/testFixtures'
+import { useUploadQueue } from '../field/evidence/useUploadQueue'
 import {
   UploadQueueRoot,
   useFailedUploads,
   useUploadQueueApi,
-} from '../uploadQueue/UploadQueueProvider'
-import { createUploadQueueStore } from '../uploadQueue/uploadQueueStore'
-import type { FollowUpUploadItem } from '../uploadQueue/types'
+} from '../field/uploadQueue/UploadQueueProvider'
+import { createUploadQueueStore } from '../field/uploadQueue/uploadQueueStore'
+import type { FollowUpUploadItem } from '../field/uploadQueue/types'
 
-vi.mock('../evidence/evidenceApi', async (original) => ({
-  ...(await original<typeof import('../evidence/evidenceApi')>()),
+vi.mock('../field/evidence/evidenceApi', async (original) => ({
+  ...(await original<typeof import('../field/evidence/evidenceApi')>()),
   uploadPhoto: vi.fn(),
 }))
 

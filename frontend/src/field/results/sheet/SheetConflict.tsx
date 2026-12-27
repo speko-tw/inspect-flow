@@ -49,51 +49,18 @@ export function SheetConflict({ flow }: { flow: SheetFlow }) {
             <p>
               {comparisonAttempt ? '請先選一份' : '兩份不一樣，請選一份。'}
             </p>
-            <div
-              aria-label="兩份填寫內容"
-              className="sheet-conflict-comparison"
-              role="group"
-            >
-              <section>
-                <h3>
-                  {otherName ?? '其他人'}
-                  填的（{draftConflictSource === 'draft' ? '已暫存' : '已送出'}
-                  ）
-                </h3>
-                <DraftSummaryPair
-                  point={draftConflict}
-                  side="left"
-                  left={other ?? null}
-                  right={
-                    edits[draftConflict.point_id]?.value ??
-                    draftConflict.draft ??
-                    null
-                  }
-                />
-              </section>
-              <section>
-                <h3>你剛才填的（還沒送出）</h3>
-                <DraftSummaryPair
-                  point={draftConflict}
-                  side="right"
-                  left={other ?? null}
-                  right={
-                    edits[draftConflict.point_id]?.value ??
-                    draftConflict.draft ??
-                    null
-                  }
-                />
-              </section>
-              <CommonSummary
-                point={draftConflict}
-                left={other ?? null}
-                right={
-                  edits[draftConflict.point_id]?.value ??
-                  draftConflict.draft ??
-                  null
-                }
-              />
-            </div>
+            <ConflictGrid
+              point={draftConflict}
+              otherTitle={`${otherName ?? '其他人'}填的（${
+                draftConflictSource === 'draft' ? '已暫存' : '已送出'
+              }）`}
+              left={other ?? null}
+              right={
+                edits[draftConflict.point_id]?.value ??
+                draftConflict.draft ??
+                null
+              }
+            />
             <div className="sheet-fill-navigation sheet-conflict-actions">
               <Button
                 disabled={saving || !other}
@@ -178,14 +145,18 @@ export function SheetConflict({ flow }: { flow: SheetFlow }) {
   )
 }
 
-function DraftSummaryPair({
+/**
+ * 兩份內容並排：每個有差異的欄位一列，左邊是欄位名稱，兩個答案同一列對齊，
+ * 有差異的列加底色；沒差異的欄位收成一行「其他都一樣」。
+ */
+function ConflictGrid({
   point,
-  side,
+  otherTitle,
   left,
   right,
 }: {
   point: SheetPoint
-  side: 'left' | 'right'
+  otherTitle: string
   left: SheetPoint['draft'] | SheetPoint['result']
   right: SheetPoint['draft'] | SheetPoint['result'] | SheetAnswer
 }) {
@@ -193,50 +164,57 @@ function DraftSummaryPair({
   const rightValues = summaryValues(point, right)
   const keys = [...new Set([...leftValues.keys(), ...rightValues.keys()])]
   const different = keys.filter(
-    (key) => leftValues.get(key) !== rightValues.get(key),
+    (key) => leftValues.get(key)?.text !== rightValues.get(key)?.text,
   )
-  const values = side === 'left' ? leftValues : rightValues
+  const common = keys.filter(
+    (key) => leftValues.get(key)?.text === rightValues.get(key)?.text,
+  )
   return (
-    <div className="sheet-conflict-values">
+    <div
+      aria-label="兩份填寫內容"
+      className="sheet-conflict-comparison"
+      role="group"
+    >
+      <span className="sheet-conflict-label" aria-hidden="true" />
+      <h3>{otherTitle}</h3>
+      <h3>你剛才填的（還沒送出）</h3>
       {different.map((key) => (
-        <p key={key}>
-          <strong>{values.get(key) ?? '未填寫'}</strong>
-        </p>
+        <div className="sheet-conflict-row" key={key}>
+          <span className="sheet-conflict-label">
+            {(leftValues.get(key) ?? rightValues.get(key))?.label}
+          </span>
+          <strong>{leftValues.get(key)?.text ?? '未填寫'}</strong>
+          <strong>{rightValues.get(key)?.text ?? '未填寫'}</strong>
+        </div>
       ))}
+      {common.length > 0 && (
+        <p className="sheet-conflict-common">
+          其他都一樣：
+          {common.map((key) => leftValues.get(key)!.text).join('、')}
+        </p>
+      )}
     </div>
   )
 }
 
-function CommonSummary({
-  point,
-  left,
-  right,
-}: {
-  point: SheetPoint
-  left: SheetPoint['draft'] | SheetPoint['result']
-  right: SheetPoint['draft'] | SheetPoint['result'] | SheetAnswer
-}) {
-  const leftValues = summaryValues(point, left)
-  const rightValues = summaryValues(point, right)
-  const common = [...leftValues.keys()].filter(
-    (key) => leftValues.get(key) === rightValues.get(key),
-  )
-  if (common.length === 0) return null
-  return (
-    <p className="sheet-conflict-common">
-      其他都一樣：{common.map((key) => leftValues.get(key)).join('、')}
-    </p>
-  )
+interface SummaryItem {
+  label: string
+  text: string
 }
 
 function summaryValues(
   point: SheetPoint,
   value: SheetPoint['draft'] | SheetPoint['result'] | SheetAnswer,
 ) {
-  const values = new Map<string, string>()
+  const values = new Map<string, SummaryItem>()
   if (!value) return values
-  if (value.outcome) values.set('outcome', resultLabel(value.outcome))
-  if (value.severity) values.set('severity', severityLabel(value.severity))
+  if (value.outcome)
+    values.set('outcome', { label: '判定', text: resultLabel(value.outcome) })
+  if (value.severity)
+    values.set('severity', {
+      label: '嚴重度',
+      text: severityLabel(value.severity),
+    })
   const measurements = Array.isArray(value.measurements)
     ? value.measurements
     : Object.entries(value.measurements).map(([field_id, text]) => ({
@@ -247,15 +225,15 @@ function summaryValues(
     const field = point.measurement_fields.find(
       (field) => field.field_id === measurement.field_id,
     )
-    const name = field?.name ?? '實測值'
     const unit = field?.unit ? ` ${field.unit}` : ''
-    values.set(
-      `measurement:${measurement.field_id}`,
-      `${name} ${measurement.value}${unit}`,
-    )
+    values.set(`measurement:${measurement.field_id}`, {
+      label: field?.name ?? '實測值',
+      text: `${measurement.value}${unit}`,
+    })
   }
-  if (value.comment) values.set('comment', `備註：${value.comment}`)
+  if (value.comment)
+    values.set('comment', { label: '備註', text: value.comment })
   if (value.na_reason)
-    values.set('na_reason', `不適用原因：${value.na_reason}`)
+    values.set('na_reason', { label: '不適用原因', text: value.na_reason })
   return values
 }

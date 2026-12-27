@@ -583,3 +583,34 @@ button.thumb-image {
   button {
   height: 48px;
 }
+
+/*
+ * 逐項頁（scoped）的緊湊照片列：每張照片是「縮圖＋貼在它正下方的修改鈕」一組，
+ * 組與組之間的距離固定，鉛筆不會被看成下一張的。修改鈕點按區至少 44px。
+ */
+.evidence-section[data-compact='true'][data-presentation='scoped']
+  .evidence-photo-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+.evidence-section[data-presentation='scoped']
+  .evidence-photo[data-compact='true']:not([data-expanded='true']) {
+  grid-template-columns: 64px;
+  width: 64px;
+  gap: var(--space-1);
+}
+.evidence-section[data-presentation='scoped']
+  .evidence-photo[data-compact='true']:not([data-expanded='true'])
+  .evidence-actions[data-compact='true'] {
+  display: grid;
+}
+.evidence-section[data-presentation='scoped']
+  .evidence-photo[data-compact='true']:not([data-expanded='true'])
+  .evidence-actions[data-compact='true']
+  button {
+  width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+}

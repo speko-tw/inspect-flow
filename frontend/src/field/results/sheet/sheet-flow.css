@@ -83,18 +83,31 @@
 }
 .sheet-conflict-comparison {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
-}
-.sheet-conflict-comparison section {
-  min-width: 0;
+  grid-template-columns: minmax(4.5rem, auto) repeat(2, minmax(0, 1fr));
+  gap: 0.5rem 0.75rem;
+  align-items: start;
 }
 .sheet-conflict-comparison h3 {
-  min-height: 2.75rem;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
-.sheet-conflict-values p,
+/* 一個欄位一列：名稱、對方、自己同一橫排對齊，列有底色才看得出是有差異的欄位。 */
+.sheet-conflict-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+  padding: 0.5rem;
+  background: var(--color-status-warning-bg);
+  border-radius: var(--radius-sm);
+}
+.sheet-conflict-row > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .sheet-conflict-common {
   grid-column: 1 / -1;
+  margin: 0;
   overflow-wrap: anywhere;
 }
 .sheet-conflict-actions {

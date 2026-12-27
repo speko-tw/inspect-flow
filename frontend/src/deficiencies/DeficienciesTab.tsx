@@ -4,9 +4,9 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { Button, EmptyState } from '../../components'
-import { deficienciesApi, type DeficiencyOut } from '../../sheets'
-import { Notice } from '../../ui/Notice'
+import { Button, EmptyState } from '../components'
+import { deficienciesApi, type DeficiencyOut } from '../sheets'
+import { Notice } from '../ui/Notice'
 import { DeficiencyCard } from './DeficiencyCard'
 import { FollowUpDialog } from './FollowUpDialog'
 import { STATE_LABELS, sortDeficiencies } from './copy'

@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-const dirs = ['src/field/uploadQueue', 'src/field/deficiencies']
+const dirs = ['src/field/uploadQueue', 'src/deficiencies']
 
 /** 去掉註解，避免說明文字裡提到的 API 名稱造成誤判。 */
 const code = (text: string) =>

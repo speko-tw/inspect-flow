@@ -542,7 +542,10 @@ export function useSheetFlow(id: string, ownerId: string) {
       if (choice === 'result' && point.draft && !keepServerDraft) {
         await removeDraft(pointId, point.draft.version)
       }
-      if (choice === 'draft') {
+      // 我填的還沒選判定（或欄位不齊）：只能存回草稿，不能當結果送出（INTEG Q1）。
+      const chosenIsComplete =
+        Object.keys(answerErrors(point, chosenDraft, current)).length === 0
+      if (choice === 'draft' && chosenIsComplete) {
         const saved = (
           await resultsApi.put(id, pointId, {
             ...resultBody(point, chosenDraft),
@@ -555,6 +558,22 @@ export function useSheetFlow(id: string, ownerId: string) {
             row.point_id === pointId
               ? { ...row, result: saved, draft: null }
               : row,
+          ),
+        }
+        sheetRef.current = next
+        setSheet(next)
+      }
+      if (choice === 'draft' && !chosenIsComplete) {
+        const savedDraft = (
+          await draftsApi.put(id, pointId, {
+            ...answerBody(chosenDraft),
+            expected_version: point.draft?.version ?? null,
+          })
+        ).data
+        const next = {
+          ...current,
+          points: current.points.map((row) =>
+            row.point_id === pointId ? { ...row, draft: savedDraft } : row,
           ),
         }
         sheetRef.current = next
@@ -573,7 +592,7 @@ export function useSheetFlow(id: string, ownerId: string) {
       const edits = { ...editsRef.current }
       delete edits[pointId]
       replaceEdits(edits)
-      if (keepServerDraft)
+      if (keepServerDraft || (choice === 'draft' && !chosenIsComplete))
         rememberDraftBase(pointId, point.result?.revision ?? null)
       else clearDraftBase(pointId)
       setDraftConflictPointId(null)

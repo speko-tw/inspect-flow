@@ -1092,19 +1092,19 @@
     "excerpt": "<p className=\"sheet-review-counts\" aria-live=\"polite\"> <span>符合 {check.summary.pass_count}</span> <span>不符合 {check.summary.fail_count}</span> <span>不適用 {check.s"
   },
   {
-    "file": "field/deficiencies/FollowUpDialog.tsx",
+    "file": "deficiencies/FollowUpDialog.tsx",
     "signature": "a0bc1c76",
     "reason": "確認登記失敗時已由 confirm 同步聚焦結果選項或照片按鈕；欄旁保留錯誤文字，不另外移動焦點。",
     "excerpt": "<p className=\"deficiency-field-error\" id={resultErrorId} role=\"alert\" > 請選擇結果 </p>"
   },
   {
-    "file": "field/deficiencies/PhotoPicker.tsx",
+    "file": "deficiencies/PhotoPicker.tsx",
     "signature": "f20e48f8",
     "reason": "確認登記失敗時已由 confirm 同步聚焦結果選項或照片按鈕；欄旁保留錯誤文字，不另外移動焦點。",
     "excerpt": "<p className={missingRequired ? 'deficiency-photo-hint' : undefined} role={missingRequired ? 'alert' : undefined} > <span> {missingRequired ? '請至少附一張改善後照片' : '已"
   },
   {
-    "file": "field/deficiencies/PhotoPicker.tsx",
+    "file": "deficiencies/PhotoPicker.tsx",
     "signature": "b16ea8f2",
     "reason": "背景照片上傳失敗只在所屬縮圖提示；保留使用者目前的說明輸入焦點，重送及放棄入口緊鄰該照片。",
     "excerpt": "<p role=\"alert\">{photo.message || '照片尚未傳成功。'}</p>"

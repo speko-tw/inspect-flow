@@ -1,14 +1,14 @@
-import { fetchCurrentUser } from '../../auth/api'
-import { onSignedOut, onUserRemembered } from '../../auth/sessionMemory'
-import { HttpError } from '../../http'
+import { fetchCurrentUser } from '../auth/api'
+import { onSignedOut, onUserRemembered } from '../auth/sessionMemory'
+import { HttpError } from '../http'
 import {
   deficienciesApi,
   type FollowUpCreate,
   type FollowUpOut,
   type FollowUpState,
   type Method,
-} from '../../sheets'
-import { newIdempotencyKey } from '../uploadQueue/idempotencyKey'
+} from '../sheets'
+import { newIdempotencyKey } from '../field/uploadQueue/idempotencyKey'
 
 /** 只存記憶體，讓取消、切分頁與同人重登入保留輸入，不落地照片或帳號資料。 */
 export interface FollowUpDraft {

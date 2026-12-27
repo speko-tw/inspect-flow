@@ -3,7 +3,7 @@ import type {
   InspectionType,
   SheetPoint,
   SheetStatus,
-} from '../../sheets'
+} from '../sheets'
 
 /** T23、T33 傳入同一份單與快照，不以角色名稱推測權限。 */
 export interface DeficiencySheet {

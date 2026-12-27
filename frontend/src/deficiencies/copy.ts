@@ -3,7 +3,7 @@ import type {
   InspectionType,
   Method,
   Severity,
-} from '../../sheets'
+} from '../sheets'
 
 /** SHT-R77：類型只改處置方式，不改說明與照片的必填規則。 */
 export const METHODS: Record<InspectionType, readonly Method[]> = {

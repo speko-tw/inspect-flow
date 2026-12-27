@@ -1,6 +1,6 @@
-import { Badge, Button, Card, Thumb } from '../../components'
-import { photoImageUrl } from '../evidence/evidenceApi'
-import type { DeficiencyOut } from '../../sheets'
+import { Badge, Button, Card, Thumb } from '../components'
+import { photoImageUrl } from '../field/evidence/evidenceApi'
+import type { DeficiencyOut } from '../sheets'
 import { METHOD_LABELS, SEVERITY_LABELS, STATE_LABELS } from './copy'
 import type { InitialPhoto } from './types'
 

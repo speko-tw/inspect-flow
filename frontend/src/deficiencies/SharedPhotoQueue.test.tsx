@@ -2,17 +2,19 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { markSignedOut, rememberUser } from '../../auth/sessionMemory'
-import { disableSheetsMock } from '../../sheets'
-import { prepareAlbumPhoto } from '../evidence/albumImages'
+import { markSignedOut, rememberUser } from '../auth/sessionMemory'
+import { disableSheetsMock } from '../sheets'
+import { prepareAlbumPhoto } from '../field/evidence/albumImages'
 import {
   UploadQueueRoot,
   useUploadQueueApi,
-} from '../uploadQueue/UploadQueueProvider'
+} from '../field/uploadQueue/UploadQueueProvider'
 import { DeficienciesTab } from './DeficienciesTab'
 import { setupDeficiencies } from './testSupport'
 
-vi.mock('../evidence/albumImages', () => ({ prepareAlbumPhoto: vi.fn() }))
+vi.mock('../field/evidence/albumImages', () => ({
+  prepareAlbumPhoto: vi.fn(),
+}))
 
 beforeAll(() => {
   URL.createObjectURL = vi.fn(() => 'blob:demo-preview')

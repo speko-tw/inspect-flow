@@ -440,7 +440,11 @@ describe('T32 現場逐項流程', () => {
       [...comparison.querySelectorAll('strong')].map(
         (node) => node.textContent,
       ),
-    ).toEqual(['長度 20 mm', '長度 12 mm'])
+    ).toEqual(['20 mm', '12 mm'])
+    // 欄位名稱獨立一欄，兩個答案同一列（INTEG 看圖 3）。
+    expect(
+      comparison.querySelector('.sheet-conflict-row .sheet-conflict-label'),
+    ).toHaveTextContent('長度')
     expect(comparison).toHaveTextContent('DEMO 同事填的（已送出）')
     expect(comparison).toHaveTextContent('你剛才填的（還沒送出）')
     expect(snapshot.points[0]!.result).toEqual(otherResult)
@@ -454,6 +458,60 @@ describe('T32 現場逐項流程', () => {
     )
     expect(snapshot.points[0]!.result).toEqual(otherResult)
     expect(writeResult).not.toHaveBeenCalled()
+  })
+  it('INTEG Q1：草稿衝突選「用我填的」而我還沒選判定，要存回草稿，不能送結果', async () => {
+    const colleague = {
+      ...draft(null),
+      version: 2,
+      measurements: [{ field_id: 'length', value: '14' }],
+    }
+    const put = vi
+      .spyOn(draftsApi, 'put')
+      .mockRejectedValueOnce(
+        new SheetsApiError(409, 'result_draft.version_conflict'),
+      )
+      .mockImplementation(async (_id, _pointId, body) => {
+        const saved = {
+          ...draft(null),
+          version: 3,
+          outcome: body.outcome ?? null,
+          measurements: body.measurements ?? [],
+        }
+        snapshot.points[0]!.draft = saved
+        return { data: saved, created: false }
+      })
+    const writeResult = vi.spyOn(resultsApi, 'put')
+    mount()
+    const input = await screen.findByRole('textbox', { name: /長度/ })
+    fireEvent.change(input, { target: { value: '13' } })
+    snapshot.points[0]!.draft = colleague
+    fireEvent.click(screen.getByRole('button', { name: '暫存離開' }))
+    const comparison = await screen.findByRole('group', {
+      name: '兩份填寫內容',
+    })
+    expect(comparison).toHaveTextContent('14')
+    expect(comparison).toHaveTextContent('13')
+    // 對照每一列都有欄位名稱，兩個答案同一列；沒填的那邊寫「未填寫」。
+    const rows = comparison.querySelectorAll('.sheet-conflict-row')
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows)
+      expect(
+        row.querySelector('.sheet-conflict-label')?.textContent,
+      ).toBeTruthy()
+    expect([...rows].some((row) => row.textContent?.includes('長度'))).toBe(
+      true,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '用我填的' }))
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
+    expect(put.mock.calls[1]![2]).toMatchObject({
+      expected_version: 2,
+      measurements: [{ field_id: 'length', value: '13' }],
+    })
+    expect(writeResult).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: '兩份填寫內容' })).toBeNull(),
+    )
+    expect(snapshot.points[0]!.draft?.version).toBe(3)
   })
   it('沒有原始版本備份時不自動升格伺服器草稿', async () => {
     snapshot.points[0]!.result = {
