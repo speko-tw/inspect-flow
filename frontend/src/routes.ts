@@ -309,6 +309,11 @@ export const ROUTES = {
     title: TERMS.open,
     permission: 'project-access',
   },
+  projectSheetsMany: {
+    path: '/projects/:projectId/sheets/new/many',
+    title: '一次開多張',
+    permission: 'project-access',
+  },
   projectProgress: {
     path: '/projects/:projectId/sheets',
     title: PAGE_TITLES.projectProgress,
@@ -388,11 +393,6 @@ export const ROUTES = {
  * 各任務與測試引用同一份，不各寫各的。
  */
 export const PLANNED_ROUTES = {
-  projectSheetsMany: {
-    path: '/projects/:projectId/sheets/new/many',
-    title: '一次開多張',
-    permission: 'project-access',
-  },
   projectSheetEdit: {
     path: '/projects/:projectId/sheets/:sheetId/edit',
     title: '修改查驗單',
@@ -550,6 +550,7 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.projectSheetDeficiencies, end: true },
   { route: ROUTES.projectSheetLog, end: true },
   { route: ROUTES.projectSheetNew, end: true },
+  { route: ROUTES.projectSheetsMany, end: true },
   { route: ROUTES.projectProgressTask, end: true },
   { route: ROUTES.projectProgress, end: true },
   { route: ROUTES.projectReports, end: true },

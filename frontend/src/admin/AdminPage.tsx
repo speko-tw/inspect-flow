@@ -52,6 +52,7 @@ import TemporaryPassword from './TemporaryPassword'
 import { TemplateTabs } from './templates/TemplateTabs'
 
 const OpenSheetPage = lazy(() => import('./sheets/open/OpenSheetPage'))
+const OpenManyPage = lazy(() => import('./sheets/open-many/OpenManyPage'))
 
 const PlanningPage = lazy(() => import('./planning/PlanningPage'))
 const AuditLogPage = lazy(() => import('./audit-log/AuditLogPage'))
@@ -90,6 +91,7 @@ const PROJECT_PAGE_ROUTES = [
   ROUTES.projectTask,
   ROUTES.projectTaskEdit,
   ROUTES.projectSheetNew,
+  ROUTES.projectSheetsMany,
   ROUTES.projectProgress,
   ROUTES.projectReports,
   ROUTES.projectProgressTask,
@@ -170,6 +172,24 @@ function OpenSheetRoute({
   const { user } = useCurrentUser()
   return (
     <OpenSheetPage
+      viewerPermissions={permissions}
+      canApplyTemplates={canApplyTemplates}
+      userId={user.id}
+    />
+  )
+}
+
+/** 一次開多張：同樣需要目前登入者，暫存的未確認送出才只給同一個人。 */
+function OpenManyRoute({
+  permissions,
+  canApplyTemplates,
+}: {
+  permissions: string[]
+  canApplyTemplates: boolean
+}) {
+  const { user } = useCurrentUser()
+  return (
+    <OpenManyPage
       viewerPermissions={permissions}
       canApplyTemplates={canApplyTemplates}
       userId={user.id}
@@ -365,6 +385,21 @@ const PROJECT_ROUTES = (
         </ProjectSectionPage>
       }
       path={nestedRoutePath(ROUTES.projectSheetNew, ROUTES.adminShell)}
+    />
+    <Route
+      element={
+        <ProjectSectionPage section="sheets">
+          {(permissions, canApplyTemplates) => (
+            <AdminRouteSuspense>
+              <OpenManyRoute
+                permissions={permissions}
+                canApplyTemplates={canApplyTemplates}
+              />
+            </AdminRouteSuspense>
+          )}
+        </ProjectSectionPage>
+      }
+      path={nestedRoutePath(ROUTES.projectSheetsMany, ROUTES.adminShell)}
     />
     <Route
       element={<SheetDetailSection />}

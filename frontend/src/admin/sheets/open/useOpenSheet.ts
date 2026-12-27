@@ -121,6 +121,7 @@ export function useOpenSheet(projectId: string, from: string | null) {
     setZones,
     systems,
     batches,
+    setBatches,
     assignees,
     loading,
     loadError,

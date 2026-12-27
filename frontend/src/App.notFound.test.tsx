@@ -466,12 +466,16 @@ describe('舊網址（SHT-AC91）', () => {
     expect(dataRequestsOf()).toEqual([])
   })
 
-  // 開單頁已掛上：/sheets/new 進到開單頁（沒有權限就是無權限頁，兩者都代表路由
-  // 已掛上、不是找不到），不被當成單頁詳情、不拿 "new" 當查驗單編號問後端。
-  it('/sheets/new 進到開單頁，不當成單頁詳情、不拿 new 問後端', async () => {
+  // 開單頁已掛上：/sheets/new 與 /sheets/new/many 進到開單頁（有權限才能開單，
+  // 沒有就說明原因），不被當成單頁詳情、不拿 "new" 當查驗單編號去問後端。
+  it.each([
+    '/projects/project-a/sheets/new',
+    '/projects/project-a/sheets/new/many',
+  ])('%s 進到開單頁，不當成單頁詳情、不拿 new 問後端', async (path) => {
     stubBackend(OFFICE)
-    await renderApp('/projects/project-a/sheets/new')
+    await renderApp(path)
 
+    // 頁面是延遲載入的，等久一點；有權限看到開單頁，沒權限看到說明或無權限頁（都代表路由已掛上，不是找不到）。
     await waitFor(
       () =>
         expect(document.body.textContent).toMatch(

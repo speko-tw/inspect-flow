@@ -1,0 +1,609 @@
+/*
+ * 一次開多張：只放排版。顏色、字級、圓角一律來自共用元件與 token。
+ * 電腦是一列一張的表格；手機（40rem 以下）每列變成一張卡片。
+ */
+.page {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.page select {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+}
+.form {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.contents {
+  display: contents;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.header {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.title {
+  margin: 0;
+  font-size: var(--font-size-heading);
+}
+.header :global(.segmented-filter) {
+  margin-bottom: 0;
+}
+.header :global(.segmented-filter-option) {
+  white-space: nowrap;
+}
+.intro {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 var(--space-3);
+}
+.intro > * {
+  margin: 0;
+}
+.card {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  min-width: 0;
+}
+.card > * {
+  margin: 0;
+}
+.settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 13rem));
+  gap: var(--space-2);
+  align-items: start;
+}
+.pair input,
+.pair select {
+  box-sizing: border-box;
+  height: 48px;
+  min-height: 48px;
+}
+.assigneeCell {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.compactCheck {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+}
+.compactCheck input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+.noticeLine {
+  display: block;
+}
+
+.rows {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.head {
+  display: none;
+}
+.row {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+}
+.row[data-bad] {
+  border-color: var(--color-status-danger);
+}
+.number {
+  display: flex;
+  align-items: center;
+}
+.numberOnly {
+  display: none;
+}
+.cardTitle {
+  font-weight: 700;
+}
+.cell {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+  min-width: 0;
+}
+.cell input:not([type='checkbox']),
+.cell select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+}
+.cellLabel {
+  font-weight: 700;
+}
+.zoneButton {
+  width: 100%;
+  min-height: 48px;
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+}
+.error {
+  color: var(--color-status-danger);
+  font-size: var(--font-size-small);
+}
+.listError {
+  margin: 0;
+  color: var(--color-status-danger);
+}
+.expand .cellLabel,
+.qtyBlock .cellLabel {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+}
+.expand {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 40.0625rem) {
+  .head,
+  .row {
+    grid-template-columns:
+      2rem minmax(9rem, 1.6fr) minmax(8rem, 1.3fr) minmax(7rem, 1fr)
+      minmax(8rem, 1fr) minmax(9rem, 1.2fr) 5rem;
+    gap: var(--space-2);
+    align-items: start;
+  }
+  .head {
+    display: grid;
+    padding-inline: var(--space-3);
+    font-weight: 700;
+  }
+  .cardTitle {
+    display: none;
+  }
+  .numberOnly {
+    display: inline;
+    min-height: 48px;
+    line-height: 48px;
+  }
+  .cellLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 40rem) {
+  .header :global(.segmented-filter) {
+    width: 100%;
+  }
+  .header :global(.segmented-filter-option) {
+    flex: 1;
+  }
+  .row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wide {
+    grid-column: 1 / -1;
+  }
+  .pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.checklistActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.checklistActions > * {
+  flex: 0 1 auto;
+}
+.summary,
+.moreToggle {
+  display: none;
+}
+.more {
+  display: contents;
+}
+.moreSummary {
+  display: none;
+  margin: 0;
+}
+.moreBody {
+  display: contents;
+}
+.deleteCell {
+  min-width: 0;
+}
+@media (max-width: 40rem) {
+  .settings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .row {
+    gap: var(--space-2);
+  }
+  .number {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .deleteCell {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+  }
+  .deleteCell button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .more {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .moreToggle {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-link);
+    font: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    justify-self: start;
+  }
+  .moreSummary {
+    display: block;
+  }
+  .moreBody {
+    display: none;
+  }
+  .moreBody[data-open] {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .summary {
+    display: none;
+  }
+  .row[data-collapsed] > .summary {
+    display: flex;
+    grid-row: 1;
+    grid-column: 1;
+    align-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-text-primary);
+    font: inherit;
+    font-weight: 400;
+    text-align: start;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .row[data-collapsed] > :not(.summary):not(.deleteCell) {
+    display: none;
+  }
+}
+
+.settingLabel {
+  font-weight: 700;
+}
+/* 進貨數量與單位：兩個小欄位排同一行、靠右，不再各占半個螢幕。 */
+.qtyBlock {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 9rem));
+  justify-content: end;
+  gap: var(--space-2);
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.qtyBlock > .cell {
+  flex: 0 1 11rem;
+}
+.summaryName {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.summaryMeta {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 40rem) {
+  .qtyBlock {
+    display: none;
+  }
+  .row[data-more] > .qtyBlock {
+    display: grid;
+  }
+  .row[data-collapsed] > .summary {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    min-height: 44px;
+  }
+}
+
+.paste {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.paste textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.pasteActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* 貼上預覽：電腦是一張真正的表格（表頭一次、一列一行）；手機每列一張卡，
+   沒問題的列收成一行。 */
+.previewTable {
+  width: 100%;
+  border-collapse: collapse;
+}
+.previewTable th:nth-child(2) {
+  min-width: 9rem;
+}
+.previewTable th:nth-child(3) {
+  min-width: 14rem;
+}
+.previewTable th:nth-child(4) {
+  min-width: 8rem;
+}
+.previewTable th:nth-child(5) {
+  min-width: 12rem;
+}
+.previewNumber {
+  text-align: right;
+}
+.narrowErrors > span {
+  display: block;
+}
+.typeSlot {
+  min-width: 0;
+}
+@media (max-width: 40rem) {
+  .typeSlot {
+    flex: 1 0 100%;
+  }
+}
+.previewTable th {
+  text-align: left;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+.previewTable td {
+  vertical-align: top;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  min-width: 0;
+}
+.previewTable th:first-child,
+.previewNumber {
+  width: 2.5rem;
+}
+.previewTable td > * {
+  min-width: 0;
+}
+.previewTable input,
+.previewTable select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+}
+.previewTable td > span {
+  display: block;
+}
+.previewTable tr[data-bad] {
+  background: var(--color-status-danger-bg);
+}
+.previewSummary {
+  display: none;
+}
+.zoneEdit {
+  display: grid;
+  gap: var(--space-1);
+}
+.zoneText {
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: var(--space-1) 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  min-height: 40px;
+}
+.linkButton {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--color-link);
+  text-decoration: underline;
+  cursor: pointer;
+}
+@media (max-width: 40rem) {
+  .previewTable,
+  .previewTable tbody,
+  .previewTable tr,
+  .previewTable td {
+    display: block;
+    width: 100%;
+  }
+  .previewTable thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .previewTable tr {
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .previewTable td {
+    border: 0;
+  }
+  .previewTable td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: var(--font-size-small);
+    color: var(--color-text-secondary);
+  }
+  .previewNumber {
+    display: none !important;
+  }
+  .previewTable tr:not([data-collapsed]) > .previewSummary {
+    display: none;
+  }
+  .previewTable tr[data-collapsed] > .previewSummary {
+    display: block;
+  }
+  .previewTable tr[data-collapsed] > td:not(.previewSummary) {
+    display: none;
+  }
+}
+.newBatch {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+}
+.duplicate {
+  grid-column: 1 / -1;
+}
+
+/* 同一列的控制項上下緣對齊：電腦版整列拉齊高度（UDS-R42 第 5 條）。 */
+.settings > * {
+  min-width: 0;
+}
+.settings input:not([type='checkbox']),
+.settings select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  min-height: 48px;
+}
+.qtyBlock > .cell {
+  min-width: 0;
+}
+.qtyBlock .cellLabel,
+.expand .cellLabel {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 40.0625rem) {
+  .row {
+    align-items: stretch;
+  }
+  .row > .cell,
+  .moreBody > .cell {
+    align-content: stretch;
+    grid-template-rows: 1fr;
+  }
+  .row > .cell > :is(input:not([type='checkbox']), select, button),
+  .moreBody > .cell > :is(input:not([type='checkbox']), select, button) {
+    height: 100%;
+    min-height: 48px;
+  }
+}
+@media (max-width: 40rem) {
+  .row[data-collapsed] > .summary {
+    align-self: stretch;
+  }
+}
+
+.cardHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+.cardHeader > h2 {
+  margin: 0;
+}
+.headerActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.paste {
+  flex: 1 0 100%;
+}
+@media (max-width: 40rem) {
+  /* 收合的卡不放刪除鈕（高度會跟著摘要拉長）；展開後在標題右側固定 44px。 */
+  .row[data-collapsed] > .deleteCell {
+    display: none;
+  }
+  .row:not([data-collapsed]) > .deleteCell button {
+    height: 44px;
+    min-height: 44px;
+  }
+  .deleteCell {
+    align-self: start;
+  }
+}
+
+/* 預覽列收成一行（手機）：整行是一顆可點的按鈕。 */
+.previewSummaryButton {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: var(--space-2) 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}

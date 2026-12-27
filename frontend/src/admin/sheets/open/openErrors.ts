@@ -9,6 +9,11 @@ import { SheetsApiError } from '../../../sheets'
 export type OpenFailure = {
   /** 欄位名稱（`errors[key]`）→ 欄位旁的說明。 */
   fields: Record<string, string>
+  /**
+   * 依列分的欄位錯誤（列號 0 起算；一次多張指到「第幾列、哪一欄」）。
+   * 單張頁只有第 0 列，仍看 `fields`。
+   */
+  rowFields: Record<number, Record<string, string>>
   /** 對不到欄位的錯誤，列在送出鈕上方。 */
   unplaced: string[]
   /** 來源單已刪除：指到哪一列（0 起算），沒有就是 null。 */
@@ -81,9 +86,13 @@ function reasonFor(code: string | undefined, status: number): string {
   return '送出的內容有問題，請檢查後再試。'
 }
 
-export function classifyOpenFailure(caught: unknown): OpenFailure {
+export function classifyOpenFailure(
+  caught: unknown,
+  options: { multi?: boolean } = {},
+): OpenFailure {
   const result: OpenFailure = {
     fields: {},
+    rowFields: {},
     unplaced: [],
     sourceGone: null,
     uncertain: false,
@@ -120,13 +129,18 @@ export function classifyOpenFailure(caught: unknown): OpenFailure {
         name === 'locations' && segments[5] === 'received_qty'
           ? `qty-${segments[4]}`
           : name
-      result.fields[key] =
+      const text =
         name === 'system' &&
         caught.code === 'inspection_task.system_code_conflict'
           ? '這個系統代碼已經有別的系統在用，請改一個。'
           : (FIELD_TEXT[field.code] ?? GENERIC_FIELD_TEXT)
+      result.fields[key] = text
+      if (Number.isInteger(row)) (result.rowFields[row] ??= {})[key] = text
     } else {
-      unplaced.add(reasonFor(field.code, caught.status))
+      // 一次多張時指到「第幾列」，單張不加列號。
+      const where =
+        options.multi && Number.isInteger(row) ? `第 ${row + 1} 列：` : ''
+      unplaced.add(where + reasonFor(field.code, caught.status))
     }
   }
   if (!caught.fields?.length)

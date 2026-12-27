@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router'
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router'
 import { BackLink } from '../../../layout/BackLink'
 import { BUTTON_COPY } from '../../../terms'
 import {
@@ -11,12 +17,7 @@ import {
   WizardPreview,
   WizardSection,
 } from '../../../components'
-import {
-  sheetsApi,
-  type DuplicateMatch,
-  type OpenBatchResponse,
-  type OpenMode,
-} from '../../../sheets'
+import { sheetsApi, type DuplicateMatch, type OpenMode } from '../../../sheets'
 import { Notice } from '../../../ui/Notice'
 import { SheetStatusBadge } from '../../../components'
 import {
@@ -37,12 +38,13 @@ import {
   type OpenForm,
 } from './openForm'
 import {
-  clearPendingOpen,
-  readPendingOpen,
-  savePendingOpen,
-} from '../../../shared/pendingOpenStorage'
-import { ConfirmBox } from '../../../ui/ConfirmBox'
-import { classifyOpenFailure } from './openErrors'
+  DiscardConfirm,
+  SourceGoneNotice,
+  UnknownActions,
+  UnknownResultNotice,
+} from './OpenSubmissionParts'
+import { SystemField, TypeField, openTypeLabel } from './OpenSharedFields'
+import { useOpenSubmission } from './useOpenSubmission'
 import { useOpenSheet } from './useOpenSheet'
 import { ChecklistLocationFields } from './SelectionFields'
 import styles from './open.module.css'
@@ -61,12 +63,6 @@ function formatCreatedAt(value: string): string {
     hour12: false,
   }).format(date)
 }
-
-const TYPES = [
-  { value: 'INTAKE', label: '進料' },
-  { value: 'BUILD', label: '施工' },
-  { value: 'TEST', label: '測試' },
-] as const
 
 /** SHT-AC94：路由參數變更重建表單，避免跨專案或來源沿用輸入。 */
 export default function OpenSheetPage({
@@ -114,36 +110,45 @@ function OpenSheetForm({
 }) {
   const data = useOpenSheet(projectId, from)
   const { form, setForm } = data
+  const navigate = useNavigate()
   const [, setSearch] = useSearchParams()
-  const [errors, setErrors] = useState<Record<string, string>>({})
-  const [message, setMessage] = useState('')
-  // 對不到欄位的錯誤，列在送出鈕上方；來源單已刪除另外處理。
-  const [unplaced, setUnplaced] = useState<string[]>([])
-  const [sourceGone, setSourceGone] = useState<number | null>(null)
-  // 結果未知（逾時、斷線、伺服器錯誤、成功回應讀不出來）：保留原內容與原
-  // 冪等鍵，表單唯讀，只能「再確認一次」，伺服器會回放同一批，不會重複開單。
-  // 重新整理後這個狀態與鍵都會消失（草稿沒有暫存），所以離頁提醒照舊，並請
-  // 使用者先到清單看看有沒有這張單。
-  type OpenBody = Parameters<typeof sheetsApi.createBatch>[1]
-  // 重新整理或回來時，若有「已送出、結果未確認」的暫存，直接進未知狀態。
-  const [saved] = useState(() =>
-    readPendingOpen<OpenBody, OpenForm>(projectId, userId),
-  )
-  const [unknown, setUnknown] = useState(Boolean(saved))
-  const [discarding, setDiscarding] = useState(false)
-  const unknownRequest = useRef<{ body: OpenBody; key: string } | null>(
-    saved ? { body: saved.body, key: saved.key } : null,
-  )
+  // 送出流程（冪等鍵、結果未知、暫存、錯誤分類）與一次多張頁共用同一份。
+  const submission = useOpenSubmission<OpenForm>({
+    projectId,
+    userId,
+    kind: 'single',
+  })
+  const { saved, unknown, busy, result, failure, discarding } = submission
+  const foreign = submission.foreign
+  const [localErrors, setLocalErrors] = useState<Record<string, string>>({})
+  const [localMessage, setLocalMessage] = useState('')
+  const errors = failure ? failure.fields : localErrors
+  const unplaced = failure?.unplaced ?? []
+  const sourceGone = failure?.sourceGone ?? null
+  const message =
+    localMessage ||
+    (!failure ||
+    (failure.sourceGone !== null &&
+      !failure.unplaced.length &&
+      !Object.keys(failure.fields).length)
+      ? ''
+      : Object.keys(failure.fields).length
+        ? '請檢查標示欄位，或稍後再試一次。'
+        : '請依下方說明處理後再試一次。')
   const formRestored = useRef(false)
-  const [result, setResult] = useState<OpenBatchResponse | null>(null)
   // 就地新增位置的輸入不在主表單裡，併入同一個離頁保護。
   const [zoneDirty, setZoneDirty] = useState(false)
+  // 切到「一次多張」時內容跟著帶過去，不跳離頁提醒。
+  const [switching, setSwitching] = useState(false)
   const guard = useUnsavedNavigationGuard(
-    (data.dirty || zoneDirty) && !result && !data.loading,
+    (data.dirty || zoneDirty) && !result && !data.loading && !switching,
   )
+  const location = useLocation()
+  const carried = useRef(false)
+  // 從一次多張帶來的完整多列草稿：切回去時原封不動還給它（第 2 列起的內容保留）。
+  const draft = (location.state as { draft?: unknown } | null)?.draft
   const [dialog, setDialog] = useState<'zone' | 'template' | null>(null)
   const [enterOtherSystem, setEnterOtherSystem] = useState(false)
-  const [busy, setBusy] = useState(false)
   const [undone, setUndone] = useState(false)
   const [duplicateResult, setDuplicateResult] = useState<{
     key: string
@@ -155,14 +160,8 @@ function OpenSheetForm({
     duplicateResult.key === duplicateKey ? duplicateResult.matches : []
   const duplicateError =
     duplicateResult.key === duplicateKey && duplicateResult.error
-  const request = useRef(
-    saved
-      ? { fingerprint: JSON.stringify(saved.body), key: saved.key }
-      : { fingerprint: '', key: '' },
-  )
-  const pending = useRef(false)
   const root = useRef<HTMLDivElement>(null)
-  const [focusRequest, setFocusRequest] = useState(0)
+  const focusRequest = submission.focusRequest
 
   function change(next: Partial<OpenForm>) {
     const matchingSystem = next.system
@@ -183,6 +182,28 @@ function OpenSheetForm({
     formRestored.current = true
     setForm(saved.form)
   }, [saved, data.loading, setForm])
+
+  // 暫存是「一次多張」送出的：導回那一頁用原鍵核對，不在這頁處理。
+  useEffect(() => {
+    if (foreign === 'many')
+      navigate(`/projects/${projectId}/sheets/new/many`, { replace: true })
+  }, [foreign, navigate, projectId])
+
+  // 從一次多張切過來：把第 1 張的內容放回表單。
+  useEffect(() => {
+    const carry = (location.state as { carry?: OpenForm } | null)?.carry
+    if (!carry || carried.current || data.loading || saved) return
+    carried.current = true
+    setForm({ ...carry, from_task_id: undefined })
+  }, [location.state, data.loading, saved, setForm])
+  useEffect(() => {
+    if (!switching) return
+    navigate(`/projects/${projectId}/sheets/new/many`, {
+      state: { carry: form, draft },
+    })
+    // 只在按下切換的那一刻執行。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [switching])
 
   useEffect(() => {
     if (!focusRequest) return
@@ -228,94 +249,16 @@ function OpenSheetForm({
   }, [form.name, form.locations, projectId, result, duplicateKey])
 
   async function submit(mode: OpenMode) {
-    if (pending.current) return
     const problems = validate(form, mode === 'DISPATCH')
-    setErrors(problems)
-    setMessage('')
-    setUnplaced([])
-    setSourceGone(null)
+    setLocalErrors(problems)
+    setLocalMessage('')
+    submission.setFailure(null)
     if (Object.keys(problems).length) {
-      setMessage('請補齊標示的欄位。')
-      setFocusRequest((value) => value + 1)
+      setLocalMessage('請補齊標示的欄位。')
+      submission.requestFocus()
       return
     }
-    const body = { mode, rows: [openRow(form)] }
-    const fingerprint = JSON.stringify(body)
-    // R22：同內容沿用原鍵；內容變了（只會發生在上一次被明確拒絕之後）才換鍵。
-    if (request.current.fingerprint !== fingerprint) {
-      request.current = { fingerprint, key: crypto.randomUUID() }
-    }
-    await send(body, request.current.key, true)
-  }
-
-  /** 結果未知時，用原內容、原鍵再問一次；不得換內容或換模式。 */
-  async function recheck() {
-    const sent = unknownRequest.current
-    if (pending.current || !sent) return
-    await send(sent.body, sent.key, false)
-  }
-
-  async function send(
-    body: Parameters<typeof sheetsApi.createBatch>[1],
-    key: string,
-    firstSend: boolean,
-  ) {
-    pending.current = true
-    setBusy(true)
-    // 送出前先存：網路卡住時重新整理，也能用原內容、原鍵核對。
-    if (firstSend)
-      savePendingOpen({
-        projectId,
-        userId,
-        mode: body.mode,
-        body,
-        form,
-        key,
-        savedAt: Date.now(),
-      })
-    try {
-      const response = await sheetsApi.createBatch(projectId, body, key)
-      clearPendingOpen(projectId)
-      unknownRequest.current = null
-      setUnknown(false)
-      setResult(response.data)
-    } catch (caught) {
-      const failure = classifyOpenFailure(caught)
-      if (failure.uncertain) {
-        // 不知道有沒有建立：鎖住表單，只能原鍵核對。
-        unknownRequest.current = { body, key }
-        setUnknown(true)
-        setErrors({})
-        setUnplaced([])
-        setSourceGone(null)
-        setMessage('')
-        return
-      }
-      // 明確被拒絕（4xx）：解鎖，照一般錯誤處理。
-      clearPendingOpen(projectId)
-      unknownRequest.current = null
-      setUnknown(false)
-      setErrors(failure.fields)
-      setUnplaced(failure.unplaced)
-      setSourceGone(failure.sourceGone)
-      // 舊的冪等鍵被別的內容或已復原的那批佔用：換新鍵再送，不會重複建立。
-      if (failure.newKey) request.current = { fingerprint: '', key: '' }
-      const onlySourceGone =
-        failure.sourceGone !== null &&
-        !failure.unplaced.length &&
-        !Object.keys(failure.fields).length
-      setMessage(
-        onlySourceGone
-          ? ''
-          : Object.keys(failure.fields).length
-            ? '請檢查標示欄位，或稍後再試一次。'
-            : '請依下方說明處理後再試一次。',
-      )
-      setFocusRequest((value) => value + 1)
-    } finally {
-      pending.current = false
-      setBusy(false)
-    }
+    await submission.submit({ mode, rows: [openRow(form)] }, form)
   }
 
   const lockable = (title: string) => (unknown ? `${title}（已鎖住）` : title)
@@ -332,6 +275,7 @@ function OpenSheetForm({
       ?.point_count ?? 0
   const step = !form.checklist_id ? 1 : !form.name.trim() || !count ? 2 : 3
   const back = `/projects/${projectId}/sheets`
+  if (foreign) return null
   if (data.loading)
     return (
       <Notice variant="info" autoReveal={false}>
@@ -354,8 +298,8 @@ function OpenSheetForm({
           setSearch({ from: id })
         }}
         onUndone={() => {
-          request.current = { fingerprint: '', key: '' }
-          setResult(null)
+          submission.resetKey()
+          submission.setResult(null)
           setForm(emptyForm())
           data.resetBaseline(JSON.stringify(emptyForm()))
           setUndone(true)
@@ -371,10 +315,12 @@ function OpenSheetForm({
           label="開單方式"
           value="one"
           options={[
-            { value: 'one', label: '一張' },
-            { value: 'many', label: '一次多張', disabled: true },
+            { value: 'one', label: '一張', disabled: busy || unknown },
+            { value: 'many', label: '一次多張', disabled: busy || unknown },
           ]}
-          onChange={() => {}}
+          onChange={(value) => {
+            if (value === 'many') setSwitching(true)
+          }}
         />
       </div>
       <div className={styles.intro}>
@@ -396,39 +342,21 @@ function OpenSheetForm({
       </div>
       {undone && <Notice>已復原這批，沒有留下查驗單。</Notice>}
       {sourceGone !== null && (
-        <Notice variant="error">
-          {sourceGone > 0 ? `第 ${sourceGone + 1} 張：` : ''}
-          原本那張單已經刪除，沒辦法照它再開。
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => {
-              setForm((previous) => ({ ...previous, from_task_id: null }))
-              setSourceGone(null)
-            }}
-          >
-            保留內容，另外開一張
-          </Button>
-        </Notice>
+        <SourceGoneNotice
+          row={sourceGone}
+          onKeep={() => {
+            setForm((previous) => ({ ...previous, from_task_id: null }))
+            submission.setFailure((previous) =>
+              previous ? { ...previous, sourceGone: null } : previous,
+            )
+          }}
+        />
       )}
       {unknown && (
-        <Notice variant="error">
-          <span className={styles.noticeLine}>還不確定有沒有建立。</span>
-          <span className={styles.noticeLine}>
-            按「再確認一次」，不會重複開單。
-          </span>
-          <span className={styles.noticeLine}>
-            內容先鎖住；要離開請先到清單看有沒有這張單。
-          </span>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={busy}
-            onClick={() => setDiscarding(true)}
-          >
-            我確定沒有要這批，重新填
-          </Button>
-        </Notice>
+        <UnknownResultNotice
+          busy={busy}
+          onDiscard={() => submission.setDiscarding(true)}
+        />
       )}
       {message && (
         <Notice variant="error" autoReveal={false}>
@@ -487,10 +415,7 @@ function OpenSheetForm({
                   .join('｜')}
               </p>
               <p className="meta-data">
-                {
-                  TYPES.find((item) => item.value === form.inspection_type)
-                    ?.label
-                }
+                {openTypeLabel(form.inspection_type)}
                 {form.system.name ? `・${form.system.name}` : ''}
                 {pointCount ? `・${pointCount} 個檢查項目` : ''}
               </p>
@@ -507,19 +432,11 @@ function OpenSheetForm({
           }
           actions={
             unknown ? (
-              <>
-                <Link className="btn btn-secondary" to={back}>
-                  回清單看看
-                </Link>
-                <Button
-                  type="button"
-                  variant="primary"
-                  loading={busy}
-                  onClick={() => void recheck()}
-                >
-                  再確認一次
-                </Button>
-              </>
+              <UnknownActions
+                back={back}
+                busy={busy}
+                onRecheck={() => void submission.recheck()}
+              />
             ) : (
               <>
                 <Button
@@ -548,83 +465,21 @@ function OpenSheetForm({
               title={lockable('查什麼')}
               done={!!form.checklist_id}
             >
-              <div className={styles.stack}>
-                <SegmentedFilter
-                  label="類型"
-                  value={form.inspection_type}
-                  options={TYPES}
-                  onChange={(type) => {
-                    setEnterOtherSystem(false)
-                    setForm(selectType(form, type, data.checklists))
-                  }}
-                />
-                <p className="field-hint">
-                  {
-                    {
-                      INTAKE: '進料：材料或設備進場時查',
-                      BUILD: '施工：施作中或完成後查位置',
-                      TEST: '測試：試水壓、試運轉、漏風測試',
-                    }[form.inspection_type]
-                  }
-                </p>
-              </div>
-              <Field
-                id="open-system"
-                label="系統"
-                hint="預設跟著檢查表，可改選或自己輸入"
-                required
+              <TypeField
+                value={form.inspection_type}
+                onChange={(type) => {
+                  setEnterOtherSystem(false)
+                  setForm(selectType(form, type, data.checklists))
+                }}
+              />
+              <SystemField
+                form={form}
+                systems={data.systems}
                 error={errors.system}
-              >
-                <select
-                  value={enterOtherSystem ? '__other' : form.system.name || ''}
-                  onChange={(e) => {
-                    const match = data.systems.find(
-                      (s) => s.name === e.target.value,
-                    )
-                    setEnterOtherSystem(e.target.value === '__other')
-                    change({
-                      system:
-                        e.target.value === '__other'
-                          ? { name: '', code: undefined }
-                          : { name: e.target.value, code: match?.code },
-                    })
-                  }}
-                >
-                  <option value="">選擇系統</option>
-                  {form.system.name &&
-                    !data.systems.some(
-                      (item) => item.name === form.system.name,
-                    ) && (
-                      <option value={form.system.name}>
-                        {form.system.name}
-                      </option>
-                    )}
-                  {data.systems.map((item) => (
-                    <option
-                      key={`${item.code}:${item.name}`}
-                      value={item.name}
-                    >
-                      {item.name}
-                    </option>
-                  ))}
-                  <option value="__other">其他，自己輸入</option>
-                </select>
-              </Field>
-              {enterOtherSystem && (
-                <Field
-                  id="open-system-other"
-                  label="輸入系統名稱"
-                  required
-                  error={errors.system}
-                >
-                  <Input
-                    value={form.system.name}
-                    onChange={(event) =>
-                      change({ system: { name: event.target.value } })
-                    }
-                  />
-                </Field>
-              )}
+                enterOther={enterOtherSystem}
+                onEnterOther={setEnterOtherSystem}
+                change={change}
+              />
               <ChecklistLocationFields
                 part="checklist"
                 data={data}
@@ -764,17 +619,10 @@ function OpenSheetForm({
         </WizardLayout>
       </fieldset>
       {discarding && (
-        <ConfirmBox
-          title="這批可能已經建立了"
-          variant="danger"
-          role="dialog"
-          confirmLabel="丟掉這批，重新填"
-          onCancel={() => setDiscarding(false)}
+        <DiscardConfirm
+          onCancel={() => submission.setDiscarding(false)}
           onConfirm={() => {
-            // 先說明可能已建立，使用者確認後才清掉暫存與鎖定。
-            clearPendingOpen(projectId)
-            unknownRequest.current = null
-            request.current = { fingerprint: '', key: '' }
+            submission.discard()
             const fresh = selectType(
               emptyForm(),
               form.inspection_type,
@@ -782,17 +630,8 @@ function OpenSheetForm({
             )
             setForm(fresh)
             data.resetBaseline(JSON.stringify(fresh))
-            setUnknown(false)
-            setDiscarding(false)
           }}
-        >
-          <p>
-            請先到查驗單清單看看有沒有這張單。確定不要這批，才按「丟掉這批，重新填」。
-          </p>
-          <p>
-            如果剛才其實有建立，清單會多一張，可以在那張單按復原或刪除草稿。
-          </p>
-        </ConfirmBox>
+        />
       )}
       <UnsavedLeaveBox guard={guard} />
       {dialog === 'zone' && (
