@@ -28,6 +28,7 @@ export function PlanningFormActions({
         aria-label="表單操作"
         aria-describedby={confirming ? confirmationHintId : undefined}
         className="planning-form-actions"
+        desktopSticky
       >
         <Button
           type="button"

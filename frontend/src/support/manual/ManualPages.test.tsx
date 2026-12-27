@@ -1,7 +1,14 @@
 // 手冊與 Q&A 頁面（SUP-AC07、AC18、AC20、AC21）：經由 `<App />` 的真實
 // 路由渲染，內容用第一批的實際 Markdown。
 
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import {
   afterEach,
@@ -577,10 +584,13 @@ describe('本頁目錄目前段落（SUP-R45）', () => {
       document.getElementById(link.getAttribute('href')!.split('#')[1])!,
     )
     expect(targets.length).toBeGreaterThan(2)
-    expect(observer).toHaveBeenCalledWith(expect.any(Function), {
-      rootMargin: `0px 0px -${window.innerHeight - 1}px 0px`,
+    // 觀察器在目錄顯示後的 effect 才建立，要等它建好再斷言。
+    await waitFor(() => {
+      expect(observer).toHaveBeenCalledWith(expect.any(Function), {
+        rootMargin: `0px 0px -${window.innerHeight - 1}px 0px`,
+      })
+      expect(observe.mock.calls.map(([target]) => target)).toEqual(targets)
     })
-    expect(observe.mock.calls.map(([target]) => target)).toEqual(targets)
 
     const positions = targets.map(() => 1000)
     targets.forEach((target, index) => {

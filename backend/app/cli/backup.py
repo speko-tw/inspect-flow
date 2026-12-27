@@ -389,7 +389,13 @@ def _copy_one(
             actual = sha256_file(old_path, deadline.check)
             truth = expected.get(name)
             if truth is None:
-                truth = sha256_file(source, deadline.check)
+                # 沒有資料庫記錄的檔案（孤兒）可能在這時被清掉：記為
+                # 略過。被引用的檔案缺失不在這裡救；它不會進清單，
+                # 備份最後的引用驗證會因此失敗。
+                try:
+                    truth = sha256_file(source, deadline.check)
+                except FileNotFoundError:
+                    return None
             if actual == truth:
                 try:
                     os.link(old_path, destination)
