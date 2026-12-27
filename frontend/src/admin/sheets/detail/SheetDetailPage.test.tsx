@@ -785,6 +785,38 @@ describe('內業單頁的動作契約', () => {
     expect(app.sheet.name).toBeTruthy()
   })
 
+  it('內業缺失卡直接顯示初查縮圖，不叫人去照片分頁', async () => {
+    const evidence = await import('../../evidence/api')
+    const list = vi.spyOn(evidence, 'listOfficePhotos')
+    await show('COMPLETED', 'manager', (mock, id) => {
+      const world = mock.controls.world()
+      const target = world.sheets.find((s) => s.id === id)!
+      target.deficiency = { total: 1, open: 1 }
+      world.deficiencies.set(id, [
+        deficiency('d-1', target.points[0].point_id, 1, 'OPEN'),
+      ])
+      list.mockResolvedValue({
+        items: [
+          {
+            id: 'photo-1',
+            is_overview: false,
+            point_ids: [target.points[0].point_id],
+            caption: 'DEMO 初查照片',
+            voided_at: null,
+            deleted_at: null,
+            variants: { field: { sha256: 'a'.repeat(64) } },
+          },
+        ],
+        next_cursor: null,
+      } as never)
+    })
+    fireEvent.click(screen.getByRole('button', { name: '處理缺失' }))
+    expect(
+      await screen.findByRole('img', { name: 'DEMO 初查照片' }),
+    ).toBeVisible()
+    expect(screen.queryByText(/請至照片分頁查看/)).toBeNull()
+  })
+
   it('結案唯讀不暗示找高權限的人就能操作', async () => {
     await show(
       'PENDING',

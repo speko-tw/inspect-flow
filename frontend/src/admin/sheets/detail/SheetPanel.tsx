@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, EmptyState } from '../../../components'
 import { sheetsApi } from '../../../sheets'
 import type { SheetDetail, SheetEvent } from '../../../sheets'
-import { DeficienciesTab } from '../../../deficiencies'
+import { OfficeDeficiencies } from './OfficeDeficiencies'
 import type { ProjectLifecycleState } from '../../../projects/lifecycle'
 import SheetItems from './SheetItems'
 import { formatSheetDate } from './sheetDate'
@@ -166,7 +166,7 @@ export default function SheetPanel({
   // 內業與現場共用同一個處置分頁（規格：缺失與處置分頁、「登記處置」對話框）。
   if (tab === 'deficiencies')
     return (
-      <DeficienciesTab
+      <OfficeDeficiencies
         sheet={{
           id: sheet.id,
           name: sheet.name,

@@ -28,6 +28,8 @@ export interface DeficienciesTabProps {
   sheet: DeficiencySheet
   userId: string
   initialPhotos?: readonly InitialPhoto[]
+  /** 初查照片還沒載好（loading）或載入失敗（error）；有 initialPhotos 時不需要。 */
+  initialPhotosStatus?: 'loading' | 'error'
   photoQueue?: DeficiencyPhotoQueue
   /** 登記成功後通知單頁更新缺失統計。 */
   onChanged?: () => void
@@ -59,6 +61,7 @@ function TabContent({
   sheet,
   userId,
   initialPhotos,
+  initialPhotosStatus,
   photoQueue,
   onChanged,
   onAddPlace,
@@ -215,6 +218,11 @@ function TabContent({
               photos={initialPhotos?.filter((photo) =>
                 photo.pointIds.includes(item.point_id),
               )}
+              photosStatus={initialPhotosStatus}
+              sharedPhotos={
+                items.filter((other) => other.point_id === item.point_id)
+                  .length > 1
+              }
               onRegister={() => {
                 setNotice('')
                 setSelected(item.id)
