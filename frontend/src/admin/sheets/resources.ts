@@ -1,11 +1,11 @@
 import {
   installSheetsMockFromEnv,
+  readFailureOr,
   readFailureText,
   SheetsApiError,
   SheetsShapeError,
   SheetsTimeoutError,
 } from '../../sheets'
-import { HttpError } from '../../http'
 
 // T23/T24 共用資料層的開關只安裝一次，換頁不重設記憶體中的異動。
 export const sheetsReady = installSheetsMockFromEnv()
@@ -44,12 +44,5 @@ export function isUncertainWrite(error: unknown): boolean {
  * 其餘維持原本依狀態碼的說明。
  */
 export function readError(error: unknown, subject = '查驗單'): string {
-  if (error instanceof SheetsShapeError) return readFailureText(error, subject)
-  // 讀取逾時或根本沒連上（fetch 的 TypeError）：不是伺服器拒絕。
-  if (
-    (error instanceof SheetsTimeoutError || !(error instanceof HttpError)) &&
-    !(error instanceof SheetsApiError)
-  )
-    return readFailureText(error, subject)
-  return sheetError(error)
+  return readFailureOr(error, subject, sheetError(error))
 }

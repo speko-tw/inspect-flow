@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { HttpError } from '../http'
 import { SheetsApiError, SheetsShapeError, SheetsTimeoutError } from './api'
-import { readFailureText, sheetsFailureKind } from './failure'
+import { readFailureOr, readFailureText, sheetsFailureKind } from './failure'
 
 describe('讀取失敗的說明', () => {
   it('分成連不上、資料格式不符、伺服器拒絕三類', () => {
@@ -35,5 +35,21 @@ describe('讀取失敗的說明', () => {
     expect(network).toContain('連不上伺服器')
     expect(network).toContain('位置')
     expect(network).not.toContain('回報')
+  })
+
+  it('各頁自己的文字只在格式不符或連不上時被換掉', () => {
+    const own = '無法載入檢查表，請重新載入。'
+    expect(readFailureOr(new SheetsApiError(404), '檢查表', own)).toBe(own)
+    expect(readFailureOr(new SheetsApiError(503), '檢查表', own)).toBe(own)
+    expect(readFailureOr(new TypeError('x'), '檢查表', own)).toContain(
+      '連不上伺服器',
+    )
+    expect(
+      readFailureOr(
+        new SheetsShapeError('checklists.list', 'ChecklistPage', ['/x']),
+        '檢查表',
+        own,
+      ),
+    ).toContain('資料格式不對')
   })
 })
