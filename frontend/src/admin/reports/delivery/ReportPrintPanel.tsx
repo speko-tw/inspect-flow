@@ -55,7 +55,7 @@ export function ReportPrintPanel({
   )
   const text =
     `請列印紙本送審：${report.name}（編號 ` +
-    `${report.document_number}　版次 ${report.letter}　第 ` +
+    `${report.document_number} 版次 ${report.letter} 第 ` +
     `${report.send_no} 次送出）。報告連結：${href}`
   async function submit() {
     if (blocked || submitLock.current) return
@@ -186,7 +186,7 @@ export function ReportPrintPanel({
                   <strong>{report.name}</strong>
                 </p>
                 <p>
-                  （{report.document_number}　版次 {report.letter}　 第{' '}
+                  （{report.document_number} 版次 {report.letter} 第{' '}
                   {report.send_no} 次送出）
                 </p>
                 <p>

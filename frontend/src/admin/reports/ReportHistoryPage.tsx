@@ -43,6 +43,8 @@ const EVENT_NAMES: Record<string, string> = {
 }
 
 function taipeiTime(value: string): string {
+  // 日曆日期沒有時刻，不可套時區補成 08:00。
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value.replaceAll('-', '/')
   return new Intl.DateTimeFormat('zh-TW', {
     timeZone: 'Asia/Taipei',
     year: 'numeric',
@@ -101,6 +103,23 @@ function orderedEvents(events: ReportEvent[]): ReportEvent[] {
 /** RPT-R36：呈現分頁的對外版次與內部更正紀錄。 */
 export default function ReportHistoryPage() {
   const { projectId = '', reportId = '' } = useParams()
+  return (
+    <ReportHistoryContent
+      key={`${projectId}/${reportId}`}
+      projectId={projectId}
+      reportId={reportId}
+    />
+  )
+}
+
+/** 路由換報告時重新建立狀態，避免先呈現上一份的資料。 */
+function ReportHistoryContent({
+  projectId,
+  reportId,
+}: {
+  projectId: string
+  reportId: string
+}) {
   const [pages, setPages] = useState<Record<Audience, EventPage>>({
     EXTERNAL: { items: [], next_cursor: null },
     INTERNAL: { items: [], next_cursor: null },
@@ -133,16 +152,6 @@ export default function ReportHistoryPage() {
 
   useEffect(() => {
     const requestEpoch = ++epoch.current
-    setPages({
-      EXTERNAL: { items: [], next_cursor: null },
-      INTERNAL: { items: [], next_cursor: null },
-    })
-    setLoading({ EXTERNAL: true, INTERNAL: true })
-    setErrors({ EXTERNAL: false, INTERNAL: false })
-    setDenied(false)
-    setReport(null)
-    setLegacyVersions([])
-    setVoidBlocked(false)
     getReport(projectId, reportId)
       .then((result) => {
         if (epoch.current === requestEpoch) {
@@ -200,6 +209,21 @@ export default function ReportHistoryPage() {
     }
   }, [projectId, reportId, retry])
 
+  // 重讀前移除舊資料，載入期間不提供舊紀錄的作廢入口。
+  function reloadHistory() {
+    setPages({
+      EXTERNAL: { items: [], next_cursor: null },
+      INTERNAL: { items: [], next_cursor: null },
+    })
+    setLoading({ EXTERNAL: true, INTERNAL: true })
+    setErrors({ EXTERNAL: false, INTERNAL: false })
+    setDenied(false)
+    setReport(null)
+    setLegacyVersions([])
+    setVoidBlocked(false)
+    setRetry((value) => value + 1)
+  }
+
   async function loadMore(audience: Audience) {
     const requestEpoch = epoch.current
     const cursor = pages[audience].next_cursor
@@ -251,7 +275,7 @@ export default function ReportHistoryPage() {
       setVoidSaved(true)
       setVoidTarget(null)
       setVoidNote('')
-      setRetry((value) => value + 1)
+      reloadHistory()
     } catch (error: unknown) {
       if (
         error instanceof HttpError &&
@@ -532,7 +556,7 @@ export default function ReportHistoryPage() {
             </NoBreak>
             {'　'}
             <NoBreak>
-              <span>時間</span>{' '}
+              <span>{report?.sent_on ? '送出日期' : '核發時間'}</span>{' '}
               {summaryTime ? (
                 <time dateTime={summaryTime} title={taipeiTime(summaryTime)}>
                   {compactTaipeiTime(summaryTime)}
@@ -555,7 +579,7 @@ export default function ReportHistoryPage() {
         'EXTERNAL',
         '對外版次',
         '什麼時候送出、業主怎麼回覆。',
-        '還沒有送給業主。',
+        '還沒有對外紀錄。',
       )}
       {section(
         'INTERNAL',
@@ -572,7 +596,7 @@ export default function ReportHistoryPage() {
       </p>
       <p className="report-history-timezone">時間皆為台北時間</p>
       {(errors.EXTERNAL || errors.INTERNAL || voidBlocked) && (
-        <button type="button" onClick={() => setRetry((value) => value + 1)}>
+        <button type="button" onClick={reloadHistory}>
           重新載入
         </button>
       )}

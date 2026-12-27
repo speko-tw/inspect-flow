@@ -180,6 +180,7 @@ export function ReportDetailView({
           )}
           {formal && detail.can_read_history && 'sent_on' in detail && (
             <ReportDeliverySection
+              key={detail.id}
               printPanel={printPanel}
               detail={detail}
               projectId={projectId}

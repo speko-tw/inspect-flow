@@ -36,14 +36,16 @@ export async function saveDeliveryEvent(
       error.status < 500
     ) {
       const reason = (error.details as { reason?: string } | null)?.reason
-      throw new Error(`${error.code} ${String(reason ?? '')}`)
+      throw new Error(`${error.code} ${String(reason ?? '')}`, {
+        cause: error,
+      })
     }
-    throw new Error('result_unknown')
+    throw new Error('result_unknown', { cause: error })
   }
   try {
     return await deliveryDeadline(api.getReport(projectId, reportId))
-  } catch {
-    throw new Error('saved_read_failed')
+  } catch (error) {
+    throw new Error('saved_read_failed', { cause: error })
   }
 }
 
@@ -69,7 +71,6 @@ export function ReportDeliverySection({
   const [retry, setRetry] = useState(0)
   useEffect(() => {
     let active = true
-    setHistoryError(false)
     deliveryDeadline(api.reportHistory(projectId, detail.id))
       .then((history) => {
         if (!active) return
@@ -77,6 +78,7 @@ export function ReportDeliverySection({
           .filter((row) => row.sent_on)
           .sort((a, b) => b.revision - a.revision)[0]
         setLatestSent(latest?.report_id ?? null)
+        setHistoryError(false)
         setHistoryReady(true)
         setHistoryOwner(detail.id)
       })
@@ -121,7 +123,13 @@ export function ReportDeliverySection({
             ? '送出資格讀不到，請重新載入。'
             : '正在確認最近送出的版本…'}
           {historyError && (
-            <Button onClick={() => setRetry((value) => value + 1)}>
+            <Button
+              onClick={() => {
+                setHistoryError(false)
+                setHistoryReady(false)
+                setRetry((value) => value + 1)
+              }}
+            >
               重新載入
             </Button>
           )}

@@ -152,10 +152,10 @@ describe('ReportHistoryPage', () => {
     expect(
       await screen.findAllByText('紀錄讀不到，請重新載入。'),
     ).toHaveLength(2)
-    expect(screen.queryByText('還沒有送給業主。')).toBeNull()
+    expect(screen.queryByText('還沒有對外紀錄。')).toBeNull()
     expect(screen.queryByText('還沒有紀錄。')).toBeNull()
     await user.click(screen.getByRole('button', { name: '重新載入' }))
-    expect(await screen.findByText('還沒有送給業主。')).toBeInTheDocument()
+    expect(await screen.findByText('還沒有對外紀錄。')).toBeInTheDocument()
     expect(screen.getByText('還沒有紀錄。')).toBeInTheDocument()
   })
 
@@ -322,4 +322,29 @@ describe('ReportHistoryPage', () => {
     )
     expect(reportHistory).toHaveBeenCalledWith('p1', 'r1')
   })
+})
+
+it('送出只有日曆日期時，不補上未提供的時刻', async () => {
+  vi.mocked(fetchReportEvents).mockReset().mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  })
+  vi.mocked(getReport)
+    .mockReset()
+    .mockResolvedValue({
+      id: 'r1',
+      document_number: 'DEMO-RPT-001',
+      name: '示範報告',
+      status: 'ISSUED',
+      letter: 'A',
+      revision: 2,
+      sent_on: '2026-12-22',
+    } as Awaited<ReturnType<typeof getReport>>)
+  mount()
+  const summary = await screen.findByRole('region', { name: '報告概要' })
+  const date = summary.querySelector('time')
+  expect(date).toHaveTextContent(/^12\/22$/)
+  expect(date).toHaveAttribute('dateTime', '2026-12-22')
+  expect(date).toHaveAttribute('title', '2026/12/22')
+  expect(summary).toHaveTextContent('送出日期')
 })
