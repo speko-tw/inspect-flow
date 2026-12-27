@@ -1,3 +1,4 @@
+import { Notice } from '../../../ui/Notice'
 import './delivery.css'
 import { useDeliveryDirty } from './dirtyContext'
 import { DeliveryModal } from './DeliveryModal'
@@ -143,6 +144,10 @@ export function ReportEventDialog({
         )}
         {action === 'paper' && (
           <div className="notice delivery-paper-hint">
+            <p>
+              只登記業主不接受查驗：更正仍是
+              <NoBreak>版次 {report.letter}</NoBreak>。
+            </p>
             <p>只有業主高層退回紙本、要重新進件時才登記。</p>
             <p>
               登記後，更正出來的新版會變成
@@ -220,7 +225,7 @@ export function ReportEventDialog({
             </>
           )}
           {(action === 'paper' || response === 'OWNER_REJECTED') && (
-            <div>
+            <div className="card-lines">
               {response === 'OWNER_REJECTED' && (
                 <p>
                   還沒到場查，只是資料要補時用。補好重送還是
@@ -253,11 +258,11 @@ export function ReportEventDialog({
                 onChange={(e) => setNote(e.target.value)}
               />
               <p id="event-note-count">{note.length}／2000 字</p>
-              {noteError && <p role="alert">{noteError}</p>}
+              {noteError && <Notice variant="error">{noteError}</Notice>}
             </div>
           )}
         </fieldset>
-        {error && <p role="alert">{error}</p>}
+        {error && <Notice variant="error">{error}</Notice>}
         {error.includes('最新那份') && (
           <a href={report.latest_sent_href}>請到最新送出的那份登記</a>
         )}

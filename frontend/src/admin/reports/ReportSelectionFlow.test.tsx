@@ -572,7 +572,7 @@ it('較早的查詢等報告資料時已作廢，不得蓋掉較新的清單', a
   stored = [row('inspection_item', 'pump')]
   let finishOld!: (value: api.ReportDetail) => void
   const view = open('report=r1')
-  await screen.findByText('報告詳情')
+  await screen.findByRole('heading', { name: 'DEMO 報告' })
   view.unmount()
   // 第 1 次是頁面本身，第 2 次是挑選清單的舊查詢：讓它晚回來。
   vi.mocked(api.getReport)

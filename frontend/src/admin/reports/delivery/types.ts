@@ -1,3 +1,11 @@
+import type { ReactNode } from 'react'
+
+/** 同一操作列收納列印與登記，避免桌面及手機出現兩組主操作。 */
+export type PrintPanelRenderer = (
+  actions: ReactNode,
+  hidden: boolean,
+) => ReactNode
+
 /** RPT-R33：登記是事件，不是報告狀態。 */
 export type EventKind =
   'SENT' | 'OWNER_ACCEPTED' | 'OWNER_REJECTED' | 'PAPER_RETURNED'

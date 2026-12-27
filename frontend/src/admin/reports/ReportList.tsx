@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChipFilter, DataTable, NoBreak } from '../../components'
+import { BadgeRow, ChipFilter, DataTable, NoBreak } from '../../components'
 import { Link } from 'react-router'
 
 import { Badge } from '../../ui/Badge'
@@ -63,6 +63,8 @@ export function ReportList({
   canReadWorking,
   records,
   archived = false,
+  canCreate = false,
+  showSummary = true,
   message,
 }: {
   projectId: string
@@ -71,6 +73,8 @@ export function ReportList({
   records: ReportRecord[]
   /** 專案已封存：唯讀，並說明原因。 */
   archived?: boolean
+  canCreate?: boolean
+  showSummary?: boolean
   message: string
 }) {
   const [filter, setFilter] = useState('all')
@@ -85,6 +89,16 @@ export function ReportList({
   const visible = filter === 'print' ? printable : representatives
   return (
     <>
+      {showSummary && representatives.length > 0 && (
+        <p className="report-row-note">
+          共 {representatives.length} 份報告，
+          {pendingIssueCount(records, canReadWorking, canReadHistory)}{' '}
+          份待核發。
+          {canCreate
+            ? '按「＋ 新報告」，或打開報告預覽。'
+            : '按報告名稱，查看內容。'}
+        </p>
+      )}
       <ChipFilter
         label="報告篩選"
         unit="份"
@@ -165,12 +179,14 @@ export function ReportList({
             card: 'status',
             render: (record) => (
               <div className="card-lines">
-                <Badge variant={reportStatusPresentation(record).variant}>
-                  {reportStatusPresentation(record).label}
-                </Badge>
-                {record.print_ready && record.status === 'ISSUED' && (
-                  <Badge variant="success">可列印</Badge>
-                )}
+                <BadgeRow>
+                  <Badge variant={reportStatusPresentation(record).variant}>
+                    {reportStatusPresentation(record).label}
+                  </Badge>
+                  {record.print_ready && record.status === 'ISSUED' && (
+                    <Badge variant="success">可列印</Badge>
+                  )}
+                </BadgeRow>
                 {(canReadHistory || canReadWorking) &&
                   record.change_summary && <p>{record.change_summary}</p>}
                 {(canReadHistory || canReadWorking) &&
@@ -198,7 +214,16 @@ export function ReportList({
             label: '收錄',
             card: 'meta',
             render: (record) => (
-              <NoBreak>{formatContent(record.content)}</NoBreak>
+              <div className="card-lines">
+                {record.content?.sheets !== undefined && (
+                  <strong className="card-name">
+                    <NoBreak>{record.content.sheets} 張</NoBreak>
+                  </strong>
+                )}
+                <p>
+                  <NoBreak>{formatContent(record.content)}</NoBreak>
+                </p>
+              </div>
             ),
           },
         ]}

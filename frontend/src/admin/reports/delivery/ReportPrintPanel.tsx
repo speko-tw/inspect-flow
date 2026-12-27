@@ -1,5 +1,6 @@
+import { Notice } from '../../../ui/Notice'
 import { useDeliveryDirty } from './dirtyContext'
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { BottomBar, Button, Field, Input, NoBreak } from '../../../components'
 import { ConfirmBox } from '../../../ui/ConfirmBox'
 import { DeliveryModal } from './DeliveryModal'
@@ -23,6 +24,8 @@ export function ReportPrintPanel({
   onWithdraw,
   href,
   hasOwnerForm = true,
+  secondaryActions,
+  actionsHidden = false,
 }: {
   report: DeliveryReport
   notice: PrintNotice | null
@@ -31,6 +34,8 @@ export function ReportPrintPanel({
   onWithdraw: (reason: string) => Promise<void>
   href: string
   hasOwnerForm?: boolean
+  secondaryActions?: ReactNode
+  actionsHidden?: boolean
 }) {
   const [dialog, setDialog] = useState<'mark' | 'withdraw' | null>(null)
   const [reason, setReason] = useState('按錯了')
@@ -84,10 +89,9 @@ export function ReportPrintPanel({
       <p>接受只代表同意來查，不代表合格；正式依據是紙本簽名</p>
       {active && notice && (
         <>
-          <p role="status">
-            已標示可列印，報告清單會顯示「可列印」， 有效到{' '}
-            <NoBreak>{notice.expiresOn}</NoBreak> 為止
-          </p>
+          <Notice variant="info" autoReveal={false}>
+            已標示可列印，有效到 <NoBreak>{notice.expiresOn}</NoBreak>。
+          </Notice>
           {canManage && (
             <div className="data-table-actions">
               <Button
@@ -115,7 +119,7 @@ export function ReportPrintPanel({
                   收回通知
                 </Button>
               )}
-              {copied && <span role="status">已複製</span>}
+              {copied && <Notice>已複製</Notice>}
             </div>
           )}
           {canManage && fallback && (
@@ -130,41 +134,35 @@ export function ReportPrintPanel({
         </>
       )}
       {expired && notice && <p>上一次的標示已過期（{notice.expiresOn}）。</p>}
-      {blocked && <p role="alert">{error}；請重新載入確認結果後再操作。</p>}
-      {(!notice || expired) &&
-        !report.paper_returned_on &&
-        report.owner_response?.kind !== 'OWNER_REJECTED' &&
-        canManage &&
-        report.status === 'ISSUED' &&
-        report.lifecycle === 'CURRENT' &&
-        (primary ? (
-          <BottomBar
-            stacked
-            className="report-primary-actions"
-            hidden={dialog !== null}
-          >
-            <Button
-              variant="primary"
-              disabled={blocked}
-              onClick={() => {
-                setError('')
-                setDialog('mark')
-              }}
-            >
-              可列印紙本送審
-            </Button>
-          </BottomBar>
-        ) : (
-          <Button
-            disabled={blocked}
-            onClick={() => {
-              setError('')
-              setDialog('mark')
-            }}
-          >
-            可列印紙本送審
-          </Button>
-        ))}
+      {blocked && !dialog && (
+        <Notice variant="error">{error}；請重新載入確認結果後再操作。</Notice>
+      )}
+      <div className="card-action" hidden={dialog !== null || actionsHidden}>
+        <BottomBar
+          className="report-primary-actions"
+          hidden={dialog !== null || actionsHidden}
+        >
+          {primary && secondaryActions}
+          {(!notice || expired) &&
+            !report.paper_returned_on &&
+            report.owner_response?.kind !== 'OWNER_REJECTED' &&
+            canManage &&
+            report.status === 'ISSUED' &&
+            report.lifecycle === 'CURRENT' && (
+              <Button
+                variant={primary && !blocked ? 'primary' : 'secondary'}
+                disabled={blocked}
+                onClick={() => {
+                  setError('')
+                  setDialog('mark')
+                }}
+              >
+                可列印紙本送審
+              </Button>
+            )}
+          {!primary && secondaryActions}
+        </BottomBar>
+      </div>
       {dialog && (
         <DeliveryModal>
           <ConfirmBox
@@ -217,7 +215,7 @@ export function ReportPrintPanel({
                 </Field>
               </>
             )}
-            {error && <p role="alert">{error}</p>}
+            {error && <Notice variant="error">{error}</Notice>}
           </ConfirmBox>
         </DeliveryModal>
       )}

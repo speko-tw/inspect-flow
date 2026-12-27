@@ -26,6 +26,7 @@ function renderShell(
     | 'planning'
     | 'sheets'
     | 'reports' = 'home',
+  printReadyCount?: number,
 ) {
   return render(
     <MemoryRouter
@@ -44,6 +45,7 @@ function renderShell(
           element={
             <ProjectSectionShell
               activeSection={activeSection}
+              printReadyCount={printReadyCount}
               project={{ project_code: 'DEMO-001', name: '示範工程' }}
               projectId="project-1"
               viewerPermissions={viewerPermissions}
@@ -242,4 +244,41 @@ it('R7：全部專案來源經換頁仍可返回原篩選', () => {
     'href',
     '/overview?anomaly=stalled',
   )
+})
+
+// 每個專案區段共用同一個報告頁籤文字，零筆不增加雜訊。
+it.each(['home', 'members', 'checklists', 'sheets', 'reports'] as const)(
+  '%s 區段的報告頁籤在零份時不顯示數字',
+  (section) => {
+    renderShell(
+      '/projects/:projectId/reports',
+      [
+        'inspection_result.read',
+        'inspection_task.read',
+        'inspection_plan.read',
+        'project_inspection_item.read',
+      ],
+      section,
+      0,
+    )
+    const navigation = screen.getByRole('navigation', { name: '專案區段' })
+    expect(
+      within(navigation)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['概況', '查驗單', '檢查表', '報告', '成員'])
+    expect(screen.getByRole('link', { name: '報告' })).toBeVisible()
+    expect(screen.queryByText(/0 份可列印/)).toBeNull()
+  },
+)
+it('有可列印份數時在報告頁籤顯示實際數字', () => {
+  renderShell(
+    '/projects/:projectId/reports',
+    ['inspection_result.read'],
+    'reports',
+    3,
+  )
+  expect(
+    screen.getByRole('link', { name: '報告（3 份可列印）' }),
+  ).toBeVisible()
 })

@@ -1,11 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import {
-  BottomBar,
-  Button,
-  Card,
-  NoBreak,
-  RowActions,
-} from '../../../components'
+import { Notice } from '../../../ui/Notice'
+import type { PrintPanelRenderer } from './types'
+import { useEffect, useState } from 'react'
+import { BottomBar, Button, Card } from '../../../components'
 import { ReportEventDialog } from './ReportEventDialog'
 import type { DeliveryReport, EventInput } from './types'
 import './delivery.css'
@@ -19,7 +15,7 @@ export function ReportDeliveryPanel({
   canReadHistory = false,
   printPanel,
 }: {
-  printPanel?: ReactNode
+  printPanel?: PrintPanelRenderer
   report: DeliveryReport
   canManage: boolean
   onRegister: (input: EventInput) => Promise<void>
@@ -35,6 +31,32 @@ export function ReportDeliveryPanel({
     const timer = setTimeout(() => setMessage(''), 5000)
     return () => clearTimeout(timer)
   }, [message])
+  const actions = canManage && (
+    <>
+      {!report.sent_on &&
+        report.lifecycle === 'CURRENT' &&
+        report.status === 'ISSUED' && (
+          <Button variant="primary" onClick={() => setAction('sent')}>
+            登記送出
+          </Button>
+        )}
+      {report.sent_on && report.is_latest_sent && (
+        <>
+          {!report.paper_returned_on && (
+            <Button onClick={() => setAction('paper')}>登記紙本退回</Button>
+          )}
+          {!report.owner_response && (
+            <Button variant="primary" onClick={() => setAction('response')}>
+              登記業主回覆
+            </Button>
+          )}
+        </>
+      )}
+      {report.sent_on && !report.is_latest_sent && (
+        <a href={report.latest_sent_href}>請到最新送出的那份登記</a>
+      )}
+    </>
+  )
   return (
     <section className="report-delivery report-version-panel">
       <Card>
@@ -83,96 +105,21 @@ export function ReportDeliveryPanel({
             。
           </p>
         )}
-        {report.sent_on &&
-          report.is_latest_sent &&
-          canManage &&
-          (!report.paper_returned_on || !report.owner_response) && (
-            <div>
-              <p>
-                只登記業主不接受查驗：更正仍是
-                <NoBreak>版次 {report.letter}</NoBreak>。
-              </p>
-              <p>
-                只有業主高層紙本退回，更正後才換成
-                <NoBreak>
-                  {report.next_letter
-                    ? `版次 ${report.next_letter}`
-                    : '下一個版次'}
-                </NoBreak>
-                。
-              </p>
-            </div>
-          )}
-        {printPanel}
-        {canManage &&
-          (printPanel && report.owner_response ? (
-            <RowActions>
-              {!report.sent_on &&
-                report.lifecycle === 'CURRENT' &&
-                report.status === 'ISSUED' && (
-                  <Button variant="primary" onClick={() => setAction('sent')}>
-                    登記送出
-                  </Button>
-                )}
-              {report.sent_on && report.is_latest_sent && (
-                <>
-                  {!report.paper_returned_on && (
-                    <Button onClick={() => setAction('paper')}>
-                      登記紙本退回
-                    </Button>
-                  )}
-                  {!report.owner_response && (
-                    <Button
-                      variant="primary"
-                      onClick={() => setAction('response')}
-                    >
-                      登記業主回覆
-                    </Button>
-                  )}
-                </>
-              )}
-              {report.sent_on && !report.is_latest_sent && (
-                <a href={report.latest_sent_href}>請到最新送出的那份登記</a>
-              )}
-            </RowActions>
-          ) : (
-            <BottomBar
-              stacked
-              className="report-primary-actions"
-              hidden={action !== null}
-            >
-              {!report.sent_on &&
-                report.lifecycle === 'CURRENT' &&
-                report.status === 'ISSUED' && (
-                  <Button variant="primary" onClick={() => setAction('sent')}>
-                    登記送出
-                  </Button>
-                )}
-              {report.sent_on && report.is_latest_sent && (
-                <>
-                  {!report.paper_returned_on && (
-                    <Button onClick={() => setAction('paper')}>
-                      登記紙本退回
-                    </Button>
-                  )}
-                  {!report.owner_response && (
-                    <Button
-                      variant="primary"
-                      onClick={() => setAction('response')}
-                    >
-                      登記業主回覆
-                    </Button>
-                  )}
-                </>
-              )}
-              {report.sent_on && !report.is_latest_sent && (
-                <a href={report.latest_sent_href}>請到最新送出的那份登記</a>
-              )}
-            </BottomBar>
-          ))}
+        {printPanel
+          ? printPanel(actions, action !== null)
+          : canManage && (
+              <div className="card-action" hidden={action !== null}>
+                <BottomBar
+                  className="report-primary-actions"
+                  hidden={action !== null}
+                >
+                  {actions}
+                </BottomBar>
+              </div>
+            )}
         {!canManage && <p>只有專案經理可以登記。</p>}
         <>{canReadHistory && <a href={historyHref}>版次與更正紀錄</a>}</>
-        {message && <p role="status">{message}</p>}
+        {message && <Notice>{message}</Notice>}
       </Card>
       {action && (
         <ReportEventDialog

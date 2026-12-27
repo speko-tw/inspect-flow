@@ -172,7 +172,7 @@ it('從列表繼續草稿，修改只影響報告並以期望版次儲存', asyn
   expect(await screen.findByText(/草稿已儲存/)).toBeInTheDocument()
 })
 
-it('詳情標題採用相同的收錄檢查表名稱', async () => {
+it('相同檢查表名稱仍以報告名稱作詳情標題', async () => {
   vi.mocked(api.getReport).mockResolvedValue({
     ...detail,
     sent_on: null,
@@ -184,11 +184,11 @@ it('詳情標題採用相同的收錄檢查表名稱', async () => {
   } as api.ReportDetail)
   render(page('/projects/p1/reports/r1'))
   expect(
-    await screen.findByRole('heading', { name: '材料進場檢查表' }),
+    await screen.findByRole('heading', { level: 1, name: detail.name! }),
   ).toBeInTheDocument()
 })
 
-it('詳情的檢查表名稱不同時顯示收錄張數', async () => {
+it('不同檢查表名稱仍以報告名稱作詳情標題', async () => {
   vi.mocked(api.getReport).mockResolvedValue({
     ...detail,
     sent_on: null,
@@ -201,17 +201,20 @@ it('詳情的檢查表名稱不同時顯示收錄張數', async () => {
   render(page('/projects/p1/reports/r1'))
   expect(
     await screen.findByRole('heading', {
-      name: '查驗報告（2 張檢查表）',
+      level: 1,
+      name: detail.name!,
     }),
   ).toBeInTheDocument()
 })
 
-it('舊契約或尚未收錄時保留報告詳情標題', async () => {
+it('舊契約或尚未收錄時仍以報告名稱作標題', async () => {
   vi.mocked(api.getReport).mockResolvedValue(detail)
   render(page('/projects/p1/reports/r1'))
   expect(
-    await screen.findByRole('heading', { name: '報告詳情' }),
+    await screen.findByRole('heading', { level: 1, name: detail.name! }),
   ).toBeInTheDocument()
+  expect(screen.queryByText('報告名稱：')).toBeNull()
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
 })
 
 it('列表有「內容」與「最後更新」，唯讀成員看得到說明', async () => {
@@ -568,7 +571,7 @@ it('回到報告列表前先確認，沒存的內容不會消失', async () => {
 it('換到另一份報告時顯示載入中，不閃出上一份的內容', async () => {
   vi.mocked(api.getReport).mockResolvedValueOnce(generated)
   render(page('/projects/p1/reports?report=r1'))
-  await screen.findByText('報告詳情')
+  await screen.findByRole('heading', { name: detail.name! })
   vi.mocked(api.listReports).mockResolvedValue({
     items: [{ ...detail, id: 'r2', name: '第二份' }],
     next_cursor: null,
@@ -578,7 +581,7 @@ it('換到另一份報告時顯示載入中，不閃出上一份的內容', asyn
   vi.mocked(api.getReport).mockReturnValue(new Promise(() => {}))
   fireEvent.click(open)
   expect(await screen.findByText('載入報告…')).toBeVisible()
-  expect(screen.queryByText('報告詳情')).toBeNull()
+  expect(screen.queryByRole('heading', { name: detail.name! })).toBeNull()
 })
 
 it('產生成功：訊息在核發操作區內，焦點留在訊息而不是頁底', async () => {

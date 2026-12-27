@@ -30,7 +30,7 @@ describe('F4 登記確認', () => {
     )
   })
 
-  it('回覆與紙本退回的版次差別就在操作旁', () => {
+  it('回覆與紙本退回的版次差別移到退回確認框', async () => {
     render(
       <ReportDeliveryPanel
         report={{ ...exampleReport, sent_on: today, is_latest_sent: true }}
@@ -39,10 +39,17 @@ describe('F4 登記確認', () => {
         historyHref="#history"
       />,
     )
-    expect(screen.getByText(/更正仍是/)).toHaveTextContent('版次 A')
-    expect(screen.getByText(/只有業主高層紙本退回/)).toHaveTextContent(
-      '版次 B',
-    )
+    expect(screen.queryByText(/更正仍是/)).toBeNull()
+    const trigger = screen.getByRole('button', { name: '登記紙本退回' })
+    await userEvent.click(trigger)
+    expect(trigger).not.toBeVisible()
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent('更正仍是版次 A')
+    expect(dialog).toHaveTextContent('只有業主高層退回紙本')
+    expect(dialog).toHaveTextContent('新版會變成版次 B')
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(trigger).toBeVisible()
+    await waitFor(() => expect(trigger).toHaveFocus())
   })
 
   it('被取代的舊版不能事後補登送出', () => {

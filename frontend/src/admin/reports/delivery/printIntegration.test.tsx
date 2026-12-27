@@ -350,8 +350,10 @@ it.each(['cancel', 'confirm'] as const)(
           archived={false}
           onArchived={vi.fn()}
           onUncertainChange={vi.fn()}
-          printPanel={
+          printPanel={(actions, hidden) => (
             <ReportPrintPanel
+              secondaryActions={actions}
+              actionsHidden={hidden}
               report={{
                 ...exampleReport,
                 sent_on: '2026-12-22',
@@ -368,7 +370,7 @@ it.each(['cancel', 'confirm'] as const)(
               onWithdraw={vi.fn()}
               href="https://example.test/report"
             />
-          }
+          )}
         />
       )
     }
@@ -400,3 +402,63 @@ it.each(['cancel', 'confirm'] as const)(
     ).toBe(false)
   },
 )
+
+it('清單以契約張數為主，項目與照片為次，缺張數時不推算', async () => {
+  const { MemoryRouter } = await import('react-router')
+  const { ReportList } = await import('../ReportList')
+  const record = contract.list.items[0] as unknown as api.ReportRecord
+  const { rerender } = render(
+    <MemoryRouter>
+      <ReportList
+        projectId="demo"
+        canReadHistory
+        canReadWorking
+        canCreate
+        records={[
+          { ...record, content: { sheets: 3, items: 18, photos: 42 } },
+        ]}
+        message=""
+      />
+    </MemoryRouter>,
+  )
+  expect(screen.getByText(/共 1 份報告，1 份待核發/)).toBeVisible()
+  expect(screen.getByText('3 張')).toBeVisible()
+  expect(screen.getByText(/18.*42/)).toBeVisible()
+  rerender(
+    <MemoryRouter>
+      <ReportList
+        projectId="demo"
+        canReadHistory
+        canReadWorking
+        records={[{ ...record, content: { items: 18, photos: 42 } }]}
+        message=""
+      />
+    </MemoryRouter>,
+  )
+  expect(screen.queryByText('18 張')).toBeNull()
+  expect(screen.queryByText('3 張')).toBeNull()
+})
+
+it('已接受卡片僅顯示現況，版次規則移到紙本退回對話框', async () => {
+  const { ReportDeliveryPanel } = await import('./ReportDeliveryPanel')
+  render(
+    <ReportDeliveryPanel
+      report={{
+        ...exampleReport,
+        sent_on: '2026-12-22',
+        is_latest_sent: true,
+        owner_response: {
+          kind: 'OWNER_ACCEPTED',
+          occurred_on: '2026-12-24',
+        },
+      }}
+      canManage
+      onRegister={vi.fn()}
+      historyHref="/history"
+    />,
+  )
+  expect(screen.queryByText(/只登記業主不接受查驗/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '登記紙本退回' }))
+  expect(screen.getByText(/只登記業主不接受查驗/)).toBeVisible()
+  expect(screen.getByText(/只有業主高層退回紙本/)).toBeVisible()
+})

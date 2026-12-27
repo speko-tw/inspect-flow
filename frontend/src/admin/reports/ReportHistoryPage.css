@@ -55,7 +55,7 @@
 
 .report-history-summary dt {
   color: var(--color-text-secondary);
-  font-size: 0.875rem;
+  font-size: var(--font-size-small);
 }
 
 .report-history-summary dd {
@@ -181,7 +181,7 @@
     display: block;
     margin-bottom: var(--space-1);
     color: var(--color-text-secondary);
-    font-size: 0.875rem;
+    font-size: var(--font-size-small);
     font-weight: 600;
   }
 }

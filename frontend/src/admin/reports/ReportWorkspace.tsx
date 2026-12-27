@@ -17,11 +17,7 @@ import { describeGenerationError } from './generation'
 import type { GenerationFailure } from './generation'
 import { ReportDetailView } from './ReportDetailView'
 import ReportForm from './ReportForm'
-import {
-  pendingIssueCount,
-  ReportList,
-  visibleReportCount,
-} from './ReportList'
+import { ReportList, visibleReportCount } from './ReportList'
 import { ReportSourcePicker } from './ReportPreviewPage'
 import { ReportSteps } from './ReportSteps'
 import './ReportWorkspace.css'
@@ -444,15 +440,6 @@ export default function ReportWorkspace({
           )
         }
       />
-      {!loading && !error && !forbidden && visibleReports > 0 && (
-        <p className="report-row-note">
-          共 {visibleReports} 份報告，
-          {pendingIssueCount(records, allowed, canReadHistory)} 份待核發。
-          {canGenerate
-            ? '按「＋ 新報告」，或打開報告預覽。'
-            : '按報告名稱，查看內容。'}
-        </p>
-      )}
       {loading && (
         <Notice variant="info" autoReveal={false}>
           載入報告…
@@ -479,6 +466,8 @@ export default function ReportWorkspace({
         </p>
       )}
       <ReportList
+        canCreate={canGenerate}
+        showSummary={!loading && !error && !forbidden}
         projectId={projectId}
         records={records}
         canReadHistory={canReadHistory}

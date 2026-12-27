@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import type { PrintPanelRenderer } from './types'
+import { useEffect, useState } from 'react'
 import * as api from '../api'
 import { Button } from '../../../components'
 import { Notice } from '../../../ui/Notice'
@@ -58,7 +59,7 @@ export function ReportDeliverySection({
   onChanged,
 }: {
   detail: api.ReportDetail
-  printPanel?: ReactNode
+  printPanel?: PrintPanelRenderer
   projectId: string
   archived: boolean
   onChanged: (latest?: api.ReportDetail) => void

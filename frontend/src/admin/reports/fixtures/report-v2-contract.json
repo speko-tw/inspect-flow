@@ -28,7 +28,8 @@
           "send_no": 3
         },
         "event_count": 6,
-        "can_read_history": true
+        "can_read_history": true,
+        "lifecycle": "CURRENT"
       }
     ],
     "next_cursor": null
@@ -140,7 +141,8 @@
         "inspection_level": "self_inspection"
       }
     ],
-    "can_issue": true
+    "can_issue": true,
+    "lifecycle": "CURRENT"
   },
   "events": {
     "items": [

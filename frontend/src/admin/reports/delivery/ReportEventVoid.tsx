@@ -1,3 +1,4 @@
+import { Notice } from '../../../ui/Notice'
 import './delivery.css'
 import { DeliveryModal } from './DeliveryModal'
 import { useState } from 'react'
@@ -82,7 +83,7 @@ export function ReportEventVoid({
               onChange={(e) => setNote(e.target.value)}
             />
             <p>{note.length}／2000 字</p>
-            {error && <p role="alert">{error}</p>}
+            {error && <Notice variant="error">{error}</Notice>}
           </ConfirmBox>
         </DeliveryModal>
       )}

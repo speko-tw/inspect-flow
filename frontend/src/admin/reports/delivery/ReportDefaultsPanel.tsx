@@ -1,3 +1,4 @@
+import { Notice } from '../../../ui/Notice'
 import { deliveryDeadline } from './ReportDeliverySection'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -167,17 +168,17 @@ export function ReportDefaultsPanel({
             ))}
           </select>
           {templateError && (
-            <p id="report-template-error" role="alert">
+            <Notice id="report-template-error" variant="error">
               {templateError}
-            </p>
+            </Notice>
           )}
           {unavailable && (
-            <p role="status">
+            <Notice variant="info" autoReveal={false}>
               原預設樣板無法使用。
               <span className="delivery-hint-line">
                 新報告改用系統最新內建版面，建立時會提醒。
               </span>
-            </p>
+            </Notice>
           )}
           <Field
             id="report-start"
@@ -217,8 +218,8 @@ export function ReportDefaultsPanel({
         </fieldset>
         {!canManage && <p>只有專案經理可以修改報告設定。</p>}
       </Card>
-      {error && <p role="alert">{error}</p>}
-      <BottomBar>
+      {error && <Notice variant="error">{error}</Notice>}
+      <BottomBar desktopSticky>
         <Button
           type="button"
           disabled={busy || blocked}
@@ -234,7 +235,7 @@ export function ReportDefaultsPanel({
           取消
         </Button>
         <Button
-          variant="primary"
+          variant={!canManage || blocked || busy ? 'secondary' : 'primary'}
           type="submit"
           loading={busy}
           disabled={!canManage || blocked}
@@ -242,7 +243,7 @@ export function ReportDefaultsPanel({
           儲存設定
         </Button>
       </BottomBar>
-      {message && <p role="status">{message}</p>}
+      {message && <Notice>{message}</Notice>}
     </form>
   )
 }

@@ -27,7 +27,7 @@ import {
   exampleHighestAssigned,
 } from '../examples'
 import { taipeiToday, type DeliveryReport } from '../types'
-import type { ReportDetail, ReportEvent } from '../../api'
+import { reportLetter, type ReportDetail, type ReportEvent } from '../../api'
 import contract from '../../fixtures/report-v2-contract.json'
 import '../../../../styles.css'
 
@@ -90,6 +90,7 @@ if (params.get('data') === 'many')
     ...events[index % events.length],
     id: `demo-${index}`,
   }))
+if (detail.content) detail.content.sheets = detail.coverage.length
 const seed = detail
 const documents = new Map<string, ReportDetail>()
 for (
@@ -122,7 +123,7 @@ const eventPages = new Map<string, ReportEvent[]>(
 if (params.get('data') === 'many') {
   const coverage = structuredClone(seed.coverage)
   for (const report of documents.values()) {
-    report.content = { items: 360, photos: 840 }
+    report.content = { sheets: 60, items: 360, photos: 840 }
     report.coverage = Array.from({ length: 60 }, (_, index) => ({
       ...coverage[index % coverage.length],
       id: `demo-source-${index}`,
@@ -133,7 +134,7 @@ if (params.get('data') === 'many') {
 if (params.get('data') === 'zero') {
   for (const report of documents.values()) {
     report.coverage = []
-    report.content = { items: 0, photos: 0 }
+    report.content = { sheets: 0, items: 0, photos: 0 }
   }
 }
 const originalFetch = window.fetch.bind(window)
@@ -147,6 +148,23 @@ window.fetch = async (input, init) => {
         : input.url,
     location.href,
   )
+  if (url.pathname === '/api/v1/me/projects') {
+    return Response.json([
+      {
+        id: projectId,
+        project_code: 'DEMO',
+        name: '示範工程',
+        client_name: '示範業主',
+        site_location: '示範工地',
+        planned_start_date: null,
+        planned_completion_date: null,
+        role_id: params.get('role') || 'manager',
+        role_name: null,
+        has_office_access: params.get('role') !== 'viewer',
+        can_apply_templates: false,
+      },
+    ])
+  }
   if (!url.pathname.startsWith(`/api/v1${base}`)) {
     return originalFetch(input, init)
   }
@@ -239,6 +257,18 @@ function DefaultsPreview() {
   )
 }
 
+/** RPT-R46：展示清單、詳情與頁籤使用同一組有效通知，退回即不再顯示。 */
+function printReady(record: ReportDetail, notice?: PrintNotice | null) {
+  return Boolean(
+    notice &&
+    notice.expiresOn >= taipeiToday() &&
+    record.status === 'ISSUED' &&
+    record.lifecycle === 'CURRENT' &&
+    !record.paper_returned_on &&
+    record.owner_response?.kind !== 'OWNER_REJECTED',
+  )
+}
+
 /** 合併 F1/F3/F4/F5 的唯一開發驗收入口；B2/B5 整合時移除。 */
 function Showcase() {
   const navigate = useNavigate()
@@ -270,14 +300,19 @@ function Showcase() {
   const canManage = !viewer && !engineer
   const report: DeliveryReport = {
     ...exampleReport,
+    id: detail.id,
+    document_number: detail.document_number,
+    letter: reportLetter(detail),
+    send_no: detail.send_no ?? exampleReport.send_no,
     name: detail.name!,
     sent_on: detail.sent_on ?? null,
     is_latest_sent: Boolean(detail.sent_on),
     owner_response: detail.owner_response ?? null,
+    paper_returned_on: detail.paper_returned_on ?? null,
   }
   const currentDetail = {
     ...detail,
-    print_ready: Boolean(notice && notice.expiresOn >= taipeiToday()),
+    print_ready: printReady(detail, notice),
     print_ready_on: notice?.markedOn,
     can_issue: canManage,
     can_revise: canManage,
@@ -290,10 +325,7 @@ function Showcase() {
           ...record,
           can_read_history: !viewer,
           event_count: (eventPages.get(record.id) ?? []).length,
-          print_ready: Boolean(
-            notices[record.id] &&
-            notices[record.id]!.expiresOn >= taipeiToday(),
-          ),
+          print_ready: printReady(record, notices[record.id]),
         }))
   const changed = () => refresh((value) => value + 1)
   return (
@@ -320,11 +352,7 @@ function Showcase() {
           project={{ project_code: 'DEMO', name: '示範工程' }}
           projectId={projectId}
           activeSection="reports"
-          printReadyCount={
-            Object.values(notices).filter(
-              (value) => value && value.expiresOn >= taipeiToday(),
-            ).length
-          }
+          printReadyCount={rows.filter((record) => record.print_ready).length}
           viewerPermissions={[
             'inspection_task.read',
             'inspection_result.read',
@@ -350,6 +378,7 @@ function Showcase() {
                   />
                   <ReportList
                     projectId={projectId}
+                    canCreate={canManage}
                     canReadHistory={!viewer}
                     canReadWorking={!viewer}
                     records={rows}
@@ -388,8 +417,10 @@ function Showcase() {
                   archived={false}
                   onArchived={() => {}}
                   onUncertainChange={() => {}}
-                  printPanel={
+                  printPanel={(actions, hidden) => (
                     <ReportPrintPanel
+                      secondaryActions={actions}
+                      actionsHidden={hidden}
                       report={report}
                       notice={notice}
                       canManage={canManage}
@@ -427,7 +458,7 @@ function Showcase() {
                         })
                       }}
                     />
-                  }
+                  )}
                 />
               }
             />

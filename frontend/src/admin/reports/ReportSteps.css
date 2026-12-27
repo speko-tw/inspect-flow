@@ -38,7 +38,7 @@
   height: 2rem;
   place-items: center;
   border: 1px solid currentColor;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   line-height: 1;
 }
 
@@ -57,7 +57,7 @@
   display: block;
   margin-top: 0.25rem;
   color: var(--color-text-secondary);
-  font-size: 0.75rem;
+  font-size: var(--font-size-small);
   font-weight: 400;
 }
 

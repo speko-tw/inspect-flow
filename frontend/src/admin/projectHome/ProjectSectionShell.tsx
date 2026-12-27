@@ -232,7 +232,7 @@ export default function ProjectSectionShell({
           ).path.replace(':projectId', projectId)}
         >
           {section.label}
-          {section.id === 'reports' && printReadyCount !== undefined && (
+          {section.id === 'reports' && (printReadyCount ?? 0) > 0 && (
             <span>（{printReadyCount} 份可列印）</span>
           )}
         </Link>

@@ -1,7 +1,8 @@
+import type { PrintPanelRenderer } from './delivery/types'
 import { Button, Card, DataTable, NoBreak } from '../../components'
 import { PageHeader } from '../../components/PageHeader'
 import { DeliveryDirtyContext } from './delivery/dirtyContext'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 
 import { ReportDeliverySection } from './delivery/ReportDeliverySection'
@@ -24,14 +25,7 @@ import './ReportDetailView.css'
 const EDITABLE = ['DRAFT', 'PENDING_ISSUE', 'EXPIRED']
 
 function reportHeading(detail: api.ReportDetail): string {
-  const names = detail.coverage.map((item) => item.title)
-  if (!('sent_on' in detail) || !detail.numbering || names.length === 0) {
-    return '報告詳情'
-  }
-  const firstName = names[0]
-  if (!firstName) return '報告詳情'
-  if (names.every((name) => name === firstName)) return firstName
-  return `查驗報告（${names.length} 張檢查表）`
+  return detail.name?.trim() || detail.document_number || '報告詳情'
 }
 
 /** 產生紀錄：新的在前，失敗列附白話原因，重新整理後仍在。 */
@@ -87,7 +81,7 @@ export function ReportDetailView({
   onUncertainChange,
 }: {
   detail: api.ReportDetail
-  printPanel?: ReactNode
+  printPanel?: PrintPanelRenderer
   projectId: string
   canGenerate: boolean
   busy: boolean
@@ -133,27 +127,29 @@ export function ReportDetailView({
     <DeliveryDirtyContext.Provider
       value={{ onDirtyChange: setDeliveryDirty, onRootChange: setModalRoot }}
     >
-      <section className="report-workspace">
-        <Button variant="text" onClick={onBack}>
+      <section className="report-workspace card-list">
+        <Button variant="text" className="back-link" onClick={onBack}>
           返回報告清單
         </Button>
-        <PageHeader
-          title={heading}
-          action={
-            detail.can_read_history && (
-              <Link
-                className="btn btn-secondary"
-                to={`/projects/${projectId}/reports/${detail.id}/history`}
-              >
-                版次與更正紀錄
-              </Link>
-            )
-          }
-        />
-        <p className="card-name">
-          <span>報告名稱：</span>
-          <span>{detail.name ?? detail.document_number}</span>
-        </p>
+        <div className="card-lines">
+          <PageHeader
+            title={heading}
+            action={
+              detail.can_read_history && (
+                <Link
+                  className="btn btn-secondary"
+                  to={`/projects/${projectId}/reports/${detail.id}/history`}
+                >
+                  版次與更正紀錄
+                </Link>
+              )
+            }
+          />
+          <p>
+            <NoBreak>{detail.document_number}</NoBreak>｜
+            <NoBreak>版次 {api.reportLetter(detail)}</NoBreak>
+          </p>
+        </div>
         {detail.can_read_history && (
           <ReportSteps
             step={formal ? 5 : detail.status === 'PENDING_ISSUE' ? 4 : 3}
@@ -162,14 +158,6 @@ export function ReportDetailView({
         )}
         <section className="report-panel">
           <h3>{statusLabel(detail)}</h3>
-          <p>
-            <span className="report-identity-token">
-              {detail.document_number}
-            </span>{' '}
-            <span className="report-identity-token">
-              版次 {api.reportLetter(detail)}
-            </span>
-          </p>
           {detail.template_name && <p>使用樣板：{templateLabel(detail)}</p>}
           {(archived || (!canGenerate && !formal)) && (
             <p className="report-readonly">
