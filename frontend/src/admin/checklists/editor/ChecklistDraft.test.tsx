@@ -224,3 +224,38 @@ it('另一個分頁存了較新的草稿：這一頁提示並讓使用者選，�
   expect(await screen.findByDisplayValue('另一個分頁的')).toBeVisible()
   expect(screen.queryByText(/另一個分頁有較新的草稿/)).toBeNull()
 })
+
+it('這一頁建立成功時，只清自己那一版；另一個分頁較新的草稿留著', async () => {
+  const first = mount()
+  const { projectId } = first
+  fireEvent.change(
+    await screen.findByLabelText('檢查表名稱', { exact: false }),
+    {
+      target: { value: 'DEMO 這一頁建立的' },
+    },
+  )
+  fireEvent.change(
+    screen.getByRole('textbox', { name: /檢查項目 新檢查項目/ }),
+    {
+      target: { value: '外觀' },
+    },
+  )
+  fireEvent.change(screen.getByLabelText(/標準方式 第 1 項/), {
+    target: { value: 'none' },
+  })
+  await waitFor(
+    () =>
+      expect(
+        readProjectItemDraft<{ title: string }>(projectId, USER)?.value.title,
+      ).toBe('DEMO 這一頁建立的'),
+    { timeout: 3000 },
+  )
+  // 另一個分頁在這一頁不知道的情況下存了更新的草稿（沒有送出 storage 事件）。
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  writeProjectItemDraft(projectId, USER, storedDraft('另一個分頁較新的草稿'))
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  await screen.findByText('已回檢查表')
+  expect(
+    readProjectItemDraft<{ title: string }>(projectId, USER)?.value.title,
+  ).toBe('另一個分頁較新的草稿')
+})
