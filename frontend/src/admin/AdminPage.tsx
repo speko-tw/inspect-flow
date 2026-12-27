@@ -105,9 +105,11 @@ type DashboardAccessState = { kind: 'allowed' } | { kind: 'denied' }
 function SheetDetailRoute({
   canCreate,
   canReadHistory,
+  permissions,
 }: {
   canCreate: boolean
   canReadHistory: boolean
+  permissions: readonly string[]
 }) {
   const { sheetId } = useParams()
   const lifecycle = useProjectLifecycleState()
@@ -117,6 +119,7 @@ function SheetDetailRoute({
       key={sheetId}
       userId={user.id}
       canReadHistory={canReadHistory}
+      permissions={permissions}
       canCreate={
         canCreate && lifecycle !== 'CLOSED' && lifecycle !== 'ARCHIVED'
       }
@@ -134,6 +137,7 @@ function SheetDetailSection() {
           canReadHistory={permissions.includes(
             'inspection_result.read_history',
           )}
+          permissions={permissions}
         />
       )}
     </ProjectSectionPage>

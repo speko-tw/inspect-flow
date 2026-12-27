@@ -16,10 +16,13 @@ export function SheetPointCorrection({
   onSaved,
   sheetName,
   reportNumbers = [],
+  loadSheet = fieldApi.get,
 }: {
   sheetId: string
   sheetName?: string
   reportNumbers?: string[]
+  /** 讀目前整張單（取最新版次與比對內容）；內業單頁改用專案版讀取。 */
+  loadSheet?: (id: string) => Promise<{ points: SheetPoint[] }>
   point: SheetPoint
   onCancel: () => void
   onSaved: () => void
@@ -31,7 +34,7 @@ export function SheetPointCorrection({
   const [revision, setRevision] = useState(result.revision)
   const [refreshRequired, setRefreshRequired] = useState(false)
   async function refreshRevision() {
-    const latest = await fieldApi.get(sheetId)
+    const latest = await loadSheet(sheetId)
     const current = latest.points.find((p) => p.point_id === point.point_id)
     if (!current?.result) throw new HttpError(404)
     setComparison(current.result)
@@ -64,8 +67,7 @@ export function SheetPointCorrection({
   const [discarding, setDiscarding] = useState(false)
   useEffect(() => {
     let active = true
-    void fieldApi
-      .get(sheetId)
+    void loadSheet(sheetId)
       .then((latest) => {
         if (!active) return
         const current = latest.points.find(
@@ -96,7 +98,7 @@ export function SheetPointCorrection({
     return () => {
       active = false
     }
-  }, [sheetId, point.point_id, result.revision])
+  }, [loadSheet, sheetId, point.point_id, result.revision])
 
   const dirty =
     text !== ((isNa ? result.na_reason : result.comment) ?? '') ||

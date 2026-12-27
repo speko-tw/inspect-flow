@@ -5,7 +5,11 @@ import { sheetsApi } from '../../../sheets'
 import type { SheetDetail, SheetEvent } from '../../../sheets'
 import { OfficeDeficiencies } from './OfficeDeficiencies'
 import type { ProjectLifecycleState } from '../../../projects/lifecycle'
+import { SheetPointCorrection } from '../../../field/evidence/SheetPointCorrection'
 import SheetItems from './SheetItems'
+import { PointCorrections, VoidedResults } from './PointHistory'
+import { useSheetHistory } from './resultHistory'
+import { SheetPhotos } from './SheetPhotos'
 import { formatSheetDate } from './sheetDate'
 import { readError } from '../resources'
 import { STATUS_LABELS, TYPE_LABELS } from '../sheetFacts'
@@ -34,12 +38,16 @@ function summaryValue(value: string): string {
   )
 }
 
+/** 單項更正讀目前整張單用的版本：內業走專案單頁 API，不需要現場查核權。 */
+const loadSheet = (id: string) => sheetsApi.get(id)
+
 /** 僅載入目前分頁，避免查閱者讀取需要較高權限的紀錄。 */
 export default function SheetPanel({
   sheet,
   tab,
   lifecycle = 'ACTIVE',
   userId = '',
+  permissions = [],
   revealFirstOpen,
   onChanged,
 }: {
@@ -47,6 +55,8 @@ export default function SheetPanel({
   tab: string
   lifecycle?: ProjectLifecycleState
   userId?: string
+  /** 這個專案的有效權限碼；照片分頁依它決定唯讀或可編修。 */
+  permissions?: readonly string[]
   /** 從頁首「處理缺失」進來：缺失分頁要捲到第一筆還沒改善的。 */
   revealFirstOpen?: boolean
   /** 缺失登記後，單頁的狀態與張數跟著更新。 */
@@ -61,6 +71,18 @@ export default function SheetPanel({
   const scope = `${sheet.id}:${tab}:${retry}`
   const [moreFor, setMoreFor] = useState<string | null>(null)
   const moreBusy = moreFor === scope
+  // 完成後的單項更正（SHT-R47：只改實測值、備註、不適用原因；判定與嚴重度不可改）。
+  const [correcting, setCorrecting] = useState<string | null>(null)
+  const [historyVersion, setHistoryVersion] = useState(0)
+  const canCorrect =
+    permissions.includes('inspection_task.correct') &&
+    sheet.status === 'COMPLETED' &&
+    lifecycle === 'ACTIVE'
+  const history = useSheetHistory(
+    sheet.id,
+    permissions.includes('inspection_result.read_history') && tab === '',
+    historyVersion,
+  )
   useEffect(() => {
     let active = true
     moreRequest.current += 1
@@ -140,29 +162,15 @@ export default function SheetPanel({
     ) : (
       <EmptyState kind="loading" subject="紀錄" />
     )
-  // T33 共用照片／單項更正分頁合併後，在此接入；不另建編修流程。
-  if (tab === 'photos') {
-    const total = sheet.points.reduce((n, p) => n + p.photo_count, 0)
+  // 完整照片檢視，依角色唯讀或可編修；查閱人員也看得到（P05）。
+  if (tab === 'photos')
     return (
-      <>
-        <h2>照片</h2>
-        {total ? (
-          <>
-            <p>各項目照片數</p>
-            {sheet.points
-              .filter((p) => p.photo_count)
-              .map((p) => (
-                <p key={p.point_id}>
-                  {p.title}：{p.photo_count} 張
-                </p>
-              ))}
-          </>
-        ) : (
-          <p>目前沒有項目照片。</p>
-        )}
-      </>
+      <SheetPhotos
+        sheet={sheet}
+        lifecycle={lifecycle}
+        permissions={permissions}
+      />
     )
-  }
   // 內業與現場共用同一個處置分頁（規格：缺失與處置分頁、「登記處置」對話框）。
   if (tab === 'deficiencies')
     return (
@@ -180,5 +188,49 @@ export default function SheetPanel({
         onChanged={onChanged}
       />
     )
-  return <SheetItems points={sheet.points} />
+  const correctingPoint = sheet.points.find((p) => p.point_id === correcting)
+  return (
+    <>
+      <SheetItems
+        points={sheet.points}
+        pointExtras={(point) => (
+          <>
+            {canCorrect && point.result && !point.needs_refill && (
+              <div className="sheet-item-actions">
+                <Button
+                  variant="secondary"
+                  aria-label={`更正第 ${point.sequence} 項：${point.title}`}
+                  onClick={() => setCorrecting(point.point_id)}
+                >
+                  更正這一項
+                </Button>
+              </div>
+            )}
+            <PointCorrections point={point} history={history.history} />
+          </>
+        )}
+      />
+      <VoidedResults
+        points={sheet.points}
+        history={history.history}
+        failed={Boolean(history.failure)}
+        onRetry={history.reload}
+      />
+      {correctingPoint?.result && (
+        <SheetPointCorrection
+          sheetId={sheet.id}
+          sheetName={sheet.name}
+          reportNumbers={sheet.report_refs.map((report) => report.number)}
+          point={correctingPoint}
+          loadSheet={loadSheet}
+          onCancel={() => setCorrecting(null)}
+          onSaved={() => {
+            setCorrecting(null)
+            setHistoryVersion((n) => n + 1)
+            onChanged?.()
+          }}
+        />
+      )}
+    </>
+  )
 }
