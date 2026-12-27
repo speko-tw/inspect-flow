@@ -1,25 +1,5 @@
 [
   {
-    "method": "DELETE",
-    "path": "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
-    "policy": "inspection"
-  },
-  {
-    "method": "PATCH",
-    "path": "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
-    "policy": "inspection"
-  },
-  {
-    "method": "POST",
-    "path": "/api/v1/projects/{project_id}/inspection-batches",
-    "policy": "inspection"
-  },
-  {
-    "method": "POST",
-    "path": "/api/v1/projects/{project_id}/zones:batch-create",
-    "policy": "inspection"
-  },
-  {
     "method": "PUT",
     "path": "/api/v1/admin/mail/notification-settings",
     "policy": "global"
@@ -447,6 +427,11 @@
   {
     "method": "PATCH",
     "path": "/api/v1/projects/{project_id}/zones/{zone_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/zones:batch-create",
     "policy": "inspection"
   },
   {

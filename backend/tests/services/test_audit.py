@@ -329,6 +329,7 @@ def test_project_scoped_catalog_covers_all_project_event_families():
         "project_member.assignment_denied",
         "project_zone.created",
         "project_zone.updated",
+        "project_zone.active_changed",
         "project_zone.deleted",
         "inspection_batch.created",
         "inspection_batch.updated",
