@@ -125,7 +125,15 @@ def _resolved(mappings, companies) -> list[dict]:
         if company and not values["name"]:
             values["name"] = company.name
         if mapping:
-            values.update(mapping.field_overrides_json or {})
+            values.update(
+                {
+                    key: value
+                    for key, value in (
+                        mapping.field_overrides_json or {}
+                    ).items()
+                    if key in COMPANY_FIELDS
+                }
+            )
         result.append(
             {
                 "role_key": role,

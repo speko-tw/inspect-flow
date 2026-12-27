@@ -71,6 +71,7 @@ def test_latest_defect_and_company_changes_are_scoped(session, operator):
     report, result = world["report"], world["result"]
     result.outcome = "FAIL"
     result.severity = "MINOR"
+    result.comment = "DEMO 不符合說明"
     audit = {"created_by": operator.id, "updated_by": operator.id}
     defect = ResultDeficiency(
         project_id=report.project_id,

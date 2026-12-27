@@ -236,7 +236,11 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
     photo = context.photo or {}
     result = point.get("result") or {}
     if path == "report.revision_label":
-        value = _text(read_path(model, path))
+        value = _text(
+            read_path(model, "report.letter")
+            if model.get("format_version", 1) >= 2
+            else read_path(model, path)
+        )
         return value + ("（預覽）／PREVIEW" if preview else "")
     # RPT-R02：只有表單文字區可覆寫，查核結果與照片仍由固定來源取得。
     fields = model.get("report", {}).get("text_fields", {})
