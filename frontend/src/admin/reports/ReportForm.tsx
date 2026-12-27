@@ -497,24 +497,24 @@ export default function ReportForm({
           >
             儲存草稿
           </Button>
-          <BottomBar
-            aria-label="確認資料"
-            aria-busy={busy || undefined}
-            desktopSticky
-          >
-            <Button
-              variant="text"
-              disabled={busy}
-              onClick={onBack}
-              type="button"
-            >
-              取消
-            </Button>
-            <Button disabled={busy} type="submit" variant="primary">
-              {busy ? '處理中…' : '產生報告'}
-            </Button>
-          </BottomBar>
         </div>
+        <BottomBar
+          aria-label="確認資料"
+          aria-busy={busy || undefined}
+          desktopSticky
+        >
+          <Button
+            variant="text"
+            disabled={busy}
+            onClick={onBack}
+            type="button"
+          >
+            取消
+          </Button>
+          <Button disabled={busy} type="submit" variant="primary">
+            {busy ? '處理中…' : '產生報告'}
+          </Button>
+        </BottomBar>
       </form>
       <UnsavedLeaveBox guard={leave} />
     </section>

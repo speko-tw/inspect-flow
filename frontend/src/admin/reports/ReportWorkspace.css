@@ -273,7 +273,8 @@
     align-items: start;
   }
 
-  .report-form-footer {
+  .report-form-footer,
+  .report-form > [data-bottom-bar] {
     grid-column: 1 / -1;
   }
 }

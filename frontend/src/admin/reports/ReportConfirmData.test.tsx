@@ -125,6 +125,9 @@ describe('確認資料（步驟 ②，RPT-AC55、AC45）', () => {
     const cancel = screen.getByRole('button', { name: '取消' })
     const generate = screen.getByRole('button', { name: '產生報告' })
     expect(cancel.closest('[data-bottom-bar]')).not.toBeNull()
+    expect(cancel.closest('[data-bottom-bar]')?.parentElement).toBe(
+      cancel.closest('form'),
+    )
     expect(cancel.closest('[data-bottom-bar]')).toBe(
       generate.closest('[data-bottom-bar]'),
     )
