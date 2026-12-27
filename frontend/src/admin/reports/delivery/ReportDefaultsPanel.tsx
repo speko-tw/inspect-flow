@@ -142,7 +142,7 @@ export function ReportDefaultsPanel({
         }
       }}
     >
-      <Card>
+      <Card className="card-lines">
         <h2>新報告的預設值</h2>
         <p>新建報告時自動帶入，個別報告仍可更換樣板。</p>
         <fieldset disabled={!canManage || busy}>
@@ -186,10 +186,17 @@ export function ReportDefaultsPanel({
             hint={
               <>
                 <span className="delivery-hint-line">
-                  已配發最高序號：<NoBreak>{highestAssigned}</NoBreak>
+                  已配發最高序號：
+                  <strong className="card-name">
+                    <NoBreak>{highestAssigned}</NoBreak>
+                  </strong>
                 </span>
                 <span className="delivery-hint-line">
-                  起始號至少 <NoBreak>{floor}</NoBreak>，只能往上調。
+                  起始號至少{' '}
+                  <strong className="card-name">
+                    <NoBreak>{floor}</NoBreak>
+                  </strong>
+                  ，只能往上調。
                 </span>
                 <span className="delivery-hint-line">
                   不回收已配發的號碼。

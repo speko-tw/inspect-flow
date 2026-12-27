@@ -6,6 +6,7 @@ import {
 } from '../../projects/lifecycle'
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -103,6 +104,19 @@ export function useProjectCode(): string | null {
   return useContext(ProjectCodeContext)
 }
 
+const ProjectBreadcrumbContext = createContext<
+  ((label: string | null) => void) | null
+>(null)
+
+/** 由區段頁提供已讀取的名稱；換頁與卸載時只清理自己的麵包屑。 */
+export function useProjectBreadcrumbLabel(label: string | null): void {
+  const publish = useContext(ProjectBreadcrumbContext)
+  useEffect(() => {
+    publish?.(label)
+    return () => publish?.(null)
+  }, [label, publish])
+}
+
 /**
  * 依 ADM-R17 篩選專案區段入口並提供共用頁面外殼。
  * 無對應讀取權限的入口不顯示；實際存取仍由區段 API 驗證。
@@ -145,6 +159,22 @@ export default function ProjectSectionShell({
       ? observedLifecycle.state
       : (project?.lifecycle_state ?? 'ACTIVE')
   const location = useLocation()
+  const [breadcrumb, setBreadcrumb] = useState<{
+    key: string
+    label: string
+  } | null>(null)
+  const publishBreadcrumb = useCallback(
+    (label: string | null) => {
+      setBreadcrumb((current) => {
+        if (!label) return current?.key === location.key ? null : current
+        if (current?.key === location.key && current.label === label) {
+          return current
+        }
+        return { key: location.key, label }
+      })
+    },
+    [location.key],
+  )
   const navigationRef = useRef<HTMLElement>(null)
   const routeState = location.state as {
     highlightedItemIds?: unknown
@@ -177,9 +207,10 @@ export default function ProjectSectionShell({
   const currentSection =
     SECTIONS.find((section) => section.id === activeTab) ?? SECTIONS[0]
   const subCrumb =
-    activeSection in SECTION_PARENT
+    (breadcrumb?.key === location.key ? breadcrumb.label : null) ??
+    (activeSection in SECTION_PARENT
       ? SECTION_PARENT[activeSection as keyof typeof SECTION_PARENT].crumb
-      : null
+      : null)
 
   // 窄螢幕頁籤可橫向滑動：換頁後把目前頁籤捲進可見範圍，只動頁籤列
   // 自己的 scrollLeft，不讓整個頁面跟著捲。
@@ -316,7 +347,9 @@ export default function ProjectSectionShell({
               <LifecycleChangeContext.Provider
                 value={(state) => setObservedLifecycle({ projectId, state })}
               >
-                {children}
+                <ProjectBreadcrumbContext.Provider value={publishBreadcrumb}>
+                  {children}
+                </ProjectBreadcrumbContext.Provider>
               </LifecycleChangeContext.Provider>
             </div>
           </div>

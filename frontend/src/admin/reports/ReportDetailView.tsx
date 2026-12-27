@@ -11,6 +11,7 @@ import * as api from './api'
 import {
   formatContent,
   formatTime,
+  formatReportDate,
   statusLabel,
   templateLabel,
 } from './format'
@@ -127,345 +128,353 @@ export function ReportDetailView({
     <DeliveryDirtyContext.Provider
       value={{ onDirtyChange: setDeliveryDirty, onRootChange: setModalRoot }}
     >
-      <section className="report-workspace card-list">
-        <Button variant="text" className="back-link" onClick={onBack}>
-          返回報告清單
-        </Button>
-        <div className="card-lines">
-          <PageHeader
-            title={heading}
-            action={
-              detail.can_read_history && (
-                <Link
-                  className="btn btn-secondary"
-                  to={`/projects/${projectId}/reports/${detail.id}/history`}
-                >
-                  版次與更正紀錄
-                </Link>
-              )
-            }
-          />
-          <p>
-            <NoBreak>{detail.document_number}</NoBreak>｜
-            <NoBreak>版次 {api.reportLetter(detail)}</NoBreak>
-          </p>
-        </div>
-        {detail.can_read_history && (
-          <ReportSteps
-            step={formal ? 5 : detail.status === 'PENDING_ISSUE' ? 4 : 3}
-            manager={Boolean(detail.can_issue)}
-          />
-        )}
-        <section className="report-panel">
-          <h3>{statusLabel(detail)}</h3>
-          {detail.template_name && <p>使用樣板：{templateLabel(detail)}</p>}
-          {(archived || (!canGenerate && !formal)) && (
-            <p className="report-readonly">
-              {archived
-                ? ARCHIVED_MESSAGE
-                : '你可以查看報告與下載預覽；修改或重新產生需要專案工程師以上角色。'}
+      <div className={formal ? 'report-version-panel' : undefined}>
+        <section className="report-workspace card-list">
+          <Button variant="text" className="back-link" onClick={onBack}>
+            返回報告清單
+          </Button>
+          <div className="card-lines">
+            <PageHeader
+              title={heading}
+              action={
+                detail.can_read_history && (
+                  <Link
+                    className="btn btn-secondary"
+                    to={`/projects/${projectId}/reports/${detail.id}/history`}
+                  >
+                    版次與更正紀錄
+                  </Link>
+                )
+              }
+            />
+            <p>
+              <NoBreak>{detail.document_number}</NoBreak>｜
+              <NoBreak>版次 {api.reportLetter(detail)}</NoBreak>
             </p>
+          </div>
+          {detail.can_read_history && (
+            <ReportSteps
+              step={formal ? 5 : detail.status === 'PENDING_ISSUE' ? 4 : 3}
+              manager={Boolean(detail.can_issue)}
+            />
           )}
-          {formal && detail.can_read_history && 'sent_on' in detail && (
-            <ReportDeliverySection
-              key={`delivery-${detail.id}`}
-              printPanel={printPanel}
+          <section className="report-panel">
+            <h3>{statusLabel(detail)}</h3>
+            {detail.template_name && <p>使用樣板：{templateLabel(detail)}</p>}
+            {(archived || (!canGenerate && !formal)) && (
+              <p className="report-readonly">
+                {archived
+                  ? ARCHIVED_MESSAGE
+                  : '你可以查看報告與下載預覽；修改或重新產生需要專案工程師以上角色。'}
+              </p>
+            )}
+            {formal && detail.can_read_history && 'sent_on' in detail && (
+              <ReportDeliverySection
+                key={`delivery-${detail.id}`}
+                printPanel={printPanel}
+                detail={detail}
+                projectId={projectId}
+                archived={archived}
+                onChanged={onChanged}
+              />
+            )}
+            {formal &&
+              detail.can_read_history === false &&
+              detail.print_ready && (
+                <Notice variant="info" autoReveal={false}>
+                  專案經理已在{' '}
+                  <NoBreak>{formatReportDate(detail.print_ready_on)}</NoBreak>{' '}
+                  標示可列印
+                </Notice>
+              )}
+            <ReportVersionPanel
+              key={detail.id}
+              showFormalGuidance={
+                detail.status === 'SUPERSEDED' ||
+                !detail.can_read_history ||
+                !('sent_on' in detail)
+              }
+              deliveryDirty={deliveryDirty}
+              unsavedPortal={modalRoot}
+              generatedTick={generatedTick}
               detail={detail}
               projectId={projectId}
               archived={archived}
               onChanged={onChanged}
-            />
-          )}
-          {formal &&
-            detail.can_read_history === false &&
-            detail.print_ready && (
-              <Notice variant="info" autoReveal={false}>
-                專案經理已在 {detail.print_ready_on} 標示可列印
-              </Notice>
-            )}
-          <ReportVersionPanel
-            key={detail.id}
-            showFormalGuidance={
-              detail.status === 'SUPERSEDED' ||
-              !detail.can_read_history ||
-              !('sent_on' in detail)
-            }
-            deliveryDirty={deliveryDirty}
-            unsavedPortal={modalRoot}
-            generatedTick={generatedTick}
-            detail={detail}
-            projectId={projectId}
-            archived={archived}
-            onChanged={onChanged}
-            onOpen={onOpen}
-            onBusyChange={onBusyChange}
-            onArchived={onArchived}
-            onUncertainChange={onUncertainChange}
-            onReselect={onReselect}
-            operationNotice={
-              <>
-                {generating && (
-                  <Notice variant="info" autoReveal={false}>
-                    報告正在產生，完成時間依內容而定。離開可能中斷連線；可從列表查看結果，未完成時再重試。
-                  </Notice>
-                )}
-                {detail.status === 'GENERATING' && !busy && (
-                  <Notice variant="info" autoReveal={false}>
-                    報告仍在產生，完成時間依內容而定。此頁會自動更新；逾時後可重試。
-                  </Notice>
-                )}
-                {message && (
-                  <Notice
-                    variant="success"
-                    focusResult
-                    requestKey={generatedTick}
-                  >
-                    {message}
-                  </Notice>
-                )}
-                {failure && (
-                  <GenerationFailureNotice
-                    failure={failure}
-                    onReselect={onReselect}
-                  />
-                )}
-                {error && <Notice variant="error">{error}</Notice>}
-              </>
-            }
-            previewNotice={
-              <>
-                {revisionMessage && showRevisionMessage && (
-                  <Notice variant="success">{revisionMessage}</Notice>
-                )}
-                {!hasPreview && detail.change_summary && (
-                  <Notice variant="info" autoReveal={false}>
-                    {detail.change_summary}。
-                  </Notice>
-                )}
-                {!formal && <OmittedNonconforming issues={issues} />}
-                {detail.preview_stale && hasPreview && (
-                  <Notice
-                    variant="info"
-                    className="report-warning"
-                    autoReveal={false}
-                  >
-                    <p>
-                      {detail.system_updated
-                        ? '系統已更新，請重新產生預覽。舊預覽保留產製當時的內容。'
-                        : '資料已變動。舊預覽保留產製當時的內容；請重新產生後再核對。'}
-                    </p>
-                    {changes.length > 0 && (
-                      <>
-                        <p>
-                          {detail.system_updated
-                            ? '產生之後也有這些修改：'
-                            : '變動了什麼：'}
-                        </p>
-                        <ul>
-                          {changes.map((line) => (
-                            <li key={line}>{line}</li>
-                          ))}
-                        </ul>
-                      </>
-                    )}
-                  </Notice>
-                )}
-              </>
-            }
-            actions={
-              canGenerate &&
-              editable && (
-                <button
-                  className={
-                    detail.status === 'PENDING_ISSUE' &&
-                    !detail.preview_stale &&
-                    detail.can_issue
-                      ? 'btn-secondary'
-                      : 'btn-primary'
-                  }
-                  disabled={busy}
-                  aria-busy={generating}
-                  type="button"
-                  onClick={onGenerate}
-                >
-                  {generating
-                    ? '產生中…'
-                    : hasPreview
-                      ? '重新產生'
-                      : '產生報告'}
-                </button>
-              )
-            }
-            fileActions={
-              ((!formal && hasPreview) || (canGenerate && editable)) && (
+              onOpen={onOpen}
+              onBusyChange={onBusyChange}
+              onArchived={onArchived}
+              onUncertainChange={onUncertainChange}
+              onReselect={onReselect}
+              operationNotice={
                 <>
-                  {!formal &&
-                    hasPreview &&
-                    (['pdf', 'docx'] as const).map(
-                      (extension) =>
-                        detail.downloads[extension] && (
-                          <a
-                            key={extension}
-                            className="btn btn-secondary"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            href={api.previewDownloadUrl(
-                              detail.downloads[extension]!,
-                            )}
-                          >
-                            {detail.preview_stale
-                              ? '下載舊預覽 '
-                              : '下載預覽 '}
-                            {extension.toUpperCase()}
-                          </a>
-                        ),
-                    )}
-                  {canGenerate && editable && (
-                    <button type="button" disabled={busy} onClick={onEditForm}>
-                      {hasPreview ? '修改報告表單' : '繼續填寫'}
-                    </button>
+                  {generating && (
+                    <Notice variant="info" autoReveal={false}>
+                      報告正在產生，完成時間依內容而定。離開可能中斷連線；可從列表查看結果，未完成時再重試。
+                    </Notice>
+                  )}
+                  {detail.status === 'GENERATING' && !busy && (
+                    <Notice variant="info" autoReveal={false}>
+                      報告仍在產生，完成時間依內容而定。此頁會自動更新；逾時後可重試。
+                    </Notice>
+                  )}
+                  {message && (
+                    <Notice
+                      variant="success"
+                      focusResult
+                      requestKey={generatedTick}
+                    >
+                      {message}
+                    </Notice>
+                  )}
+                  {failure && (
+                    <GenerationFailureNotice
+                      failure={failure}
+                      onReselect={onReselect}
+                    />
+                  )}
+                  {error && <Notice variant="error">{error}</Notice>}
+                </>
+              }
+              previewNotice={
+                <>
+                  {revisionMessage && showRevisionMessage && (
+                    <Notice variant="success">{revisionMessage}</Notice>
+                  )}
+                  {!hasPreview && detail.change_summary && (
+                    <Notice variant="info" autoReveal={false}>
+                      {detail.change_summary}。
+                    </Notice>
+                  )}
+                  {!formal && <OmittedNonconforming issues={issues} />}
+                  {detail.preview_stale && hasPreview && (
+                    <Notice
+                      variant="info"
+                      className="report-warning"
+                      autoReveal={false}
+                    >
+                      <p>
+                        {detail.system_updated
+                          ? '系統已更新，請重新產生預覽。舊預覽保留產製當時的內容。'
+                          : '資料已變動。舊預覽保留產製當時的內容；請重新產生後再核對。'}
+                      </p>
+                      {changes.length > 0 && (
+                        <>
+                          <p>
+                            {detail.system_updated
+                              ? '產生之後也有這些修改：'
+                              : '變動了什麼：'}
+                          </p>
+                          <ul>
+                            {changes.map((line) => (
+                              <li key={line}>{line}</li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
+                    </Notice>
                   )}
                 </>
-              )
-            }
-          />
-          {hasPreview && (
-            <dl className="report-facts">
-              <div>
-                <dt>產生時間</dt>
-                <dd>{formatTime(detail.generated_at)}</dd>
-              </div>
-              <div>
-                <dt>涵蓋內容</dt>
-                <dd>{formatContent(detail.preview_counts)}</dd>
-              </div>
-            </dl>
-          )}
-          {blocking.length > 0 && canGenerate && (
-            <Notice variant="error" className="report-failure">
-              <p>
-                這份報告收錄的內容和目前的查核資料對不上，需要先回到「挑選」確認：
-              </p>
-              <ul>
-                {blocking.map((issue, index) => (
-                  <li key={`${issue.kind}-${index}`}>{issue.message}</li>
-                ))}
-              </ul>
-              <button type="button" onClick={onReselect}>
-                回到「挑選」
-              </button>
-            </Notice>
-          )}
-          {hints.length > 0 && canGenerate && (
-            <Notice variant="info">
-              <ul>
-                {hints.map((issue, index) => (
-                  <li key={`${issue.kind}-${index}`}>{issue.message}</li>
-                ))}
-              </ul>
-            </Notice>
-          )}
-          {hasPreview && !formal && (
-            <section className="report-preview-grid" aria-label="預覽">
-              <div className="report-paper" aria-label="產製當時的報告文字">
-                <strong>
-                  {old?.text_fields?.['header.project.name'] ?? '預覽文件'}
-                </strong>
-                <p>{old?.name ?? '請下載檔案檢視完整內容'}</p>
-                <p className="report-identity-token">
-                  {old?.document_number ?? detail.document_number}
-                </p>
-                <span className="report-preview-badge">預覽</span>
-              </div>
-              <div>
-                <p>
-                  以產製當時的資料為準，尚未核發。要列印請先下載 PDF， 再以 PDF
-                  閱讀器列印。
-                </p>
-              </div>
-            </section>
-          )}
-          {detail.coverage.length > 0 && (
-            <Card>
-              <h2>本報告收錄內容</h2>
-              <DataTable
-                label="報告收錄內容"
-                rows={detail.coverage}
-                rowKey={(row) => row.id}
-                columns={[
-                  {
-                    key: 'checklist',
-                    label: '檢查表',
-                    card: 'title',
-                    render: (row) =>
-                      row.title.length <= 16 ? (
-                        <NoBreak>{row.title}</NoBreak>
-                      ) : (
-                        row.title
-                      ),
-                  },
-                  {
-                    key: 'sheet',
-                    label: '查驗單',
-                    card: 'meta',
-                    render: (row) => row.task_name,
-                  },
-                  {
-                    key: 'location',
-                    label: '位置',
-                    card: 'meta',
-                    render: (row) =>
-                      [row.zone_name, row.location_text]
-                        .filter(Boolean)
-                        .join('・'),
-                  },
-                  {
-                    key: 'date',
-                    label: '完成日期',
-                    card: 'meta',
-                    render: (row) =>
-                      row.completed_at ? (
-                        <NoBreak>
-                          {formatTime(row.completed_at).slice(0, 10)}
-                        </NoBreak>
-                      ) : null,
-                  },
-                ]}
-              />
-            </Card>
-          )}
-          <AttemptHistory attempts={attempts} />
-          {!formal && (
-            <details>
-              <summary>目前表單與改過的欄位</summary>
-              <dl className="report-definitions">
-                {detail.editable_fields.map((field) => (
-                  <div key={field.key}>
-                    <dt>
-                      {field.label}
-                      {field.key in detail.text_fields &&
-                      detail.text_fields[field.key] !==
-                        detail.defaults[field.key]
-                        ? '（已改・只影響這份報告）'
-                        : ''}
-                    </dt>
-                    <dd>
-                      {detail.text_fields[field.key] ??
-                        detail.defaults[field.key] ??
-                        '未填'}
-                    </dd>
-                  </div>
-                ))}
+              }
+              actions={
+                canGenerate &&
+                editable && (
+                  <button
+                    className={
+                      detail.status === 'PENDING_ISSUE' &&
+                      !detail.preview_stale &&
+                      detail.can_issue
+                        ? 'btn-secondary'
+                        : 'btn-primary'
+                    }
+                    disabled={busy}
+                    aria-busy={generating}
+                    type="button"
+                    onClick={onGenerate}
+                  >
+                    {generating
+                      ? '產生中…'
+                      : hasPreview
+                        ? '重新產生'
+                        : '產生報告'}
+                  </button>
+                )
+              }
+              fileActions={
+                ((!formal && hasPreview) || (canGenerate && editable)) && (
+                  <>
+                    {!formal &&
+                      hasPreview &&
+                      (['pdf', 'docx'] as const).map(
+                        (extension) =>
+                          detail.downloads[extension] && (
+                            <a
+                              key={extension}
+                              className="btn btn-secondary"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              href={api.previewDownloadUrl(
+                                detail.downloads[extension]!,
+                              )}
+                            >
+                              {detail.preview_stale
+                                ? '下載舊預覽 '
+                                : '下載預覽 '}
+                              {extension.toUpperCase()}
+                            </a>
+                          ),
+                      )}
+                    {canGenerate && editable && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={onEditForm}
+                      >
+                        {hasPreview ? '修改報告表單' : '繼續填寫'}
+                      </button>
+                    )}
+                  </>
+                )
+              }
+            />
+            {hasPreview && (
+              <dl className="report-facts">
+                <div>
+                  <dt>產生時間</dt>
+                  <dd>{formatTime(detail.generated_at)}</dd>
+                </div>
+                <div>
+                  <dt>涵蓋內容</dt>
+                  <dd>{formatContent(detail.preview_counts)}</dd>
+                </div>
               </dl>
-            </details>
+            )}
+            {blocking.length > 0 && canGenerate && (
+              <Notice variant="error" className="report-failure">
+                <p>
+                  這份報告收錄的內容和目前的查核資料對不上，需要先回到「挑選」確認：
+                </p>
+                <ul>
+                  {blocking.map((issue, index) => (
+                    <li key={`${issue.kind}-${index}`}>{issue.message}</li>
+                  ))}
+                </ul>
+                <button type="button" onClick={onReselect}>
+                  回到「挑選」
+                </button>
+              </Notice>
+            )}
+            {hints.length > 0 && canGenerate && (
+              <Notice variant="info">
+                <ul>
+                  {hints.map((issue, index) => (
+                    <li key={`${issue.kind}-${index}`}>{issue.message}</li>
+                  ))}
+                </ul>
+              </Notice>
+            )}
+            {hasPreview && !formal && (
+              <section className="report-preview-grid" aria-label="預覽">
+                <div className="report-paper" aria-label="產製當時的報告文字">
+                  <strong>
+                    {old?.text_fields?.['header.project.name'] ?? '預覽文件'}
+                  </strong>
+                  <p>{old?.name ?? '請下載檔案檢視完整內容'}</p>
+                  <p className="report-identity-token">
+                    {old?.document_number ?? detail.document_number}
+                  </p>
+                  <span className="report-preview-badge">預覽</span>
+                </div>
+                <div>
+                  <p>
+                    以產製當時的資料為準，尚未核發。要列印請先下載 PDF， 再以
+                    PDF 閱讀器列印。
+                  </p>
+                </div>
+              </section>
+            )}
+            {detail.coverage.length > 0 && (
+              <Card className="card-lines">
+                <h2>本報告收錄內容</h2>
+                <DataTable
+                  label="報告收錄內容"
+                  rows={detail.coverage}
+                  rowKey={(row) => row.id}
+                  columns={[
+                    {
+                      key: 'checklist',
+                      label: '檢查表',
+                      card: 'title',
+                      render: (row) =>
+                        row.title.length <= 16 ? (
+                          <NoBreak>{row.title}</NoBreak>
+                        ) : (
+                          row.title
+                        ),
+                    },
+                    {
+                      key: 'sheet',
+                      label: '查驗單',
+                      card: 'meta',
+                      render: (row) => row.task_name,
+                    },
+                    {
+                      key: 'location',
+                      label: '位置',
+                      card: 'meta',
+                      render: (row) =>
+                        [row.zone_name, row.location_text]
+                          .filter(Boolean)
+                          .join('・'),
+                    },
+                    {
+                      key: 'date',
+                      label: '完成日期',
+                      card: 'meta',
+                      render: (row) =>
+                        row.completed_at ? (
+                          <NoBreak>
+                            {formatReportDate(row.completed_at)}
+                          </NoBreak>
+                        ) : null,
+                    },
+                  ]}
+                />
+              </Card>
+            )}
+            <AttemptHistory attempts={attempts} />
+            {!formal && (
+              <details>
+                <summary>目前表單與改過的欄位</summary>
+                <dl className="report-definitions">
+                  {detail.editable_fields.map((field) => (
+                    <div key={field.key}>
+                      <dt>
+                        {field.label}
+                        {field.key in detail.text_fields &&
+                        detail.text_fields[field.key] !==
+                          detail.defaults[field.key]
+                          ? '（已改・只影響這份報告）'
+                          : ''}
+                      </dt>
+                      <dd>
+                        {detail.text_fields[field.key] ??
+                          detail.defaults[field.key] ??
+                          '未填'}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
+            )}
+          </section>
+          {canGenerate && editable && (
+            <Link to={`/projects/${projectId}/checklists`}>
+              前往查核項目修正來源
+            </Link>
           )}
         </section>
-        {canGenerate && editable && (
-          <Link to={`/projects/${projectId}/checklists`}>
-            前往查核項目修正來源
-          </Link>
-        )}
-      </section>
+      </div>
     </DeliveryDirtyContext.Provider>
   )
 }

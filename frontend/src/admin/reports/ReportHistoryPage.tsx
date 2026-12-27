@@ -1,3 +1,4 @@
+import { useProjectBreadcrumbLabel } from '../projectHome/ProjectSectionShell'
 import { PageHeader } from '../../components/PageHeader'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
@@ -138,6 +139,9 @@ function ReportHistoryContent({
   const [report, setReport] = useState<Awaited<
     ReturnType<typeof getReport>
   > | null>(null)
+  useProjectBreadcrumbLabel(
+    report ? report.name?.trim() || report.document_number : '版次與更正紀錄',
+  )
   const [legacyVersions, setLegacyVersions] = useState<ReportVersion[]>([])
   const [voidTarget, setVoidTarget] = useState<ReportEvent | null>(null)
   const [voidNote, setVoidNote] = useState('')
@@ -343,7 +347,7 @@ function ReportHistoryContent({
           }
         : pages[audience]
     return (
-      <Card>
+      <Card className="card-lines">
         <h2>{title}</h2>
         <p>{subtitle}</p>
         {errors[audience] && (
@@ -510,9 +514,9 @@ function ReportHistoryContent({
 
   if (denied)
     return (
-      <main className="card-list">
+      <section className="card-list">
         <Notice variant="error">你沒有查看這一頁的權限</Notice>
-      </main>
+      </section>
     )
 
   const currentLetter =
@@ -523,7 +527,7 @@ function ReportHistoryContent({
   const statusPresentation = report ? reportStatusPresentation(report) : null
 
   return (
-    <main className="card-list">
+    <section className="card-list">
       <Link to={`/projects/${projectId}/reports/${reportId}`}>← 返回報告</Link>
       <PageHeader
         title="版次與更正紀錄"
@@ -651,6 +655,6 @@ function ReportHistoryContent({
           </ConfirmBox>
         </DeliveryModal>
       )}
-    </main>
+    </section>
   )
 }

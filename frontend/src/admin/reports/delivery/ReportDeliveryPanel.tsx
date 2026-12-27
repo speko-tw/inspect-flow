@@ -1,7 +1,8 @@
+import { formatReportDate } from '../format'
 import { Notice } from '../../../ui/Notice'
 import type { PrintPanelRenderer } from './types'
 import { useEffect, useState } from 'react'
-import { BottomBar, Button, Card } from '../../../components'
+import { BottomBar, Button, Card, NoBreak } from '../../../components'
 import { ReportEventDialog } from './ReportEventDialog'
 import type { DeliveryReport, EventInput } from './types'
 import './delivery.css'
@@ -14,8 +15,11 @@ export function ReportDeliveryPanel({
   historyHref,
   canReadHistory = false,
   printPanel,
+  embedded = false,
 }: {
   printPanel?: PrintPanelRenderer
+  /** 詳情頁統一在頁尾預留固定列空間，不在卡片後重複預留。 */
+  embedded?: boolean
   report: DeliveryReport
   canManage: boolean
   onRegister: (input: EventInput) => Promise<void>
@@ -58,37 +62,43 @@ export function ReportDeliveryPanel({
     </>
   )
   return (
-    <section className="report-delivery report-version-panel">
-      <Card>
+    <section
+      className={`report-delivery${embedded ? '' : ' report-version-panel'}`}
+    >
+      <Card className="card-lines">
         <h2>送出紀錄</h2>
         {!report.sent_on ? (
-          <p>
+          <div>
             還沒登記送出。系統不會寄出檔案，請把檔案交給業主後，在這裡登記。
             送出前發現錯，更正後還是版次 {report.letter}。
-          </p>
+          </div>
         ) : (
-          <p>
-            已在 {report.sent_on} 登記送出（第 {report.send_no} 次送出），
+          <div>
+            已在 <NoBreak>{formatReportDate(report.sent_on)}</NoBreak>{' '}
+            登記送出（第 {report.send_no} 次送出），
             {report.owner_response
               ? '已登記業主回覆。'
               : '等業主回覆接不接受查驗。'}
-          </p>
+          </div>
         )}
         {report.owner_response && (
           <>
-            <p>
+            <div>
               <strong>
                 已登記：
                 {report.owner_response.kind === 'OWNER_ACCEPTED'
                   ? '業主接受查驗'
                   : '業主不接受查驗'}
-                （{report.owner_response.occurred_on}
+                （
+                <NoBreak>
+                  {formatReportDate(report.owner_response.occurred_on)}
+                </NoBreak>
                 {report.owner_response.actor_name
                   ? `，${report.owner_response.actor_name}登記`
                   : ''}
                 ）
               </strong>
-            </p>
+            </div>
             {report.owner_response.note && (
               <p>原因：{report.owner_response.note}</p>
             )}
@@ -98,12 +108,13 @@ export function ReportDeliveryPanel({
           <p>接受只代表同意來查，不代表合格；正式依據是紙本簽名</p>
         )}
         {report.paper_returned_on && (
-          <p>
-            業主高層已於 {report.paper_returned_on} 退回紙本，
-            更正出來的新版會是
+          <div>
+            業主高層已於{' '}
+            <NoBreak>{formatReportDate(report.paper_returned_on)}</NoBreak>{' '}
+            退回紙本， 更正出來的新版會是
             {report.next_letter ? `版次 ${report.next_letter}` : '下一個版次'}
             。
-          </p>
+          </div>
         )}
         {printPanel
           ? printPanel(actions, action !== null)

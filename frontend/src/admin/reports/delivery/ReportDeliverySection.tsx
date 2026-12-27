@@ -157,6 +157,7 @@ export function ReportDeliverySection({
         </Notice>
       )}
       <ReportDeliveryPanel
+        embedded
         key={detail.id}
         report={report}
         printPanel={printPanel}

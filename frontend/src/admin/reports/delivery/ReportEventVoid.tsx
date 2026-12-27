@@ -1,8 +1,9 @@
+import { formatReportDate } from '../format'
 import { Notice } from '../../../ui/Notice'
 import './delivery.css'
 import { DeliveryModal } from './DeliveryModal'
 import { useState } from 'react'
-import { Button } from '../../../components'
+import { Button, NoBreak } from '../../../components'
 import { ConfirmBox } from '../../../ui/ConfirmBox'
 import { deliveryError, type DeliveryEvent } from './types'
 
@@ -67,7 +68,8 @@ export function ReportEventVoid({
             }}
           >
             <p>
-              {labels[event.kind]} · {event.occurred_on}
+              {labels[event.kind]} ·{' '}
+              <NoBreak>{formatReportDate(event.occurred_on)}</NoBreak>
             </p>
             <p>
               原事件會保留並標「已作廢」；送出次數與版次字母會重新計算，

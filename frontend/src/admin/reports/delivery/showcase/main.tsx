@@ -14,7 +14,9 @@ import {
   UnsavedLeaveBox,
 } from '../../../../ui/navigation'
 import AppHeader from '../../../../layout/AppHeader'
-import ProjectSectionShell from '../../../projectHome/ProjectSectionShell'
+import ProjectSectionShell, {
+  useProjectBreadcrumbLabel,
+} from '../../../projectHome/ProjectSectionShell'
 import { ReportDetailView } from '../../ReportDetailView'
 import ReportHistoryPage from '../../ReportHistoryPage'
 import { ReportList } from '../../ReportList'
@@ -237,6 +239,12 @@ window.fetch = async (input, init) => {
   })
 }
 
+/** 展示入口使用與正式容器相同的麵包屑傳遞方式。 */
+function PreviewBreadcrumb({ label }: { label: string }) {
+  useProjectBreadcrumbLabel(label)
+  return null
+}
+
 /** 預設值展示沿用正式共用離頁保護。 */
 function DefaultsPreview() {
   const [defaults, setDefaults] = useState(exampleDefaults)
@@ -272,7 +280,8 @@ function printReady(record: ReportDetail, notice?: PrintNotice | null) {
 /** 合併 F1/F3/F4/F5 的唯一開發驗收入口；B2/B5 整合時移除。 */
 function Showcase() {
   const navigate = useNavigate()
-  const selectedId = useLocation().pathname.split('/')[4] ?? seed.id
+  const pathname = useLocation().pathname
+  const selectedId = pathname.split('/')[4] ?? seed.id
   const detail = documents.get(selectedId) ?? seed
   const events = eventPages.get(detail.id) ?? []
   eventPages.set(detail.id, events)
@@ -358,6 +367,15 @@ function Showcase() {
             'inspection_result.read',
           ]}
         >
+          {pathname !== base && !pathname.endsWith('/history') && (
+            <PreviewBreadcrumb
+              label={
+                pathname === '/defaults'
+                  ? '報告設定'
+                  : detail.name?.trim() || detail.document_number
+              }
+            />
+          )}
           <Routes>
             <Route
               path="/projects/:projectId/reports"

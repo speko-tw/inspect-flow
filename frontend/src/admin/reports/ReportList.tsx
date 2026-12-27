@@ -6,7 +6,12 @@ import { Badge } from '../../ui/Badge'
 import { Notice } from '../../ui/Notice'
 import { reportLetter, type ReportRecord } from './api'
 import { ARCHIVED_MESSAGE } from './errors'
-import { formatContent, formatTime, reportStatusPresentation } from './format'
+import {
+  formatContent,
+  formatTime,
+  formatReportDate,
+  reportStatusPresentation,
+} from './format'
 
 function representativeReports(
   records: ReportRecord[],
@@ -139,20 +144,31 @@ export function ReportList({
                     <NoBreak>｜第 {record.send_no} 次送出</NoBreak>
                   ) : null}
                 </p>
-                {record.sent_on && <p>送出日期：{record.sent_on}</p>}
+                {record.sent_on && (
+                  <p>
+                    送出日期：
+                    <NoBreak>{formatReportDate(record.sent_on)}</NoBreak>
+                  </p>
+                )}
                 {record.owner_response && (
                   <p>
                     最近回覆：
                     {record.owner_response.kind === 'OWNER_ACCEPTED'
                       ? '業主接受查驗'
                       : '業主不接受查驗'}
-                    （{record.owner_response.occurred_on}）
+                    （
+                    <NoBreak>
+                      {formatReportDate(record.owner_response.occurred_on)}
+                    </NoBreak>
+                    ）
                   </p>
                 )}
                 {record.paper_returned_on && (
                   <p>
                     紙本退回：
-                    {record.paper_returned_on}
+                    <NoBreak>
+                      {formatReportDate(record.paper_returned_on)}
+                    </NoBreak>
                   </p>
                 )}
                 {(canReadHistory || canReadWorking) &&

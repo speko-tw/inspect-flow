@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ReportEventDialog } from './ReportEventDialog'
@@ -90,7 +91,7 @@ it('通知顯示到期日期，剪貼簿不可用時可全選複製；不洩漏�
       href="https://example.test/report"
     />,
   )
-  expect(screen.getByText('2099-01-10')).toBeVisible()
+  expect(screen.getByText('2099/01/10')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: '複製通知文字' }))
   const copy = await screen.findByRole('textbox', {
     name: '通知文字（可全選複製）',
@@ -461,4 +462,39 @@ it('已接受卡片僅顯示現況，版次規則移到紙本退回對話框', a
   fireEvent.click(screen.getByRole('button', { name: '登記紙本退回' }))
   expect(screen.getByText(/只登記業主不接受查驗/)).toBeVisible()
   expect(screen.getByText(/只有業主高層退回紙本/)).toBeVisible()
+})
+
+it('未回覆時底列只保留退回與回覆，列印次要操作留在卡內', async () => {
+  const { ReportDeliveryPanel } = await import('./ReportDeliveryPanel')
+  const report = {
+    ...exampleReport,
+    sent_on: '2026-12-22',
+    is_latest_sent: true,
+  }
+  render(
+    <ReportDeliveryPanel
+      report={report}
+      canManage
+      onRegister={vi.fn()}
+      historyHref="/history"
+      printPanel={(actions, hidden) => (
+        <ReportPrintPanel
+          report={report}
+          notice={null}
+          canManage
+          onMark={async () => {}}
+          onWithdraw={async () => {}}
+          href="https://example.test/report"
+          secondaryActions={actions}
+          actionsHidden={hidden}
+        />
+      )}
+    />,
+  )
+  const reply = screen.getByRole('button', { name: '登記業主回覆' })
+  const bar = reply.closest<HTMLElement>('[data-bottom-bar]')!
+  expect(within(bar).getAllByRole('button')).toHaveLength(2)
+  expect(bar).not.toContainElement(
+    screen.getByRole('button', { name: '可列印紙本送審' }),
+  )
 })

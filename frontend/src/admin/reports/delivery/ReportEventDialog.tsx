@@ -1,3 +1,5 @@
+import { keepTogether } from '../../../components/NoBreak'
+import { formatReportDate } from '../format'
 import { Notice } from '../../../ui/Notice'
 import './delivery.css'
 import { useDeliveryDirty } from './dirtyContext'
@@ -61,7 +63,9 @@ export function ReportEventDialog({
     setDateError('')
     setNoteError('')
     if (!date || date > today || (minimum && date < minimum)) {
-      setDateError(`請填 ${minimum ?? today} 至 ${today} 之間的日期`)
+      setDateError(
+        `請填 ${formatReportDate(minimum ?? today)} 至 ${formatReportDate(today)} 之間的日期`,
+      )
       document.getElementById('event-date')?.focus()
       return
     }
@@ -192,7 +196,12 @@ export function ReportEventDialog({
               ))}
             </fieldset>
           )}
-          <Field id="event-date" label={dateLabel} required error={dateError}>
+          <Field
+            id="event-date"
+            label={dateLabel}
+            required
+            error={keepTogether(dateError)}
+          >
             <Input
               type="date"
               value={date}

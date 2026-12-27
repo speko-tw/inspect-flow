@@ -69,6 +69,14 @@ export function formatTime(value: string | null | undefined): string {
   })
 }
 
+/** 報告共用日曆日期；時間戳沿用台北時間，日期值不補上虛構時刻。 */
+export function formatReportDate(value: string | null | undefined): string {
+  if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return value.replaceAll('-', '/')
+  }
+  return formatTime(value).slice(0, 10)
+}
+
 /** 「N 個項目／M 張照片」；舊資料沒有數字時不亂猜。 */
 export function formatContent(
   content: { items: number; photos: number } | null | undefined,

@@ -1,3 +1,4 @@
+import { formatReportDate } from '../format'
 import { Notice } from '../../../ui/Notice'
 import { useDeliveryDirty } from './dirtyContext'
 import { useRef, useState, type ReactNode } from 'react'
@@ -58,6 +59,10 @@ export function ReportPrintPanel({
   const primary = Boolean(
     report.sent_on && report.owner_response?.kind === 'OWNER_ACCEPTED',
   )
+  // 待回覆已有兩個登記動作，列印保留在卡內，手機底列不增加第三顆。
+  const separatePrint = Boolean(
+    report.sent_on && !report.owner_response && secondaryActions,
+  )
   const text =
     `請列印紙本送審：${report.name}（編號 ` +
     `${report.document_number} 版次 ${report.letter} 第 ` +
@@ -84,13 +89,31 @@ export function ReportPrintPanel({
       setBusy(false)
     }
   }
+  const markAction = (!notice || expired) &&
+    !report.paper_returned_on &&
+    report.owner_response?.kind !== 'OWNER_REJECTED' &&
+    canManage &&
+    report.status === 'ISSUED' &&
+    report.lifecycle === 'CURRENT' && (
+      <Button
+        variant={primary && !blocked ? 'primary' : 'secondary'}
+        disabled={blocked}
+        onClick={() => {
+          setError('')
+          setDialog('mark')
+        }}
+      >
+        可列印紙本送審
+      </Button>
+    )
   return (
     <section aria-label="列印通知" className="card-lines">
       <p>接受只代表同意來查，不代表合格；正式依據是紙本簽名</p>
       {active && notice && (
         <>
           <Notice variant="info" autoReveal={false}>
-            已標示可列印，有效到 <NoBreak>{notice.expiresOn}</NoBreak>。
+            已標示可列印，有效到{' '}
+            <NoBreak>{formatReportDate(notice.expiresOn)}</NoBreak>。
           </Notice>
           {canManage && (
             <div className="data-table-actions">
@@ -133,9 +156,17 @@ export function ReportPrintPanel({
           )}
         </>
       )}
-      {expired && notice && <p>上一次的標示已過期（{notice.expiresOn}）。</p>}
+      {expired && notice && (
+        <p>
+          上一次的標示已過期（
+          <NoBreak>{formatReportDate(notice.expiresOn)}</NoBreak>）。
+        </p>
+      )}
       {blocked && !dialog && (
         <Notice variant="error">{error}；請重新載入確認結果後再操作。</Notice>
+      )}
+      {separatePrint && (
+        <div hidden={dialog !== null || actionsHidden}>{markAction}</div>
       )}
       <div className="card-action" hidden={dialog !== null || actionsHidden}>
         <BottomBar
@@ -143,23 +174,7 @@ export function ReportPrintPanel({
           hidden={dialog !== null || actionsHidden}
         >
           {primary && secondaryActions}
-          {(!notice || expired) &&
-            !report.paper_returned_on &&
-            report.owner_response?.kind !== 'OWNER_REJECTED' &&
-            canManage &&
-            report.status === 'ISSUED' &&
-            report.lifecycle === 'CURRENT' && (
-              <Button
-                variant={primary && !blocked ? 'primary' : 'secondary'}
-                disabled={blocked}
-                onClick={() => {
-                  setError('')
-                  setDialog('mark')
-                }}
-              >
-                可列印紙本送審
-              </Button>
-            )}
+          {!separatePrint && markAction}
           {!primary && secondaryActions}
         </BottomBar>
       </div>

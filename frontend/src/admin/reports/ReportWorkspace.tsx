@@ -8,6 +8,7 @@ import { HttpError, httpErrorMessage, isForbidden } from '../../http'
 import { Notice } from '../../ui/Notice'
 import {
   useProjectLifecycleState,
+  useProjectBreadcrumbLabel,
   useProjectLifecycleChange,
 } from '../projectHome/ProjectSectionShell'
 import { useSubmitGuard } from '../../ui/submitGuard'
@@ -81,6 +82,15 @@ export default function ReportWorkspace({
   const ready = detail !== null && detail.id === reportId
   const loadKey = `${projectId}|${reportId}|${reload}`
   const loading = loadedKey !== loadKey
+  useProjectBreadcrumbLabel(
+    ready
+      ? detail.name?.trim() || detail.document_number
+      : reportId
+        ? '報告詳情'
+        : mode === 'select'
+          ? '新報告'
+          : null,
+  )
 
   useEffect(() => {
     let active = true

@@ -15,6 +15,7 @@ import { useSubmitGuard } from '../../ui/submitGuard'
 import * as api from './api'
 import {
   formatTime,
+  formatReportDate,
   hasSpotCheckItems,
   SPOT_CHECK_LAYOUT_NOTE,
   templateLabel,
@@ -38,18 +39,18 @@ function formalStatusSentence(detail: api.ReportDetail): string {
     return '這是現行核發版。系統不會幫你寄出。下一步：下載 PDF 查看、列印或交付業主。'
   }
   if (detail.paper_returned_on)
-    return `業主退回紙本（${detail.paper_returned_on}）。照業主意見更正，重新進件；新版會進到下一個版次字母。`
+    return `業主退回紙本（${formatReportDate(detail.paper_returned_on)}）。照業主意見更正，重新進件；新版會進到下一個版次字母。`
   if (detail.owner_response?.kind === 'OWNER_ACCEPTED')
-    return `業主已接受（${detail.owner_response.occurred_on}）。不用處理；發現錯誤再更正。`
+    return `業主已接受（${formatReportDate(detail.owner_response.occurred_on)}）。不用處理；發現錯誤再更正。`
   if (detail.owner_response?.kind === 'OWNER_REJECTED')
     return (
-      `業主不接受（${detail.owner_response.occurred_on}）。` +
+      `業主不接受（${formatReportDate(detail.owner_response.occurred_on)}）。` +
       `補件後更正；更正後還是版次 ${letter}。`
     )
   if (detail.sent_on)
     return detail.can_read_history === false
-      ? `已送出（${detail.sent_on}），等業主回覆接不接受查驗。需要處理時請聯絡專案經理。`
-      : `已送出（${detail.sent_on}），等業主回覆接不接受查驗。`
+      ? `已送出（${formatReportDate(detail.sent_on)}），等業主回覆接不接受查驗。需要處理時請聯絡專案經理。`
+      : `已送出（${formatReportDate(detail.sent_on)}），等業主回覆接不接受查驗。`
   if (detail.can_read_history === false)
     return '已核發，還沒送出。需要送出時，請聯絡專案經理。'
   return `已核發，還沒送出。把檔案交給業主後，請登記送出；一般更正後還是版次 ${letter}。`

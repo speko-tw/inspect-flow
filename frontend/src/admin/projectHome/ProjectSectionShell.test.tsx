@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, Link } from 'react-router'
 import { describe, expect, it } from 'vitest'
 
-import ProjectSectionShell from './ProjectSectionShell'
+import ProjectSectionShell, {
+  useProjectBreadcrumbLabel,
+} from './ProjectSectionShell'
 import { useProjectOriginTracking } from './projectOrigin'
 import { CurrentUserProvider } from '../../auth/useCurrentUser'
 import { currentUserFixture } from '../../testing/contractFixtures'
@@ -281,4 +283,57 @@ it('有可列印份數時在報告頁籤顯示實際數字', () => {
   expect(
     screen.getByRole('link', { name: '報告（3 份可列印）' }),
   ).toBeVisible()
+})
+
+/** 模擬報告容器發布已讀取的名稱，不增加外殼 API 查詢。 */
+function ReportCrumb() {
+  const { pathname } = useLocation()
+  useProjectBreadcrumbLabel(
+    pathname.endsWith('/first')
+      ? 'DEMO 第一份報告'
+      : pathname.endsWith('/second')
+        ? 'DEMO 第二份報告'
+        : null,
+  )
+  return (
+    <>
+      <Link to="/projects/demo/reports">回清單</Link>
+      <Link to="/projects/demo/reports/second">第二份</Link>
+    </>
+  )
+}
+it('麵包屑以目前報告名稱結尾，回清單與換報告不沿用舊名稱', async () => {
+  render(
+    <MemoryRouter initialEntries={['/projects/demo/reports/first']}>
+      <ProjectSectionShell
+        activeSection="reports"
+        projectId="demo"
+        project={{ project_code: 'DEMO', name: '示範工程' }}
+        viewerPermissions={['inspection_result.read']}
+      >
+        <ReportCrumb />
+      </ProjectSectionShell>
+    </MemoryRouter>,
+  )
+  const crumb = screen.getByRole('navigation', { name: '麵包屑' })
+  expect(await within(crumb).findByText('DEMO 第一份報告')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  expect(within(crumb).getByRole('link', { name: '報告' })).toHaveAttribute(
+    'href',
+    '/projects/demo/reports',
+  )
+  fireEvent.click(screen.getByRole('link', { name: '回清單' }))
+  expect(within(crumb).getByText('報告')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  expect(within(crumb).queryByText('DEMO 第一份報告')).toBeNull()
+  fireEvent.click(screen.getByRole('link', { name: '第二份' }))
+  expect(await within(crumb).findByText('DEMO 第二份報告')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  expect(within(crumb).queryByText('DEMO 第一份報告')).toBeNull()
 })
