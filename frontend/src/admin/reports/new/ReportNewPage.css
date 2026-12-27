@@ -28,6 +28,7 @@
 .report-new-sub {
   display: block;
   margin-top: 4px;
+  font-weight: 400;
 }
 .report-new-checks {
   display: grid;

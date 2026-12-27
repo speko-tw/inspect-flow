@@ -303,7 +303,9 @@ const PROJECT_ROUTES = (
       element={
         <ProjectSectionPage section="reports">
           {(permissions) => (
-            <ReportNewPage canGenerate={permissions.includes('report.generate')} />
+            <ReportNewPage
+              canGenerate={permissions.includes('report.generate')}
+            />
           )}
         </ProjectSectionPage>
       }
