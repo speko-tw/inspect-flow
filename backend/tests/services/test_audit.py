@@ -334,6 +334,7 @@ def test_project_scoped_catalog_covers_all_project_event_families():
         "inspection_batch.created",
         "inspection_batch.updated",
         "inspection_batch.deleted",
+        "inspection_task.checklist_applied",
         "inspection_task.bulk_na",
         "inspection_result.overwritten",
         "inspection_result.deficiency_registered",

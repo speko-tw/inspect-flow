@@ -3364,10 +3364,7 @@ def test_inspection_task_error_codes_and_project_archive_guard(
     base = f"/api/v1/projects/{project_id}"
     long_zone = admin.post(f"{base}/zones", json={"name": "x" * 129})
     assert long_zone.status_code == 422
-    assert long_zone.json()["error"]["code"] == "request.validation_failed"
-    assert long_zone.json()["error"]["fields"] == [
-        {"path": "/name", "code": "field.invalid"}
-    ]
+    assert long_zone.json()["error"]["code"] == "project_zone.invalid_name"
     zone = admin.post(f"{base}/zones", json={"name": "初始分區"}).json()
     renamed = _patch_item_from_open_version(
         admin, f"{base}/zones/{zone['id']}", json={"name": "更新分區"}
@@ -3409,6 +3406,12 @@ def test_inspection_task_error_codes_and_project_archive_guard(
         "inspection_task.invalid_project_item"
     )
 
+    seeded = _patch_item_from_open_version(
+        admin,
+        f"{base}/inspection-items/{world['item'].id}",
+        json={"inspection_points": [_item_point([{"min_count": 1}])]},
+    )
+    assert seeded.status_code == 200, seeded.text
     task = _create_sheet(
         world,
         "示範任務",
@@ -3430,16 +3433,66 @@ def test_inspection_task_error_codes_and_project_archive_guard(
         json={"zone_id": zone["id"], "location_text": "新地點"},
     )
     assert locked_location.status_code == 200
-    task_item = (
-        db_session.query(TaskInspectionItem)
-        .filter_by(task_id=UUID(task_id))
-        .one()
-    )
-    task_item.item_status = "COMPLETED"
-    db_session.commit()
+    _answer_task_na(db_session, task_id, admin)
     item_path = f"{base}/inspection-items/{world['item'].id}"
-    changed = _patch_item_from_open_version(
-        admin, item_path, json={"title": "待重查標準", "reinspect": True}
+    listed = admin.get(
+        f"{base}/inspection-items", params={"include": "points"}
+    )
+    assert listed.status_code == 200, listed.text
+    checklist = next(
+        row
+        for row in listed.json()["items"]
+        if row["id"] == str(world["item"].id)
+    )
+    point = checklist["inspection_points"][0]
+    changed_point = {
+        "id": point["id"],
+        "sequence": point["sequence"],
+        "title": point["title"],
+        "instruction": point["instruction"],
+        "text_standard": {"text": "待重查標準"},
+        "numeric_standard": None,
+        "measurement_fields": [
+            {
+                "id": field["id"],
+                "client_id": field["id"],
+                "name": field["name"],
+                "field_type": field["field_type"],
+                "unit": field["unit"],
+                "required": field["required"],
+                "time_role": field["time_role"],
+            }
+            for field in point["measurement_fields"]
+        ],
+        "evidence_requirements": [
+            {"min_count": row["min_count"]}
+            for row in point["evidence_requirements"]
+        ],
+    }
+    proposal = {
+        "content_version": checklist["content_version"],
+        "inspection_points": [changed_point],
+    }
+    preview = admin.post(item_path + ":preview-change", json=proposal)
+    assert preview.status_code == 200, preview.text
+    preview_sheet = next(
+        row for row in preview.json()["open_sheets"] if row["id"] == task_id
+    )
+    preview_point = next(
+        row
+        for row in preview_sheet["points"]
+        if row["point_id"] == point["id"]
+    )
+    assert preview_point["change"] == "STANDARD"
+    assert preview_point["has_result"] is True
+    changed = admin.patch(
+        item_path,
+        json={
+            **proposal,
+            "preview_token": preview.json()["preview_token"],
+            "apply_to_open_sheets": True,
+            "reinspect": True,
+        },
     )
     assert changed.status_code == 200, changed.text
     incomplete = admin.post(f"{task_path}:complete")

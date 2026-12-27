@@ -301,6 +301,11 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}:preview-change",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/projects/{project_id}/inspection-items:apply-template",
     "policy": "inspection"
   },
@@ -593,10 +598,5 @@
     "method": "POST",
     "path": "/api/v1/users:batch-active-status",
     "policy": "global"
-  },
-  {
-    "method": "POST",
-    "path": "/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}:preview-change",
-    "policy": "inspection"
   }
 ]
