@@ -795,7 +795,7 @@ describe('admin projects page', () => {
     const card = screen
       .getByRole('heading', { name: '示範工程' })
       .closest('tr') as HTMLElement
-    expect(card.querySelector('.card-actions')).not.toBeNull()
+    expect(card.querySelector('.data-table-actions')).not.toBeNull()
     expect(
       within(card).getAllByRole('link', { name: /修改專案/ }),
     ).toHaveLength(1)
@@ -1115,10 +1115,10 @@ describe('admin projects page', () => {
     ).toBeVisible()
     expect(await screen.findAllByText('示範工程')).toHaveLength(2)
     expect(screen.getByRole('table', { name: '專案工作台' })).toBeVisible()
-    // 業主與預定開工日在卡片上；沒有預定完工日就不顯示該行。
+    // 未提供的預定完工日不顯示，避免用破折號佔據資料列。
     expect(screen.getAllByText('業主：示範業主')).toHaveLength(2)
     expect(screen.getAllByText('預定開工：2026/10/1')).toHaveLength(2)
-    expect(screen.getAllByText('預定完工：—')).toHaveLength(2)
+    expect(screen.queryByText('預定完工：—')).not.toBeInTheDocument()
     expect(screen.getByText('（代號重複）')).toBeVisible()
     expect(
       screen.getByRole('heading', {
@@ -1236,6 +1236,37 @@ describe('admin projects page', () => {
     )
   })
 
+  it('filters archived projects and marks the selected filter', async () => {
+    projectFetch({
+      projects: [
+        makeProject(),
+        makeProject({
+          id: 'project-2',
+          name: '已封存示範工程',
+          lifecycle_state: 'ARCHIVED',
+        }),
+      ],
+    })
+    renderAt('/projects/manage')
+
+    const filter = await screen.findByRole('checkbox', {
+      name: '顯示已封存專案',
+    })
+    expect(filter).not.toBeChecked()
+    expect(
+      screen.queryByRole('heading', { name: '已封存示範工程' }),
+    ).not.toBeInTheDocument()
+    expect(filter.closest('label')).not.toHaveClass('is-selected')
+
+    fireEvent.click(filter)
+
+    expect(filter).toBeChecked()
+    expect(filter.closest('label')).toHaveClass('is-selected')
+    expect(
+      screen.getByRole('heading', { name: '已封存示範工程' }),
+    ).toBeVisible()
+  })
+
   it('shows planned completion on the card and hides empty lines', async () => {
     projectFetch({
       projects: [
@@ -1258,11 +1289,10 @@ describe('admin projects page', () => {
     const cards = document.querySelectorAll('.project-list-table tbody tr')
     const withDates = within(cards[0] as HTMLElement)
     expect(withDates.getByText('預定完工：2027/4/1')).toBeVisible()
-    expect(withDates.getByText('預定開工：—')).toBeVisible()
+    expect(withDates.queryByText('預定開工：—')).not.toBeInTheDocument()
     const bare = within(cards[1] as HTMLElement)
     expect(bare.queryByText(/業主：/)).not.toBeInTheDocument()
-    expect(bare.getByText('預定開工：—')).toBeVisible()
-    expect(bare.getByText('預定完工：—')).toBeVisible()
+    expect(bare.queryByText(/預定開工：|預定完工：/)).not.toBeInTheDocument()
   })
 
   it('keeps the empty state hidden while searching and clearing', async () => {
