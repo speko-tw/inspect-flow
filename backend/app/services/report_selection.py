@@ -20,6 +20,7 @@ from app.models import (
     Evidence,
     EvidencePointLink,
     EvidenceVariant,
+    InspectionBatch,
     InspectionResult,
     InspectionTask,
     Project,
@@ -231,19 +232,42 @@ def load_source_tree(
     completed_to: datetime | None = None,
     zone_id: UUID | None = None,
     work_item_id: UUID | None = None,
+    inspection_type: str | None = None,
+    system_name: str | None = None,
+    checklist_id: UUID | None = None,
+    batch_id: UUID | None = None,
+    inspection_date_from: date | None = None,
+    inspection_date_to: date | None = None,
+    task_ids: set[UUID] | None = None,
 ) -> SourceTree:
-    """RPT-R01：回傳同專案完成紀錄及不可選原因，查詢數固定。"""
-    filters = [TaskInspectionItem.project_id == project_id]
+    """RPT-R01：回傳同專案查驗單及不可選原因，查詢數固定。"""
+    filters = [
+        TaskInspectionItem.project_id == project_id,
+        InspectionTask.status != "DRAFT",
+    ]
     if completed_from is not None:
         filters.append(InspectionTask.completed_at >= completed_from)
     if completed_to is not None:
         filters.append(InspectionTask.completed_at <= completed_to)
     if zone_id is not None:
         filters.append(InspectionTask.zone_id == zone_id)
-    if work_item_id is not None:
+    if work_item_id is not None or checklist_id is not None:
         filters.append(
-            TaskInspectionItem.project_inspection_item_id == work_item_id
+            TaskInspectionItem.project_inspection_item_id
+            == (checklist_id or work_item_id)
         )
+    if inspection_type is not None:
+        filters.append(InspectionTask.inspection_type == inspection_type)
+    if system_name is not None:
+        filters.append(InspectionTask.system_name == system_name)
+    if batch_id is not None:
+        filters.append(InspectionTask.batch_id == batch_id)
+    if inspection_date_from is not None:
+        filters.append(InspectionTask.inspection_date >= inspection_date_from)
+    if inspection_date_to is not None:
+        filters.append(InspectionTask.inspection_date <= inspection_date_to)
+    if task_ids is not None:
+        filters.append(InspectionTask.id.in_(task_ids))
     rows = db.execute(
         select(
             TaskInspectionItem,
@@ -251,6 +275,8 @@ def load_source_tree(
             ProjectInspectionItem,
             TaskRequirementSnapshot,
             ProjectZone.name,
+            ProjectZone.floor,
+            InspectionBatch.name,
         )
         .join(InspectionTask, InspectionTask.id == TaskInspectionItem.task_id)
         .join(
@@ -267,6 +293,9 @@ def load_source_tree(
             & TaskRequirementSnapshot.is_current.is_(True),
         )
         .outerjoin(ProjectZone, ProjectZone.id == InspectionTask.zone_id)
+        .outerjoin(
+            InspectionBatch, InspectionBatch.id == InspectionTask.batch_id
+        )
         .where(*filters)
         .order_by(
             InspectionTask.completed_at,
@@ -381,7 +410,10 @@ def load_source_tree(
     links = (
         db.scalars(
             select(EvidencePointLink)
-            .where(EvidencePointLink.evidence_id.in_(evidence_ids))
+            .where(
+                EvidencePointLink.evidence_id.in_(evidence_ids),
+                EvidencePointLink.voided_at.is_(None),
+            )
             .order_by(EvidencePointLink.evidence_id, EvidencePointLink.id)
         ).all()
         if evidence_ids
@@ -494,20 +526,28 @@ def load_source_tree(
     nodes: dict[tuple[str, UUID], tuple[str, UUID | None]] = {}
     serialized_items = []
     revision_sources = []
-    for item, task, project_item, _snapshot, zone_name in rows:
+    for (
+        item,
+        task,
+        project_item,
+        _snapshot,
+        zone_name,
+        zone_floor,
+        batch_name,
+    ) in rows:
         snapshot = snapshot_by_item[item.id]
         eligible = (
             task.status == "COMPLETED"
             and item.item_status == "COMPLETED"
-            and not item.needs_reinspection
+            and task.cancelled_at is None
         )
         reason = (
             None
             if eligible
             else (
-                "needs_reinspection"
-                if item.needs_reinspection
-                else "not_completed"
+                "VOIDED"
+                if task.cancelled_at is not None
+                else "NOT_COMPLETED"
             )
         )
         nodes[(ITEM, item.id)] = ("", None)
@@ -582,6 +622,17 @@ def load_source_tree(
             "plan_name": None,
             "zone_id": str(task.zone_id) if task.zone_id else None,
             "zone_name": zone_name,
+            "zone_floor": zone_floor,
+            "inspection_type": task.inspection_type,
+            "system_name": task.system_name,
+            "system_code": task.system_code,
+            "batch_id": str(task.batch_id) if task.batch_id else None,
+            "batch_name": batch_name,
+            "inspection_date": (
+                task.inspection_date.isoformat()
+                if task.inspection_date
+                else None
+            ),
             "location_text": task.location_text,
             "project_item_id": str(project_item.id),
             "title": snapshot.title,
@@ -604,13 +655,19 @@ def load_source_tree(
                 "plan_name": None,
                 "task_location_text": task.location_text,
                 "zone_name": zone_name,
+                "zone_floor": zone_floor,
+                "inspection_type": task.inspection_type,
+                "inspection_date": (
+                    task.inspection_date.isoformat()
+                    if task.inspection_date
+                    else None
+                ),
                 "completed_at": (
                     task.completed_at.isoformat()
                     if task.completed_at
                     else None
                 ),
                 "item_status": item.item_status,
-                "needs_reinspection": item.needs_reinspection,
                 "snapshot_revision": snapshot.revision,
                 "points": [
                     {
