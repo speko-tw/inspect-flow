@@ -165,7 +165,7 @@ export function renderMemberTransfer(model: ProjectDetailPageModel) {
           ) : transferSourceMember && transferTargetMember ? (
             <ConfirmBox
               busy={busy}
-              variant="danger"
+              variant="neutral"
               confirmLabel="確認轉移"
               cancelLabel="返回修改"
               onCancel={() => setConfirmTransfer(false)}

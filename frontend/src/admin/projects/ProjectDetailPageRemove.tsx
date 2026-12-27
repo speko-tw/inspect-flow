@@ -31,7 +31,7 @@ export function renderMemberRemoval(
         setRemoveReasonError('')
       }}
       onConfirm={confirmRemove}
-      variant="danger"
+      variant="neutral"
     >
       {/* 一句話講後果：看不到這個專案、紀錄保留、未完成的單要改派；可以再加回來。 */}
       <p>

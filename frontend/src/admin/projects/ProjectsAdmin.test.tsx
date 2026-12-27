@@ -786,6 +786,18 @@ function expectCancelThenDanger(scope: HTMLElement, labels: [string, string]) {
   expect(buttons[1]).toHaveClass('btn-danger')
 }
 
+// 移出成員這類可恢復的動作：確認鈕是一般主按鈕，不用實心紅（紅色只給刪除、作廢）。
+function expectCancelThenPrimary(
+  scope: HTMLElement,
+  labels: [string, string],
+) {
+  const buttons = within(scope).getAllByRole('button')
+  expect(buttons.map((button) => button.textContent)).toEqual(labels)
+  expect(buttons[0]).not.toHaveClass('btn-primary')
+  expect(buttons[1]).toHaveClass('btn-primary')
+  expect(buttons[1]).not.toHaveClass('btn-danger')
+}
+
 describe('admin projects page', () => {
   it('opens create and edit on their separate routes', async () => {
     projectFetch()
@@ -3350,7 +3362,7 @@ describe('admin project members', () => {
     fireEvent.click(removeTrigger)
     expect(calls(fetchMock, 'DELETE', /members/)).toHaveLength(0)
     const confirm = screen.getByRole('group', { name: '移出確認' })
-    expectCancelThenDanger(confirm, ['取消', '確認移出'])
+    expectCancelThenPrimary(confirm, ['取消', '確認移出'])
     // 一段話講完後果：看不到專案、紀錄保留、未完成的單要改派、可以再加入。
     expect(confirm).toHaveTextContent('他會看不到這個專案')
     expect(confirm).toHaveTextContent('他做過的紀錄會保留')
