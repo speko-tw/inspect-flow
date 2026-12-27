@@ -192,7 +192,7 @@ export function renderMemberEdit(model: ProjectDetailPageModel) {
             <p>角色還沒儲存，要捨棄這次的修改嗎？</p>
           </ConfirmBox>
         ) : (
-          <BottomBar aria-label="成員表單操作">
+          <BottomBar aria-label="成員表單操作" desktopSticky>
             <button
               className="btn"
               disabled={busy}

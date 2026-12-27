@@ -221,7 +221,7 @@ export function renderMemberAdd(model: ProjectDetailPageModel) {
       )}
       <p className="field-hint">儲存後馬上生效。</p>
       {alertFor('add')}
-      <BottomBar aria-label="成員表單操作">
+      <BottomBar aria-label="成員表單操作" desktopSticky>
         <Link
           className="btn"
           to={memberListPath}

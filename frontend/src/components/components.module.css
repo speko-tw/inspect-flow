@@ -99,6 +99,12 @@
   color: var(--color-status-danger);
 }
 
+.outline {
+  border-color: var(--color-border-strong);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+}
+
 .info {
   border-color: var(--color-status-info-border);
   background: var(--color-status-info-bg);
@@ -150,8 +156,18 @@
 
 .selected {
   border: 2px solid var(--color-selection);
+  background: var(--color-selected-fill);
+  color: var(--color-selected-text);
   outline: 3px solid
     color-mix(in srgb, var(--color-selection) 25%, transparent);
+}
+
+/* 選中卡片裡的名稱與必看資料也用選中文字色：主文字色在深色填色上只有
+   10.95:1，選中文字色 12.1:1（原則 2 要 12，#1305）。 */
+.selected :global(.card-name),
+.selected :global(.item-name),
+.selected :global(.card-lines) > p:not(:global(.text-note)) {
+  color: var(--color-selected-text);
 }
 
 .selectedLabel {
@@ -180,7 +196,7 @@
 }
 
 .sectionTitle h2 {
-  font-size: 1.125rem;
+  font-size: var(--font-size-h2);
 }
 
 .sectionAccent {
@@ -248,7 +264,7 @@
   gap: var(--space-3);
   margin: 0;
   padding-block: var(--space-2);
-  border-block-end: 1px solid var(--color-border);
+  border-block-end: 1px solid var(--color-divider);
 }
 
 .infoRow dt,
@@ -258,7 +274,14 @@
 }
 
 .infoRow dt {
+  /* 標籤 14 說明色 500；值 16 主文字色 500（必看資料，同一組字重一致）。 */
   color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  font-weight: 500;
+}
+.infoRow dd {
+  color: var(--color-text-primary);
+  font-weight: 500;
 }
 
 .statCard {
@@ -290,6 +313,19 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
   }
+}
+
+/* 數字靠右變體：文字在左、數字在右，一行一筆，手機也不堆疊。 */
+.infoRow.infoRowEnd {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+.infoRow.infoRowEnd dd {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: end;
+  white-space: nowrap;
 }
 
 /* Tag 不承載狀態語意，避免沿用 neutral 變體的狀態邊框。 */
