@@ -8,6 +8,7 @@ import {
 } from 'react'
 
 import { withBasePath } from '../../basePath'
+import { keepTogether } from '../../components/NoBreak'
 import { StatusBadge } from '../../ui/Badge'
 import { Notice } from '../../ui/Notice'
 import {
@@ -524,9 +525,11 @@ function ReportItem({
         </p>
       )}
       <button aria-expanded={expanded} onClick={onToggle} type="button">
-        {expanded
-          ? '收合檢查項目與照片'
-          : `展開檢查項目與照片（${item.points.length} 檢查項目${nonconforming ? `，其中 ${nonconforming} 項不符合` : ''}、${item.photos.length} 張照片${excludedCount ? `，${excludedCount} 張不放進報告` : ''}）`}
+        {keepTogether(
+          expanded
+            ? '收合檢查項目與照片'
+            : `展開檢查項目與照片（${item.points.length} 檢查項目${nonconforming ? `，其中 ${nonconforming} 項不符合` : ''}、${item.photos.length} 張照片${excludedCount ? `，${excludedCount} 張不放進報告` : ''}）`,
+        )}
       </button>
       {expanded && (
         <div className="report-coverage-details">
