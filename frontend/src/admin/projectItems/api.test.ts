@@ -118,12 +118,12 @@ describe('projectItemApi', () => {
     ])
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
-      '/api/v1/projects/project-1/inspection-items?limit=100',
+      '/api/v1/projects/project-1/inspection-items?limit=100&include=points',
       expect.any(Object),
     )
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
-      '/api/v1/projects/project-1/inspection-items?limit=100&cursor=next-page',
+      '/api/v1/projects/project-1/inspection-items?limit=100&include=points&cursor=next-page',
       expect.any(Object),
     )
   })

@@ -29,6 +29,8 @@ export type PointRow = {
   unit: string
   photos: string
   instruction: string
+  measurement?: string
+  optional?: string
 }
 
 /** 可編輯欄位名稱，用於錯誤定位與欄位焦點。 */
@@ -276,7 +278,7 @@ export function parseBatchRows(
       parseError: error instanceof Error ? error.message : '貼上資料格式無效',
     }
   }
-  const detected = detectPasteColumns(records)
+  const detected = detectPasteColumns(records, options.sheetFormat)
   const columns = options.columns ?? detected.columns
   const headerSkips =
     options.firstRowIsHeader === undefined
@@ -295,6 +297,8 @@ export function parseBatchRows(
     'unit',
     'photos',
     'instruction',
+    'measurement',
+    'optional',
   ]
   const mapping = keys.map((key) => columns.indexOf(key))
   const imported = columns.filter(
@@ -339,6 +343,32 @@ export function parseBatchRows(
     row.unit = value(mapping[3])
     row.photos = value(mapping[4]) || '1'
     row.instruction = rawValue(mapping[5])
+    if (options.sheetFormat) {
+      row.measurement = value(mapping[6]).normalize('NFKC')
+      row.optional = value(mapping[7]).normalize('NFKC')
+      const check = (field: PointCell, message: string) =>
+        issues.push({ row: rowIndex, field, message, severity: 'error' })
+      if (!['', '文字', '日期時間', '數值'].includes(row.measurement))
+        check('measurement', '實測欄請選文字、日期時間或數值')
+      if (
+        row.judgment === 'numeric' &&
+        !['', '數值'].includes(row.measurement)
+      )
+        check('measurement', '數值判定的實測欄只能是數值')
+      if (
+        row.optional === '是' &&
+        !row.measurement &&
+        row.judgment !== 'numeric'
+      )
+        check('optional', '請先選實測欄，才能設定選填')
+      if (row.measurement === '數值' && !row.unit)
+        check('unit', '數值實測欄請填單位')
+      if (!['', '是', '否'].includes(row.optional))
+        check('optional', '選填請填是或否')
+      if (row.title.length > 256) check('title', '檢查項目名稱最多 256 字')
+      if (row.instruction.length > 2000)
+        check('instruction', '說明最多 2000 字')
+    }
     if (mapping[1] < 0) {
       const fallback = options.defaultJudgment ?? 'auto'
       row.judgment =
@@ -406,7 +436,11 @@ export function parseBatchRows(
         message: `這列有 ${cells.length} 欄，多數列有 ${baselineColumns} 欄`,
         severity: 'warning',
       })
-    if (!detected.headerSkips && !options.columns && cells.length > 6)
+    if (
+      !detected.headerSkips &&
+      !options.columns &&
+      cells.length > (options.sheetFormat ? 8 : 6)
+    )
       issues.push({
         row: rowIndex,
         field: 'instruction',
@@ -502,7 +536,11 @@ export function filledPointRows(rows: PointRow[]): PointRow[] {
     (row) =>
       [row.title, row.judgment, row.standard, row.unit, row.instruction].some(
         (value) => value.trim(),
-      ) || row.photos !== '1',
+      ) ||
+      row.photos !== '1' ||
+      !!row.measurement ||
+      !!row.optional ||
+      ('fields' in row && Array.isArray(row.fields) && row.fields.length > 0),
   )
 }
 

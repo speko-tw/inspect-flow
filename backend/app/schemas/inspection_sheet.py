@@ -1737,6 +1737,16 @@ class ChecklistOut(Wire):
     source: ChecklistSource | None
     # 只有 `include=points` 與單筆回應才帶，其餘為 null。
     inspection_points: list[ChecklistPointOut] | None
+    # 舊頁過渡欄位【暫存程式】：專案項目的共用序列化仍會附上這幾個欄位，
+    # 主線上留著的舊頁（計畫與任務頁）讀它們；新頁面不得使用。
+    # 登記於「暫存程式移除清單」，T40 移除舊頁時一併刪除。
+    project_id: Uuid | None = None
+    sequence: StrictInt | None = None
+    source_template_name: str | None = None
+    source_category_name: str | None = None
+    source_system_name: str | None = None
+    applied_at: WireUtc | None = None
+    task_count: StrictInt | None = None
 
 
 class ChecklistListQuery(PageQuery):

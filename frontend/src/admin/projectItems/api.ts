@@ -124,10 +124,19 @@ export interface ProjectItemCreateApi {
 }
 
 /** 列出專案項目所有分頁，避免確認畫面遺漏項目。 */
-export function listProjectItems(
+export async function listProjectItems(
   projectId: string,
 ): Promise<ProjectItemListData[]> {
-  return listAllPages(`/projects/${projectId}/inspection-items`)
+  // Legacy【暫存程式】：新後端預設不回項目內容，舊的計畫與任務頁仍要用，
+  // 所以明確要求 include=points，並把缺值補成空陣列。新頁面不得使用這支。
+  const items = await listAllPages<ProjectItemListData>(
+    `/projects/${projectId}/inspection-items`,
+    { include: 'points' },
+  )
+  return items.map((item) => ({
+    ...item,
+    inspection_points: item.inspection_points ?? [],
+  }))
 }
 
 /** #435：由後端覆核任務引用，僅刪除未使用項目。 */

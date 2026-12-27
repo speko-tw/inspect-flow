@@ -343,7 +343,10 @@ def set_checklist_types(
         if kind is None or item.get("inspection_type") == kind:
             continue
         path = f"/projects/{project_id}/inspection-items/{item['id']}"
-        body = {"inspection_type": kind}
+        body = {
+            "inspection_type": kind,
+            "content_version": item["content_version"],
+        }
         preview = api.call("POST", path + ":preview-change", body)
         api.call(
             "PATCH",
@@ -1035,7 +1038,19 @@ def seed(base: str, code: str, profile: str = "full") -> dict:
             item_id = project_items[project_key][task["item"]]
             item_path = f"/projects/{projects[project_key]}"
             item_path += f"/inspection-items/{item_id}"
-            change = {"instruction": "DEMO 標準變更：依更新後規範重新查核。"}
+            # 與介面一致：先讀目前內容版本，再預覽影響，最後帶著版本與預覽
+            # token 套用（先預覽再套用，並明確選擇要不要更新未完成的單）。
+            current = next(
+                row
+                for row in sessions["office"].call(
+                    "GET", f"/projects/{projects[project_key]}/inspection-items"
+                )["items"]
+                if row["id"] == item_id
+            )
+            change = {
+                "instruction": "DEMO 標準變更：依更新後規範重新查核。",
+                "content_version": current["content_version"],
+            }
             preview = sessions["office"].call(
                 "POST", item_path + ":preview-change", change
             )

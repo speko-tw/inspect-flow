@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import ProjectSectionShell, {
-  useProjectDetailCrumb,
+  useProjectLeafCrumb,
   type ProjectSection,
 } from './ProjectSectionShell'
 
@@ -123,7 +123,7 @@ it('位置管理的麵包屑是 概況／位置管理，頁籤停在概況', () 
 })
 
 function DetailName({ name }: { name: string | null }) {
-  useProjectDetailCrumb(name)
+  useProjectLeafCrumb(name)
   return <p>單張頁</p>
 }
 

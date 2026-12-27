@@ -48,6 +48,7 @@ from tests.api.test_evidence_upload import (
 )
 from tests.api.test_inspection_planning_api import (
     _create_sheet,
+    _patch_item_from_open_version,
     _planning_world,
 )
 
@@ -214,7 +215,10 @@ def test_kd55_change_wins_before_upload_item_lock(
     key = uuid4()
 
     def patch_item():
-        return admin.patch(
+        # 與畫面相同：先讀內容版本、預覽，再明示套用到未完成單；
+        # 預覽發生在暫停點之前，暫停仍落在真正提交的那筆 PATCH。
+        return _patch_item_from_open_version(
+            admin,
             f"/api/v1/projects/{project_id}/inspection-items/"
             f"{world['item'].id}",
             json={
@@ -229,6 +233,7 @@ def test_kd55_change_wins_before_upload_item_lock(
                     }
                 ],
                 "reinspect": True,
+                "apply_to_open_sheets": True,
             },
         )
 

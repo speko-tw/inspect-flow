@@ -48,7 +48,6 @@ import ProjectsPage from './projects/ProjectsPage'
 import ProjectSectionPage from './projectHome/ProjectSectionPage'
 import SheetDetailPage from './sheets/detail/SheetDetailPage'
 import { WorkflowSummaryProvider } from './projectHome/WorkflowSummaryProvider'
-import { projectItemApi, projectItemCreateApi } from './projectItems/api'
 import { listMyProjects } from './projects/api'
 import MyProjectsPage from './projects/MyProjectsPage'
 import TemporaryPassword from './TemporaryPassword'
@@ -64,13 +63,11 @@ const SuggestionRoutes = lazy(
   () => import('./templates/suggestions/SuggestionRoutes'),
 )
 const ProjectTemplatesPage = lazy(
-  () => import('./projects/ProjectTemplatesPage'),
+  () => import('./checklists/list/ChecklistLibraryPage'),
 )
-const ProjectItemCreatePage = lazy(
-  () => import('./projectItems/ProjectItemCreatePage'),
-)
-const ProjectItemChangePage = lazy(
-  () => import('./projectItems/ProjectItemChangePage'),
+const ChecklistsPage = lazy(() => import('./checklists/list/ChecklistsPage'))
+const ChecklistEditorPage = lazy(
+  () => import('./checklists/editor/ChecklistEditorPage'),
 )
 const DashboardPage = lazy(() => import('./dashboard/DashboardPage'))
 const DashboardTaskPage = lazy(() => import('./dashboard/DashboardTaskPage'))
@@ -289,7 +286,18 @@ const PROJECT_ROUTES = (
       path={nestedRoutePath(ROUTES.projectMemberEdit, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="checklists" />}
+      element={
+        <ProjectSectionPage section="checklists">
+          {(viewerPermissions, canApplyTemplates) => (
+            <AdminRouteSuspense>
+              <ChecklistsPage
+                viewerPermissions={viewerPermissions}
+                canApplyTemplates={canApplyTemplates}
+              />
+            </AdminRouteSuspense>
+          )}
+        </ProjectSectionPage>
+      }
       path={nestedRoutePath(ROUTES.projectItems, ROUTES.adminShell)}
     />
     <Route
@@ -374,10 +382,7 @@ const PROJECT_ROUTES = (
         <ProjectSectionPage section="checklists">
           {(viewerPermissions) => (
             <AdminRouteSuspense>
-              <ProjectItemCreatePage
-                api={projectItemCreateApi}
-                viewerPermissions={viewerPermissions}
-              />
+              <ChecklistEditorPage viewerPermissions={viewerPermissions} />
             </AdminRouteSuspense>
           )}
         </ProjectSectionPage>
@@ -387,9 +392,11 @@ const PROJECT_ROUTES = (
     <Route
       element={
         <ProjectSectionPage section="checklists">
-          <AdminRouteSuspense>
-            <ProjectItemChangePage api={projectItemApi} />
-          </AdminRouteSuspense>
+          {(viewerPermissions) => (
+            <AdminRouteSuspense>
+              <ChecklistEditorPage viewerPermissions={viewerPermissions} />
+            </AdminRouteSuspense>
+          )}
         </ProjectSectionPage>
       }
       path={nestedRoutePath(ROUTES.projectItemChange, ROUTES.adminShell)}

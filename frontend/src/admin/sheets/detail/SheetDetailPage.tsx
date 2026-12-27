@@ -59,7 +59,7 @@ import SheetActionDialog from './SheetActionDialog'
 import ScrollHint from './ScrollHint'
 import { DONE, type Action } from './sheetActions'
 import SheetPanel from './SheetPanel'
-import { useProjectDetailCrumb } from '../../projectHome/ProjectSectionShell'
+import { useProjectLeafCrumb } from '../../projectHome/ProjectSectionShell'
 import { formatSheetDate } from './sheetDate'
 import { clearSheetListMemory, listMemory } from '../listMemory'
 import * as projectState from '../../projectHome/ProjectSectionShell'
@@ -149,7 +149,7 @@ export default function SheetDetailPage({
   }, [base, location.state])
   const [sheet, setSheet] = useState<SheetDetail | null>(null)
   // 麵包屑最後一層是這張單的名稱，不是「查驗單」。
-  useProjectDetailCrumb(sheet?.name ?? null)
+  useProjectLeafCrumb(sheet?.name ?? null)
   const [reload, setReload] = useState(0)
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
