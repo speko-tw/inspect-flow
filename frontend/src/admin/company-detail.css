@@ -326,6 +326,7 @@
 
 .companies-table th,
 .companies-table td {
+  vertical-align: middle;
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--color-border);
   text-align: left;
@@ -480,6 +481,12 @@
 
   .company-people-table tbody tr:last-child > * {
     border: 0;
+  }
+
+  /* 姓名可能很長：標籤放上面、名字用整列寬度，不被 6rem 的標籤欄擠成三行。 */
+  .company-people-table th[scope='row'] {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
   }
 
   .company-people-table [data-label]::before {

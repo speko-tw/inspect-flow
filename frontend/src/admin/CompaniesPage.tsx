@@ -13,6 +13,7 @@ import { isForbidden, isNotFound } from '../http'
 import { isResourceId } from '../resourceId'
 
 import { useCurrentUser } from '../auth/useCurrentUser'
+import { BottomBar } from '../components/BottomBar'
 import { Button } from '../components/Button'
 import { StatusBadge } from '../ui/Badge'
 import { ConfirmBox } from '../ui/ConfirmBox'
@@ -599,7 +600,9 @@ function CompanyScreen({
                     <span className="visually-hidden">選取</span>
                   </th>
                   <th scope="col">公司名稱</th>
-                  <th scope="col">統一編號</th>
+                  <th className="company-count" scope="col">
+                    統一編號
+                  </th>
                   <th scope="col">承接工項</th>
                   <th className="company-count" scope="col">
                     旗下人員
@@ -649,7 +652,9 @@ function CompanyScreen({
                           {company.report_name || '—'}
                         </span>
                       </th>
-                      <td data-label="統一編號">{company.tax_id || '—'}</td>
+                      <td className="company-count" data-label="統一編號">
+                        {company.tax_id || '—'}
+                      </td>
                       <td data-label="承接工項">
                         {company.work_scope || '—'}
                       </td>
@@ -953,14 +958,14 @@ function CompanyScreen({
               {nameError}
             </p>
           )}
-          <div className="named-row-actions">
+          <BottomBar aria-label="公司表單操作" desktopSticky>
             <Link replace className="btn" to={listPath}>
               取消
             </Link>
             <FormSubmitButton className="btn-primary" disabled={saving}>
               新增公司
             </FormSubmitButton>
-          </div>
+          </BottomBar>
           <FormError focusRequest={formError?.request} tabIndex={-1}>
             {formError?.message}
           </FormError>
