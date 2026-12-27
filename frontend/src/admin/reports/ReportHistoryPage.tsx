@@ -421,7 +421,7 @@ export default function ReportHistoryPage() {
                   event.file?.downloadable && event.file.name ? (
                     <RowActions>
                       <a
-                        className="btn-secondary"
+                        className="btn btn-secondary"
                         title={event.file.name}
                         aria-label={`看檔案：${event.file.name}`}
                         href={previewDownloadUrl(

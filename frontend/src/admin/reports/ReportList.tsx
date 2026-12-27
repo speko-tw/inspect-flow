@@ -189,7 +189,9 @@ export function ReportList({
             key: 'date',
             label: '日期',
             card: 'meta',
-            render: (record) => formatTime(record.updated_at),
+            render: (record) => (
+              <NoBreak>{formatTime(record.updated_at)}</NoBreak>
+            ),
           },
           {
             key: 'content',

@@ -40,6 +40,7 @@ const projectId = contract.detail.project_id
 const base = `/projects/${projectId}/reports`
 const detail = structuredClone(contract.detail) as unknown as ReportDetail
 detail.next_letter = contract.delivery.next_letter
+detail.updated_at = contract.list.items[0].updated_at
 detail.working = null
 detail.has_working_revision = false
 detail.owner_response = ['accepted', 'print', 'expired'].includes(
@@ -120,12 +121,20 @@ const eventPages = new Map<string, ReportEvent[]>(
 )
 if (params.get('data') === 'many') {
   const coverage = structuredClone(seed.coverage)
-  for (const report of documents.values())
+  for (const report of documents.values()) {
+    report.content = { items: 360, photos: 840 }
     report.coverage = Array.from({ length: 60 }, (_, index) => ({
       ...coverage[index % coverage.length],
       id: `demo-source-${index}`,
       title: `DEMO 第 ${index + 1} 張檢查表`,
     }))
+  }
+}
+if (params.get('data') === 'zero') {
+  for (const report of documents.values()) {
+    report.coverage = []
+    report.content = { items: 0, photos: 0 }
+  }
 }
 const originalFetch = window.fetch.bind(window)
 // 只有開發展示入口使用本機合成資料；正式入口不會載入這段程式。
@@ -331,7 +340,7 @@ function Showcase() {
                     action={
                       canManage && (
                         <a
-                          className="btn-primary"
+                          className="btn btn-primary"
                           href={`${base}?mode=select`}
                         >
                           ＋ 新報告

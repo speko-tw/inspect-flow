@@ -501,8 +501,8 @@ export function ReportVersionPanel({
                     key={ext}
                     className={
                       ext === 'pdf' && detail.can_read_history === false
-                        ? 'btn-primary'
-                        : 'btn-secondary'
+                        ? 'btn btn-primary'
+                        : 'btn btn-secondary'
                     }
                     href={api.previewDownloadUrl(
                       detail.issued_downloads[ext]!,

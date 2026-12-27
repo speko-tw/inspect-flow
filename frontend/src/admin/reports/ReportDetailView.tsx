@@ -142,7 +142,7 @@ export function ReportDetailView({
           action={
             detail.can_read_history && (
               <Link
-                className="btn-secondary"
+                className="btn btn-secondary"
                 to={`/projects/${projectId}/reports/${detail.id}/history`}
               >
                 版次與更正紀錄
@@ -317,7 +317,7 @@ export function ReportDetailView({
                         detail.downloads[extension] && (
                           <a
                             key={extension}
-                            className="btn-secondary"
+                            className="btn btn-secondary"
                             target="_blank"
                             rel="noopener noreferrer"
                             href={api.previewDownloadUrl(
