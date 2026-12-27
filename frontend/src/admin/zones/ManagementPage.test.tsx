@@ -101,6 +101,27 @@ it('貼上有錯不送出，修正後整批新增；失敗保留輸入', async (
     mock.controls.world().zones.filter((z) => z.name.startsWith('DEMO')),
   ).toHaveLength(2)
 })
+it('貼上預覽有重名：停用的「新增」旁寫明幾個重複、在第幾列', async () => {
+  open()
+  await screen.findByText('跨區／整棟')
+  fireEvent.click(screen.getByRole('button', { name: '一次貼上' }))
+  fireEvent.change(screen.getByLabelText(/位置名稱、樓層/), {
+    target: { value: 'DEMO甲\t1F\nDEMO乙\nDEMO乙\n\t3F' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '預覽位置' }))
+  expect(screen.getByRole('button', { name: '新增 4 個位置' })).toBeDisabled()
+  const note = document.querySelector('.bottom-bar-note')!.textContent
+  expect(note).toContain('有 2 個名稱重複、1 列要修正，改好才能新增')
+  expect(note).toContain('第 2、3、4 列')
+  // 改成只剩一個重複時，說明跟著變。
+  fireEvent.change(screen.getByLabelText(/位置名稱、樓層/), {
+    target: { value: 'DEMO甲\nDEMO甲' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '預覽位置' }))
+  expect(document.querySelector('.bottom-bar-note')!.textContent).toContain(
+    '有 2 個名稱重複，改好才能新增（第 1、2 列）',
+  )
+})
 it('批次新增改名；有使用者不能刪除', async () => {
   open(true)
   fireEvent.click(await screen.findByRole('button', { name: '新增批次' }))
