@@ -446,7 +446,7 @@ describe('T32 現場逐項流程', () => {
     expect(snapshot.points[0]!.result).toEqual(otherResult)
     expect(writeResult).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByRole('button', { name: '用DEMO 同事的' }))
+    fireEvent.click(screen.getByRole('button', { name: '用對方的' }))
     await waitFor(() =>
       expect(removeDraft).toHaveBeenCalledWith('sheet-1', 'point-1', {
         expected_version: 1,
@@ -518,7 +518,7 @@ describe('T32 現場逐項流程', () => {
 
       fireEvent.click(
         screen.getByRole('button', {
-          name: choice === 'result' ? '用DEMO 同事的' : '用我填的',
+          name: choice === 'result' ? '用對方的' : '用我填的',
         }),
       )
       if (choice === 'result') {
@@ -1626,7 +1626,7 @@ describe('FIELDFIX8 回歸', () => {
     await waitFor(() => expect(fieldApi.get).toHaveBeenCalledTimes(2))
     fireEvent.click(screen.getByRole('button', { name: '下一項' }))
     await screen.findByRole('button', { name: '用我填的' })
-    fireEvent.click(screen.getByRole('button', { name: '用DEMO的' }))
+    fireEvent.click(screen.getByRole('button', { name: '用對方的' }))
     await screen.findByText('內容又變了，請再看一次並重新選擇。')
     expect(remove.mock.calls[0]?.[2]).toEqual({ expected_version: 7 })
     expect(input).toHaveValue('')
@@ -1739,7 +1739,7 @@ it('草稿 409 重讀後重建，仍比較新草稿並保留原始寫入版本',
   const comparison = await screen.findByRole('group', { name: '兩份填寫內容' })
   expect(comparison).toHaveTextContent('13')
   expect(save).toHaveBeenCalledOnce()
-  fireEvent.click(screen.getByRole('button', { name: '用DEMO的' }))
+  fireEvent.click(screen.getByRole('button', { name: '用對方的' }))
   await waitFor(() =>
     expect(
       screen.queryByRole('group', {

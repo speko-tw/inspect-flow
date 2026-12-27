@@ -103,7 +103,7 @@ export function SheetConflict({ flow }: { flow: SheetFlow }) {
                   )
                 }
               >
-                用{otherName ?? '其他人'}的
+                用對方的
               </Button>
               <Button
                 disabled={saving}
