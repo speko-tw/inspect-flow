@@ -100,10 +100,20 @@ def test_owner_only_document_does_not_leak_source_results(world):
     item["points"][1]["defects"][0]["latest_follow_up"]["note"] = (
         "DEMO_SECRET_FOLLOW"
     )
+    from app.services.report_docx_v2 import _chrome
+
     document = Document()
+    _chrome(document, model, {})
     append_optional_pages(document, model, [item])
-    # 掃整份選配文件，包含表頭／段落，不僅掃項次格。
-    xml = document.element.xml
+    # 掃完整 DOCX 套件，包含頁首、頁尾、屬性與主文件，不僅掃項次格。
+    stream = BytesIO()
+    document.save(stream)
+    with ZipFile(BytesIO(stream.getvalue())) as package:
+        xml = "\n".join(
+            package.read(name).decode("utf-8")
+            for name in package.namelist()
+            if name.endswith(".xml")
+        )
     for secret in ("DEMO_SECRET", "嚴重度", "已改善", "不符合", "統計"):
         assert secret not in xml
 
