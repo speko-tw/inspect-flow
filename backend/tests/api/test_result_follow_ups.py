@@ -220,7 +220,9 @@ def test_follow_up_history_and_latest_state_are_append_only(
         if outcome == "IMPROVED":
             task = world["admin"].get(f"/api/v1/inspection-tasks/{task_id}")
             assert task.status_code == 200, task.text
-            assert task.json()["improved_count"] == 1
+            deficiency = task.json()["deficiency"]
+            # 契約只有總數與未結案數；已改善數是兩者的差。
+            assert deficiency["total"] - deficiency["open"] == 1
             office = world["admin"].get(
                 f"/api/v1/inspection-tasks/{task_id}/results"
             )
@@ -279,8 +281,11 @@ def test_follow_up_history_and_latest_state_are_append_only(
         for event in events
     )
     task = world["admin"].get(f"/api/v1/inspection-tasks/{task_id}")
-    assert task.json()["has_defects"] is True
-    assert task.json()["improved_count"] == 0
+    assert task.json()["deficiency"]["total"] > 0
+    assert (
+        task.json()["deficiency"]["open"]
+        == (task.json()["deficiency"]["total"])
+    )
 
 
 def test_office_user_can_register_and_read_follow_up(
@@ -863,7 +868,8 @@ def test_improved_count_list_queries_do_not_grow_with_task_page(
     assert large_items >= 5
     assert small == large
     task = world["admin"].get(f"/api/v1/inspection-tasks/{task_id}")
-    assert task.json()["improved_count"] == 1
+    deficiency = task.json()["deficiency"]
+    assert deficiency["total"] - deficiency["open"] == 1
 
 
 def test_all_defects_improved_remain_defects_and_project_three(
@@ -896,9 +902,7 @@ def test_all_defects_improved_remain_defects_and_project_three(
 
     detail = world["admin"].get(f"/api/v1/inspection-tasks/{task_id}")
     assert detail.status_code == 200, detail.text
-    assert detail.json()["has_defects"] is True
-    assert detail.json()["defect_count"] == 3
-    assert detail.json()["improved_count"] == 3
+    assert detail.json()["deficiency"] == {"total": 3, "open": 0}
     page = world["admin"].get(
         f"/api/v1/projects/{world['project'].id}/inspection-tasks"
     )
@@ -906,7 +910,7 @@ def test_all_defects_improved_remain_defects_and_project_three(
     task_rows = [
         row for row in page.json()["items"] if row["id"] == str(task_id)
     ]
-    assert task_rows[0]["improved_count"] == 3
+    assert task_rows[0]["deficiency"] == {"total": 3, "open": 0}
 
 
 def test_follow_up_upload_reuses_existing_evidence_pipeline(

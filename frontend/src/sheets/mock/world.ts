@@ -601,6 +601,7 @@ export function createSheet(world: World, input: NewSheet): SheetDetail {
       na_count: 0,
     },
     deficiency: { total: 0, open: 0 },
+    photo_count: 0,
     has_record: false,
     overdue: { is_overdue: false, days: 0 },
     report_refs: [],

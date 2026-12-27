@@ -41,6 +41,11 @@
     "total": 0,
     "open": 0
   },
+  "photo_count": 2,
+  "checklist": {
+    "id": "6c1f0e0a-0000-4000-8000-00000000001f",
+    "title": "材料進場檢查表"
+  },
   "points": [
     {
       "point_id": "6c1f0e0a-0000-4000-8000-0000000000c9",
@@ -182,5 +187,27 @@
   "started_by": {
     "name_zh": "DEMO 開始者",
     "is_me": true
+  },
+  "location": {
+    "zone_name": "3F 東區",
+    "location_text": "機房北側"
+  },
+  "item_summary": {
+    "first_title": "材料進場檢查表",
+    "item_count": 1
+  },
+  "has_defects": false,
+  "items": [
+    {
+      "title": "材料進場檢查表",
+      "instruction": "依現場需求查核",
+      "inspection_points": []
+    }
+  ],
+  "cancellation_reason": null,
+  "completed_by": {
+    "name_zh": "DEMO 查核員",
+    "is_me": true,
+    "name_source": "event_time"
   }
 }

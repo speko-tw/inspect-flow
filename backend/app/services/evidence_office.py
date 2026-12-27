@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
+from app.api.time_format import format_utc
 from app.db.clock import utc_now
 from app.models import (
     Evidence,
@@ -34,6 +35,7 @@ from app.services.evidence_labels import (
     field_upload_time,
     system_labelled_photo_ids,
     uploader_display_name,
+    wire_labels,
     with_system_uploader,
 )
 from app.services.project_lifecycle import require_task_writable
@@ -304,7 +306,7 @@ def resolved_labels(
     for key, value in (photo.label_layer.get("overrides") or {}).items():
         if key in keys and value is not None:
             labels[keys[key]] = value
-    return labels
+    return wire_labels(labels)
 
 
 def photo_response(
@@ -348,11 +350,7 @@ def photo_response(
     body["has_layer_overrides"] = bool(photo.label_layer.get("overrides"))
     for key in ("voided_at", "void_reason", "deleted_at"):
         value = getattr(photo, key)
-        body[key] = (
-            value.isoformat().replace("+00:00", "Z")
-            if isinstance(value, datetime)
-            else value
-        )
+        body[key] = format_utc(value) if isinstance(value, datetime) else value
     for variant in session.scalars(
         select(EvidenceVariant).where(
             EvidenceVariant.evidence_id == photo.id,
@@ -365,7 +363,7 @@ def photo_response(
                 if variant.edited_by
                 else None,
                 "edited_at": (
-                    variant.edited_at.isoformat().replace("+00:00", "Z")
+                    format_utc(variant.edited_at)
                     if variant.edited_at
                     else None
                 ),
@@ -393,6 +391,7 @@ def record_office_edit(
         "evidence.office_version_edited",
         entity_id=photo.id,
         project_id=photo.project_id,
+        task_id=photo.task_id,
         before={
             "edit_params": before["edit_params"],
             "rule": before["rule"],
@@ -411,6 +410,7 @@ def record_office_edit(
             "evidence.layer_updated",
             entity_id=photo.id,
             project_id=photo.project_id,
+            task_id=photo.task_id,
             before={key: before[key] for key in ("layer", "labels")},
             after={key: after[key] for key in ("layer", "labels")},
         )

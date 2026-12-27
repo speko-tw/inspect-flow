@@ -161,13 +161,15 @@ def create_sheet(world, *, name, checklist_id):
 
 
 def source_is_null(data):
+    """自建項目沒有範本來源；重複的舊欄位已從契約移除。"""
+    assert data["source"] is None
     for key in (
         "source_template_name",
         "source_category_name",
         "source_system_name",
         "applied_at",
     ):
-        assert key in data and data[key] is None
+        assert key not in data
 
 
 def counts(engine):
@@ -208,7 +210,11 @@ def test_office_can_create_complete_item_and_task(world, db_session, engine):
     assert result.status_code == 201, result.text
     data = result.json()
     assert data["title"] == "現場自建項目"
-    assert data["sequence"] == 9 and data["is_active"] is True
+    assert data["is_active"] is True
+    db_session.refresh(db_session.get(ProjectInspectionItem, UUID(data["id"])))
+    assert (
+        db_session.get(ProjectInspectionItem, UUID(data["id"])).sequence == 9
+    )
     source_is_null(data)
     point = data["inspection_points"][0]
     assert [f["name"] for f in point["measurement_fields"]] == [
@@ -225,17 +231,15 @@ def test_office_can_create_complete_item_and_task(world, db_session, engine):
     assert listed.status_code == 200, listed.text
     assert (
         next(i for i in listed.json()["items"] if i["id"] == data["id"])[
-            "source_template_name"
+            "source"
         ]
         is None
     )
     task = create_sheet(
         world, name="可查核的自建項目", checklist_id=data["id"]
     )
-    snapshot = task["items"][0]["current_snapshot"]
-    assert snapshot["source_template_name"] is None
-    assert snapshot["title"] == data["title"]
-    assert len(snapshot["inspection_points"]) == 2
+    assert task["checklist"]["title"] == data["title"]
+    assert len(task["points"]) == 2
     with Session(engine) as db:
         saved = db.get(ProjectInspectionItem, UUID(data["id"]))
         assert saved is not None
@@ -272,11 +276,8 @@ def test_strict_conditions_flow_from_item_to_task_snapshot(world, condition):
         == condition
     )
     task = create_sheet(world, name="嚴格比較任務", checklist_id=data["id"])
-    snapshot = task["items"][0]["current_snapshot"]
-    assert (
-        snapshot["inspection_points"][0]["numeric_standard"]["condition"]
-        == condition
-    )
+    detail = world.office.get(f"/api/v1/inspection-tasks/{task['id']}").json()
+    assert detail["points"][0]["numeric_standard"]["condition"] == condition
 
 
 def test_unknown_numeric_condition_is_still_rejected(world, engine):

@@ -535,6 +535,7 @@
                "draft_count": 1,
                "fail_count": 1, "na_count": 0},
   "deficiency": {"total": 0, "open": 0},
+  "photo_count": 4,
   "has_record": true,
   "overdue": {"is_overdue": false, "days": 0},
   "report_refs": [],
@@ -545,6 +546,7 @@
 }
 ```
 
+- `photo_count` 為去重後的照片總數：含總覽照、不含已刪除與已失效、不含缺失的改善後照片；一張照片涵蓋多項只算一張。單頁與現場頁的「照片（N）」都用它。
 - `intake` 只在 `INTAKE`、`test`（`{"medium", "test_pressure"}`）只在 `TEST` 時非空。`cancelled` 非空時為 `{"reason", "from_status", "at", "by": {"id","name_zh"}}`。
 - `progress` 為生效結果計：`judged_count`（已判定項數，不含草稿）、`complete_count`（有效結果、必填實測值、照片覆蓋都齊，且沒有暫存草稿的項數，與完成預檢一致：`point_count - complete_count` 等於預檢列出問題的項數）、`draft_count`（暫存項數）。畫面的 n/m、「還剩 N 項」一律用 `complete_count`，不用 `judged_count`。
 - `report_refs` 為 `[{"id", "number", "state"}]`，由 `report-delivery` 提供，只含未被取代的報告。
@@ -647,7 +649,7 @@
 
 回應 `{"items": [Sheet…], "next_cursor": …}`。排序見 R81：`(有缺失待處理 desc, 狀態序, created_at asc, id asc)`，狀態序為 `PENDING`=1、`IN_PROGRESS`=2、`DRAFT`=2、`COMPLETED`=3；cursor 帶這組鍵。缺失待處理在 SQL 以 `EXISTS` 子查詢計算，並以 `(task_id)` 索引支援；資料量到數百張以上要量測，不合格才改冗餘計數欄（寫進 PR）。
 
-`GET …/inspection-task-stats`（同一組篩選參數，除 `view`、`sort`、`limit`、`cursor`）→ 每個維度的張數都「套用其他維度的篩選、排除自己」，且依呼叫者可見的單計算（R58）；`by_system` 同時提供清單組頭所需的 `done`（已完成且沒有未改善缺失）、`total`（非草稿非作廢）、`draft`（草稿，僅工程師以上）：
+`GET …/inspection-task-stats`（同一組篩選參數與目前的 `view`，除 `sort`、`limit`、`cursor`）→ 每個維度的張數都「套用其他維度的篩選、排除自己」；`view` 也是一個維度：類型、系統、負責人的張數套用目前的狀態，各狀態晶片與 `voided_count` 排除狀態自己；`by_system` 的 `done`、`total`、`draft` 是組頭的完成進度，不受 `view` 與系統篩選影響，且依呼叫者可見的單計算（R58）；`by_system` 同時提供清單組頭所需的 `done`（已完成且沒有未改善缺失）、`total`（非草稿非作廢）、`draft`（草稿，僅工程師以上）：
 
 ```json
 {
@@ -733,6 +735,8 @@
 
 `GET /field/inspection-tasks/{id}/completion-check`（沿用現行形狀，只列變動）：回 `{"ready": bool, "problems": […], "summary": {"point_count", "answered_count", "pass_count", "fail_count", "na_count"}}`；`problems[]` 每筆 `{kind, item_id, point_id, field?, reason?, measurement_field_id?}`，`kind` 為 `result_missing`、`result_invalid`、`result_incomplete`、`photos_insufficient`、`draft_pending`（該項有暫存草稿尚未填齊，含改判到一半）、`needs_refill`（原 `needs_reinspection`，該項舊結果已因標準變更標為歷史、尚未重填）、`end_before_start`（R69，新）。未判定的項目有草稿時照樣算未判定；超標清單由前端自行比對、不來自伺服器（R66）。
 
+現場單頁詳情（`GET /field/inspection-tasks/{id}`）另帶 `checklist`（`{id, title}`，標頭顯示檢查表名稱用；現場清單列不帶）。
+
 `GET /inspection-tasks/{id}` 與現場單頁詳情另帶 `last_photo`（沒有 `evidence.manage` 者只取自己上傳的照片；該單最近一張有效、非總覽的照片：`{id, point_ids, captured_at}`，沒有為 null；查閱人員不回），供「沿用上一張照片」。
 
 **沿用上一張照片（R98）**：目前項目沒有照片、且單上有 `last_photo` 時，逐項頁顯示「沿用上一張照片」；一按即呼叫既有的 `PATCH /inspection-tasks/{id}/photos/{photo_id}`，把目前項目的 `point_id` 加進 `point_ids`（沿用 FEV-R09 的進行中修改對應與 FEV-R04 的同一檢查表限制，不新增端點）。成功後該照片同時涵蓋原有項目與目前項目，目前項目的覆蓋即時 +1；每項至少一張照片的規則不變。失敗：照片已被刪除或作廢 404 `resource.not_found`；單不是 `IN_PROGRESS` 409 `inspection_result.task_locked`。前端按下前不需確認，按下後在照片區出現共用標示與「取消沿用」（再 PATCH 移回）。
@@ -813,7 +817,7 @@
 
 位置管理的權限摘要使用正式 `project_zone.manage`，結案／封存時不回寫入權限碼。
 
-`GET …/workflow-summary` 保留既有欄位 `can_apply_templates`、`can_update_companies`、`viewer_permission_codes`、`project`、`members` 計數，撤回 `plan_count` 與 `create_plan` 步驟，新增 `can_view_intake_quantities`（布林，依 R105 的角色清單；false 時畫面不顯示入口），以及：
+`GET …/workflow-summary` 保留既有欄位 `can_apply_templates`、`can_update_companies`、`viewer_permission_codes`、`project`、`members` 計數，並新增 `viewer_project_role`（呼叫者在本專案的原始固定角色 `viewer`、`inspector`、`engineer`、`manager`，不受結案、封存遮蔽；Admin 非成員為 null，現場單張頁依它決定是否顯示內業入口），撤回 `plan_count` 與 `create_plan` 步驟，新增 `can_view_intake_quantities`（布林，依 R105 的角色清單；false 時畫面不顯示入口），以及：
 
 ```json
 {

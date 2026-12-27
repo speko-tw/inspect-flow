@@ -32,6 +32,7 @@ from app.models import (
     User,
 )
 from app.project_roles import ROLE_DEFINITIONS, ROLE_NAMES
+from app.schemas.inspection_sheet import WorkflowSummary
 from app.services.account_status import effectively_active_user_clause
 from app.services.permissions import calculate_effective_access
 from app.services.planning_common import (
@@ -130,46 +131,6 @@ class ProjectPlanningResponse(BaseModel):
     company_role: str
     planned_start_date: date | None
     planned_completion_date: date | None
-
-
-class WorkflowCount(BaseModel):
-    code: str
-    count: int
-    pending: bool
-
-
-class WorkflowTaskCounts(BaseModel):
-    DRAFT: int
-    PENDING: int
-    IN_PROGRESS: int
-    COMPLETED: int
-    CANCELLED: int
-
-
-class WorkflowProjectIdentity(BaseModel):
-    id: UUID
-    lifecycle_state: str
-    project_code: str
-    name: str
-    # IP-R30、ADM-R41：專案首頁顯示本公司角色，免另呼叫專案詳情。
-    company_role: str
-
-
-class ProjectWorkflowSummaryResponse(BaseModel):
-    project: WorkflowProjectIdentity
-    can_update_companies: bool
-    can_manage_lifecycle: bool
-    viewer_permission_codes: list[str]
-    can_apply_templates: bool
-    member_count: int
-    inspection_item_count: int
-    zone_count: int
-    task_counts: WorkflowTaskCounts
-    task_counts_visible: bool
-    pending_reinspection_task_count: int
-    draft_tasks_missing_assignee: int
-    primary_step: str | None
-    next_steps: list[WorkflowCount]
 
 
 class ProjectListResponse(BaseModel):
@@ -690,13 +651,13 @@ def get_project(
 
 @router.get(
     "/{project_id}/workflow-summary",
-    response_model=ProjectWorkflowSummaryResponse,
+    response_model=WorkflowSummary,
 )
 def get_workflow_summary(
     project_id: UUID,
     db: Session = Depends(get_db, scope="function"),  # noqa
     user: User = Depends(require_login_access, scope="function"),  # noqa
-) -> ProjectWorkflowSummaryResponse:
+) -> dict:
     """Return aggregate workflow counts to members with project read access."""
     if user.is_admin:
         _get_project(db, project_id)
@@ -711,24 +672,7 @@ def get_workflow_summary(
         if exc.code == ErrorCode.RESOURCE_NOT_FOUND.value:
             raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404) from exc
         raise
-    return ProjectWorkflowSummaryResponse(
-        project=WorkflowProjectIdentity(**summary["project"]),
-        can_update_companies=summary["can_update_companies"],
-        can_manage_lifecycle=summary["can_manage_lifecycle"],
-        viewer_permission_codes=summary["viewer_permission_codes"],
-        can_apply_templates=summary["can_apply_templates"],
-        member_count=summary["member_count"],
-        inspection_item_count=summary["inspection_item_count"],
-        zone_count=summary["zone_count"],
-        task_counts=WorkflowTaskCounts(**summary["task_counts"]),
-        task_counts_visible=summary["task_counts_visible"],
-        pending_reinspection_task_count=(
-            summary["pending_reinspection_task_count"]
-        ),
-        draft_tasks_missing_assignee=summary["draft_tasks_missing_assignee"],
-        primary_step=summary["primary_step"],
-        next_steps=[WorkflowCount(**step) for step in summary["next_steps"]],
-    )
+    return dict(summary)
 
 
 @router.post(

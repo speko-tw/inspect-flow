@@ -30,6 +30,13 @@ from app.services.planning_common import (
     PlanningError,
 )
 from app.services.project_member_counts import count_active_project_members
+from app.services.sheet_scope import ViewerScope
+from app.services.sheet_summary import (
+    has_any_sheet,
+    summary_cards,
+    summary_matrix,
+    summary_reports,
+)
 
 TaskStatus = Literal[
     "DRAFT", "PENDING", "IN_PROGRESS", "COMPLETED", "CANCELLED"
@@ -81,6 +88,13 @@ class ProjectWorkflowSummary(TypedDict):
     draft_tasks_missing_assignee: int
     primary_step: str | None
     next_steps: list[WorkflowStep]
+    cards: dict
+    matrix: dict
+    draft_count: int | None
+    reports: dict
+    onboarding: dict
+    can_view_intake_quantities: bool
+    viewer_project_role: str | None
 
 
 def count_unreported_completed_tasks(
@@ -340,7 +354,54 @@ def get_project_workflow_summary(
         (step["code"] for step in next_steps if step["pending"]),
         None,
     )
+    scope = ViewerScope(
+        operator.id, access.is_admin, {project_id: access.project_permissions}
+    )
+    role = access.project_roles.get(project_id)
+    if task_counts_visible:
+        cards = summary_cards(session, scope, project_id)
+        matrix, draft_total = summary_matrix(session, scope, project_id)
+    else:
+        cards = dict.fromkeys(
+            (
+                "waiting",
+                "deficiency_open",
+                "reportable",
+                "dispatched_by_me_open",
+                "overdue",
+            ),
+            0,
+        )
+        matrix = {
+            "types": ["INTAKE", "BUILD", "TEST"],
+            "rows": [],
+            "totals": {
+                "INTAKE": None,
+                "BUILD": None,
+                "TEST": None,
+                "all": {"done": 0, "total": 0, "deficiency_open": 0},
+            },
+        }
+        draft_total = None
     return {
+        "cards": cards,
+        "matrix": matrix,
+        "draft_count": draft_total,
+        "reports": summary_reports(session, scope, project_id),
+        "onboarding": {
+            "has_members": member_count > 0,
+            "has_checklists": item_count > 0,
+            "has_sheets": (
+                has_any_sheet(session, scope, project_id)
+                if task_counts_visible
+                else False
+            ),
+        },
+        # 進貨統計只給專案經理、查閱人員與 Admin（SHT-R105）。
+        "can_view_intake_quantities": access.is_admin
+        or role in ("manager", "viewer"),
+        # 原始專案角色：不受結案／封存遮蔽，現場單張頁用它決定入口。
+        "viewer_project_role": role,
         "project": {
             "id": project.id,
             "project_code": project.project_code,

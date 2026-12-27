@@ -217,7 +217,7 @@ def test_project_item_list_includes_batched_distinct_task_counts(
     assert small_count > 0
     assert small_count == large_count
     items = admin.get(url, params={"limit": 100}).json()["items"]
-    counts = {row["id"]: row["task_count"] for row in items}
+    counts = {row["id"]: row["used_sheet_count"] for row in items}
     assert counts[str(world["item"].id)] == _TASKS
     assert counts[str(world["item_two"].id)] == _TASKS
     unused = db_session.scalar(
@@ -914,7 +914,8 @@ def test_project_item_task_counts_are_only_computed_for_editors(
         response, statements = get_with_sql(client)
         assert response.status_code == 200, response.text
         counts = {
-            row["id"]: row["task_count"] for row in response.json()["items"]
+            row["id"]: row["used_sheet_count"]
+            for row in response.json()["items"]
         }
         assert counts[str(world["item"].id)] == _TASKS
         assert counts[str(world["item_two"].id)] == _TASKS
@@ -930,7 +931,7 @@ def test_project_item_task_counts_are_only_computed_for_editors(
         assert response.status_code == 200, response.text
         assert statements
         assert all(
-            row["task_count"] is None for row in response.json()["items"]
+            row["used_sheet_count"] is None for row in response.json()["items"]
         )
         assert not any(
             "task_inspection_items" in statement.lower()
@@ -1069,8 +1070,8 @@ def test_completion_select_counts_ignore_points_results_and_tasks(
     detail = (
         data["admin"].get(f"/api/v1/inspection-tasks/{data['task_id']}").json()
     )
-    assert detail["has_defects"] is True
-    assert detail["defect_count"] == 101
+    # 缺失在完成時才登記；進行中的單即使有 101 筆不符合，缺失數仍是 0。
+    assert detail["deficiency"] == {"total": 0, "open": 0}
     assert (
         data["field"].get(paths[0][1]).json()["summary"]["fail_count"] == 101
     )

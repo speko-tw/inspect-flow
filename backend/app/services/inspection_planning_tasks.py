@@ -137,6 +137,7 @@ def rename_inspection_task(
         "inspection_task.renamed",
         entity_id=locked_task.id,
         project_id=locked_task.project_id,
+        task_id=locked_task.id,
         before={"name": before},
         after={"name": normalized},
     )
@@ -203,6 +204,7 @@ def update_task_location(
             "inspection_task.location_updated",
             entity_id=task.id,
             project_id=task.project_id,
+            task_id=task.id,
             before=before,
             after={**after, "task_name": task.name},
         )
@@ -258,6 +260,7 @@ def delete_draft_inspection_task(
         "inspection_task.deleted",
         entity_id=task_id,
         project_id=task.project_id,
+        task_id=task_id,
         before=before,
         after=None,
     )
@@ -289,6 +292,7 @@ def cancel_inspection_task(
         "inspection_task.cancelled",
         entity_id=task.id,
         project_id=task.project_id,
+        task_id=task.id,
         before={"status": before_status},
         after={
             "status": "CANCELLED",
@@ -389,6 +393,7 @@ def restore_inspection_task(
         "inspection_task.restored",
         entity_id=task.id,
         project_id=task.project_id,
+        task_id=task.id,
         before={"status": before_status},
         after={"status": restored, "task_name": task.name},
     )

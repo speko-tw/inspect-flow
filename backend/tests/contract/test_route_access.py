@@ -371,6 +371,9 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         save_template,
         list_inspection_items,
         ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
+        # T14：清單統計與進貨數量（進貨數量由處理函式限定經理與查閱）。
+        ("GET", "/api/v1/projects/{project_id}/inspection-task-stats"),
+        ("GET", "/api/v1/projects/{project_id}/intake-quantities"),
     } | planning_routes | set(sheet_open_routes)
     for route, code in company_routes.items():
         declaration = routes[route]
@@ -496,6 +499,13 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         elif route == ("GET", "/api/v1/projects/{project_id}/zones"):
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert declaration.permission_code == "project_zone.read"
+        elif route in {
+            ("GET", "/api/v1/projects/{project_id}/inspection-tasks"),
+            ("GET", "/api/v1/projects/{project_id}/inspection-task-stats"),
+        }:
+            # T14：清單與統計在路由層就擋掉沒有讀取權限的人。
+            assert declaration.level is AccessLevel.PROJECT_PERMISSION
+            assert declaration.permission_code == "inspection_task.read"
         elif route[0] == "GET" and "/inspection-items/" in route[1]:
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert (

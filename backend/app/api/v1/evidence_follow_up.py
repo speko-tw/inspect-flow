@@ -89,13 +89,30 @@ def _form_values(form: FormData) -> dict:
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
     digest = values.get("sha256")
     source = values.get("capture_source")
+    # 錯誤要指到欄位：缺少與格式錯誤分開說（與一般照片上傳一致）。
+    for name, value in (("sha256", digest), ("capture_source", source)):
+        if value is None:
+            raise APIError(
+                ErrorCode.REQUEST_VALIDATION_FAILED,
+                422,
+                fields=[{"path": f"/{name}", "code": "field.required"}],
+            )
     if (
         not isinstance(digest, str)
         or len(digest) != 64
         or any(ch not in "0123456789abcdefABCDEF" for ch in digest)
-        or source not in {"camera", "library"}
     ):
-        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            fields=[{"path": "/sha256", "code": "field.invalid"}],
+        )
+    if source not in {"camera", "library"}:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            fields=[{"path": "/capture_source", "code": "field.invalid"}],
+        )
     caption = values.get("caption")
     if caption is not None and not isinstance(caption, str):
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)

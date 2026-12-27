@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Annotated, Any, ClassVar
+from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -539,6 +539,55 @@ class LegacyRecordedBy(Wire):
     is_me: StrictBool
 
 
+class LegacyItemSummary(Wire):
+    """舊內業頁過渡欄位：單的檢查表摘要。T40 隨舊頁移除。"""
+
+    first_title: str | None
+    count: StrictInt
+
+
+class LegacyTaskItem(Wire):
+    """舊內業頁過渡欄位：單上的檢查表快照（舊稱查核項目）。T40 移除。"""
+
+    id: Uuid
+    status: str
+    needs_reinspection: StrictBool
+    snapshots: list[dict[str, Any]]
+    current_snapshot: dict[str, Any] | None
+
+
+class LegacyLocation(Wire):
+    """舊現場頁過渡欄位：位置摘要。T40 移除。"""
+
+    zone_name: str | None
+    location_text: str | None
+
+
+class LegacyFieldItemSummary(Wire):
+    """舊現場頁過渡欄位：檢查表摘要。T40 移除。"""
+
+    first_title: str | None
+    item_count: StrictInt
+
+
+class LegacyFieldPerson(Wire):
+    """舊現場頁過渡欄位：完成者（姓名與是否本人）。T40 移除。"""
+
+    name_zh: str | None
+    is_me: StrictBool
+    name_source: str | None = None
+
+
+class LegacyTaskStatus(StrEnum):
+    """舊清單的狀態篩選值；對應新的 `view`。T40 移除。"""
+
+    DRAFT = "DRAFT"
+    PENDING = "PENDING"
+    IN_PROGRESS = "IN_PROGRESS"
+    COMPLETED = "COMPLETED"
+    CANCELLED = "CANCELLED"
+
+
 class SystemRef(Wire):
     """單上的系統（代碼加名稱的快照，SHT-R05）。"""
 
@@ -664,6 +713,9 @@ class Sheet(Wire):
     cancelled: CancelledInfo | None
     progress: Progress
     deficiency: DeficiencySummary
+    # 去重後的照片總數：含總覽照、不含已刪除與失效，一張照片涵蓋多項
+    # 只算一張；單頁與現場頁的「照片（N）」都用它。
+    photo_count: StrictInt
     has_record: StrictBool
     overdue: OverdueInfo
     report_refs: list[ReportRef]
@@ -671,6 +723,23 @@ class Sheet(Wire):
     creation_group_id: Uuid
     row_version: StrictInt
     created_at: WireUtc
+    # ---- 舊內業頁過渡欄位（#1347 的做法）：主線舊進度頁與任務頁仍讀。
+    # 移除條件：舊內業頁（admin/progress、admin/planning）移除後（T40），
+    # 一併刪除這些欄位、後端輸出與測試；登記於暫存程式移除清單。
+    item_summary: LegacyItemSummary | None = None
+    items: list[LegacyTaskItem] | None = None
+    inspection_level: str | None = None
+    assignee_id: Uuid | None = None
+    zone_id: Uuid | None = None
+    cancellation_reason: str | None = None
+    cancelled_from: str | None = None
+    started_by: Uuid | None = None
+    completed_by: Uuid | None = None
+    completed_by_user: PersonRef | None = None
+    has_defects: StrictBool | None = None
+    defect_count: StrictInt | None = None
+    improved_count: StrictInt | None = None
+    updated_at: WireUtc | None = None
 
 
 class SheetList(Wire):
@@ -918,10 +987,17 @@ class SheetListQuery(SheetFilterQuery, PageQuery):
 
     sort: ListSort = ListSort.DEFAULT
     view: ListView = ListView.ALL
+    # 舊進度頁過渡參數（T40 移除）：`status` 對應 `view`；
+    # `needs_reinspection=true` 恆為空（該旗標已不對外輸出）。
+    status: LegacyTaskStatus | None = None
+    needs_reinspection: bool | None = None
 
 
 class SheetStatsQuery(SheetFilterQuery):
-    """統計查詢：同一組篩選，不帶 `view`、`sort`、`limit`、`cursor`。"""
+    """統計查詢：同一組篩選加目前的狀態晶片，不帶 `sort`、`limit`、
+    `cursor`。類型、系統、負責人的張數套用目前狀態；狀態張數排除自己。"""
+
+    view: ListView = ListView.ALL
 
 
 class TypeCounts(Wire):
@@ -981,6 +1057,10 @@ class FieldSheetQuery(PageQuery):
     q: Str128 | None = None
     floor: Str32 | None = None
     view: FieldView | None = None
+    # 舊現場頁過渡參數（T40 移除）：`status` 對應 `view`；
+    # `completed_within_days` 只限已完成，並讓回應帶 `total_count`。
+    status: Literal["PENDING", "IN_PROGRESS", "COMPLETED"] | None = None
+    completed_within_days: Annotated[int, Field(ge=1, le=90)] | None = None
 
 
 class FieldCounts(Wire):
@@ -1029,6 +1109,12 @@ class FieldSheet(Wire):
     overdue: OverdueInfo
     progress: Progress
     deficiency: DeficiencySummary
+    photo_count: StrictInt
+    # ---- 舊現場頁過渡欄位（移除條件：舊現場頁與 field/api.ts 移除後，
+    # T40）。舊頁驗證 `location`、`item_summary`，缺一個整頁拒絕。
+    location: LegacyLocation | None = None
+    item_summary: LegacyFieldItemSummary | None = None
+    has_defects: StrictBool | None = None
 
 
 class FieldSheetPage(Wire):
@@ -1037,6 +1123,8 @@ class FieldSheetPage(Wire):
     items: list[FieldSheet]
     next_cursor: str | None
     header: FieldHeader
+    # 舊現場頁過渡：已完成清單的總筆數（`status=COMPLETED` 時才有）。
+    total_count: StrictInt | None = None
 
 
 class OverdueSheetItem(Wire):
@@ -1221,7 +1309,7 @@ class SheetDetail(Sheet):
     actual_inspector: str | None
     proxy_entry: StrictBool
     started_by_user: PersonRef | None = Field(...)
-    completed_by_user: PersonRef | None
+    completed_by_user: PersonRef | None = Field(...)
     # 查閱人員不回（SHT-R58）。
     last_photo: PhotoRef | None
 
@@ -1229,6 +1317,8 @@ class SheetDetail(Sheet):
 class FieldSheetDetail(FieldSheet):
     """現場單頁：現場清單列加快照、結果與動作。"""
 
+    # 單頁標頭要顯示檢查表名稱；現場清單列不帶，省去逐列載入。
+    checklist: ChecklistRef
     points: list[SheetPoint]
     started_at: WireUtc | None
     inspection_date: WireDate | None
@@ -1238,6 +1328,10 @@ class FieldSheetDetail(FieldSheet):
     allowed_actions: list[SheetAction]
     row_version: StrictInt
     last_photo: PhotoRef | None
+    # 舊現場頁過渡欄位（同 FieldSheet；T40 移除）。
+    items: list[dict[str, Any]] | None = None
+    cancellation_reason: str | None = None
+    completed_by: LegacyFieldPerson | None = None
 
 
 class SheetPatch(Wire):
@@ -1506,6 +1600,9 @@ class FollowUpCreate(Wire):
 class FollowUpPhotoForm(Wire):
     """改善照片 multipart 的文字欄位（檔案另以 `file` 欄上傳）。"""
 
+    # 檔案內容的 SHA-256（64 位十六進位），與一般照片上傳一致；不符回
+    # 422 `/sha256`。
+    sha256: Annotated[str, Field(pattern=r"^[0-9a-fA-F]{64}$")]
     capture_source: CaptureSource
     captured_at: WireUtc | None = None
     caption: Annotated[str, Field(max_length=500)] | None = None
@@ -1531,8 +1628,8 @@ class LayerLabels(Wire):
     item_title: str | None
     location: str | None
     uploader_name: str | None
-    uploaded_at: str | None
-    captured_at: str | None
+    uploaded_at: WireUtc | None
+    captured_at: WireUtc | None
 
 
 class LayerRender(Wire):
@@ -1570,7 +1667,7 @@ class FollowUpPhotoReceipt(Wire):
     is_overview: StrictBool
     point_ids: list[Uuid]
     caption: str | None
-    captured_at: str | None
+    captured_at: WireUtc | None
     uploaded_at: WireUtc
     image_version: str | None
     capture_source: CaptureSource | None
@@ -1826,7 +1923,7 @@ class AppliedChecklist(Wire):
     source_template_name: str
     source_category_name: str | None
     source_system_name: str | None
-    applied_at: str
+    applied_at: WireUtc
 
 
 class AppliedChecklistList(RootModel[list[AppliedChecklist]]):
@@ -1978,6 +2075,15 @@ class TaskCounts(Wire):
     CANCELLED: StrictInt
 
 
+class ProjectRoleKey(StrEnum):
+    """專案的四個固定角色鍵（DOM-R19）。"""
+
+    VIEWER = "viewer"
+    INSPECTOR = "inspector"
+    ENGINEER = "engineer"
+    MANAGER = "manager"
+
+
 class WorkflowSummary(Wire):
     """專案概況（重寫）；撤回 `plan_count` 與 `create_plan` 步驟，
     保留 `next_steps` 與 `primary_step`（ADM-R89）。"""
@@ -1987,6 +2093,9 @@ class WorkflowSummary(Wire):
     can_manage_lifecycle: StrictBool
     can_apply_templates: StrictBool
     can_view_intake_quantities: StrictBool
+    # 呼叫者在本專案的原始固定角色；不受結案、封存遮蔽（Admin 非成員為
+    # null）。現場單張頁依它決定要不要顯示內業入口。
+    viewer_project_role: ProjectRoleKey | None
     viewer_permission_codes: list[str]
     member_count: StrictInt
     inspection_item_count: StrictInt

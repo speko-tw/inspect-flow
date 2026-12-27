@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
+from app.api.time_format import format_utc
 from app.db.base import uuid7
 from app.db.clock import utc_now
 from app.models import (
@@ -44,6 +45,7 @@ from app.services.evidence_labels import (
     build_label_source,
     field_upload_time,
     uploader_label_name,
+    wire_labels,
 )
 from app.services.project_lifecycle import require_task_writable
 from app.services.storage_cleanup import cleanup_new_files
@@ -136,18 +138,14 @@ def _response(session: Session, evidence: Evidence) -> dict:
         "point_ids": [str(link.source_point_id) for link in links],
         "caption": evidence.caption,
         "captured_at": (
-            evidence.captured_at.isoformat().replace("+00:00", "Z")
-            if evidence.captured_at
-            else None
+            format_utc(evidence.captured_at) if evidence.captured_at else None
         ),
-        "uploaded_at": field_upload_time(
-            evidence.label_source, evidence.created_at
-        )
-        .isoformat()
-        .replace("+00:00", "Z"),
+        "uploaded_at": format_utc(
+            field_upload_time(evidence.label_source, evidence.created_at)
+        ),
         "capture_source": evidence.capture_source,
         "layer": evidence.label_layer,
-        "labels": evidence.label_source,
+        "labels": wire_labels(evidence.label_source),
         "label_timezone": label_timezone(),
         "layer_render": {
             key: rule.get(key) for key in ("render_state", "effective_size")
@@ -714,6 +712,7 @@ def mutate_photo(
                 "evidence.photo_deleted",
                 entity_id=photo.id,
                 project_id=photo.project_id,
+                task_id=photo.task_id,
                 before={
                     "task_id": str(task_id),
                     "item_id": str(photo.task_inspection_item_id),
@@ -816,6 +815,7 @@ def mutate_photo(
                     "evidence.photo_updated",
                     entity_id=photo.id,
                     project_id=photo.project_id,
+                    task_id=photo.task_id,
                     before=before,
                     after=after,
                 )
