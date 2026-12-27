@@ -902,7 +902,7 @@ export function OfficeEvidencePage({
                             photo.variants.office.sha256,
                           )}
                         >
-                          下載內業版
+                          {tab && !canCompare ? '下載照片' : '下載內業版'}
                         </a>
                       </div>
                       {expandedHistoryIds.includes(photo.id) && (

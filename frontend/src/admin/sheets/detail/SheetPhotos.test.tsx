@@ -149,6 +149,17 @@ describe('查驗單照片分頁（查閱人員也看得到，P05）', () => {
 })
 
 describe('照片分頁的呈現（嵌入單頁，不是獨立頁）', () => {
+  it('查閱者的下載連結叫「下載照片」，工程師以上維持「下載內業版」', async () => {
+    const viewer = show(['evidence.read'])
+    expect(await screen.findByRole('link', { name: '下載照片' })).toBeVisible()
+    expect(screen.queryByRole('link', { name: '下載內業版' })).toBeNull()
+    viewer.unmount()
+    show(['evidence.read', 'evidence.manage'])
+    expect(
+      await screen.findByRole('link', { name: '下載內業版' }),
+    ).toBeVisible()
+  })
+
   it('沒有返回連結、標題卡與重新載入鈕；標題不搶焦點', async () => {
     show(['evidence.read'])
     await screen.findByText('給水管試壓')

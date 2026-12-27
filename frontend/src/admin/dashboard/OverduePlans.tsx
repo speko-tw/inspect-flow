@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
-import { Button, EmptyState } from '../../components'
+import { Button } from '../../components'
 import { ROUTES, routePath } from '../../routes'
 import type { OverdueSheetItem } from '../../sheets'
 import { Notice } from '../../ui/Notice'
@@ -83,45 +83,45 @@ export function OverduePlans({
       {!loaded && !failed && <p role="status">正在載入查核逾期…</p>}
       {loaded && (
         <>
-          <p>
-            逾期查驗單 <strong>{loaded.items.length}</strong> 張
-            {loaded.next ? '以上' : ''}；以臺灣日期判定，預定完成日已過、還沒
-            完成的（待填、進行中）才算；草稿不算。
-          </p>
           {loaded.items.length === 0 ? (
-            <EmptyState
-              kind="empty"
-              subject="逾期查驗單"
-              description="目前沒有逾期的查驗單。"
-            />
+            // 沒有逾期時只說一次，不另外列「0 張」的口徑說明。
+            <p>目前沒有逾期的查驗單。</p>
           ) : (
-            <ul className="dashboard-overdue-list">
-              {loaded.items.map((item) => (
-                <li key={item.sheet_id}>
-                  <h3>
-                    <Link to={sheetPath(item)}>{item.name}</Link>
-                  </h3>
-                  <dl>
-                    <div>
-                      <dt>預定完成日</dt>
-                      <dd>{projectDate(item.due_date)}</dd>
-                    </div>
-                    <div>
-                      <dt>逾期天數</dt>
-                      <dd>{item.overdue_days} 天</dd>
-                    </div>
-                    <div>
-                      <dt>狀態</dt>
-                      <dd>{STATUS_LABELS[item.status]}</dd>
-                    </div>
-                    <div>
-                      <dt>派給</dt>
-                      <dd>{item.assignee_name ?? '還沒派人'}</dd>
-                    </div>
-                  </dl>
-                </li>
-              ))}
-            </ul>
+            <>
+              <p>
+                逾期查驗單 <strong>{loaded.items.length}</strong> 張
+                {loaded.next ? '以上' : ''}
+                ；以臺灣日期判定，預定完成日已過、還沒
+                完成的（待填、進行中）才算；草稿不算。
+              </p>
+              <ul className="dashboard-overdue-list">
+                {loaded.items.map((item) => (
+                  <li key={item.sheet_id}>
+                    <h3>
+                      <Link to={sheetPath(item)}>{item.name}</Link>
+                    </h3>
+                    <dl>
+                      <div>
+                        <dt>預定完成日</dt>
+                        <dd>{projectDate(item.due_date)}</dd>
+                      </div>
+                      <div>
+                        <dt>逾期天數</dt>
+                        <dd>{item.overdue_days} 天</dd>
+                      </div>
+                      <div>
+                        <dt>狀態</dt>
+                        <dd>{STATUS_LABELS[item.status]}</dd>
+                      </div>
+                      <div>
+                        <dt>派給</dt>
+                        <dd>{item.assignee_name ?? '還沒派人'}</dd>
+                      </div>
+                    </dl>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
           {loaded.next && (
             <Button
