@@ -2551,9 +2551,7 @@ describe('admin projects page', () => {
     fireEvent.click(
       screen.getByRole('button', { name: '重新讀取已儲存內容…' }),
     )
-    expect(
-      screen.getByText('將捨棄本頁專案與公司設定草稿。'),
-    ).toBeVisible()
+    expect(screen.getByText('將捨棄本頁專案與公司設定草稿。')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
     await screen.findByRole('button', { name: '重新載入' })
     expect(

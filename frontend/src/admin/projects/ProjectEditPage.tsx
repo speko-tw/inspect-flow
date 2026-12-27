@@ -836,9 +836,7 @@ export default function ProjectEditPage() {
               title="重新讀取專案"
               variant="danger"
             >
-              <p>
-                將捨棄本頁專案與公司設定草稿。
-              </p>
+              <p>將捨棄本頁專案與公司設定草稿。</p>
             </ConfirmBox>
           )}
           {confirmRoleChangeOpen && (
