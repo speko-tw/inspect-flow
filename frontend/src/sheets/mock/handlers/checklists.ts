@@ -15,6 +15,8 @@ import type { HttpFieldError } from '../../../http'
 import { atLeast, recordCounts, visibleTo } from '../rules'
 import {
   fail,
+  emit,
+  invalid,
   notFound,
   paginate,
   pathParam,
@@ -23,7 +25,7 @@ import {
   type Ctx,
   type Handler,
 } from '../support'
-import { nextId, snapshotPoint } from '../world'
+import { copyChecklistPoints, nextId, snapshotPoint } from '../world'
 import type { ChecklistRecord } from '../world'
 
 const OPEN = ['DRAFT', 'PENDING', 'IN_PROGRESS']
@@ -61,16 +63,67 @@ function findChecklist(ctx: Ctx, id: string): ChecklistRecord {
   return ctx.world.checklists.find((item) => item.id === id) ?? notFound()
 }
 
+function validateIdentities(
+  inputs: PointIn[],
+  previous: ChecklistPointOut[],
+): void {
+  const seen = new Set<string>()
+  inputs.forEach((point, index) => {
+    const base = `/inspection_points/${index}`
+    const old = previous.find((p) => p.id === point.id)
+    if (point.id && (!old || seen.has(point.id))) invalid(`${base}/id`)
+    if (point.id) seen.add(point.id)
+    const fieldIds = new Set<string>()
+    point.measurement_fields?.forEach((field, f) => {
+      if (
+        field.id &&
+        (!old?.measurement_fields.some((m) => m.id === field.id) ||
+          fieldIds.has(field.id))
+      )
+        invalid(`${base}/measurement_fields/${f}/id`)
+      if (field.id) fieldIds.add(field.id)
+    })
+  })
+}
+
+function snapshotContent(sheet: SheetDetail): ChecklistPointOut[] {
+  return sheet.points.map((point) => ({
+    id: point.point_id,
+    sequence: point.sequence,
+    title: point.title,
+    instruction: point.instruction ?? '',
+    text_standard: point.text_standard,
+    numeric_standard: point.numeric_standard,
+    measurement_fields: point.measurement_fields.map((field) => ({
+      id: field.field_id,
+      name: field.name,
+      field_type: field.field_type,
+      unit: field.unit,
+      required: field.required,
+      time_role: field.time_role,
+    })),
+    evidence_requirements: [
+      {
+        id: point.point_id,
+        evidence_type: 'PHOTO',
+        required: true,
+        min_count: point.min_photos,
+        max_count: null,
+      },
+    ],
+  }))
+}
+
 function pointsFromInput(
   ctx: Ctx,
   inputs: PointIn[],
   previous: ChecklistPointOut[],
 ): ChecklistPointOut[] {
   return inputs.map((input) => {
-    const old = previous.find((point) => point.sequence === input.sequence)
+    const old = previous.find((point) => point.id === input.id)
     const fields = (input.measurement_fields ?? []).map((field) => {
       const oldField = old?.measurement_fields.find(
-        (candidate) => candidate.name === field.name,
+        (candidate) => candidate.id === field.id,
       )
       return {
         client: field.client_id,
@@ -167,14 +220,19 @@ function classify(
     }
     const shape = (point: ChecklistPointOut) =>
       JSON.stringify([
-        point.measurement_fields.map((f) => [
-          f.name,
-          f.field_type,
-          f.unit,
-          f.required,
-          f.time_role,
-        ]),
+        point.measurement_fields
+          // 穩定識別相同的欄位只重排，不是結構變動（TPL-R38）。
+          .toSorted((a, b) => a.id.localeCompare(b.id))
+          .map((f) => [
+            f.id,
+            f.name,
+            f.field_type,
+            f.unit,
+            f.required,
+            f.time_role,
+          ]),
         point.evidence_requirements.map((e) => e.min_count),
+        point.numeric_standard?.measurement_field_id ?? null,
       ])
     const standard = (point: ChecklistPointOut) =>
       JSON.stringify([
@@ -200,19 +258,22 @@ function impact(
   record: ChecklistRecord,
   content: ChecklistPreviewBody,
 ) {
+  if (content.inspection_points)
+    validateIdentities(content.inspection_points, record.points)
+  const scratch = { ...ctx, world: { ...ctx.world } }
   const next = content.inspection_points
-    ? pointsFromInput(ctx, content.inspection_points, record.points)
+    ? pointsFromInput(scratch, content.inspection_points, record.points)
     : record.points
-  const changes = classify(record.points, next)
   const used = usedBy(ctx, record.id)
   return {
     next,
+    sequence: scratch.world.sequence,
     completed: used.filter((sheet) => sheet.status === 'COMPLETED').length,
     open: used
       .filter((sheet) => OPEN.includes(sheet.status))
       .map((sheet) => ({
         sheet,
-        points: changes.map((change) => ({
+        points: classify(snapshotContent(sheet), next).map((change) => ({
           ...change,
           has_result:
             ctx.world.results
@@ -285,6 +346,7 @@ export const checklists = {
       fail(409, 'project_inspection_item.duplicate_name')
     }
     validateContent(body.inspection_points)
+    validateIdentities(body.inspection_points, [])
     const record: ChecklistRecord = {
       id: nextId(ctx.world, 'checklist'),
       title: body.title.trim(),
@@ -364,6 +426,7 @@ export const checklists = {
     ) {
       fail(409, 'project_inspection_item.reinspection_choice_required')
     }
+    ctx.world.sequence = result.sequence
     if (body.apply_to_open_sheets) {
       for (const { sheet, points } of result.open) {
         const results = ctx.world.results.get(sheet.id) ?? []
@@ -377,38 +440,40 @@ export const checklists = {
             )
             .map((p) => p.point_id),
         )
-        // 舊結果標為歷史（保留紀錄，不計進度與統計），不能默默消失。
-        ctx.world.voided.set(sheet.id, [
-          ...(ctx.world.voided.get(sheet.id) ?? []),
-          ...results
-            .filter((r) => drop.has(r.point_id))
-            .map((r) => ({
-              ...r,
-              voided_at: ctx.world.clock.now,
-              void_reason: 'STANDARD_CHANGED',
-            })),
-        ])
-        ctx.world.results.set(
-          sheet.id,
-          results.filter((r) => !drop.has(r.point_id)),
-        )
-        // 暫存與照片也標為歷史：保留紀錄與檔案，不計覆蓋與進度（R48）。
-        const drafts = ctx.world.drafts.get(sheet.id) ?? []
-        ctx.world.voidedDrafts.set(sheet.id, [
-          ...(ctx.world.voidedDrafts.get(sheet.id) ?? []),
-          ...drafts.filter((d) => drop.has(d.point_id)),
-        ])
-        ctx.world.drafts.set(
-          sheet.id,
-          drafts.filter((d) => !drop.has(d.point_id)),
-        )
-        const lostPhotos = sheet.points
-          .filter((point) => drop.has(point.point_id))
-          .reduce((sum, point) => sum + point.photo_count, 0)
-        ctx.world.voidedPhotos.set(
-          sheet.id,
-          (ctx.world.voidedPhotos.get(sheet.id) ?? 0) + lostPhotos,
-        )
+        if (drop.size > 0) {
+          // 舊結果標為歷史（保留紀錄，不計進度與統計），不能默默消失。
+          ctx.world.voided.set(sheet.id, [
+            ...(ctx.world.voided.get(sheet.id) ?? []),
+            ...results
+              .filter((r) => drop.has(r.point_id))
+              .map((r) => ({
+                ...r,
+                voided_at: ctx.world.clock.now,
+                void_reason: 'STANDARD_CHANGED',
+              })),
+          ])
+          ctx.world.results.set(
+            sheet.id,
+            results.filter((r) => !drop.has(r.point_id)),
+          )
+          // 暫存與照片也標為歷史：保留紀錄與檔案，不計覆蓋與進度（R48）。
+          const drafts = ctx.world.drafts.get(sheet.id) ?? []
+          ctx.world.voidedDrafts.set(sheet.id, [
+            ...(ctx.world.voidedDrafts.get(sheet.id) ?? []),
+            ...drafts.filter((d) => drop.has(d.point_id)),
+          ])
+          ctx.world.drafts.set(
+            sheet.id,
+            drafts.filter((d) => !drop.has(d.point_id)),
+          )
+          const lostPhotos = sheet.points
+            .filter((point) => drop.has(point.point_id))
+            .reduce((sum, point) => sum + point.photo_count, 0)
+          ctx.world.voidedPhotos.set(
+            sheet.id,
+            (ctx.world.voidedPhotos.get(sheet.id) ?? 0) + lostPhotos,
+          )
+        }
         const kept = new Map(
           sheet.points.map((point) => [point.point_id, point]),
         )
@@ -416,10 +481,18 @@ export const checklists = {
           const fresh = snapshotPoint(point)
           const old = kept.get(point.id)
           return old && !drop.has(point.id)
-            ? { ...fresh, photo_count: old.photo_count }
-            : fresh
+            ? {
+                ...fresh,
+                photo_count: old.photo_count,
+                needs_refill: old.needs_refill,
+              }
+            : { ...fresh, needs_refill: Boolean(old) }
         })
         sheet.row_version += 1
+        emit(ctx, sheet.id, 'inspection_task.checklist_applied', {
+          apply_to_open_sheets: true,
+          reinspect: body.reinspect ?? null,
+        })
       }
     }
     if (body.title) record.title = body.title.trim()
@@ -503,7 +576,8 @@ export const checklists = {
           (item) => item.system && item.id === body.system_id,
         )
     if (templates.length === 0) return notFound()
-    const created = templates.map((template) => {
+    // 先驗完整批次，避免第二份重名時已套用第一份。
+    for (const template of templates) {
       if (
         ctx.world.checklists.some(
           (item) => fold(item.title) === fold(template.name),
@@ -513,10 +587,13 @@ export const checklists = {
           details: [template.name],
         })
       }
+      if (!template.inspection_points) invalid('/template_id')
+    }
+    const created = templates.map((template) => {
       const record: ChecklistRecord = {
         id: nextId(ctx.world, 'checklist'),
         title: template.name,
-        instruction: '',
+        instruction: template.instruction ?? '',
         inspection_type: template.inspection_type,
         default_system: template.system ? { ...template.system } : null,
         is_active: true,
@@ -528,20 +605,7 @@ export const checklists = {
           system_name: template.system?.name ?? null,
         },
         inspection_points: null,
-        points: pointsFromInput(
-          ctx,
-          Array.from(
-            { length: Math.min(template.point_count, 5) },
-            (_, index) => ({
-              sequence: index + 1,
-              title: `${template.name}：項目 ${index + 1}`,
-              instruction: '',
-              measurement_fields: [],
-              evidence_requirements: [{ min_count: 1 }],
-            }),
-          ),
-          [],
-        ),
+        points: copyChecklistPoints(ctx.world, template.inspection_points!),
       }
       ctx.world.checklists.push(record)
       return {
@@ -565,6 +629,18 @@ export const checklists = {
         item.inspection_type === null ||
         item.inspection_type === type,
     )
-    return { data: paginate(rows, args.query) }
+    const withPoints = args.query?.include === 'points'
+    return {
+      data: paginate(
+        rows.map((template) => ({
+          ...structuredClone(template),
+          instruction: withPoints ? (template.instruction ?? '') : null,
+          inspection_points: withPoints
+            ? structuredClone(template.inspection_points)
+            : null,
+        })),
+        args.query,
+      ),
+    }
   },
 } satisfies Record<string, Handler>

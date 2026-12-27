@@ -20,7 +20,6 @@ from app.models import (
     Evidence,
     EvidencePointLink,
     EvidenceVariant,
-    InspectionPlan,
     InspectionResult,
     InspectionTask,
     Project,
@@ -232,7 +231,6 @@ def load_source_tree(
     completed_to: datetime | None = None,
     zone_id: UUID | None = None,
     work_item_id: UUID | None = None,
-    plan_id: UUID | None = None,
 ) -> SourceTree:
     """RPT-R01：回傳同專案完成紀錄及不可選原因，查詢數固定。"""
     filters = [TaskInspectionItem.project_id == project_id]
@@ -246,19 +244,15 @@ def load_source_tree(
         filters.append(
             TaskInspectionItem.project_inspection_item_id == work_item_id
         )
-    if plan_id is not None:
-        filters.append(InspectionTask.plan_id == plan_id)
     rows = db.execute(
         select(
             TaskInspectionItem,
             InspectionTask,
-            InspectionPlan,
             ProjectInspectionItem,
             TaskRequirementSnapshot,
             ProjectZone.name,
         )
         .join(InspectionTask, InspectionTask.id == TaskInspectionItem.task_id)
-        .join(InspectionPlan, InspectionPlan.id == InspectionTask.plan_id)
         .join(
             ProjectInspectionItem,
             ProjectInspectionItem.id
@@ -281,7 +275,7 @@ def load_source_tree(
         )
     ).all()
     item_ids = [item.id for item, *_ in rows]
-    snapshots = [row[4] for row in rows]
+    snapshots = [row[3] for row in rows]
     snapshot_by_item = {
         snapshot.task_inspection_item_id: snapshot for snapshot in snapshots
     }
@@ -500,7 +494,7 @@ def load_source_tree(
     nodes: dict[tuple[str, UUID], tuple[str, UUID | None]] = {}
     serialized_items = []
     revision_sources = []
-    for item, task, plan, project_item, _snapshot, zone_name in rows:
+    for item, task, project_item, _snapshot, zone_name in rows:
         snapshot = snapshot_by_item[item.id]
         eligible = (
             task.status == "COMPLETED"
@@ -584,8 +578,8 @@ def load_source_tree(
             "id": str(item.id),
             "task_id": str(task.id),
             "task_name": task.name,
-            "plan_id": str(plan.id),
-            "plan_name": plan.name,
+            "plan_id": None,
+            "plan_name": None,
             "zone_id": str(task.zone_id) if task.zone_id else None,
             "zone_name": zone_name,
             "location_text": task.location_text,
@@ -607,7 +601,7 @@ def load_source_tree(
                 "item": str(item.id),
                 "task_status": task.status,
                 "task_name": task.name,
-                "plan_name": plan.name,
+                "plan_name": None,
                 "task_location_text": task.location_text,
                 "zone_name": zone_name,
                 "completed_at": (
@@ -805,7 +799,6 @@ def list_report_sources(
     completed_to: datetime | None = None,
     zone_id: UUID | None = None,
     work_item_id: UUID | None = None,
-    plan_id: UUID | None = None,
 ) -> dict:
     """RPT-AC01：列出同專案來源與每層目前勾選狀態。"""
     report = _report(db, report_id)
@@ -817,7 +810,6 @@ def list_report_sources(
         completed_to=completed_to,
         zone_id=zone_id,
         work_item_id=work_item_id,
-        plan_id=plan_id,
     )
     return {"items": tree.items, "source_revision_hash": tree.revision_hash}
 

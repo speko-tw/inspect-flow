@@ -201,16 +201,13 @@ it('舊分頁晚回應不混入新搜尋結果', async () => {
   )
 })
 
-it('專案列保留既有逾期計畫最小明細入口', async () => {
+it('專案管理顯示逾期查驗單過渡提示，不呼叫舊端點', async () => {
   setup()
   await screen.findByRole('link', { name: project.name })
   fireEvent.click(screen.getByRole('button', { name: '管理專案' }))
   expect(
     await screen.findByRole('heading', { name: '查核逾期' }),
   ).toBeInTheDocument()
-  await waitFor(() =>
-    expect(api.listOverduePlans).toHaveBeenCalledWith('demo-1'),
-  )
-  fireEvent.click(screen.getByText('展開逾期明細', { exact: true }))
-  expect(await screen.findByText('DEMO 逾期計畫')).toBeVisible()
+  expect(screen.getByText('逾期查驗單明細製作中。')).toBeVisible()
+  expect(api.listOverduePlans).not.toHaveBeenCalled()
 })

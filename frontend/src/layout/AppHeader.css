@@ -42,3 +42,17 @@
   color: var(--color-text-secondary);
   font-size: var(--font-size-small);
 }
+
+/* 手機保留完整產品名稱，分成短行，避免截短文字的量測框跨到標籤。
+   品牌列仍維持 56px，連結的點擊區至少 44px。 */
+@media (max-width: 40rem) {
+  .app-header .topbar-brand {
+    align-content: center;
+    overflow: visible;
+    font-size: var(--font-size-body);
+    line-height: 1.3;
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+}

@@ -98,7 +98,17 @@ def test_kd55_photo_only_item_voids_and_marks_reinspection(read_world):
     assert row.void_reason == "STANDARD_CHANGED"
     item = w["db"].get(TaskInspectionItem, w["item_id"])
     w["db"].refresh(item)
-    assert item.needs_reinspection is True
+    # SHT：舊旗標恆 false，待填由目前快照缺少有效結果推導。
+    assert item.needs_reinspection is False
+    check = w["field"].get(
+        f"/api/v1/field/inspection-tasks/{w['task']}/completion-check"
+    )
+    assert check.status_code == 200, check.text
+    assert check.json()["ready"] is False
+    assert any(
+        p["kind"] == "result_missing" and p["item_id"] == str(w["item_id"])
+        for p in check.json()["problems"]
+    )
     base, field, url = _paths(w, photo)
     assert w["field"].get(f"{field}/photos").json()["items"] == []
     assert (
@@ -233,20 +243,28 @@ def _state(w):
 
 def test_mutation_status_matrix_and_priority(read_world):
     """AC12：封存優先於狀態，再到照片鎖與本文驗證。"""
-    from app.models import InspectionPlan, InspectionTask
+    from app.db.clock import utc_now
+    from app.models import InspectionTask
 
     w = read_world
     photo = _add_photo(w)
     _, _, url = _paths(w, photo)
     db = w["db"]
     task = db.get(InspectionTask, UUID(w["task"]))
-    plan = db.get(InspectionPlan, task.plan_id)
+    project = w["project"]
     for status in ("DRAFT", "PENDING", "COMPLETED", "CANCELLED"):
-        task.status = status
-        task.cancelled_from_status = (
-            "IN_PROGRESS" if status == "CANCELLED" else None
-        )
-        task.cancellation_reason = "暫停" if status == "CANCELLED" else None
+        with db.no_autoflush:
+            task.status = status
+            task.cancelled_from_status = (
+                "IN_PROGRESS" if status == "CANCELLED" else None
+            )
+            task.cancellation_reason = (
+                "暫停" if status == "CANCELLED" else None
+            )
+            task.cancelled_at = utc_now() if status == "CANCELLED" else None
+            task.cancelled_by = (
+                task.updated_by if status == "CANCELLED" else None
+            )
         db.commit()
         before = _state(w)
         for method in ("patch", "delete"):
@@ -263,12 +281,14 @@ def test_mutation_status_matrix_and_priority(read_world):
                 else "evidence.task_locked"
             )
         assert _state(w) == before
-        plan.is_archived = True
+        project.lifecycle_state = "ARCHIVED"
+        project.archived_at = utc_now()
         db.commit()
         response = w["admin"].patch(url, content="invalid")
         assert response.status_code == 409
-        assert response.json()["error"]["code"] == "inspection_plan.archived"
-        plan.is_archived = False
+        assert response.json()["error"]["code"] == "project.archived"
+        project.lifecycle_state = "ACTIVE"
+        project.archived_at = None
         db.commit()
 
 
@@ -462,7 +482,16 @@ def test_cancel_restore_defers_invalidation_and_is_atomic(read_world):
     assert row.void_reason == "STANDARD_CHANGED"
     item = w["db"].get(TaskInspectionItem, w["item_id"])
     w["db"].refresh(item)
-    assert item.needs_reinspection
+    assert item.needs_reinspection is False
+    check = w["field"].get(
+        f"/api/v1/field/inspection-tasks/{w['task']}/completion-check"
+    )
+    assert check.status_code == 200, check.text
+    assert check.json()["ready"] is False
+    assert any(
+        p["kind"] == "result_missing" and p["item_id"] == str(w["item_id"])
+        for p in check.json()["problems"]
+    )
 
 
 def _assert_rollback(w, action, before, *, fault="audit"):

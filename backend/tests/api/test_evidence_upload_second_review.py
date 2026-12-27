@@ -15,8 +15,8 @@ from app.api.errors import APIError
 from app.db.clock import utc_now
 from app.models import (
     Evidence,
-    InspectionPlan,
     InspectionTask,
+    Project,
     TaskRequirementSnapshot,
     TaskSnapshotPoint,
 )
@@ -204,7 +204,7 @@ def test_three_uploads_wait_without_occupying_default_worker_pool(
 
 
 @pytest.mark.parametrize("change", ["complete", "archive"])
-def test_sqlite_rechecks_task_and_plan_after_render(
+def test_sqlite_rechecks_task_and_project_after_render(
     db_session, engine, make_client, monkeypatch, tmp_path, change
 ):
     """固定在 render 中提交狀態變更；寫入取得鎖後須重新讀取純量。"""
@@ -226,9 +226,10 @@ def test_sqlite_rechecks_task_and_plan_after_render(
                 row.completed_at = utc_now()
                 row.completed_by = actor
             else:
-                plan = writer.get(InspectionPlan, row.plan_id)
-                assert plan is not None
-                plan.is_archived = True
+                project = writer.get(Project, row.project_id)
+                assert project is not None
+                project.lifecycle_state = "ARCHIVED"
+                project.archived_at = utc_now()
             writer.commit()
         changed.append(change)
         return original(*args)
@@ -238,9 +239,7 @@ def test_sqlite_rechecks_task_and_plan_after_render(
     assert changed == [change]
     assert response.status_code == 409, response.text
     assert response.json()["error"]["code"] == (
-        "evidence.task_locked"
-        if change == "complete"
-        else "inspection_plan.archived"
+        "evidence.task_locked" if change == "complete" else "project.archived"
     )
     with Session(engine) as verify:
         assert verify.scalar(select(Evidence)) is None

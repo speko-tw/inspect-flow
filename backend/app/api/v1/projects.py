@@ -33,8 +33,10 @@ from app.models import (
 )
 from app.project_roles import ROLE_DEFINITIONS, ROLE_NAMES
 from app.services.account_status import effectively_active_user_clause
-from app.services.inspection_planning import PlanningError
 from app.services.permissions import calculate_effective_access
+from app.services.planning_common import (
+    PlanningError,
+)
 from app.services.project_members import (
     IneligibleMemberError,
     InvalidProjectRoleError,
@@ -44,6 +46,7 @@ from app.services.project_members import (
     ManagerChangeReasonTooLongError,
     ManagerProtectedError,
     ManagerTransferInvalidError,
+    MemberNotFoundError,
     ProjectMemberError,
     SelfCreatedAccountAssignmentError,
     SelfManagerAssignmentError,
@@ -161,7 +164,6 @@ class ProjectWorkflowSummaryResponse(BaseModel):
     member_count: int
     inspection_item_count: int
     zone_count: int
-    plan_count: int
     task_counts: WorkflowTaskCounts
     task_counts_visible: bool
     pending_reinspection_task_count: int
@@ -515,6 +517,8 @@ def _candidate_keyword(q: str | None) -> str:
 
 def _member_error(exc: ProjectMemberError) -> APIError:
     """把成員規則違反轉成對應的 HTTP 錯誤（DOM-R70、ADM-R26）。"""
+    if isinstance(exc, MemberNotFoundError):
+        return APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     if isinstance(exc, SelfRoleChangeError):
         return APIError(ErrorCode.PROJECT_MEMBER_SELF_ROLE_CHANGE, 422)
     if isinstance(exc, ManagerProtectedError):
@@ -716,7 +720,6 @@ def get_workflow_summary(
         member_count=summary["member_count"],
         inspection_item_count=summary["inspection_item_count"],
         zone_count=summary["zone_count"],
-        plan_count=summary["plan_count"],
         task_counts=WorkflowTaskCounts(**summary["task_counts"]),
         task_counts_visible=summary["task_counts_visible"],
         pending_reinspection_task_count=(
