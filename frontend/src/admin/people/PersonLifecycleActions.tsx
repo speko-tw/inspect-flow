@@ -166,10 +166,10 @@ export function PersonLifecycleActions({
 
   return (
     <section
-      aria-label="危險操作"
+      aria-label="帳號管理"
       className="account-detail-actions person-lifecycle-card"
     >
-      <h2>危險操作</h2>
+      <h2>帳號管理</h2>
       {!user.is_system && !isSelf && userTargetAllowed && (
         <div className="person-lifecycle-row">
           <div>
@@ -284,6 +284,14 @@ export function PersonLifecycleActions({
             )}
             {deleteError && <Notice variant="error">{deleteError}</Notice>}
             <Button
+              disabled={busyDelete}
+              onClick={cancelDelete}
+              type="button"
+              variant="secondary"
+            >
+              取消刪除
+            </Button>
+            <Button
               disabled={
                 busyDelete || confirmation !== user.username || !impact
               }
@@ -291,14 +299,6 @@ export function PersonLifecycleActions({
               variant="dangerConfirm"
             >
               {busyDelete ? '正在刪除…' : '永久刪除人員'}
-            </Button>
-            <Button
-              disabled={busyDelete}
-              onClick={cancelDelete}
-              type="button"
-              variant="secondary"
-            >
-              取消刪除
             </Button>
           </form>
         ))}

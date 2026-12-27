@@ -617,7 +617,7 @@ function CompanyScreen({
               <tbody>
                 {listCompanies.map((company) => {
                   return (
-                    <tr key={company.id}>
+                    <tr className="company-list-card-row" key={company.id}>
                       <td data-label="選取">
                         <label className="company-select-control">
                           <input
@@ -648,10 +648,26 @@ function CompanyScreen({
                           {company.name}
                           {company.deleted_at ? '（已刪除）' : ''}
                         </Link>
-                        <span className="company-list-full-name">
-                          {company.report_name || '—'}
-                        </span>
+                        {company.report_name && (
+                          <span className="company-list-full-name">
+                            {company.report_name}
+                          </span>
+                        )}
                       </th>
+                      <td className="companies-mobile-summary-cell">
+                        <span className="companies-mobile-summary">
+                          {[
+                            company.tax_id
+                              ? `統一編號 ${company.tax_id}`
+                              : null,
+                            company.work_scope?.trim() || null,
+                            `旗下人員 ${company.people_count}`,
+                            `聯絡窗口 ${company.contact_count}`,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      </td>
                       <td className="company-count" data-label="統一編號">
                         {company.tax_id || '—'}
                       </td>
@@ -676,7 +692,7 @@ function CompanyScreen({
                       </td>
                       <td data-label="操作">
                         <Link
-                          className="btn btn-emphasis"
+                          className="btn btn-secondary"
                           aria-label={`查看公司 ${company.name}`}
                           to={detailPath(company.id)}
                         >

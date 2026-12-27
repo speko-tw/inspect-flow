@@ -6,7 +6,7 @@ import { EmptyState } from '../components/EmptyState'
 import { HttpError } from '../http'
 import { ConfirmBox } from '../ui/ConfirmBox'
 import { Notice } from '../ui/Notice'
-import { managementErrorMessage, request } from './api'
+import { managementErrorMessage, writeRequest } from './api'
 import { getReportProfile } from './companyVendorApi'
 
 /** DOM-R81：Logo 上傳、更換與移除；沿用公司詳情的未儲存導覽保護。 */
@@ -71,10 +71,13 @@ export function CompanyLogo({
     try {
       const form = new FormData()
       if (action === 'upload' && file) form.append('file', file)
-      const result = await request<{ has_logo: boolean }>(`${path}/logo`, {
-        method: action === 'remove' ? 'DELETE' : 'PUT',
-        ...(action === 'upload' ? { body: form } : {}),
-      })
+      const result = await writeRequest<{ has_logo: boolean }>(
+        `${path}/logo`,
+        {
+          method: action === 'remove' ? 'DELETE' : 'PUT',
+          ...(action === 'upload' ? { body: form } : {}),
+        },
+      )
       setHasLogo(result.has_logo)
       setRevision((value) => value + 1)
       setFile(null)

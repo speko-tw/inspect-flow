@@ -65,7 +65,11 @@ export function AuditDateTimeField({
           value={value}
         />
         {showUnlimited && (
-          <span aria-hidden="true" className="audit-datetime-unlimited">
+          <span
+            aria-hidden="true"
+            className="audit-datetime-unlimited"
+            data-audit-ignore="Safari 原生空日期欄會覆蓋這個裝飾文字"
+          >
             不限
           </span>
         )}

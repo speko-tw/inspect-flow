@@ -383,6 +383,7 @@ function renderUsers(
       password: string,
       source?: 'created' | 'reset' | 'invitation',
     ) => void
+    onFilterChange?: (key: string, value: string) => void
   } = {},
 ) {
   const onTemporaryPassword = pageProps.onTemporaryPassword ?? vi.fn()
@@ -395,6 +396,7 @@ function renderUsers(
           onTemporaryPassword={onTemporaryPassword}
           detailUserId={pageProps.detailUserId}
           initialQuery={pageProps.initialQuery}
+          onFilterChange={pageProps.onFilterChange}
           onQueryApplied={pageProps.onQueryApplied}
         />
       </CurrentUserProvider>
@@ -407,6 +409,40 @@ afterEach(() => {
 })
 
 describe('UsersPage 帳號詳情', () => {
+  it('人員手機列顯示名稱、公司或帳號、狀態與查看操作', async () => {
+    stubBackend()
+    renderUsers()
+
+    await screen.findByRole('link', { name: '鄧安娜' })
+    const row = document.querySelector('.users-mobile-card-row')
+    expect(row).not.toBeNull()
+    expect(within(row as HTMLElement).getByText('鄧安娜')).toBeVisible()
+    expect(
+      row?.querySelector('.users-mobile-company, .users-company-shared'),
+    ).toBeVisible()
+    expect(
+      row?.querySelector('.users-mobile-company, .users-company-shared'),
+    ).toHaveTextContent('示範公司／工程部')
+    expect(
+      within(row as HTMLElement).getByRole('checkbox', {
+        name: '選取 anna.deng',
+      }),
+    ).toBeEnabled()
+    expect(
+      within(row as HTMLElement).getByRole('link', { name: '查看' }),
+    ).toBeVisible()
+  })
+
+  it('沒有專案篩選整列可點選', async () => {
+    stubBackend()
+    const onFilterChange = vi.fn()
+    renderUsers({ onFilterChange })
+
+    await screen.findByRole('checkbox', { name: '沒有專案的人員' })
+    fireEvent.click(screen.getByText('沒有專案的人員'))
+    expect(onFilterChange).toHaveBeenCalledWith('without_projects', 'true')
+  })
+
   it('counts 載入中停用狀態分段且不顯示假計數', async () => {
     const listGate = deferred<void>()
     stubBackend({
@@ -536,6 +572,31 @@ describe('UsersPage 帳號詳情', () => {
     expect(backend.count('GET', '/api/v1/users')).toBeGreaterThan(0)
     expect(backend.count('GET', /\/management-rights$/)).toBe(0)
     expect(backend.count('GET', /\/participating-projects$/)).toBe(0)
+  })
+
+  it('管理權摘要保留在手機卡片底列，且查看仍為獨立操作', async () => {
+    const manager = {
+      ...regularUser,
+      management_rights: {
+        people: true,
+        all_projects: false,
+        templates: false,
+      },
+    }
+    stubBackend({ users: [manager] })
+    renderUsers()
+
+    await screen.findByRole('link', { name: '鄧安娜' })
+    const row = document.querySelector('.users-mobile-card-row')
+    expect(row).not.toBeNull()
+    const rightsCell = row?.querySelector('td[data-label="管理權"]')
+    expect(rightsCell).toHaveAttribute('data-has-management', 'true')
+    expect(
+      within(rightsCell as HTMLElement).getByText('人員管理'),
+    ).toBeVisible()
+    expect(
+      within(row as HTMLElement).getByRole('link', { name: '查看' }),
+    ).toHaveAttribute('href', '/accounts/user-1')
   })
 
   it('人員管理者看摘要預覽並全部還原／全部不還原，沒有批次啟用入口', async () => {
@@ -1007,7 +1068,9 @@ describe('UsersPage 帳號詳情', () => {
     })
 
     const row = await screen.findByRole('row', { name: /anna\.deng/ })
-    expect(within(row).getByText('示範公司／工程部')).toBeVisible()
+    expect(
+      row.querySelector('.users-mobile-company, .users-company-shared'),
+    ).toHaveTextContent('示範公司／工程部')
     expect(backend.count('GET', '/api/v1/companies')).toBe(0)
   })
 
@@ -1058,7 +1121,7 @@ describe('UsersPage 帳號詳情', () => {
         .map((button) => button.textContent),
     ).toEqual(['修改基本資料', '修改公司連結'])
     // 觸發鈕只用外框紅，實心紅留給確認框裡的最終確認鈕。
-    const actions = screen.getByRole('region', { name: '危險操作' })
+    const actions = screen.getByRole('region', { name: '帳號管理' })
     const labels = within(actions)
       .getAllByRole('button')
       .map((button) => button.textContent)
@@ -2389,6 +2452,39 @@ describe('#734 T7 公司操作回饋位置', () => {
       </DataMemoryRouter>,
     )
   }
+
+  it('公司手機列保留統編、計數與查看操作', async () => {
+    const listedCompany = {
+      ...company,
+      report_name: '示範公司報告名稱',
+      tax_id: '12345678',
+      work_scope: '設備安裝',
+      people_count: 0,
+      contact_count: 2,
+    }
+    stubBackend({ companies: [listedCompany] })
+    renderCompanies()
+
+    await screen.findByRole('link', { name: '示範公司' })
+    const row = document.querySelector('.company-list-card-row')
+    expect(row).not.toBeNull()
+    expect(within(row as HTMLElement).getByText('示範公司')).toBeVisible()
+    expect(
+      within(row as HTMLElement).getByText(
+        '統一編號 12345678 · 設備安裝 · 旗下人員 0 · 聯絡窗口 2',
+      ),
+    ).toBeVisible()
+    expect(
+      within(row as HTMLElement).getByRole('checkbox', {
+        name: '選取公司 示範公司',
+      }),
+    ).toBeEnabled()
+    expect(
+      within(row as HTMLElement).getByRole('link', {
+        name: '查看公司 示範公司',
+      }),
+    ).toBeVisible()
+  })
 
   it('公司停用確認與結果留在該公司的操作列', async () => {
     stubBackend({ activeCompanyUsers: { 'company-1': [regularUser] } })

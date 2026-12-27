@@ -1514,7 +1514,7 @@ export default function UsersPage({
                   <tbody>
                     {users.map((user) => (
                       <Fragment key={user.id}>
-                        <tr>
+                        <tr className="users-mobile-card-row">
                           <td data-label="選取">
                             {user.deleted_at ? (
                               <span aria-label="已刪除人員不可選取">—</span>
@@ -1572,6 +1572,7 @@ export default function UsersPage({
                                   encodeURIComponent(user.id) +
                                   location.search
                                 }
+                                title={user.name_zh || user.username}
                               >
                                 {user.name_zh || user.username}
                               </Link>
@@ -1587,18 +1588,37 @@ export default function UsersPage({
                                 </p>
                               )}
                           </th>
-                          <td data-label="帳號">
+                          <td
+                            className="users-mobile-account"
+                            data-label="帳號"
+                          >
                             {user.deleted_at ? '—' : user.username}
                           </td>
-                          <td data-label="公司">
+                          <td
+                            className={
+                              user.deleted_at
+                                ? 'users-mobile-empty-company'
+                                : undefined
+                            }
+                            data-label="公司"
+                          >
                             {user.deleted_at ? (
-                              '—'
+                              <span className="users-desktop-company">—</span>
                             ) : user.company_id ? (
-                              companyLabel(user, companies)
-                            ) : (
-                              <span className="users-company-missing">
-                                未填公司
+                              <span className="users-company-shared">
+                                {companyLabel(user, companies)}
                               </span>
+                            ) : (
+                              <>
+                                <span className="users-mobile-company">
+                                  {user.username}
+                                </span>
+                                <span className="users-desktop-company">
+                                  <span className="users-company-missing">
+                                    未填公司
+                                  </span>
+                                </span>
+                              </>
                             )}
                           </td>
                           <td data-label="狀態">
@@ -1613,7 +1633,17 @@ export default function UsersPage({
                             )}
                           </td>
                           {canManagePeople(currentUser) && (
-                            <td data-label="管理權">
+                            <td
+                              data-has-management={
+                                user.is_admin ||
+                                Boolean(
+                                  user.management_rights?.people ||
+                                  user.management_rights?.all_projects ||
+                                  user.management_rights?.templates,
+                                )
+                              }
+                              data-label="管理權"
+                            >
                               {user.deleted_at ? (
                                 '—'
                               ) : (
@@ -1624,7 +1654,10 @@ export default function UsersPage({
                               )}
                             </td>
                           )}
-                          <td data-label="操作">
+                          <td
+                            className="users-mobile-action"
+                            data-label="操作"
+                          >
                             {!user.deleted_at && (
                               <Link
                                 className="btn btn-secondary users-row-view"

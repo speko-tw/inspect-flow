@@ -1329,6 +1329,10 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
       'aria-hidden',
       'true',
     )
+    expect(within(control).getByText('不限')).toHaveAttribute(
+      'data-audit-ignore',
+      'Safari 原生空日期欄會覆蓋這個裝飾文字',
+    )
     expect(screen.queryByRole('button', { name: '清除起始時間' })).toBeNull()
 
     // Tab 進入（聚焦）：同一個欄位，不換型態，覆蓋層消失。
