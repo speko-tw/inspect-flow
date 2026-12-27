@@ -30,11 +30,13 @@ from app.api.v1.evidence_follow_up import router as evidence_follow_up_router
 from app.api.v1.evidence_office import router as evidence_office_router
 from app.api.v1.evidence_read import router as evidence_read_router
 from app.api.v1.health import router as health_router
+from app.api.v1.inspection_batches import router as inspection_batches_router
 from app.api.v1.inspection_planning_common import (
     router as inspection_planning_router,
 )
 from app.api.v1.inspection_planning_open import router as sheets_open_router
 from app.api.v1.inspection_results import router as inspection_results_router
+from app.api.v1.inspection_sheets_open import router as sheets_extra_router
 from app.api.v1.invitations import router as invitations_router
 from app.api.v1.mail import router as mail_router
 from app.api.v1.mail_notifications import (
@@ -62,6 +64,7 @@ from app.api.v1.report_template_routes import (
     router as report_template_router,
 )
 from app.api.v1.result_corrections import router as result_corrections_router
+from app.api.v1.result_deficiencies import router as result_deficiencies_router
 from app.api.v1.result_deficiency_core import router as deficiencies_router
 from app.api.v1.setup import router as setup_router
 from app.api.v1.template_library import (
@@ -214,6 +217,16 @@ def create_app() -> FastAPI:
         dependencies=[Depends(guard_project_write, scope="function")],
     )
     app.include_router(
+        sheets_extra_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        inspection_batches_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
         sheets_open_router,
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
@@ -240,6 +253,11 @@ def create_app() -> FastAPI:
     )
     app.include_router(
         deficiencies_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        result_deficiencies_router,
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
     )

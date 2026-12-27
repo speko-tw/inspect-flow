@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { EndpointId } from '../types'
+import type { DraftOut, EndpointId } from '../types'
 import { createMockSheets } from './engine'
 
 const uuid = (n: number) =>
@@ -334,7 +334,7 @@ describe('A5 mock 嚴格契約回歸', () => {
     await call('drafts.put', {
       path: draftPath,
       body: {
-        expected_version: 1,
+        expected_version: (saved.data as DraftOut).version,
         measurements: [
           { field_id: field.field_id, value: '2026-12-24T10:00' },
         ],

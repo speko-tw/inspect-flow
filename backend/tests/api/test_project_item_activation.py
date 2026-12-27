@@ -11,7 +11,7 @@ from app.models import (
     InspectionTask,
     ProjectInspectionItem,
 )
-from tests.api.test_inspection_planning_api import _planning_world
+from tests.api.checklist_world import checklist_world as _planning_world
 from tests.api.test_project_template_application import _create_templates
 from tests.fixed_roles import set_member_role
 
@@ -27,6 +27,22 @@ def _path(world, key="item"):
         f"/api/v1/projects/{world['project'].id}/inspection-items/"
         f"{world[key].id}"
     )
+
+
+def _patch_item(client, item_url, payload):
+    """以清單開啟版本預覽同一提案，保留真實 PATCH 契約。"""
+    list_url = item_url.split("/inspection-items/", 1)[0]
+    listed = client.get(
+        f"{list_url}/inspection-items",
+        params={"limit": 100, "include": "points"},
+    )
+    item_id = item_url.rsplit("/", 1)[1]
+    item = next(row for row in listed.json()["items"] if row["id"] == item_id)
+    body = {**payload, "content_version": item["content_version"]}
+    preview = client.post(item_url + ":preview-change", json=body)
+    if preview.status_code == 200:
+        body["preview_token"] = preview.json()["preview_token"]
+    return client.patch(item_url, json=body)
 
 
 def _task(world, item_ids=None):
@@ -174,10 +190,10 @@ def test_list_filter_inactive_patch_and_name_conflicts(world):
     active = admin.get(f"{base}?active_only=true").json()["items"]
     assert active and all(row["is_active"] for row in active)
     assert str(world["item"].id) not in {row["id"] for row in active}
-    rejected = admin.patch(path, json={"instruction": "不可改"})
+    rejected = _patch_item(admin, path, {"instruction": "不可改"})
     assert rejected.status_code == 409, rejected.text
-    rejected = admin.patch(
-        _path(world, "item_two"), json={"title": world["item"].title}
+    rejected = _patch_item(
+        admin, _path(world, "item_two"), {"title": world["item"].title}
     )
     assert rejected.status_code == 409, rejected.text
     assert (
@@ -214,7 +230,9 @@ def test_list_filter_inactive_patch_and_name_conflicts(world):
         == "project_inspection_item.inactive_name"
     )
     assert admin.post(f"{path}:activate").status_code == 200
-    assert admin.patch(path, json={"instruction": "可修改"}).status_code == 200
+    assert (
+        _patch_item(admin, path, {"instruction": "可修改"}).status_code == 200
+    )
 
 
 def test_activation_audit_noop_and_atomic_rollback(
@@ -296,7 +314,7 @@ def test_mixed_name_conflicts_prefer_active(
     world["item"].is_active = active_conflict
     db_session.commit()
     response = (
-        admin.patch(_path(world, "item_two"), json={"title": title})
+        _patch_item(admin, _path(world, "item_two"), {"title": title})
         if operation == "rename"
         else admin.post(f"{base}:apply-template", json={"template_id": ids[0]})
     )

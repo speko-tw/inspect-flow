@@ -501,20 +501,33 @@ async def patch_photo(
     user: User = _login_dependency,
 ) -> dict:
     """FEV-AC29：只改註記與對應，省略不變；拒絕狀態優先於本文。"""
-    from app.services.evidence import mutate_photo
+    from app.services.evidence import mutate_photo, photo_mutation_error
 
-    await run_in_threadpool(
-        _prepare_mutation, session, task_id, photo_id, user
-    )
+    preflight_error = None
+    try:
+        await run_in_threadpool(
+            _prepare_mutation, session, task_id, photo_id, user
+        )
+    except APIError as exc:
+        if exc.code not in {
+            ErrorCode.EVIDENCE_TASK_LOCKED,
+            ErrorCode.EVIDENCE_PHOTO_LOCKED,
+        }:
+            raise
+        # SHT-R98：有權限後才辨認沿用照片；等本文時不持有交易鎖。
+        preflight_error = exc
+        await run_in_threadpool(session.rollback)
     chunks = bytearray()
     async for chunk in request.stream():
         chunks.extend(chunk)
         if len(chunks) > 64 * 1024:
-            raise _invalid_request()
+            raise preflight_error or _invalid_request()
     try:
         raw = json.loads(chunks)
     except (ValueError, UnicodeDecodeError, RecursionError) as exc:
-        raise _invalid_request() from exc
+        raise preflight_error or _invalid_request() from exc
+    if preflight_error is not None:
+        raise photo_mutation_error(preflight_error, raw)
     result = await run_in_threadpool(
         mutate_photo, session, task_id, photo_id, user, raw=raw
     )

@@ -9,6 +9,7 @@ import type {
   ChecklistPointOut,
   ChecklistPreviewBody,
   PointIn,
+  PersonRef,
   SheetDetail,
 } from '../../types'
 import type { HttpFieldError } from '../../../http'
@@ -31,6 +32,47 @@ import type { ChecklistRecord } from '../world'
 const OPEN = ['DRAFT', 'PENDING', 'IN_PROGRESS']
 const fold = (text: string) => text.trim().toLowerCase()
 
+/** 產生 mock 比對開啟時檢查表內容的版本識別（SHT-R48）。 */
+export function checklistContentVersion(record: ChecklistRecord): string {
+  const content = JSON.stringify({
+    title: record.title,
+    instruction: record.instruction,
+    inspection_type: record.inspection_type,
+    default_system: record.default_system,
+    inspection_points: record.points,
+    is_active: record.is_active,
+  })
+  let hash = 2166136261
+  for (let index = 0; index < content.length; index += 1) {
+    hash = Math.imul(hash ^ content.charCodeAt(index), 16777619)
+  }
+  return Array.from({ length: 8 }, (_, index) =>
+    ((hash ^ Math.imul(index + 1, 0x9e3779b1)) >>> 0)
+      .toString(16)
+      .padStart(8, '0'),
+  ).join('')
+}
+
+function checkContentVersion(
+  record: ChecklistRecord,
+  submitted: string,
+): void {
+  const current = checklistContentVersion(record)
+  if (submitted === current) return
+  fail(409, 'project_inspection_item.changed', {
+    details: {
+      content_version: current,
+      updated_by: record.last_updated_by ?? null,
+      updated_at: record.updated_at,
+    },
+  })
+}
+
+function lastEditor(ctx: Ctx): PersonRef {
+  const { id, name_zh } = ctx.me()
+  return { id, name_zh }
+}
+
 function usedBy(ctx: Ctx, checklistId: string): SheetDetail[] {
   return ctx.world.sheets.filter((sheet) => sheet.checklist.id === checklistId)
 }
@@ -45,9 +87,17 @@ function toOut(
   const latest = [...used].sort((a, b) =>
     b.created_at.localeCompare(a.created_at),
   )[0]
-  const { points, ...rest } = record
+  const {
+    points,
+    updated_at: _updatedAt,
+    last_updated_by: _lastUpdatedBy,
+    ...rest
+  } = record
+  void _updatedAt
+  void _lastUpdatedBy
   return {
     ...rest,
+    content_version: checklistContentVersion(record),
     point_count: points.length,
     last_used_at: engineer ? (latest?.created_at ?? null) : null,
     last_system: engineer && latest ? { ...latest.system } : null,
@@ -265,23 +315,138 @@ function impact(
     ? pointsFromInput(scratch, content.inspection_points, record.points)
     : record.points
   const used = usedBy(ctx, record.id)
-  return {
-    next,
-    sequence: scratch.world.sequence,
-    completed: used.filter((sheet) => sheet.status === 'COMPLETED').length,
-    open: used
-      .filter((sheet) => OPEN.includes(sheet.status))
-      .map((sheet) => ({
-        sheet,
-        points: classify(snapshotContent(sheet), next).map((change) => ({
+  const open = used
+    .filter((sheet) => OPEN.includes(sheet.status))
+    .map((sheet) => ({
+      sheet,
+      points: classify(snapshotContent(sheet), next).map((change) => {
+        const hasDraft = ctx.world.drafts
+          .get(sheet.id)
+          ?.some((draft) => draft.point_id === change.point_id)
+        return {
           ...change,
           has_result:
             ctx.world.results
               .get(sheet.id)
               ?.some((result) => result.point_id === change.point_id) ?? false,
-        })),
-      })),
+          draft_count: hasDraft ? 1 : 0,
+        }
+      }),
+    }))
+  return {
+    next,
+    sequence: scratch.world.sequence,
+    completed: used.filter((sheet) => sheet.status === 'COMPLETED').length,
+    open,
+    draftCount: open.reduce(
+      (count, row) =>
+        count + row.points.reduce((sum, point) => sum + point.draft_count, 0),
+      0,
+    ),
   }
+}
+
+function previewToken(
+  ctx: Ctx,
+  record: ChecklistRecord,
+  result: ReturnType<typeof impact>,
+  content: ChecklistPreviewBody,
+): string {
+  const has = (key: keyof ChecklistPreviewBody) =>
+    Object.prototype.hasOwnProperty.call(content, key)
+  const source = JSON.stringify([
+    record.standard_revision,
+    record.updated_at,
+    record.is_active,
+    record.title,
+    record.instruction,
+    record.inspection_type,
+    record.default_system,
+    record.points,
+    {
+      title: content.title == null ? record.title : content.title.trim(),
+      instruction: content.instruction ?? record.instruction,
+      inspection_type: has('inspection_type')
+        ? content.inspection_type
+        : record.inspection_type,
+      default_system: has('default_system')
+        ? content.default_system
+          ? {
+              name: content.default_system.name,
+              code: content.default_system.code ?? null,
+            }
+          : null
+        : record.default_system,
+      inspection_points: result.next,
+    },
+    result.open.map(({ sheet, points }) => [
+      sheet.id,
+      sheet.row_version,
+      (ctx.world.results.get(sheet.id) ?? []).map((row) => [
+        'active',
+        row.point_id,
+        row.revision,
+      ]),
+      (ctx.world.voided.get(sheet.id) ?? []).map((row) => [
+        'voided',
+        row.point_id,
+        row.revision,
+        row.voided_at,
+      ]),
+      (ctx.world.drafts.get(sheet.id) ?? []).map((row) => [
+        'active',
+        row.point_id,
+        row.version,
+      ]),
+      (ctx.world.voidedDrafts.get(sheet.id) ?? []).map((row) => [
+        'voided',
+        row.point_id,
+        row.version,
+      ]),
+      sheet.points
+        .filter((point) => {
+          const change = points.find(
+            (item) => item.point_id === point.point_id,
+          )
+          if (!change || change.change === 'ADDED') return false
+          if (change.change !== 'TEXT_ONLY') return true
+          const next = result.next.find((item) => item.id === point.point_id)
+          return (
+            next?.sequence !== point.sequence ||
+            next?.title !== point.title ||
+            next?.instruction !== (point.instruction ?? '')
+          )
+        })
+        .map((point) => [
+          point.point_id,
+          point.photo_count,
+          ctx.world.evidencePointLinks
+            .filter(
+              (link) =>
+                link.sheet_id === sheet.id &&
+                link.point_id === point.point_id &&
+                link.voided_at === null,
+            )
+            .map((link) => [link.id, link.photo_id])
+            .toSorted((a, b) =>
+              JSON.stringify(a).localeCompare(JSON.stringify(b)),
+            ),
+        ]),
+    ]),
+  ])
+  const seeds = [
+    2166136261, 2246822519, 3266489917, 668265263, 374761393, 1274126177,
+    42595009, 1597334677,
+  ]
+  return seeds
+    .map((initial) => {
+      let hash = initial
+      for (let index = 0; index < source.length; index += 1) {
+        hash = Math.imul(hash ^ source.charCodeAt(index), 16777619)
+      }
+      return (hash >>> 0).toString(16).padStart(8, '0')
+    })
+    .join('')
 }
 
 export const checklists = {
@@ -360,6 +525,8 @@ export const checklists = {
         : null,
       is_active: true,
       standard_revision: 1,
+      updated_at: ctx.world.clock.now,
+      last_updated_by: lastEditor(ctx),
       point_count: body.inspection_points.length,
       source: null,
       inspection_points: null,
@@ -372,14 +539,14 @@ export const checklists = {
   'checklists.preview_change': (ctx, args) => {
     requireRole(ctx, 'engineer')
     const record = findChecklist(ctx, pathParam(args, 'item_id'))
-    const result = impact(
-      ctx,
-      record,
-      args.body as unknown as ChecklistPreviewBody,
-    )
+    const content = args.body as unknown as ChecklistPreviewBody
+    checkContentVersion(record, content.content_version)
+    const result = impact(ctx, record, content)
     return {
       data: {
+        preview_token: previewToken(ctx, record, result, content),
         completed_sheet_count: result.completed,
+        draft_count: result.draftCount,
         open_sheets: result.open.map(({ sheet, points }) => ({
           id: sheet.id,
           name: sheet.name,
@@ -394,6 +561,7 @@ export const checklists = {
     requireRole(ctx, 'engineer')
     const record = findChecklist(ctx, pathParam(args, 'item_id'))
     const body = args.body as unknown as ChecklistPatch
+    checkContentVersion(record, body.content_version)
     validateContent(body.inspection_points)
     if (
       body.title &&
@@ -405,6 +573,23 @@ export const checklists = {
       fail(409, 'project_inspection_item.duplicate_name')
     }
     const result = impact(ctx, record, body)
+    if (!body.preview_token) invalid('/preview_token', 'field.required')
+    const currentToken = previewToken(ctx, record, result, body)
+    if (body.preview_token !== currentToken) {
+      fail(409, 'project_inspection_item.preview_stale', {
+        details: {
+          preview_token: currentToken,
+          completed_sheet_count: result.completed,
+          open_sheets: result.open.map(({ sheet, points }) => ({
+            id: sheet.id,
+            name: sheet.name,
+            status: sheet.status,
+            points,
+          })),
+          draft_count: result.draftCount,
+        },
+      })
+    }
     const touchesPoints =
       body.inspection_points !== undefined && body.inspection_points !== null
     if (
@@ -469,6 +654,20 @@ export const checklists = {
           const lostPhotos = sheet.points
             .filter((point) => drop.has(point.point_id))
             .reduce((sum, point) => sum + point.photo_count, 0)
+          sheet.points
+            .filter((point) => drop.has(point.point_id))
+            .forEach((point) => {
+              ctx.world.evidencePointLinks
+                .filter(
+                  (link) =>
+                    link.sheet_id === sheet.id &&
+                    link.point_id === point.point_id &&
+                    link.voided_at === null,
+                )
+                .forEach((link) => {
+                  link.voided_at = ctx.world.clock.now
+                })
+            })
           ctx.world.voidedPhotos.set(
             sheet.id,
             (ctx.world.voidedPhotos.get(sheet.id) ?? 0) + lostPhotos,
@@ -508,6 +707,8 @@ export const checklists = {
           }
         : null
     }
+    record.updated_at = ctx.world.clock.now
+    record.last_updated_by = lastEditor(ctx)
     if (touchesPoints) {
       record.points = result.next
       record.standard_revision += 1
@@ -519,6 +720,8 @@ export const checklists = {
     requireRole(ctx, 'engineer')
     const record = findChecklist(ctx, pathParam(args, 'item_id'))
     record.is_active = false
+    record.updated_at = ctx.world.clock.now
+    record.last_updated_by = lastEditor(ctx)
     return { data: toOut(ctx, record, false) }
   },
 
@@ -526,6 +729,8 @@ export const checklists = {
     requireRole(ctx, 'engineer')
     const record = findChecklist(ctx, pathParam(args, 'item_id'))
     record.is_active = true
+    record.updated_at = ctx.world.clock.now
+    record.last_updated_by = lastEditor(ctx)
     return { data: toOut(ctx, record, false) }
   },
 
@@ -598,6 +803,7 @@ export const checklists = {
         default_system: template.system ? { ...template.system } : null,
         is_active: true,
         standard_revision: 1,
+        updated_at: ctx.world.clock.now,
         point_count: template.point_count,
         source: {
           template_name: template.name,

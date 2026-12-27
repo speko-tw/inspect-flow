@@ -36,6 +36,7 @@ import {
   summaryProblems,
 } from '../invariants'
 import { createMockSheets, type MockControls } from './index'
+import { setPointPhotoCount } from './world'
 
 let restore: (() => void) | null = null
 
@@ -578,7 +579,7 @@ describe('現場一輪：開始、暫存、填寫、完成、缺失與改善', (
     world.sheets
       .find((s) => s.id === id)!
       .points.forEach((point) => {
-        point.photo_count = point.min_photos
+        setPointPhotoCount(world, id, point.point_id, point.min_photos)
       })
     expect((await resultsApi.completionCheck(id)).ready).toBe(true)
 
@@ -629,6 +630,9 @@ describe('現場一輪：開始、暫存、填寫、完成、缺失與改善', (
       )
       .catch((e: unknown) => e)) as SheetsApiError
     expect(missingPhoto.code).toBe('deficiency.photo_required')
+    expect(missingPhoto.fields).toEqual([
+      { path: '/photo_ids', code: 'field.required' },
+    ])
     const afterPhoto = await deficienciesApi.uploadPhoto(
       id,
       deficiency.id,
@@ -798,30 +802,21 @@ describe('位置、批次、檢查表與統計', () => {
     expect(list.recent).not.toBeNull()
     const target = list.items.find((c) => c.open_sheet_count)!
     const points = target.inspection_points!
-    const changed = points.map((point, index) => ({
+    const proposed = points.map((point, index) => ({
       id: point.id,
       sequence: point.sequence,
-      title: index === 0 ? `${point.title}（改）` : point.title,
+      title: `${point.title}${index === 0 ? '（改）' : ''}`,
       instruction: point.instruction,
-      text_standard: point.text_standard,
+      text_standard: point.text_standard
+        ? { text: point.text_standard.text }
+        : null,
       numeric_standard: null,
       measurement_fields: [],
       evidence_requirements: [{ min_count: 1 }],
     }))
-    void changed
     const preview = await checklistsApi.previewChange(pid, target.id, {
-      inspection_points: points.map((point, index) => ({
-        id: point.id,
-        sequence: point.sequence,
-        title: `${point.title}${index === 0 ? '（改）' : ''}`,
-        instruction: point.instruction,
-        text_standard: point.text_standard
-          ? { text: point.text_standard.text }
-          : null,
-        numeric_standard: null,
-        measurement_fields: [],
-        evidence_requirements: [{ min_count: 1 }],
-      })),
+      content_version: target.content_version,
+      inspection_points: proposed,
     })
     expect(preview.open_sheets.length).toBeGreaterThan(0)
     expect(
@@ -835,16 +830,9 @@ describe('位置、批次、檢查表與統計', () => {
 
     const needChoice = (await checklistsApi
       .update(pid, target.id, {
-        inspection_points: points.map((point) => ({
-          id: point.id,
-          sequence: point.sequence,
-          title: point.title,
-          instruction: point.instruction,
-          text_standard: null,
-          numeric_standard: null,
-          measurement_fields: [],
-          evidence_requirements: [{ min_count: 1 }],
-        })),
+        content_version: target.content_version,
+        inspection_points: proposed,
+        preview_token: preview.preview_token,
       })
       .catch((e: unknown) => e)) as SheetsApiError
     expect(needChoice.code).toBe(
@@ -1014,11 +1002,13 @@ describe('54 個端點全部由假資料回答，且回應都符合契約', () =
     await resultsApi.list(draftId)
     const point = detail.points[0]
     await draftsApi.list(draftId)
-    await draftsApi.put(draftId, point.point_id, {
+    const storedDraft = await draftsApi.put(draftId, point.point_id, {
       expected_version: null,
       comment: '暫',
     })
-    await draftsApi.remove(draftId, point.point_id)
+    await draftsApi.remove(draftId, point.point_id, {
+      expected_version: storedDraft.data.version,
+    })
     await resultsApi.put(draftId, point.point_id, {
       outcome: 'FAIL',
       severity: 'MINOR',
@@ -1043,14 +1033,50 @@ describe('54 個端點全部由假資料回答，且回應都符合契約', () =
     // 此巡禮的照片由測試資料明確種入，結果 API 不自動補覆蓋。
     world.sheets
       .find((s) => s.id === draftId)!
-      .points.forEach((p) => {
-        p.photo_count = p.min_photos
+      .points.forEach((point) => {
+        setPointPhotoCount(world, draftId, point.point_id, point.min_photos)
       })
     await sheetsApi.complete(draftId)
     const [deficiency] = (await deficienciesApi.list(draftId)).items
-    await deficienciesApi.create(draftId, point.point_id, {
-      description: '另一處',
+    const added = await deficienciesApi.create(
+      draftId,
+      point.point_id,
+      {
+        description: '另一處',
+        severity: 'SEVERE',
+      },
+      key('deficiency'),
+    )
+    expect(added.severity).toBe('SEVERE')
+    const retried = await Promise.all(
+      [0, 1].map(() =>
+        deficienciesApi.create(
+          draftId,
+          point.point_id,
+          {
+            description: '另一處',
+            severity: 'SEVERE',
+          },
+          key('deficiency'),
+        ),
+      ),
+    )
+    expect(retried.map((item) => item.id)).toEqual([added.id, added.id])
+    await expect(
+      deficienciesApi.create(
+        draftId,
+        point.point_id,
+        {
+          description: 'DEMO different',
+          severity: 'SEVERE',
+        },
+        key('deficiency'),
+      ),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'deficiency.idempotency_conflict',
     })
+
     const photo = await deficienciesApi.uploadPhoto(
       draftId,
       deficiency.id,
@@ -1097,10 +1123,15 @@ describe('54 個端點全部由假資料回答，且回應都符合契約', () =
         },
       ],
     })
-    await checklistsApi.previewChange(pid, created.id, {
+    const preview = await checklistsApi.previewChange(pid, created.id, {
+      content_version: created.content_version,
       title: '巡禮檢查表二',
     })
-    await checklistsApi.update(pid, created.id, { title: '巡禮檢查表二' })
+    await checklistsApi.update(pid, created.id, {
+      content_version: created.content_version,
+      title: '巡禮檢查表二',
+      preview_token: preview.preview_token,
+    })
     await checklistsApi.deactivate(pid, created.id)
     await checklistsApi.activate(pid, created.id)
     await checklistsApi.sheets(pid, list.items[0].id)
@@ -1242,6 +1273,9 @@ describe('檢查表改動後的舊結果與重填', () => {
         s.checklist.id === world.checklists[0].id,
     )!
     const record = world.checklists.find((c) => c.id === sheet.checklist.id)!
+    const contentVersion = (
+      await checklistsApi.list(pid, { include: 'points' })
+    ).items.find((row) => row.id === record.id)!.content_version
     // 每項照片下限改成 3 張＝結構變動，所有已填的項目都要重新查核。
     const points = record.points.map((point) => ({
       id: point.id,
@@ -1254,9 +1288,15 @@ describe('檢查表改動後的舊結果與重填', () => {
       evidence_requirements: [{ min_count: 3 }],
     }))
     const before = (world.results.get(sheet.id) ?? []).length
+    const preview = await checklistsApi.previewChange(pid, record.id, {
+      content_version: contentVersion,
+      inspection_points: points,
+    })
     await checklistsApi.update(pid, record.id, {
+      content_version: contentVersion,
       inspection_points: points,
       apply_to_open_sheets: true,
+      preview_token: preview.preview_token,
     })
     const detail = await sheetsApi.get(sheet.id)
     expect(detail.has_record).toBe(true)
@@ -1303,9 +1343,7 @@ describe('檢查表改動後的舊結果與重填', () => {
         .filter((f) => f.required)
         .map((f) => ({ field_id: f.field_id, value: '3' })),
     })
-    world.sheets
-      .find((s) => s.id === sheet.id)!
-      .points.find((p) => p.point_id === point.point_id)!.photo_count = 1
+    setPointPhotoCount(world, sheet.id, point.point_id, 1)
     const check = await resultsApi.completionCheck(sheet.id)
     const photo = check.problems.find((p) => p.kind === 'photos_insufficient')!
     expect(photo.required).toBe(point.min_photos)
@@ -1434,8 +1472,8 @@ describe('張數與刪除守門一致，紀錄不會消失', () => {
     {
       name: '只有照片',
       key: 'photos',
-      setup: (_world, sheet) => {
-        sheet.points[0].photo_count = 2
+      setup: (world, sheet) => {
+        setPointPhotoCount(world, sheet.id, sheet.points[0].point_id, 2)
       },
     },
     {
@@ -1450,6 +1488,7 @@ describe('張數與刪除守門一致，紀錄不會消失', () => {
             comment: null,
             na_kind: null,
             na_reason: null,
+            recorded_by: { name_zh: '王小明', is_me: true },
             measurements: [],
             revision: 1,
             filled_by: {
@@ -1544,7 +1583,7 @@ describe('張數與刪除守門一致，紀錄不會消失', () => {
     const before = (await checklistsApi
       .remove(pid, checklist.id)
       .catch((e: unknown) => e)) as SheetsApiError
-    sheet.points[0].photo_count = 1
+    setPointPhotoCount(world, sheet.id, sheet.points[0].point_id, 1)
     const after = (await checklistsApi
       .remove(pid, checklist.id)
       .catch((e: unknown) => e)) as SheetsApiError
@@ -1696,3 +1735,51 @@ describe('四點澄清的行為', () => {
 function sheetsOf(items: Sheet[]) {
   return { problems: items.flatMap(sheetProblems) }
 }
+
+it('草稿送出或刪除後重建，舊裝置不能覆寫或丟棄新草稿', async () => {
+  const { controls } = start({ role: 'inspector' })
+  const sheet = controls
+    .world()
+    .sheets.find((item) => item.status === 'IN_PROGRESS')!
+  const id = sheet.id
+  const pointId = sheet.points[0].point_id
+  const current = (await draftsApi.list(id)).items.find(
+    (item) => item.point_id === pointId,
+  )
+  if (current)
+    await draftsApi.remove(id, pointId, { expected_version: current.version })
+  const first = await draftsApi.put(id, pointId, {
+    expected_version: null,
+    comment: 'DEMO A',
+  })
+  await draftsApi.remove(id, pointId, { expected_version: first.data.version })
+  const localInput = {
+    expected_version: first.data.version,
+    comment: 'DEMO unsent input',
+  }
+  await expect(draftsApi.put(id, pointId, localInput)).rejects.toMatchObject({
+    status: 409,
+    current: null,
+  })
+  await expect(
+    draftsApi.remove(id, pointId, { expected_version: first.data.version }),
+  ).rejects.toMatchObject({ status: 409, current: null })
+  expect(localInput.comment).toBe('DEMO unsent input')
+  const newer = await draftsApi.put(id, pointId, {
+    expected_version: null,
+    comment: 'DEMO B',
+  })
+  expect(newer.data.version).toBeGreaterThan(first.data.version)
+  await expect(
+    draftsApi.put(id, pointId, {
+      expected_version: first.data.version,
+      comment: 'DEMO stale',
+    }),
+  ).rejects.toMatchObject({ status: 409, current: newer.data })
+  await expect(
+    draftsApi.remove(id, pointId, { expected_version: first.data.version }),
+  ).rejects.toMatchObject({ status: 409, current: newer.data })
+  expect(
+    (await draftsApi.list(id)).items.find((item) => item.point_id === pointId),
+  ).toEqual(newer.data)
+})

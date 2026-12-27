@@ -269,6 +269,8 @@ export const SHEET_ERROR_CODES = [
   'project_inspection_item.time_role_duplicate',
   'project_inspection_item.apply_choice_required',
   'project_inspection_item.reinspection_choice_required',
+  'project_inspection_item.preview_stale',
+  'project_inspection_item.changed',
   'project_inspection_item.in_use',
   'template_system.code_conflict',
   'request.validation_failed',
@@ -344,6 +346,11 @@ export interface BulkNaBody {
   na_reason?: string | null
 }
 
+export interface BulkNaResult {
+  items: ResultOut[]
+  discarded_draft_count: number
+}
+
 export interface CancelBody {
   reason: string
 }
@@ -353,6 +360,12 @@ export interface CancelledInfo {
   from_status: SheetStatus
   at: string
   by: PersonRef
+}
+
+export interface ChecklistChangedDetails {
+  content_version: string
+  updated_by: PersonRef | null
+  updated_at: string
 }
 
 export interface ChecklistCreate {
@@ -389,6 +402,7 @@ export interface ChecklistOut {
   default_system: SystemRef | null
   is_active: boolean
   standard_revision: number
+  content_version: string
   point_count: number
   used_sheet_count: number | null
   open_sheet_count: number | null
@@ -408,6 +422,8 @@ export interface ChecklistPatch {
   inspection_type?: InspectionType | null
   default_system?: SystemInput | null
   inspection_points?: PointIn[] | null
+  content_version: string
+  preview_token?: string | null
   apply_to_open_sheets?: boolean | null
   reinspect?: boolean | null
 }
@@ -424,8 +440,10 @@ export interface ChecklistPointOut {
 }
 
 export interface ChecklistPreview {
+  preview_token: string
   completed_sheet_count: number
   open_sheets: OpenSheetImpact[]
+  draft_count?: number
 }
 
 export interface ChecklistPreviewBody {
@@ -434,6 +452,14 @@ export interface ChecklistPreviewBody {
   inspection_type?: InspectionType | null
   default_system?: SystemInput | null
   inspection_points?: PointIn[] | null
+  content_version: string
+}
+
+export interface ChecklistPreviewStaleDetails {
+  preview_token: string
+  completed_sheet_count: number
+  open_sheets: OpenSheetImpact[]
+  draft_count?: number
 }
 
 export interface ChecklistRef {
@@ -513,6 +539,7 @@ export interface CorrectionChanges {
 export interface DeficiencyCreate {
   place_note?: string | null
   description: string
+  severity: Severity
 }
 
 export interface DeficiencyList {
@@ -549,7 +576,11 @@ export interface DispatchBody {
 
 export interface DraftConflict {
   error: ErrorBody
-  current: DraftOut
+  current: DraftOut | null
+}
+
+export interface DraftDelete {
+  expected_version: number | null
 }
 
 export interface DraftList {
@@ -856,6 +887,24 @@ export interface LayerRender {
   effective_size: LayerSize | null
 }
 
+export interface LegacyFollowUpLatest {
+  id: string
+  outcome: FollowUpState
+  note: string
+  created_at: string
+}
+
+export interface LegacyFollowUpSummary {
+  status: DeficiencyState
+  count: number
+  latest: LegacyFollowUpLatest | null
+}
+
+export interface LegacyRecordedBy {
+  name_zh: string | null
+  is_me: boolean
+}
+
 export interface LifecycleImpact {
   state: string
   revision: number
@@ -1060,6 +1109,7 @@ export interface PointChange {
   point_id: string
   change: ChangeKind
   has_result: boolean
+  draft_count?: number
 }
 
 export interface PointFieldOut {
@@ -1121,10 +1171,6 @@ export interface ResultGroup {
   points: ResultPoint[]
 }
 
-export interface ResultList {
-  items: ResultOut[]
-}
-
 export interface ResultOut {
   point_id: string
   outcome: Outcome
@@ -1132,6 +1178,8 @@ export interface ResultOut {
   comment: string | null
   na_kind: NaKind | null
   na_reason: string | null
+  recorded_by: LegacyRecordedBy
+  follow_up?: LegacyFollowUpSummary | null
   measurements: MeasurementValue[]
   revision: number
   filled_by: Identity
@@ -1554,8 +1602,10 @@ export interface Models {
   BatchWrite: BatchWrite
   BulkConflictDetails: BulkConflictDetails
   BulkNaBody: BulkNaBody
+  BulkNaResult: BulkNaResult
   CancelBody: CancelBody
   CancelledInfo: CancelledInfo
+  ChecklistChangedDetails: ChecklistChangedDetails
   ChecklistCreate: ChecklistCreate
   ChecklistInUseDetails: ChecklistInUseDetails
   ChecklistListQuery: ChecklistListQuery
@@ -1565,6 +1615,7 @@ export interface Models {
   ChecklistPointOut: ChecklistPointOut
   ChecklistPreview: ChecklistPreview
   ChecklistPreviewBody: ChecklistPreviewBody
+  ChecklistPreviewStaleDetails: ChecklistPreviewStaleDetails
   ChecklistRef: ChecklistRef
   ChecklistSheet: ChecklistSheet
   ChecklistSheetPage: ChecklistSheetPage
@@ -1582,6 +1633,7 @@ export interface Models {
   DispatchBatchRequest: DispatchBatchRequest
   DispatchBody: DispatchBody
   DraftConflict: DraftConflict
+  DraftDelete: DraftDelete
   DraftList: DraftList
   DraftMeasurement: DraftMeasurement
   DraftOut: DraftOut
@@ -1622,6 +1674,9 @@ export interface Models {
   LatestReport: LatestReport
   LayerLabels: LayerLabels
   LayerRender: LayerRender
+  LegacyFollowUpLatest: LegacyFollowUpLatest
+  LegacyFollowUpSummary: LegacyFollowUpSummary
+  LegacyRecordedBy: LegacyRecordedBy
   LifecycleImpact: LifecycleImpact
   LocationInput: LocationInput
   MatrixCell: MatrixCell
@@ -1659,7 +1714,6 @@ export interface Models {
   ReportRef: ReportRef
   ResultConflict: ResultConflict
   ResultGroup: ResultGroup
-  ResultList: ResultList
   ResultOut: ResultOut
   ResultPoint: ResultPoint
   ResultPut: ResultPut
@@ -1761,6 +1815,10 @@ export const shapes: Record<string, ModelShape> = {
     point_ids: 'uuid[]',
     na_reason: 'string|null?',
   },
+  BulkNaResult: {
+    items: 'ResultOut[]',
+    discarded_draft_count: 'int',
+  },
   CancelBody: {
     reason: 'string',
   },
@@ -1769,6 +1827,11 @@ export const shapes: Record<string, ModelShape> = {
     from_status: 'SheetStatus',
     at: 'utc',
     by: 'PersonRef',
+  },
+  ChecklistChangedDetails: {
+    content_version: 'string',
+    updated_by: 'PersonRef|null',
+    updated_at: 'utc',
   },
   ChecklistCreate: {
     title: 'string',
@@ -1801,6 +1864,7 @@ export const shapes: Record<string, ModelShape> = {
     default_system: 'SystemRef|null',
     is_active: 'bool',
     standard_revision: 'int',
+    content_version: 'string',
     point_count: 'int',
     used_sheet_count: 'int|null',
     open_sheet_count: 'int|null',
@@ -1818,6 +1882,8 @@ export const shapes: Record<string, ModelShape> = {
     inspection_type: 'InspectionType|null?',
     default_system: 'SystemInput|null?',
     inspection_points: 'PointIn[]|null?',
+    content_version: 'string',
+    preview_token: 'string|null?',
     apply_to_open_sheets: 'bool|null?',
     reinspect: 'bool|null?',
   },
@@ -1832,8 +1898,10 @@ export const shapes: Record<string, ModelShape> = {
     evidence_requirements: 'EvidenceRequirementOut[]',
   },
   ChecklistPreview: {
+    preview_token: 'string',
     completed_sheet_count: 'int',
     open_sheets: 'OpenSheetImpact[]',
+    draft_count: 'int?',
   },
   ChecklistPreviewBody: {
     title: 'string|null?',
@@ -1841,6 +1909,13 @@ export const shapes: Record<string, ModelShape> = {
     inspection_type: 'InspectionType|null?',
     default_system: 'SystemInput|null?',
     inspection_points: 'PointIn[]|null?',
+    content_version: 'string',
+  },
+  ChecklistPreviewStaleDetails: {
+    preview_token: 'string',
+    completed_sheet_count: 'int',
+    open_sheets: 'OpenSheetImpact[]',
+    draft_count: 'int?',
   },
   ChecklistRef: {
     id: 'uuid',
@@ -1909,6 +1984,7 @@ export const shapes: Record<string, ModelShape> = {
   DeficiencyCreate: {
     place_note: 'string|null?',
     description: 'string',
+    severity: 'Severity',
   },
   DeficiencyList: {
     items: 'DeficiencyOut[]',
@@ -1939,7 +2015,10 @@ export const shapes: Record<string, ModelShape> = {
   },
   DraftConflict: {
     error: 'ErrorBody',
-    current: 'DraftOut',
+    current: 'DraftOut|null',
+  },
+  DraftDelete: {
+    expected_version: 'int|null',
   },
   DraftList: {
     items: 'DraftOut[]',
@@ -2205,6 +2284,21 @@ export const shapes: Record<string, ModelShape> = {
     render_state: 'RenderState|null',
     effective_size: 'LayerSize|null',
   },
+  LegacyFollowUpLatest: {
+    id: 'uuid',
+    outcome: 'FollowUpState',
+    note: 'string',
+    created_at: 'utc',
+  },
+  LegacyFollowUpSummary: {
+    status: 'DeficiencyState',
+    count: 'int',
+    latest: 'LegacyFollowUpLatest|null',
+  },
+  LegacyRecordedBy: {
+    name_zh: 'string|null',
+    is_me: 'bool',
+  },
   LifecycleImpact: {
     state: 'string',
     revision: 'int',
@@ -2381,6 +2475,7 @@ export const shapes: Record<string, ModelShape> = {
     point_id: 'string',
     change: 'ChangeKind',
     has_result: 'bool',
+    draft_count: 'int?',
   },
   PointFieldOut: {
     id: 'uuid',
@@ -2433,9 +2528,6 @@ export const shapes: Record<string, ModelShape> = {
     title: 'string',
     points: 'ResultPoint[]',
   },
-  ResultList: {
-    items: 'ResultOut[]',
-  },
   ResultOut: {
     point_id: 'uuid',
     outcome: 'Outcome',
@@ -2443,6 +2535,8 @@ export const shapes: Record<string, ModelShape> = {
     comment: 'string|null',
     na_kind: 'NaKind|null',
     na_reason: 'string|null',
+    recorded_by: 'LegacyRecordedBy',
+    follow_up: 'LegacyFollowUpSummary|null?',
     measurements: 'MeasurementValue[]',
     revision: 'int',
     filled_by: 'Identity',
@@ -3670,7 +3764,7 @@ export const endpoints = {
     statuses: [200],
     query: null,
     request: 'BulkNaBody',
-    response: 'ResultList',
+    response: 'BulkNaResult',
     conflict: null,
     idempotent: false,
     multipart: false,
@@ -3708,9 +3802,9 @@ export const endpoints = {
     permission: 'inspection_task.inspect',
     statuses: [204],
     query: null,
-    request: null,
+    request: 'DraftDelete',
     response: null,
-    conflict: null,
+    conflict: 'DraftConflict',
     idempotent: false,
     multipart: false,
   },
@@ -3745,12 +3839,12 @@ export const endpoints = {
     method: 'POST',
     path: '/inspection-tasks/{id}/results/{point_id}/deficiencies',
     permission: 'inspection_result.follow_up',
-    statuses: [201],
+    statuses: [201, 200],
     query: null,
     request: 'DeficiencyCreate',
     response: 'DeficiencyOut',
     conflict: null,
-    idempotent: false,
+    idempotent: true,
     multipart: false,
   },
   'follow_ups.create': {
@@ -4003,5 +4097,11 @@ export const errorDetails: Record<string, string> = {
   'results.bulk_na|inspection_result.bulk_conflict': 'BulkConflictDetails',
   'checklists.update|project_inspection_item.apply_choice_required':
     'ApplyChoiceDetails',
+  'checklists.update|project_inspection_item.preview_stale':
+    'ChecklistPreviewStaleDetails',
+  'checklists.preview_change|project_inspection_item.changed':
+    'ChecklistChangedDetails',
+  'checklists.update|project_inspection_item.changed':
+    'ChecklistChangedDetails',
   'checklists.delete|project_inspection_item.in_use': 'ChecklistInUseDetails',
 }

@@ -288,7 +288,10 @@ def test_domain_limit_errors_keep_their_codes_below_the_transport_cap(
         f"/api/v1/projects/{project_id}/zones", json={"name": "x" * 129}
     )
     assert zone.status_code == 422
-    assert zone.json()["error"]["code"] == "project_zone.invalid_name"
+    assert zone.json()["error"]["code"] == "request.validation_failed"
+    assert zone.json()["error"]["fields"] == [
+        {"path": "/name", "code": "field.invalid"}
+    ]
 
 
 @pytest.mark.parametrize(
@@ -300,10 +303,12 @@ def test_domain_limit_errors_keep_their_codes_below_the_transport_cap(
         },
         {
             "outcome": "NA",
+            "na_kind": "CANNOT_MEASURE",
             "na_reason": "x" * (limits.RESULT_NA_REASON_MAX * 4 + 1),
         },
         {
             "outcome": "NA",
+            "na_kind": "CANNOT_MEASURE",
             "na_reason": "原因",
             "measurements": [
                 {
@@ -314,6 +319,7 @@ def test_domain_limit_errors_keep_their_codes_below_the_transport_cap(
         },
         {
             "outcome": "NA",
+            "na_kind": "CANNOT_MEASURE",
             "na_reason": "原因",
             "measurements": [
                 {"field_id": str(uuid4()), "value": "1"},

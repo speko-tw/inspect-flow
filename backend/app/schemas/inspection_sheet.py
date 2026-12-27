@@ -486,6 +486,8 @@ ERROR_CODES: tuple[str, ...] = (
     "project_inspection_item.time_role_duplicate",
     "project_inspection_item.apply_choice_required",
     "project_inspection_item.reinspection_choice_required",
+    "project_inspection_item.preview_stale",
+    "project_inspection_item.changed",
     "project_inspection_item.in_use",
     "template_system.code_conflict",
     "request.validation_failed",
@@ -528,6 +530,13 @@ class Identity(Wire):
     company_name: str | None
     department: str | None
     is_external_collaborator: StrictBool
+
+
+class LegacyRecordedBy(Wire):
+    """舊現場頁過渡欄位；T40 移除後端相容輸出。"""
+
+    name_zh: str | None
+    is_me: StrictBool
 
 
 class SystemRef(Wire):
@@ -1123,6 +1132,23 @@ class MeasurementValue(Wire):
     unit: str | None
 
 
+class LegacyFollowUpLatest(Wire):
+    """舊現場頁過渡摘要的最新改善紀錄；T40 移除。"""
+
+    id: Uuid
+    outcome: FollowUpState
+    note: str
+    created_at: WireUtc
+
+
+class LegacyFollowUpSummary(Wire):
+    """舊現場頁過渡欄位；正式改善資料由 `DeficiencyOut` 表達。"""
+
+    status: DeficiencyState
+    count: StrictInt
+    latest: LegacyFollowUpLatest | None
+
+
 class ResultOut(Wire):
     """一項結果；`filled_by` 與 `judged_by` 目前相同（SHT-R10）。"""
 
@@ -1132,6 +1158,9 @@ class ResultOut(Wire):
     comment: str | None
     na_kind: NaKind | None
     na_reason: str | None
+    # 舊現場頁相容欄位；T40 移除後端過渡輸出。
+    recorded_by: LegacyRecordedBy
+    follow_up: LegacyFollowUpSummary | None = None
     measurements: list[MeasurementValue]
     revision: StrictInt
     filled_by: Identity
@@ -1354,6 +1383,18 @@ class ResultList(Wire):
     items: list[ResultOut]
 
 
+class BulkNaResult(ResultList):
+    """批次不適用同時回報清掉的未送出草稿項數。"""
+
+    discarded_draft_count: Annotated[StrictInt, Field(ge=0)]
+
+
+class DraftDelete(Wire):
+    """以預期版本丟棄草稿，避免誤刪另一裝置的新內容。"""
+
+    expected_version: StrictInt | None
+
+
 class DraftList(Wire):
     """目前單上所有暫存。"""
 
@@ -1454,6 +1495,7 @@ class DeficiencyCreate(Wire):
 
     place_note: Str200 | None = None
     description: Req1000
+    severity: Severity
 
 
 class FollowUpCreate(Wire):
@@ -1631,10 +1673,14 @@ class ChecklistCreate(Wire):
 class ChecklistPreviewBody(ChecklistContent):
     """預覽檢查表改動的影響；內容同修改但不寫入。"""
 
+    content_version: str
+
 
 class ChecklistPatch(ChecklistContent):
     """修改檢查表，另帶套用到未完成單的選擇（SHT-R48）。"""
 
+    content_version: str
+    preview_token: str | None = None
     apply_to_open_sheets: StrictBool | None = None
     reinspect: StrictBool | None = None
 
@@ -1693,6 +1739,7 @@ class ChecklistOut(Wire):
     default_system: SystemRef | None
     is_active: StrictBool
     standard_revision: StrictInt
+    content_version: str
     point_count: StrictInt
     used_sheet_count: StrictInt | None
     open_sheet_count: StrictInt | None
@@ -1731,6 +1778,8 @@ class PointChange(Wire):
     point_id: str
     change: ChangeKind
     has_result: StrictBool
+    # 舊預覽沒有草稿統計；預設零以相容既有讀取端。
+    draft_count: Annotated[StrictInt, Field(ge=0)] = 0
 
 
 class OpenSheetImpact(Wire):
@@ -1745,8 +1794,10 @@ class OpenSheetImpact(Wire):
 class ChecklistPreview(Wire):
     """檢查表改動的影響預覽（已完成的單一律不動）。"""
 
+    preview_token: str
     completed_sheet_count: StrictInt
     open_sheets: list[OpenSheetImpact]
+    draft_count: Annotated[StrictInt, Field(ge=0)] = 0
 
 
 class ChecklistSheet(Wire):
@@ -2099,6 +2150,31 @@ class ApplyChoiceDetails(Wire):
     open_sheet_count: StrictInt
 
 
+class ChecklistPreviewStaleDetails(Wire):
+    """預覽失效時回傳重新計算的完整影響摘要。"""
+
+    error_code: ClassVar[str] = "project_inspection_item.preview_stale"
+    error_endpoint: ClassVar[str] = "checklists.update"
+    preview_token: str
+    completed_sheet_count: StrictInt
+    open_sheets: list[OpenSheetImpact]
+    draft_count: Annotated[StrictInt, Field(ge=0)] = 0
+
+
+class ChecklistChangedDetails(Wire):
+    """表單開啟後檢查表內容已變更，提供重新載入所需資訊。"""
+
+    error_code: ClassVar[str] = "project_inspection_item.changed"
+    error_endpoint: ClassVar[str] = "checklists.update"
+    error_endpoints: ClassVar[tuple[str, ...]] = (
+        "checklists.preview_change",
+        "checklists.update",
+    )
+    content_version: str
+    updated_by: PersonRef | None
+    updated_at: WireUtc
+
+
 class ChecklistInUseDetails(Wire):
     """檢查表已被單使用而不能刪除。"""
 
@@ -2122,6 +2198,8 @@ ERROR_DETAILS: tuple[type[BaseModel], ...] = (
     ItemsIncompleteDetails,
     BulkConflictDetails,
     ApplyChoiceDetails,
+    ChecklistPreviewStaleDetails,
+    ChecklistChangedDetails,
     ChecklistInUseDetails,
 )
 
@@ -2162,10 +2240,10 @@ class ResultConflict(Wire):
 
 
 class DraftConflict(Wire):
-    """409 暫存版本衝突：帶目前的草稿。"""
+    """409 暫存版本衝突；草稿已刪除或轉正式時 current 為 null。"""
 
     error: ErrorBody
-    current: DraftOut
+    current: DraftOut | None
 
 
 # --------------------------------------------------------------------
@@ -2486,7 +2564,7 @@ ENDPOINTS: tuple[Endpoint, ...] = (
         "inspection_task.inspect",
         (200,),
         request=BulkNaBody,
-        response=ResultList,
+        response=BulkNaResult,
     ),
     _e(
         "drafts.list",
@@ -2515,6 +2593,8 @@ ENDPOINTS: tuple[Endpoint, ...] = (
         f"{_T}/result-drafts/{{point_id}}",
         "inspection_task.inspect",
         (204,),
+        request=DraftDelete,
+        conflict=DraftConflict,
     ),
     _e(
         "completion_check.get",
@@ -2540,9 +2620,10 @@ ENDPOINTS: tuple[Endpoint, ...] = (
         "POST",
         f"{_T}/results/{{point_id}}/deficiencies",
         "inspection_result.follow_up",
-        (201,),
+        (201, 200),
         request=DeficiencyCreate,
         response=DeficiencyOut,
+        idempotent=True,
     ),
     _e(
         "follow_ups.create",

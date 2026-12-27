@@ -126,6 +126,9 @@ def create_project(
         )
     except (IneligibleMemberError, MemberUserNotFoundError) as exc:
         raise InvalidProjectManagerError(str(exc)) from exc
+    from app.services.project_zones import ensure_whole_zone
+
+    ensure_whole_zone(session, project.id)
     return project
 
 

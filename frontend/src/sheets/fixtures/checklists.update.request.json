@@ -1,4 +1,5 @@
 {
+  "preview_token": "DEMO-preview-token",
   "title": "材料進場檢查表（修訂）",
   "instruction": "進場時逐項檢查",
   "inspection_type": "INTAKE",
@@ -48,5 +49,6 @@
     }
   ],
   "apply_to_open_sheets": true,
-  "reinspect": false
+  "reinspect": false,
+  "content_version": "DEMO-content-version"
 }

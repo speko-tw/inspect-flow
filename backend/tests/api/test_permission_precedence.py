@@ -114,7 +114,7 @@ def _path(path, project, task, photo=None):
 
 @pytest.mark.parametrize("state", ["CLOSED", "ARCHIVED"])
 def test_each_write_checks_role_before_project_state(perm_world, state):
-    """48個寫入路由逐角色驗403／409，保留結案報告與公司寫入例外。"""
+    """全部寫入路由逐角色驗拒絕／409，保留結案報告與公司寫入例外。"""
     world = perm_world
     task = _task(world, "PENDING")
     photo = _photo(world, task)
@@ -153,13 +153,20 @@ def test_each_write_checks_role_before_project_state(perm_world, state):
             response = world.client(role).request(
                 row["method"],
                 _path(row["path"], project, task, photo),
-                json={},
+                # 新現場入口先通過本文結構，才會進入服務層授權。
+                json=row.get("body", {}),
             )
             error = response.json().get("error", {}).get("code")
             detail = (role, state, row["method"], row["path"], response.text)
             if not allowed:
-                assert response.status_code == 403, detail
-                assert error == ErrorCode.PERMISSION_DENIED.value, detail
+                denied_status = row.get("denied_status", 403)
+                assert response.status_code == denied_status, detail
+                expected_code = (
+                    ErrorCode.RESOURCE_NOT_FOUND
+                    if denied_status == 404
+                    else ErrorCode.PERMISSION_DENIED
+                )
+                assert error == expected_code.value, detail
             elif state == "CLOSED" and policies[
                 (row["method"], row["path"])
             ] in {"report", "companies"}:
@@ -206,7 +213,7 @@ def test_every_task_endpoint_hides_inaccessible_drafts(perm_world, state):
 
 
 def test_every_write_permission_matches_the_pinned_contract():
-    """不得只改守門與期望一起取綠；權限碼須符合獨立固定的48路由清單。"""
+    """不得只改守門與期望一起取綠；權限碼須符合獨立固定的完整路由清單。"""
     expected = {(row["method"], row["path"]): row for row in _rows()}
     actual = {}
     for route, path, deps in _iter_business_routes(create_app()):

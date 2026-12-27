@@ -42,9 +42,15 @@
     "evidence.office_version_edited",
     "evidence.photo_deleted",
     "evidence.photo_updated",
+    "inspection_batch.created",
+    "inspection_batch.deleted",
+    "inspection_batch.updated",
     "inspection_plan.completion_date_changed",
+    "inspection_result.deficiency_registered",
     "inspection_result.follow_up_registered",
+    "inspection_result.overwritten",
     "inspection_task.assigned",
+    "inspection_task.bulk_na",
     "inspection_task.cancelled",
     "inspection_task.corrected",
     "inspection_task.created",
@@ -79,6 +85,7 @@
     "project_member.assignment_denied",
     "project_member.removed",
     "project_member.roles_changed",
+    "project_zone.active_changed",
     "project_zone.created",
     "project_zone.deleted",
     "project_zone.updated",
@@ -124,6 +131,7 @@
     "user.management_right_changed",
     "user.password_set",
     "user.permission_migrated",
-    "user.username_changed"
+    "user.username_changed",
+    "inspection_task.checklist_applied"
   ]
 }

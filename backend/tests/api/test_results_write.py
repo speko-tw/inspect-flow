@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models import InspectionResult, TaskInspectionItem, TaskSnapshotPoint
+from tests.api.result_payloads import not_applicable_result
 from tests.api.test_inspection_planning_api import (
     _dispatched_field_task,
     _planning_world,
@@ -132,7 +133,15 @@ def test_one_point_has_no_defaults_and_records_actual_actor(
             "/comment",
             "required",
         ),
-        ({"outcome": "NA", "na_reason": "\t\n"}, "/na_reason", "required"),
+        (
+            {
+                "outcome": "NA",
+                "na_kind": "CANNOT_MEASURE",
+                "na_reason": "\t\n",
+            },
+            "/na_reason",
+            "required",
+        ),
         (
             {"outcome": "PASS", "na_reason": ""},
             "/na_reason",
@@ -140,14 +149,27 @@ def test_one_point_has_no_defaults_and_records_actual_actor(
         ),
         ({"outcome": "PASS", "comment": "x" * 1001}, "/comment", "too_long"),
         ({"outcome": "PASS", "comment": "x\x00y"}, "/comment", "invalid"),
-        ({"outcome": "NA", "na_reason": "x" * 501}, "/na_reason", "too_long"),
+        (
+            {
+                "outcome": "NA",
+                "na_kind": "CANNOT_MEASURE",
+                "na_reason": "x" * 501,
+            },
+            "/na_reason",
+            "too_long",
+        ),
         (
             {"outcome": "FAIL", "severity": "OTHER", "comment": "缺失"},
             "/severity",
             "invalid",
         ),
         (
-            {"outcome": "NA", "na_reason": "不適用", "severity": "MINOR"},
+            {
+                "outcome": "NA",
+                "na_kind": "CANNOT_MEASURE",
+                "na_reason": "不適用",
+                "severity": "MINOR",
+            },
             "/severity",
             "invalid",
         ),
@@ -184,7 +206,7 @@ def test_revision_conflict_returns_current_without_overwriting(
     created = _put(world, {"outcome": "PASS"})
     assert created.status_code == 201, created.text
     for version in (None, 0, 99):
-        body: dict = {"outcome": "NA", "na_reason": "不適用"}
+        body: dict = not_applicable_result("量測受阻")
         if version is not None:
             body["expected_revision"] = version
         response = _put(world, body)
@@ -216,8 +238,7 @@ def test_all_failure_severities_and_full_replacement(
     replaced = _put(
         world,
         {
-            "outcome": "NA",
-            "na_reason": "不適用",
+            **not_applicable_result("無法量測"),
             "expected_revision": 1,
         },
     )
@@ -286,6 +307,14 @@ def test_measurement_matrix_precision_limits_and_ownership(
             {"outcome": "FAIL", "severity": "MINOR", "comment": "說明"},
             "/measurements",
             "required",
+        ),
+        (
+            {
+                **not_applicable_result("量不到"),
+                "measurements": entries,
+            },
+            "/measurements",
+            "invalid",
         ),
     ]
     for outcome in ("PASS", "FAIL"):
@@ -400,20 +429,17 @@ def test_measurement_matrix_precision_limits_and_ownership(
     partial = _put(
         world,
         {
-            "outcome": "NA",
-            "na_reason": "量不到",
+            **not_applicable_result("量不到"),
             "expected_revision": 3,
-            "measurements": [dict(entries[0], value="\t\n"), entries[1]],
         },
     )
     assert partial.status_code == 200, partial.text
-    assert [row["value"] for row in partial.json()["measurements"]] == ["說明"]
+    assert partial.json()["measurements"] == []
     assert (
         _put(
             world,
             {
-                "outcome": "NA",
-                "na_reason": "量不到",
+                **not_applicable_result("量不到"),
                 "expected_revision": 4,
             },
         ).status_code
@@ -842,7 +868,7 @@ def test_optional_text_normalizes_before_storage_and_limits(
     if outcome == "FAIL":
         body.update(severity="MINOR", comment="缺失")
     if outcome == "NA":
-        body["na_reason"] = "不適用"
+        body.update(not_applicable_result("無法量測"))
     body[name] = value
     response = _put(world, body)
     assert response.status_code == 201, response.text
