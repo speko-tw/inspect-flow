@@ -221,3 +221,11 @@
 .checklists-suggestions {
   margin-block: 8px;
 }
+
+.checklists-select-all {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-block: 8px;
+}

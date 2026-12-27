@@ -221,6 +221,16 @@ function ChecklistLibraryContent({
       'zh-TW',
     ),
   )
+  // 「全選」只選還能加入的：略過本案已有同名的，以及完整內容載入失敗的。
+  const selectable = grouped.filter(
+    (row) =>
+      !existing.has(nameKey(row.name)) &&
+      row.inspection_points !== null &&
+      row.inspection_points !== undefined,
+  )
+  const alreadyAdded = grouped.filter((row) =>
+    existing.has(nameKey(row.name)),
+  ).length
   const columns: DataColumn<TemplateOption>[] = [
     ...(canApply
       ? [
@@ -433,6 +443,25 @@ function ChecklistLibraryContent({
                 </li>
               ))}
             </ul>
+          )}
+          {canApply && (
+            <div className="checklists-select-all">
+              <Button
+                disabled={applying || selectable.length === 0}
+                onClick={() =>
+                  setSelected((current) => [
+                    ...new Set([...current, ...selectable.map((r) => r.id)]),
+                  ])
+                }
+              >
+                全選目前篩選結果（{selectable.length} 份）
+              </Button>
+              {alreadyAdded > 0 && (
+                <span className="text-note">
+                  已加入的 {alreadyAdded} 份不會選取。
+                </span>
+              )}
+            </div>
           )}
           {selected.length > 0 && (
             <div className="checklists-selection">

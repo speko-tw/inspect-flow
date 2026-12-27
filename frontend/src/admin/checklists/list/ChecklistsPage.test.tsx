@@ -255,6 +255,49 @@ describe('SHT-AC93.11 範本挑選的可用範圍', () => {
     expect(screen.getAllByText('已加入')).toHaveLength(2)
   })
 
+  it('全選目前篩選結果：略過已加入與載入失敗的，顯示選了幾份並可一次加入', async () => {
+    const user = userEvent.setup()
+    const world = mock.controls.world()
+    const total = world.templates.length
+    expect(total).toBeGreaterThanOrEqual(3)
+    world.checklists[0].title = world.templates[0].name
+    world.templates[1].inspection_points = null
+    show({ library: true })
+    await screen.findByRole('table', { name: '檢查表範本' })
+    const selectable = total - 2
+    const all = screen.getByRole('button', {
+      name: `全選目前篩選結果（${selectable} 份）`,
+    })
+    expect(screen.getByText(/已加入的 1 份不會選取/)).toBeInTheDocument()
+    await user.click(all)
+    expect(screen.getByText(`已選 ${selectable} 份。`)).toBeInTheDocument()
+    expect(
+      screen.getByRole('checkbox', { name: world.templates[0].name }),
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole('checkbox', { name: world.templates[2].name }),
+    ).toBeChecked()
+    // 再按一次不會重複計算。
+    await user.click(all)
+    expect(screen.getByText(`已選 ${selectable} 份。`)).toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: `加入 ${selectable} 份檢查表` }),
+    )
+    await screen.findByText(new RegExp(`成功加入 ${selectable} 份，失敗 0 份`))
+  })
+
+  it('全選只選目前篩選出來的範本', async () => {
+    const user = userEvent.setup()
+    show({ library: true })
+    await screen.findByRole('table', { name: '檢查表範本' })
+    await user.click(screen.getByRole('button', { name: '測試' }))
+    const shown = screen
+      .getAllByRole('checkbox')
+      .filter((box) => !(box as HTMLInputElement).disabled).length
+    await user.click(screen.getByRole('button', { name: /^全選目前篩選結果/ }))
+    expect(screen.getByText(`已選 ${shown} 份。`)).toBeInTheDocument()
+  })
+
   it('預覽完整內容，逐份加入並保留失敗選取', async () => {
     const user = userEvent.setup()
     show({ library: true })
