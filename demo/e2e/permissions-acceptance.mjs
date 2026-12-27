@@ -256,10 +256,14 @@ try {
   await page.getByRole('heading', { name: '我的查驗單' }).waitFor()
   await page.getByText('大樓機房排水檢查').waitFor()
   await page.goto(`${base}/templates`)
-  await page.getByRole('heading', { name: '查核項目', level: 1 }).waitFor()
+  await page.getByRole('heading', { name: '檢查表範本', level: 1 }).waitFor()
   await page.getByText('唯讀查看', { exact: true }).waitFor()
+  // 沒有「檢查表範本」的導覽項；頁內分頁列本身也叫「檢查表範本」，所以只看導覽列。
   assert.equal(
-    await page.getByRole('link', { name: '檢查表範本', exact: true }).count(),
+    await page
+      .getByRole('navigation', { name: /^(全站導覽|管理功能|我的功能)$/ })
+      .getByRole('link', { name: '檢查表範本', exact: true })
+      .count(),
     0,
   )
   assert.equal(
@@ -281,8 +285,11 @@ try {
   assert.equal((await api('/users')).status, 403)
 
   await signIn('demo-template-manager', 'DemoTemplate2026', '/templates')
-  await page.getByRole('heading', { name: '查核項目', level: 1 }).waitFor()
-  await page.getByRole('link', { name: '檢查表範本', exact: true }).waitFor()
+  await page.getByRole('heading', { name: '檢查表範本', level: 1 }).waitFor()
+  await page
+    .getByRole('navigation', { name: /^(全站導覽|管理功能|我的功能)$/ })
+    .getByRole('link', { name: '檢查表範本', exact: true })
+    .waitFor()
   // ADM-R50：範本管理權限不包含專案入口；由無權限頁提供返回落點。
   await assertDenied('/projects')
   await page
