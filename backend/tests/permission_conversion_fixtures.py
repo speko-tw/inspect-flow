@@ -1,4 +1,4 @@
-"""獨立的舊制目標集合（a64b82e1f309），避免用待測常數建立期待值。"""
+"""歷史轉換與 SHT-R44 的獨立期待值，避免從待測權限目錄推導。"""
 
 LEGACY_ROLE_CODES = {
     "專案工程師": frozenset(
@@ -54,3 +54,20 @@ LEGACY_ROLE_CODES = {
 }
 SEED_EMAIL = "preview-private-email@example.test"
 SEED_PASSWORD_HASH = "test-only-private-password-hash"
+
+# 舊制集合必須維持原貌，才能辨認升級前的角色；改名只反映在現行期待值。
+SHEET_ACTION_MINIMUM_ROLES = {
+    "inspection_task.delete": "engineer",
+    "inspection_task.delete_started": "manager",
+    "inspection_task.void_completed": "manager",
+}
+RETIRED_SHEET_PERMISSION_CODES = frozenset(
+    {
+        "inspection_task.delete_draft",
+        "inspection_plan.read",
+        "inspection_plan.create",
+        "inspection_plan.manage",
+        "inspection_plan.archive",
+        "inspection_plan.unarchive",
+    }
+)

@@ -126,9 +126,36 @@ def test_cross_task_resources_and_draft_are_hidden(read_world):
     task = db.get(InspectionTask, UUID(w["task"]))
     task.status = "DRAFT"
     db.commit()
-    # FEV-R09：DRAFT 只對現場層隱藏；查核人員以上同時持有 evidence.read，
-    # 內業層照片仍可讀。
-    for path in (field + "/photos", field + "/evidence"):
-        assert w["field"].get(path).status_code == 404
-    assert w["field"].get(detail + "/image").status_code == 200
-    assert w["reader"].get(base).status_code == 200
+    # SHT-R58：草稿全部端點對查核／查閱人員與不存在一致。
+    for client in (w["field"], w["field_reader"], w["reader"]):
+        for path in (
+            field + "/photos",
+            field + "/evidence",
+            base,
+            detail,
+            detail + "/image",
+            detail + "/image?variant=office",
+        ):
+            hidden = client.get(path)
+            missing = client.get(path.replace(w["task"], str(uuid4())))
+            assert hidden.status_code == missing.status_code == 404
+            assert hidden.content == missing.content
+            assert (
+                hidden.headers["content-type"]
+                == (missing.headers["content-type"])
+            )
+    set_member_role(
+        db,
+        project_id=w["project"].id,
+        user_id=w["field_reader_user"].id,
+        role="engineer",
+    )
+    for client in (w["field_reader"], w["admin"]):
+        for path in (base, detail, detail + "/image"):
+            visible = client.get(path)
+            assert visible.status_code == 200, visible.text
+    task.status = "PENDING"
+    db.commit()
+    for path in (base, detail, detail + "/image"):
+        visible = w["reader"].get(path)
+        assert visible.status_code == 200, visible.text

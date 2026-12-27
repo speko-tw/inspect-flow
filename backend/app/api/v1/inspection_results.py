@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api import limits
 from app.api.errors import ErrorCode
+from app.api.v1.inspection_planning_common import _resource_permission
 from app.auth.access import require_login_access
 from app.auth.dependencies import get_db
 from app.models import User
@@ -53,7 +54,17 @@ class ResultBody(BaseModel):
     expected_revision: StrictInt | None = None
 
 
-@router.put("/inspection-tasks/{task_id}/results/{point_id}")
+@router.put(
+    "/inspection-tasks/{task_id}/results/{point_id}",
+    dependencies=[
+        Depends(
+            _resource_permission(
+                "task", "inspection_task.inspect", hide_nonmember=False
+            ),
+            scope="function",
+        )
+    ],
+)
 def put_result(
     task_id: UUID,
     point_id: UUID,

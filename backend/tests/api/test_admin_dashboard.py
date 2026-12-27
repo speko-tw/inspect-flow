@@ -539,7 +539,18 @@ def test_dashboard_tasks_allow_admin_and_deny_unentitled_members(
     assert world["admin"].get(base).status_code == 200
     assert world["plain"].get(base).status_code == 403
     task_id = "00000000-0000-0000-0000-000000000001"
-    assert world["plain"].get(f"{base}/{task_id}").status_code == 403
+    # T7FIX：不存在與不可見草稿同回404；可見的既有任務仍維持403。
+    assert world["plain"].get(f"{base}/{task_id}").status_code == 404
+    visible = db_session.scalar(
+        select(InspectionTask.id)
+        .where(
+            InspectionTask.project_id == world["project"].id,
+            InspectionTask.status != "DRAFT",
+        )
+        .limit(1)
+    )
+    assert visible is not None
+    assert world["plain"].get(f"{base}/{visible}").status_code == 403
 
     external = create_root_user_with_company(db_session, "DASHBOARD-EXT")
     external.is_external_collaborator = True
@@ -549,7 +560,8 @@ def test_dashboard_tasks_allow_admin_and_deny_unentitled_members(
     external_client = make_client()
     external_client.cookies.set(SESSION_COOKIE_NAME, external_token)
     assert external_client.get(base).status_code == 403
-    assert external_client.get(f"{base}/{task_id}").status_code == 403
+    assert external_client.get(f"{base}/{task_id}").status_code == 404
+    assert external_client.get(f"{base}/{visible}").status_code == 403
 
 
 def test_dashboard_task_hides_cross_project_and_missing_ids(
