@@ -654,9 +654,32 @@ def test_checklist_responses_carry_only_contract_fields(world):
     }
     assert not extras & set(listed.json()["items"][0])
     target = f"{base}/{page.items[0].id}"
-    for action in (":deactivate", ":activate"):
-        changed = world["admin"].post(
-            target + action, headers={"Idempotency-Key": str(uuid4())}
-        )
-        assert changed.status_code == 200, changed.text
-        wire.ChecklistOut.model_validate(changed.json())
+    preview = world["admin"].post(
+        target + ":preview-change", json={"instruction": "DEMO"}
+    )
+    assert preview.status_code == 200, preview.text
+    wire.ChecklistPreview.model_validate(preview.json())
+
+
+def test_list_and_stats_stay_fast_at_two_thousand_sheets(world):
+    """每頁清單與統計在 2,000 張單時各不超過 300 毫秒（取三次最佳）。"""
+    import time
+
+    # 一次最多開 50 張，分 40 批。
+    for round_ in range(40):
+        _open(world, 50, name=f"P{round_}", system={"name": f"S{round_ % 4}"})
+    path = _base(world)
+
+    def best(url, **params):
+        times = []
+        for _ in range(3):
+            start = time.perf_counter()
+            response = world["admin"].get(url, params=params)
+            times.append(time.perf_counter() - start)
+            assert response.status_code == 200, response.text
+        return min(times)
+
+    assert best(path + "/inspection-tasks", limit=100) < 0.3
+    assert best(path + "/inspection-tasks", limit=100, view="PENDING") < 0.3
+    assert best(path + "/inspection-task-stats") < 0.3
+    assert best(path + "/workflow-summary") < 0.3
