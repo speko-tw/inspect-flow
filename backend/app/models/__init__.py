@@ -118,6 +118,7 @@ __all__ = [
     "MailGenerationFence",
     "MailNotificationSettings",
     "Report",
+    "ReportEvent",
     "ReportCompanyRoleMapping",
     "ReportGenerationAttempt",
     "ReportPhotoReference",
