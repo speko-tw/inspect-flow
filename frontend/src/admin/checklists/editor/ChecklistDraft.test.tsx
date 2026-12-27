@@ -183,3 +183,44 @@ it('儲存成功後草稿清掉；修改既有檢查表不會問草稿', async (
   await screen.findByText('已回檢查表')
   expect(localStorage.getItem(projectItemDraftKey(projectId, USER))).toBeNull()
 })
+
+it('另一個分頁存了較新的草稿：這一頁提示並讓使用者選，選之前兩份都在', async () => {
+  const first = mount()
+  const { projectId } = first
+  fireEvent.change(
+    await screen.findByLabelText('檢查表名稱', { exact: false }),
+    {
+      target: { value: '這一頁輸入的' },
+    },
+  )
+  await waitFor(
+    () =>
+      expect(
+        readProjectItemDraft<{ title: string }>(projectId, USER)?.value.title,
+      ).toBe('這一頁輸入的'),
+    { timeout: 3000 },
+  )
+  // 另一個分頁（較新）存了別的草稿。
+  const other = storedDraft('另一個分頁的')
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  writeProjectItemDraft(projectId, USER, other)
+  window.dispatchEvent(
+    new StorageEvent('storage', {
+      key: projectItemDraftKey(projectId, USER),
+      newValue: localStorage.getItem(projectItemDraftKey(projectId, USER)),
+    }),
+  )
+  expect(await screen.findByText(/另一個分頁有較新的草稿/)).toBeVisible()
+  // 這一頁繼續輸入也不覆蓋。
+  fireEvent.change(screen.getByLabelText('檢查表名稱', { exact: false }), {
+    target: { value: '這一頁又改了' },
+  })
+  await new Promise((resolve) => setTimeout(resolve, 700))
+  // sleep-sync: 驗證「沒有寫入」，睡過寫入延遲後儲存空間仍是另一個分頁的。
+  expect(
+    readProjectItemDraft<{ title: string }>(projectId, USER)?.value.title,
+  ).toBe('另一個分頁的')
+  fireEvent.click(screen.getByRole('button', { name: '用另一個分頁的' }))
+  expect(await screen.findByDisplayValue('另一個分頁的')).toBeVisible()
+  expect(screen.queryByText(/另一個分頁有較新的草稿/)).toBeNull()
+})

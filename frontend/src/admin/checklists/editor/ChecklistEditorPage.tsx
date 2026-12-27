@@ -340,14 +340,25 @@ function ChecklistEditorForm() {
     changeRows(next)
   }
 
+  function applyDraft(draft: ChecklistDraft) {
+    setTitle(draft.title)
+    setType(draft.inspectionType)
+    setSystem(draft.system)
+    setInstruction(draft.instruction)
+    setRows(reconcileRows(draft.rows))
+  }
   function continueDraft() {
     if (!restoreDraft) return
-    setTitle(restoreDraft.title)
-    setType(restoreDraft.inspectionType)
-    setSystem(restoreDraft.system)
-    setInstruction(restoreDraft.instruction)
-    setRows(reconcileRows(restoreDraft.rows))
+    applyDraft(restoreDraft)
     setRestoreDraft(null)
+  }
+  /** 兩個分頁都有草稿：選一份，另一份在選之前都還在。 */
+  function resolveDraftConflict(choice: 'theirs' | 'mine') {
+    const theirs = persistence.resolve(
+      choice,
+      choice === 'mine' ? draftValue : undefined,
+    )
+    if (theirs && isChecklistDraft(theirs)) applyDraft(theirs)
   }
   function discardDraft() {
     persistence.discard()
@@ -635,6 +646,23 @@ function ChecklistEditorForm() {
           onContinue={continueDraft}
           onDiscard={discardDraft}
         />
+      )}
+      {!checklistId && persistence.conflict && (
+        <Notice variant="warning" autoReveal={false}>
+          另一個分頁有較新的草稿（
+          {new Date(persistence.conflict.savedAt).toLocaleTimeString('zh-TW', {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+          })}
+          ）。這一頁先不自動暫存，兩份都還在；請選要用哪一份。{' '}
+          <Button onClick={() => resolveDraftConflict('theirs')}>
+            用另一個分頁的
+          </Button>{' '}
+          <Button onClick={() => resolveDraftConflict('mine')}>
+            用這一頁的
+          </Button>
+        </Notice>
       )}
       {!checklistId &&
         (persistence.notice || (persistence.savedAt && dirty)) && (

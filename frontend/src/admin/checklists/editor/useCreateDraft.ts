@@ -5,6 +5,7 @@ import {
   projectItemDraftKey,
   purgeExpiredProjectItemDrafts,
   purgeOtherUsersProjectItemDrafts,
+  readProjectItemDraft,
   removeProjectItemDraft,
   writeProjectItemDraft,
 } from '../../../shared/projectItemDraftStorage'
@@ -21,6 +22,9 @@ const WRITE_FAILED = '本機暫存失敗，請保持頁面開啟。'
  *   暫存會把剛清掉的草稿寫回；登入逾時（401）不清也不停寫。
  * - 內容清空（不再 dirty）就移除先前寫出的草稿。
  * - 進頁時順手清掉所有已逾期、損壞或屬於其他使用者的草稿鍵。
+ * - 同帳號同專案開兩個分頁：另一個分頁存了比我知道的更新的草稿時，這一頁
+ *   不覆蓋它，停止自動存並回報 `conflict`；由使用者選用哪一份，選之前兩份
+ *   都在（一份在儲存空間、一份在這一頁的畫面上），不會遺失。
  */
 export function useCreateDraft<T>({
   projectId,
@@ -40,6 +44,14 @@ export function useCreateDraft<T>({
 }) {
   const [savedAt, setSavedAt] = useState<number | null>(initialSavedAt)
   const [saveError, setSaveError] = useState('')
+  // 另一個分頁存了較新的草稿；有值時這一頁不再寫入。
+  const [conflict, setConflict] = useState<{
+    savedAt: number
+    value: T
+  } | null>(null)
+  // 我所知道的儲存空間裡最新一份草稿的時間：開頁時讀到的，或我自己最後寫的。
+  const known = useRef<number>(initialSavedAt ?? 0)
+  const inConflict = useRef(false)
   const [suspendedReason, setSuspendedReason] = useState('')
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pending = useRef<T | null>(null)
@@ -53,11 +65,27 @@ export function useCreateDraft<T>({
     timer.current = null
   }, [])
 
+  /** 儲存空間裡有比我知道的更新的草稿：不是我寫的，不能蓋掉。 */
+  const detectNewer = useCallback(
+    (stored: { savedAt: number; value: unknown } | null): boolean => {
+      if (!stored || stored.savedAt <= known.current) return false
+      inConflict.current = true
+      setConflict({ savedAt: stored.savedAt, value: stored.value as T })
+      return true
+    },
+    [],
+  )
+
   const persist = useCallback(
     (value: T, quiet: boolean) => {
-      if (suspended.current) return
-      const ok = writeProjectItemDraft(projectId, userId, value)
-      if (ok) wrote.current = true
+      if (suspended.current || inConflict.current) return
+      if (detectNewer(readProjectItemDraft<T>(projectId, userId))) return
+      const at = Date.now()
+      const ok = writeProjectItemDraft(projectId, userId, value, at)
+      if (ok) {
+        wrote.current = true
+        known.current = at
+      }
       if (quiet) return
       if (ok) {
         setSavedAt(Date.now())
@@ -67,7 +95,7 @@ export function useCreateDraft<T>({
         setSaveError(WRITE_FAILED)
       }
     },
-    [projectId, userId],
+    [projectId, userId, detectNewer],
   )
 
   const suspend = useCallback(
@@ -103,11 +131,13 @@ export function useCreateDraft<T>({
     if (!enabled || dirty) return
     pending.current = null
     stopTimer()
-    if (wrote.current && !suspended.current) {
+    if (wrote.current && !suspended.current && !inConflict.current) {
+      // 儲存空間裡若是別的分頁較新的草稿，不能順手刪掉。
+      if (detectNewer(readProjectItemDraft<T>(projectId, userId))) return
       removeProjectItemDraft(projectId, userId)
       wrote.current = false
     }
-  }, [enabled, dirty, projectId, userId, stopTimer])
+  }, [enabled, dirty, projectId, userId, stopTimer, detectNewer])
 
   useEffect(() => {
     const flush = () => {
@@ -132,6 +162,13 @@ export function useCreateDraft<T>({
         (event.key === key && event.newValue === null)
       ) {
         suspend('這份草稿已在其他分頁或登出時清除，本頁不再暫存。')
+        return
+      }
+      if (event.key === key && event.newValue !== null) {
+        // 另一個分頁剛存了草稿：比我知道的新，就停止自動存，等使用者選。
+        pending.current = null
+        stopTimer()
+        detectNewer(readProjectItemDraft<T>(projectId, userId))
       }
     }
     const unsubscribe = onProjectItemDraftsCleared(() =>
@@ -142,7 +179,7 @@ export function useCreateDraft<T>({
       unsubscribe()
       window.removeEventListener('storage', onStorage)
     }
-  }, [projectId, userId, suspend])
+  }, [projectId, userId, suspend, detectNewer, stopTimer])
 
   /** 使用者選擇捨棄舊草稿，或建立成功後清除。 */
   const discard = useCallback(() => {
@@ -153,7 +190,40 @@ export function useCreateDraft<T>({
     setSavedAt(null)
   }, [projectId, userId, stopTimer])
 
+  /**
+   * 解決分頁衝突。`theirs`：採用另一個分頁的草稿（回傳它的內容，由呼叫端放
+   * 回表單）；`mine`：保留這一頁的內容並寫回儲存空間（蓋掉另一份，是使用者
+   * 的選擇）。
+   */
+  const resolve = useCallback(
+    (choice: 'theirs' | 'mine', mine?: T): T | null => {
+      const other = conflict
+      if (!other) return null
+      inConflict.current = false
+      setConflict(null)
+      if (choice === 'theirs') {
+        known.current = other.savedAt
+        setSavedAt(other.savedAt)
+        return other.value
+      }
+      const at = Date.now()
+      if (
+        mine !== undefined &&
+        writeProjectItemDraft(projectId, userId, mine, at)
+      ) {
+        known.current = at
+        wrote.current = true
+        setSavedAt(at)
+      }
+      return null
+    },
+    [conflict, projectId, userId],
+  )
+
   return {
+    /** 另一個分頁存了較新的草稿時的那一份；沒有衝突為 null。 */
+    conflict,
+    resolve,
     savedAt,
     /** 暫存失敗或已停止暫存的說明；空字串表示正常。 */
     notice: suspendedReason || saveError,
