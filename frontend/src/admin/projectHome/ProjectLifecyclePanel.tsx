@@ -62,6 +62,13 @@ function consequence(
         '專案經理可以重新開啟。'
 }
 
+/** 區塊標題下的一句話：目前狀態與可以做的事。 */
+const STATE_NOTE: Record<ProjectLifecycleState, string> = {
+  ACTIVE: '工程做完後可以結案。結案前會先列出還沒做完的事。',
+  CLOSED: '已結案：查驗資料只能查看，報告仍可產生與更正。需要時可以恢復。',
+  ARCHIVED: '已封存：所有資料只能查看。需要時可以恢復。',
+}
+
 /** 成功後的結果說明，依轉換前後的狀態寫成白話。 */
 function resultMessage(
   from: ProjectLifecycleState,
@@ -258,6 +265,8 @@ export default function ProjectLifecyclePanel({
       <h3 id="project-state-heading" tabIndex={-1}>
         專案狀態
       </h3>
+      {/* 先說現在是什麼狀態、能做什麼，再放按鈕（與示範頁同）。 */}
+      <p className="text-note">{STATE_NOTE[state]}</p>
       {!target && (
         <div className="card-actions">
           {state === 'ACTIVE' && (
