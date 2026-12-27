@@ -239,7 +239,8 @@ def test_interval_survives_apply_and_save_as_template(db_session, make_client):
     assert applied.status_code == 201, applied.text
     # 範本管理權不讀專案內容（DOM-R60）：由專案工程師讀。
     listed = world["editor"].get(
-        f"/api/v1/projects/{world['project'].id}/inspection-items"
+        f"/api/v1/projects/{world['project'].id}/inspection-items",
+        params={"include": "points"},
     )
     standard = listed.json()["items"][0]["inspection_points"][0][
         "numeric_standard"
@@ -339,7 +340,8 @@ def test_measurement_field_order_survives_apply_and_save_as_template(
     )
     assert applied.status_code == 201, applied.text
     project_list = world["editor"].get(
-        f"/api/v1/projects/{world['project'].id}/inspection-items"
+        f"/api/v1/projects/{world['project'].id}/inspection-items",
+        params={"include": "points"},
     )
     project_point = project_list.json()["items"][0]["inspection_points"][0]
     assert [
@@ -753,7 +755,8 @@ def test_historic_project_item_without_source_path_is_returned_as_unknown(
     db_session.add(item)
     db_session.commit()
     response = world["editor"].get(
-        f"/api/v1/projects/{world['project'].id}/inspection-items"
+        f"/api/v1/projects/{world['project'].id}/inspection-items",
+        params={"include": "points"},
     )
     assert response.status_code == 200, response.text
     stored = response.json()["items"][0]
@@ -1191,7 +1194,7 @@ def test_project_item_list_authorization_and_cursor_pagination(
     applied = world["editor"].post(apply_url, json={"system_id": system_id})
     assert applied.status_code == 201, applied.text
     url = f"/api/v1/projects/{world['project'].id}/inspection-items"
-    first = world["editor"].get(url, params={"limit": 1})
+    first = world["editor"].get(url, params={"limit": 1, "include": "points"})
     assert first.status_code == 200, first.text
     first_page = first.json()
     assert len(first_page["items"]) == 1
@@ -1202,7 +1205,12 @@ def test_project_item_list_authorization_and_cursor_pagination(
     assert first_page["next_cursor"]
 
     second = world["editor"].get(
-        url, params={"limit": 1, "cursor": first_page["next_cursor"]}
+        url,
+        params={
+            "limit": 1,
+            "cursor": first_page["next_cursor"],
+            "include": "points",
+        },
     )
     assert second.status_code == 200, second.text
     assert len(second.json()["items"]) == 1

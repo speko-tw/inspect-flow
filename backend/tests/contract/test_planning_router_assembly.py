@@ -24,13 +24,10 @@ COMMON = "inspection_planning_common"
 EXPECTED_ROUTES = [
     ("GET", "/projects/{project_id}/zones"),
     ("POST", "/projects/{project_id}/zones"),
+    ("POST", "/projects/{project_id}/zones:batch-create"),
     ("PATCH", "/projects/{project_id}/zones/{zone_id}"),
     ("DELETE", "/projects/{project_id}/zones/{zone_id}"),
     ("GET", "/projects/{project_id}/inspection-tasks"),
-    (
-        "GET",
-        "/projects/{project_id}/inspection-items/{project_inspection_item_id}/tasks",
-    ),
     ("GET", "/projects/{project_id}/inspection-task-assignees"),
     ("POST", "/inspection-tasks/{task_id}:dispatch"),
     ("GET", "/field/inspection-tasks"),
@@ -60,6 +57,11 @@ EXPECTED_ROUTES = [
     (
         "POST",
         "/projects/{project_id}/inspection-items/{project_inspection_item_id}:activate",
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/inspection-items/"
+        "{project_inspection_item_id}:preview-change",
     ),
 ]
 

@@ -74,7 +74,7 @@ class ResultDraft(AuditMixin, TimestampedBase):
             name="na_kind_valid",
         ),
         CheckConstraint(
-            "na_kind IS NOT NULL OR na_reason IS NULL",
+            "na_reason IS NULL OR (outcome IS NOT NULL AND outcome = 'NA')",
             name="na_reason_valid",
         ),
         CheckConstraint(

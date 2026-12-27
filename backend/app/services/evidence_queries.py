@@ -87,7 +87,11 @@ def calculate_photo_coverage(db: Session, task_id: UUID) -> dict:
             .join(
                 EvidencePointLink, EvidencePointLink.evidence_id == Evidence.id
             )
-            .where(*active, Evidence.is_overview.is_(False))
+            .where(
+                *active,
+                Evidence.is_overview.is_(False),
+                EvidencePointLink.voided_at.is_(None),
+            )
             .group_by(
                 Evidence.task_inspection_item_id,
                 EvidencePointLink.source_point_id,
@@ -132,6 +136,123 @@ def calculate_photo_coverage(db: Session, task_id: UUID) -> dict:
             }
         )
     return {"items": items, "all_points_satisfied": all_satisfied}
+
+
+def calculate_photo_coverage_batch(db: Session, task_ids: list[UUID]) -> dict:
+    """FEV-R04：以固定查詢數計算多張 Task 的有效照片覆蓋。"""
+    if not task_ids:
+        return {}
+    rows = db.execute(
+        select(TaskInspectionItem, TaskRequirementSnapshot)
+        .join(
+            TaskRequirementSnapshot,
+            TaskRequirementSnapshot.task_inspection_item_id
+            == TaskInspectionItem.id,
+        )
+        .where(
+            TaskInspectionItem.task_id.in_(task_ids),
+            TaskRequirementSnapshot.is_current.is_(True),
+        )
+        .order_by(TaskInspectionItem.created_at, TaskInspectionItem.id)
+    ).all()
+    snapshot_ids = [snapshot.id for _, snapshot in rows]
+    points = db.execute(
+        select(
+            TaskSnapshotPoint,
+            TaskSnapshotEvidenceRequirement.min_count,
+        )
+        .outerjoin(
+            TaskSnapshotEvidenceRequirement,
+            and_(
+                TaskSnapshotEvidenceRequirement.point_id
+                == TaskSnapshotPoint.id,
+                TaskSnapshotEvidenceRequirement.evidence_type == "photo",
+            ),
+        )
+        .where(TaskSnapshotPoint.snapshot_id.in_(snapshot_ids))
+        .order_by(TaskSnapshotPoint.sequence, TaskSnapshotPoint.id)
+    ).all()
+    active = (
+        Evidence.task_id.in_(task_ids),
+        Evidence.deleted_at.is_(None),
+        Evidence.voided_at.is_(None),
+    )
+    counts = {
+        (task_id, item_id, point_id): count
+        for task_id, item_id, point_id, count in db.execute(
+            select(
+                Evidence.task_id,
+                Evidence.task_inspection_item_id,
+                EvidencePointLink.source_point_id,
+                func.count(),
+            )
+            .join(
+                EvidencePointLink,
+                EvidencePointLink.evidence_id == Evidence.id,
+            )
+            .where(
+                *active,
+                Evidence.is_overview.is_(False),
+                EvidencePointLink.voided_at.is_(None),
+            )
+            .group_by(
+                Evidence.task_id,
+                Evidence.task_inspection_item_id,
+                EvidencePointLink.source_point_id,
+            )
+        )
+    }
+    overviews = {
+        (task_id, item_id): count
+        for task_id, item_id, count in db.execute(
+            select(
+                Evidence.task_id,
+                Evidence.task_inspection_item_id,
+                func.count(),
+            )
+            .where(*active, Evidence.is_overview.is_(True))
+            .group_by(Evidence.task_id, Evidence.task_inspection_item_id)
+        ).all()
+    }
+    item_task = {item.id: item.task_id for item, _ in rows}
+    by_snapshot = defaultdict(list)
+    for point, minimum in points:
+        by_snapshot[point.snapshot_id].append((point, minimum or 1))
+    rendered: dict[UUID, list[dict]] = {task_id: [] for task_id in task_ids}
+    satisfied_by_task = {task_id: True for task_id in task_ids}
+    for item, snapshot in rows:
+        task_id = item_task[item.id]
+        rendered_points = []
+        for point, minimum in by_snapshot[snapshot.id]:
+            count = counts.get((task_id, item.id, point.source_point_id), 0)
+            satisfied = count >= minimum
+            satisfied_by_task[task_id] &= satisfied
+            rendered_points.append(
+                {
+                    "id": str(point.source_point_id),
+                    "sequence": point.sequence,
+                    "title": point.title,
+                    "min_count": minimum,
+                    "photo_count": count,
+                    "missing_count": max(0, minimum - count),
+                    "satisfied": satisfied,
+                }
+            )
+        rendered[task_id].append(
+            {
+                "item_id": str(item.id),
+                "title": snapshot.title,
+                "overview_count": overviews.get((task_id, item.id), 0),
+                "points": rendered_points,
+            }
+        )
+    return {
+        task_id: {
+            "items": rendered[task_id],
+            "all_points_satisfied": satisfied_by_task[task_id],
+        }
+        for task_id in task_ids
+    }
 
 
 def _encode_cursor(scope: dict, keys: list) -> str:
@@ -219,7 +340,10 @@ def serialize_photos(
         select(
             EvidencePointLink.evidence_id, EvidencePointLink.source_point_id
         )
-        .where(EvidencePointLink.evidence_id.in_(identifiers))
+        .where(
+            EvidencePointLink.evidence_id.in_(identifiers),
+            EvidencePointLink.voided_at.is_(None),
+        )
         .order_by(EvidencePointLink.source_point_id)
     ):
         links[photo_id].append(str(point_id))
@@ -251,6 +375,7 @@ def serialize_photos(
                 ),
             )
             .where(Evidence.id.in_(identifiers))
+            .where(EvidencePointLink.voided_at.is_(None))
             .order_by(Evidence.id, TaskSnapshotPoint.sequence)
         )
         for photo_id, sequence in rows:

@@ -7,6 +7,7 @@ export const emptyDraft: Draft = {
   severity: '',
   comment: '',
   naReason: '',
+  naKind: '',
   measurements: {},
 }
 
@@ -18,6 +19,7 @@ export function draftFrom(result: FieldInspectionResult | null): Draft {
     severity: result.severity ?? '',
     comment: result.comment ?? '',
     naReason: result.na_reason ?? '',
+    naKind: result.na_kind ?? 'CANNOT_MEASURE',
     measurements: Object.fromEntries(
       result.measurements.map((row) => [row.field_id, row.value]),
     ),

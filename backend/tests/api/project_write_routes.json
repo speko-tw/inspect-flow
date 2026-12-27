@@ -1,5 +1,25 @@
 [
   {
+    "method": "DELETE",
+    "path": "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-batches",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/zones:batch-create",
+    "policy": "inspection"
+  },
+  {
     "method": "PUT",
     "path": "/api/v1/admin/mail/notification-settings",
     "policy": "global"
@@ -180,6 +200,16 @@
     "policy": "inspection"
   },
   {
+    "method": "DELETE",
+    "path": "/api/v1/inspection-tasks/{task_id}/result-drafts/{point_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/inspection-tasks/{task_id}/result-drafts/{point_id}",
+    "policy": "inspection"
+  },
+  {
     "method": "PATCH",
     "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}",
     "policy": "inspection"
@@ -187,6 +217,16 @@
   {
     "method": "PUT",
     "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}/deficiencies",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}/results:bulk-na",
     "policy": "inspection"
   },
   {
@@ -568,5 +608,10 @@
     "method": "POST",
     "path": "/api/v1/users:batch-active-status",
     "policy": "global"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}:preview-change",
+    "policy": "inspection"
   }
 ]

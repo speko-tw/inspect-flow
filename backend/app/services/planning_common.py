@@ -30,27 +30,9 @@ class PlanningError(ValueError):
         super().__init__(message or code)
 
 
-# ALG-R24：下列分區、Task 與查核項目各屬單一專案；即使修改內容
+# ALG-R24：下列 Task 與查核項目各屬單一專案；即使修改內容
 # 沒有 project_id，也須保留所屬專案。
 for _event, _entity, _kind, _fields in (
-    (
-        "project_zone.created",
-        "project_zone",
-        AuditEventKind.CREATED,
-        ("project_id", "name"),
-    ),
-    (
-        "project_zone.updated",
-        "project_zone",
-        AuditEventKind.UPDATED,
-        ("name",),
-    ),
-    (
-        "project_zone.deleted",
-        "project_zone",
-        AuditEventKind.DELETED,
-        ("project_id", "name"),
-    ),
     (
         "inspection_task.deleted",
         "inspection_task",

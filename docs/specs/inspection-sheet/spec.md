@@ -66,7 +66,7 @@
 | SHT-R08 | 檢查表 `ProjectInspectionItem` 新增預設類型 `inspection_type`（可空）與預設系統（名稱、代碼，可空）；範本庫項目新增預設類型。預設值只在開單時帶入，開單時可改。 | 必須 | `KD-83` |
 | SHT-R09 | 檢查項目得有多個實測欄；欄位型別為 `text`、`number`、`datetime`；每欄得標示選填（`required=false`，預設必填）；`datetime` 欄得標示起訖角色 `time_role`（`START`／`END`），一張檢查表至多各一個，供測試單整張單檢核（R69）。標準維持結構化，不改純文字。 | 必須／得 | `KD-83`、[KD-54](../../intents/03-decisions-and-stack.md#kd-54) |
 | SHT-R10 | 結果**必須**同時保存填寫者 `filled_by` 與判定者 `judged_by`（身分快照）；目前兩者相同，介面不分開顯示。 | 必須 | `KD-85` |
-| SHT-R11 | `InspectionTask` 的識別字、`inspection_level`、`proxy_entry`、`actual_inspector*` 等既有欄位沿用；新增 `row_version` 作樂觀鎖，每次欄位或狀態變更加 1。 | 必須 | 沿用 |
+| SHT-R11 | `InspectionTask` 的識別字、`inspection_level`、`proxy_entry`、`actual_inspector*` 等既有欄位沿用；新增 `row_version` 作樂觀鎖，每次欄位或狀態變更加 1；草稿保存、丟棄與轉正式也推進單的版本高水位，防止草稿版本重用。 | 必須 | 沿用 |
 
 ### 升級（R12～R19）
 
@@ -115,7 +115,7 @@
 | SHT-R45 | 被「現行已核發」報告收錄的單不可作廢，回 409 `inspection_task.in_issued_report` 與報告編號；只被待核發、產出中或草稿報告收錄時，作廢**必須**在同交易把該單移出收錄並標示預覽過期；歷史版（已被取代）不擋。查詢、鎖定與移出只呼叫報告線（`report-delivery` B3）依 RPT-R42 提供的 `report_refs_for_tasks(db, task_ids, *, include_unissued)`、`lock_open_reports_for_task(db, task_id)`、`detach_task_from_open_reports(db, task_id, report_ids, actor)`，本規格不重複實作；作廢任務依賴該任務。 | 必須 | `KD-87` |
 | SHT-R46 | 完成後得更正基本資料（分項名稱、位置與位置補充、進場日、送貨單號、進貨數量與單位、實際檢查日）：工程師以上、原因必填、舊值保留；照片上的字不重畫；已核發報告不變。 | 必須 | 負責人定案 |
 | SHT-R47 | 完成後判定與嚴重度不得更正；要改就作廢後「照這張再開」（R31）。備註、不適用原因、實測值與照片說明的更正沿用現有端點。 | 不得／必須 | 負責人定案 |
-| SHT-R48 | 修改檢查表時，已完成的單一律不動（取代 `KD-55` 的重新查核）；未完成的單（`DRAFT`、`PENDING`、`IN_PROGRESS`）由使用者選擇是否一起更新。一起更新時，比較基準是**該單目前的快照**：只改文字（名稱、說明、排序）的檢查項目保留已填結果與照片；**標準值**（數值或文字標準）有變時可選「重新查核」或「不重新查核」（沿用既有確認流程）；**增減實測欄、改單位、型別、日期時間格式、必填、起訖角色或照片張數**一律重新查核該項，不可選保留（同時有標準值與結構變動的項目，標準值項保留、結構變動項仍強制重填，不因此回 422）。重新查核時，該項舊結果標為「舊結果（標準已變更）」，其照片與暫存草稿同樣標為歷史（保留紀錄與檔案、不刪檔，不計入覆蓋與進度）並要重填；被移除項目的結果、照片、草稿同樣留為歷史，不可默默消失。 | 必須 | 負責人定案 |
+| SHT-R48 | 修改檢查表時，已完成的單一律不動（取代 `KD-55` 的重新查核）；未完成的單（`DRAFT`、`PENDING`、`IN_PROGRESS`）由使用者選擇是否一起更新。一起更新時，比較基準是**該單目前的快照**：只改文字（名稱、說明、排序）的檢查項目保留已填結果與照片；**標準值**（數值或文字標準）有變時可選「重新查核」或「不重新查核」（沿用既有確認流程）；**增減實測欄、改單位、型別、日期時間格式、必填、起訖角色或照片張數**一律重新查核該項，不可選保留（同時有標準值與結構變動的項目，標準值項保留、結構變動項仍強制重填，不因此回 422）。重新查核時，該項舊結果標為「舊結果（標準已變更）」，其照片與暫存草稿同樣標為歷史（保留紀錄與檔案、不刪檔，不計入覆蓋與進度）並要重填；只有草稿、尚無正式結果的項目也必須納入重查選擇，影響預覽逐項與總計回傳 `draft_count`；被移除項目的結果、照片、草稿同樣留為歷史，不可默默消失。 | 必須 | 負責人定案 |
 | SHT-R49 | 位置、檢查表與檢查項目的名稱、標準改動不得改變已完成單的快照或結果。 | 不得 | R48 |
 | SHT-R50 | 取鎖順序固定（見[鎖序](#鎖序)），與報告線的「生命週期 → 報告 → 單」相容；SQLite 與 PostgreSQL 都必須能序列化「先鎖再判斷」的寫入，並各有併發測試（含作廢對報告產製、核發）；重試必須重跑守門與授權。 | 必須 | #555 系列、#770 |
 | SHT-R51 | 刪除與現場寫入競爭時，後取得鎖者在鎖內重判；結果衝突回 409，不得出現「刪掉了卻剛寫入」或「寫入後被刪」。 | 必須 | R41 |
@@ -140,12 +140,12 @@
 | SHT-R66 | 超標提醒只在選「符合」後於前端就地提醒，不擋、不代判、不寫入任何資料、報告不印；伺服器不比對實測值與標準。 | 必須／不得 | #1276 |
 | SHT-R67 | 每個檢查項目至少一張照片（不適用除外），一張照片得涵蓋多項；整體（總覽）照片選拍、不計覆蓋；覆蓋只算有效的照片與連結；完成檢查由伺服器判定。 | 必須 | KD-50、CMV-R08 |
 | SHT-R68 | 實際檢查日 `inspection_date`：完成時填，預設今天（臺灣日期），可改為過去，不可晚於今天；報告印這個日期；系統另留登錄時間 `completed_at`，兩者不互相覆蓋；完成後修改實際檢查日走[更正基本資料](#單張動作)（工程師以上、原因必填、舊值保留、不得晚於今天）。 | 必須 | #1268 |
-| SHT-R69 | 測試單只擋「結束早於開始」，以**整張單**比對：一張檢查表至多一個 `time_role=START` 與一個 `END` 的 `datetime` 欄（編輯器儲存時檢查，重複回 422 `project_inspection_item.time_role_duplicate`；兩欄可在不同檢查項目，因為開始與結束常是兩個項目）；寫入其中一欄時，若同一張單的另一欄已有值，結束不得早於開始（422 `inspection_result.end_before_start`，路徑指向正在寫入的欄）。完成預檢同樣檢查整張單，違規列為 `end_before_start` 問題。持壓時間、壓力降不自動計算或換算。 | 必須／不得 | 負責人定案 |
+| SHT-R69 | 測試單只擋「結束早於開始」，以**整張單**比對：一張檢查表至多一個 `time_role=START` 與一個 `END` 的 `datetime` 欄（編輯器儲存時檢查，重複回 422 `project_inspection_item.time_role_duplicate`；兩欄可在不同檢查項目，因為開始與結束常是兩個項目）；寫入其中一欄時，若同一張單的另一欄已有值，結束不得早於開始（422 `inspection_result.end_before_start`，路徑指向正在寫入的欄）。完成預檢同樣檢查整張單，違規列為 `end_before_start` 問題；完成後更正日期時間實測值亦適用同一檢查，422 指向正在更正的欄位。持壓時間、壓力降不自動計算或換算。 | 必須／不得 | 負責人定案 |
 | SHT-R70 | 代登維持現行（`proxy_entry`、可選實際檢查人，含外部姓名）。 | 必須 | CMV-R22 |
-| SHT-R71 | 完成前修改判定、嚴重度或實測值，**必須**在操作紀錄留前一版（`inspection_result.overwritten`）；首次填寫、內容相同的重送、符合項只改說明不記。 | 必須 | #1277 B |
+| SHT-R71 | 完成前修改判定、不適用種類／原因、不符合說明、嚴重度或實測值，**必須**在操作紀錄留前一版（`inspection_result.overwritten`）；首次填寫、內容相同的重送、符合項只改說明不記。 | 必須 | #1277 B |
 | SHT-R72 | 照片尚未傳完時，畫面不得顯示「已暫存」，要顯示尚有幾張未上傳；照片上傳佇列屬現場層級，離開填寫頁後仍繼續；重新整理後的保留不在本版（#811）。 | 不得／必須 | 負責人定案 |
 | SHT-R73 | 現場得從相簿一次選多張；拍照與相簿兩個入口都要保留（`capture_source` 必填）。 | 必須 | FEV-R26 |
-| SHT-R74 | 缺失一處一筆（`result_deficiencies`），一個檢查項目可多筆；完成單時，伺服器為每個有效的 `FAIL` 結果自動建立第一筆。只在 `COMPLETED` 的單登記。「新增另一處」的 API 於 0.8.0 提供，畫面可後續版本補。 | 必須 | #1140 |
+| SHT-R74 | 缺失一處一筆（`result_deficiencies`），一個檢查項目可多筆；完成單時，伺服器為每個有效的 `FAIL` 結果自動建立第一筆。只在 `COMPLETED` 的單登記。每筆缺失都必須有嚴重度，含代業主登記；自動建立取自結果，「新增另一處」由登記人必選，不沿用預設。「新增另一處」的 API 於 0.8.0 提供，畫面可後續版本補。完成後更正不符合說明時，仍等於更正前文字、且未被報告選取或快照收錄的 AUTO 缺失說明，在同一交易同步並納入更正稽核；人工改過或已收錄者不動。 | 必須 | #1140 |
 | SHT-R75 | 改善紀錄 `deficiency_follow_ups` 只增不改；狀態為 `IMPROVING` 改善中、`IMPROVED` 已改善；說明不論「改善中」或「已改善」都必填（沿用 CMV-R13，不弱化），`IMPROVED` 另須至少一張改善後照片；未通過＝再登記一筆 `IMPROVING`。缺失狀態由最新一筆推導（無紀錄＝待處理）。 | 必須 | #1140 |
 | SHT-R76 | 查核人員以上得登記 `IMPROVING` 與補照片；`IMPROVED` 限工程師以上；新增另一處缺失限工程師以上。 | 必須 | CMV-R16 |
 | SHT-R77 | 處置方式 `method` 選填單選：`INTAKE`＝`RETURN` 退貨、`EXCHANGE` 換貨、`RECHECK` 複驗；`BUILD`＝`REPAIR` 修復、`REWORK` 拆除重做；`TEST`＝`RETEST` 修復後重測；各類型另可選 `OTHER`。 | 必須 | 負責人定案 |
@@ -305,7 +305,7 @@
 | `seq` | int | 否 | 同一結果內從 1 起；`(result_id, seq)` 唯一 |
 | `place_note` | str(200) | 空 | 這一處在哪裡 |
 | `description` | str(1000) | 否 | trim 非空；自動建立者取結果的說明 |
-| `severity` | str(8) | 否 | 取自結果當時嚴重度（快照） |
+| `severity` | str(8) | 否 | 每筆必填；自動缺失取自結果當時嚴重度，手動缺失由登記人選擇 |
 | `origin` | str(8) | 否 | `AUTO`（完成時建立）／`MANUAL` |
 | `created_by_snapshot` | json | 否 | `AUTO` 為完成者 |
 
@@ -437,7 +437,7 @@
 - 路徑前綴 `/api/v1`（API-R01）；ID 為 UUID；欄位名稱為 `snake_case`；日期 `YYYY-MM-DD`；時間 UTC `Z`；數量為十進位字串（例 `"24"`、`"1.5"`），不用浮點數。
 - 錯誤沿用共用封包：`{"error": {"code": "...", "fields": [{"path", "code"}], "details": ...}}`；欄位錯誤路徑為 JSON Pointer（API-R10～R13），例如 `/rows/2/name`、`/rows/0/locations/1/zone_id`。`error.code` 為 `<resource>.<reason>`。
 - **版本衝突**一律 409，回 `{"error": {"code": "..."}, "current": {…目前內容…}}`（沿用結果寫入的做法）。
-- **冪等**：開單、照片上傳（含改善照片）與改善登記需要 `Idempotency-Key`（UUID，header）；其他端點靠狀態前置條件（重送會得到 `invalid_transition` 409）。
+- **冪等**：開單、照片上傳（含改善照片）、手動新增另一處缺失與改善登記需要 `Idempotency-Key`（UUID，header）；其他端點靠狀態前置條件（重送會得到 `invalid_transition` 409）。
 - **分頁**：cursor 分頁（API-R08）。查詢 `limit`（預設 50、最大 100）與 `cursor`；回應 `{"items": […], "next_cursor": string 或 null}`。cursor 綁定當時的篩選組合，換篩選拿舊 cursor 回 422 `request.validation_failed`。
 - **權限**：專案範圍端點由後端依 `calculate_effective_access` 判斷；非成員或不存在回 404，無權限回 403（沿用）。每個端點都要有路由存取宣告與契約測試（`test_route_access.py`、`project_write_routes.json`）。
 - 草稿單只有工程師以上看得到，其餘回 404；其他可見範圍見 R58，計數一律依呼叫者可見的單計算。
@@ -709,7 +709,7 @@
 - 成功同交易：刪除該項草稿；若為覆寫（R71）寫 `inspection_result.overwritten`；回 201（新增）或 200，內容沿用結果輸出並加 `filled_by`、`judged_by`、`na_kind`。
 - 衝突：409 `inspection_result.revision_conflict` 與 `current`（沿用）；單不是 `IN_PROGRESS` 409 `inspection_result.task_locked`。
 
-`POST …/results:bulk-na` body `{"point_ids": [uuid…], "na_reason": null}`（1～200 項，全有全無）：每項寫 `outcome=NA`、`na_kind=NONE`；已有有效結果的項目不覆寫，整批回 409 `inspection_result.bulk_conflict`（`details.point_ids`）。→ 200 `{"items": [result…]}`。
+`POST …/results:bulk-na` body `{"point_ids": [uuid…], "na_reason": null}`（1～200 項，全有全無）：每項寫 `outcome=NA`、`na_kind=NONE`；已有有效結果的項目不覆寫，整批回 409 `inspection_result.bulk_conflict`（`details.point_ids`）。→ 200 `{"items": [result…], "discarded_draft_count": N}`，`N` 是同交易清掉的未送出草稿項數（沒有為 0）。
 
 暫存：
 
@@ -728,19 +728,19 @@
 }
 ```
 
-  新建帶 `expected_version: null`，回 201 `version: 1`；更新帶目前版本，回 200 並加 1。已有同項草稿卻帶 null，或版本不符：409 `result_draft.version_conflict` 與 `current`。`outcome`、`severity`、`na_kind`、`na_reason` 只檢查列舉與長度及彼此相容（嚴重度只能配 `FAIL`、不適用種類與原因只能配 `NA`），不要求齊全（例如 `FAIL` 可沒有嚴重度）；全部欄位都空的請求回 422 `result_draft.empty`。實測值只做長度與型別格式檢查，不驗標準、不驗必填（草稿本來就未完成）。`measurements` 的 `field_id` 必須屬於該項。
-- `DELETE …/result-drafts/{point_id}` → 204；不存在也回 204（冪等）。
+  新建帶 `expected_version: null`，回 201 與新的 `version`（正整數）；更新帶目前版本，回 200 與較大的新版本（不保證連號）。同一張單同一項的版本在草稿送出正式或刪除後也不可重用；版本由伺服器遞增配置，呼叫端不得假設從 1 開始。已有同項草稿卻帶 null，或版本不符：409 `result_draft.version_conflict` 與 `current`（草稿已刪除或轉正式時為 null；不得以 null 蓋掉本機未送出的輸入）。`outcome`、`severity`、`na_kind`、`na_reason` 只檢查列舉與長度及彼此相容（嚴重度只能配 `FAIL`、不適用種類與原因只能配 `NA`），不要求齊全（例如 `FAIL` 可沒有嚴重度）；全部欄位都空的請求回 422 `result_draft.empty`。實測值只做長度與型別格式檢查，不驗標準、不驗必填（草稿本來就未完成）。`measurements` 的 `field_id` 必須屬於該項。
+- `DELETE …/result-drafts/{point_id}` → 204；body 必須帶 `{"expected_version": 目前版本或 null}`，與目前草稿不符回 409 `result_draft.version_conflict` 與 `current`；不存在且預期為 null 回 204。
 
 `GET /field/inspection-tasks/{id}/completion-check`（沿用現行形狀，只列變動）：回 `{"ready": bool, "problems": […], "summary": {"point_count", "answered_count", "pass_count", "fail_count", "na_count"}}`；`problems[]` 每筆 `{kind, item_id, point_id, field?, reason?, measurement_field_id?}`，`kind` 為 `result_missing`、`result_invalid`、`result_incomplete`、`photos_insufficient`、`draft_pending`（該項有暫存草稿尚未填齊，含改判到一半）、`needs_refill`（原 `needs_reinspection`，該項舊結果已因標準變更標為歷史、尚未重填）、`end_before_start`（R69，新）。未判定的項目有草稿時照樣算未判定；超標清單由前端自行比對、不來自伺服器（R66）。
 
-`GET /inspection-tasks/{id}` 與現場單頁詳情另帶 `last_photo`（該單最近一張有效、非總覽的照片：`{id, point_ids, captured_at}`，沒有為 null；查閱人員不回），供「沿用上一張照片」。
+`GET /inspection-tasks/{id}` 與現場單頁詳情另帶 `last_photo`（沒有 `evidence.manage` 者只取自己上傳的照片；該單最近一張有效、非總覽的照片：`{id, point_ids, captured_at}`，沒有為 null；查閱人員不回），供「沿用上一張照片」。
 
 **沿用上一張照片（R98）**：目前項目沒有照片、且單上有 `last_photo` 時，逐項頁顯示「沿用上一張照片」；一按即呼叫既有的 `PATCH /inspection-tasks/{id}/photos/{photo_id}`，把目前項目的 `point_id` 加進 `point_ids`（沿用 FEV-R09 的進行中修改對應與 FEV-R04 的同一檢查表限制，不新增端點）。成功後該照片同時涵蓋原有項目與目前項目，目前項目的覆蓋即時 +1；每項至少一張照片的規則不變。失敗：照片已被刪除或作廢 404 `resource.not_found`；單不是 `IN_PROGRESS` 409 `inspection_result.task_locked`。前端按下前不需確認，按下後在照片區出現共用標示與「取消沿用」（再 PATCH 移回）。
 
 **缺失**
 
 - `GET …/deficiencies` → `{"items": [{"id", "result_id", "point_id", "seq", "place_note", "description", "severity", "origin", "state": "OPEN"｜"IMPROVING"｜"IMPROVED", "follow_ups": [{"id", "state", "method", "note", "photos": [photo_id…], "created_by", "created_at"}]}]}`；`state` 由最新改善紀錄推導；`follow_ups` 新的在前；每筆缺失另帶 `allowed_actions`（值：`register_improving`、`register_improved`、`add_place`），僅供顯示（R56），結案或封存的專案為空。
-- `POST …/results/{point_id}/deficiencies` body `{"place_note": "東側第 2 跨", "description": "吊架鬆脫"}` → 201；僅 `COMPLETED`、該結果為有效 `FAIL`。
+- `POST …/results/{point_id}/deficiencies` body `{"place_note": "東側第 2 跨", "description": "吊架鬆脫", "severity": "MODERATE"}` → 201；僅 `COMPLETED`、該結果為有效 `FAIL`。`severity` 必填且為 `MINOR`／`MODERATE`／`SEVERE`，含代業主登記，缺漏或非法值回 422。必須帶 `Idempotency-Key`，沿用共用冪等表，以操作者、專案與 `DEFICIENCY_CREATE` 用途隔離；同鍵同內容回原結果（200 與 `Idempotent-Replay: true`），不同內容回 409 `deficiency.idempotency_conflict`。
 - `POST …/follow-ups`：
 
 ```json
@@ -752,8 +752,8 @@
 }
 ```
 
-  兩種 `state` 都需 `note` 非空（缺少 422 `/note`＝`field.required`）；`IMPROVED` 另需至少一個 `photo_ids`（須是本缺失、`evidence.deficiency_id` 相符且尚未綁定的改善照片），缺少 422 `deficiency.photo_required`；`method` 不符類型 422 `deficiency.method_not_allowed`；單不是 `COMPLETED` 409 `inspection_result.task_locked`；呼叫者只有查核人員權限卻送 `IMPROVED` 403。成功 201 回新增的紀錄；**必須**帶 `Idempotency-Key`：同鍵同內容回 200 與原回應（不重複登記），同鍵不同內容 409 `deficiency.idempotency_conflict`；`(deficiency_id, upload_key)` 唯一鍵的衝突在鎖內轉為上述回放，不得 500。
-- `POST …/follow-up-photos`：沿用現有 multipart 照片上傳契約與冪等（`capture_source`、`Idempotency-Key`）；照片存入時寫 `evidence.deficiency_id`（`follow_up_id` 尚空），登記改善時以 `photo_ids` 綁到新的 `follow_up_id`；`photo_ids` 必須是本缺失的、尚未綁定的照片。
+  兩種 `state` 都需 `note` 非空（缺少 422 `/note`＝`field.required`）；`IMPROVED` 另需至少一個 `photo_ids`（須是本缺失、`evidence.deficiency_id` 相符且尚未綁定的改善照片），缺少 422 `deficiency.photo_required`，`fields` 以 `/photo_ids`＝`field.required` 定位；`method` 不符類型 422 `deficiency.method_not_allowed`，以 `/method`＝`field.invalid` 定位；單不是 `COMPLETED` 409 `inspection_result.task_locked`；呼叫者只有查核人員權限卻送 `IMPROVED` 403。成功 201 回新增的紀錄；**必須**帶 `Idempotency-Key`：同鍵同內容回 200 與原回應（不重複登記），同鍵不同內容 409 `deficiency.idempotency_conflict`；`(deficiency_id, upload_key)` 唯一鍵的衝突在鎖內轉為上述回放，不得 500。
+- `POST …/follow-up-photos`：沿用現有 multipart 照片上傳契約與冪等（`capture_source`、`Idempotency-Key`）；照片存入時寫 `evidence.deficiency_id`（`follow_up_id` 尚空），登記改善時以 `photo_ids` 綁到新的 `follow_up_id`；`photo_ids` 必須是本缺失的、尚未綁定的照片。未完成登記而留下的未綁定改善照片依 FEV-R10 保留，不做自動清除；由既有唯讀盤點列出。
 
 ### 檢查表套用
 
@@ -783,6 +783,8 @@
 
 | 欄位 | 說明 |
 |---|---|
+| `content_version` | **必填**；檢查表讀取與清單列都回傳由名稱、說明、類型、預設系統、完整項目結構及啟用狀態計算的內容摘要。預覽與修改都帶表單開啟時讀到的摘要；若與目前不同，回 409 `project_inspection_item.changed`，`details` 帶目前的 `content_version`、最後修改人及時間，不寫入。順序為權限、結案、內容版本、`preview_token`；PATCH 在檢查表列鎖內比對。查驗單、結果、草稿及照片變動不改此摘要。 |
+| `preview_token` | **必填**；必須使用最近一次預覽回傳值。token 摘要檢查表目前內容與 `updated_at`、正規化後的提案內容（`title`、`instruction`、`inspection_type`、`default_system`、`inspection_points`），以及受影響未完成單的 id、`row_version`、結果 revision、草稿 version 與受影響項目的有效照片連結。`apply_to_open_sheets` 與 `reinspect` 是 PATCH 確認階段的控制選擇，不屬於提案內容。任何提案、來源或受影響單資料在預覽後改變都回 409 `project_inspection_item.preview_stale`，`details` 回傳新的影響摘要及 token，且不得寫入；非空但不相符的 token 一律按此處理，不另限制字串格式。無受影響單時仍必填；缺少或空字串回 422，`fields` 指向 `/preview_token`。PATCH 在同交易重算並比對。 |
 | `apply_to_open_sheets` | 有受影響的未完成單時**必填**，否則 409 `project_inspection_item.apply_choice_required`（`details.open_sheet_count`）；`false`＝只改檢查表，所有單不動 |
 | `reinspect` | `apply_to_open_sheets=true` 且有 `STANDARD` 變動且該項已有結果時**必填**（沿用 `reinspection_choice_required`）；`true`＝該項舊結果、照片與草稿標為歷史、該項待重填；`false`＝結果保留，快照更新；`false` 只對標準值變動的項目有效；有 `STRUCTURAL` 變動的項目不受此值影響，一律重新查核（不回 422） |
 | `inspection_type`、`default_system` | 新的預設值，只影響之後開的單 |
@@ -793,9 +795,9 @@
 
 以下沿用現有端點的路徑與慣例（IP-R21～R25、R34 的行為移至 `template-system`），列出本版的欄位契約；「新」＝本版新增。
 
-- `GET …/inspection-items`：查詢 `is_active`（`true`／`false`，不帶＝全部）、`inspection_type`（也回該類型與「尚未設類型」者）、`q`、`include=points`、`sort`（`DEFAULT`＝名稱；`RECENT`＝最近被單使用者在前，供開單自動帶入）。回 `{"items": [{id, title, instruction, last_used_at（新，最近一張使用它的單的建立時間，未用過為 null）, last_system（新，該檢查表最近一張單的 {code, name}，沒有為 null）, inspection_type（新）, default_system: {code, name} 或 null（新）, is_active, standard_revision, point_count, used_sheet_count（新）, open_sheet_count（新）, source: {template_name, category_name, system_name} 或 null}]}`；加 `include=points` 時每筆帶 `inspection_points`。回應另有頂層 `recent`：`{"inspection_type"}`（專案最近一張單的類型，沒有為 null），供開單預設類型。查閱人員也可讀；`last_used_at`、`last_system`、`used_sheet_count`、`open_sheet_count` 與 `recent` 對**工程師以下回 null**（避免透露草稿單存在，R58）；未設類型者標 `inspection_type: null`（畫面標「請補類型」）。
+- `GET …/inspection-items`：查詢 `is_active`（`true`／`false`，不帶＝全部）、`inspection_type`（也回該類型與「尚未設類型」者）、`q`、`include=points`、`sort`（`DEFAULT`＝名稱；`RECENT`＝最近被單使用者在前，供開單自動帶入）。回 `{"items": [{id, title, instruction, last_used_at（新，最近一張使用它的單的建立時間，未用過為 null）, last_system（新，該檢查表最近一張單的 {code, name}，沒有為 null）, inspection_type（新）, default_system: {code, name} 或 null（新）, is_active, standard_revision, content_version（由目前內容與啟用狀態計算）, point_count, used_sheet_count（新）, open_sheet_count（新）, source: {template_name, category_name, system_name} 或 null}]}`；加 `include=points` 時每筆帶 `inspection_points`。目前沒有單筆檢查表讀取路由，編輯器從清單列取得 `content_version`，需要點位內容時帶 `include=points`；建立與修改回應也帶更新後的 `content_version`。回應另有頂層 `recent`：`{"inspection_type"}`（專案最近一張單的類型，沒有為 null），供開單預設類型。查閱人員也可讀；`last_used_at`、`last_system`、`used_sheet_count`、`open_sheet_count` 與 `recent` 對**工程師以下回 null**（避免透露草稿單存在，R58）；未設類型者標 `inspection_type: null`（畫面標「請補類型」）。
 - `POST …/inspection-items` body：`{"title", "instruction", "inspection_type"（新，可空）, "default_system"（新，`{name, code?}`，可空）, "inspection_points": [{"title", "instruction", "text_standard", "numeric_standard", "measurement_fields": [{"name", "field_type": "text"｜"number"｜"datetime", "unit", "required"（新，預設 true）, "time_role"（新，`START`／`END`／null）}], "evidence_requirements": [{"min_count"}]}]}`；`measurement_fields` 的 `datetime` 不收 `unit`，`time_role` 只用在 `datetime`，同一張檢查表至多各一個 `START`、`END`（R69）；其餘沿用 IP-R34 的長度與結構驗證。→ 201 回完整檢查表。
-- `PATCH` 同上結構，另有套用選擇（見[檢查表套用](#檢查表套用)）。
+- `PATCH` 同上結構，另有 `preview_token` 與套用選擇（見[檢查表套用](#檢查表套用)）。
   `inspection_points[].id` 與 `measurement_fields[].id` 為既有項目／實測欄的穩定識別：帶 id 保留身分，省略或 null 建立新項，不得以 sequence 或名稱猜測舊身分。id 必須屬於本檢查表及該項，不得重複，否則 422 欄位錯誤；排序變動不改 id。預覽與套用皆逐張依目前快照比較，不以最新檢查表取代各單的比較基準（沿用 TPL-R38 的身分規則）。
 - `:deactivate`、`:activate`：無 body，回檢查表；已啟用／已停用重送回 200 且不寫稽核。
 - `DELETE`：未被任何單（含草稿、作廢）使用才可刪，成功 204；被使用 409 `project_inspection_item.in_use`，`details: {"sheet_count": n, "draft_count": n, "with_record_count": n}`（畫面據此寫「改按停用」的說明）。
@@ -940,7 +942,7 @@
 | `inspection_task.deleted` | 補欄位 | 狀態、類型、系統、位置、指派人、`started_by`、批次、`creation_group_id`、`via`（`delete`／`undo_batch`） |
 | `inspection_task.corrected` | 沿用 | 結果層級更正（備註、實測值、不適用原因、照片說明） |
 | `inspection_result.overwritten` | 新 | 檢查項目、前一版的判定、嚴重度、實測值、說明、前一版填寫者與時間；只列有變動者 |
-| `inspection_result.deficiency_registered` | 新 | 缺失、檢查項目、`place_note`、說明 |
+| `inspection_result.deficiency_registered` | 新 | 缺失、檢查項目、`place_note`、說明、嚴重度 |
 | `inspection_result.follow_up_registered` | 改 | 加缺失識別、`state`、`method`、照片數 |
 | `inspection_batch.created`、`.updated`、`.deleted` | 新 | 批次名稱（改名帶前後） |
 | `project_zone.active_changed` | 新 | 位置、`is_active` 前後 |
@@ -1218,7 +1220,7 @@
 | SHT-AC45 | 單 A 同時被現行已核發報告、另一份草稿報告與一份已被取代的舊版收錄 | 作廢 A；改只被草稿與舊版收錄再作廢 | 第一次 409 `in_issued_report` 並帶報告編號；第二次成功，草稿報告同交易移出 A 並標預覽過期，舊版不擋 | R45 |
 | SHT-AC46 | 已完成單，工程師與查核人員 | 更正基本資料與送貨單號；不帶原因；沒有變動；改類型欄位不符的欄 | 工程師成功，寫 `TASK_META` 更正與 `basics_corrected`，舊值保留，已核發報告與照片不變；查核人員 403；不帶原因、無變動、類型不符 422 | R46 |
 | SHT-AC47 | 已完成單 | 更正判定或嚴重度；更正備註、實測值、不適用原因、照片說明 | 前者被拒；後者成功並留紀錄；「照這張再開」可走 | R47 |
-| SHT-AC48 | 檢查表被 3 張已完成單、2 張進行中單（有結果、照片、草稿）、1 張草稿使用；改動含只改文字、改標準值、加減實測欄、改單位、改照片張數、刪項目、加項目；另有一張單的快照與檢查表不同步 | 預覽；PATCH 不帶選擇；`apply=false`；`apply=true` 且 `reinspect=true`；另一檢查表 `reinspect=false`；對含結構變動的項目送 `reinspect=false` | 預覽分類以「該單目前快照」為基準且正確；不帶選擇 409 `apply_choice_required`；`apply=false` 所有單不動；`true`＋`true`：文字項保留結果與照片、標準有變項與結構有變項的舊結果、照片、草稿標為歷史（檔案仍在）且待重填、被刪項留歷史、新項空白；`true`＋`false`：只有標準值變動的項保留結果並更新快照，結構有變動的項仍被重新查核；結構變動項送 `false` 不回 422、照樣被重新查核（只有標準值變動的項保留）；一張照片同時涵蓋文字項與要重填的項時，該照片對重填項的連結標為歷史、對文字項的連結仍有效，照片本身不作廢；已完成單永遠不動；每張被更新的單有 `checklist_applied`；新增的必填實測欄不會讓舊結果直接通過完成檢查 | R48、R49 |
+| SHT-AC48 | 檢查表被 3 張已完成單、2 張進行中單（有結果、照片、草稿）、1 張草稿使用；改動含只改文字、改標準值、加減實測欄、改單位、改照片張數、刪項目、加項目；另有一張單的快照與檢查表不同步；預覽提案 A 後送提案 B；預覽後新增有效照片連結 | 預覽；PATCH 不帶選擇；`apply=false`；`apply=true` 且 `reinspect=true`；另一檢查表 `reinspect=false`；對含結構變動的項目送 `reinspect=false`；分別改變草稿、結果或照片連結 | 預覽分類以「該單目前快照」為基準且正確；不帶選擇 409 `apply_choice_required`；提案 B 與提案 A 不同或有效照片連結在預覽後改變時回 409 `preview_stale`，不寫入；`apply=false` 所有單不動；`true`＋`true`：文字項保留結果與照片、標準有變項與結構有變項的舊結果、照片、草稿標為歷史（檔案仍在）且待重填、被刪項留歷史、新項空白；`true`＋`false`：只有標準值變動的項保留結果並更新快照，結構有變動的項仍被重新查核；結構變動項送 `false` 不回 422、照樣被重新查核（只有標準值變動的項保留）；一張照片同時涵蓋文字項與要重填的項時，該照片對重填項的連結標為歷史、對文字項的連結仍有效，照片本身不作廢；已完成單永遠不動；每張被更新的單有 `checklist_applied`；新增的必填實測欄不會讓舊結果直接通過完成檢查 | R48、R49 |
 | SHT-AC49 | 單 A 無紀錄；刪除與「現場結果寫入」「草稿存檔」「開始」同時送出 | 併發（兩種資料庫，各重複多次） | 只有兩種結局：刪除成功且寫入被拒（404 或 409），或寫入成功且刪除 409 `has_record`；沒有孤兒結果；沒有死結（死結重試後仍失敗回 503，不留半套資料） | R50、R51 |
 | SHT-AC56 | 單 A 同時被一份報告選取；報告正在產製、或正在核發 | 同時作廢 A（兩種資料庫，各重複多次） | 只有兩種結局：作廢先完成（A 被移出待核發報告，或因已核發而 409）且報告端看到一致的收錄；或報告動作先完成且作廢隨後依最新狀態判斷；沒有死結；沒有「已作廢的單仍留在待核發報告」；重試後守門與授權有重新執行 | R45、R50 |
 | SHT-AC57 | 同一專案有草稿單、有暫存草稿的進行中單、待核發與已核發報告；查閱人員、查核人員、工程師各一 | 讀清單、統計、概況、位置與批次張數、進貨統計、單詳情、暫存、報告引用 | 查閱人員：草稿單 404、所有張數不含草稿單、暫存內容與計數不回、`report_refs` 只含已核發、`pending_issue` 為空、進貨統計不含草稿；查核人員：看得到暫存內容與待核發報告引用，仍看不到草稿單；工程師：全部看得到；各角色的數字在清單與概況間一致 | R58 |
@@ -1233,7 +1235,7 @@
 
 | 編號 | Given | When | Then | 對應需求 |
 |---|---|---|---|---|
-| SHT-AC60 | 進行中單、尚未判定的項目 | 存草稿（新建）；以對的版本更新；以舊版本更新；對 `PENDING` 與已完成單存草稿 | 201 `version=1`；200 版本加 1；409 `result_draft.version_conflict` 帶目前草稿；後兩者 409 `inspection_result.task_locked` | R60、R62 |
+| SHT-AC60 | 進行中單、尚未判定的項目 | 存草稿（新建）；以對的版本更新；以舊版本更新；對 `PENDING` 與已完成單存草稿 | 201 回傳新的正整數版本（不保證為 1）；200 版本大於舊值（不保證連號）；409 `result_draft.version_conflict` 帶目前草稿（已消失時為 null）；後兩者 409 `inspection_result.task_locked` | R60、R62 |
 | SHT-AC61 | 有草稿的單；其中一項已有結果、被改判到一半（草稿存在） | 讀完成預檢、進度、清單統計、概況、報告來源；按完成；把草稿填齊判定 | 草稿不影響統計、報告與 `judged_count`；舊結果在被取代前仍是目前結果；草稿項不計入 `complete_count`，預檢列 `draft_pending` 並擋下完成；判定成功後同交易草稿被刪除、新結果取代舊結果，草稿存取回 404／空 | R61 |
 | SHT-AC62 | 單只有一筆草稿 | 刪除；作廢 | 刪除 409 `has_record`；作廢成功；丟棄草稿後（無其他紀錄）可刪除 | R63 |
 | SHT-AC58 | 單 A（進行中）有結果、照片、暫存、缺失與更正事件，另有他單事件；查核人員、查閱人員、Admin | 讀 `GET /inspection-tasks/{id}/events`；讀整站操作紀錄 | 查核人員以上只看到 A 的事件摘要（白名單欄位、無原始 before／after）、查閱人員 403、草稿單依工程師以上；整站操作紀錄仍只有 Admin；舊事件（無 `task_id`）不出現 | R52 |
@@ -1331,3 +1333,4 @@
 - 新增本規格，取代 `inspection-planning`（#1302）。
 - 契約 PR（#1303）的澄清：`needs_after_photos` 的範圍、缺失 `follow_ups` 的排序與 `allowed_actions`、PATCH 的 `null` 語意、結案與封存時的 `allowed_actions`。
 - 規格澄清（#1303）：同步 DOM-R94 的完成未收錄單數與待核發報告數契約，整理生命週期與位置權限摘要段落，並將穩定身分及停用檢查表的依據指向 TPL-R38、TPL-R43。
+- 規格澄清（#1303）：批次不適用成功回應另含 `discarded_draft_count`，表示同交易清掉的未送出草稿項數，並寫入 `inspection_task.bulk_na` 稽核事件；前端確認框由 T32 顯示件數。覆寫結果的前一版包含不適用種類／原因與不符合說明。

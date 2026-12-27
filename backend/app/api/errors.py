@@ -576,9 +576,13 @@ class ErrorCode(DescribedStrEnum):
         "project_zone.name_conflict",
         "The project already has a zone with this name.",
     )
+    PROJECT_ZONE_PROTECTED = (
+        "project_zone.protected",
+        "The built-in zone cannot be renamed, disabled or deleted.",
+    )
     PROJECT_ZONE_IN_USE = (
         "project_zone.in_use",
-        "The project zone is referenced by a task.",
+        "The project zone is referenced by sheets; disable it instead.",
     )
     INSPECTION_TASK_REASON_REQUIRED = (
         "inspection_task.reason_required",
@@ -596,9 +600,21 @@ class ErrorCode(DescribedStrEnum):
         "project_inspection_item.in_use",
         "The inspection item is referenced by a task.",
     )
+    PROJECT_ITEM_APPLY_CHOICE_REQUIRED = (
+        "project_inspection_item.apply_choice_required",
+        "Choose whether to apply the changes to open sheets.",
+    )
     PROJECT_ITEM_REINSPECTION_CHOICE_REQUIRED = (
         "project_inspection_item.reinspection_choice_required",
         "Choose whether affected tasks must be reinspected.",
+    )
+    PROJECT_ITEM_PREVIEW_STALE = (
+        "project_inspection_item.preview_stale",
+        "The checklist or affected sheets changed. Review the impact again.",
+    )
+    PROJECT_ITEM_CHANGED = (
+        "project_inspection_item.changed",
+        "The checklist changed. Reload it before saving.",
     )
     PROJECT_INSPECTION_ITEM_STRUCTURE_LOCKED = (
         "project_inspection_item.structure_locked",
@@ -645,6 +661,22 @@ class ErrorCode(DescribedStrEnum):
     INSPECTION_RESULT_CORRECTION_UNCHANGED = (
         "inspection_result.correction_unchanged",
         "The correction does not change any value.",
+    )
+    RESULT_DRAFT_VERSION_CONFLICT = (
+        "result_draft.version_conflict",
+        "The draft version has changed.",
+    )
+    RESULT_DRAFT_EMPTY = (
+        "result_draft.empty",
+        "The draft must contain input.",
+    )
+    INSPECTION_RESULT_BULK_CONFLICT = (
+        "inspection_result.bulk_conflict",
+        "Some points already have results.",
+    )
+    INSPECTION_RESULT_END_BEFORE_START = (
+        "inspection_result.end_before_start",
+        "End must not precede start.",
     )
     INSPECTION_RESULT_INVALID = (
         "inspection_result.invalid",

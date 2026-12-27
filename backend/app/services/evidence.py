@@ -115,7 +115,8 @@ def _response(session: Session, evidence: Evidence) -> dict:
     links = list(
         session.scalars(
             select(EvidencePointLink).where(
-                EvidencePointLink.evidence_id == evidence.id
+                EvidencePointLink.evidence_id == evidence.id,
+                EvidencePointLink.voided_at.is_(None),
             )
         )
     )
@@ -650,6 +651,19 @@ def authorize_photo_mutation(
     return photo, not no_read
 
 
+def photo_mutation_error(exc: APIError, raw: object) -> APIError:
+    """SHT-R98：只為照片對應操作轉換鎖定錯誤，保留其他照片功能契約。"""
+    if isinstance(raw, dict) and "point_ids" in raw:
+        if exc.code == ErrorCode.EVIDENCE_TASK_LOCKED:
+            return _api_error(ErrorCode.INSPECTION_RESULT_TASK_LOCKED, 409)
+        if exc.code == ErrorCode.EVIDENCE_PHOTO_LOCKED and (
+            isinstance(exc.details, dict)
+            and exc.details.get("reason") in {"deleted", "voided"}
+        ):
+            return _api_error(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    return exc
+
+
 def mutate_photo(
     session: Session,
     task_id: UUID,
@@ -673,14 +687,21 @@ def mutate_photo(
             and not session.in_transaction()
         ):
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        photo, can_read = authorize_photo_mutation(
-            session, task_id, photo_id, user
-        )
+        try:
+            photo, can_read = authorize_photo_mutation(
+                session, task_id, photo_id, user
+            )
+        except APIError as exc:
+            mapped = photo_mutation_error(exc, raw)
+            if mapped is exc:
+                raise
+            raise mapped from exc
         points = sorted(
             str(value)
             for value in session.scalars(
                 select(EvidencePointLink.source_point_id).where(
-                    EvidencePointLink.evidence_id == photo.id
+                    EvidencePointLink.evidence_id == photo.id,
+                    EvidencePointLink.voided_at.is_(None),
                 )
             )
         )
@@ -749,20 +770,46 @@ def mutate_photo(
                 updated = sorted(str(value) for value in target)
                 if points != updated:
                     before["point_ids"], after["point_ids"] = points, updated
-                    session.execute(
-                        delete(EvidencePointLink).where(
-                            EvidencePointLink.evidence_id == photo.id
+                    existing_links = {
+                        link.source_point_id: link
+                        for link in session.scalars(
+                            select(EvidencePointLink).where(
+                                EvidencePointLink.evidence_id == photo.id
+                            )
                         )
-                    )
-                    session.add_all(
-                        EvidencePointLink(
-                            evidence_id=photo.id,
-                            source_point_id=value,
-                            created_by=user.id,
-                            updated_by=user.id,
+                    }
+                    target_ids = set(target)
+                    removed_ids = {
+                        point_id
+                        for point_id, link in existing_links.items()
+                        if point_id not in target_ids
+                        and link.voided_at is None
+                    }
+                    if removed_ids:
+                        session.execute(
+                            delete(EvidencePointLink).where(
+                                EvidencePointLink.evidence_id == photo.id,
+                                EvidencePointLink.source_point_id.in_(
+                                    removed_ids
+                                ),
+                                EvidencePointLink.voided_at.is_(None),
+                            )
                         )
-                        for value in target
-                    )
+                    for point_id in target:
+                        link = existing_links.get(point_id)
+                        if link is None:
+                            session.add(
+                                EvidencePointLink(
+                                    evidence_id=photo.id,
+                                    source_point_id=point_id,
+                                    created_by=user.id,
+                                    updated_by=user.id,
+                                )
+                            )
+                        elif link.voided_at is not None:
+                            link.voided_at = None
+                            link.void_reason = None
+                            link.updated_by = user.id
             if after:
                 record_audit_event(
                     session,

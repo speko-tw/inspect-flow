@@ -1638,6 +1638,23 @@ register_audit_event(
 )
 
 register_audit_event(
+    "inspection_result.deficiency_registered",
+    entity_type="inspection_result",
+    kind=AuditEventKind.CREATED,
+    fields=(
+        "project_id",
+        "task_id",
+        "point_id",
+        "deficiency_id",
+        "place_note",
+        "description",
+        "severity",
+    ),
+    nullable_fields=("place_note",),
+    project_scoped=True,
+)
+
+register_audit_event(
     "inspection_result.follow_up_registered",
     entity_type="inspection_result",
     kind=AuditEventKind.CREATED,
@@ -1804,6 +1821,16 @@ register_audit_event(
     project_scoped=True,
 )
 
+
+# SHT-R71：完整前後版保留在覆寫事件，與結果在同交易寫入。
+register_audit_event(
+    "inspection_result.overwritten",
+    entity_type="inspection_result",
+    kind=AuditEventKind.UPDATED,
+    fields=("point_id", "result"),
+    always_recorded=("point_id",),
+    project_scoped=True,
+)
 # SHT-R06：標籤異動與業務交易一併留下名稱快照。
 for _batch_event, _batch_kind in (
     ("inspection_batch.created", AuditEventKind.CREATED),
@@ -1817,3 +1844,72 @@ for _batch_event, _batch_kind in (
         fields=("name",),
         project_scoped=True,
     )
+
+
+# 批次不適用會清掉尚未送出的草稿，件數必須與同筆交易一起留存。
+register_audit_event(
+    "inspection_task.bulk_na",
+    entity_type="inspection_task",
+    kind=AuditEventKind.UPDATED,
+    fields=("point_ids", "discarded_draft_count"),
+    always_recorded=("discarded_draft_count",),
+    project_scoped=True,
+)
+
+
+# SHT-R103：停用與恢復必須記錄前後狀態。
+register_audit_event(
+    "project_zone.active_changed",
+    entity_type="project_zone",
+    kind=AuditEventKind.UPDATED,
+    fields=("is_active",),
+    project_scoped=True,
+)
+
+# SHT-R100/R102：位置事件集中於目錄，獨立載入也能驗證公開契約。
+register_audit_event(
+    "project_zone.created",
+    entity_type="project_zone",
+    kind=AuditEventKind.CREATED,
+    fields=("project_id", "name", "floor", "kind"),
+    optional_fields=("floor", "kind"),
+    nullable_fields=("floor",),
+    project_scoped=True,
+)
+register_audit_event(
+    "project_zone.updated",
+    entity_type="project_zone",
+    kind=AuditEventKind.UPDATED,
+    fields=("name", "floor"),
+    nullable_fields=("floor",),
+    project_scoped=True,
+)
+register_audit_event(
+    "project_zone.deleted",
+    entity_type="project_zone",
+    kind=AuditEventKind.DELETED,
+    fields=("project_id", "name"),
+    project_scoped=True,
+)
+
+
+# SHT-R48：每張實際更新的單保留套用摘要與使用者選擇。
+register_audit_event(
+    "inspection_task.checklist_applied",
+    entity_type="inspection_task",
+    kind=AuditEventKind.UPDATED,
+    fields=(
+        "standard_revision",
+        "changes",
+        "apply_to_open_sheets",
+        "reinspect",
+    ),
+    always_recorded=(
+        "standard_revision",
+        "changes",
+        "apply_to_open_sheets",
+        "reinspect",
+    ),
+    nullable_fields=("reinspect",),
+    project_scoped=True,
+)

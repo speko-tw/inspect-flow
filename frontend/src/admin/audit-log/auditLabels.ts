@@ -7,6 +7,7 @@ import type { AuditLogEntry } from './api'
  * 不會露出英文事件碼。
  */
 const EVENT_LABELS: Record<string, string> = {
+  'inspection_task.checklist_applied': '套用檢查表變更',
   'inspection_batch.created': '新增批次',
   'inspection_batch.updated': '修改批次',
   'inspection_batch.deleted': '刪除批次',
@@ -24,7 +25,10 @@ const EVENT_LABELS: Record<string, string> = {
   'company.report_profile_updated': '修改公司報告用資料',
   'company.vendor_profile_updated': '修改公司廠商資料',
   'creator_role.changed': '變更專案建立者的預設角色',
+  'inspection_result.deficiency_registered': '新增缺失',
   'inspection_result.follow_up_registered': '登記改善複查',
+  'inspection_task.bulk_na': '批次標記不適用',
+  'inspection_result.overwritten': '更新查驗結果',
   'inspection_task.cancelled': '取消任務',
   'inspection_task.corrected': '更正已完成任務',
   'inspection_task.deleted': '刪除任務',
@@ -56,6 +60,7 @@ const EVENT_LABELS: Record<string, string> = {
   'project_member.assignment_denied': '指派成員角色被拒絕',
   'project_member.removed': '移除成員',
   'project_member.roles_changed': '調整成員角色',
+  'project_zone.active_changed': '停用或恢復位置',
   'project_zone.created': '新增分區',
   'project_zone.deleted': '刪除分區',
   'project_zone.updated': '修改分區',
@@ -154,6 +159,7 @@ export const EVENT_TYPE_GROUPS: ReadonlyArray<{
   {
     label: '任務與計畫',
     codes: [
+      'inspection_task.checklist_applied',
       'inspection_batch.created',
       'inspection_batch.updated',
       'inspection_batch.deleted',
@@ -168,6 +174,9 @@ export const EVENT_TYPE_GROUPS: ReadonlyArray<{
       'inspection_task.restored',
       'inspection_task.deleted',
       'inspection_plan.completion_date_changed',
+      'inspection_result.deficiency_registered',
+      'inspection_task.bulk_na',
+      'inspection_result.overwritten',
       'inspection_result.follow_up_registered',
     ],
   },
@@ -195,6 +204,7 @@ export const EVENT_TYPE_GROUPS: ReadonlyArray<{
   {
     label: '分區與角色',
     codes: [
+      'project_zone.active_changed',
       'project_zone.created',
       'project_zone.updated',
       'project_zone.deleted',
