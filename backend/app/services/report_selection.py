@@ -40,6 +40,12 @@ from app.models import (
 )
 from app.services.report_docx_values import TEXT_PATHS
 from app.services.report_numbering import has_control_text
+from app.services.report_print_sources import (
+    company_hash_values,
+    company_hash_values_many,
+    defect_values,
+    sheet_values,
+)
 from app.services.report_selection_issues import (
     BACK_TO_SELECT,
     SelectionIssue,
@@ -333,6 +339,7 @@ def load_source_tree(
         else []
     )
     result_ids = [result.id for result in results]
+    defects = defect_values(db, result_ids)
     measurements = (
         db.scalars(
             select(ResultMeasurement)
@@ -583,6 +590,7 @@ def load_source_tree(
                 "numeric_standard": numeric_standard_by_point.get(point.id),
                 "measurement_fields": fields_by_point[point.id],
                 "result": None,
+                "defects": [],
                 "photos": [],
             }
             if result is not None:
@@ -593,6 +601,7 @@ def load_source_tree(
                     "severity": result.severity,
                     "comment": result.comment,
                     "na_reason": result.na_reason,
+                    "na_kind": result.na_kind,
                     "measurements": measurements_by_result[result.id],
                     "selected": selected.get((RESULT, result.id), False),
                 }
@@ -603,6 +612,8 @@ def load_source_tree(
                         (MEASUREMENT, measurement_id), False
                     )
                 point_data["result"] = result_data
+                if result.outcome == "FAIL":
+                    point_data["defects"] = defects.get(result.id, [])
             item_points.append(point_data)
         item_photos = []
         for photo in evidence_by_item[item.id]:
@@ -633,6 +644,7 @@ def load_source_tree(
             "id": str(item.id),
             "task_id": str(task.id),
             "task_name": task.name,
+            "sheet": sheet_values(task, snapshot.title, zone_name, zone_floor),
             "plan_id": None,
             "plan_name": None,
             "zone_id": str(task.zone_id) if task.zone_id else None,
@@ -667,7 +679,7 @@ def load_source_tree(
                 "item": str(item.id),
                 "task_status": task.status,
                 "task_name": task.name,
-                "plan_name": None,
+                "sheet": item_data["sheet"],
                 "task_location_text": task.location_text,
                 "zone_name": zone_name,
                 "zone_floor": zone_floor,
@@ -693,6 +705,7 @@ def load_source_tree(
                         "numeric_standard": point["numeric_standard"],
                         "measurement_fields": point["measurement_fields"],
                         "result": point["result"],
+                        "defects": point["defects"],
                     }
                     for point in item_points
                 ],
@@ -765,6 +778,9 @@ def load_source_tree(
             revision_sources,
             resolution,
             numbering_payload(db, report_id),
+            company_hash_values(db, project_id, report_id)
+            if report_id
+            else None,
         ),
         project_source,
         revision_sources,
@@ -790,6 +806,7 @@ def scoped_revision_hash(
     revision_sources: Sequence[dict],
     resolution: Resolution,
     numbering: dict | None = None,
+    company_roles: list[dict] | None = None,
 ) -> str:
     """RPT-R12：來源修訂雜湊只涵蓋本報告勾選的內容與專案表頭。
 
@@ -811,6 +828,10 @@ def scoped_revision_hash(
             points.append(
                 {
                     **point,
+                    "defects": point.get("defects", [])
+                    if result
+                    and selected.get((RESULT, UUID(result["id"])), False)
+                    else [],
                     "result": (
                         {
                             **result,
@@ -840,6 +861,7 @@ def scoped_revision_hash(
             "sources": sources,
             "selection": resolution.hash_rows,
             "numbering": numbering,
+            "company_roles": company_roles,
         }
     )
 
@@ -877,12 +899,14 @@ def current_source_revision_hashes(
         row.id: {"letter_index": row.letter_index, "send_no": row.send_no}
         for row in reports
     }
+    company_roles = company_hash_values_many(db, project_id, report_ids)
     return {
         report_id: scoped_revision_hash(
             tree.project_source,
             revision_sources,
             resolutions[report_id],
             numbering[report_id],
+            company_roles[report_id],
         )
         for report_id in report_ids
     }

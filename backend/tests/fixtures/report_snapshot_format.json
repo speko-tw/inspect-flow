@@ -1,7 +1,7 @@
 {
-  "format_version": 1,
+  "format_version": 2,
   "snapshot": {
-    "format_version": 1,
+    "format_version": 2,
     "project": {
       "id": "project",
       "project_code": "RPT900",
@@ -9,14 +9,55 @@
       "client_name": "合成業主",
       "site_location": "合成地點"
     },
-    "company_roles": [],
+    "company_roles": [
+      {
+        "role_key": "contractor",
+        "company_id": null,
+        "name": null,
+        "english_name": null,
+        "tax_id": null,
+        "address": null,
+        "phone": null,
+        "fax": null,
+        "email": null,
+        "website": null,
+        "logo_sha256": null
+      },
+      {
+        "role_key": "supervisor",
+        "company_id": null,
+        "name": null,
+        "english_name": null,
+        "tax_id": null,
+        "address": null,
+        "phone": null,
+        "fax": null,
+        "email": null,
+        "website": null,
+        "logo_sha256": null
+      }
+    ],
     "inspection_items": [
       {
         "id": "task_item",
         "task_id": "task",
         "task_name": "合成任務",
-        "plan_id": null,
-        "plan_name": null,
+        "sheet": {
+          "name": "合成任務",
+          "checklist_name": "合成查核項目",
+          "inspection_type": "TEST",
+          "phase": null,
+          "inspection_date": null,
+          "location": {
+            "text": null,
+            "zone_name": "合成分區",
+            "floor": null
+          },
+          "test": {
+            "medium": null,
+            "test_pressure": null
+          }
+        },
         "zone_id": "zone",
         "zone_name": "合成分區",
         "location_text": null,
@@ -47,6 +88,7 @@
               "severity": null,
               "comment": null,
               "na_reason": null,
+              "na_kind": null,
               "measurements": [
                 {
                   "id": "measurement",
@@ -56,7 +98,8 @@
                   "selected": true
                 }
               ]
-            }
+            },
+            "defects": []
           }
         ],
         "photos": [
@@ -103,10 +146,10 @@
       "id": "report",
       "document_number": "RPT-000001",
       "revision": 1,
-      "revision_label": "A",
       "letter": "A",
       "letter_index": 1,
       "send_no": 1,
+      "optional_pages": [],
       "date": "2026-11-30",
       "form_revision": 2,
       "name": null,
@@ -132,7 +175,22 @@
         "item": "task_item",
         "task_status": "COMPLETED",
         "task_name": "合成任務",
-        "plan_name": null,
+        "sheet": {
+          "name": "合成任務",
+          "checklist_name": "合成查核項目",
+          "inspection_type": "TEST",
+          "phase": null,
+          "inspection_date": null,
+          "location": {
+            "text": null,
+            "zone_name": "合成分區",
+            "floor": null
+          },
+          "test": {
+            "medium": null,
+            "test_pressure": null
+          }
+        },
         "task_location_text": null,
         "zone_name": "合成分區",
         "zone_floor": null,
@@ -162,6 +220,7 @@
               "severity": null,
               "comment": null,
               "na_reason": null,
+              "na_kind": null,
               "measurements": [
                 {
                   "id": "measurement",
@@ -172,7 +231,8 @@
                 }
               ],
               "selected": true
-            }
+            },
+            "defects": []
           }
         ],
         "photos": [
@@ -242,6 +302,36 @@
     "numbering": {
       "letter_index": 1,
       "send_no": 1
-    }
+    },
+    "company_roles": [
+      {
+        "role_key": "contractor",
+        "company_id": null,
+        "name": null,
+        "english_name": null,
+        "tax_id": null,
+        "address": null,
+        "phone": null,
+        "fax": null,
+        "email": null,
+        "website": null,
+        "logo_sha256": null,
+        "project_company_id": null
+      },
+      {
+        "role_key": "supervisor",
+        "company_id": null,
+        "name": null,
+        "english_name": null,
+        "tax_id": null,
+        "address": null,
+        "phone": null,
+        "fax": null,
+        "email": null,
+        "website": null,
+        "logo_sha256": null,
+        "project_company_id": null
+      }
+    ]
   }
 }

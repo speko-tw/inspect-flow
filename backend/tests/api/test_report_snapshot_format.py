@@ -29,7 +29,7 @@ from tests.report_snapshots import make_snapshot_outdated
 # 匯入的 fixture 與測試參數同名，參數行才需要關閉 F811。
 
 # 沒有版本（v0.7.6 以前）、較舊與較新（還原到舊版程式）的快照。
-_OTHER_VERSIONS = [None, 0, SNAPSHOT_FORMAT_VERSION + 1]
+_OTHER_VERSIONS = [None, 0, 1, SNAPSHOT_FORMAT_VERSION + 1]
 
 
 def _listed(client, base) -> dict:
