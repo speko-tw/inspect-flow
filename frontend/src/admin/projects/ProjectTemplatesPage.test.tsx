@@ -159,7 +159,7 @@ function mockApi(
         },
       ])
     }
-    if (url.endsWith('/inspection-items?limit=100')) {
+    if (url.endsWith('/inspection-items?limit=100&include=points')) {
       projectItemsRequests += 1
       if (projectItemsRequests === options.failProjectItemsOnRequest) {
         return Response.json(
@@ -615,7 +615,7 @@ describe('專案範本套用與存為範本（#429）', () => {
     const gate = holdFetch(
       calls as unknown as Parameters<typeof holdFetch>[0],
       'GET',
-      /inspection-items\?limit=100$/,
+      /inspection-items\?limit=100&include=points$/,
     )
     renderPage()
     await chooseSystem()
@@ -651,14 +651,14 @@ describe('專案範本套用與存為範本（#429）', () => {
     const gate = holdFetch(
       calls as unknown as Parameters<typeof holdFetch>[0],
       'GET',
-      /projects\/project-2\/inspection-items\?limit=100$/,
+      /projects\/project-2\/inspection-items\?limit=100&include=points$/,
     )
     fireEvent.click(screen.getByRole('button', { name: '切換專案' }))
     await waitFor(() =>
       expect(
         calls.mock.calls.filter(([url]) =>
           String(url).includes(
-            '/projects/project-2/inspection-items?limit=100',
+            '/projects/project-2/inspection-items?limit=100&include=points',
           ),
         ),
       ).toHaveLength(1),
@@ -698,7 +698,7 @@ describe('專案範本套用與存為範本（#429）', () => {
     ).toBeDisabled()
     expect(
       calls.mock.calls.filter(([url]) =>
-        String(url).endsWith('/inspection-items?limit=100'),
+        String(url).endsWith('/inspection-items?limit=100&include=points'),
       ),
     ).toHaveLength(2)
   })
@@ -729,7 +729,7 @@ describe('專案範本套用與存為範本（#429）', () => {
     await waitFor(() => expect(apply).toBeEnabled())
     expect(
       calls.mock.calls.filter(([url]) =>
-        String(url).endsWith('/inspection-items?limit=100'),
+        String(url).endsWith('/inspection-items?limit=100&include=points'),
       ),
     ).toHaveLength(2)
   })
@@ -782,7 +782,7 @@ describe('專案範本套用與存為範本（#429）', () => {
     )
     expect(
       calls.mock.calls.filter(([url]) =>
-        String(url).endsWith('/inspection-items?limit=100'),
+        String(url).endsWith('/inspection-items?limit=100&include=points'),
       ),
     ).toHaveLength(3)
   })

@@ -2816,6 +2816,7 @@ describe('admin user and company pages', () => {
               default_system: null,
               is_active: true,
               standard_revision: 1,
+              content_version: 'content-version-1',
               point_count: 0,
               used_sheet_count: 0,
               open_sheet_count: 0,

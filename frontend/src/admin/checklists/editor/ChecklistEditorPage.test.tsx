@@ -1105,9 +1105,14 @@ it('預覽與儲存送的是同一份內容：新欄位的 client_id 不變（�
   const preview = vi.spyOn(checklistsApi, 'previewChange')
   const update = vi.spyOn(checklistsApi, 'update')
   mount(true)
-  await screen.findByLabelText('檢查表名稱', { exact: false })
+  const nameField = await screen.findByLabelText('檢查表名稱', {
+    exact: false,
+  })
+  // 等資料載入完（名稱有值）才數列數；載入前的列數會讓下面的標籤落空。
+  await waitFor(() => expect(nameField).not.toHaveValue(''))
   // 新增一列帶數值標準的項目（會產生新的實測欄與 client_id）。
-  const n = screen.getAllByLabelText(/^檢查項目 /).length
+  fireEvent.click(screen.getByRole('button', { name: '＋ 加一個項目' }))
+  const n = screen.getAllByLabelText(/^檢查項目 第 \d+ 項$/).length
   const at = (name: string) => screen.getByLabelText(`${name} 第 ${n} 項`)
   fireEvent.change(at('檢查項目'), { target: { value: '新增的數值項目' } })
   fireEvent.change(at('怎麼記錄'), { target: { value: 'number' } })
