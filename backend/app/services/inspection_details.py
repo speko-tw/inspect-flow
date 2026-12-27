@@ -7,7 +7,6 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.time_format import format_utc
 from app.models import (
     ProjectEvidenceRequirement,
     ProjectInspectionItem,
@@ -181,11 +180,6 @@ def project_inspection_item_details(
             else None,
             "title": item.title,
             "instruction": item.instruction,
-            "applied_at": (
-                format_utc(item.applied_at)
-                if item.applied_at is not None
-                else None
-            ),
             "inspection_points": points.get(item.id, []),
         }
         for item in items

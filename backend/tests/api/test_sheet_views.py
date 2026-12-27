@@ -584,3 +584,79 @@ def test_intake_quantities_roles_and_grouping(world):
     assert world["admin"].get(path).status_code == 200
     assert world["field"].get(path).status_code == 403
     assert world["outsider"].get(path).status_code == 404
+
+
+def test_improving_follow_up_accepts_a_method_and_photo_form_names_fields(
+    world, db_session
+):
+    """CMV-R13：處置方式是選填單選，「改善中」也可填；只依單的類型限制。
+
+    改善照片表單缺 `sha256` 時，錯誤指到欄位。
+    """
+    (task_id,) = _open(world)
+    deficiency = _complete_with_deficiency(db_session, world, task_id)
+    base = f"/api/v1/inspection-tasks/{task_id}/deficiencies/{deficiency.id}"
+    for method in ("RETEST", "OTHER", None):
+        body = {"state": "IMPROVING", "note": "DEMO"}
+        if method:
+            body["method"] = method
+        created = world["field"].post(
+            base + "/follow-ups",
+            json=body,
+            headers={"Idempotency-Key": str(uuid4())},
+        )
+        assert created.status_code == 201, created.text
+        wire.FollowUpOut.model_validate(created.json())
+    wrong_type = world["field"].post(
+        base + "/follow-ups",
+        json={"state": "IMPROVING", "note": "DEMO", "method": "REWORK"},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert wrong_type.status_code == 422
+    assert wrong_type.json()["error"]["fields"] == [
+        {"path": "/method", "code": "field.invalid"}
+    ]
+    missing = world["field"].post(
+        base + "/follow-up-photos",
+        data={"capture_source": "camera"},
+        files={"file": ("a.jpg", b"x", "image/jpeg")},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert missing.status_code == 422
+    assert missing.json()["error"]["fields"] == [
+        {"path": "/sha256", "code": "field.required"}
+    ]
+    malformed = world["field"].post(
+        base + "/follow-up-photos",
+        data={"capture_source": "camera", "sha256": "zz"},
+        files={"file": ("a.jpg", b"x", "image/jpeg")},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert malformed.json()["error"]["fields"] == [
+        {"path": "/sha256", "code": "field.invalid"}
+    ]
+
+
+def test_checklist_responses_carry_only_contract_fields(world):
+    """P2：檢查表回應不再帶重複欄位，清單與單筆都通過契約。"""
+    base = _base(world) + "/inspection-items"
+    listed = world["admin"].get(base, params={"include": "points"})
+    assert listed.status_code == 200, listed.text
+    page = wire.ChecklistPage.model_validate(listed.json())
+    assert page.items
+    extras = {
+        "project_id",
+        "sequence",
+        "source_template_name",
+        "source_category_name",
+        "source_system_name",
+        "applied_at",
+    }
+    assert not extras & set(listed.json()["items"][0])
+    target = f"{base}/{page.items[0].id}"
+    for action in (":deactivate", ":activate"):
+        changed = world["admin"].post(
+            target + action, headers={"Idempotency-Key": str(uuid4())}
+        )
+        assert changed.status_code == 200, changed.text
+        wire.ChecklistOut.model_validate(changed.json())

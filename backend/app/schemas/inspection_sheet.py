@@ -1512,6 +1512,9 @@ class FollowUpCreate(Wire):
 class FollowUpPhotoForm(Wire):
     """改善照片 multipart 的文字欄位（檔案另以 `file` 欄上傳）。"""
 
+    # 檔案內容的 SHA-256（64 位十六進位），與一般照片上傳一致；不符回
+    # 422 `/sha256`。
+    sha256: Annotated[str, Field(pattern=r"^[0-9a-fA-F]{64}$")]
     capture_source: CaptureSource
     captured_at: WireUtc | None = None
     caption: Annotated[str, Field(max_length=500)] | None = None

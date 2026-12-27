@@ -198,7 +198,7 @@ def test_project_item_list_includes_batched_distinct_task_counts(
     assert small_count > 0
     assert small_count == large_count
     items = admin.get(url, params={"limit": 100}).json()["items"]
-    counts = {row["id"]: row["task_count"] for row in items}
+    counts = {row["id"]: row["used_sheet_count"] for row in items}
     assert counts[str(world["item"].id)] == _TASKS
     assert counts[str(world["item_two"].id)] == _TASKS
     assert counts[str(items[-1]["id"])] == 0
@@ -875,7 +875,7 @@ def test_project_item_task_counts_are_only_computed_for_editors(
         response, statements = get_with_sql(client)
         assert response.status_code == 200, response.text
         counts = {
-            row["id"]: row["task_count"] for row in response.json()["items"]
+            row["id"]: row["used_sheet_count"] for row in response.json()["items"]
         }
         assert counts[str(world["item"].id)] == _TASKS
         assert counts[str(world["item_two"].id)] == _TASKS
@@ -891,7 +891,7 @@ def test_project_item_task_counts_are_only_computed_for_editors(
         assert response.status_code == 200, response.text
         assert statements
         assert all(
-            row["task_count"] is None for row in response.json()["items"]
+            row["used_sheet_count"] is None for row in response.json()["items"]
         )
         assert not any(
             "task_inspection_items" in statement.lower()

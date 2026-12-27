@@ -195,7 +195,6 @@ def checklist_list(
                 }
                 if last
                 else None,
-                "task_count": len(used) if can_edit else None,
             }
         )
     result = _page(

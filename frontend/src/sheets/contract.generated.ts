@@ -788,6 +788,7 @@ export interface FollowUpOut {
 }
 
 export interface FollowUpPhotoForm {
+  sha256: string
   capture_source: CaptureSource
   captured_at?: string | null
   caption?: string | null
@@ -2195,6 +2196,7 @@ export const shapes: Record<string, ModelShape> = {
     created_at: 'utc',
   },
   FollowUpPhotoForm: {
+    sha256: 'string',
     capture_source: 'CaptureSource',
     captured_at: 'utc|null?',
     caption: 'string|null?',
@@ -3109,6 +3111,9 @@ export const inputConstraints: Record<
     },
   },
   FollowUpPhotoForm: {
+    sha256: {
+      pattern: '^[0-9a-fA-F]{64}$',
+    },
     caption: {
       maxLength: 500,
     },
