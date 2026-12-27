@@ -33,7 +33,7 @@ export function sheetsFailureKind(error: unknown): SheetsFailureKind {
 export function readFailureText(error: unknown, subject: string): string {
   switch (sheetsFailureKind(error)) {
     case 'shape':
-      return `收到的${subject}資料格式不對（可能系統剛更新）。請重新整理頁面；還是一樣請回報。`
+      return `讀到的${subject}內容格式不對（可能系統剛更新）。請重新整理頁面；還是一樣請回報。`
     case 'rejected':
       return `讀不到${subject}，可能已刪除或沒有權限。請重新載入。`
     default:

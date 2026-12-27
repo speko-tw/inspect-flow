@@ -28,7 +28,7 @@ describe('讀取失敗的說明', () => {
       new SheetsShapeError('sheets.list', 'SheetPage', ['/items: missing']),
       '查驗單',
     )
-    expect(shape).toContain('資料格式不對')
+    expect(shape).toContain('內容格式不對')
     expect(shape).toContain('重新整理')
     expect(shape).toContain('回報')
     const network = readFailureText(new TypeError('x'), '位置')
@@ -50,6 +50,6 @@ describe('讀取失敗的說明', () => {
         '檢查表',
         own,
       ),
-    ).toContain('資料格式不對')
+    ).toContain('內容格式不對')
   })
 })

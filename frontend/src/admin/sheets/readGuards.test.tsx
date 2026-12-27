@@ -47,7 +47,7 @@ describe('後端回舊形狀、404 或連不上時，頁面顯示說明而不是
       return mock.transport(id, args)
     }) as typeof mock.transport)
     renderList()
-    expect(await screen.findByText(/資料格式不對/)).toBeVisible()
+    expect(await screen.findByText(/內容格式不對/)).toBeVisible()
     expect(screen.getByText(/重新整理/)).toBeVisible()
     expect(screen.queryByText('頁面發生錯誤')).toBeNull()
   })
@@ -60,7 +60,7 @@ describe('後端回舊形狀、404 或連不上時，頁面顯示說明而不是
     }) as typeof mock.transport)
     renderList()
     expect(await screen.findByText(/連不上伺服器/)).toBeVisible()
-    expect(screen.queryByText(/資料格式不對/)).toBeNull()
+    expect(screen.queryByText(/內容格式不對/)).toBeNull()
   })
 
   it('清單：統計端點 404（還沒上線）時，查驗單仍列得出來，只提示張數讀不到', async () => {
@@ -102,7 +102,7 @@ describe('後端回舊形狀、404 或連不上時，頁面顯示說明而不是
         </Routes>
       </DataMemoryRouter>,
     )
-    expect(await screen.findByText(/資料格式不對/)).toBeVisible()
+    expect(await screen.findByText(/內容格式不對/)).toBeVisible()
     expect(screen.queryByText('頁面發生錯誤')).toBeNull()
   })
 })
