@@ -78,6 +78,9 @@ def test_print_dates_record_statistics_and_photo_wording(world):
     assert summary == "統計：符合 1、不符合 0、不適用 2、只記錄 1"
     points_table = next(t for t in doc.tables if len(t.columns) == 6)
     assert points_table.rows[-1].cells[4].text == "只記錄"
+    assert points_table.rows[-1].cells[3].text == (
+        "DEMO 起訖時間：\n2026/12/28 01:30"
+    )
     captions = [
         row.cells[1].text
         for table in doc.tables

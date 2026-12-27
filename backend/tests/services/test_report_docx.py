@@ -1593,7 +1593,11 @@ def test_deficiency_rows_use_parsed_spaced_fields(
     )
     rows = output.tables[0].rows
     assert len(rows) == 1
-    text = "".join(n.text or "" for n in rows[0]._tr.iter(qn("w:t")))
+    text = "".join(
+        (node.text or "") if node.tag == qn("w:t") else "\n"
+        for node in rows[0]._tr.iter()
+        if node.tag in {qn("w:t"), qn("w:br")}
+    )
     assert text == (
         "2"
         if field == "缺失項次"

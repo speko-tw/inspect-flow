@@ -195,12 +195,17 @@ def _measurements(
         label = field.get("name", "實測值")
         value = measurement.get("value")
         if value is not None:
+            separator = ""
             if format_v2 and field.get("value_format") == "DATETIME":
                 from app.services.report_docx_v2 import print_date
 
                 value = print_date(value)
+                # 窄欄先換行放完整值，避免標籤擠到時分中間斷字。
+                separator = "\n"
             unit = measurement.get("unit") or field.get("unit") or ""
-            values.append(f"{label}：{value}{(' ' + unit) if unit else ''}")
+            values.append(
+                f"{label}：{separator}{value}{(' ' + unit) if unit else ''}"
+            )
     return "；".join(values)
 
 

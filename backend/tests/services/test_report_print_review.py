@@ -58,6 +58,7 @@ def test_custom_deficiency_fields_preserve_mapping_and_print_all_places(world):
     )
     text = output.tables[0].cell(0, 0).text
     assert text == "2：DEMO 東側、DEMO 裂縫\nDEMO 西側、DEMO 缺角"
+    assert len(output.tables[0]._tbl.xpath(".//w:br")) == 1
     assert point["result"]["comment"] not in output.element.xml
 
 
@@ -229,3 +230,28 @@ def test_format_two_custom_deficiency_block_has_no_row_without_defects(world):
         )
     )
     assert not doc.tables
+
+
+def test_custom_datetime_field_preserves_complete_value_on_its_own_line(world):
+    from tests.services.test_report_print_revision import _record_point
+
+    model, assets = model_v2(world)
+    item = model["inspection_items"][0]
+    item["points"] = [_record_point(item["points"][0])]
+    item["photos"] = []
+    template = Document()
+    template.add_paragraph("{{工程名稱}} {{文件編號}}")
+    template.add_table(rows=1, cols=1).cell(
+        0, 0
+    ).text = "{{#項次}}{{實際情形}}{{/項次}}"
+    raw = _save(template)
+    model["template_version"]["mapping"] = _mapping(raw)
+    output = Document(
+        BytesIO(
+            render_report_docx(model, photo_bytes=assets, template_docx=raw)
+        )
+    )
+    assert output.tables[0].cell(0, 0).text == (
+        "DEMO 起訖時間：\n2026/12/28 01:30"
+    )
+    assert len(output.tables[0]._tbl.xpath(".//w:br")) == 1

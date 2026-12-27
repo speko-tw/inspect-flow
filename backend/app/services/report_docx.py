@@ -693,6 +693,18 @@ def _render_paragraph(paragraph, context, fields, photos, preview):
                 raise ReportRenderError("ASSET_UNAVAILABLE") from exc
             drawing = run._r.find(qn("w:drawing"))
             _insert_object(first, prefix, replacement, [drawing])
+        elif "\n" in replacement or "\r" in replacement:
+            # w:t 內的裸換行在 Word／LibreOffice 會正規化成空白；用 w:br。
+            elements = []
+            lines = replacement.replace("\r\n", "\n").replace("\r", "\n")
+            for index, line in enumerate(lines.split("\n")):
+                if index:
+                    elements.append(OxmlElement("w:br"))
+                line_text = OxmlElement("w:t")
+                line_text.set(qn("xml:space"), "preserve")
+                line_text.text = line
+                elements.append(line_text)
+            _insert_object(first, prefix, replacement, elements)
 
 
 def _insert_object(node, prefix, replacement, elements):
