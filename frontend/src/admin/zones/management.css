@@ -78,3 +78,17 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* 標題列的兩顆鈕並排：全域 .btn-primary 的百分比 min-width 在依內容定寬的
+   容器裡不計入容器寬，會讓兩顆鈕疊成兩列，所以桌面改用固定下限且不換行。
+   手機沿用專案分頁標題列的規則（鈕滿版直排）。 */
+@media (min-width: 40.0625rem) {
+  .t20-management .project-page-heading .card-actions {
+    flex-wrap: nowrap;
+    /* 主要鈕 48、次要鈕 44：拉成同高，同列控制項上下緣才對齊。 */
+    align-items: stretch;
+  }
+  .t20-management .project-page-heading .card-actions .btn-primary {
+    min-width: var(--control-primary-min-width);
+  }
+}
