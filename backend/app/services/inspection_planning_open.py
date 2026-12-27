@@ -35,6 +35,7 @@ from app.services.planning_common import (
     _require_permission,
 )
 from app.services.project_lifecycle import require_project_writable
+from app.services.system_names import same_system
 
 
 def _field_error(code: str, path: str | None = None) -> PlanningError:
@@ -116,7 +117,7 @@ def _system(
     if code is not None and any(
         row.code is not None
         and row.code.strip().casefold() == code.casefold()
-        and row.name.strip().casefold() != name.casefold()
+        and not same_system(row.name, name)
         for row in library
     ):
         raise PlanningError(
@@ -124,7 +125,7 @@ def _system(
             fields=[{"path": path, "code": "field.invalid"}],
         )
     for option in options:
-        if option["name"].casefold() == name.casefold():
+        if same_system(option["name"], name):
             return option["name"], option["code"] or code
     return name, code
 
@@ -397,7 +398,7 @@ def create_sheets(
             (
                 option
                 for option in options
-                if option["name"].casefold() == system_name.casefold()
+                if same_system(option["name"], system_name)
             ),
             None,
         )

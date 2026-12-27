@@ -144,7 +144,7 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
         mixed = admin.get(prefix, params={"view": "PENDING", "cursor": cursor})
         assert mixed.status_code == 422
     assert seen == expected
-    for bad in ({"view": "BOGUS"}, {"status": "PENDING"}):
+    for bad in ({"view": "BOGUS"}, {"status": "BOGUS"}):
         invalid = admin.get(prefix, params=bad)
         assert invalid.status_code == 422
         assert invalid.json()["error"]["code"] == ("request.validation_failed")

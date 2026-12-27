@@ -11,7 +11,7 @@ import binascii
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.api.errors import APIError, ErrorCode
+from app.db.clock import utc_now
 from app.models import (
     Evidence,
     InspectionResult,
@@ -43,11 +44,13 @@ from app.services.sheet_scope import (
     ViewerScope,
     has_open_deficiency,
     in_report_condition,
+    latest_follow_up_id,
     latest_follow_up_state,
     overdue_condition,
     today_taipei,
     valid_fail_results,
 )
+from app.services.system_names import matching_names, normalize_system_name
 
 STATE_RANK = case(
     (InspectionTask.status == "PENDING", 1),
@@ -64,6 +67,8 @@ class SheetFilters:
 
     inspection_type: str | None = None
     system_name: str | None = None
+    # 專案內與 `system_name` 正規化後相同的已存名稱（由呼叫端先解析）。
+    system_names: tuple[str, ...] = ()
     # UUID、字串 `NONE`（還沒派人）或 None（不限）。
     assignee_id: UUID | str | None = None
     dispatched_by_me: bool = False
@@ -79,7 +84,7 @@ class SheetFilters:
         raw = json.dumps(
             [
                 self.inspection_type,
-                self.system_name,
+                normalize_system_name(self.system_name or ""),
                 str(self.assignee_id) if self.assignee_id else None,
                 self.dispatched_by_me,
                 self.in_report,
@@ -195,9 +200,11 @@ def filter_conditions(
             InspectionTask.inspection_type == filters.inspection_type
         )
     if filters.system_name and "system" not in skip:
+        # 名稱在程式內正規化比對（見 system_names），兩種資料庫一致。
         conditions.append(
-            func.lower(InspectionTask.system_name)
-            == filters.system_name.casefold()
+            InspectionTask.system_name.in_(
+                filters.system_names or (filters.system_name,)
+            )
         )
     if filters.assignee_id is not None and "assignee" not in skip:
         if filters.assignee_id == "NONE":
@@ -214,7 +221,7 @@ def filter_conditions(
             )
         )
     if filters.in_report:
-        conditions.append(in_report_condition(filters.in_report))
+        conditions.append(in_report_condition(filters.in_report, scope))
     if filters.batch_id:
         conditions.append(InspectionTask.batch_id == filters.batch_id)
     if filters.zone_id:
@@ -402,20 +409,14 @@ def sheet_stats(
             ).all()
         )
     )
-    system_key = func.lower(InspectionTask.system_name)
-    counted = {
-        key: (name, number)
-        for key, name, number in db.execute(
-            select(
-                system_key, func.min(InspectionTask.system_name), func.count()
-            )
-            .where(
-                *base,
-                *filter_conditions(filters, scope, skip=frozenset({"system"})),
-            )
-            .group_by(system_key)
-        ).all()
-    }
+    counted_rows = db.execute(
+        select(InspectionTask.system_name, func.count())
+        .where(
+            *base,
+            *filter_conditions(filters, scope, skip=frozenset({"system"})),
+        )
+        .group_by(InspectionTask.system_name)
+    ).all()
     can_draft = scope.can_office(project_id)
     done_expr = case(
         (
@@ -424,48 +425,59 @@ def sheet_stats(
         ),
         else_=0,
     )
-    scoped = {
-        key: (name, done, total_n, draft)
-        for key, name, done, total_n, draft in db.execute(
-            select(
-                system_key,
-                func.min(InspectionTask.system_name),
-                func.sum(done_expr),
-                func.sum(
-                    case(
-                        (
-                            InspectionTask.status.in_(
-                                ("PENDING", "IN_PROGRESS", "COMPLETED")
-                            ),
-                            1,
+    scoped_rows = db.execute(
+        select(
+            InspectionTask.system_name,
+            func.sum(done_expr),
+            func.sum(
+                case(
+                    (
+                        InspectionTask.status.in_(
+                            ("PENDING", "IN_PROGRESS", "COMPLETED")
                         ),
-                        else_=0,
-                    )
-                ),
-                func.sum(case((InspectionTask.status == "DRAFT", 1), else_=0)),
-            )
-            .where(
-                *base,
-                *filter_conditions(
-                    filters, scope, skip=frozenset({"system", "view"})
-                ),
-            )
-            .group_by(system_key)
-        ).all()
-    }
-    systems = []
-    for key in sorted(set(counted) | set(scoped)):
-        name = (counted.get(key) or scoped[key])[0]
-        _, done, total_n, draft = scoped.get(key, (name, 0, 0, 0))
-        systems.append(
-            {
-                "name": name,
-                "count": counted.get(key, (name, 0))[1],
-                "done": int(done or 0),
-                "total": int(total_n or 0),
-                "draft": int(draft or 0) if can_draft else None,
-            }
+                        1,
+                    ),
+                    else_=0,
+                )
+            ),
+            func.sum(case((InspectionTask.status == "DRAFT", 1), else_=0)),
         )
+        .where(
+            *base,
+            *filter_conditions(
+                filters, scope, skip=frozenset({"system", "view"})
+            ),
+        )
+        .group_by(InspectionTask.system_name)
+    ).all()
+    # 同一個系統的不同拼法併成一組（共用建立與篩選的正規化）。
+    folded: dict[str, dict] = {}
+    for name, number in counted_rows:
+        entry = folded.setdefault(
+            normalize_system_name(name),
+            {"name": name, "count": 0, "done": 0, "total": 0, "draft": 0},
+        )
+        entry["name"] = min(entry["name"], name)
+        entry["count"] += int(number)
+    for name, done, total_n, draft in scoped_rows:
+        entry = folded.setdefault(
+            normalize_system_name(name),
+            {"name": name, "count": 0, "done": 0, "total": 0, "draft": 0},
+        )
+        entry["name"] = min(entry["name"], name)
+        entry["done"] += int(done or 0)
+        entry["total"] += int(total_n or 0)
+        entry["draft"] += int(draft or 0)
+    systems = [
+        {
+            "name": entry["name"],
+            "count": entry["count"],
+            "done": entry["done"],
+            "total": entry["total"],
+            "draft": entry["draft"] if can_draft else None,
+        }
+        for _key, entry in sorted(folded.items())
+    ]
     assignee_rows = db.execute(
         select(InspectionTask.assignee_id, func.count())
         .where(
@@ -611,23 +623,50 @@ def field_sheets(
     view: str | None,
     limit: int,
     cursor: str | None,
+    completed_within_days: int | None = None,
 ) -> tuple[list[InspectionTask], str | None, dict]:
-    """列、下一頁 cursor 與頂端 `header`（晶片張數、樓層鈕、補照片數）。"""
+    """列、下一頁 cursor 與頂端 `header`（晶片張數、樓層鈕、補照片數）。
+
+    `view="OPEN"` 與 `completed_within_days` 是舊現場頁的過渡行為（只要
+    未完成的單、已完成只看最近 N 天）；用了後 `header["total_count"]`
+    帶符合條件的總筆數，由呼叫端取出。
+    """
     base = field_base(
         scope, assigned_to_me=assigned_to_me, project_id=project_id
     )
     search = [text_search(q, project_name=True)] if q else []
     floor_filter = [floor_condition(floor)] if floor else []
-    view_filter = [InspectionTask.status == FIELD_STATUS[view]] if view else []
+    if view == "OPEN":
+        view_filter = [InspectionTask.status.in_(("PENDING", "IN_PROGRESS"))]
+    else:
+        view_filter = (
+            [InspectionTask.status == FIELD_STATUS[view]] if view else []
+        )
+    recent: list[ColumnElement[bool]] = []
+    if completed_within_days is not None and view == "DONE":
+        recent = [
+            InspectionTask.completed_at
+            >= utc_now() - timedelta(days=completed_within_days)
+        ]
     fingerprint = hashlib.sha256(
-        json.dumps([assigned_to_me, str(project_id), q, floor, view]).encode()
+        json.dumps(
+            [
+                assigned_to_me,
+                str(project_id),
+                q,
+                floor,
+                view,
+                completed_within_days,
+            ]
+        ).encode()
     ).hexdigest()[:16]
     sort_time = func.coalesce(
         InspectionTask.completed_at,
         InspectionTask.dispatched_at,
         InspectionTask.created_at,
     )
-    where = [*base, *search, *floor_filter, *view_filter]
+    where = [*base, *search, *floor_filter, *view_filter, *recent]
+    total_where = list(where)
     key = decode_cursor(cursor, fingerprint)
     if key is not None:
         try:
@@ -685,6 +724,15 @@ def field_sheets(
         ],
         "needs_after_photos": needs_after_photos(db, base, search),
     }
+    if view == "OPEN" or recent:
+        header["total_count"] = int(
+            db.scalar(
+                select(func.count())
+                .select_from(InspectionTask)
+                .where(*total_where)
+            )
+            or 0
+        )
     return tasks, next_cursor, header
 
 
@@ -693,13 +741,15 @@ def needs_after_photos(
     base: list[ColumnElement[bool]],
     search: list[ColumnElement[bool]],
 ) -> int:
-    """最新紀錄是「改善中」、還沒有任何改善後照片的缺失數。
+    """最新紀錄是「改善中」、本輪還沒有改善後照片的缺失數。
 
     範圍是「我的／全部」、專案、搜尋篩出的單，不受狀態晶片與樓層影響。
     """
+    # 只認本輪（最新一筆改善紀錄）綁定的照片；前一輪（例如已改善後又被
+    # 判定未通過）的照片不能抵這一輪（SHT-R75）。
     photo = exists(
         select(1).where(
-            Evidence.deficiency_id == ResultDeficiency.id,
+            Evidence.follow_up_id == latest_follow_up_id(ResultDeficiency.id),
             Evidence.deleted_at.is_(None),
             Evidence.voided_at.is_(None),
         )
@@ -725,3 +775,17 @@ def needs_after_photos(
         )
         or 0
     )
+
+
+def resolve_system_names(
+    db: Session, project_id: UUID, name: str | None
+) -> tuple[str, ...]:
+    """專案內與 `name` 同一個系統（全半形、大小寫、前後空白不計）的拼法。"""
+    if not name:
+        return ()
+    stored = db.scalars(
+        select(InspectionTask.system_name)
+        .where(InspectionTask.project_id == project_id)
+        .distinct()
+    )
+    return tuple(matching_names(stored, name))

@@ -104,6 +104,10 @@ class TaskPatchBody(StrictBody):
     )
 
 
+# 舊現場頁固定用的頁大小；只用來辨識它的未完成清單呼叫（T40 移除）。
+LEGACY_FIELD_PAGE_SIZE = 10
+
+
 @router.get("/projects/{project_id}/inspection-task-assignees")
 def assignees(
     project_id: UUID,
@@ -186,6 +190,24 @@ def field_inspection_tasks(
         query.project_id
     ):
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    view = query.view.value if query.view else None
+    # 舊現場頁過渡（T40 移除）：`status` 對應 `view`；沒帶任何新參數且
+    # `limit=10`（舊頁的頁大小）時只回未完成的單，因為舊頁拒絕已完成列。
+    if query.status is not None:
+        view = {
+            "PENDING": "WAITING",
+            "IN_PROGRESS": "INCOMPLETE",
+            "COMPLETED": "DONE",
+        }[query.status]
+    elif (
+        view is None
+        and query.floor is None
+        and query.q is None
+        and query.project_id is None
+        and query.cursor is None
+        and query.limit == LEGACY_FIELD_PAGE_SIZE
+    ):
+        view = "OPEN"
     tasks, next_cursor, header = field_sheets(
         db,
         scope,
@@ -193,14 +215,17 @@ def field_inspection_tasks(
         project_id=query.project_id,
         q=query.q or None,
         floor=query.floor or None,
-        view=query.view.value if query.view else None,
+        view=view,
         limit=query.limit,
         cursor=query.cursor,
+        completed_within_days=query.completed_within_days,
     )
+    total_count = header.pop("total_count", None)
     return {
         "items": field_rows_out(db, tasks, scope),
         "next_cursor": next_cursor,
         "header": header,
+        "total_count": total_count,
     }
 
 

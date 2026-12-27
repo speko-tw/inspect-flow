@@ -32,6 +32,7 @@ from app.services.sheet_scope import (
     ViewerScope,
     has_open_deficiency,
 )
+from app.services.system_names import normalize_system_name
 
 TYPES = ("INTAKE", "BUILD", "TEST")
 
@@ -77,11 +78,9 @@ def summary_matrix(
 ) -> tuple[dict, int | None]:
     """系統×類型矩陣與草稿數；草稿與作廢不計入 `total`（SHT-R84）。"""
     can_draft = scope.can_office(project_id)
-    system_key = func.lower(InspectionTask.system_name)
-    rows = db.execute(
+    raw_rows = db.execute(
         select(
-            system_key,
-            func.min(InspectionTask.system_name),
+            InspectionTask.system_name,
             InspectionTask.inspection_type,
             func.sum(
                 case(
@@ -124,8 +123,20 @@ def summary_matrix(
             *visible_conditions(scope, project_id),
             InspectionTask.status != "CANCELLED",
         )
-        .group_by(system_key, InspectionTask.inspection_type)
+        .group_by(InspectionTask.system_name, InspectionTask.inspection_type)
     ).all()
+    # 同一個系統的不同拼法併成一格（共用建立與篩選的正規化）。
+    merged: dict[tuple[str, str], list] = {}
+    for name, kind, *numbers in raw_rows:
+        key = (normalize_system_name(name), kind)
+        row = merged.setdefault(key, [name, kind, 0, 0, 0, 0])
+        row[0] = min(row[0], name)
+        for index, value in enumerate(numbers):
+            row[2 + index] += int(value or 0)
+    rows = [
+        (key[0], row[0], row[1], *row[2:])
+        for key, row in sorted(merged.items())
+    ]
     systems: dict[str, dict] = defaultdict(
         lambda: {"name": "", "cells": dict.fromkeys(TYPES)}
     )

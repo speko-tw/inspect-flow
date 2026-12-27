@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
-from sqlalchemy import and_, exists, false, or_, select
+from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -21,7 +21,11 @@ from app.models import (
     DeficiencyFollowUp,
     InspectionResult,
     InspectionTask,
+    Report,
+    ReportSelection,
+    ReportSeries,
     ResultDeficiency,
+    TaskInspectionItem,
 )
 from app.permission_codes import PermissionCode, permission_code_scope
 from app.services.access_summary import OFFICE_PERMISSION_CODES
@@ -99,11 +103,11 @@ def valid_fail_results() -> ColumnElement[bool]:
     )
 
 
-def latest_follow_up_state(deficiency_id: Any) -> ColumnElement:
-    """缺失最新一筆改善紀錄的狀態（無紀錄為 NULL＝待處理）。"""
+def _latest_follow_up(deficiency_id: Any, column: Any) -> ColumnElement:
+    """缺失最新一筆改善紀錄的某一欄（無紀錄為 NULL）。"""
     newer = DeficiencyFollowUp.__table__.alias("newer_follow_up")
     return (
-        select(DeficiencyFollowUp.state)
+        select(column)
         .where(
             DeficiencyFollowUp.deficiency_id == deficiency_id,
             ~exists(
@@ -124,6 +128,16 @@ def latest_follow_up_state(deficiency_id: Any) -> ColumnElement:
         .limit(1)
         .scalar_subquery()
     )
+
+
+def latest_follow_up_state(deficiency_id: Any) -> ColumnElement:
+    """缺失最新一筆改善紀錄的狀態（無紀錄為 NULL＝待處理）。"""
+    return _latest_follow_up(deficiency_id, DeficiencyFollowUp.state)
+
+
+def latest_follow_up_id(deficiency_id: Any) -> ColumnElement:
+    """缺失最新一筆改善紀錄（＝本輪）的識別；照片靠它判斷是不是本輪的。"""
+    return _latest_follow_up(deficiency_id, DeficiencyFollowUp.id)
 
 
 def deficiency_unimproved() -> ColumnElement[bool]:
@@ -174,16 +188,62 @@ def overdue_info(task: InspectionTask, today: date) -> dict:
     return {"is_overdue": False, "days": 0}
 
 
-def in_report_condition(mode: str) -> ColumnElement[bool]:
-    """已完成且（未）被未取代的報告收錄。
+# 報告收錄單的唯一接點（SHT-R45、R58、RPT-R42）：以現有報告的挑選資料
+# 判定「這張單被哪些報告收錄」。報告線 B3 提供正式的
+# `report_refs_for_tasks` 後，只換這一段的來源，清單、概況與篩選都跟著換。
+_OPEN_REPORT_STATES = ("DRAFT", "GENERATING", "PENDING_ISSUE")
+_REPORT_ITEM_TYPE = "inspection_item"
 
-    TODO(B3)：報告線的 `report_refs_for_tasks` 落地後改接真正的收錄表。
-    目前報告尚未以查驗單為單位收錄，所以沒有任何單被收進報告：
-    `NONE` 等於所有已完成的單、`ANY` 一張也沒有。
+
+def _report_linked(visible_states: ColumnElement[bool]) -> ColumnElement[bool]:
+    """EXISTS：這張單的檢查表被一份（可見狀態的）報告勾選收錄。
+
+    只算已勾選、未取消、未被取代的報告；挑選的來源記錄是單上的檢查項目。
     """
-    if mode == "ANY":
-        return false()
-    return InspectionTask.status == "COMPLETED"
+    return exists(
+        select(1)
+        .select_from(ReportSelection)
+        .join(
+            TaskInspectionItem,
+            TaskInspectionItem.id == ReportSelection.source_record_id,
+        )
+        .join(Report, Report.id == ReportSelection.report_id)
+        .where(
+            TaskInspectionItem.task_id == InspectionTask.id,
+            ReportSelection.selection_type == _REPORT_ITEM_TYPE,
+            ReportSelection.selected.is_(True),
+            visible_states,
+        )
+    )
+
+
+def in_report_condition(mode: str, scope: ViewerScope) -> ColumnElement[bool]:
+    """已完成且（未）被報告收錄（SHT-R80 的 `in_report`）。
+
+    未核發的報告（草稿、產出中、待核發）只有查核人員以上推得出來
+    （SHT-R58）：查閱人員只看得到已核發現行版，所以對他們而言，只被
+    草稿報告收錄的單仍是「還沒收進報告」。
+    """
+    if scope.is_admin:
+        states: ColumnElement[bool] = Report.status.in_(
+            ("ISSUED", *_OPEN_REPORT_STATES)
+        )
+    else:
+        inspectors = [
+            project_id
+            for project_id in scope.by_project
+            if scope.can_inspect(project_id)
+        ]
+        states = or_(
+            Report.status == "ISSUED",
+            and_(
+                Report.status.in_(_OPEN_REPORT_STATES),
+                InspectionTask.project_id.in_(inspectors),
+            ),
+        )
+    linked = _report_linked(states)
+    completed = InspectionTask.status == "COMPLETED"
+    return and_(completed, linked if mode == "ANY" else ~linked)
 
 
 def report_refs_for_tasks(
@@ -194,8 +254,39 @@ def report_refs_for_tasks(
 ) -> dict[uuid.UUID, list[dict]]:
     """每張單收進的報告 `{id, number, state}`；沒有紀錄的單不出現。
 
-    TODO(B3)：由報告線（RPT-R42）接上真正的收錄查詢；在那之前回空，
-    不編造報告編號或數量。
+    `include_unissued=False`（查閱人員的清單）只列已核發的現行版。
     """
-    del session, task_ids, include_unissued
-    return {}
+    if not task_ids:
+        return {}
+    states = (
+        ("ISSUED", *_OPEN_REPORT_STATES) if include_unissued else ("ISSUED",)
+    )
+    rows = session.execute(
+        select(
+            TaskInspectionItem.task_id,
+            Report.id,
+            ReportSeries.document_number,
+            Report.status,
+            Report.created_at,
+        )
+        .select_from(ReportSelection)
+        .join(
+            TaskInspectionItem,
+            TaskInspectionItem.id == ReportSelection.source_record_id,
+        )
+        .join(Report, Report.id == ReportSelection.report_id)
+        .join(ReportSeries, ReportSeries.id == Report.series_id)
+        .where(
+            TaskInspectionItem.task_id.in_(task_ids),
+            ReportSelection.selection_type == _REPORT_ITEM_TYPE,
+            ReportSelection.selected.is_(True),
+            Report.status.in_(states),
+        )
+        .order_by(Report.created_at, Report.id)
+    ).all()
+    refs: dict[uuid.UUID, list[dict]] = {}
+    for task_id, report_id, number, state, _created in rows:
+        entries = refs.setdefault(task_id, [])
+        if all(entry["id"] != report_id for entry in entries):
+            entries.append({"id": report_id, "number": number, "state": state})
+    return refs

@@ -33,12 +33,15 @@ from app.models import (
     TaskSnapshotTextStandard,
     User,
 )
+from app.services import sheet_legacy as legacy
 from app.services.batch_load import load_by_id, load_grouped
+from app.services.completion_validation import defect_counts
 from app.services.inspection_results import serialize_results
 from app.services.inspection_results_drafts import (
     fill_progress_batch,
     last_photo,
 )
+from app.services.result_deficiency_core import follow_up_counts
 from app.services.sheet_scope import (
     ViewerScope,
     deficiency_unimproved,
@@ -270,6 +273,9 @@ class SheetContext:
         self.deficiency = deficiency_summaries(db, ids)
         self.records = records_exist(db, ids)
         self.photos = photo_totals(db, ids)
+        # 舊畫面過渡欄位用的缺失計數（有效不符合與已改善），批次查詢。
+        self.defects: dict = defect_counts(db, ids) if ids else {}
+        self.improved: dict = follow_up_counts(db, ids) if ids else {}
         # 查閱人員的清單只含已核發的現行版報告（RPT-R24）。
         self.reports: dict[UUID, list[dict]] = {}
         for project_id in project_ids:
@@ -374,6 +380,7 @@ class SheetContext:
             "creation_group_id": task.creation_group_id,
             "row_version": task.row_version,
             "created_at": task.created_at,
+            **legacy.office_fields(self, task),
         }
 
     def field_row(self, task: InspectionTask) -> dict:
@@ -422,6 +429,7 @@ class SheetContext:
             "progress": sheet["progress"],
             "deficiency": sheet["deficiency"],
             "photo_count": sheet["photo_count"],
+            **legacy.field_row_fields(self, task),
         }
 
 
@@ -624,6 +632,8 @@ def sheet_detail_out(
         **context.sheet(task),
         "points": sheet_points(db, task, scope),
         **detail_extras(db, task, scope, context),
+        # 單頁給舊任務頁完整快照；清單列只有精簡版。
+        "items": legacy.full_items(db, [task]).get(task.id),
     }
 
 
@@ -646,6 +656,7 @@ def field_detail_out(
         "allowed_actions": sheet["allowed_actions"],
         "row_version": task.row_version,
         "last_photo": extras["last_photo"],
+        **legacy.field_detail_fields(db, task, scope.user_id),
     }
 
 

@@ -686,3 +686,38 @@ def test_list_and_stats_stay_fast_at_two_thousand_sheets(world):
     assert best(path + "/inspection-tasks", limit=100, view="PENDING") < 0.3
     assert best(path + "/inspection-task-stats") < 0.3
     assert best(path + "/workflow-summary") < 0.3
+
+
+def test_system_names_use_one_normalization_everywhere(world, db_session):
+    """全形、大小寫與前後空白視為同一個系統：建立、篩選、統計、矩陣一致。"""
+    first = _open(world, 1, name="A", system={"name": "DEMO Ａ"})
+    second = _open(world, 1, name="B", system={"name": " demo a "})
+    third = _open(world, 1, name="C", system={"name": "Ｐlumbing"})
+    # 建立時沿用先建的拼法，不會裂成兩個系統。
+    sheets = {
+        row["id"]: row["system"]["name"] for row in _listed(world)[0]["items"]
+    }
+    assert sheets[second[0]] == sheets[first[0]] == "DEMO Ａ"
+    # 就算資料庫裡已有不同拼法（舊資料），查詢也併成一個系統。
+    db_session.execute(
+        update(InspectionTask)
+        .where(InspectionTask.id == UUID(second[0]))
+        .values(system_name="demo a")
+    )
+    db_session.commit()
+    for spelling in ("DEMO Ａ", "demo a", " ＤＥＭＯ　Ａ ", "Demo A"):
+        found = {
+            r["id"] for r in _listed(world, system_name=spelling)[0]["items"]
+        }
+        assert found == {first[0], second[0]}, spelling
+    stats = _stats(world)
+    groups = [row for row in stats["by_system"] if row["count"]]
+    assert sorted(row["count"] for row in groups) == [1, 2]
+    matrix = world["admin"].get(_base(world) + "/workflow-summary").json()
+    cells = [
+        row["cells"]["TEST"]["total"]
+        for row in matrix["matrix"]["rows"]
+        if row["cells"]["TEST"]
+    ]
+    assert sorted(cells) == [1, 2]
+    assert third

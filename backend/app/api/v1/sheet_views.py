@@ -25,6 +25,7 @@ from app.services.sheet_events import sheet_events
 from app.services.sheet_queries import (
     SheetFilters,
     list_sheets,
+    resolve_system_names,
     sheet_stats,
 )
 from app.services.sheet_scope import viewer_for_project
@@ -40,12 +41,32 @@ def project_exists(project_id: UUID, db: Db) -> None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
 
 
-def _filters(query: SheetListQuery | SheetStatsQuery) -> SheetFilters:
+# 舊進度頁的狀態篩選值對應新的 `view`（T40 移除）。
+_LEGACY_VIEWS = {
+    "DRAFT": "DRAFT",
+    "PENDING": "PENDING",
+    "IN_PROGRESS": "IN_PROGRESS",
+    "COMPLETED": "COMPLETED",
+    "CANCELLED": "VOIDED",
+}
+
+
+def _effective_view(query: SheetListQuery | SheetStatsQuery) -> str:
+    legacy = getattr(query, "status", None)
+    if legacy is not None and query.view.value == "ALL":
+        return _LEGACY_VIEWS[legacy.value]
+    return query.view.value
+
+
+def _filters(
+    query: SheetListQuery | SheetStatsQuery, db: Db, project_id: UUID
+) -> SheetFilters:
     return SheetFilters(
         inspection_type=(
             query.inspection_type.value if query.inspection_type else None
         ),
         system_name=query.system_name or None,
+        system_names=resolve_system_names(db, project_id, query.system_name),
         assignee_id=getattr(query.assignee_id, "value", query.assignee_id),
         dispatched_by_me=bool(query.dispatched_by_me),
         in_report=query.in_report.value if query.in_report else None,
@@ -53,7 +74,7 @@ def _filters(query: SheetListQuery | SheetStatsQuery) -> SheetFilters:
         zone_id=query.zone_id,
         q=query.q or None,
         name_exact=query.name_exact,
-        view=query.view.value,
+        view=_effective_view(query),
     )
 
 
@@ -76,11 +97,14 @@ def sheets(
     非成員回 403（沿用原清單的行為）；專案不存在回 404。
     """
     scope = viewer_for_project(db, project_id)
+    if query.needs_reinspection:
+        # 舊進度頁的「待重查」篩選：該旗標已不對外輸出，恆為空。
+        return {"items": [], "next_cursor": None}
     tasks, next_cursor = list_sheets(
         db,
         scope,
         project_id,
-        _filters(query),
+        _filters(query, db, project_id),
         sort=query.sort.value,
         limit=query.limit,
         cursor=query.cursor,
@@ -107,7 +131,7 @@ def sheet_counts(
         db,
         viewer_for_project(db, project_id),
         project_id,
-        _filters(query),
+        _filters(query, db, project_id),
     )
 
 

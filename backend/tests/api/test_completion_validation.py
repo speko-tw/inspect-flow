@@ -1228,7 +1228,7 @@ def test_field_detail_exposes_completion_identity_snapshots(
     _ready(world, monkeypatch, tmp_path)
     path = f"/api/v1/field/inspection-tasks/{world['task_id']}"
     before = world["field"].get(path).json()
-    assert "completed_by" not in before
+    assert before["completed_by"] is None
     assert before["actual_inspector"] is None
     assert before["proxy_entry"] is False
     actor = world["field_user"]
@@ -1258,16 +1258,24 @@ def test_field_detail_exposes_completion_identity_snapshots(
     detail = world["field"].get(path)
     assert detail.status_code == 200, detail.text
     data = detail.json()
-    # 現場單張只回實際檢查人；完成者的姓名快照由內業單張的
-    # completed_by_user 讀回，改名後仍是事件當時的姓名。
+    # 舊現場頁過渡欄位：完成者姓名與是否本人（T40 隨舊頁移除）。
+    assert data["completed_by"] == {
+        "name_zh": original_name,
+        "is_me": True,
+        "name_source": "event_time",
+    }
     assert data["actual_inspector"] == expected_inspector
     assert data["proxy_entry"] is (mode != "self")
-    office = world["admin"].get(f"/api/v1/inspection-tasks/{world['task_id']}")
-    assert office.status_code == 200, office.text
-    assert office.json()["completed_by_user"]["name_zh"] == original_name
     other = world["field_two"].get(path)
     assert other.status_code == 200, other.text
-    assert other.json()["actual_inspector"] == expected_inspector
+    assert other.json()["completed_by"] == {
+        "name_zh": original_name,
+        "is_me": False,
+        "name_source": "event_time",
+    }
+    # 內業單張的完成者姓名也是事件當時的快照。
+    office = world["admin"].get(f"/api/v1/inspection-tasks/{world['task_id']}")
+    assert office.json()["completed_by_user"]["name_zh"] == original_name
 
 
 def test_precheck_maps_stored_measurements_to_display_field_ids(
