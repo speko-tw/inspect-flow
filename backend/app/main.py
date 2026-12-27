@@ -70,8 +70,8 @@ from app.api.v1.result_corrections import router as result_corrections_router
 from app.api.v1.result_deficiencies import router as result_deficiencies_router
 from app.api.v1.result_deficiency_core import router as deficiencies_router
 from app.api.v1.setup import router as setup_router
-from app.api.v1.support_reports import router as support_reports_router
 from app.api.v1.sheet_views import router as sheet_views_router
+from app.api.v1.support_reports import router as support_reports_router
 from app.api.v1.template_library import (
     category_router,
     system_router,
