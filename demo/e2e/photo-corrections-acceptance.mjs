@@ -141,9 +141,11 @@ async function assertAboveActions(control, name) {
 /** 重複同文錯誤與照片區外的重送列，覆蓋 #1006 第4、5項。 */
 async function checkFieldFeedback() {
   const input = page.locator('.sheet-answer-form input[type="text"]').first()
-  // 半填應可暫存；用中斷真請求測兩次同文錯誤與輸入保留。
-  await page.route('**/api/v1/inspection-tasks/*/result-drafts/*', (route) =>
-    route.abort('failed'),
+  // 已答過的項目改值走正式結果端點，未答過的走草稿端點；兩條都中斷，
+  // 才能測兩次同文錯誤與輸入保留，不依賴這個項目原本有沒有答案。
+  await page.route(
+    '**/api/v1/inspection-tasks/*/{result-drafts,results}/*',
+    (route) => route.abort('failed'),
   )
   await input.fill('E2E 改動')
   for (let n = 0; n < 2; n += 1) {
@@ -180,7 +182,7 @@ async function checkFieldFeedback() {
     checks.push({ name: 'same error is revealed again', n, rect })
   }
   assert.equal(await input.inputValue(), 'E2E 改動')
-  await page.unroute('**/api/v1/inspection-tasks/*/result-drafts/*')
+  await page.unroute('**/api/v1/inspection-tasks/*/{result-drafts,results}/*')
   // 重新讀取放棄這份草稿；不覆寫作答 fixture。
   page.once('dialog', (dialog) => dialog.accept())
   await page.reload()
@@ -201,8 +203,10 @@ async function checkFieldFeedback() {
     .getByRole('button', { name: '手動重送', exact: true })
     .waitFor({ timeout: 30000 })
   await page.getByRole('button', { name: '項目清單', exact: true }).click()
-  await page.getByRole('button', { name: '前往重試', exact: true }).click()
+  // 項目清單頁自己就有失敗列與「手動重送」，不再需要另一顆「前往重試」；
+  // 用鍵盤聚焦它（與使用者 Tab 過去相同）來驗證不會被固定列遮住。
   const retry = page.getByRole('button', { name: '手動重送', exact: true })
+  await retry.focus()
   assert.equal(await retry.evaluate((e) => e === document.activeElement), true)
   assert.equal(
     await retry.evaluate((e) => Boolean(e.closest('.field-result-area'))),
@@ -285,7 +289,8 @@ try {
   await checkFieldFeedback()
   await page.getByRole('button', { name: '完成查驗（還剩 0 項）' }).click()
   await page.getByRole('heading', { name: '完成前，先看一眼' }).waitFor()
-  await page.getByRole('button', { name: '確認完成', exact: true }).click()
+  // 檢視頁底部同一顆「完成查驗」才會跳出最後確認框。
+  await page.getByRole('button', { name: '完成查驗（還剩 0 項）' }).click()
   const completed = page.waitForResponse(
     (r) =>
       r.request().method() === 'POST' &&
@@ -296,7 +301,7 @@ try {
     .getByRole('button', { name: '確認完成查驗', exact: true })
     .click()
   assert.equal((await completed).status(), 200)
-  await page.getByText('完成驗證走查任務 已完成。', { exact: true }).waitFor()
+  await page.getByText('已完成查驗：完成驗證走查任務', { exact: true }).waitFor()
   await page.goto(taskUrl)
   // 完成後以新的讀取建立照片基線，避免剛重送的重讀仍在路上。
   await page.reload()
