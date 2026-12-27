@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import event, insert, select
 
 from app.db.clock import utc_now
+from app.db.engine import get_engine
 from app.models import AuditLog
 from app.schemas import inspection_sheet as wire
 from tests.api.test_inspection_planning_api import _planning_world
@@ -252,7 +253,8 @@ def test_events_page_with_cursor_and_fixed_query_count(
     garbage = _events(world["admin"], task_id, cursor="zzz")
     assert garbage.status_code == 422
 
-    engine = db_session.get_bind()
+    # 要掛在 API 實際使用的引擎上；掛錯引擎會抓到 0 筆，0 等於 0 照樣通過。
+    engine = get_engine()
 
     def statements(limit):
         seen = []
@@ -268,6 +270,7 @@ def test_events_page_with_cursor_and_fixed_query_count(
             )
         finally:
             event.remove(engine, "before_cursor_execute", record)
+        assert seen, "沒有抓到任何 SQL：監聽的引擎不對"
         return len(seen)
 
     assert statements(2) == statements(100)

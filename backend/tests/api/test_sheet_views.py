@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import event, select, update
 
 from app.db.clock import utc_now
+from app.db.engine import get_engine
 from app.models import (
     DeficiencyFollowUp,
     InspectionResult,
@@ -363,8 +364,9 @@ def test_stats_equal_list_counts_and_exclude_their_own_dimension(
     assert stats["voided_count"] == 0
 
 
-def test_list_and_stats_use_a_fixed_number_of_queries(world, db_session):
-    engine = db_session.get_bind()
+def test_list_and_stats_use_a_fixed_number_of_queries(world):
+    # 要掛在 API 實際使用的引擎上；掛錯引擎會抓到 0 筆，0 等於 0 照樣通過。
+    engine = get_engine()
 
     def count_for(path, **params):
         statements = []
@@ -378,6 +380,7 @@ def test_list_and_stats_use_a_fixed_number_of_queries(world, db_session):
             assert response.status_code == 200, response.text
         finally:
             event.remove(engine, "before_cursor_execute", record)
+        assert statements, "沒有抓到任何 SQL：監聽的引擎不對"
         return len(statements)
 
     _open(world, 3)
