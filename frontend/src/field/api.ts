@@ -141,6 +141,7 @@ export interface FieldResultTable {
 export interface FieldInspectionResult {
   point_id: string
   outcome: 'PASS' | 'FAIL' | 'NA'
+  na_kind?: 'NONE' | 'CANNOT_MEASURE' | null
   severity: 'MINOR' | 'MODERATE' | 'SEVERE' | null
   comment: string | null
   na_reason: string | null
@@ -194,17 +195,18 @@ export async function fetchFieldResults(
     undefined,
     FieldApiError,
   )
-  if (!isFieldResultTable(body)) {
+  const table = parseFieldResultTable(body)
+  if (!table) {
     throw new Error('Field result response has an unexpected shape')
   }
-  return body
+  return table
 }
 
-function isFieldResultTable(value: unknown): value is FieldResultTable {
-  if (!isRecord(value) || typeof value.has_defects !== 'boolean') return false
-  return (
-    Array.isArray(value.items) &&
-    value.items.every(
+function parseFieldResultTable(value: unknown): FieldResultTable | null {
+  if (!isRecord(value) || typeof value.has_defects !== 'boolean') return null
+  if (
+    !Array.isArray(value.items) ||
+    !value.items.every(
       (item: unknown) =>
         isRecord(item) &&
         typeof item.item_id === 'string' &&
@@ -220,7 +222,10 @@ function isFieldResultTable(value: unknown): value is FieldResultTable {
             point.measurement_fields.every(
               (field: unknown) =>
                 isRecord(field) &&
-                typeof field.id === 'string' &&
+                typeof field.field_id === 'string' &&
+                (field.id === undefined ||
+                  (typeof field.id === 'string' &&
+                    field.id === field.field_id)) &&
                 typeof field.name === 'string' &&
                 (field.field_type === 'text' ||
                   field.field_type === 'number') &&
@@ -229,7 +234,46 @@ function isFieldResultTable(value: unknown): value is FieldResultTable {
             (point.result === null || isFieldInspectionResult(point.result)),
         ),
     )
-  )
+  ) {
+    return null
+  }
+
+  const wire = value as unknown as {
+    has_defects: boolean
+    items: Array<{
+      item_id: string
+      title: string
+      item_status: string
+      needs_reinspection: boolean
+      points: Array<{
+        point_id: string
+        sequence: number
+        title: string
+        measurement_fields: Array<{
+          field_id: string
+          name: string
+          field_type: 'text' | 'number'
+          unit: string | null
+        }>
+        result: FieldInspectionResult | null
+      }>
+    }>
+  }
+  return {
+    has_defects: wire.has_defects,
+    items: wire.items.map((item) => ({
+      ...item,
+      points: item.points.map((point) => ({
+        ...point,
+        measurement_fields: point.measurement_fields.map((field) => ({
+          id: field.field_id,
+          name: field.name,
+          field_type: field.field_type,
+          unit: field.unit,
+        })),
+      })),
+    })),
+  } as FieldResultTable
 }
 
 function isFieldInspectionResult(
@@ -243,6 +287,10 @@ function isFieldInspectionResult(
       ['MINOR', 'MODERATE', 'SEVERE'].includes(String(value.severity))) &&
     optionalText(value.comment) &&
     optionalText(value.na_reason) &&
+    (value.na_kind === undefined ||
+      value.na_kind === null ||
+      value.na_kind === 'NONE' ||
+      value.na_kind === 'CANNOT_MEASURE') &&
     Number.isInteger(value.revision) &&
     Number(value.revision) > 0 &&
     typeof value.updated_at === 'string' &&
@@ -269,6 +317,7 @@ export async function saveFieldResult(
     severity?: FieldInspectionResult['severity']
     comment?: string
     na_reason?: string
+    na_kind?: 'NONE' | 'CANNOT_MEASURE'
     measurements: Array<{ field_id: string; value: string }>
     expected_revision?: number
   },

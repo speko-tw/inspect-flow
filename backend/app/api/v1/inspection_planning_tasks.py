@@ -423,10 +423,18 @@ def field_inspection_tasks(
 
     defects = defect_counts(db, [task.id for task in items])
     improved = follow_up_counts(db, [task.id for task in items])
+    from app.services.inspection_results_drafts import fill_progress_batch
+
+    progress = fill_progress_batch(db, items)
     result = {
         "items": [
             {
-                **_field_task_summary(db, task, detail=False),
+                **_field_task_summary(
+                    db,
+                    task,
+                    detail=False,
+                    progress=progress[task.id],
+                ),
                 "has_defects": defects.get(task.id, 0) > 0,
                 "defect_count": defects.get(task.id, 0),
                 "improved_count": improved.get(task.id, 0),

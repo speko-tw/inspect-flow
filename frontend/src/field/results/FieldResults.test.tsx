@@ -164,7 +164,7 @@ function renderResults(
   photos: Parameters<typeof FieldResults>[0]['photos'] = [],
   onPhotoCorrected?: Parameters<typeof FieldResults>[0]['onPhotoCorrected'],
 ) {
-  vi.stubGlobal('fetch', fetcher)
+  vi.stubGlobal('fetch', wireFieldResultsFetcher(fetcher))
   const router = createMemoryRouter(
     [
       { path: '/tasks', element: <p>任務清單</p> },
@@ -192,6 +192,67 @@ function renderResults(
     { initialEntries: ['/tasks', '/tasks/task-1'], initialIndex: 1 },
   )
   return { ...render(<RouterProvider router={router} />), router }
+}
+
+function wireFieldResultsFetcher(fetcher: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const response = await fetcher(input, init)
+    const url = new URL(String(input), 'https://testserver')
+    if (
+      url.pathname.endsWith('/results') &&
+      (!init?.method || init.method === 'GET') &&
+      response.ok
+    ) {
+      return toFieldResultsWireResponse(response)
+    }
+    return response
+  }
+}
+
+function toFieldResultsWireResponse(response: Response): Promise<Response> {
+  return response
+    .clone()
+    .json()
+    .then((body: unknown) => {
+      if (!isRecord(body) || !Array.isArray(body.items)) return response
+      return Response.json({
+        ...body,
+        items: body.items.map((item: unknown) => {
+          if (!isRecord(item) || !Array.isArray(item.points)) return item
+          return {
+            ...item,
+            points: item.points.map((point: unknown) => {
+              if (
+                !isRecord(point) ||
+                !Array.isArray(point.measurement_fields)
+              ) {
+                return point
+              }
+              return {
+                ...point,
+                measurement_fields: point.measurement_fields.map(
+                  (field: unknown) => {
+                    if (
+                      !isRecord(field) ||
+                      typeof field.id !== 'string' ||
+                      'field_id' in field
+                    ) {
+                      return field
+                    }
+                    const { id, ...rest } = field
+                    return { field_id: id, ...rest }
+                  },
+                ),
+              }
+            }),
+          }
+        }),
+      })
+    })
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -503,6 +564,7 @@ describe('現場逐項結果', () => {
     fireEvent.click(screen.getByRole('button', { name: '不適用' }))
     expect(screen.queryByRole('group', { name: /嚴重度/ })).toBeNull()
     expect(screen.queryByLabelText(/註解/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '應查但無法量測' }))
     expect(screen.getByLabelText(/不適用原因/)).toBeVisible()
   })
 
@@ -571,7 +633,7 @@ describe('現場逐項結果', () => {
     expect(answerActions?.querySelector('button')).not.toBeVisible()
   })
 
-  it('未預設判定並依 API 保存不適用原因', async () => {
+  it('未預設判定並依 API 保存「無此項目」', async () => {
     const fetcher = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input)
@@ -579,6 +641,7 @@ describe('現場逐項結果', () => {
           return Response.json({
             point_id: 'point-1',
             outcome: 'NA',
+            na_kind: 'NONE',
             severity: null,
             comment: null,
             na_reason: '此處無該設備',
@@ -601,9 +664,7 @@ describe('現場逐項結果', () => {
     ).not.toHaveAttribute('data-selected')
     expect(screen.queryByLabelText('不適用原因')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '不適用' }))
-    fireEvent.change(screen.getByLabelText(/不適用原因/), {
-      target: { value: '此處無該設備' },
-    })
+    fireEvent.click(screen.getByRole('button', { name: '無此項目' }))
     fireEvent.click(
       screen.getByRole('button', {
         name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/,
@@ -615,7 +676,63 @@ describe('現場逐項結果', () => {
         expect.objectContaining({ method: 'PUT' }),
       ),
     )
+    const request = fetcher.mock.calls.find(
+      ([, init]) => init?.method === 'PUT',
+    )
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({
+      outcome: 'NA',
+      na_kind: 'NONE',
+    })
     expect(await screen.findByText('已儲存這個項次。')).toBeVisible()
+  })
+
+  it('應查但無法量測要求原因並送出 CANNOT_MEASURE', async () => {
+    const fetcher = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes('/results') && init?.method === 'PUT') {
+          return Response.json({
+            point_id: 'point-1',
+            outcome: 'NA',
+            na_kind: 'CANNOT_MEASURE',
+            severity: null,
+            comment: null,
+            na_reason: '設備無法接近',
+            measurements: [],
+            revision: 1,
+            recorded_by: { name_zh: '示範人員', is_me: true },
+            updated_at: '2026-12-01T00:00:00Z',
+          })
+        }
+        return Response.json(table)
+      },
+    )
+    renderResults(task, fetcher)
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^開始作答，項次 \d+：/ }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '不適用' }))
+    fireEvent.click(screen.getByRole('button', { name: '應查但無法量測' }))
+    fireEvent.change(screen.getByLabelText(/不適用原因/), {
+      target: { value: '設備無法接近' },
+    })
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/,
+      }),
+    )
+    await waitFor(() =>
+      expect(
+        fetcher.mock.calls.find(([, init]) => init?.method === 'PUT'),
+      ).toBeDefined(),
+    )
+    const request = fetcher.mock.calls.find(
+      ([, init]) => init?.method === 'PUT',
+    )
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({
+      outcome: 'NA',
+      na_kind: 'CANNOT_MEASURE',
+      na_reason: '設備無法接近',
+    })
   })
 
   it('儲存後前往下一項，末項儲存後進入完成前檢查', async () => {
@@ -715,6 +832,7 @@ describe('現場逐項結果', () => {
       await screen.findByRole('button', { name: /^開始作答，項次 \d+：/ }),
     )
     fireEvent.click(screen.getByRole('button', { name: '不適用' }))
+    fireEvent.click(screen.getByRole('button', { name: '應查但無法量測' }))
     fireEvent.change(screen.getByLabelText(/不適用原因/), {
       target: { value: '保留我的草稿' },
     })
@@ -1021,7 +1139,7 @@ describe('現場逐項結果', () => {
         return Response.json({
           ready: false,
           problems: [
-            { item_id: 'item-1', point_id: null, kind: 'needs_reinspection' },
+            { item_id: 'item-1', point_id: null, kind: 'needs_refill' },
             { item_id: 'item-1', point_id: 'point-1', kind: 'result_missing' },
           ],
           summary: {
@@ -2993,7 +3111,7 @@ it.each([
         return Response.json(saved ? successTable : twoPointTable)
       },
     )
-    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('fetch', wireFieldResultsFetcher(fetcher))
     const coverageAt = (count: number) => ({
       all_points_satisfied: count === 2,
       items: [
@@ -3531,6 +3649,7 @@ it.each([
       await screen.findByRole('button', { name: /^開始作答，項次 \d+：/ }),
     )
     fireEvent.click(screen.getByRole('button', { name: '不適用' }))
+    fireEvent.click(screen.getByRole('button', { name: '應查但無法量測' }))
     fireEvent.change(screen.getByLabelText(/不適用原因/), {
       target: { value: '保留我的草稿' },
     })

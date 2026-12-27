@@ -26,7 +26,8 @@ from app.models import (
     User,
 )
 from tests.api.query_count import select_count
-from tests.api.test_completion_validation import _complete
+from tests.api.result_payloads import not_applicable_result
+from tests.api.test_completion_validation import _complete, _ready
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_inspection_planning_api import _dispatched_field_task
 from tests.api.test_results_voiding import _change
@@ -44,7 +45,7 @@ def _completed_defects(
             {"outcome": "FAIL", "severity": "MINOR", "comment": "待改善"}
             if outcome == "FAIL"
             else (
-                {"outcome": "NA", "na_kind": "NONE", "na_reason": "未施作"}
+                not_applicable_result("未施作", kind="NONE")
                 if outcome == "NA"
                 else {"outcome": "PASS", "comment": "符合"}
             )
@@ -1118,7 +1119,11 @@ def test_manual_deficiency_requires_completed_fail_and_engineer(
         invalid_body: dict[str, object] = {"description": "DEMO 缺失"}
         if severity != "OMITTED":
             invalid_body["severity"] = severity
-        invalid = world["admin"].post(url, json=invalid_body)
+        invalid = world["admin"].post(
+            url,
+            headers={"Idempotency-Key": str(uuid4())},
+            json=invalid_body,
+        )
         assert invalid.status_code == 422, invalid.text
     body = {
         "place_note": " 東側第 2 跨 ",
@@ -1134,7 +1139,9 @@ def test_manual_deficiency_requires_completed_fail_and_engineer(
         user_id=world["reader_user"].id,
         role="engineer",
     )
-    created = world["reader"].post(url, json=body)
+    created = world["reader"].post(
+        url, headers={"Idempotency-Key": str(uuid4())}, json=body
+    )
     assert created.status_code == 201, created.text
     assert created.json()["seq"] == 2
     assert created.json()["origin"] == "MANUAL"
@@ -1145,11 +1152,14 @@ def test_manual_deficiency_requires_completed_fail_and_engineer(
     pass_result = world["admin"].post(
         f"/api/v1/inspection-tasks/{task_id}/results/"
         f"{world['points'][1].source_point_id}/deficiencies",
+        headers={"Idempotency-Key": str(uuid4())},
         json={"description": "不應新增", "severity": "SEVERE"},
     )
     assert pass_result.status_code == 404
     another = world["reader"].post(
-        url, json={"description": "合法", "severity": "SEVERE"}
+        url,
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"description": "合法", "severity": "SEVERE"},
     )
     assert another.status_code == 201, another.text
     assert another.json()["seq"] == 3
@@ -1399,7 +1409,9 @@ def test_manual_deficiency_validates_task_result_and_text(
     prefix = f"/api/v1/inspection-tasks/{world['task_id']}/results"
     url = f"{prefix}/{point_id}/deficiencies"
     body = {"description": "DEMO 另一處", "severity": "MINOR"}
-    locked = world["admin"].post(url, json=body)
+    locked = world["admin"].post(
+        url, headers={"Idempotency-Key": str(uuid4())}, json=body
+    )
     assert locked.status_code == 409, locked.text
     assert locked.json()["error"]["code"] == "inspection_result.task_locked"
     _completed_defects(
@@ -1414,11 +1426,17 @@ def test_manual_deficiency_validates_task_result_and_text(
         {"description": "x" * 1001},
         {"place_note": "x" * 201},
     ):
-        invalid = world["admin"].post(url, json={**body, **changes})
+        invalid = world["admin"].post(
+            url,
+            headers={"Idempotency-Key": str(uuid4())},
+            json={**body, **changes},
+        )
         assert invalid.status_code == 422, invalid.text
     for point in world["points"][1:]:
         denied = world["admin"].post(
-            f"{prefix}/{point.source_point_id}/deficiencies", json=body
+            f"{prefix}/{point.source_point_id}/deficiencies",
+            headers={"Idempotency-Key": str(uuid4())},
+            json=body,
         )
         assert denied.status_code == 404, denied.text
     result = db_session.scalar(
@@ -1431,7 +1449,9 @@ def test_manual_deficiency_validates_task_result_and_text(
     result.voided_at = utc_now()
     result.void_reason = "STANDARD_CHANGED"
     db_session.commit()
-    denied = world["admin"].post(url, json=body)
+    denied = world["admin"].post(
+        url, headers={"Idempotency-Key": str(uuid4())}, json=body
+    )
     assert denied.status_code == 404, denied.text
     assert (
         db_session.scalars(
