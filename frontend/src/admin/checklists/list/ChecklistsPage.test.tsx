@@ -22,11 +22,19 @@ afterEach(() => {
   restore()
 })
 
-function show({ library = false, editable = true, closed = false } = {}) {
+function show({
+  library = false,
+  editable = true,
+  closed = false,
+  saved = false,
+} = {}) {
   return render(
     <MemoryRouter
       initialEntries={[
-        `/projects/${PROJECT_ID}/checklists${library ? '/library' : ''}`,
+        {
+          pathname: `/projects/${PROJECT_ID}/checklists${library ? '/library' : ''}`,
+          state: saved ? { checklistSaved: true } : undefined,
+        },
       ]}
     >
       <ProjectLifecycleContext value={closed ? 'CLOSED' : 'ACTIVE'}>
@@ -64,6 +72,20 @@ function show({ library = false, editable = true, closed = false } = {}) {
 }
 
 describe('SHT-AC07 檢查表清單', () => {
+  it('編輯器存完回來：說已儲存，並有「再新增一張檢查表」入口', async () => {
+    const user = userEvent.setup()
+    show({ saved: true })
+    expect(await screen.findByText(/已儲存檢查表/)).toBeVisible()
+    await user.click(screen.getByRole('link', { name: '再新增一張檢查表' }))
+    expect(screen.getByText('新增檢查表入口')).toBeInTheDocument()
+  })
+
+  it('沒有編輯權限或一般進入清單：不顯示已儲存提示', async () => {
+    show({ saved: true, editable: false })
+    await screen.findByRole('table', { name: '使用中的檢查表' })
+    expect(screen.queryByText(/已儲存檢查表/)).toBeNull()
+  })
+
   it('顯示類型、系統、項目數、使用張數與待補類型', async () => {
     show()
     const table = await screen.findByRole('table', {

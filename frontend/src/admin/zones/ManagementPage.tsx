@@ -405,6 +405,19 @@ export default function ManagementPage({
         {editing !== null && canManage && (
           <form
             id="t20-edit"
+            onKeyDown={(event) => {
+              // Esc 取消編輯（輸入法選字中的 Esc 只是取消選字，不算）。
+              if (
+                event.key !== 'Escape' ||
+                busy ||
+                event.nativeEvent.isComposing
+              )
+                return
+              event.preventDefault()
+              setEditing(null)
+              setName('')
+              setFloor('')
+            }}
             onSubmit={(event) => {
               event.preventDefault()
               save()
