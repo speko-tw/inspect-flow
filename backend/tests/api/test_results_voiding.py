@@ -666,7 +666,8 @@ def test_impact_and_standard_update_batch_results_across_tasks(
     impact_rows = _impact(w)
     assert all(row["has_result"] for row in impact_rows), impact_rows
     # 套用到每張未完成單是逐張比對該單目前的快照（SHT-R48），查詢數隨單數
-    # 小幅線性增加；守住「每多一張單最多多 12 次」（實測 11），不再要求完全持平。
+    # 小幅線性增加；守住「每多一張單最多多 12 次」（實測 11），
+    # 不再要求完全持平。
     assert edit_count() <= edit_one + 12 * len(task_ids[1:])
     db_session.expire_all()
     results = db_session.scalars(select(InspectionResult)).all()
