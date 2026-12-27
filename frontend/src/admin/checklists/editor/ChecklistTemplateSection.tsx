@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 
 import { canManageTemplateLibrary } from '../../../auth/landing'
 import { useCurrentUser } from '../../../auth/useCurrentUser'
-import { Button } from '../../../components'
+import { Button, Card } from '../../../components'
 import { type ChecklistOut } from '../../../sheets'
 import { ConfirmBox } from '../../../ui/ConfirmBox'
 import { Notice } from '../../../ui/Notice'
@@ -91,108 +91,112 @@ export function ChecklistTemplateSection({
       aria-labelledby="checklist-template-heading"
       className="checklist-template"
     >
-      <h2 id="checklist-template-heading">放進範本庫</h2>
-      {canSave && <p>把這張檢查表存成範本，其他專案就能直接從範本挑來用。</p>}
-      {canPropose && (
-        <p>
-          覺得這張表值得讓大家共用？送出建議，由範本管理者審核；
-          審核前不會動到範本庫。
-        </p>
-      )}
-      {(canSave || canPropose) && dirty && (
-        <Notice variant="info">
-          畫面上有還沒儲存的修改。範本只存已儲存的內容，請先按「儲存檢查表」。
-        </Notice>
-      )}
-      {!record.is_active && lifecycle === 'ACTIVE' && (
-        <p className="muted-text">停用的檢查表不能放進範本庫，請先恢復。</p>
-      )}
-      <div className="checklist-template-actions">
-        {canSave &&
-          (dirty ? (
-            <Button disabled>存成範本</Button>
-          ) : (
-            <Button
-              aria-label={`將「${record.title}」存成範本`}
-              onClick={() => {
-                setSaved(null)
-                setSaving(true)
-              }}
-            >
-              存成範本
-            </Button>
-          ))}
-        {canPropose &&
-          (dirty ? (
-            <Button disabled>建議加入範本庫</Button>
-          ) : (
-            <ProposeSuggestion
-              projectId={projectId}
-              itemId={record.id}
-              itemTitle={record.title}
-              onProposed={() => setRefresh((n) => n + 1)}
-            />
-          ))}
-      </div>
-      {canPropose && (
-        <p className="field-hint">
-          要直接存進範本庫，需要「範本管理權」，請找系統管理員開通。
-        </p>
-      )}
-      {saved && (
-        <Notice requestKey={saved.templateId} variant="success">
-          已將「{saved.name}」存入「{saved.where}」。{' '}
-          <Link
-            state={{
-              savedTemplateId: saved.templateId,
-              savedCategoryId: saved.categoryId,
-              savedSystemId: saved.systemId,
-            }}
-            to="/templates"
-          >
-            到範本庫查看
-          </Link>
-        </Notice>
-      )}
-      {mine.length > 0 && (
-        <div className="checklist-template-status">
-          <h3>這張檢查表的範本建議</h3>
-          <ul>
-            {mine.map((item) => (
-              <li key={item.id}>
-                <SuggestionStatusBadge status={item.status} />{' '}
-                <Link
-                  state={{ origin: 'project' } satisfies SuggestionNavState}
-                  to={suggestionPath('mine', item.id)}
-                >
-                  {item.title || item.source_item_title}（第 {item.revision_no}{' '}
-                  版）
-                </Link>
-                {item.status === 'RETURNED' && item.latest_return && (
-                  <span className="muted-text">
-                    {' '}
-                    退回原因：{item.latest_return.reason}
-                  </span>
-                )}
-              </li>
+      <Card className="checklist-block">
+        <h2 id="checklist-template-heading">放進範本庫</h2>
+        {canSave && (
+          <p>把這張檢查表存成範本，其他專案就能直接從範本挑來用。</p>
+        )}
+        {canPropose && (
+          <p>
+            覺得這張表值得讓大家共用？送出建議，由範本管理者審核；
+            審核前不會動到範本庫。
+          </p>
+        )}
+        {(canSave || canPropose) && dirty && (
+          <Notice variant="info">
+            畫面上有還沒儲存的修改。範本只存已儲存的內容，請先按「儲存檢查表」。
+          </Notice>
+        )}
+        {!record.is_active && lifecycle === 'ACTIVE' && (
+          <p className="muted-text">停用的檢查表不能放進範本庫，請先恢復。</p>
+        )}
+        <div className="checklist-template-actions">
+          {canSave &&
+            (dirty ? (
+              <Button disabled>存成範本</Button>
+            ) : (
+              <Button
+                aria-label={`將「${record.title}」存成範本`}
+                onClick={() => {
+                  setSaved(null)
+                  setSaving(true)
+                }}
+              >
+                存成範本
+              </Button>
             ))}
-          </ul>
+          {canPropose &&
+            (dirty ? (
+              <Button disabled>建議加入範本庫</Button>
+            ) : (
+              <ProposeSuggestion
+                projectId={projectId}
+                itemId={record.id}
+                itemTitle={record.title}
+                onProposed={() => setRefresh((n) => n + 1)}
+              />
+            ))}
         </div>
-      )}
-      {(canSave || canPropose || mine.length > 0) && (
-        <ProjectSuggestionLink projectId={projectId} refreshKey={refresh} />
-      )}
-      {saving && (
-        <SaveAsTemplateDialog
-          projectId={projectId}
-          record={record}
-          onCancel={() => setSaving(false)}
-          onSaved={(result) => {
-            setSaving(false)
-            setSaved(result)
-          }}
-        />
-      )}
+        {canPropose && (
+          <p className="field-hint">
+            要直接存進範本庫，需要「範本管理權」，請找系統管理員開通。
+          </p>
+        )}
+        {saved && (
+          <Notice requestKey={saved.templateId} variant="success">
+            已將「{saved.name}」存入「{saved.where}」。{' '}
+            <Link
+              state={{
+                savedTemplateId: saved.templateId,
+                savedCategoryId: saved.categoryId,
+                savedSystemId: saved.systemId,
+              }}
+              to="/templates"
+            >
+              到範本庫查看
+            </Link>
+          </Notice>
+        )}
+        {mine.length > 0 && (
+          <div className="checklist-template-status">
+            <h3>這張檢查表的範本建議</h3>
+            <ul>
+              {mine.map((item) => (
+                <li key={item.id}>
+                  <SuggestionStatusBadge status={item.status} />{' '}
+                  <Link
+                    state={{ origin: 'project' } satisfies SuggestionNavState}
+                    to={suggestionPath('mine', item.id)}
+                  >
+                    {item.title || item.source_item_title}（第{' '}
+                    {item.revision_no} 版）
+                  </Link>
+                  {item.status === 'RETURNED' && item.latest_return && (
+                    <span className="muted-text">
+                      {' '}
+                      退回原因：{item.latest_return.reason}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {(canSave || canPropose || mine.length > 0) && (
+          <ProjectSuggestionLink projectId={projectId} refreshKey={refresh} />
+        )}
+        {saving && (
+          <SaveAsTemplateDialog
+            projectId={projectId}
+            record={record}
+            onCancel={() => setSaving(false)}
+            onSaved={(result) => {
+              setSaving(false)
+              setSaved(result)
+            }}
+          />
+        )}
+      </Card>
     </section>
   )
 }

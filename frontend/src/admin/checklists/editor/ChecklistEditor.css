@@ -501,10 +501,13 @@
 
 /* 停用／恢復：一般區塊（可以反悔），和紅色的刪除區分開。 */
 .checklist-toggle {
+  margin-block: 24px 16px;
+}
+/* 和上面各段一樣的卡片：同一份內距、間距與對齊。 */
+.checklist-block {
   display: grid;
   gap: 8px;
   justify-items: start;
-  margin-block: 24px 16px;
 }
 .checklist-toggle h2,
 .checklist-toggle p {
@@ -587,9 +590,6 @@
 
 /* 放進範本庫：一般區塊，和停用、紅色刪除區分開。 */
 .checklist-template {
-  display: grid;
-  gap: 8px;
-  justify-items: start;
   margin-block: 24px 16px;
 }
 .checklist-template h2,
