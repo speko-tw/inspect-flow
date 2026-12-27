@@ -1,10 +1,13 @@
-"""T1 唯讀維運：列出儲存有檔、資料庫無記錄的 UUID，不刪除檔案。
+"""盤點孤兒檔；可在停寫且交易結束後重新確認引用並清理。
 
-在 backend 執行 ``uv run --locked python -m app.cli.check_evidence_storage``。
-使用 INSPECTFLOW_DATABASE_URL 與照片儲存設定；盤點期間應暫停寫入，
-避免把尚未提交交易的新檔誤認為孤兒；輸出只供維運，不是 API。
+預設只列出孤兒 UUID。``--delete-orphans`` 會重新確認引用並刪檔；
+執行前必須停止 app 與所有 worker，並等待既有交易結束。未停止寫入時，
+尚未提交的新檔看起來像孤兒，會被誤刪，所以必須再帶
+``--services-stopped`` 明示已停止；沒帶就拒絕並不刪任何檔。
 """
 
+import argparse
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import quote
@@ -23,6 +26,7 @@ from app.models import (
     ReportPhotoReference,
     ReportTemplateVersion,
 )
+from app.services.storage_cleanup import cleanup_unreferenced_files
 from app.storage import LocalStorage, Storage, get_storage_settings
 
 
@@ -70,15 +74,54 @@ def _readonly_engine() -> Engine:
     return create_engine(url).execution_options(postgresql_readonly=True)
 
 
-def main() -> int:
-    """只在成功完成盤點後輸出，資料庫或儲存錯誤以非零退出。"""
+def main(argv: list[str] | None = None) -> int:
+    """唯讀盤點孤兒檔；指定參數時可重試安全清理。"""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--delete-orphans",
+        action="store_true",
+        help="停寫並等交易結束後，重新確認引用再刪除孤兒檔",
+    )
+    parser.add_argument(
+        "--services-stopped",
+        action="store_true",
+        help="確認 app 與所有 worker 已停止；刪除孤兒檔時必填",
+    )
+    args = parser.parse_args([] if argv is None else argv)
+    if args.delete_orphans and not args.services_stopped:
+        print(
+            "refused: --delete-orphans needs --services-stopped. "
+            "Stop the app and every worker first and wait for open "
+            "transactions to finish; files of uncommitted writes look "
+            "like orphans. No file was deleted.",
+            file=sys.stderr,
+        )
+        return 2
     storage = LocalStorage(get_storage_settings().root)
-    engine = _readonly_engine()
+    engine = (
+        create_engine(get_database_url())
+        if args.delete_orphans
+        else _readonly_engine()
+    )
     try:
         with Session(engine) as session:
             keys = sorted(orphan_keys(session, storage), key=str)
+            if args.delete_orphans:
+                for key in keys:
+                    print(f"will remove: {key}")
+                for key in keys:
+                    cleanup_unreferenced_files(session, storage, [key])
+                    # 清理失敗只記警告，結果以檔案是否還在為準。
+                    gone = key not in set(storage.iter_keys())
+                    print(f"{'removed' if gone else 'kept'}: {key}")
+                remaining = set(orphan_keys(session, storage))
+                removed = len(set(keys) - remaining)
     finally:
         engine.dispose()
+    if args.delete_orphans:
+        print(f"removed files: {removed}")
+        print(f"remaining orphan files: {len(remaining)}")
+        return 1 if remaining else 0
     for key in keys:
         print(key)
     print(f"orphan files: {len(keys)}")
@@ -86,4 +129,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

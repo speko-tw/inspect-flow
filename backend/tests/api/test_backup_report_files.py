@@ -13,6 +13,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import replace
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -134,6 +135,35 @@ def test_report_change_waits_while_backup_holds_the_storage_lock(
     assert _files(root) == files_before
     for key in old:
         assert (path / "uploads" / key).exists()
+    assert _counts(manifest) == _counts(base)
+
+
+def test_removing_unreferenced_new_file_during_backup_is_safe(
+    pending, db_session, tmp_path
+):
+    """備份持排他鎖時，直接刪掉從未被提交引用的新檔：備份仍完整。
+
+    備份只複製目錄裡實際存在的檔案，引用檔案的缺漏另外驗證；
+    未被引用的檔案中途消失不影響引用的完整性。
+    """
+    from app.services.storage_cleanup import cleanup_new_files
+
+    _call, _keys, root = _scenario("issue", pending, db_session)
+    base_path, base = _run(_options(root, tmp_path / "base"))
+    storage = LocalStorage(root)
+    stray = storage.save(BytesIO(b"DEMO unreferenced new file"))
+    removed: list[bool] = []
+
+    def hook(phase: str) -> None:
+        if phase == "after_snapshot":
+            cleanup_new_files(
+                db_session, storage, [stray], commit_attempted=False
+            )
+            removed.append(not (root / str(stray)).exists())
+
+    path, manifest = _run(_options(root, tmp_path / "bk"), _hook=hook)
+    assert removed == [True]
+    assert not (path / "uploads" / str(stray)).exists()
     assert _counts(manifest) == _counts(base)
 
 
