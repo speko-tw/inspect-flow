@@ -504,8 +504,8 @@ function ChecklistEditorForm() {
         })
       else {
         await checklistsApi.create(projectId, body)
-        // 建立成功才清草稿；結果不明或失敗時保留，輸入不會因此遺失。
-        persistence.discard()
+        // 建立成功才清草稿，而且只清自己那一版；結果不明或失敗時保留。
+        persistence.clearMine()
       }
       navigation.allowNavigation(() =>
         navigate(back, {

@@ -181,7 +181,7 @@ export function useCreateDraft<T>({
     }
   }, [projectId, userId, suspend, detectNewer, stopTimer])
 
-  /** 使用者選擇捨棄舊草稿，或建立成功後清除。 */
+  /** 使用者明確選擇捨棄草稿：連同儲存空間裡的那份一起清掉。 */
   const discard = useCallback(() => {
     pending.current = null
     stopTimer()
@@ -189,6 +189,20 @@ export function useCreateDraft<T>({
     removeProjectItemDraft(projectId, userId)
     setSavedAt(null)
   }, [projectId, userId, stopTimer])
+
+  /**
+   * 建立成功後只清「自己那一版」：儲存空間裡若是另一個分頁較新的草稿，
+   * 不能順手刪掉（比對版本，比我知道的新就留著）。
+   */
+  const clearMine = useCallback(() => {
+    pending.current = null
+    stopTimer()
+    wrote.current = false
+    if (!detectNewer(readProjectItemDraft<T>(projectId, userId))) {
+      removeProjectItemDraft(projectId, userId)
+      setSavedAt(null)
+    }
+  }, [projectId, userId, stopTimer, detectNewer])
 
   /**
    * 解決分頁衝突。`theirs`：採用另一個分頁的草稿（回傳它的內容，由呼叫端放
@@ -224,6 +238,7 @@ export function useCreateDraft<T>({
     /** 另一個分頁存了較新的草稿時的那一份；沒有衝突為 null。 */
     conflict,
     resolve,
+    clearMine,
     savedAt,
     /** 暫存失敗或已停止暫存的說明；空字串表示正常。 */
     notice: suspendedReason || saveError,

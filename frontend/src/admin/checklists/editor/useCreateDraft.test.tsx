@@ -125,4 +125,23 @@ describe('同帳號同專案開兩個分頁的草稿（不互相蓋掉）', () =
     expect(stored()?.value.title).toBe('B 草稿')
     expect(a.result.current.conflict?.value.title).toBe('B 草稿')
   })
+
+  it('建立成功只清自己那一版：自己寫的清掉，別的分頁較新的留著', () => {
+    const a = tab({ title: 'A 內容' })
+    act(() => void vi.advanceTimersByTime(500))
+    act(() => a.result.current.clearMine())
+    expect(stored()).toBeNull()
+    const b = tab({ title: 'B 內容' })
+    act(() => void vi.advanceTimersByTime(500))
+    expect(stored()?.value.title).toBe('B 內容')
+    // A 這一頁不知道 B 存了更新的草稿，建立成功時不能刪它。
+    vi.setSystemTime(new Date(2026, 11, 28, 10, 5, 0))
+    const c = tab({ title: 'C 內容' }, stored()!.savedAt)
+    vi.setSystemTime(new Date(2026, 11, 28, 10, 6, 0))
+    writeProjectItemDraft(P, U, { title: 'D 更新的草稿' })
+    act(() => c.result.current.clearMine())
+    expect(stored()?.value.title).toBe('D 更新的草稿')
+    expect(c.result.current.conflict?.value.title).toBe('D 更新的草稿')
+    void b
+  })
 })
