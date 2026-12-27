@@ -120,6 +120,7 @@ function SheetDetailRoute({
       userId={user.id}
       canReadHistory={canReadHistory}
       permissions={permissions}
+      showMistakes={permissions.includes('inspection_task.inspect')}
       canCreate={
         canCreate && lifecycle !== 'CLOSED' && lifecycle !== 'ARCHIVED'
       }

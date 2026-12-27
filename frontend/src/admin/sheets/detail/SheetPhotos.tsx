@@ -39,6 +39,8 @@ export function SheetPhotos({
       canReadHistory={permissions.includes('evidence.read_history')}
       taskStatus={sheet.status === 'DRAFT' ? 'PENDING' : sheet.status}
       planArchived={lifecycle === 'ARCHIVED'}
+      variant="tab"
+      canCompare={permissions.includes('evidence.manage')}
     />
   )
 }

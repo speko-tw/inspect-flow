@@ -15,6 +15,26 @@ function shown(value: unknown): string {
   return value == null || value === '' ? '未填' : String(value)
 }
 
+/**
+ * 一筆更正實際有變的欄位。自動缺失說明（SHT-R74）會隨備註同步，內容和備註
+ * 那一行完全相同，不另外列，免得同一次更正看起來改了兩處。
+ */
+function changedKeys(row: CorrectionRow): string[] {
+  const same = (key: string) =>
+    JSON.stringify(row.before[key] ?? null) ===
+    JSON.stringify(row.after[key] ?? null)
+  return Object.keys(row.after).filter((key) => {
+    if (same(key)) return false
+    if (key.startsWith('deficiency:') && key.endsWith(':description'))
+      return !(
+        'comment' in row.after &&
+        row.after[key] === row.after.comment &&
+        row.before[key] === row.before.comment
+      )
+    return true
+  })
+}
+
 /** 更正紀錄的欄位鍵轉成白話；實測值用該項目的欄位名稱。 */
 function fieldLabel(key: string, point: SheetPoint): string {
   if (key === 'comment') return '備註'
@@ -53,7 +73,7 @@ export function PointCorrections({
             </time>{' '}
             {row.corrected_by.name_zh ?? '未提供姓名'}
             {row.is_original_inspector ? '（原檢查人）' : '（非原檢查人）'}
-            {Object.keys(row.after).map((key) => (
+            {changedKeys(row).map((key) => (
               <span className="sheet-correction-change" key={key}>
                 {fieldLabel(key, point)}：{shown(row.before[key])} →{' '}
                 {shown(row.after[key])}

@@ -22,11 +22,19 @@ afterEach(() => {
   restore()
 })
 
-function show({ library = false, editable = true, closed = false } = {}) {
+function show({
+  library = false,
+  editable = true,
+  closed = false,
+  saved = false,
+} = {}) {
   return render(
     <MemoryRouter
       initialEntries={[
-        `/projects/${PROJECT_ID}/checklists${library ? '/library' : ''}`,
+        {
+          pathname: `/projects/${PROJECT_ID}/checklists${library ? '/library' : ''}`,
+          state: saved ? { checklistSaved: true } : undefined,
+        },
       ]}
     >
       <ProjectLifecycleContext value={closed ? 'CLOSED' : 'ACTIVE'}>
@@ -64,6 +72,20 @@ function show({ library = false, editable = true, closed = false } = {}) {
 }
 
 describe('SHT-AC07 檢查表清單', () => {
+  it('編輯器存完回來：說已儲存，並有「再新增一張檢查表」入口', async () => {
+    const user = userEvent.setup()
+    show({ saved: true })
+    expect(await screen.findByText(/已儲存檢查表/)).toBeVisible()
+    await user.click(screen.getByRole('link', { name: '再新增一張檢查表' }))
+    expect(screen.getByText('新增檢查表入口')).toBeInTheDocument()
+  })
+
+  it('沒有編輯權限或一般進入清單：不顯示已儲存提示', async () => {
+    show({ saved: true, editable: false })
+    await screen.findByRole('table', { name: '使用中的檢查表' })
+    expect(screen.queryByText(/已儲存檢查表/)).toBeNull()
+  })
+
   it('顯示類型、系統、項目數、使用張數與待補類型', async () => {
     show()
     const table = await screen.findByRole('table', {
@@ -92,6 +114,48 @@ describe('SHT-AC07 檢查表清單', () => {
       }),
     ).toBeInTheDocument()
   })
+
+  it.each([
+    [
+      409,
+      'project_inspection_item.inactive_name',
+      /同名的檢查表，但已停用/,
+      true,
+    ],
+    [
+      409,
+      'project_inspection_item.duplicate_name',
+      /已經有同名的檢查表/,
+      false,
+    ],
+    [404, 'resource.not_found', /範本已停用或不存在/, false],
+    [403, 'permission.denied', /沒有把範本加進這個專案的權限/, false],
+    [500, 'server.error', /沒有加入成功，請再試一次/, false],
+  ])(
+    '部分套用失敗逐份說原因（%s %s），保留勾選',
+    async (status, code, reason, restore) => {
+      const user = userEvent.setup()
+      show({ library: true })
+      await screen.findByRole('table', { name: '檢查表範本' })
+      const rows = mock.controls.world().templates
+      await user.click(screen.getByRole('checkbox', { name: rows[0].name }))
+      await user.click(screen.getByRole('checkbox', { name: rows[1].name }))
+      mock.controls.failNext('checklists.apply_template', { status, code })
+      await user.click(screen.getByRole('button', { name: '加入 2 份檢查表' }))
+      expect(
+        await screen.findByText(/成功加入 1 份，失敗 1 份/),
+      ).toBeInTheDocument()
+      const list = screen.getByRole('list', { name: '沒加成的檢查表' })
+      expect(within(list).getByText(reason)).toBeVisible()
+      expect(within(list).getByText(rows[0].name)).toBeVisible()
+      expect(
+        within(list).queryByRole('link', { name: '去恢復' }) !== null,
+      ).toBe(restore)
+      expect(
+        screen.getByRole('checkbox', { name: rows[0].name }),
+      ).toBeChecked()
+    },
+  )
 
   it('搜尋與類型可並用，修改連到編輯器', async () => {
     const user = userEvent.setup()

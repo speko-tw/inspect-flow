@@ -174,6 +174,25 @@ it('編輯中鎖住其他列變動，避免成功回應清掉未儲存輸入', a
   expect(input).toHaveValue('保留未儲存名稱')
   expect(screen.getByText(/有查驗單使用的位置不能刪除/)).toBeInTheDocument()
 })
+it('名稱欄按 Enter 送出、按 Esc 取消編輯（輸入法選字中的 Esc 不算）', async () => {
+  open()
+  await screen.findByText('跨區／整棟')
+  fireEvent.click(screen.getByRole('button', { name: '新增位置' }))
+  const input = screen.getByLabelText(/位置名稱/)
+  fireEvent.change(input, { target: { value: 'DEMO 鍵盤位置' } })
+  fireEvent.keyDown(input, { key: 'Escape', isComposing: true })
+  expect(screen.getByLabelText(/位置名稱/)).toHaveValue('DEMO 鍵盤位置')
+  fireEvent.keyDown(input, { key: 'Escape' })
+  expect(screen.queryByLabelText(/位置名稱/)).toBeNull()
+  expect(screen.getByRole('button', { name: '新增位置' })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '新增位置' }))
+  expect(screen.getByLabelText(/位置名稱/)).toHaveValue('')
+  fireEvent.change(screen.getByLabelText(/位置名稱/), {
+    target: { value: 'DEMO 鍵盤位置' },
+  })
+  fireEvent.submit(document.getElementById('t20-edit')!)
+  await screen.findByText('位置已儲存。')
+})
 it('送出失敗保留名稱，重試成功；不會假成功清掉輸入', async () => {
   open()
   fireEvent.click(await screen.findByRole('button', { name: '新增位置' }))

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import {
   Button,
@@ -36,6 +36,11 @@ function ChecklistsContent({
 }) {
   const { projectId = '' } = useParams()
   const navigate = useNavigate()
+  // 從編輯器存完回來：說一聲已存，並給「再新增一張」的入口（連續建立的人用）。
+  const saved = Boolean(
+    (useLocation().state as { checklistSaved?: boolean } | null)
+      ?.checklistSaved,
+  )
   const lifecycle = projectShell.useProjectLifecycleState()
   const canEdit =
     lifecycle === 'ACTIVE' &&
@@ -248,6 +253,11 @@ function ChecklistsContent({
       <div className="checklists-suggestions">
         <ProjectSuggestionLink projectId={projectId} refreshKey={0} />
       </div>
+      {saved && canEdit && (
+        <Notice autoReveal={false}>
+          已儲存檢查表。 <Link to={`${base}/new`}>再新增一張檢查表</Link>
+        </Notice>
+      )}
       {notice && <Notice>{notice}</Notice>}
       {!target && actionError && (
         <Notice variant="error">{actionError}</Notice>

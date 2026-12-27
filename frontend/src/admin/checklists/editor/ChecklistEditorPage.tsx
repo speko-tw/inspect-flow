@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -23,6 +24,8 @@ import {
   type InspectionType,
   type SystemOption,
 } from '../../../sheets'
+import { useCurrentUser } from '../../../auth/useCurrentUser'
+import { readProjectItemDraft } from '../../../shared/projectItemDraftStorage'
 import { Notice } from '../../../ui/Notice'
 import {
   UnsavedLeaveBox,
@@ -37,6 +40,12 @@ import { EditorPointRow } from './EditorPointRow'
 import { ChecklistLifecycle } from './ChecklistLifecycle'
 import { ChecklistTemplateSection } from './ChecklistTemplateSection'
 import { ChecklistConflict } from './ChecklistConflict'
+import {
+  isChecklistDraft,
+  RestoreDraftDialog,
+  type ChecklistDraft,
+} from './ChecklistDraft'
+import { useCreateDraft } from './useCreateDraft'
 import { formFromRecord, snapshotOf, type FormState } from './conflict'
 import {
   blankRows,
@@ -154,6 +163,32 @@ function ChecklistEditorForm() {
   ])
   const dirty = !loading && Boolean(initial) && snapshot !== initial
   const navigation = useUnsavedNavigationGuard(dirty)
+  // 新增時的裝置草稿：離開、當機或重新整理後回來可以接續（IP-R35）。
+  const { user } = useCurrentUser()
+  const [draftStartup] = useState(() => {
+    const stored = checklistId
+      ? null
+      : readProjectItemDraft<ChecklistDraft>(projectId, user.id)
+    return stored && isChecklistDraft(stored.value)
+      ? { draft: stored.value, savedAt: stored.savedAt }
+      : { draft: null, savedAt: null }
+  })
+  const [restoreDraft, setRestoreDraft] = useState<ChecklistDraft | null>(
+    draftStartup.draft,
+  )
+  const draftValue = useMemo<ChecklistDraft>(
+    () => ({ title, inspectionType, system, instruction, rows }),
+    [title, inspectionType, system, instruction, rows],
+  )
+  const persistence = useCreateDraft({
+    projectId,
+    userId: user.id,
+    draft: draftValue,
+    // 還在問「繼續或捨棄」時不能覆寫舊草稿。
+    enabled: !checklistId && !loading && restoreDraft === null,
+    dirty,
+    initialSavedAt: draftStartup.savedAt,
+  })
   // 麵包屑最後一層是這張檢查表的名稱（新增時是「新增檢查表」）。
   projectShell.useProjectLeafCrumb(
     checklistId ? (record?.title ?? null) : '新增檢查表',
@@ -305,6 +340,31 @@ function ChecklistEditorForm() {
     changeRows(next)
   }
 
+  function applyDraft(draft: ChecklistDraft) {
+    setTitle(draft.title)
+    setType(draft.inspectionType)
+    setSystem(draft.system)
+    setInstruction(draft.instruction)
+    setRows(reconcileRows(draft.rows))
+  }
+  function continueDraft() {
+    if (!restoreDraft) return
+    applyDraft(restoreDraft)
+    setRestoreDraft(null)
+  }
+  /** 兩個分頁都有草稿：選一份，另一份在選之前都還在。 */
+  function resolveDraftConflict(choice: 'theirs' | 'mine') {
+    const theirs = persistence.resolve(
+      choice,
+      choice === 'mine' ? draftValue : undefined,
+    )
+    if (theirs && isChecklistDraft(theirs)) applyDraft(theirs)
+  }
+  function discardDraft() {
+    persistence.discard()
+    setRestoreDraft(null)
+  }
+
   const currentForm = (): FormState => ({
     title,
     inspectionType,
@@ -442,7 +502,11 @@ function ChecklistEditorForm() {
           ...(apply !== undefined ? { apply_to_open_sheets: apply } : {}),
           ...(apply && reinspect !== undefined ? { reinspect } : {}),
         })
-      else await checklistsApi.create(projectId, body)
+      else {
+        await checklistsApi.create(projectId, body)
+        // 建立成功才清草稿，而且只清自己那一版；結果不明或失敗時保留。
+        persistence.clearMine()
+      }
       navigation.allowNavigation(() =>
         navigate(back, {
           state: { checklistSaved: true },
@@ -577,6 +641,36 @@ function ChecklistEditorForm() {
     <div className="checklist-editor">
       <BackLink to={back}>返回檢查表</BackLink>
       <h2>{checklistId ? `修改：${record?.title}` : '新增檢查表'}</h2>
+      {restoreDraft && (
+        <RestoreDraftDialog
+          onContinue={continueDraft}
+          onDiscard={discardDraft}
+        />
+      )}
+      {!checklistId && persistence.conflict && (
+        <Notice variant="warning" autoReveal={false}>
+          另一個分頁有較新的草稿（
+          {new Date(persistence.conflict.savedAt).toLocaleTimeString('zh-TW', {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+          })}
+          ）。這一頁先不自動暫存，兩份都還在；請選要用哪一份。{' '}
+          <Button onClick={() => resolveDraftConflict('theirs')}>
+            用另一個分頁的
+          </Button>{' '}
+          <Button onClick={() => resolveDraftConflict('mine')}>
+            用這一頁的
+          </Button>
+        </Notice>
+      )}
+      {!checklistId &&
+        (persistence.notice || (persistence.savedAt && dirty)) && (
+          <p className="muted-text">
+            {persistence.notice ||
+              `草稿已暫存 ${new Date(persistence.savedAt!).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })}`}
+          </p>
+        )}
       {record && (
         <p className="checklist-source">
           <span>{record.source ? '來自範本庫' : '本專案自建'}</span>

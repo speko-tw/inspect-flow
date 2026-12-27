@@ -18,6 +18,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from alembic import command
+from app.auth.sessions import SESSION_COOKIE_NAME, create_session
 from app.db.engine import create_engine_from_settings, dispose_engine
 from app.main import create_app
 from app.models import (
@@ -27,6 +28,7 @@ from app.models import (
     EvidenceVariant,
     InspectionTask,
     ProjectEvidenceRequirement,
+    ProjectMember,
     TaskRequirementSnapshot,
     TaskSnapshotEvidenceRequirement,
     TaskSnapshotPoint,
@@ -39,6 +41,8 @@ from tests.api.test_evidence_upload import (
     _upload,
 )
 from tests.api.test_evidence_upload_review import _ready
+from tests.db.conftest import create_root_user_with_company
+from tests.fixed_roles import create_role, highest_role
 
 
 @contextmanager
@@ -1289,3 +1293,78 @@ def test_ac40_storage_failures_are_server_errors(
     assert str(key) not in caplog.text
     assert secret not in caplog.text + response.text
     assert all(stream.closed for stream in opened)
+
+
+# 編修參數（edit_params）依角色投影：工程師以上才回。
+def _engineer(world):
+    """有 evidence.manage 的專案工程師（SHT-R44 的內業編修層級）。"""
+    db = world["db"]
+    user = create_root_user_with_company(db, "EDIT-ENGINEER")
+    role = create_role(
+        None,
+        name="edit params engineer",
+        permission_codes=["inspection_task.read", "evidence.manage"],
+    )
+    db.add(
+        ProjectMember(
+            project_id=world["project"].id,
+            user_id=user.id,
+            created_by=world["admin_user"].id,
+            updated_by=world["admin_user"].id,
+            role=highest_role([role.id]),
+        )
+    )
+    db.commit()
+    client = world["make_client"]()
+    client.cookies.set(SESSION_COOKIE_NAME, create_session(db, user)[1])
+    db.commit()
+    return client
+
+
+def _edit_params_in(body: dict) -> list[bool]:
+    """每個版本是否帶 edit_params（欄位存在即算帶）。"""
+    return ["edit_params" in version for version in body["variants"].values()]
+
+
+@pytest.mark.parametrize(
+    ("role", "expected"),
+    [
+        ("viewer", False),
+        ("inspector", False),
+        ("engineer", True),
+        ("manager", True),
+    ],
+)
+def test_edit_params_only_for_engineers_and_above(read_world, role, expected):
+    w = read_world
+    photo = _add_photo(w)
+    clients = {
+        "viewer": w["reader"],
+        "inspector": w["field_reader"],
+        "engineer": _engineer(w),
+        "manager": w["admin"],
+    }
+    base, _, detail = _paths(w, photo)
+    client = clients[role]
+    listed = client.get(base)
+    assert listed.status_code == 200, listed.text
+    item = listed.json()["items"][0]
+    one = client.get(detail)
+    assert one.status_code == 200, one.text
+    for body in (item, one.json()):
+        assert set(body["variants"]) == {"field", "office"}
+        assert _edit_params_in(body) == [expected, expected]
+        # 圖與說明不受影響：版本雜湊、尺寸一樣給。
+        for version in body["variants"].values():
+            assert len(version["sha256"]) == 64
+            assert version["width"] > 0
+
+
+def test_field_endpoints_never_return_variants(read_world):
+    """現場（查核人員）的清單本來就不含兩版資料，畫面不依賴編修參數。"""
+    w = read_world
+    _add_photo(w)
+    _, field, _ = _paths(w)
+    body = w["field"].get(field + "/photos").json()
+    assert all("variants" not in item for item in body["items"])
+    assert "edit_params" not in str(body)

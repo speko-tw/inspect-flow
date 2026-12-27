@@ -1,3 +1,4 @@
+import { HttpError } from '../../../http'
 import { checklistsApi, SheetsTimeoutError } from '../../../sheets'
 import type { ChecklistOut, TemplateOption } from '../../../sheets'
 
@@ -59,4 +60,41 @@ export function writeFailure(error: unknown): {
       : { message: '這次等太久，請稍後再試。', uncertain: false }
   }
   return { message: '操作未成功，請重試。', uncertain: false }
+}
+
+/** 一份範本沒加進專案的原因（逐份說明，不讓人猜）。 */
+export interface ApplyFailure {
+  message: string
+  /** 同名檢查表已停用：給「去恢復」的連結。 */
+  restore: boolean
+}
+
+/**
+ * 套用範本被拒時的白話原因。連線不確定的另外處理（`writeFailure`），
+ * 不會進到這裡。
+ */
+export function applyFailure(error: unknown): ApplyFailure {
+  if (error instanceof HttpError) {
+    if (error.status === 409 && error.code?.endsWith('inactive_name'))
+      return {
+        message: '專案裡有同名的檢查表，但已停用；恢復它，或改名後再加入。',
+        restore: true,
+      }
+    if (error.status === 409 && error.code?.endsWith('duplicate_name'))
+      return {
+        message: '專案裡已經有同名的檢查表；已加入的不會重複加入。',
+        restore: false,
+      }
+    if (error.status === 404)
+      return {
+        message: '這份範本已停用或不存在，請重新載入範本清單。',
+        restore: false,
+      }
+    if (error.status === 403)
+      return {
+        message: '你沒有把範本加進這個專案的權限。',
+        restore: false,
+      }
+  }
+  return { message: '沒有加入成功，請再試一次。', restore: false }
 }

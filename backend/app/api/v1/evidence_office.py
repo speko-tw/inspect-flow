@@ -74,7 +74,8 @@ def _apply(
         operator_id=user.id,
         raw=raw,
     )
-    body = photo_response(session, photo, can_read=can_read)
+    # 這支端點本身要求 evidence.manage，所以編修參數可以回。
+    body = photo_response(session, photo, can_read=can_read, can_edit=True)
     body["uploaded_by"]["is_me"] = photo.created_by == user.id
     return body
 
