@@ -32,6 +32,7 @@ from app.services.report_source_service import (
     expand_selections,
 )
 from app.services.report_state import (
+    ReportStateError,
     _check_template,
     _lock_project,
     create_draft,
@@ -188,7 +189,10 @@ def lock_report_sources(
         raise APIError(ErrorCode(exc.code), exc.status) from exc
     tree, tasks = selected_sources(db, project_id, task_ids)
     # 全域鎖序：生命週期 → 樣板 → 檢查表 → 查驗單 → 子列 → 專案。
-    _check_template(db, version_id, project_id)
+    try:
+        _check_template(db, version_id, project_id)
+    except ReportStateError as exc:
+        raise APIError(ErrorCode.REPORT_TEMPLATE_UNAVAILABLE, 422) from exc
     task_id_set = {task.id for task in tasks}
     task_items = list(
         db.scalars(
@@ -285,7 +289,7 @@ def create_report_batch(
             template.active_version_id if template is not None else None
         )
         if version_id is None:
-            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+            raise APIError(ErrorCode.REPORT_TEMPLATE_UNAVAILABLE, 422)
     if version_id is None:
         from app.services.report_generation import _demo_template
         from app.storage import LocalStorage, get_storage_settings

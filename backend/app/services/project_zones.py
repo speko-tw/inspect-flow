@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.errors import ErrorCode
 from app.models import InspectionTask, ProjectZone
 from app.services import UNSET, _Unset
 from app.services.audit import record_audit_event
@@ -319,7 +320,7 @@ def delete_project_zone(session: Session, zone: ProjectZone) -> None:
         or 0
     )
     if count:
-        raise ZoneError("project_zone.in_use", sheet_count=count)
+        raise ZoneError(ErrorCode.PROJECT_ZONE_IN_USE.value, sheet_count=count)
     data = {"project_id": str(zone.project_id), "name": zone.name}
     with session.begin_nested():
         record_audit_event(

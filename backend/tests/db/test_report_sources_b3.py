@@ -161,7 +161,7 @@ def test_same_batch_key_waits_then_replays_committed_response(
     version_id = world["report"].template_version_id
     db_session.commit()
     key = uuid4()
-    args: _BatchArgs = dict(
+    args: _BatchArgs = _BatchArgs(
         project_id=project_id,
         actor_id=actor_id,
         task_ids=[task_id],

@@ -329,3 +329,52 @@ def test_in_report_filters_do_not_mutate_frozen_source_tree(source_env):
     none_after = client.get(url, params={"in_report": "NONE"})
     assert none_after.status_code == 200, none_after.text
     assert none_after.json()["items"] == []
+
+
+@pytest.mark.parametrize("unavailable", ["missing", "inactive"])
+def test_batch_unavailable_template_has_contract_error(
+    source_env, unavailable
+):
+    """失效與不存在樣板皆回正式錯誤，且不留下批次草稿。"""
+    from app.models import ReportTemplate, ReportTemplateVersion
+
+    db, actor, world, client = source_env
+    version_id = uuid4()
+    if unavailable == "inactive":
+        version_id = world["report"].template_version_id
+        version = db.get(ReportTemplateVersion, version_id)
+        template = db.get(ReportTemplate, version.template_id)
+        template.active_version_id = None
+    db.commit()
+    before = db.scalar(select(func.count()).select_from(Report))
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:batch-create",
+        json={
+            "task_ids": [str(world["task"].id)],
+            "template_version_id": str(version_id),
+        },
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "report.template_unavailable"
+    assert db.scalar(select(func.count()).select_from(Report)) == before
+
+
+def test_batch_group_limit_is_twenty_without_writes(source_env):
+    """二十組可預覽，第二十一組被拒絕且完全不寫入。"""
+    db, actor, world, client = source_env
+    ids = [str(world["task"].id)]
+    ids += [
+        str(_extra_sheet(db, actor, world, f"DEMO {i}").id) for i in range(20)
+    ]
+    db.commit()
+    before = db.scalar(select(func.count()).select_from(Report))
+    url = f"/api/v1/projects/{world['project'].id}/reports:batch-create"
+    body = {"group_by": ["system", "type"], "dry_run": True}
+    allowed = client.post(url, json={**body, "task_ids": ids[:20]})
+    assert allowed.status_code == 200, allowed.text
+    assert len(allowed.json()["groups"]) == 20
+    rejected = client.post(url, json={**body, "task_ids": ids})
+    assert rejected.status_code == 422, rejected.text
+    assert rejected.json()["error"]["code"] == "report.batch_too_large"
+    assert db.scalar(select(func.count()).select_from(Report)) == before
