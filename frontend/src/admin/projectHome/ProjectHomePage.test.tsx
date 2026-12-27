@@ -152,6 +152,10 @@ function renderAt(
                 path="/projects/:projectId/checklists"
               />
               <Route
+                element={<ProjectSectionPage section="zones" />}
+                path="/projects/:projectId/zones"
+              />
+              <Route
                 element={<ProjectSectionPage section="sheets" />}
                 path="/projects/:projectId/sheets"
               />

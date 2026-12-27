@@ -67,9 +67,7 @@
           "state": "ISSUED"
         }
       ],
-      "allowed_actions": [
-        "correct_basics"
-      ],
+      "allowed_actions": ["correct_basics"],
       "creation_group_id": "6c1f0e0a-0000-4000-8000-000000000385",
       "row_version": 9,
       "created_at": "2026-12-21T02:05:00Z"
@@ -138,10 +136,7 @@
         "days": 0
       },
       "report_refs": [],
-      "allowed_actions": [
-        "make_report",
-        "correct_basics"
-      ],
+      "allowed_actions": ["make_report", "correct_basics"],
       "creation_group_id": "6c1f0e0a-0000-4000-8000-000000000385",
       "row_version": 4,
       "created_at": "2026-12-21T02:05:00Z"
@@ -210,13 +205,7 @@
         "days": 3
       },
       "report_refs": [],
-      "allowed_actions": [
-        "edit",
-        "assign",
-        "start",
-        "cancel",
-        "delete"
-      ],
+      "allowed_actions": ["edit", "assign", "start", "cancel", "delete"],
       "creation_group_id": "6c1f0e0a-0000-4000-8000-000000000385",
       "row_version": 2,
       "created_at": "2026-12-21T02:05:00Z"
@@ -285,13 +274,7 @@
         "days": 0
       },
       "report_refs": [],
-      "allowed_actions": [
-        "edit",
-        "assign",
-        "cancel",
-        "fill",
-        "complete"
-      ],
+      "allowed_actions": ["edit", "assign", "cancel", "fill", "complete"],
       "creation_group_id": "6c1f0e0a-0000-4000-8000-000000000385",
       "row_version": 4,
       "created_at": "2026-12-21T02:05:00Z"
@@ -348,12 +331,7 @@
         "days": 0
       },
       "report_refs": [],
-      "allowed_actions": [
-        "edit",
-        "dispatch",
-        "assign",
-        "delete"
-      ],
+      "allowed_actions": ["edit", "dispatch", "assign", "delete"],
       "creation_group_id": "6c1f0e0a-0000-4000-8000-000000000385",
       "row_version": 1,
       "created_at": "2026-12-21T02:05:00Z"

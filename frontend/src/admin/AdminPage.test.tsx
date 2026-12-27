@@ -2197,15 +2197,20 @@ describe('admin user and company pages', () => {
       await screen.findByRole('region', { name: '從檢查表範本挑選加入' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { level: 1, name: 'DEMO-001｜示範工程' }),
+      screen.getByRole('heading', {
+        level: 1,
+        name: 'DEMO-SHEETS-MOCK｜示範廠機電工程',
+      }),
     ).toBeInTheDocument()
     expect(screen.queryByText('正在確認專案權限…')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '返回範本管理' })).toBeNull()
+    // 專案摘要改走共用的查驗資料層（這裡是假資料），不再打舊的
+    // /workflow-summary 端點。
     expect(
       fetchMock.mock.calls.some(([input]) =>
         String(input).endsWith('/workflow-summary'),
       ),
-    ).toBe(true)
+    ).toBe(false)
   })
 
   it('純跨專案管理權（可讀範本）的非成員開套用頁時導回落點（TPL-R23）', async () => {
@@ -2365,7 +2370,10 @@ describe('admin user and company pages', () => {
       await screen.findByRole('region', { name: '從檢查表範本挑選加入' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { level: 1, name: 'DEMO-001｜示範工程' }),
+      screen.getByRole('heading', {
+        level: 1,
+        name: 'DEMO-SHEETS-MOCK｜示範廠機電工程',
+      }),
     ).toBeInTheDocument()
     // 專案頁框已有 h1，套用頁標題降為 h2，整頁只有一個 h1（F-O08）。
     expect(
@@ -2377,11 +2385,13 @@ describe('admin user and company pages', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
     const permissionCheck = screen.queryByText('正在確認專案權限…')
     expect(permissionCheck).not.toBeInTheDocument()
+    // 專案摘要改走共用的查驗資料層（這裡是假資料），不再打舊的
+    // /workflow-summary 端點。
     expect(
       fetchMock.mock.calls.some(([input]) =>
         String(input).endsWith('/workflow-summary'),
       ),
-    ).toBe(true)
+    ).toBe(false)
   })
 
   it('範本讀取者可直接進唯讀頁，沒有管理操作或全站入口', async () => {

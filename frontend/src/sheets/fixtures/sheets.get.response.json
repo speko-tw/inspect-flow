@@ -62,13 +62,7 @@
     "days": 0
   },
   "report_refs": [],
-  "allowed_actions": [
-    "edit",
-    "assign",
-    "cancel",
-    "fill",
-    "complete"
-  ],
+  "allowed_actions": ["edit", "assign", "cancel", "fill", "complete"],
   "creation_group_id": "6c1f0e0a-0000-4000-8000-000000000385",
   "row_version": 4,
   "created_at": "2026-12-21T02:05:00Z",
@@ -123,16 +117,6 @@
         "comment": "吊架間距超過規定",
         "na_kind": null,
         "na_reason": null,
-        "follow_up": {
-          "status": "OPEN",
-          "count": 0,
-          "latest": {
-            "id": "6c1f0e0a-0000-4000-8000-000000000130",
-            "outcome": "IMPROVING",
-            "note": "待複查改善情形",
-            "created_at": "2026-12-22T09:30:00Z"
-          }
-        },
         "measurements": [
           {
             "field_id": "6c1f0e0a-0000-4000-8000-00000000012d",
@@ -212,9 +196,7 @@
   "completed_by_user": null,
   "last_photo": {
     "id": "6c1f0e0a-0000-4000-8000-000000000321",
-    "point_ids": [
-      "6c1f0e0a-0000-4000-8000-0000000000c9"
-    ],
+    "point_ids": ["6c1f0e0a-0000-4000-8000-0000000000c9"],
     "captured_at": "2026-12-22T01:20:00Z"
   }
 }

@@ -9,7 +9,6 @@ import { useCurrentUser } from '../../auth/useCurrentUser'
 import { isForbidden, isNotFound } from '../../http'
 import { managementErrorMessage } from '../api'
 import { ProjectNotFound } from '../../RouteNotFound'
-import ProjectItemLinks from '../projectItems/ProjectItemLinks'
 import ProjectDetailPage from '../projects/ProjectDetailPage'
 import ProjectSectionShell, {
   type ProjectSection,
@@ -162,13 +161,6 @@ export default function ProjectSectionPage({
   if (!children && currentResult.canViewIndoor) {
     if (section === 'members') {
       content = <ProjectDetailPage />
-    } else if (section === 'checklists') {
-      content = (
-        <ProjectItemLinks
-          projectId={projectId}
-          viewerPermissions={currentResult.viewerPermissions}
-        />
-      )
     } else if (section === 'sheets') {
       content = (
         <SheetListPage

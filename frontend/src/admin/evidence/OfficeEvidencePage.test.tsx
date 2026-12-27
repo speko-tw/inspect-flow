@@ -109,9 +109,7 @@ function renderPage(
 ) {
   return render(
     <DataMemoryRouter
-      initialEntries={[
-        '/projects/project-1/sheets/task-1?tab=photos',
-      ]}
+      initialEntries={['/projects/project-1/sheets/task-1?tab=photos']}
     >
       <OfficeEvidencePage
         canDelete={canDelete}
