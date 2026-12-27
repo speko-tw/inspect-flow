@@ -1,3 +1,4 @@
+import { useProjectLifecycleState } from './projectHome/ProjectSectionShell'
 import { useProjectOriginTracking } from './projectHome/projectOrigin'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -43,6 +44,7 @@ import ProjectEditPage from './projects/ProjectEditPage'
 import ProjectCreatePage from './projects/ProjectCreatePage'
 import ProjectsPage from './projects/ProjectsPage'
 import ProjectSectionPage from './projectHome/ProjectSectionPage'
+import SheetDetailPage from './sheets/detail/SheetDetailPage'
 import { WorkflowSummaryProvider } from './projectHome/WorkflowSummaryProvider'
 import { listMyProjects } from './projects/api'
 import MyProjectsPage from './projects/MyProjectsPage'
@@ -85,10 +87,50 @@ const PROJECT_PAGE_ROUTES = [
   ROUTES.projectProgress,
   ROUTES.projectReports,
   ROUTES.projectProgressTask,
+  ROUTES.projectSheetPhotos,
+  ROUTES.projectSheetDeficiencies,
+  ROUTES.projectSheetLog,
   ROUTES.projectItemChange,
 ]
 
 type DashboardAccessState = { kind: 'allowed' } | { kind: 'denied' }
+
+/** 切單時重建頁面，避免前一張單的狀態或確認框殘留。 */
+function SheetDetailRoute({
+  canCreate,
+  canReadHistory,
+}: {
+  canCreate: boolean
+  canReadHistory: boolean
+}) {
+  const { sheetId } = useParams()
+  const lifecycle = useProjectLifecycleState()
+  return (
+    <SheetDetailPage
+      key={sheetId}
+      canReadHistory={canReadHistory}
+      canCreate={
+        canCreate && lifecycle !== 'CLOSED' && lifecycle !== 'ARCHIVED'
+      }
+    />
+  )
+}
+
+/** 詳情分頁沿用清單的專案守衛，寫入能力由後端提示決定。 */
+function SheetDetailSection() {
+  return (
+    <ProjectSectionPage section="sheets">
+      {(permissions) => (
+        <SheetDetailRoute
+          canCreate={permissions.includes('inspection_task.create')}
+          canReadHistory={permissions.includes(
+            'inspection_result.read_history',
+          )}
+        />
+      )}
+    </ProjectSectionPage>
+  )
+}
 
 function AdminRouteSuspense({ children }: { children: ReactNode }) {
   return <Suspense fallback={<p>載入中…</p>}>{children}</Suspense>
@@ -289,8 +331,23 @@ const PROJECT_ROUTES = (
       path={nestedRoutePath(PLANNED_ROUTES.projectSheetNew, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="sheets" />}
+      element={<SheetDetailSection />}
       path={nestedRoutePath(ROUTES.projectProgressTask, ROUTES.adminShell)}
+    />
+    <Route
+      element={<SheetDetailSection />}
+      path={nestedRoutePath(ROUTES.projectSheetPhotos, ROUTES.adminShell)}
+    />
+    <Route
+      element={<SheetDetailSection />}
+      path={nestedRoutePath(
+        ROUTES.projectSheetDeficiencies,
+        ROUTES.adminShell,
+      )}
+    />
+    <Route
+      element={<SheetDetailSection />}
+      path={nestedRoutePath(ROUTES.projectSheetLog, ROUTES.adminShell)}
     />
     <Route
       element={
