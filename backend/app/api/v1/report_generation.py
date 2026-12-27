@@ -227,14 +227,16 @@ def _preview_response(
     download_number = snapshot_report.get(
         "document_number", report.document_number
     )
+    download_name = (
+        f"{download_number}_{report.revision_label}_預覽.{extension}"
+    )
     return Response(
         content=content,
         media_type=media_type,
         headers={
             "Content-Disposition": (
                 f'inline; filename="report-{report.id}-preview.{extension}"; '
-                f"filename*=UTF-8''{quote(download_number, safe='')}_"
-                f"{report.revision_label}.{extension}"
+                f"filename*=UTF-8''{quote(download_name, safe='')}"
             ),
             # 與 evidence_read 一致：不讓瀏覽器猜測內容型別。
             "X-Content-Type-Options": "nosniff",

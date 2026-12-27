@@ -104,6 +104,9 @@
       "document_number": "RPT-000001",
       "revision": 1,
       "revision_label": "A",
+      "letter": "A",
+      "letter_index": 1,
+      "send_no": 1,
       "date": "2026-11-30",
       "form_revision": 2,
       "name": null,
@@ -132,9 +135,11 @@
         "plan_name": null,
         "task_location_text": null,
         "zone_name": "合成分區",
+        "zone_floor": null,
+        "inspection_type": "TEST",
+        "inspection_date": null,
         "completed_at": "2026-11-30T00:00:00+00:00",
         "item_status": "COMPLETED",
-        "needs_reinspection": false,
         "snapshot_revision": 1,
         "points": [
           {
@@ -186,13 +191,6 @@
               "point"
             ],
             "office_sha256": "2222222222222222222222222222222222222222222222222222222222222222"
-          },
-          {
-            "id": "unselected_photo",
-            "overview": false,
-            "caption": "unselected_photo",
-            "point_ids": [],
-            "office_sha256": null
           }
         ]
       }
@@ -240,6 +238,10 @@
         true,
         2
       ]
-    ]
+    ],
+    "numbering": {
+      "letter_index": 1,
+      "send_no": 1
+    }
   }
 }

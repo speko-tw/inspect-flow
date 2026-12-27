@@ -420,7 +420,11 @@ def create_draft(
         )
         if last_sequence >= _MAX_REPORT_SEQUENCE:
             raise ReportStateError("NUMBER_SEQUENCE_EXHAUSTED")
-        sequence = last_sequence + 1
+        from app.models import Project
+
+        project = session.get(Project, project_id)
+        assert project is not None
+        sequence = max(last_sequence + 1, project.report_number_start or 1)
         document_number = (
             "-".join([part for part in parts if part] + [f"{sequence:03d}"])
             if parts is not None
@@ -455,6 +459,12 @@ def create_draft(
     )
     session.add(report)
     session.flush()
+    from app.models import User
+    from app.services.report_events import append_event
+
+    actor = session.get(User, actor_id)
+    assert actor is not None
+    append_event(session, report, actor, "CREATED")
     return report
 
 
@@ -715,6 +725,13 @@ def create_revision(
         ]
     )
     session.flush()
+    from app.services.report_events import derive_numbering, series_rows
+
+    rows, events = series_rows(session, report.series_id)
+    report.letter_index, report.send_no = derive_numbering(
+        report, rows, events
+    )
+    session.flush()
     return report
 
 
@@ -760,6 +777,12 @@ def cancel_draft(
             ReportPhotoReference.issued.is_(False),
         )
     )
+    from app.models import User
+    from app.services.report_events import append_event
+
+    actor = session.get(User, actor_id)
+    assert actor is not None
+    append_event(session, report, actor, "REVISION_CANCELLED")
     session.flush()
     return keys
 
@@ -823,6 +846,13 @@ def allocate_scoped_number(
             sequence = int(match.group(1))
             if sequence <= _MAX_REPORT_SEQUENCE:
                 state.last_sequence = max(state.last_sequence, sequence)
+    from app.models import Project
+
+    project = session.get(Project, project_id)
+    assert project is not None
+    state.last_sequence = max(
+        state.last_sequence, (project.report_number_start or 1) - 1
+    )
     while state.last_sequence < _MAX_REPORT_SEQUENCE:
         state.last_sequence += 1
         state.updated_by = actor_id

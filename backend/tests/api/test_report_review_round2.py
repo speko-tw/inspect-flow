@@ -23,8 +23,30 @@ from tests.api.test_report_issuance import _issue
 from tests.api.test_report_issuance import pending as pending
 from tests.api.test_report_source_drift import _docx_facts
 from tests.api.test_result_follow_ups import _completed_defects, _url
-from tests.api.test_results_voiding import _change
 from tests.api.test_results_write import _put, _result_world
+
+
+def _change(world, *, reinspect=True, **changes):
+    """報告回歸也沿T12FIX3先預覽、帶內容版本及明示套用的正式流程。"""
+    base = f"/api/v1/projects/{world['project'].id}/inspection-items"
+    current = world["admin"].get(base, params={"include": "points"})
+    assert current.status_code == 200, current.text
+    item = next(
+        row
+        for row in current.json()["items"]
+        if row["id"] == str(world["item"].id)
+    )
+    patch = {"content_version": item["content_version"], **changes}
+    preview = world["admin"].post(
+        f"{base}/{world['item'].id}:preview-change", json=patch
+    )
+    assert preview.status_code == 200, preview.text
+    data = preview.json()
+    patch["apply_to_open_sheets"] = bool(data["open_sheets"])
+    patch["preview_token"] = data["preview_token"]
+    if data["open_sheets"]:
+        patch["reinspect"] = reinspect
+    return world["admin"].patch(f"{base}/{world['item'].id}", json=patch)
 
 
 def _points(world, db):
@@ -116,7 +138,9 @@ def test_new_reinspection_point_requires_confirmation(
     if timing != "draft":
         assert _issue(world["admin"], base).status_code == 200
     if timing == "before":
-        revised = world["admin"].post(base + ":revise", json={})
+        revised = world["admin"].post(
+            base + ":revise", json={"previous_sent": False}
+        )
         assert revised.status_code == 201, revised.text
         base = base.rsplit("/", 1)[0] + "/" + revised.json()["report_id"]
     points = _source_points(world)
@@ -174,7 +198,9 @@ def test_new_reinspection_point_requires_confirmation(
     completed = _complete(world)
     assert completed.status_code == 200, completed.text
     if timing == "after":
-        revised = world["admin"].post(base + ":revise", json={})
+        revised = world["admin"].post(
+            base + ":revise", json={"previous_sent": False}
+        )
         assert revised.status_code == 201, revised.text
         base = base.rsplit("/", 1)[0] + "/" + revised.json()["report_id"]
     response = world["admin"].post(base + ":generate")
@@ -228,7 +254,7 @@ def test_follow_up_photo_is_outside_report_sources(
     ).all()
     assert references == [UUID(normal_id)]
     # 正向對照：一般查驗照片的內業版本異動仍使新草稿過期。
-    revised = client.post(base + ":revise", json={})
+    revised = client.post(base + ":revise", json={"previous_sent": False})
     assert revised.status_code == 201, revised.text
     next_base = base.rsplit("/", 1)[0] + "/" + revised.json()["report_id"]
     assert client.post(next_base + ":generate").status_code == 200
@@ -288,7 +314,7 @@ def test_revision_locks_report_before_series(pending, monkeypatch):
 
     monkeypatch.setattr(report_state, "lock_report_row", report)
     monkeypatch.setattr(report_state, "_lock_series", series)
-    response = client.post(base + ":revise", json={})
+    response = client.post(base + ":revise", json={"previous_sent": False})
     assert response.status_code == 201, response.text
     assert seen == ["report", "series"]
 

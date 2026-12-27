@@ -20,6 +20,7 @@ from app.models import (
     Evidence,
     EvidencePointLink,
     EvidenceVariant,
+    InspectionBatch,
     InspectionResult,
     InspectionTask,
     Project,
@@ -231,19 +232,42 @@ def load_source_tree(
     completed_to: datetime | None = None,
     zone_id: UUID | None = None,
     work_item_id: UUID | None = None,
+    inspection_type: str | None = None,
+    system_name: str | None = None,
+    checklist_id: UUID | None = None,
+    batch_id: UUID | None = None,
+    inspection_date_from: date | None = None,
+    inspection_date_to: date | None = None,
+    task_ids: set[UUID] | None = None,
 ) -> SourceTree:
-    """RPT-R01：回傳同專案完成紀錄及不可選原因，查詢數固定。"""
-    filters = [TaskInspectionItem.project_id == project_id]
+    """RPT-R01：回傳同專案查驗單及不可選原因，查詢數固定。"""
+    filters = [
+        TaskInspectionItem.project_id == project_id,
+        InspectionTask.status != "DRAFT",
+    ]
     if completed_from is not None:
         filters.append(InspectionTask.completed_at >= completed_from)
     if completed_to is not None:
         filters.append(InspectionTask.completed_at <= completed_to)
     if zone_id is not None:
         filters.append(InspectionTask.zone_id == zone_id)
-    if work_item_id is not None:
+    if work_item_id is not None or checklist_id is not None:
         filters.append(
-            TaskInspectionItem.project_inspection_item_id == work_item_id
+            TaskInspectionItem.project_inspection_item_id
+            == (checklist_id or work_item_id)
         )
+    if inspection_type is not None:
+        filters.append(InspectionTask.inspection_type == inspection_type)
+    if system_name is not None:
+        filters.append(InspectionTask.system_name == system_name)
+    if batch_id is not None:
+        filters.append(InspectionTask.batch_id == batch_id)
+    if inspection_date_from is not None:
+        filters.append(InspectionTask.inspection_date >= inspection_date_from)
+    if inspection_date_to is not None:
+        filters.append(InspectionTask.inspection_date <= inspection_date_to)
+    if task_ids is not None:
+        filters.append(InspectionTask.id.in_(task_ids))
     rows = db.execute(
         select(
             TaskInspectionItem,
@@ -251,6 +275,8 @@ def load_source_tree(
             ProjectInspectionItem,
             TaskRequirementSnapshot,
             ProjectZone.name,
+            ProjectZone.floor,
+            InspectionBatch.name,
         )
         .join(InspectionTask, InspectionTask.id == TaskInspectionItem.task_id)
         .join(
@@ -267,6 +293,9 @@ def load_source_tree(
             & TaskRequirementSnapshot.is_current.is_(True),
         )
         .outerjoin(ProjectZone, ProjectZone.id == InspectionTask.zone_id)
+        .outerjoin(
+            InspectionBatch, InspectionBatch.id == InspectionTask.batch_id
+        )
         .where(*filters)
         .order_by(
             InspectionTask.completed_at,
@@ -441,6 +470,23 @@ def load_source_tree(
     points_by_snapshot: dict[UUID, list[TaskSnapshotPoint]] = defaultdict(list)
     for point in points:
         points_by_snapshot[point.snapshot_id].append(point)
+    current_point_keys = {
+        (snapshot.task_inspection_item_id, point.source_point_id)
+        for snapshot in snapshots
+        for point in points_by_snapshot[snapshot.id]
+    }
+    # RPT-R41：孤立或失效的項次照片不進可選來源，也不影響來源雜湊。
+    evidence = [
+        photo
+        for photo in evidence
+        if photo.is_overview
+        or any(
+            (photo.task_inspection_item_id, source_point_id)
+            in current_point_keys
+            for source_point_id in links_by_evidence[photo.id]
+        )
+    ]
+    evidence_ids = [photo.id for photo in evidence]
     evidence_by_item: dict[UUID, list[Evidence]] = defaultdict(list)
     for photo in evidence:
         evidence_by_item[photo.task_inspection_item_id].append(photo)
@@ -497,20 +543,26 @@ def load_source_tree(
     nodes: dict[tuple[str, UUID], tuple[str, UUID | None]] = {}
     serialized_items = []
     revision_sources = []
-    for item, task, project_item, _snapshot, zone_name in rows:
+    for (
+        item,
+        task,
+        project_item,
+        _snapshot,
+        zone_name,
+        zone_floor,
+        batch_name,
+    ) in rows:
         snapshot = snapshot_by_item[item.id]
         eligible = (
             task.status == "COMPLETED"
             and item.item_status == "COMPLETED"
-            and not item.needs_reinspection
+            and task.cancelled_at is None
         )
         reason = (
             None
             if eligible
             else (
-                "needs_reinspection"
-                if item.needs_reinspection
-                else "not_completed"
+                "VOIDED" if task.cancelled_at is not None else "NOT_COMPLETED"
             )
         )
         nodes[(ITEM, item.id)] = ("", None)
@@ -585,6 +637,17 @@ def load_source_tree(
             "plan_name": None,
             "zone_id": str(task.zone_id) if task.zone_id else None,
             "zone_name": zone_name,
+            "zone_floor": zone_floor,
+            "inspection_type": task.inspection_type,
+            "system_name": task.system_name,
+            "system_code": task.system_code,
+            "batch_id": str(task.batch_id) if task.batch_id else None,
+            "batch_name": batch_name,
+            "inspection_date": (
+                task.inspection_date.isoformat()
+                if task.inspection_date
+                else None
+            ),
             "location_text": task.location_text,
             "project_item_id": str(project_item.id),
             "title": snapshot.title,
@@ -607,13 +670,19 @@ def load_source_tree(
                 "plan_name": None,
                 "task_location_text": task.location_text,
                 "zone_name": zone_name,
+                "zone_floor": zone_floor,
+                "inspection_type": task.inspection_type,
+                "inspection_date": (
+                    task.inspection_date.isoformat()
+                    if task.inspection_date
+                    else None
+                ),
                 "completed_at": (
                     task.completed_at.isoformat()
                     if task.completed_at
                     else None
                 ),
                 "item_status": item.item_status,
-                "needs_reinspection": item.needs_reinspection,
                 "snapshot_revision": snapshot.revision,
                 "points": [
                     {
@@ -691,7 +760,12 @@ def load_source_tree(
     return SourceTree(
         serialized_items,
         nodes,
-        scoped_revision_hash(project_source, revision_sources, resolution),
+        scoped_revision_hash(
+            project_source,
+            revision_sources,
+            resolution,
+            numbering_payload(db, report_id),
+        ),
         project_source,
         revision_sources,
         lookup,
@@ -701,10 +775,21 @@ def load_source_tree(
     )
 
 
+def numbering_payload(db: Session, report_id: UUID | None) -> dict | None:
+    """只把本份已推導編號加入來源雜湊，無關系列不影響預覽。"""
+    report = db.get(Report, report_id) if report_id else None
+    return (
+        {"letter_index": report.letter_index, "send_no": report.send_no}
+        if report
+        else None
+    )
+
+
 def scoped_revision_hash(
     project_source: dict | None,
     revision_sources: Sequence[dict],
     resolution: Resolution,
+    numbering: dict | None = None,
 ) -> str:
     """RPT-R12：來源修訂雜湊只涵蓋本報告勾選的內容與專案表頭。
 
@@ -754,16 +839,22 @@ def scoped_revision_hash(
             "project": project_source,
             "sources": sources,
             "selection": resolution.hash_rows,
+            "numbering": numbering,
         }
     )
 
 
 def current_source_revision_hashes(
-    db: Session, project_id: UUID, report_ids: list[UUID]
+    db: Session,
+    project_id: UUID,
+    report_ids: list[UUID],
+    *,
+    numbering_overrides: dict[UUID, dict] | None = None,
 ) -> dict[UUID, str]:
     """RPT-R12：批次載入來源並保留各報告獨立選取語意。"""
     if not report_ids:
         return {}
+    reports = list(db.scalars(select(Report).where(Report.id.in_(report_ids))))
     tree = load_source_tree(db, project_id)
     rows = db.scalars(
         select(ReportSelection)
@@ -786,9 +877,16 @@ def current_source_revision_hashes(
         tree.lookup,
         use_snapshot=False,
     )
+    numbering = {
+        row.id: {"letter_index": row.letter_index, "send_no": row.send_no}
+        for row in reports
+    }
     return {
         report_id: scoped_revision_hash(
-            tree.project_source, revision_sources, resolutions[report_id]
+            tree.project_source,
+            revision_sources,
+            resolutions[report_id],
+            (numbering_overrides or {}).get(report_id, numbering[report_id]),
         )
         for report_id in report_ids
     }
@@ -817,6 +915,46 @@ def list_report_sources(
     return {"items": tree.items, "source_revision_hash": tree.revision_hash}
 
 
+def lock_selection_sources(
+    db: Session, project_id: UUID, selections: list[dict]
+) -> None:
+    """RPT-R42：修改收錄前鎖來源，避免作廢單與新增收錄交錯提交。"""
+    from app.services.lock_rows import lock_rows
+
+    item_ids = set()
+    for entry in selections:
+        if entry.get("selection_type") != ITEM or not entry.get("selected"):
+            continue
+        try:
+            item_ids.add(UUID(str(entry.get("source_record_id"))))
+        except (ValueError, TypeError):
+            # 完整欄位驗證仍由保存入口回覆，不讓 malformed UUID 變成 500。
+            continue
+    rows = list(
+        db.scalars(
+            select(TaskInspectionItem).where(
+                TaskInspectionItem.project_id == project_id,
+                TaskInspectionItem.id.in_(item_ids),
+            )
+        )
+    )
+    lock_rows(
+        db,
+        ProjectInspectionItem,
+        {row.project_inspection_item_id for row in rows},
+        shared=True,
+    )
+    tasks = lock_rows(
+        db, InspectionTask, {row.task_id for row in rows}, shared=True
+    )
+    lock_rows(
+        db,
+        ProjectZone,
+        {task.zone_id for task in tasks if task.zone_id is not None},
+        shared=True,
+    )
+
+
 def save_report_selections(
     db: Session,
     report_id: UUID,
@@ -837,6 +975,7 @@ def save_report_selections(
             409,
             details=["這份報告目前的狀態不能修改挑選範圍。"],
         )
+    lock_selection_sources(db, report.project_id, selections)
     tree = load_source_tree(db, report.project_id)
     normalized = []
     seen: set[tuple[str, UUID]] = set()
@@ -1064,6 +1203,7 @@ class StaleInfo:
     template_replaced: TemplateReplacement | None = None
     # #1270：格式不同時雜湊無法比較，不能推論資料有沒有改過。
     system_updated: bool = False
+    numbering_changed: bool = False
 
 
 def _template_replacements(
@@ -1127,8 +1267,28 @@ def detect_stale_previews(
         select(ReportSnapshot).where(ReportSnapshot.id.in_(snapshot_ids))
     ).all()
     snapshots_by_id = {snapshot.id: snapshot for snapshot in snapshots}
+    # RPT-R31：用快照的編號比較查核資料，才不會把編號變動說成資料改動。
+    frozen_numbering = {}
+    numbering_changed = set()
+    for report in candidates:
+        assert report.snapshot_id is not None
+        snapshot = snapshots_by_id.get(report.snapshot_id)
+        if snapshot is None or not is_current_format(
+            snapshot.data_snapshot_json
+        ):
+            continue
+        saved = snapshot.data_snapshot_json.get("report", {})
+        if "letter_index" not in saved or "send_no" not in saved:
+            continue
+        frozen = {key: saved[key] for key in ("letter_index", "send_no")}
+        frozen_numbering[report.id] = frozen
+        if frozen != numbering_payload(db, report.id):
+            numbering_changed.add(report.id)
     hashes = current_source_revision_hashes(
-        db, candidates[0].project_id, [report.id for report in candidates]
+        db,
+        candidates[0].project_id,
+        [report.id for report in candidates],
+        numbering_overrides=frozen_numbering,
     )
     now = utc_now()
     changed = False
@@ -1148,8 +1308,11 @@ def detect_stale_previews(
             data_changed=data_changed,
             template_replaced=replacements.get(report.id),
             system_updated=system_updated,
+            numbering_changed=report.id in numbering_changed,
         )
-        if (data_changed or system_updated) and not report.preview_stale:
+        if (
+            data_changed or system_updated or report.id in numbering_changed
+        ) and not report.preview_stale:
             report.preview_stale = True
             report.updated_at = now
             changed = True

@@ -56,6 +56,8 @@ from app.api.v1.project_inspection_items import (
 )
 from app.api.v1.project_lifecycle import router as project_lifecycle_router
 from app.api.v1.projects import router as projects_router
+from app.api.v1.report_defaults import router as report_defaults_router
+from app.api.v1.report_events import router as report_events_router
 from app.api.v1.report_generation import router as report_generation_router
 from app.api.v1.report_issuance import router as report_issuance_router
 from app.api.v1.report_preview import router as report_preview_router
@@ -209,6 +211,16 @@ def create_app() -> FastAPI:
     )
     app.include_router(
         report_issuance_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        report_events_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        report_defaults_router,
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
     )

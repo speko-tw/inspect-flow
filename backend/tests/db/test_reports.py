@@ -169,6 +169,7 @@ def pre_m1_world(db_url, monkeypatch):
         from app.services import report_state
 
         monkeypatch.setattr(report_state, "Report", historical_report)
+        session.info["historical_report_model"] = historical_report
         audit = dict(created_by=actor.id, updated_by=actor.id)
         project = historical_project(
             project_code="RPT898-HISTORY",
@@ -197,6 +198,41 @@ def pre_m1_world(db_url, monkeypatch):
 
 def _draft(world, number=None):
     session, actor, project, _, version = world
+    historical = session.info.get("historical_report_model")
+    if historical is not None:
+        # 升降版種子只用當時的schema；現行service依賴M3設定及事件，
+        # 不能要求舊資料庫已有未來欄位或表。現行狀態測試仍走正式service。
+        assert number is None
+        audit = dict(created_by=actor.id, updated_by=actor.id)
+        session.add(
+            ReportSequence(
+                project_id=project.id,
+                scope_key="",
+                last_sequence=1,
+                **audit,
+            )
+        )
+        series = ReportSeries(
+            project_id=project.id,
+            document_number="RPT-000001",
+            **audit,
+        )
+        session.add(series)
+        session.flush()
+        report = historical(
+            series_id=series.id,
+            project_id=project.id,
+            revision=1,
+            template_version_id=version.id,
+            status="DRAFT",
+            form_revision=1,
+            preview_stale=False,
+            text_overrides_json={},
+            **audit,
+        )
+        session.add(report)
+        session.flush()
+        return report
     return create_draft(
         session,
         project_id=project.id,

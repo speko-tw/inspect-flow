@@ -234,5 +234,8 @@ def test_issued_report_is_untouched_by_a_format_change(
     report = _report(db_session, report_id)
     assert report.preview_stale is False
     assert report.updated_at == updated_at
-    revised = client.post(base + ":revise", json={"revision_note": "新版"})
+    revised = client.post(
+        base + ":revise",
+        json={"previous_sent": False, "revision_note": "新版"},
+    )
     assert revised.status_code == 201, revised.text

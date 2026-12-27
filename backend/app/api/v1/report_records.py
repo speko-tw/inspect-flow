@@ -5,8 +5,15 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
-from sqlalchemy import and_, func, or_, select
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -40,6 +47,7 @@ from app.services.report_selection import (
     detect_stale_previews,
     keep_valid_text_overrides,
     load_source_tree,
+    lock_selection_sources,
     save_report_selections,
     save_report_text_overrides,
     validate_report_text_overrides,
@@ -82,6 +90,16 @@ class DraftReportBody(BaseModel):
         default=None, max_length=10000
     )
     document_number: StrictStr | None = Field(default=None, max_length=100)
+    task_ids: list[UUID] | None = Field(
+        default=None, min_length=1, max_length=200
+    )
+
+    @model_validator(mode="after")
+    def _one_source_mode(self):
+        """整張查驗單與逐項勾選不可同時提供（RPT-R41）。"""
+        if self.task_ids is not None and self.selections is not None:
+            raise ValueError("task_ids 與 selections 不可同時提供")
+        return self
 
 
 class ReportFormBody(BaseModel):
@@ -146,12 +164,31 @@ class ReportSummary(BaseModel):
     change_summary: str | None = None
     # #1270：預覽由舊格式產生；畫面不得說成有人改過資料。
     system_updated: bool = False
+    numbering_changed: bool = False
+    stale_reasons: list[str] = []
+    warnings: list[dict] = []
     series_id: str
     issued_at: str | None = None
     issued_by_name: str | None = None
     revision_note: str | None = None
     current_revision_label: str | None = None
     has_working_revision: bool = False
+    viewer_project_role: str = "viewer"
+    letter: str = "A"
+    send_no: int = 1
+    sent_on: str | None = None
+    sent_by_name: str | None = None
+    owner_response: dict | None = None
+    paper_returned_on: str | None = None
+    print_ready: bool = False
+    print_ready_on: str | None = None
+    print_action: dict | None = None
+    event_count: int | None = None
+    can_read_history: bool = False
+    working: dict | None = None
+    numbering: dict | None = None
+    lifecycle: str = "WORKING"
+    optional_pages: list[str] = []
 
 
 class ReportListResponse(BaseModel):
@@ -180,6 +217,7 @@ class ReportDetailResponse(ReportSummary):
     editable_fields: list[dict]
     # 預覽產生時間與當時的內容量；沒有預覽為 None。
     generated_at: str | None
+    preview_no: int | None = None
     preview_counts: ContentCounts | None
     # 已存勾選與目前查核資料的落差；blocking 的會擋下產生。
     selection_issues: list[dict]
@@ -460,6 +498,18 @@ def _content_counts(
 def _change_summary(info: StaleInfo | None) -> str | None:
     if info is None:
         return None
+    if info.numbering_changed:
+        other = _change_summary(
+            StaleInfo(
+                info.form_changed,
+                info.data_changed,
+                info.template_replaced,
+                info.system_updated,
+            )
+        )
+        return "版次或送出次數已更新，請重新產生預覽" + (
+            f"；{other}" if other else ""
+        )
     if info.template_replaced is not None:
         text = replacement_text(info.template_replaced)
         if info.form_changed or info.data_changed:
@@ -505,6 +555,18 @@ def _summary(
         else None,
         "change_summary": _change_summary(stale),
         "system_updated": bool(stale and stale.system_updated),
+        "numbering_changed": bool(stale and stale.numbering_changed),
+        "stale_reasons": [
+            code
+            for code, changed in (
+                ("numbering_changed", stale and stale.numbering_changed),
+                ("system_updated", stale and stale.system_updated),
+                ("form_changed", stale and stale.form_changed),
+                ("data_changed", stale and stale.data_changed),
+                ("template_replaced", stale and stale.template_replaced),
+            )
+            if changed
+        ],
     }
 
 
@@ -515,68 +577,131 @@ def list_project_reports(
     project_id: UUID,
     limit: int = 100,
     cursor: str | None = None,
+    print_ready: bool = False,
     db: Session = _DB,
     user: User = _READER,
 ) -> dict:
-    """R3 清單：回傳同專案報告與最後 attempt 狀態。"""
+    """每系列只回現行正式版，尚無正式版時回最後工作版。"""
+    from app.services.report_events import (
+        delivery_context,
+        delivery_fields,
+        effective_role,
+    )
+
     _authorize(db, project_id, user, "report.read")
     access = calculate_effective_access(
         db, user_id=user.id, project_id=project_id
     )
-    history = access.is_admin or (
-        "report.read_history" in access.project_permissions
+    history = (
+        access.is_admin or "report.read_history" in access.project_permissions
     )
-    if limit < 1 or limit > 200:
+    manage = access.is_admin or "report.issue" in access.project_permissions
+    if not 1 <= limit <= 200:
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
             422,
             details=["limit 須為 1～200。"],
         )
     key = page_cursor_key(cursor)
-    visible = [] if history else [Report.status == "ISSUED"]
-    cursor_filter = (
-        []
-        if key is None
-        else [
-            or_(
-                Report.created_at < key[0],
-                and_(Report.created_at == key[0], Report.id < key[1]),
-            )
-        ]
+    visible = (
+        [Report.status != "CANCELLED"]
+        if history
+        else [Report.status == "ISSUED"]
     )
-    rows = db.scalars(
+    ranked = (
+        select(
+            Report.id.label("report_id"),
+            func.row_number()
+            .over(
+                partition_by=Report.series_id,
+                order_by=(
+                    case((Report.status == "ISSUED", 0), else_=1),
+                    Report.revision.desc(),
+                ),
+            )
+            .label("rank"),
+        )
+        .where(Report.project_id == project_id, *visible)
+        .subquery()
+    )
+    statement = (
         select(Report)
         .options(joinedload(Report.series))
-        .join(ReportSeries, ReportSeries.id == Report.series_id)
-        .where(Report.project_id == project_id, *visible, *cursor_filter)
-        .order_by(Report.created_at.desc(), Report.id.desc())
-        .limit(limit + 1)
-    ).all()
-    reports = list(rows[:limit])
-    stale = detect_stale_previews(db, reports)
+        .join(
+            ReportSeries,
+            ReportSeries.id == Report.series_id,
+        )
+        .where(
+            Report.id.in_(select(ranked.c.report_id).where(ranked.c.rank == 1))
+        )
+    )
+    if print_ready:
+        from app.services.report_print_ready import print_ready_predicate
+
+        statement = statement.where(print_ready_predicate())
+    if key:
+        statement = statement.where(
+            or_(
+                ReportSeries.created_at < key[0],
+                and_(
+                    ReportSeries.created_at == key[0], ReportSeries.id < key[1]
+                ),
+            )
+        )
+    rows = list(
+        db.scalars(
+            statement.order_by(
+                ReportSeries.created_at.desc(),
+                ReportSeries.id.desc(),
+            ).limit(limit + 1)
+        )
+    )
+    reports = rows[:limit]
     ids = [report.id for report in reports]
     attempts = _last_attempts(db, ids)
     counts = _content_counts(db, ids)
-    states = (
-        series_working_states(db, [report.series_id for report in reports])
-        if history
-        else {}
+    groups, event_groups = delivery_context(
+        db, [row.series_id for row in reports]
     )
+    working_rows = [
+        row
+        for group in groups.values()
+        for row in group
+        if history
+        and row.status in {"DRAFT", "PENDING_ISSUE", "GENERATING"}
+        and row.id not in ids
+    ]
+    stale = detect_stale_previews(db, [*reports, *working_rows])
+    items = []
+    for report in reports:
+        item = {
+            **_summary(
+                report,
+                attempts.get(report.id),
+                counts[report.id],
+                stale.get(report.id),
+            ),
+            **delivery_fields(
+                report,
+                groups[report.series_id],
+                event_groups[report.series_id],
+                viewer_role=effective_role(access),
+                can_read_history=history,
+                can_manage=manage,
+            ),
+        }
+        working = item.get("working")
+        if working:
+            info = stale.get(UUID(working["report_id"]))
+            working.update(
+                numbering_changed=bool(info and info.numbering_changed),
+                change_summary=_change_summary(info),
+            )
+        items.append(item)
     return {
-        "items": [
-            {
-                **_summary(
-                    report,
-                    attempts.get(report.id),
-                    counts[report.id],
-                    stale.get(report.id),
-                ),
-                **states.get(str(report.series_id), {}),
-            }
-            for report in reports
-        ],
+        "items": items,
         "next_cursor": encode_page_cursor(
-            reports[-1].created_at, reports[-1].id
+            reports[-1].series.created_at, reports[-1].series_id
         )
         if len(rows) > limit
         else None,
@@ -675,6 +800,26 @@ def get_project_report(
         if history
         else {}
     )
+    from app.services.report_events import (
+        delivery_fields,
+        effective_role,
+        preview_numbers,
+        series_rows,
+    )
+
+    numbers = preview_numbers(db, report.series_id)
+    delivery_rows, delivery_events = series_rows(db, report.series_id)
+    working_state.update(
+        delivery_fields(
+            report,
+            delivery_rows,
+            delivery_events,
+            viewer_role=effective_role(access),
+            can_read_history=history,
+            can_manage=access.is_admin
+            or "report.issue" in access.project_permissions,
+        )
+    )
     if report.status in {"ISSUED", "SUPERSEDED"}:
         from app.services.report_delivery import issued_detail
 
@@ -711,8 +856,11 @@ def get_project_report(
             template_replaced=stale.template_replaced if stale else None,
             new_sources=tree.review.new_sources,
         )
+        if stale and stale.numbering_changed:
+            changes.insert(0, "版次或送出次數已更新，請重新產生預覽")
         if (
             not changes
+            and bool(stale and stale.data_changed)
             and not (stale and stale.system_updated)
             and not (
                 last_attempt is not None and last_attempt.status != "SUCCEEDED"
@@ -775,6 +923,10 @@ def get_project_report(
         "attempts": [
             {
                 "number": number,
+                "preview_no": numbers.get(attempt.snapshot_id)
+                if attempt.snapshot_id is not None
+                and attempt.status == "SUCCEEDED"
+                else None,
                 **(_attempt_summary(attempt) or {}),
             }
             for number, attempt in zip(
@@ -782,6 +934,9 @@ def get_project_report(
             )
         ],
         "preview_form": snapshot_report,
+        "preview_no": numbers.get(report.snapshot_id)
+        if report.snapshot_id
+        else None,
         "editable_fields": editable_fields(db, report),
         "form_revision": report.form_revision,
         # RPT-R12：複查與更正會換掉來源的識別。回傳對回目前來源後的
@@ -833,10 +988,23 @@ def create_project_report(
     from app.storage import LocalStorage, get_storage_settings
 
     try:
-        if body.template_version_id is None and not body.selections:
+        if (
+            body.template_version_id is None
+            and not body.selections
+            and not body.task_ids
+        ):
             raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
         storage = LocalStorage(get_storage_settings().root)
         version_id = body.template_version_id
+        project = db.get(Project, project_id)
+        assert project is not None
+        warnings = []
+        if version_id is None:
+            from app.services.report_template_defaults import (
+                default_template_version,
+            )
+
+            version_id, warnings = default_template_version(db, project)
         if version_id is None:
             try:
                 version_id = _demo_template(db, storage, user.id).id
@@ -855,11 +1023,29 @@ def create_project_report(
             ship_builtin_before_use(
                 db, storage, version_id=version_id, actor_id=user.id
             )
+        selected_rows = (
+            [row.model_dump() for row in body.selections]
+            if body.selections is not None
+            else None
+        )
+        if body.task_ids is not None:
+            from app.services.report_batch import lock_report_sources
+            from app.services.report_source_service import expand_selections
+
+            tree, _tasks = lock_report_sources(
+                db, project_id, body.task_ids, version_id
+            )
+            selected_rows = expand_selections(tree, body.task_ids)
+        elif selected_rows is not None:
+            from app.services.report_state import _check_template
+
+            _check_template(db, version_id, project_id)
+            lock_selection_sources(db, project_id, selected_rows)
         numbering = body.numbering.model_dump() if body.numbering else None
         # 從挑選範圍建立的報告一律用專案的預設編號格式，不因選了哪份
         # 樣板而改變。
         if numbering is None and (
-            body.template_version_id is None or body.selections
+            body.template_version_id is None or selected_rows
         ):
             project = db.get(Project, project_id)
             assert project is not None
@@ -875,8 +1061,7 @@ def create_project_report(
             actor_id=user.id,
             document_number=body.document_number,
         )
-        if body.selections is not None:
-            selected_rows = [row.model_dump() for row in body.selections]
+        if selected_rows is not None:
             save_report_selections(db, report.id, user.id, selected_rows)
             project = db.get(Project, project_id)
             assert project is not None
@@ -936,7 +1121,10 @@ def create_project_report(
             status_code,
             details={"path": path, "code": code},
         ) from exc
-    return _summary(report, None, _content_counts(db, [report.id])[report.id])
+    return {
+        **_summary(report, None, _content_counts(db, [report.id])[report.id]),
+        "warnings": warnings,
+    }
 
 
 def _state_error_response(
@@ -1284,6 +1472,8 @@ def update_project_report_selections(
     """改範圍只改同份草稿，與表單寫入共用專案鎖及修訂保護。"""
     _authorize(db, project_id, user)
     report = _lock_record(db, project_id, report_id)
+    selected_rows = [row.model_dump() for row in body.selections]
+    lock_selection_sources(db, project_id, selected_rows)
     _lock_project(db, project_id)
     _reject_generating(report, "修改挑選範圍")
     if body.expected_form_revision != report.form_revision:

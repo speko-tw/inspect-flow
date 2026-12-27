@@ -340,6 +340,7 @@ def test_summary_excludes_cancelled_or_archived_rechecks(
         "task_counts_visible": True,
         "pending_reinspection_task_count": 0,
         "draft_tasks_missing_assignee": 2,
+        "reports": {"print_ready": 0},
         "primary_step": "dispatch_draft_tasks",
         "next_steps": [
             {"code": "add_members", "count": 6, "pending": False},

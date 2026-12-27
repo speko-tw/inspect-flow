@@ -170,6 +170,11 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         "GET",
         "/api/v1/projects/{project_id}/report-preview/sources",
     )
+    report_source_routes = {
+        report_preview_sources,
+        ("POST", "/api/v1/projects/{project_id}/reports:expand"),
+        ("POST", "/api/v1/projects/{project_id}/reports:batch-create"),
+    }
     batch_member_roles = (
         "POST",
         "/api/v1/projects/{project_id}/members:batch-roles",
@@ -352,6 +357,17 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         ("POST", issuance_prefix + ":revise"): "report.issue",
         ("GET", issuance_prefix + "/history"): "report.read_history",
         ("GET", issuance_prefix + "/issued.{extension}"): "report.read",
+        ("POST", issuance_prefix + "/events"): "report.issue",
+        ("POST", issuance_prefix + "/events/{event_id}:void"): "report.issue",
+        ("GET", issuance_prefix + "/events"): "report.read_history",
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/report-defaults",
+        ): "report.generate",
+        (
+            "PATCH",
+            "/api/v1/projects/{project_id}/report-defaults",
+        ): "report.issue",
     }
     assert set(routes) == member_routes | set(
         company_routes
@@ -374,7 +390,7 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         # T14：清單統計與進貨數量（進貨數量由處理函式限定經理與查閱）。
         ("GET", "/api/v1/projects/{project_id}/inspection-task-stats"),
         ("GET", "/api/v1/projects/{project_id}/intake-quantities"),
-    } | planning_routes | set(sheet_open_routes)
+    } | planning_routes | set(sheet_open_routes) | report_source_routes
     for route, code in company_routes.items():
         declaration = routes[route]
         assert declaration is not None
@@ -448,9 +464,11 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     declaration = routes[workflow_summary]
     assert declaration is not None
     assert declaration.level is AccessLevel.LOGIN_REQUIRED
-    declaration = routes[report_preview_sources]
-    assert declaration is not None
-    assert declaration.level is AccessLevel.LOGIN_REQUIRED
+    for route in report_source_routes:
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is AccessLevel.PROJECT_PERMISSION
+        assert declaration.permission_code == "report.generate"
     # ADM-R13 adds batch role replacement under the same project access
     # requirement as individual member role changes.
     declaration = routes[batch_member_roles]

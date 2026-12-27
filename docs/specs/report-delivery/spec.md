@@ -1078,3 +1078,15 @@ R2 依既有稽核單一入口只登記產製失敗事件 `report.generation_fai
 | RPT-AC35 | 只有樣板管理權可管理但不能讀專案報告；無管理權可讀報告樣板但寫入拒絕；專案工程師以既有專案授權選啟用樣板，沒有第四種管理權。 | RPT-R24 |
 | RPT-AC36 | 375／1280 深淺色由真後端走上傳錯檔 → 依檢查修正 → 保存 → 合成預覽 → 啟用 → 建報告選用；三個子頁籤名稱、入口、觸控與無橫捲符合 UDS；未存離開有確認，重複送出不重建版本。 | RPT-R02、R06、R08 |
 | RPT-AC37 | 三個查核項目用表頭放分項與檢查人員的樣板產製：每項各一份，表頭、項次與項次數都對得上，封面與共用照片頁只印一次；含 LibreOffice 存出的「分頁與標題同一段」、段落前分頁、下一頁分節。逐項目列印的頁面有連續分節時檢查退回；早期存入者產製失敗並說明原因，不輸出檔案。 | RPT-R06、R08、R23 |
+
+
+### 報告後端與畫面接線澄清（#1172）
+
+以下採用報告線工作單的最小契約，不改既有角色或新增權限碼：
+
+- 清單與詳情回傳 `viewer_project_role`，值為既有固定角色 `manager`、`engineer`、`inspector`、`viewer`。系統管理員具有管理例外，包括不是專案成員時，回傳 `manager`；權限仍由既有伺服器守門決定。
+- 通過本專案報告讀取守門，但不能讀取指定的工作版或舊版時，403 的 `details.current_report_id` 僅在確實有可讀現行正式版時提供。未通過專案讀取守門者不提供導向資訊。
+- `GET report-defaults` 另回唯讀 `highest_assigned_number`，只提供給具有 `report.issue` 設定權者。它取專案所有配號範圍的最高已配發序號，包含已取消或釋放的歷史；PATCH 不接受此欄。未修改的起始號不重驗，明確傳入 `report_number_start=null` 則回 422。
+- 來源清單的 `id` 與 `task_id` 都代表整張查驗單；展開後的 `SelectionEntry.source_record_id` 仍是既有內部來源識別。多項目歷史資料完整展開，不能只取第一個項目。
+- B2 先加入快照 `report.letter`、`report.letter_index`、`report.send_no` 及來源雜湊的 `numbering`。快照格式維持 1；固定空值的舊計畫鍵由 B4a 統一移除並升為格式 2。
+- `revision_label`、`revision_letter`、`is_current` 保留為過渡別名，字母別名取 `letter_index`，不再把內部流水序當作版次字母；由 B7 移除。
