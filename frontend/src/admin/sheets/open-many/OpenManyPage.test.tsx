@@ -628,6 +628,58 @@ describe('MANYFIX：複查必修六項', () => {
     expect(screen.getByLabelText('第 2 列 分項名稱')).toHaveValue('DEMO 乙')
   })
 
+  it('F1. 往返不改任何欄位：待新增批次還在；明確選了批次才覆寫', async () => {
+    const { user } = await open()
+    await user.click(screen.getByRole('button', { name: '施工' }))
+    await assign(user)
+    const [a] = names()
+    await paste(user, `防振吊架\t${a}\t新批次 DEMO`)
+    await user.click(await screen.findByRole('button', { name: /帶入 1 列/ }))
+    expect(screen.getByText(/將新增批次「新批次 DEMO」/)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '一張' }))
+    await screen.findByLabelText(/^分項名稱（/)
+    await user.click(screen.getByRole('button', { name: '一次多張' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText('第 1 列 分項名稱')).toHaveValue(
+        '防振吊架',
+      ),
+    )
+    expect(screen.getByText(/將新增批次「新批次 DEMO」/)).toBeVisible()
+  })
+
+  it('F2. 單張改了共用的系統：切回多張改到共用設定並說明每一列都套用', async () => {
+    const { user } = await open()
+    await user.type(screen.getByLabelText('第 1 列 分項名稱'), 'DEMO 甲')
+    await user.type(screen.getByLabelText('第 2 列 分項名稱'), 'DEMO 乙')
+    await user.click(screen.getByRole('button', { name: '一張' }))
+    await screen.findByLabelText(/^分項名稱（/)
+    const system = screen.getByLabelText(/^系統/) as HTMLSelectElement
+    const other = [...system.options].find(
+      (option) =>
+        option.value &&
+        option.value !== system.value &&
+        option.value !== '__other',
+    )!
+    await user.selectOptions(system, other.value)
+    await user.click(screen.getByRole('button', { name: '一次多張' }))
+    expect(
+      await screen.findByText(
+        new RegExp(`共用的系統已改成「${other.value}」，每一列都會套用。`),
+      ),
+    ).toBeVisible()
+    expect(screen.getByLabelText('第 2 列 分項名稱')).toHaveValue('DEMO 乙')
+  })
+
+  it('F3. 預覽時底列次要在左、主要在右（取消在左、帶入在右）', async () => {
+    const { user } = await open()
+    await paste(user, `DEMO\t${names()[0]}`)
+    const apply = await screen.findByRole('button', { name: /帶入 1 列/ })
+    const cancel = screen.getByRole('button', { name: '取消' })
+    expect(
+      cancel.compareDocumentPosition(apply) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
   it('6. 只改貼上預覽時離頁要提醒；切換保留預覽', async () => {
     const { user, router } = await open()
     await paste(user, `DEMO 預覽\t${names()[0]}`)

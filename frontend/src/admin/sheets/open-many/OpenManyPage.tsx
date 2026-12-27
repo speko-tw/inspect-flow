@@ -50,7 +50,6 @@ import {
   zoneList as zoneListOf,
   isFilled,
   rowForm,
-  rowFromForm,
   sheetsOf,
   toOpenRows,
   sharedZoneIds,
@@ -60,12 +59,11 @@ import {
   type RowErrors,
 } from './manyForm'
 import { checkPaste, toManyRows } from './pasteMany'
+import { startFromCarry, type Draft } from './carry'
 import styles from './openMany.module.css'
 
 /** 暫存用的快照：共用設定加所有列。 */
 type Snapshot = { shared: OpenForm; rows: ManyRow[] }
-/** 切到「一張」時存起來的完整草稿：切回來時第 2 列起的內容原樣還你。 */
-type Draft = { shared: OpenForm; rows: ManyRow[]; paste: PasteState }
 
 /** SHT-R34～R36、AC20、AC21：一次開多張。 */
 export default function OpenManyPage({
@@ -101,45 +99,6 @@ function initialRows(): ManyRow[] {
     typeof window !== 'undefined' &&
     window.matchMedia?.('(max-width: 40rem)').matches
   return Array.from({ length: phone ? 1 : 3 }, blankRow)
-}
-
-/** 從單張頁切過來時的起始內容（有多列草稿就原樣還原並合回第 1 列）。 */
-function startFromCarry(
-  state: { carry?: OpenForm; draft?: Draft } | null,
-): { shared: OpenForm; rows: ManyRow[]; paste: PasteState } | null {
-  const carry = state?.carry
-  if (!carry) return null
-  const draft = state?.draft
-  if (draft) {
-    const at = draft.rows.findIndex(isFilled)
-    const merged = rowFromForm(carry, draft.shared, draft.rows[at])
-    const next = [...draft.rows]
-    if (at >= 0) next[at] = merged
-    else if (isFilled(merged)) next[0] = merged
-    return {
-      shared: draft.shared,
-      rows: withTrailingBlank(next),
-      paste: draft.paste,
-    }
-  }
-  const row = rowFromForm(carry, carry)
-  row.zone_ids = carry.locations
-    .map((item) => item.zone_id)
-    .filter((id): id is string => Boolean(id))
-  return {
-    shared: {
-      ...carry,
-      name: '',
-      locations: [],
-      delivery_no: null,
-      batch_id: null,
-      received_qty_unit: null,
-      location_text: undefined,
-      from_task_id: undefined,
-    },
-    rows: withTrailingBlank([row]),
-    paste: EMPTY_PASTE,
-  }
 }
 
 function OpenManyForm({
@@ -199,7 +158,7 @@ function OpenManyForm({
   const [paste, setPaste] = useState<PasteState>(
     () => start?.paste ?? EMPTY_PASTE,
   )
-  const [typeNotice, setTypeNotice] = useState('')
+  const [typeNotice, setTypeNotice] = useState(() => start?.notice ?? '')
   const creatingRef = useRef(false)
   const carried = useRef(false)
 
@@ -822,18 +781,18 @@ function OpenManyForm({
           <>
             <Button
               type="button"
+              variant="secondary"
+              onClick={() => setPaste(EMPTY_PASTE)}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
               variant="primary"
               disabled={pasteBlocking > 0}
               onClick={applyPaste}
             >
               帶入 {paste.rows?.length ?? 0} 列
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setPaste(EMPTY_PASTE)}
-            >
-              取消
             </Button>
           </>
         ) : unknown ? (

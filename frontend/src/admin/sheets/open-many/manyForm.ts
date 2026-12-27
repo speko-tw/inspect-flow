@@ -187,14 +187,23 @@ export function rowFromForm(
     .filter((id): id is string => Boolean(id))
   const sharedZones = sharedZoneIds(shared)
   row.name = form.name
-  // 位置和共用位置一樣就維持「沿用」，不一樣才算列內另選。
+  // 位置沒動就原樣保留（連順序）；和共用位置一樣才改回「沿用」，
+  // 不一樣才算列內另選。
+  const before = base ? effectiveZones(shared, base) : null
   row.zone_ids =
-    zones.length === sharedZones.length &&
-    zones.every((id) => sharedZones.includes(id))
-      ? []
-      : zones
+    before &&
+    before.length === zones.length &&
+    before.every((id, at) => id === zones[at])
+      ? [...(base?.zone_ids ?? [])]
+      : zones.length === sharedZones.length &&
+          zones.every((id) => sharedZones.includes(id))
+        ? []
+        : zones
   row.tag = intake ? (form.delivery_no ?? '') : (form.batch_id ?? '')
-  row.new_batch = ''
+  // 單張沒有「待新增批次」：批次欄沒被改（單張沒另選批次）就保留原本的名稱，
+  // 只有明確選了批次才覆寫。
+  row.new_batch =
+    !intake && !form.batch_id && base?.new_batch ? base.new_batch : ''
   row.received_qty_unit = form.received_qty_unit ?? ''
   row.location_text = form.location_text ?? ''
   row.qty = {}
