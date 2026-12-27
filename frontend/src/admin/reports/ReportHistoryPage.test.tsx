@@ -194,7 +194,9 @@ describe('ReportHistoryPage', () => {
     expect(screen.getByText('現行版次')).toBeInTheDocument()
     expect(screen.getByText('業主不接受，待補件')).toHaveClass('badge-warning')
     expect(screen.getByText('第 2 次送出')).toBeInTheDocument()
-    const summaryTime = document.querySelector('.report-history-summary time')
+    const summaryTime = screen
+      .getByRole('region', { name: '報告概要' })
+      .querySelector('time')
     expect(summaryTime).toBeVisible()
     expect(summaryTime).toHaveTextContent('12/22 09:30')
     expect(summaryTime).toHaveAttribute('dateTime', '2026-12-22T01:30:00Z')
@@ -238,6 +240,49 @@ describe('ReportHistoryPage', () => {
       expect(screen.getByText('開始更正')).toBeInTheDocument()
     },
   )
+
+  it('作廢原因必填並保留伺服器依附守門錯誤', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getReport).mockResolvedValue({
+      ...contract.detail,
+      viewer_project_role: 'manager',
+      can_issue: true,
+    } as Awaited<ReturnType<typeof getReport>>)
+    vi.mocked(fetchReportEvents)
+      .mockResolvedValueOnce({
+        items: [event('s1', 'EXTERNAL', { kind: 'SENT', report_id: 'r1' })],
+        next_cursor: null,
+      })
+      .mockResolvedValueOnce({ items: [], next_cursor: null })
+    vi.mocked(voidReportEvent).mockRejectedValue(
+      new HttpError(409, 'report.void_blocked_by_dependents', 'DEMO'),
+    )
+    mount()
+    await user.click(
+      await screen.findByRole('button', { name: '作廢這筆登記' }),
+    )
+    const dialog = screen.getByRole('dialog', { name: '作廢這筆登記？' })
+    const reason = within(dialog).getByLabelText('原因（必填）')
+    const confirm = within(dialog).getByRole('button', { name: '確認作廢' })
+    expect(reason).toBeRequired()
+    expect(reason).toHaveAttribute('maxlength', '2000')
+    expect(confirm).toBeDisabled()
+    await user.type(reason, '   ')
+    expect(confirm).toBeDisabled()
+    expect(voidReportEvent).not.toHaveBeenCalled()
+    await user.clear(reason)
+    await user.type(reason, '  DEMO 誤登記  ')
+    await user.click(confirm)
+    expect(await screen.findByText('請先作廢依附的回覆或退回。')).toBeVisible()
+    expect(voidReportEvent).toHaveBeenCalledExactlyOnceWith(
+      'p1',
+      'r1',
+      's1',
+      'DEMO 誤登記',
+    )
+    expect(reason).toHaveValue('  DEMO 誤登記  ')
+    expect(dialog).toBeVisible()
+  })
 
   it('requires a reason before voiding and refreshing history', async () => {
     const user = userEvent.setup()
