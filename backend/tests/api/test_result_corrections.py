@@ -16,6 +16,7 @@ from app.db.clock import utc_now
 from app.models import (
     AuditLog,
     Evidence,
+    EvidencePointLink,
     EvidenceVariant,
     InspectionResult,
     InspectionTask,
@@ -1050,6 +1051,29 @@ def test_replacement_multipart_contract_and_cannot_retarget(
     assert response.request.headers["content-type"].startswith(
         "multipart/form-data;"
     )
+
+
+def test_replacement_accepts_the_current_effective_photo_links(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+):
+    """更正回送的 point_ids 只比對照片目前有效的項次連結。"""
+    w = _world(db_session, make_client, monkeypatch, tmp_path)
+    links = db_session.scalars(
+        select(EvidencePointLink).where(
+            EvidencePointLink.evidence_id == UUID(w["photo"]["id"])
+        )
+    ).all()
+    assert len(links) == 2
+    links[0].voided_at = utc_now()
+    links[0].void_reason = "STANDARD_CHANGED"
+    db_session.commit()
+
+    active_ids = [str(links[1].source_point_id)]
+    response = _replacement(w, point_ids=active_ids)
+    assert response.status_code == 200, response.text
 
 
 def test_replacement_capture_flag_uses_current_field_upload_time(

@@ -270,6 +270,7 @@ export const SHEET_ERROR_CODES = [
   'project_inspection_item.apply_choice_required',
   'project_inspection_item.reinspection_choice_required',
   'project_inspection_item.preview_stale',
+  'project_inspection_item.changed',
   'project_inspection_item.in_use',
   'template_system.code_conflict',
   'request.validation_failed',
@@ -361,6 +362,12 @@ export interface CancelledInfo {
   by: PersonRef
 }
 
+export interface ChecklistChangedDetails {
+  content_version: string
+  updated_by: PersonRef | null
+  updated_at: string
+}
+
 export interface ChecklistCreate {
   title: string
   instruction: string
@@ -395,6 +402,7 @@ export interface ChecklistOut {
   default_system: SystemRef | null
   is_active: boolean
   standard_revision: number
+  content_version: string
   point_count: number
   used_sheet_count: number | null
   open_sheet_count: number | null
@@ -414,6 +422,7 @@ export interface ChecklistPatch {
   inspection_type?: InspectionType | null
   default_system?: SystemInput | null
   inspection_points?: PointIn[] | null
+  content_version: string
   preview_token?: string | null
   apply_to_open_sheets?: boolean | null
   reinspect?: boolean | null
@@ -443,6 +452,7 @@ export interface ChecklistPreviewBody {
   inspection_type?: InspectionType | null
   default_system?: SystemInput | null
   inspection_points?: PointIn[] | null
+  content_version: string
 }
 
 export interface ChecklistPreviewStaleDetails {
@@ -1594,6 +1604,7 @@ export interface Models {
   BulkNaResult: BulkNaResult
   CancelBody: CancelBody
   CancelledInfo: CancelledInfo
+  ChecklistChangedDetails: ChecklistChangedDetails
   ChecklistCreate: ChecklistCreate
   ChecklistInUseDetails: ChecklistInUseDetails
   ChecklistListQuery: ChecklistListQuery
@@ -1816,6 +1827,11 @@ export const shapes: Record<string, ModelShape> = {
     at: 'utc',
     by: 'PersonRef',
   },
+  ChecklistChangedDetails: {
+    content_version: 'string',
+    updated_by: 'PersonRef|null',
+    updated_at: 'utc',
+  },
   ChecklistCreate: {
     title: 'string',
     instruction: 'string',
@@ -1847,6 +1863,7 @@ export const shapes: Record<string, ModelShape> = {
     default_system: 'SystemRef|null',
     is_active: 'bool',
     standard_revision: 'int',
+    content_version: 'string',
     point_count: 'int',
     used_sheet_count: 'int|null',
     open_sheet_count: 'int|null',
@@ -1864,6 +1881,7 @@ export const shapes: Record<string, ModelShape> = {
     inspection_type: 'InspectionType|null?',
     default_system: 'SystemInput|null?',
     inspection_points: 'PointIn[]|null?',
+    content_version: 'string',
     preview_token: 'string|null?',
     apply_to_open_sheets: 'bool|null?',
     reinspect: 'bool|null?',
@@ -1890,6 +1908,7 @@ export const shapes: Record<string, ModelShape> = {
     inspection_type: 'InspectionType|null?',
     default_system: 'SystemInput|null?',
     inspection_points: 'PointIn[]|null?',
+    content_version: 'string',
   },
   ChecklistPreviewStaleDetails: {
     preview_token: 'string',
@@ -4078,5 +4097,9 @@ export const errorDetails: Record<string, string> = {
     'ApplyChoiceDetails',
   'checklists.update|project_inspection_item.preview_stale':
     'ChecklistPreviewStaleDetails',
+  'checklists.preview_change|project_inspection_item.changed':
+    'ChecklistChangedDetails',
+  'checklists.update|project_inspection_item.changed':
+    'ChecklistChangedDetails',
   'checklists.delete|project_inspection_item.in_use': 'ChecklistInUseDetails',
 }

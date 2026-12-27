@@ -44,5 +44,6 @@
       ]
     }
   ],
-  "apply_to_open_sheets": false
+  "apply_to_open_sheets": false,
+  "content_version": "DEMO-content-version"
 }

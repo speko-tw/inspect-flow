@@ -349,8 +349,14 @@ def generate() -> str:  # noqa: C901 - 單純的串接
     out.append("// ---- 有型別的 error.details（錯誤碼 → 模型）----\n")
     out.append("export const errorDetails: Record<string, string> = {\n")
     for model in ERROR_DETAILS:
-        key = f"{model.error_endpoint}|{model.error_code}"  # type: ignore[attr-defined]
-        out.append(_prop("  ", key, _quote(model.__name__)))
+        endpoints = getattr(
+            model,
+            "error_endpoints",
+            (model.error_endpoint,),  # type: ignore[attr-defined]
+        )
+        for endpoint_id in endpoints:
+            key = f"{endpoint_id}|{model.error_code}"  # type: ignore[attr-defined]
+            out.append(_prop("  ", key, _quote(model.__name__)))
     out.append("}\n")
     return "".join(out)
 
@@ -635,12 +641,23 @@ def _details_models() -> dict[str, type[BaseModel]]:
 
 
 def test_details_models_are_bound_to_one_endpoint_each() -> None:
-    """details 依「端點＋錯誤碼」綁定：端點存在，且碼不重複。"""
+    """details 以唯一錯誤碼綁定；端點可明列共用同一 shape。"""
     endpoint_ids = {endpoint.id for endpoint in ENDPOINTS}
     codes = [model.error_code for model in ERROR_DETAILS]  # type: ignore[attr-defined]
     assert len(set(codes)) == len(codes)
     for model in ERROR_DETAILS:
-        assert model.error_endpoint in endpoint_ids, model  # type: ignore[attr-defined]
+        endpoints = getattr(
+            model,
+            "error_endpoints",
+            (model.error_endpoint,),  # type: ignore[attr-defined]
+        )
+        assert set(endpoints) <= endpoint_ids, model
+    generated = generate()
+    assert (
+        "checklists.preview_change|project_inspection_item.changed"
+        in generated
+    )
+    assert "checklists.update|project_inspection_item.changed" in generated
     # 單張動作的 invalid_transition 沒有 details，只有批次派出有。
     bound = _details_models()["inspection_task.invalid_transition"]
     assert getattr(bound, "error_endpoint") == "sheets.dispatch_batch"  # noqa: B009

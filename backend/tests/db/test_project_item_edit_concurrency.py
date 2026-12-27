@@ -41,10 +41,25 @@ from tests.api.test_inspection_planning_api import (
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
+def _content_version_for_patch(client: TestClient, item_url: str) -> str:
+    """從既有清單契約讀取指定檢查表的開啟版本。"""
+    list_url = item_url.rsplit("/", 1)[0]
+    response = client.get(list_url, params={"include": "points"})
+    assert response.status_code == 200, response.text
+    item_id = item_url.rsplit("/", 1)[1]
+    item = next(
+        row for row in response.json()["items"] if row["id"] == item_id
+    )
+    return item["content_version"]
+
+
 def _token_for_patch(
     client: TestClient, item_url: str, body: dict[str, object]
 ) -> str:
-    """每個並行 PATCH 都從相同資料庫基線取得有效預覽 token。"""
+    """只為成功預覽補入開啟版本，負向請求仍由呼叫端明確提供。"""
+    body.setdefault(
+        "content_version", _content_version_for_patch(client, item_url)
+    )
     preview = client.post(item_url + ":preview-change", json=body)
     assert preview.status_code == 200, preview.text
     return preview.json()["preview_token"]
@@ -64,6 +79,7 @@ def test_project_item_patch_can_swap_point_sequences_on_postgresql(
     admin = world["admin"]
     item_url = f"/api/v1/projects/{project.id}/inspection-items/{item.id}"
     initial_body: dict[str, object] = {
+        "content_version": _content_version_for_patch(admin, item_url),
         "inspection_points": [
             {
                 "sequence": sequence,
@@ -74,7 +90,7 @@ def test_project_item_patch_can_swap_point_sequences_on_postgresql(
                 "evidence_requirements": [{"min_count": 1}],
             }
             for sequence in (1, 2)
-        ]
+        ],
     }
     preview = world["admin"].post(
         item_url + ":preview-change", json=initial_body
@@ -86,6 +102,7 @@ def test_project_item_patch_can_swap_point_sequences_on_postgresql(
     points = initial.json()["inspection_points"]
 
     swapped_body: dict[str, object] = {
+        "content_version": initial.json()["content_version"],
         "inspection_points": [
             {
                 "id": point["id"],
@@ -98,7 +115,7 @@ def test_project_item_patch_can_swap_point_sequences_on_postgresql(
                 "evidence_requirements": [{"min_count": 1}],
             }
             for point in points
-        ]
+        ],
     }
     preview = world["admin"].post(
         item_url + ":preview-change", json=swapped_body
@@ -213,8 +230,10 @@ def test_concurrent_project_item_patches_preserve_revision_history(
     first_connection_id: int | None = None
     second_connection_id: int | None = None
     item_url = f"/api/v1/projects/{project.id}/inspection-items/{item.id}"
+    content_version = _content_version_for_patch(world["admin"], item_url)
     preview = world["admin"].post(
-        item_url + ":preview-change", json={"title": "並行修改甲"}
+        item_url + ":preview-change",
+        json={"title": "並行修改甲", "content_version": content_version},
     )
     preview_token = preview.json()["preview_token"]
 
@@ -268,6 +287,7 @@ def test_concurrent_project_item_patches_preserve_revision_history(
             item_url,
             json={
                 "title": title,
+                "content_version": content_version,
                 "reinspect": False,
                 "apply_to_open_sheets": True,
                 "preview_token": preview_token,
@@ -282,7 +302,7 @@ def test_concurrent_project_item_patches_preserve_revision_history(
             responses = list(
                 executor.map(
                     lambda args: patch(*args),
-                    zip(clients, ("並行修改甲", "並行修改乙"), strict=True),
+                    zip(clients, ("並行修改甲", "並行修改甲"), strict=True),
                 )
             )
     finally:
@@ -307,7 +327,13 @@ def test_concurrent_project_item_patches_preserve_revision_history(
     stored_item = db_session.get(ProjectInspectionItem, item.id)
     assert stored_item is not None
     assert stored_item.standard_revision == 2
-    assert stored_item.title in {"並行修改甲", "並行修改乙"}
+    assert stored_item.title == "並行修改甲"
+    conflict = next(
+        response for response in responses if response.status_code == 409
+    )
+    assert conflict.json()["error"]["code"] == (
+        "project_inspection_item.changed"
+    )
 
     changes = db_session.scalars(
         select(ProjectInspectionItemChange)
@@ -364,8 +390,10 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
     item = world["item"]
     project = world["project"]
     item_url = f"/api/v1/projects/{project.id}/inspection-items/{item.id}"
+    content_version = _content_version_for_patch(world["admin"], item_url)
     preview = world["admin"].post(
-        item_url + ":preview-change", json={"title": "並行後標準"}
+        item_url + ":preview-change",
+        json={"title": "並行後標準", "content_version": content_version},
     )
     preview_token = preview.json()["preview_token"]
 
@@ -494,6 +522,7 @@ def test_task_creation_and_item_patch_serialize_snapshot_sources(
             item_url,
             json={
                 "title": "並行後標準",
+                "content_version": content_version,
                 "reinspect": False,
                 "apply_to_open_sheets": True,
                 "preview_token": preview_token,
@@ -608,13 +637,15 @@ def test_concurrent_project_item_patches_serialize_on_sqlite_session_touch(
     preview_token = _token_for_patch(
         world["admin"], item_url, {"title": "SQLite 並行修改"}
     )
+    content_version = _content_version_for_patch(world["admin"], item_url)
 
     def patch(client: TestClient, title: str):
         barrier.wait(timeout=10)
         return client.patch(
             item_url,
             json={
-                "title": title,
+                "title": "SQLite 並行修改",
+                "content_version": content_version,
                 "reinspect": False,
                 "preview_token": preview_token,
             },
@@ -854,11 +885,21 @@ def test_concurrent_item_name_writes_reject_duplicate(
     item_id = world["item"].id
     other_id = world["item_two"].id
     clients = _two_admin_clients(db_session, world, make_client)
+    content_versions = {
+        target_id: _content_version_for_patch(
+            clients[0],
+            f"/api/v1/projects/{project_id}/inspection-items/{target_id}",
+        )
+        for target_id in (item_id, other_id)
+    }
     preview_tokens = {
         target_id: _token_for_patch(
             clients[0],
             f"/api/v1/projects/{project_id}/inspection-items/{target_id}",
-            {"title": "target NAME"},
+            {
+                "title": "target NAME",
+                "content_version": content_versions[target_id],
+            },
         )
         for target_id in (item_id, other_id)
     }
@@ -875,6 +916,7 @@ def test_concurrent_item_name_writes_reject_duplicate(
             f"/api/v1/projects/{project_id}/inspection-items/{target_id}",
             json={
                 "title": "target NAME",
+                "content_version": content_versions[target_id],
                 "preview_token": preview_tokens[target_id],
             },
         )
@@ -1170,6 +1212,7 @@ def test_deactivation_and_item_patch_serialize_source(
     patch_token = _token_for_patch(
         clients[0], item_url, {"instruction": "並行後說明"}
     )
+    content_version = _content_version_for_patch(clients[0], item_url)
 
     def call(action, client):
         if action == "deactivate":
@@ -1178,6 +1221,7 @@ def test_deactivation_and_item_patch_serialize_source(
             item_url,
             json={
                 "instruction": "並行後說明",
+                "content_version": content_version,
                 "reinspect": False,
                 "preview_token": patch_token,
             },
@@ -1206,7 +1250,11 @@ def test_deactivation_and_item_patch_serialize_source(
     if first_action == "deactivate":
         # 先停用：PATCH 等鎖後看到停用，不得改動內容。
         assert responses[1].json()["error"]["code"] == (
-            "project_inspection_item.inactive"
+            "project_inspection_item.changed"
+        )
+        assert (
+            responses[1].json()["error"]["details"]["content_version"]
+            == (responses[0].json()["content_version"])
         )
         assert stored.instruction == original_instruction
     else:

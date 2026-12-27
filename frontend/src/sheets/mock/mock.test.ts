@@ -36,6 +36,7 @@ import {
   summaryProblems,
 } from '../invariants'
 import { createMockSheets, type MockControls } from './index'
+import { setPointPhotoCount } from './world'
 
 let restore: (() => void) | null = null
 
@@ -528,7 +529,7 @@ describe('現場一輪：開始、暫存、填寫、完成、缺失與改善', (
     world.sheets
       .find((s) => s.id === id)!
       .points.forEach((point) => {
-        point.photo_count = point.min_photos
+        setPointPhotoCount(world, id, point.point_id, point.min_photos)
       })
     expect((await resultsApi.completionCheck(id)).ready).toBe(true)
 
@@ -751,30 +752,21 @@ describe('位置、批次、檢查表與統計', () => {
     expect(list.recent).not.toBeNull()
     const target = list.items.find((c) => c.open_sheet_count)!
     const points = target.inspection_points!
-    const changed = points.map((point, index) => ({
+    const proposed = points.map((point, index) => ({
       id: point.id,
       sequence: point.sequence,
-      title: index === 0 ? `${point.title}（改）` : point.title,
+      title: `${point.title}${index === 0 ? '（改）' : ''}`,
       instruction: point.instruction,
-      text_standard: point.text_standard,
+      text_standard: point.text_standard
+        ? { text: point.text_standard.text }
+        : null,
       numeric_standard: null,
       measurement_fields: [],
       evidence_requirements: [{ min_count: 1 }],
     }))
-    void changed
     const preview = await checklistsApi.previewChange(pid, target.id, {
-      inspection_points: points.map((point, index) => ({
-        id: point.id,
-        sequence: point.sequence,
-        title: `${point.title}${index === 0 ? '（改）' : ''}`,
-        instruction: point.instruction,
-        text_standard: point.text_standard
-          ? { text: point.text_standard.text }
-          : null,
-        numeric_standard: null,
-        measurement_fields: [],
-        evidence_requirements: [{ min_count: 1 }],
-      })),
+      content_version: target.content_version,
+      inspection_points: proposed,
     })
     expect(preview.open_sheets.length).toBeGreaterThan(0)
     expect(
@@ -788,16 +780,8 @@ describe('位置、批次、檢查表與統計', () => {
 
     const needChoice = (await checklistsApi
       .update(pid, target.id, {
-        inspection_points: points.map((point) => ({
-          id: point.id,
-          sequence: point.sequence,
-          title: point.title,
-          instruction: point.instruction,
-          text_standard: null,
-          numeric_standard: null,
-          measurement_fields: [],
-          evidence_requirements: [{ min_count: 1 }],
-        })),
+        content_version: target.content_version,
+        inspection_points: proposed,
         preview_token: preview.preview_token,
       })
       .catch((e: unknown) => e)) as SheetsApiError
@@ -999,8 +983,8 @@ describe('54 個端點全部由假資料回答，且回應都符合契約', () =
     // 此巡禮的照片由測試資料明確種入，結果 API 不自動補覆蓋。
     world.sheets
       .find((s) => s.id === draftId)!
-      .points.forEach((p) => {
-        p.photo_count = p.min_photos
+      .points.forEach((point) => {
+        setPointPhotoCount(world, draftId, point.point_id, point.min_photos)
       })
     await sheetsApi.complete(draftId)
     const [deficiency] = (await deficienciesApi.list(draftId)).items
@@ -1090,9 +1074,11 @@ describe('54 個端點全部由假資料回答，且回應都符合契約', () =
       ],
     })
     const preview = await checklistsApi.previewChange(pid, created.id, {
+      content_version: created.content_version,
       title: '巡禮檢查表二',
     })
     await checklistsApi.update(pid, created.id, {
+      content_version: created.content_version,
       title: '巡禮檢查表二',
       preview_token: preview.preview_token,
     })
@@ -1237,6 +1223,9 @@ describe('檢查表改動後的舊結果與重填', () => {
         s.checklist.id === world.checklists[0].id,
     )!
     const record = world.checklists.find((c) => c.id === sheet.checklist.id)!
+    const contentVersion = (
+      await checklistsApi.list(pid, { include: 'points' })
+    ).items.find((row) => row.id === record.id)!.content_version
     // 每項照片下限改成 3 張＝結構變動，所有已填的項目都要重新查核。
     const points = record.points.map((point) => ({
       id: point.id,
@@ -1250,9 +1239,11 @@ describe('檢查表改動後的舊結果與重填', () => {
     }))
     const before = (world.results.get(sheet.id) ?? []).length
     const preview = await checklistsApi.previewChange(pid, record.id, {
+      content_version: contentVersion,
       inspection_points: points,
     })
     await checklistsApi.update(pid, record.id, {
+      content_version: contentVersion,
       inspection_points: points,
       apply_to_open_sheets: true,
       preview_token: preview.preview_token,
@@ -1302,9 +1293,7 @@ describe('檢查表改動後的舊結果與重填', () => {
         .filter((f) => f.required)
         .map((f) => ({ field_id: f.field_id, value: '3' })),
     })
-    world.sheets
-      .find((s) => s.id === sheet.id)!
-      .points.find((p) => p.point_id === point.point_id)!.photo_count = 1
+    setPointPhotoCount(world, sheet.id, point.point_id, 1)
     const check = await resultsApi.completionCheck(sheet.id)
     const photo = check.problems.find((p) => p.kind === 'photos_insufficient')!
     expect(photo.required).toBe(point.min_photos)
@@ -1433,8 +1422,8 @@ describe('張數與刪除守門一致，紀錄不會消失', () => {
     {
       name: '只有照片',
       key: 'photos',
-      setup: (_world, sheet) => {
-        sheet.points[0].photo_count = 2
+      setup: (world, sheet) => {
+        setPointPhotoCount(world, sheet.id, sheet.points[0].point_id, 2)
       },
     },
     {
@@ -1544,7 +1533,7 @@ describe('張數與刪除守門一致，紀錄不會消失', () => {
     const before = (await checklistsApi
       .remove(pid, checklist.id)
       .catch((e: unknown) => e)) as SheetsApiError
-    sheet.points[0].photo_count = 1
+    setPointPhotoCount(world, sheet.id, sheet.points[0].point_id, 1)
     const after = (await checklistsApi
       .remove(pid, checklist.id)
       .catch((e: unknown) => e)) as SheetsApiError

@@ -1,0 +1,13 @@
+{
+  "error": {
+    "code": "project_inspection_item.changed",
+    "details": {
+      "content_version": "DEMO-current-content-version",
+      "updated_by": {
+        "id": "6c1f0e0a-0000-4000-8000-000000000001",
+        "name_zh": "DEMO 編輯者"
+      },
+      "updated_at": "2026-12-26T00:00:00Z"
+    }
+  }
+}

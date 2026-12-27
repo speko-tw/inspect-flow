@@ -216,14 +216,17 @@ describe('錯誤附帶資料', () => {
       const error = (
         fixture.data as { error: { code: string; details?: unknown } }
       ).error
-      const bound = boundCodes.find((item) => item.code === error.code)
-      if (!bound) continue
+      const bounds = boundCodes.filter((item) => item.code === error.code)
+      if (bounds.length === 0) continue
       seen.add(error.code)
-      expect(
-        errorDetailsProblems(bound.endpoint, error.code, error.details),
-      ).toEqual([])
+      for (const bound of bounds) {
+        expect(
+          errorDetailsProblems(bound.endpoint, error.code, error.details),
+        ).toEqual([])
+      }
     }
-    expect([...seen].sort()).toEqual(boundCodes.map((i) => i.code).sort())
+    const uniqueCodes = [...new Set(boundCodes.map((item) => item.code))]
+    expect([...seen].sort()).toEqual(uniqueCodes.sort())
   })
 
   it('綁定的端點都存在於端點表', () => {
