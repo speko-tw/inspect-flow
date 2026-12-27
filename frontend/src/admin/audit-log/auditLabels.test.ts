@@ -437,3 +437,19 @@ describe('操作者顯示', () => {
     ).toBe('robot（未填姓名）')
   })
 })
+
+it.each([
+  ['report.sent', '登記報告送出'],
+  ['report.owner_responded', '登記業主回覆'],
+  ['report.paper_returned', '登記紙本退回'],
+  ['report.print_ready_marked', '標示報告可列印'],
+  ['report.event_voided', '作廢報告登記'],
+  ['report.default_template_changed', '修改報告預設樣板'],
+  ['report.number_start_changed', '修改報告起始號'],
+])('報告事件 %s 有白話名稱與報告篩選選項', (code, label) => {
+  expect(eventTypeOptionLabel(code)).toBe(label)
+  expect(eventLabel(auditLogEntryFixture({ event_type: code }))).toBe(label)
+  expect(
+    EVENT_TYPE_GROUPS.find((group) => group.label === '報告')?.codes,
+  ).toContain(code)
+})

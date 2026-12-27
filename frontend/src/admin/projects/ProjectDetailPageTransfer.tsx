@@ -145,7 +145,7 @@ export function renderMemberTransfer(model: ProjectDetailPageModel) {
           {!confirmTransfer ? (
             <>
               <button
-                className="btn"
+                className="btn btn-danger-outline"
                 aria-describedby="transfer-disabled-reason"
                 disabled={!!transferDisabledReason}
                 type="button"

@@ -110,19 +110,6 @@ export function useProjectLifecycleState(): ProjectLifecycleState {
  * 子頁（例如檢查表編輯頁）在麵包屑最後多一層自己的名稱：頁籤名稱變成連結，
  * 最後一層是這個名稱（「專案 / 檢查表 / 吊架施工檢查表」）。離開頁面就清掉。
  */
-const ProjectLeafCrumbContext = createContext<(label: string | null) => void>(
-  () => undefined,
-)
-
-/** 設定麵包屑最後一層；傳 null 或離開頁面時移除。 */
-export function useProjectLeafCrumb(label: string | null) {
-  const setLeaf = useContext(ProjectLeafCrumbContext)
-  useEffect(() => {
-    setLeaf(label)
-    return () => setLeaf(null)
-  }, [label, setLeaf])
-}
-
 /** 讓專案區段沿用外殼已載入的代號，不追加權限或 API 讀取。 */
 export function useProjectCode(): string | null {
   return useContext(ProjectCodeContext)
@@ -202,7 +189,6 @@ export default function ProjectSectionShell({
     observedLifecycle?.projectId === projectId
       ? observedLifecycle.state
       : (project?.lifecycle_state ?? 'ACTIVE')
-  const [leafCrumb, setLeafCrumb] = useState<string | null>(null)
   const [breadcrumb, setBreadcrumb] = useState<{
     key: string
     label: string
@@ -255,7 +241,7 @@ export default function ProjectSectionShell({
     (breadcrumb?.key === location.key ? breadcrumb.label : null) ??
     (activeSection in SECTION_PARENT
       ? SECTION_PARENT[activeSection as keyof typeof SECTION_PARENT].crumb
-      : leafCrumb)
+      : null)
 
   // 窄螢幕頁籤可橫向滑動：換頁後把目前頁籤捲進可見範圍，只動頁籤列
   // 自己的 scrollLeft，不讓整個頁面跟著捲。
@@ -312,97 +298,91 @@ export default function ProjectSectionShell({
   )
 
   return (
-    <ProjectLeafCrumbContext.Provider value={setLeafCrumb}>
-      <ProjectLifecycleContext.Provider value={lifecycle}>
-        <ProjectCodeContext.Provider value={project?.project_code ?? null}>
-          <div className="project-home-layout">
-            <header className="project-home-header">
-              <nav aria-label="麵包屑" className="project-breadcrumbs">
-                <ol>
-                  <li>
-                    <Link
-                      state={backState ?? sectionBackState}
-                      to={backTo ?? sectionBackTo}
-                    >
-                      {backLabel?.replace(/^返回/, '') ?? sectionBackLabel}
-                    </Link>
-                  </li>
-                  <li>
-                    <Link
-                      to={ROUTES.projectHome.path.replace(
-                        ':projectId',
-                        projectId,
-                      )}
-                    >
-                      {project?.project_code ?? '專案'}
-                    </Link>
-                  </li>
-                  {subCrumb ? (
-                    <>
-                      <li>
-                        <Link
-                          to={currentSection.route.path.replace(
-                            ':projectId',
-                            projectId,
-                          )}
-                        >
-                          {currentSection.label}
-                        </Link>
-                      </li>
-                      <li>
-                        <span aria-current="page">{subCrumb}</span>
-                      </li>
-                    </>
-                  ) : (
+    <ProjectLifecycleContext.Provider value={lifecycle}>
+      <ProjectCodeContext.Provider value={project?.project_code ?? null}>
+        <div className="project-home-layout">
+          <header className="project-home-header">
+            <nav aria-label="麵包屑" className="project-breadcrumbs">
+              <ol>
+                <li>
+                  <Link
+                    state={backState ?? sectionBackState}
+                    to={backTo ?? sectionBackTo}
+                  >
+                    {backLabel?.replace(/^返回/, '') ?? sectionBackLabel}
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    to={ROUTES.projectHome.path.replace(
+                      ':projectId',
+                      projectId,
+                    )}
+                  >
+                    {project?.project_code ?? '專案'}
+                  </Link>
+                </li>
+                {subCrumb ? (
+                  <>
                     <li>
-                      <span aria-current="page">{currentSection.label}</span>
+                      <Link
+                        to={currentSection.route.path.replace(
+                          ':projectId',
+                          projectId,
+                        )}
+                      >
+                        {currentSection.label}
+                      </Link>
                     </li>
-                  )}
-                </ol>
-              </nav>
-              {/* 標題與狀態徽章同列，放不下才整個徽章換行並靠左。 */}
-              <div className="project-home-title-row">
-                <h1>
-                  {project ? (
-                    <>
-                      <span className="project-title-code">
-                        {`${project.project_code}｜`}
-                      </span>
-                      <span className="project-title-name">
-                        {project.name}
-                      </span>
-                    </>
-                  ) : (
-                    '專案'
-                  )}
-                </h1>
-                {project && <ProjectLifecycleBadge state={lifecycle} />}
-              </div>
-              <ProjectReadonlyNotice
-                action={readonlyAction}
-                autoReveal={false}
-                state={lifecycle}
-              />
-            </header>
-            <div className="project-section-tabs">{navigation}</div>
-            <div className="project-home-body">
-              <div className="project-section-content">
-                <LifecycleChangeContext.Provider
-                  value={(state) => setObservedLifecycle({ projectId, state })}
-                >
-                  <ProjectBreadcrumbContext.Provider value={publishBreadcrumb}>
-                    <ReportPrintCountContext.Provider
-                      value={publishPrintCount}
-                    >
-                      {children}
-                    </ReportPrintCountContext.Provider>
-                  </ProjectBreadcrumbContext.Provider>
-                </LifecycleChangeContext.Provider>
-              </div>
+                    <li>
+                      <span aria-current="page">{subCrumb}</span>
+                    </li>
+                  </>
+                ) : (
+                  <li>
+                    <span aria-current="page">{currentSection.label}</span>
+                  </li>
+                )}
+              </ol>
+            </nav>
+            {/* 標題與狀態徽章同列，放不下才整個徽章換行並靠左。 */}
+            <div className="project-home-title-row">
+              <h1>
+                {project ? (
+                  <>
+                    <span className="project-title-code">
+                      {`${project.project_code}｜`}
+                    </span>
+                    <span className="project-title-name">{project.name}</span>
+                  </>
+                ) : (
+                  '專案'
+                )}
+              </h1>
+              {project && <ProjectLifecycleBadge state={lifecycle} />}
+            </div>
+            <ProjectReadonlyNotice
+              action={readonlyAction}
+              autoReveal={false}
+              state={lifecycle}
+            />
+          </header>
+          <div className="project-section-tabs">{navigation}</div>
+          <div className="project-home-body">
+            <div className="project-section-content">
+              <LifecycleChangeContext.Provider
+                value={(state) => setObservedLifecycle({ projectId, state })}
+              >
+                <ProjectBreadcrumbContext.Provider value={publishBreadcrumb}>
+                  <ReportPrintCountContext.Provider value={publishPrintCount}>
+                    {children}
+                  </ReportPrintCountContext.Provider>
+                </ProjectBreadcrumbContext.Provider>
+              </LifecycleChangeContext.Provider>
             </div>
           </div>
-        </ProjectCodeContext.Provider>
-      </ProjectLifecycleContext.Provider>
-    </ProjectLeafCrumbContext.Provider>
+        </div>
+      </ProjectCodeContext.Provider>
+    </ProjectLifecycleContext.Provider>
   )
 }

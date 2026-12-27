@@ -17,7 +17,7 @@ import {
 } from '../../../sheets'
 import { expectImeEnterIgnored } from '../../../testing/submitGuard'
 import ProjectSectionShell, {
-  useProjectLeafCrumb,
+  useProjectBreadcrumbLabel,
 } from '../../projectHome/ProjectSectionShell'
 import { createMockSheets } from '../../../sheets/mock'
 import ChecklistEditorPage from './ChecklistEditorPage'
@@ -889,7 +889,7 @@ it('「← 返回檢查表」是按鈕式的返回連結，不是「回檢查表
 
 it('麵包屑最後一層是這張檢查表的名稱，「檢查表」變成可點的上一層', () => {
   function Page() {
-    useProjectLeafCrumb('吊架施工檢查表')
+    useProjectBreadcrumbLabel('吊架施工檢查表')
     return <p>頁面</p>
   }
   render(

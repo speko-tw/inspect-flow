@@ -365,6 +365,15 @@ def test_project_scoped_catalog_covers_all_project_event_families():
         "report.form_updated",
         "report.document_number_updated",
         "report.issued",
+        "inspection_task.updated",
+        "inspection_task.basics_corrected",
+        "report.sent",
+        "report.owner_responded",
+        "report.paper_returned",
+        "report.print_ready_marked",
+        "report.event_voided",
+        "report.default_template_changed",
+        "report.number_start_changed",
         "report.revision_created",
         "report.superseded",
         "report.draft_discarded",
@@ -1773,3 +1782,65 @@ def test_field_evidence_event_catalog_matches_documented_shapes():
     layer = _EVENT_CATALOG["evidence.layer_updated"]
     assert layer.always_recorded == {"layer", "labels"}
     assert not layer.always_write
+
+
+def test_batch_actor_snapshot_is_scoped_and_keeps_every_event(
+    session, monkeypatch
+):
+    """同一批次重用顯示快照，不省略事件；結束後重取單位名稱。"""
+    actor = create_root_user_with_company(session, "DEMO-BATCH-ACTOR")
+    actor.name_zh = "DEMO 操作者"
+    session.flush()
+    monkeypatch.setattr(audit_module, "get_current_operator", lambda _: actor)
+    original = audit_module._format_actor_snapshot
+    render = Mock(wraps=original)
+    monkeypatch.setattr(audit_module, "_format_actor_snapshot", render)
+
+    def write():
+        return record_audit_event(
+            session,
+            "user.admin_changed",
+            entity_id=actor.id,
+            before={"is_admin": False},
+            after={"is_admin": True},
+        )
+
+    with audit_module.batch_actor_snapshots(session):
+        first, second = write(), write()
+        assert first.id != second.id
+        assert first.actor_snapshot == second.actor_snapshot
+        assert render.call_count == 1
+    company = session.get(Company, actor.company_id)
+    company.name = "DEMO 新公司"
+    session.flush()
+    third = write()
+    assert third.actor_snapshot == "DEMO 操作者．DEMO 新公司"
+    assert third.actor_snapshot != first.actor_snapshot
+    assert render.call_count == 2
+
+
+def test_batch_actor_snapshot_cleans_up_after_error(
+    session, operator, monkeypatch
+):
+    """批次失敗後不把操作者快照留給下一個動作。"""
+    original = audit_module._format_actor_snapshot
+    render = Mock(wraps=original)
+    monkeypatch.setattr(audit_module, "_format_actor_snapshot", render)
+    with pytest.raises(RuntimeError, match="DEMO"):
+        with audit_module.batch_actor_snapshots(session):
+            record_audit_event(
+                session,
+                "user.admin_changed",
+                entity_id=operator.id,
+                before={"is_admin": False},
+                after={"is_admin": True},
+            )
+            raise RuntimeError("DEMO")
+    record_audit_event(
+        session,
+        "user.admin_changed",
+        entity_id=operator.id,
+        before={"is_admin": False},
+        after={"is_admin": True},
+    )
+    assert render.call_count == 2

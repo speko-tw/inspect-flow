@@ -127,7 +127,7 @@ def test_each_write_checks_role_before_project_state(perm_world, state):
     assert {(r["method"], r["path"]) for r in pinned} == {
         (r["method"], r["path"])
         for r in inventory
-        if r["policy"] in {"inspection", "report", "companies"}
+        if r["policy"] in {"inspection", "report", "companies", "read_only"}
     }
     policies = {(r["method"], r["path"]): r["policy"] for r in inventory}
     order = [role.value for role in ROLE_ORDER]
@@ -167,6 +167,12 @@ def test_each_write_checks_role_before_project_state(perm_world, state):
                     else ErrorCode.PERMISSION_DENIED
                 )
                 assert error == expected_code.value, detail
+            elif policies[(row["method"], row["path"])] == "read_only":
+                assert response.status_code != 403, detail
+                assert error not in {
+                    ErrorCode.PROJECT_CLOSED.value,
+                    ErrorCode.PROJECT_ARCHIVED.value,
+                }, detail
             elif state == "CLOSED" and policies[
                 (row["method"], row["path"])
             ] in {"report", "companies"}:

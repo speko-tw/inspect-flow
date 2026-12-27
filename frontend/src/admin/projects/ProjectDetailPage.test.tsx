@@ -979,6 +979,7 @@ describe('治理確認不可沿用（#1081）', () => {
     })
     const reason = screen.getByRole('textbox', { name: /代為轉移的原因/ })
     const submit = screen.getByRole('button', { name: '轉移專案經理' })
+    expect(submit).toHaveClass('btn-danger-outline')
     expect(submit).toBeDisabled()
     fireEvent.change(reason, { target: { value: '   ' } })
     expect(submit).toBeDisabled()

@@ -117,8 +117,12 @@ def guard_project_write(
     project_id = None
     # 使用已匹配路由的靜態段，不讓部署子路徑名稱改變寫入政策。
     route_path = str(getattr(request.scope.get("route"), "path", ""))
+    # reports:expand 只展開來源，不寫報告；保留端點的 report.generate 驗權。
+    # 和 GET 來源相同，結案／封存都可讀，清冊另列 read_only 與理由。
+    if route_path == "/api/v1/projects/{project_id}/reports:expand":
+        return
     report = any(
-        part == "reports" or part.startswith("reports:")
+        part in {"reports", "report-defaults"} or part.startswith("reports:")
         for part in route_path.split("/")
     )
     try:

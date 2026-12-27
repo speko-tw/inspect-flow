@@ -161,16 +161,13 @@ def load_task_item_refresh_context(
     )
 
 
-def _copy_standard(
-    session: Session,
-    *,
+def _snapshot_header(
     task_item: TaskInspectionItem,
     source: ProjectInspectionItem,
     operator_id: uuid.UUID,
     revision: int,
-    source_points: list[_SourcePoint] | None = None,
 ) -> TaskRequirementSnapshot:
-    # 來源 id 與型別一併複製，避免後續專案標準變更使舊需求失真。
+    """建立快照表頭，寫入時機交由單筆或批次入口決定。"""
     snapshot = TaskRequirementSnapshot(
         task_inspection_item_id=task_item.id,
         revision=revision,
@@ -182,6 +179,103 @@ def _copy_standard(
         created_by=operator_id,
         updated_by=operator_id,
     )
+    return snapshot
+
+
+def _snapshot_point(
+    snapshot: TaskRequirementSnapshot,
+    source_point: ProjectInspectionPoint,
+    operator_id: uuid.UUID,
+) -> TaskSnapshotPoint:
+    """保存穩定來源身分；先寫表頭後才能寫項次。"""
+    point = TaskSnapshotPoint(
+        snapshot_id=snapshot.id,
+        source_point_id=source_point.id,
+        sequence=source_point.sequence,
+        title=source_point.title,
+        instruction=source_point.instruction,
+        created_by=operator_id,
+        updated_by=operator_id,
+    )
+    return point
+
+
+def _append_point_details(
+    session: Session,
+    point: TaskSnapshotPoint,
+    source_data: _SourcePoint,
+    operator_id: uuid.UUID,
+) -> None:
+    """排入同一項次的標準、實測欄及照片需求，不自行 flush。"""
+    for field in source_data.fields:
+        session.add(
+            TaskSnapshotMeasurementField(
+                point_id=point.id,
+                source_field_id=field.id,
+                name=field.name,
+                field_type=field.field_type,
+                required=field.required,
+                value_format=field.value_format,
+                time_role=field.time_role,
+                unit=field.unit,
+                sort_order=field.sort_order,
+                created_by=operator_id,
+                updated_by=operator_id,
+            )
+        )
+    text_standard = source_data.text_standard
+    if text_standard is not None:
+        session.add(
+            TaskSnapshotTextStandard(
+                point_id=point.id,
+                text=text_standard.text,
+                created_by=operator_id,
+                updated_by=operator_id,
+            )
+        )
+    numeric = source_data.numeric_standard
+    if numeric is not None:
+        session.add(
+            TaskSnapshotNumericStandard(
+                point_id=point.id,
+                value=numeric.value,
+                condition=numeric.condition,
+                unit=numeric.unit,
+                tolerance=numeric.tolerance,
+                range_form=numeric.range_form,
+                lower_bound=numeric.lower_bound,
+                upper_bound=numeric.upper_bound,
+                source_measurement_field_id=numeric.measurement_field_id,
+                measurement_field_type=numeric.measurement_field_type,
+                measurement_field_unit=numeric.measurement_field_unit,
+                created_by=operator_id,
+                updated_by=operator_id,
+            )
+        )
+    for requirement in source_data.requirements:
+        session.add(
+            TaskSnapshotEvidenceRequirement(
+                point_id=point.id,
+                evidence_type=requirement.evidence_type,
+                required=requirement.required,
+                min_count=requirement.min_count,
+                max_count=requirement.max_count,
+                created_by=operator_id,
+                updated_by=operator_id,
+            )
+        )
+
+
+def _copy_standard(
+    session: Session,
+    *,
+    task_item: TaskInspectionItem,
+    source: ProjectInspectionItem,
+    operator_id: uuid.UUID,
+    revision: int,
+    source_points: list[_SourcePoint] | None = None,
+) -> TaskRequirementSnapshot:
+    snapshot = _snapshot_header(task_item, source, operator_id, revision)
     session.add(snapshot)
     session.flush()
     points = (
@@ -190,77 +284,41 @@ def _copy_standard(
         else _load_source_points(session, source.id)
     )
     for source_data in points:
-        source_point = source_data.point
-        point = TaskSnapshotPoint(
-            snapshot_id=snapshot.id,
-            source_point_id=source_point.id,
-            sequence=source_point.sequence,
-            title=source_point.title,
-            instruction=source_point.instruction,
-            created_by=operator_id,
-            updated_by=operator_id,
-        )
+        point = _snapshot_point(snapshot, source_data.point, operator_id)
         session.add(point)
         session.flush()
-        for field in source_data.fields:
-            session.add(
-                TaskSnapshotMeasurementField(
-                    point_id=point.id,
-                    source_field_id=field.id,
-                    name=field.name,
-                    field_type=field.field_type,
-                    required=field.required,
-                    value_format=field.value_format,
-                    time_role=field.time_role,
-                    unit=field.unit,
-                    sort_order=field.sort_order,
-                    created_by=operator_id,
-                    updated_by=operator_id,
-                )
-            )
-        text_standard = source_data.text_standard
-        if text_standard is not None:
-            session.add(
-                TaskSnapshotTextStandard(
-                    point_id=point.id,
-                    text=text_standard.text,
-                    created_by=operator_id,
-                    updated_by=operator_id,
-                )
-            )
-        numeric = source_data.numeric_standard
-        if numeric is not None:
-            session.add(
-                TaskSnapshotNumericStandard(
-                    point_id=point.id,
-                    value=numeric.value,
-                    condition=numeric.condition,
-                    unit=numeric.unit,
-                    tolerance=numeric.tolerance,
-                    range_form=numeric.range_form,
-                    lower_bound=numeric.lower_bound,
-                    upper_bound=numeric.upper_bound,
-                    source_measurement_field_id=numeric.measurement_field_id,
-                    measurement_field_type=numeric.measurement_field_type,
-                    measurement_field_unit=numeric.measurement_field_unit,
-                    created_by=operator_id,
-                    updated_by=operator_id,
-                )
-            )
-        for requirement in source_data.requirements:
-            session.add(
-                TaskSnapshotEvidenceRequirement(
-                    point_id=point.id,
-                    evidence_type=requirement.evidence_type,
-                    required=requirement.required,
-                    min_count=requirement.min_count,
-                    max_count=requirement.max_count,
-                    created_by=operator_id,
-                    updated_by=operator_id,
-                )
-            )
+        _append_point_details(session, point, source_data, operator_id)
     session.flush()
     return snapshot
+
+
+def copy_standard_batch(
+    session: Session,
+    *,
+    task_items: Sequence[tuple[TaskInspectionItem, int]],
+    source: ProjectInspectionItem,
+    operator_id: uuid.UUID,
+) -> None:
+    """SHT-R48：同一來源只讀一次，依外鍵順序分三批建立完整快照。"""
+    if not task_items:
+        return
+    source_points = _load_source_points(session, source.id)
+    snapshots = [
+        _snapshot_header(item, source, operator_id, revision)
+        for item, revision in task_items
+    ]
+    session.add_all(snapshots)
+    session.flush()
+    points = [
+        (_snapshot_point(snapshot, data.point, operator_id), data)
+        for snapshot in snapshots
+        for data in source_points
+    ]
+    session.add_all([point for point, _ in points])
+    session.flush()
+    for point, data in points:
+        _append_point_details(session, point, data, operator_id)
+    session.flush()
 
 
 def create_task_items(

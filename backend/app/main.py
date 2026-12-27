@@ -291,7 +291,11 @@ def create_app() -> FastAPI:
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
     )
-    app.include_router(report_preview_router, prefix="/api/v1")
+    app.include_router(
+        report_preview_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
     app.include_router(
         completion_validation_router,
         prefix="/api/v1",

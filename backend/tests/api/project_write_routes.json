@@ -370,6 +370,11 @@
     "policy": "inspection"
   },
   {
+    "method": "PATCH",
+    "path": "/api/v1/projects/{project_id}/report-defaults",
+    "policy": "report"
+  },
+  {
     "method": "POST",
     "path": "/api/v1/projects/{project_id}/reports",
     "policy": "report"
@@ -382,6 +387,16 @@
   {
     "method": "POST",
     "path": "/api/v1/projects/{project_id}/reports/{report_id}/document-number:default",
+    "policy": "report"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}/events",
+    "policy": "report"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}/events/{event_id}:void",
     "policy": "report"
   },
   {
@@ -413,6 +428,17 @@
     "method": "POST",
     "path": "/api/v1/projects/{project_id}/reports/{report_id}:revise",
     "policy": "report"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports:batch-create",
+    "policy": "report"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports:expand",
+    "policy": "read_only",
+    "reason": "Only expands report sources; no report, selection, or idempotency write."
   },
   {
     "method": "POST",

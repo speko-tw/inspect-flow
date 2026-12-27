@@ -846,12 +846,6 @@
     "excerpt": "<p id=\"checklist-points-error\" role=\"alert\"> {errors.points} </p>"
   },
   {
-    "file": "admin/checklists/editor/preview/main.tsx",
-    "signature": "5411245c",
-    "reason": "本機預覽頁（preview/main.tsx）的靜態示意，不是正式畫面",
-    "excerpt": "<p role=\"status\">檢查表已儲存</p>"
-  },
-  {
     "file": "admin/checklists/editor/shared/PointGrid.tsx",
     "signature": "b019550e",
     "reason": "IP-R35 項次計數膠囊：隨輸入持續更新的衍生狀態，以 polite 播報；每個按鍵不得捲動或搶走欄位焦點，貼上結果另由 Notice 負責",

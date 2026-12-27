@@ -749,3 +749,52 @@ it('範本系統代碼變更顯示中文欄位與未設定狀態', () => {
       .map((cell) => cell.textContent),
   ).toEqual(['PIPE', '未設定'])
 })
+
+it('報告登記摘要保留版次、次數與白話回覆，不外露樣板識別碼', () => {
+  const id = '00000000-0000-4000-8000-000000000001'
+  render(
+    <AuditChanges
+      lookup={lookup}
+      before={null}
+      after={{
+        letter: 'B',
+        send_no: 2,
+        response: 'OWNER_ACCEPTED',
+        reply_channel: 'EMAIL',
+        voided_kind: 'PRINT_READY',
+        default_template_id: id,
+        report_number_start: 10,
+      }}
+    />,
+  )
+  const area = screen.getByRole('region', { name: '改了什麼' })
+  for (const text of [
+    '版次',
+    'B',
+    '送出次數',
+    '2',
+    '業主接受',
+    '電子郵件',
+    '可列印',
+    '專案預設樣板',
+    '已指定樣板',
+    '報告起始號',
+    '10',
+  ])
+    expect(within(area).getByText(text, { exact: true })).toBeVisible()
+  expect(area.textContent).not.toContain(id)
+  expect(area.textContent).not.toContain('OWNER_ACCEPTED')
+})
+
+it('預設樣板清空時摘要說明改用內建', () => {
+  render(
+    <AuditChanges
+      lookup={lookup}
+      before={{ default_template_id: 'DEMO' }}
+      after={{ default_template_id: null }}
+    />,
+  )
+  expect(screen.getByRole('row', { name: /專案預設樣板/ })).toHaveTextContent(
+    '使用內建樣板',
+  )
+})

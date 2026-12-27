@@ -531,7 +531,7 @@ function ReportHistoryContent({
                     <RowActions>
                       <Button
                         disabled={voidBlocked}
-                        variant="text"
+                        variant="danger"
                         onClick={() => {
                           setVoidTarget(event)
                           setVoidNote(

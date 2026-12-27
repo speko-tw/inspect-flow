@@ -8,8 +8,6 @@ from sqlalchemy.orm import Session
 
 from app.db.clock import utc_now
 from app.models import (
-    Evidence,
-    EvidencePointLink,
     InspectionResult,
     InspectionTask,
     ProjectInspectionItem,
@@ -22,10 +20,13 @@ from app.models import (
     TaskSnapshotPoint,
     TaskSnapshotTextStandard,
 )
-from app.services.audit import record_audit_event
+from app.services.audit import batch_actor_snapshots, record_audit_event
 from app.services.batch_load import load_grouped
-from app.services.inspection_planning_snapshots import _copy_standard
+from app.services.inspection_planning_snapshots import copy_standard_batch
 from app.services.lock_rows import lock_rows
+from app.services.project_inspection_items_apply_records import (
+    void_changed_point_records,
+)
 
 _NUMERIC_KEYS = (
     "value",
@@ -330,108 +331,70 @@ def apply_sheet_changes(
     reinspect: bool | None,
 ) -> None:
     """保留所有快照與歷史資料，只作廢需重填項目的有效紀錄及連結。"""
-    for task, association, current, changes in affected:
-        reset_ids = {
+    if not affected:
+        return
+    now = utc_now()
+    reset_by_task = {
+        task.id: {
             entry["point_id"]
             for entry in changes
-            if (
-                entry["change"] in {"STRUCTURAL", "REMOVED"}
-                or entry["change"] == "STANDARD"
-                and reinspect is True
-            )
+            if entry["change"] in {"STRUCTURAL", "REMOVED"}
+            or entry["change"] == "STANDARD"
+            and reinspect is True
         }
-        now = utc_now()
-        # 任務鎖已阻止合法寫入者新增子列；仍依固定順序鎖現有子列。
-        for model in (ResultDraft, InspectionResult):
-            rows = db.scalars(
-                select(model)
-                .where(
-                    model.task_id == task.id,
-                    model.source_point_id.in_(reset_ids),
-                    model.voided_at.is_(None),
-                )
-                .order_by(model.task_id, model.source_point_id, model.id)
-            ).all()
-            for row in rows:
-                lock_rows(db, model, [row.id])
-                row.voided_at = now
-                row.void_reason = "STANDARD_CHANGED"
-                row.updated_by = operator_id
-        evidence_ids = set(
-            db.scalars(
-                select(Evidence.id).where(
-                    Evidence.task_id == task.id,
-                    Evidence.voided_at.is_(None),
-                    Evidence.deleted_at.is_(None),
-                )
-            )
-        )
-        links = db.scalars(
-            select(EvidencePointLink).where(
-                EvidencePointLink.evidence_id.in_(evidence_ids),
-                EvidencePointLink.source_point_id.in_(reset_ids),
-                EvidencePointLink.voided_at.is_(None),
-            )
-        ).all()
-        changed_evidence = {link.evidence_id for link in links}
-        for link in links:
-            link.voided_at = now
-            link.void_reason = "STANDARD_CHANGED"
-            link.updated_by = operator_id
-        db.flush()
-        for evidence_id in changed_evidence:
-            remaining = db.scalar(
-                select(EvidencePointLink.id)
-                .where(
-                    EvidencePointLink.evidence_id == evidence_id,
-                    EvidencePointLink.voided_at.is_(None),
-                )
-                .limit(1)
-            )
-            if remaining is None:
-                evidence = db.get(Evidence, evidence_id)
-                assert evidence is not None
-                evidence.voided_at = now
-                evidence.void_reason = "STANDARD_CHANGED"
-                evidence.updated_by = operator_id
+        for task, _association, _current, changes in affected
+    }
+    void_changed_point_records(
+        db,
+        reset_by_task,
+        operator_id=operator_id,
+        now=now,
+    )
+    for _task, _association, current, _changes in affected:
         current.is_current = False
         current.superseded_reason = (
-            "STANDARD_CHANGED" if reset_ids else "TEXT_CORRECTED"
+            "STANDARD_CHANGED" if reset_by_task[_task.id] else "TEXT_CORRECTED"
         )
         current.superseded_at = now
         current.updated_by = operator_id
-        db.flush()
-        _copy_standard(
-            db,
-            task_item=association,
-            source=item,
-            operator_id=operator_id,
-            revision=current.revision + 1,
-        )
-        association.needs_reinspection = False
-        if reset_ids or any(c["change"] == "ADDED" for c in changes):
-            association.item_status = "PENDING"
-        task.row_version += 1
-        task.updated_by = operator_id
-        record_audit_event(
-            db,
-            "inspection_task.checklist_applied",
-            entity_id=task.id,
-            project_id=task.project_id,
-            task_id=task.id,
-            before={
-                "standard_revision": current.source_standard_revision,
-                "changes": {},
-                "apply_to_open_sheets": False,
-                "reinspect": None,
-            },
-            after={
-                "standard_revision": item.standard_revision,
-                "changes": {
-                    str(change["point_id"]): change["change"]
-                    for change in changes
+    # 先撤下舊版，再建立新快照，維持每張單唯一有效快照的不變式。
+    db.flush()
+    copy_standard_batch(
+        db,
+        task_items=[
+            (association, current.revision + 1)
+            for _task, association, current, _changes in affected
+        ],
+        source=item,
+        operator_id=operator_id,
+    )
+    with batch_actor_snapshots(db):
+        for task, association, current, changes in affected:
+            reset_ids = reset_by_task[task.id]
+            association.needs_reinspection = False
+            if reset_ids or any(c["change"] == "ADDED" for c in changes):
+                association.item_status = "PENDING"
+            task.row_version += 1
+            task.updated_by = operator_id
+            record_audit_event(
+                db,
+                "inspection_task.checklist_applied",
+                entity_id=task.id,
+                project_id=task.project_id,
+                task_id=task.id,
+                before={
+                    "standard_revision": current.source_standard_revision,
+                    "changes": {},
+                    "apply_to_open_sheets": False,
+                    "reinspect": None,
                 },
-                "apply_to_open_sheets": True,
-                "reinspect": reinspect,
-            },
-        )
+                after={
+                    "standard_revision": item.standard_revision,
+                    "changes": {
+                        str(change["point_id"]): change["change"]
+                        for change in changes
+                    },
+                    "apply_to_open_sheets": True,
+                    "reinspect": reinspect,
+                },
+            )

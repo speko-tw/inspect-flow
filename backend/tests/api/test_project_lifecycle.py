@@ -375,13 +375,21 @@ def test_every_project_write_has_guard_and_inventory():
                 if path.endswith("/lifecycle")
                 else "companies"
                 if path.endswith("/companies")
+                else "read_only"
+                if path == "/api/v1/projects/{project_id}/reports:expand"
                 else "report"
-                if "reports" in path
+                if "reports" in path or path.endswith("/report-defaults")
                 else "inspection"
             )
-            if policy in {"inspection", "report", "companies"}:
+            if policy in {"inspection", "report", "companies", "read_only"}:
                 assert has_guard(deps), f"{method} {path} missing guard"
-            actual.append(dict(method=method, path=path, policy=policy))
+            row = dict(method=method, path=path, policy=policy)
+            if policy == "read_only":
+                row["reason"] = (
+                    "Only expands report sources; no report, selection, "
+                    "or idempotency write."
+                )
+            actual.append(row)
     actual.sort(key=lambda row: (row["path"], row["method"]))
     expected = json.loads(
         Path(__file__).with_name("project_write_routes.json").read_text()
@@ -420,7 +428,7 @@ def test_inventory_writes_are_rejected_before_handlers(perm_world, state):
     )
     tested = 0
     for row in rows:
-        if row["policy"] in {"lifecycle", "global"}:
+        if row["policy"] in {"lifecycle", "global", "read_only"}:
             continue
         path = re.sub(
             r"\{([^}]+)\}",

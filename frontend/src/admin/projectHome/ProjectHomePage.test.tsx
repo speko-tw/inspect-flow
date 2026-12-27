@@ -763,3 +763,50 @@ describe('project home', () => {
     ).toBeVisible()
   })
 })
+
+it('結案回應成功即更新全頁狀態，摘要重讀完成前不能再開單', async () => {
+  const active = summary({
+    can_manage_lifecycle: true,
+    project: { ...summary().project, lifecycle_state: 'ACTIVE' },
+  })
+  const closed: WorkflowSummary = {
+    ...active,
+    project: { ...active.project, lifecycle_state: 'CLOSED' },
+  }
+  let finish!: (value: WorkflowSummary) => void
+  mocks.getWorkflowSummary
+    .mockResolvedValueOnce(active)
+    .mockImplementationOnce(
+      () =>
+        new Promise<WorkflowSummary>((resolve) => {
+          finish = resolve
+        }),
+    )
+    .mockResolvedValue(closed)
+  const { lifecycleApi } = await import('../../sheets')
+  vi.spyOn(lifecycleApi, 'get').mockResolvedValue({
+    state: 'ACTIVE',
+    archived_at: null,
+    revision: 0,
+    unfinished_task_count: 0,
+    member_count: 1,
+    completed_unreported_task_count: 0,
+    pending_issue_report_count: 0,
+  })
+  const management = await import('../api')
+  vi.spyOn(management, 'request').mockResolvedValue({ state: 'CLOSED' })
+  renderAt()
+  fireEvent.click(await screen.findByRole('button', { name: '結案專案' }))
+  const box = await screen.findByRole('dialog', { name: '結案專案？' })
+  fireEvent.click(within(box).getByRole('button', { name: '確認結案' }))
+  await screen.findByText('專案已結案。')
+  expect(screen.getByText('已結案', { exact: true })).toBeVisible()
+  expect(screen.queryByRole('link', { name: /＋ 開查驗單/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: '結案專案' })).toBeNull()
+  finish(closed)
+  await waitFor(() =>
+    expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(2),
+  )
+  fireEvent.click(screen.getByRole('link', { name: '測試導覽至查驗單區段' }))
+  expect(await screen.findByText(/專案已結案/)).toBeVisible()
+})

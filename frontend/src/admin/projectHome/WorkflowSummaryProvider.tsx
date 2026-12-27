@@ -22,7 +22,10 @@ interface CachedSummary {
 }
 
 interface WorkflowSummaryContextValue {
-  loadHomeSummary: (projectId: string) => Promise<WorkflowSummary>
+  loadHomeSummary: (
+    projectId: string,
+    fresh?: boolean,
+  ) => Promise<WorkflowSummary>
   loadSectionSummary: (projectId: string) => Promise<WorkflowSummary>
 }
 
@@ -57,9 +60,13 @@ export function WorkflowSummaryProvider({
 function WorkflowSummaryCache({ children }: { children: ReactNode }) {
   const cache = useRef<CachedSummary | null>(null)
 
-  const loadHomeSummary = useCallback((projectId: string) => {
+  const loadHomeSummary = useCallback((projectId: string, fresh = false) => {
     const existing = cache.current
-    if (existing?.projectId === projectId && existing.settledAt === null) {
+    if (
+      !fresh &&
+      existing?.projectId === projectId &&
+      existing.settledAt === null
+    ) {
       return existing.promise
     }
 

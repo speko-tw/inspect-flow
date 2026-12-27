@@ -59,7 +59,7 @@ import SheetActionDialog from './SheetActionDialog'
 import ScrollHint from './ScrollHint'
 import { DONE, type Action } from './sheetActions'
 import SheetPanel from './SheetPanel'
-import { useProjectLeafCrumb } from '../../projectHome/ProjectSectionShell'
+import { useProjectBreadcrumbLabel } from '../../projectHome/ProjectSectionShell'
 import { formatSheetDate } from './sheetDate'
 import { clearSheetListMemory, listMemory } from '../listMemory'
 import * as projectState from '../../projectHome/ProjectSectionShell'
@@ -155,8 +155,9 @@ export default function SheetDetailPage({
   }, [base, location.state])
   const [sheet, setSheet] = useState<SheetDetail | null>(null)
   // 麵包屑最後一層是這張單的名稱，不是「查驗單」。
-  useProjectLeafCrumb(sheet?.name ?? null)
+  useProjectBreadcrumbLabel(sheet?.name ?? null)
   const [reload, setReload] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [notice, setNotice] = useState('')
@@ -199,6 +200,7 @@ export default function SheetDetailPage({
 
   useEffect(() => {
     let active = true
+    if (loaded.current) setRefreshing(true)
     void sheetsReady
       .then(() => sheetsApi.get(sheetId))
       .then((value) => {
@@ -221,6 +223,9 @@ export default function SheetDetailPage({
         setError(
           loaded.current ? '最新內容沒讀到，按重新載入。' : readError(e),
         )
+      })
+      .finally(() => {
+        if (active) setRefreshing(false)
       })
     return () => {
       active = false
@@ -448,7 +453,11 @@ export default function SheetDetailPage({
   const toReport =
     `/projects/${projectId}/reports/new?` +
     new URLSearchParams({ sheets: sheet.id, return: detailPath })
-  const primary = can('dispatch') ? (
+  const primary = refreshing ? (
+    <Button variant="primary" disabled>
+      更新中…
+    </Button>
+  ) : can('dispatch') ? (
     <Button variant="primary" onClick={() => void openAction('dispatch')}>
       派出
     </Button>
@@ -534,6 +543,7 @@ export default function SheetDetailPage({
       >
         返回查驗單清單
       </BackLink>
+      {refreshing && <Notice variant="info">正在更新查驗單狀態…</Notice>}
       <PageHeader
         title={sheet.name}
         action={

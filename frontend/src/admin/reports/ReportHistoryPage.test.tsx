@@ -263,6 +263,9 @@ describe('ReportHistoryPage', () => {
       new HttpError(409, 'report.void_blocked_by_dependents', 'DEMO'),
     )
     mount()
+    expect(
+      await screen.findByRole('button', { name: '作廢這筆登記' }),
+    ).toHaveClass('btn-danger-outline')
     await user.click(
       await screen.findByRole('button', { name: '作廢這筆登記' }),
     )

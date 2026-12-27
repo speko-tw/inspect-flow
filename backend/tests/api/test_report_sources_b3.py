@@ -396,3 +396,46 @@ def test_batch_group_limit_is_twenty_without_writes(source_env):
     assert rejected.status_code == 422, rejected.text
     assert rejected.json()["error"]["code"] == "report.batch_too_large"
     assert db.scalar(select(func.count()).select_from(Report)) == before
+
+
+@pytest.mark.parametrize("state", ["CLOSED", "ARCHIVED"])
+def test_expand_is_readonly_but_report_writes_follow_lifecycle(
+    source_env, state
+):
+    """唯讀展開不改報告；報告寫入在結案可用，封存一律拒絕。"""
+    db, _actor, world, client = source_env
+    project = world["project"]
+    base = f"/api/v1/projects/{project.id}"
+    project.lifecycle_state = state
+    db.commit()
+    before = {
+        model: db.scalar(select(func.count()).select_from(model))
+        for model in (Report, ReportSelection)
+    }
+    expanded = client.post(
+        base + "/reports:expand",
+        json={"task_ids": [str(world["task"].id)]},
+    )
+    assert expanded.status_code == 200, expanded.text
+    assert expanded.json()["selections"]
+    assert before == {
+        model: db.scalar(select(func.count()).select_from(model))
+        for model in before
+    }
+    for suffix, method, body in (
+        ("/report-defaults", "PATCH", {}),
+        (
+            "/reports:batch-create",
+            "POST",
+            {
+                "task_ids": [str(world["task"].id)],
+                "dry_run": True,
+            },
+        ),
+    ):
+        response = client.request(method, base + suffix, json=body)
+        if state == "ARCHIVED":
+            assert response.status_code == 409, response.text
+            assert response.json()["error"]["code"] == "project.archived"
+        else:
+            assert response.status_code == 200, response.text

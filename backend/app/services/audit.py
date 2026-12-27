@@ -73,7 +73,8 @@ docstring for why.
 import logging
 import re
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from enum import StrEnum
@@ -606,6 +607,23 @@ def _format_actor_snapshot(session: Session, operator: User) -> str:
     return f"{name}．{company_name}"
 
 
+_BATCH_ACTOR_KEY = "batch_audit_actor_snapshots"
+
+
+@contextmanager
+def batch_actor_snapshots(session: Session) -> Iterator[None]:
+    """同一次批次操作共用操作者快照；不快取權限，退出即清除。"""
+    previous = session.info.get(_BATCH_ACTOR_KEY)
+    session.info[_BATCH_ACTOR_KEY] = {}
+    try:
+        yield
+    finally:
+        if previous is None:
+            session.info.pop(_BATCH_ACTOR_KEY, None)
+        else:
+            session.info[_BATCH_ACTOR_KEY] = previous
+
+
 def record_audit_event(
     session: Session,
     event_type: str,
@@ -726,7 +744,15 @@ def _record_audit_event(
             f"Audit operator {operator_id} does not exist"
         )
     if actor_snapshot is None:
-        actor_snapshot = _format_actor_snapshot(session, operator)
+        snapshots = session.info.get(_BATCH_ACTOR_KEY)
+        if snapshots is None:
+            actor_snapshot = _format_actor_snapshot(session, operator)
+        else:
+            if operator.id not in snapshots:
+                snapshots[operator.id] = _format_actor_snapshot(
+                    session, operator
+                )
+            actor_snapshot = snapshots[operator.id]
     log_values = dict(
         created_at=clock.utc_now(),
         created_by=operator.id,

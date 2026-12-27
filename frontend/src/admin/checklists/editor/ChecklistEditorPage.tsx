@@ -190,7 +190,7 @@ function ChecklistEditorForm() {
     initialSavedAt: draftStartup.savedAt,
   })
   // 麵包屑最後一層是這張檢查表的名稱（新增時是「新增檢查表」）。
-  projectShell.useProjectLeafCrumb(
+  projectShell.useProjectBreadcrumbLabel(
     checklistId ? (record?.title ?? null) : '新增檢查表',
   )
 

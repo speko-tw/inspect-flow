@@ -93,7 +93,7 @@ export default function ProjectHomePage() {
 
   useEffect(() => {
     let active = true
-    loadHomeSummary(projectId)
+    loadHomeSummary(projectId, lifecycleReload > 0)
       .then((nextSummary) => {
         if (active) {
           setResult({ projectId, summary: nextSummary })
@@ -211,7 +211,24 @@ export default function ProjectHomePage() {
               <ProjectLifecyclePanel
                 projectId={projectId}
                 state={summary.project.lifecycle_state}
-                onChanged={() => setLifecycleReload((value) => value + 1)}
+                onChanged={({ state }) => {
+                  // 寫入回應已確認狀態；摘要回讀前也不能繼續顯示舊操作。
+                  setResult((current) =>
+                    current?.projectId === projectId && current.summary
+                      ? {
+                          ...current,
+                          summary: {
+                            ...current.summary,
+                            project: {
+                              ...current.summary.project,
+                              lifecycle_state: state,
+                            },
+                          },
+                        }
+                      : current,
+                  )
+                  setLifecycleReload((value) => value + 1)
+                }}
               />
             )}
             <details className="project-home-details">

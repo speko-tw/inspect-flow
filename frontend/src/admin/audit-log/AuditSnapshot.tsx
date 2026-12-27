@@ -69,6 +69,13 @@ const FIELD_LABELS: Record<string, string> = {
   items: '查核項目',
   planned_start_date: '預定開始日',
   document_number: '文件編號',
+  letter: '版次',
+  send_no: '送出次數',
+  response: '業主回覆',
+  reply_channel: '回覆方式',
+  voided_kind: '作廢的登記',
+  default_template_id: '專案預設樣板',
+  report_number_start: '報告起始號',
   vendor_code: '廠商代碼',
   erp_vendor_code: 'ERP 廠商代碼',
   remarks: '備註',
@@ -306,6 +313,10 @@ function readable(
     )
     return names.length ? names.join('、') : '無'
   }
+  // 稽核只保存樣板識別碼，摘要說明設定狀態，不外露 UUID。
+  if (field === 'default_template_id') {
+    return value == null ? '使用內建樣板' : '已指定樣板'
+  }
   if (value == null) return isIdField(field) ? null : '未設定'
   if (field === 'inspection_points') {
     const items = Array.isArray(value) ? value : record(value).items
@@ -330,6 +341,22 @@ function readable(
     return items.length ? items.join('、') : value.length ? null : '無'
   }
   if (typeof value !== 'string') return null
+  if (['response', 'reply_channel', 'voided_kind'].includes(field)) {
+    const labels: Record<string, string> = {
+      ACCEPTED: '接受',
+      REJECTED: '退回',
+      PHONE: '電話',
+      EMAIL: '電子郵件',
+      MESSAGE: '通訊訊息',
+      IN_PERSON: '當面',
+      SENT: '送出',
+      OWNER_ACCEPTED: '業主接受',
+      OWNER_REJECTED: '業主退回',
+      PAPER_RETURNED: '紙本退回',
+      PRINT_READY: '可列印',
+    }
+    return labels[value] ?? null
+  }
   // P3 起沒有自訂角色；舊事件的角色識別碼只保留歷史，不再能查到名稱。
   if (field === 'role_ids') {
     return lookup.roleName?.(value) ?? '舊制角色'

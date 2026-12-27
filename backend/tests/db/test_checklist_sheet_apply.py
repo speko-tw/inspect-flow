@@ -658,20 +658,21 @@ def test_failed_mid_apply_rolls_back_source_and_all_task_records(
     body["apply_to_open_sheets"] = True
     add_preview_token(world, item, body)
 
-    real_copy = applying._copy_standard
+    real_record = applying.record_audit_event
     calls = []
 
-    def fail_copy(*args, **kwargs):
-        # 第一張單先成功、第二張才失敗，才能證明已寫入的第一張也跟著回復。
-        calls.append(1)
+    def fail_audit(*args, **kwargs):
+        # 快照已整批寫完；第一張稽核先成功，第二張才失敗，驗整批原子回復。
+        calls.append(kwargs["task_id"])
         if len(calls) >= 2:
             raise RuntimeError("DEMO injected apply failure")
-        return real_copy(*args, **kwargs)
+        return real_record(*args, **kwargs)
 
-    monkeypatch.setattr(applying, "_copy_standard", fail_copy)
+    monkeypatch.setattr(applying, "record_audit_event", fail_audit)
     with pytest.raises(RuntimeError, match="DEMO injected apply failure"):
         world.office.patch(f"{path(world)}/{item['id']}", json=body)
     assert len(calls) >= 2, "第二張單必須真的被處理到，否則沒有驗證跨單回復"
+    assert set(calls) == set(task_ids)
 
     with Session(db_session.bind) as fresh:
         source = fresh.get(ProjectInspectionItem, UUID(item["id"]))

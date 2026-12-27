@@ -41,6 +41,7 @@ from tests.api.test_evidence_upload import (
     _upload,
 )
 from tests.api.test_evidence_upload_review import _ready
+from tests.api.test_project_item_activation import _patch_item
 from tests.db.conftest import create_root_user_with_company
 from tests.fixed_roles import create_role, highest_role
 
@@ -602,7 +603,6 @@ def test_current_snapshot_text_correction_keeps_stable_photo_coverage(
     read_world,
 ):
     w = read_world
-    photo = _add_photo(w)
     db = w["db"]
     source_point = w["point_id"]
     # 共用舊 fixture 未設來源照片需求；補成目前 API 要求的合法結構。
@@ -618,10 +618,33 @@ def test_current_snapshot_text_correction_keeps_stable_photo_coverage(
             updated_by=actor_id,
         )
     )
+    # 這個案例只更正文字；來源與已派快照先有相同照片需求，
+    # 否則新增照片需求屬結構變更，依法應作廢舊照片連結。
+    snapshot_point = db.scalar(
+        select(TaskSnapshotPoint)
+        .join(TaskRequirementSnapshot)
+        .where(
+            TaskRequirementSnapshot.task_inspection_item_id == w["item_id"],
+            TaskRequirementSnapshot.is_current.is_(True),
+            TaskSnapshotPoint.source_point_id == source_point,
+        )
+    )
+    db.add(
+        TaskSnapshotEvidenceRequirement(
+            point_id=snapshot_point.id,
+            evidence_type="photo",
+            required=True,
+            min_count=1,
+            created_by=actor_id,
+            updated_by=actor_id,
+        )
+    )
     db.commit()
-    response = w["admin"].patch(
+    photo = _add_photo(w)
+    response = _patch_item(
+        w["admin"],
         f"/api/v1/projects/{w['project'].id}/inspection-items/{w['item'].id}",
-        json={
+        {
             "inspection_points": [
                 {
                     "id": str(source_point),
@@ -632,6 +655,8 @@ def test_current_snapshot_text_correction_keeps_stable_photo_coverage(
                     "evidence_requirements": [{"min_count": 1}],
                 }
             ],
+            # SHT-R48：明確套用新快照，仍不要求重新查驗。
+            "apply_to_open_sheets": True,
             "reinspect": False,
         },
     )

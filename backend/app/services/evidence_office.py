@@ -374,7 +374,7 @@ def photo_response(
             EvidenceVariant.evidence_id == photo.id,
         )
     ):
-        details = {
+        details: dict[str, object] = {
             "edited_by": str(variant.edited_by) if variant.edited_by else None,
             "edited_at": (
                 format_utc(variant.edited_at) if variant.edited_at else None
