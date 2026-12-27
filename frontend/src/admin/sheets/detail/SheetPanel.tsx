@@ -6,6 +6,7 @@ import type { SheetDetail, SheetEvent } from '../../../sheets'
 import { OfficeDeficiencies } from './OfficeDeficiencies'
 import type { ProjectLifecycleState } from '../../../projects/lifecycle'
 import SheetItems from './SheetItems'
+import { SheetPhotos } from './SheetPhotos'
 import { formatSheetDate } from './sheetDate'
 import { readError } from '../resources'
 import { STATUS_LABELS, TYPE_LABELS } from '../sheetFacts'
@@ -40,6 +41,7 @@ export default function SheetPanel({
   tab,
   lifecycle = 'ACTIVE',
   userId = '',
+  permissions = [],
   revealFirstOpen,
   onChanged,
 }: {
@@ -47,6 +49,8 @@ export default function SheetPanel({
   tab: string
   lifecycle?: ProjectLifecycleState
   userId?: string
+  /** 這個專案的有效權限碼；照片分頁依它決定唯讀或可編修。 */
+  permissions?: readonly string[]
   /** 從頁首「處理缺失」進來：缺失分頁要捲到第一筆還沒改善的。 */
   revealFirstOpen?: boolean
   /** 缺失登記後，單頁的狀態與張數跟著更新。 */
@@ -140,29 +144,15 @@ export default function SheetPanel({
     ) : (
       <EmptyState kind="loading" subject="紀錄" />
     )
-  // T33 共用照片／單項更正分頁合併後，在此接入；不另建編修流程。
-  if (tab === 'photos') {
-    const total = sheet.points.reduce((n, p) => n + p.photo_count, 0)
+  // 完整照片檢視，依角色唯讀或可編修；查閱人員也看得到（P05）。
+  if (tab === 'photos')
     return (
-      <>
-        <h2>照片</h2>
-        {total ? (
-          <>
-            <p>各項目照片數</p>
-            {sheet.points
-              .filter((p) => p.photo_count)
-              .map((p) => (
-                <p key={p.point_id}>
-                  {p.title}：{p.photo_count} 張
-                </p>
-              ))}
-          </>
-        ) : (
-          <p>目前沒有項目照片。</p>
-        )}
-      </>
+      <SheetPhotos
+        sheet={sheet}
+        lifecycle={lifecycle}
+        permissions={permissions}
+      />
     )
-  }
   // 內業與現場共用同一個處置分頁（規格：缺失與處置分頁、「登記處置」對話框）。
   if (tab === 'deficiencies')
     return (

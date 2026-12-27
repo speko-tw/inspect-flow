@@ -107,10 +107,13 @@ const REPORT_NOTE =
 export default function SheetDetailPage({
   canCreate = false,
   canReadHistory = false,
+  permissions = [],
   userId = '',
 }: {
   canCreate?: boolean
   canReadHistory?: boolean
+  /** 這個專案的有效權限碼，照片分頁用。 */
+  permissions?: readonly string[]
   /** 處置草稿與上傳依登入者分開保存；路由層從目前使用者帶入。 */
   userId?: string
 }) {
@@ -631,6 +634,7 @@ export default function SheetDetailPage({
           tab={tab}
           lifecycle={lifecycle}
           userId={userId}
+          permissions={permissions}
           revealFirstOpen={Boolean(
             (location.state as { revealFirstOpen?: boolean } | null)
               ?.revealFirstOpen,

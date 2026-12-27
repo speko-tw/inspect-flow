@@ -115,17 +115,10 @@ describe('SheetPanel', () => {
     expect(screen.queryByText(/T09:30/)).toBeNull()
   })
 
-  it('照片分頁列出各項目張數，不合併成總數', () => {
-    const sheet = {
-      ...baseSheet,
-      points: [
-        { ...basePoint, photo_count: 1 },
-        { ...baseSheet.points[1], photo_count: 1 },
-      ],
-    }
-    render(<SheetPanel sheet={sheet} tab="photos" />)
-    expect(screen.getByText('各項目照片數')).toBeInTheDocument()
-    expect(screen.queryByText('共 2 張')).toBeNull()
+  it('照片分頁交給完整照片檢視；沒有照片權限時說明原因', () => {
+    render(<SheetPanel sheet={baseSheet} tab="photos" permissions={[]} />)
+    expect(screen.getByText('你沒有查看照片的權限。')).toBeInTheDocument()
+    expect(screen.queryByText('各項目照片數')).toBeNull()
   })
   it('保留實測欄名稱、數值與回應單位', () => {
     const point = {
