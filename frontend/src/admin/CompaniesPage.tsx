@@ -746,6 +746,7 @@ function CompanyScreen({
                     {batchBusy ? '正在更新公司…' : '批次啟用公司'}
                   </button>
                   <button
+                    className="btn-danger-outline"
                     disabled={
                       selectedCompanyIds.length === 0 ||
                       companies
@@ -790,7 +791,7 @@ function CompanyScreen({
                       }}
                       onConfirm={confirmBatchDeactivation}
                       role="region"
-                      variant="neutral"
+                      variant={batchPreview.activate ? 'neutral' : 'danger'}
                     >
                       {batchPreview.activate ? (
                         <p>選取的公司會啟用；不會變更任何帳號的啟用狀態。</p>

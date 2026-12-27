@@ -578,6 +578,25 @@ describe('UsersPage 帳號詳情', () => {
     expect(backend.count('GET', /\/participating-projects$/)).toBe(0)
   })
 
+  it('欄位不全的管理權摘要在手機卡片仍明確可見', async () => {
+    const incomplete = {
+      ...regularUser,
+      management_rights: { people: false } as unknown as NonNullable<
+        User['management_rights']
+      >,
+    }
+    stubBackend({ users: [incomplete] })
+    renderUsers()
+
+    await screen.findByRole('link', { name: '鄧安娜' })
+    const row = document.querySelector('.users-mobile-card-row')
+    const rightsCell = row?.querySelector('td[data-label="管理權"]')
+    expect(rightsCell).toHaveAttribute('data-has-management', 'true')
+    expect(
+      within(rightsCell as HTMLElement).getByText('管理權摘要暫時無法取得'),
+    ).toBeVisible()
+  })
+
   it('管理權摘要保留在手機卡片底列，且查看仍為獨立操作', async () => {
     const manager = {
       ...regularUser,
@@ -2278,11 +2297,14 @@ describe('CompaniesPage 批次狀態（#414）', () => {
     fireEvent.click(
       screen.getByRole('checkbox', { name: '選取公司 示範公司' }),
     )
-    fireEvent.click(screen.getByRole('button', { name: '批次停用公司' }))
+    const deactivate = screen.getByRole('button', { name: '批次停用公司' })
+    expect(deactivate).toHaveClass('btn-danger-outline')
+    fireEvent.click(deactivate)
 
     const confirm = await screen.findByRole('button', {
       name: '確認批次停用公司',
     })
+    expect(confirm).toHaveClass('btn-danger')
     expect(await screen.findByText('選擇要一併停用的帳號')).toBeVisible()
     fireEvent.click(screen.getByRole('checkbox', { name: /鄧安娜/ }))
     fireEvent.click(confirm)

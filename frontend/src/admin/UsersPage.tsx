@@ -1731,11 +1731,17 @@ export default function UsersPage({
                             <td
                               data-has-management={
                                 user.is_admin ||
-                                user.management_rights === undefined ||
+                                !user.management_rights ||
+                                typeof user.management_rights.people !==
+                                  'boolean' ||
+                                typeof user.management_rights.all_projects !==
+                                  'boolean' ||
+                                typeof user.management_rights.templates !==
+                                  'boolean' ||
                                 Boolean(
-                                  user.management_rights?.people ||
-                                  user.management_rights?.all_projects ||
-                                  user.management_rights?.templates,
+                                  user.management_rights.people ||
+                                  user.management_rights.all_projects ||
+                                  user.management_rights.templates,
                                 )
                               }
                               data-label="管理權"

@@ -539,7 +539,7 @@ export function CompanyBasics({
               title="捨棄基本資料的變更？"
               cancelLabel="繼續編輯"
               confirmLabel="捨棄變更"
-              variant="neutral"
+              variant="danger"
               headingLevel={3}
               onCancel={() => setConfirmDiscard(false)}
               onConfirm={discard}

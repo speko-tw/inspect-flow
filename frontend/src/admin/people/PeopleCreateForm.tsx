@@ -175,7 +175,7 @@ export function PeopleCreateForm({
           )
         }
       } else if (caught instanceof RequestTimeoutError) {
-        setError('還不確定有沒有新增，請先重新確認。')
+        setError('還不確定有沒有新增，請回人員清單確認。')
       } else {
         setError('新增人員失敗，請再試一次。')
       }

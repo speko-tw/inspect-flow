@@ -494,7 +494,7 @@ it('新增人員逾時時明確提示先確認，不自動重送', async () => {
   fillRequired()
   fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
   expect(
-    await screen.findByText('還不確定有沒有新增，請先重新確認。'),
+    await screen.findByText('還不確定有沒有新增，請回人員清單確認。'),
   ).toBeVisible()
   expect(createAttempts).toBe(1)
 })
