@@ -498,3 +498,89 @@
 .checklist-editor #checklist-points > .point-grid {
   margin-bottom: 0;
 }
+
+/* 停用／恢復：一般區塊（可以反悔），和紅色的刪除區分開。 */
+.checklist-toggle {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-block: 24px 16px;
+}
+.checklist-toggle h2,
+.checklist-toggle p {
+  margin: 0;
+}
+
+/* 別人先改過：兩份內容並排（版面沿用現場填寫的版本衝突）。 */
+.checklist-conflict-heading {
+  margin: 0 0 8px;
+  font-size: var(--font-size-h3);
+}
+.checklist-conflict-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) repeat(3, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin-block: 12px;
+}
+.checklist-conflict-grid > h3 {
+  margin: 0;
+  font-size: var(--font-size-small);
+}
+.checklist-conflict-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+  padding-block: 8px;
+  border-top: 1px solid var(--color-border);
+}
+.checklist-conflict-label {
+  display: grid;
+  gap: 4px;
+  font-weight: 700;
+}
+.checklist-conflict-label small {
+  font-weight: 400;
+}
+.checklist-conflict-choice {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.checklist-conflict-choice label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.checklist-conflict-common {
+  margin: 0 0 12px;
+}
+.checklist-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+@media (width < 900px) {
+  .checklist-conflict-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .checklist-conflict-grid > h3,
+  .checklist-conflict-grid > span {
+    display: none;
+  }
+  .checklist-conflict-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .checklist-conflict-row > strong::before {
+    display: block;
+    font-weight: 400;
+  }
+  .checklist-conflict-row > strong:nth-of-type(1)::before {
+    content: '對方改的';
+  }
+  .checklist-conflict-row > strong:nth-of-type(2)::before {
+    content: '你剛才填的（還沒存）';
+  }
+}

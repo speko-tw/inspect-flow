@@ -23,26 +23,31 @@ export function ChecklistLifecycle({
   const verb = record.is_active ? '停用' : '恢復'
   return (
     <>
-      <DangerZone description="可停用並隨時恢復，舊紀錄不動；從未被查驗單用過才能刪除。">
-        <DangerAction
-          description={
-            record.is_active
-              ? '停用後，新開的查驗單選不到這張表。'
-              : '恢復後，新開的查驗單可以再選這張表。'
-          }
-          action={
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setError('')
-                setAction(toggle)
-              }}
-            >
-              {verb}這張檢查表
-            </Button>
-          }
-        />
+      {/* 停用、恢復都能反悔：用一般樣式，不放進紅色危險區（紅色只給刪除）。 */}
+      <section
+        aria-labelledby="checklist-toggle-heading"
+        className="checklist-toggle"
+      >
+        <h2 id="checklist-toggle-heading">
+          {record.is_active ? '停用這張檢查表' : '恢復這張檢查表'}
+        </h2>
+        <p>
+          {record.is_active
+            ? '停用後，新開的查驗單選不到這張表；舊紀錄不動，隨時可以恢復。'
+            : '恢復後，新開的查驗單可以再選這張表。'}
+        </p>
+        <Button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setError('')
+            setAction(toggle)
+          }}
+        >
+          {verb}這張檢查表
+        </Button>
+      </section>
+      <DangerZone description="從未被查驗單用過才能刪除；刪除後無法復原。">
         <DangerAction
           description={
             used === 0 ? (
@@ -77,7 +82,8 @@ export function ChecklistLifecycle({
         <ConfirmBox
           title={`${action === 'remove' ? '刪除' : verb}這張檢查表？`}
           confirmLabel={`確認${action === 'remove' ? '刪除' : verb}`}
-          variant={action === 'activate' ? 'neutral' : 'danger'}
+          // 只有刪除不能反悔才用紅色；停用、恢復都是一般確認。
+          variant={action === 'remove' ? 'danger' : 'neutral'}
           busy={busy}
           onCancel={() => {
             setAction(undefined)

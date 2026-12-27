@@ -6,9 +6,17 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { createMemoryRouter, RouterProvider } from 'react-router'
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { setSheetsTransport } from '../../../sheets'
+import {
+  setSheetsTransport,
+  SheetsApiError,
+  SheetsTimeoutError,
+} from '../../../sheets'
+import { expectImeEnterIgnored } from '../../../testing/submitGuard'
+import ProjectSectionShell, {
+  useProjectLeafCrumb,
+} from '../../projectHome/ProjectSectionShell'
 import { createMockSheets } from '../../../sheets/mock'
 import ChecklistEditorPage from './ChecklistEditorPage'
 
@@ -850,4 +858,209 @@ it('套用框先列出每一種變動影響幾張單；複製、移除是有文�
   expect(summary).toHaveTextContent(
     '實測欄、單位或照片需求變動，一律重新查核：1 張',
   )
+})
+
+// ── 審查修正（T22FIX）：別人先改、逾時、麵包屑、返回、停用不用紅、離開保護、輸入法 ──
+
+it('「← 返回檢查表」是按鈕式的返回連結，不是「回檢查表」小連結', async () => {
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  const back = screen.getByRole('link', { name: '返回檢查表' })
+  expect(back).toHaveClass('back-link')
+  expect(screen.queryByRole('link', { name: /^← 回檢查表$/ })).toBeNull()
+})
+
+it('麵包屑最後一層是這張檢查表的名稱，「檢查表」變成可點的上一層', () => {
+  function Page() {
+    useProjectLeafCrumb('吊架施工檢查表')
+    return <p>頁面</p>
+  }
+  render(
+    <MemoryRouter>
+      <ProjectSectionShell
+        project={{ project_code: 'DEMO-001', name: '示範工程' }}
+        projectId="p1"
+        activeSection="checklists"
+        viewerPermissions={['project.read']}
+      >
+        <Page />
+      </ProjectSectionShell>
+    </MemoryRouter>,
+  )
+  const crumbs = within(screen.getByRole('navigation', { name: '麵包屑' }))
+  expect(crumbs.getByRole('link', { name: '檢查表' })).toHaveAttribute(
+    'href',
+    '/projects/p1/checklists',
+  )
+  expect(crumbs.getByText('吊架施工檢查表')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+})
+
+it('停用是可恢復的動作：按鈕與確認鈕都不是紅色，只有刪除用紅色', async () => {
+  mount(true)
+  const stop = await screen.findByRole('button', { name: '停用這張檢查表' })
+  expect(stop.className).not.toMatch(/danger/)
+  expect(
+    screen.getByRole('button', { name: '刪除這張檢查表' }).className,
+  ).toMatch(/danger/)
+  fireEvent.click(stop)
+  const confirm = await screen.findByRole('button', { name: '確認停用' })
+  expect(confirm.className).not.toMatch(/danger/)
+  expect(confirm).toHaveClass('btn-primary')
+})
+
+it('有改動時離開要先確認；選「繼續編輯」輸入還在', async () => {
+  mount(true)
+  const name = (await screen.findByLabelText('檢查表名稱', {
+    exact: false,
+  })) as HTMLInputElement
+  fireEvent.change(name, { target: { value: '改過還沒存' } })
+  fireEvent.click(screen.getByRole('link', { name: '返回檢查表' }))
+  const leave = await screen.findByRole('group', { name: '有尚未儲存的變更' })
+  expect(leave).toHaveTextContent('離開後')
+  fireEvent.click(within(leave).getByRole('button', { name: '繼續編輯' }))
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('group', { name: '有尚未儲存的變更' }),
+    ).toBeNull(),
+  )
+  expect(name).toHaveValue('改過還沒存')
+  expect(screen.queryByText('已回檢查表')).toBeNull()
+})
+
+it('輸入法選字中的 Enter 不會送出表單', async () => {
+  const { checklistsApi } = await import('../../../sheets')
+  const preview = vi.spyOn(checklistsApi, 'previewChange')
+  mount(true)
+  const name = await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.change(name, { target: { value: '新版名稱' } })
+  expectImeEnterIgnored(name)
+  expect(preview).not.toHaveBeenCalled()
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('儲存逾時：不說沒存，只說還不確定；再確認時已經存到就回清單', async () => {
+  const { checklistsApi } = await import('../../../sheets')
+  vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue({
+    completed_sheet_count: 0,
+    open_sheets: [],
+  })
+  const real = checklistsApi.update
+  vi.spyOn(checklistsApi, 'update').mockImplementation(async (...args) => {
+    // 伺服器其實存了（只改檢查表、不動現有查驗單），只是回應沒回來。
+    await real(args[0], args[1], { ...args[2], apply_to_open_sheets: false })
+    throw new SheetsTimeoutError('PATCH')
+  })
+  mount(true)
+  fireEvent.change(
+    await screen.findByLabelText('檢查表名稱', { exact: false }),
+    { target: { value: '逾時前已存的名稱' } },
+  )
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  expect(await screen.findByText(/還不確定有沒有存到/)).toBeVisible()
+  expect(screen.queryByText(/尚未儲存|沒有儲存|這次沒有存到/)).toBeNull()
+  // 不確定時不能直接再送一次（可能重複寫入）。
+  expect(screen.getByRole('button', { name: '儲存檢查表' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: '再確認一次' }))
+  await screen.findByText('已回檢查表')
+})
+
+it('儲存逾時後重新確認發現沒存到：講清楚沒存、內容還在、可以再存', async () => {
+  const { checklistsApi } = await import('../../../sheets')
+  vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue({
+    completed_sheet_count: 0,
+    open_sheets: [],
+  })
+  vi.spyOn(checklistsApi, 'update').mockRejectedValueOnce(
+    new SheetsTimeoutError('PATCH'),
+  )
+  mount(true)
+  const name = (await screen.findByLabelText('檢查表名稱', {
+    exact: false,
+  })) as HTMLInputElement
+  fireEvent.change(name, { target: { value: '還沒存到的名稱' } })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  fireEvent.click(await screen.findByRole('button', { name: '再確認一次' }))
+  expect(await screen.findByText(/這次沒有存到/)).toBeVisible()
+  expect(name).toHaveValue('還沒存到的名稱')
+  expect(screen.getByRole('button', { name: '儲存檢查表' })).toBeEnabled()
+})
+
+it('別人先改過：我填的都留著，並排列出差異，選完才合成、不靜默覆寫', async () => {
+  const { checklistsApi } = await import('../../../sheets')
+  const update = vi.spyOn(checklistsApi, 'update')
+  mount(true)
+  const name = (await screen.findByLabelText('檢查表名稱', {
+    exact: false,
+  })) as HTMLInputElement
+  const original = name.value
+  // 我開著編輯的時候，另一個人把名稱改了（伺服器現況）。
+  mock.controls.world().checklists[0].title = '對方改的名稱'
+  fireEvent.change(name, { target: { value: '我改的名稱' } })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  const panel = within(await screen.findByTestId('checklist-conflict'))
+  expect(panel.getByText('其他人剛才改過這張檢查表')).toBeVisible()
+  const grid = panel.getByRole('group', { name: '兩份檢查表內容' })
+  expect(grid).toHaveTextContent('對方改的名稱')
+  expect(grid).toHaveTextContent('我改的名稱')
+  // 兩邊都改了名稱：一定要自己選，沒選前不能合成。
+  expect(panel.getByRole('button', { name: /還有 1 項沒選/ })).toBeDisabled()
+  expect(update).not.toHaveBeenCalled()
+  expect(name).toHaveValue('我改的名稱') // 我填的還在
+  fireEvent.click(panel.getByLabelText('用對方的'))
+  fireEvent.click(panel.getByRole('button', { name: '照上面的選擇合成' }))
+  expect(name).toHaveValue('對方改的名稱')
+  expect(screen.getByText(/已照你的選擇合成，內容還沒存/)).toBeVisible()
+  expect(update).not.toHaveBeenCalled()
+  expect(original).not.toBe('對方改的名稱')
+})
+
+it('別人先改過：整張保留我的，之後存的是我的內容（明確選擇，不是被蓋掉）', async () => {
+  const { checklistsApi } = await import('../../../sheets')
+  vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue({
+    completed_sheet_count: 0,
+    open_sheets: [],
+  })
+  const update = vi
+    .spyOn(checklistsApi, 'update')
+    .mockResolvedValue({} as Awaited<ReturnType<typeof checklistsApi.update>>)
+  mount(true)
+  const name = await screen.findByLabelText('檢查表名稱', { exact: false })
+  mock.controls.world().checklists[0].title = '對方改的名稱'
+  fireEvent.change(name, { target: { value: '我改的名稱' } })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  const panel = within(await screen.findByTestId('checklist-conflict'))
+  fireEvent.click(panel.getByRole('button', { name: '整張保留我的' }))
+  expect(name).toHaveValue('我改的名稱')
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  await screen.findByText('已回檢查表')
+  expect(update.mock.calls[0][2]).toMatchObject({ title: '我改的名稱' })
+})
+
+it('伺服器回 409 changed：同樣不存，列出差異（內容版本不符）', async () => {
+  const { checklistsApi } = await import('../../../sheets')
+  vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue({
+    completed_sheet_count: 0,
+    open_sheets: [],
+  })
+  const update = vi
+    .spyOn(checklistsApi, 'update')
+    .mockImplementationOnce(async () => {
+      // 預覽之後、儲存之前，對方剛好存了。
+      mock.controls.world().checklists[0].title = '對方剛存的名稱'
+      throw new SheetsApiError(409, 'project_inspection_item.changed')
+    })
+  mount(true)
+  const name = await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.change(name, { target: { value: '我的名稱' } })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  const panel = within(await screen.findByTestId('checklist-conflict'))
+  expect(
+    panel.getByRole('group', { name: '兩份檢查表內容' }),
+  ).toHaveTextContent('對方剛存的名稱')
+  expect(update).toHaveBeenCalledTimes(1)
+  expect(screen.queryByText('已回檢查表')).toBeNull()
+  expect(name).toHaveValue('我的名稱')
 })

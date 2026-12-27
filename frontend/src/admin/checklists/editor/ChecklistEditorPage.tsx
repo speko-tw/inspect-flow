@@ -5,16 +5,18 @@ import {
   useState,
   type FormEvent,
 } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 
 import { BottomBar, Button, Card, Field, Input } from '../../../components'
 import AccessDeniedPage from '../../../components/layout/AccessDeniedPage'
+import { BackLink } from '../../../layout/BackLink'
 import RouteNotFound from '../../../RouteNotFound'
 import { httpErrorMessage } from '../../../http'
 import {
   checklistsApi,
   systemsApi,
   SheetsApiError,
+  SheetsTimeoutError,
   type ChecklistCreate,
   type ChecklistOut,
   type ChecklistPreview,
@@ -26,7 +28,7 @@ import {
   UnsavedLeaveBox,
   useUnsavedNavigationGuard,
 } from '../../../ui/navigation'
-import { useSubmitGuard } from '../../../ui/submitGuard'
+import { blockImeEnter, useSubmitGuard } from '../../../ui/submitGuard'
 import * as projectShell from '../../projectHome/ProjectSectionShell'
 import { filledPointRows, type PointRow } from '../../templates/batchRows'
 import { createBlankPointRow } from '../../templates/pointRowIdentity'
@@ -38,6 +40,13 @@ import {
 } from './previewToken'
 import { EditorPointRow } from './EditorPointRow'
 import { ChecklistLifecycle } from './ChecklistLifecycle'
+import { ChecklistConflict } from './ChecklistConflict'
+import {
+  diffForms,
+  formFromRecord,
+  snapshotOf,
+  type FormState,
+} from './conflict'
 import {
   blankRows,
   fromPoint,
@@ -68,6 +77,9 @@ function errorMessage(error: unknown): string {
 }
 
 /** T22：專案檢查表新增與修改，共用資料層與可預覽的貼上編輯器。 */
+/** 別人先改過這張檢查表（內容版本不符）。 */
+const CHANGED_CODE = 'project_inspection_item.changed'
+
 /** 別人先改了，或有單剛被填：影響範圍已重算，請使用者再看一次。 */
 const STALE_MESSAGE =
   '這張檢查表或使用它的查驗單剛剛有變動，影響範圍已重新計算。請再看一次再儲存。'
@@ -113,6 +125,17 @@ function ChecklistEditorForm() {
   // 預覽附的 token：儲存時帶回去，證明「這一份影響是你看過的」。
   const [pendingToken, setPendingToken] = useState<string | undefined>()
   const [inactive, setInactive] = useState(false)
+  // 開啟（或上次合併）時的內容：存之前拿它和伺服器現況比，不同就是別人先改過。
+  const [baseForm, setBaseForm] = useState<FormState | null>(null)
+  const [conflict, setConflict] = useState<{
+    mine: FormState
+    theirs: FormState
+    record: ChecklistOut
+    name: string
+  } | null>(null)
+  // 寫入逾時：不知道有沒有存到，不能說沒存，也不能讓人再送一次。
+  const [uncertain, setUncertain] = useState(false)
+  const [mergedNote, setMergedNote] = useState('')
   const moveFocus = useRef<{ id: string; direction: number } | null>(null)
   const [initial, setInitial] = useState('')
   const guard = useSubmitGuard()
@@ -125,6 +148,10 @@ function ChecklistEditorForm() {
   ])
   const navigation = useUnsavedNavigationGuard(
     !loading && Boolean(initial) && snapshot !== initial,
+  )
+  // 麵包屑最後一層是這張檢查表的名稱（新增時是「新增檢查表」）。
+  projectShell.useProjectLeafCrumb(
+    checklistId ? (record?.title ?? null) : '新增檢查表',
   )
 
   useEffect(() => {
@@ -157,6 +184,7 @@ function ChecklistEditorForm() {
         const type = found ? (found.inspection_type ?? '') : 'INTAKE'
         const name = found?.default_system?.name ?? ''
         setRecord(found ?? null)
+        setBaseForm(found ? formFromRecord(found) : null)
         setTitle(found?.title ?? '')
         setType(type)
         setSystem(name)
@@ -271,6 +299,121 @@ function ChecklistEditorForm() {
     changeRows(next)
   }
 
+  const currentForm = (): FormState => ({
+    title,
+    inspectionType,
+    system,
+    instruction,
+    rows,
+  })
+
+  /** 重讀伺服器上這張檢查表現在的內容。 */
+  async function fetchLatest(): Promise<ChecklistOut | undefined> {
+    let found: ChecklistOut | undefined
+    let cursor: string | null = null
+    do {
+      const page = await checklistsApi.list(projectId, {
+        include: 'points',
+        limit: 100,
+        cursor,
+      })
+      found = page.items.find((item) => item.id === checklistId)
+      cursor = page.next_cursor
+    } while (!found && cursor)
+    return found
+  }
+
+  /** 別人先改過：什麼都不存，並排列出兩份不一樣的地方讓使用者選。 */
+  function openConflict(latest: ChecklistOut) {
+    setPreview(null)
+    setUncertain(false)
+    setError('')
+    setConflict({
+      mine: currentForm(),
+      theirs: formFromRecord(latest),
+      record: latest,
+      name: '其他人',
+    })
+  }
+
+  /** 使用者選完：合成的內容放回表單，內容還沒存，也沒有任何一方被蓋掉。 */
+  function resolveConflict(merged: FormState) {
+    if (!conflict) return
+    setTitle(merged.title)
+    setType(merged.inspectionType)
+    setSystem(merged.system)
+    setInstruction(merged.instruction)
+    setRows(merged.rows)
+    setRecord(conflict.record)
+    setBaseForm(conflict.theirs)
+    // 「沒存的變更」以對方的版本為準：合成後和對方不同的部分才算尚未儲存。
+    setInitial(snapshotOf(conflict.theirs))
+    setErrors({})
+    setConflict(null)
+    setPreview(null)
+    setMergedNote('已照你的選擇合成，內容還沒存。確認過再按「儲存檢查表」。')
+  }
+
+  /** 逾時之後重讀：已經存到就回清單；沒存到就解鎖讓人再存；內容被別人改了就走衝突。 */
+  async function recheckAfterTimeout() {
+    if (busy || !guard.enter()) return
+    setBusy(true)
+    setError('')
+    try {
+      if (!checklistId) {
+        const page = await checklistsApi.list(projectId, { limit: 100 })
+        if (page.items.some((item) => item.title === title.trim())) {
+          navigation.allowNavigation(() =>
+            navigate(back, { state: { checklistSaved: true } }),
+          )
+          return
+        }
+        setUncertain(false)
+        setError('這張檢查表沒有存到，你填的內容還在，可以再存一次。')
+        return
+      }
+      const latest = await fetchLatest()
+      if (!latest) {
+        setError('讀不到這張檢查表，請稍後再確認一次。')
+        return
+      }
+      const latestSnapshot = snapshotOf(formFromRecord(latest))
+      if (latestSnapshot === snapshot) {
+        navigation.allowNavigation(() =>
+          navigate(back, { state: { checklistSaved: true } }),
+        )
+      } else if (baseForm && latestSnapshot === snapshotOf(baseForm)) {
+        setUncertain(false)
+        setError('這次沒有存到，你填的內容還在，可以再存一次。')
+      } else openConflict(latest)
+    } catch {
+      setError(
+        '還是讀不到目前的內容，不確定有沒有存到。請稍後再按「再確認一次」。',
+      )
+    } finally {
+      setBusy(false)
+      guard.leave()
+    }
+  }
+
+  /** 伺服器回「內容已被別人改過」（409）：開衝突面板，回傳是否已處理。 */
+  async function handleChanged(cause: unknown): Promise<boolean> {
+    if (
+      !checklistId ||
+      !(cause instanceof SheetsApiError) ||
+      cause.code !== CHANGED_CODE
+    )
+      return false
+    const current = cause.current as ChecklistOut | undefined
+    const latest =
+      current && typeof current === 'object' && 'title' in current
+        ? current
+        : await fetchLatest()
+    if (!latest) return false
+    openConflict(latest)
+    return true
+  }
+
   async function persist(
     body: ChecklistCreate,
     apply?: boolean,
@@ -298,6 +441,16 @@ function ChecklistEditorForm() {
         }),
       )
     } catch (cause) {
+      if (cause instanceof SheetsTimeoutError && cause.uncertain) {
+        // 結果不知道：不說沒存，也不讓人直接再送（可能重複寫入）。
+        setPreview(null)
+        setUncertain(true)
+        setError(
+          '還不確定有沒有存到。請按「再確認一次」，系統會重新讀取後告訴你。',
+        )
+        return
+      }
+      if (await handleChanged(cause)) return
       // 預覽與儲存之間可能有新單開出，重新取影響範圍而不猜使用者選擇。
       if (
         checklistId &&
@@ -361,6 +514,24 @@ function ChecklistEditorForm() {
         return
       }
       setBusy(true)
+      setMergedNote('')
+      if (checklistId && baseForm) {
+        // 存之前先和伺服器現況比：開啟後別人存過，就不能拿舊內容蓋上去。
+        const latest = await fetchLatest()
+        if (
+          latest &&
+          snapshotOf(formFromRecord(latest)) !== snapshotOf(baseForm)
+        ) {
+          const theirs = formFromRecord(latest)
+          if (diffForms(baseForm, currentForm(), theirs).items.length === 0) {
+            // 對方改的和我現在的一樣：不算衝突，更新基準後照常儲存。
+            setBaseForm(theirs)
+          } else {
+            openConflict(latest)
+            return
+          }
+        }
+      }
       const selected = systems.find((item) => item.name === system)
       const body: ChecklistCreate = {
         title: title.trim(),
@@ -396,7 +567,7 @@ function ChecklistEditorForm() {
       }
       await persist(body)
     } catch (cause) {
-      showError(cause)
+      if (!(await handleChanged(cause))) showError(cause)
     } finally {
       setBusy(false)
       guard.leave()
@@ -423,7 +594,7 @@ function ChecklistEditorForm() {
   const count = filledPointRows(rows).length
   return (
     <div className="checklist-editor">
-      <Link to={back}>← 回檢查表</Link>
+      <BackLink to={back}>返回檢查表</BackLink>
       <h2>{checklistId ? `修改：${record?.title}` : '新增檢查表'}</h2>
       {record && (
         <p className="checklist-source">
@@ -446,10 +617,43 @@ function ChecklistEditorForm() {
       {(inactive || record?.is_active === false) && (
         <Notice variant="info">檢查表已停用，請先恢復再修改。</Notice>
       )}
-      <form onSubmit={(event) => void save(event)} noValidate>
+      {conflict && baseForm && (
+        <ChecklistConflict
+          base={baseForm}
+          mine={conflict.mine}
+          theirs={conflict.theirs}
+          theirName={conflict.name}
+          disabled={busy}
+          onResolve={resolveConflict}
+        />
+      )}
+      {mergedNote && !conflict && (
+        <Notice variant="info" autoReveal={false}>
+          {mergedNote}
+        </Notice>
+      )}
+      {uncertain && (
+        <Notice variant="warning">
+          {error}{' '}
+          <Button disabled={busy} onClick={() => void recheckAfterTimeout()}>
+            再確認一次
+          </Button>
+        </Notice>
+      )}
+      <form
+        onSubmit={(event) => void save(event)}
+        // 輸入法選字時按的 Enter 只是確認選字，不能當成送出。
+        onKeyDown={(event) => void blockImeEnter(event)}
+        noValidate
+      >
         <fieldset
           disabled={
-            busy || preview !== null || inactive || record?.is_active === false
+            busy ||
+            preview !== null ||
+            conflict !== null ||
+            uncertain ||
+            inactive ||
+            record?.is_active === false
           }
           className="checklist-form-fields"
         >
@@ -599,7 +803,9 @@ function ChecklistEditorForm() {
             </ul>
           </Notice>
         )}
-        {error && !preview && <Notice variant="error">{error}</Notice>}
+        {error && !preview && !uncertain && (
+          <Notice variant="error">{error}</Notice>
+        )}
         <BottomBar note={`共 ${count} 個檢查項目`}>
           <Button type="button" disabled={busy} onClick={() => navigate(back)}>
             取消
@@ -609,7 +815,11 @@ function ChecklistEditorForm() {
             variant="primary"
             loading={busy}
             disabled={
-              preview !== null || inactive || record?.is_active === false
+              preview !== null ||
+              conflict !== null ||
+              uncertain ||
+              inactive ||
+              record?.is_active === false
             }
           >
             儲存檢查表
