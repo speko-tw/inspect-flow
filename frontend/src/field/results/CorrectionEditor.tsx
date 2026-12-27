@@ -153,6 +153,7 @@ export function CorrectionEditor({
         aria-label="更正操作"
         className="field-result-actions field-correction-actions"
         hidden={correctionBarHidden}
+        desktopSticky
       >
         <Button
           className="field-correction-cancel"

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <style>
+      body {
+        margin: 16px;
+        font: 16px/1.5 sans-serif;
+      }
+      /* 反例：名稱旁邊的徽章列寬度不縮，8 字名稱被擠成 3 行，容器其實很寬 */
+      .card {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 343px;
+        padding: 16px;
+        border: 1px solid #ccc;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+      }
+      .card-name {
+        flex: 0 1 60px;
+        margin: 0;
+        font-size: 18px;
+        font-weight: 700;
+      }
+      .side {
+        flex: 0 0 240px;
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <article class="card">
+      <div class="row">
+        <p class="card-name">防振吊架安裝檢查</p>
+        <span class="side">進行中　逾期 1 天　預定 12/30</span>
+      </div>
+    </article>
+  </body>
+</html>

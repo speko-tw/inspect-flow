@@ -1,23 +1,28 @@
 import { useState, type ReactNode } from 'react'
 
+import { BackLink } from '../../layout/BackLink'
+import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
 import {
   SHEET_STATUS_BADGES,
-  overdueLabel,
   type SheetBadgeStatus,
 } from '../../ui/statusBadge'
-import { Badge } from '../Badge'
+import { OverdueBadge, SheetStatusBadge } from '../Badge'
 import { BottomBar } from '../BottomBar'
 import { Button } from '../Button'
 import { ChipFilter, FloorFilter } from '../ChipFilter'
 import { CountCards } from '../CountCards'
+import { InfoRow } from '../InfoRow'
 import { DangerAction, DangerZone } from '../DangerZone'
 import { BadgeRow, DataTable, RowActions, type DataColumn } from '../DataTable'
 import { EmptyState } from '../EmptyState'
+import { Card } from '../Card'
 import { Field } from '../Field'
 import { Input } from '../Input'
 import { JudgeButtons, type Judgement } from '../JudgeButtons'
 import { NoBreak, keepTogether } from '../NoBreak'
+import { PageHeader } from '../PageHeader'
+import { SegmentedFilter } from '../SegmentedFilter'
 import { ProgressMatrix } from '../ProgressMatrix'
 import { StatusLine, StatusSentences } from '../StatusLine'
 import { Tag } from '../Tag'
@@ -97,16 +102,12 @@ function sheetColumns(): DataColumn<SheetRow>[] {
       card: 'status',
       fit: true,
       render: (row) => {
-        const entry = SHEET_STATUS_BADGES[row.status as SheetBadgeStatus]
         return (
           <BadgeRow>
-            <Badge variant={entry.variant}>
-              {entry.label}
+            <SheetStatusBadge status={row.status as SheetBadgeStatus}>
               {row.progress ? ` ${row.progress}` : ''}
-            </Badge>
-            {row.overdue ? (
-              <Badge variant="danger">{overdueLabel(row.overdue)}</Badge>
-            ) : null}
+            </SheetStatusBadge>
+            {row.overdue ? <OverdueBadge days={row.overdue} /> : null}
           </BadgeRow>
         )
       },
@@ -306,6 +307,24 @@ function Lists({ data }: { data: ShowcaseData }) {
 function Statuses() {
   return (
     <>
+      <Group id="info-row" title="資訊列（InfoRow：一般與數字靠右）">
+        <State title="數字靠右：說明在左、數字在右，一行一筆">
+          <InfoRow
+            label="還沒做完的單（草稿、待填、進行中）"
+            value="32 張"
+            align="end"
+          />
+          <InfoRow
+            label="已完成、還沒收進報告的單"
+            value="20 張"
+            align="end"
+          />
+          <InfoRow label="待核發的報告" value="2 份" align="end" />
+        </State>
+        <State title="一般：標籤在左、值在右（手機上下堆疊）">
+          <InfoRow label="地點" value="臺北" />
+        </State>
+      </Group>
       <Group id="status-line" title="狀態句（StatusLine、StatusSentences）">
         <State title="一行：現在加下一步">
           <StatusLine
@@ -354,12 +373,12 @@ function Statuses() {
       </Group>
       <Group id="badges" title="狀態徽章（含 v0.8.0 的查驗單用語）">
         <div className="showcase-row">
-          {Object.entries(SHEET_STATUS_BADGES).map(([key, entry]) => (
-            <Badge key={key} variant={entry.variant}>
-              {entry.label}
-            </Badge>
-          ))}
-          <Badge variant="danger">{overdueLabel(3)}</Badge>
+          {(Object.keys(SHEET_STATUS_BADGES) as SheetBadgeStatus[]).map(
+            (key) => (
+              <SheetStatusBadge key={key} status={key} />
+            ),
+          )}
+          <OverdueBadge days={3} />
         </div>
       </Group>
     </>
@@ -570,12 +589,164 @@ function Bars() {
   )
 }
 
-/** 真正的 sticky：一頁長表單加精靈，用來驗證底部列不蓋住輸入中的欄位。 */
-function Sticky({ data }: { data: ShowcaseData }) {
+/**
+ * 介面十二條原則（UDS-R23～R43）的「對」的範例：每種共用樣式各一個，
+ * 淺深色、375／1440 都以這一組截圖驗收（?c=principles）。
+ */
+function Principles() {
+  const [scope, setScope] = useState('mine')
+  const [zones, setZones] = useState<string[]>([
+    '2F 東區',
+    '示範位置'.repeat(10),
+  ])
+  const [confirming, setConfirming] = useState(true)
+  return (
+    <Group
+      id="principles"
+      title="十二條原則的範例（文字、選中、群組、卡片、返回、確認框、提示）"
+    >
+      <State title="清單頁標題：新增鈕在標題列右側">
+        <PageHeader
+          title="查驗單"
+          description="這一次要查的一張單。"
+          action={<Button variant="primary">＋ 開查驗單</Button>}
+        />
+      </State>
+      <State title="可換行的多選晶片（位置多選）：44 高、選中填色＋粗體＋✓，不橫向捲動">
+        <ChipFilter
+          mode="multi"
+          wrap
+          label="位置"
+          values={zones}
+          onChange={setZones}
+          options={[
+            '1F 大廳',
+            '2F 東區',
+            '2F 西區',
+            '3F 東區',
+            '3F 西區',
+            '4F 機房',
+            '4F 屋頂',
+            '5F 機房',
+            '跨區／整棟',
+            '示範位置'.repeat(10),
+          ].map((name) => ({ value: name, label: name }))}
+        />
+      </State>
+      <State title="字級五種與三種文字（名稱 18／16、必看資料、說明）">
+        <p className="card-name">卡片主要名稱 18／700</p>
+        <p className="item-name">表格內主要名稱 16／700</p>
+        <p className="meta-data">
+          施工｜空調系統｜1F 東區（必看資料：主文字色 14／500）
+        </p>
+        <p className="text-note">說明文字：灰字只留給補充說明（14／400）</p>
+      </State>
+      <State title="選中狀態：分段篩選實心主色、晶片與判定鈕填色加粗加 ✓">
+        <SegmentedFilter
+          label="範圍"
+          value={scope}
+          onChange={setScope}
+          options={[
+            { value: 'mine', label: '我的' },
+            { value: 'all', label: '全部' },
+          ]}
+        />
+        <JudgeButtons value="PASS" onChange={() => {}} />
+        <JudgeButtons value="FAIL" onChange={() => {}} />
+      </State>
+      <State title="群組標題（樓層最前、· N 張）、卡片間距 12、返回連結">
+        <BackLink to="/">返回我的查驗單</BackLink>
+        <div className="group-project">示範廠機電工程</div>
+        <div>
+          <div role="heading" aria-level={3} className="group-heading">
+            <span>1F</span>
+            <span className="group-heading-count">· 2 張</span>
+          </div>
+          <div className="card-list">
+            {['防振吊架', '消防泵浦 4'].map((name) => (
+              <Card key={name}>
+                <div className="card-lines">
+                  <p className="card-name">{name}</p>
+                  <p className="meta-data">施工｜空調系統｜1F 東區</p>
+                  <p>派給 林志豪</p>
+                </div>
+              </Card>
+            ))}
+          </div>
+        </div>
+        <div>
+          <div role="heading" aria-level={3} className="group-heading">
+            <span>2F</span>
+            <span className="group-heading-count">· 1 張</span>
+          </div>
+          <div className="card-list">
+            <Card>
+              <div className="card-lines">
+                <p className="card-name">冷卻水塔試運轉</p>
+                <p className="meta-data">測試｜空調系統｜2F 機房</p>
+                <p>派給 王小明</p>
+              </div>
+            </Card>
+            <Card selected onClick={() => {}}>
+              <div className="card-lines">
+                <p className="card-name">選中的卡片：排水管試水</p>
+                <p className="meta-data">測試｜給排水系統｜2F 廁所</p>
+                <p>派給 王小明</p>
+              </div>
+            </Card>
+          </div>
+        </div>
+      </State>
+      <State title="確認框（全框、無左側粗邊、不框中框）與提示框（內文主文字色、符號保留語意色）">
+        {confirming ? (
+          <ConfirmBox
+            title="作廢這張查驗單？"
+            confirmLabel="確認作廢"
+            variant="danger"
+            onCancel={() => setConfirming(false)}
+            onConfirm={() => setConfirming(false)}
+          >
+            <p>作廢後不能再填，紀錄會保留。</p>
+          </ConfirmBox>
+        ) : (
+          <Button onClick={() => setConfirming(true)}>再看一次確認框</Button>
+        )}
+        <Notice variant="success" autoReveal={false}>
+          已完成查驗。下一步：查看缺失。
+        </Notice>
+        <Notice variant="warning" autoReveal={false}>
+          還有 2 項沒填齊。
+        </Notice>
+      </State>
+    </Group>
+  )
+}
+
+/**
+ * 真正的 sticky：一頁長表單加精靈，用來驗證底部列不蓋住輸入中的欄位。
+ * `form`＝只有長表單；`short`＝內容很短的表單，後面還有兄弟元素（驗證底列不蓋到它）；
+ * `view`＝檢視頁（電腦版底列不固定、手機才固定）。
+ */
+function Sticky({
+  data,
+  mode,
+}: {
+  data: ShowcaseData
+  mode: 'all' | 'form' | 'short' | 'view'
+}) {
+  const fields = mode === 'short' ? 2 : 14
+  const desktopSticky = mode !== 'view'
   return (
     <>
-      <Group id="sticky-form" title="底部列不蓋住輸入中的欄位">
-        {Array.from({ length: 14 }, (_, index) => (
+      <Group
+        id="sticky-form"
+        title={
+          mode === 'view'
+            ? '檢視頁：電腦版底列不固定，手機才固定底部'
+            : '底部列不蓋住輸入中的欄位'
+        }
+      >
+        {Array.from({ length: fields }, (_, index) => (
           <Field
             key={index}
             id={`sticky-field-${index}`}
@@ -585,8 +756,19 @@ function Sticky({ data }: { data: ShowcaseData }) {
             <Input />
           </Field>
         ))}
+        {/* 電腦版固定底列只給表單與精靈（desktopSticky）；手機一律固定在底部。 */}
+        <BottomBar aria-label="表單操作" desktopSticky={desktopSticky}>
+          <Button variant="secondary">先存草稿</Button>
+          <Button variant="primary">送出</Button>
+        </BottomBar>
       </Group>
-      <Wizard data={data} />
+      {mode === 'short' || mode === 'view' ? (
+        <section data-after className="showcase-group">
+          <h2>底列後面的兄弟元素</h2>
+          <p>底列不得蓋到這一段內容。</p>
+        </section>
+      ) : null}
+      {mode === 'all' ? <Wizard data={data} /> : null}
     </>
   )
 }
@@ -598,7 +780,8 @@ export function Showcase({
   data: ShowcaseData
   only?: string
 }) {
-  const sticky = only === 'sticky'
+  const sticky = only?.startsWith('sticky') ?? false
+  const principles = only === 'principles'
   return (
     <main
       className="showcase-page"
@@ -609,7 +792,20 @@ export function Showcase({
         資料集：{data}。每個元件的所有狀態都在這一頁，供截圖比對與版面量測。
       </p>
       {sticky ? (
-        <Sticky data={data} />
+        <Sticky
+          data={data}
+          mode={
+            only === 'sticky-form'
+              ? 'form'
+              : only === 'sticky-short'
+                ? 'short'
+                : only === 'sticky-view'
+                  ? 'view'
+                  : 'all'
+          }
+        />
+      ) : principles ? (
+        <Principles />
       ) : (
         <>
           <Statuses />
@@ -619,6 +815,7 @@ export function Showcase({
           <Danger />
           <Wizard data={data} />
           <FormStates />
+          <Principles />
           <Bars />
         </>
       )}
