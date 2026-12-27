@@ -165,10 +165,7 @@ export default function ProjectOverview({
           </Link>
         )}
         {active && codes.includes('inspection_task.create') && (
-          <Link
-            className="btn"
-            to={routePath(ROUTES.projectBatches, params)}
-          >
+          <Link className="btn" to={routePath(ROUTES.projectBatches, params)}>
             批次管理
           </Link>
         )}
