@@ -274,3 +274,31 @@ describe('SHT 概況', () => {
     expect(screen.queryByRole('link', { name: '進貨數量統計' })).toBeNull()
   })
 })
+
+it.each(
+  (['CLOSED', 'ARCHIVED'] as const).flatMap((state) =>
+    [false, true].map((hasChecklists) => ({ state, hasChecklists })),
+  ),
+)(
+  '無單的 $state 專案不提供開始使用步驟（有表：$hasChecklists）',
+  ({ state, hasChecklists }) => {
+    show({
+      project: { ...fixture.project, lifecycle_state: state },
+      onboarding: {
+        has_members: true,
+        has_checklists: hasChecklists,
+        has_sheets: false,
+      },
+    })
+    expect(
+      screen.getByText(
+        `這個專案已${state === 'CLOSED' ? '結案' : '封存'}，沒有查驗單。`,
+      ),
+    ).toBeVisible()
+    expect(screen.queryByRole('heading', { name: '開始使用' })).toBeNull()
+    expect(screen.queryByText('目前這一步')).toBeNull()
+    expect(
+      screen.queryByRole('link', { name: '＋ 開第一張查驗單' }),
+    ).toBeNull()
+  },
+)

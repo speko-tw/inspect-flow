@@ -138,7 +138,10 @@ def test_new_selection_rejected_but_retained_inactive_draft_can_dispatch(
         == 404
     )
     assert admin.get(other_path).json()["status"] == "DRAFT"
-    dispatched = admin.post(f"{task_path}:dispatch")
+    dispatched = admin.post(
+        f"{task_path}:dispatch",
+        json={"assignee_id": str(world["field_user"].id)},
+    )
     assert dispatched.status_code == 200, dispatched.text
     assert dispatched.json()["status"] == "PENDING"
     assert dispatched.json()["checklist"]["id"] == str(world["item"].id)

@@ -52,6 +52,7 @@ def checklist_world(db: Session, make_client) -> dict:
         "plain": world.client("engineer"),
         "outsider": world.client("stranger"),
         "admin_user": admin,
+        "field_user": world.users["inspector"],
         "plain_user": world.users["engineer"],
         "project": world.project,
         "item": items[0],

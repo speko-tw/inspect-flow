@@ -39,7 +39,9 @@ async function show(
   lifecycle: ProjectLifecycleState = 'ACTIVE',
   expectLoaded = true,
   suffix = '',
-  permissions: readonly string[] = [],
+  permissions: readonly string[] = role === 'viewer'
+    ? []
+    : ['inspection_task.inspect'],
 ) {
   const mock = createMockSheets({ role })
   const sheet = mock.controls.world().sheets.find((s) => s.status === status)!
@@ -955,3 +957,43 @@ it('照片分頁切回項目時只有一個導覽守門，不覆蓋照片編修�
     list.mockRestore()
   }
 })
+
+it.each(
+  (['manager', 'engineer', 'inspector', 'viewer'] as const).flatMap((role) =>
+    (['ACTIVE', 'CLOSED', 'ARCHIVED'] as const).map((lifecycle) => ({
+      role,
+      lifecycle,
+      writable: role !== 'viewer' && lifecycle === 'ACTIVE',
+    })),
+  ),
+)(
+  '缺失入口依 $role／$lifecycle 顯示可做的動作',
+  async ({ role, lifecycle, writable }) => {
+    await show(
+      'COMPLETED',
+      role,
+      (mock, id) => {
+        const target = mock.controls.world().sheets.find((s) => s.id === id)!
+        target.deficiency = { total: 1, open: 1 }
+        mock.controls
+          .world()
+          .deficiencies.set(id, [
+            deficiency('d-1', target.points[0].point_id, 1, 'OPEN'),
+          ])
+      },
+      lifecycle,
+    )
+    const action = screen.getByRole('button', {
+      name: writable ? '處理缺失' : '看缺失',
+    })
+    expect(action).toHaveClass(writable ? 'btn-primary' : 'btn-secondary')
+    expect(screen.getByText('有不符合，待處理')).toBeVisible()
+    fireEvent.click(action)
+    expect(
+      await screen.findByRole('region', { name: '缺失與處置' }),
+    ).toBeVisible()
+    expect(
+      screen.getByRole('tab', { name: '缺失與處置（1）' }),
+    ).toHaveAttribute('aria-selected', 'true')
+  },
+)

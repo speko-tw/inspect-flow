@@ -1199,8 +1199,11 @@ def test_project_item_list_authorization_and_cursor_pagination(
     first_page = first.json()
     assert len(first_page["items"]) == 1
     item = first_page["items"][0]
-    assert item["source_template_name"] == "Apply system"
-    assert item["applied_at"]
+    assert item["source"]["template_name"] == "Apply system"
+    # 清單只提供統一來源欄；套用時間仍由套用回應保證。
+    source = next(row for row in applied.json() if row["id"] == item["id"])
+    assert source["applied_at"]
+    assert item["source"]["template_name"] == source["source_template_name"]
     assert len(item["inspection_points"]) == 2
     assert first_page["next_cursor"]
 

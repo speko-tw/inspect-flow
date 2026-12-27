@@ -17,6 +17,9 @@ from app.models import (
 )
 from app.services import template_suggestions as service
 from app.services.permissions import calculate_effective_access
+from tests.api.test_inspection_planning_api import (
+    _patch_item_from_open_version,
+)
 from tests.db.test_template_suggestion_api import (
     _counts,
     _create,
@@ -718,8 +721,13 @@ def test_ac43_approved_source_edit_delete_preserves_structure(
     source_url = (
         f"/api/v1/projects/{w['project'].id}/inspection-items/{w['item'].id}"
     )
-    changed = w["clients"]["editor"].patch(
-        source_url, json={"title": "後改來源", "instruction": "來源變動"}
+    changed = _patch_item_from_open_version(
+        w["clients"]["editor"],
+        source_url,
+        json={
+            "title": "後改來源",
+            "instruction": "來源變動",
+        },
     )
     assert changed.status_code == 200, changed.text
     assert w["clients"]["admin"].delete(source_url).status_code == 204

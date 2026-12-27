@@ -23,6 +23,9 @@ from app.models import (
     ProjectTextStandard,
     User,
 )
+from tests.api.test_inspection_planning_api import (
+    _patch_item_from_open_version,
+)
 from tests.db.conftest import create_root_user_with_company
 from tests.fixed_roles import set_member_role
 
@@ -539,9 +542,13 @@ def test_null_source_can_be_saved_proposed_and_approved(world):
     assert approved.status_code == 200, approved.text
     assert approved.json()["status"] == "APPROVED"
     template_ids = [saved.json()["id"], approved.json()["template_id"]]
-    changed = world.office.patch(
+    changed = _patch_item_from_open_version(
+        world.office,
         f"{path(world)}/{source['id']}",
-        json={"instruction": "來源之後更正"},
+        json={
+            "instruction": "來源之後更正",
+            "content_version": source["content_version"],
+        },
     )
     assert changed.status_code == 200, changed.text
     source_is_null(changed.json())

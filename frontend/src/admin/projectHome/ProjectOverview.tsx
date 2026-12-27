@@ -178,7 +178,13 @@ export default function ProjectOverview({
           </Link>
         )}
       </nav>
-      {empty ? (
+      {!active && onboarding && !onboarding.has_sheets ? (
+        <p>
+          這個專案已
+          {summary.project.lifecycle_state === 'CLOSED' ? '結案' : '封存'}
+          ，沒有查驗單。
+        </p>
+      ) : empty ? (
         <section aria-labelledby="overview-start-heading">
           <h3 id="overview-start-heading">開始使用</h3>
           <p>

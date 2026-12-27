@@ -139,7 +139,8 @@ def test_report_sources_exclude_voided_photo_point_after_real_completion(
         )
     ).one()
     response = world.office.post(
-        f"/api/v1/inspection-tasks/{task_id}:dispatch"
+        f"/api/v1/inspection-tasks/{task_id}:dispatch",
+        json={"assignee_id": str(world.office_id)},
     )
     print(f"HTTP task dispatch: {response.status_code}")
     assert response.status_code == 200, response.text

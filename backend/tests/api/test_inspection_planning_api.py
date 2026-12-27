@@ -43,7 +43,14 @@ def _patch_item_from_open_version(
 ):
     """舊 API 案例用清單開啟版預覽同一份內容再送 PATCH。"""
     if "/inspection-items/" not in item_url:
-        return client.patch(item_url, json=json)
+        body = dict(json)
+        if "/inspection-tasks/" in item_url:
+            opened = client.get(item_url)
+            if opened.status_code == 200:
+                body.setdefault(
+                    "expected_row_version", opened.json()["row_version"]
+                )
+        return client.patch(item_url, json=body)
     list_url = item_url.split("/inspection-items/", 1)[0]
     list_url += "/inspection-items"
     listed = client.get(list_url, params={"limit": 100, "include": "points"})
@@ -70,6 +77,48 @@ def _patch_item_from_open_version(
     if preview.status_code == 200:
         body.setdefault("preview_token", preview.json()["preview_token"])
     return client.patch(item_url, json=body)
+
+
+def _snapshot_state(db, payload):
+    """單頁不公開內部快照欄位，改以原始列保留身分與歷程的完整比對。
+
+    API 的 points 同時帶結果、照片張數，不能把上傳後張數改變誤算為快照
+    改變；靜態欄仍從真 HTTP 回應驗證，快照原始列另從資料庫完整取回。
+    """
+    record = (
+        db.execute(
+            select(*TaskRequirementSnapshot.__table__.columns)
+            .join(
+                TaskInspectionItem,
+                TaskInspectionItem.id
+                == TaskRequirementSnapshot.task_inspection_item_id,
+            )
+            .where(
+                TaskInspectionItem.task_id == UUID(payload["id"]),
+                TaskRequirementSnapshot.is_current.is_(True),
+            )
+        )
+        .mappings()
+        .one()
+    )
+    static_fields = (
+        "point_id",
+        "sequence",
+        "title",
+        "instruction",
+        "text_standard",
+        "numeric_standard",
+        "measurement_fields",
+        "min_photos",
+    )
+    return {
+        "record": dict(record),
+        "checklist": payload["checklist"],
+        "points": [
+            {key: point[key] for key in static_fields}
+            for point in payload["points"]
+        ],
+    }
 
 
 def _assert_api_timestamp(value: str) -> None:
@@ -1183,14 +1232,14 @@ def test_field_task_detail_keeps_numeric_measurement_mapping_and_order(
     assert dispatched.status_code == 200, dispatched.text
     detail = field.get(f"/api/v1/field/inspection-tasks/{task_id}")
     assert detail.status_code == 200, detail.text
-    point_detail = detail.json()["items"][0]["inspection_points"][0]
+    point_detail = detail.json()["points"][0]
     assert [row["name"] for row in point_detail["measurement_fields"]] == [
         "第二量測欄位",
         "第一量測欄位",
     ]
     assert (
         point_detail["numeric_standard"]["measurement_field_id"]
-        == (point_detail["measurement_fields"][0]["id"])
+        == (point_detail["measurement_fields"][0]["field_id"])
     )
 
 
@@ -1558,9 +1607,9 @@ def test_project_item_patch_rechecks_structure_and_rejects_foreign_identity(
         for field_id in field_ids
     } == original_field_ids
     task_id = task["id"]
-    snapshot_before_rejections = admin.get(
-        f"/api/v1/inspection-tasks/{task_id}"
-    ).json()["items"][0]["current_snapshot"]
+    snapshot_before_rejections = _snapshot_state(
+        db_session, admin.get(f"/api/v1/inspection-tasks/{task_id}").json()
+    )
     snapshot_points_before = db_session.scalars(
         select(TaskSnapshotPoint).where(
             TaskSnapshotPoint.snapshot_id
@@ -1596,7 +1645,7 @@ def test_project_item_patch_rechecks_structure_and_rejects_foreign_identity(
     }
     assert {
         point_row["title"]
-        for point_row in snapshot_before_rejections["inspection_points"]
+        for point_row in snapshot_before_rejections["points"]
     } == {"項次 1", "項次 2"}
 
     content_version = allowed.json()["content_version"]
@@ -1852,9 +1901,9 @@ def test_project_item_patch_rechecks_structure_and_rejects_foreign_identity(
     ).one()
     assert current_snapshot.id == snapshot_row_id
     assert current_snapshot.revision == snapshot_revision
-    snapshot_after_rejections = admin.get(
-        f"/api/v1/inspection-tasks/{task_id}"
-    ).json()["items"][0]["current_snapshot"]
+    snapshot_after_rejections = _snapshot_state(
+        db_session, admin.get(f"/api/v1/inspection-tasks/{task_id}").json()
+    )
     assert snapshot_after_rejections == snapshot_before_rejections
     assert (
         db_session.scalar(
@@ -1879,12 +1928,11 @@ def test_project_item_patch_rechecks_structure_and_rejects_foreign_identity(
         },
     )
     assert photo_change.status_code == 200, photo_change.text
-    current_snapshot = admin.get(f"/api/v1/inspection-tasks/{task_id}").json()[
-        "items"
-    ][0]["current_snapshot"]
+    current_snapshot = _snapshot_state(
+        db_session, admin.get(f"/api/v1/inspection-tasks/{task_id}").json()
+    )
     assert {
-        point_row["evidence_requirements"][0]["min_count"]
-        for point_row in current_snapshot["inspection_points"]
+        point_row["min_photos"] for point_row in current_snapshot["points"]
     } == {2}
     assert current_snapshot != snapshot_after_rejections
 
@@ -1972,16 +2020,11 @@ def test_reinspect_point_deletion_refreshes_only_the_changed_task_snapshot(
     task_readback = admin.get(f"/api/v1/inspection-tasks/{task_id}")
     assert task_readback.status_code == 200, task_readback.text
     task_payload = task_readback.json()
-    for field in ("created_at", "updated_at"):
-        _assert_api_timestamp(task_payload[field])
-    changed_item = next(
-        row
-        for row in task_payload["items"]
-        if row["id"] == str(world["item"].id)
-    )
-    assert len(changed_item["snapshots"]) == 2
-    _assert_api_timestamp(changed_item["snapshots"][0]["superseded_at"])
-    assert changed_item["snapshots"][1]["superseded_at"] is None
+    _assert_api_timestamp(task_payload["created_at"])
+    assert "updated_at" not in task_payload
+    task_row = db_session.get(InspectionTask, task_id)
+    assert task_row.updated_at >= task_row.created_at
+    assert len(task_payload["points"]) == 1
 
     db_session.expire_all()
     changed_snapshots = db_session.scalars(
@@ -1994,6 +2037,9 @@ def test_reinspect_point_deletion_refreshes_only_the_changed_task_snapshot(
     ).all()
     assert len(changed_snapshots) == 2
     assert changed_snapshots[0].is_current is False
+    assert changed_snapshots[0].superseded_at is not None
+    assert changed_snapshots[0].superseded_at.utcoffset() == timedelta(0)
+    assert changed_snapshots[1].superseded_at is None
     assert changed_snapshots[0].superseded_reason == "STANDARD_CHANGED"
     assert changed_snapshots[1].is_current is True
     old_snapshot_points = db_session.scalars(
@@ -2120,9 +2166,9 @@ def test_project_item_change_requires_choice_and_returns_task_actions(
     assert task_model.status == "IN_PROGRESS"
     task_readback = admin.get(task_path)
     assert task_readback.status_code == 200, task_readback.text
-    assert task_readback.json()["items"][0]["current_snapshot"][
-        "inspection_points"
-    ][0]["text_standard"] == {"text": "變更後標準"}
+    assert task_readback.json()["points"][0]["text_standard"] == {
+        "text": "變更後標準"
+    }
 
 
 def test_draft_task_allows_project_item_structure_update_in_place(
@@ -2235,14 +2281,12 @@ def test_draft_task_allows_project_item_structure_update_in_place(
     current_task = admin.get(f"/api/v1/inspection-tasks/{task_id}")
     assert current_task.status_code == 200
     assert current_task.json()["status"] == "DRAFT"
-    snapshot = current_task.json()["items"][0]["current_snapshot"]
-    assert [point["title"] for point in snapshot["inspection_points"]] == [
+    snapshot = _snapshot_state(db_session, current_task.json())
+    assert [point["title"] for point in snapshot["points"]] == [
         "保留項次更新",
         "新增項次",
     ]
-    assert (
-        snapshot["inspection_points"][0]["text_standard"]["text"] == "新標準"
-    )
+    assert snapshot["points"][0]["text_standard"]["text"] == "新標準"
 
 
 def test_dispatched_project_item_applies_structure_change_to_open_sheet(
@@ -2349,9 +2393,7 @@ def test_dispatched_project_item_applies_structure_change_to_open_sheet(
     assert len(updated_point["measurement_fields"]) == 3
     task_detail = admin.get(f"/api/v1/inspection-tasks/{task['id']}")
     assert task_detail.status_code == 200, task_detail.text
-    current_fields = task_detail.json()["items"][0]["current_snapshot"][
-        "inspection_points"
-    ][0]["measurement_fields"]
+    current_fields = task_detail.json()["points"][0]["measurement_fields"]
     assert len(current_fields) == 3
     new_field = next(
         field
@@ -2362,7 +2404,7 @@ def test_dispatched_project_item_applies_structure_change_to_open_sheet(
     response_field_ids = {
         field["id"] for field in updated_point["measurement_fields"]
     }
-    snapshot_field_ids = {field["id"] for field in current_fields}
+    snapshot_field_ids = {field["field_id"] for field in current_fields}
     assert old_field_ids <= response_field_ids
     assert len(response_field_ids) == 3
     assert new_field["id"] != new_field_client_id
@@ -2721,13 +2763,17 @@ def test_task_lifecycle_completion_archiving_and_assignment_are_api_gated(
     )
     completed_cancel = admin.post(
         f"/api/v1/inspection-tasks/{task_id}:cancel",
-        json={"reason": "不應允許"},
+        json={"reason": "DEMO 完成單作廢"},
     )
-    assert completed_cancel.status_code == 409
-    assert (
-        completed_cancel.json()["error"]["code"]
-        == "inspection_task.invalid_transition"
+    # SHT-R43：完成單也可作廢；恢復回完成，不重寫完成快照。
+    assert completed_cancel.status_code == 200, completed_cancel.text
+    assert completed_cancel.json()["status"] == "CANCELLED"
+    assert completed_cancel.json()["cancelled"]["from_status"] == "COMPLETED"
+    completed_restore = admin.post(
+        f"/api/v1/inspection-tasks/{task_id}:restore"
     )
+    assert completed_restore.status_code == 200, completed_restore.text
+    assert completed_restore.json()["status"] == "COMPLETED"
 
     reopened = _patch_item_from_open_version(
         admin, item_url, json={"title": "標準變更", "reinspect": True}
@@ -2772,7 +2818,7 @@ def test_task_lifecycle_completion_archiving_and_assignment_are_api_gated(
         json={"reason": "工作區調整"},
     )
     assert cancelled.status_code == 200, cancelled.text
-    assert cancelled.json()["cancelled_from"] == "IN_PROGRESS"
+    assert cancelled.json()["cancelled"]["from_status"] == "IN_PROGRESS"
     locked_location = _patch_item_from_open_version(
         admin,
         f"/api/v1/inspection-tasks/{cancel_task_id}",
@@ -2780,7 +2826,7 @@ def test_task_lifecycle_completion_archiving_and_assignment_are_api_gated(
     )
     assert locked_location.status_code == 409
     assert locked_location.json()["error"]["code"] == (
-        "inspection_task.location_locked"
+        "inspection_task.invalid_transition"
     )
     restored = admin.post(f"/api/v1/inspection-tasks/{cancel_task_id}:restore")
     assert restored.status_code == 200, restored.text
@@ -2807,13 +2853,13 @@ def test_task_lifecycle_completion_archiving_and_assignment_are_api_gated(
     assert restored_dispatch.status_code == 200, restored_dispatch.text
     assert restored_dispatch.json()["status"] == "PENDING"
     missing_reason = admin.post(
-        f"/api/v1/inspection-tasks/{cancel_task_id}:cancel"
+        f"/api/v1/inspection-tasks/{cancel_task_id}:cancel", json={}
     )
     assert missing_reason.status_code == 422
-    assert (
-        missing_reason.json()["error"]["code"]
-        == "inspection_task.reason_required"
-    )
+    assert missing_reason.json()["error"] == {
+        "code": "request.validation_failed",
+        "fields": [{"path": "/reason", "code": "field.required"}],
+    }
 
 
 def test_sheet_task_and_zone_api_boundary(db_session, make_client):
@@ -2910,10 +2956,7 @@ def test_project_item_api_refreshes_snapshot_and_respects_archived_project(
     db_session.commit()
     unchanged_snapshot = admin.get(f"/api/v1/inspection-tasks/{task_id}")
     assert unchanged_snapshot.status_code == 200
-    assert (
-        unchanged_snapshot.json()["items"][0]["current_snapshot"]["title"]
-        == "表面檢查"
-    )
+    assert unchanged_snapshot.json()["checklist"]["title"] == "表面檢查"
     corrected = _patch_item_from_open_version(
         admin,
         item_url,
@@ -2938,10 +2981,8 @@ def test_project_item_api_refreshes_snapshot_and_respects_archived_project(
     assert corrected.json()["title"] == "文字更正"
     assert isinstance(corrected.json()["content_version"], str)
     refreshed = admin.get(f"/api/v1/inspection-tasks/{task_id}").json()
-    assert refreshed["items"][0]["current_snapshot"]["title"] == "文字更正"
-    assert refreshed["items"][0]["current_snapshot"]["inspection_points"][0][
-        "text_standard"
-    ] == {"text": "無裂縫"}
+    assert refreshed["checklist"]["title"] == "文字更正"
+    assert refreshed["points"][0]["text_standard"] == {"text": "無裂縫"}
 
     project.lifecycle_state = "ARCHIVED"
     db_session.commit()
@@ -3903,7 +3944,7 @@ def test_task_creation_rejects_items_without_points_atomically(
     assert read_points() == before
 
 
-def test_cancelled_task_restore_uses_current_item_standard(
+def test_cancelled_task_restore_preserves_original_item_standard(
     db_session, make_client
 ):
     world = _planning_world(db_session, make_client)
@@ -3930,9 +3971,8 @@ def test_cancelled_task_restore_uses_current_item_standard(
     restored = admin.post(f"{task_path}:restore")
     assert restored.status_code == 200, restored.text
     assert restored.json()["status"] == "IN_PROGRESS"
-    assert restored.json()["items"][0]["current_snapshot"]["title"] == (
-        "目前採用標準"
-    )
+    # SHT-R48：作廢期間來源即使變了，恢復仍保留原快照。
+    assert restored.json()["checklist"]["title"] == "表面檢查"
 
 
 def test_nonmember_admin_can_start_and_complete_tasks(db_session, make_client):
@@ -4254,7 +4294,7 @@ def test_cancelled_task_does_not_lock_source_structure(
     assert cancelled.json()["status"] == "CANCELLED"
     before = admin.get(task_url)
     assert before.status_code == 200, before.text
-    before_snapshot = before.json()["items"][0]["current_snapshot"]
+    before_snapshot = _snapshot_state(db_session, before.json())
 
     added_point = {
         "sequence": 2,
@@ -4278,7 +4318,7 @@ def test_cancelled_task_does_not_lock_source_structure(
     after = admin.get(task_url)
     assert after.status_code == 200, after.text
     assert after.json()["status"] == "CANCELLED"
-    assert after.json()["items"][0]["current_snapshot"] == before_snapshot
+    assert _snapshot_state(db_session, after.json()) == before_snapshot
 
 
 def _items_world(db_session, make_client, name):
@@ -4633,15 +4673,17 @@ def test_fev_item_scoped_photo_impact_and_invalidation(
         )
         return item["overview_count"], point["photo_count"]
 
-    x_snapshot_before = (
+    x_snapshot_before = _snapshot_state(
+        db_session,
         world["field"]
         .get(f"/api/v1/inspection-tasks/{task_ids['item']}")
-        .json()["items"][0]["current_snapshot"]
+        .json(),
     )
-    y_snapshot_before = (
+    y_snapshot_before = _snapshot_state(
+        db_session,
         world["field"]
         .get(f"/api/v1/inspection-tasks/{task_ids['item_two']}")
-        .json()["items"][0]["current_snapshot"]
+        .json(),
     )
     assert task_has_record("item") is False
     assert task_has_record("item_two") is False
@@ -4793,17 +4835,19 @@ def test_fev_item_scoped_photo_impact_and_invalidation(
     assert [row["id"] for row in field_photos("item_two")] == [str(y_photo)]
     assert coverage("item") == (1, 0)
     assert coverage("item_two") == (0, 1)
-    x_snapshot_after = (
+    x_snapshot_after = _snapshot_state(
+        db_session,
         world["field"]
         .get(f"/api/v1/inspection-tasks/{task_ids['item']}")
-        .json()["items"][0]["current_snapshot"]
+        .json(),
     )
-    y_snapshot_after = (
+    y_snapshot_after = _snapshot_state(
+        db_session,
         world["field"]
         .get(f"/api/v1/inspection-tasks/{task_ids['item_two']}")
-        .json()["items"][0]["current_snapshot"]
+        .json(),
     )
-    assert x_snapshot_after["inspection_points"][0]["text_standard"] == {
+    assert x_snapshot_after["points"][0]["text_standard"] == {
         "text": "標準變更後"
     }
     assert x_snapshot_after != x_snapshot_before

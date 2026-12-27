@@ -434,3 +434,29 @@ describe('REL1：手冊更正流程對照實際限制', () => {
     expect(page.text).not.toContain('涵蓋項次')
   })
 })
+
+describe('REL2：報告手冊對照實際欄位與步驟', () => {
+  it('列印操作、收回預填與不接受／紙本退回的必填規則正確', () => {
+    const page = manual.find((entry) => entry.slug === 'page-report-download')!
+    expect(page.text).toContain('按「可列印紙本送審」')
+    expect(page.text).toContain('按「收回通知」，原因預填「按錯了」')
+    expect(page.text).toContain('不接受時，在「原因（必填）」')
+    expect(page.text).toContain('可在「業主的意見（選填）」補充意見')
+    expect(page.text).not.toContain('用「按錯了」')
+    const manager = manual.find((entry) => entry.slug === 'role-manager')!
+    expect(manager.text).toContain('按「可列印紙本送審」')
+  })
+
+  it('確認資料頁唯讀樣板，其他選項屬於建立草稿前的步驟①', () => {
+    const page = manual.find(
+      (entry) => entry.slug === 'page-report-selection',
+    )!
+    expect(page.text).toContain('這裡只能查看名稱與版次')
+    expect(page.text).toContain('步驟①尚未建立草稿時打開「其他選項」')
+    expect(page.text).toContain('草稿建立後不能更換')
+    const templates = manual.find(
+      (entry) => entry.slug === 'page-report-templates',
+    )!
+    expect(templates.text).not.toContain('出新版')
+  })
+})

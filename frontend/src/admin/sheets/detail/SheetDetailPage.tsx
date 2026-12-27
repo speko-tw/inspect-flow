@@ -433,6 +433,8 @@ export default function SheetDetailPage({
       </section>
     )
   const can = (value: SheetAction) => sheet.allowed_actions.includes(value)
+  const canHandleDeficiency =
+    !readOnly && permissions.includes('inspection_task.inspect')
   const wrong =
     sheet.status === 'DRAFT'
       ? '這張單還沒派出。'
@@ -466,7 +468,7 @@ export default function SheetDetailPage({
     </Button>
   ) : sheet.status === 'COMPLETED' && sheet.deficiency.open > 0 ? (
     <Button
-      variant="primary"
+      variant={canHandleDeficiency ? 'primary' : 'secondary'}
       onClick={() =>
         navigate(`${detailPath}/deficiencies`, {
           state: {
@@ -476,7 +478,7 @@ export default function SheetDetailPage({
         })
       }
     >
-      處理缺失
+      {canHandleDeficiency ? '處理缺失' : '看缺失'}
     </Button>
   ) : can('make_report') && !sheet.report_refs.length ? (
     <Link className="btn btn-primary" to={toReport}>

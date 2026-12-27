@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Link,
   useLocation,
@@ -176,8 +176,8 @@ function OpenSheetForm({
     setForm((previous) => ({ ...previous, ...next }))
   }
 
-  // 載入完成後把當時的內容放回表單（唯讀），讓人看得到是哪一張。
-  useEffect(() => {
+  // 顯示前還原待確認內容，避免短暫空白被誤認為暫存已遺失。
+  useLayoutEffect(() => {
     if (!saved || formRestored.current || data.loading) return
     formRestored.current = true
     setForm(saved.form)

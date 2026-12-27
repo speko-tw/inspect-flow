@@ -27,6 +27,7 @@ from app.services.evidence_labels import wire_labels
 from app.storage import LocalStorage
 from tests.api.test_inspection_planning_api import (
     _dispatched_field_task,
+    _patch_item_from_open_version,
     _planning_world,
 )
 from tests.fixed_roles import create_role, set_member_role
@@ -943,10 +944,12 @@ def test_upload_revalidates_snapshot_changed_while_request_waits(
                 _upload, world, task_id, item.id, old_point_id, image, uuid4()
             )
             assert request_waiting.wait(timeout=15)
-            changed = world["admin"].patch(
+            changed = _patch_item_from_open_version(
+                world["admin"],
                 f"/api/v1/projects/{world['project'].id}/inspection-items/"
                 f"{world['item'].id}",
                 json={
+                    "apply_to_open_sheets": True,
                     "inspection_points": [
                         {
                             "sequence": 1,
