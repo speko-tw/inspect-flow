@@ -117,3 +117,9 @@
 .report-new .report-new-split-hint {
   flex-basis: 100%;
 }
+
+/* 展開其他選項後，標籤與樣板選單保持欄位標準間距。 */
+.report-new .report-template-choice {
+  display: grid;
+  gap: var(--space-2);
+}
