@@ -10,13 +10,19 @@ import { ReportDeliveryPanel } from './ReportDeliveryPanel'
 import type { DeliveryReport, EventInput } from './types'
 
 /** 逾時只中止等待；請求仍可能成功，因此呼叫端必須封鎖重複寫入。 */
-export async function deliveryDeadline<T>(work: Promise<T>): Promise<T> {
+export async function deliveryDeadline<T>(
+  work: Promise<T>,
+  timeoutMs = 15000,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
       work,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('result_unknown')), 15000)
+        timer = setTimeout(
+          () => reject(new Error('result_unknown')),
+          timeoutMs,
+        )
       }),
     ])
   } finally {

@@ -112,7 +112,6 @@ export function deliveryError(error: unknown): string {
     return '這個版次已登記紙本退回，請先更正出新版'
   if (code.includes('403') || code.includes('permission'))
     return '你沒有執行這個操作的權限'
-  if (code.includes('http_4')) return '這次操作已被拒絕，請重新確認資料'
   if (code.includes('event_date_invalid')) return '日期不在可登記範圍內'
   if (code.includes('NOT_CURRENT')) return '只有現行已核發版可以登記送出'
   if (code.includes('NOT_SENT'))
@@ -120,6 +119,7 @@ export function deliveryError(error: unknown): string {
   if (code.includes('template_unavailable'))
     return '這份報告樣板已無法使用，請重新選擇'
   if (code.includes('field.invalid')) return '起始號只能往上調，請重新確認'
+  if (code.includes('http_4')) return '這次操作已被拒絕，請重新確認資料'
   return '操作未完成，請重新載入確認資料後再試'
 }
 

@@ -126,3 +126,17 @@ it('查閱清單正式徽章不透過顏色透露內部不接受狀態', async (
   expect(screen.getByText('正式')).toHaveClass('badge-success')
   expect(screen.queryByText(/最近回覆：|業主不接受查驗/)).toBeNull()
 })
+
+it.each([
+  ['report.event_date_invalid', '日期不在可登記範圍內'],
+  ['report.template_unavailable', '這份報告樣板已無法使用，請重新選擇'],
+  ['field.invalid', '起始號只能往上調，請重新確認'],
+])('4xx %s優先顯示具體原因', (code, message) => {
+  const error = new HttpError(422, code)
+  expect(deliveryError(deliveryWriteFailure(error))).toBe(message)
+})
+it('未知4xx保留一般拒絕訊息', () => {
+  expect(
+    deliveryError(deliveryWriteFailure(new HttpError(422, 'unknown'))),
+  ).toBe('這次操作已被拒絕，請重新確認資料')
+})

@@ -275,6 +275,7 @@ export function ReportVersionPanel({
         if (kind === 'issue' && reviewed) {
           await deliveryDeadline(
             api.issueReport(projectId, detail.id, reviewed),
+            75000,
           )
           setReviewed(null)
           setIssueDialogOpen(false)
@@ -302,6 +303,7 @@ export function ReportVersionPanel({
                   }
                 : undefined,
             ),
+            30000,
           )
           setRevising(false)
           leave.allowNavigation(() =>
@@ -565,7 +567,8 @@ export function ReportVersionPanel({
       {showCorrectionBanner && detail.numbering && (
         <Notice variant="info" autoReveal={false}>
           {detail.numbering
-            ? `還是版次 ${detail.numbering.letter}，` +
+            ? `${detail.numbering.send_no === 1 ? '這是' : '還是'}版次 ` +
+              `${detail.numbering.letter}，` +
               `這會是第 ${detail.numbering.send_no} 次送出。` +
               '送出前，業主看到的還是上一份。'
             : '這是新版草稿，原核發版仍是現行版。'}
@@ -641,9 +644,14 @@ export function ReportVersionPanel({
         {operationNotice}
         {busy && operation && (
           <Notice variant="info" autoReveal={false}>
-            {operation === 'issue'
-              ? '正在核發，正式 DOCX 與 PDF 都完成後才算核發成功。'
-              : '正在建立新版草稿…'}
+            {operation === 'issue' ? (
+              <>
+                <p>正在核發。正在產生文件，約需一分鐘。</p>
+                <p>正式 DOCX 與 PDF 都完成後才算核發成功。</p>
+              </>
+            ) : (
+              '正在建立新版草稿…'
+            )}
           </Notice>
         )}
         {!issueDialogOpen && !revising && feedback}

@@ -165,7 +165,7 @@ export function ReportDetailView({
           {formal && api.isReportViewer(detail) && (
             <Badge variant="success">正式</Badge>
           )}
-          <section className={formal ? 'card-list' : 'report-panel'}>
+          <section className="card-list">
             {!api.isReportViewer(detail) && <h3>{statusLabel(detail)}</h3>}
             {!api.isReportViewer(detail) && detail.template_name && (
               <p>使用樣板：{templateLabel(detail)}</p>

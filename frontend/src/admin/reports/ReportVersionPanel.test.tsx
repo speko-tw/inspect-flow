@@ -1152,7 +1152,7 @@ it.each([
     ).toBeVisible()
 })
 it.each(['issue', 'revise'] as const)(
-  '%s 超過15秒必須結束等待並重新確認',
+  '%s 依文件產生期限結束等待並重新確認',
   async (kind) => {
     vi.useFakeTimers()
     vi.mocked(
@@ -1176,7 +1176,7 @@ it.each(['issue', 'revise'] as const)(
       }),
     )
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(14999)
+      await vi.advanceTimersByTimeAsync((kind === 'issue' ? 75000 : 30000) - 1)
     })
     expect(api.getReport).not.toHaveBeenCalled()
     await act(async () => {
@@ -1192,3 +1192,26 @@ it.each(['issue', 'revise'] as const)(
     ).toBeVisible()
   },
 )
+
+it.each(['DRAFT', 'GENERATING', 'PENDING_ISSUE'])(
+  '紙本退回後的%s更正橫幅顯示新版字母而非沿用',
+  (status) => {
+    show({
+      ...detail,
+      status,
+      revision: 2,
+      letter: 'B',
+      numbering: { letter: 'B', send_no: 1, provisional: false },
+      revision_note: '紙本退回更正',
+    })
+    expect(screen.getByText(/這是版次 B，這會是第 1 次送出/)).toBeVisible()
+    expect(screen.queryByText(/還是版次 B/)).toBeNull()
+  },
+)
+it('核發等待提示告知文件約需一分鐘', () => {
+  vi.mocked(api.issueReport).mockImplementation(() => new Promise(() => {}))
+  show()
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
+  expect(screen.getByText(/正在產生文件，約需一分鐘/)).toBeVisible()
+})
