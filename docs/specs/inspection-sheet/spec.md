@@ -557,7 +557,7 @@
 - `PATCH zones/{id}` body 任一組 `name`、`floor`、`is_active`（沿用名稱規則）。`WHOLE` 不可改名或停用：409 `project_zone.protected`。
 - `DELETE zones/{id}`：被單引用 409 `project_zone.in_use`（`details: {"sheet_count": n}`）；`WHOLE` 409 `project_zone.protected`。
 - 批次：`GET` 回 `{"items": [{id, name, sheet_count}]}`；`POST`／`PATCH` body `{"name"}`，重名 409 `inspection_batch.name_conflict`；`DELETE` 被使用 409 `inspection_batch.in_use`。
-- `GET inspection-systems` 回 `{"items": [{"code": "HVAC", "name": "空調系統", "source": "LIBRARY"}]}`；`code` 可為 null；`source` 為 `LIBRARY`、`PROJECT`（本專案單或檢查表用過）、`BOTH`；依名稱排序；同名只出現一筆（範本庫的代碼優先，否則取本專案最近一次用的代碼）。單上的 `system` 為 `{name, code?}`：可以是清單外的新名稱（trim 後 1～64 字，與清單以 casefold 比對，已存在則沿用清單的寫法與代碼），自由輸入時得一併填 `code`（R05）。
+- `GET inspection-systems` 回 `{"items": [{"code": "HVAC", "name": "空調系統", "source": "LIBRARY"}]}`；`code` 可為 null；`source` 為 `LIBRARY`、`PROJECT`（本專案單或檢查表用過）、`BOTH`；依名稱排序；同名只出現一筆（範本庫的代碼優先，否則取本專案最近一次有填的代碼，空值不覆蓋較舊的非空代碼）。單上的 `system` 為 `{name, code?}`：可以是清單外的新名稱（trim 後 1～64 字，與清單以 casefold 比對，已存在則沿用清單的寫法與代碼），自由輸入時得一併填 `code`（R05）。
 
 ### 開單
 
@@ -625,7 +625,7 @@
 
 `POST …:dispatch-batch` body `{"task_ids": [uuid…], "assignee_id": uuid}`（1～50，全有全無）→ 200 `{"items": [Sheet…]}`。任一張不是同專案的 `DRAFT`：409 `inspection_task.invalid_transition`，`details: {"task_ids": […]}`；指派人不合格 422 欄位 `/assignee_id`。
 
-`POST …:undo-batch` body `{"creation_group_id": uuid}` → 204。條件見 R25；不符 409 `inspection_task.undo_blocked`，`details: {"blocked": [{"task_id", "reason": "STARTED"｜"HAS_RECORD"｜"COMPLETED"｜"CANCELLED"｜"MISSING"}]}`，所有單都不動。成功時標記該次請求 `undone_at`，每張單寫 `inspection_task.deleted`（`before` 帶 `via: "undo_batch"`）。
+`POST …:undo-batch` body `{"creation_group_id": uuid}` → 204。條件見 R25；不符 409 `inspection_task.undo_blocked`，`details: {"blocked": [{"task_id", "reason": "STARTED"｜"HAS_RECORD"｜"COMPLETED"｜"CANCELLED"｜"MISSING"}]}`，所有單都不動。已成功復原的同批重送同樣回 204，不重複刪除或寫入稽核。成功時標記該次請求 `undone_at`，每張單寫 `inspection_task.deleted`（`before` 帶 `via: "undo_batch"`）。
 
 ### 清單與統計
 

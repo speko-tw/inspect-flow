@@ -1803,3 +1803,17 @@ register_audit_event(
     nullable_fields=("assignee_id",),
     project_scoped=True,
 )
+
+# SHT-R06：標籤異動與業務交易一併留下名稱快照。
+for _batch_event, _batch_kind in (
+    ("inspection_batch.created", AuditEventKind.CREATED),
+    ("inspection_batch.updated", AuditEventKind.UPDATED),
+    ("inspection_batch.deleted", AuditEventKind.DELETED),
+):
+    register_audit_event(
+        _batch_event,
+        entity_type="inspection_batch",
+        kind=_batch_kind,
+        fields=("name",),
+        project_scoped=True,
+    )

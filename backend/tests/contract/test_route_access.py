@@ -247,6 +247,45 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
             "/api/v1/projects/{project_id}/reports/{report_id}/preview.pdf",
         ),
     }
+    sheet_open_routes = {
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/inspection-batches",
+        ): "inspection_task.read",
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-batches",
+        ): "inspection_task.manage",
+        (
+            "PATCH",
+            "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+        ): "inspection_task.manage",
+        (
+            "DELETE",
+            "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+        ): "inspection_task.manage",
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/inspection-systems",
+        ): "project_inspection_item.read",
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-tasks:check-duplicates",
+        ): "inspection_task.create",
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-tasks:dispatch-batch",
+        ): "inspection_task.dispatch",
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-tasks:undo-batch",
+        ): "inspection_task.delete",
+    }
+    for route, permission in sheet_open_routes.items():
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is AccessLevel.PROJECT_PERMISSION
+        assert declaration.permission_code == permission
     planning_routes = {
         ("POST", "/api/v1/projects/{project_id}/inspection-items"),
         (
@@ -296,31 +335,25 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         ("GET", issuance_prefix + "/history"): "report.read_history",
         ("GET", issuance_prefix + "/issued.{extension}"): "report.read",
     }
-    assert (
-        set(routes)
-        == member_routes
-        | set(company_routes)
-        | lifecycle_routes
-        | roster_routes
-        | report_routes
-        | set(issuance_routes)
-        | {
-            manager_assignment,
-            manager_candidates,
-            project_update,
-            create_project,
-            cross_project_list,
-            planning_project_get,
-            workflow_summary,
-            report_preview_sources,
-            batch_member_roles,
-            apply_template,
-            save_template,
-            list_inspection_items,
-            ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
-        }
-        | planning_routes
-    )
+    assert set(routes) == member_routes | set(
+        company_routes
+    ) | lifecycle_routes | roster_routes | report_routes | set(
+        issuance_routes
+    ) | {
+        manager_assignment,
+        manager_candidates,
+        project_update,
+        create_project,
+        cross_project_list,
+        planning_project_get,
+        workflow_summary,
+        report_preview_sources,
+        batch_member_roles,
+        apply_template,
+        save_template,
+        list_inspection_items,
+        ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
+    } | planning_routes | set(sheet_open_routes)
     for route, code in company_routes.items():
         declaration = routes[route]
         assert declaration is not None

@@ -337,3 +337,60 @@ def test_fifty_sheets_open_and_fifty_one_is_atomic_rejection(
     assert (
         session.scalar(select(func.count()).select_from(InspectionTask)) == 50
     )
+
+
+def test_fifty_row_open_system_scan_cost(
+    session, operator, setup_open, monkeypatch
+):
+    """五十列開單量測共用候選查詢次數與整體耗時。"""
+    from time import perf_counter
+
+    from app.services import inspection_planning_open as service
+
+    project, source, _ = setup_open
+    original = service.system_options
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(service, "system_options", counted)
+    request = _request(source)
+    request["rows"] *= 50
+    started = perf_counter()
+    result, _ = create_sheets(
+        session,
+        project_id=project,
+        request=request,
+        idempotency_key=uuid.uuid4(),
+    )
+    elapsed = perf_counter() - started
+    assert len(calls) == 1
+    assert result["count"] == 50
+    print(f"FIFTY_ROWS seconds={elapsed:.6f} system_scans={len(calls)}")
+
+
+def test_same_request_rows_share_first_system_spelling_and_code(
+    session, operator, setup_open
+):
+    """快取不能改變同請求後列沿用前列快照的行為。"""
+    project, source, _ = setup_open
+    request = _request(source)
+    request["rows"][0]["system"] = {"name": "DEMO System", "code": "DEMO"}
+    request["rows"].append(
+        {
+            **request["rows"][0],
+            "system": {"name": "demo system"},
+        }
+    )
+    result, _ = create_sheets(
+        session,
+        project_id=project,
+        request=request,
+        idempotency_key=uuid.uuid4(),
+    )
+    assert [item["sheet"]["system"] for item in result["items"]] == [
+        {"name": "DEMO System", "code": "DEMO"},
+        {"name": "DEMO System", "code": "DEMO"},
+    ]
