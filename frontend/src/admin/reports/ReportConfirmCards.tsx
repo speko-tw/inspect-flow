@@ -154,9 +154,7 @@ export function CompanyRolesCard({
   return (
     <fieldset className="report-panel" disabled={disabled}>
       <legend>抬頭資料：承包廠商與監造單位</legend>
-      <p>
-        預填專案相關公司；只改這份報告，不改公司資料。空欄不印。
-      </p>
+      <p>預填專案相關公司；只改這份報告，不改公司資料。空欄不印。</p>
       {failed && (
         <p className="report-help">候選公司讀不到，暫時只能逐欄覆寫。</p>
       )}
