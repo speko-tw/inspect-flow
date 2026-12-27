@@ -1450,8 +1450,16 @@ it('結果逾時後重讀確認成功，下一次編輯改用新版本', async (
     new SheetsApiError(409, 'inspection_result.revision_conflict'),
   )
   fireEvent.click(screen.getByRole('button', { name: '下一項' }))
-  // FIELDFIX8：409 已自動重讀，內容相同時不必重複要求重讀。
+  // 重讀只核對是否成功；仍須明確選用伺服器的內容。
   await screen.findByText(/已讀取目前內容/)
+  fireEvent.click(screen.getByRole('button', { name: '用對方的' }))
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('group', {
+        name: '兩份填寫內容',
+      }),
+    ).toBeNull(),
+  )
   fireEvent.click(screen.getByRole('button', { name: '下一項' }))
   await screen.findByRole('heading', { name: '第二項' })
   expect(put).toHaveBeenCalledTimes(2)
@@ -1749,4 +1757,140 @@ it('草稿 409 重讀後重建，仍比較新草稿並保留原始寫入版本',
   )
   expect(remove).not.toHaveBeenCalled()
   expect(snapshot.points[0]!.draft?.version).toBe(8)
+})
+
+/** 以背景重讀形成兩份不同內容，保留尚未選擇的對照。 */
+async function openUnchosenComparison() {
+  const router = mount()
+  const input = await screen.findByRole('textbox', { name: /長度/ })
+  fireEvent.change(input, { target: { value: '12' } })
+  fireEvent.click(screen.getByRole('radio', { name: '符合' }))
+  snapshot.points[0]!.result = { ...resultFor('15'), revision: 4 }
+  fireEvent.click(screen.getByRole('button', { name: '模擬照片傳完' }))
+  await waitFor(() => expect(fieldApi.get).toHaveBeenCalledTimes(2))
+  fireEvent.click(screen.getByRole('button', { name: '下一項' }))
+  const comparison = await screen.findByRole('group', {
+    name: '兩份填寫內容',
+  })
+  return { router, input, comparison }
+}
+
+it.each(['next', 'save', 'finish'] as const)(
+  '未選對照時 %s 不送出或離開，重複操作仍捲回並提示',
+  async (action) => {
+    const put = vi.spyOn(resultsApi, 'put')
+    const draftPut = vi.spyOn(draftsApi, 'put')
+    const remove = vi.spyOn(draftsApi, 'remove')
+    const complete = vi.spyOn(sheetsApi, 'complete')
+    const { router, input, comparison } = await openUnchosenComparison()
+    // 即使改成與對方相同，也不能把一般儲存當成已明確選擇。
+    fireEvent.change(input, { target: { value: '15' } })
+    const panel = comparison.closest('[tabindex="-1"]') as HTMLElement
+    const scroll = vi.fn()
+    Object.defineProperty(panel, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    })
+    const label =
+      action === 'next'
+        ? '下一項'
+        : action === 'save'
+          ? '暫存離開'
+          : /完成查驗/
+    for (let repeat = 0; repeat < 2; repeat++) {
+      fireEvent.click(screen.getByRole('button', { name: label }))
+      await screen.findByText('請先選一份', { exact: true })
+      await waitForFocus(panel)
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(repeat + 1))
+    }
+    expect(router.state.location.pathname).toBe('/sheets/sheet-1/fill/point-1')
+    expect(input).toHaveValue('15')
+    expect(comparison).toBeVisible()
+    expect(put).not.toHaveBeenCalled()
+    expect(draftPut).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+    expect(complete).not.toHaveBeenCalled()
+  },
+)
+
+it('未選對照即使沒有本機編輯，站內離開與重新整理仍有保護', async () => {
+  snapshot.points[0]!.result = { ...resultFor('15'), revision: 4 }
+  snapshot.points[0]!.draft = { ...draft('PASS'), version: 7 }
+  const router = mount()
+  fireEvent.click(await screen.findByRole('button', { name: '下一項' }))
+  await screen.findByRole('group', { name: '兩份填寫內容' })
+  const refresh = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(refresh)
+  expect(refresh.defaultPrevented).toBe(true)
+  await act(() => router.navigate('/elsewhere'))
+  expect(await screen.findByText('有尚未儲存的變更')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
+  expect(router.state.location.pathname).toBe('/sheets/sheet-1/fill/point-1')
+  expect(screen.getByRole('group', { name: '兩份填寫內容' })).toBeVisible()
+})
+
+it('清空草稿遇 409 current:null 視為已刪除，重讀同事結果後可下一項', async () => {
+  snapshot.points[0]!.draft = {
+    ...draft(null),
+    version: 7,
+    comment: '',
+    measurements: [],
+  }
+  const put = vi.spyOn(resultsApi, 'put')
+  const draftPut = vi.spyOn(draftsApi, 'put')
+  const remove = vi.spyOn(draftsApi, 'remove').mockImplementation(async () => {
+    snapshot.points[0]!.draft = null
+    snapshot.points[0]!.result = { ...resultFor('15'), revision: 4 }
+    throw Object.assign(
+      new SheetsApiError(409, 'result_draft.version_conflict'),
+      {
+        current: null,
+      },
+    )
+  })
+  mount()
+  const input = await screen.findByRole('textbox', { name: /長度/ })
+  fireEvent.change(input, { target: { value: '1' } })
+  fireEvent.change(input, { target: { value: '' } })
+  fireEvent.click(screen.getByRole('button', { name: '下一項' }))
+  await screen.findByRole('heading', { name: '第二項' })
+  expect(remove).toHaveBeenCalledExactlyOnceWith('sheet-1', 'point-1', {
+    expected_version: 7,
+  })
+  expect(put).not.toHaveBeenCalled()
+  expect(draftPut).not.toHaveBeenCalled()
+  expect(screen.queryByRole('group', { name: '兩份填寫內容' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '上一項' }))
+  expect(await screen.findByRole('textbox', { name: /長度/ })).toHaveValue(
+    '15',
+  )
+})
+
+it('選用對方時刪草稿遇 409 current:null，不再開空白對照', async () => {
+  snapshot.points[0]!.result = { ...resultFor('15'), revision: 4 }
+  snapshot.points[0]!.draft = { ...draft('PASS'), version: 7 }
+  const put = vi.spyOn(resultsApi, 'put')
+  const remove = vi.spyOn(draftsApi, 'remove').mockImplementation(async () => {
+    snapshot.points[0]!.draft = null
+    snapshot.points[0]!.result = { ...resultFor('16'), revision: 5 }
+    throw Object.assign(
+      new SheetsApiError(409, 'result_draft.version_conflict'),
+      {
+        current: null,
+      },
+    )
+  })
+  mount()
+  const input = await screen.findByRole('textbox', { name: /長度/ })
+  fireEvent.change(input, { target: { value: '20' } })
+  fireEvent.click(screen.getByRole('button', { name: '下一項' }))
+  await screen.findByRole('group', { name: '兩份填寫內容' })
+  fireEvent.click(screen.getByRole('button', { name: '用對方的' }))
+  await waitFor(() => expect(input).toHaveValue('16'))
+  expect(remove).toHaveBeenCalledExactlyOnceWith('sheet-1', 'point-1', {
+    expected_version: 7,
+  })
+  expect(put).not.toHaveBeenCalled()
+  expect(screen.queryByRole('group', { name: '兩份填寫內容' })).toBeNull()
+  expect(screen.queryByText('內容又變了，請再看一次並重新選擇。')).toBeNull()
 })

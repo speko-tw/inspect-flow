@@ -55,6 +55,7 @@ export function useSheetFlow(id: string, ownerId: string) {
   const [draftConflictSource, setDraftConflictSource] = useState<
     'result' | 'draft'
   >('result')
+  const [comparisonAttempt, setComparisonAttempt] = useState(0)
   const [comparison, setComparison] = useState<FieldSheetDetail | null>(null)
   const [check, setCheck] = useState<CompletionCheck | null>(null)
 
@@ -295,11 +296,39 @@ export function useSheetFlow(id: string, ownerId: string) {
     }
   }
 
+  /** 未選擇的對照不能被一般儲存入口默認採用。 */
+  function blockPendingComparison(pointId?: string): boolean {
+    if (!draftConflictPointId || (pointId && pointId !== draftConflictPointId))
+      return false
+    setError('')
+    setNotice('')
+    setComparisonAttempt((value) => value + 1)
+    return true
+  }
+
+  /** 409 明確帶 current:null 代表草稿已不存在，刪除目的已達成。 */
+  async function removeDraft(pointId: string, version: number | null) {
+    try {
+      await draftsApi.remove(id, pointId, { expected_version: version })
+    } catch (cause) {
+      if (
+        cause instanceof HttpError &&
+        cause.status === 409 &&
+        'current' in cause &&
+        cause.current === null
+      )
+        return true
+      throw cause
+    }
+    return false
+  }
+
   /** 完整答案寫結果，半填寫草稿；照片不足不強迫使用者留在這項。 */
   async function persist(
     pointId: string,
     draftOnly = false,
   ): Promise<boolean> {
+    if (blockPendingComparison(pointId)) return false
     const current = sheetRef.current
     const point = current?.points.find((p) => p.point_id === pointId)
     if (!point || !current || conflict) return false
@@ -362,11 +391,10 @@ export function useSheetFlow(id: string, ownerId: string) {
       (!touched ||
         JSON.stringify(body) === JSON.stringify(answerBody(edit!.baseline)))
     ) {
+      let removedElsewhere = false
       if (!touched && point.draft) {
         await verifyOwner()
-        await draftsApi.remove(id, pointId, {
-          expected_version: point.draft?.version ?? null,
-        })
+        removedElsewhere = await removeDraft(pointId, point.draft.version)
         const snapshot = sheetRef.current
         if (snapshot) {
           const next = {
@@ -387,6 +415,14 @@ export function useSheetFlow(id: string, ownerId: string) {
           ?.draft
       )
         clearDraftBase(pointId)
+      if (removedElsewhere) {
+        try {
+          await reload()
+        } catch {
+          setNotice('草稿已刪除，但目前內容讀不到。請重新載入。')
+          return false
+        }
+      }
       setNotice('')
       return true
     }
@@ -472,6 +508,7 @@ export function useSheetFlow(id: string, ownerId: string) {
 
   /** 暫存離開前逐項保存；途中產生的新輸入會留在原頁，不能誤稱已暫存。 */
   async function persistAll(draftOnly = false): Promise<boolean> {
+    if (blockPendingComparison()) return false
     const ids = new Set([
       ...Object.keys(editsRef.current),
       ...(!draftOnly
@@ -503,9 +540,7 @@ export function useSheetFlow(id: string, ownerId: string) {
       const keepServerDraft =
         choice === 'result' && draftConflictSource === 'draft'
       if (choice === 'result' && point.draft && !keepServerDraft) {
-        await draftsApi.remove(id, pointId, {
-          expected_version: point.draft?.version ?? null,
-        })
+        await removeDraft(pointId, point.draft.version)
       }
       if (choice === 'draft') {
         const saved = (
@@ -542,6 +577,7 @@ export function useSheetFlow(id: string, ownerId: string) {
         rememberDraftBase(pointId, point.result?.revision ?? null)
       else clearDraftBase(pointId)
       setDraftConflictPointId(null)
+      setComparisonAttempt(0)
       setDraftConflictSource('result')
       setConflict(false)
       setComparison(null)
@@ -632,6 +668,8 @@ export function useSheetFlow(id: string, ownerId: string) {
     draftConflictPointId,
     draftConflictSource,
     comparison,
+    comparisonAttempt,
+    blockPendingComparison,
     check,
     dirty: Object.values(edits).some(
       (e) => JSON.stringify(e.value) !== JSON.stringify(e.baseline),

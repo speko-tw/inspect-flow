@@ -13,6 +13,7 @@ export function SheetConflict({ flow }: { flow: SheetFlow }) {
     sheet,
     conflict,
     comparison,
+    comparisonAttempt,
     edits,
     saving,
     draftConflictPointId,
@@ -23,7 +24,7 @@ export function SheetConflict({ flow }: { flow: SheetFlow }) {
     if (!draftConflictPointId && !conflict) return
     revealElement(panel.current, 'start')
     panel.current?.focus({ preventScroll: true })
-  }, [draftConflictPointId, conflict, comparison])
+  }, [draftConflictPointId, conflict, comparison, comparisonAttempt])
   if (!sheet) return null
   const draftConflict = sheet.points.find(
     (point) => point.point_id === draftConflictPointId,
@@ -45,7 +46,9 @@ export function SheetConflict({ flow }: { flow: SheetFlow }) {
               {otherName ?? '其他人'}剛才改過『
               {draftConflict.title}』
             </h2>
-            <p>兩份不一樣，請選一份。</p>
+            <p>
+              {comparisonAttempt ? '請先選一份' : '兩份不一樣，請選一份。'}
+            </p>
             <div
               aria-label="兩份填寫內容"
               className="sheet-conflict-comparison"

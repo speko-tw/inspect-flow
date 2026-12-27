@@ -254,7 +254,11 @@ function SheetWork({
     [groupId, pointId, overviewGroupId],
   )
   const guard = useUnsavedNavigationGuard(
-    flow.dirty || saving || photoDirty !== null || completionDirty,
+    flow.dirty ||
+      Boolean(flow.draftConflictPointId) ||
+      saving ||
+      photoDirty !== null ||
+      completionDirty,
     photoDirty
       ? '照片仍在編輯，離開後尚未上傳的內容會消失。確定離開？'
       : undefined,
@@ -422,6 +426,7 @@ function SheetWork({
     })
   }
   function requestFinish() {
+    if (flow.blockPendingComparison()) return
     if (!check?.ready || remaining(sheet) > 0) {
       finishPath()
       return
@@ -452,6 +457,10 @@ function SheetWork({
   }
   function finish() {
     void flow.run(async () => {
+      if (flow.blockPendingComparison()) {
+        setConfirming(false)
+        return
+      }
       if (pending > 0) {
         flow.setError(`還有 ${pending} 張照片未上傳，請傳完後再完成。`)
         setConfirming(false)
