@@ -66,6 +66,7 @@ const SECTION_PARENT: Record<
   { tab: TabId; crumb: string }
 > = {
   zones: { tab: 'home', crumb: PAGE_TITLES.projectZones + '管理' },
+  batches: { tab: 'home', crumb: '批次管理' },
   planning: { tab: 'sheets', crumb: TERMS.open },
 }
 
@@ -77,7 +78,7 @@ export function tabOfSection(section: ProjectSection): TabId {
 }
 
 /** 依 ADM-R17 限定專案首頁與正式區段的路由識別字。 */
-export type ProjectSection = TabId | 'zones' | 'planning'
+export type ProjectSection = TabId | 'zones' | 'batches' | 'planning'
 
 const LifecycleChangeContext = createContext<
   (state: ProjectLifecycleState) => void

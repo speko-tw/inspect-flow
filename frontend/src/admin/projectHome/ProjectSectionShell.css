@@ -88,8 +88,9 @@
    麵包屑、頁籤仍維持原本的 44px 點擊區。 */
 @media (max-width: 40rem) {
   .project-home-layout .project-breadcrumbs ol {
-    margin-bottom: 0;
-    gap: 0 var(--space-2);
+    /* 麵包屑折行後，最後一格不能緊貼專案標題：行距 4、與標題間距 8。 */
+    margin-bottom: var(--space-2);
+    gap: var(--space-1) var(--space-2);
   }
   .project-home-layout .project-home-header {
     padding-bottom: var(--space-2);

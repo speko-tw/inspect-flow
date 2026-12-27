@@ -9,6 +9,7 @@ import {
   FORBIDDEN_MESSAGE,
   GENERIC_FAILURE_MESSAGE,
   HttpError,
+  HttpTimeoutError,
   httpErrorMessage,
   isForbidden,
   isNotFound,
@@ -204,6 +205,136 @@ describe('request', () => {
     )
     const error = await request('/things').catch((caught: unknown) => caught)
     expect(error).toMatchObject({ status: 502, code: undefined })
+  })
+})
+
+describe('request 的逾時（寫入結果不明）', () => {
+  /** 永不回應、但會在 abort 時拒絕的 fetch，和瀏覽器的行為一致。 */
+  function hangingFetch() {
+    return vi.fn(
+      (_url: unknown, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          )
+        }),
+    )
+  }
+
+  it('寫入沒有在期限內回應：丟 HttpTimeoutError，標示結果不明', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal('fetch', hangingFetch())
+      const pending = request(
+        '/x',
+        { method: 'POST', body: '{}' },
+        HttpError,
+        { timeoutMs: 30_000 },
+      ).catch((caught: unknown) => caught)
+      await vi.advanceTimersByTimeAsync(30_000)
+      const caught = await pending
+      expect(caught).toBeInstanceOf(HttpTimeoutError)
+      expect((caught as HttpTimeoutError).uncertain).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('讀取逾時不算結果不明', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal('fetch', hangingFetch())
+      const pending = request('/x', undefined, HttpError, {
+        timeoutMs: 1000,
+      }).catch((caught: unknown) => caught)
+      await vi.advanceTimersByTimeAsync(1000)
+      const caught = await pending
+      expect(caught).toBeInstanceOf(HttpTimeoutError)
+      expect((caught as HttpTimeoutError).uncertain).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  /** 標頭先到、本文只傳一半就停；abort 時本文串流報錯，和瀏覽器一致。 */
+  function stalledBodyFetch(status: number) {
+    return vi.fn<typeof fetch>(
+      async (_url, init) =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"ok"'))
+              init?.signal?.addEventListener('abort', () =>
+                controller.error(new DOMException('aborted', 'AbortError')),
+              )
+            },
+          }),
+          { status },
+        ),
+    )
+  }
+
+  it.each([
+    ['成功回應', 200],
+    ['錯誤回應', 500],
+  ])(
+    '標頭到了但%s本文停住：期限照樣生效，標示結果不明',
+    async (_name, status) => {
+      vi.useFakeTimers()
+      try {
+        vi.stubGlobal('fetch', stalledBodyFetch(status))
+        const pending = request(
+          '/x',
+          { method: 'POST', body: '{}' },
+          HttpError,
+          {
+            timeoutMs: 30_000,
+          },
+        ).catch((caught: unknown) => caught)
+        await vi.advanceTimersByTimeAsync(30_000)
+        const caught = await pending
+        expect(caught).toBeInstanceOf(HttpTimeoutError)
+        expect((caught as HttpTimeoutError).uncertain).toBe(true)
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+
+  it('本文在期限內讀完：不受影響，計時器已清掉', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => Response.json({ ok: true })),
+      )
+      await expect(
+        request('/x', { method: 'POST' }, HttpError, { timeoutMs: 30_000 }),
+      ).resolves.toEqual({ ok: true })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('期限內回應就不受影響；沒給期限維持原行為', async () => {
+    // 每次回新的 Response：本文只能讀一次。
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      Response.json({ ok: true }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(
+      request('/x', { method: 'POST' }, HttpError, { timeoutMs: 30_000 }),
+    ).resolves.toEqual({ ok: true })
+    await expect(request('/x')).resolves.toEqual({ ok: true })
+    expect(fetchMock.mock.calls[1]?.[1]?.signal).toBeUndefined()
+  })
+
+  it('一般網路錯誤照舊往外丟，不當成逾時', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
+    await expect(
+      request('/x', { method: 'POST' }, HttpError, { timeoutMs: 30_000 }),
+    ).rejects.toThrow('offline')
   })
 })
 

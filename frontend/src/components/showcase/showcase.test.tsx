@@ -111,6 +111,7 @@ describe('元件展示頁', () => {
       el.getAttribute('data-showcase'),
     )
     expect(ids).toEqual([
+      'info-row',
       'status-line',
       'notice',
       'badges',

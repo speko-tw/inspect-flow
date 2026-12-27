@@ -267,6 +267,22 @@ describe('static information components', () => {
     expect(container.querySelector('[tabindex]')).toBeNull()
   })
 
+  it('InfoRow 數字靠右變體：文字在左、數字在右，仍是 dt／dd', () => {
+    render(
+      <>
+        <InfoRow label="還沒做完的單" value="32 張" align="end" />
+        <InfoRow label="地點" value="臺北" />
+      </>,
+    )
+    const row = screen.getByText('32 張').closest('div')!
+    expect(row.className).toContain('infoRowEnd')
+    expect(screen.getByText('32 張').tagName).toBe('DD')
+    expect(screen.getByText('還沒做完的單').tagName).toBe('DT')
+    expect(screen.getByText('臺北').closest('div')!.className).not.toContain(
+      'infoRowEnd',
+    )
+  })
+
   it('renders a static Card without hover or tab-order hooks', () => {
     const { container } = render(<Card>摘要內容</Card>)
     const card = screen.getByText('摘要內容')

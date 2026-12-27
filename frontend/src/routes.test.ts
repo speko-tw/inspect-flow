@@ -317,6 +317,7 @@ describe('product route metadata', () => {
       [ROUTES.projectMemberEdit, '/projects/p1/members/u1/edit'],
       [ROUTES.projectItems, '/projects/p1/checklists'],
       [ROUTES.projectZones, '/projects/p1/zones'],
+      [ROUTES.projectBatches, '/projects/p1/batches'],
       [ROUTES.projectZoneNew, '/projects/p1/zones/new'],
       [ROUTES.projectInspectionTemplates, '/projects/p1/checklists/library'],
       [ROUTES.projectItemNew, '/projects/p1/checklists/new'],
@@ -471,6 +472,11 @@ describe('planned v0.8.0 routes', () => {
     }
   })
 
+  it('批次頁已啟用，不再留在規劃路由中', () => {
+    expect(PLANNED_ROUTES).not.toHaveProperty('projectBatches')
+    expect(routeForPath('/projects/p1/batches')).toBe(ROUTES.projectBatches)
+  })
+
   it('T23 的三個詳情分頁已掛載並沿用專案存取守衛', () => {
     for (const route of [
       ROUTES.projectSheetPhotos,
@@ -487,12 +493,11 @@ describe('planned v0.8.0 routes', () => {
     }
   })
 
-  it('cover every new path of the SHT route table', () => {
+  it('cover the remaining unmounted paths of the SHT route table', () => {
     expect(Object.values(PLANNED_ROUTES).map((route) => route.path)).toEqual([
       '/projects/:projectId/sheets/new',
       '/projects/:projectId/sheets/new/many',
       '/projects/:projectId/sheets/:sheetId/edit',
-      '/projects/:projectId/batches',
       '/projects/:projectId/reports/new',
       '/projects/:projectId/reports/:reportId',
       '/projects/:projectId/reports/:reportId/history',
