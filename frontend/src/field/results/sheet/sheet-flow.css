@@ -98,7 +98,7 @@
   grid-template-columns: subgrid;
   align-items: start;
   padding: 0.5rem;
-  background: var(--color-status-warning-bg);
+  background: var(--color-bg-surface);
   border-radius: var(--radius-sm);
 }
 .sheet-conflict-row > * {
@@ -497,7 +497,8 @@
 .sheet-photo-first .evidence-photo-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-4);
+  align-items: flex-start;
 }
 .sheet-photo-first .evidence-photos-title:not(:focus) {
   position: absolute;
@@ -508,10 +509,12 @@
   white-space: nowrap;
 }
 /* 縮圖展開後保留完整說明與修改入口；收起時讓拍照與縮圖同列。 */
+/* 每張照片是「縮圖＋貼在它正下方的修改鈕」一組，組與組距離固定，鉛筆不會被看成下一張的。 */
 .sheet-photo-first .evidence-photo:not([data-expanded='true']) {
   display: grid;
-  grid-template-columns: 64px 44px;
-  width: 116px;
+  grid-template-columns: 64px;
+  row-gap: var(--space-1);
+  width: 64px;
 }
 .sheet-photo-first
   .evidence-photo:not([data-expanded='true'])
@@ -545,6 +548,14 @@
 .sheet-photo-first
   .evidence-photo:not([data-expanded='true'])
   .evidence-actions[data-compact='true'] {
-  grid-column: 2;
-  grid-row: 1;
+  grid-column: 1;
+  grid-row: 2;
+}
+.sheet-photo-first
+  .evidence-photo:not([data-expanded='true'])
+  .evidence-actions[data-compact='true']
+  button {
+  width: 100%;
+  min-width: 44px;
+  min-height: 44px;
 }
