@@ -1,6 +1,5 @@
 """R3：表單預填與樣板實際使用的可編輯欄位。"""
 
-from datetime import datetime
 from functools import lru_cache
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -20,27 +19,21 @@ from app.services.report_templates import (
 def form_defaults(
     project: Project, items: list[dict], selected_ids: set[UUID]
 ) -> dict[str, str]:
-    """分項、位置與日期只組成唯讀摘要，名稱以區間避免撞名。"""
+    """分項、位置與日期只組成唯讀摘要；預設名稱見下方規則。"""
     selected = [item for item in items if UUID(item["id"]) in selected_ids]
-    zones = list(
-        dict.fromkeys(item.get("zone_name") or "未分區" for item in selected)
-    )
-    dates = sorted(
-        {
-            datetime.fromisoformat(item["completed_at"])
-            .astimezone(ZoneInfo("Asia/Taipei"))
-            .date()
-            .isoformat()
-            for item in selected
-            if item.get("completed_at")
-        }
-    )
-    scope = (zones[0] if zones else project.name) + (
-        f" 等 {len(zones)} 區" if len(zones) > 1 else ""
-    )
-    period = "～".join(dict.fromkeys([dates[0], dates[-1]])) if dates else ""
+    # RPT-R02：預設名稱是「首個分項名稱等 N 項查驗報告 日期」（只有一個分項
+    # 時省略「等 N 項」）；日期是建立當天（台北），挑選頁預告同一個寫法。
+    titles = [item["title"] for item in selected if item.get("title")]
+    today = utc_now().astimezone(ZoneInfo("Asia/Taipei")).strftime("%Y/%m/%d")
+    if not titles:
+        scope = project.name
+    elif len(titles) == 1:
+        scope = titles[0]
+    else:
+        scope = f"{titles[0]}等 {len(titles)} 項"
+    name = f"{scope}查驗報告 {today}"
     return {
-        "name": f"{scope} 自主檢查報告 {period}".strip()[:200],
+        "name": name[:200],
         "header.project.name": project.name,
         "header.project.business_number": project.project_code or "",
         "header.company.client": project.client_name or "",

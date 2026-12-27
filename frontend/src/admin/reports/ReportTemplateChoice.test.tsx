@@ -2,7 +2,6 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { ReportTemplateChoice } from './ReportTemplateChoice'
-import { createReportDraft } from './api'
 import { importTemplate } from './ReportTemplateApi'
 import { useReportTemplateChoice } from './useReportTemplateChoice'
 
@@ -69,23 +68,6 @@ it('專案候選顯示名稱說明與版本，選用傳實際版本識別', asyn
   expect(screen.getByText('自訂合成版面')).toBeVisible()
   expect(fetch.mock.calls[0][0]).toBe(
     '/api/v1/projects/project/report-templates',
-  )
-})
-
-it('建立草稿把選定版本送至原有專案 API，不走樣板管理 API', async () => {
-  const fetch = vi.fn<typeof globalThis.fetch>(async () =>
-    Response.json({ id: 'report' }),
-  )
-  vi.stubGlobal('fetch', fetch)
-  await createReportDraft('project', [], 'version')
-  expect(fetch).toHaveBeenCalledWith(
-    '/api/v1/projects/project/reports',
-    expect.objectContaining({
-      body: JSON.stringify({
-        selections: [],
-        template_version_id: 'version',
-      }),
-    }),
   )
 })
 

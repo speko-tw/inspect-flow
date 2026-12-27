@@ -34,6 +34,24 @@ def test_source_is_one_sheet_with_safe_photos(source_env):
     assert row["location"]["zone_id"] == str(world["zone"].id)
     assert "plan_id" not in row
     assert "storage_key" not in str(row)
+    # 一張單含兩個內部項目：逐項列出各自的檢查項目與照片，
+    # 前端才能取消個別檢查項目與照片。
+    assert {entry["id"] for entry in row["items"]} == {
+        str(world["task_item"].id),
+        str(world["recheck_item"].id),
+    }
+    listed_points = [
+        pid for entry in row["items"] for pid in entry["point_ids"]
+    ]
+    assert sorted(listed_points) == sorted(
+        point["id"] for point in row["points"]
+    )
+    listed_photos = [
+        pid for entry in row["items"] for pid in entry["photo_ids"]
+    ]
+    assert sorted(listed_photos) == sorted(
+        photo["id"] for photo in row["photos"]
+    )
     expanded = client.post(
         f"{base}/reports:expand", json={"task_ids": [row["task_id"]]}
     )

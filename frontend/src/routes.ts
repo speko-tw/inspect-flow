@@ -323,6 +323,11 @@ export const ROUTES = {
     title: PAGE_TITLES.projectReports,
     permission: 'project-access',
   },
+  projectReportNew: {
+    path: '/projects/:projectId/reports/new',
+    title: '新增報告',
+    permission: 'project-access',
+  },
   projectReport: {
     path: '/projects/:projectId/reports/:reportId',
     title: PAGE_TITLES.projectReports,
@@ -384,11 +389,6 @@ export const PLANNED_ROUTES = {
   projectSheetEdit: {
     path: '/projects/:projectId/sheets/:sheetId/edit',
     title: '修改查驗單',
-    permission: 'project-access',
-  },
-  projectReportNew: {
-    path: '/projects/:projectId/reports/new',
-    title: '新增報告',
     permission: 'project-access',
   },
 } as const satisfies Record<string, ProductRoute>
@@ -516,6 +516,7 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.projectProgressTask, end: true },
   { route: ROUTES.projectProgress, end: true },
   { route: ROUTES.projectReports, end: true },
+  { route: ROUTES.projectReportNew, end: true },
   { route: ROUTES.projectReport, end: true },
   { route: ROUTES.projectReportHistory, end: true },
   { route: ROUTES.projectItemChange, end: true },

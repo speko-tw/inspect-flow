@@ -41,18 +41,6 @@
     "radius": 0,
     "clearedBy": "該頁所屬的管理端畫面作者"
   },
-  "admin/reports/ReportPreviewPage.css": {
-    "color": 2,
-    "fontSize": 0,
-    "radius": 1,
-    "clearedBy": "報告頁（RPT 報告各頁）"
-  },
-  "admin/reports/ReportWorkspace.css": {
-    "color": 1,
-    "fontSize": 0,
-    "radius": 0,
-    "clearedBy": "報告頁（RPT 報告各頁）"
-  },
   "admin/templates/PointGrid.css": {
     "color": 37,
     "fontSize": 19,
@@ -100,5 +88,11 @@
     "fontSize": 4,
     "radius": 1,
     "clearedBy": "支援頁作者（#964）"
+  },
+  "admin/reports/ReportWorkspace.css": {
+    "color": 1,
+    "fontSize": 0,
+    "radius": 0,
+    "clearedBy": "報告頁（RPT 報告各頁）"
   }
 }

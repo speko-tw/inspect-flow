@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router'
+import {
+  Navigate,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router'
 
 import { ReportDefaultsSection } from './delivery/ReportDefaultsSection'
 import { getWorkflowSummary } from '../projectHome/api'
@@ -19,11 +24,12 @@ import * as api from './api'
 import { describeReportError } from './errors'
 import { describeGenerationError } from './generation'
 import type { GenerationFailure } from './generation'
+import { ReportCoverage } from './ReportCoverage'
 import { ReportDetailView } from './ReportDetailView'
 import ReportForm from './ReportForm'
 import { ReportList } from './ReportList'
-import { ReportSourcePicker } from './ReportPreviewPage'
-import { ReportSteps } from './ReportSteps'
+import ReportNewPage from './new/ReportNewPage'
+import { buildSelections, savedSelection } from './selectionModel'
 import './ReportWorkspace.css'
 
 const DISCARDABLE_STATUSES = ['DRAFT', 'PENDING_ISSUE', 'EXPIRED']
@@ -201,51 +207,57 @@ export default function ReportWorkspace({
     })
   }
 
-  /** 存挑選範圍；成功回傳「要導覽時才執行」的動作，讓離開確認不誤攔。 */
-  async function continueSelection(
-    selections: api.ReportSelectionEntry[],
-    templateVersionId?: string,
-  ): Promise<(() => void) | void> {
-    let proceed: (() => void) | undefined
+  /** 重挑收錄範圍：把整張單展開後存進這份報告，成功才回到表單。 */
+  async function saveSheetSelection(taskIds: string[]): Promise<void> {
+    if (!reportId) return
     await operation(async () => {
       setSelectionConflict(false)
-      if (selections.length > 10000) {
-        throw new Error('選取內容太多，請縮小範圍後再試。')
-      }
-      let id = reportId
-      if (id) {
-        const previous = ready ? detail : await api.getReport(projectId, id)
-        try {
-          await api.saveReportSelections(
-            projectId,
-            id,
-            selections,
-            previous.form_revision,
-          )
-        } catch (caught: unknown) {
-          // 依後端專用錯誤碼說明：別處改過、產生中、專案封存…
-          if (caught instanceof HttpError && caught.status >= 400) {
-            const view = describeReportError(caught, 'select')
-            if (caught.status === 409 || caught.status === 422) {
-              setSelectionConflict(view.reload)
-              setError(view.message)
-              return
-            }
+      const previous = ready
+        ? detail
+        : await api.getReport(projectId, reportId)
+      // 仍在選取裡的單，保留它原本的收錄選擇（取消的檢查項目、照片不會被
+      // 重新全選）；只有新加入的單才全選，被移除的單自然丟掉。用同一套
+      // 選擇模型重建逐層勾選，上層取消的內容就不會被送成「收錄」。
+      const sources = (await api.getReportCoverage(projectId)).filter(
+        (item) => item.eligible,
+      )
+      const chosen = new Set(taskIds)
+      const inReport = new Set(previous.coverage.map((entry) => entry.id))
+      const saved = savedSelection(previous, sources).choices
+      const items = sources.filter((item) => chosen.has(item.task_id))
+      const merged = buildSelections(items, {
+        items: new Set(
+          items
+            .filter(
+              (item) => !inReport.has(item.id) || saved.items.has(item.id),
+            )
+            .map((item) => item.id),
+        ),
+        excluded: saved.excluded,
+      })
+      try {
+        await api.saveReportSelections(
+          projectId,
+          reportId,
+          merged,
+          previous.form_revision,
+        )
+      } catch (caught: unknown) {
+        // 依後端專用錯誤碼說明：別處改過、產生中、專案封存…
+        if (caught instanceof HttpError && caught.status >= 400) {
+          const view = describeReportError(caught, 'select')
+          if (caught.status === 409 || caught.status === 422) {
+            setSelectionConflict(view.reload)
+            setError(view.message)
+            return
           }
-          throw caught
         }
-        const next = await api.getReport(projectId, id)
-        // 範圍存檔已經讓表單版次往前，表單必須拿最新的，否則存檔會 409。
-        setDetail(next)
-      } else {
-        id = (
-          await api.createReportDraft(projectId, selections, templateVersionId)
-        ).id
+        throw caught
       }
-      const target = id
-      proceed = () => go(target, 'form')
+      // 範圍存檔已經讓表單版次往前，表單必須拿最新的，否則存檔會 409。
+      setDetail(await api.getReport(projectId, reportId))
+      go(reportId, 'form')
     })
-    return proceed
   }
 
   async function generate() {
@@ -316,19 +328,21 @@ export default function ReportWorkspace({
       </Notice>
     )
 
-  if (mode === 'select' && !archived)
+  if (mode === 'select' && !reportId)
+    return <Navigate replace to={`/projects/${projectId}/reports/new`} />
+
+  if (mode === 'select' && reportId && !archived)
     return (
       <section className="report-workspace">
-        <ReportSteps step={1} />
-        <ReportSourcePicker
+        <ReportNewPage
           key={`${pickerKey}-${detail?.form_revision ?? 0}`}
           canGenerate={canGenerate}
-          chooseTemplate={!reportId}
-          busy={busy}
-          onContinue={continueSelection}
-          onReturn={() =>
-            go(reportId ?? undefined, reportId ? 'form' : undefined)
-          }
+          reselect={{
+            reportId,
+            busy,
+            onSave: (ids) => void saveSheetSelection(ids),
+            onCancel: () => go(reportId, 'form'),
+          }}
         />
         {busy && <Notice variant="info">正在保存挑選範圍…</Notice>}
         {error && (
@@ -349,6 +363,32 @@ export default function ReportWorkspace({
             )}
           </Notice>
         )}
+      </section>
+    )
+
+  if (
+    mode === 'coverage' &&
+    ready &&
+    canGenerate &&
+    DISCARDABLE_STATUSES.includes(detail.status)
+  )
+    return (
+      <section className="report-workspace">
+        <button type="button" onClick={() => go(detail.id)}>
+          ← 返回這份報告
+        </button>
+        <h2>調整收錄內容</h2>
+        <ReportCoverage
+          key={`${detail.id}-${detail.form_revision}`}
+          projectId={projectId}
+          detail={detail}
+          standalone
+          onReload={() => setReload((v) => v + 1)}
+          onSaved={(saved) => {
+            setDetail(saved)
+            go(saved.id)
+          }}
+        />
       </section>
     )
 
@@ -400,6 +440,7 @@ export default function ReportWorkspace({
           onGenerate={() => void generate()}
           onEditForm={() => go(detail.id, 'form')}
           onReselect={() => go(detail.id, 'select')}
+          onCoverage={() => go(detail.id, 'coverage')}
           onBack={() => go()}
           archived={archived}
           onArchived={() => {
@@ -485,7 +526,7 @@ export default function ReportWorkspace({
             {canGenerate && (
               <Button
                 variant="primary"
-                onClick={() => go(undefined, 'select')}
+                onClick={() => navigate(`/projects/${projectId}/reports/new`)}
               >
                 ＋ 新報告
               </Button>

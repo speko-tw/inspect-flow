@@ -1,3 +1,4 @@
+import { newIdempotencyKey } from '../../field/uploadQueue/idempotencyKey'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 
@@ -33,7 +34,7 @@ export function ReportTemplateUpload({
   const [saved, setSaved] = useState(false)
   const [working, setWorking] = useState(false)
   const [uploadRequestId, setUploadRequestId] = useState(() =>
-    crypto.randomUUID(),
+    newIdempotencyKey(),
   )
   const alive = useRef(true)
   const request = useRef<AbortController | null>(null)
@@ -181,7 +182,7 @@ export function ReportTemplateUpload({
             accept=".docx"
             required
             onChange={(event) => {
-              setUploadRequestId(crypto.randomUUID())
+              setUploadRequestId(newIdempotencyKey())
               setFile(event.target.files?.[0] ?? null)
               setChecked(null)
               setIssues([])

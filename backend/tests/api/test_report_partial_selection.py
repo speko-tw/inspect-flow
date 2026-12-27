@@ -273,7 +273,7 @@ def test_an_omitted_nonconforming_judgment_is_always_reported(env, excluded):
     assert issues[0]["blocking"] is False
     assert issues[0]["count"] == 1
     assert "1 個不符合沒有收錄" in issues[0]["message"]
-    assert "項次 2" in issues[0]["message"]
+    assert "檢查項目 2" in issues[0]["message"]
     # 只提醒：照常產生，成品不印警示（RPT-R03）。
     assert _generate(env).status_code == 200
     text = _preview_facts(env)["text"]
@@ -304,12 +304,12 @@ def test_a_deliberately_omitted_point_judged_fail_later_is_reported(env):
     _recheck(env, ["PASS", "FAIL"])
     detail = _status(env)
 
-    assert "項次 2" in _omitted(detail)[0]["message"]
+    assert "檢查項目 2" in _omitted(detail)[0]["message"]
     # 沒有收錄照片時不會被擋回挑選，直接重產也要保留提醒。
     assert _generate(env).status_code == 200
     detail = _status(env)
     assert detail["status"] == "PENDING_ISSUE"
-    assert "項次 2" in _omitted(detail)[0]["message"]
+    assert "檢查項目 2" in _omitted(detail)[0]["message"]
     assert "第 2 個項次" not in _preview_facts(env)["text"]
     changed = [
         issue
@@ -317,7 +317,7 @@ def test_a_deliberately_omitted_point_judged_fail_later_is_reported(env):
         if issue["kind"] == "judgment_changed"
     ]
     assert changed[0]["blocking"] is False
-    assert "項次 2" in changed[0]["message"]
+    assert "檢查項目 2" in changed[0]["message"]
     assert "符合" in changed[0]["message"]
     assert "不符合" in changed[0]["message"]
 

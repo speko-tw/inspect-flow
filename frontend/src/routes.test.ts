@@ -446,7 +446,6 @@ describe('planned v0.8.0 routes', () => {
   it('cover the remaining unmounted paths of the SHT route table', () => {
     expect(Object.values(PLANNED_ROUTES).map((route) => route.path)).toEqual([
       '/projects/:projectId/sheets/:sheetId/edit',
-      '/projects/:projectId/reports/new',
     ])
   })
 

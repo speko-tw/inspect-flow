@@ -741,7 +741,10 @@ def test_missing_photo_failure_names_item_and_point(env, monkeypatch):
     assert response.status_code == 422, response.text
     photos = response.json()["error"]["details"]["photos"]
     labels = sorted(photo["label"] for photo in photos)
-    assert labels == ["合成查核項目：總覽照片", "合成查核項目：項次 1 的照片"]
+    assert labels == [
+        "合成查核項目：檢查項目 1 的照片",
+        "合成查核項目：總覽照片",
+    ]
 
 
 def test_unlinked_new_photo_is_not_described_as_added(env):

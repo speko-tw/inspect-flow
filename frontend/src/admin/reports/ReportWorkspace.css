@@ -257,21 +257,20 @@
   }
 }
 
+/* 確認資料：左邊表單（較寬）、右邊「本報告收錄」；窄螢幕上下排，
+   收錄在表單之後、按鈕之前。 */
+.report-form-main {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
 @media (width > 60rem) {
   .report-form {
     width: 100%;
     max-width: none;
-    grid-template-columns: minmax(0, 1fr) 20rem;
+    grid-template-columns: minmax(0, 1fr) 26rem;
     align-items: start;
-  }
-
-  .report-form > fieldset {
-    grid-column: 1;
-  }
-
-  .report-form > section[aria-label='本報告涵蓋'] {
-    grid-column: 2;
-    grid-row: 1 / span 2;
   }
 
   .report-form-footer {

@@ -41,11 +41,11 @@ export interface SavedSelection {
   choices: SelectionChoices
   /** 上次確認後才出現、還沒決定要不要收錄的內容。 */
   newSources: ReadonlySet<string>
-  /** 項次 id → 判定改變。 */
+  /** 檢查項目 id → 判定改變。 */
   judgmentChanges: ReadonlyMap<string, JudgmentChange>
 }
 
-/** 一個項次實際收錄了什麼。 */
+/** 一個檢查項目實際收錄了什麼。 */
 export interface PointScope {
   point: ReportPreviewPoint
   included: boolean
@@ -58,13 +58,13 @@ export interface PointScope {
 /** 一張照片實際有沒有收錄。 */
 export interface PhotoScope {
   photo: ReportPreviewPhoto
-  /** 總覽照片或連到本項目項次；其他照片（例如改善複查）不進報告。 */
+  /** 總覽照片或連到本項目檢查項目；其他照片（例如改善複查）不進報告。 */
   reportable: boolean
   /** 上層都有收錄，這張照片才能由使用者決定要不要收。 */
   available: boolean
   included: boolean
   captionIncluded: boolean
-  /** 還有收錄的所屬項次；報告只標這些（RPT-AC03）。 */
+  /** 還有收錄的所屬檢查項目；報告只標這些（RPT-AC03）。 */
   pointIds: string[]
 }
 
@@ -73,9 +73,9 @@ export interface ItemScope {
   item: ReportPreviewItem
   /** 使用者勾了這個項目。 */
   chosen: boolean
-  /** 真的會放進報告；項次全部取消時勾了也不收。 */
+  /** 真的會放進報告；檢查項目全部取消時勾了也不收。 */
   included: boolean
-  /** 來源本來有項次，但使用者逐一取消到一個都不剩。 */
+  /** 來源本來有檢查項目，但使用者逐一取消到一個都不剩。 */
   emptied: boolean
   points: PointScope[]
   photos: PhotoScope[]
@@ -92,7 +92,7 @@ export function contentKey(type: ContentType, id: string): string {
   return `${type}:${id}`
 }
 
-/** 一個項次的判定與全部實測值；畫面上是同一個勾選。 */
+/** 一個檢查項目的判定與全部實測值；畫面上是同一個勾選。 */
 export function judgmentKeys(point: ReportPreviewPoint): string[] {
   return point.result_id
     ? [
@@ -102,7 +102,7 @@ export function judgmentKeys(point: ReportPreviewPoint): string[] {
     : []
 }
 
-/** 來源本來有項次，但全部被個別取消。 */
+/** 來源本來有檢查項目，但全部被個別取消。 */
 function withoutPoints(
   item: ReportPreviewItem,
   excluded: ReadonlySet<string>,
@@ -228,7 +228,7 @@ export function omittedPoints(scope: ItemScope): string[] {
     .filter((entry) => entry.omittedNonconforming)
     .map(
       (entry) =>
-        `項次 ${entry.point.sequence}` +
+        `檢查項目 ${entry.point.sequence}` +
         (entry.omittedNonconforming === 'judgment' ? ' 的判定' : ''),
     )
 }
@@ -271,8 +271,8 @@ export function chooseItem(
   }
   items.add(item.id)
   const next = { ...choices, items }
-  // 項次全部取消時，恢復原本的選擇仍然收不到任何內容，勾選框會像壞掉；
-  // 勾回項目表示要收這個項目，所以只恢復項次，其他個別取消照舊。
+  // 檢查項目全部取消時，恢復原本的選擇仍然收不到任何內容，勾選框會像壞掉；
+  // 勾回項目表示要收這個項目，所以只恢復檢查項目，其他個別取消照舊。
   return withoutPoints(item, next.excluded)
     ? chooseContent(
         next,
@@ -297,7 +297,7 @@ export function chooseContent(
 }
 
 /**
- * RPT-R04：這次操作會不會把另一種檢查層級帶進報告。勾選項目或勾回項次
+ * RPT-R04：這次操作會不會把另一種檢查層級帶進報告。勾選項目或勾回檢查項目
  * 都可能讓項目變成收錄，所以一律比對推導後的結果，不看按了哪個框。
  */
 export function mixesLevels(
@@ -376,8 +376,8 @@ export function buildSelections(
  * 由報告詳情還原使用者的選擇。識別已由後端對回目前來源（RPT-R12），
  * 重新查核後重開挑選與出新版才會得到相同結果。
  *
- * 項次逐一取消到不剩的項目，存檔後是沒收；重開時仍當成勾著，才看得到
- * 「沒有勾選任何項次」與沒有收錄的不符合，項次也才勾得回來。
+ * 檢查項目逐一取消到不剩的項目，存檔後是沒收；重開時仍當成勾著，才看得到
+ * 「沒有勾選任何檢查項目」與沒有收錄的不符合，檢查項目也才勾得回來。
  */
 export function savedSelection(
   report: Pick<ReportDetail, 'selections' | 'selection_review'> | null,
