@@ -288,7 +288,10 @@ def test_domain_limit_errors_keep_their_codes_below_the_transport_cap(
         f"/api/v1/projects/{project_id}/zones", json={"name": "x" * 129}
     )
     assert zone.status_code == 422
-    assert zone.json()["error"]["code"] == "project_zone.invalid_name"
+    assert zone.json()["error"]["code"] == "request.validation_failed"
+    assert zone.json()["error"]["fields"] == [
+        {"path": "/name", "code": "field.invalid"}
+    ]
 
 
 @pytest.mark.parametrize(

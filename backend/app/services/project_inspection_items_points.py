@@ -48,7 +48,9 @@ def _validate_project_structure(points: list[Any]) -> None:
                         {
                             "path": f"/inspection_points/{index}/"
                             f"measurement_fields/{field_index}/time_role",
-                            "code": "time_role_duplicate",
+                            "code": (
+                                "project_inspection_item.time_role_duplicate"
+                            ),
                         }
                     ],
                 )
@@ -91,12 +93,30 @@ def _validate_project_points(
             field
         )
     seen_point_ids: set[UUID] = set()
-    for point in points:
+    for point_index, point in enumerate(points):
         point_id = point.id
         if point.id is not None and point.id not in existing_point_ids:
-            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+            raise APIError(
+                ErrorCode.REQUEST_VALIDATION_FAILED,
+                422,
+                fields=[
+                    {
+                        "path": f"/inspection_points/{point_index}/id",
+                        "code": "field.invalid",
+                    }
+                ],
+            )
         if point_id is not None and point_id in seen_point_ids:
-            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+            raise APIError(
+                ErrorCode.REQUEST_VALIDATION_FAILED,
+                422,
+                fields=[
+                    {
+                        "path": f"/inspection_points/{point_index}/id",
+                        "code": "field.invalid",
+                    }
+                ],
+            )
         if point_id is not None:
             seen_point_ids.add(point_id)
         existing_fields_for_point = (
@@ -111,9 +131,33 @@ def _validate_project_points(
                 field.id is not None
                 and field.id not in existing_fields_for_point
             ):
-                raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+                raise APIError(
+                    ErrorCode.REQUEST_VALIDATION_FAILED,
+                    422,
+                    fields=[
+                        {
+                            "path": (
+                                f"/inspection_points/{point_index}/"
+                                f"measurement_fields/{index}/id"
+                            ),
+                            "code": "field.invalid",
+                        }
+                    ],
+                )
             if field_id is not None and field_id in seen_field_ids:
-                raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+                raise APIError(
+                    ErrorCode.REQUEST_VALIDATION_FAILED,
+                    422,
+                    fields=[
+                        {
+                            "path": (
+                                f"/inspection_points/{point_index}/"
+                                f"measurement_fields/{index}/id"
+                            ),
+                            "code": "field.invalid",
+                        }
+                    ],
+                )
             if field_id is not None:
                 seen_field_ids.add(field_id)
             if field.client_id in seen_field_client_ids:

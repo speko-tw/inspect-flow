@@ -45,7 +45,8 @@ function toOut(
   const latest = [...used].sort((a, b) =>
     b.created_at.localeCompare(a.created_at),
   )[0]
-  const { points, ...rest } = record
+  const { points, updated_at: _updatedAt, ...rest } = record
+  void _updatedAt
   return {
     ...rest,
     point_count: points.length,
@@ -265,23 +266,90 @@ function impact(
     ? pointsFromInput(scratch, content.inspection_points, record.points)
     : record.points
   const used = usedBy(ctx, record.id)
-  return {
-    next,
-    sequence: scratch.world.sequence,
-    completed: used.filter((sheet) => sheet.status === 'COMPLETED').length,
-    open: used
-      .filter((sheet) => OPEN.includes(sheet.status))
-      .map((sheet) => ({
-        sheet,
-        points: classify(snapshotContent(sheet), next).map((change) => ({
+  const open = used
+    .filter((sheet) => OPEN.includes(sheet.status))
+    .map((sheet) => ({
+      sheet,
+      points: classify(snapshotContent(sheet), next).map((change) => {
+        const hasDraft = ctx.world.drafts
+          .get(sheet.id)
+          ?.some((draft) => draft.point_id === change.point_id)
+        return {
           ...change,
           has_result:
             ctx.world.results
               .get(sheet.id)
               ?.some((result) => result.point_id === change.point_id) ?? false,
-        })),
-      })),
+          draft_count: hasDraft ? 1 : 0,
+        }
+      }),
+    }))
+  return {
+    next,
+    sequence: scratch.world.sequence,
+    completed: used.filter((sheet) => sheet.status === 'COMPLETED').length,
+    open,
+    draftCount: open.reduce(
+      (count, row) =>
+        count + row.points.reduce((sum, point) => sum + point.draft_count, 0),
+      0,
+    ),
   }
+}
+
+function previewToken(
+  ctx: Ctx,
+  record: ChecklistRecord,
+  result: ReturnType<typeof impact>,
+): string {
+  const source = JSON.stringify([
+    record.standard_revision,
+    record.updated_at,
+    record.is_active,
+    record.title,
+    record.instruction,
+    record.inspection_type,
+    record.default_system,
+    record.points,
+    result.open.map(({ sheet }) => [
+      sheet.id,
+      sheet.row_version,
+      (ctx.world.results.get(sheet.id) ?? []).map((row) => [
+        'active',
+        row.point_id,
+        row.revision,
+      ]),
+      (ctx.world.voided.get(sheet.id) ?? []).map((row) => [
+        'voided',
+        row.point_id,
+        row.revision,
+        row.voided_at,
+      ]),
+      (ctx.world.drafts.get(sheet.id) ?? []).map((row) => [
+        'active',
+        row.point_id,
+        row.version,
+      ]),
+      (ctx.world.voidedDrafts.get(sheet.id) ?? []).map((row) => [
+        'voided',
+        row.point_id,
+        row.version,
+      ]),
+    ]),
+  ])
+  const seeds = [
+    2166136261, 2246822519, 3266489917, 668265263, 374761393, 1274126177,
+    42595009, 1597334677,
+  ]
+  return seeds
+    .map((initial) => {
+      let hash = initial
+      for (let index = 0; index < source.length; index += 1) {
+        hash = Math.imul(hash ^ source.charCodeAt(index), 16777619)
+      }
+      return (hash >>> 0).toString(16).padStart(8, '0')
+    })
+    .join('')
 }
 
 export const checklists = {
@@ -360,6 +428,7 @@ export const checklists = {
         : null,
       is_active: true,
       standard_revision: 1,
+      updated_at: ctx.world.clock.now,
       point_count: body.inspection_points.length,
       source: null,
       inspection_points: null,
@@ -379,7 +448,9 @@ export const checklists = {
     )
     return {
       data: {
+        preview_token: previewToken(ctx, record, result),
         completed_sheet_count: result.completed,
+        draft_count: result.draftCount,
         open_sheets: result.open.map(({ sheet, points }) => ({
           id: sheet.id,
           name: sheet.name,
@@ -405,6 +476,23 @@ export const checklists = {
       fail(409, 'project_inspection_item.duplicate_name')
     }
     const result = impact(ctx, record, body)
+    if (!body.preview_token) invalid('/preview_token', 'field.required')
+    const currentToken = previewToken(ctx, record, result)
+    if (body.preview_token !== currentToken) {
+      fail(409, 'project_inspection_item.preview_stale', {
+        details: {
+          preview_token: currentToken,
+          completed_sheet_count: result.completed,
+          open_sheets: result.open.map(({ sheet, points }) => ({
+            id: sheet.id,
+            name: sheet.name,
+            status: sheet.status,
+            points,
+          })),
+          draft_count: result.draftCount,
+        },
+      })
+    }
     const touchesPoints =
       body.inspection_points !== undefined && body.inspection_points !== null
     if (
@@ -508,6 +596,7 @@ export const checklists = {
           }
         : null
     }
+    record.updated_at = ctx.world.clock.now
     if (touchesPoints) {
       record.points = result.next
       record.standard_revision += 1
@@ -519,6 +608,7 @@ export const checklists = {
     requireRole(ctx, 'engineer')
     const record = findChecklist(ctx, pathParam(args, 'item_id'))
     record.is_active = false
+    record.updated_at = ctx.world.clock.now
     return { data: toOut(ctx, record, false) }
   },
 
@@ -526,6 +616,7 @@ export const checklists = {
     requireRole(ctx, 'engineer')
     const record = findChecklist(ctx, pathParam(args, 'item_id'))
     record.is_active = true
+    record.updated_at = ctx.world.clock.now
     return { data: toOut(ctx, record, false) }
   },
 
@@ -598,6 +689,7 @@ export const checklists = {
         default_system: template.system ? { ...template.system } : null,
         is_active: true,
         standard_revision: 1,
+        updated_at: ctx.world.clock.now,
         point_count: template.point_count,
         source: {
           template_name: template.name,

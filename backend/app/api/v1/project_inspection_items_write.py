@@ -141,6 +141,7 @@ class ProjectItemPatchBody(StrictBody):
     )
     reinspect: StrictBool | None = None
     apply_to_open_sheets: StrictBool | None = None
+    preview_token: str | None = None
     inspection_type: Literal["INTAKE", "BUILD", "TEST"] | None = None
     default_system: ChecklistSystemBody | None = None
 

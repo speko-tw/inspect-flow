@@ -340,7 +340,10 @@ def serialize_photos(
         select(
             EvidencePointLink.evidence_id, EvidencePointLink.source_point_id
         )
-        .where(EvidencePointLink.evidence_id.in_(identifiers))
+        .where(
+            EvidencePointLink.evidence_id.in_(identifiers),
+            EvidencePointLink.voided_at.is_(None),
+        )
         .order_by(EvidencePointLink.source_point_id)
     ):
         links[photo_id].append(str(point_id))
@@ -372,6 +375,7 @@ def serialize_photos(
                 ),
             )
             .where(Evidence.id.in_(identifiers))
+            .where(EvidencePointLink.voided_at.is_(None))
             .order_by(Evidence.id, TaskSnapshotPoint.sequence)
         )
         for photo_id, sequence in rows:

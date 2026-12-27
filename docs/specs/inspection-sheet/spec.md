@@ -782,6 +782,7 @@
 `PATCH …/inspection-items/{item_id}` 在既有欄位外新增：
 
 | 欄位 | 說明 |
+| `preview_token` | **必填**；必須使用最近一次預覽回傳值。token 摘要檢查表目前內容與 `updated_at`，以及受影響未完成單的 id、`row_version`、結果 revision 與草稿 version；不以預覽請求中的提案內容取代資料庫基線。任何來源或單資料在預覽後改變都回 409 `project_inspection_item.preview_stale`，`details` 回傳新的影響摘要及 token，且不得寫入。無受影響單時仍必填；缺少回 422，`fields` 指向 `/preview_token`。PATCH 在同交易重算並比對。 |
 |---|---|
 | `apply_to_open_sheets` | 有受影響的未完成單時**必填**，否則 409 `project_inspection_item.apply_choice_required`（`details.open_sheet_count`）；`false`＝只改檢查表，所有單不動 |
 | `reinspect` | `apply_to_open_sheets=true` 且有 `STANDARD` 變動且該項已有結果時**必填**（沿用 `reinspection_choice_required`）；`true`＝該項舊結果、照片與草稿標為歷史、該項待重填；`false`＝結果保留，快照更新；`false` 只對標準值變動的項目有效；有 `STRUCTURAL` 變動的項目不受此值影響，一律重新查核（不回 422） |
@@ -795,7 +796,7 @@
 
 - `GET …/inspection-items`：查詢 `is_active`（`true`／`false`，不帶＝全部）、`inspection_type`（也回該類型與「尚未設類型」者）、`q`、`include=points`、`sort`（`DEFAULT`＝名稱；`RECENT`＝最近被單使用者在前，供開單自動帶入）。回 `{"items": [{id, title, instruction, last_used_at（新，最近一張使用它的單的建立時間，未用過為 null）, last_system（新，該檢查表最近一張單的 {code, name}，沒有為 null）, inspection_type（新）, default_system: {code, name} 或 null（新）, is_active, standard_revision, point_count, used_sheet_count（新）, open_sheet_count（新）, source: {template_name, category_name, system_name} 或 null}]}`；加 `include=points` 時每筆帶 `inspection_points`。回應另有頂層 `recent`：`{"inspection_type"}`（專案最近一張單的類型，沒有為 null），供開單預設類型。查閱人員也可讀；`last_used_at`、`last_system`、`used_sheet_count`、`open_sheet_count` 與 `recent` 對**工程師以下回 null**（避免透露草稿單存在，R58）；未設類型者標 `inspection_type: null`（畫面標「請補類型」）。
 - `POST …/inspection-items` body：`{"title", "instruction", "inspection_type"（新，可空）, "default_system"（新，`{name, code?}`，可空）, "inspection_points": [{"title", "instruction", "text_standard", "numeric_standard", "measurement_fields": [{"name", "field_type": "text"｜"number"｜"datetime", "unit", "required"（新，預設 true）, "time_role"（新，`START`／`END`／null）}], "evidence_requirements": [{"min_count"}]}]}`；`measurement_fields` 的 `datetime` 不收 `unit`，`time_role` 只用在 `datetime`，同一張檢查表至多各一個 `START`、`END`（R69）；其餘沿用 IP-R34 的長度與結構驗證。→ 201 回完整檢查表。
-- `PATCH` 同上結構，另有套用選擇（見[檢查表套用](#檢查表套用)）。
+- `PATCH` 同上結構，另有 `preview_token` 與套用選擇（見[檢查表套用](#檢查表套用)）。
   `inspection_points[].id` 與 `measurement_fields[].id` 為既有項目／實測欄的穩定識別：帶 id 保留身分，省略或 null 建立新項，不得以 sequence 或名稱猜測舊身分。id 必須屬於本檢查表及該項，不得重複，否則 422 欄位錯誤；排序變動不改 id。預覽與套用皆逐張依目前快照比較，不以最新檢查表取代各單的比較基準（沿用 TPL-R38 的身分規則）。
 - `:deactivate`、`:activate`：無 body，回檢查表；已啟用／已停用重送回 200 且不寫稽核。
 - `DELETE`：未被任何單（含草稿、作廢）使用才可刪，成功 204；被使用 409 `project_inspection_item.in_use`，`details: {"sheet_count": n, "draft_count": n, "with_record_count": n}`（畫面據此寫「改按停用」的說明）。

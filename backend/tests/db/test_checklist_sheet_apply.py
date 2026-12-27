@@ -117,6 +117,15 @@ def sheet(world, item, name="DEMO sheet"):
     return create_sheet(world, name=name, checklist_id=item["id"])
 
 
+def add_preview_token(world, item, body):
+    """以 DB baseline 的真 API 預覽 token，供成功及其他錯誤案例重用。"""
+    url = f"{path(world)}/{item['id']}"
+    response = world.office.post(url + ":preview-change", json=body)
+    assert response.status_code == 200, response.text
+    body["preview_token"] = response.json()["preview_token"]
+    return body
+
+
 def current(db, task_id):
     return db.scalars(
         select(TaskRequirementSnapshot)
@@ -244,6 +253,9 @@ def test_apply_classification_history_and_completed_isolation(
     preview = world.office.post(url + ":preview-change", json=body)
     assert preview.status_code == 200, preview.text
     data = preview.json()
+    assert isinstance(data["preview_token"], str)
+    stable_preview = world.office.post(url + ":preview-change", json=body)
+    assert stable_preview.json()["preview_token"] == data["preview_token"]
     assert data["completed_sheet_count"] == 3
     assert data["draft_count"] == 8
     assert len(data["open_sheets"]) == 3
@@ -259,6 +271,7 @@ def test_apply_classification_history_and_completed_isolation(
     }
     assert all(isinstance(point["point_id"], str) for point in changes)
     assert db_session.scalar(select(func.count(AuditLog.id))) == before_count
+    body["preview_token"] = data["preview_token"]
     missing = world.office.patch(url, json=body)
     assert missing.status_code == 409, missing.text
     assert missing.json()["error"]["code"].endswith("apply_choice_required")
@@ -316,15 +329,89 @@ def test_apply_false_then_resubmit_syncs_unchanged_source(world, db_session):
     old_snapshot = current(db_session, task_id).id
     body = {"title": "DEMO revised", "apply_to_open_sheets": False}
     url = f"{path(world)}/{item['id']}"
+    add_preview_token(world, item, body)
     result = world.office.patch(url, json=body)
     assert result.status_code == 200, result.text
     db_session.expire_all()
     assert current(db_session, task_id).id == old_snapshot
     body["apply_to_open_sheets"] = True
+    add_preview_token(world, item, body)
     result = world.office.patch(url, json=body)
     assert result.status_code == 200, result.text
     db_session.expire_all()
     assert current(db_session, task_id).title == "DEMO revised"
+
+
+def test_preview_token_required_and_stale_for_checklist_only_edit(world):
+    """無使用中的單也要 token；另一人先改表後拒絕舊 token。"""
+    item = create_checklist(world)
+    url = f"{path(world)}/{item['id']}"
+    body = {"title": "DEMO revised"}
+    missing = world.office.patch(url, json=body)
+    assert missing.status_code == 422
+    assert missing.json()["error"]["fields"] == [
+        {"path": "/preview_token", "code": "field.required"}
+    ]
+    first_preview = world.office.post(url + ":preview-change", json=body)
+    second_preview = world.office.post(url + ":preview-change", json=body)
+    assert first_preview.status_code == second_preview.status_code == 200
+    token = first_preview.json()["preview_token"]
+    assert token == second_preview.json()["preview_token"]
+    stale = {**body, "preview_token": token}
+    winner = world.office.patch(url, json=stale)
+    assert winner.status_code == 200, winner.text
+    loser = world.office.patch(url, json=stale)
+    assert loser.status_code == 409, loser.text
+    assert loser.json()["error"]["code"] == (
+        "project_inspection_item.preview_stale"
+    )
+    assert loser.json()["error"]["details"]["preview_token"] != token
+
+
+def test_preview_token_stale_after_new_result_is_atomic(world, db_session):
+    """預覽後新增現場結果／草稿會失效，檢查表與快照都不被改動。"""
+    item = create_checklist(world)
+    task_id = UUID(sheet(world, item)["id"])
+    point_id = UUID(item["inspection_points"][0]["id"])
+    old_snapshot = current(db_session, task_id).id
+    body = add_preview_token(
+        world,
+        item,
+        {"title": "DEMO revised", "apply_to_open_sheets": True},
+    )
+    add_records(db_session, world, task_id, [point_id])
+    before_audits = db_session.scalar(select(func.count(AuditLog.id)))
+    response = world.office.patch(f"{path(world)}/{item['id']}", json=body)
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == (
+        "project_inspection_item.preview_stale"
+    )
+    assert response.json()["error"]["details"]["open_sheets"]
+    db_session.expire_all()
+    assert (
+        db_session.get(ProjectInspectionItem, UUID(item["id"])).title
+        == (item["title"])
+    )
+    assert current(db_session, task_id).id == old_snapshot
+    assert db_session.scalar(select(func.count(AuditLog.id))) == before_audits
+    assert (
+        db_session.scalar(
+            select(InspectionResult.id).where(
+                InspectionResult.task_id == task_id,
+                InspectionResult.voided_at.is_(None),
+            )
+        )
+        is not None
+    )
+    assert (
+        db_session.scalar(
+            select(ResultDraft.id).where(
+                ResultDraft.task_id == task_id,
+                ResultDraft.voided_at.is_(None),
+            )
+        )
+        is not None
+    )
 
 
 def test_reorder_keeps_identity_results_and_photo(world, db_session):
@@ -340,6 +427,7 @@ def test_reorder_keeps_identity_results_and_photo(world, db_session):
     url = f"{path(world)}/{item['id']}"
     preview = world.office.post(url + ":preview-change", json=body)
     assert preview.status_code == 200, preview.text
+    body["preview_token"] = preview.json()["preview_token"]
     assert {
         p["change"] for p in preview.json()["open_sheets"][0]["points"]
     } == {"TEXT_ONLY"}
@@ -365,6 +453,7 @@ def test_reorder_keeps_identity_results_and_photo(world, db_session):
 def test_invalid_identity_atomic(world, db_session, invalid):
     item = create_checklist(world)
     body = patch_body(item)
+    add_preview_token(world, item, body)
     points = body["inspection_points"]
     if invalid == "point_foreign":
         points[0]["id"] = str(uuid4())
@@ -377,6 +466,17 @@ def test_invalid_identity_atomic(world, db_session, invalid):
         fields[1]["id"] = fields[0]["id"]
     result = world.office.patch(f"{path(world)}/{item['id']}", json=body)
     assert result.status_code == 422, result.text
+    if invalid == "point_foreign":
+        field_path = "/inspection_points/0/id"
+    elif invalid == "point_duplicate":
+        field_path = "/inspection_points/1/id"
+    elif invalid == "field_foreign":
+        field_path = "/inspection_points/0/measurement_fields/0/id"
+    else:
+        field_path = "/inspection_points/0/measurement_fields/1/id"
+    assert result.json()["error"]["fields"] == [
+        {"path": field_path, "code": "field.invalid"}
+    ]
     db_session.expire_all()
     assert (
         db_session.get(
@@ -462,7 +562,12 @@ def test_datetime_and_point_validation(world, invalid):
     response = world.office.post(path(world), json=body)
     assert response.status_code == 422, response.text
     if invalid == "duplicate":
-        assert "time_role_duplicate" in response.text
+        assert response.json()["error"]["fields"] == [
+            {
+                "path": "/inspection_points/1/measurement_fields/1/time_role",
+                "code": "project_inspection_item.time_role_duplicate",
+            }
+        ]
 
 
 def test_delete_counts_and_activation_idempotence(world, db_session):
@@ -492,6 +597,12 @@ def test_parallel_edits_are_serialized(world, engine, make_client):
     clients = [make_client(), make_client()]
     for client in clients:
         client.cookies.update(world.office.cookies)
+    preview = world.office.post(
+        f"{path(world)}/{item['id']}:preview-change",
+        json={"title": "DEMO concurrent 0"},
+    )
+    assert preview.status_code == 200, preview.text
+    token = preview.json()["preview_token"]
 
     def update(index):
         barrier.wait(timeout=10)
@@ -500,19 +611,20 @@ def test_parallel_edits_are_serialized(world, engine, make_client):
             json={
                 "title": f"DEMO concurrent {index}",
                 "apply_to_open_sheets": True,
+                "preview_token": token,
             },
         )
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         responses = list(pool.map(update, [0, 1]))
-    assert [r.status_code for r in responses] == [200, 200], [
+    assert sorted(r.status_code for r in responses) == [200, 409], [
         r.text for r in responses
     ]
     with Session(engine) as db:
         source = db.get(ProjectInspectionItem, UUID(item["id"]))
         assert source is not None
-        assert source.standard_revision == 3
-        assert current(db, task_id).revision == 3
+        assert source.standard_revision == 2
+        assert current(db, task_id).revision == 2
         assert current(db, task_id).title == source.title
 
 
@@ -553,6 +665,7 @@ def test_structural_changes_force_refill_with_false(
     else:
         point["evidence_requirements"][0]["min_count"] += 1
     body.update(apply_to_open_sheets=True, reinspect=False)
+    add_preview_token(world, item, body)
     result = world.office.patch(f"{path(world)}/{item['id']}", json=body)
     assert result.status_code == 200, result.text
     db_session.expire_all()
@@ -704,9 +817,12 @@ def test_lock_timeout_retries_then_busy_without_write(
         raise OperationalError("SELECT FOR UPDATE", {}, LockTimeoutError())
 
     monkeypatch.setattr(editing, "lock_rows", locked)
-    response = world.office.patch(
-        f"{path(world)}/{item['id']}", json={"title": "DEMO blocked"}
+    body = add_preview_token(
+        world,
+        item,
+        {"title": "DEMO blocked"},
     )
+    response = world.office.patch(f"{path(world)}/{item['id']}", json=body)
     assert response.status_code == 503, response.text
     assert response.json()["error"]["code"] == "server.busy"
     assert len(calls) == 3
@@ -916,6 +1032,7 @@ def test_draft_only_standard_change_requires_choice_and_retains_content(
     change = preview.json()["open_sheets"][0]["points"][0]
     assert change["has_result"] is False
     assert change["draft_count"] == 1
+    body["preview_token"] = preview.json()["preview_token"]
     body["apply_to_open_sheets"] = True
     refused = world.office.patch(url, json=body)
     assert refused.status_code == 409, refused.text
@@ -952,6 +1069,10 @@ def test_apply_waits_for_real_database_lock(world, engine, db_session):
     body = ProjectItemPatchBody(
         instruction="DEMO after lock", apply_to_open_sheets=True
     )
+    body.preview_token = world.office.post(
+        f"{path(world)}/{item['id']}:preview-change",
+        json={"instruction": "DEMO after lock"},
+    ).json()["preview_token"]
 
     def apply():
         with Session(engine) as db:
@@ -1043,6 +1164,8 @@ def test_standard_change_action_uses_locked_task_status(
     item = create_checklist(world)
     task_id = UUID(sheet(world, item)["id"])
     snapshot_id = current(db_session, task_id).id
+    body = {"instruction": "DEMO changed", "apply_to_open_sheets": True}
+    add_preview_token(world, item, body)
     original = applying.lock_rows
     seen = []
 
@@ -1058,20 +1181,19 @@ def test_standard_change_action_uses_locked_task_status(
         return original(db, model, ids, **kwargs)
 
     monkeypatch.setattr(applying, "lock_rows", complete_before_lock)
-    response = world.office.patch(
-        path(world) + f"/{item['id']}",
-        json={
-            "instruction": "DEMO changed",
-            "apply_to_open_sheets": True,
-        },
-    )
-    assert response.status_code == 200, response.text
+    response = world.office.patch(path(world) + f"/{item['id']}", json=body)
+    assert response.status_code == 409, response.text
     assert seen
-    assert response.json()["used_sheet_count"] == 1
-    assert response.json()["open_sheet_count"] == 0
+    assert response.json()["error"]["code"] == (
+        "project_inspection_item.preview_stale"
+    )
     db_session.expire_all()
-    assert db_session.get(InspectionTask, task_id).status == "COMPLETED"
+    assert db_session.get(InspectionTask, task_id).status == "DRAFT"
     assert current(db_session, task_id).id == snapshot_id
+    assert (
+        db_session.get(ProjectInspectionItem, UUID(item["id"])).instruction
+        == item["instruction"]
+    )
     assert (
         db_session.scalar(
             select(func.count(AuditLog.id)).where(
@@ -1091,6 +1213,8 @@ def test_standard_change_omits_draft_deleted_before_lock(
     item = create_checklist(world)
     surviving_id = UUID(sheet(world, item)["id"])
     deleted_id = UUID(sheet(world, item, "DEMO deleted draft")["id"])
+    body = {"instruction": "DEMO changed", "apply_to_open_sheets": True}
+    add_preview_token(world, item, body)
     original = applying.lock_rows
     seen = []
 
@@ -1104,24 +1228,26 @@ def test_standard_change_omits_draft_deleted_before_lock(
         return original(db, model, ids, **kwargs)
 
     monkeypatch.setattr(applying, "lock_rows", delete_before_lock)
-    response = world.office.patch(
-        path(world) + f"/{item['id']}",
-        json={
-            "instruction": "DEMO changed",
-            "apply_to_open_sheets": True,
-        },
+    response = world.office.patch(path(world) + f"/{item['id']}", json=body)
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == (
+        "project_inspection_item.preview_stale"
     )
-    assert response.status_code == 200, response.text
     assert seen == [deleted_id]
-    assert response.json()["used_sheet_count"] == 1
-    assert response.json()["open_sheet_count"] == 1
+    assert len(response.json()["error"]["details"]["open_sheets"]) == 1
+    assert response.json()["error"]["details"]["open_sheets"][0]["id"] == (
+        str(surviving_id)
+    )
     db_session.expire_all()
-    assert db_session.get(InspectionTask, deleted_id) is None
-    assert current(db_session, surviving_id).instruction == "DEMO changed"
-    assert list(
-        db_session.scalars(
-            select(AuditLog.task_id).where(
-                AuditLog.event_type == "inspection_task.checklist_applied"
+    assert db_session.get(InspectionTask, deleted_id) is not None
+    assert current(db_session, surviving_id).instruction == item["instruction"]
+    assert (
+        list(
+            db_session.scalars(
+                select(AuditLog.task_id).where(
+                    AuditLog.event_type == "inspection_task.checklist_applied"
+                )
             )
         )
-    ) == [surviving_id]
+        == []
+    )

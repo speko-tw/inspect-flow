@@ -1,14 +1,23 @@
 """SHT-R48：檢查表編輯、逐單預覽與明確選擇後的原子套用。"""
 
+import hashlib
+import json
 from typing import Any
 from uuid import UUID
 
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
 from app.db.clock import utc_now
-from app.models import ProjectInspectionItem, ProjectInspectionItemChange
+from app.models import (
+    InspectionResult,
+    InspectionTask,
+    ProjectInspectionItem,
+    ProjectInspectionItemChange,
+    ResultDraft,
+)
 from app.services.audit import record_audit_event
 from app.services.inspection_details import project_inspection_item_detail
 from app.services.lock_rows import lock_rows
@@ -79,7 +88,72 @@ def preview_checklist_apply(
     _require_permission(db, project_id, "project_inspection_item.edit")
     item = _source(db, project_id, project_inspection_item_id, lock=False)
     preview, _ = sheet_changes(db, item, _proposed(db, item, body), lock=False)
+    preview["preview_token"] = _preview_token(db, item, preview)
     return preview
+
+
+def _preview_token(
+    db: Session,
+    item: ProjectInspectionItem,
+    preview: dict[str, Any],
+) -> str:
+    """以來源與受影響單的持久版本產生穩定摘要，不含提案本身。"""
+    details = project_inspection_item_detail(db, item)
+    sheet_versions = []
+    for sheet in preview["open_sheets"]:
+        task_id = sheet["id"]
+        task = db.get(InspectionTask, task_id)
+        assert task is not None
+        results = db.execute(
+            select(
+                InspectionResult.id,
+                InspectionResult.source_point_id,
+                InspectionResult.revision,
+                InspectionResult.updated_at,
+                InspectionResult.voided_at,
+            )
+            .where(InspectionResult.task_id == task_id)
+            .order_by(InspectionResult.id)
+        ).all()
+        drafts = db.execute(
+            select(
+                ResultDraft.id,
+                ResultDraft.source_point_id,
+                ResultDraft.version,
+                ResultDraft.updated_at,
+                ResultDraft.voided_at,
+            )
+            .where(ResultDraft.task_id == task_id)
+            .order_by(ResultDraft.id)
+        ).all()
+        sheet_versions.append(
+            {
+                "id": str(task.id),
+                "row_version": task.row_version,
+                "results": [tuple(row) for row in results],
+                "drafts": [tuple(row) for row in drafts],
+            }
+        )
+    payload = {
+        "checklist": {
+            "updated_at": item.updated_at,
+            "content": {
+                "title": details["title"],
+                "instruction": details["instruction"],
+                "inspection_type": details["inspection_type"],
+                "default_system": details["default_system"],
+                "inspection_points": [
+                    normalized_point(point)
+                    for point in details["inspection_points"]
+                ],
+            },
+        },
+        "sheets": sheet_versions,
+    }
+    serialized = json.dumps(
+        payload, default=str, sort_keys=True, separators=(",", ":")
+    ).encode()
+    return hashlib.sha256(serialized).hexdigest()
 
 
 def _same_content(before: dict, after: dict) -> bool:
@@ -101,6 +175,12 @@ def edit_project_inspection_item(
     operator_id = _require_permission(
         db, project_id, "project_inspection_item.edit"
     )
+    if not body.preview_token:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            fields=[{"path": "/preview_token", "code": "field.required"}],
+        )
     if body.title is not None:
         lock_project_item_names(db, project_id)
     item = _source(db, project_id, project_inspection_item_id, lock=True)
@@ -129,6 +209,13 @@ def edit_project_inspection_item(
                 details=[proposed["title"]],
             )
     preview, affected = sheet_changes(db, item, proposed, lock=True)
+    preview["preview_token"] = _preview_token(db, item, preview)
+    if body.preview_token != preview["preview_token"]:
+        raise APIError(
+            ErrorCode.PROJECT_ITEM_PREVIEW_STALE,
+            409,
+            details=jsonable_encoder(preview),
+        )
     if affected and body.apply_to_open_sheets is None:
         raise APIError(
             ErrorCode.PROJECT_ITEM_APPLY_CHOICE_REQUIRED,

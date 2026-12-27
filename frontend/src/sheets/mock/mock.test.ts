@@ -798,6 +798,7 @@ describe('位置、批次、檢查表與統計', () => {
           measurement_fields: [],
           evidence_requirements: [{ min_count: 1 }],
         })),
+        preview_token: preview.preview_token,
       })
       .catch((e: unknown) => e)) as SheetsApiError
     expect(needChoice.code).toBe(
@@ -1088,10 +1089,13 @@ describe('54 個端點全部由假資料回答，且回應都符合契約', () =
         },
       ],
     })
-    await checklistsApi.previewChange(pid, created.id, {
+    const preview = await checklistsApi.previewChange(pid, created.id, {
       title: '巡禮檢查表二',
     })
-    await checklistsApi.update(pid, created.id, { title: '巡禮檢查表二' })
+    await checklistsApi.update(pid, created.id, {
+      title: '巡禮檢查表二',
+      preview_token: preview.preview_token,
+    })
     await checklistsApi.deactivate(pid, created.id)
     await checklistsApi.activate(pid, created.id)
     await checklistsApi.sheets(pid, list.items[0].id)
@@ -1245,9 +1249,13 @@ describe('檢查表改動後的舊結果與重填', () => {
       evidence_requirements: [{ min_count: 3 }],
     }))
     const before = (world.results.get(sheet.id) ?? []).length
+    const preview = await checklistsApi.previewChange(pid, record.id, {
+      inspection_points: points,
+    })
     await checklistsApi.update(pid, record.id, {
       inspection_points: points,
       apply_to_open_sheets: true,
+      preview_token: preview.preview_token,
     })
     const detail = await sheetsApi.get(sheet.id)
     expect(detail.has_record).toBe(true)
