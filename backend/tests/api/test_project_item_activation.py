@@ -125,10 +125,7 @@ def test_new_selection_rejected_but_retained_inactive_draft_can_dispatch(
     dispatched = admin.post(f"{task_path}:dispatch")
     assert dispatched.status_code == 200, dispatched.text
     assert dispatched.json()["status"] == "PENDING"
-    assert any(
-        row["id"] == str(world["item"].id)
-        for row in dispatched.json()["items"]
-    )
+    assert dispatched.json()["checklist"]["id"] == str(world["item"].id)
 
 
 def test_activation_permissions_follow_fixed_role_and_scope(world, db_session):

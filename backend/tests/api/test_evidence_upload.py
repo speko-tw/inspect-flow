@@ -22,6 +22,7 @@ from app.models import (
     TaskInspectionItem,
     TaskSnapshotPoint,
 )
+from app.services.evidence_labels import wire_labels
 from app.storage import LocalStorage
 from tests.api.test_inspection_planning_api import (
     _dispatched_field_task,
@@ -172,7 +173,7 @@ def test_upload_writes_two_variants_and_replays_by_full_fingerprint(
     )
     assert photo is not None
     assert photo.capture_source == "library"
-    assert body["labels"] == photo.label_source
+    assert body["labels"] == wire_labels(photo.label_source)
     assert photo.uploader_snapshot["name_zh"] == world["field_user"].name_zh
     assert (
         len(

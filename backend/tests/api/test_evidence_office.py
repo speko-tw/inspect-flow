@@ -23,6 +23,7 @@ from app.models import (
 )
 from app.services import evidence_office as office_service
 from app.services.evidence_images import default_layer
+from app.services.evidence_labels import wire_labels
 from app.storage import LocalStorage
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_inspection_planning_api import (
@@ -684,7 +685,8 @@ def test_saved_small_baseline_legacy_inference_and_source_never_refreshes(
         "render_state": "fallback_small",
         "effective_size": "small",
     }
-    assert response.json()["labels"] == source
+    # 保存的時間帶微秒，輸出一律到秒。
+    assert response.json()["labels"] == wire_labels(source)
     now = _state(db_session, world)
     assert now["variants"]["OFFICE"][6]["base_size"] == "small"
     assert now["source"] == source

@@ -548,7 +548,7 @@ describe('現場一輪：開始、暫存、填寫、完成、缺失與改善', (
     const photo = await deficienciesApi.uploadPhoto(
       id,
       deficiency.id,
-      { capture_source: 'camera' },
+      { sha256: 'a'.repeat(64), capture_source: 'camera' },
       new Blob(['x']),
       '00000000-0000-4000-8000-000000000005',
     )
@@ -585,7 +585,7 @@ describe('現場一輪：開始、暫存、填寫、完成、缺失與改善', (
     const afterPhoto = await deficienciesApi.uploadPhoto(
       id,
       deficiency.id,
-      { capture_source: 'camera' },
+      { sha256: 'a'.repeat(64), capture_source: 'camera' },
       new Blob(['after']),
       '00000000-0000-4000-8000-000000000006',
     )
@@ -1046,7 +1046,7 @@ describe('54 個端點全部由假資料回答，且回應都符合契約', () =
     const photo = await deficienciesApi.uploadPhoto(
       draftId,
       deficiency.id,
-      { capture_source: 'library' },
+      { sha256: 'a'.repeat(64), capture_source: 'library' },
       new Blob(['x']),
       key('photo'),
     )

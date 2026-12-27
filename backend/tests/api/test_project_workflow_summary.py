@@ -296,7 +296,22 @@ def test_summary_excludes_cancelled_or_archived_rechecks(
 
     response = world["admin"].get(_summary_path(project.id))
     assert response.status_code == 200, response.text
-    assert response.json() == {
+    # 新契約另加的欄位（卡片、矩陣、報告、導引等）由 test_sheet_views 逐項驗；
+    # 這裡鎖原有的欄位。
+    added = {
+        "cards",
+        "matrix",
+        "draft_count",
+        "reports",
+        "onboarding",
+        "can_view_intake_quantities",
+        "viewer_project_role",
+    }
+    assert {
+        key: value
+        for key, value in response.json().items()
+        if key not in added
+    } == {
         "project": {
             "id": str(project.id),
             "project_code": project.project_code,

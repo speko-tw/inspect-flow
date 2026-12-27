@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.time_format import format_utc
+from app.api.time_format import normalize_utc_text
 from app.models.task_corrections import TaskCorrection
 from app.models.user import User
 
@@ -143,8 +143,24 @@ def build_label_source(
         "item_title": item_title,
         "location": _location(zone_name, location_text),
         "uploader_name": uploader_name,
-        "uploaded_at": format_utc(uploaded_at),
-        "captured_at": format_utc(captured_at) if captured_at else None,
+        "uploaded_at": uploaded_at.isoformat().replace("+00:00", "Z"),
+        "captured_at": (
+            captured_at.isoformat().replace("+00:00", "Z")
+            if captured_at
+            else None
+        ),
+    }
+
+
+def wire_labels(labels: dict) -> dict:
+    """輸出用的標示文字：兩個時間一律到秒、Z 結尾（KD-14）。
+
+    保存的來源時間帶微秒（拍攝延遲的判斷要用），只在輸出時截斷。
+    """
+    return {
+        **labels,
+        "uploaded_at": normalize_utc_text(labels.get("uploaded_at")),
+        "captured_at": normalize_utc_text(labels.get("captured_at")),
     }
 
 

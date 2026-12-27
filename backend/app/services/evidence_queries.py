@@ -34,6 +34,7 @@ from app.services.evidence_labels import (
     field_upload_time,
     system_labelled_photo_ids,
     uploader_display_name,
+    wire_labels,
     with_system_uploader,
 )
 
@@ -298,7 +299,7 @@ def _resolved_labels(evidence: Evidence, system_ids: set[UUID]) -> dict:
     ):
         if source in overrides:
             labels[target] = overrides[source]
-    return labels
+    return wire_labels(labels)
 
 
 def serialize_photos(

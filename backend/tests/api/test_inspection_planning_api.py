@@ -767,7 +767,8 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
         detail = field.get(f"{prefix}/{dispatched_ids[0]}")
         assert detail.status_code == 200, detail.text
         assert detail.json()["project_name"] == project.name
-        assert detail.json()["items"][0]["title"] == "第二查核項目"
+        office = admin.get(f"/api/v1/inspection-tasks/{dispatched_ids[0]}")
+        assert office.json()["checklist"]["title"] == "第二查核項目"
         assert "plan_id" not in detail.json()
         assert "assignee_id" not in detail.json()
         assert detail.json()["started_by"] is None
@@ -815,18 +816,14 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
             ]
         )
         db_session.commit()
+        # 已完成不再限制 14 天（SHT-R88），依完成時間新到舊分頁。
         recent = field.get(
             prefix,
-            params={
-                "assigned_to_me": "false",
-                "status": "COMPLETED",
-                "completed_within_days": 14,
-                "limit": 2,
-            },
+            params={"assigned_to_me": "false", "view": "DONE", "limit": 2},
         )
         assert recent.status_code == 200, recent.text
         expected_recent = sorted(
-            completed_ids[:3],
+            completed_ids,
             key=lambda task_id: (
                 db_session.get(InspectionTask, task_id).completed_at,
                 task_id,
@@ -838,14 +835,13 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
         ]
         for row in recent.json()["items"]:
             _assert_api_timestamp(row["completed_at"])
-        assert recent.json()["total_count"] == 3
+        assert recent.json()["header"]["counts"]["DONE"] == 4
         assert recent.json()["next_cursor"]
         second_recent = field.get(
             prefix,
             params={
                 "assigned_to_me": "false",
-                "status": "COMPLETED",
-                "completed_within_days": 14,
+                "view": "DONE",
                 "limit": 2,
                 "cursor": recent.json()["next_cursor"],
             },
@@ -854,40 +850,25 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
             str(task_id) for task_id in expected_recent[2:]
         ]
         assert second_recent.json()["next_cursor"] is None
-        mine_recent = field.get(
-            prefix,
-            params={"status": "COMPLETED", "completed_within_days": 14},
-        )
-        assert mine_recent.json()["total_count"] == 2
+        mine_recent = field.get(prefix, params={"view": "DONE"})
+        assert mine_recent.json()["header"]["counts"]["DONE"] == 3
         _assert_api_timestamp(mine_recent.json()["items"][0]["completed_at"])
         assert (
             field.get(
                 prefix,
                 params={
                     "project_id": str(foreign_project.id),
-                    "status": "COMPLETED",
+                    "view": "DONE",
                 },
             ).status_code
             == 403
         )
-        for days in (0, 91):
-            assert (
-                field.get(
-                    prefix,
-                    params={
-                        "status": "COMPLETED",
-                        "completed_within_days": days,
-                    },
-                ).status_code
-                == 422
-            )
-        after_completed = field.get(prefix, params={"assigned_to_me": "false"})
-        assert all(
-            "completed_at" not in row
-            for row in after_completed.json()["items"]
+        waiting_only = field.get(
+            prefix,
+            params={"assigned_to_me": "false", "view": "WAITING"},
         )
         assert not set(map(str, completed_ids)) & {
-            row["id"] for row in after_completed.json()["items"]
+            row["id"] for row in waiting_only.json()["items"]
         }
 
         started = field.post(
@@ -898,13 +879,13 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
             prefix,
             params={
                 "assigned_to_me": "false",
-                "status": "IN_PROGRESS",
+                "view": "INCOMPLETE",
             },
         )
         assert [row["id"] for row in progress.json()["items"]] == [
             dispatched_ids[0]
         ]
-        pending = field.get(prefix, params={"status": "PENDING"})
+        pending = field.get(prefix, params={"view": "WAITING"})
         assert dispatched_ids[0] not in {
             row["id"] for row in pending.json()["items"]
         }
@@ -1000,9 +981,9 @@ def test_field_task_items_keep_request_order_within_one_millisecond(
         assert listed.status_code == 200, listed.text
         assert {row["id"] for row in listed.json()["items"]} == set(expected)
         for task_id, titles in expected.items():
-            detail = field.get(f"/api/v1/field/inspection-tasks/{task_id}")
+            detail = admin.get(f"/api/v1/inspection-tasks/{task_id}")
             assert detail.status_code == 200, detail.text
-            # 契約一單一表：單頁取最早建立的那一份。
+            # 契約一單一表：單頁取最早建立的那一份（現場單頁不帶檢查表名）。
             assert detail.json()["checklist"]["title"] == titles[0]
     finally:
         reset_clock()

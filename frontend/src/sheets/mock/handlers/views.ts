@@ -255,6 +255,7 @@ export const views = {
         can_manage_lifecycle: atLeast(role, 'manager'),
         can_apply_templates: engineer,
         can_view_intake_quantities: role === 'manager' || role === 'viewer',
+        viewer_project_role: role,
         viewer_permission_codes: codes,
         member_count: activeMembers.length,
         inspection_item_count: activeChecklists.length,

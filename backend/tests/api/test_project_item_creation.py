@@ -238,10 +238,8 @@ def test_office_can_create_complete_item_and_task(world, db_session, engine):
     task = create_sheet(
         world, name="可查核的自建項目", checklist_id=data["id"]
     )
-    snapshot = task["items"][0]["current_snapshot"]
-    assert snapshot["source_template_name"] is None
-    assert snapshot["title"] == data["title"]
-    assert len(snapshot["inspection_points"]) == 2
+    assert task["checklist"]["title"] == data["title"]
+    assert len(task["points"]) == 2
     with Session(engine) as db:
         saved = db.get(ProjectInspectionItem, UUID(data["id"]))
         assert saved is not None

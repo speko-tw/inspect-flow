@@ -31,6 +31,7 @@ from app.models import (
     TaskSnapshotEvidenceRequirement,
     TaskSnapshotPoint,
 )
+from app.services.evidence_labels import wire_labels
 from app.storage import LocalStorage
 from tests.api.test_evidence_upload import (
     _jpeg,
@@ -297,7 +298,7 @@ def test_ac06_ac19_views_labels_snapshot_and_traceability(read_world):
     data = office.json()
     assert data["caption"] == "現場註記"
     assert data["labels"] == {
-        **original,
+        **wire_labels(original),
         "project_name": "",
         "item_title": "覆寫項目",
         "location": "覆寫地點",

@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
-from app.api.time_format import format_utc, normalize_utc_text
+from app.api.time_format import format_utc
 from app.db.base import uuid7
 from app.db.clock import utc_now
 from app.models import (
@@ -45,6 +45,7 @@ from app.services.evidence_labels import (
     build_label_source,
     field_upload_time,
     uploader_label_name,
+    wire_labels,
 )
 from app.services.project_lifecycle import require_task_writable
 from app.storage import LocalStorage, get_storage_settings
@@ -143,16 +144,7 @@ def _response(session: Session, evidence: Evidence) -> dict:
         ),
         "capture_source": evidence.capture_source,
         "layer": evidence.label_layer,
-        "labels": {
-            **evidence.label_source,
-            # 舊資料存的是帶微秒的時間；輸出一律到秒（KD-14）。
-            "uploaded_at": normalize_utc_text(
-                evidence.label_source.get("uploaded_at")
-            ),
-            "captured_at": normalize_utc_text(
-                evidence.label_source.get("captured_at")
-            ),
-        },
+        "labels": wire_labels(evidence.label_source),
         "label_timezone": label_timezone(),
         "layer_render": {
             key: rule.get(key) for key in ("render_state", "effective_size")

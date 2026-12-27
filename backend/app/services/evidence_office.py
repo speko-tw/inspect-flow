@@ -36,6 +36,7 @@ from app.services.evidence_labels import (
     field_upload_time,
     system_labelled_photo_ids,
     uploader_display_name,
+    wire_labels,
     with_system_uploader,
 )
 from app.services.project_lifecycle import require_task_writable
@@ -302,7 +303,7 @@ def resolved_labels(
     for key, value in (photo.label_layer.get("overrides") or {}).items():
         if key in keys and value is not None:
             labels[keys[key]] = value
-    return labels
+    return wire_labels(labels)
 
 
 def photo_response(
