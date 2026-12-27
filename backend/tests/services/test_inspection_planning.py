@@ -351,7 +351,12 @@ def test_project_zone_normalization_audit_and_referenced_delete(
     ]
     assert events[0].created_by == operator.id
     assert [event.project_id for event in events] == [project.id, project.id]
-    assert events[0].after == {"project_id": str(project.id), "name": "北側"}
+    assert events[0].after == {
+        "project_id": str(project.id),
+        "name": "北側",
+        "floor": None,
+        "kind": "ZONE",
+    }
     assert events[1].before == {"name": "北側"}
     assert events[1].after == {"name": "南側"}
 
@@ -423,10 +428,8 @@ def test_zone_name_uses_trim_casefold_and_length_boundary(session, operator):
     assert len(max_zone.name) == 128
     with pytest.raises(PlanningError) as too_long:
         create_project_zone(session, project_id=project.id, name="x" * 129)
-    assert too_long.value.code == "field.invalid"
-    assert too_long.value.fields == [
-        {"path": "/name", "code": "field.invalid"}
-    ]
+    assert too_long.value.code == "project_zone.invalid_name"
+    assert too_long.value.fields is None
     assert zone.name == "North"
 
 

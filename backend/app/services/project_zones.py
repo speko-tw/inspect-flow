@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.errors import ErrorCode, FieldErrorCode
 from app.models import InspectionTask, ProjectZone
 from app.services import UNSET, _Unset
 from app.services.audit import record_audit_event
@@ -35,10 +36,7 @@ def _guard(session: Session, project_id: uuid.UUID) -> uuid.UUID:
 
 def _name(name: object) -> str:
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 128:
-        raise PlanningError(
-            "field.invalid",
-            fields=[{"path": "/name", "code": "field.invalid"}],
-        )
+        raise PlanningError(ErrorCode.PROJECT_ZONE_INVALID_NAME.value)
     return name.strip()
 
 
@@ -47,8 +45,8 @@ def _floor(floor: object) -> str | None:
         return None
     if not isinstance(floor, str) or len(floor.strip()) > 32:
         raise PlanningError(
-            "field.invalid",
-            fields=[{"path": "/floor", "code": "field.invalid"}],
+            FieldErrorCode.INVALID.value,
+            fields=[{"path": "/floor", "code": FieldErrorCode.INVALID.value}],
         )
     return floor.strip() or None
 
@@ -104,8 +102,13 @@ def create_project_zones_bulk(
     operator_id = _guard(session, project_id)
     if not 1 <= len(rows) <= 100:
         raise PlanningError(
-            "field.invalid",
-            fields=[{"path": "/rows", "code": "field.out_of_range"}],
+            FieldErrorCode.INVALID.value,
+            fields=[
+                {
+                    "path": "/rows",
+                    "code": FieldErrorCode.OUT_OF_RANGE.value,
+                }
+            ],
         )
     known = set(
         session.scalars(
@@ -123,14 +126,20 @@ def create_project_zones_bulk(
             name = _name(row.get("name"))
         except PlanningError:
             errors.append(
-                {"path": f"/rows/{index}/name", "code": "field.invalid"}
+                {
+                    "path": f"/rows/{index}/name",
+                    "code": FieldErrorCode.INVALID.value,
+                }
             )
             name = ""
         try:
             floor = _floor(row.get("floor"))
         except PlanningError:
             errors.append(
-                {"path": f"/rows/{index}/floor", "code": "field.invalid"}
+                {
+                    "path": f"/rows/{index}/floor",
+                    "code": FieldErrorCode.INVALID.value,
+                }
             )
             floor = None
         if name:
@@ -141,12 +150,12 @@ def create_project_zones_bulk(
             errors.extend(
                 {
                     "path": f"/rows/{index}/name",
-                    "code": "project_zone.name_conflict",
+                    "code": ErrorCode.PROJECT_ZONE_NAME_CONFLICT.value,
                 }
                 for index in indexes
             )
     if errors:
-        raise PlanningError("field.invalid", fields=errors)
+        raise PlanningError(FieldErrorCode.INVALID.value, fields=errors)
     try:
         with session.begin_nested():
             zones = [
@@ -184,11 +193,11 @@ def create_project_zones_bulk(
             )
         )
         raise PlanningError(
-            "field.invalid",
+            FieldErrorCode.INVALID.value,
             fields=[
                 {
                     "path": f"/rows/{index}/name",
-                    "code": "project_zone.name_conflict",
+                    "code": ErrorCode.PROJECT_ZONE_NAME_CONFLICT.value,
                 }
                 for key, indexes in keys.items()
                 if key in conflicts
@@ -206,18 +215,22 @@ def create_project_zone(
     floor: str | None = None,
 ) -> ProjectZone:
     """建立位置；名稱 trim/casefold，樓層不從名稱推測。"""
+    _guard(session, project_id)
+    normalized_name = _name(name)
     try:
         return create_project_zones_bulk(
             session,
             project_id=project_id,
-            rows=[{"name": name, "floor": floor}],
+            rows=[{"name": normalized_name, "floor": floor}],
         )[0]
     except PlanningError as error:
         if error.fields and any(
-            field["code"] == "project_zone.name_conflict"
+            field["code"] == ErrorCode.PROJECT_ZONE_NAME_CONFLICT.value
             for field in error.fields
         ):
-            raise ZoneError("project_zone.name_conflict") from error
+            raise ZoneError(
+                ErrorCode.PROJECT_ZONE_NAME_CONFLICT.value
+            ) from error
         if error.fields:
             error.fields = [
                 {
@@ -241,10 +254,10 @@ def update_project_zone(
     operator_id = _guard(session, zone.project_id)
     locked = lock_rows(session, ProjectZone, [zone.id])
     if not locked:
-        raise ZoneError("project_zone.not_found")
+        raise ZoneError(ErrorCode.PROJECT_ZONE_NOT_FOUND.value)
     zone = locked[0]
     if zone.kind == "WHOLE" and (name is not UNSET or is_active is False):
-        raise ZoneError("project_zone.protected")
+        raise ZoneError(ErrorCode.PROJECT_ZONE_PROTECTED.value)
     changes = {}
     if name is not UNSET:
         normalized = _name(name)
@@ -258,13 +271,13 @@ def update_project_zone(
             )
             is not None
         ):
-            raise ZoneError("project_zone.name_conflict")
+            raise ZoneError(ErrorCode.PROJECT_ZONE_NAME_CONFLICT.value)
         changes["name"] = normalized
     if floor is not UNSET:
         changes["floor"] = _floor(floor)
     if is_active is not UNSET:
         if not isinstance(is_active, bool):
-            raise PlanningError("field.invalid")
+            raise PlanningError(FieldErrorCode.INVALID.value)
         changes["is_active"] = is_active
     before = {
         key: getattr(zone, key)
@@ -306,10 +319,10 @@ def delete_project_zone(session: Session, zone: ProjectZone) -> None:
     _guard(session, zone.project_id)
     locked = lock_rows(session, ProjectZone, [zone.id])
     if not locked:
-        raise ZoneError("project_zone.not_found")
+        raise ZoneError(ErrorCode.PROJECT_ZONE_NOT_FOUND.value)
     zone = locked[0]
     if zone.kind == "WHOLE":
-        raise ZoneError("project_zone.protected")
+        raise ZoneError(ErrorCode.PROJECT_ZONE_PROTECTED.value)
     count = (
         session.scalar(
             select(func.count())
@@ -319,7 +332,7 @@ def delete_project_zone(session: Session, zone: ProjectZone) -> None:
         or 0
     )
     if count:
-        raise ZoneError("project_zone.in_use", sheet_count=count)
+        raise ZoneError(ErrorCode.PROJECT_ZONE_IN_USE.value, sheet_count=count)
     data = {"project_id": str(zone.project_id), "name": zone.name}
     with session.begin_nested():
         record_audit_event(
