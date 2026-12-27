@@ -1,5 +1,7 @@
 """Shared serialization for inspection-point structures."""
 
+import hashlib
+import json
 from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
@@ -160,7 +162,7 @@ def project_inspection_item_details(
         numeric_standard_model=ProjectNumericStandard,
         evidence_requirement_model=ProjectEvidenceRequirement,
     )
-    return [
+    rows = [
         {
             "id": item.id,
             "project_id": item.project_id,
@@ -195,6 +197,20 @@ def project_inspection_item_details(
         }
         for item in items
     ]
+    for row in rows:
+        content = {
+            "title": row["title"],
+            "instruction": row["instruction"],
+            "inspection_type": row["inspection_type"],
+            "default_system": row["default_system"],
+            "inspection_points": row["inspection_points"],
+            "is_active": row["is_active"],
+        }
+        serialized = json.dumps(
+            content, sort_keys=True, separators=(",", ":"), default=str
+        ).encode()
+        row["content_version"] = hashlib.sha256(serialized).hexdigest()
+    return rows
 
 
 def project_inspection_item_list_details(

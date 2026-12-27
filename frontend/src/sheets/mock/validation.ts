@@ -76,6 +76,10 @@ function normalize(type: string, value: unknown, path: string): unknown {
 export function validateInput(model: string, value: unknown): unknown {
   const normalized = normalize(model, value, '')
   const problems = contractProblems(model, normalized)
-  if (problems.length) invalid(problems[0].split(':')[0])
+  if (problems.length) {
+    const [path, issue] = problems[0].split(': ', 2)
+    // 已知 schema 的必填欄位缺漏依 API-R12 回 field.required。
+    invalid(path, issue === 'missing' ? 'field.required' : 'field.invalid')
+  }
   return normalized
 }

@@ -381,7 +381,10 @@ def load_source_tree(
     links = (
         db.scalars(
             select(EvidencePointLink)
-            .where(EvidencePointLink.evidence_id.in_(evidence_ids))
+            .where(
+                EvidencePointLink.evidence_id.in_(evidence_ids),
+                EvidencePointLink.voided_at.is_(None),
+            )
             .order_by(EvidencePointLink.evidence_id, EvidencePointLink.id)
         ).all()
         if evidence_ids

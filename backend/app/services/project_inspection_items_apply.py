@@ -98,11 +98,21 @@ def normalized_point(point: dict[str, Any]) -> dict[str, Any]:
 
 def snapshot_points(db: Session, snapshot_id: UUID) -> list[dict[str, Any]]:
     """讀取某張單自己的快照，不以目前檢查表推測舊內容。"""
-    points = db.scalars(
-        select(TaskSnapshotPoint)
-        .where(TaskSnapshotPoint.snapshot_id == snapshot_id)
-        .order_by(TaskSnapshotPoint.sequence, TaskSnapshotPoint.id)
-    ).all()
+    return _snapshot_points_by_snapshot(db, [snapshot_id])[snapshot_id]
+
+
+def _snapshot_points_by_snapshot(
+    db: Session, snapshot_ids: list[UUID]
+) -> dict[UUID, list[dict[str, Any]]]:
+    """跨單預載子結構，每份快照仍保留自己的項次與欄位順序。"""
+    grouped_points = load_grouped(
+        db,
+        TaskSnapshotPoint.snapshot_id,
+        snapshot_ids,
+        TaskSnapshotPoint.sequence,
+        TaskSnapshotPoint.id,
+    )
+    points = [point for rows in grouped_points.values() for point in rows]
     point_ids = [point.id for point in points]
     all_fields = load_grouped(
         db,
@@ -118,13 +128,15 @@ def snapshot_points(db: Session, snapshot_id: UUID) -> list[dict[str, Any]]:
     all_requirements = load_grouped(
         db, TaskSnapshotEvidenceRequirement.point_id, point_ids
     )
-    rendered = []
+    rendered: dict[UUID, list[dict[str, Any]]] = {
+        identity: [] for identity in snapshot_ids
+    }
     for point in points:
         fields = all_fields.get(point.id, [])
         text = next(iter(all_texts.get(point.id, [])), None)
         numeric = next(iter(all_numeric.get(point.id, [])), None)
         requirements = all_requirements.get(point.id, [])
-        rendered.append(
+        rendered[point.snapshot_id].append(
             normalized_point(
                 {
                     "id": point.source_point_id,
@@ -249,36 +261,45 @@ def sheet_changes(
         "open_sheets": [],
         "draft_count": 0,
     }
-    affected = []
-    for task in tasks:
-        if task.status not in {"DRAFT", "PENDING", "IN_PROGRESS"}:
-            continue
-        association = by_task[task.id]
-        current = db.scalars(
+    open_tasks = [
+        task
+        for task in tasks
+        if task.status in {"DRAFT", "PENDING", "IN_PROGRESS"}
+    ]
+    # Task 鎖取得後才批次讀子列，保留原來的鎖後狀態判斷。
+    current_by_association = {
+        snapshot.task_inspection_item_id: snapshot
+        for snapshot in db.scalars(
             select(TaskRequirementSnapshot).where(
-                TaskRequirementSnapshot.task_inspection_item_id
-                == association.id,
+                TaskRequirementSnapshot.task_inspection_item_id.in_(
+                    [by_task[task.id].id for task in open_tasks]
+                ),
                 TaskRequirementSnapshot.is_current.is_(True),
             )
-        ).one()
-        result_ids = set(
-            db.scalars(
-                select(InspectionResult.source_point_id).where(
-                    InspectionResult.task_id == task.id,
-                    InspectionResult.voided_at.is_(None),
-                )
-            )
         )
-        draft_ids = set(
-            db.scalars(
-                select(ResultDraft.source_point_id).where(
-                    ResultDraft.task_id == task.id,
-                    ResultDraft.voided_at.is_(None),
-                )
+    }
+    task_ids = [task.id for task in open_tasks]
+    record_points: list[dict[UUID, set[UUID]]] = []
+    for model in (InspectionResult, ResultDraft):
+        grouped: dict[UUID, set[UUID]] = {}
+        for task_id, point_id in db.execute(
+            select(model.task_id, model.source_point_id).where(
+                model.task_id.in_(task_ids), model.voided_at.is_(None)
             )
-        )
+        ):
+            grouped.setdefault(task_id, set()).add(point_id)
+        record_points.append(grouped)
+    points_by_snapshot = _snapshot_points_by_snapshot(
+        db, [snapshot.id for snapshot in current_by_association.values()]
+    )
+    affected = []
+    for task in open_tasks:
+        association = by_task[task.id]
+        current = current_by_association[association.id]
+        result_ids = record_points[0].get(task.id, set())
+        draft_ids = record_points[1].get(task.id, set())
         changes = point_changes(
-            snapshot_points(db, current.id), new, result_ids
+            points_by_snapshot[current.id], new, result_ids
         )
         # 草稿也是現場已填內容，標準變更時必須要求明確的重查選擇。
         for change in changes:

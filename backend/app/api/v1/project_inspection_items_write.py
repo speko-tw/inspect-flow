@@ -142,6 +142,7 @@ class ProjectItemPatchBody(StrictBody):
     reinspect: StrictBool | None = None
     apply_to_open_sheets: StrictBool | None = None
     preview_token: str | None = None
+    content_version: str
     inspection_type: Literal["INTAKE", "BUILD", "TEST"] | None = None
     default_system: ChecklistSystemBody | None = None
 
@@ -341,13 +342,13 @@ def _checklist_call(function, db: Session, **kwargs):
         try:
             if db.get_bind().dialect.name == "postgresql":
                 db.execute(text("SET LOCAL lock_timeout = '10s'"))
-            require_project_writable(db, kwargs["project_id"])
             _call(
                 _require_permission,
                 db,
                 project_id=kwargs["project_id"],
                 permission="project_inspection_item.edit",
             )
+            require_project_writable(db, kwargs["project_id"])
             return _call(function, db, **kwargs)
         except OperationalError as exc:
             state = getattr(exc.orig, "sqlstate", None)

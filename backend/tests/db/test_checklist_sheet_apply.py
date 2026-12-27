@@ -12,6 +12,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.api.errors import APIError, ErrorCode
 from app.db.clock import utc_now
 from app.models import (
     AuditLog,
@@ -110,7 +111,10 @@ def patch_body(item) -> dict[str, Any]:
                 ],
             }
         )
-    return {"inspection_points": points}
+    return {
+        "content_version": item["content_version"],
+        "inspection_points": points,
+    }
 
 
 def sheet(world, item, name="DEMO sheet"):
@@ -120,6 +124,7 @@ def sheet(world, item, name="DEMO sheet"):
 def add_preview_token(world, item, body):
     """以 DB baseline 的真 API 預覽 token，供成功及其他錯誤案例重用。"""
     url = f"{path(world)}/{item['id']}"
+    body.setdefault("content_version", item["content_version"])
     response = world.office.post(url + ":preview-change", json=body)
     assert response.status_code == 200, response.text
     body["preview_token"] = response.json()["preview_token"]
@@ -141,7 +146,16 @@ def current(db, task_id):
     ).one()
 
 
-def add_records(db, world, task_id, point_ids):
+def add_records(
+    db,
+    world,
+    task_id,
+    point_ids,
+    *,
+    include_results=True,
+    include_drafts=True,
+    include_photo=True,
+):
     """快照修訂外鍵真實存在；歷史化不得刪除任何紀錄。"""
     association = db.scalars(
         select(TaskInspectionItem).where(TaskInspectionItem.task_id == task_id)
@@ -149,32 +163,37 @@ def add_records(db, world, task_id, point_ids):
     task = db.get(InspectionTask, task_id)
     task.status = "IN_PROGRESS"
     for point_id in point_ids:
-        db.add(
-            InspectionResult(
-                project_id=world.project_id,
-                task_id=task_id,
-                task_inspection_item_id=association.id,
-                source_point_id=point_id,
-                snapshot_revision=1,
-                outcome="PASS",
-                filled_by_snapshot={},
-                judged_by_snapshot={},
-                created_by=world.office_id,
-                updated_by=world.office_id,
+        if include_results:
+            db.add(
+                InspectionResult(
+                    project_id=world.project_id,
+                    task_id=task_id,
+                    task_inspection_item_id=association.id,
+                    source_point_id=point_id,
+                    snapshot_revision=1,
+                    outcome="PASS",
+                    filled_by_snapshot={},
+                    judged_by_snapshot={},
+                    created_by=world.office_id,
+                    updated_by=world.office_id,
+                )
             )
-        )
-        db.add(
-            ResultDraft(
-                project_id=world.project_id,
-                task_id=task_id,
-                source_point_id=point_id,
-                comment="DEMO draft",
-                saved_by=world.office_id,
-                saved_by_snapshot={},
-                created_by=world.office_id,
-                updated_by=world.office_id,
+        if include_drafts:
+            db.add(
+                ResultDraft(
+                    project_id=world.project_id,
+                    task_id=task_id,
+                    source_point_id=point_id,
+                    comment="DEMO draft",
+                    saved_by=world.office_id,
+                    saved_by_snapshot={},
+                    created_by=world.office_id,
+                    updated_by=world.office_id,
+                )
             )
-        )
+    if not include_photo:
+        db.commit()
+        return None
     evidence = Evidence(
         project_id=world.project_id,
         task_id=task_id,
@@ -334,6 +353,7 @@ def test_apply_false_then_resubmit_syncs_unchanged_source(world, db_session):
     assert result.status_code == 200, result.text
     db_session.expire_all()
     assert current(db_session, task_id).id == old_snapshot
+    body["content_version"] = result.json()["content_version"]
     body["apply_to_open_sheets"] = True
     add_preview_token(world, item, body)
     result = world.office.patch(url, json=body)
@@ -346,10 +366,18 @@ def test_preview_token_required_and_stale_for_checklist_only_edit(world):
     """無使用中的單也要 token；另一人先改表後拒絕舊 token。"""
     item = create_checklist(world)
     url = f"{path(world)}/{item['id']}"
-    body = {"title": "DEMO revised"}
+    body = {
+        "title": "DEMO revised",
+        "content_version": item["content_version"],
+    }
     missing = world.office.patch(url, json=body)
     assert missing.status_code == 422
     assert missing.json()["error"]["fields"] == [
+        {"path": "/preview_token", "code": "field.required"}
+    ]
+    empty = world.office.patch(url, json={**body, "preview_token": ""})
+    assert empty.status_code == 422
+    assert empty.json()["error"]["fields"] == [
         {"path": "/preview_token", "code": "field.required"}
     ]
     first_preview = world.office.post(url + ":preview-change", json=body)
@@ -362,24 +390,195 @@ def test_preview_token_required_and_stale_for_checklist_only_edit(world):
     assert winner.status_code == 200, winner.text
     loser = world.office.patch(url, json=stale)
     assert loser.status_code == 409, loser.text
-    assert loser.json()["error"]["code"] == (
+    assert loser.json()["error"]["code"] == ("project_inspection_item.changed")
+    assert "content_version" in loser.json()["error"]["details"]
+
+
+def test_stale_checklist_content_version_prevents_overwrite(world):
+    """另一位編輯者更新後，舊表單預覽與儲存都不得覆蓋新內容。"""
+    item = create_checklist(world)
+    url = f"{path(world)}/{item['id']}"
+    opened_version = item["content_version"]
+    winner_body = {
+        "title": "DEMO winner title",
+        "content_version": opened_version,
+    }
+    winner_preview = world.office.post(
+        url + ":preview-change", json=winner_body
+    )
+    assert winner_preview.status_code == 200, winner_preview.text
+    winner = world.office.patch(
+        url,
+        json={
+            **winner_body,
+            "preview_token": winner_preview.json()["preview_token"],
+        },
+    )
+    assert winner.status_code == 200, winner.text
+    latest_version = winner.json()["content_version"]
+    assert latest_version != opened_version
+
+    stale_body = {
+        "title": item["title"],
+        "instruction": "DEMO description from stale form",
+        "content_version": opened_version,
+    }
+    stale_preview = world.office.post(url + ":preview-change", json=stale_body)
+    assert stale_preview.status_code == 409, stale_preview.text
+    assert stale_preview.json()["error"]["code"] == (
+        "project_inspection_item.changed"
+    )
+    details = stale_preview.json()["error"]["details"]
+    assert details["content_version"] == latest_version
+    assert details["updated_by"]["id"] == str(world.office_id)
+    assert isinstance(details["updated_by"]["name_zh"], str)
+    assert details["updated_by"]["name_zh"]
+    assert details["updated_at"].endswith("Z")
+
+    stale_patch = world.office.patch(
+        url,
+        json={
+            **stale_body,
+            "preview_token": winner_preview.json()["preview_token"],
+        },
+    )
+    assert stale_patch.status_code == 409, stale_patch.text
+    assert stale_patch.json()["error"]["code"] == (
+        "project_inspection_item.changed"
+    )
+    assert stale_patch.json()["error"]["details"]["content_version"] == (
+        latest_version
+    )
+    current = world.office.get(path(world), params={"include": "points"})
+    assert current.status_code == 200, current.text
+    current_item = next(
+        row for row in current.json()["items"] if row["id"] == item["id"]
+    )
+    assert current_item["title"] == "DEMO winner title"
+    assert current_item["instruction"] == item["instruction"]
+    assert current_item["content_version"] == latest_version
+
+
+def test_preview_and_patch_require_open_time_content_version(world):
+    """SHT-R48：兩個寫入端點都拒絕缺少開啟版本的請求。"""
+    item = create_checklist(world)
+    url = f"{path(world)}/{item['id']}"
+    before = world.office.get(path(world), params={"include": "points"})
+    assert before.status_code == 200, before.text
+
+    preview = world.office.post(
+        url + ":preview-change", json={"title": "DEMO missing version"}
+    )
+    patch = world.office.patch(url, json={"title": "DEMO missing version"})
+
+    for response in (preview, patch):
+        assert response.status_code == 422, response.text
+        assert response.json()["error"]["fields"] == [
+            {"path": "/content_version", "code": "field.required"}
+        ]
+
+    after = world.office.get(path(world), params={"include": "points"})
+    assert after.status_code == 200, after.text
+    after_item = next(
+        row for row in after.json()["items"] if row["id"] == item["id"]
+    )
+    before_item = next(
+        row for row in before.json()["items"] if row["id"] == item["id"]
+    )
+    assert after_item == before_item
+
+
+def test_activation_change_invalidates_old_content_version(world):
+    """啟用狀態屬於內容摘要；舊版回 changed，當前停用表仍回 inactive。"""
+    item = create_checklist(world)
+    url = f"{path(world)}/{item['id']}"
+    old_version = item["content_version"]
+    deactivated = world.office.post(url + ":deactivate")
+    assert deactivated.status_code == 200, deactivated.text
+    current_version = deactivated.json()["content_version"]
+    assert current_version != old_version
+
+    stale = world.office.post(
+        url + ":preview-change",
+        json={"content_version": old_version, "title": "DEMO stale"},
+    )
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["error"]["code"] == "project_inspection_item.changed"
+
+    current = world.office.post(
+        url + ":preview-change", json={"content_version": current_version}
+    )
+    assert current.status_code == 409, current.text
+    assert current.json()["error"]["code"] == (
+        "project_inspection_item.inactive"
+    )
+
+
+def test_preview_token_binds_the_proposed_checklist_content(world):
+    item = create_checklist(world)
+    url = f"{path(world)}/{item['id']}"
+    preview = world.office.post(
+        url + ":preview-change",
+        json={
+            "title": "DEMO proposal A",
+            "content_version": item["content_version"],
+        },
+    )
+    assert preview.status_code == 200, preview.text
+    response = world.office.patch(
+        url,
+        json={
+            "title": "DEMO proposal B",
+            "content_version": item["content_version"],
+            "preview_token": preview.json()["preview_token"],
+        },
+    )
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == (
         "project_inspection_item.preview_stale"
     )
-    assert loser.json()["error"]["details"]["preview_token"] != token
+    assert isinstance(
+        response.json()["error"]["details"]["preview_token"], str
+    )
+    malformed = world.office.patch(
+        url,
+        json={
+            "title": "DEMO proposal A",
+            "content_version": item["content_version"],
+            "preview_token": "opaque-token",
+        },
+    )
+    assert malformed.status_code == 409, malformed.text
+    assert malformed.json()["error"]["code"] == (
+        "project_inspection_item.preview_stale"
+    )
 
 
-def test_preview_token_stale_after_new_result_is_atomic(world, db_session):
-    """預覽後新增現場結果／草稿會失效，檢查表與快照都不被改動。"""
+@pytest.mark.parametrize("record_type", ["result", "draft", "photo"])
+def test_preview_token_stale_after_independent_record_change(
+    world, db_session, record_type
+):
+    """草稿、結果與有效照片連結各自獨立改變時都會使 token 失效。"""
     item = create_checklist(world)
     task_id = UUID(sheet(world, item)["id"])
     point_id = UUID(item["inspection_points"][0]["id"])
     old_snapshot = current(db_session, task_id).id
+    proposed = patch_body(item)
+    proposed["inspection_points"][0]["measurement_fields"][0]["required"] = (
+        False
+    )
+    proposed["apply_to_open_sheets"] = True
     body = add_preview_token(
         world,
         item,
-        {"title": "DEMO revised", "apply_to_open_sheets": True},
+        proposed,
     )
-    add_records(db_session, world, task_id, [point_id])
+    options = {
+        "include_results": record_type == "result",
+        "include_drafts": record_type == "draft",
+        "include_photo": record_type == "photo",
+    }
+    add_records(db_session, world, task_id, [point_id], **options)
     before_audits = db_session.scalar(select(func.count(AuditLog.id)))
     response = world.office.patch(f"{path(world)}/{item['id']}", json=body)
     assert response.status_code == 409, response.text
@@ -394,24 +593,144 @@ def test_preview_token_stale_after_new_result_is_atomic(world, db_session):
     )
     assert current(db_session, task_id).id == old_snapshot
     assert db_session.scalar(select(func.count(AuditLog.id))) == before_audits
-    assert (
-        db_session.scalar(
-            select(InspectionResult.id).where(
-                InspectionResult.task_id == task_id,
-                InspectionResult.voided_at.is_(None),
+    changed_models = {
+        "result": InspectionResult,
+        "draft": ResultDraft,
+    }
+    if record_type == "photo":
+        assert (
+            db_session.scalar(
+                select(EvidencePointLink.id)
+                .join(Evidence, Evidence.id == EvidencePointLink.evidence_id)
+                .where(
+                    Evidence.task_id == task_id,
+                    EvidencePointLink.voided_at.is_(None),
+                )
             )
+            is not None
         )
-        is not None
-    )
-    assert (
-        db_session.scalar(
-            select(ResultDraft.id).where(
-                ResultDraft.task_id == task_id,
-                ResultDraft.voided_at.is_(None),
+    else:
+        model = changed_models[record_type]
+        assert (
+            db_session.scalar(
+                select(model.id).where(
+                    model.task_id == task_id,
+                    model.voided_at.is_(None),
+                )
             )
+            is not None
         )
-        is not None
+
+
+def test_failed_mid_apply_rolls_back_source_and_all_task_records(
+    world, db_session, monkeypatch
+):
+    """套用中途失敗時，來源、第一張單與稽核都整筆回復。"""
+    from app.services import project_inspection_items_apply as applying
+
+    item = create_checklist(world)
+    task_ids = [
+        UUID(sheet(world, item, "DEMO rollback 1")["id"]),
+        UUID(sheet(world, item, "DEMO rollback 2")["id"]),
+    ]
+    point_ids = [UUID(point["id"]) for point in item["inspection_points"]]
+    evidence_ids = [
+        add_records(db_session, world, task_id, point_ids)
+        for task_id in task_ids
+    ]
+    before = {
+        task_id: {
+            "row_version": db_session.get(InspectionTask, task_id).row_version,
+            "snapshot_id": current(db_session, task_id).id,
+        }
+        for task_id in task_ids
+    }
+    standard_revision = db_session.get(
+        ProjectInspectionItem, UUID(item["id"])
+    ).standard_revision
+    audit_count = db_session.scalar(
+        select(func.count(AuditLog.id)).where(
+            AuditLog.event_type == "inspection_task.checklist_applied"
+        )
     )
+    body = patch_body(item)
+    body["inspection_points"][0]["measurement_fields"][0]["required"] = False
+    body["apply_to_open_sheets"] = True
+    add_preview_token(world, item, body)
+
+    def fail_copy(*args, **kwargs):
+        raise RuntimeError("DEMO injected apply failure")
+
+    monkeypatch.setattr(applying, "_copy_standard", fail_copy)
+    with pytest.raises(RuntimeError, match="DEMO injected apply failure"):
+        world.office.patch(f"{path(world)}/{item['id']}", json=body)
+
+    with Session(db_session.bind) as fresh:
+        source = fresh.get(ProjectInspectionItem, UUID(item["id"]))
+        assert source is not None
+        assert source.standard_revision == standard_revision
+        assert source.title == item["title"]
+        for task_id in task_ids:
+            task = fresh.get(InspectionTask, task_id)
+            assert task is not None
+            assert task.row_version == before[task_id]["row_version"]
+            assert current(fresh, task_id).id == before[task_id]["snapshot_id"]
+            for model in (InspectionResult, ResultDraft):
+                rows = fresh.scalars(
+                    select(model).where(model.task_id == task_id)
+                )
+                assert all(row.voided_at is None for row in rows)
+        for evidence_id in evidence_ids:
+            links = fresh.scalars(
+                select(EvidencePointLink).where(
+                    EvidencePointLink.evidence_id == evidence_id
+                )
+            )
+            assert all(link.voided_at is None for link in links)
+        assert (
+            fresh.scalar(
+                select(func.count(AuditLog.id)).where(
+                    AuditLog.event_type == "inspection_task.checklist_applied"
+                )
+            )
+            == audit_count
+        )
+
+
+def test_retry_checks_write_permission_before_closed_project_gate(
+    db_session, monkeypatch
+):
+    """重試時先回 403，避免無權者得知專案已結案。"""
+    from app.api.v1 import project_inspection_items_write as route
+
+    checks = []
+
+    def permission(*args, **kwargs):
+        checks.append("permission")
+        if checks.count("permission") == 2:
+            raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+
+    def lifecycle(*args, **kwargs):
+        checks.append("lifecycle")
+
+    def retry_once(*args, **kwargs):
+        checks.append("write")
+        raise OperationalError(
+            "UPDATE inspection_tasks",
+            {},
+            RuntimeError("database is locked"),
+        )
+
+    monkeypatch.setattr(route, "_require_permission", permission)
+    monkeypatch.setattr(route, "require_project_writable", lifecycle)
+    with pytest.raises(APIError) as raised:
+        route._checklist_call(
+            retry_once,
+            db_session,
+            project_id=uuid4(),
+        )
+    assert raised.value.status_code == 403
+    assert checks == ["permission", "lifecycle", "write", "permission"]
 
 
 def test_reorder_keeps_identity_results_and_photo(world, db_session):
@@ -599,7 +918,10 @@ def test_parallel_edits_are_serialized(world, engine, make_client):
         client.cookies.update(world.office.cookies)
     preview = world.office.post(
         f"{path(world)}/{item['id']}:preview-change",
-        json={"title": "DEMO concurrent 0"},
+        json={
+            "title": "DEMO concurrent 0",
+            "content_version": item["content_version"],
+        },
     )
     assert preview.status_code == 200, preview.text
     token = preview.json()["preview_token"]
@@ -609,7 +931,8 @@ def test_parallel_edits_are_serialized(world, engine, make_client):
         return clients[index].patch(
             f"{path(world)}/{item['id']}",
             json={
-                "title": f"DEMO concurrent {index}",
+                "title": "DEMO concurrent 0",
+                "content_version": item["content_version"],
                 "apply_to_open_sheets": True,
                 "preview_token": token,
             },
@@ -1067,11 +1390,16 @@ def test_apply_waits_for_real_database_lock(world, engine, db_session):
     started, busy, retry = Event(), Event(), Event()
     pids = {}
     body = ProjectItemPatchBody(
-        instruction="DEMO after lock", apply_to_open_sheets=True
+        instruction="DEMO after lock",
+        content_version=item["content_version"],
+        apply_to_open_sheets=True,
     )
     body.preview_token = world.office.post(
         f"{path(world)}/{item['id']}:preview-change",
-        json={"instruction": "DEMO after lock"},
+        json={
+            "instruction": "DEMO after lock",
+            "content_version": item["content_version"],
+        },
     ).json()["preview_token"]
 
     def apply():

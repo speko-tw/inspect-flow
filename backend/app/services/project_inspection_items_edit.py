@@ -10,15 +10,20 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
+from app.api.time_format import format_utc
 from app.db.clock import utc_now
 from app.models import (
+    Evidence,
+    EvidencePointLink,
     InspectionResult,
     InspectionTask,
     ProjectInspectionItem,
     ProjectInspectionItemChange,
     ResultDraft,
+    User,
 )
 from app.services.audit import record_audit_event
+from app.services.batch_load import load_by_id
 from app.services.inspection_details import project_inspection_item_detail
 from app.services.lock_rows import lock_rows
 from app.services.planning_common import _require_permission
@@ -50,9 +55,12 @@ def _source(
         item = db.get(ProjectInspectionItem, item_id)
     if item is None or item.project_id != project_id:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    return item
+
+
+def _require_active(item: ProjectInspectionItem) -> None:
     if not item.is_active:
         raise APIError(ErrorCode.PROJECT_INSPECTION_ITEM_INACTIVE, 409)
-    return item
 
 
 def _proposed(db: Session, item: ProjectInspectionItem, body: Any) -> dict:
@@ -86,52 +94,108 @@ def preview_checklist_apply(
 ) -> dict:
     """只讀取快照；預覽不寫稽核、不更動 revision 或產生來源 id。"""
     _require_permission(db, project_id, "project_inspection_item.edit")
+    require_project_writable(db, project_id)
     item = _source(db, project_id, project_inspection_item_id, lock=False)
-    preview, _ = sheet_changes(db, item, _proposed(db, item, body), lock=False)
-    preview["preview_token"] = _preview_token(db, item, preview)
+    current = project_inspection_item_detail(db, item)
+    _require_content_version(db, item, body.content_version, current)
+    _require_active(item)
+    proposed = _proposed(db, item, body)
+    preview, _ = sheet_changes(db, item, proposed, lock=False)
+    preview["preview_token"] = _preview_token(db, item, preview, proposed)
     return preview
+
+
+def _record_versions(
+    db: Session, model: Any, version: Any, task_ids: list[UUID]
+) -> dict[UUID, list[tuple]]:
+    """保留歷史作廢狀態與 id 排序，避免摘要逐單載入紀錄。"""
+    grouped: dict[UUID, list[tuple]] = {}
+    for start in range(0, len(task_ids), 500):
+        rows = db.execute(
+            select(
+                model.task_id,
+                model.id,
+                model.source_point_id,
+                version,
+                model.updated_at,
+                model.voided_at,
+            )
+            .where(model.task_id.in_(task_ids[start : start + 500]))
+            .order_by(model.id)
+        )
+        for task_id, *values in rows:
+            grouped.setdefault(task_id, []).append(tuple(values))
+    return grouped
+
+
+def _photo_link_versions(
+    db: Session, sheets: list[dict[str, Any]]
+) -> dict[UUID, list[tuple]]:
+    """只摘要各單受影響項目的有效連結，維持原本的連結排序。"""
+    affected = {
+        sheet["id"]: {
+            point["point_id"]
+            for point in sheet["points"]
+            if point["change"] != "ADDED"
+        }
+        for sheet in sheets
+    }
+    task_ids = [identity for identity, points in affected.items() if points]
+    grouped: dict[UUID, list[tuple]] = {}
+    for start in range(0, len(task_ids), 500):
+        rows = db.execute(
+            select(
+                Evidence.task_id,
+                EvidencePointLink.id,
+                EvidencePointLink.evidence_id,
+                EvidencePointLink.source_point_id,
+            )
+            .join(Evidence, Evidence.id == EvidencePointLink.evidence_id)
+            .where(
+                Evidence.task_id.in_(task_ids[start : start + 500]),
+                Evidence.deleted_at.is_(None),
+                Evidence.voided_at.is_(None),
+                EvidencePointLink.voided_at.is_(None),
+            )
+            .order_by(
+                EvidencePointLink.source_point_id,
+                EvidencePointLink.evidence_id,
+                EvidencePointLink.id,
+            )
+        )
+        for task_id, *values in rows:
+            if values[-1] in affected[task_id]:
+                grouped.setdefault(task_id, []).append(tuple(values))
+    return grouped
 
 
 def _preview_token(
     db: Session,
     item: ProjectInspectionItem,
     preview: dict[str, Any],
+    proposed: dict[str, Any],
 ) -> str:
-    """以來源與受影響單的持久版本產生穩定摘要，不含提案本身。"""
+    """綁定正規化提案與受影響單目前的有效紀錄。"""
     details = project_inspection_item_detail(db, item)
+    sheets = preview["open_sheets"]
+    task_ids = [sheet["id"] for sheet in sheets]
+    tasks = load_by_id(db, InspectionTask, task_ids)
+    results = _record_versions(
+        db, InspectionResult, InspectionResult.revision, task_ids
+    )
+    drafts = _record_versions(db, ResultDraft, ResultDraft.version, task_ids)
+    photo_links = _photo_link_versions(db, sheets)
     sheet_versions = []
-    for sheet in preview["open_sheets"]:
+    for sheet in sheets:
         task_id = sheet["id"]
-        task = db.get(InspectionTask, task_id)
-        assert task is not None
-        results = db.execute(
-            select(
-                InspectionResult.id,
-                InspectionResult.source_point_id,
-                InspectionResult.revision,
-                InspectionResult.updated_at,
-                InspectionResult.voided_at,
-            )
-            .where(InspectionResult.task_id == task_id)
-            .order_by(InspectionResult.id)
-        ).all()
-        drafts = db.execute(
-            select(
-                ResultDraft.id,
-                ResultDraft.source_point_id,
-                ResultDraft.version,
-                ResultDraft.updated_at,
-                ResultDraft.voided_at,
-            )
-            .where(ResultDraft.task_id == task_id)
-            .order_by(ResultDraft.id)
-        ).all()
+        task = tasks[task_id]
         sheet_versions.append(
             {
                 "id": str(task.id),
                 "row_version": task.row_version,
-                "results": [tuple(row) for row in results],
-                "drafts": [tuple(row) for row in drafts],
+                "results": results.get(task_id, []),
+                "drafts": drafts.get(task_id, []),
+                "photo_links": photo_links.get(task_id, []),
             }
         )
     payload = {
@@ -148,12 +212,48 @@ def _preview_token(
                 ],
             },
         },
+        "proposal": {
+            "title": proposed["title"],
+            "instruction": proposed["instruction"],
+            "inspection_type": proposed["inspection_type"],
+            "default_system": proposed["default_system"],
+            "inspection_points": [
+                normalized_point(point)
+                for point in proposed["inspection_points"]
+            ],
+        },
         "sheets": sheet_versions,
     }
     serialized = json.dumps(
         payload, default=str, sort_keys=True, separators=(",", ":")
     ).encode()
     return hashlib.sha256(serialized).hexdigest()
+
+
+def _require_content_version(
+    db: Session,
+    item: ProjectInspectionItem,
+    submitted: str,
+    current: dict[str, Any],
+) -> None:
+    """拒絕以舊表單覆寫別人已儲存的檢查表內容。"""
+    if submitted == current["content_version"]:
+        return
+    editor = db.get(User, item.updated_by) if item.updated_by else None
+    updated_by = (
+        {"id": str(editor.id), "name_zh": editor.name_zh}
+        if editor is not None and editor.name_zh is not None
+        else None
+    )
+    raise APIError(
+        ErrorCode.PROJECT_ITEM_CHANGED,
+        409,
+        details={
+            "content_version": current["content_version"],
+            "updated_by": updated_by,
+            "updated_at": format_utc(item.updated_at),
+        },
+    )
 
 
 def _same_content(before: dict, after: dict) -> bool:
@@ -171,19 +271,22 @@ def edit_project_inspection_item(
     body: Any,
 ) -> dict[str, Any]:
     """來源→單→子列，同交易完成；已完成及作廢單永遠保留原快照。"""
-    require_project_writable(db, project_id)
     operator_id = _require_permission(
         db, project_id, "project_inspection_item.edit"
     )
+    require_project_writable(db, project_id)
+    if body.title is not None:
+        lock_project_item_names(db, project_id)
+    item = _source(db, project_id, project_inspection_item_id, lock=True)
+    current = project_inspection_item_detail(db, item)
+    _require_content_version(db, item, body.content_version, current)
+    _require_active(item)
     if not body.preview_token:
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
             422,
             fields=[{"path": "/preview_token", "code": "field.required"}],
         )
-    if body.title is not None:
-        lock_project_item_names(db, project_id)
-    item = _source(db, project_id, project_inspection_item_id, lock=True)
     proposed = _proposed(db, item, body)
     before = project_inspection_item_detail(db, item)
     if proposed["title"].casefold() != item.title.casefold():
@@ -209,7 +312,7 @@ def edit_project_inspection_item(
                 details=[proposed["title"]],
             )
     preview, affected = sheet_changes(db, item, proposed, lock=True)
-    preview["preview_token"] = _preview_token(db, item, preview)
+    preview["preview_token"] = _preview_token(db, item, preview, proposed)
     if body.preview_token != preview["preview_token"]:
         raise APIError(
             ErrorCode.PROJECT_ITEM_PREVIEW_STALE,

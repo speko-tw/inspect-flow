@@ -612,6 +612,10 @@ class ErrorCode(DescribedStrEnum):
         "project_inspection_item.preview_stale",
         "The checklist or affected sheets changed. Review the impact again.",
     )
+    PROJECT_ITEM_CHANGED = (
+        "project_inspection_item.changed",
+        "The checklist changed. Reload it before saving.",
+    )
     PROJECT_INSPECTION_ITEM_STRUCTURE_LOCKED = (
         "project_inspection_item.structure_locked",
         "Changing the inspection structure requires reinspection.",

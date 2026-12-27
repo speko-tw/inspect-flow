@@ -498,7 +498,8 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         points = list(
             db.scalars(
                 select(EvidencePointLink.source_point_id).where(
-                    EvidencePointLink.evidence_id == photo.id
+                    EvidencePointLink.evidence_id == photo.id,
+                    EvidencePointLink.voided_at.is_(None),
                 )
             )
         )
