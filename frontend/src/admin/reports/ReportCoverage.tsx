@@ -8,7 +8,7 @@ import {
 } from 'react'
 
 import { withBasePath } from '../../basePath'
-import { keepTogether } from '../../components/NoBreak'
+import { keepTogether, NoBreak } from '../../components/NoBreak'
 import { StatusBadge } from '../../ui/Badge'
 import { Notice } from '../../ui/Notice'
 import {
@@ -260,7 +260,6 @@ export function ReportCoverage({
   const mine = new Map(
     (detail.coverage ?? []).map((entry) => [entry.id, entry]),
   )
-  const summaryLine = `收錄 ${totals.items} 張、${totals.points} 個項目、${totals.photos} 張照片`
   const issues = dirty
     ? omittedIssues(scopes)
     : (detail.selection_issues ?? omittedIssues(scopes))
@@ -280,11 +279,17 @@ export function ReportCoverage({
           type="button"
           onClick={() => setOpen((value) => !value)}
         >
-          <span>{summaryLine}</span>
+          <span>
+            <NoBreak>{`收錄 ${totals.items} 張`}</NoBreak>、
+            <NoBreak>{`${totals.points} 個項目`}</NoBreak>、
+            <NoBreak>{`${totals.photos} 張照片`}</NoBreak>
+          </span>
           <span className="visually-hidden">
             ，其中 {totals.judgments} 個檢查項目有判定
           </span>
-          <span aria-hidden="true">{open ? '收合 ▴' : '展開 ▾'}</span>
+          <span aria-hidden="true">
+            <NoBreak>{open ? '收合 ▴' : '展開 ▾'}</NoBreak>
+          </span>
         </button>
         <div hidden={!open} id="report-coverage-body">
           {loading && (
