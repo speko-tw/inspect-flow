@@ -447,7 +447,7 @@ export function ReportVersionPanel({
 
   return (
     <section
-      className={`report-version-panel${
+      className={`report-version-panel${formal ? ' card-lines' : ''}${
         issueDialogOpen || revising ? ' report-version-panel--confirming' : ''
       }`}
       aria-label="核發與版次"
