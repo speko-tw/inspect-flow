@@ -470,6 +470,23 @@ def load_source_tree(
     points_by_snapshot: dict[UUID, list[TaskSnapshotPoint]] = defaultdict(list)
     for point in points:
         points_by_snapshot[point.snapshot_id].append(point)
+    current_point_keys = {
+        (snapshot.task_inspection_item_id, point.source_point_id)
+        for snapshot in snapshots
+        for point in points_by_snapshot[snapshot.id]
+    }
+    # RPT-R41：孤立或失效的項次照片不進可選來源，也不影響來源雜湊。
+    evidence = [
+        photo
+        for photo in evidence
+        if photo.is_overview
+        or any(
+            (photo.task_inspection_item_id, source_point_id)
+            in current_point_keys
+            for source_point_id in links_by_evidence[photo.id]
+        )
+    ]
+    evidence_ids = [photo.id for photo in evidence]
     evidence_by_item: dict[UUID, list[Evidence]] = defaultdict(list)
     for photo in evidence:
         evidence_by_item[photo.task_inspection_item_id].append(photo)
@@ -545,9 +562,7 @@ def load_source_tree(
             None
             if eligible
             else (
-                "VOIDED"
-                if task.cancelled_at is not None
-                else "NOT_COMPLETED"
+                "VOIDED" if task.cancelled_at is not None else "NOT_COMPLETED"
             )
         )
         nodes[(ITEM, item.id)] = ("", None)
@@ -871,6 +886,46 @@ def list_report_sources(
     return {"items": tree.items, "source_revision_hash": tree.revision_hash}
 
 
+def lock_selection_sources(
+    db: Session, project_id: UUID, selections: list[dict]
+) -> None:
+    """RPT-R42：修改收錄前鎖來源，避免作廢單與新增收錄交錯提交。"""
+    from app.services.lock_rows import lock_rows
+
+    item_ids = set()
+    for entry in selections:
+        if entry.get("selection_type") != ITEM or not entry.get("selected"):
+            continue
+        try:
+            item_ids.add(UUID(str(entry.get("source_record_id"))))
+        except (ValueError, TypeError):
+            # 完整欄位驗證仍由保存入口回覆，不讓 malformed UUID 變成 500。
+            continue
+    rows = list(
+        db.scalars(
+            select(TaskInspectionItem).where(
+                TaskInspectionItem.project_id == project_id,
+                TaskInspectionItem.id.in_(item_ids),
+            )
+        )
+    )
+    lock_rows(
+        db,
+        ProjectInspectionItem,
+        {row.project_inspection_item_id for row in rows},
+        shared=True,
+    )
+    tasks = lock_rows(
+        db, InspectionTask, {row.task_id for row in rows}, shared=True
+    )
+    lock_rows(
+        db,
+        ProjectZone,
+        {task.zone_id for task in tasks if task.zone_id is not None},
+        shared=True,
+    )
+
+
 def save_report_selections(
     db: Session,
     report_id: UUID,
@@ -891,6 +946,7 @@ def save_report_selections(
             409,
             details=["這份報告目前的狀態不能修改挑選範圍。"],
         )
+    lock_selection_sources(db, report.project_id, selections)
     tree = load_source_tree(db, report.project_id)
     normalized = []
     seen: set[tuple[str, UUID]] = set()

@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
-from app.auth.access import require_login_access
+from app.auth.access import require_project_permission
 from app.auth.dependencies import get_db
 from app.models import Project, User
 from app.services.permissions import calculate_effective_access
@@ -25,7 +25,9 @@ from app.services.report_source_service import expand_selections, source_items
 
 router = APIRouter(tags=["report-preview"])
 _db = Depends(get_db, scope="function")
-_login = Depends(require_login_access, scope="function")
+_login = Depends(
+    require_project_permission("report.generate"), scope="function"
+)
 
 
 class ExpandSourcesBody(BaseModel):

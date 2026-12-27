@@ -1,15 +1,15 @@
 """RPT-AC25：專案報告挑選預覽 API 契約。"""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app.api.v1 import report_preview
-from app.auth.access import require_login_access
-from app.auth.dependencies import get_db
+from app.auth.dependencies import get_db, require_login
 from app.main import create_app
 from app.models import (
     InspectionTask,
@@ -42,7 +42,7 @@ def test_production_report_preview_is_read_only_and_hides_storage_keys(
         return operator
 
     app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[require_login_access] = override_user
+    app.dependency_overrides[require_login] = override_user
     client = TestClient(app, base_url="https://testserver")
     reports_before = db_session.scalar(
         select(func.count()).select_from(Report)
@@ -125,7 +125,7 @@ def test_report_preview_requires_all_existing_read_gates(
         return operator
 
     app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[require_login_access] = override_user
+    app.dependency_overrides[require_login] = override_user
     client = TestClient(app, base_url="https://testserver")
 
     response = client.get(
@@ -165,7 +165,7 @@ def test_report_preview_hides_draft_sources_even_for_admin(
         return operator
 
     app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[require_login_access] = override_user
+    app.dependency_overrides[require_login] = override_user
     client = TestClient(app, base_url="https://testserver")
 
     response = client.get(
@@ -187,6 +187,7 @@ def test_report_preview_date_filters_use_taiwan_calendar_days(db_session):
     task = db_session.get(InspectionTask, world["task_item"].task_id)
     # 台灣 12/1 07:59 是 UTC 11/30 23:59，必須屬於台灣 12/1。
     task.completed_at = datetime(2026, 11, 30, 23, 59, tzinfo=UTC)
+    task.inspection_date = date(2026, 12, 1)
     db_session.flush()
     app = create_app()
 
@@ -197,62 +198,57 @@ def test_report_preview_date_filters_use_taiwan_calendar_days(db_session):
         return operator
 
     app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[require_login_access] = override_user
+    app.dependency_overrides[require_login] = override_user
     client = TestClient(app, base_url="https://testserver")
     same_day = client.get(
         f"/api/v1/projects/{world['project'].id}/report-preview/sources",
         params={
-            "completed_from": "2026-12-01",
-            "completed_to": "2026-12-01",
+            "inspection_date_from": "2026-12-01",
+            "inspection_date_to": "2026-12-01",
         },
     )
     assert same_day.status_code == 200, same_day.text
     assert any(
-        row["id"] == str(world["task_item"].id)
+        row["id"] == str(world["task_item"].task_id)
         for row in same_day.json()["items"]
     )
     next_day_only = client.get(
         f"/api/v1/projects/{world['project'].id}/report-preview/sources",
-        params={"completed_from": "2026-12-02"},
+        params={"inspection_date_from": "2026-12-02"},
     )
     assert next_day_only.status_code == 200, next_day_only.text
     assert next_day_only.json()["items"] == []
     reversed_range = client.get(
         f"/api/v1/projects/{world['project'].id}/report-preview/sources",
         params={
-            "completed_from": "2026-12-02",
-            "completed_to": "2026-12-01",
+            "inspection_date_from": "2026-12-02",
+            "inspection_date_to": "2026-12-01",
         },
     )
     assert reversed_range.status_code == 422
     mixed_timezone = client.get(
         f"/api/v1/projects/{world['project'].id}/report-preview/sources",
         params={
-            "completed_from": "2026-12-01T00:00:00",
-            "completed_to": "2026-12-01T23:59:59Z",
+            "inspection_date_from": "2026-12-01T00:00:00",
+            "inspection_date_to": "2026-12-01T23:59:59Z",
         },
     )
     assert mixed_timezone.status_code == 422
     naive_single_bound = client.get(
         f"/api/v1/projects/{world['project'].id}/report-preview/sources",
-        params={"completed_from": "2026-12-01T00:00:00"},
+        params={"inspection_date_from": "2026-12-01T00:00:00"},
     )
     assert naive_single_bound.status_code == 422
     one_sided_aware = client.get(
         f"/api/v1/projects/{world['project'].id}/report-preview/sources",
-        params={"completed_from": "2026-12-01T00:00:00Z"},
+        params={"inspection_date_from": "2026-12-01T00:00:00Z"},
     )
-    assert one_sided_aware.status_code == 200, one_sided_aware.text
-    assert one_sided_aware.json()["items"] == []
+    assert one_sided_aware.status_code == 422, one_sided_aware.text
     prior_aware = client.get(
         f"/api/v1/projects/{world['project'].id}/report-preview/sources",
-        params={"completed_from": "2026-11-30T00:00:00Z"},
+        params={"inspection_date_from": "2026-11-30T00:00:00Z"},
     )
-    assert prior_aware.status_code == 200, prior_aware.text
-    assert any(
-        row["id"] == str(world["task_item"].id)
-        for row in prior_aware.json()["items"]
-    )
+    assert prior_aware.status_code == 422, prior_aware.text
 
 
 def test_report_preview_taiwan_day_boundaries_are_inclusive(db_session):
@@ -263,7 +259,7 @@ def test_report_preview_taiwan_day_boundaries_are_inclusive(db_session):
     task = db_session.get(InspectionTask, world["task_item"].task_id)
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db_session
-    app.dependency_overrides[require_login_access] = lambda: operator
+    app.dependency_overrides[require_login] = lambda: operator
     client = TestClient(app, base_url="https://testserver")
     url = f"/api/v1/projects/{world['project'].id}/report-preview/sources"
 
@@ -274,17 +270,20 @@ def test_report_preview_taiwan_day_boundaries_are_inclusive(db_session):
         (datetime(2026, 12, 1, 16, 0, tzinfo=UTC), False),
     ):
         task.completed_at = instant
+        task.inspection_date = instant.astimezone(
+            ZoneInfo("Asia/Taipei")
+        ).date()
         db_session.flush()
         response = client.get(
             url,
             params={
-                "completed_from": "2026-12-01",
-                "completed_to": "2026-12-01",
+                "inspection_date_from": "2026-12-01",
+                "inspection_date_to": "2026-12-01",
             },
         )
         assert response.status_code == 200, response.text
         included = any(
-            row["id"] == str(world["task_item"].id)
+            row["id"] == str(world["task_item"].task_id)
             for row in response.json()["items"]
         )
         assert included is expected
@@ -296,13 +295,13 @@ def test_non_admin_member_reads_only_granted_project_sources(db_session):
     db_session.flush()
     world = _world(db_session, owner)
     operator = create_root_user_with_company(db_session, "RPT1090MEM")
-    # 專案查閱人員已持有 inspection_result.read。
+    # 來源挑選限工程師以上（RPT-R24），查閱角色不能建立報告。
     member = ProjectMember(
         project_id=world["project"].id,
         user_id=operator.id,
         created_by=owner.id,
         updated_by=owner.id,
-        role="viewer",
+        role="engineer",
     )
     db_session.add(member)
     db_session.flush()
@@ -315,14 +314,14 @@ def test_non_admin_member_reads_only_granted_project_sources(db_session):
         return operator
 
     app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[require_login_access] = override_user
+    app.dependency_overrides[require_login] = override_user
     client = TestClient(app, base_url="https://testserver")
     response = client.get(
         f"/api/v1/projects/{world['project'].id}/report-preview/sources"
     )
     assert response.status_code == 200, response.text
     assert any(
-        row["id"] == str(world["task_item"].id)
+        row["id"] == str(world["task_item"].task_id)
         for row in response.json()["items"]
     )
     assert not db_session.get(User, operator.id).is_admin

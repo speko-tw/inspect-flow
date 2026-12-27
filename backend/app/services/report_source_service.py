@@ -69,17 +69,18 @@ def source_items(
     )
     task_ids = {UUID(item["task_id"]) for item in tree.items}
     refs = report_refs_for_tasks(db, list(task_ids), include_unissued=True)
+    items = tree.items
     if in_report == "NONE":
-        tree.items = [
+        items = [
             item for item in tree.items if not refs.get(UUID(item["task_id"]))
         ]
     elif in_report == "ANY":
-        tree.items = [
+        items = [
             item for item in tree.items if refs.get(UUID(item["task_id"]))
         ]
     defect_counts = _open_defect_counts(db, task_ids)
     grouped: dict[str, list[dict]] = defaultdict(list)
-    for item in tree.items:
+    for item in items:
         grouped[item["task_id"]].append(item)
     return [
         _public_source(items, refs, defect_counts)

@@ -113,6 +113,10 @@ class ErrorCode(DescribedStrEnum):
         "report.batch_too_large",
         "A report batch cannot contain more than 20 groups.",
     )
+    REPORT_TEMPLATE_UNAVAILABLE = (
+        "report.template_unavailable",
+        "這份報告樣板無法使用。",
+    )
     REPORT_IDEMPOTENCY_CONFLICT = (
         "report.idempotency_conflict",
         "This idempotency key was already used with different content.",

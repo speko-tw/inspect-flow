@@ -3,6 +3,7 @@
 import hashlib
 import json
 from collections import defaultdict
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import select
@@ -14,20 +15,21 @@ from app.models import (
     InspectionTask,
     Project,
     ProjectInspectionItem,
+    ProjectZone,
     ReportSeries,
     ReportTemplate,
     TaskInspectionItem,
+)
+from app.services.lock_rows import lock_rows
+from app.services.project_lifecycle import (
+    LifecycleError,
+    require_project_writable,
 )
 from app.services.report_form import form_defaults
 from app.services.report_selection import SourceTree, load_source_tree
 from app.services.report_source_service import (
     _open_defect_counts,
     expand_selections,
-)
-from app.services.lock_rows import lock_rows
-from app.services.project_lifecycle import (
-    LifecycleError,
-    require_project_writable,
 )
 from app.services.report_state import (
     _check_template,
@@ -42,14 +44,18 @@ def selected_sources(
 ) -> tuple[SourceTree, list[InspectionTask]]:
     """驗證查驗單可用性及檢查層級，並取出整張來源樹。"""
     requested = list(dict.fromkeys(task_ids))
-    tasks = list(
-        db.scalars(
-            select(InspectionTask).where(
-                InspectionTask.project_id == project_id,
-                InspectionTask.id.in_(requested),
+    tasks = (
+        list(
+            db.scalars(
+                select(InspectionTask).where(
+                    InspectionTask.project_id == project_id,
+                    InspectionTask.id.in_(requested),
+                )
             )
         )
-    ) if requested else []
+        if requested
+        else []
+    )
     by_id = {task.id: task for task in tasks}
     tree = load_source_tree(db, project_id, task_ids=set(requested))
     items_by_task: dict[str, list[dict]] = defaultdict(list)
@@ -82,7 +88,7 @@ def selected_sources(
     selected_levels = {task.inspection_level for task in tasks}
     if len(selected_levels) > 1:
         level_by_id = {task.id: task.inspection_level for task in tasks}
-        first_level = tasks[0].inspection_level
+        first_level = level_by_id[requested[0]]
         conflicts = [
             str(task_id)
             for task_id in requested
@@ -128,7 +134,9 @@ def expansion_warnings(
     return warnings
 
 
-def _groups(tasks: list[InspectionTask], group_by: list[str]) -> list[dict]:
+def _groups(
+    tasks: list[InspectionTask], group_by: Sequence[str]
+) -> list[dict]:
     """建立穩定排序的整批或（系統名稱、類型）群組。"""
     if not group_by:
         return [{"task_ids": [task.id for task in tasks]}]
@@ -138,7 +146,8 @@ def _groups(tasks: list[InspectionTask], group_by: list[str]) -> list[dict]:
     result = []
     for (system_name, inspection_type), task_ids in sorted(grouped.items()):
         task = next(
-            row for row in tasks
+            row
+            for row in tasks
             if row.system_name == system_name
             and row.inspection_type == inspection_type
         )
@@ -156,7 +165,7 @@ def batch_preview(
     db: Session,
     project_id: UUID,
     task_ids: list[UUID],
-    group_by: list[str],
+    group_by: Sequence[str],
 ) -> tuple[SourceTree, list[InspectionTask], list[dict]]:
     """唯讀驗證並計算批次分組。"""
     tree, tasks = selected_sources(db, project_id, task_ids)
@@ -166,13 +175,70 @@ def batch_preview(
     return tree, tasks, groups
 
 
+def lock_report_sources(
+    db: Session,
+    project_id: UUID,
+    task_ids: list[UUID],
+    version_id: UUID,
+) -> tuple[SourceTree, list[InspectionTask]]:
+    """建立前依共用鎖序保護整張來源，鎖後重驗以避免半張收錄。"""
+    try:
+        require_project_writable(db, project_id, report=True)
+    except LifecycleError as exc:
+        raise APIError(ErrorCode(exc.code), exc.status) from exc
+    tree, tasks = selected_sources(db, project_id, task_ids)
+    # 全域鎖序：生命週期 → 樣板 → 檢查表 → 查驗單 → 子列 → 專案。
+    _check_template(db, version_id, project_id)
+    task_id_set = {task.id for task in tasks}
+    task_items = list(
+        db.scalars(
+            select(TaskInspectionItem).where(
+                TaskInspectionItem.task_id.in_(task_id_set)
+            )
+        )
+    )
+    checklist_ids = {item.project_inspection_item_id for item in task_items}
+    lock_rows(db, ProjectInspectionItem, checklist_ids)
+    locked_tasks = lock_rows(db, InspectionTask, task_id_set)
+    # 鎖單後若子項或所屬檢查表已改變，回滾重試；不可反向補鎖檢查表。
+    expected_items = {
+        (item.id, item.project_inspection_item_id) for item in task_items
+    }
+    current_items = set(
+        db.execute(
+            select(
+                TaskInspectionItem.id,
+                TaskInspectionItem.project_inspection_item_id,
+            ).where(TaskInspectionItem.task_id.in_(task_id_set))
+        ).all()
+    )
+    if current_items != expected_items:
+        raise APIError(ErrorCode.SERVER_BUSY, 503)
+    locked_task_items = lock_rows(
+        db, TaskInspectionItem, (item.id for item in task_items)
+    )
+    if {row.id for row in locked_tasks} != task_id_set or {
+        row.id for row in locked_task_items
+    } != {item.id for item in task_items}:
+        raise APIError(ErrorCode.SERVER_BUSY, 503)
+    tree, tasks = selected_sources(db, project_id, task_ids)
+    lock_rows(
+        db,
+        ProjectZone,
+        {task.zone_id for task in tasks if task.zone_id is not None},
+        shared=True,
+    )
+    _lock_project(db, project_id)
+    return tree, tasks
+
+
 def create_report_batch(
     db: Session,
     *,
     project_id: UUID,
     actor_id: UUID,
     task_ids: list[UUID],
-    group_by: list[str],
+    group_by: Sequence[str],
     template_version_id: UUID | None,
     idempotency_key: UUID,
 ) -> tuple[dict, bool]:
@@ -227,30 +293,10 @@ def create_report_batch(
         storage = LocalStorage(get_storage_settings().root)
         version_id = _demo_template(db, storage, actor_id).id
 
-    # 全域鎖序：生命週期 → 樣板 → 檢查表 → 查驗單 → 子列 → 專案。
-    _check_template(db, version_id, project_id)
-    task_id_set = {task.id for task in tasks}
-    task_items = list(
-        db.scalars(
-            select(TaskInspectionItem).where(
-                TaskInspectionItem.task_id.in_(task_id_set)
-            )
-        )
-    )
-    checklist_ids = {
-        item.project_inspection_item_id for item in task_items
-    }
-    lock_rows(db, ProjectInspectionItem, checklist_ids)
-    locked_tasks = lock_rows(db, InspectionTask, task_id_set)
-    locked_task_items = lock_rows(
-        db, TaskInspectionItem, (item.id for item in task_items)
-    )
-    if {row.id for row in locked_tasks} != task_id_set or {
-        row.id for row in locked_task_items
-    } != {item.id for item in task_items}:
-        raise APIError(ErrorCode.SERVER_BUSY, 503)
-    tree, tasks, groups = batch_preview(db, project_id, task_ids, group_by)
-    _lock_project(db, project_id)
+    tree, tasks = lock_report_sources(db, project_id, task_ids, version_id)
+    groups = _groups(tasks, group_by)
+    if len(groups) > 20:
+        raise APIError(ErrorCode.REPORT_BATCH_TOO_LARGE, 422)
     previous = db.scalar(select(IdempotencyRequest).where(*predicate))
     if previous is not None:
         if previous.request_fingerprint != fingerprint:

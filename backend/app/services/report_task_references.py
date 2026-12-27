@@ -20,12 +20,11 @@ from app.models import (
     TaskRequirementSnapshot,
     TaskSnapshotPoint,
 )
-from app.services.report_selection import load_source_tree
-from app.services.report_state import lock_report_row, lock_template_row
 from app.services.project_lifecycle import (
     LifecycleError,
     require_project_writable,
 )
+from app.services.report_state import lock_report_row, lock_template_row
 
 _OPEN_STATES = ("DRAFT", "GENERATING", "PENDING_ISSUE")
 _VISIBLE_STATES = (*_OPEN_STATES, "ISSUED")
@@ -78,8 +77,13 @@ def report_refs_for_tasks(
         )
         .order_by(Report.created_at, Report.id)
     ).all()
+    seen: set[tuple[UUID, UUID]] = set()
     for item_id, report, series in rows:
-        output[source_to_task[item_id]].append(
+        task_id = source_to_task[item_id]
+        if (task_id, report.id) in seen:
+            continue
+        seen.add((task_id, report.id))
+        output[task_id].append(
             {
                 "id": str(report.id),
                 "number": series.document_number,
@@ -136,7 +140,7 @@ def lock_open_reports_for_task(db: Session, task_id: UUID) -> list[UUID]:
                 )
             )
         )
-        # RPT-R42 uses the shared lifecycle → template → report lock order.
+        # RPT-R42：沿用生命週期 → 樣板 → 報告的共用鎖序。
         for template_id in sorted(template_ids, key=str):
             lock_template_row(db, template_id, shared=True)
     locked: list[UUID] = []

@@ -170,6 +170,11 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         "GET",
         "/api/v1/projects/{project_id}/report-preview/sources",
     )
+    report_source_routes = {
+        report_preview_sources,
+        ("POST", "/api/v1/projects/{project_id}/reports:expand"),
+        ("POST", "/api/v1/projects/{project_id}/reports:batch-create"),
+    }
     batch_member_roles = (
         "POST",
         "/api/v1/projects/{project_id}/members:batch-roles",
@@ -353,25 +358,32 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         ("GET", issuance_prefix + "/history"): "report.read_history",
         ("GET", issuance_prefix + "/issued.{extension}"): "report.read",
     }
-    assert set(routes) == member_routes | set(
-        company_routes
-    ) | lifecycle_routes | roster_routes | report_routes | set(
-        issuance_routes
-    ) | {
-        manager_assignment,
-        manager_candidates,
-        project_update,
-        create_project,
-        cross_project_list,
-        planning_project_get,
-        workflow_summary,
-        report_preview_sources,
-        batch_member_roles,
-        apply_template,
-        save_template,
-        list_inspection_items,
-        ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
-    } | planning_routes | set(sheet_open_routes)
+    assert (
+        set(routes)
+        == member_routes
+        | set(company_routes)
+        | lifecycle_routes
+        | roster_routes
+        | report_routes
+        | set(issuance_routes)
+        | {
+            manager_assignment,
+            manager_candidates,
+            project_update,
+            create_project,
+            cross_project_list,
+            planning_project_get,
+            workflow_summary,
+            batch_member_roles,
+            apply_template,
+            save_template,
+            list_inspection_items,
+            ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
+        }
+        | planning_routes
+        | set(sheet_open_routes)
+        | report_source_routes
+    )
     for route, code in company_routes.items():
         declaration = routes[route]
         assert declaration is not None
@@ -445,9 +457,11 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     declaration = routes[workflow_summary]
     assert declaration is not None
     assert declaration.level is AccessLevel.LOGIN_REQUIRED
-    declaration = routes[report_preview_sources]
-    assert declaration is not None
-    assert declaration.level is AccessLevel.LOGIN_REQUIRED
+    for route in report_source_routes:
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is AccessLevel.PROJECT_PERMISSION
+        assert declaration.permission_code == "report.generate"
     # ADM-R13 adds batch role replacement under the same project access
     # requirement as individual member role changes.
     declaration = routes[batch_member_roles]

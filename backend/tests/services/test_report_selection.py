@@ -265,6 +265,8 @@ def test_report_source_tree_saves_selection_and_builds_view_model(
     session, operator
 ):
     world = _world(session, operator)
+    # RPT-R01：資格依完成狀態；已撤回的 needs_reinspection 不再判斷資格。
+    world["recheck_item"].item_status = "PENDING"
     world["overview"].created_at = datetime(2026, 12, 16, 9, tzinfo=UTC)
     world["photo"].captured_at = datetime(2026, 12, 16, 10, tzinfo=UTC)
     world["photo"].created_at = datetime(2026, 12, 16, 10, 30, tzinfo=UTC)
@@ -275,7 +277,7 @@ def test_report_source_tree_saves_selection_and_builds_view_model(
     ineligible = by_id[str(world["recheck_item"].id)]
     assert eligible["eligible"] is True
     assert ineligible["eligible"] is False
-    assert ineligible["ineligible_reason"] == "needs_reinspection"
+    assert ineligible["ineligible_reason"] == "NOT_COMPLETED"
     filtered = list_report_sources(
         session,
         report.id,
@@ -382,10 +384,9 @@ def test_report_source_tree_saves_selection_and_builds_view_model(
     assert world["result"].comment is None
 
 
-def test_selection_rejects_reinspection_and_cross_level_items(
-    session, operator
-):
+def test_selection_rejects_incomplete_and_cross_level_items(session, operator):
     world = _world(session, operator)
+    world["recheck_item"].item_status = "PENDING"
     with pytest.raises(APIError):
         save_report_selections(
             session,
@@ -399,7 +400,7 @@ def test_selection_rejects_reinspection_and_cross_level_items(
                 }
             ],
         )
-    world["recheck_item"].needs_reinspection = False
+    world["recheck_item"].item_status = "COMPLETED"
     session.flush()
     same_level = save_report_selections(
         session,
@@ -837,7 +838,7 @@ def test_view_model_omits_unselected_result_and_rejects_newly_ineligible(
         generated_at=_NOW,
     )
     assert view["inspection_items"][0]["points"][0]["result"] is None
-    world["task_item"].needs_reinspection = True
+    world["task_item"].item_status = "PENDING"
     session.flush()
     with pytest.raises(APIError) as exc_info:
         build_report_view_model(

@@ -854,6 +854,10 @@ def _generate_in_slot(
                 ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
                 {"code": "INVALID_TEMPLATE"},
             )
+        from app.services.report_selection import lock_selection_sources
+
+        _check_template(db, template_version.id, project_id)
+        lock_selection_sources(db, project_id, selections)
         report = create_draft(
             db,
             project_id=project_id,

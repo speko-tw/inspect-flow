@@ -5,7 +5,14 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
@@ -22,6 +29,7 @@ from app.models import (
     ReportSelection,
     ReportSeries,
     ReportSnapshot,
+    ReportTemplate,
     User,
 )
 from app.services.audit import record_audit_event
@@ -39,6 +47,7 @@ from app.services.report_selection import (
     detect_stale_previews,
     keep_valid_text_overrides,
     load_source_tree,
+    lock_selection_sources,
     save_report_selections,
     save_report_text_overrides,
     validate_report_text_overrides,
@@ -81,6 +90,16 @@ class DraftReportBody(BaseModel):
         default=None, max_length=10000
     )
     document_number: StrictStr | None = Field(default=None, max_length=100)
+    task_ids: list[UUID] | None = Field(
+        default=None, min_length=1, max_length=200
+    )
+
+    @model_validator(mode="after")
+    def _one_source_mode(self):
+        """整張查驗單與逐項勾選不可同時提供（RPT-R41）。"""
+        if self.task_ids is not None and self.selections is not None:
+            raise ValueError("task_ids 與 selections 不可同時提供")
+        return self
 
 
 class ReportFormBody(BaseModel):
@@ -832,10 +851,23 @@ def create_project_report(
     from app.storage import LocalStorage, get_storage_settings
 
     try:
-        if body.template_version_id is None and not body.selections:
+        if (
+            body.template_version_id is None
+            and not body.selections
+            and not body.task_ids
+        ):
             raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
         storage = LocalStorage(get_storage_settings().root)
         version_id = body.template_version_id
+        project = db.get(Project, project_id)
+        assert project is not None
+        if version_id is None and project.default_report_template_id:
+            template = db.get(
+                ReportTemplate, project.default_report_template_id
+            )
+            if template is None or template.active_version_id is None:
+                raise APIError(ErrorCode.REPORT_TEMPLATE_UNAVAILABLE, 422)
+            version_id = template.active_version_id
         if version_id is None:
             try:
                 version_id = _demo_template(db, storage, user.id).id
@@ -854,11 +886,29 @@ def create_project_report(
             ship_builtin_before_use(
                 db, storage, version_id=version_id, actor_id=user.id
             )
+        selected_rows = (
+            [row.model_dump() for row in body.selections]
+            if body.selections is not None
+            else None
+        )
+        if body.task_ids is not None:
+            from app.services.report_batch import lock_report_sources
+            from app.services.report_source_service import expand_selections
+
+            tree, _tasks = lock_report_sources(
+                db, project_id, body.task_ids, version_id
+            )
+            selected_rows = expand_selections(tree, body.task_ids)
+        elif selected_rows is not None:
+            from app.services.report_state import _check_template
+
+            _check_template(db, version_id, project_id)
+            lock_selection_sources(db, project_id, selected_rows)
         numbering = body.numbering.model_dump() if body.numbering else None
         # 從挑選範圍建立的報告一律用專案的預設編號格式，不因選了哪份
         # 樣板而改變。
         if numbering is None and (
-            body.template_version_id is None or body.selections
+            body.template_version_id is None or selected_rows
         ):
             project = db.get(Project, project_id)
             assert project is not None
@@ -874,8 +924,7 @@ def create_project_report(
             actor_id=user.id,
             document_number=body.document_number,
         )
-        if body.selections is not None:
-            selected_rows = [row.model_dump() for row in body.selections]
+        if selected_rows is not None:
             save_report_selections(db, report.id, user.id, selected_rows)
             project = db.get(Project, project_id)
             assert project is not None
@@ -1283,6 +1332,8 @@ def update_project_report_selections(
     """改範圍只改同份草稿，與表單寫入共用專案鎖及修訂保護。"""
     _authorize(db, project_id, user)
     report = _lock_record(db, project_id, report_id)
+    selected_rows = [row.model_dump() for row in body.selections]
+    lock_selection_sources(db, project_id, selected_rows)
     _lock_project(db, project_id)
     _reject_generating(report, "修改挑選範圍")
     if body.expected_form_revision != report.form_revision:
