@@ -989,8 +989,9 @@ def seed(base: str, code: str, profile: str = "full") -> dict:
                 if row["point_id"] == point["point_id"]
             )
             history_outcomes = [record["state"] for record in history]
-            expected_outcomes = ["IMPROVING", "IMPROVED"]
-            follow_up_record = history[-1]
+            # 改善歷程最新的在前，示範要驗的是最後一次（已改善）的照片。
+            expected_outcomes = ["IMPROVED", "IMPROVING"]
+            follow_up_record = history[0]
             has_follow_up_photo = len(follow_up_record["photos"]) == 1
             history_matches = history_outcomes == expected_outcomes
             if not history_matches or not has_follow_up_photo:

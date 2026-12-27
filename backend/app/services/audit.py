@@ -1638,6 +1638,23 @@ register_audit_event(
 )
 
 register_audit_event(
+    "inspection_result.deficiency_registered",
+    entity_type="inspection_result",
+    kind=AuditEventKind.CREATED,
+    fields=(
+        "project_id",
+        "task_id",
+        "point_id",
+        "deficiency_id",
+        "place_note",
+        "description",
+        "severity",
+    ),
+    nullable_fields=("place_note",),
+    project_scoped=True,
+)
+
+register_audit_event(
     "inspection_result.follow_up_registered",
     entity_type="inspection_result",
     kind=AuditEventKind.CREATED,
@@ -1836,5 +1853,41 @@ register_audit_event(
     kind=AuditEventKind.UPDATED,
     fields=("point_ids", "discarded_draft_count"),
     always_recorded=("discarded_draft_count",),
+    project_scoped=True,
+)
+
+
+# SHT-R103：停用與恢復必須記錄前後狀態。
+register_audit_event(
+    "project_zone.active_changed",
+    entity_type="project_zone",
+    kind=AuditEventKind.UPDATED,
+    fields=("is_active",),
+    project_scoped=True,
+)
+
+# SHT-R100/R102：位置事件集中於目錄，獨立載入也能驗證公開契約。
+register_audit_event(
+    "project_zone.created",
+    entity_type="project_zone",
+    kind=AuditEventKind.CREATED,
+    fields=("project_id", "name", "floor", "kind"),
+    optional_fields=("floor", "kind"),
+    nullable_fields=("floor",),
+    project_scoped=True,
+)
+register_audit_event(
+    "project_zone.updated",
+    entity_type="project_zone",
+    kind=AuditEventKind.UPDATED,
+    fields=("name", "floor"),
+    nullable_fields=("floor",),
+    project_scoped=True,
+)
+register_audit_event(
+    "project_zone.deleted",
+    entity_type="project_zone",
+    kind=AuditEventKind.DELETED,
+    fields=("project_id", "name"),
     project_scoped=True,
 )

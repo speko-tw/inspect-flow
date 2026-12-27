@@ -145,7 +145,7 @@
 | SHT-R71 | 完成前修改判定、不適用種類／原因、不符合說明、嚴重度或實測值，**必須**在操作紀錄留前一版（`inspection_result.overwritten`）；首次填寫、內容相同的重送、符合項只改說明不記。 | 必須 | #1277 B |
 | SHT-R72 | 照片尚未傳完時，畫面不得顯示「已暫存」，要顯示尚有幾張未上傳；照片上傳佇列屬現場層級，離開填寫頁後仍繼續；重新整理後的保留不在本版（#811）。 | 不得／必須 | 負責人定案 |
 | SHT-R73 | 現場得從相簿一次選多張；拍照與相簿兩個入口都要保留（`capture_source` 必填）。 | 必須 | FEV-R26 |
-| SHT-R74 | 缺失一處一筆（`result_deficiencies`），一個檢查項目可多筆；完成單時，伺服器為每個有效的 `FAIL` 結果自動建立第一筆。只在 `COMPLETED` 的單登記。「新增另一處」的 API 於 0.8.0 提供，畫面可後續版本補。 | 必須 | #1140 |
+| SHT-R74 | 缺失一處一筆（`result_deficiencies`），一個檢查項目可多筆；完成單時，伺服器為每個有效的 `FAIL` 結果自動建立第一筆。只在 `COMPLETED` 的單登記。每筆缺失都必須有嚴重度，含代業主登記；自動建立取自結果，「新增另一處」由登記人必選，不沿用預設。「新增另一處」的 API 於 0.8.0 提供，畫面可後續版本補。完成後更正不符合說明時，仍等於更正前文字、且未被報告選取或快照收錄的 AUTO 缺失說明，在同一交易同步並納入更正稽核；人工改過或已收錄者不動。 | 必須 | #1140 |
 | SHT-R75 | 改善紀錄 `deficiency_follow_ups` 只增不改；狀態為 `IMPROVING` 改善中、`IMPROVED` 已改善；說明不論「改善中」或「已改善」都必填（沿用 CMV-R13，不弱化），`IMPROVED` 另須至少一張改善後照片；未通過＝再登記一筆 `IMPROVING`。缺失狀態由最新一筆推導（無紀錄＝待處理）。 | 必須 | #1140 |
 | SHT-R76 | 查核人員以上得登記 `IMPROVING` 與補照片；`IMPROVED` 限工程師以上；新增另一處缺失限工程師以上。 | 必須 | CMV-R16 |
 | SHT-R77 | 處置方式 `method` 選填單選：`INTAKE`＝`RETURN` 退貨、`EXCHANGE` 換貨、`RECHECK` 複驗；`BUILD`＝`REPAIR` 修復、`REWORK` 拆除重做；`TEST`＝`RETEST` 修復後重測；各類型另可選 `OTHER`。 | 必須 | 負責人定案 |
@@ -305,7 +305,7 @@
 | `seq` | int | 否 | 同一結果內從 1 起；`(result_id, seq)` 唯一 |
 | `place_note` | str(200) | 空 | 這一處在哪裡 |
 | `description` | str(1000) | 否 | trim 非空；自動建立者取結果的說明 |
-| `severity` | str(8) | 否 | 取自結果當時嚴重度（快照） |
+| `severity` | str(8) | 否 | 每筆必填；自動缺失取自結果當時嚴重度，手動缺失由登記人選擇 |
 | `origin` | str(8) | 否 | `AUTO`（完成時建立）／`MANUAL` |
 | `created_by_snapshot` | json | 否 | `AUTO` 為完成者 |
 
@@ -437,7 +437,7 @@
 - 路徑前綴 `/api/v1`（API-R01）；ID 為 UUID；欄位名稱為 `snake_case`；日期 `YYYY-MM-DD`；時間 UTC `Z`；數量為十進位字串（例 `"24"`、`"1.5"`），不用浮點數。
 - 錯誤沿用共用封包：`{"error": {"code": "...", "fields": [{"path", "code"}], "details": ...}}`；欄位錯誤路徑為 JSON Pointer（API-R10～R13），例如 `/rows/2/name`、`/rows/0/locations/1/zone_id`。`error.code` 為 `<resource>.<reason>`。
 - **版本衝突**一律 409，回 `{"error": {"code": "..."}, "current": {…目前內容…}}`（沿用結果寫入的做法）。
-- **冪等**：開單、照片上傳（含改善照片）與改善登記需要 `Idempotency-Key`（UUID，header）；其他端點靠狀態前置條件（重送會得到 `invalid_transition` 409）。
+- **冪等**：開單、照片上傳（含改善照片）、手動新增另一處缺失與改善登記需要 `Idempotency-Key`（UUID，header）；其他端點靠狀態前置條件（重送會得到 `invalid_transition` 409）。
 - **分頁**：cursor 分頁（API-R08）。查詢 `limit`（預設 50、最大 100）與 `cursor`；回應 `{"items": […], "next_cursor": string 或 null}`。cursor 綁定當時的篩選組合，換篩選拿舊 cursor 回 422 `request.validation_failed`。
 - **權限**：專案範圍端點由後端依 `calculate_effective_access` 判斷；非成員或不存在回 404，無權限回 403（沿用）。每個端點都要有路由存取宣告與契約測試（`test_route_access.py`、`project_write_routes.json`）。
 - 草稿單只有工程師以上看得到，其餘回 404；其他可見範圍見 R58，計數一律依呼叫者可見的單計算。
@@ -740,7 +740,7 @@
 **缺失**
 
 - `GET …/deficiencies` → `{"items": [{"id", "result_id", "point_id", "seq", "place_note", "description", "severity", "origin", "state": "OPEN"｜"IMPROVING"｜"IMPROVED", "follow_ups": [{"id", "state", "method", "note", "photos": [photo_id…], "created_by", "created_at"}]}]}`；`state` 由最新改善紀錄推導；`follow_ups` 新的在前；每筆缺失另帶 `allowed_actions`（值：`register_improving`、`register_improved`、`add_place`），僅供顯示（R56），結案或封存的專案為空。
-- `POST …/results/{point_id}/deficiencies` body `{"place_note": "東側第 2 跨", "description": "吊架鬆脫"}` → 201；僅 `COMPLETED`、該結果為有效 `FAIL`。
+- `POST …/results/{point_id}/deficiencies` body `{"place_note": "東側第 2 跨", "description": "吊架鬆脫", "severity": "MODERATE"}` → 201；僅 `COMPLETED`、該結果為有效 `FAIL`。`severity` 必填且為 `MINOR`／`MODERATE`／`SEVERE`，含代業主登記，缺漏或非法值回 422。必須帶 `Idempotency-Key`，沿用共用冪等表，以操作者、專案與 `DEFICIENCY_CREATE` 用途隔離；同鍵同內容回原結果（200 與 `Idempotent-Replay: true`），不同內容回 409 `deficiency.idempotency_conflict`。
 - `POST …/follow-ups`：
 
 ```json
@@ -752,8 +752,8 @@
 }
 ```
 
-  兩種 `state` 都需 `note` 非空（缺少 422 `/note`＝`field.required`）；`IMPROVED` 另需至少一個 `photo_ids`（須是本缺失、`evidence.deficiency_id` 相符且尚未綁定的改善照片），缺少 422 `deficiency.photo_required`；`method` 不符類型 422 `deficiency.method_not_allowed`；單不是 `COMPLETED` 409 `inspection_result.task_locked`；呼叫者只有查核人員權限卻送 `IMPROVED` 403。成功 201 回新增的紀錄；**必須**帶 `Idempotency-Key`：同鍵同內容回 200 與原回應（不重複登記），同鍵不同內容 409 `deficiency.idempotency_conflict`；`(deficiency_id, upload_key)` 唯一鍵的衝突在鎖內轉為上述回放，不得 500。
-- `POST …/follow-up-photos`：沿用現有 multipart 照片上傳契約與冪等（`capture_source`、`Idempotency-Key`）；照片存入時寫 `evidence.deficiency_id`（`follow_up_id` 尚空），登記改善時以 `photo_ids` 綁到新的 `follow_up_id`；`photo_ids` 必須是本缺失的、尚未綁定的照片。
+  兩種 `state` 都需 `note` 非空（缺少 422 `/note`＝`field.required`）；`IMPROVED` 另需至少一個 `photo_ids`（須是本缺失、`evidence.deficiency_id` 相符且尚未綁定的改善照片），缺少 422 `deficiency.photo_required`，`fields` 以 `/photo_ids`＝`field.required` 定位；`method` 不符類型 422 `deficiency.method_not_allowed`，以 `/method`＝`field.invalid` 定位；單不是 `COMPLETED` 409 `inspection_result.task_locked`；呼叫者只有查核人員權限卻送 `IMPROVED` 403。成功 201 回新增的紀錄；**必須**帶 `Idempotency-Key`：同鍵同內容回 200 與原回應（不重複登記），同鍵不同內容 409 `deficiency.idempotency_conflict`；`(deficiency_id, upload_key)` 唯一鍵的衝突在鎖內轉為上述回放，不得 500。
+- `POST …/follow-up-photos`：沿用現有 multipart 照片上傳契約與冪等（`capture_source`、`Idempotency-Key`）；照片存入時寫 `evidence.deficiency_id`（`follow_up_id` 尚空），登記改善時以 `photo_ids` 綁到新的 `follow_up_id`；`photo_ids` 必須是本缺失的、尚未綁定的照片。未完成登記而留下的未綁定改善照片依 FEV-R10 保留，不做自動清除；由既有唯讀盤點列出。
 
 ### 檢查表套用
 
@@ -940,7 +940,7 @@
 | `inspection_task.deleted` | 補欄位 | 狀態、類型、系統、位置、指派人、`started_by`、批次、`creation_group_id`、`via`（`delete`／`undo_batch`） |
 | `inspection_task.corrected` | 沿用 | 結果層級更正（備註、實測值、不適用原因、照片說明） |
 | `inspection_result.overwritten` | 新 | 檢查項目、前一版的判定、嚴重度、實測值、說明、前一版填寫者與時間；只列有變動者 |
-| `inspection_result.deficiency_registered` | 新 | 缺失、檢查項目、`place_note`、說明 |
+| `inspection_result.deficiency_registered` | 新 | 缺失、檢查項目、`place_note`、說明、嚴重度 |
 | `inspection_result.follow_up_registered` | 改 | 加缺失識別、`state`、`method`、照片數 |
 | `inspection_batch.created`、`.updated`、`.deleted` | 新 | 批次名稱（改名帶前後） |
 | `project_zone.active_changed` | 新 | 位置、`is_active` 前後 |

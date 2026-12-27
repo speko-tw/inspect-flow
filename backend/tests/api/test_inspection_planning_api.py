@@ -2981,8 +2981,15 @@ def test_every_planning_list_uses_cursor_pages(db_session, make_client):
             zone_id=zones[0].json()["id"],
         )
 
+    zone_list = admin.get(f"{base}/zones")
+    assert zone_list.status_code == 200, zone_list.text
+    assert {item["name"] for item in zone_list.json()["items"]} == {
+        "區域0",
+        "區域1",
+    }
+    assert "next_cursor" not in zone_list.json()
+
     endpoints = [
-        f"{base}/zones",
         f"{base}/inspection-tasks",
         f"{base}/inspection-items/{world['item'].id}/tasks",
         f"{base}/inspection-task-assignees",
@@ -3286,7 +3293,10 @@ def test_inspection_task_error_codes_and_project_archive_guard(
     assert renamed.json() == {
         "id": zone["id"],
         "name": "更新分區",
-        "project_id": str(project_id),
+        "floor": None,
+        "kind": "ZONE",
+        "is_active": True,
+        "sheet_count": 0,
     }
     unused = admin.post(f"{base}/zones", json={"name": "待刪分區"})
     assert unused.status_code == 201

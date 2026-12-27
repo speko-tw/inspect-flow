@@ -288,6 +288,17 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         assert declaration.level is AccessLevel.PROJECT_PERMISSION
         assert declaration.permission_code == permission
     planning_routes = {
+        ("POST", "/api/v1/projects/{project_id}/zones:batch-create"),
+        ("GET", "/api/v1/projects/{project_id}/inspection-batches"),
+        ("POST", "/api/v1/projects/{project_id}/inspection-batches"),
+        (
+            "PATCH",
+            "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+        ),
+        (
+            "DELETE",
+            "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+        ),
         ("POST", "/api/v1/projects/{project_id}/inspection-items"),
         (
             "POST",
@@ -466,6 +477,16 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         elif route[0] in {"POST", "PATCH", "DELETE"} and "/zones" in route[1]:
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert declaration.permission_code == "project_zone.manage"
+        elif "/inspection-batches" in route[1]:
+            assert declaration.level is AccessLevel.PROJECT_PERMISSION
+            assert declaration.permission_code == (
+                "inspection_task.read"
+                if route[0] == "GET"
+                else "inspection_task.manage"
+            )
+        elif route == ("GET", "/api/v1/projects/{project_id}/zones"):
+            assert declaration.level is AccessLevel.PROJECT_PERMISSION
+            assert declaration.permission_code == "project_zone.read"
         elif route[0] == "GET" and "/inspection-items/" in route[1]:
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert (
@@ -542,6 +563,10 @@ def test_task_routes_only_expose_declared_results_and_no_manual_reopen() -> (
         ("GET", result_prefix + "/corrections"),
         ("GET", result_prefix + "/voided-results"),
         ("GET", result_prefix + "/deficiencies"),
+        (
+            "POST",
+            result_prefix + "/results/{point_id}/deficiencies",
+        ),
         (
             "POST",
             result_prefix + "/deficiencies/{deficiency_id}/follow-ups",
@@ -789,6 +814,10 @@ def test_results_routes_declare_login_and_service_checks_project_access():
         ("GET", "/api/v1/inspection-tasks/{task_id}/results"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/voided-results"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/deficiencies"),
+        (
+            "POST",
+            "/api/v1/inspection-tasks/{task_id}/results/{point_id}/deficiencies",
+        ),
         ("PUT", "/api/v1/inspection-tasks/{task_id}/results/{point_id}"),
         ("PATCH", "/api/v1/inspection-tasks/{task_id}/results/{point_id}"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/corrections"),
@@ -834,6 +863,7 @@ def test_only_complete_route_can_transition_task_to_completed():
         ("DELETE", prefix),
         ("PUT", prefix + "/results/{point_id}"),
         ("POST", prefix + "/results:bulk-na"),
+        ("POST", prefix + "/results/{point_id}/deficiencies"),
         ("PUT", prefix + "/result-drafts/{point_id}"),
         ("DELETE", prefix + "/result-drafts/{point_id}"),
         ("PATCH", prefix + "/results/{point_id}"),
