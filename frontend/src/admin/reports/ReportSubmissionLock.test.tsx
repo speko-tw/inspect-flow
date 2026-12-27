@@ -239,3 +239,42 @@ it('收錄仍在儲存時即凍結，成功只離頁一次', async () => {
   await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
   expect(api.regenerateReport).toHaveBeenCalledTimes(1)
 })
+
+it('確認表單只註冊一個導覽守門，收錄嵌入時不蓋掉離頁提醒', async () => {
+  const warn = vi.spyOn(console, 'warn')
+  try {
+    const router = createMemoryRouter([
+      {
+        path: '/',
+        element: (
+          <ReportForm
+            detail={detail()}
+            projectId="p1"
+            onBack={onBack}
+            onSelect={onSelect}
+            onSaved={onSaved}
+            onReload={vi.fn()}
+          />
+        ),
+      },
+      { path: '/away', element: <p>DEMO destination</p> },
+    ])
+    render(<RouterProvider router={router} />)
+    await screen.findByLabelText('報告名稱')
+    fireEvent.change(screen.getByLabelText('報告名稱'), {
+      target: { value: 'DEMO 未存的名稱' },
+    })
+    await act(async () => router.navigate('/away'))
+    expect(warn.mock.calls.flat().join(' ')).not.toContain(
+      'A router only supports one blocker at a time',
+    )
+    expect(
+      screen.getByRole('group', { name: '有尚未儲存的變更' }),
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
+    expect(screen.getByLabelText('報告名稱')).toHaveValue('DEMO 未存的名稱')
+    expect(router.state.location.pathname).toBe('/')
+  } finally {
+    warn.mockRestore()
+  }
+})

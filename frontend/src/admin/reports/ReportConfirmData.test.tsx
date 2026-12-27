@@ -265,3 +265,18 @@ describe('確認資料（步驟 ②，RPT-AC55、AC45）', () => {
     expect(screen.getByText(/改用系統內建樣板/)).toBeVisible()
   })
 })
+
+it('資料卡以區塊標題標示群組，保留真正欄位標籤', () => {
+  show()
+  for (const name of [
+    '文件編號與名稱',
+    '抬頭資料：承包廠商與監造單位',
+    '要附上的頁面（選填）',
+    '本報告的專案文字',
+  ]) {
+    const group = screen.getByRole('group', { name })
+    expect(within(group).getByRole('heading', { name })).toBeVisible()
+    expect(group.querySelector('legend')).toBeNull()
+  }
+  expect(screen.getByLabelText('報告名稱')).toBeVisible()
+})

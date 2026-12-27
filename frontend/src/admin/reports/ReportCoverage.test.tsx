@@ -103,24 +103,22 @@ function detail(): api.ReportDetail {
 }
 
 function open(standalone = true) {
-  return render(
-    <RouterProvider
-      router={createMemoryRouter([
-        {
-          path: '/',
-          element: (
-            <ReportCoverage
-              projectId="p1"
-              detail={detail()}
-              standalone={standalone}
-              onSaved={saved}
-              onReload={reloaded}
-            />
-          ),
-        },
-      ])}
-    />,
-  )
+  const router = createMemoryRouter([
+    {
+      path: '/',
+      element: (
+        <ReportCoverage
+          projectId="p1"
+          detail={detail()}
+          standalone={standalone}
+          onSaved={saved}
+          onReload={reloaded}
+        />
+      ),
+    },
+    { path: '/away', element: <p>DEMO destination</p> },
+  ])
+  return { ...render(<RouterProvider router={router} />), router }
 }
 
 const itemOf = (title: string) =>
@@ -512,8 +510,14 @@ describe('儲存', () => {
     await screen.findByText('泵浦試壓', { selector: 'strong' })
     expand('泵浦試壓')
     fireEvent.click(box(/第 1 張照片$/))
-    // 離開守門由共用的 useUnsavedNavigationGuard 處理；這裡確認有改動時
-    // 儲存鈕可用、且頁面沒有靜默丟掉改動。
+    expect(saveButton()).toBeEnabled()
+    await act(async () => view.router.navigate('/away'))
+    expect(
+      screen.getByRole('group', { name: '有尚未儲存的變更' }),
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
+    expect(view.router.state.location.pathname).toBe('/')
+    expect(box(/第 1 張照片$/)).not.toBeChecked()
     expect(saveButton()).toBeEnabled()
     view.unmount()
   })

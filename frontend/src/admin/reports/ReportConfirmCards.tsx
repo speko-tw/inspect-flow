@@ -83,8 +83,12 @@ export function OptionalPagesCard({
   disabled: boolean
 }) {
   return (
-    <fieldset className="report-panel" disabled={disabled}>
-      <legend>要附上的頁面（選填）</legend>
+    <fieldset
+      className="report-panel"
+      disabled={disabled}
+      aria-label="要附上的頁面（選填）"
+    >
+      <h3>要附上的頁面（選填）</h3>
       <p>預設沿用同專案上一份；改了只影響這份報告。</p>
       {DISPLAY_ORDER.map((key) =>
         OPTIONAL_PAGES.find((page) => page.key === key)!,
@@ -152,8 +156,12 @@ export function CompanyRolesCard({
   )
   if (shown.length === 0) return null
   return (
-    <fieldset className="report-panel" disabled={disabled}>
-      <legend>抬頭資料：承包廠商與監造單位</legend>
+    <fieldset
+      className="report-panel"
+      disabled={disabled}
+      aria-label="抬頭資料：承包廠商與監造單位"
+    >
+      <h3>抬頭資料：承包廠商與監造單位</h3>
       <p>預填專案相關公司；只改這份報告，不改公司資料。空欄不印。</p>
       {failed && (
         <p className="report-help">候選公司讀不到，暫時只能逐欄覆寫。</p>

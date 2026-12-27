@@ -87,17 +87,7 @@ export interface CoverageHandle {
  * （`handleRef`），存不成就留在畫面、不產生。獨立一頁（詳情頁進來）沒有
  * 別的按鈕，所以保留「儲存收錄內容」。整張單的加減請用「回到挑選」。
  */
-export function ReportCoverage({
-  projectId,
-  detail,
-  standalone = false,
-  disabled = false,
-  handleRef,
-  onDirtyChange,
-  onReselect,
-  onSaved,
-  onReload,
-}: {
+interface CoverageProps {
   projectId: string
   detail: api.ReportDetail
   /** 獨立一頁：自己有儲存鈕，離開要問。 */
@@ -110,7 +100,52 @@ export function ReportCoverage({
   onReselect?: () => void
   onSaved?: (detail: api.ReportDetail) => void
   onReload: () => void
-}) {
+}
+
+/** 嵌入表單由父層統一攔導覽；只有獨立收錄頁註冊自己的 blocker。 */
+export function ReportCoverage(props: CoverageProps) {
+  return props.standalone ? (
+    <StandaloneCoverage {...props} />
+  ) : (
+    <CoverageContent {...props} />
+  )
+}
+
+/** 避免同一個 Router 同時註冊父表單與收錄區的兩個 blocker。 */
+function StandaloneCoverage(props: CoverageProps) {
+  const [dirty, setDirty] = useState(false)
+  const leave = useUnsavedNavigationGuard(
+    dirty,
+    '收錄內容的改動還沒有存進報告。確定要離開嗎？',
+  )
+  return (
+    <>
+      <CoverageContent
+        {...props}
+        onDirtyChange={(next) => {
+          setDirty(next)
+          props.onDirtyChange?.(next)
+        }}
+        onSaved={(updated) =>
+          leave.allowNavigation(() => props.onSaved?.(updated))
+        }
+      />
+      <UnsavedLeaveBox guard={leave} />
+    </>
+  )
+}
+
+function CoverageContent({
+  projectId,
+  detail,
+  standalone = false,
+  disabled = false,
+  handleRef,
+  onDirtyChange,
+  onReselect,
+  onSaved,
+  onReload,
+}: CoverageProps) {
   const [items, setItems] = useState<api.ReportPreviewItem[]>([])
   const [shown, setShown] = useState<string[]>([])
   const [choices, setChoices] = useState<SelectionChoices>({
@@ -189,10 +224,6 @@ export function ReportCoverage({
   useEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
-  const leave = useUnsavedNavigationGuard(
-    standalone && dirty,
-    '收錄內容的改動還沒有存進報告。確定要離開嗎？',
-  )
 
   /** 存收錄變更並回傳新的表單版次；失敗回傳 null，原因顯示在收錄欄。 */
   async function persist(revision: number): Promise<number | null> {
@@ -245,7 +276,7 @@ export function ReportCoverage({
       if (next === null) return
       const updated = await api.getReport(projectId, detail.id)
       if (!alive.current) return
-      leave.allowNavigation(() => onSaved?.(updated))
+      onSaved?.(updated)
     } finally {
       if (alive.current) setBusy(false)
     }
@@ -388,7 +419,6 @@ export function ReportCoverage({
           )}
         </div>
       </fieldset>
-      {standalone && <UnsavedLeaveBox guard={leave} />}
       {photo && (
         <PhotoDialog
           onClose={() => setPhoto(null)}

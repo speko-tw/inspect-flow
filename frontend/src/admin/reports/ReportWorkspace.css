@@ -141,7 +141,8 @@
   min-height: 44px;
 }
 
-.report-form legend {
+.report-form .report-panel > h3 {
+  margin: 0 0 var(--space-3);
   font-weight: 700;
 }
 

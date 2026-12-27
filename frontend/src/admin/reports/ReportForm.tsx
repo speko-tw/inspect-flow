@@ -290,8 +290,12 @@ export default function ReportForm({
         }}
       >
         <div className="report-form-main">
-          <fieldset className="report-panel" disabled={busy}>
-            <legend>文件編號與名稱</legend>
+          <fieldset
+            className="report-panel"
+            disabled={busy}
+            aria-label="文件編號與名稱"
+          >
+            <h3>文件編號與名稱</h3>
             <label>
               報告名稱
               <input
@@ -426,8 +430,12 @@ export default function ReportForm({
             version={detail.template_version}
             builtin={Boolean(detail.template_is_builtin)}
           />
-          <fieldset className="report-panel" disabled={busy}>
-            <legend>本報告的專案文字</legend>
+          <fieldset
+            className="report-panel"
+            disabled={busy}
+            aria-label="本報告的專案文字"
+          >
+            <h3>本報告的專案文字</h3>
             <p>這裡改的字不會改到專案或別份報告；要改專案資料請到「概況」。</p>
             {detail.editable_fields.map((field) => (
               <div key={field.key}>
