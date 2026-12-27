@@ -543,9 +543,9 @@ def test_a_photo_of_a_point_without_judgment_is_not_an_overview(env):
 @pytest.mark.parametrize(
     ("omitted", "outcome", "text"),
     [
-        (1, "PASS", "項次 1 只記錄、項次 2 符合"),
-        (2, "PASS", "項次 1 符合、項次 2 只記錄"),
-        (1, "FAIL", "項次 1 只記錄、項次 2 不符合"),
+        (1, "PASS", "檢查項目 1 只記錄、檢查項目 2 符合"),
+        (2, "PASS", "檢查項目 1 符合、檢查項目 2 只記錄"),
+        (1, "FAIL", "檢查項目 1 只記錄、檢查項目 2 不符合"),
     ],
 )
 def test_a_shared_photo_keeps_each_judgment_in_point_order(

@@ -377,9 +377,10 @@
   gap: var(--space-2) var(--space-5);
 }
 
+/* 保留 44px 點擊區，單選框與文字從頂端對齊，避免圖例離欄位過遠。 */
 .report-form .report-choice-options label {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
   min-height: 44px;
   font-weight: 400;
@@ -388,6 +389,7 @@
 .report-form .report-choice-options input {
   width: auto;
   min-height: 0;
+  margin-block: var(--space-1) 0;
 }
 
 /* 重新產生、儲存結果與錯誤訊息各自留出距離，不貼在按鈕上。 */

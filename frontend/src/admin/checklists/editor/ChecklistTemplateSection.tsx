@@ -97,14 +97,15 @@ export function ChecklistTemplateSection({
           <p>把這張檢查表存成範本，其他專案就能直接從範本挑來用。</p>
         )}
         {canPropose && (
-          <p>
-            覺得這張表值得讓大家共用？送出建議，由範本管理者審核；
-            審核前不會動到範本庫。
-          </p>
+          <>
+            <p>覺得這張表值得讓大家共用？</p>
+            <p>送出建議，由範本管理者審核；審核前不會動到範本庫。</p>
+          </>
         )}
         {(canSave || canPropose) && dirty && (
           <Notice variant="info">
-            畫面上有還沒儲存的修改。範本只存已儲存的內容，請先按「儲存檢查表」。
+            <p>畫面上有還沒儲存的修改。</p>
+            <p>範本只存已儲存的內容，請先按「儲存檢查表」。</p>
           </Notice>
         )}
         {!record.is_active && lifecycle === 'ACTIVE' && (

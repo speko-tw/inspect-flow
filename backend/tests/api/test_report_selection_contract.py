@@ -165,7 +165,7 @@ def _expected(entries: list[dict]) -> dict:
                         "結果": (shown[0][1] or "只記錄")
                         if len(shown) == 1
                         else "、".join(
-                            f"項次 {n} {x or '只記錄'}" for n, x in shown
+                            f"檢查項目 {n} {x or '只記錄'}" for n, x in shown
                         )
                         or None,
                         "註記": photo["caption"]
