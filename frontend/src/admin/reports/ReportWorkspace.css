@@ -532,8 +532,3 @@
   justify-self: start;
   margin-block-end: var(--space-4);
 }
-
-/* 確認資料的取消與產生採同一個觸控高度，固定列不因主次樣式錯開。 */
-.report-form [data-bottom-bar] > .btn {
-  min-block-size: 48px;
-}

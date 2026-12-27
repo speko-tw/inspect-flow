@@ -81,7 +81,7 @@
 @media (min-width: 40.0625rem) {
   .report-new .bottom-bar[data-has-note] {
     flex-wrap: nowrap;
-    align-items: center;
+    align-items: stretch;
     justify-content: space-between;
   }
   .report-new .bottom-bar[data-has-note] > .bottom-bar-note {
@@ -104,7 +104,16 @@
   }
 }
 
-/* 同列的分組、確認與產生都跟主要操作等高，避免置中後上下緣差 2px。 */
-.report-new [data-bottom-bar] .btn {
-  min-block-size: 48px;
+/* 註記列也採容器伸展，讓其中的分組操作跟同列按鈕對齊。 */
+.report-new .bottom-bar-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+.report-new-note-text {
+  align-self: center;
+}
+.report-new .report-new-split-hint {
+  flex-basis: 100%;
 }

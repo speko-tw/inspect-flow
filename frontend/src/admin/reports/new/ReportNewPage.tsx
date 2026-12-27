@@ -770,7 +770,11 @@ function ReportNewContent({
               note={
                 <>
                   已選 {chosen.length} 張
-                  {disabledReason && <> ｜{disabledReason}</>}
+                  {disabledReason && (
+                    <span className="report-new-note-text">
+                      ｜{disabledReason}
+                    </span>
+                  )}
                 </>
               }
             >
@@ -790,7 +794,9 @@ function ReportNewContent({
               desktopSticky
               note={
                 <>
-                  已選 {chosen.length} 張{' '}
+                  <span className="report-new-note-text">
+                    已選 {chosen.length} 張
+                  </span>
                   <Button
                     variant="text"
                     disabled={blocked || busy !== null}
