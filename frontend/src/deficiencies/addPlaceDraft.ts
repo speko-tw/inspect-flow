@@ -23,6 +23,8 @@ export interface AddPlaceDraft {
   /** 送出過的請求；結果不明時鎖住內容，只能用同一把鍵、同一份內容再確認。 */
   attempt?: { key: string; body: DeficiencyCreate; pointId: string }
   uncertain: boolean
+  /** 超過保留期限才還原：仍用原鍵確認一次，確認後清除。 */
+  expired?: boolean
 }
 
 const KIND = 'add-place.v1'
@@ -56,7 +58,8 @@ export function readAddPlaceDraft(
 ): AddPlaceDraft {
   purgeOtherUsers(KIND, userId)
   const stored = loadAttempt(attemptKey(KIND, userId, sheetId), isStored)
-  if (stored) return { ...stored, uncertain: true }
+  if (stored)
+    return { ...stored.value, uncertain: true, expired: stored.expired }
   return {
     pointId: fallbackPointId,
     placeNote: '',

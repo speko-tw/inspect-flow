@@ -158,7 +158,12 @@ export function AddPlaceDialog({
         onCancel={cancel}
       >
         {(error || uncertain) && (
-          <Notice variant="error">{error || UNCERTAIN_TEXT}</Notice>
+          <Notice variant="error">
+            {error ||
+              (form.expired
+                ? `這是超過一天前送出的請求。${UNCERTAIN_TEXT}`
+                : UNCERTAIN_TEXT)}
+          </Notice>
         )}
         <FormField label="檢查項目" required>
           {(control) => (

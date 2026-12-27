@@ -42,12 +42,16 @@ export function saveAttempt<T>(key: string, value: T, now = Date.now()): void {
   }
 }
 
-/** 讀取未過期的內容；格式不對或逾期會一併清除。 */
+/**
+ * 讀取送出過的請求。格式不對才清除；逾期（超過保留期限）的**不默默丟掉**，
+ * 結果可能已經寫入伺服器，仍回傳並標 `expired`，讓畫面先用原鍵確認一次，
+ * 確認有了明確結果再清除。
+ */
 export function loadAttempt<T>(
   key: string,
   valid: (value: unknown) => value is T,
   now = Date.now(),
-): T | null {
+): { value: T; expired: boolean } | null {
   let envelope: Envelope<unknown> | undefined
   try {
     const raw = sessionStorage.getItem(key)
@@ -57,16 +61,15 @@ export function loadAttempt<T>(
   }
   envelope ??= memory.get(key)
   if (!envelope) return null
-  if (
-    typeof envelope.savedAt !== 'number' ||
-    now < envelope.savedAt ||
-    now - envelope.savedAt >= ATTEMPT_TTL_MS ||
-    !valid(envelope.value)
-  ) {
+  if (typeof envelope.savedAt !== 'number' || !valid(envelope.value)) {
     removeAttempt(key)
     return null
   }
-  return envelope.value
+  return {
+    value: envelope.value,
+    expired:
+      now >= envelope.savedAt && now - envelope.savedAt >= ATTEMPT_TTL_MS,
+  }
 }
 
 /** 確認成功、使用者取消或明確被拒後清掉。 */

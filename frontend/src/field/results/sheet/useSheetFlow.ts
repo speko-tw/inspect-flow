@@ -339,8 +339,9 @@ export function useSheetFlow(id: string, ownerId: string) {
     pointId: string,
     value: SheetAnswer,
     complete: boolean,
+    generation: number,
   ): Promise<boolean> {
-    const generation = editsRef.current[pointId]?.generation ?? 0
+    // generation 是「送出當下」那一版：等回應時使用者改了內容，現在的版本會比它新。
     setNotice('已儲存，正在重新讀取。')
     const next = { ...editsRef.current }
     const latest = next[pointId]
@@ -532,7 +533,8 @@ export function useSheetFlow(id: string, ownerId: string) {
       if (!isUnreadableWrite(cause)) throw cause
       unreadable = true
     }
-    if (unreadable) return settleUnreadableWrite(pointId, value, complete)
+    if (unreadable)
+      return settleUnreadableWrite(pointId, value, complete, generation)
     const updated = complete
       ? {
           ...point,
