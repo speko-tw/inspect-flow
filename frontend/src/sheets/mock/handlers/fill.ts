@@ -204,6 +204,7 @@ function saveResult(
     comment: body.comment?.trim() || null,
     na_kind: body.outcome === 'NA' ? (body.na_kind ?? null) : null,
     na_reason: body.outcome === 'NA' ? body.na_reason?.trim() || null : null,
+    recorded_by: { name_zh: me.name_zh, is_me: true },
     measurements: (body.measurements ?? []).map((value) => ({
       field_id: value.field_id,
       value: value.value,

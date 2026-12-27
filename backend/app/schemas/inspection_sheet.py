@@ -530,6 +530,13 @@ class Identity(Wire):
     is_external_collaborator: StrictBool
 
 
+class LegacyRecordedBy(Wire):
+    """舊現場頁過渡欄位；T40 移除後端相容輸出。"""
+
+    name_zh: str | None
+    is_me: StrictBool
+
+
 class SystemRef(Wire):
     """單上的系統（代碼加名稱的快照，SHT-R05）。"""
 
@@ -1117,6 +1124,23 @@ class MeasurementValue(Wire):
     unit: str | None
 
 
+class LegacyFollowUpLatest(Wire):
+    """舊現場頁過渡摘要的最新改善紀錄；T40 移除。"""
+
+    id: Uuid
+    outcome: FollowUpState
+    note: str
+    created_at: WireUtc
+
+
+class LegacyFollowUpSummary(Wire):
+    """舊現場頁過渡欄位；正式改善資料由 `DeficiencyOut` 表達。"""
+
+    status: DeficiencyState
+    count: StrictInt
+    latest: LegacyFollowUpLatest | None
+
+
 class ResultOut(Wire):
     """一項結果；`filled_by` 與 `judged_by` 目前相同（SHT-R10）。"""
 
@@ -1126,6 +1150,9 @@ class ResultOut(Wire):
     comment: str | None
     na_kind: NaKind | None
     na_reason: str | None
+    # 舊現場頁相容欄位；T40 移除後端過渡輸出。
+    recorded_by: LegacyRecordedBy
+    follow_up: LegacyFollowUpSummary | None = None
     measurements: list[MeasurementValue]
     revision: StrictInt
     filled_by: Identity

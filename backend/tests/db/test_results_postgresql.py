@@ -2,6 +2,9 @@
 
 import pytest
 
+from tests.api.test_inspection_results import (
+    test_fill_routes_return_shared_frontend_contract,
+)
 from tests.api.test_results_query_counts import (
     test_results_reads_batch_points_and_measurements,
 )
@@ -14,6 +17,7 @@ from tests.api.test_results_read import (
 )
 from tests.api.test_results_voiding import (
     test_cancelled_records_change_only_when_restored,
+    test_changed_item_must_be_refilled_before_completion,
     test_completed_source_change_preserves_results_photos_and_identity,
     test_failure_rolls_back_source_results_photos_and_snapshots,
     test_has_result_and_pending_reinspection_use_real_records,
@@ -59,6 +63,8 @@ from tests.db.test_evidence_upload_postgresql import (
 # 由 make check-postgres 以真 PostgreSQL 重跑相同 HTTP 行為及鎖順序。
 __all__ = [
     "test_cancelled_records_change_only_when_restored",
+    "test_changed_item_must_be_refilled_before_completion",
+    "test_fill_routes_return_shared_frontend_contract",
     "test_completed_source_change_preserves_results_photos_and_identity",
     "test_failure_rolls_back_source_results_photos_and_snapshots",
     "test_has_result_and_pending_reinspection_use_real_records",
@@ -101,6 +107,8 @@ def _show_new_postgresql_cases(request, capsys, engine):
     """CI 保留新案例名稱，避免僅有模組點數而無法核對實際收集範圍。"""
     if engine.dialect.name == "postgresql" and request.node.originalname in {
         "test_cancelled_records_change_only_when_restored",
+        "test_changed_item_must_be_refilled_before_completion",
+        "test_fill_routes_return_shared_frontend_contract",
         "test_completed_source_change_preserves_results_photos_and_identity",
         "test_failure_rolls_back_source_results_photos_and_snapshots",
         "test_has_result_and_pending_reinspection_use_real_records",

@@ -308,6 +308,14 @@ def test_measurement_matrix_precision_limits_and_ownership(
             "/measurements",
             "required",
         ),
+        (
+            {
+                **not_applicable_result("量不到"),
+                "measurements": entries,
+            },
+            "/measurements",
+            "invalid",
+        ),
     ]
     for outcome in ("PASS", "FAIL"):
         body = {"outcome": outcome}
@@ -423,11 +431,10 @@ def test_measurement_matrix_precision_limits_and_ownership(
         {
             **not_applicable_result("量不到"),
             "expected_revision": 3,
-            "measurements": [dict(entries[0], value="\t\n"), entries[1]],
         },
     )
     assert partial.status_code == 200, partial.text
-    assert [row["value"] for row in partial.json()["measurements"]] == ["說明"]
+    assert partial.json()["measurements"] == []
     assert (
         _put(
             world,

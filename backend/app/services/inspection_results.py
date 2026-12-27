@@ -60,6 +60,17 @@ def authorize_results(
     access = calculate_effective_access(
         db, user_id=user.id, project_id=task.project_id
     )
+    # SHT-R58：草稿對現場與非內業角色隱藏，即使呼叫者不是專案成員。
+    if task.status == "DRAFT" and (
+        field
+        or (
+            not access.is_admin
+            and not has_project_office_access(
+                db, user_id=user.id, project_id=task.project_id
+            )
+        )
+    ):
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     code = (
         "inspection_task.inspect"
         if field or write
@@ -78,6 +89,8 @@ def authorize_results(
         not access.is_admin
         and task.project_id not in access.project_memberships
     ):
+        if history and not field:
+            raise APIError(ErrorCode.PERMISSION_DENIED, 403)
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     if not allowed:
         raise APIError(
@@ -86,18 +99,6 @@ def authorize_results(
             else (ErrorCode.PERMISSION_DENIED),
             404 if field or hide_forbidden else 403,
         )
-    # IP-R09：內業結果包含快照結構，不能繞過 Task 的 DRAFT 讀取限制。
-    # 與任務清單同一套規則：草稿只對內業（專案工程師以上）可見。
-    if task.status == "DRAFT" and (
-        field
-        or (
-            not access.is_admin
-            and not has_project_office_access(
-                db, user_id=user.id, project_id=task.project_id
-            )
-        )
-    ):
-        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     return task
 
 
