@@ -322,6 +322,30 @@ describe('T32 現場逐項流程', () => {
     )
     expect(await screen.findByText('請選擇嚴重度。')).toBeVisible()
   })
+  it.each([
+    ['判定改選不符合', 'outcome'],
+    ['備註改字', 'comment'],
+    ['量測值改數字', 'measurement'],
+  ])(
+    '已有暫存後%s：畫面內容一變就改成「這一項還沒存」，不得仍是綠色已暫存',
+    async (_name, kind) => {
+      snapshot.points[0]!.draft = draft('PASS')
+      mount()
+      expect(await screen.findByText('已暫存')).toBeVisible()
+      if (kind === 'outcome')
+        fireEvent.click(screen.getByRole('radio', { name: /不符合/ }))
+      if (kind === 'comment')
+        fireEvent.change(screen.getByRole('textbox', { name: /備註/ }), {
+          target: { value: '改過的備註' },
+        })
+      if (kind === 'measurement')
+        fireEvent.change(screen.getByRole('textbox', { name: /長度/ }), {
+          target: { value: '99' },
+        })
+      expect(await screen.findByText('這一項還沒存')).toBeVisible()
+      expect(screen.queryByText('已暫存')).not.toBeInTheDocument()
+    },
+  )
   it('SHT-AC71：有照片未傳完時不顯示已暫存，傳完才更新', async () => {
     state.counts.uploading = 2
     const router = mount('/sheets')

@@ -83,8 +83,8 @@
 }
 .sheet-conflict-comparison {
   display: grid;
-  grid-template-columns: minmax(4.5rem, auto) repeat(2, minmax(0, 1fr));
-  gap: 0.5rem 0.75rem;
+  grid-template-columns: minmax(2.5rem, auto) repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
   align-items: start;
 }
 .sheet-conflict-comparison h3 {
@@ -109,6 +109,10 @@
   grid-column: 1 / -1;
   margin: 0;
   overflow-wrap: anywhere;
+}
+/* 最後一列與「用對方的／用我填的」之間補共用間距，避免黏在一起。 */
+.sheet-conflict-comparison {
+  margin-block-end: var(--space-3);
 }
 .sheet-conflict-actions {
   display: grid;
@@ -468,27 +472,30 @@
   margin: 0;
 }
 .sheet-photo-first {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
   gap: var(--space-2);
   margin: 0;
 }
 .sheet-photo-first > .sheet-photo-prompt {
-  flex: 1 0 100%;
   margin: 0;
 }
+/* 固定三層由上而下：① 張數 ② 拍照與從相簿選擇（兩顆等寬一列）③ 本項照片。
+   有照片時標題與縮圖整列展開，不會被擠到按鈕右邊（FIELDUI5）。 */
 .sheet-photo-first > .sheet-choice-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
+  max-width: 30rem;
 }
 .sheet-photo-first > .sheet-choice-row > button {
+  width: 100%;
+  min-width: 0;
   padding-inline: var(--space-2);
 }
 .sheet-photo-first > :last-child {
   min-width: 0;
   max-width: 100%;
+  width: 100%;
 }
 .sheet-photo-first .evidence-photo-group,
 .sheet-photo-first .evidence-photo-grid {
@@ -497,10 +504,16 @@
 .sheet-photo-first .evidence-photo-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-4);
+  gap: var(--space-3);
   align-items: flex-start;
 }
-.sheet-photo-first .evidence-photos-title:not(:focus) {
+/* 還沒有照片時，上方已寫「已有 0 張」：標題只留給讀屏，空白說明不再重複一次；
+   有照片就顯示標題。 */
+.sheet-photo-first:not(:has(.evidence-photo)) .evidence-photos-title + p {
+  display: none;
+}
+.sheet-photo-first:not(:has(.evidence-photo))
+  .evidence-photos-title:not(:focus) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -520,9 +533,6 @@
   .evidence-photo:not([data-expanded='true'])
   > :not(.thumb, .notice, .evidence-actions) {
   display: none;
-}
-.sheet-photo-first:has([data-expanded='true']) > :last-child {
-  flex-basis: 100%;
 }
 .sheet-photo-first .evidence-photo[data-expanded='true'] {
   width: 100%;
