@@ -557,6 +557,7 @@ export function fillSheet(
     if (position <= plan.judged) {
       const fail = plan.fail?.includes(position) ?? false
       const na = plan.na?.includes(position) ?? false
+      const filledByMe = (plan.by ?? filledBy).id === world.people[0].id
       const result: ResultOut = {
         point_id: point.point_id,
         outcome: na ? 'NA' : fail ? 'FAIL' : 'PASS',
@@ -564,6 +565,7 @@ export function fillSheet(
         comment: fail ? '實測值不符標準，需改善。' : null,
         na_kind: na ? 'NONE' : null,
         na_reason: null,
+        recorded_by: { name_zh: who.name_zh, is_me: filledByMe },
         measurements: na
           ? []
           : point.measurement_fields.map((field) => ({
@@ -574,7 +576,7 @@ export function fillSheet(
         revision: 1,
         filled_by: who,
         judged_by: who,
-        filled_by_me: (plan.by ?? filledBy).id === world.people[0].id,
+        filled_by_me: filledByMe,
         updated_at: isoOffset(world, -8),
         voided_at: null,
         void_reason: null,

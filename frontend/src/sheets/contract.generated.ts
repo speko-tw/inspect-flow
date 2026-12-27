@@ -866,6 +866,24 @@ export interface LayerRender {
   effective_size: LayerSize | null
 }
 
+export interface LegacyFollowUpLatest {
+  id: string
+  outcome: FollowUpState
+  note: string
+  created_at: string
+}
+
+export interface LegacyFollowUpSummary {
+  status: DeficiencyState
+  count: number
+  latest: LegacyFollowUpLatest | null
+}
+
+export interface LegacyRecordedBy {
+  name_zh: string | null
+  is_me: boolean
+}
+
 export interface LifecycleImpact {
   state: string
   revision: number
@@ -1138,6 +1156,8 @@ export interface ResultOut {
   comment: string | null
   na_kind: NaKind | null
   na_reason: string | null
+  recorded_by: LegacyRecordedBy
+  follow_up?: LegacyFollowUpSummary | null
   measurements: MeasurementValue[]
   revision: number
   filled_by: Identity
@@ -1629,6 +1649,9 @@ export interface Models {
   LatestReport: LatestReport
   LayerLabels: LayerLabels
   LayerRender: LayerRender
+  LegacyFollowUpLatest: LegacyFollowUpLatest
+  LegacyFollowUpSummary: LegacyFollowUpSummary
+  LegacyRecordedBy: LegacyRecordedBy
   LifecycleImpact: LifecycleImpact
   LocationInput: LocationInput
   MatrixCell: MatrixCell
@@ -2219,6 +2242,21 @@ export const shapes: Record<string, ModelShape> = {
     render_state: 'RenderState|null',
     effective_size: 'LayerSize|null',
   },
+  LegacyFollowUpLatest: {
+    id: 'uuid',
+    outcome: 'FollowUpState',
+    note: 'string',
+    created_at: 'utc',
+  },
+  LegacyFollowUpSummary: {
+    status: 'DeficiencyState',
+    count: 'int',
+    latest: 'LegacyFollowUpLatest|null',
+  },
+  LegacyRecordedBy: {
+    name_zh: 'string|null',
+    is_me: 'bool',
+  },
   LifecycleImpact: {
     state: 'string',
     revision: 'int',
@@ -2454,6 +2492,8 @@ export const shapes: Record<string, ModelShape> = {
     comment: 'string|null',
     na_kind: 'NaKind|null',
     na_reason: 'string|null',
+    recorded_by: 'LegacyRecordedBy',
+    follow_up: 'LegacyFollowUpSummary|null?',
     measurements: 'MeasurementValue[]',
     revision: 'int',
     filled_by: 'Identity',

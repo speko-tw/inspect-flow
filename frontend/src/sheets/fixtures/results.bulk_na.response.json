@@ -7,6 +7,10 @@
       "comment": null,
       "na_kind": "NONE",
       "na_reason": "管段被保溫層包覆，無法量測",
+      "recorded_by": {
+        "name_zh": "王小明",
+        "is_me": true
+      },
       "measurements": [],
       "revision": 1,
       "filled_by": {
@@ -33,6 +37,10 @@
       "comment": null,
       "na_kind": "NONE",
       "na_reason": "管段被保溫層包覆，無法量測",
+      "recorded_by": {
+        "name_zh": "王小明",
+        "is_me": true
+      },
       "measurements": [],
       "revision": 1,
       "filled_by": {

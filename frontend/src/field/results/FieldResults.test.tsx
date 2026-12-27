@@ -164,7 +164,7 @@ function renderResults(
   photos: Parameters<typeof FieldResults>[0]['photos'] = [],
   onPhotoCorrected?: Parameters<typeof FieldResults>[0]['onPhotoCorrected'],
 ) {
-  vi.stubGlobal('fetch', fetcher)
+  vi.stubGlobal('fetch', wireFieldResultsFetcher(fetcher))
   const router = createMemoryRouter(
     [
       { path: '/tasks', element: <p>任務清單</p> },
@@ -192,6 +192,67 @@ function renderResults(
     { initialEntries: ['/tasks', '/tasks/task-1'], initialIndex: 1 },
   )
   return { ...render(<RouterProvider router={router} />), router }
+}
+
+function wireFieldResultsFetcher(fetcher: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const response = await fetcher(input, init)
+    const url = new URL(String(input), 'https://testserver')
+    if (
+      url.pathname.endsWith('/results') &&
+      (!init?.method || init.method === 'GET') &&
+      response.ok
+    ) {
+      return toFieldResultsWireResponse(response)
+    }
+    return response
+  }
+}
+
+function toFieldResultsWireResponse(response: Response): Promise<Response> {
+  return response
+    .clone()
+    .json()
+    .then((body: unknown) => {
+      if (!isRecord(body) || !Array.isArray(body.items)) return response
+      return Response.json({
+        ...body,
+        items: body.items.map((item: unknown) => {
+          if (!isRecord(item) || !Array.isArray(item.points)) return item
+          return {
+            ...item,
+            points: item.points.map((point: unknown) => {
+              if (
+                !isRecord(point) ||
+                !Array.isArray(point.measurement_fields)
+              ) {
+                return point
+              }
+              return {
+                ...point,
+                measurement_fields: point.measurement_fields.map(
+                  (field: unknown) => {
+                    if (
+                      !isRecord(field) ||
+                      typeof field.id !== 'string' ||
+                      'field_id' in field
+                    ) {
+                      return field
+                    }
+                    const { id, ...rest } = field
+                    return { field_id: id, ...rest }
+                  },
+                ),
+              }
+            }),
+          }
+        }),
+      })
+    })
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -3050,7 +3111,7 @@ it.each([
         return Response.json(saved ? successTable : twoPointTable)
       },
     )
-    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('fetch', wireFieldResultsFetcher(fetcher))
     const coverageAt = (count: number) => ({
       all_points_satisfied: count === 2,
       items: [
