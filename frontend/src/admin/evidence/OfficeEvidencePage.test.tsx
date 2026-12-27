@@ -110,7 +110,7 @@ function renderPage(
   return render(
     <DataMemoryRouter
       initialEntries={[
-        '/projects/project-1/planning/plan-1/tasks/task-1?tab=photos',
+        '/projects/project-1/sheets/task-1?tab=photos',
       ]}
     >
       <OfficeEvidencePage
@@ -118,7 +118,6 @@ function renderPage(
         canEdit={canEdit}
         canReadHistory={canReadHistory}
         items={items}
-        planId="plan-1"
         projectId="project-1"
         taskId={taskId}
         taskName="現場檢查"

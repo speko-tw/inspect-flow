@@ -115,10 +115,10 @@ function renderAt(
               切換專案
             </Link>
             <Link
-              aria-label="測試導覽至計畫區段"
-              to="/projects/project-1/sheets/planning"
+              aria-label="測試導覽至查驗單區段"
+              to="/projects/project-1/sheets"
             >
-              開啟計畫區段
+              開啟查驗單區段
             </Link>
             <Link
               aria-label="測試導覽至報告區段"
@@ -150,14 +150,6 @@ function renderAt(
               <Route
                 element={<ProjectSectionPage section="checklists" />}
                 path="/projects/:projectId/checklists"
-              />
-              <Route
-                element={<ProjectSectionPage section="zones" />}
-                path="/projects/:projectId/zones"
-              />
-              <Route
-                element={<ProjectSectionPage section="planning" />}
-                path="/projects/:projectId/sheets/planning"
               />
               <Route
                 element={<ProjectSectionPage section="sheets" />}
@@ -274,10 +266,10 @@ describe('project home', () => {
     renderAt()
 
     await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
-    fireEvent.click(screen.getByRole('link', { name: '測試導覽至計畫區段' }))
+    fireEvent.click(screen.getByRole('link', { name: '測試導覽至查驗單區段' }))
 
     expect(
-      await screen.findByRole('heading', { name: '查核計畫' }),
+      await screen.findByRole('heading', { name: '查驗單' }),
     ).toBeVisible()
     expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(1)
   })
@@ -330,12 +322,12 @@ describe('project home', () => {
     await waitFor(() =>
       expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(1),
     )
-    fireEvent.click(screen.getByRole('link', { name: '測試導覽至計畫區段' }))
+    fireEvent.click(screen.getByRole('link', { name: '測試導覽至查驗單區段' }))
     expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(1)
     resolveSummary(summary())
 
     expect(
-      await screen.findByRole('heading', { name: '查核計畫' }),
+      await screen.findByRole('heading', { name: '查驗單' }),
     ).toBeVisible()
     expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(1)
   })
@@ -412,10 +404,10 @@ describe('project home', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '無法連線到伺服器，請稍後再試。',
     )
-    fireEvent.click(screen.getByRole('link', { name: '測試導覽至計畫區段' }))
+    fireEvent.click(screen.getByRole('link', { name: '測試導覽至查驗單區段' }))
 
     expect(
-      await screen.findByRole('heading', { name: '查核計畫' }),
+      await screen.findByRole('heading', { name: '查驗單' }),
     ).toBeVisible()
     expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(2)
   })
@@ -513,7 +505,7 @@ describe('project home', () => {
     ['/projects/project-1', '概況'],
     ['/projects/project-1/members', '成員'],
     ['/projects/project-1/checklists', '檢查表'],
-    ['/projects/project-1/sheets/planning', '查驗單'],
+    ['/projects/project-1/sheets', '查驗單'],
   ])('marks only %s as the current project section', async (path, label) => {
     mocks.getProject.mockResolvedValue(project)
     mocks.getWorkflowSummary.mockResolvedValue(summary())

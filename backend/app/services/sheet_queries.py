@@ -11,7 +11,7 @@ import binascii
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -28,7 +28,6 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.api.errors import APIError, ErrorCode
-from app.db.clock import utc_now
 from app.models import (
     Evidence,
     InspectionResult,
@@ -623,31 +622,17 @@ def field_sheets(
     view: str | None,
     limit: int,
     cursor: str | None,
-    completed_within_days: int | None = None,
 ) -> tuple[list[InspectionTask], str | None, dict]:
     """列、下一頁 cursor 與頂端 `header`（晶片張數、樓層鈕、補照片數）。
-
-    `view="OPEN"` 與 `completed_within_days` 是舊現場頁的過渡行為（只要
-    未完成的單、已完成只看最近 N 天）；用了後 `header["total_count"]`
-    帶符合條件的總筆數，由呼叫端取出。
     """
     base = field_base(
         scope, assigned_to_me=assigned_to_me, project_id=project_id
     )
     search = [text_search(q, project_name=True)] if q else []
     floor_filter = [floor_condition(floor)] if floor else []
-    if view == "OPEN":
-        view_filter = [InspectionTask.status.in_(("PENDING", "IN_PROGRESS"))]
-    else:
-        view_filter = (
-            [InspectionTask.status == FIELD_STATUS[view]] if view else []
-        )
-    recent: list[ColumnElement[bool]] = []
-    if completed_within_days is not None and view == "DONE":
-        recent = [
-            InspectionTask.completed_at
-            >= utc_now() - timedelta(days=completed_within_days)
-        ]
+    view_filter = (
+        [InspectionTask.status == FIELD_STATUS[view]] if view else []
+    )
     fingerprint = hashlib.sha256(
         json.dumps(
             [
@@ -656,7 +641,6 @@ def field_sheets(
                 q,
                 floor,
                 view,
-                completed_within_days,
             ]
         ).encode()
     ).hexdigest()[:16]
@@ -665,8 +649,7 @@ def field_sheets(
         InspectionTask.dispatched_at,
         InspectionTask.created_at,
     )
-    where = [*base, *search, *floor_filter, *view_filter, *recent]
-    total_where = list(where)
+    where = [*base, *search, *floor_filter, *view_filter]
     key = decode_cursor(cursor, fingerprint)
     if key is not None:
         try:
@@ -724,15 +707,6 @@ def field_sheets(
         ],
         "needs_after_photos": needs_after_photos(db, base, search),
     }
-    if view == "OPEN" or recent:
-        header["total_count"] = int(
-            db.scalar(
-                select(func.count())
-                .select_from(InspectionTask)
-                .where(*total_where)
-            )
-            or 0
-        )
     return tasks, next_cursor, header
 
 

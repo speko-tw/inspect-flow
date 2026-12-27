@@ -244,48 +244,30 @@ describe('ProjectItemLinks', () => {
       expect(screen.getByText('剛新增')).toBeVisible()
     })
 
-    describe('#1267 用這個項目建立任務', () => {
-      const plan = (id: string, name: string, status = 'DRAFT') => ({
-        id,
-        project_id: 'project-1',
-        name,
-        status,
-        archived: status === 'ARCHIVED',
-        created_at: '2026-01-01T00:00:00Z',
-        updated_at: '2026-01-01T00:00:00Z',
-      })
-      function renderWithPlans(
-        plans: unknown[],
-        permissions = [
-          'project_inspection_item.edit',
-          'inspection_task.create',
-          'inspection_task.create',
-        ],
+    describe('用這個項目開查驗單（查核計畫層已移除，直接到開單頁）', () => {
+      function renderWith(
+        permissions = ['project_inspection_item.edit', 'inspection_task.create'],
       ) {
         vi.stubGlobal(
           'fetch',
-          vi.fn((url: string) =>
+          vi.fn(() =>
             Promise.resolve(
-              Response.json(
-                url.includes('/inspection-plans')
-                  ? { items: plans, next_cursor: null }
-                  : {
-                      items: [
-                        {
-                          id: 'new-1',
-                          project_id: 'project-1',
-                          sequence: 1,
-                          title: '給水管試壓',
-                          instruction: '',
-                          source_template_name: null,
-                          applied_at: null,
-                          inspection_points: [point],
-                          task_count: 0,
-                        },
-                      ],
-                      next_cursor: null,
-                    },
-              ),
+              Response.json({
+                items: [
+                  {
+                    id: 'new-1',
+                    project_id: 'project-1',
+                    sequence: 1,
+                    title: '給水管試壓',
+                    instruction: '',
+                    source_template_name: null,
+                    applied_at: null,
+                    inspection_points: [point],
+                    task_count: 0,
+                  },
+                ],
+                next_cursor: null,
+              }),
             ),
           ),
         )
@@ -317,94 +299,21 @@ describe('ProjectItemLinks', () => {
         )
       }
 
-      it('只有一個進行中計畫：直接連到該計畫的新增任務表單並寫出計畫名', async () => {
-        renderWithPlans([
-          plan('p-1', '主體計畫'),
-          plan('p-0', '舊計畫', 'ARCHIVED'),
-        ])
+      it('有建立權限：連到開單頁，不再先問有幾個計畫', async () => {
+        renderWith()
         const link = await screen.findByRole('link', {
-          name: '用這個項目建立任務',
+          name: '用這個項目開查驗單',
         })
-        expect(link).toHaveAttribute(
-          'href',
-          '/projects/project-1/sheets/planning/p-1/tasks/new',
-        )
-        expect(screen.getByText(/主體計畫/)).toBeVisible()
+        expect(link).toHaveAttribute('href', '/projects/project-1/sheets/new')
+        expect(screen.getByText(/到開單頁選這份檢查表/)).toBeVisible()
+        expect(screen.queryByText(/查核計畫/)).toBeNull()
       })
 
-      it('沒有計畫：先帶去建立計畫', async () => {
-        renderWithPlans([])
-        const link = await screen.findByRole('link', {
-          name: '用這個項目建立任務',
-        })
-        expect(link).toHaveAttribute(
-          'href',
-          '/projects/project-1/sheets/planning/new',
-        )
-        expect(screen.getByText(/還沒有查核計畫/)).toBeVisible()
-      })
-
-      it('多個進行中計畫：不代選，帶去計畫清單', async () => {
-        renderWithPlans([plan('p-1', '甲計畫'), plan('p-2', '乙計畫')])
-        const link = await screen.findByRole('link', {
-          name: '用這個項目建立任務',
-        })
-        expect(link).toHaveAttribute(
-          'href',
-          '/projects/project-1/sheets/planning',
-        )
-        expect(screen.getByText(/2 個計畫/)).toBeVisible()
-      })
-
-      it('只有已完成的計畫：計畫沒封存仍可新增任務，帶去該計畫並寫出名稱', async () => {
-        renderWithPlans([plan('p-1', '主體計畫', 'COMPLETED')])
-        const link = await screen.findByRole('link', {
-          name: '用這個項目建立任務',
-        })
-        expect(link).toHaveAttribute(
-          'href',
-          '/projects/project-1/sheets/planning/p-1/tasks/new',
-        )
-        expect(screen.getByText(/主體計畫/)).toBeVisible()
-        expect(screen.queryByText(/還沒有查核計畫/)).toBeNull()
-      })
-
-      it('已完成與進行中的計畫都沒封存：帶去計畫清單讓使用者選', async () => {
-        renderWithPlans([
-          plan('p-1', '甲計畫', 'COMPLETED'),
-          plan('p-2', '乙計畫', 'IN_PROGRESS'),
-        ])
-        const link = await screen.findByRole('link', {
-          name: '用這個項目建立任務',
-        })
-        expect(link).toHaveAttribute(
-          'href',
-          '/projects/project-1/sheets/planning',
-        )
-        expect(screen.getByText(/2 個計畫/)).toBeVisible()
-      })
-
-      it('只剩封存的計畫：說沒有可用的計畫，帶去新增計畫', async () => {
-        renderWithPlans([plan('p-1', '舊計畫', 'ARCHIVED')])
-        const link = await screen.findByRole('link', {
-          name: '用這個項目建立任務',
-        })
-        expect(link).toHaveAttribute(
-          'href',
-          '/projects/project-1/sheets/planning/new',
-        )
-        expect(screen.getByText(/沒有可用的查核計畫/)).toBeVisible()
-        expect(screen.queryByText(/還沒有查核計畫/)).toBeNull()
-      })
-
-      it('沒有建立任務與計畫的權限時不顯示', async () => {
-        renderWithPlans(
-          [plan('p-1', '主體計畫')],
-          ['project_inspection_item.edit'],
-        )
+      it('沒有建立查驗單的權限時不顯示', async () => {
+        renderWith(['project_inspection_item.edit'])
         expect(await screen.findByText(/已新增「給水管試壓」/)).toBeVisible()
         expect(
-          screen.queryByRole('link', { name: '用這個項目建立任務' }),
+          screen.queryByRole('link', { name: '用這個項目開查驗單' }),
         ).toBeNull()
       })
     })

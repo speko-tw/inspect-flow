@@ -323,7 +323,6 @@ describe('product route metadata', () => {
       [ROUTES.projectZoneNew, '/projects/p1/zones/new'],
       [ROUTES.projectInspectionTemplates, '/projects/p1/checklists/library'],
       [ROUTES.projectItemNew, '/projects/p1/checklists/new'],
-      [ROUTES.projectPlanning, '/projects/p1/sheets/planning'],
       [ROUTES.projectProgress, '/projects/p1/sheets'],
       [ROUTES.projectReports, '/projects/p1/reports'],
       [ROUTES.projectProgressTask, '/projects/p1/sheets/t1'],
@@ -388,76 +387,19 @@ describe('product route metadata', () => {
   })
 })
 
-it('IP-AC28：planning deep links stay beneath the route-id guard', () => {
-  const text = readFileSync('src/admin/AdminPage.tsx', 'utf8')
-  const source = ts.createSourceFile(
-    'AdminPage.tsx',
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
+it('舊的查核計畫與任務路徑已移除，不做轉址、不對應任何路由', () => {
+  // `/sheets/planning` 現在只會被當成查驗單編號（RequireValidRouteIds 擋下）。
+  expect(routeForPath('/projects/p1/sheets/planning')).toBe(
+    ROUTES.projectProgressTask,
   )
-  const expected = new Set([
-    'projectPlanNew',
-    'projectPlan',
-    'projectTaskNew',
-    'projectTask',
-    'projectTaskEdit',
+  for (const path of [
+    '/projects/p1/sheets/planning/new',
+    '/projects/p1/sheets/planning/plan1',
+    '/projects/p1/sheets/planning/plan1/tasks/new',
+    '/projects/p1/sheets/planning/plan1/tasks/task1',
+    '/projects/p1/sheets/planning/plan1/tasks/task1/edit',
   ])
-  const guarded = new Set<string>()
-  function visit(node: ts.Node, underGuard = false) {
-    if (ts.isJsxElement(node)) {
-      const opening = node.openingElement
-      const guard =
-        opening.tagName.getText(source) === 'Route' &&
-        opening.attributes.properties.some(
-          (prop) =>
-            ts.isJsxAttribute(prop) &&
-            prop.name.getText(source) === 'element' &&
-            prop.initializer
-              ?.getText(source)
-              .includes('<RequireValidRouteIds'),
-        )
-      ts.forEachChild(node, (child) => visit(child, underGuard || guard))
-      return
-    }
-    if (
-      ts.isJsxSelfClosingElement(node) &&
-      node.tagName.getText(source) === 'Route'
-    ) {
-      const path = node.attributes.properties.find(
-        (prop) =>
-          ts.isJsxAttribute(prop) && prop.name.getText(source) === 'path',
-      )
-      if (path && ts.isJsxAttribute(path)) {
-        for (const name of expected) {
-          if (path.initializer?.getText(source).includes(`ROUTES.${name},`)) {
-            expect(underGuard, name).toBe(true)
-            guarded.add(name)
-          }
-        }
-      }
-    }
-    ts.forEachChild(node, (child) => visit(child, underGuard))
-  }
-  visit(source)
-  expect(guarded).toEqual(expected)
-  const paths = [
-    [ROUTES.projectPlanNew, '/projects/p1/sheets/planning/new'],
-    [ROUTES.projectPlan, '/projects/p1/sheets/planning/plan1'],
-    [ROUTES.projectTaskNew, '/projects/p1/sheets/planning/plan1/tasks/new'],
-    [ROUTES.projectTask, '/projects/p1/sheets/planning/plan1/tasks/task1'],
-    [
-      ROUTES.projectTaskEdit,
-      '/projects/p1/sheets/planning/plan1/tasks/task1/edit',
-    ],
-  ] as const
-  for (const [route, path] of paths) {
-    expect(routeForPath(path)).toBe(route)
-    expect(
-      canAccessRoute({ is_admin: false, has_project_access: false }, route),
-    ).toBe(false)
-  }
+    expect(routeForPath(path), path).toBeUndefined()
 })
 
 describe('planned v0.8.0 routes', () => {

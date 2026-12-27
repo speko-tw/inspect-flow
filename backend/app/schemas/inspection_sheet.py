@@ -532,60 +532,11 @@ class Identity(Wire):
     is_external_collaborator: StrictBool
 
 
-class LegacyRecordedBy(Wire):
-    """舊現場頁過渡欄位；T40 移除後端相容輸出。"""
-
-    name_zh: str | None
-    is_me: StrictBool
 
 
-class LegacyItemSummary(Wire):
-    """舊內業頁過渡欄位：單的檢查表摘要。T40 隨舊頁移除。"""
-
-    first_title: str | None
-    count: StrictInt
 
 
-class LegacyTaskItem(Wire):
-    """舊內業頁過渡欄位：單上的檢查表快照（舊稱查核項目）。T40 移除。"""
 
-    id: Uuid
-    status: str
-    needs_reinspection: StrictBool
-    snapshots: list[dict[str, Any]]
-    current_snapshot: dict[str, Any] | None
-
-
-class LegacyLocation(Wire):
-    """舊現場頁過渡欄位：位置摘要。T40 移除。"""
-
-    zone_name: str | None
-    location_text: str | None
-
-
-class LegacyFieldItemSummary(Wire):
-    """舊現場頁過渡欄位：檢查表摘要。T40 移除。"""
-
-    first_title: str | None
-    item_count: StrictInt
-
-
-class LegacyFieldPerson(Wire):
-    """舊現場頁過渡欄位：完成者（姓名與是否本人）。T40 移除。"""
-
-    name_zh: str | None
-    is_me: StrictBool
-    name_source: str | None = None
-
-
-class LegacyTaskStatus(StrEnum):
-    """舊清單的狀態篩選值；對應新的 `view`。T40 移除。"""
-
-    DRAFT = "DRAFT"
-    PENDING = "PENDING"
-    IN_PROGRESS = "IN_PROGRESS"
-    COMPLETED = "COMPLETED"
-    CANCELLED = "CANCELLED"
 
 
 class SystemRef(Wire):
@@ -723,23 +674,6 @@ class Sheet(Wire):
     creation_group_id: Uuid
     row_version: StrictInt
     created_at: WireUtc
-    # ---- 舊內業頁過渡欄位（#1347 的做法）：主線舊進度頁與任務頁仍讀。
-    # 移除條件：舊內業頁（admin/progress、admin/planning）移除後（T40），
-    # 一併刪除這些欄位、後端輸出與測試；登記於暫存程式移除清單。
-    item_summary: LegacyItemSummary | None = None
-    items: list[LegacyTaskItem] | None = None
-    inspection_level: str | None = None
-    assignee_id: Uuid | None = None
-    zone_id: Uuid | None = None
-    cancellation_reason: str | None = None
-    cancelled_from: str | None = None
-    started_by: Uuid | None = None
-    completed_by: Uuid | None = None
-    completed_by_user: PersonRef | None = None
-    has_defects: StrictBool | None = None
-    defect_count: StrictInt | None = None
-    improved_count: StrictInt | None = None
-    updated_at: WireUtc | None = None
 
 
 class SheetList(Wire):
@@ -987,10 +921,6 @@ class SheetListQuery(SheetFilterQuery, PageQuery):
 
     sort: ListSort = ListSort.DEFAULT
     view: ListView = ListView.ALL
-    # 舊進度頁過渡參數（T40 移除）：`status` 對應 `view`；
-    # `needs_reinspection=true` 恆為空（該旗標已不對外輸出）。
-    status: LegacyTaskStatus | None = None
-    needs_reinspection: bool | None = None
 
 
 class SheetStatsQuery(SheetFilterQuery):
@@ -1060,10 +990,6 @@ class FieldSheetQuery(PageQuery):
     q: Str128 | None = None
     floor: Str32 | None = None
     view: FieldView | None = None
-    # 舊現場頁過渡參數（T40 移除）：`status` 對應 `view`；
-    # `completed_within_days` 只限已完成，並讓回應帶 `total_count`。
-    status: Literal["PENDING", "IN_PROGRESS", "COMPLETED"] | None = None
-    completed_within_days: Annotated[int, Field(ge=1, le=90)] | None = None
 
 
 class FieldCounts(Wire):
@@ -1113,11 +1039,6 @@ class FieldSheet(Wire):
     progress: Progress
     deficiency: DeficiencySummary
     photo_count: StrictInt
-    # ---- 舊現場頁過渡欄位（移除條件：舊現場頁與 field/api.ts 移除後，
-    # T40）。舊頁驗證 `location`、`item_summary`，缺一個整頁拒絕。
-    location: LegacyLocation | None = None
-    item_summary: LegacyFieldItemSummary | None = None
-    has_defects: StrictBool | None = None
 
 
 class FieldSheetPage(Wire):
@@ -1126,8 +1047,6 @@ class FieldSheetPage(Wire):
     items: list[FieldSheet]
     next_cursor: str | None
     header: FieldHeader
-    # 舊現場頁過渡：已完成清單的總筆數（`status=COMPLETED` 時才有）。
-    total_count: StrictInt | None = None
 
 
 class OverdueSheetItem(Wire):
@@ -1217,21 +1136,6 @@ class MeasurementValue(Wire):
     unit: str | None
 
 
-class LegacyFollowUpLatest(Wire):
-    """舊現場頁過渡摘要的最新改善紀錄；T40 移除。"""
-
-    id: Uuid
-    outcome: FollowUpState
-    note: str
-    created_at: WireUtc
-
-
-class LegacyFollowUpSummary(Wire):
-    """舊現場頁過渡欄位；正式改善資料由 `DeficiencyOut` 表達。"""
-
-    status: DeficiencyState
-    count: StrictInt
-    latest: LegacyFollowUpLatest | None
 
 
 class ResultOut(Wire):
@@ -1243,14 +1147,11 @@ class ResultOut(Wire):
     comment: str | None
     na_kind: NaKind | None
     na_reason: str | None
-    # 舊現場頁相容欄位；T40 移除後端過渡輸出。
-    recorded_by: LegacyRecordedBy
-    follow_up: LegacyFollowUpSummary | None = None
     measurements: list[MeasurementValue]
     revision: StrictInt
     filled_by: Identity
     judged_by: Identity
-    # 填寫者是不是目前使用者（取代舊的 `recorded_by.is_me`）。
+    # 填寫者是不是目前使用者。
     filled_by_me: StrictBool
     updated_at: WireUtc
     voided_at: WireUtc | None
@@ -1331,10 +1232,6 @@ class FieldSheetDetail(FieldSheet):
     allowed_actions: list[SheetAction]
     row_version: StrictInt
     last_photo: PhotoRef | None
-    # 舊現場頁過渡欄位（同 FieldSheet；T40 移除）。
-    items: list[dict[str, Any]] | None = None
-    cancellation_reason: str | None = None
-    completed_by: LegacyFieldPerson | None = None
 
 
 class SheetPatch(Wire):

@@ -365,6 +365,53 @@ def test_patch_follows_the_field_table_and_bumps_the_version(
     assert no_zone.json()["error"]["code"] == "inspection_task.zone_required"
 
 
+def test_patch_without_a_version_is_refused_and_never_overwrites(
+    db_session, world
+):
+    """省略或 null 版本不能蓋掉別人剛改的欄位（審查 T9b）：一律 422；
+    帶舊版本 409，別人的新值保留。"""
+    manager = _as(db_session, world, "engineer")
+    intake = _task(db_session, world, "PENDING", inspection_type="INTAKE")
+    path = f"/api/v1/inspection-tasks/{intake}"
+    first = manager.patch(
+        path,
+        json={
+            "expected_row_version": 1,
+            "received_qty": "2",
+            "received_qty_unit": "組",
+        },
+    )
+    assert first.status_code == 200, first.text
+    for body in (
+        {"received_qty": "1", "received_qty_unit": "組"},
+        {
+            "expected_row_version": None,
+            "received_qty": "1",
+            "received_qty_unit": "組",
+        },
+    ):
+        refused = manager.patch(path, json=body)
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["error"]["fields"] == [
+            {"path": "/expected_row_version", "code": "field.required"}
+        ] or refused.json()["error"]["fields"][0]["path"] == (
+            "/expected_row_version"
+        )
+    stale = manager.patch(
+        path,
+        json={
+            "expected_row_version": 1,
+            "received_qty": "1",
+            "received_qty_unit": "組",
+        },
+    )
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["error"]["code"] == "inspection_task.version_conflict"
+    current = manager.get(path).json()
+    assert current["intake"]["received_qty"] == "2"
+    assert current["row_version"] == 2
+
+
 def test_version_conflict_returns_the_current_sheet_for_a_one_click_retry(
     db_session, make_client
 ):

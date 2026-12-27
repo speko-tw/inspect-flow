@@ -761,7 +761,7 @@ describe('現場逐項結果', () => {
     )
     renderResults(task, fetcher)
     fireEvent.click(
-      await screen.findByRole('button', { name: /^開始作答，項次 \d+：/ }),
+      await screen.findByRole('button', { name: /^開始作答，檢查項目 \d+：/ }),
     )
     fireEvent.click(screen.getByRole('button', { name: '不適用' }))
     fireEvent.click(screen.getByRole('button', { name: '應查但無法量測' }))

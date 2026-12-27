@@ -375,9 +375,7 @@ def patch_sheet(db: Session, task_id: uuid.UUID, body: SheetPatch):
     _require(perms, "inspection_task.manage")
     if task.status not in OPEN_STATUSES:
         raise _invalid_transition()
-    # 主線舊畫面不帶版本（過渡）：沒帶就用鎖內目前的版本；T40 移除。
-    if body.expected_row_version is not None:
-        _check_version(task, body.expected_row_version)
+    _check_version(task, body.expected_row_version)
     names = set(body.model_fields_set) - {"expected_row_version"}
     _check_type_fields(task, names, "")
     values = _plain_values(body, names)

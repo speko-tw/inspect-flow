@@ -33,7 +33,6 @@ from app.models import (
     TaskSnapshotTextStandard,
     User,
 )
-from app.services import sheet_legacy as legacy
 from app.services.batch_load import load_by_id, load_grouped
 from app.services.completion_validation import defect_counts
 from app.services.inspection_results import serialize_results
@@ -316,7 +315,6 @@ class SheetContext:
             "creation_group_id": task.creation_group_id,
             "row_version": task.row_version,
             "created_at": task.created_at,
-            **legacy.office_fields(self, task),
         }
 
     def field_row(self, task: InspectionTask) -> dict:
@@ -365,7 +363,6 @@ class SheetContext:
             "progress": sheet["progress"],
             "deficiency": sheet["deficiency"],
             "photo_count": sheet["photo_count"],
-            **legacy.field_row_fields(self, task),
         }
 
 
@@ -568,8 +565,6 @@ def sheet_detail_out(
         **context.sheet(task),
         "points": sheet_points(db, task, scope),
         **detail_extras(db, task, scope, context),
-        # 單頁給舊任務頁完整快照；清單列只有精簡版。
-        "items": legacy.full_items(db, [task]).get(task.id),
     }
 
 
@@ -592,7 +587,6 @@ def field_detail_out(
         "allowed_actions": sheet["allowed_actions"],
         "row_version": task.row_version,
         "last_photo": extras["last_photo"],
-        **legacy.field_detail_fields(db, task, scope.user_id),
     }
 
 

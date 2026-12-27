@@ -41,20 +41,7 @@ def project_exists(project_id: UUID, db: Db) -> None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
 
 
-# 舊進度頁的狀態篩選值對應新的 `view`（T40 移除）。
-_LEGACY_VIEWS = {
-    "DRAFT": "DRAFT",
-    "PENDING": "PENDING",
-    "IN_PROGRESS": "IN_PROGRESS",
-    "COMPLETED": "COMPLETED",
-    "CANCELLED": "VOIDED",
-}
-
-
 def _effective_view(query: SheetListQuery | SheetStatsQuery) -> str:
-    legacy = getattr(query, "status", None)
-    if legacy is not None and query.view.value == "ALL":
-        return _LEGACY_VIEWS[legacy.value]
     return query.view.value
 
 
@@ -97,9 +84,6 @@ def sheets(
     非成員回 403（沿用原清單的行為）；專案不存在回 404。
     """
     scope = viewer_for_project(db, project_id)
-    if query.needs_reinspection:
-        # 舊進度頁的「待重查」篩選：該旗標已不對外輸出，恆為空。
-        return {"items": [], "next_cursor": None}
     tasks, next_cursor = list_sheets(
         db,
         scope,

@@ -327,35 +327,6 @@ def register_follow_up(
     return response, False
 
 
-def latest_follow_up_summaries(db: Session, result_ids) -> dict:
-    """結果層舊顯示欄位由缺失改善資料推導，沒有舊表的相容寫入。"""
-    deficiencies = db.scalars(
-        select(ResultDeficiency).where(
-            ResultDeficiency.result_id.in_(result_ids)
-        )
-    ).all()
-    records = _records(db, [row.id for row in deficiencies])
-    grouped = defaultdict(list)
-    for deficiency in deficiencies:
-        grouped[deficiency.result_id].extend(records[deficiency.id])
-    output = {}
-    for result_id, entries in grouped.items():
-        entries.sort(key=lambda row: (row.created_at, row.id))
-        if entries:
-            latest = entries[-1]
-            output[result_id] = {
-                "status": latest.state,
-                "count": len(entries),
-                "latest": {
-                    "id": str(latest.id),
-                    "outcome": latest.state,
-                    "note": latest.note,
-                    "created_at": format_utc(latest.created_at),
-                },
-            }
-    return output
-
-
 def follow_up_counts(db: Session, task_ids) -> dict:
     """批次計算有效不符合結果中，所有缺失皆已改善的結果數。"""
     deficiencies = db.scalars(

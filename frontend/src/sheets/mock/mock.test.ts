@@ -1519,7 +1519,6 @@ describe('張數與刪除守門一致，紀錄不會消失', () => {
             comment: null,
             na_kind: null,
             na_reason: null,
-            recorded_by: { name_zh: '王小明', is_me: true },
             measurements: [],
             revision: 1,
             filled_by: {

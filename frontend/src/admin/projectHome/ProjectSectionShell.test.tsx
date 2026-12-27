@@ -23,7 +23,6 @@ function renderShell(
     | 'members'
     | 'checklists'
     | 'zones'
-    | 'planning'
     | 'sheets'
     | 'reports' = 'home',
 ) {
@@ -60,11 +59,11 @@ function renderShell(
 }
 
 describe('project section navigation state', () => {
-  it('marks the sheets tab current on the transitional planning page', () => {
+  it('marks the sheets tab current on the sheets page', () => {
     renderShell(
-      '/projects/:projectId/sheets/planning',
+      '/projects/:projectId/sheets',
       ['inspection_task.read'],
-      'planning',
+      'sheets',
     )
 
     const nav = screen.getByRole('navigation', { name: '專案區段' })
@@ -97,8 +96,8 @@ describe('project section navigation state', () => {
     expect(screen.getByRole('link', { name: '檢查表' })).toBeInTheDocument()
   })
 
-  it('shows member section without manage permission and planning with read access', () => {
-    renderShell('/projects/:projectId/sheets/planning', [
+  it('shows member section without manage permission and sheets with read access', () => {
+    renderShell('/projects/:projectId/sheets', [
       'project_member.manage',
       'inspection_task.read',
     ])
@@ -108,7 +107,7 @@ describe('project section navigation state', () => {
   })
 
   it('hides sections without their permissions', () => {
-    renderShell('/projects/:projectId/sheets/planning', [])
+    renderShell('/projects/:projectId/sheets', [])
 
     expect(screen.getByRole('link', { name: '成員' })).toBeVisible()
     expect(screen.queryByRole('link', { name: '查驗單' })).toBeNull()
@@ -118,7 +117,7 @@ describe('project section navigation state', () => {
     ['外部協作', ['inspection_result.read']],
     ['現場工程師', ['inspection_task.read']],
   ])('shows 成員 desktop link for %s permissions', (_role, permissions) => {
-    renderShell('/projects/:projectId/sheets/planning', permissions)
+    renderShell('/projects/:projectId/sheets', permissions)
 
     expect(screen.getByRole('link', { name: '成員' })).toBeVisible()
     expect(screen.getByRole('link', { name: '概況' })).toBeVisible()
@@ -220,7 +219,7 @@ it('R7：全部專案來源經換頁仍可返回原篩選', () => {
             path="/projects/:projectId/sheets"
             element={
               <ProjectSectionShell
-                activeSection="planning"
+                activeSection="sheets"
                 project={{ project_code: 'DEMO', name: 'DEMO' }}
                 projectId="project-1"
                 viewerPermissions={['project.read', 'inspection_task.read']}

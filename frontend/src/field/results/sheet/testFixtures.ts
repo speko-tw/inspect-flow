@@ -66,6 +66,8 @@ export const sheet: FieldSheetDetail = {
     na_count: 0,
   },
   deficiency: { total: 0, open: 0 },
+  photo_count: 0,
+  checklist: { id: 'checklist-1', title: 'DEMO 檢查表' },
   points: [point],
   started_at: null,
   inspection_date: null,

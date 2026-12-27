@@ -57,7 +57,6 @@ import { TemplateTabs } from './templates/TemplateTabs'
 const OpenSheetPage = lazy(() => import('./sheets/open/OpenSheetPage'))
 const OpenManyPage = lazy(() => import('./sheets/open-many/OpenManyPage'))
 
-const PlanningPage = lazy(() => import('./planning/PlanningPage'))
 const AuditLogPage = lazy(() => import('./audit-log/AuditLogPage'))
 const TemplatesPage = lazy(() => import('./templates/TemplatesPage'))
 const ReportTemplatesPage = lazy(() => import('./reports/ReportTemplatesPage'))
@@ -89,12 +88,6 @@ const PROJECT_PAGE_ROUTES = [
   ROUTES.projectZoneNew,
   ROUTES.projectInspectionTemplates,
   ROUTES.projectItemNew,
-  ROUTES.projectPlanning,
-  ROUTES.projectPlanNew,
-  ROUTES.projectPlan,
-  ROUTES.projectTaskNew,
-  ROUTES.projectTask,
-  ROUTES.projectTaskEdit,
   ROUTES.projectSheetNew,
   ROUTES.projectSheetsMany,
   ROUTES.projectProgress,
@@ -155,15 +148,6 @@ function AdminRouteSuspense({ children }: { children: ReactNode }) {
 function ProjectEditRoute() {
   const { projectId = '' } = useParams()
   return <ProjectEditPage key={projectId} />
-}
-
-function ProjectPlanningRoute() {
-  const { projectId } = useParams()
-  return (
-    <Suspense fallback={<p>載入中…</p>}>
-      <PlanningPage key={projectId} />
-    </Suspense>
-  )
 }
 
 /** 開單頁需要目前登入者，才能把「結果未確認」的暫存綁給同一個人。 */
@@ -326,54 +310,6 @@ const PROJECT_ROUTES = (
         ROUTES.projectInspectionTemplates,
         ROUTES.adminShell,
       )}
-    />
-    <Route
-      element={
-        <ProjectSectionPage section="planning">
-          <ProjectPlanningRoute />
-        </ProjectSectionPage>
-      }
-      path={nestedRoutePath(ROUTES.projectPlanning, ROUTES.adminShell)}
-    />
-    <Route
-      element={
-        <ProjectSectionPage section="planning">
-          <ProjectPlanningRoute />
-        </ProjectSectionPage>
-      }
-      path={nestedRoutePath(ROUTES.projectPlanNew, ROUTES.adminShell)}
-    />
-    <Route
-      element={
-        <ProjectSectionPage section="planning">
-          <ProjectPlanningRoute />
-        </ProjectSectionPage>
-      }
-      path={nestedRoutePath(ROUTES.projectPlan, ROUTES.adminShell)}
-    />
-    <Route
-      element={
-        <ProjectSectionPage section="planning">
-          <ProjectPlanningRoute />
-        </ProjectSectionPage>
-      }
-      path={nestedRoutePath(ROUTES.projectTaskNew, ROUTES.adminShell)}
-    />
-    <Route
-      element={
-        <ProjectSectionPage section="planning">
-          <ProjectPlanningRoute />
-        </ProjectSectionPage>
-      }
-      path={nestedRoutePath(ROUTES.projectTask, ROUTES.adminShell)}
-    />
-    <Route
-      element={
-        <ProjectSectionPage section="planning">
-          <ProjectPlanningRoute />
-        </ProjectSectionPage>
-      }
-      path={nestedRoutePath(ROUTES.projectTaskEdit, ROUTES.adminShell)}
     />
     <Route
       element={<ProjectSectionPage section="sheets" />}

@@ -17,8 +17,8 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useLayoutEffect, useState } from 'react'
 
-import { UnsavedLeaveBox } from '../../ui/navigation'
-import { useUnsavedNavigationGuard } from '../../ui/navigation'
+import { UnsavedLeaveBox } from './navigation'
+import { useUnsavedNavigationGuard } from './navigation'
 
 function Editor({ initialDirty }: { initialDirty: boolean }) {
   const [dirty, setDirty] = useState(initialDirty)

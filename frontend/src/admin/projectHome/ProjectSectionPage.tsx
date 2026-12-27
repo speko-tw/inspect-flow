@@ -10,7 +10,6 @@ import { isForbidden, isNotFound } from '../../http'
 import { managementErrorMessage } from '../api'
 import { ProjectNotFound } from '../../RouteNotFound'
 import ProjectItemLinks from '../projectItems/ProjectItemLinks'
-import ProjectZonesPage from '../planning/ProjectZonesPage'
 import ProjectDetailPage from '../projects/ProjectDetailPage'
 import ProjectSectionShell, {
   type ProjectSection,
@@ -27,7 +26,6 @@ const SECTION_TITLES: Record<Exclude<ProjectSection, 'home'>, string> = {
   checklists: PAGE_TITLES.projectItems,
   zones: PAGE_TITLES.projectZones,
   batches: '批次管理',
-  planning: PAGE_TITLES.projectPlanning,
   sheets: PAGE_TITLES.projectProgress,
   reports: PAGE_TITLES.projectReports,
 }
@@ -168,13 +166,6 @@ export default function ProjectSectionPage({
       content = (
         <ProjectItemLinks
           projectId={projectId}
-          viewerPermissions={currentResult.viewerPermissions}
-        />
-      )
-    } else if (section === 'zones') {
-      // 分區是正式專案區段；由專屬頁管理，避免和計畫頁重複提供 CRUD。
-      content = (
-        <ProjectZonesPage
           viewerPermissions={currentResult.viewerPermissions}
         />
       )

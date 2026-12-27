@@ -281,39 +281,7 @@ export const ROUTES = {
     title: PAGE_TITLES.projectZoneNew,
     permission: 'project-access',
   },
-  // 查驗單。`/sheets/planning*` 是【暫存程式】：現有「計畫與任務」頁在新頁
-  // 取代前的過渡位置，由 T6（改占位頁）與 T24（開單頁、刪 planning/*）
-  // 移除；靜態段須排在 :sheetId 之前比對。
-  projectPlanning: {
-    path: '/projects/:projectId/sheets/planning',
-    title: PAGE_TITLES.projectPlanning,
-    permission: 'project-access',
-  },
-  projectPlanNew: {
-    path: '/projects/:projectId/sheets/planning/new',
-    title: '新增查核計畫',
-    permission: 'project-access',
-  },
-  projectPlan: {
-    path: '/projects/:projectId/sheets/planning/:planId',
-    title: '計畫詳情',
-    permission: 'project-access',
-  },
-  projectTaskNew: {
-    path: '/projects/:projectId/sheets/planning/:planId/tasks/new',
-    title: '新增查驗單',
-    permission: 'project-access',
-  },
-  projectTask: {
-    path: '/projects/:projectId/sheets/planning/:planId/tasks/:taskId',
-    title: PAGE_TITLES.projectTask,
-    permission: 'project-access',
-  },
-  projectTaskEdit: {
-    path: '/projects/:projectId/sheets/planning/:planId/tasks/:taskId/edit',
-    title: '修改查驗單',
-    permission: 'project-access',
-  },
+  // 查驗單：靜態段須排在 :sheetId 之前比對。
   projectSheetNew: {
     path: '/projects/:projectId/sheets/new',
     title: TERMS.open,
@@ -540,12 +508,6 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   // 靜態段先於動態段：`new`、`library`、`planning` 先於 :id 類路由。
   { route: ROUTES.projectInspectionTemplates, end: true },
   { route: ROUTES.projectItemNew, end: true },
-  { route: ROUTES.projectTaskEdit, end: true },
-  { route: ROUTES.projectTaskNew, end: true },
-  { route: ROUTES.projectTask, end: true },
-  { route: ROUTES.projectPlanNew, end: true },
-  { route: ROUTES.projectPlan, end: true },
-  { route: ROUTES.projectPlanning, end: true },
   { route: ROUTES.projectSheetPhotos, end: true },
   { route: ROUTES.projectSheetDeficiencies, end: true },
   { route: ROUTES.projectSheetLog, end: true },

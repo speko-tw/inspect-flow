@@ -39,7 +39,6 @@ type TaskItem = {
 
 type Props = {
   projectId: string
-  planId?: string
   /** 新單沒有計畫層；由掛載頁提供返回路徑。 */
   backPath?: string
   taskId: string
@@ -105,7 +104,6 @@ function mutationMessage(error: unknown): string {
 /** FEV-R16：依項目查看 FIELD／OFFICE，並管理保存的內業照片。 */
 export function OfficeEvidencePage({
   projectId,
-  planId,
   backPath,
   taskId,
   taskName,
@@ -426,12 +424,7 @@ export function OfficeEvidencePage({
   }
 
   function backToTask() {
-    return (
-      backPath ??
-      (planId
-        ? `/projects/${projectId}/sheets/planning/${planId}/tasks/${taskId}`
-        : `/projects/${projectId}/sheets/${taskId}`)
-    )
+    return backPath ?? `/projects/${projectId}/sheets/${taskId}`
   }
 
   if (editing) {

@@ -690,7 +690,6 @@ export function fillSheet(
         comment: fail ? '實測值不符標準，需改善。' : null,
         na_kind: na ? 'NONE' : null,
         na_reason: null,
-        recorded_by: { name_zh: who.name_zh, is_me: filledByMe },
         measurements: na
           ? []
           : point.measurement_fields.map((field) => ({

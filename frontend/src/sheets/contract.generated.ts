@@ -72,15 +72,6 @@ export type LayerSize = (typeof LayerSize)[number]
 export const LayerStyle = ['dark', 'outline', 'paper'] as const
 export type LayerStyle = (typeof LayerStyle)[number]
 
-export const LegacyTaskStatus = [
-  'DRAFT',
-  'PENDING',
-  'IN_PROGRESS',
-  'COMPLETED',
-  'CANCELLED',
-] as const
-export type LegacyTaskStatus = (typeof LegacyTaskStatus)[number]
-
 export const ListSort = ['DEFAULT', 'BY_SYSTEM'] as const
 export type ListSort = (typeof ListSort)[number]
 
@@ -228,7 +219,6 @@ export const enums: Record<string, readonly string[]> = {
   LayerCorner,
   LayerSize,
   LayerStyle,
-  LegacyTaskStatus,
   ListSort,
   ListView,
   Method,
@@ -735,9 +725,6 @@ export interface FieldSheet {
   progress: Progress
   deficiency: DeficiencySummary
   photo_count: number
-  location?: LegacyLocation | null
-  item_summary?: LegacyFieldItemSummary | null
-  has_defects?: boolean | null
 }
 
 export interface FieldSheetDetail {
@@ -761,9 +748,6 @@ export interface FieldSheetDetail {
   progress: Progress
   deficiency: DeficiencySummary
   photo_count: number
-  location?: LegacyLocation | null
-  item_summary?: LegacyFieldItemSummary | null
-  has_defects?: boolean | null
   checklist: ChecklistRef
   points: SheetPoint[]
   started_at: string | null
@@ -774,16 +758,12 @@ export interface FieldSheetDetail {
   allowed_actions: SheetAction[]
   row_version: number
   last_photo: PhotoRef | null
-  items?: Record<string, unknown>[] | null
-  cancellation_reason?: string | null
-  completed_by?: LegacyFieldPerson | null
 }
 
 export interface FieldSheetPage {
   items: FieldSheet[]
   next_cursor: string | null
   header: FieldHeader
-  total_count?: number | null
 }
 
 export interface FieldSheetQuery {
@@ -794,8 +774,6 @@ export interface FieldSheetQuery {
   q?: string | null
   floor?: string | null
   view?: FieldView | null
-  status?: string | null
-  completed_within_days?: number | null
 }
 
 export interface FloorCount {
@@ -920,53 +898,6 @@ export interface LayerLabels {
 export interface LayerRender {
   render_state: RenderState | null
   effective_size: LayerSize | null
-}
-
-export interface LegacyFieldItemSummary {
-  first_title: string | null
-  item_count: number
-}
-
-export interface LegacyFieldPerson {
-  name_zh: string | null
-  is_me: boolean
-  name_source?: string | null
-}
-
-export interface LegacyFollowUpLatest {
-  id: string
-  outcome: FollowUpState
-  note: string
-  created_at: string
-}
-
-export interface LegacyFollowUpSummary {
-  status: DeficiencyState
-  count: number
-  latest: LegacyFollowUpLatest | null
-}
-
-export interface LegacyItemSummary {
-  first_title: string | null
-  count: number
-}
-
-export interface LegacyLocation {
-  zone_name: string | null
-  location_text: string | null
-}
-
-export interface LegacyRecordedBy {
-  name_zh: string | null
-  is_me: boolean
-}
-
-export interface LegacyTaskItem {
-  id: string
-  status: string
-  needs_reinspection: boolean
-  snapshots: Record<string, unknown>[]
-  current_snapshot: Record<string, unknown> | null
 }
 
 export interface LifecycleImpact {
@@ -1242,8 +1173,6 @@ export interface ResultOut {
   comment: string | null
   na_kind: NaKind | null
   na_reason: string | null
-  recorded_by: LegacyRecordedBy
-  follow_up?: LegacyFollowUpSummary | null
   measurements: MeasurementValue[]
   revision: number
   filled_by: Identity
@@ -1309,20 +1238,6 @@ export interface Sheet {
   creation_group_id: string
   row_version: number
   created_at: string
-  item_summary?: LegacyItemSummary | null
-  items?: LegacyTaskItem[] | null
-  inspection_level?: string | null
-  assignee_id?: string | null
-  zone_id?: string | null
-  cancellation_reason?: string | null
-  cancelled_from?: string | null
-  started_by?: string | null
-  completed_by?: string | null
-  completed_by_user?: PersonRef | null
-  has_defects?: boolean | null
-  defect_count?: number | null
-  improved_count?: number | null
-  updated_at?: string | null
 }
 
 export interface SheetConflict {
@@ -1362,23 +1277,10 @@ export interface SheetDetail {
   creation_group_id: string
   row_version: number
   created_at: string
-  item_summary?: LegacyItemSummary | null
-  items?: LegacyTaskItem[] | null
-  inspection_level?: string | null
-  assignee_id?: string | null
-  zone_id?: string | null
-  cancellation_reason?: string | null
-  cancelled_from?: string | null
-  started_by?: string | null
-  completed_by?: string | null
-  completed_by_user: PersonRef | null
-  has_defects?: boolean | null
-  defect_count?: number | null
-  improved_count?: number | null
-  updated_at?: string | null
   points: SheetPoint[]
   actual_inspector: string | null
   proxy_entry: boolean
+  completed_by_user: PersonRef | null
   last_photo: PhotoRef | null
 }
 
@@ -1413,8 +1315,6 @@ export interface SheetListQuery {
   name_exact?: string | null
   sort?: ListSort
   view?: ListView
-  status?: LegacyTaskStatus | null
-  needs_reinspection?: boolean | null
 }
 
 export interface SheetPage {
@@ -1770,14 +1670,6 @@ export interface Models {
   LatestReport: LatestReport
   LayerLabels: LayerLabels
   LayerRender: LayerRender
-  LegacyFieldItemSummary: LegacyFieldItemSummary
-  LegacyFieldPerson: LegacyFieldPerson
-  LegacyFollowUpLatest: LegacyFollowUpLatest
-  LegacyFollowUpSummary: LegacyFollowUpSummary
-  LegacyItemSummary: LegacyItemSummary
-  LegacyLocation: LegacyLocation
-  LegacyRecordedBy: LegacyRecordedBy
-  LegacyTaskItem: LegacyTaskItem
   LifecycleImpact: LifecycleImpact
   LocationInput: LocationInput
   MatrixCell: MatrixCell
@@ -2235,9 +2127,6 @@ export const shapes: Record<string, ModelShape> = {
     progress: 'Progress',
     deficiency: 'DeficiencySummary',
     photo_count: 'int',
-    location: 'LegacyLocation|null?',
-    item_summary: 'LegacyFieldItemSummary|null?',
-    has_defects: 'bool|null?',
   },
   FieldSheetDetail: {
     id: 'uuid',
@@ -2260,9 +2149,6 @@ export const shapes: Record<string, ModelShape> = {
     progress: 'Progress',
     deficiency: 'DeficiencySummary',
     photo_count: 'int',
-    location: 'LegacyLocation|null?',
-    item_summary: 'LegacyFieldItemSummary|null?',
-    has_defects: 'bool|null?',
     checklist: 'ChecklistRef',
     points: 'SheetPoint[]',
     started_at: 'utc|null',
@@ -2273,15 +2159,11 @@ export const shapes: Record<string, ModelShape> = {
     allowed_actions: 'SheetAction[]',
     row_version: 'int',
     last_photo: 'PhotoRef|null',
-    items: 'record[]|null?',
-    cancellation_reason: 'string|null?',
-    completed_by: 'LegacyFieldPerson|null?',
   },
   FieldSheetPage: {
     items: 'FieldSheet[]',
     next_cursor: 'string|null',
     header: 'FieldHeader',
-    total_count: 'int|null?',
   },
   FieldSheetQuery: {
     limit: 'int?',
@@ -2291,8 +2173,6 @@ export const shapes: Record<string, ModelShape> = {
     q: 'string|null?',
     floor: 'string|null?',
     view: 'FieldView|null?',
-    status: 'string|null?',
-    completed_within_days: 'int|null?',
   },
   FloorCount: {
     floor: 'string|null',
@@ -2400,45 +2280,6 @@ export const shapes: Record<string, ModelShape> = {
   LayerRender: {
     render_state: 'RenderState|null',
     effective_size: 'LayerSize|null',
-  },
-  LegacyFieldItemSummary: {
-    first_title: 'string|null',
-    item_count: 'int',
-  },
-  LegacyFieldPerson: {
-    name_zh: 'string|null',
-    is_me: 'bool',
-    name_source: 'string|null?',
-  },
-  LegacyFollowUpLatest: {
-    id: 'uuid',
-    outcome: 'FollowUpState',
-    note: 'string',
-    created_at: 'utc',
-  },
-  LegacyFollowUpSummary: {
-    status: 'DeficiencyState',
-    count: 'int',
-    latest: 'LegacyFollowUpLatest|null',
-  },
-  LegacyItemSummary: {
-    first_title: 'string|null',
-    count: 'int',
-  },
-  LegacyLocation: {
-    zone_name: 'string|null',
-    location_text: 'string|null',
-  },
-  LegacyRecordedBy: {
-    name_zh: 'string|null',
-    is_me: 'bool',
-  },
-  LegacyTaskItem: {
-    id: 'uuid',
-    status: 'string',
-    needs_reinspection: 'bool',
-    snapshots: 'record[]',
-    current_snapshot: 'record|null',
   },
   LifecycleImpact: {
     state: 'string',
@@ -2676,8 +2517,6 @@ export const shapes: Record<string, ModelShape> = {
     comment: 'string|null',
     na_kind: 'NaKind|null',
     na_reason: 'string|null',
-    recorded_by: 'LegacyRecordedBy',
-    follow_up: 'LegacyFollowUpSummary|null?',
     measurements: 'MeasurementValue[]',
     revision: 'int',
     filled_by: 'Identity',
@@ -2739,20 +2578,6 @@ export const shapes: Record<string, ModelShape> = {
     creation_group_id: 'uuid',
     row_version: 'int',
     created_at: 'utc',
-    item_summary: 'LegacyItemSummary|null?',
-    items: 'LegacyTaskItem[]|null?',
-    inspection_level: 'string|null?',
-    assignee_id: 'uuid|null?',
-    zone_id: 'uuid|null?',
-    cancellation_reason: 'string|null?',
-    cancelled_from: 'string|null?',
-    started_by: 'uuid|null?',
-    completed_by: 'uuid|null?',
-    completed_by_user: 'PersonRef|null?',
-    has_defects: 'bool|null?',
-    defect_count: 'int|null?',
-    improved_count: 'int|null?',
-    updated_at: 'utc|null?',
   },
   SheetConflict: {
     error: 'ErrorBody',
@@ -2790,23 +2615,10 @@ export const shapes: Record<string, ModelShape> = {
     creation_group_id: 'uuid',
     row_version: 'int',
     created_at: 'utc',
-    item_summary: 'LegacyItemSummary|null?',
-    items: 'LegacyTaskItem[]|null?',
-    inspection_level: 'string|null?',
-    assignee_id: 'uuid|null?',
-    zone_id: 'uuid|null?',
-    cancellation_reason: 'string|null?',
-    cancelled_from: 'string|null?',
-    started_by: 'uuid|null?',
-    completed_by: 'uuid|null?',
-    completed_by_user: 'PersonRef|null',
-    has_defects: 'bool|null?',
-    defect_count: 'int|null?',
-    improved_count: 'int|null?',
-    updated_at: 'utc|null?',
     points: 'SheetPoint[]',
     actual_inspector: 'string|null',
     proxy_entry: 'bool',
+    completed_by_user: 'PersonRef|null',
     last_photo: 'PhotoRef|null',
   },
   SheetEvent: {
@@ -2837,8 +2649,6 @@ export const shapes: Record<string, ModelShape> = {
     name_exact: 'string|null?',
     sort: 'ListSort?',
     view: 'ListView?',
-    status: 'LegacyTaskStatus|null?',
-    needs_reinspection: 'bool|null?',
   },
   SheetPage: {
     items: 'Sheet[]',
@@ -3269,10 +3079,6 @@ export const inputConstraints: Record<
       maxLength: 32,
       minLength: 0,
       trim: true,
-    },
-    completed_within_days: {
-      maximum: 90,
-      minimum: 1,
     },
   },
   FollowUpCreate: {

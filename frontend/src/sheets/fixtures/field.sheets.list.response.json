@@ -52,16 +52,7 @@
       "started_by": {
         "name_zh": "DEMO 開始者",
         "is_me": true
-      },
-      "location": {
-        "zone_name": "3F 東區",
-        "location_text": "機房北側"
-      },
-      "item_summary": {
-        "first_title": "材料進場檢查表",
-        "item_count": 1
-      },
-      "has_defects": false
+      }
     },
     {
       "id": "6c1f0e0a-0000-4000-8000-000000000067",
@@ -131,6 +122,5 @@
       }
     ],
     "needs_after_photos": 1
-  },
-  "total_count": 2
+  }
 }

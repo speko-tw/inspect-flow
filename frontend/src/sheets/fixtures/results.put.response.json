@@ -5,10 +5,6 @@
   "comment": null,
   "na_kind": "CANNOT_MEASURE",
   "na_reason": "管段被保溫層包覆，無法量測",
-  "recorded_by": {
-    "name_zh": "王小明",
-    "is_me": true
-  },
   "measurements": [],
   "revision": 1,
   "filled_by": {

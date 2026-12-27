@@ -281,6 +281,7 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     fireEvent.compositionStart(input)
     fireEvent.change(input, { target: { value: 'DEMO' } })
     await new Promise((resolve) => setTimeout(resolve, 350))
+    // sleep-sync: 組字中不查詢；等過防抖時間仍只有第一次載入的那一次。
     expect(fieldApi.list).toHaveBeenCalledOnce()
     fireEvent.compositionEnd(input)
     await waitFor(() =>
@@ -307,7 +308,9 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
       expect(router.state.location.search).toBe('?q=DEMO&floor=2F'),
     )
     await new Promise((resolve) => setTimeout(resolve, 300))
+    // sleep-sync: 等過防抖時間後，網址仍維持同一組條件（沒被後續請求改掉）。
     expect(router.state.location.search).toBe('?q=DEMO&floor=2F')
+    // sleep-sync: 搜尋條件已在網址上，再等過防抖時間後確認請求仍帶同一組條件。
     expect(fieldApi.list).toHaveBeenLastCalledWith(
       expect.objectContaining({ q: 'DEMO', floor: '2F' }),
     )

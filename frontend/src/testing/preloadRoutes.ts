@@ -25,9 +25,11 @@ export async function preloadLazyRoutes(): Promise<void> {
     import('../admin/projectItems/ProjectItemChangePage'),
     import('../admin/dashboard/DashboardPage'),
     import('../admin/dashboard/DashboardTaskPage'),
-    import('../admin/planning/PlanningPage'),
     import('../field/FieldPage'),
     import('../field/results/sheet/SheetResultsPage'),
+    import('../field/evidence/FieldSheetOfficePage'),
+    import('../admin/sheets/open/OpenSheetPage'),
+    import('../admin/sheets/open-many/OpenManyPage'),
     import('../setup/SetupPage'),
     import('../support/SupportPage'),
   ])

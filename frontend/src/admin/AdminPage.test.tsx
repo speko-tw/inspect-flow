@@ -2067,29 +2067,6 @@ describe('admin user and company pages', () => {
     },
   )
 
-  it('非管理者能開啟查驗單過渡頁，且不再呼叫計畫 API', async () => {
-    const fetchMock = managementFetch()
-    renderAdmin('/projects/project-demo-1/sheets/planning', false)
-
-    expect(
-      await screen.findByRole('heading', { name: '查驗單' }),
-    ).toBeVisible()
-    expect(screen.getByText('查驗單管理功能製作中。')).toBeVisible()
-    expect(
-      screen.getByRole('heading', { name: 'DEMO-001｜示範工程' }),
-    ).toBeVisible()
-    expect(
-      screen.getByRole('link', { name: '查驗單', current: 'page' }),
-    ).toBeVisible()
-    expect(screen.queryByRole('heading', { name: '無權限' })).toBeNull()
-    expect(screen.queryByRole('link', { name: '人員' })).toBeNull()
-    expect(
-      fetchMock.mock.calls.some(([input]) =>
-        String(input).includes('/inspection-plans'),
-      ),
-    ).toBe(false)
-  })
-
   it('returns 404 for the retired project template shortcut', () => {
     managementFetch({ memberProjectIds: ['project-demo-1'] })
     renderAdmin('/projects/project-demo-1/templates')

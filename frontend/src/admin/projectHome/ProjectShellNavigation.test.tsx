@@ -13,13 +13,12 @@ const permissions = [
   'inspection_task.read',
   'inspection_result.read',
 ]
-// [區段, 網址尾段, 選中的頁籤]：位置管理歸概況、過渡的計畫頁歸查驗單。
+// [區段, 網址尾段, 選中的頁籤]：位置管理歸概況。
 const sections = [
   ['home', '', '概況'],
   ['members', '/members', '成員'],
   ['checklists', '/checklists', '檢查表'],
   ['zones', '/zones', '概況'],
-  ['planning', '/sheets/planning', '查驗單'],
   ['sheets', '/sheets', '查驗單'],
   ['reports', '/reports', '報告'],
 ] as const
@@ -165,9 +164,7 @@ it('單張詳情的麵包屑最後一層是這張單的名稱；離開後恢復�
 })
 
 it('深層查驗單切頁再點查驗單頁籤，一律回清單且不帶舊查詢', async () => {
-  const router = open(
-    '/projects/project-1/sheets/planning/plan-1/tasks/task-1?tab=photos#photo-1',
-  )
+  const router = open('/projects/project-1/sheets/sheet-1?tab=photos#photo-1')
   const nav = screen.getByRole('navigation', { name: '專案區段' })
   fireEvent.click(within(nav).getByRole('link', { name: '成員' }))
   await screen.findByText('/projects/project-1/members')

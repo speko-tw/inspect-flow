@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 
-import { PLANNED_ROUTES, ROUTES, routePath } from '../../routes'
+import { ROUTES, routePath } from '../../routes'
 
 import {
   BottomBar,
@@ -110,7 +110,7 @@ export default function ProjectOverview({
 }) {
   const params = { projectId }
   const base = routePath(ROUTES.projectHome, params)
-  const newSheetPath = routePath(PLANNED_ROUTES.projectSheetNew, params)
+  const newSheetPath = routePath(ROUTES.projectSheetNew, params)
   const codes = summary.viewer_permission_codes
   const active = (summary.project.lifecycle_state ?? 'ACTIVE') === 'ACTIVE'
   const canCreate = canOpenSheet(codes, summary.project.lifecycle_state)

@@ -11,7 +11,5 @@
   "q": "避震",
   "name_exact": "避震器",
   "sort": "BY_SYSTEM",
-  "view": "PENDING",
-  "status": "PENDING",
-  "needs_reinspection": false
+  "view": "PENDING"
 }
