@@ -33,6 +33,7 @@ def _sheets(db, world, statuses):
                         "checklist_id": str(world["item"].id),
                         "locations": [{"zone_id": None}],
                         "due_date": "2000-01-01",
+                        "assignee_id": str(world["field_user"].id),
                     }
                 ],
             },

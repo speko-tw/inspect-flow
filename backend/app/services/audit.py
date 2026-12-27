@@ -1846,6 +1846,71 @@ for _batch_event, _batch_kind in (
     )
 
 
+# SHT-R52：修改與完成後更正基本資料；只列有變動的欄位前後值。
+_SHEET_EDIT_FIELDS = (
+    "name",
+    "system",
+    "phase",
+    "due_date",
+    "batch_id",
+    "zone_id",
+    "location_text",
+    "arrival_date",
+    "delivery_no",
+    "storage_location",
+    "received_qty",
+    "received_qty_unit",
+    "medium",
+    "test_pressure",
+)
+_SHEET_EDIT_NULLABLE = (
+    "phase",
+    "due_date",
+    "batch_id",
+    "zone_id",
+    "location_text",
+    "arrival_date",
+    "delivery_no",
+    "storage_location",
+    "received_qty",
+    "received_qty_unit",
+    "medium",
+    "test_pressure",
+)
+register_audit_event(
+    "inspection_task.updated",
+    entity_type="inspection_task",
+    kind=AuditEventKind.UPDATED,
+    fields=_SHEET_EDIT_FIELDS,
+    optional_fields=_SHEET_EDIT_FIELDS,
+    nullable_fields=_SHEET_EDIT_NULLABLE,
+    project_scoped=True,
+)
+_CORRECTED_FIELDS = (
+    "name",
+    "zone_id",
+    "location_text",
+    "arrival_date",
+    "delivery_no",
+    "received_qty",
+    "received_qty_unit",
+    "inspection_date",
+)
+register_audit_event(
+    "inspection_task.basics_corrected",
+    entity_type="inspection_task",
+    kind=AuditEventKind.UPDATED,
+    fields=(*_CORRECTED_FIELDS, "reason"),
+    optional_fields=_CORRECTED_FIELDS,
+    nullable_fields=(
+        *(name for name in _CORRECTED_FIELDS if name not in ("name",)),
+        "reason",
+    ),
+    always_recorded=("reason",),
+    project_scoped=True,
+)
+
+
 # 批次不適用會清掉尚未送出的草稿，件數必須與同筆交易一起留存。
 register_audit_event(
     "inspection_task.bulk_na",

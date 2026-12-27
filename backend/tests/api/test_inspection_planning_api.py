@@ -8,12 +8,12 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import event, func, select
+from sqlalchemy import event, func, select, update
 
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
 from app.db import base as db_base
 from app.db.base import uuid7
-from app.db.clock import reset_clock, set_clock
+from app.db.clock import reset_clock, set_clock, utc_now
 from app.db.engine import get_engine
 from app.models import (
     AuditLog,
@@ -621,12 +621,17 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
         "item": foreign_item,
     }
     foreign_task_id = _create_sheet(foreign_world, "示範任務")["id"]
-    assert (
-        admin.post(
-            f"/api/v1/inspection-tasks/{foreign_task_id}:dispatch"
-        ).status_code
-        == 200
+    # 外專案沒有成員可指派，直接把這張單標成已派出。
+    db_session.execute(
+        update(InspectionTask)
+        .where(InspectionTask.id == UUID(foreign_task_id))
+        .values(
+            status="PENDING",
+            dispatched_at=utc_now(),
+            dispatched_by=world["admin_user"].id,
+        )
     )
+    db_session.commit()
     assert (
         field.get(
             prefix, params={"project_id": str(foreign_project.id)}
@@ -2345,6 +2350,9 @@ def _create_sheet(
         "checklist_id": str(checklist_id or world["item"].id),
         "locations": [{"zone_id": str(zone_id) if zone_id else None}],
     }
+    # 派出一定要有指派人；沒指定時用預設的查核人員（只有外專案沒有）。
+    if assignee_id is None and "field_user" in world:
+        assignee_id = world["field_user"].id
     if assignee_id is not None:
         body["assignee_id"] = str(assignee_id)
     response = world["admin"].post(
@@ -2374,10 +2382,14 @@ def _dispatched_field_task(world, plan_name, assignee_id=None):
     )
     assert created.status_code == 201, created.text
     task_id = created.json()["items"][0]["sheet"]["id"]
-    assert (
-        admin.post(f"/api/v1/inspection-tasks/{task_id}:dispatch").status_code
-        == 200
+    # 派出一定要有指派人（SHT 規格）；沒指定時帶預設的查核人員。
+    dispatched = admin.post(
+        f"/api/v1/inspection-tasks/{task_id}:dispatch",
+        json={"assignee_id": str(world["field_user"].id)}
+        if assignee_id is None
+        else None,
     )
+    assert dispatched.status_code == 200, dispatched.text
     return None, task_id
 
 
@@ -3462,15 +3474,25 @@ def test_task_rename_validates_permissions_state_and_audit(
     world = _planning_world(db_session, make_client)
     admin = world["admin"]
     project = world["project"]
-    created = _create_sheet(world, "初始任務")
+
+    def edit(client, path, **fields):
+        """PATCH 要帶目前的 row_version（SHT-R54）。"""
+        current = admin.get(path).json()["row_version"]
+        return client.patch(
+            path, json={"expected_row_version": current, **fields}
+        )
+
+    created = _create_sheet(
+        world, "初始任務", assignee_id=world["field_user"].id
+    )
     task_id = UUID(created["id"])
     task_path = f"/api/v1/inspection-tasks/{task_id}"
 
     for client in (world["plain"], world["reader"], world["field_reader"]):
-        denied = client.patch(task_path, json={"name": "無權改名"})
+        body = {"expected_row_version": 1, "name": "無權改名"}
+        denied = client.patch(task_path, json=body)
         missing = client.patch(
-            task_path.replace(str(task_id), str(uuid4())),
-            json={"name": "無權改名"},
+            task_path.replace(str(task_id), str(uuid4())), json=body
         )
         assert denied.status_code == missing.status_code == 404
         assert denied.content == missing.content
@@ -3489,34 +3511,21 @@ def test_task_rename_validates_permissions_state_and_audit(
     manager = world["field_two"]
 
     for invalid_name in ("   ", "x" * 129):
-        invalid = admin.patch(task_path, json={"name": invalid_name})
+        invalid = edit(admin, task_path, name=invalid_name)
         assert invalid.status_code == 422
-        assert invalid.json()["error"]["code"] == (
-            "inspection_task.invalid_name"
-        )
+        assert invalid.json()["error"]["code"] == ("request.validation_failed")
     original_detail = admin.get(task_path).json()
 
-    rejected_combined = admin.patch(
-        task_path,
-        json={"name": "雙用途欄位", "zone_id": None, "location_text": None},
-    )
-    assert rejected_combined.status_code == 422
-    assert rejected_combined.json()["error"]["code"] == (
-        "request.validation_failed"
-    )
-
-    renamed = manager.patch(task_path, json={"name": "  更新任務  "})
+    renamed = edit(manager, task_path, name="  更新任務  ")
     assert renamed.status_code == 200, renamed.text
     assert renamed.json()["name"] == "更新任務"
-    no_op = manager.patch(task_path, json={"name": "更新任務"})
+    no_op = edit(manager, task_path, name="更新任務")
     assert no_op.status_code == 200
     assert no_op.json()["name"] == "更新任務"
     # IP-R17：改名不動項目與地點；反過來改地點也不動名稱與項目。
     for field in ("checklist", "zone", "location_text"):
         assert renamed.json()[field] == original_detail[field], field
-    relocated = manager.patch(
-        task_path, json={"zone_id": None, "location_text": "新地點"}
-    )
+    relocated = edit(manager, task_path, zone_id=None, location_text="新地點")
     assert relocated.status_code == 200, relocated.text
     assert relocated.json()["location_text"] == "新地點"
     assert relocated.json()["name"] == "更新任務"
@@ -3525,28 +3534,27 @@ def test_task_rename_validates_permissions_state_and_audit(
         db_session.scalars(
             select(AuditLog).where(
                 AuditLog.entity_id == task_id,
-                AuditLog.event_type == "inspection_task.renamed",
+                AuditLog.event_type == "inspection_task.updated",
             )
         )
     )
-    assert len(events) == 1
+    # 改名一筆、改地點一筆（沒變動的重送不記）。
+    assert len(events) == 2
     assert events[0].before == {"name": "初始任務"}
     assert events[0].after == {"name": "更新任務"}
 
     dispatched = admin.post(f"{task_path}:dispatch")
     assert dispatched.status_code == 200, dispatched.text
     for client in (world["plain"], world["reader"], world["field_reader"]):
-        denied = client.patch(task_path, json={"name": "無權改名"})
+        denied = edit(client, task_path, name="無權改名")
         assert denied.status_code == 403, denied.text
         assert denied.json() == {"error": {"code": "permission.denied"}}
-    pending_rename = manager.patch(task_path, json={"name": "待開始已改名"})
+    pending_rename = edit(manager, task_path, name="待開始已改名")
     assert pending_rename.status_code == 200, pending_rename.text
     assert pending_rename.json()["status"] == "PENDING"
     started = admin.post(f"{task_path}:start")
     assert started.status_code == 200, started.text
-    in_progress_rename = manager.patch(
-        task_path, json={"name": "進行中已改名"}
-    )
+    in_progress_rename = edit(manager, task_path, name="進行中已改名")
     assert in_progress_rename.status_code == 200, in_progress_rename.text
     assert in_progress_rename.json()["status"] == "IN_PROGRESS"
 
@@ -3554,7 +3562,7 @@ def test_task_rename_validates_permissions_state_and_audit(
     assert task is not None
     task.status = "COMPLETED"
     db_session.commit()
-    completed = manager.patch(task_path, json={"name": "完成後不可改"})
+    completed = edit(manager, task_path, name="完成後不可改")
     assert completed.status_code == 409
     assert completed.json()["error"]["code"] == (
         "inspection_task.invalid_transition"
@@ -3566,10 +3574,10 @@ def test_task_rename_validates_permissions_state_and_audit(
         .select_from(AuditLog)
         .where(
             AuditLog.entity_id == task_id,
-            AuditLog.event_type == "inspection_task.renamed",
+            AuditLog.event_type == "inspection_task.updated",
         )
     )
-    assert renamed_count == 3
+    assert renamed_count == 4
 
     cancelled_task = _create_sheet(
         world, "取消狀態任務", checklist_id=world["item_two"].id
@@ -3589,9 +3597,7 @@ def test_task_rename_validates_permissions_state_and_audit(
         .select_from(AuditLog)
         .where(AuditLog.entity_id == UUID(cancelled_id))
     )
-    cancelled_rename = manager.patch(
-        cancelled_path, json={"name": "取消後不可改"}
-    )
+    cancelled_rename = edit(manager, cancelled_path, name="取消後不可改")
     assert cancelled_rename.status_code == 409
     assert cancelled_rename.json()["error"]["code"] == (
         "inspection_task.invalid_transition"
@@ -3614,7 +3620,7 @@ def test_task_rename_validates_permissions_state_and_audit(
     db_session.commit()
     archived_rename = admin.patch(
         f"/api/v1/inspection-tasks/{archived_task['id']}",
-        json={"name": "封存後不可改"},
+        json={"expected_row_version": 1, "name": "封存後不可改"},
     )
     assert archived_rename.status_code == 409
     assert archived_rename.json()["error"]["code"] == ("project.archived")

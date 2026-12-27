@@ -42,6 +42,7 @@ from app.services.inspection_results_drafts import (
     last_photo,
 )
 from app.services.result_deficiency_core import follow_up_counts
+from app.services.sheet_action_rules import allowed_actions
 from app.services.sheet_scope import (
     ViewerScope,
     deficiency_unimproved,
@@ -136,71 +137,6 @@ def photo_totals(db: Session, task_ids: Sequence[UUID]) -> dict[UUID, int]:
             .group_by(Evidence.task_id)
         ).all()
     )
-
-
-def allowed_actions(
-    task: InspectionTask,
-    permissions: frozenset[str],
-    lifecycle_state: str,
-    *,
-    has_record: bool,
-) -> list[str]:
-    """本次請求者在目前狀態可做的動作；只供顯示（SHT-R56）。"""
-    if lifecycle_state == "ARCHIVED":
-        return []
-    status = task.status
-    can_report = status == "COMPLETED" and "report.generate" in permissions
-    if lifecycle_state == "CLOSED":
-        return ["make_report"] if can_report else []
-
-    def has(code: str) -> bool:
-        return code in permissions
-
-    actions: list[str] = []
-    if status in ("DRAFT", "PENDING", "IN_PROGRESS"):
-        if has("inspection_task.manage"):
-            actions.append("edit")
-        if has("inspection_task.assign"):
-            actions.append("assign")
-    if status == "DRAFT" and has("inspection_task.dispatch"):
-        actions.append("dispatch")
-    if status == "PENDING" and has("inspection_task.inspect"):
-        actions.append("start")
-    if status == "IN_PROGRESS" and has("inspection_task.inspect"):
-        actions.extend(("fill", "complete"))
-    if status in ("PENDING", "IN_PROGRESS") and has("inspection_task.cancel"):
-        actions.append("cancel")
-    if status == "COMPLETED":
-        if has("inspection_task.manage"):
-            actions.append("correct_basics")
-        if has("inspection_task.void_completed"):
-            actions.append("cancel")
-    if status == "CANCELLED":
-        restore_code = (
-            "inspection_task.void_completed"
-            if task.cancelled_from_status == "COMPLETED"
-            else "inspection_task.cancel"
-        )
-        if has(restore_code):
-            actions.append("restore")
-    # 動作矩陣：草稿與待填由工程師刪；進行中無紀錄、已作廢（作廢前
-    # 已開始）無紀錄由經理刪；有紀錄與已完成一律不可刪。
-    deletable = False
-    if status == "DRAFT" or status == "PENDING":
-        deletable = has("inspection_task.delete")
-    elif status == "IN_PROGRESS" and not has_record:
-        deletable = has("inspection_task.delete_started")
-    elif status == "CANCELLED" and not has_record:
-        deletable = (
-            has("inspection_task.delete")
-            if task.cancelled_from_status == "PENDING"
-            else has("inspection_task.delete_started")
-        )
-    if deletable:
-        actions.append("delete")
-    if can_report:
-        actions.append("make_report")
-    return actions
 
 
 def _zone_ref(zone: ProjectZone | None) -> dict | None:

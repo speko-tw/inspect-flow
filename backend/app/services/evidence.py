@@ -546,6 +546,32 @@ def upload_evidence(
         )
         if status != expected_status:
             raise _api_error(ErrorCode.EVIDENCE_TASK_LOCKED, 409)
+        if follow_up_result_id is not None:
+            # 改善照片的目標列（有效的不符合結果與缺失）在取得寫鎖後重驗：
+            # 渲染期間若被標準變更失效或被刪除，不得掛上照片。
+            still_valid = session.execute(
+                select(InspectionResult.id, ResultDeficiency.id)
+                .select_from(InspectionResult)
+                .outerjoin(
+                    ResultDeficiency,
+                    and_(
+                        ResultDeficiency.id == deficiency_id,
+                        ResultDeficiency.result_id == InspectionResult.id,
+                        ResultDeficiency.task_id == task_id,
+                    ),
+                )
+                .where(
+                    InspectionResult.id == follow_up_result_id,
+                    InspectionResult.task_id == task_id,
+                    InspectionResult.outcome == "FAIL",
+                    InspectionResult.voided_at.is_(None),
+                )
+                .execution_options(populate_existing=True)
+            ).first()
+            if still_valid is None or still_valid[1] is None:
+                raise _api_error(
+                    ErrorCode.INSPECTION_RESULT_FOLLOW_UP_TARGET_INVALID, 422
+                )
         if (current_id, current_revision) != (snapshot.id, snapshot.revision):
             raise _api_error(ErrorCode.EVIDENCE_REQUIREMENT_CHANGED, 409)
         session.commit()

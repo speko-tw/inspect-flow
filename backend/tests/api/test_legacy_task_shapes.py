@@ -155,7 +155,8 @@ def test_project_list_and_task_detail_keep_the_old_office_shape(
     full = detail.json()["items"][0]["current_snapshot"]
     assert full["inspection_points"], "任務頁要看到完整快照"
     dispatched = world["admin"].post(
-        f"/api/v1/inspection-tasks/{_open(world, 'DRAFT')['id']}:dispatch"
+        f"/api/v1/inspection-tasks/{_open(world, 'DRAFT')['id']}:dispatch",
+        json={"assignee_id": str(world["field_user"].id)},
     )
     assert dispatched.status_code == 200, dispatched.text
     assert dispatched.json()["item_summary"]["count"] == 1

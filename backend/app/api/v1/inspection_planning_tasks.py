@@ -55,15 +55,8 @@ from app.services.inspection_planning_task_queries import (
     get_inspection_task,
 )
 from app.services.inspection_planning_tasks import (
-    assign_inspection_task,
-    cancel_inspection_task,
     complete_inspection_task,
-    delete_draft_inspection_task,
-    dispatch_inspection_task,
-    rename_inspection_task,
-    restore_inspection_task,
     start_inspection_task,
-    update_task_location,
 )
 from app.services.permissions import (
     calculate_effective_access,
@@ -152,23 +145,6 @@ def _sheet(db: Session, task: InspectionTask) -> dict:
     return sheets_out(db, [task], viewer_for_project(db, task.project_id))[0]
 
 
-@router.post(
-    "/inspection-tasks/{task_id}:dispatch",
-    response_model=Sheet,
-    dependencies=[
-        Depends(require_login_access, scope="function"),
-        Depends(
-            _resource_permission("task", "inspection_task.dispatch"),
-            scope="function",
-        ),
-    ],
-)
-def dispatch(task_id: UUID, db: Session = _db_dependency):
-    """依 IP-R09 派出 DRAFT Task；封存或狀態不符時拒絕。"""
-    task = _one_task(db, task_id)
-    return _sheet(db, _call(dispatch_inspection_task, db, task))
-
-
 _inspect_any_task = require_admin_or_any_project_permission(
     "inspection_task.inspect"
 )
@@ -250,26 +226,6 @@ def field_inspection_task(
 
 
 @router.post(
-    "/inspection-tasks/{task_id}:assign",
-    response_model=Sheet,
-    dependencies=[
-        Depends(require_login_access, scope="function"),
-        Depends(
-            _resource_permission("task", "inspection_task.assign"),
-            scope="function",
-        ),
-    ],
-)
-def assign(task_id: UUID, body: AssignBody, db: Session = _db_dependency):
-    """修改建議指派人；封存 Plan 或無效候選人時拒絕。"""
-    task = _one_task(db, task_id)
-    return _sheet(
-        db,
-        _call(assign_inspection_task, db, task, assignee_id=body.assignee_id),
-    )
-
-
-@router.post(
     "/inspection-tasks/{task_id}:start",
     response_model=Sheet,
     dependencies=[
@@ -342,108 +298,6 @@ def inspector_candidates(
     if task.status == "DRAFT" and not user.is_admin:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     return {"items": list_inspector_candidates(db, task)}
-
-
-@router.delete(
-    "/inspection-tasks/{task_id}",
-    status_code=204,
-    dependencies=[
-        Depends(require_login_access, scope="function"),
-        Depends(
-            _resource_permission("task", "inspection_task.delete"),
-            scope="function",
-        ),
-    ],
-)
-def delete_task(task_id: UUID, db: Session = _db_dependency):
-    """硬刪除 DRAFT Task；已派出或封存時拒絕。"""
-    task = _one_task(db, task_id)
-    _call(delete_draft_inspection_task, db, task)
-
-
-@router.post(
-    "/inspection-tasks/{task_id}:cancel",
-    response_model=Sheet,
-    dependencies=[
-        Depends(require_login_access, scope="function"),
-        Depends(
-            _resource_permission("task", "inspection_task.cancel"),
-            scope="function",
-        ),
-    ],
-)
-def cancel(
-    task_id: UUID,
-    body: CancelBody | None = None,
-    db: Session = _db_dependency,
-):
-    """依 IP-R07 取消已派出且未完成的 Task；缺原因或狀態不符時拒絕。"""
-    task = _one_task(db, task_id)
-    reason = body.reason if body is not None else ""
-    return _sheet(
-        db,
-        _call(
-            cancel_inspection_task,
-            db,
-            task,
-            reason=reason,
-        ),
-    )
-
-
-@router.post(
-    "/inspection-tasks/{task_id}:restore",
-    response_model=Sheet,
-    dependencies=[
-        Depends(require_login_access, scope="function"),
-        Depends(
-            _resource_permission("task", "inspection_task.cancel"),
-            scope="function",
-        ),
-    ],
-)
-def restore(task_id: UUID, db: Session = _db_dependency):
-    """依 IP-R07 恢復取消的 Task；封存或非取消狀態時拒絕。"""
-    task = _one_task(db, task_id)
-    return _sheet(db, _call(restore_inspection_task, db, task))
-
-
-@router.patch(
-    "/inspection-tasks/{task_id}",
-    response_model=Sheet,
-    dependencies=[
-        Depends(require_login_access, scope="function"),
-        Depends(
-            _resource_permission("task", "inspection_task.manage"),
-            scope="function",
-        ),
-    ],
-)
-def patch_task(
-    task_id: UUID, body: TaskPatchBody, db: Session = _db_dependency
-):
-    """依 IP-R10 修改地點或依 IP-R17 修改名稱。"""
-    task = _one_task(db, task_id)
-    provided = body.model_fields_set
-    if "name" in provided:
-        if provided & {"zone_id", "location_text"}:
-            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
-        return _sheet(
-            db,
-            _call(rename_inspection_task, db, task, name=body.name or ""),
-        )
-    if not {"zone_id", "location_text"} <= provided:
-        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
-    return _sheet(
-        db,
-        _call(
-            update_task_location,
-            db,
-            task,
-            zone_id=body.zone_id,
-            location_text=body.location_text,
-        ),
-    )
 
 
 @router.get(

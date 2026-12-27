@@ -73,6 +73,15 @@ def _overwritten(before: dict, after: dict, ctx: _Context) -> dict:
     return summary
 
 
+def _changed(before: dict, after: dict) -> dict[str, dict]:
+    """修改事件：每個有變動欄位的前後值（欄位名是白名單，不含 reason）。"""
+    return {
+        key: {"from": before.get(key), "to": value}
+        for key, value in after.items()
+        if key != "reason"
+    }
+
+
 def _uuid(value: Any) -> uuid.UUID | None:
     try:
         return uuid.UUID(str(value)) if value else None
@@ -134,6 +143,11 @@ _SUMMARIES: dict[str, Callable[[dict, dict, _Context], dict]] = {
     "inspection_task.corrected": lambda b, a, c: _pick(
         a, "target_type", "reason"
     ),
+    "inspection_task.updated": lambda b, a, c: {"changed": _changed(b, a)},
+    "inspection_task.basics_corrected": lambda b, a, c: {
+        "changed": _changed(b, a),
+        "reason": a.get("reason"),
+    },
     "inspection_task.bulk_na": lambda b, a, c: {
         "point_count": len(a.get("point_ids") or []),
         # 批次不適用會清掉尚未送出的草稿，件數留在這裡（SHT-R61）。
