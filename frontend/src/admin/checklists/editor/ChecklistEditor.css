@@ -584,3 +584,27 @@
     content: '你剛才填的（還沒存）';
   }
 }
+
+/* 放進範本庫：一般區塊，和停用、紅色刪除區分開。 */
+.checklist-template {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-block: 24px 16px;
+}
+.checklist-template h2,
+.checklist-template h3,
+.checklist-template p {
+  margin: 0;
+}
+.checklist-template-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.checklist-template-status ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+}

@@ -186,6 +186,16 @@ describe('SHT-AC07 檢查表清單', () => {
     await screen.findByRole('table', { name: '使用中的檢查表' })
   })
 
+  it('標題下有「我的範本建議」入口（TPL-R34），看得到檢查表的人都有', async () => {
+    show()
+    await screen.findByRole('table', { name: '使用中的檢查表' })
+    const link = screen.getByRole('link', { name: /^我的範本建議/ })
+    expect(link).toHaveAttribute(
+      'href',
+      expect.stringContaining('/settings/template-suggestions'),
+    )
+  })
+
   it('大量情境完整顯示檢查表', async () => {
     mock.controls.reset({ scenario: 'large' })
     show()
@@ -195,7 +205,10 @@ describe('SHT-AC07 檢查表清單', () => {
       .world()
       .checklists.filter((item) => item.inspection_type === null).length
     expect(total).toBeGreaterThan(0)
-    expect(screen.getAllByRole('link')).toHaveLength(total + missingTypeCount)
+    // 清單的連結＋標題下「我的範本建議」那一條。
+    expect(screen.getAllByRole('link')).toHaveLength(
+      total + missingTypeCount + 1,
+    )
   })
 })
 
@@ -223,6 +236,23 @@ describe('SHT-AC93.11 範本挑選的可用範圍', () => {
     )
     expect(applyCalls).toHaveLength(1)
     expect(applyCalls[0].args.body).toMatchObject({ template_id: rows[1].id })
+  })
+
+  it('本案已有同名檢查表（含停用）的範本標「已加入」且不能再選；加入成功後也立刻標上', async () => {
+    const user = userEvent.setup()
+    const world = mock.controls.world()
+    const taken = world.templates[0]
+    world.checklists[0].title = `  ${taken.name.toLocaleUpperCase()} `
+    show({ library: true })
+    await screen.findByRole('table', { name: '檢查表範本' })
+    expect(screen.getByRole('checkbox', { name: taken.name })).toBeDisabled()
+    expect(screen.getAllByText('已加入')).toHaveLength(1)
+    const free = world.templates[1]
+    await user.click(screen.getByRole('checkbox', { name: free.name }))
+    await user.click(screen.getByRole('button', { name: '加入 1 份檢查表' }))
+    await screen.findByText(/成功加入 1 份，失敗 0 份/)
+    expect(screen.getByRole('checkbox', { name: free.name })).toBeDisabled()
+    expect(screen.getAllByText('已加入')).toHaveLength(2)
   })
 
   it('預覽完整內容，逐份加入並保留失敗選取', async () => {

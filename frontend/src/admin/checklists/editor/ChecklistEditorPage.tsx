@@ -35,6 +35,7 @@ import { createBlankPointRow } from '../../templates/pointRowIdentity'
 import { ApplyChangesDialog } from './ApplyChangesDialog'
 import { EditorPointRow } from './EditorPointRow'
 import { ChecklistLifecycle } from './ChecklistLifecycle'
+import { ChecklistTemplateSection } from './ChecklistTemplateSection'
 import { ChecklistConflict } from './ChecklistConflict'
 import { formFromRecord, snapshotOf, type FormState } from './conflict'
 import {
@@ -151,9 +152,8 @@ function ChecklistEditorForm() {
     instruction,
     toPoints(rows),
   ])
-  const navigation = useUnsavedNavigationGuard(
-    !loading && Boolean(initial) && snapshot !== initial,
-  )
+  const dirty = !loading && Boolean(initial) && snapshot !== initial
+  const navigation = useUnsavedNavigationGuard(dirty)
   // 麵包屑最後一層是這張檢查表的名稱（新增時是「新增檢查表」）。
   projectShell.useProjectLeafCrumb(
     checklistId ? (record?.title ?? null) : '新增檢查表',
@@ -581,6 +581,16 @@ function ChecklistEditorForm() {
         <p className="checklist-source">
           <span>{record.source ? '來自範本庫' : '本專案自建'}</span>
           用過 {record.used_sheet_count ?? 0} 次
+          {record.source && (
+            // 來源範本名稱與分類，沿用舊清單的「來源：名稱（分類 / 系統）」。
+            <>
+              ｜來源：{record.source.template_name}（
+              {record.source.category_name && record.source.system_name
+                ? `${record.source.category_name} / ${record.source.system_name}`
+                : '未記錄'}
+              ）
+            </>
+          )}
         </p>
       )}
       <p className="muted-text">
@@ -828,6 +838,14 @@ function ChecklistEditorForm() {
                 guard.leave()
               })
           }}
+        />
+      )}
+      {record && (
+        <ChecklistTemplateSection
+          canEdit
+          dirty={dirty}
+          projectId={projectId}
+          record={record}
         />
       )}
       {record && (

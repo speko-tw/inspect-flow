@@ -16,6 +16,7 @@ import { isForbidden } from '../../../http'
 import { ConfirmBox } from '../../../ui/ConfirmBox'
 import { Notice } from '../../../ui/Notice'
 import * as projectShell from '../../projectHome/ProjectSectionShell'
+import { ProjectSuggestionLink } from '../../templates/suggestions'
 import {
   loadChecklists,
   TYPE_LABELS,
@@ -243,6 +244,10 @@ function ChecklistsContent({
       <p className="text-note">
         檢查表可以重複使用。預設類型與系統只在開單時帶入，仍可修改。
       </p>
+      {/* TPL-R34：本人在本案提過的範本建議，任何看得到檢查表的人都能進。 */}
+      <div className="checklists-suggestions">
+        <ProjectSuggestionLink projectId={projectId} refreshKey={0} />
+      </div>
       {notice && <Notice>{notice}</Notice>}
       {!target && actionError && (
         <Notice variant="error">{actionError}</Notice>

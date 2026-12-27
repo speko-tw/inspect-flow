@@ -217,3 +217,7 @@
     min-width: var(--control-primary-min-width);
   }
 }
+
+.checklists-suggestions {
+  margin-block: 8px;
+}
