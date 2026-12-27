@@ -2,18 +2,13 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
-import json
-from datetime import timedelta
-from typing import Any, Literal
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, Query
 from pydantic import (
     Field,
 )
-from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
@@ -22,26 +17,22 @@ from app.api.limits import (
     LONG_TEXT_MAX,
     PLANNING_NAME_MAX,
 )
-from app.api.pagination import encode_page_cursor, page, page_cursor_key
+from app.api.pagination import page
 from app.api.sheet_transactions import retry_sheet_write
-from app.api.time_format import format_utc
 from app.api.v1.completion_validation import CompleteBody
 from app.api.v1.inspection_planning_common import (
     StrictBody,
     _call,
     _db_dependency,
     _login_dependency,
-    _planning_error_response,
     _project_exists,
     _resource_permission,
     _task_read_permission,
     router,
 )
 from app.api.v1.inspection_planning_task_views import (
-    _field_task_summary,
     _one_task,
     _person,
-    _task_summaries,
     _task_summary,
 )
 from app.auth.access import (
@@ -49,21 +40,19 @@ from app.auth.access import (
     require_login_access,
 )
 from app.auth.dependencies import require_login
-from app.db.clock import utc_now
 from app.models import (
-    InspectionTask,
-    Project,
-    ProjectZone,
-    TaskInspectionItem,
-    TaskRequirementSnapshot,
     User,
 )
-from app.services.batch_load import load_by_id
+from app.schemas.inspection_sheet import (
+    FieldSheetDetail,
+    FieldSheetPage,
+    FieldSheetQuery,
+    Sheet,
+    SheetDetail,
+)
 from app.services.inspection_planning_task_queries import (
-    field_inspection_task_filters,
     get_field_inspection_task,
     get_inspection_task,
-    inspection_task_list_filters,
 )
 from app.services.inspection_planning_tasks import (
     assign_inspection_task,
@@ -80,8 +69,16 @@ from app.services.permissions import (
     calculate_effective_access,
     project_member_ids_with_permission,
 )
-from app.services.planning_common import (
-    PlanningError,
+from app.services.sheet_queries import field_sheets
+from app.services.sheet_scope import (
+    viewer_for_all_projects,
+    viewer_for_project,
+)
+from app.services.sheet_serialize import (
+    field_detail_out,
+    field_rows_out,
+    sheet_detail_out,
+    sheets_out,
 )
 
 
@@ -105,127 +102,6 @@ class TaskPatchBody(StrictBody):
     location_text: str | None = Field(
         default=None, max_length=LOCATION_TEXT_MAX
     )
-
-
-@router.get(
-    "/projects/{project_id}/inspection-tasks",
-    dependencies=[Depends(require_login_access, scope="function")],
-)
-def project_tasks(
-    project_id: UUID,
-    cursor: str | None = None,
-    limit: int = Query(50, ge=1, le=100),
-    status: Literal[
-        "DRAFT", "PENDING", "IN_PROGRESS", "COMPLETED", "CANCELLED"
-    ]
-    | None = None,
-    needs_reinspection: Literal["true"] | None = None,
-    db: Session = _db_dependency,
-):
-    """依 IP-R18 以資料庫篩選專案 Task 並按派出時間倒序分頁。"""
-    filters = list(
-        _call(inspection_task_list_filters, db, project_id=project_id)
-    )
-    _project_exists(db, project_id)
-    if status is not None:
-        filters.append(InspectionTask.status == status)
-    if needs_reinspection:
-        # IP-R30 的待重查數排除封存計畫，且只計至少一項待重查的任務。
-        filters.extend(
-            (
-                InspectionTask.status.in_(("PENDING", "IN_PROGRESS")),
-                InspectionTask.id.in_(
-                    select(TaskInspectionItem.task_id).where(
-                        TaskInspectionItem.needs_reinspection.is_(True)
-                    )
-                ),
-            )
-        )
-
-    sort_time = func.coalesce(
-        InspectionTask.dispatched_at, InspectionTask.created_at
-    )
-    key = _project_task_cursor_key(cursor, status, bool(needs_reinspection))
-    statement = select(InspectionTask).where(*filters)
-    if key is not None:
-        timestamp, identifier = key
-        statement = statement.where(
-            or_(
-                sort_time < timestamp,
-                and_(sort_time == timestamp, InspectionTask.id < identifier),
-            )
-        )
-    rows = db.scalars(
-        statement.order_by(sort_time.desc(), InspectionTask.id.desc()).limit(
-            limit + 1
-        )
-    ).all()
-    items = rows[:limit]
-    next_cursor = None
-    if len(rows) > limit:
-        last = items[-1]
-        next_cursor = _encode_project_task_cursor(
-            last.dispatched_at or last.created_at,
-            last.id,
-            status,
-            bool(needs_reinspection),
-        )
-    return {
-        "items": _task_summaries(db, items),
-        "next_cursor": next_cursor,
-    }
-
-
-def _encode_project_task_cursor(
-    timestamp: Any,
-    identifier: UUID,
-    status: str | None,
-    needs_reinspection: bool,
-) -> str:
-    """依 IP-R18 將排序鍵及篩選一併綁定，避免跨篩選沿用 cursor。"""
-    payload = {
-        "key": encode_page_cursor(timestamp, identifier),
-        "status": status,
-        "needs_reinspection": needs_reinspection,
-    }
-    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-
-
-def _project_task_cursor_key(
-    cursor: str | None,
-    status: str | None,
-    needs_reinspection: bool,
-) -> tuple[Any, UUID] | None:
-    if cursor is None:
-        return None
-    try:
-        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
-        payload = json.loads(raw.decode("utf-8"))
-        if (
-            not isinstance(payload, dict)
-            or set(payload) != {"key", "status", "needs_reinspection"}
-            or payload["status"] != status
-            or payload["needs_reinspection"] is not needs_reinspection
-        ):
-            raise ValueError("cursor filter mismatch")
-        key = page_cursor_key(payload["key"])
-        if (
-            key is None
-            or _encode_project_task_cursor(*key, status, needs_reinspection)
-            != cursor
-        ):
-            raise ValueError("invalid cursor")
-        return key
-    except (
-        ValueError,
-        TypeError,
-        AttributeError,
-        UnicodeDecodeError,
-        binascii.Error,
-        json.JSONDecodeError,
-    ) as exc:
-        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422) from exc
 
 
 @router.get("/projects/{project_id}/inspection-task-assignees")
@@ -290,176 +166,36 @@ _inspect_any_task = require_admin_or_any_project_permission(
 
 @router.get(
     "/field/inspection-tasks",
+    response_model=FieldSheetPage,
     dependencies=[Depends(_inspect_any_task, scope="function")],
 )
 def field_inspection_tasks(
-    assigned_to_me: bool = True,
-    project_id: UUID | None = None,
-    status: Literal["PENDING", "IN_PROGRESS", "COMPLETED"] | None = None,
-    completed_within_days: int = Query(default=14, ge=1, le=90),
-    cursor: str | None = None,
-    limit: int = Query(default=50, ge=1, le=100),
+    query: Annotated[FieldSheetQuery, Query()],
     db: Session = _db_dependency,
-    user: User = Depends(require_login, scope="function"),  # noqa
 ):
-    """依 FUI-R05 列出有權限的未完成或近期已完成 Task。"""
-    try:
-        filters = field_inspection_task_filters(
-            db,
-            user_id=user.id,
-            is_admin=user.is_admin,
-            assigned_to_me=assigned_to_me,
-            project_id=project_id,
-            status=status,
-        )
-    except PlanningError as exc:
-        response = _planning_error_response(exc.code)
-        if response is None:
-            raise
-        raise APIError(response[0], response[1]) from exc
-    key = page_cursor_key(cursor)
-    statement = select(InspectionTask).where(*filters)
-    completed = status == "COMPLETED"
-    total_count = None
-    if completed:
-        completed_cutoff = utc_now() - timedelta(days=completed_within_days)
-        statement = statement.where(
-            InspectionTask.completed_at >= completed_cutoff
-        )
-        total_count = db.scalar(
-            select(func.count())
-            .select_from(InspectionTask)
-            .where(*filters, InspectionTask.completed_at >= completed_cutoff)
-        )
-    if key is not None:
-        sort_time = (
-            InspectionTask.completed_at
-            if completed
-            else InspectionTask.dispatched_at
-        )
-        statement = statement.where(
-            or_(
-                sort_time < key[0],
-                and_(sort_time == key[0], InspectionTask.id < key[1]),
-            )
-        )
-    sort_time = (
-        InspectionTask.completed_at
-        if completed
-        else InspectionTask.dispatched_at
+    """SHT-R88：我的查驗單，跨專案、已完成不限天數，附樓層與張數。"""
+    scope = viewer_for_all_projects(db)
+    tasks, next_cursor, header = field_sheets(
+        db,
+        scope,
+        assigned_to_me=query.assigned_to_me,
+        project_id=query.project_id,
+        q=query.q or None,
+        floor=query.floor or None,
+        view=query.view.value if query.view else None,
+        limit=query.limit,
+        cursor=query.cursor,
     )
-    ordering = (sort_time.desc(), InspectionTask.id.desc())
-    if not completed:
-        ordering = (
-            InspectionTask.dispatched_at.desc().nulls_last(),
-            InspectionTask.id.desc(),
-        )
-    page_rows = db.scalars(
-        statement.order_by(*ordering).limit(limit + 1)
-    ).all()
-    items = page_rows[:limit]
-    # 整頁期間保留引用列，避免序列化時逐筆重查資料庫（#462）。
-    _projects = db.scalars(
-        select(Project).where(
-            Project.id.in_({task.project_id for task in items})
-        )
-    ).all()
-    _assignees = db.scalars(
-        select(User).where(
-            User.id.in_(
-                {
-                    task.assignee_id
-                    for task in items
-                    if task.assignee_id is not None
-                }
-            )
-        )
-    ).all()
-    _zones = db.scalars(
-        select(ProjectZone).where(
-            ProjectZone.id.in_(
-                {task.zone_id for task in items if task.zone_id is not None}
-            )
-        )
-    ).all()
-    summaries: dict[UUID, tuple[str, int]] = {}
-    if items:
-        rows = db.execute(
-            select(
-                TaskInspectionItem.task_id,
-                TaskInspectionItem.id,
-                TaskRequirementSnapshot.title,
-            )
-            .join(
-                TaskRequirementSnapshot,
-                and_(
-                    TaskRequirementSnapshot.task_inspection_item_id
-                    == TaskInspectionItem.id,
-                    TaskRequirementSnapshot.is_current.is_(True),
-                ),
-                isouter=True,
-            )
-            .where(
-                TaskInspectionItem.task_id.in_([task.id for task in items]),
-            )
-            .order_by(
-                TaskInspectionItem.task_id,
-                TaskInspectionItem.created_at,
-                TaskInspectionItem.id,
-            )
-        ).all()
-        for task_id, _, title in rows:
-            first, count = summaries.get(task_id, (title, 0))
-            summaries[task_id] = (first, count + 1)
-    next_cursor = None
-    if len(page_rows) > limit:
-        last = items[-1]
-        cursor_time = last.completed_at if completed else last.dispatched_at
-        if cursor_time is None:
-            raise APIError(ErrorCode.SERVER_INTERNAL_ERROR, 500)
-        next_cursor = encode_page_cursor(cursor_time, last.id)
-    from app.services.completion_validation import defect_counts
-    from app.services.result_deficiency_core import follow_up_counts
-
-    defects = defect_counts(db, [task.id for task in items])
-    improved = follow_up_counts(db, [task.id for task in items])
-    from app.services.inspection_results_drafts import fill_progress_batch
-
-    progress = fill_progress_batch(db, items)
-    result = {
-        "items": [
-            {
-                **_field_task_summary(
-                    db,
-                    task,
-                    detail=False,
-                    progress=progress[task.id],
-                ),
-                "has_defects": defects.get(task.id, 0) > 0,
-                "defect_count": defects.get(task.id, 0),
-                "improved_count": improved.get(task.id, 0),
-                # FUI-R05：只有完成清單包含完成時間，未完成回應維持既有欄位。
-                **(
-                    {"completed_at": format_utc(task.completed_at)}
-                    if completed and task.completed_at is not None
-                    else {}
-                ),
-                "item_summary": {
-                    "first_title": summaries.get(task.id, (None, 0))[0],
-                    "item_count": summaries.get(task.id, (None, 0))[1],
-                },
-            }
-            for task in items
-        ],
+    return {
+        "items": field_rows_out(db, tasks, scope),
         "next_cursor": next_cursor,
+        "header": header,
     }
-    if completed:
-        result["total_count"] = total_count or 0
-    return result
 
 
 @router.get(
     "/field/inspection-tasks/{task_id}",
+    response_model=FieldSheetDetail,
     dependencies=[Depends(require_login_access, scope="function")],
 )
 def field_inspection_task(
@@ -474,7 +210,7 @@ def field_inspection_task(
         task_id=task_id,
         user_id=user.id,
     )
-    return _field_task_summary(db, task, detail=True, viewer_id=user.id)
+    return field_detail_out(db, task, viewer_for_all_projects(db))
 
 
 @router.post(
@@ -498,6 +234,7 @@ def assign(task_id: UUID, body: AssignBody, db: Session = _db_dependency):
 
 @router.post(
     "/inspection-tasks/{task_id}:start",
+    response_model=Sheet,
     dependencies=[
         Depends(require_login_access, scope="function"),
         Depends(
@@ -509,11 +246,15 @@ def assign(task_id: UUID, body: AssignBody, db: Session = _db_dependency):
 def start(task_id: UUID, db: Session = _db_dependency):
     """開始待辦 Task；無查核權限或狀態不符時拒絕。"""
     task = _one_task(db, task_id)
-    return _task_summary(db, _call(start_inspection_task, db, task))
+    started = _call(start_inspection_task, db, task)
+    return sheets_out(
+        db, [started], viewer_for_project(db, started.project_id)
+    )[0]
 
 
 @router.post(
     "/inspection-tasks/{task_id}:complete",
+    response_model=Sheet,
     dependencies=[
         Depends(require_login_access, scope="function"),
         Depends(
@@ -532,9 +273,10 @@ def complete(
 
     def finish():
         task = _one_task(db, task_id)
-        return _task_summary(
-            db, _call(complete_inspection_task, db, task, **values)
-        )
+        done = _call(complete_inspection_task, db, task, **values)
+        return sheets_out(db, [done], viewer_for_project(db, done.project_id))[
+            0
+        ]
 
     return retry_sheet_write(db, finish)
 
@@ -666,31 +408,13 @@ def patch_task(
 
 @router.get(
     "/inspection-tasks/{task_id}",
+    response_model=SheetDetail,
     dependencies=[
         Depends(require_login_access, scope="function"),
         Depends(_task_read_permission(), scope="function"),
     ],
 )
 def get_task(task_id: UUID, db: Session = _db_dependency):
-    """依 IP-R19 回傳實際開始者與完成者的歷史姓名快照。"""
+    """單頁：`Sheet` 加快照、結果與暫存（SHT 端點 17）。"""
     task = _call(get_inspection_task, db, task_id=task_id)
-    result = _task_summary(db, task)
-    people = load_by_id(db, User, [task.started_by] if task.started_by else [])
-    for field, person_id in (("started_by_user", task.started_by),):
-        person = people.get(person_id)
-        result[field] = (
-            {"id": person.id, "name_zh": person.name_zh} if person else None
-        )
-    if task.started_by and task.started_by_snapshot:
-        result["started_by_user"] = {
-            "id": task.started_by,
-            "name_zh": task.started_by_snapshot["name_zh"],
-            "name_source": task.started_by_snapshot["source"],
-        }
-    if task.completed_by and task.completed_by_snapshot:
-        result["completed_by_user"] = {
-            "id": task.completed_by,
-            "name_zh": task.completed_by_snapshot["name_zh"],
-            "name_source": task.completed_by_snapshot.get("name_source"),
-        }
-    return result
+    return sheet_detail_out(db, task, viewer_for_project(db, task.project_id))

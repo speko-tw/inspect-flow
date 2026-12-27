@@ -6,10 +6,9 @@ import uuid
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Literal, overload
-from zoneinfo import ZoneInfo
 
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ErrorCode
@@ -23,11 +22,7 @@ from app.models import (
     ProjectInspectionItem,
     ProjectInspectionPoint,
     ProjectZone,
-    TaskInspectionItem,
-    TaskRequirementSnapshot,
-    TaskSnapshotPoint,
     TemplateSystem,
-    User,
 )
 from app.schemas.inspection_sheet import QtyIn, WireDate
 from app.services.audit import record_audit_event
@@ -38,7 +33,6 @@ from app.services.lock_rows import lock_rows
 from app.services.planning_common import (
     PlanningError,
     _require_permission,
-    project_permissions_for,
 )
 from app.services.project_lifecycle import require_project_writable
 
@@ -632,153 +626,18 @@ def create_sheets(
             .execution_options(populate_existing=True)
         )
     }
-    point_counts = dict(
-        session.execute(
-            select(
-                TaskInspectionItem.task_id, func.count(TaskSnapshotPoint.id)
-            )
-            .join(
-                TaskRequirementSnapshot,
-                TaskRequirementSnapshot.task_inspection_item_id
-                == TaskInspectionItem.id,
-            )
-            .join(
-                TaskSnapshotPoint,
-                TaskSnapshotPoint.snapshot_id == TaskRequirementSnapshot.id,
-            )
-            .where(
-                TaskInspectionItem.task_id.in_(task_ids),
-                TaskRequirementSnapshot.is_current.is_(True),
-            )
-            .group_by(TaskInspectionItem.task_id)
-        ).all()
+    # 與清單、單頁共用同一個序列化：時間一律 UTC `Z`、數量為十進位字串。
+    from app.schemas.inspection_sheet import Sheet
+    from app.services.sheet_scope import viewer_for_project
+    from app.services.sheet_serialize import sheets_out
+
+    rendered = sheets_out(
+        session,
+        [tasks[task_id] for task_id in task_ids],
+        viewer_for_project(session, project_id),
     )
-    assignee_ids = {
-        task.assignee_id
-        for task in tasks.values()
-        if task.assignee_id is not None
-    }
-    people = {
-        person.id: person
-        for person in session.scalars(
-            select(User).where(User.id.in_(assignee_ids))
-        )
-    }
-    batch_ids = {
-        task.batch_id for task in tasks.values() if task.batch_id is not None
-    }
-    batches = {
-        batch.id: batch
-        for batch in session.scalars(
-            select(InspectionBatch).where(InspectionBatch.id.in_(batch_ids))
-        )
-    }
-    permissions = project_permissions_for(session, project_id)
-    for item in items:
-        task = tasks[uuid.UUID(item["sheet"]["id"])]
-        checklist = checklists[checklist_ids[item["row_index"]]]
-        zone = zone_map.get(task.zone_id) if task.zone_id is not None else None
-        batch = (
-            batches.get(task.batch_id) if task.batch_id is not None else None
-        )
-        person = (
-            people.get(task.assignee_id)
-            if task.assignee_id is not None
-            else None
-        )
-        actions = ["edit", "delete"]
-        if "inspection_task.assign" in permissions:
-            actions.append("assign")
-        if task.status == "DRAFT":
-            if "inspection_task.dispatch" in permissions:
-                actions.append("dispatch")
-        elif "inspection_task.cancel" in permissions:
-            actions.append("cancel")
-        if (
-            task.status == "PENDING"
-            and task.assignee_id == operator_id
-            and "inspection_task.inspect" in permissions
-        ):
-            actions.append("start")
-        today = utc_now().astimezone(ZoneInfo("Asia/Taipei")).date()
-        days = (
-            max(0, (today - task.due_date).days)
-            if task.status == "PENDING" and task.due_date
-            else 0
-        )
-        item["sheet"] = {
-            "id": str(task.id),
-            "project_id": str(project_id),
-            "name": task.name,
-            "inspection_type": task.inspection_type,
-            "system": {"name": task.system_name, "code": task.system_code},
-            "phase": task.phase,
-            "due_date": task.due_date.isoformat() if task.due_date else None,
-            "batch": {"id": str(batch.id), "name": batch.name}
-            if batch
-            else None,
-            "checklist": {"id": str(checklist.id), "title": checklist.title},
-            "zone": {
-                "id": str(zone.id),
-                "name": zone.name,
-                "kind": zone.kind,
-                "floor": zone.floor,
-                "is_active": zone.is_active,
-            }
-            if zone
-            else None,
-            "location_text": task.location_text,
-            "intake": {
-                "arrival_date": (
-                    task.arrival_date.isoformat()
-                    if task.arrival_date
-                    else None
-                ),
-                "delivery_no": task.delivery_no,
-                "storage_location": task.storage_location,
-                "received_qty": (
-                    str(task.received_qty)
-                    if task.received_qty is not None
-                    else None
-                ),
-                "received_qty_unit": task.received_qty_unit,
-            }
-            if task.inspection_type == "INTAKE"
-            else None,
-            "test": {
-                "medium": task.medium,
-                "test_pressure": task.test_pressure,
-            }
-            if task.inspection_type == "TEST"
-            else None,
-            "status": task.status,
-            "assignee": {"id": str(person.id), "name_zh": person.name_zh}
-            if person
-            else None,
-            "dispatched_at": (
-                task.dispatched_at.isoformat() if task.dispatched_at else None
-            ),
-            "started_at": None,
-            "completed_at": None,
-            "inspection_date": None,
-            "cancelled": None,
-            "progress": {
-                "point_count": point_counts.get(task.id, 0),
-                "judged_count": 0,
-                "complete_count": 0,
-                "draft_count": 0,
-                "fail_count": 0,
-                "na_count": 0,
-            },
-            "deficiency": {"total": 0, "open": 0},
-            "has_record": False,
-            "overdue": {"is_overdue": days > 0, "days": days},
-            "report_refs": [],
-            "allowed_actions": actions,
-            "creation_group_id": str(group_id),
-            "row_version": task.row_version,
-            "created_at": task.created_at.isoformat(),
-        }
+    for item, sheet in zip(items, rendered, strict=True):
+        item["sheet"] = Sheet.model_validate(sheet).model_dump(mode="json")
     response = {
         "creation_group_id": str(group_id),
         "mode": mode,

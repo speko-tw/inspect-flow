@@ -132,6 +132,14 @@ export const ProblemKind = [
 ] as const
 export type ProblemKind = (typeof ProblemKind)[number]
 
+export const ProjectRoleKey = [
+  'viewer',
+  'inspector',
+  'engineer',
+  'manager',
+] as const
+export type ProjectRoleKey = (typeof ProjectRoleKey)[number]
+
 export const RenderState = [
   'applied',
   'fallback_small',
@@ -220,6 +228,7 @@ export const enums: Record<string, readonly string[]> = {
   Outcome,
   Phase,
   ProblemKind,
+  ProjectRoleKey,
   RenderState,
   ReportState,
   Severity,
@@ -705,6 +714,7 @@ export interface FieldSheet {
   overdue: OverdueInfo
   progress: Progress
   deficiency: DeficiencySummary
+  photo_count: number
 }
 
 export interface FieldSheetDetail {
@@ -727,6 +737,7 @@ export interface FieldSheetDetail {
   overdue: OverdueInfo
   progress: Progress
   deficiency: DeficiencySummary
+  photo_count: number
   points: SheetPoint[]
   started_at: string | null
   inspection_date: string | null
@@ -1227,6 +1238,7 @@ export interface Sheet {
   cancelled: CancelledInfo | null
   progress: Progress
   deficiency: DeficiencySummary
+  photo_count: number
   has_record: boolean
   overdue: OverdueInfo
   report_refs: ReportRef[]
@@ -1265,6 +1277,7 @@ export interface SheetDetail {
   cancelled: CancelledInfo | null
   progress: Progress
   deficiency: DeficiencySummary
+  photo_count: number
   has_record: boolean
   overdue: OverdueInfo
   report_refs: ReportRef[]
@@ -1369,6 +1382,7 @@ export interface SheetStatsQuery {
   zone_id?: string | null
   q?: string | null
   name_exact?: string | null
+  view?: ListView
 }
 
 export interface StoredLayer {
@@ -1516,6 +1530,7 @@ export interface WorkflowSummary {
   can_manage_lifecycle: boolean
   can_apply_templates: boolean
   can_view_intake_quantities: boolean
+  viewer_project_role: ProjectRoleKey | null
   viewer_permission_codes: string[]
   member_count: number
   inspection_item_count: number
@@ -2113,6 +2128,7 @@ export const shapes: Record<string, ModelShape> = {
     overdue: 'OverdueInfo',
     progress: 'Progress',
     deficiency: 'DeficiencySummary',
+    photo_count: 'int',
   },
   FieldSheetDetail: {
     id: 'uuid',
@@ -2134,6 +2150,7 @@ export const shapes: Record<string, ModelShape> = {
     overdue: 'OverdueInfo',
     progress: 'Progress',
     deficiency: 'DeficiencySummary',
+    photo_count: 'int',
     points: 'SheetPoint[]',
     started_at: 'utc|null',
     inspection_date: 'date|null',
@@ -2570,6 +2587,7 @@ export const shapes: Record<string, ModelShape> = {
     cancelled: 'CancelledInfo|null',
     progress: 'Progress',
     deficiency: 'DeficiencySummary',
+    photo_count: 'int',
     has_record: 'bool',
     overdue: 'OverdueInfo',
     report_refs: 'ReportRef[]',
@@ -2606,6 +2624,7 @@ export const shapes: Record<string, ModelShape> = {
     cancelled: 'CancelledInfo|null',
     progress: 'Progress',
     deficiency: 'DeficiencySummary',
+    photo_count: 'int',
     has_record: 'bool',
     overdue: 'OverdueInfo',
     report_refs: 'ReportRef[]',
@@ -2701,6 +2720,7 @@ export const shapes: Record<string, ModelShape> = {
     zone_id: 'uuid|null?',
     q: 'string|null?',
     name_exact: 'string|null?',
+    view: 'ListView?',
   },
   StoredLayer: {
     enabled: 'bool',
@@ -2825,6 +2845,7 @@ export const shapes: Record<string, ModelShape> = {
     can_manage_lifecycle: 'bool',
     can_apply_templates: 'bool',
     can_view_intake_quantities: 'bool',
+    viewer_project_role: 'ProjectRoleKey|null',
     viewer_permission_codes: 'string[]',
     member_count: 'int',
     inspection_item_count: 'int',

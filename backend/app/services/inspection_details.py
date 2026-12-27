@@ -163,7 +163,6 @@ def project_inspection_item_details(
     return [
         {
             "id": item.id,
-            "project_id": item.project_id,
             "is_active": item.is_active,
             "standard_revision": item.standard_revision,
             "inspection_type": item.inspection_type,
@@ -180,12 +179,8 @@ def project_inspection_item_details(
             }
             if item.source_template_name is not None
             else None,
-            "sequence": item.sequence,
             "title": item.title,
             "instruction": item.instruction,
-            "source_template_name": item.source_template_name,
-            "source_category_name": item.source_category_name,
-            "source_system_name": item.source_system_name,
             "applied_at": (
                 format_utc(item.applied_at)
                 if item.applied_at is not None

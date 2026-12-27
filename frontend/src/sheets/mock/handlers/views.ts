@@ -129,6 +129,7 @@ function fieldRow(
     overdue: sheet.overdue,
     progress: sheet.progress,
     deficiency: sheet.deficiency,
+    photo_count: sheet.photo_count,
   }
 }
 

@@ -663,6 +663,9 @@ class Sheet(Wire):
     cancelled: CancelledInfo | None
     progress: Progress
     deficiency: DeficiencySummary
+    # 去重後的照片總數：含總覽照、不含已刪除與失效，一張照片涵蓋多項
+    # 只算一張；單頁與現場頁的「照片（N）」都用它。
+    photo_count: StrictInt
     has_record: StrictBool
     overdue: OverdueInfo
     report_refs: list[ReportRef]
@@ -920,7 +923,10 @@ class SheetListQuery(SheetFilterQuery, PageQuery):
 
 
 class SheetStatsQuery(SheetFilterQuery):
-    """統計查詢：同一組篩選，不帶 `view`、`sort`、`limit`、`cursor`。"""
+    """統計查詢：同一組篩選加目前的狀態晶片，不帶 `sort`、`limit`、
+    `cursor`。類型、系統、負責人的張數套用目前狀態；狀態張數排除自己。"""
+
+    view: ListView = ListView.ALL
 
 
 class TypeCounts(Wire):
@@ -1028,6 +1034,7 @@ class FieldSheet(Wire):
     overdue: OverdueInfo
     progress: Progress
     deficiency: DeficiencySummary
+    photo_count: StrictInt
 
 
 class FieldSheetPage(Wire):
@@ -1973,6 +1980,15 @@ class TaskCounts(Wire):
     CANCELLED: StrictInt
 
 
+class ProjectRoleKey(StrEnum):
+    """專案的四個固定角色鍵（DOM-R19）。"""
+
+    VIEWER = "viewer"
+    INSPECTOR = "inspector"
+    ENGINEER = "engineer"
+    MANAGER = "manager"
+
+
 class WorkflowSummary(Wire):
     """專案概況（重寫）；撤回 `plan_count` 與 `create_plan` 步驟，
     保留 `next_steps` 與 `primary_step`（ADM-R89）。"""
@@ -1982,6 +1998,9 @@ class WorkflowSummary(Wire):
     can_manage_lifecycle: StrictBool
     can_apply_templates: StrictBool
     can_view_intake_quantities: StrictBool
+    # 呼叫者在本專案的原始固定角色；不受結案、封存遮蔽（Admin 非成員為
+    # null）。現場單張頁依它決定要不要顯示內業入口。
+    viewer_project_role: ProjectRoleKey | None
     viewer_permission_codes: list[str]
     member_count: StrictInt
     inspection_item_count: StrictInt
