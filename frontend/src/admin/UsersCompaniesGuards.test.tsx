@@ -2319,7 +2319,7 @@ describe('#734 T1/T2/T3 帳號批次回饋', () => {
         expect(box).toHaveTextContent('會立刻被登出，之後不能再登入')
         expect(box).toHaveTextContent('管理權與專案成員關係會先留著')
         expect(box).toHaveTextContent(
-          '已派出但沒做完的任務不會自動轉走，請通知內業改派',
+          '已派出但沒做完的查驗單不會自動轉走，請通知內業改派',
         )
       }
       fireEvent.click(
@@ -2516,7 +2516,7 @@ it.each(['詳情', '批次'])(
     })
     expect(
       await within(box).findByRole('link', {
-        name: '查核計畫：P-1／示範工地',
+        name: '專案：P-1／示範工地',
       }),
     ).toHaveAttribute('href', '/projects/project-1/sheets')
     expect(box).not.toHaveTextContent('將沒有啟用中的管理成員')
@@ -2567,7 +2567,7 @@ it('批次兩個帳號共用專案只顯示一個改派連結', async () => {
   const box = await screen.findByRole('region', { name: '批次停用確認' })
   expect(
     within(box).getAllByRole('link', {
-      name: '查核計畫：P-1／共同工地',
+      name: '專案：P-1／共同工地',
     }),
   ).toHaveLength(1)
 })
@@ -2889,7 +2889,9 @@ describe('W-741 R4 回歸', () => {
     const names = within(box).getByRole('list', { name: '要停用的帳號' })
     const warning =
       within(box).getByText(/停用後下列專案將沒有啟用中的管理成員/)
-    const links = within(box).getByRole('region', { name: '改派未完成任務' })
+    const links = within(box).getByRole('region', {
+      name: '改派未完成的查驗單',
+    })
     expect(
       names.compareDocumentPosition(warning) &
         Node.DOCUMENT_POSITION_FOLLOWING,

@@ -2139,7 +2139,7 @@ describe('admin user and company pages', () => {
       screen.queryByRole('button', { name: /^加入/ }),
     ).not.toBeInTheDocument()
     expect(
-      await screen.findByText('你沒有修改此專案查核項目的權限。'),
+      await screen.findByText('你沒有修改此專案檢查表的權限。'),
     ).toBeInTheDocument()
     // 非成員沒有專案頁框，套用頁標題就是整頁唯一的 h1（F-O08）。
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)

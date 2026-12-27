@@ -55,7 +55,6 @@ export const PAGE_TITLES = {
   projectItems: '檢查表',
   projectZones: '位置',
   projectZoneNew: '新增位置',
-  projectPlanning: '查核計畫',
   projectProgress: '查驗單',
   projectReports: '報告',
   projectTask: '查驗單詳情',

@@ -93,7 +93,7 @@ function SwitchRow({
 }
 
 /**
- * ADM-R87：個人與全站的查核計畫逾期彙整信開關。
+ * ADM-R87：個人與全站的逾期查驗單彙整信開關。
  * 只管逾期信；帳號邀請、驗證與密碼相關通知不受影響。
  */
 export default function OverdueMailSettings() {
@@ -101,16 +101,16 @@ export default function OverdueMailSettings() {
   return (
     <FormGroup
       title="逾期通知信"
-      description="系統依排定時間寄一封彙整信，列出你負責專案裡已逾期的查核計畫；一天最多一封，沒有逾期就不寄。"
+      description="系統依排定時間寄一封彙整信，列出你負責專案裡已逾期的查驗單；一天最多一封，沒有逾期就不寄。"
     >
       <SwitchRow
-        label="寄給我查核計畫逾期彙整信"
+        label="寄給我逾期查驗單彙整信"
         hint="關閉後只停止這類彙整信，帳號與密碼相關通知不受影響。"
         path="/me/mail-preferences"
       />
       {user.is_admin && (
         <SwitchRow
-          label="全站啟用查核計畫逾期彙整信"
+          label="全站啟用逾期查驗單彙整信"
           hint="僅系統管理員可改。關閉後所有人都不會收到逾期彙整信。"
           path="/admin/mail/notification-settings"
         />

@@ -95,7 +95,7 @@ export function CompletionCheck({
       ) : check.ready ? (
         <>
           <Notice>
-            都齊了，按下方「檢查並完成」，再確認完成任務。
+            都齊了，按下方「檢查並完成」，再確認完成查驗。
             <br />
             {check.summary.answered_count} 項已填，其中不符合{' '}
             {check.summary.fail_count} 項，不適用 {check.summary.na_count} 項。
@@ -129,8 +129,8 @@ export function CompletionCheck({
       />
       {confirming && (
         <ConfirmBox
-          title="確認完成這個任務？"
-          confirmLabel="確認完成任務"
+          title="確認完成這張查驗單？"
+          confirmLabel="確認完成查驗"
           cancelLabel="取消"
           onCancel={() => setConfirming(false)}
           onConfirm={finish}
@@ -139,7 +139,7 @@ export function CompletionCheck({
           <p>{resultCopy.confirmation}</p>
           {check?.summary.fail_count ? (
             <p>
-              本任務有 {check.summary.fail_count}{' '}
+              這張查驗單有 {check.summary.fail_count}{' '}
               項不符合，完成後會標示「有缺失」。
             </p>
           ) : null}

@@ -111,7 +111,9 @@ function DeactivationConsequences({ count }: { count?: number }) {
         {`${subject}的管理權與專案成員關係會先留著，` +
           '重新啟用前會先顯示將恢復的專案角色與管理權，再由你確認。'}
       </li>
-      <li>{subject}手上已派出但沒做完的任務不會自動轉走，請通知內業改派。</li>
+      <li>
+        {subject}手上已派出但沒做完的查驗單不會自動轉走，請通知內業改派。
+      </li>
     </ul>
   )
 }
@@ -147,13 +149,13 @@ function DeactivationReassignmentLinks({
 }) {
   if (!projects.length) return null
   return (
-    <section aria-label="改派未完成任務">
-      <p>請由內業前往查核計畫改派未完成任務。</p>
+    <section aria-label="改派未完成的查驗單">
+      <p>請由內業前往專案的查驗單頁，改派未完成的查驗單。</p>
       <ul>
         {projects.map((project) => (
           <li key={project.id}>
             <Link to={`/projects/${project.id}/sheets`}>
-              查核計畫：{project.project_code}／{project.name}
+              專案：{project.project_code}／{project.name}
             </Link>
           </li>
         ))}
@@ -1744,7 +1746,7 @@ export default function UsersPage({
                       >
                         {eligibleBatchCount > 0 && (
                           <p>
-                            請逐一確認每個帳號要恢復的專案成員身分與未完成任務。
+                            請逐一確認每個帳號要恢復的專案成員身分與未完成的查驗單。
                           </p>
                         )}
                         {batchActivationPreview.previews.map((preview) => (
@@ -1927,7 +1929,7 @@ function RestoreSummaryChoice({
         {name || preview.username}（{preview.username}）
       </legend>
       <p>
-        參與專案數：{preview.project_count}；未完成任務建議指派數：
+        參與專案數：{preview.project_count}；未完成查驗單的建議指派數：
         {preview.task_count}
       </p>
       {preview.role_summary.map((item) => (
@@ -2032,7 +2034,7 @@ function RestoreChoices({
           )}
           {preview.tasks.length > 0 && (
             <section>
-              <h4>選擇要保留的未完成任務建議指派</h4>
+              <h4>選擇要保留的未完成查驗單建議指派</h4>
               {preview.tasks.map((task) => (
                 <label key={task.task_id}>
                   <input

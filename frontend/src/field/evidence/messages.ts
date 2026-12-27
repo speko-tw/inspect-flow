@@ -18,7 +18,7 @@ const CODE_MESSAGES: Record<string, string> = {
   'evidence.task_locked':
     '這張查驗單目前只能查看照片，可能已完成或取消。請返回我的查驗單確認狀態。',
   'inspection_plan.archived':
-    '所屬計畫已封存，照片只能查看，無法新增、修改或刪除。',
+    '所屬專案已封存，照片只能查看，無法新增、修改或刪除。',
   'evidence.idempotency_conflict':
     '這張照片和先前送出的內容不一樣。請刪除後重新拍攝。',
   'evidence.photo_deleted': '這張照片已被刪除。',
@@ -96,7 +96,7 @@ export function mutationFailureMessage(error: unknown): string {
   if (error.status === 403) return CODE_MESSAGES['permission.denied']
   if (error.status === 404) return '找不到這張照片，可能已被刪除。'
   if (error.status === 409)
-    return '照片或任務狀態已改變，目前無法修改或刪除。請重新整理後確認。'
+    return '照片或查驗單狀態已改變，目前無法修改或刪除。請重新整理後確認。'
   if (error.status === 422) return '送出的內容有誤，請檢查後再試。'
   if (error.status >= 500) return '伺服器暫時無法處理，請稍後再試。'
   return '操作失敗，請稍後再試。'
