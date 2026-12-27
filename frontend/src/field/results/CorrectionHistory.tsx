@@ -5,7 +5,7 @@ import type { FieldCorrection } from '../api'
 import { formatRecordedTime } from '../evidence/labelText'
 import type { Point } from './resultTypes'
 
-/** 這個項次的更正紀錄：改了什麼、原因、更正者與時間。 */
+/** 這個檢查項目的更正紀錄：改了什麼、原因、更正者與時間。 */
 export function CorrectionHistory({
   corrections,
   correctionsError,

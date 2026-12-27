@@ -114,7 +114,9 @@ function stubBackend(me: typeof BASE | null) {
       }
       if (project === 'gone') return Response.json(NOT_FOUND, { status: 404 })
       if (project === 'nope') return Response.json(DENIED, { status: 403 })
-      const task = pathname.match(/\/field\/inspection-tasks\/([^/]+)$/)?.[1]
+      const task = pathname.match(
+        /\/(?:field\/inspection-tasks|inspection-tasks)\/([^/]+)$/,
+      )?.[1]
       if (task === 'bad') {
         return Response.json(VALIDATION_FAILED, { status: 422 })
       }
@@ -329,10 +331,12 @@ describe('任務 id 無效或不存在', () => {
     await renderApp(`/sheets/${id}`)
 
     expect(
-      await screen.findByRole('heading', { name: '找不到這筆任務' }),
+      await screen.findByRole('heading', { name: '找不到這張單' }),
     ).toBeVisible()
-    // 回首頁改為空狀態的唯一動作「前往我的首頁」（UDS-R37）。
-    expect(screen.getByRole('button', { name: '前往我的首頁' })).toBeVisible()
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
+      'href',
+      '/sheets',
+    )
   })
 
   it('同時有內業權限的帳號：找不到任務時回首頁連到落點', async () => {
@@ -340,13 +344,13 @@ describe('任務 id 無效或不存在', () => {
     await renderApp('/sheets/bad')
 
     expect(
-      await screen.findByRole('heading', { name: '找不到這筆任務' }),
+      await screen.findByRole('heading', { name: '找不到這張單' }),
     ).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '前往我的首頁' }))
+    fireEvent.click(screen.getByRole('link', { name: '前往我的首頁' }))
     // 有內業權限的帳號落點是專案頁，找不到的提示隨之離開。
     await waitFor(() =>
       expect(
-        screen.queryByRole('heading', { name: '找不到這筆任務' }),
+        screen.queryByRole('heading', { name: '找不到這張單' }),
       ).toBeNull(),
     )
   })

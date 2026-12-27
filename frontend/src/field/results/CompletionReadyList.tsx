@@ -26,7 +26,7 @@ export function CompletionReadyList({
             <Card className="field-result-check-card">
               <div>
                 <h3>
-                  項次 {point.sequence}：{point.title}
+                  檢查項目 {point.sequence}：{point.title}
                 </h3>
                 <p>
                   判定：

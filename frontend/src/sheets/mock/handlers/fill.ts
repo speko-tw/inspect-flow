@@ -6,6 +6,7 @@ import type {
   DeficiencyCreate,
   DeficiencyOut,
   DraftOut,
+  DraftDelete,
   DraftPut,
   FollowUpCreate,
   FollowUpPhotoForm,

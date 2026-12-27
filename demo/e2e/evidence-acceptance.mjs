@@ -254,7 +254,7 @@ async function upload(caption, loseResponses = false) {
   }
   await page
     .locator('.field-result-photos [role="status"]')
-    .filter({ hasText: /照片已上傳：項次 \d+，/ })
+    .filter({ hasText: /照片已上傳：檢查項目 \d+，/ })
     .waitFor({ state: 'visible' })
   await page.getByText(caption, { exact: true }).first().waitFor()
   if (loseResponses && loseResponses !== 'offline') {
@@ -287,7 +287,7 @@ async function openPointPhotoScreen() {
     assert.equal(await target.count(), 1, `fixture contains ${pointTitle}`)
     await target
       .getByRole('button', {
-        name: new RegExp(`^開始作答，項次 \\d+：${pointTitle}$`),
+        name: new RegExp(`^開始作答，檢查項目 \\d+：${pointTitle}$`),
       })
       .click()
   }
@@ -413,7 +413,7 @@ async function mainFlow() {
   const recapture = page.locator('li').filter({
     has: page.getByRole('heading', { name: 'DEMO-recapture', exact: true }),
   })
-  await recapture.getByRole('button', { name: /^修改說明與項次/ }).click()
+  await recapture.getByRole('button', { name: /^修改說明與檢查項目/ }).click()
   await page.getByLabel(/照片註記/).fill('DEMO-recapture-updated')
   await page.getByRole('button', { name: '儲存修改', exact: true }).click()
   await page.getByRole('button', { name: '確認儲存', exact: true }).click()
@@ -541,11 +541,11 @@ async function fieldUpload(entry, caption, prepare) {
   await page.getByRole('button', { name: '上傳這張照片', exact: true }).click()
   await page
     .locator('.field-result-photos [role="status"]')
-    .filter({ hasText: /照片已上傳：項次 \d+，/ })
+    .filter({ hasText: /照片已上傳：檢查項目 \d+，/ })
     .waitFor({ state: 'visible' })
   await page
     .locator('.field-result-photos')
-    .getByText(/照片已上傳：項次 \d+，/)
+    .getByText(/照片已上傳：檢查項目 \d+，/)
     .waitFor()
   await page.locator('.evidence-photo').filter({ hasText: caption }).waitFor()
   const [photoRead, coverageRead] = await Promise.all([

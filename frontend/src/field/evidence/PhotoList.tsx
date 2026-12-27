@@ -1,5 +1,6 @@
 import { useState, type Ref } from 'react'
 import { Button } from '../../components/Button'
+import { keepTogether } from '../../components/NoBreak'
 import { Notice } from '../../ui/Notice'
 import { formatFieldTime } from '../fieldTime'
 import { pointLabel } from './CoverageList'
@@ -34,15 +35,15 @@ export function photoIdentity(photo: FieldPhoto): string {
 
 /** 這張照片對應到哪裡，供清單與刪除說明使用。 */
 export function targetOf(photo: FieldPhoto, item: CoverageItem): string {
-  if (photo.is_overview) return '總覽照片（選拍）'
+  if (photo.is_overview) return '整體照片（選拍）'
   const labels = item.points
     .filter((point) => photo.point_ids.includes(point.id))
     .map(pointLabel)
-  return labels.length ? labels.join('、') : '佐證項次'
+  return labels.length ? labels.join('、') : '佐證檢查項目'
 }
 
 /**
- * 已上傳照片清單（依查核項目分組，總覽在前，排序由後端決定）。
+ * 已上傳照片清單（依檢查表分組，總覽在前，排序由後端決定）。
  * 縮圖在前端合成圖層預覽（FEV-R23），可展開成原比例預覽（UDS-R36）。
  * 修改只給拍照者本人且任務進行中時使用；每張照片可見動作至多兩個，刪除
  * 照片收在修改頁的危險操作區（UDS-R23、R36），後端仍會覆核狀態與權限。
@@ -52,20 +53,28 @@ export function PhotoList({
   headingRef,
   heading = '已上傳照片',
   hideGroupHeadings = false,
+  compact = false,
+  scopePointId,
   coverage,
   photos,
   canChange,
   feedback,
   onModify,
+  onDetail,
 }: {
   taskId: string
   headingRef?: Ref<HTMLHeadingElement>
   heading?: string
   hideGroupHeadings?: boolean
+  /** 先看縮圖與涵蓋序號，展開後呈現完整辨識資料；修改維持一步。 */
+  compact?: boolean
+  /** 單項檢視標出其他共用項目，照片仍保留原本的歸屬。 */
+  scopePointId?: string
   coverage: Coverage
   photos: FieldPhoto[]
   canChange: boolean
   feedback: PhotoFeedback | null
+  onDetail?: (photo: FieldPhoto) => void
   onModify: (photo: FieldPhoto) => void
 }) {
   // 一次只展開一張原比例預覽，避免長清單被撐開。
@@ -94,10 +103,27 @@ export function PhotoList({
             {!hideGroupHeadings && <h4>{item.title}</h4>}
             <ul className="evidence-photo-grid">
               {own.map((photo) => {
+                const shared = scopePointId
+                  ? coverage.items
+                      .flatMap((group) => group.points)
+                      .filter(
+                        (point) =>
+                          point.id !== scopePointId &&
+                          photo.point_ids.includes(point.id),
+                      )
+                      .map((point) => point.sequence)
+                  : []
                 const mine = canChange && photo.uploaded_by.is_me
-                const target = targetOf(photo, item)
+                const fullTarget = targetOf(photo, item)
                 const label = photo.caption || '現場照片'
                 const open = previewing === photo.id
+                const target =
+                  compact && !open && !photo.is_overview
+                    ? `檢查項目 ${item.points
+                        .filter((point) => photo.point_ids.includes(point.id))
+                        .map((point) => point.sequence)
+                        .join('、')}`
+                    : fullTarget
                 const thumb = {
                   width: photo.width,
                   height: photo.height,
@@ -108,17 +134,25 @@ export function PhotoList({
                   src: photoImageUrl(taskId, photo.id, photo, 640),
                 }
                 return (
-                  <li className="evidence-photo" key={photo.id}>
+                  <li
+                    className="evidence-photo"
+                    key={photo.id}
+                    data-compact={compact || undefined}
+                    data-expanded={open || undefined}
+                  >
                     <PhotoThumb
                       {...thumb}
                       alt={label}
                       expanded={open}
-                      onOpen={() => setPreviewing(open ? null : photo.id)}
+                      onOpen={() =>
+                        onDetail
+                          ? onDetail(photo)
+                          : setPreviewing(open ? null : photo.id)
+                      }
                     />
                     <div className="evidence-photo-text">
                       <h5>{photo.caption || '未填註記'}</h5>
-                      <p>{target}</p>
-                      <small>{photoIdentity(photo)}</small>
+                      <p>{keepTogether(target)}</p>
                       {photo.layer_render.render_state ===
                         'omitted_too_small' && (
                         <p className="evidence-hint">照片太小，標示未合成</p>
@@ -129,6 +163,14 @@ export function PhotoList({
                         </p>
                       )}
                     </div>
+                    {shared.length > 0 && (
+                      <Notice variant="info" autoReveal={false}>
+                        和第 {shared.join('、')} 項共用
+                      </Notice>
+                    )}
+                    <small hidden={compact && !open}>
+                      {photoIdentity(photo)}
+                    </small>
                     {open && (
                       <div className="evidence-photo-preview">
                         <PhotoThumb
@@ -142,13 +184,21 @@ export function PhotoList({
                       </div>
                     )}
                     {mine && (
-                      <div className="evidence-actions">
+                      <div
+                        className="evidence-actions"
+                        data-compact={compact || undefined}
+                      >
                         <Button
-                          aria-label={`修改說明與項次，${photoIdentity(photo)}`}
+                          variant={compact ? 'text' : undefined}
+                          aria-label={`修改說明與檢查項目，${photoIdentity(photo)}`}
                           onClick={() => onModify(photo)}
                           type="button"
                         >
-                          修改說明與項次
+                          {compact ? (
+                            <span aria-hidden="true">✎</span>
+                          ) : (
+                            '修改說明與檢查項目'
+                          )}
                         </Button>
                       </div>
                     )}

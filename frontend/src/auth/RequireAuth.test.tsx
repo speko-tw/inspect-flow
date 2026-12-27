@@ -202,7 +202,7 @@ describe('RequireAuth 導向變更密碼頁並保留原路徑（AUT-AC41）', ()
 
   it.each([
     ['/accounts', '人員與公司'],
-    ['/sheets', '全部任務'],
+    ['/sheets', '全部查驗單'],
   ])('%s 變更密碼成功後回到原本的路徑', async (path, heading) => {
     let mustChangePassword = true
 
@@ -223,7 +223,15 @@ describe('RequireAuth 導向變更密碼頁並保留原路徑（AUT-AC41）', ()
           return new Response(null, { status: 204 })
         }
         if (url.includes('/field/inspection-tasks?')) {
-          return jsonResponse({ items: [], next_cursor: null })
+          return jsonResponse({
+            items: [],
+            next_cursor: null,
+            header: {
+              counts: { WAITING: 0, INCOMPLETE: 0, DONE: 0 },
+              floors: [],
+              needs_after_photos: 0,
+            },
+          })
         }
 
         throw new Error(`unexpected fetch: ${method} ${url}`)
@@ -290,7 +298,15 @@ describe('主動登出不帶 from，換身分登入依身分導向（#289）', (
           return jsonResponse(ADMIN_USER)
         }
         if (url.includes('/field/inspection-tasks?')) {
-          return jsonResponse({ items: [], next_cursor: null })
+          return jsonResponse({
+            items: [],
+            next_cursor: null,
+            header: {
+              counts: { WAITING: 0, INCOMPLETE: 0, DONE: 0 },
+              floors: [],
+              needs_after_photos: 0,
+            },
+          })
         }
         return jsonResponse([])
       }),
@@ -301,7 +317,7 @@ describe('主動登出不帶 from，換身分登入依身分導向（#289）', (
     stubSession()
     renderApp(['/sheets'])
 
-    await screen.findByRole('heading', { name: '全部任務' })
+    await screen.findByRole('heading', { name: '全部查驗單' })
     fireEvent.click(screen.getByRole('button', { name: / ▾$/ }))
     fireEvent.click(screen.getByRole('button', { name: '登出' }))
     await screen.findByRole('heading', { name: '登入' })
@@ -314,7 +330,7 @@ describe('主動登出不帶 from，換身分登入依身分導向（#289）', (
     stubSession()
     renderApp(['/sheets'])
 
-    await screen.findByRole('heading', { name: '全部任務' })
+    await screen.findByRole('heading', { name: '全部查驗單' })
     fireEvent.click(screen.getByRole('button', { name: / ▾$/ }))
     fireEvent.click(screen.getByRole('button', { name: '登出' }))
     await screen.findByRole('heading', { name: '登入' })

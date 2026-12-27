@@ -1,6 +1,7 @@
 import type {
   FieldCompletionCheck,
   FieldInspectionResult,
+  FieldResultTable,
   FieldTaskDetail,
   FieldTaskPoint,
 } from '../api'
@@ -12,7 +13,7 @@ import type {
 } from '../evidence/types'
 import type { CaptureTarget } from '../evidence/CoverageList'
 
-/** 逐項作答頁用的展平項次：把查核標準、實測欄位與已存結果併在一起。 */
+/** 逐項作答頁用的展平檢查項目：把查核標準、實測欄位與已存結果併在一起。 */
 export type Point = {
   itemId: string
   itemTitle: string
@@ -38,13 +39,13 @@ export type Draft = {
   measurements: Record<string, string>
 }
 
-/** 結果區的畫面；`list` 以外都算「正在處理單一項次或檢查」。 */
+/** 結果區的畫面；`list` 以外都算「正在處理單一檢查項目或檢查」。 */
 export type ResultScreen = 'list' | 'answer' | 'check' | 'detail' | 'overview'
 
-/** 已有作答結果的項次；唯讀詳情與更正只會對這種項次開啟。 */
+/** 已有作答結果的檢查項目；唯讀詳情與更正只會對這種檢查項目開啟。 */
 export type DetailPoint = Point & { result: FieldInspectionResult }
 
-/** 型別守衛：項次是否已有作答結果。 */
+/** 型別守衛：檢查項目是否已有作答結果。 */
 export function hasResult(point: Point): point is DetailPoint {
   return Boolean(point.result)
 }
@@ -59,6 +60,8 @@ export type PhotoNotice = {
 /** `FieldResults` 的 props；任務頁以它整合照片流程與離頁防護。 */
 export type FieldResultsProps = {
   task: FieldTaskDetail
+  /** 新單資料層可提供相同更正畫面的結果 view model。 */
+  tableSource?: (id: string) => Promise<FieldResultTable>
   onCompleted: () => void
   /** 任務頁統一結果與照片草稿，避免重複註冊 blocker。 */
   onUnsavedChange?: (dirty: boolean) => void

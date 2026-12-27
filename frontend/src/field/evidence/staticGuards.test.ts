@@ -17,6 +17,45 @@ const sources = readdirSync(dir)
 const code = (text: string) =>
   text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
 
+function hasClosedCameraMarker(text: string): boolean {
+  const source = code(text)
+  if (!source.includes("const prefix = 'inspectflow.field.camera-intent:'"))
+    return false
+  if (
+    !/function key\(sheetId: string\)\s*\{\s*return `\$\{prefix\}\$\{sheetId\}`\s*\}/.test(
+      source,
+    )
+  )
+    return false
+  if (
+    (source.match(/if \(!isResourceId\(sheetId\)\) return/g) ?? []).length !==
+    3
+  )
+    return false
+  const allowed = [
+    /sessionStorage\s*\.\s*setItem\s*\(\s*key\(sheetId\)\s*,\s*'1'\s*\)/g,
+    /sessionStorage\s*\.\s*getItem\s*\(\s*key\(sheetId\)\s*\)/g,
+    /sessionStorage\s*\.\s*removeItem\s*\(\s*key\(sheetId\)\s*\)/g,
+  ]
+  let remaining = source
+  for (const expression of allowed) {
+    const matches = [...remaining.matchAll(expression)]
+    if (matches.length !== 1) return false
+    remaining = remaining.replace(expression, '')
+  }
+  return !/\bsessionStorage\b/.test(remaining)
+}
+
+function storageBoundaryPasses(input: Array<{ name: string; text: string }>) {
+  return input.every((source) => {
+    const clean = code(source.text)
+    if (!/\bsessionStorage\b/.test(clean)) return true
+    return (
+      source.name === 'cameraIntent.ts' && hasClosedCameraMarker(source.text)
+    )
+  })
+}
+
 describe('不留下本機資料、不做離線佇列（FEV-R08、FEV-AC11）', () => {
   it.each([
     ['localStorage', /\blocalStorage\b/],
@@ -27,8 +66,53 @@ describe('不留下本機資料、不做離線佇列（FEV-R08、FEV-AC11）', (
     ['Background Sync', /\bSyncManager\b|\.sync\.register/],
   ])('照片區程式碼沒有使用 %s', (_name, pattern) => {
     for (const source of sources) {
+      if (_name === 'sessionStorage' && source.name === 'cameraIntent.ts') {
+        expect(hasClosedCameraMarker(source.text), source.name).toBe(true)
+        continue
+      }
       expect(code(source.text), source.name).not.toMatch(pattern)
     }
+  })
+
+  it('只容許固定相機中斷記號，不容許照片資料或其他儲存呼叫', () => {
+    const marker = sources.find((source) => source.name === 'cameraIntent.ts')!
+    expect(storageBoundaryPasses([marker])).toBe(true)
+    for (const value of [
+      'photo',
+      'JSON.stringify(photo)',
+      'data:image/jpeg;base64,abc',
+    ]) {
+      expect(
+        storageBoundaryPasses([
+          {
+            ...marker,
+            text: marker.text.replace("'1'", value),
+          },
+        ]),
+      ).toBe(false)
+    }
+    expect(
+      storageBoundaryPasses([
+        {
+          ...marker,
+          text: `${marker.text}\nsessionStorage.setItem('other', '1')`,
+        },
+      ]),
+    ).toBe(false)
+    expect(
+      storageBoundaryPasses([
+        {
+          ...marker,
+          text: `${marker.text}\nconst alias = sessionStorage; alias.setItem('photos', photo)`,
+        },
+      ]),
+    ).toBe(false)
+    expect(
+      storageBoundaryPasses([
+        ...sources.filter((source) => source.name !== 'cameraIntent.ts'),
+        { name: 'OtherEvidence.ts', text: "sessionStorage.setItem('x', '1')" },
+      ]),
+    ).toBe(false)
   })
 
   it('應用程式沒有註冊 Service Worker', () => {

@@ -15,6 +15,7 @@
 export async function preloadLazyRoutes(): Promise<void> {
   await Promise.all([
     import('../admin/AdminPage'),
+    import('../admin/dashboard/DashboardPage'),
     import('../admin/audit-log/AuditLogPage'),
     import('../admin/templates/TemplatesPage'),
     import('../admin/reports/ReportTemplatesPage'),
@@ -26,6 +27,7 @@ export async function preloadLazyRoutes(): Promise<void> {
     import('../admin/dashboard/DashboardTaskPage'),
     import('../admin/planning/PlanningPage'),
     import('../field/FieldPage'),
+    import('../field/results/sheet/SheetResultsPage'),
     import('../setup/SetupPage'),
     import('../support/SupportPage'),
   ])

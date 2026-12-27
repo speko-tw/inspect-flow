@@ -1,4 +1,8 @@
-import { FieldApiError, fetchFieldResults } from '../api'
+import {
+  FieldApiError,
+  fetchFieldResults,
+  type FieldResultTable,
+} from '../api'
 import { HttpError } from '../../http'
 import { revealElement } from '../../ui/reveal'
 import { findFirstErrorField } from './errorFocus'
@@ -14,11 +18,14 @@ import type { ResultsState } from './useResultsState'
 export function createFailureActions(
   s: ResultsState,
   d: ResultsDerived,
-  deps: { taskId: string },
+  deps: {
+    taskId: string
+    tableSource?: (id: string) => Promise<FieldResultTable>
+  },
 ) {
   const { setTable, setError, setFieldErrors, setConflictResult } = s
   const { current, changedFields } = d
-  const { taskId } = deps
+  const { taskId, tableSource = fetchFieldResults } = deps
 
   function showFieldErrors(
     cause: unknown,
@@ -79,7 +86,7 @@ export function createFailureActions(
   async function showLatestConflict(pointId: string) {
     setConflictResult(null)
     try {
-      const latest = await fetchFieldResults(taskId)
+      const latest = await tableSource(taskId)
       const latestPoint = latest.items
         .flatMap((item) => item.points)
         .find((point) => point.point_id === pointId)
@@ -89,7 +96,7 @@ export function createFailureActions(
         return
       }
       setConflictResult(latestPoint.result)
-      setError('這個項次已被其他人修改；你的輸入仍保留。')
+      setError('這個檢查項目已被其他人修改；你的輸入仍保留。')
     } catch {
       setError('無法讀取最新內容；你的輸入仍保留。')
     }

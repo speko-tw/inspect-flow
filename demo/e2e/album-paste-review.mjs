@@ -200,7 +200,7 @@ export async function reviewAcceptance({
         await fp.getByRole('link', { name: new RegExp(title) }).click()
         await fp
           .getByRole('button', {
-            name: '開始作答，項次 1：DEMO 項次1',
+            name: '開始作答，檢查項目 1：DEMO 項次1',
             exact: true,
           })
           .click()
@@ -229,14 +229,14 @@ export async function reviewAcceptance({
           name: '共用設定（個別設定優先）',
         })
         await common
-          .getByRole('checkbox', { name: '項次 1：DEMO 項次1', exact: true })
+          .getByRole('checkbox', { name: '檢查項目 1：DEMO 項次1', exact: true })
           .uncheck()
         await common
-          .getByRole('checkbox', { name: '項次 2：DEMO 項次2', exact: true })
+          .getByRole('checkbox', { name: '檢查項目 2：DEMO 項次2', exact: true })
           .check()
         assert.equal(
           await fp
-            .getByText('對應：項次 2：DEMO 項次2', { exact: true })
+            .getByText('對應：檢查項目 2：DEMO 項次2', { exact: true })
             .count(),
           32,
         )
@@ -345,7 +345,7 @@ export async function reviewAcceptance({
         await fp.goto(`${base}/sheets/${task.id}`)
         await fp
           .getByRole('button', {
-            name: '開始作答，項次 1：DEMO 項次1',
+            name: '開始作答，檢查項目 1：DEMO 項次1',
             exact: true,
           })
           .click()

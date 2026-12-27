@@ -18,7 +18,7 @@ import type { Draft, PhotoNotice, Point, ResultScreen } from './resultTypes'
 
 /**
  * 逐項作答畫面：標題與查核標準、實測值、判定（符合／不符合／不適用）、
- * 不符合時的嚴重度與註解、項次照片，以及底部的返回與儲存。
+ * 不符合時的嚴重度與註解、檢查項目照片，以及底部的返回與儲存。
  * 草稿與錯誤狀態都由上層持有，這裡只負責呈現與回報操作。
  */
 export function AnswerScreen({
@@ -87,7 +87,7 @@ export function AnswerScreen({
       <div className="field-result-heading">
         <div>
           <p>
-            項次 {current.sequence}／{points.length}
+            檢查項目 {current.sequence}／{points.length}
           </p>
           <h2 ref={screenHeadingRef} tabIndex={-1}>
             {current.title}
@@ -272,11 +272,11 @@ export function AnswerScreen({
       )}
       <section
         className="field-result-photos"
-        aria-label="項次照片"
+        aria-label="檢查項目照片"
         ref={photoHostRef}
         tabIndex={-1}
       >
-        <h3>項次照片</h3>
+        <h3>檢查項目照片</h3>
         <p>
           {draft.outcome === 'NA'
             ? `已拍 ${currentPhotoCount} 張（選填）`
@@ -307,7 +307,7 @@ export function AnswerScreen({
               .map((photo) => (
                 <PhotoThumb
                   key={photo.id}
-                  alt={`項次 ${current.sequence} 照片標示預覽`}
+                  alt={`檢查項目 ${current.sequence} 照片標示預覽`}
                   height={photo.height}
                   labels={photo.labels}
                   layer={photo.layer}
@@ -374,14 +374,14 @@ export function AnswerScreen({
         desktopSticky
       >
         <Button
-          aria-label="返回項次清單"
+          aria-label="返回檢查項目清單"
           variant="secondary"
           onClick={() => {
             if (sameDraft(draft, savedDraft)) setScreen('list')
             else setError(resultCopy.unsavedError)
           }}
         >
-          返回項次清單
+          返回檢查項目清單
         </Button>
         <Button
           variant="primary"

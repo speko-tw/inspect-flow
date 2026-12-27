@@ -2,6 +2,8 @@
 // 的共用函式。全部是虛構的 DEMO 資料（示範廠、虛構人名），措辭是為這個
 // 契約另寫的，不取自任何現場或客戶文件。
 
+import { taiwanToday } from '../../field/fieldTime'
+
 import type {
   ChecklistOut,
   ChecklistPointOut,
@@ -348,7 +350,7 @@ const CHECKLISTS: ChecklistSpec[] = [
     ],
   },
   {
-    title: '吊架施工檢查表',
+    title: '空調設備防振安裝檢查表',
     instruction: '吊架安裝完成後逐項檢查。',
     type: 'BUILD',
     system: HVAC,
@@ -826,7 +828,7 @@ export function buildWorld(options: WorldOptions = {}): World {
   const scenario = options.scenario ?? 'demo'
   const now = options.now ?? '2026-12-25T02:00:00Z'
   const world: World = {
-    clock: { now, today: now.slice(0, 10) },
+    clock: { now, today: taiwanToday(new Date(now)) },
     project: {
       id: PROJECT_ID,
       code: MOCK_PROJECT_CODE,

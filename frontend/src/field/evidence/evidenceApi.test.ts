@@ -1,3 +1,4 @@
+import { UnreadableResponseError } from '../../sheets/writeGuard'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -43,7 +44,7 @@ describe('multipart 上傳欄位（FEV-R06、R07、R22）', () => {
     expect((form.get('file') as File).type).toBe('image/jpeg')
   })
 
-  it('沒有註記與拍攝時間就不送這兩個欄位；總覽不帶項次', () => {
+  it('沒有註記與拍攝時間就不送這兩個欄位；總覽不帶檢查項目', () => {
     const form = buildUploadForm(
       uploadRequest({
         caption: '',
@@ -147,9 +148,11 @@ describe('uploadPhoto', () => {
       'fetch',
       vi.fn(async () => Response.json({ id: 'photo-1' }, { status: 201 })),
     )
-    await expect(uploadPhoto('task-1', uploadRequest())).rejects.toThrow(
-      'unexpected shape',
+    const error = await uploadPhoto('task-1', uploadRequest()).catch(
+      (cause: unknown) => cause,
     )
+    expect(error).toBeInstanceOf(UnreadableResponseError)
+    expect((error as Error).message).toContain('unexpected shape')
   })
 })
 

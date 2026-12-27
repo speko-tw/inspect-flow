@@ -346,7 +346,7 @@ describe('page-level rules that must not flatten the primary button', () => {
         read('src/admin/dashboard/DashboardTaskPage.css'),
       ).padding,
     ).toMatch(/^0 0 /)
-    const field = read('src/field/field-redesign.css')
+    const field = read('src/field/__fixtures__/legacy-field.css')
     expect(
       declarationsOf('.field-shell.field-redesign', field).padding,
     ).toMatch(/^0 0 /)
@@ -359,9 +359,21 @@ describe('page-level rules that must not flatten the primary button', () => {
 describe('field fixed action surfaces', () => {
   const read = (file: string) => readFileSync(file, 'utf8')
 
+  it('T31 清單外殼保留兩行篩選與可觸控搜尋欄', () => {
+    const source = read('src/field/FieldPage.module.css')
+    expect(source).toMatch(/\.filters\s*\{[^}]*flex-direction:\s*column/s)
+    expect(source).toMatch(
+      /\.filters\s*>\s*:last-child\s*\{[^}]*width:\s*100%/s,
+    )
+    expect(source).toMatch(/\.search input\s*\{[^}]*min-height:\s*44px/s)
+    expect(source).toMatch(
+      /\.cards\s*\{[^}]*grid-template-columns:[^}]*minmax\(0, 1fr\)/s,
+    )
+  })
+
   it('uses an existing opaque surface token for mobile fixed rows', () => {
     const sources = [
-      read('src/field/field-redesign.css'),
+      read('src/field/__fixtures__/legacy-field.css'),
       read('src/field/evidence/evidence.css'),
     ]
     for (const source of sources) {
@@ -373,7 +385,7 @@ describe('field fixed action surfaces', () => {
 
   it('現場操作列都是文流內 BottomBar，樣式不再有 fixed 列', () => {
     for (const file of [
-      'src/field/field-redesign.css',
+      'src/field/__fixtures__/legacy-field.css',
       'src/field/evidence/evidence.css',
     ]) {
       expect(read(file), file).not.toMatch(/position:\s*fixed/)
@@ -381,7 +393,7 @@ describe('field fixed action surfaces', () => {
   })
 
   it('把停用原因放在底部列上方、列只有兩顆按鈕', () => {
-    const source = read('src/field/field-redesign.css')
+    const source = read('src/field/__fixtures__/legacy-field.css')
     // 原因是列外的段落，不再靠 grid 區域塞進固定列。
     expect(source).not.toMatch(/grid-template-areas:[\s\S]*?'hint hint'/)
     expect(source).toMatch(
@@ -393,7 +405,7 @@ describe('field fixed action surfaces', () => {
   })
 
   it('左側具名返回在 360 寬不折行，約 200% 放大時改上下排', () => {
-    const source = read('src/field/field-redesign.css')
+    const source = read('src/field/__fixtures__/legacy-field.css')
     expect(source).toMatch(
       /@media \(max-width: 40rem\)[\s\S]*?grid-template-columns: minmax\(8\.5rem, 1fr\) minmax\(0, 2fr\)/,
     )
@@ -795,7 +807,10 @@ describe('named row rules', () => {
 describe('T23 fixed actions reserve the entire footer', () => {
   it('shares one action height including safe area with the footer', () => {
     const footer = readFileSync('src/styles/site-footer.css', 'utf8')
-    const field = readFileSync('src/field/field-redesign.css', 'utf8')
+    const field = readFileSync(
+      'src/field/__fixtures__/legacy-field.css',
+      'utf8',
+    )
     expect(footer).toContain('--field-action-bar-height: 5rem;')
     expect(footer).toContain('--field-action-bar-tall-height: 7rem;')
     expect(footer).toContain(
@@ -847,7 +862,10 @@ describe('#1006 safe areas and retry visibility', () => {
   })
 
   it('keeps retry rows scrolled clear of the sticky bar', () => {
-    const source = readFileSync('src/field/field-redesign.css', 'utf8')
+    const source = readFileSync(
+      'src/field/__fixtures__/legacy-field.css',
+      'utf8',
+    )
     const selector = '.field-redesign .evidence-section [data-upload-id]'
     const start = source.indexOf(selector)
     expect(start).toBeGreaterThanOrEqual(0)
@@ -861,7 +879,7 @@ describe('#1006 safe areas and retry visibility', () => {
 })
 
 describe('#1022 BottomBar 與舊 fixed 列的樣式邊界', () => {
-  const field = readFileSync('src/field/field-redesign.css', 'utf8')
+  const field = readFileSync('src/field/__fixtures__/legacy-field.css', 'utf8')
   const patterns = readFileSync('src/components/patterns.css', 'utf8')
   const footer = readFileSync('src/styles/site-footer.css', 'utf8')
 

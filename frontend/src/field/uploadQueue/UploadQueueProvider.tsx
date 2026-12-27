@@ -29,6 +29,7 @@ import type {
   UploadCounts,
   UploadedListener,
   UploadItem,
+  FollowUpUploadItem,
   UploadQueueStore,
 } from './types'
 import type { UploadQueueOptions } from './uploadQueueStore'
@@ -140,6 +141,7 @@ export interface UploadQueueApi {
   /** 全部照片（所有單）。 */
   entries: readonly UploadEntry[]
   enqueue: (item: UploadItem) => void
+  enqueueFollowUp: (item: FollowUpUploadItem) => void
   resend: (localId: string) => void
   abandon: (localId: string) => void
   retarget: (localId: string, change: RetargetChange) => boolean
@@ -161,6 +163,7 @@ export function useUploadQueueApi(): UploadQueueApi {
     () => ({
       entries,
       enqueue: store.enqueue,
+      enqueueFollowUp: store.enqueueFollowUp,
       resend: store.resend,
       abandon: store.abandon,
       retarget: store.retarget,

@@ -5,6 +5,7 @@
 // 內容自然沿用；後端靠冪等鍵確保只留一筆照片（FEV-R07）。
 
 import { HttpError } from '../../http'
+import { isUnreadableWrite } from '../../sheets/writeGuard'
 import {
   getMaintenanceState,
   outageKindOf,
@@ -25,6 +26,8 @@ const JITTER = 0.25
  */
 export function isRetryable(error: unknown): boolean {
   if (outageKindOf(error)) return false
+  // 已送出但回應讀不懂：自動再傳只會多送，改由使用者確認後手動重送。
+  if (isUnreadableWrite(error)) return false
   if (!(error instanceof HttpError)) return true
   return error.status >= 500 || error.status === 408 || error.status === 429
 }

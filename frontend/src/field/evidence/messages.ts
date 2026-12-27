@@ -4,6 +4,7 @@
 import { errorDetailStrings, HttpError } from '../../http'
 import { outageKindOf } from '../../maintenance/maintenanceState'
 import { projectLockLabel } from '../../projects/lifecycle'
+import { isUnreadableWrite } from '../../sheets/writeGuard'
 import { UploadTimeoutError } from './evidenceApi'
 
 const CODE_MESSAGES: Record<string, string> = {
@@ -11,19 +12,19 @@ const CODE_MESSAGES: Record<string, string> = {
   'evidence.invalid_image': '照片格式無法辨識。請捨棄後重新拍攝。',
   'evidence.sha256_mismatch': '照片在傳輸中不完整。請按「手動重送」再試一次。',
   'evidence.invalid_target':
-    '選的項次與這個查核項目不符。請捨棄後重新選擇項次。',
+    '選的檢查項目與這個檢查表不符。請捨棄後重新選擇檢查項目。',
   'evidence.requirement_changed':
-    '這個查核項目的標準剛更新，舊項次已失效。請重新整理頁面後再拍。',
+    '這個檢查表的標準剛更新，舊檢查項目已失效。請重新整理頁面後再拍。',
   'evidence.task_locked':
-    '這個任務目前只能查看照片，可能已完成或取消。請返回任務清單確認狀態。',
+    '這張查驗單目前只能查看照片，可能已完成或取消。請返回我的查驗單確認狀態。',
   'inspection_plan.archived':
     '所屬計畫已封存，照片只能查看，無法新增、修改或刪除。',
   'evidence.idempotency_conflict':
-    '這張照片的上傳內容有衝突。請捨棄後重新拍攝。',
+    '這張照片和先前送出的內容不一樣。請刪除後重新拍攝。',
   'evidence.photo_deleted': '這張照片已被刪除。',
   'evidence.photo_locked': '這張照片已被鎖定，不能修改或刪除。',
   'permission.denied':
-    '你目前沒有權限在這個任務新增、修改或刪除照片。請返回任務清單確認。',
+    '你目前沒有權限在這張查驗單新增、修改或刪除照片。請返回我的查驗單確認。',
 }
 
 /** 離線或連不上伺服器；照片仍留在畫面（FEV-AC11）。 */
@@ -42,9 +43,14 @@ const MAINTENANCE_PAUSED_MESSAGE =
 const UPSTREAM_PAUSED_MESSAGE =
   '暫時連不上伺服器，照片仍留在這個畫面。恢復後請按「手動重送」。'
 
+/** 照片已送到伺服器，但回應的格式讀不懂：不是斷線，先確認再手動重送。 */
+const UNREADABLE_MESSAGE =
+  '照片已送出，但伺服器回的資料格式讀不懂，不是網路問題。請先看清單裡有沒有這張照片；沒有再按「手動重送」，同一張照片不會重複。'
+
 /** 上傳失敗的說明文字；會帶出下一步（重送或捨棄）。 */
 export function uploadFailureMessage(error: unknown): string {
   if (error instanceof UploadTimeoutError) return OFFLINE_MESSAGE
+  if (isUnreadableWrite(error)) return UNREADABLE_MESSAGE
   const outage = outageKindOf(error)
   if (outage === 'maintenance') return MAINTENANCE_PAUSED_MESSAGE
   if (outage === 'upstream') return UPSTREAM_PAUSED_MESSAGE
@@ -60,7 +66,7 @@ export function uploadFailureMessage(error: unknown): string {
   if (error.status === 413) return CODE_MESSAGES['evidence.file_too_large']
   if (error.status === 403) return CODE_MESSAGES['permission.denied']
   if (error.status === 404) {
-    return '找不到這個任務，可能已被取消派送。請返回任務清單。'
+    return '找不到這張查驗單，可能已被取消派送。請返回我的查驗單。'
   }
   if (error.status === 401) return '登入狀態已失效，請重新登入後再上傳。'
   if (error.status >= 500 || error.status === 408 || error.status === 429) {
@@ -78,7 +84,7 @@ export function mutationFailureMessage(error: unknown): string {
     return '這張照片已被刪除。'
   }
   if (error.code === 'evidence.invalid_target') {
-    return '選的項次與這個查核項目不符。請按「返回修改」重新選擇項次。'
+    return '選的檢查項目與這個檢查表不符。請按「返回修改」重新選擇檢查項目。'
   }
   const locked = projectLockLabel(error.code)
   if (locked) {
@@ -101,7 +107,7 @@ export function mutationFailureMessage(error: unknown): string {
  * 代理維護或上游中斷（UDS-R40）、傳輸不完整（雜湊不符）、專案暫時結案或封存；其餘 4xx 只能捨棄後重拍（FEV-R08）。
  */
 export function canResend(error: unknown, retryable: boolean): boolean {
-  if (retryable || outageKindOf(error)) return true
+  if (retryable || outageKindOf(error) || isUnreadableWrite(error)) return true
   return (
     error instanceof HttpError &&
     (error.code === 'evidence.sha256_mismatch' ||

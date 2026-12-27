@@ -103,7 +103,7 @@ it('#1249 縮圖逐張解碼，卸載後不再開始下一張', async () => {
   expect(thumbnail).toHaveBeenCalledTimes(2)
 })
 
-it('#1254 R1 單張只改註記仍繼承共用項次，收合也能核對', async () => {
+it('#1254 R1 單張只改註記仍繼承共用檢查項目，收合也能核對', async () => {
   const onReady = vi.fn()
   const item = {
     ...COVERAGE.items[0],
