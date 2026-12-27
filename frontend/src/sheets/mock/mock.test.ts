@@ -326,6 +326,24 @@ describe('角色與可用動作', () => {
     controls.setRole('viewer')
     await expect(summaryApi.intakeQuantities(pid)).resolves.toBeDefined()
   })
+
+  it('進貨統計入口：經理、查閱人員與 Admin 為 true，工程師與查核人員為 false（SHT-AC105）', async () => {
+    const { pid, controls } = start({ role: 'engineer' })
+    const flag = async () =>
+      (await summaryApi.get(pid)).can_view_intake_quantities
+    expect(await flag()).toBe(false)
+    controls.setRole('inspector')
+    expect(await flag()).toBe(false)
+    controls.setRole('manager')
+    expect(await flag()).toBe(true)
+    controls.setRole('viewer')
+    expect(await flag()).toBe(true)
+    // Admin 不是專案角色：即使在專案裡是工程師，進貨統計仍放行。
+    controls.setRole('engineer')
+    controls.admin = true
+    expect(await flag()).toBe(true)
+    await expect(summaryApi.intakeQuantities(pid)).resolves.toBeDefined()
+  })
 })
 
 const row = (checklistId: string, zoneIds: Array<string | null>) =>
