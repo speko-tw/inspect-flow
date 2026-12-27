@@ -52,6 +52,7 @@
     "inspection_task.assigned",
     "inspection_task.bulk_na",
     "inspection_task.cancelled",
+    "inspection_task.checklist_applied",
     "inspection_task.corrected",
     "inspection_task.created",
     "inspection_task.deleted",
@@ -131,7 +132,6 @@
     "user.management_right_changed",
     "user.password_set",
     "user.permission_migrated",
-    "user.username_changed",
-    "inspection_task.checklist_applied"
+    "user.username_changed"
   ]
 }

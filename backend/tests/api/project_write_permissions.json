@@ -151,6 +151,12 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}:preview-change",
+    "permission_code": "project_inspection_item.edit",
+    "management": null
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/projects/{project_id}/inspection-items:apply-template",
     "permission_code": "template.apply",
     "management": null
