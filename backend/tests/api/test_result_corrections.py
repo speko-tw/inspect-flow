@@ -502,6 +502,19 @@ def test_access_status_and_history_permission_matrix(
     # 更正歷史限專案查核人員以上（inspection_result.read_history）。
     assert w["reader"].get(read_url).status_code == 403
     assert w["outsider"].get(read_url).status_code == 403
+    task = db_session.get(InspectionTask, UUID(w["task_id"]))
+    assert task is not None
+    task.status = "DRAFT"
+    db_session.commit()
+    assert w["reader"].get(read_url).status_code == 404
+    assert w["outsider"].get(read_url).status_code == 404
+    for status in ("PENDING", "COMPLETED"):
+        task.status = status
+        db_session.commit()
+        assert w["reader"].get(read_url).status_code == 403
+        assert w["outsider"].get(read_url).status_code == 403
+    task.status = "COMPLETED"
+    db_session.commit()
     # U4 使用具更正權的固定角色（查核人員），不依靠 Admin 放行。
     set_member_role(
         db_session,
