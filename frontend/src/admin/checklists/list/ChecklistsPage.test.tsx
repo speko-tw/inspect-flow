@@ -296,7 +296,9 @@ describe('SHT-AC93.11 範本挑選的可用範圍', () => {
     await screen.findByRole('table', { name: '使用中的檢查表' })
     // 專案頁框已有 h1，這裡是區段標題（h2），整頁只有一個 h1（F-O08）。
     const heading = screen.getByRole('heading', { level: 2, name: '檢查表' })
-    const header = heading.closest('header') as HTMLElement
+    const header = heading.closest('.project-page-heading') as HTMLElement
+    // 與其他專案分頁同一種標題列，沒有黃色色條（SectionHeader 才有）。
+    expect(heading.closest('header')).toBeNull()
     expect(
       within(header).getByRole('button', { name: '從範本挑' }),
     ).toBeInTheDocument()

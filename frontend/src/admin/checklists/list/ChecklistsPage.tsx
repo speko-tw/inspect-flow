@@ -9,7 +9,6 @@ import {
   Input,
   NoBreak,
   RowActions,
-  SectionHeader,
 } from '../../../components'
 import type { DataColumn } from '../../../components'
 import { checklistsApi, type ChecklistOut } from '../../../sheets'
@@ -23,6 +22,7 @@ import {
   TYPE_OPTIONS,
   writeFailure,
 } from './data'
+import '../../projects/ProjectCards.css'
 import './checklists.css'
 
 /** SHT-AC07：依預設系統整理檢查表，停用保留既有查驗紀錄。 */
@@ -223,25 +223,26 @@ function ChecklistsContent({
 
   return (
     <section className="checklists-page" aria-label="檢查表清單">
-      <SectionHeader
-        title="檢查表"
-        description="檢查表可以重複使用。預設類型與系統只在開單時帶入，仍可修改。"
-        actions={
-          canEdit && (
-            <RowActions>
-              <Button onClick={() => navigate(`${base}/new`)}>自己建立</Button>
-              {canApplyTemplates && (
-                <Button
-                  variant="primary"
-                  onClick={() => navigate(`${base}/library`)}
-                >
-                  從範本挑
-                </Button>
-              )}
-            </RowActions>
-          )
-        }
-      />
+      {/* 與其他專案分頁相同的標題列（標題左、動作右，沒有黃色色條）。 */}
+      <div className="project-page-heading">
+        <h2>檢查表</h2>
+        {canEdit && (
+          <div className="card-actions">
+            <Button onClick={() => navigate(`${base}/new`)}>自己建立</Button>
+            {canApplyTemplates && (
+              <Button
+                variant="primary"
+                onClick={() => navigate(`${base}/library`)}
+              >
+                從範本挑
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+      <p className="text-note">
+        檢查表可以重複使用。預設類型與系統只在開單時帶入，仍可修改。
+      </p>
       {notice && <Notice>{notice}</Notice>}
       {!target && actionError && (
         <Notice variant="error">{actionError}</Notice>

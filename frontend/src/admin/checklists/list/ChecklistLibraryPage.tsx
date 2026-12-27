@@ -9,7 +9,6 @@ import {
   EmptyState,
   Input,
   RowActions,
-  SectionHeader,
 } from '../../../components'
 import type { DataColumn } from '../../../components'
 import { PageHeader } from '../../../components/PageHeader'
@@ -26,6 +25,7 @@ import { Notice } from '../../../ui/Notice'
 import { formatInspectionStandard } from '../../../ui/inspectionStandard'
 import * as projectShell from '../../projectHome/ProjectSectionShell'
 import { loadTemplates, TYPE_LABELS, TYPE_OPTIONS, writeFailure } from './data'
+import '../../projects/ProjectCards.css'
 import './checklists.css'
 
 function isNumericCondition(
@@ -304,10 +304,14 @@ function ChecklistLibraryContent({
           />
         </>
       ) : (
-        <SectionHeader
-          title="從檢查表範本挑選加入"
-          description="先看內容，再勾選要加入的檢查表。加入後可在專案調整，不影響範本。"
-        />
+        <>
+          <div className="project-page-heading">
+            <h2>從檢查表範本挑選加入</h2>
+          </div>
+          <p className="text-note">
+            先看內容，再勾選要加入的檢查表。加入後可在專案調整，不影響範本。
+          </p>
+        </>
       )}
       {!canApply && (
         <Notice variant="info" autoReveal={false}>
