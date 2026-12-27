@@ -309,10 +309,28 @@ def resolved_labels(
     return wire_labels(labels)
 
 
+def can_edit_photos(session: Session, user_id: UUID, project_id: UUID) -> bool:
+    """編修參數只給能編修的人：工程師以上（evidence.manage）或 Admin。"""
+    from app.services.permissions import calculate_effective_access
+
+    access = calculate_effective_access(
+        session, user_id=user_id, project_id=project_id
+    )
+    return access.is_admin or "evidence.manage" in access.project_permissions
+
+
 def photo_response(
-    session: Session, photo: Evidence, *, can_read: bool
+    session: Session,
+    photo: Evidence,
+    *,
+    can_read: bool,
+    can_edit: bool = False,
 ) -> dict:
-    """FEV-R12／R27：管理不隱含讀取，現場回應不外洩 OFFICE metadata。"""
+    """FEV-R12／R27：管理不隱含讀取，現場回應不外洩 OFFICE metadata。
+
+    `can_edit` 為假時，兩版的 `edit_params` 一律不回（查核與查閱人員不需要
+    知道怎麼編修的）。
+    """
     body = _response(session, photo)
     system_ids = system_labelled_photo_ids(session, [photo])
     body["labels"] = resolved_labels(photo, system_ids)
@@ -356,19 +374,15 @@ def photo_response(
             EvidenceVariant.evidence_id == photo.id,
         )
     ):
-        body["variants"][variant.variant_type.lower()].update(
-            {
-                "edit_params": variant.edit_params,
-                "edited_by": str(variant.edited_by)
-                if variant.edited_by
-                else None,
-                "edited_at": (
-                    format_utc(variant.edited_at)
-                    if variant.edited_at
-                    else None
-                ),
-            }
-        )
+        details = {
+            "edited_by": str(variant.edited_by) if variant.edited_by else None,
+            "edited_at": (
+                format_utc(variant.edited_at) if variant.edited_at else None
+            ),
+        }
+        if can_edit:
+            details["edit_params"] = variant.edit_params
+        body["variants"][variant.variant_type.lower()].update(details)
     return body
 
 

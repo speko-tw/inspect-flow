@@ -55,7 +55,8 @@ export type OfficePhoto = {
       width: number
       height: number
       byte_size: number
-      edit_params: OfficeEdit | Record<string, unknown> | null
+      /** 只有工程師以上（能編修的人）才會收到；查核與查閱人員沒有這個欄位。 */
+      edit_params?: OfficeEdit | Record<string, unknown> | null
       edited_by: string | null
       edited_at: string | null
     }

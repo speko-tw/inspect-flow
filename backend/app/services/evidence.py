@@ -853,6 +853,13 @@ def mutate_photo(
         raise
     if delete_photo:
         return None
-    body = photo_response(session, photo, can_read=can_read)
+    from app.services.evidence_office import can_edit_photos
+
+    body = photo_response(
+        session,
+        photo,
+        can_read=can_read,
+        can_edit=can_edit_photos(session, user.id, photo.project_id),
+    )
     body["uploaded_by"]["is_me"] = photo.created_by == user.id
     return body
