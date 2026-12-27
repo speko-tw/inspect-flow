@@ -85,8 +85,8 @@ export function OverduePlans({
         <>
           <p>
             逾期查驗單 <strong>{loaded.items.length}</strong> 張
-            {loaded.next ? '以上' : ''}；以臺灣日期判定，未完成的（含還沒派出）
-            都算。
+            {loaded.next ? '以上' : ''}；以臺灣日期判定，預定完成日已過、還沒
+            完成的（待填、進行中）才算；草稿不算。
           </p>
           {loaded.items.length === 0 ? (
             <EmptyState

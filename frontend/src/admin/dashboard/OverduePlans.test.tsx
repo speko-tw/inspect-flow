@@ -58,6 +58,17 @@ it('只有跨專案管理權（進不了專案內頁）的人連到概況版的�
   ).toHaveAttribute('href', '/overview/projects/p1/sheets/s1')
 })
 
+it('口徑說明與實際一致：待填與進行中才算，草稿不算，不寫「含還沒派出」', async () => {
+  vi.mocked(listOverdueSheets).mockResolvedValue({
+    items: [row(1)],
+    next_cursor: null,
+  })
+  show()
+  await screen.findByRole('link', { name: 'DEMO 逾期單 1' })
+  expect(screen.getByText(/待填、進行中）才算；草稿不算/)).toBeVisible()
+  expect(screen.queryByText(/含還沒派出/)).toBeNull()
+})
+
 it('沒有逾期：說明沒有，不是空白', async () => {
   vi.mocked(listOverdueSheets).mockResolvedValue({
     items: [],
