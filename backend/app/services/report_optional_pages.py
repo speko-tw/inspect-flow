@@ -74,9 +74,12 @@ def append_optional_pages(document, model, sheets) -> bool:
                     new_page=bool(index),
                 )
                 _info(document, [("查驗單", item["sheet"]["name"])])
+                # Word／LibreOffice 會合併相鄰表格；段落分隔讓項次表的
+                # 首列仍是可跨頁重複的欄名，不被前面的查驗單資訊列蓋掉。
+                _heading(document, "查驗項目")
                 table = _table(
                     document,
-                    (0.9, 3.5, 3.0, 3.0, 1.8, 1.8, 1.7, 1.5),
+                    (1.1, 3.3, 3.0, 3.0, 1.8, 1.8, 1.7, 1.5),
                     (
                         "項次",
                         "查驗項目",

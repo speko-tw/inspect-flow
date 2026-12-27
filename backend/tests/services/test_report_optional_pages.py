@@ -43,6 +43,11 @@ def test_optional_pages_order_and_determinism(world, options, titles):
         assert raw == render_report_docx(copy, photo_bytes=assets)
     if "owner_form" in options:
         table = next(t for t in doc.tables if len(t.columns) == 8)
+        from docx.oxml.ns import qn
+
+        previous = table._tbl.getprevious()
+        assert previous is not None and previous.tag == qn("w:p")
+        assert table.rows[0]._tr.xpath("./w:trPr/w:tblHeader")
         for row in table.rows[1:]:
             assert all(cell.text == "" for cell in row.cells[4:])
             assert "shd" not in row._tr.xml
