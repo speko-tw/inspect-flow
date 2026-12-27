@@ -845,7 +845,11 @@ def scoped_revision_hash(
 
 
 def current_source_revision_hashes(
-    db: Session, project_id: UUID, report_ids: list[UUID]
+    db: Session,
+    project_id: UUID,
+    report_ids: list[UUID],
+    *,
+    numbering_overrides: dict[UUID, dict] | None = None,
 ) -> dict[UUID, str]:
     """RPT-R12：批次載入來源並保留各報告獨立選取語意。"""
     if not report_ids:
@@ -882,7 +886,7 @@ def current_source_revision_hashes(
             tree.project_source,
             revision_sources,
             resolutions[report_id],
-            numbering[report_id],
+            (numbering_overrides or {}).get(report_id, numbering[report_id]),
         )
         for report_id in report_ids
     }
@@ -1199,6 +1203,7 @@ class StaleInfo:
     template_replaced: TemplateReplacement | None = None
     # #1270：格式不同時雜湊無法比較，不能推論資料有沒有改過。
     system_updated: bool = False
+    numbering_changed: bool = False
 
 
 def _template_replacements(
@@ -1262,8 +1267,28 @@ def detect_stale_previews(
         select(ReportSnapshot).where(ReportSnapshot.id.in_(snapshot_ids))
     ).all()
     snapshots_by_id = {snapshot.id: snapshot for snapshot in snapshots}
+    # RPT-R31：用快照的編號比較查核資料，才不會把編號變動說成資料改動。
+    frozen_numbering = {}
+    numbering_changed = set()
+    for report in candidates:
+        assert report.snapshot_id is not None
+        snapshot = snapshots_by_id.get(report.snapshot_id)
+        if snapshot is None or not is_current_format(
+            snapshot.data_snapshot_json
+        ):
+            continue
+        saved = snapshot.data_snapshot_json.get("report", {})
+        if "letter_index" not in saved or "send_no" not in saved:
+            continue
+        frozen = {key: saved[key] for key in ("letter_index", "send_no")}
+        frozen_numbering[report.id] = frozen
+        if frozen != numbering_payload(db, report.id):
+            numbering_changed.add(report.id)
     hashes = current_source_revision_hashes(
-        db, candidates[0].project_id, [report.id for report in candidates]
+        db,
+        candidates[0].project_id,
+        [report.id for report in candidates],
+        numbering_overrides=frozen_numbering,
     )
     now = utc_now()
     changed = False
@@ -1283,8 +1308,11 @@ def detect_stale_previews(
             data_changed=data_changed,
             template_replaced=replacements.get(report.id),
             system_updated=system_updated,
+            numbering_changed=report.id in numbering_changed,
         )
-        if (data_changed or system_updated) and not report.preview_stale:
+        if (
+            data_changed or system_updated or report.id in numbering_changed
+        ) and not report.preview_stale:
             report.preview_stale = True
             report.updated_at = now
             changed = True
