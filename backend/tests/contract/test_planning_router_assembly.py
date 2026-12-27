@@ -24,13 +24,10 @@ COMMON = "inspection_planning_common"
 EXPECTED_ROUTES = [
     ("GET", "/projects/{project_id}/zones"),
     ("POST", "/projects/{project_id}/zones"),
+    ("POST", "/projects/{project_id}/zones:batch-create"),
     ("PATCH", "/projects/{project_id}/zones/{zone_id}"),
     ("DELETE", "/projects/{project_id}/zones/{zone_id}"),
     ("GET", "/projects/{project_id}/inspection-tasks"),
-    (
-        "GET",
-        "/projects/{project_id}/inspection-items/{project_inspection_item_id}/tasks",
-    ),
     ("GET", "/projects/{project_id}/inspection-task-assignees"),
     ("POST", "/inspection-tasks/{task_id}:dispatch"),
     ("GET", "/field/inspection-tasks"),
@@ -60,6 +57,11 @@ EXPECTED_ROUTES = [
     (
         "POST",
         "/projects/{project_id}/inspection-items/{project_inspection_item_id}:activate",
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/inspection-items/"
+        "{project_inspection_item_id}:preview-change",
     ),
 ]
 
@@ -152,9 +154,13 @@ def test_unmounted_module_is_detected(tmp_path):
     assert unmounted_modules(tmp_path, facade) == ["forgotten_routes"]
 
     source = facade.read_text()
-    imported = "import app.api.v1.project_zones  # noqa: F401, E402\n"
-    assert imported in source
-    facade.write_text(source.replace(imported, "", 1))
+    # 只移除目標 import，註解格式變化不得讓反例注入失效。
+    import_line = next(
+        line
+        for line in source.splitlines(keepends=True)
+        if line.startswith("import app.api.v1.project_zones ")
+    )
+    facade.write_text(source.replace(import_line, "", 1))
     assert unmounted_modules(tmp_path, facade) == [
         "forgotten_routes",
         "project_zones",

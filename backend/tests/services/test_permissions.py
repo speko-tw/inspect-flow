@@ -73,7 +73,6 @@ MINIMUM_ROLE_BY_CODE: dict[str, str] = {
     "project.read": "viewer",
     "project_inspection_item.read": "viewer",
     "project_zone.read": "viewer",
-    "inspection_plan.read": "viewer",
     "inspection_task.read": "viewer",
     "inspection_result.read": "viewer",
     "evidence.read": "viewer",
@@ -86,20 +85,18 @@ MINIMUM_ROLE_BY_CODE: dict[str, str] = {
     "project.update": "engineer",
     "project_inspection_item.edit": "engineer",
     "project_zone.manage": "engineer",
-    "inspection_plan.create": "engineer",
-    "inspection_plan.manage": "engineer",
-    "inspection_plan.archive": "engineer",
-    "inspection_plan.unarchive": "engineer",
     "inspection_task.create": "engineer",
     "inspection_task.manage": "engineer",
     "inspection_task.dispatch": "engineer",
     "inspection_task.assign": "engineer",
     "inspection_task.cancel": "engineer",
-    "inspection_task.delete_draft": "engineer",
+    "inspection_task.delete": "engineer",
     "evidence.manage": "engineer",
     "inspection_result.follow_up": "engineer",
     "report.generate": "engineer",
     "template.apply": "engineer",
+    "inspection_task.delete_started": "manager",
+    "inspection_task.void_completed": "manager",
     "project_member.manage": "manager",
     "report.issue": "manager",
 }
@@ -332,3 +329,44 @@ class TestNoAutoflushOnRead:
             .startswith(("INSERT", "UPDATE", "DELETE"))
         ] == []
         assert member in session.dirty and user in session.dirty
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "inspection_task.delete_draft",
+        "inspection_plan.read",
+        "inspection_plan.create",
+        "inspection_plan.manage",
+        "inspection_plan.archive",
+        "inspection_plan.unarchive",
+    ],
+)
+def test_sht_ac44_retired_codes_are_not_registered_or_granted(code):
+    """SHT-AC44：撤回碼不能透過任何固定角色或登記表繼續使用。"""
+    from app.permission_codes import (
+        PERMISSION_DEFINITIONS,
+        is_permission_code_registered,
+        permission_code_min_role,
+    )
+
+    assert code not in PERMISSION_DEFINITIONS
+    assert not is_permission_code_registered(code)
+    assert permission_code_min_role(code) is None
+    for role in ROLE_ORDER:
+        assert not role_has_permission(role.value, code)
+        assert code not in role_permission_codes(role.value)
+
+
+def test_sht_ac44_office_classification_matches_the_current_registry():
+    """SHT-R44：新增碼提供內業入口，撤回碼不得殘留於入口摘要。"""
+    from app.permission_codes import PERMISSION_DEFINITIONS
+    from app.services.access_summary import OFFICE_PERMISSION_CODES
+    from tests.permission_conversion_fixtures import (
+        RETIRED_SHEET_PERMISSION_CODES,
+        SHEET_ACTION_MINIMUM_ROLES,
+    )
+
+    assert set(SHEET_ACTION_MINIMUM_ROLES) <= OFFICE_PERMISSION_CODES
+    assert OFFICE_PERMISSION_CODES <= set(PERMISSION_DEFINITIONS)
+    assert not RETIRED_SHEET_PERMISSION_CODES & OFFICE_PERMISSION_CODES

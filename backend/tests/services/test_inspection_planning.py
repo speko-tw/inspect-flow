@@ -221,7 +221,7 @@ def _planning_codes():
         "inspection_task.read",
         "inspection_task.assign",
         "inspection_task.dispatch",
-        "inspection_task.delete_draft",
+        "inspection_task.delete",
         "inspection_task.cancel",
         "inspection_task.inspect",
         "project_inspection_item.edit",
@@ -264,7 +264,11 @@ def _answer_task_not_applicable(session, task, operator):
         task.id,
         point.source_point_id,
         operator,
-        {"outcome": "NA", "na_reason": "測試資料不適用"},
+        {
+            "outcome": "NA",
+            "na_kind": "CANNOT_MEASURE",
+            "na_reason": "測試資料不適用",
+        },
     )
 
 
@@ -419,7 +423,10 @@ def test_zone_name_uses_trim_casefold_and_length_boundary(session, operator):
     assert len(max_zone.name) == 128
     with pytest.raises(PlanningError) as too_long:
         create_project_zone(session, project_id=project.id, name="x" * 129)
-    assert too_long.value.code == "project_zone.invalid_name"
+    assert too_long.value.code == "field.invalid"
+    assert too_long.value.fields == [
+        {"path": "/name", "code": "field.invalid"}
+    ]
     assert zone.name == "North"
 
 

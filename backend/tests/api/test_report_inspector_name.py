@@ -28,6 +28,7 @@ from app.models import (
 from app.services import report_generation as generation
 from app.services import report_issuance as issuance
 from app.services.report_selection import load_source_tree
+from tests.api.result_payloads import not_applicable_result
 from tests.api.test_completion_validation import _member_id
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_inspection_planning_api import (
@@ -113,7 +114,7 @@ def _complete_task(world, db, name, *, client_key="field", body=None):
     ctx = {"task_id": task_id, "field": client}
     for index, point in enumerate(points):
         outcome = (
-            {"outcome": "NA", "na_reason": "未施作"}
+            not_applicable_result("無法量測")
             if index == 2
             else {"outcome": "PASS"}
         )

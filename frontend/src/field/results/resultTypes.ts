@@ -34,6 +34,7 @@ export type Draft = {
   severity: 'MINOR' | 'MODERATE' | 'SEVERE' | ''
   comment: string
   naReason: string
+  naKind: 'NONE' | 'CANNOT_MEASURE' | ''
   measurements: Record<string, string>
 }
 

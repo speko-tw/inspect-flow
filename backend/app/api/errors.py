@@ -101,6 +101,26 @@ class ErrorCode(DescribedStrEnum):
         "report.source_changed",
         "The report source changed while it was generating. Please retry.",
     )
+    REPORT_LEVEL_MIXED = (
+        "report.level_mixed",
+        "Reports cannot contain inspection sheets from different levels.",
+    )
+    REPORT_SHEET_NOT_AVAILABLE = (
+        "report.sheet_not_available",
+        "One or more inspection sheets cannot be included in a report.",
+    )
+    REPORT_BATCH_TOO_LARGE = (
+        "report.batch_too_large",
+        "A report batch cannot contain more than 20 groups.",
+    )
+    REPORT_TEMPLATE_UNAVAILABLE = (
+        "report.template_unavailable",
+        "這份報告樣板無法使用。",
+    )
+    REPORT_IDEMPOTENCY_CONFLICT = (
+        "report.idempotency_conflict",
+        "This idempotency key was already used with different content.",
+    )
     REPORT_PREVIEW_CHANGED = (
         "report.preview_changed",
         "The reviewed preview was replaced. Please review it again.",
@@ -117,6 +137,58 @@ class ErrorCode(DescribedStrEnum):
     REPORT_INVALID_STATE = (
         "report.invalid_state",
         "The report state does not allow this operation.",
+    )
+    REPORT_EVENT_NOT_ALLOWED = (
+        "report.event_not_allowed",
+        "The report state does not allow this registration.",
+    )
+    REPORT_SEND_ALREADY_REGISTERED = (
+        "report.send_already_registered",
+        "This report has an active sent registration.",
+    )
+    REPORT_RESPONSE_ALREADY_REGISTERED = (
+        "report.response_already_registered",
+        "This report has an active owner response.",
+    )
+    REPORT_PAPER_RETURN_ALREADY_REGISTERED = (
+        "report.paper_return_already_registered",
+        "This report has an active paper return.",
+    )
+    REPORT_PRINT_READY_ALREADY_REGISTERED = (
+        "report.print_ready_already_registered",
+        "This report has an active print-ready mark.",
+    )
+    REPORT_EVENT_DATE_INVALID = (
+        "report.event_date_invalid",
+        "The registration date is outside the allowed range.",
+    )
+    REPORT_NUMBERING_CHANGED = (
+        "report.numbering_changed",
+        "The report numbering changed. Regenerate the preview.",
+    )
+    REPORT_PREVIOUS_SENT_REQUIRED = (
+        "report.previous_sent_required",
+        "Specify whether the previous report was sent.",
+    )
+    REPORT_PREVIOUS_SENT_NOT_APPLICABLE = (
+        "report.previous_sent_not_applicable",
+        "The previous report was already sent.",
+    )
+    REPORT_EVENT_NOT_VOIDABLE = (
+        "report.event_not_voidable",
+        "This event cannot be voided.",
+    )
+    REPORT_EVENT_ALREADY_VOIDED = (
+        "report.event_already_voided",
+        "This event was already voided.",
+    )
+    REPORT_VOID_BLOCKED_BY_LATER_ISSUE = (
+        "report.void_blocked_by_later_issue",
+        "A later report was issued after this event.",
+    )
+    REPORT_VOID_BLOCKED_BY_DEPENDENTS = (
+        "report.void_blocked_by_dependents",
+        "Void dependent registrations first.",
     )
     REPORT_REVISION_EXISTS = (
         "report.revision_exists",
@@ -441,9 +513,25 @@ class ErrorCode(DescribedStrEnum):
         "evidence.photo_deleted",
         "A deleted photo cannot be replayed with the same idempotency key.",
     )
+    INSPECTION_BATCH_NAME_CONFLICT = (
+        "inspection_batch.name_conflict",
+        "已有相同名稱的批次。",
+    )
+    INSPECTION_BATCH_IN_USE = (
+        "inspection_batch.in_use",
+        "批次仍有查驗單使用，無法刪除。",
+    )
+    INSPECTION_TASK_UNDO_BLOCKED = (
+        "inspection_task.undo_blocked",
+        "部分查驗單無法復原，整批保留。",
+    )
     INSPECTION_TASK_NOT_FOUND = (
         "inspection_task.not_found",
         "The inspection task was not found.",
+    )
+    INSPECTION_TASK_IN_ISSUED_REPORT = (
+        "inspection_task.in_issued_report",
+        "A sheet in an issued report cannot be voided.",
     )
     INSPECTION_TASK_SYSTEM_CODE_CONFLICT = (
         "inspection_task.system_code_conflict",
@@ -564,9 +652,13 @@ class ErrorCode(DescribedStrEnum):
         "project_zone.name_conflict",
         "The project already has a zone with this name.",
     )
+    PROJECT_ZONE_PROTECTED = (
+        "project_zone.protected",
+        "The built-in zone cannot be renamed, disabled or deleted.",
+    )
     PROJECT_ZONE_IN_USE = (
         "project_zone.in_use",
-        "The project zone is referenced by a task.",
+        "The project zone is referenced by sheets; disable it instead.",
     )
     INSPECTION_TASK_REASON_REQUIRED = (
         "inspection_task.reason_required",
@@ -584,9 +676,21 @@ class ErrorCode(DescribedStrEnum):
         "project_inspection_item.in_use",
         "The inspection item is referenced by a task.",
     )
+    PROJECT_ITEM_APPLY_CHOICE_REQUIRED = (
+        "project_inspection_item.apply_choice_required",
+        "Choose whether to apply the changes to open sheets.",
+    )
     PROJECT_ITEM_REINSPECTION_CHOICE_REQUIRED = (
         "project_inspection_item.reinspection_choice_required",
         "Choose whether affected tasks must be reinspected.",
+    )
+    PROJECT_ITEM_PREVIEW_STALE = (
+        "project_inspection_item.preview_stale",
+        "The checklist or affected sheets changed. Review the impact again.",
+    )
+    PROJECT_ITEM_CHANGED = (
+        "project_inspection_item.changed",
+        "The checklist changed. Reload it before saving.",
     )
     PROJECT_INSPECTION_ITEM_STRUCTURE_LOCKED = (
         "project_inspection_item.structure_locked",
@@ -633,6 +737,22 @@ class ErrorCode(DescribedStrEnum):
     INSPECTION_RESULT_CORRECTION_UNCHANGED = (
         "inspection_result.correction_unchanged",
         "The correction does not change any value.",
+    )
+    RESULT_DRAFT_VERSION_CONFLICT = (
+        "result_draft.version_conflict",
+        "The draft version has changed.",
+    )
+    RESULT_DRAFT_EMPTY = (
+        "result_draft.empty",
+        "The draft must contain input.",
+    )
+    INSPECTION_RESULT_BULK_CONFLICT = (
+        "inspection_result.bulk_conflict",
+        "Some points already have results.",
+    )
+    INSPECTION_RESULT_END_BEFORE_START = (
+        "inspection_result.end_before_start",
+        "End must not precede start.",
     )
     INSPECTION_RESULT_INVALID = (
         "inspection_result.invalid",

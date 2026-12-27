@@ -491,6 +491,7 @@ def complete_task(
             elif outcome == "not_applicable":
                 body = {
                     "outcome": "NA",
+                    "na_kind": "NONE",
                     "na_reason": "DEMO 本次未施作此項。",
                 }
             else:
@@ -502,7 +503,7 @@ def complete_task(
                     if field["field_type"] == "text":
                         value = "DEMO-01"
                     value = measurement_values.get(field["name"], value)
-                    measurement = {"field_id": field["id"]}
+                    measurement = {"field_id": field["field_id"]}
                     measurement["value"] = value
                     measurements.append(measurement)
                 body["measurements"] = measurements
@@ -578,10 +579,13 @@ def complete_story_task(api: Api, office: Api, task_id: str, task: dict):
         # 不適用沒有實測值，只要寫原因。
         if body["outcome"] != "NA":
             body["measurements"] = [
-                {"field_id": field["id"], "value": values[field["name"]]}
+                {
+                    "field_id": field["field_id"],
+                    "value": values[field["name"]],
+                }
                 for field in point["measurement_fields"]
             ]
-        for key in ("severity", "comment", "na_reason"):
+        for key in ("severity", "comment", "na_kind", "na_reason"):
             if spec.get(key):
                 body[key] = spec[key]
         row = api.call(
@@ -1007,11 +1011,13 @@ def seed(base: str, code: str, profile: str = "full") -> dict:
             voided = sessions["office"].call(
                 "GET", f"/inspection-tasks/{tasks[key]}/voided-results"
             )
-            detail = sessions["office"].call(
-                "GET", f"/inspection-tasks/{tasks[key]}/results"
+            completion = sessions[task["assignee"]].call(
+                "GET",
+                f"/field/inspection-tasks/{tasks[key]}/completion-check",
             )
             if voided["items"] or any(
-                item["needs_reinspection"] for item in detail["items"]
+                problem["kind"] == "needs_refill"
+                for problem in completion["problems"]
             ):
                 raise RuntimeError("完成的查驗單不得因檢查表變更而重新查核")
     admin_config = data["admin"]

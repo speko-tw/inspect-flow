@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from contextlib import suppress
+import logging
 from copy import deepcopy
 from io import BytesIO
 from uuid import UUID
@@ -25,6 +25,10 @@ from app.models import (
     Project,
     ProjectMember,
     ProjectZone,
+    Report,
+    ReportSelection,
+    ReportSnapshot,
+    ResultDeficiency,
     ResultMeasurement,
     TaskCorrection,
     TaskInspectionItem,
@@ -54,8 +58,14 @@ from app.services.inspection_results import (
 )
 from app.services.permissions import calculate_effective_access
 from app.services.project_lifecycle import require_task_writable
+from app.services.storage_cleanup import (
+    cleanup_new_files,
+    cleanup_unreferenced_files,
+)
 from app.services.storage_guard import guarded
 from app.storage import LocalStorage, get_storage_settings
+
+logger = logging.getLogger(__name__)
 
 
 def authorize_correction(db: Session, task_id: UUID, user: User):
@@ -187,6 +197,51 @@ def _record(db, task, user, kind, target_id, before, after, reason):
     return row
 
 
+def _sync_auto_description(db, task, result, point, before, after, user):
+    """只同步未被編輯、未收進報告的自動缺失，並納入同筆更正稽核。"""
+    if result.outcome != "FAIL" or before["comment"] == after["comment"]:
+        return
+    ids = {result.id, result.task_inspection_item_id, point.id}
+    if (
+        db.scalar(
+            select(ReportSelection.id)
+            .join(Report)
+            .where(
+                Report.project_id == task.project_id,
+                ReportSelection.selected.is_(True),
+                ReportSelection.source_record_id.in_(ids),
+            )
+            .limit(1)
+        )
+        is not None
+    ):
+        return
+    # 已產製的歷史快照也代表已收錄，即使目前選取範圍已改仍保留原說明。
+    snapshots = db.scalars(
+        select(ReportSnapshot.data_snapshot_json)
+        .join(Report, Report.id == ReportSnapshot.report_id)
+        .where(Report.project_id == task.project_id)
+    )
+    for payload in snapshots:
+        for item in payload.get("inspection_items", []):
+            for saved_point in item.get("points", []):
+                saved_result = saved_point.get("result")
+                if saved_result and saved_result.get("id") == str(result.id):
+                    return
+    for deficiency in db.scalars(
+        select(ResultDeficiency).where(
+            ResultDeficiency.result_id == result.id,
+            ResultDeficiency.origin == "AUTO",
+            ResultDeficiency.description == before["comment"],
+        )
+    ):
+        key = f"deficiency:{deficiency.id}:description"
+        before[key] = deficiency.description
+        after[key] = after["comment"]
+        deficiency.description = after["comment"]
+        deficiency.updated_by = user.id
+
+
 def correct_result(db, task_id, point_id, user, raw):
     """CMV-AC13：只套用請求欄位，再以作答驗證函式檢查完整內容。"""
     task = _lock_task(db, task_id, user)
@@ -265,12 +320,34 @@ def correct_result(db, task_id, point_id, user, raw):
         "severity": result.severity,
         "comment": result.comment,
         "na_reason": result.na_reason,
+        "na_kind": result.na_kind,
         "measurements": [
             {"field_id": key, "value": value} for key, value in merged.items()
         ],
     }
     full.update({k: raw[k] for k in ("comment", "na_reason") if k in raw})
     values, measurements = validate_result(full, definitions)
+    from app.services.inspection_results_drafts import time_order_problems
+
+    problems = (
+        time_order_problems(db, task, candidate=(point_id, measurements))
+        if entries
+        else []
+    )
+    if problems:
+        bad = {problem["measurement_field_id"] for problem in problems}
+        raise APIError(
+            ErrorCode.INSPECTION_RESULT_END_BEFORE_START,
+            422,
+            # 舊起訖欄位可能不在這次送出的 entries，不能回空 fields，
+            # 也不能把舊欄位索引誤指成這次無關的實測值。
+            fields=[
+                {"path": f"/measurements/{i}/value", "code": "field.invalid"}
+                for i, entry in enumerate(entries)
+                if str(entry["field_id"]) in bad
+            ]
+            or [{"path": "/measurements", "code": "field.invalid"}],
+        )
     before = {k: getattr(result, k) for k in ("comment", "na_reason")}
     after = {k: values[k] for k in before}
     # 各實測欄位分別比對；不把未變動的其他實測值混進歷史。
@@ -281,6 +358,7 @@ def correct_result(db, task_id, point_id, user, raw):
     for key in old_values | new_values:
         before[f"measurement:{key}"] = old_values.get(key)
         after[f"measurement:{key}"] = new_values.get(key)
+    _sync_auto_description(db, task, result, point, before, after, user)
     _record(db, task, user, "RESULT", point_id, before, after, reason)
     for key in ("comment", "na_reason"):
         setattr(result, key, values[key])
@@ -389,7 +467,7 @@ def read_corrections(db, task_id, user, *, cursor, limit):
 
 @guarded
 def replace_field(db, task_id, photo_id, user, key, raw, content):
-    """CMV-AC14：共用 FEV 驗證與 renderer，兩檔與 DB 失敗時一起復原。"""
+    """CMV-AC14：先保存兩檔並提交新鍵，失敗時保留 DB 所引用的版本。"""
     task = _lock_task(db, task_id, user)
     # FEV-R07、D18：先授權並鎖住任務，成功重放不再比較照片現值。
     fingerprint = hashlib.sha256(
@@ -426,7 +504,8 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         points = list(
             db.scalars(
                 select(EvidencePointLink.source_point_id).where(
-                    EvidencePointLink.evidence_id == photo.id
+                    EvidencePointLink.evidence_id == photo.id,
+                    EvidencePointLink.voided_at.is_(None),
                 )
             )
         )
@@ -513,16 +592,10 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
     layer = deepcopy(photo.label_layer)
     office_bytes, rule = render_office(content, source, layer, str(photo.id))
     store = LocalStorage(settings.root)
-    backups = {}
+    old_keys = [variant.storage_key for variant in (field, office)]
     saved = []
-    removed = []
-    committed = False
+    commit_attempted = False
     try:
-        for variant in (field, office):
-            # 換圖會重產兩版；遺失的舊檔不需備份，也不虛構回滾內容。
-            with suppress(FileNotFoundError):
-                with store.open(variant.storage_key) as stream:
-                    backups[variant.storage_key] = stream.read()
         row = _record(
             db,
             task,
@@ -555,21 +628,25 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         db.flush()
         row.response = _response(db, photo)
         response = row.response
-        for old_key in backups:
-            # 先標記，delete 寫到一半才失敗時也可復原。
-            removed.append(old_key)
-            store.delete(old_key)
+        # CMV-AC14：先提交新鍵，程序中斷時 DB 仍有完整可讀的兩版。
+        commit_attempted = True
         db.commit()
-        committed = True
-        return response
     except BaseException:
-        if not committed:
+        try:
             db.rollback()
-            try:
-                for old_key in removed:
-                    with suppress(FileExistsError):
-                        store.restore(old_key, BytesIO(backups[old_key]))
-            finally:
-                for new_key in saved:
-                    store.delete(new_key)
+        except Exception:
+            logger.warning("照片更正回滾未確認，保留新檔", exc_info=True)
+        else:
+            # COMMIT 回覆遺失不代表未提交；以新交易確認才准刪除。
+            cleanup_new_files(
+                db,
+                store,
+                saved,
+                commit_attempted=commit_attempted,
+                lock_rows=[(Evidence, photo_id)],
+            )
         raise
+    cleanup_unreferenced_files(
+        db, store, old_keys, lock_rows=[(Evidence, photo_id)]
+    )
+    return response

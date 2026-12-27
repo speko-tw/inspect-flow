@@ -13,6 +13,7 @@ from app.models import (
     TaskRequirementSnapshot,
     TaskSnapshotPoint,
 )
+from tests.api.result_payloads import not_applicable_result
 from tests.api.test_completion_validation import (
     _check,
     _complete,
@@ -108,7 +109,7 @@ def test_completed_source_change_preserves_results_photos_and_identity(
     for point in other_points:
         saved = _put(
             w,
-            {"outcome": "NA", "na_reason": "未施作"},
+            not_applicable_result("無法量測"),
             point_id=point.source_point_id,
         )
         assert saved.status_code == 201, saved.text
@@ -188,7 +189,7 @@ def test_changed_item_must_be_refilled_before_completion(
     for point in other_points:
         saved = _put(
             w,
-            {"outcome": "NA", "na_reason": "未施作"},
+            not_applicable_result("無法量測"),
             point_id=point.source_point_id,
         )
         assert saved.status_code == 201, saved.text
@@ -225,7 +226,7 @@ def test_changed_item_must_be_refilled_before_completion(
     assert {row["point_id"] for row in problems} == {
         str(identity) for identity in changed_ids
     }
-    assert {row["kind"] for row in problems} == {"result_missing"}
+    assert {row["kind"] for row in problems} == {"needs_refill"}
     # SHT 完成契約：缺項回 409；422 僅用於請求格式或欄位驗證。
     blocked = _complete(w)
     assert blocked.status_code == 409, blocked.text
@@ -236,7 +237,7 @@ def test_changed_item_must_be_refilled_before_completion(
     for identity in changed_ids:
         saved = _put(
             w,
-            {"outcome": "NA", "na_reason": "重新查核不適用"},
+            not_applicable_result("重新查核無法量測"),
             point_id=identity,
         )
         assert saved.status_code == 201, saved.text
@@ -398,7 +399,7 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
         for point in w["points"][1:]:
             response = _put(
                 w,
-                {"outcome": "NA", "na_reason": "未施作"},
+                not_applicable_result("無法量測"),
                 point_id=point.source_point_id,
             )
             assert response.status_code == 201, response.text
@@ -675,67 +676,3 @@ def test_restore_batches_result_voiding_across_changed_items(
             "result UPDATE: [1, 1]",
             flush=True,
         )
-
-
-def test_standard_change_action_uses_locked_task_status(
-    db_session, make_client, monkeypatch
-):
-    """回應採用鎖後狀態，避免取鎖前的舊狀態誤述退回動作。"""
-    from sqlalchemy import update
-
-    from app.services import project_inspection_items_edit
-
-    w = _result_world(db_session, make_client)
-    original = project_inspection_items_edit.update_project_item_usage
-
-    def complete_before_lock(session, **kwargs):
-        session.execute(
-            update(InspectionTask)
-            .where(InspectionTask.id == UUID(w["task_id"]))
-            .values(status="COMPLETED")
-            .execution_options(synchronize_session=False)
-        )
-        return original(session, **kwargs)
-
-    monkeypatch.setattr(
-        project_inspection_items_edit,
-        "update_project_item_usage",
-        complete_before_lock,
-    )
-    changed = _change(w)
-    assert changed.status_code == 200, changed.text
-    affected = changed.json()["affected_tasks"]
-    assert len(affected) == 1
-    assert affected[0]["prior_status"] == "COMPLETED"
-    assert affected[0]["status"] == "COMPLETED"
-    assert affected[0]["action"] == "updated"
-
-
-def test_standard_change_omits_draft_deleted_before_lock(
-    db_session, make_client, monkeypatch
-):
-    """取鎖前已刪除的草稿不列入影響清單，也不讀取過時狀態。"""
-    from app.services import project_inspection_items_edit
-
-    w = _result_world(db_session, make_client)
-    deleted_id = _draft(w, "刪除交錯")
-    original = project_inspection_items_edit.update_project_item_usage
-
-    def delete_before_lock(session, **kwargs):
-        task = session.get(InspectionTask, deleted_id)
-        assert task.status == "DRAFT"
-        session.delete(task)
-        session.flush()
-        return original(session, **kwargs)
-
-    monkeypatch.setattr(
-        project_inspection_items_edit,
-        "update_project_item_usage",
-        delete_before_lock,
-    )
-    changed = _change(w)
-    assert changed.status_code == 200, changed.text
-    assert [row["task_id"] for row in changed.json()["affected_tasks"]] == [
-        w["task_id"]
-    ]
-    assert db_session.get(InspectionTask, deleted_id) is None

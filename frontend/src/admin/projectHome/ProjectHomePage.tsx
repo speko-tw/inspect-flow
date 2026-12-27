@@ -78,7 +78,7 @@ const STEP_CONTENT: Record<
  */
 const STEP_PERMISSION: Partial<Record<WorkflowStepCode, string>> = {
   add_members: 'project_member.manage',
-  create_plan: 'inspection_plan.create',
+  create_plan: 'inspection_task.create',
   create_tasks: 'inspection_task.create',
   dispatch_draft_tasks: 'inspection_task.dispatch',
   create_report: 'report.generate',
@@ -191,7 +191,7 @@ export default function ProjectHomePage() {
     summary?.viewer_permission_codes.includes('inspection_task.dispatch') ??
     false
   const canViewPlanning =
-    summary?.viewer_permission_codes.includes('inspection_plan.read') ?? false
+    summary?.viewer_permission_codes.includes('inspection_task.read') ?? false
   const requiredCode = primary ? STEP_PERMISSION[primary] : undefined
   const canActOnPrimary =
     primary === 'add_inspection_items'

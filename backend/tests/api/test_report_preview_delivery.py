@@ -18,6 +18,7 @@ from tests.api.test_report_generation import _make_client
 from tests.api.test_report_issuance import _issue
 from tests.api.test_report_issuance import pending as pending
 from tests.db.conftest import create_root_user_with_company
+from tests.sheet_fixtures import make_sheet_task
 
 
 def test_existing_point_free_task_item_can_generate_a_report(
@@ -35,8 +36,18 @@ def test_existing_point_free_task_item_can_generate_a_report(
     )
     db_session.add(project_item)
     db_session.flush()
+    point_free_task = make_sheet_task(
+        project_id=world["project"].id,
+        name="DEMO 既有零項次單",
+        status="COMPLETED",
+        completed_at=world["task"].completed_at,
+        completed_by=user.id,
+        **audit,
+    )
+    db_session.add(point_free_task)
+    db_session.flush()
     task_item = TaskInspectionItem(
-        task_id=world["task"].id,
+        task_id=point_free_task.id,
         project_id=world["project"].id,
         project_inspection_item_id=project_item.id,
         item_status="COMPLETED",
@@ -64,7 +75,7 @@ def test_existing_point_free_task_item_can_generate_a_report(
     source = next(
         item
         for item in sources.json()["items"]
-        if item["id"] == str(task_item.id)
+        if item["id"] == str(point_free_task.id)
     )
     assert source["eligible"] is True
     assert source["points"] == []
@@ -140,7 +151,8 @@ def test_viewer_reads_current_only(pending, db_session, make_client):
     assert detail.json()["issued_at"]
     assert detail.json()["editable_fields"] == []
     revised = client.post(
-        base + ":revise", json={"revision_note": "DEMO 更正"}
+        base + ":revise",
+        json={"previous_sent": False, "revision_note": "DEMO 更正"},
     )
     next_base = listing + "/" + revised.json()["report_id"]
     # RPT-R24：新版草稿存在時，查閱人員的清單仍只含現行已核發版。
@@ -192,7 +204,12 @@ def test_issued_detail_does_not_read_current_sources(pending, monkeypatch):
 def test_paginated_list_keeps_current_with_draft_status(pending):
     _, _, client, base, _ = pending
     assert _issue(client, base).status_code == 200
-    assert client.post(base + ":revise", json={}).status_code == 201
+    assert (
+        client.post(
+            base + ":revise", json={"previous_sent": False}
+        ).status_code
+        == 201
+    )
     listing = client.get(base.rsplit("/", 1)[0], params={"limit": 1})
     row = listing.json()["items"][0]
     assert row["current_revision_label"] == "A"
@@ -231,7 +248,10 @@ def test_detail_working_state_follows_history_permission(
     """RPT-R24：草稿存在與否只給可讀歷史者，詳情與清單條件一致。"""
     world, admin, client, base, report_id = pending
     assert _issue(client, base).status_code == 200
-    revised = client.post(base + ":revise", json={"revision_note": "DEMO"})
+    revised = client.post(
+        base + ":revise",
+        json={"previous_sent": False, "revision_note": "DEMO"},
+    )
     assert revised.status_code == 201
     draft_id = revised.json()["report_id"]
     user = create_root_user_with_company(db_session, "WS" + role)

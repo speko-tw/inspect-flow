@@ -1679,3 +1679,154 @@ def test_restore_keeps_verified_result_when_phase_update_fails(
 
     assert _run(backup_dir, target, confirm=True)["status"] == "RECOVERED"
     assert not journal.exists()
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "mkdir",
+        "copy_db",
+        "copy_uploads",
+        "hash",
+        "verify",
+        "fsync",
+        "metadata",
+        "record",
+        "journal",
+    ],
+)
+def test_prejournal_failure_removes_only_owned_staging(
+    backup_dir, target, monkeypatch, fault
+):
+    """PDP-R25：建 journal 前任一步失敗，清掉本次 stage，原件不動。"""
+    database, uploads, prior = target
+    sentinel = database.parent / ".inspectflow-restore-stage-db-unrelated"
+    sentinel.mkdir()
+    (sentinel / "keep").write_bytes(b"unrelated")
+    original_mkdtemp = restore.tempfile.mkdtemp
+    original_copy = restore.shutil.copyfile
+    original_hash = restore.sha256_file
+    original_write = restore._write_json
+
+    def fail(*args, **kwargs):
+        raise OSError("injected prejournal failure")
+
+    def mkdir(*args, **kwargs):
+        if kwargs.get("prefix") == restore._STAGE_UPLOADS_PREFIX:
+            fail()
+        return original_mkdtemp(*args, **kwargs)
+
+    def copy(source, destination, *args, **kwargs):
+        if (
+            fault == "copy_db"
+            and restore._STAGE_DATABASE_PREFIX in str(destination)
+            or fault == "copy_uploads"
+            and restore._STAGE_UPLOADS_PREFIX in str(destination)
+        ):
+            Path(destination).write_bytes(b"partial")
+            fail()
+        return original_copy(source, destination, *args, **kwargs)
+
+    def digest(path):
+        if restore._STAGE_DATABASE_PREFIX in str(path):
+            fail()
+        return original_hash(path)
+
+    def write(path, value):
+        if (fault == "journal") == (path == _required_journal_path(database)):
+            fail()
+        original_write(path, value)
+
+    if fault == "mkdir":
+        monkeypatch.setattr(restore.tempfile, "mkdtemp", mkdir)
+    elif fault in {"copy_db", "copy_uploads"}:
+        monkeypatch.setattr(restore.shutil, "copyfile", copy)
+    elif fault == "hash":
+        monkeypatch.setattr(restore, "sha256_file", digest)
+    elif fault == "verify":
+        original_verify = restore._verify_report
+
+        def verify(db, up, manifest):
+            if restore._STAGE_DATABASE_PREFIX in str(db):
+                fail()
+            return original_verify(db, up, manifest)
+
+        monkeypatch.setattr(restore, "_verify_report", verify)
+    elif fault == "fsync":
+        monkeypatch.setattr(restore, "_fsync_tree", fail)
+    elif fault == "metadata":
+        monkeypatch.setattr(restore, "_prepare_runtime_metadata", fail)
+    else:
+        monkeypatch.setattr(restore, "_write_json", write)
+    with pytest.raises(OSError, match="injected prejournal"):
+        _run(backup_dir, target, confirm=True)
+    assert database.read_bytes() == prior
+    assert (uploads / "prior.bin").read_bytes() == b"old upload"
+    assert (sentinel / "keep").read_bytes() == b"unrelated"
+    assert set(database.parent.glob(".inspectflow-restore-stage-*")) == {
+        sentinel
+    }
+    assert not list(uploads.parent.glob(".inspectflow-restore-stage-*"))
+    assert not _required_journal_path(database).exists()
+    if fault == "journal":
+        records = list(
+            backup_dir.parent.glob(".inspectflow-restore-records/*.json")
+        )
+        assert len(records) == 1
+        assert json.loads(records[0].read_text())["status"] == "failed"
+
+
+def test_journal_write_ack_failure_preserves_stage_for_recovery(
+    backup_dir, target, monkeypatch
+):
+    """journal 已寫出才報錯時，保留復原所需的 stage，重試可安全回復。"""
+    database, uploads, prior = target
+    original = restore._write_json
+    journal_path = _required_journal_path(database)
+
+    def written_then_failed(path, value):
+        original(path, value)
+        if path == journal_path:
+            raise OSError("injected journal acknowledgement lost")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(restore, "_write_json", written_then_failed)
+        with pytest.raises(OSError, match="acknowledgement lost"):
+            _run(backup_dir, target, confirm=True)
+    assert journal_path.is_file()
+    journal = json.loads(journal_path.read_text())
+    record_path = Path(journal["record"])
+    assert json.loads(record_path.read_text())["status"] == "recovery_required"
+    for item in journal["items"]:
+        if item["stage"]:
+            assert Path(item["stage"]).exists()
+    assert database.read_bytes() == prior
+    assert (uploads / "prior.bin").read_bytes() == b"old upload"
+    assert _run(backup_dir, target, confirm=True)["status"] == "ROLLED_BACK"
+    assert database.read_bytes() == prior
+    assert not journal_path.exists()
+    assert not list(database.parent.glob(".inspectflow-restore-stage-*"))
+    assert not list(uploads.parent.glob(".inspectflow-restore-stage-*"))
+
+
+def test_failed_terminal_record_write_removes_stale_in_progress_record(
+    backup_dir, target, monkeypatch
+):
+    database, _, _ = target
+    journal_path = _required_journal_path(database)
+    original = restore._write_json
+
+    def fail_terminal_record(path: Path, value: dict) -> None:
+        if path == journal_path:
+            raise OSError("injected journal write failure")
+        if value.get("status") == "failed":
+            raise OSError("injected terminal record write failure")
+        original(path, value)
+
+    monkeypatch.setattr(restore, "_write_json", fail_terminal_record)
+    with pytest.raises(OSError, match="journal write failure"):
+        _run(backup_dir, target, confirm=True)
+    records = list(
+        backup_dir.parent.glob(".inspectflow-restore-records/*.json")
+    )
+    assert records == []

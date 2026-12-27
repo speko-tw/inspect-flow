@@ -10,6 +10,7 @@ import threading
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
@@ -538,6 +539,55 @@ def test_dpl_ac14_unchanged_photos_are_hard_linked_unless_full(
         one.stat().st_ino
     )
     assert _manifest(third)["uploads"]["files"][0]["linked"] is False
+
+
+def _vanish_after_previous_hash(monkeypatch, victim: Path) -> None:
+    """讓 ``victim`` 在增量備份讀完上一份的雜湊後消失（lstat 之後）。"""
+    original = backup.sha256_file
+
+    def hashed(path, check=None):
+        digest = original(path, check)
+        if path.parent.name == backup.BACKUP_UPLOADS and path.name == (
+            victim.name
+        ):
+            victim.unlink(missing_ok=True)
+        return digest
+
+    monkeypatch.setattr(backup, "sha256_file", hashed)
+
+
+def test_incremental_backup_skips_orphan_that_vanishes_mid_copy(
+    world: World, out: Path, clock: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """未被引用的新檔清理可能發生在 lstat 之後：記為略過，備份照常完成。"""
+    add_photo(world)
+    orphan = world.uploads / str(uuid4())
+    orphan.write_bytes(b"DEMO orphan")
+    assert _backup(out) == 0
+    _vanish_after_previous_hash(monkeypatch, orphan)
+    assert _backup(out) == 0
+    latest = out / _finished(out)[-1]
+    manifest = _manifest(latest)
+    assert manifest["verification"]["status"] == "ok"
+    assert not orphan.exists()
+    assert not (latest / "uploads" / orphan.name).exists()
+    assert {"name": orphan.name, "reason": "unstable"} in manifest["uploads"][
+        "skipped"
+    ]
+
+
+def test_incremental_backup_still_fails_when_referenced_file_is_missing(
+    world: World, out: Path, clock: None
+) -> None:
+    """被引用的檔案缺失仍要讓備份失敗；放寬的只有未引用檔。"""
+    photo = add_photo(world)
+    assert _backup(out) == 0
+    (world.uploads / str(photo.key)).unlink()
+    with pytest.raises(backup.BackupIncompleteError) as raised:
+        backup.run_backup(_options(world, out))
+    manifest = _manifest(raised.value.path)
+    assert manifest["verification"]["status"] == "fail"
+    assert manifest["consistency"]["referenced_files_missing"] == 1
 
 
 def test_dpl_ac14_refuses_unsafe_output_locations(

@@ -112,7 +112,9 @@ def test_builtin_admin_can_create_revision(pending, db_session, make_client):
     db_session.commit()
     builtin_client = _make_client(make_client, db_session, builtin)
     assert builtin.is_system and builtin.is_admin
-    response = builtin_client.post(base + ":revise", json={})
+    response = builtin_client.post(
+        base + ":revise", json={"previous_sent": False}
+    )
     assert response.status_code == 201, response.text
     next_base = base.rsplit("/", 1)[0] + "/" + response.json()["report_id"]
     assert builtin_client.post(next_base + ":generate").status_code == 200

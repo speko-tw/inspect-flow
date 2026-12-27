@@ -123,7 +123,11 @@ def _is_table_like_line(line: str, code: str) -> bool:
     API-AC10c：呼叫參數或集合尾逗號不構成錯誤碼對照；CSV 需有值。
     一般內文提及錯誤碼不屬於另行維護的查找表。
     """
-    if line.lstrip().startswith("|") and code in line:
+    # 先排除不含完整代碼的行；後續 regex 只匹配同一個字面值。
+    # 大倉庫逐行遍歷所有代碼時，避免反覆編譯必定不匹配的 pattern。
+    if code not in line:
+        return False
+    if line.lstrip().startswith("|"):
         return True
 
     pattern = (

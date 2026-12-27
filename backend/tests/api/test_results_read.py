@@ -56,10 +56,13 @@ def test_office_permission_safe_projection_and_snapshot_trace(
         "na_kind",
         "filled_by",
         "judged_by",
+        "filled_by_me",
         "measurements",
         "revision",
         "recorded_by",
         "updated_at",
+        "voided_at",
+        "void_reason",
     }
     assert answer["filled_by"]["name_zh"] == name
     assert answer["judged_by"]["name_zh"] == name

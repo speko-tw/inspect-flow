@@ -22,5 +22,6 @@
     "category_name": "機電",
     "system_name": "空調系統"
   },
-  "inspection_points": null
+  "inspection_points": null,
+  "content_version": "DEMO-content-version"
 }

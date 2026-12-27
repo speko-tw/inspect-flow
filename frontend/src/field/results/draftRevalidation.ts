@@ -21,6 +21,9 @@ export function draftFieldErrorResolved(
     return false
   }
   if (path === '/outcome') return Boolean(next.outcome)
+  if (path === '/na_kind') {
+    return next.outcome !== 'NA' || Boolean(next.naKind)
+  }
   if (path === '/severity') {
     return next.outcome !== 'FAIL' || Boolean(next.severity)
   }

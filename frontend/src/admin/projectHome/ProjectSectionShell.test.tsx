@@ -67,14 +67,14 @@ describe('project section navigation state', () => {
   it('marks the sheets tab current on the transitional planning page', () => {
     renderShell(
       '/projects/:projectId/sheets/planning',
-      ['inspection_plan.read'],
+      ['inspection_task.read'],
       'planning',
     )
 
     const nav = screen.getByRole('navigation', { name: '專案區段' })
     const tab = within(nav).getByRole('link', { name: '查驗單' })
     expect(tab).toHaveAttribute('aria-current', 'page')
-    expect(tab).toHaveAttribute('href', '/projects/project-1/sheets/planning')
+    expect(tab).toHaveAttribute('href', '/projects/project-1/sheets')
     // 手機也直接顯示頁籤，不再有抽屜按鈕。
     expect(screen.queryByRole('button', { name: /切換專案頁面/ })).toBeNull()
   })
@@ -96,7 +96,7 @@ describe('project section navigation state', () => {
   })
 
   it('shows the inspection items section to a read-only project member', () => {
-    renderShell('/projects/:projectId/checklists', ['inspection_plan.read'])
+    renderShell('/projects/:projectId/checklists', ['inspection_task.read'])
 
     expect(screen.getByRole('link', { name: '檢查表' })).toBeInTheDocument()
   })
@@ -104,7 +104,7 @@ describe('project section navigation state', () => {
   it('shows member section without manage permission and planning with read access', () => {
     renderShell('/projects/:projectId/sheets/planning', [
       'project_member.manage',
-      'inspection_plan.read',
+      'inspection_task.read',
     ])
 
     expect(screen.getByRole('link', { name: '成員' })).toBeInTheDocument()
@@ -214,20 +214,20 @@ it('R7：全部專案來源經換頁仍可返回原篩選', () => {
                 activeSection="home"
                 project={{ project_code: 'DEMO', name: 'DEMO' }}
                 projectId="project-1"
-                viewerPermissions={['inspection_plan.read']}
+                viewerPermissions={['project.read', 'inspection_task.read']}
               >
                 <p>概況內容</p>
               </ProjectSectionShell>
             }
           />
           <Route
-            path="/projects/:projectId/sheets/planning"
+            path="/projects/:projectId/sheets"
             element={
               <ProjectSectionShell
                 activeSection="planning"
                 project={{ project_code: 'DEMO', name: 'DEMO' }}
                 projectId="project-1"
-                viewerPermissions={['inspection_plan.read']}
+                viewerPermissions={['project.read', 'inspection_task.read']}
               >
                 <p>計畫內容</p>
               </ProjectSectionShell>

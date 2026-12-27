@@ -11,7 +11,10 @@ import app.services.reference_tracking  # noqa: F401
 from app.api.errors import register_error_handlers
 from app.api.no_store import NoStoreMiddleware
 from app.api.origin_checks import OriginChecksMiddleware
-from app.api.project_lifecycle import guard_project_write
+from app.api.project_lifecycle import (
+    guard_project_write,
+    guard_task_visibility,
+)
 from app.api.v1.account_mail import router as account_mail_router
 from app.api.v1.admin_dashboard import router as admin_dashboard_router
 from app.api.v1.audit_logs import router as audit_logs_router
@@ -27,11 +30,13 @@ from app.api.v1.evidence_follow_up import router as evidence_follow_up_router
 from app.api.v1.evidence_office import router as evidence_office_router
 from app.api.v1.evidence_read import router as evidence_read_router
 from app.api.v1.health import router as health_router
+from app.api.v1.inspection_batches import router as inspection_batches_router
 from app.api.v1.inspection_planning_common import (
     router as inspection_planning_router,
 )
 from app.api.v1.inspection_planning_open import router as sheets_open_router
 from app.api.v1.inspection_results import router as inspection_results_router
+from app.api.v1.inspection_sheets_open import router as sheets_extra_router
 from app.api.v1.invitations import router as invitations_router
 from app.api.v1.mail import router as mail_router
 from app.api.v1.mail_notifications import (
@@ -48,6 +53,8 @@ from app.api.v1.project_inspection_items import (
 )
 from app.api.v1.project_lifecycle import router as project_lifecycle_router
 from app.api.v1.projects import router as projects_router
+from app.api.v1.report_defaults import router as report_defaults_router
+from app.api.v1.report_events import router as report_events_router
 from app.api.v1.report_generation import router as report_generation_router
 from app.api.v1.report_issuance import router as report_issuance_router
 from app.api.v1.report_preview import router as report_preview_router
@@ -59,8 +66,10 @@ from app.api.v1.report_template_routes import (
     router as report_template_router,
 )
 from app.api.v1.result_corrections import router as result_corrections_router
+from app.api.v1.result_deficiencies import router as result_deficiencies_router
 from app.api.v1.result_deficiency_core import router as deficiencies_router
 from app.api.v1.setup import router as setup_router
+from app.api.v1.support_reports import router as support_reports_router
 from app.api.v1.template_library import (
     category_router,
     system_router,
@@ -91,6 +100,7 @@ from app.logging_config import configure_application_logging
 from app.mail.overdue_scheduler import OverdueDigestScheduler
 from app.mail.service import MailWorker
 from app.mail.settings import get_mail_settings
+from app.mail.support_settings import get_support_settings
 from app.services.permission_cutover_state import (
     warn_if_permission_cutover_pending,
 )
@@ -125,6 +135,7 @@ def create_app() -> FastAPI:
     validate_auth_settings()
     register_report_references()
     mail_settings = get_mail_settings()
+    get_support_settings()
 
     @asynccontextmanager
     async def _run_services(_app: FastAPI) -> AsyncIterator[None]:
@@ -173,6 +184,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_dashboard_router, prefix="/api/v1")
     app.include_router(audit_logs_router, prefix="/api/v1")
     app.include_router(mail_router, prefix="/api/v1")
+    app.include_router(support_reports_router, prefix="/api/v1")
     app.include_router(account_mail_router, prefix="/api/v1")
     app.include_router(invitations_router, prefix="/api/v1")
     app.include_router(mail_notification_admin_router, prefix="/api/v1")
@@ -198,6 +210,16 @@ def create_app() -> FastAPI:
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
     )
+    app.include_router(
+        report_events_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        report_defaults_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
     app.include_router(report_template_router, prefix="/api/v1")
     app.include_router(
         project_companies_router,
@@ -207,6 +229,16 @@ def create_app() -> FastAPI:
     app.include_router(project_company_roles_router, prefix="/api/v1")
     app.include_router(
         project_inspection_items_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        sheets_extra_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        inspection_batches_router,
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
     )
@@ -240,6 +272,11 @@ def create_app() -> FastAPI:
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
     )
+    app.include_router(
+        result_deficiencies_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
     app.include_router(report_preview_router, prefix="/api/v1")
     app.include_router(
         completion_validation_router,
@@ -256,7 +293,11 @@ def create_app() -> FastAPI:
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
     )
-    app.include_router(evidence_read_router, prefix="/api/v1")
+    app.include_router(
+        evidence_read_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_task_visibility, scope="function")],
+    )
     app.include_router(setup_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")
     app.include_router(admin_user_lifecycle_router, prefix="/api/v1")

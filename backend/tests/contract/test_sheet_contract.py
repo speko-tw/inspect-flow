@@ -27,6 +27,7 @@ from fastapi import FastAPI, Query
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, RootModel, ValidationError
 
+from app.api.errors import ErrorCode
 from app.schemas import inspection_sheet as sheets
 from app.schemas.inspection_sheet import (
     ENDPOINTS,
@@ -348,8 +349,14 @@ def generate() -> str:  # noqa: C901 - 單純的串接
     out.append("// ---- 有型別的 error.details（錯誤碼 → 模型）----\n")
     out.append("export const errorDetails: Record<string, string> = {\n")
     for model in ERROR_DETAILS:
-        key = f"{model.error_endpoint}|{model.error_code}"  # type: ignore[attr-defined]
-        out.append(_prop("  ", key, _quote(model.__name__)))
+        endpoints = getattr(
+            model,
+            "error_endpoints",
+            (model.error_endpoint,),  # type: ignore[attr-defined]
+        )
+        for endpoint_id in endpoints:
+            key = f"{endpoint_id}|{model.error_code}"  # type: ignore[attr-defined]
+            out.append(_prop("  ", key, _quote(model.__name__)))
     out.append("}\n")
     return "".join(out)
 
@@ -594,7 +601,11 @@ def test_registry_matches_the_spec_endpoint_table() -> None:
             assert endpoint.response is None, endpoint.id
         else:
             assert endpoint.response is not None, endpoint.id
-        if endpoint.method in {"GET", "DELETE"}:
+        if endpoint.id == "drafts.delete":
+            # 丟棄暫存也必須做 CAS，其餘 DELETE 仍維持無本文契約。
+            assert endpoint.request is sheets.DraftDelete
+            assert endpoint.conflict is sheets.DraftConflict
+        elif endpoint.method in {"GET", "DELETE"}:
             assert endpoint.request is None, endpoint.id
 
 
@@ -630,12 +641,23 @@ def _details_models() -> dict[str, type[BaseModel]]:
 
 
 def test_details_models_are_bound_to_one_endpoint_each() -> None:
-    """details 依「端點＋錯誤碼」綁定：端點存在，且碼不重複。"""
+    """details 以唯一錯誤碼綁定；端點可明列共用同一 shape。"""
     endpoint_ids = {endpoint.id for endpoint in ENDPOINTS}
     codes = [model.error_code for model in ERROR_DETAILS]  # type: ignore[attr-defined]
     assert len(set(codes)) == len(codes)
     for model in ERROR_DETAILS:
-        assert model.error_endpoint in endpoint_ids, model  # type: ignore[attr-defined]
+        endpoints = getattr(
+            model,
+            "error_endpoints",
+            (model.error_endpoint,),  # type: ignore[attr-defined]
+        )
+        assert set(endpoints) <= endpoint_ids, model
+    generated = generate()
+    assert (
+        "checklists.preview_change|project_inspection_item.changed"
+        in generated
+    )
+    assert "checklists.update|project_inspection_item.changed" in generated
     # 單張動作的 invalid_transition 沒有 details，只有批次派出有。
     bound = _details_models()["inspection_task.invalid_transition"]
     assert getattr(bound, "error_endpoint") == "sheets.dispatch_batch"  # noqa: B009
@@ -822,7 +844,9 @@ def test_spec_parsers_notice_a_table_that_lost_rows() -> None:
     no_state = re.sub(r"^\| 改善狀態 `state`.*$", "", text, flags=re.M)
     with pytest.raises(AssertionError):
         _parse_enums(no_state)
-    no_codes = text.replace("inspection_task.undo_blocked", "removed.code")
+    no_codes = text.replace(
+        ErrorCode.INSPECTION_TASK_UNDO_BLOCKED.value, "removed.code"
+    )
     with pytest.raises(AssertionError):
         _spec_error_codes(no_codes)
 
@@ -1113,3 +1137,16 @@ if __name__ == "__main__":
         print(f"wrote {GENERATED}")
     else:
         sys.stdout.write(generate())
+
+
+def test_draft_conflict_current_accepts_null_but_remains_required():
+    """草稿已消失的衝突必須明確帶 null，不能假裝仍有伺服器草稿。"""
+    payload = {
+        "error": {"code": "result_draft.version_conflict"},
+        "current": None,
+    }
+    assert sheets.DraftConflict.model_validate(payload).current is None
+    with pytest.raises(ValidationError, match="current"):
+        sheets.DraftConflict.model_validate({"error": payload["error"]})
+    with pytest.raises(ValidationError):
+        sheets.DraftConflict.model_validate({**payload, "current": {}})

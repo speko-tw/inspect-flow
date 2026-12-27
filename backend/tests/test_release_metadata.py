@@ -876,3 +876,12 @@ def test_m1_m2_row_changes_match_0_8_override_and_removed_tables() -> None:
     assert "SHT-R101" in changed["project_zones"]
     assert "SHT-R12" in changed["inspection_plans"]
     assert "RPT-R43" in changed["report_sequences"]
+
+
+def test_report_m3_declares_no_data_changes() -> None:
+    """M3 adds structure only; release metadata must see no row writes."""
+    module = load_script()
+    path = ROOT / (
+        "backend/alembic/versions/c1172a1b2c3d_add_report_m3_fields.py"
+    )
+    assert module.migration_row_changes(path, require_declaration=True) == []

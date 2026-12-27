@@ -1,7 +1,7 @@
 """FEV T5：真實 API 的修改、軟刪除、項目作廢及稽核交易。"""
 
 from copy import deepcopy
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
@@ -155,7 +155,8 @@ def test_layer_audit_history_and_repeat_office_application(read_world):
 
 def _source_points(w):
     response = w["admin"].get(
-        f"/api/v1/projects/{w['project'].id}/inspection-items"
+        f"/api/v1/projects/{w['project'].id}/inspection-items",
+        params={"include": "points"},
     )
     assert response.status_code == 200, response.text
     points = next(
@@ -399,8 +400,8 @@ def test_closed_project_checks_permission_before_lifecycle(read_world, state):
             .status_code
             == 200
         )
-    # 沒有專案讀取權者（非成員、無角色成員）由端點先判權限；
-    # 有讀取權的成員由共用守門先回狀態，兩者都不洩露他人資料。
+    # T7FIX／SHT-R56：有讀取權仍不代表可寫，缺寫入碼先回403；
+    # 非成員與無角色成員維持原回應，不以生命週期錯誤取代授權。
     for key in ("plain", "outsider"):
         for response in (
             w[key].delete(url),
@@ -409,8 +410,8 @@ def test_closed_project_checks_permission_before_lifecycle(read_world, state):
             assert response.status_code == 403, (key, response.text)
             assert response.json()["error"]["code"] == "permission.denied"
     response = w["field"].delete(url)
-    assert response.status_code == 409, response.text
-    assert response.json()["error"]["code"] == f"project.{state.lower()}"
+    assert response.status_code == 403, response.text
+    assert response.json()["error"]["code"] == "permission.denied"
 
 
 def test_partial_patch_targets_and_validation(read_world):
@@ -556,6 +557,82 @@ def test_audit_and_commit_failure_roll_back_metadata_events_and_files(
     for action in ("patch", "delete", "office", "change"):
         for fault in ("audit", "commit"):
             _assert_rollback(w, action, _state(w), fault=fault)
+
+
+def test_apply_then_patch_revives_voided_point_link(read_world):
+    """SHT-R48：套用後重選點位要復活原 link 並保留其資料列。"""
+    from app.models import EvidencePointLink
+    from tests.api.test_evidence_upload import _jpeg, _upload
+
+    w = read_world
+    points = _source_points(w)
+    extra = deepcopy(points[0])
+    extra.pop("id")
+    extra["sequence"] = 2
+    extra["title"] = "第二項次"
+    expanded = _change(
+        w,
+        inspection_points=points + [extra],
+        apply_to_open_sheets=True,
+    )
+    assert expanded.status_code == 200, expanded.text
+    points = _source_points(w)
+    uploaded = _upload(
+        w,
+        w["task"],
+        w["item_id"],
+        [point["id"] for point in points],
+        _jpeg(),
+        uuid4(),
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    photo = uploaded.json()
+    point_ids = [UUID(value) for value in photo["point_ids"]]
+    db = w["db"]
+    original = {
+        link.source_point_id: link.id
+        for link in db.scalars(
+            select(EvidencePointLink).where(
+                EvidencePointLink.evidence_id == UUID(photo["id"])
+            )
+        )
+    }
+
+    changed_points = deepcopy(points)
+    changed_points[0]["evidence_requirements"][0]["min_count"] = 2
+    applied = _change(
+        w,
+        inspection_points=changed_points,
+        apply_to_open_sheets=True,
+    )
+    assert applied.status_code == 200, applied.text
+    db.expire_all()
+    links = list(
+        db.scalars(
+            select(EvidencePointLink).where(
+                EvidencePointLink.evidence_id == UUID(photo["id"])
+            )
+        )
+    )
+    by_point = {link.source_point_id: link for link in links}
+    assert by_point[point_ids[0]].voided_at is not None
+    assert by_point[point_ids[1]].voided_at is None
+    assert db.get(Evidence, UUID(photo["id"])).voided_at is None
+
+    _, _, url = _paths(w, photo)
+    patched = w["field"].patch(url, json={"point_ids": photo["point_ids"]})
+    assert patched.status_code == 200, patched.text
+    assert set(patched.json()["point_ids"]) == set(photo["point_ids"])
+    db.expire_all()
+    links = list(
+        db.scalars(
+            select(EvidencePointLink).where(
+                EvidencePointLink.evidence_id == UUID(photo["id"])
+            )
+        )
+    )
+    assert {link.source_point_id: link.id for link in links} == original
+    assert all(link.voided_at is None for link in links)
 
 
 def test_stable_points_text_reorder_and_deleted_point_invalidation(read_world):

@@ -30,7 +30,7 @@ def test_recheck_revision_maps_results_and_requires_photo_reselection(
     env = {"world": world, "db": db_session, "user": user}
     _recheck_and_complete(env)
     db_session.commit()
-    revised = client.post(base + ":revise", json={})
+    revised = client.post(base + ":revise", json={"previous_sent": False})
     assert revised.status_code == 201, revised.text
     assert any(
         issue["blocking"] and "待重查" in issue["message"]
@@ -110,7 +110,7 @@ def test_completed_recheck_revision_remaps_before_generation(
     env = {"world": world, "db": db_session, "user": user}
     _recheck_and_complete(env)
     fresh = _complete_again(env)
-    revised = client.post(base + ":revise", json={})
+    revised = client.post(base + ":revise", json={"previous_sent": False})
     assert revised.status_code == 201, revised.text
     assert any(
         "照片" in issue["message"] and issue["blocking"]

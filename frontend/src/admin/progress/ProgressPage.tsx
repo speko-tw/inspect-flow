@@ -124,7 +124,7 @@ export default function ProgressPage({
         taskId={taskId}
         projectId={projectId}
         filter={filter}
-        canViewPlanning={viewerPermissions.includes('inspection_plan.read')}
+        canViewPlanning={viewerPermissions.includes('inspection_task.read')}
       />
     )
   }
@@ -133,7 +133,7 @@ export default function ProgressPage({
       projectId={projectId}
       filter={filter}
       canViewDrafts={canViewDrafts}
-      canViewPlanning={viewerPermissions.includes('inspection_plan.read')}
+      canViewPlanning={viewerPermissions.includes('inspection_task.read')}
     />
   )
 }

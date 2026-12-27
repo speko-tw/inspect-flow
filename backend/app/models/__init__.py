@@ -48,6 +48,7 @@ from app.models.project_zone import (
 from app.models.reports import (
     Report,
     ReportCompanyRoleMapping,
+    ReportEvent,
     ReportGenerationAttempt,
     ReportPhotoBlob,
     ReportPhotoReference,
@@ -65,6 +66,11 @@ from app.models.sheet_records import (
     IdempotencyRequest,
     ResultDeficiency,
     ResultDraft,
+)
+from app.models.support_report import (
+    SupportContent,
+    SupportGate,
+    SupportReceipt,
 )
 from app.models.task_corrections import TaskCorrection
 from app.models.task_requirement_snapshot import (
@@ -102,6 +108,9 @@ from app.models.user_invitation import UserInvitation
 from app.models.user_password import UserPassword
 
 __all__ = [
+    "SupportContent",
+    "SupportGate",
+    "SupportReceipt",
     "MailDelivery",
     "MailRateSlot",
     "MailToken",
@@ -109,6 +118,7 @@ __all__ = [
     "MailGenerationFence",
     "MailNotificationSettings",
     "Report",
+    "ReportEvent",
     "ReportCompanyRoleMapping",
     "ReportGenerationAttempt",
     "ReportPhotoReference",

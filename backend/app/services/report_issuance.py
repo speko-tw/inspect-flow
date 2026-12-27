@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from copy import deepcopy
-from datetime import timedelta
+from datetime import date, timedelta
 from io import BytesIO
 from uuid import UUID, uuid4
 
@@ -46,7 +46,6 @@ from app.services.report_generation_limits import (
 )
 from app.services.report_pdf import convert_docx_to_pdf
 from app.services.report_photo_assets import (
-    _key_is_referenced,
     schedule_unreferenced_storage_cleanup,
 )
 from app.services.report_renderer import ReportRendererError
@@ -66,7 +65,6 @@ from app.services.report_state import (
     _lock_series,
     create_revision,
     issue_verified_report,
-    lock_report_row,
     supersede_report,
 )
 from app.services.report_templates import (
@@ -74,6 +72,7 @@ from app.services.report_templates import (
     acquire_template_lease,
     release_template_lease,
 )
+from app.services.storage_cleanup import cleanup_new_files
 from app.services.storage_guard import storage_busy_error
 from app.storage import Storage
 from app.storage.lock import StorageLockTimeoutError, shared_deletion_lock
@@ -376,6 +375,14 @@ def _issue_in_slot(
         report.preview_stale = True
         db.commit()
         raise _outdated()
+    from app.services.report_events import _locked, check_snapshot_numbering
+
+    _locked(db, project_id, report_id)
+    try:
+        check_snapshot_numbering(db, report, snapshot)
+    except APIError:
+        db.commit()
+        raise
     if report.preview_stale:
         raise _conflict()
     view_model = deepcopy(snapshot.data_snapshot_json)
@@ -384,7 +391,6 @@ def _issue_in_slot(
     form_revision = report.form_revision
     number = report.document_number
     series_id = report.series_id
-    predecessor_id = report.supersedes_report_id
     source_hash = snapshot.source_revision_hash
     if (
         snapshot.form_revision != form_revision
@@ -410,8 +416,10 @@ def _issue_in_slot(
     # 取得純值後結束讀取交易，檔案階段不持寫鎖。
     db.commit()
     generated: list[UUID] = []
+    commit_attempted = False
     template_lease_id: UUID | None = None
     started_at = utc_now()
+    view_model["issued_at"] = started_at.isoformat()
     try:
         try:
             template_lease_id = acquire_template_lease(db, version.id)
@@ -454,11 +462,7 @@ def _issue_in_slot(
             require_report_write_project(db, project_id)
             # 新版核發也會更新前版；兩列都要先鎖，避免編修前版持報告列
             # 等專案、核發持專案等前版的反向鎖序。多列固定按 UUID 排序。
-            report_ids = [report_id]
-            if predecessor_id is not None:
-                report_ids.append(predecessor_id)
-            for target_id in sorted(report_ids, key=str):
-                lock_report_row(db, target_id)
+            _locked(db, project_id, report_id, lock_project=False)
             current = scoped_report(db, project_id, report_id)
             # RPT-R14：等待列鎖期間可能已核發，應先回終態錯誤，
             # 不再取得來源或專案鎖，也不把並行成功誤報為來源變更。
@@ -468,6 +472,8 @@ def _issue_in_slot(
                 raise APIError(ErrorCode.REPORT_INVALID_STATE, 409)
             if current.snapshot_id != snapshot_id:
                 raise APIError(ErrorCode.REPORT_PREVIEW_CHANGED, 409)
+            assert snapshot is not None
+            check_snapshot_numbering(db, current, snapshot)
             _lock_source_for_completion(db, project_id)
             _lock_project(db, project_id)
             _lock_series(db, series_id)
@@ -522,7 +528,7 @@ def _issue_in_slot(
                 files,
                 source_revision_hash=source_hash,
                 actor_id=actor_id,
-                now=utc_now(),
+                now=started_at,
             )
             report.issued_by_name = actor_name
             report.updated_by = actor_id
@@ -561,11 +567,25 @@ def _issue_in_slot(
                 after={"status": "ISSUED"},
                 project_id=project_id,
             )
+            from app.services.report_events import append_event, file_names
+
+            append_event(
+                db,
+                report,
+                actor,
+                "ISSUED",
+                payload={"snapshot_id": str(snapshot_id)},
+            )
             for key in old_keys:
                 if key:
                     schedule_unreferenced_storage_cleanup(db, storage, key)
+            commit_attempted = True
             db.commit()
-            return {"report_id": report_id, "status": "ISSUED"}
+            return {
+                "report_id": report_id,
+                "status": "ISSUED",
+                "file_names": file_names(report),
+            }
     except StorageLockTimeoutError:
         db.rollback()
         raise storage_busy_error() from None
@@ -578,6 +598,14 @@ def _issue_in_slot(
             # 封存後不得再補寫失敗 metadata；新檔由 finally 查引用後清理。
             raise
         code = exc.code if isinstance(exc, APIError) else None
+        if code == ErrorCode.REPORT_NUMBERING_CHANGED:
+            from app.services.report_events import refresh_working
+
+            _current, rows, events = _locked(db, project_id, report_id)
+            refresh_working(db, rows, events)
+            _current.preview_stale = True
+            db.commit()
+            raise
         _record_failed_issuance(
             db,
             project_id=project_id,
@@ -632,8 +660,9 @@ def _issue_in_slot(
             details=failure.details,
         ) from exc
     finally:
-        # commit 可能已生效卻因回覆中斷丟出例外；甚至回滾也無法撤銷。
-        # 一律重新確認 DB 引用，查詢失敗則保留交給維運盤點，不能猜測刪除。
+        # 還沒呼叫 commit 就失敗：新檔不可能被引用，直接刪除。
+        # 已呼叫 commit：結果可能已生效卻因回覆中斷丟出例外，重新確認
+        # DB 引用，查詢失敗則保留交給維運盤點，不能猜測刪除。
         db.rollback()
         if template_lease_id is not None:
             try:
@@ -642,14 +671,13 @@ def _issue_in_slot(
                 db.rollback()
                 logger.error("樣板讀取租約清理未完成")
         for key in generated:
-            try:
-                referenced = _key_is_referenced(db, key)
-                db.rollback()
-                if not referenced:
-                    storage.delete(key)
-            except Exception:
-                db.rollback()
-                logger.error("核發殘檔清理未完成 key=%s", key)
+            cleanup_new_files(
+                db,
+                storage,
+                [key],
+                commit_attempted=commit_attempted,
+                lock_rows=[(Report, report_id)],
+            )
 
 
 def revise_report(
@@ -659,11 +687,76 @@ def revise_report(
     report_id: UUID,
     actor_id: UUID,
     revision_note: str | None,
+    previous_sent: bool | None = None,
+    previous_sent_provided: bool = False,
+    previous_sent_on: date | None = None,
 ) -> dict:
     """從現行核發版複製勾選；直到新版核發前不動舊版。"""
     require_report_write_project(db, project_id)
-    current = scoped_report(db, project_id, report_id)
+    from app.api.errors import FieldErrorCode
+    from app.services.report_events import (
+        _locked,
+        append_event,
+        register_event,
+    )
+
+    current, _rows, _events = _locked(db, project_id, report_id)
+    actor = db.get(User, actor_id)
+    assert actor is not None
+    if current.status != "ISSUED":
+        db.rollback()
+        raise APIError(ErrorCode.REPORT_INVALID_STATE, 409)
+    if any(
+        row.status in {"DRAFT", "GENERATING", "PENDING_ISSUE"} for row in _rows
+    ):
+        db.rollback()
+        raise APIError(ErrorCode.REPORT_REVISION_EXISTS, 409)
+    if current.sent_on is None and (
+        not previous_sent_provided or previous_sent is None
+    ):
+        db.rollback()
+        raise APIError(
+            ErrorCode.REPORT_PREVIOUS_SENT_REQUIRED,
+            422,
+            fields=[
+                {
+                    "path": "/previous_sent",
+                    "code": FieldErrorCode.REQUIRED.value,
+                }
+            ],
+        )
+    if current.sent_on is not None and previous_sent_provided:
+        db.rollback()
+        raise APIError(
+            ErrorCode.REPORT_PREVIOUS_SENT_NOT_APPLICABLE,
+            422,
+            fields=[
+                {
+                    "path": "/previous_sent",
+                    "code": FieldErrorCode.INVALID.value,
+                }
+            ],
+        )
     try:
+        if previous_sent:
+            try:
+                register_event(
+                    db,
+                    project_id,
+                    report_id,
+                    actor,
+                    "SENT",
+                    occurred_on=previous_sent_on,
+                )
+            except APIError as exc:
+                if exc.code == ErrorCode.REPORT_EVENT_DATE_INVALID:
+                    exc.fields = [
+                        {
+                            "path": "/previous_sent_on",
+                            "code": FieldErrorCode.INVALID.value,
+                        }
+                    ]
+                raise
         result = create_revision(db, current, actor_id=actor_id)
     except ReportStateError as exc:
         db.rollback()
@@ -673,16 +766,27 @@ def revise_report(
             else ErrorCode.REPORT_INVALID_STATE
         )
         raise APIError(code, 409) from exc
+    except APIError:
+        db.rollback()
+        raise
     # 先由同一 resolver 對回自然鍵；無法對回的舊勾選保留給產製守門。
     state = resolve_report_selection(db, result)
     persist_remap(db, state.resolution)
     result.revision_note = (revision_note or "").strip() or None
+    append_event(
+        db, result, actor, "REVISION_STARTED", note=result.revision_note
+    )
     record_audit_event(
         db,
         "report.revision_created",
         entity_id=result.id,
         before=None,
-        after={"predecessor_id": str(report_id), "revision": result.revision},
+        after={
+            "predecessor_id": str(report_id),
+            "revision": result.revision,
+            "letter": result.revision_label,
+            "send_no": result.send_no,
+        },
         project_id=project_id,
     )
     response = {
@@ -690,6 +794,8 @@ def revise_report(
         "status": result.status,
         "revision": result.revision,
         "revision_note": result.revision_note,
+        "letter": result.revision_label,
+        "send_no": result.send_no,
         "selection_issues": [issue.as_dict() for issue in state.issues],
     }
     db.commit()

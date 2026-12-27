@@ -6,17 +6,27 @@
 一律 403。
 """
 
+from typing import cast
 from uuid import uuid4
 
 import pytest
+from fastapi import Depends, FastAPI
 from sqlalchemy import select
+from starlette.responses import Response
 
+from app.auth.access import require_project_permission
+from app.db.clock import utc_now
 from app.models import (
     AuditLog,
+    InspectionTask,
     ProjectZone,
 )
 from tests.api.permission_world import PermissionWorld
 from tests.fixed_roles import create_project
+from tests.permission_conversion_fixtures import (
+    RETIRED_SHEET_PERMISSION_CODES,
+    SHEET_ACTION_MINIMUM_ROLES,
+)
 from tests.sheet_fixtures import make_sheet_task
 
 EVERYONE = (
@@ -194,10 +204,7 @@ def test_planning_writes_need_engineer_or_above(perm_world):
 
 
 def test_planning_and_task_writes_are_denied_below_engineer(perm_world):
-    """規劃與任務寫入（建立、派出、指派、取消、恢復、刪除草稿、計畫修改／
-    封存／取消封存、分區修改／刪除）對查閱與查核人員、非成員與只有管理權
-    的人一律 403（AUT-R19、DOM-R19）。
-    """
+    """SHT-R44：用可見待填單隔離寫入權限，草稿404另由逐端點測試承接。"""
     db = perm_world.db
     admin_id = perm_world.user("admin").id
     zone = ProjectZone(
@@ -211,7 +218,10 @@ def test_planning_and_task_writes_are_denied_below_engineer(perm_world):
     task = make_sheet_task(
         project_id=perm_world.project.id,
         name="矩陣測試任務",
-        status="DRAFT",
+        status="PENDING",
+        assignee_id=perm_world.user("inspector").id,
+        dispatched_at=utc_now(),
+        dispatched_by=admin_id,
         created_by=admin_id,
         updated_by=admin_id,
     )
@@ -248,7 +258,7 @@ def test_planning_and_task_writes_are_denied_below_engineer(perm_world):
         for name in below_engineer:
             kwargs = {} if body is None else {"json": body}
             response = getattr(perm_world.client(name), method)(path, **kwargs)
-            # 成員被拒是 403；非成員看不到資源，計畫與任務層級回 404。
+            # 成員被拒是 403；非成員看不到資源，任務層級回 404。
             denied = (403, 404) if name in non_members else (403,)
             assert response.status_code in denied, (name, method, path)
     # 工程師以上才不是 403（驗證測試資料真的指向該專案，不是靠 404 蒙混）。
@@ -256,15 +266,6 @@ def test_planning_and_task_writes_are_denied_below_engineer(perm_world):
         f"{project}/zones/{zone.id}", json={"name": "工程師改名"}
     )
     assert probe.status_code == 200, probe.text
-
-    # T6 撤回計畫入口；既有角色矩陣不再替已移除資源定義授權。
-    withdrawn = f"/api/v1/inspection-plans/{uuid4()}"
-    for name in EVERYONE:
-        client = perm_world.client(name)
-        assert client.patch(withdrawn, json={"name": "改"}).status_code == 404
-        assert client.post(f"{withdrawn}:archive").status_code == 404
-        assert client.post(f"{withdrawn}:unarchive").status_code == 404
-        assert client.post(f"{withdrawn}/tasks", json={}).status_code == 404
 
 
 def test_template_apply_and_suggestions_need_engineer_or_above(perm_world):
@@ -839,6 +840,150 @@ def test_removing_the_role_keeps_the_management_right_and_vice_versa(
     db.commit()
     assert client.get(f"/api/v1/projects/{project_id}").status_code == 200
     assert client.get("/api/v1/projects").status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("code", "minimum"), sorted(SHEET_ACTION_MINIMUM_ROLES.items())
+)
+def test_sht_ac44_sheet_codes_use_existing_project_guard(
+    perm_world, code, minimum
+):
+    """SHT-AC44：真實登入與既有守衛驗證新碼，不預先實作 T9 動作 API。"""
+    passing = ENGINEER_UP if minimum == "engineer" else MANAGER_UP
+    path = "/api/v1/projects/{project_id}/sht-permission-probe"
+
+    def allowed() -> Response:
+        """回 204 證明通過守衛後確實到達測試端點。"""
+        return Response(status_code=204)
+
+    for name in EVERYONE:
+        client = perm_world.client(name)
+        app = cast(FastAPI, client.app)
+        app.add_api_route(
+            path,
+            allowed,
+            methods=["POST"],
+            dependencies=[
+                Depends(require_project_permission(code), scope="function")
+            ],
+        )
+        response = client.post(
+            path.replace("{project_id}", str(perm_world.project.id))
+        )
+        assert response.status_code == (204 if name in passing else 403), (
+            name,
+            code,
+            response.text,
+        )
+
+
+def test_sht_ac44_project_summary_exposes_current_codes_only(perm_world):
+    """SHT-R44：下游頁面取得的有效權限不再含撤回碼，查閱能力不縮減。"""
+    for name in EVERYONE:
+        if name not in VIEWER_UP:
+            continue
+        response = perm_world.client(name).get(
+            f"/api/v1/projects/{perm_world.project.id}/workflow-summary"
+        )
+        assert response.status_code == 200, (name, response.text)
+        codes = set(response.json()["viewer_permission_codes"])
+        assert not codes & RETIRED_SHEET_PERMISSION_CODES
+        assert {
+            "inspection_task.read",
+            "inspection_result.read",
+            "project_zone.read",
+            "project_inspection_item.read",
+            "report.read",
+        } <= codes
+        for code, minimum in SHEET_ACTION_MINIMUM_ROLES.items():
+            passing = ENGINEER_UP if minimum == "engineer" else MANAGER_UP
+            assert (code in codes) == (name in passing), (name, code)
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix"),
+    [
+        ("get", "/projects/{project_id}/inspection-plans"),
+        ("post", "/projects/{project_id}/inspection-plans"),
+        ("get", "/inspection-plans/{plan_id}"),
+        ("patch", "/inspection-plans/{plan_id}"),
+        ("post", "/inspection-plans/{plan_id}/tasks"),
+        ("post", "/inspection-plans/{plan_id}:archive"),
+        ("post", "/inspection-plans/{plan_id}:unarchive"),
+    ],
+)
+def test_sht_r01_retired_plan_routes_are_unavailable(
+    perm_world, method, suffix
+):
+    """SHT-AC01：舊計畫授權案例由撤回端點契約承接，不保留相容 API。"""
+    client = perm_world.client("admin")
+    project = f"/api/v1/projects/{perm_world.project.id}"
+    assert client.get(project).status_code == 200
+    path = "/api/v1" + suffix.format(
+        project_id=perm_world.project.id, plan_id=uuid4()
+    )
+    assert getattr(client, method)(path).status_code == 404
+
+
+@pytest.mark.parametrize("name", EVERYONE)
+def test_sht_ac44_delete_draft_uses_renamed_permission(perm_world, name):
+    """SHT-AC44：真實刪除端點與服務都須採新碼，工程師以上可刪草稿。"""
+    db = perm_world.db
+    actor_id = perm_world.user("admin").id
+    task = InspectionTask(
+        project_id=perm_world.project.id,
+        name="DEMO delete permission",
+        inspection_type="TEST",
+        system_name="DEMO",
+        creation_group_id=uuid4(),
+        status="DRAFT",
+        created_by=actor_id,
+        updated_by=actor_id,
+    )
+    db.add(task)
+    db.commit()
+    task_id = task.id
+    response = perm_world.client(name).delete(
+        f"/api/v1/inspection-tasks/{task_id}"
+    )
+    if name in ENGINEER_UP:
+        assert response.status_code == 204, response.text
+        db.expire_all()
+        assert db.get(InspectionTask, task_id) is None
+    else:
+        # SHT-R58／T7FIX：低角色握有UUID也不能分辨草稿與不存在。
+        assert response.status_code == 404
+        db.expire_all()
+        assert db.get(InspectionTask, task_id) is not None
+
+
+def test_open_sheet_cannot_set_completed_status(db_session, make_client):
+    """CMV-AC25：新開單 API 承接撤回建立模型的狀態防偽契約。"""
+    from tests.api.test_inspection_planning_api import _planning_world
+    from tests.api.test_sheets_open_core import _request
+
+    world = _planning_world(db_session, make_client)
+    path = (
+        f"/api/v1/projects/{world['project'].id}/inspection-tasks:create-batch"
+    )
+    request = _request(world)
+    opened = world["admin"].post(
+        path, json=request, headers={"Idempotency-Key": str(uuid4())}
+    )
+    assert opened.status_code == 201, opened.text
+    assert opened.json()["items"][0]["sheet"]["status"] == "DRAFT"
+    before = set(db_session.scalars(select(InspectionTask.id)))
+    rejected = world["admin"].post(
+        path,
+        json={**request, "status": "COMPLETED"},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert rejected.status_code == 422, rejected.text
+    db_session.expire_all()
+    assert set(db_session.scalars(select(InspectionTask.id))) == before
+    assert not db_session.scalar(
+        select(InspectionTask.id).where(InspectionTask.status == "COMPLETED")
+    )
 
 
 def test_retired_plan_collection_is_missing_for_every_role(perm_world):

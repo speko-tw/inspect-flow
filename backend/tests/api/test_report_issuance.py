@@ -86,7 +86,10 @@ def test_issue_revision_history_and_immutable_files(pending, db_session):
     assert issued.status_code == 200, issued.text
     docx = client.get(base + "/issued.docx")
     assert docx.status_code == 200
-    assert "_A.docx" in docx.headers["content-disposition"]
+    assert (
+        "_A_%E7%AC%AC1%E6%AC%A1%E9%80%81%E5%87%BA.docx"
+        in docx.headers["content-disposition"]
+    )
     report = db_session.get(Report, report_id)
     db_session.refresh(report)
     assert sha256(docx.content).hexdigest() == report.issued_docx_sha256
@@ -95,7 +98,8 @@ def test_issue_revision_history_and_immutable_files(pending, db_session):
     assert repeated.status_code == 409
     assert repeated.json()["error"]["code"] == "report.already_issued"
     revision = client.post(
-        base + ":revise", json={"revision_note": "DEMO 更正說明"}
+        base + ":revise",
+        json={"previous_sent": False, "revision_note": "DEMO 更正說明"},
     )
     assert revision.status_code == 201, revision.text
     next_id = UUID(revision.json()["report_id"])
@@ -109,7 +113,7 @@ def test_issue_revision_history_and_immutable_files(pending, db_session):
         )
     )
     assert selections
-    repeated = client.post(base + ":revise", json={})
+    repeated = client.post(base + ":revise", json={"previous_sent": False})
     assert repeated.status_code == 409
     assert repeated.json()["error"]["code"] == "report.revision_exists"
     next_base = base.rsplit("/", 1)[0] + f"/{next_id}"
@@ -238,10 +242,12 @@ def test_issuance_role_matrix(
     assert member_client.get(base + "/history").status_code == (
         200 if can_history else 403
     )
-    revised = member_client.post(base + ":revise", json={})
+    revised = member_client.post(
+        base + ":revise", json={"previous_sent": False}
+    )
     assert revised.status_code == (201 if can_issue else 403)
     if not can_issue:
-        revised = client.post(base + ":revise", json={})
+        revised = client.post(base + ":revise", json={"previous_sent": False})
     assert revised.status_code == 201
     next_base = base.rsplit("/", 1)[0] + "/" + revised.json()["report_id"]
     if not can_history:
@@ -276,7 +282,12 @@ def test_pure_management_and_cross_project_denied(
     db_session.commit()
     outsider = _make_client(make_client, db_session, user)
     assert _issue(outsider, base).status_code == 403
-    assert outsider.post(base + ":revise", json={}).status_code == 403
+    assert (
+        outsider.post(
+            base + ":revise", json={"previous_sent": False}
+        ).status_code
+        == 403
+    )
     assert outsider.get(base + "/history").status_code == 403
     assert _issue(client, base).status_code == 200
     assert outsider.get(base + "/issued.pdf").status_code == 403
@@ -608,7 +619,10 @@ def test_missing_shared_photo_copy_is_repaired_for_new_revision(
     blob = db_session.scalar(select(ReportPhotoBlob))
     missing = blob.storage_key
     LocalStorage(get_storage_settings().root).delete(missing)
-    revised = client.post(base + ":revise", json={"revision_note": " \t\n "})
+    revised = client.post(
+        base + ":revise",
+        json={"previous_sent": False, "revision_note": " \t\n "},
+    )
     assert revised.status_code == 201, revised.text
     assert revised.json()["revision_note"] is None
     assert revised.json()["selection_issues"] == []
@@ -750,7 +764,7 @@ def test_closed_project_allows_issuance_and_revision(pending):
     world, admin, client, base, report_id = pending
     _lifecycle(client, base, "CLOSED", 0)
     assert _issue(client, base).status_code == 200
-    revised = client.post(base + ":revise", json={})
+    revised = client.post(base + ":revise", json={"previous_sent": False})
     assert revised.status_code == 201, revised.text
     new_base = base.rsplit("/", 1)[0] + "/" + revised.json()["report_id"]
     assert client.post(new_base + ":generate").status_code == 200
@@ -774,7 +788,7 @@ def test_archived_project_blocks_issuance_and_revision(
     response = client.post(base + ":issue", json=reviewed)
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "project.archived"
-    response = client.post(base + ":revise", json={})
+    response = client.post(base + ":revise", json={"previous_sent": False})
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "project.archived"
     db_session.expire_all()
@@ -818,31 +832,36 @@ def test_revision_locks_both_reports_before_source_locks(pending, monkeypatch):
     """R3／R4 共用鎖序：取代前版前，舊新版報告列都必須先於來源上鎖。"""
     world, admin, client, base, report_id = pending
     assert _issue(client, base).status_code == 200
-    revised = client.post(base + ":revise", json={})
+    revised = client.post(base + ":revise", json={"previous_sent": False})
     assert revised.status_code == 201
     next_id = UUID(revised.json()["report_id"])
     new_base = base.rsplit("/", 1)[0] + f"/{next_id}"
     assert client.post(new_base + ":generate").status_code == 200
     locks = []
-    lock_report = issuance.lock_report_row
+    from app.services import report_events
+
+    lock_report = report_events.lock_rows
     lock_source = issuance._lock_source_for_completion
 
-    def report_locked(db, identifier):
-        locks.append(("report", identifier))
-        return lock_report(db, identifier)
+    def report_locked(db, model, identifiers, **kwargs):
+        identifiers = list(identifiers)
+        if model is Report:
+            locks.extend(("report", identifier) for identifier in identifiers)
+        return lock_report(db, model, identifiers, **kwargs)
 
     def source_locked(db, identifier):
         locks.append(("source", identifier))
         return lock_source(db, identifier)
 
-    monkeypatch.setattr(issuance, "lock_report_row", report_locked)
+    monkeypatch.setattr(report_events, "lock_rows", report_locked)
     monkeypatch.setattr(issuance, "_lock_source_for_completion", source_locked)
     response = _issue(client, new_base)
     assert response.status_code == 200, response.text
-    assert locks == [
-        *[("report", key) for key in sorted((report_id, next_id), key=str)],
-        ("source", world["project"].id),
+    ordered = [
+        ("report", key) for key in sorted((report_id, next_id), key=str)
     ]
+    # 轉檔前及提交短交易各鎖完整系列，最後才取來源鎖。
+    assert locks == [*ordered, *ordered, ("source", world["project"].id)]
 
 
 def test_regeneration_during_issuance_keeps_new_preview(
@@ -918,3 +937,65 @@ def test_project_company_audit_preserves_reviewed_preview(pending, db_session):
     assert event.after["company_revision"] == 1
     issued = client.post(base + ":issue", json=reviewed)
     assert issued.status_code == 200, issued.text
+
+
+@pytest.mark.parametrize(
+    "registration_phase", ["before_request", "during_render"]
+)
+def test_numbering_cas_uses_frozen_preview_and_keeps_correction(
+    pending, db_session, make_client, monkeypatch, registration_phase
+):
+    """預覽後補登前版送出，工作版值已更新仍須對快照回409正確值。"""
+    world, user, client, base, report_id = pending
+    assert client.get(base).json()["preview_no"] == 1
+    assert _issue(client, base).status_code == 200
+    revised = client.post(base + ":revise", json={"previous_sent": False})
+    assert revised.status_code == 201, revised.text
+    next_base = base.rsplit("/", 1)[0] + "/" + revised.json()["report_id"]
+    assert client.post(next_base + ":generate").status_code == 200
+    assert client.get(next_base).json()["preview_no"] == 2
+    preview = client.get(next_base + "/preview.pdf")
+    assert preview.status_code == 200, preview.text
+    assert "%E9%A0%90%E8%A6%BD.pdf" in preview.headers["content-disposition"]
+    reviewed = _reviewed(client, next_base)
+    if registration_phase == "before_request":
+        sent = client.post(base + "/events", json={"kind": "SENT"})
+        assert sent.status_code == 201, sent.text
+    else:
+        other = _make_client(make_client, db_session, user)
+        convert = issuance.convert_docx_to_pdf
+        registered = []
+
+        def register_during_render(docx, **kwargs):
+            if not registered:
+                sent = other.post(base + "/events", json={"kind": "SENT"})
+                assert sent.status_code == 201, sent.text
+                registered.append(sent.json())
+            return convert(docx, **kwargs)
+
+        monkeypatch.setattr(
+            issuance, "convert_docx_to_pdf", register_during_render
+        )
+    changed = client.post(next_base + ":issue", json=reviewed)
+    assert changed.status_code == 409, changed.text
+    assert changed.json()["error"]["code"] == "report.numbering_changed"
+    assert changed.json()["error"]["details"] == {"letter": "A", "send_no": 2}
+    db_session.expire_all()
+    working = db_session.get(Report, UUID(revised.json()["report_id"]))
+    assert working.status == "PENDING_ISSUE"
+    assert (working.letter_index, working.send_no, working.preview_stale) == (
+        1,
+        2,
+        True,
+    )
+    assert db_session.get(Report, report_id).status == "ISSUED"
+    assert client.post(next_base + ":generate").status_code == 200
+    issued = _issue(client, next_base)
+    assert issued.status_code == 200, issued.text
+    assert issued.json()["file_names"]["pdf"].endswith("_A_第2次送出.pdf")
+    events = client.get(next_base + "/events", params={"audience": "INTERNAL"})
+    assert events.status_code == 200, events.text
+    issued_events = [
+        event for event in events.json()["items"] if event["kind"] == "ISSUED"
+    ]
+    assert sorted(event["preview_no"] for event in issued_events) == [1, 3]

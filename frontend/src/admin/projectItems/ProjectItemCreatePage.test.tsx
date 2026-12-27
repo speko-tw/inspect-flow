@@ -233,7 +233,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
   })
 
   it('沒有專案編輯權限時不顯示建立表單', () => {
-    renderPage(apiWith(), ['inspection_plan.read'])
+    renderPage(apiWith(), ['inspection_task.read'])
     expect(screen.getByRole('heading', { name: '無權限' })).toBeVisible()
     expect(screen.queryByLabelText('查核項目名稱')).not.toBeInTheDocument()
   })

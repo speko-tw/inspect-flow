@@ -169,9 +169,12 @@ def changed_tables(before: dict, after: dict) -> set[str]:
     return {name for name in before if before[name] != after[name]}
 
 
-def exercise_apply(engine: Engine, capsys, tmp_path: Path) -> None:
+def exercise_apply(
+    engine: Engine, capsys, tmp_path: Path, *, seed: bool = True
+) -> None:
     """完整流程；任何一步的資料庫變動都必須剛好等於預期。"""
-    seed_world(engine)
+    if seed:
+        seed_world(engine)
     decisions = tmp_path / "decisions.json"
     raw = template(capsys)
     # 範本只列待決項目；一般人全是 null，已刪除帳號預填不授予。

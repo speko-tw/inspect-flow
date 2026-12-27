@@ -23,6 +23,7 @@ class CompleteBody(BaseModel):
     """CMV-R22：只收代登欄位與身分鍵；業務長度與空白由 service 驗證。"""
 
     model_config = ConfigDict(extra="forbid")
+    inspection_date: StrictStr | None = None
     proxy_entry: StrictBool = False
     actual_inspector: StrictStr | None = Field(
         default=None, max_length=ACTUAL_INSPECTOR_MAX * 4
