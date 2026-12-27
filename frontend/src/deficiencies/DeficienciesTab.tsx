@@ -7,6 +7,8 @@ import {
 import { Button, EmptyState } from '../components'
 import { deficienciesApi, type DeficiencyOut } from '../sheets'
 import { Notice } from '../ui/Notice'
+import { revealElement } from '../ui/reveal'
+import { AddPlaceDialog } from './AddPlaceDialog'
 import { DeficiencyCard } from './DeficiencyCard'
 import { FollowUpDialog } from './FollowUpDialog'
 import { STATE_LABELS, sortDeficiencies } from './copy'
@@ -28,9 +30,13 @@ export interface DeficienciesTabProps {
   photoQueue?: DeficiencyPhotoQueue
   /** 登記成功後通知單頁更新缺失統計。 */
   onChanged?: () => void
-  /** 新增另一處畫面可依 R74 後續補，由單頁提供入口。 */
+  /** 單頁想自己處理「新增另一處缺失」時才傳；沒傳就用共用的對話框（SHT-R74）。 */
   onAddPlace?: () => void
+  /** 從頁首「處理缺失」進來：載入後捲到第一筆還沒改善的缺失。 */
+  revealFirstOpen?: boolean
 }
+
+const FIRST_OPEN_ID = 'first-open-deficiency'
 
 const NO_PHOTOS: readonly DeficiencyPhoto[] = []
 const emptySnapshot = () => NO_PHOTOS
@@ -55,6 +61,7 @@ function TabContent({
   photoQueue,
   onChanged,
   onAddPlace,
+  revealFirstOpen,
 }: DeficienciesTabProps) {
   const [items, setItems] = useState<DeficiencyOut[]>([])
   const [loading, setLoading] = useState(true)
@@ -62,6 +69,7 @@ function TabContent({
   const [retry, setRetry] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
+  const [adding, setAdding] = useState(false)
   const photos = useSyncExternalStore(
     photoQueue?.subscribe ?? noopSubscribe,
     photoQueue?.getSnapshot ?? emptySnapshot,
@@ -99,6 +107,12 @@ function TabContent({
     items,
     orderedPoints.map((point) => point.point_id),
   )
+  // 頁首「處理缺失」進來時，載入完成就捲到第一筆還沒改善的缺失。
+  const firstOpenId = sorted.find((item) => item.state !== 'IMPROVED')?.id
+  useEffect(() => {
+    if (!revealFirstOpen || loading || !firstOpenId) return
+    revealElement(document.getElementById(FIRST_OPEN_ID), 'start')
+  }, [revealFirstOpen, loading, firstOpenId])
   // 第一筆可處理的未改善缺失是本頁主要動作。
   const primaryId = sorted.find(
     (item) =>
@@ -126,8 +140,11 @@ function TabContent({
     <section className="deficiencies-tab" aria-label="缺失與處置">
       <header className="deficiencies-heading">
         <h2>缺失與處置</h2>
-        {canAdd && onAddPlace && (
-          <Button type="button" onClick={onAddPlace}>
+        {canAdd && (
+          <Button
+            type="button"
+            onClick={onAddPlace ?? (() => setAdding(true))}
+          >
             新增另一處缺失
           </Button>
         )}
@@ -177,6 +194,7 @@ function TabContent({
               title={title(item)}
               writable={writable}
               primary={item.id === primaryId}
+              anchorId={item.id === firstOpenId ? FIRST_OPEN_ID : undefined}
               photos={initialPhotos?.filter((photo) =>
                 photo.pointIds.includes(item.point_id),
               )}
@@ -187,6 +205,26 @@ function TabContent({
             />
           ))}
         </div>
+      )}
+      {adding && writable && (
+        <AddPlaceDialog
+          sheetId={sheet.id}
+          choices={orderedPoints
+            .filter((point) =>
+              items.some((item) => item.point_id === point.point_id),
+            )
+            .map((point) => ({
+              pointId: point.point_id,
+              label: `#${point.sequence} ${point.title || '檢查項目'}`,
+            }))}
+          onClose={() => setAdding(false)}
+          onSaved={(created) => {
+            setItems((before) => [...before, created])
+            setAdding(false)
+            setNotice(`已新增另一處缺失：${title(created)}`)
+            onChanged?.()
+          }}
+        />
       )}
       {current && writable && (
         <FollowUpDialog

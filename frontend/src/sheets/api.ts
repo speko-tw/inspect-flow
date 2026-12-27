@@ -458,8 +458,13 @@ export const deficienciesApi = {
     id: string,
     pointId: string,
     body: DeficiencyCreate,
+    idempotencyKey: string,
   ): Promise<DeficiencyOut> =>
-    data('deficiencies.create', { path: { id, point_id: pointId }, body }),
+    data('deficiencies.create', {
+      path: { id, point_id: pointId },
+      body,
+      idempotencyKey,
+    }),
   async registerFollowUp(
     id: string,
     deficiencyId: string,

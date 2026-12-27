@@ -1063,9 +1063,12 @@ describe('54 個端點全部由假資料回答，且回應都符合契約', () =
       })
     await sheetsApi.complete(draftId)
     const [deficiency] = (await deficienciesApi.list(draftId)).items
-    await deficienciesApi.create(draftId, point.point_id, {
-      description: '另一處',
-    })
+    await deficienciesApi.create(
+      draftId,
+      point.point_id,
+      { description: '另一處', severity: 'SEVERE' },
+      key('place'),
+    )
     const photo = await deficienciesApi.uploadPhoto(
       draftId,
       deficiency.id,

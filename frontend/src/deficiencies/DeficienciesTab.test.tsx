@@ -323,6 +323,76 @@ describe('缺失與處置共用分頁', () => {
     },
   )
 
+  it('工程師以上可「新增另一處缺失」（已完成的單）：選項目、說明、嚴重度，成功後出現新的一處', async () => {
+    const { sheet, items, controls } = await setupDeficiencies('engineer')
+    const onChanged = vi.fn()
+    render(
+      <DeficienciesTab sheet={sheet} userId="demo" onChanged={onChanged} />,
+    )
+    await screen.findAllByRole('button', { name: '處理缺失' })
+    await userEvent.click(
+      screen.getByRole('button', { name: '新增另一處缺失' }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: '確認新增' }),
+    )
+    // 說明與嚴重度必填，沒填不送出。
+    expect(within(dialog).getByText('請填寫說明')).toBeVisible()
+    expect(
+      controls.calls.filter((call) => call.id === 'deficiencies.create'),
+    ).toHaveLength(0)
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: /不符合說明/ }),
+      '另一側也鬆脫',
+    )
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: /位置說明/ }),
+      '西側第 3 跨',
+    )
+    await userEvent.click(within(dialog).getByRole('radio', { name: '嚴重' }))
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: '確認新增' }),
+    )
+    await screen.findByText(/已新增另一處缺失/)
+    const call = controls.calls.find((c) => c.id === 'deficiencies.create')!
+    expect(call.args.body).toMatchObject({
+      description: '另一側也鬆脫',
+      severity: 'SEVERE',
+      place_note: '西側第 3 跨',
+    })
+    expect(call.args.idempotencyKey).toBeTruthy()
+    expect(screen.getAllByText('另一側也鬆脫').length).toBeGreaterThan(0)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect(
+      screen.getAllByRole('button', { name: '處理缺失' }).length,
+    ).toBeGreaterThanOrEqual(items.length)
+  })
+
+  it('查核人員看不到「新增另一處缺失」', async () => {
+    const { sheet } = await setupDeficiencies('inspector')
+    render(<DeficienciesTab sheet={sheet} userId="demo" />)
+    await screen.findAllByRole('button', { name: /登記改善中／補拍照片/ })
+    expect(screen.queryByRole('button', { name: '新增另一處缺失' })).toBeNull()
+  })
+
+  it('頁首「處理缺失」進來（revealFirstOpen）會捲到第一筆還沒改善的缺失', async () => {
+    const { sheet, controls } = await setupDeficiencies('engineer')
+    // 示範單的缺失已改善；這裡要有一筆還沒改善的。
+    for (const item of controls.world().deficiencies.get(sheet.id) ?? []) {
+      item.state = 'OPEN'
+      item.follow_ups = []
+    }
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    render(<DeficienciesTab sheet={sheet} userId="demo" revealFirstOpen />)
+    await screen.findAllByRole('button', { name: '處理缺失' })
+    await waitFor(() => expect(scroll).toHaveBeenCalled())
+    const target = document.getElementById('first-open-deficiency')
+    expect(target).not.toBeNull()
+    expect(scroll.mock.contexts.at(-1)).toBe(target)
+  })
+
   it('已改善缺照片時欄旁提示且不呼叫 API', async () => {
     const { sheet, controls } = await setupDeficiencies()
     render(<DeficienciesTab sheet={sheet} userId="demo" />)

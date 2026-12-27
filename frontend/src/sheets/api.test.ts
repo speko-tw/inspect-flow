@@ -369,7 +369,12 @@ describe('具名函式涵蓋全部端點', () => {
       draftsApi.put(SAMPLE, SAMPLE, { expected_version: null }),
       draftsApi.remove(SAMPLE, SAMPLE, { expected_version: null }),
       deficienciesApi.list(SAMPLE),
-      deficienciesApi.create(SAMPLE, SAMPLE, { description: 'x' }),
+      deficienciesApi.create(
+        SAMPLE,
+        SAMPLE,
+        { description: 'x', severity: 'MINOR' },
+        key,
+      ),
       deficienciesApi.registerFollowUp(
         SAMPLE,
         SAMPLE,

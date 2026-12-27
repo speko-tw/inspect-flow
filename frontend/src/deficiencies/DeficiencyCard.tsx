@@ -12,6 +12,7 @@ export function DeficiencyCard({
   photos,
   writable,
   primary,
+  anchorId,
   onRegister,
 }: {
   sheetId: string
@@ -20,6 +21,8 @@ export function DeficiencyCard({
   photos: readonly InitialPhoto[] | undefined
   writable: boolean
   primary: boolean
+  /** 頁首「處理缺失」要捲到的那一張。 */
+  anchorId?: string
   onRegister: () => void
 }) {
   const improved = deficiency.allowed_actions.includes('register_improved')
@@ -30,7 +33,7 @@ export function DeficiencyCard({
     b.created_at.localeCompare(a.created_at),
   )
   return (
-    <Card className="deficiency-card" data-deficiency-card>
+    <Card className="deficiency-card" data-deficiency-card id={anchorId}>
       <header className="deficiency-card-header">
         <h3>{title}</h3>
         <div className="deficiency-badges">
