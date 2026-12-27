@@ -42,11 +42,7 @@ def _filters(query: SheetListQuery | SheetStatsQuery) -> SheetFilters:
             query.inspection_type.value if query.inspection_type else None
         ),
         system_name=query.system_name or None,
-        assignee_id=(
-            query.assignee_id.value
-            if hasattr(query.assignee_id, "value")
-            else query.assignee_id
-        ),
+        assignee_id=getattr(query.assignee_id, "value", query.assignee_id),
         dispatched_by_me=bool(query.dispatched_by_me),
         in_report=query.in_report.value if query.in_report else None,
         batch_id=query.batch_id,

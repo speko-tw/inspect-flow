@@ -12,6 +12,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
@@ -295,7 +296,7 @@ def list_sheets(
         ),
         else_=1,
     )
-    columns: list[tuple[ColumnElement, bool]] = [
+    columns: list[tuple[Any, bool]] = [
         (open_rank, True),
         (STATE_RANK, True),
         (InspectionTask.created_at, True),
@@ -487,7 +488,7 @@ def sheet_stats(
                 "id": person_id,
                 "name_zh": (
                     (people[person_id].name_zh or people[person_id].username)
-                    if person_id in people
+                    if person_id is not None and person_id in people
                     else None
                 ),
                 "count": number,

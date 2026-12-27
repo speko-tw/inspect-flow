@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
+from typing import Any
 
 from sqlalchemy import and_, exists, false, or_, select
 from sqlalchemy.orm import Session
@@ -98,7 +99,7 @@ def valid_fail_results() -> ColumnElement[bool]:
     )
 
 
-def latest_follow_up_state(deficiency_id: ColumnElement) -> ColumnElement:
+def latest_follow_up_state(deficiency_id: Any) -> ColumnElement:
     """缺失最新一筆改善紀錄的狀態（無紀錄為 NULL＝待處理）。"""
     newer = DeficiencyFollowUp.__table__.alias("newer_follow_up")
     return (

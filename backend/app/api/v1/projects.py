@@ -672,7 +672,7 @@ def get_workflow_summary(
         if exc.code == ErrorCode.RESOURCE_NOT_FOUND.value:
             raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404) from exc
         raise
-    return summary
+    return dict(summary)
 
 
 @router.post(
