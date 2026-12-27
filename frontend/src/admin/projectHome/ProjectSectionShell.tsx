@@ -79,6 +79,22 @@ export function tabOfSection(section: ProjectSection): TabId {
 /** 依 ADM-R17 限定專案首頁與正式區段的路由識別字。 */
 export type ProjectSection = TabId | 'zones' | 'planning'
 
+/**
+ * 單張頁（查驗單詳情）自己的名稱放在麵包屑最後一層：頁面載入後呼叫
+ * `useProjectDetailCrumb(name)`，離開時自動清掉。
+ */
+const DetailCrumbContext = createContext<(label: string | null) => void>(
+  () => {},
+)
+
+export function useProjectDetailCrumb(label: string | null) {
+  const set = useContext(DetailCrumbContext)
+  useEffect(() => {
+    set(label)
+    return () => set(null)
+  }, [label, set])
+}
+
 const LifecycleChangeContext = createContext<
   (state: ProjectLifecycleState) => void
 >(() => {})
@@ -173,10 +189,11 @@ export default function ProjectSectionShell({
   const activeTab = tabOfSection(activeSection)
   const currentSection =
     SECTIONS.find((section) => section.id === activeTab) ?? SECTIONS[0]
+  const [detailCrumb, setDetailCrumb] = useState<string | null>(null)
   const subCrumb =
     activeSection in SECTION_PARENT
       ? SECTION_PARENT[activeSection as keyof typeof SECTION_PARENT].crumb
-      : null
+      : detailCrumb
 
   // 窄螢幕頁籤可橫向滑動：換頁後把目前頁籤捲進可見範圍，只動頁籤列
   // 自己的 scrollLeft，不讓整個頁面跟著捲。
@@ -310,7 +327,9 @@ export default function ProjectSectionShell({
               <LifecycleChangeContext.Provider
                 value={(state) => setObservedLifecycle({ projectId, state })}
               >
-                {children}
+                <DetailCrumbContext.Provider value={setDetailCrumb}>
+                  {children}
+                </DetailCrumbContext.Provider>
               </LifecycleChangeContext.Provider>
             </div>
           </div>

@@ -109,9 +109,11 @@ function SheetDetailRoute({
 }) {
   const { sheetId } = useParams()
   const lifecycle = useProjectLifecycleState()
+  const { user } = useCurrentUser()
   return (
     <SheetDetailPage
       key={sheetId}
+      userId={user.id}
       canReadHistory={canReadHistory}
       canCreate={
         canCreate && lifecycle !== 'CLOSED' && lifecycle !== 'ARCHIVED'

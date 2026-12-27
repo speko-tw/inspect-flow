@@ -59,6 +59,7 @@ import SheetActionDialog from './SheetActionDialog'
 import ScrollHint from './ScrollHint'
 import { DONE, type Action } from './sheetActions'
 import SheetPanel from './SheetPanel'
+import { useProjectDetailCrumb } from '../../projectHome/ProjectSectionShell'
 import { formatSheetDate } from './sheetDate'
 import { clearSheetListMemory, listMemory } from '../listMemory'
 import * as projectState from '../../projectHome/ProjectSectionShell'
@@ -106,9 +107,12 @@ const REPORT_NOTE =
 export default function SheetDetailPage({
   canCreate = false,
   canReadHistory = false,
+  userId = '',
 }: {
   canCreate?: boolean
   canReadHistory?: boolean
+  /** 處置草稿與上傳依登入者分開保存；路由層從目前使用者帶入。 */
+  userId?: string
 }) {
   const wide = useWideSheetLayout()
   const mounted = useRef(false)
@@ -144,6 +148,8 @@ export default function SheetDetailPage({
     if (!validReturn) listMemory.clear()
   }, [base, location.state])
   const [sheet, setSheet] = useState<SheetDetail | null>(null)
+  // 麵包屑最後一層是這張單的名稱，不是「查驗單」。
+  useProjectDetailCrumb(sheet?.name ?? null)
   const [reload, setReload] = useState(0)
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -440,7 +446,12 @@ export default function SheetDetailPage({
     <Button
       variant="primary"
       onClick={() =>
-        navigate(`${detailPath}/deficiencies`, { state: location.state })
+        navigate(`${detailPath}/deficiencies`, {
+          state: {
+            ...(location.state as object | null),
+            revealFirstOpen: true,
+          },
+        })
       }
     >
       處理缺失
@@ -610,9 +621,21 @@ export default function SheetDetailPage({
         aria-label={tabs.find((t) => t.id === tab)?.label}
       >
         <SheetPanel
-          key={`${sheet.id}:${tab}:${reload}`}
+          // 缺失分頁登記後只更新上方的狀態與張數，不重建分頁（保留「已登記」提示）。
+          key={
+            tab === 'deficiencies'
+              ? `${sheet.id}:${tab}`
+              : `${sheet.id}:${tab}:${reload}`
+          }
           sheet={sheet}
           tab={tab}
+          lifecycle={lifecycle}
+          userId={userId}
+          revealFirstOpen={Boolean(
+            (location.state as { revealFirstOpen?: boolean } | null)
+              ?.revealFirstOpen,
+          )}
+          onChanged={() => setReload((n) => n + 1)}
         />
       </section>
       {readOnly && (

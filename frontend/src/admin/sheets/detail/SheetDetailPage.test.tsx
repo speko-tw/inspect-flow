@@ -19,6 +19,7 @@ import {
 } from '../../../sheets'
 import { createMockSheets, PROJECT_ID } from '../../../sheets/mock'
 import SheetDetailPage from './SheetDetailPage'
+import { deficiency } from '../../../deficiencies/testSupport'
 import { ProjectLifecycleContext } from '../../projectHome/ProjectSectionShell'
 import type { ProjectLifecycleState } from '../../../projects/lifecycle'
 
@@ -763,6 +764,27 @@ describe('內業單頁的動作契約', () => {
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(input).toHaveValue('DEMO 欄位錯誤')
   })
+  it('缺失與處置分頁用共用元件：內業可處理缺失、新增另一處，頁首「處理缺失」捲到第一筆未改善', async () => {
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    const app = await show('COMPLETED', 'manager', (mock, id) => {
+      const world = mock.controls.world()
+      const target = world.sheets.find((s) => s.id === id)!
+      target.deficiency = { total: 1, open: 1 }
+      world.deficiencies.set(id, [
+        deficiency('d-1', target.points[0].point_id, 1, 'OPEN'),
+      ])
+    })
+    fireEvent.click(screen.getByRole('button', { name: '處理缺失' }))
+    expect(
+      await screen.findByRole('button', { name: '新增另一處缺失' }),
+    ).toBeVisible()
+    expect(screen.getAllByRole('button', { name: '處理缺失' }).length).toBe(2)
+    await waitFor(() => expect(scroll).toHaveBeenCalled())
+    expect(document.getElementById('first-open-deficiency')).not.toBeNull()
+    expect(app.sheet.name).toBeTruthy()
+  })
+
   it('結案唯讀不暗示找高權限的人就能操作', async () => {
     await show(
       'PENDING',
