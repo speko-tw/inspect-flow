@@ -253,28 +253,55 @@ try {
   assert.equal(copiedPoint.measurement_fields[0].unit, 'Ω')
 
   await signIn('admin', 'DemoAdmin2026')
-  // 「存為範本」目前沒有畫面入口（檢查表清單改為「建議加入範本庫」流程，
-  // 見 template-suggestion 驗收）；範本庫同名衝突改在 API 層驗證，
-  // 仍要得到「已有同名範本」而且不新增任何範本。
-  const projectBItems = await api(`/projects/${result.projects.B}/inspection-items`)
-  const groundItem = projectBItems.data.items.find(
-    (item) => item.title === '接地電阻量測',
-  )
+  // 「存成範本」在檢查表編輯頁最下面的「放進範本庫」：選分類、系統與名稱。
+  await page
+    .getByRole('navigation', { name: '管理功能' })
+    .getByRole('link', { name: '全部專案', exact: true })
+    .click()
+  await page
+    .getByRole('link', { name: '示範廠擴建機電工程', exact: true })
+    .click()
+  await page.getByRole('link', { name: '檢查表', exact: true }).click()
+  await page.getByRole('link', { name: '接地電阻量測', exact: true }).click()
+  const saveAsTemplate = page.getByRole('button', {
+    name: '將「接地電阻量測」存成範本',
+  })
+  await saveAsTemplate.click()
+  const saveDialog = page.getByRole('group', { name: /存成範本/ })
+  await saveDialog.getByLabel('放進哪個分類').selectOption({ label: '建築工程' })
+  await saveDialog.getByLabel('放進哪個系統').selectOption({ label: '電氣設備' })
+  await saveDialog.getByRole('button', { name: '存成範本', exact: true }).click()
+  await saveDialog
+    .getByRole('alert')
+    .getByText(/已有「接地電阻量測」|同名/)
+    .waitFor()
+  await page.screenshot({
+    path: path.join(screenshots, '08-template-name-conflict.png'),
+    fullPage: true,
+  })
+  // 同名被擋下，範本庫沒有新增任何範本。
   const templatesBefore = await api(
     `/template-systems/${electrical.id}/templates`,
   )
-  const saveConflict = await api(`/projects/${result.projects.B}/templates`, 'POST', {
-    project_inspection_item_id: groundItem.id,
-    system_id: electrical.id,
-  })
-  assert.equal(saveConflict.status, 409, JSON.stringify(saveConflict.data))
+  // 換個名稱就能存；成功要說去處並附「到範本庫查看」，再清掉這份測試資料。
+  await saveDialog.getByLabel('範本名稱').fill('接地電阻量測（專案存回）')
+  await saveDialog.getByRole('button', { name: '存成範本', exact: true }).click()
+  await page
+    .getByText('已將「接地電阻量測（專案存回）」存入「建築工程 / 電氣設備」。')
+    .waitFor()
+  await page.getByRole('link', { name: '到範本庫查看' }).waitFor()
   const templatesAfter = await api(
     `/template-systems/${electrical.id}/templates`,
   )
   assert.equal(
     templatesAfter.data.items.length,
-    templatesBefore.data.items.length,
+    templatesBefore.data.items.length + 1,
   )
+  const savedTemplate = templatesAfter.data.items.find(
+    (item) => item.title === '接地電阻量測（專案存回）',
+  )
+  assert.ok(savedTemplate, 'saved template should be listed in the system')
+  assert.equal((await api(`/templates/${savedTemplate.id}`, 'DELETE')).status, 204)
 
   // 先以範本管理者確認上述比對在每一層都找得到寫入入口，唯讀檢查才不是空斷言。
   await signIn('demo-template-manager', 'DemoTemplate2026')
