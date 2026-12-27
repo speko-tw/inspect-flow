@@ -226,7 +226,7 @@ def test_changed_item_must_be_refilled_before_completion(
     assert {row["point_id"] for row in problems} == {
         str(identity) for identity in changed_ids
     }
-    assert {row["kind"] for row in problems} == {"result_missing"}
+    assert {row["kind"] for row in problems} == {"needs_refill"}
     # SHT 完成契約：缺項回 409；422 僅用於請求格式或欄位驗證。
     blocked = _complete(w)
     assert blocked.status_code == 409, blocked.text
