@@ -1891,3 +1891,25 @@ register_audit_event(
     fields=("project_id", "name"),
     project_scoped=True,
 )
+
+
+# SHT-R48：每張實際更新的單保留套用摘要與使用者選擇。
+register_audit_event(
+    "inspection_task.checklist_applied",
+    entity_type="inspection_task",
+    kind=AuditEventKind.UPDATED,
+    fields=(
+        "standard_revision",
+        "changes",
+        "apply_to_open_sheets",
+        "reinspect",
+    ),
+    always_recorded=(
+        "standard_revision",
+        "changes",
+        "apply_to_open_sheets",
+        "reinspect",
+    ),
+    nullable_fields=("reinspect",),
+    project_scoped=True,
+)

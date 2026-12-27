@@ -25,8 +25,6 @@ from tests.api.test_results_voiding import (
     test_legacy_completed_without_results_is_not_reopened,
     test_restore_batches_result_voiding_across_changed_items,
     test_standard_and_result_overlap_voids_committed_old_point,
-    test_standard_change_action_uses_locked_task_status,
-    test_standard_change_omits_draft_deleted_before_lock,
     test_text_correction_retains_measurements_and_rejects_structure_edits,
 )
 from tests.api.test_results_write import (
@@ -43,6 +41,13 @@ from tests.api.test_results_write import (
     test_standard_edit_and_result_write_serialize_in_both_orders,
     test_standard_replacement_rejects_old_point_and_wrong_task,
     test_status_matrix_and_draft_hiding,
+)
+from tests.db.test_checklist_sheet_apply import (
+    test_standard_change_action_uses_locked_task_status,
+    test_standard_change_omits_draft_deleted_before_lock,
+)
+from tests.db.test_checklist_sheet_apply import (
+    world as world,
 )
 from tests.db.test_evidence_office_postgresql import (
     migrated_url,

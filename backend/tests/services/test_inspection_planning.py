@@ -429,6 +429,7 @@ def test_zone_name_uses_trim_casefold_and_length_boundary(session, operator):
     with pytest.raises(PlanningError) as too_long:
         create_project_zone(session, project_id=project.id, name="x" * 129)
     assert too_long.value.code == "project_zone.invalid_name"
+    assert too_long.value.fields is None
     assert zone.name == "North"
 
 

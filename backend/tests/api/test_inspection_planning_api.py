@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import event, func, select
+from sqlalchemy import delete, event, func, select
 
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
 from app.db import base as db_base
@@ -36,6 +36,40 @@ from tests.fixed_roles import create_role, highest_role, set_member_role
 from tests.sheet_fixtures import make_sheet_task
 
 _API_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+
+def _patch_item_from_open_version(
+    client: Any, item_url: str, *, json: dict[str, Any]
+):
+    """舊 API 案例用清單開啟版預覽同一份內容再送 PATCH。"""
+    if "/inspection-items/" not in item_url:
+        return client.patch(item_url, json=json)
+    list_url = item_url.split("/inspection-items/", 1)[0]
+    list_url += "/inspection-items"
+    listed = client.get(list_url, params={"limit": 100, "include": "points"})
+    item_id = item_url.rsplit("/", 1)[1]
+    item = next(
+        (
+            row
+            for row in listed.json().get("items", [])
+            if row["id"] == item_id
+        ),
+        None,
+    )
+    body = dict(json)
+    body.setdefault(
+        "content_version",
+        item["content_version"] if item else "missing-item-test-version",
+    )
+    preview_body = {
+        key: value
+        for key, value in body.items()
+        if key not in {"preview_token", "apply_to_open_sheets", "reinspect"}
+    }
+    preview = client.post(item_url + ":preview-change", json=preview_body)
+    if preview.status_code == 200:
+        body.setdefault("preview_token", preview.json()["preview_token"])
+    return client.patch(item_url, json=body)
 
 
 def _assert_api_timestamp(value: str) -> None:
@@ -490,7 +524,8 @@ def test_plan_task_authorization_cursor_and_draft_visibility(
         f"{world['item'].id}/tasks"
     )
     assert impact.status_code == 200, impact.text
-    assert impact.json()["items"][0]["has_result"] is False
+    assert impact.json()["items"][0]["id"] == task_id
+    assert impact.json()["items"][0]["status"] == "DRAFT"
     missing_item_tasks = admin.get(
         f"/api/v1/projects/{project.id}/inspection-items/"
         "00000000-0000-7000-8000-000000000000/tasks"
@@ -515,7 +550,8 @@ def test_plan_task_authorization_cursor_and_draft_visibility(
     assert listed.status_code == 200, listed.text
     assert [row["id"] for row in listed.json()["items"]] == [task_id]
 
-    changed_location = admin.patch(
+    changed_location = _patch_item_from_open_version(
+        admin,
         detail_url,
         json={"zone_id": zone["id"], "location_text": "一樓"},
     )
@@ -1016,7 +1052,8 @@ def test_field_task_detail_keeps_numeric_measurement_mapping_and_order(
     item_url = (
         f"/api/v1/projects/{project.id}/inspection-items/{world['item'].id}"
     )
-    updated = admin.patch(
+    updated = _patch_item_from_open_version(
+        admin,
         item_url,
         json={
             "inspection_points": [
@@ -1046,7 +1083,7 @@ def test_field_task_detail_keeps_numeric_measurement_mapping_and_order(
                     ],
                     "evidence_requirements": [{"min_count": 1}],
                 }
-            ]
+            ],
         },
     )
     assert updated.status_code == 200, updated.text
@@ -1054,7 +1091,10 @@ def test_field_task_detail_keeps_numeric_measurement_mapping_and_order(
     assert updated_point["numeric_standard"]["unit"] == "mm"
     assert updated_point["measurement_fields"][1]["unit"] == "mm"
 
-    listed = admin.get(f"/api/v1/projects/{project.id}/inspection-items")
+    listed = admin.get(
+        f"/api/v1/projects/{project.id}/inspection-items",
+        params={"include": "points"},
+    )
     assert listed.status_code == 200, listed.text
     listed_item = next(
         item
@@ -1107,8 +1147,8 @@ def test_field_task_detail_keeps_numeric_measurement_mapping_and_order(
         {"min_count": requirement["min_count"]}
         for requirement in persisted_point["evidence_requirements"]
     ]
-    roundtrip = admin.patch(
-        item_url, json={"inspection_points": [roundtrip_point]}
+    roundtrip = _patch_item_from_open_version(
+        admin, item_url, json={"inspection_points": [roundtrip_point]}
     )
     assert roundtrip.status_code == 200, roundtrip.text
     roundtrip_result = roundtrip.json()["inspection_points"][0]
@@ -1176,12 +1216,14 @@ def test_project_item_patch_noop_preserves_revision_and_audit(
     )
     audit_count = db_session.scalar(select(func.count()).select_from(AuditLog))
 
-    response = world["admin"].patch(path, json={})
+    response = _patch_item_from_open_version(world["admin"], path, json={})
 
     assert response.status_code == 200, response.text
     assert response.json()["id"] == str(item.id)
-    same_response = world["admin"].patch(
-        path, json={"title": item.title, "instruction": item.instruction}
+    same_response = _patch_item_from_open_version(
+        world["admin"],
+        path,
+        json={"title": item.title, "instruction": item.instruction},
     )
     assert same_response.status_code == 200, same_response.text
     db_session.refresh(item)
@@ -1208,7 +1250,8 @@ def test_project_item_patch_preserves_point_and_field_ids(
     item_url = f"/api/v1/projects/{project.id}/inspection-items/{item.id}"
     kept_field_client_id = uuid4()
     removed_field_client_id = uuid4()
-    initial = admin.patch(
+    initial = _patch_item_from_open_version(
+        admin,
         item_url,
         json={
             "inspection_points": [
@@ -1259,7 +1302,8 @@ def test_project_item_patch_preserves_point_and_field_ids(
     removed_field_id = first_point["measurement_fields"][1]["id"]
 
     new_field_client_id = uuid4()
-    updated = admin.patch(
+    updated = _patch_item_from_open_version(
+        admin,
         item_url,
         json={
             "inspection_points": [
@@ -1327,7 +1371,8 @@ def test_project_item_patch_preserves_point_and_field_ids(
     )
     assert len(point_ids) == 2
 
-    legacy = admin.patch(
+    legacy = _patch_item_from_open_version(
+        admin,
         item_url,
         json={
             "inspection_points": [
@@ -1355,7 +1400,7 @@ def test_project_item_patch_preserves_point_and_field_ids(
     assert legacy_ids.isdisjoint(point_ids)
 
 
-def test_project_item_patch_locks_task_structure_without_reinspection(
+def test_project_item_patch_rechecks_structure_and_rejects_foreign_identity(
     db_session, make_client
 ):
     world = _planning_world(db_session, make_client)
@@ -1382,10 +1427,13 @@ def test_project_item_patch_locks_task_structure_without_reinspection(
                 "evidence_requirements": [{"min_count": 1}],
             }
         )
-    created = admin.patch(item_url, json={"inspection_points": initial})
+    created = _patch_item_from_open_version(
+        admin, item_url, json={"inspection_points": initial}
+    )
     assert created.status_code == 200, created.text
     points = created.json()["inspection_points"]
-    foreign_point_response = admin.patch(
+    foreign_point_response = _patch_item_from_open_version(
+        admin,
         f"/api/v1/projects/{project.id}/inspection-items/{world['item_two'].id}",
         json={
             "inspection_points": [
@@ -1434,7 +1482,8 @@ def test_project_item_patch_locks_task_structure_without_reinspection(
     )
     db_session.add(other_project_item)
     db_session.commit()
-    other_project_response = admin.patch(
+    other_project_response = _patch_item_from_open_version(
+        admin,
         f"/api/v1/projects/{other_project.id}/inspection-items/"
         f"{other_project_item.id}",
         json={
@@ -1498,9 +1547,14 @@ def test_project_item_patch_locks_task_structure_without_reinspection(
     }
     updated_points[0]["sequence"] = 2
     updated_points[1]["sequence"] = 1
-    allowed = admin.patch(
+    allowed = _patch_item_from_open_version(
+        admin,
         item_url,
-        json={"inspection_points": updated_points, "reinspect": False},
+        json={
+            "inspection_points": updated_points,
+            "apply_to_open_sheets": False,
+            "reinspect": False,
+        },
     )
     assert allowed.status_code == 200, allowed.text
     allowed_ids = {
@@ -1553,60 +1607,217 @@ def test_project_item_patch_locks_task_structure_without_reinspection(
     assert {
         point_row["title"]
         for point_row in snapshot_before_rejections["inspection_points"]
-    } == {"內容可更正"}
+    } == {"項次 1", "項次 2"}
 
-    photo_requirement_changes = [
-        {**point, "evidence_requirements": [{"min_count": 2}]}
-        for point in updated_points
-    ]
-    photo_change = admin.patch(
-        item_url,
-        json={
-            "inspection_points": photo_requirement_changes,
+    content_version = allowed.json()["content_version"]
+    standard_revision = allowed.json()["standard_revision"]
+    task_model = db_session.get(InspectionTask, UUID(task_id))
+    assert task_model is not None
+    task_row_version = task_model.row_version
+    task_item_id = db_session.scalar(
+        select(TaskInspectionItem.id).where(
+            TaskInspectionItem.task_id == UUID(task_id),
+            TaskInspectionItem.project_inspection_item_id == item.id,
+        )
+    )
+    assert task_item_id is not None
+    snapshot_row = db_session.scalars(
+        select(TaskRequirementSnapshot).where(
+            TaskRequirementSnapshot.task_inspection_item_id == task_item_id,
+            TaskRequirementSnapshot.is_current.is_(True),
+        )
+    ).one()
+    snapshot_row_id = snapshot_row.id
+    snapshot_revision = snapshot_row.revision
+    audit_count_before_rejections = db_session.scalar(
+        select(func.count(AuditLog.id)).where(
+            AuditLog.project_id == project.id
+        )
+    )
+
+    def assert_invalid_identity(payload, expected_fields):
+        preview_body = {"content_version": content_version, **payload}
+        patch_body = {
+            **preview_body,
+            "preview_token": "identity-validation-probe",
+            "apply_to_open_sheets": True,
             "reinspect": False,
-        },
-    )
-    assert photo_change.status_code == 422, photo_change.text
-    assert photo_change.json()["error"]["code"] == (
-        "project_inspection_item.structure_locked"
-    )
-
-    missing_point_identity = [
-        {key: value for key, value in point.items() if key != "id"}
-        for point in updated_points
-    ]
-    missing_point_identity_response = admin.patch(
-        item_url,
-        json={
-            "inspection_points": missing_point_identity,
-            "reinspect": False,
-        },
-    )
-    assert missing_point_identity_response.status_code == 422
-    assert missing_point_identity_response.json()["error"]["code"] == (
-        "project_inspection_item.structure_locked"
-    )
-
-    missing_field_identity = [
-        {
-            **point,
-            "measurement_fields": [
-                dict(field) for field in point["measurement_fields"]
-            ],
         }
-        for point in updated_points
+        preview_response = admin.post(
+            item_url + ":preview-change", json=preview_body
+        )
+        patch_response = admin.patch(item_url, json=patch_body)
+        expected = {
+            "code": "request.validation_failed",
+            "fields": expected_fields,
+        }
+        for response in (preview_response, patch_response):
+            assert response.status_code == 422, response.text
+            assert response.json()["error"] == expected, response.text
+
+    point = points[0]
+    missing_point_identity = [
+        {key: value for key, value in row.items() if key != "id"}
+        for row in updated_points
     ]
-    missing_field_identity[0]["measurement_fields"][0].pop("id")
-    missing_field_identity_response = admin.patch(
-        item_url,
-        json={
-            "inspection_points": missing_field_identity,
-            "reinspect": False,
-        },
+    assert_invalid_identity(
+        {"inspection_points": missing_point_identity},
+        [
+            {
+                "path": "/inspection_points/0/measurement_fields/0/id",
+                "code": "field.invalid",
+            }
+        ],
     )
-    assert missing_field_identity_response.status_code == 422
-    assert missing_field_identity_response.json()["error"]["code"] == (
-        "project_inspection_item.structure_locked"
+
+    same_project_foreign_point = point_payload(point)
+    same_project_foreign_point["id"] = same_project_foreign["id"]
+    assert_invalid_identity(
+        {
+            "inspection_points": [
+                same_project_foreign_point,
+                point_payload(points[1]),
+            ]
+        },
+        [{"path": "/inspection_points/0/id", "code": "field.invalid"}],
+    )
+
+    other_project_foreign_point = point_payload(point)
+    other_project_foreign_point["id"] = other_project_foreign["id"]
+    assert_invalid_identity(
+        {
+            "inspection_points": [
+                other_project_foreign_point,
+                point_payload(points[1]),
+            ]
+        },
+        [{"path": "/inspection_points/0/id", "code": "field.invalid"}],
+    )
+
+    same_project_foreign_field = point_payload(point)
+    same_project_foreign_field["measurement_fields"][0]["id"] = (
+        same_project_foreign["measurement_fields"][0]["id"]
+    )
+    assert_invalid_identity(
+        {
+            "inspection_points": [
+                same_project_foreign_field,
+                point_payload(points[1]),
+            ]
+        },
+        [
+            {
+                "path": "/inspection_points/0/measurement_fields/0/id",
+                "code": "field.invalid",
+            }
+        ],
+    )
+
+    other_project_foreign_field = point_payload(point)
+    other_project_foreign_field["measurement_fields"][0]["id"] = (
+        other_project_foreign["measurement_fields"][0]["id"]
+    )
+    assert_invalid_identity(
+        {
+            "inspection_points": [
+                other_project_foreign_field,
+                point_payload(points[1]),
+            ]
+        },
+        [
+            {
+                "path": "/inspection_points/0/measurement_fields/0/id",
+                "code": "field.invalid",
+            }
+        ],
+    )
+
+    duplicate_point = point_payload(points[1])
+    duplicate_point["id"] = point["id"]
+    assert_invalid_identity(
+        {"inspection_points": [point_payload(point), duplicate_point]},
+        [{"path": "/inspection_points/1/id", "code": "field.invalid"}],
+    )
+
+    duplicate_server_field_point = point_payload(point)
+    duplicate_server_field = dict(
+        duplicate_server_field_point["measurement_fields"][0]
+    )
+    duplicate_server_field["client_id"] = str(uuid4())
+    duplicate_server_field_point["measurement_fields"].append(
+        duplicate_server_field
+    )
+    assert_invalid_identity(
+        {
+            "inspection_points": [
+                duplicate_server_field_point,
+                point_payload(points[1]),
+            ]
+        },
+        [
+            {
+                "path": "/inspection_points/0/measurement_fields/1/id",
+                "code": "field.invalid",
+            }
+        ],
+    )
+
+    duplicate_client_field_point = point_payload(point)
+    duplicate_client_field = dict(
+        duplicate_client_field_point["measurement_fields"][0]
+    )
+    duplicate_client_field.pop("id")
+    duplicate_client_field_point["measurement_fields"].append(
+        duplicate_client_field
+    )
+    assert_invalid_identity(
+        {
+            "inspection_points": [
+                duplicate_client_field_point,
+                point_payload(points[1]),
+            ]
+        },
+        [
+            {
+                "path": "/inspection_points/0/measurement_fields/0/client_id",
+                "code": "template.client_id_duplicate",
+            },
+            {
+                "path": "/inspection_points/0/measurement_fields/1/client_id",
+                "code": "template.client_id_duplicate",
+            },
+        ],
+    )
+
+    point_client_alias = point_payload(point)
+    point_client_alias["client_id"] = point["id"]
+    assert_invalid_identity(
+        {"inspection_points": [point_client_alias]},
+        [{"path": "/inspection_points/0", "code": "field.invalid"}],
+    )
+
+    numeric_field_alias = point_payload(point, field_type="number")
+    numeric_field_alias["text_standard"] = None
+    numeric_field_alias["numeric_standard"] = {
+        "value": "12",
+        "condition": "=",
+        "unit": "mm",
+        "measurement_field_id": point["measurement_fields"][0]["id"],
+        "measurement_field_client_id": point["measurement_fields"][0]["id"],
+    }
+    assert_invalid_identity(
+        {"inspection_points": [numeric_field_alias]},
+        [
+            {
+                "path": "/inspection_points/0/numeric_standard",
+                "code": "field.invalid",
+            }
+        ],
+    )
+
+    assert_invalid_identity(
+        {"inspection_points": []},
+        [{"path": "/inspection_points", "code": "field.too_short"}],
     )
 
     db_session.expire_all()
@@ -1628,269 +1839,64 @@ def test_project_item_patch_locks_task_structure_without_reinspection(
             ).all()
         )
         assert stored_field_ids == {UUID(field_id) for field_id in field_ids}
+    listed_after_rejections = admin.get(
+        f"/api/v1/projects/{project.id}/inspection-items",
+        params={"include": "points"},
+    )
+    assert listed_after_rejections.status_code == 200
+    current_item = next(
+        row
+        for row in listed_after_rejections.json()["items"]
+        if row["id"] == str(item.id)
+    )
+    assert current_item["content_version"] == content_version
+    assert current_item["standard_revision"] == standard_revision
+    task_after_rejections = db_session.get(InspectionTask, UUID(task_id))
+    assert task_after_rejections is not None
+    assert task_after_rejections.row_version == task_row_version
+    current_snapshot = db_session.scalars(
+        select(TaskRequirementSnapshot).where(
+            TaskRequirementSnapshot.task_inspection_item_id == task_item_id,
+            TaskRequirementSnapshot.is_current.is_(True),
+        )
+    ).one()
+    assert current_snapshot.id == snapshot_row_id
+    assert current_snapshot.revision == snapshot_revision
     snapshot_after_rejections = admin.get(
         f"/api/v1/inspection-tasks/{task_id}"
     ).json()["items"][0]["current_snapshot"]
     assert snapshot_after_rejections == snapshot_before_rejections
-
-    added_point = {
-        "sequence": 3,
-        "title": "新增項次",
-        "instruction": "新增說明",
-        "text_standard": {"text": "新增標準"},
-        "measurement_fields": [],
-        "evidence_requirements": [{"min_count": 1}],
-    }
-    added_point_response = admin.patch(
-        item_url,
-        json={
-            "inspection_points": [*updated_points, added_point],
-            "reinspect": False,
-        },
-    )
-    assert added_point_response.status_code == 422
-    assert added_point_response.json()["error"]["code"] == (
-        "project_inspection_item.structure_locked"
-    )
-
-    removed_point_response = admin.patch(
-        item_url,
-        json={"inspection_points": updated_points[:1], "reinspect": False},
-    )
-    assert removed_point_response.status_code == 422
-    assert removed_point_response.json()["error"]["code"] == (
-        "project_inspection_item.structure_locked"
-    )
-
-    point = points[0]
-    field = point["measurement_fields"][0]
-    added_field = {
-        "client_id": str(uuid4()),
-        "name": "新增欄位",
-        "field_type": "text",
-        "unit": None,
-    }
-    field_add_point = point_payload(
-        point,
-        fields=[
-            {
-                "id": field["id"],
-                "client_id": field["id"],
-                "name": "更新欄位",
-                "field_type": "text",
-                "unit": None,
-            },
-            added_field,
-        ],
-    )
-    field_add_point["sequence"] = 2
-    field_add_response = admin.patch(
-        item_url,
-        json={
-            "inspection_points": [field_add_point, updated_points[1]],
-            "reinspect": False,
-        },
-    )
-    assert field_add_response.status_code == 422
-    assert field_add_response.json()["error"]["code"] == (
-        "project_inspection_item.structure_locked"
-    )
-
-    field_remove_point = point_payload(point, fields=[])
-    field_remove_point["sequence"] = 2
-    field_remove_response = admin.patch(
-        item_url,
-        json={
-            "inspection_points": [field_remove_point, updated_points[1]],
-            "reinspect": False,
-        },
-    )
-    assert field_remove_response.status_code == 422
-    assert field_remove_response.json()["error"]["code"] == (
-        "project_inspection_item.structure_locked"
-    )
-
-    field_type_point = point_payload(point, field_type="number")
-    field_type_point["measurement_fields"][0]["unit"] = "mm"
-    field_type_point["sequence"] = 2
-    field_type_response = admin.patch(
-        item_url,
-        json={
-            "inspection_points": [field_type_point, updated_points[1]],
-            "reinspect": False,
-        },
-    )
-    assert field_type_response.status_code == 422
-    assert field_type_response.json()["error"]["code"] == (
-        "project_inspection_item.structure_locked"
-    )
-
-    empty_response = admin.patch(
-        item_url, json={"inspection_points": [], "reinspect": True}
-    )
-    assert empty_response.status_code == 422
-    assert empty_response.json()["error"]["code"] == (
-        "project_inspection_item.points_required"
-    )
-
-    foreign_point = point_payload(point)
-    foreign_point["id"] = same_project_foreign["id"]
-    same_project_foreign_response = admin.patch(
-        item_url,
-        json={
-            "inspection_points": [foreign_point, point_payload(points[1])],
-            "reinspect": True,
-        },
-    )
-    assert same_project_foreign_response.status_code == 422
-    assert same_project_foreign_response.json()["error"]["code"] == (
-        "request.validation_failed"
-    )
-
-    other_project_point = point_payload(point)
-    other_project_point["id"] = other_project_foreign["id"]
-    other_project_point_response = admin.patch(
-        item_url,
-        json={
-            "inspection_points": [
-                other_project_point,
-                point_payload(points[1]),
-            ],
-            "reinspect": True,
-        },
-    )
-    assert other_project_point_response.status_code == 422
-    assert other_project_point_response.json()["error"]["code"] == (
-        "request.validation_failed"
-    )
-
-    foreign_field_point = point_payload(point)
-    foreign_field_point["measurement_fields"][0]["id"] = same_project_foreign[
-        "measurement_fields"
-    ][0]["id"]
-    same_project_foreign_field_response = admin.patch(
-        item_url,
-        json={
-            "inspection_points": [
-                foreign_field_point,
-                point_payload(points[1]),
-            ],
-            "reinspect": True,
-        },
-    )
-    assert same_project_foreign_field_response.status_code == 422
-    assert same_project_foreign_field_response.json()["error"]["code"] == (
-        "request.validation_failed"
-    )
-
-    foreign_field_point = point_payload(point)
-    foreign_field_point["measurement_fields"][0]["id"] = other_project_foreign[
-        "measurement_fields"
-    ][0]["id"]
-    foreign_field_response = admin.patch(
-        item_url,
-        json={
-            "inspection_points": [foreign_field_point, updated_points[1]],
-            "reinspect": True,
-        },
-    )
-    assert foreign_field_response.status_code == 422
-    assert foreign_field_response.json()["error"]["code"] == (
-        "request.validation_failed"
-    )
     assert (
-        db_session.get(
-            ProjectInspectionPoint, UUID(same_project_foreign["id"])
-        ).title
-        == "同專案外項目點位"
-    )
-    assert (
-        db_session.get(
-            ProjectMeasurementField,
-            UUID(same_project_foreign["measurement_fields"][0]["id"]),
-        ).name
-        == "外項目欄位"
-    )
-    assert (
-        db_session.get(
-            ProjectInspectionPoint, UUID(other_project_foreign["id"])
-        ).title
-        == "其他專案點位"
-    )
-    assert (
-        db_session.get(
-            ProjectMeasurementField,
-            UUID(other_project_foreign["measurement_fields"][0]["id"]),
-        ).name
-        == "其他專案欄位"
+        db_session.scalar(
+            select(func.count(AuditLog.id)).where(
+                AuditLog.project_id == project.id
+            )
+        )
+        == audit_count_before_rejections
     )
 
-    duplicate_id = point_payload(points[1])
-    duplicate_id["id"] = point["id"]
-    duplicate_response = admin.patch(
-        item_url,
-        json={
-            "inspection_points": [
-                point_payload(point),
-                duplicate_id,
-            ],
-            "reinspect": True,
-        },
-    )
-    assert duplicate_response.status_code == 422
-    assert duplicate_response.json()["error"]["code"] == (
-        "request.validation_failed"
-    )
-
-    duplicate_field_point = point_payload(point)
-    duplicate_field = duplicate_field_point["measurement_fields"][0]
-    duplicate_field_point["measurement_fields"] = [
-        dict(duplicate_field),
-        dict(duplicate_field),
+    photo_requirement_changes = [
+        {**row, "evidence_requirements": [{"min_count": 2}]}
+        for row in updated_points
     ]
-    duplicate_field_response = admin.patch(
+    photo_change = _patch_item_from_open_version(
+        admin,
         item_url,
         json={
-            "inspection_points": [
-                duplicate_field_point,
-                point_payload(points[1]),
-            ],
-            "reinspect": True,
+            "inspection_points": photo_requirement_changes,
+            "apply_to_open_sheets": True,
+            "reinspect": False,
         },
     )
-    assert duplicate_field_response.status_code == 422
-    assert duplicate_field_response.json()["error"]["code"] == (
-        "request.validation_failed"
-    )
-
-    point_client_alias = point_payload(point)
-    point_client_alias["client_id"] = point["id"]
-    point_client_alias_response = admin.patch(
-        item_url,
-        json={"inspection_points": [point_client_alias]},
-    )
-    assert point_client_alias_response.status_code == 422
-    assert point_client_alias_response.json()["error"]["code"] == (
-        "request.validation_failed"
-    )
-
-    numeric_field_alias = point_payload(point, field_type="number")
-    numeric_field_alias["text_standard"] = None
-    numeric_field_alias["numeric_standard"] = {
-        "value": "12",
-        "condition": "=",
-        "unit": "mm",
-        "measurement_field_id": point["measurement_fields"][0]["id"],
-        "measurement_field_client_id": point["measurement_fields"][0]["id"],
-    }
-    numeric_field_alias_response = admin.patch(
-        item_url,
-        json={"inspection_points": [numeric_field_alias]},
-    )
-    assert numeric_field_alias_response.status_code == 422
-    assert numeric_field_alias_response.json()["error"]["code"] == (
-        "request.validation_failed"
-    )
+    assert photo_change.status_code == 200, photo_change.text
+    current_snapshot = admin.get(f"/api/v1/inspection-tasks/{task_id}").json()[
+        "items"
+    ][0]["current_snapshot"]
+    assert {
+        point_row["evidence_requirements"][0]["min_count"]
+        for point_row in current_snapshot["inspection_points"]
+    } == {2}
+    assert current_snapshot != snapshot_after_rejections
 
 
 def test_reinspect_point_deletion_refreshes_only_the_changed_task_snapshot(
@@ -1903,8 +1909,10 @@ def test_reinspect_point_deletion_refreshes_only_the_changed_task_snapshot(
     def patch_item(item, points, *, reinspect=None):
         payload = {"inspection_points": points}
         if reinspect is not None:
+            payload["apply_to_open_sheets"] = True
             payload["reinspect"] = reinspect
-        return admin.patch(
+        return _patch_item_from_open_version(
+            admin,
             f"/api/v1/projects/{project.id}/inspection-items/{item.id}",
             json=payload,
         )
@@ -1968,7 +1976,8 @@ def test_reinspect_point_deletion_refreshes_only_the_changed_task_snapshot(
         reinspect=True,
     )
     assert patched.status_code == 200, patched.text
-    assert patched.json()["affected_tasks"][0]["needs_reinspection"] is False
+    assert patched.json()["title"] == "表面檢查"
+    assert isinstance(patched.json()["content_version"], str)
 
     task_readback = admin.get(f"/api/v1/inspection-tasks/{task_id}")
     assert task_readback.status_code == 200, task_readback.text
@@ -2034,37 +2043,96 @@ def test_project_item_change_requires_choice_and_returns_task_actions(
     world = _planning_world(db_session, make_client)
     project = world["project"]
     admin = world["admin"]
-    task = _create_sheet(world, "示範任務")
-
     item_url = (
         f"/api/v1/projects/{project.id}/inspection-items/{world['item'].id}"
     )
-    missing_choice = admin.patch(item_url, json={"title": "新標準"})
-    assert missing_choice.status_code == 422
+    seeded = _patch_item_from_open_version(
+        admin,
+        item_url,
+        json={
+            "inspection_points": [
+                {
+                    "id": str(
+                        db_session.scalar(
+                            select(ProjectInspectionPoint.id).where(
+                                ProjectInspectionPoint.project_inspection_item_id
+                                == world["item"].id
+                            )
+                        )
+                    ),
+                    "sequence": 1,
+                    "title": "檢查點",
+                    "instruction": "確認項目狀況",
+                    "text_standard": {"text": "初始標準"},
+                    "measurement_fields": [],
+                    "evidence_requirements": [{"min_count": 1}],
+                }
+            ]
+        },
+    )
+    assert seeded.status_code == 200, seeded.text
+    task = _create_sheet(world, "示範任務")
+    task_path = f"/api/v1/inspection-tasks/{task['id']}"
+    assert admin.post(f"{task_path}:dispatch").status_code == 200
+    assert admin.post(f"{task_path}:start").status_code == 200
+    _answer_task_na(db_session, task["id"], admin)
+    listed = admin.get(
+        f"/api/v1/projects/{project.id}/inspection-items",
+        params={"include": "points"},
+    )
+    assert listed.status_code == 200, listed.text
+    current_item = next(
+        row
+        for row in listed.json()["items"]
+        if row["id"] == str(world["item"].id)
+    )
+    source_point = current_item["inspection_points"][0]
+    changed_point = {
+        "id": source_point["id"],
+        "sequence": source_point["sequence"],
+        "title": source_point["title"],
+        "instruction": source_point["instruction"],
+        "text_standard": {"text": "變更後標準"},
+        "numeric_standard": None,
+        "measurement_fields": [],
+        "evidence_requirements": [
+            {"min_count": row["min_count"]}
+            for row in source_point["evidence_requirements"]
+        ],
+    }
+    proposal = {"inspection_points": [changed_point]}
+
+    missing_choice = _patch_item_from_open_version(
+        admin,
+        item_url,
+        json={**proposal, "apply_to_open_sheets": True},
+    )
+    assert missing_choice.status_code == 409
     assert missing_choice.json() == {
         "error": {
             "code": "project_inspection_item.reinspection_choice_required"
         }
     }
-    updated = admin.patch(
-        item_url, json={"title": "新標準", "reinspect": True}
+    updated = _patch_item_from_open_version(
+        admin,
+        item_url,
+        json={
+            **proposal,
+            "apply_to_open_sheets": True,
+            "reinspect": True,
+        },
     )
     assert updated.status_code == 200, updated.text
-    assert updated.json()["title"] == "新標準"
-    assert updated.json()["reinspection_selected"] is True
-    assert updated.json()["affected_tasks"] == [
-        {
-            "task_id": task["id"],
-            "prior_status": "DRAFT",
-            "status": "DRAFT",
-            "action": "draft_updated",
-            "needs_reinspection": False,
-        }
-    ]
+    assert isinstance(updated.json()["content_version"], str)
     db_session.expire_all()
     task_model = db_session.get(InspectionTask, UUID(task["id"]))
     assert task_model is not None
-    assert task_model.status == "DRAFT"
+    assert task_model.status == "IN_PROGRESS"
+    task_readback = admin.get(task_path)
+    assert task_readback.status_code == 200, task_readback.text
+    assert task_readback.json()["items"][0]["current_snapshot"][
+        "inspection_points"
+    ][0]["text_standard"] == {"text": "變更後標準"}
 
 
 def test_draft_task_allows_project_item_structure_update_in_place(
@@ -2075,7 +2143,8 @@ def test_draft_task_allows_project_item_structure_update_in_place(
     project = world["project"]
     item = world["item"]
     item_url = f"/api/v1/projects/{project.id}/inspection-items/{item.id}"
-    initial = admin.patch(
+    initial = _patch_item_from_open_version(
+        admin,
         item_url,
         json={
             "inspection_points": [
@@ -2118,10 +2187,12 @@ def test_draft_task_allows_project_item_structure_update_in_place(
     task = _create_sheet(world, "草稿結構更新", checklist_id=item.id)
     task_id = task["id"]
 
-    updated = admin.patch(
+    updated = _patch_item_from_open_version(
+        admin,
         item_url,
         json={
             "reinspect": True,
+            "apply_to_open_sheets": True,
             "inspection_points": [
                 {
                     "id": retained["id"],
@@ -2170,15 +2241,7 @@ def test_draft_task_allows_project_item_structure_update_in_place(
     ]
     assert updated_points[1]["title"] == "新增項次"
     assert updated_points[1]["id"] != original_points[1]["id"]
-    assert updated.json()["affected_tasks"] == [
-        {
-            "task_id": task_id,
-            "prior_status": "DRAFT",
-            "status": "DRAFT",
-            "action": "draft_updated",
-            "needs_reinspection": False,
-        }
-    ]
+    assert isinstance(updated.json()["content_version"], str)
     current_task = admin.get(f"/api/v1/inspection-tasks/{task_id}")
     assert current_task.status_code == 200
     assert current_task.json()["status"] == "DRAFT"
@@ -2192,7 +2255,7 @@ def test_draft_task_allows_project_item_structure_update_in_place(
     )
 
 
-def test_dispatched_project_item_rejects_standard_structure_changes(
+def test_dispatched_project_item_applies_structure_change_to_open_sheet(
     db_session, make_client
 ):
     world = _planning_world(db_session, make_client)
@@ -2202,7 +2265,8 @@ def test_dispatched_project_item_rejects_standard_structure_changes(
     item_url = f"/api/v1/projects/{project.id}/inspection-items/{item.id}"
     field_client_id = uuid4()
     second_field_client_id = uuid4()
-    created = admin.patch(
+    created = _patch_item_from_open_version(
+        admin,
         item_url,
         json={
             "inspection_points": [
@@ -2243,76 +2307,77 @@ def test_dispatched_project_item_rejects_standard_structure_changes(
     dispatched = admin.post(f"/api/v1/inspection-tasks/{task['id']}:dispatch")
     assert dispatched.status_code == 200, dispatched.text
 
-    def payload(*, kind="numeric", binding=None, unit="mm"):
-        numeric = None
-        text = None
-        active_binding = binding or fields[0]["id"]
-        if kind == "numeric":
-            numeric = {
-                "value": "12",
-                "condition": "=",
-                "unit": unit,
-                "measurement_field_client_id": active_binding,
+    new_field_client_id = str(uuid4())
+    point_body = {
+        "id": point["id"],
+        "sequence": point["sequence"],
+        "title": point["title"],
+        "instruction": point["instruction"],
+        "text_standard": point["text_standard"],
+        "numeric_standard": {
+            "value": point["numeric_standard"]["value"],
+            "condition": point["numeric_standard"]["condition"],
+            "unit": point["numeric_standard"]["unit"],
+            "measurement_field_client_id": fields[0]["id"],
+        },
+        "measurement_fields": [
+            {
+                "id": field["id"],
+                "client_id": field["id"],
+                "name": field["name"],
+                "field_type": field["field_type"],
+                "unit": field["unit"],
+                "required": field["required"],
+                "time_role": field["time_role"],
             }
-        elif kind == "text":
-            text = {"text": "文字標準可編"}
-        return {
+            for field in fields
+        ]
+        + [
+            {
+                "client_id": new_field_client_id,
+                "name": "新增查核欄位",
+                "field_type": "text",
+                "unit": None,
+            }
+        ],
+        "evidence_requirements": [
+            {"min_count": row["min_count"]}
+            for row in point["evidence_requirements"]
+        ],
+    }
+    response = _patch_item_from_open_version(
+        admin,
+        item_url,
+        json={
+            "inspection_points": [point_body],
+            "apply_to_open_sheets": True,
             "reinspect": False,
-            "inspection_points": [
-                {
-                    "id": point["id"],
-                    "sequence": 1,
-                    "title": "標題可編",
-                    "instruction": "說明可編",
-                    "text_standard": text,
-                    "numeric_standard": numeric,
-                    "measurement_fields": [
-                        {
-                            "id": fields[0]["id"],
-                            "client_id": fields[0]["id"],
-                            "name": "欄位名稱可編",
-                            "field_type": "number",
-                            "unit": (
-                                None
-                                if kind == "numeric"
-                                and active_binding == fields[0]["id"]
-                                else "mm"
-                            ),
-                        },
-                        {
-                            "id": fields[1]["id"],
-                            "client_id": fields[1]["id"],
-                            "name": "寬度",
-                            "field_type": "number",
-                            "unit": (
-                                None
-                                if kind == "numeric"
-                                and active_binding == fields[1]["id"]
-                                else "mm"
-                            ),
-                        },
-                    ],
-                    "evidence_requirements": [{"min_count": 1}],
-                }
-            ],
-        }
-
-    changed_field_unit = payload()
-    changed_field_unit["inspection_points"][0]["measurement_fields"][1][
-        "unit"
-    ] = "cm"
-    invalid_payloads = [
-        payload(kind="text"),
-        payload(binding=fields[1]["id"]),
-        changed_field_unit,
-        payload(unit="cm"),
-    ]
-    for index, invalid in enumerate(invalid_payloads):
-        response = admin.patch(item_url, json=invalid)
-        assert response.status_code == 422, f"case {index}: {response.text}"
-        assert response.json()["error"]["code"] == (
-            "project_inspection_item.structure_locked"
-        ), f"case {index}: {response.text}"
+        },
+    )
+    assert response.status_code == 200, response.text
+    updated_point = response.json()["inspection_points"][0]
+    assert len(updated_point["measurement_fields"]) == 3
+    task_detail = admin.get(f"/api/v1/inspection-tasks/{task['id']}")
+    assert task_detail.status_code == 200, task_detail.text
+    current_fields = task_detail.json()["items"][0]["current_snapshot"][
+        "inspection_points"
+    ][0]["measurement_fields"]
+    assert len(current_fields) == 3
+    new_field = next(
+        field
+        for field in updated_point["measurement_fields"]
+        if field["name"] == "新增查核欄位"
+    )
+    old_field_ids = {field["id"] for field in fields}
+    response_field_ids = {
+        field["id"] for field in updated_point["measurement_fields"]
+    }
+    snapshot_field_ids = {field["id"] for field in current_fields}
+    assert old_field_ids <= response_field_ids
+    assert len(response_field_ids) == 3
+    assert new_field["id"] != new_field_client_id
+    assert snapshot_field_ids == response_field_ids
+    assert new_field["name"] == "新增查核欄位"
 
 
 def test_project_item_invalid_structure_precedes_missing_reinspect_choice(
@@ -2327,9 +2392,13 @@ def test_project_item_invalid_structure_precedes_missing_reinspect_choice(
         f"/inspection-items/{world['item'].id}"
     )
     # 驗證結構錯誤先回 fields，避免缺少 reinspect 遮蔽可修正原因。
-    invalid = admin.patch(
+    invalid = _patch_item_from_open_version(
+        admin,
         item_url,
-        json={"inspection_points": [_item_point([])]},
+        json={
+            "inspection_points": [_item_point([])],
+            "preview_token": "opaque-invalid-proposal",
+        },
     )
 
     assert invalid.status_code == 422, invalid.text
@@ -2661,17 +2730,17 @@ def test_task_lifecycle_completion_archiving_and_assignment_are_api_gated(
         == "inspection_task.invalid_transition"
     )
 
-    reopened = admin.patch(
-        item_url, json={"title": "標準變更", "reinspect": True}
+    reopened = _patch_item_from_open_version(
+        admin, item_url, json={"title": "標準變更", "reinspect": True}
     )
     assert reopened.status_code == 200, reopened.text
-    assert reopened.json()["affected_tasks"][0]["action"] == "updated"
-    assert reopened.json()["affected_tasks"][0]["status"] == "COMPLETED"
-    corrected = admin.patch(
-        item_url, json={"instruction": "只修正文案", "reinspect": False}
+    assert reopened.json()["title"] == "標準變更"
+    assert isinstance(reopened.json()["content_version"], str)
+    corrected = _patch_item_from_open_version(
+        admin, item_url, json={"instruction": "只修正文案", "reinspect": False}
     )
     assert corrected.status_code == 200, corrected.text
-    assert corrected.json()["affected_tasks"][0]["status"] == "COMPLETED"
+    assert corrected.json()["instruction"] == "只修正文案"
     db_session.expire_all()
     db_session.refresh(completed_item)
     db_session.refresh(completed_snapshot)
@@ -2705,7 +2774,8 @@ def test_task_lifecycle_completion_archiving_and_assignment_are_api_gated(
     )
     assert cancelled.status_code == 200, cancelled.text
     assert cancelled.json()["cancelled_from"] == "IN_PROGRESS"
-    locked_location = admin.patch(
+    locked_location = _patch_item_from_open_version(
+        admin,
         f"/api/v1/inspection-tasks/{cancel_task_id}",
         json={"zone_id": None, "location_text": "取消後不可改"},
     )
@@ -2755,8 +2825,8 @@ def test_sheet_task_and_zone_api_boundary(db_session, make_client):
     zone = admin.post(f"{project_path}/zones", json={"name": "DEMO zone"})
     assert zone.status_code == 201, zone.text
     zone_id = zone.json()["id"]
-    renamed = admin.patch(
-        f"{project_path}/zones/{zone_id}", json={"name": "DEMO renamed"}
+    renamed = _patch_item_from_open_version(
+        admin, f"{project_path}/zones/{zone_id}", json={"name": "DEMO renamed"}
     )
     assert renamed.status_code == 200, renamed.text
     assert renamed.json()["name"] == "DEMO renamed"
@@ -2816,7 +2886,8 @@ def test_project_item_api_refreshes_snapshot_and_respects_archived_project(
     item_url = (
         f"/api/v1/projects/{project.id}/inspection-items/{world['item'].id}"
     )
-    initial = admin.patch(
+    initial = _patch_item_from_open_version(
+        admin,
         item_url,
         json={
             "inspection_points": [
@@ -2843,10 +2914,12 @@ def test_project_item_api_refreshes_snapshot_and_respects_archived_project(
         unchanged_snapshot.json()["items"][0]["current_snapshot"]["title"]
         == "表面檢查"
     )
-    corrected = admin.patch(
+    corrected = _patch_item_from_open_version(
+        admin,
         item_url,
         json={
             "title": "文字更正",
+            "apply_to_open_sheets": True,
             "reinspect": False,
             "inspection_points": [
                 {
@@ -2862,7 +2935,8 @@ def test_project_item_api_refreshes_snapshot_and_respects_archived_project(
         },
     )
     assert corrected.status_code == 200, corrected.text
-    assert corrected.json()["affected_tasks"][0]["action"] == "draft_updated"
+    assert corrected.json()["title"] == "文字更正"
+    assert isinstance(corrected.json()["content_version"], str)
     refreshed = admin.get(f"/api/v1/inspection-tasks/{task_id}").json()
     assert refreshed["items"][0]["current_snapshot"]["title"] == "文字更正"
     assert refreshed["items"][0]["current_snapshot"]["inspection_points"][0][
@@ -2871,15 +2945,21 @@ def test_project_item_api_refreshes_snapshot_and_respects_archived_project(
 
     project.lifecycle_state = "ARCHIVED"
     db_session.commit()
-    rejected = admin.patch(
-        item_url, json={"title": "封存中修改", "reinspect": False}
+    rejected = _patch_item_from_open_version(
+        admin, item_url, json={"title": "封存中修改", "reinspect": False}
     )
     assert rejected.status_code == 409
     assert rejected.json()["error"]["code"] == "project.archived"
     project.lifecycle_state = "ACTIVE"
     db_session.commit()
-    resumed = admin.patch(
-        item_url, json={"title": "解除封存後修改", "reinspect": False}
+    resumed = _patch_item_from_open_version(
+        admin,
+        item_url,
+        json={
+            "title": "解除封存後修改",
+            "apply_to_open_sheets": True,
+            "reinspect": False,
+        },
     )
     assert resumed.status_code == 200, resumed.text
 
@@ -3286,8 +3366,8 @@ def test_inspection_task_error_codes_and_project_archive_guard(
     assert long_zone.status_code == 422
     assert long_zone.json()["error"]["code"] == "project_zone.invalid_name"
     zone = admin.post(f"{base}/zones", json={"name": "初始分區"}).json()
-    renamed = admin.patch(
-        f"{base}/zones/{zone['id']}", json={"name": "更新分區"}
+    renamed = _patch_item_from_open_version(
+        admin, f"{base}/zones/{zone['id']}", json={"name": "更新分區"}
     )
     assert renamed.status_code == 200, renamed.text
     assert renamed.json() == {
@@ -3326,6 +3406,12 @@ def test_inspection_task_error_codes_and_project_archive_guard(
         "inspection_task.invalid_project_item"
     )
 
+    seeded = _patch_item_from_open_version(
+        admin,
+        f"{base}/inspection-items/{world['item'].id}",
+        json={"inspection_points": [_item_point([{"min_count": 1}])]},
+    )
+    assert seeded.status_code == 200, seeded.text
     task = _create_sheet(
         world,
         "示範任務",
@@ -3341,20 +3427,72 @@ def test_inspection_task_error_codes_and_project_archive_guard(
         "inspection_task.invalid_transition"
     )
     assert admin.post(f"{task_path}:start").status_code == 200
-    locked_location = admin.patch(
-        task_path, json={"zone_id": zone["id"], "location_text": "新地點"}
+    locked_location = _patch_item_from_open_version(
+        admin,
+        task_path,
+        json={"zone_id": zone["id"], "location_text": "新地點"},
     )
     assert locked_location.status_code == 200
-    task_item = (
-        db_session.query(TaskInspectionItem)
-        .filter_by(task_id=UUID(task_id))
-        .one()
-    )
-    task_item.item_status = "COMPLETED"
-    db_session.commit()
+    _answer_task_na(db_session, task_id, admin)
     item_path = f"{base}/inspection-items/{world['item'].id}"
+    listed = admin.get(
+        f"{base}/inspection-items", params={"include": "points"}
+    )
+    assert listed.status_code == 200, listed.text
+    checklist = next(
+        row
+        for row in listed.json()["items"]
+        if row["id"] == str(world["item"].id)
+    )
+    point = checklist["inspection_points"][0]
+    changed_point = {
+        "id": point["id"],
+        "sequence": point["sequence"],
+        "title": point["title"],
+        "instruction": point["instruction"],
+        "text_standard": {"text": "待重查標準"},
+        "numeric_standard": None,
+        "measurement_fields": [
+            {
+                "id": field["id"],
+                "client_id": field["id"],
+                "name": field["name"],
+                "field_type": field["field_type"],
+                "unit": field["unit"],
+                "required": field["required"],
+                "time_role": field["time_role"],
+            }
+            for field in point["measurement_fields"]
+        ],
+        "evidence_requirements": [
+            {"min_count": row["min_count"]}
+            for row in point["evidence_requirements"]
+        ],
+    }
+    proposal = {
+        "content_version": checklist["content_version"],
+        "inspection_points": [changed_point],
+    }
+    preview = admin.post(item_path + ":preview-change", json=proposal)
+    assert preview.status_code == 200, preview.text
+    preview_sheet = next(
+        row for row in preview.json()["open_sheets"] if row["id"] == task_id
+    )
+    preview_point = next(
+        row
+        for row in preview_sheet["points"]
+        if row["point_id"] == point["id"]
+    )
+    assert preview_point["change"] == "STANDARD"
+    assert preview_point["has_result"] is True
     changed = admin.patch(
-        item_path, json={"title": "待重查標準", "reinspect": True}
+        item_path,
+        json={
+            **proposal,
+            "preview_token": preview.json()["preview_token"],
+            "apply_to_open_sheets": True,
+            "reinspect": True,
+        },
     )
     assert changed.status_code == 200, changed.text
     incomplete = admin.post(f"{task_path}:complete")
@@ -3429,7 +3567,8 @@ def test_inspection_task_error_codes_and_project_archive_guard(
         .select_from(AuditLog)
         .where(AuditLog.project_id == world["project"].id)
     )
-    rejected = admin.patch(
+    rejected = _patch_item_from_open_version(
+        admin,
         f"{base}/inspection-items/{world['item_two'].id}",
         json={"title": "封存拒絕後不得變更", "reinspect": False},
     )
@@ -3509,14 +3648,17 @@ def test_task_rename_validates_permissions_state_and_audit(
     manager = world["field_two"]
 
     for invalid_name in ("   ", "x" * 129):
-        invalid = admin.patch(task_path, json={"name": invalid_name})
+        invalid = _patch_item_from_open_version(
+            admin, task_path, json={"name": invalid_name}
+        )
         assert invalid.status_code == 422
         assert invalid.json()["error"]["code"] == (
             "inspection_task.invalid_name"
         )
     original_detail = admin.get(task_path).json()
 
-    rejected_combined = admin.patch(
+    rejected_combined = _patch_item_from_open_version(
+        admin,
         task_path,
         json={"name": "雙用途欄位", "zone_id": None, "location_text": None},
     )
@@ -3632,7 +3774,8 @@ def test_task_rename_validates_permissions_state_and_audit(
     )
     project.lifecycle_state = "ARCHIVED"
     db_session.commit()
-    archived_rename = admin.patch(
+    archived_rename = _patch_item_from_open_version(
+        admin,
         f"/api/v1/inspection-tasks/{archived_task['id']}",
         json={"name": "封存後不可改"},
     )
@@ -3647,13 +3790,13 @@ def test_task_creation_rejects_items_without_points_atomically(
     admin = world["admin"]
     project = world["project"]
     empty_item = world["item_two"]
-    empty_item_url = (
-        f"/api/v1/projects/{project.id}/inspection-items/{empty_item.id}"
+    # API 已禁止零點位；模擬舊版或損壞資料，保留開單端原子拒絕守門。
+    db_session.execute(
+        delete(ProjectInspectionPoint).where(
+            ProjectInspectionPoint.project_inspection_item_id == empty_item.id
+        )
     )
-    # IP-AC15 允許未被 Task 使用的項目暫時沒有點位；Task 建立端仍須拒絕。
-    emptied = admin.patch(empty_item_url, json={"inspection_points": []})
-    assert emptied.status_code == 200, emptied.text
-    assert emptied.json()["inspection_points"] == []
+    db_session.commit()
     create_url = f"/api/v1/projects/{project.id}/inspection-tasks:create-batch"
     audit_count = db_session.scalar(
         select(func.count())
@@ -3734,7 +3877,7 @@ def test_task_creation_rejects_items_without_points_atomically(
     list_url = f"/api/v1/projects/{project.id}/inspection-items"
 
     def read_points() -> list[dict]:
-        listed = admin.get(list_url)
+        listed = admin.get(list_url, params={"include": "points"})
         assert listed.status_code == 200, listed.text
         return next(
             item["inspection_points"]
@@ -3745,11 +3888,14 @@ def test_task_creation_rejects_items_without_points_atomically(
     _create_sheet(world, "DEMO used")
     before = read_points()
     assert before
-    emptied_used = admin.patch(used_item_url, json={"inspection_points": []})
-    assert emptied_used.status_code == 422, emptied_used.text
-    assert emptied_used.json()["error"]["code"] == (
-        "project_inspection_item.points_required"
+    emptied_used = _patch_item_from_open_version(
+        admin, used_item_url, json={"inspection_points": []}
     )
+    assert emptied_used.status_code == 422, emptied_used.text
+    assert emptied_used.json()["error"]["code"] == "request.validation_failed"
+    assert emptied_used.json()["error"]["fields"] == [
+        {"path": "/inspection_points", "code": "field.too_short"}
+    ]
     assert read_points() == before
 
 
@@ -3771,13 +3917,12 @@ def test_cancelled_task_restore_uses_current_item_standard(
     item_path = (
         f"/api/v1/projects/{project_id}/inspection-items/{world['item'].id}"
     )
-    changed = admin.patch(
-        item_path, json={"title": "目前採用標準", "reinspect": False}
+    changed = _patch_item_from_open_version(
+        admin, item_path, json={"title": "目前採用標準", "reinspect": False}
     )
     assert changed.status_code == 200, changed.text
-    assert changed.json()["affected_tasks"][0]["action"] == (
-        "apply_current_standard_on_restore"
-    )
+    assert changed.json()["title"] == "目前採用標準"
+    assert isinstance(changed.json()["content_version"], str)
     restored = admin.post(f"{task_path}:restore")
     assert restored.status_code == 200, restored.text
     assert restored.json()["status"] == "IN_PROGRESS"
@@ -3841,12 +3986,14 @@ def test_project_item_patch_rejects_invalid_point_structure(
         f"/api/v1/projects/{world['project'].id}"
         f"/inspection-items/{world['item'].id}"
     )
-    two_rows = admin.patch(
+    two_rows = _patch_item_from_open_version(
+        admin,
         item_url,
         json={
+            "preview_token": "opaque-invalid-proposal",
             "inspection_points": [
                 _item_point([{"min_count": 1}, {"min_count": 2}])
-            ]
+            ],
         },
     )
     assert two_rows.status_code == 422, two_rows.text
@@ -3857,8 +4004,13 @@ def test_project_item_patch_rejects_invalid_point_structure(
             "code": "field.too_long",
         }
     ]
-    no_rows = admin.patch(
-        item_url, json={"inspection_points": [_item_point([])]}
+    no_rows = _patch_item_from_open_version(
+        admin,
+        item_url,
+        json={
+            "inspection_points": [_item_point([])],
+            "preview_token": "opaque-invalid-proposal",
+        },
     )
     assert no_rows.status_code == 422, no_rows.text
     assert no_rows.json()["error"]["fields"] == [
@@ -3867,13 +4019,15 @@ def test_project_item_patch_rejects_invalid_point_structure(
             "code": "field.too_short",
         }
     ]
-    repeated_sequence = admin.patch(
+    repeated_sequence = _patch_item_from_open_version(
+        admin,
         item_url,
         json={
+            "preview_token": "opaque-invalid-proposal",
             "inspection_points": [
                 _item_point([{"min_count": 1}]),
                 _item_point([{"min_count": 1}]),
-            ]
+            ],
         },
     )
     assert repeated_sequence.status_code == 422, repeated_sequence.text
@@ -3891,9 +4045,19 @@ def test_project_item_patch_rejects_invalid_point_structure(
         },
     ]
     client_id = str(uuid4())
-    bound_unit = admin.patch(
-        item_url,
+    opened = admin.get(
+        f"/api/v1/projects/{world['project'].id}/inspection-items",
+        params={"include": "points"},
+    )
+    opened_item = next(
+        row
+        for row in opened.json()["items"]
+        if row["id"] == str(world["item"].id)
+    )
+    bound_unit = admin.post(
+        item_url + ":preview-change",
         json={
+            "content_version": opened_item["content_version"],
             "inspection_points": [
                 {
                     "sequence": 1,
@@ -3910,12 +4074,12 @@ def test_project_item_patch_rejects_invalid_point_structure(
                             "client_id": client_id,
                             "name": "綁定欄位",
                             "field_type": "number",
-                            "unit": "mm",
+                            "unit": "cm",
                         }
                     ],
                     "evidence_requirements": [{"min_count": 1}],
                 }
-            ]
+            ],
         },
     )
     assert bound_unit.status_code == 422, bound_unit.text
@@ -3948,6 +4112,15 @@ def test_project_item_patch_orders_mixed_errors_by_body_position(
         f"/inspection-items/{world['item'].id}"
     )
     client_id = str(uuid4())
+    opened = admin.get(
+        f"/api/v1/projects/{world['project'].id}/inspection-items",
+        params={"include": "points"},
+    )
+    opened_item = next(
+        row
+        for row in opened.json()["items"]
+        if row["id"] == str(world["item"].id)
+    )
     bound_point = {
         "sequence": 1,
         "title": "量測項次",
@@ -3963,7 +4136,7 @@ def test_project_item_patch_orders_mixed_errors_by_body_position(
                 "client_id": client_id,
                 "name": "綁定欄位",
                 "field_type": "number",
-                "unit": "mm",
+                "unit": "cm",
             }
         ],
         "evidence_requirements": [{"min_count": 1}],
@@ -3971,13 +4144,14 @@ def test_project_item_patch_orders_mixed_errors_by_body_position(
 
     # sequence 重複在彙整階段才偵測，晚於 unit 違規；但同一項次的
     # sequence 在模型中排在 measurement_fields 之前，須依本文位置排序。
-    response = admin.patch(
-        item_url,
+    response = admin.post(
+        item_url + ":preview-change",
         json={
+            "content_version": opened_item["content_version"],
             "inspection_points": [
                 bound_point,
                 _item_point([{"min_count": 1}]),
-            ]
+            ],
         },
     )
 
@@ -4010,7 +4184,8 @@ def test_one_photo_requirement_keeps_task_flows_working(
     item_url = (
         f"/api/v1/projects/{project_id}/inspection-items/{world['item'].id}"
     )
-    patched = admin.patch(
+    patched = _patch_item_from_open_version(
+        admin,
         item_url,
         json={"inspection_points": [_item_point([{"min_count": 3}])]},
     )
@@ -4018,9 +4193,11 @@ def test_one_photo_requirement_keeps_task_flows_working(
     point_id = patched.json()["inspection_points"][0]["id"]
     task = _create_sheet(world, "單一照片需求")
 
-    used_by_draft = admin.patch(
+    used_by_draft = _patch_item_from_open_version(
+        admin,
         item_url,
         json={
+            "apply_to_open_sheets": True,
             "reinspect": True,
             "inspection_points": [
                 {
@@ -4031,9 +4208,7 @@ def test_one_photo_requirement_keeps_task_flows_working(
         },
     )
     assert used_by_draft.status_code == 200, used_by_draft.text
-    assert used_by_draft.json()["affected_tasks"][0]["action"] == (
-        "draft_updated"
-    )
+    assert used_by_draft.json()["content_version"]
 
     task_path = f"/api/v1/inspection-tasks/{task['id']}"
     assert admin.post(f"{task_path}:dispatch").status_code == 200
@@ -4045,7 +4220,7 @@ def test_one_photo_requirement_keeps_task_flows_working(
     assert restored.json()["status"] == "IN_PROGRESS"
 
 
-def test_cancelled_task_locks_structure_when_reinspection_is_false(
+def test_cancelled_task_does_not_lock_source_structure(
     db_session, make_client
 ):
     world = _planning_world(db_session, make_client)
@@ -4054,7 +4229,8 @@ def test_cancelled_task_locks_structure_when_reinspection_is_false(
     item_id = world["item"].id
     item_url = f"/api/v1/projects/{project_id}/inspection-items/{item_id}"
     current_point = _item_point([{"min_count": 1}])
-    created = admin.patch(
+    created = _patch_item_from_open_version(
+        admin,
         item_url,
         json={"inspection_points": [current_point]},
     )
@@ -4066,6 +4242,9 @@ def test_cancelled_task_locks_structure_when_reinspection_is_false(
     cancelled = admin.post(f"{task_url}:cancel", json={"reason": "計畫調整"})
     assert cancelled.status_code == 200, cancelled.text
     assert cancelled.json()["status"] == "CANCELLED"
+    before = admin.get(task_url)
+    assert before.status_code == 200, before.text
+    before_snapshot = before.json()["items"][0]["current_snapshot"]
 
     added_point = {
         "sequence": 2,
@@ -4075,17 +4254,21 @@ def test_cancelled_task_locks_structure_when_reinspection_is_false(
         "measurement_fields": [],
         "evidence_requirements": [{"min_count": 1}],
     }
-    locked = admin.patch(
+    changed = _patch_item_from_open_version(
+        admin,
         item_url,
         json={
             "reinspect": False,
             "inspection_points": [current_point, added_point],
         },
     )
-    assert locked.status_code == 422, locked.text
-    assert locked.json()["error"]["code"] == (
-        "project_inspection_item.structure_locked"
-    ), locked.text
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["title"] == "表面檢查"
+    assert len(changed.json()["inspection_points"]) == 2
+    after = admin.get(task_url)
+    assert after.status_code == 200, after.text
+    assert after.json()["status"] == "CANCELLED"
+    assert after.json()["items"][0]["current_snapshot"] == before_snapshot
 
 
 def _items_world(db_session, make_client, name):
@@ -4233,56 +4416,104 @@ def test_field_assignee_summary_exposes_project_archive_context(
 def test_fev_item_scoped_photo_impact_and_invalidation(
     db_session, make_client, monkeypatch, tmp_path
 ):
-    """FEV-AC16／26：同 Task 只有 X 作廢，Y 照片不能誤算為 X 已有結果。"""
-    from app.models import Evidence, TaskSnapshotPoint
+    """FEV-AC16／26：兩張單各自保留有效照片與點位覆蓋範圍。"""
+    from app.models import Evidence, EvidencePointLink, TaskSnapshotPoint
     from tests.api.test_evidence_upload import _jpeg, _upload
 
     monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path))
-    w = _planning_world(db_session, make_client)
-    admin, project = w["admin"], w["project"].id
+    world = _planning_world(db_session, make_client)
+    admin, project_id = world["admin"], world["project"].id
+
+    for key in ("item", "item_two"):
+        listed = admin.get(
+            f"/api/v1/projects/{project_id}/inspection-items",
+            params={"include": "points"},
+        )
+        assert listed.status_code == 200, listed.text
+        checklist = next(
+            row
+            for row in listed.json()["items"]
+            if row["id"] == str(world[key].id)
+        )
+        source_point = checklist["inspection_points"][0]
+        point_body = {
+            "id": source_point["id"],
+            "sequence": source_point["sequence"],
+            "title": source_point["title"],
+            "instruction": source_point["instruction"],
+            "text_standard": source_point["text_standard"],
+            "numeric_standard": None,
+            "measurement_fields": [
+                {
+                    "id": field["id"],
+                    "client_id": field["id"],
+                    "name": field["name"],
+                    "field_type": field["field_type"],
+                    "unit": field["unit"],
+                    "required": field["required"],
+                    "time_role": field["time_role"],
+                }
+                for field in source_point["measurement_fields"]
+            ],
+            "evidence_requirements": [{"min_count": 1}],
+        }
+        item_url = (
+            f"/api/v1/projects/{project_id}/inspection-items/{world[key].id}"
+        )
+        seeded = _patch_item_from_open_version(
+            admin, item_url, json={"inspection_points": [point_body]}
+        )
+        assert seeded.status_code == 200, seeded.text
+
+    # SHT-R02：每張 Task 只套用一張 Checklist，X 與 Y 用正式開單分開建立。
     task_ids = {
         key: _create_sheet(
-            w,
+            world,
             f"照片範圍 {key}",
-            checklist_id=w[key].id,
-            assignee_id=w["field_user"].id,
+            checklist_id=world[key].id,
+            assignee_id=world["field_user"].id,
         )["id"]
         for key in ("item", "item_two")
     }
     for task_id in task_ids.values():
-        assert (
-            admin.post(
-                f"/api/v1/inspection-tasks/{task_id}:dispatch"
-            ).status_code
-            == 200
+        dispatched = admin.post(f"/api/v1/inspection-tasks/{task_id}:dispatch")
+        assert dispatched.status_code == 200, dispatched.text
+        started = world["field"].post(
+            f"/api/v1/inspection-tasks/{task_id}:start"
         )
-        assert (
-            w["field"]
-            .post(f"/api/v1/inspection-tasks/{task_id}:start")
-            .status_code
-            == 200
-        )
-    items = {}
-    for key, task_id in task_ids.items():
-        items[w[key].id] = db_session.scalar(
+        assert started.status_code == 200, started.text
+
+    task_items = {
+        key: db_session.scalar(
             select(TaskInspectionItem).where(
-                TaskInspectionItem.task_id == UUID(task_id)
+                TaskInspectionItem.task_id == UUID(task_ids[key])
             )
         )
+        for key in task_ids
+    }
+    assert all(task_items.values())
 
-    def upload(key, overview=False):
-        item = items[w[key].id]
-        task_id = task_ids[key]
-        point = db_session.scalar(
+    def source_point_id(key):
+        task_item = task_items[key]
+        assert task_item is not None
+        return db_session.scalars(
             select(TaskSnapshotPoint.source_point_id)
             .join(TaskRequirementSnapshot)
-            .where(TaskRequirementSnapshot.task_inspection_item_id == item.id)
-        )
+            .where(
+                TaskRequirementSnapshot.task_inspection_item_id
+                == task_item.id,
+                TaskRequirementSnapshot.is_current.is_(True),
+            )
+        ).one()
+
+    def upload(key, *, overview=False):
+        task_item = task_items[key]
+        assert task_item is not None
         response = _upload(
-            w,
-            task_id,
-            item.id,
-            [] if overview else point,
+            world,
+            task_ids[key],
+            task_item.id,
+            [] if overview else source_point_id(key),
             _jpeg(),
             uuid4(),
             is_overview="true" if overview else "false",
@@ -4290,40 +4521,305 @@ def test_fev_item_scoped_photo_impact_and_invalidation(
         assert response.status_code == 201, response.text
         return UUID(response.json()["id"])
 
-    def impact(key):
+    def task_has_record(key):
         response = admin.get(
-            f"/api/v1/projects/{project}/inspection-items/{w[key].id}/tasks"
+            f"/api/v1/projects/{project_id}/inspection-items/"
+            f"{world[key].id}/tasks",
+            params={"limit": 100},
         )
         assert response.status_code == 200, response.text
-        return response.json()["items"][0]["has_result"]
+        task = next(
+            row
+            for row in response.json()["items"]
+            if row["id"] == task_ids[key]
+        )
+        return task["has_record"]
 
-    other = upload("item_two")
-    assert impact("item") is False
-    assert impact("item_two") is True
-    regular, overview = upload("item"), upload("item", True)
-    assert impact("item") is True
+    def preview_has_result(key):
+        item_url = (
+            f"/api/v1/projects/{project_id}/inspection-items/{world[key].id}"
+        )
+        listed = admin.get(
+            f"/api/v1/projects/{project_id}/inspection-items",
+            params={"include": "points"},
+        )
+        assert listed.status_code == 200, listed.text
+        checklist = next(
+            row
+            for row in listed.json()["items"]
+            if row["id"] == str(world[key].id)
+        )
+        source_point = checklist["inspection_points"][0]
+        point_body = {
+            "id": source_point["id"],
+            "sequence": source_point["sequence"],
+            "title": source_point["title"],
+            "instruction": source_point["instruction"] + " preview",
+            "text_standard": source_point["text_standard"],
+            "numeric_standard": None,
+            "measurement_fields": [
+                {
+                    "id": field["id"],
+                    "client_id": field["id"],
+                    "name": field["name"],
+                    "field_type": field["field_type"],
+                    "unit": field["unit"],
+                    "required": field["required"],
+                    "time_role": field["time_role"],
+                }
+                for field in source_point["measurement_fields"]
+            ],
+            "evidence_requirements": [
+                {"min_count": row["min_count"]}
+                for row in source_point["evidence_requirements"]
+            ],
+        }
+        response = admin.post(
+            item_url + ":preview-change",
+            json={
+                "content_version": checklist["content_version"],
+                "inspection_points": [point_body],
+            },
+        )
+        assert response.status_code == 200, response.text
+        sheet = next(
+            row
+            for row in response.json()["open_sheets"]
+            if row["id"] == task_ids[key]
+        )
+        point = next(
+            row
+            for row in sheet["points"]
+            if row["point_id"] == source_point["id"]
+        )
+        return point["has_result"]
+
+    def field_photos(key):
+        task_item = task_items[key]
+        assert task_item is not None
+        response = world["field"].get(
+            f"/api/v1/field/inspection-tasks/{task_ids[key]}/photos",
+            params={"item_id": str(task_item.id)},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["items"]
+
+    def coverage(key):
+        task_item = task_items[key]
+        assert task_item is not None
+        response = world["field"].get(
+            f"/api/v1/field/inspection-tasks/{task_ids[key]}/evidence"
+        )
+        assert response.status_code == 200, response.text
+        item = next(
+            row
+            for row in response.json()["items"]
+            if row["item_id"] == str(task_item.id)
+        )
+        point = next(
+            row
+            for row in item["points"]
+            if row["id"] == str(source_point_id(key))
+        )
+        return item["overview_count"], point["photo_count"]
+
+    x_snapshot_before = (
+        world["field"]
+        .get(f"/api/v1/inspection-tasks/{task_ids['item']}")
+        .json()["items"][0]["current_snapshot"]
+    )
+    y_snapshot_before = (
+        world["field"]
+        .get(f"/api/v1/inspection-tasks/{task_ids['item_two']}")
+        .json()["items"][0]["current_snapshot"]
+    )
+    assert task_has_record("item") is False
+    assert task_has_record("item_two") is False
+    assert preview_has_result("item") is False
+    assert preview_has_result("item_two") is False
+
+    y_photo = upload("item_two")
+    assert task_has_record("item") is False
+    assert task_has_record("item_two") is True
+    assert field_photos("item") == []
+    y_photos = field_photos("item_two")
+    assert [row["id"] for row in y_photos] == [str(y_photo)]
+    assert len(y_photos[0]["point_ids"]) == 1
+    assert coverage("item") == (0, 0)
+    assert coverage("item_two") == (0, 1)
+    assert preview_has_result("item") is False
+    assert preview_has_result("item_two") is False
+
+    x_regular = upload("item")
+    x_overview = upload("item", overview=True)
+    assert task_has_record("item") is True
+    assert task_has_record("item_two") is True
+    x_photos = field_photos("item")
+    assert {row["id"] for row in x_photos} == {
+        str(x_regular),
+        str(x_overview),
+    }
+    regular_row = next(row for row in x_photos if row["id"] == str(x_regular))
+    overview_row = next(
+        row for row in x_photos if row["id"] == str(x_overview)
+    )
+    assert regular_row["point_ids"] == [str(source_point_id("item"))]
+    assert overview_row["point_ids"] == []
+    assert coverage("item") == (1, 1)
+    assert coverage("item_two") == (0, 1)
+    assert preview_has_result("item") is False
+    assert preview_has_result("item_two") is False
+
+    listed = admin.get(
+        f"/api/v1/projects/{project_id}/inspection-items",
+        params={"include": "points"},
+    )
+    assert listed.status_code == 200, listed.text
+    checklist = next(
+        row
+        for row in listed.json()["items"]
+        if row["id"] == str(world["item"].id)
+    )
+    source_point = checklist["inspection_points"][0]
+    standard_point = {
+        "id": source_point["id"],
+        "sequence": source_point["sequence"],
+        "title": source_point["title"],
+        "instruction": source_point["instruction"],
+        "text_standard": {"text": "標準變更後"},
+        "numeric_standard": None,
+        "measurement_fields": [
+            {
+                "id": field["id"],
+                "client_id": field["id"],
+                "name": field["name"],
+                "field_type": field["field_type"],
+                "unit": field["unit"],
+                "required": field["required"],
+                "time_role": field["time_role"],
+            }
+            for field in source_point["measurement_fields"]
+        ],
+        "evidence_requirements": [
+            {"min_count": row["min_count"]}
+            for row in source_point["evidence_requirements"]
+        ],
+    }
+    item_url = (
+        f"/api/v1/projects/{project_id}/inspection-items/{world['item'].id}"
+    )
+    preview_body = {
+        "content_version": checklist["content_version"],
+        "inspection_points": [standard_point],
+    }
+    preview = admin.post(item_url + ":preview-change", json=preview_body)
+    assert preview.status_code == 200, preview.text
+    x_sheet_preview = next(
+        row
+        for row in preview.json()["open_sheets"]
+        if row["id"] == task_ids["item"]
+    )
+    x_point_preview = next(
+        row
+        for row in x_sheet_preview["points"]
+        if row["point_id"] == source_point["id"]
+    )
+    assert x_point_preview == {
+        "point_id": source_point["id"],
+        "change": "STANDARD",
+        "has_result": False,
+        "draft_count": 0,
+    }
     changed = admin.patch(
-        f"/api/v1/projects/{project}/inspection-items/{w['item'].id}",
-        json={"title": "新標準", "reinspect": True},
+        item_url,
+        json={
+            **preview_body,
+            "preview_token": preview.json()["preview_token"],
+            "apply_to_open_sheets": True,
+            "reinspect": True,
+        },
     )
     assert changed.status_code == 200, changed.text
     db_session.expire_all()
-    for photo_id in (regular, overview):
-        assert (
-            db_session.get(Evidence, photo_id).void_reason
-            == "STANDARD_CHANGED"
+
+    x_link = db_session.scalars(
+        select(EvidencePointLink).where(
+            EvidencePointLink.evidence_id == x_regular,
+            EvidencePointLink.source_point_id == UUID(source_point["id"]),
         )
-    assert db_session.get(Evidence, other).voided_at is None
-    assert impact("item") is False
-    assert impact("item_two") is True
-    # T6 內部相容旗標固定為 false；照片與結果歷史另行驗證。
-    corrected = admin.patch(
-        f"/api/v1/projects/{project}/inspection-items/{w['item'].id}",
-        json={"title": "新標準文字更正", "reinspect": False},
+    ).one()
+    y_link = db_session.scalars(
+        select(EvidencePointLink).where(
+            EvidencePointLink.evidence_id == y_photo,
+            EvidencePointLink.source_point_id == source_point_id("item_two"),
+        )
+    ).one()
+    x_evidence = db_session.get(Evidence, x_regular)
+    y_evidence = db_session.get(Evidence, y_photo)
+    overview_evidence = db_session.get(Evidence, x_overview)
+    assert x_evidence is not None
+    assert x_link.voided_at is not None
+    assert x_link.void_reason == "STANDARD_CHANGED"
+    assert x_evidence.voided_at is not None
+    assert x_evidence.void_reason == "STANDARD_CHANGED"
+    assert y_evidence is not None
+    assert y_link.voided_at is None
+    assert y_link.void_reason is None
+    assert y_evidence.voided_at is None
+    assert overview_evidence is not None
+    assert overview_evidence.voided_at is None
+    assert (
+        db_session.scalar(
+            select(EvidencePointLink.id).where(
+                EvidencePointLink.evidence_id == x_overview
+            )
+        )
+        is None
+    )
+
+    assert task_has_record("item") is True
+    assert task_has_record("item_two") is True
+    assert [row["id"] for row in field_photos("item")] == [str(x_overview)]
+    assert [row["id"] for row in field_photos("item_two")] == [str(y_photo)]
+    assert coverage("item") == (1, 0)
+    assert coverage("item_two") == (0, 1)
+    x_snapshot_after = (
+        world["field"]
+        .get(f"/api/v1/inspection-tasks/{task_ids['item']}")
+        .json()["items"][0]["current_snapshot"]
+    )
+    y_snapshot_after = (
+        world["field"]
+        .get(f"/api/v1/inspection-tasks/{task_ids['item_two']}")
+        .json()["items"][0]["current_snapshot"]
+    )
+    assert x_snapshot_after["inspection_points"][0]["text_standard"] == {
+        "text": "標準變更後"
+    }
+    assert x_snapshot_after != x_snapshot_before
+    assert y_snapshot_after == y_snapshot_before
+
+    # 標題更正不作廢照片；overview 仍不連到任何 point。
+    corrected = _patch_item_from_open_version(
+        admin,
+        item_url,
+        json={
+            "title": "檢查表標題文字更正",
+            "apply_to_open_sheets": True,
+            "reinspect": False,
+        },
     )
     assert corrected.status_code == 200, corrected.text
-    db_session.refresh(items[w["item"].id])
-    assert items[w["item"].id].needs_reinspection is False
+    db_session.expire_all()
+    assert db_session.get(Evidence, x_overview).voided_at is None
+    assert db_session.get(Evidence, y_photo).voided_at is None
+    assert db_session.get(EvidencePointLink, x_link.id).void_reason == (
+        "STANDARD_CHANGED"
+    )
+    assert [row["id"] for row in field_photos("item")] == [str(x_overview)]
+    assert [row["id"] for row in field_photos("item_two")] == [str(y_photo)]
+    assert coverage("item") == (1, 0)
+    assert coverage("item_two") == (0, 1)
 
 
 def _answer_task_na(db, task_id, client):

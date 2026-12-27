@@ -486,6 +486,8 @@ ERROR_CODES: tuple[str, ...] = (
     "project_inspection_item.time_role_duplicate",
     "project_inspection_item.apply_choice_required",
     "project_inspection_item.reinspection_choice_required",
+    "project_inspection_item.preview_stale",
+    "project_inspection_item.changed",
     "project_inspection_item.in_use",
     "template_system.code_conflict",
     "request.validation_failed",
@@ -1665,10 +1667,14 @@ class ChecklistCreate(Wire):
 class ChecklistPreviewBody(ChecklistContent):
     """預覽檢查表改動的影響；內容同修改但不寫入。"""
 
+    content_version: str
+
 
 class ChecklistPatch(ChecklistContent):
     """修改檢查表，另帶套用到未完成單的選擇（SHT-R48）。"""
 
+    content_version: str
+    preview_token: str | None = None
     apply_to_open_sheets: StrictBool | None = None
     reinspect: StrictBool | None = None
 
@@ -1727,6 +1733,7 @@ class ChecklistOut(Wire):
     default_system: SystemRef | None
     is_active: StrictBool
     standard_revision: StrictInt
+    content_version: str
     point_count: StrictInt
     used_sheet_count: StrictInt | None
     open_sheet_count: StrictInt | None
@@ -1765,6 +1772,8 @@ class PointChange(Wire):
     point_id: str
     change: ChangeKind
     has_result: StrictBool
+    # 舊預覽沒有草稿統計；預設零以相容既有讀取端。
+    draft_count: Annotated[StrictInt, Field(ge=0)] = 0
 
 
 class OpenSheetImpact(Wire):
@@ -1779,8 +1788,10 @@ class OpenSheetImpact(Wire):
 class ChecklistPreview(Wire):
     """檢查表改動的影響預覽（已完成的單一律不動）。"""
 
+    preview_token: str
     completed_sheet_count: StrictInt
     open_sheets: list[OpenSheetImpact]
+    draft_count: Annotated[StrictInt, Field(ge=0)] = 0
 
 
 class ChecklistSheet(Wire):
@@ -2133,6 +2144,31 @@ class ApplyChoiceDetails(Wire):
     open_sheet_count: StrictInt
 
 
+class ChecklistPreviewStaleDetails(Wire):
+    """預覽失效時回傳重新計算的完整影響摘要。"""
+
+    error_code: ClassVar[str] = "project_inspection_item.preview_stale"
+    error_endpoint: ClassVar[str] = "checklists.update"
+    preview_token: str
+    completed_sheet_count: StrictInt
+    open_sheets: list[OpenSheetImpact]
+    draft_count: Annotated[StrictInt, Field(ge=0)] = 0
+
+
+class ChecklistChangedDetails(Wire):
+    """表單開啟後檢查表內容已變更，提供重新載入所需資訊。"""
+
+    error_code: ClassVar[str] = "project_inspection_item.changed"
+    error_endpoint: ClassVar[str] = "checklists.update"
+    error_endpoints: ClassVar[tuple[str, ...]] = (
+        "checklists.preview_change",
+        "checklists.update",
+    )
+    content_version: str
+    updated_by: PersonRef | None
+    updated_at: WireUtc
+
+
 class ChecklistInUseDetails(Wire):
     """檢查表已被單使用而不能刪除。"""
 
@@ -2156,6 +2192,8 @@ ERROR_DETAILS: tuple[type[BaseModel], ...] = (
     ItemsIncompleteDetails,
     BulkConflictDetails,
     ApplyChoiceDetails,
+    ChecklistPreviewStaleDetails,
+    ChecklistChangedDetails,
     ChecklistInUseDetails,
 )
 

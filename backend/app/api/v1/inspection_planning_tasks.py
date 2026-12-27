@@ -39,7 +39,6 @@ from app.api.v1.inspection_planning_common import (
 )
 from app.api.v1.inspection_planning_task_views import (
     _field_task_summary,
-    _impact_summaries,
     _one_task,
     _person,
     _task_summaries,
@@ -48,14 +47,12 @@ from app.api.v1.inspection_planning_task_views import (
 from app.auth.access import (
     require_admin_or_any_project_permission,
     require_login_access,
-    require_project_permission,
 )
 from app.auth.dependencies import require_login
 from app.db.clock import utc_now
 from app.models import (
     InspectionTask,
     Project,
-    ProjectInspectionItem,
     ProjectZone,
     TaskInspectionItem,
     TaskRequirementSnapshot,
@@ -229,55 +226,6 @@ def _project_task_cursor_key(
         json.JSONDecodeError,
     ) as exc:
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422) from exc
-
-
-@router.get(
-    "/projects/{project_id}/inspection-items/"
-    "{project_inspection_item_id}/tasks",
-    dependencies=[
-        Depends(
-            require_project_permission(
-                "project_inspection_item.edit",
-                param_name="project_id",
-                uuid_path_params=("project_inspection_item_id",),
-            ),
-            scope="function",
-        )
-    ],
-)
-def item_tasks(
-    project_id: UUID,
-    project_inspection_item_id: UUID,
-    cursor: str | None = None,
-    limit: int = Query(50, ge=1, le=100),
-    db: Session = _db_dependency,
-):
-    """列出使用指定項目的 Task；無編輯權限或項目不存在時拒絕。"""
-    _project_exists(db, project_id)
-    item = db.scalar(
-        select(ProjectInspectionItem).where(
-            ProjectInspectionItem.id == project_inspection_item_id,
-            ProjectInspectionItem.project_id == project_id,
-        )
-    )
-    if item is None:
-        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
-    task_ids = select(TaskInspectionItem.task_id).where(
-        TaskInspectionItem.project_inspection_item_id == item.id
-    )
-    return page(
-        db,
-        InspectionTask,
-        cursor=cursor,
-        limit=limit,
-        filters=(
-            InspectionTask.project_id == project_id,
-            InspectionTask.id.in_(task_ids),
-        ),
-        serialize_batch=lambda rows: _impact_summaries(
-            db, rows, project_inspection_item_id
-        ),
-    )
 
 
 @router.get("/projects/{project_id}/inspection-task-assignees")

@@ -336,8 +336,10 @@ describe('具名函式涵蓋全部端點', () => {
         instruction: '',
         inspection_points: [],
       }),
-      checklistsApi.update(SAMPLE, SAMPLE, {}),
-      checklistsApi.previewChange(SAMPLE, SAMPLE, {}),
+      checklistsApi.update(SAMPLE, SAMPLE, { content_version: 'version' }),
+      checklistsApi.previewChange(SAMPLE, SAMPLE, {
+        content_version: 'version',
+      }),
       checklistsApi.deactivate(SAMPLE, SAMPLE),
       checklistsApi.activate(SAMPLE, SAMPLE),
       checklistsApi.remove(SAMPLE, SAMPLE),

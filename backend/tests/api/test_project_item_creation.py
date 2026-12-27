@@ -198,7 +198,7 @@ def counts(engine):
 
 def test_office_can_create_complete_item_and_task(world, db_session, engine):
     """沒有範本權限仍能建立、列出、配號及用自建來源產生完整快照。"""
-    first = world.office.post(path(world), json={"title": "既有停用項目"})
+    first = world.office.post(path(world), json=item_body("既有停用項目"))
     assert first.status_code == 201, first.text
     row = db_session.get(ProjectInspectionItem, UUID(first.json()["id"]))
     row.sequence = 8
@@ -291,7 +291,7 @@ def test_unknown_numeric_condition_is_still_rejected(world, engine):
 def test_duplicate_names_include_inactive_and_unicode_casefold(
     world, db_session, engine, active
 ):
-    created = world.office.post(path(world), json={"title": "Straße"})
+    created = world.office.post(path(world), json=item_body("Straße"))
     assert created.status_code == 201, created.text
     row = db_session.get(ProjectInspectionItem, UUID(created.json()["id"]))
     row.is_active = active
@@ -336,11 +336,11 @@ def test_creation_permission_boundary(world, db_session, engine, missing):
 
 
 def test_admin_bypass_and_missing_project(world):
-    result = world.admin.post(path(world), json={"title": "管理者建立"})
+    result = world.admin.post(path(world), json=item_body("管理者建立"))
     assert result.status_code == 201, result.text
     missing = world.admin.post(
         f"/api/v1/projects/{uuid4()}/inspection-items",
-        json={"title": "不存在專案"},
+        json=item_body("不存在專案"),
     )
     assert missing.status_code == 404, missing.text
 
@@ -597,7 +597,7 @@ def test_creation_rejects_client_supplied_ids_with_fields(
 )
 def test_creation_rejects_server_owned_fields(world, engine, field):
     result = world.office.post(
-        path(world), json={"title": "不可指定來源", field: None}
+        path(world), json={**item_body("不可指定來源"), field: None}
     )
     assert result.status_code == 422, result.text
     # API-R10：未宣告的鍵停在已知父欄位，不把任意鍵反射成欄位路徑。

@@ -4,28 +4,21 @@
       "event_type": "inspection_batch.created",
       "entity_type": "inspection_batch",
       "description": "新增批次",
-      "fields": [
-        "after.name"
-      ],
+      "fields": ["after.name"],
       "conditions": []
     },
     {
       "event_type": "inspection_batch.deleted",
       "entity_type": "inspection_batch",
       "description": "刪除批次",
-      "fields": [
-        "before.name"
-      ],
+      "fields": ["before.name"],
       "conditions": []
     },
     {
       "event_type": "inspection_batch.updated",
       "entity_type": "inspection_batch",
       "description": "批次改名",
-      "fields": [
-        "before.name",
-        "after.name"
-      ],
+      "fields": ["before.name", "after.name"],
       "conditions": []
     },
     {
@@ -87,22 +80,14 @@
       "event_type": "project.archived",
       "entity_type": "project",
       "description": "專案封存，全部專案內容唯讀。",
-      "fields": [
-        "before.state",
-        "after.state",
-        "after.reason"
-      ],
+      "fields": ["before.state", "after.state", "after.reason"],
       "conditions": []
     },
     {
       "event_type": "project.closed",
       "entity_type": "project",
       "description": "專案結案，查核資料唯讀；報告仍可操作。",
-      "fields": [
-        "before.state",
-        "after.state",
-        "after.reason"
-      ],
+      "fields": ["before.state", "after.state", "after.reason"],
       "conditions": []
     },
     {
@@ -134,11 +119,7 @@
       "event_type": "project.restored",
       "entity_type": "project",
       "description": "專案恢復至結案或進行中，必填原因。",
-      "fields": [
-        "before.state",
-        "after.state",
-        "after.reason"
-      ],
+      "fields": ["before.state", "after.state", "after.reason"],
       "conditions": []
     },
     {
@@ -159,51 +140,35 @@
       "event_type": "project_member.roles_changed",
       "entity_type": "project_member",
       "description": "專案成員加入或修改單一固定角色；加入時 before.role 為空值；Admin 降級經理時 after.reason 為必填原因；帳號重新啟用時系統自動由經理改為工程師的這筆沒有 reason。",
-      "fields": [
-        "before.role",
-        "after.role",
-        "after.reason"
-      ],
+      "fields": ["before.role", "after.role", "after.reason"],
       "conditions": []
     },
     {
       "event_type": "report.draft_discarded",
       "entity_type": "report",
       "description": "捨棄未核發草稿；釋放草稿引用，預設配號高水位不回退。",
-      "fields": [
-        "before.status",
-        "after.status"
-      ],
+      "fields": ["before.status", "after.status"],
       "conditions": []
     },
     {
       "event_type": "report.issued",
       "entity_type": "report",
       "description": "報告正式雙檔驗證後核發，與照片引用及狀態同交易。",
-      "fields": [
-        "before.status",
-        "after.status"
-      ],
+      "fields": ["before.status", "after.status"],
       "conditions": []
     },
     {
       "event_type": "report.revision_created",
       "entity_type": "report",
       "description": "由現行核發版建立新版草稿，不提前取代舊版；不記錄修訂說明內容。",
-      "fields": [
-        "after.predecessor_id",
-        "after.revision"
-      ],
+      "fields": ["after.predecessor_id", "after.revision"],
       "conditions": []
     },
     {
       "event_type": "report.superseded",
       "entity_type": "report",
       "description": "僅新版核發成功時，同交易將前一核發版標為被取代。",
-      "fields": [
-        "before.status",
-        "after.status"
-      ],
+      "fields": ["before.status", "after.status"],
       "conditions": []
     },
     {
@@ -236,12 +201,7 @@
       "event_type": "template_system.updated",
       "entity_type": "template_system",
       "description": "範本庫系統名稱或選填代碼變更；空值代表未設代碼。",
-      "fields": [
-        "before.name",
-        "before.code",
-        "after.name",
-        "after.code"
-      ],
+      "fields": ["before.name", "before.code", "after.name", "after.code"],
       "conditions": []
     },
     {
@@ -321,6 +281,18 @@
       "entity_type": "project_zone",
       "description": "位置停用或恢復，記錄啟用狀態前後值。",
       "fields": ["before.is_active", "after.is_active"],
+      "conditions": []
+    },
+    {
+      "event_type": "inspection_task.checklist_applied",
+      "entity_type": "inspection_task",
+      "fields": [
+        "after.standard_revision",
+        "after.changes",
+        "after.apply_to_open_sheets",
+        "after.reinspect"
+      ],
+      "description": "每張實際更新的未完成查驗單記錄檢查清單變更摘要與套用選擇。",
       "conditions": []
     },
     {

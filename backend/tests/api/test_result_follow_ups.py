@@ -442,7 +442,7 @@ def test_follow_up_rejects_photo_uploaded_for_another_result(
     assert rejected.status_code == 422
     assert rejected.json()["error"]["code"] == ("request.validation_failed")
     assert rejected.json()["error"]["fields"] == [
-        {"path": "/photo_ids", "code": "field.invalid"}
+        {"path": "/photo_ids/0", "code": "field.invalid"}
     ]
     assert db_session.scalar(select(DeficiencyFollowUp)) is None
 
@@ -568,7 +568,7 @@ def test_follow_up_rejects_unknown_and_other_task_photos(
             "request.validation_failed"
         )
         assert rejected.json()["error"]["fields"] == [
-            {"path": "/photo_ids", "code": "field.invalid"}
+            {"path": "/photo_ids/0", "code": "field.invalid"}
         ]
 
     assert db_session.get(InspectionTask, task_id).status == "COMPLETED"
@@ -1288,6 +1288,9 @@ def test_follow_up_replay_rechecks_role_and_rejects_duplicate_photos(
         },
     )
     assert duplicate_photo.status_code == 422
+    assert duplicate_photo.json()["error"]["fields"] == [
+        {"path": "/photo_ids/1", "code": "field.invalid"}
+    ]
     assert (
         db_session.get(Evidence, UUID(unused_photo.json()["id"])).follow_up_id
         is None

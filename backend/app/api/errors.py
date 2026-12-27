@@ -600,9 +600,21 @@ class ErrorCode(DescribedStrEnum):
         "project_inspection_item.in_use",
         "The inspection item is referenced by a task.",
     )
+    PROJECT_ITEM_APPLY_CHOICE_REQUIRED = (
+        "project_inspection_item.apply_choice_required",
+        "Choose whether to apply the changes to open sheets.",
+    )
     PROJECT_ITEM_REINSPECTION_CHOICE_REQUIRED = (
         "project_inspection_item.reinspection_choice_required",
         "Choose whether affected tasks must be reinspected.",
+    )
+    PROJECT_ITEM_PREVIEW_STALE = (
+        "project_inspection_item.preview_stale",
+        "The checklist or affected sheets changed. Review the impact again.",
+    )
+    PROJECT_ITEM_CHANGED = (
+        "project_inspection_item.changed",
+        "The checklist changed. Reload it before saving.",
     )
     PROJECT_INSPECTION_ITEM_STRUCTURE_LOCKED = (
         "project_inspection_item.structure_locked",

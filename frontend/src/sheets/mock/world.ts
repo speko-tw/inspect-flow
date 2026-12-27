@@ -36,10 +36,27 @@ export interface Person {
 
 export type ZoneRecord = Omit<ZoneItem, 'sheet_count'>
 export type BatchRecord = { id: string; name: string }
+
+export interface EvidencePointLink {
+  id: string
+  sheet_id: string
+  point_id: string
+  photo_id: string
+  voided_at: string | null
+}
+
 export type ChecklistRecord = Omit<
   ChecklistOut,
-  'used_sheet_count' | 'open_sheet_count' | 'last_used_at' | 'last_system'
-> & { points: ChecklistPointOut[] }
+  | 'content_version'
+  | 'used_sheet_count'
+  | 'open_sheet_count'
+  | 'last_used_at'
+  | 'last_system'
+> & {
+  points: ChecklistPointOut[]
+  updated_at: string
+  last_updated_by?: PersonRef | null
+}
 
 /** 複製範本內容並重建識別，數值標準同步指向複製後的實測欄。 */
 export function copyChecklistPoints(
@@ -95,6 +112,9 @@ export interface World {
   voidedDrafts: Map<string, DraftOut[]>
   /** 同上：被標為歷史的照片連結張數（檔案保留，不計覆蓋）。 */
   voidedPhotos: Map<string, number>
+  /** 點位照片連結的 mock 內部狀態，供檢查表預覽辨識有效連結。 */
+  evidencePointLinks: EvidencePointLink[]
+  photoLinkSequence: number
   drafts: Map<string, DraftOut[]>
   deficiencies: Map<string, DeficiencyOut[]>
   reports: Map<string, ReportRef[]>
@@ -146,6 +166,103 @@ const KIND = {
 export function nextId(world: World, kind: keyof typeof KIND): string {
   world.sequence += 1
   return makeId(KIND[kind], 100000 + world.sequence)
+}
+
+function createPointPhotoLink(
+  world: World,
+  sheetId: string,
+  pointId: string,
+  photoId: string,
+  voidedAt: string | null,
+): EvidencePointLink {
+  world.photoLinkSequence += 1
+  return {
+    id: makeId(KIND.misc, 1_000_000_000 + world.photoLinkSequence),
+    sheet_id: sheetId,
+    point_id: pointId,
+    photo_id: photoId,
+    voided_at: voidedAt,
+  }
+}
+
+/** 讓點位照片張數與 mock 中的有效照片連結保持一致。 */
+export function setPointPhotoCount(
+  world: World,
+  sheetId: string,
+  pointId: string,
+  count: number,
+): void {
+  const point = world.sheets
+    .find((sheet) => sheet.id === sheetId)
+    ?.points.find((item) => item.point_id === pointId)
+  if (!point) throw new Error('找不到要更新照片數的查驗單項目')
+
+  const active = world.evidencePointLinks.filter(
+    (link) =>
+      link.sheet_id === sheetId &&
+      link.point_id === pointId &&
+      link.voided_at === null,
+  )
+  if (count < active.length) {
+    active.slice(count).forEach((link) => {
+      link.voided_at = world.clock.now
+    })
+  } else {
+    for (let index = active.length; index < count; index += 1) {
+      world.evidencePointLinks.push(
+        createPointPhotoLink(
+          world,
+          sheetId,
+          pointId,
+          makeId(KIND.evidence, 1_000_000_000 + world.photoLinkSequence + 1),
+          null,
+        ),
+      )
+    }
+  }
+  point.photo_count = count
+}
+
+/** 替換點位的有效照片連結，用於 mock 場景中的外部換綁變動。 */
+export function replacePointPhotoLinks(
+  world: World,
+  sheetId: string,
+  pointId: string,
+  photoIds: readonly string[],
+): void {
+  const point = world.sheets
+    .find((sheet) => sheet.id === sheetId)
+    ?.points.find((item) => item.point_id === pointId)
+  if (!point) throw new Error('找不到要替換照片連結的查驗單項目')
+
+  world.evidencePointLinks
+    .filter(
+      (link) =>
+        link.sheet_id === sheetId &&
+        link.point_id === pointId &&
+        link.voided_at === null,
+    )
+    .forEach((link) => {
+      link.voided_at = world.clock.now
+    })
+  photoIds.forEach((photoId) => {
+    world.evidencePointLinks.push(
+      createPointPhotoLink(world, sheetId, pointId, photoId, null),
+    )
+  })
+  point.photo_count = photoIds.length
+}
+
+/** 加入不計入有效照片數的歷史連結，供 mock 契約測試使用。 */
+export function addVoidedPointPhotoLink(
+  world: World,
+  sheetId: string,
+  pointId: string,
+  photoId: string,
+): void {
+  world.evidencePointLinks.push(
+    createPointPhotoLink(world, sheetId, pointId, photoId, world.clock.now),
+  )
 }
 
 export function identityOf(person: Person): Identity {
@@ -306,7 +423,11 @@ const CHECKLISTS: ChecklistSpec[] = [
   },
 ]
 
-function buildChecklist(spec: ChecklistSpec, index: number): ChecklistRecord {
+function buildChecklist(
+  spec: ChecklistSpec,
+  index: number,
+  updatedAt: string,
+): ChecklistRecord {
   const id = makeId(KIND.checklist, index + 1)
   const points = spec.points.map((point, p) => buildPoint(index, p + 1, point))
   return {
@@ -317,6 +438,7 @@ function buildChecklist(spec: ChecklistSpec, index: number): ChecklistRecord {
     default_system: spec.system,
     is_active: spec.active,
     standard_revision: 1,
+    updated_at: updatedAt,
     point_count: points.length,
     source: null,
     inspection_points: null,
@@ -583,7 +705,12 @@ export function fillSheet(
       }
       results.push(result)
       point.result = result
-      point.photo_count = na ? 0 : point.min_photos
+      setPointPhotoCount(
+        world,
+        sheet.id,
+        point.point_id,
+        na ? 0 : point.min_photos,
+      )
     } else if (plan.drafts?.includes(position)) {
       const draft: DraftOut = {
         point_id: point.point_id,
@@ -601,7 +728,12 @@ export function fillSheet(
       }
       drafts.push(draft)
       point.draft = draft
-      point.photo_count = Math.max(0, point.min_photos - 1)
+      setPointPhotoCount(
+        world,
+        sheet.id,
+        point.point_id,
+        Math.max(0, point.min_photos - 1),
+      )
     }
   })
   world.results.set(sheet.id, results)
@@ -710,6 +842,8 @@ export function buildWorld(options: WorldOptions = {}): World {
     voided: new Map(),
     voidedDrafts: new Map(),
     voidedPhotos: new Map(),
+    evidencePointLinks: [],
+    photoLinkSequence: 0,
     drafts: new Map(),
     deficiencies: new Map(),
     reports: new Map(),
@@ -767,7 +901,7 @@ export function buildWorld(options: WorldOptions = {}): World {
     { id: makeId(KIND.batch, 2), name: '第三批' },
   )
   CHECKLISTS.forEach((spec, index) => {
-    const record = buildChecklist(spec, index)
+    const record = buildChecklist(spec, index, now)
     if (options.longNames && index < 2) {
       record.title = `${spec.title}（${LONG_NAME}專用版）`
     }
