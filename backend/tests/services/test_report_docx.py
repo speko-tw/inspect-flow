@@ -90,6 +90,7 @@ def world():
             "text_standard": "依圖",
             "result": {
                 "outcome": "NA",
+                "na_kind": "NONE",
                 "na_reason": "本次不適用",
                 "measurements": [],
             },

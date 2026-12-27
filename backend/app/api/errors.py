@@ -441,6 +441,18 @@ class ErrorCode(DescribedStrEnum):
         "evidence.photo_deleted",
         "A deleted photo cannot be replayed with the same idempotency key.",
     )
+    INSPECTION_BATCH_NAME_CONFLICT = (
+        "inspection_batch.name_conflict",
+        "已有相同名稱的批次。",
+    )
+    INSPECTION_BATCH_IN_USE = (
+        "inspection_batch.in_use",
+        "批次仍有查驗單使用，無法刪除。",
+    )
+    INSPECTION_TASK_UNDO_BLOCKED = (
+        "inspection_task.undo_blocked",
+        "部分查驗單無法復原，整批保留。",
+    )
     INSPECTION_TASK_NOT_FOUND = (
         "inspection_task.not_found",
         "The inspection task was not found.",
@@ -564,9 +576,13 @@ class ErrorCode(DescribedStrEnum):
         "project_zone.name_conflict",
         "The project already has a zone with this name.",
     )
+    PROJECT_ZONE_PROTECTED = (
+        "project_zone.protected",
+        "The built-in zone cannot be renamed, disabled or deleted.",
+    )
     PROJECT_ZONE_IN_USE = (
         "project_zone.in_use",
-        "The project zone is referenced by a task.",
+        "The project zone is referenced by sheets; disable it instead.",
     )
     INSPECTION_TASK_REASON_REQUIRED = (
         "inspection_task.reason_required",
@@ -633,6 +649,22 @@ class ErrorCode(DescribedStrEnum):
     INSPECTION_RESULT_CORRECTION_UNCHANGED = (
         "inspection_result.correction_unchanged",
         "The correction does not change any value.",
+    )
+    RESULT_DRAFT_VERSION_CONFLICT = (
+        "result_draft.version_conflict",
+        "The draft version has changed.",
+    )
+    RESULT_DRAFT_EMPTY = (
+        "result_draft.empty",
+        "The draft must contain input.",
+    )
+    INSPECTION_RESULT_BULK_CONFLICT = (
+        "inspection_result.bulk_conflict",
+        "Some points already have results.",
+    )
+    INSPECTION_RESULT_END_BEFORE_START = (
+        "inspection_result.end_before_start",
+        "End must not precede start.",
     )
     INSPECTION_RESULT_INVALID = (
         "inspection_result.invalid",

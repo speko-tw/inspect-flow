@@ -344,6 +344,11 @@ export interface BulkNaBody {
   na_reason?: string | null
 }
 
+export interface BulkNaResult {
+  items: ResultOut[]
+  discarded_draft_count: number
+}
+
 export interface CancelBody {
   reason: string
 }
@@ -513,6 +518,7 @@ export interface CorrectionChanges {
 export interface DeficiencyCreate {
   place_note?: string | null
   description: string
+  severity: Severity
 }
 
 export interface DeficiencyList {
@@ -549,7 +555,11 @@ export interface DispatchBody {
 
 export interface DraftConflict {
   error: ErrorBody
-  current: DraftOut
+  current: DraftOut | null
+}
+
+export interface DraftDelete {
+  expected_version: number | null
 }
 
 export interface DraftList {
@@ -856,6 +866,24 @@ export interface LayerRender {
   effective_size: LayerSize | null
 }
 
+export interface LegacyFollowUpLatest {
+  id: string
+  outcome: FollowUpState
+  note: string
+  created_at: string
+}
+
+export interface LegacyFollowUpSummary {
+  status: DeficiencyState
+  count: number
+  latest: LegacyFollowUpLatest | null
+}
+
+export interface LegacyRecordedBy {
+  name_zh: string | null
+  is_me: boolean
+}
+
 export interface LifecycleImpact {
   state: string
   revision: number
@@ -1121,10 +1149,6 @@ export interface ResultGroup {
   points: ResultPoint[]
 }
 
-export interface ResultList {
-  items: ResultOut[]
-}
-
 export interface ResultOut {
   point_id: string
   outcome: Outcome
@@ -1132,6 +1156,8 @@ export interface ResultOut {
   comment: string | null
   na_kind: NaKind | null
   na_reason: string | null
+  recorded_by: LegacyRecordedBy
+  follow_up?: LegacyFollowUpSummary | null
   measurements: MeasurementValue[]
   revision: number
   filled_by: Identity
@@ -1553,6 +1579,7 @@ export interface Models {
   BatchWrite: BatchWrite
   BulkConflictDetails: BulkConflictDetails
   BulkNaBody: BulkNaBody
+  BulkNaResult: BulkNaResult
   CancelBody: CancelBody
   CancelledInfo: CancelledInfo
   ChecklistCreate: ChecklistCreate
@@ -1581,6 +1608,7 @@ export interface Models {
   DispatchBatchRequest: DispatchBatchRequest
   DispatchBody: DispatchBody
   DraftConflict: DraftConflict
+  DraftDelete: DraftDelete
   DraftList: DraftList
   DraftMeasurement: DraftMeasurement
   DraftOut: DraftOut
@@ -1621,6 +1649,9 @@ export interface Models {
   LatestReport: LatestReport
   LayerLabels: LayerLabels
   LayerRender: LayerRender
+  LegacyFollowUpLatest: LegacyFollowUpLatest
+  LegacyFollowUpSummary: LegacyFollowUpSummary
+  LegacyRecordedBy: LegacyRecordedBy
   LifecycleImpact: LifecycleImpact
   LocationInput: LocationInput
   MatrixCell: MatrixCell
@@ -1658,7 +1689,6 @@ export interface Models {
   ReportRef: ReportRef
   ResultConflict: ResultConflict
   ResultGroup: ResultGroup
-  ResultList: ResultList
   ResultOut: ResultOut
   ResultPoint: ResultPoint
   ResultPut: ResultPut
@@ -1759,6 +1789,10 @@ export const shapes: Record<string, ModelShape> = {
   BulkNaBody: {
     point_ids: 'uuid[]',
     na_reason: 'string|null?',
+  },
+  BulkNaResult: {
+    items: 'ResultOut[]',
+    discarded_draft_count: 'int',
   },
   CancelBody: {
     reason: 'string',
@@ -1908,6 +1942,7 @@ export const shapes: Record<string, ModelShape> = {
   DeficiencyCreate: {
     place_note: 'string|null?',
     description: 'string',
+    severity: 'Severity',
   },
   DeficiencyList: {
     items: 'DeficiencyOut[]',
@@ -1938,7 +1973,10 @@ export const shapes: Record<string, ModelShape> = {
   },
   DraftConflict: {
     error: 'ErrorBody',
-    current: 'DraftOut',
+    current: 'DraftOut|null',
+  },
+  DraftDelete: {
+    expected_version: 'int|null',
   },
   DraftList: {
     items: 'DraftOut[]',
@@ -2204,6 +2242,21 @@ export const shapes: Record<string, ModelShape> = {
     render_state: 'RenderState|null',
     effective_size: 'LayerSize|null',
   },
+  LegacyFollowUpLatest: {
+    id: 'uuid',
+    outcome: 'FollowUpState',
+    note: 'string',
+    created_at: 'utc',
+  },
+  LegacyFollowUpSummary: {
+    status: 'DeficiencyState',
+    count: 'int',
+    latest: 'LegacyFollowUpLatest|null',
+  },
+  LegacyRecordedBy: {
+    name_zh: 'string|null',
+    is_me: 'bool',
+  },
   LifecycleImpact: {
     state: 'string',
     revision: 'int',
@@ -2432,9 +2485,6 @@ export const shapes: Record<string, ModelShape> = {
     title: 'string',
     points: 'ResultPoint[]',
   },
-  ResultList: {
-    items: 'ResultOut[]',
-  },
   ResultOut: {
     point_id: 'uuid',
     outcome: 'Outcome',
@@ -2442,6 +2492,8 @@ export const shapes: Record<string, ModelShape> = {
     comment: 'string|null',
     na_kind: 'NaKind|null',
     na_reason: 'string|null',
+    recorded_by: 'LegacyRecordedBy',
+    follow_up: 'LegacyFollowUpSummary|null?',
     measurements: 'MeasurementValue[]',
     revision: 'int',
     filled_by: 'Identity',
@@ -3668,7 +3720,7 @@ export const endpoints = {
     statuses: [200],
     query: null,
     request: 'BulkNaBody',
-    response: 'ResultList',
+    response: 'BulkNaResult',
     conflict: null,
     idempotent: false,
     multipart: false,
@@ -3706,9 +3758,9 @@ export const endpoints = {
     permission: 'inspection_task.inspect',
     statuses: [204],
     query: null,
-    request: null,
+    request: 'DraftDelete',
     response: null,
-    conflict: null,
+    conflict: 'DraftConflict',
     idempotent: false,
     multipart: false,
   },
@@ -3743,12 +3795,12 @@ export const endpoints = {
     method: 'POST',
     path: '/inspection-tasks/{id}/results/{point_id}/deficiencies',
     permission: 'inspection_result.follow_up',
-    statuses: [201],
+    statuses: [201, 200],
     query: null,
     request: 'DeficiencyCreate',
     response: 'DeficiencyOut',
     conflict: null,
-    idempotent: false,
+    idempotent: true,
     multipart: false,
   },
   'follow_ups.create': {

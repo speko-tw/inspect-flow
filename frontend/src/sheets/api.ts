@@ -20,6 +20,7 @@ import type {
   BatchList,
   BatchWrite,
   BulkNaBody,
+  BulkNaResult,
   CallArgs,
   CallResult,
   CancelBody,
@@ -42,6 +43,7 @@ import type {
   DraftList,
   DraftOut,
   DraftPut,
+  DraftDelete,
   DuplicateCheckRequest,
   DuplicateCheckResponse,
   EndpointId,
@@ -58,7 +60,6 @@ import type {
   OpenBatchResponse,
   OverdueSheetPage,
   PageQuery,
-  ResultList,
   ResultOut,
   ResultPut,
   ResultSheetOut,
@@ -90,7 +91,10 @@ import type {
  * 409 版本衝突另帶 `current`（目前伺服器上的內容，SHT「慣例」）。
  */
 export class SheetsApiError extends HttpError {
-  /** 409 衝突時伺服器回的目前內容；其他錯誤為 undefined。 */
+  /**
+   * 409 衝突時的伺服器內容；草稿已消失時為 null，須保留本機輸入。
+   * 其他錯誤為 undefined。
+   */
   declare current?: unknown
 
   constructor(status: number, code?: string, details?: unknown) {
@@ -374,7 +378,7 @@ export const resultsApi = {
     })
     return { data: result.data, created: result.status === 201 }
   },
-  bulkNa: (id: string, body: BulkNaBody): Promise<ResultList> =>
+  bulkNa: (id: string, body: BulkNaBody): Promise<BulkNaResult> =>
     data('results.bulk_na', { path: { id }, body }),
   completionCheck: (id: string): Promise<CompletionCheck> =>
     data('completion_check.get', { path: { id } }),
@@ -383,7 +387,7 @@ export const resultsApi = {
 export const draftsApi = {
   list: (id: string): Promise<DraftList> =>
     data('drafts.list', { path: { id } }),
-  /** 存暫存；201＝新建（版本 1）、200＝更新。 */
+  /** 存暫存；201＝新建、200＝更新；版本一律沿用伺服器回應。 */
   async put(
     id: string,
     pointId: string,
@@ -395,8 +399,12 @@ export const draftsApi = {
     })
     return { data: result.data, created: result.status === 201 }
   },
-  remove: (id: string, pointId: string): Promise<undefined> =>
-    data('drafts.delete', { path: { id, point_id: pointId } }),
+  remove: (
+    id: string,
+    pointId: string,
+    body: DraftDelete,
+  ): Promise<undefined> =>
+    data('drafts.delete', { path: { id, point_id: pointId }, body }),
 }
 
 export const deficienciesApi = {
@@ -406,8 +414,13 @@ export const deficienciesApi = {
     id: string,
     pointId: string,
     body: DeficiencyCreate,
+    idempotencyKey: string,
   ): Promise<DeficiencyOut> =>
-    data('deficiencies.create', { path: { id, point_id: pointId }, body }),
+    data('deficiencies.create', {
+      path: { id, point_id: pointId },
+      body,
+      idempotencyKey,
+    }),
   async registerFollowUp(
     id: string,
     deficiencyId: string,

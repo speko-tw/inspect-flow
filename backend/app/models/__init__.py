@@ -66,6 +66,11 @@ from app.models.sheet_records import (
     ResultDeficiency,
     ResultDraft,
 )
+from app.models.support_report import (
+    SupportContent,
+    SupportGate,
+    SupportReceipt,
+)
 from app.models.task_corrections import TaskCorrection
 from app.models.task_requirement_snapshot import (
     TaskRequirementSnapshot,
@@ -102,6 +107,9 @@ from app.models.user_invitation import UserInvitation
 from app.models.user_password import UserPassword
 
 __all__ = [
+    "SupportContent",
+    "SupportGate",
+    "SupportReceipt",
     "MailDelivery",
     "MailRateSlot",
     "MailToken",

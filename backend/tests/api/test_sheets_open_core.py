@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.api.errors import ErrorCode
 from tests.api.test_inspection_planning_api import _planning_world
 
 
@@ -369,3 +370,104 @@ def test_checklist_and_type_cannot_be_replaced_by_patch(
         }
     }
     assert world["admin"].get(path).json() == before.json()
+
+
+@pytest.mark.parametrize(
+    "case,code,path",
+    [
+        (
+            "assignee",
+            ErrorCode.INSPECTION_TASK_INVALID_ASSIGNEE.value,
+            "assignee_id",
+        ),
+        ("batch", ErrorCode.INSPECTION_TASK_INVALID_BATCH.value, "batch_id"),
+        ("phase", "field.invalid", "phase"),
+        (
+            "intake_phase",
+            ErrorCode.INSPECTION_TASK_FIELD_NOT_ALLOWED.value,
+            "phase",
+        ),
+        (
+            "zone",
+            ErrorCode.INSPECTION_TASK_ZONE_REQUIRED.value,
+            "locations/0/zone_id",
+        ),
+        (
+            "duplicate",
+            ErrorCode.INSPECTION_TASK_INVALID_ZONE.value,
+            "locations/1/zone_id",
+        ),
+        (
+            "qty",
+            ErrorCode.INSPECTION_TASK_QTY_INVALID.value,
+            "locations/0/received_qty",
+        ),
+        (
+            "unit",
+            ErrorCode.INSPECTION_TASK_QTY_INVALID.value,
+            "locations/0/received_qty",
+        ),
+        (
+            "medium",
+            ErrorCode.INSPECTION_TASK_FIELD_NOT_ALLOWED.value,
+            "medium",
+        ),
+        (
+            "delivery",
+            ErrorCode.INSPECTION_TASK_FIELD_NOT_ALLOWED.value,
+            "delivery_no",
+        ),
+        ("date", "field.invalid", "due_date"),
+    ],
+)
+def test_open_validation_codes_identify_row_and_column(
+    db_session, make_client, case, code, path
+):
+    """R20：逐碼核對 mock 的列／欄路徑，拒絕後全批無寫入。"""
+    from sqlalchemy import func, select
+
+    from app.models import IdempotencyRequest, InspectionTask
+
+    world = _planning_world(db_session, make_client)
+    body = _request(world)
+    row = body["rows"][0]
+    if case == "assignee":
+        body["mode"] = "DISPATCH"
+        row["assignee_id"] = str(world["reader_user"].id)
+    elif case == "batch":
+        row["batch_id"] = str(uuid4())
+    elif case == "phase":
+        row["phase"] = "DEMO"
+    elif case == "intake_phase":
+        row.update(inspection_type="INTAKE", phase="DURING")
+    elif case == "zone":
+        row["inspection_type"] = "BUILD"
+    elif case == "duplicate":
+        row["locations"] *= 2
+    elif case in {"qty", "unit"}:
+        row["inspection_type"] = "INTAKE"
+        row["locations"][0]["received_qty"] = "-1" if case == "qty" else "1"
+        if case == "qty":
+            row["received_qty_unit"] = "組"
+    elif case == "medium":
+        row.update(inspection_type="INTAKE", medium="DEMO")
+    elif case == "delivery":
+        row["delivery_no"] = "DEMO"
+    else:
+        row["due_date"] = "invalid"
+    response = world["admin"].post(
+        f"/api/v1/projects/{world['project'].id}"
+        "/inspection-tasks:create-batch",
+        json=body,
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 422, response.text
+    expected_top = (
+        "request.validation_failed" if code.startswith("field.") else code
+    )
+    assert response.json()["error"] == {
+        "code": expected_top,
+        "fields": [{"path": f"/rows/0/{path}", "code": code}],
+    }
+    assert db_session.scalar(select(func.count(InspectionTask.id))) == 0
+    assert db_session.scalar(select(func.count(IdempotencyRequest.id))) == 0

@@ -530,6 +530,13 @@ class Identity(Wire):
     is_external_collaborator: StrictBool
 
 
+class LegacyRecordedBy(Wire):
+    """舊現場頁過渡欄位；T40 移除後端相容輸出。"""
+
+    name_zh: str | None
+    is_me: StrictBool
+
+
 class SystemRef(Wire):
     """單上的系統（代碼加名稱的快照，SHT-R05）。"""
 
@@ -1117,6 +1124,23 @@ class MeasurementValue(Wire):
     unit: str | None
 
 
+class LegacyFollowUpLatest(Wire):
+    """舊現場頁過渡摘要的最新改善紀錄；T40 移除。"""
+
+    id: Uuid
+    outcome: FollowUpState
+    note: str
+    created_at: WireUtc
+
+
+class LegacyFollowUpSummary(Wire):
+    """舊現場頁過渡欄位；正式改善資料由 `DeficiencyOut` 表達。"""
+
+    status: DeficiencyState
+    count: StrictInt
+    latest: LegacyFollowUpLatest | None
+
+
 class ResultOut(Wire):
     """一項結果；`filled_by` 與 `judged_by` 目前相同（SHT-R10）。"""
 
@@ -1126,6 +1150,9 @@ class ResultOut(Wire):
     comment: str | None
     na_kind: NaKind | None
     na_reason: str | None
+    # 舊現場頁相容欄位；T40 移除後端過渡輸出。
+    recorded_by: LegacyRecordedBy
+    follow_up: LegacyFollowUpSummary | None = None
     measurements: list[MeasurementValue]
     revision: StrictInt
     filled_by: Identity
@@ -1348,6 +1375,18 @@ class ResultList(Wire):
     items: list[ResultOut]
 
 
+class BulkNaResult(ResultList):
+    """批次不適用同時回報清掉的未送出草稿項數。"""
+
+    discarded_draft_count: Annotated[StrictInt, Field(ge=0)]
+
+
+class DraftDelete(Wire):
+    """以預期版本丟棄草稿，避免誤刪另一裝置的新內容。"""
+
+    expected_version: StrictInt | None
+
+
 class DraftList(Wire):
     """目前單上所有暫存。"""
 
@@ -1448,6 +1487,7 @@ class DeficiencyCreate(Wire):
 
     place_note: Str200 | None = None
     description: Req1000
+    severity: Severity
 
 
 class FollowUpCreate(Wire):
@@ -2156,10 +2196,10 @@ class ResultConflict(Wire):
 
 
 class DraftConflict(Wire):
-    """409 暫存版本衝突：帶目前的草稿。"""
+    """409 暫存版本衝突；草稿已刪除或轉正式時 current 為 null。"""
 
     error: ErrorBody
-    current: DraftOut
+    current: DraftOut | None
 
 
 # --------------------------------------------------------------------
@@ -2480,7 +2520,7 @@ ENDPOINTS: tuple[Endpoint, ...] = (
         "inspection_task.inspect",
         (200,),
         request=BulkNaBody,
-        response=ResultList,
+        response=BulkNaResult,
     ),
     _e(
         "drafts.list",
@@ -2509,6 +2549,8 @@ ENDPOINTS: tuple[Endpoint, ...] = (
         f"{_T}/result-drafts/{{point_id}}",
         "inspection_task.inspect",
         (204,),
+        request=DraftDelete,
+        conflict=DraftConflict,
     ),
     _e(
         "completion_check.get",
@@ -2534,9 +2576,10 @@ ENDPOINTS: tuple[Endpoint, ...] = (
         "POST",
         f"{_T}/results/{{point_id}}/deficiencies",
         "inspection_result.follow_up",
-        (201,),
+        (201, 200),
         request=DeficiencyCreate,
         response=DeficiencyOut,
+        idempotent=True,
     ),
     _e(
         "follow_ups.create",

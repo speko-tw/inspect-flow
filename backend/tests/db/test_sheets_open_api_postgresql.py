@@ -8,6 +8,10 @@ from sqlalchemy import Engine
 
 from app.db.engine import get_engine
 from app.main import create_app
+from tests.api.test_inspection_sheets_open import world as world
+from tests.api.test_sheet_open_checklist_handoff import (
+    test_invalid_checklist_is_atomic_and_records_core_error_contract,
+)
 from tests.api.test_sheets_open_core import (
     test_http_deleted_references_return_validation,
     test_http_open_replays_original_response,
@@ -28,6 +32,7 @@ from tests.db.test_planning_api_postgresql import (
 __all__ = [
     "test_http_deleted_references_return_validation",
     "test_http_open_replays_original_response",
+    "test_invalid_checklist_is_atomic_and_records_core_error_contract",
 ]
 
 

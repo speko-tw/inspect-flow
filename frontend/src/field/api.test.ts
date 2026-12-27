@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { fetchFieldTasks, fetchRecentCompletedTasks } from './api'
+import {
+  fetchFieldResults,
+  fetchFieldTasks,
+  fetchRecentCompletedTasks,
+  saveFieldResult,
+} from './api'
 
 const completed = {
   id: 'task-1',
@@ -77,6 +82,110 @@ describe('#1004 現場詳情完成紀錄驗證', () => {
     )
     await expect(fetchFieldTaskDetail('task-1')).rejects.toThrow(
       'Field task detail response has an unexpected shape',
+    )
+  })
+})
+
+describe('現場結果表 measurement field wire 契約', () => {
+  const field = {
+    field_id: 'measurement-field-1',
+    name: '厚度',
+    field_type: 'number',
+    unit: 'mm',
+  }
+  const table = {
+    has_defects: false,
+    items: [
+      {
+        item_id: 'item-1',
+        title: '尺寸檢查',
+        item_status: 'IN_PROGRESS',
+        needs_reinspection: false,
+        points: [
+          {
+            point_id: 'point-1',
+            sequence: 1,
+            title: '量測厚度',
+            measurement_fields: [field],
+            result: {
+              point_id: 'point-1',
+              outcome: 'PASS',
+              severity: null,
+              comment: null,
+              na_reason: null,
+              measurements: [
+                { field_id: field.field_id, value: '5.2', unit: 'mm' },
+              ],
+              revision: 1,
+              recorded_by: { name_zh: null, is_me: true },
+              updated_at: '2026-12-27T00:00:00Z',
+            },
+          },
+        ],
+      },
+    ],
+  }
+
+  it('接受 field_id wire 並映射成內部 id，提交仍使用 field_id', async () => {
+    const fetcher = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PUT') {
+          expect(JSON.parse(String(init.body))).toEqual({
+            outcome: 'PASS',
+            measurements: [{ field_id: field.field_id, value: '5.3' }],
+          })
+          return Response.json(table.items[0]!.points[0]!.result)
+        }
+        return Response.json(table)
+      },
+    )
+    vi.stubGlobal('fetch', fetcher)
+
+    const results = await fetchFieldResults('task-1')
+    expect(results.items[0]!.points[0]!.measurement_fields).toEqual([
+      {
+        id: field.field_id,
+        name: field.name,
+        field_type: field.field_type,
+        unit: field.unit,
+      },
+    ])
+    await saveFieldResult('task-1', 'point-1', {
+      outcome: 'PASS',
+      measurements: [{ field_id: field.field_id, value: '5.3' }],
+    })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    { field_id: undefined },
+    { field_id: undefined, id: 'measurement-field-1' },
+    { field_id: 7 },
+    { field_id: 'measurement-field-1', id: 'conflicting-id' },
+    { field_id: 'measurement-field-1', id: 7 },
+    { field_id: 'measurement-field-1', field_type: 'datetime' },
+  ])('拒絕不符合 wire 契約的 measurement field $field_id', async (invalid) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          ...table,
+          items: [
+            {
+              ...table.items[0],
+              points: [
+                {
+                  ...table.items[0]!.points[0],
+                  measurement_fields: [{ ...field, ...invalid }],
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    )
+    await expect(fetchFieldResults('task-1')).rejects.toThrow(
+      'Field result response has an unexpected shape',
     )
   })
 })

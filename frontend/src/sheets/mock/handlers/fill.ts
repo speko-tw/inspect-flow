@@ -2,6 +2,7 @@
 
 import type {
   BulkNaBody,
+  DraftDelete,
   DeficiencyCreate,
   DeficiencyOut,
   DraftOut,
@@ -203,6 +204,7 @@ function saveResult(
     comment: body.comment?.trim() || null,
     na_kind: body.outcome === 'NA' ? (body.na_kind ?? null) : null,
     na_reason: body.outcome === 'NA' ? body.na_reason?.trim() || null : null,
+    recorded_by: { name_zh: me.name_zh, is_me: true },
     measurements: (body.measurements ?? []).map((value) => ({
       field_id: value.field_id,
       value: value.value,
@@ -223,6 +225,11 @@ function saveResult(
     result,
   ])
   point.needs_refill = false
+  const cleared = (ctx.world.drafts.get(sheet.id) ?? []).find(
+    (draft) => draft.point_id === pointId,
+  )
+  if (cleared)
+    sheet.row_version = Math.max(sheet.row_version, cleared.version) + 1
   // 判定成功寫入的同交易刪除該項暫存（SHT-R61）。
   ctx.world.drafts.set(
     sheet.id,
@@ -322,6 +329,9 @@ export const fill = {
         details: { point_ids: taken },
       })
     }
+    const discarded = (ctx.world.drafts.get(sheet.id) ?? []).filter((draft) =>
+      body.point_ids.includes(draft.point_id),
+    ).length
     const items = body.point_ids.map(
       (id) =>
         saveResult(ctx, sheet, id, {
@@ -331,7 +341,10 @@ export const fill = {
           measurements: [],
         }).result,
     )
-    return { data: { items } }
+    emit(ctx, sheet.id, 'inspection_task.bulk_na', {
+      discarded_draft_count: discarded,
+    })
+    return { data: { items, discarded_draft_count: discarded } }
   },
 
   'completion_check.get': (ctx, args) => {
@@ -394,9 +407,10 @@ export const fill = {
       })
     }
     if (fields.length > 0) fail(422, 'request.validation_failed', { fields })
+    sheet.row_version = Math.max(sheet.row_version, existing?.version ?? 0) + 1
     const draft: DraftOut = {
       point_id: pointId,
-      version: (existing?.version ?? 0) + 1,
+      version: sheet.row_version,
       comment: body.comment ?? null,
       outcome: body.outcome ?? null,
       severity: body.severity ?? null,
@@ -416,6 +430,18 @@ export const fill = {
   'drafts.delete': (ctx, args) => {
     requireRole(ctx, 'inspector')
     const sheet = findSheet(ctx, pathParam(args, 'id'))
+    requireInProgress(sheet)
+    const pointId = pathParam(args, 'point_id')
+    pointOf(sheet, pointId)
+    const body = args.body as unknown as DraftDelete
+    const current = (ctx.world.drafts.get(sheet.id) ?? []).find(
+      (item) => item.point_id === pointId,
+    )
+    if ((current?.version ?? null) !== body.expected_version) {
+      fail(409, 'result_draft.version_conflict', { current: current ?? null })
+    }
+    if (current)
+      sheet.row_version = Math.max(sheet.row_version, current.version) + 1
     ctx.world.drafts.set(
       sheet.id,
       (ctx.world.drafts.get(sheet.id) ?? []).filter(
@@ -445,25 +471,33 @@ export const fill = {
       ?.find((item) => item.point_id === pointId && item.outcome === 'FAIL')
     if (!result) return notFound()
     const body = args.body as unknown as DeficiencyCreate
-    const list = ctx.world.deficiencies.get(sheet.id) ?? []
-    const deficiency: DeficiencyOut = {
-      id: nextId(ctx.world, 'deficiency'),
-      result_id: nextId(ctx.world, 'result'),
-      point_id: pointId,
-      seq: list.filter((item) => item.point_id === pointId).length + 1,
-      place_note: body.place_note?.trim() || null,
-      description: body.description.trim(),
-      severity: result.severity ?? 'MODERATE',
-      origin: 'MANUAL',
-      state: 'OPEN',
-      follow_ups: [],
-      allowed_actions: [],
-    }
-    ctx.world.deficiencies.set(sheet.id, [...list, deficiency])
-    emit(ctx, sheet.id, 'inspection_result.deficiency_registered', {
-      place_note: deficiency.place_note,
-    })
-    return { data: shown(ctx, sheet, deficiency) }
+    return idempotent(
+      ctx,
+      'DEFICIENCY_CREATE',
+      args,
+      () => {
+        const list = ctx.world.deficiencies.get(sheet.id) ?? []
+        const deficiency: DeficiencyOut = {
+          id: nextId(ctx.world, 'deficiency'),
+          result_id: nextId(ctx.world, 'result'),
+          point_id: pointId,
+          seq: list.filter((item) => item.point_id === pointId).length + 1,
+          place_note: body.place_note?.trim() || null,
+          description: body.description.trim(),
+          severity: body.severity,
+          origin: 'MANUAL',
+          state: 'OPEN',
+          follow_ups: [],
+          allowed_actions: [],
+        }
+        ctx.world.deficiencies.set(sheet.id, [...list, deficiency])
+        emit(ctx, sheet.id, 'inspection_result.deficiency_registered', {
+          place_note: deficiency.place_note,
+        })
+        return { data: shown(ctx, sheet, deficiency) }
+      },
+      'deficiency.idempotency_conflict',
+    )
   },
 
   'follow_ups.create': (ctx, args) => {
@@ -488,9 +522,7 @@ export const fill = {
         const photos = body.photo_ids ?? []
         if (body.state === 'IMPROVED' && photos.length === 0) {
           fail(422, 'deficiency.photo_required', {
-            fields: [
-              { path: '/photo_ids', code: 'deficiency.photo_required' },
-            ],
+            fields: [{ path: '/photo_ids', code: 'field.required' }],
           })
         }
         const uploaded = ctx.uploads.get(deficiencyId) ?? new Set<string>()
@@ -503,9 +535,7 @@ export const fill = {
           !METHODS[sheet.inspection_type].includes(body.method)
         ) {
           fail(422, 'deficiency.method_not_allowed', {
-            fields: [
-              { path: '/method', code: 'deficiency.method_not_allowed' },
-            ],
+            fields: [{ path: '/method', code: 'field.invalid' }],
           })
         }
         const followUp: FollowUpOut = {

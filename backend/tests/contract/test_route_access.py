@@ -60,6 +60,7 @@ def test_aut_ac16_public_routes_match_the_registered_allowlist() -> None:
             ("POST", "/api/v1/auth/invitation-acceptances"),
             ("GET", "/api/v1/setup/status"),
             ("POST", "/api/v1/setup/admin-password"),
+            ("POST", "/api/v1/support/reports"),
             ("GET", "/api/v1/deployment/profile"),
             ("GET", "/api/v1/deployment/logo/{variant}"),
         }
@@ -247,7 +248,57 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
             "/api/v1/projects/{project_id}/reports/{report_id}/preview.pdf",
         ),
     }
+    sheet_open_routes = {
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/inspection-batches",
+        ): "inspection_task.read",
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-batches",
+        ): "inspection_task.manage",
+        (
+            "PATCH",
+            "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+        ): "inspection_task.manage",
+        (
+            "DELETE",
+            "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+        ): "inspection_task.manage",
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/inspection-systems",
+        ): "project_inspection_item.read",
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-tasks:check-duplicates",
+        ): "inspection_task.create",
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-tasks:dispatch-batch",
+        ): "inspection_task.dispatch",
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-tasks:undo-batch",
+        ): "inspection_task.delete",
+    }
+    for route, permission in sheet_open_routes.items():
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is AccessLevel.PROJECT_PERMISSION
+        assert declaration.permission_code == permission
     planning_routes = {
+        ("POST", "/api/v1/projects/{project_id}/zones:batch-create"),
+        ("GET", "/api/v1/projects/{project_id}/inspection-batches"),
+        ("POST", "/api/v1/projects/{project_id}/inspection-batches"),
+        (
+            "PATCH",
+            "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+        ),
+        (
+            "DELETE",
+            "/api/v1/projects/{project_id}/inspection-batches/{batch_id}",
+        ),
         ("POST", "/api/v1/projects/{project_id}/inspection-items"),
         (
             "POST",
@@ -296,31 +347,25 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         ("GET", issuance_prefix + "/history"): "report.read_history",
         ("GET", issuance_prefix + "/issued.{extension}"): "report.read",
     }
-    assert (
-        set(routes)
-        == member_routes
-        | set(company_routes)
-        | lifecycle_routes
-        | roster_routes
-        | report_routes
-        | set(issuance_routes)
-        | {
-            manager_assignment,
-            manager_candidates,
-            project_update,
-            create_project,
-            cross_project_list,
-            planning_project_get,
-            workflow_summary,
-            report_preview_sources,
-            batch_member_roles,
-            apply_template,
-            save_template,
-            list_inspection_items,
-            ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
-        }
-        | planning_routes
-    )
+    assert set(routes) == member_routes | set(
+        company_routes
+    ) | lifecycle_routes | roster_routes | report_routes | set(
+        issuance_routes
+    ) | {
+        manager_assignment,
+        manager_candidates,
+        project_update,
+        create_project,
+        cross_project_list,
+        planning_project_get,
+        workflow_summary,
+        report_preview_sources,
+        batch_member_roles,
+        apply_template,
+        save_template,
+        list_inspection_items,
+        ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
+    } | planning_routes | set(sheet_open_routes)
     for route, code in company_routes.items():
         declaration = routes[route]
         assert declaration is not None
@@ -432,6 +477,16 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         elif route[0] in {"POST", "PATCH", "DELETE"} and "/zones" in route[1]:
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert declaration.permission_code == "project_zone.manage"
+        elif "/inspection-batches" in route[1]:
+            assert declaration.level is AccessLevel.PROJECT_PERMISSION
+            assert declaration.permission_code == (
+                "inspection_task.read"
+                if route[0] == "GET"
+                else "inspection_task.manage"
+            )
+        elif route == ("GET", "/api/v1/projects/{project_id}/zones"):
+            assert declaration.level is AccessLevel.PROJECT_PERMISSION
+            assert declaration.permission_code == "project_zone.read"
         elif route[0] == "GET" and "/inspection-items/" in route[1]:
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert (
@@ -503,10 +558,15 @@ def test_task_routes_only_expose_declared_results_and_no_manual_reopen() -> (
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/results"),
         ("GET", result_prefix + "/results"),
         ("PUT", result_prefix + "/results/{point_id}"),
+        ("POST", result_prefix + "/results:bulk-na"),
         ("PATCH", result_prefix + "/results/{point_id}"),
         ("GET", result_prefix + "/corrections"),
         ("GET", result_prefix + "/voided-results"),
         ("GET", result_prefix + "/deficiencies"),
+        (
+            "POST",
+            result_prefix + "/results/{point_id}/deficiencies",
+        ),
         (
             "POST",
             result_prefix + "/deficiencies/{deficiency_id}/follow-ups",
@@ -742,11 +802,22 @@ def test_t16_suggestion_routes_have_exact_access_declarations() -> None:
 def test_results_routes_declare_login_and_service_checks_project_access():
     """CMV-R16：登入宣告與 service 的 Task 專案檢查共同保護新端點。"""
     expected = {
+        ("GET", "/api/v1/inspection-tasks/{task_id}/result-drafts"),
+        ("PUT", "/api/v1/inspection-tasks/{task_id}/result-drafts/{point_id}"),
+        (
+            "DELETE",
+            "/api/v1/inspection-tasks/{task_id}/result-drafts/{point_id}",
+        ),
+        ("POST", "/api/v1/inspection-tasks/{task_id}/results:bulk-na"),
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/completion-check"),
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/results"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/results"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/voided-results"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/deficiencies"),
+        (
+            "POST",
+            "/api/v1/inspection-tasks/{task_id}/results/{point_id}/deficiencies",
+        ),
         ("PUT", "/api/v1/inspection-tasks/{task_id}/results/{point_id}"),
         ("PATCH", "/api/v1/inspection-tasks/{task_id}/results/{point_id}"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/corrections"),
@@ -791,6 +862,10 @@ def test_only_complete_route_can_transition_task_to_completed():
         ("PATCH", prefix),
         ("DELETE", prefix),
         ("PUT", prefix + "/results/{point_id}"),
+        ("POST", prefix + "/results:bulk-na"),
+        ("POST", prefix + "/results/{point_id}/deficiencies"),
+        ("PUT", prefix + "/result-drafts/{point_id}"),
+        ("DELETE", prefix + "/result-drafts/{point_id}"),
         ("PATCH", prefix + "/results/{point_id}"),
         ("POST", prefix + "/photos"),
         ("PATCH", prefix + "/photos/{photo_id}"),

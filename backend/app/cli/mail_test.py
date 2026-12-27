@@ -4,15 +4,20 @@ import argparse
 import sys
 import time
 
-from sqlalchemy import update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.engine import get_session_factory
 from app.deployment_config import load_deployment_config
 from app.logging_config import configure_application_logging
+from app.mail import support, support_storage
 from app.mail.service import MailDisabledError, MailWorker, queue_test
 from app.mail.settings import InvalidMailSettingError, get_mail_settings
-from app.models import MailDelivery
+from app.models import (
+    MailDelivery,
+    SupportContent,
+    SupportReceipt,
+)
 
 WAIT_SECONDS = 60
 
@@ -69,6 +74,7 @@ def reset(arguments: list[str] | None = None) -> int:
         print("mail-reset 必須先停 worker 並設定 dry-run", file=sys.stderr)
         return 2
     with get_session_factory().begin() as db:
+        support.lock_gate(db)
         db.execute(
             update(MailDelivery)
             .where(MailDelivery.status.in_(["queued", "sending"]))
@@ -79,5 +85,11 @@ def reset(arguments: list[str] | None = None) -> int:
                 lease_owner=None,
             )
         )
+        support_storage.remove(
+            db, list(db.scalars(select(SupportContent.image_key)))
+        )
+        db.execute(delete(SupportContent))
+        support_storage.prune_orphans(db)
+        db.execute(delete(SupportReceipt))
     print("mail-reset cancelled pending deliveries; rotate MAIL_GENERATION")
     return 0

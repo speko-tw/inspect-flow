@@ -1,166 +1,299 @@
-import { Notice } from '../ui/Notice'
-// 支援頁區塊 ③：回報問題給開發商（SUP-R10、R11）。
-//
-// 方法一用真的 `mailto:` 連結開郵件 App；方法二永遠可見，讓沒有郵件
-// App 的人複製信箱、主旨與系統資訊貼進網頁信箱。信件的系統資訊只有
-// 版本、頁面（路由樣板）、網站與 UTC 時間（SUP-R03），時間在使用者
-// 按下按鈕、聚焦或指標按下的當下才寫入，不在繪製畫面時固定。
+import { useEffect, useRef, useState } from 'react'
 
+import { BottomBar, Button, Field, Input } from '../components'
+import type { DeploymentContact } from '../deployment/api'
+import { reportSiteHost, routePatternFor } from '../reportProblem'
+import { SUPPORT_EMAIL } from '../support'
+import { Form, FormSubmitButton, RequiredMark } from '../ui/Form'
+import { UnsavedLeaveBox, useUnsavedNavigationGuard } from '../ui/navigation'
+import { revealElement } from '../ui/reveal'
+import { copyText } from './clipboard'
+import { mailtoHref } from './contactLinks'
 import {
-  useEffect,
-  useRef,
-  useState,
-  type FocusEvent,
-  type MouseEvent,
-  type PointerEvent,
-} from 'react'
+  IMAGE_LIMIT,
+  IMAGE_COUNT_LIMIT,
+  REPORT_CATEGORIES,
+  ReportFailure,
+  sendReport,
+  shrinkScreenshot,
+  type ReportReceipt,
+  waitPhrase,
+} from './reportApi'
+import './reportForm.css'
 
-import {
-  buildReportMailto,
-  buildReportTemplate,
-  buildSystemInfoText,
-  MAIL_DIVIDER,
-  reportSiteHost,
-  routePatternFor,
-  systemInfoLines,
-  type ReportMailInfo,
-} from '../reportProblem'
-import {
-  SUPPORT_BODY_PROMPT_LINES,
-  SUPPORT_EMAIL,
-  SUPPORT_SUBJECT,
-} from '../support'
-import { copyText, selectElementText } from './clipboard'
+type Picture = { blob: Blob; url: string; id: number }
 
-/** 按下方法一後，頁面仍在前景多久就升級提示（SUP-R10）。 */
-export const MAIL_ESCALATE_MS = 1200
-
-/** 預覽的時間每秒更新一次（SUP-R10）。 */
-const PREVIEW_TICK_MS = 1000
-
-type MailStatus = 'idle' | 'trying' | 'maybe-failed'
-type CopyKey = 'email' | 'subject' | 'sys' | 'full'
-
-const COPY_FAILED = '無法自動複製，請長按上方文字手動選取'
-
-/** 信件資訊：頁面欄是來源頁的路由樣板，直接開啟時寫 `/support`。 */
-function mailInfo(from: string | null, now: Date): ReportMailInfo {
-  return {
-    version: __INSPECTFLOW_VERSION__,
-    commit: __INSPECTFLOW_COMMIT__,
-    routePattern: from === null ? '/support' : routePatternFor(from),
-    host: reportSiteHost(),
-    now,
-  }
+/** UDS-R18：先揭露，再移焦，避免瀏覽器二次捲動。 */
+function focusOn(element: HTMLElement | null | undefined) {
+  if (!element) return
+  revealElement(element)
+  element.focus({ preventScroll: true })
 }
 
-/**
- * 區塊 ③：回報問題給開發商（SUP-R06、R10、R11）。
- *
- * 最前面是分流句（SUP-R06），接著是方法一（郵件 App）、信件預覽與
- * 方法二（手動寄信的複製鈕）。`from` 是來源頁 pathname，只用來換成
- * 路由樣板寫進信件，不含實際 ID、query 或 hash。
- */
-export default function ReportSection({ from }: { from: string | null }) {
-  const [now, setNow] = useState(() => new Date())
-  const [mailStatus, setMailStatus] = useState<MailStatus>('idle')
-  const [copied, setCopied] = useState<{ key: CopyKey; ok: boolean } | null>(
-    null,
+/** SUP-R49：只問類型、描述與回信方式，失敗不清空；成功改為收據。 */
+export default function ReportSection({
+  from,
+  initialEmail = '',
+  contacts = [],
+}: {
+  from: string | null
+  initialEmail?: string
+  contacts?: DeploymentContact[]
+}) {
+  const [category, setCategory] = useState('')
+  const [description, setDescription] = useState('')
+  const [email, setEmail] = useState(initialEmail)
+  // 預填信箱不算使用者填寫；以首次渲染值比對，之後 props 變動也不會誤判。
+  const [startEmail] = useState(initialEmail)
+  const [name, setName] = useState('')
+  const [proxy, setProxy] = useState(false)
+  const [showContacts, setShowContacts] = useState(false)
+  const [guide, setGuide] = useState(false)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [feedback, setFeedback] = useState('')
+  const [fallback, setFallback] = useState(false)
+  const [copied, setCopied] = useState('')
+  const [receipt, setReceipt] = useState<ReportReceipt | null>(null)
+  const [retry, setRetry] = useState('')
+  const [pictures, setPictures] = useState<Picture[]>([])
+  const [processing, setProcessing] = useState(false)
+  const [imageError, setImageError] = useState('')
+  const [sending, setSending] = useState(false)
+  const [manualCopy, setManualCopy] = useState('')
+  const pictureList = useRef<Picture[]>([])
+  // PR-19：填過的內容離開前要確認；成功取得收據後內容已送出，不再保護。
+  const leaveGuard = useUnsavedNavigationGuard(
+    !receipt &&
+      Boolean(
+        category ||
+        description.trim() ||
+        name.trim() ||
+        pictures.length ||
+        email !== startEmail,
+      ),
   )
-  const fallbackSelection = useRef<HTMLElement | null>(null)
-  useEffect(() => {
-    // 錯誤訊息先聚焦，再保留手動複製需要的反白範圍。
-    if (copied && !copied.ok) selectElementText(fallbackSelection.current)
-  }, [copied])
-  const manualBox = useRef<HTMLDivElement>(null)
-  const previewBody = useRef<HTMLDivElement>(null)
-  const systemInfo = useRef<HTMLDivElement>(null)
-  const emailText = useRef<HTMLElement>(null)
-  const subjectText = useRef<HTMLElement>(null)
-  const escalateTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const sequence = useRef(0)
+  const imageWork = useRef(Promise.resolve())
+  const result = useRef<HTMLDivElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const form = useRef<HTMLFormElement>(null)
+  const copyBox = useRef<HTMLTextAreaElement>(null)
+  const available = contacts.filter(
+    (contact) => mailtoHref(contact.email) !== null,
+  )
+  const page = routePatternFor(from ?? '/support')
+  const used = pictures.reduce(
+    (total, picture) => total + picture.blob.size,
+    0,
+  )
+  const domain = email.split('@')[1]?.toLowerCase()
+  const usedMB = (used / 1048576).toFixed(2)
+  const suggested = (
+    {
+      'gmial.com': 'gmail.com',
+      'gamil.com': 'gmail.com',
+      'hotmial.com': 'hotmail.com',
+      'yaho.com.tw': 'yahoo.com.tw',
+    } as Record<string, string>
+  )[domain ?? '']
 
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), PREVIEW_TICK_MS)
-    return () => clearInterval(timer)
-  }, [])
   useEffect(
     () => () => {
-      if (escalateTimer.current) clearTimeout(escalateTimer.current)
+      pictureList.current.forEach((picture) =>
+        URL.revokeObjectURL(picture.url),
+      )
     },
     [],
   )
+
   useEffect(() => {
-    // 郵件 App 開啟時頁面會進入背景；使用者寄完回來時，「信件尚未
-    // 寄出」已經過時，回到前景就清掉，不要一直掛著。
-    let wasHidden = false
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        wasHidden = true
-        if (escalateTimer.current) clearTimeout(escalateTimer.current)
-        return
-      }
-      if (wasHidden) {
-        wasHidden = false
-        setMailStatus('idle')
-      }
+    if ((feedback || receipt) && result.current) {
+      focusOn(result.current)
     }
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => document.removeEventListener('visibilitychange', onVisibility)
-  }, [])
+  }, [feedback, receipt])
 
-  const preview = mailInfo(from, now)
-  const href = buildReportMailto(preview)
+  useEffect(() => {
+    if (manualCopy) copyBox.current?.select()
+  }, [manualCopy])
 
-  /** 在使用者動作當下重組連結，時間才是「按下那一刻」。 */
-  function refreshHref(
-    event:
-      | PointerEvent<HTMLAnchorElement>
-      | FocusEvent<HTMLAnchorElement>
-      | MouseEvent<HTMLAnchorElement>,
-  ) {
-    const fresh = new Date()
-    event.currentTarget.href = buildReportMailto(mailInfo(from, fresh))
-    setNow(fresh)
+  function clearValidError(key: string, value: string) {
+    const controlled = [...value].some(
+      (char) =>
+        (/\p{C}/u.test(char) &&
+          !(
+            key === 'description' && '\n\r\t\u200b\u200c\u200d'.includes(char)
+          )) ||
+        (key !== 'description' && /[\u2028\u2029]/u.test(char)),
+    )
+    const valid =
+      !controlled &&
+      (key === 'category' ||
+        (key === 'description' &&
+          Boolean(value.trim()) &&
+          value.length <= 2000) ||
+        (key === 'name' && Boolean(value.trim()) && value.length <= 100) ||
+        (key === 'email' &&
+          /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(value) &&
+          value.length <= 254))
+    if (valid)
+      setErrors((previous) => {
+        const next = { ...previous }
+        delete next[key]
+        return next
+      })
   }
 
-  function openMail(event: MouseEvent<HTMLAnchorElement>) {
-    // 不 preventDefault：要讓瀏覽器照常開啟 mailto。
-    refreshHref(event)
-    setMailStatus('trying')
-    if (escalateTimer.current) clearTimeout(escalateTimer.current)
-    escalateTimer.current = setTimeout(() => {
-      // 郵件 App 開啟時頁面通常會失去焦點或進入背景；仍在前景才
-      // 提示。偵測不可靠，所以文案不說「失敗了」。已失去焦點或在背景
-      // 代表郵件 App 多半開了，把「信件尚未寄出」收回，不要一直掛著
-      // （視窗式郵件 App 只搶焦點、頁面不一定進入背景）。
-      if (document.visibilityState !== 'hidden' && document.hasFocus()) {
-        setMailStatus('maybe-failed')
+  async function copy(text: string) {
+    if (await copyText(text)) setCopied('已複製。')
+    else {
+      setManualCopy(text)
+      setCopied('請在下方長按或按複製鍵，手動複製。')
+    }
+  }
+
+  function addImages(files: File[]) {
+    setImageError('')
+    setProcessing(true)
+    imageWork.current = imageWork.current
+      .then(async () => {
+        for (const file of files) {
+          if (pictureList.current.length >= IMAGE_COUNT_LIMIT) {
+            setImageError(
+              `最多加入 ${IMAGE_COUNT_LIMIT} 張圖片，已加入的會保留。`,
+            )
+            break
+          }
+          try {
+            const blob = await shrinkScreenshot(file)
+            const size = pictureList.current.reduce(
+              (n, p) => n + p.blob.size,
+              0,
+            )
+            if (size + blob.size > IMAGE_LIMIT) {
+              setImageError('這張圖片加不下，已加入的圖片會保留。')
+              continue
+            }
+            const picture = {
+              blob,
+              url: URL.createObjectURL(blob),
+              id: ++sequence.current,
+            }
+            pictureList.current = [...pictureList.current, picture]
+            setPictures(pictureList.current)
+          } catch (error) {
+            setImageError(
+              error instanceof Error ? error.message : '圖片無法處理。',
+            )
+          }
+        }
+      })
+      .finally(() => setProcessing(false))
+  }
+
+  async function submit() {
+    const invalid: Record<string, string> = {}
+    if (!category) invalid.category = '請選擇一種問題。'
+    if (!description.trim()) invalid.description = '請描述發生了什麼事。'
+    if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)) {
+      invalid.email = '請輸入一個有效的信箱。'
+    }
+    if (proxy && !name.trim()) invalid.name = '請填姓名，窗口才知道要轉給誰。'
+    setErrors(invalid)
+    if (Object.keys(invalid).length) {
+      const key = Object.keys(invalid)[0]
+      focusOn(form.current?.querySelector<HTMLElement>(`[name="${key}"]`))
+      return
+    }
+    if (category === 'notsys' && !guide) {
+      setFeedback('請先找貴公司窗口；確定是系統問題時，仍可繼續回報。')
+      return
+    }
+    setSending(true)
+    setCopied('')
+    setManualCopy('')
+    setFeedback('')
+    setFallback(false)
+    try {
+      await imageWork.current
+      const body = new FormData()
+      Object.entries({
+        category,
+        description,
+        email,
+        name: proxy ? name : '',
+        page,
+        retry,
+      }).forEach(([key, value]) => body.append(key, value))
+      pictureList.current.forEach((picture, index) => {
+        body.append('images', picture.blob, `screenshot-${index + 1}.jpg`)
+      })
+      const response = await sendReport(body)
+      if (response.status === 'simulated') {
+        setFeedback('目前只模擬寄信，回報尚未送出。')
+        setFallback(true)
       } else {
-        setMailStatus('idle')
+        setReceipt(response)
+        if (response.retry) setRetry(response.retry)
       }
-    }, MAIL_ESCALATE_MS)
+    } catch (error) {
+      if (error instanceof ReportFailure && error.fields.length) {
+        const labels: Record<string, string> = {
+          category: '請選擇一種問題。',
+          description: '請刪除不支援的控制字元，描述最多 2000 字。',
+          email: '請輸入一個有效的信箱，不要加入姓名或換行。',
+          name: '姓名最多 100 字，不能有換行或控制字元。',
+        }
+        const invalid: Record<string, string> = {}
+        error.fields.forEach((path) => {
+          const key = path.slice(1)
+          invalid[key] = labels[key] ?? '請檢查這個欄位。'
+        })
+        setErrors(invalid)
+        const key = Object.keys(invalid)[0]
+        window.setTimeout(
+          () =>
+            focusOn(
+              form.current?.querySelector<HTMLElement>(`[name="${key}"]`),
+            ),
+          0,
+        )
+      }
+      const message =
+        error instanceof ReportFailure && error.status === 429
+          ? `送出次數較多，請等${waitPhrase(error.seconds ?? 60)}再試。`
+          : error instanceof ReportFailure && error.status === 422
+            ? '請檢查文字、信箱與圖片格式或大小，再試一次。'
+            : '目前無法代寄，請稍後再試，或複製回報自行寄信。'
+      setFeedback(message)
+      setFallback(true)
+    } finally {
+      setSending(false)
+    }
   }
 
-  function jumpToManual() {
-    const box = manualBox.current
-    if (!box) return
-    box.scrollIntoView?.({ block: 'start' })
-    box.focus({ preventScroll: true })
+  function clear() {
+    pictureList.current.forEach((picture) => URL.revokeObjectURL(picture.url))
+    pictureList.current = []
+    setPictures([])
+    setImageError('')
+    setDescription('')
+    setCategory('')
+    setName('')
+    setProxy(false)
+    setReceipt(null)
+    setRetry('')
+    setFeedback('')
+    setErrors({})
+    setGuide(false)
+    setCopied('')
+    setManualCopy('')
+    window.setTimeout(() => focusOn(document.getElementById('report')), 0)
   }
 
-  async function copy(
-    key: CopyKey,
-    text: string,
-    selectTarget: HTMLElement | null,
-  ) {
-    const ok = await copyText(text)
-    fallbackSelection.current = selectTarget
-    setCopied({ key, ok })
-  }
-
-  function feedback(key: CopyKey) {
-    if (copied?.key !== key) return ''
-    return copied.ok ? '已複製' : COPY_FAILED
+  function goContact() {
+    const target = document.getElementById('contact')
+    target?.scrollIntoView?.({ block: 'start' })
+    target?.focus({ preventScroll: true })
   }
 
   return (
@@ -174,240 +307,404 @@ export default function ReportSection({ from }: { from: string | null }) {
         <span aria-hidden="true" className="support-num">
           3
         </span>
-        回報問題給開發商（SPEKO）
+        回報給開發商
       </h2>
-      <p className="support-triage">
-        <strong>帳號、密碼、權限、不知道怎麼操作</strong>
-        ，請先找上面 ① 的窗口；<strong>畫面錯誤、系統壞了</strong>
-        ，才回報給開發商。
-      </p>
       <p className="support-lead">
-        系統本身的問題請寫信給 SPEKO 支援（<strong>{SUPPORT_EMAIL}</strong>
-        ）。主旨與系統資訊已經幫你準備好，你只要寫下發生了什麼事。
+        系統本身出問題時，才寫在這裡。帳號、密碼、不知道怎麼操作，
+        請先找上面的窗口或說明。只要回答三個問題。
       </p>
-      <div className="support-report-grid">
-        <div className="support-report-open">
-          <h3>方法一：用郵件 App 寫信</h3>
-          <a
-            className="btn btn-primary"
-            href={href}
-            onClick={openMail}
-            onFocus={refreshHref}
-            onPointerDown={refreshHref}
-          >
-            用郵件 App 寫信
-          </a>
-          <p className="support-skip">
-            <a
-              href="#support-manual-send"
-              onClick={(event) => {
-                event.preventDefault()
-                jumpToManual()
-              }}
-            >
-              沒有郵件 App？直接跳到手動寄信
-            </a>
-          </p>
-          <Notice
-            className={
-              mailStatus === 'maybe-failed'
-                ? 'support-mail-status support-mail-status--warn'
-                : 'support-mail-status'
+      <div
+        role="status"
+        tabIndex={-1}
+        ref={receipt ? result : undefined}
+        className={receipt ? 'report-result' : 'support-feedback'}
+      >
+        {receipt ? (
+          <>
+            <h3>已收到你的回報</h3>
+            <p>
+              你的回報編號：<strong>{receipt.number}</strong>
+            </p>
+            <Button type="button" onClick={() => copy(receipt.number)}>
+              複製編號
+            </Button>
+            <p>開發商會回信到：{email}</p>
+            <p>急用請先打給貴公司窗口。</p>
+            <div className="support-links">
+              <Button type="button" onClick={goContact}>
+                看窗口電話
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  setReceipt(null)
+                  window.setTimeout(
+                    () => focusOn(document.getElementById('report-email')),
+                    0,
+                  )
+                }}
+              >
+                信箱填錯了，改信箱再送一次
+              </Button>
+              <Button type="button" onClick={clear}>
+                再回報另一件
+              </Button>
+            </div>
+          </>
+        ) : null}
+      </div>
+      <UnsavedLeaveBox guard={leaveGuard} />
+      {!receipt && (
+        <Form
+          ref={form}
+          onSubmit={submit}
+          noValidate
+          className="support-report-form"
+          onPaste={(event) => {
+            if (sending) return
+            const files = Array.from(event.clipboardData.files)
+            if (files.length) {
+              event.preventDefault()
+              addImages(files)
             }
-            variant="info"
-            autoReveal={mailStatus !== 'idle'}
-          >
-            {mailStatus === 'trying' ? (
-              <>
-                正在嘗試開啟郵件 App，<strong>信件尚未寄出</strong>。
-              </>
-            ) : null}
-            {mailStatus === 'maybe-failed' ? (
-              <>
-                沒有跳出郵件 App 嗎？這台裝置可能沒有設定郵件。
-                <a
-                  href="#support-manual-send"
-                  onClick={(event) => {
-                    event.preventDefault()
-                    jumpToManual()
-                  }}
-                >
-                  改用方法二：手動寄信
-                </a>
-              </>
-            ) : null}
-          </Notice>
-        </div>
-        <div className="support-report-preview">
-          <h3>
-            信件預覽 <small>按下按鈕後，郵件 App 會開出這封信</small>
-          </h3>
-          <div className="support-mail">
-            <div className="support-mail__head">
-              <span>新郵件</span>
-              <span>寄出前你可以修改</span>
-            </div>
-            <div className="support-mail__row">
-              <span>收件者</span>
-              <span>{SUPPORT_EMAIL}</span>
-            </div>
-            <div className="support-mail__row">
-              <span>主旨</span>
-              <span>{SUPPORT_SUBJECT}</span>
-            </div>
-            <div className="support-mail__body" ref={previewBody}>
-              <p>
-                <strong>{SUPPORT_BODY_PROMPT_LINES[0]}</strong>
-                <br />
-                <span className="support-muted">
-                  {SUPPORT_BODY_PROMPT_LINES[1]}
-                </span>
-              </p>
-              <p className="support-mail__divider">{MAIL_DIVIDER}</p>
-              <div className="support-mail__sys" ref={systemInfo}>
-                {systemInfoLines(preview).map((line, index) => (
-                  <p key={index}>{line}</p>
+          }}
+        >
+          <fieldset disabled={sending} className="report-fields">
+            <fieldset
+              className="report-question"
+              aria-describedby={
+                errors.category ? 'report-category-error' : undefined
+              }
+            >
+              <legend>
+                1 你遇到的是哪一種？
+                <RequiredMark announce />
+              </legend>
+              <div className="report-options">
+                {REPORT_CATEGORIES.map(([value, label]) => (
+                  <label key={value}>
+                    <input
+                      type="radio"
+                      name="category"
+                      value={value}
+                      checked={category === value}
+                      aria-invalid={Boolean(errors.category)}
+                      onChange={() => {
+                        setCategory(value)
+                        setGuide(false)
+                        clearValidError('category', value)
+                      }}
+                    />
+                    {label}
+                  </label>
                 ))}
               </div>
+              {errors.category && (
+                <p
+                  id="report-category-error"
+                  role="alert"
+                  className="field-error"
+                >
+                  {errors.category}
+                </p>
+              )}
+              {category === 'notsys' && !guide && (
+                <div className="support-empty">
+                  <p>這類問題，貴公司窗口通常比開發商更快。</p>
+                  <div className="support-links">
+                    <Button type="button" onClick={goContact}>
+                      找窗口
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        setGuide(true)
+                        focusOn(document.getElementById('report-description'))
+                      }}
+                    >
+                      我確定是系統問題，繼續回報
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </fieldset>
+            <div className="report-question">
+              <label
+                htmlFor="report-description"
+                className="report-description-label"
+              >
+                <span>
+                  2 發生了什麼事？
+                  <RequiredMark announce />
+                </span>
+                <span id="report-description-hint" className="support-muted">
+                  寫下你在做什麼、預期如何、實際發生什麼。
+                  有錯誤訊息請照著打。不要寫密碼或別人的個人資料。
+                </span>
+              </label>
+              <textarea
+                id="report-description"
+                name="description"
+                rows={6}
+                maxLength={2000}
+                required
+                value={description}
+                aria-invalid={Boolean(errors.description)}
+                aria-describedby={
+                  errors.description
+                    ? 'report-description-hint report-description-error'
+                    : 'report-description-hint'
+                }
+                onChange={(event) => {
+                  setDescription(event.target.value)
+                  clearValidError('description', event.target.value)
+                }}
+              />
+              <p className="support-muted">{description.length} / 2000 字</p>
+              {errors.description && (
+                <p
+                  id="report-description-error"
+                  role="alert"
+                  className="field-error"
+                >
+                  {errors.description}
+                </p>
+              )}
+              <h3>附上畫面截圖（選填）</h3>
+              <ul className="report-pictures">
+                {pictures.map((picture, index) => (
+                  <li key={picture.id}>
+                    <img src={picture.url} alt={`附圖 ${index + 1}`} />
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        URL.revokeObjectURL(picture.url)
+                        pictureList.current = pictureList.current.filter(
+                          (item) => item.id !== picture.id,
+                        )
+                        setPictures(pictureList.current)
+                      }}
+                    >
+                      移除圖片 {index + 1}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+              <input
+                type="file"
+                accept="image/png,image/jpeg"
+                multiple
+                ref={fileInput}
+                hidden
+                onChange={(event) => {
+                  addImages(Array.from(event.target.files ?? []))
+                  event.target.value = ''
+                }}
+              />
+              <Button type="button" onClick={() => fileInput.current?.click()}>
+                ＋ 加圖片
+              </Button>
+              <p className="support-muted">
+                有圖通常查得比較快。手機可從相簿選，電腦可直接貼上。
+                PNG、JPEG，最多 {IMAGE_COUNT_LIMIT} 張，
+                系統會縮小圖片；請先遮住圖裡別人的個人資料。
+              </p>
+              <p role="status" className="support-muted report-image-usage">
+                {processing
+                  ? '圖片處理中…'
+                  : pictures.length
+                    ? `已用 ${usedMB} / ${IMAGE_LIMIT / 1048576} MB`
+                    : ''}
+              </p>
+              <p role="status" className="field-error">
+                {imageError}
+              </p>
             </div>
+            <div className="report-question">
+              <Field
+                id="report-email"
+                label="3 開發商要回信到哪裡？"
+                required
+                error={errors.email}
+                hint="請填你平常收得到信的信箱。信箱只用來回覆這次回報，由開發商支援人員查看。"
+              >
+                <Input
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  maxLength={254}
+                  value={email}
+                  onChange={(event) => {
+                    setEmail(event.target.value)
+                    clearValidError('email', event.target.value)
+                  }}
+                />
+              </Field>
+              {suggested && (
+                <p>
+                  你是不是要寫 {email.split('@')[0]}@{suggested}？
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      setEmail(`${email.split('@')[0]}@${suggested}`)
+                    }
+                  >
+                    改成這個
+                  </Button>
+                </p>
+              )}
+              {available.length > 0 ? (
+                <>
+                  <Button
+                    type="button"
+                    aria-expanded={showContacts}
+                    onClick={() => setShowContacts(!showContacts)}
+                  >
+                    沒有自己的信箱？
+                  </Button>
+                  {showContacts && (
+                    <div className="support-empty">
+                      <p>請選一位公司窗口代收，再由窗口轉告你。</p>
+                      <div className="support-links">
+                        {available.map((contact, index) => (
+                          <Button
+                            key={index}
+                            type="button"
+                            onClick={() => {
+                              setEmail(contact.email ?? '')
+                              setProxy(true)
+                            }}
+                          >
+                            {contact.title}：{contact.email}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <p className="support-muted">
+                  沒有自己的信箱？可填主管或同事的信箱，請先徵得同意。
+                </p>
+              )}
+              {proxy && (
+                <>
+                  <Field
+                    id="report-name"
+                    label="你的姓名（窗口才知道要轉給誰）"
+                    required
+                    error={errors.name}
+                  >
+                    <Input
+                      name="name"
+                      autoComplete="name"
+                      maxLength={100}
+                      value={name}
+                      onChange={(event) => {
+                        setName(event.target.value)
+                        clearValidError('name', event.target.value)
+                      }}
+                    />
+                  </Field>
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      setProxy(false)
+                      setEmail(initialEmail)
+                    }}
+                  >
+                    改回我自己的信箱
+                  </Button>
+                </>
+              )}
+            </div>
+            <details className="report-system">
+              <summary>
+                系統會一起附上：頁面、網站、版本、時間、
+                裝置與瀏覽器、使用單位代號
+              </summary>
+              <dl>
+                <dt>頁面</dt>
+                <dd>{page}</dd>
+                <dt>網站</dt>
+                <dd>{reportSiteHost()}</dd>
+                <dt>版本與時間</dt>
+                <dd>送出時由系統記錄（UTC）</dd>
+                <dt>裝置與瀏覽器</dt>
+                <dd>只記種類與主要版本</dd>
+                <dt>使用單位代號</dt>
+                <dd>由系統附上</dd>
+              </dl>
+              <p>不會自動附上姓名、公司、專案資料，也不會自動截圖。</p>
+            </details>
+          </fieldset>
+          <div
+            role="status"
+            tabIndex={-1}
+            ref={result}
+            className={feedback ? 'report-result' : 'support-feedback'}
+          >
+            {feedback}
           </div>
-          <p className="support-muted">
-            {'「時間」會在你按下按鈕的那一刻才寫入。系統資訊只有版本、' +
-              '頁面、網站、時間，不含帳號、姓名、專案、公司名稱、照片。'}
-          </p>
-        </div>
-        <div
-          className="support-report-manual"
-          id="support-manual-send"
-          ref={manualBox}
-          tabIndex={-1}
-        >
-          <h3>方法二：沒有郵件 App，或按了沒反應？手動寄信</h3>
-          <p>用你慣用的信箱（例如 Gmail 網頁版）自己寫信：</p>
-          <div className="support-copy-row">
-            <span className="support-copy-row__label">① 收件信箱</span>
-            <code ref={emailText}>{SUPPORT_EMAIL}</code>
-            <button
-              className="btn"
-              onClick={() => copy('email', SUPPORT_EMAIL, emailText.current)}
-              type="button"
+          {fallback && (
+            <div className="support-empty">
+              <p>
+                你寫的內容與圖片都還在。圖片無法一起複製，寄信時請自己附上。
+              </p>
+              <p>也可直接寄信到：{SUPPORT_EMAIL}</p>
+              <div className="support-links">
+                <Button type="button" onClick={goContact}>
+                  找公司窗口
+                </Button>
+                <Button type="button" onClick={() => copy(SUPPORT_EMAIL)}>
+                  複製開發商信箱
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() =>
+                    copy(
+                      [
+                        `收件者：${SUPPORT_EMAIL}`,
+                        `主旨：[InspectFlow] ${
+                          REPORT_CATEGORIES.find(
+                            ([value]) => value === category,
+                          )?.[1] ?? ''
+                        }`,
+                        description,
+                        `回信信箱：${email}（使用者自填，未驗證）`,
+                        `代收轉告姓名：${proxy ? name : '無'}`,
+                        `頁面：${page}`,
+                        `網站：${reportSiteHost()}`,
+                        '版本與時間：代寄時由系統記錄；自行寄信請補充。',
+                      ].join('\n\n'),
+                    )
+                  }
+                >
+                  複製整份回報
+                </Button>
+              </div>
+            </div>
+          )}
+          <BottomBar>
+            <FormSubmitButton
+              className="btn btn-primary"
+              disabled={processing}
+              pendingContent="送出中…"
             >
-              複製信箱
-            </button>
-            <Notice
-              className={`support-feedback ${
-                copied?.key === 'email'
-                  ? copied.ok
-                    ? 'notice-success'
-                    : 'notice-error'
-                  : ''
-              }`}
-              autoReveal={copied?.key === 'email'}
-              requestKey={copied}
-              variant={copied && !copied.ok ? 'error' : 'success'}
-            >
-              {feedback('email')}
-            </Notice>
-          </div>
-          <div className="support-copy-row">
-            <span className="support-copy-row__label">
-              ② 主旨（開頭 <code>[InspectFlow]</code> 請保留）
-            </span>
-            <code ref={subjectText}>{SUPPORT_SUBJECT}</code>
-            <button
-              className="btn"
-              onClick={() =>
-                copy('subject', SUPPORT_SUBJECT, subjectText.current)
-              }
-              type="button"
-            >
-              複製主旨
-            </button>
-            <Notice
-              className={`support-feedback ${
-                copied?.key === 'subject'
-                  ? copied.ok
-                    ? 'notice-success'
-                    : 'notice-error'
-                  : ''
-              }`}
-              autoReveal={copied?.key === 'subject'}
-              requestKey={copied}
-              variant={copied && !copied.ok ? 'error' : 'success'}
-            >
-              {feedback('subject')}
-            </Notice>
-          </div>
-          <div className="support-copy-row">
-            <span className="support-copy-row__label">
-              ③ 系統資訊（內容同上方預覽，貼在信件最後）
-            </span>
-            <button
-              className="btn"
-              onClick={() =>
-                copy(
-                  'sys',
-                  buildSystemInfoText(mailInfo(from, new Date())),
-                  systemInfo.current,
-                )
-              }
-              type="button"
-            >
-              複製系統資訊
-            </button>
-            <Notice
-              className={`support-feedback ${
-                copied?.key === 'sys'
-                  ? copied.ok
-                    ? 'notice-success'
-                    : 'notice-error'
-                  : ''
-              }`}
-              autoReveal={copied?.key === 'sys'}
-              requestKey={copied}
-              variant={copied && !copied.ok ? 'error' : 'success'}
-            >
-              {feedback('sys')}
-            </Notice>
-          </div>
-          <p className="support-remind">
-            <strong>寄出前請記得：</strong>
-            把主旨裡的括號提示改成一句話，並寫下「你在做什麼、預期如何、實際發生什麼」。
-          </p>
-          <div className="support-copy-row">
-            <span className="support-copy-row__label">
-              或：一次複製整封範本（主旨＋問題描述提示＋系統資訊）
-            </span>
-            <button
-              className="btn"
-              onClick={() =>
-                copy(
-                  'full',
-                  buildReportTemplate(mailInfo(from, new Date())),
-                  previewBody.current,
-                )
-              }
-              type="button"
-            >
-              複製整封範本
-            </button>
-            <Notice
-              className={`support-feedback ${
-                copied?.key === 'full'
-                  ? copied.ok
-                    ? 'notice-success'
-                    : 'notice-error'
-                  : ''
-              }`}
-              autoReveal={copied?.key === 'full'}
-              requestKey={copied}
-              variant={copied && !copied.ok ? 'error' : 'success'}
-            >
-              {feedback('full')}
-            </Notice>
-          </div>
-        </div>
-      </div>
+              送出回報
+            </FormSubmitButton>
+          </BottomBar>
+        </Form>
+      )}
+      <p role="status" className="support-feedback">
+        {copied}
+      </p>
+      {manualCopy && (
+        <label>
+          可手動複製的內容
+          <textarea readOnly value={manualCopy} ref={copyBox} rows={8} />
+        </label>
+      )}
     </section>
   )
 }

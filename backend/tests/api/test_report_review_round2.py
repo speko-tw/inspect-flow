@@ -15,6 +15,7 @@ from app.models import (
 )
 from app.services import report_generation as generation
 from app.services import report_issuance as issuance
+from tests.api.result_payloads import not_applicable_result
 from tests.api.test_completion_validation import _complete
 from tests.api.test_evidence_mutations import _source_points
 from tests.api.test_evidence_upload import _jpeg, _upload
@@ -106,7 +107,7 @@ def test_new_reinspection_point_requires_confirmation(
     for point in world["points"]:
         response = _put(
             world,
-            {"outcome": "NA", "na_reason": "未施作"},
+            not_applicable_result("無法量測"),
             point_id=point.source_point_id,
         )
         assert response.status_code == 201, response.text
@@ -157,7 +158,7 @@ def test_new_reinspection_point_requires_confirmation(
         body = (
             {"outcome": "FAIL", "severity": "MINOR", "comment": "待改善"}
             if point.title == "新增待改善項次"
-            else {"outcome": "NA", "na_reason": "未施作"}
+            else not_applicable_result("無法量測")
         )
         response = _put(world, body, point_id=point.source_point_id)
         assert response.status_code == 201, response.text

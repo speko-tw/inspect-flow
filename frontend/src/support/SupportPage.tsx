@@ -58,7 +58,7 @@ export default function SupportPage() {
     <SupportFrame
       deployment={state}
       from={from}
-      lead="遇到問題時，由上往下：先找貴公司窗口、再看說明、最後回報給開發商。"
+      lead="先選一個最像你現在的狀況，我們帶你找對的人。"
       title="支援"
     >
       <nav aria-label="本頁區塊" className="support-jump">
@@ -66,19 +66,37 @@ export default function SupportPage() {
           state={location.state}
           to={{ hash: '#contact', pathname: ROUTES.support.path }}
         >
-          1 聯絡窗口
+          <span aria-hidden="true" className="support-num">
+            1
+          </span>
+          <span>
+            <strong>登不進去、忘記密碼、看不到功能</strong>
+            <small>先問貴公司窗口 ↓</small>
+          </span>
         </Link>
         <Link
           state={location.state}
           to={{ hash: '#help', pathname: ROUTES.support.path }}
         >
-          2 操作說明
+          <span aria-hidden="true" className="support-num">
+            2
+          </span>
+          <span>
+            <strong>不知道怎麼操作</strong>
+            <small>查操作說明 ↓</small>
+          </span>
         </Link>
         <Link
           state={location.state}
           to={{ hash: '#report', pathname: ROUTES.support.path }}
         >
-          3 回報問題
+          <span aria-hidden="true" className="support-num">
+            3
+          </span>
+          <span>
+            <strong>畫面出錯、系統壞了、傳不上去</strong>
+            <small>回報給開發商 ↓</small>
+          </span>
         </Link>
       </nav>
       <ContactSection
@@ -98,7 +116,15 @@ export default function SupportPage() {
         fromTitle={from ? (routeForPath(from)?.title ?? null) : null}
         routePattern={from ? routePatternFor(from) : null}
       />
-      <ReportSection from={from} />
+      <ReportSection
+        from={from}
+        initialEmail={
+          session.kind === 'user' ? (session.user.email ?? '') : ''
+        }
+        contacts={
+          state.status === 'ready' ? state.profile.support.contacts : []
+        }
+      />
       <LicensesSection />
     </SupportFrame>
   )
