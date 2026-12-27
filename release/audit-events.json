@@ -340,13 +340,13 @@
     {
       "event_type": "inspection_task.checklist_applied",
       "entity_type": "inspection_task",
+      "description": "每張實際更新的未完成查驗單記錄檢查清單變更摘要與套用選擇。",
       "fields": [
         "after.standard_revision",
         "after.changes",
         "after.apply_to_open_sheets",
         "after.reinspect"
       ],
-      "description": "每張實際更新的未完成查驗單記錄檢查清單變更摘要與套用選擇。",
       "conditions": []
     },
     {

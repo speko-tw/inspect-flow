@@ -48,6 +48,7 @@ from app.models.project_zone import (
 from app.models.reports import (
     Report,
     ReportCompanyRoleMapping,
+    ReportEvent,
     ReportGenerationAttempt,
     ReportPhotoBlob,
     ReportPhotoReference,
@@ -117,6 +118,7 @@ __all__ = [
     "MailGenerationFence",
     "MailNotificationSettings",
     "Report",
+    "ReportEvent",
     "ReportCompanyRoleMapping",
     "ReportGenerationAttempt",
     "ReportPhotoReference",

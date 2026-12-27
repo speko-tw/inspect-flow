@@ -62,6 +62,7 @@ from alembic import context
 from app.db.base import Base, UTCDateTime
 from app.db.engine import create_engine_from_settings
 from app.db.settings import get_database_url
+from app.db.sqlite_fk_reflection import PLUGIN_NAME as SQLITE_FK_PLUGIN_NAME
 from app.models._bounded_string import BoundedString
 from app.storage.lock import restore_start_guard
 
@@ -194,6 +195,10 @@ def run_migrations_online() -> None:
                 compare_type=True,
                 render_item=render_item,
                 on_version_apply=_finalize_sqlite_reset,
+                autogenerate_plugins=[
+                    "alembic.autogenerate.*",
+                    SQLITE_FK_PLUGIN_NAME,
+                ],
             )
 
             try:
