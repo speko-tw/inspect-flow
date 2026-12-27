@@ -658,12 +658,20 @@ def test_failed_mid_apply_rolls_back_source_and_all_task_records(
     body["apply_to_open_sheets"] = True
     add_preview_token(world, item, body)
 
+    real_copy = applying._copy_standard
+    calls = []
+
     def fail_copy(*args, **kwargs):
-        raise RuntimeError("DEMO injected apply failure")
+        # 第一張單先成功、第二張才失敗，才能證明已寫入的第一張也跟著回復。
+        calls.append(1)
+        if len(calls) >= 2:
+            raise RuntimeError("DEMO injected apply failure")
+        return real_copy(*args, **kwargs)
 
     monkeypatch.setattr(applying, "_copy_standard", fail_copy)
     with pytest.raises(RuntimeError, match="DEMO injected apply failure"):
         world.office.patch(f"{path(world)}/{item['id']}", json=body)
+    assert len(calls) >= 2, "第二張單必須真的被處理到，否則沒有驗證跨單回復"
 
     with Session(db_session.bind) as fresh:
         source = fresh.get(ProjectInspectionItem, UUID(item["id"]))
@@ -943,6 +951,11 @@ def test_parallel_edits_are_serialized(world, engine, make_client):
     assert sorted(r.status_code for r in responses) == [200, 409], [
         r.text for r in responses
     ]
+    # 輸家必須是「內容已被別人改過」（內容版本鎖內比對），不是別的原因的 409。
+    loser = next(r for r in responses if r.status_code == 409)
+    assert loser.json()["error"]["code"] == "project_inspection_item.changed", (
+        loser.text
+    )
     with Session(engine) as db:
         source = db.get(ProjectInspectionItem, UUID(item["id"]))
         assert source is not None
