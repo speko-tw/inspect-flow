@@ -100,7 +100,9 @@ def test_print_v2_groups_internal_items_before_photo_pages(world):
     model["inspection_items"].append(item)
     raw = render_report_docx(model, photo_bytes=photos, preview=False)
     doc = Document(BytesIO(raw))
-    headings = [p.text for p in doc.paragraphs if p.style.name == "Title"]
+    headings = [
+        p.text for p in doc.paragraphs if p.style and p.style.name == "Title"
+    ]
     assert headings.count("DEMO 測試檢查表") == 1
     assert headings[-1] == "查驗照片"
 
@@ -117,8 +119,6 @@ def test_print_v2_three_normal_photos_share_one_page(world):
 def test_print_v2_na_kinds_date_and_company_logo(world):
     from hashlib import sha256
 
-    from lxml import etree
-
     model, photos = model_v2(world)
     point = model["inspection_items"][0]["points"][0]
     point["result"].update(outcome="NA", na_kind="CANNOT_MEASURE")
@@ -134,7 +134,7 @@ def test_print_v2_na_kinds_date_and_company_logo(world):
     )
     assert "不適用（無法量測）" in _text(doc)
     assert "已改善" in _text(doc)
-    header = etree.tostring(doc.sections[0].header._element, encoding="unicode")
+    header = doc.sections[0].header._element.xml
     assert "graphicData" in header
     assert "DEMO 承包" in header
     point["text_standard"] = None
@@ -143,3 +143,13 @@ def test_print_v2_na_kinds_date_and_company_logo(world):
     from app.services.report_docx_v2 import point_outcome
 
     assert point_outcome(point) == "—"
+
+
+def test_builtin_template_trial_uses_the_current_six_columns():
+    from app.services.report_docx_template import build_mvp_template
+    from app.services.report_template_preview import render_template_preview
+
+    document = Document(BytesIO(render_template_preview(build_mvp_template())))
+    points = [t for t in document.tables if t.cell(0, 0).text == "項次"]
+    assert points and all(len(t.columns) == 6 for t in points)
+    assert "DEMO 檢查表" in _text(document)

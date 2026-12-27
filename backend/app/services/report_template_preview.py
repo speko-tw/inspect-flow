@@ -218,6 +218,9 @@ def _sample_model(mapping: dict[str, Any], now: datetime) -> dict[str, Any]:
             "document_number": "DEMO-B-B1-CE-RPT-001",
             "revision": 1,
             "revision_label": "A",
+            "selection": {
+                "self_inspection_result": "符合 3、不符合 1、不適用 1"
+            },
             "date": today,
             "name": "地下室防水層施作 自主檢查報告",
             # 比照正式報告：公司與申請資料由建立報告的人在表單填寫。
@@ -257,12 +260,37 @@ def render_template_preview(content: bytes) -> bytes:
     except (TemplatePackageError, TemplateSyntaxError) as exc:
         # 早期存入的樣板可能過不了後來加強的檢查，要說得出原因。
         raise ReportTemplateError(exc.code) from exc
+    builtin = is_builtin_mvp_template(content)
+    model = _sample_model(mapping, utc_now())
+    if builtin:
+        # 內建試印須走目前的格式 2，不能讓管理者看到舊版七欄版面。
+        model["format_version"] = 2
+        model["report"].update(letter="A", send_no=1, optional_pages=[])
+        model["company_roles"] = [
+            {"role_key": "contractor", "name": "DEMO 承包廠商"},
+            {"role_key": "supervisor", "name": "DEMO 監造單位"},
+        ]
+        for item in model["inspection_items"]:
+            item["task_id"] = item["id"]
+            item["sheet"] = {
+                "name": item["title"],
+                "checklist_name": "DEMO 檢查表",
+                "inspection_type": "BUILD",
+                "inspection_date": model["report"]["date"],
+                "location": {
+                    "zone_name": item["zone_name"],
+                    "text": item["location_text"],
+                },
+            }
+            for point in item["points"]:
+                if point["result"].get("outcome") == "NA":
+                    point["result"]["na_kind"] = "NONE"
     try:
         return render_report_docx(
-            _sample_model(mapping, utc_now()),
+            model,
             photo_bytes=_sample_photos(),
             template_docx=content,
-            builtin_template=is_builtin_mvp_template(content),
+            builtin_template=builtin,
             preview=True,
         )
     except ReportRenderError as exc:

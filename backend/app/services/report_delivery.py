@@ -45,6 +45,11 @@ def template_label(
         ):
             if frozen.get(source) is not None:
                 label[key] = frozen[source]
+    from app.services.report_optional_pages import CUSTOM_TEMPLATE_HINT
+
+    label["optional_pages_hint"] = (
+        None if label["template_is_builtin"] else CUSTOM_TEMPLATE_HINT
+    )
     return label
 
 

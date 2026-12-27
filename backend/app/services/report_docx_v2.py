@@ -59,9 +59,10 @@ def grouped_sheets(model):
     return list(groups.values())
 
 
-def _heading(document, text, *, title=False):
+def _heading(document, text, *, title=False, new_page=False):
     paragraph = document.add_paragraph(style="Title" if title else "Heading 2")
     paragraph.paragraph_format.keep_with_next = True
+    paragraph.paragraph_format.page_break_before = new_page
     paragraph.paragraph_format.space_before = Pt(6)
     paragraph.paragraph_format.space_after = Pt(6)
     paragraph.alignment = (
@@ -132,7 +133,7 @@ def sheet_location(item):
 def point_outcome(point):
     """沒有判定的文字／日期時間型結果不推測為符合。"""
     result = point.get("result") or {}
-    outcome = result.get("outcome")
+    outcome = str(result.get("outcome") or "")
     fields = point.get("measurement_fields", [])
     if (
         fields
@@ -143,7 +144,7 @@ def point_outcome(point):
             return "—"
     if outcome == "NA":
         kind = {"NONE": "無此項目", "CANNOT_MEASURE": "無法量測"}.get(
-            result.get("na_kind")
+            str(result.get("na_kind") or "")
         )
         return f"不適用（{kind}）" if kind else "不適用"
     return {"PASS": "符合", "FAIL": "不符合"}.get(outcome, "—")
@@ -180,6 +181,19 @@ def _chrome(document, model, assets):
         ),
     )
     table.cell(0, 1).paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    business = _value(model, "project.business_number")
+    client = _value(model, "company.client")
+    location = _value(model, "project.location")
+    if business or client:
+        _cells(
+            table.add_row(),
+            (
+                "業務編號：" + business if business else "",
+                "業主：" + client if client else "",
+            ),
+        )
+    if location:
+        _cells(table.add_row(), ("工程地點：" + location, ""))
     roles = {row["role_key"]: row for row in model.get("company_roles", [])}
     names = [
         (label + "：" + roles[role]["name"])
@@ -309,7 +323,7 @@ def _sheet_header(document, model, item):
 
 
 def _points(document, model, item):
-    widths = (0.9, 4.0, 3.0, 3.0, 2.5, 3.8)
+    widths = (1.1, 3.8, 3.0, 3.0, 2.5, 3.8)
     table = _table(
         document,
         widths,
@@ -322,7 +336,9 @@ def _points(document, model, item):
         if result.get("severity"):
             notes.append(
                 "嚴重度："
-                + SEVERITY_LABELS.get(result["severity"], result["severity"])
+                + SEVERITY_LABELS.get(
+                    str(result["severity"]), _text(result["severity"])
+                )
             )
         notes.extend(
             _text(result[key])
@@ -391,13 +407,13 @@ def _defects(document, item):
                     defect.get("description"),
                     "嚴重度："
                     + SEVERITY_LABELS.get(
-                        defect["severity"], defect["severity"]
+                        str(defect["severity"]), _text(defect["severity"])
                     ),
                 ),
             )
         )
         state = {"IMPROVING": "改善中", "IMPROVED": "已改善"}.get(
-            (follow or {}).get("state"), "待處理"
+            str((follow or {}).get("state") or ""), "待處理"
         )
         latest = [state]
         if follow:
@@ -430,6 +446,8 @@ def _defects(document, item):
                 "複查日期：\n\n複查人員：\n\n簽名：",
             ),
         )
+        if max(len(cell.text) for cell in row.cells) < 500:
+            mark_cant_split(row)
     paragraph = document.add_paragraph(DEFECT_NOTE)
     for run in paragraph.runs:
         set_font(run, size=8.5)
@@ -454,22 +472,18 @@ def _photos(document, model, item, assets):
 
     contexts = photo_contexts(RenderContext(model, item))
     if not contexts:
-        document.add_page_break()
-        _heading(document, "查驗照片", title=True)
+        _heading(document, "查驗照片", title=True, new_page=True)
         document.add_paragraph("本查驗單未收錄照片。")
         return
     notes = []
     for context in contexts:
         photo = context.photo or {}
         point_ids = set(photo.get("point_ids", []))
-        outcomes = (
-            "、".join(
-                f"{point['sequence']}：{point_outcome(point)}"
-                for point in item.get("points", [])
-                if point["id"] in point_ids
-            )
-            or ("—" if point_ids else "總覽")
-        )
+        outcomes = "、".join(
+            f"{point['sequence']}：{point_outcome(point)}"
+            for point in item.get("points", [])
+            if point["id"] in point_ids
+        ) or ("—" if point_ids else "總覽")
         # 測試照片若連到日期時間欄，使用來源實填時間（隔夜試壓）。
         time = field_value("evidence.created_at", context, preview=False)
         label = field_value("evidence.time_label", context, preview=False)
@@ -521,7 +535,7 @@ def _photos(document, model, item, assets):
             )
             for line in entry.caption.split("\n")
         )
-        height = max(34 if entry.continuation else 182, lines * 12.5 + 12)
+        height = max(34 if entry.continuation else 182, lines * 16.0 + 12)
         if batch and (len(batch) == 3 or used + height > capacity):
             batches.append(batch)
             batch, used = [], 0.0
@@ -530,8 +544,7 @@ def _photos(document, model, item, assets):
     if batch:
         batches.append(batch)
     for batch in batches:
-        document.add_page_break()
-        _heading(document, "查驗照片", title=True)
+        _heading(document, "查驗照片", title=True, new_page=True)
         document.add_paragraph(_text(item["sheet"]["name"]))
         table = _table(document, (8.6, 8.6))
         for entry in batch:
@@ -542,15 +555,18 @@ def _photos(document, model, item, assets):
                 raw = _docx_thumbnail(assets[entry.photo["office_sha256"]])
                 with Image.open(BytesIO(raw)) as image:
                     width, height = image.size
-                scale = min(8.0 / width, 6.0 / height, 2.54 / 96)
+                scale = min(7.0 / width, 5.0 / height, 2.54 / 96)
                 paragraph = row.cells[0].paragraphs[0]
                 paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                paragraph.paragraph_format.line_spacing = 1.0
+                paragraph.paragraph_format.space_before = Pt(0)
+                paragraph.paragraph_format.space_after = Pt(0)
                 paragraph.add_run().add_picture(
                     BytesIO(raw),
                     width=Cm(width * scale),
                     height=Cm(height * scale),
                 )
-                set_row_min_height(row, 6.4)
+                set_row_min_height(row, 5.5)
             else:
                 row.cells[0].text = f"照片 {entry.photo_number}（註記續）"
 
@@ -561,17 +577,26 @@ def render_print_v2(model, assets):
     _chrome(document, model, assets)
     sheets = grouped_sheets(model)
     grouped = {**model, "inspection_items": sheets}
+    from app.services.report_optional_pages import append_optional_pages
+
+    has_optional = append_optional_pages(document, grouped, sheets)
     checklist_names = {item["sheet"]["checklist_name"] for item in sheets}
     for index, item in enumerate(sheets):
-        if index:
-            document.add_page_break()
         if not index and len(checklist_names) > 1:
             _heading(
-                document, f"查驗報告（{len(sheets)} 張檢查表）", title=True
+                document,
+                f"查驗報告（{len(sheets)} 張檢查表）",
+                title=True,
+                new_page=bool(index or has_optional),
             )
             _heading(document, item["sheet"]["checklist_name"])
         else:
-            _heading(document, item["sheet"]["checklist_name"], title=True)
+            _heading(
+                document,
+                item["sheet"]["checklist_name"],
+                title=True,
+                new_page=bool(index or has_optional),
+            )
         if not index:
             if model["report"].get("name"):
                 document.add_paragraph(_text(model["report"]["name"]))
