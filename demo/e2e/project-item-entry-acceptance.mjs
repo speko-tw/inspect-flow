@@ -47,7 +47,8 @@ try {
       const itemBase = `/projects/${seed.projects.B}/inspection-items`
       const uiItemBase = `/projects/${seed.projects.B}/checklists`
       await page.goto(`${base}${uiItemBase}/new`)
-      const grid = page.getByRole('region', { name: '查核項次表格' })
+      // 新編輯頁用檢查表的說法（檢查項目），不再叫「查核項次」。
+      const grid = page.getByRole('region', { name: '檢查項目表格' })
       await grid.getByText('已填 0／200', { exact: true }).waitFor()
       const titles = grid.locator('[data-point-field="title"]')
       assert.equal(await titles.count(), 1)
@@ -63,27 +64,35 @@ try {
       }
       await shot('empty')
       const title = `DEMO 項次重設計 ${prefix} ${Date.now()}`
-      await page.getByLabel('查核項目名稱', { exact: true }).fill(title)
-      await page.getByRole('button', { name: /^新增查核項目/ }).click()
-      const summary = grid.getByRole('button', {
-        name: '查核項次：請至少填寫一個項次（名稱與判定）',
-      })
-      await summary.click()
+      await page.getByLabel('檢查表名稱', { exact: false }).fill(title)
+      await page.getByRole('button', { name: /^儲存檢查表/ }).click()
+      // 一個檢查項目都沒填：錯誤就地顯示，焦點回到項目表。
+      await page
+        .getByRole('alert')
+        .getByText('請至少填寫一個檢查項目')
+        .first()
+        .waitFor()
+      // 焦點移到錯誤摘要（說明哪裡要修），讓使用者不必自己找。
       assert.equal(
-        await titles.first().evaluate((el) => el === document.activeElement),
+        await page.evaluate(
+          () =>
+            document.activeElement?.getAttribute('role') === 'alert' &&
+            document.activeElement.textContent.includes(
+              '請至少填寫一個檢查項目',
+            ),
+        ),
         true,
       )
       await shot('error')
       for (let index = 0; index < 3; index += 1) {
         if (index > 0 && width < 640) {
           await grid
-            .getByRole('button', { name: '再填一個項次', exact: true })
+            .getByRole('button', { name: '＋ 加一個項目', exact: true })
             .click()
         }
         await titles.nth(index).fill(`手打項次 ${index + 1}`)
         await grid
-          .locator('[data-point-field="judgment"]')
-          .nth(index)
+          .getByLabel(`標準方式 第 ${index + 1} 項`, { exact: true })
           .selectOption('none')
       }
       await grid.getByText('已填 3／200', { exact: true }).waitFor()
@@ -93,12 +102,29 @@ try {
       }
       assert.equal(await grid.getByRole('article').count(), 3)
       await shot('cards')
-      const last = grid.getByLabel('說明 第 3 項', { exact: true })
-      await last.dispatchEvent('compositionstart')
-      await last.press('Enter')
+      // 輸入法選字中的 Enter 只是確認選字：不換欄、不新增列；選字結束後
+      // 同一個 Enter 才往同一項的下一欄走。新增列改按明確的按鈕。
+      const first = titles.nth(0)
+      await first.dispatchEvent('compositionstart')
+      await first.press('Enter')
       assert.equal(await grid.getByRole('article').count(), 3)
-      await last.dispatchEvent('compositionend')
-      await last.press('Enter')
+      assert.equal(
+        await first.evaluate((el) => el === document.activeElement),
+        true,
+      )
+      await first.dispatchEvent('compositionend')
+      await first.press('Enter')
+      // 卡片裡 Enter 依序走到同一項的下一欄（先是「怎麼記錄」）。
+      assert.equal(
+        await grid
+          .getByLabel('怎麼記錄 第 1 項', { exact: true })
+          .evaluate((el) => el === document.activeElement),
+        true,
+      )
+      assert.equal(await grid.getByRole('article').count(), 3)
+      await grid
+        .getByRole('button', { name: '＋ 加一個項目', exact: true })
+        .click()
       await titles.nth(3).waitFor({ state: 'visible' })
       assert.equal(
         await titles.nth(3).evaluate((el) => el === document.activeElement),
@@ -110,18 +136,22 @@ try {
         await grid.getByRole('button', { name: '表格', exact: true }).click()
         assert.equal(await titles.nth(3).inputValue(), '未完成資料保留')
         assert.equal(await titles.nth(3).getAttribute('data-point-row'), rowId)
-        await titles.nth(3).fill('')
+        // 整列都不要了：用「移除」刪掉這一列（只清名稱，列上的預設判定
+        // 仍算已填，會多算一項）。
+        await grid
+          .getByRole('button', { name: '移除第 4 項', exact: true })
+          .click()
       }
       const tsv = Array.from(
         { length: 10 },
         (_, index) => `貼上項次 ${index + 1}\t無\t\t\t1\t`,
       ).join('\n')
-      await grid.getByRole('button', { name: '貼上表格資料' }).click()
+      await grid.getByRole('button', { name: '貼上', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: '預覽貼上的表格資料' })
       await dialog.getByRole('textbox').fill(tsv)
       await dialog.getByText('將加入 10 列', { exact: true }).waitFor()
       await shot('paste-preview')
-      await dialog.getByRole('button', { name: /加入(表格|項次)/ }).click()
+      await dialog.getByRole('button', { name: /^(加入(表格|項次)|帶入 10 列)$/ }).click()
       await grid.getByText('已填 13／200', { exact: true }).waitFor()
       assert.equal(await titles.count(), width >= 640 ? 14 : 13)
       assert.equal(await titles.nth(0).inputValue(), '手打項次 1')
@@ -130,7 +160,7 @@ try {
         await titles.nth(3).evaluate((el) => el === document.activeElement),
         true,
       )
-      await grid.getByRole('status').getByText('已加入 10 個項次').waitFor()
+      await grid.getByRole('status').getByText('已加入 10 個檢查項目').waitFor()
       await shot('pasted-ten')
       const widths = []
       if (width === 1280) {
@@ -154,20 +184,12 @@ try {
         }
         await page.setViewportSize({ width, height: 1000 })
       }
-      // 草稿改為輸入後自動暫存（沒有「暫時保存」按鈕）：先等狀態列出現
-      // 「草稿已暫存」再重新整理，只確認已有草稿寫出；寫出的內容是否完整，
-      // 由重新整理後還原出「已填 13／200」來驗證。
+      // 新編輯頁沒有自動暫存草稿，改由「離開前確認」保護已填的內容：
+      // 有改動時走返回連結會先問，選「繼續編輯」內容一筆不少。
+      await page.getByRole('link', { name: '返回檢查表' }).click()
       await page
-        .locator('#project-item-draft-status')
-        .getByText(/^草稿已暫存 /)
-        .waitFor()
-      await page.reload()
-      await page
-        .getByRole('dialog')
-        .getByRole('button', {
-          name: '繼續編輯',
-          exact: true,
-        })
+        .getByRole('group', { name: '有尚未儲存的變更' })
+        .getByRole('button', { name: '繼續編輯', exact: true })
         .click()
       await grid.getByText('已填 13／200', { exact: true }).waitFor()
       await shot('restored')
@@ -176,7 +198,7 @@ try {
           response.url().endsWith(`/api/v1${itemBase}`) &&
           response.request().method() === 'POST',
       )
-      await page.getByRole('button', { name: /^新增查核項目/ }).click()
+      await page.getByRole('button', { name: /^儲存檢查表/ }).click()
       const response = await responsePromise
       assert.equal(response.status(), 201)
       const created = await response.json()
