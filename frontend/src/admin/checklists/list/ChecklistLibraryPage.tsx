@@ -9,6 +9,7 @@ import {
   EmptyState,
   Input,
   RowActions,
+  Tag,
 } from '../../../components'
 import type { DataColumn } from '../../../components'
 import { PageHeader } from '../../../components/PageHeader'
@@ -24,9 +25,20 @@ import { listAllProjects } from '../../projects/projectTemplatesApi'
 import { Notice } from '../../../ui/Notice'
 import { formatInspectionStandard } from '../../../ui/inspectionStandard'
 import * as projectShell from '../../projectHome/ProjectSectionShell'
-import { loadTemplates, TYPE_LABELS, TYPE_OPTIONS, writeFailure } from './data'
+import {
+  loadChecklists,
+  loadTemplates,
+  TYPE_LABELS,
+  TYPE_OPTIONS,
+  writeFailure,
+} from './data'
 import '../../projects/ProjectCards.css'
 import './checklists.css'
+
+/** 與後端同名判斷一致：去前後空白、不分大小寫。 */
+function nameKey(name: string): string {
+  return name.trim().toLocaleLowerCase()
+}
 
 function isNumericCondition(
   value: string,
@@ -89,6 +101,8 @@ function ChecklistLibraryContent({
     lifecycle === 'ACTIVE' &&
     viewerPermissions.includes('project_inspection_item.edit')
   const [rows, setRows] = useState<TemplateOption[]>([])
+  // 本案已有的檢查表名稱（含停用）：同名不能再加，挑選時就標「已加入」。
+  const [existing, setExisting] = useState<Set<string>>(new Set())
   const [selected, setSelected] = useState<string[]>([])
   const [type, setType] = useState('all')
   const [query, setQuery] = useState('')
@@ -123,6 +137,7 @@ function ChecklistLibraryContent({
     const created: AppliedChecklist[] = []
     const failed: TemplateOption[] = []
     const uncertain: TemplateOption[] = []
+    const added: string[] = []
     for (const row of chosen) {
       try {
         created.push(
@@ -130,12 +145,14 @@ function ChecklistLibraryContent({
             template_id: row.id,
           })),
         )
+        added.push(nameKey(row.name))
       } catch (caught) {
         if (writeFailure(caught).uncertain) uncertain.push(row)
         else failed.push(row)
       }
     }
     setApplied(created)
+    setExisting((current) => new Set([...current, ...added]))
     setFailedNames(failed.map((row) => row.name))
     setUncertainNames(uncertain.map((row) => row.name))
     setSelected([...failed, ...uncertain].map((row) => row.id))
@@ -163,9 +180,17 @@ function ChecklistLibraryContent({
 
   useEffect(() => {
     let active = true
-    loadTemplates(projectId)
-      .then((items) => {
-        if (active) setRows(items)
+    // 已有的檢查表名稱讀不到（例如非成員的範本管理者）就當作都沒有，
+    // 同名時仍由後端擋下並說明。
+    const names = loadChecklists(projectId).then(
+      (items) => new Set(items.map((item) => nameKey(item.title))),
+      () => new Set<string>(),
+    )
+    Promise.all([loadTemplates(projectId), names])
+      .then(([items, taken]) => {
+        if (!active) return
+        setRows(items)
+        setExisting(taken)
       })
       .catch((caught: unknown) => {
         if (!active) return
@@ -196,6 +221,16 @@ function ChecklistLibraryContent({
       'zh-TW',
     ),
   )
+  // 「全選」只選還能加入的：略過本案已有同名的，以及完整內容載入失敗的。
+  const selectable = grouped.filter(
+    (row) =>
+      !existing.has(nameKey(row.name)) &&
+      row.inspection_points !== null &&
+      row.inspection_points !== undefined,
+  )
+  const alreadyAdded = grouped.filter((row) =>
+    existing.has(nameKey(row.name)),
+  ).length
   const columns: DataColumn<TemplateOption>[] = [
     ...(canApply
       ? [
@@ -212,6 +247,7 @@ function ChecklistLibraryContent({
                   aria-label={row.name}
                   disabled={
                     applying ||
+                    existing.has(nameKey(row.name)) ||
                     row.inspection_points === null ||
                     row.inspection_points === undefined
                   }
@@ -234,7 +270,14 @@ function ChecklistLibraryContent({
       key: 'name',
       label: '檢查表範本',
       card: 'title',
-      render: (row) => row.name,
+      render: (row) => (
+        <>
+          {row.name}
+          {existing.has(nameKey(row.name)) && (
+            <Tag className="checklists-template-added">已加入</Tag>
+          )}
+        </>
+      ),
     },
     {
       key: 'type',
@@ -400,6 +443,25 @@ function ChecklistLibraryContent({
                 </li>
               ))}
             </ul>
+          )}
+          {canApply && (
+            <div className="checklists-select-all">
+              <Button
+                disabled={applying || selectable.length === 0}
+                onClick={() =>
+                  setSelected((current) => [
+                    ...new Set([...current, ...selectable.map((r) => r.id)]),
+                  ])
+                }
+              >
+                全選目前篩選結果（{selectable.length} 份）
+              </Button>
+              {alreadyAdded > 0 && (
+                <span className="text-note">
+                  已加入的 {alreadyAdded} 份不會選取。
+                </span>
+              )}
+            </div>
           )}
           {selected.length > 0 && (
             <div className="checklists-selection">

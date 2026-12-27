@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useParams } from 'react-router'
-import { Button, DangerZone, DangerAction } from '../../../components'
+import { Button, Card, DangerZone, DangerAction } from '../../../components'
 import { checklistsApi, type ChecklistOut } from '../../../sheets'
 import { ConfirmBox } from '../../../ui/ConfirmBox'
 import { Notice } from '../../../ui/Notice'
@@ -28,24 +28,26 @@ export function ChecklistLifecycle({
         aria-labelledby="checklist-toggle-heading"
         className="checklist-toggle"
       >
-        <h2 id="checklist-toggle-heading">
-          {record.is_active ? '停用這張檢查表' : '恢復這張檢查表'}
-        </h2>
-        <p>
-          {record.is_active
-            ? '停用後，新開的查驗單選不到這張表；舊紀錄不動，隨時可以恢復。'
-            : '恢復後，新開的查驗單可以再選這張表。'}
-        </p>
-        <Button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            setError('')
-            setAction(toggle)
-          }}
-        >
-          {verb}這張檢查表
-        </Button>
+        <Card className="checklist-block">
+          <h2 id="checklist-toggle-heading">
+            {record.is_active ? '停用這張檢查表' : '恢復這張檢查表'}
+          </h2>
+          <p>
+            {record.is_active
+              ? '停用後，新開的查驗單選不到這張表；舊紀錄不動，隨時可以恢復。'
+              : '恢復後，新開的查驗單可以再選這張表。'}
+          </p>
+          <Button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setError('')
+              setAction(toggle)
+            }}
+          >
+            {verb}這張檢查表
+          </Button>
+        </Card>
       </section>
       <DangerZone description="從未被查驗單用過才能刪除；刪除後無法復原。">
         <DangerAction

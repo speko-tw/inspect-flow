@@ -7,6 +7,8 @@ import {
   within,
 } from '@testing-library/react'
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
+import { CurrentUserProvider } from '../../../auth/useCurrentUser'
+import { currentUserFixture } from '../../../testing/contractFixtures'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
   setSheetsTransport,
@@ -52,7 +54,13 @@ function mount(edit = false, permissions = ['project_inspection_item.edit']) {
       ],
     },
   )
-  render(<RouterProvider router={router} />)
+  render(
+    <CurrentUserProvider
+      value={{ user: currentUserFixture(), clear: vi.fn() }}
+    >
+      <RouterProvider router={router} />
+    </CurrentUserProvider>,
+  )
   return router
 }
 
