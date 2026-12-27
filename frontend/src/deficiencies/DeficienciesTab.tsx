@@ -225,6 +225,7 @@ function TabContent({
       )}
       {adding && writable && (
         <AddPlaceDialog
+          userId={userId}
           sheetId={sheet.id}
           choices={orderedPoints
             .filter((point) =>

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { setSheetsTransport } from '../sheets'
-import { UploadTimeoutError } from '../field/evidence/evidenceApi'
+import { UnreadableResponseError } from '../sheets/writeGuard'
 import { followUpPhotoSender } from './sendPhoto'
 
 vi.mock('../field/evidence/albumImages', () => ({
@@ -23,7 +23,7 @@ const input = {
   capturedAt: '2026-12-27T00:00:00Z',
 }
 
-it('改善照片收據缺欄位：不當成功，改成可手動重送（同鍵不會重複）', async () => {
+it('改善照片收據缺欄位：不當成功，不自動重傳，改成可手動重送（同鍵不會重複）', async () => {
   restore = setSheetsTransport(async () => ({
     status: 201,
     replayed: false,
@@ -32,7 +32,7 @@ it('改善照片收據缺欄位：不當成功，改成可手動重送（同鍵�
   const send = followUpPhotoSender(input)
   await expect(
     send(new AbortController().signal, async () => {}),
-  ).rejects.toBeInstanceOf(UploadTimeoutError)
+  ).rejects.toBeInstanceOf(UnreadableResponseError)
 })
 
 it('改善照片收據完整：照常回傳', async () => {

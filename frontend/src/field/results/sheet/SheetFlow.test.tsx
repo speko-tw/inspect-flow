@@ -346,6 +346,46 @@ describe('T32 現場逐項流程', () => {
       expect(screen.queryByText('已暫存')).not.toBeInTheDocument()
     },
   )
+  it.each(['result', 'draft'])(
+    '存%s的回應缺欄位：不當掉、不說失敗，重讀該單、只送一次',
+    async (kind) => {
+      const gate = deferred()
+      let armed = false
+      const body = { data: { point_id: 'point-1' } as never, created: true }
+      const put =
+        kind === 'result'
+          ? vi.spyOn(resultsApi, 'put').mockImplementation(async () => {
+              armed = true
+              return body
+            })
+          : vi.spyOn(draftsApi, 'put').mockImplementation(async () => {
+              armed = true
+              return body
+            })
+      vi.mocked(fieldApi.get).mockImplementation(async () => {
+        if (armed) await gate.promise
+        return structuredClone(snapshot)
+      })
+      mount()
+      const input = await screen.findByRole('textbox', { name: /長度/ })
+      fireEvent.change(input, { target: { value: '10' } })
+      if (kind === 'result')
+        fireEvent.click(screen.getByRole('radio', { name: '符合' }))
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: kind === 'result' ? '下一項' : '暫存離開',
+        }),
+      )
+      expect(await screen.findByText(/已儲存，正在重新讀取/)).toBeVisible()
+      expect(screen.queryByText(/無法儲存/)).toBeNull()
+      await act(async () => {
+        gate.resolve()
+        await gate.promise
+      })
+      await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+      expect(screen.queryByText(/無法儲存/)).toBeNull()
+    },
+  )
   it('SHT-AC71：有照片未傳完時不顯示已暫存，傳完才更新', async () => {
     state.counts.uploading = 2
     const router = mount('/sheets')

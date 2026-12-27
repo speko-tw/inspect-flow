@@ -1,3 +1,4 @@
+import { UnreadableResponseError } from '../../sheets/writeGuard'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -147,9 +148,11 @@ describe('uploadPhoto', () => {
       'fetch',
       vi.fn(async () => Response.json({ id: 'photo-1' }, { status: 201 })),
     )
-    await expect(uploadPhoto('task-1', uploadRequest())).rejects.toThrow(
-      'unexpected shape',
+    const error = await uploadPhoto('task-1', uploadRequest()).catch(
+      (cause: unknown) => cause,
     )
+    expect(error).toBeInstanceOf(UnreadableResponseError)
+    expect((error as Error).message).toContain('unexpected shape')
   })
 })
 

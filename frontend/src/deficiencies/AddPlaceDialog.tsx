@@ -14,7 +14,11 @@ import {
   type AddPlaceDraft,
 } from './addPlaceDraft'
 import { SEVERITY_LABELS } from './copy'
-import { isUnreadableWrite, readWritten } from './writeGuard'
+import {
+  isDeficiencyOut,
+  isUnreadableWrite,
+  readWritten,
+} from '../sheets/writeGuard'
 
 const SEVERITIES: Severity[] = ['MINOR', 'MODERATE', 'SEVERE']
 
@@ -29,12 +33,14 @@ const UNCERTAIN_TEXT =
  * 避免伺服器已建立、畫面又換鍵再送而多出一筆（缺失只增不刪）。
  */
 export function AddPlaceDialog({
+  userId,
   sheetId,
   choices,
   onSaved,
   onSavedUnreadable,
   onClose,
 }: {
+  userId: string
   sheetId: string
   /** 可選的檢查項目（已有缺失的那些）。 */
   choices: ReadonlyArray<{ pointId: string; label: string }>
@@ -45,7 +51,11 @@ export function AddPlaceDialog({
 }) {
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
   const [form, setForm] = useState<AddPlaceDraft>(() => {
-    const stored = readAddPlaceDraft(sheetId, choices[0]?.pointId ?? '')
+    const stored = readAddPlaceDraft(
+      userId,
+      sheetId,
+      choices[0]?.pointId ?? '',
+    )
     return choices.some((choice) => choice.pointId === stored.pointId)
       ? stored
       : { ...stored, pointId: choices[0]?.pointId ?? '' }
@@ -70,7 +80,12 @@ export function AddPlaceDialog({
     // 內容一改，上一次送出但未確認的請求（鍵與內容）就不再適用。
     const next = { ...form, ...change, attempt: undefined }
     setForm(next)
-    writeAddPlaceDraft(sheetId, next)
+  }
+
+  /** 取消：沒送出過的輸入直接丟掉；結果不明的請求保留，之後仍要確認。 */
+  function cancel() {
+    if (!form.attempt) clearAddPlaceDraft(userId, sheetId)
+    onClose()
   }
 
   async function confirm() {
@@ -85,7 +100,7 @@ export function AddPlaceDialog({
       place_note: placeNote.trim() || null,
     })
     // 先把鍵記下來：之後不論畫面關閉或結果不明，都用同一把鍵確認。
-    writeAddPlaceDraft(sheetId, { ...form, attempt })
+    writeAddPlaceDraft(userId, sheetId, { ...form, attempt })
     try {
       const created = await deficienciesApi.create(
         sheetId,
@@ -93,15 +108,15 @@ export function AddPlaceDialog({
         attempt.body,
         attempt.key,
       )
-      clearAddPlaceDraft(sheetId)
+      clearAddPlaceDraft(userId, sheetId)
       if (!alive.current) return
-      const read = readWritten<DeficiencyOut>('DeficiencyOut', created)
+      const read = readWritten(created, isDeficiencyOut)
       if (read.kind === 'ok') onSaved(read.value)
       else onSavedUnreadable()
     } catch (cause) {
       if (isUnreadableWrite(cause)) {
         // 伺服器已寫入，只是回應讀不懂：不說失敗，也不再送。
-        clearAddPlaceDraft(sheetId)
+        clearAddPlaceDraft(userId, sheetId)
         if (alive.current) onSavedUnreadable()
         return
       }
@@ -114,7 +129,7 @@ export function AddPlaceDialog({
       const next: AddPlaceDraft = rejected
         ? { ...form, attempt: undefined, uncertain: false }
         : { ...form, attempt, uncertain: true }
-      writeAddPlaceDraft(sheetId, next)
+      writeAddPlaceDraft(userId, sheetId, next)
       if (alive.current) {
         setForm(next)
         setError(
@@ -140,7 +155,7 @@ export function AddPlaceDialog({
         confirmLabel="確認新增"
         busy={busy}
         onConfirm={confirm}
-        onCancel={onClose}
+        onCancel={cancel}
       >
         {(error || uncertain) && (
           <Notice variant="error">{error || UNCERTAIN_TEXT}</Notice>

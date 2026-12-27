@@ -9,7 +9,19 @@ import {
   type Method,
 } from '../sheets'
 import { newIdempotencyKey } from '../field/uploadQueue/idempotencyKey'
-import { isUnreadableWrite, readWritten } from './writeGuard'
+import {
+  isFollowUpOut,
+  isUnreadableWrite,
+  readWritten,
+} from '../sheets/writeGuard'
+import {
+  attemptKey,
+  clearAllAttempts,
+  forgetAttemptMemory,
+  loadAttempt,
+  removeAttempt,
+  saveAttempt,
+} from '../shared/attemptStorage'
 
 /** 只存記憶體，讓取消、切分頁與同人重登入保留輸入，不落地照片或帳號資料。 */
 export interface FollowUpDraft {
@@ -29,6 +41,45 @@ const EMPTY: FollowUpDraft = {
   error: '',
 }
 const drafts = new Map<string, FollowUpDraft>()
+
+const KIND = 'follow-up.v1'
+const RELOAD_ERROR = '尚未確認登記結果，輸入已保留。請再按「確認登記」。'
+
+/** 瀏覽器儲存的鍵：以登入者、單、缺失組成，與記憶體草稿同一把。 */
+function storageKey(key: string) {
+  const [userId, sheetId, deficiencyId] = JSON.parse(key) as string[]
+  return attemptKey(KIND, userId, sheetId, deficiencyId)
+}
+
+function isStoredDraft(value: unknown): value is FollowUpDraft {
+  if (!value || typeof value !== 'object') return false
+  const draft = value as FollowUpDraft
+  return (
+    typeof draft.note === 'string' &&
+    (draft.state === '' ||
+      draft.state === 'IMPROVING' ||
+      draft.state === 'IMPROVED') &&
+    typeof draft.method === 'string' &&
+    Boolean(draft.attempt) &&
+    typeof draft.attempt!.key === 'string' &&
+    Boolean(draft.attempt!.body)
+  )
+}
+
+/**
+ * 只有送出過的請求（有冪等鍵）才存進瀏覽器：重新整理後仍用原鍵確認，
+ * 不會換鍵再送；沒有請求的草稿維持只在記憶體。
+ */
+function put(key: string, draft: FollowUpDraft) {
+  drafts.set(key, draft)
+  if (draft.attempt) saveAttempt(storageKey(key), draft)
+  else removeAttempt(storageKey(key))
+}
+
+function drop(key: string) {
+  drafts.delete(key)
+  removeAttempt(storageKey(key))
+}
 const listeners = new Set<() => void>()
 let owner: string | null = null
 let generation = 0
@@ -40,6 +91,16 @@ function publish() {
 function clear() {
   generation += 1
   drafts.clear()
+  clearAllAttempts()
+  publish()
+}
+
+/** 測試用：模擬重新整理，記憶體消失、瀏覽器儲存還在。 */
+export function forgetDraftMemoryForReload() {
+  generation += 1
+  drafts.clear()
+  forgetAttemptMemory()
+  owner = null
   publish()
 }
 
@@ -65,7 +126,14 @@ export function draftKey(userId: string, sheetId: string, id: string) {
 
 /** React 外部記憶體草稿的穩定快照。 */
 export function readDraft(key: string): FollowUpDraft {
-  return drafts.get(key) ?? EMPTY
+  const known = drafts.get(key)
+  if (known) return known
+  // 重新整理後記憶體是空的：找回送出過的請求，一律當成「結果不明」。
+  const stored = loadAttempt(storageKey(key), isStoredDraft)
+  if (!stored) return EMPTY
+  const restored = { ...stored, pending: false, error: RELOAD_ERROR }
+  drafts.set(key, restored)
+  return restored
 }
 
 /** 訂閱草稿，離頁後進行中的寫入仍可完成並清掉該份草稿。 */
@@ -81,7 +149,7 @@ export function editDraft(key: string, change: Partial<FollowUpDraft>) {
   if (JSON.parse(key)[0] !== owner) return
   const before = readDraft(key)
   if (before.pending || before.attempt) return
-  drafts.set(key, { ...before, ...change, error: '' })
+  put(key, { ...before, ...change, error: '' })
   publish()
 }
 
@@ -109,7 +177,7 @@ export async function registerDraft(
     },
   }
   const currentGeneration = generation
-  drafts.set(key, { ...before, attempt, pending: true, error: '' })
+  put(key, { ...before, attempt, pending: true, error: '' })
   publish()
   try {
     // Cookie 可能在其他分頁換人；同步鎖定後再查本人，連重送也要重驗。
@@ -130,8 +198,9 @@ export async function registerDraft(
       return null
     }
     if (identityError) {
-      drafts.set(key, {
+      put(key, {
         ...before,
+        attempt: before.attempt,
         pending: false,
         error: identityError,
       })
@@ -145,15 +214,15 @@ export async function registerDraft(
       attempt.key,
     )
     if (currentGeneration !== generation) return null
-    drafts.delete(key)
+    drop(key)
     publish()
     // 已寫入但回應缺欄位：不插入半殘紀錄，交給呼叫端重讀清單。
-    const read = readWritten<FollowUpOut>('FollowUpOut', result.data)
+    const read = readWritten(result.data, isFollowUpOut)
     return read.kind === 'ok' ? read.value : 'unreadable'
   } catch (error) {
     if (currentGeneration !== generation) return null
     if (isUnreadableWrite(error)) {
-      drafts.delete(key)
+      drop(key)
       publish()
       return 'unreadable'
     }
@@ -169,7 +238,7 @@ export async function registerDraft(
         : rejected
           ? '未能登記，輸入已保留。請確認權限與欄位後再試。'
           : '尚未確認登記結果，輸入已保留。請再按「確認登記」。'
-    drafts.set(key, {
+    put(key, {
       ...before,
       attempt: rejected ? undefined : attempt,
       pending: false,
