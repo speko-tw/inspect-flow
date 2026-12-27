@@ -49,6 +49,19 @@ function inOrder(actual: string[], required: string[]): string[] {
   })
 }
 
+/**
+ * 標題以「規定的字」開頭就算（例如「典型的一天（照做就會）」對「典型的一天」），
+ * 回傳依序比對上的規定段落；比對不上的就不會出現在結果裡。
+ */
+function inOrderByPrefix(actual: string[], required: string[]): string[] {
+  const matched: string[] = []
+  for (const heading of actual) {
+    const next = required[matched.length]
+    if (next !== undefined && heading.startsWith(next)) matched.push(next)
+  }
+  return matched
+}
+
 describe('SUP-AC22：實際內容通過建置檢查', () => {
   it('沒有錯誤，route 都是系統的路由樣板', () => {
     const all = Object.values(ROUTES)
@@ -173,10 +186,16 @@ describe('SUP-AC18：正式目錄範圍', () => {
 })
 
 describe('SUP-AC19：版型（SUP-R22）', () => {
-  // 0.8 起手冊改成「小故事、編號步驟、為什麼這樣設計、卡住了」的版型（章節型
-  // 頁面與角色入門）；範本庫、報告樣板、人員與公司、逾期信、名詞頁仍維持
-  // 原本的七段頁面說明或查表版型。
-  const legacyRole = ['你是誰', '你能做、不能做', '典型的一天', '會用到的頁面']
+  // 0.8 起章節型頁面改成「小故事、編號步驟、為什麼這樣設計、卡住了」；
+  // 角色入門固定五段（SUP-R22）；範本庫、報告樣板、人員與公司、逾期信仍是
+  // 七段頁面說明；名詞頁是查表型。
+  const roleSections = [
+    '你是誰',
+    '你能做',
+    '典型的一天',
+    '會用到的頁面',
+    '卡住了',
+  ]
   const pageSections = [
     '誰看得到',
     '怎麼進來',
@@ -202,16 +221,17 @@ describe('SUP-AC19：版型（SUP-R22）', () => {
   ])
 
   it.each(manual.filter((p) => p.section === 'B'))(
-    '角色入門「$title」先有一句話、有「你是誰」、有編號步驟、結尾有「卡住了」',
+    '角色入門「$title」先有一句話，有固定五段（依序），典型的一天是編號步驟，結尾是卡住了',
     (page: ManualPage) => {
       expect(page.blocks[0].t).toBe('p')
       const headings = h2s(page.blocks)
-      if (page.slug !== 'role-viewer') expect(headings).toContain('你是誰')
-      expect(page.blocks.some((b) => b.t === 'ol')).toBe(true)
-      expect(headings.at(-1)).toMatch(/^卡住了|^會用到的頁面/)
-      expect(headings.some((h) => h.startsWith('卡住了'))).toBe(true)
-      if (page.slug !== 'role-viewer')
-        expect(inOrder(headings, legacyRole).length).toBeGreaterThan(0)
+      expect(inOrderByPrefix(headings, roleSections)).toEqual(roleSections)
+      expect(headings.at(-1)).toMatch(/^卡住了/)
+      const dayAt = page.blocks.findIndex(
+        (b) => b.t === 'h2' && b.text.startsWith('典型的一天'),
+      )
+      const afterDay = page.blocks.slice(dayAt + 1)
+      expect(afterDay.find((b) => b.t === 'ol' || b.t === 'h2')?.t).toBe('ol')
       expect(page.updatedFor).toMatch(/^\d+\.\d+$/)
     },
   )
@@ -234,15 +254,7 @@ describe('SUP-AC19：版型（SUP-R22）', () => {
     (page: ManualPage) => {
       expect(page.blocks[0].t).toBe('p')
       const headings = h2s(page.blocks)
-      const legacy = inOrder(headings, pageSections)
-      // 逾期信頁面把「現場情境」放在「可以做的事」之下，只要求主要段落依序。
-      const required =
-        page.slug === 'page-overdue-email'
-          ? ['誰看得到', '怎麼進來', '畫面導覽']
-          : pageSections
-      expect(inOrder(headings, required)).toEqual(
-        legacy.length >= required.length ? required : required,
-      )
+      expect(inOrder(headings, pageSections)).toEqual(pageSections)
       expect(page.updatedFor).toMatch(/^\d+\.\d+$/)
     },
   )
