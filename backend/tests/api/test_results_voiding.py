@@ -86,6 +86,7 @@ def _impact(w):
     )
     assert response.status_code == 200, response.text
     db = object_session(w["task_item"])
+    assert db is not None
     db.expire_all()
     rows = response.json()["items"]
     for row in rows:
@@ -644,7 +645,7 @@ def test_impact_and_standard_update_batch_results_across_tasks(
             response = _change(
                 w,
                 title=f"標準 {edit_number}",
-                inspection_points=_changed_standards(w, edit_number),
+                inspection_points=_changed_standards(w, str(edit_number)),
             )
             assert response.status_code == 200, response.text
             return len(statements)
