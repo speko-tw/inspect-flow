@@ -60,3 +60,4 @@ export async function installSheetsMockFromEnv(): Promise<void> {
   const scenario = stored === 'empty' || stored === 'large' ? stored : 'demo'
   await enableSheetsMock({ scenario })
 }
+export * from './failure'

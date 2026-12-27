@@ -994,8 +994,11 @@ class SheetListQuery(SheetFilterQuery, PageQuery):
 
 
 class SheetStatsQuery(SheetFilterQuery):
-    """統計查詢：同一組篩選加目前的狀態晶片，不帶 `sort`、`limit`、
-    `cursor`。類型、系統、負責人的張數套用目前狀態；狀態張數排除自己。"""
+    """統計查詢：同一組篩選加上狀態 `view`，不帶 `sort`、`limit`、`cursor`。
+
+    `view` 也是一個維度：類型、系統、負責人的張數套用目前狀態，
+    狀態晶片的張數排除 `view` 自己。
+    """
 
     view: ListView = ListView.ALL
 
