@@ -292,8 +292,8 @@
         "after.apply_to_open_sheets",
         "after.reinspect"
       ],
-      "conditions": [],
-      "notes": ["每張實際更新的未完成單記錄變更摘要與套用選擇。"]
+      "description": "每張實際更新的未完成查驗單記錄檢查清單變更摘要與套用選擇。",
+      "conditions": []
     },
     {
       "event_type": "inspection_result.deficiency_registered",

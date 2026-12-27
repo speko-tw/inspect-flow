@@ -39,7 +39,7 @@ export type BatchRecord = { id: string; name: string }
 export type ChecklistRecord = Omit<
   ChecklistOut,
   'used_sheet_count' | 'open_sheet_count' | 'last_used_at' | 'last_system'
-> & { points: ChecklistPointOut[] }
+> & { points: ChecklistPointOut[]; updated_at: string }
 
 /** 複製範本內容並重建識別，數值標準同步指向複製後的實測欄。 */
 export function copyChecklistPoints(
@@ -306,7 +306,11 @@ const CHECKLISTS: ChecklistSpec[] = [
   },
 ]
 
-function buildChecklist(spec: ChecklistSpec, index: number): ChecklistRecord {
+function buildChecklist(
+  spec: ChecklistSpec,
+  index: number,
+  updatedAt: string,
+): ChecklistRecord {
   const id = makeId(KIND.checklist, index + 1)
   const points = spec.points.map((point, p) => buildPoint(index, p + 1, point))
   return {
@@ -317,6 +321,7 @@ function buildChecklist(spec: ChecklistSpec, index: number): ChecklistRecord {
     default_system: spec.system,
     is_active: spec.active,
     standard_revision: 1,
+    updated_at: updatedAt,
     point_count: points.length,
     source: null,
     inspection_points: null,
@@ -768,7 +773,7 @@ export function buildWorld(options: WorldOptions = {}): World {
     { id: makeId(KIND.batch, 2), name: '第三批' },
   )
   CHECKLISTS.forEach((spec, index) => {
-    const record = buildChecklist(spec, index)
+    const record = buildChecklist(spec, index, now)
     if (options.longNames && index < 2) {
       record.title = `${spec.title}（${LONG_NAME}專用版）`
     }

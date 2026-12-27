@@ -7,6 +7,7 @@ from tests.api.test_evidence_upload import _jpeg
 from tests.api.test_project_item_creation import path
 from tests.db.test_checklist_sheet_apply import (
     add_preview_token,
+    patch_body,
 )
 from tests.db.test_checklist_sheet_apply import (
     db_session as db_session,
@@ -16,9 +17,6 @@ from tests.db.test_checklist_sheet_apply import (
 )
 from tests.db.test_checklist_sheet_apply import (
     make_client as make_client,
-)
-from tests.db.test_checklist_sheet_apply import (
-    patch_body,
 )
 from tests.db.test_checklist_sheet_apply import (
     world as world,

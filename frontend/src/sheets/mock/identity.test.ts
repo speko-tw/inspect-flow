@@ -292,6 +292,90 @@ it('缺少或過期 token 回錯誤且不改 mock world', async () => {
   expect(world).toEqual(staleBefore)
 })
 
+it('來源與查驗單版本、結果刪除及作廢狀態變動都使 token 過期', async () => {
+  const mutations = [
+    'delete',
+    'revision',
+    'void',
+    'updated_at',
+    'row_version',
+  ] as const
+  for (const mutation of mutations) {
+    const { transport, controls } = createMockSheets({ role: 'manager' })
+    const world = controls.world()
+    const sheet = world.sheets.find((row) => row.status === 'IN_PROGRESS')!
+    fillSheet(world, sheet, { judged: 1, drafts: [2] }, world.people[0])
+    const checklist = world.checklists.find(
+      (row) => row.id === sheet.checklist.id,
+    )!
+    const path = { pid: world.project.id, item_id: checklist.id }
+    const preview = await transport('checklists.preview_change', {
+      path,
+      body: { title: `${checklist.title} DEMO` },
+    })
+    const result = world.results.get(sheet.id)![0]
+    if (mutation === 'delete') {
+      world.results.set(sheet.id, world.results.get(sheet.id)!.slice(1))
+    } else if (mutation === 'revision') {
+      result.revision += 1
+    } else if (mutation === 'updated_at') {
+      checklist.updated_at = '2026-12-26T00:00:00Z'
+    } else if (mutation === 'row_version') {
+      sheet.row_version += 1
+    } else {
+      world.results.set(sheet.id, world.results.get(sheet.id)!.slice(1))
+      world.voided.set(sheet.id, [
+        ...(world.voided.get(sheet.id) ?? []),
+        { ...result, voided_at: world.clock.now, void_reason: 'DEMO' },
+      ])
+    }
+    const staleBefore = structuredClone(world)
+    await expect(
+      transport('checklists.update', {
+        path,
+        body: {
+          title: `${checklist.title} DEMO`,
+          preview_token: preview.data.preview_token,
+        },
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'project_inspection_item.preview_stale',
+    })
+    expect(world).toEqual(staleBefore)
+  }
+})
+
+it('草稿版本變動使預覽 token 過期', async () => {
+  const { transport, controls } = createMockSheets({ role: 'manager' })
+  const world = controls.world()
+  const sheet = world.sheets.find((row) => row.status === 'IN_PROGRESS')!
+  fillSheet(world, sheet, { judged: 1, drafts: [2] }, world.people[0])
+  const checklist = world.checklists.find(
+    (row) => row.id === sheet.checklist.id,
+  )!
+  const path = { pid: world.project.id, item_id: checklist.id }
+  const preview = await transport('checklists.preview_change', {
+    path,
+    body: { title: `${checklist.title} DEMO` },
+  })
+  world.drafts.get(sheet.id)![0].version += 1
+  const staleBefore = structuredClone(world)
+  await expect(
+    transport('checklists.update', {
+      path,
+      body: {
+        title: `${checklist.title} DEMO`,
+        preview_token: preview.data.preview_token,
+      },
+    }),
+  ).rejects.toMatchObject({
+    status: 409,
+    code: 'project_inspection_item.preview_stale',
+  })
+  expect(world).toEqual(staleBefore)
+})
+
 it('多張查驗單搭配長內容仍可預覽並套用 token', async () => {
   const { transport, controls } = createMockSheets({
     role: 'manager',

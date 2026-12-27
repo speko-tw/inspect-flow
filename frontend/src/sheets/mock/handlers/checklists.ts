@@ -45,7 +45,8 @@ function toOut(
   const latest = [...used].sort((a, b) =>
     b.created_at.localeCompare(a.created_at),
   )[0]
-  const { points, ...rest } = record
+  const { points, updated_at: _updatedAt, ...rest } = record
+  void _updatedAt
   return {
     ...rest,
     point_count: points.length,
@@ -265,22 +266,24 @@ function impact(
     ? pointsFromInput(scratch, content.inspection_points, record.points)
     : record.points
   const used = usedBy(ctx, record.id)
-  const open = used.filter((sheet) => OPEN.includes(sheet.status)).map((sheet) => ({
-    sheet,
-    points: classify(snapshotContent(sheet), next).map((change) => {
-      const hasDraft = ctx.world.drafts
-        .get(sheet.id)
-        ?.some((draft) => draft.point_id === change.point_id)
-      return {
-        ...change,
-        has_result:
-          ctx.world.results
-            .get(sheet.id)
-            ?.some((result) => result.point_id === change.point_id) ?? false,
-        draft_count: hasDraft ? 1 : 0,
-      }
-    }),
-  }))
+  const open = used
+    .filter((sheet) => OPEN.includes(sheet.status))
+    .map((sheet) => ({
+      sheet,
+      points: classify(snapshotContent(sheet), next).map((change) => {
+        const hasDraft = ctx.world.drafts
+          .get(sheet.id)
+          ?.some((draft) => draft.point_id === change.point_id)
+        return {
+          ...change,
+          has_result:
+            ctx.world.results
+              .get(sheet.id)
+              ?.some((result) => result.point_id === change.point_id) ?? false,
+          draft_count: hasDraft ? 1 : 0,
+        }
+      }),
+    }))
   return {
     next,
     sequence: scratch.world.sequence,
@@ -301,6 +304,8 @@ function previewToken(
 ): string {
   const source = JSON.stringify([
     record.standard_revision,
+    record.updated_at,
+    record.is_active,
     record.title,
     record.instruction,
     record.inspection_type,
@@ -309,23 +314,32 @@ function previewToken(
     result.open.map(({ sheet }) => [
       sheet.id,
       sheet.row_version,
-      [...(ctx.world.results.get(sheet.id) ?? []),
-       ...(ctx.world.voided.get(sheet.id) ?? [])].map((row) => [
-        row.id,
+      (ctx.world.results.get(sheet.id) ?? []).map((row) => [
+        'active',
         row.point_id,
         row.revision,
       ]),
-      [...(ctx.world.drafts.get(sheet.id) ?? []),
-       ...(ctx.world.voidedDrafts.get(sheet.id) ?? [])].map((row) => [
-        row.id,
+      (ctx.world.voided.get(sheet.id) ?? []).map((row) => [
+        'voided',
+        row.point_id,
+        row.revision,
+        row.voided_at,
+      ]),
+      (ctx.world.drafts.get(sheet.id) ?? []).map((row) => [
+        'active',
+        row.point_id,
+        row.version,
+      ]),
+      (ctx.world.voidedDrafts.get(sheet.id) ?? []).map((row) => [
+        'voided',
         row.point_id,
         row.version,
       ]),
     ]),
   ])
   const seeds = [
-    2166136261, 2246822519, 3266489917, 668265263,
-    374761393, 1274126177, 42595009, 1597334677,
+    2166136261, 2246822519, 3266489917, 668265263, 374761393, 1274126177,
+    42595009, 1597334677,
   ]
   return seeds
     .map((initial) => {
@@ -414,6 +428,7 @@ export const checklists = {
         : null,
       is_active: true,
       standard_revision: 1,
+      updated_at: ctx.world.clock.now,
       point_count: body.inspection_points.length,
       source: null,
       inspection_points: null,
@@ -581,6 +596,7 @@ export const checklists = {
           }
         : null
     }
+    record.updated_at = ctx.world.clock.now
     if (touchesPoints) {
       record.points = result.next
       record.standard_revision += 1
@@ -592,6 +608,7 @@ export const checklists = {
     requireRole(ctx, 'engineer')
     const record = findChecklist(ctx, pathParam(args, 'item_id'))
     record.is_active = false
+    record.updated_at = ctx.world.clock.now
     return { data: toOut(ctx, record, false) }
   },
 
@@ -599,6 +616,7 @@ export const checklists = {
     requireRole(ctx, 'engineer')
     const record = findChecklist(ctx, pathParam(args, 'item_id'))
     record.is_active = true
+    record.updated_at = ctx.world.clock.now
     return { data: toOut(ctx, record, false) }
   },
 
@@ -671,6 +689,7 @@ export const checklists = {
         default_system: template.system ? { ...template.system } : null,
         is_active: true,
         standard_revision: 1,
+        updated_at: ctx.world.clock.now,
         point_count: template.point_count,
         source: {
           template_name: template.name,
