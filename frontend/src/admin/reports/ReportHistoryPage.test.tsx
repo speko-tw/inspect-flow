@@ -244,8 +244,13 @@ describe('ReportHistoryPage', () => {
   it('作廢原因必填並保留伺服器依附守門錯誤', async () => {
     const user = userEvent.setup()
     vi.mocked(getReport).mockResolvedValue({
-      ...contract.detail,
       viewer_project_role: 'manager',
+      id: 'r1',
+      document_number: 'DEMO-RPT-001',
+      name: 'DEMO 報告',
+      status: 'ISSUED',
+      letter: 'A',
+      revision: 1,
       can_issue: true,
     } as Awaited<ReturnType<typeof getReport>>)
     vi.mocked(fetchReportEvents)

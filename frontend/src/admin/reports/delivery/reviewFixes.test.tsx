@@ -7,7 +7,7 @@ import { formatReportDate } from '../format'
 import { deliveryDeadline } from './ReportDeliverySection'
 import { taipeiToday, deliveryError, deliveryWriteFailure } from './types'
 import { HttpError } from '../../../http'
-import { exampleReport } from './examples'
+import { exampleReport } from './testing/fixtures'
 
 it('只換樣板不檢查或傳送未改的起始號', () => {
   const save = vi.fn().mockResolvedValue(undefined)

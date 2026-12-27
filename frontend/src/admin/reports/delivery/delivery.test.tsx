@@ -3,9 +3,12 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { ReportEventDialog } from './ReportEventDialog'
 import { ReportDeliveryPanel } from './ReportDeliveryPanel'
-import { ReportEventVoid } from './ReportEventVoid'
 import { ReportDefaultsPanel } from './ReportDefaultsPanel'
-import { exampleDefaults, exampleReport, exampleTemplates } from './examples'
+import {
+  exampleDefaults,
+  exampleReport,
+  exampleTemplates,
+} from './testing/fixtures'
 
 const today = '2026-12-26'
 
@@ -206,34 +209,6 @@ describe('F4 登記確認', () => {
     )
     expect(screen.queryByText('登記業主回覆')).not.toBeInTheDocument()
     expect(screen.getByText('請到最新送出的那份登記')).toBeVisible()
-  })
-
-  it('作廢必填原因，伺服器依附守門錯誤清楚呈現', async () => {
-    const save = vi
-      .fn()
-      .mockRejectedValue(new Error('report.void_blocked_by_dependents'))
-    render(
-      <ReportEventVoid
-        event={{
-          id: 'demo-event',
-          kind: 'SENT',
-          occurred_on: today,
-          note: null,
-          actor_name: '示範經理',
-          voided: false,
-        }}
-        canManage
-        onVoid={save}
-      />,
-    )
-    await userEvent.click(screen.getByText('作廢這筆登記'))
-    await userEvent.click(screen.getByText('確認作廢'))
-    expect(save).not.toHaveBeenCalled()
-    fireEvent.change(screen.getByLabelText('原因（必填）'), {
-      target: { value: '誤登記' },
-    })
-    await userEvent.click(screen.getByText('確認作廢'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('請先作廢依附')
   })
 })
 

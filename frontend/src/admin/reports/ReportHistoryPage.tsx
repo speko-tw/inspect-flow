@@ -607,7 +607,7 @@ function ReportHistoryContent({
       </p>
       {currentLetter && (
         <Card className="card-lines" role="region" aria-label="報告概要">
-          <p className="meta-data report-history-summary">
+          <p className="meta-data">
             <NoBreak>
               <span>現行版次</span> <strong>{currentLetter}</strong>
             </NoBreak>
@@ -633,7 +633,7 @@ function ReportHistoryContent({
             </NoBreak>
           </p>
           {report?.has_working_revision && (
-            <p className="report-history-working">
+            <p>
               新版編輯中：版次{' '}
               {report?.working?.letter ?? (report && reportLetter(report))}
               ，待核發
@@ -660,7 +660,7 @@ function ReportHistoryContent({
         紀錄只會增加，不會改掉；誤登記請作廢那筆登記，
         原事件會保留並標「已作廢」。業主看不到這一頁。
       </p>
-      <p className="report-history-timezone">時間皆為台北時間</p>
+      <p className="text-note">時間皆為台北時間</p>
       {(errors.EXTERNAL || errors.INTERNAL || voidBlocked) && (
         <button type="button" onClick={reloadHistory}>
           重新載入

@@ -13,7 +13,7 @@ import {
   ReportDeliverySection,
   saveDeliveryEvent,
 } from './ReportDeliverySection'
-import { exampleReport } from './examples'
+import { exampleReport } from './testing/fixtures'
 import * as api from '../api'
 import contract from '../fixtures/report-v2-contract.json'
 
@@ -270,7 +270,7 @@ it('可列印篩選數字與可見系列一致，不計已作廢及被取代版'
 it('預設值寫入逾時後保留內容並禁止盲目重送', async () => {
   const { ReportDefaultsPanel } = await import('./ReportDefaultsPanel')
   const { exampleDefaults, exampleTemplates, exampleHighestAssigned } =
-    await import('./examples')
+    await import('./testing/fixtures')
   const save = vi.fn().mockRejectedValue(new Error('result_unknown'))
   render(
     <ReportDefaultsPanel

@@ -28,7 +28,7 @@ import {
   exampleReport,
   exampleTemplates,
   exampleHighestAssigned,
-} from '../examples'
+} from '../testing/fixtures'
 import { taipeiToday, type DeliveryReport } from '../types'
 import { reportLetter, type ReportDetail, type ReportEvent } from '../../api'
 import contract from '../../fixtures/report-v2-contract.json'

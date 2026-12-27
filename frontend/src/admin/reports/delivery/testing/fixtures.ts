@@ -1,7 +1,7 @@
-import contract from '../fixtures/report-v2-contract.json'
-import type { DeliveryReport, ReportDefaults, DefaultTemplate } from './types'
+import contract from '../../fixtures/report-v2-contract.json'
+import type { DeliveryReport, ReportDefaults, DefaultTemplate } from '../types'
 
-/** 集中合成範例的轉接；正式接線後由 B2/B5 整合任務移除。 */
+/** 測試與隔離展示共用的合成資料；正式報告入口不得引用。 */
 export const exampleReport: DeliveryReport = {
   id: contract.detail.id,
   name: contract.detail.name,
@@ -19,9 +19,9 @@ export const exampleReport: DeliveryReport = {
   paper_returned_on: null,
 }
 
-/** B5 範例與報告範例共用同一份合成資料。 */
+/** 設定案例與報告案例共用同一份合成契約。 */
 export const exampleDefaults: ReportDefaults = contract.delivery.defaults
-/** 示範候選樣板；正式清單由 B5 提供。 */
+/** 測試用候選樣板；正式頁由後端提供。 */
 export const exampleTemplates: DefaultTemplate[] = contract.delivery.templates
 /** 配號高水位不得由前端清單推算。 */
 export const exampleHighestAssigned = contract.delivery.highest_assigned
