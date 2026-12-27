@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from app.api.errors import APIError, ErrorCode
 from app.api.v1.inspection_sheets_open import Db, project_scope
 from app.auth.access import require_login_access, require_project_permission
-from app.models import User
+from app.models import Project, User
 from app.schemas.inspection_sheet import (
     IntakeQuantities,
     IntakeQuantityQuery,
@@ -27,10 +27,13 @@ from app.services.sheet_scope import viewer_for_project
 from app.services.sheet_serialize import sheets_out
 from app.services.sheet_summary import intake_quantities
 
-router = APIRouter(
-    tags=["inspection-sheets"],
-    dependencies=[Depends(project_scope, scope="function")],
-)
+router = APIRouter(tags=["inspection-sheets"])
+
+
+def project_exists(project_id: UUID, db: Db) -> None:
+    """權限通過後才確認專案存在（Admin 指到不存在的專案回 404）。"""
+    if db.get(Project, project_id) is None:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
 
 
 def _filters(query: SheetListQuery | SheetStatsQuery) -> SheetFilters:
@@ -61,13 +64,17 @@ def _filters(query: SheetListQuery | SheetStatsQuery) -> SheetFilters:
         Depends(
             require_project_permission("inspection_task.read"),
             scope="function",
-        )
+        ),
+        Depends(project_exists, scope="function"),
     ],
 )
 def sheets(
     project_id: UUID, query: Annotated[SheetListQuery, Query()], db: Db
 ):
-    """資料庫篩選、排序與 cursor 分頁；草稿只給工程師以上（R58）。"""
+    """資料庫篩選、排序與 cursor 分頁；草稿只給工程師以上（R58）。
+
+    非成員回 403（沿用原清單的行為）；專案不存在回 404。
+    """
     scope = viewer_for_project(db, project_id)
     tasks, next_cursor = list_sheets(
         db,
@@ -88,7 +95,8 @@ def sheets(
         Depends(
             require_project_permission("inspection_task.read"),
             scope="function",
-        )
+        ),
+        Depends(project_exists, scope="function"),
     ],
 )
 def sheet_counts(
@@ -106,6 +114,7 @@ def sheet_counts(
 @router.get(
     "/projects/{project_id}/intake-quantities",
     response_model=IntakeQuantities,
+    dependencies=[Depends(project_scope, scope="function")],
 )
 def intake_quantity_stats(
     project_id: UUID,

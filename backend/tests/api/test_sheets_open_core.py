@@ -327,10 +327,7 @@ def test_opening_type_overrides_checklist_default(db_session, make_client):
     assert association == checklist.id
     detail = world["admin"].get(f"/api/v1/inspection-tasks/{sheet['id']}")
     assert detail.status_code == 200, detail.text
-    assert (
-        detail.json()["items"][0]["current_snapshot"]["title"]
-        == checklist.title
-    )
+    assert detail.json()["checklist"]["title"] == checklist.title
     db_session.refresh(checklist)
     assert checklist.inspection_type == "BUILD"
 

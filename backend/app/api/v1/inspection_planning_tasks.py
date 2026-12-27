@@ -33,7 +33,6 @@ from app.api.v1.inspection_planning_common import (
 from app.api.v1.inspection_planning_task_views import (
     _one_task,
     _person,
-    _task_summary,
 )
 from app.auth.access import (
     require_admin_or_any_project_permission,
@@ -41,6 +40,7 @@ from app.auth.access import (
 )
 from app.auth.dependencies import require_login
 from app.models import (
+    InspectionTask,
     User,
 )
 from app.schemas.inspection_sheet import (
@@ -143,8 +143,14 @@ def assignees(
     )
 
 
+def _sheet(db: Session, task: InspectionTask) -> dict:
+    """動作後回契約的 `Sheet`（與 :start、:complete 同一個序列化）。"""
+    return sheets_out(db, [task], viewer_for_project(db, task.project_id))[0]
+
+
 @router.post(
     "/inspection-tasks/{task_id}:dispatch",
+    response_model=Sheet,
     dependencies=[
         Depends(require_login_access, scope="function"),
         Depends(
@@ -156,7 +162,7 @@ def assignees(
 def dispatch(task_id: UUID, db: Session = _db_dependency):
     """依 IP-R09 派出 DRAFT Task；封存或狀態不符時拒絕。"""
     task = _one_task(db, task_id)
-    return _task_summary(db, _call(dispatch_inspection_task, db, task))
+    return _sheet(db, _call(dispatch_inspection_task, db, task))
 
 
 _inspect_any_task = require_admin_or_any_project_permission(
@@ -175,6 +181,11 @@ def field_inspection_tasks(
 ):
     """SHT-R88：我的查驗單，跨專案、已完成不限天數，附樓層與張數。"""
     scope = viewer_for_all_projects(db)
+    # 指定專案時，非 Admin 必須在該專案有查核權限，否則 403（FUI-R05）。
+    if query.project_id is not None and not scope.can_inspect(
+        query.project_id
+    ):
+        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     tasks, next_cursor, header = field_sheets(
         db,
         scope,
@@ -215,6 +226,7 @@ def field_inspection_task(
 
 @router.post(
     "/inspection-tasks/{task_id}:assign",
+    response_model=Sheet,
     dependencies=[
         Depends(require_login_access, scope="function"),
         Depends(
@@ -226,7 +238,7 @@ def field_inspection_task(
 def assign(task_id: UUID, body: AssignBody, db: Session = _db_dependency):
     """修改建議指派人；封存 Plan 或無效候選人時拒絕。"""
     task = _one_task(db, task_id)
-    return _task_summary(
+    return _sheet(
         db,
         _call(assign_inspection_task, db, task, assignee_id=body.assignee_id),
     )
@@ -326,6 +338,7 @@ def delete_task(task_id: UUID, db: Session = _db_dependency):
 
 @router.post(
     "/inspection-tasks/{task_id}:cancel",
+    response_model=Sheet,
     dependencies=[
         Depends(require_login_access, scope="function"),
         Depends(
@@ -342,7 +355,7 @@ def cancel(
     """依 IP-R07 取消已派出且未完成的 Task；缺原因或狀態不符時拒絕。"""
     task = _one_task(db, task_id)
     reason = body.reason if body is not None else ""
-    return _task_summary(
+    return _sheet(
         db,
         _call(
             cancel_inspection_task,
@@ -355,6 +368,7 @@ def cancel(
 
 @router.post(
     "/inspection-tasks/{task_id}:restore",
+    response_model=Sheet,
     dependencies=[
         Depends(require_login_access, scope="function"),
         Depends(
@@ -366,11 +380,12 @@ def cancel(
 def restore(task_id: UUID, db: Session = _db_dependency):
     """依 IP-R07 恢復取消的 Task；封存或非取消狀態時拒絕。"""
     task = _one_task(db, task_id)
-    return _task_summary(db, _call(restore_inspection_task, db, task))
+    return _sheet(db, _call(restore_inspection_task, db, task))
 
 
 @router.patch(
     "/inspection-tasks/{task_id}",
+    response_model=Sheet,
     dependencies=[
         Depends(require_login_access, scope="function"),
         Depends(
@@ -388,13 +403,13 @@ def patch_task(
     if "name" in provided:
         if provided & {"zone_id", "location_text"}:
             raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
-        return _task_summary(
+        return _sheet(
             db,
             _call(rename_inspection_task, db, task, name=body.name or ""),
         )
     if not {"zone_id", "location_text"} <= provided:
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
-    return _task_summary(
+    return _sheet(
         db,
         _call(
             update_task_location,

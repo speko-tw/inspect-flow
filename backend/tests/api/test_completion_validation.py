@@ -67,7 +67,7 @@ def _assert_defect_projections(world, count):
         (
             world["field"],
             "/api/v1/field/inspection-tasks",
-            {"status": "COMPLETED", "assigned_to_me": "false"},
+            {"view": "DONE", "assigned_to_me": "false"},
         ),
     ]:
         response = client.get(path, params=params)
@@ -79,8 +79,8 @@ def _assert_defect_projections(world, count):
         rows.extend(matched)
     for row in rows:
         assert row["status"] == "COMPLETED"
-        assert row["has_defects"] is bool(count)
-        assert row["defect_count"] == count
+        # 缺失數由有效不符合即時推導；沒有改善紀錄時未結案等於總數。
+        assert row["deficiency"] == {"total": count, "open": count}
 
 
 def _ready(world, monkeypatch, tmp_path, *, defect=False):
@@ -172,8 +172,7 @@ def test_ready_completes_plan_and_preserves_actor_snapshot(
     response = _complete(world)
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "COMPLETED"
-    assert response.json()["has_defects"] is defect
-    assert response.json()["defect_count"] == int(defect)
+    assert response.json()["deficiency"]["total"] == int(defect)
     _assert_defect_projections(world, int(defect))
     db_session.expire_all()
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
@@ -642,7 +641,7 @@ def test_old_zero_point_snapshot_is_not_backfilled(
     assert _check(world).json()["ready"] is True
     response = _complete(world)
     assert response.status_code == 200, response.text
-    assert not response.json()["has_defects"]
+    assert response.json()["deficiency"]["total"] == 0
     assert db_session.scalar(select(InspectionResult)) is None
 
 
@@ -1069,7 +1068,7 @@ def test_all_severities_complete_and_only_current_active_defects_count(
     assert _check(world).json()["summary"]["fail_count"] == 3
     response = _complete(world)
     assert response.status_code == 200, response.text
-    assert response.json()["defect_count"] == 3
+    assert response.json()["deficiency"]["total"] == 3
     _assert_defect_projections(world, 3)
     result = db_session.scalar(select(InspectionResult))
     result.voided_at = utc_now()
@@ -1080,14 +1079,13 @@ def test_all_severities_complete_and_only_current_active_defects_count(
         .get(f"/api/v1/inspection-tasks/{world['task_id']}")
         .json()
     )
-    assert detail["has_defects"]
-    assert detail["defect_count"] == 2
+    assert detail["deficiency"]["total"] == 2
     field = (
         world["field"]
         .get(f"/api/v1/field/inspection-tasks/{world['task_id']}")
         .json()
     )
-    assert field["defect_count"] == 2
+    assert field["deficiency"]["total"] == 2
     _assert_defect_projections(world, 2)
 
 
@@ -1230,7 +1228,7 @@ def test_field_detail_exposes_completion_identity_snapshots(
     _ready(world, monkeypatch, tmp_path)
     path = f"/api/v1/field/inspection-tasks/{world['task_id']}"
     before = world["field"].get(path).json()
-    assert before["completed_by"] is None
+    assert "completed_by" not in before
     assert before["actual_inspector"] is None
     assert before["proxy_entry"] is False
     actor = world["field_user"]
@@ -1260,20 +1258,16 @@ def test_field_detail_exposes_completion_identity_snapshots(
     detail = world["field"].get(path)
     assert detail.status_code == 200, detail.text
     data = detail.json()
-    assert data["completed_by"] == {
-        "name_zh": original_name,
-        "is_me": True,
-        "name_source": "event_time",
-    }
+    # 現場單張只回實際檢查人；完成者的姓名快照由內業單張的
+    # completed_by_user 讀回，改名後仍是事件當時的姓名。
     assert data["actual_inspector"] == expected_inspector
     assert data["proxy_entry"] is (mode != "self")
+    office = world["admin"].get(f"/api/v1/inspection-tasks/{world['task_id']}")
+    assert office.status_code == 200, office.text
+    assert office.json()["completed_by_user"]["name_zh"] == original_name
     other = world["field_two"].get(path)
     assert other.status_code == 200, other.text
-    assert other.json()["completed_by"] == {
-        "name_zh": original_name,
-        "is_me": False,
-        "name_source": "event_time",
-    }
+    assert other.json()["actual_inspector"] == expected_inspector
 
 
 def test_precheck_maps_stored_measurements_to_display_field_ids(

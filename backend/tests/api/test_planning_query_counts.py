@@ -1031,8 +1031,8 @@ def test_completion_select_counts_ignore_points_results_and_tasks(
     detail = (
         data["admin"].get(f"/api/v1/inspection-tasks/{data['task_id']}").json()
     )
-    assert detail["has_defects"] is True
-    assert detail["defect_count"] == 101
+    # 缺失在完成時才登記；進行中的單即使有 101 筆不符合，缺失數仍是 0。
+    assert detail["deficiency"] == {"total": 0, "open": 0}
     assert (
         data["field"].get(paths[0][1]).json()["summary"]["fail_count"] == 101
     )

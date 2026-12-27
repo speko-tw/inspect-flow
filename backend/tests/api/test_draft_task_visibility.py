@@ -109,7 +109,7 @@ def test_draft_visibility_on_every_http_surface(
     assert [row["id"] for row in listing.json()["items"]] == [str(pending.id)]
     assert listing.json()["next_cursor"] is None
     filtered = client.get(
-        f"{project}/inspection-tasks", params={"status": "DRAFT"}
+        f"{project}/inspection-tasks", params={"view": "DRAFT"}
     )
     assert filtered.status_code == 200, filtered.text
     assert filtered.json()["items"] == []

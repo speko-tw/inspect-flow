@@ -212,6 +212,9 @@ def _zone_ref(zone: ProjectZone | None) -> dict | None:
     }
 
 
+NIL_UUID = UUID(int=0)
+
+
 class SheetContext:
     """整頁共用的關聯資料；各序列化函式只讀不查。"""
 
@@ -282,8 +285,10 @@ class SheetContext:
     def checklist(self, task: InspectionTask) -> dict:
         item = self.items.get(task.id)
         snapshot = self.snapshots.get(item.id) if item else None
+        # 正常開出的單一定有查驗項目；沒有項目的舊資料用全零 id 與空標題，
+        # 讓回應仍符合契約而不是整張讀不出來。
         return {
-            "id": item.project_inspection_item_id if item else None,
+            "id": item.project_inspection_item_id if item else NIL_UUID,
             "title": snapshot.title if snapshot else "",
         }
 

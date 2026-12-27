@@ -447,8 +447,8 @@ def test_plan_task_authorization_cursor_and_draft_visibility(
     }
     detail = admin.get(f"/api/v1/inspection-tasks/{task_id}")
     assert detail.status_code == 200, detail.text
-    assert detail.json()["items"][0]["current_snapshot"]["title"] == "表面檢查"
-    assert len(detail.json()["items"]) == 1
+    assert detail.json()["checklist"]["title"] == "表面檢查"
+    assert detail.json()["points"]
 
     detail_url = f"/api/v1/inspection-tasks/{task_id}"
     hidden = field.get(detail_url)
@@ -546,10 +546,17 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
     assert world["reader"].get(prefix).status_code == 403
     empty = field.get(prefix)
     assert empty.status_code == 200, empty.text
-    assert empty.json() == {"items": [], "next_cursor": None}
+    assert empty.json()["items"] == []
+    assert empty.json()["next_cursor"] is None
+    assert empty.json()["header"]["counts"] == {
+        "WAITING": 0,
+        "INCOMPLETE": 0,
+        "DONE": 0,
+    }
     admin_empty = admin.get(prefix, params={"project_id": str(uuid4())})
     assert admin_empty.status_code == 200, admin_empty.text
-    assert admin_empty.json() == {"items": [], "next_cursor": None}
+    assert admin_empty.json()["items"] == []
+    assert admin_empty.json()["next_cursor"] is None
 
     _create_sheet(world, "Field task contract")
     second_item = ProjectInspectionItem(
@@ -674,10 +681,11 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
             dispatched_ids[0],
             dispatched_ids[2],
         }
-        assert own.json()["items"][0]["item_summary"] == {
-            "first_title": "第二查核項目",
-            "item_count": 1,
+        assert own.json()["items"][0]["deficiency"] == {
+            "total": 0,
+            "open": 0,
         }
+        assert own.json()["header"]["counts"]["WAITING"] == 2
         all_tasks = field.get(prefix, params={"assigned_to_me": "false"})
         assert all_tasks.status_code == 200, all_tasks.text
         expected = sorted(dispatched_ids, reverse=True) + [older_id]
@@ -731,7 +739,7 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
             prefix,
             params={
                 "assigned_to_me": "false",
-                "status": "PENDING",
+                "view": "WAITING",
                 "limit": 2,
             },
         )
@@ -742,7 +750,7 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
             prefix,
             params={
                 "assigned_to_me": "false",
-                "status": "PENDING",
+                "view": "WAITING",
                 "limit": 2,
                 "cursor": pending_first.json()["next_cursor"],
             },
@@ -750,9 +758,7 @@ def test_field_task_api_filters_safely_and_pages_by_dispatch_time(
         assert [row["id"] for row in pending_next.json()["items"]] == (
             expected[2:]
         )
-        assert (
-            field.get(prefix, params={"status": "INVALID"}).status_code == 422
-        )
+        assert field.get(prefix, params={"view": "INVALID"}).status_code == 422
         assert field.get(prefix, params={"limit": 101}).status_code == 422
         assert (
             field.get(prefix, params={"cursor": "invalid"}).status_code == 422
@@ -992,14 +998,12 @@ def test_field_task_items_keep_request_order_within_one_millisecond(
 
         listed = field.get("/api/v1/field/inspection-tasks")
         assert listed.status_code == 200, listed.text
-        assert {
-            row["id"]: row["item_summary"]["first_title"]
-            for row in listed.json()["items"]
-        } == {task_id: titles[0] for task_id, titles in expected.items()}
+        assert {row["id"] for row in listed.json()["items"]} == set(expected)
         for task_id, titles in expected.items():
             detail = field.get(f"/api/v1/field/inspection-tasks/{task_id}")
             assert detail.status_code == 200, detail.text
-            assert [row["title"] for row in detail.json()["items"]] == titles
+            # 契約一單一表：單頁取最早建立的那一份。
+            assert detail.json()["checklist"]["title"] == titles[0]
     finally:
         reset_clock()
 
@@ -2411,7 +2415,7 @@ def test_field_task_detail_shows_starter_name_and_cancel_reason_only(
 
     before = world["field"].get(url).json()
     assert before["started_by"] is None
-    assert before["cancellation_reason"] is None
+    assert before["cancelled"] is None
     assert before["suggested_assignee"] == {
         "name_zh": "示範查核員乙",
         "is_active": True,
@@ -2429,16 +2433,15 @@ def test_field_task_detail_shows_starter_name_and_cancel_reason_only(
     assert mine.json()["started_by"] == {
         "name_zh": "示範查核員甲",
         "is_me": True,
-        "name_source": "event_time",
     }
     theirs = world["field_two"].get(url)
     assert theirs.json()["started_by"] == {
         "name_zh": "示範查核員甲",
         "is_me": False,
-        "name_source": "event_time",
     }
     # Names only: no account name, e-mail or user id leaks through.
-    for leaked in (starter.username, str(starter.id), str(other.id)):
+    # 契約的 assignee 帶 id；開始者只能是姓名與是否本人。
+    for leaked in (starter.username, str(starter.id)):
         assert leaked not in mine.text
         assert leaked not in theirs.text
     assert starter.email is None or starter.email not in mine.text
@@ -2450,10 +2453,10 @@ def test_field_task_detail_shows_starter_name_and_cancel_reason_only(
     assert cancelled.status_code == 200, cancelled.text
     after = world["field"].get(url).json()
     assert after["status"] == "CANCELLED"
-    assert after["cancellation_reason"] == "施工順序調整"
+    assert after["cancelled"]["reason"] == "施工順序調整"
     restored = admin.post(f"/api/v1/inspection-tasks/{task_id}:restore")
     assert restored.status_code == 200, restored.text
-    assert world["field"].get(url).json()["cancellation_reason"] is None
+    assert world["field"].get(url).json()["cancelled"] is None
 
 
 def test_field_task_detail_hides_starter_and_reason_for_drafts_and_readers(
@@ -2624,15 +2627,18 @@ def test_task_lifecycle_completion_archiving_and_assignment_are_api_gated(
     field_two = world["field_two"]
     started = field_two.post(f"/api/v1/inspection-tasks/{task_id}:start")
     assert started.status_code == 200, started.text
-    assert started.json()["started_by"] == str(world["field_user_two"].id)
+    assert started.json()["started_by_user"]["id"] == str(
+        world["field_user_two"].id
+    )
     _answer_task_na(db_session, task_id, field_two)
     completed = field_two.post(f"/api/v1/inspection-tasks/{task_id}:complete")
     assert completed.status_code == 200, completed.text
-    assert completed.json()["completed_by"] == str(world["field_user_two"].id)
-    assert completed.json()["assignee_id"] == str(world["field_user"].id)
+    done_row = db_session.get(InspectionTask, UUID(task_id))
+    db_session.refresh(done_row)
+    assert done_row.completed_by == world["field_user_two"].id
+    assert completed.json()["assignee"]["id"] == str(world["field_user"].id)
     assert completed.json()["status"] == "COMPLETED"
-    assert completed.json()["has_defects"] is False
-    assert completed.json()["defect_count"] == 0
+    assert completed.json()["deficiency"] == {"total": 0, "open": 0}
     completed_item = db_session.scalar(
         select(TaskInspectionItem).where(
             TaskInspectionItem.task_id == UUID(task_id)
@@ -2787,8 +2793,8 @@ def test_sheet_task_and_zone_api_boundary(db_session, make_client):
     assert started.json()["status"] == "IN_PROGRESS"
     detail = admin.get(task_path)
     assert detail.status_code == 200, detail.text
-    assert detail.json()["items"][0]["id"] == str(world["item"].id)
-    assert detail.json()["items"][0]["needs_reinspection"] is False
+    assert detail.json()["checklist"]["id"] == str(world["item"].id)
+    assert not any(row["needs_refill"] for row in detail.json()["points"])
     assert "plan" not in detail.json() and "plan_id" not in detail.json()
     cancelled = admin.post(
         f"{task_path}:cancel", json={"reason": "DEMO cancellation"}
@@ -3525,7 +3531,7 @@ def test_task_rename_validates_permissions_state_and_audit(
     assert no_op.status_code == 200
     assert no_op.json()["name"] == "更新任務"
     # IP-R17：改名不動項目與地點；反過來改地點也不動名稱與項目。
-    for field in ("items", "zone_id", "location_text"):
+    for field in ("checklist", "zone", "location_text"):
         assert renamed.json()[field] == original_detail[field], field
     relocated = manager.patch(
         task_path, json={"zone_id": None, "location_text": "新地點"}
@@ -3533,7 +3539,7 @@ def test_task_rename_validates_permissions_state_and_audit(
     assert relocated.status_code == 200, relocated.text
     assert relocated.json()["location_text"] == "新地點"
     assert relocated.json()["name"] == "更新任務"
-    assert relocated.json()["items"] == original_detail["items"]
+    assert relocated.json()["checklist"] == original_detail["checklist"]
     events = list(
         db_session.scalars(
             select(AuditLog).where(
@@ -3805,14 +3811,20 @@ def test_nonmember_admin_can_start_and_complete_tasks(db_session, make_client):
 
     started = admin.post(f"{task_paths[0]}:start")
     assert started.status_code == 200, started.text
-    assert started.json()["started_by"] == str(world["admin_user"].id)
+    assert started.json()["started_by_user"]["id"] == str(
+        world["admin_user"].id
+    )
 
     member_started = field.post(f"{task_paths[1]}:start")
     assert member_started.status_code == 200, member_started.text
     _answer_task_na(db_session, task_paths[1].split("/")[-1], admin)
     completed = admin.post(f"{task_paths[1]}:complete")
     assert completed.status_code == 200, completed.text
-    assert completed.json()["completed_by"] == str(world["admin_user"].id)
+    completed_row = db_session.get(
+        InspectionTask, UUID(task_paths[1].split("/")[-1])
+    )
+    db_session.refresh(completed_row)
+    assert completed_row.completed_by == world["admin_user"].id
 
 
 def _item_point(rows: list[dict], sequence: int = 1) -> dict:
@@ -4170,7 +4182,7 @@ def test_assignee_summary_keeps_inactive_status(db_session, make_client):
     admin = world["admin"]
     response = admin.get(f"/api/v1/inspection-tasks/{task_id}")
     assert response.status_code == 200
-    assert response.json()["assignee"]["is_active"] is False
+    assert response.json()["assignee"]["id"] == str(person.id)
     field = world["field"].get(f"/api/v1/field/inspection-tasks/{task_id}")
     assert field.status_code == 200
     assert field.json()["suggested_assignee"]["is_active"] is False
