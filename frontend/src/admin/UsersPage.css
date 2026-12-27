@@ -41,9 +41,9 @@
 }
 
 .users-secondary-filters select {
+  min-width: 12rem;
   min-height: 44px;
   margin-inline-start: var(--space-2);
-  padding-inline: var(--space-3);
 }
 
 .users-secondary-filters label {
@@ -82,6 +82,10 @@
   width: 18px;
   height: 18px;
   margin: 0;
+}
+
+.users-row-view {
+  white-space: nowrap;
 }
 
 .users-account-name-link {
@@ -162,7 +166,7 @@
 
 .person-detail-facts dt {
   color: var(--color-text-secondary);
-  font-size: 0.875rem;
+  font-size: var(--font-size-small);
 }
 
 .person-detail-facts dd {
@@ -172,7 +176,7 @@
 
 .person-detail-facts a {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   min-height: 44px;
 }
 
@@ -266,7 +270,6 @@
 
 .person-lifecycle-card h2 {
   margin: 0;
-  color: var(--color-status-danger);
 }
 
 .person-lifecycle-card > :not(h2) {
@@ -356,6 +359,20 @@
   .person-lifecycle-row {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  /* 勾選框與標題同一列，「能做／不能做」整列寬度，不被擠成三行。 */
+  .person-governance-grant-copy {
+    display: contents;
+  }
+
+  .person-governance-grant-copy strong {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .person-governance-grant-copy span {
+    grid-column: 1 / -1;
   }
 
   .person-lifecycle-row button,

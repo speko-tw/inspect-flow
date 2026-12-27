@@ -601,8 +601,12 @@ function CompanyScreen({
                   <th scope="col">公司名稱</th>
                   <th scope="col">統一編號</th>
                   <th scope="col">承接工項</th>
-                  <th scope="col">旗下人員</th>
-                  <th scope="col">聯絡窗口</th>
+                  <th className="company-count" scope="col">
+                    旗下人員
+                  </th>
+                  <th className="company-count" scope="col">
+                    聯絡窗口
+                  </th>
                   <th scope="col">狀態</th>
                   <th scope="col">操作</th>
                 </tr>
@@ -649,8 +653,12 @@ function CompanyScreen({
                       <td data-label="承接工項">
                         {company.work_scope || '—'}
                       </td>
-                      <td data-label="旗下人員">{company.people_count}</td>
-                      <td data-label="聯絡窗口">{company.contact_count}</td>
+                      <td className="company-count" data-label="旗下人員">
+                        {company.people_count}
+                      </td>
+                      <td className="company-count" data-label="聯絡窗口">
+                        {company.contact_count}
+                      </td>
                       <td data-label="狀態">
                         {company.deleted_at ? (
                           '已刪除'
@@ -706,7 +714,6 @@ function CompanyScreen({
                     {batchBusy ? '正在更新公司…' : '批次啟用公司'}
                   </button>
                   <button
-                    className="btn-danger-outline"
                     disabled={
                       selectedCompanyIds.length === 0 ||
                       companies
@@ -751,7 +758,7 @@ function CompanyScreen({
                       }}
                       onConfirm={confirmBatchDeactivation}
                       role="region"
-                      variant={batchPreview.activate ? 'neutral' : 'danger'}
+                      variant="neutral"
                     >
                       {batchPreview.activate ? (
                         <p>選取的公司會啟用；不會變更任何帳號的啟用狀態。</p>
@@ -832,7 +839,7 @@ function CompanyScreen({
                     </p>
                   </div>
                   <Button
-                    variant={company.is_active ? 'danger' : 'secondary'}
+                    variant="secondary"
                     disabled={
                       saving || sectionEditing || Boolean(deactivating)
                     }
@@ -876,7 +883,7 @@ function CompanyScreen({
               onCancel={() => setDeactivating(null)}
               onConfirm={confirmDeactivation}
               title={`${statusVerb}「${deactivating.company.name}」`}
-              variant={deactivating.targetActive ? 'neutral' : 'danger'}
+              variant="neutral"
             >
               {deactivating.targetActive ? (
                 <p>啟用公司不會變更任何帳號的啟用狀態。</p>

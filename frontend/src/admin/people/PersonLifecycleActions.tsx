@@ -181,13 +181,12 @@ export function PersonLifecycleActions({
             </p>
           </div>
           <Button
-            className={user.is_active ? 'btn-danger-outline' : undefined}
             disabled={busy || busyDelete}
             onClick={() =>
               onRequestAction(user.is_active ? 'deactivate' : 'activate')
             }
             type="button"
-            variant={user.is_active ? 'danger' : 'secondary'}
+            variant="secondary"
           >
             {user.is_active ? '停用帳號' : '啟用帳號'}
           </Button>

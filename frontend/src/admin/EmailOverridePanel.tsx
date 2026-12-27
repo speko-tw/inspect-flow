@@ -103,7 +103,7 @@ export function EmailOverridePanel({
           </button>
           <button
             type="button"
-            className="btn-danger"
+            className="btn-primary"
             disabled={busy || email.trim() === ''}
             onClick={() => void confirm()}
           >

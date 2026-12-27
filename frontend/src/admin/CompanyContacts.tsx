@@ -540,7 +540,7 @@ export function CompanyContacts({
               title="捨棄聯絡窗口的變更？"
               cancelLabel="繼續編輯"
               confirmLabel="捨棄變更"
-              variant="danger"
+              variant="neutral"
               headingLevel={3}
               onCancel={() => setConfirmDiscard(false)}
               onConfirm={discard}

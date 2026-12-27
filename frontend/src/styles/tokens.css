@@ -44,6 +44,8 @@
   --color-action-secondary-pressed: #dce5f0;
   --color-action-danger-pressed: #781b16;
   --color-text-on-primary: #ffffff;
+  /* 使用者上傳的圖片（公司 Logo）底色：透明背景的圖在深色也看得清楚，所以兩種主題都用白。 */
+  --color-media-backdrop: #ffffff;
   --color-action-danger-hover: #8f1d17;
   --color-text-on-danger: #ffffff;
   --color-status-success: #176b3a;

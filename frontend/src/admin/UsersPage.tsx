@@ -917,14 +917,6 @@ export default function UsersPage({
     setPendingAction({ user, kind })
   }
 
-  // 確認框的顏色看動作的效果：立刻拿掉他人權限或登入（停用、收回管理者）
-  // 用紅色；授予或恢復（啟用、設為系統管理者）用一般主色。管理者身分
-  // 只影響「設為／收回管理者」這個切換動作，不影響啟用與停用。
-  function confirmVariant({ kind }: PendingAction) {
-    if (kind === 'deactivate' || kind === 'reset') return 'danger'
-    return 'neutral'
-  }
-
   function cancelPendingAction() {
     setPendingAction(null)
     setActionError('')
@@ -1170,7 +1162,8 @@ export default function UsersPage({
                       role="region"
                       revealRequest={actionPreview ? 1 : 0}
                       rootRef={confirmationRef}
-                      variant={confirmVariant(pendingAction)}
+                      // 停用、收回管理者、重設密碼都能恢復，確認框不用紅色；紅色只留給永久刪除。
+                      variant="neutral"
                     >
                       {pendingAction.kind === 'deactivate' && (
                         <h2>停用 1 個帳號？</h2>
@@ -1671,7 +1664,6 @@ export default function UsersPage({
                   <>
                     <p>已選取 {selectedUsers.length} 個帳號。</p>
                     <button
-                      className="btn-danger-outline"
                       disabled={
                         selectedUsers.length === 0 ||
                         selectedUsers.some(
@@ -1783,7 +1775,7 @@ export default function UsersPage({
                         onCancel={cancelBatchDeactivation}
                         onConfirm={confirmBatchDeactivation}
                         role="region"
-                        variant="danger"
+                        variant="neutral"
                       >
                         <h2>
                           停用 {batchDeactivationPreview.users.length} 個帳號？

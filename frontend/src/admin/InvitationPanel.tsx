@@ -130,7 +130,7 @@ export function InvitationPanel({
             setPending(null)
           }}
           title={`撤銷 ${name} 的邀請？`}
-          variant="danger"
+          variant="neutral"
         >
           <p>
             撤銷後，已寄出的連結立刻失效。本人仍是待接受邀請的狀態，之後可以重新寄送邀請。
