@@ -12,7 +12,9 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import (
+    ColumnDefault,
     Engine,
+    Uuid,
     event,
     func,
     insert,
@@ -134,14 +136,41 @@ def world(db_url):
 
 
 @pytest.fixture
-def pre_m1_world(db_url):
+def pre_m1_world(db_url, monkeypatch):
     """在 M1 父版建立報告資料，尚未執行 domain reset。"""
     command.upgrade(Config(str(_CONFIG)), _PRE_M1)
     engine = create_engine_from_settings(db_url)
     with Session(engine) as session:
         actor = create_root_user_with_company(session, "RPT898-HISTORY")
+        from tests.db.historical_models import bind_historical_models
+
+        historical_models: dict = {"Project": Project}
+        historical_models["Report"] = Report
+        bind_historical_models(historical_models, session.connection())
+        historical_project = historical_models["Project"]
+        historical_report = historical_models["Report"]
+        historical_report.__table__.c.issued_by.type = Uuid()
+        default_attribute = "default"
+        setattr(
+            historical_report.__table__.c.text_overrides_json,
+            default_attribute,
+            ColumnDefault(dict),
+        )
+        series_attribute = "series"
+        setattr(
+            historical_report,
+            series_attribute,
+            property(
+                fset=lambda report, series: setattr(
+                    report, "series_id", series.id
+                )
+            ),
+        )
+        from app.services import report_state
+
+        monkeypatch.setattr(report_state, "Report", historical_report)
         audit = dict(created_by=actor.id, updated_by=actor.id)
-        project = Project(
+        project = historical_project(
             project_code="RPT898-HISTORY",
             name="示範工程",
             client_name="示範業主",
@@ -1894,9 +1923,10 @@ def test_migration_roundtrip_preserves_sources_with_populated_report_tables(
         )
         assert saved_actor == actor_id
     command.upgrade(cfg, _PRE_M1)
-    assert {m.__tablename__ for m in _MODELS} <= set(
-        inspect(engine).get_table_names()
-    )
+    historical_tables = {m.__tablename__ for m in _MODELS} - {
+        ReportEvent.__tablename__
+    }
+    assert historical_tables <= set(inspect(engine).get_table_names())
 
 
 def test_concurrent_reversed_photo_batches_share_blobs_without_deadlock(

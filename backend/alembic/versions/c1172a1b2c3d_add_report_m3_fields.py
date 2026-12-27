@@ -27,7 +27,9 @@ def _add_column(
         )
         references = []
         for foreign_key in column.foreign_keys:
-            target_table, target_column = foreign_key.target_fullname.split(".")
+            target_table, target_column = foreign_key.target_fullname.split(
+                "."
+            )
             clause = f"REFERENCES {target_table} ({target_column})"
             if foreign_key.ondelete:
                 clause += f" ON DELETE {foreign_key.ondelete}"
@@ -50,7 +52,9 @@ def upgrade() -> None:
     """依 RPT-R43 只加欄與新表，不重建或清除報告資料。"""
     _add_column(
         "reports",
-        sa.Column("letter_index", sa.Integer(), nullable=False, server_default="1"),
+        sa.Column(
+            "letter_index", sa.Integer(), nullable=False, server_default="1"
+        ),
         (("ck_reports_letter_index_positive", "letter_index >= 1"),),
     )
     _add_column(
@@ -73,7 +77,9 @@ def upgrade() -> None:
     )
     _add_column(
         "reports",
-        sa.Column("sent_by_name", sa.String(200), server_default=sa.text("NULL")),
+        sa.Column(
+            "sent_by_name", sa.String(200), server_default=sa.text("NULL")
+        ),
     )
     sent_consistent = (
         "(sent_on IS NULL) = (sent_by IS NULL) "
@@ -82,7 +88,9 @@ def upgrade() -> None:
     )
     _add_column(
         "reports",
-        sa.Column("optional_pages", sa.JSON(), nullable=False, server_default="[]"),
+        sa.Column(
+            "optional_pages", sa.JSON(), nullable=False, server_default="[]"
+        ),
         (("ck_reports_sent_consistent", sent_consistent),),
     )
     _add_column(
@@ -99,10 +107,12 @@ def upgrade() -> None:
         sa.Column(
             "report_number_start", sa.Integer(), server_default=sa.text("NULL")
         ),
-        ((
-            "ck_projects_report_number_start_positive",
-            "report_number_start IS NULL OR report_number_start >= 1",
-        ),),
+        (
+            (
+                "ck_projects_report_number_start_positive",
+                "report_number_start IS NULL OR report_number_start >= 1",
+            ),
+        ),
     )
 
     op.create_index(
@@ -123,32 +133,41 @@ def upgrade() -> None:
         sa.Column("void_of_event_id", sa.Uuid(), nullable=True),
         sa.Column("actor_id", sa.Uuid(), nullable=False),
         sa.Column("actor_name", sa.String(200), nullable=False),
-        sa.Column("payload_json", sa.JSON(), nullable=False, server_default="{}"),
+        sa.Column(
+            "payload_json", sa.JSON(), nullable=False, server_default="{}"
+        ),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("id", name="pk_report_events"),
         sa.UniqueConstraint("id", "series_id", name="uq_report_events_id"),
         sa.ForeignKeyConstraint(
-            ["project_id"], ["projects.id"],
-            name="fk_report_events_project_id_projects", ondelete="RESTRICT",
+            ["project_id"],
+            ["projects.id"],
+            name="fk_report_events_project_id_projects",
+            ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
             ["series_id", "project_id"],
             ["report_series.id", "report_series.project_id"],
-            name="fk_report_events_series_id_report_series", ondelete="RESTRICT",
+            name="fk_report_events_series_id_report_series",
+            ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
             ["report_id", "series_id"],
             ["reports.id", "reports.series_id"],
-            name="fk_report_events_report_id_reports", ondelete="RESTRICT",
+            name="fk_report_events_report_id_reports",
+            ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
-            ["void_of_event_id"], ["report_events.id"],
+            ["void_of_event_id"],
+            ["report_events.id"],
             name="fk_report_events_void_of_event_id_report_events",
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
-            ["actor_id"], ["users.id"],
-            name="fk_report_events_actor_id_users", ondelete="RESTRICT",
+            ["actor_id"],
+            ["users.id"],
+            name="fk_report_events_actor_id_users",
+            ondelete="RESTRICT",
         ),
         sa.CheckConstraint(
             "kind IN ('CREATED', 'REVISION_STARTED', 'REVISION_CANCELLED', "
@@ -166,18 +185,20 @@ def upgrade() -> None:
             name="ck_report_events_audience_valid",
         ),
         sa.CheckConstraint(
-            "kind NOT IN ('OWNER_REJECTED', 'EVENT_VOIDED') OR note IS NOT NULL",
+            "kind NOT IN ('OWNER_REJECTED', 'EVENT_VOIDED') OR "
+            "note IS NOT NULL",
             name="ck_report_events_note_required",
         ),
         sa.CheckConstraint(
             "(kind IN ('SENT', 'OWNER_ACCEPTED', 'OWNER_REJECTED', "
             "'PAPER_RETURNED', 'PRINT_READY') AND slot IS NOT NULL AND ("
             "(kind = 'SENT' AND slot = 'SENT') OR "
-            "(kind IN ('OWNER_ACCEPTED', 'OWNER_REJECTED') AND slot = 'RESPONSE') OR "
+            "(kind IN ('OWNER_ACCEPTED', 'OWNER_REJECTED') "
+            "AND slot = 'RESPONSE') OR "
             "(kind = 'PAPER_RETURNED' AND slot = 'PAPER_RETURN') OR "
             "(kind = 'PRINT_READY' AND slot = 'PRINT')) OR "
             "(kind NOT IN ('SENT', 'OWNER_ACCEPTED', 'OWNER_REJECTED', "
-            "'PAPER_RETURNED', 'PRINT_READY') AND slot IS NULL)",
+            "'PAPER_RETURNED', 'PRINT_READY') AND slot IS NULL))",
             name="ck_report_events_slot_matches_kind",
         ),
         sa.CheckConstraint(

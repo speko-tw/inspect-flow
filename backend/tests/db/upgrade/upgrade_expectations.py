@@ -318,6 +318,117 @@ def _m2_adapt(before, expectation):
     )
 
 
+def _m3_structure(dialect: str) -> dict[str, dict[str, str]]:
+    """RPT-R43：M3 僅新增明列欄位、CHECK 與索引。"""
+    if dialect == "sqlite":
+        return {
+            "projects": {
+                "column:default_report_template_id": (
+                    "default_report_template_id CHAR(32) DEFAULT NULL "
+                    "REFERENCES report_templates(id) ON DELETE RESTRICT"
+                ),
+                "column:report_number_start": (
+                    "report_number_start INTEGER DEFAULT NULL "
+                    "CONSTRAINT ck_projects_report_number_start_positive "
+                    "CHECK (report_number_start IS NULL OR "
+                    "report_number_start >= 1)"
+                ),
+            },
+            "reports": {
+                "column:letter_index": (
+                    "letter_index INTEGER DEFAULT '1' NOT NULL "
+                    "CONSTRAINT ck_reports_letter_index_positive "
+                    "CHECK (letter_index >= 1)"
+                ),
+                "column:optional_pages": (
+                    "optional_pages JSON DEFAULT '[]' NOT NULL "
+                    "CONSTRAINT ck_reports_sent_consistent CHECK "
+                    "((sent_on IS NULL) = (sent_by IS NULL) AND "
+                    "(sent_on IS NULL) = (sent_by_name IS NULL) AND "
+                    "(sent_on IS NULL OR status IN "
+                    "('ISSUED', 'SUPERSEDED')))"
+                ),
+                "column:send_no": (
+                    "send_no INTEGER DEFAULT '1' NOT NULL "
+                    "CONSTRAINT ck_reports_send_no_positive "
+                    "CHECK (send_no >= 1)"
+                ),
+                "column:sent_by": (
+                    "sent_by CHAR(32) DEFAULT NULL REFERENCES users(id) "
+                    "ON DELETE RESTRICT"
+                ),
+                "column:sent_by_name": (
+                    "sent_by_name VARCHAR(200) DEFAULT NULL"
+                ),
+                "column:sent_on": "sent_on DATE DEFAULT NULL",
+                "index:ix_reports_series_letter": (
+                    "CREATE INDEX ix_reports_series_letter "
+                    "ON reports (series_id, letter_index)"
+                ),
+            },
+        }
+    if dialect != "postgresql":
+        raise AssertionError(f"不支援 M3 的 {dialect} 結構差異")
+    return {
+        "projects": {
+            "column:default_report_template_id": "uuid",
+            "column:report_number_start": "integer",
+            (
+                "constraint:ck_projects_ck_projects_"
+                "report_number_start_positive"
+            ): (
+                "CHECK(((report_number_start IS NULL)OR"
+                "(report_number_start >= 1)))"
+            ),
+            (
+                "constraint:fk_projects_default_report_template_id_"
+                "report_templates"
+            ): (
+                "FOREIGN KEY(default_report_template_id)"
+                "REFERENCES report_templates(id)ON DELETE RESTRICT"
+            ),
+        },
+        "reports": {
+            "column:letter_index": "integer NOT NULL DEFAULT 1",
+            "column:optional_pages": "json NOT NULL DEFAULT '[]'::json",
+            "column:send_no": "integer NOT NULL DEFAULT 1",
+            "column:sent_by": "uuid",
+            "column:sent_by_name": (
+                "character varying(200)DEFAULT NULL::character varying"
+            ),
+            "column:sent_on": "date",
+            "constraint:ck_reports_ck_reports_letter_index_positive": (
+                "CHECK((letter_index >= 1))"
+            ),
+            "constraint:ck_reports_ck_reports_send_no_positive": (
+                "CHECK((send_no >= 1))"
+            ),
+            "constraint:ck_reports_ck_reports_sent_consistent": (
+                "CHECK((((sent_on IS NULL)=(sent_by IS NULL))AND"
+                "((sent_on IS NULL)=(sent_by_name IS NULL))AND"
+                "((sent_on IS NULL)OR((status)::text = ANY((ARRAY["
+                "'ISSUED'::character varying,'SUPERSEDED'::character varying]"
+                ")::text[])))))"
+            ),
+            "constraint:fk_reports_sent_by_users": (
+                "FOREIGN KEY(sent_by)REFERENCES users(id)ON DELETE RESTRICT"
+            ),
+            "index:ix_reports_series_letter": (
+                "CREATE INDEX ix_reports_series_letter ON public.reports "
+                "USING btree(series_id,letter_index)"
+            ),
+        },
+    }
+
+
+def _m3_adapt(before, expectation):
+    """只接受從實際升級核對得到的 M3 結構宣告。"""
+    return replace(
+        expectation,
+        structure_changes=_m3_structure(before.dialect),
+    )
+
+
 # revision id -> 該支 migration 的預期差異。
 EXPECTATIONS: dict[str, UpgradeExpectation] = {
     "b0802d6f9a31": UpgradeExpectation(
@@ -388,6 +499,7 @@ EXPECTATIONS: dict[str, UpgradeExpectation] = {
                 "report_number_start": None,
             },
         },
+        adapt=_m3_adapt,
         reason="RPT-R37/R43/R46：M3 只增欄與新增空的 append-only 事件表",
     ),
 }

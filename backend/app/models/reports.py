@@ -139,9 +139,12 @@ class Report(AuditMixin, TimestampedBase):
         nullable=False, server_default="1"
     )
     send_no: Mapped[int] = mapped_column(nullable=False, server_default="1")
-    sent_on: Mapped[date | None] = mapped_column(Date, server_default=text("NULL"))
+    sent_on: Mapped[date | None] = mapped_column(
+        Date, server_default=text("NULL")
+    )
     sent_by: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("users.id", ondelete="RESTRICT"), server_default=text("NULL")
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        server_default=text("NULL"),
     )
     sent_by_name: Mapped[str | None] = mapped_column(
         String(200), server_default=text("NULL")
@@ -237,7 +240,9 @@ class ReportEvent(Base):
 
     __tablename__ = "report_events"
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4
+    )
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False
     )
@@ -289,14 +294,16 @@ class ReportEvent(Base):
             name="audience_valid",
         ),
         CheckConstraint(
-            "kind NOT IN ('OWNER_REJECTED', 'EVENT_VOIDED') OR note IS NOT NULL",
+            "kind NOT IN ('OWNER_REJECTED', 'EVENT_VOIDED') OR "
+            "note IS NOT NULL",
             name="note_required",
         ),
         CheckConstraint(
             "(kind IN ('SENT', 'OWNER_ACCEPTED', 'OWNER_REJECTED', "
             "'PAPER_RETURNED', 'PRINT_READY') AND slot IS NOT NULL AND ("
             "(kind = 'SENT' AND slot = 'SENT') OR "
-            "(kind IN ('OWNER_ACCEPTED', 'OWNER_REJECTED') AND slot = 'RESPONSE') OR "
+            "(kind IN ('OWNER_ACCEPTED', 'OWNER_REJECTED') "
+            "AND slot = 'RESPONSE') OR "
             "(kind = 'PAPER_RETURNED' AND slot = 'PAPER_RETURN') OR "
             "(kind = 'PRINT_READY' AND slot = 'PRINT')) OR "
             "(kind NOT IN ('SENT', 'OWNER_ACCEPTED', 'OWNER_REJECTED', "
@@ -305,7 +312,7 @@ class ReportEvent(Base):
         ),
         CheckConstraint(
             "(slot IS NULL AND slot_no IS NULL) OR "
-            "(slot IS NOT NULL AND slot_no >= 1)",
+            "(slot IS NOT NULL AND slot_no IS NOT NULL AND slot_no >= 1)",
             name="slot_number_consistent",
         ),
         CheckConstraint(
