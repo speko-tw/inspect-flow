@@ -121,19 +121,19 @@ function makeUser(id: string, username: string, nameZh: string): User {
 // 四個固定角色的子集（DOM-R19）；ids 就是角色鍵。
 const roleA: Role = {
   id: 'inspector',
-  name: '查核員',
+  name: '專案查核人員',
   role_key: 'inspector',
   description: '執行查核（拍照、填結果、更正）。',
 }
 const roleB: Role = {
   id: 'engineer',
-  name: '審核者',
+  name: '專案工程師',
   role_key: 'engineer',
   description: '規劃查核項目與分區、派出任務。',
 }
 const roleInternalOnly: Role = {
   id: 'viewer',
-  name: '內部角色',
+  name: '專案查閱人員',
   role_key: 'viewer',
   description: '看進度與目前有效的資料。',
 }
@@ -781,6 +781,18 @@ function expectCancelThenDanger(scope: HTMLElement, labels: [string, string]) {
   expect(buttons.map((button) => button.textContent)).toEqual(labels)
   expect(buttons[0]).not.toHaveClass('btn-danger')
   expect(buttons[1]).toHaveClass('btn-danger')
+}
+
+// 移出成員這類可恢復的動作：確認鈕是一般主按鈕，不用實心紅（紅色只給刪除、作廢）。
+function expectCancelThenPrimary(
+  scope: HTMLElement,
+  labels: [string, string],
+) {
+  const buttons = within(scope).getAllByRole('button')
+  expect(buttons.map((button) => button.textContent)).toEqual(labels)
+  expect(buttons[0]).not.toHaveClass('btn-primary')
+  expect(buttons[1]).toHaveClass('btn-primary')
+  expect(buttons[1]).not.toHaveClass('btn-danger')
 }
 
 describe('admin projects page', () => {
@@ -2588,7 +2600,7 @@ describe('admin project members', () => {
     expect(screen.getByTestId('member-path')).toHaveTextContent(
       '/projects/project-1/members/new',
     )
-    expect(screen.queryByRole('heading', { name: '成員列表' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: '成員' })).toBeNull()
     expect(screen.getByRole('link', { name: '取消' })).toHaveAttribute(
       'href',
       '/projects/project-1/members',
@@ -2644,7 +2656,7 @@ describe('admin project members', () => {
     expect(
       screen.queryByRole('heading', { name: /修改「.*」的角色/ }),
     ).toBeNull()
-    expect(screen.queryByLabelText('查核員')).toBeNull()
+    expect(screen.queryByLabelText('專案查核人員')).toBeNull()
   })
 
   it('shows a role-field retry and disables save when edit roles return 503', async () => {
@@ -2696,11 +2708,9 @@ describe('admin project members', () => {
     expect(screen.getByTestId('member-path')).toHaveTextContent(
       '/projects/project-1/members/user-1/edit',
     )
-    expect(screen.queryByRole('heading', { name: '成員列表' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: '成員' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
-    expect(
-      await screen.findByRole('heading', { name: '成員列表' }),
-    ).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '成員' })).toBeVisible()
   })
 
   it('honors a valid account-detail return state on cancel', async () => {
@@ -2723,7 +2733,7 @@ describe('admin project members', () => {
     expect(
       await screen.findByRole('heading', { name: /修改「.*」的角色/ }),
     ).toBeVisible()
-    fireEvent.click(screen.getByLabelText('審核者'))
+    fireEvent.click(screen.getByLabelText('專案工程師'))
     fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
     expect(await screen.findByTestId('member-return-account')).toBeVisible()
   })
@@ -2794,12 +2804,14 @@ describe('admin project members', () => {
     await screen.findByText('鄧安娜')
     const table = screen.getByRole('table', { name: '專案成員' })
     expect(
-      within(table).getByRole('columnheader', { name: '角色' }),
+      within(table).getByRole('columnheader', { name: '專案內角色' }),
     ).toBeVisible()
     const cards = within(table).getAllByRole('row').slice(1)
     const annaCard = cards.find((card) => card.textContent?.includes('鄧安娜'))
     expect(within(annaCard as HTMLElement).getByText(/示範公司/)).toBeVisible()
-    expect(within(annaCard as HTMLElement).getByText('查核員')).toBeVisible()
+    expect(
+      within(annaCard as HTMLElement).getByText('專案查核人員'),
+    ).toBeVisible()
     const bobCard = cards.find((card) =>
       card.textContent?.includes('林鮑伯'),
     ) as HTMLElement
@@ -2875,19 +2887,13 @@ describe('admin project members', () => {
     await screen.findByText('還沒有成員')
     await openMemberAddForm()
 
-    expect(screen.getByLabelText('查核員')).toHaveAccessibleDescription(
-      '執行查核（拍照、填結果、更正）。 可執行查核 ' +
-        '適合現場人員，拍照、填寫查核結果。',
+    expect(screen.getByLabelText('專案查核人員')).toHaveAccessibleDescription(
+      '查看資料並執行查核、拍照與填寫結果，適合現場人員。',
     )
-    expect(screen.getByLabelText('審核者')).toHaveAccessibleDescription(
-      '規劃查核項目與分區、派出任務。 可執行查核 ' +
-        '適合內業人員，規劃、派任務、產生報告。',
+    expect(screen.getByLabelText('專案工程師')).toHaveAccessibleDescription(
+      '查看資料、執行查核，並開查驗單與派出任務、產生報告，適合內業人員。',
     )
-    const capabilityBadges = screen.getAllByText('可執行查核')
-    expect(capabilityBadges).toHaveLength(2)
-    capabilityBadges.forEach((badge) =>
-      expect(badge).toHaveClass('badge', 'badge-info'),
-    )
+    expect(screen.queryAllByText('可執行查核')).toHaveLength(0)
     expect(document.body.textContent).not.toMatch(/inspection_|project_/)
   })
 
@@ -2923,7 +2929,7 @@ describe('admin project members', () => {
     )
     const submit = within(addForm()).getByRole('button', { name: '加入成員' })
     expect(submit).toBeEnabled()
-    fireEvent.click(within(addForm()).getByLabelText('查核員'))
+    fireEvent.click(within(addForm()).getByLabelText('專案查核人員'))
     fireEvent.click(submit)
     expect(await screen.findByText('林鮑伯')).toBeVisible()
   })
@@ -2989,11 +2995,13 @@ describe('admin project members', () => {
     ])
 
     fireEvent.change(select, { target: { value: bob.id } })
-    fireEvent.click(within(addForm()).getByLabelText('查核員'))
-    fireEvent.click(within(addForm()).getByLabelText('審核者'))
-    fireEvent.click(
-      within(addForm()).getByRole('button', { name: '加入成員' }),
-    )
+    fireEvent.click(within(addForm()).getByLabelText('專案查核人員'))
+    fireEvent.click(within(addForm()).getByLabelText('專案工程師'))
+    await act(async () => {
+      fireEvent.click(
+        within(addForm()).getByRole('button', { name: '加入成員' }),
+      )
+    })
 
     expect(await screen.findByRole('link', { name: '林鮑伯' })).toBeVisible()
     const [, init] = calls(fetchMock, 'POST', /\/members$/)[0]
@@ -3003,7 +3011,7 @@ describe('admin project members', () => {
     })
     const result = screen.getByRole('status')
     expect(result).toHaveTextContent(
-      '已將「林鮑伯（bob.lin）」以「審核者」加入 DEMO-001。',
+      '已將「林鮑伯（bob.lin）」以「專案工程師」加入 DEMO-001。',
     )
     expect(screen.getByRole('status')).toHaveClass('notice-success')
     const addedRow = screen.getByRole('link', { name: '林鮑伯' }).closest('tr')
@@ -3015,7 +3023,7 @@ describe('admin project members', () => {
       expect(scroll.scrollIntoView.mock.contexts).toContain(addedRow)
     })
     expect(scroll.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
-    expect(screen.getByRole('heading', { name: '成員列表' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '成員' })).toBeVisible()
     await openMemberAddForm()
     // 已加入的人不會再出現在搜尋結果：搜尋後沒有可選的人。
     await searchMembers()
@@ -3035,18 +3043,21 @@ describe('admin project members', () => {
     await openMemberAddForm()
 
     await pickMember(bob.id)
-    fireEvent.click(within(addForm()).getByLabelText('查核員'))
+    fireEvent.click(within(addForm()).getByLabelText('專案查核人員'))
     const rolesGate = holdRequests(fetchMock, 'GET', /\/assignable-roles/)
-    fireEvent.click(
-      within(addForm()).getByRole('button', { name: '加入成員' }),
-    )
+    // 等提交造成的導覽 commit；角色重查仍由 gate 保持未完成。
+    await act(async () => {
+      fireEvent.click(
+        within(addForm()).getByRole('button', { name: '加入成員' }),
+      )
+    })
 
     expect(await screen.findByRole('link', { name: '林鮑伯' })).toBeVisible()
     expect(calls(fetchMock, 'GET', /\/assignable-roles/)).toHaveLength(2)
     const addedRow = screen.getByRole('link', { name: '林鮑伯' }).closest('tr')
     const result = screen.getByRole('status')
     expect(result).toHaveTextContent(
-      '已將「林鮑伯（bob.lin）」以「查核員」加入 DEMO-001。',
+      '已將「林鮑伯（bob.lin）」以「專案查核人員」加入 DEMO-001。',
     )
     expect(within(addedRow as HTMLElement).queryByRole('status')).toBeNull()
     expect(scroll.scrollIntoView.mock.contexts).not.toContain(addedRow)
@@ -3058,7 +3069,7 @@ describe('admin project members', () => {
     expect(scroll.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
   })
 
-  it('disables role editing on the current user row with an explanation', async () => {
+  it('hides role editing on the current user row with an explanation', async () => {
     const selfUser = {
       ...adminUser,
       id: anna.id,
@@ -3070,24 +3081,17 @@ describe('admin project members', () => {
     renderAt('/projects/project-1/members', selfUser)
     await screen.findByText('不能修改自己的角色或把自己移出專案。')
 
-    const link = screen.getByRole('link', {
-      name: /修改「鄧安娜.*」的角色/,
-    })
-    expect(link).toHaveAttribute('aria-disabled', 'true')
-    expect(link).toHaveAttribute('tabindex', '-1')
+    expect(
+      screen.queryByRole('link', { name: /修改「鄧安娜.*」的角色/ }),
+    ).toBeNull()
     const checkbox = screen.getByRole('checkbox', {
       name: /選取.*鄧安娜.*批次角色操作/,
     })
     expect(checkbox.closest('label')).toHaveTextContent(/^選取以批次修改角色$/)
     const warning = screen.getByText('不能修改自己的角色或把自己移出專案。')
-    expect(screen.getByRole('button', { name: /移出專案/ })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /移出專案/ })).toBeNull()
     expect(warning).toHaveClass('field-hint')
-    expect(warning.parentElement).not.toBe(link.parentElement)
     expect(warning).toHaveAttribute('id', `self-role-warning-${selfMember.id}`)
-    expect(link).toHaveAttribute(
-      'aria-describedby',
-      `self-role-warning-${selfMember.id}`,
-    )
   })
 
   it('blocks a member without roles, shows the error by the field, and keeps the chosen person', async () => {
@@ -3107,12 +3111,12 @@ describe('admin project members', () => {
     expect(
       screen.getByRole('group', { name: /專案角色/ }),
     ).toHaveAccessibleDescription('請選擇一個角色。')
-    expect(screen.getByLabelText('查核員')).toHaveFocus()
+    expect(screen.getByLabelText('專案查核人員')).toHaveFocus()
     expect(screen.getByRole('combobox', { name: '成員' })).toHaveValue(anna.id)
     expect(calls(fetchMock, 'POST', /\/members$/)).toHaveLength(0)
 
     // 選了角色，欄旁錯誤立即消失；送出成功。
-    fireEvent.click(screen.getByLabelText('查核員'))
+    fireEvent.click(screen.getByLabelText('專案查核人員'))
     expect(screen.queryByText('請選擇一個角色。')).toBeNull()
     fireEvent.click(
       within(addForm()).getByRole('button', { name: '加入成員' }),
@@ -3154,14 +3158,14 @@ describe('admin project members', () => {
       expect(screen.getByRole('heading', { name: /修改「/ })).toHaveFocus(),
     )
     expect(screen.queryByRole('heading', { name: '加入成員' })).toBeNull()
-    expect(screen.queryByRole('heading', { name: '成員列表' })).toBeNull()
-    expect(screen.getByLabelText('查核員')).toBeChecked()
-    expect(screen.getByLabelText('審核者')).not.toBeChecked()
+    expect(screen.queryByRole('heading', { name: '成員' })).toBeNull()
+    expect(screen.getByLabelText('專案查核人員')).toBeChecked()
+    expect(screen.getByLabelText('專案工程師')).not.toBeChecked()
 
     // 單選：改選另一個角色後儲存，只送出一個固定角色。
-    fireEvent.click(screen.getByLabelText('審核者'))
-    expect(screen.getByLabelText('審核者')).toBeChecked()
-    expect(screen.getByLabelText('查核員')).not.toBeChecked()
+    fireEvent.click(screen.getByLabelText('專案工程師'))
+    expect(screen.getByLabelText('專案工程師')).toBeChecked()
+    expect(screen.getByLabelText('專案查核人員')).not.toBeChecked()
     fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
 
     expect(await screen.findByRole('status')).toHaveTextContent(
@@ -3170,8 +3174,8 @@ describe('admin project members', () => {
     const card = (await screen.findByRole('link', { name: '鄧安娜' })).closest(
       'tr',
     ) as HTMLElement
-    await waitFor(() => expect(card).toHaveTextContent('審核者'))
-    expect(card).not.toHaveTextContent('查核員')
+    await waitFor(() => expect(card).toHaveTextContent('專案工程師'))
+    expect(card).not.toHaveTextContent('專案查核人員')
     expect(
       JSON.parse(String(calls(fetchMock, 'PUT', /\/roles$/)[0][1]?.body)),
     ).toEqual({ role_id: roleB.id })
@@ -3185,15 +3189,15 @@ describe('admin project members', () => {
     fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
     // 沒改動就取消：直接回清單。
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
-    expect(screen.getByRole('heading', { name: '成員列表' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '成員' })).toBeVisible()
 
     fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
-    fireEvent.click(screen.getByLabelText('審核者'))
-    fireEvent.keyDown(screen.getByLabelText('審核者'), { key: 'Escape' })
+    fireEvent.click(screen.getByLabelText('專案工程師'))
+    fireEvent.keyDown(screen.getByLabelText('專案工程師'), { key: 'Escape' })
     const prompt = screen.getByRole('group', { name: '捨棄確認' })
     expectCancelThenDanger(prompt, ['繼續編輯', '捨棄變更'])
     fireEvent.click(within(prompt).getByRole('button', { name: '繼續編輯' }))
-    expect(screen.getByLabelText('審核者')).toBeChecked()
+    expect(screen.getByLabelText('專案工程師')).toBeChecked()
 
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     fireEvent.click(
@@ -3202,7 +3206,7 @@ describe('admin project members', () => {
         { name: '捨棄變更' },
       ),
     )
-    expect(screen.getByRole('heading', { name: '成員列表' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '成員' })).toBeVisible()
     expect(calls(fetchMock, 'PUT', /\/roles$/)).toHaveLength(0)
   })
 
@@ -3286,8 +3290,8 @@ describe('admin project members', () => {
     await screen.findByText('鄧安娜')
 
     fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
-    await screen.findByLabelText('審核者')
-    fireEvent.click(screen.getByLabelText('審核者'))
+    await screen.findByLabelText('專案工程師')
+    fireEvent.click(screen.getByLabelText('專案工程師'))
     fireEvent.change(screen.getByLabelText(/降級原因/), {
       target: { value: '轉由工程師負責' },
     })
@@ -3306,10 +3310,10 @@ describe('admin project members', () => {
     await screen.findByText('鄧安娜')
 
     fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
-    await screen.findByLabelText('審核者')
+    await screen.findByLabelText('專案工程師')
     // 仍選專案經理（不降級）時不出現原因欄。
     expect(screen.queryByLabelText(/降級原因/)).toBeNull()
-    fireEvent.click(screen.getByLabelText('審核者'))
+    fireEvent.click(screen.getByLabelText('專案工程師'))
     fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
     expect(
       await screen.findByText('降級或移出專案經理須填寫原因。'),
@@ -3333,19 +3337,38 @@ describe('admin project members', () => {
     renderAt('/projects/project-1/members')
     await screen.findByText('鄧安娜')
 
-    // 成員列的動作：修改角色為次要，移出專案為外框紅；
-    // 實心紅只留給確認框。
-    expect(screen.getByRole('link', { name: /修改「.*」的角色/ })).toHaveClass(
-      'btn-secondary',
-    )
+    // 列內操作依畫面補充標準採文字與圖示；實心紅只留給確認框。
+    // 列內操作是有框按鈕，不是只靠底線的文字連結。
+    const editLink = screen.getByRole('link', { name: /修改「.*」的角色/ })
+    expect(editLink).toHaveClass('btn')
+    expect(editLink).not.toHaveClass('btn-text')
     const removeTrigger = screen.getByRole('button', { name: /移出專案/ })
-    expect(removeTrigger).toHaveClass('btn-danger-outline')
+    expect(removeTrigger).toHaveClass('member-remove-action')
+    expect(removeTrigger).toHaveAccessibleName(
+      '將「鄧安娜（anna.deng）」移出專案',
+    )
+    expect(removeTrigger).toHaveAttribute(
+      'title',
+      '將「鄧安娜（anna.deng）」移出專案',
+    )
+    expect(removeTrigger.querySelector('svg')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    )
     expect(removeTrigger).not.toHaveClass('btn-danger')
     fireEvent.click(removeTrigger)
     expect(calls(fetchMock, 'DELETE', /members/)).toHaveLength(0)
     const confirm = screen.getByRole('group', { name: '移出確認' })
-    expectCancelThenDanger(confirm, ['取消', '確認移出'])
-    expect(confirm).toHaveTextContent('嗎？移出後這個人在本專案的角色')
+    expectCancelThenPrimary(confirm, ['取消', '確認移出'])
+    // 一段話講完後果：看不到專案、紀錄保留、未完成的單要改派、可以再加入。
+    expect(confirm).toHaveTextContent('他會看不到這個專案')
+    expect(confirm).toHaveTextContent('他做過的紀錄會保留')
+    expect(confirm).toHaveTextContent(
+      '名下未完成的查驗單要改派給別人。之後可以再加入。',
+    )
+    expect(
+      within(confirm).getByRole('button', { name: '確認移出' }),
+    ).toBeEnabled()
     // ConfirmBox 的初始焦點由 effect 設定，等待它完成後再檢查。
     await waitFor(() =>
       expect(
@@ -3382,7 +3405,7 @@ describe('admin project members', () => {
     await openMemberAddForm()
 
     await pickMember(anna.id)
-    fireEvent.click(within(addForm()).getByLabelText('查核員'))
+    fireEvent.click(within(addForm()).getByLabelText('專案查核人員'))
     fireEvent.click(
       within(addForm()).getByRole('button', { name: '加入成員' }),
     )
@@ -3399,7 +3422,7 @@ describe('admin project members', () => {
     await openMemberAddForm()
 
     await pickMember(bob.id)
-    fireEvent.click(within(addForm()).getByLabelText('查核員'))
+    fireEvent.click(within(addForm()).getByLabelText('專案查核人員'))
     fireEvent.click(
       within(addForm()).getByRole('button', { name: '加入成員' }),
     )
@@ -3422,7 +3445,7 @@ describe('admin project members', () => {
     await openMemberAddForm()
 
     await pickMember(bob.id)
-    fireEvent.click(within(addForm()).getByLabelText('審核者'))
+    fireEvent.click(within(addForm()).getByLabelText('專案工程師'))
     fireEvent.click(screen.getByRole('link', { name: '取消' }))
     const prompt = screen.getByRole('group', {
       name: '有尚未儲存的變更',
@@ -3430,7 +3453,7 @@ describe('admin project members', () => {
     fireEvent.click(within(prompt).getByRole('button', { name: '繼續編輯' }))
 
     expect(screen.getByRole('combobox', { name: '成員' })).toHaveValue(bob.id)
-    expect(within(addForm()).getByLabelText('審核者')).toBeChecked()
+    expect(within(addForm()).getByLabelText('專案工程師')).toBeChecked()
   })
 
   it('clears an add draft after discard and reopening the same route', async () => {
@@ -3440,18 +3463,18 @@ describe('admin project members', () => {
     await openMemberAddForm()
 
     await pickMember(bob.id)
-    fireEvent.click(within(addForm()).getByLabelText('審核者'))
+    fireEvent.click(within(addForm()).getByLabelText('專案工程師'))
     fireEvent.click(screen.getByRole('link', { name: '取消' }))
     const prompt = screen.getByRole('group', {
       name: '有尚未儲存的變更',
     })
     fireEvent.click(within(prompt).getByRole('button', { name: '捨棄變更' }))
-    expect(screen.getByRole('heading', { name: '成員列表' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '成員' })).toBeVisible()
 
     await openMemberAddForm()
     expect(screen.getByRole('combobox', { name: '成員' })).toHaveValue('')
-    expect(within(addForm()).getByLabelText('查核員')).not.toBeChecked()
-    expect(within(addForm()).getByLabelText('審核者')).not.toBeChecked()
+    expect(within(addForm()).getByLabelText('專案查核人員')).not.toBeChecked()
+    expect(within(addForm()).getByLabelText('專案工程師')).not.toBeChecked()
   })
 
   it('clears add field errors after cancel and reopening the route', async () => {
@@ -3460,7 +3483,7 @@ describe('admin project members', () => {
     await screen.findByText('鄧安娜')
     await openMemberAddForm()
     await screen.findByRole('combobox', { name: '成員' })
-    await screen.findByLabelText('查核員')
+    await screen.findByLabelText('專案查核人員')
     fireEvent.click(
       within(addForm()).getByRole('button', { name: '加入成員' }),
     )
@@ -3471,13 +3494,13 @@ describe('admin project members', () => {
       'aria-invalid',
       'true',
     )
-    expect(within(addForm()).getByLabelText('查核員')).toHaveAttribute(
+    expect(within(addForm()).getByLabelText('專案查核人員')).toHaveAttribute(
       'aria-invalid',
       'true',
     )
 
     fireEvent.click(screen.getByRole('link', { name: '取消' }))
-    expect(screen.getByRole('heading', { name: '成員列表' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '成員' })).toBeVisible()
     await openMemberAddForm()
 
     expect(screen.queryByText('請選擇要加入的成員。')).toBeNull()
@@ -3486,10 +3509,9 @@ describe('admin project members', () => {
       'aria-invalid',
       'true',
     )
-    expect(within(addForm()).getByLabelText('查核員')).not.toHaveAttribute(
-      'aria-invalid',
-      'true',
-    )
+    expect(
+      within(addForm()).getByLabelText('專案查核人員'),
+    ).not.toHaveAttribute('aria-invalid', 'true')
   })
 
   it('closes a removal confirmation when opening the add route', async () => {
@@ -3504,7 +3526,7 @@ describe('admin project members', () => {
     await screen.findByRole('heading', { name: '加入成員' })
     fireEvent.click(screen.getByRole('link', { name: '取消' }))
 
-    await screen.findByRole('heading', { name: '成員列表' })
+    await screen.findByRole('heading', { name: '成員' })
     expect(screen.queryByRole('group', { name: '移出確認' })).toBeNull()
   })
 
@@ -3517,7 +3539,7 @@ describe('admin project members', () => {
     await screen.findByText('鄧安娜')
     await openMemberAddForm()
     await pickMember(bob.id)
-    fireEvent.click(screen.getByLabelText('查核員'))
+    fireEvent.click(screen.getByLabelText('專案查核人員'))
     fireEvent.click(
       within(addForm()).getByRole('button', { name: '加入成員' }),
     )
@@ -3540,20 +3562,18 @@ describe('admin project members', () => {
 
     fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
     await screen.findByRole('heading', { name: /修改「.*」的角色/ })
-    fireEvent.click(screen.getByLabelText('查核員'))
-    fireEvent.click(screen.getByLabelText('審核者'))
-    expect(screen.getByLabelText('審核者')).toBeChecked()
+    fireEvent.click(screen.getByLabelText('專案查核人員'))
+    fireEvent.click(screen.getByLabelText('專案工程師'))
+    expect(screen.getByLabelText('專案工程師')).toBeChecked()
 
     fireEvent.click(screen.getByRole('button', { name: '成員頁上一頁' }))
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1))
-    expect(
-      await screen.findByRole('heading', { name: '成員列表' }),
-    ).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '成員' })).toBeVisible()
 
     fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
     await screen.findByRole('heading', { name: /修改「.*」的角色/ })
-    expect(screen.getByLabelText('查核員')).toBeChecked()
-    expect(screen.getByLabelText('審核者')).not.toBeChecked()
+    expect(screen.getByLabelText('專案查核人員')).toBeChecked()
+    expect(screen.getByLabelText('專案工程師')).not.toBeChecked()
   })
 
   it('uses mock shapes that match the backend member schema', async () => {
@@ -3596,7 +3616,7 @@ describe('admin project members', () => {
     await screen.findByText('還沒有成員')
     await openMemberAddForm()
 
-    expect(screen.getByLabelText('審核者')).toBeVisible()
+    expect(screen.getByLabelText('專案工程師')).toBeVisible()
     expect(calls(fetchMock, 'GET', /\/assignable-roles/)).toHaveLength(2)
   })
 
@@ -3634,9 +3654,8 @@ describe('project members for an office user (not admin, #481)', () => {
     expect(calls(fetchMock, 'GET', /\/member-candidates/)).toHaveLength(0)
     expect(calls(fetchMock, 'GET', /\/assignable-roles/)).toHaveLength(1)
     // 角色說明由後端的白話描述提供，不顯示代碼（#449）。
-    expect(screen.getByLabelText('查核員')).toHaveAccessibleDescription(
-      '執行查核（拍照、填結果、更正）。 可執行查核 ' +
-        '適合現場人員，拍照、填寫查核結果。',
+    expect(screen.getByLabelText('專案查核人員')).toHaveAccessibleDescription(
+      '查看資料並執行查核、拍照與填寫結果，適合現場人員。',
     )
   })
 
@@ -3674,7 +3693,7 @@ describe('project members for an office user (not admin, #481)', () => {
     const box = await screen.findByLabelText('搜尋成員')
     fireEvent.change(box, { target: { value: '林' } })
     expect(
-      await screen.findByText('輸入至少 2 個字後顯示符合的人員。'),
+      await screen.findByText(/^輸入至少 2 個字後顯示符合的人員。/),
     ).toBeVisible()
     expect(calls(fetchMock, 'GET', /\/member-candidates/)).toHaveLength(0)
 
@@ -3714,7 +3733,7 @@ describe('project members for an office user (not admin, #481)', () => {
     expect(await screen.findByText('請選擇一個角色。')).toBeVisible()
     expect(calls(fetchMock, 'POST', /\/members$/)).toHaveLength(0)
 
-    fireEvent.click(within(addForm()).getByLabelText('查核員'))
+    fireEvent.click(within(addForm()).getByLabelText('專案查核人員'))
     fireEvent.click(
       within(addForm()).getByRole('button', { name: '加入成員' }),
     )
@@ -3723,7 +3742,7 @@ describe('project members for an office user (not admin, #481)', () => {
       JSON.parse(String(calls(fetchMock, 'POST', /\/members$/)[0][1]?.body)),
     ).toEqual({ user_id: bob.id, role_id: roleA.id })
     expect(await screen.findByRole('status')).toHaveTextContent(
-      '已將「林鮑伯（bob.lin）」以「查核員」加入 DEMO-001。',
+      '已將「林鮑伯（bob.lin）」以「專案查核人員」加入 DEMO-001。',
     )
   })
 
@@ -3744,12 +3763,12 @@ describe('project members for an office user (not admin, #481)', () => {
         name: '修改「鄧安娜（anna.deng）」的角色',
       }),
     ).toBeVisible()
-    fireEvent.click(screen.getByLabelText('審核者'))
+    fireEvent.click(screen.getByLabelText('專案工程師'))
     fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
 
     expect(
       await screen.findByText(
-        /已將「鄧安娜（anna.deng）」在 DEMO-001 的角色改為「審核者」/,
+        /已將「鄧安娜（anna.deng）」在 DEMO-001 的角色改為「專案工程師」/,
       ),
     ).toBeVisible()
     expect(
@@ -3802,11 +3821,9 @@ describe('project members for an office user (not admin, #481)', () => {
     await searchMembers()
     expect(await screen.findByText(/無法搜尋成員/)).toBeVisible()
     // 新增表單的角色選擇仍可用；取消後回到原清單。
-    expect(within(addForm()).getByLabelText('查核員')).toBeVisible()
+    expect(within(addForm()).getByLabelText('專案查核人員')).toBeVisible()
     fireEvent.click(screen.getByRole('link', { name: '取消' }))
-    expect(
-      await screen.findByRole('heading', { name: '成員列表' }),
-    ).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '成員' })).toBeVisible()
     expect(
       screen.getByRole('link', { name: '修改「鄧安娜（anna.deng）」的角色' }),
     ).toBeEnabled()
@@ -3829,7 +3846,7 @@ describe('project members for an office user (not admin, #481)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('無法載入角色')
     expect(screen.getByRole('button', { name: '重新載入' })).toBeVisible()
     // 名稱由成員清單直接帶來，角色清單失敗也不影響顯示。
-    expect(screen.getByText('查核員')).toBeVisible()
+    expect(screen.getByText('專案查核人員')).toBeVisible()
     expect(screen.queryByText('（角色名稱無法顯示）')).toBeNull()
     expect(screen.queryByRole('combobox', { name: '成員' })).toBeNull()
     expect(
@@ -3848,7 +3865,7 @@ describe('project members for an office user (not admin, #481)', () => {
       return (inner as NonNullable<typeof inner>)(input, init)
     })
     renderAt(path, officeUser)
-    await screen.findByRole('heading', { name: '成員列表' })
+    await screen.findByRole('heading', { name: '成員' })
     await openMemberAddForm()
     await searchMembers()
     await screen.findByText(/無法搜尋成員/)
@@ -3945,7 +3962,7 @@ describe('project members for an office user (not admin, #481)', () => {
       ],
     })
     renderAt(path, officeUser)
-    await screen.findByRole('heading', { name: '成員列表' })
+    await screen.findByRole('heading', { name: '成員' })
     await openMemberAddForm()
     await searchMembers()
 
@@ -3988,7 +4005,7 @@ function formOf(element: HTMLElement): HTMLFormElement {
 describe('project members forms guard (#507)', () => {
   async function fillAdd() {
     await pickMember(bob.id)
-    fireEvent.click(within(addForm()).getByLabelText('查核員'))
+    fireEvent.click(within(addForm()).getByLabelText('專案查核人員'))
   }
 
   it('adds one member when Enter is pressed twice quickly', async () => {
@@ -4053,7 +4070,7 @@ describe('project members forms guard (#507)', () => {
     renderAt('/projects/project-1/members')
     await screen.findByText('鄧安娜')
     fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
-    fireEvent.click(screen.getByLabelText('審核者'))
+    fireEvent.click(screen.getByLabelText('專案工程師'))
     const gate = holdRequests(fetchMock, 'PUT', /\/roles$/)
     const form = formOf(screen.getByRole('button', { name: '儲存角色' }))
 
@@ -4072,9 +4089,9 @@ describe('project members forms guard (#507)', () => {
     renderAt('/projects/project-1/members')
     await screen.findByText('鄧安娜')
     fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
-    fireEvent.click(screen.getByLabelText('審核者'))
+    fireEvent.click(screen.getByLabelText('專案工程師'))
 
-    expectImeEnterIgnored(screen.getByLabelText('審核者'))
+    expectImeEnterIgnored(screen.getByLabelText('專案工程師'))
 
     expect(calls(fetchMock, 'PUT', /\/roles$/)).toHaveLength(0)
   })
@@ -4566,7 +4583,7 @@ it('B4a 加入成員送出時呈現進行式、busy 與同交易取消停用', a
   await screen.findByText('鄧安娜')
   await openMemberAddForm()
   await pickMember(bob.id)
-  fireEvent.click(within(addForm()).getByLabelText('查核員'))
+  fireEvent.click(within(addForm()).getByLabelText('專案查核人員'))
   const gate = holdRequests(fetchMock, 'POST', /\/members$/)
   const button = within(addForm()).getByRole('button', { name: '加入成員' })
   fireEvent.click(button)

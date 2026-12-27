@@ -249,11 +249,13 @@ describe('SheetListPage', () => {
     fireEvent.compositionStart(input)
     fireEvent.change(input, { target: { value: 'ㄉ' } })
     await new Promise((resolve) => setTimeout(resolve, 350))
+    // sleep-sync: 等一段時間後確認組字中沒有送出查詢；斷言的是測試自己設好的狀態。
     expect(
       mock.controls.calls.filter((c) => c.id === 'sheets.list'),
     ).toHaveLength(before)
     fireEvent.compositionEnd(input, { data: '測', target: { value: '測' } })
     fireEvent.change(input, { target: { value: '測試' } })
+    // sleep-sync: 輸入法組字中本來就不該送出查詢；斷言的是測試自己設好的狀態（沒有新請求）。
     expect(
       mock.controls.calls.filter((c) => c.id === 'sheets.list'),
     ).toHaveLength(before)
