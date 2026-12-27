@@ -169,6 +169,7 @@ class ProjectWorkflowSummaryResponse(BaseModel):
     pending_reinspection_task_count: int
     draft_tasks_missing_assignee: int
     primary_step: str | None
+    reports: dict[str, int]
     next_steps: list[WorkflowCount]
 
 
@@ -727,6 +728,7 @@ def get_workflow_summary(
         ),
         draft_tasks_missing_assignee=summary["draft_tasks_missing_assignee"],
         primary_step=summary["primary_step"],
+        reports=summary["reports"],
         next_steps=[WorkflowCount(**step) for step in summary["next_steps"]],
     )
 

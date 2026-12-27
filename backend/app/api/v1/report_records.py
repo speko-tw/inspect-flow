@@ -13,7 +13,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -170,6 +170,22 @@ class ReportSummary(BaseModel):
     revision_note: str | None = None
     current_revision_label: str | None = None
     has_working_revision: bool = False
+    viewer_project_role: str = "viewer"
+    letter: str = "A"
+    send_no: int = 1
+    sent_on: str | None = None
+    sent_by_name: str | None = None
+    owner_response: dict | None = None
+    paper_returned_on: str | None = None
+    print_ready: bool = False
+    print_ready_on: str | None = None
+    print_action: dict | None = None
+    event_count: int | None = None
+    can_read_history: bool = False
+    working: dict | None = None
+    numbering: dict | None = None
+    lifecycle: str = "WORKING"
+    optional_pages: list[str] = []
 
 
 class ReportListResponse(BaseModel):
@@ -198,6 +214,7 @@ class ReportDetailResponse(ReportSummary):
     editable_fields: list[dict]
     # 預覽產生時間與當時的內容量；沒有預覽為 None。
     generated_at: str | None
+    preview_no: int | None = None
     preview_counts: ContentCounts | None
     # 已存勾選與目前查核資料的落差；blocking 的會擋下產生。
     selection_issues: list[dict]
@@ -533,52 +550,105 @@ def list_project_reports(
     project_id: UUID,
     limit: int = 100,
     cursor: str | None = None,
+    print_ready: bool = False,
     db: Session = _DB,
     user: User = _READER,
 ) -> dict:
-    """R3 清單：回傳同專案報告與最後 attempt 狀態。"""
+    """每系列只回現行正式版，尚無正式版時回最後工作版。"""
+    from app.services.report_events import (
+        delivery_context,
+        delivery_fields,
+        effective_role,
+        print_state,
+    )
+
     _authorize(db, project_id, user, "report.read")
     access = calculate_effective_access(
         db, user_id=user.id, project_id=project_id
     )
-    history = access.is_admin or (
-        "report.read_history" in access.project_permissions
+    history = (
+        access.is_admin or "report.read_history" in access.project_permissions
     )
-    if limit < 1 or limit > 200:
+    manage = access.is_admin or "report.issue" in access.project_permissions
+    if not 1 <= limit <= 200:
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
             422,
             details=["limit 須為 1～200。"],
         )
     key = page_cursor_key(cursor)
-    visible = [] if history else [Report.status == "ISSUED"]
-    cursor_filter = (
-        []
-        if key is None
-        else [
-            or_(
-                Report.created_at < key[0],
-                and_(Report.created_at == key[0], Report.id < key[1]),
-            )
-        ]
+    visible = (
+        [Report.status != "CANCELLED"]
+        if history
+        else [Report.status == "ISSUED"]
     )
-    rows = db.scalars(
+    ranked = (
+        select(
+            Report.id.label("report_id"),
+            func.row_number()
+            .over(
+                partition_by=Report.series_id,
+                order_by=(
+                    case((Report.status == "ISSUED", 0), else_=1),
+                    Report.revision.desc(),
+                ),
+            )
+            .label("rank"),
+        )
+        .where(Report.project_id == project_id, *visible)
+        .subquery()
+    )
+    statement = (
         select(Report)
         .options(joinedload(Report.series))
-        .join(ReportSeries, ReportSeries.id == Report.series_id)
-        .where(Report.project_id == project_id, *visible, *cursor_filter)
-        .order_by(Report.created_at.desc(), Report.id.desc())
-        .limit(limit + 1)
-    ).all()
-    reports = list(rows[:limit])
+        .join(
+            ReportSeries,
+            ReportSeries.id == Report.series_id,
+        )
+        .where(
+            Report.id.in_(select(ranked.c.report_id).where(ranked.c.rank == 1))
+        )
+    )
+    if print_ready:
+        # 先在伺服器完成有效日期與回覆判定，之後才套游標和頁數。
+        current = list(db.scalars(statement.where(Report.status == "ISSUED")))
+        groups, event_groups = delivery_context(
+            db, [row.series_id for row in current]
+        )
+        identifiers = [
+            row.id
+            for row in current
+            if print_state(
+                row,
+                groups[row.series_id],
+                event_groups[row.series_id],
+            )["print_ready"]
+        ]
+        statement = statement.where(Report.id.in_(identifiers))
+    if key:
+        statement = statement.where(
+            or_(
+                ReportSeries.created_at < key[0],
+                and_(
+                    ReportSeries.created_at == key[0], ReportSeries.id < key[1]
+                ),
+            )
+        )
+    rows = list(
+        db.scalars(
+            statement.order_by(
+                ReportSeries.created_at.desc(),
+                ReportSeries.id.desc(),
+            ).limit(limit + 1)
+        )
+    )
+    reports = rows[:limit]
     stale = detect_stale_previews(db, reports)
     ids = [report.id for report in reports]
     attempts = _last_attempts(db, ids)
     counts = _content_counts(db, ids)
-    states = (
-        series_working_states(db, [report.series_id for report in reports])
-        if history
-        else {}
+    groups, event_groups = delivery_context(
+        db, [row.series_id for row in reports]
     )
     return {
         "items": [
@@ -589,12 +659,19 @@ def list_project_reports(
                     counts[report.id],
                     stale.get(report.id),
                 ),
-                **states.get(str(report.series_id), {}),
+                **delivery_fields(
+                    report,
+                    groups[report.series_id],
+                    event_groups[report.series_id],
+                    viewer_role=effective_role(access),
+                    can_read_history=history,
+                    can_manage=manage,
+                ),
             }
             for report in reports
         ],
         "next_cursor": encode_page_cursor(
-            reports[-1].created_at, reports[-1].id
+            reports[-1].series.created_at, reports[-1].series_id
         )
         if len(rows) > limit
         else None,
@@ -692,6 +769,26 @@ def get_project_report(
         )
         if history
         else {}
+    )
+    from app.services.report_events import (
+        delivery_fields,
+        effective_role,
+        preview_numbers,
+        series_rows,
+    )
+
+    numbers = preview_numbers(db, report.series_id)
+    delivery_rows, delivery_events = series_rows(db, report.series_id)
+    working_state.update(
+        delivery_fields(
+            report,
+            delivery_rows,
+            delivery_events,
+            viewer_role=effective_role(access),
+            can_read_history=history,
+            can_manage=access.is_admin
+            or "report.issue" in access.project_permissions,
+        )
     )
     if report.status in {"ISSUED", "SUPERSEDED"}:
         from app.services.report_delivery import issued_detail
@@ -793,6 +890,10 @@ def get_project_report(
         "attempts": [
             {
                 "number": number,
+                "preview_no": numbers.get(attempt.snapshot_id)
+                if attempt.snapshot_id is not None
+                and attempt.status == "SUCCEEDED"
+                else None,
                 **(_attempt_summary(attempt) or {}),
             }
             for number, attempt in zip(
@@ -800,6 +901,9 @@ def get_project_report(
             )
         ],
         "preview_form": snapshot_report,
+        "preview_no": numbers.get(report.snapshot_id)
+        if report.snapshot_id
+        else None,
         "editable_fields": editable_fields(db, report),
         "form_revision": report.form_revision,
         # RPT-R12：複查與更正會換掉來源的識別。回傳對回目前來源後的

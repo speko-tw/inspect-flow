@@ -760,7 +760,12 @@ def load_source_tree(
     return SourceTree(
         serialized_items,
         nodes,
-        scoped_revision_hash(project_source, revision_sources, resolution),
+        scoped_revision_hash(
+            project_source,
+            revision_sources,
+            resolution,
+            numbering_payload(db, report_id),
+        ),
         project_source,
         revision_sources,
         lookup,
@@ -770,10 +775,21 @@ def load_source_tree(
     )
 
 
+def numbering_payload(db: Session, report_id: UUID | None) -> dict | None:
+    """只把本份已推導編號加入來源雜湊，無關系列不影響預覽。"""
+    report = db.get(Report, report_id) if report_id else None
+    return (
+        {"letter_index": report.letter_index, "send_no": report.send_no}
+        if report
+        else None
+    )
+
+
 def scoped_revision_hash(
     project_source: dict | None,
     revision_sources: Sequence[dict],
     resolution: Resolution,
+    numbering: dict | None = None,
 ) -> str:
     """RPT-R12：來源修訂雜湊只涵蓋本報告勾選的內容與專案表頭。
 
@@ -823,6 +839,7 @@ def scoped_revision_hash(
             "project": project_source,
             "sources": sources,
             "selection": resolution.hash_rows,
+            "numbering": numbering,
         }
     )
 
@@ -833,6 +850,7 @@ def current_source_revision_hashes(
     """RPT-R12：批次載入來源並保留各報告獨立選取語意。"""
     if not report_ids:
         return {}
+    reports = list(db.scalars(select(Report).where(Report.id.in_(report_ids))))
     tree = load_source_tree(db, project_id)
     rows = db.scalars(
         select(ReportSelection)
@@ -855,9 +873,16 @@ def current_source_revision_hashes(
         tree.lookup,
         use_snapshot=False,
     )
+    numbering = {
+        row.id: {"letter_index": row.letter_index, "send_no": row.send_no}
+        for row in reports
+    }
     return {
         report_id: scoped_revision_hash(
-            tree.project_source, revision_sources, resolutions[report_id]
+            tree.project_source,
+            revision_sources,
+            resolutions[report_id],
+            numbering[report_id],
         )
         for report_id in report_ids
     }

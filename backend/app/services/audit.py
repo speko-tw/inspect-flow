@@ -1710,7 +1710,7 @@ register_audit_event(
     "report.revision_created",
     entity_type="report",
     kind=AuditEventKind.CREATED,
-    fields=("predecessor_id", "revision"),
+    fields=("predecessor_id", "revision", "letter", "send_no"),
     project_scoped=True,
 )
 register_audit_event(
@@ -1911,5 +1911,64 @@ register_audit_event(
         "reinspect",
     ),
     nullable_fields=("reinspect",),
+    project_scoped=True,
+)
+
+register_audit_event(
+    "report.sent",
+    entity_type="report",
+    kind=AuditEventKind.CREATED,
+    fields=("letter", "send_no"),
+    project_scoped=True,
+)
+
+register_audit_event(
+    "report.owner_responded",
+    entity_type="report",
+    kind=AuditEventKind.CREATED,
+    fields=("letter", "send_no", "response", "reply_channel"),
+    nullable_fields=("reply_channel",),
+    project_scoped=True,
+)
+
+register_audit_event(
+    "report.paper_returned",
+    entity_type="report",
+    kind=AuditEventKind.CREATED,
+    fields=("letter", "send_no"),
+    project_scoped=True,
+)
+
+register_audit_event(
+    "report.print_ready_marked",
+    entity_type="report",
+    kind=AuditEventKind.CREATED,
+    fields=("letter", "send_no"),
+    project_scoped=True,
+)
+
+register_audit_event(
+    "report.event_voided",
+    entity_type="report",
+    kind=AuditEventKind.CREATED,
+    fields=("letter", "send_no", "voided_kind"),
+    project_scoped=True,
+)
+
+register_audit_event(
+    "report.default_template_changed",
+    entity_type="report",
+    kind=AuditEventKind.UPDATED,
+    fields=("default_template_id",),
+    nullable_fields=("default_template_id",),
+    project_scoped=True,
+)
+
+register_audit_event(
+    "report.number_start_changed",
+    entity_type="report",
+    kind=AuditEventKind.UPDATED,
+    fields=("report_number_start",),
+    nullable_fields=("report_number_start",),
     project_scoped=True,
 )

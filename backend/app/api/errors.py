@@ -138,6 +138,58 @@ class ErrorCode(DescribedStrEnum):
         "report.invalid_state",
         "The report state does not allow this operation.",
     )
+    REPORT_EVENT_NOT_ALLOWED = (
+        "report.event_not_allowed",
+        "The report state does not allow this registration.",
+    )
+    REPORT_SEND_ALREADY_REGISTERED = (
+        "report.send_already_registered",
+        "This report has an active sent registration.",
+    )
+    REPORT_RESPONSE_ALREADY_REGISTERED = (
+        "report.response_already_registered",
+        "This report has an active owner response.",
+    )
+    REPORT_PAPER_RETURN_ALREADY_REGISTERED = (
+        "report.paper_return_already_registered",
+        "This report has an active paper return.",
+    )
+    REPORT_PRINT_READY_ALREADY_REGISTERED = (
+        "report.print_ready_already_registered",
+        "This report has an active print-ready mark.",
+    )
+    REPORT_EVENT_DATE_INVALID = (
+        "report.event_date_invalid",
+        "The registration date is outside the allowed range.",
+    )
+    REPORT_NUMBERING_CHANGED = (
+        "report.numbering_changed",
+        "The report numbering changed. Regenerate the preview.",
+    )
+    REPORT_PREVIOUS_SENT_REQUIRED = (
+        "report.previous_sent_required",
+        "Specify whether the previous report was sent.",
+    )
+    REPORT_PREVIOUS_SENT_NOT_APPLICABLE = (
+        "report.previous_sent_not_applicable",
+        "The previous report was already sent.",
+    )
+    REPORT_EVENT_NOT_VOIDABLE = (
+        "report.event_not_voidable",
+        "This event cannot be voided.",
+    )
+    REPORT_EVENT_ALREADY_VOIDED = (
+        "report.event_already_voided",
+        "This event was already voided.",
+    )
+    REPORT_VOID_BLOCKED_BY_LATER_ISSUE = (
+        "report.void_blocked_by_later_issue",
+        "A later report was issued after this event.",
+    )
+    REPORT_VOID_BLOCKED_BY_DEPENDENTS = (
+        "report.void_blocked_by_dependents",
+        "Void dependent registrations first.",
+    )
     REPORT_REVISION_EXISTS = (
         "report.revision_exists",
         "A newer draft already exists in this report series.",

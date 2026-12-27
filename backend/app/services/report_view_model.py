@@ -241,6 +241,9 @@ def build_report_view_model(
             "document_number": series.document_number,
             "revision": report.revision,
             "revision_label": report.revision_label,
+            "letter": report.revision_label,
+            "letter_index": report.letter_index,
+            "send_no": report.send_no,
             # #907：未人工覆寫時採本次產製當天；日期進入快照後固定。
             "date": generated_at.astimezone(ZoneInfo("Asia/Taipei"))
             .date()

@@ -357,6 +357,17 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         ("POST", issuance_prefix + ":revise"): "report.issue",
         ("GET", issuance_prefix + "/history"): "report.read_history",
         ("GET", issuance_prefix + "/issued.{extension}"): "report.read",
+        ("POST", issuance_prefix + "/events"): "report.issue",
+        ("POST", issuance_prefix + "/events/{event_id}:void"): "report.issue",
+        ("GET", issuance_prefix + "/events"): "report.read_history",
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/report-defaults",
+        ): "report.generate",
+        (
+            "PATCH",
+            "/api/v1/projects/{project_id}/report-defaults",
+        ): "report.issue",
     }
     assert (
         set(routes)

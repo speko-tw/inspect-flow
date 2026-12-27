@@ -164,7 +164,7 @@ class Report(AuditMixin, TimestampedBase):
         """RPT-AC09：統一提供唯讀版次標籤。"""
         from app.services.report_numbering import revision_label
 
-        return revision_label(self.revision)
+        return revision_label(self.letter_index or 1)
 
     __table_args__ = (
         ForeignKeyConstraint(

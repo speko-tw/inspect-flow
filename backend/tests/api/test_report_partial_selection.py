@@ -380,7 +380,9 @@ def test_detail_returns_selections_mapped_to_the_current_sources(
         json={"expected_snapshot_id": _status(env)["snapshot_id"]},
     )
     assert issued.status_code == 200, issued.text
-    revised = named_issuer.post(f"{env['base']}:revise", json={})
+    revised = named_issuer.post(
+        f"{env['base']}:revise", json={"previous_sent": False}
+    )
     assert revised.status_code == 201, revised.text
     base = env["base"].rsplit("/", 1)[0]
     other = env["client"].get(f"{base}/{revised.json()['report_id']}").json()

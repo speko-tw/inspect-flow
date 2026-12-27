@@ -161,7 +161,7 @@
       "event_type": "report.revision_created",
       "entity_type": "report",
       "description": "由現行核發版建立新版草稿，不提前取代舊版；不記錄修訂說明內容。",
-      "fields": ["after.predecessor_id", "after.revision"],
+      "fields": ["after.predecessor_id", "after.revision", "after.letter", "after.send_no"],
       "conditions": []
     },
     {
@@ -307,6 +307,79 @@
         "after.place_note",
         "after.description",
         "after.severity"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.sent",
+      "entity_type": "report",
+      "description": "報告登記與設定變更，同交易保留安全欄位。",
+      "fields": [
+        "after.letter",
+        "after.send_no"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.owner_responded",
+      "entity_type": "report",
+      "description": "報告登記與設定變更，同交易保留安全欄位。",
+      "fields": [
+        "after.letter",
+        "after.send_no",
+        "after.response",
+        "after.reply_channel"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.paper_returned",
+      "entity_type": "report",
+      "description": "報告登記與設定變更，同交易保留安全欄位。",
+      "fields": [
+        "after.letter",
+        "after.send_no"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.print_ready_marked",
+      "entity_type": "report",
+      "description": "報告登記與設定變更，同交易保留安全欄位。",
+      "fields": [
+        "after.letter",
+        "after.send_no"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.event_voided",
+      "entity_type": "report",
+      "description": "報告登記與設定變更，同交易保留安全欄位。",
+      "fields": [
+        "after.letter",
+        "after.send_no",
+        "after.voided_kind"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.default_template_changed",
+      "entity_type": "report",
+      "description": "報告登記與設定變更，同交易保留安全欄位。",
+      "fields": [
+        "before.default_template_id",
+        "after.default_template_id"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.number_start_changed",
+      "entity_type": "report",
+      "description": "報告登記與設定變更，同交易保留安全欄位。",
+      "fields": [
+        "before.report_number_start",
+        "after.report_number_start"
       ],
       "conditions": []
     }
