@@ -13,7 +13,10 @@ from app.models import (
     ProjectInspectionPoint,
 )
 from tests.api.checklist_world import checklist_world as _planning_world
-from tests.api.test_inspection_planning_api import _create_sheet
+from tests.api.test_inspection_planning_api import (
+    _create_sheet,
+    _patch_item_from_open_version,
+)
 
 
 def test_delete_unused_item_clears_changes_and_records_audit(
@@ -23,7 +26,9 @@ def test_delete_unused_item_clears_changes_and_records_audit(
     item = world["item"]
     item_id = item.id
     path = f"/api/v1/projects/{world['project'].id}/inspection-items/{item_id}"
-    renamed = world["admin"].patch(path, json={"title": "未使用的新名稱"})
+    renamed = _patch_item_from_open_version(
+        world["admin"], path, json={"title": "未使用的新名稱"}
+    )
     assert renamed.status_code == 200, renamed.text
     assert (
         db_session.scalar(
@@ -149,7 +154,9 @@ def test_rename_item_rejects_normalized_duplicate_without_mutation(
     before_count = db_session.scalar(
         select(func.count()).select_from(AuditLog)
     )
-    rejected = world["admin"].patch(path, json={"title": "  pUmP a  "})
+    rejected = _patch_item_from_open_version(
+        world["admin"], path, json={"title": "  pUmP a  "}
+    )
     assert rejected.status_code == 409, rejected.text
     expected_code = "project_inspection_item.duplicate_name"
     assert rejected.json()["error"] == {
@@ -163,7 +170,9 @@ def test_rename_item_rejects_normalized_duplicate_without_mutation(
         db_session.scalar(select(func.count()).select_from(AuditLog))
         == before_count
     )
-    own_name = world["admin"].patch(path, json={"title": " 表面檢查 "})
+    own_name = _patch_item_from_open_version(
+        world["admin"], path, json={"title": " 表面檢查 "}
+    )
     assert own_name.status_code == 200, own_name.text
 
 
@@ -176,7 +185,9 @@ def test_delete_item_audit_failure_rolls_back_all_changes(
     item_id = world["item"].id
     path = f"/api/v1/projects/{world['project'].id}/inspection-items/{item_id}"
     assert (
-        world["admin"].patch(path, json={"title": "保留歷史"}).status_code
+        _patch_item_from_open_version(
+            world["admin"], path, json={"title": "保留歷史"}
+        ).status_code
         == 200
     )
 
@@ -232,7 +243,7 @@ def test_legacy_duplicate_allows_edits_without_normalized_rename(
     body = {"instruction": "更正既有同名項目的說明"}
     if title is not None:
         body["title"] = title
-    response = world["admin"].patch(path, json=body)
+    response = _patch_item_from_open_version(world["admin"], path, json=body)
     assert response.status_code == 200, response.text
     assert response.json()["instruction"] == body["instruction"]
     assert response.json()["title"] == (title or current).strip()

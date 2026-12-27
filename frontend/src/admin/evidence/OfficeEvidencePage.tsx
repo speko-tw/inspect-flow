@@ -14,7 +14,7 @@ import { ConfirmBox } from '../../ui/ConfirmBox'
 import { useUnsavedNavigationGuard } from '../../ui/navigation'
 import { ManagementApiError } from '../api'
 import type { HttpFieldError } from '../../http'
-import type { TaskStatus } from '../projectItems/api'
+import type { SheetStatus as TaskStatus } from '../../sheets'
 import {
   deletePhoto,
   editOfficePhoto,

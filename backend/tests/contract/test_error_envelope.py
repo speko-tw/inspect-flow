@@ -82,11 +82,10 @@ ALLOWED_CODE_MENTIONS: frozenset[str] = frozenset(
         "backend/tests/contract/test_error_envelope.py",
         # Shared API response fixtures contain error.code values,
         # not a second hand-maintained error-code lookup table.
-        "frontend/src/admin/projectItems/fixtures/project-patch-bound-unit.json",
+        "backend/tests/fixtures/api-errors/project-patch-bound-unit.json",
         "frontend/src/admin/templates/fixtures/template-write-field-error.json",
-        # #451 規劃區段：前端測試重播這些 API 422 回應，並由後端契約
-        # 測試對照真實輸出。
-        "frontend/src/admin/planning/fixtures/name-too-long-422.json",
+        # 後端契約測試對照真實輸出的 API 422 回應。
+        "backend/tests/fixtures/api-errors/name-too-long-422.json",
         "backend/tests/fixtures/api-errors/task-location-validation-422.json",
         "backend/tests/fixtures/api-errors/task-assignee-validation-422.json",
         "backend/tests/fixtures/api-errors/task-cancel-validation-422.json",

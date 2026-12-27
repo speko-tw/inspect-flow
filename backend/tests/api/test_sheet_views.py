@@ -661,7 +661,11 @@ def test_checklist_responses_carry_only_contract_fields(world):
     assert not extras & set(listed.json()["items"][0])
     target = f"{base}/{page.items[0].id}"
     preview = world["admin"].post(
-        target + ":preview-change", json={"instruction": "DEMO"}
+        target + ":preview-change",
+        json={
+            "instruction": "DEMO",
+            "content_version": page.items[0].content_version,
+        },
     )
     assert preview.status_code == 200, preview.text
     wire.ChecklistPreview.model_validate(preview.json())

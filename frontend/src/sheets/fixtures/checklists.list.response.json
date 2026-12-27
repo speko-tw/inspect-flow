@@ -70,14 +70,7 @@
           ]
         }
       ],
-      "content_version": "DEMO-content-version",
-      "project_id": "6c1f0e0a-0000-4000-8000-0000000000a1",
-      "sequence": 1,
-      "source_template_name": "材料進場",
-      "source_category_name": "機電",
-      "source_system_name": "空調系統",
-      "applied_at": "2026-12-20T01:00:00Z",
-      "task_count": 12
+      "content_version": "DEMO-content-version"
     },
     {
       "id": "6c1f0e0a-0000-4000-8000-000000000023",

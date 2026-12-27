@@ -69,7 +69,7 @@ def test_lifecycle_member_count_matches_project_overview(perm_world):
     assert lifecycle.json()["member_count"] == overview.json()["member_count"]
 
 
-def test_lifecycle_report_impact_counts(db_session):
+def test_lifecycle_report_impact_counts_single_report(db_session):
     """真路由回完成未收錄與待核發份數；歷史／作廢收錄不計。"""
     from app.models import ReportSelection, ReportSnapshot
     from tests.api.test_report_records import _client

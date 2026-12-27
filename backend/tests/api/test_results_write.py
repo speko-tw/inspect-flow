@@ -9,6 +9,7 @@ from app.models import InspectionResult, TaskInspectionItem, TaskSnapshotPoint
 from tests.api.result_payloads import not_applicable_result
 from tests.api.test_inspection_planning_api import (
     _dispatched_field_task,
+    _patch_item_from_open_version,
     _planning_world,
 )
 
@@ -722,10 +723,12 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
         return _put(world, {"outcome": "PASS"})
 
     def edit():
-        return world["admin"].patch(
+        return _patch_item_from_open_version(
+            world["admin"],
             f"/api/v1/projects/{world['project'].id}/inspection-items/"
             f"{world['item'].id}",
             json={
+                "apply_to_open_sheets": True,
                 "reinspect": True,
                 "inspection_points": [
                     {
@@ -933,7 +936,6 @@ def test_non_assignee_updates_actual_actor_without_replacing_creator(
         f"/api/v1/field/inspection-tasks/{task.id}/results"
     )
     assert answer.status_code == 200, answer.text
-    assert answer.json()["items"][0]["points"][0]["result"]["recorded_by"] == {
-        "name_zh": world["field_user_two"].name_zh,
-        "is_me": False,
-    }
+    result = answer.json()["items"][0]["points"][0]["result"]
+    assert result["filled_by"]["name_zh"] == world["field_user_two"].name_zh
+    assert result["filled_by_me"] is False

@@ -623,16 +623,13 @@ def field_sheets(
     limit: int,
     cursor: str | None,
 ) -> tuple[list[InspectionTask], str | None, dict]:
-    """列、下一頁 cursor 與頂端 `header`（晶片張數、樓層鈕、補照片數）。
-    """
+    """列、下一頁 cursor 與頂端 `header`（晶片張數、樓層鈕、補照片數）。"""
     base = field_base(
         scope, assigned_to_me=assigned_to_me, project_id=project_id
     )
     search = [text_search(q, project_name=True)] if q else []
     floor_filter = [floor_condition(floor)] if floor else []
-    view_filter = (
-        [InspectionTask.status == FIELD_STATUS[view]] if view else []
-    )
+    view_filter = [InspectionTask.status == FIELD_STATUS[view]] if view else []
     fingerprint = hashlib.sha256(
         json.dumps(
             [

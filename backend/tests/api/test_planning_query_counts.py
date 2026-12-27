@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import event, select
 
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
+from app.db.clock import utc_now
 from app.db.engine import get_engine
 from app.models import (
     InspectionResult,
@@ -30,8 +31,10 @@ from tests.fixed_roles import highest_role
 
 # Generous ceiling for the fixed number of statements one list request may
 # issue (auth, permission and batched child loads). A per-row query on any
-# of the seeded rows would exceed it.
-_MAX_SELECTS = 30
+# of the seeded rows would exceed it. The sheet list loads progress, photos,
+# deficiencies, report links and record flags in fixed batches, so it needs
+# 35 statements at any page size; the ceiling leaves a margin of 1.
+_MAX_SELECTS = 36
 _TASKS = 6
 
 
@@ -654,8 +657,12 @@ def _create_permission_test_project(
     )
     assert opened.status_code == 201, opened.text
     task_id = opened.json()["items"][0]["sheet"]["id"]
-    dispatched = admin.post(f"/api/v1/inspection-tasks/{task_id}:dispatch")
-    assert dispatched.status_code == 200, dispatched.text
+    # 這個專案的成員可能只有查閱角色，不能當指派人；直接把單改成已派出，
+    # 只為了量現場清單的權限查詢（派出規則另有測試）。
+    task = db_session.get(InspectionTask, UUID(task_id))
+    task.status = "PENDING"
+    task.dispatched_at = utc_now()
+    db_session.commit()
     return {"project_id": str(project.id), "task_id": task_id}
 
 
@@ -920,9 +927,10 @@ def test_project_item_task_counts_are_only_computed_for_editors(
         assert counts[str(world["item"].id)] == _TASKS
         assert counts[str(world["item_two"].id)] == _TASKS
         assert statements
+        # 使用張數改由一次 JOIN 讀回（不再 GROUP BY）；仍只有編輯者會查。
         assert any(
             "task_inspection_items" in statement.lower()
-            and "group by" in statement.lower()
+            and "join" in statement.lower()
             for statement in statements
         )
 
@@ -935,7 +943,6 @@ def test_project_item_task_counts_are_only_computed_for_editors(
         )
         assert not any(
             "task_inspection_items" in statement.lower()
-            and "group by" in statement.lower()
             for statement in statements
         )
 

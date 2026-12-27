@@ -279,11 +279,15 @@ def test_domain_limit_errors_keep_their_codes_below_the_transport_cap(
     task_url = f"/api/v1/inspection-tasks/{planning['task']['id']}"
     # 512 字元是請求上限的邊界：通過傳輸層，仍由 128 字元業務上限擋下。
     for invalid_name in ("   ", "x" * 129, "x" * limits.PLANNING_NAME_MAX):
-        renamed = admin.patch(task_url, json={"name": invalid_name})
-        assert renamed.status_code == 422
-        assert renamed.json()["error"]["code"] == (
-            "inspection_task.invalid_name"
+        renamed = admin.patch(
+            task_url,
+            json={"expected_row_version": 1, "name": invalid_name},
         )
+        assert renamed.status_code == 422
+        # 改名改走查驗單契約的欄位驗證：名稱長度與空白在欄位層擋下，
+        # 錯誤指到 /name（舊的 inspection_task.invalid_name 隨舊端點移除）。
+        assert renamed.json()["error"]["code"] == "request.validation_failed"
+        assert renamed.json()["error"]["fields"][0]["path"] == "/name"
     zone_url = f"/api/v1/projects/{project_id}/zones"
     for length in (129, limits.PLANNING_NAME_MAX):
         zone = admin.post(zone_url, json={"name": "x" * length})

@@ -417,13 +417,6 @@ export interface ChecklistOut {
   open_sheet_count: number | null
   source: ChecklistSource | null
   inspection_points: ChecklistPointOut[] | null
-  project_id?: string | null
-  sequence?: number | null
-  source_template_name?: string | null
-  source_category_name?: string | null
-  source_system_name?: string | null
-  applied_at?: string | null
-  task_count?: number | null
 }
 
 export interface ChecklistPage {
@@ -1870,13 +1863,6 @@ export const shapes: Record<string, ModelShape> = {
     open_sheet_count: 'int|null',
     source: 'ChecklistSource|null',
     inspection_points: 'ChecklistPointOut[]|null',
-    project_id: 'uuid|null?',
-    sequence: 'int|null?',
-    source_template_name: 'string|null?',
-    source_category_name: 'string|null?',
-    source_system_name: 'string|null?',
-    applied_at: 'utc|null?',
-    task_count: 'int|null?',
   },
   ChecklistPage: {
     items: 'ChecklistOut[]',

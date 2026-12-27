@@ -47,9 +47,11 @@ from tests.api.test_inspection_planning_api import (
 from tests.api.test_planning_query_counts import (
     _create_permission_test_project,
 )
+from tests.api.test_sheet_actions import assert_patch_requires_the_version
 from tests.api.test_task_inspection_level import (
     assert_inspection_level_flow,
 )
+from tests.api.wire_time_guard import guard_clients
 from tests.db.conftest import build_root_user
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -847,3 +849,11 @@ def test_company_mutation_lock_blocks_competing_writer(
             finally:
                 first.rollback()
             future.result(timeout=3)
+
+
+def test_sheet_patch_requires_the_row_version_on_database(
+    db_session: Session, make_client
+):
+    """T9b：PATCH 必須帶 expected_row_version；舊版本回 409 且不蓋新值。"""
+    world = guard_clients(_planning_world(db_session, make_client))
+    assert_patch_requires_the_version(db_session, world)

@@ -34,13 +34,11 @@ from app.models import (
     User,
 )
 from app.services.batch_load import load_by_id, load_grouped
-from app.services.completion_validation import defect_counts
 from app.services.inspection_results import serialize_results
 from app.services.inspection_results_drafts import (
     fill_progress_batch,
     last_photo,
 )
-from app.services.result_deficiency_core import follow_up_counts
 from app.services.sheet_action_rules import allowed_actions
 from app.services.sheet_scope import (
     ViewerScope,
@@ -208,20 +206,19 @@ class SheetContext:
         self.deficiency = deficiency_summaries(db, ids)
         self.records = records_exist(db, ids)
         self.photos = photo_totals(db, ids)
-        # 舊畫面過渡欄位用的缺失計數（有效不符合與已改善），批次查詢。
-        self.defects: dict = defect_counts(db, ids) if ids else {}
-        self.improved: dict = follow_up_counts(db, ids) if ids else {}
         # 查閱人員的清單只含已核發的現行版報告（RPT-R24）。
+        # 依「含未核發與否」分兩組各查一次，查詢數不隨專案數增加。
         self.reports: dict[UUID, list[dict]] = {}
-        for project_id in project_ids:
-            task_ids = [t.id for t in self.tasks if t.project_id == project_id]
-            self.reports.update(
-                report_refs_for_tasks(
-                    db,
-                    task_ids,
-                    include_unissued=scope.can_inspect(project_id),
+        by_scope: dict[bool, list[UUID]] = {True: [], False: []}
+        for task in self.tasks:
+            by_scope[bool(scope.can_inspect(task.project_id))].append(task.id)
+        for include_unissued, task_ids in by_scope.items():
+            if task_ids:
+                self.reports.update(
+                    report_refs_for_tasks(
+                        db, task_ids, include_unissued=include_unissued
+                    )
                 )
-            )
 
     def checklist(self, task: InspectionTask) -> dict:
         item = self.items.get(task.id)

@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import { waitForFocus } from '../../testing/focus'
 import { ManagementApiError } from '../api'
-import type { TaskStatus } from '../projectItems/api'
+import type { SheetStatus as TaskStatus } from '../../sheets'
 import {
   deletePhoto,
   editOfficePhoto,

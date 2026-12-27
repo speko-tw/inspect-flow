@@ -365,11 +365,9 @@ def test_patch_follows_the_field_table_and_bumps_the_version(
     assert no_zone.json()["error"]["code"] == "inspection_task.zone_required"
 
 
-def test_patch_without_a_version_is_refused_and_never_overwrites(
-    db_session, world
-):
+def assert_patch_requires_the_version(db_session, world) -> None:
     """省略或 null 版本不能蓋掉別人剛改的欄位（審查 T9b）：一律 422；
-    帶舊版本 409，別人的新值保留。"""
+    帶舊版本 409，別人的新值保留。SQLite 與 PostgreSQL 共用這份斷言。"""
     manager = _as(db_session, world, "engineer")
     intake = _task(db_session, world, "PENDING", inspection_type="INTAKE")
     path = f"/api/v1/inspection-tasks/{intake}"
@@ -410,6 +408,12 @@ def test_patch_without_a_version_is_refused_and_never_overwrites(
     current = manager.get(path).json()
     assert current["intake"]["received_qty"] == "2"
     assert current["row_version"] == 2
+
+
+def test_patch_without_a_version_is_refused_and_never_overwrites(
+    db_session, world
+):
+    assert_patch_requires_the_version(db_session, world)
 
 
 def test_version_conflict_returns_the_current_sheet_for_a_one_click_retry(
@@ -901,65 +905,21 @@ def test_a_system_code_change_keeps_the_name_and_shows_in_the_event(
     assert task.system_code == "S-7" and task.row_version == 2
 
 
-def test_legacy_rename_and_relocate_without_a_version_still_work(
-    db_session, world
-):
-    """過渡：主線舊畫面改名與改位置不帶版本，用鎖內目前版本；帶了仍要檢查。"""
-    manager = _as(db_session, world, "engineer")
-    task_id = _task(db_session, world, "PENDING")
-    path = f"/api/v1/inspection-tasks/{task_id}"
-    renamed = manager.patch(path, json={"name": "DEMO 舊畫面改名"})
-    assert renamed.status_code == 200, renamed.text
-    assert renamed.json()["row_version"] == 2
-    moved = manager.patch(path, json={"location_text": "DEMO 舊畫面位置"})
-    assert moved.status_code == 200, moved.text
-    assert moved.json()["row_version"] == 3
-    stale = manager.patch(
-        path, json={"expected_row_version": 1, "name": "DEMO 過期"}
-    )
-    assert stale.status_code == 409
-    assert stale.json()["error"]["code"] == "inspection_task.version_conflict"
-    assert len(_events(db_session, task_id, "inspection_task.updated")) == 2
-
-
-def test_requests_sent_by_the_mainline_planning_screens_still_work(
-    db_session, world
-):
-    """主線舊畫面（`admin/planning/api.ts`、origin/main）送出的請求原樣重放。
-
-    主線的 `PlanningPage` 已不在 `App.tsx` 掛上路由，也沒有 `inspection-plans`
-    端點，無法在瀏覽器實跑；這裡逐一重放 `updateTaskName`、`updateLocation`、
-    `setSuggestedAssignee`、`dispatchTask`、`cancelTask`、`restoreTask`、
-    `deleteDraftTask` 的方法、路徑與本文，確認回應都是舊畫面能處理的成功。
-    """
+def test_lifecycle_actions_without_a_body_still_work(db_session, world):
+    """指派、派出、作廢、恢復與刪草稿不需要版本；只有改名與改位置要帶。"""
     manager = _as(db_session, world, "engineer")
     draft = _task(db_session, world, "DRAFT")
     path = f"/api/v1/inspection-tasks/{draft}"
-    # updateTaskName：{ name }
-    renamed = manager.patch(path, json={"name": "DEMO 主線改名"})
-    assert (
-        renamed.status_code == 200
-        and renamed.json()["name"] == "DEMO 主線改名"
-    )
-    # updateLocation：{ zone_id: null, location_text }
-    moved = manager.patch(
-        path, json={"zone_id": None, "location_text": "DEMO 主線位置"}
-    )
-    assert moved.status_code == 200, moved.text
-    # setSuggestedAssignee：{ assignee_id }
     assigned = manager.post(
         path + ":assign", json={"assignee_id": str(world["field_user"].id)}
     )
     assert assigned.status_code == 200, assigned.text
-    # dispatchTask：沒有本文
     sent = manager.post(path + ":dispatch")
     assert sent.status_code == 200, sent.text
-    # cancelTask：{ reason }，restoreTask：沒有本文
-    voided = manager.post(path + ":cancel", json={"reason": "DEMO 主線作廢"})
+    voided = manager.post(path + ":cancel", json={"reason": "DEMO 作廢"})
     assert voided.status_code == 200, voided.text
     restored = manager.post(path + ":restore")
     assert restored.status_code == 200, restored.text
-    # deleteDraftTask：另一張草稿，沒有本文
     other = _task(db_session, world, "DRAFT")
     removed = manager.delete(f"/api/v1/inspection-tasks/{other}")
     assert removed.status_code == 204, removed.text
