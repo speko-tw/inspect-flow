@@ -446,7 +446,7 @@ describe('project home', () => {
       ).toHaveAttribute('href', '/projects/project-1/edit')
     })
 
-    it('五卡、矩陣與報告卡在前，生命週期維持在概況最下方', async () => {
+    it('五卡、矩陣與報告卡在前，生命週期是報告下面獨立一塊', async () => {
       mocks.getWorkflowSummary.mockResolvedValue(managed('ACTIVE'))
       renderAt()
       const matrix = await screen.findByRole('heading', {
@@ -457,6 +457,12 @@ describe('project home', () => {
         screen.getByText('工程做完後可以結案。結案前會先列出還沒做完的事。'),
       ).toBeVisible()
       const cards = screen.getByRole('list', { name: '專案進度摘要' })
+      // 結案是經理會找的動作：獨立一塊，不收進「專案資料與相關公司」。
+      expect(state.closest('details')).toBeNull()
+      expect(
+        state.compareDocumentPosition(screen.getByText('專案資料與相關公司')) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
       expect(
         matrix.compareDocumentPosition(state) &
           Node.DOCUMENT_POSITION_FOLLOWING,

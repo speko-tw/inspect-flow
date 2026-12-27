@@ -204,6 +204,15 @@ export default function ProjectHomePage() {
         {summary && (
           <>
             <ProjectOverview summary={summary} projectId={projectId} />
+            {/* 結案、封存很少用，但經理會找：獨立一塊放在報告下面，
+                標題直接看得到，不收進下方的「專案資料與相關公司」。 */}
+            {summary.can_manage_lifecycle && (
+              <ProjectLifecyclePanel
+                projectId={projectId}
+                state={summary.project.lifecycle_state}
+                onChanged={() => setLifecycleReload((value) => value + 1)}
+              />
+            )}
             <details className="project-home-details">
               <summary>專案資料與相關公司</summary>
               <p className="project-company-role">
@@ -231,14 +240,6 @@ export default function ProjectHomePage() {
               <ProjectCompanies projectId={projectId} readOnly />
             </details>
           </>
-        )}
-        {/* 結案、封存很少用，放在概況最下方，不擋在「下一步」之前。 */}
-        {summary?.can_manage_lifecycle && (
-          <ProjectLifecyclePanel
-            projectId={projectId}
-            state={summary.project.lifecycle_state}
-            onChanged={() => setLifecycleReload((value) => value + 1)}
-          />
         )}
       </section>
     </ProjectSectionShell>
