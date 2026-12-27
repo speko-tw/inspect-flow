@@ -22,7 +22,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('未登記接受仍能確認列印，提醒一次且快速連送只寫一次', async () => {
+it('伺服器允許可列印且快速連送只寫一次', async () => {
   let finish!: () => void
   const onMark = vi.fn(
     () =>
@@ -32,6 +32,7 @@ it('未登記接受仍能確認列印，提醒一次且快速連送只寫一次'
   )
   render(
     <ReportPrintPanel
+      canMark
       report={exampleReport}
       notice={null}
       canManage
@@ -43,7 +44,7 @@ it('未登記接受仍能確認列印，提醒一次且快速連送只寫一次'
   )
   fireEvent.click(screen.getByRole('button', { name: '可列印紙本送審' }))
   const dialog = screen.getByRole('dialog', { name: '通知行政列印？' })
-  expect(screen.getAllByText(/還沒登記業主接受查驗/)).toHaveLength(1)
+  expect(screen.queryByText(/還沒登記業主接受查驗/)).toBeNull()
   expect(screen.getByText('這份報告沒有附空白業主查驗表')).toBeVisible()
   fireEvent.submit(dialog)
   fireEvent.submit(dialog)
@@ -55,6 +56,7 @@ it('過期可以直接重新標示，沒有日期輸入且不用先收回', asyn
   const onMark = vi.fn().mockResolvedValue(undefined)
   render(
     <ReportPrintPanel
+      canMark
       report={{
         ...exampleReport,
         sent_on: '2026-12-24',
@@ -83,6 +85,7 @@ it('通知顯示到期日期，剪貼簿不可用時可全選複製；不洩漏�
   )
   render(
     <ReportPrintPanel
+      canMark
       report={exampleReport}
       notice={{ markedOn: '2026-12-27', expiresOn: '2099-01-10' }}
       canManage
@@ -108,6 +111,7 @@ it('通知顯示到期日期，剪貼簿不可用時可全選複製；不洩漏�
 it('查閱角色沒有標示或收回入口', () => {
   render(
     <ReportPrintPanel
+      canMark
       report={exampleReport}
       notice={null}
       canManage={false}
@@ -232,6 +236,7 @@ it('可列印篩選數字與可見系列一致，不計已作廢及被取代版'
     <MemoryRouter>
       <ReportList
         projectId={contract.detail.project_id}
+        printReadyCount={1}
         canReadHistory
         canReadWorking
         message=""
@@ -286,6 +291,7 @@ it('列印回呼斷線時不假設未寫入，關閉後仍禁止再次標示', a
   const mark = vi.fn().mockRejectedValue(new TypeError('offline'))
   render(
     <ReportPrintPanel
+      canMark
       report={exampleReport}
       notice={null}
       canManage
@@ -353,6 +359,7 @@ it.each(['cancel', 'confirm'] as const)(
           onUncertainChange={vi.fn()}
           printPanel={(actions, hidden) => (
             <ReportPrintPanel
+              canMark
               secondaryActions={actions}
               actionsHidden={hidden}
               report={{
@@ -460,7 +467,7 @@ it('已接受卡片僅顯示現況，版次規則移到紙本退回對話框', a
   )
   expect(screen.queryByText(/只登記業主不接受查驗/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '登記紙本退回' }))
-  expect(screen.getByText(/只登記業主不接受查驗/)).toBeVisible()
+  expect(screen.queryByText(/只登記業主不接受查驗/)).toBeNull()
   expect(screen.getByText(/只有業主高層退回紙本/)).toBeVisible()
 })
 
@@ -479,6 +486,7 @@ it('未回覆時底列只保留退回與回覆，列印次要操作留在卡內'
       historyHref="/history"
       printPanel={(actions, hidden) => (
         <ReportPrintPanel
+          canMark
           report={report}
           notice={null}
           canManage

@@ -290,6 +290,7 @@ const PROJECT_ROUTES = (
           {(permissions) => (
             <ReportWorkspace
               canGenerate={permissions.includes('report.generate')}
+              canManage={permissions.includes('report.issue')}
               canReadHistory={permissions.includes('report.read_history')}
             />
           )}
@@ -303,6 +304,7 @@ const PROJECT_ROUTES = (
           {(permissions) => (
             <ReportWorkspace
               canGenerate={permissions.includes('report.generate')}
+              canManage={permissions.includes('report.issue')}
               canReadHistory={permissions.includes('report.read_history')}
             />
           )}

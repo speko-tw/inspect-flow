@@ -30,7 +30,7 @@ describe('F4 登記確認', () => {
     )
   })
 
-  it('回覆與紙本退回的版次差別移到退回確認框', async () => {
+  it('紙本退回僅保留規格說明，不混入不接受的規則', async () => {
     render(
       <ReportDeliveryPanel
         report={{ ...exampleReport, sent_on: today, is_latest_sent: true }}
@@ -44,7 +44,7 @@ describe('F4 登記確認', () => {
     await userEvent.click(trigger)
     expect(trigger).not.toBeVisible()
     const dialog = screen.getByRole('dialog')
-    expect(dialog).toHaveTextContent('更正仍是版次 A')
+    expect(dialog).not.toHaveTextContent('更正仍是版次 A')
     expect(dialog).toHaveTextContent('只有業主高層退回紙本')
     expect(dialog).toHaveTextContent('新版會變成版次 B')
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
@@ -344,7 +344,6 @@ describe('F5 專案設定', () => {
     await userEvent.click(screen.getByText('儲存設定'))
     expect(save).toHaveBeenCalledWith({
       default_template_id: null,
-      report_number_start: 100,
     })
   })
 
@@ -370,7 +369,6 @@ describe('F5 專案設定', () => {
     })
     await userEvent.click(screen.getByText('儲存設定'))
     expect(save).toHaveBeenCalledWith({
-      default_template_id: 'demo-template',
       report_number_start: 121,
     })
     expect(await screen.findByRole('status')).toHaveTextContent('已儲存')

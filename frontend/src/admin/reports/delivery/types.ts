@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { HttpError } from '../../../http'
 
 /** 同一操作列收納列印與登記，避免桌面及手機出現兩組主操作。 */
 export type PrintPanelRenderer = (
@@ -11,13 +12,21 @@ export type EventKind =
   'SENT' | 'OWNER_ACCEPTED' | 'OWNER_REJECTED' | 'PAPER_RETURNED'
 
 /** 登記請求，B2 接線時保持與規格相同的欄位。 */
-export type EventInput = {
-  kind: EventKind
-  occurred_on: string
-  note?: string
-  responder_name?: string
-  reply_channel?: 'EMAIL' | 'MESSAGE' | 'PHONE' | 'IN_PERSON'
-}
+export type EventInput =
+  | {
+      kind: 'PRINT_READY'
+      occurred_on?: never
+      note?: never
+      responder_name?: never
+      reply_channel?: never
+    }
+  | {
+      kind: EventKind
+      occurred_on: string
+      note?: string
+      responder_name?: string
+      reply_channel?: 'EMAIL' | 'MESSAGE' | 'PHONE' | 'IN_PERSON'
+    }
 
 /** F4 只需要報告身分與登記資格；資格由容器依後端結果提供。 */
 export type DeliveryReport = {
@@ -93,7 +102,17 @@ export function deliveryError(error: unknown): string {
     return '登記之後已核發了新的版本，不能作廢'
   if (code.includes('void_blocked_by_dependents'))
     return '請先作廢依附的回覆或退回'
+  if (code.includes('event_already_voided')) return '這筆已經收回了'
+  if (code.includes('print_ready_already_registered'))
+    return '這份已經標示過了，請重新確認有效日期'
   if (code.includes('already_')) return '這份已經登記過了'
+  if (code.includes('NOT_ACCEPTED'))
+    return '業主接受查驗的登記已改變，請重新確認'
+  if (code.includes('PAPER_RETURNED'))
+    return '這個版次已登記紙本退回，請先更正出新版'
+  if (code.includes('403') || code.includes('permission'))
+    return '你沒有執行這個操作的權限'
+  if (code.includes('http_4')) return '這次操作已被拒絕，請重新確認資料'
   if (code.includes('event_date_invalid')) return '日期不在可登記範圍內'
   if (code.includes('NOT_CURRENT')) return '只有現行已核發版可以登記送出'
   if (code.includes('NOT_SENT'))
@@ -106,7 +125,24 @@ export function deliveryError(error: unknown): string {
 
 /** 回呼沒有回傳明確拒絕代碼時，不能假設伺服器沒有寫入。 */
 export function deliveryWriteFailure(error: unknown): Error {
+  if (
+    error instanceof HttpError &&
+    error.status >= 400 &&
+    error.status < 500
+  ) {
+    const details = error.details as { reason?: string } | null
+    return new Error(
+      `${error.code ?? ''} http_${error.status} ${details?.reason ?? ''}`,
+      { cause: error },
+    )
+  }
   const known = [
+    'NOT_LATEST_SENT',
+    'event_already_voided',
+    'void_blocked_',
+    'event_date_invalid',
+    'already_',
+    'http_4',
     'result_unknown',
     'saved_read_failed',
     'template_unavailable',

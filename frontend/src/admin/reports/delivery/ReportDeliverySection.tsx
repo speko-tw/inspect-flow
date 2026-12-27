@@ -1,3 +1,5 @@
+import { deliveryWriteFailure } from './types'
+import { ReportPrintPanel, type PrintNotice } from './ReportPrintPanel'
 import type { PrintPanelRenderer } from './types'
 import { useEffect, useState } from 'react'
 import * as api from '../api'
@@ -36,10 +38,7 @@ export async function saveDeliveryEvent(
       error.status >= 400 &&
       error.status < 500
     ) {
-      const reason = (error.details as { reason?: string } | null)?.reason
-      throw new Error(`${error.code} ${String(reason ?? '')}`, {
-        cause: error,
-      })
+      throw deliveryWriteFailure(error)
     }
     throw new Error('result_unknown', { cause: error })
   }
@@ -48,6 +47,25 @@ export async function saveDeliveryEvent(
   } catch (error) {
     throw new Error('saved_read_failed', { cause: error })
   }
+}
+
+/** 到期日優先採正式動作契約；唯讀角色由公開登記日加規格14天。 */
+export function reportPrintNotice(
+  detail: api.ReportDetail,
+): PrintNotice | null {
+  let expiresOn = detail.print_action?.expires_on
+  if (
+    !expiresOn &&
+    detail.print_ready_on &&
+    /^\d{4}-\d{2}-\d{2}$/.test(detail.print_ready_on)
+  ) {
+    const day = new Date(`${detail.print_ready_on}T00:00:00Z`)
+    day.setUTCDate(day.getUTCDate() + 14)
+    expiresOn = day.toISOString().slice(0, 10)
+  }
+  return expiresOn
+    ? { markedOn: detail.print_ready_on ?? '', expiresOn }
+    : null
 }
 
 /** F1/F3 與 F4 共用同一份報告；最近送出資格只讀伺服器歷程。 */
@@ -65,6 +83,7 @@ export function ReportDeliverySection({
   onChanged: (latest?: api.ReportDetail) => void
 }) {
   const [uncertain, setUncertain] = useState(false)
+  const [conflictMessage, setConflictMessage] = useState('')
   const [latestSent, setLatestSent] = useState<string | null>(null)
   const [historyReady, setHistoryReady] = useState(false)
   const [historyOwner, setHistoryOwner] = useState('')
@@ -99,7 +118,7 @@ export function ReportDeliverySection({
     name: detail.name ?? detail.document_number,
     document_number: detail.document_number,
     letter: api.reportLetter(detail),
-    next_letter: detail.next_letter ?? '',
+    next_letter: api.nextReportLetter(api.reportLetter(detail)),
     send_no: detail.numbering?.send_no ?? detail.send_no ?? 1,
     issued_on: detail.issued_at
       ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' }).format(
@@ -116,8 +135,72 @@ export function ReportDeliverySection({
     owner_response: detail.owner_response ?? null,
     paper_returned_on: detail.paper_returned_on ?? null,
   }
+  async function handleFailure(error: unknown) {
+    if (error instanceof HttpError && error.status === 409) {
+      setHistoryReady(false)
+      setRetry((value) => value + 1)
+      try {
+        const latest = await deliveryDeadline(
+          api.getReport(projectId, detail.id),
+        )
+        onChanged(latest)
+        if (error.code?.includes('already_')) {
+          let actor = error.code.includes('response_')
+            ? latest.owner_response?.actor_name
+            : error.code.includes('send_')
+              ? latest.sent_by_name
+              : null
+          if (!actor) {
+            try {
+              const history = await deliveryDeadline(
+                api.fetchReportEvents(projectId, detail.id, {
+                  audience: error.code.includes('print_ready')
+                    ? 'INTERNAL'
+                    : 'EXTERNAL',
+                }),
+              )
+              actor = history.items.find(
+                (event) =>
+                  !event.voided &&
+                  (error.code?.includes('print_ready')
+                    ? event.kind === 'PRINT_READY'
+                    : error.code?.includes('paper_return')
+                      ? event.kind === 'PAPER_RETURNED'
+                      : event.kind === 'SENT'),
+              )?.actor_name
+            } catch {
+              /* 最新報告已更新；歷程讀不到時不捏造登記人。 */
+            }
+          }
+          setConflictMessage(
+            actor
+              ? `${actor}已登記，已重新讀取最新資料。`
+              : '這份已登記，已重新讀取最新資料。',
+          )
+        }
+      } catch {
+        setUncertain(true)
+      }
+    }
+    if (!(
+      error instanceof HttpError &&
+      error.status >= 400 &&
+      error.status < 500
+    ))
+      setUncertain(true)
+  }
+  async function write(input: EventInput) {
+    try {
+      return await saveDeliveryEvent(projectId, detail.id, input)
+    } catch (error) {
+      const cause = error instanceof Error ? error.cause : error
+      await handleFailure(cause)
+      throw error
+    }
+  }
   return (
     <>
+      {conflictMessage && <Notice variant="warning">{conflictMessage}</Notice>}
       {detail.sent_on && !qualificationReady && (
         <Notice variant={historyError ? 'error' : 'info'}>
           {historyError
@@ -160,17 +243,77 @@ export function ReportDeliverySection({
         embedded
         key={detail.id}
         report={report}
-        printPanel={printPanel}
+        printPanel={
+          printPanel ??
+          ((actions, hidden) => (
+            <ReportPrintPanel
+              report={report}
+              notice={reportPrintNotice(detail)}
+              canManage={
+                !archived &&
+                !uncertain &&
+                detail.viewer_project_role === 'manager' &&
+                Boolean(detail.print_action)
+              }
+              canMark={detail.print_action?.can_mark === true}
+              hasOwnerForm={
+                detail.optional_pages?.includes('owner_form') ?? false
+              }
+              secondaryActions={actions}
+              actionsHidden={hidden}
+              href={
+                new URL(
+                  api.previewDownloadUrl(
+                    `/projects/${projectId}/reports/${detail.id}`,
+                  ),
+                  window.location.origin,
+                ).href
+              }
+              onMark={async () => {
+                const latest = await write({ kind: 'PRINT_READY' })
+                onChanged(latest)
+              }}
+              onWithdraw={async (reason) => {
+                if (!detail.print_action?.event_id)
+                  throw new Error('NOT_CURRENT')
+                try {
+                  await deliveryDeadline(
+                    api.voidReportEvent(
+                      projectId,
+                      detail.id,
+                      detail.print_action.event_id,
+                      reason,
+                    ),
+                  )
+                } catch (error) {
+                  await handleFailure(error)
+                  throw error
+                }
+                try {
+                  onChanged(
+                    await deliveryDeadline(
+                      api.getReport(projectId, detail.id),
+                    ),
+                  )
+                } catch (error) {
+                  setUncertain(true)
+                  throw new Error('saved_read_failed', { cause: error })
+                }
+              }}
+            />
+          ))
+        }
         canManage={
           !archived &&
           (!detail.sent_on || qualificationReady) &&
           !uncertain &&
-          Boolean(detail.can_revise ?? detail.can_issue)
+          detail.viewer_project_role === 'manager' &&
+          Boolean(detail.print_action || detail.can_issue || detail.can_revise)
         }
         historyHref={`/projects/${projectId}/reports/${detail.id}/history`}
         onRegister={async (input) => {
           try {
-            const latest = await saveDeliveryEvent(projectId, detail.id, input)
+            const latest = await write(input)
             onChanged(latest)
           } catch (error) {
             if (

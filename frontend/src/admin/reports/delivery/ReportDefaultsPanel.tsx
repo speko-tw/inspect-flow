@@ -28,9 +28,9 @@ export function ReportDefaultsPanel({
 }: {
   value: ReportDefaults
   templates: DefaultTemplate[]
-  highestAssigned: number
+  highestAssigned?: number
   canManage: boolean
-  onSave: (value: ReportDefaults) => Promise<void>
+  onSave: (value: Partial<ReportDefaults>) => Promise<void>
   onDirtyChange?: (dirty: boolean) => void
 }) {
   const [template, setTemplate] = useState(value.default_template_id ?? '')
@@ -42,10 +42,14 @@ export function ReportDefaultsPanel({
   const [message, setMessage] = useState('')
   const [numberError, setNumberError] = useState('')
   const [templateError, setTemplateError] = useState('')
-  const floor = Math.max(1, highestAssigned, value.report_number_start ?? 1)
+  const floor = Math.max(
+    1,
+    highestAssigned ?? 0,
+    value.report_number_start ?? 1,
+  )
   const enteredStart = start === '' ? 1 : Number(start)
-  const nextNumber = Math.max(highestAssigned + 1, enteredStart)
-  const exhausted = highestAssigned >= 2_147_483_647
+  const nextNumber = Math.max((highestAssigned ?? 0) + 1, enteredStart)
+  const exhausted = (highestAssigned ?? 0) >= 2_147_483_647
   const validNext =
     Number.isSafeInteger(enteredStart) &&
     enteredStart > 0 &&
@@ -83,22 +87,23 @@ export function ReportDefaultsPanel({
         setError('')
         setNumberError('')
         setTemplateError('')
+        const numberChanged = start !== String(value.report_number_start ?? '')
+        const templateChanged = template !== (value.default_template_id ?? '')
         const number = start === '' ? null : Number(start)
-        if (number !== null && number > 2_147_483_647) {
+        if (numberChanged && number !== null && number > 2_147_483_647) {
           setNumberError('編號起始號不可超過 2147483647')
           document.getElementById('report-start')?.focus()
           return
         }
         if (
-          (number === null && floor > 1) ||
-          (number !== null &&
-            (!Number.isSafeInteger(number) || number < floor))
+          numberChanged &&
+          (number === null || !Number.isSafeInteger(number) || number < floor)
         ) {
           setNumberError(`編號起始號至少為 ${floor}，只能往上調`)
           document.getElementById('report-start')?.focus()
           return
         }
-        if (unavailable) {
+        if (templateChanged && unavailable) {
           setTemplateError('請重新選擇可用的報告樣板，或選擇系統最新內建版面')
           document.getElementById('report-template')?.focus()
           return
@@ -108,8 +113,10 @@ export function ReportDefaultsPanel({
         try {
           await deliveryDeadline(
             onSave({
-              default_template_id: template || null,
-              report_number_start: number,
+              ...(templateChanged
+                ? { default_template_id: template || null }
+                : {}),
+              ...(numberChanged ? { report_number_start: number } : {}),
             }),
           )
           setMessage('報告設定已儲存')
@@ -185,12 +192,14 @@ export function ReportDefaultsPanel({
             label="編號起始號（選填）"
             hint={
               <>
-                <span className="delivery-hint-line">
-                  已配發最高序號：
-                  <strong className="card-name">
-                    <NoBreak>{highestAssigned}</NoBreak>
-                  </strong>
-                </span>
+                {highestAssigned !== undefined && (
+                  <span className="delivery-hint-line">
+                    已配發最高序號：
+                    <strong className="card-name">
+                      <NoBreak>{highestAssigned}</NoBreak>
+                    </strong>
+                  </span>
+                )}
                 <span className="delivery-hint-line">
                   起始號至少{' '}
                   <strong className="card-name">
@@ -217,7 +226,7 @@ export function ReportDefaultsPanel({
           {exhausted && (
             <p role="note">已配發的序號已達上限，無法再自動配號。</p>
           )}
-          {validNext && (
+          {highestAssigned !== undefined && validNext && (
             <p role="note">
               下一份會從第 <NoBreak>{nextNumber}</NoBreak> 號開始
             </p>

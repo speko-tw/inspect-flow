@@ -1,3 +1,4 @@
+import ReportWorkspace from '../../ReportWorkspace'
 import { PageHeader } from '../../../../components/PageHeader'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -41,7 +42,6 @@ document.documentElement.dataset.theme =
 const projectId = contract.detail.project_id
 const base = `/projects/${projectId}/reports`
 const detail = structuredClone(contract.detail) as unknown as ReportDetail
-detail.next_letter = contract.delivery.next_letter
 detail.updated_at = contract.list.items[0].updated_at
 detail.working = null
 detail.has_working_revision = false
@@ -139,6 +139,47 @@ if (params.get('data') === 'zero') {
     report.content = { sheets: 0, items: 0, photos: 0 }
   }
 }
+const formalNotices = new Map<
+  string,
+  { eventId: string; markedOn: string; expiresOn: string }
+>()
+if (params.get('state') === 'print') {
+  for (const doc of documents.values())
+    formalNotices.set(doc.id, {
+      eventId: `print-${doc.id}`,
+      markedOn: taipeiToday(),
+      expiresOn: expiry(taipeiToday()),
+    })
+}
+let formalDefaults = structuredClone(exampleDefaults)
+function formalRecord(doc: ReportDetail) {
+  const notice = formalNotices.get(doc.id)
+  const ready =
+    !!notice &&
+    !doc.paper_returned_on &&
+    doc.owner_response?.kind !== 'OWNER_REJECTED'
+  return {
+    ...doc,
+    viewer_project_role: params.get('role') ?? 'manager',
+    print_ready: ready,
+    print_ready_on: ready ? notice.markedOn : null,
+    print_action:
+      params.get('role') === 'viewer'
+        ? null
+        : {
+            can_mark:
+              !ready &&
+              doc.owner_response?.kind === 'OWNER_ACCEPTED' &&
+              !doc.paper_returned_on,
+            reason: ready ? 'ALREADY_REGISTERED' : null,
+            accepted_on: '2026-12-24',
+            accepted_by_name: '示範經理',
+            event_id: notice?.eventId ?? null,
+            expires_on: notice?.expiresOn ?? null,
+          },
+    optional_pages: ['owner_form'],
+  }
+}
 const originalFetch = window.fetch.bind(window)
 // 只有開發展示入口使用本機合成資料；正式入口不會載入這段程式。
 window.fetch = async (input, init) => {
@@ -167,6 +208,41 @@ window.fetch = async (input, init) => {
       },
     ])
   }
+  if (url.pathname === `/api/v1/projects/${projectId}/workflow-summary`) {
+    return Response.json({
+      reports: {
+        print_ready: [...documents.values()].filter(
+          (doc) => formalRecord(doc).print_ready,
+        ).length,
+      },
+    })
+  }
+  if (url.pathname === `/api/v1/projects/${projectId}/report-defaults`) {
+    if (init?.method === 'PATCH')
+      formalDefaults = { ...formalDefaults, ...JSON.parse(String(init.body)) }
+    return Response.json(formalDefaults)
+  }
+  if (url.pathname === '/api/v1/reports/templates') {
+    return Response.json({
+      items: exampleTemplates.map((t) => ({
+        ...t,
+        active_version_id: t.available ? 'demo-v1' : null,
+      })),
+    })
+  }
+  if (url.pathname === `/api/v1${base}`) {
+    const rows =
+      params.get('data') === 'zero'
+        ? []
+        : [...documents.values()].map(formalRecord)
+    return Response.json({
+      items:
+        url.searchParams.get('print_ready') === 'true'
+          ? rows.filter((r) => r.print_ready)
+          : rows,
+      next_cursor: null,
+    })
+  }
   if (!url.pathname.startsWith(`/api/v1${base}`)) {
     return originalFetch(input, init)
   }
@@ -177,9 +253,10 @@ window.fetch = async (input, init) => {
   eventPages.set(target.id, events)
   const data = init?.body ? JSON.parse(String(init.body)) : null
   let result: unknown = {
-    ...target,
+    ...formalRecord(target),
     event_count: events.length,
     can_read_history: params.get('role') !== 'viewer',
+    viewer_project_role: params.get('role') ?? 'manager',
   }
   if (url.pathname.endsWith('/events') && init?.method === 'POST') {
     const event = {
@@ -188,7 +265,8 @@ window.fetch = async (input, init) => {
       report_id: target.id,
       created_at: new Date().toISOString(),
       actor_name: '示範經理',
-      audience: 'EXTERNAL',
+      audience: data.kind === 'PRINT_READY' ? 'INTERNAL' : 'EXTERNAL',
+      occurred_on: data.occurred_on ?? taipeiToday(),
       file: { downloadable: true, name: `${target.document_number}.pdf` },
       letter: 'A',
       send_no: 2,
@@ -197,7 +275,15 @@ window.fetch = async (input, init) => {
     if (data.kind === 'SENT') target.sent_on = data.occurred_on
     else if (data.kind === 'PAPER_RETURNED')
       target.paper_returned_on = data.occurred_on
-    else target.owner_response = { ...data, actor_name: '示範經理' }
+    else if (data.kind === 'PRINT_READY') {
+      const notice = {
+        eventId: event.id,
+        markedOn: taipeiToday(),
+        expiresOn: expiry(taipeiToday()),
+      }
+      formalNotices.set(target.id, notice)
+      Object.assign(event, { expires_on: notice.expiresOn })
+    } else target.owner_response = { ...data, actor_name: '示範經理' }
     result = event
   } else if (url.pathname.endsWith('/events')) {
     result = {
@@ -210,6 +296,8 @@ window.fetch = async (input, init) => {
     const id = url.pathname.split('/').at(-1)?.replace(':void', '')
     const target = events.find((event) => event.id === id)
     if (target) {
+      if (target.kind === 'PRINT_READY' && target.report_id)
+        formalNotices.delete(target.report_id)
       target.voided = true
       events.push({
         ...target,
@@ -257,7 +345,9 @@ function DefaultsPreview() {
         highestAssigned={exampleHighestAssigned}
         templates={exampleTemplates}
         canManage
-        onSave={async (value) => setDefaults(value)}
+        onSave={async (value) =>
+          setDefaults((current) => ({ ...current, ...value }))
+        }
         onDirtyChange={setDirty}
       />
       <UnsavedLeaveBox guard={guard} />
@@ -326,6 +416,7 @@ function Showcase() {
     can_issue: canManage,
     can_revise: canManage,
     can_read_history: !viewer,
+    viewer_project_role: viewer ? 'viewer' : 'manager',
   }
   const rows =
     params.get('data') === 'zero'
@@ -333,6 +424,7 @@ function Showcase() {
       : [...documents.values()].map((record) => ({
           ...record,
           can_read_history: !viewer,
+          viewer_project_role: viewer ? 'viewer' : 'manager',
           event_count: (eventPages.get(record.id) ?? []).length,
           print_ready: printReady(record, notices[record.id]),
         }))
@@ -376,112 +468,149 @@ function Showcase() {
               }
             />
           )}
-          <Routes>
-            <Route
-              path="/projects/:projectId/reports"
-              element={
-                <section className="card-list">
-                  <PageHeader
-                    title="報告"
-                    action={
-                      canManage && (
-                        <a
-                          className="btn btn-primary"
-                          href={`${base}?mode=select`}
-                        >
-                          ＋ 新報告
-                        </a>
-                      )
-                    }
+          {params.get('formal') === '1' ? (
+            <Routes>
+              <Route
+                path="/projects/:projectId/reports"
+                element={
+                  <ReportWorkspace
+                    canGenerate
+                    canReadHistory
+                    canManage={canManage}
                   />
-                  <ReportList
-                    projectId={projectId}
-                    canCreate={canManage}
+                }
+              />
+              <Route
+                path="/projects/:projectId/reports/:reportId"
+                element={
+                  <ReportWorkspace
+                    canGenerate={!viewer}
                     canReadHistory={!viewer}
-                    canReadWorking={!viewer}
-                    records={rows}
-                    message=""
+                    canManage={canManage}
                   />
-                </section>
-              }
-            />
-            <Route
-              path="/projects/:projectId/reports/:reportId/history"
-              element={<ReportHistoryPage />}
-            />
-            <Route
-              path="/projects/:projectId/reports/:reportId"
-              element={
-                <ReportDetailView
-                  detail={currentDetail}
-                  projectId={projectId}
-                  canGenerate={!viewer}
-                  busy={false}
-                  generating={false}
-                  failure={null}
-                  error=""
-                  message=""
-                  generatedTick={0}
-                  revisionMessage=""
-                  onGenerate={() => {}}
-                  onEditForm={() => {}}
-                  onReselect={() => {}}
-                  onBack={() => {
-                    navigate(base)
-                  }}
-                  onChanged={changed}
-                  onOpen={() => {}}
-                  onBusyChange={() => {}}
-                  archived={false}
-                  onArchived={() => {}}
-                  onUncertainChange={() => {}}
-                  printPanel={(actions, hidden) => (
-                    <ReportPrintPanel
-                      secondaryActions={actions}
-                      actionsHidden={hidden}
-                      report={report}
-                      notice={notice}
-                      canManage={canManage}
-                      href={`${location.origin}${base}/${detail.id}`}
-                      hasOwnerForm={params.get('ownerForm') !== 'no'}
-                      onMark={async () => {
-                        setNotice({
-                          markedOn: taipeiToday(),
-                          expiresOn: expiry(taipeiToday()),
-                        })
-                        events.push({
-                          id: `print-${Date.now()}`,
-                          kind: 'PRINT_READY',
-                          audience: 'INTERNAL',
-                          actor_name: '示範經理',
-                          note: null,
-                          created_at: new Date().toISOString(),
-                          report_id: detail.id,
-                          file: {
-                            downloadable: true,
-                            name: `${detail.document_number}.pdf`,
-                          },
-                        })
-                      }}
-                      onWithdraw={async (reason) => {
-                        setNotice(null)
-                        events.push({
-                          id: `withdraw-${Date.now()}`,
-                          kind: 'EVENT_VOIDED',
-                          audience: 'INTERNAL',
-                          actor_name: '示範經理',
-                          note: reason,
-                          created_at: new Date().toISOString(),
-                          file: { downloadable: false, name: null },
-                        })
-                      }}
+                }
+              />
+              <Route
+                path="/projects/:projectId/reports/:reportId/history"
+                element={<ReportHistoryPage />}
+              />
+            </Routes>
+          ) : (
+            <Routes>
+              <Route
+                path="/projects/:projectId/reports"
+                element={
+                  <section className="card-list">
+                    <PageHeader
+                      title="報告"
+                      action={
+                        canManage && (
+                          <a
+                            className="btn btn-primary"
+                            href={`${base}?mode=select`}
+                          >
+                            ＋ 新報告
+                          </a>
+                        )
+                      }
                     />
-                  )}
-                />
-              }
-            />
-            <Route path="/defaults" element={<DefaultsPreview />} />
-          </Routes>
+                    <ReportList
+                      projectId={projectId}
+                      canCreate={canManage}
+                      canReadHistory={!viewer}
+                      canReadWorking={!viewer}
+                      records={rows}
+                      printReadyCount={
+                        rows.filter((row) => row.print_ready).length
+                      }
+                      message=""
+                    />
+                  </section>
+                }
+              />
+              <Route
+                path="/projects/:projectId/reports/:reportId/history"
+                element={<ReportHistoryPage />}
+              />
+              <Route
+                path="/projects/:projectId/reports/:reportId"
+                element={
+                  <ReportDetailView
+                    detail={currentDetail}
+                    projectId={projectId}
+                    canGenerate={!viewer}
+                    busy={false}
+                    generating={false}
+                    failure={null}
+                    error=""
+                    message=""
+                    generatedTick={0}
+                    revisionMessage=""
+                    onGenerate={() => {}}
+                    onEditForm={() => {}}
+                    onReselect={() => {}}
+                    onBack={() => {
+                      navigate(base)
+                    }}
+                    onChanged={changed}
+                    onOpen={() => {}}
+                    onBusyChange={() => {}}
+                    archived={false}
+                    onArchived={() => {}}
+                    onUncertainChange={() => {}}
+                    printPanel={(actions, hidden) => (
+                      <ReportPrintPanel
+                        canMark={
+                          currentDetail.owner_response?.kind ===
+                            'OWNER_ACCEPTED' &&
+                          !currentDetail.paper_returned_on
+                        }
+                        secondaryActions={actions}
+                        actionsHidden={hidden}
+                        report={report}
+                        notice={notice}
+                        canManage={canManage}
+                        href={`${location.origin}${base}/${detail.id}`}
+                        hasOwnerForm={params.get('ownerForm') !== 'no'}
+                        onMark={async () => {
+                          setNotice({
+                            markedOn: taipeiToday(),
+                            expiresOn: expiry(taipeiToday()),
+                          })
+                          events.push({
+                            id: `print-${Date.now()}`,
+                            kind: 'PRINT_READY',
+                            audience: 'INTERNAL',
+                            actor_name: '示範經理',
+                            note: null,
+                            created_at: new Date().toISOString(),
+                            report_id: detail.id,
+                            file: {
+                              downloadable: true,
+                              name: `${detail.document_number}.pdf`,
+                            },
+                          })
+                        }}
+                        onWithdraw={async (reason) => {
+                          setNotice(null)
+                          events.push({
+                            id: `withdraw-${Date.now()}`,
+                            kind: 'EVENT_VOIDED',
+                            audience: 'INTERNAL',
+                            actor_name: '示範經理',
+                            note: reason,
+                            created_at: new Date().toISOString(),
+                            file: { downloadable: false, name: null },
+                          })
+                        }}
+                      />
+                    )}
+                  />
+                }
+              />
+              <Route path="/defaults" element={<DefaultsPreview />} />
+            </Routes>
+          )}
         </ProjectSectionShell>
       </main>
     </div>
@@ -499,7 +628,9 @@ const entry =
     : page === 'history'
       ? `${base}/${detail.id}/history`
       : page === 'defaults'
-        ? '/defaults'
+        ? params.get('formal') === '1'
+          ? `${base}?mode=settings`
+          : '/defaults'
         : `${base}/${detail.id}`
 const router = createMemoryRouter([{ path: '*', element: <Showcase /> }], {
   initialEntries: [entry],

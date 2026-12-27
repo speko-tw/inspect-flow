@@ -241,6 +241,7 @@ export default function ProjectHomePage() {
     <ProjectSectionShell
       activeSection="home"
       project={summary?.project ?? null}
+      printReadyCount={summary?.reports?.print_ready}
       projectId={projectId}
       viewerPermissions={summary?.viewer_permission_codes ?? []}
       readonlyAction={

@@ -1,3 +1,4 @@
+import { Badge } from '../../ui/Badge'
 import type { PrintPanelRenderer } from './delivery/types'
 import { Button, Card, DataTable, NoBreak } from '../../components'
 import { PageHeader } from '../../components/PageHeader'
@@ -129,7 +130,9 @@ export function ReportDetailView({
       value={{ onDirtyChange: setDeliveryDirty, onRootChange: setModalRoot }}
     >
       <div className={formal ? 'report-version-panel' : undefined}>
-        <section className="report-workspace card-list">
+        <section
+          className={formal ? 'card-list' : 'report-workspace card-list'}
+        >
           <Button variant="text" className="back-link" onClick={onBack}>
             返回報告清單
           </Button>
@@ -137,6 +140,7 @@ export function ReportDetailView({
             <PageHeader
               title={heading}
               action={
+                !api.isReportViewer(detail) &&
                 detail.can_read_history && (
                   <Link
                     className="btn btn-secondary"
@@ -152,15 +156,20 @@ export function ReportDetailView({
               <NoBreak>版次 {api.reportLetter(detail)}</NoBreak>
             </p>
           </div>
-          {detail.can_read_history && (
+          {!api.isReportViewer(detail) && detail.can_read_history && (
             <ReportSteps
               step={formal ? 5 : detail.status === 'PENDING_ISSUE' ? 4 : 3}
               manager={Boolean(detail.can_issue)}
             />
           )}
-          <section className="report-panel">
-            <h3>{statusLabel(detail)}</h3>
-            {detail.template_name && <p>使用樣板：{templateLabel(detail)}</p>}
+          {formal && api.isReportViewer(detail) && (
+            <Badge variant="success">正式</Badge>
+          )}
+          <section className={formal ? 'card-list' : 'report-panel'}>
+            {!api.isReportViewer(detail) && <h3>{statusLabel(detail)}</h3>}
+            {!api.isReportViewer(detail) && detail.template_name && (
+              <p>使用樣板：{templateLabel(detail)}</p>
+            )}
             {(archived || (!canGenerate && !formal)) && (
               <p className="report-readonly">
                 {archived
@@ -168,7 +177,7 @@ export function ReportDetailView({
                   : '你可以查看報告與下載預覽；修改或重新產生需要專案工程師以上角色。'}
               </p>
             )}
-            {formal && detail.can_read_history && 'sent_on' in detail && (
+            {formal && !api.isReportViewer(detail) && 'sent_on' in detail && (
               <ReportDeliverySection
                 key={`delivery-${detail.id}`}
                 printPanel={printPanel}
@@ -178,15 +187,13 @@ export function ReportDetailView({
                 onChanged={onChanged}
               />
             )}
-            {formal &&
-              detail.can_read_history === false &&
-              detail.print_ready && (
-                <Notice variant="info" autoReveal={false}>
-                  專案經理已在{' '}
-                  <NoBreak>{formatReportDate(detail.print_ready_on)}</NoBreak>{' '}
-                  標示可列印
-                </Notice>
-              )}
+            {formal && api.isReportViewer(detail) && detail.print_ready && (
+              <Notice variant="info" autoReveal={false}>
+                專案經理已在{' '}
+                <NoBreak>{formatReportDate(detail.print_ready_on)}</NoBreak>{' '}
+                標示可列印
+              </Notice>
+            )}
             <ReportVersionPanel
               key={detail.id}
               showFormalGuidance={
@@ -337,7 +344,7 @@ export function ReportDetailView({
                 )
               }
             />
-            {hasPreview && (
+            {hasPreview && !api.isReportViewer(detail) && (
               <dl className="report-facts">
                 <div>
                   <dt>產生時間</dt>

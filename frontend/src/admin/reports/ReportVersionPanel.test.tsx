@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -21,6 +22,7 @@ vi.mock('./api', async (original) => ({
   getReport: vi.fn(),
 }))
 const detail = {
+  viewer_project_role: 'manager',
   id: 'r1',
   document_number: 'DEMO-001',
   letter: 'A',
@@ -278,12 +280,12 @@ it('#1295：查閱人員看核發版，說明寫怎麼看，不叫他請業主�
     can_issue: false,
     issued_downloads: { docx: '/a.docx', pdf: '/a.pdf' },
   } as api.ReportDetail
-  const view = show({ ...issued, can_read_history: false })
-  expect(
-    screen.getByText(
-      '這是現行核發版，可以下載 PDF 查看或列印。內容需要更正時，請聯絡專案經理。',
-    ),
-  ).toBeVisible()
+  const view = show({
+    ...issued,
+    can_read_history: false,
+    viewer_project_role: 'viewer',
+  })
+  expect(screen.queryByText(/這是現行核發版，可以下載 PDF/)).toBeNull()
   expect(screen.queryByText(/請業主簽名|系統不會幫你寄出/)).toBeNull()
   expect(screen.getByRole('link', { name: '下載 PDF' })).toBeVisible()
   view.unmount()
@@ -293,15 +295,16 @@ it('#1295：查閱人員看核發版，說明寫怎麼看，不叫他請業主�
     screen.getByText(/系統不會幫你寄出.*下載 PDF 查看、列印或交付業主/),
   ).toBeVisible()
 })
-it('新契約查閱人員保留已送出的正式狀態', () => {
+it('查閱人員不顯示已送出的內部狀態句', () => {
   show({
     ...detail,
     status: 'ISSUED',
     can_issue: false,
     can_read_history: false,
+    viewer_project_role: 'viewer',
     sent_on: '2026-12-20T01:00:00Z',
   } as api.ReportDetail)
-  expect(screen.getByText(/已送出（2026\/12\/20）/)).toBeVisible()
+  expect(screen.queryByText(/已送出（2026\/12\/20）/)).toBeNull()
   expect(screen.queryByText(/現行核發版，可以下載 PDF/)).toBeNull()
 })
 it('現行核發版的說明是兩個段落，ⓘ 只出現在第一段', () => {
@@ -1124,3 +1127,68 @@ it('出新版依後端獨立權限旗標，明確拒絕時不提供入口', () =
   show({ ...detail, status: 'ISSUED', can_revise: false })
   expect(screen.queryByRole('button', { name: '更正這份報告' })).toBeNull()
 })
+
+it.each([
+  ['2026-12-22', null, '改完還是版次 A，記成第 3 次送出。'],
+  [
+    '2026-12-22',
+    '2026-12-24',
+    '業主高層已退回紙本，新版會是版次 B，送出次數重新從第 1 次算。',
+  ],
+  [null, null, '漏登會讓兩份都印成第 1 次送出'],
+])('更正說明依送出%s、退回%s區分', (sent_on, paper_returned_on, text) => {
+  show({ ...detail, status: 'ISSUED', sent_on, paper_returned_on, send_no: 2 })
+  fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+  expect(
+    screen.getByRole('group', { name: '更正這份報告' }),
+  ).toHaveTextContent(text)
+  if (sent_on && !paper_returned_on)
+    expect(
+      screen.getByRole('group', { name: '更正這份報告' }),
+    ).toHaveTextContent('已經印出來的紙本請收回，送出後重印。')
+  if (!sent_on)
+    expect(
+      screen.getByRole('group', { name: '這份版次 A 已經送給業主了嗎？' }),
+    ).toBeVisible()
+})
+it.each(['issue', 'revise'] as const)(
+  '%s 超過15秒必須結束等待並重新確認',
+  async (kind) => {
+    vi.useFakeTimers()
+    vi.mocked(
+      kind === 'issue' ? api.issueReport : api.reviseReport,
+    ).mockImplementation(() => new Promise(() => {}))
+    vi.mocked(api.getReport).mockRejectedValue(new Error('offline'))
+    show({ ...detail, status: kind === 'issue' ? 'PENDING_ISSUE' : 'ISSUED' })
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: kind === 'issue' ? '核發報告' : '更正這份報告',
+      }),
+    )
+    if (kind === 'revise')
+      fireEvent.change(
+        screen.getByLabelText('要改什麼、為什麼', { exact: true }),
+        { target: { value: '更正位置' } },
+      )
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: kind === 'issue' ? '確認核發' : '開始更正',
+      }),
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(14999)
+    })
+    expect(api.getReport).not.toHaveBeenCalled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(api.getReport).toHaveBeenCalledOnce()
+    expect(
+      screen.getByText(
+        kind === 'issue'
+          ? '無法確認是否已核發，請重新整理。'
+          : '無法確認是否已建立新版，請重新整理。',
+      ),
+    ).toBeVisible()
+  },
+)

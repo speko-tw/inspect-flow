@@ -1,4 +1,8 @@
-import { useProjectBreadcrumbLabel } from '../projectHome/ProjectSectionShell'
+import {
+  useProjectBreadcrumbLabel,
+  useReportPrintCountChange,
+} from '../projectHome/ProjectSectionShell'
+import { getWorkflowSummary } from '../projectHome/api'
 import { PageHeader } from '../../components/PageHeader'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
@@ -12,6 +16,7 @@ import { reportStatusPresentation } from './format'
 import {
   fetchReportEvents,
   getReport,
+  isReportViewer,
   reportLetter,
   reportHistory,
   voidReportEvent,
@@ -24,6 +29,7 @@ import {
   useUnsavedNavigationGuard,
   UnsavedLeaveBox,
 } from '../../ui/navigation'
+import { deliveryError, deliveryWriteFailure } from './delivery/types'
 import { deliveryDeadline } from './delivery/ReportDeliverySection'
 
 type Audience = ReportEvent['audience']
@@ -130,7 +136,20 @@ function ReportHistoryContent({
     INTERNAL: false,
   })
   const [denied, setDenied] = useState(false)
+  const [reportLoadError, setReportLoadError] = useState(false)
   const [retry, setRetry] = useState(0)
+  const publishPrintCount = useReportPrintCountChange()
+  useEffect(() => {
+    let active = true
+    getWorkflowSummary(projectId)
+      .then((summary) => {
+        if (active) publishPrintCount(summary.reports?.print_ready)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [projectId, retry, publishPrintCount])
   const epoch = useRef(0)
   const [report, setReport] = useState<Awaited<
     ReturnType<typeof getReport>
@@ -156,12 +175,15 @@ function ReportHistoryContent({
       .then((result) => {
         if (epoch.current === requestEpoch) {
           setReport(result)
-          if (result.can_read_history === false) setDenied(true)
+          setReportLoadError(false)
+          if (isReportViewer(result)) setDenied(true)
         }
       })
       .catch((error: unknown) => {
-        if (epoch.current === requestEpoch && deniedError(error))
-          setDenied(true)
+        if (epoch.current === requestEpoch) {
+          if (deniedError(error)) setDenied(true)
+          else setReportLoadError(true)
+        }
       })
     for (const audience of ['EXTERNAL', 'INTERNAL'] as const) {
       fetchReportEvents(projectId, reportId, { audience })
@@ -219,6 +241,7 @@ function ReportHistoryContent({
     setErrors({ EXTERNAL: false, INTERNAL: false })
     setDenied(false)
     setReport(null)
+    setReportLoadError(false)
     setLegacyVersions([])
     setVoidBlocked(false)
     setRetry((value) => value + 1)
@@ -286,7 +309,26 @@ function ReportHistoryContent({
         error instanceof HttpError &&
         error.code === 'report.void_blocked_by_dependents'
       ) {
-        setVoidError('請先作廢依附的回覆或退回。')
+        const ids =
+          (error.details as { event_ids?: string[] } | null)?.event_ids ?? []
+        const hasPrint = [
+          ...pages.INTERNAL.items,
+          ...pages.EXTERNAL.items,
+        ].some(
+          (event) => event.kind === 'PRINT_READY' && ids.includes(event.id),
+        )
+        setVoidError(
+          hasPrint
+            ? '請先按「收回通知」，再作廢這筆登記'
+            : '請先作廢依附的回覆或退回。',
+        )
+      } else if (
+        error instanceof HttpError &&
+        error.status >= 400 &&
+        error.status < 500
+      ) {
+        setVoidError(deliveryError(deliveryWriteFailure(error)))
+        if (error.status === 409) reloadHistory()
       } else {
         setVoidError('作廢結果尚未確認，請重新載入確認，暫時不要再次作廢。')
         setVoidBlocked(true)
@@ -369,7 +411,9 @@ function ReportHistoryContent({
                 render: (event) => (
                   <time>
                     <NoBreak>
-                      {event.created_at ? taipeiTime(event.created_at) : ''}
+                      {(event.occurred_on ?? event.created_at)
+                        ? taipeiTime(event.occurred_on ?? event.created_at)
+                        : ''}
                     </NoBreak>
                   </time>
                 ),
@@ -410,6 +454,9 @@ function ReportHistoryContent({
                 card: 'note',
                 render: (event) => (
                   <div className="card-lines">
+                    {event.kind === 'PRINT_READY' && event.expires_on && (
+                      <p>有效到 {taipeiTime(event.expires_on)} 為止</p>
+                    )}
                     {event.note && (
                       <p>
                         {event.kind === 'EVENT_VOIDED'
@@ -467,7 +514,12 @@ function ReportHistoryContent({
                 label: '操作',
                 card: 'action',
                 render: (event) =>
-                  (report?.can_revise ?? report?.can_issue) &&
+                  report?.viewer_project_role === 'manager' &&
+                  Boolean(
+                    report.print_action ||
+                    report.can_issue ||
+                    report.can_revise,
+                  ) &&
                   [
                     'SENT',
                     'OWNER_ACCEPTED',
@@ -482,12 +534,16 @@ function ReportHistoryContent({
                         variant="text"
                         onClick={() => {
                           setVoidTarget(event)
-                          setVoidNote('')
+                          setVoidNote(
+                            event.kind === 'PRINT_READY' ? '按錯了' : '',
+                          )
                           setVoidError('')
                           setVoidBlocked(false)
                         }}
                       >
-                        作廢這筆登記
+                        {event.kind === 'PRINT_READY'
+                          ? '收回通知'
+                          : '作廢這筆登記'}
                       </Button>
                     </RowActions>
                   ) : null,
@@ -514,6 +570,16 @@ function ReportHistoryContent({
         <Notice variant="error">你沒有查看這一頁的權限</Notice>
       </section>
     )
+
+  if (reportLoadError)
+    return (
+      <Notice variant="error">
+        紀錄讀不到，請重新載入。
+        <Button onClick={reloadHistory}>重新載入</Button>
+      </Notice>
+    )
+
+  if (!report) return <Notice variant="info">正在確認查看權限…</Notice>
 
   const currentLetter =
     report?.current_revision_label ??
@@ -620,9 +686,15 @@ function ReportHistoryContent({
           <ConfirmBox
             modal
             role="dialog"
-            variant="danger"
-            title="作廢這筆登記？"
-            confirmLabel="確認作廢"
+            variant={voidTarget.kind === 'PRINT_READY' ? 'neutral' : 'danger'}
+            title={
+              voidTarget.kind === 'PRINT_READY'
+                ? '收回通知？'
+                : '作廢這筆登記？'
+            }
+            confirmLabel={
+              voidTarget.kind === 'PRINT_READY' ? '確認收回' : '確認作廢'
+            }
             onCancel={() => setVoidTarget(null)}
             onConfirm={confirmVoid}
             asForm
@@ -632,12 +704,15 @@ function ReportHistoryContent({
           >
             <p>
               {EVENT_NAMES[voidTarget.kind] ?? voidTarget.kind}・
-              {taipeiTime(voidTarget.created_at)}
+              {taipeiTime(voidTarget.occurred_on ?? voidTarget.created_at)}
             </p>
-            <p>
-              原事件會保留並標「已作廢」；送出次數與版次字母會重新計算，
-              進行中的新版預覽需要重新產生。
-            </p>
+            {voidTarget.kind === 'PRINT_READY' ? (
+              <p>清單不再標示可列印。已經印出的紙本請另外收回。</p>
+            ) : (
+              <p>
+                原事件會保留並標「已作廢」；送出次數與版次字母會重新計算，進行中的新版預覽需要重新產生。
+              </p>
+            )}
             <label>
               原因（必填）
               <textarea

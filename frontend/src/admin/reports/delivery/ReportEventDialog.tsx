@@ -148,10 +148,6 @@ export function ReportEventDialog({
         )}
         {action === 'paper' && (
           <div className="notice delivery-paper-hint">
-            <p>
-              只登記業主不接受查驗：更正仍是
-              <NoBreak>版次 {report.letter}</NoBreak>。
-            </p>
             <p>只有業主高層退回紙本、要重新進件時才登記。</p>
             <p>
               登記後，更正出來的新版會變成

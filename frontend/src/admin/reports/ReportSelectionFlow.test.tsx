@@ -99,6 +99,7 @@ let extra: Partial<api.ReportDetail>
 
 function detail(): api.ReportDetail {
   return {
+    viewer_project_role: 'manager',
     id: 'r1',
     name: 'DEMO 報告',
     status,

@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 
 import { Badge } from '../../ui/Badge'
 import { Notice } from '../../ui/Notice'
-import { reportLetter, type ReportRecord } from './api'
+import { isReportViewer, reportLetter, type ReportRecord } from './api'
 import { ARCHIVED_MESSAGE } from './errors'
 import {
   formatContent,
@@ -71,6 +71,9 @@ export function ReportList({
   canCreate = false,
   showSummary = true,
   message,
+  printReadyCount,
+  serverPrintFilter,
+  onPrintFilterChange,
 }: {
   projectId: string
   canReadHistory: boolean
@@ -81,8 +84,17 @@ export function ReportList({
   canCreate?: boolean
   showSummary?: boolean
   message: string
+  printReadyCount?: number
+  serverPrintFilter?: boolean
+  onPrintFilterChange?: (value: boolean) => void
 }) {
-  const [filter, setFilter] = useState('all')
+  const [localFilter, setFilter] = useState('all')
+  const filter =
+    serverPrintFilter === undefined
+      ? localFilter
+      : serverPrintFilter
+        ? 'print'
+        : 'all'
   const representatives = representativeReports(
     records,
     canReadHistory,
@@ -91,7 +103,11 @@ export function ReportList({
   const printable = representatives.filter(
     (record) => record.print_ready && record.status === 'ISSUED',
   )
-  const visible = filter === 'print' ? printable : representatives
+  const visible = onPrintFilterChange
+    ? representatives
+    : filter === 'print'
+      ? printable
+      : representatives
   return (
     <>
       {showSummary && representatives.length > 0 && (
@@ -108,10 +124,20 @@ export function ReportList({
         label="報告篩選"
         unit="份"
         value={filter}
-        onChange={setFilter}
+        onChange={(value) =>
+          onPrintFilterChange
+            ? onPrintFilterChange(value === 'print')
+            : setFilter(value)
+        }
         options={[
           { value: 'all', label: '全部', count: representatives.length },
-          { value: 'print', label: '可列印', count: printable.length },
+          {
+            value: 'print',
+            label: '可列印',
+            ...(printReadyCount === undefined
+              ? {}
+              : { count: printReadyCount }),
+          },
         ]}
       />
       {message && <Notice variant="success">{message}</Notice>}
@@ -144,13 +170,13 @@ export function ReportList({
                     <NoBreak>｜第 {record.send_no} 次送出</NoBreak>
                   ) : null}
                 </p>
-                {record.sent_on && (
+                {!isReportViewer(record) && record.sent_on && (
                   <p>
                     送出日期：
                     <NoBreak>{formatReportDate(record.sent_on)}</NoBreak>
                   </p>
                 )}
-                {record.owner_response && (
+                {!isReportViewer(record) && record.owner_response && (
                   <p>
                     最近回覆：
                     {record.owner_response.kind === 'OWNER_ACCEPTED'
@@ -163,7 +189,7 @@ export function ReportList({
                     ）
                   </p>
                 )}
-                {record.paper_returned_on && (
+                {!isReportViewer(record) && record.paper_returned_on && (
                   <p>
                     紙本退回：
                     <NoBreak>
@@ -196,8 +222,17 @@ export function ReportList({
             render: (record) => (
               <div className="card-lines">
                 <BadgeRow>
-                  <Badge variant={reportStatusPresentation(record).variant}>
-                    {reportStatusPresentation(record).label}
+                  <Badge
+                    variant={
+                      isReportViewer(record)
+                        ? reportStatusPresentation({ status: 'ISSUED' })
+                            .variant
+                        : reportStatusPresentation(record).variant
+                    }
+                  >
+                    {isReportViewer(record)
+                      ? '正式'
+                      : reportStatusPresentation(record).label}
                   </Badge>
                   {record.print_ready && record.status === 'ISSUED' && (
                     <Badge variant="success">可列印</Badge>

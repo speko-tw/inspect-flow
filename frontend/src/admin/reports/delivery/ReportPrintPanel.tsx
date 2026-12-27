@@ -13,7 +13,7 @@ import {
   type DeliveryReport,
 } from './types'
 
-/** RPT-R46：契約尚未齊備時僅由開發範例提供回呼，不臆造正式 API。 */
+/** RPT-R46：正式容器傳入後端標示與收回回呼，共用通知呈現。 */
 export type PrintNotice = { markedOn: string; expiresOn: string }
 
 /** 可列印通知與收回；紙本的列印及簽名仍由人員在系統外處理。 */
@@ -21,6 +21,7 @@ export function ReportPrintPanel({
   report,
   notice,
   canManage,
+  canMark = false,
   onMark,
   onWithdraw,
   href,
@@ -31,6 +32,7 @@ export function ReportPrintPanel({
   report: DeliveryReport
   notice: PrintNotice | null
   canManage: boolean
+  canMark?: boolean
   onMark: () => Promise<void>
   onWithdraw: (reason: string) => Promise<void>
   href: string
@@ -77,7 +79,11 @@ export function ReportPrintPanel({
       setDialog(null)
     } catch (error) {
       const failure = deliveryWriteFailure(error)
-      setError(deliveryError(failure))
+      setError(
+        failure.message.includes('NOT_CURRENT')
+          ? '這份已經不是現行版，請到最新那份標示'
+          : deliveryError(failure),
+      )
       if (
         failure instanceof Error &&
         /result_unknown|saved_read_failed/.test(failure.message)
@@ -89,9 +95,8 @@ export function ReportPrintPanel({
       setBusy(false)
     }
   }
-  const markAction = (!notice || expired) &&
-    !report.paper_returned_on &&
-    report.owner_response?.kind !== 'OWNER_REJECTED' &&
+  const markAction = canMark &&
+    (!notice || expired) &&
     canManage &&
     report.status === 'ISSUED' &&
     report.lifecycle === 'CURRENT' && (
@@ -208,11 +213,6 @@ export function ReportPrintPanel({
                 <p>標示在 14 天內有效，到期日會直接顯示日期。</p>
                 {expired && (
                   <p>上一次的標示已過期，確認後會重新標示，並重新計 14 天。</p>
-                )}
-                {report.owner_response?.kind !== 'OWNER_ACCEPTED' && (
-                  <p role="note">
-                    還沒登記業主接受查驗，請先確認業主同意到場查驗。
-                  </p>
                 )}
                 {!hasOwnerForm && (
                   <p role="note">這份報告沒有附空白業主查驗表</p>

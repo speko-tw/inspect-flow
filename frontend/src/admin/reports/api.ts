@@ -131,9 +131,19 @@ export interface ReportRecord {
     responder_name?: string | null
     reply_channel?: 'EMAIL' | 'MESSAGE' | 'PHONE' | 'IN_PERSON' | null
   } | null
-  next_letter?: string
+  /** 後端明確專案角色；未提供時按查閱者處理。 */
+  viewer_project_role?: string | null
   print_ready?: boolean
   print_ready_on?: string | null
+  print_action?: {
+    can_mark: boolean
+    reason: string | null
+    accepted_on: string | null
+    accepted_by_name: string | null
+    event_id: string | null
+    expires_on: string | null
+  } | null
+  optional_pages?: string[]
   paper_returned_on?: string | null
   numbering?: {
     letter: string
@@ -309,8 +319,13 @@ export interface ReportDetail extends ReportRecord {
 }
 
 /** 以 cursor 續接報告列表，不在前端全量分頁。 */
-export function listReports(projectId: string, cursor?: string) {
+export function listReports(
+  projectId: string,
+  cursor?: string,
+  printReady = false,
+) {
   const query = new URLSearchParams({ limit: '30' })
+  if (printReady) query.set('print_ready', 'true')
   if (cursor) query.set('cursor', cursor)
   return request<{ items: LegacyReportRecord[]; next_cursor: string | null }>(
     `/projects/${projectId}/reports?${query}`,
@@ -572,6 +587,8 @@ export interface ReportEvent {
   id: string
   kind: string
   created_at: string
+  occurred_on?: string
+  expires_on?: string | null
   actor_name: string | null
   note: string | null
   audience: 'EXTERNAL' | 'INTERNAL'
@@ -596,4 +613,45 @@ export function registerReportEvent(
     method: 'POST',
     body: JSON.stringify(input),
   })
+}
+
+/** RPT-R46：缺少或未知角色時少給不多給，不從歷程權限反推角色。 */
+export function isReportViewer(
+  report: Pick<ReportRecord, 'viewer_project_role'>,
+) {
+  return !['manager', 'engineer', 'inspector'].includes(
+    report.viewer_project_role ?? '',
+  )
+}
+
+/** RPT-R37：專案預設欄位由既有設定端點讀取。 */
+export function getReportDefaults(projectId: string) {
+  return request<import('./delivery/types').ReportDefaults>(
+    `/projects/${projectId}/report-defaults`,
+  )
+}
+
+/** 只PATCH改過的欄位，未編輯的序號不參與驗證或清除。 */
+export function patchReportDefaults(
+  projectId: string,
+  patch: Partial<import('./delivery/types').ReportDefaults>,
+) {
+  return request<import('./delivery/types').ReportDefaults>(
+    `/projects/${projectId}/report-defaults`,
+    { method: 'PATCH', body: JSON.stringify(patch) },
+  )
+}
+
+/** 版次以字母進位顯示；實際配號仍由後端交易決定。 */
+export function nextReportLetter(letter: string): string {
+  if (!/^[A-Z]+$/.test(letter)) return '下一版'
+  const chars = [...letter]
+  for (let i = chars.length - 1; i >= 0; i--) {
+    if (chars[i] !== 'Z') {
+      chars[i] = String.fromCharCode(chars[i].charCodeAt(0) + 1)
+      return chars.join('')
+    }
+    chars[i] = 'A'
+  }
+  return 'A' + chars.join('')
 }

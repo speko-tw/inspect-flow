@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { HttpError } from '../../http'
 import {
@@ -18,6 +18,7 @@ vi.mock('./api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api')>()),
   fetchReportEvents: vi.fn(),
   getReport: vi.fn().mockResolvedValue({
+    viewer_project_role: 'manager',
     id: 'r1',
     document_number: 'DEMO-RPT-001',
     name: '示範報告',
@@ -165,6 +166,7 @@ describe('ReportHistoryPage', () => {
       next_cursor: null,
     })
     vi.mocked(getReport).mockResolvedValue({
+      viewer_project_role: 'manager',
       id: 'r1',
       document_number: 'DEMO-RPT-001',
       name: '示範報告',
@@ -240,6 +242,7 @@ describe('ReportHistoryPage', () => {
   it('requires a reason before voiding and refreshing history', async () => {
     const user = userEvent.setup()
     vi.mocked(getReport).mockResolvedValue({
+      viewer_project_role: 'manager',
       id: 'r1',
       document_number: 'DEMO-RPT-001',
       name: '示範報告',
@@ -332,6 +335,7 @@ it('送出只有日曆日期時，不補上未提供的時刻', async () => {
   vi.mocked(getReport)
     .mockReset()
     .mockResolvedValue({
+      viewer_project_role: 'manager',
       id: 'r1',
       document_number: 'DEMO-RPT-001',
       name: '示範報告',
@@ -347,4 +351,55 @@ it('送出只有日曆日期時，不補上未提供的時刻', async () => {
   expect(date).toHaveAttribute('dateTime', '2026-12-22')
   expect(date).toHaveAttribute('title', '2026/12/22')
   expect(summary).toHaveTextContent('送出日期')
+})
+
+afterEach(() => vi.unstubAllEnvs())
+it('PRINT_READY使用收回通知、預設原因及紙本提醒，顯示occurred_on', async () => {
+  vi.stubEnv('TZ', 'UTC')
+  vi.mocked(getReport).mockResolvedValue({
+    ...contract.detail,
+    preview_form: null,
+    owner_response: null,
+    lifecycle: 'CURRENT',
+    can_issue: true,
+    can_revise: false,
+    viewer_project_role: 'manager',
+  })
+  vi.mocked(fetchReportEvents).mockImplementation(async (_p, _r, options) => ({
+    items:
+      options?.audience === 'INTERNAL'
+        ? [
+            event('print1', 'INTERNAL', {
+              kind: 'PRINT_READY',
+              occurred_on: '2026-12-20',
+              created_at: '2026-12-25T16:30:00Z',
+              expires_on: '2027-01-03',
+            }),
+          ]
+        : [],
+    next_cursor: null,
+  }))
+  vi.mocked(voidReportEvent).mockResolvedValue({})
+  mount()
+  await userEvent.click(
+    await screen.findByRole('button', { name: '收回通知' }),
+  )
+  const dialog = screen.getByRole('dialog', { name: '收回通知？' })
+  expect(dialog).toHaveTextContent(
+    '清單不再標示可列印。已經印出的紙本請另外收回。',
+  )
+  expect(dialog).toHaveTextContent('2026/12/20')
+  expect(dialog).not.toHaveTextContent('2026/12/26')
+  expect(screen.getByRole('textbox', { name: '原因（必填）' })).toHaveValue(
+    '按錯了',
+  )
+  await userEvent.click(screen.getByRole('button', { name: '確認收回' }))
+  await waitFor(() =>
+    expect(voidReportEvent).toHaveBeenCalledWith(
+      'p1',
+      'r1',
+      'print1',
+      '按錯了',
+    ),
+  )
 })

@@ -1,3 +1,4 @@
+import { deliveryDeadline } from './delivery/ReportDeliverySection'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { RowActions } from '../../components'
@@ -34,7 +35,7 @@ function formalStatusSentence(detail: api.ReportDetail): string {
   if (detail.status === 'SUPERSEDED')
     return '這是已被新版取代的舊版，請查看現行版。'
   if (!('sent_on' in detail)) {
-    if (detail.can_read_history === false)
+    if (api.isReportViewer(detail))
       return '這是現行核發版，可以下載 PDF 查看或列印。內容需要更正時，請聯絡專案經理。'
     return '這是現行核發版。系統不會幫你寄出。下一步：下載 PDF 查看、列印或交付業主。'
   }
@@ -48,10 +49,10 @@ function formalStatusSentence(detail: api.ReportDetail): string {
       `補件後更正；更正後還是版次 ${letter}。`
     )
   if (detail.sent_on)
-    return detail.can_read_history === false
+    return api.isReportViewer(detail)
       ? `已送出（${formatReportDate(detail.sent_on)}），等業主回覆接不接受查驗。需要處理時請聯絡專案經理。`
       : `已送出（${formatReportDate(detail.sent_on)}），等業主回覆接不接受查驗。`
-  if (detail.can_read_history === false)
+  if (api.isReportViewer(detail))
     return '已核發，還沒送出。需要送出時，請聯絡專案經理。'
   return `已核發，還沒送出。把檔案交給業主後，請登記送出；一般更正後還是版次 ${letter}。`
 }
@@ -97,6 +98,7 @@ export function ReportVersionPanel({
   unsavedPortal?: HTMLElement | null
   generatedTick?: number
 }) {
+  const viewer = api.isReportViewer(detail)
   const [reviewed, setReviewed] = useState<string | null>(null)
   const [issueDialogOpen, setIssueDialogOpen] = useState(false)
   const [revising, setRevising] = useState(false)
@@ -165,9 +167,12 @@ export function ReportVersionPanel({
   )
   const formal = ['ISSUED', 'SUPERSEDED'].includes(detail.status)
   const canIssue =
-    detail.can_issue && !archived && !uncertain && !archiveRefused
+    !viewer && detail.can_issue && !archived && !uncertain && !archiveRefused
   const canRevise =
-    (detail.can_revise ?? detail.can_issue) && !archived && !uncertain
+    !viewer &&
+    (detail.can_revise ?? detail.can_issue) &&
+    !archived &&
+    !uncertain
   // 只有版次高於目前這一版的工作版才算「新版」；剛核發的這一版在舊歷史
   // 裡仍是待核發，不能把自己當成新版。
   const working = versions.find(
@@ -180,7 +185,7 @@ export function ReportVersionPanel({
   const hasWorking =
     Boolean(workingDetail || working) || detail.has_working_revision
   useEffect(() => {
-    if (!detail.can_read_history) return
+    if (viewer || !detail.can_read_history) return
     let active = true
     api
       .reportHistory(projectId, detail.id)
@@ -192,10 +197,10 @@ export function ReportVersionPanel({
     return () => {
       active = false
     }
-  }, [projectId, detail.id, detail.status, detail.can_read_history])
+  }, [projectId, detail.id, detail.status, detail.can_read_history, viewer])
 
   async function readLatest() {
-    const latest = await api.getReport(projectId, detail.id)
+    const latest = await deliveryDeadline(api.getReport(projectId, detail.id))
     onChanged(latest)
     return latest
   }
@@ -212,9 +217,15 @@ export function ReportVersionPanel({
           setIssuedHere(true)
           return
         }
-        setError('重新確認後，這份報告仍待核發。請核對目前內容後再試。')
+        setUncertain(true)
+        onUncertainChange?.(true)
+        setError(
+          '重新確認後，這份報告仍待核發。請重新整理確認，暫時不要再次核發。',
+        )
       } else {
-        const history = await api.reportHistory(projectId, detail.id)
+        const history = await deliveryDeadline(
+          api.reportHistory(projectId, detail.id),
+        )
         setVersions(history.items)
         const draft = history.items.find(
           (row) =>
@@ -231,10 +242,13 @@ export function ReportVersionPanel({
               `已開啟新版 ${api.reportLetter(draft)}，請確認修訂說明與內容。`,
             ),
           )
-        } else
+        } else {
+          setUncertain(true)
+          onUncertainChange?.(true)
           setError(
-            '重新確認後，尚未找到新版草稿。修訂說明已保留，請核對後再試。',
+            '重新確認後，尚未找到新版草稿。修訂說明已保留，請重新整理確認，暫時不要再次建立。',
           )
+        }
       }
     } catch {
       setUncertain(true)
@@ -259,7 +273,9 @@ export function ReportVersionPanel({
       setFailure(null)
       try {
         if (kind === 'issue' && reviewed) {
-          await api.issueReport(projectId, detail.id, reviewed)
+          await deliveryDeadline(
+            api.issueReport(projectId, detail.id, reviewed),
+          )
           setReviewed(null)
           setIssueDialogOpen(false)
           setIssuedHere(true)
@@ -270,20 +286,22 @@ export function ReportVersionPanel({
             setError('請確認前一份是否送出，並填寫有效日期。')
             return
           }
-          const result = await api.reviseReport(
-            projectId,
-            detail.id,
-            note.trim(),
-            capable && detail.sent_on == null
-              ? {
-                  previous_sent: previousSent === 'yes',
-                  ...(previousSent === 'yes'
-                    ? {
-                        previous_sent_on: previousSentOn,
-                      }
-                    : {}),
-                }
-              : undefined,
+          const result = await deliveryDeadline(
+            api.reviseReport(
+              projectId,
+              detail.id,
+              note.trim(),
+              capable && detail.sent_on == null
+                ? {
+                    previous_sent: previousSent === 'yes',
+                    ...(previousSent === 'yes'
+                      ? {
+                          previous_sent_on: previousSentOn,
+                        }
+                      : {}),
+                  }
+                : undefined,
+            ),
           )
           setRevising(false)
           leave.allowNavigation(() =>
@@ -334,7 +352,9 @@ export function ReportVersionPanel({
             const latest = await readLatest()
             setMessageKey(latest.id)
             if (caught.code === 'report.revision_exists') {
-              const history = await api.reportHistory(projectId, detail.id)
+              const history = await deliveryDeadline(
+                api.reportHistory(projectId, detail.id),
+              )
               setVersions(history.items)
             }
           } catch {
@@ -370,7 +390,7 @@ export function ReportVersionPanel({
     try {
       const latest = await readLatest()
       const history = detail.can_read_history
-        ? await api.reportHistory(projectId, detail.id)
+        ? await deliveryDeadline(api.reportHistory(projectId, detail.id))
         : null
       if (history) {
         setVersions(history.items)
@@ -476,7 +496,7 @@ export function ReportVersionPanel({
       )}
       {formal && (
         <>
-          {showFormalGuidance && (
+          {showFormalGuidance && !viewer && (
             <Notice
               variant="info"
               autoReveal={issuedHere}
@@ -490,10 +510,12 @@ export function ReportVersionPanel({
               )}
             </Notice>
           )}
-          <p>
-            核發人：{detail.issued_by_name ?? '—'}；核發時間：
-            {formatTime(detail.issued_at)}
-          </p>
+          {!viewer && (
+            <p>
+              核發人：{detail.issued_by_name ?? '—'}；核發時間：
+              {formatTime(detail.issued_at)}
+            </p>
+          )}
           <RowActions>
             {(['docx', 'pdf'] as const).map(
               (ext) =>
@@ -501,7 +523,7 @@ export function ReportVersionPanel({
                   <a
                     key={ext}
                     className={
-                      ext === 'pdf' && detail.can_read_history === false
+                      ext === 'pdf' && viewer
                         ? 'btn btn-primary'
                         : 'btn btn-secondary'
                     }
@@ -509,7 +531,7 @@ export function ReportVersionPanel({
                       detail.issued_downloads[ext]!,
                     )}
                   >
-                    {detail.can_read_history === false
+                    {viewer
                       ? `下載 ${ext === 'pdf' ? 'PDF' : 'Word 版'}`
                       : `下載正式 ${ext.toUpperCase()}`}
                   </a>
@@ -746,10 +768,29 @@ export function ReportVersionPanel({
             {detail.name ? '）。' : '。'}
             新版核發前，原版仍是現行版。
           </p>
-          <p>一般更正仍沿用同一版次；只有業主高層退回紙本重新進件才會進位。</p>
+          {detail.paper_returned_on ? (
+            <p>
+              業主高層已退回紙本，新版會是版次{' '}
+              {api.nextReportLetter(api.reportLetter(detail))}
+              ，送出次數重新從第 1 次算。
+            </p>
+          ) : detail.sent_on ? (
+            <p>
+              改完還是版次 {api.reportLetter(detail)}，記成第{' '}
+              {(detail.numbering?.send_no ?? detail.send_no ?? 1) + 1}{' '}
+              次送出。重送之前，業主看到的還是原本那份。已經印出來的紙本請收回，送出後重印。
+            </p>
+          ) : (
+            <p>
+              選「還沒送出」，這份會在紀錄標示「未送出，已換掉」；漏登會讓兩份都印成第
+              1 次送出。
+            </p>
+          )}
           {'sent_on' in detail && detail.sent_on == null && (
             <fieldset className="report-previous-sent">
-              <legend>前一份已送出給業主了嗎？</legend>
+              <legend>
+                這份版次 {api.reportLetter(detail)} 已經送給業主了嗎？
+              </legend>
               <label>
                 <input
                   type="radio"

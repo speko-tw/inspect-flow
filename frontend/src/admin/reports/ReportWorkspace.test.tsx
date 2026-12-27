@@ -29,6 +29,7 @@ vi.mock('./api', async (original) => ({
 }))
 
 const detail: api.ReportDetail = {
+  viewer_project_role: 'manager',
   id: 'r1',
   name: '地下室 自主檢查報告 2026-12-18',
   status: 'DRAFT',
@@ -1261,13 +1262,17 @@ it('查閱人員的非現行連結只提供安全的現行版與清單入口', a
       id: 'current',
       status: 'ISSUED',
       can_read_history: false,
+      viewer_project_role: 'viewer',
     })
   render(page('/projects/p1/reports?report=old', false))
   expect(await screen.findByText('你只能看現行版。')).toBeVisible()
   expect(screen.getByRole('button', { name: '返回報告清單' })).toBeVisible()
   expect(screen.queryByText(/尚未核發|被新版取代|新版草稿/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '看現行版' }))
-  expect(await screen.findByText(/這是現行核發版/)).toBeVisible()
+  expect(
+    await screen.findByRole('button', { name: '返回報告清單' }),
+  ).toBeVisible()
+  expect(screen.queryByText(/這是現行核發版/)).toBeNull()
   expect(
     screen.queryByRole('link', { name: '前往查核項目修正來源' }),
   ).toBeNull()

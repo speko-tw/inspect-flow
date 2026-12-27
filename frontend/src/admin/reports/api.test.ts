@@ -203,3 +203,25 @@ describe('report API contract adapters', () => {
     )
   })
 })
+
+it('可列印篩選傳伺服器true並保留cursor，不由當頁計算', async () => {
+  vi.mocked(request).mockResolvedValue({ items: [], next_cursor: null })
+  await listReports('p1', 'next-page', true)
+  expect(request).toHaveBeenLastCalledWith(
+    '/projects/p1/reports?limit=30&print_ready=true&cursor=next-page',
+  )
+})
+it('正式預設設定PATCH只送傳入的欄位', async () => {
+  const { getReportDefaults, patchReportDefaults } = await import('./api')
+  vi.mocked(request).mockResolvedValue({
+    default_template_id: null,
+    report_number_start: null,
+  })
+  await getReportDefaults('p1')
+  expect(request).toHaveBeenLastCalledWith('/projects/p1/report-defaults')
+  await patchReportDefaults('p1', { default_template_id: 'demo' })
+  expect(request).toHaveBeenLastCalledWith('/projects/p1/report-defaults', {
+    method: 'PATCH',
+    body: '{"default_template_id":"demo"}',
+  })
+})

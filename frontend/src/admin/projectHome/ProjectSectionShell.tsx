@@ -90,6 +90,14 @@ export function useProjectLifecycleChange() {
 }
 
 const ProjectCodeContext = createContext<string | null>(null)
+const ReportPrintCountContext = createContext<
+  (count: number | undefined) => void
+>(() => {})
+
+/** 寫入後只發布重讀的摘要份數，不從當頁報告推算專案總數。 */
+export function useReportPrintCountChange() {
+  return useContext(ReportPrintCountContext)
+}
 /** 區段殼載入的專案狀態；測試可直接提供，不必掛完整外殼。 */
 export const ProjectLifecycleContext =
   createContext<ProjectLifecycleState>('ACTIVE')
@@ -150,6 +158,23 @@ export default function ProjectSectionShell({
   printReadyCount?: number
   children: ReactNode
 }) {
+  const location = useLocation()
+  const [observedPrintCount, setObservedPrintCount] = useState<{
+    projectId: string
+    count: number | undefined
+    key: string
+  } | null>(null)
+  const publishPrintCount = useCallback(
+    (count: number | undefined) => {
+      setObservedPrintCount({ projectId, count, key: location.key })
+    },
+    [projectId, location.key],
+  )
+  const effectivePrintCount =
+    observedPrintCount?.projectId === projectId &&
+    observedPrintCount.key === location.key
+      ? observedPrintCount.count
+      : printReadyCount
   const [observedLifecycle, setObservedLifecycle] = useState<{
     projectId: string
     state: ProjectLifecycleState
@@ -158,7 +183,6 @@ export default function ProjectSectionShell({
     observedLifecycle?.projectId === projectId
       ? observedLifecycle.state
       : (project?.lifecycle_state ?? 'ACTIVE')
-  const location = useLocation()
   const [breadcrumb, setBreadcrumb] = useState<{
     key: string
     label: string
@@ -263,8 +287,8 @@ export default function ProjectSectionShell({
           ).path.replace(':projectId', projectId)}
         >
           {section.label}
-          {section.id === 'reports' && (printReadyCount ?? 0) > 0 && (
-            <span>（{printReadyCount} 份可列印）</span>
+          {section.id === 'reports' && (effectivePrintCount ?? 0) > 0 && (
+            <span>（{effectivePrintCount} 份可列印）</span>
           )}
         </Link>
       ))}
@@ -348,7 +372,9 @@ export default function ProjectSectionShell({
                 value={(state) => setObservedLifecycle({ projectId, state })}
               >
                 <ProjectBreadcrumbContext.Provider value={publishBreadcrumb}>
-                  {children}
+                  <ReportPrintCountContext.Provider value={publishPrintCount}>
+                    {children}
+                  </ReportPrintCountContext.Provider>
                 </ProjectBreadcrumbContext.Provider>
               </LifecycleChangeContext.Provider>
             </div>

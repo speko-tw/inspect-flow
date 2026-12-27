@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 
+import { ReportDefaultsSection } from './delivery/ReportDefaultsSection'
+import { getWorkflowSummary } from '../projectHome/api'
 import { PageHeader } from '../../components/PageHeader'
 import { Button, DangerAction, DangerZone } from '../../components'
 import { ConfirmBox } from '../../ui/ConfirmBox'
@@ -8,6 +10,7 @@ import { HttpError, httpErrorMessage, isForbidden } from '../../http'
 import { Notice } from '../../ui/Notice'
 import {
   useProjectLifecycleState,
+  useReportPrintCountChange,
   useProjectBreadcrumbLabel,
   useProjectLifecycleChange,
 } from '../projectHome/ProjectSectionShell'
@@ -29,9 +32,11 @@ const DISCARDABLE_STATUSES = ['DRAFT', 'PENDING_ISSUE', 'EXPIRED']
 export default function ReportWorkspace({
   canGenerate: allowed = false,
   canReadHistory = false,
+  canManage = false,
 }: {
   canGenerate?: boolean
   canReadHistory?: boolean
+  canManage?: boolean
 }) {
   // 專案封存時所有內容唯讀（DOM-R94）；結案仍可編修與產生。
   const lifecycle = useProjectLifecycleState()
@@ -44,12 +49,30 @@ export default function ReportWorkspace({
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const reportId = pathReportId ?? params.get('report')
+  const [reload, setReload] = useState(0)
   const mode = params.get('mode')
+  const printFilter = params.get('print_ready') === 'true'
+  const [printCount, setPrintCount] = useState<number | undefined>()
+  const publishPrintCount = useReportPrintCountChange()
+  const [summaryTick, setSummaryTick] = useState(0)
+  useEffect(() => {
+    let active = true
+    getWorkflowSummary(projectId)
+      .then((summary) => {
+        if (active) {
+          setPrintCount(summary.reports?.print_ready)
+          publishPrintCount(summary.reports?.print_ready)
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [projectId, reload, summaryTick, publishPrintCount])
   const [records, setRecords] = useState<api.ReportRecord[]>([])
   const visibleReports = visibleReportCount(records, allowed, canReadHistory)
   const [cursor, setCursor] = useState<string | null>(null)
   const [detail, setDetail] = useState<api.ReportDetail | null>(null)
-  const [reload, setReload] = useState(0)
   const [loadedKey, setLoadedKey] = useState('')
   const [forbidden, setForbidden] = useState(false)
   const [currentId, setCurrentId] = useState<string | null>(null)
@@ -80,7 +103,7 @@ export default function ReportWorkspace({
   // 網址指向的報告才算載入完成；換報告時不先清掉畫面，
   // 否則離開確認還沒決定，使用者填的內容就已經不見了。
   const ready = detail !== null && detail.id === reportId
-  const loadKey = `${projectId}|${reportId}|${reload}`
+  const loadKey = `${projectId}|${reportId}|${reload}|${printFilter}`
   const loading = loadedKey !== loadKey
   useProjectBreadcrumbLabel(
     ready
@@ -89,14 +112,16 @@ export default function ReportWorkspace({
         ? '報告詳情'
         : mode === 'select'
           ? '新報告'
-          : null,
+          : mode === 'settings'
+            ? '報告設定'
+            : null,
   )
 
   useEffect(() => {
     let active = true
     const request = reportId
       ? api.getReport(projectId, reportId)
-      : api.listReports(projectId)
+      : api.listReports(projectId, undefined, printFilter)
     request
       .then((result) => {
         if (!active) return
@@ -131,7 +156,7 @@ export default function ReportWorkspace({
     return () => {
       active = false
     }
-  }, [projectId, reportId, reload, loadKey])
+  }, [projectId, reportId, reload, loadKey, printFilter])
 
   // 產製是同步 HTTP 請求；其他分頁仍可讀已提交的 RUNNING attempt。
   // 超過 lease 的 attempt 由 GET 回收，故重整後也能恢復可重試狀態。
@@ -351,6 +376,14 @@ export default function ReportWorkspace({
       />
     )
 
+  if (!reportId && mode === 'settings')
+    return (
+      <ReportDefaultsSection
+        projectId={projectId}
+        canManage={canManage && !archived}
+      />
+    )
+
   if (reportId && ready)
     return (
       <>
@@ -376,6 +409,7 @@ export default function ReportWorkspace({
           }}
           onUncertainChange={setUncertain}
           onChanged={(latest) => {
+            setSummaryTick((value) => value + 1)
             if (latest && currentReport.current === latest.id)
               setDetail(latest)
             else if (!latest) setReload((v) => v + 1)
@@ -443,11 +477,21 @@ export default function ReportWorkspace({
       <PageHeader
         title="報告"
         action={
-          canGenerate && (
-            <Button variant="primary" onClick={() => go(undefined, 'select')}>
-              ＋ 新報告
-            </Button>
-          )
+          <>
+            {canManage && (
+              <Button onClick={() => setParams({ mode: 'settings' })}>
+                報告設定
+              </Button>
+            )}
+            {canGenerate && (
+              <Button
+                variant="primary"
+                onClick={() => go(undefined, 'select')}
+              >
+                ＋ 新報告
+              </Button>
+            )}
+          </>
         }
       />
       {loading && (
@@ -480,6 +524,11 @@ export default function ReportWorkspace({
         showSummary={!loading && !error && !forbidden}
         projectId={projectId}
         records={records}
+        printReadyCount={printCount}
+        serverPrintFilter={printFilter}
+        onPrintFilterChange={(value) =>
+          setParams(value ? { print_ready: 'true' } : {})
+        }
         canReadHistory={canReadHistory}
         canReadWorking={allowed}
         archived={archived}
@@ -492,7 +541,11 @@ export default function ReportWorkspace({
           aria-busy={busy}
           onClick={() =>
             void operation(async () => {
-              const result = await api.listReports(projectId, cursor)
+              const result = await api.listReports(
+                projectId,
+                cursor,
+                printFilter,
+              )
               setRecords((current) => {
                 const merged = new Map(
                   current.map((record) => [record.id, record]),
