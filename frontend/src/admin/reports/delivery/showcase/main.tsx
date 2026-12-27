@@ -105,7 +105,10 @@ for (
     id,
     series_id: `demo-series-${index}`,
     document_number: `DEMO-RPT-${String(index + 1).padStart(3, '0')}`,
-    issued_downloads: Object.fromEntries(Object.entries(seed.issued_downloads ?? {}).map(([key, value]) => [key, value?.replaceAll(seed.id, id)])),
+    issued_downloads: {
+      docx: seed.issued_downloads?.docx?.replaceAll(seed.id, id) ?? null,
+      pdf: seed.issued_downloads?.pdf?.replaceAll(seed.id, id) ?? null,
+    },
     name: index === 0 ? seed.name : `DEMO 第 ${index + 1} 份查驗報告`,
   })
 }

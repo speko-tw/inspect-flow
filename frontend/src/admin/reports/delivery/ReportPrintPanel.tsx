@@ -4,7 +4,12 @@ import { BottomBar, Button, Field, Input, NoBreak } from '../../../components'
 import { ConfirmBox } from '../../../ui/ConfirmBox'
 import { DeliveryModal } from './DeliveryModal'
 import { deliveryDeadline } from './ReportDeliverySection'
-import { deliveryError, deliveryWriteFailure, taipeiToday, type DeliveryReport } from './types'
+import {
+  deliveryError,
+  deliveryWriteFailure,
+  taipeiToday,
+  type DeliveryReport,
+} from './types'
 
 /** RPT-R46：契約尚未齊備時僅由開發範例提供回呼，不臆造正式 API。 */
 export type PrintNotice = { markedOn: string; expiresOn: string }

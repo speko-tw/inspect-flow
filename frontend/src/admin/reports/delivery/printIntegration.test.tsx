@@ -283,9 +283,16 @@ it('預設值寫入逾時後保留內容並禁止盲目重送', async () => {
 
 it('列印回呼斷線時不假設未寫入，關閉後仍禁止再次標示', async () => {
   const mark = vi.fn().mockRejectedValue(new TypeError('offline'))
-  render(<ReportPrintPanel report={exampleReport} notice={null}
-    canManage onMark={mark} onWithdraw={vi.fn()}
-    href="https://example.test/report" />)
+  render(
+    <ReportPrintPanel
+      report={exampleReport}
+      notice={null}
+      canManage
+      onMark={mark}
+      onWithdraw={vi.fn()}
+      href="https://example.test/report"
+    />,
+  )
   fireEvent.click(screen.getByRole('button', { name: '可列印紙本送審' }))
   fireEvent.click(screen.getByRole('button', { name: /^確認$/ }))
   await screen.findAllByRole('alert')

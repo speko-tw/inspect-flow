@@ -98,6 +98,21 @@ export function deliveryError(error: unknown): string {
 
 /** 回呼沒有回傳明確拒絕代碼時，不能假設伺服器沒有寫入。 */
 export function deliveryWriteFailure(error: unknown): Error {
-  if (error instanceof Error && /result_unknown|saved_read_failed|template_unavailable|field.invalid|NOT_CURRENT|NOT_ACCEPTED|PAPER_RETURNED|print_ready_already_registered|project.archived/.test(error.message)) return error
+  const known = [
+    'result_unknown',
+    'saved_read_failed',
+    'template_unavailable',
+    'field.invalid',
+    'NOT_CURRENT',
+    'NOT_ACCEPTED',
+    'PAPER_RETURNED',
+    'print_ready_already_registered',
+    'project.archived',
+  ]
+  if (
+    error instanceof Error &&
+    known.some((code) => error.message.includes(code))
+  )
+    return error
   return new Error('result_unknown')
 }
