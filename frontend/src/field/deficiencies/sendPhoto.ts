@@ -39,6 +39,8 @@ export function followUpPhotoSender(
         {
           path: { id: input.taskId, deficiency_id: input.deficiencyId },
           body: {
+            // 後端核對收到的內容（與一般照片相同）；用預處理後那份位元組的雜湊。
+            sha256: photo.sha256,
             capture_source: input.captureSource,
             captured_at:
               input.captureSource === 'camera'

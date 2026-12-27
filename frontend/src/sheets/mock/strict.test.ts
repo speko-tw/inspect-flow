@@ -351,7 +351,7 @@ describe('A5 mock 嚴格契約回歸', () => {
     const photo = await call('follow_ups.upload_photo', {
       path,
       idempotencyKey: uuid(1),
-      body: { capture_source: 'camera' },
+      body: { sha256: 'c'.repeat(64), capture_source: 'camera' },
       file: new Blob(['DEMO']),
     })
     const photoId = (photo.data as { id: string }).id
