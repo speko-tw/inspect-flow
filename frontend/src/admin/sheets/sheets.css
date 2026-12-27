@@ -490,3 +490,14 @@
   display: block;
   color: var(--color-text-secondary);
 }
+
+/* 四個含張數的篩選在手機分兩列，保留完整字詞與選中符號。 */
+@media (max-width: 40rem) {
+  .sheet-detail .segmented-filter {
+    flex-wrap: wrap;
+  }
+  .sheet-detail .segmented-filter .segmented-filter-option {
+    flex: 1 0 calc(50% - var(--space-2));
+    white-space: nowrap;
+  }
+}
