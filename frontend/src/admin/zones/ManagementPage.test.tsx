@@ -237,7 +237,11 @@ it('刪除未使用批次先確認，取消不寫入，確認後移除', async (
   fireEvent.click(screen.getAllByRole('button', { name: /^取消$/ }).at(-1)!)
   expect(mock.controls.world().batches).toHaveLength(1)
   fireEvent.click(button)
-  fireEvent.click(screen.getByRole('button', { name: /^刪除批次$/ }))
+  // UDS-R26 危險操作矩陣：刪除的觸發鈕是紅色外框，確認鈕是實心紅。
+  expect(button).toHaveClass('btn-danger-outline')
+  const confirmDelete = screen.getByRole('button', { name: /^刪除批次$/ })
+  expect(confirmDelete).toHaveClass('btn-danger')
+  fireEvent.click(confirmDelete)
   await screen.findByText('批次已刪除。')
   expect(mock.controls.world().batches).toHaveLength(0)
 })

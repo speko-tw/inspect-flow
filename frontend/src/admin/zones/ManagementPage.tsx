@@ -559,6 +559,7 @@ export default function ManagementPage({
           <ConfirmBox
             title={`刪除${title}？`}
             confirmLabel={`刪除${title}`}
+            variant="danger"
             busy={busy}
             onCancel={() => setDeleting(null)}
             onConfirm={() =>

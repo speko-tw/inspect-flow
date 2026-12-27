@@ -747,7 +747,8 @@ describe('成員治理（#1081）', () => {
     const toggle = screen.getByRole('button', {
       name: '轉移專案經理',
     })
-    expect(toggle).toHaveClass('btn-secondary')
+    // 危險操作矩陣：轉移經理會收回原經理的管理權，觸發鈕是紅色外框。
+    expect(toggle).toHaveClass('btn-danger-outline')
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(toggle)
     const source = await screen.findByRole('combobox', {
@@ -786,8 +787,7 @@ describe('成員治理（#1081）', () => {
     expect(screen.queryByRole('button', { name: '確認轉移' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '轉移專案經理' }))
     const confirm = screen.getByRole('button', { name: '確認轉移' })
-    expect(confirm).toHaveClass('btn-primary')
-    expect(confirm).not.toHaveClass('btn-danger')
+    expect(confirm).toHaveClass('btn-danger')
     expect(screen.getByText('原經理將退出專案。')).toBeVisible()
     expect(screen.getByText(/新的專案經理：林鮑伯/)).toBeVisible()
     fireEvent.click(confirm)
@@ -986,7 +986,7 @@ describe('治理確認不可沿用（#1081）', () => {
     fireEvent.change(reason, { target: { value: '  人員交接  ' } })
     fireEvent.click(submit)
     expect(screen.getByRole('button', { name: '確認轉移' })).toHaveClass(
-      'btn-primary',
+      'btn-danger',
     )
     expect(screen.getByText('原經理將改為專案工程師。')).toBeVisible()
     expect(screen.getByText(/原經理：陳經理/)).toBeVisible()

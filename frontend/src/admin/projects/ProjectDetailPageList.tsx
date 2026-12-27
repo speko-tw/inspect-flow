@@ -368,7 +368,7 @@ export function renderMemberList(model: ProjectDetailPageModel) {
                                 修改角色
                               </Link>
                               <button
-                                className="btn member-remove-action"
+                                className="btn btn-danger-outline member-remove-action"
                                 aria-label={memberRemoveLabel(member)}
                                 title={memberRemoveLabel(member)}
                                 disabled={

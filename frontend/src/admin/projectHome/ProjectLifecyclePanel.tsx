@@ -280,7 +280,6 @@ export default function ProjectLifecyclePanel({
           )}
           {state === 'CLOSED' && (
             <button
-              className="btn-danger-outline"
               type="button"
               disabled={loading}
               onClick={() => void prepare('ARCHIVED')}

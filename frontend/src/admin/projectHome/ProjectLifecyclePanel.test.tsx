@@ -245,6 +245,11 @@ it.each([
         : to === 'ARCHIVED'
           ? '封存專案'
           : '恢復專案'
+    // 封存、結案、恢復都是一般確認（矩陣：封存不是危險操作）：觸發鈕不用紅色
+    // 外框，確認鈕是一般主色。
+    expect(screen.getByRole('button', { name: trigger })).not.toHaveClass(
+      'btn-danger-outline',
+    )
     fireEvent.click(screen.getByRole('button', { name: trigger }))
     await screen.findByRole('button', { name: '取消' })
     if (from === 'ARCHIVED' || to === 'ACTIVE') {

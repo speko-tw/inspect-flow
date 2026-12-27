@@ -48,7 +48,7 @@ export function renderMemberTransfer(model: ProjectDetailPageModel) {
   return (
     <section className="member-manager-transfer" aria-label="轉移專案經理">
       <button
-        className="btn btn-secondary"
+        className="btn btn-danger-outline"
         type="button"
         aria-expanded={transferExpanded}
         aria-controls="manager-transfer-form"
@@ -165,7 +165,7 @@ export function renderMemberTransfer(model: ProjectDetailPageModel) {
           ) : transferSourceMember && transferTargetMember ? (
             <ConfirmBox
               busy={busy}
-              variant="neutral"
+              variant="danger"
               confirmLabel="確認轉移"
               cancelLabel="返回修改"
               onCancel={() => setConfirmTransfer(false)}
