@@ -1329,3 +1329,17 @@ it('重新產生取得新預覽後清掉核發前一次的錯誤', async () => {
   expect(await screen.findByText(/預覽已產生，請下載核對/)).toBeVisible()
   expect(screen.queryByText(/內容剛被更新，請重新核對/)).toBeNull()
 })
+
+it('空清單保留完整引導並分句，不重複另一張空卡片', async () => {
+  vi.mocked(api.listReports).mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  })
+  render(page('/projects/p1/reports'))
+  expect(await screen.findByText('還沒有報告。')).toBeVisible()
+  expect(
+    screen.getByText('先到「查驗單」勾選已完成的單，按「做成報告」。'),
+  ).toBeVisible()
+  expect(screen.getByText('也可以按「＋ 新報告」。')).toBeVisible()
+  expect(screen.queryByText('目前還沒有可看的正式報告。')).toBeNull()
+})

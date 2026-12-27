@@ -147,11 +147,23 @@ export function ReportList({
         rows={visible}
         rowKey={(record) => record.id}
         emptyState={
-          <p>
-            {filter === 'print'
-              ? '目前沒有可列印的報告。'
-              : '目前還沒有可看的正式報告。'}
-          </p>
+          showSummary && (
+            <div className="card-lines">
+              <p>
+                {filter === 'print'
+                  ? '目前沒有可列印的報告。'
+                  : canCreate
+                    ? '還沒有報告。'
+                    : '目前還沒有可看的正式報告。'}
+              </p>
+              {filter !== 'print' && canCreate && (
+                <>
+                  <p>先到「查驗單」勾選已完成的單，按「做成報告」。</p>
+                  <p>也可以按「＋ 新報告」。</p>
+                </>
+              )}
+            </div>
+          )
         }
         columns={[
           {

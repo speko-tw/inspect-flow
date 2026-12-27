@@ -4,7 +4,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { ReportDefaultsSection } from './delivery/ReportDefaultsSection'
 import { getWorkflowSummary } from '../projectHome/api'
 import { PageHeader } from '../../components/PageHeader'
-import { Button, DangerAction, DangerZone } from '../../components'
+import { Button, DangerAction, DangerZone, RowActions } from '../../components'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { HttpError, httpErrorMessage, isForbidden } from '../../http'
 import { Notice } from '../../ui/Notice'
@@ -21,7 +21,7 @@ import { describeGenerationError } from './generation'
 import type { GenerationFailure } from './generation'
 import { ReportDetailView } from './ReportDetailView'
 import ReportForm from './ReportForm'
-import { ReportList, visibleReportCount } from './ReportList'
+import { ReportList } from './ReportList'
 import { ReportSourcePicker } from './ReportPreviewPage'
 import { ReportSteps } from './ReportSteps'
 import './ReportWorkspace.css'
@@ -70,7 +70,6 @@ export default function ReportWorkspace({
     }
   }, [projectId, reload, summaryTick, publishPrintCount])
   const [records, setRecords] = useState<api.ReportRecord[]>([])
-  const visibleReports = visibleReportCount(records, allowed, canReadHistory)
   const [cursor, setCursor] = useState<string | null>(null)
   const [detail, setDetail] = useState<api.ReportDetail | null>(null)
   const [loadedKey, setLoadedKey] = useState('')
@@ -477,7 +476,7 @@ export default function ReportWorkspace({
       <PageHeader
         title="報告"
         action={
-          <>
+          <RowActions>
             {canManage && (
               <Button onClick={() => setParams({ mode: 'settings' })}>
                 報告設定
@@ -491,7 +490,7 @@ export default function ReportWorkspace({
                 ＋ 新報告
               </Button>
             )}
-          </>
+          </RowActions>
         }
       />
       {loading && (
@@ -511,13 +510,6 @@ export default function ReportWorkspace({
             重新載入
           </button>
         </Notice>
-      )}
-      {!loading && !error && !forbidden && visibleReports === 0 && (
-        <p className="report-panel">
-          {canGenerate
-            ? '還沒有報告。先到「查驗單」勾選已完成的單，按「做成報告」；也可以按「＋ 新報告」。'
-            : '目前還沒有可看的正式報告。'}
-        </p>
       )}
       <ReportList
         canCreate={canGenerate}
