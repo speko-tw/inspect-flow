@@ -588,7 +588,7 @@ it('換到另一份報告時顯示載入中，不閃出上一份的內容', asyn
     items: [{ ...detail, id: 'r2', name: '第二份' }],
     next_cursor: null,
   })
-  fireEvent.click(screen.getByRole('button', { name: '返回報告清單' }))
+  fireEvent.click(screen.getByRole('button', { name: '← 返回報告清單' }))
   const open = await screen.findByRole('link', { name: '第二份' })
   vi.mocked(api.getReport).mockReturnValue(new Promise(() => {}))
   fireEvent.click(open)
@@ -1384,11 +1384,11 @@ it('查閱人員的非現行連結只提供安全的現行版與清單入口', a
     })
   render(page('/projects/p1/reports?report=old', false))
   expect(await screen.findByText('你只能看現行版。')).toBeVisible()
-  expect(screen.getByRole('button', { name: '返回報告清單' })).toBeVisible()
+  expect(screen.getByRole('button', { name: '← 返回報告清單' })).toBeVisible()
   expect(screen.queryByText(/尚未核發|被新版取代|新版草稿/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '看現行版' }))
   expect(
-    await screen.findByRole('button', { name: '返回報告清單' }),
+    await screen.findByRole('button', { name: '← 返回報告清單' }),
   ).toBeVisible()
   expect(screen.queryByText(/這是現行核發版/)).toBeNull()
   expect(

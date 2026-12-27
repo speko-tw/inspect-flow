@@ -216,6 +216,22 @@ describe('createAttemptLedger：冪等鍵登記簿', () => {
     expect(ledger.pending()).toEqual([])
   })
 
+  it('新請求不能延長舊請求的一天期限，重載仍逐筆到期', () => {
+    vi.useFakeTimers()
+    const start = new Date('2026-12-27T00:00:00Z').getTime()
+    vi.setSystemTime(start)
+    let n = 0
+    const ledger = createAttemptLedger('u1', 'p1', () => `k${++n}`)
+    const first = ledger.begin(content(['a']))
+    vi.setSystemTime(start + 23 * 60 * 60 * 1000)
+    const second = ledger.begin(content(['b']))
+    vi.setSystemTime(start + 24 * 60 * 60 * 1000)
+    forgetAttemptMemory()
+    const restored = createAttemptLedger('u1', 'p1', () => `k${++n}`)
+    expect(restored.pending().map((entry) => entry.key)).toEqual([second])
+    expect(restored.begin(content(['a']))).not.toBe(first)
+  })
+
   it('瀏覽器不讓存時退回記憶體，本次開啟期間仍用同一把', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('quota')

@@ -401,7 +401,7 @@ it.each(['cancel', 'confirm'] as const)(
       ).toBeNull(),
     )
     expect(container).not.toHaveAttribute('inert')
-    fireEvent.click(screen.getByRole('button', { name: '返回報告清單' }))
+    fireEvent.click(screen.getByRole('button', { name: '← 返回報告清單' }))
     expect(back).toHaveBeenCalledOnce()
     expect(
       consoleError.mock.calls.some((args) =>

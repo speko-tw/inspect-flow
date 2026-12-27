@@ -456,6 +456,7 @@ export default function ReportForm({
           projectId={projectId}
           detail={detail}
           handleRef={coverage}
+          disabled={busy}
           onDirtyChange={setCoverageDirty}
           onReload={onReload}
           onReselect={() => void save(false, true)}
@@ -489,12 +490,12 @@ export default function ReportForm({
             </Notice>
           )}
           <Button
-            variant="text"
+            className="report-draft-action"
             disabled={busy}
-            onClick={onBack}
+            onClick={() => void save(false)}
             type="button"
           >
-            取消
+            儲存草稿
           </Button>
           <BottomBar
             aria-label="確認資料"
@@ -502,11 +503,12 @@ export default function ReportForm({
             desktopSticky
           >
             <Button
+              variant="text"
               disabled={busy}
-              onClick={() => void save(false)}
+              onClick={onBack}
               type="button"
             >
-              儲存草稿
+              取消
             </Button>
             <Button disabled={busy} type="submit" variant="primary">
               {busy ? '處理中…' : '產生報告'}

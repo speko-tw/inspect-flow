@@ -120,6 +120,17 @@ beforeEach(() => {
 })
 
 describe('確認資料（步驟 ②，RPT-AC55、AC45）', () => {
+  it('取消與產生同在底列，儲存草稿仍保留', () => {
+    show()
+    const cancel = screen.getByRole('button', { name: '取消' })
+    const generate = screen.getByRole('button', { name: '產生報告' })
+    expect(cancel.closest('[data-bottom-bar]')).not.toBeNull()
+    expect(cancel.closest('[data-bottom-bar]')).toBe(
+      generate.closest('[data-bottom-bar]'),
+    )
+    expect(screen.getByRole('button', { name: '儲存草稿' })).toBeVisible()
+  })
+
   it('標題、說明句與張數；底部主按鈕「產生報告」、外框「取消」', () => {
     show()
     expect(screen.getByRole('heading', { name: '確認資料' })).toBeVisible()

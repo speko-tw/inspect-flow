@@ -90,6 +90,7 @@ export function ReportCoverage({
   projectId,
   detail,
   standalone = false,
+  disabled = false,
   handleRef,
   onDirtyChange,
   onReselect,
@@ -100,6 +101,8 @@ export function ReportCoverage({
   detail: api.ReportDetail
   /** 獨立一頁：自己有儲存鈕，離開要問。 */
   standalone?: boolean
+  /** 父表單從存收錄到產製結束都須凍結操作。 */
+  disabled?: boolean
   handleRef?: { current: CoverageHandle | null }
   onDirtyChange?: (dirty: boolean) => void
   /** 「回到挑選」：加減整張查驗單。 */
@@ -264,115 +267,121 @@ export function ReportCoverage({
   return (
     <section aria-label="本報告收錄" className="report-panel report-coverage">
       <h3>本報告收錄</h3>
-      <button
-        aria-controls="report-coverage-body"
-        aria-expanded={open}
-        className="report-coverage-toggle"
-        type="button"
-        onClick={() => setOpen((value) => !value)}
+      <fieldset
+        aria-label="收錄操作"
+        className="report-coverage-controls"
+        disabled={disabled || busy}
       >
-        <span>{summaryLine}</span>
-        <span className="visually-hidden">
-          ，其中 {totals.judgments} 個檢查項目有判定
-        </span>
-        <span aria-hidden="true">{open ? '收合 ▴' : '展開 ▾'}</span>
-      </button>
-      <div hidden={!open} id="report-coverage-body">
-        {loading && (
-          <Notice variant="info" autoReveal={false}>
-            載入收錄內容…
-          </Notice>
-        )}
-        {loadError && (
-          <Notice variant="error">
-            <p>{loadError}</p>
-            <button
-              type="button"
-              onClick={() => {
-                setLoading(true)
-                setLoadError('')
-                setAttempt((value) => value + 1)
-              }}
-            >
-              重新載入
-            </button>
-          </Notice>
-        )}
-        {dropped.length > 0 && (
-          <Notice variant="info" className="report-warning">
-            <p>這些項目原本在報告裡，但已經不能放進報告：</p>
-            <ul>
-              {dropped.map((title) => (
-                <li key={title}>{title}已待重查，已從本報告移除。</li>
-              ))}
-            </ul>
-          </Notice>
-        )}
-        <p>
-          分項、檢查位置、檢查日期依查核紀錄逐筆帶出，不能在這裡修改；每張查驗單可展開看檢查項目與照片，取消勾選就不收進報告，原始查核紀錄不受影響。
-        </p>
-        <OmittedNonconforming issues={issues} />
-        <ul>
-          {scopes.map((scope) => (
-            <ReportItem
-              coverage={mine.get(scope.item.id)}
-              expanded={expanded.includes(scope.item.id)}
-              key={scope.item.id}
-              saved={saved}
-              scope={scope}
-              onContentChange={(keys, checked) =>
-                setChoices(chooseContent(choices, keys, checked))
-              }
-              onPhoto={(selectedPhoto, trigger) => {
-                photoTrigger.current = trigger
-                setPhoto(selectedPhoto)
-              }}
-              onSelect={(checked) =>
-                setChoices(chooseItem(scope.item, choices, checked))
-              }
-              onToggle={() =>
-                setExpanded((current) =>
-                  current.includes(scope.item.id)
-                    ? current.filter((id) => id !== scope.item.id)
-                    : [...current, scope.item.id],
-                )
-              }
-            />
-          ))}
-        </ul>
-        {onReselect && (
-          <button type="button" onClick={onReselect}>
-            回到挑選
-          </button>
-        )}
-        {error && (
-          <Notice variant="error">
-            <p>{error}</p>
-            {reloadable && (
-              <button type="button" onClick={onReload}>
-                載入最新內容
+        <button
+          aria-controls="report-coverage-body"
+          aria-expanded={open}
+          className="report-coverage-toggle"
+          type="button"
+          onClick={() => setOpen((value) => !value)}
+        >
+          <span>{summaryLine}</span>
+          <span className="visually-hidden">
+            ，其中 {totals.judgments} 個檢查項目有判定
+          </span>
+          <span aria-hidden="true">{open ? '收合 ▴' : '展開 ▾'}</span>
+        </button>
+        <div hidden={!open} id="report-coverage-body">
+          {loading && (
+            <Notice variant="info" autoReveal={false}>
+              載入收錄內容…
+            </Notice>
+          )}
+          {loadError && (
+            <Notice variant="error">
+              <p>{loadError}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoading(true)
+                  setLoadError('')
+                  setAttempt((value) => value + 1)
+                }}
+              >
+                重新載入
               </button>
-            )}
-          </Notice>
-        )}
-        {standalone && (
-          <div className="report-actions">
-            <button
-              aria-busy={busy}
-              aria-describedby="report-coverage-note"
-              className="btn-primary"
-              disabled={!dirty || busy || totals.items === 0}
-              type="button"
-              onClick={() => void save()}
-            >
-              {busy ? '保存中…' : '儲存收錄內容'}
+            </Notice>
+          )}
+          {dropped.length > 0 && (
+            <Notice variant="info" className="report-warning">
+              <p>這些項目原本在報告裡，但已經不能放進報告：</p>
+              <ul>
+                {dropped.map((title) => (
+                  <li key={title}>{title}已待重查，已從本報告移除。</li>
+                ))}
+              </ul>
+            </Notice>
+          )}
+          <p>
+            分項、檢查位置、檢查日期依查核紀錄逐筆帶出，不能在這裡修改；每張查驗單可展開看檢查項目與照片，取消勾選就不收進報告，原始查核紀錄不受影響。
+          </p>
+          <OmittedNonconforming issues={issues} />
+          <ul>
+            {scopes.map((scope) => (
+              <ReportItem
+                coverage={mine.get(scope.item.id)}
+                expanded={expanded.includes(scope.item.id)}
+                key={scope.item.id}
+                saved={saved}
+                scope={scope}
+                onContentChange={(keys, checked) =>
+                  setChoices(chooseContent(choices, keys, checked))
+                }
+                onPhoto={(selectedPhoto, trigger) => {
+                  photoTrigger.current = trigger
+                  setPhoto(selectedPhoto)
+                }}
+                onSelect={(checked) =>
+                  setChoices(chooseItem(scope.item, choices, checked))
+                }
+                onToggle={() =>
+                  setExpanded((current) =>
+                    current.includes(scope.item.id)
+                      ? current.filter((id) => id !== scope.item.id)
+                      : [...current, scope.item.id],
+                  )
+                }
+              />
+            ))}
+          </ul>
+          {onReselect && (
+            <button type="button" onClick={onReselect}>
+              回到挑選
             </button>
-            <span id="report-coverage-note" className="report-help">
-              {note}
-            </span>
-          </div>
-        )}
-      </div>
+          )}
+          {error && (
+            <Notice variant="error">
+              <p>{error}</p>
+              {reloadable && (
+                <button type="button" onClick={onReload}>
+                  載入最新內容
+                </button>
+              )}
+            </Notice>
+          )}
+          {standalone && (
+            <div className="report-actions">
+              <button
+                aria-busy={busy}
+                aria-describedby="report-coverage-note"
+                className="btn-primary"
+                disabled={!dirty || busy || totals.items === 0}
+                type="button"
+                onClick={() => void save()}
+              >
+                {busy ? '保存中…' : '儲存收錄內容'}
+              </button>
+              <span id="report-coverage-note" className="report-help">
+                {note}
+              </span>
+            </div>
+          )}
+        </div>
+      </fieldset>
       {standalone && <UnsavedLeaveBox guard={leave} />}
       {photo && (
         <PhotoDialog

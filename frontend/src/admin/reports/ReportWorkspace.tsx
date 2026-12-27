@@ -315,7 +315,7 @@ export default function ReportWorkspace({
             </button>
           )}
           <button type="button" onClick={() => go()}>
-            返回報告清單
+            ← 返回報告清單
           </button>
         </div>
       </section>

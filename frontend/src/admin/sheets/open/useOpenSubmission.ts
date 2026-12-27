@@ -1,3 +1,4 @@
+import { newIdempotencyKey } from '../../../field/uploadQueue/idempotencyKey'
 import { useRef, useState } from 'react'
 import {
   clearPendingOpen,
@@ -131,7 +132,7 @@ export function useOpenSubmission<Form>({
       setMessage('')
       const fingerprint = JSON.stringify(body)
       if (request.current.fingerprint !== fingerprint) {
-        request.current = { fingerprint, key: crypto.randomUUID() }
+        request.current = { fingerprint, key: newIdempotencyKey() }
       }
       await send(body, request.current.key, form)
     },

@@ -1,3 +1,4 @@
+import { newIdempotencyKey } from '../../../field/uploadQueue/idempotencyKey'
 import type {
   ChecklistPointOut,
   MeasurementFieldIn,
@@ -25,7 +26,7 @@ export type EditorRow = PointRow & {
 /** 新增實測欄預設必填；日期時間不帶單位（SHT-R09）。 */
 export function newField(name = ''): MeasurementFieldIn {
   return {
-    client_id: crypto.randomUUID(),
+    client_id: newIdempotencyKey(),
     name,
     field_type: 'text',
     unit: null,
@@ -42,7 +43,7 @@ export function reconcileRows(rows: PointRow[]): EditorRow[] {
     const copied = !!previous.serverId && row.id !== previous.serverId
     let fields = previous.fields?.map((field) =>
       copied
-        ? { ...field, serverId: undefined, client_id: crypto.randomUUID() }
+        ? { ...field, serverId: undefined, client_id: newIdempotencyKey() }
         : field,
     )
     let boundField = previous.boundField
@@ -79,7 +80,7 @@ export function reconcileRows(rows: PointRow[]): EditorRow[] {
         next = {
           ...field,
           serverId: undefined,
-          client_id: crypto.randomUUID(),
+          client_id: newIdempotencyKey(),
         }
         if (boundField === field.client_id) boundField = next.client_id
       }

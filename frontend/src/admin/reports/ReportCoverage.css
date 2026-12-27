@@ -328,3 +328,11 @@
 .report-form .report-coverage li {
   color: inherit;
 }
+
+/* 原生 fieldset 一次凍結巢狀收錄操作，避免產製中改動被成功導頁捨棄。 */
+.report-coverage-controls {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

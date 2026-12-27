@@ -487,7 +487,7 @@ function ReportNewContent({
         </Button>
       ) : (
         <BackLink to={returnTo ?? reportsPath}>
-          {returnTo ? '返回查驗單' : '返回報告清單'}
+          ← {returnTo ? '返回查驗單' : '返回報告清單'}
         </BackLink>
       )}
       <div className="project-page-heading">

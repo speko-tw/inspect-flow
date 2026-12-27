@@ -137,7 +137,7 @@ export function ReportDetailView({
           className={formal ? 'card-list' : 'report-workspace card-list'}
         >
           <Button variant="text" className="back-link" onClick={onBack}>
-            返回報告清單
+            ← 返回報告清單
           </Button>
           <div className="card-lines">
             <PageHeader
@@ -166,7 +166,9 @@ export function ReportDetailView({
             />
           )}
           {formal && api.isReportViewer(detail) && (
-            <Badge variant="success">正式</Badge>
+            <div>
+              <Badge variant="success">正式</Badge>
+            </div>
           )}
           <section className="card-list">
             {!api.isReportViewer(detail) && <h3>{statusLabel(detail)}</h3>}

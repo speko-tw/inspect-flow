@@ -526,3 +526,9 @@
   min-width: 0;
   white-space: normal;
 }
+
+/* 次要存草稿留在正常文件流，與固定的取消／產生操作保持距離。 */
+.report-draft-action {
+  justify-self: start;
+  margin-block-end: var(--space-4);
+}

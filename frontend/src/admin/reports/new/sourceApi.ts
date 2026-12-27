@@ -1,6 +1,7 @@
 import { newIdempotencyKey } from '../../../field/uploadQueue/idempotencyKey'
 import { HttpError, request } from '../../../http'
 import {
+  ATTEMPT_TTL_MS,
   attemptKey,
   loadAttempt,
   removeAttempt,
@@ -229,7 +230,16 @@ export function createAttemptLedger(
   makeKey: () => string = newIdempotencyKey,
 ) {
   const storageKey = attemptKey('create', userId, projectId)
-  const read = () => loadAttempt(storageKey, isPending) ?? []
+  const read = () => {
+    const entries = loadAttempt(storageKey, isPending) ?? []
+    const now = Date.now()
+    // 外層儲存時間會因其他請求更新；每筆仍從自己的建立時間起算一天。
+    const valid = entries.filter(
+      (entry) => now >= entry.savedAt && now - entry.savedAt < ATTEMPT_TTL_MS,
+    )
+    if (valid.length !== entries.length) write(valid)
+    return valid
+  }
   const write = (entries: PendingAttempt[]) =>
     entries.length
       ? saveAttempt(storageKey, entries)

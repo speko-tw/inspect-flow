@@ -1,3 +1,4 @@
+import { newIdempotencyKey } from '../../../../field/uploadQueue/idempotencyKey'
 import { createRoot } from 'react-dom/client'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import {
@@ -34,7 +35,7 @@ async function start() {
     const prototype = record.points[0]
     record.points = Array.from({ length: 200 }, (_, i) => ({
       ...structuredClone(prototype),
-      id: crypto.randomUUID(),
+      id: newIdempotencyKey(),
       sequence: i + 1,
       title: `示範檢查項目 ${i + 1}`,
       measurement_fields: [],

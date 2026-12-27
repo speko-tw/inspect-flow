@@ -1,3 +1,4 @@
+import { newIdempotencyKey } from '../../../field/uploadQueue/idempotencyKey'
 import type { ChecklistOut, InspectionType } from '../../../sheets'
 import { filledPointRows } from '../../templates/batchRows'
 import { createBlankPointRow } from '../../templates/pointRowIdentity'
@@ -197,12 +198,12 @@ export function mergeForms(
       row.serverId
         ? {
             ...row,
-            id: crypto.randomUUID(),
+            id: newIdempotencyKey(),
             serverId: undefined,
             fields: row.fields.map((field) => ({
               ...field,
               serverId: undefined,
-              client_id: crypto.randomUUID(),
+              client_id: newIdempotencyKey(),
             })),
             boundField: undefined,
           }
