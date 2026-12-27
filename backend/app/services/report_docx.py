@@ -16,6 +16,7 @@ from typing import Any, cast
 from docx import Document
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.image.image import Image as DocxImage
 from docx.opc.oxml import serialize_part_xml
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -390,7 +391,6 @@ def _parts(document):
 def _check_photos(context: RenderContext, photos: Mapping[str, bytes]) -> None:
     """B2：所有收錄照片先驗證雜湊與可解碼性，再開始任何渲染。"""
     invalid = []
-    probe = Document().add_paragraph()
     for entry in photo_contexts(context):
         photo = entry.photo or {}
         digest = photo.get("office_sha256")
@@ -401,8 +401,11 @@ def _check_photos(context: RenderContext, photos: Mapping[str, bytes]) -> None:
             with Image.open(BytesIO(raw)) as image:
                 if image.width * image.height > 40_000_000:
                     raise ValueError("photo too large")
+                # JPEG 原生降採樣仍解碼整份串流，省去全尺寸像素展開。
+                image.draft("RGB", (552, 394))
                 image.load()
-            probe.add_run().add_picture(BytesIO(raw))
+            # 使用與 add_picture 相同的解析器，不建立保留原圖的文件。
+            DocxImage.from_blob(raw)
         except Exception:
             invalid.append(str(photo.get("id", "")))
     if invalid:
@@ -414,13 +417,18 @@ def _check_photos(context: RenderContext, photos: Mapping[str, bytes]) -> None:
 _JPEG_QUALITY = 88
 
 
-def _docx_thumbnail(raw: bytes) -> bytes:
+def _docx_thumbnail(
+    raw: bytes, box_cm: tuple[float, float] = (8.2, 6.4)
+) -> bytes:
     """只縮小 DOCX 內嵌圖；原快照位元組與 SHA-256 保持不變。"""
+    bounds = (ceil(box_cm[0] / 2.54 * 200), ceil(box_cm[1] / 2.54 * 200))
     with Image.open(BytesIO(raw)) as source:
-        if max(source.size) <= 1600:
+        if all(a <= b for a, b in zip(source.size, bounds, strict=True)):
             return raw
+        # JPEG 可先在解碼階段降採樣，避免高像素原圖完整展開。
+        source.draft("RGB", bounds)
+        source.thumbnail(bounds, Image.Resampling.LANCZOS)
         image = source.copy()
-    image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
     output = BytesIO()
     # 現場照片幾乎都是相片：PNG 會讓大圖膨脹數倍，DOCX／PDF 隨之變大、
     # 轉換變慢。只有帶透明度時才需要無損 PNG，其餘改 JPEG。
@@ -677,7 +685,7 @@ def _render_paragraph(paragraph, context, fields, photos, preview):
                 raise ReportRenderError("ASSET_UNAVAILABLE")
             run = Run(OxmlElement("w:r"), paragraph)
             try:
-                embedded = _docx_thumbnail(raw)
+                embedded = _docx_thumbnail(raw, (6.35, 5.08))
                 with Image.open(BytesIO(raw)) as image:
                     scale = min(
                         PHOTO_CUSTOM_BOX_INCHES[0] / image.width,

@@ -239,7 +239,8 @@ def _prepare_photos(db, storage, project_id, view_model, generated):
         metadata[blob.sha256] = (blob.id, str(blob.storage_key))
     db.commit()
     prepared = {}
-    for digest, content in sorted(photo_bytes.items()):
+    for digest in sorted(photo_bytes):
+        content = photo_bytes[digest]
         previous = metadata.get(digest)
         if previous is not None:
             try:

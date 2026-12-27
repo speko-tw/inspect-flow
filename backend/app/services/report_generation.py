@@ -5,11 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from collections.abc import MutableMapping
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import lru_cache
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import UUID, uuid4, uuid5
 
 from sqlalchemy import event, func, select, text, update
@@ -422,9 +425,48 @@ def ship_builtin_before_use(
         logger.warning("內建樣板補建失敗 error_type=%s", type(exc).__name__)
 
 
-def _read_photos(storage: Storage, view_model: dict) -> dict[str, bytes]:
-    """只載入同份 View Model 已選取且 hash 對得上的 OFFICE 照片。"""
-    photo_bytes: dict[str, bytes] = {}
+class _PhotoBytes(MutableMapping[str, bytes]):
+    """逐張凍結到私有暫存區；渲染不再讀取即時 Storage。"""
+
+    def __init__(self) -> None:
+        self.directory = TemporaryDirectory(prefix="report-photos-")
+        self.root = Path(self.directory.name)
+        self.sources: dict[str, str] = {}
+        self.extra: dict[str, bytes] = {}
+
+    def __getitem__(self, digest: str) -> bytes:
+        if digest in self.extra:
+            return self.extra[digest]
+        photo_id = self.sources[digest]
+        try:
+            content = (self.root / digest).read_bytes()
+            if hashlib.sha256(content).hexdigest() != digest:
+                raise ValueError("photo digest changed")
+        except (ValueError, OSError) as exc:
+            raise ReportGenerationError(
+                "PHOTO_UNAVAILABLE", (photo_id,)
+            ) from exc
+        return content
+
+    def __setitem__(self, digest: str, content: bytes) -> None:
+        self.extra[digest] = content
+
+    def __delitem__(self, digest: str) -> None:
+        if digest in self.extra:
+            del self.extra[digest]
+        else:
+            del self.sources[digest]
+
+    def __iter__(self):
+        return iter(dict.fromkeys((*self.sources, *self.extra)))
+
+    def __len__(self) -> int:
+        return len(set(self.sources) | set(self.extra))
+
+
+def _read_photos(storage: Storage, view_model: dict) -> _PhotoBytes:
+    """先逐張校驗 OFFICE 照片；渲染時不累積整批原圖。"""
+    photo_bytes = _PhotoBytes()
     invalid: list[str] = []
     for item in view_model["inspection_items"]:
         for photo in item["photos"]:
@@ -438,13 +480,13 @@ def _read_photos(storage: Storage, view_model: dict) -> dict[str, bytes]:
                 key = UUID(str(storage_key))
                 with storage.open(key) as source:
                     content = source.read()
+                if hashlib.sha256(content).hexdigest() != digest:
+                    raise ValueError("photo digest mismatch")
+                (photo_bytes.root / digest).write_bytes(content)
+                photo_bytes.sources[digest] = photo_id
             except (ValueError, OSError):
+                photo_bytes.sources.pop(digest, None)
                 invalid.append(photo_id)
-                continue
-            if hashlib.sha256(content).hexdigest() != digest:
-                invalid.append(photo_id)
-                continue
-            photo_bytes[digest] = content
     if invalid:
         raise ReportGenerationError(
             "PHOTO_UNAVAILABLE", tuple(dict.fromkeys(invalid))

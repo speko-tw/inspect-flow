@@ -297,7 +297,7 @@ def _chrome(document, model, assets):
                 raw = assets.get(digest)
                 if raw is None or sha256(raw).hexdigest() != digest:
                     raise ReportRenderError("PHOTO_UNAVAILABLE")
-                raw = _docx_thumbnail(raw)
+                raw = _docx_thumbnail(raw, (2.8, 1.0))
                 with Image.open(BytesIO(raw)) as image:
                     width, height = image.size
                 scale = min(2.8 / width, 1.0 / height, 2.54 / 96)
@@ -471,7 +471,11 @@ def _points(document, model, item):
     summary = field_value(
         "report.result_summary", RenderContext(model, item), preview=False
     )
-    document.add_paragraph("統計：" + summary)
+    # PRINTFIX2：最後項次到簽名形成分頁群組，避免只有簽名的孤頁。
+    if item.get("points"):
+        _keep_row_with_next(table.rows[-1])
+    paragraph = document.add_paragraph("統計：" + summary)
+    paragraph.paragraph_format.keep_with_next = True
 
 
 def _defects(document, item):
@@ -540,9 +544,19 @@ def _defects(document, item):
         )
         if max(len(cell.text) for cell in row.cells) < 500:
             mark_cant_split(row)
+    for row in table.rows:
+        _keep_row_with_next(row)
     paragraph = document.add_paragraph(DEFECT_NOTE)
+    paragraph.paragraph_format.keep_with_next = True
     for run in paragraph.runs:
         set_font(run, size=8.5)
+
+
+def _keep_row_with_next(row):
+    """每格所有段落一起連接，Word 與 LibreOffice 才會整列跟隨。"""
+    for cell in row.cells:
+        for paragraph in cell.paragraphs:
+            paragraph.paragraph_format.keep_with_next = True
 
 
 def _signatures(document, item):
@@ -653,7 +667,9 @@ def _photos(document, model, item, assets):
             _cells(row, ("", entry.caption))
             mark_cant_split(row)
             if not entry.continuation:
-                raw = _docx_thumbnail(assets[entry.photo["office_sha256"]])
+                raw = _docx_thumbnail(
+                    assets[entry.photo["office_sha256"]], (7.0, 5.0)
+                )
                 with Image.open(BytesIO(raw)) as image:
                     width, height = image.size
                 scale = min(7.0 / width, 5.0 / height, 2.54 / 96)
