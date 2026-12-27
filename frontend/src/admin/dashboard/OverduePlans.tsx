@@ -80,7 +80,7 @@ export function OverduePlans({
   return (
     <section className="dashboard-overdue" aria-labelledby="overdue-heading">
       <h2 id="overdue-heading">查核逾期</h2>
-      {!loaded && !failed && <p role="status">正在載入逾期查驗單…</p>}
+      {!loaded && !failed && <p role="status">正在載入查核逾期…</p>}
       {loaded && (
         <>
           <p>

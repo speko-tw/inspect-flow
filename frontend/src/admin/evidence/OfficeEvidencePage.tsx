@@ -621,16 +621,18 @@ export function OfficeEvidencePage({
           tabIndex={-1}
         >
           {error || loadError}
-          {tab && loadError && (
-            <button
-              disabled={loading}
-              onClick={() => void reload()}
-              type="button"
-            >
-              重新載入
-            </button>
-          )}
         </p>
+      )}
+      {tab && loadError && (
+        <div>
+          <button
+            disabled={loading}
+            onClick={() => void reload()}
+            type="button"
+          >
+            重新載入
+          </button>
+        </div>
       )}
       {loading && <p role="status">正在載入照片…</p>}
       {!loading && !loadError && photos.length === 0 && (

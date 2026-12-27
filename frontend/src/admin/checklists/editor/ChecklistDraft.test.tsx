@@ -134,6 +134,7 @@ it('問的時候不覆寫舊草稿：還沒選之前儲存空間的內容不變'
   mount()
   await screen.findByRole('dialog', { name: '找到暫存的草稿' })
   await new Promise((resolve) => setTimeout(resolve, 700))
+  // sleep-sync: 驗證「沒有寫入」——睡過寫入延遲後內容仍是舊草稿。
   expect(
     readProjectItemDraft<{ title: string }>(projectId, USER)?.value.title,
   ).toBe('DEMO 舊草稿')
