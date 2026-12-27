@@ -79,6 +79,10 @@ export default function SheetActionDialog({
       onConfirm={onConfirm}
     >
       {action === 'cancel' && <p>紀錄保留。不算進度、不進報告，可以恢復。</p>}
+      {action === 'cancel' &&
+        sheet.report_refs.some((ref) => ref.state !== 'ISSUED') && (
+          <p>作廢後會從未核發報告移出，相關預覽必須重新產生。</p>
+        )}
       {action === 'delete' && (
         <p>紀錄：這張單沒有任何紀錄。刪除後無法復原，操作紀錄會保留。</p>
       )}

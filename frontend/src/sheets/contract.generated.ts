@@ -1411,6 +1411,7 @@ export interface SummaryProject {
 }
 
 export interface SummaryReports {
+  print_ready: number
   pending_issue: number | null
   issued: number
   latest: LatestReport | null
@@ -2735,6 +2736,7 @@ export const shapes: Record<string, ModelShape> = {
     company_role: 'string',
   },
   SummaryReports: {
+    print_ready: 'int',
     pending_issue: 'int|null',
     issued: 'int',
     latest: 'LatestReport|null',

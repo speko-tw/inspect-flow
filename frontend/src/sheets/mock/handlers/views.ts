@@ -328,6 +328,7 @@ export const views = {
           ? live.filter((sheet) => sheet.status === 'DRAFT').length
           : null,
         reports: {
+          print_ready: 0,
           pending_issue: atLeast(role, 'inspector')
             ? [...reports.values()].filter(
                 (ref) => ref.state === 'PENDING_ISSUE',

@@ -668,10 +668,6 @@ class ErrorCode(DescribedStrEnum):
         "inspection_task.version_conflict",
         "The inspection task changed after it was loaded.",
     )
-    INSPECTION_TASK_IN_ISSUED_REPORT = (
-        "inspection_task.in_issued_report",
-        "The inspection task is part of a report and cannot be voided.",
-    )
     INSPECTION_TASK_HAS_RECORD = (
         "inspection_task.has_record",
         "The inspection task already has records and cannot be deleted.",

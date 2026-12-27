@@ -77,3 +77,37 @@ def test_change_lines_name_the_task_for_shared_titles():
     )
     assert "「柱位檢查」（任務：一樓柱位）已待重查或尚未完成。" in lines
     assert "「柱位檢查」（任務：二樓柱位）已待重查或尚未完成。" in lines
+
+
+def test_voided_sheet_is_not_described_as_a_manual_selection_change():
+    """自動移出作廢單要明講原因，不能誤導為有人取消收錄。"""
+    item = _item(90, "DEMO 查驗單", "DEMO 檢查表")
+    snapshot = {"report": {}, "project": {}, "inspection_items": [item]}
+    current = {**item, "selected": False, "ineligible_reason": "VOIDED"}
+    project = cast(
+        Any,
+        SimpleNamespace(
+            name=None, project_code=None, client_name=None, site_location=None
+        ),
+    )
+    report = cast(
+        Any, SimpleNamespace(name_override=None, text_overrides_json={})
+    )
+    lines = describe_changes(
+        snapshot=snapshot,
+        items=[current],
+        project=project,
+        report=report,
+        document_number="DEMO-RELEASE",
+        form_changed=False,
+    )
+    assert lines == ["收錄的查驗單已作廢：「DEMO 檢查表」。"]
+    manual = {**current, "ineligible_reason": None, "eligible": True}
+    assert describe_changes(
+        snapshot=snapshot,
+        items=[manual],
+        project=project,
+        report=report,
+        document_number="DEMO-RELEASE",
+        form_changed=False,
+    ) == ["收錄範圍已修改。"]

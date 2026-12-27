@@ -1935,6 +1935,7 @@ class LatestReport(Wire):
 class SummaryReports(Wire):
     """報告卡；`pending_issue` 對查閱人員回 null（RPT-R24）。"""
 
+    print_ready: StrictInt
     pending_issue: StrictInt | None
     issued: StrictInt
     latest: LatestReport | None

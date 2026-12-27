@@ -36,7 +36,7 @@ from app.models import (
     TaskInspectionItem,
 )
 from app.schemas.inspection_sheet import CorrectBasicsBody, SheetPatch
-from app.services import sheet_report_hooks as report_hooks
+from app.services import report_task_references as report_hooks
 from app.services.audit import record_audit_event
 from app.services.inspection_planning_tasks import _validate_assignee
 from app.services.lock_rows import lock_rows
@@ -544,30 +544,15 @@ def cancel_sheet(db: Session, task_id: uuid.UUID, reason: str):
             },
         )
     operator = get_current_operator(db).id
-    # 鎖前查到的與鎖後重查到的取聯集：鎖後才出現的收錄（例如剛建立的新報告）
-    # 也要處理或擋下，不能只看鎖前的集合。
-    report_ids = sorted({*open_reports, *(ref["id"] for ref in refs)}, key=str)
-    if report_ids:
-        try:
-            report_hooks.detach_task_from_open_reports(
-                db, task.id, report_ids, operator
-            )
-        except report_hooks.ReportDetachUnavailableError as error:
-            # B3 合併前不能移出：一律擋下，不得靜默作廢。
-            details: dict = {}
-            if refs:
-                details = {
-                    "report_id": str(refs[0]["id"]),
-                    "report_number": refs[0]["number"],
-                    "state": refs[0]["state"],
-                }
-            elif open_reports:
-                details = {"report_id": str(open_reports[0])}
-            raise SheetActionError(
-                ErrorCode.INSPECTION_TASK_IN_ISSUED_REPORT,
-                409,
-                details=details,
-            ) from error
+    # RPT-R42：不可把新發現的報告直接加入，否則會在鎖單後反向取鎖。
+    current_ids = {uuid.UUID(str(ref["id"])) for ref in refs}
+    if current_ids != set(open_reports):
+        raise report_hooks.ReportReferenceChangedError(
+            "作廢期間報告收錄集合已改變。"
+        )
+    report_hooks.detach_task_from_open_reports(
+        db, task.id, open_reports, operator
+    )
     before_status = task.status
     task.cancelled_from_status = before_status
     task.cancellation_reason = normalized

@@ -369,28 +369,36 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
             "/api/v1/projects/{project_id}/report-defaults",
         ): "report.issue",
     }
-    assert set(routes) == member_routes | set(
-        company_routes
-    ) | lifecycle_routes | roster_routes | report_routes | set(
-        issuance_routes
-    ) | {
-        manager_assignment,
-        manager_candidates,
-        project_update,
-        create_project,
-        cross_project_list,
-        planning_project_get,
-        workflow_summary,
-        report_preview_sources,
-        batch_member_roles,
-        apply_template,
-        save_template,
-        list_inspection_items,
-        ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
-        # T14：清單統計與進貨數量（進貨數量由處理函式限定經理與查閱）。
-        ("GET", "/api/v1/projects/{project_id}/inspection-task-stats"),
-        ("GET", "/api/v1/projects/{project_id}/intake-quantities"),
-    } | planning_routes | set(sheet_open_routes) | report_source_routes
+    assert (
+        set(routes)
+        == member_routes
+        | set(company_routes)
+        | lifecycle_routes
+        | roster_routes
+        | report_routes
+        | set(issuance_routes)
+        | {
+            manager_assignment,
+            manager_candidates,
+            project_update,
+            create_project,
+            cross_project_list,
+            planning_project_get,
+            workflow_summary,
+            report_preview_sources,
+            batch_member_roles,
+            apply_template,
+            save_template,
+            list_inspection_items,
+            ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
+            # T14：清單統計與進貨數量（進貨數量由處理函式限定經理與查閱）。
+            ("GET", "/api/v1/projects/{project_id}/inspection-task-stats"),
+            ("GET", "/api/v1/projects/{project_id}/intake-quantities"),
+        }
+        | planning_routes
+        | set(sheet_open_routes)
+        | report_source_routes
+    )
     for route, code in company_routes.items():
         declaration = routes[route]
         assert declaration is not None

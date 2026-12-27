@@ -237,6 +237,9 @@ def describe_changes(
         if item is None:
             lines.append(f"{label}已不在專案的查核資料中。")
             continue
+        if item.get("ineligible_reason") == "VOIDED":
+            lines.append(f"收錄的查驗單已作廢：{label}。")
+            continue
         if not item.get("selected", True):
             scope_changed = True
             continue

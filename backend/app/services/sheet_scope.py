@@ -22,10 +22,7 @@ from app.models import (
     InspectionResult,
     InspectionTask,
     Report,
-    ReportSelection,
-    ReportSeries,
     ResultDeficiency,
-    TaskInspectionItem,
 )
 from app.permission_codes import PermissionCode, permission_code_scope
 from app.services.access_summary import OFFICE_PERMISSION_CODES
@@ -35,6 +32,7 @@ from app.services.overdue_sheets import (
     taipei_today,
 )
 from app.services.permissions import calculate_effective_access
+from app.services.report_task_references import task_report_linked
 
 ALL_PROJECT_CODES: frozenset[str] = frozenset(
     code.value
@@ -188,33 +186,7 @@ def overdue_info(task: InspectionTask, today: date) -> dict:
     return {"is_overdue": False, "days": 0}
 
 
-# 報告收錄單的唯一接點（SHT-R45、R58、RPT-R42）：以現有報告的挑選資料
-# 判定「這張單被哪些報告收錄」。報告線 B3 提供正式的
-# `report_refs_for_tasks` 後，只換這一段的來源，清單、概況與篩選都跟著換。
 _OPEN_REPORT_STATES = ("DRAFT", "GENERATING", "PENDING_ISSUE")
-_REPORT_ITEM_TYPE = "inspection_item"
-
-
-def _report_linked(visible_states: ColumnElement[bool]) -> ColumnElement[bool]:
-    """EXISTS：這張單的檢查表被一份（可見狀態的）報告勾選收錄。
-
-    只算已勾選、未取消、未被取代的報告；挑選的來源記錄是單上的檢查項目。
-    """
-    return exists(
-        select(1)
-        .select_from(ReportSelection)
-        .join(
-            TaskInspectionItem,
-            TaskInspectionItem.id == ReportSelection.source_record_id,
-        )
-        .join(Report, Report.id == ReportSelection.report_id)
-        .where(
-            TaskInspectionItem.task_id == InspectionTask.id,
-            ReportSelection.selection_type == _REPORT_ITEM_TYPE,
-            ReportSelection.selected.is_(True),
-            visible_states,
-        )
-    )
 
 
 def in_report_condition(mode: str, scope: ViewerScope) -> ColumnElement[bool]:
@@ -241,52 +213,6 @@ def in_report_condition(mode: str, scope: ViewerScope) -> ColumnElement[bool]:
                 InspectionTask.project_id.in_(inspectors),
             ),
         )
-    linked = _report_linked(states)
+    linked = task_report_linked(states)
     completed = InspectionTask.status == "COMPLETED"
     return and_(completed, linked if mode == "ANY" else ~linked)
-
-
-def report_refs_for_tasks(
-    session: Session,
-    task_ids: list[uuid.UUID],
-    *,
-    include_unissued: bool,
-) -> dict[uuid.UUID, list[dict]]:
-    """每張單收進的報告 `{id, number, state}`；沒有紀錄的單不出現。
-
-    `include_unissued=False`（查閱人員的清單）只列已核發的現行版。
-    """
-    if not task_ids:
-        return {}
-    states = (
-        ("ISSUED", *_OPEN_REPORT_STATES) if include_unissued else ("ISSUED",)
-    )
-    rows = session.execute(
-        select(
-            TaskInspectionItem.task_id,
-            Report.id,
-            ReportSeries.document_number,
-            Report.status,
-            Report.created_at,
-        )
-        .select_from(ReportSelection)
-        .join(
-            TaskInspectionItem,
-            TaskInspectionItem.id == ReportSelection.source_record_id,
-        )
-        .join(Report, Report.id == ReportSelection.report_id)
-        .join(ReportSeries, ReportSeries.id == Report.series_id)
-        .where(
-            TaskInspectionItem.task_id.in_(task_ids),
-            ReportSelection.selection_type == _REPORT_ITEM_TYPE,
-            ReportSelection.selected.is_(True),
-            Report.status.in_(states),
-        )
-        .order_by(Report.created_at, Report.id)
-    ).all()
-    refs: dict[uuid.UUID, list[dict]] = {}
-    for task_id, report_id, number, state, _created in rows:
-        entries = refs.setdefault(task_id, [])
-        if all(entry["id"] != report_id for entry in entries):
-            entries.append({"id": report_id, "number": number, "state": state})
-    return refs

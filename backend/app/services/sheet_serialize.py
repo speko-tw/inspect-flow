@@ -39,12 +39,12 @@ from app.services.inspection_results_drafts import (
     fill_progress_batch,
     last_photo,
 )
+from app.services.report_task_references import report_refs_for_tasks
 from app.services.sheet_action_rules import allowed_actions
 from app.services.sheet_scope import (
     ViewerScope,
     deficiency_unimproved,
     overdue_info,
-    report_refs_for_tasks,
     today_taipei,
     valid_fail_results,
 )

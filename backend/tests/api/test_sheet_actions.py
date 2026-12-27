@@ -19,7 +19,7 @@ from app.models import (
     TaskCorrection,
 )
 from app.schemas import inspection_sheet as wire
-from app.services import sheet_report_hooks as hooks
+from app.services import report_task_references as hooks
 from tests.api.test_inspection_planning_api import _planning_world
 from tests.api.wire_time_guard import guard_clients
 from tests.fixed_roles import set_member_role
@@ -661,7 +661,7 @@ def test_correct_basics_keeps_the_old_values_and_needs_a_reason(
 
 
 class _FakeReports:
-    """報告線 B3 還沒合併前的測試替身：記下呼叫順序。"""
+    """報告接點的介面測試替身：記下真實契約的呼叫順序。"""
 
     def __init__(self, refs, calls):
         self.refs, self.calls = refs, calls
@@ -670,7 +670,14 @@ class _FakeReports:
         monkeypatch.setattr(
             hooks,
             "lock_open_reports_for_task",
-            lambda db, task_id: self.calls.append("lock_reports") or [],
+            lambda db, task_id: (
+                self.calls.append("lock_reports")
+                or [
+                    UUID(str(ref["id"]))
+                    for ref in self.refs
+                    if ref["state"] != "ISSUED"
+                ]
+            ),
         )
         monkeypatch.setattr(
             hooks,
@@ -736,8 +743,10 @@ def test_issued_report_blocks_the_void_with_its_number(
     assert db_session.get(InspectionTask, UUID(task_id)).status == "COMPLETED"
 
 
-def test_a_sheet_in_an_open_report_is_never_voided_silently(db_session, world):
-    """B3 合併前移出做不到：一律 409，單不變，也不留下事件（報告線接點）。"""
+def test_void_detaches_open_report_and_restore_does_not_recollect(
+    db_session, world
+):
+    """RPT-R42：作廢同交易移出草稿；恢復不會自動重新收錄。"""
     from app.models import (
         Project,
         Report,
@@ -774,14 +783,38 @@ def test_a_sheet_in_an_open_report_is_never_voided_silently(db_session, world):
         f"/api/v1/inspection-tasks/{task.id}:cancel",
         json={"reason": "DEMO"},
     )
-    assert response.status_code == 409, response.text
-    assert response.json()["error"]["code"] == (
-        "inspection_task.in_issued_report"
+    assert response.status_code == 200, response.text
+    db_session.expire_all()
+    cancelled = db_session.get(InspectionTask, task.id)
+    assert cancelled.status == "CANCELLED"
+    assert cancelled.cancelled_from_status == "IN_PROGRESS"
+    assert db_session.get(Report, data["report"].id).preview_stale is True
+    assert (
+        db_session.scalars(
+            select(ReportSelection).where(
+                ReportSelection.report_id == data["report"].id
+            )
+        ).all()
+        == []
     )
-    assert response.json()["error"]["details"]["state"] == "DRAFT"
+    assert (
+        len(_events(db_session, str(task.id), "inspection_task.cancelled"))
+        == 1
+    )
+    restored = world["admin"].post(
+        f"/api/v1/inspection-tasks/{task.id}:restore"
+    )
+    assert restored.status_code == 200, restored.text
     db_session.expire_all()
     assert db_session.get(InspectionTask, task.id).status == "IN_PROGRESS"
-    assert _events(db_session, str(task.id), "inspection_task.cancelled") == []
+    assert (
+        db_session.scalars(
+            select(ReportSelection).where(
+                ReportSelection.report_id == data["report"].id
+            )
+        ).all()
+        == []
+    )
 
 
 def _extras(db, world):

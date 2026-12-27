@@ -3,8 +3,9 @@
 from collections import defaultdict
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.api.errors import APIError, ErrorCode
 from app.models import (
@@ -32,6 +33,27 @@ _VISIBLE_STATES = (*_OPEN_STATES, "ISSUED")
 
 class ReportReferenceChangedError(RuntimeError):
     """鎖單後報告收錄集合改變，呼叫端應回滾並重試整筆交易。"""
+
+
+def task_report_linked(
+    visible_states: ColumnElement[bool],
+) -> ColumnElement[bool]:
+    """清單、概況與報告來源共用同一個收錄判定（RPT-R42、SHT-R58）。"""
+    return exists(
+        select(1)
+        .select_from(ReportSelection)
+        .join(
+            TaskInspectionItem,
+            TaskInspectionItem.id == ReportSelection.source_record_id,
+        )
+        .join(Report, Report.id == ReportSelection.report_id)
+        .where(
+            TaskInspectionItem.task_id == InspectionTask.id,
+            ReportSelection.selection_type == "inspection_item",
+            ReportSelection.selected.is_(True),
+            visible_states,
+        )
+    )
 
 
 def _task_item_ids(db: Session, task_ids: list[UUID]) -> dict[UUID, set[UUID]]:
@@ -148,31 +170,8 @@ def lock_open_reports_for_task(db: Session, task_id: UUID) -> list[UUID]:
         report = lock_report_row(db, report_id)
         if report is None:
             raise ReportReferenceChangedError("報告已移除，請重試作廢。")
-        if report.status == "ISSUED":
-            number = db.scalar(
-                select(ReportSeries.document_number).where(
-                    ReportSeries.id == report.series_id
-                )
-            )
-            raise APIError(
-                ErrorCode.INSPECTION_TASK_IN_ISSUED_REPORT,
-                409,
-                details={"report_id": str(report.id), "report_number": number},
-            )
         if report.status in _OPEN_STATES:
             locked.append(report.id)
-    for reference in report_refs_for_tasks(
-        db, [task_id], include_unissued=True
-    )[task_id]:
-        if reference["state"] == "ISSUED":
-            raise APIError(
-                ErrorCode.INSPECTION_TASK_IN_ISSUED_REPORT,
-                409,
-                details={
-                    "report_id": reference["id"],
-                    "report_number": reference["number"],
-                },
-            )
     return locked
 
 

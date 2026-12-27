@@ -140,6 +140,32 @@ describe('內業單頁的動作契約', () => {
     expect(screen.getByText(/要作廢這張單，請找/)).toBeVisible()
   })
 
+  it('作廢已收錄的單，事前與成功後都說明移出未核發報告', async () => {
+    await show('COMPLETED', 'manager', (mock, id) => {
+      mock.controls.world().reports.set(id, [
+        {
+          id: '6c1f0e0a-0000-4000-8000-000000000099',
+          number: 'DEMO-RELEASE',
+          state: 'DRAFT',
+        },
+      ])
+    })
+    fireEvent.click(screen.getByRole('button', { name: '作廢這張單' }))
+    expect(
+      screen.getByText('作廢後會從未核發報告移出，相關預覽必須重新產生。'),
+    ).toBeVisible()
+    fireEvent.change(screen.getByLabelText('原因（必填）'), {
+      target: { value: 'DEMO 開錯單' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '確認作廢' }))
+    expect(
+      await screen.findByText(
+        '已作廢，並從未核發報告移出；相關預覽需重新產生。',
+      ),
+    ).toBeVisible()
+    expect(screen.queryByRole('link', { name: /DEMO-RELEASE/ })).toBeNull()
+  })
+
   it('作廢原因必填且限制200字，成功後可恢復原狀態', async () => {
     const app = await show('PENDING')
     fireEvent.click(screen.getByRole('button', { name: '作廢這張單' }))

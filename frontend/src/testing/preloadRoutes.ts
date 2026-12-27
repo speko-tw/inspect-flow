@@ -19,6 +19,8 @@ export async function preloadLazyRoutes(): Promise<void> {
     import('../admin/audit-log/AuditLogPage'),
     import('../admin/templates/TemplatesPage'),
     import('../admin/reports/ReportTemplatesPage'),
+    import('../admin/reports/ReportHistoryPage'),
+    import('../admin/reports/ReportWorkspace'),
     import('../admin/templates/suggestions/SuggestionRoutes'),
     import('../admin/checklists/list/ChecklistLibraryPage'),
     import('../admin/checklists/list/ChecklistsPage'),

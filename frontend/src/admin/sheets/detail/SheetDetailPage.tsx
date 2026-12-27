@@ -331,7 +331,11 @@ export default function SheetDetailPage({
           old && old.id === latest.id ? { ...old, ...latest } : old,
         )
       }
-      setNotice(DONE[action])
+      setNotice(
+        action === 'cancel' && sheet.report_refs.length > 0
+          ? '已作廢，並從未核發報告移出；相關預覽需重新產生。'
+          : DONE[action],
+      )
       setAction(null)
       if (action === 'cancel' && reopen) {
         leaveGuard.allowNavigation(() =>

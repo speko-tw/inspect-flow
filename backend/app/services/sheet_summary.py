@@ -22,6 +22,7 @@ from app.models import (
     ReportSeries,
     ResultDeficiency,
 )
+from app.services.report_print_ready import count_print_ready
 from app.services.sheet_queries import (
     SheetFilters,
     filter_conditions,
@@ -209,6 +210,7 @@ def summary_reports(db: Session, scope: ViewerScope, project_id: UUID) -> dict:
         .limit(1)
     ).first()
     return {
+        "print_ready": count_print_ready(db, project_id),
         "pending_issue": (
             int(counts.get("PENDING_ISSUE", 0))
             if scope.can_inspect(project_id)

@@ -125,9 +125,9 @@ def test_refs_are_unique_and_exclude_historical_or_cancelled(
     assert len(readonly[task_id]) == int(status == "ISSUED")
     with acting_as(actor):
         if status == "ISSUED":
-            with pytest.raises(APIError) as caught:
-                lock_open_reports_for_task(db_session, task_id)
-            assert caught.value.status_code == 409
+            # 鎖定接點只取鎖；作廢 API 在重驗權限後才判斷已核發守門。
+            assert lock_open_reports_for_task(db_session, task_id) == []
+            assert visible[task_id][0]["state"] == "ISSUED"
         else:
             locked = lock_open_reports_for_task(db_session, task_id)
             detach_task_from_open_reports(

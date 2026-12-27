@@ -208,7 +208,12 @@ describe('SHT 概況', () => {
   it('報告卡顯示核發資料，pending 為 null 時不洩漏未核發數量', () => {
     show({
       viewer_permission_codes: ['project.read', 'inspection_result.read'],
-      reports: { pending_issue: null, issued: 2, latest: null },
+      reports: {
+        print_ready: 0,
+        pending_issue: null,
+        issued: 2,
+        latest: null,
+      },
     })
     expect(screen.queryByText(/待核發/)).toBeNull()
     expect(screen.getByText(/已核發/)).toHaveTextContent('2 份，可查看')
