@@ -8,6 +8,7 @@ import {
   validateRows,
 } from './model'
 import { createMockSheets } from '../../../sheets/mock'
+import { checklistContentVersion } from '../../../sheets/mock/handlers/checklists'
 
 const eight = '項次名稱\t判定\t標準內容\t單位\t照片至少\t說明\t實測欄\t選填'
 
@@ -286,9 +287,10 @@ it('重排既有項目預覽為 TEXT_ONLY，套用保留結果、照片與欄位
   )
   const inspection_points = toPoints(checklist.points.map(fromPoint).reverse())
   const path = { pid: world.project.id, item_id: checklist.id }
+  const content_version = checklistContentVersion(checklist)
   const preview = await transport('checklists.preview_change', {
     path,
-    body: { inspection_points },
+    body: { inspection_points, content_version },
   })
   const impact = preview.data.open_sheets.find((item) => item.id === sheet.id)!
   expect(impact.points.length).toBeGreaterThan(0)
@@ -297,7 +299,12 @@ it('重排既有項目預覽為 TEXT_ONLY，套用保留結果、照片與欄位
   )
   await transport('checklists.update', {
     path,
-    body: { inspection_points, apply_to_open_sheets: true },
+    body: {
+      inspection_points,
+      content_version,
+      preview_token: preview.data.preview_token,
+      apply_to_open_sheets: true,
+    },
   })
   expect(sheet.points.map((point) => point.point_id)).toEqual(
     previous.points.map((point) => point.point_id).reverse(),

@@ -198,7 +198,14 @@ it.each([false, true])(
   async (reinspect) => {
     const { checklistsApi } = await import('../../../sheets')
     const record = mock.controls.world().checklists[0]
+    // 預覽是假的，所以 token 也是假的：儲存也用假的，只驗證送出的選擇。
+    const update = vi
+      .spyOn(checklistsApi, 'update')
+      .mockResolvedValue(
+        {} as Awaited<ReturnType<typeof checklistsApi.update>>,
+      )
     vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue({
+      preview_token: 'demo-token',
       completed_sheet_count: 3,
       open_sheets: [
         {
@@ -240,10 +247,10 @@ it.each([false, true])(
     expect(save).toBeEnabled()
     fireEvent.click(save)
     await screen.findByText('已回檢查表')
-    expect(
-      mock.controls.calls.find((call) => call.id === 'checklists.update')!.args
-        .body,
-    ).toMatchObject({ apply_to_open_sheets: true, reinspect })
+    expect(update.mock.calls[0][2]).toMatchObject({
+      apply_to_open_sheets: true,
+      reinspect,
+    })
   },
 )
 it('儲存失敗可繼續編輯再試，內容不丟失', async () => {
@@ -463,6 +470,7 @@ it('改選沒有代碼的系統不沿用原代碼', async () => {
 it('選過重查再改為不套用時不送 reinspect', async () => {
   const { checklistsApi } = await import('../../../sheets')
   vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue({
+    preview_token: 'demo-token',
     completed_sheet_count: 0,
     open_sheets: [
       {
@@ -641,6 +649,7 @@ it('既有項目重排的預覽與儲存都送回原 id', async () => {
   const points = mock.controls.world().checklists[0].points
   const ids = points.map((point) => point.id)
   const preview = vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue({
+    preview_token: 'demo-token',
     completed_sheet_count: 0,
     open_sheets: [],
   })
@@ -714,7 +723,7 @@ it('套用儲存的欄位錯誤收起確認框並就地提示', async () => {
   )
 })
 
-// ── preview_token（預留）：後端補上契約前，有給就帶、沒給就不帶 ──
+// ── preview_token、content_version（後端契約）──
 type ChangeKind = 'TEXT_ONLY' | 'STANDARD' | 'STRUCTURAL' | 'REMOVED' | 'ADDED'
 const open = (id: string, change: ChangeKind = 'TEXT_ONLY') => ({
   id,
@@ -722,11 +731,16 @@ const open = (id: string, change: ChangeKind = 'TEXT_ONLY') => ({
   status: 'IN_PROGRESS' as const,
   points: [{ point_id: 'p', change, has_result: false }],
 })
-function previewOf(token?: string, openSheets = [open('a')]) {
+function previewOf(
+  token = 'demo-token',
+  openSheets = [open('a')],
+  draftCount?: number,
+) {
   return {
+    preview_token: token,
     completed_sheet_count: 2,
     open_sheets: openSheets,
-    ...(token ? { preview_token: token } : {}),
+    ...(draftCount === undefined ? {} : { draft_count: draftCount }),
   } as Awaited<
     ReturnType<
       (typeof import('../../../sheets'))['checklistsApi']['previewChange']
@@ -749,7 +763,10 @@ it('預覽附的 token 在選完套用範圍後原樣帶進儲存', async () => 
   fireEvent.click(dialog.getByLabelText('只改檢查表，現有查驗單不動'))
   fireEvent.click(dialog.getByRole('button', { name: '儲存檢查表' }))
   await screen.findByText('已回檢查表')
-  expect(update.mock.calls[0][2]).toMatchObject({ preview_token: 'tok-1' })
+  expect(update.mock.calls[0][2]).toMatchObject({
+    preview_token: 'tok-1',
+    content_version: expect.any(String),
+  })
 })
 
 it('沒有影響任何單的修改也帶 token，直接儲存', async () => {
@@ -767,32 +784,19 @@ it('沒有影響任何單的修改也帶 token，直接儲存', async () => {
   expect(update.mock.calls[0][2]).toMatchObject({ preview_token: 'tok-2' })
 })
 
-it('後端還沒給 token 時照舊儲存，不送空的 preview_token', async () => {
-  const { checklistsApi } = await import('../../../sheets')
-  vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue(previewOf())
-  const update = vi
-    .spyOn(checklistsApi, 'update')
-    .mockResolvedValue({} as Awaited<ReturnType<typeof checklistsApi.update>>)
-  mount(true)
-  await screen.findByLabelText('檢查表名稱', { exact: false })
-  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
-  const dialog = within(await screen.findByRole('dialog'))
-  fireEvent.click(dialog.getByLabelText('只改檢查表，現有查驗單不動'))
-  fireEvent.click(dialog.getByRole('button', { name: '儲存檢查表' }))
-  await screen.findByText('已回檢查表')
-  expect(update.mock.calls[0][2]).not.toHaveProperty('preview_token')
-})
-
 it('token 過期（409）：什麼都沒存，重取影響請使用者再看一次，再存用新 token', async () => {
   const { checklistsApi, SheetsApiError } = await import('../../../sheets')
   const preview = vi
     .spyOn(checklistsApi, 'previewChange')
     .mockResolvedValueOnce(previewOf('old'))
-    .mockResolvedValueOnce(previewOf('new', [open('a'), open('b')]))
   const update = vi
     .spyOn(checklistsApi, 'update')
     .mockRejectedValueOnce(
-      new SheetsApiError(409, 'project_inspection_item.preview_stale'),
+      new SheetsApiError(
+        409,
+        'project_inspection_item.preview_stale',
+        previewOf('new', [open('a'), open('b')]),
+      ),
     )
     .mockResolvedValueOnce(
       {} as Awaited<ReturnType<typeof checklistsApi.update>>,
@@ -808,7 +812,8 @@ it('token 過期（409）：什麼都沒存，重取影響請使用者再看一�
   await waitFor(() =>
     expect(screen.getByText(/有 2 張未完成的查驗單會受影響/)).toBeVisible(),
   )
-  expect(preview).toHaveBeenCalledTimes(2)
+  // 409 的 details 就是新的影響預覽，不必再算一次。
+  expect(preview).toHaveBeenCalledTimes(1)
   expect(screen.queryByText('已回檢查表')).toBeNull()
   expect(screen.getByText(/剛剛有變動，影響範圍已重新計算/)).toBeVisible()
   dialog = within(screen.getByRole('dialog'))
@@ -821,13 +826,17 @@ it('token 過期（409）：什麼都沒存，重取影響請使用者再看一�
 
 it('token 過期且新的影響已不含未完成單：回到表單提醒，再按儲存才會存', async () => {
   const { checklistsApi, SheetsApiError } = await import('../../../sheets')
-  vi.spyOn(checklistsApi, 'previewChange')
-    .mockResolvedValueOnce(previewOf('old', []))
-    .mockResolvedValueOnce(previewOf('new', []))
+  vi.spyOn(checklistsApi, 'previewChange').mockResolvedValueOnce(
+    previewOf('old', []),
+  )
   const update = vi
     .spyOn(checklistsApi, 'update')
     .mockRejectedValueOnce(
-      new SheetsApiError(409, 'project_inspection_item.preview_stale'),
+      new SheetsApiError(
+        409,
+        'project_inspection_item.preview_stale',
+        previewOf('new', []),
+      ),
     )
   mount(true)
   await screen.findByLabelText('檢查表名稱', { exact: false })
@@ -943,14 +952,10 @@ it('輸入法選字中的 Enter 不會送出表單', async () => {
 
 it('儲存逾時：不說沒存，只說還不確定；再確認時已經存到就回清單', async () => {
   const { checklistsApi } = await import('../../../sheets')
-  vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue({
-    completed_sheet_count: 0,
-    open_sheets: [],
-  })
   const real = checklistsApi.update
   vi.spyOn(checklistsApi, 'update').mockImplementation(async (...args) => {
-    // 伺服器其實存了（只改檢查表、不動現有查驗單），只是回應沒回來。
-    await real(args[0], args[1], { ...args[2], apply_to_open_sheets: false })
+    // 伺服器其實存了，只是回應沒回來。
+    await real(...args)
     throw new SheetsTimeoutError('PATCH')
   })
   mount(true)
@@ -959,6 +964,9 @@ it('儲存逾時：不說沒存，只說還不確定；再確認時已經存到�
     { target: { value: '逾時前已存的名稱' } },
   )
   fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  fireEvent.click(dialog.getByLabelText('只改檢查表，現有查驗單不動'))
+  fireEvent.click(dialog.getByRole('button', { name: '儲存檢查表' }))
   expect(await screen.findByText(/還不確定有沒有存到/)).toBeVisible()
   expect(screen.queryByText(/尚未儲存|沒有儲存|這次沒有存到/)).toBeNull()
   // 不確定時不能直接再送一次（可能重複寫入）。
@@ -970,6 +978,7 @@ it('儲存逾時：不說沒存，只說還不確定；再確認時已經存到�
 it('儲存逾時後重新確認發現沒存到：講清楚沒存、內容還在、可以再存', async () => {
   const { checklistsApi } = await import('../../../sheets')
   vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue({
+    preview_token: 'demo-token',
     completed_sheet_count: 0,
     open_sheets: [],
   })
@@ -1018,14 +1027,6 @@ it('別人先改過：我填的都留著，並排列出差異，選完才合成�
 })
 
 it('別人先改過：整張保留我的，之後存的是我的內容（明確選擇，不是被蓋掉）', async () => {
-  const { checklistsApi } = await import('../../../sheets')
-  vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue({
-    completed_sheet_count: 0,
-    open_sheets: [],
-  })
-  const update = vi
-    .spyOn(checklistsApi, 'update')
-    .mockResolvedValue({} as Awaited<ReturnType<typeof checklistsApi.update>>)
   mount(true)
   const name = await screen.findByLabelText('檢查表名稱', { exact: false })
   mock.controls.world().checklists[0].title = '對方改的名稱'
@@ -1034,14 +1035,19 @@ it('別人先改過：整張保留我的，之後存的是我的內容（明確�
   const panel = within(await screen.findByTestId('checklist-conflict'))
   fireEvent.click(panel.getByRole('button', { name: '整張保留我的' }))
   expect(name).toHaveValue('我改的名稱')
+  // 合成後換了內容版本，這次預覽與儲存都不會再被擋。
   fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  fireEvent.click(dialog.getByLabelText('只改檢查表，現有查驗單不動'))
+  fireEvent.click(dialog.getByRole('button', { name: '儲存檢查表' }))
   await screen.findByText('已回檢查表')
-  expect(update.mock.calls[0][2]).toMatchObject({ title: '我改的名稱' })
+  expect(mock.controls.world().checklists[0].title).toBe('我改的名稱')
 })
 
 it('伺服器回 409 changed：同樣不存，列出差異（內容版本不符）', async () => {
   const { checklistsApi } = await import('../../../sheets')
   vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue({
+    preview_token: 'demo-token',
     completed_sheet_count: 0,
     open_sheets: [],
   })
@@ -1050,17 +1056,76 @@ it('伺服器回 409 changed：同樣不存，列出差異（內容版本不符�
     .mockImplementationOnce(async () => {
       // 預覽之後、儲存之前，對方剛好存了。
       mock.controls.world().checklists[0].title = '對方剛存的名稱'
-      throw new SheetsApiError(409, 'project_inspection_item.changed')
+      throw new SheetsApiError(409, 'project_inspection_item.changed', {
+        content_version: 'newer',
+        updated_by: { id: 'u-an', name_zh: '小安' },
+        updated_at: '2026-12-27T00:00:00Z',
+      })
     })
   mount(true)
   const name = await screen.findByLabelText('檢查表名稱', { exact: false })
   fireEvent.change(name, { target: { value: '我的名稱' } })
   fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
   const panel = within(await screen.findByTestId('checklist-conflict'))
+  expect(panel.getByText('小安剛才改過這張檢查表')).toBeVisible()
   expect(
     panel.getByRole('group', { name: '兩份檢查表內容' }),
   ).toHaveTextContent('對方剛存的名稱')
   expect(update).toHaveBeenCalledTimes(1)
   expect(screen.queryByText('已回檢查表')).toBeNull()
   expect(name).toHaveValue('我的名稱')
+})
+
+it('預覽框明講會清掉幾項暫存草稿（有才顯示）', async () => {
+  const { checklistsApi } = await import('../../../sheets')
+  vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue(
+    previewOf('t', [open('a', 'STRUCTURAL')], 3),
+  )
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.getByText(/3 項暫存草稿/)).toBeVisible()
+})
+
+it('沒有暫存草稿時不提草稿', async () => {
+  const { checklistsApi } = await import('../../../sheets')
+  vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue(
+    previewOf('t', [open('a')], 0),
+  )
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.queryByText(/暫存草稿/)).toBeNull()
+})
+
+it('預覽與儲存送的是同一份內容：新欄位的 client_id 不變（否則數值標準會誤報過期）', async () => {
+  const { checklistsApi } = await import('../../../sheets')
+  const preview = vi.spyOn(checklistsApi, 'previewChange')
+  const update = vi.spyOn(checklistsApi, 'update')
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  // 新增一列帶數值標準的項目（會產生新的實測欄與 client_id）。
+  const n = screen.getAllByLabelText(/^檢查項目 /).length
+  const at = (name: string) => screen.getByLabelText(`${name} 第 ${n} 項`)
+  fireEvent.change(at('檢查項目'), { target: { value: '新增的數值項目' } })
+  fireEvent.change(at('怎麼記錄'), { target: { value: 'number' } })
+  fireEvent.change(at('標準方式'), { target: { value: 'numeric' } })
+  fireEvent.change(at('標準'), { target: { value: '≥ 2' } })
+  fireEvent.change(at('單位'), { target: { value: 'mm' } })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  fireEvent.click(dialog.getByLabelText('只改檢查表，現有查驗單不動'))
+  fireEvent.click(dialog.getByRole('button', { name: '儲存檢查表' }))
+  await screen.findByText('已回檢查表')
+  const previewed = preview.mock.calls[0][2].inspection_points
+  const saved = update.mock.calls[0][2].inspection_points
+  expect(saved).toEqual(previewed)
+  const added = saved!.find((point) => point.title === '新增的數值項目')!
+  const field = added.measurement_fields![0]
+  expect(field.client_id).toBeTruthy()
+  expect(added.numeric_standard?.measurement_field_client_id).toBe(
+    field.client_id,
+  )
 })

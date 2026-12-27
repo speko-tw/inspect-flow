@@ -1,6 +1,10 @@
 import { createRoot } from 'react-dom/client'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { enableSheetsMock, checklistsApi } from '../../../../sheets'
+import {
+  enableSheetsMock,
+  checklistsApi,
+  type ChecklistPatch,
+} from '../../../../sheets'
 import ChecklistEditorPage from '../ChecklistEditorPage'
 import { newField } from '../model'
 import AppHeader from '../../../../layout/AppHeader'
@@ -38,7 +42,7 @@ async function start() {
     }))
   }
   if (params.get('data') === 'time' && record) {
-    await checklistsApi.update(world.project.id, record.id, {
+    const patch: Omit<ChecklistPatch, 'content_version' | 'preview_token'> = {
       inspection_points: [
         {
           sequence: 1,
@@ -56,6 +60,22 @@ async function start() {
         },
       ],
       apply_to_open_sheets: false,
+    }
+    // 契約要求帶內容版本與預覽 token：先讀目前版本，再取預覽。
+    const page = await checklistsApi.list(world.project.id, { limit: 100 })
+    const current = page.items.find((item) => item.id === record.id)!
+    const impact = await checklistsApi.previewChange(
+      world.project.id,
+      record.id,
+      {
+        inspection_points: patch.inspection_points,
+        content_version: current.content_version,
+      },
+    )
+    await checklistsApi.update(world.project.id, record.id, {
+      ...patch,
+      content_version: current.content_version,
+      preview_token: impact.preview_token,
     })
   }
   const edit = params.has('edit') && record

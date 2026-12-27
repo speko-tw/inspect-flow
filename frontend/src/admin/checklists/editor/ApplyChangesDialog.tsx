@@ -75,6 +75,13 @@ export function ApplyChangesDialog({
       <p>有 {preview.open_sheets.length} 張未完成的查驗單會受影響。</p>
       <p>已完成的 {preview.completed_sheet_count} 張查驗單一律不動。</p>
       {/* 先看會發生什麼：每一種變動各影響幾張單，再選要不要套用。 */}
+      {!!preview.draft_count && (
+        // 重新查核會把已暫存、還沒送出的草稿標成歷史，要重填：先講清楚。
+        <p>
+          其中有 {preview.draft_count} 項暫存草稿，重新查核時會標成歷史紀錄，
+          要重新填。
+        </p>
+      )}
       <ul className="checklist-impact-summary" aria-label="這次修改的影響">
         {changeSummary.map(([change, sheets]) => (
           <li key={change}>

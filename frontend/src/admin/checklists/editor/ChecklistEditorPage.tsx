@@ -33,20 +33,10 @@ import * as projectShell from '../../projectHome/ProjectSectionShell'
 import { filledPointRows, type PointRow } from '../../templates/batchRows'
 import { createBlankPointRow } from '../../templates/pointRowIdentity'
 import { ApplyChangesDialog } from './ApplyChangesDialog'
-import {
-  PREVIEW_STALE_CODE,
-  previewTokenOf,
-  withPreviewToken,
-} from './previewToken'
 import { EditorPointRow } from './EditorPointRow'
 import { ChecklistLifecycle } from './ChecklistLifecycle'
 import { ChecklistConflict } from './ChecklistConflict'
-import {
-  diffForms,
-  formFromRecord,
-  snapshotOf,
-  type FormState,
-} from './conflict'
+import { formFromRecord, snapshotOf, type FormState } from './conflict'
 import {
   blankRows,
   fromPoint,
@@ -79,6 +69,19 @@ function errorMessage(error: unknown): string {
 /** T22：專案檢查表新增與修改，共用資料層與可預覽的貼上編輯器。 */
 /** 別人先改過這張檢查表（內容版本不符）。 */
 const CHANGED_CODE = 'project_inspection_item.changed'
+
+/** 看過的影響預覽已過期（別人先改、或有單剛被填）。 */
+const PREVIEW_STALE_CODE = 'project_inspection_item.preview_stale'
+
+/** 409 preview_stale 的 details 是不是一份完整的影響預覽。 */
+function isImpact(value: unknown): value is ChecklistPreview {
+  const item = value as Partial<ChecklistPreview> | null
+  return (
+    !!item &&
+    typeof item.preview_token === 'string' &&
+    Array.isArray(item.open_sheets)
+  )
+}
 
 /** 別人先改了，或有單剛被填：影響範圍已重算，請使用者再看一次。 */
 const STALE_MESSAGE =
@@ -123,7 +126,9 @@ function ChecklistEditorForm() {
   const [previewVersion, setPreviewVersion] = useState(0)
   const [pendingBody, setPendingBody] = useState<ChecklistCreate | null>(null)
   // 預覽附的 token：儲存時帶回去，證明「這一份影響是你看過的」。
-  const [pendingToken, setPendingToken] = useState<string | undefined>()
+  const [pendingToken, setPendingToken] = useState('')
+  // 表單開啟時讀到的內容版本：預覽與儲存都要帶，伺服器用它擋掉別人先存的改動。
+  const [contentVersion, setContentVersion] = useState('')
   const [inactive, setInactive] = useState(false)
   // 開啟（或上次合併）時的內容：存之前拿它和伺服器現況比，不同就是別人先改過。
   const [baseForm, setBaseForm] = useState<FormState | null>(null)
@@ -185,6 +190,7 @@ function ChecklistEditorForm() {
         const name = found?.default_system?.name ?? ''
         setRecord(found ?? null)
         setBaseForm(found ? formFromRecord(found) : null)
+        setContentVersion(found?.content_version ?? '')
         setTitle(found?.title ?? '')
         setType(type)
         setSystem(name)
@@ -324,7 +330,7 @@ function ChecklistEditorForm() {
   }
 
   /** 別人先改過：什麼都不存，並排列出兩份不一樣的地方讓使用者選。 */
-  function openConflict(latest: ChecklistOut) {
+  function openConflict(latest: ChecklistOut, name?: string) {
     setPreview(null)
     setUncertain(false)
     setError('')
@@ -332,7 +338,7 @@ function ChecklistEditorForm() {
       mine: currentForm(),
       theirs: formFromRecord(latest),
       record: latest,
-      name: '其他人',
+      name: name || '其他人',
     })
   }
 
@@ -346,6 +352,7 @@ function ChecklistEditorForm() {
     setRows(merged.rows)
     setRecord(conflict.record)
     setBaseForm(conflict.theirs)
+    setContentVersion(conflict.record.content_version)
     // 「沒存的變更」以對方的版本為準：合成後和對方不同的部分才算尚未儲存。
     setInitial(snapshotOf(conflict.theirs))
     setErrors({})
@@ -382,7 +389,7 @@ function ChecklistEditorForm() {
         navigation.allowNavigation(() =>
           navigate(back, { state: { checklistSaved: true } }),
         )
-      } else if (baseForm && latestSnapshot === snapshotOf(baseForm)) {
+      } else if (latest.content_version === contentVersion) {
         setUncertain(false)
         setError('這次沒有存到，你填的內容還在，可以再存一次。')
       } else openConflict(latest)
@@ -404,36 +411,37 @@ function ChecklistEditorForm() {
       cause.code !== CHANGED_CODE
     )
       return false
-    const current = cause.current as ChecklistOut | undefined
-    const latest =
-      current && typeof current === 'object' && 'title' in current
-        ? current
-        : await fetchLatest()
+    const latest = await fetchLatest()
     if (!latest) return false
-    openConflict(latest)
+    const by = (cause.details as { updated_by?: { name_zh?: string } } | null)
+      ?.updated_by
+    openConflict(latest, by?.name_zh)
     return true
+  }
+
+  /** 取影響預覽（帶開啟時的內容版本，別人先存過會回 409 changed）。 */
+  function previewImpact(body: ChecklistCreate): Promise<ChecklistPreview> {
+    return checklistsApi.previewChange(projectId, checklistId!, {
+      ...body,
+      content_version: contentVersion,
+    })
   }
 
   async function persist(
     body: ChecklistCreate,
     apply?: boolean,
     reinspect?: boolean,
-    token?: string,
+    token = '',
   ) {
     try {
       if (checklistId)
-        await checklistsApi.update(
-          projectId,
-          checklistId,
-          withPreviewToken(
-            {
-              ...body,
-              ...(apply !== undefined ? { apply_to_open_sheets: apply } : {}),
-              ...(apply && reinspect !== undefined ? { reinspect } : {}),
-            },
-            token,
-          ),
-        )
+        await checklistsApi.update(projectId, checklistId, {
+          ...body,
+          content_version: contentVersion,
+          preview_token: token,
+          ...(apply !== undefined ? { apply_to_open_sheets: apply } : {}),
+          ...(apply && reinspect !== undefined ? { reinspect } : {}),
+        })
       else await checklistsApi.create(projectId, body)
       navigation.allowNavigation(() =>
         navigate(back, {
@@ -461,14 +469,10 @@ function ChecklistEditorForm() {
         ].includes(cause.code ?? '')
       ) {
         setPreviewVersion((value) => value + 1)
-        const impact = await checklistsApi.previewChange(
-          projectId,
-          checklistId,
-          body,
-        )
+        const impact = await previewImpact(body)
         setPreview(impact)
         setPendingBody(body)
-        setPendingToken(previewTokenOf(impact))
+        setPendingToken(impact.preview_token)
         setError('查驗單使用狀況已更新，請重新選擇套用範圍。')
       } else if (
         checklistId &&
@@ -478,13 +482,12 @@ function ChecklistEditorForm() {
         // 你看過的影響已經過期（別人先存了、或有單剛被填）：什麼都沒改，
         // 重取影響讓使用者重看一次，不拿舊的選擇直接套用。
         setPreviewVersion((value) => value + 1)
-        const impact = await checklistsApi.previewChange(
-          projectId,
-          checklistId,
-          body,
-        )
+        // 409 的 details 就是最新的影響預覽；沒帶才重算。
+        const impact = isImpact(cause.details)
+          ? cause.details
+          : await previewImpact(body)
         setPendingBody(body)
-        setPendingToken(previewTokenOf(impact))
+        setPendingToken(impact.preview_token)
         setError(STALE_MESSAGE)
         if (impact.open_sheets.length) setPreview(impact)
         else setPreview(null)
@@ -515,23 +518,6 @@ function ChecklistEditorForm() {
       }
       setBusy(true)
       setMergedNote('')
-      if (checklistId && baseForm) {
-        // 存之前先和伺服器現況比：開啟後別人存過，就不能拿舊內容蓋上去。
-        const latest = await fetchLatest()
-        if (
-          latest &&
-          snapshotOf(formFromRecord(latest)) !== snapshotOf(baseForm)
-        ) {
-          const theirs = formFromRecord(latest)
-          if (diffForms(baseForm, currentForm(), theirs).items.length === 0) {
-            // 對方改的和我現在的一樣：不算衝突，更新基準後照常儲存。
-            setBaseForm(theirs)
-          } else {
-            openConflict(latest)
-            return
-          }
-        }
-      }
       const selected = systems.find((item) => item.name === system)
       const body: ChecklistCreate = {
         title: title.trim(),
@@ -550,19 +536,14 @@ function ChecklistEditorForm() {
         inspection_points: toPoints(rows),
       }
       if (checklistId) {
-        const impact = await checklistsApi.previewChange(
-          projectId,
-          checklistId,
-          body,
-        )
-        const token = previewTokenOf(impact)
+        const impact = await previewImpact(body)
         if (impact.open_sheets.length) {
           setPendingBody(body)
-          setPendingToken(token)
+          setPendingToken(impact.preview_token)
           setPreview(impact)
           return
         }
-        await persist(body, undefined, undefined, token)
+        await persist(body, undefined, undefined, impact.preview_token)
         return
       }
       await persist(body)
