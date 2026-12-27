@@ -515,7 +515,7 @@ def _photo_details(env, number: int) -> dict[str, str]:
         document = Document(BytesIO(stream.read()))
     for table in document.tables:
         for row in table.rows:
-            lines = [p.text for p in row.cells[-1].paragraphs]
+            lines = row.cells[-1].text.splitlines()
             if lines and lines[0] == f"照片 {number}":
                 return dict(line.split("：", 1) for line in lines[1:])
     raise AssertionError(f"找不到照片 {number}")
@@ -536,13 +536,17 @@ def test_a_photo_of_a_point_without_judgment_is_not_an_overview(env):
     )
     assert _generate(env).status_code == 200
     overview, linked = _photo_details(env, 1), _photo_details(env, 2)
-    assert (overview["項次"], overview["結果"]) == ("總覽", "總覽")
-    assert (linked["項次"], linked["結果"]) == ("1", "—")
+    assert (overview["涵蓋項次"], overview["結果"]) == ("總覽", "總覽")
+    assert (linked["涵蓋項次"], linked["結果"]) == ("1", "1：—")
 
 
 @pytest.mark.parametrize(
     ("omitted", "outcome", "text"),
-    [(1, "PASS", "—、符合"), (2, "PASS", "符合、—"), (1, "FAIL", "—、不符合")],
+    [
+        (1, "PASS", "1：—、2：符合"),
+        (2, "PASS", "1：符合、2：—"),
+        (1, "FAIL", "1：—、2：不符合"),
+    ],
 )
 def test_a_shared_photo_keeps_each_judgment_in_point_order(
     env, omitted, outcome, text
@@ -560,8 +564,8 @@ def test_a_shared_photo_keeps_each_judgment_in_point_order(
     _saved(env, rows)
     assert _generate(env).status_code == 200
     details = _photo_details(env, 1)
-    assert details["項次"] == "1、2"
-    assert details["結果"].endswith(text)
+    assert details["涵蓋項次"] == "1、2"
+    assert details["結果"] == text
     assert "總覽" not in details["結果"]
 
 

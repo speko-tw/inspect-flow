@@ -978,7 +978,10 @@ def _real_errors(env) -> dict[str, dict]:
     # 只觸發編號衝突：新報告使用當下預設樣板，不帶舊草稿鎖定的版本。
     other = client.post(
         f"/api/v1/projects/{env['world']['project'].id}/reports",
-        json={"document_number": "DEMO-DUP-001"},
+        json={
+            "task_ids": [str(env["world"]["task"].id)],
+            "document_number": "DEMO-DUP-001",
+        },
     )
     assert other.status_code == 201, other.text
     found["document_number_conflict"] = _envelope(
