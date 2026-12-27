@@ -1,10 +1,19 @@
-import { onSignedOut, onUserRemembered } from '../auth/sessionMemory'
+import { onSignedOut } from '../auth/sessionMemory'
 import type { DeficiencyCreate, Severity } from '../sheets'
 import { newIdempotencyKey } from '../field/uploadQueue/idempotencyKey'
+import {
+  attemptKey,
+  clearAllAttempts,
+  loadAttempt,
+  purgeOtherUsers,
+  removeAttempt,
+  saveAttempt,
+} from '../shared/attemptStorage'
 
 /**
- * 「新增另一處缺失」的輸入與冪等鍵，只存記憶體：關閉再開啟、切分頁都保留，
+ * 「新增另一處缺失」的輸入與冪等鍵。只有「已送出過」的請求才存進瀏覽器：
  * 結果不明時鍵不能換，否則伺服器已建立、畫面再送一次會多出一筆（缺失只增不刪）。
+ * 還沒送出的輸入不保留，取消就清掉。依使用者與單隔離，換人登入看不到前一人的。
  */
 export interface AddPlaceDraft {
   pointId: string
@@ -16,45 +25,61 @@ export interface AddPlaceDraft {
   uncertain: boolean
 }
 
-const drafts = new Map<string, AddPlaceDraft>()
-let owner: string | null = null
+const KIND = 'add-place.v1'
 
-onSignedOut(() => {
-  owner = null
-  drafts.clear()
-})
-onUserRemembered((id) => {
-  if (owner !== null && owner !== id) drafts.clear()
-  owner = id
-})
+// 登出時清掉所有人的暫存（模組載入之後才發生的登出）；
+// 載入之前就已存在的他人資料由 `readAddPlaceDraft` 的使用者隔離與清除處理。
+onSignedOut(clearAllAttempts)
 
-/** 取目前草稿；沒有就用預設值。 */
-export function readAddPlaceDraft(
-  sheetId: string,
-  fallbackPointId: string,
-): AddPlaceDraft {
+function isStored(value: unknown): value is AddPlaceDraft {
+  if (!value || typeof value !== 'object') return false
+  const draft = value as AddPlaceDraft
+  const attempt = draft.attempt
   return (
-    drafts.get(sheetId) ?? {
-      pointId: fallbackPointId,
-      placeNote: '',
-      description: '',
-      severity: '',
-      uncertain: false,
-    }
+    typeof draft.pointId === 'string' &&
+    typeof draft.placeNote === 'string' &&
+    typeof draft.description === 'string' &&
+    ['', 'MINOR', 'MODERATE', 'SEVERE'].includes(draft.severity) &&
+    Boolean(attempt) &&
+    typeof attempt!.key === 'string' &&
+    typeof attempt!.pointId === 'string' &&
+    Boolean(attempt!.body) &&
+    typeof attempt!.body.description === 'string'
   )
 }
 
-/** 寫回草稿；結果不明時（有 attempt）不接受改內容。 */
+/** 取目前草稿；有未確認的請求（含重新整理前送出的）就還原成「結果不明」。 */
+export function readAddPlaceDraft(
+  userId: string,
+  sheetId: string,
+  fallbackPointId: string,
+): AddPlaceDraft {
+  purgeOtherUsers(KIND, userId)
+  const stored = loadAttempt(attemptKey(KIND, userId, sheetId), isStored)
+  if (stored) return { ...stored, uncertain: true }
+  return {
+    pointId: fallbackPointId,
+    placeNote: '',
+    description: '',
+    severity: '',
+    uncertain: false,
+  }
+}
+
+/** 只有送出過的請求需要保留；沒有請求就沒有東西要存。 */
 export function writeAddPlaceDraft(
+  userId: string,
   sheetId: string,
   next: AddPlaceDraft,
 ): void {
-  drafts.set(sheetId, next)
+  const key = attemptKey(KIND, userId, sheetId)
+  if (next.attempt) saveAttempt(key, next)
+  else removeAttempt(key)
 }
 
-/** 確定寫入或確定被拒後，才丟掉鍵與輸入。 */
-export function clearAddPlaceDraft(sheetId: string): void {
-  drafts.delete(sheetId)
+/** 確認成功、被明確拒絕或使用者取消後，才丟掉鍵與輸入。 */
+export function clearAddPlaceDraft(userId: string, sheetId: string): void {
+  removeAttempt(attemptKey(KIND, userId, sheetId))
 }
 
 /** 取得這次送出要用的鍵與內容：有未確認的請求就沿用，否則新建。 */

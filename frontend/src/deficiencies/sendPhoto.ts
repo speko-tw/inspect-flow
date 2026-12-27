@@ -1,5 +1,6 @@
 import { HttpError } from '../http'
 import { currentSheetsTransport } from '../sheets'
+import { UnreadableResponseError } from '../sheets/writeGuard'
 import type { FollowUpUploadItem } from '../field/uploadQueue/types'
 import { prepareAlbumPhoto } from '../field/evidence/albumImages'
 import {
@@ -57,7 +58,8 @@ export function followUpPhotoSender(
       )
       // 已上傳但收據缺欄位時拿不到照片編號，不能當成功（會卡在「上傳中」）；
       // 改成可手動重送，同一把冪等鍵重送只會回放同一張照片，不會重複。
-      if (typeof receipt.data?.id !== 'string') throw new UploadTimeoutError()
+      if (typeof receipt.data?.id !== 'string')
+        throw new UnreadableResponseError('Improvement photo receipt')
       return receipt.data
     } catch (error) {
       if (timedOut) throw new UploadTimeoutError()

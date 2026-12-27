@@ -4,6 +4,7 @@
 import { errorDetailStrings, HttpError } from '../../http'
 import { outageKindOf } from '../../maintenance/maintenanceState'
 import { projectLockLabel } from '../../projects/lifecycle'
+import { isUnreadableWrite } from '../../sheets/writeGuard'
 import { UploadTimeoutError } from './evidenceApi'
 
 const CODE_MESSAGES: Record<string, string> = {
@@ -42,9 +43,14 @@ const MAINTENANCE_PAUSED_MESSAGE =
 const UPSTREAM_PAUSED_MESSAGE =
   '暫時連不上伺服器，照片仍留在這個畫面。恢復後請按「手動重送」。'
 
+/** 照片已送到伺服器，但回應的格式讀不懂：不是斷線，先確認再手動重送。 */
+const UNREADABLE_MESSAGE =
+  '照片已送出，但伺服器回的資料格式讀不懂，不是網路問題。請先看清單裡有沒有這張照片；沒有再按「手動重送」，同一張照片不會重複。'
+
 /** 上傳失敗的說明文字；會帶出下一步（重送或捨棄）。 */
 export function uploadFailureMessage(error: unknown): string {
   if (error instanceof UploadTimeoutError) return OFFLINE_MESSAGE
+  if (isUnreadableWrite(error)) return UNREADABLE_MESSAGE
   const outage = outageKindOf(error)
   if (outage === 'maintenance') return MAINTENANCE_PAUSED_MESSAGE
   if (outage === 'upstream') return UPSTREAM_PAUSED_MESSAGE
@@ -101,7 +107,7 @@ export function mutationFailureMessage(error: unknown): string {
  * 代理維護或上游中斷（UDS-R40）、傳輸不完整（雜湊不符）、專案暫時結案或封存；其餘 4xx 只能捨棄後重拍（FEV-R08）。
  */
 export function canResend(error: unknown, retryable: boolean): boolean {
-  if (retryable || outageKindOf(error)) return true
+  if (retryable || outageKindOf(error) || isUnreadableWrite(error)) return true
   return (
     error instanceof HttpError &&
     (error.code === 'evidence.sha256_mismatch' ||

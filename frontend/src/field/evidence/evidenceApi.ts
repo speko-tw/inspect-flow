@@ -2,6 +2,7 @@
 //
 // T2 上傳 receipt 與 T3 現場查詢各自驗證實際回應，避免將上傳成功誤判失敗。
 
+import { UnreadableResponseError } from '../../sheets/writeGuard'
 import { withBasePath } from '../../basePath'
 import {
   API_BASE,
@@ -316,7 +317,7 @@ export async function uploadPhoto(
       throw new EvidenceApiError(response.status)
     }
     if (!isUploadResponse(body))
-      throw new Error('Photo upload response has an unexpected shape')
+      throw new UnreadableResponseError('Photo upload')
     return body
   } catch (error) {
     if (timedOut) throw new UploadTimeoutError()

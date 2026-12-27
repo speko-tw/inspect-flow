@@ -7,11 +7,19 @@ import {
   sheetsApi,
   SheetsTimeoutError,
   type CompletionCheck,
+  type DraftOut,
   type FieldSheetDetail,
   type ResultGroup,
+  type ResultOut,
 } from '../../../sheets'
 import { revalidateFieldErrors } from '../../../ui/fieldErrors'
 import { fetchCurrentUser } from '../../../auth/api'
+import {
+  isDraftOut,
+  isResultOut,
+  isUnreadableWrite,
+  readWritten,
+} from '../../../sheets/writeGuard'
 import { HttpError } from '../../../http'
 import { withFieldDeadline } from '../../requestDeadline'
 import { answerBody, answerErrors, answerFrom, resultBody } from './answer'
@@ -323,6 +331,63 @@ export function useSheetFlow(id: string, ownerId: string) {
     return false
   }
 
+  /**
+   * 寫入成功但回應讀不懂：這一項的輸入已送達，丟掉對應的未存輸入並重讀整張單；
+   * 重讀期間說「已儲存，正在重新讀取」。重讀失敗才提醒使用者重新載入。
+   */
+  async function settleUnreadableWrite(
+    pointId: string,
+    value: SheetAnswer,
+    complete: boolean,
+  ): Promise<boolean> {
+    const generation = editsRef.current[pointId]?.generation ?? 0
+    setNotice('已儲存，正在重新讀取。')
+    const next = { ...editsRef.current }
+    const latest = next[pointId]
+    // 有人在途中又輸入了新內容就保留它，其餘視為已送達。
+    if (latest && latest.generation === generation) delete next[pointId]
+    replaceEdits(next)
+    if (complete) clearDraftBase(pointId)
+    let fresh: FieldSheetDetail | null
+    try {
+      fresh = await reload()
+    } catch {
+      setNotice('已儲存，但清單尚未更新。請重新載入後再繼續。')
+      return false
+    }
+    const kept = editsRef.current[pointId]
+    if (kept && fresh) {
+      const point = fresh.points.find((row) => row.point_id === pointId)
+      replaceEdits({
+        ...editsRef.current,
+        [pointId]: {
+          ...kept,
+          baseline: value,
+          resultRevision: point?.result?.revision ?? null,
+          draftVersion: point?.draft?.version ?? null,
+        },
+      })
+      setNotice('剛才的內容已儲存；你後來的新輸入仍保留，請再儲存一次。')
+      return false
+    }
+    setNotice('')
+    return true
+  }
+
+  /** 寫入後讀回應；讀不懂回 null（已寫入，由呼叫端重讀），其他錯誤照常拋出。 */
+  async function writeOrUnreadable<T>(
+    valid: (value: unknown) => value is T,
+    call: () => Promise<{ data: unknown }>,
+  ): Promise<T | null> {
+    try {
+      const read = readWritten((await call()).data, valid)
+      return read.kind === 'ok' ? read.value : null
+    } catch (cause) {
+      if (isUnreadableWrite(cause)) return null
+      throw cause
+    }
+  }
+
   /** 完整答案寫結果，半填寫草稿；照片不足不強迫使用者留在這項。 */
   async function persist(
     pointId: string,
@@ -438,33 +503,44 @@ export function useSheetFlow(id: string, ownerId: string) {
     const knownDraftBase = draftBase === 'unknown' ? null : draftBase
     if (!complete && edit && !point.draft && !hasDraftBase)
       rememberDraftBase(pointId, edit.resultRevision)
+    // 伺服器已寫入但回應缺欄位（或嚴格契約檢查擋下）：不插入半殘資料，
+    // 改重讀該單；不說失敗，也不再送一次。
+    let unreadable = false
+    let saved: ResultOut | DraftOut | null = null
+    try {
+      const response = complete
+        ? await resultsApi.put(id, pointId, {
+            ...resultBody(point, value),
+            expected_revision: edit
+              ? hasDraftBase
+                ? knownDraftBase
+                : edit.resultRevision
+              : (point.result?.revision ?? null),
+          })
+        : await draftsApi.put(id, pointId, {
+            ...body,
+            expected_version: edit
+              ? edit.draftVersion
+              : (point.draft?.version ?? null),
+          })
+      const read = complete
+        ? readWritten(response.data, isResultOut)
+        : readWritten(response.data, isDraftOut)
+      if (read.kind === 'ok') saved = read.value
+      else unreadable = true
+    } catch (cause) {
+      if (!isUnreadableWrite(cause)) throw cause
+      unreadable = true
+    }
+    if (unreadable) return settleUnreadableWrite(pointId, value, complete)
     const updated = complete
       ? {
           ...point,
-          result: (
-            await resultsApi.put(id, pointId, {
-              ...resultBody(point, value),
-              expected_revision: edit
-                ? hasDraftBase
-                  ? knownDraftBase
-                  : edit.resultRevision
-                : (point.result?.revision ?? null),
-            })
-          ).data,
+          result: saved as ResultOut,
           draft: null,
           needs_refill: false,
         }
-      : {
-          ...point,
-          draft: (
-            await draftsApi.put(id, pointId, {
-              ...body,
-              expected_version: edit
-                ? edit.draftVersion
-                : (point.draft?.version ?? null),
-            })
-          ).data,
-        }
+      : { ...point, draft: saved as DraftOut }
     if (!alive.current) return false
     // 先接收寫入後的版本，後續 GET 失敗仍能以正確版本重試。
     const snapshot = sheetRef.current
@@ -546,38 +622,43 @@ export function useSheetFlow(id: string, ownerId: string) {
       const chosenIsComplete =
         Object.keys(answerErrors(point, chosenDraft, current)).length === 0
       if (choice === 'draft' && chosenIsComplete) {
-        const saved = (
-          await resultsApi.put(id, pointId, {
+        const saved = await writeOrUnreadable(isResultOut, () =>
+          resultsApi.put(id, pointId, {
             ...resultBody(point, chosenDraft),
             expected_revision: point.result?.revision ?? null,
-          })
-        ).data
-        const next = {
-          ...current,
-          points: current.points.map((row) =>
-            row.point_id === pointId
-              ? { ...row, result: saved, draft: null }
-              : row,
-          ),
+          }),
+        )
+        // 回應讀不懂就不插入，後面會整張重讀。
+        if (saved) {
+          const next = {
+            ...current,
+            points: current.points.map((row) =>
+              row.point_id === pointId
+                ? { ...row, result: saved, draft: null }
+                : row,
+            ),
+          }
+          sheetRef.current = next
+          setSheet(next)
         }
-        sheetRef.current = next
-        setSheet(next)
       }
       if (choice === 'draft' && !chosenIsComplete) {
-        const savedDraft = (
-          await draftsApi.put(id, pointId, {
+        const savedDraft = await writeOrUnreadable(isDraftOut, () =>
+          draftsApi.put(id, pointId, {
             ...answerBody(chosenDraft),
             expected_version: point.draft?.version ?? null,
-          })
-        ).data
-        const next = {
-          ...current,
-          points: current.points.map((row) =>
-            row.point_id === pointId ? { ...row, draft: savedDraft } : row,
-          ),
+          }),
+        )
+        if (savedDraft) {
+          const next = {
+            ...current,
+            points: current.points.map((row) =>
+              row.point_id === pointId ? { ...row, draft: savedDraft } : row,
+            ),
+          }
+          sheetRef.current = next
+          setSheet(next)
         }
-        sheetRef.current = next
-        setSheet(next)
       }
       if (choice === 'result' && !keepServerDraft) {
         const next = {
