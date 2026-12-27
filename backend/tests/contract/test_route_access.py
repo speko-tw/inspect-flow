@@ -564,6 +564,10 @@ def test_task_routes_only_expose_declared_results_and_no_manual_reopen() -> (
         ("GET", result_prefix + "/deficiencies"),
         (
             "POST",
+            result_prefix + "/results/{point_id}/deficiencies",
+        ),
+        (
+            "POST",
             result_prefix + "/deficiencies/{deficiency_id}/follow-ups",
         ),
         (
@@ -809,6 +813,10 @@ def test_results_routes_declare_login_and_service_checks_project_access():
         ("GET", "/api/v1/inspection-tasks/{task_id}/results"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/voided-results"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/deficiencies"),
+        (
+            "POST",
+            "/api/v1/inspection-tasks/{task_id}/results/{point_id}/deficiencies",
+        ),
         ("PUT", "/api/v1/inspection-tasks/{task_id}/results/{point_id}"),
         ("PATCH", "/api/v1/inspection-tasks/{task_id}/results/{point_id}"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/corrections"),
@@ -854,6 +862,7 @@ def test_only_complete_route_can_transition_task_to_completed():
         ("DELETE", prefix),
         ("PUT", prefix + "/results/{point_id}"),
         ("POST", prefix + "/results:bulk-na"),
+        ("POST", prefix + "/results/{point_id}/deficiencies"),
         ("PUT", prefix + "/result-drafts/{point_id}"),
         ("DELETE", prefix + "/result-drafts/{point_id}"),
         ("PATCH", prefix + "/results/{point_id}"),

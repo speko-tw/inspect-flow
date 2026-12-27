@@ -356,7 +356,15 @@
     "permission_code": "inspection_task.inspect",
     "management": null,
     "body": {
-      "point_ids": ["00000000-0000-4000-8000-000000000001"]
+      "point_ids": [
+        "00000000-0000-4000-8000-000000000001"
+      ]
     }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}/deficiencies",
+    "permission_code": "inspection_result.follow_up",
+    "management": null
   }
 ]
