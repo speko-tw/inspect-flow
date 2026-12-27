@@ -838,7 +838,7 @@ describe('出路與 404（#480）', () => {
     fireEvent.click(screen.getByRole('button', { name: '主管 ▾' }))
     expect(screen.getByRole('link', { name: '設定' })).toBeVisible()
     expect(screen.getByRole('button', { name: '登出' })).toBeVisible()
-    // 專案區提供進度頁籤，不顯示分區或管理者專屬的全站入口。
+    // 專案區提供查驗單頁籤，不顯示分區或管理者專屬的全站入口。
     for (const name of ['分區', '管理', '公司', '角色', '範本']) {
       expect(screen.queryByRole('link', { name })).toBeNull()
     }
@@ -1071,7 +1071,7 @@ describe('換帳號登入一律落在新帳號的首頁（#489）', () => {
     await signIn()
 
     expect(
-      await screen.findByRole('heading', { name: '查驗單' }),
+      await screen.findByRole('heading', { name: '查驗單', level: 1 }),
     ).toBeVisible()
     expect(
       screen.queryByRole('heading', {

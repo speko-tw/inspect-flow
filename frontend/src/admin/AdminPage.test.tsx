@@ -19,6 +19,7 @@ import { CurrentUserProvider } from '../auth/useCurrentUser'
 import AdminPage from './AdminPage'
 import { companySubResourceResponse } from './companyTestFixtures'
 import { preloadLazyRoutes } from '../testing/preloadRoutes'
+import { summaryResponse } from '../testing/summaryFixture'
 import {
   managementErrorMessage,
   ManagementApiError,
@@ -215,31 +216,33 @@ function managementFetch({
       const method = init?.method ?? 'GET'
       if (parsed.pathname.endsWith('/workflow-summary') && method === 'GET') {
         const projectId = parsed.pathname.split('/')[4]
-        return Response.json({
-          project: {
-            id: projectId,
-            project_code: 'DEMO-001',
-            name: '示範工程',
-            company_role: 'contractor',
-          },
-          member_count: 0,
-          inspection_item_count: 0,
-          zone_count: 0,
-          plan_count: 0,
-          task_counts: {
-            DRAFT: 0,
-            PENDING: 0,
-            IN_PROGRESS: 0,
-            COMPLETED: 0,
-            CANCELLED: 0,
-          },
-          pending_reinspection_task_count: 0,
-          next_steps: [],
-          primary_step: null,
-          task_counts_visible: false,
-          draft_tasks_missing_assignee: 0,
-          viewer_permission_codes: viewerPermissionCodes,
-        })
+        return Response.json(
+          summaryResponse({
+            project: {
+              id: projectId,
+              project_code: 'DEMO-001',
+              name: '示範工程',
+              company_role: 'contractor',
+            },
+            member_count: 0,
+            inspection_item_count: 0,
+            zone_count: 0,
+            plan_count: 0,
+            task_counts: {
+              DRAFT: 0,
+              PENDING: 0,
+              IN_PROGRESS: 0,
+              COMPLETED: 0,
+              CANCELLED: 0,
+            },
+            pending_reinspection_task_count: 0,
+            next_steps: [],
+            primary_step: null,
+            task_counts_visible: false,
+            draft_tasks_missing_assignee: 0,
+            viewer_permission_codes: viewerPermissionCodes,
+          }),
+        )
       }
       if (parsed.pathname === '/api/v1/me/projects' && method === 'GET') {
         return Response.json(
@@ -2756,37 +2759,39 @@ describe('admin user and company pages', () => {
     })
   })
 
-  it('lets members read items when edit permission is denied', async () => {
+  it('members without edit permission get the access-denied page on the editor route', async () => {
     let onEditor = false
     const itemId = '00000000-0000-4000-8000-0000000000a1'
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.endsWith('/workflow-summary')) {
-        return Response.json({
-          project: {
-            id: 'project-1',
-            project_code: 'DEMO-001',
-            name: '示範工程',
-            company_role: 'contractor',
-          },
-          member_count: 0,
-          inspection_item_count: 1,
-          zone_count: 0,
-          plan_count: 0,
-          task_counts: {
-            DRAFT: 0,
-            PENDING: 0,
-            IN_PROGRESS: 0,
-            COMPLETED: 0,
-            CANCELLED: 0,
-          },
-          pending_reinspection_task_count: 0,
-          next_steps: [],
-          primary_step: null,
-          task_counts_visible: false,
-          draft_tasks_missing_assignee: 0,
-          viewer_permission_codes: ['project.read', 'inspection_task.read'],
-        })
+        return Response.json(
+          summaryResponse({
+            project: {
+              id: 'project-1',
+              project_code: 'DEMO-001',
+              name: '示範工程',
+              company_role: 'contractor',
+            },
+            member_count: 0,
+            inspection_item_count: 1,
+            zone_count: 0,
+            plan_count: 0,
+            task_counts: {
+              DRAFT: 0,
+              PENDING: 0,
+              IN_PROGRESS: 0,
+              COMPLETED: 0,
+              CANCELLED: 0,
+            },
+            pending_reinspection_task_count: 0,
+            next_steps: [],
+            primary_step: null,
+            task_counts_visible: false,
+            draft_tasks_missing_assignee: 0,
+            viewer_permission_codes: ['project.read', 'inspection_task.read'],
+          }),
+        )
       }
       if (url.includes(`/inspection-items/${itemId}/tasks`)) {
         return Response.json(
@@ -2843,9 +2848,11 @@ describe('admin user and company pages', () => {
     ).toBeInTheDocument()
     onEditor = true
     fireEvent.click(await screen.findByRole('link', { name: '混凝土表面' }))
-    expect(await screen.findByText('唯讀查看')).toBeInTheDocument()
-    expect(screen.getByLabelText('查核項目名稱')).toBeDisabled()
-    expect(screen.getByRole('alert')).toHaveTextContent('沒有權限修改')
+    // 檢查表編輯頁只給有編輯權的人；唯讀成員留在專案頁框內，看到無權限頁。
+    expect(
+      await screen.findByRole('heading', { name: '無權限' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('檢查表名稱')).toBeNull()
   })
 
   it('supports creating, renaming, and deactivating a company', async () => {
