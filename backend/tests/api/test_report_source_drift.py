@@ -449,8 +449,8 @@ def test_shared_photo_only_labels_selected_point(env):
     assert response.status_code == 200, response.text
     facts = _preview_facts(env)
     assert facts["images"] == 2
-    assert "涵蓋項次：1" in facts["text"]
-    assert "涵蓋項次：2" not in facts["text"]
+    assert "涵蓋檢查項目：1" in facts["text"]
+    assert "涵蓋檢查項目：2" not in facts["text"]
     assert "照片 1" in facts["text"]
     assert "照片 2" in facts["text"]
     assert "不收錄的第二項次" not in facts["text"]

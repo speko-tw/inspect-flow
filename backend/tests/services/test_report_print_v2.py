@@ -76,9 +76,9 @@ def test_print_v2_six_columns_type_headers_and_latest_improvement(world):
     assert "DEMO 承包" in text and "DEMO 監造" in text
     assert "測試對象" in text and "DEMO 10 bar" in text
     assert "2F" in text and "2026/12/26" in text
-    table = next(t for t in doc.tables if t.cell(0, 0).text == "項次")
+    table = next(t for t in doc.tables if t.cell(0, 0).text == "序號")
     assert [c.text for c in table.rows[0].cells] == [
-        "項次",
+        "序號",
         "檢查項目",
         "標準",
         "實際情形",
@@ -167,7 +167,7 @@ def test_builtin_template_trial_uses_the_current_six_columns():
     points = [
         t
         for t in document.tables
-        if t.cell(0, 0).text == "項次" and t.cell(0, 1).text == "檢查項目"
+        if t.cell(0, 0).text == "序號" and t.cell(0, 1).text == "檢查項目"
     ]
     assert len(points) == 2 and all(len(t.columns) == 6 for t in points)
     assert "DEMO 待改善說明" in _text(document)
@@ -183,7 +183,7 @@ def test_print_v2_photo_rows_include_the_frozen_inspector(world):
         row
         for table in doc.tables
         for row in table.rows
-        if len(row.cells) == 2 and "涵蓋項次：" in row.cells[1].text
+        if len(row.cells) == 2 and "涵蓋檢查項目：" in row.cells[1].text
     ]
     assert rows and all(
         "檢查人員：DEMO 照片檢查員" in row.cells[1].text for row in rows

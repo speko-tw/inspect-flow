@@ -1,13 +1,13 @@
 import { withBasePath } from '../../basePath'
 import { request } from '../../http'
 
-/** 報告收錄範圍裡一個項次的唯讀判定資料（來自這份報告的來源樹）。 */
+/** 報告收錄範圍裡一個檢查項目的唯讀判定資料（來自這份報告的來源樹）。 */
 export interface ReportPreviewPoint {
   id: string
   sequence: number
   title: string
   instruction: string
-  /** 此項次的判定結果 id；尚未判定為 null。逐層勾選時要一起處理。 */
+  /** 此檢查項目的判定結果 id；尚未判定為 null。逐層勾選時要一起處理。 */
   result_id: string | null
   /** 判定結果底下的量測 id；逐層勾選時要一起處理。 */
   measurement_ids: string[]
@@ -26,7 +26,7 @@ export interface ReportPreviewPhoto {
   image_url: string
 }
 
-/** 一份報告可收錄的一個查核項目（查驗單上的一張檢查表）。 */
+/** 一份報告可收錄的一個檢查表（查驗單上的一張檢查表）。 */
 export interface ReportPreviewItem {
   id: string
   task_id: string
@@ -47,7 +47,7 @@ interface CoverageSourceRow {
   name: string
   location: { name: string | null }
   inspection_level: 1 | 2
-  /** 這張單含的內部項目；項次與照片各屬一個項目。 */
+  /** 這張單含的內部項目；檢查項目與照片各屬一個項目。 */
   items: {
     id: string
     title: string
@@ -61,7 +61,7 @@ interface CoverageSourceRow {
 }
 
 /**
- * 讀專案的來源列表，攤成「一個項目一筆」（取消項次與照片以項目為單位，
+ * 讀專案的來源列表，攤成「一個項目一筆」（取消檢查項目與照片以項目為單位，
  * RPT-R03）；此 API 只查詢，不建立也不修改任何資料。
  */
 export async function getReportCoverage(
@@ -259,7 +259,7 @@ export interface SelectionReview {
   not_collected: SelectionSource[]
   /** 上次確認後才出現、還沒決定要不要收錄的內容。 */
   new_sources: SelectionSource[]
-  /** 重新查核後判定不同的項次，不論目前有沒有收錄。 */
+  /** 重新查核後判定不同的檢查項目，不論目前有沒有收錄。 */
   judgment_changes: {
     point_id: string
     before: 'PASS' | 'FAIL' | 'NA'

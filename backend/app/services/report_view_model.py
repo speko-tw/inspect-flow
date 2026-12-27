@@ -119,7 +119,7 @@ def build_report_view_model(
                 raise APIError(
                     ErrorCode.REQUEST_VALIDATION_FAILED,
                     409,
-                    details=["照片所屬項次未勾選，請重新選擇。"],
+                    details=["照片所屬檢查項目未勾選，請重新選擇。"],
                 )
             selected_photos.append(
                 {

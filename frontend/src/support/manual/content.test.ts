@@ -409,3 +409,28 @@ describe('#1186：報告下載頁的查驗照片頁說明', () => {
     }
   })
 })
+
+describe('REL1：手冊更正流程對照實際限制', () => {
+  it('區分單項更正與判錯重做，核發新版後才作廢受保護的舊單', () => {
+    const page = manual.find((entry) => entry.slug === 'page-report-download')!
+    expect(page.text).toContain('實測值或備註有誤')
+    expect(page.text).toContain('更正這一項')
+    expect(page.text).toContain('只建立新版草稿不會解除舊報告的保護')
+    expect(page.text).toMatch(
+      /先用「照這張再開」[\s\S]*改收新單[\s\S]*新版核發後，再作廢舊單/,
+    )
+    const question = faq.find((entry) => entry.id === 'faq-report-tab')!
+    expect(question.text).not.toContain('判定或實測值也要改，才要作廢')
+  })
+
+  it('更正草稿沿用收錄確認基準，照片標籤與新版列印一致', () => {
+    const selection = manual.find(
+      (entry) => entry.slug === 'page-report-selection',
+    )!
+    expect(selection.text).toContain('更正已核發的報告開出的新版草稿也一樣')
+    expect(selection.text).toContain('只有重新儲存收錄範圍才會更新這個基準')
+    const page = manual.find((entry) => entry.slug === 'page-report-download')!
+    expect(page.text).toContain('涵蓋檢查項目')
+    expect(page.text).not.toContain('涵蓋項次')
+  })
+})

@@ -68,7 +68,7 @@ export interface PhotoScope {
   pointIds: string[]
 }
 
-/** 一個查核項目推導後的收錄範圍。 */
+/** 一個檢查表推導後的收錄範圍。 */
 export interface ItemScope {
   item: ReportPreviewItem
   /** 使用者勾了這個項目。 */
@@ -244,7 +244,7 @@ export function omittedIssues(scopes: ItemScope[]): SelectionIssue[] {
     if (!points.length) return []
     const { id, title, task_name } = scope.item
     const shared = titles.filter((entry) => entry === title).length > 1
-    const label = `「${title}」${shared ? `（任務：${task_name}）` : ''}`
+    const label = `「${title}」${shared ? `（查驗單：${task_name}）` : ''}`
     return [
       {
         kind: 'nonconforming_omitted',
@@ -258,7 +258,7 @@ export function omittedIssues(scopes: ItemScope[]): SelectionIssue[] {
   })
 }
 
-/** 勾選或取消查核項目；下層的選擇不動。 */
+/** 勾選或取消檢查表；下層的選擇不動。 */
 export function chooseItem(
   item: ReportPreviewItem,
   choices: SelectionChoices,

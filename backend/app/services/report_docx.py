@@ -1018,7 +1018,7 @@ def _render_builtin_report(
         put(0, 0, "工程名稱", "")
         put(0, 1, "", values.get("工程名稱", ""), merge=True)
         rows = (
-            ("查核項目", "任務名稱"),
+            ("檢查表", "分項名稱"),
             ("位置", "日期"),
             ("檢查人員", "業務編號"),
         )
@@ -1072,7 +1072,7 @@ def _render_builtin_report(
                     ),
                 ),
                 (
-                    "查核項目",
+                    "檢查表",
                     field_value(
                         "inspection_item.section",
                         item_context,
@@ -1080,7 +1080,7 @@ def _render_builtin_report(
                     ),
                 ),
                 (
-                    "任務名稱",
+                    "分項名稱",
                     field_value(
                         "inspection_item.task_name",
                         item_context,
@@ -1144,7 +1144,7 @@ def _render_builtin_report(
         mark_header_row(table.rows[0])
         set_row_min_height(table.rows[0], CHECKLIST_HEADER_MIN_CM)
         headers = (
-            "項次",
+            "序號",
             "檢查項目",
             "檢查標準",
             "實測值",
@@ -1366,7 +1366,7 @@ def _render_builtin_report(
             set_table_borders(review_table)
             for cell, label in zip(
                 review_table.rows[0].cells,
-                ("項次", "缺失說明", "嚴重度"),
+                ("序號", "缺失說明", "嚴重度"),
                 strict=True,
             ):
                 cell.text = label
@@ -1481,7 +1481,7 @@ def _render_builtin_report(
                     photo_item_context,
                     preview=preview,
                 )
-                + "　任務："
+                + "　查驗單："
                 + field_value(
                     "inspection_item.task_name",
                     photo_item_context,
@@ -1635,7 +1635,7 @@ def _render_builtin_report(
                         ),
                     ),
                     (
-                        "項次",
+                        "序號",
                         "、".join(
                             field_value(
                                 "inspection_result.item_number",

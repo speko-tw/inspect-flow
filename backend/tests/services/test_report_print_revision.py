@@ -85,12 +85,12 @@ def test_print_dates_record_statistics_and_photo_wording(world):
         row.cells[1].text
         for table in doc.tables
         for row in table.rows
-        if len(row.cells) == 2 and "涵蓋項次：" in row.cells[1].text
+        if len(row.cells) == 2 and "涵蓋檢查項目：" in row.cells[1].text
     ]
     assert len(captions) == 3
     assert "結果：" not in captions[0]
     assert "結果：只記錄" in captions[1]
-    assert "結果：項次 1 符合、項次 4 只記錄" in captions[2]
+    assert "結果：檢查項目 1 符合、檢查項目 4 只記錄" in captions[2]
     assert all("結果：總覽" not in text for text in captions)
     assert "2026/12/27 09:23" in doc.sections[0].footer.paragraphs[0].text
 
@@ -104,7 +104,7 @@ def test_owner_columns_location_header_and_signature_height(world):
     assert "空白業主查驗表" not in titles
     table = next(t for t in doc.tables if len(t.columns) == 7)
     assert [c.text for c in table.rows[0].cells] == [
-        "項次",
+        "序號",
         "查驗項目",
         "標準",
         "業主結果",

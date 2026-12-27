@@ -662,7 +662,7 @@ export function ReportVersionPanel({
         !archived &&
         !['CANCELLED', 'SUPERSEDED'].includes(detail.status) && (
           <p>
-            核發或出新版請找專案經理：
+            核發或更正這份報告，請找專案經理：
             {detail.managers?.join('、') || '請向專案管理者確認經理名單'}。
           </p>
         )}
@@ -711,8 +711,8 @@ export function ReportVersionPanel({
           )}
           {detail.revision > 1 && <p>核發後，這份會取代前一版已核發報告。</p>}
           <p>
-            {detail.review_counts?.items ?? '—'} 個查核項目、
-            {detail.review_counts?.points ?? '—'} 個項次、
+            {detail.review_counts?.items ?? '—'} 張檢查表、
+            {detail.review_counts?.points ?? '—'} 個檢查項目、
             {detail.review_counts?.photos ?? '—'} 張照片。
           </p>
           {detail.revision > 1 && detail.current_revision_label && (

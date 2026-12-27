@@ -98,7 +98,7 @@ export function ReportDetailView({
   onGenerate: () => void
   onEditForm: () => void
   onReselect: () => void
-  /** 進「本報告收錄」：取消個別項次與照片（RPT-R03）。 */
+  /** 進「本報告收錄」：取消個別檢查項目與照片（RPT-R03）。 */
   onCoverage?: () => void
   onBack: () => void
   onChanged: (latest?: api.ReportDetail) => void
@@ -351,7 +351,7 @@ export function ReportDetailView({
                         disabled={busy}
                         onClick={onCoverage}
                       >
-                        調整收錄內容（項次與照片）
+                        調整收錄內容（檢查項目與照片）
                       </button>
                     )}
                   </>
@@ -491,7 +491,7 @@ export function ReportDetailView({
           </section>
           {canGenerate && editable && (
             <Link to={`/projects/${projectId}/checklists`}>
-              前往查核項目修正來源
+              前往檢查表修正來源
             </Link>
           )}
         </section>

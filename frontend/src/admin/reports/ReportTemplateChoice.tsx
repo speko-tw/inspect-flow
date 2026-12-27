@@ -29,7 +29,7 @@ export function ReportTemplateChoice({ choice }: { choice: TemplateChoice }) {
         <p>
           {selected?.description ||
             (!selected || selected.is_builtin
-              ? '依查核項目分頁，包含查驗照片頁。'
+              ? '依檢查表分頁，包含查驗照片頁。'
               : '這份樣板沒有填寫說明。')}
         </p>
         <p className="field-hint">報告建立後不能換樣板，請先確認。</p>

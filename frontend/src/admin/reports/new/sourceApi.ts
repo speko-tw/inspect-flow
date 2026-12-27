@@ -40,7 +40,7 @@ export interface ReportSheetRow {
   open_defects: number
   /** 已收進哪些報告（含還沒核發的草稿）。 */
   report_refs: { id: string; number: string; state: string }[]
-  /** 這張單含的內部項目；取消個別項次與照片以項目為單位。 */
+  /** 這張單含的內部項目；取消個別檢查項目與照片以項目為單位。 */
   items?: {
     id: string
     title: string

@@ -124,7 +124,7 @@ def build_mvp_template(
     info.cell(0, 0).text = "工程名稱"
     info.cell(0, 1).merge(info.cell(0, 3)).text = ""
     rows = (
-        ("查核項目", "{{分項}}", "任務名稱", "{{任務名稱}}"),
+        ("檢查表", "{{分項}}", "分項名稱", "{{任務名稱}}"),
         ("位置", "{{查核位置}}", "日期", "{{查核日期}}"),
         ("檢查人員", "{{檢查人員}}", "業務編號", "{{業務編號}}"),
         ("施工流程", "{{流程}}", "", ""),
@@ -140,7 +140,7 @@ def build_mvp_template(
     set_table_widths(table, POINT_WIDTHS_CM)
     set_table_borders(table)
     headers = (
-        "項次",
+        "序號",
         "檢查項目",
         "檢查標準",
         "實測值",
@@ -182,7 +182,7 @@ def build_mvp_template(
     table.cell(0, 1).text = "照片資訊"
     table.cell(1, 0).text = "{{#照片}}{{照片}}"
     table.cell(1, 1).text = (
-        "{{照片編號}}\n查核項目\n項次：{{照片項次}}"
+        "{{照片編號}}\n檢查表\n檢查項目：{{照片項次}}"
         "\n檢查位置：{{照片位置}}\n{{照片時間標籤}}：{{照片日期}}"
         "\n註記：{{照片註記}}\n結果：{{照片結果}}{{/照片}}"
     )
@@ -196,7 +196,7 @@ def build_mvp_template(
         document.add_paragraph("缺失複查頁", style="Title")
         table = document.add_table(rows=2, cols=2)
         table.style = "Table Grid"
-        table.cell(0, 0).text = "缺失項次"
+        table.cell(0, 0).text = "缺失序號"
         table.cell(0, 1).text = "缺失說明"
         table.cell(1, 0).text = "{{#項次}}{{缺失項次}}"
         table.cell(1, 1).text = "{{缺失說明}}{{/項次}}"

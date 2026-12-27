@@ -41,6 +41,7 @@ from app.services.storage_cleanup import (
 from app.services.storage_guard import deletion_guard
 from app.storage.base import Storage
 
+# 使用者樣板相容：欄位錨點及重複區塊名稱保留，僅更新顯示說明。
 FIELD_CATALOG = {
     # RPT-R08：key 是唯一錨點名；不接受別名，避免兩個範本解析成不同來源。
     "公司Logo": (
@@ -168,28 +169,28 @@ FIELD_CATALOG = {
         "自主檢查表",
         "inspection_item.section",
         False,
-        "每個已勾選查核項目",
+        "每個已勾選檢查表",
         "空值略過",
     ),
     "任務名稱": (
         "自主檢查表",
         "inspection_item.task_name",
         False,
-        "每個已勾選查核項目",
+        "每個已勾選檢查表",
         "空值略過",
     ),
     "檢查人員": (
         "自主檢查表",
         "inspection_item.inspector",
         False,
-        "每個已勾選查核項目",
+        "每個已勾選檢查表",
         "空值略過",
     ),
     "代登資訊": (
         "自主檢查表",
         "inspection_item.proxy_note",
         False,
-        "每個已勾選查核項目",
+        "每個已勾選檢查表",
         "非代登略過",
     ),
     "承包商": (
@@ -203,77 +204,77 @@ FIELD_CATALOG = {
         "自主檢查表",
         "inspection_item.location",
         False,
-        "每個已勾選查核項目",
+        "每個已勾選檢查表",
         "空值略過",
     ),
     "查核日期": (
         "自主檢查表",
         "inspection_item.date",
         False,
-        "每個已勾選查核項目",
+        "每個已勾選檢查表",
         "空值略過",
     ),
     "流程": (
         "自主檢查表",
         "report.workflow",
         True,
-        "每個已勾選查核項目",
+        "每個已勾選檢查表",
         "空值略過",
     ),
     "項次": (
         "自主檢查表",
         "inspection_result.item_number",
         False,
-        "每個已勾選項次",
+        "每個已勾選檢查項目",
         "未勾選不輸出",
     ),
     "項次名稱": (
         "自主檢查表",
         "inspection_result.title",
         False,
-        "每個已勾選項次",
+        "每個已勾選檢查項目",
         "空值略過",
     ),
     "查核說明": (
         "自主檢查表",
         "inspection_result.instruction",
         False,
-        "每個已勾選項次",
+        "每個已勾選檢查項目",
         "空值略過",
     ),
     "項次照片編號": (
         "自主檢查表",
         "inspection_result.photo_numbers",
         False,
-        "每個已勾選項次",
+        "每個已勾選檢查項目",
         "未勾照片不輸出",
     ),
     "標準": (
         "自主檢查表",
         "inspection_result.standard",
         False,
-        "每個已勾選項次",
+        "每個已勾選檢查項目",
         "空值略過",
     ),
     "實際情形": (
         "自主檢查表",
         "inspection_result.actual_condition",
         False,
-        "每個已勾選項次",
+        "每個已勾選檢查項目",
         "空值略過",
     ),
     "結果": (
         "自主檢查表",
         "inspection_result.result",
         False,
-        "每個已勾選項次",
+        "每個已勾選檢查項目",
         "來源唯讀",
     ),
     "備註": (
         "自主檢查表",
         "inspection_result.note",
         False,
-        "每個已勾選項次",
+        "每個已勾選檢查項目",
         "空值略過",
     ),
     "照片編號": (
@@ -402,14 +403,14 @@ FIELD_CATALOG = {
         "缺失複查頁",
         "inspection_result.item_number",
         False,
-        "每個已勾選不符合項次",
-        "無符合項次不產頁",
+        "每個已勾選不符合檢查項目",
+        "無符合檢查項目不產頁",
     ),
     "缺失說明": (
         "缺失複查頁",
         "inspection_result.note",
         False,
-        "每個已勾選不符合項次",
+        "每個已勾選不符合檢查項目",
         "空值略過",
     ),
     "改善前照片": (
@@ -437,14 +438,14 @@ FIELD_CATALOG = {
         "缺失複查頁",
         "deficiency.reviewed_at",
         False,
-        "每個已勾選不符合項次",
+        "每個已勾選不符合檢查項目",
         "空值略過",
     ),
     "複查人員": (
         "缺失複查頁",
         "deficiency.reviewer",
         False,
-        "每個已勾選不符合項次",
+        "每個已勾選不符合檢查項目",
         "空值略過",
     ),
 }
@@ -473,8 +474,8 @@ ITEM_FIELDS = frozenset(
 # 失敗，其餘一律印成空白。
 _REPEAT_BLOCKS = {
     "每張已勾照片": "照片",
-    "每個已勾選項次": "項次",
-    "每個已勾選不符合項次": "項次",
+    "每個已勾選檢查項目": "項次",
+    "每個已勾選不符合檢查項目": "項次",
 }
 BLOCK_FIELDS = {
     name: _REPEAT_BLOCKS[repeat]

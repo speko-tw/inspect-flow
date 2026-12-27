@@ -87,7 +87,7 @@ def append_optional_pages(document, model, sheets) -> bool:
                     document,
                     (1.1, 4.4, 3.8, 1.9, 2.0, 2.0, 2.0),
                     (
-                        "項次",
+                        "序號",
                         "查驗項目",
                         "標準",
                         "業主結果",

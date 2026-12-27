@@ -111,7 +111,7 @@ export function deliveryError(error: unknown): string {
   if (code.includes('NOT_ACCEPTED'))
     return '業主接受查驗的登記已改變，請重新確認'
   if (code.includes('PAPER_RETURNED'))
-    return '這個版次已登記紙本退回，請先更正出新版'
+    return '這個版次已登記紙本退回，請先更正這份報告'
   if (code.includes('403') || code.includes('permission'))
     return '你沒有執行這個操作的權限'
   if (code.includes('event_date_invalid')) return '日期不在可登記範圍內'

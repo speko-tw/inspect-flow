@@ -224,7 +224,7 @@ def test_mvp_selected_contents_photos_and_snapshot_unchanged(world):
     checklist_tables = [
         table
         for table in document.tables
-        if len(table.columns) == 7 and table.rows[0].cells[0].text == "項次"
+        if len(table.columns) == 7 and table.rows[0].cells[0].text == "序號"
     ]
     assert len(checklist_tables) == 1
     assert len(checklist_tables[0].rows) == 5
@@ -1094,7 +1094,7 @@ def test_builtin_layout_keeps_item_task_tables_and_photo_groups_separate(
     checklist_tables = [
         table
         for table in output.tables
-        if len(table.columns) == 7 and table.rows[0].cells[0].text == "項次"
+        if len(table.columns) == 7 and table.rows[0].cells[0].text == "序號"
     ]
     assert len(checklist_tables) == 3
     assert [len(table.rows) for table in checklist_tables] == [5, 3, 3]
@@ -1503,7 +1503,7 @@ def test_builtin_item_numbers_keep_snapshot_sequence_without_renumbering(
     table = next(
         table
         for table in output.tables
-        if len(table.columns) == 7 and table.rows[0].cells[0].text == "項次"
+        if len(table.columns) == 7 and table.rows[0].cells[0].text == "序號"
     )
 
     assert [row.cells[0].text for row in table.rows[1:-1]] == ["4", "7", "3"]

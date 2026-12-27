@@ -140,7 +140,7 @@ def test_latest_defect_and_company_changes_are_scoped(session, operator):
         document_number=report.series.document_number,
         form_changed=False,
     )
-    assert any("項次 1 改善狀態有更新" in line for line in changes)
+    assert any("檢查項目 1 改善狀態有更新" in line for line in changes)
     follow = improved["inspection_items"][0]["points"][0]["defects"][0][
         "latest_follow_up"
     ]

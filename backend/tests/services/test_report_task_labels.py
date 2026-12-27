@@ -33,16 +33,16 @@ def _item(number: int, task: str, title: str = "柱位檢查") -> dict:
 
 def test_label_adds_the_task_only_when_the_title_is_shared():
     assert item_label("柱位檢查", "一樓柱位", True) == (
-        "「柱位檢查」（任務：一樓柱位）"
+        "「柱位檢查」（查驗單：一樓柱位）"
     )
     assert item_label("柱位檢查", "一樓柱位", False) == "「柱位檢查」"
-    assert item_label(None, "一樓柱位", True) == "有些查核項目"
+    assert item_label(None, "一樓柱位", True) == "有些檢查表"
 
 
 def test_photo_labels_name_the_task_for_shared_titles():
     items = [_item(1, "一樓柱位"), _item(2, "二樓柱位")]
     labels = photo_labels(items, [items[1]["photos"][0]["id"]])
-    assert labels[0]["label"] == "柱位檢查（任務：二樓柱位）：總覽照片"
+    assert labels[0]["label"] == "柱位檢查（查驗單：二樓柱位）：總覽照片"
     single = photo_labels([_item(3, "三樓", "鋼筋")], [str(UUID(int=103))])
     assert single[0]["label"] == "鋼筋：總覽照片"
 
@@ -75,8 +75,8 @@ def test_change_lines_name_the_task_for_shared_titles():
         document_number="DEMO-001",
         form_changed=False,
     )
-    assert "「柱位檢查」（任務：一樓柱位）已待重查或尚未完成。" in lines
-    assert "「柱位檢查」（任務：二樓柱位）已待重查或尚未完成。" in lines
+    assert "「柱位檢查」（查驗單：一樓柱位）已待重查或尚未完成。" in lines
+    assert "「柱位檢查」（查驗單：二樓柱位）已待重查或尚未完成。" in lines
 
 
 def test_voided_sheet_is_not_described_as_a_manual_selection_change():

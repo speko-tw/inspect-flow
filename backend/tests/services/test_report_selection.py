@@ -624,7 +624,7 @@ def test_selection_rejects_duplicate_nodes_and_unselected_photo_point(
                 },
             ],
         )
-    assert exc_info.value.details == ["請先勾選照片所屬的查核項次。"]
+    assert exc_info.value.details == ["請先勾選照片所屬的檢查項目。"]
 
 
 def test_one_source_can_be_selected_in_two_reports_without_source_mutation(

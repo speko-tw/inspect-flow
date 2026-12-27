@@ -341,10 +341,10 @@ def test_builtin_template_upgrade_preserves_legacy_version_and_existing_report(
     assert all(
         len(table.columns) == 6
         for table in rendered_document.tables
-        if table.rows[0].cells[0].text == "項次"
+        if table.rows[0].cells[0].text == "序號"
     )
     assert any(
-        table.rows[0].cells[0].text == "項次"
+        table.rows[0].cells[0].text == "序號"
         for table in rendered_document.tables
     )
     preview_header = rendered_document.sections[0].header.tables[0].cell(0, 1)
@@ -867,7 +867,7 @@ def test_real_renderer_uses_snapshot_photo_and_converter_receives_same_docx(
     point_table = next(
         t
         for t in Document(BytesIO(docx_response.content)).tables
-        if t.rows[0].cells[0].text == "項次"
+        if t.rows[0].cells[0].text == "序號"
     )
     assert len(point_table.columns) == 6
     assert "合成查核項目" in xml

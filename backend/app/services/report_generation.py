@@ -844,7 +844,7 @@ def generate_report(
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
             422,
-            details=["至少選取一筆可用查核項目。"],
+            details=["請至少選取一張可用檢查表。"],
         )
     project = db.get(Project, project_id)
     if project is None:

@@ -419,7 +419,7 @@ def _points(document, model, item):
     table = _table(
         document,
         widths,
-        ("項次", "檢查項目", "標準", "實際情形", "結果", "備註"),
+        ("序號", "檢查項目", "標準", "實際情形", "結果", "備註"),
     )
     for point in item.get("points", []):
         result = point.get("result") or {}
@@ -491,7 +491,7 @@ def _defects(document, item):
     table = _table(
         document,
         (1.1, 5.2, 6.9, 4.0),
-        ("項次", "初查缺失", "最新改善登記", "複查確認"),
+        ("序號", "初查缺失", "最新改善登記", "複查確認"),
     )
     for point, defect in defects:
         follow = defect.get("latest_follow_up")
@@ -594,7 +594,7 @@ def _photos(document, model, item, assets):
             point_outcome(shown[0])
             if len(shown) == 1
             else "、".join(
-                f"項次 {point['sequence']} {point_outcome(point)}"
+                f"檢查項目 {point['sequence']} {point_outcome(point)}"
                 for point in shown
             )
         )
@@ -608,7 +608,7 @@ def _photos(document, model, item, assets):
                     None,
                     (
                         f"照片 {context.photo_number}\n"
-                        f"涵蓋項次：{covered_points}",
+                        f"涵蓋檢查項目：{covered_points}",
                         "結果：" + outcomes if point_ids else None,
                         "位置：" + sheet_location(item),
                         "檢查人員：" + _inspector(item)[2],

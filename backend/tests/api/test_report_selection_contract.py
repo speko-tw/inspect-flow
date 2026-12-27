@@ -212,7 +212,7 @@ def _document(env) -> dict:
                     values = dict(x.split("：", 1) for x in lines[1:])
                     photos.append(
                         {
-                            "項次": values["涵蓋項次"],
+                            "項次": values["涵蓋檢查項目"],
                             "結果": values.get("結果"),
                             "註記": values.get("註記"),
                         }

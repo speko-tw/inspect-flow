@@ -1025,7 +1025,7 @@ def save_report_selections(
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
             422,
-            details=["至少要選取一個查核項目。"],
+            details=["至少要選取一張檢查表。"],
         )
     selected_levels = set()
     for _, kind, identifier, selected, key in normalized:
@@ -1073,7 +1073,7 @@ def save_report_selections(
                 raise APIError(
                     ErrorCode.REQUEST_VALIDATION_FAILED,
                     422,
-                    details=["請先勾選照片所屬的查核項次。"],
+                    details=["請先勾選照片所屬的檢查項目。"],
                 )
     if len(selected_levels) > 1:
         raise APIError(

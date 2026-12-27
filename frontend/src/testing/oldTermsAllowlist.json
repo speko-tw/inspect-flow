@@ -23,42 +23,6 @@
     "count": 1,
     "reason": "1305-remaining-pages 正在換樣式；照 reports/WORDS-templates-dashboard.md 套用後移除這筆"
   },
-  "admin/reports/ReportDetailView.tsx": {
-    "count": 1,
-    "reason": "待 1172-report-release 帶新版進來（ReportPreviewPage 將移除）；換完立刻移除這筆"
-  },
-  "admin/reports/ReportPreviewPage.tsx": {
-    "count": 30,
-    "reason": "待 1172-report-release 帶新版進來（ReportPreviewPage 將移除）；換完立刻移除這筆"
-  },
-  "admin/reports/ReportTemplateCatalog.tsx": {
-    "count": 2,
-    "reason": "待 1172-report-release 帶新版進來（ReportPreviewPage 將移除）；換完立刻移除這筆"
-  },
-  "admin/reports/ReportTemplateChoice.tsx": {
-    "count": 1,
-    "reason": "待 1172-report-release 帶新版進來（ReportPreviewPage 將移除）；換完立刻移除這筆"
-  },
-  "admin/reports/ReportTemplateIssues.tsx": {
-    "count": 1,
-    "reason": "待 1172-report-release 帶新版進來（ReportPreviewPage 將移除）；換完立刻移除這筆"
-  },
-  "admin/reports/ReportVersionPanel.tsx": {
-    "count": 2,
-    "reason": "待 1172-report-release 帶新版進來（ReportPreviewPage 將移除）；換完立刻移除這筆"
-  },
-  "admin/reports/ReportWorkspace.tsx": {
-    "count": 1,
-    "reason": "待 1172-report-release 帶新版進來（ReportPreviewPage 將移除）；換完立刻移除這筆"
-  },
-  "admin/reports/generation.ts": {
-    "count": 2,
-    "reason": "待 1172-report-release 帶新版進來（ReportPreviewPage 將移除）；換完立刻移除這筆"
-  },
-  "admin/reports/selectionModel.ts": {
-    "count": 2,
-    "reason": "待 1172-report-release 帶新版進來（ReportPreviewPage 將移除）；換完立刻移除這筆"
-  },
   "admin/templates/InspectionPointCard.tsx": {
     "count": 1,
     "reason": "1305-remaining-pages 正在換樣式；照 reports/WORDS-templates-dashboard.md 套用後移除這筆"
@@ -114,5 +78,13 @@
   "admin/templates/templateEditorUtils.ts": {
     "count": 2,
     "reason": "1305-remaining-pages 正在換樣式；照 reports/WORDS-templates-dashboard.md 套用後移除這筆"
+  },
+  "admin/reports/ReportTemplateCatalog.tsx": {
+    "count": 1,
+    "reason": "使用者樣板相容：項次是既有 {{#項次}} 區塊名稱"
+  },
+  "admin/reports/ReportTemplateIssues.tsx": {
+    "count": 1,
+    "reason": "使用者樣板相容：錯誤提示指的是既有項次語法區塊"
   }
 }
