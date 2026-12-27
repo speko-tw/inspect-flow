@@ -1,0 +1,219 @@
+.checklists-page {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.checklists-page h3 {
+  margin: 0;
+}
+
+.checklists-search {
+  display: grid;
+  gap: 8px;
+  max-width: 32rem;
+}
+
+.checklists-page summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+/* 選中的列：填色（共用的選中填色與文字色）加勾選框的 ✓；名稱本來就是粗體。 */
+.checklists-page tr.checklists-row-selected {
+  background: var(--color-selected-fill);
+}
+
+.checklists-page tr.checklists-row-selected td {
+  color: var(--color-selected-text);
+}
+
+/* 整格可點：儲存格不留內距，label 自己帶內距撐滿格子，點格子任何位置都切換
+   勾選；勾選框仍是 label 的子元素，鍵盤與點擊的行為不變。 */
+.checklists-page td:has(.checklists-template-select) {
+  padding: 0;
+}
+
+.checklists-page td:has(.checklists-template-select) .data-table-value {
+  height: 100%;
+}
+
+.checklists-template-select {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 44px;
+  padding: var(--space-3) var(--space-4);
+  cursor: pointer;
+}
+
+.checklists-template-select input {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+}
+
+.checklists-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.checklists-selection-count {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+
+.checklists-mobile-text {
+  display: none;
+}
+
+/* 展開內容：一般底色的清單，每個檢查項目一行，次要資訊併在同一行。 */
+.template-preview {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.template-preview > p {
+  margin: 0;
+}
+
+.template-preview-intro {
+  color: var(--color-text-primary);
+}
+
+.template-preview-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.template-preview-list > li {
+  display: grid;
+  grid-template-columns: minmax(10rem, 16rem) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  align-items: baseline;
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.template-preview-title {
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+
+.template-preview-meta {
+  /* 標準、實測欄、照片要求都是要看的資料，用主文字色（原則 2）。 */
+  color: var(--color-text-primary);
+  font-size: var(--font-size-small);
+}
+
+.template-preview-meta > span + span::before {
+  content: '｜';
+  margin-inline: var(--space-1);
+}
+
+/* 同一列的文字、勾選與按鈕垂直置中。 */
+@media (min-width: 40.0625rem) {
+  .checklists-page .data-table td {
+    vertical-align: middle;
+  }
+}
+
+/* 手機：展開清單改成上下排，底列留足空間不蓋住最後一列。 */
+@media (max-width: 40rem) {
+  .template-preview-list > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .checklists-page {
+    padding-bottom: var(--space-4);
+  }
+}
+
+@media (max-width: 40rem) {
+  /* 列卡裡「選取」與「查看內容」同一排：選取依內容寬，查看內容吃剩下的。 */
+  .checklists-page
+    .data-table[data-card-layout]
+    td:has(.checklists-template-select) {
+    flex: 0 0 auto;
+  }
+
+  .checklists-page
+    .data-table[data-card-layout]
+    td[data-card-area='action']:not(:has(.checklists-template-select)) {
+    /* 放不下就換到下一排，不把按鈕擠出卡片。 */
+    flex: 1 0 auto;
+  }
+
+  .checklists-page {
+    gap: 12px;
+  }
+
+  .checklists-desktop-text {
+    display: none;
+  }
+
+  .checklists-mobile-text {
+    display: inline;
+  }
+
+  .checklists-page td[data-card-area='note'],
+  .checklists-page td[data-card-area='meta'] {
+    text-align: start;
+  }
+
+  .checklists-page .data-table[data-card-layout] tbody > tr.data-table-detail {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .checklists-page .data-table[data-card-layout] .data-table-detail > td {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .checklists-page .data-table-actions:has(> .checklists-template-error) {
+    flex-wrap: wrap;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .checklists-page .data-table-actions > .checklists-template-error {
+    order: 1;
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* 標題列的兩顆鈕並排：全域 .btn-primary 的百分比 min-width 在依內容定寬的
+   容器裡不計入容器寬，會讓兩顆鈕疊成兩列，所以桌面改用固定下限且不換行。
+   手機沿用專案分頁標題列的規則（鈕滿版直排）。 */
+@media (min-width: 40.0625rem) {
+  .checklists-page .project-page-heading .card-actions {
+    flex-wrap: nowrap;
+    /* 主要鈕 48、次要鈕 44：拉成同高，同列控制項上下緣才對齊。 */
+    align-items: stretch;
+  }
+  .checklists-page .project-page-heading .card-actions .btn-primary {
+    min-width: var(--control-primary-min-width);
+  }
+}

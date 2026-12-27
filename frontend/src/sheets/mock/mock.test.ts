@@ -141,6 +141,56 @@ describe('示範資料的涵蓋面', () => {
     expect(partial).toBe(true)
   })
 
+  it('統計把 view 也當一個維度：類型、系統、負責人套用目前狀態，狀態排除自己', async () => {
+    const { controls } = start()
+    const pid = controls.world().project.id
+    const all = await sheetsApi.stats(pid)
+    const clean = await sheetsApi.stats(pid, { view: 'COMPLETED_CLEAN' })
+    const rows = async (query: Record<string, string>) => {
+      let count = 0
+      let cursor: string | null | undefined
+      do {
+        const page = await sheetsApi.list(pid, {
+          ...query,
+          ...(cursor ? { cursor } : {}),
+        })
+        count += page.items.length
+        cursor = page.next_cursor
+      } while (cursor)
+      return count
+    }
+    for (const type of ['INTAKE', 'BUILD', 'TEST'] as const)
+      expect(clean.by_type[type]).toBe(
+        await rows({ view: 'COMPLETED_CLEAN', inspection_type: type }),
+      )
+    expect(
+      clean.by_type.INTAKE + clean.by_type.BUILD + clean.by_type.TEST,
+    ).toBe(clean.by_view.COMPLETED_CLEAN)
+    expect(clean.by_type.INTAKE).toBeLessThan(all.by_type.INTAKE)
+    for (const row of clean.by_system)
+      expect(row.count).toBe(
+        await rows({ view: 'COMPLETED_CLEAN', system_name: row.name }),
+      )
+    // 狀態自己的張數排除 view，組頭的完成進度不隨狀態變動。
+    expect(clean.by_view).toEqual(all.by_view)
+    expect(clean.total).toBe(all.total)
+    expect(
+      clean.by_system.map(({ name, done, total, draft }) => ({
+        name,
+        done,
+        total,
+        draft,
+      })),
+    ).toEqual(
+      all.by_system.map(({ name, done, total, draft }) => ({
+        name,
+        done,
+        total,
+        draft,
+      })),
+    )
+  })
+
   it('清單一頁 50 筆，cursor 走完拿全部，換篩選回 422', async () => {
     const { pid } = start({ role: 'manager' })
     const first = await sheetsApi.list(pid, { view: 'ALL' })

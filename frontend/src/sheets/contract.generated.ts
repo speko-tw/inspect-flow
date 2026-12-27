@@ -1379,6 +1379,7 @@ export interface SheetStatsQuery {
   zone_id?: string | null
   q?: string | null
   name_exact?: string | null
+  view?: ListView
 }
 
 export interface StoredLayer {
@@ -2720,6 +2721,7 @@ export const shapes: Record<string, ModelShape> = {
     zone_id: 'uuid|null?',
     q: 'string|null?',
     name_exact: 'string|null?',
+    view: 'ListView?',
   },
   StoredLayer: {
     enabled: 'bool',
