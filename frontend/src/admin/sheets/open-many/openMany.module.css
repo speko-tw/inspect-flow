@@ -74,11 +74,16 @@
   height: 48px;
   min-height: 48px;
 }
+.assigneeCell {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
 .compactCheck {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 44px;
+  min-height: 32px;
 }
 .compactCheck input {
   width: 20px;
@@ -322,9 +327,11 @@
 .settingLabel {
   font-weight: 700;
 }
+/* 進貨數量與單位：兩個小欄位排同一行、靠右，不再各占半個螢幕。 */
 .qtyBlock {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 9rem));
+  justify-content: end;
   gap: var(--space-2);
   grid-column: 1 / -1;
   min-width: 0;
@@ -372,29 +379,136 @@
   align-items: center;
   gap: var(--space-2);
 }
-.preview {
+/* 貼上預覽：電腦是一張真正的表格（表頭一次、一列一行）；手機每列一張卡，
+   沒問題的列收成一行。 */
+.previewTable {
+  width: 100%;
+  border-collapse: collapse;
+}
+.previewTable th:nth-child(2) {
+  min-width: 9rem;
+}
+.previewTable th:nth-child(3) {
+  min-width: 14rem;
+}
+.previewTable th:nth-child(4) {
+  min-width: 8rem;
+}
+.previewTable th:nth-child(5) {
+  min-width: 12rem;
+}
+.previewNumber {
+  text-align: right;
+}
+.narrowErrors > span {
+  display: block;
+}
+.typeSlot {
+  min-width: 0;
+}
+@media (max-width: 40rem) {
+  .typeSlot {
+    flex: 1 0 100%;
+  }
+}
+.previewTable th {
+  text-align: left;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+.previewTable td {
+  vertical-align: top;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  min-width: 0;
+}
+.previewTable th:first-child,
+.previewNumber {
+  width: 2.5rem;
+}
+.previewTable td > * {
+  min-width: 0;
+}
+.previewTable input,
+.previewTable select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+}
+.previewTable td > span {
+  display: block;
+}
+.previewTable tr[data-bad] {
+  background: var(--color-status-danger-bg);
+}
+.previewSummary {
+  display: none;
+}
+.zoneEdit {
   display: grid;
-  gap: var(--space-2);
-  margin: 0;
+  gap: var(--space-1);
+}
+.zoneText {
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: var(--space-1) 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  min-height: 40px;
+}
+.linkButton {
+  background: none;
+  border: 0;
   padding: 0;
-  list-style: none;
+  font: inherit;
+  color: var(--color-link);
+  text-decoration: underline;
+  cursor: pointer;
 }
-.previewRow {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-  gap: var(--space-2);
-  align-items: start;
-  padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-.previewRow .cellLabel {
-  position: static;
-  width: auto;
-  height: auto;
-  overflow: visible;
-  clip-path: none;
-  white-space: normal;
+@media (max-width: 40rem) {
+  .previewTable,
+  .previewTable tbody,
+  .previewTable tr,
+  .previewTable td {
+    display: block;
+    width: 100%;
+  }
+  .previewTable thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .previewTable tr {
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .previewTable td {
+    border: 0;
+  }
+  .previewTable td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: var(--font-size-small);
+    color: var(--color-text-secondary);
+  }
+  .previewNumber {
+    display: none !important;
+  }
+  .previewTable tr:not([data-collapsed]) > .previewSummary {
+    display: none;
+  }
+  .previewTable tr[data-collapsed] > .previewSummary {
+    display: block;
+  }
+  .previewTable tr[data-collapsed] > td:not(.previewSummary) {
+    display: none;
+  }
 }
 .newBatch {
   min-height: 48px;
@@ -476,4 +590,19 @@
   .deleteCell {
     align-self: start;
   }
+}
+
+/* 預覽列收成一行（手機）：整行是一顆可點的按鈕。 */
+.previewSummaryButton {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: var(--space-2) 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
 }

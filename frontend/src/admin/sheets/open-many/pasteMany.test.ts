@@ -50,6 +50,7 @@ describe('一次開多張的貼上解析（SHT-R35、AC33）', () => {
     const { issues } = checkPaste(parsed.rows, ctx())
     expect(issues).toHaveLength(1)
     expect(issues[0]).toMatchObject({ row: 1, cell: 'zones' })
+    expect(issues[0].message).toBe('找不到「9F 不存在」，請選一個位置。')
     // 使用者在預覽選了位置後就沒有問題。
     parsed.rows[0].zoneIds[1] = 'z3'
     expect(checkPaste(parsed.rows, ctx()).issues).toEqual([])
@@ -80,11 +81,19 @@ describe('一次開多張的貼上解析（SHT-R35、AC33）', () => {
   it('日期接受 YYYY-MM-DD 與 YYYY/M/D，其他格式標錯', () => {
     expect(normalizeDate('2026/1/5')).toBe('2026-01-05')
     expect(normalizeDate('2026-02-30')).toBeNull()
-    const parsed = parseManyPaste('避震器\t\t\t12/31', ctx())
-    expect(checkPaste(parsed.rows, ctx()).issues[0]).toMatchObject({
+    const bad = parseManyPaste('避震器\t\t\t下週五', ctx())
+    expect(checkPaste(bad.rows, ctx()).issues[0]).toMatchObject({
       row: 1,
       cell: 'due_date',
+      message: '日期請寫成 2026-12-31。',
     })
+    // 沒寫年份：能確定就補今年並標「已補年份」，不算錯。
+    const loose = parseManyPaste('避震器\t\t\t12/31', ctx())
+    const issues = checkPaste(loose.rows, ctx()).issues
+    expect(issues).toHaveLength(1)
+    expect(issues[0]).toMatchObject({ level: 'note' })
+    expect(issues[0].message).toMatch(/^已補年份：\d{4}-12-31$/)
+    expect(toManyRows(loose.rows, ctx())[0].due_date).toMatch(/^\d{4}-12-31$/)
   })
 
   it('數量規則：限進料、有數量要有單位、多位置不可填、非進料不可填', () => {

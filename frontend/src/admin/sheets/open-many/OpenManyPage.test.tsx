@@ -82,15 +82,17 @@ async function open() {
 const chip = (name: string) =>
   screen.getByRole('button', { name, hidden: true })
 
+/** 底部列的文字被拆成多個節點（數字加單位不斷行），改比對整句文字內容。 */
+const barNote = () =>
+  document.querySelector('.bottom-bar-note')?.textContent ?? ''
+
 describe('一次開多張（T25 第一版）', () => {
   it('三個空白列，填第一列後自動多一列空白；摘要即時計張數', async () => {
     const { user } = await open()
     expect(screen.getAllByLabelText(/列 分項名稱/)).toHaveLength(3)
     await user.type(screen.getByLabelText('第 3 列 分項名稱'), 'DEMO 避震器')
     expect(screen.getAllByLabelText(/列 分項名稱/)).toHaveLength(4)
-    expect(screen.getAllByText(/將建立 1 張（1 種）/).length).toBeGreaterThan(
-      0,
-    )
+    expect(barNote()).toMatch(/將建立 1 張查驗單（1 種）/)
   })
 
   it('一列選兩個位置＝兩張；兩列共三張，全部建立並派出後顯示結果', async () => {
@@ -106,7 +108,7 @@ describe('一次開多張（T25 第一版）', () => {
     await user.click(chip(zones[0].name))
     await user.click(chip(zones[1].name))
     await user.type(screen.getByLabelText('第 2 列 分項名稱'), 'DEMO 乙')
-    expect(screen.getAllByText(/將建立 3 張/).length).toBeGreaterThan(0)
+    expect(barNote()).toMatch(/將建立 3 張查驗單/)
     const before = controls.world().sheets.length
     await user.click(screen.getByRole('button', { name: '全部建立並派出' }))
     const region = await screen.findByRole('region', { name: '開單結果' })
@@ -166,17 +168,13 @@ describe('一次開多張（T25 第一版）', () => {
     await user.type(screen.getByLabelText('第 2 列 分項名稱'), 'DEMO 乙')
     // 兩列各沿用 2 個共用位置＝4 張。
     // 種＝不同的分項名稱（兩列＝2 種），張數依位置計。
-    expect(screen.getAllByText(/將建立 4 張（2 種）/).length).toBeGreaterThan(
-      0,
-    )
+    expect(barNote()).toMatch(/將建立 4 張查驗單（2 種）/)
     // 第 2 列自己另選 1 個位置＝1 張，合計 3 張。
     await user.click(screen.getByRole('button', { name: /第 2 列 位置/ }))
     await user.click(
       screen.getByRole('button', { name: `${zones[2].name}`, hidden: true }),
     )
-    expect(screen.getAllByText(/將建立 3 張（2 種）/).length).toBeGreaterThan(
-      0,
-    )
+    expect(barNote()).toMatch(/將建立 3 張查驗單（2 種）/)
   })
 
   it('刪除一列可復原；其他設定沿用時有一行摘要', async () => {
@@ -206,8 +204,6 @@ describe('一次開多張（T25 第一版）', () => {
         `DEMO ${name}`,
       )
     }
-    // 上方說明與底部列同一個數字。
-    expect(screen.getByText(/將建立 8 張（4 種）/)).toBeVisible()
     // 底部列的文字被拆成多個節點（數字加單位不斷行），改比對整句文字內容。
     expect(document.querySelector('.bottom-bar-note')?.textContent).toMatch(
       /將建立 8 張查驗單（4 種）/,
@@ -289,7 +285,10 @@ describe('一次開多張：貼上、大量列、重複提醒、切換、錯誤�
     await paste(user, `避震器\t${a}、9F 不存在\n水管\t${a}`)
     const apply = await screen.findByRole('button', { name: /帶入 2 列/ })
     expect(apply).toBeDisabled()
-    expect(screen.getByText(/有 1 個位置對不上/)).toBeVisible()
+    expect(
+      screen.getByText('找不到「9F 不存在」，請選一個位置。'),
+    ).toBeVisible()
+    expect(screen.getByText(/1 個地方要改/)).toBeVisible()
     await user.selectOptions(
       screen.getByLabelText('預覽第 1 列 位置「9F 不存在」'),
       names()[1],
@@ -299,6 +298,43 @@ describe('一次開多張：貼上、大量列、重複提醒、切換、錯誤�
     expect(screen.getByLabelText('第 1 列 分項名稱')).toHaveValue('避震器')
     await user.click(screen.getByRole('button', { name: '復原貼上' }))
     expect(screen.getByLabelText('第 1 列 分項名稱')).toHaveValue('')
+  })
+
+  it('預覽是一張表：表頭一次、一列一行；預覽時只留「帶入 N 列」與「取消」', async () => {
+    const { user } = await open()
+    const [a] = names()
+    await paste(user, `避震器\t${a}\t\t2026-12-31\n水管\t${a}`)
+    await screen.findByRole('button', { name: /帶入 2 列/ })
+    const table = screen.getByRole('table')
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(8)
+    expect(within(table).getAllByRole('row')).toHaveLength(3)
+    // 空白表格與送出鈕都收起來，主要動作只有「帶入」。
+    expect(screen.queryByLabelText('第 1 列 分項名稱')).toBeNull()
+    expect(screen.queryByRole('button', { name: '先存草稿' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '全部建立並派出' })).toBeNull()
+    expect(screen.getByRole('button', { name: '取消' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.getByLabelText('第 1 列 分項名稱')).toBeVisible()
+    expect(screen.getByRole('button', { name: '先存草稿' })).toBeVisible()
+  })
+
+  it('日期用白話說明：寫不出來的說怎麼寫；沒寫年份的補今年並標示', async () => {
+    const { user } = await open()
+    const [a] = names()
+    await paste(user, `避震器\t${a}\t\t下週五\n水管\t${a}\t\t12/31`)
+    expect(await screen.findByText('日期請寫成 2026-12-31。')).toBeVisible()
+    expect(screen.getByText(/^已補年份：\d{4}-12-31$/)).toBeVisible()
+    expect(screen.getByRole('button', { name: /帶入 2 列/ })).toBeDisabled()
+    await user.clear(screen.getByLabelText('預覽第 1 列 預定完成日'))
+    await user.type(
+      screen.getByLabelText('預覽第 1 列 預定完成日'),
+      '2026-12-30',
+    )
+    // 只剩「已補年份」的說明，不擋帶入。
+    const apply = screen.getByRole('button', { name: /帶入 2 列/ })
+    expect(apply).toBeEnabled()
+    await user.click(apply)
+    expect(screen.getByLabelText('第 2 列 分項名稱')).toHaveValue('水管')
   })
 
   it('批次名稱找不到標「將新增批次」，確認後先建立批次再開單', async () => {

@@ -16,6 +16,8 @@ export type PasteIssue = {
   row: number
   cell: PasteCell
   message: string
+  /** note＝只是說明（例如已補年份），不擋帶入。 */
+  level?: 'error' | 'note'
 }
 
 /** 預覽中的一列：全是可編輯的文字，問題由 checkPaste 即時算出。 */
@@ -67,6 +69,23 @@ export function splitZoneText(value: string): string[] {
 }
 
 /** YYYY-MM-DD，也接受 YYYY/M/D；不是合法日期回 null。 */
+/** 沒寫年份的「12/31」「12-31」：能確定就補今年（台北時間），並標示已補。 */
+export function normalizeDateLoose(
+  value: string,
+  today = new Date(),
+): { date: string; filledYear: boolean } | null {
+  const full = normalizeDate(value)
+  if (full) return { date: full, filledYear: false }
+  const match = /^(\d{1,2})[-/](\d{1,2})$/.exec(value.normalize('NFKC').trim())
+  if (!match) return null
+  const year = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+  }).format(today)
+  const date = normalizeDate(`${year}-${match[1]}-${match[2]}`)
+  return date ? { date, filledYear: true } : null
+}
+
 export function normalizeDate(value: string): string | null {
   const match = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(
     value.normalize('NFKC').trim(),
@@ -155,8 +174,9 @@ export function checkPaste(
       issues.push({ row: at, cell, message })
     if (!row.name.trim()) add('name', '請填分項名稱。')
     else if (row.name.length > 128) add('name', '分項名稱最多 128 字。')
-    const unresolved = row.zoneIds.filter((id) => !id).length
-    if (unresolved) add('zones', `有 ${unresolved} 個位置對不上，請在下拉選。`)
+    row.zoneTexts.forEach((label, at) => {
+      if (!row.zoneIds[at]) add('zones', `找不到「${label}」，請選一個位置。`)
+    })
     const picked = row.zoneIds.filter(Boolean)
     if (new Set(picked).size < picked.length)
       add('zones', '同一列的位置重複了。')
@@ -179,8 +199,17 @@ export function checkPaste(
       )
       if (!hit) newBatches.add(row.tag.trim())
     }
-    if (row.due_date.trim() && !normalizeDate(row.due_date))
-      add('due_date', '日期格式要 YYYY-MM-DD。')
+    if (row.due_date.trim()) {
+      const parsed = normalizeDateLoose(row.due_date)
+      if (!parsed) add('due_date', '日期請寫成 2026-12-31。')
+      else if (parsed.filledYear)
+        issues.push({
+          row: at,
+          cell: 'due_date',
+          message: `已補年份：${parsed.date}`,
+          level: 'note',
+        })
+    }
     const qty = row.received_qty.trim()
     const unit = row.received_qty_unit.trim()
     if (ctx.type !== 'INTAKE') {
@@ -225,7 +254,7 @@ export function toManyRows(rows: PastedRow[], ctx: PasteContext): ManyRow[] {
       if (hit) next.tag = hit.id
       else next.new_batch = row.tag.trim()
     }
-    next.due_date = normalizeDate(row.due_date) ?? ''
+    next.due_date = normalizeDateLoose(row.due_date)?.date ?? ''
     if (ctx.type === 'INTAKE') {
       next.received_qty_unit = row.received_qty_unit.trim()
       if (row.received_qty.trim()) {

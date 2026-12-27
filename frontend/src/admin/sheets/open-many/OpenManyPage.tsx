@@ -39,6 +39,7 @@ import { sheetsApi, batchesApi, type DuplicateMatch } from '../../../sheets'
 import {
   EMPTY_PASTE,
   ManyPaste,
+  blockingIssues,
   pasteIsDirty,
   type PasteState,
 } from './ManyPaste'
@@ -58,6 +59,7 @@ import {
   type ManyRow,
   type RowErrors,
 } from './manyForm'
+import { checkPaste, toManyRows } from './pasteMany'
 import styles from './openMany.module.css'
 
 /** 暫存用的快照：共用設定加所有列。 */
@@ -282,6 +284,21 @@ function OpenManyForm({
     }),
     [shared, data.zones, data.batches, total],
   )
+
+  // 貼上預覽：逐格問題與底部列共用同一份；預覽時整頁只剩預覽與「帶入 N 列」。
+  const pasteIssues = useMemo(
+    () => (paste.rows ? checkPaste(paste.rows, pasteCtx).issues : []),
+    [paste.rows, pasteCtx],
+  )
+  const previewing = paste.open && (paste.rows?.length ?? 0) > 0
+  const pasteBlocking = blockingIssues(pasteIssues).length
+  function applyPaste() {
+    if (!paste.rows || pasteBlocking) return
+    const pasted = toManyRows(paste.rows, pasteCtx)
+    setPasteUndo({ rows, count: pasted.length })
+    changeRows((previous) => [...previous.filter(isFilled), ...pasted])
+    setPaste(EMPTY_PASTE)
+  }
 
   // 暫存是「單張」送出的：導回單張頁用原鍵核對，不在這頁處理。
   useEffect(() => {
@@ -518,13 +535,11 @@ function OpenManyForm({
           }}
         />
       </div>
-      <div className={styles.intro}>
-        <p className="meta-data">
-          {unknown
-            ? '已送出，下一步：按「再確認一次」'
-            : `將建立 ${total} 張（${kinds} 種）。填列或貼上；沒問題按「全部建立並派出」`}
-        </p>
-      </div>
+      {unknown && (
+        <div className={styles.intro}>
+          <p className="meta-data">已送出，下一步：按「再確認一次」</p>
+        </div>
+      )}
       {undone && <Notice>已復原這批，沒有留下查驗單。</Notice>}
       {unknown && (
         <UnknownResultNotice
@@ -545,6 +560,40 @@ function OpenManyForm({
               <h2 className="section-title">
                 {lockable('共用設定（每列都可另選）')}
               </h2>
+              <div className={styles.typeSlot}>
+                <TypeField
+                  showHint={false}
+                  value={shared.inspection_type}
+                  onChange={(type) => {
+                    setEnterOtherSystem(false)
+                    setShared(selectType(shared, type, data.checklists))
+                    // 換類型：各列另選的檢查表回到沿用；批次與送貨單號的意思會變
+                    // （施工、測試是批次，進料是送貨單號），變了就清掉並明說。
+                    const wasIntake = shared.inspection_type === 'INTAKE'
+                    const flips = (type === 'INTAKE') !== wasIntake
+                    const cleared = flips
+                      ? rows.filter(
+                          (row) => row.tag.trim() || row.new_batch.trim(),
+                        ).length
+                      : 0
+                    setRows(
+                      rows.map((row) => ({
+                        ...row,
+                        checklist_id: null,
+                        tag: flips ? '' : row.tag,
+                        new_batch: flips ? '' : row.new_batch,
+                      })),
+                    )
+                    setTypeNotice(
+                      cleared
+                        ? wasIntake
+                          ? `送貨單號不能當批次，已清掉 ${cleared} 列的送貨單號，需要請改填批次。`
+                          : `批次不能帶到進料，已清掉 ${cleared} 列的批次，送貨單號請重填。`
+                        : '',
+                    )
+                  }}
+                />
+              </div>
               <div className={styles.headerActions}>
                 {canApplyTemplates && (
                   <Button
@@ -561,48 +610,8 @@ function OpenManyForm({
                 >
                   自己建立新的檢查表
                 </Link>
-                <label className={styles.compactCheck}>
-                  <input
-                    type="checkbox"
-                    checked={shared.later}
-                    onChange={(e) => changeShared({ later: e.target.checked })}
-                  />
-                  <span>稍後再指派（存成草稿）</span>
-                </label>
               </div>
             </div>
-            <TypeField
-              showHint={false}
-              value={shared.inspection_type}
-              onChange={(type) => {
-                setEnterOtherSystem(false)
-                setShared(selectType(shared, type, data.checklists))
-                // 換類型：各列另選的檢查表回到沿用；批次與送貨單號的意思會變
-                // （施工、測試是批次，進料是送貨單號），變了就清掉並明說。
-                const wasIntake = shared.inspection_type === 'INTAKE'
-                const flips = (type === 'INTAKE') !== wasIntake
-                const cleared = flips
-                  ? rows.filter(
-                      (row) => row.tag.trim() || row.new_batch.trim(),
-                    ).length
-                  : 0
-                setRows(
-                  rows.map((row) => ({
-                    ...row,
-                    checklist_id: null,
-                    tag: flips ? '' : row.tag,
-                    new_batch: flips ? '' : row.new_batch,
-                  })),
-                )
-                setTypeNotice(
-                  cleared
-                    ? wasIntake
-                      ? `送貨單號不能當批次，已清掉 ${cleared} 列的送貨單號，需要請改填批次。`
-                      : `批次不能帶到進料，已清掉 ${cleared} 列的批次，送貨單號請重填。`
-                    : '',
-                )
-              }}
-            />
             <div className={styles.settings}>
               <SystemField
                 form={shared}
@@ -688,21 +697,31 @@ function OpenManyForm({
                   }
                 />
               </Field>
-              <SelectField
-                name="assignee_id"
-                label="派給"
-                value={shared.assignee_id ?? ''}
-                disabled={shared.later}
-                error={sharedErrors.assignee_id}
-                onChange={(assignee_id) => changeShared({ assignee_id })}
-              >
-                <option value="">選誰去查</option>
-                {data.assignees.map((person) => (
-                  <option key={person.id} value={person.id}>
-                    {person.name_zh ?? person.username}
-                  </option>
-                ))}
-              </SelectField>
+              <div className={styles.assigneeCell}>
+                <SelectField
+                  name="assignee_id"
+                  label="派給"
+                  value={shared.assignee_id ?? ''}
+                  disabled={shared.later}
+                  error={sharedErrors.assignee_id}
+                  onChange={(assignee_id) => changeShared({ assignee_id })}
+                >
+                  <option value="">選誰去查</option>
+                  {data.assignees.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.name_zh ?? person.username}
+                    </option>
+                  ))}
+                </SelectField>
+                <label className={styles.compactCheck}>
+                  <input
+                    type="checkbox"
+                    checked={shared.later}
+                    onChange={(e) => changeShared({ later: e.target.checked })}
+                  />
+                  <span>稍後再指派{shared.later ? '（存成草稿）' : ''}</span>
+                </label>
+              </div>
             </div>
             {sharedZonesOpen && (
               <div id="many-shared-zones" className={styles.expand}>
@@ -741,22 +760,16 @@ function OpenManyForm({
               <ManyPaste
                 ctx={pasteCtx}
                 state={paste}
+                issues={pasteIssues}
                 onState={setPaste}
-                onApply={(pasted) => {
-                  setPasteUndo({ rows, count: pasted.length })
-                  changeRows((previous) => [
-                    ...previous.filter(isFilled),
-                    ...pasted,
-                  ])
-                }}
               />
             </div>
-            {typeNotice && (
+            {!previewing && typeNotice && (
               <Notice variant="info" autoReveal={false}>
                 {typeNotice}
               </Notice>
             )}
-            {pasteUndo && (
+            {!previewing && pasteUndo && (
               <Notice variant="info" autoReveal={false}>
                 已帶入 {pasteUndo.count} 列。貼錯了可以整批復原。
                 <Button
@@ -776,17 +789,19 @@ function OpenManyForm({
                 沒辦法確認有沒有重複，請先到清單看看有沒有同名的單。仍可繼續建立。
               </Notice>
             )}
-            <ManyRows
-              rows={rows}
-              shared={shared}
-              lists={lists}
-              projectId={projectId}
-              errors={rowErrors}
-              duplicates={visibleDuplicates}
-              onDismissDuplicate={dismissDuplicate}
-              listError={sharedErrors.rows}
-              onChange={changeRows}
-            />
+            {!previewing && (
+              <ManyRows
+                rows={rows}
+                shared={shared}
+                lists={lists}
+                projectId={projectId}
+                errors={rowErrors}
+                duplicates={visibleDuplicates}
+                onDismissDuplicate={dismissDuplicate}
+                listError={sharedErrors.rows}
+                onChange={changeRows}
+              />
+            )}
           </Card>
         </fieldset>
       </fieldset>
@@ -794,12 +809,34 @@ function OpenManyForm({
         aria-label="送出操作"
         desktopSticky
         note={
-          unplaced.length
-            ? unplaced.join(' ')
-            : `將建立 ${total} 張查驗單（${kinds} 種）`
+          previewing
+            ? pasteBlocking
+              ? `${pasteBlocking} 個地方要改，改好才能帶入`
+              : `${paste.rows?.length ?? 0} 列都沒問題`
+            : unplaced.length
+              ? unplaced.join(' ')
+              : `將建立 ${total} 張查驗單（${kinds} 種）`
         }
       >
-        {unknown ? (
+        {previewing ? (
+          <>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={pasteBlocking > 0}
+              onClick={applyPaste}
+            >
+              帶入 {paste.rows?.length ?? 0} 列
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setPaste(EMPTY_PASTE)}
+            >
+              取消
+            </Button>
+          </>
+        ) : unknown ? (
           <UnknownActions
             back={back}
             busy={busy}
