@@ -256,6 +256,67 @@ describe('request 的逾時（寫入結果不明）', () => {
     }
   })
 
+  /** 標頭先到、本文只傳一半就停；abort 時本文串流報錯，和瀏覽器一致。 */
+  function stalledBodyFetch(status: number) {
+    return vi.fn<typeof fetch>(
+      async (_url, init) =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"ok"'))
+              init?.signal?.addEventListener('abort', () =>
+                controller.error(new DOMException('aborted', 'AbortError')),
+              )
+            },
+          }),
+          { status },
+        ),
+    )
+  }
+
+  it.each([
+    ['成功回應', 200],
+    ['錯誤回應', 500],
+  ])(
+    '標頭到了但%s本文停住：期限照樣生效，標示結果不明',
+    async (_name, status) => {
+      vi.useFakeTimers()
+      try {
+        vi.stubGlobal('fetch', stalledBodyFetch(status))
+        const pending = request(
+          '/x',
+          { method: 'POST', body: '{}' },
+          HttpError,
+          {
+            timeoutMs: 30_000,
+          },
+        ).catch((caught: unknown) => caught)
+        await vi.advanceTimersByTimeAsync(30_000)
+        const caught = await pending
+        expect(caught).toBeInstanceOf(HttpTimeoutError)
+        expect((caught as HttpTimeoutError).uncertain).toBe(true)
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+
+  it('本文在期限內讀完：不受影響，計時器已清掉', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => Response.json({ ok: true })),
+      )
+      await expect(
+        request('/x', { method: 'POST' }, HttpError, { timeoutMs: 30_000 }),
+      ).resolves.toEqual({ ok: true })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('期限內回應就不受影響；沒給期限維持原行為', async () => {
     // 每次回新的 Response：本文只能讀一次。
     const fetchMock = vi.fn<typeof fetch>(async () =>

@@ -128,68 +128,77 @@ export async function request<T>(
     else outer?.addEventListener('abort', () => controller.abort(outer.reason))
     signal = controller.signal
   }
-  let response: Response
+  const method = init?.method ?? 'GET'
   try {
-    response = await fetch(withBasePath(`${API_BASE}${path}`), {
-      ...init,
-      signal,
-      credentials: 'same-origin',
-      headers: {
-        ...(init?.body && !(init.body instanceof FormData)
-          ? { 'Content-Type': 'application/json' }
-          : {}),
-        ...init?.headers,
-      },
-    })
-  } catch (caught) {
-    if (timedOut) throw new HttpTimeoutError(init?.method ?? 'GET')
-    throw caught
+    return await send<T>()
   } finally {
-    // 回應標頭到了就算有回應；本文讀取不再受這個期限管。
+    // 期限涵蓋「讀完回應本文」：標頭到了但本文停住，一樣算沒回應。
     if (timer !== undefined) clearTimeout(timer)
   }
 
-  if (!response.ok) {
-    if (response.status === 401) {
-      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
-    }
-    let code: string | undefined
-    let details: unknown
-    let fields: HttpFieldError[] | undefined
+  async function send<U>(): Promise<U> {
+    let response: Response
     try {
-      const body = (await response.json()) as {
-        error?: { code?: string; details?: unknown }
-      }
-      code = body.error?.code
-      details = body.error?.details
-      if (response.status === 422) {
-        fields = parseFieldErrors(
-          (body.error as { fields?: unknown } | undefined)?.fields,
-        )
-      }
-    } catch {
-      // 非 JSON 錯誤回應以狀態碼處理。
+      response = await fetch(withBasePath(`${API_BASE}${path}`), {
+        ...init,
+        signal,
+        credentials: 'same-origin',
+        headers: {
+          ...(init?.body && !(init.body instanceof FormData)
+            ? { 'Content-Type': 'application/json' }
+            : {}),
+          ...init?.headers,
+        },
+      })
+    } catch (caught) {
+      if (timedOut) throw new HttpTimeoutError(method)
+      throw caught
     }
-    const retryAfter = response.headers?.get?.('Retry-After')
-    noteOutage(response.status, code, details, retryAfter)
-    const error = new ErrorClass(response.status, code, details)
-    if (fields !== undefined) error.fields = fields
-    // 429 等限流回應用它告訴使用者要等多久；只認整數秒，
-    // HTTP-date 格式不解析（後端與代理都只送秒數）。
-    if (retryAfter && /^\d{1,6}$/.test(retryAfter.trim())) {
-      error.retryAfterSeconds = Number(retryAfter.trim())
-    }
-    throw error
-  }
 
-  if (response.status === 204) {
-    return undefined as T
-  }
-  try {
-    return (await response.json()) as T
-  } catch {
-    // 成功狀態碼但本文不是 JSON：是伺服器回應異常，不是連不上。
-    throw new ErrorClass(response.status)
+    if (!response.ok) {
+      if (response.status === 401) {
+        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+      }
+      let code: string | undefined
+      let details: unknown
+      let fields: HttpFieldError[] | undefined
+      try {
+        const body = (await response.json()) as {
+          error?: { code?: string; details?: unknown }
+        }
+        code = body.error?.code
+        details = body.error?.details
+        if (response.status === 422) {
+          fields = parseFieldErrors(
+            (body.error as { fields?: unknown } | undefined)?.fields,
+          )
+        }
+      } catch {
+        // 非 JSON 錯誤回應以狀態碼處理；但本文是被期限截斷的，不是非 JSON。
+        if (timedOut) throw new HttpTimeoutError(method)
+      }
+      const retryAfter = response.headers?.get?.('Retry-After')
+      noteOutage(response.status, code, details, retryAfter)
+      const error = new ErrorClass(response.status, code, details)
+      if (fields !== undefined) error.fields = fields
+      // 429 等限流回應用它告訴使用者要等多久；只認整數秒，
+      // HTTP-date 格式不解析（後端與代理都只送秒數）。
+      if (retryAfter && /^\d{1,6}$/.test(retryAfter.trim())) {
+        error.retryAfterSeconds = Number(retryAfter.trim())
+      }
+      throw error
+    }
+
+    if (response.status === 204) {
+      return undefined as U
+    }
+    try {
+      return (await response.json()) as U
+    } catch {
+      if (timedOut) throw new HttpTimeoutError(method)
+      // 成功狀態碼但本文不是 JSON：是伺服器回應異常，不是連不上。
+      throw new ErrorClass(response.status)
+    }
   }
 }
 
