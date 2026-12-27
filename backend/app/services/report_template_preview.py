@@ -253,14 +253,16 @@ _TEMPLATE_FAULTS = {
 }
 
 
-def render_template_preview(content: bytes) -> bytes:
+def render_template_preview(
+    content: bytes, *, builtin_template: bool = False
+) -> bytes:
     """回傳套上示範資料的 DOCX；頁碼、簽名留白與重複列都同正式報告。"""
     try:
         mapping = template_mapping(content)
     except (TemplatePackageError, TemplateSyntaxError) as exc:
         # 早期存入的樣板可能過不了後來加強的檢查，要說得出原因。
         raise ReportTemplateError(exc.code) from exc
-    builtin = is_builtin_mvp_template(content)
+    builtin = builtin_template and is_builtin_mvp_template(content)
     model = _sample_model(mapping, utc_now())
     if builtin:
         # 內建試印須走目前的格式 2，不能讓管理者看到舊版七欄版面。

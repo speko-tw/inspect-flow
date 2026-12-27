@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from app.db.clock import utc_now
-from app.models import Project, Report, ReportTemplateVersion
+from app.models import Project, Report, ReportTemplate, ReportTemplateVersion
 from app.services.report_docx_template import build_mvp_template
 from app.services.report_templates import (
     FIELD_CATALOG,
@@ -87,7 +87,15 @@ def editable_fields(db: Session, report: Report) -> list[dict]:
     version = db.get(ReportTemplateVersion, report.template_version_id)
     fields = (version.mapping_json if version else {}).get("fields", [])
     mapped = {field.get("source_path") for field in fields}
-    builtin = mapped == _builtin_paths()
+    template = db.get(ReportTemplate, version.template_id) if version else None
+    builtin = (
+        bool(template and template.is_builtin) and mapped == _builtin_paths()
+    )
+    printed = dict(_BUILTIN_PRINTED)
+    if "cover" in (report.optional_pages or []):
+        printed["report.review_note"] = "送審面單"
+    if "application" in (report.optional_pages or []):
+        printed["report.application_date"] = "查驗申請單"
     # 這四項是已核可原型明列的專案文字，一律列出。
     shown = mapped | {
         "project.name",
@@ -96,6 +104,8 @@ def editable_fields(db: Session, report: Report) -> list[dict]:
         "project.location",
         "report.date",
     }
+    if builtin:
+        shown |= printed.keys()
     result = []
     for label, (section, path, editable, *_) in FIELD_CATALOG.items():
         if (
@@ -104,8 +114,8 @@ def editable_fields(db: Session, report: Report) -> list[dict]:
             or path in {"report.document_number", "company.logo"}
         ):
             continue
-        if path in _BUILTIN_PRINTED and builtin:
-            where = f"印在{_BUILTIN_PRINTED[path]}"
+        if path in printed and builtin:
+            where = f"印在{printed[path]}"
         elif builtin:
             where = "目前的樣板不會印出這一欄"
         elif path in mapped:

@@ -1015,7 +1015,10 @@ def _generate_in_slot(
             view_model,
             photo_bytes=photo_bytes,
             template_docx=template_docx,
-            builtin_template=is_builtin_mvp_template(template_docx),
+            builtin_template=(
+                bool(view_model.get("template_version", {}).get("is_builtin"))
+                and is_builtin_mvp_template(template_docx)
+            ),
         )
         pdf = convert_docx_to_pdf(docx, preview=True)
         # DPL-R17：落盤前取鎖，並維持到提交或失敗清理完成；否則備份

@@ -60,6 +60,7 @@ def test_latest_defect_and_company_changes_are_scoped(session, operator):
     from app.models import (
         Company,
         DeficiencyFollowUp,
+        Evidence,
         ProjectCompany,
         ReportCompanyRoleMapping,
         ReportSelection,
@@ -127,12 +128,53 @@ def test_latest_defect_and_company_changes_are_scoped(session, operator):
     session.add(record)
     improved = snapshot()
     assert improved["source_revision_hash"] != first["source_revision_hash"]
+    from app.services.report_changes import describe_changes
+
+    changes = describe_changes(
+        snapshot=first,
+        items=load_source_tree(
+            session, report.project_id, report_id=report.id
+        ).items,
+        project=world["project"],
+        report=report,
+        document_number=report.series.document_number,
+        form_changed=False,
+    )
+    assert any("項次 1 改善狀態有更新" in line for line in changes)
     follow = improved["inspection_items"][0]["points"][0]["defects"][0][
         "latest_follow_up"
     ]
     assert follow["state"] == "IMPROVED"
     assert follow["photo_count"] == 1
     assert follow["created_by_name"] == "DEMO 登記人"
+    # 已上傳但尚未登記的改善照片不進原查驗照片，也不改凍結張數。
+    upload = Evidence(
+        project_id=report.project_id,
+        task_id=world["task"].id,
+        task_inspection_item_id=world["task_item"].id,
+        result_id=result.id,
+        deficiency_id=defect.id,
+        snapshot_revision=1,
+        upload_key=uuid4(),
+        request_fingerprint="f" * 64,
+        is_overview=False,
+        caption="DEMO 尚未登記的改善照片",
+        uploader_snapshot={"name_zh": "DEMO"},
+        label_source={},
+        **audit,
+    )
+    session.add(upload)
+    unregistered = snapshot()
+    assert session.get(Evidence, upload.id) is not None
+    assert (
+        unregistered["source_revision_hash"]
+        == improved["source_revision_hash"]
+    )
+    assert all(
+        photo["id"] != str(upload.id)
+        for item in unregistered["inspection_items"]
+        for photo in item["photos"]
+    )
     company.report_name = "DEMO 新名稱"
     changed = snapshot()
     assert changed["source_revision_hash"] != improved["source_revision_hash"]

@@ -443,7 +443,10 @@ def _issue_in_slot(
             view_model,
             photo_bytes=photo_bytes,
             template_docx=template_docx,
-            builtin_template=is_builtin_mvp_template(template_docx),
+            builtin_template=(
+                bool(view_model.get("template_version", {}).get("is_builtin"))
+                and is_builtin_mvp_template(template_docx)
+            ),
             preview=False,
         )
         Document(BytesIO(docx))

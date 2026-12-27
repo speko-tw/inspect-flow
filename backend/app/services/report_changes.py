@@ -171,6 +171,15 @@ def _caption_changed(
     return before != after
 
 
+def _registered_improvements(point: Mapping[str, Any]) -> dict:
+    """只比對已登記最新紀錄；單獨上傳且未登記的照片不是來源異動。"""
+    return {
+        str(defect["id"]): defect["latest_follow_up"]
+        for defect in point.get("defects", [])
+        if defect.get("latest_follow_up")
+    }
+
+
 def describe_changes(
     *,
     snapshot: Mapping[str, Any],
@@ -265,6 +274,20 @@ def describe_changes(
         if any(source for source, _ in compared):
             lines.append(f"{label}的查核結果或實測值已修改。")
         scope_changed |= any(scope for _, scope in compared)
+        if snapshot.get("format_version", 1) >= 2:
+            for key in sorted(common, key=lambda k: new_points[k]["sequence"]):
+                before_point, after_point = old_points[key], new_points[key]
+                before_result = before_point.get("result") or {}
+                after_result = after_point.get("result") or {}
+                if (
+                    before_result.get("outcome") == "FAIL"
+                    and after_result.get("outcome") == "FAIL"
+                    and after_result.get("selected", True)
+                    and _registered_improvements(before_point)
+                    != _registered_improvements(after_point)
+                ):
+                    number = after_point["sequence"]
+                    lines.append(f"{label}的項次 {number} 改善狀態有更新。")
         old_photos = {str(p.get("id")): p for p in old.get("photos", [])}
         now_photos = {str(p["id"]): p for p in item["photos"]}
         gone = old_photos.keys() - now_photos.keys()

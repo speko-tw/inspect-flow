@@ -2,6 +2,10 @@
 
 import pytest
 
+from tests.api.test_report_form_rules import (
+    test_builtin_form_hints_and_source_phase_are_printed,
+    test_custom_mvp_page_options_preserve_its_own_body,
+)
 from tests.api.test_report_optional_pages import (
     source_env,
     test_optional_pages_defaults_patch_noop_and_snapshot,
@@ -15,6 +19,7 @@ from tests.api.test_report_snapshot_format import (
     pending,
     test_format_one_formal_downloads_keep_frozen_bytes,
 )
+from tests.api.test_report_source_drift import env as env
 from tests.db.test_evidence_upload_postgresql import (
     _dispose_shared_engine,
     db_session,
@@ -37,6 +42,9 @@ __all__ = [
     "migrated_url",
     "make_client",
     "source_env",
+    "env",
+    "test_builtin_form_hints_and_source_phase_are_printed",
+    "test_custom_mvp_page_options_preserve_its_own_body",
     "pending",
     "test_format_one_formal_downloads_keep_frozen_bytes",
     "test_format_two_sheet_and_excluded_fields",

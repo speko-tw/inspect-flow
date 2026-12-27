@@ -497,6 +497,7 @@ def _photos(document, model, item, assets):
                         f"涵蓋項次：{covered_points}",
                         "結果：" + outcomes,
                         "位置：" + sheet_location(item),
+                        "檢查人員：" + _inspector(item)[2],
                         f"{label}：{time}" if time else None,
                         "註記：" + photo["caption"]
                         if photo.get("caption")

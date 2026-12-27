@@ -149,7 +149,101 @@ def test_builtin_template_trial_uses_the_current_six_columns():
     from app.services.report_docx_template import build_mvp_template
     from app.services.report_template_preview import render_template_preview
 
-    document = Document(BytesIO(render_template_preview(build_mvp_template())))
+    document = Document(
+        BytesIO(
+            render_template_preview(
+                build_mvp_template(), builtin_template=True
+            )
+        )
+    )
     points = [t for t in document.tables if t.cell(0, 0).text == "項次"]
     assert points and all(len(t.columns) == 6 for t in points)
     assert "DEMO 檢查表" in _text(document)
+
+
+def test_print_v2_photo_rows_include_the_frozen_inspector(world):
+    model, assets = model_v2(world)
+    item = model["inspection_items"][0]
+    item["inspector"] = {"name": "DEMO 照片檢查員", "proxy": False}
+    doc = Document(BytesIO(render_report_docx(model, photo_bytes=assets)))
+    rows = [
+        row
+        for table in doc.tables
+        for row in table.rows
+        if len(row.cells) == 2 and "涵蓋項次：" in row.cells[1].text
+    ]
+    assert rows and all(
+        "檢查人員：DEMO 照片檢查員" in row.cells[1].text for row in rows
+    )
+
+
+def test_print_v2_mixed_types_keep_their_own_headers(world):
+    model, assets = model_v2(world)
+    original = model["inspection_items"][0]
+    items = []
+    for index, kind in enumerate(("INTAKE", "BUILD", "TEST")):
+        item = deepcopy(original)
+        item.update(
+            id=f"DEMO-{index}", task_id=f"DEMO-task-{index}", photos=[]
+        )
+        item["sheet"].update(
+            inspection_type=kind,
+            checklist_name=f"DEMO {kind} 檢查表",
+            phase="DURING",
+        )
+        item["sheet"]["intake"] = {
+            "arrival_date": "2026-12-25",
+            "delivery_no": "DEMO 送貨單",
+            "received_qty": "DEMO-NO-PRINT",
+            "storage_location": "DEMO-NO-PRINT",
+        }
+        items.append(item)
+    model["inspection_items"] = items
+    doc = Document(BytesIO(render_report_docx(model, photo_bytes=assets)))
+    text = _text(doc)
+    assert "查驗報告（3 張檢查表）" in text
+    assert all(
+        label in text
+        for label in (
+            "材料／設備名稱",
+            "分項工程名稱",
+            "測試對象",
+            "送貨單號",
+            "施工中",
+            "測試壓力",
+        )
+    )
+    assert "DEMO-NO-PRINT" not in text and "進貨數量" not in text
+    headings = [
+        p.text
+        for p in doc.paragraphs
+        if p.style and p.style.name in {"Title", "Heading 2"}
+    ]
+    assert headings.index("DEMO TEST 檢查表") < headings.index("查驗照片")
+
+
+def test_print_v2_each_defect_place_and_latest_state_are_separate(world):
+    model, assets = model_v2(world)
+    item = model["inspection_items"][0]
+    base = item["points"][1]["defects"][0]
+    defects = []
+    for index, state in enumerate((None, "IMPROVING", "IMPROVED")):
+        row = deepcopy(base)
+        row["place_note"] = f"DEMO 缺失位置 {index}"
+        row["latest_follow_up"] = (
+            {**row["latest_follow_up"], "state": state} if state else None
+        )
+        defects.append(row)
+    item["points"][1]["defects"] = defects
+    item["points"][0]["defects"] = [{**base, "place_note": "DEMO 不應印"}]
+    doc = Document(BytesIO(render_report_docx(model, photo_bytes=assets)))
+    table = next(
+        t
+        for t in doc.tables
+        if len(t.columns) == 4 and t.cell(0, 1).text == "初查缺失"
+    )
+    assert len(table.rows) == 4
+    for index, state in enumerate(("待處理", "改善中", "已改善")):
+        assert f"DEMO 缺失位置 {index}" in table.rows[index + 1].cells[1].text
+        assert state in table.rows[index + 1].cells[2].text
+    assert "DEMO 不應印" not in _text(doc)
