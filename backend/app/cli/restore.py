@@ -472,26 +472,41 @@ def _copy_stage(
     stage_db_dir = Path(
         tempfile.mkdtemp(prefix=_STAGE_DATABASE_PREFIX, dir=database.parent)
     )
-    stage_uploads_dir = Path(
-        tempfile.mkdtemp(prefix=_STAGE_UPLOADS_PREFIX, dir=uploads.parent)
-    )
-    stage_db = stage_db_dir / database.name
-    shutil.copyfile(root / BACKUP_DATABASE, stage_db)
-    shutil.rmtree(stage_uploads_dir)
-    shutil.copytree(root / BACKUP_UPLOADS, stage_uploads_dir, symlinks=False)
-    if sha256_file(stage_db) != manifest["database"]["sha256"]:
-        raise OpsError("暫存資料庫雜湊不符；現有資料未更動")
-    for entry in manifest["uploads"]["files"]:
-        relative = entry["path"].removeprefix(f"{BACKUP_UPLOADS}/")
-        staged = stage_uploads_dir / relative
-        if not staged.is_file() or sha256_file(staged) != entry["sha256"]:
-            raise OpsError("暫存上傳檔雜湊不符；現有資料未更動")
-    _verify_report(stage_db, stage_uploads_dir, manifest)
-    _fsync_tree(stage_db)
-    _fsync_tree(stage_uploads_dir)
-    _fsync_directory(stage_db.parent)
-    _fsync_directory(stage_uploads_dir.parent)
-    return stage_db, stage_uploads_dir
+    stage_uploads_dir: Path | None = None
+    try:
+        stage_uploads_dir = Path(
+            tempfile.mkdtemp(prefix=_STAGE_UPLOADS_PREFIX, dir=uploads.parent)
+        )
+        stage_db = stage_db_dir / database.name
+        shutil.copyfile(root / BACKUP_DATABASE, stage_db)
+        shutil.rmtree(stage_uploads_dir)
+        shutil.copytree(
+            root / BACKUP_UPLOADS, stage_uploads_dir, symlinks=False
+        )
+        if sha256_file(stage_db) != manifest["database"]["sha256"]:
+            raise OpsError("暫存資料庫雜湊不符；現有資料未更動")
+        for entry in manifest["uploads"]["files"]:
+            relative = entry["path"].removeprefix(f"{BACKUP_UPLOADS}/")
+            staged = stage_uploads_dir / relative
+            if not staged.is_file() or sha256_file(staged) != entry["sha256"]:
+                raise OpsError("暫存上傳檔雜湊不符；現有資料未更動")
+        _verify_report(stage_db, stage_uploads_dir, manifest)
+        _fsync_tree(stage_db)
+        _fsync_tree(stage_uploads_dir)
+        _fsync_directory(stage_db.parent)
+        _fsync_directory(stage_uploads_dir.parent)
+        return stage_db, stage_uploads_dir
+    except BaseException:
+        # 只持有本次 mkdtemp 回傳的目錄；不可依字首掃描其他還原工作。
+        _discard_stage(stage_db_dir, stage_uploads_dir)
+        raise
+
+
+def _discard_stage(database_dir: Path, uploads_dir: Path | None) -> None:
+    """journal 尚未接管前，清理本次建立的兩個 staging 目錄。"""
+    for directory in (database_dir, uploads_dir):
+        if directory is not None:
+            shutil.rmtree(directory, ignore_errors=True)
 
 
 def _remove_empty_stage_directory(stage: Path) -> None:
@@ -637,6 +652,8 @@ def _rollback(journal: dict[str, Any], hook: Any = None) -> None:
         if stage is not None and _fingerprint(stage) is not None:
             _remove_path(stage)
             _fsync_directory(stage.parent)
+        if stage is not None:
+            _remove_empty_stage_directory(stage)
     for index, entry in enumerate(entries):
         disposal = Path(entry["disposal"])
         if disposal.exists():
@@ -996,77 +1013,113 @@ def run_restore(
             stage_database, stage_uploads = _copy_stage(
                 backup, manifest, database, uploads
             )
-            _prepare_runtime_metadata(stage_database, owner)
-            _prepare_runtime_metadata(stage_uploads, owner)
-            restore_id = _now_id()
-            archive_base = f".inspectflow-restore-{restore_id}"
-            archive_db = database.parent / f"{archive_base}-database"
-            archive_wal = database.parent / f"{archive_base}-wal"
-            archive_shm = database.parent / f"{archive_base}-shm"
-            archive_uploads = uploads.parent / f"{archive_base}-uploads"
-            disposal_db = database.parent / f"{archive_base}-discard-database"
-            disposal_wal = database.parent / f"{archive_base}-discard-wal"
-            disposal_shm = database.parent / f"{archive_base}-discard-shm"
-            disposal_uploads = (
-                uploads.parent / f"{archive_base}-discard-uploads"
-            )
-            record = record_dir / f"restore-{restore_id}.json"
-            targets = [
-                database,
-                Path(f"{database}-wal"),
-                Path(f"{database}-shm"),
-                uploads,
-            ]
-            archives = [archive_db, archive_wal, archive_shm, archive_uploads]
-            disposals = [
-                disposal_db,
-                disposal_wal,
-                disposal_shm,
-                disposal_uploads,
-            ]
-            stages: list[Path | None] = [
-                stage_database,
-                None,
-                None,
-                stage_uploads,
-            ]
-            items = []
-            for target, archive, disposal, stage in zip(
-                targets, archives, disposals, stages, strict=True
-            ):
-                if archive.exists() or disposal.exists():
-                    raise OpsError("還原交易路徑已存在；請保留現況並檢查")
-                before = _fingerprint(target)
-                items.append(
-                    {
-                        "target": str(target),
-                        "archive": str(archive),
-                        "disposal": str(disposal),
-                        "stage": str(stage) if stage else None,
-                        "had_original": before is not None,
-                        "original_hash": before,
-                        "new_hash": _fingerprint(stage) if stage else None,
-                    }
+            record: Path | None = None
+            prepared: dict[str, Any] | None = None
+            try:
+                _prepare_runtime_metadata(stage_database, owner)
+                _prepare_runtime_metadata(stage_uploads, owner)
+                restore_id = _now_id()
+                archive_base = f".inspectflow-restore-{restore_id}"
+                archive_db = database.parent / f"{archive_base}-database"
+                archive_wal = database.parent / f"{archive_base}-wal"
+                archive_shm = database.parent / f"{archive_base}-shm"
+                archive_uploads = uploads.parent / f"{archive_base}-uploads"
+                disposal_db = (
+                    database.parent / f"{archive_base}-discard-database"
                 )
-            journal: dict[str, Any] = {
-                "schema": 1,
-                "id": restore_id,
-                "status": "in_progress",
-                "phase": "prepared",
-                "started_at": datetime.now(UTC).isoformat(),
-                "backup_manifest_sha256": sha256_file(backup / MANIFEST_NAME),
-                "source_version": manifest["app"]["version"],
-                "source_image": manifest["image"],
-                "source_revision": manifest["alembic"]["revision"],
-                "database": str(database),
-                "uploads": str(uploads),
-                "items": items,
-                "manifest": manifest,
-                "record": str(record),
-            }
-            record.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            _write_json(record, journal)
-            _write_json(journal_path, journal)
+                disposal_wal = database.parent / f"{archive_base}-discard-wal"
+                disposal_shm = database.parent / f"{archive_base}-discard-shm"
+                disposal_uploads = (
+                    uploads.parent / f"{archive_base}-discard-uploads"
+                )
+                record = record_dir / f"restore-{restore_id}.json"
+                targets = [
+                    database,
+                    Path(f"{database}-wal"),
+                    Path(f"{database}-shm"),
+                    uploads,
+                ]
+                archives = [
+                    archive_db,
+                    archive_wal,
+                    archive_shm,
+                    archive_uploads,
+                ]
+                disposals = [
+                    disposal_db,
+                    disposal_wal,
+                    disposal_shm,
+                    disposal_uploads,
+                ]
+                stages: list[Path | None] = [
+                    stage_database,
+                    None,
+                    None,
+                    stage_uploads,
+                ]
+                items = []
+                for target, archive, disposal, stage in zip(
+                    targets, archives, disposals, stages, strict=True
+                ):
+                    if archive.exists() or disposal.exists():
+                        raise OpsError("還原交易路徑已存在；請保留現況並檢查")
+                    before = _fingerprint(target)
+                    items.append(
+                        {
+                            "target": str(target),
+                            "archive": str(archive),
+                            "disposal": str(disposal),
+                            "stage": str(stage) if stage else None,
+                            "had_original": before is not None,
+                            "original_hash": before,
+                            "new_hash": _fingerprint(stage) if stage else None,
+                        }
+                    )
+                journal: dict[str, Any] = {
+                    "schema": 1,
+                    "id": restore_id,
+                    "status": "in_progress",
+                    "phase": "prepared",
+                    "started_at": datetime.now(UTC).isoformat(),
+                    "backup_manifest_sha256": sha256_file(
+                        backup / MANIFEST_NAME
+                    ),
+                    "source_version": manifest["app"]["version"],
+                    "source_image": manifest["image"],
+                    "source_revision": manifest["alembic"]["revision"],
+                    "database": str(database),
+                    "uploads": str(uploads),
+                    "items": items,
+                    "manifest": manifest,
+                    "record": str(record),
+                }
+                prepared = journal
+                record.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                _write_json(record, journal)
+                _write_json(journal_path, journal)
+            except BaseException:
+                # journal 一旦可見便交給既有復原協定；不能刪掉它所需的 stage。
+                journal_written = journal_path.exists()
+                if not journal_written:
+                    _discard_stage(stage_database.parent, stage_uploads)
+                if record is not None and prepared is not None:
+                    terminal = (
+                        "recovery_required" if journal_written else "failed"
+                    )
+                    try:
+                        _write_json(
+                            record,
+                            {
+                                **prepared,
+                                "status": terminal,
+                                "finished_at": datetime.now(UTC).isoformat(),
+                            },
+                        )
+                    except Exception:
+                        # 寫不回終態時移除不實的 in_progress 記錄。
+                        record.unlink(missing_ok=True)
+                        _fsync_directory(record.parent)
+                raise
             try:
                 labels = ("database", "wal", "shm", "uploads")
                 for label, target, archive in zip(

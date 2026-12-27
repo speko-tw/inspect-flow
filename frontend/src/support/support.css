@@ -40,24 +40,38 @@
   white-space: nowrap;
 }
 
-/* 本頁區塊晶片 */
+/* SUP-R06：三個情境入口以等寬卡片分流，避免退回章節晶片。 */
 .support-jump {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
   margin: 0 0 var(--space-4);
 }
-
 .support-jump a {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  min-height: var(--touch-target);
-  padding: 0 var(--space-4);
+  gap: var(--space-3);
+  min-height: 5rem;
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border-control);
-  border-radius: 999px;
+  border-radius: var(--radius-lg);
   background: var(--color-bg-surface);
-  font-weight: 600;
+  box-shadow: var(--shadow-panel);
   text-decoration: none;
+}
+.support-jump strong {
+  display: block;
+  color: var(--color-text-primary);
+}
+.support-jump small {
+  display: block;
+  margin-top: var(--space-1);
+  font-weight: 600;
+}
+@media (min-width: 42rem) {
+  .support-jump {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 /* 三個區塊 */
@@ -104,6 +118,7 @@
 }
 
 .support-tag {
+  align-self: flex-start;
   display: inline-block;
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
@@ -590,4 +605,40 @@
   background: var(--color-bg-muted);
   font-size: var(--font-size-small);
   white-space: pre-wrap;
+}
+
+/* 保留搜尋提示內容，移到欄位外以免提示與輸入區相交（UDS-R42）。 */
+@media (pointer: fine) and (min-width: 42rem) {
+  #help .support-search__hint {
+    position: static;
+    display: block;
+    margin-top: var(--space-1);
+    transform: none;
+  }
+}
+
+/* 手機依語意分句，保留原文與字級，避免狹窄欄位擠成整塊長句。 */
+@media (max-width: 41.99rem) {
+  .support-sentence {
+    display: block;
+  }
+}
+
+/* 支援首頁保留示範頁的可見標籤，不改其他手冊頁的搜尋配置。 */
+#help .support-search {
+  margin-top: calc(var(--space-3) + 2rem);
+}
+#help .support-search > .support-sr-only {
+  inset: auto auto calc(100% + var(--space-2)) 0;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+  font-weight: 700;
+}
+@media (max-width: 41.99rem) {
+  #contact .support-contact__email .btn {
+    width: auto;
+  }
 }

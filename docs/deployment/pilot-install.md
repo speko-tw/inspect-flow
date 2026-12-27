@@ -281,16 +281,27 @@ online-backups/inspectflow-backup-20261213T020000Z/
 
 manifest 與 `integrity_report` 共用同一組欄位（`tables`、`photos`、`uploads` 等）。還原時須符合 `manifest.json` 的 `image.digest` 與 `alembic.revision`，所以備份與還原用同一個 image。
 
-**照片與資料庫的一致性：** 內業編修、更正取代與更換公司 Logo 會換掉檔案並刪除舊檔（前兩者先刪舊檔、後提交資料庫）；報告的核發、捨棄草稿與重新產生，則在提交後刪掉被取代的舊預覽檔。所以備份與這些寫入用同一把鎖互斥：
+**照片與資料庫的一致性：** 刪檔依時機分三種，規則不同。(1) **提交成功後刪舊檔**：照片更正、內業編修、Logo 更換與報告預覽／核發都先提交新的資料庫引用，確定提交後才清掉被取代的舊檔，清之前在新交易鎖住擁有者資料列、重新確認所有引用。(2) **還沒發出提交就失敗**（取鎖逾時、驗證失敗、狀態衝突）：剛存的新檔不可能被任何已提交的資料引用，直接刪除，不取儲存鎖。(3) **已嘗試提交但結果不確定**（連線中斷、回覆遺失）：新檔先在新交易鎖住擁有者資料列、重新確認所有引用，沒有引用才刪。第 (1)、(3) 種遇到提交結果不確定、資料庫暫時無法查詢或列鎖逾時時會保留候選檔，不能猜測刪除。保留下來的檔案可在停止寫入後用 `check_evidence_storage` 盤點並重試清理（見下方「重試清理孤兒檔」）。所以備份與這些刪檔動作用同一把鎖互斥：
 
 1. 備份先取得**排他儲存鎖**（鎖檔 `.storage-delete.lock` 在資料庫檔旁，也就是 `/data`，app 與備份指令共用；`docker compose run` 的一次性容器掛同一個 volume，同樣有效）。進行中的刪檔寫入會先做完。
-2. 持鎖期間才取資料庫快照、複製照片並驗證，全部完成才放鎖。這段時間內想刪檔的寫入會等鎖，等超過 10 秒（`INSPECTFLOW_STORAGE_LOCK_TIMEOUT_SECONDS`，目前 `compose.yaml` 不轉送這個變數，沿用預設）就回**可重試的 503**（含 `Retry-After`），而且還沒動任何檔案；使用者稍後重試即可。備份通常只持鎖數秒到數分鐘，視照片量而定。報告只在最後「提交並刪舊預覽」這一小段取鎖，轉檔等耗時的產生過程不持鎖：核發與捨棄草稿等不到鎖時回 503，預覽與正式檔都沒動，直接再按一次即可；重新產生等不到鎖時畫面顯示「檔案暫時存不進去」，原預覽保留但需要再按一次「重新產生」。
-3. **新上傳不受影響**：上傳不刪舊檔、不取這把鎖，備份期間照常。快照之後新上傳的照片可能被一併複製，但不在快照裡，驗證時算「孤兒檔」警告（結束碼仍為 0）。還原後這些檔案不被引用，可用 `check_evidence_storage` 找出。
+2. 持鎖期間才取資料庫快照、複製照片並驗證，全部完成才放鎖。這段時間內想刪檔的寫入會等鎖，等超過 10 秒（`INSPECTFLOW_STORAGE_LOCK_TIMEOUT_SECONDS`，目前 `compose.yaml` 不轉送這個變數，沿用預設）就回**可重試的 503**（含 `Retry-After`），而且還沒動任何檔案；使用者稍後重試即可。備份通常只持鎖數秒到數分鐘，視照片量而定。報告只在最後「提交並刪舊預覽」這一小段取鎖，轉檔等耗時的產生過程不持鎖：核發與捨棄草稿等不到鎖時回 503，原有的預覽與正式檔都不受影響，直接再按一次即可（核發在取鎖前已存好的新檔會在失敗時直接刪除，不會留下殘檔）；重新產生等不到鎖時畫面顯示「檔案暫時存不進去」，原預覽保留但需要再按一次「重新產生」。
+3. **新上傳不受影響**：上傳不刪舊檔、成功時不取這把鎖，備份期間照常；上傳在提交前失敗時，直接刪掉自己剛存的檔，不取鎖；只有已嘗試提交、結果不確定時才取鎖重新確認，取不到就保留成孤兒，之後用 `check_evidence_storage` 處理。快照之後新上傳的照片可能被一併複製，但不在快照裡，驗證時算「孤兒檔」警告（結束碼仍為 0）。還原後這些檔案不被引用，可用 `check_evidence_storage` 找出。
 4. 備份最後驗證：快照引用的每個檔案都在備份裡、大小與 sha256 相符。缺任何一個就是結束碼 4。
 5. 照片以 UUID 命名、寫入後不變，所以與上一份大小相同的檔案用硬連結重用，每日多份備份不會佔多倍空間。重用前會實際讀取舊檔並與來源雜湊比對，舊備份被損毀就改從來源重新複製（因此備份仍會讀一遍舊檔，只是不重寫）。硬連結的代價是各份共用同一份磁碟內容；仍建議每週加 `--full`，並定期以 4.3 驗證備份。
 6. 備份與還原在同一台主機的同一個磁碟，不能防磁碟損毀；請依 4.4 異地保存。
 7. 鎖靠同一個本機磁碟上的檔案鎖（`flock`），資料目錄不可放 NFS／CIFS（見文末「進階」）。鎖檔無法建立（例如資料目錄唯讀）時，app 的刪檔寫入與備份都 **fail-closed**：刪檔寫入回可重試的 503、不刪檔，備份以結束碼 1 失敗，一致性優先；先修好資料目錄權限。
 8. **目前只支援 SQLite。** `compose.yaml` 與線上備份指令都只支援 SQLite。若自行把容器改接 PostgreSQL，儲存鎖檔預設會落在唯讀的根目錄，報告的核發、捨棄草稿、重新產生，以及內業編修、更正取代、Logo 更換都會一直回 503；須用 `INSPECTFLOW_STORAGE_LOCK` 指到可寫的位置（例如 `/data` 內）。這樣的部署仍須自行處理資料庫備份，本指令不會備份 PostgreSQL。
+
+**重試清理孤兒檔：** 先停掉 app 與其他會寫照片、Logo、樣板或報告的 worker，等待進行中的交易結束，再用一次性容器盤點。確認候選 UUID 後，在仍停寫時重跑清理，並必須帶 `--services-stopped` 明示已停止 app 與所有 worker；沒帶就拒絕執行（結束碼 2）、不刪任何檔，因為尚未提交的新檔看起來也像孤兒。刪除前會先列出將刪的 UUID，刪後逐一記錄 `removed` 或 `kept`。清理會再次查所有資料庫引用並以儲存刪除鎖保護備份。鎖逾時或資料庫查詢失敗會保留檔案並回非零狀態；處理完成後再啟動 app。
+
+```sh
+docker compose stop app
+docker compose run --rm --no-deps app python -m app.cli.check_evidence_storage
+docker compose run --rm --no-deps app python -m app.cli.check_evidence_storage --delete-orphans --services-stopped
+docker compose up -d app
+```
+
+**還原中斷後的暫存：** 先確認服務已停止。若資料庫旁仍有還原 journal，保留 journal 與它列出的 stage，依本節前述方式再次執行相同的 `restore --confirm`，讓程式完成復原。若沒有 journal，列出資料庫目錄與 uploads 目錄旁的 `.inspectflow-restore-stage-db-*`、`.inspectflow-restore-stage-uploads-*`；確認還原程序已完全停止且名稱確實屬於中斷的還原後，逐一手動移除列出的暫存目錄。不可用萬用字元直接刪除，也不可移除名稱不同或無法確認歸屬的目錄。
 
 **排程範例**（主機 crontab，以部署目錄為工作目錄；指令內建維運鎖，上一份還沒跑完時下一份會以結束碼 3 離開，不會重疊）：
 
@@ -921,7 +932,7 @@ docker compose -f compose.yaml -f deploy/compose.mail-dry-run.yaml config
 1. 停 app／worker，再還原備份；保持 `MAIL_MODE=dry-run`、
    `MAIL_ENVIRONMENT=rehearsal`，不得讓正式模式先啟動。
 2. 用相同 `.env` 及 volume 執行取消指令：
-   `docker compose run --rm --no-deps app python -m app mail-reset`。
+   `docker compose run --rm --no-deps app python -m app mail-reset`。此步會清空問題回報的文字、圖片及重送收據，請確認專用暫存表為空，不能重播還原前回報。
    所有 queued／sending 舊紀錄均取消。
 3. 更換 `MAIL_GENERATION`（1～64 英數、底線或連字號；不得重用舊世代），
    例如 `restore_002`。啟動後不同世代或過舊待寄不重播。
@@ -960,3 +971,12 @@ INSPECTFLOW_MAIL_OVERDUE_WEEKDAYS=1,2,3,4,5
   仍保證每人每日最多一封。不要沿用舊世代名稱，否則不會建立柵欄。
 - 示範與演練環境強制 dry-run：只寫寄送紀錄（`status=dry-run`）與遮罩日誌，
   不連 SMTP。
+
+### 問題回報郵件（#964）
+
+新用途 `mail.support_report` 只寄固定支援信箱；部署前確認寄件主機單封至少 25 MB、告知文字經負責人確認。預設圖片合計 15 MiB、待寄圖片 150 MiB、每 IP 每小時 10 次、全站每天 50 次，另有含失敗與重放的嘗試額度（每 IP 每小時預設 30 次）；可設 `INSPECTFLOW_SUPPORT_IMAGE_BYTES`、`INSPECTFLOW_SUPPORT_PENDING_BYTES`、`INSPECTFLOW_SUPPORT_IP_PER_HOUR`、`INSPECTFLOW_SUPPORT_GLOBAL_PER_DAY`、`INSPECTFLOW_SUPPORT_ATTEMPT_PER_HOUR`，更改圖片上限需同步前端建置設定 `VITE_SUPPORT_IMAGE_BYTES` 與代理容量。代理 32 MB 必須大於請求限制。正式啟用須獨立實寄驗證收件及垃圾信，測試與演練只用替身。
+
+回報附圖存於專用 Storage 目錄：`INSPECTFLOW_SUPPORT_STORAGE_ROOT`，預設 SQLite 資料庫同層的 `support-reports`；PostgreSQL 部署預設 `/data/support-reports`（無 `/data` 時為 `backend/data`），應明確掛載持久卷。請納入持久卷；成功／取消提交後刪檔，回滾刪新檔，啟動、worker 與新回報持全域 gate 補刪孤兒。還原清理也包含此目錄。
+
+
+問題回報的未寄出文字、回信信箱與代收姓名保存在專用資料表，因此線上資料庫備份也會包含這些內容。備份應依個資存取權限與保存政策保護；執行中的短期清理不會回溯刪除既有備份。附圖位於上述專用目錄；備份與還原須一併處理，還原後先執行 `mail-reset`，避免重新寄送舊回報。

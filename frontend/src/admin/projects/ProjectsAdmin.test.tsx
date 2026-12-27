@@ -20,6 +20,7 @@ import {
 } from '../../testing/submitGuard'
 import { CurrentUserProvider } from '../../auth/useCurrentUser'
 import { ROUTES } from '../../routes'
+// preload-exempt: 只走專案管理的路由，不會走到 lazy 路由。
 import AdminPage from '../AdminPage'
 import type { User } from '../api'
 import type { MemberCandidate, Project, ProjectMember, Role } from './api'
