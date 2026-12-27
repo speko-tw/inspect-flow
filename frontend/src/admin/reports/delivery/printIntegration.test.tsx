@@ -300,3 +300,103 @@ it('列印回呼斷線時不假設未寫入，關閉後仍禁止再次標示', a
   expect(screen.getByRole('button', { name: '可列印紙本送審' })).toBeDisabled()
   expect(mark).toHaveBeenCalledOnce()
 })
+
+it.each(['cancel', 'confirm'] as const)(
+  '完整詳情頁 %s 關閉列印框後會還原背景，兄弟區塊 key 不重複',
+  async (action) => {
+    const { useState } = await import('react')
+    const { createMemoryRouter, RouterProvider } = await import('react-router')
+    const { ReportDetailView } = await import('../ReportDetailView')
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {})
+    const back = vi.fn()
+    const detail = {
+      ...contract.detail,
+      working: null,
+      has_working_revision: false,
+      can_revise: true,
+      can_issue: true,
+      can_read_history: true,
+      owner_response: { kind: 'OWNER_ACCEPTED', occurred_on: '2026-12-24' },
+    } as unknown as api.ReportDetail
+    vi.spyOn(api, 'reportHistory').mockResolvedValue({
+      items: [],
+      next_cursor: null,
+    })
+    function FullDetail() {
+      const [notice, setNotice] = useState<
+        import('./ReportPrintPanel').PrintNotice | null
+      >(null)
+      return (
+        <ReportDetailView
+          detail={detail}
+          projectId={contract.detail.project_id}
+          canGenerate
+          busy={false}
+          generating={false}
+          failure={null}
+          error=""
+          message=""
+          generatedTick={0}
+          revisionMessage=""
+          onGenerate={vi.fn()}
+          onEditForm={vi.fn()}
+          onReselect={vi.fn()}
+          onBack={back}
+          onChanged={vi.fn()}
+          onOpen={vi.fn()}
+          onBusyChange={vi.fn()}
+          archived={false}
+          onArchived={vi.fn()}
+          onUncertainChange={vi.fn()}
+          printPanel={
+            <ReportPrintPanel
+              report={{
+                ...exampleReport,
+                sent_on: '2026-12-22',
+                owner_response: {
+                  kind: 'OWNER_ACCEPTED',
+                  occurred_on: '2026-12-24',
+                },
+              }}
+              notice={notice}
+              canManage
+              onMark={async () =>
+                setNotice({ markedOn: '2026-12-27', expiresOn: '2099-01-01' })
+              }
+              onWithdraw={vi.fn()}
+              href="https://example.test/report"
+            />
+          }
+        />
+      )
+    }
+    const { container } = render(
+      <RouterProvider
+        router={createMemoryRouter([{ path: '*', element: <FullDetail /> }])}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '可列印紙本送審' }))
+    await screen.findByRole('dialog', { name: '通知行政列印？' })
+    expect(container).toHaveAttribute('inert')
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: action === 'cancel' ? '取消' : '確認',
+      }),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: '通知行政列印？' }),
+      ).toBeNull(),
+    )
+    expect(container).not.toHaveAttribute('inert')
+    fireEvent.click(screen.getByRole('button', { name: '返回報告清單' }))
+    expect(back).toHaveBeenCalledOnce()
+    expect(
+      consoleError.mock.calls.some((args) =>
+        String(args[0]).includes('same key'),
+      ),
+    ).toBe(false)
+  },
+)
