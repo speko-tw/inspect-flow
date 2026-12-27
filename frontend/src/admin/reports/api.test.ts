@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { request } from '../../http'
 import {
+  getReportCoverage,
   getReport,
   listReports,
   previewDownloadUrl,
@@ -198,5 +199,72 @@ it('正式預設設定PATCH只送傳入的欄位', async () => {
   expect(request).toHaveBeenLastCalledWith('/projects/p1/report-defaults', {
     method: 'PATCH',
     body: '{"default_template_id":"demo"}',
+  })
+})
+
+describe('getReportCoverage', () => {
+  beforeEach(() => vi.mocked(request).mockReset())
+
+  it('一張單含兩個內部項目：攤成一個項目一筆，項次與照片各歸各的項目', async () => {
+    const point = (id: string, sequence: number) => ({
+      id,
+      sequence,
+      title: `項次 ${sequence}`,
+      instruction: '',
+      result_id: null,
+      measurement_ids: [],
+      judgment: null,
+      severity: null,
+    })
+    const photo = (id: string) => ({
+      id,
+      overview: true,
+      point_ids: [],
+      caption: null,
+      thumbnail_url: `/t/${id}`,
+      image_url: `/i/${id}`,
+    })
+    vi.mocked(request).mockResolvedValue({
+      items: [
+        {
+          task_id: 't1',
+          name: '給水管試壓',
+          location: { name: '機房' },
+          inspection_level: 2,
+          items: [
+            {
+              id: 'i1',
+              title: '甲表',
+              eligible: true,
+              ineligible_reason: null,
+              point_ids: ['p1'],
+              photo_ids: ['a'],
+            },
+            {
+              id: 'i2',
+              title: '乙表',
+              eligible: false,
+              ineligible_reason: 'NOT_COMPLETED',
+              point_ids: ['p2'],
+              photo_ids: ['b'],
+            },
+          ],
+          points: [point('p1', 1), point('p2', 1)],
+          photos: [photo('a'), photo('b')],
+        },
+      ],
+    })
+    const rows = await getReportCoverage('project-1')
+    expect(vi.mocked(request).mock.calls[0][0]).toBe(
+      '/projects/project-1/report-preview/sources',
+    )
+    expect(rows.map((row) => [row.id, row.title, row.task_name])).toEqual([
+      ['i1', '甲表', '給水管試壓'],
+      ['i2', '乙表', '給水管試壓'],
+    ])
+    expect(rows[0].points.map((entry) => entry.id)).toEqual(['p1'])
+    expect(rows[1].photos.map((entry) => entry.id)).toEqual(['b'])
+    expect(rows[0].inspection_level).toBe('spot_check')
+    expect(rows[1].eligible).toBe(false)
   })
 })

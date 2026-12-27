@@ -41,86 +41,53 @@ export interface ReportPreviewItem {
   photos: ReportPreviewPhoto[]
 }
 
-/** 後端 `GET /reports/{id}/sources` 的一個項目（內部節點樹）。 */
-interface CoverageSourceItem {
-  id: string
+/** 後端來源列表（一張查驗單一列）裡，取消個別內容要用的部分。 */
+interface CoverageSourceRow {
   task_id: string
-  task_name: string
-  zone_name: string | null
-  title: string
-  inspection_level: string
-  completed_at: string | null
-  eligible: boolean
-  ineligible_reason: string | null
-  points: {
+  name: string
+  location: { name: string | null }
+  inspection_level: 1 | 2
+  /** 這張單含的內部項目；項次與照片各屬一個項目。 */
+  items: {
     id: string
-    sequence: number
     title: string
-    instruction: string
-    result: {
-      id: string
-      outcome: 'PASS' | 'FAIL' | 'NA'
-      severity: 'MINOR' | 'MODERATE' | 'SEVERE' | null
-      measurements: { id: string }[]
-    } | null
-  }[]
-  photos: {
-    id: string
-    is_overview: boolean
-    caption: string | null
+    eligible: boolean
+    ineligible_reason: string | null
     point_ids: string[]
+    photo_ids: string[]
   }[]
-}
-
-/** 照片縮圖與原圖走既有的內業版本端點（授權照原本的照片規則）。 */
-function photoUrl(taskId: string, photoId: string, thumbnail: boolean) {
-  return (
-    `/api/v1/inspection-tasks/${taskId}/photos/${photoId}/image` +
-    `?variant=office${thumbnail ? '&max_edge=320' : ''}`
-  )
+  points: ReportPreviewPoint[]
+  photos: ReportPreviewPhoto[]
 }
 
 /**
- * 讀這份報告能收錄的項目樹，轉成畫面與勾選規則用的形狀；
- * 此 API 只查詢，不建立也不修改任何資料。
+ * 讀專案的來源列表，攤成「一個項目一筆」（取消項次與照片以項目為單位，
+ * RPT-R03）；此 API 只查詢，不建立也不修改任何資料。
  */
 export async function getReportCoverage(
-  reportId: string,
+  projectId: string,
   signal?: AbortSignal,
 ): Promise<ReportPreviewItem[]> {
-  const result = await request<{ items: CoverageSourceItem[] }>(
-    `/reports/${reportId}/sources`,
+  const result = await request<{ items: CoverageSourceRow[] }>(
+    `/projects/${projectId}/report-preview/sources`,
     { signal },
   )
-  return result.items.map((item) => ({
-    id: item.id,
-    task_id: item.task_id,
-    task_name: item.task_name,
-    zone_name: item.zone_name,
-    title: item.title,
-    inspection_level: item.inspection_level,
-    completed_at: item.completed_at,
-    eligible: item.eligible,
-    ineligible_reason: item.ineligible_reason,
-    points: item.points.map((point) => ({
-      id: point.id,
-      sequence: point.sequence,
-      title: point.title,
-      instruction: point.instruction,
-      result_id: point.result?.id ?? null,
-      measurement_ids: point.result?.measurements.map((row) => row.id) ?? [],
-      judgment: point.result?.outcome ?? null,
-      severity: point.result?.severity ?? null,
+  return result.items.flatMap((row) =>
+    row.items.map((item) => ({
+      id: item.id,
+      task_id: row.task_id,
+      task_name: row.name,
+      zone_name: row.location.name,
+      title: item.title,
+      inspection_level:
+        row.inspection_level === 1 ? 'self_inspection' : 'spot_check',
+      completed_at: null,
+      eligible: item.eligible,
+      ineligible_reason: item.ineligible_reason,
+      points: row.points.filter((point) => item.point_ids.includes(point.id)),
+      photos: row.photos.filter((photo) => item.photo_ids.includes(photo.id)),
     })),
-    photos: item.photos.map((photo) => ({
-      id: photo.id,
-      overview: photo.is_overview,
-      point_ids: photo.point_ids,
-      caption: photo.caption,
-      thumbnail_url: photoUrl(item.task_id, photo.id, true),
-      image_url: photoUrl(item.task_id, photo.id, false),
-    })),
-  }))
+  )
 }
 
 /** 產生報告時送出的單一來源勾選（對應後端 RPT-R03 的逐層勾選）。 */

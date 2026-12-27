@@ -1072,5 +1072,23 @@
     "signature": "754700b6",
     "reason": "SUP-R49 複製結果：成功保留觸發按鈕焦點；無法複製時顯示手動文字框並由 copyBox effect 選取，不重複聚焦狀態文字。",
     "excerpt": "<p role=\"status\" className=\"support-feedback\"> {copied} </p>"
+  },
+  {
+    "file": "admin/reports/ReportCoverage.tsx",
+    "signature": "af2ae131",
+    "reason": "動態選取總數由鍵盤與勾選操作即時公告，保留原生 live region",
+    "excerpt": "<small aria-live=\"polite\"> 已選 {counts.selected} / {counts.total}{' '} 項次內容、判定量測、照片與註記 </small>"
+  },
+  {
+    "file": "admin/reports/ReportCoverage.tsx",
+    "signature": "75c6bd25",
+    "reason": "來源有項次但全部取消時，在該項目旁說明空範圍且以原生 status 公告",
+    "excerpt": "<p className=\"report-coverage-point-note\" role=\"status\"> 這個項目沒有勾選任何項次，因此不會放進報告。 </p>"
+  },
+  {
+    "file": "admin/reports/ReportCoverage.tsx",
+    "signature": "91d0bfc9",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"notice notice-warning\" role=\"status\"> 照片目前無法讀取，請確認內業照片權限。 </p>"
   }
 ]

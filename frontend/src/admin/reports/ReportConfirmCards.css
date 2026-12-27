@@ -14,3 +14,6 @@
   width: auto;
   margin: 0;
 }
+.report-form fieldset > label.report-check + label.report-check {
+  margin-top: 0;
+}

@@ -538,4 +538,12 @@
   .report-confirm-layout {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   }
+  /* 右邊已經是「本報告收錄」，左邊的表單維持單欄。 */
+  .report-confirm-layout > .report-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .report-confirm-layout > .report-form > section[aria-label='本報告涵蓋'] {
+    grid-column: 1;
+    grid-row: auto;
+  }
 }

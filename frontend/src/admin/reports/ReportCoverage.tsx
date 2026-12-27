@@ -122,7 +122,7 @@ export function ReportCoverage({
   useEffect(() => {
     const controller = new AbortController()
     api
-      .getReportCoverage(detail.id, controller.signal)
+      .getReportCoverage(projectId, controller.signal)
       .then((all) => {
         if (controller.signal.aborted) return
         const next = savedSelection(detail, all)
@@ -148,7 +148,7 @@ export function ReportCoverage({
     return () => controller.abort()
     // 報告換了版次才重讀；平常的勾選只在畫面上。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail.id, detail.form_revision, attempt])
+  }, [projectId, detail.id, detail.form_revision, attempt])
 
   const scopes = useMemo(
     () =>

@@ -527,3 +527,102 @@ describe('儲存', () => {
     view.unmount()
   })
 })
+
+describe('照片排序、縮圖與原比例', () => {
+  const sheet = (): api.ReportPreviewItem => ({
+    ...pump,
+    id: 'photos',
+    title: '查核項目 1',
+    points: [1, 2, 3].map((sequence) => ({
+      id: `point-${sequence}`,
+      sequence,
+      title: `項次 ${sequence}`,
+      instruction: '確認內容',
+      result_id: null,
+      measurement_ids: [],
+      judgment: 'PASS' as const,
+      severity: null,
+    })),
+    photos: [
+      {
+        ...photo('overview-first', ['point-3', 'point-1'], null),
+        overview: true,
+      },
+      photo('linked-last', ['point-3'], null),
+      photo('linked-first-a', ['point-1'], null),
+      photo('overview-second', [], null),
+      photo('linked-first-multi', ['point-3', 'point-1'], null),
+      photo('unknown-link', ['deleted-point'], null),
+      photo('linked-first-b', ['point-1'], null),
+      { ...photo('unlinked', [], null), overview: false },
+    ].map((entry) => ({
+      ...entry,
+      thumbnail_url: `/protected/${entry.id}?max_edge=320`,
+    })),
+  })
+
+  it('總覽照片在前，其餘依所屬項次排序，同序維持來源順序；未連結的另外標示', async () => {
+    sources = [sheet()]
+    stored = buildSelections([sheet()])
+    open()
+    await screen.findByText('查核項目 1', { selector: 'strong' })
+    expand('查核項目 1')
+    const area = within(itemOf('查核項目 1')).getByLabelText('查核照片')
+    const urls = [...area.querySelectorAll('img')].map((image) =>
+      image.getAttribute('src'),
+    )
+    expect(urls).toEqual([
+      '/protected/overview-first?max_edge=320',
+      '/protected/overview-second?max_edge=320',
+      '/protected/linked-first-a?max_edge=320',
+      '/protected/linked-first-multi?max_edge=320',
+      '/protected/linked-first-b?max_edge=320',
+      '/protected/linked-last?max_edge=320',
+      '/protected/unknown-link?max_edge=320',
+      '/protected/unlinked?max_edge=320',
+    ])
+    expect(within(area).getByText('項次 1、3')).toBeVisible()
+    expect(within(area).getAllByText('未連結項次')).toHaveLength(2)
+  })
+
+  it('看原比例打開受保護的原圖，關閉後焦點回到按鈕', async () => {
+    await reopenPump()
+    expand('泵浦試壓')
+    fireEvent.click(screen.getAllByRole('button', { name: /看原比例/ })[0])
+    const dialog = await screen.findByRole('dialog', {
+      name: '查核照片原比例查看',
+    })
+    expect(within(dialog).getByRole('img')).toHaveAttribute(
+      'src',
+      '/protected/all',
+    )
+    fireEvent.click(within(dialog).getByRole('button', { name: '關閉照片' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('照片網址補上部署子路徑（DPL-R09）', async () => {
+    const meta = document.createElement('meta')
+    meta.name = 'inspectflow-base-path'
+    meta.content = '/inspect'
+    document.head.append(meta)
+    try {
+      await reopenPump()
+      expand('泵浦試壓')
+      const area = within(itemOf('泵浦試壓')).getByLabelText('查核照片')
+      expect(area.querySelector('img')).toHaveAttribute(
+        'src',
+        '/inspect/protected/all',
+      )
+      fireEvent.click(screen.getAllByRole('button', { name: /看原比例/ })[0])
+      const dialog = await screen.findByRole('dialog', {
+        name: '查核照片原比例查看',
+      })
+      expect(within(dialog).getByRole('img')).toHaveAttribute(
+        'src',
+        '/inspect/protected/all',
+      )
+    } finally {
+      meta.remove()
+    }
+  })
+})

@@ -147,6 +147,19 @@ def _public_source(
         },
         "open_defects": defect_counts.get(task_id, 0),
         "report_refs": refs.get(task_id, []),
+        # 一張單可含多個內部項目；取消個別項次與照片要用項目的識別，
+        # 所以逐項列出它的項次與照片（RPT-R03、R41）。
+        "items": [
+            {
+                "id": source["id"],
+                "title": source["title"],
+                "eligible": source["eligible"],
+                "ineligible_reason": source["ineligible_reason"],
+                "point_ids": [point["id"] for point in source["points"]],
+                "photo_ids": [photo["id"] for photo in source["photos"]],
+            }
+            for source in items
+        ],
         "points": [
             {
                 "id": point["id"],

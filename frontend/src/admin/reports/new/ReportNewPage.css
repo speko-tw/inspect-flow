@@ -50,6 +50,9 @@
   inset: 0;
 }
 .report-new-row > input {
+  /* 蓋在整張卡的點擊層上面，直接點勾選框也是它自己收到。 */
+  position: relative;
+  z-index: 1;
   flex: none;
   margin-top: 2px;
 }
