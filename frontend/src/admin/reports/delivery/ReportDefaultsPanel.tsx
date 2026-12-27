@@ -1,3 +1,4 @@
+import { deliveryDeadline } from './ReportDeliverySection'
 import { useEffect, useRef, useState } from 'react'
 import {
   BottomBar,
@@ -9,6 +10,7 @@ import {
 } from '../../../components'
 import {
   deliveryError,
+  deliveryWriteFailure,
   type DefaultTemplate,
   type ReportDefaults,
 } from './types'
@@ -33,6 +35,7 @@ export function ReportDefaultsPanel({
   const [template, setTemplate] = useState(value.default_template_id ?? '')
   const [start, setStart] = useState(String(value.report_number_start ?? ''))
   const [busy, setBusy] = useState(false)
+  const [blocked, setBlocked] = useState(false)
   const guard = useRef(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -48,6 +51,7 @@ export function ReportDefaultsPanel({
     Number.isSafeInteger(nextNumber) &&
     nextNumber <= 2_147_483_647
   const dirty =
+    busy ||
     template !== (value.default_template_id ?? '') ||
     start !== String(value.report_number_start ?? '')
   useEffect(() => {
@@ -60,6 +64,11 @@ export function ReportDefaultsPanel({
     window.addEventListener('beforeunload', beforeUnload)
     return () => window.removeEventListener('beforeunload', beforeUnload)
   }, [dirty, onDirtyChange])
+  useEffect(() => {
+    if (!message) return
+    const timer = setTimeout(() => setMessage(''), 5000)
+    return () => clearTimeout(timer)
+  }, [message])
   const unavailable =
     template && !templates.some((t) => t.id === template && t.available)
   return (
@@ -68,7 +77,7 @@ export function ReportDefaultsPanel({
       noValidate
       onSubmit={async (e) => {
         e.preventDefault()
-        if (!canManage || guard.current) return
+        if (!canManage || guard.current || blocked) return
         setMessage('')
         setError('')
         setNumberError('')
@@ -96,13 +105,21 @@ export function ReportDefaultsPanel({
         guard.current = true
         setBusy(true)
         try {
-          await onSave({
-            default_template_id: template || null,
-            report_number_start: number,
-          })
+          await deliveryDeadline(
+            onSave({
+              default_template_id: template || null,
+              report_number_start: number,
+            }),
+          )
           setMessage('報告設定已儲存')
-        } catch (failure) {
+        } catch (error) {
+          const failure = deliveryWriteFailure(error)
           const text = deliveryError(failure)
+          if (
+            failure instanceof Error &&
+            /result_unknown|saved_read_failed/.test(failure.message)
+          )
+            setBlocked(true)
           if (
             failure instanceof Error &&
             failure.message.includes('template_unavailable')
@@ -204,7 +221,7 @@ export function ReportDefaultsPanel({
       <BottomBar>
         <Button
           type="button"
-          disabled={busy}
+          disabled={busy || blocked}
           onClick={() => {
             setTemplate(value.default_template_id ?? '')
             setStart(String(value.report_number_start ?? ''))
@@ -220,7 +237,7 @@ export function ReportDefaultsPanel({
           variant="primary"
           type="submit"
           loading={busy}
-          disabled={!canManage}
+          disabled={!canManage || blocked}
         >
           儲存設定
         </Button>

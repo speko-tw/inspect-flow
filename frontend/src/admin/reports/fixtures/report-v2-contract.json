@@ -199,6 +199,102 @@
         "available": true
       }
     ],
-    "highest_assigned": 100
+    "highest_assigned": 100,
+    "showcase_events": [
+      {
+        "id": "6c1f0e0a-0000-4000-8000-000000000101",
+        "kind": "OWNER_REJECTED",
+        "audience": "EXTERNAL",
+        "occurred_on": "2026-12-23",
+        "note": "請補上示範位置圖",
+        "actor_name": "示範經理",
+        "created_at": "2026-12-23T02:10:00Z",
+        "voided": false,
+        "report_id": "6c1f0e0a-0000-4000-8000-000000000d01",
+        "letter": "A",
+        "send_no": 2,
+        "file": {
+          "downloadable": true,
+          "name": "DEMO-RPT-001_A_第2次送出.pdf"
+        }
+      },
+      {
+        "id": "6c1f0e0a-0000-4000-8000-000000000102",
+        "kind": "REVISION_STARTED",
+        "audience": "INTERNAL",
+        "occurred_on": "2026-12-23",
+        "note": "更正一項示範實測值",
+        "actor_name": "示範經理",
+        "created_at": "2026-12-23T03:00:00Z",
+        "report_id": "6c1f0e0a-0000-4000-8000-000000000d04",
+        "letter": "A",
+        "send_no": 3,
+        "preview_no": 1,
+        "file": {
+          "downloadable": false,
+          "name": null
+        }
+      },
+      {
+        "id": "6c1f0e0a-0000-4000-8000-000000000301",
+        "kind": "CREATED",
+        "audience": "INTERNAL",
+        "created_at": "2026-12-20T01:00:00Z",
+        "actor_name": "示範經理",
+        "note": null,
+        "report_id": "6c1f0e0a-0000-4000-8000-000000000d01",
+        "letter": "A",
+        "send_no": 2,
+        "file": {
+          "downloadable": false,
+          "name": null
+        }
+      },
+      {
+        "id": "6c1f0e0a-0000-4000-8000-000000000302",
+        "kind": "ISSUED",
+        "audience": "INTERNAL",
+        "created_at": "2026-12-22T01:30:00Z",
+        "actor_name": "示範經理",
+        "note": null,
+        "report_id": "6c1f0e0a-0000-4000-8000-000000000d01",
+        "letter": "A",
+        "send_no": 2,
+        "file": {
+          "downloadable": true,
+          "name": "DEMO-RPT-001_A_第2次送出.pdf"
+        }
+      },
+      {
+        "id": "6c1f0e0a-0000-4000-8000-000000000303",
+        "kind": "SENT",
+        "audience": "EXTERNAL",
+        "created_at": "2026-12-22T01:45:00Z",
+        "actor_name": "示範經理",
+        "note": null,
+        "report_id": "6c1f0e0a-0000-4000-8000-000000000d01",
+        "letter": "A",
+        "send_no": 2,
+        "file": {
+          "downloadable": true,
+          "name": "DEMO-RPT-001_A_第2次送出.pdf"
+        }
+      },
+      {
+        "id": "6c1f0e0a-0000-4000-8000-000000000304",
+        "kind": "REVISION_CANCELLED",
+        "audience": "INTERNAL",
+        "created_at": "2026-12-23T04:00:00Z",
+        "actor_name": "示範經理",
+        "note": "取消示範更正",
+        "report_id": "6c1f0e0a-0000-4000-8000-000000000d01",
+        "letter": "A",
+        "send_no": 2,
+        "file": {
+          "downloadable": false,
+          "name": null
+        }
+      }
+    ]
   }
 }

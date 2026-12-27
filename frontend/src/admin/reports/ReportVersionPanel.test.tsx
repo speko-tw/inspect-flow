@@ -170,7 +170,7 @@ it.each([
     { sent_on: '2026-12-20', paper_returned_on: '2026-12-23' },
     /業主退回紙本（2026-12-23）.*新版會進到下一個版次字母/,
   ],
-  [{}, /這是現行核發版.*PDF 查看或列印/],
+  [{}, /這是現行核發版.*PDF 查看、列印或交付業主/],
 ] as const)('已核發唯讀狀態句符合新舊契約', (fields, expected) => {
   show({ ...detail, status: 'ISSUED', ...fields } as api.ReportDetail)
   expect(screen.getByText(expected)).toBeVisible()
@@ -282,11 +282,13 @@ it('#1295：查閱人員看核發版，說明寫怎麼看，不叫他請業主�
     ),
   ).toBeVisible()
   expect(screen.queryByText(/請業主簽名|系統不會幫你寄出/)).toBeNull()
-  expect(screen.getByRole('link', { name: '下載正式 PDF' })).toBeVisible()
+  expect(screen.getByRole('link', { name: '下載 PDF' })).toBeVisible()
   view.unmount()
   // 查核人員以上負責送出，下一步說明不變。
   show(issued)
-  expect(screen.getByText(/列印 → 請業主簽名/)).toBeVisible()
+  expect(
+    screen.getByText(/系統不會幫你寄出.*下載 PDF 查看、列印或交付業主/),
+  ).toBeVisible()
 })
 it('新契約查閱人員保留已送出的正式狀態', () => {
   show({
@@ -1101,7 +1103,7 @@ it('內建管理員仍可依一般權限出新版', () => {
     issue_requires_named_account: true,
   })
   fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
-  expect(screen.getByRole('group', { name: '建立新版草稿' })).toBeVisible()
+  expect(screen.getByRole('group', { name: '更正這份報告' })).toBeVisible()
 })
 it('核發被具名規則拒絕時顯示後端白話說明', async () => {
   const message =

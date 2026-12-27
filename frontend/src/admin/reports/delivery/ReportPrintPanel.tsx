@@ -1,9 +1,10 @@
-import { useState } from 'react'
-import { Button, Field, Input, NoBreak } from '../../../components'
+import { useDeliveryDirty } from './dirtyContext'
+import { useRef, useState } from 'react'
+import { BottomBar, Button, Field, Input, NoBreak } from '../../../components'
 import { ConfirmBox } from '../../../ui/ConfirmBox'
 import { DeliveryModal } from './DeliveryModal'
 import { deliveryDeadline } from './ReportDeliverySection'
-import { deliveryError, type DeliveryReport } from './types'
+import { deliveryError, deliveryWriteFailure, taipeiToday, type DeliveryReport } from './types'
 
 /** RPT-R46：契約尚未齊備時僅由開發範例提供回呼，不臆造正式 API。 */
 export type PrintNotice = { markedOn: string; expiresOn: string }
@@ -30,21 +31,37 @@ export function ReportPrintPanel({
   const [reason, setReason] = useState('按錯了')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const submitLock = useRef(false)
   const [blocked, setBlocked] = useState(false)
   const [copied, setCopied] = useState(false)
   const [fallback, setFallback] = useState(false)
+  useDeliveryDirty(busy || (dialog === 'withdraw' && reason !== '按錯了'))
+  const expired = Boolean(notice && notice.expiresOn < taipeiToday())
+  const active = Boolean(
+    notice &&
+    !expired &&
+    report.status === 'ISSUED' &&
+    report.lifecycle === 'CURRENT' &&
+    !report.paper_returned_on &&
+    report.owner_response?.kind !== 'OWNER_REJECTED',
+  )
+  const primary = Boolean(
+    report.sent_on && report.owner_response?.kind === 'OWNER_ACCEPTED',
+  )
   const text =
     `請列印紙本送審：${report.name}（編號 ` +
     `${report.document_number}　版次 ${report.letter}　第 ` +
     `${report.send_no} 次送出）。報告連結：${href}`
   async function submit() {
-    if (blocked) return
+    if (blocked || submitLock.current) return
+    submitLock.current = true
     setError('')
     setBusy(true)
     try {
       await deliveryDeadline(dialog === 'mark' ? onMark() : onWithdraw(reason))
       setDialog(null)
-    } catch (failure) {
+    } catch (error) {
+      const failure = deliveryWriteFailure(error)
       setError(deliveryError(failure))
       if (
         failure instanceof Error &&
@@ -53,45 +70,50 @@ export function ReportPrintPanel({
         setBlocked(true)
       }
     } finally {
+      submitLock.current = false
       setBusy(false)
     }
   }
   return (
     <section aria-label="列印通知" className="card-lines">
       <p>接受只代表同意來查，不代表合格；正式依據是紙本簽名</p>
-      {notice && (
+      {active && notice && (
         <>
           <p role="status">
             已標示可列印，報告清單會顯示「可列印」， 有效到{' '}
             <NoBreak>{notice.expiresOn}</NoBreak> 為止
           </p>
-          <div className="data-table-actions">
-            <Button
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(text)
-                  setCopied(true)
-                } catch {
-                  setFallback(true)
-                }
-              }}
-            >
-              複製通知文字
-            </Button>
-            {canManage && (
+          {canManage && (
+            <div className="data-table-actions">
               <Button
-                onClick={() => {
-                  setReason('按錯了')
-                  setError('')
-                  setDialog('withdraw')
+                disabled={blocked}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(text)
+                    setCopied(true)
+                  } catch {
+                    setFallback(true)
+                  }
                 }}
               >
-                收回通知
+                複製通知文字
               </Button>
-            )}
-            {copied && <span role="status">已複製</span>}
-          </div>
-          {fallback && (
+              {canManage && (
+                <Button
+                  disabled={blocked}
+                  onClick={() => {
+                    setReason('按錯了')
+                    setError('')
+                    setDialog('withdraw')
+                  }}
+                >
+                  收回通知
+                </Button>
+              )}
+              {copied && <span role="status">已複製</span>}
+            </div>
+          )}
+          {canManage && fallback && (
             <Field id="print-copy" label="通知文字（可全選複製）">
               <Input
                 readOnly
@@ -102,14 +124,34 @@ export function ReportPrintPanel({
           )}
         </>
       )}
-      {!notice &&
+      {expired && notice && <p>上一次的標示已過期（{notice.expiresOn}）。</p>}
+      {blocked && <p role="alert">{error}；請重新載入確認結果後再操作。</p>}
+      {(!notice || expired) &&
+        !report.paper_returned_on &&
+        report.owner_response?.kind !== 'OWNER_REJECTED' &&
         canManage &&
         report.status === 'ISSUED' &&
-        report.lifecycle === 'CURRENT' && (
+        report.lifecycle === 'CURRENT' &&
+        (primary ? (
+          <BottomBar
+            stacked
+            className="report-primary-actions"
+            hidden={dialog !== null}
+          >
+            <Button
+              variant="primary"
+              disabled={blocked}
+              onClick={() => {
+                setError('')
+                setDialog('mark')
+              }}
+            >
+              可列印紙本送審
+            </Button>
+          </BottomBar>
+        ) : (
           <Button
-            variant={
-              report.sent_on && report.owner_response ? 'primary' : 'secondary'
-            }
+            disabled={blocked}
             onClick={() => {
               setError('')
               setDialog('mark')
@@ -117,7 +159,7 @@ export function ReportPrintPanel({
           >
             可列印紙本送審
           </Button>
-        )}
+        ))}
       {dialog && (
         <DeliveryModal>
           <ConfirmBox
@@ -146,6 +188,9 @@ export function ReportPrintPanel({
                   按下後，報告清單會標示「可列印」。系統不會寄信，也不追蹤紙本。
                 </p>
                 <p>標示在 14 天內有效，到期日會直接顯示日期。</p>
+                {expired && (
+                  <p>上一次的標示已過期，確認後會重新標示，並重新計 14 天。</p>
+                )}
                 {report.owner_response?.kind !== 'OWNER_ACCEPTED' && (
                   <p role="note">
                     還沒登記業主接受查驗，請先確認業主同意到場查驗。

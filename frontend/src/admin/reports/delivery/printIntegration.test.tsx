@@ -1,0 +1,295 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { ReportEventDialog } from './ReportEventDialog'
+import { ReportPrintPanel } from './ReportPrintPanel'
+import {
+  ReportDeliverySection,
+  saveDeliveryEvent,
+} from './ReportDeliverySection'
+import { exampleReport } from './examples'
+import * as api from '../api'
+import contract from '../fixtures/report-v2-contract.json'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+it('未登記接受仍能確認列印，提醒一次且快速連送只寫一次', async () => {
+  let finish!: () => void
+  const onMark = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve
+      }),
+  )
+  render(
+    <ReportPrintPanel
+      report={exampleReport}
+      notice={null}
+      canManage
+      onMark={onMark}
+      onWithdraw={vi.fn()}
+      href="https://example.test/report"
+      hasOwnerForm={false}
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '可列印紙本送審' }))
+  const dialog = screen.getByRole('dialog', { name: '通知行政列印？' })
+  expect(screen.getAllByText(/還沒登記業主接受查驗/)).toHaveLength(1)
+  expect(screen.getByText('這份報告沒有附空白業主查驗表')).toBeVisible()
+  fireEvent.submit(dialog)
+  fireEvent.submit(dialog)
+  expect(onMark).toHaveBeenCalledOnce()
+  await act(async () => finish())
+})
+
+it('過期可以直接重新標示，沒有日期輸入且不用先收回', async () => {
+  const onMark = vi.fn().mockResolvedValue(undefined)
+  render(
+    <ReportPrintPanel
+      report={{
+        ...exampleReport,
+        sent_on: '2026-12-24',
+        owner_response: { kind: 'OWNER_ACCEPTED', occurred_on: '2026-12-24' },
+      }}
+      notice={{ markedOn: '2020-01-01', expiresOn: '2020-01-15' }}
+      canManage
+      onMark={onMark}
+      onWithdraw={vi.fn()}
+      href="https://example.test/report"
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '可列印紙本送審' }))
+  expect(screen.getByText(/重新計 14 天/)).toBeVisible()
+  expect(document.querySelector('input[type="date"]')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '確認' }))
+  await waitFor(() => expect(onMark).toHaveBeenCalledOnce())
+})
+
+it('通知顯示到期日期，剪貼簿不可用時可全選複製；不洩漏查驗內容', async () => {
+  vi.stubGlobal(
+    'navigator',
+    Object.create(navigator, {
+      clipboard: { value: undefined, configurable: true },
+    }),
+  )
+  render(
+    <ReportPrintPanel
+      report={exampleReport}
+      notice={{ markedOn: '2026-12-27', expiresOn: '2099-01-10' }}
+      canManage
+      onMark={vi.fn()}
+      onWithdraw={vi.fn()}
+      href="https://example.test/report"
+    />,
+  )
+  expect(screen.getByText('2099-01-10')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '複製通知文字' }))
+  const copy = await screen.findByRole('textbox', {
+    name: '通知文字（可全選複製）',
+  })
+  expect((copy as HTMLInputElement).value).toContain(
+    'https://example.test/report',
+  )
+  expect((copy as HTMLInputElement).value).toContain(
+    exampleReport.document_number,
+  )
+  expect((copy as HTMLInputElement).value).not.toMatch(/嚴重|實測|不符合/)
+})
+
+it('查閱角色沒有標示或收回入口', () => {
+  render(
+    <ReportPrintPanel
+      report={exampleReport}
+      notice={null}
+      canManage={false}
+      onMark={vi.fn()}
+      onWithdraw={vi.fn()}
+      href="https://example.test/report"
+    />,
+  )
+  expect(screen.queryByRole('button')).toBeNull()
+})
+
+it('寫入成功重讀失敗必須明說，關閉對話框也不能再次登記', async () => {
+  vi.spyOn(api, 'reportHistory').mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  })
+  const write = vi.spyOn(api, 'registerReportEvent').mockResolvedValue({})
+  vi.spyOn(api, 'getReport').mockRejectedValue(new TypeError('offline'))
+  const detail = {
+    ...contract.detail,
+    sent_on: null,
+    can_issue: true,
+    can_revise: true,
+  } as unknown as api.ReportDetail
+  render(
+    <ReportDeliverySection
+      detail={detail}
+      projectId="demo"
+      archived={false}
+      onChanged={vi.fn()}
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '登記送出' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認登記' }))
+  expect(await screen.findByText(/已登記，但最新內容讀不到/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  expect(screen.queryByRole('button', { name: '登記送出' })).toBeNull()
+  expect(screen.getByRole('button', { name: '重新載入確認' })).toBeVisible()
+  expect(write).toHaveBeenCalledOnce()
+})
+
+it('傳輸失敗不聲稱未寫入，不盲目重送', async () => {
+  const write = vi
+    .spyOn(api, 'registerReportEvent')
+    .mockRejectedValue(new TypeError('offline'))
+  await expect(
+    saveDeliveryEvent('demo', 'report', {
+      kind: 'SENT',
+      occurred_on: '2026-12-27',
+    }),
+  ).rejects.toThrow('result_unknown')
+  expect(write).toHaveBeenCalledOnce()
+})
+
+it('回覆人與方式選填，填入時沿用相同登記端點的正式欄位', async () => {
+  const save = vi.fn().mockResolvedValue(undefined)
+  render(
+    <ReportEventDialog
+      action="response"
+      report={{
+        ...exampleReport,
+        sent_on: '2026-12-24',
+        is_latest_sent: true,
+      }}
+      onSave={save}
+      onCancel={vi.fn()}
+    />,
+  )
+  fireEvent.click(screen.getByRole('radio', { name: '業主接受查驗' }))
+  fireEvent.change(screen.getByRole('textbox', { name: '誰回覆（選填）' }), {
+    target: { value: 'DEMO' },
+  })
+  fireEvent.change(
+    screen.getByRole('combobox', { name: '怎麼回覆（選填）' }),
+    {
+      target: { value: 'PHONE' },
+    },
+  )
+  fireEvent.click(screen.getByRole('button', { name: '確認登記' }))
+  await waitFor(() => expect(save).toHaveBeenCalledOnce())
+  expect(save.mock.calls[0]![0]).toMatchObject({
+    kind: 'OWNER_ACCEPTED',
+    responder_name: 'DEMO',
+    reply_channel: 'PHONE',
+  })
+})
+
+it('紙本退回先日期、常用意見、選填意見，選中後仍只有一顆主按鈕', () => {
+  render(
+    <ReportEventDialog
+      action="paper"
+      report={{
+        ...exampleReport,
+        sent_on: '2026-12-24',
+        is_latest_sent: true,
+      }}
+      onSave={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  )
+  const date = screen.getByLabelText(/退回日期/)
+  const presets = screen.getByRole('group', { name: '常用意見' })
+  const note = screen.getByRole('textbox', { name: '業主的意見（選填）' })
+  expect(
+    date.compareDocumentPosition(presets) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  expect(
+    presets.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  expect(note).not.toBeRequired()
+  fireEvent.click(screen.getByRole('button', { name: '少了出廠證明，請補上' }))
+  expect(
+    screen.getByRole('dialog').querySelectorAll('.btn-primary'),
+  ).toHaveLength(1)
+})
+
+it('可列印篩選數字與可見系列一致，不計已作廢及被取代版', async () => {
+  const { ReportList } = await import('../ReportList')
+  const { MemoryRouter } = await import('react-router')
+  const base = contract.detail as unknown as api.ReportDetail
+  render(
+    <MemoryRouter>
+      <ReportList
+        projectId={contract.detail.project_id}
+        canReadHistory
+        canReadWorking
+        message=""
+        records={[
+          { ...base, id: 'current', series_id: 'one', print_ready: true },
+          { ...base, id: 'old', series_id: 'one', status: 'SUPERSEDED' },
+          {
+            ...base,
+            id: 'cancelled',
+            series_id: 'two',
+            status: 'CANCELLED',
+            print_ready: true,
+          },
+          {
+            ...base,
+            id: 'other',
+            series_id: 'three',
+            name: '另一份報告',
+            print_ready: false,
+          },
+        ]}
+      />
+    </MemoryRouter>,
+  )
+  expect(screen.getByRole('button', { name: '全部，2 份' })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '可列印，1 份' }))
+  expect(screen.queryByText('另一份報告')).not.toBeInTheDocument()
+  expect(screen.getAllByRole('row')).toHaveLength(2)
+})
+
+it('預設值寫入逾時後保留內容並禁止盲目重送', async () => {
+  const { ReportDefaultsPanel } = await import('./ReportDefaultsPanel')
+  const { exampleDefaults, exampleTemplates, exampleHighestAssigned } =
+    await import('./examples')
+  const save = vi.fn().mockRejectedValue(new Error('result_unknown'))
+  render(
+    <ReportDefaultsPanel
+      value={exampleDefaults}
+      templates={exampleTemplates}
+      highestAssigned={exampleHighestAssigned}
+      canManage
+      onSave={save}
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '儲存設定' }))
+  await screen.findByRole('alert')
+  expect(screen.getByRole('button', { name: '儲存設定' })).toBeDisabled()
+  expect(save).toHaveBeenCalledOnce()
+})
+
+it('列印回呼斷線時不假設未寫入，關閉後仍禁止再次標示', async () => {
+  const mark = vi.fn().mockRejectedValue(new TypeError('offline'))
+  render(<ReportPrintPanel report={exampleReport} notice={null}
+    canManage onMark={mark} onWithdraw={vi.fn()}
+    href="https://example.test/report" />)
+  fireEvent.click(screen.getByRole('button', { name: '可列印紙本送審' }))
+  fireEvent.click(screen.getByRole('button', { name: /^確認$/ }))
+  await screen.findAllByRole('alert')
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  expect(screen.getByRole('button', { name: '可列印紙本送審' })).toBeDisabled()
+  expect(mark).toHaveBeenCalledOnce()
+})

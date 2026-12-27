@@ -102,7 +102,7 @@ describe('ReportHistoryPage', () => {
       expect(screen.getByText('第 2 次送出')).toBeInTheDocument()
       expect(screen.getByText('時間皆為台北時間')).toBeInTheDocument()
       expect(screen.getAllByText('時間皆為台北時間')).toHaveLength(1)
-      const eventTime = document.querySelector('.report-history-events time')
+      const eventTime = document.querySelector('.data-table time')
       expect(eventTime).toBeVisible()
       expect(eventTime).toHaveTextContent(/2026\/12\/01.*08:00/)
       expect(fetchReportEvents).toHaveBeenNthCalledWith(1, 'p1', 'r1', {
@@ -121,7 +121,7 @@ describe('ReportHistoryPage', () => {
       )
       await waitFor(() => {
         expect(screen.getByText('作廢登記')).toBeInTheDocument()
-        expect(screen.getByText('誤登記')).toBeInTheDocument()
+        expect(screen.getByText('作廢登記原因：誤登記')).toBeInTheDocument()
       })
       expect(fetchReportEvents).toHaveBeenLastCalledWith('p1', 'r1', {
         audience: 'EXTERNAL',
@@ -228,7 +228,7 @@ describe('ReportHistoryPage', () => {
       mount()
       const voidLabel = await screen.findByText('作廢登記')
       expect(
-        within(voidLabel.closest('li')!).getByText(
+        within(voidLabel.closest('tr')!).getByText(
           '作廢登記原因：誤登記，尚未送出',
         ),
       ).toBeInTheDocument()
@@ -312,11 +312,9 @@ describe('ReportHistoryPage', () => {
       next_cursor: null,
     })
     mount()
-    expect(
-      await screen.findByText(/目前後端尚未提供新版事件紀錄/),
-    ).toBeInTheDocument()
-    expect(screen.getByText(/B 版次/)).toBeInTheDocument()
-    expect(screen.getByText(/A 版次/)).toBeInTheDocument()
+    expect(await screen.findByText(/目前顯示既有版次紀錄/)).toBeInTheDocument()
+    expect(screen.getByText(/版次 B/)).toBeInTheDocument()
+    expect(screen.getByText(/版次 A/)).toBeInTheDocument()
     expect(screen.getByText('初版說明')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /DEMO-A.pdf/ })).toHaveAttribute(
       'href',

@@ -310,7 +310,8 @@ describe('F5 專案設定', () => {
       />,
     )
     await userEvent.click(screen.getByText('儲存設定'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('未完成')
+    expect(await screen.findByRole('alert')).toHaveTextContent('結果尚未確認')
+    expect(screen.getByRole('button', { name: '儲存設定' })).toBeDisabled()
     expect(screen.getByLabelText('編號起始號（選填）')).not.toHaveAttribute(
       'aria-invalid',
       'true',

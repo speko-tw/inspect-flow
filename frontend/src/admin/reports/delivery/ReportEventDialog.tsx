@@ -1,7 +1,8 @@
 import './delivery.css'
+import { useDeliveryDirty } from './dirtyContext'
 import { DeliveryModal } from './DeliveryModal'
 import { useRef, useState } from 'react'
-import { Button, Field, Input, NoBreak } from '../../../components'
+import { ChipFilter, Field, Input, NoBreak } from '../../../components'
 import { ConfirmBox } from '../../../ui/ConfirmBox'
 import {
   deliveryError,
@@ -36,6 +37,11 @@ export function ReportEventDialog({
   const [dateError, setDateError] = useState('')
   const [noteError, setNoteError] = useState('')
   const noteRef = useRef<HTMLTextAreaElement>(null)
+  useDeliveryDirty(
+    busy ||
+      date !== today ||
+      Boolean(response || note || responder || channel),
+  )
   const minimum = action === 'sent' ? report.issued_on : report.sent_on
   const title =
     action === 'sent'
@@ -165,9 +171,18 @@ export function ReportEventDialog({
                       setNote('')
                     }}
                   />
-                  {kind === 'OWNER_ACCEPTED'
-                    ? '業主接受查驗'
-                    : '業主不接受查驗'}
+                  {response === kind ? (
+                    <strong>
+                      <span aria-hidden="true">✓ </span>
+                      {kind === 'OWNER_ACCEPTED'
+                        ? '業主接受查驗'
+                        : '業主不接受查驗'}
+                    </strong>
+                  ) : kind === 'OWNER_ACCEPTED' ? (
+                    '業主接受查驗'
+                  ) : (
+                    '業主不接受查驗'
+                  )}
                 </label>
               ))}
             </fieldset>
@@ -213,27 +228,16 @@ export function ReportEventDialog({
                 </p>
               )}
               <p>常用的（點一下帶入，可以再改）</p>
-              <div
-                className="delivery-actions"
-                role="group"
-                aria-label="常用意見"
-              >
-                {(action === 'paper'
+              <ChipFilter
+                label="常用意見"
+                wrap
+                value={note}
+                onChange={setNote}
+                options={(action === 'paper'
                   ? ['少了出廠證明，請補上', '數量寫錯，請更正']
                   : ['少了位置圖，請補上', '照片看不清楚，請重拍']
-                ).map((text) => (
-                  <Button
-                    key={text}
-                    type="button"
-                    aria-pressed={note === text}
-                    variant={note === text ? 'primary' : 'secondary'}
-                    onClick={() => setNote(text)}
-                  >
-                    {note === text ? '✓ ' : ''}
-                    {text}
-                  </Button>
-                ))}
-              </div>
+                ).map((text) => ({ value: text, label: text }))}
+              />
               <label htmlFor="event-note">
                 {action === 'paper' ? '業主的意見（選填）' : '原因（必填）'}
               </label>

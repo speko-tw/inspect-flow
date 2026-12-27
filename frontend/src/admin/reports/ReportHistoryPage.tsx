@@ -1,7 +1,8 @@
+import { PageHeader } from '../../components/PageHeader'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 
-import { Card, DataTable, Button, NoBreak, PageHeader } from '../../components'
+import { Card, DataTable, Button, NoBreak, RowActions } from '../../components'
 import { Badge } from '../../ui/Badge'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { HttpError } from '../../http'
@@ -17,6 +18,11 @@ import {
   type ReportEvent,
   type ReportVersion,
 } from './api'
+import { DeliveryModal } from './delivery/DeliveryModal'
+import {
+  useUnsavedNavigationGuard,
+  UnsavedLeaveBox,
+} from '../../ui/navigation'
 import { deliveryDeadline } from './delivery/ReportDeliverySection'
 
 type Audience = ReportEvent['audience']
@@ -33,6 +39,7 @@ const EVENT_NAMES: Record<string, string> = {
   REVISION_CANCELLED: '取消草稿',
   ISSUED: '核發報告',
   PRINT_READY: '標示可列印',
+  SUPERSEDED: '已被新的那一份取代',
 }
 
 function taipeiTime(value: string): string {
@@ -117,8 +124,12 @@ export default function ReportHistoryPage() {
   const [voidNote, setVoidNote] = useState('')
   const [voidError, setVoidError] = useState('')
   const [voidBlocked, setVoidBlocked] = useState(false)
+  const [voidSaved, setVoidSaved] = useState(false)
   const [voidBusy, setVoidBusy] = useState(false)
   const voidLock = useRef(false)
+  const leave = useUnsavedNavigationGuard(
+    Boolean(voidTarget && voidNote) || voidBusy,
+  )
 
   useEffect(() => {
     const requestEpoch = ++epoch.current
@@ -131,9 +142,13 @@ export default function ReportHistoryPage() {
     setDenied(false)
     setReport(null)
     setLegacyVersions([])
+    setVoidBlocked(false)
     getReport(projectId, reportId)
       .then((result) => {
-        if (epoch.current === requestEpoch) setReport(result)
+        if (epoch.current === requestEpoch) {
+          setReport(result)
+          if (result.can_read_history === false) setDenied(true)
+        }
       })
       .catch((error: unknown) => {
         if (epoch.current === requestEpoch && deniedError(error))
@@ -233,6 +248,7 @@ export default function ReportHistoryPage() {
           voidNote.trim(),
         ),
       )
+      setVoidSaved(true)
       setVoidTarget(null)
       setVoidNote('')
       setRetry((value) => value + 1)
@@ -257,13 +273,51 @@ export default function ReportHistoryPage() {
     }
   }
 
+  useEffect(() => {
+    if (
+      !voidSaved ||
+      loading.EXTERNAL ||
+      loading.INTERNAL ||
+      errors.EXTERNAL ||
+      errors.INTERNAL
+    )
+      return
+    const timer = setTimeout(() => setVoidSaved(false), 5000)
+    return () => clearTimeout(timer)
+  }, [
+    voidSaved,
+    loading.EXTERNAL,
+    loading.INTERNAL,
+    errors.EXTERNAL,
+    errors.INTERNAL,
+  ])
+
   function section(
     audience: Audience,
     title: string,
     subtitle: string,
     empty: string,
   ) {
-    const page = pages[audience]
+    const page: EventPage =
+      audience === 'INTERNAL' && legacyVersions.length
+        ? {
+            items: legacyVersions.map((version) => ({
+              id: version.report_id,
+              report_id: version.report_id,
+              kind: version.status === 'SUPERSEDED' ? 'SUPERSEDED' : 'ISSUED',
+              audience: 'INTERNAL',
+              letter: version.letter,
+              created_at: version.issued_at ?? '',
+              actor_name: version.issued_by_name ?? null,
+              note: version.revision_note ?? null,
+              file: {
+                downloadable: Boolean(version.file_names?.pdf),
+                name: version.file_names?.pdf ?? null,
+              },
+            })),
+            next_cursor: null,
+          }
+        : pages[audience]
     return (
       <Card>
         <h2>{title}</h2>
@@ -290,7 +344,9 @@ export default function ReportHistoryPage() {
                 fit: true,
                 render: (event) => (
                   <time>
-                    <NoBreak>{taipeiTime(event.created_at)}</NoBreak>
+                    <NoBreak>
+                      {event.created_at ? taipeiTime(event.created_at) : ''}
+                    </NoBreak>
                   </time>
                 ),
               },
@@ -358,26 +414,32 @@ export default function ReportHistoryPage() {
               },
               {
                 key: 'file',
+                fit: true,
                 label: '檔案',
                 card: 'action',
                 render: (event) =>
                   event.file?.downloadable && event.file.name ? (
-                    <a
-                      className="btn-secondary"
-                      title={event.file.name}
-                      aria-label={`看檔案：${event.file.name}`}
-                      href={previewDownloadUrl(
-                        `/api/v1/projects/${projectId}/reports/` +
-                          `${event.report_id ?? reportId}/issued.` +
-                          (event.file.name.endsWith('.docx') ? 'docx' : 'pdf'),
-                      )}
-                    >
-                      看檔案
-                    </a>
+                    <RowActions>
+                      <a
+                        className="btn-secondary"
+                        title={event.file.name}
+                        aria-label={`看檔案：${event.file.name}`}
+                        href={previewDownloadUrl(
+                          `/api/v1/projects/${projectId}/reports/` +
+                            `${event.report_id ?? reportId}/issued.` +
+                            (event.file.name.endsWith('.docx')
+                              ? 'docx'
+                              : 'pdf'),
+                        )}
+                      >
+                        看檔案
+                      </a>
+                    </RowActions>
                   ) : null,
               },
               {
                 key: 'action',
+                fit: true,
                 label: '操作',
                 card: 'action',
                 render: (event) =>
@@ -390,17 +452,20 @@ export default function ReportHistoryPage() {
                     'PRINT_READY',
                   ].includes(event.kind) &&
                   !event.voided ? (
-                    <Button
-                      variant="text"
-                      onClick={() => {
-                        setVoidTarget(event)
-                        setVoidNote('')
-                        setVoidError('')
-                        setVoidBlocked(false)
-                      }}
-                    >
-                      作廢這筆登記
-                    </Button>
+                    <RowActions>
+                      <Button
+                        disabled={voidBlocked}
+                        variant="text"
+                        onClick={() => {
+                          setVoidTarget(event)
+                          setVoidNote('')
+                          setVoidError('')
+                          setVoidBlocked(false)
+                        }}
+                      >
+                        作廢這筆登記
+                      </Button>
+                    </RowActions>
                   ) : null,
               },
             ]}
@@ -438,7 +503,6 @@ export default function ReportHistoryPage() {
       <Link to={`/projects/${projectId}/reports/${reportId}`}>← 返回報告</Link>
       <PageHeader
         title="版次與更正紀錄"
-        description={`${report?.name ?? '報告'}（${report?.document_number ?? ''}）`}
         action={
           statusPresentation && (
             <Badge variant={statusPresentation.variant}>
@@ -447,34 +511,37 @@ export default function ReportHistoryPage() {
           )
         }
       />
+      <p className="card-name">
+        {report?.name ?? '報告'}（
+        <NoBreak>{report?.document_number ?? ''}</NoBreak>）
+      </p>
       {currentLetter && (
-        <Card aria-label="報告概要">
-          <dl className="card-lines report-history-summary">
-            <div>
-              <dt>現行版次</dt>
-              <dd>{currentLetter}</dd>
-            </div>
-            <div>
-              <dt>送出次數</dt>
-              <dd>
+        <Card className="card-lines" role="region" aria-label="報告概要">
+          <p className="meta-data report-history-summary">
+            <NoBreak>
+              <span>現行版次</span> <strong>{currentLetter}</strong>
+            </NoBreak>
+            {'　'}
+            <NoBreak>
+              <span>送出次數</span>{' '}
+              <strong>
                 {(report?.numbering?.send_no ?? report?.send_no)
                   ? `第 ${report?.numbering?.send_no ?? report?.send_no} 次送出`
                   : '還沒送出'}
-              </dd>
-            </div>
-            <div>
-              <dt>時間</dt>
-              <dd>
-                {summaryTime ? (
-                  <time dateTime={summaryTime} title={taipeiTime(summaryTime)}>
-                    {compactTaipeiTime(summaryTime)}
-                  </time>
-                ) : (
-                  '尚未核發'
-                )}
-              </dd>
-            </div>
-          </dl>
+              </strong>
+            </NoBreak>
+            {'　'}
+            <NoBreak>
+              <span>時間</span>{' '}
+              {summaryTime ? (
+                <time dateTime={summaryTime} title={taipeiTime(summaryTime)}>
+                  {compactTaipeiTime(summaryTime)}
+                </time>
+              ) : (
+                '尚未核發'
+              )}
+            </NoBreak>
+          </p>
           {report?.has_working_revision && (
             <p className="report-history-working">
               新版編輯中：版次{' '}
@@ -490,88 +557,75 @@ export default function ReportHistoryPage() {
         '什麼時候送出、業主怎麼回覆。',
         '還沒有送給業主。',
       )}
-      {legacyVersions.length > 0 ? (
-        <section className="report-history-card">
-          <h2>內部更正與送出次數</h2>
-          <p>目前後端尚未提供新版事件紀錄；以下顯示既有版次歷史。</p>
-          <ol>
-            {legacyVersions.map((version) => (
-              <li key={version.report_id}>
-                <strong>
-                  {version.letter} 版次・{version.lifecycle}
-                </strong>
-                {version.issued_by_name && (
-                  <span>{version.issued_by_name}</span>
-                )}
-                {version.issued_at && (
-                  <time>{taipeiTime(version.issued_at)}</time>
-                )}
-                {version.revision_note && <p>{version.revision_note}</p>}
-                {version.file_names?.pdf && (
-                  <a
-                    className="report-history-file"
-                    aria-label={`看檔案：${version.file_names.pdf}`}
-                    title={version.file_names.pdf}
-                    href={previewDownloadUrl(
-                      `/api/v1/projects/${projectId}/reports/` +
-                        `${version.report_id}/issued.pdf`,
-                    )}
-                  >
-                    <span aria-hidden="true">↓</span>
-                  </a>
-                )}
-              </li>
-            ))}
-          </ol>
-        </section>
-      ) : (
-        section(
-          'INTERNAL',
-          '內部更正與送出次數',
-          '預覽 1、2、3 只在這裡看得到。換掉的舊檔也留在這裡。',
-          '還沒有紀錄。',
-        )
+      {section(
+        'INTERNAL',
+        '內部更正與送出次數',
+        legacyVersions.length
+          ? '目前顯示既有版次紀錄。'
+          : '預覽 1、2、3 只在這裡看得到。換掉的舊檔也留在這裡。',
+        '還沒有紀錄。',
       )}
+
       <p>
         紀錄只會增加，不會改掉；誤登記請作廢那筆登記，
         原事件會保留並標「已作廢」。業主看不到這一頁。
       </p>
       <p className="report-history-timezone">時間皆為台北時間</p>
-      {(errors.EXTERNAL || errors.INTERNAL) && (
+      {(errors.EXTERNAL || errors.INTERNAL || voidBlocked) && (
         <button type="button" onClick={() => setRetry((value) => value + 1)}>
           重新載入
         </button>
       )}
-      {voidTarget && (
-        <ConfirmBox
-          title="作廢這筆登記？"
-          confirmLabel="確認作廢"
-          onCancel={() => setVoidTarget(null)}
-          onConfirm={confirmVoid}
-          asForm
-          noValidate
-          busy={voidBusy}
-          confirmDisabled={voidBlocked || !voidNote.trim()}
+      {voidSaved && (
+        <Notice
+          variant={errors.EXTERNAL || errors.INTERNAL ? 'warning' : 'success'}
         >
-          <p>
-            {EVENT_NAMES[voidTarget.kind] ?? voidTarget.kind}・
-            {taipeiTime(voidTarget.created_at)}
-          </p>
-          <p>
-            原事件會保留並標「已作廢」；送出次數與版次字母會重新計算，
-            進行中的新版預覽需要重新產生。
-          </p>
-          <label>
-            原因（必填）
-            <textarea
-              required
-              maxLength={2000}
-              value={voidNote}
-              onChange={(event) => setVoidNote(event.target.value)}
-            />
-          </label>
-          {voidError && <Notice variant="error">{voidError}</Notice>}
-        </ConfirmBox>
+          {errors.EXTERNAL || errors.INTERNAL
+            ? '作廢已送達，但紀錄尚未更新，請重新載入。'
+            : '已作廢這筆登記，紀錄正在更新。'}
+        </Notice>
+      )}
+      {voidBlocked && !voidTarget && (
+        <Notice variant="warning">
+          作廢結果尚未確認，請重新載入確認，暫時不要再次作廢。
+        </Notice>
+      )}
+      {voidTarget && (
+        <DeliveryModal>
+          <UnsavedLeaveBox guard={leave} />
+          <ConfirmBox
+            modal
+            role="dialog"
+            variant="danger"
+            title="作廢這筆登記？"
+            confirmLabel="確認作廢"
+            onCancel={() => setVoidTarget(null)}
+            onConfirm={confirmVoid}
+            asForm
+            noValidate
+            busy={voidBusy}
+            confirmDisabled={voidBlocked || !voidNote.trim()}
+          >
+            <p>
+              {EVENT_NAMES[voidTarget.kind] ?? voidTarget.kind}・
+              {taipeiTime(voidTarget.created_at)}
+            </p>
+            <p>
+              原事件會保留並標「已作廢」；送出次數與版次字母會重新計算，
+              進行中的新版預覽需要重新產生。
+            </p>
+            <label>
+              原因（必填）
+              <textarea
+                required
+                maxLength={2000}
+                value={voidNote}
+                onChange={(event) => setVoidNote(event.target.value)}
+              />
+            </label>
+            {voidError && <Notice variant="error">{voidError}</Notice>}
+          </ConfirmBox>
+        </DeliveryModal>
       )}
     </main>
   )

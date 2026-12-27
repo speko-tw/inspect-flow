@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
+import { RowActions } from '../../components'
+import { createPortal } from 'react-dom'
 import { HttpError } from '../../http'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { FieldError } from '../../ui/Form'
@@ -69,6 +71,9 @@ export function ReportVersionPanel({
   previewNotice,
   operationNotice,
   generatedTick = 0,
+  deliveryDirty = false,
+  showFormalGuidance = true,
+  unsavedPortal,
 }: {
   detail: api.ReportDetail
   projectId: string
@@ -86,6 +91,9 @@ export function ReportVersionPanel({
   /** 重新產生的進行中、成功與失敗結果，放在操作旁，不沉到頁底。 */
   operationNotice?: ReactNode
   /** 只在使用者成功產生並讀回新預覽後遞增；一般讀回不遞增。 */
+  deliveryDirty?: boolean
+  showFormalGuidance?: boolean
+  unsavedPortal?: HTMLElement | null
   generatedTick?: number
 }) {
   const [reviewed, setReviewed] = useState<string | null>(null)
@@ -151,7 +159,9 @@ export function ReportVersionPanel({
     if (detail.preview_stale) revealElement(actionRegion.current)
   }, [detail.preview_stale, detail.snapshot_id])
   const guard = useSubmitGuard()
-  const leave = useUnsavedNavigationGuard(revising && Boolean(note))
+  const leave = useUnsavedNavigationGuard(
+    deliveryDirty || (revising && Boolean(note)),
+  )
   const formal = ['ISSUED', 'SUPERSEDED'].includes(detail.status)
   const canIssue =
     detail.can_issue && !archived && !uncertain && !archiveRefused
@@ -442,7 +452,11 @@ export function ReportVersionPanel({
       }`}
       aria-label="核發與版次"
     >
-      <UnsavedLeaveBox guard={leave} />
+      {unsavedPortal ? (
+        createPortal(<UnsavedLeaveBox guard={leave} />, unsavedPortal)
+      ) : (
+        <UnsavedLeaveBox guard={leave} />
+      )}
       {!formal && !archived && (
         <Notice variant="info" autoReveal={false}>
           {detail.status === 'CANCELLED'
@@ -461,38 +475,46 @@ export function ReportVersionPanel({
       )}
       {formal && (
         <>
-          <Notice
-            variant="info"
-            autoReveal={issuedHere}
-            focusResult={issuedHere}
-          >
-            <p>{formalStatusSentence(detail)}</p>
-            {detail.can_read_history && !archived && (
-              <p>
-                核發後內容不能修改；需要更正時，請由專案經理按「更正這份報告」。
-              </p>
-            )}
-          </Notice>
+          {showFormalGuidance && (
+            <Notice
+              variant="info"
+              autoReveal={issuedHere}
+              focusResult={issuedHere}
+            >
+              <p>{formalStatusSentence(detail)}</p>
+              {detail.can_read_history && !archived && (
+                <p>
+                  核發後內容不能修改；需要更正時，請由專案經理按「更正這份報告」。
+                </p>
+              )}
+            </Notice>
+          )}
           <p>
             核發人：{detail.issued_by_name ?? '—'}；核發時間：
             {formatTime(detail.issued_at)}
           </p>
-          <div className="report-actions">
+          <RowActions>
             {(['docx', 'pdf'] as const).map(
               (ext) =>
                 detail.issued_downloads?.[ext] && (
                   <a
                     key={ext}
-                    className="btn-secondary"
+                    className={
+                      ext === 'pdf' && detail.can_read_history === false
+                        ? 'btn-primary'
+                        : 'btn-secondary'
+                    }
                     href={api.previewDownloadUrl(
                       detail.issued_downloads[ext]!,
                     )}
                   >
-                    下載正式 {ext.toUpperCase()}
+                    {detail.can_read_history === false
+                      ? `下載 ${ext === 'pdf' ? 'PDF' : 'Word 版'}`
+                      : `下載正式 ${ext.toUpperCase()}`}
                   </a>
                 ),
             )}
-          </div>
+          </RowActions>
         </>
       )}
       {detail.status === 'ISSUED' &&
@@ -535,7 +557,11 @@ export function ReportVersionPanel({
       <div ref={actionRegion} className="report-action-region">
         {previewNotice}
         <div
-          className="report-actions report-primary-actions"
+          className={
+            formal
+              ? 'data-table-actions'
+              : 'report-actions report-primary-actions'
+          }
           aria-label="報告主要操作"
         >
           {detail.status === 'PENDING_ISSUE' && canIssue && (

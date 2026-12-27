@@ -195,7 +195,9 @@ export function ReportList({
             key: 'content',
             label: '收錄',
             card: 'meta',
-            render: (record) => formatContent(record.content),
+            render: (record) => (
+              <NoBreak>{formatContent(record.content)}</NoBreak>
+            ),
           },
         ]}
       />

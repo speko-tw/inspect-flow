@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import * as api from '../api'
+import { Button } from '../../../components'
+import { Notice } from '../../../ui/Notice'
 import { HttpError } from '../../../http'
 import { ReportDeliveryPanel } from './ReportDeliveryPanel'
 import type { DeliveryReport, EventInput } from './types'
@@ -59,12 +61,16 @@ export function ReportDeliverySection({
   archived: boolean
   onChanged: (latest?: api.ReportDetail) => void
 }) {
+  const [uncertain, setUncertain] = useState(false)
   const [latestSent, setLatestSent] = useState<string | null>(null)
   const [historyReady, setHistoryReady] = useState(false)
+  const [historyOwner, setHistoryOwner] = useState('')
+  const [historyError, setHistoryError] = useState(false)
+  const [retry, setRetry] = useState(0)
   useEffect(() => {
     let active = true
-    api
-      .reportHistory(projectId, detail.id)
+    setHistoryError(false)
+    deliveryDeadline(api.reportHistory(projectId, detail.id))
       .then((history) => {
         if (!active) return
         const latest = history.items
@@ -72,14 +78,19 @@ export function ReportDeliverySection({
           .sort((a, b) => b.revision - a.revision)[0]
         setLatestSent(latest?.report_id ?? null)
         setHistoryReady(true)
+        setHistoryOwner(detail.id)
       })
       .catch(() => {
-        if (active) setHistoryReady(false)
+        if (active) {
+          setHistoryReady(false)
+          setHistoryError(true)
+        }
       })
     return () => {
       active = false
     }
-  }, [projectId, detail.id, detail.sent_on])
+  }, [projectId, detail.id, detail.sent_on, retry])
+  const qualificationReady = historyReady && historyOwner === detail.id
   const report: DeliveryReport = {
     id: detail.id,
     name: detail.name ?? detail.document_number,
@@ -95,7 +106,7 @@ export function ReportDeliverySection({
     sent_on: detail.sent_on ?? null,
     status: detail.status === 'SUPERSEDED' ? 'SUPERSEDED' : 'ISSUED',
     lifecycle: detail.lifecycle ?? 'CURRENT',
-    is_latest_sent: historyReady && latestSent === detail.id,
+    is_latest_sent: qualificationReady && latestSent === detail.id,
     latest_sent_href: latestSent
       ? `/projects/${projectId}/reports/${latestSent}`
       : `/projects/${projectId}/reports`,
@@ -103,16 +114,64 @@ export function ReportDeliverySection({
     paper_returned_on: detail.paper_returned_on ?? null,
   }
   return (
-    <ReportDeliveryPanel
-      key={detail.id}
-      report={report}
-      printPanel={printPanel}
-      canManage={!archived && Boolean(detail.can_revise ?? detail.can_issue)}
-      historyHref={`/projects/${projectId}/reports/${detail.id}/history`}
-      onRegister={async (input) => {
-        const latest = await saveDeliveryEvent(projectId, detail.id, input)
-        onChanged(latest)
-      }}
-    />
+    <>
+      {detail.sent_on && !qualificationReady && (
+        <Notice variant={historyError ? 'error' : 'info'}>
+          {historyError
+            ? '送出資格讀不到，請重新載入。'
+            : '正在確認最近送出的版本…'}
+          {historyError && (
+            <Button onClick={() => setRetry((value) => value + 1)}>
+              重新載入
+            </Button>
+          )}
+        </Notice>
+      )}
+      {uncertain && (
+        <Notice variant="warning">
+          登記結果需要重新確認，暫時不要再登記。
+          <Button
+            onClick={async () => {
+              try {
+                const latest = await deliveryDeadline(
+                  api.getReport(projectId, detail.id),
+                )
+                onChanged(latest)
+                setUncertain(false)
+              } catch {
+                /* 保留禁止重送，直到真的讀到最新資料。 */
+              }
+            }}
+          >
+            重新載入確認
+          </Button>
+        </Notice>
+      )}
+      <ReportDeliveryPanel
+        key={detail.id}
+        report={report}
+        printPanel={printPanel}
+        canManage={
+          !archived &&
+          (!detail.sent_on || qualificationReady) &&
+          !uncertain &&
+          Boolean(detail.can_revise ?? detail.can_issue)
+        }
+        historyHref={`/projects/${projectId}/reports/${detail.id}/history`}
+        onRegister={async (input) => {
+          try {
+            const latest = await saveDeliveryEvent(projectId, detail.id, input)
+            onChanged(latest)
+          } catch (error) {
+            if (
+              error instanceof Error &&
+              /result_unknown|saved_read_failed/.test(error.message)
+            )
+              setUncertain(true)
+            throw error
+          }
+        }}
+      />
+    </>
   )
 }

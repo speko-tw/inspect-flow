@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 
+import { PageHeader } from '../../components/PageHeader'
 import { Button, DangerAction, DangerZone } from '../../components'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { HttpError, httpErrorMessage, isForbidden } from '../../http'
@@ -432,27 +433,17 @@ export default function ReportWorkspace({
     )
 
   return (
-    <section
-      className={
-        canGenerate
-          ? 'report-workspace report-workspace-can-create'
-          : 'report-workspace'
-      }
-    >
-      <header className="report-titlebar">
-        <div>
-          <h2>報告</h2>
-        </div>
-        {canGenerate && (
-          <button
-            type="button"
-            className="btn-primary report-create-button"
-            onClick={() => go(undefined, 'select')}
-          >
-            ＋ 新報告
-          </button>
-        )}
-      </header>
+    <section className="report-workspace">
+      <PageHeader
+        title="報告"
+        action={
+          canGenerate && (
+            <Button variant="primary" onClick={() => go(undefined, 'select')}>
+              ＋ 新報告
+            </Button>
+          )
+        }
+      />
       {!loading && !error && !forbidden && visibleReports > 0 && (
         <p className="report-row-note">
           共 {visibleReports} 份報告，

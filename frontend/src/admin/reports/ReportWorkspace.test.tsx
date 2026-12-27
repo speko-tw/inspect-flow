@@ -554,7 +554,7 @@ it('刪除草稿遭拒時在危險區確認框保留後端原因', async () => {
 it('回到報告列表前先確認，沒存的內容不會消失', async () => {
   const field = await openForm()
   fireEvent.change(field, { target: { value: '改到一半' } })
-  fireEvent.click(screen.getByRole('button', { name: '回到報告列表' }))
+  fireEvent.click(screen.getByRole('button', { name: '返回報告清單' }))
   expect(await screen.findByText('有尚未儲存的變更')).toBeVisible()
   expect(screen.getByRole('textbox', { name: '工程名稱' })).toHaveValue(
     '改到一半',
@@ -573,7 +573,7 @@ it('換到另一份報告時顯示載入中，不閃出上一份的內容', asyn
     items: [{ ...detail, id: 'r2', name: '第二份' }],
     next_cursor: null,
   })
-  fireEvent.click(screen.getByRole('button', { name: '回到報告列表' }))
+  fireEvent.click(screen.getByRole('button', { name: '返回報告清單' }))
   const open = await screen.findByRole('link', { name: '第二份' })
   vi.mocked(api.getReport).mockReturnValue(new Promise(() => {}))
   fireEvent.click(open)
@@ -824,7 +824,7 @@ it('套用編號組成後不會誤報有未儲存的變更', async () => {
       'DEMO-RPT-009',
     ),
   )
-  fireEvent.click(screen.getByRole('button', { name: '回到報告列表' }))
+  fireEvent.click(screen.getByRole('button', { name: '返回報告清單' }))
   expect(screen.queryByText('有尚未儲存的變更')).toBeNull()
 })
 
