@@ -399,8 +399,8 @@ def test_closed_project_checks_permission_before_lifecycle(read_world, state):
             .status_code
             == 200
         )
-    # 沒有專案讀取權者（非成員、無角色成員）由端點先判權限；
-    # 有讀取權的成員由共用守門先回狀態，兩者都不洩露他人資料。
+    # T7FIX／SHT-R56：有讀取權仍不代表可寫，缺寫入碼先回403；
+    # 非成員與無角色成員維持原回應，不以生命週期錯誤取代授權。
     for key in ("plain", "outsider"):
         for response in (
             w[key].delete(url),
@@ -409,8 +409,8 @@ def test_closed_project_checks_permission_before_lifecycle(read_world, state):
             assert response.status_code == 403, (key, response.text)
             assert response.json()["error"]["code"] == "permission.denied"
     response = w["field"].delete(url)
-    assert response.status_code == 409, response.text
-    assert response.json()["error"]["code"] == f"project.{state.lower()}"
+    assert response.status_code == 403, response.text
+    assert response.json()["error"]["code"] == "permission.denied"
 
 
 def test_partial_patch_targets_and_validation(read_world):

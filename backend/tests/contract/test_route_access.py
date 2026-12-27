@@ -2,6 +2,7 @@
 (AUT-AC16) and AUT-R23's shared error-code registry (AUT-AC22).
 """
 
+import pytest
 from fastapi import APIRouter, Depends, FastAPI
 
 from app.api.errors import (
@@ -16,10 +17,15 @@ from app.auth.access import (
     declared_public_routes,
     iter_route_access,
     require_admin,
+    require_project_permission,
     undeclared_routes,
 )
 from app.main import create_app
 from tests.contract.test_error_envelope import DOT_NAMESPACE_RE
+from tests.permission_conversion_fixtures import (
+    RETIRED_SHEET_PERMISSION_CODES,
+    SHEET_ACTION_MINIMUM_ROLES,
+)
 
 
 def test_aut_ac16_every_business_route_has_exactly_one_declaration() -> None:
@@ -421,7 +427,10 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     for route in planning_routes:
         declaration = routes[route]
         assert declaration is not None
-        if route[0] in {"POST", "PATCH", "DELETE"} and "/zones" in route[1]:
+        if route[1].endswith("/inspection-tasks:create-batch"):
+            assert declaration.level is AccessLevel.PROJECT_PERMISSION
+            assert declaration.permission_code == "inspection_task.create"
+        elif route[0] in {"POST", "PATCH", "DELETE"} and "/zones" in route[1]:
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert declaration.permission_code == "project_zone.manage"
         elif route[0] == "GET" and "/inspection-items/" in route[1]:
@@ -811,10 +820,12 @@ def test_only_complete_route_can_transition_task_to_completed():
         ),
     }
     schema = create_app().openapi()
-    # 通用修改不能寫狀態。
-    patch_body = schema["components"]["schemas"]["TaskPatchBody"]
-    assert patch_body["additionalProperties"] is False
-    assert "status" not in patch_body["properties"]
+    # 通用建立與修改無 status 欄位，不能把 COMPLETED 當成輸入。
+    body = schema["components"]["schemas"]["TaskPatchBody"]
+    assert body["additionalProperties"] is False
+    assert "status" not in body["properties"]
+    # SHT-R01：舊建立模型已撤回；開單的狀態由 mode 決定，另驗真實 API。
+    assert "TaskCreateBody" not in schema["components"]["schemas"]
     create_path = "/api/v1/projects/{project_id}/inspection-tasks:create-batch"
     request_schema = schema["paths"][create_path]["post"]["requestBody"]
     create_body = request_schema["content"]["application/json"]["schema"]
@@ -826,3 +837,46 @@ def test_only_complete_route_can_transition_task_to_completed():
         "title": "Body",
     }
     assert ("POST", prefix + ":complete") in routes
+
+
+@pytest.mark.parametrize("code", sorted(SHEET_ACTION_MINIMUM_ROLES))
+def test_sht_ac44_new_codes_use_existing_route_access_declaration(code):
+    """SHT-R44：新碼沿用單一權限守衛與宣告，不另造授權入口。"""
+    app = FastAPI()
+
+    @app.delete(
+        "/api/v1/projects/{project_id}/sht-permission-probe",
+        dependencies=[
+            Depends(require_project_permission(code), scope="function")
+        ],
+    )
+    def probe() -> None:
+        """只驗證宣告契約，不提供查驗單狀態動作。"""
+
+    routes = list(iter_route_access(app))
+    assert len(routes) == 1
+    declaration = routes[0].declaration
+    assert declaration is not None
+    assert declaration.level is AccessLevel.PROJECT_PERMISSION
+    assert declaration.permission_code == code
+    assert undeclared_routes(app) == []
+
+
+@pytest.mark.parametrize("code", sorted(RETIRED_SHEET_PERMISSION_CODES))
+def test_sht_ac44_retired_codes_cannot_declare_new_routes(code):
+    """SHT-R44：宣告時即拒絕撤回碼，避免新端點繼續引用舊契約。"""
+    with pytest.raises(ValueError, match="registered permission code"):
+        require_project_permission(code)
+
+
+def test_sht_r01_mounted_routes_do_not_reference_retired_permissions():
+    """SHT-R01／R44：實際路由不得殘留已撤回的計畫端點或權限碼。"""
+    routes = list(iter_route_access(create_app()))
+    assert routes
+    for route in routes:
+        assert "/inspection-plans" not in route.path
+        assert route.declaration is not None
+        assert (
+            route.declaration.permission_code
+            not in RETIRED_SHEET_PERMISSION_CODES
+        )

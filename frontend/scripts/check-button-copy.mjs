@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // @ts-check
 // UDS-AC25：只讀報告先揭露遷移清單，不以改詞破壞後續批次的責任邊界。
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
@@ -40,6 +40,23 @@ const exceptions = new Set([
   '建立並派出',
   '確認完成',
 ])
+/**
+ * #1305 共用詞庫（UDS-R25）：同一件事一個說法。舊詞在既有頁面仍存在，
+ * 依 `button-copy-legacy-baseline.json` 逐檔列為待遷移，只准減少；
+ * 新增或檔案內數量變多的舊詞會讓檢查失敗。對應的新詞在
+ * `src/terms.ts` 的 `BUTTON_COPY`。
+ * @type {{pattern: RegExp, use: string}[]}
+ */
+export const LEGACY_COPY = [
+  { pattern: /^登記處置$|^登記$/, use: '處理缺失' },
+  { pattern: /^處置$/, use: '處理缺失（報告用詞才用「處置」）' },
+  { pattern: /^暫存$|^儲存並離開$|^先存並離開$/, use: '暫存離開' },
+  {
+    pattern: /^儲存並(?:到)?下一項$|^暫存，下一項$|^儲存，下一項$/,
+    use: '下一項（暫存是自動的）',
+  },
+  { pattern: /^返回$|^返回上一頁$|^回上一頁$/, use: '返回＋上一頁名稱' },
+]
 const labelProps = new Set([
   'confirmLabel',
   'cancelLabel',
@@ -81,6 +98,12 @@ function texts(node) {
   }
   if (ts.isJsxSelfClosingElement(node)) return ['']
   return ['${…}']
+}
+
+/** @param {string} label */
+export function legacyFor(label) {
+  for (const rule of LEGACY_COPY) if (rule.pattern.test(label)) return rule.use
+  return ''
 }
 
 /** @param {string} label @param {string} file @param {string} context */
@@ -130,6 +153,8 @@ export function scanSource(file, source) {
   if (diagnostics?.length) throw new Error(`${file}: 無法解析來源，停止掃描`)
   /** @type {Finding[]} */
   const findings = []
+  /** @type {Finding[]} */
+  const legacy = []
   let labelsChecked = 0
   let dynamicLabels = 0
   /** @param {ts.Node} node @param {string[]} labels @param {string} context */
@@ -139,6 +164,15 @@ export function scanSource(file, source) {
       if (!label) continue
       labelsChecked++
       if (label.includes('${…}')) dynamicLabels++
+      const use = legacyFor(label)
+      if (use) {
+        legacy.push({
+          file,
+          line: ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1,
+          label,
+          reason: `舊詞，改用「${use}」`,
+        })
+      }
       const reason = reasonFor(label, file, context)
       if (!reason) continue
       findings.push({
@@ -183,7 +217,13 @@ export function scanSource(file, source) {
     ts.forEachChild(node, visit)
   }
   visit(ast)
-  return { findings, labelsChecked, dynamicLabels, ...scanQuantity(file, ast) }
+  return {
+    findings,
+    legacy,
+    labelsChecked,
+    dynamicLabels,
+    ...scanQuantity(file, ast),
+  }
 }
 
 /** @param {string} directory @returns {string[]} */
@@ -199,8 +239,15 @@ function filesIn(directory) {
     .sort()
 }
 
-/** 報告模式永遠保留 gate 的既有通過條件，讀檔或解析失敗仍屬工具錯誤。 */
-export function report() {
+const baselineFile = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  'button-copy-legacy-baseline.json',
+)
+
+/** 報告模式永遠保留 gate 的既有通過條件，讀檔或解析失敗仍屬工具錯誤。
+ * 唯一會失敗的是新增舊詞：某檔的舊詞數超過基準檔（只准減少）。
+ * @param {{updateBaseline?: boolean}} [options] */
+export function report(options = {}) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
   const files = filesIn(path.join(root, 'src'))
   let total = 0
@@ -208,11 +255,18 @@ export function report() {
   let dynamic = 0
   let quantity = 0
   let manual = 0
+  /** @type {Record<string, number>} */
+  const legacyCounts = {}
   for (const file of files) {
-    const result = scanSource(
-      path.relative(root, file).replaceAll('\\', '/'),
-      readFileSync(file, 'utf8'),
-    )
+    const relative = path.relative(root, file).replaceAll('\\', '/')
+    const result = scanSource(relative, readFileSync(file, 'utf8'))
+    if (result.legacy.length > 0) legacyCounts[relative] = result.legacy.length
+    for (const item of result.legacy) {
+      console.log(
+        `[舊詞待遷移] ${item.file}:${item.line} ${JSON.stringify(item.label)}` +
+          ` — ${item.reason}`,
+      )
+    }
     labels += result.labelsChecked
     dynamic += result.dynamicLabels
     total += result.findings.length
@@ -247,11 +301,67 @@ export function report() {
       `${manual} 筆待人工核對。`,
   )
   console.log('限制：不執行頁面；條件、迴圈、動態樣式與跨元件內容須人工驗收。')
-  return { total, labels, dynamic, quantity, manual }
+  if (options.updateBaseline) {
+    writeFileSync(baselineFile, JSON.stringify(legacyCounts, null, 2) + '\n')
+    console.log(`已更新舊詞基準：${Object.keys(legacyCounts).length} 檔。`)
+  }
+  /** @type {string[]} */
+  let exceeded = []
+  try {
+    exceeded = compareLegacy(legacyCounts)
+  } catch (error) {
+    console.error(/** @type {Error} */ (error).message)
+    process.exitCode = 1
+    return { total, labels, dynamic, quantity, manual, exceeded }
+  }
+  for (const line of exceeded) console.log(`新增舊詞：${line}`)
+  if (exceeded.length > 0) process.exitCode = 1
+  return { total, labels, dynamic, quantity, manual, exceeded }
+}
+
+/** 讀舊詞基準檔：讀不到、不是合法 JSON 或內容不是「檔名 → 數字」都直接報錯，
+ * 不能退成空基準默默放行（工具錯誤要看得見）。
+ * @param {string} [file] @returns {Record<string, number>} */
+export function loadBaseline(file = baselineFile) {
+  /** @type {unknown} */
+  let parsed
+  try {
+    parsed = JSON.parse(readFileSync(file, 'utf8'))
+  } catch (error) {
+    throw new Error(
+      `舊詞基準檔讀不到或不是合法 JSON：${file}（${/** @type {Error} */ (error).message}）`,
+      { cause: error },
+    )
+  }
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    Array.isArray(parsed) ||
+    Object.values(parsed).some(
+      (value) => typeof value !== 'number' || !Number.isInteger(value),
+    )
+  ) {
+    throw new Error(`舊詞基準檔格式不對（須為 檔名 → 整數）：${file}`)
+  }
+  return /** @type {Record<string, number>} */ (parsed)
+}
+
+/** 與基準檔比對：回傳超出基準的檔案說明（空陣列代表沒有新增舊詞）。
+ * @param {Record<string, number>} counts @param {string} [file]
+ * @returns {string[]} */
+export function compareLegacy(counts, file = baselineFile) {
+  const baseline = loadBaseline(file)
+  return Object.entries(counts)
+    .filter(([name, count]) => count > (baseline[name] ?? 0))
+    .map(
+      ([name, count]) =>
+        `${name} 有 ${count} 處舊詞，基準為 ${baseline[name] ?? 0}；` +
+        '請改用共用詞庫（src/terms.ts 的 BUTTON_COPY）。',
+    )
 }
 
 if (
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 )
-  report()
+  report({ updateBaseline: process.argv.includes('--update-baseline') })

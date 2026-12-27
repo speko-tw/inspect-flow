@@ -43,13 +43,9 @@ def zones(
     db: Session = _db_dependency,
     _user: User = _login_dependency,
 ):
-    """依 IP-R10 列出分區；無 Plan 或分區讀取權限時拒絕。"""
-    # inspection_plan.read 也可取顯示 Plan 所需的分區名稱。
+    """依 SHT-R44 列出位置，只使用正式 project_zone.read。"""
     permissions = project_permissions_for(db, project_id)
-    if (
-        not _user.is_admin
-        and not {"project_zone.read", "inspection_plan.read"} & permissions
-    ):
+    if not _user.is_admin and "project_zone.read" not in permissions:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     _project_exists(db, project_id)
     return page(

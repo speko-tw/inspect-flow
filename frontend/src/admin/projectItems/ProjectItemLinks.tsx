@@ -140,7 +140,7 @@ export default function ProjectItemLinks({
   const [createdNotice] = useState(() => readCreatedItemNotice(routeState))
   const highlightSource = readHighlightSource(routeState)
   const canCreateTask = viewerPermissions.includes('inspection_task.create')
-  const canCreatePlan = viewerPermissions.includes('inspection_plan.create')
+  const canCreatePlan = viewerPermissions.includes('inspection_task.create')
   // #1267：新增成功後，依現有計畫決定「建立任務」要帶去哪裡；
   // 計畫由使用者選，只有一個進行中計畫時才預選並寫出名稱。
   const [taskTarget, setTaskTarget] = useState<TaskTarget | null>(null)

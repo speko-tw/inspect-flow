@@ -11,7 +11,10 @@ import app.services.reference_tracking  # noqa: F401
 from app.api.errors import register_error_handlers
 from app.api.no_store import NoStoreMiddleware
 from app.api.origin_checks import OriginChecksMiddleware
-from app.api.project_lifecycle import guard_project_write
+from app.api.project_lifecycle import (
+    guard_project_write,
+    guard_task_visibility,
+)
 from app.api.v1.account_mail import router as account_mail_router
 from app.api.v1.admin_dashboard import router as admin_dashboard_router
 from app.api.v1.audit_logs import router as audit_logs_router
@@ -260,7 +263,11 @@ def create_app() -> FastAPI:
         prefix="/api/v1",
         dependencies=[Depends(guard_project_write, scope="function")],
     )
-    app.include_router(evidence_read_router, prefix="/api/v1")
+    app.include_router(
+        evidence_read_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_task_visibility, scope="function")],
+    )
     app.include_router(setup_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")
     app.include_router(admin_user_lifecycle_router, prefix="/api/v1")

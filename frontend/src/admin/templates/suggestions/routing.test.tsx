@@ -4,6 +4,7 @@ import { act, render, screen, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
+// preload-exempt: 下方 beforeAll 已自行載入這個檔案會走到的頁面。
 import AdminPage from '../../AdminPage'
 import type { CurrentUser } from '../../../auth/api'
 import { CurrentUserProvider } from '../../../auth/useCurrentUser'

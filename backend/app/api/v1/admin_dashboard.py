@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
+from app.api.project_lifecycle import guard_task_visibility
 from app.auth.access import (
     require_all_projects_management_or_any_project_permission,
     require_login_access,
@@ -189,6 +190,7 @@ def dashboard_tasks(
 @router.get(
     "/projects/{project_id}/tasks/{task_id}",
     response_model=DashboardTaskItem,
+    dependencies=[Depends(guard_task_visibility, scope="function")],
 )
 def dashboard_task(
     project_id: UUID,

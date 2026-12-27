@@ -336,7 +336,11 @@ export function TargetForm({
             請先回答上方的確認
           </p>
         )}
-        <BottomBar aria-label="照片操作" className="evidence-bar">
+        <BottomBar
+          aria-label="照片操作"
+          className="evidence-bar"
+          desktopSticky
+        >
           {modify ? (
             <Button disabled={busy || locked} onClick={onBack} type="button">
               取消

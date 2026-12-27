@@ -6,13 +6,17 @@ import {
   within,
 } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import App from '../App'
 import LoginPage from '../auth/LoginPage'
 import SetupGate from './SetupGate'
 import SetupPage from './SetupPage'
+import { preloadLazyRoutes } from '../testing/preloadRoutes'
 import { deferred, expectImeEnterIgnored } from '../testing/submitGuard'
+
+// App 以 lazy() 載入 SetupPage；先載好，第一個測試才不會被載入成本拖慢。
+beforeAll(preloadLazyRoutes)
 
 const INVALID_CODE_MESSAGE =
   '首次登入碼不正確或已失效，請確認後再試；需要新的碼時，' +

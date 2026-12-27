@@ -52,7 +52,7 @@ const SECTION_PERMISSIONS: Record<TabId, string[]> = {
   members: [],
   // 列表允許專案成員讀取；修改與套用範本仍由各自權限把關。
   checklists: [],
-  sheets: ['inspection_task.read', 'inspection_plan.read'],
+  sheets: ['inspection_task.read'],
   reports: ['inspection_result.read'],
 }
 
@@ -221,12 +221,7 @@ export default function ProjectSectionShell({
                 }
               : undefined
           }
-          to={(section.id === 'sheets' &&
-          !viewerPermissions.includes('inspection_task.read') &&
-          viewerPermissions.includes('inspection_plan.read')
-            ? ROUTES.projectPlanning
-            : section.route
-          ).path.replace(':projectId', projectId)}
+          to={section.route.path.replace(':projectId', projectId)}
         >
           {section.label}
         </Link>
