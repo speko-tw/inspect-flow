@@ -28,6 +28,7 @@ from app.models import (
     InspectionBatch,
     InspectionResult,
     InspectionTask,
+    Project,
     ProjectZone,
     ResultDeficiency,
     ResultDraft,
@@ -303,9 +304,14 @@ def _apply_changes(
         name, code = _canonical_system(
             db, task, system.name.strip(), system.code
         )
-        set_value("system_name", name, "system")
-        if task.system_name == name:
-            task.system_code = code
+        # 名稱或代碼任一變動都算修改（只改代碼也要升版並留稽核）。
+        if (task.system_name, task.system_code) != (name, code):
+            before["system"] = {
+                "name": task.system_name,
+                "code": task.system_code,
+            }
+            after["system"] = {"name": name, "code": code}
+            task.system_name, task.system_code = name, code
     if "batch_id" in values:
         batch_id = values["batch_id"]
         if batch_id is not None:
@@ -369,7 +375,9 @@ def patch_sheet(db: Session, task_id: uuid.UUID, body: SheetPatch):
     _require(perms, "inspection_task.manage")
     if task.status not in OPEN_STATUSES:
         raise _invalid_transition()
-    _check_version(task, body.expected_row_version)
+    # 主線舊畫面不帶版本（過渡）：沒帶就用鎖內目前的版本；T40 移除。
+    if body.expected_row_version is not None:
+        _check_version(task, body.expected_row_version)
     names = set(body.model_fields_set) - {"expected_row_version"}
     _check_type_fields(task, names, "")
     values = _plain_values(body, names)
@@ -509,6 +517,9 @@ def cancel_sheet(db: Session, task_id: uuid.UUID, reason: str):
     require_task_writable(db, task_id)
     open_reports = report_hooks.lock_open_reports_for_task(db, task_id)
     task = _lock(db, task_id)
+    # 鎖單後共享鎖專案列（鎖序最後一項）：從挑選範圍直接建立報告的請求
+    # 在專案列上寫入，與這裡互斥，才不會在重查收錄之後又把這張單收進新報告。
+    lock_rows(db, Project, [task.project_id], shared=True)
     perms = project_permissions_for(db, task.project_id)
     needed = cancel_requirement(task.status)
     if needed is None:
@@ -535,22 +546,29 @@ def cancel_sheet(db: Session, task_id: uuid.UUID, reason: str):
             },
         )
     operator = get_current_operator(db).id
-    if open_reports or refs:
+    # 鎖前查到的與鎖後重查到的取聯集：鎖後才出現的收錄（例如剛建立的新報告）
+    # 也要處理或擋下，不能只看鎖前的集合。
+    report_ids = sorted({*open_reports, *(ref["id"] for ref in refs)}, key=str)
+    if report_ids:
         try:
             report_hooks.detach_task_from_open_reports(
-                db, task.id, open_reports, operator
+                db, task.id, report_ids, operator
             )
         except report_hooks.ReportDetachUnavailableError as error:
             # B3 合併前不能移出：一律擋下，不得靜默作廢。
-            first = refs[0]
+            details: dict = {}
+            if refs:
+                details = {
+                    "report_id": str(refs[0]["id"]),
+                    "report_number": refs[0]["number"],
+                    "state": refs[0]["state"],
+                }
+            elif open_reports:
+                details = {"report_id": str(open_reports[0])}
             raise SheetActionError(
                 ErrorCode.INSPECTION_TASK_IN_ISSUED_REPORT,
                 409,
-                details={
-                    "report_id": str(first["id"]),
-                    "report_number": first["number"],
-                    "state": first["state"],
-                },
+                details=details,
             ) from error
     before_status = task.status
     task.cancelled_from_status = before_status

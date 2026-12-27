@@ -120,8 +120,8 @@ class _ArrivalRace(LockRace):
     先到者，由測試控制誰先送出請求。
     """
 
-    def __init__(self, engine, match):
-        super().__init__(engine, None, match, match)
+    def __init__(self, engine, lead_match, trail_match):
+        super().__init__(engine, None, lead_match, trail_match)
         self.lead_thread = None
 
     def before(self, conn, cursor, sql, params, context, many):
@@ -162,7 +162,12 @@ def _race(engine, first, ops, *, locks, capsys) -> dict[str, Any]:
     """
     second = next(name for name in ops if name != first)
     app_engine = get_engine()
-    with _ArrivalRace(app_engine, locks(app_engine.dialect.name)) as race:
+    dialect = app_engine.dialect.name
+    if callable(locks):
+        lead_match = trail_match = locks(dialect)
+    else:
+        lead_match, trail_match = locks[first](dialect), locks[second](dialect)
+    with _ArrivalRace(app_engine, lead_match, trail_match) as race:
         with ThreadPoolExecutor(max_workers=2) as pool:
             lead = pool.submit(ops[first])
             try:
@@ -506,3 +511,182 @@ def test_restore_vs_delete(engine, db_session, make_client, capsys, first):
         assert results["restore"].status_code == 404
         assert _codes(results["restore"]) == "resource.not_found"
         assert _events(db_session, task_id, "inspection_task.restored") == 0
+
+
+# --------------------------------------------------------------------
+# 作廢 vs 報告收錄（SHT-R45、RPT-R42；審查必修 1）
+# --------------------------------------------------------------------
+
+
+def _report_lock(dialect: str):
+    def match(sql: str) -> bool:
+        if dialect == "sqlite":
+            return sql.lstrip().startswith("UPDATE reports SET ")
+        return "FROM reports" in sql and "FOR UPDATE" in sql
+
+    return match
+
+
+def _project_write(dialect: str):
+    """專案列的寫入鎖（建立報告用）。"""
+
+    def match(sql: str) -> bool:
+        return sql.lstrip().startswith("UPDATE projects SET updated_at")
+
+    return match
+
+
+def _project_share(dialect: str):
+    """作廢鎖單之後共享鎖專案列。"""
+
+    def match(sql: str) -> bool:
+        if dialect == "sqlite":
+            return sql.lstrip().startswith("UPDATE projects SET updated_at")
+        return "FROM projects" in sql and "FOR SHARE" in sql
+
+    return match
+
+
+def _report_world(db_session, make_client):
+    from tests.services.test_report_selection import _world as report_world
+
+    admin = _planning_world(db_session, make_client)["admin_user"]
+    data = report_world(db_session, admin)
+    db_session.commit()
+    task = data["task"]
+    return data, task, admin
+
+
+def _item_selection(data) -> list[dict]:
+    return [
+        {
+            "selection_type": "inspection_item",
+            "source_record_id": str(data["task_item"].id),
+            "selected": True,
+        }
+    ]
+
+
+def _selected(db: Session, report_id: UUID) -> int:
+    from app.models import ReportSelection
+
+    db.expire_all()
+    return (
+        db.scalar(
+            select(func.count())
+            .select_from(ReportSelection)
+            .where(
+                ReportSelection.report_id == report_id,
+                ReportSelection.selected.is_(True),
+            )
+        )
+        or 0
+    )
+
+
+@ORDERS
+def test_cancel_vs_report_selection(
+    engine, db_session, make_client, capsys, first
+):
+    """作廢與「把這張單收進既有報告」搶同一份報告：只有一方生效。"""
+    data, task, admin = _report_world(db_session, make_client)
+    report_id = data["report"].id
+    project_id = data["project"].id
+    base = f"/api/v1/projects/{project_id}/reports/{report_id}"
+    cancel_client = _as(make_client, db_session, admin)
+    report_client = _as(make_client, db_session, admin)
+    revision = report_client.get(base).json()["form_revision"]
+    ops = {
+        "cancel": lambda: cancel_client.post(
+            f"/api/v1/inspection-tasks/{task.id}:cancel",
+            json={"reason": "DEMO 競爭"},
+        ),
+        "select": lambda: report_client.put(
+            base + "/selections",
+            json={
+                "expected_form_revision": revision,
+                "selections": _item_selection(data),
+            },
+        ),
+    }
+    names = ("cancel", "select")
+    results = _race(
+        engine, names[first], ops, locks=_report_lock, capsys=capsys
+    )
+    current = _must(db_session, task.id)
+    if names[first] == "cancel":
+        # 作廢先到：單作廢成功，報告晚到的收錄被擋（單已不可選）。
+        assert results["cancel"].status_code == 200, results["cancel"].text
+        assert current.status == "CANCELLED"
+        assert results["select"].status_code == 422, results["select"].text
+        assert _selected(db_session, report_id) == 0
+    else:
+        # 收錄先到：作廢看到收錄而回 409，單維持已完成，收錄保留。
+        assert results["select"].status_code == 200, results["select"].text
+        assert results["cancel"].status_code == 409, results["cancel"].text
+        assert _codes(results["cancel"]) == "inspection_task.in_issued_report"
+        assert current.status == "COMPLETED"
+        assert _selected(db_session, report_id) == 1
+    # 沒有「單已作廢、報告仍收著」的情況；作廢事件與結果一致。
+    cancelled = _events(db_session, task.id, "inspection_task.cancelled")
+    assert cancelled == (1 if current.status == "CANCELLED" else 0)
+    assert not (
+        current.status == "CANCELLED" and _selected(db_session, report_id)
+    )
+
+
+@ORDERS
+def test_cancel_vs_report_created_from_a_selection(
+    engine, db_session, make_client, capsys, first
+):
+    """作廢與「從挑選範圍直接建立新報告」：新報告不在作廢先鎖的集合內，要靠
+    專案列的鎖互斥。"""
+    data, task, admin = _report_world(db_session, make_client)
+    project_id = data["project"].id
+    cancel_client = _as(make_client, db_session, admin)
+    report_client = _as(make_client, db_session, admin)
+    ops = {
+        "cancel": lambda: cancel_client.post(
+            f"/api/v1/inspection-tasks/{task.id}:cancel",
+            json={"reason": "DEMO 競爭"},
+        ),
+        "create": lambda: report_client.post(
+            f"/api/v1/projects/{project_id}/reports",
+            json={
+                "template_version_id": str(data["report"].template_version_id),
+                "selections": _item_selection(data),
+            },
+        ),
+    }
+    names = ("cancel", "create")
+    results = _race(
+        engine,
+        names[first],
+        ops,
+        locks={"cancel": _project_share, "create": _project_write},
+        capsys=capsys,
+    )
+    current = _must(db_session, task.id)
+    from app.models import ReportSelection
+
+    db_session.expire_all()
+    included = db_session.scalar(
+        select(func.count())
+        .select_from(ReportSelection)
+        .where(
+            ReportSelection.source_record_id == data["task_item"].id,
+            ReportSelection.selected.is_(True),
+        )
+    )
+    if names[first] == "cancel":
+        assert results["cancel"].status_code == 200, results["cancel"].text
+        assert current.status == "CANCELLED"
+        assert results["create"].status_code in (409, 422), results[
+            "create"
+        ].text
+        assert included == 0
+    else:
+        assert results["create"].status_code == 201, results["create"].text
+        assert results["cancel"].status_code == 409, results["cancel"].text
+        assert _codes(results["cancel"]) == "inspection_task.in_issued_report"
+        assert current.status == "COMPLETED" and included == 1

@@ -22,7 +22,12 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Report, ReportSelection, TaskInspectionItem
+from app.models import (
+    InspectionTask,
+    Report,
+    ReportSelection,
+    TaskInspectionItem,
+)
 from app.services.lock_rows import lock_rows
 from app.services.sheet_scope import report_refs_for_tasks
 
@@ -43,11 +48,32 @@ class ReportDetachUnavailableError(Exception):
 def lock_open_reports_for_task(
     db: Session, task_id: uuid.UUID
 ) -> list[uuid.UUID]:
-    """鎖住收錄該單的草稿、產出中與待核發報告（依 `id` 升冪）。"""
+    """鎖住同專案所有草稿、產出中與待核發報告（依 `id` 升冪），回傳其中收錄
+    該單者。
+
+    為什麼不只鎖「目前收錄這張單」的報告：查到之後、鎖單之前，別的報告可能
+    把這張單收進去（改勾選、產製、核發都先鎖報告列）；先把整個專案的未核發
+    報告都鎖住，這些動作就得等作廢提交，作廢在鎖單後重查收錄時看到的是
+    最新狀態。報告線 B3 提供精確版本後可只鎖相關報告，但鎖序要維持
+    「報告 → 單」。
+    """
+    project_id = db.scalar(
+        select(InspectionTask.project_id).where(InspectionTask.id == task_id)
+    )
+    if project_id is None:
+        return []
     ids = list(
         db.scalars(
-            select(Report.id)
-            .join(ReportSelection, ReportSelection.report_id == Report.id)
+            select(Report.id).where(
+                Report.project_id == project_id,
+                Report.status.in_(_OPEN_STATES),
+            )
+        )
+    )
+    locked = lock_rows(db, Report, ids)
+    selected = set(
+        db.scalars(
+            select(ReportSelection.report_id)
             .join(
                 TaskInspectionItem,
                 TaskInspectionItem.id == ReportSelection.source_record_id,
@@ -56,12 +82,11 @@ def lock_open_reports_for_task(
                 TaskInspectionItem.task_id == task_id,
                 ReportSelection.selection_type == "inspection_item",
                 ReportSelection.selected.is_(True),
-                Report.status.in_(_OPEN_STATES),
+                ReportSelection.report_id.in_([row.id for row in locked]),
             )
-            .distinct()
         )
     )
-    return [row.id for row in lock_rows(db, Report, ids)]
+    return [row.id for row in locked if row.id in selected]
 
 
 def detach_task_from_open_reports(

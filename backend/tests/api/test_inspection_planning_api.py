@@ -2771,6 +2771,7 @@ def test_sheet_task_and_zone_api_boundary(db_session, make_client):
                     "system": {"name": "DEMO"},
                     "checklist_id": str(world["item"].id),
                     "locations": [{"zone_id": zone_id}],
+                    "assignee_id": str(world["field_user"].id),
                 }
             ],
         },
@@ -3054,6 +3055,16 @@ def test_project_scoped_resources_hide_cross_project_rows_and_candidates(
             updated_by=world["admin_user"].id,
         )
     )
+    # 派出一定要有指派人：外專案另有一位查核人員承接。
+    db_session.add(
+        ProjectMember(
+            project_id=foreign.id,
+            user_id=world["field_user"].id,
+            role="inspector",
+            created_by=world["admin_user"].id,
+            updated_by=world["admin_user"].id,
+        )
+    )
     db_session.commit()
     for method, path, body in (
         (
@@ -3090,7 +3101,10 @@ def test_project_scoped_resources_hide_cross_project_rows_and_candidates(
     assert denied.status_code == missing.status_code == 404
     assert denied.content == missing.content
     assert denied.headers["content-type"] == missing.headers["content-type"]
-    dispatched = admin.post(f"{task_path}:dispatch")
+    dispatched = admin.post(
+        f"{task_path}:dispatch",
+        json={"assignee_id": str(world["field_user"].id)},
+    )
     assert dispatched.status_code == 200, dispatched.text
     denied = plain.get(task_path)
     assert denied.status_code == 403, denied.text

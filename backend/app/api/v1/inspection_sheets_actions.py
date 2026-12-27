@@ -12,6 +12,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
 from fastapi.responses import JSONResponse
+from pydantic import Field
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
@@ -35,6 +36,16 @@ from app.services.sheet_serialize import sheets_out
 Db = Annotated[Session, Depends(get_db, scope="function")]
 
 router = APIRouter(tags=["inspection-sheets"])
+
+
+class LegacySheetPatch(SheetPatch):
+    """過渡：主線舊畫面（TaskNameForm、TaskLocationForm）改名與改位置不帶
+    `expected_row_version`。新契約的 `SheetPatch` 仍必填；這裡放寬成選填，
+    沒帶就用鎖內目前的版本。移除條件：舊內業任務頁移除後（T40）改回
+    `SheetPatch`；登記於暫存程式移除清單。
+    """
+
+    expected_row_version: Annotated[int, Field(ge=1)] | None = None  # type: ignore[assignment]
 
 
 def _guards(code: str) -> list[Any]:
@@ -94,7 +105,7 @@ def _respond(db: Session, action: Callable[[], Any]):
     response_model=Sheet,
     dependencies=_guards("inspection_task.manage"),
 )
-def patch_sheet(task_id: UUID, body: SheetPatch, db: Db):
+def patch_sheet(task_id: UUID, body: LegacySheetPatch, db: Db):
     """修改可改欄位；請帶 `expected_row_version`（SHT-R54）。"""
     return _respond(db, lambda: actions.patch_sheet(db, task_id, body))
 

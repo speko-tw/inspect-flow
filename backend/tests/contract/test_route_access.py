@@ -915,7 +915,7 @@ def test_only_complete_route_can_transition_task_to_completed():
     }
     schema = create_app().openapi()
     # 通用建立與修改無 status 欄位，不能把 COMPLETED 當成輸入。
-    body = schema["components"]["schemas"]["SheetPatch"]
+    body = schema["components"]["schemas"]["LegacySheetPatch"]
     assert body["additionalProperties"] is False
     assert "status" not in body["properties"]
     # SHT-R01：舊建立模型已撤回；開單的狀態由 mode 決定，另驗真實 API。

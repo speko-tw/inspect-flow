@@ -731,3 +731,188 @@ def test_a_sheet_in_an_open_report_is_never_voided_silently(db_session, world):
     db_session.expire_all()
     assert db_session.get(InspectionTask, task.id).status == "IN_PROGRESS"
     assert _events(db_session, str(task.id), "inspection_task.cancelled") == []
+
+
+def _extras(db, world):
+    """表驅動測試要用的真實批次與分區（同專案）。"""
+    from app.models import InspectionBatch, ProjectZone
+
+    audit = {
+        "created_by": world["admin_user"].id,
+        "updated_by": world["admin_user"].id,
+    }
+    batch = InspectionBatch(
+        project_id=world["project"].id, name="DEMO 批", **audit
+    )
+    zone = ProjectZone(
+        project_id=world["project"].id,
+        name="DEMO 表驅動區",
+        name_key="demo-table-zone",
+        **audit,
+    )
+    db.add_all([batch, zone])
+    db.commit()
+    return str(batch.id), str(zone.id)
+
+
+# (名稱, 單類型, 一次修改的內容, 稽核 after 應有的欄位)
+_FIELD_CASES = [
+    ("name", "TEST", {"name": "DEMO 新名"}, {"name"}),
+    ("system_name", "TEST", {"system": {"name": "DEMO 另一系統"}}, {"system"}),
+    (
+        "system_code_only",
+        "TEST",
+        {"system": {"name": "DEMO 系統", "code": "S-1"}},
+        {"system"},
+    ),
+    ("phase", "TEST", {"phase": "AFTER"}, {"phase"}),
+    ("due_date", "TEST", {"due_date": "2027-01-05"}, {"due_date"}),
+    (
+        "location_text",
+        "TEST",
+        {"location_text": "DEMO 東側"},
+        {"location_text"},
+    ),
+    ("batch_id", "TEST", {"batch_id": "{batch}"}, {"batch_id"}),
+    ("zone_id", "TEST", {"zone_id": "{zone}"}, {"zone_id"}),
+    ("medium", "TEST", {"medium": "DEMO 水"}, {"medium"}),
+    ("test_pressure", "TEST", {"test_pressure": "10 bar"}, {"test_pressure"}),
+    (
+        "arrival_date",
+        "INTAKE",
+        {"arrival_date": "2026-12-30"},
+        {"arrival_date"},
+    ),
+    ("delivery_no", "INTAKE", {"delivery_no": "D-9"}, {"delivery_no"}),
+    (
+        "storage_location",
+        "INTAKE",
+        {"storage_location": "DEMO 倉"},
+        {"storage_location"},
+    ),
+    (
+        "received_qty",
+        "INTAKE",
+        {"received_qty": "5", "received_qty_unit": "組"},
+        {"received_qty", "received_qty_unit"},
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "kind,changes,expected",
+    [pytest.param(k, c, e, id=name) for name, k, c, e in _FIELD_CASES],
+)
+def test_every_patch_field_that_changes_bumps_the_version_and_is_audited(
+    db_session, world, kind, changes, expected
+):
+    """SHT-R52、R54：任何欄位只要有變就升版並留一筆稽核；沒變不升、不留。"""
+    batch, zone = _extras(db_session, world)
+    changes = {
+        key: (
+            value.format(batch=batch, zone=zone)
+            if isinstance(value, str)
+            else value
+        )
+        for key, value in changes.items()
+    }
+    manager = _as(db_session, world, "engineer")
+    task_id = _task(db_session, world, "PENDING", inspection_type=kind)
+    path = f"/api/v1/inspection-tasks/{task_id}"
+    changed = manager.patch(path, json={"expected_row_version": 1, **changes})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["row_version"] == 2
+    events = _events(db_session, task_id, "inspection_task.updated")
+    assert len(events) == 1
+    assert set(events[0].after) == expected
+    assert set(events[0].before) == expected
+    again = manager.patch(path, json={"expected_row_version": 2, **changes})
+    assert again.status_code == 200, again.text
+    assert again.json()["row_version"] == 2
+    assert len(_events(db_session, task_id, "inspection_task.updated")) == 1
+
+
+def test_a_system_code_change_keeps_the_name_and_shows_in_the_event(
+    db_session, world
+):
+    """只改代碼：名稱不動、版本加一、事件記前後代碼（審查必修 3）。"""
+    manager = _as(db_session, world, "engineer")
+    task_id = _task(db_session, world, "PENDING")
+    response = manager.patch(
+        f"/api/v1/inspection-tasks/{task_id}",
+        json={
+            "expected_row_version": 1,
+            "system": {"name": "DEMO 系統", "code": "S-7"},
+        },
+    )
+    assert response.status_code == 200, response.text
+    event = _events(db_session, task_id, "inspection_task.updated")[0]
+    assert event.before["system"] == {"name": "DEMO 系統", "code": None}
+    assert event.after["system"] == {"name": "DEMO 系統", "code": "S-7"}
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, UUID(task_id))
+    assert task.system_code == "S-7" and task.row_version == 2
+
+
+def test_legacy_rename_and_relocate_without_a_version_still_work(
+    db_session, world
+):
+    """過渡：主線舊畫面改名與改位置不帶版本，用鎖內目前版本；帶了仍要檢查。"""
+    manager = _as(db_session, world, "engineer")
+    task_id = _task(db_session, world, "PENDING")
+    path = f"/api/v1/inspection-tasks/{task_id}"
+    renamed = manager.patch(path, json={"name": "DEMO 舊畫面改名"})
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["row_version"] == 2
+    moved = manager.patch(path, json={"location_text": "DEMO 舊畫面位置"})
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["row_version"] == 3
+    stale = manager.patch(
+        path, json={"expected_row_version": 1, "name": "DEMO 過期"}
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "inspection_task.version_conflict"
+    assert len(_events(db_session, task_id, "inspection_task.updated")) == 2
+
+
+def test_requests_sent_by_the_mainline_planning_screens_still_work(
+    db_session, world
+):
+    """主線舊畫面（`admin/planning/api.ts`、origin/main）送出的請求原樣重放。
+
+    主線的 `PlanningPage` 已不在 `App.tsx` 掛上路由，也沒有 `inspection-plans`
+    端點，無法在瀏覽器實跑；這裡逐一重放 `updateTaskName`、`updateLocation`、
+    `setSuggestedAssignee`、`dispatchTask`、`cancelTask`、`restoreTask`、
+    `deleteDraftTask` 的方法、路徑與本文，確認回應都是舊畫面能處理的成功。
+    """
+    manager = _as(db_session, world, "engineer")
+    draft = _task(db_session, world, "DRAFT")
+    path = f"/api/v1/inspection-tasks/{draft}"
+    # updateTaskName：{ name }
+    renamed = manager.patch(path, json={"name": "DEMO 主線改名"})
+    assert (
+        renamed.status_code == 200
+        and renamed.json()["name"] == "DEMO 主線改名"
+    )
+    # updateLocation：{ zone_id: null, location_text }
+    moved = manager.patch(
+        path, json={"zone_id": None, "location_text": "DEMO 主線位置"}
+    )
+    assert moved.status_code == 200, moved.text
+    # setSuggestedAssignee：{ assignee_id }
+    assigned = manager.post(
+        path + ":assign", json={"assignee_id": str(world["field_user"].id)}
+    )
+    assert assigned.status_code == 200, assigned.text
+    # dispatchTask：沒有本文
+    sent = manager.post(path + ":dispatch")
+    assert sent.status_code == 200, sent.text
+    # cancelTask：{ reason }，restoreTask：沒有本文
+    voided = manager.post(path + ":cancel", json={"reason": "DEMO 主線作廢"})
+    assert voided.status_code == 200, voided.text
+    restored = manager.post(path + ":restore")
+    assert restored.status_code == 200, restored.text
+    # deleteDraftTask：另一張草稿，沒有本文
+    other = _task(db_session, world, "DRAFT")
+    removed = manager.delete(f"/api/v1/inspection-tasks/{other}")
+    assert removed.status_code == 204, removed.text
