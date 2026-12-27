@@ -6,18 +6,22 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 
 from app.api.errors import APIError, ErrorCode
+from app.api.v1.inspection_planning_common import _resource_permission
 from app.api.v1.inspection_sheets_open import Db, project_scope
 from app.auth.access import require_login_access, require_project_permission
 from app.models import Project, User
 from app.schemas.inspection_sheet import (
     IntakeQuantities,
     IntakeQuantityQuery,
+    PageQuery,
+    SheetEventPage,
     SheetListQuery,
     SheetPage,
     SheetStats,
     SheetStatsQuery,
 )
 from app.services.permissions import calculate_effective_access
+from app.services.sheet_events import sheet_events
 from app.services.sheet_queries import (
     SheetFilters,
     list_sheets,
@@ -138,3 +142,23 @@ def intake_quantity_stats(
         arrival_from=query.arrival_from,
         arrival_to=query.arrival_to,
     )
+
+
+@router.get(
+    "/inspection-tasks/{task_id}/events",
+    response_model=SheetEventPage,
+    dependencies=[
+        Depends(require_login_access, scope="function"),
+        Depends(
+            _resource_permission("task", "inspection_result.read_history"),
+            scope="function",
+        ),
+    ],
+)
+def events(task_id: UUID, query: Annotated[PageQuery, Query()], db: Db):
+    """單頁「紀錄」：只回這張單的事件摘要（SHT-R52、SHT-AC58）。
+
+    查核人員以上、限專案成員；草稿單依工程師以上（資源守衛處理）。
+    `summary` 是各事件的白名單欄位，不放原始 before／after。
+    """
+    return sheet_events(db, task_id, limit=query.limit, cursor=query.cursor)

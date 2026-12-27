@@ -738,6 +738,7 @@ export interface FieldSheetDetail {
   progress: Progress
   deficiency: DeficiencySummary
   photo_count: number
+  checklist: ChecklistRef
   points: SheetPoint[]
   started_at: string | null
   inspection_date: string | null
@@ -2152,6 +2153,7 @@ export const shapes: Record<string, ModelShape> = {
     progress: 'Progress',
     deficiency: 'DeficiencySummary',
     photo_count: 'int',
+    checklist: 'ChecklistRef',
     points: 'SheetPoint[]',
     started_at: 'utc|null',
     inspection_date: 'date|null',

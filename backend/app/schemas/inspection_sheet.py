@@ -1235,6 +1235,8 @@ class SheetDetail(Sheet):
 class FieldSheetDetail(FieldSheet):
     """現場單頁：現場清單列加快照、結果與動作。"""
 
+    # 單頁標頭要顯示檢查表名稱；現場清單列不帶，省去逐列載入。
+    checklist: ChecklistRef
     points: list[SheetPoint]
     started_at: WireUtc | None
     inspection_date: WireDate | None

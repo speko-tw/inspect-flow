@@ -735,6 +735,8 @@
 
 `GET /field/inspection-tasks/{id}/completion-check`（沿用現行形狀，只列變動）：回 `{"ready": bool, "problems": […], "summary": {"point_count", "answered_count", "pass_count", "fail_count", "na_count"}}`；`problems[]` 每筆 `{kind, item_id, point_id, field?, reason?, measurement_field_id?}`，`kind` 為 `result_missing`、`result_invalid`、`result_incomplete`、`photos_insufficient`、`draft_pending`（該項有暫存草稿尚未填齊，含改判到一半）、`needs_refill`（原 `needs_reinspection`，該項舊結果已因標準變更標為歷史、尚未重填）、`end_before_start`（R69，新）。未判定的項目有草稿時照樣算未判定；超標清單由前端自行比對、不來自伺服器（R66）。
 
+現場單頁詳情（`GET /field/inspection-tasks/{id}`）另帶 `checklist`（`{id, title}`，標頭顯示檢查表名稱用；現場清單列不帶）。
+
 `GET /inspection-tasks/{id}` 與現場單頁詳情另帶 `last_photo`（沒有 `evidence.manage` 者只取自己上傳的照片；該單最近一張有效、非總覽的照片：`{id, point_ids, captured_at}`，沒有為 null；查閱人員不回），供「沿用上一張照片」。
 
 **沿用上一張照片（R98）**：目前項目沒有照片、且單上有 `last_photo` 時，逐項頁顯示「沿用上一張照片」；一按即呼叫既有的 `PATCH /inspection-tasks/{id}/photos/{photo_id}`，把目前項目的 `point_id` 加進 `point_ids`（沿用 FEV-R09 的進行中修改對應與 FEV-R04 的同一檢查表限制，不新增端點）。成功後該照片同時涵蓋原有項目與目前項目，目前項目的覆蓋即時 +1；每項至少一張照片的規則不變。失敗：照片已被刪除或作廢 404 `resource.not_found`；單不是 `IN_PROGRESS` 409 `inspection_result.task_locked`。前端按下前不需確認，按下後在照片區出現共用標示與「取消沿用」（再 PATCH 移回）。

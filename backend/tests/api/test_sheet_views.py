@@ -479,6 +479,7 @@ def test_field_list_header_counts_floors_and_pagination(world):
     detail = world["field"].get(f"/api/v1/field/inspection-tasks/{ids['g']}")
     assert detail.status_code == 200, detail.text
     wire.FieldSheetDetail.model_validate(detail.json())
+    assert detail.json()["checklist"]["title"]
     assert (
         world["reader"].get("/api/v1/field/inspection-tasks").status_code
         == 403

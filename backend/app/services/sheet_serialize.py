@@ -636,6 +636,7 @@ def field_detail_out(
     extras = detail_extras(db, task, scope, context)
     return {
         **context.field_row(task),
+        "checklist": sheet["checklist"],
         "points": sheet_points(db, task, scope),
         "started_at": task.started_at,
         "inspection_date": task.inspection_date,

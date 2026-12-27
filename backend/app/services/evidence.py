@@ -694,6 +694,7 @@ def mutate_photo(
                 "evidence.photo_deleted",
                 entity_id=photo.id,
                 project_id=photo.project_id,
+                task_id=photo.task_id,
                 before={
                     "task_id": str(task_id),
                     "item_id": str(photo.task_inspection_item_id),
@@ -796,6 +797,7 @@ def mutate_photo(
                     "evidence.photo_updated",
                     entity_id=photo.id,
                     project_id=photo.project_id,
+                    task_id=photo.task_id,
                     before=before,
                     after=after,
                 )

@@ -388,6 +388,7 @@ def record_office_edit(
         "evidence.office_version_edited",
         entity_id=photo.id,
         project_id=photo.project_id,
+        task_id=photo.task_id,
         before={
             "edit_params": before["edit_params"],
             "rule": before["rule"],
@@ -406,6 +407,7 @@ def record_office_edit(
             "evidence.layer_updated",
             entity_id=photo.id,
             project_id=photo.project_id,
+            task_id=photo.task_id,
             before={key: before[key] for key in ("layer", "labels")},
             after={key: after[key] for key in ("layer", "labels")},
         )

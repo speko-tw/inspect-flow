@@ -521,6 +521,7 @@ export const views = {
         ctx.world.project.name,
         ctx.world.project.lifecycle,
       ),
+      checklist: sheet.checklist,
       points: sheet.points,
       started_at: sheet.started_at,
       inspection_date: sheet.inspection_date,

@@ -185,6 +185,7 @@ def _record(db, task, user, kind, target_id, before, after, reason):
         "inspection_task.corrected",
         entity_id=task.id,
         project_id=task.project_id,
+        task_id=task.id,
         before={**context, "values": before},
         after={**context, "values": after},
     )
