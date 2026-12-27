@@ -80,6 +80,26 @@ interface CursorPage<T> {
 }
 
 /**
+ * 請求超過 `timeoutMs` 沒有回應。寫入類請求這時**不知道有沒有成功**：
+ * 畫面不能說成功也不能說失敗，只能請使用者重新整理確認；不是 `HttpError`，
+ * 也絕不自動重送。
+ */
+export class RequestTimeoutError extends Error {
+  readonly method: string
+
+  constructor(method: string) {
+    super('Request timed out')
+    this.name = 'RequestTimeoutError'
+    this.method = method
+  }
+}
+
+export interface RequestOptions {
+  /** 寫入要設期限：逾時丟 `RequestTimeoutError`，讀取不設。 */
+  timeoutMs?: number
+}
+
+/**
  * 送出同站 JSON 請求。成功回傳解析後的本文（204 回 `undefined`）；
  * 失敗拋出 `ErrorClass`，並盡力帶上 `error.code` 與 `error.details`。
  */
@@ -87,6 +107,33 @@ export async function request<T>(
   path: string,
   init?: RequestInit,
   ErrorClass: HttpErrorClass = HttpError,
+  options: RequestOptions = {},
+): Promise<T> {
+  if (options.timeoutMs === undefined) return send<T>(path, init, ErrorClass)
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, options.timeoutMs)
+  try {
+    return await send<T>(
+      path,
+      { ...init, signal: init?.signal ?? controller.signal },
+      ErrorClass,
+    )
+  } catch (error) {
+    if (timedOut) throw new RequestTimeoutError(init?.method ?? 'GET')
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function send<T>(
+  path: string,
+  init: RequestInit | undefined,
+  ErrorClass: HttpErrorClass,
 ): Promise<T> {
   const response = await fetch(withBasePath(`${API_BASE}${path}`), {
     ...init,
@@ -176,6 +223,9 @@ export function listAllPages<T>(
 
 export const NETWORK_ERROR_MESSAGE = '無法連線到伺服器，請稍後再試。'
 export const SESSION_EXPIRED_MESSAGE = '登入狀態已失效，請重新登入。'
+/** 寫入逾時：不知道有沒有成功，也不會自動重送。 */
+export const UNSURE_SAVE_MESSAGE =
+  '還不確定有沒有存到。請先重新整理確認結果，再決定要不要再做一次；系統不會自動重送。'
 export const SESSION_EXPIRED_EVENT = 'inspectflow:session-expired'
 export const FORBIDDEN_MESSAGE = '你沒有權限執行這項操作。'
 export const SERVER_ERROR_MESSAGE = '伺服器暫時無法處理，請稍後再試。'
@@ -236,6 +286,7 @@ export function httpErrorMessage(
   error: unknown,
   options: ErrorMessageOptions = {},
 ): string {
+  if (error instanceof RequestTimeoutError) return UNSURE_SAVE_MESSAGE
   if (!(error instanceof HttpError)) return NETWORK_ERROR_MESSAGE
   if (error.code && options.codes?.[error.code]) {
     return options.codes[error.code]

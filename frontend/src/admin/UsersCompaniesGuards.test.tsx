@@ -1064,7 +1064,7 @@ describe('UsersPage 帳號詳情', () => {
       .map((button) => button.textContent)
     expect(labels).toEqual(['停用帳號', '重設臨時密碼'])
     const trigger = within(actions).getByRole('button', { name: '停用帳號' })
-    expect(trigger).toHaveClass('btn-danger-outline')
+    expect(trigger).not.toHaveClass('btn-danger-outline')
     expect(trigger).not.toHaveClass('btn-danger')
   })
 
@@ -1190,7 +1190,7 @@ describe('UsersPage 帳號詳情', () => {
     fireEvent.click(screen.getByRole('button', { name: '停用帳號' }))
 
     const panel = await screen.findByRole('region', { name: '操作確認' })
-    expect(panel).toHaveClass('confirm-box-danger')
+    expect(panel).toHaveClass('confirm-box-neutral')
     expect(backend.count('PUT', '/api/v1/users/user-1/active')).toBe(0)
     fireEvent.click(within(panel).getByRole('button', { name: '取消' }))
     expect(screen.queryByRole('region', { name: '操作確認' })).toBeNull()
@@ -1271,7 +1271,7 @@ describe('UsersPage 批次停用帳號（#414）', () => {
     await screen.findByRole('row', { name: /anna\.deng/ })
     fireEvent.click(screen.getByRole('checkbox', { name: '選取 anna.deng' }))
     const batchTrigger = screen.getByRole('button', { name: '批次停用帳號' })
-    expect(batchTrigger).toHaveClass('btn-danger-outline')
+    expect(batchTrigger).not.toHaveClass('btn-danger-outline')
     fireEvent.click(batchTrigger)
     fireEvent.click(
       await screen.findByRole('button', { name: '確認停用帳號' }),
@@ -1779,7 +1779,7 @@ describe('UsersPage 操作確認框（#507）', () => {
       await screen.findByRole('heading', { name: '鄧安娜' })
     ).closest('section')!
     const rowTrigger = within(row).getByRole('button', { name: '停用帳號' })
-    expect(rowTrigger).toHaveClass('btn-danger-outline')
+    expect(rowTrigger).not.toHaveClass('btn-danger-outline')
     fireEvent.click(rowTrigger)
     const box = await screen.findByRole('region', { name: '操作確認' })
     expect(within(box).getAllByRole('listitem')).toHaveLength(4)
@@ -1830,15 +1830,15 @@ describe('UsersPage 確認框顏色依動作效果（#527）', () => {
     return within(box).getByRole('button', { name: '確認啟用帳號' })
   }
 
-  it('停用是紅色', async () => {
+  it('停用可以恢復，不用紅色', async () => {
     stubBackend()
     renderUsers({ detailUserId: 'user-1' })
     const box = await openFor(/anna\.deng/, '停用')
 
-    expect(box).toHaveClass('confirm-box-danger')
+    expect(box).toHaveClass('confirm-box-neutral')
     expect(
       within(box).getByRole('button', { name: '確認停用帳號' }),
-    ).toHaveClass('btn-danger')
+    ).not.toHaveClass('btn-danger')
   })
 
   it('啟用是一般主色，確認前不送出，確認後才送出', async () => {
@@ -1871,11 +1871,11 @@ describe('UsersPage 確認框顏色依動作效果（#527）', () => {
     expect(screen.queryByRole('button', { name: /系統管理員/ })).toBeNull()
   })
 
-  it('管理者帳號停用是紅色，停用後再啟用是一般主色', async () => {
+  it('管理者帳號停用與啟用都是一般主色', async () => {
     const backend = stubBackend({ users: [{ ...adminUser }] })
     renderUsers({ detailUserId: 'user-9' })
     const deactivation = await openFor(/amy\.admin/, '停用')
-    expect(deactivation).toHaveClass('confirm-box-danger')
+    expect(deactivation).toHaveClass('confirm-box-neutral')
 
     const confirm = within(deactivation).getByRole('button', {
       name: '確認停用帳號',
@@ -2173,9 +2173,9 @@ describe('#727 帳號操作保護', () => {
     )
     const box = screen.getByRole('region', { name: '操作確認' })
     expect(box).toHaveTextContent('他目前的密碼與登入狀態會立刻失效')
-    expect(within(box).getByRole('button', { name: '確認重設' })).toHaveClass(
-      'btn-danger',
-    )
+    expect(
+      within(box).getByRole('button', { name: '確認重設' }),
+    ).not.toHaveClass('btn-danger')
     expect(backend.count('POST', /temporary-password$/)).toBe(0)
     fireEvent.click(within(box).getByRole('button', { name: '取消' }))
     expect(backend.count('POST', /temporary-password$/)).toBe(0)
