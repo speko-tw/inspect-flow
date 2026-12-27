@@ -82,6 +82,8 @@ def _planning_error_response(
         return ErrorCode.RESOURCE_NOT_FOUND, 404
     if namespace == "authorization" and detail == "forbidden":
         return ErrorCode.PERMISSION_DENIED, 403
+    if error_code.startswith("field."):
+        return ErrorCode.REQUEST_VALIDATION_FAILED, 422
     if namespace == "project_inspection_item":
         if detail == "revision_not_increased":
             return ErrorCode.REQUEST_VALIDATION_FAILED, 422
@@ -96,6 +98,7 @@ def _planning_error_response(
         "invalid_transition",
         "location_locked",
         "name_conflict",
+        "protected",
         "in_use",
     }:
         status_code = 409

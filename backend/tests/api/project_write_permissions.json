@@ -276,6 +276,12 @@
     "management": null
   },
   {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/zones:batch-create",
+    "permission_code": "project_zone.manage",
+    "management": null
+  },
+  {
     "method": "DELETE",
     "path": "/api/v1/projects/{project_id}/zones/{zone_id}",
     "permission_code": "project_zone.manage",

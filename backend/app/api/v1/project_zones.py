@@ -9,9 +9,11 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
+from app.api.limits import PLANNING_NAME_MAX
 from app.api.v1.inspection_planning_common import (
     StrictBody,
     _db_dependency,
+    _planning_error_response,
     _project_exists,
     router,
 )
@@ -32,14 +34,16 @@ from app.services.project_zones import (
 class ZoneCreate(StrictBody):
     """位置名稱必填，樓層可省略且不推測。"""
 
-    name: str = Field(min_length=1, max_length=128)
+    name: str = Field(min_length=1, max_length=PLANNING_NAME_MAX)
     floor: str | None = Field(default=None, max_length=32)
 
 
 class ZonePatch(StrictBody):
     """只更新有提供的欄位，樓層明確 null 表示清空。"""
 
-    name: str | None = Field(default=None, min_length=1, max_length=128)
+    name: str | None = Field(
+        default=None, min_length=1, max_length=PLANNING_NAME_MAX
+    )
     floor: str | None = Field(default=None, max_length=32)
     is_active: StrictBool | None = None
 
@@ -55,23 +59,15 @@ def _write_once(function, db: Session, *args, **kwargs):
     try:
         return function(db, *args, **kwargs)
     except PlanningError as error:
-        if error.code == "authorization.forbidden":
-            raise APIError(ErrorCode.PERMISSION_DENIED, 403) from error
-        if error.code.endswith("not_found"):
-            raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404) from error
-        if error.fields or error.code.startswith("field."):
-            raise APIError(
-                ErrorCode.REQUEST_VALIDATION_FAILED,
-                422,
-                fields=error.fields,
-            ) from error
-        code = ErrorCode(error.code)
+        response = _planning_error_response(error.code)
+        if response is None:
+            raise
+        code, status_code = response
         raise APIError(
             code,
-            409
-            if error.code.endswith(("name_conflict", "protected", "in_use"))
-            else 422,
+            status_code,
             details=getattr(error, "details", None),
+            fields=error.fields,
         ) from error
     except IntegrityError as error:
         constraint = getattr(

@@ -351,7 +351,12 @@ def test_project_zone_normalization_audit_and_referenced_delete(
     ]
     assert events[0].created_by == operator.id
     assert [event.project_id for event in events] == [project.id, project.id]
-    assert events[0].after == {"project_id": str(project.id), "name": "北側"}
+    assert events[0].after == {
+        "project_id": str(project.id),
+        "name": "北側",
+        "floor": None,
+        "kind": "ZONE",
+    }
     assert events[1].before == {"name": "北側"}
     assert events[1].after == {"name": "南側"}
 
