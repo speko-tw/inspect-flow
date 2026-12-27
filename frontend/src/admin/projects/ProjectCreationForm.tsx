@@ -458,7 +458,7 @@ export function ProjectCreationForm({
             : '請先重新載入專案選項。'}
         </p>
       )}
-      <BottomBar aria-label="專案表單操作">
+      <BottomBar aria-label="專案表單操作" desktopSticky>
         <button disabled={saving} onClick={cancel} type="button">
           取消
         </button>

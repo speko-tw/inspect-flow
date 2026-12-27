@@ -1,29 +1,24 @@
+/* 頁標題列：標題在左、頁級動作（新增鈕）在右同一列；放不下（標題太長）才換行，
+   說明獨佔下一行，標題與說明間距 8（#1305、UDS-R38、原則 1）。 */
 .page-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: 'title action' 'description description';
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-2) var(--space-4);
   margin-bottom: var(--space-6);
 }
 .page-header h1 {
-  grid-area: title;
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0;
 }
 .page-header > p {
-  grid-area: description;
+  flex: 1 0 100%;
+  order: 3;
   margin: 0;
   color: var(--color-text-secondary);
 }
 .page-header-action {
-  grid-area: action;
-}
-@media (max-width: 40rem) {
-  .page-header {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'title' 'description' 'action';
-  }
-  .page-header-action > a {
-    width: 100%;
-  }
+  flex: none;
 }
