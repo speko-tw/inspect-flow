@@ -31,6 +31,11 @@ import * as projectShell from '../../projectHome/ProjectSectionShell'
 import { filledPointRows, type PointRow } from '../../templates/batchRows'
 import { createBlankPointRow } from '../../templates/pointRowIdentity'
 import { ApplyChangesDialog } from './ApplyChangesDialog'
+import {
+  PREVIEW_STALE_CODE,
+  previewTokenOf,
+  withPreviewToken,
+} from './previewToken'
 import { EditorPointRow } from './EditorPointRow'
 import { ChecklistLifecycle } from './ChecklistLifecycle'
 import {
@@ -63,6 +68,10 @@ function errorMessage(error: unknown): string {
 }
 
 /** T22：專案檢查表新增與修改，共用資料層與可預覽的貼上編輯器。 */
+/** 別人先改了，或有單剛被填：影響範圍已重算，請使用者再看一次。 */
+const STALE_MESSAGE =
+  '這張檢查表或使用它的查驗單剛剛有變動，影響範圍已重新計算。請再看一次再儲存。'
+
 export default function ChecklistEditorPage({
   viewerPermissions,
 }: {
@@ -101,6 +110,8 @@ function ChecklistEditorForm() {
   const [preview, setPreview] = useState<ChecklistPreview | null>(null)
   const [previewVersion, setPreviewVersion] = useState(0)
   const [pendingBody, setPendingBody] = useState<ChecklistCreate | null>(null)
+  // 預覽附的 token：儲存時帶回去，證明「這一份影響是你看過的」。
+  const [pendingToken, setPendingToken] = useState<string | undefined>()
   const [inactive, setInactive] = useState(false)
   const moveFocus = useRef<{ id: string; direction: number } | null>(null)
   const [initial, setInitial] = useState('')
@@ -264,14 +275,22 @@ function ChecklistEditorForm() {
     body: ChecklistCreate,
     apply?: boolean,
     reinspect?: boolean,
+    token?: string,
   ) {
     try {
       if (checklistId)
-        await checklistsApi.update(projectId, checklistId, {
-          ...body,
-          ...(apply !== undefined ? { apply_to_open_sheets: apply } : {}),
-          ...(apply && reinspect !== undefined ? { reinspect } : {}),
-        })
+        await checklistsApi.update(
+          projectId,
+          checklistId,
+          withPreviewToken(
+            {
+              ...body,
+              ...(apply !== undefined ? { apply_to_open_sheets: apply } : {}),
+              ...(apply && reinspect !== undefined ? { reinspect } : {}),
+            },
+            token,
+          ),
+        )
       else await checklistsApi.create(projectId, body)
       navigation.allowNavigation(() =>
         navigate(back, {
@@ -289,11 +308,33 @@ function ChecklistEditorForm() {
         ].includes(cause.code ?? '')
       ) {
         setPreviewVersion((value) => value + 1)
-        setPreview(
-          await checklistsApi.previewChange(projectId, checklistId, body),
+        const impact = await checklistsApi.previewChange(
+          projectId,
+          checklistId,
+          body,
+        )
+        setPreview(impact)
+        setPendingBody(body)
+        setPendingToken(previewTokenOf(impact))
+        setError('查驗單使用狀況已更新，請重新選擇套用範圍。')
+      } else if (
+        checklistId &&
+        cause instanceof SheetsApiError &&
+        cause.code === PREVIEW_STALE_CODE
+      ) {
+        // 你看過的影響已經過期（別人先存了、或有單剛被填）：什麼都沒改，
+        // 重取影響讓使用者重看一次，不拿舊的選擇直接套用。
+        setPreviewVersion((value) => value + 1)
+        const impact = await checklistsApi.previewChange(
+          projectId,
+          checklistId,
+          body,
         )
         setPendingBody(body)
-        setError('查驗單使用狀況已更新，請重新選擇套用範圍。')
+        setPendingToken(previewTokenOf(impact))
+        setError(STALE_MESSAGE)
+        if (impact.open_sheets.length) setPreview(impact)
+        else setPreview(null)
       } else showError(cause)
     }
   }
@@ -343,11 +384,15 @@ function ChecklistEditorForm() {
           checklistId,
           body,
         )
+        const token = previewTokenOf(impact)
         if (impact.open_sheets.length) {
           setPendingBody(body)
+          setPendingToken(token)
           setPreview(impact)
           return
         }
+        await persist(body, undefined, undefined, token)
+        return
       }
       await persist(body)
     } catch (cause) {
@@ -359,7 +404,13 @@ function ChecklistEditorForm() {
   }
 
   if (loading) return <p role="status">正在讀取檢查表…</p>
-  if (missing) return <RouteNotFound />
+  if (missing)
+    return (
+      <RouteNotFound
+        title="找不到這張檢查表"
+        message="網址可能輸入錯誤，或這張檢查表已不存在。"
+      />
+    )
   if (loadError)
     return (
       <Notice variant="error">
@@ -579,7 +630,7 @@ function ChecklistEditorForm() {
             if (!pendingBody || !guard.enter()) return
             setBusy(true)
             setError('')
-            void persist(pendingBody, apply, reinspect)
+            void persist(pendingBody, apply, reinspect, pendingToken)
               .catch((cause) => setError(errorMessage(cause)))
               .finally(() => {
                 setBusy(false)

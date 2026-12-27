@@ -36,6 +36,19 @@ export function ApplyChangesDialog({
       (point) => point.change === 'STANDARD' && point.has_result,
     ),
   )
+  const changeSummary = (
+    Object.keys(CHANGE_LABELS) as Array<keyof typeof CHANGE_LABELS>
+  )
+    .map(
+      (change) =>
+        [
+          change,
+          preview.open_sheets.filter((sheet) =>
+            sheet.points.some((point) => point.change === change),
+          ).length,
+        ] as const,
+    )
+    .filter(([, sheets]) => sheets > 0)
   const missing = apply === null || (apply && standard && reinspect === null)
   return createPortal(
     <ConfirmBox
@@ -61,6 +74,14 @@ export function ApplyChangesDialog({
     >
       <p>有 {preview.open_sheets.length} 張未完成的查驗單會受影響。</p>
       <p>已完成的 {preview.completed_sheet_count} 張查驗單一律不動。</p>
+      {/* 先看會發生什麼：每一種變動各影響幾張單，再選要不要套用。 */}
+      <ul className="checklist-impact-summary" aria-label="這次修改的影響">
+        {changeSummary.map(([change, sheets]) => (
+          <li key={change}>
+            {CHANGE_LABELS[change]}：{sheets} 張
+          </li>
+        ))}
+      </ul>
       <fieldset className="checklist-choices">
         <legend>套用範圍（必填）</legend>
         <label>

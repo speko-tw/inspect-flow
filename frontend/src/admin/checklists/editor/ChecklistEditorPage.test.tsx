@@ -705,3 +705,149 @@ it('套用儲存的欄位錯誤收起確認框並就地提示', async () => {
     '實測欄或項目結構有變',
   )
 })
+
+// ── preview_token（預留）：後端補上契約前，有給就帶、沒給就不帶 ──
+type ChangeKind = 'TEXT_ONLY' | 'STANDARD' | 'STRUCTURAL' | 'REMOVED' | 'ADDED'
+const open = (id: string, change: ChangeKind = 'TEXT_ONLY') => ({
+  id,
+  name: `示範單 ${id}`,
+  status: 'IN_PROGRESS' as const,
+  points: [{ point_id: 'p', change, has_result: false }],
+})
+function previewOf(token?: string, openSheets = [open('a')]) {
+  return {
+    completed_sheet_count: 2,
+    open_sheets: openSheets,
+    ...(token ? { preview_token: token } : {}),
+  } as Awaited<
+    ReturnType<
+      (typeof import('../../../sheets'))['checklistsApi']['previewChange']
+    >
+  >
+}
+
+it('預覽附的 token 在選完套用範圍後原樣帶進儲存', async () => {
+  const { checklistsApi } = await import('../../../sheets')
+  vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue(
+    previewOf('tok-1'),
+  )
+  const update = vi
+    .spyOn(checklistsApi, 'update')
+    .mockResolvedValue({} as Awaited<ReturnType<typeof checklistsApi.update>>)
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  fireEvent.click(dialog.getByLabelText('只改檢查表，現有查驗單不動'))
+  fireEvent.click(dialog.getByRole('button', { name: '儲存檢查表' }))
+  await screen.findByText('已回檢查表')
+  expect(update.mock.calls[0][2]).toMatchObject({ preview_token: 'tok-1' })
+})
+
+it('沒有影響任何單的修改也帶 token，直接儲存', async () => {
+  const { checklistsApi } = await import('../../../sheets')
+  vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue(
+    previewOf('tok-2', []),
+  )
+  const update = vi
+    .spyOn(checklistsApi, 'update')
+    .mockResolvedValue({} as Awaited<ReturnType<typeof checklistsApi.update>>)
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  await screen.findByText('已回檢查表')
+  expect(update.mock.calls[0][2]).toMatchObject({ preview_token: 'tok-2' })
+})
+
+it('後端還沒給 token 時照舊儲存，不送空的 preview_token', async () => {
+  const { checklistsApi } = await import('../../../sheets')
+  vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue(previewOf())
+  const update = vi
+    .spyOn(checklistsApi, 'update')
+    .mockResolvedValue({} as Awaited<ReturnType<typeof checklistsApi.update>>)
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  fireEvent.click(dialog.getByLabelText('只改檢查表，現有查驗單不動'))
+  fireEvent.click(dialog.getByRole('button', { name: '儲存檢查表' }))
+  await screen.findByText('已回檢查表')
+  expect(update.mock.calls[0][2]).not.toHaveProperty('preview_token')
+})
+
+it('token 過期（409）：什麼都沒存，重取影響請使用者再看一次，再存用新 token', async () => {
+  const { checklistsApi, SheetsApiError } = await import('../../../sheets')
+  const preview = vi
+    .spyOn(checklistsApi, 'previewChange')
+    .mockResolvedValueOnce(previewOf('old'))
+    .mockResolvedValueOnce(previewOf('new', [open('a'), open('b')]))
+  const update = vi
+    .spyOn(checklistsApi, 'update')
+    .mockRejectedValueOnce(
+      new SheetsApiError(409, 'project_inspection_item.preview_stale'),
+    )
+    .mockResolvedValueOnce(
+      {} as Awaited<ReturnType<typeof checklistsApi.update>>,
+    )
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  let dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.getByText(/有 1 張未完成的查驗單會受影響/)).toBeVisible()
+  fireEvent.click(dialog.getByLabelText('只改檢查表，現有查驗單不動'))
+  fireEvent.click(dialog.getByRole('button', { name: '儲存檢查表' }))
+  // 影響已重算（變成 2 張），沒有導回清單，也沒有沿用舊的選擇。
+  await waitFor(() =>
+    expect(screen.getByText(/有 2 張未完成的查驗單會受影響/)).toBeVisible(),
+  )
+  expect(preview).toHaveBeenCalledTimes(2)
+  expect(screen.queryByText('已回檢查表')).toBeNull()
+  expect(screen.getByText(/剛剛有變動，影響範圍已重新計算/)).toBeVisible()
+  dialog = within(screen.getByRole('dialog'))
+  expect(dialog.getByRole('button', { name: '儲存檢查表' })).toBeDisabled()
+  fireEvent.click(dialog.getByLabelText('只改檢查表，現有查驗單不動'))
+  fireEvent.click(dialog.getByRole('button', { name: '儲存檢查表' }))
+  await screen.findByText('已回檢查表')
+  expect(update.mock.calls[1][2]).toMatchObject({ preview_token: 'new' })
+})
+
+it('token 過期且新的影響已不含未完成單：回到表單提醒，再按儲存才會存', async () => {
+  const { checklistsApi, SheetsApiError } = await import('../../../sheets')
+  vi.spyOn(checklistsApi, 'previewChange')
+    .mockResolvedValueOnce(previewOf('old', []))
+    .mockResolvedValueOnce(previewOf('new', []))
+  const update = vi
+    .spyOn(checklistsApi, 'update')
+    .mockRejectedValueOnce(
+      new SheetsApiError(409, 'project_inspection_item.preview_stale'),
+    )
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  expect(await screen.findByText(/剛剛有變動/)).toBeVisible()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(update).toHaveBeenCalledTimes(1)
+})
+
+it('套用框先列出每一種變動影響幾張單；複製、移除是有文字的按鈕', async () => {
+  const { checklistsApi } = await import('../../../sheets')
+  vi.spyOn(checklistsApi, 'previewChange').mockResolvedValue(
+    previewOf(undefined, [open('a'), open('b', 'STRUCTURAL')]),
+  )
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  const group = screen.getByRole('group', { name: '第 1 項操作' })
+  expect(
+    within(group).getByRole('button', { name: '複製第 1 項' }),
+  ).toHaveTextContent('複製')
+  expect(
+    within(group).getByRole('button', { name: '移除第 1 項' }),
+  ).toHaveTextContent('移除')
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  const summary = dialog.getByRole('list', { name: '這次修改的影響' })
+  expect(summary).toHaveTextContent('文字更新，保留結果與照片：1 張')
+  expect(summary).toHaveTextContent(
+    '實測欄、單位或照片需求變動，一律重新查核：1 張',
+  )
+})

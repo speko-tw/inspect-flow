@@ -1066,5 +1066,29 @@
     "signature": "dc115d28",
     "reason": "背景載入與讀取摘要，不因查詢進度捲動或聚焦；操作結果仍沿用 Notice。",
     "excerpt": "<p role=\"status\">正在載入相關公司…</p>"
+  },
+  {
+    "file": "admin/checklists/editor/ChecklistEditorPage.tsx",
+    "signature": "b6a55b6f",
+    "reason": "載入中的靜態狀態文字，沒有使用者操作結果要揭露",
+    "excerpt": "<p role=\"status\">正在讀取檢查表…</p>"
+  },
+  {
+    "file": "admin/checklists/editor/ChecklistEditorPage.tsx",
+    "signature": "a1c47f5c",
+    "reason": "欄位驗證：項目表的錯誤顯示在表格上方，儲存時由頁面聚焦該欄位（UDS-R07）",
+    "excerpt": "<p id=\"checklist-points-error\" role=\"alert\"> {errors.points} </p>"
+  },
+  {
+    "file": "admin/checklists/editor/preview/main.tsx",
+    "signature": "5411245c",
+    "reason": "本機預覽頁（preview/main.tsx）的靜態示意，不是正式畫面",
+    "excerpt": "<p role=\"status\">檢查表已儲存</p>"
+  },
+  {
+    "file": "admin/checklists/editor/shared/PointGrid.tsx",
+    "signature": "b019550e",
+    "reason": "IP-R35 項次計數膠囊：隨輸入持續更新的衍生狀態，以 polite 播報；每個按鍵不得捲動或搶走欄位焦點，貼上結果另由 Notice 負責",
+    "excerpt": "<span className=\"point-grid__count\" aria-live=\"polite\"> 已填 {count}／{MAX_INSPECTION_POINTS} </span>"
   }
 ]

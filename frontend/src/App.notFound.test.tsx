@@ -24,6 +24,7 @@ import App from './App'
 import { resetSessionMemory } from './auth/sessionMemory'
 import { currentUserFixture } from './testing/contractFixtures'
 import { preloadLazyRoutes } from './testing/preloadRoutes'
+import { summaryResponse } from './testing/summaryFixture'
 
 const BASE = currentUserFixture({
   id: 'user-1',
@@ -120,13 +121,18 @@ function stubBackend(me: typeof BASE | null) {
       }
       if (task === 'gone') return Response.json(NOT_FOUND, { status: 404 })
       if (pathname.endsWith('/workflow-summary')) {
-        return Response.json(SUMMARY)
+        return Response.json(summaryResponse(SUMMARY))
       }
       if (pathname.includes('/field/inspection-tasks')) {
         return Response.json({ items: [], next_cursor: null })
       }
+      // 編輯頁先讀位置系統清單，再在檢查表清單裡找 id；找不到就顯示「找不到」。
+      if (pathname.endsWith('/inspection-systems')) {
+        return Response.json({ items: [] })
+      }
       if (pathname.endsWith('/inspection-items')) {
-        return Response.json({ items: [], next_cursor: null })
+        // 檢查表清單的契約多一個 recent 欄位（最近使用）。
+        return Response.json({ items: [], next_cursor: null, recent: null })
       }
       return Response.json([])
     }),
@@ -221,12 +227,12 @@ describe('專案網址的 id 無效或不存在', () => {
     )
   })
 
-  it('查核項目 id 不存在時顯示找不到，專案頁框仍在', async () => {
+  it('檢查表 id 不存在時顯示找不到，專案頁框仍在', async () => {
     stubBackend(OFFICE)
     await renderApp('/projects/project-a/checklists/abc123')
 
     expect(
-      await screen.findByRole('heading', { name: '找不到這個查核項目' }),
+      await screen.findByRole('heading', { name: '找不到這張檢查表' }),
     ).toBeVisible()
     expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',

@@ -31,7 +31,7 @@
   display: grid;
   gap: 8px;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--font-size-small);
 }
 .checklist-editor input,
 .checklist-editor select,
@@ -47,7 +47,7 @@
 .checklist-paste-cells textarea {
   width: 100%;
   border: 1px solid var(--color-border-control);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 10px;
   color: var(--color-text-primary);
   background: var(--color-bg-surface);
@@ -141,7 +141,7 @@
 }
 .checklist-editor .point-grid__mode-switch button {
   border: 1px solid var(--color-border-control);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 .checklist-editor .point-grid tbody th {
   text-align: right;
@@ -166,9 +166,9 @@
 }
 .checklist-source span {
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 4px 8px;
-  font-size: 13px;
+  font-size: var(--font-size-small);
 }
 .checklist-inline-controls {
   flex-direction: column;
@@ -179,7 +179,67 @@
   min-width: 44px;
   height: 44px;
   padding: 0;
-  font-size: 20px;
+  font-size: var(--font-size-h2);
+}
+/* 複製、移除是有文字的有框按鈕；移動（↑↓）與（複製、移除）是兩組，
+   組間隔 16、組內 8，窄的時候整組換行。 */
+.checklist-icon-actions button[data-labelled] {
+  width: auto;
+  min-width: 60px;
+  padding-inline: 12px;
+  font-size: var(--font-size-small);
+  white-space: nowrap;
+}
+.checklist-icon-actions {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.checklist-action-pair {
+  display: flex;
+  gap: 8px;
+}
+.checklist-inline-controls {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+/* 最下面「新增一列」不再用灰帶：只留「+」記號與一條虛線，層次留給表頭。 */
+.checklist-editor .point-grid tbody tr.is-tail,
+.checklist-editor .point-grid__card.is-tail {
+  background: transparent;
+}
+.checklist-editor .point-grid tbody tr.is-tail > * {
+  border-top: 1px dashed var(--color-border);
+}
+
+/* 套用範圍的選項：不再框中框；每個選項至少 44px 高。標題與第一個選項貼近
+   （44px 點按區往上讓 8px，框本身 18px 的選鈕離標題約 5px）。 */
+.checklist-choices {
+  display: grid;
+  gap: 0;
+  margin: 16px 0;
+  padding: 0;
+  border: 0;
+}
+.checklist-choices legend {
+  padding: 0;
+  margin: 0;
+  font-weight: 700;
+}
+.checklist-choices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.checklist-choices legend + label {
+  margin-top: -8px;
+}
+.checklist-impact-summary {
+  margin: 0;
+  padding-inline-start: 20px;
 }
 .checklist-standard {
   display: grid;
@@ -195,7 +255,7 @@
 .checklist-editor .point-grid select,
 .checklist-editor .point-grid textarea {
   min-height: 44px;
-  font-size: 14px;
+  font-size: var(--font-size-small);
 }
 .checklist-lifecycle {
   border-top: 1px solid var(--color-border);
@@ -248,11 +308,11 @@
     display: flex;
     align-items: center;
     cursor: pointer;
-    font-size: 14px;
+    font-size: var(--font-size-small);
   }
 }
 .checklist-editor .point-grid__actions button {
-  font-size: 14px;
+  font-size: var(--font-size-small);
   padding-inline: 8px;
   white-space: nowrap;
 }
@@ -272,7 +332,7 @@
     padding-inline: 8px;
   }
   .checklist-inline-controls > button {
-    font-size: 14px;
+    font-size: var(--font-size-small);
   }
 }
 @media (width < 900px) {
@@ -292,7 +352,7 @@
   }
 }
 .checklist-editor > h2 {
-  font-size: 24px;
+  font-size: var(--font-size-h1-mobile);
   line-height: 1.35;
   margin-block: 16px;
 }
@@ -308,7 +368,7 @@
   }
   .checklist-inline-controls > button {
     padding-inline: 8px;
-    font-size: 14px;
+    font-size: var(--font-size-small);
     white-space: nowrap;
   }
   .checklist-editor .point-grid thead th:last-child {
@@ -345,7 +405,7 @@
   .checklist-editor .point-grid__card-fields input,
   .checklist-editor .point-grid__card-fields select,
   .checklist-editor .point-grid__card-fields textarea {
-    font-size: 16px;
+    font-size: var(--font-size-body);
   }
 }
 @media (width < 900px) {
@@ -388,7 +448,7 @@
 
 .checklist-editor #checklist-name-hint,
 .checklist-editor .checklist-hint {
-  font-size: 14px;
+  font-size: var(--font-size-small);
   line-height: 1.5;
   color: var(--color-text-secondary);
 }
@@ -408,7 +468,7 @@
 .checklist-switch-confirm {
   padding: 12px;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 .checklist-switch-confirm p {
   margin-top: 0;
