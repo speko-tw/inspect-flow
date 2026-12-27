@@ -5,7 +5,10 @@ import { sheetsApi } from '../../../sheets'
 import type { SheetDetail, SheetEvent } from '../../../sheets'
 import { OfficeDeficiencies } from './OfficeDeficiencies'
 import type { ProjectLifecycleState } from '../../../projects/lifecycle'
+import { SheetPointCorrection } from '../../../field/evidence/SheetPointCorrection'
 import SheetItems from './SheetItems'
+import { PointCorrections, VoidedResults } from './PointHistory'
+import { useSheetHistory } from './resultHistory'
 import { SheetPhotos } from './SheetPhotos'
 import { formatSheetDate } from './sheetDate'
 import { readError } from '../resources'
@@ -34,6 +37,9 @@ function summaryValue(value: string): string {
     value
   )
 }
+
+/** 單項更正讀目前整張單用的版本：內業走專案單頁 API，不需要現場查核權。 */
+const loadSheet = (id: string) => sheetsApi.get(id)
 
 /** 僅載入目前分頁，避免查閱者讀取需要較高權限的紀錄。 */
 export default function SheetPanel({
@@ -65,6 +71,18 @@ export default function SheetPanel({
   const scope = `${sheet.id}:${tab}:${retry}`
   const [moreFor, setMoreFor] = useState<string | null>(null)
   const moreBusy = moreFor === scope
+  // 完成後的單項更正（SHT-R47：只改實測值、備註、不適用原因；判定與嚴重度不可改）。
+  const [correcting, setCorrecting] = useState<string | null>(null)
+  const [historyVersion, setHistoryVersion] = useState(0)
+  const canCorrect =
+    permissions.includes('inspection_task.correct') &&
+    sheet.status === 'COMPLETED' &&
+    lifecycle === 'ACTIVE'
+  const history = useSheetHistory(
+    sheet.id,
+    permissions.includes('inspection_result.read_history') && tab === '',
+    historyVersion,
+  )
   useEffect(() => {
     let active = true
     moreRequest.current += 1
@@ -170,5 +188,49 @@ export default function SheetPanel({
         onChanged={onChanged}
       />
     )
-  return <SheetItems points={sheet.points} />
+  const correctingPoint = sheet.points.find((p) => p.point_id === correcting)
+  return (
+    <>
+      <SheetItems
+        points={sheet.points}
+        pointExtras={(point) => (
+          <>
+            {canCorrect && point.result && !point.needs_refill && (
+              <div className="sheet-item-actions">
+                <Button
+                  variant="secondary"
+                  aria-label={`更正第 ${point.sequence} 項：${point.title}`}
+                  onClick={() => setCorrecting(point.point_id)}
+                >
+                  更正這一項
+                </Button>
+              </div>
+            )}
+            <PointCorrections point={point} history={history.history} />
+          </>
+        )}
+      />
+      <VoidedResults
+        points={sheet.points}
+        history={history.history}
+        failed={Boolean(history.failure)}
+        onRetry={history.reload}
+      />
+      {correctingPoint?.result && (
+        <SheetPointCorrection
+          sheetId={sheet.id}
+          sheetName={sheet.name}
+          reportNumbers={sheet.report_refs.map((report) => report.number)}
+          point={correctingPoint}
+          loadSheet={loadSheet}
+          onCancel={() => setCorrecting(null)}
+          onSaved={() => {
+            setCorrecting(null)
+            setHistoryVersion((n) => n + 1)
+            onChanged?.()
+          }}
+        />
+      )}
+    </>
+  )
 }
