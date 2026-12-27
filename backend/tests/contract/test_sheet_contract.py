@@ -595,7 +595,11 @@ def test_registry_matches_the_spec_endpoint_table() -> None:
             assert endpoint.response is None, endpoint.id
         else:
             assert endpoint.response is not None, endpoint.id
-        if endpoint.method in {"GET", "DELETE"}:
+        if endpoint.id == "drafts.delete":
+            # 丟棄暫存也必須做 CAS，其餘 DELETE 仍維持無本文契約。
+            assert endpoint.request is sheets.DraftDelete
+            assert endpoint.conflict is sheets.DraftConflict
+        elif endpoint.method in {"GET", "DELETE"}:
             assert endpoint.request is None, endpoint.id
 
 
@@ -1116,3 +1120,16 @@ if __name__ == "__main__":
         print(f"wrote {GENERATED}")
     else:
         sys.stdout.write(generate())
+
+
+def test_draft_conflict_current_accepts_null_but_remains_required():
+    """草稿已消失的衝突必須明確帶 null，不能假裝仍有伺服器草稿。"""
+    payload = {
+        "error": {"code": "result_draft.version_conflict"},
+        "current": None,
+    }
+    assert sheets.DraftConflict.model_validate(payload).current is None
+    with pytest.raises(ValidationError, match="current"):
+        sheets.DraftConflict.model_validate({"error": payload["error"]})
+    with pytest.raises(ValidationError):
+        sheets.DraftConflict.model_validate({**payload, "current": {}})

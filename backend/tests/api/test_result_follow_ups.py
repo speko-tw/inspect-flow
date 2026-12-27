@@ -26,6 +26,7 @@ from app.models import (
     User,
 )
 from tests.api.query_count import select_count
+from tests.api.result_payloads import not_applicable_result
 from tests.api.test_completion_validation import _complete, _ready
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_inspection_planning_api import _dispatched_field_task
@@ -44,7 +45,7 @@ def _completed_defects(
             {"outcome": "FAIL", "severity": "MINOR", "comment": "待改善"}
             if outcome == "FAIL"
             else (
-                {"outcome": "NA", "na_reason": "未施作"}
+                not_applicable_result("無法量測")
                 if outcome == "NA"
                 else {"outcome": "PASS", "comment": "符合"}
             )

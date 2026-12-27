@@ -9,12 +9,19 @@ from sqlalchemy import event, select
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
 from app.db.engine import get_engine
 from app.models import (
+    InspectionResult,
     InspectionTask,
     Project,
     ProjectInspectionItem,
     ProjectInspectionPoint,
     ProjectMember,
+    TaskSnapshotPoint,
     User,
+)
+from app.services.completion_batch import load_completion_data
+from app.services.completion_validation import (
+    check_completion,
+    evaluate_completion,
 )
 from tests.api.query_count import select_count
 from tests.api.test_inspection_planning_api import _planning_world
@@ -334,6 +341,219 @@ def test_field_task_permission_select_count_does_not_grow_with_projects(
         counts.append((count, visible_tasks))
     assert [items for _, items in counts] == [1, 5, 9]
     assert len({count for count, _ in counts}) == 1
+
+
+def test_batch_completion_matches_single_for_mixed_result_states(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    """批次 evaluator 保留 NA、草稿、重填與照片覆蓋規則。"""
+    from app.db.clock import utc_now
+    from app.models import (
+        EvidencePointLink,
+        ResultMeasurement,
+        TaskInspectionItem,
+        TaskRequirementSnapshot,
+        TaskSnapshotMeasurementField,
+    )
+    from app.services.inspection_results_drafts import progress_from_completion
+    from tests.api.test_evidence_upload import _jpeg, _upload
+    from tests.api.test_results_write import _put, _result_world
+
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path))
+    world = _result_world(db_session, make_client, multiple_items=True)
+    task_id = UUID(world["task_id"])
+    rows = db_session.execute(
+        select(TaskInspectionItem, TaskRequirementSnapshot)
+        .join(
+            TaskRequirementSnapshot,
+            TaskRequirementSnapshot.task_inspection_item_id
+            == TaskInspectionItem.id,
+        )
+        .where(TaskInspectionItem.task_id == task_id)
+        .order_by(TaskInspectionItem.created_at, TaskInspectionItem.id)
+    ).all()
+    points = []
+    for _item, snapshot in rows:
+        points.extend(
+            db_session.scalars(
+                select(TaskSnapshotPoint)
+                .where(TaskSnapshotPoint.snapshot_id == snapshot.id)
+                .order_by(TaskSnapshotPoint.sequence)
+            ).all()
+        )
+    extra_points = [
+        TaskSnapshotPoint(
+            snapshot_id=rows[-1][1].id,
+            source_point_id=uuid4(),
+            sequence=sequence,
+            title=f"補充項次 {sequence}",
+            instruction="確認項目狀況",
+            created_by=world["admin_user"].id,
+            updated_by=world["admin_user"].id,
+        )
+        for sequence in range(2, 6)
+    ]
+    db_session.add_all(extra_points)
+    db_session.flush()
+    time_fields = [
+        TaskSnapshotMeasurementField(
+            point_id=extra_points[index].id,
+            source_field_id=uuid4(),
+            name=f"時間 {role}",
+            field_type="text",
+            required=True,
+            value_format="DATETIME",
+            time_role=role,
+            sort_order=1,
+            created_by=world["admin_user"].id,
+            updated_by=world["admin_user"].id,
+        )
+        for index, role in enumerate(("START", "END"))
+    ]
+    required_field = TaskSnapshotMeasurementField(
+        point_id=extra_points[2].id,
+        source_field_id=uuid4(),
+        name="必填文字",
+        field_type="text",
+        required=True,
+        value_format="PLAIN",
+        sort_order=1,
+        created_by=world["admin_user"].id,
+        updated_by=world["admin_user"].id,
+    )
+    db_session.add_all([*time_fields, required_field])
+    db_session.commit()
+    points.extend(extra_points)
+    assert len(points) == 8
+
+    # 第一點留下作廢歷史；第二點保留有效 NA 並有草稿；第三點需照片；
+    # 第四點是無照片需求的有效 NA；最後一點刻意未填。
+    for point, body in (
+        (
+            points[0],
+            {
+                "outcome": "NA",
+                "na_kind": "CANNOT_MEASURE",
+                "na_reason": "設備無法量測",
+            },
+        ),
+        (points[1], {"outcome": "NA", "na_kind": "NONE"}),
+        (points[2], {"outcome": "PASS"}),
+        (points[3], {"outcome": "NA", "na_kind": "NONE"}),
+    ):
+        response = _put(world, body, point_id=point.source_point_id)
+        assert response.status_code == 201, response.text
+
+    for point, field, value in (
+        (
+            points[4],
+            time_fields[0],
+            "2026-12-26T12:00",
+        ),
+        (
+            points[5],
+            time_fields[1],
+            "2026-12-26T13:00",
+        ),
+        (points[6], required_field, "已填"),
+    ):
+        response = _put(
+            world,
+            {
+                "outcome": "PASS",
+                "measurements": [
+                    {"field_id": str(field.source_field_id), "value": value}
+                ],
+            },
+            point_id=point.source_point_id,
+        )
+        assert response.status_code == 201, response.text
+
+    end_result = db_session.scalar(
+        select(InspectionResult).where(
+            InspectionResult.task_id == task_id,
+            InspectionResult.source_point_id == points[5].source_point_id,
+        )
+    )
+    assert end_result is not None
+    end_value = db_session.scalar(
+        select(ResultMeasurement).where(
+            ResultMeasurement.result_id == end_result.id,
+            ResultMeasurement.source_field_id
+            == time_fields[1].source_field_id,
+        )
+    )
+    assert end_value is not None
+    end_value.value = "2026-12-26T11:00"
+    missing_value = db_session.scalar(
+        select(ResultMeasurement).where(
+            ResultMeasurement.source_field_id == required_field.source_field_id
+        )
+    )
+    assert missing_value is not None
+    db_session.delete(missing_value)
+    db_session.commit()
+
+    uploaded = _upload(
+        world,
+        task_id,
+        world["task_item"].id,
+        points[2].source_point_id,
+        _jpeg(),
+        uuid4(),
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    link = db_session.scalar(
+        select(EvidencePointLink).where(
+            EvidencePointLink.source_point_id == points[2].source_point_id
+        )
+    )
+    assert link is not None
+    link.voided_at = utc_now()
+    link.void_reason = "STANDARD_CHANGED"
+    db_session.commit()
+
+    draft = world["field"].put(
+        f"/api/v1/inspection-tasks/{task_id}/result-drafts/"
+        f"{points[1].source_point_id}",
+        json={"expected_version": None, "outcome": "PASS"},
+    )
+    assert draft.status_code == 201, draft.text
+
+    historical = db_session.scalar(
+        select(InspectionResult).where(
+            InspectionResult.task_id == task_id,
+            InspectionResult.source_point_id == points[0].source_point_id,
+        )
+    )
+    assert historical is not None
+    historical.voided_at = utc_now()
+    historical.void_reason = "STANDARD_CHANGED"
+    db_session.commit()
+
+    task = db_session.get(InspectionTask, task_id)
+    assert task is not None
+    single = check_completion(db_session, task)
+    batch_data = load_completion_data(db_session, [task])[task_id]
+    batched = evaluate_completion(task, batch_data)
+    assert batched == single
+    progress = progress_from_completion(batched, len(batch_data["drafts"]))
+    assert progress["point_count"] == len(points)
+    assert progress["complete_count"] == 1
+    assert progress["draft_count"] == 1
+    assert progress["na_count"] == 2
+    assert {problem["kind"] for problem in batched["problems"]} == {
+        "needs_refill",
+        "draft_pending",
+        "photos_insufficient",
+        "end_before_start",
+        "result_incomplete",
+        "result_missing",
+    }
+    assert not any(
+        problem.get("point_id") == str(points[3].source_point_id)
+        for problem in batched["problems"]
+    )
 
 
 def _create_permission_test_project(

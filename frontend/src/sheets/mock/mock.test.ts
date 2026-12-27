@@ -964,11 +964,13 @@ describe('54 個端點全部由假資料回答，且回應都符合契約', () =
     await resultsApi.list(draftId)
     const point = detail.points[0]
     await draftsApi.list(draftId)
-    await draftsApi.put(draftId, point.point_id, {
+    const storedDraft = await draftsApi.put(draftId, point.point_id, {
       expected_version: null,
       comment: '暫',
     })
-    await draftsApi.remove(draftId, point.point_id)
+    await draftsApi.remove(draftId, point.point_id, {
+      expected_version: storedDraft.data.version,
+    })
     await resultsApi.put(draftId, point.point_id, {
       outcome: 'FAIL',
       severity: 'MINOR',
@@ -1400,6 +1402,7 @@ describe('張數與刪除守門一致，紀錄不會消失', () => {
             comment: null,
             na_kind: null,
             na_reason: null,
+            recorded_by: { name_zh: '王小明', is_me: true },
             measurements: [],
             revision: 1,
             filled_by: {
@@ -1646,3 +1649,51 @@ describe('四點澄清的行為', () => {
 function sheetsOf(items: Sheet[]) {
   return { problems: items.flatMap(sheetProblems) }
 }
+
+it('草稿送出或刪除後重建，舊裝置不能覆寫或丟棄新草稿', async () => {
+  const { controls } = start({ role: 'inspector' })
+  const sheet = controls
+    .world()
+    .sheets.find((item) => item.status === 'IN_PROGRESS')!
+  const id = sheet.id
+  const pointId = sheet.points[0].point_id
+  const current = (await draftsApi.list(id)).items.find(
+    (item) => item.point_id === pointId,
+  )
+  if (current)
+    await draftsApi.remove(id, pointId, { expected_version: current.version })
+  const first = await draftsApi.put(id, pointId, {
+    expected_version: null,
+    comment: 'DEMO A',
+  })
+  await draftsApi.remove(id, pointId, { expected_version: first.data.version })
+  const localInput = {
+    expected_version: first.data.version,
+    comment: 'DEMO unsent input',
+  }
+  await expect(draftsApi.put(id, pointId, localInput)).rejects.toMatchObject({
+    status: 409,
+    current: null,
+  })
+  await expect(
+    draftsApi.remove(id, pointId, { expected_version: first.data.version }),
+  ).rejects.toMatchObject({ status: 409, current: null })
+  expect(localInput.comment).toBe('DEMO unsent input')
+  const newer = await draftsApi.put(id, pointId, {
+    expected_version: null,
+    comment: 'DEMO B',
+  })
+  expect(newer.data.version).toBeGreaterThan(first.data.version)
+  await expect(
+    draftsApi.put(id, pointId, {
+      expected_version: first.data.version,
+      comment: 'DEMO stale',
+    }),
+  ).rejects.toMatchObject({ status: 409, current: newer.data })
+  await expect(
+    draftsApi.remove(id, pointId, { expected_version: first.data.version }),
+  ).rejects.toMatchObject({ status: 409, current: newer.data })
+  expect(
+    (await draftsApi.list(id)).items.find((item) => item.point_id === pointId),
+  ).toEqual(newer.data)
+})

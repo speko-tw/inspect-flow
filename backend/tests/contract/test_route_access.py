@@ -537,6 +537,7 @@ def test_task_routes_only_expose_declared_results_and_no_manual_reopen() -> (
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/results"),
         ("GET", result_prefix + "/results"),
         ("PUT", result_prefix + "/results/{point_id}"),
+        ("POST", result_prefix + "/results:bulk-na"),
         ("PATCH", result_prefix + "/results/{point_id}"),
         ("GET", result_prefix + "/corrections"),
         ("GET", result_prefix + "/voided-results"),
@@ -776,6 +777,13 @@ def test_t16_suggestion_routes_have_exact_access_declarations() -> None:
 def test_results_routes_declare_login_and_service_checks_project_access():
     """CMV-R16：登入宣告與 service 的 Task 專案檢查共同保護新端點。"""
     expected = {
+        ("GET", "/api/v1/inspection-tasks/{task_id}/result-drafts"),
+        ("PUT", "/api/v1/inspection-tasks/{task_id}/result-drafts/{point_id}"),
+        (
+            "DELETE",
+            "/api/v1/inspection-tasks/{task_id}/result-drafts/{point_id}",
+        ),
+        ("POST", "/api/v1/inspection-tasks/{task_id}/results:bulk-na"),
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/completion-check"),
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/results"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/results"),
@@ -825,6 +833,9 @@ def test_only_complete_route_can_transition_task_to_completed():
         ("PATCH", prefix),
         ("DELETE", prefix),
         ("PUT", prefix + "/results/{point_id}"),
+        ("POST", prefix + "/results:bulk-na"),
+        ("PUT", prefix + "/result-drafts/{point_id}"),
+        ("DELETE", prefix + "/result-drafts/{point_id}"),
         ("PATCH", prefix + "/results/{point_id}"),
         ("POST", prefix + "/photos"),
         ("PATCH", prefix + "/photos/{photo_id}"),

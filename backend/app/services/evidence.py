@@ -650,6 +650,19 @@ def authorize_photo_mutation(
     return photo, not no_read
 
 
+def photo_mutation_error(exc: APIError, raw: object) -> APIError:
+    """SHT-R98：只為照片對應操作轉換鎖定錯誤，保留其他照片功能契約。"""
+    if isinstance(raw, dict) and "point_ids" in raw:
+        if exc.code == ErrorCode.EVIDENCE_TASK_LOCKED:
+            return _api_error(ErrorCode.INSPECTION_RESULT_TASK_LOCKED, 409)
+        if exc.code == ErrorCode.EVIDENCE_PHOTO_LOCKED and (
+            isinstance(exc.details, dict)
+            and exc.details.get("reason") in {"deleted", "voided"}
+        ):
+            return _api_error(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    return exc
+
+
 def mutate_photo(
     session: Session,
     task_id: UUID,
@@ -673,9 +686,15 @@ def mutate_photo(
             and not session.in_transaction()
         ):
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        photo, can_read = authorize_photo_mutation(
-            session, task_id, photo_id, user
-        )
+        try:
+            photo, can_read = authorize_photo_mutation(
+                session, task_id, photo_id, user
+            )
+        except APIError as exc:
+            mapped = photo_mutation_error(exc, raw)
+            if mapped is exc:
+                raise
+            raise mapped from exc
         points = sorted(
             str(value)
             for value in session.scalars(

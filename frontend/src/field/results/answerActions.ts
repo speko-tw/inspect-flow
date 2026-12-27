@@ -104,6 +104,11 @@ export function createAnswerActions(
       setError('請檢查標示的欄位。')
       return
     }
+    if (draft.outcome === 'NA' && !draft.naKind) {
+      setFieldErrors({ '/na_kind': 'field.required' })
+      setError('請檢查標示的欄位。')
+      return
+    }
     setSaving(true)
     setError('')
     setFieldErrors({})
@@ -116,7 +121,12 @@ export function createAnswerActions(
               comment: draft.comment,
             }
           : {}),
-        ...(draft.outcome === 'NA' ? { na_reason: draft.naReason } : {}),
+        ...(draft.outcome === 'NA'
+          ? {
+              na_kind: draft.naKind as 'NONE' | 'CANNOT_MEASURE',
+              na_reason: draft.naReason,
+            }
+          : {}),
         measurements: current.fields.map((field) => ({
           field_id: field.id,
           value: draft.measurements[field.id] ?? '',

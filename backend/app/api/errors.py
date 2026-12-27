@@ -646,6 +646,22 @@ class ErrorCode(DescribedStrEnum):
         "inspection_result.correction_unchanged",
         "The correction does not change any value.",
     )
+    RESULT_DRAFT_VERSION_CONFLICT = (
+        "result_draft.version_conflict",
+        "The draft version has changed.",
+    )
+    RESULT_DRAFT_EMPTY = (
+        "result_draft.empty",
+        "The draft must contain input.",
+    )
+    INSPECTION_RESULT_BULK_CONFLICT = (
+        "inspection_result.bulk_conflict",
+        "Some points already have results.",
+    )
+    INSPECTION_RESULT_END_BEFORE_START = (
+        "inspection_result.end_before_start",
+        "End must not precede start.",
+    )
     INSPECTION_RESULT_INVALID = (
         "inspection_result.invalid",
         "The result violates answer rules.",

@@ -791,7 +791,7 @@ def _create_domain() -> None:
             name=op.f("ck_result_drafts_severity_valid"),
         ),
         sa.CheckConstraint(
-            "na_kind IS NOT NULL OR na_reason IS NULL",
+            "na_reason IS NULL OR (outcome IS NOT NULL AND outcome = 'NA')",
             name=op.f("ck_result_drafts_na_reason_valid"),
         ),
         sa.CheckConstraint(

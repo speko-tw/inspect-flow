@@ -25,6 +25,7 @@ from app.models import (
 from app.services import result_corrections as service
 from app.services.evidence_office import register_report_reference_checker
 from app.storage import LocalStorage
+from tests.api.result_payloads import not_applicable_result
 from tests.api.test_completion_validation import _complete, _member_id
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_results_write import (
@@ -53,7 +54,7 @@ def _world(db, make_client, monkeypatch, tmp_path, *, complete=True):
         elif i == 1:
             body = {"outcome": "FAIL", "severity": "MINOR", "comment": "缺失"}
         else:
-            body = {"outcome": "NA", "na_reason": "未施作"}
+            body = not_applicable_result("無法量測")
         result = _put(w, body, point_id=point.source_point_id)
         assert result.status_code == 201, result.text
     photo = _upload(
@@ -501,6 +502,19 @@ def test_access_status_and_history_permission_matrix(
     # 更正歷史限專案查核人員以上（inspection_result.read_history）。
     assert w["reader"].get(read_url).status_code == 403
     assert w["outsider"].get(read_url).status_code == 403
+    task = db_session.get(InspectionTask, UUID(w["task_id"]))
+    assert task is not None
+    task.status = "DRAFT"
+    db_session.commit()
+    assert w["reader"].get(read_url).status_code == 404
+    assert w["outsider"].get(read_url).status_code == 404
+    for status in ("PENDING", "COMPLETED"):
+        task.status = status
+        db_session.commit()
+        assert w["reader"].get(read_url).status_code == 403
+        assert w["outsider"].get(read_url).status_code == 403
+    task.status = "COMPLETED"
+    db_session.commit()
     # U4 使用具更正權的固定角色（查核人員），不依靠 Admin 放行。
     set_member_role(
         db_session,

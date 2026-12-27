@@ -192,6 +192,9 @@ def test_field_task_list_permissions_cursor_and_response_on_database(
                 "has_defects",
                 "defect_count",
                 "improved_count",
+                "inspection_date",
+                "progress",
+                "row_version",
             }
             assert row["project_lifecycle_state"] == "ACTIVE"
             assert row["improved_count"] == 0

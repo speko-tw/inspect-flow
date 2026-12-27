@@ -1804,6 +1804,16 @@ register_audit_event(
     project_scoped=True,
 )
 
+
+# SHT-R71：完整前後版保留在覆寫事件，與結果在同交易寫入。
+register_audit_event(
+    "inspection_result.overwritten",
+    entity_type="inspection_result",
+    kind=AuditEventKind.UPDATED,
+    fields=("point_id", "result"),
+    always_recorded=("point_id",),
+    project_scoped=True,
+)
 # SHT-R06：標籤異動與業務交易一併留下名稱快照。
 for _batch_event, _batch_kind in (
     ("inspection_batch.created", AuditEventKind.CREATED),
@@ -1817,3 +1827,14 @@ for _batch_event, _batch_kind in (
         fields=("name",),
         project_scoped=True,
     )
+
+
+# 批次不適用會清掉尚未送出的草稿，件數必須與同筆交易一起留存。
+register_audit_event(
+    "inspection_task.bulk_na",
+    entity_type="inspection_task",
+    kind=AuditEventKind.UPDATED,
+    fields=("point_ids", "discarded_draft_count"),
+    always_recorded=("discarded_draft_count",),
+    project_scoped=True,
+)
