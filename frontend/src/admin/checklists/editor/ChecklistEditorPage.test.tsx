@@ -1129,3 +1129,18 @@ it('預覽與儲存送的是同一份內容：新欄位的 client_id 不變（�
     field.client_id,
   )
 })
+
+it('項目名稱欄在輸入法選字期間（compositionstart 之後）按 Enter：取消預設動作，不換欄也不送出', async () => {
+  const { checklistsApi } = await import('../../../sheets')
+  const preview = vi.spyOn(checklistsApi, 'previewChange')
+  mount(true)
+  await screen.findByLabelText('檢查表名稱', { exact: false })
+  const title = screen.getByLabelText('檢查項目 第 1 項')
+  title.focus()
+  fireEvent.compositionStart(title)
+  // fireEvent 回傳 false 代表預設動作被取消（真實瀏覽器就不會隱含送出）。
+  expect(fireEvent.keyDown(title, { key: 'Enter' })).toBe(false)
+  expect(document.activeElement).toBe(title)
+  expect(preview).not.toHaveBeenCalled()
+  fireEvent.compositionEnd(title)
+})

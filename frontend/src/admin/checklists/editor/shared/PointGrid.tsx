@@ -343,6 +343,9 @@ export function PointGrid({
       event.nativeEvent.isComposing ||
       event.nativeEvent.keyCode === 229
     ) {
+      // 輸入法選字中的 Enter 只是確認選字：不換欄，也不能讓表單隱含送出。
+      if (!(event.target instanceof HTMLTextAreaElement))
+        event.preventDefault()
       return
     }
     if (event.shiftKey && field === 'instruction') return
