@@ -50,16 +50,28 @@ type Props = {
   canReadHistory: boolean
   taskStatus: TaskStatus
   planArchived: boolean
+  /**
+   * `page`（預設）是獨立頁面：返回連結、標題卡與現場版／內業版並排。
+   * `tab` 嵌在查驗單的「照片」分頁：沒有返回連結與標題卡，每張只顯示一張
+   * 主圖（點圖看大圖），時間不附時區；`canCompare` 才多一個「看現場版」。
+   */
+  variant?: 'page' | 'tab'
+  /** 分頁模式下，能不能切換看現場版對照（工程師以上）。 */
+  canCompare?: boolean
 }
 
 type Filter = 'all' | 'active' | 'voided' | 'deleted'
 
-function photoTime(photo: OfficePhoto): string {
-  return formatRecordedTime(photo.labels.uploaded_at, photo.label_timezone)
+function photoTime(photo: OfficePhoto, zone = true): string {
+  return formatRecordedTime(
+    photo.labels.uploaded_at,
+    photo.label_timezone,
+    zone,
+  )
 }
 
-function photoIdentity(photo: OfficePhoto): string {
-  return `${photo.uploaded_by.name_zh ?? '未記錄拍照者'}，${photoTime(photo)}`
+function photoIdentityOf(photo: OfficePhoto, zone = true): string {
+  return `${photo.uploaded_by.name_zh ?? '未記錄拍照者'}，${photoTime(photo, zone)}`
 }
 
 function isOfficeReadback(
@@ -113,7 +125,13 @@ export function OfficeEvidencePage({
   canReadHistory,
   taskStatus,
   planArchived,
+  variant = 'page',
+  canCompare = false,
 }: Props) {
+  const tab = variant === 'tab'
+  // 分頁模式的時間不附時區（全站都是臺灣時間）；獨立頁維持原樣。
+  const photoIdentity = (photo: OfficePhoto) => photoIdentityOf(photo, !tab)
+  const [comparing, setComparing] = useState<string[]>([])
   const [filter, setFilter] = useState<Filter>('all')
   const [photos, setPhotos] = useState<OfficePhoto[]>([])
   const [loading, setLoading] = useState(true)
@@ -228,8 +246,9 @@ export function OfficeEvidencePage({
   }, [error])
 
   useEffect(() => {
-    if (!editing) pageHeading.current?.focus({ preventScroll: true })
-  }, [editing])
+    // 分頁模式沒有標題卡，也不把焦點搬走（否則標題一直有框）。
+    if (!editing && !tab) pageHeading.current?.focus({ preventScroll: true })
+  }, [editing, tab])
 
   const itemById = useMemo(
     () => new Map(items.map((item) => [item.id, item])),
@@ -529,54 +548,70 @@ export function OfficeEvidencePage({
   }
 
   return (
-    <div className="office-evidence" data-project-id={projectId}>
-      <Link className="btn" to={backToTask()}>
-        {backPath ? '返回現場照片' : '返回任務詳情'}
-      </Link>
-      {canEdit && !backPath && (
+    <div
+      className={`office-evidence${tab ? ' office-evidence-tab' : ''}`}
+      data-project-id={projectId}
+    >
+      {!tab && (
+        <Link className="btn" to={backToTask()}>
+          {backPath ? '返回現場照片' : '返回任務詳情'}
+        </Link>
+      )}
+      {!tab && canEdit && !backPath && (
         <Link className="btn" to={`/sheets/${taskId}/photos`}>
           查看現場照片與更正
         </Link>
       )}
-      <header className="office-evidence-heading">
-        <h2 ref={pageHeading} tabIndex={-1}>
-          {taskName}｜照片
-        </h2>
-        <p>
-          {planArchived
-            ? '計畫已封存，照片只能查看。'
-            : taskStatus === 'CANCELLED'
-              ? '任務已取消，照片只能查看。'
-              : taskStatus === 'COMPLETED'
-                ? canEdit
-                  ? '任務已完成：可以編修內業版，不能刪除照片。'
-                  : '照片只能查看。'
-                : canEdit && canDelete
-                  ? '依查核項目查看現場版與內業版；編修後直接更新內業版。'
-                  : '照片只能查看。'}
-        </p>
-      </header>
+      {!tab && (
+        <header className="office-evidence-heading">
+          <h2 ref={pageHeading} tabIndex={-1}>
+            {taskName}｜照片
+          </h2>
+          <p>
+            {planArchived
+              ? '計畫已封存，照片只能查看。'
+              : taskStatus === 'CANCELLED'
+                ? '任務已取消，照片只能查看。'
+                : taskStatus === 'COMPLETED'
+                  ? canEdit
+                    ? '任務已完成：可以編修內業版，不能刪除照片。'
+                    : '照片只能查看。'
+                  : canEdit && canDelete
+                    ? '依查核項目查看現場版與內業版；編修後直接更新內業版。'
+                    : '照片只能查看。'}
+          </p>
+        </header>
+      )}
 
-      <div className="office-evidence-toolbar">
-        {/* 讀不到失效照片的人只有有效照片，篩選沒有作用還會收到 403。 */}
-        {canReadHistory && (
-          <label>
-            照片狀態
-            <select
-              onChange={(event) => setFilter(event.target.value as Filter)}
-              value={filter}
+      {/* 分頁模式只在真的有東西時才出現：照片狀態篩選（查核人員以上）。 */}
+      {(!tab || canReadHistory) && (
+        <div className="office-evidence-toolbar">
+          {/* 讀不到失效照片的人只有有效照片，篩選沒有作用還會收到 403。 */}
+          {canReadHistory && (
+            <label>
+              照片狀態
+              <select
+                onChange={(event) => setFilter(event.target.value as Filter)}
+                value={filter}
+              >
+                <option value="all">全部</option>
+                <option value="active">有效</option>
+                <option value="voided">標準變更作廢</option>
+                <option value="deleted">已刪除</option>
+              </select>
+            </label>
+          )}
+          {!tab && (
+            <button
+              disabled={loading}
+              onClick={() => void reload()}
+              type="button"
             >
-              <option value="all">全部</option>
-              <option value="active">有效</option>
-              <option value="voided">標準變更作廢</option>
-              <option value="deleted">已刪除</option>
-            </select>
-          </label>
-        )}
-        <button disabled={loading} onClick={() => void reload()} type="button">
-          重新載入
-        </button>
-      </div>
+              重新載入
+            </button>
+          )}
+        </div>
+      )}
 
       {(loadError || error) && (
         <p
@@ -586,6 +621,15 @@ export function OfficeEvidencePage({
           tabIndex={-1}
         >
           {error || loadError}
+          {tab && loadError && (
+            <button
+              disabled={loading}
+              onClick={() => void reload()}
+              type="button"
+            >
+              重新載入
+            </button>
+          )}
         </p>
       )}
       {loading && <p role="status">正在載入照片…</p>}
@@ -637,38 +681,85 @@ export function OfficeEvidencePage({
                       }}
                     >
                       {photo.is_overview && <h4>總覽照片</h4>}
-                      <div className="office-comparison">
-                        <figure>
-                          <img
-                            alt={`現場版，${photoIdentity(photo)}`}
-                            src={officeImageUrl(
-                              taskId,
-                              photo.id,
-                              'field',
-                              photo.variants.field.sha256,
+                      {tab ? (
+                        <div className="office-comparison office-comparison-tab">
+                          <figure>
+                            <button
+                              aria-label={`查看大圖，${photoIdentity(photo)}`}
+                              className="office-photo-thumb"
+                              onClick={(event) => {
+                                viewerTrigger.current = event.currentTarget
+                                setViewingPhoto(photo)
+                              }}
+                              type="button"
+                            >
+                              <img
+                                alt={`內業版，${photoIdentity(photo)}`}
+                                src={officeImageUrl(
+                                  taskId,
+                                  photo.id,
+                                  'office',
+                                  photo.variants.office.sha256,
+                                )}
+                              />
+                            </button>
+                            {comparing.includes(photo.id) && (
+                              <figcaption>內業版</figcaption>
                             )}
-                          />
-                          <figcaption>現場版</figcaption>
-                        </figure>
-                        <figure>
-                          <img
-                            alt={`內業版，${photoIdentity(photo)}`}
-                            src={officeImageUrl(
-                              taskId,
-                              photo.id,
-                              'office',
-                              photo.variants.office.sha256,
-                            )}
-                          />
-                          <figcaption>內業版</figcaption>
-                        </figure>
-                      </div>
+                          </figure>
+                          {canCompare && comparing.includes(photo.id) && (
+                            <figure>
+                              <img
+                                alt={`現場版，${photoIdentity(photo)}`}
+                                src={officeImageUrl(
+                                  taskId,
+                                  photo.id,
+                                  'field',
+                                  photo.variants.field.sha256,
+                                )}
+                              />
+                              <figcaption>現場版</figcaption>
+                            </figure>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="office-comparison">
+                          <figure>
+                            <img
+                              alt={`現場版，${photoIdentity(photo)}`}
+                              src={officeImageUrl(
+                                taskId,
+                                photo.id,
+                                'field',
+                                photo.variants.field.sha256,
+                              )}
+                            />
+                            <figcaption>現場版</figcaption>
+                          </figure>
+                          <figure>
+                            <img
+                              alt={`內業版，${photoIdentity(photo)}`}
+                              src={officeImageUrl(
+                                taskId,
+                                photo.id,
+                                'office',
+                                photo.variants.office.sha256,
+                              )}
+                            />
+                            <figcaption>內業版</figcaption>
+                          </figure>
+                        </div>
+                      )}
                       <p className="office-photo-meta">
                         {photo.caption || '未填註記'}
                         <br />
                         {photoIdentity(photo)}
                       </p>
-                      <p>對應項次：{photo.point_ids.length}</p>
+                      {photo.point_sequences.length > 0 ? (
+                        <p>檢查項目 {photo.point_sequences.join('、')}</p>
+                      ) : (
+                        !tab && <p>對應項次：{photo.point_ids.length}</p>
+                      )}
                       {noticeByPhoto[photo.id] && (
                         <Notice
                           variant="success"
@@ -690,9 +781,13 @@ export function OfficeEvidencePage({
                         {photo.deleted_at && (
                           <span className="office-photo-badge">已刪除</span>
                         )}
-                        {photo.capture_source === 'library' && (
-                          <span className="office-photo-badge">相簿匯入</span>
-                        )}
+                        {/* 相簿匯入只對查核人員以上有意義，業主代表不需要看到。 */}
+                        {photo.capture_source === 'library' &&
+                          (!tab || canReadHistory) && (
+                            <span className="office-photo-badge">
+                              相簿匯入
+                            </span>
+                          )}
                         {photo.is_non_realtime_capture &&
                           photo.capture_source !== 'library' && (
                             <span className="office-photo-badge">
@@ -718,16 +813,35 @@ export function OfficeEvidencePage({
                         )}
                       </div>
                       <div className="office-photo-actions">
-                        <button
-                          aria-label={`查看大圖，${photoIdentity(photo)}`}
-                          onClick={(event) => {
-                            viewerTrigger.current = event.currentTarget
-                            setViewingPhoto(photo)
-                          }}
-                          type="button"
-                        >
-                          查看大圖
-                        </button>
+                        {!tab && (
+                          <button
+                            aria-label={`查看大圖，${photoIdentity(photo)}`}
+                            onClick={(event) => {
+                              viewerTrigger.current = event.currentTarget
+                              setViewingPhoto(photo)
+                            }}
+                            type="button"
+                          >
+                            查看大圖
+                          </button>
+                        )}
+                        {tab && canCompare && (
+                          <button
+                            aria-pressed={comparing.includes(photo.id)}
+                            onClick={() =>
+                              setComparing((ids) =>
+                                ids.includes(photo.id)
+                                  ? ids.filter((id) => id !== photo.id)
+                                  : [...ids, photo.id],
+                              )
+                            }
+                            type="button"
+                          >
+                            {comparing.includes(photo.id)
+                              ? '收起現場版'
+                              : '看現場版'}
+                          </button>
+                        )}
                         {/* 後端對查閱人員一律回空歷程，顯示出來會被誤認為沒改過。 */}
                         {canReadHistory && (
                           <button
@@ -889,12 +1003,12 @@ function OfficePhotoHistory({
   const history = photo.layer_history?.items ?? []
   return (
     <section
-      aria-label={`圖層修改歷程｜${photoIdentity(photo)}`}
+      aria-label={`圖層修改歷程｜${photoIdentityOf(photo)}`}
       className="office-history"
       id={id}
     >
       <h3 ref={headingRef} tabIndex={-1}>
-        圖層修改歷程｜{photoIdentity(photo)}
+        圖層修改歷程｜{photoIdentityOf(photo)}
       </h3>
       {loading ? (
         <p role="status">正在讀取歷程…</p>

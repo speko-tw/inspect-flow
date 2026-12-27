@@ -193,6 +193,9 @@ export default function SheetPanel({
     <>
       <SheetItems
         points={sheet.points}
+        pointDetail={(point) => (
+          <PointCorrections point={point} history={history.history} />
+        )}
         pointExtras={(point) => (
           <>
             {canCorrect && point.result && !point.needs_refill && (
@@ -206,7 +209,6 @@ export default function SheetPanel({
                 </Button>
               </div>
             )}
-            <PointCorrections point={point} history={history.history} />
           </>
         )}
       />

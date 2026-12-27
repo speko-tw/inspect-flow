@@ -181,13 +181,37 @@ describe('內業單項更正與歷程（P02）', () => {
     expect(
       screen.getByText(/備註：吊架間距超過規定 → 吊架間距 3.4 m，超過規定/),
     ).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        /缺失說明（隨備註同步）：吊架間距超過規定 → 吊架間距 3.4 m，超過規定/,
-      ),
-    ).toBeInTheDocument()
+    // 自動缺失說明隨備註同步、內容相同，不再另列一行（只列真的有變的欄位）。
+    expect(screen.queryByText(/缺失說明/)).toBeNull()
+    expect(screen.queryByText(/實測值：/)).toBeNull()
     expect(screen.getByText('作廢的舊結果（1）')).toBeVisible()
     expect(screen.getByText(/標準已變更/)).toBeInTheDocument()
+  })
+
+  it('缺失說明自己有變（和備註不同）時才另列', async () => {
+    vi.mocked(listAllPages).mockImplementation((async (path: string) =>
+      path.endsWith('/corrections')
+        ? [
+            {
+              ...correction,
+              before: { 'deficiency:d1:description': '舊說明' },
+              after: { 'deficiency:d1:description': '新說明' },
+            },
+          ]
+        : []) as unknown as typeof listAllPages)
+    show(OPERATOR)
+    fireEvent.click(await screen.findByText('更正紀錄（1）'))
+    expect(
+      screen.getByText('缺失說明（隨備註同步）：舊說明 → 新說明'),
+    ).toBeInTheDocument()
+  })
+
+  it('更正紀錄預設收合，放在項目下方整列寬（不擠在結果欄）', async () => {
+    show(OPERATOR)
+    const summary = await screen.findByText('更正紀錄（1）')
+    const details = summary.closest('details')!
+    expect(details).not.toHaveAttribute('open')
+    expect(details.closest('tr')).toHaveClass('data-table-detail')
   })
 
   it('沒有讀歷程權限：不呼叫更正紀錄與作廢結果端點', async () => {

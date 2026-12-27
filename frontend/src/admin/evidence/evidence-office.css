@@ -621,3 +621,54 @@
     transition: none;
   }
 }
+
+/* 查驗單「照片」分頁：每張一張主圖，手機兩欄縮圖，點圖看大圖。 */
+.office-evidence-tab {
+  gap: var(--space-4);
+}
+.office-evidence-tab .office-photo-list {
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+}
+.office-evidence-tab .office-comparison {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+.office-evidence-tab .office-comparison > figure {
+  flex: 0 0 auto;
+}
+.office-evidence-tab .office-photo-thumb {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+.office-evidence-tab .office-photo-card img {
+  aspect-ratio: 4 / 3;
+  max-height: none;
+  object-fit: cover;
+}
+.office-evidence-tab .office-photo-card {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+}
+.office-evidence-tab .office-photo-card p {
+  margin: 0;
+}
+@media (max-width: 40rem) {
+  .office-evidence-tab .office-photo-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+  .office-evidence-tab .office-photo-card {
+    padding: var(--space-2);
+    font-size: var(--font-size-small);
+  }
+  .office-evidence-tab .office-photo-actions {
+    gap: var(--space-1);
+  }
+}

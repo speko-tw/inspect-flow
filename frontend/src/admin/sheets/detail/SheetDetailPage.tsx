@@ -108,12 +108,15 @@ export default function SheetDetailPage({
   canCreate = false,
   canReadHistory = false,
   permissions = [],
+  showMistakes = true,
   userId = '',
 }: {
   canCreate?: boolean
   canReadHistory?: boolean
   /** 這個專案的有效權限碼，照片分頁用。 */
   permissions?: readonly string[]
+  /** 是否顯示頁底「弄錯了？」；只有查閱權的人看不到。 */
+  showMistakes?: boolean
   /** 處置草稿與上傳依登入者分開保存；路由層從目前使用者帶入。 */
   userId?: string
 }) {
@@ -604,10 +607,10 @@ export default function SheetDetailPage({
                 ? `${item.label}（${sheet.progress.point_count}）`
                 : item.id === 'deficiencies'
                   ? `${item.label}（${sheet.deficiency.total}）`
-                  : // 照片分頁先不顯示張數：單張回應只有各項的 photo_count，沒有去重的
-                    // 總數（含只有總覽照的單）；加總會把涵蓋兩項的照片算兩次、漏掉總覽照。
-                    // 需要的欄位（去重總數）列在 T14，補上後再顯示。
-                    item.label,
+                  : item.id === 'photos'
+                    ? // 單頁回應的 photo_count 是去重後的總數（含總覽照、不含已刪除與失效）。
+                      `${item.label}（${sheet.photo_count}）`
+                    : item.label,
           }))}
           value={tab}
           label="查驗單內容"
@@ -645,85 +648,92 @@ export default function SheetDetailPage({
       {readOnly && (
         <p>專案已{lifecycle === 'CLOSED' ? '結案' : '封存'}，查驗資料唯讀。</p>
       )}
-      <DangerZone
-        description={
-          <>
-            <span className="sheet-sentence">{wrong}</span>
-            {sheet.report_refs.length > 0 && (
-              <span className="sheet-sentence">{REPORT_NOTE}</span>
+      {/* 查閱人員什麼都不能做，紅框「弄錯了？」只會嚇到人；查核以上照舊。 */}
+      {showMistakes && (
+        <DangerZone
+          description={
+            <>
+              <span className="sheet-sentence">{wrong}</span>
+              {sheet.report_refs.length > 0 && (
+                <span className="sheet-sentence">{REPORT_NOTE}</span>
+              )}
+            </>
+          }
+        >
+          {can('edit') && (
+            <DangerAction
+              description="資料填錯可以修改內容。"
+              action={
+                <Button onClick={() => void openAction('edit')}>
+                  修改內容
+                </Button>
+              }
+            />
+          )}
+          {can('delete') && (
+            <DangerAction
+              description="刪除後無法復原。"
+              action={
+                <Button
+                  variant="danger"
+                  onClick={() => void openAction('delete')}
+                >
+                  刪除這張單
+                </Button>
+              }
+            />
+          )}
+          {can('cancel') && (
+            <DangerAction
+              description="紀錄保留，不算進度、不進報告。"
+              action={
+                <Button
+                  variant="danger"
+                  onClick={() => void openAction('cancel')}
+                >
+                  作廢這張單
+                </Button>
+              }
+            />
+          )}
+          {can('restore') && (
+            <DangerAction
+              description="回到作廢前的狀態，重新計入進度。"
+              action={
+                <Button onClick={() => void openAction('restore')}>
+                  恢復
+                </Button>
+              }
+            />
+          )}
+          {!readOnly &&
+            !can('delete') &&
+            !sheet.has_record &&
+            sheet.status !== 'COMPLETED' && (
+              <li className="sheet-guidance">
+                要刪除這張單，請找
+                {sheet.started_at ? '專案經理' : '專案工程師'}。
+              </li>
             )}
-          </>
-        }
-      >
-        {can('edit') && (
-          <DangerAction
-            description="資料填錯可以修改內容。"
-            action={
-              <Button onClick={() => void openAction('edit')}>修改內容</Button>
-            }
-          />
-        )}
-        {can('delete') && (
-          <DangerAction
-            description="刪除後無法復原。"
-            action={
-              <Button
-                variant="danger"
-                onClick={() => void openAction('delete')}
-              >
-                刪除這張單
-              </Button>
-            }
-          />
-        )}
-        {can('cancel') && (
-          <DangerAction
-            description="紀錄保留，不算進度、不進報告。"
-            action={
-              <Button
-                variant="danger"
-                onClick={() => void openAction('cancel')}
-              >
-                作廢這張單
-              </Button>
-            }
-          />
-        )}
-        {can('restore') && (
-          <DangerAction
-            description="回到作廢前的狀態，重新計入進度。"
-            action={
-              <Button onClick={() => void openAction('restore')}>恢復</Button>
-            }
-          />
-        )}
-        {!readOnly &&
-          !can('delete') &&
-          !sheet.has_record &&
-          sheet.status !== 'COMPLETED' && (
+          {!readOnly &&
+            !can('cancel') &&
+            ['PENDING', 'IN_PROGRESS', 'COMPLETED'].includes(sheet.status) && (
+              <li className="sheet-guidance">
+                要作廢這張單，請找
+                {sheet.status === 'COMPLETED' ? '專案經理' : '專案工程師'}。
+              </li>
+            )}
+          {!readOnly && !can('restore') && sheet.status === 'CANCELLED' && (
             <li className="sheet-guidance">
-              要刪除這張單，請找{sheet.started_at ? '專案經理' : '專案工程師'}
+              要恢復這張單，請找
+              {sheet.cancelled?.from_status === 'COMPLETED'
+                ? '專案經理'
+                : '專案工程師'}
               。
             </li>
           )}
-        {!readOnly &&
-          !can('cancel') &&
-          ['PENDING', 'IN_PROGRESS', 'COMPLETED'].includes(sheet.status) && (
-            <li className="sheet-guidance">
-              要作廢這張單，請找
-              {sheet.status === 'COMPLETED' ? '專案經理' : '專案工程師'}。
-            </li>
-          )}
-        {!readOnly && !can('restore') && sheet.status === 'CANCELLED' && (
-          <li className="sheet-guidance">
-            要恢復這張單，請找
-            {sheet.cancelled?.from_status === 'COMPLETED'
-              ? '專案經理'
-              : '專案工程師'}
-            。
-          </li>
-        )}
-      </DangerZone>
+        </DangerZone>
+      )}
       {!wide && primary && !action && <BottomBar>{primary}</BottomBar>}
       <UnsavedLeaveBox guard={leaveGuard} />
       {action && (

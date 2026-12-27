@@ -56,6 +56,7 @@ async function show(
               <SheetDetailPage
                 canCreate={role === 'manager'}
                 canReadHistory={role !== 'viewer'}
+                showMistakes={role !== 'viewer'}
               />
             </ProjectLifecycleContext.Provider>
           }
@@ -96,7 +97,7 @@ describe('內業單頁的動作契約', () => {
         name: `缺失與處置（${sheet.deficiency.total}）`,
       }),
     ).toBeVisible()
-    expect(screen.getByRole('tab', { name: '照片' })).toBeVisible()
+    expect(screen.getByRole('tab', { name: /^照片（\d+）$/ })).toBeVisible()
     expect(detail.querySelector('.page-header-action')).toHaveTextContent(
       sheet.system.name,
     )
@@ -125,8 +126,8 @@ describe('內業單頁的動作契約', () => {
     expect(wrong).toHaveTextContent('更正不會改到已核發的報告')
   })
 
-  it('唯讀動作集合不顯示任何寫入按鈕，提供找人指引', async () => {
-    await show('PENDING', 'viewer')
+  it('唯讀動作集合不顯示任何寫入按鈕，提供找人指引（查核人員）', async () => {
+    await show('PENDING', 'inspector')
     for (const name of [
       '刪除這張單',
       '作廢這張單',
@@ -339,7 +340,7 @@ describe('內業單頁的動作契約', () => {
     fireEvent.click(more)
     await waitFor(() => expect(holds).toHaveLength(1))
     expect(holds).toHaveLength(1)
-    fireEvent.click(screen.getByRole('tab', { name: '照片' }))
+    fireEvent.click(screen.getByRole('tab', { name: /^照片（\d+）$/ }))
     fireEvent.click(screen.getByRole('tab', { name: '紀錄' }))
     await screen.findByText('載入更多紀錄')
     app.controls.failNext('sheets.events', {
@@ -383,7 +384,7 @@ describe('內業單頁的動作契約', () => {
       await waitFor(() => expect(items()).toBe(50))
       fireEvent.click(screen.getByText('載入更多紀錄'))
       await waitFor(() => expect(holds).toHaveLength(1))
-      fireEvent.click(screen.getByRole('tab', { name: '照片' }))
+      fireEvent.click(screen.getByRole('tab', { name: /^照片（\d+）$/ }))
       fireEvent.click(screen.getByRole('tab', { name: '紀錄' }))
       await waitFor(() => expect(items()).toBe(50))
       if (outcome === 'failure')
@@ -491,23 +492,27 @@ describe('內業單頁的動作契約', () => {
   })
 
   it.each([
-    ['一張照片涵蓋兩項', [1, 1, 0, 0, 0]],
-    ['只有總覽照', [0, 0, 0, 0, 0]],
+    ['兩項各有照片', [2, 1, 0, 0, 0]],
+    ['只有一項有照片', [1, 0, 0, 0, 0]],
     ['刪除後回到沒有照片', [0, 0, 0, 0, 0]],
-  ])(
-    '照片分頁不顯示張數：%s（沒有去重總數就不顯示假數字）',
-    async (_name, counts) => {
-      await show('COMPLETED', 'manager', (mock, id) => {
-        const sheet = mock.controls.world().sheets.find((s) => s.id === id)!
-        sheet.points.forEach((point, i) => {
-          point.photo_count = counts[i] ?? 0
-        })
+  ])('照片分頁標籤帶總張數：%s', async (_name, counts) => {
+    const total = counts.reduce((sum, n) => sum + n, 0)
+    await show('COMPLETED', 'manager', (mock, id) => {
+      const sheet = mock.controls.world().sheets.find((s) => s.id === id)!
+      sheet.points.forEach((point, i) => {
+        point.photo_count = counts[i] ?? 0
       })
-      const tab = screen.getByRole('tab', { name: '照片' })
-      expect(tab).toBeVisible()
-      expect(tab.textContent).toBe('照片')
-    },
-  )
+    })
+    const tab = screen.getByRole('tab', { name: `照片（${total}）` })
+    expect(tab).toBeVisible()
+    expect(tab.textContent).toBe(`照片（${total}）`)
+  })
+
+  it('查閱人員的單頁不顯示「弄錯了？」；查核以上照舊', async () => {
+    await show('COMPLETED', 'viewer')
+    expect(screen.queryByRole('region', { name: '弄錯了？' })).toBeNull()
+    expect(screen.queryByText('弄錯了？')).toBeNull()
+  })
 
   it('分頁放不下時提示還能左右滑', async () => {
     await show('COMPLETED')

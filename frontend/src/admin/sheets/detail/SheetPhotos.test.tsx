@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { OfficePhoto } from '../../evidence/api'
@@ -21,7 +21,7 @@ const photo = {
   item_id: 'item-1',
   is_overview: false,
   point_ids: [],
-  point_sequences: [],
+  point_sequences: [1],
   caption: 'DEMO 接頭',
   captured_at: null,
   uploaded_at: '2026-12-20T02:00:00Z',
@@ -145,5 +145,61 @@ describe('查驗單照片分頁（查閱人員也看得到，P05）', () => {
     show(['evidence.read', 'evidence.read_history'])
     await screen.findByText('給水管試壓')
     expect(screen.getByRole('option', { name: '已刪除' })).toBeInTheDocument()
+  })
+})
+
+describe('照片分頁的呈現（嵌入單頁，不是獨立頁）', () => {
+  it('沒有返回連結、標題卡與重新載入鈕；標題不搶焦點', async () => {
+    show(['evidence.read'])
+    await screen.findByText('給水管試壓')
+    expect(screen.queryByRole('link', { name: /返回/ })).toBeNull()
+    expect(screen.queryByRole('heading', { name: /｜照片/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: '重新載入' })).toBeNull()
+    expect(document.activeElement?.tagName).not.toBe('H2')
+  })
+
+  it('讀取失敗才出現重新載入', async () => {
+    vi.mocked(listOfficePhotos).mockRejectedValueOnce(new Error('down'))
+    show(['evidence.read'])
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '照片清單載入失敗',
+    )
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+    expect(await screen.findByText('給水管試壓')).toBeVisible()
+  })
+
+  it('查閱者每張只看到一張主圖（內業版），沒有現場版也沒有對照鈕', async () => {
+    show(['evidence.read'])
+    await screen.findByText('給水管試壓')
+    expect(screen.getAllByRole('img', { name: /^內業版/ })).toHaveLength(1)
+    expect(screen.queryByRole('img', { name: /^現場版/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /現場版/ })).toBeNull()
+  })
+
+  it('有 evidence.manage 的人可按「看現場版」對照', async () => {
+    show(['evidence.read', 'evidence.manage'])
+    fireEvent.click(await screen.findByRole('button', { name: '看現場版' }))
+    expect(screen.getByRole('img', { name: /^現場版/ })).toBeVisible()
+    expect(screen.getByRole('img', { name: /^內業版/ })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '收起現場版' }))
+    expect(screen.queryByRole('img', { name: /^現場版/ })).toBeNull()
+  })
+
+  it('說明用「檢查項目 1」，時間不附時區，相簿匯入只給查核人員以上', async () => {
+    const viewer = show(['evidence.read'])
+    await screen.findByText('給水管試壓')
+    expect(screen.getByText('檢查項目 1')).toBeVisible()
+    expect(screen.queryByText(/對應項次/)).toBeNull()
+    expect(document.body).not.toHaveTextContent('Asia/Taipei')
+    expect(screen.queryByText('相簿匯入')).toBeNull()
+    viewer.unmount()
+    show(['evidence.read', 'evidence.read_history'])
+    expect(await screen.findByText('相簿匯入')).toBeVisible()
+  })
+
+  it('點縮圖開大圖', async () => {
+    show(['evidence.read'])
+    fireEvent.click(await screen.findByRole('button', { name: /^查看大圖/ }))
+    expect(await screen.findByRole('dialog')).toBeVisible()
   })
 })

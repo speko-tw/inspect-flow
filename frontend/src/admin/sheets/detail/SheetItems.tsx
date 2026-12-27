@@ -170,9 +170,12 @@ function makeColumns(
 export default function SheetItems({
   points,
   pointExtras,
+  pointDetail,
 }: {
   points: SheetPoint[]
   pointExtras?: (point: SheetPoint) => ReactNode
+  /** 項目下方整列寬的明細（例如更正紀錄）；回傳空內容就不加列。 */
+  pointDetail?: (point: SheetPoint) => ReactNode
 }) {
   const columns = makeColumns(pointExtras)
   return (
@@ -184,6 +187,7 @@ export default function SheetItems({
         columns={columns}
         rows={points}
         rowKey={(p) => p.point_id}
+        renderDetail={pointDetail}
       />
     </>
   )
