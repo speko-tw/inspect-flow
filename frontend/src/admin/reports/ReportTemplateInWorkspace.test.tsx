@@ -131,6 +131,7 @@ it('報告詳情寫出使用的樣板與版次；樣板版本移除時說明真�
     preview_form: null,
     editable_fields: [],
     changes: [reason],
+    viewer_project_role: 'manager',
     template_name: '通用自主檢查表',
     template_version: 2,
     template_is_builtin: true,
@@ -163,6 +164,7 @@ it('還沒產生預覽的草稿換過樣板版本，詳情也說明', async () =
     preview_form: null,
     editable_fields: [],
     change_summary: reason,
+    viewer_project_role: 'manager',
     template_name: '示範查驗表',
     template_version: 2,
   })

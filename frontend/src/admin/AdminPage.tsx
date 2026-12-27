@@ -59,6 +59,8 @@ const OpenManyPage = lazy(() => import('./sheets/open-many/OpenManyPage'))
 const AuditLogPage = lazy(() => import('./audit-log/AuditLogPage'))
 const TemplatesPage = lazy(() => import('./templates/TemplatesPage'))
 const ReportTemplatesPage = lazy(() => import('./reports/ReportTemplatesPage'))
+const ReportHistoryPage = lazy(() => import('./reports/ReportHistoryPage'))
+const ReportWorkspace = lazy(() => import('./reports/ReportWorkspace'))
 const SuggestionRoutes = lazy(
   () => import('./templates/suggestions/SuggestionRoutes'),
 )
@@ -324,8 +326,42 @@ const PROJECT_ROUTES = (
       path={nestedRoutePath(ROUTES.projectProgress, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="reports" />}
+      element={
+        <ProjectSectionPage section="reports">
+          {(permissions) => (
+            <ReportWorkspace
+              canGenerate={permissions.includes('report.generate')}
+              canManage={permissions.includes('report.issue')}
+              canReadHistory={permissions.includes('report.read_history')}
+            />
+          )}
+        </ProjectSectionPage>
+      }
       path={nestedRoutePath(ROUTES.projectReports, ROUTES.adminShell)}
+    />
+    <Route
+      element={
+        <ProjectSectionPage section="reports">
+          {(permissions) => (
+            <ReportWorkspace
+              canGenerate={permissions.includes('report.generate')}
+              canManage={permissions.includes('report.issue')}
+              canReadHistory={permissions.includes('report.read_history')}
+            />
+          )}
+        </ProjectSectionPage>
+      }
+      path={nestedRoutePath(ROUTES.projectReport, ROUTES.adminShell)}
+    />
+    <Route
+      element={
+        <ProjectSectionPage section="reports">
+          <AdminRouteSuspense>
+            <ReportHistoryPage />
+          </AdminRouteSuspense>
+        </ProjectSectionPage>
+      }
+      path={nestedRoutePath(ROUTES.projectReportHistory, ROUTES.adminShell)}
     />
     {/* 靜態開單入口先於單頁識別字；寫入權限與專案狀態由頁面覆核。 */}
     <Route

@@ -1,7 +1,14 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { useState } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { HttpError } from '../../http'
 import * as api from './api'
@@ -15,9 +22,10 @@ vi.mock('./api', async (original) => ({
   getReport: vi.fn(),
 }))
 const detail = {
+  viewer_project_role: 'manager',
   id: 'r1',
   document_number: 'DEMO-001',
-  revision_label: 'A',
+  letter: 'A',
   revision: 1,
   status: 'PENDING_ISSUE',
   snapshot_id: 'reviewed',
@@ -30,12 +38,16 @@ const update = vi.fn()
 const open = vi.fn()
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-26T04:00:00Z'))
+  vi.mocked(api.reviseReport).mockResolvedValue({ report_id: 'r2' })
   vi.mocked(api.getReport).mockResolvedValue(detail)
   vi.mocked(api.reportHistory).mockResolvedValue({
     items: [],
     next_cursor: null,
   })
 })
+afterEach(() => vi.useRealTimers())
 function show(
   value = detail,
   archived = false,
@@ -78,7 +90,7 @@ it('確認列出編號、版次與不符合，必帶核對識別且連按只送�
   )
   expect(warning).not.toHaveTextContent('要先改善請按')
   expect(screen.getByText(/DEMO-001/)).toBeVisible()
-  const confirm = screen.getByRole('button', { name: '仍要核發' })
+  const confirm = screen.getByRole('button', { name: '確認核發' })
   fireEvent.click(confirm)
   fireEvent.click(confirm)
   await waitFor(() =>
@@ -109,9 +121,138 @@ it('並行變更載入最新並要求重新核對', async () => {
   )
   show()
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-  fireEvent.click(screen.getByRole('button', { name: '仍要核發' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
   await screen.findByText(/內容剛被更新，請重新核對/)
   expect(update).toHaveBeenCalled()
+})
+it('過期預覽保留停用核發，並以描述連到重新產生原因', () => {
+  show({
+    ...detail,
+    preview_stale: true,
+    change_summary: '版次或送出次數已更新，請重新產生預覽',
+  })
+  const issue = screen.getByRole('button', { name: '核發報告' })
+  expect(issue).toBeDisabled()
+  expect(
+    document.getElementById(issue.getAttribute('aria-describedby')!),
+  ).toHaveTextContent('版次或送出次數已更新，請重新產生預覽')
+})
+it('正式版有新版編輯中時保留正式下載並可開啟更正草稿', () => {
+  const working = { report_id: 'r2', status: 'DRAFT', letter: 'A', send_no: 2 }
+  show({
+    ...detail,
+    status: 'ISSUED',
+    working,
+    issued_downloads: { docx: null, pdf: '/issued.pdf' },
+  })
+  expect(screen.getByText('正在更正')).toBeVisible()
+  expect(screen.getByText(/新版編輯中：版次 A，待核發/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '看更正中的草稿' }))
+  expect(open).toHaveBeenCalledWith('r2')
+  expect(screen.getByRole('link', { name: '下載正式 PDF' })).toBeVisible()
+})
+it.each([
+  [{ sent_on: null }, /已核發，還沒送出/],
+  [
+    { sent_on: '2026-12-20' },
+    /已送出（2026\/12\/20），等業主回覆接不接受查驗/,
+  ],
+  [
+    {
+      sent_on: '2026-12-20',
+      owner_response: { kind: 'OWNER_ACCEPTED', occurred_on: '2026-12-22' },
+    },
+    /業主已接受（2026\/12\/22）/,
+  ],
+  [
+    {
+      sent_on: '2026-12-20',
+      owner_response: { kind: 'OWNER_REJECTED', occurred_on: '2026-12-22' },
+    },
+    /業主不接受（2026\/12\/22）.*更正後還是版次 A/,
+  ],
+  [
+    { sent_on: '2026-12-20', paper_returned_on: '2026-12-23' },
+    /業主退回紙本（2026\/12\/23）.*新版會進到下一個版次字母/,
+  ],
+  [{}, /這是現行核發版.*PDF 查看、列印或交付業主/],
+] as const)('已核發唯讀狀態句符合新舊契約', (fields, expected) => {
+  show({ ...detail, status: 'ISSUED', ...fields } as api.ReportDetail)
+  expect(screen.getByText(expected)).toBeVisible()
+  expect(screen.queryByText(/請業主簽名/)).toBeNull()
+})
+it.each(['DRAFT', 'GENERATING', 'PENDING_ISSUE', 'EXPIRED'])(
+  '新版更正橫幅在核發前保留：%s',
+  (status) => {
+    show({
+      ...detail,
+      status,
+      revision: 2,
+      numbering: { letter: 'A', send_no: 3, provisional: true },
+      revision_note: '修正照片說明',
+    })
+    expect(screen.getByText(/還是版次 A，這會是第 3 次送出/)).toBeVisible()
+    expect(screen.getByText('要改的：修正照片說明')).toBeVisible()
+    expect(screen.queryByText('修訂說明：修正照片說明')).toBeNull()
+  },
+)
+it.each(['ISSUED', 'SUPERSEDED'])('核發後移除新版更正橫幅：%s', (status) => {
+  show({
+    ...detail,
+    status,
+    revision: 2,
+    numbering: { letter: 'A', send_no: 3, provisional: false },
+    revision_note: '修正照片說明',
+  })
+  expect(screen.queryByText(/還是版次 A，這會是第 3 次送出/)).toBeNull()
+  expect(screen.queryByText('要改的：修正照片說明')).toBeNull()
+  expect(screen.getByText('修訂說明：修正照片說明')).toBeVisible()
+})
+it('有效待核發由核發為主操作，工程師可見可用按鈕', () => {
+  show()
+  expect(screen.getByRole('button', { name: '核發報告' })).toHaveClass(
+    'btn-primary',
+  )
+})
+it.each([
+  ['report.preview_changed', '預覽剛被更新，請重新核對最新預覽。'],
+  ['report.numbering_changed', '版次或送出次數已更新，請重新產生預覽'],
+] as const)('%s 留在核發框並重新載入新 snapshot', async (code, message) => {
+  vi.mocked(api.issueReport).mockRejectedValueOnce(new HttpError(409, code))
+  // 409 會先讀回一次；使用者重載時，伺服器仍回同一份新快照。
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...detail,
+    snapshot_id: 'new-snapshot',
+  })
+  show()
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
+  expect(await screen.findByText(message)).toBeVisible()
+  expect(screen.getByRole('heading', { name: '核發這份報告？' })).toBeVisible()
+  expect(screen.getByRole('button', { name: '確認核發' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '確認核發' })).toBeEnabled(),
+  )
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
+  await waitFor(() => expect(api.issueReport).toHaveBeenCalledTimes(2))
+  expect(api.getReport).toHaveBeenCalledTimes(2)
+  expect(api.issueReport).toHaveBeenNthCalledWith(1, 'p1', 'r1', 'reviewed')
+  expect(api.issueReport).toHaveBeenNthCalledWith(
+    2,
+    'p1',
+    'r1',
+    'new-snapshot',
+  )
+  // 父層仍持有原 props，不可蓋過使用者重載後核對的識別。
+  expect(detail.snapshot_id).toBe('reviewed')
+  await waitFor(() =>
+    expect(api.issueReport).toHaveBeenLastCalledWith(
+      'p1',
+      'r1',
+      'new-snapshot',
+    ),
+  )
 })
 it('舊格式預覽被拒絕核發時說系統已更新，不說資料改過', async () => {
   vi.mocked(api.issueReport).mockRejectedValue(
@@ -119,7 +260,7 @@ it('舊格式預覽被拒絕核發時說系統已更新，不說資料改過', a
   )
   show()
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-  fireEvent.click(screen.getByRole('button', { name: '仍要核發' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
   await screen.findByText('系統已更新，請重新產生預覽，核對後再核發。')
   expect(screen.queryByText(/資料已變動|內容剛被更新/)).toBeNull()
   expect(update).toHaveBeenCalled()
@@ -139,18 +280,32 @@ it('#1295：查閱人員看核發版，說明寫怎麼看，不叫他請業主�
     can_issue: false,
     issued_downloads: { docx: '/a.docx', pdf: '/a.pdf' },
   } as api.ReportDetail
-  const view = show({ ...issued, can_read_history: false })
-  expect(
-    screen.getByText(
-      '這是現行核發版，可以下載 PDF 查看或列印。內容需要更正時，請聯絡專案經理。',
-    ),
-  ).toBeVisible()
+  const view = show({
+    ...issued,
+    can_read_history: false,
+    viewer_project_role: 'viewer',
+  })
+  expect(screen.queryByText(/這是現行核發版，可以下載 PDF/)).toBeNull()
   expect(screen.queryByText(/請業主簽名|系統不會幫你寄出/)).toBeNull()
-  expect(screen.getByRole('link', { name: '下載正式 PDF' })).toBeVisible()
+  expect(screen.getByRole('link', { name: '下載 PDF' })).toBeVisible()
   view.unmount()
   // 查核人員以上負責送出，下一步說明不變。
   show(issued)
-  expect(screen.getByText(/列印 → 請業主簽名/)).toBeVisible()
+  expect(
+    screen.getByText(/系統不會幫你寄出.*下載 PDF 查看、列印或交付業主/),
+  ).toBeVisible()
+})
+it('查閱人員不顯示已送出的內部狀態句', () => {
+  show({
+    ...detail,
+    status: 'ISSUED',
+    can_issue: false,
+    can_read_history: false,
+    viewer_project_role: 'viewer',
+    sent_on: '2026-12-20T01:00:00Z',
+  } as api.ReportDetail)
+  expect(screen.queryByText(/已送出（2026\/12\/20）/)).toBeNull()
+  expect(screen.queryByText(/現行核發版，可以下載 PDF/)).toBeNull()
 })
 it('現行核發版的說明是兩個段落，ⓘ 只出現在第一段', () => {
   show({
@@ -177,13 +332,18 @@ it('正式版下載與下一步，出新版保留中文修訂說明', async () =
     'href',
     '/a.pdf',
   )
-  fireEvent.click(screen.getByRole('button', { name: '出新版' }))
-  fireEvent.change(screen.getByLabelText('修訂說明'), {
+  fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+  fireEvent.change(screen.getByLabelText('要改什麼、為什麼'), {
     target: { value: '更正管線位置' },
   })
-  fireEvent.click(screen.getByRole('button', { name: '建立新版草稿' }))
+  fireEvent.click(screen.getByRole('button', { name: '開始更正' }))
   await waitFor(() =>
-    expect(api.reviseReport).toHaveBeenCalledWith('p1', 'r1', '更正管線位置'),
+    expect(api.reviseReport).toHaveBeenCalledWith(
+      'p1',
+      'r1',
+      '更正管線位置',
+      undefined,
+    ),
   )
   expect(open).toHaveBeenCalledWith(
     'r2',
@@ -204,7 +364,7 @@ it.each(['issued', 'pending', 'unknown'] as const)(
       })
     show()
     fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-    fireEvent.click(screen.getByRole('button', { name: '仍要核發' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
     await waitFor(() => expect(api.getReport).toHaveBeenCalledWith('p1', 'r1'))
     if (result === 'issued') {
       await waitFor(() =>
@@ -212,14 +372,34 @@ it.each(['issued', 'pending', 'unknown'] as const)(
           expect.objectContaining({ status: 'ISSUED' }),
         ),
       )
-      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(
+        screen.queryByRole('group', {
+          name: '核發這份報告？',
+        }),
+      ).toBeNull()
     } else if (result === 'pending') {
-      expect(await screen.findByText(/仍待核發/)).toBeVisible()
+      const message = await screen.findByText(/仍待核發/)
+      expect(
+        within(
+          screen.getByRole('group', {
+            name: '核發這份報告？',
+          }),
+        ).getByText(/仍待核發/),
+      ).toBe(message)
+      expect(screen.getByRole('button', { name: '確認核發' })).toBeDisabled()
     } else {
       expect(
         await screen.findByText(/無法確認是否已核發，請重新整理/),
       ).toBeVisible()
       expect(screen.queryByRole('button', { name: '核發報告' })).toBeNull()
+      expect(
+        within(
+          screen.getByRole('group', {
+            name: '核發這份報告？',
+          }),
+        ).getByText(/無法確認是否已核發/),
+      ).toBeVisible()
+      expect(screen.getByRole('button', { name: '確認核發' })).toBeDisabled()
     }
     expect(screen.queryByText(/尚未提供正式檔/)).toBeNull()
   },
@@ -252,7 +432,7 @@ it.each([
   vi.mocked(api.issueReport).mockRejectedValue(error)
   show()
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-  fireEvent.click(screen.getByRole('button', { name: '仍要核發' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
   expect(await screen.findByText(message)).toBeVisible()
   expect(screen.queryByText(/轉檔服務/)).toBeNull()
 })
@@ -263,9 +443,9 @@ it('已有工作版直接提供入口，不再讓人填無效修訂說明', asyn
       {
         report_id: 'r2',
         revision: 2,
-        revision_letter: 'B',
+        letter: 'B',
         status: 'DRAFT',
-        is_current: false,
+        lifecycle: 'WORKING',
         issued_at: null,
         issued_by_name: null,
         revision_note: 'DEMO 更正',
@@ -274,9 +454,11 @@ it('已有工作版直接提供入口，不再讓人填無效修訂說明', asyn
     next_cursor: null,
   })
   show({ ...detail, status: 'ISSUED', has_working_revision: true })
-  fireEvent.click(await screen.findByRole('button', { name: '看新版 B' }))
+  fireEvent.click(
+    await screen.findByRole('button', { name: '看更正中的草稿' }),
+  )
   expect(open).toHaveBeenCalledWith('r2')
-  expect(screen.queryByRole('button', { name: '出新版' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '更正這份報告' })).toBeNull()
 })
 
 it('新版衝突重新抓歷史，錯誤只顯示一次並提供新版入口', async () => {
@@ -289,8 +471,8 @@ it('新版衝突重新抓歷史，錯誤只顯示一次並提供新版入口', a
     new HttpError(409, 'report.revision_exists'),
   )
   show({ ...detail, status: 'ISSUED' })
-  fireEvent.click(screen.getByRole('button', { name: '出新版' }))
-  fireEvent.change(screen.getByLabelText('修訂說明'), {
+  fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+  fireEvent.change(screen.getByLabelText('要改什麼、為什麼'), {
     target: { value: 'DEMO 更正' },
   })
   vi.mocked(api.reportHistory).mockResolvedValue({
@@ -298,9 +480,9 @@ it('新版衝突重新抓歷史，錯誤只顯示一次並提供新版入口', a
       {
         report_id: 'r2',
         revision: 2,
-        revision_letter: 'B',
+        letter: 'B',
         status: 'DRAFT',
-        is_current: false,
+        lifecycle: 'WORKING',
         issued_at: null,
         issued_by_name: null,
         revision_note: 'DEMO 同事更正',
@@ -308,9 +490,11 @@ it('新版衝突重新抓歷史，錯誤只顯示一次並提供新版入口', a
     ],
     next_cursor: null,
   })
-  fireEvent.click(screen.getByRole('button', { name: '建立新版草稿' }))
-  expect(await screen.findByRole('button', { name: '看新版 B' })).toBeVisible()
-  expect(screen.getAllByText(/已經有新版草稿/)).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: '開始更正' }))
+  expect(
+    await screen.findByRole('button', { name: '看更正中的草稿' }),
+  ).toBeVisible()
+  expect(screen.getByText(/已經有新版草稿/)).toBeVisible()
   expect(api.reportHistory).toHaveBeenCalledTimes(2)
 })
 
@@ -318,8 +502,8 @@ it('建立新版回應遺失仍先重讀報告與歷史', async () => {
   vi.mocked(api.reviseReport).mockRejectedValue(new Error('network'))
   vi.mocked(api.getReport).mockResolvedValue({ ...detail, status: 'ISSUED' })
   show({ ...detail, status: 'ISSUED' })
-  fireEvent.click(screen.getByRole('button', { name: '出新版' }))
-  fireEvent.change(screen.getByLabelText('修訂說明'), {
+  fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+  fireEvent.change(screen.getByLabelText('要改什麼、為什麼'), {
     target: { value: 'DEMO 更正' },
   })
   vi.mocked(api.reportHistory).mockResolvedValue({
@@ -327,9 +511,9 @@ it('建立新版回應遺失仍先重讀報告與歷史', async () => {
       {
         report_id: 'r2',
         revision: 2,
-        revision_letter: 'B',
+        letter: 'B',
         status: 'DRAFT',
-        is_current: false,
+        lifecycle: 'WORKING',
         issued_at: null,
         issued_by_name: null,
         revision_note: 'DEMO 更正',
@@ -337,65 +521,210 @@ it('建立新版回應遺失仍先重讀報告與歷史', async () => {
     ],
     next_cursor: null,
   })
-  fireEvent.click(screen.getByRole('button', { name: '建立新版草稿' }))
+  fireEvent.click(screen.getByRole('button', { name: '開始更正' }))
   await waitFor(() => expect(api.getReport).toHaveBeenCalledWith('p1', 'r1'))
   await waitFor(() =>
     expect(open).toHaveBeenCalledWith('r2', expect.stringContaining('新版 B')),
   )
 })
 
-it('歷史切換列出修訂說明，單版不顯示歷史', async () => {
+it('舊版保留現行版入口，完整版次移至獨立紀錄頁', async () => {
   vi.mocked(api.reportHistory).mockResolvedValue({
     items: [
       {
         report_id: 'r2',
         revision: 2,
-        revision_letter: 'B',
+        letter: 'B',
         status: 'ISSUED',
         issued_at: null,
         issued_by_name: '示範經理',
         revision_note: '更正位置',
-        is_current: true,
+        lifecycle: 'CURRENT',
       },
       {
         report_id: 'r1',
         revision: 1,
-        revision_letter: 'A',
+        letter: 'A',
         status: 'SUPERSEDED',
         issued_at: null,
         issued_by_name: '示範經理',
         revision_note: null,
-        is_current: false,
+        lifecycle: 'SUPERSEDED_SENT',
       },
     ],
     next_cursor: null,
   })
-  show()
-  fireEvent.click(await screen.findByText('版次歷史（2）'))
-  expect(screen.getByText('更正位置')).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: '版次 B・現行版' }))
+  show({ ...detail, status: 'SUPERSEDED' })
+  fireEvent.click(await screen.findByRole('button', { name: '看現行版' }))
+  expect(screen.queryByText('版次歷史（2）')).toBeNull()
   expect(open).toHaveBeenCalledWith('r2')
 })
 
 it('輸入中文後修訂說明仍保有固定標籤，可持續組字', () => {
   show({ ...detail, status: 'ISSUED' })
-  fireEvent.click(screen.getByRole('button', { name: '出新版' }))
-  const field = screen.getByLabelText('修訂說明', { exact: true })
+  fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+  const field = screen.getByLabelText('要改什麼、為什麼', { exact: true })
   fireEvent.compositionStart(field)
   fireEvent.change(field, { target: { value: '更正管線位置' } })
-  expect(screen.getByLabelText('修訂說明', { exact: true })).toBe(field)
+  expect(screen.getByLabelText('要改什麼、為什麼', { exact: true })).toBe(
+    field,
+  )
   fireEvent.keyDown(field, { key: 'Enter', isComposing: true })
   fireEvent.compositionEnd(field)
   expect(api.reviseReport).not.toHaveBeenCalled()
   expect(field).toHaveValue('更正管線位置')
 })
 
+it('新版契約：補登已送出的前版並帶送出日期', async () => {
+  show({
+    ...detail,
+    status: 'ISSUED',
+    sent_on: null,
+    numbering: { letter: 'A' },
+  } as api.ReportDetail)
+  fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+  fireEvent.click(screen.getByLabelText('已送出（補登送出）'))
+  fireEvent.change(screen.getByLabelText('送出日期'), {
+    target: { value: '2026-12-25' },
+  })
+  fireEvent.change(screen.getByLabelText('要改什麼、為什麼'), {
+    target: { value: '更正位置' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '開始更正' }))
+  await waitFor(() =>
+    expect(api.reviseReport).toHaveBeenCalledWith('p1', 'r1', '更正位置', {
+      previous_sent: true,
+      previous_sent_on: '2026-12-25',
+    }),
+  )
+})
+
+it('新版契約：未送前版不帶送出日期', async () => {
+  show({
+    ...detail,
+    status: 'ISSUED',
+    sent_on: null,
+    numbering: { letter: 'A' },
+  } as api.ReportDetail)
+  fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+  fireEvent.click(screen.getByLabelText('還沒送出'))
+  fireEvent.change(screen.getByLabelText('要改什麼、為什麼'), {
+    target: { value: '更正位置' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '開始更正' }))
+  await waitFor(() =>
+    expect(api.reviseReport).toHaveBeenCalledWith('p1', 'r1', '更正位置', {
+      previous_sent: false,
+    }),
+  )
+})
+
+it('前版已送出時省略 previous_sent，舊契約只送修訂說明', async () => {
+  show({
+    ...detail,
+    status: 'ISSUED',
+    sent_on: '2026-12-20',
+    numbering: { letter: 'A' },
+  } as api.ReportDetail)
+  fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+  expect(screen.queryByText('前一份已送出給業主了嗎？')).toBeNull()
+  fireEvent.change(screen.getByLabelText('要改什麼、為什麼'), {
+    target: { value: '更正位置' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '開始更正' }))
+  await waitFor(() =>
+    expect(api.reviseReport).toHaveBeenCalledWith(
+      'p1',
+      'r1',
+      '更正位置',
+      undefined,
+    ),
+  )
+})
+
+it('legacy revision_note only sends the note', async () => {
+  show({ ...detail, status: 'ISSUED', revision_note: '歷史說明' })
+  fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+  fireEvent.change(screen.getByLabelText('要改什麼、為什麼'), {
+    target: { value: 'legacy 修正' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '開始更正' }))
+  await waitFor(() =>
+    expect(api.reviseReport).toHaveBeenCalledWith(
+      'p1',
+      'r1',
+      'legacy 修正',
+      undefined,
+    ),
+  )
+})
+
+it(
+  [
+    'paper return keeps numbering context',
+    'and allows date boundary values',
+  ].join(' '),
+  async () => {
+    show({
+      ...detail,
+      status: 'ISSUED',
+      sent_on: null,
+      paper_returned_on: '2026-12-20',
+      issued_at: '2026-12-20T00:00:00Z',
+    } as api.ReportDetail)
+    fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+    fireEvent.click(screen.getByLabelText('已送出（補登送出）'))
+    const date = screen.getByLabelText('送出日期')
+    fireEvent.change(date, { target: { value: '2026-12-20' } })
+    expect(date).toHaveAttribute('aria-invalid', 'false')
+    fireEvent.change(date, { target: { value: '2026-12-26' } })
+    expect(date).toHaveAttribute('aria-invalid', 'false')
+    fireEvent.change(screen.getByLabelText('要改什麼、為什麼'), {
+      target: { value: '紙本退回更正' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '開始更正' }))
+    await waitFor(() =>
+      expect(api.reviseReport).toHaveBeenCalledWith(
+        'p1',
+        'r1',
+        '紙本退回更正',
+        {
+          previous_sent: true,
+          previous_sent_on: '2026-12-26',
+        },
+      ),
+    )
+  },
+)
+
+it.each(['', '2026-12-19', '2026-12-27'])(
+  'invalid補登日期 %s blocks revise',
+  (dateValue) => {
+    show({
+      ...detail,
+      status: 'ISSUED',
+      sent_on: null,
+      issued_at: '2026-12-20T00:00:00Z',
+    } as api.ReportDetail)
+    fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+    fireEvent.click(screen.getByLabelText('已送出（補登送出）'))
+    const date = screen.getByLabelText('送出日期')
+    fireEvent.change(date, { target: { value: dateValue } })
+    fireEvent.change(screen.getByLabelText('要改什麼、為什麼'), {
+      target: { value: '修正' },
+    })
+    expect(date).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('button', { name: '開始更正' })).toBeDisabled()
+    expect(api.reviseReport).not.toHaveBeenCalled()
+  },
+)
+
 it('依核可原型先填修訂說明，空白不能建立新版', () => {
   show({ ...detail, status: 'ISSUED' })
-  fireEvent.click(screen.getByRole('button', { name: '出新版' }))
-  const confirm = screen.getByRole('button', { name: '建立新版草稿' })
+  fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+  const confirm = screen.getByRole('button', { name: '開始更正' })
   expect(confirm).toBeDisabled()
-  const field = screen.getByLabelText('修訂說明', { exact: true })
+  const field = screen.getByLabelText('要改什麼、為什麼', { exact: true })
   fireEvent.change(field, { target: { value: '   ' } })
   expect(confirm).toBeDisabled()
   fireEvent.click(confirm)
@@ -423,7 +752,7 @@ it('閘道帶未知分類也先確認狀態，不把 503 當成尚未核發', as
   vi.mocked(api.getReport).mockResolvedValue({ ...detail, status: 'ISSUED' })
   show()
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-  fireEvent.click(screen.getByRole('button', { name: '仍要核發' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
   await waitFor(() =>
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'ISSUED' }),
@@ -444,16 +773,26 @@ it.each(['unknown', 'not-found'] as const)(
         status: 'ISSUED',
       })
     show({ ...detail, status: 'ISSUED' })
-    fireEvent.click(screen.getByRole('button', { name: '出新版' }))
-    fireEvent.change(screen.getByLabelText('修訂說明'), {
+    fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+    fireEvent.change(screen.getByLabelText('要改什麼、為什麼'), {
       target: { value: 'DEMO 保留說明' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '建立新版草稿' }))
-    if (result === 'unknown')
-      expect(await screen.findByText(/無法確認是否已建立新版/)).toBeVisible()
-    else {
+    fireEvent.click(screen.getByRole('button', { name: '開始更正' }))
+    if (result === 'unknown') {
+      const message = await screen.findByText(/無法確認是否已建立新版/)
+      expect(
+        within(
+          screen.getByRole('group', {
+            name: '更正這份報告',
+          }),
+        ).getByText(/無法確認是否已建立新版/),
+      ).toBe(message)
+      expect(screen.getByRole('button', { name: '開始更正' })).toBeDisabled()
+    } else {
       expect(await screen.findByText(/尚未找到新版草稿/)).toBeVisible()
-      expect(screen.getByLabelText('修訂說明')).toHaveValue('DEMO 保留說明')
+      expect(screen.getByLabelText('要改什麼、為什麼')).toHaveValue(
+        'DEMO 保留說明',
+      )
     }
     expect(open).not.toHaveBeenCalled()
   },
@@ -462,13 +801,13 @@ it.each(['unknown', 'not-found'] as const)(
 const draftB = {
   report_id: 'r2',
   revision: 2,
-  revision_letter: 'B',
+  letter: 'B',
   status: 'DRAFT',
-  is_current: false,
+  lifecycle: 'WORKING',
   issued_at: null,
   issued_by_name: null,
   revision_note: 'DEMO 更正',
-}
+} satisfies api.ReportVersion
 
 function pendingRead<T>() {
   let release!: (value: T) => void
@@ -486,7 +825,7 @@ it('核發回應遺失重新確認期間，說的是核發不是建立新版', a
   vi.mocked(api.getReport).mockReturnValue(latest.promise)
   show()
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-  fireEvent.click(screen.getByRole('button', { name: '仍要核發' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
   await waitFor(() => expect(api.getReport).toHaveBeenCalled())
   expect(screen.getByText(/正在核發/)).toBeVisible()
   expect(screen.queryByText(/正在建立新版草稿/)).toBeNull()
@@ -498,11 +837,11 @@ it('建立新版回應遺失重新確認期間，說的是建立新版', async (
   vi.mocked(api.reviseReport).mockRejectedValue(new Error('network'))
   vi.mocked(api.getReport).mockReturnValue(latest.promise)
   show({ ...detail, status: 'ISSUED' })
-  fireEvent.click(screen.getByRole('button', { name: '出新版' }))
-  fireEvent.change(screen.getByLabelText('修訂說明'), {
+  fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+  fireEvent.change(screen.getByLabelText('要改什麼、為什麼'), {
     target: { value: 'DEMO 更正' },
   })
-  fireEvent.click(screen.getByRole('button', { name: '建立新版草稿' }))
+  fireEvent.click(screen.getByRole('button', { name: '開始更正' }))
   expect(await screen.findByText(/正在建立新版草稿/)).toBeVisible()
   expect(screen.queryByText(/正在核發/)).toBeNull()
   latest.release({ ...detail, status: 'ISSUED' })
@@ -515,7 +854,7 @@ it('剛核發完，舊歷史裡自己的待核發列不算新版進行中', asyn
         ...draftB,
         report_id: 'r1',
         revision: 1,
-        revision_letter: 'A',
+        letter: 'A',
         status: 'PENDING_ISSUE',
       },
     ],
@@ -527,7 +866,7 @@ it('剛核發完，舊歷史裡自己的待核發列不算新版進行中', asyn
     issued_downloads: { docx: '/a.docx', pdf: '/a.pdf' },
   })
   await waitFor(() => expect(api.reportHistory).toHaveBeenCalled())
-  expect(screen.getByRole('button', { name: '出新版' })).toBeVisible()
+  expect(screen.getByRole('button', { name: '更正這份報告' })).toBeVisible()
   expect(screen.queryByText(/進行中，核發前這一版仍是現行版/)).toBeNull()
   expect(screen.queryByRole('button', { name: /看新版/ })).toBeNull()
 })
@@ -536,11 +875,11 @@ it('無法確認是否建立新版，重新整理後一併重抓歷史並出現�
   vi.mocked(api.reviseReport).mockRejectedValue(new Error('network'))
   vi.mocked(api.getReport).mockRejectedValue(new Error('offline'))
   show({ ...detail, status: 'ISSUED' })
-  fireEvent.click(screen.getByRole('button', { name: '出新版' }))
-  fireEvent.change(screen.getByLabelText('修訂說明'), {
+  fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+  fireEvent.change(screen.getByLabelText('要改什麼、為什麼'), {
     target: { value: 'DEMO 更正' },
   })
-  fireEvent.click(screen.getByRole('button', { name: '建立新版草稿' }))
+  fireEvent.click(screen.getByRole('button', { name: '開始更正' }))
   await screen.findByText(/無法確認是否已建立新版/)
   vi.mocked(api.getReport).mockResolvedValue({
     ...detail,
@@ -552,7 +891,9 @@ it('無法確認是否建立新版，重新整理後一併重抓歷史並出現�
     next_cursor: null,
   })
   fireEvent.click(screen.getByRole('button', { name: '重新整理' }))
-  fireEvent.click(await screen.findByRole('button', { name: '看新版 B' }))
+  fireEvent.click(
+    await screen.findByRole('button', { name: '看更正中的草稿' }),
+  )
   expect(open).toHaveBeenCalledWith('r2')
 })
 
@@ -561,7 +902,7 @@ it('重新整理仍連不上時明說還是連不上，按鈕可再按', async (
   vi.mocked(api.getReport).mockRejectedValue(new Error('offline'))
   show()
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-  fireEvent.click(screen.getByRole('button', { name: '仍要核發' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
   await screen.findByText(/無法確認是否已核發/)
   fireEvent.click(screen.getByRole('button', { name: '重新整理' }))
   expect(await screen.findByText(/還是連不上/)).toBeVisible()
@@ -577,13 +918,13 @@ it('核發確認框：樣板名稱、版次與是否內建照後端回傳顯示'
   })
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
   expect(
-    screen.getByText('使用樣板：廠內通用表・v1（系統內建）'),
+    screen.getByText(/報告樣板：廠內通用表・v1（系統內建）/),
   ).toBeVisible()
   expect(screen.queryByText(/demonstration/)).toBeNull()
   view.unmount()
   show({ ...detail, template_name: '示範廠自訂樣板', template_version: 3 })
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-  expect(screen.getByText('使用樣板：示範廠自訂樣板・v3')).toBeVisible()
+  expect(screen.getByText(/報告樣板：示範廠自訂樣板・v3/)).toBeVisible()
 })
 
 function ArchiveHost() {
@@ -600,7 +941,7 @@ function ArchiveHost() {
   )
 }
 
-it('核發被封存拒絕：操作區內說明這次沒有核發', async () => {
+it('核發被封存拒絕：對話框內說明且禁止再次確認', async () => {
   vi.mocked(api.issueReport).mockRejectedValue(
     new HttpError(409, 'project.archived'),
   )
@@ -610,10 +951,141 @@ it('核發被封存拒絕：操作區內說明這次沒有核發', async () => {
     />,
   )
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-  fireEvent.click(screen.getByRole('button', { name: '仍要核發' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
   const note = await screen.findByText(/這次沒有核發/)
-  expect(note.closest('.report-action-region')).not.toBeNull()
+  expect(
+    within(
+      screen.getByRole('group', {
+        name: '核發這份報告？',
+      }),
+    ).getByText(/這次沒有核發/),
+  ).toBe(note)
+  expect(screen.getByRole('button', { name: '確認核發' })).toBeDisabled()
+  expect(api.issueReport).toHaveBeenCalledTimes(1)
   expect(screen.queryByRole('button', { name: '核發報告' })).toBeNull()
+})
+
+it('核發衝突重新載入後仍過期，不可再次核發舊快照', async () => {
+  vi.mocked(api.issueReport).mockRejectedValueOnce(
+    new HttpError(409, 'report.numbering_changed'),
+  )
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...detail,
+    snapshot_id: 'stale-snapshot',
+    preview_stale: true,
+  })
+  show()
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
+  expect(
+    await screen.findByText('版次或送出次數已更新，請重新產生預覽'),
+  ).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+  expect(await screen.findByText('預覽已過期，請重新產生預覽。')).toBeVisible()
+  expect(screen.getByRole('button', { name: '確認核發' })).toBeDisabled()
+  expect(api.issueReport).toHaveBeenCalledTimes(1)
+})
+
+/** 模擬重產成功訊號，父層不重掛核發區，保留交易結果守門。 */
+function RegeneratedPreviewHost() {
+  const [generation, setGeneration] = useState(0)
+  return (
+    <>
+      <button type="button" onClick={() => setGeneration((tick) => tick + 1)}>
+        完成重產
+      </button>
+      <ReportVersionPanel
+        detail={{
+          ...detail,
+          snapshot_id: generation ? 'regenerated-snapshot' : 'reviewed',
+        }}
+        projectId="p1"
+        archived={false}
+        generatedTick={generation}
+        onChanged={update}
+        onOpen={open}
+      />
+    </>
+  )
+}
+
+function showRegeneratedPreview() {
+  render(
+    <RouterProvider
+      router={createMemoryRouter([
+        { path: '/', element: <RegeneratedPreviewHost /> },
+      ])}
+    />,
+  )
+}
+
+it('成功重產清掉前次核發錯誤，必須重新核對新快照', async () => {
+  vi.mocked(api.issueReport).mockRejectedValueOnce(
+    new HttpError(409, 'report.source_changed'),
+  )
+  showRegeneratedPreview()
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
+  expect(await screen.findByText(/內容剛被更新，請重新核對/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '完成重產' }))
+  expect(screen.queryByText(/內容剛被更新，請重新核對/)).toBeNull()
+  expect(screen.queryByRole('group', { name: '核發這份報告？' })).toBeNull()
+  expect(api.issueReport).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
+  await waitFor(() =>
+    expect(api.issueReport).toHaveBeenNthCalledWith(
+      2,
+      'p1',
+      'r1',
+      'regenerated-snapshot',
+    ),
+  )
+})
+
+it('重產訊號不得解除未知核發結果的守門', async () => {
+  vi.mocked(api.issueReport).mockRejectedValue(new Error('network'))
+  vi.mocked(api.getReport).mockRejectedValue(new Error('offline'))
+  showRegeneratedPreview()
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
+  expect(await screen.findByText(/無法確認是否已核發/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '完成重產' }))
+  expect(screen.getByText(/無法確認是否已核發/)).toBeVisible()
+  const modal = screen.getByRole('group', { name: '核發這份報告？' })
+  const confirm = within(modal).getByRole('button', { name: '確認核發' })
+  expect(confirm).toBeDisabled()
+  fireEvent.click(confirm)
+  expect(api.issueReport).toHaveBeenCalledTimes(1)
+  expect(within(modal).getByRole('button', { name: '重新整理' })).toBeEnabled()
+})
+
+it('檔案與表單不占主要操作列，保留原下載入口', () => {
+  show(detail, false, {
+    actions: <button type="button">重新產生</button>,
+    fileActions: (
+      <>
+        <a href="/preview.pdf">下載預覽 PDF</a>
+        <a href="/preview.docx">下載預覽 DOCX</a>
+        <button type="button">修改報告表單</button>
+      </>
+    ),
+  })
+  const primary = within(screen.getByLabelText('報告主要操作'))
+  expect(primary.getByRole('button', { name: '核發報告' })).toBeVisible()
+  expect(primary.getByRole('button', { name: '重新產生' })).toBeVisible()
+  expect(primary.queryByRole('link')).toBeNull()
+  expect(primary.queryByRole('button', { name: '修改報告表單' })).toBeNull()
+  const files = within(screen.getByLabelText('報告檔案與表單'))
+  expect(files.getByRole('link', { name: '下載預覽 PDF' })).toHaveAttribute(
+    'href',
+    '/preview.pdf',
+  )
+  expect(files.getByRole('link', { name: '下載預覽 DOCX' })).toHaveAttribute(
+    'href',
+    '/preview.docx',
+  )
+  expect(files.getByRole('button', { name: '修改報告表單' })).toBeVisible()
 })
 
 it('內建管理員在核發操作位置看見本人帳號提示', () => {
@@ -636,8 +1108,8 @@ it('內建管理員仍可依一般權限出新版', () => {
     can_revise: true,
     issue_requires_named_account: true,
   })
-  fireEvent.click(screen.getByRole('button', { name: '出新版' }))
-  expect(screen.getByRole('group', { name: '建立新版草稿' })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+  expect(screen.getByRole('group', { name: '更正這份報告' })).toBeVisible()
 })
 it('核發被具名規則拒絕時顯示後端白話說明', async () => {
   const message =
@@ -647,11 +1119,99 @@ it('核發被具名規則拒絕時顯示後端白話說明', async () => {
   )
   show()
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-  fireEvent.click(screen.getByRole('button', { name: '仍要核發' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
   expect(await screen.findByText(message)).toBeVisible()
   expect(screen.queryByText('你沒有權限執行這項操作。')).toBeNull()
 })
 it('出新版依後端獨立權限旗標，明確拒絕時不提供入口', () => {
   show({ ...detail, status: 'ISSUED', can_revise: false })
-  expect(screen.queryByRole('button', { name: '出新版' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '更正這份報告' })).toBeNull()
+})
+
+it.each([
+  ['2026-12-22', null, '改完還是版次 A，記成第 3 次送出。'],
+  [
+    '2026-12-22',
+    '2026-12-24',
+    '業主高層已退回紙本，新版會是版次 B，送出次數重新從第 1 次算。',
+  ],
+  [null, null, '漏登會讓兩份都印成第 1 次送出'],
+])('更正說明依送出%s、退回%s區分', (sent_on, paper_returned_on, text) => {
+  show({ ...detail, status: 'ISSUED', sent_on, paper_returned_on, send_no: 2 })
+  fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+  expect(
+    screen.getByRole('group', { name: '更正這份報告' }),
+  ).toHaveTextContent(text)
+  if (sent_on && !paper_returned_on)
+    expect(
+      screen.getByRole('group', { name: '更正這份報告' }),
+    ).toHaveTextContent('已經印出來的紙本請收回，送出後重印。')
+  if (!sent_on)
+    expect(
+      screen.getByRole('group', { name: '這份版次 A 已經送給業主了嗎？' }),
+    ).toBeVisible()
+})
+it.each(['issue', 'revise'] as const)(
+  '%s 依文件產生期限結束等待並重新確認',
+  async (kind) => {
+    vi.useFakeTimers()
+    vi.mocked(
+      kind === 'issue' ? api.issueReport : api.reviseReport,
+    ).mockImplementation(() => new Promise(() => {}))
+    vi.mocked(api.getReport).mockRejectedValue(new Error('offline'))
+    show({ ...detail, status: kind === 'issue' ? 'PENDING_ISSUE' : 'ISSUED' })
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: kind === 'issue' ? '核發報告' : '更正這份報告',
+      }),
+    )
+    if (kind === 'revise')
+      fireEvent.change(
+        screen.getByLabelText('要改什麼、為什麼', { exact: true }),
+        { target: { value: '更正位置' } },
+      )
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: kind === 'issue' ? '確認核發' : '開始更正',
+      }),
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync((kind === 'issue' ? 75000 : 30000) - 1)
+    })
+    expect(api.getReport).not.toHaveBeenCalled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(api.getReport).toHaveBeenCalledOnce()
+    expect(
+      screen.getByText(
+        kind === 'issue'
+          ? '無法確認是否已核發，請重新整理。'
+          : '無法確認是否已建立新版，請重新整理。',
+      ),
+    ).toBeVisible()
+  },
+)
+
+it.each(['DRAFT', 'GENERATING', 'PENDING_ISSUE'])(
+  '紙本退回後的%s更正橫幅顯示新版字母而非沿用',
+  (status) => {
+    show({
+      ...detail,
+      status,
+      revision: 2,
+      letter: 'B',
+      numbering: { letter: 'B', send_no: 1, provisional: false },
+      revision_note: '紙本退回更正',
+    })
+    expect(screen.getByText(/這是版次 B，這會是第 1 次送出/)).toBeVisible()
+    expect(screen.queryByText(/還是版次 B/)).toBeNull()
+  },
+)
+it('核發等待提示告知文件約需一分鐘', () => {
+  vi.mocked(api.issueReport).mockImplementation(() => new Promise(() => {}))
+  show()
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
+  expect(screen.getByText(/正在產生文件，約需一分鐘/)).toBeVisible()
 })

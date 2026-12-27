@@ -113,10 +113,49 @@ export interface ReportAttempt {
 
 /** 已保存的報告；重新整理與跨頁接續以此為準。 */
 export interface ReportRecord {
+  project_id?: string
+  event_count?: number
+  can_read_history?: boolean
   id: string
   series_id?: string
   current_revision_label?: string | null
   has_working_revision?: boolean
+  send_no?: number | null
+  sent_on?: string | null
+  sent_by_name?: string | null
+  owner_response?: {
+    kind: 'OWNER_ACCEPTED' | 'OWNER_REJECTED'
+    occurred_on: string
+    note?: string | null
+    actor_name?: string | null
+    responder_name?: string | null
+    reply_channel?: 'EMAIL' | 'MESSAGE' | 'PHONE' | 'IN_PERSON' | null
+  } | null
+  /** 後端明確專案角色；未提供時按查閱者處理。 */
+  viewer_project_role?: string | null
+  print_ready?: boolean
+  print_ready_on?: string | null
+  print_action?: {
+    can_mark: boolean
+    reason: string | null
+    accepted_on: string | null
+    accepted_by_name: string | null
+    event_id: string | null
+    expires_on: string | null
+  } | null
+  optional_pages?: string[]
+  paper_returned_on?: string | null
+  numbering?: {
+    letter: string
+    send_no: number
+    provisional: boolean
+  }
+  working?: {
+    report_id: string
+    status: string
+    letter: string
+    send_no: number
+  } | null
   issued_at?: string | null
   issued_by_name?: string | null
   revision_note?: string | null
@@ -124,16 +163,59 @@ export interface ReportRecord {
   status: string
   document_number: string
   revision: number
-  revision_label: string
+  letter?: string
+  /** 舊版 API 使用 revision_label；讀取時由 adapter 正規化為 letter。 */
+  revision_label?: string | null
+  lifecycle?: ReportLifecycle
   preview_stale: boolean
   last_attempt: ReportAttempt | null
   /** 列表「內容」欄：已收錄的項目與照片數。 */
-  content?: { items: number; photos: number }
+  /** 後端有提供檢查表張數才顯示，不以項目數推算。 */
+  content?: { sheets?: number; items: number; photos: number }
   updated_at?: string | null
   /** 預覽過期時一句話說明是表單、查核資料改過或系統已更新。 */
   change_summary?: string | null
   /** 預覽由舊版系統產生（#1270）；不得說成有人改過資料。 */
   system_updated?: boolean
+}
+
+type LegacyReportRecord = Omit<ReportRecord, 'letter'> & {
+  letter?: string
+  revision_label?: string | null
+  lifecycle?: ReportLifecycle
+}
+
+export type ReportLifecycle =
+  | 'CURRENT'
+  | 'SUPERSEDED_SENT'
+  | 'SUPERSEDED_UNSENT'
+  | 'WORKING'
+  | 'GENERATING'
+  | 'CANCELLED'
+
+function lifecycleFromLegacy(record: LegacyReportRecord): ReportLifecycle {
+  if (record.lifecycle) return record.lifecycle
+  if (record.status === 'CANCELLED') return 'CANCELLED'
+  if (record.status === 'GENERATING') return 'GENERATING'
+  if (record.status === 'SUPERSEDED') return 'SUPERSEDED_SENT'
+  if (record.status === 'ISSUED') return 'CURRENT'
+  return 'WORKING'
+}
+
+function normalizeReportRecord(record: LegacyReportRecord): ReportRecord {
+  return {
+    ...record,
+    letter: record.letter ?? record.revision_label ?? '',
+    has_working_revision: record.working ? true : record.has_working_revision,
+    lifecycle: lifecycleFromLegacy(record),
+  }
+}
+
+/** 讀取新舊 API 版次字母；正規化 GET 通常已提供 letter。 */
+export function reportLetter(
+  record: Pick<ReportRecord, 'letter' | 'revision_label'>,
+): string {
+  return record.letter ?? record.revision_label ?? ''
 }
 
 /** 已存勾選與目前查核資料的落差；blocking 的會擋下產生。 */
@@ -237,17 +319,27 @@ export interface ReportDetail extends ReportRecord {
 }
 
 /** 以 cursor 續接報告列表，不在前端全量分頁。 */
-export function listReports(projectId: string, cursor?: string) {
+export function listReports(
+  projectId: string,
+  cursor?: string,
+  printReady = false,
+) {
   const query = new URLSearchParams({ limit: '30' })
+  if (printReady) query.set('print_ready', 'true')
   if (cursor) query.set('cursor', cursor)
-  return request<{ items: ReportRecord[]; next_cursor: string | null }>(
+  return request<{ items: LegacyReportRecord[]; next_cursor: string | null }>(
     `/projects/${projectId}/reports?${query}`,
-  )
+  ).then((page) => ({
+    ...page,
+    items: page.items.map(normalizeReportRecord),
+  }))
 }
 
 /** 讀取草稿或預覽，包括目前表單與產製當時的文字。 */
 export function getReport(projectId: string, reportId: string) {
-  return request<ReportDetail>(`/projects/${projectId}/reports/${reportId}`)
+  return request<ReportDetail & LegacyReportRecord>(
+    `/projects/${projectId}/reports/${reportId}`,
+  ).then((report) => ({ ...report, ...normalizeReportRecord(report) }))
 }
 
 /** 下一步才建立草稿與配號；選取與草稿在同一交易保存。 */
@@ -400,10 +492,12 @@ export function reviseReport(
   projectId: string,
   reportId: string,
   revision_note: string,
+  options?: { previous_sent?: boolean; previous_sent_on?: string },
 ) {
+  const body = options ? { revision_note, ...options } : { revision_note }
   return request<{ report_id: string }>(
     `/projects/${projectId}/reports/${reportId}:revise`,
-    { method: 'POST', body: JSON.stringify({ revision_note }) },
+    { method: 'POST', body: JSON.stringify(body) },
   )
 }
 
@@ -411,12 +505,14 @@ export function reviseReport(
 export interface ReportVersion {
   report_id: string
   revision: number
-  revision_letter: string
+  letter: string
+  lifecycle: ReportLifecycle
   status: string
   issued_by_name: string | null
   issued_at: string | null
+  sent_on?: string | null
   revision_note: string | null
-  is_current: boolean
+  file_names?: { docx: string | null; pdf: string | null } | null
 }
 
 /** 版次歷史有界分頁；查閱人員不呼叫此入口。 */
@@ -426,7 +522,136 @@ export function reportHistory(
   cursor?: string,
 ) {
   const query = cursor ? `?${new URLSearchParams({ cursor })}` : ''
-  return request<{ items: ReportVersion[]; next_cursor: string | null }>(
-    `/projects/${projectId}/reports/${reportId}/history${query}`,
+  return request<{
+    items: (Omit<ReportVersion, 'letter' | 'lifecycle'> & {
+      letter?: string
+      revision_letter?: string
+      lifecycle?: ReportLifecycle
+      is_current?: boolean
+    })[]
+    next_cursor: string | null
+  }>(`/projects/${projectId}/reports/${reportId}/history${query}`).then(
+    (page) => ({
+      ...page,
+      items: page.items.map((item) => ({
+        ...item,
+        letter: item.letter ?? item.revision_letter ?? '',
+        lifecycle:
+          item.lifecycle ??
+          (item.status === 'CANCELLED'
+            ? 'CANCELLED'
+            : item.status === 'GENERATING'
+              ? 'GENERATING'
+              : item.status === 'SUPERSEDED'
+                ? item.sent_on
+                  ? 'SUPERSEDED_SENT'
+                  : 'SUPERSEDED_UNSENT'
+                : item.status === 'ISSUED'
+                  ? 'CURRENT'
+                  : 'WORKING'),
+      })),
+    }),
   )
+}
+
+/** 讀取單一報告系列的對外與內部事件歷程（RPT-R36）。 */
+export function fetchReportEvents(
+  projectId: string,
+  reportId: string,
+  options: { audience?: 'EXTERNAL' | 'INTERNAL'; cursor?: string } = {},
+) {
+  const query = new URLSearchParams()
+  if (options.audience) query.set('audience', options.audience)
+  if (options.cursor) query.set('cursor', options.cursor)
+  const suffix = query.size ? `?${query}` : ''
+  return request<{ items: ReportEvent[]; next_cursor: string | null }>(
+    `/projects/${projectId}/reports/${reportId}/events${suffix}`,
+  )
+}
+
+/** 作廢登記事件；原事件保留，原因寫入追加的作廢事件。 */
+export function voidReportEvent(
+  projectId: string,
+  reportId: string,
+  eventId: string,
+  note: string,
+) {
+  return request(
+    `/projects/${projectId}/reports/${reportId}/events/${eventId}:void`,
+    { method: 'POST', body: JSON.stringify({ note }) },
+  )
+}
+
+/** 報告系列歷程中的追加事件。 */
+export interface ReportEvent {
+  id: string
+  kind: string
+  created_at: string
+  occurred_on?: string
+  expires_on?: string | null
+  actor_name: string | null
+  note: string | null
+  audience: 'EXTERNAL' | 'INTERNAL'
+  responder_name?: string | null
+  reply_channel?: 'EMAIL' | 'MESSAGE' | 'PHONE' | 'IN_PERSON' | null
+  voided?: boolean
+  void_of_event_id?: string | null
+  report_id?: string | null
+  letter?: string
+  send_no?: number | null
+  preview_no?: number | null
+  file: { downloadable: boolean; name: string | null }
+}
+
+/** RPT-R33：沿用既有登記事件端點，不改寫報告狀態。 */
+export function registerReportEvent(
+  projectId: string,
+  reportId: string,
+  input: import('./delivery/types').EventInput,
+) {
+  return request(`/projects/${projectId}/reports/${reportId}/events`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+/** RPT-R46：缺少或未知角色時少給不多給，不從歷程權限反推角色。 */
+export function isReportViewer(
+  report: Pick<ReportRecord, 'viewer_project_role'>,
+) {
+  return !['manager', 'engineer', 'inspector'].includes(
+    report.viewer_project_role ?? '',
+  )
+}
+
+/** RPT-R37：專案預設欄位由既有設定端點讀取。 */
+export function getReportDefaults(projectId: string) {
+  return request<import('./delivery/types').ReportDefaults>(
+    `/projects/${projectId}/report-defaults`,
+  )
+}
+
+/** 只PATCH改過的欄位，未編輯的序號不參與驗證或清除。 */
+export function patchReportDefaults(
+  projectId: string,
+  patch: Partial<import('./delivery/types').ReportDefaults>,
+) {
+  return request<import('./delivery/types').ReportDefaults>(
+    `/projects/${projectId}/report-defaults`,
+    { method: 'PATCH', body: JSON.stringify(patch) },
+  )
+}
+
+/** 版次以字母進位顯示；實際配號仍由後端交易決定。 */
+export function nextReportLetter(letter: string): string {
+  if (!/^[A-Z]+$/.test(letter)) return '下一版'
+  const chars = [...letter]
+  for (let i = chars.length - 1; i >= 0; i--) {
+    if (chars[i] !== 'Z') {
+      chars[i] = String.fromCharCode(chars[i].charCodeAt(0) + 1)
+      return chars.join('')
+    }
+    chars[i] = 'A'
+  }
+  return 'A' + chars.join('')
 }

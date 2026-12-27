@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
-import { useParams, useSearchParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 
+import { ReportDefaultsSection } from './delivery/ReportDefaultsSection'
+import { getWorkflowSummary } from '../projectHome/api'
+import { PageHeader } from '../../components/PageHeader'
+import { Button, DangerAction, DangerZone, RowActions } from '../../components'
+import { ConfirmBox } from '../../ui/ConfirmBox'
 import { HttpError, httpErrorMessage, isForbidden } from '../../http'
 import { Notice } from '../../ui/Notice'
 import {
   useProjectLifecycleState,
+  useReportPrintCountChange,
+  useProjectBreadcrumbLabel,
   useProjectLifecycleChange,
 } from '../projectHome/ProjectSectionShell'
 import { useSubmitGuard } from '../../ui/submitGuard'
@@ -19,11 +26,17 @@ import { ReportSourcePicker } from './ReportPreviewPage'
 import { ReportSteps } from './ReportSteps'
 import './ReportWorkspace.css'
 
+const DISCARDABLE_STATUSES = ['DRAFT', 'PENDING_ISSUE', 'EXPIRED']
+
 /** R3 報告列表、草稿接續與同份報告重產入口。 */
 export default function ReportWorkspace({
   canGenerate: allowed = false,
+  canReadHistory = false,
+  canManage = false,
 }: {
   canGenerate?: boolean
+  canReadHistory?: boolean
+  canManage?: boolean
 }) {
   // 專案封存時所有內容唯讀（DOM-R94）；結案仍可編修與產生。
   const lifecycle = useProjectLifecycleState()
@@ -32,14 +45,33 @@ export default function ReportWorkspace({
   const [uncertain, setUncertain] = useState(false)
   const archived = lifecycle === 'ARCHIVED' || archivedHere
   const canGenerate = allowed && !archived && !uncertain
-  const { projectId = '' } = useParams()
+  const { projectId = '', reportId: pathReportId } = useParams()
+  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const reportId = params.get('report')
+  const reportId = pathReportId ?? params.get('report')
+  const [reload, setReload] = useState(0)
   const mode = params.get('mode')
+  const printFilter = params.get('print_ready') === 'true'
+  const [printCount, setPrintCount] = useState<number | undefined>()
+  const publishPrintCount = useReportPrintCountChange()
+  const [summaryTick, setSummaryTick] = useState(0)
+  useEffect(() => {
+    let active = true
+    getWorkflowSummary(projectId)
+      .then((summary) => {
+        if (active) {
+          setPrintCount(summary.reports?.print_ready)
+          publishPrintCount(summary.reports?.print_ready)
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [projectId, reload, summaryTick, publishPrintCount])
   const [records, setRecords] = useState<api.ReportRecord[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [detail, setDetail] = useState<api.ReportDetail | null>(null)
-  const [reload, setReload] = useState(0)
   const [loadedKey, setLoadedKey] = useState('')
   const [forbidden, setForbidden] = useState(false)
   const [currentId, setCurrentId] = useState<string | null>(null)
@@ -70,14 +102,25 @@ export default function ReportWorkspace({
   // 網址指向的報告才算載入完成；換報告時不先清掉畫面，
   // 否則離開確認還沒決定，使用者填的內容就已經不見了。
   const ready = detail !== null && detail.id === reportId
-  const loadKey = `${projectId}|${reportId}|${reload}`
+  const loadKey = `${projectId}|${reportId}|${reload}|${printFilter}`
   const loading = loadedKey !== loadKey
+  useProjectBreadcrumbLabel(
+    ready
+      ? detail.name?.trim() || detail.document_number
+      : reportId
+        ? '報告詳情'
+        : mode === 'select'
+          ? '新報告'
+          : mode === 'settings'
+            ? '報告設定'
+            : null,
+  )
 
   useEffect(() => {
     let active = true
     const request = reportId
       ? api.getReport(projectId, reportId)
-      : api.listReports(projectId)
+      : api.listReports(projectId, undefined, printFilter)
     request
       .then((result) => {
         if (!active) return
@@ -112,7 +155,7 @@ export default function ReportWorkspace({
     return () => {
       active = false
     }
-  }, [projectId, reportId, reload, loadKey])
+  }, [projectId, reportId, reload, loadKey, printFilter])
 
   // 產製是同步 HTTP 請求；其他分頁仍可讀已提交的 RUNNING attempt。
   // 超過 lease 的 attempt 由 GET 回收，故重整後也能恢復可重試狀態。
@@ -130,10 +173,17 @@ export default function ReportWorkspace({
     setSavedNote('')
     setFailure(null)
     setSelectionConflict(false)
-    setParams({
-      ...(id ? { report: id } : {}),
-      ...(nextMode ? { mode: nextMode } : {}),
-    })
+    if (pathReportId) {
+      const base = `/projects/${projectId}/reports`
+      navigate(
+        id ? `${base}/${id}${nextMode ? `?mode=${nextMode}` : ''}` : base,
+      )
+    } else {
+      setParams({
+        ...(id ? { report: id } : {}),
+        ...(nextMode ? { mode: nextMode } : {}),
+      })
+    }
   }
 
   async function operation(action: () => Promise<void>) {
@@ -325,6 +375,14 @@ export default function ReportWorkspace({
       />
     )
 
+  if (!reportId && mode === 'settings')
+    return (
+      <ReportDefaultsSection
+        projectId={projectId}
+        canManage={canManage && !archived}
+      />
+    )
+
   if (reportId && ready)
     return (
       <>
@@ -350,6 +408,7 @@ export default function ReportWorkspace({
           }}
           onUncertainChange={setUncertain}
           onChanged={(latest) => {
+            setSummaryTick((value) => value + 1)
             if (latest && currentReport.current === latest.id)
               setDetail(latest)
             else if (!latest) setReload((v) => v + 1)
@@ -366,26 +425,74 @@ export default function ReportWorkspace({
             }
           }}
         />
+        {canGenerate && DISCARDABLE_STATUSES.includes(detail.status) && (
+          <DangerZone title="危險區">
+            <DangerAction
+              description={
+                detail.revision > 1
+                  ? '只取消這次更正；現行核發版會保留。'
+                  : '刪除這份草稿與預覽；文件編號依規則處理。'
+              }
+              action={
+                <Button
+                  variant="danger"
+                  disabled={busy}
+                  onClick={() => {
+                    setDiscardError('')
+                    setDiscarding(detail.id)
+                  }}
+                >
+                  {detail.revision > 1 ? '取消這次更正' : '刪除草稿'}
+                </Button>
+              }
+            />
+          </DangerZone>
+        )}
+        {discarding === detail.id && (
+          <div className="report-discard-confirm">
+            <ConfirmBox
+              variant="danger"
+              title={detail.revision > 1 ? '取消這次更正？' : '刪除這份草稿？'}
+              confirmLabel={detail.revision > 1 ? '確認取消' : '確認刪除'}
+              busy={busy}
+              onCancel={() => setDiscarding(null)}
+              onConfirm={() => discard(detail.id)}
+            >
+              <p>
+                {detail.name ?? detail.document_number}：預覽將無法下載。
+                {detail.revision === 1
+                  ? '初版會釋放文件編號；流水號不會倒退。'
+                  : '原報告繼續保留文件編號；流水號不會倒退。'}
+              </p>
+              {discardError && <Notice variant="error">{discardError}</Notice>}
+            </ConfirmBox>
+          </div>
+        )}
       </>
     )
 
   return (
     <section className="report-workspace">
-      <header className="report-titlebar">
-        <div>
-          <h2>報告</h2>
-          {allowed && <p>從列表接續草稿，或下載已產生的報告。</p>}
-        </div>
-        {canGenerate && (
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => go(undefined, 'select')}
-          >
-            新增報告
-          </button>
-        )}
-      </header>
+      <PageHeader
+        title="報告"
+        action={
+          <RowActions>
+            {canManage && (
+              <Button onClick={() => setParams({ mode: 'settings' })}>
+                報告設定
+              </Button>
+            )}
+            {canGenerate && (
+              <Button
+                variant="primary"
+                onClick={() => go(undefined, 'select')}
+              >
+                ＋ 新報告
+              </Button>
+            )}
+          </RowActions>
+        }
+      />
       {loading && (
         <Notice variant="info" autoReveal={false}>
           載入報告…
@@ -404,27 +511,20 @@ export default function ReportWorkspace({
           </button>
         </Notice>
       )}
-      {!loading && !error && !forbidden && records.length === 0 && (
-        <p className="report-panel">
-          {canGenerate
-            ? '還沒有報告。先勾選要放進報告的查核項目。'
-            : '目前沒有可看的報告。核發後，現行正式版會列在這裡。'}
-        </p>
-      )}
       <ReportList
+        canCreate={canGenerate}
+        showSummary={!loading && !error && !forbidden}
+        projectId={projectId}
         records={records}
-        canGenerate={canGenerate}
+        printReadyCount={printCount}
+        serverPrintFilter={printFilter}
+        onPrintFilterChange={(value) =>
+          setParams(value ? { print_ready: 'true' } : {})
+        }
+        canReadHistory={canReadHistory}
+        canReadWorking={allowed}
         archived={archived}
-        busy={busy}
-        discarding={discarding}
-        discardError={discardError}
         message={message}
-        onOpen={(id, form) => go(id, form ? 'form' : undefined)}
-        onAskDiscard={(id) => {
-          setDiscardError('')
-          setDiscarding(id)
-        }}
-        onConfirmDiscard={discard}
       />
       {cursor && (
         <button
@@ -433,8 +533,19 @@ export default function ReportWorkspace({
           aria-busy={busy}
           onClick={() =>
             void operation(async () => {
-              const result = await api.listReports(projectId, cursor)
-              setRecords((current) => [...current, ...result.items])
+              const result = await api.listReports(
+                projectId,
+                cursor,
+                printFilter,
+              )
+              setRecords((current) => {
+                const merged = new Map(
+                  current.map((record) => [record.id, record]),
+                )
+                for (const record of result.items)
+                  merged.set(record.id, record)
+                return [...merged.values()]
+              })
               setCursor(result.next_cursor)
             })
           }

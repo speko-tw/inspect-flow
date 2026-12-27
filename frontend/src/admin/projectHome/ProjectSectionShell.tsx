@@ -6,6 +6,7 @@ import {
 } from '../../projects/lifecycle'
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -88,6 +89,14 @@ export function useProjectLifecycleChange() {
 }
 
 const ProjectCodeContext = createContext<string | null>(null)
+const ReportPrintCountContext = createContext<
+  (count: number | undefined) => void
+>(() => {})
+
+/** 寫入後只發布重讀的摘要份數，不從當頁報告推算專案總數。 */
+export function useReportPrintCountChange() {
+  return useContext(ReportPrintCountContext)
+}
 /** 區段殼載入的專案狀態；測試可直接提供，不必掛完整外殼。 */
 export const ProjectLifecycleContext =
   createContext<ProjectLifecycleState>('ACTIVE')
@@ -119,6 +128,19 @@ export function useProjectCode(): string | null {
   return useContext(ProjectCodeContext)
 }
 
+const ProjectBreadcrumbContext = createContext<
+  ((label: string | null) => void) | null
+>(null)
+
+/** 由區段頁提供已讀取的名稱；換頁與卸載時只清理自己的麵包屑。 */
+export function useProjectBreadcrumbLabel(label: string | null): void {
+  const publish = useContext(ProjectBreadcrumbContext)
+  useEffect(() => {
+    publish?.(label)
+    return () => publish?.(null)
+  }, [label, publish])
+}
+
 /**
  * 依 ADM-R17 篩選專案區段入口並提供共用頁面外殼。
  * 無對應讀取權限的入口不顯示；實際存取仍由區段 API 驗證。
@@ -133,6 +155,7 @@ export default function ProjectSectionShell({
   backState,
   readonlyAction,
   pageCrumb,
+  printReadyCount,
   children,
 }: {
   project: {
@@ -150,8 +173,27 @@ export default function ProjectSectionShell({
   readonlyAction?: ReactNode
   /** 概況內子頁的當前頁名，保留所屬頁籤的返回入口。 */
   pageCrumb?: string
+  /** RPT-R46：份數只取後端摘要。 */
+  printReadyCount?: number
   children: ReactNode
 }) {
+  const location = useLocation()
+  const [observedPrintCount, setObservedPrintCount] = useState<{
+    projectId: string
+    count: number | undefined
+    key: string
+  } | null>(null)
+  const publishPrintCount = useCallback(
+    (count: number | undefined) => {
+      setObservedPrintCount({ projectId, count, key: location.key })
+    },
+    [projectId, location.key],
+  )
+  const effectivePrintCount =
+    observedPrintCount?.projectId === projectId &&
+    observedPrintCount.key === location.key
+      ? observedPrintCount.count
+      : printReadyCount
   const [observedLifecycle, setObservedLifecycle] = useState<{
     projectId: string
     state: ProjectLifecycleState
@@ -161,7 +203,22 @@ export default function ProjectSectionShell({
       ? observedLifecycle.state
       : (project?.lifecycle_state ?? 'ACTIVE')
   const [leafCrumb, setLeafCrumb] = useState<string | null>(null)
-  const location = useLocation()
+  const [breadcrumb, setBreadcrumb] = useState<{
+    key: string
+    label: string
+  } | null>(null)
+  const publishBreadcrumb = useCallback(
+    (label: string | null) => {
+      setBreadcrumb((current) => {
+        if (!label) return current?.key === location.key ? null : current
+        if (current?.key === location.key && current.label === label) {
+          return current
+        }
+        return { key: location.key, label }
+      })
+    },
+    [location.key],
+  )
   const navigationRef = useRef<HTMLElement>(null)
   const routeState = location.state as {
     highlightedItemIds?: unknown
@@ -195,6 +252,7 @@ export default function ProjectSectionShell({
     SECTIONS.find((section) => section.id === activeTab) ?? SECTIONS[0]
   const subCrumb =
     pageCrumb ??
+    (breadcrumb?.key === location.key ? breadcrumb.label : null) ??
     (activeSection in SECTION_PARENT
       ? SECTION_PARENT[activeSection as keyof typeof SECTION_PARENT].crumb
       : leafCrumb)
@@ -245,6 +303,9 @@ export default function ProjectSectionShell({
           to={section.route.path.replace(':projectId', projectId)}
         >
           {section.label}
+          {section.id === 'reports' && (effectivePrintCount ?? 0) > 0 && (
+            <span>（{effectivePrintCount} 份可列印）</span>
+          )}
         </Link>
       ))}
     </nav>
@@ -329,7 +390,13 @@ export default function ProjectSectionShell({
                 <LifecycleChangeContext.Provider
                   value={(state) => setObservedLifecycle({ projectId, state })}
                 >
-                  {children}
+                  <ProjectBreadcrumbContext.Provider value={publishBreadcrumb}>
+                    <ReportPrintCountContext.Provider
+                      value={publishPrintCount}
+                    >
+                      {children}
+                    </ReportPrintCountContext.Provider>
+                  </ProjectBreadcrumbContext.Provider>
                 </LifecycleChangeContext.Provider>
               </div>
             </div>

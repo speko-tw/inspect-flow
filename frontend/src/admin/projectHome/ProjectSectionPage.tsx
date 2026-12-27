@@ -58,6 +58,7 @@ export default function ProjectSectionPage({
     }
     viewerPermissions: string[]
     canApplyTemplates: boolean
+    printReadyCount?: number
     canViewIndoor: boolean
     error?: string
     denied?: boolean
@@ -77,6 +78,7 @@ export default function ProjectSectionPage({
         if (active) {
           setResult({
             projectId,
+            printReadyCount: summary.reports?.print_ready,
             canViewIndoor: canViewIndoorSections(summary),
             viewerPermissions: summary.viewer_permission_codes,
             canApplyTemplates: summary.can_apply_templates,
@@ -194,6 +196,7 @@ export default function ProjectSectionPage({
   return (
     <ProjectSectionShell
       activeSection={section}
+      printReadyCount={currentResult.printReadyCount}
       project={currentResult.project}
       projectId={projectId}
       viewerPermissions={currentResult.viewerPermissions}

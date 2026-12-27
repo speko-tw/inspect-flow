@@ -197,7 +197,7 @@ export default function ReportForm({
           <p>預設值來自專案與挑選範圍，改動只影響這份報告。</p>
         </div>
         <button type="button" onClick={onBack}>
-          回到報告列表
+          返回報告清單
         </button>
       </header>
       {hasSpotCheckItems(detail.coverage) && (

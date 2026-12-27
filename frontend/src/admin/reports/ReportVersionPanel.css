@@ -1,0 +1,129 @@
+.report-version-panel .report-primary-actions,
+.report-version-panel .report-file-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+
+.report-version-panel .report-primary-actions > button,
+.report-version-panel .report-file-actions > button,
+.report-version-panel .report-file-actions > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: var(--control-primary-height);
+  margin: 0;
+  white-space: nowrap;
+}
+
+.report-version-panel .report-primary-actions:empty {
+  display: none;
+}
+
+.report-version-panel .report-correction-reason {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.report-version-panel .report-correction-reason textarea {
+  margin: 0;
+}
+
+.report-version-panel .report-previous-sent {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding-block-start: var(--space-1);
+}
+
+.report-version-panel .report-previous-sent > label:has(input[type='radio']) {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-height: var(--control-input-height);
+}
+
+.report-version-panel .report-previous-sent input[type='radio'] {
+  flex: none;
+  margin: var(--space-1) 0 0;
+}
+
+.report-version-panel .report-previous-sent > label:has(input[type='date']) {
+  gap: var(--space-2);
+}
+
+.report-version-panel .report-identity-token {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+@media (max-width: 640px) {
+  .report-version-panel {
+    padding-block-end: calc(5rem + env(safe-area-inset-bottom));
+  }
+
+  .report-version-panel:not(:has(.report-primary-actions > button)),
+  .report-version-panel.report-version-panel--confirming {
+    padding-block-end: 0;
+  }
+
+  .report-version-panel .report-primary-actions:not(:empty) {
+    position: fixed;
+    z-index: 30;
+    inset-inline: 0;
+    bottom: 0;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    box-sizing: border-box;
+    margin: 0;
+    padding: var(--space-3) var(--space-4)
+      calc(var(--space-3) + env(safe-area-inset-bottom));
+    border-block-start: 1px solid var(--color-border);
+    background: var(--color-bg-surface);
+  }
+
+  .report-version-panel .report-primary-actions > button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .report-version-panel .report-primary-actions > .btn-primary {
+    order: 2;
+    flex-grow: 1.4;
+  }
+
+  .report-version-panel .report-primary-actions > .btn-secondary {
+    order: 1;
+  }
+
+  .report-version-panel .report-primary-actions > :only-child {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .report-version-panel .report-file-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .report-version-panel .report-file-actions > button,
+  .report-version-panel .report-file-actions > :only-child {
+    grid-column: 1 / -1;
+  }
+
+  .report-version-panel .report-file-actions > a {
+    min-width: 0;
+    padding-inline: var(--space-2);
+  }
+}
+
+/* 確認框是目前決策位置，頁級固定列不可蓋住對話框或其欄位。 */
+.report-version-panel.report-version-panel--confirming
+  .report-primary-actions {
+  display: none;
+}

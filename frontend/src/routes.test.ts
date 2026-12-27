@@ -325,6 +325,8 @@ describe('product route metadata', () => {
       [ROUTES.projectItemNew, '/projects/p1/checklists/new'],
       [ROUTES.projectProgress, '/projects/p1/sheets'],
       [ROUTES.projectReports, '/projects/p1/reports'],
+      [ROUTES.projectReport, '/projects/p1/reports/r1'],
+      [ROUTES.projectReportHistory, '/projects/p1/reports/r1/history'],
       [ROUTES.projectProgressTask, '/projects/p1/sheets/t1'],
       [ROUTES.projectItemChange, '/projects/p1/checklists/i1'],
       [ROUTES.fieldTasks, '/sheets'],
@@ -445,8 +447,6 @@ describe('planned v0.8.0 routes', () => {
     expect(Object.values(PLANNED_ROUTES).map((route) => route.path)).toEqual([
       '/projects/:projectId/sheets/:sheetId/edit',
       '/projects/:projectId/reports/new',
-      '/projects/:projectId/reports/:reportId',
-      '/projects/:projectId/reports/:reportId/history',
     ])
   })
 
