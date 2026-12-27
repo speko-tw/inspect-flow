@@ -98,6 +98,8 @@ describe('改善照片使用原現場佇列', () => {
       followUps[0].args.path?.deficiency_id,
     )
     expect(uploads[0].args.body?.capture_source).toBe('library')
+    // 與一般照片相同：附上預處理後那份位元組的雜湊（INTEG P5）。
+    expect(uploads[0].args.body?.sha256).toBe('d'.repeat(64))
     expect(followUps[0].args.body?.photo_ids).toHaveLength(1)
     expect(prepareAlbumPhoto).toHaveBeenCalledTimes(1)
   })
@@ -160,6 +162,7 @@ describe('改善照片使用原現場佇列', () => {
     expect(calls).toHaveLength(2)
     expect(calls[0].args.idempotencyKey).toBe(calls[1].args.idempotencyKey)
     expect(calls[0].args.file).toBe(calls[1].args.file)
+    expect(calls[0].args.body?.sha256).toBe(calls[1].args.body?.sha256)
     expect(prepareAlbumPhoto).toHaveBeenCalledTimes(1)
     await user.click(screen.getByRole('radio', { name: '已改善' }))
     await user.click(screen.getByRole('button', { name: '確認登記' }))

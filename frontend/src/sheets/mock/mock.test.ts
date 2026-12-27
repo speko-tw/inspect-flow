@@ -595,10 +595,23 @@ describe('現場一輪：開始、暫存、填寫、完成、缺失與改善', (
       .catch((e: unknown) => e)) as SheetsApiError
     expect(locked.code).toBe('inspection_result.task_locked')
 
+    // 改善照片和一般照片一樣要附雜湊；缺了或格式不對都是 422（INTEG P5）。
+    for (const sha256 of [undefined, 'XYZ']) {
+      const rejected = (await deficienciesApi
+        .uploadPhoto(
+          id,
+          deficiency.id,
+          { sha256, capture_source: 'camera' } as never,
+          new Blob(['x']),
+          '00000000-0000-4000-8000-0000000000a1',
+        )
+        .catch((e: unknown) => e)) as SheetsApiError
+      expect(rejected.status).toBe(422)
+    }
     const photo = await deficienciesApi.uploadPhoto(
       id,
       deficiency.id,
-      { capture_source: 'camera' },
+      { sha256: 'b'.repeat(64), capture_source: 'camera' },
       new Blob(['x']),
       '00000000-0000-4000-8000-000000000005',
     )
@@ -632,7 +645,7 @@ describe('現場一輪：開始、暫存、填寫、完成、缺失與改善', (
     const afterPhoto = await deficienciesApi.uploadPhoto(
       id,
       deficiency.id,
-      { capture_source: 'camera' },
+      { sha256: 'b'.repeat(64), capture_source: 'camera' },
       new Blob(['after']),
       '00000000-0000-4000-8000-000000000006',
     )
@@ -1056,7 +1069,7 @@ describe('54 個端點全部由假資料回答，且回應都符合契約', () =
     const photo = await deficienciesApi.uploadPhoto(
       draftId,
       deficiency.id,
-      { capture_source: 'library' },
+      { sha256: 'b'.repeat(64), capture_source: 'library' },
       new Blob(['x']),
       key('photo'),
     )

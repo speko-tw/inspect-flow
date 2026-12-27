@@ -379,7 +379,7 @@ describe('具名函式涵蓋全部端點', () => {
       deficienciesApi.uploadPhoto(
         SAMPLE,
         SAMPLE,
-        { capture_source: 'camera' },
+        { sha256: 'b'.repeat(64), capture_source: 'camera' },
         file,
         key,
       ),

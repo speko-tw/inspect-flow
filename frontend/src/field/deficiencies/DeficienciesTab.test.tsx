@@ -287,6 +287,42 @@ describe('缺失與處置共用分頁', () => {
     expect(changed).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['改善中', 'IMPROVING', false],
+    ['已改善', 'IMPROVED', true],
+  ] as const)(
+    '處置方式在「%s」也能填並送出（INTEG P6：兩種結果都可填，後端放寬）',
+    async (label, state, needsPhoto) => {
+      const { sheet, controls } = await setupDeficiencies()
+      render(
+        <DeficienciesTab
+          sheet={{ ...sheet, inspection_type: 'BUILD' }}
+          userId="demo"
+        />,
+      )
+      const { user, dialog } = await openDialog()
+      await user.click(within(dialog).getByRole('radio', { name: label }))
+      // 選了結果之後，處置方式欄位仍在、可選，不因結果而隱藏或停用。
+      const method = within(dialog).getByRole('combobox')
+      expect(method).toBeVisible()
+      expect(method).toBeEnabled()
+      await user.selectOptions(method, '修復')
+      await user.type(
+        within(dialog).getByRole('textbox', { name: /說明/ }),
+        '已處理',
+      )
+      if (needsPhoto) return
+      await user.click(
+        within(dialog).getByRole('button', { name: '確認登記' }),
+      )
+      await screen.findByText(`已登記：${label}`)
+      const request = controls.calls.find(
+        (call) => call.id === 'follow_ups.create',
+      )
+      expect(request?.args.body).toMatchObject({ state, method: 'REPAIR' })
+    },
+  )
+
   it('已改善缺照片時欄旁提示且不呼叫 API', async () => {
     const { sheet, controls } = await setupDeficiencies()
     render(<DeficienciesTab sheet={sheet} userId="demo" />)
