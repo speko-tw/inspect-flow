@@ -347,8 +347,29 @@ export const ROUTES = {
     title: PAGE_TITLES.tasks,
     permission: 'field-task-access',
   },
+  fieldSheetDeficiencies: {
+    path: '/sheets/:id/deficiencies',
+    title: PAGE_TITLES.tasks,
+    permission: 'field-task-access',
+  },
+
+  fieldSheetPhotos: {
+    path: '/sheets/:id/photos',
+    title: PAGE_TITLES.tasks,
+    permission: 'field-task-access',
+  },
   fieldTask: {
     path: '/sheets/:id',
+    title: PAGE_TITLES.tasks,
+    permission: 'field-task-access',
+  },
+  fieldSheetFill: {
+    path: '/sheets/:id/fill/:pointId',
+    title: PAGE_TITLES.tasks,
+    permission: 'field-task-access',
+  },
+  fieldSheetReview: {
+    path: '/sheets/:id/review',
     title: PAGE_TITLES.tasks,
     permission: 'field-task-access',
   },
@@ -401,26 +422,6 @@ export const PLANNED_ROUTES = {
     path: '/projects/:projectId/reports/:reportId/history',
     title: '版次與更正紀錄',
     permission: 'project-access',
-  },
-  fieldSheetPhotos: {
-    path: '/sheets/:id/photos',
-    title: PAGE_TITLES.tasks,
-    permission: 'field-task-access',
-  },
-  fieldSheetDeficiencies: {
-    path: '/sheets/:id/deficiencies',
-    title: PAGE_TITLES.tasks,
-    permission: 'field-task-access',
-  },
-  fieldSheetFill: {
-    path: '/sheets/:id/fill/:pointId',
-    title: PAGE_TITLES.tasks,
-    permission: 'field-task-access',
-  },
-  fieldSheetReview: {
-    path: '/sheets/:id/review',
-    title: PAGE_TITLES.tasks,
-    permission: 'field-task-access',
   },
 } as const satisfies Record<string, ProductRoute>
 
@@ -567,6 +568,10 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.reportTemplates, end: true },
   { route: ROUTES.reportTemplateDetail, end: false },
   { route: ROUTES.adminTemplates, end: true },
+  { route: ROUTES.fieldSheetFill, end: true },
+  { route: ROUTES.fieldSheetReview, end: true },
+  { route: ROUTES.fieldSheetPhotos, end: true },
+  { route: ROUTES.fieldSheetDeficiencies, end: true },
   { route: ROUTES.fieldTask, end: true },
   { route: ROUTES.fieldTasks, end: true },
   { route: ROUTES.fieldShell, end: false },

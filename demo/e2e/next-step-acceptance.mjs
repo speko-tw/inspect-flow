@@ -128,7 +128,7 @@ try {
     await click(page.getByRole("button", { name: "確認開始查核" }));
     await page.getByText("查核進行中").first().waitFor();
     await shot("field-started");
-    await click(page.getByRole("button", { name: /^開始作答，項次 1：/ }));
+    await click(page.getByRole("button", { name: /^開始作答，檢查項目 1：/ }));
     await click(page.getByRole("button", { name: "不適用", exact: true }));
     await page.getByLabel(/不適用原因/).fill("DEMO 本項不適用");
     await click(page.getByRole("button", { name: /儲存並檢查完成/ }));

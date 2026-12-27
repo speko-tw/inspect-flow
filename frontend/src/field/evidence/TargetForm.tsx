@@ -20,7 +20,7 @@ import type { CoverageItem, FieldPhoto } from './types'
 /** 註記字數上限（FEV-R05）。 */
 export const CAPTION_LIMIT = 500
 
-/** 表單送出的值：對應項次、是否總覽與註記。 */
+/** 表單送出的值：對應檢查項目、是否總覽與註記。 */
 export interface TargetValues {
   overview: boolean
   pointIds: string[]
@@ -28,11 +28,11 @@ export interface TargetValues {
 }
 
 /**
- * 選擇照片對應的項次與註記（FEV-R04、FEV-R05、FEV-R15）。
+ * 選擇照片對應的檢查項目與註記（FEV-R04、FEV-R05、FEV-R15）。
  *
  * 新增與修改共用欄位，但入口分開：新增是「上傳現場照片」，修改是
- * 「儲存修改」且總覽屬性鎖定（要改就刪除重拍）。項次是有依賴的輸入，
- * 先列出該查核項目可選的項次再讓使用者勾選；非總覽沒選項次時錯誤顯示
+ * 「儲存修改」且總覽屬性鎖定（要改就刪除重拍）。檢查項目是有依賴的輸入，
+ * 先列出該檢查表可選的檢查項目再讓使用者勾選；非總覽沒選檢查項目時錯誤顯示
  * 在欄位旁並聚焦第一個選項，不靠色彩單獨表達。
  */
 export function TargetForm({
@@ -68,7 +68,7 @@ export function TargetForm({
   onClearError?: () => void
   onSubmit: (values: TargetValues) => void | Promise<void>
   onBack: () => void
-  /** 回到第一步時保留本步驟已選的項次與註記。 */
+  /** 回到第一步時保留本步驟已選的檢查項目與註記。 */
   onReturnToEditor?: (values: TargetValues) => void
   /** 確認放棄時收起固定列，避免覆蓋頁內確認內容。 */
   confirmingAbandon?: boolean
@@ -90,15 +90,15 @@ export function TargetForm({
   const modify = mode === 'modify'
   // 確認框展開時底部列保留但停用，不卸載（UDS-R24）。
   const locked = Boolean(pending) || confirmingAbandon
-  // #1267：項次名稱為主、項目名稱為輔；多個項次逐一列出。
+  // #1267：檢查項目名稱為主、項目名稱為輔；多個檢查項目逐一列出。
   const selectedPoints = item.points.filter((point) =>
     pointIds.includes(point.id),
   )
   const summaryText = overview
-    ? '總覽照片（選拍，不計入項次需求）'
+    ? '整體照片（選拍，不計入檢查項目需求）'
     : selectedPoints.length > 0
       ? selectedPoints.map(pointLabel).join('、')
-      : '尚未選擇項次'
+      : '尚未選擇檢查項目'
   const existingPhotoLabel = existingPhoto
     ? existingPhoto.photo.caption || photoIdentity(existingPhoto.photo)
     : ''
@@ -128,7 +128,7 @@ export function TargetForm({
     event.preventDefault()
     if (busy || pending) return
     if (!overview && pointIds.length === 0) {
-      setPointError('請至少選擇一個佐證項次。')
+      setPointError('請至少選擇一個佐證檢查項目。')
       setFocusRequest((value) => value + 1)
       return
     }
@@ -154,7 +154,7 @@ export function TargetForm({
       aria-labelledby="evidence-target-title"
     >
       <h2 id="evidence-target-title" ref={heading} tabIndex={-1}>
-        {modify ? '修改說明與項次' : '編修完成，請選擇歸屬'}
+        {modify ? '修改說明與檢查項目' : '編修完成，請選擇歸屬'}
         {!modify && (
           <span aria-hidden="true" className="evidence-step">
             2／2
@@ -180,7 +180,7 @@ export function TargetForm({
       >
         照片歸屬：<strong>{summaryText}</strong>
       </p>
-      <p className="evidence-target-item">屬於查核項目：{item.title}</p>
+      <p className="evidence-target-item">屬於檢查表：{item.title}</p>
       {preview && (
         <figure className="thumb">
           <div className="thumb-image">
@@ -201,7 +201,7 @@ export function TargetForm({
               className="evidence-checkbox"
               type="checkbox"
             />
-            總覽照片（選拍，不計入項次需求）
+            整體照片（選拍，不計入檢查項目需求）
           </label>
         ) : (
           // UDS-R34：表單內單選（≤ 4 個）用選項按鈕組，選中有 ✓、
@@ -219,7 +219,7 @@ export function TargetForm({
               }}
               type="button"
             >
-              項次佐證
+              檢查項目佐證
             </Button>
             <Button
               aria-pressed={overview}
@@ -235,7 +235,7 @@ export function TargetForm({
         )}
         {overview ? (
           <p className="evidence-overview-explanation">
-            總覽照片屬於整個查核項目，不計入項次需求。
+            整體照片屬於整個檢查表，不計入檢查項目需求。
           </p>
         ) : (
           <fieldset
@@ -244,7 +244,7 @@ export function TargetForm({
             disabled={busy || Boolean(pending)}
           >
             <legend>
-              佐證項次（非總覽必選，可複選）
+              佐證檢查項目（非總覽必選，可複選）
               <span aria-hidden="true" className="required-mark" />
             </legend>
             {item.points.map((point, index) => (
@@ -306,22 +306,24 @@ export function TargetForm({
               setRestoreFocus((value) => value + 1)
             }}
             onConfirm={() => (pending ? onSubmit(pending) : undefined)}
-            title="儲存照片說明與項次？"
+            title="儲存照片說明與檢查項目？"
           >
             {existingPhoto && (
-              <p>要修改{photoIdentity(existingPhoto.photo)}的說明與項次。</p>
+              <p>
+                要修改{photoIdentity(existingPhoto.photo)}的說明與檢查項目。
+              </p>
             )}
             <p>照片註記：{pending.caption || '未填寫'}</p>
             <p>
               佐證範圍：
               {pending.overview
-                ? '總覽照片（選拍）'
+                ? '整體照片（選拍）'
                 : item.points
                     .filter((point) => pending.pointIds.includes(point.id))
                     .map(pointLabel)
                     .join('、')}
             </p>
-            <p>儲存後會更新照片說明及項次張數，照片影像保持原樣。</p>
+            <p>儲存後會更新照片說明及檢查項目張數，照片影像保持原樣。</p>
             {notice && <Notice variant="info">{notice}</Notice>}
             {error && (
               <FormError focusRequest={1} tabIndex={-1}>

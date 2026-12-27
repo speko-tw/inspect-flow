@@ -513,6 +513,7 @@ export interface CorrectionChanges {
 export interface DeficiencyCreate {
   place_note?: string | null
   description: string
+  severity: Severity
 }
 
 export interface DeficiencyList {
@@ -549,7 +550,11 @@ export interface DispatchBody {
 
 export interface DraftConflict {
   error: ErrorBody
-  current: DraftOut
+  current: DraftOut | null
+}
+
+export interface DraftDelete {
+  expected_version: number | null
 }
 
 export interface DraftList {
@@ -1584,6 +1589,7 @@ export interface Models {
   DispatchBatchRequest: DispatchBatchRequest
   DispatchBody: DispatchBody
   DraftConflict: DraftConflict
+  DraftDelete: DraftDelete
   DraftList: DraftList
   DraftMeasurement: DraftMeasurement
   DraftOut: DraftOut
@@ -1911,6 +1917,7 @@ export const shapes: Record<string, ModelShape> = {
   DeficiencyCreate: {
     place_note: 'string|null?',
     description: 'string',
+    severity: 'Severity',
   },
   DeficiencyList: {
     items: 'DeficiencyOut[]',
@@ -1941,7 +1948,10 @@ export const shapes: Record<string, ModelShape> = {
   },
   DraftConflict: {
     error: 'ErrorBody',
-    current: 'DraftOut',
+    current: 'DraftOut|null',
+  },
+  DraftDelete: {
+    expected_version: 'int|null',
   },
   DraftList: {
     items: 'DraftOut[]',
@@ -3711,9 +3721,9 @@ export const endpoints = {
     permission: 'inspection_task.inspect',
     statuses: [204],
     query: null,
-    request: null,
+    request: 'DraftDelete',
     response: null,
-    conflict: null,
+    conflict: 'DraftConflict',
     idempotent: false,
     multipart: false,
   },
@@ -3753,7 +3763,7 @@ export const endpoints = {
     request: 'DeficiencyCreate',
     response: 'DeficiencyOut',
     conflict: null,
-    idempotent: false,
+    idempotent: true,
     multipart: false,
   },
   'follow_ups.create': {

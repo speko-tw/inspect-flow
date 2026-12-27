@@ -1,0 +1,454 @@
+.page {
+  width: min(100%, 72rem);
+  min-width: 0;
+  padding-block: var(--space-4) var(--space-8);
+}
+
+.page h1 {
+  margin: 0;
+}
+
+.listLead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
+}
+
+.intro {
+  margin: 0;
+}
+
+.photoPrompt {
+  min-height: 44px;
+  justify-content: flex-start;
+  align-self: stretch;
+  padding: 0;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.filters {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  min-width: 0;
+  margin-block-end: 8px;
+}
+
+.filters > :first-child {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.filters > :last-child {
+  width: 100%;
+  min-width: 0;
+  flex: 1;
+}
+
+.search {
+  display: block;
+  margin-block: 0 8px;
+}
+
+.search input {
+  width: 100%;
+  min-height: 44px;
+}
+
+.groups {
+  margin-block: 12px 20px;
+}
+
+.group {
+  margin-block-end: 20px;
+  min-width: 0;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+.cardBody {
+  display: block;
+  flex: 1;
+  padding: 16px;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.cardBody h3 {
+  margin: 0 0 8px;
+}
+
+.cardBody p {
+  margin: 8px 0 0;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block: 8px;
+}
+
+.progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block: 12px 4px;
+}
+
+.progress > * {
+  white-space: nowrap;
+}
+
+.progress span {
+}
+
+.cardAction {
+  padding: 0 16px 16px;
+}
+
+.cardAction > button {
+  width: auto;
+  min-height: 44px;
+}
+
+.completed,
+.failed {
+  margin-block: 12px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+}
+
+.completed summary,
+.failed summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.upload {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 12px;
+  padding-block: 12px;
+}
+
+.upload img {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+}
+
+.upload p {
+  overflow-wrap: anywhere;
+}
+
+.uploadActions {
+  display: flex;
+  gap: 8px;
+}
+
+.detail {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.detail > :global([data-bottom-bar]) {
+  margin-top: auto;
+}
+
+/* 檢視頁電腦操作在分頁前；手機保留底列在 DOM 尾端供留白量測。 */
+@media (min-width: 40.0625rem) {
+  .detail:has(> :global([data-bottom-bar])) > :global(.sheet-detail-tabs) {
+    order: 1;
+  }
+  .detail > :global([data-bottom-bar]) {
+    margin-top: 0;
+  }
+}
+
+.detail h1 {
+  overflow-wrap: anywhere;
+}
+
+.points {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.points a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.points a > :last-child {
+  flex-shrink: 0;
+}
+
+@media (max-width: 40rem) {
+  .page {
+    padding-block-start: 4px;
+  }
+  .page:has(.listLead, .detail) {
+    padding-block-start: var(--space-4);
+  }
+  /* 短分頁也撐到視窗底，切到紀錄時操作列不會往上跳。 */
+  .shell:has(.detail) {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+  }
+  .page:has(.detail) {
+    display: flex;
+    flex: 1;
+  }
+  .page h1 {
+    line-height: 1.25;
+  }
+  .intro {
+    margin: 0 0 4px;
+    line-height: 1.4;
+  }
+  .groups {
+    margin-block-start: 0;
+  }
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .filters {
+    gap: 8px;
+    margin-block-end: 4px;
+  }
+  .search {
+    margin-block-end: 4px;
+  }
+  .filters button {
+    padding-inline: 10px;
+  }
+}
+
+/* 範圍只有兩個短選項，不讓等寬分配把勾選符號擠到下一行。 */
+.filters > :first-child {
+  gap: 8px;
+}
+
+.filters > :first-child button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.filters :global(.button-content) {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+@media (max-width: 40rem) {
+  .cardBody {
+    padding: 12px 8px;
+  }
+  .cardAction {
+    padding: 0 8px 12px;
+  }
+  .cardAction > button {
+    width: 100%;
+  }
+  .cardBody h3 {
+    line-height: 1.5;
+  }
+}
+
+/* 手機帳號區採用既有的小字級，姓名和展開符號可同列完整顯示。 */
+@media (max-width: 40rem) {
+  .shell :global(.app-header-personal-trigger) {
+  }
+}
+
+.points a {
+  display: block;
+}
+
+.pointHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pointHeading > :first-child {
+  flex: 1 1 auto;
+}
+
+.pointHeading > :last-child {
+  flex-shrink: 0;
+}
+
+.pointMeta {
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.context > dl {
+  margin: 0;
+}
+
+.context > dl > div {
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: 12px;
+  padding-block: 4px;
+  border: 0;
+}
+
+/* 桌機將同組資料排成兩欄，縮短跨列閱讀距離。 */
+@media (min-width: 64rem) {
+  .context,
+  .points {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+  }
+
+  .points li,
+  .points a {
+    height: 100%;
+  }
+}
+
+.metadata {
+  padding-block: 8px;
+}
+.metadata summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+.metadata summary::after {
+  content: '⌄';
+  margin-inline-start: auto;
+  color: var(--color-text-secondary);
+}
+.metadata[open] summary::after {
+  content: '⌃';
+}
+
+/* 更正入口與內容共用卡片高度，不能被下一排的項目蓋住。 */
+.points li {
+  display: flex;
+  flex-direction: column;
+}
+.points li > a {
+  flex: 1;
+  height: auto;
+}
+.points li > button {
+  align-self: flex-start;
+  flex: none;
+  height: auto;
+  margin-top: 8px;
+}
+
+@media (max-width: 640px) {
+  .page h1[data-long-title='true'] {
+    line-height: 1.45;
+  }
+}
+
+/* 卡片間距與名稱交給共用語彙；現場只安排資料順序。 */
+.titleRow {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.cards {
+  gap: var(--space-3);
+}
+.cardBody {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-4) var(--space-2);
+}
+.cardBody > * {
+  margin: 0;
+}
+.cardAction {
+  padding: var(--space-2) var(--space-4) var(--space-4);
+}
+.cardAction > button,
+.cardAction > a {
+  width: 100%;
+}
+
+/* 填寫外框填滿視窗，讓共用 sticky 列在短表單也停在同一高度。 */
+.shell:has(:global(.sheet-flow)) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+.page:has(:global(.sheet-flow)) {
+  display: flex;
+  flex: 1;
+  padding-block-end: 0;
+}
+
+/* 基本資料先呈現現場辨識必需欄位，其餘保留在更多資料。 */
+.contextMain {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-4);
+}
+.contextMain > dl {
+  margin: 0;
+  min-width: 0;
+}
+.contextMain > dl:first-child {
+  grid-column: 1 / -1;
+}
+.contextMain > dl > div {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  border: 0;
+}
+.metadata {
+  margin: 0;
+  padding-block: 0;
+}

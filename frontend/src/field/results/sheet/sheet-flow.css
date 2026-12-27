@@ -1,0 +1,550 @@
+/* 現場先拍後填：沿用共用色票與字級，把空間留給單手觸控。 */
+.sheet-flow {
+  min-width: 0;
+  padding-bottom: 1rem;
+  overflow-wrap: anywhere;
+}
+.sheet-flow-heading {
+  margin-block: 1rem 1.5rem;
+}
+.sheet-flow-heading h1 {
+  margin-block: 0.25rem 0.75rem;
+}
+.sheet-flow-heading > p {
+  margin-block: 0.5rem;
+}
+.sheet-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+}
+.sheet-answer-card {
+  padding: clamp(1rem, 3vw, 1.75rem);
+}
+.sheet-answer-card h2 {
+  margin-block: 0.25rem 0.75rem;
+}
+.sheet-standard {
+}
+.sheet-photo-first {
+  margin-block: 1.5rem;
+}
+.sheet-photo-first h3 {
+  margin-block: 0 0.5rem;
+}
+.sheet-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.sheet-choice-row label,
+.sheet-radio {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 48px;
+  padding: 0.5rem;
+}
+.sheet-inputs {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  min-width: 0;
+}
+.sheet-answer-form {
+  display: grid;
+  gap: 1.25rem;
+}
+.sheet-answer-form .field-result-input {
+  margin: 0;
+}
+.sheet-flow input:not([type='checkbox'], [type='radio']),
+.sheet-flow textarea,
+.sheet-flow select {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  min-height: 48px;
+}
+.sheet-flow input[type='date'],
+.sheet-flow input[type='datetime-local'] {
+  white-space: nowrap;
+}
+.sheet-fill-navigation {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 1.25rem;
+}
+.sheet-conflict-heading {
+  margin-block: 0 0.5rem;
+}
+.sheet-conflict-comparison {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, auto) repeat(2, minmax(0, 1fr));
+  gap: 0.5rem 0.75rem;
+  align-items: start;
+}
+.sheet-conflict-comparison h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* 一個欄位一列：名稱、對方、自己同一橫排對齊，列有底色才看得出是有差異的欄位。 */
+.sheet-conflict-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+  padding: 0.5rem;
+  background: var(--color-status-warning-bg);
+  border-radius: var(--radius-sm);
+}
+.sheet-conflict-row > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sheet-conflict-common {
+  grid-column: 1 / -1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sheet-conflict-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.sheet-conflict-actions > button {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+}
+.sheet-point-list {
+  list-style: none;
+  margin: 1rem 0;
+  padding: 0;
+}
+.sheet-point-list > li + li {
+  margin-top: 0;
+}
+.sheet-point-row {
+  padding-block: 1rem;
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.sheet-point-description {
+  display: flex;
+  flex: 1;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.sheet-point-description h3,
+.sheet-point-description p {
+  margin-block: 0.25rem;
+}
+.sheet-pick {
+  display: grid;
+  align-items: center;
+  min-width: 44px;
+}
+.sheet-review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sheet-review-list > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+.sheet-review-card {
+  padding: 0;
+  overflow: hidden;
+}
+.sheet-review-list > li:last-child {
+  border-bottom: 0;
+}
+.sheet-review-content {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-review-content:has(.sheet-review-chevron) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.sheet-review-text {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-review-chevron {
+  flex: 0 0 auto;
+  color: var(--color-text-primary);
+  font-weight: 700;
+}
+.sheet-review-list p {
+  margin-block: 0.25rem;
+}
+.sheet-completion-fields {
+  min-width: 0;
+  margin-block: 1.5rem;
+}
+.sheet-flow .bottom-bar {
+  margin-top: 1rem;
+}
+@media (min-width: 900px) {
+  .sheet-flow {
+    max-width: 56rem;
+    margin-inline: auto;
+  }
+  .sheet-answer-card {
+    max-width: none;
+    margin-inline: auto;
+  }
+  .sheet-fill-navigation {
+    max-width: none;
+    margin-inline: auto;
+  }
+}
+@media (max-width: 400px) {
+  .sheet-point-row {
+    padding-block: 1rem;
+    border-bottom: 1px solid var(--color-border);
+    gap: 0.5rem;
+    padding: 0.75rem;
+  }
+  .sheet-point-description {
+    gap: 0.25rem;
+  }
+}
+
+.sheet-review-list h3 {
+  margin-block: 0 0.5rem;
+}
+.sheet-point-summary p {
+  margin-block: 0.25rem;
+}
+
+.sheet-photo-first > .sheet-choice-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sheet-photo-first > .sheet-choice-row > button:nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+
+/* 外殼已提供內距；填寫頁不再套第二層 field-redesign 的手機內縮。 */
+.field-shell.field-redesign:has(.sheet-flow) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 0;
+}
+.field-shell:has(.sheet-flow) > main {
+  display: flex;
+  flex: 1;
+  width: 100%;
+}
+.sheet-flow {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+.sheet-work-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.sheet-work-content[hidden] {
+  display: none;
+}
+.sheet-work-content > .back-link {
+  align-self: flex-start;
+}
+.sheet-flow-heading {
+  margin-block: 0.5rem 1rem;
+}
+.sheet-flow-heading > p {
+  margin-block: 0.25rem;
+}
+.sheet-flow-heading > p:first-child {
+}
+.sheet-flow-heading h1 {
+  width: fit-content;
+  margin-block: 0.125rem 0.25rem;
+}
+.sheet-answer-card > p {
+  margin-block: 0.5rem;
+}
+.sheet-photo-first {
+  margin-block: 1rem;
+}
+.sheet-photo-first > p {
+  margin-block: 0.5rem;
+}
+.sheet-work-content > .bottom-bar {
+  margin-top: auto;
+}
+.sheet-list-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.sheet-list-title h2 {
+  margin: 0;
+}
+.sheet-point-description {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  gap: 0.5rem;
+}
+.sheet-point-row {
+  padding-inline: 0;
+}
+.sheet-pick {
+  min-width: 0;
+}
+.sheet-point-summary > p:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+}
+.sheet-photo-count {
+  white-space: nowrap;
+}
+.sheet-outcome[data-outcome='PASS'] {
+}
+.sheet-outcome[data-outcome='FAIL'],
+.sheet-point-problems {
+}
+.sheet-draft-state {
+}
+.sheet-review-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+.sheet-review-copy,
+.sheet-completion-fields > p,
+.sheet-point-problems {
+}
+.sheet-review-list > li {
+  padding-block: 0.75rem;
+}
+.sheet-overview h2 {
+  margin-bottom: 0.5rem;
+}
+.sheet-photo-first > p,
+.sheet-photo-first .evidence-photos-title {
+}
+.sheet-photo-first > .sheet-photo-prompt {
+  margin-block: 0 0.5rem;
+  line-height: 1.3;
+}
+.sheet-photo-first .evidence-photos-title {
+  margin-block: 0.5rem 0.25rem;
+}
+.sheet-point-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+}
+.sheet-point-topline p {
+  margin: 0;
+}
+.sheet-flow-heading {
+  margin-bottom: 0.5rem;
+}
+.sheet-flow-heading .sheet-context,
+.sheet-list-title + p {
+}
+.sheet-list-title + p {
+  margin-block: 0.5rem;
+}
+.sheet-review > h2 {
+  margin-block: 0 0.5rem;
+}
+.sheet-review-counts {
+  margin-block: 0 0.5rem;
+}
+.sheet-review-copy {
+  margin-block: 0 0.5rem;
+}
+.sheet-review-list {
+  margin-block: 0.5rem 1rem;
+}
+.sheet-completion-fields {
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+}
+.sheet-completion-fields > h3 {
+  margin-block: 0 0.5rem;
+}
+.sheet-completion-inputs {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .field-shell:has(.sheet-flow) > main {
+    padding-inline: 0.75rem;
+  }
+  .sheet-flow-heading h1 {
+  }
+  .sheet-flow-heading {
+    margin-block: 0.5rem;
+  }
+  .sheet-flow h2 {
+  }
+  .sheet-photo-first {
+    margin-block: 0.5rem;
+  }
+  .sheet-answer-form {
+    gap: 0.75rem;
+  }
+  .sheet-fill-navigation {
+  }
+  .sheet-flow .bottom-bar {
+    margin-inline: -0.75rem;
+    padding-inline: 0.75rem;
+  }
+}
+@media (min-width: 900px) {
+  .sheet-answer-card,
+  .sheet-fill-navigation {
+    width: 100%;
+  }
+}
+.sheet-review-copy {
+}
+@media (max-width: 640px) {
+  .sheet-flow-heading h1 {
+  }
+  .sheet-flow h2 {
+  }
+}
+/* 縮圖旁保留辨識與時間的欄寬，避免桌機三欄把身分擠成孤行。 */
+.sheet-flow .evidence-photo-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+}
+
+/* 逐項切換留在文流，不會浮到備註或鍵盤上方。 */
+.sheet-fill-navigation {
+  position: static;
+  margin-block: 0;
+  padding: 0;
+}
+.sheet-flow-heading {
+  margin-block: var(--space-1) var(--space-2);
+}
+.sheet-answer-card {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+.sheet-answer-form small {
+  font-weight: 400;
+}
+.sheet-answer-card > *,
+.sheet-answer-card > h2,
+.sheet-answer-card > p {
+  margin: 0;
+}
+.sheet-point-topline {
+  gap: var(--space-2);
+  margin: 0;
+}
+.sheet-photo-first {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+.sheet-photo-first > .sheet-photo-prompt {
+  flex: 1 0 100%;
+  margin: 0;
+}
+.sheet-photo-first > .sheet-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.sheet-photo-first > .sheet-choice-row > button {
+  padding-inline: var(--space-2);
+}
+.sheet-photo-first > :last-child {
+  min-width: 0;
+  max-width: 100%;
+}
+.sheet-photo-first .evidence-photo-group,
+.sheet-photo-first .evidence-photo-grid {
+  margin: 0;
+}
+.sheet-photo-first .evidence-photo-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.sheet-photo-first .evidence-photos-title:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* 縮圖展開後保留完整說明與修改入口；收起時讓拍照與縮圖同列。 */
+.sheet-photo-first .evidence-photo:not([data-expanded='true']) {
+  display: grid;
+  grid-template-columns: 64px 44px;
+  width: 116px;
+}
+.sheet-photo-first
+  .evidence-photo:not([data-expanded='true'])
+  > :not(.thumb, .notice, .evidence-actions) {
+  display: none;
+}
+.sheet-photo-first:has([data-expanded='true']) > :last-child {
+  flex-basis: 100%;
+}
+.sheet-photo-first .evidence-photo[data-expanded='true'] {
+  width: 100%;
+}
+.sheet-answer-form {
+  gap: var(--space-2);
+}
+.sheet-review-open {
+  width: 100%;
+  min-width: 0;
+  justify-content: stretch;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  padding-inline: 0;
+}
+.sheet-review-open .button-content {
+  display: block;
+  width: 100%;
+  text-align: start;
+}
+
+.sheet-photo-first
+  .evidence-photo:not([data-expanded='true'])
+  .evidence-actions[data-compact='true'] {
+  grid-column: 2;
+  grid-row: 1;
+}

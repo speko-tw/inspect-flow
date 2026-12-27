@@ -257,9 +257,11 @@ describe('product route metadata', () => {
       'src/App.tsx',
       'src/admin/AdminPage.tsx',
     ])
-    // FieldPage 依 pathname 手動分流，兩個頁面不使用 React Router Route。
+    // FieldPage 依 pathname 分流清單、單頁及照片／缺失深連結。
     registrations.names.add('fieldTasks')
     registrations.names.add('fieldTask')
+    registrations.names.add('fieldSheetPhotos')
+    registrations.names.add('fieldSheetDeficiencies')
     for (const name of registrations.indexNames) {
       registrations.names.add(name)
     }
@@ -327,6 +329,10 @@ describe('product route metadata', () => {
       [ROUTES.projectItemChange, '/projects/p1/checklists/i1'],
       [ROUTES.fieldTasks, '/sheets'],
       [ROUTES.fieldTask, '/sheets/t1'],
+      [ROUTES.fieldSheetFill, '/sheets/t1/fill/p1'],
+      [ROUTES.fieldSheetReview, '/sheets/t1/review'],
+      [ROUTES.fieldSheetPhotos, '/sheets/t1/photos'],
+      [ROUTES.fieldSheetDeficiencies, '/sheets/t1/deficiencies'],
       [ROUTES.fieldShell, '/sheets/t1/extra'],
     ] as const
 
@@ -369,7 +375,7 @@ describe('product route metadata', () => {
     ).toBe(true)
   })
 
-  it('limits project creation to admins and users with create permission', () => {
+  it('limits project creation to admins and permitted users', () => {
     const creator = { ...noAccess, can_create_project: true }
 
     expect(canVisit(noAccess, '/projects/new')).toBe(false)
@@ -490,10 +496,6 @@ describe('planned v0.8.0 routes', () => {
       '/projects/:projectId/reports/new',
       '/projects/:projectId/reports/:reportId',
       '/projects/:projectId/reports/:reportId/history',
-      '/sheets/:id/photos',
-      '/sheets/:id/deficiencies',
-      '/sheets/:id/fill/:pointId',
-      '/sheets/:id/review',
     ])
   })
 

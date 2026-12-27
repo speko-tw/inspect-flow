@@ -5,6 +5,7 @@ import type {
   DeficiencyCreate,
   DeficiencyOut,
   DraftOut,
+  DraftDelete,
   DraftPut,
   FollowUpCreate,
   FollowUpPhotoForm,
@@ -416,6 +417,16 @@ export const fill = {
   'drafts.delete': (ctx, args) => {
     requireRole(ctx, 'inspector')
     const sheet = findSheet(ctx, pathParam(args, 'id'))
+    requireInProgress(sheet)
+    const pointId = pathParam(args, 'point_id')
+    pointOf(sheet, pointId)
+    const body = args.body as unknown as DraftDelete
+    const current = (ctx.world.drafts.get(sheet.id) ?? []).find(
+      (item) => item.point_id === pointId,
+    )
+    if ((current?.version ?? null) !== body.expected_version) {
+      fail(409, 'result_draft.version_conflict', { current: current ?? null })
+    }
     ctx.world.drafts.set(
       sheet.id,
       (ctx.world.drafts.get(sheet.id) ?? []).filter(
@@ -445,25 +456,37 @@ export const fill = {
       ?.find((item) => item.point_id === pointId && item.outcome === 'FAIL')
     if (!result) return notFound()
     const body = args.body as unknown as DeficiencyCreate
-    const list = ctx.world.deficiencies.get(sheet.id) ?? []
-    const deficiency: DeficiencyOut = {
-      id: nextId(ctx.world, 'deficiency'),
-      result_id: nextId(ctx.world, 'result'),
-      point_id: pointId,
-      seq: list.filter((item) => item.point_id === pointId).length + 1,
-      place_note: body.place_note?.trim() || null,
-      description: body.description.trim(),
-      severity: result.severity ?? 'MODERATE',
-      origin: 'MANUAL',
-      state: 'OPEN',
-      follow_ups: [],
-      allowed_actions: [],
-    }
-    ctx.world.deficiencies.set(sheet.id, [...list, deficiency])
-    emit(ctx, sheet.id, 'inspection_result.deficiency_registered', {
-      place_note: deficiency.place_note,
-    })
-    return { data: shown(ctx, sheet, deficiency) }
+    if (!body.severity)
+      fail(422, 'request.validation_failed', {
+        fields: [{ path: '/severity', code: 'field.required' }],
+      })
+    return idempotent(
+      ctx,
+      `DEFICIENCY:${sheet.id}:${pointId}`,
+      args,
+      () => {
+        const list = ctx.world.deficiencies.get(sheet.id) ?? []
+        const deficiency: DeficiencyOut = {
+          id: nextId(ctx.world, 'deficiency'),
+          result_id: nextId(ctx.world, 'result'),
+          point_id: pointId,
+          seq: list.filter((item) => item.point_id === pointId).length + 1,
+          place_note: body.place_note?.trim() || null,
+          description: body.description.trim(),
+          severity: body.severity,
+          origin: 'MANUAL',
+          state: 'OPEN',
+          follow_ups: [],
+          allowed_actions: [],
+        }
+        ctx.world.deficiencies.set(sheet.id, [...list, deficiency])
+        emit(ctx, sheet.id, 'inspection_result.deficiency_registered', {
+          place_note: deficiency.place_note,
+        })
+        return { data: shown(ctx, sheet, deficiency) }
+      },
+      'inspection_result.deficiency_key_conflict',
+    )
   },
 
   'follow_ups.create': (ctx, args) => {

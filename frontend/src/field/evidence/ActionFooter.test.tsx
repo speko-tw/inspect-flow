@@ -124,7 +124,7 @@ it('文流內的照片重試列不會誤觸固定列的頁尾留白', () => {
         {
           localId: 'upload-1',
           itemTitle: '鋼筋工程',
-          targetText: '項次1',
+          targetText: '檢查項目1',
           caption: '近照',
           previewUrl: 'blob:preview',
           status: 'failed',

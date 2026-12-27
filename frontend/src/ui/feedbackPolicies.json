@@ -1066,5 +1066,47 @@
     "signature": "dc115d28",
     "reason": "背景載入與讀取摘要，不因查詢進度捲動或聚焦；操作結果仍沿用 Notice。",
     "excerpt": "<p role=\"status\">正在載入相關公司…</p>"
+  },
+  {
+    "file": "field/results/sheet/SheetResultsPage.tsx",
+    "signature": "d1a46350",
+    "reason": "資料層初始化的載入狀態，只播報進度，不因背景載入移動焦點或捲動。",
+    "excerpt": "<p role=\"status\">正在載入查驗資料…</p>"
+  },
+  {
+    "file": "field/results/sheet/SheetResultsRoute.tsx",
+    "signature": "e7c30a00",
+    "reason": "查驗單初次載入狀態，只播報進度，不因背景載入移動焦點或捲動。",
+    "excerpt": "<p role=\"status\">正在載入查驗單…</p>"
+  },
+  {
+    "file": "field/results/sheet/SheetResultsRoute.tsx",
+    "signature": "fa486fb7",
+    "reason": "錯誤由 SheetWork 的 error/errors effect 定位第一個錯誤欄位；沒有欄位時聚焦 errorBox 並捲入視野，避免重複揭露搶走欄位焦點。",
+    "excerpt": "<div role=\"alert\" tabIndex={-1} ref={errorBox} className=\"field-result-error\" > {error} </div>"
+  },
+  {
+    "file": "field/results/sheet/SheetReview.tsx",
+    "signature": "45d49c0f",
+    "reason": "完成前統計是查驗資料衍生的摘要；背景重新檢查只播報數量，不打斷使用者正在編輯的完成資訊。",
+    "excerpt": "<p className=\"sheet-review-counts\" aria-live=\"polite\"> <span>符合 {check.summary.pass_count}</span> <span>不符合 {check.summary.fail_count}</span> <span>不適用 {check.s"
+  },
+  {
+    "file": "deficiencies/FollowUpDialog.tsx",
+    "signature": "a0bc1c76",
+    "reason": "確認登記失敗時已由 confirm 同步聚焦結果選項或照片按鈕；欄旁保留錯誤文字，不另外移動焦點。",
+    "excerpt": "<p className=\"deficiency-field-error\" id={resultErrorId} role=\"alert\" > 請選擇結果 </p>"
+  },
+  {
+    "file": "deficiencies/PhotoPicker.tsx",
+    "signature": "f20e48f8",
+    "reason": "確認登記失敗時已由 confirm 同步聚焦結果選項或照片按鈕；欄旁保留錯誤文字，不另外移動焦點。",
+    "excerpt": "<p className={missingRequired ? 'deficiency-photo-hint' : undefined} role={missingRequired ? 'alert' : undefined} > <span> {missingRequired ? '請至少附一張改善後照片' : '已"
+  },
+  {
+    "file": "deficiencies/PhotoPicker.tsx",
+    "signature": "b16ea8f2",
+    "reason": "背景照片上傳失敗只在所屬縮圖提示；保留使用者目前的說明輸入焦點，重送及放棄入口緊鄰該照片。",
+    "excerpt": "<p role=\"alert\">{photo.message || '照片尚未傳成功。'}</p>"
   }
 ]

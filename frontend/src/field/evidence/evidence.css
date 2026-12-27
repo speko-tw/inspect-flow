@@ -492,3 +492,125 @@ button.thumb-image {
   font-size: 0.9em;
   overflow-wrap: anywhere;
 }
+
+/* 單頁先看照片；依項目拍照的完整入口收在同一個展開區。 */
+.evidence-add-photos > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.evidence-photo[data-compact='true'] > small[hidden] {
+  display: none;
+}
+.evidence-section[data-compact='true'][data-presentation='full']
+  .evidence-photo-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 13rem));
+  justify-content: start;
+}
+.evidence-section[data-compact='true'][data-presentation='full']
+  .evidence-photo[data-compact='true']:not([data-expanded='true']) {
+  grid-template-columns: minmax(0, 1fr) 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.evidence-section[data-compact='true'][data-presentation='full']
+  .evidence-photo[data-compact='true']:not([data-expanded='true'])
+  > .thumb {
+  width: 100%;
+  grid-column: 1 / -1;
+}
+.evidence-section[data-presentation='scoped']
+  .evidence-photo[data-compact='true']:not([data-expanded='true']) {
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.evidence-section[data-presentation='scoped']
+  .evidence-photo[data-compact='true']:not([data-expanded='true'])
+  > .thumb {
+  width: 64px;
+  min-height: 48px;
+}
+.evidence-section[data-presentation='scoped'] .evidence-photo-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+
+.evidence-photo[data-compact='true'] {
+  position: relative;
+}
+.evidence-photo[data-compact='true']
+  .evidence-actions[data-compact='true']
+  button {
+  width: 44px;
+  padding: 0;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-surface);
+}
+.evidence-section[data-presentation='scoped']
+  .evidence-photo[data-compact='true']:not([data-expanded='true']) {
+  grid-template-columns: 64px minmax(0, 1fr) 44px;
+}
+.evidence-section[data-presentation='scoped']
+  .evidence-photo:not([data-expanded='true'])
+  .evidence-actions[data-compact='true'] {
+  position: static;
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.evidence-section[data-compact='true'][data-presentation='full']
+  .evidence-photo:not([data-expanded='true'])
+  .evidence-actions[data-compact='true'] {
+  grid-column: 2;
+  grid-row: 2;
+  margin: 0;
+}
+
+/* Portal 移出原 section 後仍須保留照片樣式範圍，避免回到大卡預設。 */
+.evidence-section.evidence-scoped {
+  margin-block-start: 0.5rem;
+  gap: 0.5rem;
+}
+
+.evidence-section[data-presentation='scoped']
+  .evidence-actions[data-compact='true']
+  button {
+  height: 48px;
+}
+
+/*
+ * 逐項頁（scoped）的緊湊照片列：每張照片是「縮圖＋貼在它正下方的修改鈕」一組，
+ * 組與組之間的距離固定，鉛筆不會被看成下一張的。修改鈕點按區至少 44px。
+ */
+.evidence-section[data-compact='true'][data-presentation='scoped']
+  .evidence-photo-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+.evidence-section[data-presentation='scoped']
+  .evidence-photo[data-compact='true']:not([data-expanded='true']) {
+  grid-template-columns: 64px;
+  width: 64px;
+  gap: var(--space-1);
+}
+.evidence-section[data-presentation='scoped']
+  .evidence-photo[data-compact='true']:not([data-expanded='true'])
+  .evidence-actions[data-compact='true'] {
+  display: grid;
+}
+.evidence-section[data-presentation='scoped']
+  .evidence-photo[data-compact='true']:not([data-expanded='true'])
+  .evidence-actions[data-compact='true']
+  button {
+  width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+}

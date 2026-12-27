@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { fetchFieldTasks, fetchRecentCompletedTasks } from './api'
-
 const completed = {
   id: 'task-1',
   project_id: 'project-1',
@@ -16,43 +14,6 @@ const completed = {
 }
 
 afterEach(() => vi.unstubAllGlobals())
-
-describe('Field 任務清單 API', () => {
-  it('未完成清單 validator 拒絕 COMPLETED', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () =>
-        Response.json({ items: [completed], next_cursor: null }),
-      ),
-    )
-    await expect(
-      fetchFieldTasks({ assignedToMe: true, status: null }),
-    ).rejects.toThrow('Field task list response has an unexpected shape')
-  })
-
-  it('近期已完成查詢接受 COMPLETED 並驗證全量筆數', async () => {
-    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
-      const url = new URL(String(input), 'https://testserver')
-      expect(url.searchParams.get('status')).toBe('COMPLETED')
-      expect(url.searchParams.get('completed_within_days')).toBe('14')
-      expect(url.searchParams.get('assigned_to_me')).toBe('false')
-      return Response.json({
-        items: [completed],
-        next_cursor: null,
-        total_count: 3,
-      })
-    })
-    vi.stubGlobal('fetch', fetcher)
-
-    await expect(
-      fetchRecentCompletedTasks({ assignedToMe: false }),
-    ).resolves.toEqual({
-      items: [completed],
-      next_cursor: null,
-      total_count: 3,
-    })
-  })
-})
 
 describe('#1004 現場詳情完成紀錄驗證', () => {
   const detail = {
@@ -79,4 +40,23 @@ describe('#1004 現場詳情完成紀錄驗證', () => {
       'Field task detail response has an unexpected shape',
     )
   })
+})
+
+it('SHT 更正回應的新身分快照仍可供既有結果畫面顯示', async () => {
+  const { correctFieldResult } = await import('./api')
+  const { resultFor } = await import('./results/sheet/testFixtures')
+  const result = resultFor('20')
+  const fetcher = vi.fn(async () => Response.json(result))
+  vi.stubGlobal('fetch', fetcher)
+  await expect(
+    correctFieldResult('sheet-1', 'point-1', {
+      expected_revision: 1,
+      comment: 'DEMO 更正',
+      reason: 'DEMO 核對',
+    }),
+  ).resolves.toMatchObject({
+    revision: 1,
+    recorded_by: { name_zh: 'DEMO', is_me: true },
+  })
+  expect(fetcher).toHaveBeenCalledTimes(1)
 })

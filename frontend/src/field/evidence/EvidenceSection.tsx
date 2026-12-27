@@ -21,6 +21,7 @@ import { Notice } from '../../ui/Notice'
 import { revealElement } from '../../ui/reveal'
 import { AlbumSelection } from './AlbumSelection'
 import { readCaptureTime } from './captureTime'
+import { clearCameraIntent } from './cameraIntent'
 import { type CaptureTarget, CoverageList, pointLabel } from './CoverageList'
 import {
   deletePhoto,
@@ -103,7 +104,7 @@ function discard(view: View) {
   }
 }
 
-/** 目前流程（編修、選項次、修改）對應的查核項目識別。 */
+/** 目前流程（編修、選檢查項目、修改）對應的檢查表識別。 */
 function itemIdOf(view: Exclude<View, { kind: 'home' | 'opening' }>) {
   if (view.kind === 'album') return view.target.itemId
   return view.kind === 'modify' ? view.photo.item_id : view.draft.itemId
@@ -123,12 +124,12 @@ function locationText(location: {
 /**
  * 現場任務詳情的照片區（T7、FEV-R02、R05、R08、R15、R23）。
  *
- * 流程：每個項次旁拍照（或從相簿選）→ 編修（旋轉、亮度、圖層）→
- * 選項次與註記 → 上傳；失敗時照片留在畫面、自動重試三次後手動重送。
+ * 流程：每個檢查項目旁拍照（或從相簿選）→ 編修（旋轉、亮度、圖層）→
+ * 選檢查項目與註記 → 上傳；失敗時照片留在畫面、自動重試三次後手動重送。
  * 待上傳照片只在記憶體，不寫任何持久儲存，也沒有離線佇列（FEV-R08）。
  * 照片進入現場層級的上傳佇列後與這個畫面脫鉤：站內離頁不問、上傳繼續，
  * 只有關閉分頁或重新整理才由佇列的 provider 提醒（SHT-R72）；拍完、
- * 還沒進佇列的流程（相簿、編修、選項次）離頁仍會先提示。
+ * 還沒進佇列的流程（相簿、編修、選檢查項目）離頁仍會先提示。
  *
  * 任務未開始時不顯示拍照，計畫封存、完成或取消後唯讀（FEV-R09）；後端仍會覆核。
  */
@@ -144,10 +145,12 @@ export default function EvidenceSection({
   onCaptureReady,
   onFlowActiveChange,
   onPhotosChange,
+  onPhotoDetail,
   photoRefreshKey = 0,
   photoScope,
   photoHost,
   presentation = 'full',
+  compact = false,
   onUploadSuccess,
 }: {
   taskId: string
@@ -166,11 +169,14 @@ export default function EvidenceSection({
   ) => void
   onFlowActiveChange?: (active: boolean) => void
   onPhotosChange?: (photos: FieldPhoto[]) => void
+  onPhotoDetail?: (photo: FieldPhoto) => void
   /** 更正照片後重讀伺服器資料，避免唯讀清單保留舊快照。 */
   photoRefreshKey?: number
   photoScope?: PhotoManagementScope | null
   photoHost?: HTMLElement | null
   presentation?: 'full' | 'feedback' | 'workflow' | 'scoped'
+  /** 單頁照片分頁先看相簿，拍照需求收合，避免重複整份項目清單。 */
+  compact?: boolean
   onUploadSuccess?: (
     target: CaptureTarget,
     originTarget: CaptureTarget,
@@ -186,6 +192,17 @@ export default function EvidenceSection({
   const mutationInFlight = useRef(false)
   const [focusPhotos, setFocusPhotos] = useState(0)
   const cameraInput = useRef<HTMLInputElement | null>(null)
+  useEffect(() => {
+    const returned = () => {
+      if (document.visibilityState === 'visible') clearCameraIntent(taskId)
+    }
+    window.addEventListener('focus', returned)
+    document.addEventListener('visibilitychange', returned)
+    return () => {
+      window.removeEventListener('focus', returned)
+      document.removeEventListener('visibilitychange', returned)
+    }
+  }, [taskId])
   const libraryInput = useRef<HTMLInputElement | null>(null)
   const pendingTarget = useRef<CaptureTarget | null>(null)
   const [coverage, setCoverage] = useState<Coverage | null>(null)
@@ -205,6 +222,13 @@ export default function EvidenceSection({
   >(null)
   const photoLoadState =
     loadedPhotoRequestKey === photoRequestKey ? loadState : 'loading'
+  useEffect(() => {
+    // 讀取完成後檔案欄位才掛載；原生 cancel 不在 React input props 裡。
+    const input = cameraInput.current
+    const cancelled = () => clearCameraIntent(taskId)
+    input?.addEventListener('cancel', cancelled)
+    return () => input?.removeEventListener('cancel', cancelled)
+  }, [taskId, photoLoadState])
   // FEV-R04：初次載入與上傳後重讀共用序號，保留最新的覆蓋與照片。
   const photoReadSeq = useRef(0)
   const currentTask = useRef<string | null>(null)
@@ -420,6 +444,7 @@ export default function EvidenceSection({
   ) {
     const files = Array.from(event.target.files ?? [])
     const file = files[0]
+    if (captureSource === 'camera') clearCameraIntent(taskId)
     // 清掉選取，同一張照片之後才能再選一次。
     event.target.value = ''
     const target = pendingTarget.current
@@ -492,7 +517,7 @@ export default function EvidenceSection({
     const item = itemOf(draft.itemId)
     if (!item) return
     const targetText = values.overview
-      ? '總覽照片（選拍）'
+      ? '整體照片（選拍）'
       : item.points
           .filter((point) => values.pointIds.includes(point.id))
           .map(pointLabel)
@@ -581,7 +606,7 @@ export default function EvidenceSection({
         text: updated
           ? uncertainResponse
             ? '已重新整理照片，請確認更新結果。'
-            : '已儲存照片說明與項次。'
+            : '已儲存照片說明與檢查項目。'
           : uncertainResponse
             ? '已送出，但畫面可能不是最新，請重新整理。'
             : '已儲存，但畫面可能不是最新，請重新整理。',
@@ -659,7 +684,7 @@ export default function EvidenceSection({
               </p>
               <Button onClick={goToFailedUpload} type="button">
                 {failedUpload.status === 'failed'
-                  ? '前往重試'
+                  ? '重新上傳'
                   : '查看失敗照片'}
               </Button>
             </Notice>
@@ -685,13 +710,17 @@ export default function EvidenceSection({
     }
     if (presentation === 'scoped' && view.kind === 'home') {
       const scopedPhotos = photos.filter((photo) => {
-        if (!photoScope || photo.item_id !== photoScope.itemId) return false
+        if (!photoScope) return false
         return photoScope.pointId === null
-          ? photo.is_overview
+          ? photo.item_id === photoScope.itemId && photo.is_overview
           : !photo.is_overview && photo.point_ids.includes(photoScope.pointId)
       })
       const scopedContent = (
-        <>
+        <div
+          className={compact ? 'evidence-section evidence-scoped' : undefined}
+          data-presentation="scoped"
+          data-compact={compact || undefined}
+        >
           {failedUpload && (
             <Notice autoReveal variant="error">
               <p>
@@ -702,7 +731,7 @@ export default function EvidenceSection({
               </p>
               <Button onClick={goToFailedUpload} type="button">
                 {failedUpload.status === 'failed'
-                  ? '前往重試'
+                  ? '重新上傳'
                   : '查看失敗照片'}
               </Button>
             </Notice>
@@ -734,8 +763,11 @@ export default function EvidenceSection({
           )}
           {photoLoadState === 'ready' && coverage && photoScope && (
             <PhotoList
+              onDetail={onPhotoDetail}
               headingRef={photosHeading}
               heading="本項照片"
+              scopePointId={photoScope.pointId ?? undefined}
+              compact={compact}
               hideGroupHeadings
               canChange={canCapture}
               coverage={coverage}
@@ -756,14 +788,14 @@ export default function EvidenceSection({
               taskId={taskId}
             />
           )}
-        </>
+        </div>
       )
       return photoHost ? createPortal(scopedContent, photoHost) : scopedContent
     }
     if (!visible) {
       return (
         <Card>
-          <p>開始查核後，才能依項次拍照上傳。</p>
+          <p>開始查核後，才能依檢查項目拍照上傳。</p>
         </Card>
       )
     }
@@ -782,10 +814,10 @@ export default function EvidenceSection({
       view.kind !== 'opening' &&
       !itemOf(itemIdOf(view))
     ) {
-      // 查核項目在流程中被更新（例如標準變更）時，舊項次已不存在。
+      // 檢查表在流程中被更新（例如標準變更）時，舊檢查項目已不存在。
       return (
         <Notice variant="error">
-          <p>這個查核項目剛更新，請返回重新操作。</p>
+          <p>這個檢查表剛更新，請返回重新操作。</p>
           <Button onClick={() => goHome(null)} type="button">
             返回任務
           </Button>
@@ -973,8 +1005,8 @@ export default function EvidenceSection({
       <>
         <SectionHeader
           className="field-section-head"
-          description="依項次拍照；同一張照片可以佐證多個項次，總覽照不計入需求。"
-          title={<span id="evidence-heading">照片佐證</span>}
+          description="依檢查項目拍照；同一張照片可以佐證多個檢查項目，整體照片不計入需求。"
+          title={<span id="evidence-heading">照片</span>}
         />
         {failedUpload ? (
           <Notice autoReveal variant="error">
@@ -985,7 +1017,7 @@ export default function EvidenceSection({
                 : '請到下方查看原因，捨棄後重新拍攝或改選照片。'}
             </p>
             <Button onClick={goToFailedUpload} type="button">
-              {failedUpload.status === 'failed' ? '前往重試' : '查看失敗照片'}
+              {failedUpload.status === 'failed' ? '重新上傳' : '查看失敗照片'}
             </Button>
           </Notice>
         ) : (
@@ -1019,11 +1051,24 @@ export default function EvidenceSection({
         )}
         {photoLoadState === 'ready' && coverage && (
           <>
-            <CoverageList
-              canCapture={canCapture}
-              coverage={coverage}
-              onCapture={startCapture}
-            />
+            {compact ? (
+              canCapture && (
+                <details className="evidence-add-photos">
+                  <summary>依檢查項目新增照片</summary>
+                  <CoverageList
+                    canCapture={canCapture}
+                    coverage={coverage}
+                    onCapture={startCapture}
+                  />
+                </details>
+              )
+            ) : (
+              <CoverageList
+                canCapture={canCapture}
+                coverage={coverage}
+                onCapture={startCapture}
+              />
+            )}
             <UploadList
               canResend={canCapture}
               onAbandon={(localId) => {
@@ -1034,6 +1079,9 @@ export default function EvidenceSection({
               uploads={queue.uploads}
             />
             <PhotoList
+              compact={compact}
+              hideGroupHeadings={compact}
+              onDetail={onPhotoDetail}
               headingRef={photosHeading}
               canChange={canCapture}
               feedback={photoFeedback}
@@ -1069,10 +1117,11 @@ export default function EvidenceSection({
       aria-label={
         visible && presentation === 'full' && view.kind === 'home'
           ? undefined
-          : '照片佐證'
+          : '照片'
       }
       className="evidence-section"
       data-presentation={presentation}
+      data-compact={compact || undefined}
       data-portaled={Boolean(
         photoHost && presentation === 'scoped' && view.kind === 'home',
       )}

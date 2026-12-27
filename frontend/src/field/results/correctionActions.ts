@@ -351,7 +351,7 @@ export function createCorrectionActions(
               ? '照片已被其他人更正，未覆蓋對方內容。'
               : '其他未儲存內容仍保留在畫面上。'
           setError(
-            `部分更正已儲存（${savedMutations} 項）；${detail}請確認後重試。`,
+            `部分更正已儲存（${savedMutations} 項）；${detail}請確認後再試一次。`,
           )
         } else if (
           cause instanceof PhotoCorrectionApiError &&
@@ -364,7 +364,7 @@ export function createCorrectionActions(
         ) {
           setError('目前沒有照片更正權限，草稿仍保留。')
         } else if (failureContext === 'replacement') {
-          setError('替換現場版未儲存，草稿仍保留；請確認後重試。')
+          setError('替換的照片還沒送出，你的修改仍保留；請確認後再試一次。')
         } else {
           showFieldErrors(cause, failureContext)
         }

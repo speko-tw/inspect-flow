@@ -1027,11 +1027,13 @@ describe('54 個端點全部由假資料回答，且回應都符合契約', () =
     await resultsApi.list(draftId)
     const point = detail.points[0]
     await draftsApi.list(draftId)
-    await draftsApi.put(draftId, point.point_id, {
+    const savedDraft = await draftsApi.put(draftId, point.point_id, {
       expected_version: null,
       comment: '暫',
     })
-    await draftsApi.remove(draftId, point.point_id)
+    await draftsApi.remove(draftId, point.point_id, {
+      expected_version: savedDraft.data.version,
+    })
     await resultsApi.put(draftId, point.point_id, {
       outcome: 'FAIL',
       severity: 'MINOR',
@@ -1061,9 +1063,12 @@ describe('54 個端點全部由假資料回答，且回應都符合契約', () =
       })
     await sheetsApi.complete(draftId)
     const [deficiency] = (await deficienciesApi.list(draftId)).items
-    await deficienciesApi.create(draftId, point.point_id, {
-      description: '另一處',
-    })
+    await deficienciesApi.create(
+      draftId,
+      point.point_id,
+      { description: '另一處', severity: 'SEVERE' },
+      key('place'),
+    )
     const photo = await deficienciesApi.uploadPhoto(
       draftId,
       deficiency.id,

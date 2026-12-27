@@ -42,6 +42,7 @@ import type {
   DraftList,
   DraftOut,
   DraftPut,
+  DraftDelete,
   DuplicateCheckRequest,
   DuplicateCheckResponse,
   EndpointId,
@@ -469,8 +470,12 @@ export const draftsApi = {
     })
     return { data: result.data, created: result.status === 201 }
   },
-  remove: (id: string, pointId: string): Promise<undefined> =>
-    data('drafts.delete', { path: { id, point_id: pointId } }),
+  remove: (
+    id: string,
+    pointId: string,
+    body: DraftDelete,
+  ): Promise<undefined> =>
+    data('drafts.delete', { path: { id, point_id: pointId }, body }),
 }
 
 export const deficienciesApi = {
@@ -480,8 +485,13 @@ export const deficienciesApi = {
     id: string,
     pointId: string,
     body: DeficiencyCreate,
+    idempotencyKey: string,
   ): Promise<DeficiencyOut> =>
-    data('deficiencies.create', { path: { id, point_id: pointId }, body }),
+    data('deficiencies.create', {
+      path: { id, point_id: pointId },
+      body,
+      idempotencyKey,
+    }),
   async registerFollowUp(
     id: string,
     deficiencyId: string,
