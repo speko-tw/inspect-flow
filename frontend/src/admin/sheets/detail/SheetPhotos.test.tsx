@@ -1,8 +1,11 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { useUnsavedNavigationGuard } from '../../../ui/navigation'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { OfficePhoto } from '../../evidence/api'
-import { listOfficePhotos } from '../../evidence/api'
+import { getOfficePhoto, listOfficePhotos } from '../../evidence/api'
 import { DataMemoryRouter } from '../../../testing/DataMemoryRouter'
 import { SheetPhotos } from './SheetPhotos'
 
@@ -202,4 +205,60 @@ describe('照片分頁的呈現（嵌入單頁，不是獨立頁）', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^查看大圖/ }))
     expect(await screen.findByRole('dialog')).toBeVisible()
   })
+})
+
+it('嵌入的照片編修共用外層守門，取消離頁仍保留亮度', async () => {
+  function Embedded() {
+    const [dirty, setDirty] = useState(false)
+    const guard = useUnsavedNavigationGuard(dirty)
+    return (
+      <SheetPhotos
+        sheet={sheet}
+        lifecycle="ACTIVE"
+        permissions={['evidence.read', 'evidence.manage']}
+        navigationGuard={guard}
+        onPhotoDirtyChange={setDirty}
+      />
+    )
+  }
+  vi.mocked(getOfficePhoto).mockResolvedValue(photo)
+  const warn = vi.spyOn(console, 'warn')
+  const router = createMemoryRouter([
+    { path: '/', element: <Embedded /> },
+    { path: '/next', element: <h1>DEMO 下一頁</h1> },
+  ])
+  try {
+    render(<RouterProvider router={router} />)
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^編修內業版，/ }),
+    )
+    fireEvent.click(await screen.findByRole('tab', { name: '調整' }))
+    fireEvent.change(screen.getByRole('slider', { name: /亮度/ }), {
+      target: { value: '10' },
+    })
+    const unload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(true)
+    await act(async () => {
+      await router.navigate('/next')
+    })
+    fireEvent.click(await screen.findByRole('button', { name: '繼續編修' }))
+    expect(screen.getByRole('slider', { name: /亮度/ })).toHaveValue('10')
+    expect(router.state.location.pathname).toBe('/')
+    expect(warn.mock.calls.flat().join(' ')).not.toContain(
+      'A router only supports one blocker at a time',
+    )
+    await act(async () => {
+      await router.navigate('/next')
+    })
+    fireEvent.click(
+      await screen.findByRole('button', { name: '放棄編修並離開' }),
+    )
+    expect(
+      await screen.findByRole('heading', { name: 'DEMO 下一頁' }),
+    ).toBeInTheDocument()
+  } finally {
+    warn.mockRestore()
+    router.dispose()
+  }
 })

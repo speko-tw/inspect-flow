@@ -39,6 +39,7 @@ async function show(
   lifecycle: ProjectLifecycleState = 'ACTIVE',
   expectLoaded = true,
   suffix = '',
+  permissions: readonly string[] = [],
 ) {
   const mock = createMockSheets({ role })
   const sheet = mock.controls.world().sheets.find((s) => s.status === status)!
@@ -54,6 +55,7 @@ async function show(
           element={
             <ProjectLifecycleContext.Provider value={lifecycle}>
               <SheetDetailPage
+                permissions={permissions}
                 canCreate={role === 'manager'}
                 canReadHistory={role !== 'viewer'}
                 showMistakes={role !== 'viewer'}
@@ -930,4 +932,26 @@ describe('內業單頁的動作契約', () => {
       batch_id: batch.id,
     })
   })
+})
+
+it('照片分頁切回項目時只有一個導覽守門，不覆蓋照片編修保護', async () => {
+  const evidence = await import('../../evidence/api')
+  const list = vi.spyOn(evidence, 'listOfficePhotos').mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  })
+  const warn = vi.spyOn(console, 'warn')
+  try {
+    await show('COMPLETED', 'viewer', undefined, 'ACTIVE', true, '/photos', [
+      'evidence.read',
+    ])
+    await screen.findByText('目前沒有有效照片。')
+    fireEvent.click(screen.getByRole('tab', { name: /^檢查項目/ }))
+    expect(warn.mock.calls.flat().join(' ')).not.toContain(
+      'A router only supports one blocker at a time',
+    )
+  } finally {
+    warn.mockRestore()
+    list.mockRestore()
+  }
 })

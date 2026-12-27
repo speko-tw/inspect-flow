@@ -85,6 +85,10 @@
   margin-top: 12px;
 }
 
+.office-photo-meta p {
+  margin: 0;
+}
+
 .office-photo-badges {
   display: flex;
   flex-wrap: wrap;

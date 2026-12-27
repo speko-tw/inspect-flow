@@ -119,7 +119,7 @@ def guard_project_write(
     route_path = str(getattr(request.scope.get("route"), "path", ""))
     # reports:expand 只展開來源，不寫報告；保留端點的 report.generate 驗權。
     # 和 GET 來源相同，結案／封存都可讀，清冊另列 read_only 與理由。
-    if route_path == "/api/v1/projects/{project_id}/reports:expand":
+    if route_path.endswith("/reports:expand"):
         return
     report = any(
         part in {"reports", "report-defaults"} or part.startswith("reports:")

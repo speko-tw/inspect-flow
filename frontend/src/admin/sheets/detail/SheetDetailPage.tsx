@@ -169,6 +169,7 @@ export default function SheetDetailPage({
   const loaded = useRef(false)
   const [action, setAction] = useState<Action | null>(null)
   const [reason, setReason] = useState('')
+  const [photoDirty, setPhotoDirty] = useState(false)
   const [reopen, setReopen] = useState(false)
   const [assignee, setAssignee] = useState('')
   const [form, setForm] = useState<Record<string, string>>({})
@@ -188,14 +189,16 @@ export default function SheetDetailPage({
         ? basics(sheet)
         : null
   const leaveGuard = useUnsavedNavigationGuard(
-    Boolean(
-      action &&
-      (reason.trim() ||
-        (baseline &&
-          Object.entries(form).some(
-            ([key, value]) => baseline[key] !== value,
-          ))),
-    ),
+    photoDirty ||
+      Boolean(
+        action &&
+        (reason.trim() ||
+          (baseline &&
+            Object.entries(form).some(
+              ([key, value]) => baseline[key] !== value,
+            ))),
+      ),
+    photoDirty ? '放棄這次編修，已存內業版不受影響。要離開嗎？' : undefined,
   )
 
   useEffect(() => {
@@ -652,6 +655,8 @@ export default function SheetDetailPage({
           lifecycle={lifecycle}
           userId={userId}
           permissions={permissions}
+          navigationGuard={leaveGuard}
+          onPhotoDirtyChange={setPhotoDirty}
           revealFirstOpen={Boolean(
             (location.state as { revealFirstOpen?: boolean } | null)
               ?.revealFirstOpen,
@@ -749,7 +754,7 @@ export default function SheetDetailPage({
         </DangerZone>
       )}
       {!wide && primary && !action && <BottomBar>{primary}</BottomBar>}
-      <UnsavedLeaveBox guard={leaveGuard} />
+      {!photoDirty && <UnsavedLeaveBox guard={leaveGuard} />}
       {action && (
         <SheetActionDialog
           action={action}

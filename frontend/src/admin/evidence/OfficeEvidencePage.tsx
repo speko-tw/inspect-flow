@@ -11,7 +11,10 @@ import {
 import { Link } from 'react-router'
 
 import { ConfirmBox } from '../../ui/ConfirmBox'
-import { useUnsavedNavigationGuard } from '../../ui/navigation'
+import {
+  useUnsavedNavigationGuard,
+  type UnsavedNavigationGuard,
+} from '../../ui/navigation'
 import { ManagementApiError } from '../api'
 import type { HttpFieldError } from '../../http'
 import type { SheetStatus as TaskStatus } from '../../sheets'
@@ -58,6 +61,9 @@ type Props = {
   variant?: 'page' | 'tab'
   /** 分頁模式下，能不能切換看現場版對照（工程師以上）。 */
   canCompare?: boolean
+  /** 嵌入單頁時共用外層守門，避免兩個 blocker 互相覆蓋。 */
+  navigationGuard?: UnsavedNavigationGuard
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 type Filter = 'all' | 'active' | 'voided' | 'deleted'
@@ -114,7 +120,39 @@ function mutationMessage(error: unknown): string {
 }
 
 /** FEV-R16：依項目查看 FIELD／OFFICE，並管理保存的內業照片。 */
-export function OfficeEvidencePage({
+export function OfficeEvidencePage(props: Props) {
+  const [editorDirty, setDirty] = useState(false)
+  const { onDirtyChange } = props
+  const setEditorDirty = useCallback(
+    (dirty: boolean) => {
+      setDirty(dirty)
+      onDirtyChange?.(dirty)
+    },
+    [onDirtyChange],
+  )
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
+  const content = { ...props, editorDirty, setEditorDirty }
+  return props.navigationGuard ? (
+    <OfficeEvidenceContent {...content} leaveGuard={props.navigationGuard} />
+  ) : (
+    <StandaloneEvidence {...content} />
+  )
+}
+
+type ContentProps = Props & {
+  editorDirty: boolean
+  setEditorDirty: (dirty: boolean) => void
+}
+
+function StandaloneEvidence(props: ContentProps) {
+  const leaveGuard = useUnsavedNavigationGuard(
+    props.editorDirty,
+    '放棄這次編修，已存內業版不受影響。要離開嗎？',
+  )
+  return <OfficeEvidenceContent {...props} leaveGuard={leaveGuard} />
+}
+
+function OfficeEvidenceContent({
   projectId,
   backPath,
   taskId,
@@ -127,7 +165,10 @@ export function OfficeEvidencePage({
   planArchived,
   variant = 'page',
   canCompare = false,
-}: Props) {
+  editorDirty,
+  setEditorDirty,
+  leaveGuard,
+}: ContentProps & { leaveGuard: UnsavedNavigationGuard }) {
   const tab = variant === 'tab'
   // 分頁模式的時間不附時區（全站都是臺灣時間）；獨立頁維持原樣。
   const photoIdentity = (photo: OfficePhoto) => photoIdentityOf(photo, !tab)
@@ -151,7 +192,6 @@ export function OfficeEvidencePage({
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<string[]>([])
   const [viewingPhoto, setViewingPhoto] = useState<OfficePhoto | null>(null)
   const [editing, setEditing] = useState<OfficePhoto | null>(null)
-  const [editorDirty, setEditorDirty] = useState(false)
   const [deleting, setDeleting] = useState<OfficePhoto | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -183,10 +223,6 @@ export function OfficeEvidencePage({
       listRequestSeq.current += 1
     }
   }, [filter, taskId])
-  const leaveGuard = useUnsavedNavigationGuard(
-    editorDirty,
-    '放棄這次編修，已存內業版不受影響。要離開嗎？',
-  )
 
   const reload = useCallback(async () => {
     const scope = listScope.current
@@ -752,11 +788,10 @@ export function OfficeEvidencePage({
                           </figure>
                         </div>
                       )}
-                      <p className="office-photo-meta">
-                        {photo.caption || '未填註記'}
-                        <br />
-                        {photoIdentity(photo)}
-                      </p>
+                      <div className="office-photo-meta">
+                        <p>{photo.caption || '未填註記'}</p>
+                        <p>{photoIdentity(photo)}</p>
+                      </div>
                       {photo.point_sequences.length > 0 ? (
                         <p>檢查項目 {photo.point_sequences.join('、')}</p>
                       ) : (
@@ -965,7 +1000,7 @@ export function OfficeEvidencePage({
           triggerRef={viewerTrigger}
         />
       )}
-      {leaveGuard.pending && (
+      {editorDirty && leaveGuard.pending && (
         <ConfirmBox
           cancelLabel="繼續編修"
           confirmLabel="放棄編修並離開"

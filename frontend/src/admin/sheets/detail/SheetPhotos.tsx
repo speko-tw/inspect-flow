@@ -1,3 +1,4 @@
+import type { UnsavedNavigationGuard } from '../../../ui/navigation'
 import { OfficeEvidencePage } from '../../evidence/OfficeEvidencePage'
 import type { SheetDetail } from '../../../sheets'
 import type { ProjectLifecycleState } from '../../../projects/lifecycle'
@@ -15,11 +16,16 @@ export function SheetPhotos({
   sheet,
   lifecycle,
   permissions,
+  navigationGuard,
+  onPhotoDirtyChange,
 }: {
   sheet: Pick<SheetDetail, 'id' | 'project_id' | 'name' | 'status'>
   lifecycle: ProjectLifecycleState
   /** 目前使用者在這個專案的有效權限碼。 */
   permissions: readonly string[]
+  /** 照片編修沿用單頁的離頁保護。 */
+  navigationGuard?: UnsavedNavigationGuard
+  onPhotoDirtyChange?: (dirty: boolean) => void
 }) {
   if (!permissions.includes('evidence.read'))
     return <Notice variant="info">你沒有查看照片的權限。</Notice>
@@ -29,6 +35,8 @@ export function SheetPhotos({
   const canEdit = writable && permissions.includes('evidence.manage')
   return (
     <OfficeEvidencePage
+      navigationGuard={navigationGuard}
+      onDirtyChange={onPhotoDirtyChange}
       projectId={sheet.project_id}
       taskId={sheet.id}
       taskName={sheet.name}

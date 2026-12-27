@@ -1,3 +1,4 @@
+import type { UnsavedNavigationGuard } from '../../../ui/navigation'
 import { useEffect, useRef, useState } from 'react'
 
 import { Button, EmptyState, SegmentedFilter } from '../../../components'
@@ -58,6 +59,8 @@ export default function SheetPanel({
   permissions = [],
   revealFirstOpen,
   onChanged,
+  navigationGuard,
+  onPhotoDirtyChange,
 }: {
   sheet: SheetDetail
   tab: string
@@ -69,6 +72,9 @@ export default function SheetPanel({
   revealFirstOpen?: boolean
   /** 缺失登記後，單頁的狀態與張數跟著更新。 */
   onChanged?: () => void
+  /** 照片編修沿用單頁的離頁保護。 */
+  navigationGuard?: UnsavedNavigationGuard
+  onPhotoDirtyChange?: (dirty: boolean) => void
 }) {
   const [events, setEvents] = useState<SheetEvent[] | null>(null)
   const [cursor, setCursor] = useState<string | null>(null)
@@ -184,6 +190,8 @@ export default function SheetPanel({
   if (tab === 'photos')
     return (
       <SheetPhotos
+        navigationGuard={navigationGuard}
+        onPhotoDirtyChange={onPhotoDirtyChange}
         sheet={sheet}
         lifecycle={lifecycle}
         permissions={permissions}
