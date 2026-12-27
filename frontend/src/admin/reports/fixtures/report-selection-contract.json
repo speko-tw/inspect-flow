@@ -3,8 +3,6 @@
     {
       "task_id": "task",
       "task_name": "DEMO 任務",
-      "plan_id": "plan",
-      "plan_name": "DEMO 計畫",
       "zone_id": null,
       "zone_name": null,
       "inspection_level": "self_inspection",
@@ -84,8 +82,6 @@
     {
       "task_id": "task",
       "task_name": "DEMO 任務",
-      "plan_id": "plan",
-      "plan_name": "DEMO 計畫",
       "zone_id": null,
       "zone_name": null,
       "inspection_level": "self_inspection",

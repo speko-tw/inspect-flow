@@ -1,9 +1,9 @@
 """RPT-R02：預設報告名稱「首個分項名稱等 N 項查驗報告 日期」。"""
 
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from uuid import UUID, uuid4
 
+from app.models import Project
 from app.services import report_form
 from app.services.report_form import form_defaults
 
@@ -12,8 +12,8 @@ def _item(title: str) -> dict:
     return {"id": str(uuid4()), "title": title, "completed_at": None}
 
 
-def _project() -> SimpleNamespace:
-    return SimpleNamespace(
+def _project() -> Project:
+    return Project(
         name="DEMO 工程",
         project_code="DEMO-1",
         client_name=None,
