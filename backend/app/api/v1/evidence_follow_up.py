@@ -17,6 +17,7 @@ from app.api.v1.evidence import (
     _parse_evidence_form,
     _upload_limiter,
 )
+from app.api.v1.inspection_planning_common import _resource_permission
 from app.auth.access import require_login_access
 from app.auth.dependencies import (
     get_db,
@@ -216,7 +217,15 @@ def _upload(
 
 
 @router.post(
-    "/inspection-tasks/{task_id}/deficiencies/{deficiency_id}/follow-up-photos"
+    "/inspection-tasks/{task_id}/deficiencies/{deficiency_id}/follow-up-photos",
+    dependencies=[
+        Depends(
+            _resource_permission(
+                "task", "inspection_task.inspect", hide_nonmember=False
+            ),
+            scope="function",
+        )
+    ],
 )
 async def upload_follow_up_photo(
     task_id: UUID,

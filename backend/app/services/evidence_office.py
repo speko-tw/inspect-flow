@@ -6,7 +6,6 @@ import hashlib
 import logging
 import math
 from collections.abc import Callable
-from contextlib import suppress
 from copy import deepcopy
 from datetime import datetime
 from io import BytesIO
@@ -38,6 +37,10 @@ from app.services.evidence_labels import (
     with_system_uploader,
 )
 from app.services.project_lifecycle import require_task_writable
+from app.services.storage_cleanup import (
+    cleanup_new_files,
+    cleanup_unreferenced_files,
+)
 from app.services.storage_guard import guarded
 from app.storage import LocalStorage, get_storage_settings
 from app.storage.base import Storage
@@ -437,13 +440,11 @@ def edit_office(
     maintenance: bool = False,
     storage: Storage | None = None,
 ) -> Evidence:
-    """FEV-AC02／AC31：兩版原子切換；失敗恢復舊鍵與完整原資料。"""
+    """FEV-AC02／AC31：先提交新版與稽核，再清理未引用的舊檔。"""
     store = storage or LocalStorage(get_storage_settings().root)
     new_key = None
-    old_removed = False
-    committed = False
     old_key = None
-    old_bytes: bytes | None = None
+    commit_attempted = False
     try:
         # SQLite 無列鎖，必須先取得寫鎖，避免兩個取代者讀到同一舊鍵。
         # FEV-D4：否則後提交者會把先提交的新檔遺留為第三個檔案。
@@ -513,10 +514,10 @@ def edit_office(
         if rule["effective_size"] == "small" and layer["size"] != "small":
             rule["render_state"] = "fallback_small"
         old_key = office.storage_key
-        # FEV-AC02／AC31：OFFICE 可由 FIELD 修復，遺失的舊檔無須備份。
+        # FEV-AC02／AC31：遺失的 OFFICE 可由 FIELD 修復，保留警示。
         try:
             with store.open(old_key) as stream:
-                old_bytes = stream.read()
+                stream.read(1)
         except FileNotFoundError:
             logger.warning(
                 "evidence_office_missing_file evidence_id=%s", photo.id
@@ -564,24 +565,29 @@ def edit_office(
             rule=rule,
             reason="label_rule_change" if maintenance else "edit",
         )
-        # FEV-D4：刪除失敗先回滾 DB；commit 失敗可由記憶體復原原鍵。
-        with suppress(FileNotFoundError):
-            store.delete(old_key)
-        old_removed = True
+        # FEV-D4：DB 確認切換新檔後，才允許清理不再被引用的舊檔。
+        commit_attempted = True
         session.commit()
-        committed = True
-        return photo
     except BaseException:
-        if not committed:
+        try:
             session.rollback()
-            try:
-                if (
-                    old_removed
-                    and old_key is not None
-                    and old_bytes is not None
-                ):
-                    store.restore(old_key, BytesIO(old_bytes))
-            finally:
-                if new_key is not None:
-                    store.delete(new_key)
+        except Exception:
+            logger.warning("內業編修回滾未確認，保留新檔", exc_info=True)
+        else:
+            if new_key is not None:
+                cleanup_new_files(
+                    session,
+                    store,
+                    [new_key],
+                    commit_attempted=commit_attempted,
+                    lock_rows=[(Evidence, photo_id)],
+                )
         raise
+    if old_key is not None:
+        cleanup_unreferenced_files(
+            session,
+            store,
+            [old_key],
+            lock_rows=[(Evidence, photo_id)],
+        )
+    return photo

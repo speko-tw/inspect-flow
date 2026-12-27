@@ -258,7 +258,7 @@ describe('ProjectItemLinks', () => {
         permissions = [
           'project_inspection_item.edit',
           'inspection_task.create',
-          'inspection_plan.create',
+          'inspection_task.create',
         ],
       ) {
         vi.stubGlobal(
@@ -536,7 +536,7 @@ describe('ProjectItemLinks', () => {
               element={
                 <ProjectItemLinks
                   projectId="project-1"
-                  viewerPermissions={['inspection_plan.read']}
+                  viewerPermissions={['inspection_task.read']}
                 />
               }
               path="/projects/:projectId/checklists"
@@ -733,7 +733,7 @@ describe('#435 刪除專案查核項目', () => {
     renderItems(
       vi.fn().mockResolvedValueOnce(itemList(2)),
       currentUserFixture(),
-      ['inspection_plan.read'],
+      ['inspection_task.read'],
     )
     await screen.findByText('未使用項目')
     expect(screen.queryByText('使用中（2 個任務）')).toBeNull()
@@ -1123,7 +1123,7 @@ describe('IP-R34 專案內直接新增入口', () => {
   })
 
   it('hides the entry without project_inspection_item.edit', async () => {
-    renderList(['project.read', 'inspection_plan.read'])
+    renderList(['project.read', 'inspection_task.read'])
     await screen.findByText('自建的試壓檢查')
     expect(screen.queryByRole('link', { name: '新增查核項目' })).toBeNull()
     expect(

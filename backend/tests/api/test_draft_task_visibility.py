@@ -124,12 +124,13 @@ def test_draft_visibility_on_every_http_surface(
     # 總覽的任務明細只給跨專案管理權者（ADM-R06），專案角色不夠。
     dashboard_tasks = client.get(f"{dashboard}/projects/{project_id}/tasks")
     assert dashboard_tasks.status_code == 403, dashboard_tasks.text
-    assert (
-        client.get(
-            f"{dashboard}/projects/{project_id}/tasks/{draft.id}"
-        ).status_code
-        == 403
-    )
+    hidden = client.get(f"{dashboard}/projects/{project_id}/tasks/{draft.id}")
+    missing = client.get(f"{dashboard}/projects/{project_id}/tasks/{uuid4()}")
+    # 草稿與不存在的 ID 必須完全一致，不能從拒絕碼判斷是否有草稿。
+    assert missing.status_code == 404, missing.text
+    assert hidden.status_code == missing.status_code
+    assert hidden.content == missing.content
+    assert hidden.headers["content-type"] == missing.headers["content-type"]
     admin_tasks = world["admin"].get(
         f"{dashboard}/projects/{project_id}/tasks"
     )

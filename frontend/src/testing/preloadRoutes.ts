@@ -10,7 +10,7 @@
  * 的斷言仍維持預設逾時，真的卡住或壞掉時照樣會失敗。
  *
  * 這份清單涵蓋 src/App.tsx 與 src/admin/AdminPage.tsx 的 lazy()；新增
- * lazy 路由時一併加在這裡。
+ * lazy 路由時一併加在這裡（`preloadRoutes.test.ts` 會檢查有沒有漏）。
  */
 export async function preloadLazyRoutes(): Promise<void> {
   await Promise.all([
@@ -20,7 +20,10 @@ export async function preloadLazyRoutes(): Promise<void> {
     import('../admin/reports/ReportTemplatesPage'),
     import('../admin/templates/suggestions/SuggestionRoutes'),
     import('../admin/projects/ProjectTemplatesPage'),
+    import('../admin/projectItems/ProjectItemCreatePage'),
     import('../admin/projectItems/ProjectItemChangePage'),
+    import('../admin/dashboard/DashboardPage'),
+    import('../admin/dashboard/DashboardTaskPage'),
     import('../admin/planning/PlanningPage'),
     import('../field/FieldPage'),
     import('../setup/SetupPage'),

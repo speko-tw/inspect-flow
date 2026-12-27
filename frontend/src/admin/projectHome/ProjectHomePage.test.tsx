@@ -83,8 +83,8 @@ function summary(overrides: Partial<WorkflowSummary> = {}): WorkflowSummary {
       'project_member.manage',
       'project_inspection_item.edit',
       'project_zone.read',
-      'inspection_plan.read',
-      'inspection_plan.create',
+      'inspection_task.read',
+      'inspection_task.create',
       'inspection_task.read',
       'inspection_task.create',
       'inspection_task.dispatch',
@@ -289,7 +289,7 @@ describe('project home', () => {
           'project.read',
           'project_inspection_item.read',
           'project_zone.read',
-          'inspection_plan.read',
+          'inspection_task.read',
           'inspection_task.read',
         ],
       }),
@@ -311,7 +311,7 @@ describe('project home', () => {
 
   it.each([
     ['add_members', 'project_member.manage', '/members'],
-    ['create_plan', 'inspection_plan.create', '/sheets/planning'],
+    ['create_plan', 'inspection_task.create', '/sheets/planning'],
     ['create_tasks', 'inspection_task.create', '/sheets/planning'],
     ['dispatch_draft_tasks', 'inspection_task.dispatch', '/sheets/planning'],
   ] as const)('「%s」只在有 %s 時顯示入口', async (step, code, suffix) => {
@@ -321,7 +321,7 @@ describe('project home', () => {
         primary_step: step,
         viewer_permission_codes: [
           'project.read',
-          'inspection_plan.read',
+          'inspection_task.read',
           code,
         ],
       }),
@@ -715,7 +715,7 @@ describe('project home', () => {
     mocks.getProject.mockResolvedValue(project)
     mocks.getWorkflowSummary.mockResolvedValue(
       summary({
-        viewer_permission_codes: ['project_zone.read', 'inspection_plan.read'],
+        viewer_permission_codes: ['project_zone.read', 'inspection_task.read'],
       }),
     )
 
@@ -724,10 +724,10 @@ describe('project home', () => {
     await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
     expect(screen.getByRole('link', { name: '成員' })).toBeVisible()
     expect(screen.getByRole('link', { name: '檢查表' })).toBeVisible()
-    // 只有計畫讀取權時，查驗單頁籤連到過渡的計畫頁，而不是清單。
+    // 內業唯讀成員以正式 task.read 進入查驗單清單。
     expect(screen.getByRole('link', { name: '查驗單' })).toHaveAttribute(
       'href',
-      '/projects/project-1/sheets/planning',
+      '/projects/project-1/sheets',
     )
   })
 
@@ -748,7 +748,7 @@ describe('project home', () => {
     mocks.getProject.mockResolvedValue(project)
     mocks.getWorkflowSummary.mockResolvedValue(
       summary({
-        viewer_permission_codes: ['inspection_plan.read'],
+        viewer_permission_codes: ['project.read', 'inspection_task.read'],
       }),
     )
 
@@ -838,11 +838,11 @@ describe('project home', () => {
     )
   })
 
-  it('uses planning when a reinspection step lacks task read', async () => {
+  it('uses sheets for a read-only reinspection step', async () => {
     mocks.getWorkflowSummary.mockResolvedValue(
       summary({
         primary_step: 'complete_reinspection',
-        viewer_permission_codes: ['inspection_plan.read'],
+        viewer_permission_codes: ['project.read', 'inspection_task.read'],
       }),
     )
     renderAt()
@@ -850,7 +850,7 @@ describe('project home', () => {
       await screen.findByRole('link', {
         name: '前往追蹤任務進度',
       }),
-    ).toHaveAttribute('href', '/projects/project-1/sheets/planning')
+    ).toHaveAttribute('href', '/projects/project-1/sheets?status=reinspection')
   })
 
   it('sends all-complete projects to progress', async () => {
@@ -885,12 +885,12 @@ describe('project home', () => {
     expectNoNextStepCard()
   })
 
-  it('全部完成但只有計畫讀取權限時追蹤進度改連計畫與任務', async () => {
+  it('全部完成時內業唯讀成員可追蹤查驗單進度', async () => {
     mocks.getProject.mockResolvedValue(project)
     mocks.getWorkflowSummary.mockResolvedValue(
       summary({
         primary_step: null,
-        viewer_permission_codes: ['project.read', 'inspection_plan.read'],
+        viewer_permission_codes: ['project.read', 'inspection_task.read'],
       }),
     )
 
@@ -901,7 +901,7 @@ describe('project home', () => {
 
     expect(
       await screen.findByRole('link', { name: '追蹤進度' }),
-    ).toHaveAttribute('href', '/projects/project-1/sheets/planning')
+    ).toHaveAttribute('href', '/projects/project-1/sheets')
   })
 
   it('routes field-only permission sets to Field and skips project detail reads', async () => {
@@ -952,7 +952,7 @@ describe('project home', () => {
           'project.read',
           'project_inspection_item.read',
           'project_zone.read',
-          'inspection_plan.read',
+          'inspection_task.read',
           'inspection_task.read',
         ],
       }),
@@ -983,7 +983,7 @@ describe('project home', () => {
       summary({
         viewer_permission_codes: [
           'project.read',
-          'inspection_plan.read',
+          'inspection_task.read',
           'inspection_task.read',
         ],
       }),

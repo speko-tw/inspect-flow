@@ -178,7 +178,7 @@ const WORKFLOW_SUMMARY = {
   viewer_permission_codes: [
     'project.read',
     'project_member.manage',
-    'inspection_plan.read',
+    'inspection_task.read',
     'inspection_task.read',
   ],
   member_count: 1,
