@@ -10,7 +10,7 @@ import { withBasePath } from '../basePath'
 import { API_BASE, HttpError, SESSION_EXPIRED_EVENT } from '../http'
 import type { HttpFieldError } from '../http'
 import { noteOutage } from '../maintenance/maintenanceState'
-import { assertContract } from './contract'
+import { ContractError, contractProblems } from './contract'
 import { endpoints } from './contract.generated'
 import type {
   AppliedChecklistList,
@@ -148,8 +148,28 @@ function readFieldErrors(value: unknown): HttpFieldError[] | undefined {
   return fields
 }
 
-/** 只在開發與測試檢查回應形狀；正式版信任伺服器，不多花一次走訪。 */
-const CHECK_CONTRACT = import.meta.env.DEV
+/**
+ * 開發與測試：每個回應都精確比對契約（多一個鍵也算錯），讓前後端漂移立刻現形。
+ * 正式版：只對「讀取」（GET）檢查缺欄位、型別不對，容忍後端多出來的鍵；
+ * 後端回舊形狀或缺欄位時，畫面拿到的是可辨識的 `SheetsShapeError`，
+ * 各頁顯示「讀不到，請重新載入」，不會讀到 undefined 而整頁當掉。
+ * 寫入不在正式版檢查：動作已經成功，不能因為回應形狀而告訴使用者失敗。
+ */
+const strictContract = () => import.meta.env.DEV
+
+/**
+ * 回應的形狀和契約不符（缺欄位、型別不對，開發時連多出的鍵也算）。
+ * 是「資料格式不符」，不是連不上：請使用者重新整理，仍然一樣就回報。
+ */
+export class SheetsShapeError extends ContractError {
+  readonly endpoint: string
+
+  constructor(endpoint: string, model: string, problems: string[]) {
+    super(model, problems)
+    this.name = 'SheetsShapeError'
+    this.endpoint = endpoint
+  }
+}
 
 function expand(
   template: string,
@@ -267,7 +287,14 @@ export const httpTransport: Transport = async <K extends EndpointId>(
       // 成功狀態碼但本文不是 JSON：是伺服器回應異常，不是連不上。
       throw new SheetsApiError(response.status)
     }
-    if (CHECK_CONTRACT && spec.response) assertContract(spec.response, data)
+    if (spec.response && (strictContract() || spec.method === 'GET')) {
+      const found = contractProblems(spec.response, data)
+      const blocking = strictContract()
+        ? found
+        : found.filter((problem) => !problem.endsWith(': unknown key'))
+      if (blocking.length > 0)
+        throw new SheetsShapeError(String(id), spec.response, blocking)
+    }
     return { status: response.status, replayed, data } as CallResult<K>
   } catch (error) {
     if (timedOut) throw new SheetsTimeoutError(spec.method)

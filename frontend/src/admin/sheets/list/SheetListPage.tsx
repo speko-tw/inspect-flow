@@ -50,7 +50,12 @@ import {
   PENDING_LABEL,
   VOIDED_LABEL,
 } from '../sheetFacts'
-import { isUncertainWrite, sheetError, sheetsReady } from '../resources'
+import {
+  isUncertainWrite,
+  readError,
+  sheetError,
+  sheetsReady,
+} from '../resources'
 import '../sheets.css'
 import { listMemory, clearSheetListMemory, type ListData } from '../listMemory'
 
@@ -212,7 +217,7 @@ export default function SheetListPage({
       .then(([page, counts]) => {
         if (active) {
           if (page.status === 'rejected') {
-            setError(sheetError(page.reason))
+            setError(readError(page.reason))
             return
           }
           setSelected((old) => reconcileSelection(old, page.value.items))
@@ -230,7 +235,7 @@ export default function SheetListPage({
         }
       })
       .catch((e: unknown) => {
-        if (active) setError(sheetError(e))
+        if (active) setError(readError(e))
       })
     return () => {
       active = false
@@ -363,7 +368,7 @@ export default function SheetListPage({
         }
       })
       .catch((e: unknown) => {
-        if (active) setError(sheetError(e))
+        if (active) setError(readError(e))
       })
     return () => {
       active = false

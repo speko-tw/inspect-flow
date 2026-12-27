@@ -5,7 +5,7 @@ import { deficienciesApi, sheetsApi } from '../../../sheets'
 import type { DeficiencyOut, SheetDetail, SheetEvent } from '../../../sheets'
 import SheetItems from './SheetItems'
 import { formatSheetDate } from './sheetDate'
-import { sheetError } from '../resources'
+import { readError } from '../resources'
 import { STATUS_LABELS, TYPE_LABELS } from '../sheetFacts'
 
 const EVENT_LABELS: Record<string, string> = {
@@ -65,7 +65,7 @@ export default function SheetPanel({
           }
         })
         .catch((e: unknown) => {
-          if (active) setError(sheetError(e))
+          if (active) setError(readError(e, '紀錄'))
         })
     if (tab === 'deficiencies')
       void deficienciesApi
@@ -74,7 +74,7 @@ export default function SheetPanel({
           if (active) setDeficiencies(page.items)
         })
         .catch((e: unknown) => {
-          if (active) setError(sheetError(e))
+          if (active) setError(readError(e, '紀錄'))
         })
     return () => {
       active = false
@@ -89,7 +89,7 @@ export default function SheetPanel({
       setEvents((old) => [...(old ?? []), ...page.items])
       setCursor(page.next_cursor)
     } catch (e) {
-      if (request === moreRequest.current) setError(sheetError(e))
+      if (request === moreRequest.current) setError(readError(e, '紀錄'))
     } finally {
       if (request === moreRequest.current) setMoreFor(null)
     }

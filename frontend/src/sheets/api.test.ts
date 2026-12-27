@@ -4,6 +4,7 @@ import { API_BASE, SESSION_EXPIRED_EVENT } from '../http'
 import {
   SHEETS_REQUEST_TIMEOUT_MS,
   SheetsApiError,
+  SheetsShapeError,
   SheetsTimeoutError,
   batchesApi,
   checklistsApi,
@@ -379,7 +380,7 @@ describe('具名函式涵蓋全部端點', () => {
       deficienciesApi.uploadPhoto(
         SAMPLE,
         SAMPLE,
-        { capture_source: 'camera' },
+        { sha256: 'b'.repeat(64), capture_source: 'camera' },
         file,
         key,
       ),
@@ -425,5 +426,67 @@ describe('具名函式涵蓋全部端點', () => {
     restore()
     expect(put.created).toBe(true)
     expect(open.replayed).toBe(true)
+  })
+
+  describe('正式版（不開嚴格比對）', () => {
+    beforeEach(() => {
+      vi.stubEnv('DEV', false)
+    })
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it('讀取回應缺欄位：拋出可辨識的 SheetsShapeError，不讓畫面讀到 undefined', async () => {
+      const list = fixtureFor('zones.list', 'response')!.data as {
+        items: Array<Record<string, unknown>>
+      }
+      const broken = {
+        items: list.items.map((item) => {
+          const rest = { ...item }
+          delete rest.name
+          return rest
+        }),
+      }
+      stubFetch(() => reply(200, broken))
+      await expect(
+        httpTransport('zones.list', {
+          path: { pid: SAMPLE },
+        } as CallArgs<'zones.list'>),
+      ).rejects.toBeInstanceOf(SheetsShapeError)
+    })
+
+    it('讀取回應是舊形狀（整個換掉）也一樣', async () => {
+      stubFetch(() =>
+        reply(200, { items: [{ legacy: true }], next_cursor: null }),
+      )
+      await expect(
+        httpTransport('sheets.list', {
+          path: { pid: SAMPLE },
+        } as CallArgs<'sheets.list'>),
+      ).rejects.toBeInstanceOf(SheetsShapeError)
+    })
+
+    it('後端多出來的鍵不算錯（只有開發時才嚴格）', async () => {
+      const detail = {
+        ...(fixtureFor('zones.list', 'response')!.data as object),
+        stray: true,
+      }
+      stubFetch(() => reply(200, detail))
+      await expect(
+        httpTransport('zones.list', {
+          path: { pid: SAMPLE },
+        } as CallArgs<'zones.list'>),
+      ).resolves.toMatchObject({ status: 200 })
+    })
+
+    it('寫入的回應形狀不對不拋錯：動作已經成功，不能說成失敗', async () => {
+      stubFetch(() => reply(201, { id: 'x' }))
+      await expect(
+        httpTransport('zones.create', {
+          path: { pid: SAMPLE },
+          body: { name: 'DEMO' },
+        } as CallArgs<'zones.create'>),
+      ).resolves.toMatchObject({ status: 201 })
+    })
   })
 })

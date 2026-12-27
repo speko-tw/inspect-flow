@@ -756,6 +756,8 @@ export interface FollowUpOut {
 }
 
 export interface FollowUpPhotoForm {
+  /** 檔案內容的 SHA-256（小寫十六進位 64 字），與一般照片上傳相同。 */
+  sha256: string
   capture_source: CaptureSource
   captured_at?: string | null
   caption?: string | null
@@ -2119,6 +2121,7 @@ export const shapes: Record<string, ModelShape> = {
     created_at: 'utc',
   },
   FollowUpPhotoForm: {
+    sha256: 'string',
     capture_source: 'CaptureSource',
     captured_at: 'utc|null?',
     caption: 'string|null?',

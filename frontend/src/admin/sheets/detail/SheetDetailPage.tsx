@@ -47,7 +47,12 @@ import {
   sheetBadgeStatus,
   VOIDED_LABEL,
 } from '../sheetFacts'
-import { isUncertainWrite, sheetError, sheetsReady } from '../resources'
+import {
+  isUncertainWrite,
+  readError,
+  sheetError,
+  sheetsReady,
+} from '../resources'
 import '../sheets.css'
 import { useWideSheetLayout } from '../useWideSheetLayout'
 import SheetActionDialog from './SheetActionDialog'
@@ -202,7 +207,7 @@ export default function SheetDetailPage({
         // 已有資料時，讀取失敗只表示「最新內容沒讀到」，保留已更新的畫面。
         setStale(loaded.current)
         setError(
-          loaded.current ? '最新內容沒讀到，按重新載入。' : sheetError(e),
+          loaded.current ? '最新內容沒讀到，按重新載入。' : readError(e),
         )
       })
     return () => {
