@@ -212,7 +212,9 @@ def create_accounts(
     return users, sessions
 
 
-def create_deleted_people(admin: Api, data: dict, users: dict, projects: dict) -> None:
+def create_deleted_people(
+    admin: Api, data: dict, users: dict, projects: dict
+) -> None:
     """退場已加入示範專案的人員並核對歷史關係與個資清除。"""
     for person in data.get("deleted_people", []):
         # 保留前面建立且已加入專案的帳號，讓歷史關聯指向同一人。
@@ -220,7 +222,9 @@ def create_deleted_people(admin: Api, data: dict, users: dict, projects: dict) -
         project_id = projects[person["project_key"]]
         before = admin.call("GET", f"/users/{user_id}")
         members_before = admin.call("GET", f"/projects/{project_id}/members")
-        history_before = [item for item in members_before if item["user_id"] == user_id]
+        history_before = [
+            item for item in members_before if item["user_id"] == user_id
+        ]
         if before["name_zh"] != person["name"] or len(history_before) != 1:
             raise RuntimeError("待退場人員的示範專案歷史關係不完整")
 
@@ -266,13 +270,21 @@ def create_deleted_people(admin: Api, data: dict, users: dict, projects: dict) -
             or any(retired[field] is not None for field in private_fields)
             or person["name"] in json.dumps(retired, ensure_ascii=False)
             or any(item["id"] == user_id for item in directory["items"])
-            or any(item["name_zh"] == person["name"] for item in directory["items"])
+            or any(
+                item["name_zh"] == person["name"]
+                for item in directory["items"]
+            )
         ):
             raise RuntimeError("已退場人員仍可由人員清單讀取或含個資")
 
         members_after = admin.call("GET", f"/projects/{project_id}/members")
-        history_after = [item for item in members_after if item["user_id"] == user_id]
-        if len(members_after) != len(members_before) or len(history_after) != 1:
+        history_after = [
+            item for item in members_after if item["user_id"] == user_id
+        ]
+        if (
+            len(members_after) != len(members_before)
+            or len(history_after) != 1
+        ):
             raise RuntimeError("人員退場時變更了既有專案成員紀錄")
         prior, current = history_before[0], history_after[0]
         if (
@@ -319,25 +331,31 @@ def create_templates(admin: Api, templates: list[dict]) -> dict[str, str]:
             },
         )
         template_ids[template["title"]] = created["id"]
-    template_ids["systems"] = {name: system["id"] for name, system in systems.items()}
+    template_ids["systems"] = {
+        name: system["id"] for name, system in systems.items()
+    }
     return template_ids
 
 
 def set_checklist_types(
     api: Api, project_id: str, project: dict, items: list[dict]
 ) -> None:
-    """檢查表類型跟著用它開的單走，新介面才選得到「進料」「施工」等檢查表。
+    """以 fixture 明訂的類型補齊專案全部檢查表，包括尚未開單的表。
 
-    範本套用進來的檢查表沒有類型；依示範單的類型補上（同一份檢查表用在
-    不同類型時取第一次出現的）。標準沒有變，但改動一律先預覽再帶
-    `preview_token` 送出，與介面的流程一致。
+    舊版範本建立契約不接受類型；套用後沿用既有預覽及修改流程，
+    明確設定專案檢查表，不擴充或繞過 API。
     """
-    specs = list(project.get("tasks", []))
-    for plan in project.get("plans", []):
-        specs.extend(plan["tasks"])
-    wanted: dict[str, str] = {}
-    for task in specs:
-        wanted.setdefault(task["item"], task.get("inspection_type", "TEST"))
+    # 範本是類型權威；沒被單據用過的表也要能在對應類型下選到。
+    systems = set(
+        project.get(
+            "template_systems", [project.get("template_system", "給排水")]
+        )
+    )
+    wanted = {
+        row["title"]: row["inspection_type"]
+        for row in json.loads(DATA_FILE.read_text())["templates"]
+        if row.get("system", "給排水") in systems
+    }
     for item in items:
         kind = wanted.get(item["title"])
         if kind is None or item.get("inspection_type") == kind:
@@ -409,7 +427,9 @@ def create_task(
     return task_id
 
 
-def set_task_status(office: Api, task_id: str, task: dict, sessions: dict) -> None:
+def set_task_status(
+    office: Api, task_id: str, task: dict, sessions: dict
+) -> None:
     """在同一計畫的任務都建立後，才派出或完成指定任務。"""
     desired = task["status"]
     if desired == "DRAFT":
@@ -516,13 +536,15 @@ def complete_task(
                 body = {
                     "outcome": "FAIL",
                     "severity": "MODERATE",
-                    "comment": failure_comment or "DEMO 一般缺失：固定件間距需調整。",
+                    "comment": failure_comment
+                    or "DEMO 一般缺失：固定件間距需調整。",
                 }
             elif outcome == "severe":
                 body = {
                     "outcome": "FAIL",
                     "severity": "SEVERE",
-                    "comment": failure_comment or "DEMO 嚴重缺失：試壓讀值未達要求。",
+                    "comment": failure_comment
+                    or "DEMO 嚴重缺失：試壓讀值未達要求。",
                 }
             elif outcome == "not_applicable":
                 body = {
@@ -566,7 +588,9 @@ def complete_task(
                     "points": point_records,
                 },
                 index,
-                caption=(photo_caption or f"DEMO 完成查核佐證 {index + 1:02d}"),
+                caption=(
+                    photo_caption or f"DEMO 完成查核佐證 {index + 1:02d}"
+                ),
             )
         if overview_photo:
             upload_overview_photo(
@@ -583,7 +607,9 @@ def complete_task(
         candidates = api.call(
             "GET", f"/inspection-tasks/{task_id}/inspector-candidates"
         )["items"]
-        member = next(row for row in candidates if row["name"] == proxy_member_name)
+        member = next(
+            row for row in candidates if row["name"] == proxy_member_name
+        )
         complete_body = {
             "proxy_entry": True,
             "actual_inspector_identity_type": "PROJECT_MEMBER",
@@ -663,7 +689,9 @@ def complete_story_task(api: Api, office: Api, task_id: str, task: dict):
                 f"{path}/follow-ups",
                 {
                     "state": (
-                        "IMPROVED" if step["outcome"] == "IMPROVED" else "IMPROVING"
+                        "IMPROVED"
+                        if step["outcome"] == "IMPROVED"
+                        else "IMPROVING"
                     ),
                     "note": step["note"],
                     "photo_ids": ids,
@@ -674,7 +702,9 @@ def complete_story_task(api: Api, office: Api, task_id: str, task: dict):
 
 def deficiency_for_point(api: Api, task_id: str, point_id: str) -> str:
     """完成後以公開缺失清單取得自動產生的缺失識別。"""
-    rows = api.call("GET", f"/inspection-tasks/{task_id}/deficiencies")["items"]
+    rows = api.call("GET", f"/inspection-tasks/{task_id}/deficiencies")[
+        "items"
+    ]
     return next(row["id"] for row in rows if row["point_id"] == point_id)
 
 
@@ -751,7 +781,9 @@ def profile_data(data: dict, profile: str) -> dict:
         return data
     shown = dict(data, deleted_people=[])
     for name in ("projects", "templates"):
-        shown[name] = [row for row in data[name] if row.get("audience") != "test"]
+        shown[name] = [
+            row for row in data[name] if row.get("audience") != "test"
+        ]
     shown["projects"] = [
         {**row, "members": row.get("trial_members", row["members"])}
         for row in shown["projects"]
@@ -883,10 +915,14 @@ def seed(base: str, code: str, profile: str = "full") -> dict:
         set_checklist_types(office, project_id, project, items)
         zone_names = project.get("zones")
         if zone_names is None:
-            zone_names = list(dict.fromkeys(task["zone"] for task in project["tasks"]))
+            zone_names = list(
+                dict.fromkeys(task["zone"] for task in project["tasks"])
+            )
         zones = {}
         for name in zone_names:
-            zone = office.call("POST", f"/projects/{project_id}/zones", {"name": name})
+            zone = office.call(
+                "POST", f"/projects/{project_id}/zones", {"name": name}
+            )
             zones[name] = zone["id"]
         if project.get("plans"):
             deferred = []
@@ -1043,7 +1079,8 @@ def seed(base: str, code: str, profile: str = "full") -> dict:
             current = next(
                 row
                 for row in sessions["office"].call(
-                    "GET", f"/projects/{projects[project_key]}/inspection-items"
+                    "GET",
+                    f"/projects/{projects[project_key]}/inspection-items",
                 )["items"]
                 if row["id"] == item_id
             )
