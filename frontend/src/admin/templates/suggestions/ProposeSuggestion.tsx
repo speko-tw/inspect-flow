@@ -10,7 +10,7 @@ import { suggestionErrorMessage } from './messages'
 import { projectSuggestionsPath, type SuggestionNavState } from './paths'
 
 /**
- * 專案查核項目列上的「建議加入範本庫」（TPL-R29、TPL-R36）。
+ * 專案檢查表列上的「建議加入範本庫」（TPL-R29、TPL-R36）。
  *
  * 只由有編輯權的人看到（呼叫端判斷）。確認框先說明對象、複製什麼、
  * 不改什麼，以及送出即待審（PR-18／PR-19）；同一來源已有待審或退回件時

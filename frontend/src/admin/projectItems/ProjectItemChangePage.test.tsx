@@ -203,6 +203,16 @@ async function confirm(choice?: 'yes' | 'no') {
 }
 
 describe('ProjectItemChangePage', () => {
+  it('專案頁維持 inline point summary 的既有完整內容', async () => {
+    renderPage(apiWith())
+    await screen.findByLabelText('檢查表名稱')
+
+    const summary = document.querySelector('.tpl-point-card > summary')
+    const details = summary?.querySelector('.tpl-point-summary')
+    expect(details).toBeInTheDocument()
+    expect(details).toHaveClass('muted-text')
+    expect(details).toHaveTextContent(/^表面完整｜量測 無實測欄位/)
+  })
   it('手機展開重查確認時捲到確認框並保留標題焦點（ADM-R38）', async () => {
     vi.stubGlobal(
       'matchMedia',
@@ -252,7 +262,7 @@ describe('ProjectItemChangePage', () => {
   it('confirms reinspection and renders backend Task actions', async () => {
     const api = apiWith()
     renderPage(api)
-    const itemTitle = await screen.findByLabelText('查核項目名稱')
+    const itemTitle = await screen.findByLabelText('檢查表名稱')
     expect(itemTitle).toHaveAttribute('aria-required', 'true')
     const itemTitleLabel = itemTitle
       .closest('form')
@@ -447,7 +457,7 @@ describe('ProjectItemChangePage', () => {
       ),
     })
     renderPage(api)
-    const name = await screen.findByLabelText('查核項目名稱')
+    const name = await screen.findByLabelText('檢查表名稱')
     fireEvent.change(name, { target: { value: '重讀前的名稱' } })
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
     fireEvent.click(
@@ -460,7 +470,7 @@ describe('ProjectItemChangePage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '請重新確認受影響任務與查核選擇',
     )
-    const editor = screen.getByRole('form', { name: '查核項目編輯器' })
+    const editor = screen.getByRole('form', { name: '檢查表編輯器' })
     const footer = editor.querySelector('.tpl-editor-footer') as HTMLElement
     const requestError = within(footer).getByRole('alert')
     await waitFor(() => expect(requestError).toHaveFocus())
@@ -498,10 +508,10 @@ describe('ProjectItemChangePage', () => {
       loadPreview: vi.fn(async () => structuredClone(drafts)),
     })
     renderPage(api)
-    await screen.findByLabelText('查核項目名稱')
+    await screen.findByLabelText('檢查表名稱')
     expect(screen.queryByRole('radio', { name: reinspectChoice })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
-    const pointTitles = await screen.findAllByLabelText('項次標題')
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
+    const pointTitles = await screen.findAllByLabelText('檢查項目標題')
     await waitFor(() => expect(pointTitles[1]).toHaveFocus())
     fireEvent.change(pointTitles[1], {
       target: { value: '新增點位' },
@@ -557,7 +567,7 @@ describe('ProjectItemChangePage', () => {
       }),
     })
     renderPage(api)
-    const name = await screen.findByLabelText('查核項目名稱')
+    const name = await screen.findByLabelText('檢查表名稱')
     fireEvent.change(name, { target: { value: '競態後名稱' } })
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
     fireEvent.click(
@@ -592,12 +602,12 @@ describe('ProjectItemChangePage', () => {
     assigned.item.inspection_points = [structuredClone(numericPoint)]
     const api = apiWith({ loadPreview: vi.fn(async () => assigned) })
     renderPage(api)
-    await screen.findByLabelText('查核項目名稱')
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
-    const pointTitles = await screen.findAllByLabelText('項次標題')
+    await screen.findByLabelText('檢查表名稱')
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
+    const pointTitles = await screen.findAllByLabelText('檢查項目標題')
     fireEvent.change(pointTitles.at(-1)!, { target: { value: '新增點位' } })
     expect(
-      screen.getAllByRole('button', { name: '移除此項次' }).at(-1),
+      screen.getAllByRole('button', { name: '移除此檢查項目' }).at(-1),
     ).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
     const saveDialog = await screen.findByRole('dialog')
@@ -631,9 +641,9 @@ describe('ProjectItemChangePage', () => {
     assigned.item.inspection_points = [structuredClone(numericPoint)]
     const api = apiWith({ loadPreview: vi.fn(async () => assigned) })
     renderPage(api)
-    await screen.findByLabelText('查核項目名稱')
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
-    const pointTitles = await screen.findAllByLabelText('項次標題')
+    await screen.findByLabelText('檢查表名稱')
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
+    const pointTitles = await screen.findAllByLabelText('檢查項目標題')
     fireEvent.change(pointTitles.at(-1)!, { target: { value: '新增點位' } })
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
     const dialog = await screen.findByRole('dialog')
@@ -652,12 +662,14 @@ describe('ProjectItemChangePage', () => {
   it('focuses the first field error and supports keyboard save and discard', async () => {
     const api = apiWith()
     renderPage(api)
-    const firstPointTitle = await screen.findByLabelText('項次標題')
+    const firstPointTitle = await screen.findByLabelText('檢查項目標題')
     fireEvent.change(firstPointTitle, { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
     await waitFor(() => expect(firstPointTitle).toHaveFocus())
     expect(firstPointTitle).toHaveAttribute('aria-invalid', 'true')
-    expect(firstPointTitle.parentElement).toHaveTextContent('請填寫項次標題')
+    expect(firstPointTitle.parentElement).toHaveTextContent(
+      '請填寫檢查項目標題',
+    )
 
     fireEvent.change(firstPointTitle, { target: { value: '表面外觀' } })
     fireEvent.click(
@@ -682,7 +694,7 @@ describe('ProjectItemChangePage', () => {
     fireEvent.click(
       await screen.findByRole('radio', { name: reinspectChoice }),
     )
-    const form = screen.getByRole('form', { name: '查核項目編輯器' })
+    const form = screen.getByRole('form', { name: '檢查表編輯器' })
     fireEvent.submit(form)
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toBeInTheDocument()
@@ -704,7 +716,7 @@ describe('ProjectItemChangePage', () => {
     renderPage(api)
     await confirm('yes')
 
-    const editor = screen.getByRole('form', { name: '查核項目編輯器' })
+    const editor = screen.getByRole('form', { name: '檢查表編輯器' })
     const footer = editor.querySelector('.tpl-editor-footer') as HTMLElement
     const requestError = await within(footer).findByRole('alert')
     expect(requestError).toHaveTextContent('伺服器暫時無法處理，請稍後再試。')
@@ -716,7 +728,7 @@ describe('ProjectItemChangePage', () => {
 
   it('leaves after discarding without a second dirty confirmation', async () => {
     renderPage(apiWith())
-    fireEvent.change(await screen.findByLabelText('查核項目名稱'), {
+    fireEvent.change(await screen.findByLabelText('檢查表名稱'), {
       target: { value: '未儲存的名稱' },
     })
     fireEvent.click(
@@ -743,7 +755,7 @@ describe('ProjectItemChangePage', () => {
         .mockResolvedValueOnce(updatedPreview),
     })
     renderPage(api)
-    fireEvent.change(await screen.findByLabelText('查核項目名稱'), {
+    fireEvent.change(await screen.findByLabelText('檢查表名稱'), {
       target: { value: '已儲存的名稱' },
     })
     await confirm('yes')
@@ -768,7 +780,7 @@ describe('ProjectItemChangePage', () => {
       title: '第二項次',
     })
     renderPage(apiWith({ loadPreview: vi.fn(async () => twoPoints) }))
-    fireEvent.change(await screen.findByLabelText('查核項目名稱'), {
+    fireEvent.change(await screen.findByLabelText('檢查表名稱'), {
       target: { value: '已修改名稱' },
     })
     fireEvent.click(
@@ -797,9 +809,11 @@ describe('ProjectItemChangePage', () => {
         screen.getAllByRole('link', { name: '返回專案查核項目' })[0],
       ).toHaveFocus(),
     )
-    expect(screen.getByLabelText('查核項目名稱')).toHaveValue('已修改名稱')
+    expect(screen.getByLabelText('檢查表名稱')).toHaveValue('已修改名稱')
 
-    fireEvent.click(screen.getAllByRole('button', { name: '移除此項次' })[0])
+    fireEvent.click(
+      screen.getAllByRole('button', { name: '移除此檢查項目' })[0],
+    )
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
     const saveDialog = screen.getByRole('dialog')
     fireEvent.click(
@@ -809,9 +823,9 @@ describe('ProjectItemChangePage', () => {
     expect(saveDialog).toHaveTextContent('即將刪除：項次「表面完整」')
     expect(saveDialog).toHaveTextContent('舊結果與照片會依重新查核規則作廢')
     fireEvent.click(within(saveDialog).getByRole('button', { name: '取消' }))
-    expect(screen.getAllByRole('button', { name: '移除此項次' })).toHaveLength(
-      1,
-    )
+    expect(
+      screen.getAllByRole('button', { name: '移除此檢查項目' }),
+    ).toHaveLength(1)
   })
 
   it('explains each choice in plain words when dispatched Tasks exist (#487)', async () => {
@@ -916,7 +930,7 @@ describe('ProjectItemChangePage', () => {
     renderPage(apiWith({ loadPreview: vi.fn(async () => readOnlyPreview) }))
 
     expect(await screen.findByText('唯讀查看')).toBeVisible()
-    expect(screen.getByLabelText('查核項目名稱')).toHaveValue('混凝土表面檢查')
+    expect(screen.getByLabelText('檢查表名稱')).toHaveValue('混凝土表面檢查')
     const alert = screen.getByRole('alert')
     expect(alert).toHaveTextContent('你沒有權限修改此專案查核項目。')
     expect(alert).not.toHaveFocus()
@@ -1010,9 +1024,9 @@ describe('ProjectItemChangePage', () => {
     empty.item.inspection_points = []
     const api = apiWith({ loadPreview: vi.fn(async () => empty) })
     renderPage(api)
-    await screen.findByLabelText('查核項目名稱')
+    await screen.findByLabelText('檢查表名稱')
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
-    const pointError = await screen.findByText('請至少新增一個查核項次', {
+    const pointError = await screen.findByText('請至少新增一個檢查項目', {
       selector: 'p[data-error-key="points"]',
     })
     expect(pointError).toHaveAttribute('data-error-key', 'points')
@@ -1040,8 +1054,10 @@ describe('ProjectItemChangePage', () => {
       }),
     })
     renderPage(api)
-    await screen.findByLabelText('查核項目名稱')
-    fireEvent.click(screen.getAllByRole('button', { name: '移除此項次' })[0])
+    await screen.findByLabelText('檢查表名稱')
+    fireEvent.click(
+      screen.getAllByRole('button', { name: '移除此檢查項目' })[0],
+    )
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(
@@ -1049,7 +1065,7 @@ describe('ProjectItemChangePage', () => {
     )
     fireEvent.click(within(dialog).getByRole('button', { name: '確認儲存' }))
 
-    const title = await screen.findByLabelText('項次標題')
+    const title = await screen.findByLabelText('檢查項目標題')
     expect(title).toHaveAttribute(
       'data-error-key',
       'point:remaining-point:title',
@@ -1077,7 +1093,7 @@ describe('ProjectItemChangePage', () => {
       }),
     })
     renderPage(api)
-    await screen.findAllByLabelText('項次標題')
+    await screen.findAllByLabelText('檢查項目標題')
     const cards = () =>
       Array.from(
         document.querySelectorAll<HTMLDetailsElement>('.tpl-point-card'),
@@ -1085,7 +1101,7 @@ describe('ProjectItemChangePage', () => {
     for (const card of cards()) {
       if (card.open) fireEvent.click(card.querySelector('summary')!)
     }
-    fireEvent.change(screen.getByLabelText('查核項目名稱'), {
+    fireEvent.change(screen.getByLabelText('檢查表名稱'), {
       target: { value: '修改後名稱' },
     })
     await confirm('yes')
@@ -1095,7 +1111,7 @@ describe('ProjectItemChangePage', () => {
       expect(cards()[2].open).toBe(true)
     })
     expect(cards()[1].open).toBe(false)
-    const title = screen.getAllByLabelText('項次標題')[0]
+    const title = screen.getAllByLabelText('檢查項目標題')[0]
     await waitFor(() => expect(title).toHaveFocus())
     expect(api.update).toHaveBeenCalledTimes(1)
     fireEvent.click(cards()[2].querySelector('summary')!)
@@ -1254,7 +1270,7 @@ describe('ProjectItemChangePage double submit and IME Enter (#507)', () => {
   it('確認期間停用原儲存並阻擋表單重送，取消後恢復', async () => {
     const api = apiWith()
     renderPage(api)
-    const title = await screen.findByLabelText('查核項目名稱')
+    const title = await screen.findByLabelText('檢查表名稱')
     expect(title).toBeRequired()
     expect(title).toHaveAttribute('aria-required', 'true')
     const form = title.closest('form') as HTMLFormElement
@@ -1275,7 +1291,7 @@ describe('ProjectItemChangePage double submit and IME Enter (#507)', () => {
     const gate = deferred<ProjectItemChangeResult>()
     const api = apiWith({ update: vi.fn(() => gate.promise) })
     renderPage(api)
-    const title = await screen.findByLabelText('查核項目名稱')
+    const title = await screen.findByLabelText('檢查表名稱')
     fireEvent.change(title, { target: { value: '新版檢查項目' } })
     const form = title.closest('form') as HTMLFormElement
     const save = screen.getByRole('button', { name: '儲存變更' })
@@ -1293,7 +1309,7 @@ describe('ProjectItemChangePage double submit and IME Enter (#507)', () => {
     )
     expect(save).toBeDisabled()
     expect(save).toHaveAttribute('aria-busy', 'true')
-    expect(save).toHaveTextContent('正在儲存查核項目…')
+    expect(save).toHaveTextContent('正在儲存檢查表…')
     for (const cancel of screen.getAllByRole('link', {
       name: '返回專案查核項目',
     })) {
@@ -1312,7 +1328,7 @@ describe('ProjectItemChangePage double submit and IME Enter (#507)', () => {
     const gate = deferred<ProjectItemChangeResult>()
     const api = apiWith({ update: vi.fn(() => gate.promise) })
     renderPage(api)
-    fireEvent.change(await screen.findByLabelText('查核項目名稱'), {
+    fireEvent.change(await screen.findByLabelText('檢查表名稱'), {
       target: { value: '新版檢查項目' },
     })
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
@@ -1336,7 +1352,7 @@ describe('ProjectItemChangePage double submit and IME Enter (#507)', () => {
       }),
     })
     renderPage(api)
-    fireEvent.change(await screen.findByLabelText('查核項目名稱'), {
+    fireEvent.change(await screen.findByLabelText('檢查表名稱'), {
       target: { value: '新版檢查項目' },
     })
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
@@ -1356,7 +1372,7 @@ describe('ProjectItemChangePage double submit and IME Enter (#507)', () => {
   it('ignores IME Enter in the item form', async () => {
     const api = apiWith()
     renderPage(api)
-    const title = await screen.findByLabelText('查核項目名稱')
+    const title = await screen.findByLabelText('檢查表名稱')
     fireEvent.change(title, { target: { value: '新版檢查項目' } })
 
     expectImeEnterIgnored(title)
@@ -1368,7 +1384,7 @@ describe('ProjectItemChangePage double submit and IME Enter (#507)', () => {
   it('a repeated submit opens one confirmation (n/a)', async () => {
     const api = apiWith()
     renderPage(api)
-    const title = await screen.findByLabelText('查核項目名稱')
+    const title = await screen.findByLabelText('檢查表名稱')
     const form = title.closest('form') as HTMLFormElement
 
     fireEvent.submit(form)
@@ -1403,7 +1419,7 @@ describe('ProjectItemChangePage review round 2', () => {
   it('純改名時預設不要重查且每輪保留確認', async () => {
     const api = apiWith()
     renderPage(api)
-    fireEvent.change(await screen.findByLabelText('查核項目名稱'), {
+    fireEvent.change(await screen.findByLabelText('檢查表名稱'), {
       target: { value: '新名稱' },
     })
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
@@ -1424,11 +1440,11 @@ describe('ProjectItemChangePage review round 2', () => {
       ),
     )
     await waitFor(() =>
-      expect(screen.getByLabelText('查核項目名稱')).toHaveValue(
+      expect(screen.getByLabelText('檢查表名稱')).toHaveValue(
         preview.item.title,
       ),
     )
-    fireEvent.change(screen.getByLabelText('查核項目名稱'), {
+    fireEvent.change(screen.getByLabelText('檢查表名稱'), {
       target: { value: '再次改名' },
     })
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
@@ -1448,7 +1464,7 @@ describe('ProjectItemChangePage review round 2', () => {
       expect.objectContaining({ title: '再次改名', reinspect: false }),
     )
     await waitFor(() =>
-      expect(screen.getByLabelText('查核項目名稱')).toHaveValue(
+      expect(screen.getByLabelText('檢查表名稱')).toHaveValue(
         preview.item.title,
       ),
     )
@@ -1470,15 +1486,15 @@ describe('ProjectItemChangePage review round 2', () => {
 
   it('結構變更後清除已取消確認框中的不要選擇', async () => {
     renderPage(apiWith())
-    await screen.findByLabelText('查核項目名稱')
+    await screen.findByLabelText('檢查表名稱')
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
     const firstDialog = await screen.findByRole('dialog')
     fireEvent.click(
       within(firstDialog).getByRole('radio', { name: noReinspectChoice }),
     )
     fireEvent.click(within(firstDialog).getByRole('button', { name: '取消' }))
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
-    const pointTitles = await screen.findAllByLabelText('項次標題')
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
+    const pointTitles = await screen.findAllByLabelText('檢查項目標題')
     fireEvent.change(pointTitles.at(-1)!, { target: { value: '新增點位' } })
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
 
@@ -1631,15 +1647,15 @@ describe('ProjectItemChangePage review round 2', () => {
       })),
     })
     renderPage(api)
-    await screen.findByLabelText('查核項目名稱')
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
-    const titles = await screen.findAllByLabelText('項次標題')
+    await screen.findByLabelText('檢查表名稱')
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
+    const titles = await screen.findAllByLabelText('檢查項目標題')
     fireEvent.change(titles[1], { target: { value: '新增點位' } })
     await confirm('yes')
     expect(
       await screen.findByText('已儲存變更，但重新載入任務狀態失敗。'),
     ).toBeInTheDocument()
-    const editor = screen.getByRole('form', { name: '查核項目編輯器' })
+    const editor = screen.getByRole('form', { name: '檢查表編輯器' })
     const footer = editor.querySelector('.tpl-editor-footer') as HTMLElement
     const requestError = within(footer).getByRole('alert')
     await waitFor(() => expect(requestError).toHaveFocus())
@@ -1659,9 +1675,9 @@ describe('ProjectItemChangePage review round 2', () => {
 
   it('keys a new point error by its own client key', async () => {
     renderPage(apiWith())
-    await screen.findByLabelText('查核項目名稱')
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
-    const titles = await screen.findAllByLabelText('項次標題')
+    await screen.findByLabelText('檢查表名稱')
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
+    const titles = await screen.findAllByLabelText('檢查項目標題')
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
     await waitFor(() => expect(titles[1]).toHaveFocus())
     await waitFor(() =>
@@ -1684,26 +1700,26 @@ it('改名同名被拒時保留名稱並顯示白話訊息', async () => {
     }),
   })
   renderPage(api)
-  fireEvent.change(await screen.findByLabelText('查核項目名稱'), {
+  fireEvent.change(await screen.findByLabelText('檢查表名稱'), {
     target: { value: '已存在名稱' },
   })
   await confirm('no')
   expect(await screen.findByRole('alert')).toHaveTextContent(
     '這個專案已有同名查核項目，請換個名稱。',
   )
-  expect(screen.getByLabelText('查核項目名稱')).toHaveValue('已存在名稱')
+  expect(screen.getByLabelText('檢查表名稱')).toHaveValue('已存在名稱')
 })
 
 describe('W-P1c 修改內容與重查選擇', () => {
   it.each([
     ['項目說明', '不同說明'],
-    ['項次標題', '不同點位'],
+    ['檢查項目標題', '不同點位'],
     ['標準文字', '不同標準'],
     ['至少照片數', '2'],
   ])('純改名再修改 %s 時取消隱含預設', async (label, value) => {
     const api = apiWith()
     renderPage(api)
-    const title = await screen.findByLabelText('查核項目名稱')
+    const title = await screen.findByLabelText('檢查表名稱')
     fireEvent.change(title, { target: { value: '純改名' } })
     if (label === '至少照片數') {
       fireEvent.change(screen.getByLabelText('項目說明'), {
@@ -1728,7 +1744,7 @@ describe('W-P1c 修改內容與重查選擇', () => {
   it('純改名的預設可改選要，混合修改仍保留明確選擇', async () => {
     const api = apiWith()
     renderPage(api)
-    fireEvent.change(await screen.findByLabelText('查核項目名稱'), {
+    fireEvent.change(await screen.findByLabelText('檢查表名稱'), {
       target: { value: '選擇重查的新名稱' },
     })
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
@@ -1760,7 +1776,7 @@ describe('W-P1c 修改內容與重查選擇', () => {
       loadPreview: vi.fn(async () => structuredClone(drafts)),
     })
     renderPage(api)
-    fireEvent.change(await screen.findByLabelText('查核項目名稱'), {
+    fireEvent.change(await screen.findByLabelText('檢查表名稱'), {
       target: { value: '草稿的新名稱' },
     })
     expect(
@@ -1794,7 +1810,7 @@ it.each([false, true])('標準值變更須明確選擇，含改名=%s', async (r
     loadPreview: vi.fn(async () => structuredClone(numeric)),
   })
   renderPage(api)
-  const title = await screen.findByLabelText('查核項目名稱')
+  const title = await screen.findByLabelText('檢查表名稱')
   if (rename) {
     fireEvent.change(title, { target: { value: '改名與數值' } })
   }
@@ -1821,7 +1837,7 @@ it('IP-AC25：改名遇停用同名項目時保留輸入並引導恢復', async 
       ),
   })
   renderPage(api)
-  fireEvent.change(await screen.findByLabelText('查核項目名稱'), {
+  fireEvent.change(await screen.findByLabelText('檢查表名稱'), {
     target: { value: '停用的同名項目' },
   })
   fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
@@ -1830,7 +1846,7 @@ it('IP-AC25：改名遇停用同名項目時保留輸入並引導恢復', async 
   expect(
     await screen.findByText('同名項目已停用，可在已停用清單恢復。'),
   ).toBeVisible()
-  expect(screen.getByLabelText('查核項目名稱')).toHaveValue('停用的同名項目')
+  expect(screen.getByLabelText('檢查表名稱')).toHaveValue('停用的同名項目')
 })
 
 describe('IP-AC23：停用項目唯讀', () => {
@@ -1864,7 +1880,7 @@ describe('IP-AC23：停用項目唯讀', () => {
 describe('ProjectItemChangePage 修改頁止血（IP-R35）', () => {
   it('只有一個 h2「修改專案查核項目」，編輯器不再另設「編輯」標題', async () => {
     renderPage(apiWith())
-    await screen.findByLabelText('查核項目名稱')
+    await screen.findByLabelText('檢查表名稱')
     const headings = screen.getAllByRole('heading', { level: 2 })
     expect(headings.map((heading) => heading.textContent)).toEqual([
       '修改專案查核項目',
@@ -1872,11 +1888,11 @@ describe('ProjectItemChangePage 修改頁止血（IP-R35）', () => {
     expect(screen.queryByRole('heading', { name: /^編輯「/ })).toBeNull()
   })
 
-  it('按「新增項次」後不填就離開，不跳出離頁確認', async () => {
+  it('按「新增檢查項目」後不填就離開，不跳出離頁確認', async () => {
     renderPage(apiWith())
-    await screen.findByLabelText('查核項目名稱')
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
-    expect(await screen.findAllByLabelText('項次標題')).toHaveLength(2)
+    await screen.findByLabelText('檢查表名稱')
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
+    expect(await screen.findAllByLabelText('檢查項目標題')).toHaveLength(2)
 
     fireEvent.click(
       screen.getAllByRole('link', { name: '返回專案查核項目' })[0],
@@ -1890,10 +1906,10 @@ describe('ProjectItemChangePage 修改頁止血（IP-R35）', () => {
     '只填新項次的%s就算未儲存變更',
     async (field) => {
       renderPage(apiWith())
-      await screen.findByLabelText('查核項目名稱')
-      fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+      await screen.findByLabelText('檢查表名稱')
+      fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
       if (field === '標題') {
-        const titles = await screen.findAllByLabelText('項次標題')
+        const titles = await screen.findAllByLabelText('檢查項目標題')
         fireEvent.change(titles[1], { target: { value: '新點位' } })
       } else {
         const photos = await screen.findAllByLabelText(/至少照片數/)
@@ -1917,11 +1933,11 @@ it('#1254 R1 修改專案項目貼上後項次存在且實際送入儲存', asyn
   fireEvent.change(within(dialog).getByLabelText('貼上表格資料內容'), {
     target: { value: '檢查項目\t檢查標準\t照片至少\nDEMO 新管路\t無漏水\t5' },
   })
-  fireEvent.click(within(dialog).getByRole('button', { name: '加入項次' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '加入檢查項目' }))
   expect(screen.getByDisplayValue('DEMO 新管路')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+  fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
   expect(screen.getAllByLabelText('至少照片數')[2]).toHaveValue('1')
-  fireEvent.change(screen.getAllByLabelText('項次標題')[2], {
+  fireEvent.change(screen.getAllByLabelText('檢查項目標題')[2], {
     target: { value: 'DEMO 下一項' },
   })
   await confirm('yes')

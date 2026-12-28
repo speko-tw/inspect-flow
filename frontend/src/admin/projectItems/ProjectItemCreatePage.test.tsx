@@ -150,7 +150,7 @@ function renderProjectSwitch(api: ProjectItemCreateApi) {
 }
 
 function enterValidPoint(name = '管路無滲漏') {
-  fireEvent.change(screen.getByLabelText('項次名稱 新項次'), {
+  fireEvent.change(screen.getByLabelText('檢查項目名稱 新檢查項目'), {
     target: { value: name },
   })
   fireEvent.change(screen.getByLabelText('判定 第 1 項'), {
@@ -204,7 +204,9 @@ describe('ProjectItemCreatePage 表格建立', () => {
     renderPage(apiWith())
     fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByText('已填 200／200')).toBeVisible()
-    expect(screen.queryByLabelText('項次名稱 新項次')).not.toBeInTheDocument()
+    expect(
+      screen.queryByLabelText('檢查項目名稱 新檢查項目'),
+    ).not.toBeInTheDocument()
   })
 
   it('卡片送出失敗後切回表格補尾列仍保留頁面錯誤', async () => {
@@ -213,7 +215,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     fireEvent.change(screen.getByLabelText('查核項目名稱'), {
       target: { value: '保留送出錯誤' },
     })
-    fireEvent.change(screen.getByLabelText('項次名稱 第 1 項'), {
+    fireEvent.change(screen.getByLabelText('檢查項目名稱 第 1 項'), {
       target: { value: '有效項次' },
     })
     fireEvent.change(screen.getByLabelText('判定 第 1 項'), {
@@ -228,7 +230,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
       await screen.findByText('伺服器暫時無法處理，請稍後再試。'),
     ).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '表格' }))
-    expect(screen.getByLabelText('項次名稱 新項次')).toBeVisible()
+    expect(screen.getByLabelText('檢查項目名稱 新檢查項目')).toBeVisible()
     expect(screen.getByText('伺服器暫時無法處理，請稍後再試。')).toBeVisible()
   })
 
@@ -255,7 +257,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
       screen.getByRole('heading', { name: '新增專案查核項目' }),
     ).toBeVisible()
     expect(screen.getByLabelText('查核項目名稱')).toHaveValue('')
-    expect(screen.getAllByLabelText('項次名稱 新項次')).toHaveLength(1)
+    expect(screen.getAllByLabelText('檢查項目名稱 新檢查項目')).toHaveLength(1)
     expect(screen.getByRole('button', { name: '表格' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -271,7 +273,9 @@ describe('ProjectItemCreatePage 表格建立', () => {
     const create = vi.fn(async () => created)
     renderPage(apiWith(create))
     fillMinimum('給水管試壓')
-    expect(screen.getByLabelText('項次名稱 新項次')).toBeInTheDocument()
+    expect(
+      screen.getByLabelText('檢查項目名稱 新檢查項目'),
+    ).toBeInTheDocument()
     submit()
 
     expect(await screen.findByTestId('state')).toHaveTextContent(CREATED_STATE)
@@ -295,12 +299,12 @@ describe('ProjectItemCreatePage 表格建立', () => {
   it('有效列旁的空白尾列離開時不顯示全表必填錯誤', () => {
     renderPage(apiWith())
     fillMinimum()
-    const emptyTail = screen.getByLabelText('項次名稱 新項次')
+    const emptyTail = screen.getByLabelText('檢查項目名稱 新檢查項目')
 
     fireEvent.blur(emptyTail, { relatedTarget: document.body })
 
     expect(
-      within(screen.getByLabelText('查核項次表格')).queryByRole('alert'),
+      within(screen.getByLabelText('檢查項目表格')).queryByRole('alert'),
     ).not.toBeInTheDocument()
   })
 
@@ -312,7 +316,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
 
     submit()
 
-    const firstPointName = screen.getByLabelText('項次名稱 新項次')
+    const firstPointName = screen.getByLabelText('檢查項目名稱 新檢查項目')
     await waitFor(() => expect(firstPointName).toHaveFocus())
   })
 
@@ -323,7 +327,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     fireEvent.change(screen.getByLabelText('查核項目名稱'), {
       target: { value: '卡片空表' },
     })
-    const title = screen.getByLabelText('項次名稱 第 1 項')
+    const title = screen.getByLabelText('檢查項目名稱 第 1 項')
     expect(screen.getByText('已填 0／200')).toBeVisible()
     submit()
 
@@ -331,7 +335,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     expect(create).not.toHaveBeenCalled()
     fireEvent.click(
       screen.getByRole('button', {
-        name: '查核項次：請至少填寫一個項次（名稱與判定）',
+        name: '檢查項目：請至少填寫一個檢查項目（名稱與判定）',
       }),
     )
     expect(title).toHaveFocus()
@@ -370,14 +374,14 @@ describe('ProjectItemCreatePage 表格建立', () => {
     renderPage(apiWith(create))
     fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
 
-    const title = screen.getByLabelText('項次名稱 第 1 項')
+    const title = screen.getByLabelText('檢查項目名稱 第 1 項')
     expect(title).toHaveValue('')
     expect(screen.getAllByRole('article')).toHaveLength(1)
     fireEvent.change(title, { target: { value: '還原後填入項次' } })
     fireEvent.change(screen.getByLabelText('判定 第 1 項'), {
       target: { value: 'none' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個檢查項目' }))
     submit()
 
     await screen.findByTestId('state')
@@ -390,12 +394,12 @@ describe('ProjectItemCreatePage 表格建立', () => {
   it('卡片預設空卡尚未填寫就新增下一列，不先顯示送出錯誤', () => {
     localStorage.setItem('inspect-flow:project-item-grid-mode', 'strip')
     renderPage(apiWith())
-    screen.getByLabelText('項次名稱 第 1 項').focus()
+    screen.getByLabelText('檢查項目名稱 第 1 項').focus()
 
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個檢查項目' }))
 
     expect(screen.getAllByRole('article')).toHaveLength(1)
-    expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveFocus()
+    expect(screen.getByLabelText('檢查項目名稱 第 1 項')).toHaveFocus()
     expect(screen.getByText('已填 0／200')).toBeVisible()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
@@ -406,15 +410,15 @@ describe('ProjectItemCreatePage 表格建立', () => {
     fireEvent.change(screen.getByLabelText('查核項目名稱'), {
       target: { value: '卡片有效列' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
-    fireEvent.change(screen.getByLabelText('項次名稱 第 1 項'), {
+    fireEvent.click(screen.getByRole('button', { name: '再填一個檢查項目' }))
+    fireEvent.change(screen.getByLabelText('檢查項目名稱 第 1 項'), {
       target: { value: '已完成項次' },
     })
     fireEvent.change(screen.getByLabelText('判定 第 1 項'), {
       target: { value: 'none' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
-    const blankTitle = screen.getByLabelText('項次名稱 第 2 項')
+    fireEvent.click(screen.getByRole('button', { name: '再填一個檢查項目' }))
+    const blankTitle = screen.getByLabelText('檢查項目名稱 第 2 項')
 
     fireEvent.blur(blankTitle, { relatedTarget: document.body })
 
@@ -424,10 +428,10 @@ describe('ProjectItemCreatePage 表格建立', () => {
   it('清空未完成項次時立即移除本地錯誤，尾端動作不因失焦跳動', () => {
     renderPage(apiWith())
     fillMinimum()
-    fireEvent.change(screen.getByLabelText('項次名稱 新項次'), {
+    fireEvent.change(screen.getByLabelText('檢查項目名稱 新檢查項目'), {
       target: { value: '暫填的第二項' },
     })
-    const title = screen.getByLabelText('項次名稱 第 2 項')
+    const title = screen.getByLabelText('檢查項目名稱 第 2 項')
     fireEvent.blur(title, { relatedTarget: document.body })
     expect(screen.getByLabelText('判定 第 2 項')).toHaveAttribute(
       'aria-invalid',
@@ -464,7 +468,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     fireEvent.change(screen.getByLabelText('查核項目名稱'), {
       target: { value: '給水管試壓' },
     })
-    fireEvent.change(screen.getByLabelText('項次名稱 新項次'), {
+    fireEvent.change(screen.getByLabelText('檢查項目名稱 新檢查項目'), {
       target: { value: '已輸入名稱' },
     })
     submit()
@@ -484,11 +488,11 @@ describe('ProjectItemCreatePage 表格建立', () => {
     )
     fillMinimum()
     submit()
-    const title = screen.getByLabelText('項次名稱 第 1 項')
+    const title = screen.getByLabelText('檢查項目名稱 第 1 項')
     await waitFor(() => expect(title).toHaveFocus())
     expect(title).toHaveAttribute('aria-invalid', 'true')
     expect(
-      within(screen.getByLabelText('查核項次表格')).getByRole('alert'),
+      within(screen.getByLabelText('檢查項目表格')).getByRole('alert'),
     ).toHaveTextContent('輸入內容太長')
   })
 
@@ -531,7 +535,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
   })
 
   it.each([
-    ['name', '項次名稱 第 1 項'],
+    ['name', '檢查項目名稱 第 1 項'],
     ['unit', '單位 第 1 項'],
   ])('把 measurement_fields/%s 的422映射到對應欄位', async (field, label) => {
     renderPage(
@@ -547,7 +551,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     fireEvent.change(screen.getByLabelText('查核項目名稱'), {
       target: { value: '給水管試壓' },
     })
-    fireEvent.change(screen.getByLabelText('項次名稱 新項次'), {
+    fireEvent.change(screen.getByLabelText('檢查項目名稱 新檢查項目'), {
       target: { value: '壓力' },
     })
     fireEvent.change(screen.getByLabelText('判定 第 1 項'), {
@@ -576,7 +580,9 @@ describe('ProjectItemCreatePage 表格建立', () => {
     await waitFor(() => expect(name).toHaveFocus())
     expect(name).toHaveAttribute('aria-invalid', 'true')
     expect(name.parentElement).toHaveTextContent(message)
-    expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveValue('管路無滲漏')
+    expect(screen.getByLabelText('檢查項目名稱 第 1 項')).toHaveValue(
+      '管路無滲漏',
+    )
   })
 
   it('其他失敗保留已輸入內容', async () => {
@@ -611,7 +617,9 @@ describe('ProjectItemCreatePage 表格建立', () => {
     expect(screen.getByLabelText('查核項目名稱')).toHaveValue('')
     fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText('查核項目名稱')).toHaveValue('草稿項目')
-    expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveValue('管路無滲漏')
+    expect(screen.getByLabelText('檢查項目名稱 第 1 項')).toHaveValue(
+      '管路無滲漏',
+    )
   })
 
   it('路由切換專案時不把舊草稿寫入新 namespace，保留新專案待選草稿', async () => {
@@ -648,7 +656,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     expect(localStorage.getItem(projectBKey)).toBe(storedB)
     fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText('查核項目名稱')).toHaveValue('專案 B 草稿')
-    expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveValue(
+    expect(screen.getByLabelText('檢查項目名稱 第 1 項')).toHaveValue(
       '專案 B 項次',
     )
     expect(readProjectItemDraft('q', currentUserFixture().id)?.value).toEqual(
@@ -678,7 +686,9 @@ describe('ProjectItemCreatePage 表格建立', () => {
     renderPage(apiWith())
     fireEvent.click(await screen.findByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText('至少照片數 第 1 項')).toHaveValue(3)
-    expect(screen.getByLabelText('項次名稱 新項次')).toBeInTheDocument()
+    expect(
+      screen.getByLabelText('檢查項目名稱 新檢查項目'),
+    ).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: /新增查核項目（1 個項次）/ }),
     ).toBeVisible()
@@ -698,7 +708,9 @@ describe('ProjectItemCreatePage 表格建立', () => {
       ).toBeNull(),
     )
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('項次名稱 新項次')).toBeInTheDocument()
+    expect(
+      screen.getByLabelText('檢查項目名稱 新檢查項目'),
+    ).toBeInTheDocument()
   })
 
   it('拒絕含 CSS 選擇器特殊字元的損壞 row ID 草稿', async () => {
@@ -715,7 +727,9 @@ describe('ProjectItemCreatePage 表格建立', () => {
       ).toBeNull(),
     )
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('項次名稱 新項次')).toBeInTheDocument()
+    expect(
+      screen.getByLabelText('檢查項目名稱 新檢查項目'),
+    ).toBeInTheDocument()
   })
 
   it('把 numeric_standard/unit 的 422 聚焦到單位欄', async () => {
@@ -732,7 +746,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     fireEvent.change(screen.getByLabelText('查核項目名稱'), {
       target: { value: '給水管試壓' },
     })
-    fireEvent.change(screen.getByLabelText('項次名稱 新項次'), {
+    fireEvent.change(screen.getByLabelText('檢查項目名稱 新檢查項目'), {
       target: { value: '壓力' },
     })
     fireEvent.change(screen.getByLabelText('判定 第 1 項'), {
@@ -764,7 +778,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     submit()
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1))
     expect(screen.getByLabelText('查核項目名稱')).toBeDisabled()
-    expect(screen.getByLabelText('項次名稱 第 1 項')).toBeDisabled()
+    expect(screen.getByLabelText('檢查項目名稱 第 1 項')).toBeDisabled()
     expect(screen.getByRole('button', { name: '貼上表格資料' })).toBeDisabled()
     resolveCreate(created)
     expect(await screen.findByTestId('state')).toHaveTextContent(CREATED_STATE)
@@ -851,7 +865,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     const standard = await submitWithServerError(create)
     expect(standard).toHaveAttribute('aria-invalid', 'true')
 
-    fireEvent.change(screen.getByLabelText('項次名稱 第 1 項'), {
+    fireEvent.change(screen.getByLabelText('檢查項目名稱 第 1 項'), {
       target: { value: '改過的項次名稱' },
     })
     expect(standard).toHaveAttribute('aria-invalid', 'true')
@@ -870,7 +884,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     )
     expect(screen.queryByText(/待驗證/)).not.toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText('項次名稱 第 1 項'), {
+    fireEvent.change(screen.getByLabelText('檢查項目名稱 第 1 項'), {
       target: { value: '只改名稱' },
     })
     expect(screen.queryByText(/待驗證/)).not.toBeInTheDocument()
@@ -892,18 +906,18 @@ describe('ProjectItemCreatePage 表格建立', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '移除第 1 列' }))
 
-    // 剩下的唯一錯誤是「至少要有一個項次」，伺服器錯誤已隨該列消失。
+    // 剩下的唯一錯誤是「至少要有一個檢查項目」，伺服器錯誤已隨該列消失。
     expect(screen.queryByRole('button', { name: /標準內容/ })).toBeNull()
     expect(screen.getByText('還不能建立')).toBeVisible()
-    expect(screen.getByRole('button', { name: /查核項次：/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: /檢查項目：/ })).toBeVisible()
   })
 
   it('編輯時只清被編輯列、被編輯欄且本地重驗通過的錯誤', () => {
     renderPage(apiWith())
-    const first = screen.getByLabelText('項次名稱 新項次')
+    const first = screen.getByLabelText('檢查項目名稱 新檢查項目')
     fireEvent.change(first, { target: { value: '甲' } })
     fireEvent.blur(first, { relatedTarget: document.body })
-    const second = screen.getByLabelText('項次名稱 新項次')
+    const second = screen.getByLabelText('檢查項目名稱 新檢查項目')
     fireEvent.change(second, { target: { value: '乙' } })
     fireEvent.blur(second, { relatedTarget: document.body })
     expect(screen.getByLabelText('判定 第 1 項')).toHaveAttribute(
@@ -919,7 +933,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     fireEvent.change(screen.getByLabelText('說明 第 2 項'), {
       target: { value: '只改說明' },
     })
-    fireEvent.change(screen.getByLabelText('項次名稱 第 1 項'), {
+    fireEvent.change(screen.getByLabelText('檢查項目名稱 第 1 項'), {
       target: { value: '甲改' },
     })
     expect(screen.getByLabelText('判定 第 1 項')).toHaveAttribute(
@@ -947,7 +961,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
 
   it('只多一列空白或名稱只有空白不算有未建立內容，離頁不攔截', () => {
     renderPage(apiWith())
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個檢查項目' }))
     fireEvent.change(screen.getByLabelText('查核項目名稱'), {
       target: { value: '   ' },
     })
@@ -1092,7 +1106,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
       fireEvent.change(screen.getByLabelText('查核項目名稱'), {
         target: { value: '' },
       })
-      fireEvent.change(screen.getByLabelText('項次名稱 第 1 項'), {
+      fireEvent.change(screen.getByLabelText('檢查項目名稱 第 1 項'), {
         target: { value: '' },
       })
       fireEvent.change(screen.getByLabelText('判定 第 1 項'), {

@@ -11,7 +11,7 @@ export type PasteOptions = {
 
 /** 畫面與解析器共用的目的欄位名稱。 */
 export const PASTE_COLUMN_LABELS: Record<PasteColumn, string> = {
-  title: '項次名稱',
+  title: '檢查項目名稱',
   judgment: '判定',
   standard: '標準內容',
   unit: '單位',
@@ -23,15 +23,16 @@ export const PASTE_COLUMN_LABELS: Record<PasteColumn, string> = {
 
 const aliases: Record<PasteColumn, string[]> = {
   title: [
-    '項次名稱',
+    '項次名稱', // old-terms-ok: 保留舊貼上表頭相容，非介面用語。
+    '檢查項目名稱',
     '名稱',
     'name',
     'title',
     '檢查項目',
-    '查核項次',
+    '查核項次', // old-terms-ok: 保留舊貼上表頭相容，非介面用語。
     '檢驗項目',
     '項目名稱',
-    '查核項目',
+    '查核項目', // old-terms-ok: 保留舊貼上表頭相容，非介面用語。
     '檢查內容',
     '項目',
   ],
@@ -51,7 +52,16 @@ const aliases: Record<PasteColumn, string[]> = {
   photos: ['照片至少', '至少照片數', '照片', 'photos', 'photo'],
   instruction: ['說明', 'instruction', 'note', '備註', '注意事項', '檢查方法'],
   unconfirmed: [],
-  skip: ['項次', 'no.', 'no', '序號', '編號', '檢查結果', '查核結果', '結果'],
+  skip: [
+    '項次', // old-terms-ok: 保留舊貼上表頭相容，非介面用語。
+    'no.',
+    'no',
+    '序號',
+    '編號',
+    '檢查結果',
+    '查核結果',
+    '結果',
+  ],
 }
 
 /**

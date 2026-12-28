@@ -152,7 +152,7 @@ export type SuggestionResult = Pick<
   'id' | 'status' | 'current_revision_id' | 'revision_no'
 >
 
-/** TPL-R29：從專案查核項目提出建議，建立即送審。 */
+/** TPL-R29：從專案檢查表提出建議，建立即送審。 */
 export function createSuggestion(
   projectId: string,
   projectInspectionItemId: string,

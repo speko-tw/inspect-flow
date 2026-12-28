@@ -203,7 +203,7 @@ describe('TPL-AC42 提出建議的事前確認', () => {
     fireEvent.click(screen.getByRole('button', { name: /建議.*加入範本庫/ }))
     fireEvent.click(await screen.findByRole('button', { name: '確認提出' }))
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('沒有修改這個專案查核項目的權限')
+    expect(alert).toHaveTextContent('沒有修改這個專案檢查表的權限')
     expect(screen.getByRole('group', { name: '確認提出建議' })).toBeVisible()
     expect(onProposed).not.toHaveBeenCalled()
   })

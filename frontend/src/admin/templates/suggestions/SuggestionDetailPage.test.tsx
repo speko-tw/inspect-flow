@@ -266,13 +266,13 @@ describe('TPL-R31 重送條件（提議人）', () => {
     const summary = await screen.findByRole('alert')
     expect(summary).toHaveTextContent('此版尚未送審，請完成以下欄位')
     expect(
-      within(summary).getByRole('link', { name: '請填寫查核項目名稱' }),
+      within(summary).getByRole('link', { name: '請填寫檢查表名稱' }),
     ).toHaveAttribute(
       'href',
       `/settings/template-suggestions/${IDS.suggestion}/edit?focus=title`,
     )
     expect(
-      within(summary).getByRole('link', { name: '請填寫項次標題' }),
+      within(summary).getByRole('link', { name: '請填寫檢查項目標題' }),
     ).toBeVisible()
     expect(screen.queryByRole('group', { name: '確認重新送審' })).toBeNull()
     expect(submitSuggestion).not.toHaveBeenCalled()
@@ -307,7 +307,7 @@ describe('TPL-R31 重送條件（提議人）', () => {
       ).getByRole('button', { name: '確認重新送審' }),
     )
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '已沒有來源專案的查核項目編輯權限，不能重新送審',
+      '你已沒有來源專案的檢查表編輯權限，不能重新送審；仍可查看歷程或撤回。',
     )
     // 確認框關閉後，修改與重送入口停用，撤回仍在。
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
@@ -495,7 +495,7 @@ describe('TPL-R33 管理者審核', () => {
     await chooseTarget()
     fireEvent.click(screen.getByRole('link', { name: '修改建議內容' }))
     await screen.findByText(/目前已存第 2 版/)
-    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+    fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: '修改後保留目標' },
     })
     const saved = makeRevision(3, {
@@ -531,7 +531,7 @@ describe('TPL-R33 管理者審核', () => {
       fireEvent.click(screen.getByRole('link', { name: '修改建議內容' }))
       await screen.findByText(/目前已存第 2 版/)
       if (dirty) {
-        fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+        fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
           target: { value: '取消時不應保存的草稿' },
         })
       }

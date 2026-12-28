@@ -4,6 +4,11 @@ import type { ProjectLifecycleState } from '../../projects/lifecycle'
 import { notifyProjectMembershipChanged } from '../../projects/membershipEvents'
 import { listAllPages, request, type Page } from '../api'
 import { CANDIDATE_PAGE_SIZE } from './candidatePageSize'
+import {
+  ADMIN_REQUEST_DEADLINE_MS,
+  withReadDeadline,
+  withRequestDeadline,
+} from '../requestDeadline'
 export { listMyProjects } from '../../projects/myProjects'
 export type { MyProject } from '../../projects/myProjects'
 
@@ -111,8 +116,8 @@ export interface CandidatePage {
   hasMore: boolean
 }
 
-/** 專案三種主要寫入共用 30 秒期限，避免請求長掛但仍允許重送。 */
-export const PROJECT_WRITE_TIMEOUT_MS = 30_000
+/** 專案三種主要寫入共用 30 秒期限；逾時後需先核對結果。 */
+export const PROJECT_WRITE_TIMEOUT_MS = ADMIN_REQUEST_DEADLINE_MS
 
 /** 專案寫入超時只代表結果未知，不能推論伺服器沒有完成。 */
 export class ProjectWriteTimeoutError extends Error {
@@ -130,25 +135,16 @@ export class ProjectReadTimeoutError extends Error {
   }
 }
 
-/** 專案頁共用期限；超時後忽略不支援 abort 的 fetch 晚到結果。 */
-export async function requestProjectWrite<T>(
+/** 專案頁共用期限；逾時後忽略不支援 abort 的 fetch 晚到結果。 */
+export function requestProjectWrite<T>(
   path: string,
   init: RequestInit,
 ): Promise<T> {
-  const controller = new AbortController()
-  let timeoutId: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timeoutId = setTimeout(() => {
-      reject(new ProjectWriteTimeoutError())
-      controller.abort()
-    }, PROJECT_WRITE_TIMEOUT_MS)
-  })
-  const response = request<T>(path, { ...init, signal: controller.signal })
-  try {
-    return await Promise.race([response, timeout])
-  } finally {
-    if (timeoutId !== undefined) clearTimeout(timeoutId)
-  }
+  return withRequestDeadline(
+    (signal) => request<T>(path, { ...init, signal }),
+    () => new ProjectWriteTimeoutError(),
+    PROJECT_WRITE_TIMEOUT_MS,
+  )
 }
 
 /**
@@ -162,16 +158,12 @@ export function withProjectReadDeadline<T>(
   read: Promise<T>,
   onTimeout?: () => void,
 ): Promise<T> {
-  let timeoutId: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timeoutId = setTimeout(() => {
-      reject(new ProjectReadTimeoutError())
-      onTimeout?.()
-    }, PROJECT_WRITE_TIMEOUT_MS)
-  })
-  return Promise.race([read, timeout]).finally(() => {
-    if (timeoutId !== undefined) clearTimeout(timeoutId)
-  })
+  return withReadDeadline(
+    read,
+    () => new ProjectReadTimeoutError(),
+    onTimeout,
+    PROJECT_WRITE_TIMEOUT_MS,
+  )
 }
 
 export const DUPLICATE_CODE_WARNING = 'project_code.duplicate'

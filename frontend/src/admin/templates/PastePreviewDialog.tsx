@@ -66,7 +66,7 @@ export function PastePreviewDialog({
   requireValid = false,
 }: {
   text: string
-  /** 表格目前已有的項次數，用來判斷加入後是否超過上限。 */
+  /** 表格目前已有的檢查項目數，用來判斷加入後是否超過上限。 */
   currentCount: number
   requireValid?: boolean
   strip: boolean
@@ -162,9 +162,9 @@ export function PastePreviewDialog({
     disabledReason = `請先確認欄位對應：${parsed.parseError}`
   } else if (!parsed.rows.length) disabledReason = '沒有可加入的列。'
   else if (requireValid && errorRows) {
-    disabledReason = '請先修正預覽標出的列，再加入項次。'
+    disabledReason = '請先修正預覽標出的列，再加入檢查項目。'
   } else if (overLimit) {
-    disabledReason = `加入後超過 ${MAX_INSPECTION_POINTS} 個項次，請減少列數後再貼上。`
+    disabledReason = `加入後超過 ${MAX_INSPECTION_POINTS} 個檢查項目，請減少列數後再貼上。`
   }
 
   function handleTextareaPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
@@ -178,7 +178,7 @@ export function PastePreviewDialog({
     <ConfirmBox
       confirmDisabled={Boolean(disabledReason)}
       confirmDisabledReason={disabledReason}
-      confirmLabel={strip ? '加入項次' : '加入表格'}
+      confirmLabel={strip ? '加入檢查項目' : '加入表格'}
       headingLevel={3}
       initialFocus="none"
       modal
@@ -296,7 +296,8 @@ export function PastePreviewDialog({
             </div>
             {overLimit && (
               <FieldError>
-                加入後超過 {MAX_INSPECTION_POINTS} 個項次，請減少列數後再貼上。
+                加入後超過 {MAX_INSPECTION_POINTS}{' '}
+                個檢查項目，請減少列數後再貼上。
               </FieldError>
             )}
             <ol aria-label="資料列預覽" className="point-grid__preview-rows">

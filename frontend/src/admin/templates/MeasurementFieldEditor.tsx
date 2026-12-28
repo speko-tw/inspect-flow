@@ -104,7 +104,7 @@ export function MeasurementFieldEditor({
   return (
     <section className="tpl-point-section" aria-label="要記錄什麼">
       <h4>要記錄什麼</h4>
-      <p className="tpl-hint muted-text">沒有實測欄位也可以，例如只要拍照。</p>
+      <p className="field-hint muted-text">可不新增實測欄位，例如只拍照。</p>
       {point.measurement_fields.length === 0 && (
         <p className="tpl-empty-small muted-text">還沒有實測欄位。</p>
       )}

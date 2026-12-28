@@ -151,13 +151,13 @@ async function openEditor(
       await within(navigation).findByRole('button', { name: '測試系統' }),
     )
     fireEvent.click(await screen.findByRole('button', { name: '共同項目' }))
-    fireEvent.click(screen.getByRole('button', { name: '編輯查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '編輯檢查表' }))
   }
-  await screen.findByLabelText(/查核項目名稱/)
+  await screen.findByLabelText(/檢查表名稱/)
   const save = () =>
     fireEvent.click(
       screen.getByRole('button', {
-        name: page === 'template' ? '儲存查核項目' : '儲存變更',
+        name: page === 'template' ? '儲存檢查表' : '儲存變更',
       }),
     )
   const confirm = () => {
@@ -253,7 +253,7 @@ describe.each(['template', 'project'] as const)('%s 共用欄位規則', (page) 
       screen.getByRole('radio', { name: '標準值 ± 容許誤差' }),
     ).toBeChecked()
     expect(screen.queryByLabelText(/^下限/)).toBeNull()
-    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+    fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: '更新共同項目' },
     })
     save()
@@ -278,13 +278,13 @@ describe.each(['template', 'project'] as const)('%s 共用欄位規則', (page) 
       structuredClone(item),
       true,
     )
-    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+    fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: '既有名稱' },
     })
     save()
     if (page === 'template') {
       expect(
-        screen.getAllByText('此系統已有同名查核項目，請換個名稱').length,
+        screen.getAllByText('此系統已有同名檢查表，請換個名稱').length,
       ).toBeGreaterThan(0)
       expect(write).not.toHaveBeenCalled()
     } else {
@@ -294,25 +294,25 @@ describe.each(['template', 'project'] as const)('%s 共用欄位規則', (page) 
       )
       expect(write).toHaveBeenCalledTimes(1)
     }
-    expect(screen.getByLabelText(/查核項目名稱/)).toHaveValue('既有名稱')
+    expect(screen.getByLabelText(/檢查表名稱/)).toHaveValue('既有名稱')
   })
 })
 
-it('同名加項次標題空白時名稱優先聚焦且位於摘要首項', async () => {
+it('同名加檢查項目標題空白時名稱優先聚焦且位於摘要首項', async () => {
   const { write, save } = await openEditor(
     'template',
     structuredClone(item),
     true,
   )
-  const title = screen.getByLabelText(/查核項目名稱/)
+  const title = screen.getByLabelText(/檢查表名稱/)
   fireEvent.change(title, { target: { value: '既有名稱' } })
-  fireEvent.change(screen.getByLabelText(/項次標題/), {
+  fireEvent.change(screen.getByLabelText(/檢查項目標題/), {
     target: { value: '' },
   })
   save()
   await waitFor(() => expect(title).toHaveFocus())
   const errors = within(screen.getByRole('alert')).getAllByRole('button')
-  expect(errors[0]).toHaveTextContent('此系統已有同名查核項目，請換個名稱')
-  expect(errors[1]).toHaveTextContent('請填寫項次標題')
+  expect(errors[0]).toHaveTextContent('此系統已有同名檢查表，請換個名稱')
+  expect(errors[1]).toHaveTextContent('請填寫檢查項目標題')
   expect(write).not.toHaveBeenCalled()
 })

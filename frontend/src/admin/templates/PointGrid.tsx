@@ -121,7 +121,7 @@ function PointGridTable({
   )
 }
 
-/** IP-R35：以穩定列 ID 編輯、驗證並預覽貼上的專案項次。 */
+/** IP-R35：以穩定列 ID 編輯、驗證並預覽貼上的專案檢查項目。 */
 export function PointGrid({
   rows,
   errors,
@@ -162,7 +162,7 @@ export function PointGrid({
         visibleStripRowIds.has(row.id) ||
         rowErrors.has(row.id),
     )
-    // IP-R35：零項次沿用既有空白列作為輸入入口，不另建列或改變計數。
+    // IP-R35：零檢查項目沿用既有空白列作為輸入入口，不另建列或改變計數。
     return visible.length || !showDefault ? visible : source.slice(0, 1)
   }
 
@@ -235,7 +235,7 @@ export function PointGrid({
       return
     }
     const tail = rows.at(-1)
-    // IP-R35：重用尚未填寫的尾列／尾卡，不因連按而累積空白項次。
+    // IP-R35：重用尚未填寫的尾列／尾卡，不因連按而累積空白檢查項目。
     const draftRow =
       tail && filledPointRows([tail]).length === 0
         ? tail
@@ -364,7 +364,7 @@ export function PointGrid({
       next.push(createBlankPointRow())
     }
     onRowsChange(next)
-    setPasteNotice(`已加入 ${pastedRows.length} 個項次`)
+    setPasteNotice(`已加入 ${pastedRows.length} 個檢查項目`)
     setPasteNoticeKey((key) => key + 1)
     setVisibleStripRowIds(
       (current) => new Set([...current, ...pastedRows.map((row) => row.id)]),
@@ -461,12 +461,12 @@ export function PointGrid({
     <section
       ref={gridRef}
       className="point-grid"
-      aria-label="查核項次表格"
+      aria-label="檢查項目表格"
       data-point-mode={mode}
     >
       <div className="point-grid__heading">
         <div className="point-grid__title">
-          <h2>查核項次</h2>
+          <h2>檢查項目</h2>
           <span className="point-grid__count" aria-live="polite">
             已填 {count}／{MAX_INSPECTION_POINTS}
           </span>
@@ -521,7 +521,7 @@ export function PointGrid({
           onClick={addRow}
           disabled={atLimit}
         >
-          再填一個項次
+          再填一個檢查項目
         </button>
         <button
           className="point-grid__paste-action"
@@ -537,8 +537,8 @@ export function PointGrid({
         </button>
         {atLimit && (
           <p className="point-grid__limit-hint" id={LIMIT_HINT_ID}>
-            已達 {MAX_INSPECTION_POINTS} 個項次上限，無法再新增、貼上或複製；
-            請移除不需要的項次。
+            已達 {MAX_INSPECTION_POINTS}{' '}
+            個檢查項目上限，無法再新增、貼上或複製； 請移除不需要的檢查項目。
           </p>
         )}
       </div>
@@ -592,10 +592,10 @@ export function PointGrid({
                     }}
                   >
                     {globalRowsError
-                      ? '查核項次'
+                      ? '檢查項目'
                       : rowIndex >= 0
                         ? `第 ${rowIndex + 1} 項・${fieldLabel}`
-                        : '查核項次'}
+                        : '檢查項目'}
                     ：{message}
                   </button>
                 </li>

@@ -941,7 +941,7 @@ describe('專案範本套用與存為範本（#429）', () => {
     fireEvent.click(within(nav).getByRole('button', { name: '電氣' }))
     await screen.findByRole('heading', { name: '套用範本：電氣' })
     const water = within(nav).getByRole('button', { name: '給排水' })
-    expect(water).toHaveTextContent('2 個查核項目')
+    expect(water).toHaveTextContent('2 個檢查表')
     fireEvent.click(water)
     expect(
       await screen.findByRole('heading', { name: '套用範本：給排水' }),
@@ -1274,7 +1274,7 @@ describe('專案範本套用與存為範本（#429）', () => {
     await waitFor(() =>
       expect(
         within(nav).getByRole('button', { name: '電氣' }),
-      ).toHaveTextContent('1 個查核項目'),
+      ).toHaveTextContent('1 個檢查表'),
     )
     fireEvent.click(screen.getByRole('button', { name: '存入這個系統' }))
     expect(
@@ -1309,7 +1309,7 @@ describe('專案範本套用與存為範本（#429）', () => {
     await waitFor(() =>
       expect(
         within(nav).getByRole('button', { name: '電氣' }),
-      ).toHaveTextContent('2 個查核項目'),
+      ).toHaveTextContent('2 個檢查表'),
     )
   })
 
@@ -1327,7 +1327,7 @@ describe('專案範本套用與存為範本（#429）', () => {
     await waitFor(() =>
       expect(
         within(nav).getByRole('button', { name: '電氣' }),
-      ).toHaveTextContent('1 個查核項目'),
+      ).toHaveTextContent('1 個檢查表'),
     )
     fireEvent.click(screen.getByRole('button', { name: '存入這個系統' }))
     const saveButton = await screen.findByRole('button', {
@@ -1356,12 +1356,12 @@ describe('專案範本套用與存為範本（#429）', () => {
     await waitFor(() =>
       expect(
         within(nav).getByRole('button', { name: '電氣' }),
-      ).toHaveTextContent('2 個查核項目'),
+      ).toHaveTextContent('2 個檢查表'),
     )
     // 沒動到的系統維持列表帶回的數量。
     expect(
       within(nav).getByRole('button', { name: '給排水' }),
-    ).toHaveTextContent('2 個查核項目')
+    ).toHaveTextContent('2 個檢查表')
   })
 
   it('範本讀取 403 時切成唯讀，仍保留既有專案項目', async () => {

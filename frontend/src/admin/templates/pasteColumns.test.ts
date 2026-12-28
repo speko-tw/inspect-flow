@@ -6,6 +6,22 @@ const paste = (header: string[], row: string[]) =>
   parseBatchRows([header.join('\t'), row.join('\t')].join('\n'))
 
 describe('#1249 R3 弱別名只在沒有衝突時自動對應', () => {
+  it.each([
+    {
+      header: ['項次', '檢查項目'],
+      row: ['1', '管路'],
+    },
+    {
+      header: ['序號', '檢查項目名稱'],
+      row: ['1', '管路'],
+    },
+  ])('保留序號與檢查項目名稱資料', ({ header, row }) => {
+    const parsed = paste(header, row)
+    expect(parsed.parseError).toBeUndefined()
+    expect(parsed.columns).toEqual(['skip', 'title'])
+    expect(parsed.rows[0]).toMatchObject({ title: '管路' })
+  })
+
   it('檢查方法空白、另有備註：直接加入，空白欄不匯入', () => {
     const parsed = paste(
       ['項次', '檢查項目', '檢查標準', '檢查方法', '檢查結果', '備註'],

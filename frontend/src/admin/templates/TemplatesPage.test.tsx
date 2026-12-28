@@ -413,17 +413,20 @@ async function openSystem(): Promise<void> {
 
 async function startNewItem(): Promise<void> {
   await openSystem()
-  fireEvent.click(screen.getByRole('button', { name: '新增查核項目' }))
-  fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+  fireEvent.click(screen.getByRole('button', { name: '新增檢查表' }))
+  fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
     target: { value: '管線查核' },
   })
-  fireEvent.change(screen.getByLabelText(/項次標題/), {
+  fireEvent.change(screen.getByLabelText(/檢查項目標題/), {
     target: { value: '坡度' },
   })
   fireEvent.click(screen.getByRole('radio', { name: '數值' }))
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 it('範本麵包屑在系統、項目與編輯頁保留斜線兩側空白', async () => {
   templateFetch()
@@ -434,8 +437,394 @@ it('範本麵包屑在系統、項目與編輯頁保留斜線兩側空白', asyn
   expect(
     await screen.findByText('範本庫 / 土木工程 / 護欄 / 欄杆尺寸'),
   ).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: '編輯查核項目' }))
+  fireEvent.click(screen.getByRole('button', { name: '編輯檢查表' }))
   expect(screen.getByText('範本庫 / 土木工程 / 護欄')).toBeVisible()
+})
+
+it('範本編輯器使用同一表單內的底列操作', async () => {
+  templateFetch({ categories: [category], systems: [system] })
+  render(<TemplatesPage canManage />)
+  await startNewItem()
+
+  const form = screen.getByRole('form', { name: '檢查表編輯器' })
+  const actions = within(form).getByRole('group', { name: '表單操作' })
+  expect(actions).toHaveAttribute('data-desktop-sticky')
+  expect(actions.closest('form')).toBe(form)
+  expect(within(actions).getByRole('button', { name: '取消' })).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: '取消編輯' }),
+  ).not.toBeInTheDocument()
+  expect(
+    within(actions).getByRole('button', { name: '儲存檢查表' }),
+  ).toBeVisible()
+  const libraryHint = within(form).getByText(
+    '每張卡片一個步驟；實測欄位可不新增。',
+  )
+  expect(libraryHint).toHaveClass('field-hint', 'muted-text')
+  const titleField = screen.getByLabelText(/檢查項目標題/)
+  const fieldGroup = titleField.closest('.form-pattern-group-fields')
+  expect(fieldGroup).toBeInTheDocument()
+  expect(
+    screen.getByLabelText('說明').closest('.form-pattern-group-fields'),
+  ).toBe(fieldGroup)
+})
+
+it('範本庫摘要省略重複標題與空實測欄位，數量單位保持相連', async () => {
+  templateFetch()
+  render(<TemplatesPage canManage />)
+  await openSystem()
+  fireEvent.click(screen.getByRole('button', { name: '欄杆尺寸' }))
+  fireEvent.click(screen.getByRole('button', { name: '編輯檢查表' }))
+
+  const summary = document.querySelector('.tpl-point-card > summary')
+  const details = summary?.children.item(1)
+  expect(details).toBeInTheDocument()
+  expect(details).not.toHaveClass('tpl-point-summary', 'muted-text')
+  expect(details).toHaveTextContent('量測 實際高度（cm）、第二次量測（mm）')
+  expect(details).toHaveTextContent('照片 2 張')
+  expect(details).not.toHaveTextContent(/^高度/)
+  expect(
+    Array.from(details!.querySelectorAll('span')).some(
+      (element) => element.textContent === '2 張',
+    ),
+  ).toBe(true)
+
+  const preview = screen.getByRole('region', { name: '預覽' })
+  expect(preview.textContent?.match(/檢查項目 1：高度/g)).toHaveLength(1)
+  expect(preview).toHaveTextContent('量測 實際高度（cm）、第二次量測（mm）')
+  expect(preview).toHaveTextContent('量測 實際高度（cm）、第二次量測（mm）')
+})
+
+it('範本庫預覽保留項目名稱並省略空實測欄位提示', async () => {
+  const itemWithoutFields = {
+    ...sampleItem,
+    inspection_points: sampleItem.inspection_points.map((point) => ({
+      ...point,
+      measurement_fields: [],
+    })),
+  }
+  templateFetch({ items: [itemWithoutFields] })
+  render(<TemplatesPage canManage />)
+  await openSystem()
+  fireEvent.click(screen.getByRole('button', { name: '欄杆尺寸' }))
+  fireEvent.click(screen.getByRole('button', { name: '編輯檢查表' }))
+
+  const summary = document.querySelector('.tpl-point-card > summary')
+  const details = summary?.children.item(1)
+  expect(details).toBeInTheDocument()
+  expect(details).not.toHaveTextContent('無實測欄位')
+  expect(details).not.toHaveTextContent('量測')
+  const preview = screen.getByRole('region', { name: '預覽' })
+  expect(preview).toHaveTextContent('檢查項目 1：高度')
+  expect(preview).not.toHaveTextContent('無實測欄位')
+})
+
+it('類別命名逾時後以類別清單核對，讀取成功前不重送', async () => {
+  const fetchMock = templateFetch()
+  const fallback = fetchMock.getMockImplementation()
+  if (!fallback) throw new Error('template fixture missing implementation')
+  render(<TemplatesPage canManage />)
+  await screen.findByRole('button', { name: '土木工程' })
+  fireEvent.click(screen.getByRole('button', { name: '重新命名' }))
+  const input = await screen.findByLabelText(/名稱/)
+  fireEvent.change(input, { target: { value: '土木工程新版' } })
+  vi.useFakeTimers()
+  fetchMock.mockImplementation(async (url, init) => {
+    if (
+      new URL(String(url), 'http://localhost').pathname.includes(
+        '/template-categories/category-',
+      ) &&
+      init?.method === 'PATCH'
+    ) {
+      return new Promise<Response>(() => undefined)
+    }
+    return fallback(url, init)
+  })
+
+  fireEvent.click(screen.getByRole('button', { name: '儲存' }))
+  expect(screen.getByRole('button', { name: '儲存中…' })).toBeDisabled()
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000)
+  })
+  expect(screen.getByText(/重新命名工程類別的結果還不確定/)).toBeVisible()
+  const categoryName = screen.getByLabelText(/名稱/)
+  expect(categoryName).toHaveValue('土木工程新版')
+  expect(categoryName).toBeEnabled()
+  fireEvent.change(categoryName, { target: { value: '土木工程' } })
+  expect(categoryName).toHaveValue('土木工程')
+  expect(screen.getByRole('button', { name: '儲存' })).toBeDisabled()
+  const addCategory = screen.getByRole('button', { name: '新增工程類別' })
+  expect(addCategory).toBeVisible()
+  expect(addCategory).toBeDisabled()
+  const patchCalls = () =>
+    fetchMock.mock.calls.filter(
+      ([url, init]) =>
+        init?.method === 'PATCH' && /template-categories/.test(String(url)),
+    )
+  expect(patchCalls()).toHaveLength(1)
+  vi.useRealTimers()
+
+  let releaseCategoryRead: ((response: Response) => void) | null = null
+  fetchMock.mockImplementation(async (url, init) => {
+    const path = new URL(String(url), 'http://localhost').pathname
+    if (
+      path === '/api/v1/template-categories' &&
+      (init?.method ?? 'GET') === 'GET'
+    ) {
+      return new Promise<Response>((resolve) => {
+        releaseCategoryRead = resolve
+      })
+    }
+    return fallback(url, init)
+  })
+  fireEvent.click(screen.getByRole('button', { name: '重新讀取並核對' }))
+  await waitFor(() => expect(releaseCategoryRead).not.toBeNull())
+  expect(screen.getByLabelText(/名稱/)).toBeDisabled()
+  expect(screen.getByLabelText(/名稱/)).toHaveValue('土木工程')
+  releaseCategoryRead!(
+    Response.json({
+      items: [{ ...category, name: '土木工程新版' }],
+      next_cursor: null,
+    }),
+  )
+  const discardPrompt = await screen.findByRole('alertdialog', {
+    name: '尚未儲存的變更',
+  })
+  expect(discardPrompt).toBeVisible()
+  fireEvent.click(
+    within(discardPrompt).getByRole('button', { name: '繼續編輯' }),
+  )
+  expect(screen.getByLabelText(/名稱/)).toHaveValue('土木工程')
+  expect(screen.getByLabelText(/名稱/)).toBeEnabled()
+  expect(screen.getByText(/重新命名工程類別的結果還不確定/)).toBeVisible()
+  fetchMock.mockImplementation(fallback)
+  fireEvent.click(screen.getByRole('button', { name: '重新讀取並核對' }))
+  const finalDiscardPrompt = await screen.findByRole('alertdialog', {
+    name: '尚未儲存的變更',
+  })
+  fireEvent.click(
+    within(finalDiscardPrompt).getByRole('button', { name: '捨棄變更' }),
+  )
+  expect(
+    await screen.findByText('已重新讀取範本庫資料，請核對後再操作。'),
+  ).toBeVisible()
+  expect(screen.queryByLabelText(/名稱/)).not.toBeInTheDocument()
+  expect(patchCalls()).toHaveLength(1)
+})
+
+it('類別改名逾時前捨棄並切換類別後，核對不再要求捨棄離開的草稿', async () => {
+  const fetchMock = templateFetch({ categories: [category, otherCategory] })
+  const fallback = fetchMock.getMockImplementation()
+  if (!fallback) throw new Error('template fixture missing implementation')
+  render(<TemplatesPage canManage />)
+  const navigation = await screen.findByRole('complementary', {
+    name: '範本庫導覽',
+  })
+  await within(navigation).findByRole('button', { name: '土木工程' })
+  fireEvent.click(screen.getByRole('button', { name: '重新命名' }))
+  const nameInput = await screen.findByLabelText(/名稱/)
+  fireEvent.change(nameInput, { target: { value: '土木工程新版' } })
+
+  vi.useFakeTimers()
+  fetchMock.mockImplementation(async (url, init) => {
+    const path = new URL(String(url), 'http://localhost').pathname
+    if (
+      path === '/api/v1/template-categories/category-1' &&
+      init?.method === 'PATCH'
+    ) {
+      return new Promise<Response>(() => undefined)
+    }
+    return fallback(url, init)
+  })
+  fireEvent.click(screen.getByRole('button', { name: '儲存' }))
+  expect(screen.getByRole('button', { name: '儲存中…' })).toBeDisabled()
+
+  fireEvent.click(within(navigation).getByRole('button', { name: '建築工程' }))
+  const discardPrompt = screen.getByRole('alertdialog', {
+    name: '尚未儲存的變更',
+  })
+  fireEvent.click(
+    within(discardPrompt).getByRole('button', { name: '捨棄變更' }),
+  )
+  expect(screen.queryByLabelText(/名稱/)).not.toBeInTheDocument()
+  const selectedCategory = within(navigation).getByRole('button', {
+    name: '建築工程',
+  })
+  expect(selectedCategory).toHaveAttribute('aria-current', 'true')
+  expect(screen.getByRole('heading', { name: '建築工程' })).toBeVisible()
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000)
+  })
+  expect(screen.getByText(/重新命名工程類別的結果還不確定/)).toBeVisible()
+  expect(screen.queryByLabelText(/名稱/)).not.toBeInTheDocument()
+  expect(selectedCategory).toHaveAttribute('aria-current', 'true')
+  const patchCalls = () =>
+    fetchMock.mock.calls.filter(
+      ([url, init]) =>
+        init?.method === 'PATCH' &&
+        String(url).endsWith('/template-categories/category-1'),
+    )
+  expect(patchCalls()).toHaveLength(1)
+
+  vi.useRealTimers()
+  fetchMock.mockImplementation(fallback)
+  fireEvent.click(screen.getByRole('button', { name: '重新讀取並核對' }))
+  expect(
+    await screen.findByText('已重新讀取範本庫資料，請核對後再操作。'),
+  ).toBeVisible()
+  expect(
+    screen.queryByRole('alertdialog', { name: '尚未儲存的變更' }),
+  ).toBeNull()
+  expect(screen.queryByLabelText(/名稱/)).not.toBeInTheDocument()
+  expect(selectedCategory).toHaveAttribute('aria-current', 'true')
+  expect(screen.getByRole('heading', { name: '建築工程' })).toBeVisible()
+  expect(patchCalls()).toHaveLength(1)
+})
+
+it('逾時後保留範本草稿並要求重新讀取才解鎖寫入', async () => {
+  const fetchMock = templateFetch()
+  const fallback = fetchMock.getMockImplementation()
+  if (!fallback) throw new Error('template fixture missing implementation')
+  render(<TemplatesPage canManage />)
+  await startNewItem()
+  fireEvent.change(screen.getByLabelText(/欄位名稱/), {
+    target: { value: '坡度' },
+  })
+  fireEvent.change(screen.getByLabelText(/單位/), {
+    target: { value: '%' },
+  })
+  fireEvent.click(screen.getByRole('radio', { name: '範圍' }))
+  fireEvent.change(screen.getByLabelText(/^下限/), {
+    target: { value: '1' },
+  })
+  fireEvent.change(screen.getByLabelText(/^上限/), {
+    target: { value: '3' },
+  })
+  vi.useFakeTimers()
+  fetchMock.mockImplementation(async (input, init) => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    if (path === '/api/v1/templates' && init?.method === 'POST') {
+      return new Promise<Response>(() => undefined)
+    }
+    return fallback(input, init)
+  })
+
+  fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+  expect(screen.getByRole('button', { name: '儲存檢查表' })).toHaveAttribute(
+    'aria-busy',
+    'true',
+  )
+  expect(screen.getByRole('button', { name: '儲存檢查表' })).toBeDisabled()
+  expect(
+    screen.queryByRole('button', { name: '取消編輯' }),
+  ).not.toBeInTheDocument()
+  const pendingDiscard = () =>
+    screen.queryByRole('alertdialog', { name: '尚未儲存的變更' })
+  const editorForm = screen.getByRole('form', { name: '檢查表編輯器' })
+  fireEvent.keyDown(editorForm, { key: 'Escape' })
+  expect(pendingDiscard()).not.toBeInTheDocument()
+  expect(
+    within(
+      within(editorForm).getByRole('group', { name: '表單操作' }),
+    ).getByRole('button', { name: '取消' }),
+  ).toBeDisabled()
+  expect(
+    fetchMock.mock.calls.filter(
+      ([url, init]) =>
+        init?.method === 'POST' && /\/templates$/.test(String(url)),
+    ),
+  ).toHaveLength(1)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000)
+  })
+
+  expect(screen.getByText(/新增檢查表的結果還不確定/)).toBeVisible()
+  const itemTitle = screen.getByLabelText(/檢查表名稱/)
+  expect(itemTitle).toHaveValue('管線查核')
+  expect(itemTitle).toBeEnabled()
+  fireEvent.change(itemTitle, { target: { value: '保留中的檢查表草稿' } })
+  expect(itemTitle).toHaveValue('保留中的檢查表草稿')
+  const itemForm = screen.getByRole('form', { name: '檢查表編輯器' })
+  expect(itemForm.querySelector('fieldset')).toBeEnabled()
+  expect(
+    within(
+      within(itemForm).getByRole('group', { name: '表單操作' }),
+    ).getByRole('button', { name: '取消' }),
+  ).toBeEnabled()
+  expect(screen.getByRole('button', { name: '儲存檢查表' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '新增工程類別' })).toBeVisible()
+  const postCalls = () =>
+    fetchMock.mock.calls.filter(
+      ([url, init]) =>
+        init?.method === 'POST' && /\/templates$/.test(String(url)),
+    )
+  expect(postCalls()).toHaveLength(1)
+  vi.useRealTimers()
+
+  const pendingTemplateRead: { resolve?: (response: Response) => void } = {}
+  fetchMock.mockImplementation(async (input, init) => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    if (
+      path === '/api/v1/template-systems/system-1/templates' &&
+      (init?.method ?? 'GET') === 'GET'
+    ) {
+      return new Promise<Response>((resolve) => {
+        pendingTemplateRead.resolve = resolve
+      })
+    }
+    return fallback(input, init)
+  })
+  fireEvent.click(screen.getByRole('button', { name: '重新讀取並核對' }))
+  await waitFor(() =>
+    expect(pendingTemplateRead.resolve).toBeTypeOf('function'),
+  )
+  expect(itemTitle).toBeDisabled()
+  expect(itemForm.querySelector('fieldset')).toBeDisabled()
+  expect(itemTitle).toHaveValue('保留中的檢查表草稿')
+  pendingTemplateRead.resolve!(
+    Response.json({ error: { code: 'service.unavailable' } }, { status: 503 }),
+  )
+  expect(
+    await screen.findByText(/重新讀取失敗，尚未核對；草稿與鎖定保留/),
+  ).toBeVisible()
+  expect(screen.getByText(/新增檢查表的結果還不確定/)).toBeVisible()
+  expect(itemTitle).toBeEnabled()
+  expect(itemForm.querySelector('fieldset')).toBeEnabled()
+  expect(itemTitle).toHaveValue('保留中的檢查表草稿')
+  expect(postCalls()).toHaveLength(1)
+
+  fetchMock.mockImplementation(fallback)
+  fireEvent.click(screen.getByRole('button', { name: '重新讀取並核對' }))
+  const discardPrompt = await screen.findByRole('alertdialog', {
+    name: '尚未儲存的變更',
+  })
+  expect(discardPrompt).toBeVisible()
+  expect(itemTitle.isConnected).toBe(false)
+  fireEvent.click(
+    within(discardPrompt).getByRole('button', { name: '繼續編輯' }),
+  )
+  const restoredForm = screen.getByRole('form', { name: '檢查表編輯器' })
+  const restoredTitle = screen.getByLabelText(/檢查表名稱/)
+  expect(restoredTitle).toHaveValue('保留中的檢查表草稿')
+  expect(restoredTitle).toBeEnabled()
+  expect(restoredForm.querySelector('fieldset')).toBeEnabled()
+  expect(screen.getByText(/新增檢查表的結果還不確定/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '重新讀取並核對' }))
+  const finalDiscardPrompt = await screen.findByRole('alertdialog', {
+    name: '尚未儲存的變更',
+  })
+  fireEvent.click(
+    within(finalDiscardPrompt).getByRole('button', { name: '捨棄變更' }),
+  )
+  expect(
+    await screen.findByText('已重新讀取範本庫資料，請核對後再操作。'),
+  ).toBeVisible()
+  expect(
+    screen.queryByText(/新增檢查表的結果還不確定/),
+  ).not.toBeInTheDocument()
+  expect(screen.queryByLabelText(/檢查表名稱/)).not.toBeInTheDocument()
+  expect(postCalls()).toHaveLength(1)
 })
 
 it('存檔後返回並選取新範本，顯示目標類別與系統', async () => {
@@ -601,24 +990,24 @@ describe('TemplatesPage', () => {
     templateFetch({ items: [] })
     render(<TemplatesPage canManage />)
     await openSystem()
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查表' }))
     fireEvent.click(screen.getByRole('radio', { name: '數值' }))
     const name = document.getElementById('field-0-0-name')!
     expect(name).toHaveValue('')
-    fireEvent.change(screen.getByLabelText(/項次標題/), {
+    fireEvent.change(screen.getByLabelText(/檢查項目標題/), {
       target: { value: '厚度' },
     })
     expect(name).toHaveValue('厚度')
-    fireEvent.change(screen.getByLabelText(/項次標題/), {
+    fireEvent.change(screen.getByLabelText(/檢查項目標題/), {
       target: { value: '板厚' },
     })
     expect(name).toHaveValue('板厚')
     fireEvent.change(name, { target: { value: '實測板厚' } })
-    fireEvent.change(screen.getByLabelText(/項次標題/), {
+    fireEvent.change(screen.getByLabelText(/檢查項目標題/), {
       target: { value: '完成厚度' },
     })
     expect(name).toHaveValue('實測板厚')
-    fireEvent.change(screen.getByLabelText(/項次標題/), {
+    fireEvent.change(screen.getByLabelText(/檢查項目標題/), {
       target: { value: '' },
     })
     expect(name).toHaveValue('實測板厚')
@@ -628,8 +1017,8 @@ describe('TemplatesPage', () => {
     templateFetch({ items: [] })
     render(<TemplatesPage canManage />)
     await openSystem()
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項目' }))
-    fireEvent.change(screen.getByLabelText(/項次標題/), {
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查表' }))
+    fireEvent.change(screen.getByLabelText(/檢查項目標題/), {
       target: { value: '管線接頭' },
     })
     fireEvent.click(screen.getByRole('button', { name: '新增實測欄位' }))
@@ -639,7 +1028,7 @@ describe('TemplatesPage', () => {
     const second = document.getElementById('field-0-1-name')!
     expect(second).toHaveValue('')
     await waitFor(() => expect(second).toHaveFocus())
-    fireEvent.change(screen.getByLabelText(/項次標題/), {
+    fireEvent.change(screen.getByLabelText(/檢查項目標題/), {
       target: { value: '接頭' },
     })
     expect(first).toHaveValue('接頭')
@@ -653,8 +1042,8 @@ describe('TemplatesPage', () => {
     render(<TemplatesPage canManage />)
     await openSystem()
     fireEvent.click(screen.getByRole('button', { name: '欄杆尺寸' }))
-    fireEvent.click(screen.getByRole('button', { name: '編輯查核項目' }))
-    fireEvent.change(screen.getByLabelText(/項次標題/), {
+    fireEvent.click(screen.getByRole('button', { name: '編輯檢查表' }))
+    fireEvent.change(screen.getByLabelText(/檢查項目標題/), {
       target: { value: '立柱高度' },
     })
     const first = document.getElementById('field-0-0-name')
@@ -667,8 +1056,8 @@ describe('TemplatesPage', () => {
     templateFetch({ items: [] })
     render(<TemplatesPage canManage />)
     await openSystem()
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項目' }))
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查表' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
     const cards = document.querySelectorAll('.tpl-point-card')
     expect(cards[0]).not.toHaveAttribute('open')
     expect(cards[1]).toHaveAttribute('open')
@@ -690,19 +1079,19 @@ describe('TemplatesPage', () => {
     templateFetch({ items: [] })
     render(<TemplatesPage canManage />)
     await openSystem()
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項目' }))
-    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查表' }))
+    fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: '管線查核' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
     fireEvent.change(document.getElementById('point-1-title')!, {
       target: { value: '已完成' },
     })
     fireEvent.change(document.getElementById('point-2-title')!, {
       target: { value: '已完成' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
     const cards = document.querySelectorAll('.tpl-point-card')
     await waitFor(() => expect(cards[0]).toHaveAttribute('open'))
     expect(cards[0]).toHaveAttribute('open')
@@ -725,12 +1114,12 @@ describe('TemplatesPage', () => {
     templateFetch({ items: [] })
     render(<TemplatesPage canManage />)
     await openSystem()
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項目' }))
-    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查表' }))
+    fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: '管線查核' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
     fireEvent.change(document.getElementById('point-1-title')!, {
       target: { value: '已完成' },
     })
@@ -744,7 +1133,7 @@ describe('TemplatesPage', () => {
         (card) => !card.hasAttribute('open'),
       ),
     ).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
     const cards = document.querySelectorAll('.tpl-point-card')
     await waitFor(() => expect(cards[0]).toHaveAttribute('open'))
@@ -766,19 +1155,19 @@ describe('TemplatesPage', () => {
     templateFetch({ items: [] })
     render(<TemplatesPage canManage />)
     await openSystem()
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項目' }))
-    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查表' }))
+    fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: '管線查核' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
     fireEvent.change(document.getElementById('point-1-title')!, {
       target: { value: '已完成' },
     })
     fireEvent.change(document.getElementById('point-2-title')!, {
       target: { value: '已完成' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
     const cards = document.querySelectorAll('.tpl-point-card')
     await waitFor(() =>
@@ -797,16 +1186,16 @@ describe('TemplatesPage', () => {
     templateFetch({ items: [] })
     render(<TemplatesPage canManage />)
     await openSystem()
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項目' }))
-    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查表' }))
+    fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: '管線查核' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
     fireEvent.change(document.getElementById('point-1-title')!, {
       target: { value: '已完成' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
     const cards = document.querySelectorAll('.tpl-point-card')
     await waitFor(() => expect(cards[0]).toHaveAttribute('open'))
@@ -826,17 +1215,17 @@ describe('TemplatesPage', () => {
     templateFetch({ items: [] })
     render(<TemplatesPage canManage />)
     await openSystem()
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項目' }))
-    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查表' }))
+    fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: '管線查核' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
     fireEvent.change(document.getElementById('point-1-title')!, {
       target: { value: '已完成' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
     const cards = document.querySelectorAll('.tpl-point-card')
     await waitFor(() => expect(cards[0]).toHaveAttribute('open'))
@@ -1131,8 +1520,10 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/^上限/), {
       target: { value: '3' },
     })
-    expect(screen.getAllByText(/1～3 %/).length).toBeGreaterThan(0)
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    expect(
+      document.querySelector('.tpl-point-card > summary'),
+    ).toHaveTextContent(/1～3 %/)
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
     await screen.findByRole('status')
     const post = fetchMock.mock.calls.find(
@@ -1177,11 +1568,11 @@ describe('TemplatesPage', () => {
     const fetchMock = templateFetch({ items: [], validateWire: true })
     render(<TemplatesPage canManage />)
     await openSystem()
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項目' }))
-    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查表' }))
+    fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: wireFixture.title },
     })
-    fireEvent.change(screen.getByLabelText(/項次標題/), {
+    fireEvent.change(screen.getByLabelText(/檢查項目標題/), {
       target: { value: wireFixture.inspection_points[5].title },
     })
     fireEvent.click(screen.getByRole('button', { name: '新增實測欄位' }))
@@ -1195,9 +1586,9 @@ describe('TemplatesPage', () => {
         value: wireFixture.inspection_points[5].measurement_fields[0].unit,
       },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
-    await screen.findByText('查核項目已儲存')
+    await screen.findByText('檢查表已儲存')
     const post = fetchMock.mock.calls.find(
       ([url, init]) =>
         String(url) === '/api/v1/templates' && init?.method === 'POST',
@@ -1245,10 +1636,10 @@ describe('TemplatesPage', () => {
     fireEvent.click(
       await within(navigation).findByRole('button', { name: '欄杆尺寸' }),
     )
-    fireEvent.click(screen.getByRole('button', { name: '編輯查核項目' }))
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '編輯檢查表' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
-    await screen.findByText('查核項目已儲存')
+    await screen.findByText('檢查表已儲存')
     const put = fetchMock.mock.calls.find(
       ([url, init]) =>
         String(url) === '/api/v1/templates/template-1' &&
@@ -1271,7 +1662,7 @@ describe('TemplatesPage', () => {
     const fetchMock = templateFetch({ items: [], validateWire: true })
     render(<TemplatesPage canManage />)
     await startNewItem()
-    fireEvent.change(screen.getByLabelText(/項次標題/), {
+    fireEvent.change(screen.getByLabelText(/檢查項目標題/), {
       target: { value: wireFixture.inspection_points[6].title },
     })
     const firstField = wireFixture.inspection_points[6].measurement_fields[0]
@@ -1302,9 +1693,9 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/^上限/), {
       target: { value: '3' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
-    await screen.findByText('查核項目已儲存')
+    await screen.findByText('檢查表已儲存')
     const post = fetchMock.mock.calls.find(
       ([url, init]) =>
         String(url) === '/api/v1/templates' && init?.method === 'POST',
@@ -1346,7 +1737,7 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/^上限/), {
       target: { value: '1' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
     expect(await screen.findAllByText('下限不能大於上限')).not.toHaveLength(0)
     expect(screen.getByRole('alert')).toHaveTextContent('尚有')
@@ -1382,7 +1773,7 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/^上限/), {
       target: { value: '1' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
     expect(await screen.findAllByText('請填寫單位')).not.toHaveLength(0)
     expect(screen.getAllByText('下限不能大於上限')).not.toHaveLength(0)
@@ -1408,21 +1799,21 @@ describe('TemplatesPage', () => {
     const fetchMock = templateFetch({ items: [] })
     render(<TemplatesPage canManage />)
     await openSystem()
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項目' }))
-    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查表' }))
+    fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: '空白標準測試' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '移除此項次' }))
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '移除此檢查項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
     expect(
-      await screen.findAllByText('請至少新增一個查核項次'),
+      await screen.findAllByText('請至少新增一個檢查項目'),
     ).not.toHaveLength(0)
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
-    fireEvent.change(screen.getByLabelText(/項次標題/), {
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
+    fireEvent.change(screen.getByLabelText(/檢查項目標題/), {
       target: { value: '外觀' },
     })
     fireEvent.click(screen.getByRole('radio', { name: '文字' }))
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
     expect(await screen.findAllByText('請填寫標準文字')).not.toHaveLength(0)
     expect(
       fetchMock.mock.calls.some(([, init]) => init?.method === 'POST'),
@@ -1433,13 +1824,13 @@ describe('TemplatesPage', () => {
     templateFetch({ items: [] })
     render(<TemplatesPage canManage />)
     await openSystem()
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查表' }))
 
     expect(
       screen.getByRole('heading', { name: '基本資料' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { name: '查核項次' }),
+      screen.getByRole('heading', { name: '檢查項目' }),
     ).toBeInTheDocument()
     expect(
       screen.getByRole('heading', { name: '要記錄什麼' }),
@@ -1451,19 +1842,21 @@ describe('TemplatesPage', () => {
       screen.getByRole('heading', { name: '照片需求' }),
     ).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+    fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: '管線查核' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
-    expect(await screen.findAllByText('請填寫項次標題')).toHaveLength(2)
+    expect(await screen.findAllByText('請填寫檢查項目標題')).toHaveLength(2)
     expect(screen.getByRole('alert')).toHaveTextContent('尚有')
     // 焦點在 setTimeout(0) 裡設定，所以要等。
     await waitFor(() =>
-      expect(screen.getByLabelText(/項次標題/)).toHaveFocus(),
+      expect(screen.getByLabelText(/檢查項目標題/)).toHaveFocus(),
     )
-    expect(screen.getAllByText(/照片 1 張/).length).toBeGreaterThan(0)
-    fireEvent.change(screen.getByLabelText(/項次標題/), {
+    expect(
+      document.querySelector('.tpl-point-card > summary'),
+    ).toHaveTextContent(/照片 1 張/)
+    fireEvent.change(screen.getByLabelText(/檢查項目標題/), {
       target: { value: '橋面坡度' },
     })
     const pointSummary = document.querySelector(
@@ -1482,7 +1875,7 @@ describe('TemplatesPage', () => {
     expect(pointSummary).toHaveTextContent('橋面坡度')
     expect(pointSummary).toHaveTextContent('標準未設定')
     fireEvent.click(pointSummary as HTMLElement)
-    expect(screen.getByLabelText(/項次標題/)).toHaveValue('橋面坡度')
+    expect(screen.getByLabelText(/檢查項目標題/)).toHaveValue('橋面坡度')
   })
 
   it('keeps draft after 403 and switches to read-only', async () => {
@@ -1502,13 +1895,13 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/^上限/), {
       target: { value: '3' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '已切換為唯讀模式',
     )
-    expect(screen.getByLabelText(/查核項目名稱/)).toHaveValue('管線查核')
-    expect(screen.getByLabelText(/查核項目名稱/)).toBeDisabled()
+    expect(screen.getByLabelText(/檢查表名稱/)).toHaveValue('管線查核')
+    expect(screen.getByLabelText(/檢查表名稱/)).toBeDisabled()
     expect(screen.queryByRole('heading', { name: '無權限' })).toBeNull()
   })
 
@@ -1529,7 +1922,7 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/^上限/), {
       target: { value: '3' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '範本未儲存，輸入內容已保留',
@@ -1567,7 +1960,7 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/^上限/), {
       target: { value: '3.0' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
     expect(
       await screen.findByText('請填數字，例如 1.0', {
         selector: '.field-error',
@@ -1637,8 +2030,8 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/^上限/), {
       target: { value: '3' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
-    fireEvent.change(screen.getAllByLabelText(/項次標題/)[1], {
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查項目' }))
+    fireEvent.change(screen.getAllByLabelText(/檢查項目標題/)[1], {
       target: { value: '寬度' },
     })
     const collapsedCards =
@@ -1646,7 +2039,7 @@ describe('TemplatesPage', () => {
     for (const card of collapsedCards) {
       if (card.open) fireEvent.click(card.querySelector('summary')!)
     }
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
     expect(await screen.findAllByText('請填寫此欄位。')).toHaveLength(4)
     expect(screen.getAllByText('請填寫數字欄位的單位。')).toHaveLength(2)
@@ -1657,7 +2050,7 @@ describe('TemplatesPage', () => {
           alert.textContent?.includes('範本未儲存，輸入內容已保留'),
         ),
     ).toBe(true)
-    expect(screen.getByLabelText(/查核項目名稱/)).toHaveValue('管線查核')
+    expect(screen.getByLabelText(/檢查表名稱/)).toHaveValue('管線查核')
     expect(screen.getByLabelText(/單位/)).toHaveValue('%')
     const cards = Array.from(
       document.querySelectorAll<HTMLDetailsElement>('.tpl-point-card'),
@@ -1665,7 +2058,7 @@ describe('TemplatesPage', () => {
     expect(cards[0].open).toBe(true)
     expect(cards[1].open).toBe(true)
     await waitFor(() =>
-      expect(screen.getAllByLabelText(/項次標題/)[0]).toHaveFocus(),
+      expect(screen.getAllByLabelText(/檢查項目標題/)[0]).toHaveFocus(),
     )
     expect(focusSpy).toHaveBeenCalled()
     expect(focusedErrorStates).toContainEqual({ open: true, invalid: 'true' })
@@ -1684,7 +2077,7 @@ describe('TemplatesPage', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('編輯範本的 422 展開錯誤項次並聚焦首錯', async () => {
+  it('編輯範本的 422 展開錯誤檢查項目並聚焦首錯', async () => {
     const editedItem = structuredClone(sampleItem)
     const secondPoint = {
       ...structuredClone(editedItem.inspection_points[0]),
@@ -1724,7 +2117,7 @@ describe('TemplatesPage', () => {
     render(<TemplatesPage canManage />)
     await openSystem()
     fireEvent.click(screen.getByRole('button', { name: '欄杆尺寸' }))
-    fireEvent.click(screen.getByRole('button', { name: '編輯查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '編輯檢查表' }))
     const cards = () =>
       Array.from(
         document.querySelectorAll<HTMLDetailsElement>('.tpl-point-card'),
@@ -1732,10 +2125,10 @@ describe('TemplatesPage', () => {
     for (const card of cards()) {
       if (card.open) fireEvent.click(card.querySelector('summary')!)
     }
-    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+    fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: '欄杆尺寸新版' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
     await waitFor(() =>
       expect(
@@ -1748,11 +2141,11 @@ describe('TemplatesPage', () => {
     )
     fireEvent.click(cards()[2].querySelector('summary')!)
     expect(cards()[2].open).toBe(false)
-    fireEvent.change(screen.getAllByLabelText(/項次標題/)[0], {
+    fireEvent.change(screen.getAllByLabelText(/檢查項目標題/)[0], {
       target: { value: '修正第一項次' },
     })
     expect(cards()[2].open).toBe(false)
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
     await waitFor(() =>
       expect(
         fetchMock.mock.calls.filter(
@@ -1769,7 +2162,7 @@ describe('TemplatesPage', () => {
     })
     expect(cards()[1].open).toBe(false)
     await waitFor(() =>
-      expect(screen.getAllByLabelText(/項次標題/)[0]).toHaveFocus(),
+      expect(screen.getAllByLabelText(/檢查項目標題/)[0]).toHaveFocus(),
     )
     expect(
       fetchMock.mock.calls.some(
@@ -1799,10 +2192,10 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/^上限/), {
       target: { value: '3' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
     expect(await screen.findAllByText('請填寫此欄位。')).toHaveLength(2)
-    fireEvent.change(screen.getByLabelText(/項次標題/), {
+    fireEvent.change(screen.getByLabelText(/檢查項目標題/), {
       target: { value: '已修正標題' },
     })
     await waitFor(() =>
@@ -1826,7 +2219,7 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/至少照片數/), {
       target: { value: '1001' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
     expect(await screen.findAllByText('數值超出允許範圍。')).toHaveLength(2)
     expect(screen.getByLabelText(/至少照片數/)).toHaveAttribute(
@@ -1865,10 +2258,10 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/^上限/), {
       target: { value: '3' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
     expect(await screen.findAllByText('請填寫此欄位。')).toHaveLength(2)
-    fireEvent.click(screen.getByRole('button', { name: '移除此項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '移除此檢查項目' }))
     await waitFor(() =>
       expect(screen.queryAllByText('請填寫此欄位。')).toHaveLength(0),
     )
@@ -1886,7 +2279,7 @@ describe('TemplatesPage', () => {
         name: '欄杆尺寸',
       }),
     )
-    fireEvent.click(screen.getByRole('button', { name: '編輯查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '編輯檢查表' }))
 
     const unit = screen.getAllByLabelText(/單位/)[0]
     expect(unit).toHaveValue('cm')
@@ -1902,7 +2295,7 @@ describe('TemplatesPage', () => {
     expect(reboundUnit).not.toBeDisabled()
     fireEvent.change(reboundUnit, { target: { value: 'cm' } })
     expect(screen.getByText(/標準單位：cm/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
 
     await screen.findByRole('status')
     const put = fetchMock.mock.calls.find(
@@ -1937,7 +2330,7 @@ describe('TemplatesPage', () => {
         name: '欄杆尺寸',
       }),
     )
-    fireEvent.click(screen.getByRole('button', { name: '編輯查核項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '編輯檢查表' }))
 
     const typeMessage = '這個欄位用於數值標準；請先改綁其他欄位或移除標準。'
     fireEvent.change(screen.getAllByLabelText('欄位型別')[0], {
@@ -1959,7 +2352,7 @@ describe('TemplatesPage', () => {
     await openSystem()
     fireEvent.click(screen.getByRole('button', { name: '刪除' }))
     expect(screen.getByRole('alert')).toHaveTextContent(
-      '此系統還有查核項目，請先處理項目。',
+      '此系統還有檢查表，請先處理項目。',
     )
     expect(
       screen.getAllByRole('button', { name: '欄杆尺寸' }).length,
@@ -1995,7 +2388,7 @@ describe('TemplatesPage', () => {
       within(navigation).getByRole('button', { name: '欄杆尺寸' }),
     )
     fireEvent.click(within(navigation).getByRole('button', { name: '護欄' }))
-    expect(await screen.findByText('查核項目（1）')).toBeInTheDocument()
+    expect(await screen.findByText('檢查表（1）')).toBeInTheDocument()
   })
 
   it('shows the count on every node, including ones never opened (#492)', async () => {
@@ -2024,9 +2417,9 @@ describe('TemplatesPage', () => {
 
     // 「排水」還沒點開過，仍顯示列表回應帶的數量。
     expect(
-      await within(navigation).findByText('2 個查核項目'),
+      await within(navigation).findByText('2 個檢查表'),
     ).toBeInTheDocument()
-    expect(within(navigation).getByText('1 個查核項目')).toBeInTheDocument()
+    expect(within(navigation).getByText('1 個檢查表')).toBeInTheDocument()
     expect(within(navigation).getByText('2 個系統')).toBeInTheDocument()
     expect(within(navigation).getByText('0 個系統')).toBeInTheDocument()
 
@@ -2035,9 +2428,9 @@ describe('TemplatesPage', () => {
     expect(
       await within(navigation).findByRole('button', { name: '排水查核' }),
     ).toBeInTheDocument()
-    expect(within(navigation).getAllByText('1 個查核項目')).toHaveLength(2)
+    expect(within(navigation).getAllByText('1 個檢查表')).toHaveLength(2)
     expect(
-      within(navigation).queryByText('2 個查核項目'),
+      within(navigation).queryByText('2 個檢查表'),
     ).not.toBeInTheDocument()
   })
 
@@ -2045,8 +2438,8 @@ describe('TemplatesPage', () => {
     templateFetch({ categories: [category, otherCategory] })
     render(<TemplatesPage canManage />)
     await openSystem()
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項目' }))
-    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查表' }))
+    fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: '未儲存項目' },
     })
     fireEvent.click(screen.getByRole('button', { name: '建築工程' }))
@@ -2062,15 +2455,15 @@ describe('TemplatesPage', () => {
     expect(guardButtons[0]).not.toHaveClass('btn-primary', 'btn-danger')
     expect(guardButtons[1]).toHaveClass('btn-danger')
     fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
-    expect(screen.getByLabelText(/查核項目名稱/)).toHaveValue('未儲存項目')
+    expect(screen.getByLabelText(/檢查表名稱/)).toHaveValue('未儲存項目')
   })
 
   it('guards a dirty draft when adding a category from the nav', async () => {
     templateFetch({ categories: [category, otherCategory] })
     render(<TemplatesPage canManage />)
     await openSystem()
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項目' }))
-    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查表' }))
+    fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: '未儲存項目' },
     })
     fireEvent.click(screen.getByRole('button', { name: '新增工程類別' }))
@@ -2083,7 +2476,7 @@ describe('TemplatesPage', () => {
       screen.queryByRole('heading', { name: '新增工程類別' }),
     ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
-    expect(screen.getByLabelText(/查核項目名稱/)).toHaveValue('未儲存項目')
+    expect(screen.getByLabelText(/檢查表名稱/)).toHaveValue('未儲存項目')
 
     fireEvent.click(screen.getByRole('button', { name: '新增工程類別' }))
     fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
@@ -2091,7 +2484,7 @@ describe('TemplatesPage', () => {
       screen.getByRole('heading', { name: '新增工程類別' }),
     ).toBeInTheDocument()
     expect(screen.getByLabelText(/名稱/)).toHaveValue('')
-    expect(screen.queryByLabelText(/查核項目名稱/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/檢查表名稱/)).not.toBeInTheDocument()
   })
 
   it('does not ask again when adding a category from a clean state', async () => {
@@ -2137,8 +2530,8 @@ describe('TemplatesPage', () => {
     templateFetch()
     render(<TemplatesPage canManage />)
     await openSystem()
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項目' }))
-    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+    fireEvent.click(screen.getByRole('button', { name: '新增檢查表' }))
+    fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: '未儲存項目' },
     })
     fireEvent.click(screen.getByRole('button', { name: '返回清單' }))
@@ -2173,8 +2566,10 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getByLabelText(/^容許誤差/), {
       target: { value: '-1' },
     })
-    expect(screen.getAllByText(/3 ± -1 %/).length).toBeGreaterThan(0)
-    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    expect(
+      document.querySelector('.tpl-point-card > summary'),
+    ).toHaveTextContent(/3 ± -1 %/)
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
     expect(await screen.findAllByText('容許誤差不能小於 0')).not.toHaveLength(
       0,
     )
@@ -2361,7 +2756,7 @@ describe('template forms guard (#507)', () => {
       target: { value: '3' },
     })
     return screen
-      .getByRole('button', { name: '儲存查核項目' })
+      .getByRole('button', { name: '儲存檢查表' })
       .closest('form') as HTMLFormElement
   }
 
@@ -2401,10 +2796,62 @@ describe('template forms guard (#507)', () => {
     render(<TemplatesPage canManage />)
     await fillNewItem()
 
-    expectImeEnterIgnored(screen.getByLabelText(/查核項目名稱/))
-    expectImeEnterIgnored(screen.getByLabelText(/項次標題/))
+    expectImeEnterIgnored(screen.getByLabelText(/檢查表名稱/))
+    expectImeEnterIgnored(screen.getByLabelText(/檢查項目標題/))
 
     expect(writeCalls(fetchMock, 'POST', /\/templates$/)).toHaveLength(0)
+  })
+
+  it('刪除逾時會關閉確認並在重新讀取前鎖定寫入', async () => {
+    const fetchMock = templateFetch({ categories: [category, otherCategory] })
+    const fallback = fetchMock.getMockImplementation()
+    if (!fallback) throw new Error('template fixture missing implementation')
+    fetchMock.mockImplementation(async (input, init) => {
+      if (
+        init?.method === 'DELETE' &&
+        /template-categories/.test(String(input))
+      ) {
+        return new Promise<Response>(() => undefined)
+      }
+      return fallback(input, init)
+    })
+    render(<TemplatesPage canManage />)
+    await screen.findByRole('button', { name: category.name })
+    fireEvent.click(screen.getByRole('button', { name: otherCategory.name }))
+    const detail = screen.getByRole('region', { name: '範本詳情' })
+    fireEvent.click(within(detail).getByRole('button', { name: '刪除' }))
+    expect(
+      within(detail).getByRole('group', { name: '刪除確認' }),
+    ).toBeVisible()
+    vi.useFakeTimers()
+    fireEvent.click(screen.getByRole('button', { name: '確認刪除' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    expect(
+      within(detail).queryByRole('group', { name: '刪除確認' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText(/刪除工程類別的結果還不確定/)).toBeVisible()
+    expect(
+      fetchMock.mock.calls.filter(
+        ([input, init]) =>
+          init?.method === 'DELETE' &&
+          /template-categories/.test(String(input)),
+      ),
+    ).toHaveLength(1)
+    vi.useRealTimers()
+
+    fireEvent.click(screen.getByRole('button', { name: '重新讀取並核對' }))
+    expect(
+      await screen.findByText('已重新讀取範本庫資料，請核對後再操作。'),
+    ).toBeVisible()
+    expect(
+      fetchMock.mock.calls.filter(
+        ([input, init]) =>
+          init?.method === 'DELETE' &&
+          /template-categories/.test(String(input)),
+      ),
+    ).toHaveLength(1)
   })
 
   it('deletes once when the confirmation is clicked twice', async () => {
@@ -2425,6 +2872,7 @@ describe('template forms guard (#507)', () => {
     const gate = holdRequests(fetchMock, 'DELETE', /template-categories/)
 
     fireEvent.click(confirm)
+    expect(confirm).toBeDisabled()
     fireEvent.click(confirm)
     gate.resolve()
 

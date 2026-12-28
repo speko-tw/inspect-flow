@@ -16,6 +16,7 @@ export function TemplateLibraryNav({
   onToggle,
   onAddCategory,
   readOnly,
+  writeDisabled = false,
   mobile,
   mode,
   selectSystemOnly = false,
@@ -33,6 +34,7 @@ export function TemplateLibraryNav({
   onToggle: (id: string) => void
   onAddCategory: () => void
   readOnly: boolean
+  writeDisabled?: boolean
   mobile: boolean
   mode: 'manage' | 'select'
   selectSystemOnly?: boolean
@@ -60,11 +62,18 @@ export function TemplateLibraryNav({
         ),
     )
   return (
-    <aside className="tpl-nav" aria-label="範本庫導覽">
+    <aside
+      className={mode === 'manage' ? 'tpl-nav tpl-nav-manage' : 'tpl-nav'}
+      aria-label="範本庫導覽"
+    >
       <div className="tpl-nav-heading">
         <h2>範本庫</h2>
-        {categories.length > 0 && !readOnly && mode === 'manage' && (
-          <button onClick={onAddCategory} type="button">
+        {!readOnly && mode === 'manage' && (
+          <button
+            disabled={writeDisabled}
+            onClick={onAddCategory}
+            type="button"
+          >
             新增工程類別
           </button>
         )}
@@ -72,11 +81,6 @@ export function TemplateLibraryNav({
       {categories.length === 0 ? (
         <div className="tpl-empty">
           <p>還沒有工程類別。</p>
-          {!readOnly && mode === 'manage' && (
-            <button onClick={onAddCategory} type="button">
-              新增工程類別
-            </button>
-          )}
         </div>
       ) : (
         <ul className="tpl-tree">
@@ -98,7 +102,11 @@ export function TemplateLibraryNav({
                       : undefined
                   }
                   aria-expanded={categoryOpen}
-                  className="tpl-tree-row"
+                  className={
+                    mode === 'manage'
+                      ? 'tpl-tree-row tpl-category-row'
+                      : 'tpl-tree-row'
+                  }
                   onClick={() => {
                     onToggle(category.id)
                     onSelect({ type: 'category', id: category.id })
@@ -107,10 +115,19 @@ export function TemplateLibraryNav({
                 >
                   <span aria-hidden="true">{categoryOpen ? '▾' : '▸'}</span>
                   <span>{category.name}</span>
+                  {mode === 'manage' &&
+                    selected?.type === 'category' &&
+                    selected.id === category.id && (
+                      <span className="tpl-selected-marker">✓ 已選取</span>
+                    )}
                   {systemCount !== undefined && (
                     <span
                       aria-hidden="true"
-                      className="tpl-tree-count muted-text"
+                      className={
+                        mode === 'manage'
+                          ? 'tpl-tree-count'
+                          : 'tpl-tree-count muted-text'
+                      }
                     >
                       {systemCount} 個系統
                     </span>
@@ -141,7 +158,7 @@ export function TemplateLibraryNav({
                               selectSystemOnly ? undefined : systemOpen
                             }
                             className={
-                              system.code
+                              mode === 'manage' || system.code
                                 ? 'tpl-tree-row tpl-system-row'
                                 : 'tpl-tree-row'
                             }
@@ -164,20 +181,27 @@ export function TemplateLibraryNav({
                               )}
                               {system.name}
                             </span>
-                            {showSelectedMarker &&
-                              mode === 'select' &&
+                            {((mode === 'manage' &&
                               selected?.type === 'system' &&
-                              selected.id === system.id && (
-                                <span className="tpl-selected-marker">
-                                  ✓ 已選取
-                                </span>
-                              )}
+                              selected.id === system.id) ||
+                              (showSelectedMarker &&
+                                mode === 'select' &&
+                                selected?.type === 'system' &&
+                                selected.id === system.id)) && (
+                              <span className="tpl-selected-marker">
+                                ✓ 已選取
+                              </span>
+                            )}
                             {itemCount !== undefined && (
                               <span
                                 aria-hidden="true"
-                                className="tpl-tree-count muted-text"
+                                className={
+                                  mode === 'manage'
+                                    ? 'tpl-tree-count'
+                                    : 'tpl-tree-count muted-text'
+                                }
                               >
-                                {itemCount} 個查核項目
+                                {itemCount} 個檢查表
                               </span>
                             )}
                           </button>
@@ -190,8 +214,8 @@ export function TemplateLibraryNav({
                                     item.id && appliedItemIds.has(item.id),
                                   )
                                   const accessibleName = applied
-                                    ? `${item.title || '未命名查核項目'}，已套用`
-                                    : item.title || '未命名查核項目'
+                                    ? `${item.title || '未命名檢查表'}，已套用`
+                                    : item.title || '未命名檢查表'
                                   return (
                                     <li key={item.id ?? item.title}>
                                       <button
@@ -206,7 +230,9 @@ export function TemplateLibraryNav({
                                         className={[
                                           'tpl-tree-row',
                                           'tpl-item-row',
-                                          'muted-text',
+                                          mode === 'select'
+                                            ? 'muted-text'
+                                            : '',
                                           applied ? 'tpl-item-applied' : '',
                                         ]
                                           .filter(Boolean)
@@ -223,8 +249,15 @@ export function TemplateLibraryNav({
                                       >
                                         <span aria-hidden="true">•</span>
                                         <span>
-                                          {item.title || '未命名查核項目'}
+                                          {item.title || '未命名檢查表'}
                                         </span>
+                                        {mode === 'manage' &&
+                                          selected?.type === 'item' &&
+                                          selected.id === item.id && (
+                                            <span className="tpl-selected-marker">
+                                              ✓ 已選取
+                                            </span>
+                                          )}
                                         {applied && (
                                           <span
                                             className={
@@ -253,7 +286,7 @@ export function TemplateLibraryNav({
                                   (item) => item.system_id === system.id,
                                 ).length === 0 && (
                                   <li className="tpl-tree-empty muted-text">
-                                    還沒有查核項目
+                                    還沒有檢查表
                                   </li>
                                 )}
                               {!loadedSystemIds.has(system.id) && (

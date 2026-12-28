@@ -957,13 +957,13 @@ describe('admin user and company pages', () => {
       await within(navigation).findByRole('button', { name: '護欄' }),
     )
     expect(
-      await screen.findByRole('button', { name: '新增查核項目' }),
+      await screen.findByRole('button', { name: '新增檢查表' }),
     ).toBeInTheDocument()
     fireEvent.click(
       await within(navigation).findByRole('button', { name: '欄杆尺寸' }),
     )
     expect(
-      await screen.findByRole('button', { name: '編輯查核項目' }),
+      await screen.findByRole('button', { name: '編輯檢查表' }),
     ).toBeInTheDocument()
   })
 
@@ -2790,7 +2790,7 @@ describe('admin user and company pages', () => {
       }),
     )
     expect(await screen.findByText('唯讀查看')).toBeInTheDocument()
-    expect(screen.getByLabelText('查核項目名稱')).toBeDisabled()
+    expect(screen.getByLabelText('檢查表名稱')).toBeDisabled()
     expect(screen.getByRole('alert')).toHaveTextContent('沒有權限修改')
   })
 
