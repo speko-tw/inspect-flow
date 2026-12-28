@@ -142,3 +142,28 @@ def test_continuation_header_is_short_and_main_info_is_compact(world):
     assert section.first_page_footer.paragraphs[0].text == (
         section.footer.paragraphs[0].text
     )
+
+
+def test_trial_measurement_value_and_unit_stay_together(world):
+    """TR1 S-7：數值與單位組成不可斷行的片段，長標籤仍可換行。"""
+    model, assets = _document(world)
+    point = model["inspection_items"][0]["points"][0]
+    point["measurement_fields"] = [
+        {"id": "DEMO-pressure", "name": "DEMO 試壓保壓壓力", "unit": "MPa"}
+    ]
+    point["result"]["measurements"] = [
+        {"field_id": "DEMO-pressure", "value": "0.8"}
+    ]
+    doc = Document(BytesIO(render_report_docx(model, photo_bytes=assets)))
+    table = next(t for t in doc.tables if len(t.columns) == 6)
+    actual = table.rows[1].cells[3]
+    assert "\n0.8\u00a0MPa" in actual.text
+    for paragraph in actual.paragraphs:
+        properties = paragraph._p.pPr
+        assert properties is not None
+        wrap = properties.find(qn("w:wordWrap"))
+        assert wrap is not None and wrap.get(qn("w:val")) == "0"
+    # 長名稱可換行，不能靠整格禁止換行擠寬表格。
+    cell_properties = actual._tc.tcPr
+    assert cell_properties is not None
+    assert cell_properties.find(qn("w:noWrap")) is None

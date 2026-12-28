@@ -203,9 +203,13 @@ def _measurements(
                 # 窄欄先換行放完整值，避免標籤擠到時分中間斷字。
                 separator = "\n"
             unit = measurement.get("unit") or field.get("unit") or ""
-            values.append(
-                f"{label}：{separator}{value}{(' ' + unit) if unit else ''}"
-            )
+            # TR1 S-7：格式 2 的窄欄先把量測值放到新行，
+            # 避免排版器為了填滿中文標籤後的餘寬，拆開數字或單位。
+            if unit and format_v2:
+                separator = "\n"
+            # 一般空格會把數值與單位拆到不同列。
+            suffix = "\u00a0" + unit.replace(" ", "\u00a0") if unit else ""
+            values.append(f"{label}：{separator}{value}{suffix}")
     return "；".join(values)
 
 

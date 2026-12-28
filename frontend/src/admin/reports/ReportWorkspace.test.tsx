@@ -1485,3 +1485,27 @@ it('已核發的報告沒有「調整收錄內容」，直接開網址也不能�
   await screen.findByRole('heading', { name: detail.name! })
   expect(screen.queryByLabelText('本報告收錄')).toBeNull()
 })
+
+it('TR1：預覽成功只留一條產生結果', async () => {
+  vi.mocked(api.getReport).mockResolvedValue(generated)
+  vi.mocked(api.regenerateReport).mockResolvedValue({} as never)
+  render(page('/projects/p1/reports?report=r1'))
+  fireEvent.click(await screen.findByRole('button', { name: '重新產生' }))
+  await screen.findByText('預覽已產生，請下載核對。')
+  expect(screen.getAllByText(/預覽已產生/)).toHaveLength(1)
+})
+
+it('TR1：有效預覽以下載為主要動作，重新產生為次要', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...generated,
+    can_issue: false,
+  })
+  render(page('/projects/p1/reports?report=r1'))
+  const regenerate = await screen.findByRole('button', {
+    name: '重新產生',
+  })
+  expect(screen.getByRole('link', { name: '下載預覽 PDF' })).toHaveClass(
+    'btn-primary',
+  )
+  expect(regenerate).toHaveClass('btn-secondary')
+})

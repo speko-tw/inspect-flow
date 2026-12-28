@@ -70,11 +70,13 @@ export function ReportVersionPanel({
   onReselect,
   actions,
   fileActions,
+  primaryDownload,
   previewNotice,
   operationNotice,
   generatedTick = 0,
   deliveryDirty = false,
   showFormalGuidance = true,
+  showReadyGuidance = true,
   unsavedPortal,
 }: {
   detail: api.ReportDetail
@@ -89,12 +91,16 @@ export function ReportVersionPanel({
   actions?: ReactNode
   /** 檔案下載與修改表單留在正常文件流，不占手機主要操作列。 */
   fileActions?: ReactNode
+  /** 有效預覽的下載入口，優先於重新產生及核發。 */
+  primaryDownload?: ReactNode
   previewNotice?: ReactNode
   /** 重新產生的進行中、成功與失敗結果，放在操作旁，不沉到頁底。 */
   operationNotice?: ReactNode
   /** 只在使用者成功產生並讀回新預覽後遞增；一般讀回不遞增。 */
   deliveryDirty?: boolean
   showFormalGuidance?: boolean
+  /** 成功提示已說明預覽完成時，不重複顯示相同指引。 */
+  showReadyGuidance?: boolean
   unsavedPortal?: HTMLElement | null
   generatedTick?: number
 }) {
@@ -480,22 +486,26 @@ export function ReportVersionPanel({
       ) : (
         <UnsavedLeaveBox guard={leave} />
       )}
-      {!formal && !archived && (
-        <Notice variant="info" autoReveal={false}>
-          {detail.status === 'CANCELLED'
-            ? '這份草稿已捨棄，不能繼續編修。' +
-              (detail.current_revision_label
-                ? `現行核發版為 ${detail.current_revision_label}。`
-                : '')
-            : detail.status === 'PENDING_ISSUE' && !detail.preview_stale
-              ? '預覽已產生，請先下載核對，再由專案經理核發。'
-              : detail.status === 'GENERATING'
-                ? '預覽正在產生，請等候完成後再核對。'
-                : detail.revision > 1
-                  ? '這是新版草稿，原核發版仍是現行版。請核對內容並產生預覽，再由專案經理核發。'
-                  : '這是草稿，請核對內容並產生預覽，再由專案經理核發。'}
-        </Notice>
-      )}
+      {!formal &&
+        !archived &&
+        (showReadyGuidance ||
+          detail.status !== 'PENDING_ISSUE' ||
+          detail.preview_stale) && (
+          <Notice variant="info" autoReveal={false}>
+            {detail.status === 'CANCELLED'
+              ? '這份草稿已捨棄，不能繼續編修。' +
+                (detail.current_revision_label
+                  ? `現行核發版為 ${detail.current_revision_label}。`
+                  : '')
+              : detail.status === 'PENDING_ISSUE' && !detail.preview_stale
+                ? '預覽已產生，請先下載核對，再由專案經理核發。'
+                : detail.status === 'GENERATING'
+                  ? '預覽正在產生，請等候完成後再核對。'
+                  : detail.revision > 1
+                    ? '這是新版草稿，原核發版仍是現行版。請核對內容並產生預覽，再由專案經理核發。'
+                    : '這是草稿，請核對內容並產生預覽，再由專案經理核發。'}
+          </Notice>
+        )}
       {formal && (
         <>
           {showFormalGuidance && !viewer && (
@@ -590,10 +600,11 @@ export function ReportVersionPanel({
           }
           aria-label="報告主要操作"
         >
+          {primaryDownload}
           {detail.status === 'PENDING_ISSUE' && canIssue && (
             <button
               type="button"
-              className="btn-primary"
+              className="btn-secondary"
               disabled={busy || !detail.snapshot_id || detail.preview_stale}
               aria-describedby={
                 detail.preview_stale ? 'report-issue-stale-reason' : undefined
@@ -690,18 +701,11 @@ export function ReportVersionPanel({
             <span className="report-identity-token">
               版次 {api.reportLetter(detail)}
             </span>
-            {detail.send_no && (
-              <>
-                {' '}
-                <span className="report-identity-token">
-                  第 {detail.send_no} 次送出
-                </span>
-              </>
-            )}
             {detail.name ? '）。' : '。'}
           </p>
           <p>
-            核發後內容就固定了，還要再按「登記送出」。一般更正仍沿用同一版次；只有業主高層退回紙本重新進件，版次字母才會進位。
+            核發後內容就固定了，還要再按「登記送出」。第一次登記送出才算第 1
+            次。一般更正仍沿用同一版次；只有業主高層退回紙本重新進件，版次字母才會進位。
           </p>
           {detail.template_name && (
             <p>
