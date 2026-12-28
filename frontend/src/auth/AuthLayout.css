@@ -12,9 +12,50 @@
   text-align: center;
 }
 
-.auth-card .bottom-bar {
-  margin-top: var(--space-3);
+/* 短認證卡片的操作屬於卡片內容，不使用跨頁的 sticky／滿版底列。
+ * 在外框收回幾何，避免影響其他 FormActions／BottomBar 呼叫端。
+ */
+.auth-page .auth-card .bottom-bar {
+  position: static;
+  inset: auto;
+  z-index: auto;
+  width: 100%;
+  max-width: 100%;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  border: 0;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  grid-template-columns: none;
+  justify-content: end;
 }
+
+/* 求助文字對齊欄位左右緣；垂直觸控留白仍由原共用值提供。 */
+.auth-page .auth-card .auth-help__link {
+  padding-inline: 0;
+}
+
+@media (min-width: 40.0625rem) {
+  .auth-page .auth-card > .btn-primary,
+  .auth-page .auth-card form > button[type='submit'] {
+    display: block;
+    width: fit-content;
+    margin-inline-start: auto;
+  }
+}
+
+@media (max-width: 40rem) {
+  .auth-page .auth-card .bottom-bar {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .auth-page .auth-card .bottom-bar[data-actions='1'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .auth-card .form-pattern-field,
 .auth-card form > .form-pattern-field {
   display: grid;
