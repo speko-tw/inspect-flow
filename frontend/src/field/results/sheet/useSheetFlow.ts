@@ -22,7 +22,13 @@ import {
 } from '../../../sheets/writeGuard'
 import { HttpError } from '../../../http'
 import { withFieldDeadline } from '../../requestDeadline'
-import { answerBody, answerErrors, answerFrom, resultBody } from './answer'
+import {
+  answerBody,
+  answerErrors,
+  answerFrom,
+  readyAnswer,
+  resultBody,
+} from './answer'
 import type { SheetAnswer } from './answer'
 
 import {
@@ -757,6 +763,54 @@ export function useSheetFlow(id: string, ownerId: string) {
       setNotice('已讀取目前內容。你填的內容還在，請選一份再繼續。')
     }
   }
+
+  const autoAttempt = useRef<Record<string, string>>({})
+  const autoSave = useRef<(pointId: string, key: string) => void>(() => {})
+  useEffect(() => {
+    autoSave.current = (pointId, key) => {
+      if (busy.current || autoAttempt.current[pointId] === key) return
+      autoAttempt.current[pointId] = key
+      void run(async () => {
+        await persist(pointId)
+      })
+    }
+  })
+  useEffect(() => {
+    if (
+      !sheet ||
+      saving ||
+      error ||
+      conflict ||
+      draftConflictPointId ||
+      sheet.status !== 'IN_PROGRESS' ||
+      sheet.project_lifecycle_state !== 'ACTIVE' ||
+      !sheet.allowed_actions.includes('fill')
+    )
+      return
+    const candidate = sheet.points.find((point) => {
+      const edit = edits[point.point_id]
+      return (
+        (edit || point.draft) &&
+        readyAnswer(point, edit?.value ?? answerFrom(point), sheet)
+      )
+    })
+    if (!candidate) return
+    const edit = edits[candidate.point_id]
+    const key = JSON.stringify([
+      answerBody(edit?.value ?? answerFrom(candidate)),
+      edit?.generation,
+      edit?.resultRevision,
+      edit?.draftVersion,
+      candidate.result?.revision,
+      candidate.draft?.version,
+    ])
+    if (autoAttempt.current[candidate.point_id] === key) return
+    // 停筆後才送，沿用同步鎖與版本檢查；失敗保留輸入，不自動重送未知寫入。
+    const timer = setTimeout(() => {
+      autoSave.current(candidate.point_id, key)
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [sheet, edits, saving, error, conflict, draftConflictPointId])
 
   return {
     sheet,

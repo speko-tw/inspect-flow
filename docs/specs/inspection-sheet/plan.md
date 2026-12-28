@@ -62,7 +62,7 @@
 |---|---|---|---|---|---|---|
 | T30 | F | 「FieldResults」零行為拆檔（純搬移，測試不改） | `frontend/src/field/results/FieldResults*` 與拆出的檔案 | — | （無新行為） | 待開 |
 | T31 | F | 我的查驗單（樓層鈕附張數、卡片單一主按鈕直接進第一個沒填齊的項目、搜尋、晶片、我的／全部、樓層分組、補改善後照片提示、派給別人先問一次） | `frontend/src/field/FieldPage*`、`field/TaskDetail*`（改為現場單頁）、`field/StartAction*` | T4、T1、T14（切真後端） | AC87、AC97、示範畫面對照 | 待開 |
-| T32 | F | 逐項填寫、項目清單、完成前檢視（底部固定列［暫存離開］［完成查驗（還剩 N 項）］、沿用上一張照片、照片置前、判定大鈕、不適用兩種、datetime、暫存、起訖檢核、實際檢查日、代登、超標提醒的前端比對）；同 PR 換 `photo-corrections` 等 e2e | `frontend/src/field/results/`（T30 之後）、`demo/e2e/photo-corrections-acceptance.mjs`、`field-form-feedback.mjs` | T3、T30、T4、T10（切真後端） | AC60～AC72、AC92、AC95、AC98、示範畫面對照 | 待開 |
+| T32 | F | 逐項填寫、項目清單、完成前檢視（底部固定列［暫存離開］與依目前項填齊狀態的［下一項］／［完成查驗］（F26／F27／F32，含即時計數預覽、填齊自動保存與慢回應版本保全）、沿用上一張照片、照片置前、判定大鈕、不適用兩種、datetime、暫存、起訖檢核、實際檢查日、代登、超標提醒的前端比對）；同 PR 換 `photo-corrections` 等 e2e | `frontend/src/field/results/`（T30 之後）、`demo/e2e/photo-corrections-acceptance.mjs`、`field-form-feedback.mjs` | T3、T30、T4、T10（切真後端） | AC60～AC72、AC92、AC95、AC98、示範畫面對照 | 待開 |
 | T33 | F | 單頁分頁（項目、照片、紀錄）、更正單項對話框、照片詳情與內業編修入口、完成後換照片 | `frontend/src/field/evidence/` 的頁面段、`admin/evidence/OfficeEvidencePage*` 的入口 | T3、T4 | AC93.18～22、CMV-AC13、示範畫面對照 | 待開 |
 | T34 | F | 缺失與處置分頁（每缺失一張卡）、處置對話框、改善後照片 | `frontend/src/deficiencies/` | T32、T11（切真後端） | AC73～AC76、示範畫面對照 | 待開 |
 

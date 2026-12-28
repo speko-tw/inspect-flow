@@ -29,6 +29,7 @@ import {
   answerFrom,
   completionBody,
   remaining,
+  readyAnswer,
   standardText,
   taiwanToday,
 } from './answer'
@@ -350,7 +351,30 @@ function SheetWork({
     sheet.project_lifecycle_state === 'ACTIVE' &&
     sheet.allowed_actions.includes('fill') &&
     sheet.points.length > 0
-  const left = remaining(sheet)
+  // F26 的即時預覽只在填寫頁使用；正式統計與完成預檢仍由伺服器決定。
+  let liveComplete = sheet.progress.complete_count
+  for (const row of sheet.points) {
+    const edit = edits[row.point_id]
+    if (!edit) continue
+    const wasComplete = Boolean(
+      row.result &&
+      !row.draft &&
+      !row.needs_refill &&
+      readyAnswer(row, answerFrom(row), sheet),
+    )
+    liveComplete +=
+      Number(readyAnswer(row, edit.value, sheet)) - Number(wasComplete)
+  }
+  const displayComplete = review
+    ? sheet.progress.complete_count
+    : Math.max(0, Math.min(sheet.progress.point_count, liveComplete))
+  const left = Math.max(0, sheet.progress.point_count - displayComplete)
+  const currentReady = Boolean(
+    point && value && readyAnswer(point, value, sheet),
+  )
+  const nextPoint = point
+    ? sheet.points[sheet.points.indexOf(point) + 1]
+    : undefined
   const lastPhoto = photos.find(
     (photo) =>
       photo.id === sheet.last_photo?.id &&
@@ -563,8 +587,8 @@ function SheetWork({
           </p>
           {!point && (
             <p className="sheet-progress">
-              已填齊 {sheet.progress.complete_count}／
-              {sheet.progress.point_count} 項，還要補 {left} 項
+              已填齊 {displayComplete}／{sheet.progress.point_count} 項，還要補{' '}
+              {left} 項
             </p>
           )}
         </header>
@@ -611,7 +635,7 @@ function SheetWork({
               <div className="sheet-point-topline">
                 <p>
                   第 {point.sequence}／{sheet.progress.point_count} 項 · 已填齊{' '}
-                  {sheet.progress.complete_count} 項
+                  {displayComplete} 項
                 </p>
                 <Button disabled={saving} onClick={openPointList}>
                   項目清單
@@ -626,7 +650,8 @@ function SheetWork({
               {point.instruction && <p>{point.instruction}</p>}
               {pointHasUnsavedChanges ? (
                 <Notice variant="info" autoReveal={false}>
-                  這一項還沒存
+                  <span>這一項還沒存</span>
+                  <span>填齊後自動儲存，儲存成功後才成為正式結果。</span>
                 </Notice>
               ) : point.draft ? (
                 <Notice autoReveal={false}>已暫存</Notice>
@@ -669,26 +694,26 @@ function SheetWork({
                       >
                         上一項
                       </Button>
-                      {sheet.points.indexOf(point) + 1 <
-                        sheet.points.length && (
-                        <Button
-                          disabled={saving || !editable || conflict}
-                          onClick={() =>
-                            void flow.run(async () => {
-                              if (await flow.persist(point.point_id))
-                                guard.allowNavigation(() =>
-                                  goPoint(
-                                    sheet.points[
-                                      sheet.points.indexOf(point) + 1
-                                    ]!.point_id,
-                                  ),
-                                )
-                            })
-                          }
-                        >
-                          下一項
-                        </Button>
-                      )}
+                      {sheet.points.indexOf(point) + 1 < sheet.points.length &&
+                        !currentReady && (
+                          <Button
+                            disabled={saving || !editable || conflict}
+                            onClick={() =>
+                              void flow.run(async () => {
+                                if (await flow.persist(point.point_id))
+                                  guard.allowNavigation(() =>
+                                    goPoint(
+                                      sheet.points[
+                                        sheet.points.indexOf(point) + 1
+                                      ]!.point_id,
+                                    ),
+                                  )
+                              })
+                            }
+                          >
+                            下一項
+                          </Button>
+                        )}
                     </nav>
                   }
                   value={value}
@@ -778,6 +803,10 @@ function SheetWork({
         {editable && (
           <SheetFlowActions
             left={left}
+            currentReady={currentReady}
+            next={
+              nextPoint ? () => safelyGoPoint(nextPoint.point_id) : undefined
+            }
             review={review}
             saving={saving}
             conflict={conflict}
