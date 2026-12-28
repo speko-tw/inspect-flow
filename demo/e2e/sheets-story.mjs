@@ -439,7 +439,10 @@ try {
   await step('engineer', '工程師：從清單刪除這張草稿', async (page) => {
     await tab(page, '查驗單')
     await searchSheets(page, draftName)
-    await page.getByRole('button', { name: '刪除草稿' }).first().click()
+    const draftRow = page.getByRole('row').filter({ hasText: draftName })
+    await draftRow.waitFor({ state: 'visible' })
+    assert.equal(await draftRow.count(), 1)
+    await draftRow.getByRole('button', { name: '刪除草稿' }).click()
     await shot(page, 'delete-confirm')
     const confirm = page.getByRole('dialog').getByRole('button', { name: /刪除/ })
     await confirm.click()
@@ -534,10 +537,17 @@ try {
     'viewer',
     '查閱：看照片',
     async (page) => {
-      await page.getByRole('button', { name: /^照片/ }).click({ timeout: 8000 })
-      await page.getByText(/已上傳照片|還沒有照片|沒有照片/).first().waitFor({
-        timeout: 8000,
-      })
+      await page.getByRole('tab', { name: /^照片/ }).click({ timeout: 8000 })
+      const officePhotos = page.locator('.office-photo-card img')
+      await officePhotos.first().waitFor({ state: 'visible', timeout: 8000 })
+      assert.equal(await officePhotos.count(), 2)
+      await page.waitForFunction(() => {
+        const photos = [...document.querySelectorAll('.office-photo-card img')]
+        return (
+          photos.length === 2 &&
+          photos.every((photo) => photo.complete && photo.naturalWidth > 0)
+        )
+      }, undefined, { timeout: 8000 })
       await shot(page, 'viewer-photos')
     },
   )

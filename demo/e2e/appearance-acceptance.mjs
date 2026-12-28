@@ -375,7 +375,10 @@ try {
     await fieldPage.setViewportSize({ width, height: 1000 })
     await fieldPage.goto(`${base}/sheets`)
     await fieldPage.getByRole('heading', { name: '我的查驗單' }).waitFor()
-    await fieldPage.locator('.field-task-card').first().waitFor()
+    await fieldPage
+      .locator('main a:has(> h3.card-name)')
+      .first()
+      .waitFor({ state: 'visible' })
     await capture(fieldPage, `tasks-dark-${size}`)
   }
   await fieldPage.locator('.app-header-personal-trigger').click()
