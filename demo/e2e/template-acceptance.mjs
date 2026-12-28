@@ -341,7 +341,7 @@ try {
   await page.getByRole('heading', { name: '從檢查表範本挑選加入' }).waitFor()
   // 專案查閱人員沒有「套用範本」權：專案內的範本清單回 403，畫面說明原因、
   // 沒有加入入口；範本庫本身仍可在「檢查表範本」頁唯讀瀏覽（上面已走過）。
-  await page.getByText('你沒有修改此專案查核項目的權限。').waitFor()
+  await page.getByText('你沒有修改此專案檢查表的權限。').waitFor()
   await page.getByText('沒有權限查看檢查表範本').waitFor()
   assert.equal(
     (await api(`/projects/${result.projects.B}/templates`)).status,

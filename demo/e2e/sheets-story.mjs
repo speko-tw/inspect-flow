@@ -540,7 +540,6 @@ try {
       })
       await shot(page, 'viewer-photos')
     },
-    { known: 'PARITY：查閱人員看照片沒有入口，1305-parity-gaps 補回' },
   )
 } finally {
   await writeFile(
@@ -549,7 +548,6 @@ try {
   )
   await browser.close()
 }
-// 已知缺口（known）照記不算失敗；補上功能後它會自己變綠。
-const failed = steps.filter((s) => !s.ok && !s.known)
+const failed = steps.filter((s) => !s.ok)
 console.log(JSON.stringify({ width, total: steps.length, failed: failed.length }))
 process.exitCode = failed.length ? 1 : 0

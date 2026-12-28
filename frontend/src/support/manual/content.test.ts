@@ -80,7 +80,7 @@ describe('SUP-AC22：實際內容通過建置檢查', () => {
 })
 
 describe('SUP-AC18：正式目錄範圍', () => {
-  it('只列二十四篇已發布手冊與十六則 Q&A，草稿不進正式目錄', () => {
+  it('只列二十四篇已發布手冊與十八則 Q&A，草稿不進正式目錄', () => {
     const production = buildContent(files, { includeDrafts: false })
     expect(production.errors).toEqual([])
     expect(
@@ -137,7 +137,7 @@ describe('SUP-AC18：正式目錄範圍', () => {
       '進料查驗與施工查驗',
       '名詞與狀態對照',
     ])
-    expect(production.content.faq).toHaveLength(16)
+    expect(production.content.faq).toHaveLength(18)
     expect(production.content.manual.every((page) => !page.draft)).toBe(true)
 
     const drafts = manual.filter((page) => page.draft)

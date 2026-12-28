@@ -982,10 +982,10 @@ docker compose -f compose.yaml -f deploy/compose.mail-dry-run.yaml config
    逾期彙整的當日柵欄見下節；尚未上線的 token 用途須各自實作撤銷，
    不得用本指令聲稱已處理。
 
-### 查核計畫逾期彙整信（ADM-R86、PDP-R40～R41）
+### 查驗單逾期彙整信（ADM-R86、PDP-R40～R41）
 
 app 內背景排程在臺灣時間每日指定時刻，為每位有逾期項目的人排一封
-跨專案彙整信，沿用同一個寄送佇列與 worker；`MAIL_MODE=off` 時排程不啟動。
+跨專案查驗單彙整信，沿用同一個寄送佇列與 worker；`MAIL_MODE=off` 時排程不啟動。
 
 ```dotenv
 INSPECTFLOW_MAIL_OVERDUE_TIME=08:00

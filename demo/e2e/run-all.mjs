@@ -10,6 +10,7 @@ const tests = [
   'template-acceptance.mjs',
   'permissions-acceptance.mjs',
   'appearance-acceptance.mjs',
+  'sheets-story.mjs',
 ]
 
 for (const test of tests) {
