@@ -337,12 +337,14 @@ function SheetWork({
     )
   }
   function safelyGoPoint(nextId: string, path?: string) {
+    if (pointId) flow.confirmPoint(pointId)
     void flow.run(async () => {
       if (await flow.persistAll())
         guard.allowNavigation(() => goPoint(nextId, path))
     })
   }
   function openPointList() {
+    if (pointId) flow.confirmPoint(pointId)
     void flow.run(async () => {
       if (await flow.persistAll()) {
         const params = new URLSearchParams(location.search)
@@ -377,6 +379,13 @@ function SheetWork({
       readyAnswer(row, answerFrom(row), sheet)
     )
   }).length
+  const unconfirmed = new Set(flow.unconfirmedPointIds())
+  const actionSaving = flow.foregroundSaving
+  const unconfirmedReady = sheet.points.filter(
+    (row) =>
+      unconfirmed.has(row.point_id) &&
+      readyAnswer(row, edits[row.point_id]?.value ?? answerFrom(row), sheet),
+  ).length
   const displayComplete = review ? sheet.progress.complete_count : liveComplete
   const left = Math.max(0, sheet.progress.point_count - displayComplete)
   const currentReady = Boolean(
@@ -395,6 +404,7 @@ function SheetWork({
   )
 
   function saveLeave() {
+    if (pointId) flow.confirmPoint(pointId)
     void flow.run(async () => {
       if (!(await flow.persistAll())) return
       const latest = await reload()
@@ -418,11 +428,21 @@ function SheetWork({
     })
   }
   function finishPath() {
+    if (pointId) flow.confirmPoint(pointId)
     void flow.run(async () => {
       if (!(await flow.persistAll())) return
       const latest = await reload()
       if (!latest || flow.hasEdits()) {
         flow.setNotice('你後來的新輸入仍保留，請再儲存一次。')
+        return
+      }
+      if (flow.unconfirmedPointIds().length) {
+        flow.setNotice('請先逐項確認草稿，再完成這張單。')
+        guard.allowNavigation(() =>
+          navigate(
+            routePath(ROUTES.fieldSheetReview, { id: taskId }) + returnSearch,
+          ),
+        )
         return
       }
       const checked = await flow.precheck()
@@ -470,7 +490,11 @@ function SheetWork({
     )
       return
     if (flow.blockPendingComparison()) return
-    if (!check?.ready || remaining(sheet) > 0) {
+    if (
+      !check?.ready ||
+      remaining(sheet) > 0 ||
+      flow.unconfirmedPointIds().length
+    ) {
       finishPath()
       return
     }
@@ -524,6 +548,12 @@ function SheetWork({
       if (flow.hasEdits()) {
         flow.setError('還有新輸入尚未保存，請回到該項儲存後再完成。')
         setConfirming(false)
+        return
+      }
+      await reload()
+      if (flow.unconfirmedPointIds().length) {
+        setConfirming(false)
+        flow.setNotice('請先逐項確認草稿，再完成這張單。')
         return
       }
       const latest = await flow.precheck()
@@ -651,6 +681,14 @@ function SheetWork({
           </div>
         )}
         <SheetConflict flow={flow} />
+        {editable && (list || review) && unconfirmed.size > 0 && (
+          <Notice variant="warning" autoReveal={false}>
+            <p>這 {unconfirmed.size} 項還沒確認</p>
+            <p>
+              草稿已保留，請按該項的「去確認」看過內容；不會自動當成正式結果。
+            </p>
+          </Notice>
+        )}
         {!editable && sheet.points.length > 0 && (
           <Notice variant="warning">
             目前不能填寫這張查驗單。
@@ -671,8 +709,10 @@ function SheetWork({
                 <p>
                   第 {point.sequence}／{sheet.progress.point_count} 項 · 已填齊{' '}
                   {displayComplete} 項
+                  {unconfirmedReady > 0 &&
+                    `（其中 ${unconfirmedReady} 項還沒確認）`}
                 </p>
-                <Button disabled={saving} onClick={openPointList}>
+                <Button disabled={actionSaving} onClick={openPointList}>
                   項目清單
                 </Button>
               </div>
@@ -723,7 +763,7 @@ function SheetWork({
                     >
                       <Button
                         disabled={
-                          saving || sheet.points[0]?.point_id === pointId
+                          actionSaving || sheet.points[0]?.point_id === pointId
                         }
                         onClick={() => {
                           const previous =
@@ -736,18 +776,12 @@ function SheetWork({
                       {sheet.points.indexOf(point) + 1 < sheet.points.length &&
                         !currentReady && (
                           <Button
-                            disabled={saving || !editable || conflict}
+                            disabled={actionSaving || !editable || conflict}
                             onClick={() =>
-                              void flow.run(async () => {
-                                if (await flow.persist(point.point_id))
-                                  guard.allowNavigation(() =>
-                                    goPoint(
-                                      sheet.points[
-                                        sheet.points.indexOf(point) + 1
-                                      ]!.point_id,
-                                    ),
-                                  )
-                              })
+                              safelyGoPoint(
+                                sheet.points[sheet.points.indexOf(point) + 1]!
+                                  .point_id,
+                              )
                             }
                           >
                             下一項
@@ -770,7 +804,7 @@ function SheetWork({
           <>
             <SheetPointList
               sheet={sheet}
-              disabled={saving || !editable}
+              disabled={actionSaving || !editable}
               open={safelyGoPoint}
               bulkNa={(ids) =>
                 void flow.run(async () => {
@@ -807,7 +841,7 @@ function SheetWork({
             sheet={sheet}
             check={check}
             errors={errors}
-            disabled={saving || confirming || !editable}
+            disabled={actionSaving || confirming || !editable}
             value={completion}
             onChange={changeCompletion}
             hideCompletionFields={confirming}
@@ -861,7 +895,7 @@ function SheetWork({
               nextPoint ? () => safelyGoPoint(nextPoint.point_id) : undefined
             }
             review={review}
-            saving={saving}
+            saving={actionSaving}
             conflict={conflict}
             confirming={confirming}
             pending={pending}

@@ -733,7 +733,7 @@ describe('T32 現場逐項流程', () => {
     })
     mount('/sheets/sheet-1/review')
     expect(
-      await screen.findByText('答案已儲存，還要補：嚴重度'),
+      await screen.findByText('草稿已暫存，還要補：嚴重度'),
     ).toBeInTheDocument()
     expect(screen.queryByText('草稿還沒填齊')).toBeNull()
   })
@@ -741,7 +741,7 @@ describe('T32 現場逐項流程', () => {
     snapshot.points[0]!.draft = draft()
     mount('/sheets/sheet-1')
     expect(
-      await screen.findByText('答案已儲存，還要補：嚴重度'),
+      await screen.findByText('草稿已暫存，還要補：嚴重度'),
     ).toBeInTheDocument()
   })
   it('半填草稿顯示本地欄位錯誤，修正後自動清除', async () => {
@@ -902,7 +902,7 @@ describe('T32 現場逐項流程', () => {
 
     expect(await screen.findByText('不符合 1')).toBeInTheDocument()
     expect(screen.getByText('還沒填齊 2')).toBeInTheDocument()
-    expect(screen.getByText('答案已儲存，還要補：嚴重度')).toBeInTheDocument()
+    expect(screen.getByText('草稿已暫存，還要補：嚴重度')).toBeInTheDocument()
   })
   it('空答案草稿覆蓋舊 FAIL 結果，摘要不沿用舊判定', async () => {
     snapshot.points = [
@@ -1200,6 +1200,7 @@ describe('T32 現場逐項流程', () => {
         }),
       ).toBeEnabled(),
     )
+    await screen.findByText('符合 0')
     fireEvent.click(
       screen.getByRole('button', { name: '完成查驗（還剩 0 項）' }),
     )
@@ -2201,3 +2202,51 @@ it('最後確認時不符合數變動會更新並請使用者再看，不直接�
   fireEvent.click(within(dialog).getByRole('button', { name: '確認完成查驗' }))
   await waitFor(() => expect(complete).toHaveBeenCalledOnce())
 })
+
+it('草稿總覽：完成前清楚列出未確認項目並可直接前往', async () => {
+  snapshot.points[0]!.draft = draft('PASS')
+  snapshot.points[0]!.photo_count = 1
+  const put = vi.spyOn(resultsApi, 'put')
+  mount('/sheets/sheet-1/review')
+  await screen.findByText('這 1 項還沒確認')
+  fireEvent.click(
+    await screen.findByRole('button', { name: '前往確認：示範長度' }),
+  )
+  await screen.findByRole('heading', { name: '示範長度' })
+  expect(put).not.toHaveBeenCalled()
+})
+
+it.each(['下一項', '暫存離開'])(
+  '操作排隊：背景草稿送出時按%s，回應後接著走、不吃掉點擊',
+  async (label) => {
+    const gate = deferred()
+    const put = vi
+      .spyOn(draftsApi, 'put')
+      .mockImplementation(async (_id, _p, body) => {
+        await gate.promise
+        const saved = { ...draft(null), measurements: body.measurements ?? [] }
+        snapshot.points[0]!.draft = saved
+        return { data: saved, created: true }
+      })
+    const router = mount()
+    const input = await screen.findByRole('textbox', { name: /長度/ })
+    fireEvent.change(input, { target: { value: '1' } })
+    await waitFor(() => expect(put).toHaveBeenCalledOnce())
+    try {
+      const action = screen.getByRole('button', { name: label })
+      expect(action).toBeEnabled()
+      fireEvent.click(action)
+      expect(router.state.location.pathname).toContain('/fill/point-1')
+    } finally {
+      await act(async () => {
+        gate.resolve()
+        await gate.promise
+      })
+    }
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        label === '下一項' ? '/sheets/sheet-1/fill/point-2' : '/sheets',
+      ),
+    )
+  },
+)
